@@ -19,7 +19,10 @@
       "@dalgeurak/domain": ["./packages/domain/src/index.ts"],
       "@dalgeurak/rules": ["./packages/rules/src/index.ts"],
       "@dalgeurak/agents": ["./packages/agents/src/index.ts"],
-      "@dalgeurak/db": ["./packages/db/src/index.ts"]
+      "@dalgeurak/db": ["./packages/db/src/index.ts"],
+      "@dalgeurak/wiring-lint": ["./packages/wiring-lint/src/index.ts"],
+      "@dalgeurak/print-check": ["./packages/print-check/src/index.ts"],
+      "@dalgeurak/tolerance": ["./packages/tolerance/src/index.ts"]
     }
   },
   "include": ["next-env.d.ts", "apps/**/*.ts", "apps/**/*.tsx", "packages/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts", ".next/types/**/*.ts"],

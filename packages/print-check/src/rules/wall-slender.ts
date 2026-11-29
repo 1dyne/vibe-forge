@@ -1,0 +1,26 @@
+import { featuresOf, missing, type Ctx, type Rule } from "../engine.js";
+import { WALL_SLENDER_RATIO } from "../thresholds.js";
+import type { PrintRuleInfo } from "../types.js";
+
+export const info: PrintRuleInfo = {
+  id: "wall-slender",
+  title: "Tall, thin free-standing wall",
+  source: null,
+  assumption: true,
+  level: "parametric",
+  maxSeverity: "warning",
+  threshold: `warning when a free-standing wall's height / thickness > ${WALL_SLENDER_RATIO}`,
+  verifyAgainst: "Prusa Knowledge Base 'Modeling with 3D printing in mind' (help.prusa3d.com), Protolabs/Hubs FDM design rules (hubs.com knowledge base)"
+};
+
+export const rule: Rule<Ctx> = {
+  info,
+  run(ctx) {
+    for (const { f, ref } of featuresOf(ctx.input, "wall")) {
+      if (f.freeStanding === false) continue;
+      const miss = missing(f, ["thicknessMm", "heightMm", "freeStanding"]);
+      if (miss.length) { ctx.skip(info.id, ctx.t.skip(ref, miss)); continue; }
+      if (f.heightMm! / f.thicknessMm! > WALL_SLENDER_RATIO) ctx.emit(info.id, "warning", [ref], ctx.t["wall-slender"].slender({ ref, h: f.heightMm!, t: f.thicknessMm!, max: WALL_SLENDER_RATIO }));
+    }
+  }
+};

@@ -1,0 +1,10 @@
+{
+  "name": "@dalgeurak/tolerance",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "tolerance-stack 0.1.0 — vendored from github.com/1dyne/tolerance-stack@82ee02b (see SOURCE.json). Do not edit by hand.",
+  "exports": "./src/index.ts",
+  "sideEffects": false
+}

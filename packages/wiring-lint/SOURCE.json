@@ -1,0 +1,15 @@
+{
+  "repo": "https://github.com/1dyne/module-wiring-lint",
+  "ref": "12e14c5bb1f0cbcdf83b6b72e7cd861965c4bc29",
+  "commit": "12e14c5bb1f0cbcdf83b6b72e7cd861965c4bc29",
+  "upstreamName": "module-wiring-lint",
+  "upstreamVersion": "0.1.0",
+  "license": "MIT",
+  "copied": [
+    "src",
+    "LICENSE",
+    "README.md",
+    "CONTRACT.md"
+  ],
+  "syncedAt": "2026-11-29"
+}
