@@ -34,6 +34,10 @@ export const SRC = {
     "ArduinoCore-avr variants/standard/pins_arduino.h: PWM on D3, D5, D6, D9, D10, D11; SDA = A4 (18), SCL = A5 (19); SPI SS 10, MOSI 11, MISO 12, SCK 13 — github.com/arduino/ArduinoCore-avr @11b9130",
   picoSdk:
     "pico-sdk: ADC inputs 0–3 on GPIO26–29 (hardware/adc.h); Pico defaults UART0 TX GP0 / RX GP1, I2C0 SDA GP4 / SCL GP5, LED GP25 (boards/pico.h) — github.com/raspberrypi/pico-sdk @079c6f3",
+  arduinoUnoTechSpecs:
+    "Arduino UNO R3 tech specs: \"DC Current per I/O Pin: 20 mA\", \"Input voltage (nominal): 7-12V\", \"I/O Voltage: 5V\" — content/hardware/uno/boards/uno-rev3/tech-specs.yml (source of docs.arduino.cc), github.com/arduino/docs-content @ac365f7",
+  picoDocs:
+    "Raspberry Pi documentation, About Pico: \"VSYS at pin 39 (2 V to 5 V system input)\", \"3V3(OUT) … 3.3 V regulated output\" — documentation/asciidoc/microcontrollers/pico-series/about_pico.adoc, github.com/raspberrypi/documentation @fe7c672",
   kicadHappy:
     "aklofas/kicad-happy (MIT) analyzer methodology §10.1–10.2: single-pin nets, multi-driver nets, I2C pull-up check, UART TX/RX pairing — skills/kicad/scripts/methodology_schematic.md (rule ideas only; no code copied)",
   ohmsLaw: "Ohm's law: I = (V_supply − V_forward) / R; P = I²·R",

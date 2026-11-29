@@ -16,11 +16,11 @@ export const info: PrintRuleInfo = {
 export const rule: Rule<Ctx> = {
   info,
   run(ctx) {
-    for (const { f, ref } of featuresOf(ctx.input, "wall")) {
+    for (const { f, ref, label } of featuresOf(ctx, "wall")) {
       if (f.freeStanding === false) continue;
       const miss = missing(f, ["thicknessMm", "heightMm", "freeStanding"]);
-      if (miss.length) { ctx.skip(info.id, ctx.t.skip(ref, miss)); continue; }
-      if (f.heightMm! / f.thicknessMm! > WALL_SLENDER_RATIO) ctx.emit(info.id, "warning", [ref], ctx.t["wall-slender"].slender({ ref, h: f.heightMm!, t: f.thicknessMm!, max: WALL_SLENDER_RATIO }));
+      if (miss.length) { ctx.skip(info.id, ref, label, miss); continue; }
+      if (f.heightMm! / f.thicknessMm! > WALL_SLENDER_RATIO) ctx.emit(info.id, "warning", [ref], ctx.t["wall-slender"].slender({ ref: label, h: f.heightMm!, t: f.thicknessMm!, max: WALL_SLENDER_RATIO }));
     }
   }
 };

@@ -50,6 +50,10 @@ const NEEDS: Record<string, Need> = {
   boardCurrent: { key: "boardCurrent", ask: "보드의 핀과 전원 핀이 견디는 전류(보드 자료)" },
   supply: { key: "supply", ask: "전원(충전기·어댑터·전지)이 줄 수 있는 최대 전류" },
   hx711: { key: "hx711", ask: "HX711 모듈의 AVDD 설정(모듈 뒷면 저항 값)" },
+  partdata: { key: "partdata", ask: "부품의 각 핀이 무슨 일을 하는지(부품 카드)" },
+  fiveVolt: { key: "fiveVolt", ask: "부품 입력이 5V 신호를 견디는지(부품 자료)" },
+  voltage: { key: "voltage", ask: "전원선의 전압" },
+  radio: { key: "radio", ask: "펌웨어가 와이파이·블루투스를 켜는지" },
   other: { key: "other", ask: "그 밖의 자료" }
 };
 
@@ -66,7 +70,27 @@ const RULE_KO: Record<string, string> = {
 };
 export const ruleName = (id: string) => RULE_KO[id] ?? id;
 
-function needOf(checker: CheckerReport["checker"], ruleId: string, why: string): Need {
+/** 검사기가 준 입력 경로(needs)로 묶는다. 경로가 없을 때(공차 검사기)만 문구로 짐작한다 */
+function needFromPaths(needs: string[]): Need | null {
+  const has = (re: RegExp) => needs.some((n) => re.test(n));
+  if (has(/process\.(nozzleMm|layerHeightMm)/)) return NEEDS.printer!;
+  if (has(/bedMm/)) return NEEDS.bed!;
+  if (has(/dimensionalErrorMm|toleranceMm/)) return NEEDS.printtol!;
+  if (has(/freeStanding/)) return NEEDS.walls!;
+  if (has(/^supply\.maxCurrentMa/)) return NEEDS.supply!;
+  if (has(/maxCurrentMa/)) return NEEDS.boardCurrent!;
+  if (has(/bridgeAmp/)) return NEEDS.hx711!;
+  if (has(/\.roles$/)) return NEEDS.partdata!;
+  if (has(/fiveVoltTolerant/)) return NEEDS.fiveVolt!;
+  if (has(/voltage/)) return NEEDS.voltage!;
+  if (has(/radios/)) return NEEDS.radio!;
+  if (needs.length) return NEEDS.dims!;
+  return null;
+}
+
+function needOf(checker: CheckerReport["checker"], ruleId: string, why: string, needs?: string[]): Need {
+  const byPath = needs?.length ? needFromPaths(needs) : null;
+  if (byPath) return byPath;
   if (checker === "wiring") {
     if (ruleId === "gpio-overcurrent" || ruleId === "rail-overcurrent") return NEEDS.boardCurrent!;
     if (ruleId === "supply-overcurrent") return NEEDS.supply!;
@@ -87,7 +111,7 @@ export type NeedGroup = { key: string; ask: string; rules: string[]; line: strin
 export function needGroups(report: CheckerReport): NeedGroup[] {
   const by = new Map<string, { need: Need; rules: Set<string> }>();
   for (const s of report.skipped) {
-    const need = needOf(report.checker, s.ruleId, s.why);
+    const need = needOf(report.checker, s.ruleId, s.why, s.needs);
     const g = by.get(need.key) ?? { need, rules: new Set<string>() };
     g.rules.add(s.ruleId);
     by.set(need.key, g);

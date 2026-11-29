@@ -2,6 +2,7 @@ import type { Rule } from "../rule.js";
 import { SRC } from "../sources.js";
 
 export const singleMemberNet: Rule = {
+  usesPinRoles: false,
   info: { id: "single-member-net", title: "Net with only one pin (wire goes nowhere)", source: SRC.kicadHappy + " (\"single-pin nets\")", assumption: false },
   run({ a, report }) {
     for (const net of a.nets) {

@@ -10,7 +10,7 @@ export type FixPlan = {
   /** Same, for the RSS (statistical) limits: "most builds". */
   shiftForMost: number | null;
   /** Tightening the biggest contributor (keeping nominals). */
-  tighten: { id: string; label: string; fromHalf: number; toHalf: number; feasible: boolean } | null;
+  tighten: { id: string; label: string; labelEn: string; fromHalf: number; toHalf: number; feasible: boolean } | null;
   /** The requirement window is narrower than the worst-case spread: no nominal change can fix it. */
   windowTooNarrow: boolean;
   /** Suggest a fit with adjustment or a locating feature instead of more precision. */
@@ -56,7 +56,7 @@ export function planFix(a: StackAnalysis): FixPlan {
     const k = Math.abs(coef(topC));
     const fromHalf = half(topC);
     const toHalf = fromHalf - R / k;
-    tighten = { id: topC.id, label: topC.label, fromHalf: r6(fromHalf), toHalf: r6(Math.max(0, toHalf)), feasible: meanInside && toHalf > 1e-6 };
+    tighten = { id: topC.id, label: topC.label, labelEn: topC.labelEn, fromHalf: r6(fromHalf), toHalf: r6(Math.max(0, toHalf)), feasible: meanInside && toHalf > 1e-6 };
   }
   const adjustable = a.contributors.find((c) => c.adjustable && a.contributions.slice(0, 2).some((x) => x.id === c.id));
   const suggestAdjustable = Boolean(adjustable) || (tighten != null && !tighten.feasible);

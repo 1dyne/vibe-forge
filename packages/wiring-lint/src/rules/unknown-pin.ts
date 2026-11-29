@@ -1,6 +1,7 @@
 import type { Rule } from "../rule.js";
 
 export const unknownPin: Rule = {
+  usesPinRoles: false,
   info: { id: "unknown-pin", title: "Net refers to a part or pin that does not exist", source: "Input consistency: every \"REF.PIN\" must name a listed part and one of its pins", assumption: false },
   run({ a, report }) {
     for (const net of a.nets) for (const e of net.ends) {

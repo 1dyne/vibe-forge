@@ -17,14 +17,14 @@ export const rule: Rule<Ctx> = {
   info,
   run(ctx) {
     const m = ctx.t["screw-clearance-hole"];
-    for (const { f, ref } of featuresOf(ctx.input, "screw")) {
+    for (const { f, ref, label } of featuresOf(ctx, "screw")) {
       if (f.method !== "clearance") continue;
       const miss = missing(f, ["screw", "holeDiameterMm"]);
-      if (miss.length) { ctx.skip(info.id, ctx.t.skip(ref, miss)); continue; }
+      if (miss.length) { ctx.skip(info.id, ref, label, miss); continue; }
       const d = f.holeDiameterMm!, screw = f.screw!, want = CLEARANCE_HOLE_MM[screw], nominal = NOMINAL_D_MM[screw];
-      if (d < nominal) ctx.emit(info.id, "blocked", [ref], m.tooSmall({ ref, d, screw, nominal }));
-      else if (d < want) ctx.emit(info.id, "warning", [ref], m.tight({ ref, d, screw, want, vertical: ctx.process.kind === "fdm" && f.axis === "vertical" }));
-      else if (d > want + CLEARANCE_LOOSE_EXTRA_MM) ctx.emit(info.id, "info", [ref], m.loose({ ref, d, screw, want }));
+      if (d < nominal) ctx.emit(info.id, "blocked", [ref], m.tooSmall({ ref: label, d, screw, nominal }));
+      else if (d < want) ctx.emit(info.id, "warning", [ref], m.tight({ ref: label, d, screw, want, vertical: ctx.process.kind === "fdm" && f.axis === "vertical" }));
+      else if (d > want + CLEARANCE_LOOSE_EXTRA_MM) ctx.emit(info.id, "info", [ref], m.loose({ ref: label, d, screw, want }));
     }
   }
 };

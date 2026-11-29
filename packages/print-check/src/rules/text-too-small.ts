@@ -18,24 +18,24 @@ export const rule: Rule<Ctx> = {
   run(ctx) {
     const m = ctx.t["text-too-small"];
     const fdm = ctx.process.kind === "fdm";
-    for (const { f, ref } of featuresOf(ctx.input, "text")) {
+    for (const { f, ref, label } of featuresOf(ctx, "text")) {
       const mode = f.mode;
       // stroke
-      if (f.strokeWidthMm === undefined) ctx.skip(info.id, ctx.t.skip(ref, ["strokeWidthMm"]));
-      else if (fdm && !ctx.process.nozzleMm) ctx.skip(info.id, ctx.t.skip(ref, ["process.nozzleMm"]));
+      if (f.strokeWidthMm === undefined) ctx.skip(info.id, ref, label, ["strokeWidthMm"]);
+      else if (fdm && !ctx.process.nozzleMm) ctx.skip(info.id, ref, label, ["process.nozzleMm"]);
       else if (fdm) {
         const nz = ctx.process.nozzleMm!, w = f.strokeWidthMm, min = nz * FDM_TEXT_STROKE_LINES;
-        if (w < nz) ctx.emit(info.id, "blocked", [ref], m.stroke({ ref, w, min, blocked: true, mode }));
-        else if (w < min) ctx.emit(info.id, "warning", [ref], m.stroke({ ref, w, min, blocked: false, mode }));
-      } else if (f.strokeWidthMm < RESIN_TEXT_STROKE_MM) ctx.emit(info.id, "warning", [ref], m.stroke({ ref, w: f.strokeWidthMm, min: RESIN_TEXT_STROKE_MM, blocked: false, mode }));
+        if (w < nz) ctx.emit(info.id, "blocked", [ref], m.stroke({ ref: label, w, min, blocked: true, mode }));
+        else if (w < min) ctx.emit(info.id, "warning", [ref], m.stroke({ ref: label, w, min, blocked: false, mode }));
+      } else if (f.strokeWidthMm < RESIN_TEXT_STROKE_MM) ctx.emit(info.id, "warning", [ref], m.stroke({ ref: label, w: f.strokeWidthMm, min: RESIN_TEXT_STROKE_MM, blocked: false, mode }));
       // depth
-      if (f.depthMm === undefined) ctx.skip(info.id, ctx.t.skip(ref, ["depthMm"]));
-      else if (fdm && !ctx.process.layerHeightMm) ctx.skip(info.id, ctx.t.skip(ref, ["process.layerHeightMm"]));
+      if (f.depthMm === undefined) ctx.skip(info.id, ref, label, ["depthMm"]);
+      else if (fdm && !ctx.process.layerHeightMm) ctx.skip(info.id, ref, label, ["process.layerHeightMm"]);
       else {
         const min = fdm ? ctx.process.layerHeightMm! * TEXT_DEPTH_LAYERS : RESIN_TEXT_DEPTH_MM;
-        if (f.depthMm < min) ctx.emit(info.id, "warning", [ref], m.depth({ ref, d: f.depthMm, min, mode }));
+        if (f.depthMm < min) ctx.emit(info.id, "warning", [ref], m.depth({ ref: label, d: f.depthMm, min, mode }));
       }
-      if (f.face === "bottom") ctx.emit(info.id, "warning", [ref], m.bottom({ ref, mode }));
+      if (f.face === "bottom") ctx.emit(info.id, "warning", [ref], m.bottom({ ref: label, mode }));
     }
   }
 };

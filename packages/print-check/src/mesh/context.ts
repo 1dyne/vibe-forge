@@ -4,7 +4,7 @@ import type { IndexedMesh, MeshInput } from "../types.js";
 import { analyzeMesh, type MeshStats } from "./analyze.js";
 import { decodeBase64, parseStl } from "./stl.js";
 
-export type PreparedMesh = { id: string; material?: string; mesh?: IndexedMesh; stats?: MeshStats; error?: string };
+export type PreparedMesh = { id: string; name?: string; material?: string; mesh?: IndexedMesh; stats?: MeshStats; error?: string };
 export type MeshCtx = BaseCtx & { meshes: PreparedMesh[] };
 
 function validIndexed(m: IndexedMesh): string | null {
@@ -22,6 +22,7 @@ export function prepareMeshes(input: MeshInput): PreparedMesh[] {
   return input.parts.map((p) => {
     const base: PreparedMesh = { id: p.id };
     if (p.material) base.material = p.material;
+    if (p.name) base.name = p.name;
     let mesh: IndexedMesh | undefined;
     if ("mesh" in p) {
       const err = validIndexed(p.mesh);

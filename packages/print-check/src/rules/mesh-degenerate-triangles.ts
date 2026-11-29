@@ -15,6 +15,6 @@ export const info: PrintRuleInfo = {
 export const rule: Rule<MeshCtx> = {
   info,
   run(ctx) {
-    for (const p of ctx.meshes) if (p.stats?.degenerate) ctx.emit(info.id, "info", [p.id], ctx.t["mesh-degenerate-triangles"].degenerate({ ref: p.id, count: p.stats.degenerate }));
+    for (const p of ctx.meshes) if (p.stats?.degenerate) ctx.emit(info.id, "info", [p.id], ctx.t["mesh-degenerate-triangles"].degenerate({ ref: p.name ?? p.id, count: p.stats.degenerate }));
   }
 };

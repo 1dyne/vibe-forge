@@ -14,6 +14,7 @@ import { finalizeHousing, checkHousing } from "../apps/web/lib/housing";
 import { designChecks, designChecksText, blockingReasons } from "../apps/web/lib/checkers";
 import { adoptFinding, report } from "../apps/web/lib/checkers/severity";
 import { circuitRuleChecks, wiringInput } from "../apps/web/lib/checkers/wiring";
+import { printInputs } from "../apps/web/lib/checkers/print";
 import { guardDesign } from "../apps/web/lib/checkers/tool-hooks";
 import { ToolError } from "../apps/web/lib/tool-kit";
 import type { HousingPlan, LocalProject, ProductForm } from "../apps/web/lib/project-types";
@@ -25,8 +26,9 @@ const calls = (seed as { calls: Call[] }).calls;
 const argsOf = (tool: string) => structuredClone(calls.find((c) => c.tool === tool)!.args);
 
 /** 시드를 도구와 같은 순수 함수로 프로젝트에 넣는다 (저장소 없이) */
-function samProject(edit?: (housing: HousingPlan) => void): LocalProject {
+function samProject(edit?: (housing: HousingPlan) => void, editForm?: (form: ProductForm) => void): LocalProject {
   const form: ProductForm = { ...argsOf("set_product_form").form, updatedAt: "2026-11-29T00:00:00.000Z" };
+  editForm?.(form);
   const { blueprint, review } = argsOf("submit_circuit");
   const build = buildFromSubmission(blueprint, review, null);
   const base = { id: "sam", name: "사만다", productForm: form, build, workflow: { profile: { ...argsOf("set_maker_profile") } } } as unknown as LocalProject;
@@ -82,17 +84,23 @@ describe("사만다 시드의 designChecks", () => {
     expect(dc.print!.summary.blocked).toBe(0);
     const skipped = dc.print!.skipped.map((s) => s.ruleId);
     expect(skipped).toEqual(expect.arrayContaining(["bed-size-exceeded", "wall-too-thin", "layer-height-ratio"]));
-    expect(dc.print!.findings.some((f) => f.ruleId === "fit-clearance" || f.ruleId === "fit-retention")).toBe(false); // 받침대는 테이프 (최종 설계)
+    expect(dc.print!.findings.some((f) => f.affected.includes("ped-in-body"))).toBe(false); // 받침대는 테이프 (최종 설계)
     // 작업대의 상자 STL(regionStl)은 생성 방식 때문에 늘 경고가 나와서 메시 검사를 하지 않고, 그렇다고 적는다
     expect(dc.print!.findings.some((f) => f.ruleId.startsWith("mesh-"))).toBe(false);
-    expect(dc.print!.findings.filter((f) => f.severity !== "info")).toEqual([]);
+    // 앞쪽 띠의 핀 끼움: 치수는 없고 설계 여유 0.3mm만 있다(designClearanceMm). CAD대로 걸쇠가 없어 잡아 주는 것이 없다
+    expect(dc.print!.findings.filter((f) => f.severity !== "info").map((f) => [f.ruleId, f.affected[0]])).toEqual([["fit-margin", "brow-in-body"], ["fit-retention", "brow-in-body"]]);
     expect(dc.print!.notBuilt.join("\n")).toContain("STL 파일 검사는 하지 않았어요");
     expect(dc.print!.notBuilt.join("\n")).toContain("앞쪽 띠를 몸통에 끼우는 자리");
   });
 
-  it("공차: 만들 수 있는 스택이 없고, 왜 없는지 적는다", () => {
-    expect(dc.tolerance!.findings).toEqual([]);
-    expect(dc.tolerance!.notBuilt.join("\n")).toMatch(/플러그의 바깥 크기|만들 수 있는 공차 스택이 없어요/);
+  it("공차: 자료가 적어도 부품마다 가장 빡빡한 곳을 quickFit으로 계산하고, 채워 넣은 가정을 보인다", () => {
+    expect(dc.tolerance!.findings.filter((f) => f.severity !== "info")).toEqual([]); // 모두 들어가요
+    const stacks = [...new Set(dc.tolerance!.findings.map((f) => f.affected[0]))].sort();
+    expect(stacks).toEqual(["HX1-under-brow", "LC1-in-body-x", "U1-under-brow"]);
+    const assumed = dc.tolerance!.findings.find((f) => f.affected[0] === "U1-under-brow")!.assumed!;
+    expect(assumed.join(" ")).toContain("완성품 미리보기의 위치");
+    expect(assumed.join(" ")).toContain("끼움 여유 0.3mm로 가정");
+    expect(dc.tolerance!.notBuilt.join("\n")).toContain("플러그의 바깥 크기");
   });
 
   it("전체: 저장을 막는 것은 없다", () => {
@@ -108,8 +116,9 @@ describe("처음 설계(받침대를 보드 밑 슬롯에 끼움)", () => {
 
   it("프린트: 여유 0(line-to-line)과 잡아 주는 것 없음", () => {
     const clearance = dc.print!.findings.find((f) => f.ruleId === "fit-clearance");
-    expect(clearance).toMatchObject({ severity: "warning", assumption: true, affected: expect.arrayContaining(["ped-in-body"]) });
-    expect(clearance!.evidence).toMatch(/0(\.0+)?\b/);
+    // fit-clearance는 이제 계산뿐이라 가정이 아니다. 틈 0은 warning (음수면 blocked, 아래)
+    expect(clearance).toMatchObject({ severity: "warning", assumption: false, affected: expect.arrayContaining(["ped-in-body"]) });
+    expect(clearance!.evidence).toBe("틈(설계값) 0mm");
     const retention = dc.print!.findings.find((f) => f.ruleId === "fit-retention");
     expect(retention).toMatchObject({ severity: "warning", affected: ["ped-in-body"] });
   });
@@ -122,6 +131,10 @@ describe("처음 설계(받침대를 보드 밑 슬롯에 끼움)", () => {
     expect(dc.tolerance!.findings.some((f) => f.ruleId === "suggested-fix")).toBe(true);
   });
 
+  it("공차 결과는 달그락 말(failText)로 말한다", () => {
+    expect(dc.tolerance!.findings.find((f) => f.ruleId === "fit-fails")!.text).toContain("받침대가 ATOMS3 Lite 밑에 들어가지 않아요");
+  });
+
   it("가정한 숫자 때문에 저장이 거절되지 않는다", () => {
     expect(dc.blocked).toBe(0);
     expect(() => guardDesign(first, ["print", "tolerance"], "하우징 계획")).not.toThrow();
@@ -130,6 +143,14 @@ describe("처음 설계(받침대를 보드 밑 슬롯에 끼움)", () => {
 });
 
 describe("출처가 있는 규칙의 blocked는 저장을 막는다", () => {
+  it("설계상 틈이 음수인 끼움(받침대가 0.5mm 더 높음) → 프린트 fit-clearance·공차 nominal-fails가 막는다", () => {
+    const tooTall = samProject((plan) => { plan.regions.find((r) => r.id === "ped")!.join = [{ to: "body", method: "slot", detail: "끼움" }]; }, (form) => { form.shape[3]!.size = [15.5, 24, 7.3]; });
+    const dc = designChecks(tooTall);
+    expect(dc.print!.findings.find((f) => f.ruleId === "fit-clearance")).toMatchObject({ severity: "blocked", assumption: false });
+    expect(dc.tolerance!.findings.find((f) => f.ruleId === "nominal-fails")).toMatchObject({ severity: "blocked", assumption: false });
+    expect(() => guardDesign(tooTall, ["print", "tolerance"], "하우징 계획")).toThrow(/받침대/);
+  });
+
   it("메이커스페이스 프린터(maxPrintMm)보다 큰 부위 → bed-size-exceeded로 거절", () => {
     const p = samProject();
     p.workflow!.profile.makerspaces = [{ id: "m1", name: "작은 프린터", where: "", printers: "", maxPrintMm: [60, 60, 60], url: "", note: "" }];
@@ -159,11 +180,17 @@ describe("배선: 기존 규칙과 합치기", () => {
   });
 
   it("카드가 없는 부품의 핀을 '없는 핀'으로 막지 않는다", () => {
-    const { input, notBuilt } = wiringInput(bp({ components: [uno, { ref: "X1", type: "sensor", valueOrModel: "모르는 센서", reason: "" }], nets: [{ name: "S", kind: "signal", members: ["U1.2", "X1.OUT"] }, { name: "GND", kind: "ground", members: ["U1.GND.1", "X1.GND"] }] }));
-    expect(input.parts.find((p) => p.ref === "X1")!.pins.map((p) => p.name).sort()).toEqual(["GND", "OUT"]);
-    expect(notBuilt.join()).toContain("X1");
+    const { input } = wiringInput(bp({ components: [uno, { ref: "X1", type: "sensor", valueOrModel: "모르는 센서", reason: "" }], nets: [{ name: "S", kind: "signal", members: ["U1.2", "X1.OUT"] }, { name: "GND", kind: "ground", members: ["U1.GND.1", "X1.GND"] }] }));
+    const x1 = input.parts.find((p) => p.ref === "X1")!;
+    expect(x1.pins.map((p) => [p.name, p.roles])).toEqual([["OUT", ["unknown"]], ["GND", ["unknown"]]]); // 역할 모름 → 검사기가 건너뜀으로
+    expect(x1.label).toBe("모르는 센서");
     const checks = circuitRuleChecks(bp({ components: [uno, { ref: "X1", type: "sensor", valueOrModel: "모르는 센서", reason: "" }], nets: [{ name: "S", kind: "signal", members: ["U1.2", "X1.OUT"] }, { name: "GND", kind: "ground", members: ["U1.GND.1", "X1.GND"] }] }));
     expect(checks.some((c) => c.id === "wiring:unknown-pin")).toBe(false);
+    // part-data-unknown(참고)은 문제 목록이 아니라 '확인하지 못한 것'에 들어간다
+    const p = { id: "x", name: "x", build: { blueprint: bp({ components: [uno, { ref: "X1", type: "sensor", valueOrModel: "모르는 센서", reason: "" }], nets: [{ name: "S", kind: "signal", members: ["U1.2", "X1.OUT"] }, { name: "GND", kind: "ground", members: ["U1.GND.1", "X1.GND"] }] }) } } as unknown as LocalProject;
+    const w = designChecks(p).wiring!;
+    expect(w.findings.some((f) => f.ruleId === "part-data-unknown")).toBe(false);
+    expect(w.needs!.some((n) => n.key === "partdata" && n.line.includes("모르는 센서"))).toBe(true);
   });
 
   it("Arduino의 analog_input 핀 번호 n은 An으로 본다 (펌웨어 생성기와 같게)", () => {
@@ -182,7 +209,7 @@ describe("쉬운 말", () => {
   });
   it("원래 문구와 규칙 id는 데이터에 남는다", () => {
     const f = dc.print!.findings.find((x) => x.ruleId === "fit-clearance")!;
-    expect(f.message.startsWith("ped-in-body:")).toBe(true);
+    expect(f.message.startsWith("받침대를 몸통에 끼우는 자리")).toBe(true); // 검사기에 이름(fit.name)을 넘긴다
     expect(f.affected).toContain("ped-in-body");
   });
   it("건너뛴 검사는 '무엇을 알려 주면 무엇을 더 확인하는지'로, 같은 이유는 한 줄로 묶는다", () => {
@@ -190,7 +217,7 @@ describe("쉬운 말", () => {
     expect(lines.filter((l) => l.startsWith("프린터의 노즐 굵기와 층 높이"))).toHaveLength(1);
     expect(lines.find((l) => l.startsWith("프린터의 노즐 굵기와 층 높이"))).toMatch(/알려 주시면 .*벽 두께.*를 더 확인해요/);
     expect(dc.print!.unchecked).toBe(new Set(dc.print!.skipped.map((x) => x.ruleId)).size);
-    expect(dc.print!.unchecked!).toBeLessThan(dc.print!.skipped.length); // 부위마다 반복된 것은 하나로 센다
+    expect(dc.print!.skipped.find((x) => x.ruleId === "wall-too-thin")!.needs).toEqual(["process.nozzleMm"]); // 검사기가 준 needs로 묶는다
   });
 });
 
@@ -216,10 +243,17 @@ describe("빠진 값을 채우면 건너뛴 검사가 줄어든다", () => {
     expect(after.print!.unchecked!).toBeLessThan(before.print!.unchecked!);
   });
 
-  it("출력 오차가 있으면 끼움 계산에 설계 여유 대신 그 값을 쓴다", () => {
-    const slot = (tol?: number) => designChecks(samProject((plan) => { plan.regions.find((r) => r.id === "ped")!.join = [{ to: "body", method: "slot", detail: "끼움" }]; if (tol != null) plan.printer = { printToleranceMm: tol }; }));
-    expect(slot().print!.findings.find((f) => f.ruleId === "fit-clearance")!.evidence).toContain("0.3");
-    expect(slot(0.1).print!.findings.find((f) => f.ruleId === "fit-clearance")!.evidence).toContain("0.1");
+  it("설계 여유는 designClearanceMm, 프린터 출력 오차는 dimensionalErrorMm로 따로 넘긴다", () => {
+    const { inputs } = printInputs(samProject());
+    expect(inputs[0]!.input.fits!.find((f) => f.id === "brow-in-body")).toMatchObject({ designClearanceMm: 0.3, name: "앞쪽 띠를 몸통에 끼우는 자리" });
+    expect(inputs[0]!.input.process.dimensionalErrorMm).toBeUndefined();
+    expect(inputs[0]!.input.parts.every((p) => p.toleranceMm === undefined && p.dimensionalErrorMm === undefined)).toBe(true);
+    const withErr = printInputs(samProject((plan) => { plan.printer = { printToleranceMm: 0.1 }; }));
+    expect(withErr.inputs[0]!.input.process.dimensionalErrorMm).toBe(0.1);
+    // 출력 오차를 모르면 끼움의 최악값은 건너뛰고(needs), 알면 계산한다
+    expect(before.print!.skipped.some((x) => x.ruleId === "fit-clearance" && x.needs?.includes("process.dimensionalErrorMm"))).toBe(true);
+    const after = designChecks(samProject((plan) => { plan.printer = { printToleranceMm: 0.1 }; }));
+    expect(after.print!.skipped.some((x) => x.ruleId === "fit-clearance")).toBe(false);
   });
 
   it("전원의 최대 전류 (set_power_budget의 source.maxCurrentMa)", () => {
@@ -269,7 +303,7 @@ describe("도구에 걸린 자리 (사만다 시드를 실제 도구로)", () =>
     const dc = project.designChecks;
     expect(dc.blocked).toBe(0);
     expect(dc.wiring.findings.map((f: { ruleId: string }) => f.ruleId)).toEqual(["ground-via-gpio"]); // 규칙 id는 데이터에 남는다
-    expect(dc.summary).toMatch(/^고쳐야 저장돼요 0 · 한 번 봐 주세요 1 · 확인하지 못했어요 \d+$/);
+    expect(dc.summary).toMatch(/^고쳐야 저장돼요 0 · 한 번 봐 주세요 3 · 확인하지 못했어요 \d+$/); // 배선 1(G7) + 앞쪽 띠 핀 끼움 2
     expect(dc.print.askUser.map((a: { ask: string }) => a.ask)).toEqual(expect.arrayContaining(["프린터의 노즐 굵기와 층 높이", "프린터가 뽑을 수 있는 크기(가로·세로·높이)"]));
     expect(dc.wiring.skipped.length).toBe(4);
     expect(dc.print.skipped.length).toBeGreaterThan(0);

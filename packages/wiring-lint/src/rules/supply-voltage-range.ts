@@ -14,8 +14,8 @@ export const supplyVoltageRange: Rule = {
         for (const net of a.netsOf(part.ref, pin)) {
           if (has(pin, "power-out") && net.claimedVoltages.some((c) => c.by === `${part.ref}.${pin.name}`)) continue;
           const key = `${part.ref}.${pin.name}`;
-          if (!part.supplyRange || (part.supplyRange.min == null && part.supplyRange.max == null)) { skip("noRange", { ref: part.ref }); continue; }
-          if (net.voltage == null) { skip("noVoltage", { key, net: net.name }); continue; }
+          if (!part.supplyRange || (part.supplyRange.min == null && part.supplyRange.max == null)) { skip("noRange", { ref: part.ref }, [`parts[${part.ref}].supplyRange`]); continue; }
+          if (net.voltage == null) { skip("noVoltage", { key, net: net.name }, [`nets[${net.name}].voltage`]); continue; }
           const { min, max } = part.supplyRange;
           const range = `${min != null ? fmtV(min) : "?"}–${max != null ? fmtV(max) : "?"}`;
           const evidence = `${net.name} = ${fmtV(net.voltage)} at ${key}; ${part.ref}${part.model ? ` (${part.model})` : ""} allows ${range}`;

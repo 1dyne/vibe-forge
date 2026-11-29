@@ -7,7 +7,7 @@ import type { CheckerId, CheckerReport, DesignFinding, Severity } from "./types"
 // 출처가 있는 규칙의 blocked만 저장·승인을 막는다. 검사기 RULES에 없는 ruleId도 출처를 모르는 것으로 본다.
 
 type RuleLike = { id: string; source: string | null; assumption: boolean };
-type ResultLike = { findings: Array<{ ruleId: string; severity: Severity; affected: string[]; message: string; evidence: string; fix?: string }>; skipped: Array<{ ruleId: string; why: string }> };
+type ResultLike = { findings: Array<{ ruleId: string; severity: Severity; affected: string[]; message: string; evidence: string; fix?: string }>; skipped: Array<{ ruleId: string; why: string; needs?: string[] }> };
 
 export function adoptFinding(checker: CheckerId, rules: RuleLike[], f: ResultLike["findings"][number], where?: string): DesignFinding {
   const rule = rules.find((r) => r.id === f.ruleId);
@@ -27,7 +27,7 @@ export function report(checker: CheckerId, version: string, rules: RuleLike[], r
   const skipped: CheckerReport["skipped"] = [];
   for (const { result, where } of results) {
     for (const f of result.findings) findings.push(adoptFinding(checker, rules, f, where));
-    for (const s of result.skipped) if (!skipped.some((x) => x.ruleId === s.ruleId && x.why === s.why)) skipped.push(where ? { ...s, where } : { ...s });
+    for (const s of result.skipped) if (!skipped.some((x) => x.ruleId === s.ruleId && x.why === s.why)) skipped.push({ ruleId: s.ruleId, why: s.why, ...(s.needs?.length ? { needs: [...s.needs] } : {}), ...(where ? { where } : {}) });
   }
   findings.sort((a, b) => ORDER[a.severity] - ORDER[b.severity]);
   const summary = { blocked: 0, warning: 0, info: 0 };

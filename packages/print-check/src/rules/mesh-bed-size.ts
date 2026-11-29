@@ -19,12 +19,12 @@ export const rule: Rule<MeshCtx> = {
     const bed = ctx.process.bedMm;
     for (const p of ctx.meshes) {
       if (!p.stats) continue;
-      if (!bed) { ctx.skip(info.id, ctx.t.skip(p.id, ["process.bedMm"])); continue; }
+      if (!bed) { ctx.skip(info.id, p.id, p.name ?? p.id, ["process.bedMm"]); continue; }
       const { min, max } = p.stats.bbox;
       const size: Vec3 = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
       const fit = bedFit(size, bed);
-      if (fit === 2) ctx.emit(info.id, "blocked", [p.id], ctx.t["bed-size-exceeded"].tooBig({ ref: p.id, size, bed }));
-      else if (fit === 1) ctx.emit(info.id, "info", [p.id], ctx.t["bed-size-exceeded"].rotate({ ref: p.id, size, bed }));
+      if (fit === 2) ctx.emit(info.id, "blocked", [p.id], ctx.t["bed-size-exceeded"].tooBig({ ref: p.name ?? p.id, size, bed }));
+      else if (fit === 1) ctx.emit(info.id, "info", [p.id], ctx.t["bed-size-exceeded"].rotate({ ref: p.name ?? p.id, size, bed }));
     }
   }
 };

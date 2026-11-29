@@ -1,17 +1,17 @@
 import type { Ctx, Rule } from "../engine.js";
-import { fitNumbers } from "../fits.js";
-import { PRESS_MAX_INTERFERENCE_MM, SLIP_LOOSE_MM } from "../thresholds.js";
+import { fitNominal } from "../fits.js";
 import type { PrintRuleInfo } from "../types.js";
+
+const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
 
 export const info: PrintRuleInfo = {
   id: "fit-clearance",
-  title: "Worst-case clearance of a press, slip or slot fit",
-  source: "Worst-case arithmetic: gap = (hole − shaft) ± 2·tolerance, tolerance as stated in the input. Loose / crack limits: assumption",
-  assumption: true,
+  title: "Fit that cannot assemble or cannot grip, by arithmetic",
+  source: "Arithmetic on the input: nominal gap = hole − shaft (or the stated design clearance); worst case = nominal ± 2 × the printer error stated in the input. No external threshold",
+  assumption: false,
   level: "parametric",
   maxSeverity: "blocked",
-  threshold: `slip/slot: blocked when nominal gap < 0, warning when nominal gap = 0 (line-to-line) or worst-case gap < 0, info when worst-case gap > ${SLIP_LOOSE_MM} mm. press: warning when nominal gap ≥ 0, when the worst-case range crosses 0, or when worst-case interference > ${PRESS_MAX_INTERFERENCE_MM} mm`,
-  verifyAgainst: "Prusa Knowledge Base / Protolabs-Hubs FDM guidance on clearance for connecting parts; your printer's measured hole and pin error (print a tolerance test)"
+  threshold: "slip/slot: blocked when nominal gap < 0; warning when nominal gap = 0 (line-to-line); warning when the worst case with the STATED printer error is < 0. press: warning when nominal gap ≥ 0 (no interference); warning when the worst case with the stated error crosses 0. Worst-case checks run only when dimensionalErrorMm is given (otherwise see fit-margin)"
 };
 
 export const rule: Rule<Ctx> = {
@@ -19,19 +19,19 @@ export const rule: Rule<Ctx> = {
   run(ctx) {
     const m = ctx.t["fit-clearance"];
     for (const fit of ctx.input.fits ?? []) {
-      const r = fitNumbers(ctx, fit);
-      if (typeof r === "string") { ctx.skip(info.id, r); continue; }
-      const ref = fit.id, affected = [fit.id, r.hole.label, r.shaft.label];
-      const p = { ref, gap: r.gap, min: r.min, max: r.max, tol: r.tol };
+      const r = fitNominal(ctx, info.id, fit);
+      if (!r) continue;
+      const ref = r.label, gap = r.gap, tol = r.stated;
+      const worst = tol === undefined ? null : { min: r6(gap - 2 * tol), max: r6(gap + 2 * tol) };
       if (fit.kind === "press") {
-        if (r.gap >= 0) ctx.emit(info.id, "warning", affected, m.noGrip({ ref, gap: r.gap }));
-        else if (r.max >= 0) ctx.emit(info.id, "warning", affected, m.uncertain(p));
-        else if (-r.min > PRESS_MAX_INTERFERENCE_MM) ctx.emit(info.id, "warning", affected, m.crack({ ref, gap: r.gap, min: r.min, limit: PRESS_MAX_INTERFERENCE_MM }));
+        if (gap >= 0) ctx.emit(info.id, "warning", r.affected, m.noGrip({ ref, gap }));
+        else if (!worst) ctx.skip(info.id, fit.id, ref, ["process.dimensionalErrorMm"]);
+        else if (worst.max >= 0) ctx.emit(info.id, "warning", r.affected, m.uncertain({ ref, gap, ...worst, tol: tol!, assumed: false }));
       } else {
-        if (r.gap < 0) ctx.emit(info.id, "blocked", affected, m.noRoom({ ref, gap: r.gap, kind: fit.kind }));
-        else if (Math.abs(r.gap) < 1e-9) ctx.emit(info.id, "warning", affected, m.zero({ ...p, kind: fit.kind }));
-        else if (r.min < 0) ctx.emit(info.id, "warning", affected, m.mayNotFit(p));
-        else if (r.max > SLIP_LOOSE_MM) ctx.emit(info.id, "info", affected, m.loose({ ...p, limit: SLIP_LOOSE_MM }));
+        if (gap < 0) ctx.emit(info.id, "blocked", r.affected, m.noRoom({ ref, gap, kind: fit.kind }));
+        else if (gap === 0) ctx.emit(info.id, "warning", r.affected, m.zero({ ref, gap, kind: fit.kind }));
+        else if (!worst) ctx.skip(info.id, fit.id, ref, ["process.dimensionalErrorMm"]);
+        else if (worst.min < 0) ctx.emit(info.id, "warning", r.affected, m.mayNotFit({ ref, gap, ...worst, tol: tol!, assumed: false }));
       }
     }
   }

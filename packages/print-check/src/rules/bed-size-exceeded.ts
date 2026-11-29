@@ -1,4 +1,4 @@
-import { missing, type Ctx, type Rule } from "../engine.js";
+import { missing, partLabel, type Ctx, type Rule } from "../engine.js";
 import type { PrintRuleInfo, Vec3 } from "../types.js";
 
 export const info: PrintRuleInfo = {
@@ -24,11 +24,12 @@ export const rule: Rule<Ctx> = {
   run(ctx) {
     const bed = ctx.process.bedMm;
     for (const part of ctx.input.parts) {
+      const label = partLabel(ctx, part);
       const miss = [...(bed ? [] : ["process.bedMm"]), ...missing(part, ["sizeMm"])];
-      if (miss.length) { ctx.skip(info.id, ctx.t.skip(part.id, miss)); continue; }
+      if (miss.length) { ctx.skip(info.id, part.id, label, miss); continue; }
       const size = part.sizeMm!, fit = bedFit(size, bed!);
-      if (fit === 2) ctx.emit(info.id, "blocked", [part.id], ctx.t["bed-size-exceeded"].tooBig({ ref: part.id, size, bed: bed! }));
-      else if (fit === 1) ctx.emit(info.id, "info", [part.id], ctx.t["bed-size-exceeded"].rotate({ ref: part.id, size, bed: bed! }));
+      if (fit === 2) ctx.emit(info.id, "blocked", [part.id], ctx.t["bed-size-exceeded"].tooBig({ ref: label, size, bed: bed! }));
+      else if (fit === 1) ctx.emit(info.id, "info", [part.id], ctx.t["bed-size-exceeded"].rotate({ ref: label, size, bed: bed! }));
     }
   }
 };

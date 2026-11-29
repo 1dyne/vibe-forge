@@ -1,4 +1,5 @@
 import type { Ctx, Rule } from "../engine.js";
+import { fitLabel, resolveEnd } from "../fits.js";
 import type { PrintRuleInfo } from "../types.js";
 
 export const info: PrintRuleInfo = {
@@ -17,8 +18,9 @@ export const rule: Rule<Ctx> = {
   run(ctx) {
     for (const fit of ctx.input.fits ?? []) {
       if (fit.kind === "press") continue;
-      if (fit.retention === undefined) { ctx.skip(info.id, ctx.t.skip(fit.id, ["retention"])); continue; }
-      if (fit.retention === "none" || fit.retention === "friction") ctx.emit(info.id, "warning", [fit.id], ctx.t["fit-retention"].noHold({ ref: fit.id, kind: fit.kind, retention: fit.retention }));
+      const label = fitLabel(ctx, fit, resolveEnd(ctx, fit.hole, "hole"), resolveEnd(ctx, fit.shaft, "shaft"));
+      if (fit.retention === undefined) { ctx.skip(info.id, fit.id, label, [`fits.${fit.id}.retention`]); continue; }
+      if (fit.retention === "none" || fit.retention === "friction") ctx.emit(info.id, "warning", [fit.id], ctx.t["fit-retention"].noHold({ ref: label, kind: fit.kind, retention: fit.retention }));
     }
   }
 };

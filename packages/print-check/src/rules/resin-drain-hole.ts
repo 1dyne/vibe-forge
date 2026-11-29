@@ -1,4 +1,4 @@
-import type { Ctx, Rule } from "../engine.js";
+import { partLabel, type Ctx, type Rule } from "../engine.js";
 import { RESIN_DRAIN_MIN_MM } from "../thresholds.js";
 import type { PrintRuleInfo } from "../types.js";
 
@@ -20,10 +20,10 @@ export const rule: Rule<Ctx> = {
     const m = ctx.t["resin-drain-hole"];
     for (const part of ctx.input.parts) {
       if (!part.hollow?.enclosed) continue;
-      const d = part.hollow.drainHoleDiameterMm;
-      if (d === undefined) { ctx.skip(info.id, ctx.t.skip(part.id, ["hollow.drainHoleDiameterMm (0 = none)"])); continue; }
-      if (d <= 0) ctx.emit(info.id, "blocked", [part.id], m.none({ ref: part.id }));
-      else if (d < RESIN_DRAIN_MIN_MM) ctx.emit(info.id, "warning", [part.id], m.small({ ref: part.id, d, min: RESIN_DRAIN_MIN_MM }));
+      const label = partLabel(ctx, part), d = part.hollow.drainHoleDiameterMm;
+      if (d === undefined) { ctx.skip(info.id, part.id, label, ["hollow.drainHoleDiameterMm"]); continue; }
+      if (d <= 0) ctx.emit(info.id, "blocked", [part.id], m.none({ ref: label }));
+      else if (d < RESIN_DRAIN_MIN_MM) ctx.emit(info.id, "warning", [part.id], m.small({ ref: label, d, min: RESIN_DRAIN_MIN_MM }));
     }
   }
 };

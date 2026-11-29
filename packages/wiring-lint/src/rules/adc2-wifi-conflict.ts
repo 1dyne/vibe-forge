@@ -8,7 +8,7 @@ export const adc2WifiConflict: Rule = {
     for (const use of a.boardUses) {
       if (!use.needs.has("adc") || !has(use.pin, "adc2") || has(use.pin, "adc")) continue;
       const wifi = a.input.radios?.wifi;
-      if (wifi == null) { skip("noRadio", { pin: use.key }); continue; }
+      if (wifi == null) { skip("noRadio", { pin: use.key }, ["radios.wifi"]); continue; }
       if (!wifi) continue;
       const classic = use.board.board?.family === "esp32";
       report({ severity: classic ? "blocked" : "warning", affected: [use.key], variant: classic ? "classic" : "other", params: { pin: use.key }, evidence: `${use.key} is ADC2${use.board.board?.family ? ` on ${use.board.board.family}` : ""}; radios.wifi = true` });

@@ -1,17 +1,17 @@
 import type { Rule } from "./context.js";
 
-/** info: some tolerances in the stack come from presets marked as assumptions. */
+/** info: the stack uses tolerances flagged as assumptions, or the caller had to assume things to build it. */
 export const assumedTolerance: Rule = {
-  info: { id: "assumed-tolerance", title: "Stack uses tolerance values that are assumptions", source: null, assumption: false },
+  info: { id: "assumed-tolerance", title: "Stack uses assumed tolerance values or assumed dimensions", source: "Flags on the presets (README §4) and the stack's `assumed` notes.", assumption: false },
   run(ctx) {
-    const items = ctx.a.contributors.filter((c) => c.assumption).map((c) => ({ id: c.id, basis: c.basis }));
-    if (!items.length) return [];
+    const cs = ctx.a.contributors.filter((c) => c.assumption);
+    const notes = (ctx.locale === "en" ? ctx.stack.assumedEn ?? ctx.stack.assumed : ctx.stack.assumed) ?? [];
+    if (!cs.length && !notes.length) return [];
+    const items = cs.map((c) => ({ label: ctx.locale === "en" ? c.labelEn : c.label, basis: ctx.m.basisName(c.basis) }));
     return [{
-      ruleId: "assumed-tolerance",
-      severity: "info",
-      affected: [ctx.a.id, ...items.map((i) => `${ctx.a.id}.${i.id}`)],
-      message: ctx.m.assumed(ctx, items.map((i) => i.id)),
-      evidence: ctx.m.assumedEvidence(ctx, items)
+      ruleId: "assumed-tolerance", severity: "info",
+      affected: [ctx.a.id, ...cs.map((c) => `${ctx.a.id}.${c.id}`)],
+      message: ctx.m.assumed(ctx, cs.length, notes), evidence: ctx.m.assumedEvidence(ctx, items, notes)
     }];
   }
 };

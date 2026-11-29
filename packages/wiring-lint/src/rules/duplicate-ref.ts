@@ -1,6 +1,7 @@
 import type { Rule } from "../rule.js";
 
 export const duplicateRef: Rule = {
+  usesPinRoles: false,
   info: { id: "duplicate-ref", title: "Two parts share one reference name", source: "Input consistency: \"REF.PIN\" must point at exactly one part", assumption: false },
   run({ a, report }) {
     const count = new Map<string, number>();

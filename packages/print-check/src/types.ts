@@ -29,7 +29,21 @@ export type CheckResult = {
   findings: Finding[];
   summary: { blocked: number; warning: number; info: number };
   /** Rules that could not run because the input lacked the data */
-  skipped: Array<{ ruleId: string; why: string }>;
+  skipped: SkipEntry[];
+};
+
+/**
+ * One rule that could not run. `ruleId` and `why` are the contract fields; `needs` and `affected`
+ * are extra (optional in the type, always filled by this package).
+ */
+export type SkipEntry = {
+  ruleId: string;
+  /** Plain-language reason naming what the person should provide, in the requested locale */
+  why: string;
+  /** Machine-readable input paths that would let the rule run: "process.nozzleMm", "<part>.<feature>.thicknessMm", "fits.<fit>.retention", "<part>.sizeMm". Empty when no input field would help (e.g. an open mesh). */
+  needs?: string[];
+  /** Part / feature / fit ids the skip applies to (one entry covers all of them) */
+  affected?: string[];
 };
 
 export type CheckOptions = { locale?: "ko" | "en"; disable?: string[] };
@@ -66,13 +80,20 @@ export type ProcessSpec = {
   bedMm?: Vec3;
   /** Are support structures allowed for this print? */
   supportsAllowed?: boolean;
-  /** ± deviation of any printed dimension (hole diameter, pin diameter, slot width), mm. Used for worst-case fits. */
+  /**
+   * Printer capability: ± error of any printed dimension (hole diameter, pin diameter, slot width), mm.
+   * Measure it with a test print. Used for worst-case fits. Not the same as a design clearance.
+   */
+  dimensionalErrorMm?: number;
+  /** @deprecated Same meaning as dimensionalErrorMm (printer error), kept for compatibility. Do not put a design clearance here. */
   toleranceMm?: number;
 };
 
 export type FeatureBase = {
   /** Unique inside its part */
   id: string;
+  /** Name shown to people in messages (e.g. "고정 핀 1"); the id is used only in `affected` */
+  name?: string;
   /** Free text, not used by rules */
   note?: string;
 };
@@ -235,7 +256,9 @@ export type PrintPart = {
   orientation?: string;
   /** Overrides process.material */
   material?: string;
-  /** Overrides process.toleranceMm */
+  /** Overrides process.dimensionalErrorMm for this part */
+  dimensionalErrorMm?: number;
+  /** @deprecated alias of dimensionalErrorMm */
   toleranceMm?: number;
   /** Resin: hollowed part. enclosed = the cavity is closed off from the outside except through drain holes */
   hollow?: { enclosed: boolean; drainHoleDiameterMm?: number };
@@ -252,11 +275,20 @@ export type FitEnd = {
 
 export type Fit = {
   id: string;
+  /** Name shown to people in messages */
+  name?: string;
   /** press = must grip by interference; slip = must slide in freely; slot = a tab, board or block slides into a gap */
   kind: "press" | "slip" | "slot";
   hole: FitEnd;
   shaft: FitEnd;
-  /** Overrides the part / process tolerance for this fit */
+  /**
+   * Designed clearance (hole − shaft, diametral), mm: negative = interference. Used when the two sizes are not
+   * both given; when they are, the sizes win.
+   */
+  designClearanceMm?: number;
+  /** Printer error for this fit (± per dimension); overrides the parts' and the process value */
+  dimensionalErrorMm?: number;
+  /** @deprecated alias of dimensionalErrorMm */
   toleranceMm?: number;
   /** What keeps the two parts together once assembled */
   retention?: "none" | "friction" | "detent" | "snap" | "screw" | "tape" | "glue";

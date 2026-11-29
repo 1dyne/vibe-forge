@@ -16,10 +16,12 @@ export type RuleContext = {
   a: Analysis;
   report(r: Report): void;
   /** Record that the rule (or part of it) could not run. `variant` picks the text from the catalog's skip entries. */
-  skip(variant: string, params?: Params): void;
+  skip(variant: string, params?: Params, needs?: string[]): void;
 };
 
 export type Rule = {
   info: RuleInfo;
+  /** false when the rule does not look at pin roles (it then ignores `unknown` pins). Default true. */
+  usesPinRoles?: boolean;
   run(ctx: RuleContext): void;
 };

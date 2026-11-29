@@ -15,6 +15,6 @@ export const info: PrintRuleInfo = {
 export const rule: Rule<MeshCtx> = {
   info,
   run(ctx) {
-    for (const p of ctx.meshes) if (p.error) ctx.emit(info.id, "blocked", [p.id], ctx.t["mesh-unreadable"].bad({ ref: p.id, why: p.error }));
+    for (const p of ctx.meshes) if (p.error) ctx.emit(info.id, "blocked", [p.id], ctx.t["mesh-unreadable"].bad({ ref: p.name ?? p.id, why: p.error }));
   }
 };

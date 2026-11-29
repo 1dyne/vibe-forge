@@ -17,17 +17,17 @@ export const rule: Rule<Ctx> = {
   info,
   run(ctx) {
     const m = ctx.t["heat-insert-hole"];
-    for (const { f, ref } of featuresOf(ctx.input, "screw")) {
+    for (const { f, ref, label } of featuresOf(ctx, "screw")) {
       if (f.method !== "heat_insert") continue;
       const ins = f.insert ?? {};
       const name = ins.name ?? (f.screw ? `${f.screw} insert` : "insert");
-      if (f.holeDiameterMm === undefined || ins.recommendedHoleMm === undefined) ctx.skip(info.id, ctx.t.skip(ref, [...missing(f, ["holeDiameterMm"]), ...(ins.recommendedHoleMm === undefined ? ["insert.recommendedHoleMm (datasheet)"] : [])]));
-      else if (Math.abs(f.holeDiameterMm - ins.recommendedHoleMm) > INSERT_HOLE_DEV_MM + 1e-9) ctx.emit(info.id, "warning", [ref], m.holeDev({ ref, d: f.holeDiameterMm, rec: ins.recommendedHoleMm, name }));
-      if (f.depthMm === undefined || ins.lengthMm === undefined) ctx.skip(info.id, ctx.t.skip(ref, [...missing(f, ["depthMm"]), ...(ins.lengthMm === undefined ? ["insert.lengthMm"] : [])]));
-      else if (f.depthMm < ins.lengthMm + INSERT_EXTRA_DEPTH_MM) ctx.emit(info.id, "warning", [ref], m.shallow({ ref, depth: f.depthMm, min: ins.lengthMm + INSERT_EXTRA_DEPTH_MM }));
-      if (f.wallAroundMm === undefined || ins.outerDiameterMm === undefined) ctx.skip(info.id, ctx.t.skip(ref, [...missing(f, ["wallAroundMm"]), ...(ins.outerDiameterMm === undefined ? ["insert.outerDiameterMm"] : [])]));
-      else if (f.wallAroundMm < ins.outerDiameterMm * INSERT_WALL_OF_OD) ctx.emit(info.id, "warning", [ref], m.thinWall({ ref, w: f.wallAroundMm, min: ins.outerDiameterMm * INSERT_WALL_OF_OD }));
-      if (f.axis === "horizontal") ctx.emit(info.id, "info", [ref], m.horizontal({ ref }));
+      if (f.holeDiameterMm === undefined || ins.recommendedHoleMm === undefined) ctx.skip(info.id, ref, label, [...missing(f, ["holeDiameterMm"]), ...(ins.recommendedHoleMm === undefined ? ["insert.recommendedHoleMm"] : [])]);
+      else if (Math.abs(f.holeDiameterMm - ins.recommendedHoleMm) > INSERT_HOLE_DEV_MM + 1e-9) ctx.emit(info.id, "warning", [ref], m.holeDev({ ref: label, d: f.holeDiameterMm, rec: ins.recommendedHoleMm, name }));
+      if (f.depthMm === undefined || ins.lengthMm === undefined) ctx.skip(info.id, ref, label, [...missing(f, ["depthMm"]), ...(ins.lengthMm === undefined ? ["insert.lengthMm"] : [])]);
+      else if (f.depthMm < ins.lengthMm + INSERT_EXTRA_DEPTH_MM) ctx.emit(info.id, "warning", [ref], m.shallow({ ref: label, depth: f.depthMm, min: ins.lengthMm + INSERT_EXTRA_DEPTH_MM }));
+      if (f.wallAroundMm === undefined || ins.outerDiameterMm === undefined) ctx.skip(info.id, ref, label, [...missing(f, ["wallAroundMm"]), ...(ins.outerDiameterMm === undefined ? ["insert.outerDiameterMm"] : [])]);
+      else if (f.wallAroundMm < ins.outerDiameterMm * INSERT_WALL_OF_OD) ctx.emit(info.id, "warning", [ref], m.thinWall({ ref: label, w: f.wallAroundMm, min: ins.outerDiameterMm * INSERT_WALL_OF_OD }));
+      if (f.axis === "horizontal") ctx.emit(info.id, "info", [ref], m.horizontal({ ref: label }));
     }
   }
 };

@@ -22,6 +22,8 @@ export type DesignFinding = {
   fix?: string;
   /** 어느 입력에서 나왔는지 사람이 읽을 이름(예: "몸통 STL") */
   where?: string;
+  /** 공차 스택을 만들 때 채워 넣은 가정 (quickFit의 Stack.assumed). 화면의 '숫자로 보기'에 보인다 */
+  assumed?: string[];
   /** 사람에게 보일 쉬운 말: id를 부위의 한국어 이름으로 바꾼 것 (plain.ts). 없으면 message */
   text?: string;
   fixText?: string | null;
@@ -34,7 +36,7 @@ export type CheckerReport = {
   findings: DesignFinding[];
   summary: { blocked: number; warning: number; info: number };
   /** 자료가 없어 검사기가 돌리지 못한 규칙 (검사기가 낸 그대로) */
-  skipped: Array<{ ruleId: string; why: string; where?: string }>;
+  skipped: Array<{ ruleId: string; why: string; where?: string; /** 검사기가 알려 준, 채우면 이 규칙이 도는 입력 경로 (예: process.nozzleMm) */ needs?: string[] }>;
   /** 달그락 데이터로 검사 입력을 만들지 못한 것 (어댑터가 건너뛴 것과 그 이유) */
   notBuilt: string[];
   /** 건너뛴 검사를 "무엇을 알려 주면 무엇을 더 확인하는지"로 묶은 것 (plain.ts) */

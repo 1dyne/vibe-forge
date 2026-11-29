@@ -37,20 +37,27 @@ export type SlotFit = {
  * slot(끼움) 결합 가운데 "부위가 받는 쪽 바닥에 서 있고, 그 위에 내부 부품이 얹혀 사이에 끼워지는" 경우.
  * (사만다 처음 설계: 받침대가 몸통 바닥과 보드 사이 6.8mm에 끼워졌다.) 그 밖의 slot은 치수를 알 수 없다.
  */
-export function slotFits(project: LocalProject): { fits: SlotFit[]; notBuilt: string[] } {
-  const fits: SlotFit[] = [], notBuilt: string[] = [];
+/** 치수는 없지만 부위의 설계 여유(toleranceMm)는 있는 끼움 (예: 앞쪽 띠의 핀을 몸통 구멍에 끼움) */
+export type LooseSlot = { id: string; shaft: HousingRegion; hole: HousingRegion; retention: SlotFit["retention"]; detail: string; name: string };
+
+export const fitName = (shaft: HousingRegion, hole: HousingRegion) => `${eulReul(shaft.name)} ${hole.name}에 끼우는 자리`;
+
+export function slotFits(project: LocalProject): { fits: SlotFit[]; loose: LooseSlot[]; notBuilt: string[] } {
+  const fits: SlotFit[] = [], loose: LooseSlot[] = [], notBuilt: string[] = [];
   const form = project.productForm, housing = project.housing;
-  if (!form || !housing) return { fits, notBuilt };
+  if (!form || !housing) return { fits, loose, notBuilt };
   for (const r of housing.regions) for (const j of r.join) {
     if (j.method !== "slot") continue;
     const target = housing.regions.find((x) => x.id === j.to);
-    const fit = target ? slotUnderPart(r, target, form) : null;
-    if (!fit) { notBuilt.push(`${eulReul(r.name)} ${target?.name ?? j.to}에 끼우는 자리: 구멍·핀·홈의 치수가 설계에 없어서 여유를 계산하지 못했어요.`); continue; }
-    const other = r.join.filter((x) => x.to === j.to && x !== j).map((x) => x.method).concat(target!.join.filter((x) => x.to === r.id).map((x) => x.method));
+    if (!target) { notBuilt.push(`${r.name}의 끼움: 받는 부위(${j.to})가 하우징 계획에 없어요.`); continue; }
+    const other = r.join.filter((x) => x.to === j.to && x !== j).map((x) => x.method).concat(target.join.filter((x) => x.to === r.id).map((x) => x.method));
     const retention = other.includes("screw") || other.includes("heat_insert") ? "screw" : other.includes("tape") ? "tape" : other.includes("glue") ? "glue" : other.includes("snap") ? "snap" : "none";
-    fits.push({ ...fit, retention, detail: j.detail });
+    const fit = slotUnderPart(r, target, form);
+    if (fit) { fits.push({ ...fit, retention, detail: j.detail }); continue; }
+    loose.push({ id: `${r.id}-in-${target.id}`, shaft: r, hole: target, retention, detail: j.detail, name: fitName(r, target) });
+    notBuilt.push(`${fitName(r, target)}: 구멍·핀·홈의 치수가 설계에 없어서${r.toleranceMm != null ? `, 부위에 적은 끼움 여유 ${r.toleranceMm}mm로만 봤어요.` : " 여유를 계산하지 못했어요."}`);
   }
-  return { fits, notBuilt };
+  return { fits, loose, notBuilt };
 }
 
 function slotUnderPart(shaft: HousingRegion, hole: HousingRegion, form: ProductForm): Omit<SlotFit, "retention" | "detail"> | null {

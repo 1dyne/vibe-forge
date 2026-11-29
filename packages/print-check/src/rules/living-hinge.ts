@@ -17,20 +17,20 @@ export const rule: Rule<Ctx> = {
   info,
   run(ctx) {
     const m = ctx.t["living-hinge"];
-    for (const { part, f, ref } of featuresOf(ctx.input, "livingHinge")) {
+    for (const { part, f, ref, label } of featuresOf(ctx, "livingHinge")) {
       const mat = partMaterial(ctx, part);
-      if (!mat.name) ctx.skip(info.id, ctx.t.skip(ref, ["material"]));
-      else if (!mat.key) ctx.skip(info.id, ctx.t.unknownMaterial(ref, mat.name));
-      else if (!HINGE_OK_MATERIALS.includes(mat.key)) ctx.emit(info.id, "warning", [ref], m.material({ ref, mat: mat.key }));
-      if (f.thicknessMm === undefined) ctx.skip(info.id, ctx.t.skip(ref, ["thicknessMm"]));
-      else if (!ctx.process.layerHeightMm) ctx.skip(info.id, ctx.t.skip(ref, ["process.layerHeightMm"]));
+      if (!mat.name) ctx.skip(info.id, ref, label, ["material"]);
+      else if (!mat.key) ctx.skip(info.id, ref, label, ["material"], { kind: "unknownMaterial", material: mat.name });
+      else if (!HINGE_OK_MATERIALS.includes(mat.key)) ctx.emit(info.id, "warning", [ref], m.material({ ref: label, mat: mat.key }));
+      if (f.thicknessMm === undefined) ctx.skip(info.id, ref, label, ["thicknessMm"]);
+      else if (!ctx.process.layerHeightMm) ctx.skip(info.id, ref, label, ["process.layerHeightMm"]);
       else {
         const min = ctx.process.layerHeightMm * HINGE_THICKNESS_MIN_LAYERS;
-        if (f.thicknessMm < min || f.thicknessMm > HINGE_THICKNESS_MAX_MM) ctx.emit(info.id, "warning", [ref], m.thickness({ ref, t: f.thicknessMm, min, max: HINGE_THICKNESS_MAX_MM }));
+        if (f.thicknessMm < min || f.thicknessMm > HINGE_THICKNESS_MAX_MM) ctx.emit(info.id, "warning", [ref], m.thickness({ ref: label, t: f.thicknessMm, min, max: HINGE_THICKNESS_MAX_MM }));
       }
       if (ctx.process.kind === "fdm") {
-        if (f.printedFlat === undefined) ctx.skip(info.id, ctx.t.skip(ref, ["printedFlat"]));
-        else if (!f.printedFlat) ctx.emit(info.id, "warning", [ref], m.notFlat({ ref }));
+        if (f.printedFlat === undefined) ctx.skip(info.id, ref, label, ["printedFlat"]);
+        else if (!f.printedFlat) ctx.emit(info.id, "warning", [ref], m.notFlat({ ref: label }));
       }
     }
   }

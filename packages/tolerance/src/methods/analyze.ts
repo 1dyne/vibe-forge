@@ -96,7 +96,7 @@ export function contributions(cs: ResolvedContributor[]): Contribution[] {
   const tw = wc.reduce((a, b) => a + b, 0);
   const tv = v.reduce((a, b) => a + b, 0);
   return cs
-    .map((c, i) => ({ id: c.id, label: c.label, worstCaseMm: clean(wc[i]!), worstCaseShare: tw > 0 ? clean(wc[i]! / tw) : 0, varianceShare: tv > 0 ? clean(v[i]! / tv) : 0 }))
+    .map((c, i) => ({ id: c.id, label: c.label, labelEn: c.labelEn, worstCaseMm: clean(wc[i]!), worstCaseShare: tw > 0 ? clean(wc[i]! / tw) : 0, varianceShare: tv > 0 ? clean(v[i]! / tv) : 0 }))
     .sort((x, y) => y.worstCaseMm - x.worstCaseMm || y.varianceShare - x.varianceShare || (x.id < y.id ? -1 : 1));
 }
 

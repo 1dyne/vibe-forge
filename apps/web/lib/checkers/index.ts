@@ -5,6 +5,7 @@ import type { CheckerReport, DesignChecks, DesignFinding } from "./types";
 import { wiringReport, duplicateOfOld } from "./wiring";
 import { evaluateRules } from "../parts/rules";
 import { humanize, namesFor, needGroups, uncheckedCount } from "./plain";
+import { mergeSpots } from "./merge";
 
 export type { CheckerReport, DesignChecks, DesignFinding } from "./types";
 
@@ -15,7 +16,8 @@ export function designChecks(project: LocalProject): DesignChecks {
   let wiring: CheckerReport | null = null;
   const bp = project.build?.blueprint;
   if (bp?.components.length && bp.nets.length) {
-    const full = wiringReport(bp, { kind: project.power?.source.kind, maxCurrentMa: project.power?.source.maxCurrentMa });
+    const labels = Object.fromEntries((project.productForm?.internals ?? []).map((i) => [i.ref, i.label]));
+    const full = wiringReport(bp, { kind: project.power?.source.kind, maxCurrentMa: project.power?.source.maxCurrentMa }, labels);
     // 기존 규칙(lib/parts/rules.ts)이 이미 말한 것은 빼고 보여 준다 (회로 검사 목록에 한 번만)
     const old = evaluateRules(bp.components, bp.nets, bp.supplyVoltage);
     const findings = full.findings.filter((f) => !duplicateOfOld(f, old));
@@ -23,7 +25,14 @@ export function designChecks(project: LocalProject): DesignChecks {
     wiring = { ...full, findings, summary: count(findings), notBuilt: [...full.notBuilt, ...(dropped ? [`같은 문제를 기존 회로 검사가 이미 말한 ${dropped}건은 위의 회로 검사 목록에만 보여요.`] : [])] };
   }
   const names = namesFor(project);
-  const plain = (r: CheckerReport | null): CheckerReport | null => r && { ...r, findings: r.findings.map((f) => ({ ...f, ...humanize(f, names) })), needs: needGroups(r), unchecked: uncheckedCount(r) };
+  const plain = (r: CheckerReport | null): CheckerReport | null => {
+    if (!r) return r;
+    // part-data-unknown(참고)은 문제가 아니라 "자료가 없어 보지 못한 것"이라 '확인하지 못한 것' 쪽으로 옮긴다
+    const unknownParts = r.findings.filter((f) => f.ruleId === "part-data-unknown");
+    const findings = r.findings.filter((f) => f.ruleId !== "part-data-unknown").map((f) => ({ ...f, ...humanize(f, names) }));
+    const needs = [...needGroups(r), ...unknownParts.map((f) => ({ key: "partdata", ask: "부품의 각 핀이 무슨 일을 하는지(부품 카드)", rules: [f.ruleId], line: humanize(f, names).text }))];
+    return { ...r, findings, summary: count(findings), needs, unchecked: uncheckedCount(r) + unknownParts.length };
+  };
   wiring = plain(wiring);
   const print = plain(printReport(project));
   const tolerance = plain(toleranceReport(project));
@@ -69,14 +78,18 @@ export function designChecksText(dc: DesignChecks, which: Array<keyof typeof LAB
   const rs = which.map((id) => dc[id]).filter((r): r is CheckerReport => !!r);
   if (!rs.length) return "";
   const lines = [`설계 검사 (${rs.map((r) => LABEL[r.checker]).join("·")}): ${summaryLine(dc, which)}`];
-  for (const r of rs) {
-    const shown = r.findings.filter((x) => x.severity !== "info");
-    for (const f of shown.slice(0, 5)) {
-      lines.push(`- [${SEV_PLAIN[f.severity]}${f.assumption ? " · 출처를 확인하지 못한 기준" : ""}] ${f.text ?? f.message}`);
-      if (f.fixText ?? f.fix) lines.push(`  이렇게 고쳐요: ${f.fixText ?? f.fix}`);
-    }
-    if (shown.length > 5) lines.push(`- 그 밖에 ${shown.length - 5}건은 get_project의 designChecks에 있어요.`);
+  // 같은 자리에 대한 결과는 한 묶음으로, 고치는 방법은 순서 있는 한 목록으로 (merge.ts)
+  const { spots, rest } = mergeSpots(rs.flatMap((r) => r.findings));
+  for (const spot of spots) {
+    lines.push(`- [${SEV_PLAIN[spot.severity]}${spot.assumption ? " · 출처를 확인하지 못한 기준 포함" : ""}] ${spot.title}: ${spot.problems.join(" ")}`);
+    if (spot.steps.length) lines.push(`  이렇게 고쳐요: ${spot.steps.map((t, i) => `${i + 1}) ${t}`).join(" ")}`);
   }
+  const shown = rest.filter((x) => x.severity !== "info");
+  for (const f of shown.slice(0, 5)) {
+    lines.push(`- [${SEV_PLAIN[f.severity]}${f.assumption ? " · 출처를 확인하지 못한 기준" : ""}] ${f.text ?? f.message}`);
+    if (f.fixText ?? f.fix) lines.push(`  이렇게 고쳐요: ${f.fixText ?? f.fix}`);
+  }
+  if (shown.length > 5) lines.push(`- 그 밖에 ${shown.length - 5}건은 get_project의 designChecks에 있어요.`);
   const asks = rs.flatMap((r) => (r.needs ?? []).filter((x) => x.key !== "other").map((x) => x.line));
   if (asks.length) lines.push(`사용자에게 물어 채우면 더 확인할 수 있어요:\n${[...new Set(asks)].map((a) => `- ${a}`).join("\n")}`);
   return `\n\n${lines.join("\n")}`;

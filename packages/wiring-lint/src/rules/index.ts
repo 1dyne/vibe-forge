@@ -27,6 +27,7 @@ import { noCommonGround } from "./no-common-ground.js";
 import { outputContention } from "./output-contention.js";
 import { outputOnPowerNet } from "./output-on-power-net.js";
 import { peripheralPinCapability } from "./peripheral-pin-capability.js";
+import { partDataUnknown } from "./part-data-unknown.js";
 import { pinMultipleNets } from "./pin-multiple-nets.js";
 import { powerGroundShort } from "./power-ground-short.js";
 import { powerRailMixing } from "./power-rail-mixing.js";
@@ -56,4 +57,5 @@ export const ALL_RULES: Rule[] = [
   inductiveLoadOnGpio, inductiveLoadNoFlyback, motorOnBoardRail,
   ledNoSeriesResistor, ledResistorValue,
   bridgeAmpHeadroom, loadCellWiring,
+  partDataUnknown,
 ];

@@ -12,8 +12,8 @@ export const bridgeAmpHeadroom: Rule = {
       const avdd = part.bridgeAmp?.analogSupplyVolts;
       const head = part.bridgeAmp?.headroomVolts ?? 0.1;
       if (!part.pins.some((p) => has(p, "power-in") && a.isConnected(part.ref, p))) continue;
-      if (avdd == null) { skip("noAvdd", { ref: part.ref }); continue; }
-      if (vsup == null) { skip("noSupply", { ref: part.ref }); continue; }
+      if (avdd == null) { skip("noAvdd", { ref: part.ref }, [`parts[${part.ref}].bridgeAmp.analogSupplyVolts`]); continue; }
+      if (vsup == null) { skip("noSupply", { ref: part.ref }, a.powerNetsOf(part).map((n) => `nets[${n.name}].voltage`)); continue; }
       if (vsup >= avdd + head - 1e-9) continue;
       report({ severity: "warning", affected: [part.ref], variant: "low", params: { ref: part.ref, vsup: fmtV(vsup), avdd: fmtV(avdd), need: fmtV(avdd + head) }, evidence: `${part.ref}: supply ${fmtV(vsup)}; AVDD set to ${fmtV(avdd)} needs supply ≥ ${fmtV(avdd + head)} (AVDD + ${fmtV(head)})` });
     }

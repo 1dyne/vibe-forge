@@ -16,10 +16,10 @@ export const rule: Rule<Ctx> = {
   info,
   run(ctx) {
     if (ctx.process.kind !== "fdm") return;
-    for (const { f, ref } of featuresOf(ctx.input, "snap")) {
+    for (const { f, ref, label } of featuresOf(ctx, "snap")) {
       const miss = missing(f, ["beamAxis"]);
-      if (miss.length) { ctx.skip(info.id, ctx.t.skip(ref, miss)); continue; }
-      if (f.beamAxis === "vertical") ctx.emit(info.id, "warning", [ref], ctx.t["snap-layer-direction"].vertical({ ref }));
+      if (miss.length) { ctx.skip(info.id, ref, label, miss); continue; }
+      if (f.beamAxis === "vertical") ctx.emit(info.id, "warning", [ref], ctx.t["snap-layer-direction"].vertical({ ref: label }));
     }
   }
 };

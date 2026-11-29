@@ -1,6 +1,7 @@
 "use client";
 import { useMemo } from "react";
 import { designChecks, SEV_PLAIN, summaryLine, type CheckerReport, type DesignFinding } from "../lib/checkers";
+import { mergeSpots, type Spot } from "../lib/checkers/merge";
 import type { LocalProject } from "../lib/project-types";
 import s from "./design-checks.module.css";
 
@@ -17,23 +18,53 @@ export function DesignChecksView({ project, which }: { project: LocalProject; wh
   const reports = which.map((id) => dc[id]).filter((r): r is CheckerReport => !!r);
   if (!reports.length) return null;
   const blocked = reports.reduce((a, r) => a + r.summary.blocked, 0);
+  // 같은 자리에 대한 결과는 검사기를 가로질러 한 묶음으로 (고치는 방법도 한 목록으로)
+  const { spots, rest } = mergeSpots(reports.flatMap((r) => r.findings));
   return <section className={s.wrap} aria-label="설계 검사">
     <div className={`${s.summary} ${blocked ? s.summaryBad : ""}`}>
       <b>설계 검사</b>
       <span>{summaryLine(dc, which)}</span>
     </div>
-    {reports.map((r) => <CheckerBlock key={r.checker} report={r} />)}
+    {spots.length > 0 && <div className={s.block}>
+      <h4>같은 자리에서 나온 것</h4>
+      {spots.some((x) => x.assumption) && <p className={s.assume}>✱ 표시는 출처를 확인하지 못한 기준이 섞여 있다는 뜻이에요.</p>}
+      <div className="check-list">{spots.map((spot) => <SpotRow key={spot.key} spot={spot} />)}</div>
+    </div>}
+    {reports.map((r) => <CheckerBlock key={r.checker} report={r} findings={rest.filter((f) => f.checker === r.checker)} />)}
   </section>;
 }
 
-function CheckerBlock({ report }: { report: CheckerReport }) {
-  const must = report.findings.filter((f) => f.severity === "blocked");
-  const look = report.findings.filter((f) => f.severity === "warning");
-  const info = report.findings.filter((f) => f.severity === "info");
+function SpotRow({ spot }: { spot: Spot }) {
+  const cls = spot.severity === "blocked" ? "fail" : spot.severity === "warning" ? "unknown" : "pass";
+  return <div className={cls}>
+    <span>{spot.severity === "blocked" ? "!" : "?"}</span>
+    <div className={s.rowBody}>
+      <p><b className={s.spotTitle}>{spot.title}</b> · {SEV_PLAIN[spot.severity]}{spot.assumption && <i className={s.star} title="출처를 확인하지 못한 기준이 섞여 있어요"> ✱</i>}</p>
+      <ul className={s.problems}>{spot.problems.map((p, i) => <li key={i}>{p}</li>)}</ul>
+      {spot.steps.length > 0 && <><p className={s.fix}>이렇게 고쳐요</p><ol className={s.steps}>{spot.steps.map((t, i) => <li key={i}>{t}</li>)}</ol></>}
+      <Numbers findings={spot.findings} />
+    </div>
+  </div>;
+}
+
+/** '숫자로 보기': 근거 숫자와, 계산하려고 채워 넣은 가정 */
+function Numbers({ findings }: { findings: DesignFinding[] }) {
+  const lines = [...new Set(findings.map((f) => f.evidence))];
+  const assumed = [...new Set(findings.flatMap((f) => f.assumed ?? []))];
+  return <details className={s.numbers}><summary>숫자로 보기</summary>
+    {lines.map((l, i) => <small key={i}>{l}</small>)}
+    {assumed.length > 0 && <small>계산하려고 가정한 것: {assumed.join(" · ")}</small>}
+  </details>;
+}
+
+function CheckerBlock({ report, findings }: { report: CheckerReport; findings: DesignFinding[] }) {
+  const must = findings.filter((f) => f.severity === "blocked");
+  const look = findings.filter((f) => f.severity === "warning");
+  const info = findings.filter((f) => f.severity === "info");
   const unchecked = report.unchecked ?? 0;
   return <div className={s.block}>
     <h4>{TITLE[report.checker]}</h4>
-    {!must.length && !look.length && <p className={s.ok}>고칠 곳을 찾지 못했어요.{unchecked ? " 아래 '확인하지 못한 것'은 자료가 없어 보지 못한 것이라, 괜찮다는 뜻은 아니에요." : ""}</p>}
+    {!must.length && !look.length && <p className={s.ok}>{report.findings.some((f) => f.severity !== "info") ? "나머지 문제는 위 '같은 자리에서 나온 것'에 모았어요." : "고칠 곳을 찾지 못했어요."}{unchecked ? " 아래 '확인하지 못한 것'은 자료가 없어 보지 못한 것이라, 괜찮다는 뜻은 아니에요." : ""}</p>}
     <Group list={must} label={SEV_PLAIN.blocked} cls="fail" mark="!" />
     <Group list={look} label={SEV_PLAIN.warning} cls="unknown" mark="?" />
     {info.length > 0 && <details className={s.fold}>
@@ -67,7 +98,7 @@ function Group({ list, label, cls, mark }: { list: DesignFinding[]; label: strin
       <div className={s.rowBody}>
         <p>{f.text ?? f.message}{f.assumption && <i className={s.star} title="출처를 확인하지 못한 기준이에요"> ✱</i>}</p>
         {(f.fixText ?? f.fix) && <p className={s.fix}>이렇게 고쳐요: {f.fixText ?? f.fix}</p>}
-        <details className={s.numbers}><summary>숫자로 보기</summary><small>{f.evidence}</small></details>
+        <Numbers findings={[f]} />
       </div>
     </div>)}</div>
   </div>;

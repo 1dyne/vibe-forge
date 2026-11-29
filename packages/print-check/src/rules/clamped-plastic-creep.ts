@@ -16,16 +16,16 @@ export const rule: Rule<Ctx> = {
   info,
   run(ctx) {
     const m = ctx.t["clamped-plastic-creep"];
-    for (const { part, f, ref } of featuresOf(ctx.input, "screw")) {
+    for (const { part, f, ref, label } of featuresOf(ctx, "screw")) {
       if (f.clampsPrintedPart === false || f.loadPath === "none") continue;
       if (f.clampsPrintedPart === undefined || f.loadPath === undefined) {
         // Only clearance / insert holes that may clamp need the data; say so instead of guessing.
-        ctx.skip(info.id, ctx.t.skip(ref, [...(f.clampsPrintedPart === undefined ? ["clampsPrintedPart"] : []), ...(f.loadPath === undefined ? ["loadPath"] : [])]));
+        ctx.skip(info.id, ref, label, [...(f.clampsPrintedPart === undefined ? ["clampsPrintedPart"] : []), ...(f.loadPath === undefined ? ["loadPath"] : [])]);
         continue;
       }
       const mat = partMaterial(ctx, part).key ?? partMaterial(ctx, part).name ?? (ctx.process.kind === "fdm" ? "plastic" : "resin");
-      if (f.loadPath === "measurement") ctx.emit(info.id, "warning", [ref], m.measurement({ ref, mat }));
-      else ctx.emit(info.id, "info", [ref], m.structural({ ref, mat }));
+      if (f.loadPath === "measurement") ctx.emit(info.id, "warning", [ref], m.measurement({ ref: label, mat }));
+      else ctx.emit(info.id, "info", [ref], m.structural({ ref: label, mat }));
     }
   }
 };

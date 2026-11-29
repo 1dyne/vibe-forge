@@ -22,7 +22,7 @@ export const rule: Rule<MeshCtx> = {
       const s = p.stats;
       if (!s || s.shells.length < 2) continue;
       const tiny = s.shells.filter((sh) => Math.abs(sh.volume) < MESH_TINY_SHELL_MM3 || sh.diagonal < minDiag).length;
-      if (tiny) ctx.emit(info.id, "warning", [p.id], ctx.t["mesh-tiny-shells"].tiny({ ref: p.id, count: tiny, total: s.shells.length }));
+      if (tiny) ctx.emit(info.id, "warning", [p.id], ctx.t["mesh-tiny-shells"].tiny({ ref: p.name ?? p.id, count: tiny, total: s.shells.length }));
     }
   }
 };

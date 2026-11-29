@@ -20,12 +20,12 @@ export const rule: Rule<MeshCtx> = {
     for (const p of ctx.meshes) {
       const s = p.stats;
       if (!s) continue;
-      if (s.openEdges || s.nonManifoldEdges || s.inconsistentEdges) { ctx.skip(info.id, ctx.t.skip(p.id, ["closed mesh"])); continue; }
+      if (s.openEdges || s.nonManifoldEdges || s.inconsistentEdges) { ctx.skip(info.id, p.id, p.name ?? p.id, [], { kind: "notClosed" }); continue; }
       const volume = Math.abs(s.signedVolume);
       const name = p.material ?? ctx.process.material;
       const key = materialKey(name);
       const rho = key ? DENSITY[key] : undefined;
-      ctx.emit(info.id, "info", [p.id], ctx.t["mesh-volume-estimate"].volume({ ref: p.id, volume, grams: rho ? (volume / 1000) * rho : null, mat: key }));
+      ctx.emit(info.id, "info", [p.id], ctx.t["mesh-volume-estimate"].volume({ ref: p.name ?? p.id, volume, grams: rho ? (volume / 1000) * rho : null, mat: key }));
     }
   }
 };

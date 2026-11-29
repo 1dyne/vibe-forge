@@ -14,7 +14,7 @@ export const peripheralPinCapability: Rule = {
       for (const [need, role] of BUS) {
         if (!use.needs.has(need) || has(use.pin, role)) continue;
         const mux = use.board.board?.anyPinMux;
-        if (mux == null) { skip("noMux", { ref: use.board.ref }); continue; }
+        if (mux == null) { skip("noMux", { ref: use.board.ref }, [`parts[${use.board.ref}].board.anyPinMux`]); continue; }
         const why = use.because.get(need)?.join(", ") ?? need;
         report({ severity: mux ? "info" : "blocked", affected: [use.key], variant: mux ? "remap" : "fixed", params: { pin: use.key, fn: need.toUpperCase() }, evidence: `${use.key} lacks ${role}; needed by ${why}${mux ? "; board routes peripherals to any GPIO" : ""}` });
       }

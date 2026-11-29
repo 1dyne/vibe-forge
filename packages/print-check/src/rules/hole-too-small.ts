@@ -17,15 +17,15 @@ export const rule: Rule<Ctx> = {
   info,
   run(ctx) {
     const m = ctx.t["hole-too-small"];
-    for (const { f, ref } of featuresOf(ctx.input, "hole")) {
+    for (const { f, ref, label } of featuresOf(ctx, "hole")) {
       const miss = [...missing(f, ["diameterMm"]), ...(ctx.process.kind === "fdm" && !ctx.process.nozzleMm ? ["process.nozzleMm"] : [])];
-      if (miss.length) { ctx.skip(info.id, ctx.t.skip(ref, miss)); continue; }
+      if (miss.length) { ctx.skip(info.id, ref, label, miss); continue; }
       const d = f.diameterMm!;
       if (ctx.process.kind === "fdm") {
         const block = ctx.process.nozzleMm! * FDM_HOLE_BLOCK_LINES;
-        if (d < block) ctx.emit(info.id, "blocked", [ref], m.small({ ref, d, min: block, blocked: true }));
-        else if (d < FDM_HOLE_WARN_MM) ctx.emit(info.id, "warning", [ref], m.small({ ref, d, min: FDM_HOLE_WARN_MM, blocked: false }));
-      } else if (d < RESIN_HOLE_WARN_MM) ctx.emit(info.id, "warning", [ref], m.small({ ref, d, min: RESIN_HOLE_WARN_MM, blocked: false }));
+        if (d < block) ctx.emit(info.id, "blocked", [ref], m.small({ ref: label, d, min: block, blocked: true }));
+        else if (d < FDM_HOLE_WARN_MM) ctx.emit(info.id, "warning", [ref], m.small({ ref: label, d, min: FDM_HOLE_WARN_MM, blocked: false }));
+      } else if (d < RESIN_HOLE_WARN_MM) ctx.emit(info.id, "warning", [ref], m.small({ ref: label, d, min: RESIN_HOLE_WARN_MM, blocked: false }));
     }
   }
 };

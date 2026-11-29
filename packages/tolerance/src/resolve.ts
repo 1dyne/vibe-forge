@@ -37,7 +37,7 @@ export function resolveContributor(c: Contributor): ResolvedContributor | string
     const hi = alpha * c.lengthMm * c.deltaTMaxK;
     const nominal = (lo + hi) / 2;
     const h = Math.abs(hi - lo) / 2;
-    return { id: c.id, label: c.label ?? c.id, nominal, plus: h, minus: h, direction: c.direction, sensitivity, distribution: { kind: "uniform" }, adjustable: false, basis, assumption };
+    return { id: c.id, label: c.label ?? c.name ?? c.id, labelEn: c.labelEn ?? c.label ?? c.name ?? c.id, nominal, plus: h, minus: h, direction: c.direction, sensitivity, distribution: { kind: "uniform" }, adjustable: false, basis, assumption };
   }
 
   if (!finite(c.nominal)) return `contributor "${c.id}": nominal is missing or not a number`;
@@ -63,7 +63,7 @@ export function resolveContributor(c: Contributor): ResolvedContributor | string
   } else {
     return `contributor "${c.id}": no tolerance and no preset — a missing value is never a pass`;
   }
-  return { id: c.id, label: c.label ?? c.id, nominal: c.nominal, plus, minus, direction: c.direction, sensitivity, distribution: distribution ?? DEFAULT_DISTRIBUTION, adjustable, basis, assumption };
+  return { id: c.id, label: c.label ?? c.name ?? c.id, labelEn: c.labelEn ?? c.label ?? c.name ?? c.id, nominal: c.nominal, plus, minus, direction: c.direction, sensitivity, distribution: distribution ?? DEFAULT_DISTRIBUTION, adjustable, basis, assumption };
 }
 
 export function resolveStack(s: Stack): Resolved {

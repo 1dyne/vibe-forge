@@ -30,8 +30,12 @@ export type RuleInfo = {
 export type CheckResult = {
   findings: Finding[];
   summary: { blocked: number; warning: number; info: number };
-  /** Rules that could not run because the input lacked the data */
-  skipped: Array<{ ruleId: string; why: string }>;
+  /**
+   * Rules that could not run because the input lacked the data.
+   * `needs` (extension, optional): input field paths that would let the rule run, e.g.
+   * "parts[U1].pins[G7].maxCurrentMa", "nets[3V3].voltage", "supply.maxCurrentMa".
+   */
+  skipped: Array<{ ruleId: string; why: string; needs?: string[] }>;
 };
 
 export type CheckOptions = { locale?: "ko" | "en"; disable?: string[] };
@@ -75,6 +79,8 @@ export type PartKind =
  *   i2c-sda, i2c-scl, uart-tx, uart-rx, spi-sck, spi-mosi, spi-miso, spi-cs.
  * Bridge (load cell / amplifier): bridge-exc+, bridge-exc-, bridge-sig+, bridge-sig-.
  * Other: passive (resistor/LED leg), anode, cathode, nc (no connect).
+ * unknown: the caller does not know what the pin does. Rules that depend on pin roles then put
+ *   themselves in `skipped` for it instead of passing.
  */
 export type PinRole =
   | "power-in" | "power-out" | "ground"
@@ -83,7 +89,7 @@ export type PinRole =
   | "i2c-sda" | "i2c-scl" | "uart-tx" | "uart-rx"
   | "spi-sck" | "spi-mosi" | "spi-miso" | "spi-cs"
   | "bridge-exc+" | "bridge-exc-" | "bridge-sig+" | "bridge-sig-"
-  | "passive" | "anode" | "cathode" | "nc";
+  | "passive" | "anode" | "cathode" | "nc" | "unknown";
 
 export type Pin = {
   name: string;
@@ -125,6 +131,8 @@ export type BoardFacts = {
 
 export type Part = {
   ref: string;
+  /** Human name shown first in messages, e.g. "무게 센서 앰프". REF / REF.PIN are still shown next to it. */
+  label?: string;
   kind: PartKind;
   model?: string;
   /** Allowed supply voltage at the part's power-in pins. */

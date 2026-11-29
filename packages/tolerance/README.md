@@ -52,7 +52,8 @@ type ToleranceInput = {
 
 type Stack = {
   id: string;
-  title?: string; titleEn?: string;
+  title?: string; titleEn?: string;         // shown to people; `name` is accepted as an alias
+  assumed?: string[]; assumedEn?: string[]; // what the caller had to assume to build the stack
   contributors: Contributor[];              // the closed 1-D loop, in order
   requirement?: Requirement;                // on the closing gap
   uncertaintyMm?: number;                   // see "Severity" (default 0)
@@ -63,7 +64,7 @@ type Contributor = DimensionContributor | ThermalContributor;
 
 type DimensionContributor = {
   kind?: "dimension";
-  id: string; label?: string;
+  id: string; label?: string; labelEn?: string;  // `name` is accepted as an alias for label
   nominal: number;
   tolerance?: number | { plus: number; minus: number };  // part lies in [nominal − minus, nominal + plus]
   preset?: string;                          // used when tolerance is absent (see §4)
@@ -92,6 +93,8 @@ type Requirement = {
   kind?: "must" | "should";                 // default "must"
   maxLabel?: string; maxLabelEn?: string;   // the max side can protect something else…
   maxKind?: "must" | "should";              // …with its own severity
+  failText?: string;                        // what a person sees when it fails, one 해요체 sentence
+  failTextEn?: string;                      // e.g. "the board jams or slides back" (clause, no full stop)
 };
 ```
 
@@ -110,6 +113,23 @@ So callers do not hand-write loops for the common cases. Each returns plain `Sta
 | `stackUnderLid({ lid, parts[], minClearance?, maxClearance? })` | lid inner height − Σ heights | min 0 "lid must close" (must) |
 | `openingToConnector({ openingCenter, openingSize, connectorCenter (chain), connectorSize, minClearance? })` | returns **two** stacks: low-side and high-side clearance; sizes enter with sensitivity ½ | min 0 (must) |
 | `thermal({ material \| alphaPerK, lengthMm, deltaTMinK, deltaTMaxK, direction })` | a contributor α·L·ΔT | — |
+| `quickFit({ kind: "pocket" \| "hole" \| "lid", part, space, spaceToleranceMm \| spacePreset, minClearance?, maxPlay? })` | space − part, where the space is given directly or as outer size − n × wall | min 0 (must); max (should). Fills gaps with labelled assumptions |
+
+#### Minimum data a caller needs
+
+Messages use `label`/`name` and `title`/`name`. Ids appear only in `affected`, so give people-facing names.
+
+| Helper | Needs at least | If a tolerance is missing |
+|---|---|---|
+| `shaftInHole` | hole Ø and shaft Ø, each with `tolerance` or `preset` | stack skipped |
+| `partInPocket` | part size; pocket size **or** the two wall positions from one datum; each with `tolerance` or `preset` | stack skipped |
+| `stackUnderLid` | inner height under the lid; every part height; each with `tolerance` or `preset` | stack skipped |
+| `openingToConnector` | opening centre and size; connector centre (one value or a chain from the same datum) and size; each with `tolerance` or `preset` | stack skipped |
+| `quickFit` | part size; space size **or** outer size + wall thickness; one process preset **or** a ± tolerance for the space (e.g. Dalgrak's `HousingRegion.toleranceMm`) | the part tolerance falls back to `module-outline` and the inner size to outer − walls, both written to `assumed`. Without any space tolerance the stack is skipped |
+
+`quickFit` exists for callers like Dalgrak whose product model has box sizes, wall thickness, internal part
+sizes and a region tolerance, but no hole, pin or pocket dimensions. Its answer is a first estimate. The
+`assumed-tolerance` finding lists every assumption it made.
 
 ## 2. Methods and formulas
 
@@ -153,11 +173,12 @@ The tests check each of these.
 
 Per side of the requirement (min, max):
 
-| Worst case | RSS | must | should |
-|---|---|---|---|
-| passes | — | no finding | no finding |
-| fails by more than `uncertaintyMm` | fails | **blocked** (`fit-fails`) | warning (`fit-fails`) |
-| fails | passes (or fails within `uncertaintyMm`) | **warning** (`fit-fails-sometimes`): "most builds fit, some will not" | info |
+| Nominal (as drawn) | Worst case | RSS | must | should | Rule is an assumption? |
+|---|---|---|---|---|---|
+| passes | passes | — | no finding | no finding | — |
+| **fails** | fails | — | **blocked** (`nominal-fails`) | warning | **no**: pure arithmetic. If the design as drawn does not fit, it does not fit |
+| passes | fails by more than `uncertaintyMm` | fails | **blocked** (`fit-fails`) | warning | yes: statistical threshold |
+| passes | fails | passes (or fails within `uncertaintyMm`) | **warning** (`fit-fails-sometimes`): "most builds fit, some will not" | info | yes |
 
 `uncertaintyMm` (default 0) is how far past the limit the worst case must go before the result counts as
 definite. Use it for the measurement or model uncertainty of your numbers. The Monte Carlo fraction appears
@@ -167,11 +188,24 @@ in every message ("about 2 of every 1,000 builds do not fit") but does not chang
 
 | ruleId | Severity | When | Source |
 |---|---|---|---|
-| `fit-fails` | blocked (must) / warning (should) | worst case and RSS both violate the requirement | methods above; the decision rule is this package's own policy (`assumption: true`) |
+| `nominal-fails` | blocked (must) / warning (should) | the nominal gap and the worst case both violate the requirement | arithmetic on the input (`assumption: false`) |
+| `fit-fails` | blocked (must) / warning (should) | nominal fits, but worst case and RSS both violate the requirement | methods above; the decision rule is this package's own policy (`assumption: true`) |
 | `fit-fails-sometimes` | warning (must) / info (should) | worst case violates, RSS passes | same (`assumption: true`) |
-| `suggested-fix` | info | any worst-case violation. Options: open/close the gap by X (all builds, and the smaller X for most builds); tighten the biggest contributor from ±a to ±b; when the window is narrower than the tolerance sum or tightening alone is not enough, a locating feature (slot, ledge, dowel) or a fit adjustable at assembly (slotted hole + screw) instead of hand-placed tape | arithmetic on the stack |
+| `suggested-fix` | info | any worst-case violation. `message` gives the shortfall per side (worst case and statistical, in mm). `fix` gives the action only. Options: open/close the gap by X (all builds, and the smaller X for most builds); tighten the biggest contributor from ±a to ±b; when the window is narrower than the tolerance sum or tightening alone is not enough, a locating feature (slot, ledge, dowel) or a fit adjustable at assembly (slotted hole + screw) instead of hand-placed tape | arithmetic on the stack |
 | `top-contributor` | info | always, when anything varies | arithmetic on the stack |
-| `assumed-tolerance` | info | the stack uses preset or material values flagged `assumption: true` | — |
+| `assumed-tolerance` | info | the stack uses preset or material values flagged `assumption: true`, or carries `assumed` notes (e.g. from `quickFit`). Evidence names presets for people, not by id | flags on the presets |
+
+**Message form.** The `nominal-fails`, `fit-fails` and `fit-fails-sometimes` messages are written for a phone
+screen and a reader with no engineering background. They are at most two short everyday sentences: what goes
+wrong (the requirement's `failText` when given, otherwise "틈이 모자라요 / 틈이 너무 커요") and how often ("100개를
+만들면 약 10개가 그래요"). Titles, requirement labels, the worst-case, statistical and modified-RSS ranges and the
+Monte Carlo count are all in `evidence`. `fix` is the action in one or two sentences, most practical option
+first: a locating feature when a hand-placed part is involved, then the gap change, then tightening one part.
+English uses `labelEn` / `failTextEn` / `titleEn`.
+
+Korean messages choose particles (을/를, 이/가, 은/는, 과/와, 으로/로, 이에요/예요) from the last sound of the
+word, including numbers, units (mm, kg, %, σ) and Latin ids. The helper is exported as `josa(word, pair)` and
+`particle(word, pair)`.
 
 Findings are sorted blocked → warning → info. `affected` holds the stack id and `stackId.contributorId`.
 `options.disable` removes rules by id.
@@ -202,6 +236,20 @@ document to open. Once someone has read that page, set `source` to its URL and `
 | `hand-placement` | ±1.0, adjustable | uniform | no published source exists: measure 5 of your own placements |
 | `it13` | H13: ≤3: +0.14 · ≤6: +0.18 · ≤10: +0.22 · ≤18: +0.27 (−0) | normal | ISO 286-1:2010 Table 1, ISO 273 |
 | `screw-major-6g` | ≤3: −0.02…−0.13 · ≤6: −0.02…−0.17 | normal | ISO 965-2/-3 |
+
+#### Primary data that could be reached (2026-11-29, through GitHub)
+
+These do not give tolerances, so no preset changed. They are recorded so the next person does not search again.
+
+| What | Value | Where (opened) | Status |
+|---|---|---|---|
+| ATOMS3 Lite outer size | 24.0 × 24.0 × 9.507 mm (nominal CAD bounding box) | [M5Stack's own CAD](https://raw.githubusercontent.com/m5stack/M5_Hardware/master/Products/C124_AtomS3-Lite/Structures/AtomS3-Lite.stl) | primary, nominal only; used in the Samantha example notes. USB-C position not extracted |
+| UltiMaker shrinkage compensation | PLA 100.2 % XY / 100.1 % Z (S3/S5), PETG 100.5 % / 100.1 %, ABS 100 % | [UltiMaker material profiles](https://raw.githubusercontent.com/Ultimaker/fdm_materials/master/ultimaker_pla_black.xml.fdm_material) (plus the PETG, Tough PLA and ABS black profiles) | primary, but compensation factors, not accuracy or CLTE |
+| TAL220 bar load cell | 80 × 12.7 × 12.7 mm, M4/M5 holes; no deflection stated | [maker's datasheet PDF in a third-party repo](https://raw.githubusercontent.com/uwo-fast/mass-scale/241c8ed29992aa2d2282416d0fcf0b86f095de06/docs/datasheets/TAL220.pdf) | publisher's document, third-party copy; deflection still unknown |
+| USB Type-C overmold clearance | plug overmold ≥ 0.05 mm from the product's outer surface | USB Type-C Cable and Connector Specification R2.0 (2019), Fig. 3-80, [copy in a third-party repo](https://raw.githubusercontent.com/jenschr/USB-C-Connectors/6525e55a1f1ddc363e8e2e90b5322b41c78ad0b7/datasheets/USB%20Type-C%20Spec%20R2.0%20-%20August%202019.pdf) | publisher's document, third-party copy; plug/receptacle depths not extracted |
+
+Not found in any reachable repository: pin-header tolerance datasheets, filament CLTE data sheets, printer
+accuracy statements, PCB fab tolerances.
 
 Thermal coefficients (`THERMAL_MATERIALS`, all assumptions): PLA 68 µm/m·K (the high end of the
 roughly 40–70 we saw in search summaries, so growth is not under-estimated), PETG 60, ABS 90, aluminium 23.
@@ -287,8 +335,8 @@ on the module (derived from the seed's notch position).
   library does not compute stiffness, creep or warp.
 - **Preset values are unverified assumptions** (see §4), and the textbook examples were checked through
   open-source restatements, not the books (see §5).
-- **Not checked because the data could not be opened:** USB Type-C plug and receptacle dimensions, the
-  ATOMS3 Lite mechanical drawing (USB-C position), and the 5 kg load-cell deflection.
+- **Not checked because the data could not be opened:** USB Type-C plug and receptacle mating dimensions, the
+  USB-C position on the ATOMS3 Lite (its outer size is confirmed from M5Stack's CAD), and the 5 kg load-cell deflection.
 
 ## 8. API summary
 
@@ -296,6 +344,6 @@ on the module (derived from the seed's notch position).
 `analyzeStack(stack, settings?)` · `RULES` · `PRESETS`, `findPreset`, `presetTolerance` · `THERMAL_MATERIALS` ·
 `shaftInHole`, `partInPocket`, `stackUnderLid`, `openingToConnector`, `thermal` ·
 `worstCase`, `rss`, `mrss`, `drakeFactor`, `monteCarlo`, `contributions`, `nominalGap`, `meanGap`, `gapStdDev` ·
-`createRng` · `planFix` · `MESSAGES` (ko/en, with a `glossary`).
+`quickFit` · `createRng` · `planFix` · `MESSAGES` (ko/en, with a `glossary`) · `josa`, `particle`.
 
 MIT licence. Contributions that replace an `assumption: true` with a source you actually opened are very welcome.

@@ -17,12 +17,12 @@ export const logicLevelMismatch: Rule = {
         const dv = a.logicVoltsOf(d.part);
         for (const r of net.ends) {
           if (r === d || !r.part || r.ref === d.ref || a.drives(r) === true) continue;
-          if (has(r.pin, "nc") || has(r.pin, "passive")) continue;
+          if (has(r.pin, "nc") || has(r.pin, "passive") || has(r.pin, "unknown")) continue;
           const rv = a.logicVoltsOf(r.part);
-          if (dv == null || rv == null) { skip("noLevel", { net: net.name, ref: dv == null ? d.ref : r.ref }); continue; }
+          if (dv == null || rv == null) { skip("noLevel", { net: net.name, ref: dv == null ? d.ref : r.ref }, [`parts[${dv == null ? d.ref : r.ref}].logicVolts`]); continue; }
           if (dv <= rv + 0.05) continue;
           if (r.part.fiveVoltTolerant === true && dv <= 5.25) continue;
-          if (r.part.fiveVoltTolerant == null) { skip("noTolerance", { ref: r.ref, net: net.name }); continue; }
+          if (r.part.fiveVoltTolerant == null) { skip("noTolerance", { ref: r.ref, net: net.name }, [`parts[${r.ref}].fiveVoltTolerant`]); continue; }
           report({
             severity: "blocked", affected: [d.key, r.key, net.name], variant: "over",
             params: { from: d.key, to: r.key, dv: fmtV(dv), rv: fmtV(rv), net: net.name },

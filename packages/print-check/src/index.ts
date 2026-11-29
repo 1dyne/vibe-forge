@@ -8,6 +8,7 @@ import { rule as bridgeTooLong } from "./rules/bridge-too-long.js";
 import { rule as clampedPlasticCreep } from "./rules/clamped-plastic-creep.js";
 import { rule as connectorOpening } from "./rules/connector-opening.js";
 import { rule as fitClearance } from "./rules/fit-clearance.js";
+import { rule as fitMargin } from "./rules/fit-margin.js";
 import { rule as fitRetention } from "./rules/fit-retention.js";
 import { rule as heatInsertHole } from "./rules/heat-insert-hole.js";
 import { rule as holeHorizontalSag } from "./rules/hole-horizontal-sag.js";
@@ -35,9 +36,9 @@ import { rule as meshUnreadable } from "./rules/mesh-unreadable.js";
 import { rule as meshVolumeEstimate } from "./rules/mesh-volume-estimate.js";
 
 /** Parametric rules, in the order they run */
-const PARAM_RULES: Array<Rule<Ctx>> = [bedSizeExceeded, bossWallThin, bridgeTooLong, clampedPlasticCreep, connectorOpening, fitClearance, fitRetention, heatInsertHole, holeHorizontalSag, holeTooSmall, layerHeightRatio, livingHinge, nutTrap, overhangUnsupported, pinTooThin, resinDrainHole, screwClearanceHole, screwSelfTap, snapLayerDirection, snapStrain, textTooSmall, wallSlender, wallTooThin];
+const PARAM_RULES: Array<Rule<Ctx>> = [bedSizeExceeded, bossWallThin, bridgeTooLong, clampedPlasticCreep, connectorOpening, fitClearance, fitMargin, fitRetention, heatInsertHole, holeHorizontalSag, holeTooSmall, layerHeightRatio, livingHinge, nutTrap, overhangUnsupported, pinTooThin, resinDrainHole, screwClearanceHole, screwSelfTap, snapLayerDirection, snapStrain, textTooSmall, wallSlender, wallTooThin];
 /** Mesh rules, in the order they run */
-const MESH_RULES: Array<Rule<MeshCtx>> = [meshBedSize, meshDegenerateTriangles, meshInconsistentNormals, meshNotWatertight, meshOverhangArea, meshTinyShells, meshUnreadable, meshVolumeEstimate];
+const MESH_RULES: Array<Rule<MeshCtx>> = [meshUnreadable, meshNotWatertight, meshInconsistentNormals, meshBedSize, meshOverhangArea, meshVolumeEstimate, meshTinyShells, meshDegenerateTriangles];
 
 /** Every rule this package can emit, with its threshold and source. */
 export const RULES: PrintRuleInfo[] = [...PARAM_RULES.map((r) => r.info), ...MESH_RULES.map((r) => r.info)];

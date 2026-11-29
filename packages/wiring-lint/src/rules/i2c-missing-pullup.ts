@@ -8,7 +8,7 @@ export const i2cMissingPullup: Rule = {
     for (const bus of i2cBuses(a)) {
       const { all, unknown } = pullUps(a, bus);
       if (all.length) continue;
-      if (unknown.length) { skip("unknown", { net: bus.net.name, refs: unknown.map((d) => d.ref).join(", ") }); continue; }
+      if (unknown.length) { skip("unknown", { net: bus.net.name, refs: unknown.map((d) => d.ref).join(", ") }, unknown.map((d) => `parts[${d.ref}].i2c.pullUps`)); continue; }
       report({ severity: "warning", affected: [bus.net.name, ...bus.devices.map((d) => d.ref)], variant: "missing", params: { net: bus.net.name, line: bus.line.toUpperCase() }, evidence: `${bus.net.name} (${bus.line.toUpperCase()}): no resistor to a rail, and ${bus.devices.map((d) => d.ref).join(", ")} declare no on-board pull-ups` });
     }
   },

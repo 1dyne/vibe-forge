@@ -75,6 +75,7 @@ type FirmwareUse = "digital-out" | "digital-in" | "adc" | "pwm" | "dac" | "i2c-s
 | field | type | meaning |
 |---|---|---|
 | `ref` | string | unique name used in nets (`U1`, `HX1`) |
+| `label` | string? | human name shown first in messages as `Label [REF.PIN]` (e.g. `HX711 앰프 [HX1.GND]`); `evidence` and `affected` keep plain ids |
 | `kind` | `board` `sensor` `display` `module` `led` `resistor` `capacitor` `diode` `button` `switch` `motor` `relay` `solenoid` `motor-driver` `regulator` `battery` `charger` `load-cell` `load-cell-amp` `buzzer` `other` | what it is; `motor`/`relay`/`solenoid` are inductive, `led` needs a series resistor |
 | `model` | string? | shown in evidence |
 | `supplyRange` | `{ min?, max? }` | allowed voltage on its `power-in` pins (datasheet) |
@@ -115,18 +116,22 @@ Pin roles:
 - module pin function: `digital-in`, `digital-out`, `analog-out`, `pwm-in`, `i2c-sda`, `i2c-scl`, `uart-tx`, `uart-rx`, `spi-sck`, `spi-mosi`, `spi-miso`, `spi-cs`
 - load cell / bridge amplifier: `bridge-exc+`, `bridge-exc-`, `bridge-sig+`, `bridge-sig-`
 - other: `passive`, `anode`, `cathode`, `nc`
+- `unknown`: you do not know what the pin does. Every rule that depends on pin roles then lists that pin in `skipped` (with `needs: ["parts[REF].pins[PIN].roles"]`) instead of passing, and one `part-data-unknown` info finding names the parts that were too unknown to check (also parts with no pins at all).
 
 What a board pin is *asked to do* comes from the firmware assignment and from the module pin at the other end of
 its net (a module `analog-out` needs an ADC, a module `digital-in` needs an output, …).
 
 ## Result
 
-Exactly the `CheckResult` of [`CONTRACT.md`](CONTRACT.md): `findings[]` (sorted blocked → warning → info),
-`summary`, `skipped[]`. `evidence` is technical and language-neutral (numbers, pin names); `message` and `fix` are localised.
+The `CheckResult` of [`CONTRACT.md`](CONTRACT.md): `findings[]` (sorted blocked → warning → info),
+`summary`, `skipped[]`. One compatible extension: each skipped entry may carry `needs?: string[]`, the input field paths
+that would let the rule run, so a caller can group "what to tell us so this can be checked". Paths use names, not indexes:
+`parts[U1].pins[G7].maxCurrentMa`, `parts[HX1].bridgeAmp.analogSupplyVolts`, `parts[S1].fiveVoltTolerant`,
+`nets[3V3].voltage`, `supply.maxCurrentMa`, `radios.wifi`. Entries with the same rule and reason are merged and their `needs` unioned. `evidence` is technical and language-neutral (numbers, pin names); `message` and `fix` are localised.
 
 ## Rules
 
-43 rules, one file each in `src/rules/`, one test file each in `test/` (a passing and a failing case at least).
+44 rules, one file each in `src/rules/`, one test file each in `test/` (a passing and a failing case at least).
 `RULES` exports the same list at runtime.
 
 | # | id | title | severity | source |
@@ -174,6 +179,7 @@ Exactly the `CheckResult` of [`CONTRACT.md`](CONTRACT.md): `findings[]` (sorted 
 | 41 | `led-resistor-value` | LED series resistor gives too much (or too little) current | blocked / warning / info | Ohm's law: I = (V_supply − V_forward) / R; P = I²·R; LED limits from the part's `led.maxCurrentMa` / `led.currentMa` |
 | 42 | `bridge-amp-headroom` | Load-cell amplifier supply too low for its excitation regulator (HX711 AVDD headroom) | warning | Avia Semiconductor HX711 datasheet V2.0, Pin Description (VSUP 2.7–5.5 V, DVDD 2.6–5.5 V), Table 2, Power Supply Options ("VAVDD = VBG·(R1+R2)/R2 … should be designed with a minimum of 100 mV below VSUP"; "DVDD should be the same power supply as the MCU") — copy at github.com/sparkfun/HX711-Load-Cell-Amplifier datasheets/hx711F_EN.pdf; SparkFun HX711 breakout schematic: R1 20 kΩ (AVDD–VFB), R2 8.2 kΩ (VFB–GND) → AVDD = 1.25·28.2/8.2 ≈ 4.30 V; separate VCC (VSUP) and VDD (DVDD) pins — hardware/SparkFun_HX711_Load_Cell.sch, github.com/sparkfun/HX711-Load-Cell-Amplifier @38228f8 |
 | 43 | `load-cell-wiring` | Load-cell wires on the wrong amplifier terminals (E+/E−/A+/A−) | blocked / warning / info | SparkFun HX711 repository readme: load-cell wires Red = E+, Black = E−, White/Green = signal pair, "some load cells might have slight variations in color coding" — github.com/sparkfun/HX711-Load-Cell-Amplifier readme.md @38228f8; Avia Semiconductor HX711 datasheet V2.0, Pin Description (VSUP 2.7–5.5 V, DVDD 2.6–5.5 V), Table 2, Power Supply Options ("VAVDD = VBG·(R1+R2)/R2 … should be designed with a minimum of 100 mV below VSUP"; "DVDD should be the same power supply as the MCU") — copy at github.com/sparkfun/HX711-Load-Cell-Amplifier datasheets/hx711F_EN.pdf |
+| 44 | `part-data-unknown` | Parts too little is known about to check | info | Input completeness: pins marked `unknown` (or a part with no pins) cannot be checked; rules that need pin roles list them in `skipped` instead of passing |
 
 ## Board and module profiles
 
@@ -183,8 +189,8 @@ Exactly the `CheckResult` of [`CONTRACT.md`](CONTRACT.md): `findings[]` (sorted 
 |---|---|---|
 | `esp32Devkit(ref, { psram? })` | GPIO0–39 table, input-only 34–39, flash 6–11 (+16/17 with PSRAM), ADC1/ADC2, strapping 0/2/5/12/15, TX0/RX0 | per-pin / 3V3 current limits |
 | `atomS3Lite(ref)` | header G1, G2, G5–G8, G38, G39, 3V3, 5V, GND; ADC1 on 1, 2, 5–8; internal G35 (RGB LED), G41 (button) | 3V3 / per-pin current limits |
-| `arduinoUnoR3(ref)` | D0–D13, A0–A5, PWM 3/5/6/9/10/11, I2C A4/A5, SPI 10–13 | per-pin, 3.3 V-pin and VIN limits (not verified, see limits) |
-| `raspberryPiPico(ref)` | GP0–22, GP26–28 with ADC, default UART0/I2C0 | PWM roles, pin-mux table, 3V3(OUT) limit |
+| `arduinoUnoR3(ref)` | D0–D13, A0–A5, PWM 3/5/6/9/10/11, I2C A4/A5, SPI 10–13, **20 mA per I/O pin**, VIN 7–12 V | 3.3 V / 5 V pin limits, ATmega328P absolute maxima |
+| `raspberryPiPico(ref)` | GP0–22, GP26–28 with ADC, default UART0/I2C0, VSYS 2–5 V | PWM roles, pin-mux table, per-pin and 3V3(OUT) limits |
 | `hx711Module(ref, { analogSupplyVolts? })` | generic single-VCC HX711 board, 2.7–5.5 V, logic follows VCC | AVDD setting (unknown for generic boards) |
 | `sparkfunHx711(ref)` | separate VCC / VDD, AVDD ≈ 4.30 V (20 kΩ / 8.2 kΩ) | — |
 | `loadCell4Wire(ref, { whiteIs? })` | Red E+, Black E−, white/green signal (SparkFun convention by default) | — |
@@ -202,7 +208,8 @@ Regenerate with `npm run build && node scripts/make-sam-example.mjs`. Result tod
 ## Using it from Dalgrak / vibe-forge
 
 `test/vibe-forge-adapter.ts` is a reference adapter from vibe-forge `PartCard` + circuit to `WiringInput` (it lives
-in `test/` because the library never imports Dalgrak types). `test/vibe-forge-cards.test.ts` runs:
+in `test/` because the library never imports Dalgrak types). It passes the component's `valueOrModel` as `label`, and marks
+module pins the card only calls `signal` / `spi` / `uart` (no direction) as `unknown`. `test/vibe-forge-cards.test.ts` runs:
 
 - every combination (all 7 non-empty subsets) of the three part cards used in sam-seed, with their nets, in both locales, checking contract shape and determinism;
 - the full sam-seed circuit with explicit expectations;
@@ -241,13 +248,14 @@ docs.arduino.cc and nxp.com all failed (proxy 403 / DNS). Instead, the vendors' 
 Not verified, therefore left out or marked:
 
 - **ESP32 / ESP32-S3 / RP2040 5 V tolerance** — the I/O voltage tables are in the chip datasheets, which could not be opened. The profiles set `fiveVoltTolerant: false` and say **ASSUMPTION** in `notes`, because leaving it unknown would silence the most important beginner check. Verify against the datasheet before relying on it.
-- **Per-pin and rail current limits** for every profile (ESP32 drive strength, ATmega328P 40 mA / 200 mA, UNO 3.3 V pin 50 mA, Pico 3V3(OUT), ATOMS3 Lite 3V3) — not included; the current rules report `skipped` until you add `maxCurrentMa`.
+- **Current limits.** Included: UNO R3 20 mA DC per I/O pin and VIN 7–12 V (`arduino/docs-content` tech specs @ac365f7); Pico VSYS 2–5 V (`raspberrypi/documentation` @fe7c672). Searched and **not found** in the vendor repos, so still missing (the current rules report `skipped` with `needs`): ESP32 / ESP32-S3 per-pin current (the ESP Hardware Design Guidelines give mA per drive level only for ESP32-S31; ESP-IDF's `gpio_drive_cap_t` names levels without numbers), ESP32 / ESP32-S3 absolute maxima, ATOMS3 Lite 3V3 regulator (M5Stack's `M5-Schematic` repository has no ATOMS3 files; last updated 2019), Pico 3V3(OUT) and per-pin limits (pico-sdk lists 2/4/8/12 mA *drive-strength settings*, which are not limits), UNO 3.3 V / 5 V pin limits and ATmega328P absolute maxima.
 - **ATOMS3 Lite header pin positions** — from the vibe-forge card (photo of the real board); the pin *functions* were cross-checked with M5Unified and the ESP32-S3 GPIO table.
 - **Pico PWM per pin and I2C/SPI pin options** — not set (datasheet not opened).
 - **Generic HX711 module AVDD** — unknown; SparkFun's value (≈ 4.30 V) is verified from its schematic.
 - **Load-cell white/green colours** differ between makers (SparkFun readme: white = A+; the vibe-forge card / Samantha build: white = A−). A swapped signal pair only flips the sign, so it is reported as `info`.
 - **I2C pull-up range** uses Espressif's 1–10 kΩ guidance; the NXP I2C specification (UM10204) formula could not be opened.
 - **Rules marked `assumption: true`**: `ground-via-gpio`, `inductive-load-on-gpio`, `inductive-load-no-flyback`, `motor-on-board-rail`, `logic-high-too-low` (0.7 × VDD input-high threshold). They encode standard practice with no single primary source opened here.
+  For `ground-via-gpio`, a source was looked for specifically: neither ESP-IDF docs/headers nor the ESP Hardware Design Guidelines state a GPIO output-low voltage or output impedance for ESP32 / ESP32-S3, and the HX711 datasheet only defines AGND (pin 5) as the analog ground, with no statement about ground offset. It stays an assumption.
 
 ## Development
 

@@ -41,8 +41,9 @@ function pinFromCard(card: PartCard, p: CardPin, isBoard: boolean): Pin {
     else if (r === "i2c_sda") roles.push("i2c-sda");
     else if (r === "i2c_scl") roles.push("i2c-scl");
     else if (r === "passive") roles.push("passive");
-    // spi·uart·signal: 카드에 방향이 없어서 역할을 붙이지 않는다
+    // spi·uart·signal: 카드에 방향이 없다. 모듈 핀이면 "unknown"으로 넘겨 검사기가 건너뜀으로 보낸다(통과로 보지 않게)
   }
+  if (!known && !isBoard && !roles.length && p.roles.some((r) => r === "signal" || r === "spi" || r === "uart")) roles.push("unknown");
   const pin: Pin = { name: p.name, roles };
   if (voltage != null) pin.voltage = voltage;
   if (p.internal) pin.internal = true;
@@ -97,17 +98,20 @@ export function cardToPart(card: PartCard, ref: string, valueOrModel = ""): Part
 const FW: Record<PinAssignment["role"], FirmwareUse> = { digital_output: "digital-out", digital_input: "digital-in", analog_input: "adc", pwm_output: "pwm", servo: "pwm" };
 
 export type SupplyFacts = { kind?: "usb" | "battery" | "adapter"; maxCurrentMa?: number | null };
+/** 부품 ref → 사람에게 보일 이름 (완성품 형태의 내부 부품 이름이 있으면 그것) */
+export type Labels = Record<string, string>;
 
-export function wiringInput(blueprint: BuildBlueprint, supplyFacts: SupplyFacts = {}): { input: WiringInput; notBuilt: string[] } {
+export function wiringInput(blueprint: BuildBlueprint, supplyFacts: SupplyFacts = {}, labels: Labels = {}): { input: WiringInput; notBuilt: string[] } {
   const notBuilt: string[] = [];
   const parts: Part[] = [];
   const used = (ref: string) => [...new Set(blueprint.nets.flatMap((n) => n.members).filter((m) => m.split(".")[0] === ref).map((m) => m.split(".").slice(1).join(".")))];
   for (const c of blueprint.components) {
     const card = findCard(c.catalogId);
-    if (card?.pins.length) { parts.push(cardToPart(card, c.ref, c.valueOrModel)); continue; }
-    // 카드가 없거나 핀이 없는 부품: 회로에 적힌 핀만 역할 없이 넣는다(없는 핀이라고 잘못 막지 않게). 전압·전류 검사는 skipped로 나온다.
-    parts.push({ ref: c.ref, kind: card ? kindOf(card) : "other", model: card?.model ?? c.valueOrModel, pins: used(c.ref).map((name) => ({ name, roles: [] })) });
-    notBuilt.push(`${c.ref}(${card?.model ?? c.valueOrModel}): ${card ? "부품 카드에 핀 배치가 없어서" : "부품 카드가 없어서"} 이 부품의 전압과 신호 방향은 확인하지 못해요.`);
+    const label = labels[c.ref] ?? c.valueOrModel;
+    if (card?.pins.length) { parts.push({ ...cardToPart(card, c.ref, c.valueOrModel), label }); continue; }
+    // 카드가 없거나 핀이 없는 부품: 회로에 적힌 핀을 역할 "unknown"으로 넣는다(없는 핀이라고 잘못 막지 않게).
+    // 검사기가 이 핀에 기대는 규칙을 skipped로 보내고, part-data-unknown(참고)으로 이름을 알려 준다.
+    parts.push({ ref: c.ref, label, kind: card ? kindOf(card) : "other", model: card?.model ?? c.valueOrModel, pins: used(c.ref).map((name) => ({ name, roles: ["unknown"] })) });
   }
   const board = parts.find((p) => p.kind === "board");
   const firmware: FirmwarePin[] = [];
@@ -125,8 +129,8 @@ export function wiringInput(blueprint: BuildBlueprint, supplyFacts: SupplyFacts 
   return { input: { schema: "module-wiring-lint/1", parts, nets, firmware, supply }, notBuilt };
 }
 
-export function wiringReport(blueprint: BuildBlueprint, supplyFacts: SupplyFacts = {}): CheckerReport {
-  const { input, notBuilt } = wiringInput(blueprint, supplyFacts);
+export function wiringReport(blueprint: BuildBlueprint, supplyFacts: SupplyFacts = {}, labels: Labels = {}): CheckerReport {
+  const { input, notBuilt } = wiringInput(blueprint, supplyFacts, labels);
   return report("wiring", CHECKER_VERSION.wiring, RULES, [{ result: checkWiring(input, { locale: "ko" }) }], notBuilt);
 }
 

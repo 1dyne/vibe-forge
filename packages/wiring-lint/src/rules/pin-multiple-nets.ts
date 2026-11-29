@@ -1,6 +1,7 @@
 import type { Rule } from "../rule.js";
 
 export const pinMultipleNets: Rule = {
+  usesPinRoles: false,
   info: { id: "pin-multiple-nets", title: "One pin listed in two different nets", source: "A physical pin is one electrical node; two nets that share a pin are really one net, which joins signals that were meant to be separate", assumption: false },
   run({ a, report }) {
     for (const [key, nets] of a.netsOfPin) {

@@ -101,22 +101,23 @@ function arduinoUnoR3(ref: string): Part {
     if (n === 11) roles.push("spi-mosi");
     if (n === 12) roles.push("spi-miso");
     if (n === 13) roles.push("spi-sck");
-    pins.push(pin(`D${n}`, roles, { aliases: [`${n}`], ...(note ? { note } : {}) }));
+    pins.push(pin(`D${n}`, roles, { aliases: [`${n}`], maxCurrentMa: 20, ...(note ? { note } : {}) }));
   }
   for (let n = 0; n <= 5; n++) {
     const roles: PinRole[] = ["gpio", "adc"];
     if (n === 4) roles.push("i2c-sda");
     if (n === 5) roles.push("i2c-scl");
-    pins.push(pin(`A${n}`, roles, { aliases: [`D${14 + n}`, `${14 + n}`, ...(n === 4 ? ["SDA"] : n === 5 ? ["SCL"] : [])] }));
+    pins.push(pin(`A${n}`, roles, { maxCurrentMa: 20, aliases: [`D${14 + n}`, `${14 + n}`, ...(n === 4 ? ["SDA"] : n === 5 ? ["SCL"] : [])] }));
   }
   pins.push(pin("5V", ["power-out"], { voltage: 5 }), pin("3.3V", ["power-out"], { voltage: 3.3, aliases: ["3V3"] }), pin("VIN", ["power-in"]), pin("GND", ["ground"], { aliases: ["GND1", "GND2", "GND3"] }));
   return {
-    ref, kind: "board", model: "Arduino UNO R3", logicVolts: 5, fiveVoltTolerant: true,
+    ref, kind: "board", model: "Arduino UNO R3", logicVolts: 5, fiveVoltTolerant: true, supplyRange: { min: 7, max: 12 },
     board: { family: "avr", anyPinMux: false },
     pins,
     notes: [
       `PWM pins, A0–A5, I2C on A4/A5, SPI on D10–D13: ${SRC.arduinoAvrVariant}`,
-      "Per-pin current (20 mA recommended / 40 mA absolute max), 3.3 V pin 50 mA and VIN 7–12 V are widely quoted, but the ATmega328P datasheet and docs.arduino.cc could not be opened in this build, so they are NOT included. Add `maxCurrentMa` yourself once checked.",
+      `DC current per I/O pin 20 mA (set as maxCurrentMa on D0–D13, A0–A5), VIN 7–12 V nominal (supplyRange, applies to the VIN pin), I/O 5 V: ${SRC.arduinoUnoTechSpecs}`,
+      "Not included: the 3.3 V pin and 5 V pin current limits and the ATmega328P absolute maximum / total-port limits (the ATmega328P datasheet could not be opened; the Arduino tech specs do not list them).",
     ],
   };
 }
@@ -135,11 +136,13 @@ function raspberryPiPico(ref: string): Part {
   }
   pins.push(pin("3V3", ["power-out"], { voltage: 3.3, aliases: ["3V3(OUT)", "3V3_OUT"] }), pin("VBUS", ["power-out"], { voltage: 5 }), pin("VSYS", ["power-in"]), pin("GND", ["ground"]));
   return {
-    ref, kind: "board", model: "Raspberry Pi Pico (RP2040)", logicVolts: 3.3, fiveVoltTolerant: false,
+    ref, kind: "board", model: "Raspberry Pi Pico (RP2040)", logicVolts: 3.3, fiveVoltTolerant: false, supplyRange: { min: 2, max: 5 },
     board: { family: "rp2040" },
     pins,
     notes: [
       `ADC on GPIO26–28 and default UART0/I2C0 pins: ${SRC.picoSdk}`,
+      `VSYS 2–5 V (supplyRange, applies to VSYS): ${SRC.picoDocs}`,
+      "pico-sdk gpio.h lists programmable drive strengths of 2/4/8/12 mA \"nominal\"; that is a drive setting, not an absolute limit, so no maxCurrentMa is set.",
       "PWM capability per pin, I2C/SPI pin options, 3V3(OUT) current limit and GPIO 5 V tolerance: the Pico/RP2040 datasheets (datasheets.raspberrypi.com) could not be opened in this build. pwm roles are therefore NOT set; anyPinMux is left unknown.",
       "ASSUMPTION fiveVoltTolerant=false (not verified in this build).",
     ],

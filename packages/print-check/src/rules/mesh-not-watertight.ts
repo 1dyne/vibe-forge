@@ -18,7 +18,7 @@ export const rule: Rule<MeshCtx> = {
     for (const p of ctx.meshes) {
       if (!p.stats) continue;
       const { openEdges: open, nonManifoldEdges: nonManifold } = p.stats;
-      if (open || nonManifold) ctx.emit(info.id, "warning", [p.id], ctx.t["mesh-not-watertight"].open({ ref: p.id, open, nonManifold }));
+      if (open || nonManifold) ctx.emit(info.id, "warning", [p.id], ctx.t["mesh-not-watertight"].open({ ref: p.name ?? p.id, open, nonManifold }));
     }
   }
 };

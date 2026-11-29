@@ -20,16 +20,16 @@ export function snapStrain(tMm: number, yMm: number, lMm: number): number {
 export const rule: Rule<Ctx> = {
   info,
   run(ctx) {
-    for (const { part, f, ref } of featuresOf(ctx.input, "snap")) {
+    for (const { part, f, ref, label } of featuresOf(ctx, "snap")) {
       const mat = partMaterial(ctx, part);
       const miss = [...missing(f, ["lengthMm", "thicknessMm", "deflectionMm"]), ...(mat.name ? [] : ["material"])];
-      if (miss.length) { ctx.skip(info.id, ctx.t.skip(ref, miss)); continue; }
+      if (miss.length) { ctx.skip(info.id, ref, label, miss); continue; }
       const allowed = mat.key ? SNAP_STRAIN[mat.key] : undefined;
-      if (allowed === undefined) { ctx.skip(info.id, ctx.t.unknownMaterial(ref, mat.name!)); continue; }
+      if (allowed === undefined) { ctx.skip(info.id, ref, label, ["material"], { kind: "unknownMaterial", material: mat.name! }); continue; }
       const eps = snapStrain(f.thicknessMm!, f.deflectionMm!, f.lengthMm!);
       if (eps > allowed) {
         const blocked = eps > allowed * SNAP_BLOCK_FACTOR;
-        ctx.emit(info.id, blocked ? "blocked" : "warning", [ref], ctx.t["snap-strain"].strain({ ref, eps, allowed, mat: mat.key!, L: f.lengthMm!, t: f.thicknessMm!, y: f.deflectionMm!, blocked }));
+        ctx.emit(info.id, blocked ? "blocked" : "warning", [ref], ctx.t["snap-strain"].strain({ ref: label, eps, allowed, mat: mat.key!, L: f.lengthMm!, t: f.thicknessMm!, y: f.deflectionMm!, blocked }));
       }
     }
   }

@@ -1,6 +1,7 @@
 // Builders for common fits, so callers do not hand-write loops.
 // Every helper returns plain Stack objects (JSON-serialisable) that go into checkTolerances.
 
+import { josa, particle } from "./messages/particle.js";
 import type { Contributor, DimensionContributor, Distribution, Requirement, Stack, ThermalContributor, Tolerance } from "./types.js";
 
 /** A dimension without direction: helpers decide the direction. */
@@ -92,4 +93,72 @@ export function openingToConnector(o: { id: string; title?: string; titleEn?: st
 /** Thermal growth contributor (α · L · ΔT). */
 export function thermal(o: Omit<ThermalContributor, "kind">): ThermalContributor {
   return { kind: "thermal", ...o };
+}
+
+/**
+ * First answer from sparse data. Needs only:
+ *  - the part size,
+ *  - the space size, or the outer size and wall thickness of the box around it,
+ *  - one process preset (e.g. "fdm-desktop") or a ± tolerance for the space (e.g. a housing region's toleranceMm).
+ * Whatever is filled in by default is written to the stack's `assumed` / `assumedEn` notes, which the
+ * assumed-tolerance rule reports. Without any tolerance for the space the stack is built with a missing
+ * tolerance, so it is skipped — never passed.
+ */
+export type QuickFitInput = {
+  id: string;
+  title?: string; titleEn?: string;
+  /** pocket: part between two walls (width/depth). hole: round part in a round hole (diameters). lid: height of the part under a lid. */
+  kind: "pocket" | "hole" | "lid";
+  part: { sizeMm: number; toleranceMm?: number; preset?: string; label?: string; labelEn?: string };
+  space: { sizeMm: number; label?: string; labelEn?: string } | { outerMm: number; wallMm: number; walls?: number; label?: string; labelEn?: string };
+  /** ± tolerance of every made dimension of the space (outer size, wall). */
+  spaceToleranceMm?: number;
+  /** Process preset for the space, used when spaceToleranceMm is absent. */
+  spacePreset?: string;
+  minClearance?: number;
+  maxPlay?: number;
+};
+
+export function quickFit(o: QuickFitInput): Stack {
+  const assumed: string[] = [];
+  const assumedEn: string[] = [];
+  const tol = (_nominal: number): Pick<Dim, "tolerance" | "preset"> =>
+    o.spaceToleranceMm != null ? { tolerance: o.spaceToleranceMm } : o.spacePreset != null ? { preset: o.spacePreset } : {};
+  if (o.spaceToleranceMm == null && o.spacePreset == null) {
+    assumed.push("자리 쪽 공차가 없어서 계산하지 못했어요. 만드는 방법(예: fdm-desktop)이나 ±공차를 알려 주세요");
+    assumedEn.push("no tolerance for the space was given, so the stack cannot be computed; give a process preset or a ± tolerance");
+  }
+  const spaceLabel = o.space.label ?? (o.kind === "lid" ? "뚜껑 안쪽 높이" : o.kind === "hole" ? "구멍 지름" : "자리 폭");
+  const spaceLabelEn = o.space.labelEn ?? (o.kind === "lid" ? "inner height under the lid" : o.kind === "hole" ? "hole diameter" : "pocket width");
+  const space: Dim[] = [];
+  const minus: Dim[] = [];
+  if ("sizeMm" in o.space) {
+    space.push({ id: "space", label: spaceLabel, nominal: o.space.sizeMm, ...tol(o.space.sizeMm) });
+  } else {
+    const n = o.space.walls ?? (o.kind === "lid" ? 1 : 2);
+    space.push({ id: "outer", label: `바깥 크기 (${spaceLabel} 계산용)`, nominal: o.space.outerMm, ...tol(o.space.outerMm) });
+    for (let i = 0; i < n; i++) minus.push({ id: `wall-${i + 1}`, label: n > 1 ? `벽 두께 ${i + 1}` : "벽 두께", nominal: o.space.wallMm, ...tol(o.space.wallMm) });
+    assumed.push(`${josa(spaceLabel, "을/를")} 바깥 크기 ${o.space.outerMm}mm에서 벽 ${o.space.wallMm}mm × ${n}${particle(String(n), "을/를")} 빼서 구했어요`);
+    assumedEn.push(`${spaceLabelEn} taken as outer size ${o.space.outerMm} mm minus ${n} × ${o.space.wallMm} mm wall`);
+  }
+  const partLabel = o.part.label ?? "부품 크기";
+  let part: Dim;
+  if (o.part.toleranceMm != null) part = { id: "part", label: partLabel, nominal: o.part.sizeMm, tolerance: o.part.toleranceMm };
+  else if (o.part.preset != null) part = { id: "part", label: partLabel, nominal: o.part.sizeMm, preset: o.part.preset };
+  else {
+    part = { id: "part", label: partLabel, nominal: o.part.sizeMm, preset: "module-outline" };
+    assumed.push("부품 크기의 공차를 몰라서 사서 쓰는 모듈의 일반값으로 가정했어요");
+    assumedEn.push("part tolerance unknown: the generic bought-module value was assumed");
+  }
+  if (o.spacePreset != null && o.spaceToleranceMm == null) {
+    assumed.push("자리 쪽 공차는 만드는 방법의 일반값으로 가정했어요. 실제 출력물을 재 보면 더 정확해요");
+    assumedEn.push("space tolerance taken from the generic process preset; measuring a real print is more accurate");
+  }
+  const label = o.kind === "lid" ? "뚜껑이 닫혀야 해요" : o.kind === "hole" ? "구멍에 들어가야 해요" : "부품이 자리에 들어가야 해요";
+  const labelEn = o.kind === "lid" ? "lid must close" : o.kind === "hole" ? "must go into the hole" : "part must slide into the pocket";
+  const r: Requirement = { min: o.minClearance ?? 0, label, labelEn };
+  if (o.maxPlay != null) { r.max = o.maxPlay; r.maxLabel = "덜컹거리지 않아야 해요"; r.maxLabelEn = "must not rattle"; r.maxKind = "should"; }
+  const contributors: Contributor[] = [...space.map((d) => dim(d, 1)), ...minus.map((d) => dim(d, -1)), dim(part, -1)];
+  const s: Stack = { id: o.id, title: o.title ?? `${partLabel} 맞춤 (대략 계산)`, titleEn: o.titleEn ?? `${o.part.labelEn ?? "part"} fit (rough)`, contributors, requirement: r, assumed, assumedEn };
+  return s;
 }

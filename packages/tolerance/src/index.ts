@@ -3,19 +3,20 @@ import { resolveStack } from "./resolve.js";
 import { analyzeResolved } from "./methods/analyze.js";
 import { planFix } from "./fix.js";
 import { MESSAGES } from "./messages/index.js";
-import { ALL_RULES } from "./rules/index.js";
+import { ALL_RULES, FIT_RULE_IDS } from "./rules/index.js";
 import type { RuleCtx } from "./rules/context.js";
 
 export * from "./types.js";
 export { PRESETS, THERMAL_MATERIALS, findPreset, presetTolerance } from "./presets.js";
 export type { Preset, SizeBand, ThermalMaterial } from "./presets.js";
-export { shaftInHole, partInPocket, stackUnderLid, openingToConnector, thermal } from "./helpers.js";
-export type { Dim } from "./helpers.js";
+export { shaftInHole, partInPocket, stackUnderLid, openingToConnector, thermal, quickFit } from "./helpers.js";
+export type { Dim, QuickFitInput } from "./helpers.js";
 export { createRng } from "./methods/prng.js";
 export { worstCase, rss, mrss, monteCarlo, contributions, nominalGap, meanGap, gapStdDev, drakeFactor, DEFAULTS } from "./methods/analyze.js";
 export { planFix } from "./fix.js";
 export type { FixPlan } from "./fix.js";
-export { MESSAGES } from "./messages/index.js";
+export { MESSAGES, josa, particle } from "./messages/index.js";
+export type { Pair } from "./messages/index.js";
 
 export const RULES: RuleInfo[] = ALL_RULES.map((r) => r.info);
 
@@ -23,7 +24,7 @@ export const RULES: RuleInfo[] = ALL_RULES.map((r) => r.info);
 export function analyzeStack(stack: Stack, settings: AnalysisSettings = {}): StackAnalysis | { skipped: string } {
   const r = resolveStack(stack);
   if (!r.ok) return { skipped: r.why };
-  return analyzeResolved(stack.id, stack.title ?? stack.id, r.contributors, stack.requirement ?? null, settings);
+  return analyzeResolved(stack.id, stack.title ?? stack.name ?? stack.id, r.contributors, stack.requirement ?? null, settings);
 }
 
 /** Main entry: analyse every stack and turn the results into findings (CONTRACT.md). */
@@ -44,12 +45,12 @@ export function checkTolerances(input: ToleranceInput, options: CheckOptions = {
       continue;
     }
     analyses.push(res);
-    const title = locale === "en" ? stack.titleEn ?? stack.title ?? stack.id : stack.title ?? stack.id;
+    const title = (locale === "en" ? stack.titleEn ?? stack.title : stack.title) ?? stack.name ?? stack.id;
     const q = stack.requirement;
     const reqLabel = q ? (locale === "en" ? q.labelEn ?? q.label : q.label) : "";
     const ctx: RuleCtx = { a: res, stack, plan: planFix(res), m, locale, title, reqLabel };
     if (!q || (q.min == null && q.max == null)) {
-      for (const id of ["fit-fails", "fit-fails-sometimes", "suggested-fix"]) if (!disabled.has(id)) skipped.push({ ruleId: id, why: `stack "${stack.id}": no requirement (min/max) on the closing gap` });
+      for (const id of FIT_RULE_IDS) if (!disabled.has(id)) skipped.push({ ruleId: id, why: `stack "${stack.id}": no requirement (min/max) on the closing gap` });
     }
     for (const r of ALL_RULES) if (!disabled.has(r.info.id)) findings.push(...r.run(ctx));
   }

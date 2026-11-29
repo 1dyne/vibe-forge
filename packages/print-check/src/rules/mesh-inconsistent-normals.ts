@@ -19,8 +19,8 @@ export const rule: Rule<MeshCtx> = {
     for (const p of ctx.meshes) {
       const s = p.stats;
       if (!s) continue;
-      if (s.inconsistentEdges) ctx.emit(info.id, "warning", [p.id], m.mixed({ ref: p.id, count: s.inconsistentEdges }));
-      else if (s.openEdges === 0 && s.nonManifoldEdges === 0 && s.signedVolume < 0) ctx.emit(info.id, "warning", [p.id], m.inverted({ ref: p.id, volume: s.signedVolume }));
+      if (s.inconsistentEdges) ctx.emit(info.id, "warning", [p.id], m.mixed({ ref: p.name ?? p.id, count: s.inconsistentEdges }));
+      else if (s.openEdges === 0 && s.nonManifoldEdges === 0 && s.signedVolume < 0) ctx.emit(info.id, "warning", [p.id], m.inverted({ ref: p.name ?? p.id, volume: s.signedVolume }));
     }
   }
 };

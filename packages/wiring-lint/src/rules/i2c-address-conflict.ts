@@ -10,7 +10,7 @@ export const i2cAddressConflict: Rule = {
     const seen = new Set<string>();
     for (const bus of i2cBuses(a).filter((b) => b.line === "sda")) {
       const devs = bus.devices.filter((d) => d.i2c);
-      for (const d of bus.devices.filter((d) => !d.i2c?.addresses?.length)) skip("noAddress", { ref: d.ref });
+      for (const d of bus.devices.filter((d) => !d.i2c?.addresses?.length)) skip("noAddress", { ref: d.ref }, [`parts[${d.ref}].i2c.addresses`]);
       for (let i = 0; i < devs.length; i++) for (let j = i + 1; j < devs.length; j++) {
         const x = devs[i]!, y = devs[j]!;
         const ax = (x.i2c!.addresses ?? []).map(norm), ay = (y.i2c!.addresses ?? []).map(norm);

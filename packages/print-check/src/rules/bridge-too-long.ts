@@ -16,14 +16,14 @@ export const info: PrintRuleInfo = {
 export const rule: Rule<Ctx> = {
   info,
   run(ctx) {
-    for (const { f, ref } of featuresOf(ctx.input, "bridge")) {
+    for (const { f, ref, label } of featuresOf(ctx, "bridge")) {
       if (f.supported) continue;
-      if (ctx.process.kind === "resin") { ctx.emit(info.id, "info", [ref], ctx.t["bridge-too-long"].resin({ ref })); continue; }
+      if (ctx.process.kind === "resin") { ctx.emit(info.id, "info", [ref], ctx.t["bridge-too-long"].resin({ ref: label })); continue; }
       const miss = missing(f, ["spanMm"]);
-      if (miss.length) { ctx.skip(info.id, ctx.t.skip(ref, miss)); continue; }
+      if (miss.length) { ctx.skip(info.id, ref, label, miss); continue; }
       const span = f.spanMm!;
-      if (span > FDM_BRIDGE_BLOCK_MM) ctx.emit(info.id, "blocked", [ref], ctx.t["bridge-too-long"].long({ ref, span, limit: FDM_BRIDGE_BLOCK_MM, blocked: true }));
-      else if (span > FDM_BRIDGE_WARN_MM) ctx.emit(info.id, "warning", [ref], ctx.t["bridge-too-long"].long({ ref, span, limit: FDM_BRIDGE_WARN_MM, blocked: false }));
+      if (span > FDM_BRIDGE_BLOCK_MM) ctx.emit(info.id, "blocked", [ref], ctx.t["bridge-too-long"].long({ ref: label, span, limit: FDM_BRIDGE_BLOCK_MM, blocked: true }));
+      else if (span > FDM_BRIDGE_WARN_MM) ctx.emit(info.id, "warning", [ref], ctx.t["bridge-too-long"].long({ ref: label, span, limit: FDM_BRIDGE_WARN_MM, blocked: false }));
     }
   }
 };

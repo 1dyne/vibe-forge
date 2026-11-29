@@ -183,4 +183,7 @@ export const ko = {
     excSwapped: t((p) => `로드셀 여기(전원) 선이 바뀌었어요(${p.cell} → ${p.amp}). 값이 거꾸로 움직여요.`, () => "빨강 → E+, 검정 → E−로 이어 주세요."),
     signalSwapped: t((p) => `로드셀 신호 선이 바뀌었어요(${p.cell} → ${p.amp}). 무게가 음수로 나와요. 망가지지는 않아요.`, () => "A+와 A−를 바꿔 끼우거나, 펌웨어에서 부호를 뒤집어 주세요."),
   },
+  "part-data-unknown": {
+    unknown: t((p) => `${p.refs} 부품은 알려진 정보가 적어서 다 확인하지 못했어요. 핀이 무슨 일을 하는지 알아야 하는 검사는 이 부품에서 건너뛰었어요.`, () => "핀마다 무슨 일을 하는지(전원, GND, 입력, 출력, I2C 등) 알려 주시거나, 부품 카드가 있는 부품으로 골라 주세요."),
+  },
 } satisfies Record<keyof typeof en, Record<string, Text>> satisfies Catalog;

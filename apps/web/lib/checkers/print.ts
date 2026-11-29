@@ -2,7 +2,7 @@ import { checkPrint, RULES, type Feature, type Fit, type PrintInput, type PrintP
 import { regionBox } from "../housing";
 import type { MockupPart } from "../mockup";
 import type { HousingRegion, LocalProject } from "../project-types";
-import { eulReul, PRINT_METHODS, slotFits } from "./geometry";
+import { eulReul, fitName, PRINT_METHODS, slotFits } from "./geometry";
 import { report } from "./severity";
 import type { CheckerReport } from "./types";
 import { CHECKER_VERSION } from "./version";
@@ -47,15 +47,15 @@ export function mockupFeatures(part: MockupPart): Feature[] {
   const out: Feature[] = [];
   part.solids.forEach((s, i) => {
     if (s.shape === "hollowBox") {
-      out.push({ id: `wall-${i}`, type: "wall", thicknessMm: s.wall, heightMm: s.size[2] - s.floor, note: "정밀 목업 hollowBox 벽" });
-      out.push({ id: `floor-${i}`, type: "wall", thicknessMm: s.floor, note: "정밀 목업 hollowBox 바닥" });
-      (s.openings ?? []).forEach((o, k) => out.push({ id: `opening-${i}-${k}`, type: "opening", widthMm: o.width, heightMm: o.height, note: `정밀 목업 ${o.wall} 벽 구멍` }));
+      out.push({ id: `wall-${i}`, name: "벽", type: "wall", thicknessMm: s.wall, heightMm: s.size[2] - s.floor, note: "정밀 목업 hollowBox 벽" });
+      out.push({ id: `floor-${i}`, name: "바닥", type: "wall", thicknessMm: s.floor, note: "정밀 목업 hollowBox 바닥" });
+      (s.openings ?? []).forEach((o, k) => out.push({ id: `opening-${i}-${k}`, name: `${({ front: "앞", back: "뒤", left: "왼쪽", right: "오른쪽" } as const)[o.wall]}벽 구멍`, type: "opening", widthMm: o.width, heightMm: o.height, note: `정밀 목업 ${o.wall} 벽 구멍` }));
     } else if (s.shape === "standoff") {
-      out.push({ id: `boss-${i}`, type: "boss", outerDiameterMm: s.diameter, holeDiameterMm: s.hole, heightMm: s.height, note: "정밀 목업 나사 기둥" });
+      out.push({ id: `boss-${i}`, name: "나사 기둥", type: "boss", outerDiameterMm: s.diameter, holeDiameterMm: s.hole, heightMm: s.height, note: "정밀 목업 나사 기둥" });
     }
   });
   (part.cuts ?? []).forEach((c, k) => {
-    if (c.shape === "cylinder") out.push({ id: `hole-${k}`, type: "hole", diameterMm: c.diameter, axis: (c.axis ?? "z") === "z" ? "vertical" : "horizontal", depthMm: c.length, note: "정밀 목업 원기둥 파냄" });
+    if (c.shape === "cylinder") out.push({ id: `hole-${k}`, name: "구멍", type: "hole", diameterMm: c.diameter, axis: (c.axis ?? "z") === "z" ? "vertical" : "horizontal", depthMm: c.length, note: "정밀 목업 원기둥 파냄" });
   });
   return out;
 }
@@ -74,8 +74,7 @@ export function printInputs(project: LocalProject): { inputs: Array<{ input: Pri
   if (!printed.length) return { inputs: [], notBuilt: ["3D 프린트로 만드는 부위가 없어 프린트 검사를 하지 않았어요."] };
   const printer = printerFacts(project);
   notBuilt.push(...printer.notes);
-  const tolOf = (r: HousingRegion) => printer.printToleranceMm ?? r.toleranceMm ?? undefined;
-  const { fits: slots, notBuilt: slotNotes } = slotFits(project);
+  const { fits: slots, loose, notBuilt: slotNotes } = slotFits(project);
   notBuilt.push(...slotNotes);
   const inputs: Array<{ input: PrintInput; where: string }> = [];
   for (const kind of ["fdm", "resin"] as const) {
@@ -86,12 +85,11 @@ export function printInputs(project: LocalProject): { inputs: Array<{ input: Pri
       const part: PrintPart = { id: r.id, name: r.name, material: r.material.name };
       if (box) part.sizeMm = [box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]].map((x) => Math.round(x * 100) / 100) as Vec3;
       if (r.process.length) part.orientation = r.process.join(", ");
-      const tol = tolOf(r); if (tol != null) part.toleranceMm = tol;
       const features: Feature[] = [];
-      if (r.material.thicknessMm != null) features.push({ id: "wall", type: "wall", thicknessMm: r.material.thicknessMm, ...(box ? { heightMm: box.max[2] - box.min[2] } : {}), note: "하우징 계획 material.thicknessMm" });
-      for (const j of r.join) if (j.method === "snap") features.push({ id: `snap-${j.to}`, type: "snap", note: `${j.to}와 스냅 결합: ${j.detail} (걸쇠 치수는 달그락 데이터에 없음)` });
+      if (r.material.thicknessMm != null) features.push({ id: "wall", name: "벽", type: "wall", thicknessMm: r.material.thicknessMm, ...(box ? { heightMm: box.max[2] - box.min[2] } : {}), note: "하우징 계획 material.thicknessMm" });
+      for (const j of r.join) if (j.method === "snap") features.push({ id: `snap-${j.to}`, name: "걸쇠", type: "snap", note: `${j.to}와 스냅 결합: ${j.detail} (걸쇠 치수는 달그락 데이터에 없음)` });
       const mock = project.preciseMockup?.parts.find((p) => p.group === "housing" && (p.id === r.id || p.name === r.name));
-      if (mock) features.push(...mockupFeatures(mock).map((f) => ({ ...f, id: `mockup-${f.id}` })));
+      if (mock) features.push(...mockupFeatures(mock).map((f) => ({ ...f, id: `mockup-${f.id}`, name: f.name ?? "형상" })));
       if (features.length) part.features = features;
       return part;
     });
@@ -106,8 +104,14 @@ export function printInputs(project: LocalProject): { inputs: Array<{ input: Pri
     const fits: Fit[] = [];
     for (const s of slots) {
       if (KIND[s.shaft.method] !== kind) continue;
-      const tol = tolOf(s.shaft) ?? tolOf(s.hole);
-      fits.push({ id: s.id, kind: "slot", hole: { part: s.hole.id, sizeMm: s.gapMm }, shaft: { part: s.shaft.id, sizeMm: s.heightMm }, ...(tol != null ? { toleranceMm: tol } : {}), retention: s.retention, note: `${s.hole.name} 바닥과 ${s.above.ref}(${s.above.label}) 밑면 사이에 ${eulReul(s.shaft.name)} 끼움: ${s.detail}` });
+      // 크기를 아는 끼움: 틈은 크기에서 계산된다. 프린터 오차는 process.dimensionalErrorMm (아래)
+      fits.push({ id: s.id, name: fitName(s.shaft, s.hole), kind: "slot", hole: { part: s.hole.id, sizeMm: s.gapMm }, shaft: { part: s.shaft.id, sizeMm: s.heightMm }, retention: s.retention, note: `${s.hole.name} 바닥과 ${s.above.ref}(${s.above.label}) 밑면 사이에 ${eulReul(s.shaft.name)} 끼움: ${s.detail}` });
+    }
+    for (const l of loose) {
+      if (KIND[l.shaft.method] !== kind) continue;
+      // 크기를 모르는 끼움: 부위의 toleranceMm는 설계 여유라 designClearanceMm로 넘긴다 (프린터 오차가 아니다)
+      const clearance = l.shaft.toleranceMm ?? l.hole.toleranceMm;
+      fits.push({ id: l.id, name: l.name, kind: "slot", hole: { part: l.hole.id }, shaft: { part: l.shaft.id }, ...(clearance != null ? { designClearanceMm: clearance } : {}), retention: l.retention, note: l.detail });
     }
     const process: ProcessSpec = { kind };
     const materials = [...new Set(regions.map((r) => r.material.name).filter(Boolean))];
@@ -115,13 +119,12 @@ export function printInputs(project: LocalProject): { inputs: Array<{ input: Pri
     if (printer.bed) process.bedMm = printer.bed;
     if (kind === "fdm" && printer.nozzleMm != null) process.nozzleMm = printer.nozzleMm;
     if (printer.layerHeightMm != null) process.layerHeightMm = printer.layerHeightMm;
-    if (printer.printToleranceMm != null) process.toleranceMm = printer.printToleranceMm;
+    if (printer.printToleranceMm != null) process.dimensionalErrorMm = printer.printToleranceMm;
     const sup = regions.map((r) => supportsAllowed(r.process));
     if (sup.every((x) => x === false)) process.supportsAllowed = false;
     else if (sup.every((x) => x === true)) process.supportsAllowed = true;
     inputs.push({ input: { process, parts, ...(fits.length ? { fits } : {}) }, where: kind === "fdm" ? "FDM 부위" : "레진 부위" });
   }
-  if (printer.printToleranceMm == null && printed.some((r) => r.toleranceMm != null)) notBuilt.push("프린터의 출력 오차를 몰라서, 부위마다 적은 끼움 여유를 오차 대신 썼어요. 실제보다 엄하게 나올 수 있어요.");
   return { inputs, notBuilt };
 }
 

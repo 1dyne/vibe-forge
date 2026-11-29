@@ -17,19 +17,19 @@ export const rule: Rule<Ctx> = {
   info,
   run(ctx) {
     const m = ctx.t["boss-wall-thin"];
-    for (const { f, ref } of featuresOf(ctx.input, "boss")) {
+    for (const { f, ref, label } of featuresOf(ctx, "boss")) {
       const miss = missing(f, ["outerDiameterMm"]);
-      if (miss.length) { ctx.skip(info.id, ctx.t.skip(ref, miss)); continue; }
+      if (miss.length) { ctx.skip(info.id, ref, label, miss); continue; }
       const od = f.outerDiameterMm!;
       if (f.holeDiameterMm !== undefined && ctx.process.kind === "fdm") {
-        if (!ctx.process.nozzleMm) ctx.skip(info.id, ctx.t.skip(ref, ["process.nozzleMm"]));
+        if (!ctx.process.nozzleMm) ctx.skip(info.id, ref, label, ["process.nozzleMm"]);
         else {
           const wall = (od - f.holeDiameterMm) / 2, min = ctx.process.nozzleMm * BOSS_WALL_LINES;
-          if (wall < min) ctx.emit(info.id, "warning", [ref], m.thinWall({ ref, wall, min }));
+          if (wall < min) ctx.emit(info.id, "warning", [ref], m.thinWall({ ref: label, wall, min }));
         }
       }
-      if (f.heightMm === undefined) ctx.skip(info.id, ctx.t.skip(ref, ["heightMm"]));
-      else if (f.heightMm / od > BOSS_SLENDER_RATIO) ctx.emit(info.id, "warning", [ref], m.slender({ ref, h: f.heightMm, od, max: BOSS_SLENDER_RATIO }));
+      if (f.heightMm === undefined) ctx.skip(info.id, ref, label, ["heightMm"]);
+      else if (f.heightMm / od > BOSS_SLENDER_RATIO) ctx.emit(info.id, "warning", [ref], m.slender({ ref: label, h: f.heightMm, od, max: BOSS_SLENDER_RATIO }));
     }
   }
 };

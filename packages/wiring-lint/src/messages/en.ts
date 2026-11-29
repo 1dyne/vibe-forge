@@ -184,4 +184,7 @@ export const en = {
     excSwapped: t((p) => `Load-cell excitation wires are swapped (${p.cell} on ${p.amp}). The bridge is fed backwards; readings run the wrong way.`, () => "Red → E+, Black → E−."),
     signalSwapped: t((p) => `Load-cell signal wires are swapped (${p.cell} on ${p.amp}). The weight will read negative. That is harmless.`, () => "Swap A+ and A−, or flip the sign in the firmware."),
   },
+  "part-data-unknown": {
+    unknown: t((p) => `Too little is known about ${p.refs} to check ${Number(p.n) > 1 ? "them" : "it"} fully. Checks that need to know what a pin does were skipped for ${Number(p.n) > 1 ? "these parts" : "this part"}.`, () => "Tell us what each pin does (power, ground, input, output, I2C …), or pick a part with a known part card."),
+  },
 } satisfies Catalog;

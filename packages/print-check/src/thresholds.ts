@@ -1,5 +1,5 @@
-// All numeric thresholds in one place. Every number here is an ASSUMPTION unless a rule's
-// RuleInfo says otherwise: the design guides that should back them (Prusa KB, Formlabs,
+// All numeric thresholds in one place. Every number here is an ASSUMPTION unless marked SOURCED
+// (and its rule's RuleInfo cites it): the design guides that should back them (Prusa KB, Formlabs,
 // Protolabs/Hubs, insert makers, ISO tables) could not be opened from the build environment
 // (network policy blocked the hosts on 2026-11-29). See README "Limits".
 
@@ -28,8 +28,13 @@ export function materialKey(name: string | undefined): MaterialKey | null {
 }
 
 // ── FDM, scaled by nozzle ──
-/** Minimum wall: blocked below 1 line width, warning below 2 line widths (two perimeters) */
-export const FDM_WALL_BLOCK_LINES = 1;
+/**
+ * Minimum wall — SOURCED from Cura fdmprinter.def.json (commit 1a221ec): features thinner than
+ * min_feature_size = wall_line_width_0 / 4 "will not be printed" → blocked below 0.25 × nozzle;
+ * Cura's default wall_line_count is 2 (wall_thickness 0.8 at a 0.4 nozzle) → warning below 2 × nozzle.
+ * (Line width defaults to the nozzle size: line_width value = machine_nozzle_size.)
+ */
+export const FDM_WALL_BLOCK_LINES = 0.25;
 export const FDM_WALL_WARN_LINES = 2;
 /** Resin minimum wall, mm (supported / free-standing) */
 export const RESIN_WALL_SUPPORTED_MM = 0.2;
@@ -37,12 +42,12 @@ export const RESIN_WALL_FREE_MM = 0.4;
 /** Free-standing wall slenderness: height / thickness */
 export const WALL_SLENDER_RATIO = 10;
 
-/** Layer height relative to nozzle */
-export const LAYER_MAX_OF_NOZZLE = 0.75;
-export const LAYER_MIN_OF_NOZZLE = 0.25;
+/** Layer height: Cura warns above 0.8 × nozzle and below 0.04 mm (fdmprinter.def.json, layer_height) — SOURCED */
+export const LAYER_MAX_OF_NOZZLE = 0.8;
+export const LAYER_MIN_MM = 0.04;
 
-/** Overhang limit, degrees from vertical */
-export const FDM_OVERHANG_DEG = 45;
+/** Overhang limit, degrees from vertical. FDM: Cura's default support_angle (50°, "minimum angle of overhangs for which support is added") — SOURCED. Resin: assumption */
+export const FDM_OVERHANG_DEG = 50;
 export const RESIN_OVERHANG_DEG = 60;
 /** Angle at or above which a surface counts as a flat ceiling */
 export const CEILING_DEG = 85;
@@ -85,6 +90,9 @@ export const SNAP_BLOCK_FACTOR = 2;
 export const HINGE_OK_MATERIALS: MaterialKey[] = ["PP", "PA", "TPU", "resin-flexible"];
 export const HINGE_THICKNESS_MIN_LAYERS = 2;
 export const HINGE_THICKNESS_MAX_MM = 0.8;
+
+/** Printer dimensional error used when the input states none (± per printed dimension, mm). ASSUMPTION. */
+export const DEFAULT_DIM_ERROR_MM: Record<"fdm" | "resin", number> = { fdm: 0.2, resin: 0.1 };
 
 /** Fits: diametral worst-case clearance considered "loose" for a slip/slot fit, mm */
 export const SLIP_LOOSE_MM = 0.6;

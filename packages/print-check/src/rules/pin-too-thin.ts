@@ -17,17 +17,17 @@ export const rule: Rule<Ctx> = {
   info,
   run(ctx) {
     const m = ctx.t["pin-too-thin"];
-    for (const { f, ref } of featuresOf(ctx.input, "pin")) {
+    for (const { f, ref, label } of featuresOf(ctx, "pin")) {
       const miss = [...missing(f, ["diameterMm"]), ...(ctx.process.kind === "fdm" && !ctx.process.nozzleMm ? ["process.nozzleMm"] : [])];
-      if (miss.length) { ctx.skip(info.id, ctx.t.skip(ref, miss)); continue; }
+      if (miss.length) { ctx.skip(info.id, ref, label, miss); continue; }
       const d = f.diameterMm!, vertical = ctx.process.kind === "fdm" && f.axis === "vertical";
       if (ctx.process.kind === "fdm") {
         const block = ctx.process.nozzleMm! * FDM_PIN_BLOCK_LINES;
-        if (d < block) ctx.emit(info.id, "blocked", [ref], m.thin({ ref, d, min: FDM_PIN_WARN_MM, blocked: true, vertical }));
-        else if (d < FDM_PIN_WARN_MM) ctx.emit(info.id, "warning", [ref], m.thin({ ref, d, min: FDM_PIN_WARN_MM, blocked: false, vertical }));
-      } else if (d < RESIN_PIN_WARN_MM) ctx.emit(info.id, "warning", [ref], m.thin({ ref, d, min: RESIN_PIN_WARN_MM, blocked: false, vertical }));
-      if (f.heightMm === undefined) ctx.skip(info.id, ctx.t.skip(ref, ["heightMm"]));
-      else if (f.heightMm / d > PIN_SLENDER_RATIO) ctx.emit(info.id, "warning", [ref], m.slender({ ref, h: f.heightMm, d, max: PIN_SLENDER_RATIO }));
+        if (d < block) ctx.emit(info.id, "blocked", [ref], m.thin({ ref: label, d, min: FDM_PIN_WARN_MM, blocked: true, vertical }));
+        else if (d < FDM_PIN_WARN_MM) ctx.emit(info.id, "warning", [ref], m.thin({ ref: label, d, min: FDM_PIN_WARN_MM, blocked: false, vertical }));
+      } else if (d < RESIN_PIN_WARN_MM) ctx.emit(info.id, "warning", [ref], m.thin({ ref: label, d, min: RESIN_PIN_WARN_MM, blocked: false, vertical }));
+      if (f.heightMm === undefined) ctx.skip(info.id, ref, label, ["heightMm"]);
+      else if (f.heightMm / d > PIN_SLENDER_RATIO) ctx.emit(info.id, "warning", [ref], m.slender({ ref: label, h: f.heightMm, d, max: PIN_SLENDER_RATIO }));
     }
   }
 };
