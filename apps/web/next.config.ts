@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
-// Baseline browser protections. frame-ancestors/X-Frame-Options stop another
+// Baseline browser protections. serial=(self): 테스트 화면이 이 사이트 안에서만 Web Serial로 보드에 펌웨어를 올린다.
+// frame-ancestors/X-Frame-Options stop another
 // site from framing the dashboard to trick someone into pressing an approval
 // button; no-referrer keeps personal links out of Referer headers.
 const securityHeaders = [
@@ -8,7 +9,7 @@ const securityHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "no-referrer" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=()" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(self)" },
   ...(process.env.NODE_ENV === "production" ? [{ key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" }] : [])
 ];
 

@@ -102,6 +102,8 @@ export type LocalProject = {
   revision?: import("./revision").RevisionState;
   // 회로 검증 사다리의 진행과 사람이 준 값. verify-ladder.ts
   verify?: import("./verify-ladder").VerifyState;
+  // 이 펌웨어가 하는 일(에이전트가 남긴 구조 데이터)과 올린 기록. firmware-notes.ts
+  firmware?: import("./firmware-notes").FirmwareState;
   // 파일마다의 표시(초안·최종·대체됨, 만든 달그락). file-tree.ts
   fileMarks?: import("./file-tree").FileMarks;
   // Invited user who owns the project; absent for the operator's own projects.
