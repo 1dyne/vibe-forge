@@ -7,6 +7,8 @@ import { GRADE_TEXT, HOLD_MS, TOOL_NAME, bendableRefs, handsStages, stageText, s
 
 type Motion = "idle" | "tilt" | "stoke" | "blaze" | "fallen";
 import "./bench.css";
+import BenchLabels from "./bench-labels";
+import { stepLabels } from "../../lib/bench/labels";
 import { tintCss } from "../../lib/find/classify";
 
 /** **굵게**와 사전 말(ⓘ)을 함께 그린다. seen = 이 단계에서 이미 ⓘ를 단 말 */
@@ -102,6 +104,8 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
   const [light, setLight] = useState(false);
   // 사용자가 카메라를 돌려 봤다: '맞춤'으로 이 단계의 구도로 돌아온다
   const [free, setFree] = useState(false);
+  // 라벨이 놓일 띠: 위 카드·아래 패널에 가리지 않는 곳 (화면 px)
+  const [band, setBand] = useState({ x: 0, y: 0, w: 390, h: 300 });
   const [finished, setFinished] = useState(false);
   const wrong = useRef(0);
   const topRef = useRef<HTMLElement>(null);
@@ -340,7 +344,8 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
       // 아래쪽은 시점 알약과 EE 달그락 중 더 높은 것까지 가린 것으로 본다
       const mascot = document.querySelector(".bench-mascot") as HTMLElement | null;
       const low = Math.min(lowRef.current?.getBoundingClientRect().top ?? H, mascot?.getBoundingClientRect().top ?? H);
-      if (W >= 900) api.current?.setInsets(0, 0, 0, 424); else api.current?.setInsets(top + 12, H - low + 14);
+      if (W >= 900) { api.current?.setInsets(0, 0, 0, 424); setBand((b) => (b.x === 8 && b.w === W - 440 && b.h === H - 16 ? b : { x: 8, y: 8, w: W - 440, h: H - 16 })); }
+      else { api.current?.setInsets(top + 12, H - low + 14); const nb = { x: 6, y: Math.round(top + 6), w: W - 12, h: Math.max(80, Math.round(low - top - 12)) }; setBand((b) => (b.x === nb.x && b.y === nb.y && b.w === nb.w && b.h === nb.h ? b : nb)); }
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -412,6 +417,14 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
     : stage?.kind === "hands" ? { label: "양손 준비", run: () => void doHands() }
     : stage?.kind === "bend" ? { label: "다리 구부리기", run: () => void doBend(stage.ref) }
     : null;
+  // 지금 필요한 라벨만: 직접 하기 중이면 지금 동작의 op들, 아니면 단계 전체 (+ 이번에 쓰는 연장)
+  const labels = useMemo(() => {
+    if (!cur || finished) return [];
+    if (stage?.kind === "tap") return stepLabels(kit, step, { from: stage.from, to: stage.to, tools });
+    if (stage?.kind === "hold") return stepLabels(kit, step, { from: stage.op, to: stage.op + 1 });
+    if (stage) return stepLabels(kit, step, { from: 0, to: 0, tools });
+    return stepLabels(kit, step, { tools });
+  }, [kit, step, cur, finished, stage, tools]);
   // HW 서랍의 '말 뜻' 빠른 질문: 이번 단계 글과 연장 이름에 나온 말
   const terms = cur && !finished ? glossaryIn([cur.action, cur.why, cur.caution ?? "", ...tools.map((t) => TOOL_NAME[t])]).slice(0, 6) : [];
 
@@ -420,6 +433,8 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
       <div className="bench-stage" ref={mount} aria-label="3D 조립 책상. 드래그로 돌리고, 두 손가락으로 확대해요." role="img" />
       {!ready && !failed && <div className="bench-loading"><span className="spin" />작업대를 펼치는 중…</div>}
       {failed && <div className="bench-loading">이 기기에서는 3D를 열 수 없어요. 아래 단계 설명을 따라 해 보세요.</div>}
+
+      {ready && <BenchLabels api={api.current} labels={labels} band={band} hidden={intro || !!holdUi} />}
 
       <header className="bench-top" ref={topRef}>
         {onClose ? <button type="button" className="bench-brand" onClick={leave} aria-label="작업대로 돌아가기">← 작업대</button> : <a className="bench-brand" href={backHref} aria-label="돌아가기">← 달그락</a>}

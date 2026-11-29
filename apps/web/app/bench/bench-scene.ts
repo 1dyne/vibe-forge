@@ -7,6 +7,7 @@ import {
 } from "./bench-models";
 import { wokwiArt, wokwiSize, wokwiTagOf } from "./wokwi-art";
 import { FILL, MIN_SPAN_MM, stepFocus } from "../../lib/bench/focus";
+import type { LabelAt } from "../../lib/bench/labels";
 
 // 3D 조립 책상 엔진 (명세서 2차 v0.1 §1). 단위 mm, 매트 윗면 y = 0.
 // 상태는 "단계별 진행도(0~1)"의 함수다: 같은 진행도면 언제 그려도 같은 장면이 나온다.
@@ -54,6 +55,8 @@ export type BenchApi = {
   setHighlight: (tools: ToolId[], parts: string[]) => void;
   /** 연장 쪽으로 카메라를 잠깐 돌려 보여 준다 */
   peek: (tool: ToolId) => void;
+  /** 2D 라벨 층: 라벨 자리·가리면 안 되는 점·되도록 덮지 않을 부품 상자 (장면 요소 기준 px) */
+  screen: (at: LabelAt[]) => { at: Array<[number, number] | null>; points: Array<[number, number]>; soft: Array<{ x: number; y: number; w: number; h: number }>; moving: boolean };
   /** 캡처 시트용: i단계를 진행도 u(0~1)로 바로 그린다. 재생·카메라 이동 없이 */
   still: (step: number, u: number) => void;
   dispose: () => void;
@@ -729,7 +732,8 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
             const e = u < 0.35 ? u / 0.35 : u > 0.85 ? 1 - (u - 0.85) / 0.15 : 1;
             toolTo(probeR, PROBE_REST[0], w1, e); toolTo(probeB, PROBE_REST[1], w2, e);
             const at = a.clone().lerp(b, 0.5).add(new three.Vector3(0, 9 * sy, 0));
-            if (u > 0.4 && u < 0.9) showReading(op.how === "voltage" ? op.expected : op.expected.includes("없음") || op.expected.includes("OL") ? "OL · 소리 없음" : "삐 ─ 연결됨", rigged ? W(at) : at);
+            // 측정값은 2D 라벨(바늘·기대값)이 보여 준다. 가까운 구도에서는 3D 글씨가 접합부를 가린다
+            void at;
           }
         }
         break;
@@ -951,7 +955,6 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
         const ring = new three.Mesh(new three.TorusGeometry(t.radius * 0.55, 0.5, 8, 48), ringMat); ring.renderOrder = 15;
         ring.position.copy(t.pos).add(new three.Vector3(0, 0.6, 0)); ring.rotation.x = Math.PI / 2; markerG.add(ring);
       }
-      if (t.label) { const l = k.label(t.label, { px: 40, h: t.radius <= 4 ? 3.2 : 4.4, bg: "rgba(18,110,96,.92)" }); l.position.copy(t.pos).add(new three.Vector3(0, camBelow ? -5 : t.radius <= 4 ? 5 : 9, 0)); markerG.add(l); }
     }
   };
 
@@ -969,22 +972,8 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
       const on = hlTools.includes(id);
       for (const m of ms) { m.emissive.set(on ? "#ff7a3d" : "#000000"); m.emissiveIntensity = on ? pulse : 0; }
     }
+    // 이름표는 2D 라벨 층(bench-labels.tsx)이 단다
     const seen = new Set<string>();
-    for (const id of hlTools) {
-      const o = TOOLS[id][0]; const key = `tool:${id}`; seen.add(key);
-      const l = labelFor(key, handsT > 0.5 && (id === "iron" || id === "solder") ? `${TOOL_NAME[id]} (${id === "iron" ? "오른손" : "왼손"})` : TOOL_NAME[id]);
-      o.updateMatrixWorld(); const wp = new three.Vector3(); o.getWorldPosition(wp);
-      // 인두·실납은 들고 있을 때 몸 쪽(+y)으로 조금 올라간 곳에 이름을 단다
-      const up = new three.Vector3(0, 1, 0).applyQuaternion(o.quaternion);
-      l.position.copy(wp).addScaledVector(up, id === "cutter" || id === "stripper" ? 0 : 10).add(new three.Vector3(0, id === "cutter" || id === "stripper" ? 12 : 5, 0));
-      l.visible = (!below || id === "iron") && !holding;
-    }
-    for (const ref of hlParts) {
-      const p = parts.get(ref); if (!p || !p.atHome) continue;
-      const key = `part:${ref}`; seen.add(key);
-      const l = labelFor(key, p.def.label);
-      const b = new three.Box3().setFromObject(p.obj); l.position.copy(b.getCenter(new three.Vector3()).setY(b.max.y + 7)); l.visible = !below;
-    }
     for (const [key, l] of toolLabels) if (!seen.has(key)) l.visible = false;
   };
 
@@ -1287,6 +1276,25 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
     playOps: (from, to) => { void from; return runTo(Math.max(progress[current], opFrac(current, to))); },
     finishOp: (i) => { progress[current] = Math.max(progress[current], opFrac(current, i + 1)); holdGrades.clear(); holding = null; controls.enabled = true; applyAll(); },
     setHighlight: (tools, ps) => { hlTools = tools; hlParts = ps; },
+    screen: (ats) => {
+      const Wd = el.clientWidth, Hd = el.clientHeight, v = new three.Vector3();
+      const proj = (p: T.Vector3): [number, number] | null => { v.copy(p).project(camera); if (v.z > 1 || v.z < -1) return null; return [(v.x + 1) / 2 * Wd, (1 - v.y) / 2 * Hd]; };
+      const boxOf = (ref: string) => { const p = parts.get(ref); if (!p) return null; p.obj.updateMatrixWorld(true); return new three.Box3().setFromObject(p.obj); };
+      const at = ats.map((a) => {
+        if ("anchor" in a) { const w = anchorWorld(a.anchor, a.side); return w ? proj(w) : null; }
+        if ("tool" in a) { const o = TOOLS[a.tool]?.[0]; if (!o) return null; const b = new three.Box3().setFromObject(o); return proj(b.getCenter(new three.Vector3()).setY(b.max.y)); }
+        const b = boxOf(a.part); return b && !b.isEmpty() ? proj(b.getCenter(new three.Vector3()).setY(b.max.y)) : null;
+      });
+      const f = stage?.kind === "tap" ? stepFocus(kit, current, stage.from, stage.to) : stepFocus(kit, current);
+      const points = f.anchors.map(({ anchor, side }) => { const w = anchorWorld(anchor, side); return w ? proj(w) : null; }).filter((x): x is [number, number] => !!x);
+      const soft = [...f.parts, ...f.here].flatMap((ref) => {
+        const b = boxOf(ref); if (!b || b.isEmpty()) return [];
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) { const q = proj(new three.Vector3(x, y, z)); if (!q) continue; x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
+        return Number.isFinite(x0) ? [{ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }] : [];
+      });
+      return { at, points, soft, moving: camT < 1 || !!anim || tweens.length > 0 };
+    },
     still: (i, u) => {
       stillMode = true;
       goto(i);

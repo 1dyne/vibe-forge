@@ -17,6 +17,7 @@ const KITS = opt("kits", "solder-basics,sam-scale").split(",").filter(Boolean);
 const PHASES = opt("phases", "mid,end").split(",").filter(Boolean);
 const W = Number(opt("w", "390")), H = Number(opt("h", "844")), COLS = Number(opt("cols", "4"));
 const SCALE = Number(opt("scale", "0.6"));
+const ONLY = opt("steps", "").split(",").filter(Boolean).map(Number);
 const U = { start: 0, mid: 0.5, end: 1 };
 const PHASE_KO = { start: "시작", mid: "가운데", end: "끝" };
 
@@ -41,6 +42,7 @@ for (const kit of KITS) {
   console.log(`${kit}: 열림 ${((Date.now() - t0) / 1000).toFixed(1)}초, 단계 ${n}`);
   const shots = [];
   for (let i = 0; i < n; i++) for (const ph of PHASES) {
+    if (ONLY.length && !ONLY.includes(i + 1)) continue;
     await page.evaluate(([i, u]) => window.__benchStill(i, u), [i, U[ph]]);
     await page.waitForFunction((key) => window.__benchStillDone === key, `${i}:${U[ph]}`, { timeout: 120000 });
     await page.waitForTimeout(250);

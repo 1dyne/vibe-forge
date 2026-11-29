@@ -254,3 +254,17 @@ body:has(.bench){background:#e9e5dd;overflow:hidden}
 .step-box .easy-list label{display:flex;gap:10px;align-items:flex-start;font-size:16px;line-height:1.45;cursor:pointer;border:1.5px solid #d9d3c6;border-radius:12px;background:#fff;padding:8px 12px}
 .step-box .easy-list input{width:22px;height:22px;flex:none;margin-top:1px;accent-color:#2f8f7f}
 .step-box .easy-list li.done label{background:#e6f4f0;border-color:#94d2c9;color:#4a4d55}
+/* 2D 라벨 층 (bench-labels.tsx): 사람 말 라벨 + 지시선 */
+.bench-labels{position:absolute;inset:0;pointer-events:none;z-index:2;overflow:visible}
+.bench-labels .leader{stroke:#1d2033;stroke-width:1.5}
+.bench-labels .dot{fill:#1d2033}
+.bench-labels .box{fill:#fffdf8;stroke:#1d2033;stroke-width:1.5}
+.bench-labels .t1{font:600 13px "IBM Plex Sans KR",system-ui,sans-serif;fill:#1d2033}
+.bench-labels .t2{font:600 13px "IBM Plex Sans KR",system-ui,sans-serif;fill:#b44a12}
+.bench-labels .do .box{fill:#fff}
+.bench-labels .part .box{fill:#f3efe4}
+.bench-labels .tool .box{fill:#ffe9dc;stroke:#c2531f}
+.bench-labels .tool .leader{stroke:#c2531f}
+.bench-labels .badge{fill:#1d6e60;stroke:#fff;stroke-width:1.5}
+.bench-labels .badge-t{font:700 12px system-ui,sans-serif;fill:#fff}
+.bench-labels .legend .num{font-weight:800;fill:#1d6e60}

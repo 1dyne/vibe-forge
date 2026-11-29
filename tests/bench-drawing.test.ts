@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest";
+import { KITS, kitById } from "../apps/web/lib/bench/kits";
+import { stepFocus } from "../apps/web/lib/bench/focus";
+import { anchorText, shortName, stepLabels } from "../apps/web/lib/bench/labels";
+import { layoutLabels, layoutProblems, type LayoutItem } from "../apps/web/lib/bench/label-layout";
+
+const sam = kitById("sam-scale")!;
+const solder = kitById("solder-basics")!;
+
+describe("step focus (camera fit targets)", () => {
+  it("never frames tray homes for a seat step: only the parts that land", () => {
+    const f = stepFocus(sam, 0);
+    expect(f.parts).toEqual(expect.arrayContaining(["LC1", "HX1"]));
+    expect(f.anchors.map((a) => a.anchor)).toContain("HX1.A+");
+  });
+  it("adds the owning module for pin-only steps, but not a whole perfboard", () => {
+    expect(stepFocus(sam, 1).parts).toEqual(["HX1"]);
+    const s5 = solder.steps.findIndex((s) => s.title === "저항 납땜");
+    expect(stepFocus(solder, s5).parts).toEqual([]);
+    expect(stepFocus(solder, s5).anchors.every((a) => a.side === "bottom")).toBe(true);
+  });
+  it("has something to frame on every step of every kit", () => {
+    for (const k of KITS) k.steps.forEach((_, i) => {
+      const f = stepFocus(k, i);
+      expect(f.parts.length + f.here.length + f.anchors.length + f.tails.length + f.wireEnds.length, `${k.id} #${i + 1}`).toBeGreaterThan(0);
+    });
+  });
+});
+
+describe("human labels", () => {
+  it("says wires and pins in people words, not LC1.GRN", () => {
+    expect(anchorText(sam, "LC1.GRN")).toBe("로드셀 초록 선");
+    expect(anchorText(sam, "HX1.A+")).toBe("HX711의 A+");
+    expect(anchorText(sam, "HX1.E-")).toBe("HX711의 E−");
+    expect(anchorText(solder, "PB.C5")).toBe("C5");
+    expect(shortName(solder.parts.find((p) => p.ref === "BT"), "BT")).toBe("AA 전지 홀더");
+    const ls = stepLabels(sam, 0);
+    expect(ls.map((l) => l.lines.join(" "))).toContain("로드셀 초록 선 → HX711의 A+");
+    for (const l of ls) expect(l.lines.join(" ")).not.toMatch(/\b[A-Z]+\d*\.[A-Z0-9+-]+\b/);
+  });
+  it("keeps only what this step needs: one label per spot, tools dropped when busy", () => {
+    const ls = stepLabels(sam, 0, { tools: ["iron", "solder"] });
+    const spots = ls.map((l) => JSON.stringify(l.at));
+    expect(new Set(spots).size).toBe(spots.length);
+    expect(ls.every((l) => l.tone === "do")).toBe(true);
+    expect(stepLabels(solder, 0, { tools: [] }).length).toBeGreaterThan(0);
+  });
+  it("names LED legs by polarity", () => {
+    const i = solder.steps.findIndex((s) => s.title === "LED 꽂기");
+    expect(stepLabels(solder, i).map((l) => l.lines[0])).toEqual(["긴 다리(+)", "짧은 다리(−)"]);
+  });
+});
+
+describe("label layout", () => {
+  const band = { x: 0, y: 0, w: 390, h: 260 };
+  it("places separated callouts with no overlap and without covering pins", () => {
+    const items: LayoutItem[] = [0, 1, 2, 3].map((i) => ({ id: `l${i}`, ax: 150 + i * 14, ay: 130, w: 130, h: 44, priority: 9 }));
+    const pts = items.map((i) => [i.ax, i.ay] as [number, number]);
+    const l = layoutLabels(items, band, pts);
+    expect(l.placed.length + l.dropped.length).toBe(4);
+    expect(layoutProblems(l, band, pts)).toBe(0);
+  });
+  it("falls back to numbered badges + legend when callouts cannot fit, still without overlap", () => {
+    const items: LayoutItem[] = Array.from({ length: 8 }, (_, i) => ({ id: `l${i}`, ax: 236 + i * 18, ay: 60, w: 220, h: 44, priority: 9 }));
+    const small = { x: 0, y: 0, w: 390, h: 150 };
+    const pts = items.map((i) => [i.ax, i.ay] as [number, number]);
+    const l = layoutLabels(items, small, pts, [], { legendW: () => 200 });
+    expect(l.mode).toBe("legend");
+    expect(layoutProblems(l, small, pts)).toBe(0);
+  });
+});
