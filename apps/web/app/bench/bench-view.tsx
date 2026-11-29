@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { BenchKit, BenchView } from "../../lib/bench/types";
 import type { BenchApi, HoldEvent, MistakeKind } from "./bench-scene";
 import { glossaryIn, lookupGlossary, splitGlossary, type GlossaryEntry } from "../../lib/bench/glossary";
-import { GRADE_TEXT, HOLD_MS, TOOL_NAME, bendableRefs, handsStages, stageText, stepTools, type HandsStage, type HoldGrade } from "../../lib/bench/hands";
+import { SCENARIOS, SOLDER, SOLDER_NOTES, VERDICT_TEXT, lookOf, simulate, verdict, type Scenario } from "../../lib/bench/solder-model";
+import { GRADE_TEXT, HOLD_MS, TOOL_NAME, bendableRefs, holdFill, holdLive, handsStages, stageText, stepTools, type HandsStage, type HoldGrade } from "../../lib/bench/hands";
 
 type Motion = "idle" | "tilt" | "stoke" | "blaze" | "fallen";
 import "./bench.css";
@@ -25,18 +26,19 @@ function rich(text: string, seen: Set<string>, onTerm: (e: GlossaryEntry) => voi
   });
 }
 
-/** 꾹 누르는 동안 손가락 둘레에 차오르는 고리 (자기 rAF로만 다시 그린다) */
-function HoldRing({ x, y, start }: { x: number; y: number; start: number }) {
+/** 꾹 누르는 동안 손가락 둘레에 차오르는 고리. 열 모델의 접합부 온도·시간을 그대로 보여 준다 */
+function HoldRing({ x, y, start, onLive }: { x: number; y: number; start: number; onLive?: (ms: number) => void }) {
   const [ms, setMs] = useState(0);
-  useEffect(() => { let r = 0; const f = () => { setMs(performance.now() - start); r = requestAnimationFrame(f); }; r = requestAnimationFrame(f); return () => cancelAnimationFrame(r); }, [start]);
-  const p = Math.min(1, ms / HOLD_MS.good);
-  const phase = ms < HOLD_MS.heat ? "heat" : ms < HOLD_MS.good ? "feed" : ms < HOLD_MS.warn ? "good" : ms < HOLD_MS.cold ? "warn" : "cold";
-  const text = { heat: "데우는 중…", feed: "납 넣는 중…", good: "좋아요, 떼요!", warn: "이제 떼요!", cold: "너무 오래요" }[phase];
+  useEffect(() => { let r = 0; const f = () => { const m = performance.now() - start; setMs(m); onLive?.(m); r = requestAnimationFrame(f); }; r = requestAnimationFrame(f); return () => cancelAnimationFrame(r); }, [start, onLive]);
+  const u = holdLive(ms);
+  const p = holdFill(ms);
+  const phase = u.Tj < SOLDER.Tm && !u.feed ? "heat" : ms < HOLD_MS.good ? "feed" : ms < HOLD_MS.warn ? "good" : ms < HOLD_MS.burn ? "warn" : "cold";
+  const text = { heat: "데우는 중…", feed: u.feed ? "실납 넣는 중…" : "녹는 중…", good: "좋아요, 떼요!", warn: "이제 떼요!", cold: "너무 오래요 (과열)" }[phase];
   const C = 2 * Math.PI * 30;
   return (
     <div className={`hold-ring ${phase}`} style={{ left: x, top: y }} aria-hidden>
       <svg width="76" height="76" viewBox="0 0 76 76"><circle cx="38" cy="38" r="30" className="bg" /><circle cx="38" cy="38" r="30" className="fg" strokeDasharray={`${C * p} ${C}`} transform="rotate(-90 38 38)" /></svg>
-      <span>{text}</span>
+      <span>{text}<br /><b>{Math.round(u.Tj)}℃ · {(ms / 1000).toFixed(1)}초</b></span>
     </div>
   );
 }
@@ -106,6 +108,10 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
   const [light, setLight] = useState(false);
   // 사용자가 카메라를 돌려 봤다: '맞춤'으로 이 단계의 구도로 돌아온다
   const [free, setFree] = useState(false);
+  // 열 모델 화면: 꾹 누르는 중이거나 '같은 자리 비교'를 재생하는 중의 접합부 상태
+  const [live, setLive] = useState<{ ms: number; sc?: Scenario } | null>(null);
+  const [compare, setCompare] = useState<{ list: Scenario[]; i: number; start: number } | null>(null);
+  const [compareDone, setCompareDone] = useState<string | null>(null);
   // 라벨이 놓일 띠: 위 카드·아래 패널에 가리지 않는 곳 (화면 px)
   const [band, setBand] = useState({ x: 0, y: 0, w: 390, h: 300 });
   const [finished, setFinished] = useState(false);
@@ -328,10 +334,18 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, step, finished, intro]);
   // 단면 확대창: 납땜·꽂기·끼우기·붙이기 단계에서 접합부를 잘라 본 그림
-  const section = useMemo(() => { const spec = cur && !finished ? sectionFor(kit, step) : null; return spec ? { spec } : null; }, [kit, step, cur, finished]);
+  const sectionSpec = useMemo(() => (cur && !finished ? sectionFor(kit, step) : null), [kit, step, cur, finished]);
+  const section = useMemo(() => {
+    if (!sectionSpec) return null;
+    if (!live || (sectionSpec.kind !== "tht_solder" && sectionSpec.kind !== "pad_solder" && sectionSpec.kind !== "pad_bridge")) return { spec: sectionSpec };
+    const sc = live.sc, t = live.ms / 1000;
+    const u = sc ? simulate(sc.track, t) : holdLive(live.ms);
+    return { spec: sectionSpec, look: lookOf(u), tag: sc ? sc.name : "직접", readout: `접합부 ${Math.round(u.Tj)}℃ · ${t.toFixed(1)}초${sc && sc.speed > 1 ? ` · ×${sc.speed}` : ""}` };
+  }, [sectionSpec, live]);
   const sectionOn = useRef(false); sectionOn.current = !!section;
   // 이번 단계에 쓰는 연장·부품을 장면에서 빛내고 이름표를 단다
   const tools = useMemo(() => (cur && !finished ? stepTools(cur) : []), [cur, finished]);
+  const solderStep = !!cur && !finished && cur.ops.some((o) => o.op === "solder" || o.op === "bridge");
   useEffect(() => {
     if (!ready) return;
     const ps = finished || !cur ? [] : cur.ops.flatMap((o) => (o.op === "place" || o.op === "insert" || o.op === "seat" || o.op === "mount_on" ? [o.ref] : o.op === "batteries" ? kit.parts.filter((p) => p.kind === "aa_battery").map((p) => p.ref) : []));
@@ -379,6 +393,50 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
     w.__benchStill = draw;
     draw(stillRef.current.step, stillRef.current.u);
   }, [ready]);
+
+  // 꾹 누르는 동안 단면 확대창도 같은 모델로 움직인다 (초당 약 20번)
+  const lastLive = useRef(0);
+  const onHoldLive = useCallback((ms: number) => { const n = performance.now(); if (n - lastLive.current < 50) return; lastLive.current = n; setLive({ ms }); }, []);
+  useEffect(() => { if (!holdUi && !compare) setLive(null); }, [holdUi, compare]);
+  // 같은 자리 비교: 틀리게 → 맞게 → 지나치게. 모델 시간이 화면보다 빠르면 '×4'처럼 표시한다
+  useEffect(() => {
+    if (!compare) return;
+    let r = 0;
+    const sc = compare.list[compare.i];
+    const f = () => {
+      const t = ((performance.now() - compare.start) / 1000) * sc.speed;
+      if (t >= sc.dur) {
+        const v = verdict(simulate(sc.track, sc.dur));
+        setLive({ ms: sc.dur * 1000, sc });
+        api.current?.previewJoint(lookOf(simulate(sc.track, sc.dur)));
+        setCompareDone(`${sc.name}: ${VERDICT_TEXT[v]}`);
+        if (compare.i + 1 < compare.list.length) { r = window.setTimeout(() => setCompare({ ...compare, i: compare.i + 1, start: performance.now() }), 1600) as unknown as number; }
+        else r = window.setTimeout(() => { setCompare(null); }, 2600) as unknown as number;
+        return;
+      }
+      setLive({ ms: t * 1000, sc });
+      api.current?.previewJoint(lookOf(simulate(sc.track, t)));
+      r = requestAnimationFrame(f);
+    };
+    r = requestAnimationFrame(f);
+    return () => { cancelAnimationFrame(r); clearTimeout(r); };
+  }, [compare]);
+  useEffect(() => { setCompare(null); setCompareDone(null); api.current?.previewJoint(null); }, [step]);
+  // 캡처 시트용: 비교 장면을 그 시각(t초, 모델 시간)으로 바로 그린다
+  useEffect(() => {
+    if (!ready || !stillRef.current) return;
+    const w = window as unknown as { __benchCompare?: (id: string, t: number) => void; __benchStillDone?: string };
+    w.__benchCompare = (id, t) => {
+      const sc = SCENARIOS.find((x) => x.id === id); if (!sc) return;
+      w.__benchStillDone = "";
+      const u = simulate(sc.track, t);
+      setLive({ ms: t * 1000, sc });
+      setCompareDone(t >= sc.dur ? `${sc.name}: ${VERDICT_TEXT[verdict(u)]}` : null);
+      requestAnimationFrame(() => { api.current?.previewJoint(lookOf(u)); requestAnimationFrame(() => requestAnimationFrame(() => { w.__benchStillDone = `c:${id}:${t}`; })); });
+    };
+  }, [ready]);
+  function playCompare(list: Scenario[]) { setCompareDone(null); setMistake(null); setCompare({ list, i: 0, start: performance.now() }); }
+  function stopCompare() { setCompare(null); setCompareDone(null); api.current?.previewJoint(null); }
 
   function begin() { setIntro(false); setStarted(Date.now()); say("두 번 누르면 나한테 물어볼 수 있어!", 3800); }
   function goStep(i: number) {
@@ -441,7 +499,7 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
       {!ready && !failed && <div className="bench-loading"><span className="spin" />작업대를 펼치는 중…</div>}
       {failed && <div className="bench-loading">이 기기에서는 3D를 열 수 없어요. 아래 단계 설명을 따라 해 보세요.</div>}
 
-      {ready && <BenchLabels api={api.current} labels={labels} band={band} hidden={intro || !!holdUi} section={section} />}
+      {ready && <BenchLabels api={api.current} labels={labels} band={band} hidden={intro} section={section} />}
 
       <header className="bench-top" ref={topRef}>
         {onClose ? <button type="button" className="bench-brand" onClick={leave} aria-label="작업대로 돌아가기">← 작업대</button> : <a className="bench-brand" href={backHref} aria-label="돌아가기">← 달그락</a>}
@@ -503,6 +561,21 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
               </div>
             )}
             {mistake && (() => { const m = cur.mistakes?.find((x) => x.kind === mistake); return m ? <p className="mistake-note"><b>{m.title}</b> · {m.looks}<br />고치기: {m.fix}</p> : null; })()}
+            {solderStep && !stage && (
+              <div className="compare" role="group" aria-label="같은 자리 비교">
+                <span>같은 자리 비교</span>
+                {SCENARIOS.map((sc) => <button key={sc.id} type="button" className={compare?.list[compare.i]?.id === sc.id ? "on" : ""} disabled={playing} onClick={() => playCompare([sc])}>{sc.name}</button>)}
+                <button type="button" disabled={playing} onClick={() => (compare ? stopCompare() : playCompare(SCENARIOS))}>{compare ? "멈춤" : "차례로"}</button>
+              </div>
+            )}
+            {solderStep && compare && <p className="compare-note">{compare.list[compare.i].how}{compare.list[compare.i].speed > 1 ? ` · ×${compare.list[compare.i].speed} 빠르게 보여 줘요` : ""}</p>}
+            {solderStep && compareDone && <p className="compare-note done">{compareDone}</p>}
+            {solderStep && (
+              <details className="num-notes">
+                <summary>숫자 메모 · 모두 가정이에요 (원문을 열어 확인하지 못했어요)</summary>
+                <ul>{SOLDER_NOTES.map((n) => <li key={n.what}><b>{n.what}</b> {n.value} — {n.basis}</li>)}</ul>
+              </details>
+            )}
           </div>
         )}
 
@@ -534,7 +607,7 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
         )}
         {!finished && <p className="tap-hint">{challenge ? "직접 하기: 손으로 한 동작씩 해요. 막히면 ‘직접’을 끄고 ‘보여줘’" : "빛나는 곳을 누르거나 ‘보여줘’"} · 실물: {cur?.doneWhen}</p>}
       </section>
-      {holdUi && <HoldRing x={holdUi.x} y={holdUi.y} start={holdUi.start} />}
+      {holdUi && <HoldRing x={holdUi.x} y={holdUi.y} start={holdUi.start} onLive={onHoldLive} />}
 
       {intro && ready && (
         <div className="bench-sheet intro" role="dialog" aria-label="시작 전 안내">

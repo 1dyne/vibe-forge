@@ -53,6 +53,21 @@ for (const kit of KITS) {
     shots.push({ tag: `${i + 1}단계 · ${PHASE_KO[ph]}${overlaps != null ? ` · 겹침 ${overlaps}` : ""}`, src: `data:image/jpeg;base64,${buf.toString("base64")}`, overlaps });
     process.stdout.write(".");
   }
+  // --compare=N: N단계에서 같은 자리 비교(틀리게·맞게·지나치게)의 가운데·끝
+  const cmp = Number(opt("compare", "0"));
+  if (cmp) {
+    await page.evaluate((i) => window.__benchStill(i, 0), cmp - 1);
+    await page.waitForFunction((key) => window.__benchStillDone === key, `${cmp - 1}:0`, { timeout: 120000 });
+    for (const [id, name, ts] of [["wrong", "틀리게", [0.4, 3]], ["right", "맞게", [1.4, 4.5]], ["much", "지나치게", [7, 13]]]) for (const t of ts) {
+      await page.evaluate(([id, t]) => window.__benchCompare(id, t), [id, t]);
+      await page.waitForFunction((key) => window.__benchStillDone === key, `c:${id}:${t}`, { timeout: 120000 });
+      await page.waitForTimeout(250);
+      const overlaps = await page.evaluate(() => (window.__benchLabelOverlaps ? window.__benchLabelOverlaps() : null));
+      const buf = await page.screenshot({ type: "jpeg", quality: 80 });
+      shots.push({ tag: `${cmp}단계 비교 · ${name} ${t}초 · 겹침 ${overlaps}`, src: `data:image/jpeg;base64,${buf.toString("base64")}`, overlaps });
+      process.stdout.write("c");
+    }
+  }
   process.stdout.write("\n");
   // 한 장으로 붙이기 (브라우저 캔버스로)
   const sheet = await page.evaluate(async ([shots, W, H, COLS, SCALE, title]) => {

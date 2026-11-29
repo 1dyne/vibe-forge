@@ -1,6 +1,7 @@
 import type * as T from "three";
 import type { BenchKit, BenchOp, BenchPart, BenchView } from "../../lib/bench/types";
-import { HOLD_MS, TOOL_NAME, gradeHold, holdFill, kitCanFlip, stepNeedsFlip, type HandsStage, type HoldGrade, type ToolId } from "../../lib/bench/hands";
+import { lookOf, type JointLook } from "../../lib/bench/solder-model";
+import { HOLD_MS, TOOL_NAME, gradeHold, holdLive as holdState, kitCanFlip, stepNeedsFlip, type HandsStage, type HoldGrade, type ToolId } from "../../lib/bench/hands";
 import {
   Kit3D, PITCH, aaBattery, batteryHolder2AA, breadboard, coldGeometry, filletGeometry, flushCutter, hand, headerMale,
   dupontEnd, led5, moduleModel, perfboard, plate, probe, resistor, roundedRect, sensorModule, solderWire, solderingIron, wireStripper, type GridBoard
@@ -55,6 +56,8 @@ export type BenchApi = {
   setHighlight: (tools: ToolId[], parts: string[]) => void;
   /** 연장 쪽으로 카메라를 잠깐 돌려 보여 준다 */
   peek: (tool: ToolId) => void;
+  /** 같은 자리 비교: 이 단계 첫 납땜 자리를 열 모델 모양으로 보여 준다 (null = 원래대로) */
+  previewJoint: (look: JointLook | null) => void;
   /** 2D 라벨 층: 라벨 자리·가리면 안 되는 점·되도록 덮지 않을 부품 상자 (장면 요소 기준 px) */
   screen: (at: LabelAt[]) => { at: Array<[number, number] | null>; points: Array<[number, number]>; soft: Array<{ x: number; y: number; w: number; h: number }>; moving: boolean };
   /** 캡처 시트용: i단계를 진행도 u(0~1)로 바로 그린다. 재생·카메라 이동 없이 */
@@ -871,29 +874,42 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
   };
   const holdWorld = (key: string) => { const it = holdItem(key); return it ? (it.rig ? W(it.at) : it.at.clone()) : null; };
   /** 땜납 모양: fill 0~1 (원뿔이 찬 정도) 또는 판정 */
-  const lookJoint = (key: string, fill: number, look: HoldGrade | "live") => {
-    const it = holdItem(key); if (!it) return;
-    const m = it.mesh; m.visible = true;
-    if (it.bridge) {
-      if (look === "cold") { m.material = coldM; m.scale.set(1, 1, 0.6); }
-      else if (look === "starved") { m.material = tinM; m.scale.set(0.7, 0.42, 0.4); }
-      else { const g = look === "good" ? 1 : fill; m.material = tinM; m.scale.set(Math.max(0.001, g), 0.35 + 0.65 * g, 0.55 * Math.max(0.001, g)); m.visible = g > 0.01; }
-      return;
+  /** 열 모델의 접합부 모양을 땜납 메시에 입힌다: 공(냉납)·원뿔·흐린 납(과열) */
+  const meshLook = (m: T.Mesh, bridge: boolean, L: JointLook) => {
+    const dull = L.oxid > 0.5;
+    if (L.ball > 0.02 && L.ball >= L.wet) {
+      const b = Math.min(1.2, 0.5 + L.ball);
+      if (bridge) { m.material = coldM; m.scale.set(0.5 * b, 1, 0.6 * b); }
+      else { m.geometry = coldG; m.material = coldM; m.scale.setScalar(b); }
+      m.visible = true; return;
     }
-    if (look === "cold") { m.geometry = coldG; m.material = coldM; m.scale.setScalar(1); }
-    else if (look === "starved") { m.geometry = filletG; m.material = tinM; m.scale.set(0.72, 0.38, 0.72); }
-    else { const g = look === "good" ? 1 : fill; m.geometry = filletG; m.material = tinM; m.scale.set(0.6 + 0.4 * g, Math.max(0.001, g), 0.6 + 0.4 * g); m.visible = g > 0.01; }
+    const g = Math.min(1.25, L.wet);
+    m.visible = g > 0.01;
+    if (bridge) { m.material = dull ? coldM : tinM; m.scale.set(Math.max(0.001, Math.min(1, g)), 0.35 + 0.65 * Math.min(1, g), 0.55 * Math.max(0.001, Math.min(1, g))); return; }
+    m.geometry = filletG; m.material = dull ? coldM : tinM;
+    m.scale.set(0.6 + 0.4 * Math.min(1, g) + (g > 1 ? 0.25 * (g - 1) : 0), Math.max(0.001, g), 0.6 + 0.4 * Math.min(1, g) + (g > 1 ? 0.25 * (g - 1) : 0));
   };
-  const applyHoldLooks = () => { if (!holdOp()) return; for (const [key, g] of holdGrades) lookJoint(key, 1, g); };
+  /** 판정 → 대표 모양 */
+  const GRADE_LOOK: Record<HoldGrade, JointLook> = {
+    good: { wet: 1, ball: 0, oxid: 0, lift: 0, hot: 0, liquid: false },
+    starved: { wet: 0.42, ball: 0, oxid: 0, lift: 0, hot: 0, liquid: false },
+    cold: { wet: 0, ball: 0.5, oxid: 0, lift: 0, hot: 0, liquid: false },
+    burnt: { wet: 1, ball: 0, oxid: 1, lift: 0, hot: 0, liquid: false },
+    lifted: { wet: 1, ball: 0, oxid: 1, lift: 1, hot: 0, liquid: false }
+  };
+  const lookJoint = (key: string, L: JointLook) => { const it = holdItem(key); if (it) meshLook(it.mesh, it.bridge, L); };
+  const applyHoldLooks = () => { if (!holdOp()) return; for (const [key, g] of holdGrades) lookJoint(key, GRADE_LOOK[g]); };
   /** 꾹 누르는 동안: 인두가 먼저 데우고, 실납이 반대쪽에서 들어왔다가 원뿔이 차면 빠진다 */
   const holdLive = (now: number) => {
     if (!holding) return;
     const ms = now - holding.start, it = holdItem(holding.key); if (!it) return;
-    lookJoint(holding.key, holdFill(ms), ms > HOLD_MS.cold ? "cold" : "live");
+    lookJoint(holding.key, lookOf(holdState(ms)));
     const work = ironPoseFor(it.at, it.side, it.rig), e = smooth(Math.min(1, ms / 260));
     const ip = lerpPose(ironHome, work, e); setPose(iron, ip);
     ((iron.userData.glow as T.Mesh).material as T.MeshBasicMaterial).opacity = ms > 180 ? 0.85 : 0;
-    const f = ms < 300 ? 0 : ms < 600 ? (ms - 300) / 300 : ms < HOLD_MS.good ? 1 : Math.max(0, 1 - (ms - HOLD_MS.good) / 350);
+    // 실납은 모델과 같은 때 들어가고(HOLD_MS.heat부터 0.9초) 끝나면 먼저 빠진다
+    const f0 = HOLD_MS.heat, f1 = HOLD_MS.heat + 900;
+    const f = ms < f0 - 150 ? 0 : ms < f0 ? (ms - f0 + 150) / 150 : ms < f1 ? 1 : Math.max(0, 1 - (ms - f1) / 350);
     const fp = feedPoseFor(it.at, it.side, it.rig);
     setPose(solderT, lerpPose(solderHome, fp, smooth(f)));
     if (ms > 12000) endHold();
@@ -1276,6 +1292,13 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
     playOps: (from, to) => { void from; return runTo(Math.max(progress[current], opFrac(current, to))); },
     finishOp: (i) => { progress[current] = Math.max(progress[current], opFrac(current, i + 1)); holdGrades.clear(); holding = null; controls.enabled = true; applyAll(); },
     setHighlight: (tools, ps) => { hlTools = tools; hlParts = ps; },
+    previewJoint: (L) => {
+      if (!L) { applyAll(); return; }
+      const s = kit.steps[current]; if (!s) return;
+      const op = s.ops.find((o) => o.op === "solder" || o.op === "bridge");
+      if (op?.op === "solder") { const j = jointsByOp.get(op)?.[0]; if (j) meshLook(j.mesh, false, L); }
+      else if (op?.op === "bridge") { const m = bridgeMeshes.get(op)?.[0]; if (m) meshLook(m, true, L); }
+    },
     screen: (ats) => {
       const Wd = el.clientWidth, Hd = el.clientHeight, v = new three.Vector3();
       const proj = (p: T.Vector3): [number, number] | null => { v.copy(p).project(camera); if (v.z > 1 || v.z < -1) return null; return [(v.x + 1) / 2 * Wd, (1 - v.y) / 2 * Hd]; };

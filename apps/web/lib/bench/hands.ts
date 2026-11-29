@@ -1,38 +1,51 @@
 import type { Anchor, BenchKit, BenchOp, BenchStep } from "./types";
+import { HOLD_FEED, holdResult, holdTrack, simulate, verdict, type JointState } from "./solder-model";
 
 // '직접 하기'에서 손으로 하는 순서 (뒤집기 → 양손 준비 → 꾹 눌러 납땜 …).
 // 3D 엔진과 화면이 같이 쓰고, 테스트할 수 있게 DOM·three 없이 둔다.
 
-export type HoldGrade = "good" | "starved" | "cold";
+export type HoldGrade = "good" | "starved" | "cold" | "burnt" | "lifted";
 
-/** 꾹 누르기 시간(ms). 너그럽게: 1.5초부터 6초까지는 모두 좋은 납땜이다 */
+// 꾹 누르기 판정은 열 모델(solder-model.ts)이 한다: 누른 동안 인두를 대고, 0.6초 뒤부터 실납이 들어간다.
+// 일찍 떼면 패드가 녹는점에 못 미쳐 냉납·납 부족, 너무 오래 대면 플럭스가 타서 과열, 더 오래면 패드 들뜸.
+
+/** 누른 시간 → 판정 */
+export function gradeHold(ms: number): HoldGrade {
+  if (!Number.isFinite(ms) || ms <= 0) return "starved";
+  const v = verdict(holdResult(ms));
+  return v === "good" || v === "cold" || v === "burnt" || v === "lifted" ? v : "starved";
+}
+
+/** 판정이 바뀌는 때(ms)를 모델에서 미리 찾아 둔다 (화면의 고리·글이 같은 숫자를 쓴다) */
+function firstMs(ok: (g: HoldGrade) => boolean, from = 0): number { for (let ms = from; ms <= 15000; ms += 50) if (ok(gradeHold(ms))) return ms; return 15000; }
+const GOOD = firstMs((g) => g === "good");
+const BURN = firstMs((g) => g === "burnt" || g === "lifted", GOOD);
 export const HOLD_MS = {
-  /** 이때까지는 인두로 데우기만 (납이 아직 안 녹음) */
-  heat: 400,
-  /** 원뿔이 다 차는 때. 이보다 일찍 떼면 납 부족 */
-  good: 1500,
-  /** 이제 떼라고 알려 주는 때 */
-  warn: 4500,
-  /** 이보다 오래 대면 냉납 모양 (플럭스가 다 타서 납이 거칠어짐) */
-  cold: 6000
+  /** 실납이 들어오기 시작하는 때 (그 전에는 데우기만) */
+  heat: HOLD_FEED.start * 1000,
+  /** 처음으로 좋은 원뿔이 되는 때 */
+  good: GOOD,
+  /** 이제 떼라고 알려 주는 때 (과열 1초 전) */
+  warn: Math.max(GOOD + 500, BURN - 1000),
+  /** 이보다 오래 대면 과열 (플럭스가 탐) */
+  burn: BURN
 } as const;
 
-export function gradeHold(ms: number): HoldGrade {
-  if (!Number.isFinite(ms) || ms < HOLD_MS.good) return "starved";
-  if (ms > HOLD_MS.cold) return "cold";
-  return "good";
-}
-
-/** 누른 시간 → 원뿔이 찬 정도 (0~1) */
+/** 누른 시간 → 원뿔이 찬 정도 (0~1), 모델의 젖은 납 양에서 */
 export function holdFill(ms: number): number {
-  const t = Math.min(1, Math.max(0, (ms - HOLD_MS.heat) / (HOLD_MS.good - HOLD_MS.heat)));
-  return t * t * (3 - 2 * t);
+  const u = simulate(holdTrack(ms), ms / 1000);
+  // 다 넣은 실납(0.9초 × 3mm/초 = 2.7mm) 가운데 처음 조금은 데워지기 전에 공으로 얹혀서 2.5mm면 다 찬 것으로 본다
+  return Math.min(1, u.wet / 2.5);
 }
+/** 누르는 동안 보일 접합부 상태 (온도·모양) */
+export function holdLive(ms: number): JointState { return simulate(holdTrack(ms), ms / 1000); }
 
 export const GRADE_TEXT: Record<HoldGrade, string> = {
   good: "반짝이는 원뿔이에요!",
   starved: "납이 조금 모자라요(납 부족). 같은 자리를 2초쯤 다시 꾹 눌러요",
-  cold: "너무 오래 데워 회색이 됐어요(냉납). 다시 2초만 눌러 녹이면 고쳐져요"
+  cold: "냉납이에요. 패드가 덜 데워져 납이 안 젖었어요. 다시 2초쯤 꾹 눌러 데우면 고쳐져요",
+  burnt: "너무 오래 데워 플럭스가 탔어요(과열). 식힌 뒤 다시 2초만 눌러요",
+  lifted: "너무 오래 데워 패드가 들떴어요. 실물에서는 10초 넘게 대지 않아요"
 };
 
 export type ToolId = "iron" | "solder" | "cutter" | "stripper" | "meter";

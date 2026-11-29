@@ -5,7 +5,7 @@ import type { JointLook } from "../../lib/bench/solder-model";
 // 단면 확대창 (2D SVG). 그림 단위는 px, 1mm = K px. 실제 비율이 아니라서 늘 "실제 비율 아님"을 붙인다.
 // 납땜 종류는 열 모델의 접합부 상태(JointLook)를 받아 납 모양·색·패드 들뜸을 그린다.
 
-export const SECTION_W = 184, SECTION_H = 158;
+export const SECTION_W = 184, SECTION_H = 178;
 const K = 17; // px per mm (그림용)
 const INK = "#1d2033";
 const CU = "#d98a52", FR4 = "#3f9a6b", TIN = "#c9ced6", TIN_DARK = "#8e939b", PLASTIC = "#2b2d33", STEEL = "#aeb4bd";
@@ -17,7 +17,7 @@ function Note({ x, y, tx, ty, text, anchor = "start" }: { x: number; y: number; 
   const w = noteW(text), m = 6;
   let left = anchor === "start" ? tx + 2 : anchor === "end" ? tx - 2 - w : tx - w / 2;
   left = Math.min(SECTION_W - m - w, Math.max(m, left));
-  const ty2 = Math.min(SECTION_H - 36, Math.max(32, ty));
+  const ty2 = Math.min(SECTION_H - 46, Math.max(32, ty));
   const ex = Math.min(Math.max(x, left), left + w);
   return <g className="sx-note"><line x1={x} y1={y} x2={ex} y2={ty2} stroke={INK} strokeWidth={1} /><circle cx={x} cy={y} r={1.8} fill={INK} /><rect x={left - 2} y={ty2 - 8} width={w + 4} height={14} fill="#fbf8f1" opacity={0.85} /><text x={left} y={ty2 + 4}>{text}</text></g>;
 }
@@ -101,7 +101,7 @@ function Insert({ spec }: { spec: SectionSpec }) {
     <rect x={cx - 2.4 * K} y={top - 1.2 * K - 1.6 * K} width={4.8 * K} height={1.6 * K} rx={10} fill={spec.lead === "square" ? PLASTIC : "#d9c39a"} stroke={INK} strokeWidth={1.2} />
     <Note x={cx - 1.2 * K} y={top - 1.3 * K} tx={cx - 2.6 * K} ty={top - 3.3 * K} text={spec.lead === "square" ? "검은 플라스틱" : "몸통"} anchor="end" />
     <Note x={cx + 0.32 * K} y={top + t + 1.0 * K} tx={cx + 1.8 * K} ty={top + t + 1.4 * K} text="다리" anchor="start" />
-    <text x={8} y={SECTION_H - 22} className="sx-dim">몸통을 붙여요 · 납은 아직</text>
+    <text x={8} y={SECTION_H - 23} className="sx-dim">납은 아직</text>
   </g>;
 }
 
@@ -208,8 +208,10 @@ export default function BenchSection({ spec, look, x, y, readout, tag }: { spec:
         {spec.kind === "snap" && <Snap tol={spec.toleranceMm} />}
       </g>
       <text x={10} y={17} className="sx-title">{spec.title}{tag ? ` · ${tag}` : ""}</text>
-      <text x={SECTION_W - 8} y={SECTION_H - 7} textAnchor="end" className="sx-scale">실제 비율 아님</text>
-      {readout && <text x={10} y={SECTION_H - 22} className="sx-read">{readout}</text>}
+      {/* 바닥 띠 두 줄: 그림과 겹치지 않는 곳에 '실제 비율 아님'과 실시간 수치 */}
+      <line x1={8} y1={SECTION_H - 36} x2={SECTION_W - 8} y2={SECTION_H - 36} stroke="#d9d3c4" />
+      <text x={SECTION_W - 8} y={SECTION_H - 23} textAnchor="end" className="sx-scale">실제 비율 아님</text>
+      {readout && <text x={10} y={SECTION_H - 8} className="sx-read">{readout}</text>}
     </svg>
   );
 }

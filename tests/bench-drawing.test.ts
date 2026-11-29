@@ -94,3 +94,23 @@ describe("cross-section kind (from op and housing join)", () => {
     expect(enc.every((e) => e[2] === 0.3)).toBe(true);
   });
 });
+
+import { SCENARIOS, SOLDER, SOLDER_NOTES, simulate, verdict, holdResult } from "../apps/web/lib/bench/solder-model";
+describe("solder thermal model", () => {
+  it("joint approaches the tip temperature and passes the melting point after ~0.7 s (tau 1 s, 340 °C)", () => {
+    const u = simulate([[0, "iron", 1]], 0.7);
+    expect(u.Tj).toBeGreaterThan(SOLDER.Tm - 3); expect(u.Tj).toBeLessThan(SOLDER.Tm + 10);
+    // 손으로 확인: 25 + (340-25)(1 - e^-0.7) = 181.6
+    expect(simulate([[0, "iron", 1]], 0.7).Tj).toBeCloseTo(25 + 315 * (1 - Math.exp(-0.7)), 0);
+  });
+  it("defines cold as not wetted, and long heat as burnt then lifted", () => {
+    const [wrong, right, much] = SCENARIOS.map((sc) => verdict(simulate(sc.track, sc.dur)));
+    expect(wrong).toBe("cold"); expect(right).toBe("good"); expect(much).toBe("burnt");
+    expect(verdict(holdResult(13000))).toBe("lifted");
+    expect(SCENARIOS.find((s) => s.id === "much")!.speed).toBeGreaterThan(1);
+  });
+  it("labels every number with a basis, marking unverified ones as 가정", () => {
+    expect(SOLDER_NOTES.length).toBeGreaterThan(5);
+    for (const n of SOLDER_NOTES) expect(n.basis).toMatch(/가정/);
+  });
+});
