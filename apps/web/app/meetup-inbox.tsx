@@ -31,7 +31,6 @@ export default function MeetupInbox({ project, onProject }: { project: LocalProj
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const links: Array<[string, string, string]> = [
     ["아이디어 보내기", `${origin}/find/idea/${code}`, "로그인 없이 한 줄 보내기"],
-    ["내 계정에 받기", `${origin}/meetup`, "가입한 사람이 이 프로젝트를 자기 것으로"],
     ["셈 사용설명서", `${origin}/find/sam`, "설치법과 쓰는 법"],
     ["3D 조립 따라 하기", `${origin}/find/practice/sam-scale`, "로그인 없이 조립만"]
   ];
@@ -47,7 +46,7 @@ export default function MeetupInbox({ project, onProject }: { project: LocalProj
         .meetup-inbox button{border:1.5px solid var(--ink,#232323);border-radius:999px;background:#fff;font-weight:700;padding:2px 10px;cursor:pointer}
         .meetup-inbox small{color:#6f6a61}
       `}</style>
-      <summary>📮 발표 자료에 넣을 주소 4개 (QR로 만들어 쓰세요)</summary>
+      <summary>📮 발표 자료에 넣을 주소 3개 (QR로 만들어 쓰세요)</summary>
       <ul>{links.map(([label, url, hint]) => <li key={label}><b>{label}<br /><small>{hint}</small></b><code>{url}</code><button type="button" onClick={() => copy(label, url)}>{copied === label ? "복사됨" : "복사"}</button></li>)}</ul>
       <small>아이디어 주소는 이 화면이 열려 있는 동안에만 받아요. 온 글은 몇 초 안에 대화에 적혀요.</small>
     </details>

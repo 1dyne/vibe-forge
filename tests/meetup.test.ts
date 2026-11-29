@@ -8,7 +8,6 @@ import { POST as workflowPost } from "../apps/web/app/api/projects/[id]/workflow
 import { POST as chatPost } from "../apps/web/app/api/helper/chat/route";
 import { POST as finishPost } from "../apps/web/app/api/meetup/finish/route";
 import { POST as inboxPost } from "../apps/web/app/api/meetup/inbox/route";
-import { GET as startGet } from "../apps/web/app/api/meetup/start/route";
 import { POST as ideaPost } from "../apps/web/app/api/find/meetup-idea/route";
 import { createUser } from "../apps/web/lib/users";
 import { userSessionValue } from "../apps/web/lib/session";
@@ -110,25 +109,6 @@ describe("밋업 시연 모드", () => {
     // 한 번 더 눌러도 '완성했어요'가 겹쳐 쌓이지 않는다
     const again = await finish();
     expect(again.project.messages.filter((m) => m.text === MEETUP_FINISH)).toHaveLength(1);
-    // 받기 주소: 다른 참여자가 열면 자기 계정에 같은 시연 프로젝트가 생기고, 다시 열어도 하나뿐이다
-    const guest = await createUser("밋업 참여자", false);
-    const guestCookie = "dalgeurak_session=" + userSessionValue(guest.token);
-    const start = async () => startGet(new NextRequest("http://localhost:3000/api/meetup/start", { headers: { cookie: guestCookie } }));
-    const first = await start();
-    expect(first.status).toBe(303);
-    const where = new URL(first.headers.get("location")!).searchParams.get("p");
-    expect(where).toMatch(/^[0-9a-f-]{36}$/);
-    expect(where).not.toBe(id);
-    expect(new URL((await start()).headers.get("location")!).searchParams.get("p")).toBe(where);
-    // 참여자의 기록은 그 사람의 열쇠로 잠겨 있으므로, 그 사람의 연결로 읽어 본다
-    const asGuest = async (name: string, args: Record<string, unknown>) => (await (await mcpPost(new NextRequest(`http://localhost/api/mcp/${guest.token}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) }), { params: Promise.resolve({ token: guest.token }) })).json()).result as { structuredContent?: Record<string, any>; isError?: boolean };
-    const list = (await asGuest("list_projects", {})).structuredContent!.projects as Array<{ id: string; name: string }>;
-    expect(list.map((p) => p.name)).toEqual(["사만다 재고 저울"]);
-    const theirs = (await asGuest("get_project", { projectId: where })).structuredContent!;
-    expect(theirs.assembly.steps).toHaveLength(6);
-    expect(theirs.testPlan.cases).toHaveLength(6);
-    expect((await asGuest("set_test_plan", { projectId: where, cases: [] })).isError).toBe(true);
-
     // 설계는 그대로다
     expect(again.project.build!.blueprint.components!.map((c) => c.ref)).toEqual(["U1", "HX1", "LC1"]);
   });
