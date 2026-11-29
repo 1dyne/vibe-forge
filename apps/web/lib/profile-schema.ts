@@ -10,7 +10,10 @@ export const MakerSpaceSchema = z.object({
   printers: z.string().trim().max(200),
   maxPrintMm: z.tuple([z.number().min(1).max(2000), z.number().min(1).max(2000), z.number().min(1).max(2000)]).nullable(),
   url: z.string().trim().max(300),
-  note: z.string().trim().max(300)
+  note: z.string().trim().max(300),
+  nozzleMm: z.number().min(0.1).max(2).nullable().optional(),
+  layerHeightMm: z.number().min(0.01).max(1).nullable().optional(),
+  printToleranceMm: z.number().min(0).max(2).nullable().optional()
 }).strict();
 
 // 가진 부품 한 줄. 이름만 있으면 되고, 부품 카드와 연결되면 catalogId가 붙는다.

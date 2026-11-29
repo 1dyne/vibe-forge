@@ -1,5 +1,5 @@
-import { checkMesh, checkPrint, RULES, type Feature, type Fit, type PrintInput, type PrintPart, type ProcessSpec, type Vec3 } from "@dalgeurak/print-check";
-import { regionBox, regionStl } from "../housing";
+import { checkPrint, RULES, type Feature, type Fit, type PrintInput, type PrintPart, type ProcessSpec, type Vec3 } from "@dalgeurak/print-check";
+import { regionBox } from "../housing";
 import type { MockupPart } from "../mockup";
 import type { HousingRegion, LocalProject } from "../project-types";
 import { PRINT_METHODS, slotFits } from "./geometry";
@@ -21,12 +21,25 @@ export function supportsAllowed(process: string[]): boolean | undefined {
   return undefined;
 }
 
-/** 메이커스페이스 프린터 크기. 여러 곳이면 가장 작은 것(어디서 뽑아도 들어가게) */
-export function bedFromProfile(project: LocalProject): { bed?: Vec3; note?: string } {
-  const spaces = (project.workflow?.profile.makerspaces ?? []).filter((m) => m.maxPrintMm);
-  if (!spaces.length) return {};
-  const pick = [...spaces].sort((a, b) => a.maxPrintMm!.reduce((x, y) => x * y, 1) - b.maxPrintMm!.reduce((x, y) => x * y, 1))[0]!;
-  return { bed: [...pick.maxPrintMm!] as Vec3, note: spaces.length > 1 ? `베드 크기는 메이커스페이스 ${spaces.length}곳 가운데 가장 작은 ${pick.name}(${pick.maxPrintMm!.join("×")}mm) 기준이에요.` : undefined };
+export type PrinterFacts = { bed?: Vec3; nozzleMm?: number; layerHeightMm?: number; printToleranceMm?: number; notes: string[] };
+
+/**
+ * 하우징을 뽑을 프린터의 값. 하우징 계획의 printer가 먼저, 없는 값은 메이커스페이스에서.
+ * 메이커스페이스가 여럿이면 출력 크기가 가장 작은 곳(어디서 뽑아도 들어가게)의 값을 쓴다.
+ */
+export function printerFacts(project: LocalProject): PrinterFacts {
+  const out: PrinterFacts = { notes: [] };
+  const own = project.housing?.printer;
+  const spaces = project.workflow?.profile.makerspaces ?? [];
+  const sized = spaces.filter((m) => m.maxPrintMm);
+  const pick = sized.length ? [...sized].sort((a, b) => a.maxPrintMm!.reduce((x, y) => x * y, 1) - b.maxPrintMm!.reduce((x, y) => x * y, 1))[0]! : spaces[0];
+  const bed = own?.bedMm ?? pick?.maxPrintMm ?? null;
+  if (bed) out.bed = [...bed] as Vec3;
+  const nozzle = own?.nozzleMm ?? pick?.nozzleMm ?? null; if (nozzle != null) out.nozzleMm = nozzle;
+  const layer = own?.layerHeightMm ?? pick?.layerHeightMm ?? null; if (layer != null) out.layerHeightMm = layer;
+  const tol = own?.printToleranceMm ?? pick?.printToleranceMm ?? null; if (tol != null) out.printToleranceMm = tol;
+  if (!own?.bedMm && sized.length > 1 && pick) out.notes.push(`출력 크기는 등록한 메이커스페이스 ${sized.length}곳 가운데 가장 작은 ${pick.name}(${pick.maxPrintMm!.join("×")}mm) 기준으로 봤어요.`);
+  return out;
 }
 
 /** 정밀 목업의 하우징 부위에서 꺼낼 수 있는 형상(벽·바닥·나사 기둥·구멍·창) */
@@ -59,8 +72,9 @@ export function printInputs(project: LocalProject): { inputs: Array<{ input: Pri
   if (!housing) return { inputs: [], notBuilt: ["하우징 계획(set_housing_plan)이 없어 프린트 검사를 하지 않았어요."] };
   const printed = housing.regions.filter((r) => PRINT_METHODS.has(r.method));
   if (!printed.length) return { inputs: [], notBuilt: ["3D 프린트로 만드는 부위가 없어 프린트 검사를 하지 않았어요."] };
-  const { bed, note } = bedFromProfile(project);
-  if (note) notBuilt.push(note);
+  const printer = printerFacts(project);
+  notBuilt.push(...printer.notes);
+  const tolOf = (r: HousingRegion) => printer.printToleranceMm ?? r.toleranceMm ?? undefined;
   const { fits: slots, notBuilt: slotNotes } = slotFits(project);
   notBuilt.push(...slotNotes);
   const inputs: Array<{ input: PrintInput; where: string }> = [];
@@ -72,7 +86,7 @@ export function printInputs(project: LocalProject): { inputs: Array<{ input: Pri
       const part: PrintPart = { id: r.id, name: r.name, material: r.material.name };
       if (box) part.sizeMm = [box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]].map((x) => Math.round(x * 100) / 100) as Vec3;
       if (r.process.length) part.orientation = r.process.join(", ");
-      if (r.toleranceMm != null) part.toleranceMm = r.toleranceMm;
+      const tol = tolOf(r); if (tol != null) part.toleranceMm = tol;
       const features: Feature[] = [];
       if (r.material.thicknessMm != null) features.push({ id: "wall", type: "wall", thicknessMm: r.material.thicknessMm, ...(box ? { heightMm: box.max[2] - box.min[2] } : {}), note: "하우징 계획 material.thicknessMm" });
       for (const j of r.join) if (j.method === "snap") features.push({ id: `snap-${j.to}`, type: "snap", note: `${j.to}와 스냅 결합: ${j.detail} (걸쇠 치수는 달그락 데이터에 없음)` });
@@ -87,47 +101,38 @@ export function printInputs(project: LocalProject): { inputs: Array<{ input: Pri
       if (kind !== "fdm") continue;
       const size = mockupSize(m);
       parts.push({ id: `mockup-${m.id}`, name: `${m.name}(정밀 목업)`, ...(size ? { sizeMm: size } : {}), features: mockupFeatures(m) });
-      notBuilt.push(`정밀 목업의 ${m.name}은 하우징 계획에 없는 부위라 FDM으로 보고 검사했어요.`);
+      notBuilt.push(`정밀 목업의 ${m.name}은(는) 하우징 계획에 없는 부위라 FDM 프린트로 보고 검사했어요.`);
     }
     const fits: Fit[] = [];
     for (const s of slots) {
       if (KIND[s.shaft.method] !== kind) continue;
-      const tol = s.shaft.toleranceMm ?? s.hole.toleranceMm ?? undefined;
+      const tol = tolOf(s.shaft) ?? tolOf(s.hole);
       fits.push({ id: s.id, kind: "slot", hole: { part: s.hole.id, sizeMm: s.gapMm }, shaft: { part: s.shaft.id, sizeMm: s.heightMm }, ...(tol != null ? { toleranceMm: tol } : {}), retention: s.retention, note: `${s.hole.name} 바닥과 ${s.above.ref}(${s.above.label}) 밑면 사이에 ${s.shaft.name}을(를) 끼움: ${s.detail}` });
     }
     const process: ProcessSpec = { kind };
     const materials = [...new Set(regions.map((r) => r.material.name).filter(Boolean))];
     if (materials.length === 1) process.material = materials[0];
-    if (bed) process.bedMm = bed;
+    if (printer.bed) process.bedMm = printer.bed;
+    if (kind === "fdm" && printer.nozzleMm != null) process.nozzleMm = printer.nozzleMm;
+    if (printer.layerHeightMm != null) process.layerHeightMm = printer.layerHeightMm;
+    if (printer.printToleranceMm != null) process.toleranceMm = printer.printToleranceMm;
     const sup = regions.map((r) => supportsAllowed(r.process));
     if (sup.every((x) => x === false)) process.supportsAllowed = false;
     else if (sup.every((x) => x === true)) process.supportsAllowed = true;
     inputs.push({ input: { process, parts, ...(fits.length ? { fits } : {}) }, where: kind === "fdm" ? "FDM 부위" : "레진 부위" });
   }
-  if (printed.some((r) => r.toleranceMm != null)) notBuilt.push("하우징의 toleranceMm(끼워 맞춤 공차)를 프린터 오차(±)로 넣었어요. 달그락에는 프린터 오차를 따로 적는 칸이 없어서, 실제보다 엄하게 나올 수 있어요.");
-  notBuilt.push("노즐 지름·층 높이는 달그락에 적는 곳이 없어 넣지 않았어요. 이 값이 필요한 검사는 '건너뛴 검사'에 있어요.");
+  if (printer.printToleranceMm == null && printed.some((r) => r.toleranceMm != null)) notBuilt.push("프린터의 출력 오차를 몰라서, 부위마다 적은 끼움 여유를 오차 대신 썼어요. 실제보다 엄하게 나올 수 있어요.");
   return { inputs, notBuilt };
 }
 
-/** 하우징 STL이 만들어지는 부위(regionStl)를 그대로 메시 검사한다 */
-export function meshInputs(project: LocalProject) {
-  const housing = project.housing, form = project.productForm;
-  if (!housing || !form) return [];
-  const { bed } = bedFromProfile(project);
-  return housing.regions.filter((r) => PRINT_METHODS.has(r.method) && r.shapeRefs.some((i) => form.shape[i])).map((r) => ({
-    where: `${r.name} STL`,
-    input: { process: { kind: KIND[r.method]!, ...(bed ? { bedMm: bed } : {}), ...(r.material.name ? { material: r.material.name } : {}), ...(supportsAllowed(r.process) != null ? { supportsAllowed: supportsAllowed(r.process) } : {}) }, parts: [{ id: `${r.id}-stl`, name: `${r.name} STL`, stlAscii: regionStl(r, form) }] }
-  }));
-}
+// 메시 검사(checkMesh)는 돌리지 않는다: 달그락에 사람이 올린 실제 STL이 없고, 작업대의 STL(regionStl)은
+// 완성품 도형의 상자를 겹쳐 만든 것이라 "틈·겹친 면", "받침 없는 아랫면" 경고가 생성 방식 때문에 늘 나온다.
+// 실제 CAD STL을 받는 자리가 생기면 거기서 checkMesh를 돌린다.
 
 export function printReport(project: LocalProject): CheckerReport | null {
   if (!project.housing) return null;
   const { inputs, notBuilt } = printInputs(project);
-  const meshes = meshInputs(project);
-  const results = [
-    ...inputs.map(({ input, where }) => ({ result: checkPrint(input, { locale: "ko" }), where })),
-    ...meshes.map(({ input, where }) => ({ result: checkMesh(input, { locale: "ko" }), where }))
-  ];
-  if (meshes.length) notBuilt.push("STL 검사는 완성품 도형으로 만든 상자 STL(작업대 내려받기)을 본 거예요. 실제 CAD 파일과 다를 수 있어요.");
+  const results = inputs.map(({ input, where }) => ({ result: checkPrint(input, { locale: "ko" }), where }));
+  if (results.length) notBuilt.push("STL 파일 검사는 하지 않았어요. 작업대의 STL은 완성품 모양을 상자로 대강 만든 것이라, 검사하면 실제와 상관없는 경고가 나와요. 실제 CAD에서 뽑은 STL을 올리는 자리가 생기면 검사해요.");
   return report("print", CHECKER_VERSION.print, RULES, results, notBuilt);
 }

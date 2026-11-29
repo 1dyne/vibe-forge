@@ -1,19 +1,14 @@
 "use client";
 import { useMemo } from "react";
-import { designChecks, type CheckerReport, type DesignFinding } from "../lib/checkers";
+import { designChecks, SEV_PLAIN, summaryLine, type CheckerReport, type DesignFinding } from "../lib/checkers";
 import type { LocalProject } from "../lib/project-types";
 import s from "./design-checks.module.css";
 
 // 작업대의 회로·하우징·정밀 목업 화면 아래에 붙는 설계 검사 결과 (검사기 3종, lib/checkers).
-// 기존 검사 목록(check-list)의 모양을 따른다. 문구는 검사기의 한국어 문구를 그대로 쓴다.
+// 하드웨어를 모르는 사람이 읽는다: 규칙 id·필드 이름은 보이지 않고(데이터에만), 부위는 한국어 이름으로 말한다.
+// 기존 검사 목록(check-list)의 색을 따른다.
 
-const TITLE = { wiring: "배선 검사", print: "3D 프린트 검사", tolerance: "공차 검사" } as const;
-const GROUPS = [
-  { severity: "blocked", label: "막힘", note: "고치기 전에는 저장·승인이 안 돼요", cls: "fail", mark: "!" },
-  { severity: "warning", label: "확인 필요", note: "저장은 됐지만 사람이 한 번 봐야 해요", cls: "unknown", mark: "?" },
-  { severity: "info", label: "참고", note: "알아 두면 좋은 것이에요", cls: "pass", mark: "i" }
-] as const;
-
+const TITLE = { wiring: "배선", print: "3D 프린트", tolerance: "끼움·공차" } as const;
 type Which = keyof typeof TITLE;
 
 export function DesignChecksView({ project, which }: { project: LocalProject; which: Which[] }) {
@@ -21,54 +16,59 @@ export function DesignChecksView({ project, which }: { project: LocalProject; wh
   const dc = useMemo(() => designChecks(project), [project]);
   const reports = which.map((id) => dc[id]).filter((r): r is CheckerReport => !!r);
   if (!reports.length) return null;
+  const blocked = reports.reduce((a, r) => a + r.summary.blocked, 0);
   return <section className={s.wrap} aria-label="설계 검사">
+    <div className={`${s.summary} ${blocked ? s.summaryBad : ""}`}>
+      <b>설계 검사</b>
+      <span>{summaryLine(dc, which)}</span>
+    </div>
     {reports.map((r) => <CheckerBlock key={r.checker} report={r} />)}
   </section>;
 }
 
 function CheckerBlock({ report }: { report: CheckerReport }) {
-  const skipped = groupSkipped(report.skipped);
+  const must = report.findings.filter((f) => f.severity === "blocked");
+  const look = report.findings.filter((f) => f.severity === "warning");
+  const info = report.findings.filter((f) => f.severity === "info");
+  const unchecked = report.unchecked ?? 0;
   return <div className={s.block}>
-    <div className={s.head}>
-      <h4>{TITLE[report.checker]}</h4>
-      <span className={s.counts}>막힘 {report.summary.blocked} · 확인 필요 {report.summary.warning} · 참고 {report.summary.info} · 건너뜀 {report.skipped.length}</span>
-      <small className={s.version}>{report.version}</small>
-    </div>
-    {!report.findings.length && <p className={s.empty}>찾은 문제가 없어요. 아래 '건너뛴 검사'는 자료가 없어 보지 못한 것이라 통과가 아니에요.</p>}
-    {GROUPS.map((g) => {
-      const list = report.findings.filter((f) => f.severity === g.severity);
-      if (!list.length) return null;
-      return <div key={g.severity} className={s.group}>
-        <p className={s.groupTitle}><b>{g.label} {list.length}</b> <span>{g.note}</span></p>
-        <div className="check-list">{list.map((f, i) => <FindingRow key={`${f.ruleId}-${i}`} f={f} cls={g.cls} mark={g.mark} />)}</div>
-      </div>;
-    })}
-    <div className={s.skipped}>
-      <p className={s.groupTitle}><b>건너뛴 검사(자료 없음) {report.skipped.length}</b> <span>값이 없어서 검사하지 못했어요. 통과한 것이 아니에요.</span></p>
-      {skipped.length ? <ul>{skipped.map((x) => <li key={x.ruleId}><code>{x.ruleId}</code> {x.whys.slice(0, 3).join(" / ")}{x.whys.length > 3 ? ` 외 ${x.whys.length - 3}곳` : ""}</li>)}</ul> : <p className={s.muted}>없어요.</p>}
-    </div>
-    {report.notBuilt.length > 0 && <div className={s.skipped}>
-      <p className={s.groupTitle}><b>검사에 넣지 못한 것 {report.notBuilt.length}</b> <span>달그락 설계에 그 값이 없어서 검사 입력을 만들지 않았어요.</span></p>
-      <ul>{report.notBuilt.map((n, i) => <li key={i}>{n}</li>)}</ul>
-    </div>}
+    <h4>{TITLE[report.checker]}</h4>
+    {!must.length && !look.length && <p className={s.ok}>고칠 곳을 찾지 못했어요.{unchecked ? " 아래 '확인하지 못한 것'은 자료가 없어 보지 못한 것이라, 괜찮다는 뜻은 아니에요." : ""}</p>}
+    <Group list={must} label={SEV_PLAIN.blocked} cls="fail" mark="!" />
+    <Group list={look} label={SEV_PLAIN.warning} cls="unknown" mark="?" />
+    {info.length > 0 && <details className={s.fold}>
+      <summary>{SEV_PLAIN.info} {info.length}개</summary>
+      <Group list={info} label="" cls="pass" mark="i" />
+    </details>}
+    {(unchecked > 0 || report.notBuilt.length > 0) && <details className={s.fold}>
+      <summary>확인하지 못한 것 {unchecked}개</summary>
+      {(report.needs ?? []).length > 0 && <>
+        <p className={s.foldLead}>자료가 없어서 보지 못했어요. 괜찮다는 뜻은 아니에요. 아래 값을 알려 주시면 더 확인해요.</p>
+        <ul>{report.needs!.map((n) => <li key={n.key}>{n.line}</li>)}</ul>
+      </>}
+      {report.notBuilt.length > 0 && <>
+        <p className={s.foldLead}>설계에 값이 없어 검사에 넣지 못한 것</p>
+        <ul>{report.notBuilt.map((n, i) => <li key={i}>{n}</li>)}</ul>
+      </>}
+      <p className={s.version}>검사기 {report.version}</p>
+    </details>}
   </div>;
 }
 
-function FindingRow({ f, cls, mark }: { f: DesignFinding; cls: string; mark: string }) {
-  return <div className={cls}>
-    <span>{mark}</span>
-    <p>
-      <b>{f.where ? `${f.where} · ` : ""}{f.ruleId}</b>
-      {f.message}
-      {f.fix && <span className={s.fix}>고치는 방법: {f.fix}</span>}
-      {f.assumption && <span className={s.assume}>출처를 확인하지 못한 기준이에요{f.originalSeverity !== f.severity ? ` · 검사기는 '막힘'으로 봤지만 가정한 숫자라 '확인 필요'로 보여요` : ""}</span>}
-      <small className={s.evidence}>근거: {f.evidence}</small>
-    </p>
+function Group({ list, label, cls, mark }: { list: DesignFinding[]; label: string; cls: string; mark: string }) {
+  if (!list.length) return null;
+  const assumed = list.filter((f) => f.assumption).length;
+  const lowered = list.some((f) => f.originalSeverity !== f.severity);
+  return <div className={s.group}>
+    {label && <p className={s.groupTitle}><b>{label} {list.length}</b></p>}
+    {assumed > 0 && <p className={s.assume}>✱ 표시는 출처를 확인하지 못한 기준이에요.{lowered ? " 검사기가 '고쳐야 해요'로 본 것도 기준이 가정이라 여기서는 '한 번 봐 주세요'로 보여요." : ""}</p>}
+    <div className="check-list">{list.map((f, i) => <div key={`${f.ruleId}-${i}`} className={cls}>
+      <span>{mark}</span>
+      <div className={s.rowBody}>
+        <p>{f.text ?? f.message}{f.assumption && <i className={s.star} title="출처를 확인하지 못한 기준이에요"> ✱</i>}</p>
+        {(f.fixText ?? f.fix) && <p className={s.fix}>이렇게 고쳐요: {f.fixText ?? f.fix}</p>}
+        <details className={s.numbers}><summary>숫자로 보기</summary><small>{f.evidence}</small></details>
+      </div>
+    </div>)}</div>
   </div>;
-}
-
-function groupSkipped(skipped: CheckerReport["skipped"]) {
-  const by = new Map<string, string[]>();
-  for (const x of skipped) by.set(x.ruleId, [...(by.get(x.ruleId) ?? []), x.where ? `${x.where}: ${x.why}` : x.why]);
-  return [...by].map(([ruleId, whys]) => ({ ruleId, whys }));
 }

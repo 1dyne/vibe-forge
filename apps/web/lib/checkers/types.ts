@@ -22,6 +22,9 @@ export type DesignFinding = {
   fix?: string;
   /** 어느 입력에서 나왔는지 사람이 읽을 이름(예: "몸통 STL") */
   where?: string;
+  /** 사람에게 보일 쉬운 말: id를 부위의 한국어 이름으로 바꾼 것 (plain.ts). 없으면 message */
+  text?: string;
+  fixText?: string | null;
 };
 
 export type CheckerReport = {
@@ -34,6 +37,10 @@ export type CheckerReport = {
   skipped: Array<{ ruleId: string; why: string; where?: string }>;
   /** 달그락 데이터로 검사 입력을 만들지 못한 것 (어댑터가 건너뛴 것과 그 이유) */
   notBuilt: string[];
+  /** 건너뛴 검사를 "무엇을 알려 주면 무엇을 더 확인하는지"로 묶은 것 (plain.ts) */
+  needs?: Array<{ key: string; ask: string; rules: string[]; line: string }>;
+  /** 확인하지 못한 규칙 수 (부위마다 반복된 것은 하나로) */
+  unchecked?: number;
 };
 
 export type DesignChecks = {

@@ -159,7 +159,9 @@ export type ImageAttachment = { name: string; dataUrl: string };
 // 자주 가는 메이커스페이스. 예약 자체는 공간마다 제각각이라 여기서 걸지 않고,
 // 어디에 무엇이 있는지와 예약 페이지 링크를 들고 있는다. 출력 크기를 적어두면
 // ME 달그락이 그 장비로 낼 수 있는 크기 안에서 설계한다.
-export type MakerSpace = { id: string; name: string; where: string; printers: string; maxPrintMm: [number, number, number] | null; url: string; note: string };
+export type MakerSpace = { id: string; name: string; where: string; printers: string; maxPrintMm: [number, number, number] | null; url: string; note: string;
+  /** 그 프린터의 노즐 지름·층 높이·출력 오차(±mm, 설계 여유와 다름). 사람에게 물어 채운다. 설계 검사(lib/checkers)가 쓴다 */
+  nozzleMm?: number | null; layerHeightMm?: number | null; printToleranceMm?: number | null };
 
 // 이미 가지고 있는 부품. 서랍에 있는 것을 또 사게 하지 않으려고 적어둔다.
 // catalogId가 붙으면 부품 카드의 전압·로직레벨·전류를 호환성 검사에 함께 넣는다.
@@ -356,6 +358,8 @@ export type HousingPlan = {
   regions: HousingRegion[];
   environment: { indoorOutdoor: "indoor" | "outdoor" | "both"; water: "none" | "splash" | "rain" | "submerge"; heatSources: string[]; skinContact: boolean; childUse: boolean };
   assemblyOrder: string[];
+  /** 이 하우징을 뽑을 프린터 (사람에게 물어 채움). 메이커스페이스 값보다 먼저 쓴다. printToleranceMm는 프린터 오차(±), 부위의 toleranceMm는 설계 여유 */
+  printer?: { name?: string; nozzleMm?: number | null; layerHeightMm?: number | null; bedMm?: [number, number, number] | null; printToleranceMm?: number | null };
   totals: { costKRW: number | null; timeHours: number | null; partial: boolean };
   risks: string[];
   updatedAt: string;
@@ -364,7 +368,8 @@ export type HousingPlan = {
 // 전원·배터리 수명 (명세서 2차 v0.1 §7). result는 서버가 다시 계산한다.
 export type PowerLoad = { ref: string; currentMa: number; basis: "card_typical" | "card_max" | "datasheet" | "measured" | "assumed" };
 export type PowerBudget = {
-  source: { kind: "usb" | "battery" | "adapter"; part?: string; capacityMah?: number | null; voltage: number };
+  source: { kind: "usb" | "battery" | "adapter"; part?: string; capacityMah?: number | null; voltage: number;
+    /** 전원이 줄 수 있는 최대 전류 mA (충전기·어댑터 표기, 전지 방전 한계). 설계 검사의 전원 전류 합계에 쓴다 */ maxCurrentMa?: number | null };
   modes: Array<{ name: string; dutyPct: number; loads: PowerLoad[] }>;
   regulatorEfficiency: number;
   derating: number;

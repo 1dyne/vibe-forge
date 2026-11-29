@@ -96,7 +96,9 @@ export function cardToPart(card: PartCard, ref: string, valueOrModel = ""): Part
 
 const FW: Record<PinAssignment["role"], FirmwareUse> = { digital_output: "digital-out", digital_input: "digital-in", analog_input: "adc", pwm_output: "pwm", servo: "pwm" };
 
-export function wiringInput(blueprint: BuildBlueprint): { input: WiringInput; notBuilt: string[] } {
+export type SupplyFacts = { kind?: "usb" | "battery" | "adapter"; maxCurrentMa?: number | null };
+
+export function wiringInput(blueprint: BuildBlueprint, supplyFacts: SupplyFacts = {}): { input: WiringInput; notBuilt: string[] } {
   const notBuilt: string[] = [];
   const parts: Part[] = [];
   const used = (ref: string) => [...new Set(blueprint.nets.flatMap((n) => n.members).filter((m) => m.split(".")[0] === ref).map((m) => m.split(".").slice(1).join(".")))];
@@ -105,24 +107,26 @@ export function wiringInput(blueprint: BuildBlueprint): { input: WiringInput; no
     if (card?.pins.length) { parts.push(cardToPart(card, c.ref, c.valueOrModel)); continue; }
     // 카드가 없거나 핀이 없는 부품: 회로에 적힌 핀만 역할 없이 넣는다(없는 핀이라고 잘못 막지 않게). 전압·전류 검사는 skipped로 나온다.
     parts.push({ ref: c.ref, kind: card ? kindOf(card) : "other", model: card?.model ?? c.valueOrModel, pins: used(c.ref).map((name) => ({ name, roles: [] })) });
-    notBuilt.push(`${c.ref}(${card?.model ?? c.valueOrModel}): ${card ? "부품 카드에 핀 배치가 없어서" : "부품 카드가 없어서"} 핀 역할 없이 넣었어요. 이 부품의 전압·방향 검사는 하지 못해요.`);
+    notBuilt.push(`${c.ref}(${card?.model ?? c.valueOrModel}): ${card ? "부품 카드에 핀 배치가 없어서" : "부품 카드가 없어서"} 이 부품의 전압과 신호 방향은 확인하지 못해요.`);
   }
   const board = parts.find((p) => p.kind === "board");
   const firmware: FirmwarePin[] = [];
   for (const a of blueprint.firmware.pinAssignments) {
-    if (!board) { notBuilt.push("보드가 없어 펌웨어 핀 대조를 하지 못했어요."); break; }
+    if (!board) { notBuilt.push("보드가 없어서 펌웨어가 쓰는 핀과 배선을 맞춰 보지 못했어요."); break; }
     // 펌웨어 생성기(build-pipeline.ts)는 analog_input을 A<n>으로 쓴다 (Arduino analogRead(n) = An)
     const names = [...(a.role === "analog_input" ? [`A${a.pin}`] : []), `G${a.pin}`, `GPIO${a.pin}`, `D${a.pin}`, `GP${a.pin}`, `${a.pin}`, `IO${a.pin}`];
     const pinName = names.map((n) => board.pins.find((p) => p.name === n)?.name).find(Boolean) ?? `G${a.pin}`;
     firmware.push({ pin: `${board.ref}.${pinName}`, use: FW[a.role], label: a.symbol });
   }
   const nets: Net[] = blueprint.nets.map((n) => ({ name: n.name, kind: n.kind, members: n.members }));
-  // 전원의 종류·최대 전류는 회로에 없다(전원 계산 power가 따로 있다). 전압만 넣는다.
-  return { input: { schema: "module-wiring-lint/1", parts, nets, firmware, supply: { kind: "usb", voltage: blueprint.supplyVoltage } }, notBuilt };
+  // 전원의 종류·최대 전류는 회로에 없고 전원 계산(power.source)에 있다. 있으면 넣는다.
+  const supply: WiringInput["supply"] = { kind: supplyFacts.kind ?? "usb", voltage: blueprint.supplyVoltage };
+  if (supplyFacts.maxCurrentMa != null) supply.maxCurrentMa = supplyFacts.maxCurrentMa;
+  return { input: { schema: "module-wiring-lint/1", parts, nets, firmware, supply }, notBuilt };
 }
 
-export function wiringReport(blueprint: BuildBlueprint): CheckerReport {
-  const { input, notBuilt } = wiringInput(blueprint);
+export function wiringReport(blueprint: BuildBlueprint, supplyFacts: SupplyFacts = {}): CheckerReport {
+  const { input, notBuilt } = wiringInput(blueprint, supplyFacts);
   return report("wiring", CHECKER_VERSION.wiring, RULES, [{ result: checkWiring(input, { locale: "ko" }) }], notBuilt);
 }
 

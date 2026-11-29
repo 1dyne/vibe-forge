@@ -217,6 +217,7 @@ const GUIDE = `# 달그락 대장간 사용 규칙 (Claude용)
 - 부위마다 재료·두께, 결합(나사·인서트·끼움·자석·테이프·접착), 공차, 여는 곳(배터리·충전 단자), 만드는 순서(프린트면 출력 방향·서포트), 비용(원)·시간을 넣는다. 모르는 값은 null.
 - 물·피부·아이·열 환경을 environment에 넣으면 서버가 실링·경화·삼킴·통풍 위험을 붙인다. 배터리가 있으면 여는 곳 없이는 저장되지 않는다.
 - 서버가 STL(프린트), PP 1:1 전개도, 판 재단 SVG, 레진 몰드 계획을 만들어 작업대에 둔다.
+- 설계 검사(검사기 3종: 배선·3D 프린트·공차)는 값이 없으면 그 검사를 건너뛰고 get_project의 designChecks에 "확인하지 못한 것"으로 남긴다. 건너뛴 것이 있으면 사용자에게 하나씩 쉽게 물어 채운다: 프린터의 노즐 지름·층 높이·출력 크기·출력 오차(set_housing_plan의 printer, 또는 add_makerspace), 전원이 줄 수 있는 최대 전류(set_power_budget의 source.maxCurrentMa). 모르면 비워 둔다(지어내지 않는다). 출력 오차(printer.printToleranceMm)는 뽑은 치수가 얼마나 어긋나는지이고, 부위의 toleranceMm(설계 여유)와 다르다.
 
 ## 정해지지 않은 게 있어도 설계는 멈추지 않는다
 - 하우징·전원·부품 값이 아직 정해지지 않아도 설계도·회로·조립 가이드를 만든다. 대시보드 결과물에 노란 '🔧 바뀔 수 있어요' 스티커가 자동으로 붙는다(get_project의 provisional). 사용자에게 "빌드하면서 바뀔 수 있는 곳"이라고 알려 준다.
@@ -572,6 +573,7 @@ const HousingSchema = z.object({
   }).strict()).min(1).max(10),
   environment: z.object({ indoorOutdoor: z.enum(["indoor", "outdoor", "both"]), water: z.enum(["none", "splash", "rain", "submerge"]), heatSources: z.array(z.string().max(60)).max(6), skinContact: z.boolean(), childUse: z.boolean() }).strict(),
   assemblyOrder: z.array(z.string().max(24)).max(10),
+  printer: z.object({ name: z.string().max(60).optional(), nozzleMm: z.number().min(0.1).max(2).nullable().optional(), layerHeightMm: z.number().min(0.01).max(1).nullable().optional(), bedMm: z.tuple([z.number().min(1).max(2000), z.number().min(1).max(2000), z.number().min(1).max(2000)]).nullable().optional(), printToleranceMm: z.number().min(0).max(2).nullable().optional() }).strict().optional(),
   risks: z.array(z.string().max(300)).max(10).optional()
 }).strict();
 
@@ -1189,6 +1191,7 @@ TOOLS.push(
       } } },
       environment: { type: "object", required: ["indoorOutdoor", "water", "heatSources", "skinContact", "childUse"], properties: { indoorOutdoor: { type: "string", enum: ["indoor", "outdoor", "both"] }, water: { type: "string", enum: ["none", "splash", "rain", "submerge"] }, heatSources: { type: "array", items: { type: "string" } }, skinContact: { type: "boolean" }, childUse: { type: "boolean" } } },
       assemblyOrder: { type: "array", items: { type: "string" }, description: "부위 id 조립 순서" },
+      printer: { type: "object", description: "이 하우징을 뽑을 프린터. 설계 검사(벽 두께·출력 크기·끼움 오차)가 써요. 모르는 값은 사용자에게 물어 채우고, 그래도 모르면 비워 둬요(지어내지 않음)", properties: { name: { type: "string" }, nozzleMm: { type: ["number", "null"], description: "노즐 지름 mm (보통 0.4)" }, layerHeightMm: { type: ["number", "null"], description: "층 높이 mm" }, bedMm: { type: ["array", "null"], items: { type: "number" }, minItems: 3, maxItems: 3, description: "출력 가능 크기 [가로, 세로, 높이] mm" }, printToleranceMm: { type: ["number", "null"], description: "뽑은 치수의 오차 ±mm (시험 출력을 재서 안 값). 부위의 toleranceMm(설계 여유)와 다름" } } },
       risks: { type: "array", items: { type: "string" } }
     } } } },
     run: async (input, context) => {
@@ -1215,13 +1218,13 @@ TOOLS.push(
     name: "set_power_budget", title: "전원·배터리 수명 계산",
     description: "부품별 소비 전류를 모드(동작·대기 등)별로 넣으면 서버가 평균·최대 전류와 배터리로 버티는 시간을 계산한다. 전류는 get_project의 powerSuggestedLoads(부품 카드 값)를 먼저 쓰고, 없으면 데이터시트 값(basis: datasheet)이나 가정(assumed)으로 넣는다. 가정이 하나라도 있으면 결과에 '추정'이 붙는다. 보드 전원 핀 한계와 모터는 경고가 붙는다. result는 보내지 않아도 된다(서버가 다시 계산).",
     inputSchema: { type: "object", required: ["projectId", "budget"], properties: { projectId, budget: { type: "object", required: ["source", "modes", "regulatorEfficiency", "derating"], properties: {
-      source: { type: "object", required: ["kind", "voltage"], properties: { kind: { type: "string", enum: ["usb", "battery", "adapter"] }, part: { type: "string" }, capacityMah: { type: ["number", "null"] }, voltage: { type: "number" } } },
+      source: { type: "object", required: ["kind", "voltage"], properties: { kind: { type: "string", enum: ["usb", "battery", "adapter"] }, part: { type: "string" }, capacityMah: { type: ["number", "null"] }, voltage: { type: "number" }, maxCurrentMa: { type: ["number", "null"], description: "전원이 줄 수 있는 최대 전류 mA (충전기·어댑터 라벨, 전지 방전 한계). 설계 검사가 전체 전류와 견줘요. 모르면 사용자에게 묻고, 그래도 모르면 null" } } },
       modes: { type: "array", items: { type: "object", required: ["name", "dutyPct", "loads"], properties: { name: { type: "string", description: "예: 동작, 대기, 잠자기" }, dutyPct: { type: "number", description: "전체 시간 중 비율 %. 모드 합 100" }, loads: { type: "array", items: { type: "object", required: ["ref", "currentMa", "basis"], properties: { ref: { type: "string" }, currentMa: { type: "number" }, basis: { type: "string", enum: ["card_typical", "card_max", "datasheet", "measured", "assumed"] } } } } } } },
       regulatorEfficiency: { type: "number", description: "레귤레이터 효율 (스위칭 0.85, LDO는 Vout/Vin)" }, derating: { type: "number", description: "전지 실사용 비율 (기본 0.8)" }
     } } } },
     run: async (input, context) => {
       const Load = z.object({ ref: z.string().min(1).max(16), currentMa: z.number().min(0).max(20000), basis: z.enum(["card_typical", "card_max", "datasheet", "measured", "assumed"]) }).strict();
-      const { projectId: id, budget } = z.object({ projectId: z.string().uuid(), budget: z.object({ source: z.object({ kind: z.enum(["usb", "battery", "adapter"]), part: z.string().max(60).optional(), capacityMah: z.number().min(1).max(100000).nullable().optional(), voltage: z.number().min(1).max(24) }).strict(), modes: z.array(z.object({ name: z.string().min(1).max(30), dutyPct: z.number().min(0).max(100), loads: z.array(Load).max(20) }).strict()).min(1).max(6), regulatorEfficiency: z.number().min(0.3).max(1), derating: z.number().min(0.3).max(1), result: z.unknown().optional() }).strict() }).strict().parse(input) as { projectId: string; budget: PowerInput & { result?: unknown } };
+      const { projectId: id, budget } = z.object({ projectId: z.string().uuid(), budget: z.object({ source: z.object({ kind: z.enum(["usb", "battery", "adapter"]), part: z.string().max(60).optional(), capacityMah: z.number().min(1).max(100000).nullable().optional(), voltage: z.number().min(1).max(24), maxCurrentMa: z.number().min(1).max(100000).nullable().optional() }).strict(), modes: z.array(z.object({ name: z.string().min(1).max(30), dutyPct: z.number().min(0).max(100), loads: z.array(Load).max(20) }).strict()).min(1).max(6), regulatorEfficiency: z.number().min(0.3).max(1), derating: z.number().min(0.3).max(1), result: z.unknown().optional() }).strict() }).strict().parse(input) as { projectId: string; budget: PowerInput & { result?: unknown } };
       const project = await ownedProject(id, context);
       const { result: _ignored, ...clean } = budget; void _ignored;
       const problems = checkPower(clean, project);

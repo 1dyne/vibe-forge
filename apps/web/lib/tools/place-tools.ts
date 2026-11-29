@@ -15,6 +15,9 @@ const Input = z.object({
   maxPrintMm: z.tuple([z.number().min(0).max(2000), z.number().min(0).max(2000), z.number().min(0).max(2000)]).nullable().default(null),
   url: z.string().trim().max(300).refine((v) => v === "" || /^https?:\/\//i.test(v), "주소는 http(s)로 시작해야 해요").default(""),
   note: z.string().trim().max(300).default(""),
+  nozzleMm: z.number().min(0.1).max(2).nullable().optional(),
+  layerHeightMm: z.number().min(0.01).max(1).nullable().optional(),
+  printToleranceMm: z.number().min(0).max(2).nullable().optional(),
   source: z.enum(["photo", "link", "said", "search"])
 }).strict();
 
@@ -29,6 +32,9 @@ export const tools: ToolDefinition[] = [{
     maxPrintMm: { type: ["array", "null"], minItems: 3, maxItems: 3, items: { type: "number" }, description: "가장 큰 3D 프린터의 출력 가능 크기 [가로, 세로, 높이] mm. 모르면 null" },
     url: { type: "string", description: "예약·안내 페이지 주소" },
     note: { type: "string", description: "이용 조건 (예: 기본 교육 이수 필요, 재료비 별도, 평일 10~18시)" },
+    nozzleMm: { type: ["number", "null"], description: "그 프린터의 노즐 지름 mm (보통 0.4). 설계 검사가 벽 두께·구멍·글자 크기를 볼 때 써요. 모르면 사용자에게 묻고, 그래도 모르면 null" },
+    layerHeightMm: { type: ["number", "null"], description: "보통 쓰는 층 높이 mm (예: 0.2). 모르면 null" },
+    printToleranceMm: { type: ["number", "null"], description: "그 프린터로 뽑은 치수의 오차 ±mm (시험 출력을 재서 안 값). 설계 여유(하우징 toleranceMm)와 다른 값이에요. 모르면 null" },
     source: { type: "string", enum: ["photo", "link", "said", "search"], description: "무엇을 보고 채웠는지: 사진, 붙여넣은 주소, 사용자의 말, 웹 검색" }
   } },
   run: async (input, context) => {

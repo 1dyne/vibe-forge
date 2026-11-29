@@ -45,7 +45,7 @@ export function slotFits(project: LocalProject): { fits: SlotFit[]; notBuilt: st
     if (j.method !== "slot") continue;
     const target = housing.regions.find((x) => x.id === j.to);
     const fit = target ? slotUnderPart(r, target, form) : null;
-    if (!fit) { notBuilt.push(`${r.name} → ${target?.name ?? j.to} 끼움(slot): 끼우는 구멍·핀·홈의 치수가 달그락 데이터에 없어 여유를 계산하지 않았어요 (${j.detail})`); continue; }
+    if (!fit) { notBuilt.push(`${r.name}을(를) ${target?.name ?? j.to}에 끼우는 자리: 구멍·핀·홈의 치수가 설계에 없어서 여유를 계산하지 못했어요.`); continue; }
     const other = r.join.filter((x) => x.to === j.to && x !== j).map((x) => x.method).concat(target!.join.filter((x) => x.to === r.id).map((x) => x.method));
     const retention = other.includes("screw") || other.includes("heat_insert") ? "screw" : other.includes("tape") ? "tape" : other.includes("glue") ? "glue" : other.includes("snap") ? "snap" : "none";
     fits.push({ ...fit, retention, detail: j.detail });
