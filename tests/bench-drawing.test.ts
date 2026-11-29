@@ -114,3 +114,13 @@ describe("solder thermal model", () => {
     for (const n of SOLDER_NOTES) expect(n.basis).toMatch(/가정/);
   });
 });
+
+describe("check labels never suggest joining two pins of one part", () => {
+  it("lists B+ and B− separately on the insulation check, but pairs VCC → 3V3 across two parts", () => {
+    const bat = kitById("battery-safe")!;
+    const i = bat.steps.findIndex((s) => s.title === "절연하기");
+    const texts = stepLabels(bat, i).map((l) => l.lines.join(" "));
+    expect(texts.some((t) => t.includes("→"))).toBe(false);
+    expect(stepLabels(sam, 3).map((l) => l.lines.join(" "))).toContain("HX711의 VCC → ATOMS3 Lite의 3V3");
+  });
+});

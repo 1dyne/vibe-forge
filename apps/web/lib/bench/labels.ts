@@ -98,9 +98,12 @@ export function stepLabels(kit: BenchKit, si: number, o: { from?: number; to?: n
           else for (const t of op.targets) add({ id: id(t), at: { part: t }, lines: [shortName(part(t), t)], tone: "part", priority: 5 });
         } else {
           // 핀 짝 (VCC → 3V3처럼 두 개씩): 앞 핀 → 뒤 핀
+          // 두 부품의 핀 짝(VCC → 3V3 소켓)일 때만 →로 잇는다. 같은 부품 핀끼리는 '이어라'로 읽히면 안 된다 (B+ → B−는 합선)
           const pins = op.targets.filter((t) => t.includes("."));
-          for (let k = 0; k + 1 < pins.length; k += 2) add({ id: id(`pp${k}`), at: { anchor: pins[k], side }, lines: [anchorText(kit, pins[k]), `→ ${anchorText(kit, pins[k + 1])}`], tone: "do", priority: 8 });
-          if (pins.length % 2 === 1) add({ id: id("pl"), at: { anchor: pins[pins.length - 1], side }, lines: [anchorText(kit, pins[pins.length - 1])], tone: "do", priority: 7 });
+          const ref = (t: string) => t.split(".")[0];
+          const paired = pins.length % 2 === 0 && pins.every((t, k) => k % 2 === 1 || ref(t) !== ref(pins[k + 1]));
+          if (paired) for (let k = 0; k + 1 < pins.length; k += 2) add({ id: id(`pp${k}`), at: { anchor: pins[k], side }, lines: [anchorText(kit, pins[k]), `→ ${anchorText(kit, pins[k + 1])}`], tone: "do", priority: 8 });
+          else pins.forEach((t, k) => add({ id: id(`pl${k}`), at: { anchor: t, side }, lines: [anchorText(kit, t), `확인: ${op.expected}`].slice(0, k === 0 ? 2 : 1), tone: "do", priority: 7 }));
         }
         break;
       }
