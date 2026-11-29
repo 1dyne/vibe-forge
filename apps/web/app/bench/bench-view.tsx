@@ -100,6 +100,8 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
   const [intro, setIntro] = useState(true);
   const [mistake, setMistake] = useState<MistakeKind | null>(null);
   const [light, setLight] = useState(false);
+  // 사용자가 카메라를 돌려 봤다: '맞춤'으로 이 단계의 구도로 돌아온다
+  const [free, setFree] = useState(false);
   const [finished, setFinished] = useState(false);
   const wrong = useRef(0);
   const topRef = useRef<HTMLElement>(null);
@@ -270,6 +272,7 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
             onTarget: (ok, message) => onTargetRef.current(ok, message),
             onHold: (e) => onHoldRef.current(e),
             onView: (v) => setView(v),
+            onFree: (f) => setFree(f),
             onPart: (ref) => { const p = kit.parts.find((x) => x.ref === ref); if (p) say(`${p.label}: ${p.about}`, 4200); }
           }
         });
@@ -437,6 +440,7 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
 
       <div className="bench-views" role="group" aria-label="보는 방향" ref={lowRef}>
         {VIEWS.map(([v, label]) => <button key={v} type="button" className={view === v ? "on" : ""} onClick={() => pickView(v)}>{label}</button>)}
+        {free && <button type="button" className="fit" onClick={() => api.current?.fit()} aria-label="이 단계 구도로 돌아가기">⌖ 맞춤</button>}
       </div>
 
       <section className="bench-panel" aria-live="polite" ref={panelRef}>

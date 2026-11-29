@@ -34,6 +34,7 @@ body:has(.bench){background:#e9e5dd;overflow:hidden}
 .bench-views{position:absolute;left:12px;right:12px;bottom:calc(var(--panel-real,var(--panel-h)) + 18px);display:flex;justify-content:space-around;background:rgba(240,238,232,.88);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.7);border-radius:999px;padding:5px;max-width:520px;box-shadow:0 6px 18px rgba(30,31,36,.08);z-index:3}
 .bench-views button{flex:1;border:none;background:none;border-radius:999px;padding:7px 0;font-size:14px;color:#3d4048}
 .bench-views button.on{background:#fff;color:var(--ink);font-weight:700;box-shadow:0 2px 8px rgba(30,31,36,.1)}
+.bench-views button.fit{flex:0 0 auto;padding:7px 12px;background:#2a7d6f;color:#fff;font-weight:700}
 
 .bench-panel{--pad:16px;position:absolute;left:10px;right:10px;bottom:10px;max-height:var(--panel-h,46dvh);overflow:auto;background:#fbf9f4;border-radius:22px;box-shadow:0 14px 40px rgba(30,31,36,.16);border:1px solid rgba(255,255,255,.8);max-width:520px;z-index:3}
 .bench-panel .kit-head{padding:12px var(--pad) 6px}
