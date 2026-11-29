@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { NextConfig } from "next";
 
 // Baseline browser protections. serial=(self): 테스트 화면이 이 사이트 안에서만 Web Serial로 보드에 펌웨어를 올린다.
@@ -20,6 +21,16 @@ const config: NextConfig = {
   serverExternalPackages: ["manifold-3d"],
   experimental: {
     externalDir: true
+  },
+  turbopack: {
+    rules: {
+      // 들여온 검사기 소스의 "./x.js" 상대 경로를 ./x.ts로 찾게 한다 (checker-import-loader.cjs, 소스는 그대로)
+      "*.ts": {
+        condition: { path: /^packages\/(wiring-lint|print-check|tolerance)\/src\// },
+        loaders: [path.join(__dirname, "checker-import-loader.cjs")],
+        as: "*.ts"
+      }
+    }
   },
   async headers() {
     return [
