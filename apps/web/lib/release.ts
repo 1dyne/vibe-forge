@@ -52,6 +52,7 @@ function designOf(project: LocalProject) {
     testPlan: project.testPlan ?? null,
     safety: project.safety ?? null,
     dataContract: project.dataContract ? { ...project.dataContract, runs: [] } : null,
+    firmware: project.firmware ?? null,
     qa: qaOf(project),
     sharedUpdates: (project.workflow?.sharedUpdates ?? []).slice(-40)
   };
@@ -79,7 +80,8 @@ export function completeVersion(project: LocalProject, note: string, now: string
   let trimmed = "";
   if (design.length > MAX_DESIGN_CHARS) { design = JSON.stringify({ ...designOf(project), preciseMockup: null }); trimmed = " (기록이 커서 정밀 목업은 빼고 남겼어요)"; }
   if (design.length > MAX_DESIGN_CHARS) throw new ReleaseError("설계 기록이 너무 커서 얼려 둘 수 없어요. 운영자에게 알려 주세요.");
-  const firmware = (project as { firmware?: { flashed?: Array<{ version?: string | null }> } }).firmware?.flashed?.at(-1)?.version ?? null;
+  // 실제로 올라간 것(성공한 마지막 업로드)을 먼저, 없으면 달그락이 적은 버전
+  const firmware = project.firmware?.flashes.filter((f) => f.ok).at(-1)?.version ?? project.firmware?.notes?.version ?? null;
   const record: ReleaseRecord = { version: state.current, completedAt: now, note: `${note.trim()}${trimmed}`.trim(), qa: gate.qa, openIssues: qaOf(project).issues.filter((x) => x.status === "open").map((x) => x.id), firmwareVersion: firmware, design };
   return { current: state.current, status: "complete", history: [...state.history.filter((r) => r.version !== state.current), record].slice(-MAX_VERSIONS) };
 }
@@ -143,6 +145,6 @@ export function releaseSummary(project: LocalProject) {
 export const RELEASE_LOCKED_TOOLS = new Set([
   "record_brainstorm", "set_build_plan", "submit_circuit", "set_precise_mockup", "set_product_form", "set_housing_plan", "set_power_budget",
   "set_test_plan", "set_safety_review", "set_data_contract", "set_assembly_guide", "expand_assembly_step", "reset_project_stage",
-  "write_dev_spec", "set_design_finish", "propose_design_change", "set_qa_checklist"
+  "write_dev_spec", "set_design_finish", "propose_design_change", "set_qa_checklist", "set_firmware_notes"
 ]);
 export const releaseLockMessage = (version: number) => `이 프로젝트는 v${version}로 완성돼 있어서 설계를 바꿀 수 없어요. 고칠 것이 있으면 report_qa_issue로 문제를 적어 두고, 사람에게 대시보드에서 "v${version + 1} 시작"을 눌러 달라고 안내해 주세요. 그러면 v${version}의 기록을 보면서(get_version_context) 고칠 수 있어요.`;

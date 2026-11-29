@@ -1,0 +1,95 @@
+# 펌웨어 올리기 · 시리얼 창 · 쉬운 안내 (2차 개편 O4)
+
+> 기준: 2026-11-29. 이 환경에는 실물 보드가 없고 arduino-cli 내려받기가 막혀 있어서, 실물 업로드와 실제 컴파일은 확인하지 못했다. 확인한 것과 못 한 것을 아래에 나눠 적는다.
+
+## 사람에게 보이는 것
+
+작업대 → 파일 → **테스트**를 열면 맨 위에 "펌웨어 올리기" 화면이 있다.
+
+1. 화면이 스스로 길을 고르고 이유를 말한다 (`decideFlashPath`, `lib/firmware-shared.ts`).
+   - **이 화면에서**: 크롬·엣지 PC + 연결 앱 켜짐 + ESP32 계열 보드 + Arduino 펌웨어(.ino)가 있을 때.
+   - **Arduino IDE 길**: 휴대폰, 사파리·파이어폭스, 연결 앱 꺼짐, ESP32가 아닌 보드, 펌웨어 없음. 이유마다 쉬운 말과 "가장 먼저 할 것" 하나를 보여 준다. 연결 앱을 켜면 10초 안에 화면이 바뀐다.
+2. 단계마다 "지금 할 동작 하나 + 그러면 보이는 것 + 그림 자리"(`lib/firmware-steps.ts`). 케이블(충전 전용 함정), 꽂는 구멍, 포트 선택 창에서 고를 줄, 부트 버튼(보드별), 증상별 다음 행동. 그 단계의 버튼은 그 단계 안에 있다.
+3. ① 펌웨어 만들기 → 연결 앱이 컴파일. 실패하면 오류를 쉬운 말로(파일·줄, 할 일), 원래 글은 접어 둔다.
+4. ② 보드 연결하기 → 브라우저의 포트 선택 창. ③ 보드에 올리기 → esptool-js로 진행 막대.
+5. 다 올리면 **시리얼 창**이 저절로 열린다. 줄마다 펌웨어 설명의 뜻(정상 ✓ / 주의 △ / 고장 ⚠️ + 할 일)을 붙인다. 명령을 보낼 수 있다(예: `log 2`).
+6. 테스트 계획의 기대 줄(`expect.serial`)마다 "✓ 이 줄이 나왔어요 / … 아직 안 나왔어요". **통과는 자동이 아니다.** 사람이 "기대대로 돼요 / 달라요 / 모르겠어요"를 눌러야 근거(대조 결과 + 마지막 줄들)와 함께 테스트 결과로 남는다.
+7. 옆에 "이 펌웨어가 하는 일"(켜면 일어나는 일, 줄의 뜻, 정상, 고장 신호).
+8. 올린 버전과 시각이 프로젝트에 남는다(`LocalProject.firmware.flashes`). IDE 길에서는 "IDE로 올렸어요"로 남긴다.
+
+## 구조
+
+| 자리 | 파일 |
+|---|---|
+| 보드 표, 길 판단, 기대 줄 대조 (서버·브라우저 공용) | `apps/web/lib/firmware-shared.ts` |
+| 컴파일 우체통, 소스 고르기, 컴파일 오류 쉬운 말 (서버) | `apps/web/lib/firmware-flash.ts` |
+| 펌웨어 설명·올린 기록 타입과 검사 | `apps/web/lib/firmware-notes.ts` |
+| 쉬운 안내 단계·증상 | `apps/web/lib/firmware-steps.ts` |
+| 브라우저 올리기(esptool-js)·시리얼 읽기/쓰기 | `apps/web/lib/esp-flasher.ts` |
+| 화면 | `apps/web/app/firmware-flash.tsx`, `app/css/firmware.css` (테스트 탭 `plan-views.tsx`에 끼움) |
+| 에이전트 도구 | `apps/web/lib/tools/firmware-tools.ts`: `set_firmware_notes`, `record_firmware_flash` |
+| 연결 앱 쪽 컴파일(이식용 원본) | `docs/helper-compile/compile.mjs` |
+
+중심 파일에는 최소만 더했다: `project-types.ts`에 `firmware?` 한 줄, `mcp-tools.ts`에 도구 등록·안내·`get_project`의 `firmware` 요약 몇 줄. `next.config.ts`의 `Permissions-Policy`를 `serial=()` → `serial=(self)`로 바꿨다(안 바꾸면 Web Serial이 막힌다).
+
+## 컴파일 우체통 (서버 ↔ 연결 앱)
+
+서버는 컴파일하지 않고 AI도 부르지 않는다. 대화 우체통(`helper-relay.ts`)과 같은 방식이고, **메모리에만** 있다(서버 한 대 전제).
+
+```
+화면   POST /api/helper/compile            {projectId} → {jobId, version, board, files}
+연결 앱 POST /api/helper/compile/next       (20초 붙들기) → {job: {id, fqbn, core, coreUrl, chip, layout, sketchName, files[]}}
+연결 앱 POST /api/helper/compile/<id>       {status: ["…"]}  진행 글
+연결 앱 POST /api/helper/compile/<id>       {result: {ok, log, images: [{name, offset, base64}]}}
+화면   GET  /api/helper/compile/<id>?from=n  진행 글, 결과(쉬운 말 problems, 파일 크기·sha256)
+화면   GET  /api/helper/compile/<id>/binary  바이너리 — 한 번 주면 서버에서 지운다
+화면   POST /api/projects/<id>/firmware     {action:"flash", method, ok, version, sha256} 올린 기록
+```
+
+- 제한: 파일 5개, 파일당 4MB, 합 6MB(본문은 base64라 읽기 전에 Content-Length로 거른다), 일 10분, 끝난 결과 5분. 한 사람에 한 번에 하나.
+- 바이너리는 프로젝트에 저장하지 않는다. 올린 기록에는 앱 이미지의 sha256만 남는다.
+- 연결 앱은 대화 고리와 따로 컴파일 고리를 돈다(답을 만드는 중에도 컴파일할 수 있게).
+- ESP32 계열 배치: 부트로더 0x1000(ESP32) / 0x0(S3·C3), 파티션 0x8000, boot_app0 0xe000, 앱 0x10000.
+
+## 연결 앱(`1dyne/dalgrak-helper`)에 할 일
+
+이 세션은 연결 앱 저장소를 붙이지 못했다(저장소 추가 권한이 거절됨). 그래서 연결 앱 쪽은 **이식용 원본**을 `docs/helper-compile/compile.mjs`에 쓰고 `tests/helper-compile.test.ts`로 시험했다. 옮길 때:
+
+1. `compile.mjs`를 연결 앱에 넣고, 켜질 때 `compileLoop(api, deps)`를 대화 고리와 함께 돌린다.
+2. `deps`에 진짜를 넣는다: `run`(child_process.spawn), `download`(fetch → 파일), `extract`(tar/zip 풀기), `toolsDir`(예: `~/.dalgrak/tools`), `findBootApp0`(arduino-cli 데이터 폴더의 `packages/esp32/hardware/esp32/*/tools/partitions/boot_app0.bin`), `mkdtemp`, `writeFile`(폴더 만들기 포함), `readFile`, `listFiles`.
+3. `say`는 연결 앱 창에도 한 줄로 찍는다("펌웨어를 만들 도구(arduino-cli)가 없어서 처음 한 번 내려받고 있어요. 1~2분 걸려요.").
+4. 라이브러리(`#include <HX711.h>` 같은 것)는 자동 설치하지 않는다. 이름이 같은 다른 라이브러리를 잘못 설치할 수 있어서다. 지금은 화면이 "라이브러리가 없어요 → 달그락에게 알려 주세요"로 안내한다. 자동 설치를 하려면 펌웨어 설명에 라이브러리 이름·버전을 구조로 받는 것부터 정해야 한다.
+
+## 확인한 것 (이 환경, 2026-11-29)
+
+- `npx tsc --noEmit` 통과, `npx vitest run` 51개 파일·401개 통과(9개 건너뜀: Postgres 등 이 환경에 없는 것이 필요한 기존 테스트)(새 테스트: `firmware-flash`, `firmware-routes`, `helper-compile`).
+- 단위: 우체통 왕복·남의 일 못 가져감·한 번만 받기·크기/개수/주소/이름 제한, 컴파일 오류 쉬운 말, 기대 줄 대조(숫자·`<무엇>` 자리), 길 판단 5가지, 소스 고르기·버전 읽기, 펌웨어 설명 검사, 쉬운 안내의 모든 단계가 동작·보이는 것·그림 자리를 가짐.
+- 경로: 사만다 시드(ATOMS3 Lite)로 화면 → 서버 → 가짜 연결 앱 → 화면(바이너리 한 번) → 올린 기록, 413 거절, 도구 두 개.
+- 화면(Playwright, `tests/e2e/firmware-flash.e2e.mjs`): 가짜 시리얼 포트와 가짜 연결 앱으로 21가지 확인 — 연결 앱 꺼짐/사파리/휴대폰이면 IDE 길과 이유, 크롬이면 이 화면 길, 컴파일 오류 쉬운 말, 다시 만들기, 바이너리를 주소대로 올리기에 넘김, 시리얼 줄에 뜻 붙이기, 기대 줄 나옴/아직, 명령 보내기, 누르기 전에는 결과 없음, 누르면 근거와 함께 남음, 버전 기록.
+
+## 실물 확인 목록 (사람이 보드로 해야 함)
+
+아래는 이 환경에서 확인할 수 없었다. 하나씩 해 보고 결과를 적어 주세요.
+
+| # | 할 것 | 확인할 것 |
+|---|---|---|
+| 1 | 연결 앱에 `compile.mjs`를 넣고 arduino-cli 없는 컴퓨터(맥·윈도 각각)에서 ① 펌웨어 만들기 | 사람이 명령을 치지 않고 arduino-cli와 esp32 코어가 설치되는지, 걸린 시간, 안내 글 |
+| 2 | 내려받기 주소 `downloads.arduino.cc/arduino-cli/arduino-cli_latest_<OS>_<ARCH>` | 맥 ARM64·인텔, 윈도 64bit에서 파일 이름이 맞는지 (이 환경은 그 호스트가 막혀 확인 못 함) |
+| 3 | 사만다 펌웨어로 ATOMS3 Lite 컴파일 | FQBN `esp32:esp32:m5stack_atoms3:CDCOnBoot=cdc,PartitionScheme=default_8MB`가 받아지는지 (보드 id·옵션 이름은 boards.txt 기억에 기댄 값) |
+| 4 | XIAO ESP32S3, ESP32 DevKit V1도 같은 방식으로 | FQBN `esp32:esp32:XIAO_ESP32S3:CDCOnBoot=cdc`, `esp32:esp32:esp32` |
+| 5 | 크롬에서 ③ 보드에 올리기 (ATOMS3 Lite) | esptool-js가 붙는지, 옆면 버튼 2초 누르기가 필요한지, 진행 막대, 다 올린 뒤 새 펌웨어로 시작하는지(짧게 리셋 필요?) |
+| 6 | 같은 것을 ESP32 DevKit V1에서 | ‘연결 중…’에서 BOOT 버튼이 필요한지, 주소 0x1000 부트로더가 맞는지 |
+| 7 | boot_app0.bin을 뺀 경우와 넣은 경우 | 예전에 OTA를 쓴 보드에서 새 앱으로 부팅되는지 |
+| 8 | 올린 직후 시리얼 창 | 저절로 열리는지, 115200에서 줄이 나오는지, USB CDC 보드가 리셋 뒤 포트를 다시 잡아야 하는지 |
+| 9 | 시리얼 창에서 `log 2` 보내기 | 펌웨어가 줄 끝 `\n`을 받아들이는지(`\r\n`이 필요한 펌웨어가 있는지) |
+| 10 | 윈도에서 포트 선택 창 | 목록에 보이는 이름(CP210x, CH340, USB JTAG/serial debug unit)이 안내와 같은지 |
+| 11 | 충전 전용 케이블로 일부러 해 보기 | 화면의 ‘포트 선택 창이 비어 있어요’ 안내로 스스로 풀 수 있는지 |
+| 12 | 엣지 브라우저 | 크롬과 같이 되는지 |
+| 13 | 그림 자리 | 사진·그림을 찍어 넣기(지금은 "그림 자리: …" 글만 있음) |
+
+## 남은 일
+
+- 연결 앱 저장소에 컴파일 고리를 옮기고 같은 브랜치(`o4-web-flash`)로 올리기 — 권한을 받은 세션이 해야 한다.
+- 그림 자리의 실제 그림.
+- 서버를 여러 대로 늘리면 컴파일 우체통도 대화 우체통과 함께 Postgres/Redis로 옮긴다.
+- Arduino 이외 펌웨어(MicroPython `main.py`)는 이 화면에서 다루지 않는다. 피코·UNO·나노는 IDE 길로 간다.

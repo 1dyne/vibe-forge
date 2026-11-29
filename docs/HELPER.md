@@ -47,3 +47,7 @@ OpenAI의 ChatGPT 요금제 사용(Sign in with ChatGPT · plan usage)은 지금
 연결 앱 코드는 공개 저장소 [`1dyne/dalgrak-helper`](https://github.com/1dyne/dalgrak-helper)에 있습니다(MIT). 이 저장소에는 서버와 화면 쪽만 있습니다. 화면의 설치 안내 링크(`apps/web/app/helper-composer.tsx`의 `HELPER_REPO_URL`)가 그 주소를 가리킵니다.
 
 사용자가 실행하는 명령은 `npx github:1dyne/dalgrak-helper` 하나입니다.
+
+## 펌웨어 컴파일 (2차 개편 O4)
+
+연결 앱은 대화 말고도 펌웨어 컴파일을 맡습니다. 화면의 "펌웨어 만들기"가 `/api/helper/compile`로 오면, 연결 앱이 `/api/helper/compile/next`로 가져가 사용자 컴퓨터의 `arduino-cli`로 컴파일하고 결과 바이너리를 올립니다. 서버는 바이너리를 메모리에만 잠깐 두었다가 그 사람의 브라우저로 한 번 넘기고 지웁니다. arduino-cli와 보드 코어가 없으면 연결 앱이 한 줄로 알리고 직접 설치합니다. 자세한 흐름과 연결 앱에 옮길 코드는 [`FIRMWARE-FLASH.md`](FIRMWARE-FLASH.md)에 있습니다.

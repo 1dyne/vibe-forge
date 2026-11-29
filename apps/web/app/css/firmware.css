@@ -1,0 +1,42 @@
+/* 테스트 탭: 펌웨어 올리기 + 시리얼 창 (app/firmware-flash.tsx) */
+.fw-flash{margin:8px 0 18px;font-size:13px;container-type:inline-size}
+.fw-path{border-radius:12px;padding:10px 14px;margin:0 0 10px;border:1.5px solid #cfe3dc;background:#f1f8f5}
+.fw-path.ide{border-color:#ecdcb4;background:#fdf8ec}
+.fw-path ul{margin:6px 0;padding-left:18px}.fw-path p{margin:4px 0}
+.link-btn{border:0;background:none;padding:2px 0;color:#327b6d;text-decoration:underline;font-size:12px}
+.fw-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,.55fr);gap:14px;align-items:start}
+@container (max-width:720px){.fw-grid{grid-template-columns:1fr}.fw-notes{order:-1}}
+.fw-steps ol{list-style:none;padding:0;margin:6px 0}
+.fw-steps li{display:flex;gap:8px;padding:8px 0;border-bottom:1px solid #eef0ec}
+.fw-steps li.done .fw-do{color:#7c8a82;text-decoration:line-through}
+.fw-step-check{white-space:nowrap;padding-top:2px}
+.fw-do{margin:0;font-weight:600;line-height:1.6}.fw-see{margin:2px 0;color:#4f6a5f;line-height:1.6}.fw-see span{font-size:11px;background:#e3efeb;border-radius:4px;padding:1px 5px;margin-right:4px}
+.fw-picture{border:1.5px dashed #c9d3cf;border-radius:8px;padding:10px;margin:6px 0;color:#8a948f;font-size:12px;background:#fafbf9;min-height:44px}
+.fw-tip{margin:4px 0;font-size:12px;color:var(--warn)}
+.fw-actions{display:grid;gap:10px;margin:10px 0}
+.fw-action{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 2px}
+.fw-status{width:100%;margin:2px 0;padding-left:18px;color:#5d6b64;font-size:12px}
+.fw-ok{color:#2C7A70;font-weight:600;margin:0}
+.fw-problems{width:100%;border:1px solid #e7bcb6;background:#fae7e4;color:#8c3f3b;border-radius:8px;padding:8px 10px;margin:4px 0}
+.fw-problems ul{padding-left:18px;margin:4px 0}.fw-problems p{margin:2px 0}.fw-problems code{font-size:11px;word-break:break-all;color:#6d5a58}.fw-next{font-weight:600}
+.fw-problems pre{max-height:180px;overflow:auto;font-size:11px;white-space:pre-wrap}
+.fw-progress{position:relative;width:100%;height:22px;border-radius:6px;background:#eef1ef;overflow:hidden}
+.fw-progress i{position:absolute;inset:0 auto 0 0;background:var(--mint)}.fw-progress span{position:relative;font-size:12px;padding:0 8px;line-height:22px}
+.fw-ide-done input{margin-left:6px;padding:6px;border:1px solid var(--line);border-radius:6px;width:9em}
+.fw-notes{border:1px solid #dfe5e3;border-radius:12px;padding:10px 12px;background:#fbfaf6;font-size:12.5px}
+.fw-notes h4{margin:0 0 6px;display:flex;gap:6px;align-items:center}.fw-notes h5{margin:10px 0 4px;font-size:12px}
+.fw-notes ul,.fw-notes ol{padding-left:18px;margin:2px 0}.fw-line-notes li.fault,.fw-faults li{color:#8c3f3b}.fw-line-notes li.warning{color:var(--warn)}
+.fw-notes code,.fw-expect code{font-size:11.5px;background:#eef1ef;border-radius:4px;padding:1px 4px}
+.fw-serial{border:1px solid #d5dcd9;border-radius:12px;margin:12px 0;overflow:hidden}
+.fw-serial header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;background:#f3f6f4;border-bottom:1px solid #e3e8e5}
+.fw-serial header h4{margin:0 auto 0 0}.fw-serial header button{font-size:12px;padding:4px 9px}.fw-serial>p{margin:8px 10px}
+.fw-lines{list-style:none;margin:0;padding:6px 10px;max-height:260px;overflow:auto;background:#1f2421;color:#dfe8e3;font-size:12px}
+.fw-lines li{padding:1px 0;display:flex;gap:10px;flex-wrap:wrap}.fw-lines code{color:inherit;background:none;font-size:12px}
+.fw-lines small{color:#9fd1c3}.fw-lines li.fault small{color:#ffb3a8}.fw-lines li.warning small{color:#f3d38c}
+.fw-expect{border:1px solid #dfe5e3;border-radius:12px;padding:10px 12px;margin:8px 0;background:#fff}
+.fw-expect header{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.fw-expect ul{list-style:none;padding:0;margin:6px 0}.fw-expect li{padding:2px 0}.fw-expect li.seen{color:#2C7A70}.fw-expect li.waiting{color:#8a948f}
+.fw-confirm-hint{font-size:12px;color:var(--warn);margin:6px 0 0}.fw-sent{color:#2C7A70;margin:6px 0 0}
+.fw-symptoms ol{padding-left:18px}
+.fw-steps .fw-problems li,.fw-steps .fw-status li{display:list-item;border:0;padding:2px 0}.fw-steps .fw-problems ul{list-style:disc}
+.fw-send{display:flex;gap:6px;padding:6px 10px;border-bottom:1px solid #e3e8e5}.fw-send input{flex:1;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font-family:ui-monospace,monospace;font-size:12px}.fw-send button{font-size:12px;padding:4px 10px}
