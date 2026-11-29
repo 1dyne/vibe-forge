@@ -116,6 +116,40 @@
 - `get_project`에 `qa`, `release`, `assemblyPlanCheck`가 더해졌다.
 - 사만다 시드의 조립 단계에는 `actions`와 `requires`가 들어 있다(예제 겸 시험 자료).
 
+## 5-2. 빌드 결과 (2026-11-29 기준, 통합 브랜치 `ccr-505013f6-thg4vf`)
+
+| | 일 | 상태 | 어디 |
+|---|---|---|---|
+| F1 | 검사기 공통 계약 | 완료 | 각 검사기 저장소 `CONTRACT.md` |
+| F2 | QA·완성·버전·조립 구조 데이터 (서버) | 완료 | §5-1 |
+| O1 | 모듈 배선 검사기 | 완료 | `1dyne/module-wiring-lint` `v0` @116d3dd (규칙 44개) |
+| O2 | 3D 프린트 설계 규칙 검사기 | 완료 | `1dyne/print-rule-check` `v0` @8abf607 (규칙 32개) |
+| O3 | 공차 계산 도구 | 완료 | `1dyne/tolerance-stack` `v0` @6bd78d1 |
+| O4 | 웹 펌웨어 업로드·시리얼 창·쉬운 안내 | 합침 | `docs/FIRMWARE-FLASH.md`, `apps/web/app/firmware-flash.tsx` |
+| O5 | 작업대를 도면 수준으로 | 합침 | `docs/bench-stills/`, `apps/web/lib/bench/{focus,labels,label-layout,section,solder-model}.ts` |
+| O6 | QA·문제·완성·v2 화면 | 합침 | `docs/qa-ui-stills/`, `apps/web/app/{qa-view,issue-dialog,release-bar,assembly-check}.tsx` |
+| O7 | 검사기 3종을 달그락에 붙이기 | 합침 | `packages/{wiring-lint,print-check,tolerance}`, `apps/web/lib/checkers/`, `docs/checker-ui-stills/` |
+
+통합 뒤 확인: `npx tsc --noEmit` 오류 0, `npx vitest run` 461 통과·9 건너뜀, `npm run build` 통과, 펌웨어 화면 흐름(`tests/e2e/firmware-flash.e2e.mjs`, 가짜 시리얼·가짜 연결 앱) 통과.
+
+검사기는 `packages/` 아래에 소스로 들여와 있다(손으로 고치지 않는다). 다시 가져올 때는 `scripts/sync-checkers.mjs`. 출처를 확인하지 못한 기준(`assumption: true`)에서 나온 "막힘"은 달그락에서 "확인 필요"로 낮춘다(`apps/web/lib/checkers/severity.ts`).
+
+### 사람이 해야 남은 일
+
+1. **네트워크 허용**: 클라우드 환경이 설계 가이드·데이터시트 사이트와 `downloads.arduino.cc`를 막고 있다. 그래서 프린트 규칙 24개, 공차 프리셋 전부, 배선 규칙 5개, 납땜 열 모델의 수치가 "가정"으로 남아 있다. 허용한 뒤 검사기 세션들에게 출처 확인만 다시 시킨다.
+2. **연결 앱(`1dyne/dalgrak-helper`)에 컴파일 코드 옮기기**: 이식용 원본은 `docs/helper-compile/compile.mjs`. 옮기기 전에는 "이 화면에서 올리기"가 실제로 동작하지 않는다. 옮길 때 `arduino-cli` 내려받기의 체크섬 검증을 더한다.
+3. **실물 확인**: 실제 컴파일·업로드는 한 번도 돌리지 못했다. `docs/FIRMWARE-FLASH.md`의 실물 확인 목록 13개.
+4. **사만다 v2 후보**(검사기와 QA가 찾은 것, 모두 실물 확인 전): HX711 접지가 GPIO G7에 연결됨(무게 흔들림과 관련 가능), 로드셀 힘이 지나는 길의 PLA 받침을 나사로 조임(서서히 눌림), 손으로 붙이는 받침대의 위치 오차, 앱이 0.1g 자리를 그대로 그림, 셈↔사만다 이동.
+5. **검사기 공개**: 세 저장소 모두 `v0` 브랜치에 있고 `main`에는 씨앗 커밋만 있다. 훑어본 뒤 합친다.
+6. **정할 것**: 마스코트 말풍선과 키트 FAQ 일부의 반말을 해요체로 바꿀지.
+
+### 알려진 빈 곳
+
+- 계정 화면 "만드는 곳"에서 프린터 값(노즐·층 높이·출력 오차)을 사람이 직접 고치는 칸이 없다. 달그락이 도구로 채운다.
+- tolerance-stack의 `skipped`에는 `needs`가 없어, 공차의 "무엇을 알려 주면 확인하는지" 묶음은 문구로 짐작한다.
+- 달그락이 만든 상자 STL에는 메시 검사를 하지 않는다. 사람이 실제 STL을 올리는 자리가 생기면 켠다.
+- 휴대폰 실제 성능(작업대 프레임), 다크 모드, 사파리·파이어폭스, Docker 이미지 빌드는 확인하지 않았다.
+
 ## 6. 참고 자료
 
 ### 사만다 (`1dyne/sam-stock-audit-mate`)
@@ -165,7 +199,7 @@
 - 수익 모델, 베타 첫 사용자, 마을에서 공유하는 단위는 정하지 않았다.
 - 이 세션의 클라우드 환경에서 `x.com`, `robotips.app`은 막혀 있다. Arduino 컴파일 도구 내려받기가 되는지는 확인하지 않았다 (O4에서 필요하면 환경 설정을 바꿔야 한다).
 
-## 9. 이미 한 일
+## 9. 먼저 한 일 (밋업 정리)
 
 - 밋업 시연 코드를 모두 걷어냈다: `/meetup`, `/find/prep`, `/find/sam`, `/find/idea`, 시연 프로젝트의 설계 잠금·현장 아이디어·완성 편지. 시연 프로젝트는 이제 보통 프로젝트처럼 열린다.
 - 남긴 것: 사만다 시드(`apps/web/lib/bench/sam-seed.json`)와 연습 키트 `/find/practice/sam-scale`. 조립 정확도의 기준 자료와 검사기 예제로 쓴다.
