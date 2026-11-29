@@ -1,0 +1,174 @@
+import { checkWiring, RULES, type FirmwarePin, type FirmwareUse, type Net, type Part, type Pin, type PinRole, type WiringInput } from "@dalgeurak/wiring-lint";
+import type { BuildBlueprint, PinAssignment, RuleCheck } from "../project-types";
+import { findCard, type CardPin, type PartCard } from "../parts/catalog";
+import { evaluateRules } from "../parts/rules";
+import { report } from "./severity";
+import type { CheckerReport, DesignFinding } from "./types";
+import { CHECKER_VERSION } from "./version";
+
+// 회로(build.blueprint)와 부품 카드 → module-wiring-lint 입력.
+// 바탕은 검사기 저장소의 참고 어댑터(test/vibe-forge-adapter.ts)다. 카드에 없는 값은 넣지 않는다:
+// 모르는 값은 검사기가 skipped로 돌려준다.
+
+const FAMILY: Record<string, NonNullable<Part["board"]>["family"]> = {
+  "esp32-devkit-v1": "esp32", "xiao-esp32s3-sense": "esp32-s3", "m5stack-atoms3-lite": "esp32-s3",
+  "arduino-uno-r3": "avr", "arduino-nano": "avr", "raspberry-pi-pico": "rp2040"
+};
+
+// 카드가 "signal"·"passive"로만 적은 핀의 방향. 근거는 각 카드의 warnings 글(예: HX711 "DT·SCK 신호 전압은 VCC를 따라가요").
+const KNOWN: Record<string, Record<string, PinRole[]>> = {
+  "hx711-module": { DT: ["digital-out"], SCK: ["digital-in"], "E+": ["bridge-exc+"], "E-": ["bridge-exc-"], "A+": ["bridge-sig+"], "A-": ["bridge-sig-"], "B+": ["bridge-sig+"], "B-": ["bridge-sig-"] },
+  "loadcell-bar-5kg": { RED: ["bridge-exc+"], BLK: ["bridge-exc-"], WHT: ["bridge-sig-"], GRN: ["bridge-sig+"] },
+  "hc-sr04": { Trig: ["digital-in"], Echo: ["digital-out"] },
+  "led-5mm": { A: ["anode"], C: ["cathode"] }
+};
+// 연결하지 않으면 동작하지 않는 핀 (카드 warnings: "B−·B+는 두 번째 로드셀용이에요. 하나만 쓰면 비워 둬요")
+const REQUIRED: Record<string, string[]> = { "hx711-module": ["VCC", "GND", "DT", "SCK", "E+", "E-", "A+", "A-"], "loadcell-bar-5kg": ["RED", "BLK", "WHT", "GRN"] };
+
+function pinFromCard(card: PartCard, p: CardPin, isBoard: boolean): Pin {
+  const known = KNOWN[card.id]?.[p.name];
+  const roles: PinRole[] = [];
+  let voltage: number | undefined;
+  if (known) roles.push(...known);
+  else for (const r of p.roles) {
+    if (r === "power_in") roles.push("power-in");
+    else if (r === "power_5v") { if (isBoard) { roles.push("power-out"); voltage = 5; } else roles.push("power-in"); }
+    else if (r === "power_3v3") { if (isBoard) { roles.push("power-out"); voltage = 3.3; } else roles.push("power-in"); }
+    else if (r === "ground") roles.push("ground");
+    else if (r === "gpio") roles.push("gpio");
+    else if (r === "analog") roles.push(isBoard ? "adc" : "analog-out");
+    else if (r === "pwm") roles.push(isBoard ? "pwm" : "pwm-in");
+    else if (r === "i2c_sda") roles.push("i2c-sda");
+    else if (r === "i2c_scl") roles.push("i2c-scl");
+    else if (r === "passive") roles.push("passive");
+    // spi·uart·signal: 카드에 방향이 없어서 역할을 붙이지 않는다
+  }
+  const pin: Pin = { name: p.name, roles };
+  if (voltage != null) pin.voltage = voltage;
+  if (p.internal) pin.internal = true;
+  if (isBoard && card.board) {
+    if (roles.includes("gpio") && card.board.ioAbsoluteMaxMa != null) pin.maxCurrentMa = card.board.ioAbsoluteMaxMa;
+    if (voltage === 3.3 && card.board.rail3v3MaxMa != null) pin.maxCurrentMa = card.board.rail3v3MaxMa;
+    if (voltage === 5 && card.board.rail5vMaxMa != null) pin.maxCurrentMa = card.board.rail5vMaxMa;
+  }
+  if (REQUIRED[card.id]?.includes(p.name)) pin.required = true;
+  return pin;
+}
+
+function kindOf(card: PartCard): Part["kind"] {
+  if (card.type === "board") return "board";
+  if (card.needsSeriesResistor) return "led";
+  if (card.id === "resistor") return "resistor";
+  if (card.id === "drv8833-driver") return "motor-driver";
+  if (card.isMotor) return "motor";
+  if (card.id === "hx711-module") return "load-cell-amp";
+  if (card.id === "loadcell-bar-5kg") return "load-cell";
+  if (/18650|lipo/.test(card.id)) return "battery";
+  if (card.id === "tp4056-protected") return "charger";
+  if (card.type === "display") return "display";
+  if (card.type === "sensor") return "sensor";
+  if (card.type === "input") return card.id.includes("switch") ? "switch" : "module";
+  if (card.type === "audio" && card.id.includes("buzzer")) return "buzzer";
+  return "module";
+}
+
+export function cardToPart(card: PartCard, ref: string, valueOrModel = ""): Part {
+  const isBoard = card.type === "board";
+  const kind = kindOf(card);
+  const part: Part = { ref, kind, model: card.model, pins: card.pins.map((p) => pinFromCard(card, p, isBoard)), notes: [`vibe-forge part card ${card.id}`] };
+  if (card.voltageMin != null || card.voltageMax != null) part.supplyRange = { ...(card.voltageMin != null ? { min: card.voltageMin } : {}), ...(card.voltageMax != null ? { max: card.voltageMax } : {}) };
+  if (card.logicVoltage != null) part.logicVolts = card.logicVoltage;
+  if (card.id === "hx711-module") part.logicFollowsSupply = true;
+  if (isBoard) {
+    if (card.board?.ioTolerates5V != null) part.fiveVoltTolerant = card.board.ioTolerates5V;
+    const family = FAMILY[card.id];
+    part.board = { ...(family ? { family } : {}), ...(family?.startsWith("esp32") ? { anyPinMux: true } : family === "avr" ? { anyPinMux: false } : {}) };
+  }
+  if (card.typicalCurrentMa != null || card.maxCurrentMa != null) part.current = { ...(card.typicalCurrentMa != null ? { typicalMa: card.typicalCurrentMa } : {}), ...(card.maxCurrentMa != null ? { maxMa: card.maxCurrentMa } : {}) };
+  if (card.i2cAddresses.length) part.i2c = { addresses: card.i2cAddresses };
+  if (card.isMotor && card.interface.includes("PWM") && kind === "motor") { part.hasDriver = true; part.flybackBuiltIn = true; }
+  if (kind === "resistor") {
+    const m = valueOrModel.match(/(\d+(?:\.\d+)?)\s*(k|K|M)?\s*(Ω|ohm|옴)/);
+    if (m) part.resistor = { ohms: Number(m[1]) * (m[2] ? (m[2] === "M" ? 1e6 : 1e3) : 1) };
+  }
+  return part;
+}
+
+const FW: Record<PinAssignment["role"], FirmwareUse> = { digital_output: "digital-out", digital_input: "digital-in", analog_input: "adc", pwm_output: "pwm", servo: "pwm" };
+
+export function wiringInput(blueprint: BuildBlueprint): { input: WiringInput; notBuilt: string[] } {
+  const notBuilt: string[] = [];
+  const parts: Part[] = [];
+  const used = (ref: string) => [...new Set(blueprint.nets.flatMap((n) => n.members).filter((m) => m.split(".")[0] === ref).map((m) => m.split(".").slice(1).join(".")))];
+  for (const c of blueprint.components) {
+    const card = findCard(c.catalogId);
+    if (card?.pins.length) { parts.push(cardToPart(card, c.ref, c.valueOrModel)); continue; }
+    // 카드가 없거나 핀이 없는 부품: 회로에 적힌 핀만 역할 없이 넣는다(없는 핀이라고 잘못 막지 않게). 전압·전류 검사는 skipped로 나온다.
+    parts.push({ ref: c.ref, kind: card ? kindOf(card) : "other", model: card?.model ?? c.valueOrModel, pins: used(c.ref).map((name) => ({ name, roles: [] })) });
+    notBuilt.push(`${c.ref}(${card?.model ?? c.valueOrModel}): ${card ? "부품 카드에 핀 배치가 없어서" : "부품 카드가 없어서"} 핀 역할 없이 넣었어요. 이 부품의 전압·방향 검사는 하지 못해요.`);
+  }
+  const board = parts.find((p) => p.kind === "board");
+  const firmware: FirmwarePin[] = [];
+  for (const a of blueprint.firmware.pinAssignments) {
+    if (!board) { notBuilt.push("보드가 없어 펌웨어 핀 대조를 하지 못했어요."); break; }
+    // 펌웨어 생성기(build-pipeline.ts)는 analog_input을 A<n>으로 쓴다 (Arduino analogRead(n) = An)
+    const names = [...(a.role === "analog_input" ? [`A${a.pin}`] : []), `G${a.pin}`, `GPIO${a.pin}`, `D${a.pin}`, `GP${a.pin}`, `${a.pin}`, `IO${a.pin}`];
+    const pinName = names.map((n) => board.pins.find((p) => p.name === n)?.name).find(Boolean) ?? `G${a.pin}`;
+    firmware.push({ pin: `${board.ref}.${pinName}`, use: FW[a.role], label: a.symbol });
+  }
+  const nets: Net[] = blueprint.nets.map((n) => ({ name: n.name, kind: n.kind, members: n.members }));
+  // 전원의 종류·최대 전류는 회로에 없다(전원 계산 power가 따로 있다). 전압만 넣는다.
+  return { input: { schema: "module-wiring-lint/1", parts, nets, firmware, supply: { kind: "usb", voltage: blueprint.supplyVoltage } }, notBuilt };
+}
+
+export function wiringReport(blueprint: BuildBlueprint): CheckerReport {
+  const { input, notBuilt } = wiringInput(blueprint);
+  return report("wiring", CHECKER_VERSION.wiring, RULES, [{ result: checkWiring(input, { locale: "ko" }) }], notBuilt);
+}
+
+// ───────────── 기존 규칙(lib/parts/rules.ts)과 합치기 ─────────────
+
+/** 기존 규칙 id → 같은 것을 보는 배선 검사기 규칙 (검사기 저장소 test/vibe-forge-parity.test.ts의 대응표) */
+export const PARITY: Record<string, string[]> = {
+  PIN_UNKNOWN: ["unknown-pin"],
+  GND_MISSING: ["no-common-ground", "power-without-ground"],
+  SUPPLY_OVER: ["supply-voltage-range"],
+  SUPPLY_UNDER: ["supply-voltage-range"],
+  LOGIC_LEVEL: ["logic-level-mismatch", "logic-high-too-low"],
+  PIN_ROLE: ["adc-pin-capability", "pwm-pin-capability", "peripheral-pin-capability", "output-on-power-net"],
+  PIN_DUPLICATE: ["pin-multiple-nets"],
+  MOTOR_ON_BOARD_POWER: ["motor-on-board-rail"],
+  CURRENT_BUDGET: ["rail-overcurrent"],
+  I2C_ADDRESS: ["i2c-address-conflict"],
+  LED_RESISTOR: ["led-no-series-resistor"]
+};
+
+const refsOf = (affected: string[]) => new Set(affected.map((a) => a.split(".")[0]));
+
+/** 배선 검사기 결과 가운데 기존 규칙이 이미 같은 부품에 대해 말한 것 */
+export function duplicateOfOld(f: DesignFinding, old: Array<{ ruleId: string; affectedRefs: string[] }>): boolean {
+  const refs = refsOf(f.affected);
+  return old.some((o) => (PARITY[o.ruleId] ?? []).includes(f.ruleId) && o.affectedRefs.some((r) => refs.has(r)));
+}
+
+export const toRuleCheck = (f: DesignFinding): RuleCheck => ({
+  id: `wiring:${f.ruleId}`,
+  verdict: f.severity === "blocked" ? "fail" : f.severity === "warning" ? "unknown" : "pass",
+  severity: f.severity,
+  message: f.message,
+  affectedRefs: [...refsOf(f.affected)],
+  evidence: f.evidence,
+  ...(f.fix ? { fix: f.fix } : {}),
+  ...(f.assumption ? { assumption: true } : {})
+});
+
+/**
+ * submit_circuit의 규칙 검사: 기존 규칙(evaluateRules)은 그대로 두고(막던 것은 계속 막는다),
+ * 배선 검사기에서 기존 규칙과 겹치지 않는 것만 더한다. 같은 문제는 한 번만 보인다.
+ */
+export function circuitRuleChecks(blueprint: BuildBlueprint): RuleCheck[] {
+  const old = evaluateRules(blueprint.components, blueprint.nets, blueprint.supplyVoltage);
+  const oldChecks: RuleCheck[] = old.map((f) => ({ id: f.ruleId, verdict: f.severity === "blocked" ? "fail" : f.severity === "warning" ? "unknown" : "pass", message: f.message, severity: f.severity, affectedRefs: f.affectedRefs, evidence: f.evidence }));
+  const added = wiringReport(blueprint).findings.filter((f) => !duplicateOfOld(f, old)).map(toRuleCheck);
+  return [...oldChecks, ...added];
+}
