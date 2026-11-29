@@ -177,7 +177,9 @@ describe("완성과 버전 (사만다 시드)", () => {
     expect(slot.content[0].text).toContain("양면테이프");
     const tape = await tool("set_assembly_guide", { projectId: id, guide: withLast([{ kind: "dry_fit", target: "ped", onto: "body", tools: [], consumables: [] }, { kind: "join", target: "ped", onto: "body", method: "tape", tools: [], consumables: ["양면테이프"] }]) });
     expect(tape.isError, tape.content[0].text).toBeFalsy();
-    expect(tape.content[0].text).toContain("소모품: 양면테이프");
-    expect(tape.structuredContent!.assemblyPlanCheck.materials.consumables).toEqual(["양면테이프"]);
+    expect(tape.content[0].text).toMatch(/소모품: .*양면테이프/);
+    expect(tape.structuredContent!.assemblyPlanCheck.materials.consumables).toContain("양면테이프");
+    // 사람이 가지고 있다고 답하지 않은 도구는 알려 준다 (시드의 준비물에는 드라이버가 없다)
+    expect(tape.content[0].text).toContain("십자드라이버");
   });
 });

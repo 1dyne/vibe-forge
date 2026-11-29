@@ -134,6 +134,8 @@ export function checkAssemblyPlan(guide: { parts: Array<{ ref: string }>; steps:
   // 하우징 계획에 있는 고정이 가이드에서 빠졌는가
   for (const r of regions) for (const j of r.join) {
     if (j.to === "internal") continue;
+    // 하우징 계획의 조립 순서에 든 부위는 하우징 쪽 순서(부위마다의 쉬운 순서)에서 고정한다
+    if (context.housing?.assemblyOrder?.includes(r.id)) continue;
     if (!done.has(`${pair(r.id, j.to)}|${j.method}`) && ![...done].some((d) => d.startsWith(`${pair(r.id, j.to)}|`)))
       add("housing-join-not-in-steps", "warning", null, [r.id, j.to], `하우징 계획에는 "${r.name}"을(를) "${j.to}"에 ${label(j.method)}(으)로 고정한다고 돼 있는데, 조립 단계 어디에도 그 동작이 없어요.`, `${r.id} → ${j.to}: ${j.method}`);
   }

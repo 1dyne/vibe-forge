@@ -114,7 +114,7 @@
 - 완성은 대장간 단계에서, QA가 켜져 있으면 모든 항목에 답한 뒤에만 된다. 완성하면 설계가 `release.history[].design`에 얼려지고, 설계를 바꾸는 도구(`RELEASE_LOCKED_TOOLS`)가 거절된다. 사람이 다음 버전을 시작하면 풀리고 QA 결과가 비워진다.
 - 조립 단계에 `actions`가 있으면 저장할 때 하우징 계획의 고정 방법, 덮은 뒤의 작업, 놓일 자리, 선행 단계를 검사해 틀리면 거절한다. 없으면 건너뛰고 그렇다고 알린다. 결과는 `get_project`의 `assemblyPlanCheck`.
 - `get_project`에 `qa`, `release`, `assemblyPlanCheck`가 더해졌다.
-- 사만다 시드에는 아직 `actions`가 없다. 시드에 넣는 것은 남은 일이다.
+- 사만다 시드의 조립 단계에는 `actions`와 `requires`가 들어 있다(예제 겸 시험 자료).
 
 ## 6. 참고 자료
 

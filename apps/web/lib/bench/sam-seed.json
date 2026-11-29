@@ -885,6 +885,25 @@
                   "expected": "소리가 나지 않는다 (로드셀 저항 약 1kΩ)",
                   "ifNot": "소리가 나면 납이 이웃 구멍과 붙은 거예요. 인두로 쓸어 떼요."
                 }
+              ],
+              "actions": [
+                {
+                  "kind": "place",
+                  "target": "HX1",
+                  "onto": "base",
+                  "tools": [],
+                  "consumables": []
+                },
+                {
+                  "kind": "solder",
+                  "target": "HX1",
+                  "tools": [
+                    "인두"
+                  ],
+                  "consumables": [
+                    "실납"
+                  ]
+                }
               ]
             },
             {
@@ -913,6 +932,22 @@
                   "expected": "직각",
                   "ifNot": "핀 하나만 다시 녹인 채로 헤더를 눌러 세우고, 나머지를 다시 납땜해요."
                 }
+              ],
+              "actions": [
+                {
+                  "kind": "solder",
+                  "target": "HX1",
+                  "tools": [
+                    "인두"
+                  ],
+                  "consumables": [
+                    "실납",
+                    "4핀 헤더"
+                  ]
+                }
+              ],
+              "requires": [
+                1
               ]
             },
             {
@@ -939,7 +974,24 @@
                   "ifNot": "선을 기둥 쪽으로 돌려 정리하고, 버튼을 한 번 눌러 영점을 다시 맞춰요."
                 }
               ],
-              "prepared": true
+              "prepared": true,
+              "actions": [
+                {
+                  "kind": "join",
+                  "target": "LC1",
+                  "onto": "body",
+                  "method": "screw",
+                  "tools": [
+                    "십자드라이버"
+                  ],
+                  "consumables": [
+                    "M5×16 나사 2개"
+                  ]
+                }
+              ],
+              "requires": [
+                1
+              ]
             },
             {
               "title": "ATOMS3 Lite를 헤더에 꽂기",
@@ -992,6 +1044,19 @@
                 "다시 바로 들어요. **버튼(넓은 면)이 위**, USB 구멍이 내 쪽이에요.",
                 "**VCC 핀이 3V3 구멍**에 오게 맞추고, 흰 부품을 갈퀴 위에 끝까지 눌러요.",
                 "USB 구멍 쪽으로 **구멍 한 칸이 남으면** 맞아요. 초록 부품은 흰 부품의 오른쪽으로 뻗어요."
+              ],
+              "actions": [
+                {
+                  "kind": "place",
+                  "target": "U1",
+                  "onto": "HX1",
+                  "method": "header",
+                  "tools": [],
+                  "consumables": []
+                }
+              ],
+              "requires": [
+                2
               ]
             },
             {
@@ -1031,6 +1096,17 @@
                 "**파랑이나 청록**이면 성공이에요.",
                 "**빨강**이면 케이블을 빼고, 흰 부품을 뺐다가 다시 꽂아요.",
                 "확인했으면 케이블을 빼요."
+              ],
+              "actions": [
+                {
+                  "kind": "measure",
+                  "target": "U1",
+                  "tools": [],
+                  "consumables": []
+                }
+              ],
+              "requires": [
+                4
               ]
             },
             {
@@ -1066,6 +1142,28 @@
                 "흰 부품의 **USB 구멍을 U자 홈에** 맞춰요.",
                 "초록 부품은 흰 부품의 **오른쪽**에 눕혀요.",
                 "선 4가닥은 작은 기둥 사이로 돌려요. 은색 막대 밑에 끼면 안 돼요."
+              ],
+              "actions": [
+                {
+                  "kind": "place",
+                  "target": "U1",
+                  "onto": "body",
+                  "method": "rest",
+                  "tools": [],
+                  "consumables": []
+                },
+                {
+                  "kind": "place",
+                  "target": "HX1",
+                  "onto": "body",
+                  "method": "rest",
+                  "tools": [],
+                  "consumables": []
+                }
+              ],
+              "requires": [
+                3,
+                5
               ]
             }
           ]
