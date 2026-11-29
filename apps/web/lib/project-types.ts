@@ -100,6 +100,10 @@ export type LocalProject = {
   designFinish?: import("./tools/finish-labels").DesignFinish;
   // 제작 후 수정: 승인된 설계에 대한 수정안과 그 영향. revision.ts
   revision?: import("./revision").RevisionState;
+  // 제작 후 QA 체크리스트와 문제 기록. qa.ts
+  qa?: import("./qa").QaState;
+  // 완성과 버전(v1 얼리기, v2 시작). release.ts
+  release?: import("./release").ReleaseState;
   // 회로 검증 사다리의 진행과 사람이 준 값. verify-ladder.ts
   verify?: import("./verify-ladder").VerifyState;
   // 파일마다의 표시(초안·최종·대체됨, 만든 달그락). file-tree.ts
@@ -231,7 +235,11 @@ export type AssemblyStep = { title: string; action: string; place: string[]; wir
   /** 미리 해 둔 단계 (예: 납땜을 끝내서 가져온 부품). 작업대에서 화면을 따라 하지 않고 바로 완료로 넘길 수 있다 */
   prepared?: boolean;
   /** 처음인 사람을 위한 아주 쉬운 순서. 한 줄에 동작 하나, 작업대에서 체크하며 따라 한다 */
-  easy?: string[] };
+  easy?: string[];
+  /** 구조화된 동작: 무엇을·어디에·어떤 방법으로·어떤 도구로. 서버가 하우징 계획과 준비물에 대조한다 (assembly-plan.ts) */
+  actions?: import("./assembly-plan").AssemblyAction[];
+  /** 먼저 끝나 있어야 하는 단계 번호(1부터) */
+  requires?: number[] };
 export type AssemblyGuide = {
   stage: string;
   base: { name: string; kind: "breadboard" | "board" | "stack" | "perfboard"; width: number; height: number };

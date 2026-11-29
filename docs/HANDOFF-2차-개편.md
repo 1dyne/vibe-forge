@@ -99,6 +99,23 @@
 - 사만다 저울을 예제 겸 시험 자료로 넣는다.
 - 쓸 만한 기존 오픈소스가 없어서 직접 만든다 (2026-11-29 조사: 모듈 배선 전용 검사기, 파이썬·JS에서 쓸 3D 프린트 규칙 검사기, 성숙한 공차 라이브러리 모두 찾지 못함).
 
+## 5-1. 데이터 모델 (F2, 서버 쪽 완료)
+
+화면 없이 서버와 도구만 들어가 있다. 화면(O6·O8)은 아래를 그대로 쓴다.
+
+| 무엇 | 계산 | 달그락 도구 | 사람 쪽 API |
+|---|---|---|---|
+| 제작 후 QA | `lib/qa.ts` | `get_qa`, `set_qa_checklist`, `record_qa_result`, `report_qa_issue`, `resolve_qa_issue` (`lib/tools/qa-tools.ts`) | `POST /api/projects/<id>/qa` — action: `toggle`, `add_item`, `remove_item`, `result`, `issue`, `resolve` |
+| 완성과 버전 | `lib/release.ts` | `get_version_context` (`lib/tools/release-tools.ts`) | `POST /api/projects/<id>/release` — action: `complete`, `next_version`, `reopen`. `GET …/release?version=1`은 얼린 설계 |
+| 조립의 구조화된 동작 | `lib/assembly-plan.ts` | `set_assembly_guide`의 단계마다 `actions`, `requires` (선택) | — |
+
+- QA는 사람이 켠다. 켜면 서버가 프로젝트 내용에서 기본 항목(`base:…`)을 만들고, 달그락이 더하고, 사람도 더한다(`mine:…`). 범위가 있는 항목은 값으로 서버가 판정한다. 실패하면 문제가 자동으로 열린다.
+- 문제(`QaIssue`)는 종류·심각도·맡을 달그락·발견한 버전을 가진다. 다음 버전의 할 일이다.
+- 완성은 대장간 단계에서, QA가 켜져 있으면 모든 항목에 답한 뒤에만 된다. 완성하면 설계가 `release.history[].design`에 얼려지고, 설계를 바꾸는 도구(`RELEASE_LOCKED_TOOLS`)가 거절된다. 사람이 다음 버전을 시작하면 풀리고 QA 결과가 비워진다.
+- 조립 단계에 `actions`가 있으면 저장할 때 하우징 계획의 고정 방법, 덮은 뒤의 작업, 놓일 자리, 선행 단계를 검사해 틀리면 거절한다. 없으면 건너뛰고 그렇다고 알린다. 결과는 `get_project`의 `assemblyPlanCheck`.
+- `get_project`에 `qa`, `release`, `assemblyPlanCheck`가 더해졌다.
+- 사만다 시드에는 아직 `actions`가 없다. 시드에 넣는 것은 남은 일이다.
+
 ## 6. 참고 자료
 
 ### 사만다 (`1dyne/sam-stock-audit-mate`)

@@ -46,6 +46,11 @@ import { tools as placeTools, GUIDE_SECTION as PLACE_GUIDE } from "./tools/place
 import { tools as learnTools, GUIDE_SECTION as LEARN_GUIDE } from "./tools/learn-tools";
 import { tools as revisionTools, GUIDE_SECTION as REVISION_GUIDE } from "./tools/revision-tools";
 import { tools as verifyTools, GUIDE_SECTION as VERIFY_GUIDE } from "./tools/verify-tools";
+import { tools as qaTools, GUIDE_SECTION as QA_GUIDE } from "./tools/qa-tools";
+import { tools as releaseTools, GUIDE_SECTION as RELEASE_GUIDE } from "./tools/release-tools";
+import { planCheckOf, checkAssemblyPlan } from "./assembly-plan";
+import { qaOf, qaProgress } from "./qa";
+import { RELEASE_LOCKED_TOOLS, isComplete, releaseLockMessage, releaseOf, releaseSummary } from "./release";
 import { pendingProposals, proposalSummary, revisionOf } from "./revision";
 import { buildLadder, ladderBrief, verifyOf } from "./verify-ladder";
 import { cleanExtras, extrasText } from "./checklist";
@@ -425,6 +430,9 @@ function summarize(project: LocalProject, context: ToolContext) {
     power: project.power ?? null,
     powerSuggestedLoads: suggestedLoads(project),
     testPlan: project.testPlan ?? null,
+    assemblyPlanCheck: planCheckOf(project),
+    qa: { progress: qaProgress(qaOf(project)), items: qaOf(project).items.map(({ id, area, title, result }) => ({ id, area, title, status: result?.status ?? null })), openIssues: qaOf(project).issues.filter((x) => x.status === "open") },
+    release: releaseSummary(project),
     ideSetupPath: "/find/setup",
     uploadGuide: uploadGuideFor((project.build?.blueprint.components ?? []).find((c) => findCard(c.catalogId)?.type === "board")?.catalogId),
     safety: project.safety ?? null,
@@ -576,7 +584,9 @@ const AssemblySchema = z.object({
       z.object({ op: z.literal("check"), how: z.enum(["look", "continuity", "power_on"]), targets: z.array(z.string().min(1).max(40)).min(1).max(4), expected: z.string().min(1).max(120) }).strict()
     ])).max(8).optional(),
     prepared: z.boolean().optional(),
-    easy: z.array(z.string().min(1).max(160)).max(10).optional()
+    easy: z.array(z.string().min(1).max(160)).max(10).optional(),
+    actions: z.array(z.object({ kind: z.enum(["dry_fit", "place", "join", "wire", "solder", "close", "flash", "measure"]), target: z.string().min(1).max(24), onto: z.string().min(1).max(24).optional(), method: z.enum(["screw", "heat_insert", "snap", "magnet", "tape", "glue", "slot", "sew", "velcro", "header", "breadboard", "connector", "solder", "rest"]).optional(), tools: z.array(z.string().min(1).max(40)).max(6), consumables: z.array(z.string().min(1).max(60)).max(6) }).strict()).max(12).optional(),
+    requires: z.array(z.number().int().min(1).max(20)).max(8).optional()
   }).strict()).min(1).max(20)
 }).strict();
 
@@ -584,13 +594,23 @@ const AssemblySchema = z.object({
 // parsed properties look optional (see build-pipeline.ts).
 type TeamTurn = { projectId: string; channel: "main" | AgentId; mode: "work" | "evaluate"; userMessage?: string; replies: Array<{ agent: AgentId; text: string }>; sharedSummary: string; files: Array<{ agent: Exclude<AgentId, "chief">; filename: string; content: string }> };
 
+const ASSEMBLY_PLAN_GUIDE = `## 조립 단계의 구조화된 동작 (set_assembly_guide의 actions · requires)
+조립 방법은 글로만 쓰면 틀려도 아무도 모른다. 그래서 단계마다 동작을 구조로도 적는다: 무엇을(target) 어디에(onto) 어떤 방법으로(method) 어떤 도구(tools)와 소모품(consumables)으로. 문장(action, easy)은 사람에게 보이고, 판단은 구조로 한다.
+- 고정 방법은 지어내지 않는다. 하우징 계획(set_housing_plan)의 join에 적은 방법과 같아야 하고, 다르면 저장이 거절된다. 실제로 다른 방법이 맞다면 하우징 계획을 먼저 고친다.
+- 양면테이프·접착제·열 인서트처럼 되돌리기 어려운 고정 앞에는 dry_fit(자리에 대 보기)를 넣는다.
+- 덮는 동작(close) 뒤에는 안쪽 부품에 납땜·선 연결·부품 놓기를 둘 수 없다. 순서를 실제 손이 닿는 순서로 잡는다.
+- 나사는 굵기와 길이까지(M3×8), 테이프·접착제는 무엇인지 consumables에 적는다. 사람은 그것을 보고 준비한다.
+- 도구는 사람이 가지고 있다고 답한 것(profile.tools)과 대조된다. 없는 도구가 필요하면 사야 하는지·빌릴 수 있는지·다른 방법이 있는지 사람과 정한다.
+- get_project의 assemblyPlanCheck에 지금 가이드의 검사 결과(findings, skipped, materials)가 있다.
+`;
+
 export const TOOLS: ToolDefinition[] = [
   {
     name: "dalgeurak_guide", title: "달그락 대장간 사용 규칙",
     description: "달그락 대장간의 단계, 역할, 기록 규칙을 읽는다. 처음 쓸 때나 규칙이 헷갈릴 때 먼저 호출한다.",
     inputSchema: { type: "object", additionalProperties: false, properties: {} },
     annotations: { readOnlyHint: true },
-    run: async (_input, context) => ({ text: `${GUIDE}\n\n${[REVISION_GUIDE, VERIFY_GUIDE, FILE_GUIDE, LEARN_GUIDE, FINISH_GUIDE, PLACE_GUIDE].join("\n\n")}\n\n현재 서버 도구 (${TOOLS.length}개): ${TOOLS.map((t) => t.name).join(", ")}\n내 대시보드: ${context.dashboardUrl}` })
+    run: async (_input, context) => ({ text: `${GUIDE}\n\n${[REVISION_GUIDE, VERIFY_GUIDE, FILE_GUIDE, LEARN_GUIDE, FINISH_GUIDE, PLACE_GUIDE, ASSEMBLY_PLAN_GUIDE, QA_GUIDE, RELEASE_GUIDE].join("\n\n")}\n\n현재 서버 도구 (${TOOLS.length}개): ${TOOLS.map((t) => t.name).join(", ")}\n내 대시보드: ${context.dashboardUrl}` })
   },
   {
     name: "list_projects", title: "내 프로젝트 목록",
@@ -1314,6 +1334,8 @@ TOOLS.push(
         title: { type: "string" }, action: { type: "string", description: "초보자가 따라 할 동작 (방향·핀 이름까지)" }, place: { type: "array", items: { type: "string" }, description: "이 단계에서 놓는 부품 ref" },
         wires: { type: "array", items: { type: "object", additionalProperties: false, required: ["from", "to", "color"], properties: { from: { type: "string", description: "REF.PIN (parts의 pins에 있어야 함)" }, to: { type: "string" }, color: { type: "string", description: "빨강=전원 #d64545, 검정=GND #333333 등" }, label: { type: "string" } } } },
         check: { type: "string", description: "이 단계를 마치면 확인할 것" },
+        actions: { type: "array", description: "이 단계의 동작을 구조로 적는다(강력 권장). 서버가 하우징 계획의 고정 방법, 단계 순서, 사람의 준비물과 대조해 틀리면 저장을 거절한다. 납땜·전선만 있는 단계도 적는다.", items: { type: "object", additionalProperties: false, required: ["kind", "target", "tools", "consumables"], properties: { kind: { type: "string", enum: ["dry_fit", "place", "join", "wire", "solder", "close", "flash", "measure"], description: "dry_fit 붙이기 전에 대 보기 · place 놓기·꽂기 · join 고정하기 · wire 선 잇기 · solder 납땜 · close 덮기(이 뒤로 안쪽에 손이 안 닿음) · flash 펌웨어 올리기 · measure 재기" }, target: { type: "string", description: "다루는 것: parts의 ref 또는 하우징 부위 id" }, onto: { type: "string", description: "어디에: 부품 ref, 하우징 부위 id, 또는 base" }, method: { type: "string", enum: ["screw", "heat_insert", "snap", "magnet", "tape", "glue", "slot", "sew", "velcro", "header", "breadboard", "connector", "solder", "rest"], description: "join이면 필수. 하우징 계획(set_housing_plan)의 join과 같아야 한다" }, tools: { type: "array", items: { type: "string" }, description: "이 동작의 도구 (예: 십자드라이버). 없으면 빈 배열" }, consumables: { type: "array", items: { type: "string" }, description: "소모품과 규격 (예: M3×8 나사 2개, 양면테이프). 없으면 빈 배열" } } } },
+        requires: { type: "array", items: { type: "integer" }, description: "먼저 끝나 있어야 하는 단계 번호(1부터). 자기보다 앞 단계만" },
         prepared: { type: "boolean", description: "선택. 미리 해 둔 단계면 true (예: 납땜을 끝내 둔 부품). 작업대에서 '미리 해 뒀어요'로 바로 넘어갈 수 있다" },
         cards: { type: "array", items: { type: "object", additionalProperties: false, required: ["symptom", "check", "expected", "ifNot"], properties: { symptom: { type: "string" }, check: { type: "string", description: "멀티미터 모드·측정 위치까지 구체적으로" }, expected: { type: "string" }, ifNot: { type: "string" } } } },
         ops: { type: "array", description: "선택. 3D 작업대에서 연출할 추가 동작. 납땜 연결이면 어느 핀을 납땜하는지(solder), 리드 자르기(trim), 확인(check: look·continuity·power_on). 없으면 place·wires로만 연출하고, 연결 방식이 solder/perfboard/pcb면 전선 양 끝을 납땜으로 보여준다.", items: { type: "object", required: ["op"], properties: {
@@ -1367,6 +1389,12 @@ TOOLS.push(
         }
       });
       if (problems.length) throw new ToolError(`조립 가이드를 저장하지 못했어요: ${problems.slice(0, 6).join(" / ")}`);
+      // 고정 방법·순서·도구: 구조화된 동작을 하우징 계획과 준비물에 대조한다
+      const profile = workflowFor(project).profile;
+      const plan = checkAssemblyPlan(guide, { housing: project.housing ?? null, tools: profile?.tools ?? null, toolsConfirmed: !!profile?.toolsConfirmed });
+      const planBlocked = plan.findings.filter((f) => f.severity === "blocked");
+      if (planBlocked.length) throw new ToolError(`조립 가이드를 저장하지 못했어요. 순서나 고정 방법이 맞지 않아요: ${planBlocked.slice(0, 6).map((f) => f.message).join(" / ")}`);
+      const planNotes = [...plan.findings.filter((f) => f.severity === "warning").map((f) => f.message), ...plan.skipped];
       const saved: AssemblyGuide = { ...guide, steps: guide.steps.map((step, index) => ({ ...step, cards: step.cards.map((card, cardIndex) => ({ ...card, id: `s${index + 1}-c${cardIndex + 1}` })) })), updatedAt: new Date().toISOString() };
       const updated = await mutateProject(id, (p) => {
         const w = workflowFor(p);
@@ -1381,7 +1409,7 @@ TOOLS.push(
       });
       const fallback = guide.parts.filter((part) => cardFor(part)?.renderer.type !== "wokwi").map((part) => part.ref);
       const library = saved.steps.map((_, index) => libraryCardsForStep({ ...project, assembly: saved }, index).length).reduce((a, b) => a + b, 0);
-      return stored(updated, context, `조립 가이드를 저장했어요. 부품 카드 기반 예상 문제 카드 ${library}개가 단계에 붙었어요.${fallback.length ? ` 실제 모양이 아직 없어 대체 표시되는 부품: ${fallback.join(", ")}.` : ""} 사용자에게 대시보드 작업대의 '조립 가이드'를 열어 1단계부터 따라 하라고 안내하세요. 더 잘게 나눠 달라고 하면 expand_assembly_step을 쓰세요.`);
+      return stored(updated, context, `조립 가이드를 저장했어요. 부품 카드 기반 예상 문제 카드 ${library}개가 단계에 붙었어요.${fallback.length ? ` 실제 모양이 아직 없어 대체 표시되는 부품: ${fallback.join(", ")}.` : ""} ${planNotes.length ? ` 확인할 것: ${planNotes.slice(0, 8).join(" / ")}` : ""}${plan.materials.tools.length || plan.materials.consumables.length ? ` 준비물 — 도구: ${plan.materials.tools.join(", ") || "없음"} · 소모품: ${plan.materials.consumables.join(", ") || "없음"}.` : ""} 사용자에게 대시보드 작업대의 '조립 가이드'를 열어 1단계부터 따라 하라고 안내하세요. 더 잘게 나눠 달라고 하면 expand_assembly_step을 쓰세요.`);
     }
   },
   {
@@ -1615,6 +1643,8 @@ export async function callTool(name: string, input: unknown, context: ToolContex
   const tool = TOOLS.find((item) => item.name === name);
   if (!tool) return { content: [{ type: "text", text: `알 수 없는 도구: ${name}` }], isError: true };
   try {
+    // 완성된 버전은 얼려 둔다: 설계를 바꾸는 도구는 사람이 다음 버전을 시작할 때까지 받지 않는다
+    if (RELEASE_LOCKED_TOOLS.has(name)) { const ref = (input as { projectId?: unknown } | null)?.projectId; const locked = typeof ref === "string" && /^[0-9a-f-]{36}$/i.test(ref) ? await getProject(ref).catch(() => null) : null; if (locked && locked.ownerId === context.user.id && isComplete(locked)) return { content: [{ type: "text", text: releaseLockMessage(releaseOf(locked).current) }], isError: true }; }
     const result = await tool.run(input ?? {}, context);
     const projectRef = (input as { projectId?: unknown } | null)?.projectId;
     if (typeof projectRef === "string" && !tool.annotations?.readOnlyHint && tool.name !== "report_progress") {
@@ -1634,4 +1664,4 @@ export async function callTool(name: string, input: unknown, context: ToolContex
 // lib/tools/ 아래의 도구 묶음이 쓰는 공용 함수를 채운다.
 kit.ownedProject = ownedProject;
 kit.stored = stored;
-TOOLS.push(...revisionTools, ...verifyTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools);
+TOOLS.push(...revisionTools, ...verifyTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools);
