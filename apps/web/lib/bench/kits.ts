@@ -134,7 +134,7 @@ export const KITS: BenchKit[] = [
   }
 ];
 
-// 목록에는 안 나오고 주소로만 여는 키트 (밋업 시연: /find/practice/sam-scale)
+// 목록에는 안 나오고 주소로만 여는 키트 (사만다 저울: /find/practice/sam-scale)
 KITS.push(samKit());
 
 export function kitById(id: string) {
