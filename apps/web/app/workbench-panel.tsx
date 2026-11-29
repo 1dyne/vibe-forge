@@ -18,9 +18,12 @@ import { ContractView } from "./contract-view";
 import { provisionalReasons } from "../lib/provisional";
 import { ownedHits } from "../lib/owned-parts";
 import { SOURCING_LABEL, sourcingLines, sourcingSummary } from "../lib/sourcing";
+import QaView from "./qa-view";
+import AssemblyCheck from "./assembly-check";
 
-export default function WorkbenchPanel({ project, items, selected, busy, onSelect, onClose, onAction, ownerName, newMarks = [], shortNames = false, connectorOnly = false }: {
+export default function WorkbenchPanel({ project, items, selected, busy, onSelect, onClose, onAction, ownerName, newMarks = [], shortNames = false, connectorOnly = false, onProject }: {
   project: LocalProject; items: WorkbenchItem[]; selected: string; busy: boolean; connectorOnly?: boolean; ownerName: string; newMarks?: string[]; shortNames?: boolean;
+  /** 사람이 직접 한 일(QA·문제·완성)로 바뀐 프로젝트를 화면에 반영한다 */ onProject?: (project: LocalProject) => void;
   onSelect: (id: string) => void; onClose: () => void; onAction: (input: Record<string, unknown>) => void;
 }) {
   const item = items.find(i => i.id === selected) ?? items[0];
@@ -30,7 +33,7 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
   if (!item) return null;
   const source = sourceItem === item.id;
   const workflow = workflowFor(project);
-  const hasPreview = ["mockup", "finish", "product", "assembly", "housing", "power", "tests", "safety", "contract", "circuit", "cad", "bom", "tasks", "record"].includes(item.kind) || item.mimeType.startsWith("text/html");
+  const hasPreview = ["mockup", "finish", "product", "assembly", "housing", "power", "tests", "qa", "safety", "contract", "circuit", "cad", "bom", "tasks", "record"].includes(item.kind) || item.mimeType.startsWith("text/html");
   const downloadUrl = workbenchDownloadUrl(project.id, item.id);
   function select(id: string) { setSourceItem(null); onSelect(id); }
   return <aside className="artifact-panel" id="workbench-panel" data-tour="workbench" aria-label="작업대">
@@ -62,6 +65,8 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
         {item.kind === "tests" && project.testPlan && <TestView project={project} onAction={onAction} busy={busy} />}
         {item.kind === "safety" && project.safety && <SafetyView project={project} onAction={onAction} busy={busy} />}
         {item.kind === "housing" && project.housing && project.productForm && <HousingView project={project} />}
+        {item.kind === "qa" && onProject && <QaView project={project} onProject={onProject} connectorOnly={connectorOnly} />}
+        {item.kind === "assembly" && project.assembly && <AssemblyCheck project={project} />}
         {item.kind === "assembly" && project.assembly && <AssemblyView project={project} busy={busy} onAction={onAction} connectorOnly={connectorOnly} />}
         {item.kind === "cad" && project.build && <><div className="artifact-title"><span className="pill">치수 기반 3D</span><h3>{item.filename}</h3></div><MockupView blueprint={project.build.blueprint} /></>}
         {item.kind === "bom" && project.build && <BomView project={project} workflow={workflow} busy={busy} onAction={onAction} />}

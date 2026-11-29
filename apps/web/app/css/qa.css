@@ -1,0 +1,133 @@
+/* 제작 후 QA · 문제 적기 · 완성과 버전 (qa-view.tsx, issue-dialog.tsx, release-bar.tsx, assembly-check.tsx)
+   검증 사다리(verify.css)의 vf-* 모양을 그대로 쓰고, 여기에는 더해진 것만 둔다. */
+.qa-wrap .artifact-title{margin-bottom:0}
+.qa-error{margin:0;padding:9px 12px;border-radius:10px;background:#fbeee8;color:#a65a36;font-size:12.5px;overflow-wrap:anywhere}
+.qa-actions{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.qa-links{display:flex;flex-wrap:wrap;gap:6px 16px}
+.qa-note{width:100%;box-sizing:border-box;border:1px solid #c9d6cf;border-radius:10px;padding:8px 11px;font:inherit;font-size:16px;color:var(--ink);background:#fff}
+.qa-how{margin:0;overflow-wrap:anywhere}.qa-how b{margin-right:6px}
+.qa-off{display:grid;gap:8px;border:1px solid #d8dedb;border-radius:12px;padding:14px;background:#fff}.qa-off p{margin:0}.qa-off .vf-primary{justify-self:start}
+.qa-counts{display:flex;flex-wrap:wrap;gap:4px 12px}.qa-counts i{font-style:normal}
+.qa-counts .c-pass{color:#2e6b5c}.qa-counts .c-fail{color:#a65a36;font-weight:600}.qa-counts .c-skip{color:#6f6a60}
+.qa-bar{display:flex}.qa-bar i{border-radius:0}.qa-bar .b-pass{background:#3f7a6c}.qa-bar .b-fail{background:#c9744a}.qa-bar .b-skip{background:#bdb8ad}
+.qa-next{border:2px solid #8fd0c3;border-radius:14px;background:#fff;padding:13px 14px 4px;display:grid;gap:2px;min-width:0}
+.qa-next h4{margin:0 0 4px;font-size:17px;line-height:1.45;overflow-wrap:anywhere;word-break:keep-all}
+.qa-next .vf-body{padding:0 0 10px}
+.qa-next-label{margin:0;font-size:12px;font-weight:700;color:#3f7a6c;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline}.qa-next-label small{font-weight:400;color:#6f7d75}
+.qa-all-done{background:#e9f3ee;color:#2e6b5c}
+.qa-item-head{display:flex;align-items:flex-start;min-width:0}
+.qa-item-head .vf-rung-head{flex:1;min-width:0}
+.qa-item .vf-title{flex:1}
+.qa-by{flex:none;font-size:10.5px;line-height:1;padding:4px 6px;border-radius:5px;background:#f2f4f3;color:#6f7d75;margin-top:3px;white-space:nowrap}
+.qa-by.by-agent{background:#e7f1ee;color:#356e62}.qa-by.by-person{background:#efeaf6;color:#5d4a86}
+.qa-remove{flex:none;border:0;background:none;font-size:12px;color:#a65a36;padding:12px 12px 0 0;text-decoration:underline}
+.qa-remove:hover{background:none}
+.vf-rung.vf-skipped{background:#faf9f6}
+.qa-add-open{justify-self:start;border:1px dashed #9fb9ae;background:#fff;color:#3f7a6c;border-radius:10px;font-size:13px}
+.qa-add{display:grid;gap:8px;border:1px solid #d8dedb;border-radius:12px;padding:12px 14px;background:#fff}.qa-add h5{margin:0;font-size:13.5px}
+.issue-field{display:grid;gap:4px;min-width:0;border:0;padding:0;margin:0}
+.issue-field>span,.issue-field legend{font-size:12.5px;font-weight:600;color:#4c5a53;padding:0}.issue-field small{font-weight:400;color:#6f7d75}
+.issue-field input,.issue-field textarea,.issue-field select{width:100%;box-sizing:border-box;border:1px solid #c9d6cf;border-radius:10px;padding:9px 11px;font:inherit;font-size:16px;color:var(--ink);background:#fff}
+.qa-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.qa-section-head h4{margin:0;font-size:14px}
+.qa-issues{display:grid;gap:10px;border-top:1px solid #e3e8e5;padding-top:14px}
+.qa-tabs{display:flex;flex-wrap:wrap;gap:6px}
+.qa-tabs button{border-radius:999px;padding:5px 11px;font-size:12.5px;background:#fff;border:1px solid #d8dedb;color:#4c5a53}
+.qa-tabs button.on{background:#3f7a6c;border-color:#3f7a6c;color:#fff}
+.qa-issue-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.qa-issue{border:1px solid #d8dedb;border-radius:12px;background:#fff;padding:11px 13px;display:grid;gap:6px;min-width:0}
+.qa-issue.issue-open{border-left:4px solid #c9744a}.qa-issue.issue-fixed{border-left:4px solid #3f7a6c}.qa-issue.issue-wontfix{border-left:4px solid #bdb8ad}
+.qa-issue-head{display:flex;gap:8px;align-items:flex-start;min-width:0}.qa-issue-head b{overflow-wrap:anywhere;word-break:keep-all}
+.qa-issue-detail{margin:0;color:#4c5a53;overflow-wrap:anywhere;white-space:pre-wrap}
+.qa-issue-meta{margin:0;font-size:12px;color:#6f7d75;overflow-wrap:anywhere}
+.qa-issue .vf-result{margin:0}
+.vf-pill.sev-must{background:#a65a36;color:#fff}.vf-pill.sev-should{background:#f3ead2;color:#7a5a12}.vf-pill.sev-nice{background:#eef1ef;color:#6f7d75}
+.qa-carried{border:1px solid #edb69a;background:#fdf6f1;border-radius:12px;padding:12px 14px;display:grid;gap:6px}
+.qa-carried h4{margin:0;font-size:14px}.qa-carried p{margin:0}
+.qa-carried ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.qa-carried li{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap}.qa-carried li a{color:var(--ink);font-weight:600;overflow-wrap:anywhere;flex:1 1 160px}.qa-carried li small{color:#6f7d75}
+.qa-version{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:#4c5a53}.qa-version select{flex:1 1 200px;font-size:14px}
+.qa-ask{display:grid;gap:6px;border:1px solid #d8dedb;border-radius:12px;padding:12px 14px;background:#f8faf9}.qa-ask h5{margin:0;font-size:13.5px}.qa-ask p{margin:0}
+.qa-copy{display:flex;gap:8px;align-items:flex-start}.qa-copy code{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere;font-size:12.5px;line-height:1.6;background:#fff;border:1px solid #e3e8e5;border-radius:8px;padding:7px 9px}
+.qa-copy .copy-button{flex:none}
+.qa-off-link{margin-top:4px}
+
+/* 문제 적기 창 */
+.issue-modal{width:min(600px,100%);display:grid;gap:14px}
+.issue-modal header{margin-bottom:-4px}
+.issue-lead{margin:0;font-size:13px;color:#4c5a53}
+.issue-attached{margin:0;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;padding:8px 12px;border-radius:10px;background:#f1f7f4;font-size:13px}.issue-attached span{font-size:12px;color:#3f7a6c;font-weight:600}
+.issue-kinds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.issue-kinds label{display:grid;gap:2px;border:1px solid #d8dedb;border-radius:10px;background:#fff;padding:9px 11px;cursor:pointer;min-width:0;position:relative}
+.issue-kinds label.on{border-color:#3f7a6c;box-shadow:0 0 0 2px #8fd0c355;background:#f6fbf9}
+.issue-kinds input,.issue-sev input{position:absolute;opacity:0;pointer-events:none}
+.issue-kinds label:focus-within,.issue-sev label:focus-within{outline:2px solid #428b7f;outline-offset:2px}
+.issue-kinds b{font-size:13.5px}.issue-kinds span{font-size:12.5px;color:#4c5a53;line-height:1.5}.issue-kinds small{font-size:11.5px;color:#6f7d75;line-height:1.5}
+.issue-sev{display:flex;flex-wrap:wrap;gap:8px}
+.issue-sev label{position:relative;border:1px solid #d8dedb;border-radius:999px;padding:7px 13px;font-size:13px;cursor:pointer;background:#fff}
+.issue-sev label.on.sev-must{background:#a65a36;border-color:#a65a36;color:#fff}.issue-sev label.on.sev-should{background:#f3ead2;border-color:#d9c48a;color:#7a5a12}.issue-sev label.on.sev-nice{background:#eef1ef;border-color:#9fb0a8}
+.issue-done{display:grid;gap:8px}.issue-done p{margin:0}
+.workbench-toggle.issue-open{white-space:nowrap}
+
+/* 완성·버전 */
+.release-badge{display:inline-block;margin-left:8px;vertical-align:middle;font-size:11px;font-weight:700;line-height:1;padding:4px 7px;border-radius:5px;background:#eef1ef;color:#4c5a53;white-space:nowrap}
+.release-badge.done{background:#3f7a6c;color:#fff}
+small .release-badge{margin:0 4px 0 0}
+.release-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0 0 14px;padding:10px 14px;border:1px solid #d8dedb;border-radius:12px;background:#fff;font-size:13px}
+.release-bar.locked{border-color:#8fd0c3;background:#f1f7f4}
+.release-bar .release-badge{margin:0}
+.release-bar p{margin:0;flex:1 1 240px;line-height:1.6}
+.release-panel{display:grid;gap:10px;border:1px solid #d8dedb;border-radius:12px;padding:13px 14px;background:#fff}
+.release-panel.done{border-color:#8fd0c3;background:#f6fbf9}
+.release-panel h4{margin:0;font-size:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.release-panel h4 .release-badge{margin:0}.release-panel h4 small{font-weight:400;color:#6f7d75}
+.release-panel p{margin:0}
+.release-note{font-style:italic;color:#4c5a53;overflow-wrap:anywhere}
+.release-lock{font-size:13px;color:#2e6b5c}
+.release-blocked{padding:9px 12px;border-radius:10px;background:#fbf6e8;color:#7a5a12;font-size:13px}.release-blocked ul{margin:4px 0 0;padding-left:18px}
+.release-confirm{display:grid;gap:8px;padding:11px 13px;border-radius:10px;background:#f6f6f3}.release-confirm ul{margin:0;padding-left:18px;display:grid;gap:3px;font-size:13px}
+.release-carry{font-size:13px;color:#a65a36}
+.release-undo{justify-self:end;font-size:11.5px;color:#93a099}
+.version-view{display:grid;gap:12px}
+.version-view section{display:grid;gap:4px}.version-view h5{margin:0;font-size:13px;color:#3f7a6c}
+.version-view ul,.version-view ol{margin:0;padding-left:20px}.version-view p{margin:0}
+.version-ro{padding:9px 12px;border-radius:10px;background:#eef4f8;color:#35576e;font-size:12.5px}
+.version-chips{list-style:none;padding:0!important;display:flex;flex-wrap:wrap;gap:6px}.version-chips li{border:1px solid #d8dedb;border-radius:8px;padding:3px 8px;background:#fff;font-size:12.5px}.version-chips small{color:#6f7d75}
+.version-qa{list-style:none;padding:0!important;display:grid;gap:6px}.version-qa li{display:flex;gap:8px;align-items:flex-start;overflow-wrap:anywhere}.version-qa li>span:last-child{min-width:0}
+.version-qa .qa-st-pass .vf-pill{background:#e4f0ea;color:#2e6b5c}.version-qa .qa-st-fail .vf-pill{background:#a65a36;color:#fff}.version-qa .qa-st-skipped .vf-pill{background:#eceae6;color:#6f6a60}
+
+/* 조립 가이드 위: 검사 결과와 준비물 */
+.assembly-precheck{display:grid;gap:8px;margin:0 0 14px;padding:12px 14px;border:1px solid #d8dedb;border-radius:12px;background:#fff;font-size:13px;line-height:1.65}
+.assembly-precheck p{margin:0}
+.ac-materials{display:grid;gap:4px}.ac-materials p{display:flex;flex-wrap:wrap;gap:5px;align-items:center}.ac-materials span{font-size:12px;color:#6f7d75;margin-right:2px}
+.ac-materials em{font-style:normal;border:1px solid #d8dedb;border-radius:999px;padding:2px 9px;background:#f8faf9;font-size:12.5px}
+.ac-notes ul{margin:4px 0 0;padding-left:18px;display:grid;gap:3px}.ac-notes .ac-blocked{color:#a65a36}
+.ac-ok{color:#2e6b5c}.ac-skip{color:#7a5a12;background:#fbf6e8;padding:8px 11px;border-radius:10px}
+
+@media(max-width:600px){
+  .issue-kinds{grid-template-columns:minmax(0,1fr)}
+  .issue-modal{padding:16px}
+  .release-undo{justify-self:start}
+}
+
+/* ink.css의 button:not(.find *) 규칙이 .vf-primary보다 강해서 흰 바탕에 흰 글자가 됐다(검증 사다리도 같았다).
+   잉크 화면의 버튼 모양(민트 바탕, 진한 테두리)을 따른다. */
+button.vf-primary:not(.find *){background:var(--c-chief);color:var(--ink);border:2px solid var(--ink);box-shadow:var(--pop-s)}
+button.vf-primary:hover:not(:disabled):not(.find *){background:#b5dfd7}
+button.vf-secondary:not(.find *){background:#fdf3ec;color:#a65a36;border:2px solid #a65a36}
+button.vf-link:not(.find *),button.qa-remove:not(.find *){border:0;background:none;box-shadow:none;border-radius:4px;padding:2px 0}
+button.vf-link:hover:not(:disabled):not(.find *),button.qa-remove:hover:not(:disabled):not(.find *){background:none;color:var(--ink)}
+button.vf-rung-head:not(.find *){border:0;background:none;box-shadow:none;border-radius:12px}
+button.vf-rung-head:hover:not(:disabled):not(.find *){background:#f6f8f7}
+.qa-tabs button:not(.find *){border:2px solid var(--ink);border-radius:999px;background:#fff;padding:4px 11px}
+.qa-tabs button.on:not(.find *){background:var(--c-chief);color:var(--ink)}
+button.qa-add-open:not(.find *){border:2px dashed var(--ink);background:#fff}
+/* 목록의 작은 줄에서는 표시를 한 줄 위에 따로 둔다(옆에 두면 진행률이 잘린다) */
+.folder-name small .release-badge{display:block;width:fit-content;margin:2px 0 3px}
+.issue-modal fieldset.issue-field{margin:0}
+.breadcrumb .release-badge{margin:0 6px 0 0}
+/* 휴대폰 머리말: 단추가 하나 늘어서 작업대 단추가 밀려나지 않게 줄인다 */
+@media(max-width:540px){
+  .issue-open-more{display:none}
+  .chat-header>.header-actions{flex:0 0 auto;gap:6px}
+}
+.issue-open-more{font-style:normal}
+.qa-copy code{font-family:inherit;letter-spacing:0}
