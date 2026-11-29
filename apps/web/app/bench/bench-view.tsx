@@ -108,6 +108,12 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
   const stepRef = useRef(0); stepRef.current = step;
   const total = kit.steps.length;
   const cur = kit.steps[Math.min(step, total - 1)];
+  // 캡처 시트(?step=N&still=mid|end|start): 재생하지 않고 N단계(1부터)의 그 순간을 바로 그린다
+  const stillRef = useRef<{ step: number; u: number } | null>(null);
+  if (stillRef.current === null && typeof window !== "undefined") {
+    const q = new URLSearchParams(window.location.search), st = q.get("still"), n = Number(q.get("step"));
+    if (st && Number.isFinite(n) && n >= 1) stillRef.current = { step: Math.min(total, Math.floor(n)) - 1, u: st === "start" ? 0 : st === "mid" ? 0.5 : 1 };
+  }
 
   const say = useCallback((text: string, ms = 3600) => {
     setBubble(text); clearTimeout(bubbleTimer.current);
@@ -129,6 +135,7 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
 
   // 저장된 진행 불러오기
   useEffect(() => {
+    if (stillRef.current) { const s = stillRef.current.step; setIntro(false); setStep(s); setDoneSteps(s); return; }
     try {
       const saved = JSON.parse(localStorage.getItem(storeKey) ?? "null") as { step: number } | null;
       if (saved && saved.step > 0 && saved.step < total) { setStep(saved.step); setDoneSteps(saved.step); setIntro(false); }
@@ -269,7 +276,7 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
         if (disposed) { a.dispose(); return; }
         if (s0Saved() > 0) setStarted(Date.now());
         api.current = a;
-        const saved = (() => { try { return (JSON.parse(localStorage.getItem(storeKey) ?? "null") as { step: number } | null)?.step ?? 0; } catch { return 0; } })();
+        const saved = stillRef.current ? 0 : (() => { try { return (JSON.parse(localStorage.getItem(storeKey) ?? "null") as { step: number } | null)?.step ?? 0; } catch { return 0; } })();
         const s0 = saved > 0 && saved < total ? saved : 0;
         a.goto(s0);
         setReady(true);
@@ -304,7 +311,7 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
   }, [step, stageIdx, challenge, finished]);
   // 납땜 단계는 직접 해 보기가 기본 (연습). 끈 적이 있으면 말로만 권한다
   useEffect(() => {
-    if (!ready || finished || intro) return;
+    if (!ready || finished || intro || stillRef.current) return;
     const s = kit.steps[step];
     if (!s?.ops.some((o) => o.op === "solder" || o.op === "bridge") || challenge) return;
     if (mode === "practice" && !userOff.current) { setChallenge(true); say("납땜은 직접 해 봐요! 빛나는 자리를 꾹 누르면 돼요", 3800); }
@@ -338,6 +345,25 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
     window.addEventListener("resize", measure);
     return () => { ro.disconnect(); window.removeEventListener("resize", measure); };
   }, [ready, step, finished]);
+
+  // 캡처 시트: 단계 상태를 바로 그리고, 다 그렸으면 window.__benchStillDone에 알린다.
+  // 스크립트는 window.__benchStill(i, u)로 페이지를 다시 열지 않고 다음 장면으로 간다.
+  useEffect(() => {
+    if (!ready || !stillRef.current) return;
+    const w = window as unknown as { __benchStill?: (i: number, u: number) => void; __benchStillDone?: string };
+    const draw = (i: number, u: number) => {
+      stillRef.current = { step: i, u };
+      w.__benchStillDone = "";
+      setStep(i); setDoneSteps(i); setFeedback(null); setMistake(null); setBubble(null);
+      // React가 단계 글·강조를 바꾼 뒤에 장면을 놓는다
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        api.current?.still(i, u);
+        requestAnimationFrame(() => requestAnimationFrame(() => { w.__benchStillDone = `${i}:${u}`; }));
+      }));
+    };
+    w.__benchStill = draw;
+    draw(stillRef.current.step, stillRef.current.u);
+  }, [ready]);
 
   function begin() { setIntro(false); setStarted(Date.now()); say("두 번 누르면 나한테 물어볼 수 있어!", 3800); }
   function goStep(i: number) {

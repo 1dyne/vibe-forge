@@ -49,6 +49,8 @@ export type BenchApi = {
   setHighlight: (tools: ToolId[], parts: string[]) => void;
   /** 연장 쪽으로 카메라를 잠깐 돌려 보여 준다 */
   peek: (tool: ToolId) => void;
+  /** 캡처 시트용: i단계를 진행도 u(0~1)로 바로 그린다. 재생·카메라 이동 없이 */
+  still: (step: number, u: number) => void;
   dispose: () => void;
 };
 
@@ -1057,7 +1059,9 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
   };
   let view: BenchView = "34";
   let peekTimer = 0;
-  const setView = (v: BenchView, instant = false) => {
+  /** 캡처 시트: 카메라를 움직이지 않고 바로 놓는다 */
+  let stillMode = false;
+  const setView = (v: BenchView, instant = stillMode) => {
     view = v; clearTimeout(peekTimer);
     const tgt = focusFor(v), pos = tgt.clone().add(DIR[v].clone().multiplyScalar(fitDist(v, tgt)));
     opts.cb.onView?.(v);
@@ -1276,6 +1280,22 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
     playOps: (from, to) => { void from; return runTo(Math.max(progress[current], opFrac(current, to))); },
     finishOp: (i) => { progress[current] = Math.max(progress[current], opFrac(current, i + 1)); holdGrades.clear(); holding = null; controls.enabled = true; applyAll(); },
     setHighlight: (tools, ps) => { hlTools = tools; hlParts = ps; },
+    still: (i, u) => {
+      stillMode = true;
+      goto(i);
+      for (const t of tweens) { t.fn(1); t.done(); }
+      tweens = [];
+      const s = kit.steps[current];
+      if (s && u > 0) {
+        // 뒤집어서 하는 단계는 뒤집힌 상태로 그린다
+        if (boardPart && stepNeedsFlip(s, canFlip)) { flipped = true; setFlip(1); }
+        progress[current] = clamp(u);
+        markerG.clear(); if (ghost) { scene.remove(ghost); ghost = null; }
+      }
+      applyAll(); if (u <= 0) buildMarkers();
+      setView(viewFor(current), true);
+      controls.update();
+    },
     peek: (tool) => {
       const o = TOOLS[tool]?.[0]; if (!o) return;
       const wp = new three.Vector3(); o.getWorldPosition(wp);
