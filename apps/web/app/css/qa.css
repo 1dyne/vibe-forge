@@ -123,3 +123,11 @@ button.qa-add-open:not(.find *){border:2px dashed var(--ink);background:#fff}
 /* 목록의 작은 줄에서는 표시를 한 줄 위에 따로 둔다(옆에 두면 진행률이 잘린다) */
 .folder-name small .release-badge{display:block;width:fit-content;margin:2px 0 3px}
 .issue-modal fieldset.issue-field{margin:0}
+.breadcrumb .release-badge{margin:0 6px 0 0}
+/* 휴대폰 머리말: 단추가 하나 늘어서 작업대 단추가 밀려나지 않게 줄인다 */
+@media(max-width:540px){
+  .issue-open-more{display:none}
+  .chat-header>.header-actions{flex:0 0 auto;gap:6px}
+}
+.issue-open-more{font-style:normal}
+.qa-copy code{font-family:inherit;letter-spacing:0}

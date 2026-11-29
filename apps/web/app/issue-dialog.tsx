@@ -21,7 +21,7 @@ export const SEVERITY_LABEL: Record<QaIssue["severity"], string> = { must: "고�
 const KINDS = Object.keys(QA_ISSUE_KIND_LABEL) as QaIssueKind[];
 
 export function IssueButton() {
-  return <button type="button" className="workbench-toggle issue-open" onClick={() => window.dispatchEvent(new CustomEvent<IssueContext>(ISSUE_EVENT, { detail: {} }))} title="만들거나 써 보다가 이상한 점을 적어요">문제 적기</button>;
+  return <button type="button" className="workbench-toggle issue-open" onClick={() => window.dispatchEvent(new CustomEvent<IssueContext>(ISSUE_EVENT, { detail: {} }))} aria-label="문제 적기" title="만들거나 써 보다가 이상한 점을 적어요">문제<i className="issue-open-more"> 적기</i></button>;
 }
 
 export default function IssueDialog({ project, onProject }: { project: LocalProject; onProject: (p: LocalProject) => void }) {
