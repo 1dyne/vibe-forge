@@ -72,11 +72,11 @@ export const tools: ToolDefinition[] = [
   {
     name: "report_qa_issue", title: "문제 적기 (불편함·흔들림·틀린 안내 등)",
     description: "만들거나 써 보다가 나온 문제를 적는다. 통과·실패로 적기 어려운 것(쓰기 불편함, 값이 조금 흔들림, 안내가 실제와 다름)도 여기에 적는다. 문제는 다음 버전의 할 일이 된다. 완성된 뒤에도 적을 수 있다.",
-    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "kind", "severity", "title", "detail"], properties: { projectId: projectIdSchema, itemId: { type: ["string", "null"], description: "어느 QA 항목을 확인하다 나왔는지 (없으면 생략)" },
+    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "kind", "severity", "title", "detail"], properties: { projectId: projectIdSchema, itemId: { type: ["string", "null"], description: "어느 QA 항목을 확인하다 나왔는지 (없으면 생략)" }, step: { type: ["integer", "null"], description: "조립 가이드의 어느 단계에서 나왔는지 (1부터, 없으면 생략)" },
       kind: { type: "string", enum: ["design", "guide", "part", "firmware", "software", "usability"] }, severity: { type: "string", enum: ["must", "should", "nice"] }, owner: { type: "string", enum: ["chief", "hwlead", "hw", "sw", "me", "id"], description: "맡을 달그락. 생략하면 종류에 따라 정한다" },
       title: { type: "string" }, detail: { type: "string", description: "언제, 무엇을 했을 때, 무엇이 보였는지. 사람이 말한 그대로" } } },
     run: async (input, context) => guard(async () => {
-      const parsed = z.object({ projectId: z.string().uuid(), itemId: z.string().max(60).nullable().optional(), kind: z.enum(["design", "guide", "part", "firmware", "software", "usability"]), severity: z.enum(["must", "should", "nice"]), owner: z.enum(["chief", "hwlead", "hw", "sw", "me", "id"]).optional(), title: z.string().min(1).max(100), detail: z.string().min(1).max(800) }).strict().parse(input);
+      const parsed = z.object({ projectId: z.string().uuid(), itemId: z.string().max(60).nullable().optional(), step: z.number().int().min(1).max(20).nullable().optional(), kind: z.enum(["design", "guide", "part", "firmware", "software", "usability"]), severity: z.enum(["must", "should", "nice"]), owner: z.enum(["chief", "hwlead", "hw", "sw", "me", "id"]).optional(), title: z.string().min(1).max(100), detail: z.string().min(1).max(800) }).strict().parse(input);
       await kit.ownedProject(parsed.projectId, context);
       const updated = await mutateProject(parsed.projectId, (p) => { p.qa = reportIssue(qaOf(p), parsed as IssueInput, "agent", releaseOf(p).current, randomUUID().slice(0, 8), new Date().toISOString()); });
       return kit.stored(updated, context, `문제를 적었어요.\n${qaBrief(qaOf(updated))}`);

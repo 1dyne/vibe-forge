@@ -53,9 +53,9 @@ function IssueForm({ project, context, onProject, onClose }: { project: LocalPro
   const ready = !!kind && !!severity && !!title.trim() && !!detail.trim();
   async function submit() {
     if (!ready) return;
-    // 서버의 문제에는 조립 단계 자리가 따로 없어서, 단계는 내용 앞에 붙여 남긴다
+    // 단계는 따로도 보내고(step), 읽는 사람을 위해 내용 앞에도 붙인다
     const where = step ? `[조립 ${step}단계${steps[step - 1] ? `: ${steps[step - 1].title}` : ""}] ` : "";
-    const b = await post("qa", { action: "issue", itemId, kind, severity, title: title.trim(), detail: `${where}${detail.trim()}`.slice(0, 800) });
+    const b = await post("qa", { action: "issue", itemId, ...(step ? { step } : {}), kind, severity, title: title.trim(), detail: `${where}${detail.trim()}`.slice(0, 800) });
     if (b) setDone(true);
   }
   return <div className="modal-backdrop" onClick={onClose}><section className="profile-modal issue-modal" role="dialog" aria-modal="true" aria-labelledby="issue-title" onClick={(e) => e.stopPropagation()}>

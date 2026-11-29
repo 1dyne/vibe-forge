@@ -41,6 +41,8 @@ export type QaIssue = {
   id: string;
   /** 어느 항목을 확인하다 나왔는지 (항목과 무관하게 적은 문제는 null) */
   itemId: string | null;
+  /** 조립 가이드의 어느 단계에서 나왔는지 (1부터, 없으면 null) */
+  step?: number | null;
   kind: QaIssueKind;
   /** must = 고치지 않으면 못 쓴다, should = 고치면 좋다, nice = 다음에 여유 있을 때 */
   severity: "must" | "should" | "nice";
@@ -186,13 +188,13 @@ export function recordQaResult(state: QaState, itemId: string, input: ResultInpu
 
 export const rangeText = (m: QaMeasure) => `${m.min != null && m.max != null ? `${m.min}~${m.max}` : m.min != null ? `${m.min} 이상` : m.max != null ? `${m.max} 이하` : "기준 없음"}${m.unit}${m.holdSec ? `, ${m.holdSec}초 동안` : ""}`;
 
-export type IssueInput = { itemId?: string | null; kind: QaIssueKind; severity: QaIssue["severity"]; owner?: AgentId; title: string; detail: string };
+export type IssueInput = { itemId?: string | null; step?: number | null; kind: QaIssueKind; severity: QaIssue["severity"]; owner?: AgentId; title: string; detail: string };
 /** 통과·실패와 별개로 "되긴 하는데 불편하다" 같은 문제를 적는다. QA가 꺼져 있어도 적을 수 있다 */
 export function reportIssue(state: QaState, input: IssueInput, by: "person" | "agent", version: number, id: string, now: string): QaState {
   if (input.itemId && !state.items.some((i) => i.id === input.itemId)) throw new QaError(`항목을 찾을 수 없어요: ${input.itemId}`);
   if (state.issues.length >= 200) throw new QaError("문제 기록이 너무 많아요. 해결된 것을 정리해 주세요.");
   const owner = input.owner ?? ({ design: "hwlead", guide: "chief", part: "hw", firmware: "hw", software: "sw", usability: "id" } as const)[input.kind];
-  const issue: QaIssue = { id, itemId: input.itemId ?? null, kind: input.kind, severity: input.severity, owner, title: input.title, detail: input.detail, foundInVersion: version, status: "open", at: now, by };
+  const issue: QaIssue = { id, itemId: input.itemId ?? null, ...(input.step != null ? { step: input.step } : {}), kind: input.kind, severity: input.severity, owner, title: input.title, detail: input.detail, foundInVersion: version, status: "open", at: now, by };
   return { ...state, issues: [...state.issues, issue], updatedAt: now };
 }
 

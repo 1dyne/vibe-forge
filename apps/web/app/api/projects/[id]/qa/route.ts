@@ -15,7 +15,7 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("add_item"), area: Area, title: z.string().trim().min(1).max(60), how: z.string().trim().min(1).max(300), expect: z.string().trim().min(1).max(300) }).strict(),
   z.object({ action: z.literal("remove_item"), itemId: z.string().min(1).max(60) }).strict(),
   z.object({ action: z.literal("result"), itemId: z.string().min(1).max(60), status: z.enum(["pass", "fail", "skipped"]).optional(), value: z.number().finite().nullable().optional(), note: z.string().max(600).nullable().optional() }).strict(),
-  z.object({ action: z.literal("issue"), itemId: z.string().max(60).nullable().optional(), kind: z.enum(["design", "guide", "part", "firmware", "software", "usability"]), severity: z.enum(["must", "should", "nice"]), title: z.string().trim().min(1).max(100), detail: z.string().trim().min(1).max(800) }).strict(),
+  z.object({ action: z.literal("issue"), itemId: z.string().max(60).nullable().optional(), step: z.number().int().min(1).max(20).nullable().optional(), owner: z.enum(["chief", "hwlead", "hw", "sw", "me", "id"]).optional(), kind: z.enum(["design", "guide", "part", "firmware", "software", "usability"]), severity: z.enum(["must", "should", "nice"]), title: z.string().trim().min(1).max(100), detail: z.string().trim().min(1).max(800) }).strict(),
   z.object({ action: z.literal("resolve"), issueId: z.string().min(1).max(40), status: z.enum(["fixed", "wontfix", "open"]), resolution: z.string().max(600).optional() }).strict()
 ]);
 
