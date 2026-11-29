@@ -87,7 +87,7 @@ describe("사만다 시드의 designChecks", () => {
     expect(dc.print!.findings.some((f) => f.ruleId.startsWith("mesh-"))).toBe(false);
     expect(dc.print!.findings.filter((f) => f.severity !== "info")).toEqual([]);
     expect(dc.print!.notBuilt.join("\n")).toContain("STL 파일 검사는 하지 않았어요");
-    expect(dc.print!.notBuilt.join("\n")).toContain("앞쪽 띠을(를) 몸통에 끼우는 자리");
+    expect(dc.print!.notBuilt.join("\n")).toContain("앞쪽 띠를 몸통에 끼우는 자리");
   });
 
   it("공차: 만들 수 있는 스택이 없고, 왜 없는지 적는다", () => {
@@ -178,7 +178,7 @@ describe("쉬운 말", () => {
 
   it("사람에게 보이는 줄에는 규칙 id·필드 이름·부위 id가 없다", () => {
     for (const line of shown) expect(line).not.toMatch(/ped-in-body|fit-clearance|fit-retention|\bbody\b|\bped\b|process\.|bedMm|nozzleMm|sizeMm/);
-    expect(shown.join("\n")).toContain("받침대을(를) 몸통에 끼우는 자리: 설계상 틈이 0이에요");
+    expect(shown.join("\n")).toContain("받침대를 몸통에 끼우는 자리: 설계상 틈이 0이에요");
   });
   it("원래 문구와 규칙 id는 데이터에 남는다", () => {
     const f = dc.print!.findings.find((x) => x.ruleId === "fit-clearance")!;

@@ -2,7 +2,7 @@ import { checkPrint, RULES, type Feature, type Fit, type PrintInput, type PrintP
 import { regionBox } from "../housing";
 import type { MockupPart } from "../mockup";
 import type { HousingRegion, LocalProject } from "../project-types";
-import { PRINT_METHODS, slotFits } from "./geometry";
+import { eulReul, PRINT_METHODS, slotFits } from "./geometry";
 import { report } from "./severity";
 import type { CheckerReport } from "./types";
 import { CHECKER_VERSION } from "./version";
@@ -107,7 +107,7 @@ export function printInputs(project: LocalProject): { inputs: Array<{ input: Pri
     for (const s of slots) {
       if (KIND[s.shaft.method] !== kind) continue;
       const tol = tolOf(s.shaft) ?? tolOf(s.hole);
-      fits.push({ id: s.id, kind: "slot", hole: { part: s.hole.id, sizeMm: s.gapMm }, shaft: { part: s.shaft.id, sizeMm: s.heightMm }, ...(tol != null ? { toleranceMm: tol } : {}), retention: s.retention, note: `${s.hole.name} 바닥과 ${s.above.ref}(${s.above.label}) 밑면 사이에 ${s.shaft.name}을(를) 끼움: ${s.detail}` });
+      fits.push({ id: s.id, kind: "slot", hole: { part: s.hole.id, sizeMm: s.gapMm }, shaft: { part: s.shaft.id, sizeMm: s.heightMm }, ...(tol != null ? { toleranceMm: tol } : {}), retention: s.retention, note: `${s.hole.name} 바닥과 ${s.above.ref}(${s.above.label}) 밑면 사이에 ${eulReul(s.shaft.name)} 끼움: ${s.detail}` });
     }
     const process: ProcessSpec = { kind };
     const materials = [...new Set(regions.map((r) => r.material.name).filter(Boolean))];

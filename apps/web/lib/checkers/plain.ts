@@ -1,5 +1,5 @@
 import type { LocalProject } from "../project-types";
-import { slotFits } from "./geometry";
+import { eulReul, slotFits } from "./geometry";
 import type { CheckerReport, DesignFinding } from "./types";
 
 // 사람에게 보이는 글을 쉬운 말로: 규칙 id(fit-clearance), 필드 이름(process.bedMm), 부위 id(ped-in-body)를
@@ -9,7 +9,7 @@ import type { CheckerReport, DesignFinding } from "./types";
 export function namesFor(project: LocalProject): Map<string, string> {
   const names = new Map<string, string>();
   for (const r of project.housing?.regions ?? []) names.set(r.id, r.name);
-  for (const f of slotFits(project).fits) names.set(f.id, `${f.shaft.name}을(를) ${f.hole.name}에 끼우는 자리`);
+  for (const f of slotFits(project).fits) names.set(f.id, `${eulReul(f.shaft.name)} ${f.hole.name}에 끼우는 자리`);
   for (const p of project.preciseMockup?.parts ?? []) if (p.group === "housing") names.set(`mockup-${p.id}`, `${p.name}(정밀 목업)`);
   for (const p of project.productForm?.internals ?? []) {
     for (const r of project.housing?.regions ?? []) {
@@ -95,7 +95,7 @@ export function needGroups(report: CheckerReport): NeedGroup[] {
   return [...by.values()].map(({ need, rules }) => {
     const list = [...rules].map(ruleName);
     const shown = list.slice(0, 3).join("·");
-    const line = `${need.ask}: 알려 주시면 ${shown}${list.length > 3 ? ` 등 ${list.length}가지` : list.length > 1 ? ` ${list.length}가지` : ""}를 더 확인해요.`;
+    const line = `${need.ask}: 알려 주시면 ${eulReul(`${shown}${list.length > 3 ? ` 등 ${list.length}가지` : list.length > 1 ? ` ${list.length}가지` : ""}`)} 더 확인해요.`;
     return { key: need.key, ask: need.ask, rules: [...rules], line };
   }).sort((a, b) => (a.key === "other" ? 1 : 0) - (b.key === "other" ? 1 : 0));
 }

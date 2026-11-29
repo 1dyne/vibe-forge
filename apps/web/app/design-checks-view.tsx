@@ -41,7 +41,7 @@ function CheckerBlock({ report }: { report: CheckerReport }) {
       <Group list={info} label="" cls="pass" mark="i" />
     </details>}
     {(unchecked > 0 || report.notBuilt.length > 0) && <details className={s.fold}>
-      <summary>확인하지 못한 것 {unchecked}개</summary>
+      <summary>{unchecked ? `확인하지 못한 것 ${unchecked}개` : `검사에 넣지 못한 것 ${report.notBuilt.length}개`}</summary>
       {(report.needs ?? []).length > 0 && <>
         <p className={s.foldLead}>자료가 없어서 보지 못했어요. 괜찮다는 뜻은 아니에요. 아래 값을 알려 주시면 더 확인해요.</p>
         <ul>{report.needs!.map((n) => <li key={n.key}>{n.line}</li>)}</ul>

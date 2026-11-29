@@ -45,7 +45,7 @@ export function slotFits(project: LocalProject): { fits: SlotFit[]; notBuilt: st
     if (j.method !== "slot") continue;
     const target = housing.regions.find((x) => x.id === j.to);
     const fit = target ? slotUnderPart(r, target, form) : null;
-    if (!fit) { notBuilt.push(`${r.name}을(를) ${target?.name ?? j.to}에 끼우는 자리: 구멍·핀·홈의 치수가 설계에 없어서 여유를 계산하지 못했어요.`); continue; }
+    if (!fit) { notBuilt.push(`${eulReul(r.name)} ${target?.name ?? j.to}에 끼우는 자리: 구멍·핀·홈의 치수가 설계에 없어서 여유를 계산하지 못했어요.`); continue; }
     const other = r.join.filter((x) => x.to === j.to && x !== j).map((x) => x.method).concat(target!.join.filter((x) => x.to === r.id).map((x) => x.method));
     const retention = other.includes("screw") || other.includes("heat_insert") ? "screw" : other.includes("tape") ? "tape" : other.includes("glue") ? "glue" : other.includes("snap") ? "snap" : "none";
     fits.push({ ...fit, retention, detail: j.detail });
@@ -67,6 +67,13 @@ function slotUnderPart(shaft: HousingRegion, hole: HousingRegion, form: ProductF
 }
 
 const round = (x: number) => Math.round(x * 1000) / 1000;
+
+/** 받침이 있으면 을, 없으면 를 (한글이 아닌 글자로 끝나면 을(를)) */
+export function eulReul(word: string): string {
+  const c = word.trim().charCodeAt(word.trim().length - 1);
+  if (c < 0xac00 || c > 0xd7a3) return `${word}을(를)`;
+  return `${word}${(c - 0xac00) % 28 ? "을" : "를"}`;
+}
 
 /** 내부 부품을 담는 부위 (checkHousing과 같은 기준: 부품 중심이 부위 상자 안) */
 export function holderOf(part: ProductInternal, housing: LocalProject["housing"], form: ProductForm): HousingRegion | null {
