@@ -31,3 +31,9 @@ The exact repository and commit of each copy is in `packages/<dir>/SOURCE.json` 
 Each upstream README credits what it studied: module-wiring-lint took rule ideas (no code) from
 [aklofas/kicad-happy](https://github.com/aklofas/kicad-happy) (MIT, © 2025 Andrew Klofas). print-rule-check's
 example STLs (not copied here) come from `1dyne/sam-stock-audit-mate` (MIT).
+
+## ecapri-dev/simulab-skill — MIT License
+Copyright (c) 2026 ecapri-dev (@0xKapri)
+
+The 3D bench's drawing layer follows SimuLab's method and review checklist (object fills 60–70 % of the frame, callout labels with leader lines that must not overlap, a cross-section inset marked "not to scale", review on contact sheets). The solder thermal model in `apps/web/lib/bench/solder-model.ts` is a TypeScript re-implementation of the structure of `demos/lab03-cautin/model.js` (joint temperature approaching the tip with a time constant, flux burning, wetting vs. a cold ball, pad damage, verdict order) and reuses its assumed constants (time constants 1.0 s / 1.5 s, feed 3 mm/s, 1.5–4.5 mm of wire, pad damage rate). No SimuLab code was copied verbatim and none of its scripts were run. Every number is shown as an assumption ("가정") on screen, because the primary sources could not be opened from this environment.
+Source: https://github.com/ecapri-dev/simulab-skill · License: https://github.com/ecapri-dev/simulab-skill/blob/main/LICENSE

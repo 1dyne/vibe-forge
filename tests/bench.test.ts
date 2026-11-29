@@ -4,34 +4,32 @@ import type { BenchOp } from "../apps/web/lib/bench/types";
 import { GRADE_TEXT, HOLD_MS, bendableRefs, gradeHold, handsStages, holdFill, kitCanFlip, stepNeedsFlip, stepTools } from "../apps/web/lib/bench/hands";
 import { GLOSSARY, glossaryIn, lookupGlossary, splitGlossary } from "../apps/web/lib/bench/glossary";
 
-describe("hold-to-solder grading", () => {
-  it("is lenient: early release is starved, far too long is cold, anything between is good", () => {
+describe("hold-to-solder grading (thermal model)", () => {
+  it("early release does not wet (cold/starved), a normal hold is good, far too long burns the flux then lifts the pad", () => {
     expect(gradeHold(0)).toBe("starved");
-    expect(gradeHold(300)).toBe("starved");
-    expect(gradeHold(HOLD_MS.good - 1)).toBe("starved");
+    expect(gradeHold(Number.NaN)).toBe("starved");
+    expect(gradeHold(700)).toBe("cold");
+    expect(["cold", "starved"]).toContain(gradeHold(HOLD_MS.good - 100));
     expect(gradeHold(HOLD_MS.good)).toBe("good");
     expect(gradeHold(2200)).toBe("good");
     expect(gradeHold(3000)).toBe("good");
-    expect(gradeHold(HOLD_MS.cold)).toBe("good");
-    expect(gradeHold(HOLD_MS.cold + 1)).toBe("cold");
-    expect(gradeHold(9000)).toBe("cold");
-    expect(gradeHold(Number.NaN)).toBe("starved");
+    expect(gradeHold(HOLD_MS.burn - 100)).toBe("good");
+    expect(gradeHold(HOLD_MS.burn)).toBe("burnt");
+    expect(gradeHold(13000)).toBe("lifted");
   });
-  it("forms the cone between heating and the good mark", () => {
-    expect(HOLD_MS.good).toBeGreaterThanOrEqual(1500);
-    expect(HOLD_MS.good).toBeLessThanOrEqual(3000);
-    expect(HOLD_MS.cold).toBeGreaterThan(HOLD_MS.warn);
+  it("keeps a lenient good window with a warning before overheating", () => {
+    expect(HOLD_MS.good).toBeGreaterThanOrEqual(1000);
+    expect(HOLD_MS.good).toBeLessThanOrEqual(2000);
+    expect(HOLD_MS.burn - HOLD_MS.good).toBeGreaterThan(3000);
+    expect(HOLD_MS.warn).toBeLessThan(HOLD_MS.burn);
     expect(holdFill(0)).toBe(0);
     expect(holdFill(HOLD_MS.heat)).toBe(0);
-    expect(holdFill(HOLD_MS.good)).toBe(1);
     expect(holdFill(5000)).toBe(1);
-    const mid = holdFill((HOLD_MS.heat + HOLD_MS.good) / 2);
-    expect(mid).toBeGreaterThan(0.3); expect(mid).toBeLessThan(0.7);
   });
   it("has gentle copy for every grade, with a way to fix", () => {
-    for (const g of ["good", "starved", "cold"] as const) expect(GRADE_TEXT[g].length).toBeGreaterThan(5);
+    for (const g of ["good", "starved", "cold", "burnt", "lifted"] as const) expect(GRADE_TEXT[g].length).toBeGreaterThan(5);
     expect(GRADE_TEXT.starved).toMatch(/다시/);
-    expect(GRADE_TEXT.cold).toMatch(/고쳐/);
+    expect(GRADE_TEXT.cold).toMatch(/데워|고쳐/);
   });
 });
 
