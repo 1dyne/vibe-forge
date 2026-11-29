@@ -48,6 +48,7 @@ for (const kit of KITS) {
     await page.waitForTimeout(250);
     // 겹침 점검: 화면 라벨끼리 겹치는 쌍의 수 (라벨 층이 있을 때만)
     const overlaps = await page.evaluate(() => (window.__benchLabelOverlaps ? window.__benchLabelOverlaps() : null));
+    if (overlaps) console.log(`\n  ${i + 1}단계 ${PHASE_KO[ph]}: ${(await page.evaluate(() => window.__benchLabelWhy?.() ?? [])).join(" / ")}`);
     const buf = await page.screenshot({ type: "jpeg", quality: 80 });
     shots.push({ tag: `${i + 1}단계 · ${PHASE_KO[ph]}${overlaps != null ? ` · 겹침 ${overlaps}` : ""}`, src: `data:image/jpeg;base64,${buf.toString("base64")}`, overlaps });
     process.stdout.write(".");

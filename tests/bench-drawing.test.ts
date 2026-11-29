@@ -69,3 +69,28 @@ describe("label layout", () => {
     expect(layoutProblems(l, small, pts)).toBe(0);
   });
 });
+
+import { sectionFor } from "../apps/web/lib/bench/section";
+describe("cross-section kind (from op and housing join)", () => {
+  const kind = (k: typeof sam, title: string) => sectionFor(k, k.steps.findIndex((s) => s.title === title))?.kind ?? null;
+  it("picks from the op for solder kits", () => {
+    expect(kind(solder, "저항 꽂기")).toBe("tht_insert");
+    expect(kind(solder, "저항 납땜")).toBe("tht_solder");
+    expect(sectionFor(solder, solder.steps.findIndex((s) => s.title === "저항 납땜"))?.lead).toBe("round");
+    expect(sectionFor(solder, solder.steps.findIndex((s) => s.title === "전선 꽂고 납땜"))?.lead).toBe("wire");
+    expect(kind(solder, "이웃 패드 잇기")).toBe("pad_bridge");
+    expect(kind(solder, "부품 확인")).toBeNull();
+    const hp = kitById("header-pins")!, wp = kitById("wire-to-pad")!;
+    expect(kind(hp, "모듈 얹기")).toBe("header_mount");
+    expect(sectionFor(hp, hp.steps.findIndex((s) => s.title === "첫 핀 납땜"))?.lead).toBe("square");
+    expect(kind(wp, "패드 예비납")).toBe("pad_solder");
+  });
+  it("picks from the housing join for the sam enclosure (tape, screw, snap with 0.3mm)", () => {
+    expect(sectionFor(sam, 0)?.kind).toBe("tht_solder");
+    expect(sectionFor(sam, 0)?.lead).toBe("wire");
+    expect(sectionFor(sam, 3)?.kind).toBe("socket");
+    const enc = sam.steps.map((s, i) => [s.title, sectionFor(sam, i)?.kind, sectionFor(sam, i)?.toleranceMm] as const).filter(([t]) => t.endsWith("씌우기"));
+    expect(enc.map((e) => e[1])).toEqual(["tape", "screw", "snap"]);
+    expect(enc.every((e) => e[2] === 0.3)).toBe(true);
+  });
+});

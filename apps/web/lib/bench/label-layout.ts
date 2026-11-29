@@ -6,7 +6,7 @@
 export type Rect = { x: number; y: number; w: number; h: number };
 export type LayoutItem = { id: string; ax: number; ay: number; w: number; h: number; priority: number };
 export type Placed = { id: string; ax: number; ay: number; box: Rect; scale: number; badge?: number };
-export type Layout = { mode: "callout" | "legend"; placed: Placed[]; dropped: string[]; failed: string[]; legend?: { box: Rect; ids: string[]; lineH: number } };
+export type Layout = { mode: "callout" | "legend"; placed: Placed[]; dropped: string[]; failed: string[]; reserved?: Rect[]; legend?: { box: Rect; ids: string[]; lineH: number } };
 
 const hit = (a: Rect, b: Rect, pad = 0) => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
 const area = (a: Rect, b: Rect) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
@@ -68,18 +68,27 @@ function placeAll(items: LayoutItem[], band: Rect, points: Array<[number, number
  * 라벨을 놓는다. points = 가리면 안 되는 점(이번 단계의 모든 핀·구멍), soft = 되도록 덮지 않을 부품 상자.
  * legendLine = 범례 한 줄 높이·글자 폭 계산용 (범례 모드에서만)
  */
-export function layoutLabels(items: LayoutItem[], band: Rect, points: Array<[number, number]>, soft: Rect[] = [], o: { legendW?: (ids: string[]) => number; lineH?: number } = {}): Layout {
+/** 단면 확대창 같은 고정 상자를 놓을 귀퉁이: 점을 가장 적게 가리는 곳 (같으면 오른쪽 위) */
+export function pickCorner(band: Rect, w: number, h: number, points: Array<[number, number]>): Rect {
+  const cs: Rect[] = [[band.x + band.w - w - 4, band.y + 4], [band.x + 4, band.y + 4], [band.x + band.w - w - 4, band.y + band.h - h - 4], [band.x + 4, band.y + band.h - h - 4]].map(([x, y]) => ({ x, y, w, h }));
+  const n = (c: Rect) => points.filter(([x, y]) => coversPoint(c, x, y, 6)).length;
+  return cs.reduce((a, b) => (n(b) < n(a) ? b : a));
+}
+
+export function layoutLabels(items: LayoutItem[], band: Rect, points: Array<[number, number]>, soft: Rect[] = [], o: { legendW?: (ids: string[]) => number; lineH?: number; reserve?: Rect[] } = {}): Layout {
+  const reserve = o.reserve ?? [];
+  const done = (l: Layout): Layout => ({ ...l, reserved: reserve });
   const pts: Array<[number, number]> = [...points, ...items.map((i) => [i.ax, i.ay] as [number, number])];
   const radii = [26, 46, 72, 104, 140];
   for (const scale of [1, 0.88]) {
-    const r = placeAll(items, band, pts, soft, radii, scale);
-    if (!r.failed.length) return { mode: "callout", placed: r.placed, dropped: [], failed: [] };
+    const r = placeAll(items, band, pts, soft, radii, scale, reserve);
+    if (!r.failed.length) return done({ mode: "callout", placed: r.placed, dropped: [], failed: [] });
   }
   // 연장 라벨(우선순위 낮음)을 빼고 다시
   const keep = items.filter((i) => i.priority > 3), dropped = items.filter((i) => i.priority <= 3).map((i) => i.id);
   if (dropped.length) {
-    const r = placeAll(keep, band, pts, soft, radii, 0.88);
-    if (!r.failed.length) return { mode: "callout", placed: r.placed, dropped, failed: [] };
+    const r = placeAll(keep, band, pts, soft, radii, 0.88, reserve);
+    if (!r.failed.length) return done({ mode: "callout", placed: r.placed, dropped, failed: [] });
   }
   // 범례: 띠 왼쪽 위에 번호 목록, 점 옆에는 번호 배지만
   // 띠가 낮으면 범례 줄 간격을 줄인다 (14px 아래로는 줄이지 않는다)
@@ -89,21 +98,23 @@ export function layoutLabels(items: LayoutItem[], band: Rect, points: Array<[num
   // 네 귀퉁이 중 점을 가리지 않는 곳
   const corners: Rect[] = [[band.x + 4, band.y + 4], [band.x + band.w - lw - 4, band.y + 4], [band.x + 4, band.y + band.h - lh - 4], [band.x + band.w - lw - 4, band.y + band.h - lh - 4]].map(([x, y]) => ({ x, y, w: lw, h: lh }));
   // 다 가리면 가장 적게 가리는 귀퉁이 (layoutProblems가 그 수를 센다)
-  const covered = (c: Rect) => pts.filter(([x, y]) => coversPoint(c, x, y, 4)).length;
+  const covered = (c: Rect) => pts.filter(([x, y]) => coversPoint(c, x, y, 4)).length + (reserve.some((r) => hit(c, r, 2)) ? 100 : 0);
   const legendBox = corners.reduce((a, b) => (covered(b) < covered(a) ? b : a));
   const badges = keep.map((i) => ({ ...i, w: 20, h: 20 }));
-  const r = placeAll(badges, band, pts, [], [10, 20, 32, 48], 1, [legendBox]);
-  return { mode: "legend", placed: r.placed.map((p) => ({ ...p, badge: keep.findIndex((k) => k.id === p.id) + 1 })), dropped, failed: r.failed.map((f) => f.id), legend: { box: legendBox, ids: keep.map((k) => k.id), lineH } };
+  const r = placeAll(badges, band, pts, [], [10, 20, 32, 48], 1, [legendBox, ...reserve]);
+  return done({ mode: "legend", placed: r.placed.map((p) => ({ ...p, badge: keep.findIndex((k) => k.id === p.id) + 1 })), dropped, failed: r.failed.map((f) => f.id), legend: { box: legendBox, ids: keep.map((k) => k.id), lineH } });
 }
 
-/** 검수용: 겹친 쌍 + 점을 가린 라벨 + 띠 밖 라벨 (0이어야 한다) */
-export function layoutProblems(l: Layout, band: Rect, points: Array<[number, number]>): number {
-  let n = 0;
-  const boxes = [...l.placed.map((p) => p.box), ...(l.legend ? [l.legend.box] : [])];
+/** 검수용: 겹친 쌍 + 점을 가린 라벨 + 띠 밖 라벨 (0이어야 한다). why에 이유를 적는다 */
+export function layoutProblems(l: Layout, band: Rect, points: Array<[number, number]>, why: string[] = []): number {
+  const boxes: Array<[string, Rect]> = [...l.placed.map((p) => [p.id, p.box] as [string, Rect]), ...(l.legend ? [["범례", l.legend.box] as [string, Rect]] : []), ...(l.reserved ?? []).map((r) => ["단면", r] as [string, Rect])];
   for (let i = 0; i < boxes.length; i++) {
-    if (!inside(boxes[i], band)) n++;
-    for (let j = i + 1; j < boxes.length; j++) if (hit(boxes[i], boxes[j])) n++;
-    if (points.some(([x, y]) => coversPoint(boxes[i], x, y, 1))) n++;
+    const [ni, bi] = boxes[i];
+    if (!inside(bi, band)) why.push(`${ni}: 띠 밖`);
+    for (let j = i + 1; j < boxes.length; j++) if (hit(bi, boxes[j][1])) why.push(`${ni} ↔ ${boxes[j][0]} 겹침`);
+    const covered = points.filter(([x, y]) => coversPoint(bi, x, y, 1)).length;
+    if (covered) why.push(`${ni}: 점 ${covered}개 가림`);
   }
-  return n + l.failed.length;
+  for (const f of l.failed) why.push(`${f}: 자리 없음`);
+  return why.length;
 }

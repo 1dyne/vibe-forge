@@ -8,7 +8,9 @@ import { GRADE_TEXT, HOLD_MS, TOOL_NAME, bendableRefs, handsStages, stageText, s
 type Motion = "idle" | "tilt" | "stoke" | "blaze" | "fallen";
 import "./bench.css";
 import BenchLabels from "./bench-labels";
+import { SECTION_W } from "./bench-section";
 import { stepLabels } from "../../lib/bench/labels";
+import { sectionFor } from "../../lib/bench/section";
 import { tintCss } from "../../lib/find/classify";
 
 /** **굵게**와 사전 말(ⓘ)을 함께 그린다. seen = 이 단계에서 이미 ⓘ를 단 말 */
@@ -325,6 +327,9 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
     else say("‘직접’을 켜면 손으로 납땜해 볼 수 있어요", 3200);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, step, finished, intro]);
+  // 단면 확대창: 납땜·꽂기·끼우기·붙이기 단계에서 접합부를 잘라 본 그림
+  const section = useMemo(() => { const spec = cur && !finished ? sectionFor(kit, step) : null; return spec ? { spec } : null; }, [kit, step, cur, finished]);
+  const sectionOn = useRef(false); sectionOn.current = !!section;
   // 이번 단계에 쓰는 연장·부품을 장면에서 빛내고 이름표를 단다
   const tools = useMemo(() => (cur && !finished ? stepTools(cur) : []), [cur, finished]);
   useEffect(() => {
@@ -344,8 +349,10 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
       // 아래쪽은 시점 알약과 EE 달그락 중 더 높은 것까지 가린 것으로 본다
       const mascot = document.querySelector(".bench-mascot") as HTMLElement | null;
       const low = Math.min(lowRef.current?.getBoundingClientRect().top ?? H, mascot?.getBoundingClientRect().top ?? H);
-      if (W >= 900) { api.current?.setInsets(0, 0, 0, 424); setBand((b) => (b.x === 8 && b.w === W - 440 && b.h === H - 16 ? b : { x: 8, y: 8, w: W - 440, h: H - 16 })); }
-      else { api.current?.setInsets(top + 12, H - low + 14); const nb = { x: 6, y: Math.round(top + 6), w: W - 12, h: Math.max(80, Math.round(low - top - 12)) }; setBand((b) => (b.x === nb.x && b.y === nb.y && b.w === nb.w && b.h === nb.h ? b : nb)); }
+      // 단면 확대창 자리만큼 카메라 띠를 왼쪽으로 줄인다 (확대창이 핀을 가리지 않게)
+      const sx = sectionOn.current ? SECTION_W + 10 : 0;
+      if (W >= 900) { api.current?.setInsets(0, 0, 0, 424 + sx); setBand((b) => (b.x === 8 && b.w === W - 440 && b.h === H - 16 ? b : { x: 8, y: 8, w: W - 440, h: H - 16 })); }
+      else { api.current?.setInsets(top + 12, H - low + 14, 0, sx); const nb = { x: 6, y: Math.round(top + 6), w: W - 12, h: Math.max(80, Math.round(low - top - 12)) }; setBand((b) => (b.x === nb.x && b.y === nb.y && b.w === nb.w && b.h === nb.h ? b : nb)); }
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -434,7 +441,7 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
       {!ready && !failed && <div className="bench-loading"><span className="spin" />작업대를 펼치는 중…</div>}
       {failed && <div className="bench-loading">이 기기에서는 3D를 열 수 없어요. 아래 단계 설명을 따라 해 보세요.</div>}
 
-      {ready && <BenchLabels api={api.current} labels={labels} band={band} hidden={intro || !!holdUi} />}
+      {ready && <BenchLabels api={api.current} labels={labels} band={band} hidden={intro || !!holdUi} section={section} />}
 
       <header className="bench-top" ref={topRef}>
         {onClose ? <button type="button" className="bench-brand" onClick={leave} aria-label="작업대로 돌아가기">← 작업대</button> : <a className="bench-brand" href={backHref} aria-label="돌아가기">← 달그락</a>}

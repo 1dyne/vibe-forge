@@ -55,6 +55,9 @@ export type BenchOp =
   /** 하우징 부위를 위에서 내려 씌운다 */
   | { op: "enclose"; refs: string[] };
 
+/** 하우징 결합 방식 (조립 가이드·하우징 계획의 join.method와 같은 이름) */
+export type BenchJoin = "screw" | "heat_insert" | "snap" | "magnet" | "tape" | "glue" | "slot" | "sew" | "velcro";
+
 export type BenchMistake = { kind: "cold" | "bridge" | "starved"; title: string; looks: string; fix: string };
 
 export type BenchStep = {
@@ -74,6 +77,9 @@ export type BenchStep = {
   doneWhen: string;
   /** 미리 해 둔 단계: 화면을 따라 하지 않아도 바로 완료로 넘길 수 있다 */
   prepared?: boolean;
+  /** 하우징 씌우기: 결합 방식(양면테이프·나사·끼움…)과 공차(mm). 단면 확대창이 고른다 */
+  join?: BenchJoin[];
+  toleranceMm?: number;
   /** 아주 쉬운 순서: 한 줄에 동작 하나. 있으면 달그락을 눌러 체크하며 따라 할 수 있다 */
   easy?: string[];
 };

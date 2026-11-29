@@ -268,3 +268,10 @@ body:has(.bench){background:#e9e5dd;overflow:hidden}
 .bench-labels .badge{fill:#1d6e60;stroke:#fff;stroke-width:1.5}
 .bench-labels .badge-t{font:700 12px system-ui,sans-serif;fill:#fff}
 .bench-labels .legend .num{font-weight:800;fill:#1d6e60}
+/* 단면 확대창 (bench-section.tsx) */
+.bench-labels .sx-lead line{stroke:#1d2033;stroke-width:1.6;stroke-dasharray:5 4}
+.bench-labels .sx-lead circle{fill:none;stroke:#1d2033;stroke-width:1.6}
+.bench-section .sx-title{font:700 11.5px "IBM Plex Sans KR",system-ui,sans-serif;fill:#1d2033}
+.bench-section .sx-scale{font:600 11px "IBM Plex Sans KR",system-ui,sans-serif;fill:#6b6f7c}
+.bench-section .sx-read{font:700 12px "IBM Plex Sans KR",system-ui,sans-serif;fill:#b44a12}
+.bench-section .sx-note text,.bench-section .sx-dim{font:600 11px "IBM Plex Sans KR",system-ui,sans-serif;fill:#1d2033}
