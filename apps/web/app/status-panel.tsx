@@ -10,6 +10,7 @@ import FilesView from "./files-view";
 import RevisionView from "./revision-view";
 import VerifyView from "./verify-view";
 import { revisionOf } from "../lib/revision";
+import { QaStatusBlock } from "./qa-view";
 
 // 오른쪽 패널: 이 프로젝트가 지금 어디에 있는지. Claude Code의 오른쪽 패널(환경·결과물)
 // 자리다. 대화는 방마다 따로지만 여기는 하나라서, 어느 방에 있든 같은 것을 본다.
@@ -87,6 +88,7 @@ export default function StatusPanel({ mode, project, board, items, newMarks, sho
           : <button className="now-line" onClick={() => { setNow(board.real.now?.text ?? ""); setEditingNow(true); }}>{board.real.now ? <>지금 <b>{board.real.now.text}</b></> : "지금 하는 일 적기"}</button>}
       </section>}
 
+      <QaStatusBlock project={project} onOpen={() => onOpenItem("document:qa")} />
       {project.build && <section className="status-block"><details className="status-details"><summary>회로 확인 사다리</summary><VerifyView project={project} busy={busy} onSubmit={onVerify as never} /></details></section>}
       <section className="status-block"><details className="status-details" open={!board.cards.length}><summary>진행 단계</summary><div className="status-progress"><ProgressPanel project={project} onAction={onAction} busy={busy} /></div></details></section>
 
