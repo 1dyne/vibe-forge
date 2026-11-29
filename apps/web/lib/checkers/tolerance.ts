@@ -38,7 +38,7 @@ export function toleranceStacks(project: LocalProject): { stacks: Stack[]; notBu
     const floorTop = regionBox(f.hole, form)!.min[2] + (f.hole.material.thicknessMm ?? 0);
     stacks.push(partInPocket({
       id: f.id,
-      title: `${f.shaft.name}이(가) ${f.hole.name} 바닥과 ${f.above.label} 사이에 들어가는지`,
+      title: `${f.hole.name} 바닥과 ${f.above.label} 사이의 ${f.shaft.name}`,
       walls: [
         printedDim(f.hole, "floor-top", `${f.hole.name} 바닥 윗면 높이`, floorTop, "z"),
         { id: "above-bottom", label: `${f.above.label} 밑면 높이`, nominal: round(f.above.position[2]), preset: f.above.stackedWith?.length ? "header-seat" : "hand-placement" }
@@ -59,7 +59,7 @@ export function toleranceStacks(project: LocalProject): { stacks: Stack[]; notBu
       if (pocket - size > TIGHT_MM) { roomy++; continue; }
       stacks.push(partInPocket({
         id: `${p.ref}-in-${holder.id}-${k === 0 ? "x" : "y"}`,
-        title: `${p.label}이(가) ${holder.name} 안에 ${axis}로 들어가는지`,
+        title: `${holder.name} 안쪽 ${axis}의 ${p.label}`,
         pocket: printedDim(holder, "pocket", `${holder.name} 안쪽 ${axis}`, pocket, "xy"),
         part: partDim(p, "part", `${p.label} ${axis}`, size)
       }));
