@@ -35,13 +35,13 @@ export function mergeSteps(fixes: string[]): string[] {
   const steps: string[] = [];
   const locate = /턱|홈|걸림턱|자리를 잡/.test(all);
   const fasten = /테이프|접착|나사/.test(all);
-  if (locate) steps.push("자리를 잡아 주는 턱이나 홈을 출력해 넣어요. 손으로 맞추지 않아도 늘 같은 자리에 들어가요.");
+  if (locate) steps.push("자리를 잡아 주는 턱이나 홈을 출력해 넣어요.");
   const widen = [...all.matchAll(/틈을 ([\d.]+)mm(?:쯤)? (?:넓히|더 주)/g)].map((m) => Number(m[1])).filter((x) => Number.isFinite(x));
-  if (widen.length) steps.push(`${locate ? "턱을 넣기 어렵다면 " : ""}틈을 ${Math.max(...widen).toFixed(2).replace(/0$/, "")}mm 넓혀요. 그러면 거의 모두 맞아요.`);
-  else if (/틈을 주|틈을 [^.]*더/.test(all)) steps.push(`${locate ? "턱을 넣기 어렵다면 " : ""}틈을 조금 줘요.`);
-  if (/모따기/.test(all)) steps.push("입구를 비스듬히 깎아(모따기) 잘 들어가게 해요.");
-  if (/시험 조각/.test(all)) steps.push("본 출력 전에 작은 시험 조각을 뽑아 맞춰 봐요.");
-  if (fasten) steps.push(`${steps.length ? "앞의 방법이 어렵다면 " : ""}양면테이프·접착제·나사로 고정해요. 붙이기 전에 자리를 먼저 대 봐요.`);
+  if (widen.length) steps.push(`${locate ? "턱이 어렵다면 " : ""}틈을 ${Math.max(...widen).toFixed(2).replace(/0$/, "")}mm 넓혀요.`);
+  else if (/틈을 주|틈을 [^.]*더/.test(all)) steps.push(`${locate ? "턱이 어렵다면 " : ""}틈을 조금 줘요.`);
+  if (/모따기/.test(all)) steps.push("입구를 비스듬히 깎아(모따기) 둬요.");
+  if (/시험 조각/.test(all)) steps.push("작은 시험 조각을 먼저 뽑아 맞춰 봐요.");
+  if (fasten) steps.push(`${steps.length ? "그것도 어렵다면 " : ""}테이프·접착제·나사로 고정해요(붙이기 전에 자리를 대 봐요).`);
   // 위 셋에 들어가지 않은 문장은 그대로 (같은 문장은 한 번)
   const covered = /턱|홈|걸림턱|자리를 잡|틈을|테이프|접착|나사|붙이기 전에|자리를 먼저|모따기|시험 조각/;
   for (const fix of fixes) for (const sentence of fix.split(/(?<=[.요])\s+/)) {

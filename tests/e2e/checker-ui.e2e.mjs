@@ -78,6 +78,7 @@ async function open(projectId, fileRe, shot, expectRe, device = "desktop") {
   const folded = await panel.innerText();
   must(expectRe.test(folded), `${shot}-${device}: ${expectRe}`);
   must(!TECH.test(folded), `${shot}-${device}: 접힌 화면에 규칙 id·필드 이름이 없어요`);
+  must(!/을\(를\)|이\(가\)|은\(는\)|와\(과\)/.test(folded), `${shot}-${device}: 조사가 이름에 맞게 붙었어요`);
   await panel.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${shots}/${shot}-${device}-screen.png` });
   // 작업대는 스스로 스크롤하는 칸이라, 패널 전체를 찍을 때는 화면을 패널 높이만큼 늘린다
@@ -102,8 +103,8 @@ async function open(projectId, fileRe, shot, expectRe, device = "desktop") {
 try {
   for (const device of ["desktop", "phone"]) {
     await open(finalId, /circuit-plan\.md/, "1-circuit-sam", /고쳐야 저장돼요 0 · 한 번 봐 주세요 1 · 확인하지 못했어요 4[\s\S]*출처를 확인하지 못한 기준[\s\S]*U1\.G7/, device);
-    await open(finalId, /하우징\.md/, "2-housing-sam", /고쳐야 저장돼요 0 · 한 번 봐 주세요 0 · 확인하지 못했어요 \d+[\s\S]*확인하지 못한 것/, device);
-    await open(firstId, /하우징\.md/, "3-housing-first-design", /받침대를 몸통에 끼우는 자리: 설계상 틈이 0이에요[\s\S]*붙잡아 주는 것이 없어요[\s\S]*가정이라 여기서는 '한 번 봐 주세요'/, device);
+    await open(finalId, /하우징\.md/, "2-housing-sam", /고쳐야 저장돼요 0 · 한 번 봐 주세요 2 · 확인하지 못했어요 \d+[\s\S]*앞쪽 띠를 몸통에 끼우는 자리[\s\S]*이렇게 고쳐요/, device);
+    await open(firstId, /하우징\.md/, "3-housing-first-design", /같은 자리에서 나온 것[\s\S]*받침대를 몸통에 끼우는 자리[\s\S]*설계상 틈이 0이에요[\s\S]*붙잡아 주는 것이 없어요[\s\S]*받침대가 ATOMS3 Lite 밑에 들어가지 않아요[\s\S]*이렇게 고쳐요[\s\S]*자리를 잡아 주는 턱/, device);
     await open(firstId, /정밀목업\.json/, "4-mockup-first-design", /설계 검사/, device);
   }
   log("캡처:", shots);

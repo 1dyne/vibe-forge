@@ -40,19 +40,28 @@ function SpotRow({ spot }: { spot: Spot }) {
     <span>{spot.severity === "blocked" ? "!" : "?"}</span>
     <div className={s.rowBody}>
       <p><b className={s.spotTitle}>{spot.title}</b> · {SEV_PLAIN[spot.severity]}{spot.assumption && <i className={s.star} title="출처를 확인하지 못한 기준이 섞여 있어요"> ✱</i>}</p>
-      <ul className={s.problems}>{spot.problems.map((p, i) => <li key={i}>{p}</li>)}</ul>
-      {spot.steps.length > 0 && <><p className={s.fix}>이렇게 고쳐요</p><ol className={s.steps}>{spot.steps.map((t, i) => <li key={i}>{t}</li>)}</ol></>}
-      <Numbers findings={spot.findings} />
+      <ul className={s.problems}>{spot.problems.map((p, i) => <li key={i}>{short(p)}</li>)}</ul>
+      {spot.steps.length > 0 && <><p className={s.fix}>이렇게 고쳐요</p><ol className={s.steps}>{spot.steps.slice(0, 3).map((t, i) => <li key={i}>{t}</li>)}</ol></>}
+      {spot.steps.length > 3 && <details className={s.numbers}><summary>다른 방법 {spot.steps.length - 3}개</summary><ol className={s.steps} start={4}>{spot.steps.slice(3).map((t, i) => <li key={i}>{t}</li>)}</ol></details>}
+      <Numbers findings={spot.findings} full={spot.problems} />
     </div>
   </div>;
 }
 
-/** '숫자로 보기': 근거 숫자와, 계산하려고 채워 넣은 가정 */
-function Numbers({ findings }: { findings: DesignFinding[] }) {
+/** 화면에는 첫 문장만(그리고 "100개를 만들면…" 같은 빈도). 전체 문장은 '자세히 보기'에 */
+function short(text: string): string {
+  const sentences = text.split(/(?<=[.요])\s+/);
+  return [sentences[0], ...sentences.slice(1).filter((x) => /100개를 만들면|개가 그래요/.test(x))].join(" ");
+}
+
+/** '자세히 보기': 줄이지 않은 문장, 근거 숫자, 계산하려고 채워 넣은 가정 */
+function Numbers({ findings, full = [] }: { findings: DesignFinding[]; full?: string[] }) {
   const lines = [...new Set(findings.map((f) => f.evidence))];
   const assumed = [...new Set(findings.flatMap((f) => f.assumed ?? []))];
-  return <details className={s.numbers}><summary>숫자로 보기</summary>
-    {lines.map((l, i) => <small key={i}>{l}</small>)}
+  const longer = full.filter((p) => short(p) !== p);
+  return <details className={s.numbers}><summary>자세히 보기</summary>
+    {longer.map((l, i) => <small key={`t${i}`}>{l}</small>)}
+    {lines.map((l, i) => <small key={i}>숫자: {l}</small>)}
     {assumed.length > 0 && <small>계산하려고 가정한 것: {assumed.join(" · ")}</small>}
   </details>;
 }
@@ -64,7 +73,7 @@ function CheckerBlock({ report, findings }: { report: CheckerReport; findings: D
   const unchecked = report.unchecked ?? 0;
   return <div className={s.block}>
     <h4>{TITLE[report.checker]}</h4>
-    {!must.length && !look.length && <p className={s.ok}>{report.findings.some((f) => f.severity !== "info") ? "나머지 문제는 위 '같은 자리에서 나온 것'에 모았어요." : "고칠 곳을 찾지 못했어요."}{unchecked ? " 아래 '확인하지 못한 것'은 자료가 없어 보지 못한 것이라, 괜찮다는 뜻은 아니에요." : ""}</p>}
+    {!must.length && !look.length && !report.findings.some((f) => f.severity !== "info") && <p className={s.ok}>고칠 곳을 찾지 못했어요.{unchecked ? " 자료가 없어 보지 못한 것은 아래에 있어요." : ""}</p>}
     <Group list={must} label={SEV_PLAIN.blocked} cls="fail" mark="!" />
     <Group list={look} label={SEV_PLAIN.warning} cls="unknown" mark="?" />
     {info.length > 0 && <details className={s.fold}>
@@ -96,9 +105,9 @@ function Group({ list, label, cls, mark }: { list: DesignFinding[]; label: strin
     <div className="check-list">{list.map((f, i) => <div key={`${f.ruleId}-${i}`} className={cls}>
       <span>{mark}</span>
       <div className={s.rowBody}>
-        <p>{f.text ?? f.message}{f.assumption && <i className={s.star} title="출처를 확인하지 못한 기준이에요"> ✱</i>}</p>
+        <p>{short(f.text ?? f.message)}{f.assumption && <i className={s.star} title="출처를 확인하지 못한 기준이에요"> ✱</i>}</p>
         {(f.fixText ?? f.fix) && <p className={s.fix}>이렇게 고쳐요: {f.fixText ?? f.fix}</p>}
-        <Numbers findings={[f]} />
+        <Numbers findings={[f]} full={[f.text ?? f.message]} />
       </div>
     </div>)}</div>
   </div>;
