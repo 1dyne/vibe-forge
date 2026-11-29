@@ -6,7 +6,9 @@ import wokwi from "./wokwi-pins.json";
 // @wokwi/elements sources (MIT); see THIRD_PARTY_NOTICES.md.
 
 export type PinRole = "power_in" | "power_5v" | "power_3v3" | "ground" | "gpio" | "analog" | "pwm" | "i2c_sda" | "i2c_scl" | "spi" | "uart" | "signal" | "passive";
-export type CardPin = { name: string; roles: PinRole[]; xMm: number | null; yMm: number | null };
+export type CardPin = { name: string; roles: PinRole[]; xMm: number | null; yMm: number | null;
+  /** 보드 안에서만 쓰는 핀(내장 LED·버튼). 헤더로 나오지 않아 배선할 수 없다 */
+  internal?: boolean };
 export type PartCard = {
   id: string;
   model: string;
@@ -311,13 +313,17 @@ const NEW_CARDS: PartCard[] = [
     pins: [
       ...["3V3", "G5", "G6", "G7", "G8"].map((name, i): CardPin => ({ name, roles: name === "3V3" ? ["power_3v3"] : ["gpio", "analog", "pwm"], xMm: 20.89, yMm: Number((7.6 + i * 2.54).toFixed(2)) })),
       ...["G39", "G38", "5V", "GND"].map((name, i): CardPin => ({ name, roles: name === "5V" ? ["power_5v"] : name === "GND" ? ["ground"] : ["gpio", "pwm"], xMm: 3.11, yMm: Number((5.1 + i * 2.54).toFixed(2)) })),
-      { name: "G2", roles: ["gpio", "analog", "pwm", "i2c_sda"], xMm: null, yMm: null }, { name: "G1", roles: ["gpio", "analog", "pwm", "i2c_scl"], xMm: null, yMm: null }
+      { name: "G2", roles: ["gpio", "analog", "pwm", "i2c_sda"], xMm: null, yMm: null }, { name: "G1", roles: ["gpio", "analog", "pwm", "i2c_scl"], xMm: null, yMm: null },
+      // 보드 안의 핀: G35 = 내장 RGB LED, G41 = 내장 버튼(누르면 LOW). M5Unified src/M5Unified.inl @fb20bf9
+      // (_pin_table_other0의 board_M5AtomS3Lite → GPIO_NUM_35, AtomS3Lite 버튼 GPIO_NUM_41 입력·!gpio_in(41)),
+      // arduino-esp32 variants/m5stack_atoms3/pins_arduino.h (PIN_RGB_LED 35). 2026-11-29 확인.
+      { name: "G35", roles: ["gpio"], xMm: null, yMm: null, internal: true }, { name: "G41", roles: ["gpio"], xMm: null, yMm: null, internal: true }
     ],
     dimensionsMm: [24, 24, 9.5],
     renderer: { type: "fallback", ref: null },
     warnings: ["핀 위치는 윗면(버튼 쪽)을 위로, USB-C를 내 쪽으로 두고 본 기준이에요. 핀 이름 스티커는 아랫면에 있어서, 뒤집어 보면 좌우가 바뀌어요.", "소켓은 아랫면에 있어요. 3V3·G5·G6·G7·G8 다섯 구멍과 G39·G38·5V·G 네 구멍이 서로 다른 쪽이에요. 한 칸 밀려 꽂기 쉬우니 3V3 자리부터 맞춰요.", "GPIO는 3.3V예요. 5V 신호를 직접 넣으면 안 돼요.", "내장 버튼은 G41(누르면 LOW), 내장 RGB LED는 G35예요. 밖으로 나온 핀이 아니에요.", "PSRAM이 없어요. Arduino IDE에서 PSRAM을 켜면 G35 LED가 안 켜져요.", "핀 위치(mm)는 사진에서 잰 대략값이에요. 실물 소켓으로 확인하세요."],
     board: { platform: "arduino", ioRecommendedMa: null, ioAbsoluteMaxMa: null, rail3v3MaxMa: null, rail5vMaxMa: null, ioTolerates5V: false },
-    sourceUrls: ["https://docs.m5stack.com/en/core/AtomS3%20Lite", "https://github.com/m5stack/M5Unified"], verifiedAt: null
+    sourceUrls: ["https://docs.m5stack.com/en/core/AtomS3%20Lite", "https://github.com/m5stack/M5Unified/blob/fb20bf9/src/M5Unified.inl", "https://github.com/espressif/arduino-esp32/blob/master/variants/m5stack_atoms3/pins_arduino.h"], verifiedAt: null
   },
   {
     id: "hx711-module", model: "HX711 로드셀 앰프 모듈 (24비트 ADC)", aliases: ["HX711", "로드셀 앰프", "무게 센서 모듈", "SZH-SSBH-016"], type: "sensor", boardCompatibility: "디지털 핀 2개(DT·SCK) · 로드셀 4선 연결",
