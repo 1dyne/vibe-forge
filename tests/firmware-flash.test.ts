@@ -146,10 +146,10 @@ describe("펌웨어 설명과 올린 기록", () => {
     expect(classifyLine(notes, "hello", expectPattern)).toBeNull();
   });
   it("올린 기록은 최근 것만 남기고, 마지막 성공을 안다", () => {
-    const p: { firmware?: never } = {};
+    const p: { firmware?: import("../apps/web/lib/firmware-notes").FirmwareState } = {};
     for (let i = 0; i < MAX_FLASH_RECORDS + 5; i++) addFlash(p, { id: String(i), version: `0.${i}`, at: "", board: "b", method: "web", by: "person", ok: i % 2 === 0 });
     addFlash(p, { id: "x", version: "9", at: "", board: "b", method: "ide", by: "person", ok: false });
-    expect((p as { firmware: { flashes: unknown[] } }).firmware.flashes).toHaveLength(MAX_FLASH_RECORDS);
+    expect(p.firmware!.flashes).toHaveLength(MAX_FLASH_RECORDS);
     expect(lastFlash(p)?.version).toBe(`0.${MAX_FLASH_RECORDS + 4}`);
   });
 });

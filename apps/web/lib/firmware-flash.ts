@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { LocalProject } from "./project-types";
-import { findCard } from "./parts/catalog";
 
 // 펌웨어를 "컴파일 → 브라우저에서 올리기"로 잇는 서버 쪽.
 //
@@ -12,87 +11,8 @@ import { findCard } from "./parts/catalog";
 // 받아 가지 않아도 몇 분 뒤 지운다. 프로젝트 기록에는 저장하지 않는다(지문 sha256과
 // 크기만 올린 기록에 남는다).
 
-// ─── 보드 ─────────────────────────────────────────────────────────
-
-export type ChipFamily = "esp32" | "esp32s3" | "esp32c3" | "avr" | "rp2040";
-/** 보드 하나에 대해 알아야 할 것. 값은 arduino-esp32 boards.txt 기준이며 실물 확인 목록에 있다 */
-export type BoardFlash = {
-  catalogId: string;
-  boardName: string;
-  /** arduino-cli의 보드 이름(FQBN). 메뉴 옵션까지 포함 */
-  fqbn: string;
-  /** arduino-cli core install 이름과 보드 매니저 주소 */
-  core: string;
-  coreUrl: string | null;
-  chip: ChipFamily;
-  /** 브라우저(esptool-js)로 올릴 수 있는 보드인가 */
-  browserFlash: boolean;
-  /** ESP32 계열의 플래시 배치. 연결 앱이 결과 파일에 주소를 붙일 때 쓴다 */
-  layout: { bootloader: number; partitions: number; bootApp0: number; app: number } | null;
-  /** 어느 구멍에 꽂는지, 한 줄 */
-  usbPlug: string;
-  /** 업로드가 안 붙을 때 누르는 버튼. 없으면 null */
-  bootButton: { name: string; how: string } | null;
-  /** 시리얼 창의 기본 속도 */
-  baud: number;
-  /** 시리얼에 아무것도 안 나올 때 이 보드에서 먼저 볼 것 */
-  silentHint: string;
-};
-
-const ESP32_URL = "https://espressif.github.io/arduino-esp32/package_esp32_index.json";
-const LAYOUT_ESP32 = { bootloader: 0x1000, partitions: 0x8000, bootApp0: 0xe000, app: 0x10000 };
-const LAYOUT_S3 = { bootloader: 0x0, partitions: 0x8000, bootApp0: 0xe000, app: 0x10000 };
-
-export const BOARD_FLASH: Record<string, BoardFlash> = {
-  "esp32-devkit-v1": { catalogId: "esp32-devkit-v1", boardName: "ESP32 DevKit V1", fqbn: "esp32:esp32:esp32", core: "esp32:esp32", coreUrl: ESP32_URL, chip: "esp32", browserFlash: true, layout: LAYOUT_ESP32, usbPlug: "보드 한쪽 끝의 USB 구멍(마이크로 USB) 하나에 꽂아요.", bootButton: { name: "BOOT", how: "‘연결 중…’에서 멈추면 USB 구멍 옆의 BOOT 버튼을 누른 채로 기다리다가, 진행 막대가 움직이면 손을 떼요." }, baud: 115200, silentHint: "올린 뒤 EN(리셋) 버튼을 한 번 짧게 눌러 보세요. 처음부터 다시 시작하면서 줄이 찍혀요." },
-  "xiao-esp32s3-sense": { catalogId: "xiao-esp32s3-sense", boardName: "Seeed XIAO ESP32S3", fqbn: "esp32:esp32:XIAO_ESP32S3:CDCOnBoot=cdc", core: "esp32:esp32", coreUrl: ESP32_URL, chip: "esp32s3", browserFlash: true, layout: LAYOUT_S3, usbPlug: "보드의 USB-C 구멍에 꽂아요. 구멍은 하나뿐이에요.", bootButton: { name: "B(BOOT)", how: "보드의 B 버튼을 누른 채로 USB를 꽂고, 꽂은 뒤 손을 떼요. 그다음 다시 ‘올리기’를 눌러요." }, baud: 115200, silentHint: "올린 뒤 R(리셋) 버튼을 한 번 짧게 눌러 보세요." },
-  "m5stack-atoms3-lite": { catalogId: "m5stack-atoms3-lite", boardName: "M5Stack ATOMS3 Lite", fqbn: "esp32:esp32:m5stack_atoms3:CDCOnBoot=cdc,PartitionScheme=default_8MB", core: "esp32:esp32", coreUrl: ESP32_URL, chip: "esp32s3", browserFlash: true, layout: LAYOUT_S3, usbPlug: "작은 정육면체 아래쪽의 USB-C 구멍에 꽂아요.", bootButton: { name: "옆면 리셋", how: "옆면 버튼을 LED가 초록색이 될 때까지 2초쯤 꾹 눌렀다 떼요. 그다음 다시 ‘올리기’를 눌러요. 다 올리고 나면 같은 버튼을 짧게 한 번 눌러요." }, baud: 115200, silentHint: "다 올린 뒤 옆면 버튼을 짧게 한 번 눌러야 새 펌웨어로 시작해요." },
-  "arduino-uno-r3": { catalogId: "arduino-uno-r3", boardName: "Arduino UNO R3", fqbn: "arduino:avr:uno", core: "arduino:avr", coreUrl: null, chip: "avr", browserFlash: false, layout: null, usbPlug: "보드 모서리의 네모난 USB-B 구멍에 꽂아요(프린터 케이블 모양).", bootButton: null, baud: 9600, silentHint: "시리얼 창의 속도가 펌웨어의 Serial.begin 숫자와 같은지 보세요." },
-  "arduino-nano": { catalogId: "arduino-nano", boardName: "Arduino Nano", fqbn: "arduino:avr:nano:cpu=atmega328", core: "arduino:avr", coreUrl: null, chip: "avr", browserFlash: false, layout: null, usbPlug: "보드 끝의 USB 구멍(미니 또는 USB-C)에 꽂아요.", bootButton: null, baud: 9600, silentHint: "시리얼 창의 속도가 펌웨어의 Serial.begin 숫자와 같은지 보세요." },
-  "raspberry-pi-pico": { catalogId: "raspberry-pi-pico", boardName: "Raspberry Pi Pico", fqbn: "rp2040:rp2040:rpipico", core: "rp2040:rp2040", coreUrl: "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json", chip: "rp2040", browserFlash: false, layout: null, usbPlug: "보드 끝의 마이크로 USB 구멍에 꽂아요.", bootButton: { name: "BOOTSEL", how: "BOOTSEL 버튼을 누른 채로 USB를 꽂고, 꽂은 뒤 손을 떼요." }, baud: 115200, silentHint: "올린 뒤 USB를 뺐다가 다시 꽂아 보세요." }
-};
-
-/** 프로젝트 회로에서 보드 부품의 카드 id */
-export function boardCatalogId(project: Pick<LocalProject, "build">): string | undefined {
-  return (project.build?.blueprint.components ?? []).find((c) => findCard(c.catalogId)?.type === "board")?.catalogId;
-}
-export function boardFlashFor(catalogId: string | undefined): BoardFlash | null {
-  return catalogId ? BOARD_FLASH[catalogId] ?? null : null;
-}
-
-// ─── 어느 길로 갈지 ────────────────────────────────────────────────
-
-export type FlashEnv = {
-  /** navigator.serial이 있는가 (크롬·엣지 PC) */
-  webSerial: boolean;
-  /** 휴대폰·태블릿인가 */
-  mobile: boolean;
-  /** 이 사람의 연결 앱이 켜져 있는가 */
-  helperOnline: boolean;
-  /** 이 프로젝트의 보드 */
-  board: BoardFlash | null;
-  /** 컴파일할 Arduino 펌웨어(.ino)가 있는가 */
-  hasSketch: boolean;
-};
-export type FlashPath = { path: "web" | "ide"; title: string; reasons: string[]; fix: string | null };
-
-/**
- * 화면이 스스로 고르는 길. web = 이 화면에서 컴파일·올리기·시리얼까지, ide = Arduino IDE를 따라 하는 길.
- * 막히는 이유를 모두 모아 사람이 알아들을 말로 돌려준다. 가장 먼저 풀 것 하나는 fix에 둔다.
- */
-export function decideFlashPath(env: FlashEnv): FlashPath {
-  const reasons: string[] = [];
-  let fix: string | null = null;
-  const add = (reason: string, how: string | null) => { reasons.push(reason); if (!fix && how) fix = how; };
-  if (env.mobile) add("휴대폰이나 태블릿에서는 보드에 펌웨어를 올릴 수 없어요.", "보드를 꽂을 컴퓨터(윈도·맥)에서 이 화면을 열어 주세요.");
-  else if (!env.webSerial) add("이 브라우저는 USB로 보드와 이야기하는 기능(Web Serial)이 없어요. 사파리·파이어폭스가 그래요.", "크롬이나 엣지로 이 화면을 열면 여기서 바로 올릴 수 있어요.");
-  if (!env.board) add("이 프로젝트의 보드를 아직 몰라요.", "회로에 보드를 넣으면 알맞은 길을 알려 드려요.");
-  else if (!env.board.browserFlash) add(`${env.board.boardName}는 아직 브라우저에서 올리기를 지원하지 않아요. 지금은 ESP32 계열 보드만 돼요.`, null);
-  if (!env.hasSketch) add("올릴 Arduino 펌웨어(.ino)가 아직 없어요.", "달그락에게 펌웨어를 만들어 달라고 말해 주세요.");
-  if (!env.helperOnline) add("컴퓨터의 달그락 연결 앱이 꺼져 있어요. 컴파일은 연결 앱이 해요.", "연결 앱을 켜면 이 화면이 알아서 바뀌어요.");
-  if (!reasons.length) return { path: "web", title: "이 화면에서 바로 올릴 수 있어요", reasons: [], fix: null };
-  return { path: "ide", title: "지금은 Arduino IDE로 올리는 길을 안내할게요", reasons, fix };
-}
+export * from "./firmware-shared";
+import type { BoardFlash, ChipFamily } from "./firmware-shared";
 
 // ─── 펌웨어 소스 ────────────────────────────────────────────────────
 
@@ -136,43 +56,6 @@ export function sketchFor(project: Pick<LocalProject, "workspaceFiles" | "build"
   const out = files.map((f) => ({ name: f === main ? `${sketchName}.ino` : f.name, content: f.content }));
   if (out.reduce((n, f) => n + Buffer.byteLength(f.content), 0) > MAX_SKETCH_BYTES) return null;
   return { sketchName, files: out, version: detectVersion(main.content), source };
-}
-
-// ─── 시리얼 기대 줄 대조 ────────────────────────────────────────────
-
-export type SerialMatch = { expected: string; seen: boolean; line: string | null; index: number | null };
-
-const norm = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/**
- * 기대 줄 하나를 정규식으로. <무엇>·*·…·... 는 아무 글자, 기대 줄 안의 숫자는 아무 숫자로 본다
- * (센서 값은 매번 다르니까). 대소문자와 공백 수는 따지지 않는다.
- */
-export function expectPattern(expected: string): RegExp {
-  const parts = norm(expected).split(/(<[^>]*>|\*|…|\.\.\.|-?\d+(?:\.\d+)?)/);
-  const body = parts.map((p, i) => i % 2 === 1 ? (/^-?\d/.test(p) ? "-?\\d+(?:\\.\\d+)?" : ".*?") : escape(p)).join("");
-  return new RegExp(body);
-}
-
-/**
- * 받은 줄들에서 기대 줄마다 처음 맞는 줄을 찾는다. 맞았다고 통과가 되지는 않는다:
- * 화면은 "이 줄이 나왔어요"까지만 보여 주고, 판단은 사람이 버튼으로 한다.
- */
-export function matchSerial(expected: string[], lines: string[]): SerialMatch[] {
-  const normalized = lines.map(norm);
-  return expected.map((e) => {
-    const plain = norm(e);
-    const re = expectPattern(e);
-    const index = normalized.findIndex((line) => line.includes(plain) || re.test(line));
-    return { expected: e, seen: index >= 0, line: index >= 0 ? lines[index] : null, index: index >= 0 ? index : null };
-  });
-}
-
-/** 테스트 결과로 보낼 근거 글. 사람이 보낼지 고른다 */
-export function serialEvidence(matches: SerialMatch[], lines: string[], limit = 12): string {
-  const head = matches.map((m) => `${m.seen ? "✓" : "✗"} 기대 “${m.expected}”${m.line ? ` → 받은 줄 “${m.line.slice(0, 120)}”` : " → 아직 안 나옴"}`).join("\n");
-  const tail = lines.slice(-limit).map((l) => l.slice(0, 160)).join("\n");
-  return `${head}\n\n[시리얼 창 마지막 ${Math.min(limit, lines.length)}줄]\n${tail}`.slice(0, 1000);
 }
 
 // ─── 컴파일 오류를 쉬운 말로 ────────────────────────────────────────
