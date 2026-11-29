@@ -279,7 +279,7 @@ describe("Claude connector", () => {
     expect(outside.content[0].text).toContain("BAT1");
     const formed = await tool(token, "set_product_form", { projectId: id, form: productForm });
     expect(formed.structuredContent!.files.map((f: { kind: string }) => f.kind)).toContain("product");
-    await tool(token, "submit_circuit", { projectId: id, blueprint: { ...blueprint, components: [{ ref: "U1", type: "controller", valueOrModel: "Arduino Nano", reason: "제어", connection: "breadboard" }, { ref: "SW1", type: "switch", valueOrModel: "택트 스위치", reason: "입력", connection: "breadboard" }], nets: [{ name: "5V", kind: "power", members: ["U1.5V", "SW1.A"] }, { name: "GND", kind: "ground", members: ["U1.GND", "SW1.B"] }, { name: "BTN", kind: "signal", members: ["U1.D2", "SW1.A"] }] }, review });
+    await tool(token, "submit_circuit", { projectId: id, blueprint: { ...blueprint, components: [{ ref: "U1", type: "controller", valueOrModel: "Arduino Nano", reason: "제어", connection: "breadboard" }, { ref: "SW1", type: "switch", valueOrModel: "택트 스위치", reason: "입력", connection: "breadboard" }], nets: [{ name: "GND", kind: "ground", members: ["U1.GND", "SW1.B"] }, { name: "BTN", kind: "signal", members: ["U1.D2", "SW1.A"] }] }, review }); // 버튼은 D2와 GND에만 (SW1.A가 5V에도 있으면 D2가 늘 HIGH — wiring:pin-multiple-nets가 막아요)
 
     const cookie = "dalgeurak_session=" + userSessionValue(token);
     const act = async (body: unknown) => (await workflowPost(new NextRequest(`http://localhost:3000/api/projects/${id}/workflow`, { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:3000", cookie }, body: JSON.stringify(body) }), { params: Promise.resolve({ id }) })).json();

@@ -9,6 +9,9 @@ COPY packages/domain/package.json packages/domain/package.json
 COPY packages/rules/package.json packages/rules/package.json
 COPY packages/agents/package.json packages/agents/package.json
 COPY packages/db/package.json packages/db/package.json
+COPY packages/wiring-lint/package.json packages/wiring-lint/package.json
+COPY packages/print-check/package.json packages/print-check/package.json
+COPY packages/tolerance/package.json packages/tolerance/package.json
 RUN npm ci
 COPY . .
 RUN npm run build

@@ -732,8 +732,8 @@
               "join": [
                 {
                   "to": "body",
-                  "method": "snap",
-                  "detail": "핀 3개를 몸통 보스 구멍에 끼움"
+                  "method": "slot",
+                  "detail": "띠 밑의 핀 3개(지름 2.4mm)를 몸통 보스의 구멍(지름 2.7mm)에 끼워 얹음. 걸쇠가 없어 마찰과 무게로만 붙어 있음 (sam_housing.scad: 핀 d=2.4, 구멍 d=2.7)"
                 }
               ],
               "toleranceMm": 0.3,

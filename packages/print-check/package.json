@@ -1,0 +1,10 @@
+{
+  "name": "@dalgeurak/print-check",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "print-rule-check 0.1.0 — vendored from github.com/1dyne/print-rule-check@462a4ba (see SOURCE.json). Do not edit by hand.",
+  "exports": "./src/index.ts",
+  "sideEffects": false
+}

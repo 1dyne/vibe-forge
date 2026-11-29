@@ -57,6 +57,8 @@ import { pendingProposals, proposalSummary, revisionOf } from "./revision";
 import { buildLadder, ladderBrief, verifyOf } from "./verify-ladder";
 import { cleanExtras, extrasText } from "./checklist";
 import { kit, ToolError, type ToolContext, type ToolDefinition, type ToolResult } from "./tool-kit";
+import { designChecks, designChecksBrief } from "./checkers";
+import { designNote, guardDesign } from "./checkers/tool-hooks";
 export { ToolError };
 export type { ToolContext };
 
@@ -433,6 +435,8 @@ function summarize(project: LocalProject, context: ToolContext) {
     powerSuggestedLoads: suggestedLoads(project),
     testPlan: project.testPlan ?? null,
     assemblyPlanCheck: planCheckOf(project),
+    // 검사기 3종(배선·프린트·공차)의 문제와 건너뛴 것. lib/checkers
+    designChecks: designChecksBrief(designChecks(project)),
     qa: { progress: qaProgress(qaOf(project)), items: qaOf(project).items.map(({ id, area, title, result }) => ({ id, area, title, status: result?.status ?? null })), openIssues: qaOf(project).issues.filter((x) => x.status === "open") },
     release: releaseSummary(project),
     firmware: firmwareBrief(project),
@@ -811,7 +815,7 @@ export const TOOLS: ToolDefinition[] = [
         p.workflow = w;
       });
       const fails = build.checks.filter((check) => check.verdict === "fail");
-      return stored(updated, context, `회로를 제출했어요 (상태: ${build.status}).${fails.length ? `\n규칙 검사 실패: ${fails.map((f) => f.message).join(" / ")}` : ""}\n사용자에게 대시보드에서 회로를 확인하고 승인해 달라고 안내하세요.`);
+      return stored(updated, context, `회로를 제출했어요 (상태: ${build.status}).${fails.length ? `\n규칙 검사 실패: ${fails.map((f) => f.message).join(" / ")}` : ""}${designNote(updated, ["wiring"])}\n사용자에게 대시보드에서 회로를 확인하고 승인해 달라고 안내하세요.`);
     }
   },
   {
@@ -1050,6 +1054,7 @@ export const TOOLS: ToolDefinition[] = [
       await ownedProject(parsed.projectId, context);
       const report = checkMockup(spec);
       const catalogNotes = catalogMismatches(spec);
+      guardDesign({ ...(await ownedProject(parsed.projectId, context)), preciseMockup: spec }, ["print"], "정밀 목업");
       const updated = await mutateProject(parsed.projectId, (p) => {
         p.preciseMockup = { ...spec, updatedAt: new Date().toISOString() };
         const w = workflowFor(p);
@@ -1057,7 +1062,7 @@ export const TOOLS: ToolDefinition[] = [
         p.workflow = w;
         pushActivity(p, { source: "claude", title: "정밀 목업" });
       });
-      return stored(updated, context, `정밀 목업을 저장했어요.\n${mockupBrief(spec, report)}${catalogNotes.length ? `\n부품 도서관과 견준 결과:\n${catalogNotes.map((x) => `- ${x}`).join("\n")}` : ""}\n\n${report.failed.length ? "실패한 검사를 고쳐 다시 저장한 뒤에 사람에게 보여주세요." : "사람에게 작업대의 '정밀 목업'에서 돌려 보고, 투명도와 분해로 속을 확인해 달라고 하세요."}`);
+      return stored(updated, context, `정밀 목업을 저장했어요.\n${mockupBrief(spec, report)}${catalogNotes.length ? `\n부품 도서관과 견준 결과:\n${catalogNotes.map((x) => `- ${x}`).join("\n")}` : ""}\n\n${report.failed.length ? "실패한 검사를 고쳐 다시 저장한 뒤에 사람에게 보여주세요." : "사람에게 작업대의 '정밀 목업'에서 돌려 보고, 투명도와 분해로 속을 확인해 달라고 하세요."}${designNote(updated, ["print"])}`);
     }
   }
   ,{
@@ -1119,8 +1124,9 @@ TOOLS.push(
     } } } },
     run: async (input, context) => {
       const { projectId: id, form } = z.object({ projectId: z.string().uuid(), form: ProductFormSchema }).strict().parse(input) as { projectId: string; form: Omit<ProductForm, "updatedAt"> };
-      await ownedProject(id, context);
+      const before = await ownedProject(id, context);
       const saved: ProductForm = { ...form, updatedAt: new Date().toISOString() };
+      guardDesign({ ...before, productForm: saved }, ["print", "tolerance"], "완성품 형태");
       const updated = await mutateProject(id, (p) => {
         const w = workflowFor(p);
         const now = saved.updatedAt;
@@ -1160,7 +1166,7 @@ TOOLS.push(
         saved.internals.length ? `서버가 읽은 배치(좌우가 뒤집히지 않았는지 사용자의 설명과 견줘보세요):\n${placementReadback(saved).map((l) => `- ${l}`).join("\n")}` : "",
         must.length ? "" : "사용자에게 대시보드에서 돌려보고 '속 보기'로 부품 자리를 확인해 달라고 하세요."
       ].filter(Boolean);
-      return stored(updated, context, lines.join("\n\n"));
+      return stored(updated, context, lines.join("\n\n") + designNote(updated, ["print", "tolerance"]));
     }
   },
   {
@@ -1191,6 +1197,7 @@ TOOLS.push(
       const { problems, warnings } = checkHousing(plan, project);
       if (problems.length) throw new ToolError(`하우징 계획을 저장하지 못했어요: ${problems.slice(0, 6).join(" / ")}`);
       const saved = finalizeHousing(plan, project, warnings);
+      guardDesign({ ...project, housing: saved }, ["print", "tolerance"], "하우징 계획");
       const updated = await mutateProject(id, (p) => {
         const w = workflowFor(p);
         snapshot(p, "housing", "set_housing_plan", "하우징 바꾸기 전");
@@ -1201,7 +1208,7 @@ TOOLS.push(
         w.sharedUpdates.push({ id: randomUUID(), agent: "me", text: `하우징: ${saved.regions.map((r) => `${r.name}=${FAB_LABEL[r.method]}`).join(" · ")}`, createdAt: saved.updatedAt });
         p.workflow = w;
       });
-      return stored(updated, context, `하우징 계획을 저장했어요.${warnings.length ? ` 확인 필요: ${warnings.slice(0, 5).join(" / ")}` : ""}`);
+      return stored(updated, context, `하우징 계획을 저장했어요.${warnings.length ? ` 확인 필요: ${warnings.slice(0, 5).join(" / ")}` : ""}${designNote(updated, ["print", "tolerance"])}`);
     }
   },
   {

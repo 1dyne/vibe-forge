@@ -65,7 +65,8 @@ export type BuildBlueprint = {
   shape?: ShapePart[];
 };
 
-export type RuleCheck = { id: string; verdict: "pass" | "fail" | "unknown"; message: string; severity?: "info" | "warning" | "blocked"; affectedRefs?: string[]; evidence?: string };
+export type RuleCheck = { id: string; verdict: "pass" | "fail" | "unknown"; message: string; severity?: "info" | "warning" | "blocked"; affectedRefs?: string[]; evidence?: string;
+  /** 고치는 방법 (배선 검사기 결과에만 있다) */ fix?: string; /** 출처를 확인하지 못한 기준에서 나온 결과 (lib/checkers/severity.ts) */ assumption?: boolean };
 export type EvaluatorReport = {
   summary: string;
   hw: { verdict: "pass" | "fail" | "unknown"; findings: string[]; requiredMeasurements: string[] };
