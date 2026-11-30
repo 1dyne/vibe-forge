@@ -7,7 +7,6 @@ import type { AgentId, AgentPlan, DevProfile, LocalProject, MakerProfile } from 
 import { CHECKLIST, checklistMissing, checklistText } from "./checklist";
 import type { AssemblyGuide, BuildPlan, ProductForm } from "./project-types";
 import { approvedCad, blockingChecks } from "./build-pipeline";
-import { MEETUP_LOCKED_TOOLS, MEETUP_LOCK_MESSAGE, meetupLocked } from "./meetup";
 import { QuotaError, annotateProject } from "./local-project-store";
 import { withLinkParams } from "./links";
 import { PART_CARDS, cardSummary, findCard } from "./parts/catalog";
@@ -47,10 +46,19 @@ import { tools as placeTools, GUIDE_SECTION as PLACE_GUIDE } from "./tools/place
 import { tools as learnTools, GUIDE_SECTION as LEARN_GUIDE } from "./tools/learn-tools";
 import { tools as revisionTools, GUIDE_SECTION as REVISION_GUIDE } from "./tools/revision-tools";
 import { tools as verifyTools, GUIDE_SECTION as VERIFY_GUIDE } from "./tools/verify-tools";
+import { tools as qaTools, GUIDE_SECTION as QA_GUIDE } from "./tools/qa-tools";
+import { tools as releaseTools, GUIDE_SECTION as RELEASE_GUIDE } from "./tools/release-tools";
+import { planCheckOf, checkAssemblyPlan } from "./assembly-plan";
+import { qaOf, qaProgress } from "./qa";
+import { RELEASE_LOCKED_TOOLS, isComplete, releaseLockMessage, releaseOf, releaseSummary } from "./release";
+import { tools as firmwareTools, GUIDE_SECTION as FIRMWARE_GUIDE } from "./tools/firmware-tools";
+import { firmwareBrief } from "./firmware-notes";
 import { pendingProposals, proposalSummary, revisionOf } from "./revision";
 import { buildLadder, ladderBrief, verifyOf } from "./verify-ladder";
 import { cleanExtras, extrasText } from "./checklist";
 import { kit, ToolError, type ToolContext, type ToolDefinition, type ToolResult } from "./tool-kit";
+import { designChecks, designChecksBrief } from "./checkers";
+import { designNote, guardDesign } from "./checkers/tool-hooks";
 export { ToolError };
 export type { ToolContext };
 
@@ -209,6 +217,7 @@ const GUIDE = `# 달그락 대장간 사용 규칙 (Claude용)
 - 부위마다 재료·두께, 결합(나사·인서트·끼움·자석·테이프·접착), 공차, 여는 곳(배터리·충전 단자), 만드는 순서(프린트면 출력 방향·서포트), 비용(원)·시간을 넣는다. 모르는 값은 null.
 - 물·피부·아이·열 환경을 environment에 넣으면 서버가 실링·경화·삼킴·통풍 위험을 붙인다. 배터리가 있으면 여는 곳 없이는 저장되지 않는다.
 - 서버가 STL(프린트), PP 1:1 전개도, 판 재단 SVG, 레진 몰드 계획을 만들어 작업대에 둔다.
+- 설계 검사(검사기 3종: 배선·3D 프린트·공차)는 값이 없으면 그 검사를 건너뛰고 get_project의 designChecks에 "확인하지 못한 것"으로 남긴다. 건너뛴 것이 있으면 사용자에게 하나씩 쉽게 물어 채운다: 프린터의 노즐 지름·층 높이·출력 크기·출력 오차(set_housing_plan의 printer, 또는 add_makerspace), 전원이 줄 수 있는 최대 전류(set_power_budget의 source.maxCurrentMa). 모르면 비워 둔다(지어내지 않는다). 출력 오차(printer.printToleranceMm)는 뽑은 치수가 얼마나 어긋나는지이고, 부위의 toleranceMm(설계 여유)와 다르다.
 
 ## 정해지지 않은 게 있어도 설계는 멈추지 않는다
 - 하우징·전원·부품 값이 아직 정해지지 않아도 설계도·회로·조립 가이드를 만든다. 대시보드 결과물에 노란 '🔧 바뀔 수 있어요' 스티커가 자동으로 붙는다(get_project의 provisional). 사용자에게 "빌드하면서 바뀔 수 있는 곳"이라고 알려 준다.
@@ -426,6 +435,12 @@ function summarize(project: LocalProject, context: ToolContext) {
     power: project.power ?? null,
     powerSuggestedLoads: suggestedLoads(project),
     testPlan: project.testPlan ?? null,
+    assemblyPlanCheck: planCheckOf(project),
+    // 검사기 3종(배선·프린트·공차)의 문제와 건너뛴 것. lib/checkers
+    designChecks: designChecksBrief(designChecks(project)),
+    qa: { progress: qaProgress(qaOf(project)), items: qaOf(project).items.map(({ id, area, title, result }) => ({ id, area, title, status: result?.status ?? null })), openIssues: qaOf(project).issues.filter((x) => x.status === "open") },
+    release: releaseSummary(project),
+    firmware: firmwareBrief(project),
     ideSetupPath: "/find/setup",
     uploadGuide: uploadGuideFor((project.build?.blueprint.components ?? []).find((c) => findCard(c.catalogId)?.type === "board")?.catalogId),
     safety: project.safety ?? null,
@@ -558,6 +573,7 @@ const HousingSchema = z.object({
   }).strict()).min(1).max(10),
   environment: z.object({ indoorOutdoor: z.enum(["indoor", "outdoor", "both"]), water: z.enum(["none", "splash", "rain", "submerge"]), heatSources: z.array(z.string().max(60)).max(6), skinContact: z.boolean(), childUse: z.boolean() }).strict(),
   assemblyOrder: z.array(z.string().max(24)).max(10),
+  printer: z.object({ name: z.string().max(60).optional(), nozzleMm: z.number().min(0.1).max(2).nullable().optional(), layerHeightMm: z.number().min(0.01).max(1).nullable().optional(), bedMm: z.tuple([z.number().min(1).max(2000), z.number().min(1).max(2000), z.number().min(1).max(2000)]).nullable().optional(), printToleranceMm: z.number().min(0).max(2).nullable().optional() }).strict().optional(),
   risks: z.array(z.string().max(300)).max(10).optional()
 }).strict();
 
@@ -577,7 +593,9 @@ const AssemblySchema = z.object({
       z.object({ op: z.literal("check"), how: z.enum(["look", "continuity", "power_on"]), targets: z.array(z.string().min(1).max(40)).min(1).max(4), expected: z.string().min(1).max(120) }).strict()
     ])).max(8).optional(),
     prepared: z.boolean().optional(),
-    easy: z.array(z.string().min(1).max(160)).max(10).optional()
+    easy: z.array(z.string().min(1).max(160)).max(10).optional(),
+    actions: z.array(z.object({ kind: z.enum(["dry_fit", "place", "join", "wire", "solder", "close", "flash", "measure"]), target: z.string().min(1).max(24), onto: z.string().min(1).max(24).optional(), method: z.enum(["screw", "heat_insert", "snap", "magnet", "tape", "glue", "slot", "sew", "velcro", "header", "breadboard", "connector", "solder", "rest"]).optional(), tools: z.array(z.string().min(1).max(40)).max(6), consumables: z.array(z.string().min(1).max(60)).max(6) }).strict()).max(12).optional(),
+    requires: z.array(z.number().int().min(1).max(20)).max(8).optional()
   }).strict()).min(1).max(20)
 }).strict();
 
@@ -585,13 +603,23 @@ const AssemblySchema = z.object({
 // parsed properties look optional (see build-pipeline.ts).
 type TeamTurn = { projectId: string; channel: "main" | AgentId; mode: "work" | "evaluate"; userMessage?: string; replies: Array<{ agent: AgentId; text: string }>; sharedSummary: string; files: Array<{ agent: Exclude<AgentId, "chief">; filename: string; content: string }> };
 
+const ASSEMBLY_PLAN_GUIDE = `## 조립 단계의 구조화된 동작 (set_assembly_guide의 actions · requires)
+조립 방법은 글로만 쓰면 틀려도 아무도 모른다. 그래서 단계마다 동작을 구조로도 적는다: 무엇을(target) 어디에(onto) 어떤 방법으로(method) 어떤 도구(tools)와 소모품(consumables)으로. 문장(action, easy)은 사람에게 보이고, 판단은 구조로 한다.
+- 고정 방법은 지어내지 않는다. 하우징 계획(set_housing_plan)의 join에 적은 방법과 같아야 하고, 다르면 저장이 거절된다. 실제로 다른 방법이 맞다면 하우징 계획을 먼저 고친다.
+- 양면테이프·접착제·열 인서트처럼 되돌리기 어려운 고정 앞에는 dry_fit(자리에 대 보기)를 넣는다.
+- 덮는 동작(close) 뒤에는 안쪽 부품에 납땜·선 연결·부품 놓기를 둘 수 없다. 순서를 실제 손이 닿는 순서로 잡는다.
+- 나사는 굵기와 길이까지(M3×8), 테이프·접착제는 무엇인지 consumables에 적는다. 사람은 그것을 보고 준비한다.
+- 도구는 사람이 가지고 있다고 답한 것(profile.tools)과 대조된다. 없는 도구가 필요하면 사야 하는지·빌릴 수 있는지·다른 방법이 있는지 사람과 정한다.
+- get_project의 assemblyPlanCheck에 지금 가이드의 검사 결과(findings, skipped, materials)가 있다.
+`;
+
 export const TOOLS: ToolDefinition[] = [
   {
     name: "dalgeurak_guide", title: "달그락 대장간 사용 규칙",
     description: "달그락 대장간의 단계, 역할, 기록 규칙을 읽는다. 처음 쓸 때나 규칙이 헷갈릴 때 먼저 호출한다.",
     inputSchema: { type: "object", additionalProperties: false, properties: {} },
     annotations: { readOnlyHint: true },
-    run: async (_input, context) => ({ text: `${GUIDE}\n\n${[REVISION_GUIDE, VERIFY_GUIDE, FILE_GUIDE, LEARN_GUIDE, FINISH_GUIDE, PLACE_GUIDE].join("\n\n")}\n\n현재 서버 도구 (${TOOLS.length}개): ${TOOLS.map((t) => t.name).join(", ")}\n내 대시보드: ${context.dashboardUrl}` })
+    run: async (_input, context) => ({ text: `${GUIDE}\n\n${[REVISION_GUIDE, VERIFY_GUIDE, FILE_GUIDE, LEARN_GUIDE, FINISH_GUIDE, PLACE_GUIDE, ASSEMBLY_PLAN_GUIDE, QA_GUIDE, RELEASE_GUIDE, FIRMWARE_GUIDE].join("\n\n")}\n\n현재 서버 도구 (${TOOLS.length}개): ${TOOLS.map((t) => t.name).join(", ")}\n내 대시보드: ${context.dashboardUrl}` })
   },
   {
     name: "list_projects", title: "내 프로젝트 목록",
@@ -789,7 +817,7 @@ export const TOOLS: ToolDefinition[] = [
         p.workflow = w;
       });
       const fails = build.checks.filter((check) => check.verdict === "fail");
-      return stored(updated, context, `회로를 제출했어요 (상태: ${build.status}).${fails.length ? `\n규칙 검사 실패: ${fails.map((f) => f.message).join(" / ")}` : ""}\n사용자에게 대시보드에서 회로를 확인하고 승인해 달라고 안내하세요.`);
+      return stored(updated, context, `회로를 제출했어요 (상태: ${build.status}).${fails.length ? `\n규칙 검사 실패: ${fails.map((f) => f.message).join(" / ")}` : ""}${designNote(updated, ["wiring"])}\n사용자에게 대시보드에서 회로를 확인하고 승인해 달라고 안내하세요.`);
     }
   },
   {
@@ -1028,6 +1056,7 @@ export const TOOLS: ToolDefinition[] = [
       await ownedProject(parsed.projectId, context);
       const report = checkMockup(spec);
       const catalogNotes = catalogMismatches(spec);
+      guardDesign({ ...(await ownedProject(parsed.projectId, context)), preciseMockup: spec }, ["print"], "정밀 목업");
       const updated = await mutateProject(parsed.projectId, (p) => {
         p.preciseMockup = { ...spec, updatedAt: new Date().toISOString() };
         const w = workflowFor(p);
@@ -1035,7 +1064,7 @@ export const TOOLS: ToolDefinition[] = [
         p.workflow = w;
         pushActivity(p, { source: "claude", title: "정밀 목업" });
       });
-      return stored(updated, context, `정밀 목업을 저장했어요.\n${mockupBrief(spec, report)}${catalogNotes.length ? `\n부품 도서관과 견준 결과:\n${catalogNotes.map((x) => `- ${x}`).join("\n")}` : ""}\n\n${report.failed.length ? "실패한 검사를 고쳐 다시 저장한 뒤에 사람에게 보여주세요." : "사람에게 작업대의 '정밀 목업'에서 돌려 보고, 투명도와 분해로 속을 확인해 달라고 하세요."}`);
+      return stored(updated, context, `정밀 목업을 저장했어요.\n${mockupBrief(spec, report)}${catalogNotes.length ? `\n부품 도서관과 견준 결과:\n${catalogNotes.map((x) => `- ${x}`).join("\n")}` : ""}\n\n${report.failed.length ? "실패한 검사를 고쳐 다시 저장한 뒤에 사람에게 보여주세요." : "사람에게 작업대의 '정밀 목업'에서 돌려 보고, 투명도와 분해로 속을 확인해 달라고 하세요."}${designNote(updated, ["print"])}`);
     }
   }
   ,{
@@ -1097,8 +1126,9 @@ TOOLS.push(
     } } } },
     run: async (input, context) => {
       const { projectId: id, form } = z.object({ projectId: z.string().uuid(), form: ProductFormSchema }).strict().parse(input) as { projectId: string; form: Omit<ProductForm, "updatedAt"> };
-      await ownedProject(id, context);
+      const before = await ownedProject(id, context);
       const saved: ProductForm = { ...form, updatedAt: new Date().toISOString() };
+      guardDesign({ ...before, productForm: saved }, ["print", "tolerance"], "완성품 형태");
       const updated = await mutateProject(id, (p) => {
         const w = workflowFor(p);
         const now = saved.updatedAt;
@@ -1138,7 +1168,7 @@ TOOLS.push(
         saved.internals.length ? `서버가 읽은 배치(좌우가 뒤집히지 않았는지 사용자의 설명과 견줘보세요):\n${placementReadback(saved).map((l) => `- ${l}`).join("\n")}` : "",
         must.length ? "" : "사용자에게 대시보드에서 돌려보고 '속 보기'로 부품 자리를 확인해 달라고 하세요."
       ].filter(Boolean);
-      return stored(updated, context, lines.join("\n\n"));
+      return stored(updated, context, lines.join("\n\n") + designNote(updated, ["print", "tolerance"]));
     }
   },
   {
@@ -1161,6 +1191,7 @@ TOOLS.push(
       } } },
       environment: { type: "object", required: ["indoorOutdoor", "water", "heatSources", "skinContact", "childUse"], properties: { indoorOutdoor: { type: "string", enum: ["indoor", "outdoor", "both"] }, water: { type: "string", enum: ["none", "splash", "rain", "submerge"] }, heatSources: { type: "array", items: { type: "string" } }, skinContact: { type: "boolean" }, childUse: { type: "boolean" } } },
       assemblyOrder: { type: "array", items: { type: "string" }, description: "부위 id 조립 순서" },
+      printer: { type: "object", description: "이 하우징을 뽑을 프린터. 설계 검사(벽 두께·출력 크기·끼움 오차)가 써요. 모르는 값은 사용자에게 물어 채우고, 그래도 모르면 비워 둬요(지어내지 않음)", properties: { name: { type: "string" }, nozzleMm: { type: ["number", "null"], description: "노즐 지름 mm (보통 0.4)" }, layerHeightMm: { type: ["number", "null"], description: "층 높이 mm" }, bedMm: { type: ["array", "null"], items: { type: "number" }, minItems: 3, maxItems: 3, description: "출력 가능 크기 [가로, 세로, 높이] mm" }, printToleranceMm: { type: ["number", "null"], description: "뽑은 치수의 오차 ±mm (시험 출력을 재서 안 값). 부위의 toleranceMm(설계 여유)와 다름" } } },
       risks: { type: "array", items: { type: "string" } }
     } } } },
     run: async (input, context) => {
@@ -1169,6 +1200,7 @@ TOOLS.push(
       const { problems, warnings } = checkHousing(plan, project);
       if (problems.length) throw new ToolError(`하우징 계획을 저장하지 못했어요: ${problems.slice(0, 6).join(" / ")}`);
       const saved = finalizeHousing(plan, project, warnings);
+      guardDesign({ ...project, housing: saved }, ["print", "tolerance"], "하우징 계획");
       const updated = await mutateProject(id, (p) => {
         const w = workflowFor(p);
         snapshot(p, "housing", "set_housing_plan", "하우징 바꾸기 전");
@@ -1179,20 +1211,20 @@ TOOLS.push(
         w.sharedUpdates.push({ id: randomUUID(), agent: "me", text: `하우징: ${saved.regions.map((r) => `${r.name}=${FAB_LABEL[r.method]}`).join(" · ")}`, createdAt: saved.updatedAt });
         p.workflow = w;
       });
-      return stored(updated, context, `하우징 계획을 저장했어요.${warnings.length ? ` 확인 필요: ${warnings.slice(0, 5).join(" / ")}` : ""}`);
+      return stored(updated, context, `하우징 계획을 저장했어요.${warnings.length ? ` 확인 필요: ${warnings.slice(0, 5).join(" / ")}` : ""}${designNote(updated, ["print", "tolerance"])}`);
     }
   },
   {
     name: "set_power_budget", title: "전원·배터리 수명 계산",
     description: "부품별 소비 전류를 모드(동작·대기 등)별로 넣으면 서버가 평균·최대 전류와 배터리로 버티는 시간을 계산한다. 전류는 get_project의 powerSuggestedLoads(부품 카드 값)를 먼저 쓰고, 없으면 데이터시트 값(basis: datasheet)이나 가정(assumed)으로 넣는다. 가정이 하나라도 있으면 결과에 '추정'이 붙는다. 보드 전원 핀 한계와 모터는 경고가 붙는다. result는 보내지 않아도 된다(서버가 다시 계산).",
     inputSchema: { type: "object", required: ["projectId", "budget"], properties: { projectId, budget: { type: "object", required: ["source", "modes", "regulatorEfficiency", "derating"], properties: {
-      source: { type: "object", required: ["kind", "voltage"], properties: { kind: { type: "string", enum: ["usb", "battery", "adapter"] }, part: { type: "string" }, capacityMah: { type: ["number", "null"] }, voltage: { type: "number" } } },
+      source: { type: "object", required: ["kind", "voltage"], properties: { kind: { type: "string", enum: ["usb", "battery", "adapter"] }, part: { type: "string" }, capacityMah: { type: ["number", "null"] }, voltage: { type: "number" }, maxCurrentMa: { type: ["number", "null"], description: "전원이 줄 수 있는 최대 전류 mA (충전기·어댑터 라벨, 전지 방전 한계). 설계 검사가 전체 전류와 견줘요. 모르면 사용자에게 묻고, 그래도 모르면 null" } } },
       modes: { type: "array", items: { type: "object", required: ["name", "dutyPct", "loads"], properties: { name: { type: "string", description: "예: 동작, 대기, 잠자기" }, dutyPct: { type: "number", description: "전체 시간 중 비율 %. 모드 합 100" }, loads: { type: "array", items: { type: "object", required: ["ref", "currentMa", "basis"], properties: { ref: { type: "string" }, currentMa: { type: "number" }, basis: { type: "string", enum: ["card_typical", "card_max", "datasheet", "measured", "assumed"] } } } } } } },
       regulatorEfficiency: { type: "number", description: "레귤레이터 효율 (스위칭 0.85, LDO는 Vout/Vin)" }, derating: { type: "number", description: "전지 실사용 비율 (기본 0.8)" }
     } } } },
     run: async (input, context) => {
       const Load = z.object({ ref: z.string().min(1).max(16), currentMa: z.number().min(0).max(20000), basis: z.enum(["card_typical", "card_max", "datasheet", "measured", "assumed"]) }).strict();
-      const { projectId: id, budget } = z.object({ projectId: z.string().uuid(), budget: z.object({ source: z.object({ kind: z.enum(["usb", "battery", "adapter"]), part: z.string().max(60).optional(), capacityMah: z.number().min(1).max(100000).nullable().optional(), voltage: z.number().min(1).max(24) }).strict(), modes: z.array(z.object({ name: z.string().min(1).max(30), dutyPct: z.number().min(0).max(100), loads: z.array(Load).max(20) }).strict()).min(1).max(6), regulatorEfficiency: z.number().min(0.3).max(1), derating: z.number().min(0.3).max(1), result: z.unknown().optional() }).strict() }).strict().parse(input) as { projectId: string; budget: PowerInput & { result?: unknown } };
+      const { projectId: id, budget } = z.object({ projectId: z.string().uuid(), budget: z.object({ source: z.object({ kind: z.enum(["usb", "battery", "adapter"]), part: z.string().max(60).optional(), capacityMah: z.number().min(1).max(100000).nullable().optional(), voltage: z.number().min(1).max(24), maxCurrentMa: z.number().min(1).max(100000).nullable().optional() }).strict(), modes: z.array(z.object({ name: z.string().min(1).max(30), dutyPct: z.number().min(0).max(100), loads: z.array(Load).max(20) }).strict()).min(1).max(6), regulatorEfficiency: z.number().min(0.3).max(1), derating: z.number().min(0.3).max(1), result: z.unknown().optional() }).strict() }).strict().parse(input) as { projectId: string; budget: PowerInput & { result?: unknown } };
       const project = await ownedProject(id, context);
       const { result: _ignored, ...clean } = budget; void _ignored;
       const problems = checkPower(clean, project);
@@ -1315,6 +1347,8 @@ TOOLS.push(
         title: { type: "string" }, action: { type: "string", description: "초보자가 따라 할 동작 (방향·핀 이름까지)" }, place: { type: "array", items: { type: "string" }, description: "이 단계에서 놓는 부품 ref" },
         wires: { type: "array", items: { type: "object", additionalProperties: false, required: ["from", "to", "color"], properties: { from: { type: "string", description: "REF.PIN (parts의 pins에 있어야 함)" }, to: { type: "string" }, color: { type: "string", description: "빨강=전원 #d64545, 검정=GND #333333 등" }, label: { type: "string" } } } },
         check: { type: "string", description: "이 단계를 마치면 확인할 것" },
+        actions: { type: "array", description: "이 단계의 동작을 구조로 적는다(강력 권장). 서버가 하우징 계획의 고정 방법, 단계 순서, 사람의 준비물과 대조해 틀리면 저장을 거절한다. 납땜·전선만 있는 단계도 적는다.", items: { type: "object", additionalProperties: false, required: ["kind", "target", "tools", "consumables"], properties: { kind: { type: "string", enum: ["dry_fit", "place", "join", "wire", "solder", "close", "flash", "measure"], description: "dry_fit 붙이기 전에 대 보기 · place 놓기·꽂기 · join 고정하기 · wire 선 잇기 · solder 납땜 · close 덮기(이 뒤로 안쪽에 손이 안 닿음) · flash 펌웨어 올리기 · measure 재기" }, target: { type: "string", description: "다루는 것: parts의 ref 또는 하우징 부위 id" }, onto: { type: "string", description: "어디에: 부품 ref, 하우징 부위 id, 또는 base" }, method: { type: "string", enum: ["screw", "heat_insert", "snap", "magnet", "tape", "glue", "slot", "sew", "velcro", "header", "breadboard", "connector", "solder", "rest"], description: "join이면 필수. 하우징 계획(set_housing_plan)의 join과 같아야 한다" }, tools: { type: "array", items: { type: "string" }, description: "이 동작의 도구 (예: 십자드라이버). 없으면 빈 배열" }, consumables: { type: "array", items: { type: "string" }, description: "소모품과 규격 (예: M3×8 나사 2개, 양면테이프). 없으면 빈 배열" } } } },
+        requires: { type: "array", items: { type: "integer" }, description: "먼저 끝나 있어야 하는 단계 번호(1부터). 자기보다 앞 단계만" },
         prepared: { type: "boolean", description: "선택. 미리 해 둔 단계면 true (예: 납땜을 끝내 둔 부품). 작업대에서 '미리 해 뒀어요'로 바로 넘어갈 수 있다" },
         cards: { type: "array", items: { type: "object", additionalProperties: false, required: ["symptom", "check", "expected", "ifNot"], properties: { symptom: { type: "string" }, check: { type: "string", description: "멀티미터 모드·측정 위치까지 구체적으로" }, expected: { type: "string" }, ifNot: { type: "string" } } } },
         ops: { type: "array", description: "선택. 3D 작업대에서 연출할 추가 동작. 납땜 연결이면 어느 핀을 납땜하는지(solder), 리드 자르기(trim), 확인(check: look·continuity·power_on). 없으면 place·wires로만 연출하고, 연결 방식이 solder/perfboard/pcb면 전선 양 끝을 납땜으로 보여준다.", items: { type: "object", required: ["op"], properties: {
@@ -1368,6 +1402,12 @@ TOOLS.push(
         }
       });
       if (problems.length) throw new ToolError(`조립 가이드를 저장하지 못했어요: ${problems.slice(0, 6).join(" / ")}`);
+      // 고정 방법·순서·도구: 구조화된 동작을 하우징 계획과 준비물에 대조한다
+      const profile = workflowFor(project).profile;
+      const plan = checkAssemblyPlan(guide, { housing: project.housing ?? null, tools: profile?.tools ?? null, toolsConfirmed: !!profile?.toolsConfirmed });
+      const planBlocked = plan.findings.filter((f) => f.severity === "blocked");
+      if (planBlocked.length) throw new ToolError(`조립 가이드를 저장하지 못했어요. 순서나 고정 방법이 맞지 않아요: ${planBlocked.slice(0, 6).map((f) => f.message).join(" / ")}`);
+      const planNotes = [...plan.findings.filter((f) => f.severity === "warning").map((f) => f.message), ...plan.skipped];
       const saved: AssemblyGuide = { ...guide, steps: guide.steps.map((step, index) => ({ ...step, cards: step.cards.map((card, cardIndex) => ({ ...card, id: `s${index + 1}-c${cardIndex + 1}` })) })), updatedAt: new Date().toISOString() };
       const updated = await mutateProject(id, (p) => {
         const w = workflowFor(p);
@@ -1382,7 +1422,7 @@ TOOLS.push(
       });
       const fallback = guide.parts.filter((part) => cardFor(part)?.renderer.type !== "wokwi").map((part) => part.ref);
       const library = saved.steps.map((_, index) => libraryCardsForStep({ ...project, assembly: saved }, index).length).reduce((a, b) => a + b, 0);
-      return stored(updated, context, `조립 가이드를 저장했어요. 부품 카드 기반 예상 문제 카드 ${library}개가 단계에 붙었어요.${fallback.length ? ` 실제 모양이 아직 없어 대체 표시되는 부품: ${fallback.join(", ")}.` : ""} 사용자에게 대시보드 작업대의 '조립 가이드'를 열어 1단계부터 따라 하라고 안내하세요. 더 잘게 나눠 달라고 하면 expand_assembly_step을 쓰세요.`);
+      return stored(updated, context, `조립 가이드를 저장했어요. 부품 카드 기반 예상 문제 카드 ${library}개가 단계에 붙었어요.${fallback.length ? ` 실제 모양이 아직 없어 대체 표시되는 부품: ${fallback.join(", ")}.` : ""} ${planNotes.length ? ` 확인할 것: ${planNotes.slice(0, 8).join(" / ")}` : ""}${plan.materials.tools.length || plan.materials.consumables.length ? ` 준비물 — 도구: ${plan.materials.tools.join(", ") || "없음"} · 소모품: ${plan.materials.consumables.join(", ") || "없음"}.` : ""} 사용자에게 대시보드 작업대의 '조립 가이드'를 열어 1단계부터 따라 하라고 안내하세요. 더 잘게 나눠 달라고 하면 expand_assembly_step을 쓰세요.`);
     }
   },
   {
@@ -1616,8 +1656,8 @@ export async function callTool(name: string, input: unknown, context: ToolContex
   const tool = TOOLS.find((item) => item.name === name);
   if (!tool) return { content: [{ type: "text", text: `알 수 없는 도구: ${name}` }], isError: true };
   try {
-    // MEETUP: 시연용 프로젝트는 설계를 바꾸는 도구를 받지 않는다
-    if (MEETUP_LOCKED_TOOLS.has(name)) { const ref = (input as { projectId?: unknown } | null)?.projectId; const locked = typeof ref === "string" && /^[0-9a-f-]{36}$/i.test(ref) ? await getProject(ref).catch(() => null) : null; if (locked && locked.ownerId === context.user.id && meetupLocked(locked)) return { content: [{ type: "text", text: MEETUP_LOCK_MESSAGE }], isError: true }; }
+    // 완성된 버전은 얼려 둔다: 설계를 바꾸는 도구는 사람이 다음 버전을 시작할 때까지 받지 않는다
+    if (RELEASE_LOCKED_TOOLS.has(name)) { const ref = (input as { projectId?: unknown } | null)?.projectId; const locked = typeof ref === "string" && /^[0-9a-f-]{36}$/i.test(ref) ? await getProject(ref).catch(() => null) : null; if (locked && locked.ownerId === context.user.id && isComplete(locked)) return { content: [{ type: "text", text: releaseLockMessage(releaseOf(locked).current) }], isError: true }; }
     const result = await tool.run(input ?? {}, context);
     const projectRef = (input as { projectId?: unknown } | null)?.projectId;
     if (typeof projectRef === "string" && !tool.annotations?.readOnlyHint && tool.name !== "report_progress") {
@@ -1637,4 +1677,4 @@ export async function callTool(name: string, input: unknown, context: ToolContex
 // lib/tools/ 아래의 도구 묶음이 쓰는 공용 함수를 채운다.
 kit.ownedProject = ownedProject;
 kit.stored = stored;
-TOOLS.push(...revisionTools, ...verifyTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools);
+TOOLS.push(...revisionTools, ...verifyTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools);

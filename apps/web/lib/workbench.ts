@@ -5,6 +5,7 @@ import { contractHeader, contractMarkdown, contractTs } from "./contract";
 import { workflowFor } from "./workflow";
 import { FINISH_ROUTES } from "./tools/finish-labels";
 import { housingParts, mockupCadQuery, mockupScad } from "./mockup-export";
+import { qaMarkdown } from "./qa-markdown";
 
 export type WorkbenchItem = {
   id: string;
@@ -12,7 +13,7 @@ export type WorkbenchItem = {
   /** 탭에 보일 짧은 이름. 파일명은 내려받을 때 프로젝트를 알아볼 수 있게 길지만,
       화면의 탭 줄에서는 프로젝트 이름이 탭마다 되풀이돼 정작 무슨 파일인지가 잘린다. */
   label: string;
-  kind: "mockup" | "finish" | "product" | "assembly" | "housing" | "power" | "tests" | "safety" | "contract" | "plan" | "circuit" | "cad" | "firmware" | "file" | "bom" | "tasks" | "record";
+  kind: "mockup" | "finish" | "product" | "assembly" | "housing" | "power" | "tests" | "qa" | "safety" | "contract" | "plan" | "circuit" | "cad" | "firmware" | "file" | "bom" | "tasks" | "record";
   mimeType: string;
   content: string;
   /** 내려받을 때 서버가 만들어 내는 파일(출력용 STL). content에는 바뀜을 알아보는 원본만 든다 */
@@ -83,6 +84,8 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
     if (opts.files) items.push({ id: "contract:h", filename: "contract.h", kind: "file", mimeType: "text/plain; charset=utf-8", content: contractHeader(project.dataContract, project) }, { id: "contract:ts", filename: "contract.ts", kind: "file", mimeType: "text/plain; charset=utf-8", content: contractTs(project.dataContract) });
   }
   if (project.testPlan) items.push({ id: "document:tests", filename: `${stem}-테스트.md`, kind: "tests", mimeType: "text/markdown; charset=utf-8", content: `# ${project.name} · 테스트 계획\n\n${project.testPlan.cases.map((c) => `## ${c.stage}단계 · ${c.title}\n\n- 준비: ${c.setup}\n- 할 일: ${c.do}\n- 기대: ${[c.expect.serial?.join(" / "), c.expect.observe, c.expect.measure ? `${c.expect.measure.what} ${c.expect.measure.min}~${c.expect.measure.max}${c.expect.measure.unit}` : ""].filter(Boolean).join(" · ")}${c.result ? `\n- 결과: ${c.result.status} — ${c.result.evidence}` : ""}`).join("\n\n")}\n` });
+  // 제작 후 QA와 완성(app/qa-view.tsx). 대장간에 들어오면 늘 있다
+  if (workflow.phase === "workshop" || project.qa || project.release) items.push({ id: "document:qa", filename: `${stem}-QA와 완성.md`, kind: "qa", mimeType: "text/markdown; charset=utf-8", content: qaMarkdown(project) });
   if (project.safety) items.push({ id: "document:safety", filename: `${stem}-안전.md`, kind: "safety", mimeType: "text/markdown; charset=utf-8", content: `# ${project.name} · 안전 검토\n\n${project.safety.items.map((i) => `- [${i.status === "ok" || i.ackAt ? "x" : " "}] (${i.status}) ${i.topic}: ${i.text}${i.required ? " · 필수" : ""}`).join("\n")}\n` });
   if (project.buildPlan) items.push(...[{ id: "document:plan", filename: `${stem}-설계도.html`, kind: "plan", mimeType: "text/html; charset=utf-8", content: planDocument(project.name, project.buildPlan, stickerHtml(provisionalReasons(project))) }] as Draft[]);
   items.push(...(project.build?.artifacts ?? [])

@@ -1,0 +1,15 @@
+{
+  "repo": "https://github.com/1dyne/tolerance-stack",
+  "ref": "v0",
+  "commit": "6bd78d1f091a904ea647a847db092b3b34c6990e",
+  "upstreamName": "tolerance-stack",
+  "upstreamVersion": "0.1.0",
+  "license": "MIT",
+  "copied": [
+    "src",
+    "LICENSE",
+    "README.md",
+    "CONTRACT.md"
+  ],
+  "syncedAt": "2026-11-29"
+}

@@ -1,0 +1,22 @@
+{
+  "checkers": {
+    "wiring-lint": {
+      "repo": "1dyne/module-wiring-lint",
+      "commit": "116d3dd9fa84d56e752f2a59185dad858782f376",
+      "upstreamName": "module-wiring-lint",
+      "version": "0.1.0"
+    },
+    "print-check": {
+      "repo": "1dyne/print-rule-check",
+      "commit": "8abf6073f8691dbaef813a133ba31e184b0bc6e6",
+      "upstreamName": "print-rule-check",
+      "version": "0.2.0"
+    },
+    "tolerance": {
+      "repo": "1dyne/tolerance-stack",
+      "commit": "6bd78d1f091a904ea647a847db092b3b34c6990e",
+      "upstreamName": "tolerance-stack",
+      "version": "0.1.0"
+    }
+  }
+}

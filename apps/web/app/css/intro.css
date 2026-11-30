@@ -60,40 +60,9 @@
 .intro .smith b{display:block;font-family:var(--font-display),var(--font-sans),sans-serif;font-weight:400;font-size:22px}.intro .smith small{color:#6f6a61;font-size:13px}
 .intro .cta h2{line-height:1.35}
 .intro .smith img{width:84px;height:104px;border-radius:16px;background:#fff;padding:2px;object-fit:cover}
-/* 밋업 준비 안내 */
-.prep .prep-copy{display:flex;gap:8px;align-items:center;margin:8px 0}.prep .prep-copy code{flex:1;min-width:0;overflow:auto;white-space:nowrap;padding:10px 12px;border:2px solid var(--ink);border-radius:10px;background:#fffdf8;font-size:14px}
-.prep .prep-copy button{flex:none;min-height:42px;padding:0 14px;border:2px solid var(--ink);border-radius:10px;background:#9DD2C8;font-weight:700;cursor:pointer}
-.prep .prep-link{display:inline;border:0;background:transparent;padding:0;color:#2e6b5c;font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
-.prep .prep-note{margin:12px 0 0;padding:10px 12px;border-radius:10px;background:#fdeee3;font-size:14px}
-.prep .install ol{font-size:15.5px;line-height:1.8}.prep .install code{background:#f1ebde;border-radius:5px;padding:1px 5px}.prep .os-tabs button{font-size:14px;white-space:normal;min-height:46px}
-.prep a{color:#2e6b5c;font-weight:600}.prep .btn-main{color:var(--ink)}
-.prep .install{overflow:hidden}.prep .install ol{min-width:0}.prep .install li{min-width:0;overflow-wrap:anywhere}.prep .prep-copy{max-width:100%}.prep .prep-copy code{width:0}
-.prep .prep-alt{margin-top:12px;font-size:14px}.prep .prep-alt summary{cursor:pointer;font-weight:600;color:#4d4840}.prep .prep-alt p{margin:8px 0 0}
-.prep .prep-pdf a{display:inline-flex;align-items:center;min-height:40px;padding:0 16px;border:2px solid var(--ink);border-radius:999px;background:#fff;text-decoration:none;color:var(--ink)}
-.prep kbd{border:1.5px solid var(--ink);border-radius:6px;padding:0 6px;background:#fff;font:inherit;font-size:13px}.prep .needs code{background:#f1ebde;border-radius:5px;padding:1px 5px}
 /* 인쇄·PDF: 숨겨 둔 것 없이, 버튼 없이 */
 @media print{.intro{background:#fff}.intro .rv{opacity:1!important;transform:none!important}.intro .sticky-cta,.intro .scroll-hint,.prep .prep-pdf,.prep .prep-copy button{display:none!important}.intro section{padding:18px 8px;break-inside:avoid}.intro .hero{min-height:auto!important;padding-top:8px}.intro .shot,.intro .maker-note,.intro .btn-main{box-shadow:none}.prep .install,.prep .needs>div,.prep .town-grid article{break-inside:avoid}.prep .prep-copy code{width:auto;white-space:normal}}
-.prep .needs>div>div b:not(:first-child){display:inline}
 @media print{.intro section{break-inside:auto;padding:10px 8px}.intro h2{break-after:avoid}.intro .lead{break-after:avoid}.intro .cta{padding-bottom:0!important}.intro .hero img{width:80px;height:80px}.intro .hero h1{font-size:34px}}
-/* 준비 안내 v2: 쉬운 말, PDF에서 잘리지 않게 */
-.prep .prep-facts{display:grid;gap:12px}.prep .prep-facts>div>div,.prep .prep-facts>.rv>div{border:2px solid var(--ink);border-radius:16px;padding:16px 18px;background:#fff;font-size:15.5px;line-height:1.75}
-.prep .prep-facts b:first-child{display:block;font-size:17px;margin-bottom:4px}.prep .prep-facts ul{margin:6px 0 0;padding-left:20px;display:grid;gap:4px}
-.prep .install{margin-top:14px}.prep .install h3{display:flex;align-items:center;gap:10px;margin:0 0 8px;font-size:21px}
-.prep .install h3 i{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;border:2px solid var(--ink);background:#9DD2C8;font-style:normal;font-size:17px;flex:none}
-.prep .install p{margin:6px 0}.prep .prep-term{background:#fdf7e6}.prep .prep-term>b{font-size:18px}.prep .prep-term ul{margin:4px 0;padding-left:20px;display:grid;gap:6px}
-.prep .prep-screen small{color:#7b756a}
-@media print{.prep .prep-facts>.rv,.prep .install,.prep .rv{break-inside:avoid}.prep .prep-screen{display:none}.prep section{padding:8px 8px!important}.prep .hero{padding-top:0!important}.prep h2{margin-top:6px}.prep .cta{break-inside:avoid}}
 /* 한글은 낱말 가운데에서 줄이 바뀌지 않게 ("없어 / 요"처럼 끊기지 않게) */
 .intro{word-break:keep-all;overflow-wrap:break-word}.intro code{word-break:break-all}
-.prep .prep-facts{gap:16px}.prep .prep-facts p{margin:8px 0 0}
-.prep .prep-shot{margin:12px 0 0;border:2px solid var(--ink);border-radius:12px;overflow:hidden;background:#fff}.prep .prep-shot img{display:block;width:100%;height:auto}.prep .prep-shot figcaption{padding:8px 12px;border-top:2px solid var(--ink);font-size:14px}
-@media print{.prep .prep-shot{break-inside:avoid;max-width:420px}.prep .prep-facts{gap:12px}}
-.prep .prep-facts p b,.prep .prep-facts li b{display:inline!important;font-size:inherit!important;margin:0!important}
-.prep .prep-term ol{margin:4px 0;padding-left:22px;display:grid;gap:6px}
-@media print{.prep .prep-shot{max-width:none!important;width:86%}.prep .install.prep-term{break-inside:auto!important}.prep .prep-term ol,.prep .prep-term ul,.prep .prep-term p{break-inside:avoid}}
-@media print{.prep .keep{break-after:avoid!important;break-inside:avoid}.prep .prep-shot{width:74%}}
-.prep .prep-block{margin:10px 0;border:2px solid var(--ink);border-radius:12px;background:#fffdf8;overflow:hidden}.prep .prep-block pre{margin:0;padding:14px;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere;font:13.5px/1.7 var(--font-sans),sans-serif}
-.prep .prep-block button{display:block;width:100%;min-height:44px;border:0;border-top:2px solid var(--ink);background:#9DD2C8;font-weight:700;cursor:pointer}
-.prep .prep-manual{margin-top:18px}.prep .prep-manual>summary{cursor:pointer;font-weight:700;padding:10px 0;color:#4d4840}
-@media print{.prep .prep-manual,.prep .prep-block button{display:none!important}.prep .prep-block{break-inside:avoid}}
 @media print{html,body,.intro,.intro.prep{background:#fff!important;min-height:0!important}.intro .cta{background:transparent}}

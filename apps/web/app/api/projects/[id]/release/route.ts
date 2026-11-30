@@ -1,0 +1,63 @@
+import { randomUUID } from "node:crypto";
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { getProject, mutateProject } from "../../../../../lib/local-project-store";
+import { ReleaseError, completeVersion, designAt, releaseOf, releaseSummary, reopenVersion, startNextVersion } from "../../../../../lib/release";
+import { hasValidOrigin } from "../../../../../lib/request-security";
+import { canAccess, getViewer, notFound, unauthorized, withViewerVault } from "../../../../../lib/viewer";
+
+// 완성과 다음 버전 시작. 사람만 한다(달그락에게는 이 동작을 하는 도구가 없다).
+const Body = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("complete"), note: z.string().max(300).default("") }).strict(),
+  z.object({ action: z.literal("next_version") }).strict(),
+  z.object({ action: z.literal("reopen") }).strict()
+]);
+
+async function handleGET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const viewer = await getViewer(request);
+  if (!viewer) return unauthorized();
+  const project = await getProject((await context.params).id);
+  if (!project || !canAccess(viewer, project)) return notFound();
+  const version = Number(request.nextUrl.searchParams.get("version") ?? "");
+  const design = Number.isInteger(version) && version > 0 ? designAt(project, version) : null;
+  return NextResponse.json({ release: releaseSummary(project), ...(design ? { design } : {}) }, { headers: { "cache-control": "private, no-store" } });
+}
+
+async function handlePOST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+  if (!hasValidOrigin(request)) return NextResponse.json({ error: "invalid origin" }, { status: 403 });
+  const viewer = await getViewer(request);
+  if (!viewer) return unauthorized();
+  const { id } = await context.params;
+  const project = await getProject(id);
+  if (!project || !canAccess(viewer, project)) return notFound();
+  const parsed = Body.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "입력을 확인해주세요." }, { status: 400 });
+  const input = parsed.data;
+  try {
+    const updated = await mutateProject(id, (p) => {
+      const now = new Date().toISOString();
+      const say = (text: string) => p.messages.push({ id: randomUUID(), role: "assistant", agent: "chief", channel: "main", text, createdAt: now, shared: true });
+      if (input.action === "complete") {
+        p.release = completeVersion(p, input.note, now);
+        const record = p.release.history.at(-1)!;
+        say(`**v${record.version} 완성**으로 적었어요. 지금의 설계를 그대로 남겨 뒀어요.${record.openIssues.length ? `\n\n열려 있는 문제 ${record.openIssues.length}개는 다음 버전의 할 일로 이어져요.` : ""}\n\n고칠 것이 생기면 "v${record.version + 1} 시작"을 눌러 주세요.`);
+      } else if (input.action === "next_version") {
+        const next = startNextVersion(p, now);
+        p.release = next.release;
+        p.qa = next.qa;
+        say(`**v${next.release.current}**을 시작해요. v${next.release.current - 1}의 설계와 기록은 그대로 남아 있고, 달그락들이 그것을 보면서 고쳐요.\n\nQA 체크리스트의 결과는 비웠어요. 고친 뒤에 다시 확인해요.`);
+      } else {
+        const version = releaseOf(p).current;
+        p.release = reopenVersion(p);
+        say(`v${version} 완성을 되돌렸어요. 다시 만드는 중으로 돌아왔어요.`);
+      }
+    });
+    return NextResponse.json({ project: updated, release: releaseSummary(updated) });
+  } catch (error) {
+    if (error instanceof ReleaseError) return NextResponse.json({ error: error.message }, { status: 409 });
+    throw error;
+  }
+}
+
+export const GET = withViewerVault(handleGET);
+export const POST = withViewerVault(handlePOST);

@@ -1,0 +1,27 @@
+/* 설계 검사(검사기 3종) — 기존 .check-list 색을 따른다 */
+.wrap { margin: 18px 0; display: grid; gap: 10px; }
+.summary { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; padding: 10px 12px; border-radius: 7px; background: #eff5ed; border: 1px solid #dde6d8; font-size: 13px; color: #334e37; }
+.summary b { font-size: 13px; }
+.summaryBad { background: #fce6e2; border-color: #f1c9c2; }
+.block { border: 1px solid #e0e7db; border-radius: 7px; padding: 10px 12px; background: #fff; }
+.block h4 { margin: 0; font-size: 13px; color: #334e37; }
+.ok { margin: 6px 0 0; font-size: 12px; color: #589567; line-height: 1.6; }
+.group { margin-top: 8px; }
+.group :global(.check-list) { margin: 6px 0 0; }
+.group :global(.check-list) p { font-size: 12px; }
+.groupTitle { margin: 0; font-size: 12px; color: #334e37; }
+.assume { margin: 4px 0 0; font-size: 11px; color: #8a6d2f; line-height: 1.5; }
+.star { font-style: normal; color: #b28937; }
+.fix { display: block; margin-top: 4px; color: #3f5e45; }
+.numbers { margin: 4px 0 0; padding: 0; border: 0; font-size: 10px; }
+.numbers summary { font-size: 10px; color: #98a38f; }
+.numbers small { display: block; margin-top: 2px; font-size: 10px; color: #98a38f; word-break: break-word; }
+.fold { margin: 8px 0 0; padding: 8px 10px; }
+.fold summary { font-size: 12px; color: #5d7655; }
+.fold ul { margin: 4px 0 0; padding-left: 18px; font-size: 12px; color: #5f6f59; line-height: 1.6; }
+.foldLead { margin: 8px 0 0; font-size: 11px; color: #788571; }
+.version { margin: 8px 0 0; font-size: 10px; color: #a3ae9b; }
+.rowBody { min-width: 0; flex: 1; }
+.spotTitle { color: #334e37; display: inline !important; }
+.problems { margin: 4px 0 0; padding-left: 16px; font-size: 12px; line-height: 1.6; }
+.steps { margin: 2px 0 0; padding-left: 20px; font-size: 12px; line-height: 1.6; color: #3f5e45; }

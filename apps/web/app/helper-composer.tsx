@@ -47,7 +47,7 @@ function CopyRow({ text }: { text: string }) {
 }
 
 export default function HelperComposer({ project, channel, speaker, placeholder, suggestion, onProject, onLive, onTurnEnd, offlineOk = false }: {
-  /** MEETUP: 시연용 프로젝트는 연결 앱이 꺼져 있어도 입력칸을 연다 (아이디어는 서버가 바로 적는다) */
+  /** 연결 앱이 꺼져 있어도 입력칸을 연다 */
   offlineOk?: boolean;
   /** 지금 이 방에서 답하는 달그락의 이름 (예: 대장 달그락) */
   speaker: string;
@@ -143,7 +143,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       if (!response.ok) { if (body.code === "offline") setStatus((s) => ({ ...(s ?? { model: null, account: null }), online: false })); throw Object.assign(new Error(body.error ?? "보내지 못했어요."), { code: body.code ?? "" }); }
       if (!again) { setText(""); setPhotos([]); }
       if (body.project) onProject(body.project);
-      if (!body.jobId) return; // MEETUP: 시연용 프로젝트의 현장 아이디어는 서버가 바로 적는다 (AI 호출 없음)
+      if (!body.jobId) return; // 서버가 바로 처리한 말 (AI 호출 없음)
       const answer = await follow(body.jobId, turnId, message);
       await onTurnEnd({ turnId, user: message, assistant: answer, error: null, hadProject });
     } catch (caught) {

@@ -3,7 +3,7 @@ import { AnthropicModelAdapter } from "@dalgeurak/agents";
 import { calculateModelCost } from "@dalgeurak/domain";
 import { z } from "zod";
 import { withLocalCostReservation } from "./local-cost-ledger";
-import { evaluateRules } from "./parts/rules";
+import { circuitRuleChecks } from "./checkers/wiring";
 import type { BuildBlueprint, BuildResult, EvaluatorReport, FirmwarePlatform, LocalProject, MakerProfile, ProductFeature, PinAssignment, ProjectArtifact, RuleCheck, ShapePart } from "./project-types";
 
 const Verdict = z.enum(["pass", "fail", "unknown"]);
@@ -485,7 +485,8 @@ export function buildFromSubmission(seed: unknown, review: unknown, profile?: Ma
   const python = blueprint.firmware.platform !== "arduino";
   const firmware = python ? generatePython(blueprint) : generateFirmware(blueprint);
   const scad = generateScad(blueprint);
-  const ruleChecks: RuleCheck[] = components && nets ? evaluateRules(blueprint.components, blueprint.nets, blueprint.supplyVoltage).map((f) => ({ id: f.ruleId, verdict: f.severity === "blocked" ? "fail" : f.severity === "warning" ? "unknown" : "pass", message: f.message, severity: f.severity, affectedRefs: f.affectedRefs, evidence: f.evidence })) : [];
+  // 기존 규칙 + 배선 검사기(module-wiring-lint). 겹치는 것은 한 번만 (lib/checkers/wiring.ts)
+  const ruleChecks: RuleCheck[] = components && nets ? circuitRuleChecks(blueprint) : [];
   const platformCheck: RuleCheck = { id: "FIRMWARE_PLATFORM", verdict: "pass", severity: "info", message: blueprint.firmware.platform === "linux" ? "라즈베리파이(리눅스)라 .ino 대신 Python(gpiozero) 시작 코드를 만들었어요. Raspberry Pi Imager로 OS를 먼저 설치하세요." : blueprint.firmware.platform === "micropython" ? "피코용 MicroPython 시작 코드(main.py)를 만들었어요. Arduino로 하려면 platform을 arduino로 다시 제출하세요." : "Arduino 프레임워크 보드라 .ino 코드를 만들었어요." };
   const checks = [...deterministicChecks(blueprint), solderCheck(blueprint, profile), ...ruleChecks, platformCheck, ...(python ? [] : firmwareChecks(firmware, blueprint)), ...scadChecks(scad, blueprint)];
   const evaluator = expandEvaluator(EvaluatorCompactSchema.parse(review), checks, blueprint);

@@ -1,0 +1,99 @@
+import { z } from "zod";
+
+// "이 펌웨어는 원래 이렇게 동작해요" — 프로젝트마다 에이전트가 남기는 구조 데이터.
+//
+// 밋업에서 사람은 시리얼 모니터에 찍힌 줄이 정상인지 고장인지 구분하지 못했다. 그래서
+// 켜지면 무엇을 하는지, 어떤 줄이 어떤 뜻인지, 무엇이 정상이고 무엇이 고장 신호인지를
+// 업로드 화면과 시리얼 창 옆에 그대로 보여 준다. 올린 기록(버전·시각·방법)도 여기에 둔다
+// (나중에 v2와 QA가 "기기에 무엇이 올라가 있나"를 여기서 읽는다).
+
+export type SerialLineNote = {
+  /** 시리얼에 찍히는 줄의 모양. 숫자 자리는 아무 숫자, <무엇>·* 는 아무 글자로 본다 */
+  pattern: string;
+  meaning: string;
+  kind: "normal" | "warning" | "fault";
+  /** 고장 신호일 때 사람이 할 다음 동작 하나 */
+  next?: string;
+};
+export type FirmwareNotes = {
+  /** 한두 문장 요약 */
+  summary: string;
+  /** 펌웨어 버전. 소스의 FW_VERSION과 같게 적는다 */
+  version: string | null;
+  /** 시리얼 속도. 소스의 Serial.begin 숫자 */
+  baud: number | null;
+  /** 켜면 순서대로 일어나는 일 (사람 눈에 보이는 것 위주) */
+  onBoot: string[];
+  /** 시리얼 줄과 그 뜻 */
+  serialLines: SerialLineNote[];
+  /** 정상이면 보이는 것 */
+  normal: string[];
+  /** 고장 신호: 보이는 것 → 뜻 → 다음 동작 */
+  faults: Array<{ sign: string; meaning: string; next: string }>;
+  updatedAt: string;
+};
+export type FlashRecord = {
+  id: string;
+  version: string | null;
+  at: string;
+  board: string;
+  method: "web" | "ide";
+  /** 사람이 화면에서 눌렀나, 사람이 말해 준 것을 달그락이 적었나 */
+  by: "person" | "agent";
+  ok: boolean;
+  /** 브라우저로 올렸을 때 앱 이미지의 지문 */
+  sha256?: string;
+  note?: string;
+};
+export type FirmwareState = { notes?: FirmwareNotes; flashes: FlashRecord[] };
+
+export const MAX_FLASH_RECORDS = 30;
+
+export const NotesInput = z.object({
+  summary: z.string().trim().min(1).max(300),
+  version: z.string().trim().min(1).max(32).nullable().optional(),
+  baud: z.number().int().min(300).max(2_000_000).nullable().optional(),
+  onBoot: z.array(z.string().trim().min(1).max(160)).min(1).max(10),
+  serialLines: z.array(z.object({ pattern: z.string().trim().min(1).max(80), meaning: z.string().trim().min(1).max(200), kind: z.enum(["normal", "warning", "fault"]), next: z.string().trim().min(1).max(200).optional() }).strict()).max(20),
+  normal: z.array(z.string().trim().min(1).max(160)).min(1).max(10),
+  faults: z.array(z.object({ sign: z.string().trim().min(1).max(160), meaning: z.string().trim().min(1).max(200), next: z.string().trim().min(1).max(200) }).strict()).max(12)
+}).strict();
+
+/** 입력을 저장할 모양으로. 고장 신호 줄에 다음 동작이 없으면 거절한다(사람이 멈춰 서게 되니까) */
+export function toNotes(input: unknown, now = new Date().toISOString()): FirmwareNotes {
+  const n = NotesInput.parse(input) as z.infer<typeof NotesInput> & { onBoot: string[]; normal: string[]; serialLines: SerialLineNote[]; faults: FirmwareNotes["faults"] };
+  const missing = n.serialLines.filter((l) => l.kind === "fault" && !l.next).map((l) => l.pattern);
+  if (missing.length) throw new NotesError(`고장 신호 줄에는 사람이 할 다음 동작(next)을 적어 주세요: ${missing.join(", ")}`);
+  return { summary: n.summary, version: n.version ?? null, baud: n.baud ?? null, onBoot: n.onBoot, serialLines: n.serialLines, normal: n.normal, faults: n.faults, updatedAt: now };
+}
+export class NotesError extends Error {}
+
+export function firmwareOf(p: { firmware?: FirmwareState }): FirmwareState {
+  return p.firmware ?? { flashes: [] };
+}
+
+export function addFlash(p: { firmware?: FirmwareState }, record: FlashRecord): FirmwareState {
+  const f = firmwareOf(p);
+  const next = { ...f, flashes: [...f.flashes, record].slice(-MAX_FLASH_RECORDS) };
+  p.firmware = next;
+  return next;
+}
+
+/** 기기에 지금 올라가 있다고 아는 것: 성공한 마지막 기록 */
+export function lastFlash(p: { firmware?: FirmwareState }): FlashRecord | null {
+  return [...firmwareOf(p).flashes].reverse().find((r) => r.ok) ?? null;
+}
+
+/** 시리얼 줄 하나가 설명서의 어느 줄에 해당하는지 (설명 옆에 "방금 이 줄이 나왔어요" 표시용) */
+export function classifyLine(notes: FirmwareNotes | undefined, line: string, pattern: (s: string) => RegExp): SerialLineNote | null {
+  if (!notes) return null;
+  const l = line.replace(/\s+/g, " ").trim().toLowerCase();
+  return notes.serialLines.find((n) => l.includes(n.pattern.toLowerCase()) || pattern(n.pattern).test(l)) ?? null;
+}
+
+/** 에이전트가 읽을 짧은 요약 */
+export function firmwareBrief(p: { firmware?: FirmwareState }) {
+  const f = firmwareOf(p);
+  const last = lastFlash(p);
+  return { notes: f.notes ?? null, lastFlash: last, flashCount: f.flashes.length };
+}

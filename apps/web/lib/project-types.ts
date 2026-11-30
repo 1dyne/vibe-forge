@@ -65,7 +65,8 @@ export type BuildBlueprint = {
   shape?: ShapePart[];
 };
 
-export type RuleCheck = { id: string; verdict: "pass" | "fail" | "unknown"; message: string; severity?: "info" | "warning" | "blocked"; affectedRefs?: string[]; evidence?: string };
+export type RuleCheck = { id: string; verdict: "pass" | "fail" | "unknown"; message: string; severity?: "info" | "warning" | "blocked"; affectedRefs?: string[]; evidence?: string;
+  /** 고치는 방법 (배선 검사기 결과에만 있다) */ fix?: string; /** 출처를 확인하지 못한 기준에서 나온 결과 (lib/checkers/severity.ts) */ assumption?: boolean };
 export type EvaluatorReport = {
   summary: string;
   hw: { verdict: "pass" | "fail" | "unknown"; findings: string[]; requiredMeasurements: string[] };
@@ -100,8 +101,14 @@ export type LocalProject = {
   designFinish?: import("./tools/finish-labels").DesignFinish;
   // 제작 후 수정: 승인된 설계에 대한 수정안과 그 영향. revision.ts
   revision?: import("./revision").RevisionState;
+  // 제작 후 QA 체크리스트와 문제 기록. qa.ts
+  qa?: import("./qa").QaState;
+  // 완성과 버전(v1 얼리기, v2 시작). release.ts
+  release?: import("./release").ReleaseState;
   // 회로 검증 사다리의 진행과 사람이 준 값. verify-ladder.ts
   verify?: import("./verify-ladder").VerifyState;
+  // 이 펌웨어가 하는 일(에이전트가 남긴 구조 데이터)과 올린 기록. firmware-notes.ts
+  firmware?: import("./firmware-notes").FirmwareState;
   // 파일마다의 표시(초안·최종·대체됨, 만든 달그락). file-tree.ts
   fileMarks?: import("./file-tree").FileMarks;
   // Invited user who owns the project; absent for the operator's own projects.
@@ -135,8 +142,6 @@ export type LocalProject = {
   liveStatus?: LiveStatus;
   activity?: ActivityEntry[];
   workspaceFiles?: Array<{ id: string; agent: AgentId; filename: string; content: string; createdAt: string }>;
-  /** MEETUP: 밋업 시연용 프로젝트에만 생기는 현장 아이디어 기록 (lib/meetup.ts) */
-  meetup?: { ideas: Array<{ text: string; at: string }>; finishedAt?: string };
   designRevision: number;
   slots: DesignSlot[];
   tasks: ProjectTask[];
@@ -154,7 +159,9 @@ export type ImageAttachment = { name: string; dataUrl: string };
 // 자주 가는 메이커스페이스. 예약 자체는 공간마다 제각각이라 여기서 걸지 않고,
 // 어디에 무엇이 있는지와 예약 페이지 링크를 들고 있는다. 출력 크기를 적어두면
 // ME 달그락이 그 장비로 낼 수 있는 크기 안에서 설계한다.
-export type MakerSpace = { id: string; name: string; where: string; printers: string; maxPrintMm: [number, number, number] | null; url: string; note: string };
+export type MakerSpace = { id: string; name: string; where: string; printers: string; maxPrintMm: [number, number, number] | null; url: string; note: string;
+  /** 그 프린터의 노즐 지름·층 높이·출력 오차(±mm, 설계 여유와 다름). 사람에게 물어 채운다. 설계 검사(lib/checkers)가 쓴다 */
+  nozzleMm?: number | null; layerHeightMm?: number | null; printToleranceMm?: number | null };
 
 // 이미 가지고 있는 부품. 서랍에 있는 것을 또 사게 하지 않으려고 적어둔다.
 // catalogId가 붙으면 부품 카드의 전압·로직레벨·전류를 호환성 검사에 함께 넣는다.
@@ -233,7 +240,11 @@ export type AssemblyStep = { title: string; action: string; place: string[]; wir
   /** 미리 해 둔 단계 (예: 납땜을 끝내서 가져온 부품). 작업대에서 화면을 따라 하지 않고 바로 완료로 넘길 수 있다 */
   prepared?: boolean;
   /** 처음인 사람을 위한 아주 쉬운 순서. 한 줄에 동작 하나, 작업대에서 체크하며 따라 한다 */
-  easy?: string[] };
+  easy?: string[];
+  /** 구조화된 동작: 무엇을·어디에·어떤 방법으로·어떤 도구로. 서버가 하우징 계획과 준비물에 대조한다 (assembly-plan.ts) */
+  actions?: import("./assembly-plan").AssemblyAction[];
+  /** 먼저 끝나 있어야 하는 단계 번호(1부터) */
+  requires?: number[] };
 export type AssemblyGuide = {
   stage: string;
   base: { name: string; kind: "breadboard" | "board" | "stack" | "perfboard"; width: number; height: number };
@@ -347,6 +358,8 @@ export type HousingPlan = {
   regions: HousingRegion[];
   environment: { indoorOutdoor: "indoor" | "outdoor" | "both"; water: "none" | "splash" | "rain" | "submerge"; heatSources: string[]; skinContact: boolean; childUse: boolean };
   assemblyOrder: string[];
+  /** 이 하우징을 뽑을 프린터 (사람에게 물어 채움). 메이커스페이스 값보다 먼저 쓴다. printToleranceMm는 프린터 오차(±), 부위의 toleranceMm는 설계 여유 */
+  printer?: { name?: string; nozzleMm?: number | null; layerHeightMm?: number | null; bedMm?: [number, number, number] | null; printToleranceMm?: number | null };
   totals: { costKRW: number | null; timeHours: number | null; partial: boolean };
   risks: string[];
   updatedAt: string;
@@ -355,7 +368,8 @@ export type HousingPlan = {
 // 전원·배터리 수명 (명세서 2차 v0.1 §7). result는 서버가 다시 계산한다.
 export type PowerLoad = { ref: string; currentMa: number; basis: "card_typical" | "card_max" | "datasheet" | "measured" | "assumed" };
 export type PowerBudget = {
-  source: { kind: "usb" | "battery" | "adapter"; part?: string; capacityMah?: number | null; voltage: number };
+  source: { kind: "usb" | "battery" | "adapter"; part?: string; capacityMah?: number | null; voltage: number;
+    /** 전원이 줄 수 있는 최대 전류 mA (충전기·어댑터 표기, 전지 방전 한계). 설계 검사의 전원 전류 합계에 쓴다 */ maxCurrentMa?: number | null };
   modes: Array<{ name: string; dutyPct: number; loads: PowerLoad[] }>;
   regulatorEfficiency: number;
   derating: number;

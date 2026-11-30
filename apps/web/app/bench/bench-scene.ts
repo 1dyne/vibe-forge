@@ -1,11 +1,14 @@
 import type * as T from "three";
 import type { BenchKit, BenchOp, BenchPart, BenchView } from "../../lib/bench/types";
-import { HOLD_MS, TOOL_NAME, gradeHold, holdFill, kitCanFlip, stepNeedsFlip, type HandsStage, type HoldGrade, type ToolId } from "../../lib/bench/hands";
+import { lookOf, type JointLook } from "../../lib/bench/solder-model";
+import { HOLD_MS, TOOL_NAME, gradeHold, holdLive as holdState, kitCanFlip, stepNeedsFlip, type HandsStage, type HoldGrade, type ToolId } from "../../lib/bench/hands";
 import {
   Kit3D, PITCH, aaBattery, batteryHolder2AA, breadboard, coldGeometry, filletGeometry, flushCutter, hand, headerMale,
   dupontEnd, led5, moduleModel, perfboard, plate, probe, resistor, roundedRect, sensorModule, solderWire, solderingIron, wireStripper, type GridBoard
 } from "./bench-models";
 import { wokwiArt, wokwiSize, wokwiTagOf } from "./wokwi-art";
+import { FILL, MIN_SPAN_MM, stepFocus } from "../../lib/bench/focus";
+import type { LabelAt } from "../../lib/bench/labels";
 
 // 3D 조립 책상 엔진 (명세서 2차 v0.1 §1). 단위 mm, 매트 윗면 y = 0.
 // 상태는 "단계별 진행도(0~1)"의 함수다: 같은 진행도면 언제 그려도 같은 장면이 나온다.
@@ -23,11 +26,15 @@ export type BenchCallbacks = {
   onHold?: (e: HoldEvent) => void;
   /** 장면이 스스로 시점을 바꿨을 때 (뒤집힌 보드는 '아래' 대신 '위'에서 본다) */
   onView?: (v: BenchView) => void;
+  /** 사용자가 카메라를 직접 움직였는가 (true면 '맞춤' 버튼을 보인다) */
+  onFree?: (free: boolean) => void;
 };
 export type BenchApi = {
   goto: (step: number) => void;
   play: () => Promise<void>;
   setView: (v: BenchView) => void;
+  /** 단계 맞춤으로 돌아간다 (지금 시점 그대로) */
+  fit: () => void;
   setChallenge: (on: boolean) => void;
   hint: () => void;
   mistake: (kind: MistakeKind | null) => void;
@@ -49,6 +56,12 @@ export type BenchApi = {
   setHighlight: (tools: ToolId[], parts: string[]) => void;
   /** 연장 쪽으로 카메라를 잠깐 돌려 보여 준다 */
   peek: (tool: ToolId) => void;
+  /** 같은 자리 비교: 이 단계 첫 납땜 자리를 열 모델 모양으로 보여 준다 (null = 원래대로) */
+  previewJoint: (look: JointLook | null) => void;
+  /** 2D 라벨 층: 라벨 자리·가리면 안 되는 점·되도록 덮지 않을 부품 상자 (장면 요소 기준 px) */
+  screen: (at: LabelAt[]) => { at: Array<[number, number] | null>; points: Array<[number, number]>; soft: Array<{ x: number; y: number; w: number; h: number }>; moving: boolean };
+  /** 캡처 시트용: i단계를 진행도 u(0~1)로 바로 그린다. 재생·카메라 이동 없이 */
+  still: (step: number, u: number) => void;
   dispose: () => void;
 };
 
@@ -124,7 +137,7 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
   const camera = new three.PerspectiveCamera(34, el.clientWidth / el.clientHeight, 2, 4000);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true; controls.dampingFactor = 0.09;
-  controls.minDistance = 45; controls.maxDistance = 700; controls.maxPolarAngle = Math.PI;
+  controls.minDistance = 14; controls.maxDistance = 700; controls.maxPolarAngle = Math.PI;
   controls.rotateSpeed = 0.7; controls.zoomSpeed = 0.9;
 
   scene.add(new three.HemisphereLight("#fffdf8", "#8d9099", 1.15));
@@ -722,7 +735,8 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
             const e = u < 0.35 ? u / 0.35 : u > 0.85 ? 1 - (u - 0.85) / 0.15 : 1;
             toolTo(probeR, PROBE_REST[0], w1, e); toolTo(probeB, PROBE_REST[1], w2, e);
             const at = a.clone().lerp(b, 0.5).add(new three.Vector3(0, 9 * sy, 0));
-            if (u > 0.4 && u < 0.9) showReading(op.how === "voltage" ? op.expected : op.expected.includes("없음") || op.expected.includes("OL") ? "OL · 소리 없음" : "삐 ─ 연결됨", rigged ? W(at) : at);
+            // 측정값은 2D 라벨(바늘·기대값)이 보여 준다. 가까운 구도에서는 3D 글씨가 접합부를 가린다
+            void at;
           }
         }
         break;
@@ -860,29 +874,42 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
   };
   const holdWorld = (key: string) => { const it = holdItem(key); return it ? (it.rig ? W(it.at) : it.at.clone()) : null; };
   /** 땜납 모양: fill 0~1 (원뿔이 찬 정도) 또는 판정 */
-  const lookJoint = (key: string, fill: number, look: HoldGrade | "live") => {
-    const it = holdItem(key); if (!it) return;
-    const m = it.mesh; m.visible = true;
-    if (it.bridge) {
-      if (look === "cold") { m.material = coldM; m.scale.set(1, 1, 0.6); }
-      else if (look === "starved") { m.material = tinM; m.scale.set(0.7, 0.42, 0.4); }
-      else { const g = look === "good" ? 1 : fill; m.material = tinM; m.scale.set(Math.max(0.001, g), 0.35 + 0.65 * g, 0.55 * Math.max(0.001, g)); m.visible = g > 0.01; }
-      return;
+  /** 열 모델의 접합부 모양을 땜납 메시에 입힌다: 공(냉납)·원뿔·흐린 납(과열) */
+  const meshLook = (m: T.Mesh, bridge: boolean, L: JointLook) => {
+    const dull = L.oxid > 0.5;
+    if (L.ball > 0.02 && L.ball >= L.wet) {
+      const b = Math.min(1.2, 0.5 + L.ball);
+      if (bridge) { m.material = coldM; m.scale.set(0.5 * b, 1, 0.6 * b); }
+      else { m.geometry = coldG; m.material = coldM; m.scale.setScalar(b); }
+      m.visible = true; return;
     }
-    if (look === "cold") { m.geometry = coldG; m.material = coldM; m.scale.setScalar(1); }
-    else if (look === "starved") { m.geometry = filletG; m.material = tinM; m.scale.set(0.72, 0.38, 0.72); }
-    else { const g = look === "good" ? 1 : fill; m.geometry = filletG; m.material = tinM; m.scale.set(0.6 + 0.4 * g, Math.max(0.001, g), 0.6 + 0.4 * g); m.visible = g > 0.01; }
+    const g = Math.min(1.25, L.wet);
+    m.visible = g > 0.01;
+    if (bridge) { m.material = dull ? coldM : tinM; m.scale.set(Math.max(0.001, Math.min(1, g)), 0.35 + 0.65 * Math.min(1, g), 0.55 * Math.max(0.001, Math.min(1, g))); return; }
+    m.geometry = filletG; m.material = dull ? coldM : tinM;
+    m.scale.set(0.6 + 0.4 * Math.min(1, g) + (g > 1 ? 0.25 * (g - 1) : 0), Math.max(0.001, g), 0.6 + 0.4 * Math.min(1, g) + (g > 1 ? 0.25 * (g - 1) : 0));
   };
-  const applyHoldLooks = () => { if (!holdOp()) return; for (const [key, g] of holdGrades) lookJoint(key, 1, g); };
+  /** 판정 → 대표 모양 */
+  const GRADE_LOOK: Record<HoldGrade, JointLook> = {
+    good: { wet: 1, ball: 0, oxid: 0, lift: 0, hot: 0, liquid: false },
+    starved: { wet: 0.42, ball: 0, oxid: 0, lift: 0, hot: 0, liquid: false },
+    cold: { wet: 0, ball: 0.5, oxid: 0, lift: 0, hot: 0, liquid: false },
+    burnt: { wet: 1, ball: 0, oxid: 1, lift: 0, hot: 0, liquid: false },
+    lifted: { wet: 1, ball: 0, oxid: 1, lift: 1, hot: 0, liquid: false }
+  };
+  const lookJoint = (key: string, L: JointLook) => { const it = holdItem(key); if (it) meshLook(it.mesh, it.bridge, L); };
+  const applyHoldLooks = () => { if (!holdOp()) return; for (const [key, g] of holdGrades) lookJoint(key, GRADE_LOOK[g]); };
   /** 꾹 누르는 동안: 인두가 먼저 데우고, 실납이 반대쪽에서 들어왔다가 원뿔이 차면 빠진다 */
   const holdLive = (now: number) => {
     if (!holding) return;
     const ms = now - holding.start, it = holdItem(holding.key); if (!it) return;
-    lookJoint(holding.key, holdFill(ms), ms > HOLD_MS.cold ? "cold" : "live");
+    lookJoint(holding.key, lookOf(holdState(ms)));
     const work = ironPoseFor(it.at, it.side, it.rig), e = smooth(Math.min(1, ms / 260));
     const ip = lerpPose(ironHome, work, e); setPose(iron, ip);
     ((iron.userData.glow as T.Mesh).material as T.MeshBasicMaterial).opacity = ms > 180 ? 0.85 : 0;
-    const f = ms < 300 ? 0 : ms < 600 ? (ms - 300) / 300 : ms < HOLD_MS.good ? 1 : Math.max(0, 1 - (ms - HOLD_MS.good) / 350);
+    // 실납은 모델과 같은 때 들어가고(HOLD_MS.heat부터 0.9초) 끝나면 먼저 빠진다
+    const f0 = HOLD_MS.heat, f1 = HOLD_MS.heat + 900;
+    const f = ms < f0 - 150 ? 0 : ms < f0 ? (ms - f0 + 150) / 150 : ms < f1 ? 1 : Math.max(0, 1 - (ms - f1) / 350);
     const fp = feedPoseFor(it.at, it.side, it.rig);
     setPose(solderT, lerpPose(solderHome, fp, smooth(f)));
     if (ms > 12000) endHold();
@@ -944,7 +971,6 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
         const ring = new three.Mesh(new three.TorusGeometry(t.radius * 0.55, 0.5, 8, 48), ringMat); ring.renderOrder = 15;
         ring.position.copy(t.pos).add(new three.Vector3(0, 0.6, 0)); ring.rotation.x = Math.PI / 2; markerG.add(ring);
       }
-      if (t.label) { const l = k.label(t.label, { px: 40, h: t.radius <= 4 ? 3.2 : 4.4, bg: "rgba(18,110,96,.92)" }); l.position.copy(t.pos).add(new three.Vector3(0, camBelow ? -5 : t.radius <= 4 ? 5 : 9, 0)); markerG.add(l); }
     }
   };
 
@@ -962,22 +988,8 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
       const on = hlTools.includes(id);
       for (const m of ms) { m.emissive.set(on ? "#ff7a3d" : "#000000"); m.emissiveIntensity = on ? pulse : 0; }
     }
+    // 이름표는 2D 라벨 층(bench-labels.tsx)이 단다
     const seen = new Set<string>();
-    for (const id of hlTools) {
-      const o = TOOLS[id][0]; const key = `tool:${id}`; seen.add(key);
-      const l = labelFor(key, handsT > 0.5 && (id === "iron" || id === "solder") ? `${TOOL_NAME[id]} (${id === "iron" ? "오른손" : "왼손"})` : TOOL_NAME[id]);
-      o.updateMatrixWorld(); const wp = new three.Vector3(); o.getWorldPosition(wp);
-      // 인두·실납은 들고 있을 때 몸 쪽(+y)으로 조금 올라간 곳에 이름을 단다
-      const up = new three.Vector3(0, 1, 0).applyQuaternion(o.quaternion);
-      l.position.copy(wp).addScaledVector(up, id === "cutter" || id === "stripper" ? 0 : 10).add(new three.Vector3(0, id === "cutter" || id === "stripper" ? 12 : 5, 0));
-      l.visible = (!below || id === "iron") && !holding;
-    }
-    for (const ref of hlParts) {
-      const p = parts.get(ref); if (!p || !p.atHome) continue;
-      const key = `part:${ref}`; seen.add(key);
-      const l = labelFor(key, p.def.label);
-      const b = new three.Box3().setFromObject(p.obj); l.position.copy(b.getCenter(new three.Vector3()).setY(b.max.y + 7)); l.visible = !below;
-    }
     for (const [key, l] of toolLabels) if (!seen.has(key)) l.visible = false;
   };
 
@@ -990,77 +1002,80 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
   };
   let camFrom: { p: T.Vector3; t: T.Vector3 } | null = null, camTo: { p: T.Vector3; t: T.Vector3 } | null = null, camT = 1, camStart = 0;
   let insetTop = 0, insetBottom = 0, insetLeft = 0, insetRight = 0;
-  // 이번 단계에서 봐야 할 점들: 목표 + 트레이에서 날아올 부품 (+ 양손에 든 연장 끝)
-  const stepPoints = () => {
-    const pts = curTargets().map((t) => t.pos.clone());
-    const s = kit.steps[current];
-    (s?.ops ?? []).forEach((op, oi) => {
-      if (stage?.kind === "tap" && (oi < stage.from || oi >= stage.to)) return;
-      if (stage && stage.kind !== "tap") return;
-      const ref = "ref" in op ? op.ref : null;
-      const p = op.op === "batteries" ? [...parts.values()].find((x) => x.def.kind === "aa_battery") : ref ? parts.get(ref) : null;
-      if (p?.atHome && (op.op === "place" || op.op === "insert" || op.op === "mount_on" || op.op === "batteries" || op.op === "seat")) pts.push(p.home.p.clone());
-    });
-    return [...pts, ...extraFit()];
-  };
-  const focusFor = (v: BenchView) => {
-    const board = [...parts.values()].find((p) => p.board && p.final);
-    // 뒤집힌 보드를 위에서 보면 구리 면(기판 아랫면)이 보이는 면이다
-    const lowSide = (v === "bottom") !== (flipT > 0.5 && !!board && rigRefs.has(board.def.ref));
-    const local = board?.final ? board.final.p.clone().add(new three.Vector3(0, lowSide ? 0 : board.board!.topY, 0)) : new three.Vector3(0, 0, 0);
-    const bc = board && rigRefs.has(board.def.ref) ? W(local) : local;
-    // 다리 구부리기: 트레이의 그 부품을 가까이서
-    if (stage?.kind === "bend") { const t = curTargets()[0]; if (t) return t.pos.clone(); }
-    const pts = stepPoints();
-    if (!pts.length) return bc;
-    const c = pts.reduce((a, p) => a.add(p), new three.Vector3()).multiplyScalar(1 / pts.length);
-    return v === "34" ? c.lerp(bc, 0.25) : c.lerp(bc, 0.35);
-  };
-  const distFor = (v: BenchView) => {
-    // 보이는 띠(카드에 가리지 않는 부분)에 반지름 R이 들어오도록 거리를 잡는다
-    const W = el.clientWidth, H = Math.max(1, el.clientHeight);
-    const band = Math.max(120, H - insetTop - insetBottom);
-    // 눌러야 할 자리(전선 끝·구멍)도 띠 안에 들어오게 함께 잰다
-    const pts = v === "34" || v === "front" ? [...stepPoints(), ...curTargets().map((t) => t.pos)] : [...curTargets().filter((t) => t.radius <= 7).map((t) => t.pos), ...extraFit()];
-    const c = focusFor(v);
-    const spread = pts.length ? Math.max(...pts.map((p) => p.distanceTo(c))) : 0;
-    const R = stage?.kind === "bend" ? 30 : v === "34" ? Math.max(70, spread + 44) : v === "front" ? Math.max(55, spread + 25) : Math.max([...parts.values()].some((p) => p.def.kind === "perfboard" || p.def.kind === "sensor_module") ? 19 : 38, spread + 13);
-    const vh = Math.tan((camera.fov * Math.PI) / 360) * (band / H);
-    const hh = Math.tan((camera.fov * Math.PI) / 360) * (Math.max(120, W - insetLeft - insetRight) / H);
-    return R / Math.min(vh, hh);
-  };
   const applyInsets = () => {
     const W = el.clientWidth, H = el.clientHeight; if (!W || !H) return;
     camera.setViewOffset(W, H, (insetRight - insetLeft) / 2, (insetBottom - insetTop) / 2, W, H);
     camera.aspect = W / H; camera.updateProjectionMatrix();
   };
-  // 실제로 화면에 비춰 보고, 눌러야 할 자리가 하나라도 카드·알약 밑이면 조금씩 물러난다 (폰 배치 점검에서 찾은 문제)
-  const probeCam = new three.PerspectiveCamera();
-  const fitDist = (v: BenchView, tgt: T.Vector3) => {
-    let d = distFor(v);
-    const W = el.clientWidth, H = el.clientHeight; if (!W || !H) return d;
-    const pts = [...curTargets().map((t) => ({ p: t.pos, r: t.radius })), ...extraFit().map((p) => ({ p, r: 0 })), ...(v === "34" || v === "front" ? stepPoints().map((p) => ({ p, r: 0 })) : [])];
-    if (!pts.length) return d;
-    const right = new three.Vector3(), tmp = new three.Vector3(), edge = new three.Vector3();
-    for (let i = 0; i < 8; i++) {
-      probeCam.copy(camera); probeCam.position.copy(tgt).addScaledVector(DIR[v], d); probeCam.lookAt(tgt); probeCam.updateMatrixWorld(); probeCam.updateProjectionMatrix();
-      right.setFromMatrixColumn(probeCam.matrixWorld, 0);
-      const ok = pts.every(({ p, r }) => {
-        tmp.copy(p).project(probeCam); edge.copy(p).addScaledVector(right, Math.max(r, 1.5)).project(probeCam);
-        const x = (tmp.x + 1) / 2 * W, y = (1 - tmp.y) / 2 * H, rp = Math.min(40, Math.abs(edge.x - tmp.x) / 2 * W) + 6;
-        return y - rp >= insetTop && y + rp <= H - insetBottom && x - rp >= insetLeft && x + rp <= W - insetRight;
-      });
-      if (ok) break;
-      d *= 1.12;
+  // ── 단계 맞춤: 이 단계가 손대는 부품·핀·전선의 상자에 카메라를 맞춘다 (lib/bench/focus.ts) ──
+  // 트레이에서 날아오는 자리는 넣지 않는다: 그러면 책상 전체로 물러나 부품이 화면의 몇 %가 된다.
+  const boxAtFinal = (p: PartRec): T.Box3 => {
+    if (!p.final || p.def.kind === "housing_shape") { p.obj.updateMatrixWorld(true); return new three.Box3().setFromObject(p.obj); }
+    const sp = p.obj.position.clone(), sq = p.obj.quaternion.clone();
+    setPose(p.obj, p.final); p.obj.updateMatrixWorld(true);
+    const b = new three.Box3().setFromObject(p.obj);
+    p.obj.position.copy(sp); p.obj.quaternion.copy(sq); p.obj.updateMatrixWorld(true);
+    return b;
+  };
+  const focusBox = (): T.Box3 => {
+    const box = new three.Box3();
+    if (stage?.kind === "bend") { const p = parts.get(stage.ref); if (p) { p.obj.updateMatrixWorld(true); box.setFromObject(p.obj); } }
+    else {
+      const f = stage?.kind === "tap" ? stepFocus(kit, current, stage.from, stage.to) : stepFocus(kit, current);
+      for (const ref of f.parts) { const p = parts.get(ref); if (p) box.union(boxAtFinal(p)); }
+      for (const ref of f.here) { const p = parts.get(ref); if (p) { p.obj.updateMatrixWorld(true); box.union(new three.Box3().setFromObject(p.obj)); } }
+      for (const { anchor, side } of f.anchors) { const a = anchorWorld(anchor, side); if (a) box.expandByPoint(a); }
+      for (const ref of f.tails) for (const t of parts.get(ref)?.tails ?? []) { t.updateMatrixWorld(); box.expandByPoint(t.getWorldPosition(new three.Vector3())); }
+      for (const id of f.wireEnds) { const e = wireEnd(id); if (e) box.expandByPoint(e); const w = wires.find((x) => x.id === id); if (w?.hole) box.expandByPoint(w.holeRig ? W(w.hole) : w.hole); }
+      for (const p of extraFit()) box.expandByPoint(p);
     }
-    return d;
+    if (box.isEmpty()) { const b = [...parts.values()].find((p) => (p.board || p.baseMap) && p.final); if (b) box.union(boxAtFinal(b)); else box.expandByPoint(new three.Vector3()); }
+    // 너무 작으면 이웃이 보이게 넓힌다
+    const c = box.getCenter(new three.Vector3()), sz = box.getSize(new three.Vector3());
+    const half = new three.Vector3(Math.max(sz.x, MIN_SPAN_MM) / 2, Math.max(sz.y, 2) / 2, Math.max(sz.z, MIN_SPAN_MM) / 2);
+    return new three.Box3(c.clone().sub(half), c.clone().add(half));
+  };
+  /** 다루는 상자가 보이는 띠의 FILL(66%)을 차지하는 카메라 자리. 원근 때문에 몇 번 비춰 보며 맞춘다 */
+  const probeCam = new three.PerspectiveCamera();
+  const fitCam = (v: BenchView): { p: T.Vector3; t: T.Vector3 } => {
+    const box = focusBox();
+    const tgt = box.getCenter(new three.Vector3());
+    const W = el.clientWidth, H = Math.max(1, el.clientHeight);
+    const bandW = Math.max(120, W - insetLeft - insetRight), bandH = Math.max(120, H - insetTop - insetBottom);
+    const corners: T.Vector3[] = [];
+    for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) corners.push(new three.Vector3(x, y, z));
+    let d = Math.max(30, box.getSize(new three.Vector3()).length() * 1.6);
+    const tmp = new three.Vector3();
+    for (let i = 0; i < 6; i++) {
+      probeCam.copy(camera); probeCam.position.copy(tgt).addScaledVector(DIR[v], d); probeCam.lookAt(tgt); probeCam.updateMatrixWorld(); probeCam.updateProjectionMatrix();
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const c of corners) { tmp.copy(c).project(probeCam); const x = (tmp.x + 1) / 2 * W, y = (1 - tmp.y) / 2 * H; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      const r = Math.max((x1 - x0) / bandW, (y1 - y0) / bandH);
+      // 상자 가운데가 띠 가운데로 오게 목표점을 옮긴다 (원근으로 생긴 치우침)
+      const midX = (x0 + x1) / 2, midY = (y0 + y1) / 2, cx = insetLeft + bandW / 2, cy = insetTop + bandH / 2;
+      const right = new three.Vector3().setFromMatrixColumn(probeCam.matrixWorld, 0), up = new three.Vector3().setFromMatrixColumn(probeCam.matrixWorld, 1);
+      const mmPerPx = (2 * d * Math.tan((camera.fov * Math.PI) / 360)) / H;
+      tgt.addScaledVector(right, (midX - cx) * mmPerPx).addScaledVector(up, -(midY - cy) * mmPerPx);
+      if (!Number.isFinite(r) || r <= 0) break;
+      const nd = d * (r / FILL);
+      if (Math.abs(nd - d) < 0.5) { d = nd; break; }
+      d = nd;
+    }
+    d = Math.min(controls.maxDistance, Math.max(controls.minDistance, d));
+    return { p: tgt.clone().addScaledVector(DIR[v], d), t: tgt };
   };
   let view: BenchView = "34";
   let peekTimer = 0;
-  const setView = (v: BenchView, instant = false) => {
+  /** 캡처 시트: 카메라를 움직이지 않고 바로 놓는다 */
+  let stillMode = false;
+  /** 사용자가 돌리거나 확대했다: '맞춤' 버튼으로 단계 맞춤에 돌아온다 */
+  let userMoved = false;
+  controls.addEventListener("start", () => { if (camT < 1) { camT = 1; camTo = null; } if (!userMoved) { userMoved = true; opts.cb.onFree?.(true); } });
+  const setView = (v: BenchView, instant = stillMode) => {
     view = v; clearTimeout(peekTimer);
-    const tgt = focusFor(v), pos = tgt.clone().add(DIR[v].clone().multiplyScalar(fitDist(v, tgt)));
+    const { p: pos, t: tgt } = fitCam(v);
     opts.cb.onView?.(v);
+    if (userMoved) { userMoved = false; opts.cb.onFree?.(false); }
     if (instant) { camera.position.copy(pos); controls.target.copy(tgt); controls.update(); camT = 1; return; }
     camFrom = { p: camera.position.clone(), t: controls.target.clone() }; camTo = { p: pos, t: tgt }; camT = 0; camStart = performance.now();
   };
@@ -1248,6 +1263,7 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
   return {
     goto, play,
     setView: (v) => setView(v),
+    fit: () => setView(view),
     setChallenge: (on) => { challenge = on; },
     hint: () => { hintUntil = performance.now() + 2600; setView(viewFor(current)); },
     mistake: (kind) => { mistakeKind = kind; applyAll(); if (kind) { markerG.visible = false; } else buildMarkers(); },
@@ -1276,6 +1292,48 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
     playOps: (from, to) => { void from; return runTo(Math.max(progress[current], opFrac(current, to))); },
     finishOp: (i) => { progress[current] = Math.max(progress[current], opFrac(current, i + 1)); holdGrades.clear(); holding = null; controls.enabled = true; applyAll(); },
     setHighlight: (tools, ps) => { hlTools = tools; hlParts = ps; },
+    previewJoint: (L) => {
+      if (!L) { applyAll(); return; }
+      const s = kit.steps[current]; if (!s) return;
+      const op = s.ops.find((o) => o.op === "solder" || o.op === "bridge");
+      if (op?.op === "solder") { const j = jointsByOp.get(op)?.[0]; if (j) meshLook(j.mesh, false, L); }
+      else if (op?.op === "bridge") { const m = bridgeMeshes.get(op)?.[0]; if (m) meshLook(m, true, L); }
+    },
+    screen: (ats) => {
+      const Wd = el.clientWidth, Hd = el.clientHeight, v = new three.Vector3();
+      const proj = (p: T.Vector3): [number, number] | null => { v.copy(p).project(camera); if (v.z > 1 || v.z < -1) return null; return [(v.x + 1) / 2 * Wd, (1 - v.y) / 2 * Hd]; };
+      const boxOf = (ref: string) => { const p = parts.get(ref); if (!p) return null; p.obj.updateMatrixWorld(true); return new three.Box3().setFromObject(p.obj); };
+      const at = ats.map((a) => {
+        if ("anchor" in a) { const w = anchorWorld(a.anchor, a.side); return w ? proj(w) : null; }
+        if ("tool" in a) { const o = TOOLS[a.tool]?.[0]; if (!o) return null; const b = new three.Box3().setFromObject(o); return proj(b.getCenter(new three.Vector3()).setY(b.max.y)); }
+        const b = boxOf(a.part); return b && !b.isEmpty() ? proj(b.getCenter(new three.Vector3()).setY(b.max.y)) : null;
+      });
+      const f = stage?.kind === "tap" ? stepFocus(kit, current, stage.from, stage.to) : stepFocus(kit, current);
+      const points = f.anchors.map(({ anchor, side }) => { const w = anchorWorld(anchor, side); return w ? proj(w) : null; }).filter((x): x is [number, number] => !!x);
+      const soft = [...f.parts, ...f.here].flatMap((ref) => {
+        const b = boxOf(ref); if (!b || b.isEmpty()) return [];
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) { const q = proj(new three.Vector3(x, y, z)); if (!q) continue; x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
+        return Number.isFinite(x0) ? [{ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }] : [];
+      });
+      return { at, points, soft, moving: camT < 1 || !!anim || tweens.length > 0 };
+    },
+    still: (i, u) => {
+      stillMode = true;
+      goto(i);
+      for (const t of tweens) { t.fn(1); t.done(); }
+      tweens = [];
+      const s = kit.steps[current];
+      if (s && u > 0) {
+        // 뒤집어서 하는 단계는 뒤집힌 상태로 그린다
+        if (boardPart && stepNeedsFlip(s, canFlip)) { flipped = true; setFlip(1); }
+        progress[current] = clamp(u);
+        markerG.clear(); if (ghost) { scene.remove(ghost); ghost = null; }
+      }
+      applyAll(); if (u <= 0) buildMarkers();
+      setView(viewFor(current), true);
+      controls.update();
+    },
     peek: (tool) => {
       const o = TOOLS[tool]?.[0]; if (!o) return;
       const wp = new three.Vector3(); o.getWorldPosition(wp);

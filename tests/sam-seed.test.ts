@@ -27,7 +27,7 @@ describe("SAM 시드", () => {
   afterAll(async () => { vi.unstubAllEnvs(); await rm(folder, { recursive: true, force: true }); });
 
   it("부품 카드 3개가 있고 핀 이름이 실물과 같다", () => {
-    expect(findCard("m5stack-atoms3-lite")!.pins.map((p) => p.name)).toEqual(["3V3", "G5", "G6", "G7", "G8", "G39", "G38", "5V", "GND", "G2", "G1"]);
+    expect(findCard("m5stack-atoms3-lite")!.pins.map((p) => p.name)).toEqual(["3V3", "G5", "G6", "G7", "G8", "G39", "G38", "5V", "GND", "G2", "G1", "G35", "G41"]);
     expect(findCard("hx711-module")!.pins.map((p) => p.name)).toEqual(["E+", "E-", "A-", "A+", "B-", "B+", "GND", "DT", "SCK", "VCC"]);
     expect(findCard("loadcell-bar-5kg")!.pins.map((p) => p.name)).toEqual(["RED", "BLK", "WHT", "GRN"]);
   });

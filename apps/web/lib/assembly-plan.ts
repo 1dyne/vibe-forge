@@ -1,0 +1,157 @@
+import type { HousingPlan, JoinMethod, LocalProject } from "./project-types";
+
+// 조립을 글이 아니라 구조로 받는다.
+//
+// 지금까지 조립 단계는 "action" 문장 하나였고, 서버는 전선이 회로에 있는 연결인지만 봤다.
+// 그래서 고정 방법("끼움"이라고 썼는데 실제는 양면테이프), 순서(닫은 뒤에 납땜), 도구(준비물에 없는
+// 드라이버)가 틀려도 사람이 실물로 해 보기 전까지 아무도 몰랐다.
+//
+// 단계마다 동작(actions)을 따로 받는다: 무엇을(target), 어디에(onto), 어떤 방법으로(method),
+// 어떤 도구와 소모품으로. 그리고 먼저 끝나 있어야 하는 단계(requires). 서버는 이것을 하우징 계획과
+// 사람의 준비물에 대조한다. 문장(action, easy)은 그대로 사람에게 보여 주되, 판단은 구조로 한다.
+//
+// actions는 선택이다(예전 가이드가 깨지지 않게). 없으면 검사를 건너뛰고 그렇다고 알린다.
+// 이 파일은 계산만 한다(Node 모듈 없음).
+
+export type AssemblyActionKind =
+  | "dry_fit"   // 붙이거나 조이기 전에 자리에 대 보기
+  | "place"     // 놓기·꽂기 (되돌릴 수 있음)
+  | "join"      // 고정하기: 나사, 테이프, 접착, 끼움…
+  | "wire"      // 선 잇기 (점퍼선, 커넥터)
+  | "solder"    // 납땜
+  | "close"     // 덮기·닫기 (이 뒤에는 안쪽에 손이 닿지 않는다)
+  | "flash"     // 펌웨어 올리기
+  | "measure";  // 재기·확인하기
+
+export type AssemblyMethod = JoinMethod | "header" | "breadboard" | "connector" | "solder" | "rest";
+export type AssemblyAction = {
+  kind: AssemblyActionKind;
+  /** 다루는 것: 조립 가이드의 부품 ref 또는 하우징 부위 id */
+  target: string;
+  /** 어디에: 부품 ref, 하우징 부위 id, 또는 "base" */
+  onto?: string;
+  method?: AssemblyMethod;
+  /** 이 동작에 쓰는 도구 (예: 십자드라이버, 인두) */
+  tools: string[];
+  /** 이 동작에 쓰는 소모품 (예: M3×8 나사 2개, 양면테이프) */
+  consumables: string[];
+};
+
+export type PlanSeverity = "info" | "warning" | "blocked";
+export type PlanFinding = { ruleId: string; severity: PlanSeverity; step: number | null; affected: string[]; message: string; evidence: string };
+export type PlanCheck = { findings: PlanFinding[]; skipped: string[]; materials: { tools: string[]; consumables: string[] } };
+
+/** 한 번 하면 되돌리기 어려운 고정 방법. 먼저 대 보는 동작이 있어야 한다 */
+const IRREVERSIBLE: ReadonlySet<string> = new Set(["tape", "glue", "heat_insert", "solder"]);
+const METHOD_LABEL: Record<string, string> = { screw: "나사", heat_insert: "열 인서트", snap: "똑딱 끼움", magnet: "자석", tape: "양면테이프", glue: "접착제", slot: "끼움(슬롯)", sew: "바느질", velcro: "벨크로", header: "헤더에 꽂기", breadboard: "브레드보드에 꽂기", connector: "커넥터", solder: "납땜", rest: "올려놓기" };
+const label = (m: string | undefined) => (m ? METHOD_LABEL[m] ?? m : "방법 없음");
+
+/** 도구 이름을 느슨하게 맞춘다 ("십자 드라이버" = "십자드라이버", "인두 (온도 조절형)" ⊇ "인두") */
+// 체크리스트의 도구 선택지는 묶음 이름이다("납땜 도구"). 인두·실납은 그 묶음에 든 것으로 본다
+const norm = (s: string) => { const n = s.replace(/\s+/g, "").replace(/\(.*?\)/g, "").toLowerCase(); return /인두|실납|납땜|solder/.test(n) ? "납땜도구" : n; };
+const hasTool = (owned: string[], tool: string) => { const t = norm(tool); return owned.some((o) => { const n = norm(o); return n === t || n.includes(t) || t.includes(n); }); };
+
+type Step = { title: string; prepared?: boolean; actions?: AssemblyAction[]; requires?: number[] };
+
+export function checkAssemblyPlan(guide: { parts: Array<{ ref: string }>; steps: Step[] }, context: { housing?: HousingPlan | null; tools?: string[] | null; toolsConfirmed?: boolean }): PlanCheck {
+  const findings: PlanFinding[] = [];
+  const skipped: string[] = [];
+  const steps = guide.steps;
+  const add = (ruleId: string, severity: PlanSeverity, step: number | null, affected: string[], message: string, evidence: string) => findings.push({ ruleId, severity, step, affected, message, evidence });
+  const tools = new Set<string>(), consumables = new Set<string>();
+
+  // 먼저 끝나야 하는 단계: 자기보다 앞 단계만 가리킬 수 있다
+  steps.forEach((step, i) => {
+    for (const r of step.requires ?? []) {
+      if (!Number.isInteger(r) || r < 1 || r > steps.length) add("requires-missing", "blocked", i + 1, [], `${i + 1}단계가 먼저 끝나야 한다고 적은 ${r}단계가 없어요.`, `requires: ${r}, 단계 수 ${steps.length}`);
+      else if (r >= i + 1) add("requires-order", "blocked", i + 1, [], `${i + 1}단계가 ${r}단계를 먼저 끝내야 한다고 적혀 있는데, ${r}단계는 그보다 뒤(또는 자기 자신)예요. 단계 순서를 바꾸거나 requires를 고쳐 주세요.`, `requires: ${r}`);
+    }
+  });
+
+  if (!steps.some((s) => s.actions?.length)) {
+    skipped.push("이 가이드에는 구조화된 동작(actions)이 없어서 고정 방법·순서·도구 검사를 하지 못했어요. 단계마다 actions를 넣으면 서버가 하우징 계획과 준비물에 대조해요.");
+    return { findings, skipped, materials: { tools: [], consumables: [] } };
+  }
+
+  const partRefs = new Set(guide.parts.map((p) => p.ref));
+  const regions = context.housing?.regions ?? [];
+  const regionIds = new Set(regions.map((r) => r.id));
+  const known = (id: string) => partRefs.has(id) || regionIds.has(id) || id === "base" || id === "internal";
+
+  const placedAt = new Map<string, number>();   // 무엇이 몇 단계에서 자리에 놓였는지
+  const dryFitAt = new Map<string, number>();
+  let closedAt: { step: number; target: string } | null = null;
+  const done = new Set<string>();               // 가이드에서 실제로 한 고정: "a|b|method"
+  const pair = (a: string, b: string) => [a, b].sort().join("|");
+
+  steps.forEach((step, i) => {
+    const n = i + 1;
+    if (!step.actions?.length) { add("step-no-actions", "warning", n, [], `${n}단계 "${step.title}"에는 구조화된 동작이 없어요. 다른 단계에는 있어서, 이 단계만 서버가 확인하지 못해요.`, "actions 없음"); return; }
+    for (const a of step.actions) {
+      a.tools.forEach((t) => tools.add(t.trim()));
+      a.consumables.forEach((c) => consumables.add(c.trim()));
+      if (!known(a.target)) { add("unknown-target", "blocked", n, [a.target], `${n}단계의 동작이 가리키는 "${a.target}"이(가) 조립 가이드의 부품에도, 하우징 부위에도 없어요.`, `target: ${a.target}`); continue; }
+      if (a.onto && !known(a.onto)) { add("unknown-target", "blocked", n, [a.onto], `${n}단계에서 "${a.target}"을(를) 놓는 자리 "${a.onto}"이(가) 조립 가이드의 부품에도, 하우징 부위에도 없어요.`, `onto: ${a.onto}`); continue; }
+
+      // 닫은 뒤에는 안쪽 일을 할 수 없다
+      if (closedAt && (a.kind === "solder" || a.kind === "wire" || a.kind === "place") && partRefs.has(a.target))
+        add("work-after-close", "blocked", n, [a.target, closedAt.target], `${closedAt.step}단계에서 "${closedAt.target}"을(를) 덮었는데, ${n}단계에서 안쪽 부품 "${a.target}"에 ${a.kind === "solder" ? "납땜" : a.kind === "wire" ? "선 연결" : "부품 놓기"}을 해요. 덮기 전에 끝내도록 순서를 바꿔 주세요.`, `close ${closedAt.step}단계 < ${a.kind} ${n}단계`);
+
+      // 놓일 자리가 먼저 있어야 한다
+      if ((a.kind === "place" || a.kind === "join") && a.onto && a.onto !== "base" && a.onto !== "internal" && !placedAt.has(a.onto) && !regionIds.has(a.onto))
+        add("onto-not-ready", "blocked", n, [a.target, a.onto], `${n}단계에서 "${a.target}"을(를) "${a.onto}" 위에 놓는데, "${a.onto}"이(가) 아직 자리에 없어요. "${a.onto}"을(를) 놓는 단계가 먼저 와야 해요.`, `${a.onto}: 앞 단계에 place 없음`);
+
+      // 납땜·선 연결은 그 부품이 자리에 있을 때
+      if ((a.kind === "solder" || a.kind === "wire") && partRefs.has(a.target) && !placedAt.has(a.target) && !step.prepared)
+        add("work-before-place", "warning", n, [a.target], `${n}단계에서 "${a.target}"에 ${a.kind === "solder" ? "납땜" : "선 연결"}을 하는데, 그 부품을 놓는 동작이 앞에 없어요. 미리 해 둔 단계라면 prepared로 표시해 주세요.`, `${a.target}: 앞 단계에 place 없음`);
+
+      // 되돌리기 어려운 고정은 먼저 대 보기
+      if (a.kind === "join" && a.method && IRREVERSIBLE.has(a.method) && a.method !== "solder" && !dryFitAt.has(a.target))
+        add("no-dry-fit", "warning", n, [a.target], `${n}단계에서 "${a.target}"을(를) ${label(a.method)}(으)로 고정하는데, 그 전에 자리에 대 보는 동작(dry_fit)이 없어요. ${label(a.method)}은(는) 한 번 붙이면 옮기기 어려워요. 붙이기 전에 대 보는 동작을 넣어 주세요.`, `join ${a.method}, dry_fit 없음`);
+
+      if (a.kind === "join" && !a.method) add("join-no-method", "blocked", n, [a.target], `${n}단계에서 "${a.target}"을(를) 고정한다고만 적혀 있고 방법이 없어요. 나사·양면테이프·끼움 가운데 무엇인지 method에 적어 주세요.`, "method 없음");
+      if (a.kind === "join" && a.method === "screw" && !a.consumables.some((c) => /M\d|나사|screw/i.test(c))) add("screw-unspecified", "warning", n, [a.target], `${n}단계의 나사 고정에 어떤 나사인지(굵기와 길이, 예: M3×8)가 없어요. 사람이 나사를 고를 수 없어요.`, `consumables: ${a.consumables.join(", ") || "없음"}`);
+      if (a.kind === "join" && (a.method === "tape" || a.method === "glue") && !a.consumables.length) add("consumable-missing", "warning", n, [a.target], `${n}단계에서 ${label(a.method)}을(를) 쓰는데 소모품 목록에 없어요. 무엇을 준비해야 하는지 consumables에 적어 주세요.`, "consumables 없음");
+      if (a.kind === "solder" && !a.tools.some((t) => /인두|iron/i.test(t))) add("tool-missing-in-action", "warning", n, [a.target], `${n}단계에 납땜이 있는데 도구에 인두가 없어요.`, `tools: ${a.tools.join(", ") || "없음"}`);
+      if (a.kind === "join" && a.method === "screw" && !a.tools.some((t) => /드라이버|driver|렌치|wrench/i.test(t))) add("tool-missing-in-action", "warning", n, [a.target], `${n}단계에 나사 고정이 있는데 도구에 드라이버가 없어요.`, `tools: ${a.tools.join(", ") || "없음"}`);
+
+      // 하우징 계획과 같은 방법인가
+      if (a.kind === "join" && a.method && a.onto) {
+        const planned = regions.flatMap((r) => r.join.map((j) => ({ a: r.id, b: j.to, method: j.method as string }))).filter((j) => pair(j.a, j.b) === pair(a.target, a.onto!) || (j.b === "internal" && (j.a === a.target || j.a === a.onto)));
+        const exact = planned.filter((j) => pair(j.a, j.b) === pair(a.target, a.onto!));
+        if (exact.length && !exact.some((j) => j.method === a.method))
+          add("join-differs-from-housing", "blocked", n, [a.target, a.onto], `${n}단계에서는 "${a.target}"을(를) "${a.onto}"에 ${label(a.method)}(으)로 고정한다고 하는데, 하우징 계획에는 ${exact.map((j) => label(j.method)).join(" 또는 ")}(으)로 적혀 있어요. 둘 중 실제로 할 방법 하나로 맞춰 주세요(하우징을 고치려면 set_housing_plan).`, `단계: ${a.method} / 하우징: ${exact.map((j) => j.method).join(", ")}`);
+        done.add(`${pair(a.target, a.onto)}|${a.method}`);
+        for (const j of planned) if (j.method === a.method) done.add(`${pair(j.a, j.b)}|${j.method}`);
+      }
+
+      if (a.kind === "dry_fit") dryFitAt.set(a.target, n);
+      if (a.kind === "place" || a.kind === "join") placedAt.set(a.target, n);
+      if (a.kind === "close") { closedAt = { step: n, target: a.target }; placedAt.set(a.target, n); }
+    }
+  });
+
+  // 하우징 계획에 있는 고정이 가이드에서 빠졌는가
+  for (const r of regions) for (const j of r.join) {
+    if (j.to === "internal") continue;
+    // 하우징 계획의 조립 순서에 든 부위는 하우징 쪽 순서(부위마다의 쉬운 순서)에서 고정한다
+    if (context.housing?.assemblyOrder?.includes(r.id)) continue;
+    if (!done.has(`${pair(r.id, j.to)}|${j.method}`) && ![...done].some((d) => d.startsWith(`${pair(r.id, j.to)}|`)))
+      add("housing-join-not-in-steps", "warning", null, [r.id, j.to], `하우징 계획에는 "${r.name}"을(를) "${j.to}"에 ${label(j.method)}(으)로 고정한다고 돼 있는데, 조립 단계 어디에도 그 동작이 없어요.`, `${r.id} → ${j.to}: ${j.method}`);
+  }
+
+  // 사람이 가진 도구에 없는 도구
+  if (context.toolsConfirmed && context.tools) {
+    const missing = [...tools].filter((t) => t && !hasTool(context.tools!, t));
+    if (missing.length) add("tool-not-owned", "warning", null, missing, `조립에 쓰는 도구 가운데 사람이 가지고 있다고 답하지 않은 것이 있어요: ${missing.join(", ")}. 사야 하는지, 메이커스페이스에서 빌릴 수 있는지, 다른 방법으로 바꿀지 사람과 정해 주세요.`, `가진 도구: ${context.tools.join(", ") || "없음"}`);
+  } else skipped.push("사람이 가진 도구를 아직 확인하지 않아서, 필요한 도구가 준비돼 있는지는 대조하지 못했어요.");
+
+  return { findings, skipped, materials: { tools: [...tools].filter(Boolean).sort(), consumables: [...consumables].filter(Boolean).sort() } };
+}
+
+/** 프로젝트의 지금 가이드를 검사한다 */
+export function planCheckOf(project: LocalProject): PlanCheck | null {
+  if (!project.assembly) return null;
+  const profile = project.workflow?.profile;
+  return checkAssemblyPlan(project.assembly, { housing: project.housing ?? null, tools: profile?.tools ?? null, toolsConfirmed: !!profile?.toolsConfirmed });
+}

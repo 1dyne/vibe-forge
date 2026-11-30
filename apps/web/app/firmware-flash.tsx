@@ -1,0 +1,237 @@
+"use client";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { LocalProject, TestCase } from "../lib/project-types";
+import { boardCatalogId, boardFlashFor, decideFlashPath, expectPattern, hasSketch, matchSerial, serialEvidence, type BoardFlash } from "../lib/firmware-shared";
+import { classifyLine, firmwareOf, lastFlash, type FirmwareNotes } from "../lib/firmware-notes";
+import { ideSteps, symptoms, webSteps, type EasyStep } from "../lib/firmware-steps";
+import { flasher, fromBase64, isMobile, pickPort, readLines, serialApi, sha256Hex, type SerialSession, type WebSerialPort } from "../lib/esp-flasher";
+
+// 테스트 탭의 "펌웨어 올리기 + 시리얼 창". 화면이 스스로 길을 고른다:
+//   이 화면에서(크롬·엣지 PC + 연결 앱 + ESP32 계열 + .ino) 또는 Arduino IDE를 따라 하는 길.
+// 시리얼 창은 기대 줄이 나왔는지 표시만 한다. 통과는 사람이 버튼으로 정한다.
+
+type Act = (input: Record<string, unknown>) => void;
+type Problem = { file: string | null; line: number | null; raw: string; plain: string; next: string };
+type CompileView = { state: "idle" | "sending" | "compiling" | "ready" | "failed"; status: string[]; problems: Problem[]; log: string; version: string | null; images: Array<{ name: string; offset: number; size: number; sha256: string }> };
+type FlashView = { state: "idle" | "flashing" | "done" | "failed"; percent: number; part: string; error: string | null };
+type Line = { at: number; text: string };
+
+const MAX_LINES = 500;
+const idleCompile: CompileView = { state: "idle", status: [], problems: [], log: "", version: null, images: [] };
+
+function useHelperOnline() {
+  const [online, setOnline] = useState(false);
+  useEffect(() => {
+    let stop = false;
+    const check = () => fetch("/api/helper/status", { cache: "no-store" }).then((r) => r.ok ? r.json() : { online: false }).then((s) => { if (!stop) setOnline(!!s.online); }).catch(() => {});
+    check();
+    const t = setInterval(check, 10_000);
+    return () => { stop = true; clearInterval(t); };
+  }, []);
+  return online;
+}
+
+function Steps({ steps, title, slots = {} }: { steps: EasyStep[]; title: string; slots?: Record<string, ReactNode> }) {
+  const [done, setDone] = useState<Record<string, boolean>>({});
+  return <section className="fw-steps" aria-label={title}><h4>{title}</h4><ol>
+    {steps.map((s, i) => <li key={s.id} className={done[s.id] ? "done" : ""} data-step={s.id}>
+      <label className="fw-step-check"><input type="checkbox" checked={!!done[s.id]} onChange={(e) => setDone({ ...done, [s.id]: e.target.checked })} /> <b>{i + 1}.</b></label>
+      <div><p className="fw-do">{s.do}</p><p className="fw-see"><span>그러면</span> {s.see}</p>
+        <div className="fw-picture" role="img" aria-label={s.picture}>{s.picture}</div>
+        {s.tip && <p className="fw-tip">💡 {s.tip}</p>}
+        {slots[s.id] && <div className="fw-action">{slots[s.id]}</div>}</div>
+    </li>)}
+  </ol></section>;
+}
+
+function NotesPanel({ notes }: { notes: FirmwareNotes | undefined }) {
+  if (!notes) return <aside className="fw-notes"><h4>이 펌웨어가 하는 일</h4><p className="muted">아직 설명이 없어요. 달그락에게 “이 펌웨어가 어떻게 동작하는지 적어 주세요”라고 말해 주세요. 설명이 있으면 시리얼 줄마다 뜻이 붙어요.</p></aside>;
+  return <aside className="fw-notes" aria-label="이 펌웨어가 하는 일"><h4>이 펌웨어가 하는 일{notes.version && <span className="pill">v{notes.version}</span>}</h4>
+    <p>{notes.summary}</p>
+    <h5>켜면 이렇게 돼요</h5><ol>{notes.onBoot.map((x, i) => <li key={i}>{x}</li>)}</ol>
+    <h5>정상이면</h5><ul>{notes.normal.map((x, i) => <li key={i}>✓ {x}</li>)}</ul>
+    {notes.serialLines.length > 0 && <><h5>시리얼 줄의 뜻</h5><ul className="fw-line-notes">{notes.serialLines.map((l, i) => <li key={i} className={l.kind}><code>{l.pattern}</code> {l.meaning}{l.next && <small> → {l.next}</small>}</li>)}</ul></>}
+    {notes.faults.length > 0 && <><h5>고장 신호</h5><ul className="fw-faults">{notes.faults.map((f, i) => <li key={i}><b>{f.sign}</b> — {f.meaning}<br /><small>할 일: {f.next}</small></li>)}</ul></>}
+  </aside>;
+}
+
+function ExpectCard({ c, lines, onAction, busy }: { c: TestCase; lines: string[]; onAction: Act; busy: boolean }) {
+  const matches = useMemo(() => matchSerial(c.expect.serial ?? [], lines), [c.expect.serial, lines]);
+  const seen = matches.filter((m) => m.seen).length;
+  const [sent, setSent] = useState<string | null>(null);
+  return <article className="fw-expect" data-case={c.id}>
+    <header><b>{c.stage}단계 · {c.title}</b><span className={`pill ${seen === matches.length ? "pass" : "unknown"}`}>{seen}/{matches.length} 나옴</span></header>
+    <p className="muted">할 일: {c.do}</p>
+    <ul>{matches.map((m) => <li key={m.expected} className={m.seen ? "seen" : "waiting"}>{m.seen ? "✓ 이 줄이 나왔어요" : "… 아직 안 나왔어요"} <code>{m.expected}</code>{m.line && <small> ← “{m.line.slice(0, 80)}”</small>}</li>)}</ul>
+    {c.expect.observe && <p className="muted">눈으로 볼 것: {c.expect.observe}</p>}
+    <p className="fw-confirm-hint">줄이 나왔다고 저절로 통과되지 않아요. 보드에서 본 것과 함께 확인하고 눌러 주세요.</p>
+    <div className="row-btns">{(["pass", "fail", "unknown"] as const).map((st) => <button key={st} disabled={busy || !lines.length} onClick={() => { onAction({ action: "test_result", caseId: c.id, status: st, evidence: serialEvidence(matches, lines) }); setSent(st); }}>{{ pass: "기대대로 돼요", fail: "달라요", unknown: "모르겠어요" }[st]}</button>)}</div>
+    {sent && <p className="fw-sent" role="status">테스트 결과로 보냈어요({{ pass: "기대대로", fail: "다름", unknown: "모름" }[sent as "pass"]}).</p>}
+  </article>;
+}
+
+export function FirmwareFlash({ project, onAction, busy }: { project: LocalProject; onAction: Act; busy: boolean }) {
+  const catalogId = boardCatalogId(project);
+  const board: BoardFlash | null = boardFlashFor(catalogId);
+  const helperOnline = useHelperOnline();
+  const [env, setEnv] = useState<{ webSerial: boolean; mobile: boolean } | null>(null);
+  useEffect(() => { setEnv({ webSerial: !!serialApi(), mobile: isMobile() }); }, []);
+  const decision = env ? decideFlashPath({ ...env, helperOnline, board, hasSketch: hasSketch(project) }) : null;
+  const notes = firmwareOf(project).notes;
+  const [recorded, setRecorded] = useState(lastFlash(project));
+
+  const [compile, setCompile] = useState<CompileView>(idleCompile);
+  const binary = useRef<Array<{ name: string; offset: number; data: Uint8Array }> | null>(null);
+  const port = useRef<WebSerialPort | null>(null);
+  const [portReady, setPortReady] = useState(false);
+  const [flash, setFlash] = useState<FlashView>({ state: "idle", percent: 0, part: "", error: null });
+  const [lines, setLines] = useState<Line[]>([]);
+  const [serialOpen, setSerialOpen] = useState(false);
+  const [serialError, setSerialError] = useState<string | null>(null);
+  const [baud, setBaud] = useState(notes?.baud ?? board?.baud ?? 115200);
+  const session = useRef<SerialSession | null>(null);
+  const [command, setCommand] = useState("");
+  const [ideVersion, setIdeVersion] = useState(notes?.version ?? "");
+  const [forceIde, setForceIde] = useState(false);
+  useEffect(() => () => { void session.current?.close(); }, []);
+
+  const serialCases = (project.testPlan?.cases ?? []).filter((c) => c.expect.serial?.length);
+  const texts = useMemo(() => lines.map((l) => l.text), [lines]);
+  const path = forceIde ? "ide" : decision?.path ?? "ide";
+
+  const record = useCallback(async (body: Record<string, unknown>) => {
+    const r = await fetch(`/api/projects/${project.id}/firmware`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "flash", ...body }) });
+    if (r.ok) { const j = await r.json(); setRecorded(lastFlash(j.project)); }
+  }, [project.id]);
+
+  async function startCompile() {
+    binary.current = null;
+    setCompile({ ...idleCompile, state: "sending" });
+    const r = await fetch("/api/helper/compile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project.id }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { setCompile({ ...idleCompile, state: "failed", problems: [{ file: null, line: null, raw: "", plain: j.error ?? "펌웨어 만들기를 시작하지 못했어요.", next: "잠시 뒤 다시 눌러 주세요." }] }); return; }
+    setCompile({ ...idleCompile, state: "compiling", version: j.version ?? null, status: ["연결 앱에게 맡겼어요. 기다려 주세요."] });
+    let from = 0;
+    for (let i = 0; i < 80; i++) {
+      const res = await fetch(`/api/helper/compile/${j.jobId}?from=${from}`, { cache: "no-store" });
+      const s = await res.json().catch(() => null);
+      if (!res.ok || !s) { setCompile((c) => ({ ...c, state: "failed", problems: [{ file: null, line: null, raw: "", plain: s?.error ?? "진행을 읽지 못했어요.", next: "다시 눌러 주세요." }] })); return; }
+      from = s.next;
+      if (s.events.length) setCompile((c) => ({ ...c, status: [...c.status, ...s.events.map((e: { text: string }) => e.text)].slice(-8) }));
+      if (s.result) {
+        if (!s.result.ok) { setCompile((c) => ({ ...c, state: "failed", problems: s.result.problems, log: s.result.log })); return; }
+        const b = await fetch(`/api/helper/compile/${j.jobId}/binary`, { cache: "no-store" });
+        const bj = await b.json().catch(() => null);
+        if (!b.ok || !bj) { setCompile((c) => ({ ...c, state: "failed", problems: [{ file: null, line: null, raw: "", plain: bj?.error ?? "만든 파일을 받지 못했어요.", next: "다시 눌러 주세요." }] })); return; }
+        binary.current = bj.images.map((im: { name: string; offset: number; base64: string }) => ({ name: im.name, offset: im.offset, data: fromBase64(im.base64) }));
+        setCompile((c) => ({ ...c, state: "ready", images: s.result.images, version: s.result.version ?? c.version, log: s.result.log }));
+        return;
+      }
+    }
+    setCompile((c) => ({ ...c, state: "failed", problems: [{ file: null, line: null, raw: "", plain: "너무 오래 걸려요.", next: "연결 앱 창을 확인하고 다시 눌러 주세요." }] }));
+  }
+
+  async function connect() {
+    if (session.current) { await session.current.close(); session.current = null; setSerialOpen(false); }
+    const p = await pickPort();
+    port.current = p;
+    setPortReady(!!p);
+  }
+
+  async function openSerial() {
+    if (!port.current) return;
+    setSerialError(null);
+    try {
+      session.current = await readLines(port.current, baud, (text) => setLines((ls) => [...ls, { at: Date.now(), text }].slice(-MAX_LINES)), (err) => { setSerialOpen(false); session.current = null; if (err) setSerialError(`시리얼이 끊겼어요: ${err}. 케이블을 확인하고 ‘시리얼 창 열기’를 다시 눌러 주세요.`); });
+      setSerialOpen(true);
+    } catch (error) {
+      setSerialError(`시리얼 창을 열지 못했어요(${error instanceof Error ? error.message : "알 수 없음"}). 다른 프로그램(Arduino IDE 시리얼 모니터 등)이 이 보드를 쓰고 있으면 닫아 주세요.`);
+    }
+  }
+
+  async function stopSerial() { await session.current?.close(); session.current = null; setSerialOpen(false); }
+
+  async function sendCommand() {
+    const line = command.trim();
+    if (!line || !session.current) return;
+    try { await session.current.send(line); setLines((ls) => [...ls, { at: Date.now(), text: `> ${line}` }].slice(-MAX_LINES)); setCommand(""); }
+    catch (error) { setSerialError(`보내지 못했어요(${error instanceof Error ? error.message : "알 수 없음"}).`); }
+  }
+
+  async function startFlash() {
+    if (!port.current || !binary.current) return;
+    await stopSerial();
+    setFlash({ state: "flashing", percent: 0, part: "", error: null });
+    try {
+      await flasher()(port.current, binary.current, { progress: (p) => setFlash((f) => ({ ...f, percent: Math.round(((p.part - 1) * 100 + p.percent) / p.parts), part: `${p.part}/${p.parts}` })), log: () => {} });
+      setFlash({ state: "done", percent: 100, part: "", error: null });
+      const app = binary.current.find((b) => b.offset >= 0x10000) ?? binary.current.at(-1)!;
+      await record({ method: "web", ok: true, version: compile.version, sha256: await sha256Hex(app.data) });
+      setLines([]);
+      await openSerial();
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "알 수 없는 오류";
+      setFlash({ state: "failed", percent: 0, part: "", error: msg });
+      await record({ method: "web", ok: false, version: compile.version, note: msg.slice(0, 280) });
+    }
+  }
+
+  if (!decision) return null;
+  return <section className="fw-flash" aria-label="펌웨어 올리기와 시리얼 창">
+    <div className={`fw-path ${path}`} role="status">
+      <b>{path === "web" ? "✅ 이 화면에서 바로 올릴 수 있어요" : forceIde ? "Arduino IDE로 올리는 길을 보여 드려요" : decision.title}</b>
+      {!forceIde && decision.reasons.length > 0 && <ul>{decision.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
+      {!forceIde && decision.fix && <p>👉 {decision.fix}</p>}
+      {decision.path === "web" && <button className="link-btn" onClick={() => setForceIde(!forceIde)}>{forceIde ? "이 화면에서 올리기로 돌아가기" : "Arduino IDE로 올릴래요"}</button>}
+    </div>
+    {recorded && <p className="muted fw-last">마지막으로 올린 것: {recorded.version ? `v${recorded.version} · ` : ""}{new Date(recorded.at).toLocaleString("ko-KR")} · {recorded.method === "web" ? "이 화면에서" : "Arduino IDE로"}</p>}
+
+    <div className="fw-grid">
+      <div className="fw-main">
+        {path === "web" && board ? <>
+          <Steps steps={webSteps(board)} title={`${board.boardName}에 올리는 순서`} slots={{
+            compile: <><button className="primary" disabled={compile.state === "sending" || compile.state === "compiling"} onClick={startCompile}>{compile.state === "ready" ? "다시 만들기" : "① 펌웨어 만들기"}</button>
+              {compile.state === "compiling" && <ul className="fw-status" aria-live="polite">{compile.status.map((s, i) => <li key={i}>{s}</li>)}</ul>}
+              {compile.state === "ready" && <p className="fw-ok" role="status">준비됐어요{compile.version ? ` (v${compile.version})` : ""}. 파일 {compile.images.length}개, 모두 {Math.round(compile.images.reduce((n, i) => n + i.size, 0) / 1024)}KB.</p>}
+              {compile.state === "failed" && <div className="fw-problems" role="alert"><b>펌웨어를 만들지 못했어요</b><ul>{compile.problems.map((p, i) => <li key={i}><p>{p.plain}{p.file && <small> ({p.file}{p.line ? ` ${p.line}번째 줄` : ""})</small>}</p><p className="fw-next">할 일: {p.next}</p>{p.raw && <code>{p.raw}</code>}</li>)}</ul>{compile.log && <details><summary>원래 오류 글 보기</summary><pre>{compile.log.slice(-4000)}</pre></details>}</div>}</>,
+            port: <><button disabled={flash.state === "flashing"} onClick={connect}>② 보드 연결하기</button>{portReady && <span className="fw-ok" role="status">연결됐어요</span>}</>,
+            flash: <><button className="primary" disabled={!portReady || compile.state !== "ready" || flash.state === "flashing"} onClick={startFlash}>③ 보드에 올리기</button>
+              {flash.state === "flashing" && <div className="fw-progress" role="progressbar" aria-valuenow={flash.percent} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${flash.percent}%` }} /><span>{flash.percent}% 올리는 중… 케이블을 건드리지 마세요</span></div>}
+              {flash.state === "done" && <p className="fw-ok" role="status">다 올렸어요. 아래 시리얼 창을 봐 주세요.</p>}
+              {flash.state === "failed" && <p className="fw-problems" role="alert">올리지 못했어요: {flash.error}<br />‘잘 안 되면’의 ‘연결 중…에서 멈춰요’를 봐 주세요.</p>}</>
+          }} />
+        </> : <>
+          <Steps steps={ideSteps(catalogId, board)} title="Arduino IDE로 올리는 순서" />
+          <div className="fw-action fw-ide-done"><label>올린 펌웨어 버전 <input value={ideVersion} placeholder="모르면 비워 두세요" onChange={(e) => setIdeVersion(e.target.value)} /></label>
+            <button onClick={() => record({ method: "ide", ok: true, version: ideVersion.trim() || null })}>IDE로 올렸어요</button></div>
+        </>}
+        <details className="fw-symptoms"><summary>잘 안 되면 (증상별로 할 일)</summary><ul>{symptoms(catalogId, board).map((s) => <li key={s.id}><b>{s.symptom}</b><ol>{s.next.map((n, i) => <li key={i}>{n}</li>)}</ol></li>)}</ul></details>
+      </div>
+      <NotesPanel notes={notes} />
+    </div>
+
+    {path === "web" && <section className="fw-serial" aria-label="시리얼 창">
+      <header><h4>시리얼 창</h4>
+        <label>속도 <select value={baud} onChange={(e) => setBaud(Number(e.target.value))}>{[9600, 57600, 115200, 230400, 460800].map((b) => <option key={b} value={b}>{b}</option>)}</select></label>
+        {serialOpen ? <button onClick={stopSerial}>닫기</button> : <button disabled={!portReady} onClick={openSerial}>시리얼 창 열기</button>}
+        <button onClick={() => setLines([])} disabled={!lines.length}>지우기</button>
+      </header>
+      {serialError && <p className="fw-problems" role="alert">{serialError}</p>}
+      {!serialOpen && !lines.length && <p className="muted">올리기가 끝나면 저절로 열려요. 이미 올린 보드라면 ‘② 보드 연결하기’ 뒤 ‘시리얼 창 열기’를 눌러요.</p>}
+      {serialOpen && !lines.length && <p className="muted">줄을 기다리는 중이에요. 5초가 지나도 아무것도 없으면: {board?.silentHint}</p>}
+      {serialOpen && <form className="fw-send" onSubmit={(e) => { e.preventDefault(); void sendCommand(); }}><input aria-label="보드에 보낼 명령" value={command} placeholder="테스트의 ‘할 일’에 적힌 명령(예: log 2)을 쳐서 보내요" onChange={(e) => setCommand(e.target.value)} /><button type="submit" disabled={!command.trim()}>보내기</button></form>}
+      <ol className="fw-lines" aria-live="polite">{lines.slice(-200).map((l, i) => { const n = classifyLine(notes, l.text, expectPattern); return <li key={`${l.at}-${i}`} className={n?.kind ?? ""}><code>{l.text}</code>{n && <small>{n.kind === "fault" ? "⚠️ " : n.kind === "warning" ? "△ " : "✓ "}{n.meaning}{n.next ? ` → ${n.next}` : ""}</small>}</li>; })}</ol>
+    </section>}
+
+    {serialCases.length > 0 && <section className="fw-expects" aria-label="기대하는 줄"><h4>기대하는 줄 (테스트 계획)</h4>
+      {path === "ide" && <p className="muted">Arduino IDE 시리얼 모니터의 줄을 아래 칸에 붙여 넣으면 같은 방법으로 대조해요.</p>}
+      {path === "ide" && <PasteLines onLines={(ls) => setLines(ls.map((text, i) => ({ at: i, text })))} />}
+      {serialCases.map((c) => <ExpectCard key={c.id} c={c} lines={texts} onAction={onAction} busy={busy} />)}
+    </section>}
+  </section>;
+}
+
+function PasteLines({ onLines }: { onLines: (lines: string[]) => void }) {
+  const [text, setText] = useState("");
+  return <div className="evidence-input"><textarea aria-label="시리얼 모니터 줄 붙여 넣기" placeholder="시리얼 모니터에 찍힌 줄을 붙여 넣어 주세요" value={text} onChange={(e) => { setText(e.target.value); onLines(e.target.value.split(/\r?\n/).filter((l) => l.trim())); }} /></div>;
+}
