@@ -16,6 +16,8 @@ export type BoardFlash = {
   /** arduino-cli core install 이름과 보드 매니저 주소 */
   core: string;
   coreUrl: string | null;
+  /** 설치할 코어 버전. 정해 두면 같은 소스가 같은 결과를 낸다(없으면 연결 앱이 색인의 최신을 쓴다) */
+  coreVersion?: string | null;
   chip: ChipFamily;
   /** 브라우저(esptool-js)로 올릴 수 있는 보드인가 */
   browserFlash: boolean;
@@ -32,13 +34,16 @@ export type BoardFlash = {
 };
 
 const ESP32_URL = "https://espressif.github.io/arduino-esp32/package_esp32_index.json";
+// 사만다 펌웨어가 실물 보드에서 컴파일·업로드 확인된 버전(1dyne/sam-stock-audit-mate firmware/README.md: "3.3.x, 4.x 아님").
+// XIAO ESP32S3의 USB 시리얼 메뉴는 다른 보드와 반대(CDCOnBoot.default = 켜짐)라 옵션을 붙이지 않는다 (arduino-esp32 boards.txt 3.3.8·3.3.13에서 확인).
+const ESP32_CORE_VERSION = "3.3.13";
 const LAYOUT_ESP32 = { bootloader: 0x1000, partitions: 0x8000, bootApp0: 0xe000, app: 0x10000 };
 const LAYOUT_S3 = { bootloader: 0x0, partitions: 0x8000, bootApp0: 0xe000, app: 0x10000 };
 
 export const BOARD_FLASH: Record<string, BoardFlash> = {
-  "esp32-devkit-v1": { catalogId: "esp32-devkit-v1", boardName: "ESP32 DevKit V1", fqbn: "esp32:esp32:esp32", core: "esp32:esp32", coreUrl: ESP32_URL, chip: "esp32", browserFlash: true, layout: LAYOUT_ESP32, usbPlug: "보드 한쪽 끝의 USB 구멍(마이크로 USB) 하나에 꽂아요.", bootButton: { name: "BOOT", how: "‘연결 중…’에서 멈추면 USB 구멍 옆의 BOOT 버튼을 누른 채로 기다리다가, 진행 막대가 움직이면 손을 떼요." }, baud: 115200, silentHint: "올린 뒤 EN(리셋) 버튼을 한 번 짧게 눌러 보세요. 처음부터 다시 시작하면서 줄이 찍혀요." },
-  "xiao-esp32s3-sense": { catalogId: "xiao-esp32s3-sense", boardName: "Seeed XIAO ESP32S3", fqbn: "esp32:esp32:XIAO_ESP32S3:CDCOnBoot=cdc", core: "esp32:esp32", coreUrl: ESP32_URL, chip: "esp32s3", browserFlash: true, layout: LAYOUT_S3, usbPlug: "보드의 USB-C 구멍에 꽂아요. 구멍은 하나뿐이에요.", bootButton: { name: "B(BOOT)", how: "보드의 B 버튼을 누른 채로 USB를 꽂고, 꽂은 뒤 손을 떼요. 그다음 다시 ‘올리기’를 눌러요." }, baud: 115200, silentHint: "올린 뒤 R(리셋) 버튼을 한 번 짧게 눌러 보세요." },
-  "m5stack-atoms3-lite": { catalogId: "m5stack-atoms3-lite", boardName: "M5Stack ATOMS3 Lite", fqbn: "esp32:esp32:m5stack_atoms3:CDCOnBoot=cdc,PartitionScheme=default_8MB", core: "esp32:esp32", coreUrl: ESP32_URL, chip: "esp32s3", browserFlash: true, layout: LAYOUT_S3, usbPlug: "작은 정육면체 아래쪽의 USB-C 구멍에 꽂아요.", bootButton: { name: "옆면 리셋", how: "옆면 버튼을 LED가 초록색이 될 때까지 2초쯤 꾹 눌렀다 떼요. 그다음 다시 ‘올리기’를 눌러요. 다 올리고 나면 같은 버튼을 짧게 한 번 눌러요." }, baud: 115200, silentHint: "다 올린 뒤 옆면 버튼을 짧게 한 번 눌러야 새 펌웨어로 시작해요." },
+  "esp32-devkit-v1": { catalogId: "esp32-devkit-v1", boardName: "ESP32 DevKit V1", fqbn: "esp32:esp32:esp32", core: "esp32:esp32", coreUrl: ESP32_URL, coreVersion: ESP32_CORE_VERSION, chip: "esp32", browserFlash: true, layout: LAYOUT_ESP32, usbPlug: "보드 한쪽 끝의 USB 구멍(마이크로 USB) 하나에 꽂아요.", bootButton: { name: "BOOT", how: "‘연결 중…’에서 멈추면 USB 구멍 옆의 BOOT 버튼을 누른 채로 기다리다가, 진행 막대가 움직이면 손을 떼요." }, baud: 115200, silentHint: "올린 뒤 EN(리셋) 버튼을 한 번 짧게 눌러 보세요. 처음부터 다시 시작하면서 줄이 찍혀요." },
+  "xiao-esp32s3-sense": { catalogId: "xiao-esp32s3-sense", boardName: "Seeed XIAO ESP32S3", fqbn: "esp32:esp32:XIAO_ESP32S3", core: "esp32:esp32", coreUrl: ESP32_URL, coreVersion: ESP32_CORE_VERSION, chip: "esp32s3", browserFlash: true, layout: LAYOUT_S3, usbPlug: "보드의 USB-C 구멍에 꽂아요. 구멍은 하나뿐이에요.", bootButton: { name: "B(BOOT)", how: "보드의 B 버튼을 누른 채로 USB를 꽂고, 꽂은 뒤 손을 떼요. 그다음 다시 ‘올리기’를 눌러요." }, baud: 115200, silentHint: "올린 뒤 R(리셋) 버튼을 한 번 짧게 눌러 보세요." },
+  "m5stack-atoms3-lite": { catalogId: "m5stack-atoms3-lite", boardName: "M5Stack ATOMS3 Lite", fqbn: "esp32:esp32:m5stack_atoms3:CDCOnBoot=cdc,PartitionScheme=default_8MB", core: "esp32:esp32", coreUrl: ESP32_URL, coreVersion: ESP32_CORE_VERSION, chip: "esp32s3", browserFlash: true, layout: LAYOUT_S3, usbPlug: "작은 정육면체 아래쪽의 USB-C 구멍에 꽂아요.", bootButton: { name: "옆면 리셋", how: "옆면 버튼을 LED가 초록색이 될 때까지 2초쯤 꾹 눌렀다 떼요. 그다음 다시 ‘올리기’를 눌러요. 다 올리고 나면 같은 버튼을 짧게 한 번 눌러요." }, baud: 115200, silentHint: "다 올린 뒤 옆면 버튼을 짧게 한 번 눌러야 새 펌웨어로 시작해요." },
   "arduino-uno-r3": { catalogId: "arduino-uno-r3", boardName: "Arduino UNO R3", fqbn: "arduino:avr:uno", core: "arduino:avr", coreUrl: null, chip: "avr", browserFlash: false, layout: null, usbPlug: "보드 모서리의 네모난 USB-B 구멍에 꽂아요(프린터 케이블 모양).", bootButton: null, baud: 9600, silentHint: "시리얼 창의 속도가 펌웨어의 Serial.begin 숫자와 같은지 보세요." },
   "arduino-nano": { catalogId: "arduino-nano", boardName: "Arduino Nano", fqbn: "arduino:avr:nano:cpu=atmega328", core: "arduino:avr", coreUrl: null, chip: "avr", browserFlash: false, layout: null, usbPlug: "보드 끝의 USB 구멍(미니 또는 USB-C)에 꽂아요.", bootButton: null, baud: 9600, silentHint: "시리얼 창의 속도가 펌웨어의 Serial.begin 숫자와 같은지 보세요." },
   "raspberry-pi-pico": { catalogId: "raspberry-pi-pico", boardName: "Raspberry Pi Pico", fqbn: "rp2040:rp2040:rpipico", core: "rp2040:rp2040", coreUrl: "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json", chip: "rp2040", browserFlash: false, layout: null, usbPlug: "보드 끝의 마이크로 USB 구멍에 꽂아요.", bootButton: { name: "BOOTSEL", how: "BOOTSEL 버튼을 누른 채로 USB를 꽂고, 꽂은 뒤 손을 떼요." }, baud: 115200, silentHint: "올린 뒤 USB를 뺐다가 다시 꽂아 보세요." }

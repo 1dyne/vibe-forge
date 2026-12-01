@@ -31,7 +31,7 @@ async function handlePOST(request: NextRequest) {
   if (!sketch) return NextResponse.json({ error: "올릴 Arduino 펌웨어(.ino)가 아직 없어요. 달그락에게 펌웨어를 만들어 달라고 말해 주세요.", code: "no_sketch" }, { status: 409 });
   try {
     const version = sketch.version ?? firmwareOf(project).notes?.version ?? null;
-    const job = enqueueCompile({ userId: viewer.user.id, projectId: project.id, version, request: { fqbn: board.fqbn, core: board.core, coreUrl: board.coreUrl, chip: board.chip, layout: board.layout, sketchName: sketch.sketchName, files: sketch.files } });
+    const job = enqueueCompile({ userId: viewer.user.id, projectId: project.id, version, request: { fqbn: board.fqbn, core: board.core, coreUrl: board.coreUrl, coreVersion: board.coreVersion ?? null, chip: board.chip, layout: board.layout, sketchName: sketch.sketchName, files: sketch.files } });
     return NextResponse.json({ jobId: job.id, version, board: board.boardName, files: sketch.files.map((f) => f.name) });
   } catch (error) {
     if (error instanceof CompileError) return NextResponse.json({ error: error.message, code: error.code }, { status: 409 });
