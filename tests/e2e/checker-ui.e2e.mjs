@@ -91,7 +91,7 @@ async function open(projectId, fileRe, shot, expectRe, device = "desktop") {
   };
   const h = await shoot("folded");
   log(`${shot}-${device}: 접힌 패널 높이 ${Math.round(h)}px (화면 ${size.height}px)`);
-  // 접어 둔 것(알아 두면 좋아요·확인하지 못한 것)을 펼친다. '숫자로 보기'는 그대로 둔다
+  // 접어 둔 것(알아 두면 좋아요·확인하지 못한 것·자세히 보기)을 모두 펼친다
   await panel.evaluate((el) => el.querySelectorAll("details").forEach((d) => { if (!d.querySelector(":scope > summary")?.textContent?.includes("숫자로 보기")) d.open = true; }));
   const opened = await panel.innerText();
   must(!/ped-in-body|ground-via-gpio|process\.|bedMm|nozzleMm/.test(opened), `${shot}-${device}: 펼친 화면에도 id·필드 이름이 없어요`);
@@ -102,7 +102,8 @@ async function open(projectId, fileRe, shot, expectRe, device = "desktop") {
 
 try {
   for (const device of ["desktop", "phone"]) {
-    await open(finalId, /circuit-plan\.md/, "1-circuit-sam", /고쳐야 저장돼요 0 · 한 번 봐 주세요 1 · 확인하지 못했어요 4[\s\S]*출처를 확인하지 못한 기준[\s\S]*U1\.G7/, device);
+    const circuit = await open(finalId, /circuit-plan\.md/, "1-circuit-sam", /고쳐야 저장돼요 0 · 한 번 봐 주세요 1 · 확인하지 못했어요 4[\s\S]*출처를 확인하지 못한 기준[\s\S]*U1\.G7/, device);
+    must(/추정: GND가 약 27mV 이상/.test(circuit) && /부품이 쓰는 전류/.test(circuit), `1-circuit-sam-${device}: 추정 오프셋과 '부품이 쓰는 전류'가 보여요`);
     await open(finalId, /하우징\.md/, "2-housing-sam", /고쳐야 저장돼요 0 · 한 번 봐 주세요 2 · 확인하지 못했어요 \d+[\s\S]*앞쪽 띠를 몸통에 끼우는 자리[\s\S]*이렇게 고쳐요/, device);
     await open(firstId, /하우징\.md/, "3-housing-first-design", /같은 자리에서 나온 것[\s\S]*받침대를 몸통에 끼우는 자리[\s\S]*설계상 틈이 0이에요[\s\S]*붙잡아 주는 것이 없어요[\s\S]*받침대가 ATOMS3 Lite 밑에 들어가지 않아요[\s\S]*이렇게 고쳐요[\s\S]*자리를 잡아 주는 턱/, device);
     await open(firstId, /정밀목업\.json/, "4-mockup-first-design", /설계 검사/, device);

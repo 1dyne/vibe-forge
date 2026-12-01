@@ -47,7 +47,7 @@ const NEEDS: Record<string, Need> = {
   printtol: { key: "printtol", ask: "프린터의 출력 오차(시험으로 뽑아 재 본 값)" },
   walls: { key: "walls", ask: "벽이 혼자 서 있는지, 모서리나 보강대로 받쳐지는지" },
   dims: { key: "dims", ask: "끼우는 자리·구멍·걸쇠의 치수(CAD에서 재거나 정밀 목업에 넣기)" },
-  boardCurrent: { key: "boardCurrent", ask: "보드의 핀과 전원 핀이 견디는 전류(보드 자료)" },
+  boardCurrent: { key: "boardCurrent", ask: "보드의 핀이 견디는 전류(보드 자료)" },
   supply: { key: "supply", ask: "전원(충전기·어댑터·전지)이 줄 수 있는 최대 전류" },
   hx711: { key: "hx711", ask: "HX711 모듈의 AVDD 설정(모듈 뒷면 저항 값)" },
   partdata: { key: "partdata", ask: "부품의 각 핀이 무슨 일을 하는지(부품 카드)" },
