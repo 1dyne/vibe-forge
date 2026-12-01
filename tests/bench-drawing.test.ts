@@ -109,9 +109,17 @@ describe("solder thermal model", () => {
     expect(verdict(holdResult(13000))).toBe("lifted");
     expect(SCENARIOS.find((s) => s.id === "much")!.speed).toBeGreaterThan(1);
   });
-  it("labels every number with a basis, marking unverified ones as 가정", () => {
+  it("cites an opened source (url, quote, date) for confirmed numbers and marks the rest 가정 with where to look", () => {
     expect(SOLDER_NOTES.length).toBeGreaterThan(5);
-    for (const n of SOLDER_NOTES) expect(n.basis).toMatch(/가정/);
+    for (const n of SOLDER_NOTES) {
+      if (n.source?.length) { expect(n.basis).not.toMatch(/가정/); for (const s of n.source) { expect(s.url).toMatch(/^https:\/\//); expect(s.quote.length).toBeGreaterThan(10); expect(s.checked).toMatch(/^\d{4}-\d{2}-\d{2}$/); } }
+      else expect(n.basis).toMatch(/가정/);
+    }
+    // 모델 값이 출처와 맞는지
+    const tip = SOLDER_NOTES.find((n) => n.what === "인두 끝 온도")!;
+    expect(tip.source?.length).toBeGreaterThan(0);
+    expect(SOLDER.Ttip).toBeGreaterThanOrEqual(315); expect(SOLDER.Ttip).toBeLessThanOrEqual(370);
+    expect(SOLDER.Tm).toBe(183);
   });
 });
 

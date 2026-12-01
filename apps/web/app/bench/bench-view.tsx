@@ -572,8 +572,8 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
             {solderStep && compareDone && <p className="compare-note done">{compareDone}</p>}
             {solderStep && (
               <details className="num-notes">
-                <summary>숫자 메모 · 모두 가정이에요 (원문을 열어 확인하지 못했어요)</summary>
-                <ul>{SOLDER_NOTES.map((n) => <li key={n.what}><b>{n.what}</b> {n.value} — {n.basis}</li>)}</ul>
+                <summary>숫자 메모 · 확인 {SOLDER_NOTES.filter((n) => n.source).length}개, 가정 {SOLDER_NOTES.filter((n) => !n.source).length}개</summary>
+                <ul>{SOLDER_NOTES.map((n) => <li key={n.what}><b>{n.what}</b> {n.value} — {n.basis}{n.source?.map((src) => <span key={src.url + src.quote} className="src"><br />“{src.quote}” <a href={src.url} target="_blank" rel="noreferrer">{new URL(src.url).hostname}</a> · {src.checked} 확인</span>)}</li>)}</ul>
               </details>
             )}
           </div>
