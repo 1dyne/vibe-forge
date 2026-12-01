@@ -5,7 +5,7 @@ import { j } from "./josa.js";
 import type { Feature } from "../types.js";
 
 type Ref = { ref: string };
-const err = (tol: number, assumed: boolean) => `오차 ±${n(tol)}mm${assumed ? "(정해 주지 않아 쓴 가정값)" : ""}`;
+const err = (tol: number, assumed: boolean) => `오차 ±${n(tol)}mm${assumed ? "(정해 주지 않아 안내서의 일반값을 썼어요)" : ""}`;
 
 const FEATURE_WORD: Record<Feature["type"], string> = {
   wall: "벽", hole: "구멍", boss: "기둥", pin: "핀", overhang: "기울어진 아랫면", bridge: "다리(브리지)", text: "글자",
@@ -72,7 +72,9 @@ export const ko = {
     part: (name: string) => name,
     feature: (part: string, type: Feature["type"], name?: string) => `${part}의 ${name ?? FEATURE_WORD[type]}`,
     fit: (hole: string, shaft: string) => `${hole}에 끼우는 ${shaft}`,
-    process: "프린터 설정"
+    process: "프린터 설정",
+    perimeters: (k: number, nozzle: number) => `노즐 ${n(nozzle)}mm로 ${k}줄`,
+    resin: "레진"
   },
   /** 빠진 값 때문에 못 한 검사 */
   skip: (subjects: string[], needs: string[]): string => `다음을 알려 주시면 확인할 수 있어요: ${needs.join(", ")} (대상: ${subjects.join(", ")})`,
@@ -99,6 +101,11 @@ export const ko = {
         : `${j(p.ref, "이가")} 얇아서 약하고, 군데군데 비어 보일 수 있어요.`,
       evidence: `두께 ${n(p.t)}mm < 기준 ${n(p.min)}mm (${p.basis})`,
       fix: `두께를 ${n(p.min)}mm 이상으로 하세요.`
+    }),
+    enclosure: (p: Ref & { t: number; min: number }): Msg => ({
+      message: `${j(p.ref, "은는")} 뽑을 수는 있지만, 하우징 겉벽으로는 얇은 편이에요. 떨어뜨리거나 누르면 금이 가기 쉬워요.`,
+      evidence: `두께 ${n(p.t)}mm < 하우징 벽 권장 ${n(p.min)}mm`,
+      fix: `튼튼해야 하면 ${n(p.min)}mm 이상으로 하거나, 안쪽에 리브를 넣으세요.`
     })
   },
   "wall-slender": {

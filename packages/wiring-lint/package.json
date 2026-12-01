@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "module-wiring-lint 0.1.0 — vendored from github.com/1dyne/module-wiring-lint@116d3dd (see SOURCE.json). Do not edit by hand.",
+  "description": "module-wiring-lint 0.1.0 — vendored from github.com/1dyne/module-wiring-lint@2f3f36e (see SOURCE.json). Do not edit by hand.",
   "exports": "./src/index.ts",
   "sideEffects": false
 }

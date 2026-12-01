@@ -127,6 +127,8 @@ export type BoardFacts = {
   anyPinMux?: boolean;
   /** Total current all GPIOs together may source/sink. */
   totalGpioCurrentMa?: MilliAmps;
+  /** A datasheet point for a GPIO driven LOW: output-low voltage `volts` while sinking `ma` (e.g. ESP32-S3: 0.495 V at 28 mA, typical, maximum drive). */
+  gpioLowLevel?: { volts: Volts; ma: MilliAmps };
 };
 
 export type Part = {
@@ -166,7 +168,7 @@ export type Part = {
   /** Regulator / converter modules: output limit. Output pin must have role power-out + voltage. */
   regulator?: { maxCurrentMa?: MilliAmps; dropoutVolts?: Volts };
   /** Bridge amplifier analog supply (HX711: AVDD = VBG·(R1+R2)/R2, set by the module's resistors). */
-  bridgeAmp?: { analogSupplyVolts?: Volts; headroomVolts?: Volts };
+  bridgeAmp?: { analogSupplyVolts?: Volts; headroomVolts?: Volts; /** Chip-only supply current, without the load-cell excitation. */ chipCurrentMa?: MilliAmps };
   pins: Pin[];
   /** Free text: where values came from, what is unverified. Never read by rules. */
   notes?: string[];

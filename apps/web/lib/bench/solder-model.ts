@@ -2,9 +2,11 @@
 // 입력은 시간표 [초, "iron"|"feed", 1|0] 하나. 같은 시간표면 언제 계산해도 같은 상태가 나온다.
 // 그림(단면·3D)·라벨의 온도·시간·판정이 모두 이 모델 하나를 읽는다. DOM·three 없이 테스트한다.
 //
-// 냉납을 다시 정한다: 냉납 = 패드와 다리가 녹는점 위로 충분히 데워지지 않아 납이 젖지 못하고 공처럼 얹힌 것.
-// 오래 대서 회색·거칠어진 것은 냉납이 아니라 '과열'(플럭스가 탐), 더 오래면 '패드 들뜸'이다.
-// 출처 단서: Adafruit "Guide to Excellent Soldering · Common Problems" (검색 요약만 봤고 원문은 네트워크에 막혀 못 열었다 → 가정).
+// 냉납을 다시 정한다: 냉납 = 패드와 다리가 충분히 데워지지 않아 납이 다 녹지 못하고, 젖기 전에 붙어 버린 것.
+// 출처: JLCPCB "Top 5 PCB Soldering Defects"(냉납 = 온도가 모자라 납이 다 녹지 않음, 흐리고 거친 표면)와
+// "How to Solder Pin Headers"(원인: 열이 모자람 → 패드와 핀을 더 오래 데우기). 2026-12-01에 열어 확인했다.
+// 흐리고 거친 겉모습은 오래 대서 플럭스가 탄 '과열'에도 나와서, 둘은 겉모습이 아니라 원인으로 나눈다.
+// 과열이 더 가면 패드가 들뜬다 (JLCPCB: 들뜬 패드의 원인 = 지나친 열이나 힘). 몇 초에 들뜨는지는 출처가 없어 가정이다.
 
 export const SOLDER = {
   /** 방 온도 ℃ (가정) */
@@ -28,16 +30,40 @@ export const SOLDER = {
   fluxPerMm: 0.6
 } as const;
 
-/** 화면 아래 '숫자 메모': 값마다 근거. 원문을 열어 확인한 것이 없어 모두 '가정'이다 */
-export const SOLDER_NOTES: Array<{ what: string; value: string; basis: string }> = [
-  { what: "녹는점 (Sn63/Pb37)", value: "183℃", basis: "가정 · 단서: Kester 44 실납 판매 페이지(DigiKey) 검색 요약. 원문은 못 열었어요" },
-  { what: "인두 끝 온도", value: "340℃", basis: "가정 · 단서: 옛 Kester 44 데이터시트의 315~371℃ (검색 요약, 원문 못 엶)" },
-  { what: "데워지는·식는 빠르기", value: "1.0초 · 1.5초 (시간 상수)", basis: "가정 · SimuLab 납땜 랩의 모델 가정값" },
-  { what: "실납 넣는 속도·알맞은 양", value: "3mm/초 · 1.5~4.5mm", basis: "가정 · SimuLab 납땜 랩의 모델 가정값" },
-  { what: "플럭스가 타는 빠르기", value: "150℃ 위에서 뜨거울수록 빨리", basis: "가정" },
-  { what: "패드 들뜸", value: "340℃로 약 10초", basis: "가정 · SimuLab 메모가 iFixit을 근거로 들지만 직접 확인 못 했어요" },
-  { what: "좋은 젖음", value: "젖음각 90° 미만 (오목한 원뿔)", basis: "가정 · 단서: IPC-A-610 요약 슬라이드 (원문 못 엶)" },
-  { what: "냉납과 과열의 구분", value: "안 데워 안 젖음 ↔ 오래 대서 탐", basis: "가정 · 단서: Adafruit 'Common Problems' (검색 요약만, 원문 못 엶)" }
+/** 출처: 이번에 실제로 열어 본 쪽만 적는다 (URL, 인용한 문장·숫자, 확인한 날) */
+export type NoteSource = { url: string; quote: string; checked: string };
+/** 화면 아래 '숫자 메모': 값마다 근거. source가 없으면 basis에 '가정'과 무엇을 봐야 하는지 적는다 */
+export type SolderNote = { what: string; value: string; basis: string; source?: NoteSource[] };
+
+const JLC_TIN = "https://jlcpcb.com/blog/how-to-tin-a-soldering-iron";
+const JLC_HEADERS = "https://jlcpcb.com/blog/how-to-solder-pin-headers";
+const JLC_DEFECTS = "https://jlcpcb.com/blog/top-5-pcb-soldering-defects";
+const SDS_SP63 = "https://cdn.sparkfun.com/assets/1/6/1/2/c/SP63_SDS-English.pdf";
+const CHECKED = "2026-12-01";
+
+export const SOLDER_NOTES: SolderNote[] = [
+  { what: "녹는점 (Sn63/Pb37)", value: "183℃", basis: "확인",
+    source: [{ url: SDS_SP63, quote: "Sn63Pb37 … melting and freezing point 183/183°C (SparkFun 납 63/37 실납의 SDS, Rev 3.0)", checked: CHECKED }] },
+  { what: "인두 끝 온도", value: "340℃ (권장 범위 315~370℃ 안)", basis: "확인 · 340은 범위 안에서 고른 값이에요",
+    source: [
+      { url: JLC_TIN, quote: "Leaded (Sn63Pb37 / Sn60Pb40) 315–370 °C (600–700 °F) … Don't exceed roughly 425 °C (800 °F)", checked: CHECKED },
+      { url: JLC_HEADERS, quote: "Leaded solder works well with most pin headers between 315 and 370°C (600 and 700°F)", checked: CHECKED }
+    ] },
+  { what: "냉납의 뜻", value: "덜 데워 납이 다 녹지 않고 젖기 전에 붙음", basis: "확인 · 흐리고 거친 겉모습은 과열에도 나와서 원인으로 나눠요",
+    source: [
+      { url: JLC_DEFECTS, quote: "Cold Solder Joint: The iron or the oven does not reach a high temperature …, and the solder does not completely melt, thus adhering to the pad and the lead before wetting. It has a dull, grainy surface", checked: CHECKED },
+      { url: JLC_HEADERS, quote: "Cold or dull joints — The joint did not receive enough heat … heat the pad and pin for a longer period", checked: CHECKED }
+    ] },
+  { what: "과열 → 패드 들뜸", value: "지나친 열이 패드를 들뜨게 함", basis: "확인 (원인만) · 몇 초에 들뜨는지는 아래 '패드 들뜸 시간'",
+    source: [
+      { url: JLC_HEADERS, quote: "Lifted pad — Excessive heat or force while desoldering", checked: CHECKED },
+      { url: JLC_TIN, quote: "Holding the iron against a pad longer can then overheat the board before the joint flows properly", checked: CHECKED }
+    ] },
+  { what: "패드 들뜸 시간", value: "340℃로 약 10초", basis: "가정 · 접촉 시간을 숫자로 적은 원문을 아직 못 열었어요 (볼 곳: iFixit·Adafruit 납땜 안내, 부품 데이터시트의 납땜 조건)" },
+  { what: "데워지는·식는 빠르기", value: "1.0초 · 1.5초 (시간 상수)", basis: "가정 · 모델을 위한 값이에요 (SimuLab 납땜 랩의 가정값). 실측이 있어야 고칠 수 있어요" },
+  { what: "실납 넣는 속도·알맞은 양", value: "3mm/초 · 1.5~4.5mm", basis: "가정 · SimuLab 납땜 랩의 가정값 (볼 곳: 실납 지름별 사용량 안내)" },
+  { what: "플럭스가 타는 빠르기", value: "150℃ 위에서 뜨거울수록 빨리", basis: "가정 · 볼 곳: 실납 제조사 데이터시트(Kester 44 등)의 플럭스 설명" },
+  { what: "좋은 젖음", value: "젖음각 90° 미만 (오목한 원뿔)", basis: "가정 · JLCPCB는 필렛 모양의 기준으로 IPC-A-610을 들지만 숫자는 없어요. IPC 원문은 유료라 못 열었어요" }
 ];
 
 export type SolderEvent = [number, "iron" | "feed", 0 | 1];
@@ -115,7 +141,7 @@ export function verdict(u: JointState): SolderVerdict {
 
 export const VERDICT_TEXT: Record<SolderVerdict, string> = {
   good: "반짝이는 오목한 원뿔이에요. 좋아요!",
-  cold: "냉납이에요. 패드·다리가 덜 데워져 납이 안 젖고 공처럼 얹혔어요. 패드와 다리를 같이 더 데워요",
+  cold: "냉납이에요. 패드·다리가 덜 데워져 납이 다 녹기 전에 굳어 공처럼 얹혔어요(흐리고 거칠어요). 패드와 다리를 같이 더 오래 데워요",
   starved: "납이 모자라요. 패드를 다 덮지 못했어요. 다시 데우고 실납을 조금 더 넣어요",
   excess: "납이 너무 많아 볼록해요. 솔더윅으로 조금 걷어내요",
   burnt: "과열이에요. 너무 오래 대서 플럭스가 타고 납이 흐려졌어요. 식힌 뒤 실납을 조금 더해 다시 녹여요",

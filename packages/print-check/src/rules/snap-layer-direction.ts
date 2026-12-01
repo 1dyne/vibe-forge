@@ -1,15 +1,15 @@
 import { featuresOf, missing, type Ctx, type Rule } from "../engine.js";
 import type { PrintRuleInfo } from "../types.js";
+import { SRC } from "../sources.js";
 
 export const info: PrintRuleInfo = {
   id: "snap-layer-direction",
   title: "Snap hook printed standing up (FDM)",
-  source: null,
-  assumption: true,
+  source: `${SRC.hubsSnap} — "If feasible, avoid snap-fit cantilevers built vertically in the Z direction. Anisotropy from layer bonding in 3D printing lowers strength and raises the risk of fracture."`,
+  assumption: false,
   level: "parametric",
   maxSeverity: "warning",
   threshold: "FDM: warning when the snap beam axis is vertical (bending loads the layer bonds)",
-  verifyAgainst: "Hubs 'How to design snap-fit joints for 3D printing'; Prusa Knowledge Base 'Modeling with 3D printing in mind' (help.prusa3d.com), Protolabs/Hubs FDM design rules (hubs.com knowledge base)"
 };
 
 export const rule: Rule<Ctx> = {

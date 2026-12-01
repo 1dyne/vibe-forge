@@ -10,7 +10,7 @@ export const info: PrintRuleInfo = {
   level: "parametric",
   maxSeverity: "warning",
   threshold: `warning when a free-standing wall's height / thickness > ${WALL_SLENDER_RATIO}`,
-  verifyAgainst: "Prusa Knowledge Base 'Modeling with 3D printing in mind' (help.prusa3d.com), Protolabs/Hubs FDM design rules (hubs.com knowledge base)"
+  verifyAgainst: "Opened Hubs FDM, Prusa KB, Protolabs FDM, Formlabs Form 4 guide (2026-12-01): none gives a height/thickness limit for free-standing walls"
 };
 
 export const rule: Rule<Ctx> = {

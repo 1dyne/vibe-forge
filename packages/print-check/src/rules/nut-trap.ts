@@ -9,8 +9,8 @@ export const info: PrintRuleInfo = {
   assumption: true,
   level: "parametric",
   maxSeverity: "blocked",
-  threshold: `nut across flats from input, else table (${Object.entries(NUT_AF_MM).map(([k, v]) => `${k} ${v}`).join(", ")} mm). blocked when pocket < nut; warning when worst case (pocket − nut − 2·error) < 0, error stated or assumed default; info when pocket − nut > ${NUT_POCKET_LOOSE_MM} mm; warning when depth < nut thickness`,
-  verifyAgainst: "ISO 4032 (hexagon regular nuts: s and m dimensions); the nut supplier's drawing"
+  threshold: `nut across flats from input, else table (${Object.entries(NUT_AF_MM).map(([k, v]) => `${k} ${v}`).join(", ")} mm). blocked when pocket < nut; warning when worst case (pocket − nut − 2·error) < 0, error stated or the guides' typical default (Prusa ±0.2 mm FDM, Formlabs bands resin); info when pocket − nut > ${NUT_POCKET_LOOSE_MM} mm; warning when depth < nut thickness`,
+  verifyAgainst: "ISO 4032 (hexagon regular nuts: s and m dimensions) — iso.org is not an allowed host; none of the guides opened lists nut sizes"
 };
 
 export const rule: Rule<Ctx> = {
@@ -24,7 +24,7 @@ export const rule: Rule<Ctx> = {
       const miss = [...missing(f, ["pocketAcrossFlatsMm"]), ...(af === undefined ? ["nut.acrossFlatsMm"] : [])];
       if (miss.length) { ctx.skip(info.id, ref, label, miss); continue; }
       const pocket = f.pocketAcrossFlatsMm!, gap = pocket - af!;
-      const { tol, assumed } = errorOrDefault(ctx, part);
+      const { tol, assumed } = errorOrDefault(ctx, f.pocketAcrossFlatsMm, part);
       if (gap < 0) ctx.emit(info.id, "blocked", [ref], m.tooSmall({ ref: label, pocket, af: af! }));
       else if (gap - 2 * tol < 0) ctx.emit(info.id, "warning", [ref], m.tight({ ref: label, pocket, af: af!, min: gap - 2 * tol, tol, assumed }));
       else if (gap > NUT_POCKET_LOOSE_MM) ctx.emit(info.id, "info", [ref], m.loose({ ref: label, pocket, af: af! }));

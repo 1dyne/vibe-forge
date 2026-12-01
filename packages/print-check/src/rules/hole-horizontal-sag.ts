@@ -10,7 +10,7 @@ export const info: PrintRuleInfo = {
   level: "parametric",
   maxSeverity: "warning",
   threshold: `FDM, hole axis horizontal, supports not planned: warning when diameter > ${FDM_HORIZONTAL_HOLE_MM} mm (top of the circle is a flat overhang)`,
-  verifyAgainst: "Prusa Knowledge Base 'Modeling with 3D printing in mind' (help.prusa3d.com), Protolabs/Hubs FDM design rules (hubs.com knowledge base)"
+  verifyAgainst: "Opened Hubs FDM guide (2026-12-01): it says horizontal holes need support or a 90° reorientation, but names no diameter"
 };
 
 export const rule: Rule<Ctx> = {

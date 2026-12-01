@@ -11,7 +11,7 @@ export const info: PrintRuleInfo = {
   level: "mesh",
   maxSeverity: "warning",
   threshold: `warning when a part has more than one shell and a shell has |volume| < ${MESH_TINY_SHELL_MM3} mm³ or a bounding-box diagonal below 2× nozzle (FDM)`,
-  verifyAgainst: "Slicer documentation on small islands (PrusaSlicer / Cura)"
+  verifyAgainst: "No guide opened mentions loose shells; slicer documentation (PrusaSlicer/Cura) would be the source"
 };
 
 export const rule: Rule<MeshCtx> = {

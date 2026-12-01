@@ -9,7 +9,7 @@ export const info: PrintRuleInfo = {
   level: "parametric",
   maxSeverity: "warning",
   threshold: "screw with clampsPrintedPart = true: warning when loadPath = measurement, info when structural. Applies to thermoplastics (FDM); resin parts also creep, same rule",
-  verifyAgainst: "Material datasheet creep / stress-relaxation data for the filament used"
+  verifyAgainst: "No allowed host carries filament creep data; the rule rests on the Samantha observation"
 };
 
 export const rule: Rule<Ctx> = {

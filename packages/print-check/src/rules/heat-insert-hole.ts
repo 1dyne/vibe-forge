@@ -10,7 +10,7 @@ export const info: PrintRuleInfo = {
   level: "parametric",
   maxSeverity: "warning",
   threshold: `warning when |hole − recommended| > ${INSERT_HOLE_DEV_MM} mm; depth < insert length + ${INSERT_EXTRA_DEPTH_MM} mm; wall around < ${INSERT_WALL_OF_OD}× insert outer diameter. info for horizontal insert holes`,
-  verifyAgainst: "The insert maker's datasheet (e.g. CNC Kitchen, ruthex, McMaster/Tappex heat-set insert pages) for depth and wall recommendations"
+  verifyAgainst: "Opened the ruthex M3 insert product page (https://www.ruthex.de/en/collections/gewindeeinsatze/products/ruthex-gewindeeinsatz-m3-100-stuck-rx-m3x5-7-messing-gewindebuchsen, 2026-12-01): its text has no hole, depth or wall figures (they appear to be in images). Hole and length still come from the user's datasheet; the depth and wall margins need a maker's datasheet"
 };
 
 export const rule: Rule<Ctx> = {

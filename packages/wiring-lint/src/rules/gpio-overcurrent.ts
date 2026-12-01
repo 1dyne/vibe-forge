@@ -25,6 +25,14 @@ export const gpioOvercurrent: Rule = {
         if (c) e.known.push([end.part.ref, c.ma]); else { e.unknown.push(end.part.ref); e.needs.push(`parts[${end.part.ref}].current`); }
       }
     }
+    // Whole-board limit (e.g. ATmega328P "DC Current VCC and GND Pins 200 mA"): sum of every known GPIO load.
+    for (const board of a.boards()) {
+      const total = board.board?.totalGpioCurrentMa;
+      if (total == null) continue;
+      const mine = [...loads.entries()].filter(([, e]) => e.board === board.ref);
+      const sum = mine.reduce((s, [, e]) => s + e.known.reduce((t, [, i]) => t + i, 0), 0);
+      if (sum > total) report({ severity: "blocked", affected: [board.ref, ...mine.map(([k]) => k)], variant: "total", params: { ref: board.ref, ma: fmtMa(sum), limit: fmtMa(total) }, evidence: `${board.ref}: ${mine.map(([k, e]) => `${k} ${fmtMa(e.known.reduce((t, [, i]) => t + i, 0))}`).join(" + ")} = ${fmtMa(sum)}; all GPIO together ${fmtMa(total)}` });
+    }
     for (const [key, e] of loads) {
       const total = e.known.reduce((s, [, i]) => s + i, 0);
       const ev = `${key}: ${e.known.map(([r, i]) => `${r} ${fmtMa(i)}`).join(" + ") || "—"}${e.unknown.length ? ` + unknown (${e.unknown.join(", ")})` : ""} = ${e.unknown.length ? "≥ " : ""}${fmtMa(total)}; limit ${e.limit != null ? fmtMa(e.limit) : "unknown"}`;

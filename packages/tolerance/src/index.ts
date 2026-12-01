@@ -8,7 +8,7 @@ import type { RuleCtx } from "./rules/context.js";
 
 export * from "./types.js";
 export { PRESETS, THERMAL_MATERIALS, findPreset, presetTolerance } from "./presets.js";
-export type { Preset, SizeBand, ThermalMaterial } from "./presets.js";
+export type { Preset, SizeBand, PercentBand, ThermalMaterial } from "./presets.js";
 export { shaftInHole, partInPocket, stackUnderLid, openingToConnector, thermal, quickFit } from "./helpers.js";
 export type { Dim, QuickFitInput } from "./helpers.js";
 export { createRng } from "./methods/prng.js";
@@ -21,9 +21,9 @@ export type { Pair } from "./messages/index.js";
 export const RULES: RuleInfo[] = ALL_RULES.map((r) => r.info);
 
 /** Analyse one stack. Returns the reason instead when the input lacks data. */
-export function analyzeStack(stack: Stack, settings: AnalysisSettings = {}): StackAnalysis | { skipped: string } {
+export function analyzeStack(stack: Stack, settings: AnalysisSettings = {}): StackAnalysis | { skipped: string; needs: string[] } {
   const r = resolveStack(stack);
-  if (!r.ok) return { skipped: r.why };
+  if (!r.ok) return { skipped: r.why, needs: r.needs };
   return analyzeResolved(stack.id, stack.title ?? stack.name ?? stack.id, r.contributors, stack.requirement ?? null, settings);
 }
 
@@ -36,12 +36,12 @@ export function checkTolerances(input: ToleranceInput, options: CheckOptions = {
   const skipped: ToleranceResult["skipped"] = [];
   const analyses: StackAnalysis[] = [];
   const stacks = Array.isArray(input?.stacks) ? input.stacks : [];
-  if (!stacks.length) for (const r of ALL_RULES) if (!disabled.has(r.info.id)) skipped.push({ ruleId: r.info.id, why: "input has no stacks" });
+  if (!stacks.length) for (const r of ALL_RULES) if (!disabled.has(r.info.id)) skipped.push({ ruleId: r.info.id, why: "input has no stacks", needs: ["stacks"] });
 
   for (const stack of stacks) {
     const res = analyzeStack(stack, input.settings);
     if ("skipped" in res) {
-      for (const r of ALL_RULES) if (!disabled.has(r.info.id)) skipped.push({ ruleId: r.info.id, why: res.skipped });
+      for (const r of ALL_RULES) if (!disabled.has(r.info.id)) skipped.push({ ruleId: r.info.id, why: res.skipped, needs: res.needs });
       continue;
     }
     analyses.push(res);
@@ -50,7 +50,7 @@ export function checkTolerances(input: ToleranceInput, options: CheckOptions = {
     const reqLabel = q ? (locale === "en" ? q.labelEn ?? q.label : q.label) : "";
     const ctx: RuleCtx = { a: res, stack, plan: planFix(res), m, locale, title, reqLabel };
     if (!q || (q.min == null && q.max == null)) {
-      for (const id of FIT_RULE_IDS) if (!disabled.has(id)) skipped.push({ ruleId: id, why: `stack "${stack.id}": no requirement (min/max) on the closing gap` });
+      for (const id of FIT_RULE_IDS) if (!disabled.has(id)) skipped.push({ ruleId: id, why: `stack "${stack.id}": no requirement (min/max) on the closing gap`, needs: [`${stack.id}.requirement`] });
     }
     for (const r of ALL_RULES) if (!disabled.has(r.info.id)) findings.push(...r.run(ctx));
   }

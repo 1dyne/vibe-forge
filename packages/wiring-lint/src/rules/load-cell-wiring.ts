@@ -6,7 +6,7 @@ import { SRC } from "../sources.js";
 const PAIR: Record<string, PinRole> = { "bridge-exc+": "bridge-exc-", "bridge-exc-": "bridge-exc+", "bridge-sig+": "bridge-sig-", "bridge-sig-": "bridge-sig+" };
 
 export const loadCellWiring: Rule = {
-  info: { id: "load-cell-wiring", title: "Load-cell wires on the wrong amplifier terminals (E+/E−/A+/A−)", source: SRC.sparkfunLoadCellColours + "; " + SRC.hx711Datasheet, assumption: false },
+  info: { id: "load-cell-wiring", title: "Load-cell wires on the wrong amplifier terminals (E+/E−/A+/A−)", source: SRC.sparkfunHx711Product + "; " + SRC.hx711Datasheet, assumption: false },
   run({ a, report }) {
     for (const net of a.nets) {
       const cell = net.ends.filter((e) => e.part?.kind === "load-cell");

@@ -11,7 +11,7 @@ export const info: PrintRuleInfo = {
   level: "mesh",
   maxSeverity: "info",
   threshold: `info only. Mass = volume × density (${Object.entries(DENSITY).map(([k, v]) => `${k} ${v}`).join(", ")} g/cm³) as a solid upper bound; skipped for open meshes`,
-  verifyAgainst: "The filament / resin maker's datasheet density"
+  verifyAgainst: "Filament makers' datasheets are not on the allowed hosts; densities stay as remembered"
 };
 
 export const rule: Rule<MeshCtx> = {

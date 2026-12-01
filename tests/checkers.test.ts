@@ -15,6 +15,7 @@ import { designChecks, designChecksText, blockingReasons } from "../apps/web/lib
 import { adoptFinding, report } from "../apps/web/lib/checkers/severity";
 import { circuitRuleChecks, wiringInput } from "../apps/web/lib/checkers/wiring";
 import { printInputs } from "../apps/web/lib/checkers/print";
+import { estimateNotes } from "../apps/web/lib/checkers/plain";
 import { guardDesign } from "../apps/web/lib/checkers/tool-hooks";
 import { ToolError } from "../apps/web/lib/tool-kit";
 import type { HousingPlan, LocalProject, ProductForm } from "../apps/web/lib/project-types";
@@ -159,6 +160,33 @@ describe("출처가 있는 규칙의 blocked는 저장을 막는다", () => {
     expect(bed).toMatchObject({ severity: "blocked", assumption: false, affected: ["body"] });
     expect(() => guardDesign(p, ["print"], "하우징 계획")).toThrow(ToolError);
     expect(() => guardDesign(p, ["print"], "하우징 계획")).toThrow(/이렇게 고쳐요/);
+  });
+});
+
+describe("출처가 생긴 규칙 (print-rule-check 0.3)", () => {
+  it("노즐을 알면, 정밀 목업의 0.3mm 벽은 한 겹(1.125×노즐)보다 얇아 저장을 막는다", () => {
+    const p = samProject((plan) => { plan.printer = { nozzleMm: 0.4 }; });
+    p.preciseMockup = { title: "t", summary: "s", parts: [{ id: "body", name: "몸통", group: "housing", basis: "design", solids: [{ shape: "hollowBox", size: [88, 58, 21], at: [0, 0, 0], wall: 0.3, floor: 2 }] }] };
+    const dc = designChecks(p);
+    expect(dc.print!.findings.find((f) => f.ruleId === "wall-too-thin" && f.severity === "blocked")).toMatchObject({ assumption: false });
+    expect(() => guardDesign(p, ["print"], "정밀 목업")).toThrow(/정밀 목업을 저장하지 못했어요/);
+  });
+  it("하우징 계획의 벽(1.2mm 이상만 저장됨)은 노즐 0.4mm에서 막히지 않는다", () => {
+    const dc = designChecks(samProject((plan) => { plan.printer = { nozzleMm: 0.4 }; }));
+    expect(dc.print!.findings.filter((f) => f.ruleId === "wall-too-thin" && f.severity === "blocked")).toEqual([]);
+  });
+});
+
+describe("배선: 검사기 profiles의 출처 있는 값", () => {
+  const dc = designChecks(samProject());
+  it("ATOMS3 Lite 3V3 한계(1500mA)를 알아서, 전원 핀 전류는 HX711의 전류만 기다린다", () => {
+    expect(dc.wiring!.skipped.find((s) => s.ruleId === "rail-overcurrent")!.needs).toEqual(["parts[HX1].current"]);
+    expect(dc.wiring!.needs!.some((n) => n.key === "partCurrent" && /전원 핀에 흐르는 전류/.test(n.line))).toBe(true);
+  });
+  it("G7 접지 경고의 근거에 추정 오프셋(≥27mV)이 들어가고, 사람 말로는 '추정'으로 보인다", () => {
+    const g7 = dc.wiring!.findings.find((f) => f.ruleId === "ground-via-gpio")!;
+    expect(g7.evidence).toContain("estimated offset ≥ 27 mV");
+    expect(estimateNotes(g7.evidence)).toEqual(["추정: GND가 약 27mV 이상 떠 있을 수 있어요. 보드 자료의 대표값으로 어림한 값이고, 로드셀에 흐르는 전류는 넣지 않았어요."]);
   });
 });
 

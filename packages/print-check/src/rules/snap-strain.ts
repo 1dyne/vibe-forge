@@ -10,7 +10,7 @@ export const info: PrintRuleInfo = {
   level: "parametric",
   maxSeverity: "blocked",
   threshold: `warning when ε > allowed (${Object.entries(SNAP_STRAIN).map(([k, v]) => `${k} ${(v! * 100).toFixed(1)}%`).join(", ")}); blocked when ε > ${SNAP_BLOCK_FACTOR}× allowed`,
-  verifyAgainst: "Hubs 'How to design snap-fit joints for 3D printing'; material maker datasheets (elongation / allowable strain); Bayer/Covestro 'Snap-Fit Joints for Plastics' design guide"
+  verifyAgainst: "Opened Hubs 'How to design snap-fit joints for 3D printing' (2026-12-01): it gives no allowable strain per material (only 'choose strain-resistant materials such as ABS, nylon and TPU' for FDM, 1 mm minimum cantilever base for MJF). Check material makers' datasheets or the Covestro snap-fit guide"
 };
 
 export function snapStrain(tMm: number, yMm: number, lMm: number): number {

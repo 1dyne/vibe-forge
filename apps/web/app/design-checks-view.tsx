@@ -2,6 +2,7 @@
 import { useMemo } from "react";
 import { designChecks, SEV_PLAIN, summaryLine, type CheckerReport, type DesignFinding } from "../lib/checkers";
 import { mergeSpots, type Spot } from "../lib/checkers/merge";
+import { estimateNotes } from "../lib/checkers/plain";
 import type { LocalProject } from "../lib/project-types";
 import s from "./design-checks.module.css";
 
@@ -61,6 +62,7 @@ function Numbers({ findings, full = [] }: { findings: DesignFinding[]; full?: st
   const longer = full.filter((p) => short(p) !== p);
   return <details className={s.numbers}><summary>자세히 보기</summary>
     {longer.map((l, i) => <small key={`t${i}`}>{l}</small>)}
+    {[...new Set(findings.flatMap((f) => estimateNotes(f.evidence)))].map((l, i) => <small key={`e${i}`} className={s.estimate}>{l}</small>)}
     {lines.map((l, i) => <small key={i}>숫자: {l}</small>)}
     {assumed.length > 0 && <small>계산하려고 가정한 것: {assumed.join(" · ")}</small>}
   </details>;

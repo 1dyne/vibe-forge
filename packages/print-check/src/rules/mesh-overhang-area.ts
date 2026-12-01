@@ -3,16 +3,17 @@ import { overhangArea } from "../mesh/analyze.js";
 import type { MeshCtx } from "../mesh/context.js";
 import { FDM_OVERHANG_DEG, MESH_OVERHANG_WARN_MM2, RESIN_OVERHANG_DEG } from "../thresholds.js";
 import type { PrintRuleInfo } from "../types.js";
+import { SRC } from "../sources.js";
 
 export const info: PrintRuleInfo = {
   id: "mesh-overhang-area",
   title: "Downward-facing area beyond the overhang limit",
-  source: "FDM limit: Ultimaker Cura resources/definitions/fdmprinter.def.json at commit 1a221ec29a86960d16a412940becc1f63534c41f (github.com/Ultimaker/Cura) — support_angle default_value 50 ('the minimum angle of overhangs for which support is added'). Resin limit and other numbers: assumption",
+  source: `Angle limits as overhang-unsupported: FDM 45° (${SRC.hubsFdm}; Prusa 45–60°, Cura 50°), resin 80° from vertical (${SRC.formlabs}). The 25 mm² area threshold: assumption`,
   assumption: true,
   level: "mesh",
   maxSeverity: "warning",
   threshold: `faces steeper than ${FDM_OVERHANG_DEG}° (FDM) / ${RESIN_OVERHANG_DEG}° (resin) from vertical, not on the bed. Supports not allowed: warning when area > ${MESH_OVERHANG_WARN_MM2} mm²; supports allowed: info. Short bridges are counted too (the mesh cannot tell them apart)`,
-  verifyAgainst: "Prusa Knowledge Base / Protolabs-Hubs FDM overhang guidance; Formlabs design guide for resin"
+  verifyAgainst: "No guide opened gives an area threshold; the guides speak of angles and of bridge length (Hubs < 5 mm)"
 };
 
 export const rule: Rule<MeshCtx> = {

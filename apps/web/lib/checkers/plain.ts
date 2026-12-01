@@ -47,10 +47,11 @@ const NEEDS: Record<string, Need> = {
   printtol: { key: "printtol", ask: "프린터의 출력 오차(시험으로 뽑아 재 본 값)" },
   walls: { key: "walls", ask: "벽이 혼자 서 있는지, 모서리나 보강대로 받쳐지는지" },
   dims: { key: "dims", ask: "끼우는 자리·구멍·걸쇠의 치수(CAD에서 재거나 정밀 목업에 넣기)" },
-  boardCurrent: { key: "boardCurrent", ask: "보드의 핀과 전원 핀이 견디는 전류(보드 자료)" },
+  boardCurrent: { key: "boardCurrent", ask: "보드의 핀이 견디는 전류(보드 자료)" },
   supply: { key: "supply", ask: "전원(충전기·어댑터·전지)이 줄 수 있는 최대 전류" },
   hx711: { key: "hx711", ask: "HX711 모듈의 AVDD 설정(모듈 뒷면 저항 값)" },
   partdata: { key: "partdata", ask: "부품의 각 핀이 무슨 일을 하는지(부품 카드)" },
+  partCurrent: { key: "partCurrent", ask: "부품이 쓰는 전류(부품 자료의 mA 값)" },
   fiveVolt: { key: "fiveVolt", ask: "부품 입력이 5V 신호를 견디는지(부품 자료)" },
   voltage: { key: "voltage", ask: "전원선의 전압" },
   radio: { key: "radio", ask: "펌웨어가 와이파이·블루투스를 켜는지" },
@@ -79,6 +80,7 @@ function needFromPaths(needs: string[]): Need | null {
   if (has(/freeStanding/)) return NEEDS.walls!;
   if (has(/^supply\.maxCurrentMa/)) return NEEDS.supply!;
   if (has(/maxCurrentMa/)) return NEEDS.boardCurrent!;
+  if (has(/^parts\[[^\]]+\]\.current/)) return NEEDS.partCurrent!;
   if (has(/bridgeAmp/)) return NEEDS.hx711!;
   if (has(/\.roles$/)) return NEEDS.partdata!;
   if (has(/fiveVoltTolerant/)) return NEEDS.fiveVolt!;
@@ -130,4 +132,15 @@ export const uncheckedCount = (report: CheckerReport) => new Set(report.skipped.
 /** 사람에게 보일 한 줄과 고치는 방법 */
 export function humanize(f: DesignFinding, names: Map<string, string>): { text: string; fixText: string | null } {
   return { text: plainText(f.message, names), fixText: f.fix ? plainText(f.fix, names) : null };
+}
+
+/**
+ * 근거(evidence) 안의 추정값을 사람 말로: 검사기는 "estimated offset ≥ 27 mV (…)"처럼 추정이라고 밝힌다.
+ * 화면의 '자세히 보기'에 "추정"이라는 표시와 함께 보인다.
+ */
+export function estimateNotes(evidence: string): string[] {
+  const out: string[] = [];
+  const offset = evidence.match(/estimated offset ≥ ([\d.]+) mV/);
+  if (offset) out.push(`추정: GND가 약 ${offset[1]}mV 이상 떠 있을 수 있어요. 보드 자료의 대표값으로 어림한 값이고, 로드셀에 흐르는 전류는 넣지 않았어요.`);
+  return out;
 }
