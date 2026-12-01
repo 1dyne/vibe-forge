@@ -1,16 +1,16 @@
 import { errorOrDefault, featuresOf, type Ctx, type Rule } from "../engine.js";
 import { DEFAULT_DIM_ERROR_MM, OPENING_CLEARANCE_MM } from "../thresholds.js";
 import type { PrintRuleInfo } from "../types.js";
+import { SRC } from "../sources.js";
 
 export const info: PrintRuleInfo = {
   id: "connector-opening",
   title: "Cable / USB opening against the plug's overmold",
-  source: "Geometry: opening against the connector overmold size given in the input. Per-side margin and default printer error: assumption",
-  assumption: true,
+  source: `Blocked: geometry (opening vs the plug overmold given in the input). Margin: ${SRC.hubsEnclosure} — "For all ports or plugs allow 2 mm clearance (1mm each side)". Default printer error: ${SRC.prusa} ("accurate to at least 0.2 mm") / ${SRC.formlabs} (size bands)`,
+  assumption: false,
   level: "parametric",
   maxSeverity: "blocked",
-  threshold: `blocked when opening < overmold; warning when worst-case per-side gap ((opening − overmold) / 2 − error) < ${OPENING_CLEARANCE_MM} mm. Error = stated dimensionalErrorMm, else ±${DEFAULT_DIM_ERROR_MM.fdm} mm FDM / ±${DEFAULT_DIM_ERROR_MM.resin} mm resin (assumed, said in the evidence)`,
-  verifyAgainst: "Measure the actual cable's overmold; USB-IF Type-C cable/connector specification for maximum overmold size"
+  threshold: `blocked when opening < overmold; warning when worst-case per-side gap ((opening − overmold) / 2 − error) < ${OPENING_CLEARANCE_MM} mm. Error = stated dimensionalErrorMm, else the guides' typical error (±${DEFAULT_DIM_ERROR_MM.fdm} mm FDM; Formlabs bands for resin), flagged as not stated in the evidence`,
 };
 
 export const rule: Rule<Ctx> = {
@@ -29,7 +29,7 @@ export const rule: Rule<Ctx> = {
       let blocked = false;
       for (const a of axes) if (a.open! < a.plug!) { blocked = true; ctx.emit(info.id, "blocked", [ref], m.blocked({ ref: label, axis: a.axis, open: a.open!, plug: a.plug!, name })); }
       if (blocked) continue;
-      const { tol, assumed } = errorOrDefault(ctx, part);
+      const { tol, assumed } = errorOrDefault(ctx, f.widthMm, part);
       for (const a of axes) {
         const min = (a.open! - a.plug!) / 2 - tol;
         if (min < OPENING_CLEARANCE_MM) ctx.emit(info.id, "warning", [ref], m.tight({ ref: label, axis: a.axis, open: a.open!, plug: a.plug!, min, tol, assumed, name }));

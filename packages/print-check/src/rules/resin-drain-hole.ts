@@ -1,16 +1,16 @@
 import { partLabel, type Ctx, type Rule } from "../engine.js";
 import { RESIN_DRAIN_MIN_MM } from "../thresholds.js";
 import type { PrintRuleInfo } from "../types.js";
+import { SRC } from "../sources.js";
 
 export const info: PrintRuleInfo = {
   id: "resin-drain-hole",
   title: "Hollow resin part without (adequate) drain holes",
-  source: null,
-  assumption: true,
+  source: `${SRC.formlabs} — "Drain holes are recommended for resin to escape in models that are a fully enclosed cavity ... Without drain holes of at least 0.75 mm in diameter, the part may trap resin or air and lead to a cupping blowout failure"`,
+  assumption: false,
   level: "parametric",
   maxSeverity: "blocked",
   threshold: `resin, enclosed hollow: blocked when drainHoleDiameterMm = 0 (no drain hole); warning when drain hole < ${RESIN_DRAIN_MIN_MM} mm`,
-  verifyAgainst: "Formlabs design guide / Formlabs support article on hollowing and drain holes"
 };
 
 export const rule: Rule<Ctx> = {

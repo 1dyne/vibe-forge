@@ -1,4 +1,4 @@
-import { checkWiring, RULES, type FirmwarePin, type FirmwareUse, type Net, type Part, type Pin, type PinRole, type WiringInput } from "@dalgeurak/wiring-lint";
+import { checkWiring, profiles, RULES, type FirmwarePin, type FirmwareUse, type Net, type Part, type Pin, type PinRole, type WiringInput } from "@dalgeurak/wiring-lint";
 import type { BuildBlueprint, PinAssignment, RuleCheck } from "../project-types";
 import { findCard, type CardPin, type PartCard } from "../parts/catalog";
 import { evaluateRules } from "../parts/rules";
@@ -73,7 +73,37 @@ function kindOf(card: PartCard): Part["kind"] {
   return "module";
 }
 
+// 검사기가 출처를 확인해 둔 보드·모듈 자료(profiles). 카드에 비어 있는 값만 여기서 채운다
+// (예: ATOMS3 Lite 3V3 한계 1500mA = SY8089 2A − 칩 몫 500mA, ESP32-S3 GPIO 합계 1500mA·LOW 0.495V@28mA).
+// 핀 이름·위치는 카드를 따른다. 근거는 검사기 profiles.ts의 notes에 있다.
+const PROFILE: Record<string, (ref: string) => Part> = {
+  "m5stack-atoms3-lite": profiles.atomS3Lite, "esp32-devkit-v1": profiles.esp32Devkit, "arduino-uno-r3": profiles.arduinoUnoR3,
+  "raspberry-pi-pico": profiles.raspberryPiPico, "hx711-module": profiles.hx711Module
+};
+
+function withProfile(part: Part, card: PartCard): Part {
+  const make = PROFILE[card.id];
+  if (!make) return part;
+  const prof = make(part.ref);
+  const out: Part = { ...part, notes: [...(part.notes ?? []), `값이 비어 있으면 module-wiring-lint profiles.${make.name}의 출처 있는 값을 썼어요`] };
+  if (prof.board) out.board = { ...prof.board, ...(part.board ?? {}) };
+  if (out.fiveVoltTolerant === undefined && prof.fiveVoltTolerant !== undefined) out.fiveVoltTolerant = prof.fiveVoltTolerant;
+  if (out.logicVolts === undefined && prof.logicVolts !== undefined) out.logicVolts = prof.logicVolts;
+  if (!out.supplyRange && prof.supplyRange) out.supplyRange = prof.supplyRange;
+  if (!out.current && prof.current) out.current = prof.current;
+  if (!out.bridgeAmp && prof.bridgeAmp) out.bridgeAmp = prof.bridgeAmp;
+  out.pins = part.pins.map((pin) => {
+    const pp = prof.pins.find((x) => x.name === pin.name || x.aliases?.includes(pin.name));
+    return pp?.maxCurrentMa != null && pin.maxCurrentMa == null ? { ...pin, maxCurrentMa: pp.maxCurrentMa } : pin;
+  });
+  return out;
+}
+
 export function cardToPart(card: PartCard, ref: string, valueOrModel = ""): Part {
+  return withProfile(cardToPartOnly(card, ref, valueOrModel), card);
+}
+
+function cardToPartOnly(card: PartCard, ref: string, valueOrModel = ""): Part {
   const isBoard = card.type === "board";
   const kind = kindOf(card);
   const part: Part = { ref, kind, model: card.model, pins: card.pins.map((p) => pinFromCard(card, p, isBoard)), notes: [`vibe-forge part card ${card.id}`] };

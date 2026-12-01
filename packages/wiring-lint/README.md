@@ -154,7 +154,7 @@ that would let the rule run, so a caller can group "what to tell us so this can 
 | 16 | `i2c-sda-scl-swapped` | SDA wired to SCL (I2C lines swapped) | blocked | I2C is a two-wire bus: SDA (data) and SCL (clock) must each go to the same-named pin on every device; every device on one bus needs a distinct 7-bit address |
 | 17 | `i2c-missing-pullup` | I2C line without pull-up resistors | warning | ESP-IDF I2C driver docs: pull-ups are required on SCL and SDA; "The recommended value for pull-up resistors usually ranges from 1 kΩ to 10 kΩ … not less than 1 kΩ"; internal pull-ups are "not strong enough" — docs/en/api-reference/peripherals/i2c.rst, github.com/espressif/esp-idf @63cfb03 |
 | 18 | `i2c-pullup-overvoltage` | I2C pulled up to a higher voltage than a device on the bus can take | blocked | I2C lines are open-drain, so the bus high level equals the pull-up voltage; compared with each device's `logicVolts` / `fiveVoltTolerant` |
-| 19 | `i2c-pullup-value` | I2C pull-up resistance outside 1–10 kΩ (all pull-ups on the line in parallel) | warning | ESP-IDF I2C driver docs: pull-ups are required on SCL and SDA; "The recommended value for pull-up resistors usually ranges from 1 kΩ to 10 kΩ … not less than 1 kΩ"; internal pull-ups are "not strong enough" — docs/en/api-reference/peripherals/i2c.rst, github.com/espressif/esp-idf @63cfb03 |
+| 19 | `i2c-pullup-value` | I2C pull-up resistance too low for a 3 mA sink, or above 10 kΩ (all pull-ups on the line in parallel) | warning | NXP UM10204 I2C-bus specification Rev. 7.0 (1 October 2021), Table 9: VOL1 max 0.4 V and IOL min 3 mA at VOL = 0.4 V (Standard-/Fast-mode); §7.1 Pull-up resistor sizing: Rp(min) is set by "the specified minimum sink current of 3 mA for Standard-mode and Fast-mode", Rp(max) = tr / (0.8473 × Cb) — https://www.nxp.com/docs/en/user-guide/UM10204.pdf (accessed 2026-12-01); upper bound and fallback lower bound: ESP-IDF I2C driver docs: pull-ups are required on SCL and SDA; "The recommended value for pull-up resistors usually ranges from 1 kΩ to 10 kΩ … not less than 1 kΩ"; internal pull-ups are "not strong enough" — docs/en/api-reference/peripherals/i2c.rst, github.com/espressif/esp-idf @63cfb03 |
 | 20 | `i2c-address-conflict` | Two I2C devices on one bus with the same address | blocked / warning | I2C is a two-wire bus: SDA (data) and SCL (clock) must each go to the same-named pin on every device; every device on one bus needs a distinct 7-bit address |
 | 21 | `uart-not-crossed` | UART TX wired to TX or RX to RX (not crossed) | blocked | UART: one side's TX (transmit) goes to the other side's RX (receive); TX to TX or RX to RX carries no data; aklofas/kicad-happy (MIT) analyzer methodology §10.1–10.2: single-pin nets, multi-driver nets, I2C pull-up check, UART TX/RX pairing — skills/kicad/scripts/methodology_schematic.md (rule ideas only; no code copied) |
 | 22 | `spi-role-mismatch` | SPI pins with different roles joined (e.g. MOSI to MISO, SCK to CS) | blocked | SPI: SCK to SCK, MOSI (controller out) to MOSI/SDI, MISO (controller in) to MISO/SDO, one CS per device |
@@ -177,8 +177,8 @@ that would let the rule run, so a caller can group "what to tell us so this can 
 | 39 | `motor-on-board-rail` | Motor powered from the dev board's own supply pin | warning | **assumption** — no published threshold |
 | 40 | `led-no-series-resistor` | LED (or similar) without a series resistor | blocked | Ohm's law: I = (V_supply − V_forward) / R; P = I²·R — with no resistor nothing limits the current |
 | 41 | `led-resistor-value` | LED series resistor gives too much (or too little) current | blocked / warning / info | Ohm's law: I = (V_supply − V_forward) / R; P = I²·R; LED limits from the part's `led.maxCurrentMa` / `led.currentMa` |
-| 42 | `bridge-amp-headroom` | Load-cell amplifier supply too low for its excitation regulator (HX711 AVDD headroom) | warning | Avia Semiconductor HX711 datasheet V2.0, Pin Description (VSUP 2.7–5.5 V, DVDD 2.6–5.5 V), Table 2, Power Supply Options ("VAVDD = VBG·(R1+R2)/R2 … should be designed with a minimum of 100 mV below VSUP"; "DVDD should be the same power supply as the MCU") — copy at github.com/sparkfun/HX711-Load-Cell-Amplifier datasheets/hx711F_EN.pdf; SparkFun HX711 breakout schematic: R1 20 kΩ (AVDD–VFB), R2 8.2 kΩ (VFB–GND) → AVDD = 1.25·28.2/8.2 ≈ 4.30 V; separate VCC (VSUP) and VDD (DVDD) pins — hardware/SparkFun_HX711_Load_Cell.sch, github.com/sparkfun/HX711-Load-Cell-Amplifier @38228f8 |
-| 43 | `load-cell-wiring` | Load-cell wires on the wrong amplifier terminals (E+/E−/A+/A−) | blocked / warning / info | SparkFun HX711 repository readme: load-cell wires Red = E+, Black = E−, White/Green = signal pair, "some load cells might have slight variations in color coding" — github.com/sparkfun/HX711-Load-Cell-Amplifier readme.md @38228f8; Avia Semiconductor HX711 datasheet V2.0, Pin Description (VSUP 2.7–5.5 V, DVDD 2.6–5.5 V), Table 2, Power Supply Options ("VAVDD = VBG·(R1+R2)/R2 … should be designed with a minimum of 100 mV below VSUP"; "DVDD should be the same power supply as the MCU") — copy at github.com/sparkfun/HX711-Load-Cell-Amplifier datasheets/hx711F_EN.pdf |
+| 42 | `bridge-amp-headroom` | Load-cell amplifier supply too low for its excitation regulator (HX711 AVDD headroom) | warning | HX711 datasheet (Avia Semiconductor), SparkFun copy: pin 1 "VSUP … Regulator supply: 2.7 ~ 5.5V", pin 16 "DVDD … Digital supply: 2.6 ~ 5.5V", Power Supply Options: "This voltage should be designed with a minimum of 100mV below VSUP voltage" — https://cdn.sparkfun.com/datasheets/Sensors/ForceFlex/hx711_english.pdf (accessed 2026-12-01). This copy writes VAVDD = VBG·(R1+R2)/R1 while the GitHub copy writes /R2: the resistor labels differ, the circuit does not (AVDD = 1.25 V × (Rtop + Rbottom) / Rbottom).; SparkFun HX711 breakout schematic: R1 20 kΩ (AVDD–VFB), R2 8.2 kΩ (VFB–GND) → AVDD = 1.25·28.2/8.2 ≈ 4.30 V; separate VCC (VSUP) and VDD (DVDD) pins — hardware/SparkFun_HX711_Load_Cell.sch, github.com/sparkfun/HX711-Load-Cell-Amplifier @38228f8 |
+| 43 | `load-cell-wiring` | Load-cell wires on the wrong amplifier terminals (E+/E−/A+/A−) | blocked / warning / info | SparkFun Load Cell Amplifier - HX711 product page: "Operation Voltage: 2.7V--5V", "Operation Current: < 1.5mA", wire colours "Red (Excitation+ or VCC)", "Black (Excitation- or GND)", "White (Amplifier-, Signal- or Output-)", "Green (A+, S+ or O+)", "Analog and digital supply lines have been decoupled" — https://www.sparkfun.com/products/13879 (accessed 2026-12-01); Avia Semiconductor HX711 datasheet V2.0, Pin Description (VSUP 2.7–5.5 V, DVDD 2.6–5.5 V), Table 2, Power Supply Options ("VAVDD = VBG·(R1+R2)/R2 … should be designed with a minimum of 100 mV below VSUP"; "DVDD should be the same power supply as the MCU") — copy at github.com/sparkfun/HX711-Load-Cell-Amplifier datasheets/hx711F_EN.pdf |
 | 44 | `part-data-unknown` | Parts too little is known about to check | info | Input completeness: pins marked `unknown` (or a part with no pins) cannot be checked; rules that need pin roles list them in `skipped` instead of passing |
 
 ## Board and module profiles
@@ -187,13 +187,13 @@ that would let the rule run, so a caller can group "what to tell us so this can 
 
 | profile | what is in it | what is deliberately missing |
 |---|---|---|
-| `esp32Devkit(ref, { psram? })` | GPIO0–39 table, input-only 34–39, flash 6–11 (+16/17 with PSRAM), ADC1/ADC2, strapping 0/2/5/12/15, TX0/RX0 | per-pin / 3V3 current limits |
-| `atomS3Lite(ref)` | header G1, G2, G5–G8, G38, G39, 3V3, 5V, GND; ADC1 on 1, 2, 5–8; internal G35 (RGB LED), G41 (button) | 3V3 / per-pin current limits |
-| `arduinoUnoR3(ref)` | D0–D13, A0–A5, PWM 3/5/6/9/10/11, I2C A4/A5, SPI 10–13, **20 mA per I/O pin**, VIN 7–12 V | 3.3 V / 5 V pin limits, ATmega328P absolute maxima |
+| `esp32Devkit(ref, { psram? })` | GPIO0–39 table, input-only 34–39, flash 6–11 (+16/17 with PSRAM), ADC1/ADC2, strapping 0/2/5/12/15, TX0/RX0; all GPIO 1200 mA; not 5 V tolerant (datasheet) | per-pin maxima; 3V3 limit (depends on the clone's regulator) |
+| `atomS3Lite(ref)` | header G5–G8, G38, G39, 3V3, 5V, GND; Grove G1/G2; ADC1 on 1, 2, 5–8; internal G35 (RGB LED), G41 (button); 3V3 limit 1500 mA (SY8089); all GPIO 1500 mA; not 5 V tolerant (datasheet) | per-pin current maxima (datasheet gives typical drive only) |
+| `arduinoUnoR3(ref)` | D0–D13, A0–A5, PWM 3/5/6/9/10/11, I2C A4/A5, SPI 10–13, **20 mA per I/O pin**, **200 mA all pins together** (ATmega328P VCC/GND absolute maximum), VIN 7–12 V | +3V3 / +5V pin limits (not published by Arduino) |
 | `raspberryPiPico(ref)` | GP0–22, GP26–28 with ADC, default UART0/I2C0, VSYS 2–5 V | PWM roles, pin-mux table, per-pin and 3V3(OUT) limits |
 | `hx711Module(ref, { analogSupplyVolts? })` | generic single-VCC HX711 board, 2.7–5.5 V, logic follows VCC | AVDD setting (unknown for generic boards) |
-| `sparkfunHx711(ref)` | separate VCC / VDD, AVDD ≈ 4.30 V (20 kΩ / 8.2 kΩ) | — |
-| `loadCell4Wire(ref, { whiteIs? })` | Red E+, Black E−, white/green signal (SparkFun convention by default) | — |
+| `sparkfunHx711(ref)` | separate VCC / VDD, AVDD ≈ 4.30 V (20 kΩ / 8.2 kΩ), supply 2.7–5 V, WHT = A−, GRN = A+ (product page) | current (the < 1.5 mA figure may exclude excitation) |
+| `loadCell4Wire(ref, { whiteIs? })` | Red E+, Black E−, White A−, Green A+ by default (SparkFun product page); `whiteIs: "sig+"` for cells documented the other way | — |
 | `led(ref, opts)`, `resistor(ref, ohms, watts?)` | | LED Vf / current (colour-specific) |
 
 ## Samantha stock scale example
@@ -203,7 +203,7 @@ that would let the rule run, so a caller can group "what to tell us so this can 
 Regenerate with `npm run build && node scripts/make-sam-example.mjs`. Result today:
 
 - **0 blocked, 1 warning** — `ground-via-gpio`: HX711 GND is wired to G7 held LOW instead of a GND pin (the seed's own stated assumption). It works only while firmware holds G7 low, and the pin's resistance can shift the zero by a few grams.
-- **skipped** — `gpio-overcurrent` (G7 limit unknown), `rail-overcurrent` (3V3 limit unknown), `supply-overcurrent` (USB current unknown), `bridge-amp-headroom` (the generic HX711 module's AVDD setting is unknown). If the module turns out to be set like SparkFun's (≈ 4.3 V), running it at 3.3 V is the known HX711 trap: the excitation regulator has no headroom and the excitation follows the supply. A test (`test/sam-scale.test.ts`) shows the warning appears as soon as that value is supplied.
+- **skipped** — after pass 3 the 3V3 rail has a limit (1500 mA), so `rail-overcurrent` now waits only on the HX711 module's current; the ground-via-gpio evidence carries an estimated offset of ≥ 27 mV (HX711 chip current only). Still skipped: `gpio-overcurrent` (G7 limit unknown), `rail-overcurrent` (3V3 limit unknown), `supply-overcurrent` (USB current unknown), `bridge-amp-headroom` (the generic HX711 module's AVDD setting is unknown). If the module turns out to be set like SparkFun's (≈ 4.3 V), running it at 3.3 V is the known HX711 trap: the excitation regulator has no headroom and the excitation follows the supply. A test (`test/sam-scale.test.ts`) shows the warning appears as soon as that value is supplied.
 
 ## Using it from Dalgrak / vibe-forge
 
@@ -238,24 +238,52 @@ cannot be resolved (`firmware-wiring-mismatch` warning through the adapter). Add
 
 ## Limits and unverified values (honest list)
 
-The build environment's network policy blocked the vendor web sites: espressif.com, docs.espressif.com,
-docs.m5stack.com, cdn.sparkfun.com / learn.sparkfun.com, datasheets.raspberrypi.com, ww1.microchip.com,
-docs.arduino.cc and nxp.com all failed (proxy 403 / DNS). Instead, the vendors' **official GitHub repositories** were read
-(commit ids in `src/sources.ts`): `espressif/esp-idf` (GPIO, ADC, I2C docs source), `espressif/esp-hardware-design-guidelines`
-(strapping pins, ADC notes), `espressif/esptool` (boot mode), `espressif/arduino-esp32` (AtomS3 variant), `m5stack/M5Unified`,
-`arduino/ArduinoCore-avr`, `raspberrypi/pico-sdk`, `sparkfun/HX711-Load-Cell-Amplifier` (HX711 datasheet PDF and breakout schematic).
+Two verification passes were made.
 
-Not verified, therefore left out or marked:
+**Pass 1 (2026-11-29).** The network policy blocked every vendor web site, so the vendors' **official GitHub repositories** were read
+instead (commit ids in `src/sources.ts`): `espressif/esp-idf`, `espressif/esp-hardware-design-guidelines`, `espressif/esptool`,
+`espressif/arduino-esp32`, `m5stack/M5Unified`, `arduino/ArduinoCore-avr`, `arduino/docs-content`, `raspberrypi/pico-sdk`,
+`raspberrypi/documentation`, `sparkfun/HX711-Load-Cell-Amplifier`.
 
-- **ESP32 / ESP32-S3 / RP2040 5 V tolerance** — the I/O voltage tables are in the chip datasheets, which could not be opened. The profiles set `fiveVoltTolerant: false` and say **ASSUMPTION** in `notes`, because leaving it unknown would silence the most important beginner check. Verify against the datasheet before relying on it.
-- **Current limits.** Included: UNO R3 20 mA DC per I/O pin and VIN 7–12 V (`arduino/docs-content` tech specs @ac365f7); Pico VSYS 2–5 V (`raspberrypi/documentation` @fe7c672). Searched and **not found** in the vendor repos, so still missing (the current rules report `skipped` with `needs`): ESP32 / ESP32-S3 per-pin current (the ESP Hardware Design Guidelines give mA per drive level only for ESP32-S31; ESP-IDF's `gpio_drive_cap_t` names levels without numbers), ESP32 / ESP32-S3 absolute maxima, ATOMS3 Lite 3V3 regulator (M5Stack's `M5-Schematic` repository has no ATOMS3 files; last updated 2019), Pico 3V3(OUT) and per-pin limits (pico-sdk lists 2/4/8/12 mA *drive-strength settings*, which are not limits), UNO 3.3 V / 5 V pin limits and ATmega328P absolute maxima.
-- **ATOMS3 Lite header pin positions** — from the vibe-forge card (photo of the real board); the pin *functions* were cross-checked with M5Unified and the ESP32-S3 GPIO table.
-- **Pico PWM per pin and I2C/SPI pin options** — not set (datasheet not opened).
-- **Generic HX711 module AVDD** — unknown; SparkFun's value (≈ 4.30 V) is verified from its schematic.
-- **Load-cell white/green colours** differ between makers (SparkFun readme: white = A+; the vibe-forge card / Samantha build: white = A−). A swapped signal pair only flips the sign, so it is reported as `info`.
-- **I2C pull-up range** uses Espressif's 1–10 kΩ guidance; the NXP I2C specification (UM10204) formula could not be opened.
-- **Rules marked `assumption: true`**: `ground-via-gpio`, `inductive-load-on-gpio`, `inductive-load-no-flyback`, `motor-on-board-rail`, `logic-high-too-low` (0.7 × VDD input-high threshold). They encode standard practice with no single primary source opened here.
-  For `ground-via-gpio`, a source was looked for specifically: neither ESP-IDF docs/headers nor the ESP Hardware Design Guidelines state a GPIO output-low voltage or output impedance for ESP32 / ESP32-S3, and the HX711 datasheet only defines AGND (pin 5) as the analog ground, with no statement about ground offset. It stays an assumption.
+**Pass 2 (2026-12-01).** These hosts were opened for the session, and these documents were read (each is quoted, with URL and access date, in `src/sources.ts`):
+
+| document | used for |
+|---|---|
+| NXP UM10204 Rev. 7.0 (www.nxp.com) | `i2c-pullup-value`: Rp(min) = (VDD − 0.4 V) / 3 mA (Table 9 VOL/IOL, §7.1) |
+| Microchip ATmega328P datasheet DS40002061A §29.1 (ww1.microchip.com) | UNO: 40 mA absolute maximum per pin, 200 mA on VCC/GND → `totalGpioCurrentMa`, pins limited to VCC + 0.5 V |
+| Arduino UNO R3 datasheet A000066 (docs.arduino.cc) | VIN 7–12 V (20 V absolute maximum); confirms there is **no** published +3V3 / +5V pin limit |
+| HX711 datasheet, SparkFun copy (cdn.sparkfun.com) | VSUP 2.7–5.5 V, DVDD 2.6–5.5 V, AVDD at least 100 mV below VSUP |
+| SparkFun HX711 product page 13879 (www.sparkfun.com) | breakout supply 2.7–5 V; colours White = A−, Green = A+ (now the default) |
+| M5Stack AtomS3-Lite page (docs.m5stack.com) | header G5–G8 / G38 / G39, Grove G2 / G1, 5 V in, 3.3 V from an SY8089 DC-DC |
+
+**Pass 3 (2026-12-01, more hosts opened).** Read and used:
+
+| document | used for |
+|---|---|
+| ESP32-S3 Series Datasheet v2.2 (documentation.espressif.com) | VIH max VDD + 0.3 V → `fiveVoltTolerant: false` is now sourced; cumulative IO output 1500 mA → `totalGpioCurrentMa`; VOL 0.495 V at IOL 28 mA (typ, PAD_DRIVER 3) → `gpioLowLevel` |
+| ESP32 Series Datasheet v5.3 (documentation.espressif.com) | the same for classic ESP32: VDD + 0.3 V, 1200 mA cumulative, 0.495 V at 28 mA |
+| SY8089 application note (m5stack.oss-cn-shenzhen.aliyuncs.com) | "2A continuous" → ATOMS3 Lite 3V3 pin `maxCurrentMa` 1500 (2 A minus the 500 mA Espressif recommends for the chip; the subtraction is ours) |
+| Sch_M5_AtomS3_v1.0 (m5stack-doc.oss-cn-shenzhen.aliyuncs.com) | shows the SY8089, but carries LCD nets: it is the AtomS3 *with display*, not the Lite, so it is **not** used to confirm Lite pins |
+
+Still missing after pass 3:
+
+- **Per-pin current maxima for ESP32 / ESP32-S3.** The datasheets give IOH 40 mA / IOL 28 mA as *typical* drive figures at the strongest drive setting, not as maxima, so `gpio-overcurrent` still skips per pin. It now does check the whole-chip cumulative limit.
+- **Pico / RP2040 datasheets.** `pip.raspberrypi.com` now redirects again, to **`pip-assets.raspberrypi.com`**, which is not allowed. Per-pin and 3V3(OUT) limits are still unknown, and Pico `fiveVoltTolerant: false` is still marked ASSUMPTION.
+- **ATOMS3 *Lite* schematic.** The one linked is for the AtomS3 with display. G35 (RGB LED) and G41 (button) still rest on M5Unified only.
+- **`ground-via-gpio` stays an assumption.** The evidence now carries an estimated offset: the datasheet's VOL/IOL point (0.495 V at 28 mA) taken as a resistance (≈ 17.7 Ω), times the module's current. For the HX711 the chip current is 1.5 mA, giving "≥ 27 mV", without the load-cell excitation current. This is an estimate, not a sourced figure: the datasheet gives only one typical point, at maximum drive, and no VOL at small currents or at the default drive level.
+
+Still blocked in pass 2 (kept for the record; the Espressif and M5Stack items were resolved in pass 3):
+
+- **ESP32 and ESP32-S3 datasheets.** `www.espressif.com/.../esp32(-s3)_datasheet_en.pdf` answers with a 301 redirect to `documentation.espressif.com`, which is not an allowed host. So these are still unknown: GPIO absolute maxima, per-pin source/sink current, 5 V tolerance and VOL/IOL. The profiles keep `fiveVoltTolerant: false` marked **ASSUMPTION**, and the current rules skip with `needs`.
+- **ATOMS3 Lite schematic and SY8089 datasheet.** The M5Stack page links them, but they are hosted on `m5stack-doc.oss-cn-shenzhen.aliyuncs.com` / `m5stack.oss-cn-shenzhen.aliyuncs.com`, which are blocked. The 3V3 rail limit is unknown. G35 / G41 are not named in the page text, so they still come from M5Unified only.
+- **Pico and RP2040 datasheets.** `datasheets.raspberrypi.com` redirects (301) to `pip.raspberrypi.com`, which is blocked. Per-pin and 3V3(OUT) limits, PWM roles and 5 V tolerance (still marked **ASSUMPTION**) are unknown.
+- **UNO +3V3 / +5V pin limits.** Arduino does not publish one.
+- **Generic HX711 module AVDD.** Unknown. SparkFun's ≈ 4.30 V is verified from its schematic.
+- **HX711 AVDD formula labels.** The two datasheet copies label R1/R2 the other way round (`/R1` on cdn.sparkfun.com, `/R2` in the GitHub copy). The rule uses the circuit itself: AVDD = 1.25 V × (Rtop + Rbottom) / Rbottom.
+- **Load-cell colours** differ between makers. SparkFun's own older readme says White = A+; its current product page says White = A−. A swapped signal pair only flips the sign, so it is reported as `info`.
+- **I2C Rp(max)** needs the bus capacitance, which the input does not carry, so the upper bound stays Espressif's 10 kΩ guidance.
+- **Rules marked `assumption: true`**: `ground-via-gpio`, `inductive-load-on-gpio`, `inductive-load-no-flyback`, `motor-on-board-rail`, `logic-high-too-low` (0.7 × VDD input-high threshold).
+  For `ground-via-gpio`, the plan was to compute the ground offset (VOL at the HX711's current) from the ESP32-S3 datasheet's VOL/IOL figures. That datasheet is unreachable (see above). Neither ESP-IDF docs, the ESP Hardware Design Guidelines nor the HX711 datasheet give such a figure, so the rule stays an assumption and its evidence carries no millivolts.
 
 ## Development
 

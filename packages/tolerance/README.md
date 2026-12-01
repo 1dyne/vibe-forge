@@ -100,7 +100,10 @@ type Requirement = {
 
 A contributor without `tolerance` and without a usable `preset`, a non-numeric nominal, an unknown
 preset, a duplicate id or an inverted requirement does **not** produce a result: the stack's rules go
-into `skipped` with the reason. A missing value is never a pass.
+into `skipped` with the reason. A missing value is never a pass. Each skipped entry also carries
+`needs`: dotted paths of what to ask the person for, e.g. `"usb-plug-reach.plug-length.nominal"`,
+`"board-pocket.board.tolerance"`, `"<stackId>.requirement"` or `"stacks"`. The field is one of `nominal`,
+`tolerance`, `direction`, `sensitivity`, `distribution`, `thermal` or `id`.
 
 ### Fit helpers
 
@@ -165,9 +168,9 @@ The tests check each of these.
 - σ = √((0.5/√3)² + (0.3/3)² + (0.2/3)²) = √(0.08333 + 0.01 + 0.00444) = 0.3127; RSS = 0.50 ± 0.938 = **−0.44 … 1.44**
 
 **C. Samantha `plate-clearance`** (lowest plate corner, 5 kg on the plate):
-- nominal = 6.0 + 12.7 + 4.3 − 21.0 − 0.30 (deflection) − 0 (warp) − 0.0143 (PLA rim, α·21·10 K) + 0.0029 (aluminium cell) = **1.69**
-- the warp band is +0.4/−0 on a −1 contributor, so the mean is 0.2 lower: ḡ = 1.49
-- T_wc = 0.3 + 0.2 + 0.3 + 0.3 + 0.2 + 0.2 + 0.0143 + 0.0029 = 1.517 → worst case **−0.03 … 3.01**
+- nominal = 6.0 + 12.7 + 4.3 − 21.0 − 0.30 (deflection) − 0 (warp) − 0.0212 (PLA rim, α·21·10 K with α = 101e-6) + 0.0029 (aluminium cell) = **1.68**
+- the warp band is +0.4/−0 on a −1 contributor, so the mean is 0.2 lower: ḡ = 1.48
+- T_wc = 0.3 + 0.2 + 0.3 + 0.3 + 0.2 + 0.2 + 0.0212 + 0.0029 = 1.524 → worst case **−0.04 … 3.01**
 
 ### Severity (what Dalgrak acts on)
 
@@ -212,30 +215,87 @@ Findings are sorted blocked → warning → info. `affected` holds the stack id 
 
 ## 4. Presets and their sources
 
-**Every preset value below is `assumption: true`.** This package was written on 2026-11-29 in a cloud
-environment whose network allowed package registries only. Every page we tried to open for these numbers
-was blocked: ISO 2768 reproductions, the Hubs/Xometry/Formlabs design guides, Ponoko, JLCPCB, Samtec,
-M5Stack and USB-IF. We did not fill a `source` from memory. Each preset carries `checkSource`, the
-document to open. Once someone has read that page, set `source` to its URL and `assumption` to false.
+The package was first written on 2026-11-29 without network access, so every value started as an assumption.
+A source pass on **2026-12-01** opened the documents named in each preset's `checkSource` where the host could be
+reached. A value is marked **sourced** (`assumption: false`) only when its `source` field holds the URL that was
+opened, the figure quoted from that page and the access date. Nothing was filled in from memory, and a supplier's
+reproduction of a paywalled ISO table is not cited as the standard. Figures from a service bureau or a printer maker
+describe **that company's own process**, and the `source` text says so.
 
-| id | Value | Distribution | Check against |
+**Result: 6 of 20 values are sourced**: 4 of the 16 tolerance presets and 2 of the 4 thermal coefficients.
+
+| id | Value | Distribution | Status | Source opened (2026-12-01) |
+|---|---|---|---|---|
+| `iso2768-m` | ≤3: ±0.1 · ≤6: ±0.1 · ≤30: ±0.2 · ≤120: ±0.3 · ≤400: ±0.5 | normal | assumption | see "Still assumed" below |
+| `iso2768-f` | ≤3: ±0.05 · ≤6: ±0.05 · ≤30: ±0.1 · ≤120: ±0.15 · ≤400: ±0.2 | normal | assumption | see below |
+| `fdm-service` | ±0.5 % of size, floor ±0.5 (prototyping / desktop-class FDM) | normal | **sourced** (confirmed) | [Hubs FDM page](https://www.hubs.com/3d-printing/fdm/): Prototyping FDM "± 0.5% with a lower limit on ± 0.5 mm"; Industrial FDM "± 0.3% with a lower limit of ± 0.3 mm". Same figures on [Protolabs FDM](https://www.protolabs.com/services/3d-printing/fused-deposition-modeling/) (same company). Protolabs Network's own process |
+| `fdm-desktop` | ≤50: ±0.2 · ≤100: ±0.25 · ≤200: ±0.3 · ≤300: ±0.4 (XY) | normal | assumption | see below |
+| `fdm-desktop-z` | ≤50: ±0.1 · ≤300: ±0.2 (height) | normal | assumption | see below |
+| `resin-desktop` | ≤30: ±0.5 %, floor 0.08 · ≤80: ±0.2 %, floor 0.08 · ≤150: ±0.3 %, floor 0.15 | normal | **sourced** (corrected) | [Formlabs resin printer tech specs](https://formlabs.com/3d-printers/resin/tech-specs/) and [Form 4 design guide](https://formlabs.com/white-papers/form-4-design-guide/), see "Disagreements" |
+| `laser-acrylic` | ≤100: ±0.1 · ≤300: ±0.2 | normal | assumption | see below |
+| `laser-sheet-thickness` | 3 mm class: ±0.3 | normal | assumption | see below |
+| `pcb-outline` | ±0.2 (routed, regular precision) | normal | **sourced** (confirmed) | [JLCPCB capabilities](https://jlcpcb.com/capabilities/pcb-capabilities): "Dimension tolerance for routed board edges: ±0.2 mm (regular precision); ±0.1 mm (high precision)"; V-cut edges ±0.4 mm. JLCPCB's own process |
+| `pcb-thickness` | ±10 %, floor ±0.1 | normal | **sourced** (confirmed) | [JLCPCB capabilities](https://jlcpcb.com/capabilities/pcb-capabilities): "Thickness Tolerance (Thickness≥1.0mm) ± 10%", below 1.0 mm "± 0.1mm". JLCPCB's own process |
+| `header-position` | ±0.1 | normal | assumption | see below |
+| `header-seat` | ±0.3, adjustable | uniform | assumption | no published source exists |
+| `module-outline` | ±0.2 | normal | assumption | see below |
+| `hand-placement` | ±1.0, adjustable | uniform | assumption | no published source exists |
+| `it13` | H13: ≤3: +0.14 · ≤6: +0.18 · ≤10: +0.22 · ≤18: +0.27 (−0) | normal | assumption | see below |
+| `screw-major-6g` | ≤3: −0.02…−0.13 · ≤6: −0.02…−0.17 | normal | assumption | see below |
+
+Thermal coefficients (`THERMAL_MATERIALS`, the page's unit is 10⁻⁶/°C, read from the label table in
+`https://www.hubs.com/material-subset-tables.js`):
+
+| material | α (1/K) | Status | Source opened (2026-12-01) |
 |---|---|---|---|
-| `iso2768-m` | ≤3: ±0.1 · ≤6: ±0.1 · ≤30: ±0.2 · ≤120: ±0.3 · ≤400: ±0.5 | normal | ISO 2768-1:1989 Table 1 |
-| `iso2768-f` | ≤3: ±0.05 · ≤6: ±0.05 · ≤30: ±0.1 · ≤120: ±0.15 · ≤400: ±0.2 | normal | ISO 2768-1:1989 Table 1 |
-| `fdm-service` | ±0.5 % of size, floor ±0.5 | normal | Hubs / Protolabs Network FDM accuracy page |
-| `fdm-desktop` | ≤50: ±0.2 · ≤100: ±0.25 · ≤200: ±0.3 · ≤300: ±0.4 (XY) | normal | your printer: print and measure a coupon |
-| `fdm-desktop-z` | ≤50: ±0.1 · ≤300: ±0.2 (height) | normal | your printer: height coupon |
-| `resin-desktop` | ≤30: ±0.1 · ≤80: ±0.15 · ≤150: ±0.25 | normal | Formlabs Form 3/4 design guide, resin printer spec |
-| `laser-acrylic` | ≤100: ±0.1 · ≤300: ±0.2 | normal | Ponoko / SendCutSend material page |
-| `laser-sheet-thickness` | 3 mm class: ±0.3 | normal | the sheet supplier's thickness tolerance |
-| `pcb-outline` | ±0.2 (routed) | normal | JLCPCB / PCBWay capabilities |
-| `pcb-thickness` | ±10 %, floor ±0.1 | normal | JLCPCB / PCBWay capabilities |
-| `header-position` | ±0.1 | normal | header datasheet (Samtec TSW, Amphenol FCI, Würth 61300) |
-| `header-seat` | ±0.3, adjustable | uniform | measure after pressing the board home |
-| `module-outline` | ±0.2 | normal | the module's mechanical drawing or 3 caliper samples |
-| `hand-placement` | ±1.0, adjustable | uniform | no published source exists: measure 5 of your own placements |
-| `it13` | H13: ≤3: +0.14 · ≤6: +0.18 · ≤10: +0.22 · ≤18: +0.27 (−0) | normal | ISO 286-1:2010 Table 1, ISO 273 |
-| `screw-major-6g` | ≤3: −0.02…−0.13 · ≤6: −0.02…−0.17 | normal | ISO 965-2/-3 |
+| `PLA` | 101e-6 (was 68e-6) | **sourced** (corrected) | [Hubs prototyping PLA](https://www.hubs.com/3d-printing/plastic/pla/fdm-prototyping-pla/): thermal expansion coefficient "101". Protolabs Network's value for its PLA, no test standard named, not a filament data sheet |
+| `PETG` | 60e-6 | assumption | see below |
+| `ABS` | 90e-6 | assumption | see below |
+| `aluminium` | 23e-6 | **sourced** (confirmed) | [Hubs aluminium 6061-T6](https://www.hubs.com/cnc-machining/metal/aluminum/aluminum-6061/): "22,7 - 23,9" |
+
+#### Values that changed
+
+- `resin-desktop`: fixed ±0.1 / ±0.15 / ±0.25 mm (≤30 / ≤80 / ≤150) → a percentage per size band (new `percentBands`
+  field): ±0.5 % floor 0.08 / ±0.2 % floor 0.08 / ±0.3 % floor 0.15. At 10 mm ±0.1 → ±0.08, at 30 mm ±0.1 → ±0.15,
+  at 80 mm ±0.15 → ±0.16, at 150 mm ±0.25 → ±0.45.
+- `PLA`: 68e-6 → 101e-6 per K.
+- `fdm-service`: value unchanged, but its title said "industrial machine". The page gives ±0.5 %/0.5 mm for
+  **prototyping (desktop-class)** FDM and ±0.3 %/0.3 mm for industrial FDM, so the title now says prototyping.
+- `pcb-thickness`: value unchanged, title now states the ±0.1 mm rule below 1.0 mm.
+
+#### Disagreements, and what we chose
+
+- **Resin.** Formlabs' tech-spec page gives two current desktop tables. Form Studio 1 (MSLA): "1-30 mm features ±0.5%
+  average (lower limit: ±0.08 mm)", "31-80 mm features ±0.2% average (lower limit: ±0.08 mm)", "81-150 mm ±0.03% average
+  (lower limit: ±0.08 mm)". Form 4: "1-30 mm features: ±0.15% (lower limit: ±0.02 mm)", "31-80 mm features: ±0.2% (lower
+  limit: ±0.06 mm)", "81-150 mm features: ±0.3% (lower limit: ±0.15 mm)" (the same Form 4 table is in the Form 4 design
+  guide and, without the larger floors, in Formlabs' [tolerance guide](https://formlabs.com/blog/understanding-accuracy-precision-tolerance-in-3d-printing/)).
+  The range at 30 mm is therefore ±0.045…±0.15 mm. We take the wider value per band, so a cheaper MSLA print is not
+  under-estimated: Form Studio 1 up to 80 mm, Form 4 for 81–150 mm. Form Studio 1's 81–150 mm line gives ±0.08 mm at
+  150 mm, less than its own ±0.16 mm at 80 mm, so we treat it as a likely typo and do not use it. For comparison, Hubs
+  states "± 0.3% with a lower limit of ± 0.3 mm" for its prototyping SLA service. These are the makers' figures for their
+  own printers and resins; other makers' MSLA printers are not covered.
+- **PLA.** Only one PLA figure could be opened (Hubs, 101 ×10⁻⁶/°C). It is higher than our old 68, which came from search
+  summaries, not from a page. We use 101: it is the only opened value and it is on the safe side (growth is not
+  under-estimated). Caution: the same Hubs field is internally inconsistent for ABS (see below), so check your filament's
+  data sheet when the thermal term matters. In the Samantha example the PLA term is 0.02 mm.
+
+#### Still assumed, and why
+
+| id | What was opened on 2026-12-01 | Why it does not settle the value |
+|---|---|---|
+| `iso2768-m`, `iso2768-f` | [Hubs ISO 2768 guide](https://www.hubs.com/knowledge-base/cnc-machining-iso-based-tolerances-and-finishes/) (plastics to m, metals to f) and [Protolabs precision machining tolerances](https://www.protolabs.com/services/cnc-machining/precision-machining-tolerances/) (class f). Both list exactly our band values (m: ±0.1/0.1/0.2/0.3/0.5; f: ±0.05/0.05/0.1/0.15/0.2) | They are suppliers' reproductions of a paywalled standard, not ISO 2768-1. The values agree with ours; they would be a valid source for "Protolabs Network's default machining tolerance", not for the ISO class |
+| `it13`, `screw-major-6g` | nothing reachable states ISO 286 IT13 or ISO 965 6g limits | paywalled standards; no primary source on the allowed hosts |
+| `fdm-desktop`, `fdm-desktop-z` | Prusa help centre [PLA](https://help.prusa3d.com/article/pla_2062), [PETG](https://help.prusa3d.com/article/petg_2059), [ABS](https://help.prusa3d.com/article/abs_2058) guides and the [material table](https://help.prusa3d.com/filament-material-guide); searched the help-centre sitemap for an accuracy article; UltiMaker support (support.ultimaker.com is a login-gated JS app, no text) | No printer maker accuracy statement found. Prusa only says ABS shrinks "around 1-2%". Note: Hubs' prototyping (desktop-class) FDM is ±0.5 %/±0.5 mm, wider than our ±0.2–0.4 mm for a calibrated own printer. That is a bureau's guarantee across machines, not a calibrated single printer, so it does not replace the value. Measure a coupon |
+| `laser-acrylic`, `laser-sheet-thickness` | www.ponoko.com: material and tolerance pages are a JS app (no text); blog [acrylic guide](https://www.ponoko.com/blog/digital-manufacturing/laser-cutting/how-to-laser-cut-acrylic/) says to "design your part to our manufacturing tolerances" without numbers; blog [kerf post](https://www.ponoko.com/blog/ponoko/figuring-out-kerf-for-precision-parts/) (2011, a user's 40 W laser: 3 mm acrylic kerf 0.125 mm) | no outline or sheet-thickness tolerance stated on any readable page |
+| `header-position` | [Samtec TSW page](https://www.samtec.com/products/tsw) (pitch .100" / 2.54 mm, no tolerance); its drawings are on suddendocs.samtec.com, which is not reachable from here. [SparkFun straight header](https://www.sparkfun.com/break-away-headers-straight.html): no datasheet link | no tolerance stated on a reachable page |
+| `module-outline` | [M5Stack AtomS3-Lite docs](https://docs.m5stack.com/en/core/AtomS3-Lite): "Product Size 24.0 x 24.0 x 9.5mm" | confirms the nominal size used in the Samantha example, gives no tolerance |
+| `header-seat`, `hand-placement` | — | no published source exists; measure |
+| `PETG` | [Hubs prototyping PETG](https://www.hubs.com/3d-printing/plastic/petg/fdm-prototyping-petg/) and [PETG ESD](https://www.hubs.com/3d-printing/plastic/petg/fdm-prototyping-petg-esd/): no thermal expansion field; Prusa PETG guide: "very little thermal expansion", no number | no figure |
+| `ABS` | Hubs [prototyping ABS](https://www.hubs.com/3d-printing/plastic/abs/fdm-prototyping-abs/) "0.882", [Stratasys ABS-M30](https://www.hubs.com/3d-printing/plastic/abs/stratasys-abs-m30/) "8.82 - 8.46", [CNC ABS](https://www.hubs.com/cnc-machining/plastic/abs/abs/) "84.6 - 234", all labelled 10⁻⁶/°C | the three Hubs pages disagree by factors of 10 and 100, so the field is not reliable for ABS; the CNC range is bulk ABS and too wide to choose from |
+
+Not reached: www.ruthex.de, www.usb.org and the electronics hosts (Espressif, Raspberry Pi, Microchip, NXP, Arduino,
+SparkFun CDN) were not needed for any preset or coefficient and were not opened in this pass.
 
 #### Primary data that could be reached (2026-11-29, through GitHub)
 
@@ -251,9 +311,8 @@ These do not give tolerances, so no preset changed. They are recorded so the nex
 Not found in any reachable repository: pin-header tolerance datasheets, filament CLTE data sheets, printer
 accuracy statements, PCB fab tolerances.
 
-Thermal coefficients (`THERMAL_MATERIALS`, all assumptions): PLA 68 µm/m·K (the high end of the
-roughly 40–70 we saw in search summaries, so growth is not under-estimated), PETG 60, ABS 90, aluminium 23.
-Check against the technical data sheet of the filament or alloy you actually use.
+Thermal coefficients: see the table above. Check against the technical data sheet of the filament or alloy you
+actually use.
 
 ## 5. Verification
 
@@ -289,7 +348,7 @@ tolerances use that housing plan's own `toleranceMm: 0.3`. Run it with `npm run 
 | `board-in-pocket-printed-ledge` (proposed fix) | 0.50 | −0.30 … 1.30 | 0.03 … 0.97 | 0.11 % | warning |
 | `usb-notch-z` (bottom edge of the U-notch) | 1.90 | 0.45 … 3.35 | 1.29 … 2.51 | 0 % | ok |
 | `usb-notch-x` (side of the notch, board placed by hand ±1) | 2.30 | 0.75 … 3.85 | 0.75 … 3.85 | 0 % | ok |
-| `plate-clearance` (5 kg on the plate, warm-up +20 K) | 1.69 | −0.03 … 3.01 | 0.80 … 2.17 | 0 % | warning |
+| `plate-clearance` (5 kg on the plate, warm-up +20 K) | 1.68 | −0.04 … 3.01 | 0.80 … 2.17 | 0 % | warning |
 | `plate-to-strip` (plate vs front strip, y) | 1.50 | −0.20 … 3.20 | 0.62 … 2.38 | 0.02 % | warning |
 | `usb-plug-reach` | — | — | — | — | **skipped** (plug length and mating depth unknown) |
 
@@ -308,13 +367,19 @@ What it means, in plain words:
   be checked: no plug or receptacle dimension could be opened. That stack is reported as skipped, not as passed.
 - **Plate clearance under load: most builds fit, some will not.** With 5 kg on the plate (assumed load-cell
   deflection 0.1–0.5 mm), print warp of the plate corner (0–0.4 mm, assumed) and a warm room, the plate keeps
-  0.8–2.2 mm from the body in practically every build. Only the theoretical worst case touches (−0.03 mm).
-  Opening the designed 2 mm gap by 0.03 mm removes even that. Measure the real deflection with 5 kg before
+  0.8–2.2 mm from the body in practically every build. Only the theoretical worst case touches (−0.04 mm).
+  Opening the designed 2 mm gap by 0.04 mm removes even that. Measure the real deflection with 5 kg before
   changing anything.
 - **Plate to front strip: most builds fit, some will not.** The 1.5 mm gap is eaten by seven small errors in a
   chain: plate edge to its holes, screw play, load-cell holes, load-cell screw play, body boss, strip pins,
   strip edge. About 2 in 10,000 builds rub. The fix is to open the gap by 0.7 mm, or to locate the strip
   and the plate on the same part, so the chain is shorter.
+
+**Effect of the 2026-12-01 source pass:** the only preset or coefficient the example uses that changed is PLA
+(68e-6 → 101e-6 per K). `plate-clearance` moves from nominal 1.69 / worst case −0.03 to 1.68 / −0.04 mm, and the
+suggested gap change from 0.03 to 0.04 mm. Every severity, the summary (1 blocked, 3 warnings, 15 info) and every
+Monte Carlo count are unchanged. The `assumed-tolerance` note for `plate-clearance` now lists one assumed value
+(the load-cell height, ISO 2768-m) instead of three, because both thermal coefficients are now sourced.
 
 Values marked "assumption" in the JSON notes are guesses with stated ranges, not measurements: load-cell
 deflection, plate warp, tape thickness, plug shell size, hand-placement spread, and the USB receptacle height
@@ -333,8 +398,9 @@ on the module (derived from the seed's notch position).
   and the "6-sigma with mean shift" method (e.g. MITCalc's) is not implemented.
 - **No part deformation.** Deflection under load and thermal growth must be given as contributors. The
   library does not compute stiffness, creep or warp.
-- **Preset values are unverified assumptions** (see §4), and the textbook examples were checked through
-  open-source restatements, not the books (see §5).
+- **Most preset values are still assumptions** (14 of 20, see §4). The sourced ones are a fab's, print service's
+  or printer maker's statement of its own process, not a guarantee for yours. The textbook examples were checked
+  through open-source restatements, not the books (see §5).
 - **Not checked because the data could not be opened:** USB Type-C plug and receptacle mating dimensions, the
   USB-C position on the ATOMS3 Lite (its outer size is confirmed from M5Stack's CAD), and the 5 kg load-cell deflection.
 

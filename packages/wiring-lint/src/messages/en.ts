@@ -82,7 +82,7 @@ export const en = {
     "skip:noTolerance": t((p) => `${p.ref}: whether its pins survive the pull-up voltage is unknown.`),
   },
   "i2c-pullup-value": {
-    tooLow: t((p) => `The pull-ups on ${p.net} add up to only ${p.ohms} (${p.n} in parallel). Below 1 kΩ the chips may not be able to pull the line low.`, () => "Remove some pull-ups (often a solder jumper on the module) so the total is 2–10 kΩ."),
+    tooLow: t((p) => `The pull-ups on ${p.net} add up to only ${p.ohms} (${p.n} in parallel). The minimum here is about ${p.min}: below it the chips cannot pull the line low enough.`, () => "Remove some pull-ups (often a solder jumper on the module) so the total is between that minimum and 10 kΩ."),
     tooHigh: t((p) => `The pull-up on ${p.net} is ${p.ohms}. Above 10 kΩ the line rises too slowly and data can get garbled.`, () => "Use 2–5 kΩ."),
     "skip:noOhms": t((p) => `${p.net}: pull-up value unknown for ${p.refs}.`),
   },
@@ -140,6 +140,7 @@ export const en = {
   },
   "gpio-overcurrent": {
     over: t((p) => `${p.pin} has to deliver ${p.ma}, more than its limit of ${p.limit}. The pin (or the chip) can be damaged.`, () => "Use a transistor or driver module for the load, or raise the resistor value."),
+    total: t((p) => `All pins of ${p.ref} together have to deliver ${p.ma}, more than the chip's total of ${p.limit}. The chip can be damaged even though each pin is within its own limit.`, () => "Drive the larger loads through transistors or a driver module, or give them their own supply."),
     "skip:noLimit": t((p) => `${p.pin}: pin current limit unknown.`),
     "skip:unknownLoad": t((p) => `${p.pin}: current of ${p.refs} unknown.`),
   },

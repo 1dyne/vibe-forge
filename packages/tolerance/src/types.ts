@@ -29,7 +29,16 @@ export type CheckResult = {
   findings: Finding[];
   summary: { blocked: number; warning: number; info: number };
   /** Rules that could not run because the input lacked the data. */
-  skipped: Array<{ ruleId: string; why: string }>;
+  skipped: Array<{
+    ruleId: string;
+    why: string;
+    /**
+     * Which input values are missing or unusable, as dotted paths a caller can ask the person for:
+     * "stacks", "<stackId>.contributors", "<stackId>.requirement", "<stackId>.uncertaintyMm",
+     * "<stackId>.<contributorId>.<field>" with field = nominal | tolerance | direction | sensitivity | distribution | thermal | id.
+     */
+    needs?: string[];
+  }>;
 };
 
 export type CheckOptions = { locale?: "ko" | "en"; disable?: string[] };

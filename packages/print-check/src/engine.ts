@@ -1,7 +1,7 @@
 import { en } from "./messages/en.js";
 import type { Msg } from "./messages/format.js";
 import { ko, type Messages } from "./messages/ko.js";
-import { DEFAULT_DIM_ERROR_MM, materialKey, type MaterialKey } from "./thresholds.js";
+import { DEFAULT_DIM_ERROR_MM, materialKey, resinErrorForSize, type MaterialKey } from "./thresholds.js";
 import type { CheckOptions, CheckResult, Feature, Finding, PrintInput, PrintPart, PrintRuleInfo, ProcessSpec, Severity, SkipEntry } from "./types.js";
 
 /** Why a rule was skipped, beyond "these input fields are missing" */
@@ -120,10 +120,14 @@ export function statedError(ctx: BaseCtx, ...sources: ErrSource[]): number | und
   return undefined;
 }
 
-/** Stated error, else the per-process default (an assumption — callers must say so in the evidence) */
-export function errorOrDefault(ctx: BaseCtx, ...sources: ErrSource[]): { tol: number; assumed: boolean } {
+/**
+ * Stated error, else the per-process default from the guides (Prusa ±0.2 mm FDM; Formlabs size-banded for resin).
+ * `assumed` = the input did not state it, so callers must say so in the evidence. `sizeMm` picks the resin band.
+ */
+export function errorOrDefault(ctx: BaseCtx, sizeMm: number | undefined, ...sources: ErrSource[]): { tol: number; assumed: boolean } {
   const s = statedError(ctx, ...sources);
-  return s === undefined ? { tol: DEFAULT_DIM_ERROR_MM[ctx.process.kind], assumed: true } : { tol: s, assumed: false };
+  if (s !== undefined) return { tol: s, assumed: false };
+  return { tol: ctx.process.kind === "resin" ? resinErrorForSize(sizeMm) : DEFAULT_DIM_ERROR_MM.fdm, assumed: true };
 }
 
 export function isFdm(ctx: BaseCtx): boolean {

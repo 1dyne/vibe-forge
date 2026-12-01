@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "tolerance-stack 0.1.0 — vendored from github.com/1dyne/tolerance-stack@6bd78d1 (see SOURCE.json). Do not edit by hand.",
+  "description": "tolerance-stack 0.1.0 — vendored from github.com/1dyne/tolerance-stack@797bb2b (see SOURCE.json). Do not edit by hand.",
   "exports": "./src/index.ts",
   "sideEffects": false
 }

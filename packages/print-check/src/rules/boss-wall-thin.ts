@@ -10,7 +10,7 @@ export const info: PrintRuleInfo = {
   level: "parametric",
   maxSeverity: "warning",
   threshold: `FDM: warning when (outer − hole) / 2 < ${BOSS_WALL_LINES}× nozzle. Any: warning when height / outer diameter > ${BOSS_SLENDER_RATIO}`,
-  verifyAgainst: "Prusa Knowledge Base 'Modeling with 3D printing in mind' (help.prusa3d.com), Protolabs/Hubs FDM design rules (hubs.com knowledge base)"
+  verifyAgainst: "Opened Hubs enclosure guide (2026-12-01): '1 hole diameter' of wall applies to threaded fasteners (used in screw-self-tap); it gives nothing for pin bosses or standoff slenderness"
 };
 
 export const rule: Rule<Ctx> = {

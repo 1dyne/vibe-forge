@@ -24,9 +24,9 @@ The exact repository and commit of each copy is in `packages/<dir>/SOURCE.json` 
 
 | package | upstream | commit | used for |
 |---|---|---|---|
-| `packages/wiring-lint` | https://github.com/1dyne/module-wiring-lint (`module-wiring-lint` 0.1.0) | `116d3dd` | wiring checks on `submit_circuit` (`apps/web/lib/checkers/wiring.ts`) |
-| `packages/print-check` | https://github.com/1dyne/print-rule-check (`print-rule-check` 0.2.0) | `8abf607` | 3D-print design rules on the housing plan and generated STL (`apps/web/lib/checkers/print.ts`) |
-| `packages/tolerance` | https://github.com/1dyne/tolerance-stack (`tolerance-stack` 0.1.0) | `6bd78d1` | tolerance stack-ups for fits (`apps/web/lib/checkers/tolerance.ts`) |
+| `packages/wiring-lint` | https://github.com/1dyne/module-wiring-lint (`module-wiring-lint` 0.1.0) | `2f3f36e` | wiring checks on `submit_circuit` (`apps/web/lib/checkers/wiring.ts`) |
+| `packages/print-check` | https://github.com/1dyne/print-rule-check (`print-rule-check` 0.3.0) | `ca65684` | 3D-print design rules on the housing plan and generated STL (`apps/web/lib/checkers/print.ts`) |
+| `packages/tolerance` | https://github.com/1dyne/tolerance-stack (`tolerance-stack` 0.1.0) | `797bb2b` | tolerance stack-ups for fits (`apps/web/lib/checkers/tolerance.ts`) |
 
 Each upstream README credits what it studied: module-wiring-lint took rule ideas (no code) from
 [aklofas/kicad-happy](https://github.com/aklofas/kicad-happy) (MIT, © 2025 Andrew Klofas). print-rule-check's

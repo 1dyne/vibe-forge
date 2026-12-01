@@ -5,7 +5,18 @@ import type { Contributor, Distribution, ResolvedContributor, Stack } from "./ty
 import { DEFAULT_DISTRIBUTION } from "./methods/distribution.js";
 import { findPreset, presetTolerance, THERMAL_MATERIALS } from "./presets.js";
 
-export type Resolved = { ok: true; contributors: ResolvedContributor[] } | { ok: false; why: string };
+export type Resolved = { ok: true; contributors: ResolvedContributor[] } | { ok: false; why: string; needs: string[] };
+
+/** Which field of a contributor a resolveContributor() error is about. */
+function fieldOf(why: string): string {
+  if (/nominal/.test(why)) return "nominal";
+  if (/tolerance|preset|band/.test(why)) return "tolerance";
+  if (/direction/.test(why)) return "direction";
+  if (/sensitivity/.test(why)) return "sensitivity";
+  if (/cpk|distribution/.test(why)) return "distribution";
+  if (/thermal|alphaPerK|deltaT/.test(why)) return "thermal";
+  return "id";
+}
 
 const finite = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 
@@ -67,23 +78,23 @@ export function resolveContributor(c: Contributor): ResolvedContributor | string
 }
 
 export function resolveStack(s: Stack): Resolved {
-  if (!s || typeof s.id !== "string" || !s.id) return { ok: false, why: "a stack has no id" };
-  if (!Array.isArray(s.contributors) || s.contributors.length === 0) return { ok: false, why: `stack "${s.id}": no contributors` };
+  if (!s || typeof s.id !== "string" || !s.id) return { ok: false, why: "a stack has no id", needs: ["stacks"] };
+  if (!Array.isArray(s.contributors) || s.contributors.length === 0) return { ok: false, why: `stack "${s.id}": no contributors`, needs: [`${s.id}.contributors`] };
   const seen = new Set<string>();
   const out: ResolvedContributor[] = [];
   for (const c of s.contributors) {
     const r = resolveContributor(c);
-    if (typeof r === "string") return { ok: false, why: `stack "${s.id}": ${r}` };
-    if (seen.has(r.id)) return { ok: false, why: `stack "${s.id}": contributor id "${r.id}" is used twice` };
+    if (typeof r === "string") return { ok: false, why: `stack "${s.id}": ${r}`, needs: [`${s.id}.${c && typeof c.id === "string" && c.id ? c.id : "contributors"}.${fieldOf(r)}`] };
+    if (seen.has(r.id)) return { ok: false, why: `stack "${s.id}": contributor id "${r.id}" is used twice`, needs: [`${s.id}.${r.id}.id`] };
     seen.add(r.id);
     out.push(r);
   }
   const q = s.requirement;
   if (q) {
-    if (q.min != null && !finite(q.min)) return { ok: false, why: `stack "${s.id}": requirement.min is not a number` };
-    if (q.max != null && !finite(q.max)) return { ok: false, why: `stack "${s.id}": requirement.max is not a number` };
-    if (q.min != null && q.max != null && q.min > q.max) return { ok: false, why: `stack "${s.id}": requirement.min is above requirement.max` };
+    if (q.min != null && !finite(q.min)) return { ok: false, why: `stack "${s.id}": requirement.min is not a number`, needs: [`${s.id}.requirement`] };
+    if (q.max != null && !finite(q.max)) return { ok: false, why: `stack "${s.id}": requirement.max is not a number`, needs: [`${s.id}.requirement`] };
+    if (q.min != null && q.max != null && q.min > q.max) return { ok: false, why: `stack "${s.id}": requirement.min is above requirement.max`, needs: [`${s.id}.requirement`] };
   }
-  if (s.uncertaintyMm != null && (!finite(s.uncertaintyMm) || s.uncertaintyMm < 0)) return { ok: false, why: `stack "${s.id}": uncertaintyMm must be ≥ 0` };
+  if (s.uncertaintyMm != null && (!finite(s.uncertaintyMm) || s.uncertaintyMm < 0)) return { ok: false, why: `stack "${s.id}": uncertaintyMm must be ≥ 0`, needs: [`${s.id}.uncertaintyMm`] };
   return { ok: true, contributors: out };
 }

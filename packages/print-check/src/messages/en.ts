@@ -6,7 +6,7 @@ import type { Feature } from "../types.js";
 
 type Ref = { ref: string };
 const C = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const err = (tol: number, assumed: boolean) => `±${n(tol)} mm${assumed ? " (assumed, none was given)" : ""}`;
+const err = (tol: number, assumed: boolean) => `±${n(tol)} mm${assumed ? " (typical value from the guides, none was given)" : ""}`;
 
 const FEATURE_WORD: Record<Feature["type"], string> = {
   wall: "wall", hole: "hole", boss: "boss", pin: "pin", overhang: "overhang", bridge: "bridge", text: "text",
@@ -72,7 +72,9 @@ export const en: Messages = {
     part: (name: string) => name,
     feature: (part: string, type: Feature["type"], name?: string) => `${part} ${name ?? FEATURE_WORD[type]}`,
     fit: (hole: string, shaft: string) => `${shaft} in ${hole}`,
-    process: "printer settings"
+    process: "printer settings",
+    perimeters: (k: number, nozzle: number) => `${k} perimeter${k > 1 ? "s" : ""} at a ${n(nozzle)} mm nozzle`,
+    resin: "resin"
   },
   skip: (subjects: string[], needs: string[]): string => `Tell me ${needs.join(", ")} to check this (for: ${subjects.join(", ")}).`,
   notClosed: (subjects: string[]): string => `The mesh is not closed, so its volume cannot be measured. Repair the mesh first (for: ${subjects.join(", ")}).`,
@@ -96,6 +98,11 @@ export const en: Messages = {
       message: p.blocked ? `${C(p.ref)} is too thin for the printer to draw at all; it will be missing.` : `${C(p.ref)} is thin, so it will be weak and may show gaps.`,
       evidence: `thickness ${n(p.t)} mm < ${n(p.min)} mm (${p.basis})`,
       fix: `Make it at least ${n(p.min)} mm thick.`
+    }),
+    enclosure: (p: Ref & { t: number; min: number }): Msg => ({
+      message: `${C(p.ref)} prints, but is thin for an enclosure wall; it can crack if dropped or pressed.`,
+      evidence: `thickness ${n(p.t)} mm < recommended enclosure wall ${n(p.min)} mm`,
+      fix: `If it must be sturdy, make it at least ${n(p.min)} mm or add ribs inside.`
     })
   },
   "wall-slender": {

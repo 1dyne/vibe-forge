@@ -10,7 +10,7 @@ export const info: PrintRuleInfo = {
   level: "parametric",
   maxSeverity: "warning",
   threshold: "slip or slot fit whose retention is none or friction: warning (a clearance fit has no reliable friction)",
-  verifyAgainst: "Prusa Knowledge Base / Protolabs-Hubs guidance on joining printed parts"
+  verifyAgainst: "Opened Hubs enclosure and snap-fit guides (2026-12-01): they recommend lugs, lips, snap-fits and glue for joining but give no rule about clearance fits without retention; the rule rests on the Samantha observation"
 };
 
 export const rule: Rule<Ctx> = {

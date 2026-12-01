@@ -3,7 +3,7 @@
 // 들여온 소스는 손으로 고치지 않는다. 고칠 것이 있으면 원래 저장소에 알리고, 고쳐진 커밋을 다시 가져온다.
 //
 //   node scripts/sync-checkers.mjs                       # packages/checkers.json에 적힌 커밋을 다시 가져온다
-//   node scripts/sync-checkers.mjs wiring-lint <commit>  # 한 검사기를 다른 커밋(또는 브랜치)으로 바꾼다
+//   node scripts/sync-checkers.mjs wiring-lint <commit>  # 한 검사기를 다른 커밋(짧은 id도 됨) 또는 브랜치로 바꾼다
 //   node scripts/sync-checkers.mjs <dir> <commit> <owner/repo>   # 새 검사기를 들인다
 //
 // git 의존성(npm install github:…)은 Docker 빌드에서 깨지기 쉬워 쓰지 않는다. 소스를 복사하고 출처를 적는다.
@@ -33,8 +33,14 @@ for (const dir of targets) {
   try {
     git(["init", "-q"], tmp);
     git(["remote", "add", "origin", `https://github.com/${repo}.git`], tmp);
-    git(["fetch", "-q", "--depth", "1", "origin", ref], tmp);
-    git(["checkout", "-q", "FETCH_HEAD"], tmp);
+    if (/^[0-9a-f]{7,39}$/i.test(ref)) {
+      // 짧은 커밋 id는 서버에서 바로 받을 수 없다: 브랜치들을 받아 와서 그 안에서 찾는다
+      git(["fetch", "-q", "--depth", "200", "origin", "+refs/heads/*:refs/remotes/origin/*"], tmp);
+      git(["checkout", "-q", git(["rev-parse", "--verify", `${ref}^{commit}`], tmp)], tmp);
+    } else {
+      git(["fetch", "-q", "--depth", "1", "origin", ref], tmp);
+      git(["checkout", "-q", "FETCH_HEAD"], tmp);
+    }
     const commit = git(["rev-parse", "HEAD"], tmp);
     const upstream = JSON.parse(readFileSync(path.join(tmp, "package.json"), "utf8"));
     const dest = path.join(root, "packages", dir);

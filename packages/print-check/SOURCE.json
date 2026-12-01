@@ -1,9 +1,9 @@
 {
   "repo": "https://github.com/1dyne/print-rule-check",
-  "ref": "v0",
-  "commit": "8abf6073f8691dbaef813a133ba31e184b0bc6e6",
+  "ref": "ca656846c49a60f466aca3a31b8724085f95d952",
+  "commit": "ca656846c49a60f466aca3a31b8724085f95d952",
   "upstreamName": "print-rule-check",
-  "upstreamVersion": "0.2.0",
+  "upstreamVersion": "0.3.0",
   "license": "MIT",
   "copied": [
     "src",
@@ -12,5 +12,5 @@
     "CONTRACT.md",
     "THIRD_PARTY_NOTICES.md"
   ],
-  "syncedAt": "2026-11-29"
+  "syncedAt": "2026-12-01"
 }

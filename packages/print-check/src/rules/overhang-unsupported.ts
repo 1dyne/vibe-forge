@@ -1,16 +1,17 @@
 import { featuresOf, missing, type Ctx, type Rule } from "../engine.js";
 import { CEILING_DEG, FDM_OVERHANG_DEG, RESIN_OVERHANG_DEG } from "../thresholds.js";
 import type { PrintRuleInfo } from "../types.js";
+import { SRC } from "../sources.js";
 
 export const info: PrintRuleInfo = {
   id: "overhang-unsupported",
   title: "Overhang steeper than the process can print unsupported",
-  source: "FDM limit: Ultimaker Cura resources/definitions/fdmprinter.def.json at commit 1a221ec29a86960d16a412940becc1f63534c41f (github.com/Ultimaker/Cura) — support_angle default_value 50 ('the minimum angle of overhangs for which support is added'). Resin limit and other numbers: assumption",
+  source: `FDM: ${SRC.hubsFdm} — "an overhang can usually be printed up to 45° without compromising quality"; ${SRC.prusa} — "between 45 and 60 degrees, depending on your nozzle diameter and settings" (0.4 mm nozzle); ${SRC.cura} — support_angle default 50°. Range 45–60°, 45° chosen. Resin: ${SRC.formlabs} — "Minimum unsupported overhang angle: 10° from level" (= 80° from vertical). The 'blocked at ≥ 85°' ceiling split: assumption`,
   assumption: true,
   level: "parametric",
   maxSeverity: "blocked",
   threshold: `limit ${FDM_OVERHANG_DEG}° from vertical (FDM) / ${RESIN_OVERHANG_DEG}° (resin). Supports not allowed: warning above the limit, blocked at ≥ ${CEILING_DEG}° (flat ceiling). Supports allowed but not planned: info`,
-  verifyAgainst: "Prusa Knowledge Base 'Modeling with 3D printing in mind' (help.prusa3d.com), Protolabs/Hubs FDM design rules (hubs.com knowledge base); Formlabs design guide (formlabs.com/blog/design-guide-3d-printing), Hubs SLA design rules"
+  verifyAgainst: "Only the blocked/warning split at 85° is ours: the guides say supports are needed above the limit and that flat horizontal overhangs do not form (Formlabs, beyond 5 mm), but do not name an angle at which a design is unbuildable"
 };
 
 export const rule: Rule<Ctx> = {
