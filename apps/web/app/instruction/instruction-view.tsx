@@ -199,7 +199,10 @@ function Sheet({ project, state, busy, setBusy, reload }: { project: LocalProjec
       <p className="ins-eyebrow">내 조립 설명서</p>
       <h1>{project.name}</h1>
       {project.build?.blueprint.title && project.build.blueprint.title !== project.name && <p className="ins-muted">{project.build.blueprint.title}</p>}
-      <p className="ins-honest"><b>아직 실물로 확인되지 않은 설계예요.</b> 부품 값과 치수는 사기 전에 한 번 더 확인해요. 따라 만들며 다른 점이 보이면 대장간에서 문제로 적어 주세요.</p>
+      {/* 급 안내의 서버 판정(scope.territory)과 같은 말을 한다: 달그락이 실물로 만들어 본 기준 설계를 따른 것인지 */}
+      {project.scope?.territory?.verified
+        ? <p className="ins-honest"><b>달그락이 실물로 만들어 본 설계를 따른 조립 설명서예요.</b> 그래도 내 부품의 값과 치수는 사기 전에 한 번 더 확인해요. 따라 만들며 다른 점이 보이면 대장간에서 문제로 적어 주세요.</p>
+        : <p className="ins-honest"><b>아직 실물로 확인되지 않은 설계예요.</b> 부품 값과 치수는 사기 전에 한 번 더 확인해요. 따라 만들며 다른 점이 보이면 대장간에서 문제로 적어 주세요.</p>}
       {!state.complete && <p className="ins-partial"><b>여기까지 만들었어요.</b> 아직 안 된 조각: {state.pieces.filter((x) => !x.done).map((x) => x.label).join(" · ")}. 대장간에서 “이어서 해 주세요”라고 보내면 이어서 만들어요.</p>}
     </header>
 
