@@ -11,7 +11,9 @@ export const FUNNEL_STEPS = [
   { name: "onboard_done", label: "온보딩 끝", hint: "온보딩 마지막 화면(이런 식으로 만들어져요)까지 온 세션" },
   { name: "join_view", label: "가입 화면", hint: "가입 화면을 연 세션" },
   { name: "signup_done", label: "가입", hint: "가입을 마치고 처음 들어온 세션" },
-  { name: "first_project", label: "첫 프로젝트", hint: "온보딩 아이디어가 첫 프로젝트로 만들어진 세션" }
+  { name: "first_project", label: "첫 프로젝트", hint: "온보딩 아이디어가 첫 프로젝트로 만들어진 세션" },
+  { name: "instruction_view", label: "조립 설명서 봄", hint: "내 조립 설명서(3D·조립·부품 목록)가 보인 세션" },
+  { name: "instruction_build", label: "이대로 만들게요", hint: "조립 설명서에서 '이대로 만들게요'를 누른 세션" }
 ] as const;
 export const INAPP_STEPS = [
   { name: "join_inapp", label: "앱 안 브라우저로 가입 화면을 연 세션" },

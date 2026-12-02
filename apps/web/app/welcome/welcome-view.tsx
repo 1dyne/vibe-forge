@@ -39,17 +39,18 @@ export default function WelcomeView() {
       try { localStorage.removeItem(SEED_KEY); } catch { /* 다음에 지워진다 */ }
       if (body.created) track("first_project", { entry, kind: String(body.kind ?? "") });
       // 이벤트가 나갈 틈을 조금 준 뒤 그 프로젝트로 간다. 뒤로 가기로 이 화면에 다시 오지 않게 replace.
-      setTimeout(() => window.location.replace(`/?p=${encodeURIComponent(body.projectId)}`), 900);
+      // 가입 직후에는 대장간 전체 화면이 아니라 가벼운 "내 조립 설명서"로 간다(설계가 아직이면 거기서 기다린다).
+      setTimeout(() => window.location.replace(`/instruction?p=${encodeURIComponent(body.projectId)}`), 900);
     } catch { setState("failed"); }
   })(); }, []);
 
-  const startUrl = claimed ? `/?p=${claimed.projectId}` : "/";
+  const startUrl = claimed ? `/instruction?p=${claimed.projectId}` : "/";
   const startLabel = claimed ? "내 아이디어로 시작하기" : "달그락 대장간으로 가기";
   if (state === "checking" || state === "done") return <main className="intro">
     <section className="hero" aria-live="polite">
       <img src="/characters/thinking_1.png" alt="" width={120} height={120} />
-      <h1 style={{ fontSize: "clamp(26px,5vw,40px)" }}>{state === "done" && claimed ? <>“{claimed.name}”<br />첫 프로젝트로 들어가요</> : "잠깐만요"}</h1>
-      <p>{state === "done" ? "달그락들이 여기서부터 회로를 그려요." : "가입을 확인하고 있어요."}</p>
+      <h1 style={{ fontSize: "clamp(26px,5vw,40px)" }}>{state === "done" && claimed ? <>“{claimed.name}”<br />조립 설명서를 만들러 가요</> : "잠깐만요"}</h1>
+      <p>{state === "done" ? "달그락들이 완성품 모습, 조립 순서, 부품 목록을 만들어요." : "가입을 확인하고 있어요."}</p>
       {state === "done" && claimed && <a className="btn-main" href={startUrl}>바로 가기</a>}
     </section>
   </main>;
