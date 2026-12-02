@@ -40,3 +40,6 @@
 .instruction>.ins-head,.instruction>.ins-choose{max-width:1180px}
 @media(min-width:960px){.ins-grid{grid-template-columns:1fr 1fr}.ins-card .mockup-view .product-notes{display:none}}
 .ins-card .mockup-view .zoom-slider{display:none}
+.ins-partial{margin:10px 0 0;padding:10px 14px;border:2px solid #b0514b;border-radius:12px;background:#fce6e2;font-size:14px}
+.ins-assume{margin:10px 0 0;font-size:13.5px;border:1.5px dashed #9a9184;border-radius:12px;padding:8px 12px;background:#fff}.ins-assume ul{margin:6px 0 0;padding-left:18px}
+.ins-wait .ins-btn{min-width:min(100%,340px)}

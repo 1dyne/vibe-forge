@@ -7,33 +7,33 @@ import { designChecks, SEV_PLAIN } from "../../lib/checkers";
 import { MockupView } from "../artifact-views";
 import GuideBench from "../bench/guide-bench";
 import { currentEntry, track } from "../find/track";
+import { INSTRUCTION_TEXT } from "../instruction-card";
+import { instructionState, type InstructionState } from "../../lib/web-ai/instruction";
 
 // "내 조립 설명서"(Instruction): 가입 직후 받는 한 장.
 // 대장간 전체 화면 대신 (1) 3D 완성품 (2) 조립 미리보기 (3) 부품 목록과 어림 비용 (4) 두 갈래 버튼만 보여 준다.
 // 보는 것은 승인 전에도 열어 준다. "이대로 만들게요"는 회로·3D 승인과 대장간 입장을 한 번에 하는 사람의 명시적 선택이다.
 // 설계(첫 설계)는 웹 안의 AI가 가입 직후 만든다(P1). 아직이면 기다림 화면을 보여 주고 몇 초마다 다시 읽는다.
 
-type Step = { label: string; done: boolean };
 const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
+type AiPath = "helper" | "server" | "own" | null;
+type AiStatus = { path: AiPath; webAi: { balanceUsd: number; balanceKrw: number; mock: boolean } | null };
+const STARTED_KEY = (id: string) => `dalgrak_instruction_started:${id}`;
+const RUN_LIMIT_MS = 15 * 60_000;
 
-/** 설계가 어디까지 왔는지: 기다림 화면의 단계 */
-function readiness(p: LocalProject): Step[] {
-  return [
-    { label: "아이디어를 정리해요", done: true },
-    { label: "완성품 모양을 정해요", done: !!p.productForm },
-    { label: "보드와 부품을 골라요", done: !!p.buildPlan },
-    { label: "회로를 그리고 검사해요", done: !!p.build },
-    { label: "따라 할 조립 순서를 만들어요", done: !!p.assembly?.steps.length }
-  ];
-}
-/** 한 장을 보여 줄 수 있을 만큼 왔는지 (3D와 부품 목록이 있으면 보여 주고, 조립 순서는 나중에 채워진다) */
-const viewable = (p: LocalProject) => !!(p.build || p.productForm) && !!(p.buildPlan || p.build);
+/** 한 장을 보여 줄 수 있을 만큼 왔는지 (3D를 그릴 회로가 있으면 보여 주고, 빠진 조각은 "아직"으로 보인다) */
+const viewable = (p: LocalProject) => !!p.build && !!(p.buildPlan || p.productForm);
+/** 아직 아무것도 없다: 시작 카드를 보여 준다 */
+const untouched = (p: LocalProject) => !p.productForm && !p.build && !p.buildPlan;
 
-/** "이대로 만들게요"를 막는 이유: 회로의 꼭 고칠 것, 설계 검사의 막힘, 확인 안 한 안전 위험 */
-function blockers(p: LocalProject): string[] {
-  const out: string[] = [];
-  if (!p.build) out.push("회로가 아직 없어요. 달그락들이 회로를 그리면 고를 수 있어요.");
-  for (const c of (p.build?.checks ?? []).filter((c) => c.severity === "blocked")) out.push(`회로: ${c.message}`);
+/** "이대로 만들게요"를 막는 이유: P1의 instructionState(빠진 조각·회로의 꼭 고칠 것·끝내 저장 안 된 조각) + 설계 검사의 막힘 + 확인 안 한 안전 위험 */
+function blockers(p: LocalProject, state: InstructionState): string[] {
+  const out: string[] = [...state.blockers];
+  const missing = state.pieces.filter((x) => !x.done).map((x) => x.label);
+  if (missing.length) out.push(`아직 안 된 조각: ${missing.join(" · ")}`);
+  // 서버가 끝날 때 남긴 "막힌 것"(도구가 끝내 거절된 이유)은 liveStatus에만 있다
+  const told = p.liveStatus?.thinking?.split("\n").find((l) => l.startsWith("막힌 것: "));
+  if (told) for (const x of told.slice("막힌 것: ".length).split(" / ")) out.push(x);
   const dc = designChecks(p);
   for (const r of [dc.wiring, dc.print, dc.tolerance]) for (const f of r?.findings ?? []) if (f.severity === "blocked") out.push(f.text ?? f.message);
   for (const s of (p.safety?.items ?? []).filter((i) => i.status === "risk" && !i.ackAt)) out.push(`안전: ${s.text} (대장간의 '안전'에서 확인해 주세요)`);
@@ -42,8 +42,11 @@ function blockers(p: LocalProject): string[] {
 
 export default function InstructionView({ projectId }: { projectId: string | null }) {
   const [project, setProject] = useState<LocalProject | null>(null);
+  const [ai, setAi] = useState<AiStatus | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
+  const [startError, setStartError] = useState("");
+  const [startedAt, setStartedAt] = useState<number | null>(null);
   const load = useCallback(async () => {
     if (!projectId) { setError("어느 프로젝트의 조립 설명서인지 모르겠어요."); return; }
     try {
@@ -56,38 +59,91 @@ export default function InstructionView({ projectId }: { projectId: string | nul
     } catch { setError("불러오지 못했어요. 잠시 뒤 다시 열어 주세요."); }
   }, [projectId]);
   useEffect(() => { void load(); }, [load]);
-  // 설계가 아직이면 몇 초마다 다시 읽는다
-  const ready = project ? viewable(project) && !!project.assembly?.steps.length : false;
-  useEffect(() => { if (!project || ready) return; const t = setInterval(() => void load(), 4000); return () => clearInterval(t); }, [project, ready, load]);
-  useEffect(() => { if (project && viewable(project)) track("instruction_view", { entry: currentEntry("main"), assembly: !!project.assembly?.steps.length }); }, [project?.id, project && viewable(project)]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 누가 만드나(연결 앱 · 웹 안의 AI · 내 AI를 연결해야 함)와 잔액
+  useEffect(() => { fetch("/api/helper/status", { cache: "no-store" }).then((r) => r.json()).then((b) => setAi({ path: b.path ?? null, webAi: b.webAi ?? null })).catch(() => setAi({ path: null, webAi: null })); }, []);
+  // 이 브라우저에서 시작을 눌렀는지(새로 고쳐도 기다림 화면을 이어 보여 주려고)
+  useEffect(() => { if (!projectId) return; try { const v = Number(localStorage.getItem(STARTED_KEY(projectId))); if (v && Date.now() - v < RUN_LIMIT_MS) setStartedAt(v); } catch { /* 없어도 된다 */ } }, [projectId]);
+
+  const state = project ? instructionState(project) : null;
+  // 끝났다: 서버가 끝나며 진행 표시를 시작 뒤에 새로 적었거나, 다섯 조각이 다 찼다
+  // (만드는 도중의 진행 알림도 liveStatus를 고치므로, 아직 "doing"인 줄이 있으면 끝난 것이 아니다)
+  const live = project?.liveStatus;
+  const finished = !!project && !!state && (state.complete || (!!startedAt && !!live && Date.parse(live.updatedAt) >= startedAt - 1000 && !live.plan.some((x) => x.status === "doing")));
+  const running = !!startedAt && !finished && Date.now() - startedAt < RUN_LIMIT_MS;
+  useEffect(() => { if (!project || (!running && !(startedAt && !finished))) return; const t = setInterval(() => void load(), 4000); return () => clearInterval(t); }, [project, running, startedAt, finished, load]);
+  useEffect(() => { if (project && viewable(project) && !running) track("instruction_view", { entry: currentEntry("main"), complete: !!state?.complete }); }, [project?.id, project && viewable(project), running]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 시작: 대장간의 "내 조립 설명서 받기" 카드와 같은 요청(instruction:true). 사람이 눌러야만 시작한다(저절로 돈을 쓰지 않는다).
+  async function start() {
+    if (!project || busy) return;
+    setBusy("시작하는 중이에요"); setStartError("");
+    try {
+      const r = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project.id, text: INSTRUCTION_TEXT, channel: "main", instruction: true }) });
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok) { setStartError(b.error ?? "시작하지 못했어요. 잠시 뒤 다시 눌러 주세요."); return; }
+      const now = Date.now(); setStartedAt(now);
+      try { localStorage.setItem(STARTED_KEY(project.id), String(now)); } catch { /* 없어도 된다 */ }
+      track("instruction_start", { entry: currentEntry("main"), path: String(ai?.path ?? "") });
+      void load();
+    } catch { setStartError("시작하지 못했어요. 연결을 확인하고 다시 눌러 주세요."); }
+    finally { setBusy(""); }
+  }
 
   if (error) return <main className="instruction"><section className="ins-wait"><h1>내 조립 설명서</h1><p>{error}</p><a className="ins-btn" href="/">대장간으로 가기</a></section></main>;
-  if (!project) return <main className="instruction"><section className="ins-wait"><img src="/characters/thinking_1.png" alt="" width={96} height={96} /><p>불러오는 중이에요…</p></section></main>;
-  if (!viewable(project)) return <Waiting project={project} />;
-  return <Sheet project={project} busy={busy} setBusy={setBusy} reload={load} />;
+  if (!project || !state) return <main className="instruction"><section className="ins-wait"><img src="/characters/thinking_1.png" alt="" width={96} height={96} /><p>불러오는 중이에요…</p></section></main>;
+  if (running || (!viewable(project) && startedAt && !finished)) return <Waiting project={project} state={state} />;
+  if (untouched(project)) return <Start project={project} ai={ai} busy={busy} error={startError} onStart={() => void start()} />;
+  if (!viewable(project)) return <Partial project={project} state={state} />;
+  return <Sheet project={project} state={state} busy={busy} setBusy={setBusy} reload={load} />;
 }
 
-/** 설계가 만들어지는 동안: 무엇을 하는 중인지 단계로 */
-function Waiting({ project }: { project: LocalProject }) {
-  const steps = readiness(project);
-  const live = project.liveStatus;
-  const current = steps.findIndex((s) => !s.done);
+/** 아직 시작 전: 대장간의 카드와 같은 이름("내 조립 설명서 받기")으로, 누가 만들고 얼마가 드는지 먼저 말한다 */
+function Start({ project, ai, busy, error, onStart }: { project: LocalProject; ai: AiStatus | null; busy: string; error: string; onStart: () => void }) {
+  const path = ai?.path ?? null;
+  return <main className="instruction"><section className="ins-wait">
+    <img src="/characters/idle.png" alt="" width={110} height={110} />
+    <p className="ins-eyebrow">내 조립 설명서</p>
+    <h1>“{project.name}”<br />조립 설명서를 받아 볼까요?</h1>
+    <p className="ins-muted">한 번 누르면 달그락이 묻지 않고 <b>완성품 모양 → 설계도와 어림 비용 → 회로 → 하우징 → 조립 순서</b>까지 만들어요. 모르는 것은 처음 만드는 사람 기준으로 정하고 “가정했어요”라고 표시해요. 몇 분 걸려요.</p>
+    <p className="ins-muted small">{path === "server" ? <>달그락 AI가 만들고, 쓴 만큼 잔액에서 빠져요. 보통 0.5달러(약 700원) 안팎이에요(어림값).{ai?.webAi ? ` 지금 잔액 약 ${ai.webAi.balanceKrw.toLocaleString("ko-KR")}원.` : ""}</> : path === "helper" ? "내 컴퓨터의 연결 앱이 만들어요. 잔액은 줄지 않아요." : path === "own" ? "지금은 웹 안의 AI를 쓸 수 없어요. 대장간에서 내 AI(커넥터·연결 앱)를 연결하면 시작할 수 있어요." : "누가 만들지 확인하는 중이에요."}</p>
+    <button className="ins-btn primary" disabled={!!busy || path === "own" || path === null} onClick={onStart}>{busy || "내 조립 설명서 받기 →"}</button>
+    {error && <p className="ins-error" role="alert" style={{ whiteSpace: "pre-line" }}>{error}</p>}
+    <p className="ins-muted small"><a href={`/?p=${project.id}`}>대장간에서 직접 대화하며 만들 수도 있어요</a></p>
+  </section></main>;
+}
+
+/** 만드는 동안: 다섯 조각이 차례로 차는 것을 보여 준다(조각은 도구가 저장할 때마다 바로 찬다) */
+function Waiting({ project, state }: { project: LocalProject; state: InstructionState }) {
+  const current = state.pieces.findIndex((s) => !s.done);
   return <main className="instruction"><section className="ins-wait" aria-live="polite">
     <img src="/characters/thinking_1.png" alt="" width={110} height={110} className="ins-think" />
     <p className="ins-eyebrow">내 조립 설명서</p>
     <h1>“{project.name}”<br />조립 설명서를 만들고 있어요</h1>
-    <p className="ins-muted">달그락들이 차례로 일하고 있어요. 이 화면을 열어 두면 다 되는 대로 바로 보여 드려요.</p>
-    <ol className="ins-steps">{steps.map((s, i) => <li key={s.label} className={s.done ? "done" : i === current ? "doing" : ""}><i aria-hidden>{s.done ? "✓" : i === current ? "…" : ""}</i>{s.label}{i === current && live?.title ? <small>{live.title}</small> : null}</li>)}</ol>
-    {live?.plan?.length ? <details className="ins-live"><summary>지금 하는 일 자세히</summary><ul>{live.plan.map((x) => <li key={x.label} className={x.status}>{x.label}</li>)}</ul></details> : null}
-    <p className="ins-muted small">기다리기 싫으면 <a href={`/?p=${project.id}`}>대장간에서 대화하며 기다릴 수도 있어요</a>.</p>
+    <p className="ins-muted">달그락들이 차례로 일하고 있어요. 몇 분 걸려요. 이 화면을 열어 두면 다 되는 대로 바로 보여 드려요.</p>
+    <ol className="ins-steps">{state.pieces.map((s, i) => <li key={s.key} className={s.done ? "done" : i === current ? "doing" : ""}><i aria-hidden>{s.done ? "✓" : i === current ? "…" : ""}</i>{s.label}{i === current ? <small>만드는 중이에요</small> : null}</li>)}</ol>
+    <p className="ins-muted small">기다리기 싫으면 <a href={`/?p=${project.id}`}>대장간에서 대화를 보며 기다릴 수도 있어요</a>.</p>
   </section></main>;
 }
 
-function Sheet({ project, busy, setBusy, reload }: { project: LocalProject; busy: string; setBusy: (s: string) => void; reload: () => Promise<void> }) {
+/** 끝났는데 3D를 그릴 만큼은 안 됐다: 여기까지 만든 것과 남은 조각을 정직하게 */
+function Partial({ project, state }: { project: LocalProject; state: InstructionState }) {
+  const why = project.liveStatus?.thinking?.split("\n").filter(Boolean) ?? [];
+  return <main className="instruction"><section className="ins-wait">
+    <img src="/characters/thinking_2.png" alt="" width={110} height={110} />
+    <p className="ins-eyebrow">내 조립 설명서</p>
+    <h1>여기까지 만들었어요</h1>
+    <ol className="ins-steps">{state.pieces.map((s) => <li key={s.key} className={s.done ? "done" : ""}><i aria-hidden>{s.done ? "✓" : ""}</i>{s.label}{!s.done ? <small>아직이에요</small> : null}</li>)}</ol>
+    {why.length > 0 && <div className="ins-stop" style={{ maxWidth: 420, textAlign: "left" }}><b>멈춘 이유</b><ul>{why.map((w) => <li key={w}>{w}</li>)}</ul></div>}
+    <p className="ins-muted">남은 조각은 대장간에서 달그락에게 “이어서 해 주세요”라고 보내면 이어서 만들어요. 웹 안의 AI 잔액이 모자라면 내 AI를 연결해 이어 갈 수 있어요.</p>
+    <a className="ins-btn primary" href={`/?p=${project.id}`}>대장간에서 이어서 만들기</a>
+  </section></main>;
+}
+
+function Sheet({ project, state, busy, setBusy, reload }: { project: LocalProject; state: InstructionState; busy: string; setBusy: (s: string) => void; reload: () => Promise<void> }) {
   const w = workflowFor(project);
   const blueprint = project.build?.blueprint;
   const kit = useMemo(() => guideToKit(project), [project.assembly, project.build, project.buildPlan]); // eslint-disable-line react-hooks/exhaustive-deps
-  const stop = blockers(project);
+  const stop = blockers(project, state);
   const dc = useMemo(() => designChecks(project), [project]);
   const [message, setMessage] = useState("");
   const inWorkshop = w.phase === "workshop";
@@ -121,6 +177,8 @@ function Sheet({ project, busy, setBusy, reload }: { project: LocalProject; busy
       <h1>{project.name}</h1>
       {project.build?.blueprint.title && project.build.blueprint.title !== project.name && <p className="ins-muted">{project.build.blueprint.title}</p>}
       <p className="ins-honest"><b>아직 실물로 확인되지 않은 설계예요.</b> 부품 값과 치수는 사기 전에 한 번 더 확인해요. 따라 만들며 다른 점이 보이면 대장간에서 문제로 적어 주세요.</p>
+      {!state.complete && <p className="ins-partial"><b>여기까지 만들었어요.</b> 아직 안 된 조각: {state.pieces.filter((x) => !x.done).map((x) => x.label).join(" · ")}. 대장간에서 “이어서 해 주세요”라고 보내면 이어서 만들어요.</p>}
+      {state.assumptions.length > 0 && <details className="ins-assume"><summary>달그락이 가정한 것 {state.assumptions.length}개 · 사기 전에 확인해요</summary><ul>{state.assumptions.map((a) => <li key={a}>{a}</li>)}</ul></details>}
     </header>
 
     <div className="ins-grid">

@@ -21,4 +21,4 @@ export const EVENT_NAMES = ["screen_view", "idea_submit", "dice", "chip_pick", "
   // 화면이 보내고 있었지만 목록에 없어 버려지던 것
   "gate_about", "software_next", "words_add",
   // 내 조립 설명서(가입 직후 받는 한 장)
-  "instruction_view", "instruction_build", "instruction_change"] as const;
+  "instruction_view", "instruction_start", "instruction_build", "instruction_change"] as const;
