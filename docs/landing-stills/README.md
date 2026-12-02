@@ -6,15 +6,17 @@
 |---|---|
 | `01-landing-first-screen-*` | 로그인하지 않은 사람의 `/` 첫 화면(설명형). 휴대폰에서 주 버튼 아래 끝이 374px(화면 844px 안) |
 | `02-landing-full-*` | 첫 화면 전체(아래로 고정되는 버튼은 숨기고 찍음) |
-| `10`~`17-onboard-*` | 첫 화면 → "내 아이디어로 해 보기" → 온보딩 처음부터 끝(이런 식으로 만들어져요 → 내 아이디어의 회로를 받아 보기) |
+| `10`~`17-onboard-*` | 첫 화면 → "내 아이디어의 조립 설명서 받아 보기" → 온보딩 처음부터 끝(이런 식으로 만들어져요 → 내 아이디어의 조립 설명서 받아 보기) |
 | `*-findhost-*` | `find.localhost`(온보딩 먼저 입구)로 들어온 같은 흐름. 가입은 대장간 주소로 넘어가며 `entry=find`가 붙는다 |
 | `20-join-from-onboarding-*` | 온보딩에서 넘어온 가입 화면(아이디어 쪽지가 보이고, 메일 설정이 없어 구글만) |
 | `21-join-kakao-iphone`, `22-…-full` | 카카오톡 앱 속 브라우저 흉내(사용자 에이전트). "크롬이나 사파리에서 열어 주세요", 기본 브라우저로 열기, 주소 복사가 가장 먼저 |
 | `21-join-instagram-android` | 인스타그램(안드로이드) 흉내. "크롬으로 열기"(intent 주소) |
 | `21-join-normal-phone` | 일반 휴대폰 브라우저 |
-| `30-welcome-claiming-*`, `31-first-project-arrival-*` | 가입을 마친 뒤(구글에서 돌아온 상태를 흉내) 아이디어가 첫 프로젝트로 만들어지고 그 프로젝트로 바로 떨어지는 장면 |
+| `30-welcome-claiming-*`, `31-instruction-waiting-*` | 가입을 마친 뒤(구글에서 돌아온 상태를 흉내) 아이디어가 첫 프로젝트로 만들어지고 "내 조립 설명서"로 떨어진다. 설계가 아직 없어(mock, P1 전) 기다림 화면: 단계별로 무엇을 하는 중인지 |
+| `50-instruction-top-*`, `51-instruction-full-*` | "내 조립 설명서"(`/instruction?p=`): 사만다 시드 프로젝트로 채운 한 장. 3D 완성품, 3D 작업대 조립 미리보기(읽기 전용, 저절로 넘어감), 부품 목록과 어림 비용, 설계 검사 요약, "이대로 만들게요"/"바꾸고 싶어요" |
+| `52-instruction-build-as-is-arrival-desktop` | "이대로 만들게요"를 누른 뒤: 회로 승인 → 3D 승인 → 대장간 입장이 차례로 되고 대장간(workshop)에 도착 |
 | `40-admin-entry-funnel` | `/admin/find#entries` 입구별 흐름(숫자는 위 스크립트가 만든 시험 데이터) |
 
-첫 화면의 사만다 저울 그림(`apps/web/public/landing/sam-*.webp`)은 `apps/web/lib/bench/sam-seed.json`을 로컬 대장간에 넣고 작업대의 `circuit-plan.md`(실제 부품 배치도)와 조립 가이드(3D 작업대)를 2배율로 잘라 왔다. 완성(v1)과 문제 기록 그림은 `docs/qa-ui-stills/desk-15-completed-panel.jpg`(실제 대장간 화면)에서 잘랐다.
+첫 화면 맨 위 그림(`sam-instruction.webp`)은 위 "내 조립 설명서" 화면을 2배율로 찍은 것이다. 아래 예시의 사만다 저울 그림(`apps/web/public/landing/sam-*.webp`)은 `apps/web/lib/bench/sam-seed.json`을 로컬 대장간에 넣고 작업대의 `circuit-plan.md`(실제 부품 배치도)와 조립 가이드(3D 작업대)를 2배율로 잘라 왔다. 완성(v1)과 문제 기록 그림은 `docs/qa-ui-stills/desk-15-completed-panel.jpg`(실제 대장간 화면)에서 잘랐다.
 
 확인하지 못한 것: 실제 카카오톡 앱에서 `kakaotalk://web/openExternal` 주소가 기본 브라우저를 여는지, 실제 구글 가입(가짜 키라 구글 화면까지는 가지 않음), 사파리·파이어폭스, 다크 모드.
