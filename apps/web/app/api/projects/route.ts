@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { allowanceUsd, budgetDenied, chargeTurn, remainingUsd } from "../../../lib/usage";
+import { budgetDenied, chargeTurn } from "../../../lib/usage";
+import { creditOf } from "../../../lib/web-ai/credit-core";
+import { prefersWeb } from "../../../lib/web-ai/path";
+import { ensureStartCredit } from "../../../lib/web-ai/credit";
 import { accountById } from "../../../lib/users";
 import { runDesignAgent } from "../../../lib/design-agent";
 import { QuotaError, createProject, getMakerProfile, limits, listProjects, reorderProjects } from "../../../lib/local-project-store";
@@ -14,13 +17,15 @@ const CreateProject = z.object({ idea: z.string().trim().min(3).max(4000), attac
 async function handleGET(request: NextRequest) {
   const viewer = await getViewer(request);
   if (!viewer) return unauthorized();
-  const account = viewer.kind === "user" ? await accountById(viewer.user.id) : null;
+  let account = viewer.kind === "user" ? await accountById(viewer.user.id) : null;
+  // 운영자가 나중에 웹 안의 AI를 켜 준 계정도 시작 한도를 한 번 받는다
+  if (account && prefersWeb(account) && !account.credit?.startGrantedAt) { await ensureStartCredit(account.id); account = await accountById(account.id); }
   return NextResponse.json({
     projects: await listProjects(ownerIdOf(viewer)),
     viewer: viewer.kind === "operator" ? { kind: "operator" } : {
       kind: "user", name: viewer.user.name, webAi: viewer.user.webAi, projectLimit: limits.projectsPerUser(),
-      // 오늘 남은 무료 분량. 앱 안에서 대화할 때만 줄어든다(커넥터로 쓰면 줄지 않는다).
-      credit: account ? { remainingUsd: remainingUsd(account), allowanceUsd: allowanceUsd(account) } : null
+      // 웹 안의 AI 잔액. 웹 안의 AI로 대화할 때만 줄어든다(커넥터·연결 앱으로 쓰면 줄지 않는다).
+      credit: account ? { balanceUsd: creditOf(account).balanceUsd, web: prefersWeb(account) } : null
     }
   });
 }

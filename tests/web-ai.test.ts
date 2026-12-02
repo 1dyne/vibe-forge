@@ -1,0 +1,330 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { NextRequest } from "next/server";
+import { POST as mcpPost } from "../apps/web/app/api/mcp/[token]/route";
+import { POST as chat } from "../apps/web/app/api/helper/chat/route";
+import { GET as readJob } from "../apps/web/app/api/helper/jobs/[id]/route";
+import { GET as statusRoute } from "../apps/web/app/api/helper/status/route";
+import { GET as pathGet, POST as pathPost } from "../apps/web/app/api/me/ai-path/route";
+import { resetHelperRelay } from "../apps/web/lib/helper-relay";
+import { getProject } from "../apps/web/lib/local-project-store";
+import { TOOLS } from "../apps/web/lib/mcp-tools";
+import { resetRateLimits } from "../apps/web/lib/rate-limit";
+import { userSessionValue } from "../apps/web/lib/session";
+import { accountById, createAccount, createUser, updateUser } from "../apps/web/lib/users";
+import { addCredit, balanceOf, ensureStartCredit } from "../apps/web/lib/web-ai/credit";
+import { runToolLoop } from "../apps/web/lib/web-ai/loop";
+import { scriptedModel, type ScriptStep } from "../apps/web/lib/web-ai/model";
+import { costUsd } from "../apps/web/lib/web-ai/pricing";
+import { instructionState } from "../apps/web/lib/web-ai/instruction";
+import { systemBlocks, toolList } from "../apps/web/lib/web-ai/prompt";
+import { serverTurnDone, setWebAiModelFactory } from "../apps/web/lib/web-ai/server-turn";
+import { SpendDenied, reserve, resetSpendMemory, settle, spendSummary } from "../apps/web/lib/web-ai/spend-guard";
+import type { LocalProject } from "../apps/web/lib/project-types";
+
+// 웹 안의 AI(서버에서 도는 도구 고리)를 모델 자리만 가짜로 세우고 한 바퀴 돈다.
+// 도구 실행, 거절 뒤 스스로 고침, 상한, 잔액 차감, 잔액 부족, 전체 상한, 사람만 하는 일은 못 함.
+const ORIGIN = "https://forge.example";
+let folder: string;
+// 가짜 모델에 붙이는 값표: 1M 토큰당 입력 2달러, 출력 10달러, 캐시 읽기 0.1, 캐시 쓰기 2.5
+const PRICE = { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 };
+
+beforeAll(async () => {
+  folder = await mkdtemp(path.join(tmpdir(), "forge-web-ai-"));
+  vi.stubEnv("FORGE_TEST_DATA_FILE", path.join(folder, "projects.json"));
+  vi.stubEnv("FORGE_TEST_USERS_FILE", path.join(folder, "users.json"));
+  vi.stubEnv("FORGE_TEST_OAUTH_FILE", path.join(folder, "oauth.json"));
+  vi.stubEnv("FORGE_TEST_AUDIT_FILE", path.join(folder, "audit.jsonl"));
+  vi.stubEnv("FORGE_TEST_SPEND_FILE", path.join(folder, "spend.json"));
+  vi.stubEnv("APP_MODE", "mock");
+  vi.stubEnv("SESSION_SECRET", "test-secret-for-web-ai-0123456789abcdef");
+  vi.stubEnv("APP_BASE_URL", ORIGIN);
+  vi.stubEnv("WEB_AI_PRICE_INPUT_PER_M", String(PRICE.input));
+  vi.stubEnv("WEB_AI_PRICE_OUTPUT_PER_M", String(PRICE.output));
+  vi.stubEnv("WEB_AI_PRICE_CACHE_READ_PER_M", String(PRICE.cacheRead));
+  vi.stubEnv("WEB_AI_PRICE_CACHE_WRITE_PER_M", String(PRICE.cacheWrite));
+});
+afterAll(async () => { setWebAiModelFactory(null); vi.unstubAllEnvs(); await rm(folder, { recursive: true, force: true }); });
+beforeEach(() => { resetRateLimits(); resetHelperRelay(); resetSpendMemory(); setWebAiModelFactory(null); });
+
+const seed = async () => JSON.parse(await readFile(path.join(__dirname, "..", "apps", "web", "lib", "bench", "sam-seed.json"), "utf8")) as { calls: Array<{ tool: string; args: Record<string, unknown> }> };
+let rpc = 0;
+const mcp = async (token: string, name: string, args: Record<string, unknown>) => (await (await mcpPost(new NextRequest(`${ORIGIN}/api/mcp/${token}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++rpc, method: "tools/call", params: { name, arguments: args } }) }), { params: Promise.resolve({ token }) })).json()).result as { content: Array<{ text: string }>; structuredContent?: Record<string, any>; isError?: boolean };
+const cookie = (token: string) => ({ cookie: `dalgeurak_session=${userSessionValue(token)}` });
+const post = (url: string, body: unknown, headers: Record<string, string> = {}) => new NextRequest(`${ORIGIN}${url}`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, ...headers }, body: JSON.stringify(body) });
+
+/** 웹 안의 AI가 켜진 사람 + 사만다 시드의 create_project까지 커넥터로 만든 프로젝트 */
+async function person(name: string, webAi = true) {
+  const { user, token } = await createUser(name, webAi);
+  const s = await seed();
+  const created = await mcp(token, "create_project", s.calls[0].args);
+  return { userId: user.id, token, projectId: created.structuredContent!.id as string };
+}
+
+/** 화면이 하는 대로 말을 보내고 답을 끝까지 흘려 받는다 */
+async function say(token: string, body: Record<string, unknown>) {
+  const response = await chat(post("/api/helper/chat", body, cookie(token)));
+  const sent = await response.json();
+  if (!response.ok) return { status: response.status, sent, events: [] as any[] };
+  await serverTurnDone(sent.jobId);
+  const read = await (await readJob(new NextRequest(`${ORIGIN}/api/helper/jobs/${sent.jobId}?from=0`, { headers: cookie(token) }), { params: Promise.resolve({ id: sent.jobId }) })).json();
+  return { status: response.status, sent, events: read.events as any[] };
+}
+
+const designOf = (p: LocalProject) => JSON.parse(JSON.stringify({ productForm: p.productForm, buildPlan: p.buildPlan, blueprint: p.build?.blueprint, housing: p.housing, assembly: p.assembly, checks: p.build?.checks.map((c: any) => [c.id ?? c.rule, c.status]) }), (key, value) => ["id", "createdAt", "updatedAt", "at", "submittedAt", "projectId"].includes(key) ? undefined : value);
+
+describe("웹 안의 AI · 도구 고리", () => {
+  it("커넥터와 같은 도구 목록과 안내문을 받는다 (dalgeurak_guide는 지침으로)", async () => {
+    const tools = toolList();
+    expect(tools.map((t) => t.name)).toEqual(TOOLS.filter((t) => t.name !== "dalgeurak_guide").map((t) => t.name));
+    expect(tools.at(-1)!.cache_control).toEqual({ type: "ephemeral" });
+    const { user } = await createUser("지침", true);
+    const system = await systemBlocks({ user, dashboardUrl: `${ORIGIN}/` }, { projectId: "p-1", projectName: "램프", channel: "hw", mode: "work" });
+    expect(system[0].cache_control).toEqual({ type: "ephemeral" });
+    expect(system[0].text).toContain("달그락 대장간 사용 규칙");
+    expect(system[0].text).toContain("get_checklist");
+    // 바뀌는 것은 캐시 뒤에만 있다
+    expect(system[0].text).not.toContain("p-1");
+    expect(system[1].text).toContain("p-1");
+    expect(system[1].text).toContain("전자회로");
+  });
+
+  it("사람만 하는 일(승인·입장·완성·다음 버전)은 도구에 없다", () => {
+    const names = TOOLS.map((t) => t.name);
+    for (const human of ["approve_circuit", "approve_mockup", "enter_workshop", "complete", "next_version", "reopen"]) expect(names).not.toContain(human);
+  });
+
+  it("거절(ToolError)을 받고 스스로 고쳐, 사만다 시드와 같은 조립 설명서 상태가 된다", async () => {
+    const s = await seed();
+    const byTool = (tool: string) => s.calls.find((c) => c.tool === tool)!;
+    // 커넥터 경로: 시드를 그대로 부른다
+    const connector = await person("커넥터");
+    for (const tool of ["set_maker_profile", "set_product_form", "set_build_plan", "submit_circuit", "set_housing_plan", "set_assembly_guide"]) {
+      const result = await mcp(connector.token, tool, JSON.parse(JSON.stringify(byTool(tool).args).replaceAll("$PROJECT", connector.projectId)));
+      expect(result.isError, result.content[0].text).toBeFalsy();
+    }
+    // 웹 경로: 가짜 모델이 먼저 회로부터 내서 거절당하고, 거절 글을 읽은 뒤 순서대로 고친다
+    const web = await person("웹");
+    const args = (tool: string) => JSON.parse(JSON.stringify(byTool(tool).args).replaceAll("$PROJECT", web.projectId));
+    let rejection = "";
+    const steps: ScriptStep[] = [
+      { text: "회로부터 올려 볼게요.", tools: [{ name: "submit_circuit", input: args("submit_circuit") }], usage: { input: 3000, output: 900, cacheWrite: 20000 } },
+      (request) => {
+        const last = request.messages.at(-1)!.content as Array<{ type: string; content: string; is_error?: boolean }>;
+        rejection = last[0].content;
+        expect(last[0].is_error).toBe(true);
+        return { tools: [{ name: "set_maker_profile", input: args("set_maker_profile") }, { name: "set_product_form", input: args("set_product_form") }], usage: { input: 500, output: 700, cacheRead: 23000 } };
+      },
+      { tools: [{ name: "set_build_plan", input: args("set_build_plan") }], usage: { input: 400, output: 1500, cacheRead: 24000 } },
+      { tools: [{ name: "submit_circuit", input: args("submit_circuit") }], usage: { input: 400, output: 1000, cacheRead: 26000 } },
+      { tools: [{ name: "report_progress", input: { projectId: web.projectId, title: "조립 설명서를 만들고 있어요", plan: [{ label: "하우징", status: "doing" }], thinking: "하우징을 그려요" } }, { name: "set_housing_plan", input: args("set_housing_plan") }], usage: { input: 300, output: 1400, cacheRead: 27000 } },
+      { tools: [{ name: "set_assembly_guide", input: args("set_assembly_guide") }], usage: { input: 300, output: 2500, cacheRead: 29000 } },
+      { text: "조립 설명서가 준비됐어요. 승인은 화면의 버튼으로 직접 해 주세요.", usage: { input: 300, output: 120, cacheRead: 31000 } }
+    ];
+    const fake = scriptedModel(steps);
+    setWebAiModelFactory(() => fake);
+    const before = (await ensureStartCredit(web.userId)).balanceUsd;
+    expect(before).toBe(1);
+    const { status, events } = await say(web.token, { projectId: web.projectId, text: "내 조립 설명서를 만들어 주세요", channel: "main", instruction: true });
+    expect(status).toBe(200);
+    expect(rejection).toMatch(/^\[거절됨\]/);
+    expect(rejection).toContain("set_product_form");
+    const done = events.find((e) => e.type === "done");
+    expect(done.text).toContain("조립 설명서");
+    expect(events.filter((e) => e.type === "status").map((e) => e.text)).toEqual(expect.arrayContaining(["회로 제출", "완성품 형태 정하기"].map((t) => expect.stringContaining(t.slice(0, 2)))));
+
+    const a = (await getProjectAs(connector))!;
+    const b = (await getProjectAs(web))!;
+    expect(designOf(b)).toEqual(designOf(a));
+    expect(b.messages.at(-1)!.role).toBe("assistant");
+    // 서버가 조립 설명서의 다섯 조각을 진행 표시로 남긴다 (P2의 화면이 읽는다)
+    expect(b.liveStatus!.title).toBe("조립 설명서가 준비됐어요");
+    expect(b.liveStatus!.plan).toEqual(["완성품 모양", "설계도와 어림 비용", "회로", "하우징", "조립 가이드"].map((label) => ({ label, status: "done" })));
+    expect(instructionState(b).ready).toBe(true);
+
+    // 실제 사용 토큰으로 계산한 비용만큼 잔액이 줄고, 줄이 남는다
+    const total = { input: 5200, output: 8120, cacheRead: 160000, cacheWrite: 20000 };
+    const expected = costUsd(PRICE, total);
+    const usage = events.find((e) => e.type === "usage");
+    expect(usage.usd).toBeCloseTo(expected, 6);
+    const after = await balanceOf(web.userId);
+    expect(after.balanceUsd).toBeCloseTo(before - expected, 6);
+    const line = after.lines.at(-1)!;
+    expect(line).toMatchObject({ kind: "turn", tokens: total });
+    expect(line.what).toContain("조립 설명서");
+    expect(line.balanceUsd).toBeCloseTo(after.balanceUsd, 6);
+    expect((await spendSummary()).today).toBeCloseTo(expected, 6);
+  });
+
+  it("조립 설명서: 끝내 고치지 못한 거절은 막힌 것으로 남는다", async () => {
+    const s = await seed();
+    const web = await person("막힘 남기기");
+    const args = (tool: string) => JSON.parse(JSON.stringify(s.calls.find((c) => c.tool === tool)!.args).replaceAll("$PROJECT", web.projectId));
+    const broken = { ...args("set_housing_plan"), regions: [] };
+    setWebAiModelFactory(() => scriptedModel([
+      { tools: ["set_maker_profile", "set_product_form", "set_build_plan", "submit_circuit"].map((name) => ({ name, input: args(name) })) },
+      { tools: [{ name: "set_housing_plan", input: broken }] },
+      { tools: [{ name: "set_housing_plan", input: broken }] },
+      { tools: [{ name: "set_housing_plan", input: broken }] },
+      { text: "하우징이 세 번 거절돼 멈췄어요." }
+    ]));
+    await say(web.token, { projectId: web.projectId, text: "내 조립 설명서를 만들어 주세요", channel: "main", instruction: true });
+    const project = (await getProjectAs(web))!;
+    const state = instructionState(project);
+    expect(state.pieces.filter((p) => p.done).map((p) => p.key)).toEqual(["form", "plan", "circuit"]);
+    expect(state.ready).toBe(false);
+    expect(project.liveStatus!.title).toBe("조립 설명서를 다 만들지 못했어요");
+    expect(project.liveStatus!.thinking).toContain("하우징: 고쳐야 저장돼요");
+  });
+
+  it("사람만 하는 일을 모델이 부르려 해도 실행되지 않는다", async () => {
+    const web = await person("승인 시도");
+    setWebAiModelFactory(() => scriptedModel([
+      { tools: [{ name: "approve_circuit", input: { projectId: web.projectId } }, { name: "enter_workshop", input: { projectId: web.projectId } }] },
+      (request) => {
+        const results = request.messages.at(-1)!.content as Array<{ content: string; is_error?: boolean }>;
+        expect(results.every((r) => r.is_error && r.content.includes("알 수 없는 도구"))).toBe(true);
+        return { text: "승인은 화면의 버튼으로 직접 해 주세요." };
+      }
+    ]));
+    const { events } = await say(web.token, { projectId: web.projectId, text: "회로 승인해 줘", channel: "main" });
+    expect(events.find((e) => e.type === "done").text).toContain("버튼");
+    const project = (await getProjectAs(web))!;
+    expect(project.workflow?.phase ?? "brainstorm").toBe("brainstorm");
+  });
+
+  it("도구 호출 상한에 닿으면 멈추고 이어서 할지 묻는다", async () => {
+    vi.stubEnv("WEB_AI_MAX_TOOL_CALLS", "3");
+    const web = await person("상한");
+    setWebAiModelFactory(() => scriptedModel([{ tools: [{ name: "get_project", input: { projectId: web.projectId } }, { name: "get_checklist", input: { projectId: web.projectId } }] }]));
+    const { events } = await say(web.token, { projectId: web.projectId, text: "계속 봐 주세요", channel: "main" });
+    vi.stubEnv("WEB_AI_MAX_TOOL_CALLS", "");
+    expect(events.find((e) => e.type === "usage").stopped).toBe("tools");
+    expect(events.find((e) => e.type === "done").text).toContain("이어서 할까요");
+  });
+
+  it("비용 상한과 시간 상한도 사람에게 넘긴다", async () => {
+    const { user } = await createUser("고리", true);
+    const context = { user, dashboardUrl: `${ORIGIN}/` };
+    const forever = scriptedModel([{ tools: [{ name: "list_projects", input: {} }], usage: { input: 2000, output: 2000 } }]);
+    const base = { model: forever, price: PRICE, system: [{ type: "text" as const, text: "x" }], tools: toolList(), history: [], user: "안녕", context, onDelta: () => {}, onStatus: () => {} };
+    const budget = await runToolLoop({ ...base, limits: { maxToolCalls: 100, maxUsd: 0.2, maxMs: 60_000, maxTokensPerCall: 4000 } });
+    expect(budget.stopped).toBe("budget");
+    expect(budget.usd).toBeLessThanOrEqual(0.2);
+    let clock = 0;
+    const timed = await runToolLoop({ ...base, now: () => (clock += 40_000), limits: { maxToolCalls: 100, maxUsd: 10, maxMs: 60_000, maxTokensPerCall: 4000 } });
+    expect(timed.stopped).toBe("time");
+  });
+
+  it("잔액이 모자라면 턴을 시작하기 전에 막고 쉬운 말로 두 길을 알린다", async () => {
+    const web = await person("잔액 없음");
+    let called = 0;
+    setWebAiModelFactory(() => scriptedModel([() => { called++; return { text: "x" }; }]));
+    const start = await balanceOf(web.userId);
+    if (!start.startGrantedAt) await say(web.token, { projectId: web.projectId, text: "처음", channel: "main" });
+    const now = await balanceOf(web.userId);
+    await addCredit(web.userId, -now.balanceUsd, "시험: 잔액 비우기", "operator");
+    called = 0;
+    const { status, sent } = await say(web.token, { projectId: web.projectId, text: "이어서 해 주세요", channel: "main" });
+    expect(status).toBe(402);
+    expect(sent.code).toBe("credit_exhausted");
+    expect(sent.error).toContain("충전은 곧 열려요");
+    expect(sent.error).toContain("커넥터");
+    expect(sent.error).toContain("연결 앱");
+    expect(called).toBe(0);
+    // 운영자가 더해 주면 다시 된다 (결제도 이 함수 하나를 부른다)
+    await addCredit(web.userId, 0.5, "운영자가 더함", "operator");
+    expect((await say(web.token, { projectId: web.projectId, text: "다시", channel: "main" })).status).toBe(200);
+  });
+
+  it("운영자 전체 상한에 닿으면 새 턴을 막고 운영자가 볼 기록을 남긴다", async () => {
+    const web = await person("전체 상한");
+    setWebAiModelFactory(() => scriptedModel([{ text: "네" }]));
+    vi.stubEnv("WEB_AI_SPEND_CAP_DAY_USD", "0.01");
+    const { status, sent } = await say(web.token, { projectId: web.projectId, text: "안녕하세요", channel: "main" });
+    vi.stubEnv("WEB_AI_SPEND_CAP_DAY_USD", "");
+    expect(status).toBe(503);
+    expect(sent.code).toBe("spend_cap");
+    expect(sent.error).toContain("내일");
+    const summary = await spendSummary();
+    expect(summary.alerts[0]).toMatchObject({ kind: "day_cap" });
+  });
+
+  it("계정당 한 번에 한 턴, 짧은 시간에 너무 많이는 못 한다", async () => {
+    const ticket = await reserve("u-rate", 0);
+    await expect(reserve("u-rate", 0)).rejects.toMatchObject({ code: "busy" });
+    await settle(ticket, 0);
+    vi.stubEnv("WEB_AI_TURNS_PER_10MIN", "2");
+    await settle(await reserve("u-rate", 0), 0);
+    const third = reserve("u-rate", 0);
+    await expect(third).rejects.toBeInstanceOf(SpendDenied);
+    await expect(third).rejects.toMatchObject({ code: "rate_limited" });
+    vi.stubEnv("WEB_AI_TURNS_PER_10MIN", "");
+  });
+
+  it("모델이 중간에 실패해도 그때까지 쓴 비용은 빼고, 사람에게 알린다", async () => {
+    const web = await person("실패");
+    setWebAiModelFactory(() => scriptedModel([{ tools: [{ name: "get_project", input: { projectId: web.projectId } }], usage: { input: 1000, output: 200 } }, { fail: "overloaded" }]));
+    await say(web.token, { projectId: web.projectId, text: "처음", channel: "main" }).catch(() => null);
+    const before = (await balanceOf(web.userId)).balanceUsd;
+    setWebAiModelFactory(() => scriptedModel([{ tools: [{ name: "get_project", input: { projectId: web.projectId } }], usage: { input: 1000, output: 200 } }, { fail: "overloaded" }]));
+    const { events } = await say(web.token, { projectId: web.projectId, text: "다시 해 주세요", channel: "main" });
+    expect(events.at(-1)).toMatchObject({ type: "error", code: "web_ai_failed" });
+    expect((await balanceOf(web.userId)).balanceUsd).toBeCloseTo(before - costUsd(PRICE, { input: 1000, output: 200, cacheRead: 0, cacheWrite: 0 }), 6);
+  });
+});
+
+describe("쓰는 길 정하기", () => {
+  it("새로 가입한 계정은 웹 안의 AI가 켜지고 시작 한도 1달러를 한 번 받는다", async () => {
+    const user = await createAccount({ name: "새 사람", email: `new-${Date.now()}@example.com`, auth: "password", emailVerified: true, passwordHash: "x", keys: {}, consent: { termsVersion: "t", privacyVersion: "p", ageConfirmed: true, agreedAt: new Date().toISOString() } });
+    const account = (await accountById(user.id))!;
+    expect(account.webAi).toBe(true);
+    expect(account.aiPath).toBe("web");
+    expect(account.credit).toMatchObject({ balanceUsd: 1, spentUsd: 0 });
+    expect(account.credit!.lines).toHaveLength(1);
+    expect(account.credit!.lines[0]).toMatchObject({ kind: "start", usd: 1, balanceUsd: 1 });
+  });
+
+  it("'내 AI로 쓸게요'를 고르면 서버가 답하지 않고 연결을 안내한다", async () => {
+    const web = await person("내 AI");
+    await updateUser(web.userId, {});
+    const { changeAccount } = await import("../apps/web/lib/users");
+    await changeAccount(web.userId, (record) => { record.aiPath = "own"; });
+    let called = 0;
+    setWebAiModelFactory(() => scriptedModel([() => { called++; return { text: "x" }; }]));
+    const { status, sent } = await say(web.token, { projectId: web.projectId, text: "안녕", channel: "main" });
+    expect(status).toBe(409);
+    expect(sent.code).toBe("offline");
+    expect(called).toBe(0);
+    const s = await (await statusRoute(new NextRequest(`${ORIGIN}/api/helper/status`, { headers: cookie(web.token) }))).json();
+    expect(s.path).toBe("own");
+  });
+
+  it("계정 화면에서 길을 바꾸고, 잔액 줄(언제·무엇에·얼마·남은 잔액)을 본다", async () => {
+    const web = await person("길 바꾸기");
+    const own = await (await pathPost(post("/api/me/ai-path", { path: "own" }, cookie(web.token)))).json();
+    expect(own).toMatchObject({ path: "own", webAi: { chosen: false } });
+    const back = await (await pathPost(post("/api/me/ai-path", { path: "web" }, cookie(web.token)))).json();
+    expect(back.path).toBe("server");
+    const view = await (await pathGet(new NextRequest(`${ORIGIN}/api/me/ai-path`, { headers: cookie(web.token) }))).json();
+    expect(view.lines[0]).toMatchObject({ kind: "start", what: "가입 시작 한도", usd: 1, balanceUsd: 1 });
+    expect(view.lines[0].at).toBeTruthy();
+    // 운영자가 막은 계정은 웹 안의 AI를 고를 수 없다
+    const blocked = await person("막힘", false);
+    expect((await pathPost(post("/api/me/ai-path", { path: "web" }, cookie(blocked.token)))).status).toBe(403);
+  });
+
+  it("상태에 지금 길과 남은 잔액(원 어림)이 보인다", async () => {
+    const web = await person("상태");
+    const s = await (await statusRoute(new NextRequest(`${ORIGIN}/api/helper/status`, { headers: cookie(web.token) }))).json();
+    expect(s.path).toBe("server");
+    expect(s.webAi).toMatchObject({ allowed: true, chosen: true, balanceUsd: 1, balanceKrw: 1400, started: true });
+  });
+});
+
+async function getProjectAs(p: { token: string; userId: string; projectId: string }) {
+  const { vaultFor, withVault } = await import("../apps/web/lib/vault");
+  return withVault(vaultFor(p.token, p.userId), () => getProject(p.projectId));
+}
