@@ -1,5 +1,5 @@
 // 웹 안의 AI 화면 흐름 (APP_MODE=mock: 유료 호출 없이 가짜 모델이 답한다).
-// 1. 온보딩에서 온 아이디어 프로젝트 → "내 회로 미리보기까지" 버튼 → 답이 흘러오고 회로 미리보기가 생긴다
+// 1. 온보딩에서 온 아이디어 프로젝트 → "내 조립 설명서 받기" 버튼 → 답이 흘러오고 형태·설계도·회로·하우징·조립 가이드가 찬다
 // 2. 입력칸 아래에 "달그락 AI · 잔액" 표시
 // 3. 내 계정 → AI 연결: 쓰는 길과 잔액 줄
 // 4. 잔액이 0일 때: 턴을 시작하지 않고 쉬운 말로 두 길을 알린다
@@ -53,19 +53,20 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 860 }], ["mo
   const user = await participant(`웹 AI ${label}`);
   const page = await pageFor(user, viewport);
   await page.goto(`${base}/?p=${user.projectId}`);
-  await page.getByText("내 회로 미리보기까지 가 볼까요?").waitFor({ timeout: 60_000 });
+  await page.getByText("내 조립 설명서를 받아 볼까요?").waitFor({ timeout: 60_000 });
   await page.getByText("달그락 AI · 연습 모드").first().waitFor({ timeout: 20_000 });
-  await page.screenshot({ path: `${shots}/${label}-1-first-design-card.png` });
-  must(true, `${label}: 첫 설계 카드와 잔액 표시`);
+  await page.screenshot({ path: `${shots}/${label}-1-instruction-card.png` });
+  must(true, `${label}: 조립 설명서 카드와 잔액 표시`);
 
-  await page.getByRole("button", { name: "내 회로 미리보기까지 가 보기 →" }).click();
-  await page.getByText("예시 회로를 올렸어요").first().waitFor({ timeout: 60_000 });
+  await page.getByRole("button", { name: "내 조립 설명서 받기 →" }).click();
+  await page.getByText("예시 조립 설명서를 채웠어요").first().waitFor({ timeout: 90_000 });
   await page.waitForTimeout(1500);
-  await page.screenshot({ path: `${shots}/${label}-2-first-design-done.png` });
+  await page.screenshot({ path: `${shots}/${label}-2-instruction-done.png` });
   const project = await (await fetch(`${base}/api/projects`, { headers: { cookie: user.cookie } })).json();
   const p = project.projects.find((x) => x.id === user.projectId);
-  must(p.productForm && p.buildPlan && p.build?.blueprint, `${label}: 형태·설계도·회로가 프로젝트에 들어감`);
-  must(!(await page.getByText("내 회로 미리보기까지 가 볼까요?").count()), `${label}: 첫 설계 뒤에는 카드가 사라짐`);
+  must(p.productForm && p.buildPlan && p.build?.blueprint && p.housing && p.assembly?.steps?.length, `${label}: 형태·설계도·회로·하우징·조립 가이드가 프로젝트에 들어감`);
+  must(p.liveStatus?.plan?.length === 5 && p.liveStatus.plan.every((s) => s.status === "done"), `${label}: 진행 표시에 조립 설명서 다섯 조각이 다 됨`);
+  must(!(await page.getByText("내 조립 설명서를 받아 볼까요?").count()), `${label}: 조립 설명서를 만든 뒤에는 카드가 사라짐`);
 
   // 내 계정 → AI 연결
   await page.goto(`${base}/?p=${user.projectId}&open=ai`);

@@ -13,14 +13,14 @@ import { addUse, costUsd, noUse, type Price, type TokenUse } from "./pricing";
 
 export type TurnLimits = { maxToolCalls: number; maxUsd: number; maxMs: number; maxTokensPerCall: number };
 export type StopReason = "tools" | "budget" | "time" | "refusal" | "max_tokens";
-export type TurnResult = { text: string; stopped: StopReason | null; toolCalls: Array<{ name: string; ok: boolean }>; use: TokenUse; usd: number; rounds: number; /** 모델 호출이 실패했으면 그 오류. 그 전까지 쓴 비용은 use·usd에 남는다 */ error?: unknown };
+export type TurnResult = { text: string; stopped: StopReason | null; toolCalls: Array<{ name: string; ok: boolean; error?: string }>; use: TokenUse; usd: number; rounds: number; /** 모델 호출이 실패했으면 그 오류. 그 전까지 쓴 비용은 use·usd에 남는다 */ error?: unknown };
 
 const num = (name: string, fallback: number) => { const raw = process.env[name]; const value = raw === undefined || raw.trim() === "" ? fallback : Number(raw); return Number.isFinite(value) && value > 0 ? value : fallback; };
-export function turnLimits(firstDesign = false): TurnLimits {
+export function turnLimits(instruction = false): TurnLimits {
   return {
-    maxToolCalls: num(firstDesign ? "WEB_AI_FIRST_DESIGN_MAX_TOOL_CALLS" : "WEB_AI_MAX_TOOL_CALLS", firstDesign ? 24 : 16),
-    maxUsd: num(firstDesign ? "WEB_AI_FIRST_DESIGN_MAX_USD" : "WEB_AI_MAX_TURN_USD", firstDesign ? 0.8 : 0.5),
-    maxMs: num("WEB_AI_MAX_TURN_SECONDS", firstDesign ? 300 : 180) * 1000,
+    maxToolCalls: num(instruction ? "WEB_AI_INSTRUCTION_MAX_TOOL_CALLS" : "WEB_AI_MAX_TOOL_CALLS", instruction ? 32 : 16),
+    maxUsd: num(instruction ? "WEB_AI_INSTRUCTION_MAX_USD" : "WEB_AI_MAX_TURN_USD", instruction ? 2 : 0.5),
+    maxMs: num(instruction ? "WEB_AI_INSTRUCTION_MAX_SECONDS" : "WEB_AI_MAX_TURN_SECONDS", instruction ? 480 : 180) * 1000,
     maxTokensPerCall: num("WEB_AI_MAX_OUTPUT_TOKENS", 8000)
   };
 }
@@ -33,7 +33,11 @@ export function toolResultText(result: Awaited<ReturnType<typeof callTool>>): st
     const pretty = JSON.stringify(result.structuredContent, null, 2);
     if (text.includes(pretty)) text = text.replace(pretty, JSON.stringify(result.structuredContent));
   }
-  return `${result.isError ? "[거절됨] " : ""}${text}`.slice(0, MAX_RESULT_CHARS);
+  // WEB_AI_TOOL_RESULT_MAX_CHARS: 성공한 도구 결과를 이만큼만 돌려준다(비용 줄이기 선택지, 기본은 줄이지 않음).
+  // 거절은 언제나 다 돌려준다(고치려면 이유를 다 읽어야 한다). 줄이면 모델이 프로젝트 요약을 덜 보고, 필요하면 get_project를 다시 부른다.
+  const cap = result.isError ? MAX_RESULT_CHARS : Math.min(MAX_RESULT_CHARS, Number(process.env.WEB_AI_TOOL_RESULT_MAX_CHARS) || MAX_RESULT_CHARS);
+  const body = text.length > cap ? `${text.slice(0, cap)}\n…(길어서 줄였어요. 전체는 get_project로 볼 수 있어요)` : text;
+  return `${result.isError ? "[거절됨] " : ""}${body}`;
 }
 
 const approxTokens = (value: unknown) => Math.ceil(JSON.stringify(value ?? "").length / 2);
@@ -115,8 +119,9 @@ export async function runToolLoop(input: {
       if (toolCalls.length >= input.limits.maxToolCalls) { results.push({ type: "tool_result", tool_use_id: call.id, content: "이번 턴의 도구 호출 상한에 닿아 실행하지 않았어요.", is_error: true }); continue; }
       input.onStatus(titles.get(call.name) ?? call.name);
       const result = await callTool(call.name, call.input, input.context);
-      toolCalls.push({ name: call.name, ok: !result.isError });
-      results.push({ type: "tool_result", tool_use_id: call.id, content: toolResultText(result), ...(result.isError ? { is_error: true } : {}) });
+      const text = toolResultText(result);
+      toolCalls.push({ name: call.name, ok: !result.isError, ...(result.isError ? { error: text.slice(0, 400) } : {}) });
+      results.push({ type: "tool_result", tool_use_id: call.id, content: text, ...(result.isError ? { is_error: true } : {}) });
     }
     messages.push({ role: "user", content: results });
     pending = approxTokens(reply.content) + approxTokens(results);

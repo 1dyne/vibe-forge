@@ -7,7 +7,7 @@ import { workbenchItems } from "../lib/workbench";
 import WorkbenchPanel from "./workbench-panel";
 import ConnectPanel from "./connect-panel";
 import AccountHub, { type HubTab } from "./account-hub";
-import FirstDesignCard, { FIRST_DESIGN_TEXT, wantsFirstDesign } from "./first-design-card";
+import InstructionCard, { INSTRUCTION_TEXT, wantsInstruction } from "./instruction-card";
 import ProjectSettings from "./project-settings";
 import StatusPanel from "./status-panel";
 import { autoStatus, boardOf, viewBoard } from "../lib/board";
@@ -63,8 +63,8 @@ export default function ProjectWorkspace() {
   const [connectTab,setConnectTab]=useState<"ai"|"dev"|null>(null);
   const [makerHelp,setMakerHelp]=useState(false);
   const [hub,setHub]=useState<HubTab|null>(null);
-  // 첫 설계 버튼이 입력창을 통해 보내는 말, 지금 누가 답하는지(연결 앱·웹 안의 AI·내 AI)
-  const [starter,setStarter]=useState<{id:string;text:string;firstDesign:boolean}|null>(null);
+  // 조립 설명서 버튼이 입력창을 통해 보내는 말, 지금 누가 답하는지(연결 앱·웹 안의 AI·내 AI)
+  const [starter,setStarter]=useState<{id:string;text:string;instruction:boolean}|null>(null);
   const [aiPath,setAiPath]=useState<"helper"|"server"|"own"|null>(null);
   // 연결 앱이 답을 흘려보내는 동안의 말풍선과, 아직 프로젝트가 없는 대화(저장할 곳이 없어 화면에만 둔다).
   const [helperLive,setHelperLive]=useState<HelperLive|null>(null);
@@ -288,7 +288,7 @@ export default function ProjectWorkspace() {
       </div>
       
       <footer className="composer-area" data-tour="composer" id="composer-area">{error&&<div role="alert" className="error-banner">{error}<button onClick={()=>setError("")}>닫기</button></div>}{attachments.length>0&&<div className="attachment-previews">{attachments.map((a,i)=><div key={i}><img src={a.dataUrl} alt={a.name}/><button type="button" aria-label={a.name+" 첨부 제거"} onClick={()=>setAttachments(attachments.filter((_,j)=>j!==i))}>×</button></div>)}</div>}
-        {connectorOnly&&room==="main"&&wantsFirstDesign(project)&&<FirstDesignCard path={aiPath} busy={!!helperLive} onStart={()=>setStarter({id:String(Date.now()),text:FIRST_DESIGN_TEXT,firstDesign:true})}/>}{connectorOnly?<HelperComposer send={starter} onConnect={()=>setHub("ai")} onPath={setAiPath} speaker={agentName(room!=="main"?room as AgentId:"chief",false)} project={project} channel={room} placeholder={workshop?(channel==="main"?"달그락 팀":agentName(channel,preferences.shortNames))+"에게 이야기해주세요…":"머릿속 아이디어를 들려주세요."} suggestion={room!=="main"?null:suggestNext(project)} onProject={accept} onLive={setHelperLive} onTurnEnd={helperTurnEnd}/>:<form className="composer" onSubmit={submit}><textarea value={text} aria-label={project?"채팅 메시지":"아이디어 입력"} placeholder={workshop?(channel==="main"?"달그락 팀":agentName(channel,preferences.shortNames))+"에게 이야기해주세요…":"머릿속 아이디어를 들려주세요. 이미지도 좋아요."} onChange={e=>setText(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();if(!busy)void submit(e);}}} disabled={!!busy||loading}/><div className="composer-tools"><input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onChange={e=>attach(e.target.files)}/><button type="button" aria-label="이미지 첨부" disabled={!!busy} onClick={()=>fileInput.current?.click()}>＋ <span>이미지 첨부</span></button><span className="composer-hint">{workshop?(mode==="evaluate"?"평가":"작업")+" · 팀 전체 기록 공유":"대장 달그락과 함께"}</span><button type="submit" className="send" aria-label="메시지 보내기" disabled={!!busy||loading||(!text.trim()&&!attachments.length)}>↑</button></div></form>}<p className="composer-footnote">{project?.origin==="connector"?"이 프로젝트의 대화와 설계는 연결한 AI가 만들었어요. 중요한 제작 결정은 직접 검토해주세요.":project?.lastAgentMode==="mock"?"Mock · 실제 AI 분석 없이 기록만 저장됩니다.":"AI 제안은 확인이 필요해요. 중요한 제작 결정은 함께 검토합니다."}</p>
+        {connectorOnly&&room==="main"&&wantsInstruction(project)&&<InstructionCard path={aiPath} busy={!!helperLive} onStart={()=>setStarter({id:String(Date.now()),text:INSTRUCTION_TEXT,instruction:true})}/>}{connectorOnly?<HelperComposer send={starter} onConnect={()=>setHub("ai")} onPath={setAiPath} speaker={agentName(room!=="main"?room as AgentId:"chief",false)} project={project} channel={room} placeholder={workshop?(channel==="main"?"달그락 팀":agentName(channel,preferences.shortNames))+"에게 이야기해주세요…":"머릿속 아이디어를 들려주세요."} suggestion={room!=="main"?null:suggestNext(project)} onProject={accept} onLive={setHelperLive} onTurnEnd={helperTurnEnd}/>:<form className="composer" onSubmit={submit}><textarea value={text} aria-label={project?"채팅 메시지":"아이디어 입력"} placeholder={workshop?(channel==="main"?"달그락 팀":agentName(channel,preferences.shortNames))+"에게 이야기해주세요…":"머릿속 아이디어를 들려주세요. 이미지도 좋아요."} onChange={e=>setText(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();if(!busy)void submit(e);}}} disabled={!!busy||loading}/><div className="composer-tools"><input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onChange={e=>attach(e.target.files)}/><button type="button" aria-label="이미지 첨부" disabled={!!busy} onClick={()=>fileInput.current?.click()}>＋ <span>이미지 첨부</span></button><span className="composer-hint">{workshop?(mode==="evaluate"?"평가":"작업")+" · 팀 전체 기록 공유":"대장 달그락과 함께"}</span><button type="submit" className="send" aria-label="메시지 보내기" disabled={!!busy||loading||(!text.trim()&&!attachments.length)}>↑</button></div></form>}<p className="composer-footnote">{project?.origin==="connector"?"이 프로젝트의 대화와 설계는 연결한 AI가 만들었어요. 중요한 제작 결정은 직접 검토해주세요.":project?.lastAgentMode==="mock"?"Mock · 실제 AI 분석 없이 기록만 저장됩니다.":"AI 제안은 확인이 필요해요. 중요한 제작 결정은 함께 검토합니다."}</p>
       </footer>
     </section>
     {showArtifacts&&project&&<>

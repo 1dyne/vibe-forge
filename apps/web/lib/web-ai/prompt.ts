@@ -52,14 +52,15 @@ export function toolList(): Anthropic.Tool[] {
   return tools;
 }
 
-export type TurnSituation = { projectId: string | null; projectName: string | null; channel: Room; mode: TurnMode; firstDesign?: boolean };
+export type TurnSituation = { projectId: string | null; projectName: string | null; channel: Room; mode: TurnMode; instruction?: boolean };
 
-export const FIRST_DESIGN_NOTE = [
-  "# 첫 설계 (사용자가 '내 회로 미리보기까지' 버튼을 눌렀다)",
-  "목표: 이 턴과 다음 한두 턴 안에 사용자가 자기 회로 미리보기를 보게 한다.",
-  "1. get_project로 지금 상태를 읽는다. 체크리스트(get_checklist)에서 회로를 그리는 데 꼭 필요한데 아직 모르는 것만 골라, 번호 선택지로 한 번에 묻는다(세 개 이하). 사용자가 '알아서 해 주세요'라고 하거나 이미 답했으면 묻지 않는다.",
-  "2. 답이 오면(또는 묻지 않아도 되면) 멈추지 말고 이어서: set_maker_profile → set_product_form(완성품 형태) → set_build_plan(전체 설계도) → submit_circuit(1단계 회로)까지 간다. 모르는 값은 합리적인 가정으로 두고 가정이라고 적는다.",
-  "3. 회로를 제출하면 '오른쪽 작업대의 회로 미리보기를 열어 보세요'라고 알려 주고, 승인은 사람이 화면에서 한다고 짧게 덧붙인다."
+export const INSTRUCTION_NOTE = [
+  "# 조립 설명서 만들기 (사람이 '조립 설명서 받기' 버튼을 눌렀다)",
+  "목표: 이 턴 안에 조립 설명서의 데이터를 다 채운다 — 완성품 형태, 설계도와 어림 비용, 회로, 하우징, 조립 가이드. 처음 온 사람이 긴 문답에 갇히지 않게 묻지 않고 간다.",
+  "- 핵심 동작은 아이디어에서 읽는다. 모르는 것(가진 도구, 펌웨어 경험, 크기, 전원 등)은 묻지 말고 처음 만드는 사람 기준의 기본값으로 정하고, 반드시 가정으로 표시한다: 슬롯은 assumed, 회로는 assumptions, 치수는 basis assumed, 사기 전에 볼 것은 preBuyChecks의 unknown. 예산이 없으면 묻지 않고 어림 비용만 계산한다.",
+  "- 순서: report_progress(아래 다섯 단계를 계획으로) → get_project → find_part_cards → set_maker_profile(가정 값) → set_product_form → set_build_plan → submit_circuit → set_housing_plan → set_assembly_guide(단계마다 actions와 requires를 넣는다). 단계가 바뀔 때마다 report_progress로 알린다. 다섯 단계 이름: 완성품 모양, 설계도와 어림 비용, 회로, 하우징, 조립 가이드.",
+  "- 도구가 거절하면([거절됨], '고쳐야 저장돼요') 이유를 읽고 고쳐 다시 낸다. 같은 도구를 세 번 고쳐도 안 되면 멈추고, 무엇이 막혔는지 답에 그대로 적는다. 막힌 채로 된 것처럼 말하지 않는다.",
+  "- 끝나면 짧게 말한다: 조립 설명서가 준비됐는지, 가정한 것 세 가지 이내, 승인과 '이대로 만들게요'는 사람이 화면에서 누른다는 것."
 ].join("\n");
 
 export function volatileNote(s: TurnSituation): string {
@@ -69,7 +70,7 @@ export function volatileNote(s: TurnSituation): string {
       : "지금은 열린 프로젝트가 없다. 사용자가 만들고 싶은 것을 말하면 create_project로 새 프로젝트를 만들고 이어간다. 인사나 질문뿐이면 프로젝트를 만들지 않는다.",
     s.channel !== "main" && s.channel !== "chief" ? `이 대화는 ${ROOM_NAMES[s.channel] ?? s.channel} 달그락의 대장간이다(도구에 쓰는 id는 "${s.channel}"). 그 역할로만 답한다.` : "이 대화는 메인 방이다. 대장 달그락으로서 전체 흐름을 이끈다.",
     s.mode === "evaluate" ? "평가 모드: 파일을 만들거나 설계를 바꾸지 않는다. 검사·관측 요청과 사람이 확인할 것만 말하고 기록한다." : "",
-    s.firstDesign ? FIRST_DESIGN_NOTE : ""
+    s.instruction ? INSTRUCTION_NOTE : ""
   ].filter(Boolean).join("\n\n");
 }
 

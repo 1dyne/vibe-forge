@@ -10,10 +10,10 @@ import { startServerTurn } from "../../../../lib/web-ai/server-turn";
 import { canAccess, getViewer, notFound, unauthorized, withViewerVault } from "../../../../lib/viewer";
 
 export const dynamic = "force-dynamic";
-// 웹 안의 AI가 답할 때는 응답을 돌려준 뒤에도 그 턴을 끝까지 돌린다(after). 첫 설계는 몇 분 걸릴 수 있다.
-export const maxDuration = 300;
+// 웹 안의 AI가 답할 때는 응답을 돌려준 뒤에도 그 턴을 끝까지 돌린다(after). 조립 설명서는 몇 분 걸릴 수 있다.
+export const maxDuration = 600;
 
-const Body = z.object({ projectId: z.string().uuid().nullish(), text: z.string().trim().min(1).max(4000), channel: z.enum(["main", "chief", "hwlead", "hw", "sw", "me", "id"]).default("main"), model: z.string().min(1).max(80).nullish(), images: z.array(z.object({ name: z.string().max(120).default("사진"), dataUrl: z.string().max(MAX_IMAGE_CHARS).regex(/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/) }).strict()).max(MAX_IMAGES).optional(), retry: z.boolean().optional(), mode: z.enum(["work", "evaluate"]).default("work"), firstDesign: z.boolean().optional() }).strict();
+const Body = z.object({ projectId: z.string().uuid().nullish(), text: z.string().trim().min(1).max(4000), channel: z.enum(["main", "chief", "hwlead", "hw", "sw", "me", "id"]).default("main"), model: z.string().min(1).max(80).nullish(), images: z.array(z.object({ name: z.string().max(120).default("사진"), dataUrl: z.string().max(MAX_IMAGE_CHARS).regex(/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/) }).strict()).max(MAX_IMAGES).optional(), retry: z.boolean().optional(), mode: z.enum(["work", "evaluate"]).default("work"), instruction: z.boolean().optional() }).strict();
 
 // 화면(휴대폰이든 PC든)에서 한 말을 그 사람 컴퓨터의 연결 앱에게 넘긴다.
 // AI 호출은 연결 앱이 그 사람의 ChatGPT 요금제로 하므로 여기서는 비용을 세지 않는다.
@@ -39,7 +39,7 @@ async function handlePOST(request: NextRequest) {
     const recorded = (text: string) => !!input.retry && project!.messages.filter((m) => (m.channel ?? "main") === input.channel).slice(-4).some((m) => m.role === "user" && m.text === text);
     if (project && !recorded(images.length ? `${input.text}\n\n(사진 ${images.length}장을 함께 보냈어요)` : input.text)) project = await mutateProject(project.id, (p) => { p.messages.push({ id: randomUUID(), role: "user", channel: input.channel, text: images.length ? `${input.text}\n\n(사진 ${images.length}장을 함께 보냈어요)` : input.text, createdAt: new Date().toISOString() }); });
     if (path === "server") {
-      const started = await startServerTurn({ user: viewer.user, vault: viewer.vault, project, channel: input.channel, text: input.text, images, mode: input.mode ?? "work", firstDesign: !!input.firstDesign, dashboardUrl: publicUrl(request, "/").toString() });
+      const started = await startServerTurn({ user: viewer.user, vault: viewer.vault, project, channel: input.channel, text: input.text, images, mode: input.mode ?? "work", instruction: !!input.instruction, dashboardUrl: publicUrl(request, "/").toString() });
       if ("status" in started) return NextResponse.json({ error: started.error, code: started.code, balanceUsd: started.balanceUsd, project }, { status: started.status });
       return NextResponse.json({ jobId: started.job.id, project, path });
     }

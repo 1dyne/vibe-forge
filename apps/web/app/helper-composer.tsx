@@ -28,7 +28,7 @@ const MAX_PHOTOS = 3;
 const CLAUDE_INSTALL = "npm install -g @anthropic-ai/claude-code";
 const CLAUDE_LOGIN = "claude";
 /** 보내지 못한 말. 다시 보내기를 누르면 그대로 다시 보낸다 */
-type Failed = { turnId: string; message: string; usage: boolean; code: string; text: string; photos: Photo[]; firstDesign?: boolean };
+type Failed = { turnId: string; message: string; usage: boolean; code: string; text: string; photos: Photo[]; instruction?: boolean };
 
 // 휴대폰 사진은 몇 MB씩 된다. 긴 변을 1,280px로 줄여 JPEG로 바꿔 보낸다.
 async function shrink(file: File): Promise<Photo> {
@@ -52,8 +52,8 @@ function CopyRow({ text }: { text: string }) {
 export default function HelperComposer({ project, channel, speaker, placeholder, suggestion, onProject, onLive, onTurnEnd, offlineOk = false, send = null, onConnect, onPath }: {
   /** 지금 누가 답하는지(연결 앱·웹 안의 AI·내 AI)를 바깥에 알린다 */
   onPath?: (path: "helper" | "server" | "own") => void;
-  /** 화면의 버튼이 대신 보내는 말 (예: 첫 설계). id가 바뀔 때 한 번 보낸다 */
-  send?: { id: string; text: string; firstDesign?: boolean } | null;
+  /** 화면의 버튼이 대신 보내는 말 (예: 조립 설명서). id가 바뀔 때 한 번 보낸다 */
+  send?: { id: string; text: string; instruction?: boolean } | null;
   /** 잔액이 모자랄 때 "내 AI 연결하는 방법 보기"를 누르면 연다 */
   onConnect?: () => void;
   /** 연결 앱이 꺼져 있어도 입력칸을 연다 */
@@ -138,19 +138,19 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     return shown;
   }
 
-  async function submit(e: FormEvent | null, again: Failed | null = null, starter: { text: string; firstDesign?: boolean } | null = null) {
+  async function submit(e: FormEvent | null, again: Failed | null = null, starter: { text: string; instruction?: boolean } | null = null) {
     e?.preventDefault();
     const message = starter ? starter.text : again ? again.text : text.trim() || (photos.length ? "이 사진을 봐주세요." : "");
     if (!message || busy) return;
     const sending = starter ? [] : again ? again.photos : photos;
-    const firstDesign = starter?.firstDesign ?? again?.firstDesign ?? false;
+    const instruction = starter?.instruction ?? again?.instruction ?? false;
     const turnId = again ? again.turnId : newTurnId();
     setFailed(null);
     const hadProject = !!project;
     setBusy(true); setError(null);
     onLive({ turnId, user: message, text: "", step: `${speaker}에게 전하는 중` });
     try {
-      const response = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project?.id ?? null, text: message, channel, ...(chosen ? { model: chosen } : {}), ...(sending.length ? { images: sending } : {}), ...(again ? { retry: true } : {}), ...(firstDesign ? { firstDesign: true } : {}) }) });
+      const response = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project?.id ?? null, text: message, channel, ...(chosen ? { model: chosen } : {}), ...(sending.length ? { images: sending } : {}), ...(again ? { retry: true } : {}), ...(instruction ? { instruction: true } : {}) }) });
       if (response.status === 401) { window.location.assign("/login"); return; }
       const body = await response.json();
       if (!response.ok) { if (body.code === "offline") setStatus((s) => ({ ...(s ?? { model: null, account: null }), online: false })); throw Object.assign(new Error(body.error ?? "보내지 못했어요."), { code: body.code ?? "" }); }
@@ -163,7 +163,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       const code = (caught as { code?: string }).code ?? "";
       const message2 = caught instanceof Error ? caught.message : "답변을 받지 못했어요.";
       // 보내지 못한 말은 버리지 않는다. 전송 실패로 남기고 다시 보낼 수 있게 한다.
-      setFailed({ turnId, message: message2, usage: code.includes("usage"), code, text: message, photos: sending, firstDesign });
+      setFailed({ turnId, message: message2, usage: code.includes("usage"), code, text: message, photos: sending, instruction });
       if (!again && !starter) { setText(""); setPhotos([]); }
       await onTurnEnd({ turnId, user: message, assistant: (caught as { partial?: string }).partial || null, error: message2, hadProject });
     } finally {
@@ -172,7 +172,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     }
   }
 
-  // 화면의 버튼(첫 설계 등)이 보낸 말. 같은 id는 한 번만 보낸다.
+  // 화면의 버튼(조립 설명서 등)이 보낸 말. 같은 id는 한 번만 보낸다.
   const sentStarter = useRef<string | null>(null);
   const usable = !!status && (status.online || status.path === "server" || offlineOk);
   useEffect(() => {

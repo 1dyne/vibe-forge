@@ -18,6 +18,7 @@ import { addCredit, balanceOf, ensureStartCredit } from "../apps/web/lib/web-ai/
 import { runToolLoop } from "../apps/web/lib/web-ai/loop";
 import { scriptedModel, type ScriptStep } from "../apps/web/lib/web-ai/model";
 import { costUsd } from "../apps/web/lib/web-ai/pricing";
+import { instructionState } from "../apps/web/lib/web-ai/instruction";
 import { systemBlocks, toolList } from "../apps/web/lib/web-ai/prompt";
 import { serverTurnDone, setWebAiModelFactory } from "../apps/web/lib/web-ai/server-turn";
 import { SpendDenied, reserve, resetSpendMemory, settle, spendSummary } from "../apps/web/lib/web-ai/spend-guard";
@@ -72,7 +73,7 @@ async function say(token: string, body: Record<string, unknown>) {
   return { status: response.status, sent, events: read.events as any[] };
 }
 
-const designOf = (p: LocalProject) => JSON.parse(JSON.stringify({ productForm: p.productForm, buildPlan: p.buildPlan, blueprint: p.build?.blueprint, checks: p.build?.checks.map((c: any) => [c.id ?? c.rule, c.status]) }), (key, value) => ["id", "createdAt", "updatedAt", "at", "submittedAt", "projectId"].includes(key) ? undefined : value);
+const designOf = (p: LocalProject) => JSON.parse(JSON.stringify({ productForm: p.productForm, buildPlan: p.buildPlan, blueprint: p.build?.blueprint, housing: p.housing, assembly: p.assembly, checks: p.build?.checks.map((c: any) => [c.id ?? c.rule, c.status]) }), (key, value) => ["id", "createdAt", "updatedAt", "at", "submittedAt", "projectId"].includes(key) ? undefined : value);
 
 describe("웹 안의 AI · 도구 고리", () => {
   it("커넥터와 같은 도구 목록과 안내문을 받는다 (dalgeurak_guide는 지침으로)", async () => {
@@ -95,12 +96,12 @@ describe("웹 안의 AI · 도구 고리", () => {
     for (const human of ["approve_circuit", "approve_mockup", "enter_workshop", "complete", "next_version", "reopen"]) expect(names).not.toContain(human);
   });
 
-  it("거절(ToolError)을 받고 스스로 고쳐, 사만다 시드와 같은 프로젝트 상태가 된다", async () => {
+  it("거절(ToolError)을 받고 스스로 고쳐, 사만다 시드와 같은 조립 설명서 상태가 된다", async () => {
     const s = await seed();
     const byTool = (tool: string) => s.calls.find((c) => c.tool === tool)!;
     // 커넥터 경로: 시드를 그대로 부른다
     const connector = await person("커넥터");
-    for (const tool of ["set_maker_profile", "set_product_form", "set_build_plan", "submit_circuit"]) {
+    for (const tool of ["set_maker_profile", "set_product_form", "set_build_plan", "submit_circuit", "set_housing_plan", "set_assembly_guide"]) {
       const result = await mcp(connector.token, tool, JSON.parse(JSON.stringify(byTool(tool).args).replaceAll("$PROJECT", connector.projectId)));
       expect(result.isError, result.content[0].text).toBeFalsy();
     }
@@ -118,27 +119,33 @@ describe("웹 안의 AI · 도구 고리", () => {
       },
       { tools: [{ name: "set_build_plan", input: args("set_build_plan") }], usage: { input: 400, output: 1500, cacheRead: 24000 } },
       { tools: [{ name: "submit_circuit", input: args("submit_circuit") }], usage: { input: 400, output: 1000, cacheRead: 26000 } },
-      { text: "회로를 올렸어요. 오른쪽 작업대에서 회로 미리보기를 열어 보세요.", usage: { input: 300, output: 120, cacheRead: 28000 } }
+      { tools: [{ name: "report_progress", input: { projectId: web.projectId, title: "조립 설명서를 만들고 있어요", plan: [{ label: "하우징", status: "doing" }], thinking: "하우징을 그려요" } }, { name: "set_housing_plan", input: args("set_housing_plan") }], usage: { input: 300, output: 1400, cacheRead: 27000 } },
+      { tools: [{ name: "set_assembly_guide", input: args("set_assembly_guide") }], usage: { input: 300, output: 2500, cacheRead: 29000 } },
+      { text: "조립 설명서가 준비됐어요. 승인은 화면의 버튼으로 직접 해 주세요.", usage: { input: 300, output: 120, cacheRead: 31000 } }
     ];
     const fake = scriptedModel(steps);
     setWebAiModelFactory(() => fake);
     const before = (await ensureStartCredit(web.userId)).balanceUsd;
     expect(before).toBe(1);
-    const { status, events } = await say(web.token, { projectId: web.projectId, text: "내 회로 미리보기까지 가 주세요", channel: "main", firstDesign: true });
+    const { status, events } = await say(web.token, { projectId: web.projectId, text: "내 조립 설명서를 만들어 주세요", channel: "main", instruction: true });
     expect(status).toBe(200);
     expect(rejection).toMatch(/^\[거절됨\]/);
     expect(rejection).toContain("set_product_form");
     const done = events.find((e) => e.type === "done");
-    expect(done.text).toContain("회로 미리보기");
+    expect(done.text).toContain("조립 설명서");
     expect(events.filter((e) => e.type === "status").map((e) => e.text)).toEqual(expect.arrayContaining(["회로 제출", "완성품 형태 정하기"].map((t) => expect.stringContaining(t.slice(0, 2)))));
 
     const a = (await getProjectAs(connector))!;
     const b = (await getProjectAs(web))!;
     expect(designOf(b)).toEqual(designOf(a));
     expect(b.messages.at(-1)!.role).toBe("assistant");
+    // 서버가 조립 설명서의 다섯 조각을 진행 표시로 남긴다 (P2의 화면이 읽는다)
+    expect(b.liveStatus!.title).toBe("조립 설명서가 준비됐어요");
+    expect(b.liveStatus!.plan).toEqual(["완성품 모양", "설계도와 어림 비용", "회로", "하우징", "조립 가이드"].map((label) => ({ label, status: "done" })));
+    expect(instructionState(b).ready).toBe(true);
 
     // 실제 사용 토큰으로 계산한 비용만큼 잔액이 줄고, 줄이 남는다
-    const total = { input: 4600, output: 4220, cacheRead: 101000, cacheWrite: 20000 };
+    const total = { input: 5200, output: 8120, cacheRead: 160000, cacheWrite: 20000 };
     const expected = costUsd(PRICE, total);
     const usage = events.find((e) => e.type === "usage");
     expect(usage.usd).toBeCloseTo(expected, 6);
@@ -146,9 +153,30 @@ describe("웹 안의 AI · 도구 고리", () => {
     expect(after.balanceUsd).toBeCloseTo(before - expected, 6);
     const line = after.lines.at(-1)!;
     expect(line).toMatchObject({ kind: "turn", tokens: total });
-    expect(line.what).toContain("첫 설계");
+    expect(line.what).toContain("조립 설명서");
     expect(line.balanceUsd).toBeCloseTo(after.balanceUsd, 6);
     expect((await spendSummary()).today).toBeCloseTo(expected, 6);
+  });
+
+  it("조립 설명서: 끝내 고치지 못한 거절은 막힌 것으로 남는다", async () => {
+    const s = await seed();
+    const web = await person("막힘 남기기");
+    const args = (tool: string) => JSON.parse(JSON.stringify(s.calls.find((c) => c.tool === tool)!.args).replaceAll("$PROJECT", web.projectId));
+    const broken = { ...args("set_housing_plan"), regions: [] };
+    setWebAiModelFactory(() => scriptedModel([
+      { tools: ["set_maker_profile", "set_product_form", "set_build_plan", "submit_circuit"].map((name) => ({ name, input: args(name) })) },
+      { tools: [{ name: "set_housing_plan", input: broken }] },
+      { tools: [{ name: "set_housing_plan", input: broken }] },
+      { tools: [{ name: "set_housing_plan", input: broken }] },
+      { text: "하우징이 세 번 거절돼 멈췄어요." }
+    ]));
+    await say(web.token, { projectId: web.projectId, text: "내 조립 설명서를 만들어 주세요", channel: "main", instruction: true });
+    const project = (await getProjectAs(web))!;
+    const state = instructionState(project);
+    expect(state.pieces.filter((p) => p.done).map((p) => p.key)).toEqual(["form", "plan", "circuit"]);
+    expect(state.ready).toBe(false);
+    expect(project.liveStatus!.title).toBe("조립 설명서를 다 만들지 못했어요");
+    expect(project.liveStatus!.thinking).toContain("하우징: 고쳐야 저장돼요");
   });
 
   it("사람만 하는 일을 모델이 부르려 해도 실행되지 않는다", async () => {

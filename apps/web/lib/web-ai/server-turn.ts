@@ -9,6 +9,7 @@ import { withVault, type Vault } from "../vault";
 import { balanceOf, chargeTurn, ensureStartCredit } from "./credit";
 import { STOP_TEXT, runToolLoop, turnLimits, type TurnResult } from "./loop";
 import { mockModelFor } from "./mock";
+import { instructionLiveStatus, instructionState } from "./instruction";
 import { anthropicModel, type WebAiModel } from "./model";
 import { krwText, priceFor, type Price } from "./pricing";
 import { systemBlocks, toolList, type Room, type TurnMode, type TurnSituation } from "./prompt";
@@ -83,14 +84,14 @@ export const serverTurnDone = (jobId: string) => running.get(jobId) ?? Promise.r
 
 export async function startServerTurn(input: {
   user: PublicUser; vault: Vault; project: LocalProject | null; channel: Room; text: string; images: HelperImage[];
-  mode: TurnMode; firstDesign: boolean; dashboardUrl: string;
+  mode: TurnMode; instruction: boolean; dashboardUrl: string;
 }): Promise<{ job: HelperJob } | Denial> {
-  const situation: TurnSituation = { projectId: input.project?.id ?? null, projectName: input.project?.name ?? null, channel: input.channel, mode: input.mode, firstDesign: input.firstDesign && !!input.project };
+  const situation: TurnSituation = { projectId: input.project?.id ?? null, projectName: input.project?.name ?? null, channel: input.channel, mode: input.mode, instruction: input.instruction && !!input.project };
   const chosen = modelAndPrice(situation);
   if ("status" in chosen) return chosen;
   const credit = input.user.credit?.startGrantedAt ? await balanceOf(input.user.id) : await ensureStartCredit(input.user.id);
   if (credit.balanceUsd < MIN_BALANCE_USD()) return { status: 402, code: "credit_exhausted", error: CREDIT_EXHAUSTED, balanceUsd: credit.balanceUsd };
-  const limits = turnLimits(situation.firstDesign);
+  const limits = turnLimits(situation.instruction);
   limits.maxUsd = Math.min(limits.maxUsd, credit.balanceUsd);
   let ticket: string;
   try { ticket = await reserve(input.user.id, chosen.price.source === "mock" ? 0 : limits.maxUsd); }
@@ -121,7 +122,7 @@ export async function startServerTurn(input: {
     let balanceUsd = credit.balanceUsd;
     try {
       if (done.usd > 0) {
-        const what = `웹 안의 AI · ${ROOM_LABEL[input.channel] ?? "대화"} · 도구 ${done.toolCalls.length}번${situation.firstDesign ? " · 첫 설계" : ""}${done.stopped ? " · 상한에서 멈춤" : ""}${done.error ? " · 중간에 실패" : ""}`;
+        const what = `웹 안의 AI · ${ROOM_LABEL[input.channel] ?? "대화"} · 도구 ${done.toolCalls.length}번${situation.instruction ? " · 조립 설명서" : ""}${done.stopped ? " · 상한에서 멈춤" : ""}${done.error ? " · 중간에 실패" : ""}`;
         const line = await chargeTurn(input.user.id, done.usd, what, done.use);
         balanceUsd = line?.balanceUsd ?? balanceUsd;
       }
@@ -141,6 +142,11 @@ export async function startServerTurn(input: {
         const agent: AgentId = input.channel === "main" || input.channel === "chief" ? "chief" : input.channel as AgentId;
         p.messages.push({ id: randomUUID(), role: "assistant", agent, channel: input.channel as ChatChannel, text, createdAt: new Date().toISOString() });
       }).catch((error) => console.error("web ai reply not saved", error instanceof Error ? error.message : "unknown"));
+    }
+    // 조립 설명서: 무엇이 찼고 무엇이 막혔는지를 진행 표시로 남긴다(모델이 빠뜨려도 서버가 계산한다)
+    if (situation.instruction && job.projectId) {
+      const rejected = done.toolCalls.filter((c) => !c.ok && c.error).map((c) => ({ name: c.name, error: c.error! }));
+      await mutateProject(job.projectId, (p) => { if (p.ownerId === input.user.id) p.liveStatus = instructionLiveStatus(instructionState(p, rejected)); }).catch(() => {});
     }
     pushJobEvent(job.id, input.user.id, { type: "usage", usd: done.usd, balanceUsd, stopped: done.stopped });
     if (done.error && !done.text.trim()) pushJobEvent(job.id, input.user.id, { type: "error", code: "web_ai_failed", message: "답을 만들다가 멈췄어요. 잠시 후 다시 보내 주세요." });
