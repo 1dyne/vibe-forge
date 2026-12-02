@@ -19,7 +19,7 @@ const num = (name: string, fallback: number) => { const raw = process.env[name];
 export function turnLimits(firstDesign = false): TurnLimits {
   return {
     maxToolCalls: num(firstDesign ? "WEB_AI_FIRST_DESIGN_MAX_TOOL_CALLS" : "WEB_AI_MAX_TOOL_CALLS", firstDesign ? 24 : 16),
-    maxUsd: num(firstDesign ? "WEB_AI_FIRST_DESIGN_MAX_USD" : "WEB_AI_MAX_TURN_USD", firstDesign ? 0.6 : 0.3),
+    maxUsd: num(firstDesign ? "WEB_AI_FIRST_DESIGN_MAX_USD" : "WEB_AI_MAX_TURN_USD", firstDesign ? 0.8 : 0.5),
     maxMs: num("WEB_AI_MAX_TURN_SECONDS", firstDesign ? 300 : 180) * 1000,
     maxTokensPerCall: num("WEB_AI_MAX_OUTPUT_TOKENS", 8000)
   };
@@ -80,10 +80,12 @@ export async function runToolLoop(input: {
 
   for (;;) {
     if (now() - started > input.limits.maxMs) return finish("time");
-    // 다음 호출의 최악값: 앞서 읽은 것은 캐시로, 새로 붙은 것은 캐시 쓰기로, 출력은 상한까지 쓴다고 본다.
+    // 다음 호출의 어림: 앞서 읽은 것은 캐시로, 새로 붙은 것은 캐시 쓰기로, 출력은 상한의 절반을 쓴다고 본다.
+    // 첫 호출은 캐시가 비어 있다고 보고 전부 캐시 쓰기로 센다. 어림이 남은 몫을 넘으면 부르지 않는다.
+    const expectedOutput = Math.ceil(input.limits.maxTokensPerCall / 2);
     const projected = rounds === 0
-      ? costUsd(input.price, { input: 0, output: input.limits.maxTokensPerCall, cacheRead: 0, cacheWrite: lastInput })
-      : costUsd(input.price, { input: 0, output: input.limits.maxTokensPerCall, cacheRead: lastInput, cacheWrite: pending });
+      ? costUsd(input.price, { input: 0, output: expectedOutput, cacheRead: 0, cacheWrite: lastInput })
+      : costUsd(input.price, { input: 0, output: expectedOutput, cacheRead: lastInput, cacheWrite: pending });
     if (usd + projected > input.limits.maxUsd) return finish("budget");
 
     // 마지막 메시지에 캐시 표시를 달아, 같은 턴의 다음 호출이 앞부분을 캐시에서 읽게 한다.

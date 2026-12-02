@@ -7,6 +7,7 @@ import { POST as mcpPost } from "../apps/web/app/api/mcp/[token]/route";
 import { POST as chat } from "../apps/web/app/api/helper/chat/route";
 import { GET as readJob } from "../apps/web/app/api/helper/jobs/[id]/route";
 import { GET as statusRoute } from "../apps/web/app/api/helper/status/route";
+import { GET as pathGet, POST as pathPost } from "../apps/web/app/api/me/ai-path/route";
 import { resetHelperRelay } from "../apps/web/lib/helper-relay";
 import { getProject } from "../apps/web/lib/local-project-store";
 import { TOOLS } from "../apps/web/lib/mcp-tools";
@@ -271,6 +272,20 @@ describe("쓰는 길 정하기", () => {
     expect(called).toBe(0);
     const s = await (await statusRoute(new NextRequest(`${ORIGIN}/api/helper/status`, { headers: cookie(web.token) }))).json();
     expect(s.path).toBe("own");
+  });
+
+  it("계정 화면에서 길을 바꾸고, 잔액 줄(언제·무엇에·얼마·남은 잔액)을 본다", async () => {
+    const web = await person("길 바꾸기");
+    const own = await (await pathPost(post("/api/me/ai-path", { path: "own" }, cookie(web.token)))).json();
+    expect(own).toMatchObject({ path: "own", webAi: { chosen: false } });
+    const back = await (await pathPost(post("/api/me/ai-path", { path: "web" }, cookie(web.token)))).json();
+    expect(back.path).toBe("server");
+    const view = await (await pathGet(new NextRequest(`${ORIGIN}/api/me/ai-path`, { headers: cookie(web.token) }))).json();
+    expect(view.lines[0]).toMatchObject({ kind: "start", what: "가입 시작 한도", usd: 1, balanceUsd: 1 });
+    expect(view.lines[0].at).toBeTruthy();
+    // 운영자가 막은 계정은 웹 안의 AI를 고를 수 없다
+    const blocked = await person("막힘", false);
+    expect((await pathPost(post("/api/me/ai-path", { path: "web" }, cookie(blocked.token)))).status).toBe(403);
   });
 
   it("상태에 지금 길과 남은 잔액(원 어림)이 보인다", async () => {

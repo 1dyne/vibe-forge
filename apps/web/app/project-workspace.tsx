@@ -7,6 +7,7 @@ import { workbenchItems } from "../lib/workbench";
 import WorkbenchPanel from "./workbench-panel";
 import ConnectPanel from "./connect-panel";
 import AccountHub, { type HubTab } from "./account-hub";
+import FirstDesignCard, { FIRST_DESIGN_TEXT, wantsFirstDesign } from "./first-design-card";
 import ProjectSettings from "./project-settings";
 import StatusPanel from "./status-panel";
 import { autoStatus, boardOf, viewBoard } from "../lib/board";
@@ -34,7 +35,7 @@ import IssueDialog, { IssueButton } from "./issue-dialog";
 import { ReleaseBadge, ReleaseBar } from "./release-bar";
 import { OPEN_QA_EVENT } from "./person-post";
 
-type ViewerInfo = { kind: "operator" } | { kind: "user"; name: string; webAi: boolean; projectLimit?: number; credit?: { remainingUsd: number; allowanceUsd: number } | null };
+type ViewerInfo = { kind: "operator" } | { kind: "user"; name: string; webAi: boolean; projectLimit?: number; credit?: { balanceUsd: number; web: boolean } | null };
 const phaseNames = {brainstorm:"아이디어",circuit:"계획 · 회로",mockup:"계획 · 3D",handoff:"계획 · 작업 준비",workshop:"대장간"};
 // 달그락은 팀마다 색이 다르다(대장 민트, 하드웨어 붉은색, 소프트웨어 파란색, 기구설계 노란색, 제품 디자인 보라색).
 const characterSrc=(agent:AgentId,frame:"idle"|"thinking_1"|"thinking_2")=>"/characters/"+(agent==="chief"?"":agent+"/")+frame+".png";
@@ -62,6 +63,9 @@ export default function ProjectWorkspace() {
   const [connectTab,setConnectTab]=useState<"ai"|"dev"|null>(null);
   const [makerHelp,setMakerHelp]=useState(false);
   const [hub,setHub]=useState<HubTab|null>(null);
+  // 첫 설계 버튼이 입력창을 통해 보내는 말, 지금 누가 답하는지(연결 앱·웹 안의 AI·내 AI)
+  const [starter,setStarter]=useState<{id:string;text:string;firstDesign:boolean}|null>(null);
+  const [aiPath,setAiPath]=useState<"helper"|"server"|"own"|null>(null);
   // 연결 앱이 답을 흘려보내는 동안의 말풍선과, 아직 프로젝트가 없는 대화(저장할 곳이 없어 화면에만 둔다).
   const [helperLive,setHelperLive]=useState<HelperLive|null>(null);
   const [loose,setLoose]=useState<Array<{turnId:string;role:"user"|"assistant";text:string}>>([]);
@@ -131,8 +135,8 @@ export default function ProjectWorkspace() {
   async function personPost(path:string,body:Record<string,unknown>) {if(!project)return null;try{const r=await fetch("/api/projects/"+project.id+path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});const b=await r.json();if(!r.ok)throw new Error(b.error??"반영하지 못했어요.");if(b.project)setProjects(ps=>ps.map(x=>x.id===b.project.id?b.project:x));return b;}catch(e){setError(e instanceof Error?e.message:"반영하지 못했어요.");return null;}}
   const putProject=(p:LocalProject)=>setProjects(ps=>ps.map(x=>x.id===p.id?p:x));
   useEffect(()=>{if(!project)return;const id=project.id;const on=()=>{setWorkbench(id,true,"document:qa");setPanelHidden(false);};window.addEventListener(OPEN_QA_EVENT,on);return()=>window.removeEventListener(OPEN_QA_EVENT,on);},[project?.id]);// eslint-disable-line react-hooks/exhaustive-deps
-  // Connector accounts talk to their own Claude; this page shows and approves.
-  const connectorOnly=viewer.kind==="user"&&!viewer.webAi;
+  // 참여자의 대화는 모두 같은 입력칸(HelperComposer)으로 간다. 누가 답할지(연결 앱·웹 안의 AI·내 AI)는 서버가 정한다.
+  const connectorOnly=viewer.kind==="user";
   const busyRef=useRef("");busyRef.current=busy;
   useEffect(()=>{fetch("/api/projects",{cache:"no-store"}).then(async r=>{if(r.status===401){window.location.assign("/login");return;}if(!r.ok)throw new Error("프로젝트를 불러오지 못했습니다. 로그인 상태를 확인해주세요.");const b=await r.json();setProjects(b.projects);if(b.viewer)setViewer(b.viewer);
     // 마을의 내 방이 대장간의 진행만큼 자라게 숫자만 알려 둔다.
@@ -248,7 +252,7 @@ export default function ProjectWorkspace() {
             return <nav className="rooms project-rooms" id={"rooms-"+p.id} aria-label={p.name+" 대장간"}><button disabled={!!busy} className={active&&room==="main"?"selected":""} aria-current={active&&room==="main"?"page":undefined} onClick={()=>switchProject(p.id,"main")}>⌂ {agentName("chief",preferences.shortNames)}{badge("chief")}</button>{list.map(a=><Fragment key={a}><button disabled={!!busy} className={(active&&room===a?"selected":"")+(a==="hw"||a==="me"?" sub-room":"")} aria-current={active&&room===a?"page":undefined} onClick={()=>switchProject(p.id,a)}><span className={"agent-dot dot-"+a}/>{agentName(a,preferences.shortNames)}{badge(a)}</button></Fragment>)}</nav>;})()}
         </section>;
       })}{!projects.length&&!loading&&<p className="muted empty-projects">첫 아이디어를 이야기하면 프로젝트 폴더가 생겨요.</p>}</nav>}
-      <StartChecklist projects={projects} onIdea={()=>switchProject(null)} onProfile={()=>void openProfile()} onConnect={()=>{if(project)setHub("ai");else switchProject(null);}}/><div className="sidebar-bottom" data-tour="settings"><span className="online-dot"/> {viewer.kind==="user"?viewer.name+"의 작업 공간":"내 작업 공간"}{viewer.kind==="user"&&viewer.webAi&&viewer.credit&&viewer.credit.allowanceUsd>0&&<span className="credit-line" title="앱 안에서 대장 달그락과 대화할 때만 줄어요. 내 Claude에 커넥터를 연결해 쓰면 줄지 않아요.">오늘 남은 대화 {Math.round((viewer.credit.remainingUsd/viewer.credit.allowanceUsd)*100)}%</span>}{viewer.kind==="operator"&&<a className="admin-link" href="/admin"><IconPeople/> 참여자 관리</a>}<button className="me-button" data-tour="ai-connect" onClick={()=>setHub("skill")}><IconPerson/> {viewer.kind==="user"?viewer.name:"내 계정"}</button></div>
+      <StartChecklist projects={projects} onIdea={()=>switchProject(null)} onProfile={()=>void openProfile()} onConnect={()=>{if(project)setHub("ai");else switchProject(null);}}/><div className="sidebar-bottom" data-tour="settings"><span className="online-dot"/> {viewer.kind==="user"?viewer.name+"의 작업 공간":"내 작업 공간"}{viewer.kind==="user"&&viewer.credit?.web&&<button type="button" className="credit-line" onClick={()=>setHub("ai")} title="웹 안의 달그락 AI와 대화할 때만 줄어요. 내 AI(커넥터·연결 앱)로 쓰면 줄지 않아요.">달그락 AI 잔액 약 {Math.round(viewer.credit.balanceUsd*1400).toLocaleString("ko-KR")}원</button>}{viewer.kind==="operator"&&<a className="admin-link" href="/admin"><IconPeople/> 참여자 관리</a>}<button className="me-button" data-tour="ai-connect" onClick={()=>setHub("skill")}><IconPerson/> {viewer.kind==="user"?viewer.name:"내 계정"}</button></div>
     </aside>
     <div className="sidebar-resizer" aria-hidden="true"/>
     <section className="chat-panel" id="chat-panel" aria-label="대화">
@@ -282,7 +286,7 @@ export default function ProjectWorkspace() {
       </div>
       
       <footer className="composer-area" data-tour="composer" id="composer-area">{error&&<div role="alert" className="error-banner">{error}<button onClick={()=>setError("")}>닫기</button></div>}{attachments.length>0&&<div className="attachment-previews">{attachments.map((a,i)=><div key={i}><img src={a.dataUrl} alt={a.name}/><button type="button" aria-label={a.name+" 첨부 제거"} onClick={()=>setAttachments(attachments.filter((_,j)=>j!==i))}>×</button></div>)}</div>}
-        {connectorOnly?<HelperComposer speaker={agentName(room!=="main"?room as AgentId:"chief",false)} project={project} channel={room} placeholder={workshop?(channel==="main"?"달그락 팀":agentName(channel,preferences.shortNames))+"에게 이야기해주세요…":"머릿속 아이디어를 들려주세요."} suggestion={room!=="main"?null:suggestNext(project)} onProject={accept} onLive={setHelperLive} onTurnEnd={helperTurnEnd}/>:<form className="composer" onSubmit={submit}><textarea value={text} aria-label={project?"채팅 메시지":"아이디어 입력"} placeholder={workshop?(channel==="main"?"달그락 팀":agentName(channel,preferences.shortNames))+"에게 이야기해주세요…":"머릿속 아이디어를 들려주세요. 이미지도 좋아요."} onChange={e=>setText(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();if(!busy)void submit(e);}}} disabled={!!busy||loading}/><div className="composer-tools"><input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onChange={e=>attach(e.target.files)}/><button type="button" aria-label="이미지 첨부" disabled={!!busy} onClick={()=>fileInput.current?.click()}>＋ <span>이미지 첨부</span></button><span className="composer-hint">{workshop?(mode==="evaluate"?"평가":"작업")+" · 팀 전체 기록 공유":"대장 달그락과 함께"}</span><button type="submit" className="send" aria-label="메시지 보내기" disabled={!!busy||loading||(!text.trim()&&!attachments.length)}>↑</button></div></form>}<p className="composer-footnote">{project?.origin==="connector"?"이 프로젝트의 대화와 설계는 연결한 AI가 만들었어요. 중요한 제작 결정은 직접 검토해주세요.":project?.lastAgentMode==="mock"?"Mock · 실제 AI 분석 없이 기록만 저장됩니다.":"AI 제안은 확인이 필요해요. 중요한 제작 결정은 함께 검토합니다."}</p>
+        {connectorOnly&&room==="main"&&wantsFirstDesign(project)&&<FirstDesignCard path={aiPath} busy={!!helperLive} onStart={()=>setStarter({id:String(Date.now()),text:FIRST_DESIGN_TEXT,firstDesign:true})}/>}{connectorOnly?<HelperComposer send={starter} onConnect={()=>setHub("ai")} onPath={setAiPath} speaker={agentName(room!=="main"?room as AgentId:"chief",false)} project={project} channel={room} placeholder={workshop?(channel==="main"?"달그락 팀":agentName(channel,preferences.shortNames))+"에게 이야기해주세요…":"머릿속 아이디어를 들려주세요."} suggestion={room!=="main"?null:suggestNext(project)} onProject={accept} onLive={setHelperLive} onTurnEnd={helperTurnEnd}/>:<form className="composer" onSubmit={submit}><textarea value={text} aria-label={project?"채팅 메시지":"아이디어 입력"} placeholder={workshop?(channel==="main"?"달그락 팀":agentName(channel,preferences.shortNames))+"에게 이야기해주세요…":"머릿속 아이디어를 들려주세요. 이미지도 좋아요."} onChange={e=>setText(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();if(!busy)void submit(e);}}} disabled={!!busy||loading}/><div className="composer-tools"><input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onChange={e=>attach(e.target.files)}/><button type="button" aria-label="이미지 첨부" disabled={!!busy} onClick={()=>fileInput.current?.click()}>＋ <span>이미지 첨부</span></button><span className="composer-hint">{workshop?(mode==="evaluate"?"평가":"작업")+" · 팀 전체 기록 공유":"대장 달그락과 함께"}</span><button type="submit" className="send" aria-label="메시지 보내기" disabled={!!busy||loading||(!text.trim()&&!attachments.length)}>↑</button></div></form>}<p className="composer-footnote">{project?.origin==="connector"?"이 프로젝트의 대화와 설계는 연결한 AI가 만들었어요. 중요한 제작 결정은 직접 검토해주세요.":project?.lastAgentMode==="mock"?"Mock · 실제 AI 분석 없이 기록만 저장됩니다.":"AI 제안은 확인이 필요해요. 중요한 제작 결정은 함께 검토합니다."}</p>
       </footer>
     </section>
     {showArtifacts&&project&&<>
