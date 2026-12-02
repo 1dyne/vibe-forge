@@ -31,3 +31,16 @@ export function track(name: string, props?: Props) {
 }
 
 if (typeof window !== "undefined") window.addEventListener("pagehide", flush);
+
+// 어느 입구로 들어왔는지: "main"(dalgrak.app 설명형 첫 화면) 또는 "find"(온보딩 먼저).
+// 이 브라우저에만 적어 두고, 주소가 바뀌는 곳(온보딩 주소 → 대장간 주소의 가입 화면)에는 ?entry=로 넘긴다.
+// 개인정보가 아니라 입구 이름 하나다.
+export type Entry = "main" | "find";
+const ENTRY_KEY = "dalgrak_entry";
+export function rememberEntry(entry: Entry) {
+  try { localStorage.setItem(ENTRY_KEY, entry); } catch { /* 저장 못 해도 세는 것만 빠진다 */ }
+}
+export function currentEntry(fallback: Entry = "find"): Entry {
+  try { const v = localStorage.getItem(ENTRY_KEY); if (v === "main" || v === "find") return v; } catch { /* 없으면 기본값 */ }
+  return fallback;
+}

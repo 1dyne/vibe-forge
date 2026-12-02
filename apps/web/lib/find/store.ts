@@ -303,6 +303,17 @@ export async function recentEvents(name: string, limit = 40): Promise<EventRecor
   if (storageKind() === "postgres") return (await (await db()).query("SELECT name, session, props, created_at FROM find_events WHERE name = $1 ORDER BY created_at DESC LIMIT $2", [name, limit])).rows.map((r) => ({ name: r.name, session: r.session, props: r.props ?? {}, createdAt: new Date(r.created_at).toISOString() }));
   return serial(async () => (await readData()).events.filter((e) => e.name === name).slice(-limit).reverse());
 }
+/** 운영 화면용: 두 입구(설명 먼저 / 온보딩 먼저)의 단계별 세션 수 */
+export async function entryFunnel() {
+  const { FUNNEL_EVENT_NAMES, entryFunnelFrom, fromRows } = await import("./entry-funnel");
+  if (storageKind() === "postgres") {
+    const pool = await db();
+    const { rows } = await pool.query("SELECT name, props->>'entry' AS entry, count(DISTINCT session)::int AS sessions FROM find_events WHERE name = ANY($1) GROUP BY 1, 2", [FUNNEL_EVENT_NAMES]);
+    const apps = await pool.query("SELECT props->>'app' AS app, count(DISTINCT session)::int AS sessions FROM find_events WHERE name = 'join_inapp' GROUP BY 1");
+    return fromRows(rows, apps.rows);
+  }
+  return serial(async () => entryFunnelFrom((await readData()).events));
+}
 export const allWaitlist = () => backend().allWaitlist();
 export const markCoupon = (id: string, sent: boolean) => backend().markCoupon(id, sent);
 export const removeEntry = (id: string) => backend().removeEntry(id);

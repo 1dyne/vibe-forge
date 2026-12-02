@@ -234,8 +234,9 @@ describe("공개 API와 저장소 (파일 저장)", () => {
     vi.stubEnv("FIND_HOSTS", "dalgeurak.kr, www.dalgeurak.kr");
     const res = await proxy(new NextRequest("https://dalgeurak.kr/", { headers: { host: "dalgeurak.kr" } }));
     expect(res.headers.get("x-middleware-rewrite")).toBe("https://dalgeurak.kr/find");
+    // 대표 주소의 "/"는 로그인하지 않았으면 설명형 첫 화면(/landing)이다. 두 입구가 각자 다른 첫 화면을 연다.
     const other = await proxy(new NextRequest("https://web.example.app/", { headers: { host: "web.example.app" } }));
-    expect(other.headers.get("x-middleware-rewrite")).toBeNull();
+    expect(other.headers.get("x-middleware-rewrite")).toBe("https://web.example.app/landing");
   });
   it("판별 → 불 확정 → 대기 신청 → 친구 추천으로 순번이 앞당겨진다", async () => {
     const analysis = await (await analyzeRoute(post("/api/find/analyze", { idea: "물 마시는 걸 자꾸 까먹어" }))).json();
