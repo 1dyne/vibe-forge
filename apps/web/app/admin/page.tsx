@@ -59,7 +59,7 @@ export default function AdminPage() {
     if (!r.ok) setError(b.error); else await load();
   }
   return <main className="admin-shell">
-    <header><h1>참여자 관리</h1><a href="/">← 대장간으로</a></header>
+    <header><h1>참여자 관리</h1><a href="/admin/find#entries">입구별 가입 흐름 →</a> <a href="/">← 대장간으로</a></header>
     {error && <div role="alert" className="error-banner">{error}</div>}
     <section className="admin-card">
       <h2>참여자 초대</h2>
