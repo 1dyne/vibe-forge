@@ -25,3 +25,5 @@ button.credit-line:hover{text-decoration:underline}
 .admin-spend b{display:block;font-size:18px}
 .admin-credit{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .admin-credit input{width:72px}
+/* 휴대폰에서도 잔액은 작게 보인다(다른 안내 글은 숨겨도) */
+@media(max-width:540px){.composer-tools .composer-hint.web-ai-hint{display:block;font-size:10px;line-height:1.35;flex:1;min-width:0}}

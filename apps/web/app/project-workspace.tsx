@@ -161,6 +161,8 @@ export default function ProjectWorkspace() {
   async function helperTurnEnd(turn:HelperTurn) {
     const b=await fetch("/api/projects",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null);
     const known=new Set(projects.map(p=>p.id));if(b)setProjects(b.projects);
+    // 답하는 동안 새로 생긴 작업물(회로 등)이 있으면 작업대에서 바로 연다
+    if(turn.hadProject&&b){const after=(b.projects as LocalProject[]).find(p=>p.id===selectedId);const before=workbenchItems(projects.find(p=>p.id===selectedId)??null);const added=after?workbenchItems(after).find(i=>i.kind==="circuit"&&!before.some(o=>o.id===i.id)):null;if(after&&added){setWorkbench(after.id,true,added.id);setPanelHidden(false);}}
     if(turn.hadProject)return;
     const created=b?(b.projects as LocalProject[]).find(p=>!known.has(p.id)):null;
     if(created){setLoose([]);setSelectedId(created.id);expand(created.id);return;}
