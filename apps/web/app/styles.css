@@ -479,4 +479,4 @@ tr.is-new{animation-name:new-flash-row}
 .inapp-open{display:flex;align-items:center;justify-content:center;min-height:48px;border:2px solid #232323;border-radius:12px;background:#9DD2C8;color:#232323;font-weight:700;text-decoration:none}
 .inapp-copy{display:flex;gap:6px}.inapp-copy input{flex:1;min-width:0;border:1px solid #cfc6b4;border-radius:8px;padding:10px;font-size:12px;background:#fff}
 .inapp-copy button{flex:none;min-height:44px;padding:0 14px;border:2px solid #232323;border-radius:10px;background:#fff;font-weight:700;cursor:pointer}
-.join-method.google.inapp{font-weight:500;font-size:13px;color:#6f6a61;border-style:dashed}
+.join-methods .join-method.google.inapp{font-weight:500;font-size:13px;color:#6f6a61;border:1.5px dashed #9a9184;background:#fff;box-shadow:none}

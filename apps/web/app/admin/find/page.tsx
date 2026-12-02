@@ -87,7 +87,8 @@ export default async function FindAdmin() {
 }
 
 const cell = { padding: "6px 8px", borderBottom: "1px solid var(--line)" } as const;
-const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "-");
+// 세션이 주소를 넘을 때 새로 생겨서 뒤 단계가 방문보다 많을 수 있다. 그때는 비율을 보이지 않는다(오해를 부른다).
+const pct = (a: number, b: number) => (b && a <= b ? `${Math.round((a / b) * 100)}%` : "-");
 
 /** 두 입구 비교: 방문 → 온보딩 끝 → 가입 화면 → 가입 → 첫 프로젝트. 칸마다 그 단계까지 온 세션 수와, 방문 대비 비율 */
 function EntryFunnelView({ funnel }: { funnel: EntryFunnel }) {
@@ -99,7 +100,7 @@ function EntryFunnelView({ funnel }: { funnel: EntryFunnel }) {
       <thead><tr><th style={{ ...cell, textAlign: "left" }}>단계</th>{ENTRIES.map((e) => <th key={e} style={{ ...cell, textAlign: "right" }}>{ENTRY_LABEL[e]}</th>)}<th style={{ ...cell, textAlign: "right" }}>입구 모름</th></tr></thead>
       <tbody>{funnel.steps.map((s) => <tr key={s.name}>
         <td style={cell}><b>{s.label}</b><div className="muted" style={{ fontSize: 10 }}>{s.hint}</div></td>
-        {ENTRIES.map((e) => <td key={e} style={{ ...cell, textAlign: "right" }}><b>{s.byEntry[e]}</b> <span className="muted">({pct(s.byEntry[e], first[e])})</span></td>)}
+        {ENTRIES.map((e) => <td key={e} style={{ ...cell, textAlign: "right" }}><b>{s.byEntry[e]}</b> <span className="muted">(방문 대비 {pct(s.byEntry[e], first[e])})</span></td>)}
         <td style={{ ...cell, textAlign: "right" }}>{s.byEntry.unknown}</td>
       </tr>)}</tbody>
     </table></div>

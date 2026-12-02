@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Reveal, StickyCta } from "../intro-kit";
 import { currentEntry, track } from "../find/track";
 import { SIGNUP_PENDING_KEY } from "../join/join-form";
@@ -22,7 +22,9 @@ export default function WelcomeView() {
 
   // 가입을 마치고 처음 온 것이면 입구별로 "가입"을 한 번 센다(가입 화면에서 구글 버튼을 누를 때 적어 둔 표시).
   // 온보딩에서 들고 온 아이디어가 있으면 내 첫 프로젝트로 만들고, 그 프로젝트로 바로 간다(거기서 첫 설계가 시작된다).
-  useEffect(() => { void (async () => {
+  // 한 번만: 개발 모드에서 효과가 두 번 돌면 같은 쪽지로 프로젝트를 두 번 만들려 하고 가입도 두 번 센다.
+  const once = useRef(false);
+  useEffect(() => { if (once.current) return; once.current = true; void (async () => {
     const entry = currentEntry("main");
     try { if (localStorage.getItem(SIGNUP_PENDING_KEY)) { localStorage.removeItem(SIGNUP_PENDING_KEY); track("signup_done", { entry }); } } catch { /* 못 세도 가입은 됐다 */ }
     let seed: string | null = null;

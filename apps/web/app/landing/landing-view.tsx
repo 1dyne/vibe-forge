@@ -36,10 +36,10 @@ export default function LandingView() {
       <figure className="l-hero-shot" aria-label="실제 예시: 사만다 재고 저울">
         <div className="l-hero-idea"><small>넣은 아이디어</small>“{SAM_IDEA.split(".")[0]}.”</div>
         <div className="l-hero-out">
-          <img src="/landing/sam-circuit.webp" alt="달그락이 그린 사만다 저울의 실제 부품 배치도와 연결선" width={420} height={510} />
-          <img src="/landing/sam-assembly.webp" alt="3D 작업대에서 보드를 헤더에 꽂는 조립 단계" width={420} height={318} />
+          <span><i>회로</i><img src="/landing/sam-circuit.webp" alt="달그락이 그린 사만다 저울의 실제 부품 배치도와 연결선" width={420} height={510} /></span>
+          <span><i>3D로 따라 하는 조립</i><img src="/landing/sam-assembly.webp" alt="3D 작업대에서 보드를 헤더에 꽂는 조립 단계" width={420} height={318} /><i>확인하고 완성 (v1)</i><img src="/landing/sam-done.webp" alt="v1 완성 표시가 있는 완성 화면" width={415} height={280} /></span>
         </div>
-        <figcaption>나온 것 · 회로와 3D 조립 순서 (실제 달그락 화면)</figcaption>
+        <figcaption>나온 것 · 회로, 3D 조립 순서, 완성 확인 (실제 달그락 화면)</figcaption>
       </figure>
     </section>
 
