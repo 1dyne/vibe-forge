@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { COUPON_TEXT, FIND_DESCRIPTION, FIND_TITLE, siteOrigin } from "../../lib/find/site";
 import FindFlow from "./find-flow";
 import "./fonts";
@@ -19,6 +20,15 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default function FindPage() {
-  return <FindFlow couponText={COUPON_TEXT} />;
+// 온보딩 전용 주소(FIND_HOSTS)로 들어왔는지: 두 입구(설명 먼저 / 온보딩 먼저)를 나눠 세는 데 쓴다.
+async function onFindHost() {
+  const h = await headers();
+  const host = (h.get("x-forwarded-host") ?? h.get("host") ?? "").split(":")[0].toLowerCase();
+  return (process.env.FIND_HOSTS ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean).includes(host);
+}
+
+export default async function FindPage() {
+  // 가입은 대장간 주소에서 한다(온보딩이 다른 주소에서 열려 있어도 그쪽으로 보낸다. 로그인 쿠키가 거기 있다).
+  const joinBase = (process.env.APP_BASE_URL ?? "").replace(/\/+$/, "");
+  return <FindFlow couponText={COUPON_TEXT} findHost={await onFindHost()} joinBase={joinBase} />;
 }

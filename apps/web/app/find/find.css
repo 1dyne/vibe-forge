@@ -648,3 +648,13 @@ button.world-enter { font: inherit; font-family: var(--font-display, Jua), sans-
 .find .screen:has(.next-bar){padding-bottom:96px}
 @media(max-width:480px){.find .next-bar span{display:none}.find .next-bar .btn{width:100%}}
 .find .next-bar{background:rgba(255,255,255,.95);border-top:1px solid rgba(0,0,0,.14);box-shadow:0 -6px 18px rgba(0,0,0,.06)}.find .next-bar span{color:#1e1f24}
+/* 온보딩의 끝: 이런 식으로 만들어져요 → 내 아이디어의 조립 설명서 받아 보기 */
+.find .made-like{display:grid;gap:10px;text-align:left}
+.find .made-like h2{margin:6px 0 0}
+.find .proj .proj-parts{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:0 14px 8px}
+.find .proj .proj-parts i{font-style:normal;font-size:11px;padding:1px 8px;border-radius:999px;background:var(--surface,#F6F5F1);border:1px solid var(--line,#E3E0D7);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.find .circuit-offer{display:grid;gap:10px;padding:16px;border-radius:18px;border:2px solid #232323;background:#fff;box-shadow:4px 4px 0 #232323;text-align:left}
+.find .circuit-offer b{font-size:17px}.find .circuit-offer ol{margin:0;padding-left:20px;display:grid;gap:4px;font-size:14px;line-height:1.6}
+.find .circuit-offer.compact{padding:0;border:0;box-shadow:none;background:transparent}
+.find .next-bar .circuit-offer .btn{width:auto}
+@media(max-width:480px){.find .next-bar .circuit-offer{width:100%}.find .next-bar .circuit-offer .btn{width:100%}}

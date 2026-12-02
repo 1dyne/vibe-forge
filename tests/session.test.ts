@@ -47,7 +47,11 @@ describe("private workspace login", () => {
     const token = await signSession(Date.now() + 10000, process.env.SESSION_SECRET!);
     expect(await verifySession(`${token}x`, process.env.SESSION_SECRET)).toBe(false);
     expect((await proxy(new NextRequest("http://localhost:3000/api/projects/test/workbench/file"))).status).toBe(401);
-    expect((await proxy(new NextRequest("http://localhost:3000/"))).headers.get("location")).toContain("/login");
+    // 로그인하지 않은 사람의 "/"는 설명형 첫 화면(/landing)을 보여 준다. 다른 화면은 여전히 로그인으로 보낸다.
+    const home = await proxy(new NextRequest("http://localhost:3000/"));
+    expect(home.headers.get("location")).toBeNull();
+    expect(home.headers.get("x-middleware-rewrite")).toContain("/landing");
+    expect((await proxy(new NextRequest("http://localhost:3000/bench"))).headers.get("location")).toContain("/login");
     expect((await proxy(new NextRequest("http://localhost:3000/api/projects", { headers: { cookie: `dalgeurak_session=${token}` } }))).status).toBe(200);
   });
   it("sets Secure cookies in production", async () => {

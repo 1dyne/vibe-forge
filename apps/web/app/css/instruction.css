@@ -1,0 +1,65 @@
+/* 내 조립 설명서(Instruction): 가입 직후 받는 한 장. 소개 페이지와 같은 먹선 말투 */
+.instruction{--ink:#232323;background:#f6f1e7;color:var(--ink);min-height:100dvh;font-size:15.5px;line-height:1.7;padding:24px 16px 80px;word-break:keep-all;overflow-wrap:break-word}
+.instruction>*{max-width:760px;margin-left:auto;margin-right:auto}
+.instruction h1,.instruction h2,.instruction .ins-btn,.instruction .ins-eyebrow{font-family:var(--font-display),var(--font-sans),sans-serif;font-weight:400}
+.instruction h1{font-size:clamp(26px,5vw,38px);line-height:1.3;margin:0}
+.ins-brand{display:inline-flex;align-items:center;gap:6px;color:inherit;text-decoration:none;font-size:14px;margin-bottom:14px}
+.ins-eyebrow{margin:0;font-size:15px;color:#2e6b5c}
+.ins-muted{color:#5d574c;margin:6px 0}.ins-muted.small,.instruction .small{font-size:13px}
+.ins-honest{margin:14px 0 4px;padding:10px 14px;border:2px solid var(--ink);border-radius:12px;background:#fbf2da;font-size:14px}
+.ins-card{margin-top:18px;border:2px solid var(--ink);border-radius:18px;background:#fff;padding:16px;box-shadow:4px 4px 0 var(--ink)}
+.ins-card h2{font-size:21px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+.ins-card h2 span{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;border:2px solid var(--ink);background:#9DD2C8;font-size:15px}
+.ins-card .mockup-view{margin:0}
+.ins-assembly{display:grid;gap:10px}
+.ins-step-text{display:grid;gap:2px}.ins-step-text small{color:#6f6a61}.ins-step-text b{font-size:16px}.ins-step-text p{margin:0;font-size:14px;color:#4d4840}
+.ins-step-nav{display:flex;gap:8px}.ins-step-nav button{min-height:40px;padding:0 14px;border:2px solid var(--ink);border-radius:10px;background:#fff;cursor:pointer;font-weight:600}
+.ins-bom{width:100%;border-collapse:collapse;font-size:14px;margin:8px 0}.ins-bom th,.ins-bom td{text-align:left;padding:8px 6px;border-bottom:1px solid #e6e0d3;vertical-align:top}
+.ins-bom th{font-size:12px;color:#6f6a61;background:#f6f1e7}.ins-bom td:last-child{white-space:nowrap;text-align:right}.ins-bom th:last-child{text-align:right}
+.ins-total{margin:6px 0 0;font-size:15px}
+.ins-choose{margin-top:22px;display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+.ins-choice{display:grid;gap:6px}
+.ins-btn{display:flex;align-items:center;justify-content:center;min-height:56px;padding:0 18px;border:2px solid var(--ink);border-radius:16px;background:#fff;color:var(--ink);font-size:20px;text-decoration:none;box-shadow:4px 4px 0 var(--ink);cursor:pointer}
+.ins-btn.primary{background:#9DD2C8}.ins-btn:disabled{opacity:.5;cursor:not-allowed;box-shadow:none}
+.ins-stop{padding:10px 12px;border:2px solid #b0514b;border-radius:12px;background:#fce6e2;font-size:13.5px}.ins-stop ul{margin:4px 0 0;padding-left:18px}
+.ins-error{color:#b0514b;font-size:14px;margin:0}
+/* 기다림 */
+.ins-wait{text-align:center;display:grid;justify-items:center;gap:10px;padding-top:6vh}
+.ins-think{animation:ins-bob 1.6s ease-in-out infinite}@keyframes ins-bob{50%{transform:translateY(-6px)}}
+.ins-steps{list-style:none;padding:0;margin:10px 0;display:grid;gap:8px;text-align:left;width:100%;max-width:420px}
+.ins-steps li{display:grid;grid-template-columns:28px 1fr;align-items:center;gap:8px;padding:10px 12px;border:2px solid #d9d2c3;border-radius:12px;background:#fff;color:#8a8478}
+.ins-steps li i{font-style:normal;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;border:2px solid currentColor;font-size:12px}
+.ins-steps li.done{color:var(--ink);border-color:var(--ink);background:#e3f2ee}.ins-steps li.doing{color:var(--ink);border-color:var(--ink);background:#fdeee3}
+.ins-steps li small{grid-column:2;font-size:12px;color:#6f6a61}
+.ins-live{max-width:420px;width:100%;text-align:left;font-size:13px}.ins-live ul{margin:6px 0 0;padding-left:18px}.ins-live .done{color:#589567}.ins-live .doing{font-weight:700}
+@media(max-width:640px){.ins-choose{grid-template-columns:1fr}.ins-card{padding:12px}}
+@media(prefers-reduced-motion:reduce){.ins-think{animation:none}}
+/* 넓은 화면: 한 장처럼 두 칸 (3D | 조립, 부품 | 검사) */
+.instruction>.ins-grid{max-width:1180px}
+.ins-grid{display:grid;gap:0 18px;align-items:start}
+.instruction>.ins-head,.instruction>.ins-choose{max-width:1180px}
+@media(min-width:960px){.ins-grid{grid-template-columns:1fr 1fr}.ins-card .mockup-view .product-notes{display:none}}
+.ins-card .mockup-view .zoom-slider{display:none}
+.ins-partial{margin:10px 0 0;padding:10px 14px;border:2px solid #b0514b;border-radius:12px;background:#fce6e2;font-size:14px}
+.ins-assume{margin:10px 0 0;font-size:13.5px;border:1.5px dashed #9a9184;border-radius:12px;padding:8px 12px;background:#fff}.ins-assume ul{margin:6px 0 0;padding-left:18px}
+.ins-wait .ins-btn{min-width:min(100%,340px)}
+/* 부품 목록: 값이 없을 때는 줄마다 "확인 필요" 대신 한 줄 안내 */
+.ins-bom tr.owned td{color:#2e6b5c}.ins-bom-sub td{font-size:12px;color:#6f6a61;background:#faf7f0}
+.ins-bom-plain{margin:8px 0;padding-left:18px;font-size:14px;display:grid;gap:4px}
+.ins-assume-box{margin-top:12px;padding:12px 14px;border:2px dashed var(--ink);border-radius:12px;background:#fffdf6;font-size:14px}
+.ins-assume-box ul{margin:6px 0;padding-left:18px;display:grid;gap:3px}
+.ins-stop-block{margin-top:18px}
+/* 두 버튼: 휴대폰과 낮은 화면에서는 아래에 붙은 띠로 늘 보인다 */
+.ins-choose{grid-template-columns:1fr 1fr;gap:10px 14px}
+.ins-choose-note{grid-column:1/-1;margin:0}
+@media(max-width:640px),(max-height:820px){
+  .instruction{padding-bottom:150px}
+  .ins-choose{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;max-width:none!important;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:rgba(246,241,231,.96);border-top:2px solid var(--ink);backdrop-filter:blur(6px);grid-template-columns:1fr 1fr}
+  .ins-choose .ins-btn{min-height:50px;font-size:17px;box-shadow:3px 3px 0 var(--ink);padding:0 8px}
+  .ins-choose-note{font-size:12px}
+}
+@media(max-width:640px){.ins-choose{grid-template-columns:1fr 1fr}}
+.ins-modal{position:fixed;inset:0;z-index:50;background:rgba(35,35,35,.45);display:grid;place-items:center;padding:16px}
+.ins-modal-card{max-width:460px;width:100%;background:#fff;border:2px solid var(--ink);border-radius:18px;box-shadow:6px 6px 0 var(--ink);padding:18px}
+.ins-modal-card h2{font-size:22px;margin:0 0 6px}.ins-modal-card ol{margin:6px 0 10px;padding-left:20px}
+.ins-modal-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.ins-modal-actions .ins-btn{font-size:17px;min-height:50px}
