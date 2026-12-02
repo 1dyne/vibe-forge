@@ -53,3 +53,5 @@
   .landing .l-flow article{grid-template-columns:56px 1fr;column-gap:12px}.landing .l-flow img{width:56px;height:56px;grid-row:span 2}
   .landing .l-flow .l-num{top:8px;right:8px}
 }
+.landing .l-hero-out>span{display:grid;gap:6px;align-content:start}
+.landing .l-hero-out i{font-style:normal;font-size:12px;font-weight:700;color:#2e6b5c}
