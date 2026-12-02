@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Reveal, StickyCta } from "../intro-kit";
+import { currentEntry, track } from "../find/track";
+import { SIGNUP_PENDING_KEY } from "../join/join-form";
 
 export const SEED_KEY = "dalgrak_seed";
 type Claimed = { projectId: string; name: string; created: boolean } | null;
@@ -18,8 +20,11 @@ export default function WelcomeView() {
   const [claimed, setClaimed] = useState<Claimed>(null);
   const [state, setState] = useState<"checking" | "none" | "done" | "failed">("checking");
 
-  // 온보딩에서 들고 온 아이디어가 있으면 내 프로젝트로 만든다.
+  // 가입을 마치고 처음 온 것이면 입구별로 "가입"을 한 번 센다(가입 화면에서 구글 버튼을 누를 때 적어 둔 표시).
+  // 온보딩에서 들고 온 아이디어가 있으면 내 첫 프로젝트로 만들고, 그 프로젝트로 바로 간다(거기서 첫 설계가 시작된다).
   useEffect(() => { void (async () => {
+    const entry = currentEntry("main");
+    try { if (localStorage.getItem(SIGNUP_PENDING_KEY)) { localStorage.removeItem(SIGNUP_PENDING_KEY); track("signup_done", { entry }); } } catch { /* 못 세도 가입은 됐다 */ }
     let seed: string | null = null;
     try { seed = localStorage.getItem(SEED_KEY); } catch { /* 저장소 없이도 된다 */ }
     if (!seed) { setState("none"); return; }
@@ -30,16 +35,27 @@ export default function WelcomeView() {
       if (!response.ok) throw new Error(body.error);
       setClaimed(body); setState("done");
       try { localStorage.removeItem(SEED_KEY); } catch { /* 다음에 지워진다 */ }
+      if (body.created) track("first_project", { entry, kind: String(body.kind ?? "") });
+      // 이벤트가 나갈 틈을 조금 준 뒤 그 프로젝트로 간다. 뒤로 가기로 이 화면에 다시 오지 않게 replace.
+      setTimeout(() => window.location.replace(`/?p=${encodeURIComponent(body.projectId)}`), 900);
     } catch { setState("failed"); }
   })(); }, []);
 
   const startUrl = claimed ? `/?p=${claimed.projectId}` : "/";
   const startLabel = claimed ? "내 아이디어로 시작하기" : "달그락 대장간으로 가기";
+  if (state === "checking" || state === "done") return <main className="intro">
+    <section className="hero" aria-live="polite">
+      <img src="/characters/thinking_1.png" alt="" width={120} height={120} />
+      <h1 style={{ fontSize: "clamp(26px,5vw,40px)" }}>{state === "done" && claimed ? <>“{claimed.name}”<br />첫 프로젝트로 들어가요</> : "잠깐만요"}</h1>
+      <p>{state === "done" ? "달그락들이 여기서부터 회로를 그려요." : "가입을 확인하고 있어요."}</p>
+      {state === "done" && claimed && <a className="btn-main" href={startUrl}>바로 가기</a>}
+    </section>
+  </main>;
   return <main className="intro">
     <section className="hero">
       <Reveal kind="pop"><img src="/characters/idle.png" alt="" width={120} height={120} /></Reveal>
       <Reveal delay={80}><h1>어서 와요!<br />이제 내 대장간이 생겼어요</h1></Reveal>
-      <Reveal delay={200}><p>{state === "done" && claimed ? <>아까 스케치한 <b>“{claimed.name}”</b>을 내 프로젝트로 옮겨 놨어요. 대장 달그락이 거기서부터 같이 구체적으로 만들어 가요.</> : state === "failed" ? "아까의 아이디어를 옮겨 오지 못했어요. 대장간에서 다시 한 번 들려주세요." : "대장 달그락에게 만들고 싶은 것을 들려주면 거기서부터 시작해요."}</p></Reveal>
+      <Reveal delay={200}><p>{state === "failed" ? "아까의 아이디어를 옮겨 오지 못했어요. 대장간에서 다시 한 번 들려주세요." : "대장 달그락에게 만들고 싶은 것을 들려주면 거기서부터 시작해요."}</p></Reveal>
       <Reveal delay={320}><a className="btn-main" href={startUrl}>{startLabel}</a></Reveal>
       <div className="scroll-hint">달그락 마을도 구경해 봐요 ↓</div>
     </section>
@@ -61,8 +77,8 @@ export default function WelcomeView() {
     <section>
       <Reveal><span className="tag">시작하기 전에</span><h2>이것만 알고 가요</h2></Reveal>
       <div className="needs" style={{ marginTop: 0 }}>
-        <Reveal><div><b>대화는 컴퓨터에서 해요</b>달그락과 대화하려면 컴퓨터에서 연결 프로그램을 켜야 해요. 대장간 입력창에 “터미널이 뭐예요?”부터 그림으로 알려줘요. 지금 휴대폰이라면 집에 가서 컴퓨터로 이어 하면 돼요. 아이디어는 저장돼 있어요.</div></Reveal>
-        <Reveal delay={120}><div><b>내 AI 구독을 써요</b>ChatGPT 요금제나 Claude 구독(Claude Code)으로 달그락들이 일해요. 달그락 대장간이 따로 받는 AI 값은 없어요.</div></Reveal>
+        <Reveal><div><b>웹에서 바로 대화할 수 있어요</b>가입하면 처음 1달러 상당의 AI 사용은 달그락이 내요. 첫 설계와 몇 번의 대화를 해 볼 수 있어요.</div></Reveal>
+        <Reveal delay={120}><div><b>내 AI에 연결해도 돼요</b>이미 쓰는 Claude·ChatGPT에 달그락을 커넥터로 붙이거나, 컴퓨터의 연결 앱·Claude Code로 써도 돼요. 이때는 내 구독으로 대화해요.</div></Reveal>
       </div>
     </section>
 

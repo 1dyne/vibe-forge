@@ -3,10 +3,15 @@ import { useInAppBrowser } from "../intro-kit";
 import { useEffect, FormEvent, useState } from "react";
 import GoogleNotice from "../google-notice";
 import RecoveryCode from "../recovery-code";
+import InAppNotice from "./in-app-notice";
+import { currentEntry, rememberEntry, track, type Entry } from "../find/track";
+
+/** 가입 버튼을 누른 입구. 가입을 마치고 처음 들어온 화면(/welcome)이 이것을 보고 "가입"을 한 번 센다. */
+export const SIGNUP_PENDING_KEY = "dalgrak_signup_pending";
 
 type Done = { name: string; email: string; recoveryCode: string };
 
-export default function JoinForm({ needsCode, google, email: emailOpen, askGoogleConsent }: { needsCode: boolean; google: boolean; /** 이메일 가입을 화면에 내놓을지 */ email: boolean; askGoogleConsent: boolean }) {
+export default function JoinForm({ needsCode, google, email: emailOpen, askGoogleConsent, seedIdea = null, serverInApp = null, entryParam = null }: { needsCode: boolean; google: boolean; /** 이메일 가입을 화면에 내놓을지(가입을 열었고 메일 발송 설정이 있을 때만) */ email: boolean; askGoogleConsent: boolean; /** 온보딩에서 들고 온 아이디어 */ seedIdea?: string | null; /** 서버가 사용자 에이전트로 본 앱 속 브라우저 */ serverInApp?: string | null; /** ?entry= 로 넘어온 입구 */ entryParam?: Entry | null }) {
   // 가입 방법은 같은 크기의 버튼 둘로 고른다. 이메일을 고르면 그때 입력 칸이 열린다.
   const [byEmail, setByEmail] = useState(false);
   const [name, setName] = useState("");
@@ -43,11 +48,21 @@ export default function JoinForm({ needsCode, google, email: emailOpen, askGoogl
   }
   // 온보딩에서 들고 온 아이디어 쪽지를 가입이 끝날 때까지 이 브라우저에 맡겨 둔다.
   useEffect(() => { try { const seed = new URLSearchParams(window.location.search).get("seed"); if (seed) localStorage.setItem("dalgrak_seed", seed); } catch { /* 없어도 가입은 된다 */ } }, []);
-  const inApp = useInAppBrowser();
+  const clientInApp = useInAppBrowser();
+  const inApp = clientInApp ?? serverInApp;
+  const [entry, setEntry] = useState<Entry>(entryParam ?? "main");
+  useEffect(() => {
+    const e = entryParam ?? currentEntry("main");
+    rememberEntry(e); setEntry(e);
+    track("join_view", { entry: e, inApp: Boolean(serverInApp), seed: Boolean(seedIdea) });
+  }, [entryParam, serverInApp, seedIdea]);
   function openGoogle() {
+    track(inApp ? "join_inapp_google" : "join_google", inApp ? { entry, app: inApp } : { entry });
     if (!agreedAll) { setError("구글로 가입할 때도 만 14세 이상 확인과 약관·개인정보 동의가 필요해요."); return; }
     if (needsCode && !code.trim()) { setError("초대 코드를 먼저 입력해주세요."); return; }
-    setError(""); continueGoogle();
+    setError("");
+    try { localStorage.setItem(SIGNUP_PENDING_KEY, entry); } catch { /* 못 적어도 가입은 된다 */ }
+    continueGoogle();
   }
   function continueGoogle() {
     // 가입을 마치면 환영 화면으로 간다(마을 소개, 홈 화면에 추가, 내 아이디어로 시작).
@@ -75,8 +90,10 @@ export default function JoinForm({ needsCode, google, email: emailOpen, askGoogl
   </div>;
 
   return <>
+    {inApp && <InAppNotice app={inApp} entry={entry} hasSeed={Boolean(seedIdea)} />}
     <form onSubmit={submit} className="join-form">
-      <p>달그락과 함께 아이디어를 하드웨어로 만들어요.</p>
+      {seedIdea ? <div className="join-seed"><small>가입하면 이 아이디어가 내 첫 프로젝트가 돼요</small><b>“{seedIdea.length > 90 ? `${seedIdea.slice(0, 90)}…` : seedIdea}”</b><span>달그락들이 여기서부터 회로와 부품 목록을 그려요.</span></div>
+        : <p>아이디어를 넣으면 달그락들이 회로도와 따라 할 조립 순서를 만들어요.</p>}
       {error && <p className="login-error" role="alert">{error}</p>}
       <label htmlFor="join-name">별명 <small>(다른 사람에게 보이지 않아요. 실명 대신 별명을 권해요)</small></label>
       <input id="join-name" value={name} maxLength={30} required onChange={(e) => setName(e.target.value)} autoComplete="nickname" />
@@ -85,9 +102,8 @@ export default function JoinForm({ needsCode, google, email: emailOpen, askGoogl
       <label className="remember-session"><input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} /><span><a href="/terms" target="_blank">이용약관</a>에 동의해요 (필수)</span></label>
       <label className="remember-session"><input type="checkbox" checked={privacy} onChange={(e) => setPrivacy(e.target.checked)} /><span><a href="/privacy" target="_blank">개인정보 수집·이용</a>에 동의해요 (필수)</span></label>
       {!google && !emailOpen && <p className="notice">지금은 가입 방법을 준비하고 있어요. 운영자에게 문의해주세요.</p>}
-      {inApp && <p className="notice" role="status">지금 {inApp} 안에서 열려 있어요. 여기서는 구글 가입이 막혀요. 오른쪽 위(또는 아래) 메뉴에서 <b>다른 브라우저로 열기</b>를 눌러 크롬이나 사파리에서 가입해 주세요.</p>}
       <div className={"join-methods" + (google && emailOpen ? " two" : "")}>
-        {google && <button type="button" className="join-method google" onClick={openGoogle}>구글로 가입하기</button>}
+        {google && <button type="button" className={"join-method google" + (inApp ? " inapp" : "")} onClick={openGoogle}>{inApp ? "그래도 여기서 구글로 가입해 보기" : "구글로 가입하기"}</button>}
         {emailOpen && <button type="button" className={"join-method" + (byEmail ? " on" : "")} aria-expanded={byEmail} onClick={() => setByEmail((v) => !v)}>이메일로 가입하기</button>}
       </div>
       {google && emailOpen && <p className="muted"><small>구글은 빠르고, 이메일은 내 기록이 내 비밀번호로 잠겨 운영자도 볼 수 없어요.</small></p>}
