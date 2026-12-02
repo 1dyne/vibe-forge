@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>달그락 커뮤니티 목업</title>
+<style>
+:root{--bg:#1d1b22;--card:#2a2730;--line:#3d3945;--txt:#f1eef5;--sub:#a29cad;--acc:#4fb3a6;--warm:#ffb46b;--ok:#7bd88f}
+*{box-sizing:border-box}body{margin:0;background:#111;font-family:"Noto Sans KR",system-ui,sans-serif;color:var(--txt);display:flex;flex-wrap:wrap;gap:24px;padding:24px}
+.ph{width:360px;height:740px;background:var(--bg);border-radius:28px;overflow:hidden;position:relative;border:1px solid #333;display:flex;flex-direction:column}
+.cap{position:absolute;top:-1px;left:0;right:0;background:#000;color:#888;font-size:11px;padding:4px 12px}
+.top{padding:28px 16px 8px}.h1{font-size:22px;font-weight:800}.sub{color:var(--sub);font-size:12px}
+.body{flex:1;overflow:hidden;padding:0 16px}
+.tabs{display:flex;gap:6px;margin:10px 0}.tab{border:1px solid var(--line);border-radius:99px;padding:5px 11px;font-size:12px;color:var(--sub)}.tab.on{background:var(--txt);color:var(--bg);border-color:var(--txt)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin-bottom:10px}
+.img{background:repeating-linear-gradient(45deg,#3a3642,#3a3642 8px,#34303b 8px,#34303b 16px);border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--sub);font-size:11px}
+.who{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--sub);margin-bottom:8px}.av{width:26px;height:26px;border-radius:50%;background:var(--acc)}
+.t{font-weight:700;font-size:15px;margin:8px 0 2px}.badge{display:inline-block;font-size:11px;border-radius:6px;padding:2px 6px;margin:4px 4px 0 0;border:1px solid var(--line);color:var(--sub)}
+.badge.ok{border-color:var(--ok);color:var(--ok)}.badge.w{border-color:var(--warm);color:var(--warm)}
+.nav{display:flex;justify-content:space-around;border-top:1px solid var(--line);padding:10px 0 16px;font-size:11px;color:var(--sub)}.nav b{color:var(--acc)}.nav .plus{color:var(--acc);font-size:20px;line-height:14px}
+.btn{display:block;text-align:center;border-radius:12px;padding:11px;font-weight:700;font-size:14px;margin-top:8px;background:var(--acc);color:#10201e}.btn.g{background:none;border:1px solid var(--line);color:var(--txt)}
+.row{display:flex;justify-content:space-between;align-items:center;font-size:13px;padding:7px 0;border-bottom:1px solid var(--line)}
+.sw{width:30px;height:17px;border-radius:9px;background:var(--acc);position:relative}.sw:after{content:"";position:absolute;right:2px;top:2px;width:13px;height:13px;border-radius:50%;background:#fff}.sw.off{background:#555}.sw.off:after{left:2px;right:auto}.sw.lock{background:#555;opacity:.5}
+.note{font-size:12px;color:var(--warm);background:#3a2f22;border-radius:10px;padding:8px 10px;margin:8px 0}
+.prog{display:flex;gap:8px;margin:4px 0 8px}.prog div{flex:1;background:var(--card);border-radius:12px;padding:8px;text-align:center;font-size:11px;color:var(--sub)}.prog b{display:block;font-size:18px;color:var(--txt)}
+.map{position:relative;height:470px;background:radial-gradient(circle at 50% 50%,#2c4b55 0 70px,#24303a 71px 100%);border-radius:16px;overflow:hidden}
+.vil{position:absolute;border:1px dashed #5b6673;border-radius:50%;color:var(--sub);font-size:11px;display:flex;justify-content:center;padding-top:6px}
+.h{position:absolute;width:14px;height:12px;background:#8a7a64;clip-path:polygon(50% 0,100% 45%,100% 100%,0 100%,0 45%)}.h.lit{background:var(--warm)}.h.done:after{content:"";position:absolute;left:6px;top:-9px;width:2px;height:9px;background:var(--ok)}
+.lan{position:absolute;width:9px;height:12px;border-radius:4px;background:#ffd27a;box-shadow:0 0 8px #ffd27a}
+.pop{position:absolute;left:14px;right:14px;bottom:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px}
+.bubble{background:#f1eef5;color:#222;border-radius:12px;padding:6px 10px;font-size:12px;display:inline-block}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+</style></head><body>
+
+<!-- 1 발견 -->
+<div class="ph" id="s1"><div class="cap">① 발견(홈)</div>
+<div class="top"><div class="h1">오늘의 발견</div><div class="sub">마을에서 만들어진 것들</div></div>
+<div class="body">
+<div class="prog"><div><b>12</b>완성</div><div><b>31</b>만드는 중</div><div><b>8</b>이뤄진 소원</div></div>
+<div class="tabs"><span class="tab on">최신</span><span class="tab">완성작</span><span class="tab">피드백 환영</span><span class="tab">소원</span></div>
+<div class="card"><div class="who"><span class="av"></span>민지 · 꼬물마을 · 2시간 전</div>
+<div class="img" style="height:150px">작품 사진</div>
+<div class="t">화분 물 알림기</div><div class="sub">흙이 마르면 LED가 깜빡여요</div>
+<span class="badge ok">실제로 만들어졌어요 · v1</span><span class="badge">QA 11/12 통과</span><span class="badge">부품 약 2만 8천 원</span><span class="badge w">피드백 환영</span>
+<div class="sub" style="margin-top:8px">♡ 14 · 댓글 3 · 따라 만든 사람 2</div></div>
+<div class="card"><div class="who"><span class="av" style="background:var(--warm)"></span>준호 · 깜빡마을 · 어제</div>
+<div class="t">고양이 물그릇 저울</div><span class="badge">만드는 중 · 조립 3/7</span><span class="badge">소원에서 시작</span></div>
+</div>
+<div class="nav"><b>발견</b><span>마을</span><span class="plus">＋</span><span>이야기</span><span>내 집</span></div></div>
+
+<!-- 2 게시물 -->
+<div class="ph" id="s2"><div class="cap">② 게시물</div>
+<div class="top"><div class="sub">← 발견</div></div>
+<div class="body">
+<div class="img" style="height:170px">사진 1/3</div>
+<div class="t" style="font-size:18px">화분 물 알림기</div><div class="who"><span class="av"></span>민지 · CC BY-SA 4.0</div>
+<div class="card"><div style="font-size:12px;color:var(--ok);font-weight:700">실제로 만들어졌어요</div>
+<div class="row"><span>QA</span><span>12개 중 11개 통과 · 열린 문제 1</span></div>
+<div class="row"><span>버전</span><span>v1 · 11월 30일</span></div>
+<div class="row"><span>부품</span><span>6개 · 약 2만 8천 원</span></div>
+<div class="row"><span>조립</span><span>7단계 · 납땜 없음</span></div>
+<div class="row" style="border:0"><span>도구</span><span>드라이버, 양면테이프</span></div></div>
+<span class="btn">내 대장간으로 가져와 따라 만들기</span>
+<div class="sub" style="margin:10px 0 4px">댓글 3</div>
+<div class="card" style="font-size:13px"><b>하늘</b> 선이 깔끔해요! 센서는 어디서 사셨어요?</div>
+<div class="sub" style="text-align:right">신고</div>
+</div>
+<div class="nav"><b>발견</b><span>마을</span><span class="plus">＋</span><span>이야기</span><span>내 집</span></div></div>
+
+<!-- 3 올리기: 공개 미리보기 -->
+<div class="ph" id="s3"><div class="cap">③ 올리기 — 무엇이 공개되는지 고르기</div>
+<div class="top"><div class="h1">마을에 자랑하기</div><div class="sub">대장간의 "화분 물 알림기 v1"에서 가져왔어요</div></div>
+<div class="body">
+<div class="grid"><div class="img" style="height:70px">사진 ＋</div><div class="img" style="height:70px">사진 ＋</div></div>
+<div class="sub" style="margin-top:10px">공개할 기록</div>
+<div class="row"><span>실제로 만들어졌어요 표시</span><span class="sw lock"></span></div>
+<div class="row"><span>QA 결과(11/12)</span><span class="sw"></span></div>
+<div class="row"><span>부품 목록과 비용</span><span class="sw"></span></div>
+<div class="row"><span>회로 그림</span><span class="sw"></span></div>
+<div class="row"><span>조립 단계 본문</span><span class="sw off"></span></div>
+<div class="row"><span>걸린 시간</span><span class="sw off"></span></div>
+<div class="row"><span>라이선스</span><span>CC BY-SA 4.0 ›</span></div>
+<div class="note">이 글과 켠 기록은 누구나 볼 수 있어요. 대장간의 나머지 기록(대화, 측정값, 파일)은 그대로 나만 볼 수 있어요.</div>
+<span class="btn">공개될 화면 미리 보기</span>
+</div>
+<div class="nav"><span>발견</span><span>마을</span><b class="plus">＋</b><span>이야기</span><span>내 집</span></div></div>
+
+<!-- 4 마을 지도 -->
+<div class="ph" id="s4"><div class="cap">④ 마을 — 분야별 지도(재미 요소)</div>
+<div class="top"><div class="h1">달그락 마을</div><div class="sub">깃발은 완성, 불 켜진 창은 만드는 중, 호수의 등불은 소원</div></div>
+<div class="body"><div class="map">
+<div class="vil" style="left:8px;top:10px;width:150px;height:150px">꼬물마을</div>
+<div class="vil" style="right:8px;top:10px;width:150px;height:150px">째깍마을</div>
+<div class="vil" style="left:8px;bottom:110px;width:140px;height:140px">와글마을</div>
+<div class="vil" style="right:8px;bottom:110px;width:140px;height:140px">깜빡마을</div>
+<div class="h done" style="left:50px;top:60px"></div><div class="h lit" style="left:80px;top:80px"></div><div class="h" style="left:60px;top:100px"></div><div class="h done" style="left:100px;top:55px"></div>
+<div class="h lit" style="right:60px;top:70px"></div><div class="h done" style="right:90px;top:95px"></div>
+<div class="h" style="left:60px;bottom:170px"></div><div class="h lit" style="left:90px;bottom:150px"></div>
+<div class="h done" style="right:70px;bottom:160px"></div><div class="h lit" style="right:100px;bottom:140px"></div>
+<div class="lan" style="left:160px;top:215px"></div><div class="lan" style="left:185px;top:230px"></div><div class="lan" style="left:172px;top:250px"></div>
+<div style="position:absolute;left:150px;top:180px"><span class="bubble">오늘 10분만 만들어도 어제보다 앞서요</span></div>
+<div class="pop"><div class="who" style="margin:0 0 4px"><span class="av"></span>민지 · 꼬물마을</div><b>화분 물 알림기</b> <span class="badge ok">완성 v1</span><span class="badge">QA 11/12</span>
+<div style="display:flex;gap:6px"><span class="btn g" style="flex:1">게시물 보기</span><span class="btn" style="flex:1">따라 만들기</span></div></div>
+</div></div>
+<div class="nav"><span>발견</span><b>마을</b><span class="plus">＋</span><span>이야기</span><span>내 집</span></div></div>
+
+<!-- 5 소원 -->
+<div class="ph" id="s5"><div class="cap">⑤ 소원 — 하드웨어를 몰라도</div>
+<div class="top"><div class="h1">소원 등불</div><div class="sub">필요한 것을 적어 두면 메이커가 만들어 볼 수 있어요</div></div>
+<div class="body">
+<div class="card"><div class="sub">누구를 위해 · 고양이</div><div class="t">물을 얼마나 마셨는지 알고 싶어요</div>
+<span class="badge">나도 필요해요 6</span><span class="badge w">만들어 볼게요 2명</span>
+<span class="btn">만들어 볼게요 → 내 대장간으로</span><span class="btn g">나도 필요해요</span></div>
+<div class="card"><div class="sub">누구를 위해 · 할머니</div><div class="t">약 먹을 시간을 알려 주는 상자</div>
+<span class="badge ok">이뤄졌어요 · 준호의 v1</span></div>
+<span class="btn g">＋ 소원 남기기</span>
+</div>
+<div class="nav"><b>발견</b><span>마을</span><span class="plus">＋</span><span>이야기</span><span>내 집</span></div></div>
+
+<!-- 6 내 집 -->
+<div class="ph" id="s6"><div class="cap">⑥ 내 집 — 내 이름의 페이지</div>
+<div class="top"><div style="display:flex;gap:12px;align-items:center"><span class="av" style="width:60px;height:60px"></span><div><div class="h1">민지</div><div class="sub">꼬물마을 · 식물·반려동물</div></div></div>
+<div style="font-size:13px;margin-top:8px">처음으로 납땜 없이 만들어 봤어요. 다음은 고양이 급식기!</div></div>
+<div class="body">
+<div class="card" style="display:flex;gap:12px;align-items:center"><div class="img" style="width:90px;height:70px">집 그림</div><div style="font-size:12px;color:var(--sub)">완성 2 · 만드는 중 1<br>완성작이 늘면 집이 자라요</div></div>
+<div class="tabs"><span class="tab on">작품 3</span><span class="tab">소원 1</span><span class="tab">보관함 5</span></div>
+<div class="grid"><div class="card" style="padding:8px"><div class="img" style="height:80px">사진</div><div style="font-size:12px;margin-top:6px">화분 물 알림기</div><span class="badge ok">완성 v1</span></div>
+<div class="card" style="padding:8px"><div class="img" style="height:80px">사진</div><div style="font-size:12px;margin-top:6px">책상 타이머</div><span class="badge">만드는 중</span></div></div>
+</div>
+<div class="nav"><span>발견</span><span>마을</span><span class="plus">＋</span><span>이야기</span><b>내 집</b></div></div>
+
+</body></html>
