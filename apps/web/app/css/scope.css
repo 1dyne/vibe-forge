@@ -64,3 +64,5 @@
 .receipt-sum{font-weight:700;border-bottom:0}
 .receipt .amount{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 @media (max-width:520px){.scope-facts{grid-template-columns:1fr 1fr}.scope-options{grid-template-columns:1fr}.tier-row{grid-template-columns:minmax(0,1.1fr) .9fr .9fr;font-size:11px}}
+.receipt-line.owned b{color:#356e62}.receipt-line .pill{margin-left:5px}.receipt .amount s{color:#9aa39e;font-weight:400}
+.scope-total .muted{font-size:12px}

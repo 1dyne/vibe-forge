@@ -288,6 +288,10 @@ export type BuildPlan = {
     receipt?: import("./scope").ReceiptLine[];
     /** 이 설계가 고른 부품 가격대 */
     priceBand?: import("./scope").PriceBand;
+    /** 이미 가진 부품의 금액과 줄, 살 것의 금액(= totalKRW − ownedKRW). 예산 판정(verdict)은 toBuyKRW 기준. plan-cost.ts */
+    ownedKRW?: number;
+    toBuyKRW?: number;
+    owned?: import("./plan-cost").OwnedLine[];
     /** 서버가 넣은 값끼리 대조한 결과 (scope.ts checkReceipt) */
     receiptCheck?: string[] };
   setupItems?: Array<{ item: string; why: string; estPriceKRW: number | null }>;

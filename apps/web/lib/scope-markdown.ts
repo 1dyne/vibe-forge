@@ -20,7 +20,7 @@ export function scopeMarkdown(project: LocalProject): string {
   const receipt = project.buildPlan?.cost.receipt;
   if (receipt?.length) {
     const t = receiptTotals(receipt);
-    out.push(`## 최소 비용 영수증\n| 무엇 | 종류 | 얼마 | 왜 / 바꾸면 |\n|---|---|---|---|\n${receipt.map((l) => `| ${l.item} | ${RECEIPT_KINDS[l.kind]} | ${won(l.amountKRW)} | ${l.why}${l.swap ? ` · 바꿀 수 있어요: ${l.swap.to} (−${l.swap.saveKRW.toLocaleString("ko-KR")}원, 대신 ${l.swap.lose})` : ""} |`).join("\n")}\n\n꼭 필요한 줄 합계 ${won(t.requiredKRW)}${t.possibleSaveKRW ? ` · 바꾸면 최대 −${won(t.possibleSaveKRW)}` : ""}`);
+    out.push(`## 최소 비용 영수증\n| 무엇 | 종류 | 얼마 | 왜 / 바꾸면 |\n|---|---|---|---|\n${receipt.map((l) => `| ${l.item}${l.owned ? (l.owned === "card" ? " (가지고 있어요)" : " (가진 것 같아요 · 값 확인)") : ""} | ${RECEIPT_KINDS[l.kind]} | ${l.owned ? `0원 (${won(l.amountKRW)})` : won(l.amountKRW)} | ${l.why}${l.swap ? ` · 바꿀 수 있어요: ${l.swap.to} (−${l.swap.saveKRW.toLocaleString("ko-KR")}원, 대신 ${l.swap.lose})` : ""} |`).join("\n")}\n\n꼭 사야 하는 줄 합계 ${won(t.requiredKRW)}${t.ownedKRW ? ` · 가지고 계신 것 −${won(t.ownedKRW)}` : ""}${t.possibleSaveKRW ? ` · 바꾸면 최대 −${won(t.possibleSaveKRW)}` : ""}`);
   }
   return out.join("\n\n") + "\n";
 }

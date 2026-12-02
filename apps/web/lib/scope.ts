@@ -219,18 +219,23 @@ export type ReceiptLine = {
   /** 꼭 있어야 하는 줄인가. false면 swap에 무엇으로 바꾸면 얼마가 줄고 무엇을 잃는지 */
   required: boolean;
   swap?: { to: string; saveKRW: number; lose: string } | null;
+  /** 서버가 단다: 이미 가진 부품이면 card(부품 카드로 확실)·name(이름만 겹쳐 확인 필요). 살 것 합계에서 빠진다 */
+  owned?: "card" | "name";
 };
 export type PriceBand = "lowest" | "mid" | "high";
 export const PRICE_BAND = { lowest: "가장 싼 쪽", mid: "중간", high: "넉넉한 쪽" } as const;
 
 /** 영수증 합계 */
+/** 영수증 합계. 이미 가진 줄(owned)은 살 것에서 빼고 ownedKRW로 따로 센다 */
 export function receiptTotals(receipt: ReceiptLine[]) {
   const priced = receipt.filter((l) => l.amountKRW != null);
+  const buy = priced.filter((l) => !l.owned);
   return {
-    totalKRW: priced.reduce((s, l) => s + (l.amountKRW ?? 0), 0),
-    requiredKRW: priced.filter((l) => l.required).reduce((s, l) => s + (l.amountKRW ?? 0), 0),
+    totalKRW: buy.reduce((s, l) => s + (l.amountKRW ?? 0), 0),
+    requiredKRW: buy.filter((l) => l.required).reduce((s, l) => s + (l.amountKRW ?? 0), 0),
+    ownedKRW: priced.filter((l) => l.owned).reduce((s, l) => s + (l.amountKRW ?? 0), 0),
     unpriced: receipt.length - priced.length,
-    possibleSaveKRW: receipt.filter((l) => !l.required && l.swap).reduce((s, l) => s + (l.swap?.saveKRW ?? 0), 0)
+    possibleSaveKRW: receipt.filter((l) => !l.required && l.swap && !l.owned).reduce((s, l) => s + (l.swap?.saveKRW ?? 0), 0)
   };
 }
 
@@ -245,9 +250,11 @@ const SAYS_WITHIN = /예산\s*(안|이내|내에|으로 충분)|within budget/i;
  * - 예산이 넉넉한데 가장 싼 등급만 골랐는지
  * - 뺄 수 있는 줄에 바꿀 것이 적혀 있는지, 바꿔서 주는 금액이 그 줄보다 큰지
  */
-export function checkReceipt(plan: Pick<BuildPlan, "modules" | "setupItems"> & { cost: Pick<BuildPlan["cost"], "totalKRW" | "budgetKRW" | "verdict" | "options"> & { receipt?: ReceiptLine[]; priceBand?: PriceBand } }, budgetOff = false): string[] {
+export function checkReceipt(plan: Pick<BuildPlan, "modules" | "setupItems"> & { cost: Pick<BuildPlan["cost"], "totalKRW" | "budgetKRW" | "verdict" | "options"> & { receipt?: ReceiptLine[]; priceBand?: PriceBand; toBuyKRW?: number } }, budgetOff = false): string[] {
   const out: string[] = [];
-  const { receipt, priceBand, budgetKRW, verdict, totalKRW, options } = plan.cost;
+  const { receipt, priceBand, budgetKRW, verdict, options } = plan.cost;
+  // 예산과 견주는 것은 살 것(가진 부품을 뺀 것)이다
+  const totalKRW = plan.cost.toBuyKRW ?? plan.cost.totalKRW;
   const words = [...options, ...(receipt ?? []).map((l) => l.why)].join(" ");
   if (verdict === "within" && SAYS_OVER.test(options.join(" "))) out.push(`합계 ${totalKRW.toLocaleString("ko-KR")}원은 예산 ${budgetKRW!.toLocaleString("ko-KR")}원 안인데, 제안 문장에 '초과'라고 적혀 있어요. 문장을 고쳐 주세요.`);
   if (verdict === "over" && SAYS_WITHIN.test(options.join(" ")) && !SAYS_OVER.test(options.join(" "))) out.push(`합계 ${totalKRW.toLocaleString("ko-KR")}원이 예산 ${budgetKRW!.toLocaleString("ko-KR")}원을 넘는데, 제안 문장에 '예산 안'이라고 적혀 있어요.`);

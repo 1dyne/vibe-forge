@@ -55,6 +55,7 @@ import { tools as firmwareTools, GUIDE_SECTION as FIRMWARE_GUIDE } from "./tools
 import { tools as scopeTools, GUIDE_SECTION as SCOPE_GUIDE } from "./tools/scope-tools";
 import { BLOCK_KEYS, checkReceipt, receiptTotals, referenceFindings, RECEIPT_KINDS, PRICE_BAND } from "./scope";
 import { BUDGET_MAX_KRW } from "./profile-schema";
+import { markOwnedReceipt, recostPlan, splitPlanCost, verdictFor } from "./plan-cost";
 import { firmwareBrief } from "./firmware-notes";
 import { pendingProposals, proposalSummary, revisionOf } from "./revision";
 import { buildLadder, ladderBrief, verifyOf } from "./verify-ladder";
@@ -789,6 +790,8 @@ export const TOOLS: ToolDefinition[] = [
         const w = workflowFor(p);
         const now = new Date().toISOString();
         w.profile = profile;
+        // 가진 부품·예산이 바뀌면 설계도의 "살 것" 합계와 예산 판정도 다시 나눈다
+        if (p.buildPlan) p.buildPlan = { ...p.buildPlan, cost: recostPlan(p.buildPlan, profile) };
         const lines = [
           `핵심 동작: ${profile.coreBehavior || "아직 논의 중"}`,
           `보유 도구: ${profile.tools.join(", ") || "없음"}`,
@@ -838,13 +841,15 @@ export const TOOLS: ToolDefinition[] = [
       const totalKRW = partsKRW + setupKRW;
       const unpriced = plan.modules.filter((module) => module.estPriceKRW == null).length + (plan.setupItems ?? []).filter((item) => item.estPriceKRW == null).length;
       const budgetKRW = profile.budgetKRW ?? null;
-      const verdict: BuildPlan["cost"]["verdict"] = budgetKRW == null ? "unknown" : totalKRW > budgetKRW ? "over" : totalKRW > budgetKRW * 0.85 ? "tight" : "within";
+      // 가진 부품은 사지 않으므로 예산 판정은 "살 것" 기준이다(plan-cost.ts)
+      const split = splitPlanCost(plan as BuildPlan, profile);
+      const verdict = verdictFor(split.toBuyKRW, budgetKRW);
       // Weeks needed at the person's level against the weeks they want.
       const totalWeeks = plan.timeline ? Number(plan.timeline.stages.reduce((sum, stage) => sum + stage.weeks, 0).toFixed(1)) : 0;
       const targetWeeks = profile.timelineWeeks ?? null;
       const timeline = plan.timeline ? { ...plan.timeline, totalWeeks, targetWeeks, feasibility: (targetWeeks == null ? "unknown" : totalWeeks <= targetWeeks ? "likely" : totalWeeks <= targetWeeks * 1.5 ? "stretch" : "unlikely") as NonNullable<BuildPlan["timeline"]>["feasibility"] } : undefined;
       const sent = plan.cost as BuildPlan["cost"];
-      const cost: BuildPlan["cost"] = { totalKRW, partsKRW, setupKRW, budgetKRW, verdict, options: plan.cost.options, marginNote: plan.cost.marginNote, ...(sent.receipt?.length ? { receipt: sent.receipt } : {}), ...(sent.priceBand ? { priceBand: sent.priceBand } : {}) };
+      const cost: BuildPlan["cost"] = { totalKRW, partsKRW, setupKRW, ownedKRW: split.ownedKRW, toBuyKRW: split.toBuyKRW, owned: split.owned, budgetKRW, verdict, options: plan.cost.options, marginNote: plan.cost.marginNote, ...(sent.receipt?.length ? { receipt: markOwnedReceipt(sent.receipt, profile) } : {}), ...(sent.priceBand ? { priceBand: sent.priceBand } : {}) };
       // 영수증·가격대는 넣은 값끼리만 대조한다(근거 없는 가격 판정은 하지 않는다)
       cost.receiptCheck = checkReceipt({ modules: plan.modules, setupItems: plan.setupItems, cost }, !!profile.budgetOff);
       const saved: BuildPlan = { ...plan, timeline, cost, updatedAt: new Date().toISOString() };
@@ -858,12 +863,14 @@ export const TOOLS: ToolDefinition[] = [
         w.sharedUpdates.push({ id: randomUUID(), agent: "chief", text: `설계도: ${saved.board.model}, ${saved.connection.method}, 모듈 ${saved.modules.map((m) => m.part).join(" · ")}`, createdAt: now });
         p.workflow = w;
       });
-      const gap = budgetKRW == null ? "예산을 아직 몰라요. 체크리스트에서 예산을 물어보세요." : verdict === "over" ? `예산보다 ${(totalKRW - budgetKRW).toLocaleString("ko-KR")}원(${Math.round((totalKRW / budgetKRW - 1) * 100)}%) 많아요. cost.options의 병목 제안을 숫자와 함께 사용자에게 설명하세요.` : verdict === "tight" ? `예산의 ${Math.round(totalKRW / budgetKRW * 100)}%라 여유가 적어요(배송비·예비 부품 고려). 대안을 함께 말해주세요.` : `예산 안이에요 (예산의 ${Math.round(totalKRW / budgetKRW * 100)}%).`;
+      const buyKRW = split.toBuyKRW;
+      const ownedText = split.owned.length ? ` 가지고 계신 것 ${split.owned.length}개(${split.ownedKRW.toLocaleString("ko-KR")}원)는 빼고 살 것은 ${buyKRW.toLocaleString("ko-KR")}원이에요${split.owned.some((o) => o.certainty === "name") ? " — 이름만 겹친 것은 값·모델이 맞는지 사용자에게 확인하세요" : ""}.` : "";
+      const gap = budgetKRW == null ? "예산을 아직 몰라요. 체크리스트에서 예산을 물어보세요." : verdict === "over" ? `살 것이 예산보다 ${(buyKRW - budgetKRW).toLocaleString("ko-KR")}원(${Math.round((buyKRW / budgetKRW - 1) * 100)}%) 많아요. cost.options의 병목 제안을 숫자와 함께 사용자에게 설명하세요.` : verdict === "tight" ? `예산의 ${Math.round(buyKRW / budgetKRW * 100)}%라 여유가 적어요(배송비·예비 부품 고려). 대안을 함께 말해주세요.` : `예산 안이에요 (예산의 ${Math.round(buyKRW / budgetKRW * 100)}%).`;
       const setupText = setupKRW ? ` (부품 ${partsKRW.toLocaleString("ko-KR")}원 + 처음 한 번 드는 개발 환경 세팅 ${setupKRW.toLocaleString("ko-KR")}원)` : "";
       const timeText = !timeline ? "" : timeline.feasibility === "unknown" ? ` 예상 기간 ${totalWeeks}주 (원하는 기간을 아직 몰라요).` : timeline.feasibility === "likely" ? ` 예상 ${totalWeeks}주로 원하는 ${targetWeeks}주 안에 가능해요.` : timeline.feasibility === "stretch" ? ` 예상 ${totalWeeks}주라 원하는 ${targetWeeks}주는 빠듯해요. 이유와 줄일 방법을 설명하세요.` : ` 예상 ${totalWeeks}주라 원하는 ${targetWeeks}주 안에는 달성 가능성이 낮아요. 목표는 유지하되 이유(먼저 익힐 기술·진행 순서)와 기간 안에 가능한 범위를 설명하세요.`;
       const receiptText = cost.receipt?.length ? (() => { const t = receiptTotals(cost.receipt!); return ` 영수증 ${cost.receipt!.length}줄: 꼭 필요한 줄 합계 ${t.requiredKRW.toLocaleString("ko-KR")}원${t.possibleSaveKRW ? `, 바꾸면 최대 ${t.possibleSaveKRW.toLocaleString("ko-KR")}원 줄일 수 있어요` : ""}. 사용자에게 작업대의 '첫 대화'에 있는 영수증을 보여 주세요.`; })() : "";
       const checkText = cost.receiptCheck?.length ? `\n영수증·가격대 대조에서 고칠 것:\n${cost.receiptCheck.map((x) => `- ${x}`).join("\n")}` : "";
-      return stored(updated, context, `설계도를 저장했어요. 예상 비용 ${totalKRW.toLocaleString("ko-KR")}원${setupText}${unpriced ? `, 가격 미정 ${unpriced}개` : ""}. ${gap}${timeText}${receiptText}${checkText}\n사용자에게 설계도의 단계와 먼저 익힐 것을 쉬운 말로 설명하고, 1단계 회로를 원하면 submit_circuit으로 제출하세요.`);
+      return stored(updated, context, `설계도를 저장했어요. 예상 비용 ${totalKRW.toLocaleString("ko-KR")}원${setupText}${unpriced ? `, 가격 미정 ${unpriced}개` : ""}. ${ownedText} ${gap}${timeText}${receiptText}${checkText}\n사용자에게 설계도의 단계와 먼저 익힐 것을 쉬운 말로 설명하고, 1단계 회로를 원하면 submit_circuit으로 제출하세요.`);
     }
   },
   {

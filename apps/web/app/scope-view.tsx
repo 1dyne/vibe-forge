@@ -133,14 +133,15 @@ function Receipt({ plan }: { plan: NonNullable<LocalProject["buildPlan"]> }) {
   const t = lines.length ? receiptTotals(lines) : null;
   const verdict = { within: "예산 안", tight: "예산 빠듯함", over: "예산보다 많아요", unknown: "예산 미정" }[c.verdict];
   return <>
-    <p className="scope-total"><b>합계 {won(c.totalKRW)}</b>{c.budgetKRW != null && <> / 넣은 예산 {won(c.budgetKRW)}</>} <span className={`pill ${c.verdict === "over" ? "fail" : c.verdict === "tight" ? "unknown" : ""}`}>{verdict}</span>{c.priceBand && <span className="pill">부품 가격대: {PRICE_BAND[c.priceBand]}</span>}</p>
+    <p className="scope-total"><b>살 것 {won(c.toBuyKRW ?? c.totalKRW)}</b>{c.ownedKRW ? <span className="muted">(전체 {won(c.totalKRW)} − 가지고 계신 것 {won(c.ownedKRW)})</span> : null}{c.budgetKRW != null && <> / 넣은 예산 {won(c.budgetKRW)}</>} <span className={`pill ${c.verdict === "over" ? "fail" : c.verdict === "tight" ? "unknown" : ""}`}>{verdict}</span>{c.priceBand && <span className="pill">부품 가격대: {PRICE_BAND[c.priceBand]}</span>}</p>
     {lines.length > 0 ? <div className="receipt" role="table" aria-label="최소 비용 영수증">
       <div className="receipt-head" role="row"><span role="columnheader">무엇</span><span role="columnheader">얼마</span></div>
-      {lines.map((l, i) => <div className={`receipt-line${l.required ? "" : " optional"}`} role="row" key={i}>
-        <span role="cell"><b>{l.item}</b> <small className="muted">{RECEIPT_KINDS[l.kind]}</small><br /><small>{l.required ? "빼면 안 되는 이유: " : "꼭은 아니에요: "}{l.why}</small>{l.swap && <><br /><small className="swap">바꿀 수 있어요: {l.swap.to} · −{l.swap.saveKRW.toLocaleString("ko-KR")}원 · 대신 {l.swap.lose}</small></>}</span>
-        <span role="cell" className="amount">{won(l.amountKRW)}</span>
+      {lines.map((l, i) => <div className={`receipt-line${l.required ? "" : " optional"}${l.owned ? " owned" : ""}`} role="row" key={i}>
+        <span role="cell"><b>{l.item}</b> <small className="muted">{RECEIPT_KINDS[l.kind]}</small>{l.owned && <span className={`pill ${l.owned === "name" ? "unknown" : "pass"}`}>{l.owned === "card" ? "가지고 있어요" : "가진 것 같아요 · 값 확인"}</span>}<br /><small>{l.required ? "빼면 안 되는 이유: " : "꼭은 아니에요: "}{l.why}</small>{l.swap && <><br /><small className="swap">바꿀 수 있어요: {l.swap.to} · −{l.swap.saveKRW.toLocaleString("ko-KR")}원 · 대신 {l.swap.lose}</small></>}</span>
+        <span role="cell" className="amount">{l.owned ? <><s>{won(l.amountKRW)}</s><br /><b>0원</b></> : won(l.amountKRW)}</span>
       </div>)}
-      <div className="receipt-sum" role="row"><span role="cell">꼭 필요한 줄 합계</span><span role="cell" className="amount">{won(t!.requiredKRW)}</span></div>
+      {t!.ownedKRW > 0 && <div className="receipt-sum" role="row"><span role="cell">가지고 계신 것 (안 사도 돼요)</span><span role="cell" className="amount">−{won(t!.ownedKRW)}</span></div>}
+      <div className="receipt-sum" role="row"><span role="cell">꼭 사야 하는 줄 합계</span><span role="cell" className="amount">{won(t!.requiredKRW)}</span></div>
       {t!.possibleSaveKRW > 0 && <div className="receipt-sum" role="row"><span role="cell">바꾸면 줄일 수 있는 만큼</span><span role="cell" className="amount">−{won(t!.possibleSaveKRW)}</span></div>}
       {t!.unpriced > 0 && <p className="muted">가격을 아직 모르는 줄 {t!.unpriced}개는 합계에 없어요.</p>}
     </div> : <p className="muted">{c.verdict === "over" || c.verdict === "tight" ? "아직 영수증이 없어요. 대화창에서 \"왜 이만큼 드는지 영수증으로 보여 줘\"라고 해 보세요." : "예산 안이라 따로 영수증을 만들지 않았어요. 부품별 금액은 작업대의 '설계도'에 있어요."}</p>}

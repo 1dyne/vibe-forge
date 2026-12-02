@@ -146,6 +146,30 @@ describe("영수증과 가격대 (set_build_plan의 cost.receipt)", () => {
     });
   });
 
+  it("가진 부품은 '살 것'에서 빼고, 예산 판정은 살 것으로 한다 (가진 부품이 바뀌면 다시 나눈다)", async () => {
+    const { context, vault } = await setup("서보를 가진 사람");
+    await withVault(vault, async () => {
+      const id = ((await callTool("create_project", { idea: "책상 로봇", plan }, context)).structuredContent as { id: string }).id;
+      const profile = { projectId: id, coreBehavior: "고개를 돌린다", tools: [], toolsConfirmed: true, firmwareExperience: "none", budgetKRW: 21000 };
+      await callTool("set_maker_profile", { ...profile, ownedParts: [{ name: "SG90 서보 모터" }] }, context);
+      const saved = await callTool("set_build_plan", { projectId: id, plan: buildPlan({ receipt: [
+        { item: "ESP32-S3 카메라", kind: "part", amountKRW: 20000, why: "두뇌 겸 눈", required: true },
+        { item: "SG90", kind: "part", amountKRW: 3000, why: "고개", required: true }
+      ] }) }, context);
+      const cost = (saved.structuredContent as any).buildPlan.cost;
+      // 전체 23,000원 중 서보 3,000원은 가졌으니 살 것은 20,000원: 예산 21,000원의 95% → 빠듯함(예전 계산이면 '초과')
+      expect(cost).toMatchObject({ totalKRW: 23000, ownedKRW: 3000, toBuyKRW: 20000, verdict: "tight" });
+      expect(cost.owned).toEqual([expect.objectContaining({ item: "SG90", certainty: "name", ownedName: "SG90 서보 모터" })]);
+      expect(cost.receipt[1].owned).toBe("name");
+      expect(cost.receipt[0].owned).toBeUndefined();
+      expect(saved.content[0].text).toContain("가지고 계신 것 1개");
+      expect(receiptTotals(cost.receipt)).toMatchObject({ totalKRW: 20000, ownedKRW: 3000 });
+      // 가진 부품을 비우면 다시 '초과'
+      await callTool("set_maker_profile", { ...profile, ownedParts: [] }, context);
+      expect((await getProject(id))!.buildPlan!.cost).toMatchObject({ ownedKRW: 0, toBuyKRW: 23000, verdict: "over" });
+    });
+  });
+
   it("checkReceipt: 예산 안인데 '초과', 넘는데 영수증 없음, 아끼는 금액이 줄보다 큼", () => {
     const modules = [{ function: "f", part: "p", why: "w", connection: "c", whereToBuy: "s", searchKeyword: "k", estPriceKRW: 10000, difficulty: "쉬움" as const }];
     expect(checkReceipt({ modules, cost: { totalKRW: 10000, budgetKRW: 50000, verdict: "within", options: ["예산을 초과해요"] } }).join(" ")).toContain("안인데");

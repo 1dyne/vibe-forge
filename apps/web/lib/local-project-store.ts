@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { recostPlan } from "./plan-cost";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { AgentPlan, BuildResult, DesignSlot, ImageAttachment, LocalProject, MakerProfile } from "./project-types";
@@ -370,6 +371,8 @@ export function saveMakerProfile(profile: MakerProfile, ownerId: string | null =
         // 여기서 시각을 올리면 목록 순서가 통째로 흔들린다.
         project.workflow.profile = { ...project.workflow.profile, ...person };
         if (person.devProfile) project.workflow.devProfile = person.devProfile;
+        // 가진 부품이 바뀌면 설계도의 "살 것" 합계와 예산 판정도 다시 나눈다(plan-cost.ts)
+        if (project.buildPlan) project.buildPlan = { ...project.buildPlan, cost: recostPlan(project.buildPlan, project.workflow.profile) };
       }
     } else {
       database.profile = { ...emptyProfile(), ...person };
