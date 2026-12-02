@@ -102,7 +102,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         const block = p.scope!.blocks.find((x) => x.key === input.blockKey)!;
         const label = BLOCK_KEYS[block.key];
         const chosen = input.option == null ? "달그락의 권고대로" : block.options[input.option].name;
-        p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: now, text: `기능 블록 '${label}'은 ${chosen}${input.option == null ? " 갈게요." : "(으)로 할게요."}` });
+        p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: now, text: input.option == null ? `기능 블록 '${label}'은 달그락의 권고대로 갈게요.` : `기능 블록 '${label}'에서 고른 것: ${chosen}` });
         pushActivity(p, { source: "person", title: `기능 블록 고름: ${label}` });
       } else if (input.action === "reference_add") {
         const ref = addReferenceByPerson(p, { url: input.url, mode: input.mode, changes: input.changes ?? "", title: input.title });
@@ -188,11 +188,11 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
           p.build = approvedCad(p.build!, p.productForm);
           announce("회로 방향을 승인했어요. 승인된 부품과 치수로 3D 목업을 만들었어요.\n\n드래그해서 돌려보고 형태를 검토해주세요.\n\n이 승인은 실물 전기 검증의 합격과는 별개예요.");
         } else if (input.action === "approve_mockup") {
-          announce("3D 목업 방향을 승인했어요. 다음 할 일 탭에서 사람과 AI의 작업을 나누고 BOM의 구매 상태를 확인해주세요.");
+          announce("3D 목업 방향을 승인했어요.\n\n작업대의 '작업목록'에서 내가 할 일을, '부품목록'에서 무엇을 언제 살지 확인해 주세요. 그다음 아래에서 함께할 달그락을 고르고 대장간에 들어가요.");
           p.tasks = p.tasks.filter((t) => !["measure", "run_firmware"].includes(t.kind));
           const build = p.build!;
           for (const [kind, texts] of [["measure", build.evaluator.hw.requiredMeasurements], ["run_firmware", build.evaluator.sw.requiredRuns]] as const) {
-            texts.forEach((plain, index) => p.tasks.push({ id: randomUUID(), kind, title: `${kind === "measure" ? "회로 계측" : "펌웨어 확인"} ${index + 1}`, plain, status: "ready" }));
+            texts.forEach((plain, index) => p.tasks.push({ id: randomUUID(), kind, title: `${kind === "measure" ? "멀티미터로 재기" : "펌웨어 확인"} ${index + 1}`, plain, status: "ready" }));
           }
         } else { p.stage = "workshop"; announce("대장간에 오신 것을 환영해요.\n\n팀 전체 또는 개별 작업실에서 대화하세요. 모든 방의 변경·관측·제안은 공통 기록에 공유됩니다.\n\n제가 담당과 다음 순서를 조율할게요."); }
       }

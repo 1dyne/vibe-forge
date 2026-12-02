@@ -30,7 +30,9 @@ async function handlePOST(request: NextRequest) {
   const mine = await listProjects(userId);
   const existing = mine.find((p) => p.seedStamp === stamp);
   if (existing) return NextResponse.json({ projectId: existing.id, name: existing.name, kind: seed.kind, created: false });
-  const name = (seed.fireName || seed.idea).replace(/\s+/g, " ").slice(0, 24);
+  // 24자에서 자르면 낱말 중간·뒤 빈칸이 남아 파일 이름이 "…세 주는 -첫대화"처럼 됐다: 빈칸에서 끊고 다듬는다
+  const whole = (seed.fireName || seed.idea).replace(/\s+/g, " ").trim();
+  const name = whole.length <= 24 ? whole : (whole.slice(0, 24).replace(/\s+\S*$/, "") || whole.slice(0, 24)).trim();
   const reply = `마을에서 스케치해 온 아이디어를 가져왔어요.\n\n“${seed.idea}”${seed.sentence ? `\n${seed.sentence}` : ""}\n\n${MAKER[seed.kind].name}의 일로 보여요. 여기서부터 같이 구체적으로 만들어 가요. 먼저 몇 가지만 확인할게요.`;
   const project = await createProject(seed.idea, { projectName: name, oneLiner: seed.sentence || seed.idea, reply, slotUpdates: [], tasks: [] } as never, "mock", [], { ownerId: userId, origin: "web" });
   const updated = await mutateProject(project.id, (p) => { p.seedStamp = stamp; const refs = referencesFromOnboarding(seed.refs); if (refs.length) p.references = refs; const w = workflowFor(p); if (!w.profile.coreBehavior.trim()) w.profile = { ...w.profile, coreBehavior: [seed.idea, seed.sentence].filter(Boolean).join(" — ").slice(0, 1800) }; p.workflow = w; });

@@ -7,6 +7,7 @@ import "./css/learn.css";
 import "./css/revision.css";
 import "./css/verify.css";
 import "./css/qa.css";
+import "./css/scope.css";
 import "./css/card-prompt.css";
 import "./css/ink.css";
 import "./css/intro.css";

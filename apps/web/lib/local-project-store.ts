@@ -296,7 +296,7 @@ export function applyBuildResult(id: string, build: BuildResult): Promise<LocalP
     project.updatedAt = now;
     const existing = new Set(project.tasks.filter((task) => task.status === "ready").map((task) => `${task.kind}:${task.title}`));
     const evaluatorTasks = [
-      ...build.evaluator.hw.requiredMeasurements.map((plain, index) => ({ kind: "measure" as const, title: `회로 계측 ${index + 1}`, plain })),
+      ...build.evaluator.hw.requiredMeasurements.map((plain, index) => ({ kind: "measure" as const, title: `멀티미터로 재기 ${index + 1}`, plain })),
       ...build.evaluator.sw.requiredRuns.map((plain, index) => ({ kind: "run_firmware" as const, title: `펌웨어 확인 ${index + 1}`, plain }))
     ];
     for (const task of evaluatorTasks) {

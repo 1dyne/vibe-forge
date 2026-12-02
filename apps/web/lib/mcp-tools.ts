@@ -898,7 +898,7 @@ export const TOOLS: ToolDefinition[] = [
         // 확인하지 않고 지나간 자리가 흔적 없이 사라져, 문제가 생겨도 되짚을 수 없다.
         p.tasks = p.tasks.filter((task) => task.status !== "ready" || !["measure", "run_firmware"].includes(task.kind));
         const evaluatorTasks = [
-          ...build.evaluator.hw.requiredMeasurements.map((plain, index) => ({ kind: "measure" as const, title: `회로 계측 ${index + 1}`, plain })),
+          ...build.evaluator.hw.requiredMeasurements.map((plain, index) => ({ kind: "measure" as const, title: `멀티미터로 재기 ${index + 1}`, plain })),
           ...build.evaluator.sw.requiredRuns.map((plain, index) => ({ kind: "run_firmware" as const, title: `펌웨어 확인 ${index + 1}`, plain }))
         ];
         for (const task of evaluatorTasks) p.tasks.push({ ...task, id: randomUUID(), status: "ready" });

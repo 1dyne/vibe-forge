@@ -16,6 +16,7 @@ import { referencesFromOnboarding } from "../apps/web/lib/find/seed-refs";
 import { ProfileSchema } from "../apps/web/lib/profile-schema";
 import { INSTRUCTION_NOTE } from "../apps/web/lib/web-ai/prompt";
 import { PROJECTS } from "../apps/web/lib/find/projects";
+import { workbenchItems } from "../apps/web/lib/workbench";
 
 let folder: string;
 beforeAll(async () => {
@@ -201,5 +202,25 @@ describe("판정 규칙", () => {
     expect(SERVER_INSTRUCTIONS).toContain("cost.receipt");
     expect(INSTRUCTION_NOTE).toContain("급 안내는 한 줄로");
     expect(INSTRUCTION_NOTE.indexOf("set_project_scope")).toBeLessThan(INSTRUCTION_NOTE.indexOf("set_product_form"));
+  });
+});
+
+describe("작업대: 첫 대화 파일과 쉬운 제목", () => {
+  it("참고 링크만 있어도 '첫대화'가 생기고, 영수증이 설계도 문서와 첫 대화 파일에 들어간다", () => {
+    const now = new Date().toISOString();
+    const base = { id: "p", name: "저울", idea: "i", oneLiner: "o", stage: "idea", slots: [], tasks: [], messages: [], artifacts: [], designRevision: 1, createdAt: now, updatedAt: now } as never;
+    expect(workbenchItems(base).some((i) => i.kind === "scope")).toBe(false);
+    const withRef = { ...(base as object), references: referencesFromOnboarding([PROJECTS[0].id]) } as never;
+    const scopeItem = workbenchItems(withRef).find((i) => i.kind === "scope")!;
+    expect(scopeItem.label).toBe("첫대화");
+    expect(scopeItem.content).toContain(PROJECTS[0].source_url);
+  });
+
+  it("서버가 만든 영어 파일명은 화면 제목을 쉬운 말로 쓴다", () => {
+    const now = new Date().toISOString();
+    const p = { id: "p", name: "저울", idea: "i", oneLiner: "o", stage: "spec", slots: [], tasks: [], messages: [], artifacts: [], designRevision: 1, createdAt: now, updatedAt: now,
+      build: { blueprint: { components: [], nets: [] }, checks: [], artifacts: [{ id: "a1", kind: "circuit", filename: "circuit-plan.md", mimeType: "text/markdown", content: "x", createdAt: now }, { id: "a2", kind: "firmware", filename: "dalgeurak_firmware.ino", mimeType: "text/plain", content: "x", createdAt: now }] } } as never;
+    const labels = workbenchItems(p).map((i) => [i.filename, i.label]);
+    expect(labels).toEqual(expect.arrayContaining([["circuit-plan.md", "회로"], ["dalgeurak_firmware.ino", "펌웨어(보드에 올릴 프로그램)"]]));
   });
 });
