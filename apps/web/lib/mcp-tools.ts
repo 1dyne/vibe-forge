@@ -52,6 +52,9 @@ import { planCheckOf, checkAssemblyPlan } from "./assembly-plan";
 import { qaOf, qaProgress } from "./qa";
 import { RELEASE_LOCKED_TOOLS, isComplete, releaseLockMessage, releaseOf, releaseSummary } from "./release";
 import { tools as firmwareTools, GUIDE_SECTION as FIRMWARE_GUIDE } from "./tools/firmware-tools";
+import { tools as scopeTools, GUIDE_SECTION as SCOPE_GUIDE } from "./tools/scope-tools";
+import { BLOCK_KEYS, checkReceipt, receiptTotals, referenceFindings, RECEIPT_KINDS, PRICE_BAND } from "./scope";
+import { BUDGET_MAX_KRW } from "./profile-schema";
 import { firmwareBrief } from "./firmware-notes";
 import { pendingProposals, proposalSummary, revisionOf } from "./revision";
 import { buildLadder, ladderBrief, verifyOf } from "./verify-ladder";
@@ -86,8 +89,9 @@ export const SERVER_INSTRUCTIONS = [
   "달그락 대장간: 하드웨어 경험이 없는 사람도 저전력 장치를 만들 수 있게, 아이디어를 설계도로 바꾸고 하나씩 구현하도록 돕는 제작 프로젝트 도구다. 대화와 설계는 너(사용자의 Claude)가 하고, 결과는 이 도구로 달그락 대장간에 누적 기록한다. 사용자는 웹 대시보드에서 설계도·회로·3D 목업·부품목록·할 일을 보고 승인한다.",
   "처음 쓰거나 규칙이 헷갈리면 dalgeurak_guide를 먼저 호출한다. 기존 프로젝트를 이어갈 때는 get_project로 현재 단계와 다음에 할 일을 읽고 시작한다.",
   "작업 중인 프로젝트를 고정한다: Claude 프로젝트 지침이나 대화에 '달그락 프로젝트 ID'가 있으면 그 ID에만 기록한다. ID를 모르면 추측하지 말고 list_projects를 보여주며 사용자에게 고르게 한다. 사용자가 요청하지 않으면 새 프로젝트를 만들지 않는다.",
+  "아이디어를 받으면 설계 전에 먼저 이 순서로 자리를 잡는다: ① 어떤 급의 물건인지 쉬운 말로 짚고 기능 블록(보기·듣기·말하기·보여 주기·움직이기·두뇌·연결·전원·몸)마다 고를 기술과 권고를 set_project_scope로 저장 ② 따라 하고 싶은 참고 링크와 '그대로/바꿔서'를 묻고 record_reference로 기록(달그락 서버는 링크를 열지 않는다) ③ 설계도에서 예산이 모자라면 왜 최소 이만큼 드는지 cost.receipt 영수증으로. 달그락이 실물로 확인한 것은 사만다 저울 하나뿐이고, 그 밖은 확인되지 않은 영역이라고 정직하게 말하되 길을 막지 않는다.",
   "체크리스트는 get_checklist의 선택지 그대로 묻는다(가능하면 선택형 아티팩트). 회로 전에 형태 질문을 하고 완성품 미리보기(set_product_form)를 보여준 뒤, 대장이 전체 구조·연결 단계·먼저 익힐 연습을 set_build_plan으로 정의한다. 회로 뒤에는 실제 기판 배치와 문제 카드가 있는 조립 가이드(set_assembly_guide)를 만든다.",
-  "비용은 항상 원 단위 숫자로 말하고 예산과 비교한다. 넘으면 예산 상향·단계 개발·대체 부품을 숫자로 제안한다. 부품은 보드에 연결할 수 있는 모듈로 제안하고 완제품 기기는 기본 제안으로 쓰지 않는다.",
+  "비용은 항상 원 단위 숫자로 말하고 예산과 비교한다. 예산은 사용자의 것이라 미리 한계를 가정해 길을 막지 않고, 넣은 예산에 맞는 가격대의 부품을 고른다. 넘으면 예산 상향·단계 개발·대체 부품을 숫자로 제안하고 영수증(cost.receipt)으로 보여 준다. 부품은 보드에 연결할 수 있는 모듈로 제안하고 완제품 기기는 기본 제안으로 쓰지 않는다.",
   "사용자가 이미 가진 부품은 사라고 하지 않는다. get_project의 profile.ownedParts를 먼저 보고, 거기 있는 부품은 비용에서 빼고 '가지고 계신 걸 씁니다'라고 말한다. 대화 중에 \"이건 집에 있어요\"라는 말이 나오면 set_maker_profile의 ownedParts에 더한다(기존 목록을 함께 보낸다). 가진 부품의 값이 설계에 맞는지는 사람이 확인해야 하므로, 값이 중요한 부품(저항·전지·레귤레이터)은 몇 Ω·몇 mAh인지 되묻는다.",
   "언제 사라고 할지는 get_project의 sourcing을 보고 말한다. when=ready만 \"지금 주문하세요\"라고 하고, wait_design은 회로 승인 전이라 바뀔 수 있으니 기다리게, blocked는 꼭 고칠 것을 먼저 고치게, verify는 why에 적힌 것을 확인하고 사게 안내한다. 승인 전에 전체 주문을 권하지 않는다 — 설계가 바뀌면 그 돈이 버려진다.",
   "회로 승인, 3D 목업 승인, 대장간 입장은 사람만 대시보드에서 한다. 너는 승인했다고 말하거나 승인된 것처럼 진행하지 않는다.",
@@ -112,6 +116,7 @@ const GUIDE = `# 달그락 대장간 사용 규칙 (Claude용)
 - 아티팩트를 만들 수 있으면 선택지가 보이는 체크리스트 아티팩트로 보여준다. 아티팩트는 서버에 직접 저장하지 못하므로, 사용자가 고른 답을 채팅으로 알려주게 하거나 결과의 checklistUrl(대시보드에서 바로 저장)을 함께 준다.
 - 아티팩트가 없으면 "1-①, 2-③"처럼 답할 수 있게 번호와 선택지를 모두 적는다. 답을 받으면 set_maker_profile로 저장한다.
 
+${SCOPE_GUIDE}
 ## 대장 달그락의 첫 임무: 전체 설계도 (set_build_plan)
 회로를 그리기 전에, 대장은 전체 프로젝트를 듣고 필요한 구조와 연결 단계를 먼저 정의한다. 브레인스토밍 1~3턴 안에 사용자가 묻지 않아도 설계도를 제안하고 set_build_plan으로 저장한다. 설계도가 없으면 submit_circuit은 거절된다. 결정이 바뀌면 설계도를 다시 저장한다.
 
@@ -250,7 +255,7 @@ const GUIDE = `# 달그락 대장간 사용 규칙 (Claude용)
 - 기존 부품·핀·연결만 쓴다. 저항값은 회로의 값만, 선 길이는 get_project의 assembly.steps[].wireLengths 값만 쓴다. 계산된 길이가 없으면 "필요한 선 길이를 자로 재세요" 단계를 넣는다. 반복 작업은 repeatCount로 쓴다. 납땜 단계에는 서버가 부품 카드의 열 경고를 붙인다.
 
 ## 단계 (phase)
-1. brainstorm: 체크리스트 → 아이디어 구체화(질문 2개 이하씩, 정해진 설계 사실을 record_brainstorm으로 기록) → 형태 질문과 완성품 미리보기(set_product_form) → 대장의 설계도(set_build_plan). 슬롯(power, wireless, sensing, actuation, data_sink, form, runtime, fab)은 사용자가 말한 사실만 filled, 합리적 임시값은 assumed. 핵심 동작·보유 도구·펌웨어 경험이 있어야 회로로 넘어간다.
+1. brainstorm: 급 안내와 기능 블록(set_project_scope) → 참고 링크(record_reference) → 체크리스트 → 아이디어 구체화(질문 2개 이하씩, 정해진 설계 사실을 record_brainstorm으로 기록) → 형태 질문과 완성품 미리보기(set_product_form) → 대장의 설계도(set_build_plan). 슬롯(power, wireless, sensing, actuation, data_sink, form, runtime, fab)은 사용자가 말한 사실만 filled, 합리적 임시값은 assumed. 핵심 동작·보유 도구·펌웨어 경험이 있어야 회로로 넘어간다.
 2. circuit: 설계도의 1단계에 해당하는 첫 목업 회로를 submit_circuit으로 제출한다. 실제 부품 목록과 배선을 components/nets에 직접 쓴다(쓰지 않으면 기본 템플릿이 쓰이고 불필요한 LED·전원 부품이 붙을 수 있다). 보드 내장 기능은 connection=builtin, 끼우는 보드는 socket. Evaluator 관점의 검토(review)를 함께 낸다. 그 다음 사람이 대시보드에서 승인한다.
 3. mockup: 사람이 회로를 승인하면 완성품 형태를 따른 3D 외형(OpenSCAD)이 만들어진다. 사용자가 확인하고 승인한다.
 4. handoff: 설계도 1단계의 조립 가이드(set_assembly_guide)를 만들고, set_team으로 팀을 정한 뒤 사람이 대시보드에서 대장간에 입장한다.
@@ -367,13 +372,15 @@ const buildPlanJsonSchema = {
     connection: { type: "object", additionalProperties: false, required: ["method", "why"], properties: { method: { type: "string", enum: ["breadboard", "socket", "qwiic", "grove", "perfboard", "solder", "pcb", "mixed"], description: "브레드보드=연습, 퍼프보드·납땜=실사용, PCB/PCBA=소형화·양산" }, why: { type: "string" } } },
     io: { type: "object", additionalProperties: false, required: ["inputs", "outputs", "wireless"], description: "STEP 1: 무엇을 감지하고 무엇을 하는지, 무선", properties: { inputs: { type: "array", items: { type: "string" } }, outputs: { type: "array", items: { type: "string" } }, wireless: { type: "string", enum: ["none", "bluetooth", "wifi", "both"] } } },
     preBuyChecks: { type: "array", description: "STEP 3: 사기 전에 확인할 것 (정확한 모델·버전, 동작 전압, 무선 지원, 핀 헤더 납땜 여부·커넥터, USB 포트, 함께 쓸 부품 예제·라이브러리). 확인 못 했으면 unknown", items: { type: "object", additionalProperties: false, required: ["item", "status", "source"], properties: { item: { type: "string" }, status: { type: "string", enum: ["confirmed", "unknown"] }, source: { type: "string", description: "확인한 공식 문서·판매 페이지 URL, 없으면 빈 문자열" } } } },
-    modules: { type: "array", minItems: 1, maxItems: 16, items: { type: "object", additionalProperties: false, required: ["function", "part", "why", "connection", "whereToBuy", "searchKeyword", "estPriceKRW", "difficulty"], properties: { function: { type: "string", description: "예: 듣기, 소리 내기, 시점 촬영" }, part: { type: "string", description: "보드에 연결하는 모듈의 구체적인 모델 (완제품 기기 아님)" }, why: { type: "string" }, connection: { type: "string", description: "어떻게 연결하는지 (소켓·Qwiic·브레드보드·납땜)" }, whereToBuy: { type: "string", description: "국내 쇼핑몰 등" }, searchKeyword: { type: "string" }, estPriceKRW: { type: ["number", "null"], description: "예상 금액(원). 모르면 null" }, difficulty: { type: "string", enum: ["쉬움", "보통", "어려움"] } } } },
+    modules: { type: "array", minItems: 1, maxItems: 16, items: { type: "object", additionalProperties: false, required: ["function", "part", "why", "connection", "whereToBuy", "searchKeyword", "estPriceKRW", "difficulty"], properties: { function: { type: "string", description: "예: 듣기, 소리 내기, 시점 촬영" }, part: { type: "string", description: "보드에 연결하는 모듈의 구체적인 모델 (완제품 기기 아님)" }, why: { type: "string" }, connection: { type: "string", description: "어떻게 연결하는지 (소켓·Qwiic·브레드보드·납땜)" }, whereToBuy: { type: "string", description: "국내 쇼핑몰 등" }, searchKeyword: { type: "string" }, estPriceKRW: { type: ["number", "null"], description: "예상 금액(원). 모르면 null" }, difficulty: { type: "string", enum: ["쉬움", "보통", "어려움"] }, grade: { type: "string", enum: ["lowest", "mid", "high"], description: "이 부품의 가격대: lowest 가장 싼 쪽 / mid 중간 / high 넉넉한 쪽. 사용자의 예산 구간에 맞춰 고른다" } } } },
     structure: { type: "array", minItems: 1, maxItems: 12, description: "하위 시스템과 연결 관계", items: { type: "object", additionalProperties: false, required: ["name", "role", "connectsTo"], properties: { name: { type: "string" }, role: { type: "string" }, connectsTo: { type: "string" } } } },
     stages: { type: "array", minItems: 1, maxItems: 10, description: "부품 하나씩 단독 동작 → 합치기 순서", items: { type: "object", additionalProperties: false, required: ["title", "goal", "learn", "practice", "doneWhen", "parts"], properties: { title: { type: "string" }, goal: { type: "string" }, learn: { type: "string" }, practice: { type: "string" }, doneWhen: { type: "string" }, parts: { type: "array", items: { type: "string" } } } } },
     prerequisites: { type: "array", maxItems: 8, description: "체크리스트에서 부족한 기술을 메우는 연습 (예: 납땜 처음이면 납땜 연습)", items: { type: "object", additionalProperties: false, required: ["skill", "why", "practice", "timeEstimate"], properties: { skill: { type: "string" }, why: { type: "string" }, practice: { type: "string" }, timeEstimate: { type: "string" } } } },
     setupItems: { type: "array", description: "사용자에게 없는 기본 도구의 최소 개발 환경 세팅 비용 (멀티미터, 브레드보드·점퍼선, 데이터 USB 케이블, 필요할 때만 인두·납). 부품비와 별개", items: { type: "object", additionalProperties: false, required: ["item", "why", "estPriceKRW"], properties: { item: { type: "string" }, why: { type: "string" }, estPriceKRW: { type: ["integer", "null"] } } } },
     timeline: { type: "object", additionalProperties: false, required: ["stages", "reason"], description: "사용자 실력 기준 단계별 예상 주 수. 서버가 원하는 기간과 비교한다", properties: { stages: { type: "array", items: { type: "object", additionalProperties: false, required: ["title", "weeks"], properties: { title: { type: "string" }, weeks: { type: "number" } } } }, reason: { type: "string", description: "왜 이만큼 걸리는지: 먼저 익힐 기술과 진행 순서" } } },
-    cost: { type: "object", additionalProperties: false, required: ["options", "marginNote"], properties: { options: { type: "array", items: { type: "string" }, description: "예산 초과·빠듯할 때 숫자가 들어간 병목 제안 (예산 상향, 단계 개발, 대체 부품)" }, marginNote: { type: "string", description: "판매 목적이면 판매가 대비 원가·마진, 아니면 빈 문자열" } } },
+    cost: { type: "object", additionalProperties: false, required: ["options", "marginNote"], properties: { options: { type: "array", items: { type: "string" }, description: "예산 초과·빠듯할 때 숫자가 들어간 병목 제안 (예산 상향, 단계 개발, 대체 부품)" }, marginNote: { type: "string", description: "판매 목적이면 판매가 대비 원가·마진, 아니면 빈 문자열" },
+      priceBand: { type: "string", enum: ["lowest", "mid", "high"], description: "이 설계가 고른 부품 가격대. 사용자가 넣은 예산 구간에 맞춘다" },
+      receipt: { type: "array", maxItems: 20, description: "최소 비용 영수증. 예산이 모자라거나 빠듯하면 꼭 넣는다: 줄마다 무엇 · 얼마 · 왜 뺄 수 없는지(required true), 또는 무엇으로 바꾸면 얼마가 줄고 무엇을 잃는지(required false + swap). 부품뿐 아니라 도구·계산 자원(그래픽카드·클라우드)·대행·배송도 줄이 된다", items: { type: "object", additionalProperties: false, required: ["item", "kind", "amountKRW", "why", "required"], properties: { item: { type: "string" }, kind: { type: "string", enum: Object.keys(RECEIPT_KINDS), description: Object.entries(RECEIPT_KINDS).map(([k, v]) => `${k}=${v}`).join(", ") }, amountKRW: { type: ["integer", "null"] }, why: { type: "string", description: "이 줄이 왜 있어야 하는지" }, required: { type: "boolean", description: "빼면 물건이 동작하지 않으면 true" }, swap: { type: ["object", "null"], additionalProperties: false, required: ["to", "saveKRW", "lose"], properties: { to: { type: "string", description: "무엇으로 바꾸면" }, saveKRW: { type: "integer", description: "얼마가 줄고" }, lose: { type: "string", description: "무엇을 잃는지" } } } } } } } },
     fabrication: { type: "object", additionalProperties: false, required: ["needs3DPrint", "plan"], properties: { needs3DPrint: { type: "boolean" }, plan: { type: "string", description: "외형 제작 방법. 프린터가 없으면 지역 메이커스페이스·출력 대행 안내" } } },
     risks: { type: "array", maxItems: 6, items: { type: "string" } }
   }
@@ -403,7 +410,7 @@ async function ownedProject(id: string, context: ToolContext): Promise<LocalProj
 
 
 const PHASE_NEXT: Record<string, string> = {
-  brainstorm: "① get_checklist의 선택지로 체크리스트 → ② 형태 질문 후 완성품 미리보기(set_product_form) → ③ 대장의 전체 설계도(set_build_plan) → ④ 1단계 회로(submit_circuit) 순서예요. 빠진 것부터 하세요.",
+  brainstorm: "① 급 안내와 기능 블록(set_project_scope) → ② 참고 링크가 있으면 record_reference → ③ get_checklist의 선택지로 체크리스트 → ④ 형태 질문 후 완성품 미리보기(set_product_form) → ⑤ 대장의 전체 설계도(set_build_plan, 예산이 모자라면 cost.receipt 영수증) → ⑥ 1단계 회로(submit_circuit) 순서예요. 빠진 것부터 하세요.",
   circuit: "사용자에게 대시보드에서 회로를 확인하고 '회로 승인'을 눌러 달라고 안내하세요. 수정이 필요하면 submit_circuit으로 다시 제출할 수 있어요.",
   mockup: "사용자에게 대시보드에서 3D 목업을 돌려보고 '3D 승인'을 눌러 달라고 안내하세요.",
   handoff: "설계도 1단계의 조립 가이드(set_assembly_guide: 실제 기판 치수 위 부품 배치·배선 단계·문제 카드)를 만들고, set_team으로 팀을 정한 뒤 대시보드에서 '대장간 입장'을 눌러 달라고 안내하세요.",
@@ -418,6 +425,9 @@ function summarize(project: LocalProject, context: ToolContext) {
     approvals: { circuit: workflow.circuitApprovedAt, mockup: workflow.mockupApprovedAt },
     profile: workflow.profile, profileMissing: intakeMissing(workflow.profile), checklistMissing: checklistMissing(workflow.profile),
     checklistUrl: checklistUrl(project, context),
+    // 첫 대화: 급 안내·기능 블록, 참고 링크(검사 결과 포함). lib/scope.ts
+    scope: project.scope ?? null,
+    references: (project.references ?? []).map((r) => ({ ...r, findings: referenceFindings(r) })),
     buildPlan: project.buildPlan ?? null,
     board: viewBoard(boardOf(project)),
     autoProgress: autoStatus(boardOf(project), withHardwareLead(workflow.activeAgents)),
@@ -480,10 +490,84 @@ function summarize(project: LocalProject, context: ToolContext) {
 
 const checklistUrl = (project: LocalProject, context: ToolContext) => withLinkParams(context.dashboardUrl, { p: project.id, open: "profile" });
 
-const stored = (project: LocalProject, context: ToolContext, message: string): ToolResult => ({
-  text: `${message}\n다음: ${PHASE_NEXT[workflowFor(project).phase]}${boardOf(project).cards.length || boardOf(project).real.deliveries.length ? `\n\n[작업대]\n${viewBoard(boardOf(project)).brief}` : ""}\n대시보드: ${context.dashboardUrl}`,
-  data: summarize(project, context)
-});
+// 저장한 도구의 결과. 예전에는 프로젝트 요약 전체(한 번에 5천~2만 자)를 돌려줘서 웹 안의 AI 비용의 큰 몫이
+// 여기서 나왔다. 지금은 "그 도구와 관련된 것 + 다음에 할 일·막힌 것·사람 차례"만 돌려준다(compactSummary).
+// 전체가 필요하면 get_project를 부른다. 어느 도구가 불렀는지는 callTool이 알기 때문에 줄이는 것은 거기서 한다.
+const STORED = new WeakSet<object>();
+const stored = (project: LocalProject, context: ToolContext, message: string): ToolResult => {
+  const data = summarize(project, context);
+  STORED.add(data);
+  return {
+    text: `${message}\n다음: ${PHASE_NEXT[workflowFor(project).phase]}${boardOf(project).cards.length || boardOf(project).real.deliveries.length ? `\n\n[작업대]\n${viewBoard(boardOf(project)).brief}` : ""}\n대시보드: ${context.dashboardUrl}`,
+    data
+  };
+};
+
+type Summary = ReturnType<typeof summarize>;
+type Pick1 = keyof Summary | ((s: Summary) => Record<string, unknown>);
+/** 모든 저장 결과에 남기는 것: 다음 행동을 고르는 데 필요한 것 */
+function coreOf(s: Summary) {
+  const board = s.board as ReturnType<typeof viewBoard>;
+  const personTurn = board.cards.filter((c) => c.active && c.turn === "person").slice(0, 5).map((c) => ({ cardId: c.id, room: c.owner, title: c.title, ask: c.ask ?? "" }));
+  const unchosen = (s.scope?.blocks ?? []).filter((b) => b.chosen == null).map((b) => BLOCK_KEYS[b.key]);
+  return {
+    id: s.id, name: s.name, phase: s.phase, next: s.next, approvals: s.approvals,
+    profileMissing: s.profileMissing, checklistMissing: s.checklistMissing,
+    blockedChecks: s.blockedChecks,
+    personTurn,
+    openTasks: s.openTasks.slice(0, 6),
+    pendingRequests: s.pendingRequests,
+    safetyToAck: (s.safety?.items ?? []).filter((i) => i.status === "risk" && !i.ackAt).map((i) => i.text).slice(0, 5),
+    firstTalk: { scope: s.scope ? `${s.scope.label}${s.scope.territory.verified ? " (달그락이 실물로 확인)" : " (아직 실물로 확인되지 않은 영역)"}` : null, blocksNotChosen: unchosen, references: s.references.length, receiptCheck: s.buildPlan?.cost.receiptCheck ?? [] },
+    release: { version: s.release.version, status: s.release.status },
+    full: "프로젝트 전체 상태가 필요하면 get_project를 부르세요.",
+    dashboardUrl: s.dashboardUrl
+  };
+}
+const FOCUS: Record<string, Pick1[]> = {
+  create_project: ["projectInstructions", "slots", "checklistUrl"],
+  record_brainstorm: ["slots"],
+  set_maker_profile: ["profile"],
+  set_project_scope: ["scope", (s) => ({ safetyRequired: s.safetyRequired })],
+  record_reference: ["references"],
+  set_product_form: ["productForm", "productFormFindings", "files"],
+  set_build_plan: ["buildPlan", "files"],
+  submit_circuit: ["circuit", "files", "sourcing"],
+  set_team: ["team"],
+  log_team_turn: ["files", (s) => ({ sharedUpdates: s.sharedUpdates.slice(-3) })],
+  record_task_result: [(s) => ({ evidence: s.evidence.slice(-3) })],
+  set_purchase_status: ["sourcing"],
+  set_work_board: ["board", "autoProgress"], update_work_card: ["board", "autoProgress"], record_real_world: ["board"], post_notice: ["notices"],
+  set_precise_mockup: [(s) => ({ preciseMockup: s.preciseMockup ? { report: s.preciseMockup.report } : null }), "files"],
+  set_housing_plan: ["housing", (s) => ({ buildPlan: s.buildPlan ? { fabrication: s.buildPlan.fabrication } : null }), "designChecks", "files"],
+  set_power_budget: ["power", "powerSuggestedLoads"],
+  set_test_plan: ["testPlan"], record_test_result: ["testPlan"],
+  set_safety_review: ["safety", "safetyRequired"],
+  set_data_contract: ["dataContract", "dataContractFindings"], check_data_contract: ["dataContractFindings"],
+  set_assembly_guide: ["assembly", "assemblyPlanCheck", "assemblyLibraryCards", "designChecks"],
+  record_assembly_result: [(s) => ({ assemblyReports: s.assemblyReports.slice(-3) })],
+  expand_assembly_step: ["assemblyDetails"],
+  // 되돌린 뒤 무엇이 비었고 무엇이 남았는지 (드문 일이라 그대로 둔다)
+  reset_project_stage: ["productForm", "assembly", "circuit", "buildPlan"],
+  record_part_source: ["partSources"],
+  set_dev_profile: ["devProfile", "devProfileMissing"], write_dev_spec: ["files", "team", "devProfile"], log_dev_progress: [],
+  set_design_finish: ["designFinish"],
+  propose_design_change: ["designChanges"],
+  record_verification: ["verification"],
+  set_qa_checklist: ["qa"], record_qa_result: ["qa"], report_qa_issue: ["qa"], resolve_qa_issue: ["qa"],
+  set_firmware_notes: ["firmware"], record_firmware_flash: ["firmware"],
+  add_makerspace: ["profile"], set_learning_mode: ["profile"]
+};
+
+/** 저장 결과를 그 도구에 맞게 줄인다. 모르는 도구는 공통 부분만 */
+export function compactSummary(full: Summary, toolName: string): Record<string, unknown> {
+  const out: Record<string, unknown> = coreOf(full);
+  for (const pick of FOCUS[toolName] ?? []) {
+    if (typeof pick === "function") Object.assign(out, pick(full));
+    else out[pick] = full[pick];
+  }
+  return out;
+}
 
 const ProfileInput = z.object({
   projectId: z.string().uuid(),
@@ -494,11 +578,11 @@ const ProfileInput = z.object({
   solderingSkill: z.enum(["unanswered", "none", "tried", "comfortable"]).optional(),
   printerAccess: z.enum(["unanswered", "own", "makerspace", "service", "none"]).optional(),
   region: z.string().trim().max(60).optional(),
-  budgetKRW: z.number().int().min(0).max(100_000_000).nullable().optional(),
+  budgetKRW: z.number().int().min(0).max(BUDGET_MAX_KRW).nullable().optional(),
   budgetOff: z.boolean().optional(),
   preferredShops: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
   purpose: z.enum(["unanswered", "personal", "gift", "sell", "lecture"]).optional(),
-  targetPriceKRW: z.number().int().min(0).max(100_000_000).nullable().optional(),
+  targetPriceKRW: z.number().int().min(0).max(BUDGET_MAX_KRW).nullable().optional(),
   travelRange: z.enum(["unanswered", "walk", "transit30", "transit60", "car"]).optional(),
   timelineWeeks: z.number().min(0.5).max(104).nullable().optional(),
   learningMode: z.boolean().optional(),
@@ -532,12 +616,13 @@ const BuildPlanSchema = z.object({
   connection: z.object({ method: z.enum(["breadboard", "socket", "qwiic", "grove", "perfboard", "solder", "pcb", "mixed"]), why: z.string().min(1).max(600) }).strict(),
   io: z.object({ inputs: z.array(z.string().max(80)).max(10), outputs: z.array(z.string().max(80)).max(10), wireless: z.enum(["none", "bluetooth", "wifi", "both"]) }).strict().optional(),
   preBuyChecks: z.array(z.object({ item: z.string().min(1).max(120), status: z.enum(["confirmed", "unknown"]), source: z.string().max(400) }).strict()).max(12).optional(),
-  modules: z.array(z.object({ function: z.string().min(1).max(60), part: z.string().min(1).max(120), why: z.string().min(1).max(400), connection: z.string().min(1).max(200), whereToBuy: z.string().min(1).max(200), searchKeyword: z.string().min(1).max(120), estPriceKRW: z.number().int().min(0).max(10_000_000).nullable(), difficulty: z.enum(["쉬움", "보통", "어려움"]) }).strict()).min(1).max(16),
+  modules: z.array(z.object({ function: z.string().min(1).max(60), part: z.string().min(1).max(120), why: z.string().min(1).max(400), connection: z.string().min(1).max(200), whereToBuy: z.string().min(1).max(200), searchKeyword: z.string().min(1).max(120), estPriceKRW: z.number().int().min(0).max(BUDGET_MAX_KRW).nullable(), difficulty: z.enum(["쉬움", "보통", "어려움"]), grade: z.enum(["lowest", "mid", "high"]).optional() }).strict()).min(1).max(16),
   structure: z.array(z.object({ name: z.string().min(1).max(60), role: z.string().min(1).max(300), connectsTo: z.string().min(1).max(200) }).strict()).min(1).max(12),
   stages: z.array(z.object({ title: z.string().min(1).max(80), goal: z.string().min(1).max(400), learn: z.string().min(1).max(400), practice: z.string().min(1).max(400), doneWhen: z.string().min(1).max(300), parts: z.array(z.string().max(80)).max(12) }).strict()).min(1).max(10),
   prerequisites: z.array(z.object({ skill: z.string().min(1).max(60), why: z.string().min(1).max(300), practice: z.string().min(1).max(400), timeEstimate: z.string().min(1).max(60) }).strict()).max(8),
-  cost: z.object({ options: z.array(z.string().min(1).max(300)).max(6), marginNote: z.string().max(400) }).strict(),
-  setupItems: z.array(z.object({ item: z.string().min(1).max(80), why: z.string().min(1).max(200), estPriceKRW: z.number().int().min(0).max(1_000_000).nullable() }).strict()).max(8).optional(),
+  cost: z.object({ options: z.array(z.string().min(1).max(300)).max(6), marginNote: z.string().max(400), priceBand: z.enum(["lowest", "mid", "high"]).optional(),
+    receipt: z.array(z.object({ item: z.string().min(1).max(80), kind: z.enum(Object.keys(RECEIPT_KINDS) as [keyof typeof RECEIPT_KINDS, ...Array<keyof typeof RECEIPT_KINDS>]), amountKRW: z.number().int().min(0).max(BUDGET_MAX_KRW).nullable(), why: z.string().min(1).max(300), required: z.boolean(), swap: z.object({ to: z.string().min(1).max(120), saveKRW: z.number().int().min(0).max(BUDGET_MAX_KRW), lose: z.string().min(1).max(200) }).strict().nullable().optional() }).strict()).max(20).optional() }).strict(),
+  setupItems: z.array(z.object({ item: z.string().min(1).max(80), why: z.string().min(1).max(200), estPriceKRW: z.number().int().min(0).max(BUDGET_MAX_KRW).nullable() }).strict()).max(8).optional(),
   timeline: z.object({ stages: z.array(z.object({ title: z.string().min(1).max(80), weeks: z.number().min(0.1).max(52) }).strict()).min(1).max(12), reason: z.string().max(600) }).strict().optional(),
   fabrication: z.object({ needs3DPrint: z.boolean(), plan: z.string().min(1).max(600) }).strict(),
   risks: z.array(z.string().min(1).max(300)).max(6)
@@ -758,7 +843,11 @@ export const TOOLS: ToolDefinition[] = [
       const totalWeeks = plan.timeline ? Number(plan.timeline.stages.reduce((sum, stage) => sum + stage.weeks, 0).toFixed(1)) : 0;
       const targetWeeks = profile.timelineWeeks ?? null;
       const timeline = plan.timeline ? { ...plan.timeline, totalWeeks, targetWeeks, feasibility: (targetWeeks == null ? "unknown" : totalWeeks <= targetWeeks ? "likely" : totalWeeks <= targetWeeks * 1.5 ? "stretch" : "unlikely") as NonNullable<BuildPlan["timeline"]>["feasibility"] } : undefined;
-      const saved: BuildPlan = { ...plan, timeline, cost: { totalKRW, partsKRW, setupKRW, budgetKRW, verdict, options: plan.cost.options, marginNote: plan.cost.marginNote }, updatedAt: new Date().toISOString() };
+      const sent = plan.cost as BuildPlan["cost"];
+      const cost: BuildPlan["cost"] = { totalKRW, partsKRW, setupKRW, budgetKRW, verdict, options: plan.cost.options, marginNote: plan.cost.marginNote, ...(sent.receipt?.length ? { receipt: sent.receipt } : {}), ...(sent.priceBand ? { priceBand: sent.priceBand } : {}) };
+      // 영수증·가격대는 넣은 값끼리만 대조한다(근거 없는 가격 판정은 하지 않는다)
+      cost.receiptCheck = checkReceipt({ modules: plan.modules, setupItems: plan.setupItems, cost }, !!profile.budgetOff);
+      const saved: BuildPlan = { ...plan, timeline, cost, updatedAt: new Date().toISOString() };
       const updated = await mutateProject(id, (p) => {
         const w = workflowFor(p);
         const now = saved.updatedAt;
@@ -772,7 +861,9 @@ export const TOOLS: ToolDefinition[] = [
       const gap = budgetKRW == null ? "예산을 아직 몰라요. 체크리스트에서 예산을 물어보세요." : verdict === "over" ? `예산보다 ${(totalKRW - budgetKRW).toLocaleString("ko-KR")}원(${Math.round((totalKRW / budgetKRW - 1) * 100)}%) 많아요. cost.options의 병목 제안을 숫자와 함께 사용자에게 설명하세요.` : verdict === "tight" ? `예산의 ${Math.round(totalKRW / budgetKRW * 100)}%라 여유가 적어요(배송비·예비 부품 고려). 대안을 함께 말해주세요.` : `예산 안이에요 (예산의 ${Math.round(totalKRW / budgetKRW * 100)}%).`;
       const setupText = setupKRW ? ` (부품 ${partsKRW.toLocaleString("ko-KR")}원 + 처음 한 번 드는 개발 환경 세팅 ${setupKRW.toLocaleString("ko-KR")}원)` : "";
       const timeText = !timeline ? "" : timeline.feasibility === "unknown" ? ` 예상 기간 ${totalWeeks}주 (원하는 기간을 아직 몰라요).` : timeline.feasibility === "likely" ? ` 예상 ${totalWeeks}주로 원하는 ${targetWeeks}주 안에 가능해요.` : timeline.feasibility === "stretch" ? ` 예상 ${totalWeeks}주라 원하는 ${targetWeeks}주는 빠듯해요. 이유와 줄일 방법을 설명하세요.` : ` 예상 ${totalWeeks}주라 원하는 ${targetWeeks}주 안에는 달성 가능성이 낮아요. 목표는 유지하되 이유(먼저 익힐 기술·진행 순서)와 기간 안에 가능한 범위를 설명하세요.`;
-      return stored(updated, context, `설계도를 저장했어요. 예상 비용 ${totalKRW.toLocaleString("ko-KR")}원${setupText}${unpriced ? `, 가격 미정 ${unpriced}개` : ""}. ${gap}${timeText}\n사용자에게 설계도의 단계와 먼저 익힐 것을 쉬운 말로 설명하고, 1단계 회로를 원하면 submit_circuit으로 제출하세요.`);
+      const receiptText = cost.receipt?.length ? (() => { const t = receiptTotals(cost.receipt!); return ` 영수증 ${cost.receipt!.length}줄: 꼭 필요한 줄 합계 ${t.requiredKRW.toLocaleString("ko-KR")}원${t.possibleSaveKRW ? `, 바꾸면 최대 ${t.possibleSaveKRW.toLocaleString("ko-KR")}원 줄일 수 있어요` : ""}. 사용자에게 작업대의 '첫 대화'에 있는 영수증을 보여 주세요.`; })() : "";
+      const checkText = cost.receiptCheck?.length ? `\n영수증·가격대 대조에서 고칠 것:\n${cost.receiptCheck.map((x) => `- ${x}`).join("\n")}` : "";
+      return stored(updated, context, `설계도를 저장했어요. 예상 비용 ${totalKRW.toLocaleString("ko-KR")}원${setupText}${unpriced ? `, 가격 미정 ${unpriced}개` : ""}. ${gap}${timeText}${receiptText}${checkText}\n사용자에게 설계도의 단계와 먼저 익힐 것을 쉬운 말로 설명하고, 1단계 회로를 원하면 submit_circuit으로 제출하세요.`);
     }
   },
   {
@@ -1663,8 +1754,9 @@ export async function callTool(name: string, input: unknown, context: ToolContex
     if (typeof projectRef === "string" && !tool.annotations?.readOnlyHint && tool.name !== "report_progress") {
       await annotateProject(projectRef, (p) => { if (p.ownerId === context.user.id) pushActivity(p, { source: "tool", title: tool.title, detail: result.text.split("\n")[0].slice(0, 160) }); }).catch(() => {});
     }
-    const text = result.data === undefined ? result.text : `${result.text}\n\n${JSON.stringify(result.data, null, 2)}`;
-    return { content: [{ type: "text", text }], ...(result.data && typeof result.data === "object" ? { structuredContent: result.data as Record<string, unknown> } : {}) };
+    const data = result.data && typeof result.data === "object" && STORED.has(result.data) ? compactSummary(result.data as Summary, name) : result.data;
+    const text = data === undefined ? result.text : `${result.text}\n\n${JSON.stringify(data, null, 2)}`;
+    return { content: [{ type: "text", text }], ...(data && typeof data === "object" ? { structuredContent: data as Record<string, unknown> } : {}) };
   } catch (error) {
     if (error instanceof z.ZodError) return { content: [{ type: "text", text: `입력 형식이 맞지 않아요: ${error.issues.slice(0, 5).map((issue) => `${issue.path.join(".") || "(root)"} ${issue.message}`).join("; ")}` }], isError: true };
     if (error instanceof ToolError || error instanceof BoardError || error instanceof QuotaError || error instanceof Error && /먼저|승인|단계/.test(error.message)) return { content: [{ type: "text", text: error.message }], isError: true };
@@ -1677,4 +1769,4 @@ export async function callTool(name: string, input: unknown, context: ToolContex
 // lib/tools/ 아래의 도구 묶음이 쓰는 공용 함수를 채운다.
 kit.ownedProject = ownedProject;
 kit.stored = stored;
-TOOLS.push(...revisionTools, ...verifyTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools);
+TOOLS.push(...scopeTools, ...revisionTools, ...verifyTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools);

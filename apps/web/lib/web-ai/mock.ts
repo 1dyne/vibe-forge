@@ -8,7 +8,7 @@ import type { TurnSituation } from "./prompt";
 //   단계마다 report_progress로 알린다. 내 아이디어와 상관없는 예시라는 것을 답에 밝힌다.
 
 type SeedCall = { tool: string; args: Record<string, unknown> };
-const INSTRUCTION_TOOLS = ["set_maker_profile", "set_product_form", "set_build_plan", "submit_circuit", "set_housing_plan", "set_assembly_guide"];
+const INSTRUCTION_TOOLS = ["set_project_scope", "set_maker_profile", "set_product_form", "set_build_plan", "submit_circuit", "set_housing_plan", "set_assembly_guide"];
 const STEPS = ["완성품 모양", "설계도와 어림 비용", "회로", "하우징", "조립 가이드"];
 const DOING: Record<string, number> = { set_product_form: 0, set_build_plan: 1, submit_circuit: 2, set_housing_plan: 3, set_assembly_guide: 4 };
 

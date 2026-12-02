@@ -7,6 +7,7 @@ import { createProject, listProjects, mutateProject } from "../../../../lib/loca
 import { hasValidOrigin } from "../../../../lib/request-security";
 import { getViewer, unauthorized, withViewerVault } from "../../../../lib/viewer";
 import { workflowFor } from "../../../../lib/workflow";
+import { referencesFromOnboarding } from "../../../../lib/find/seed-refs";
 
 export const dynamic = "force-dynamic";
 const Body = z.object({ seed: z.string().min(10).max(4000) }).strict();
@@ -32,7 +33,7 @@ async function handlePOST(request: NextRequest) {
   const name = (seed.fireName || seed.idea).replace(/\s+/g, " ").slice(0, 24);
   const reply = `마을에서 스케치해 온 아이디어를 가져왔어요.\n\n“${seed.idea}”${seed.sentence ? `\n${seed.sentence}` : ""}\n\n${MAKER[seed.kind].name}의 일로 보여요. 여기서부터 같이 구체적으로 만들어 가요. 먼저 몇 가지만 확인할게요.`;
   const project = await createProject(seed.idea, { projectName: name, oneLiner: seed.sentence || seed.idea, reply, slotUpdates: [], tasks: [] } as never, "mock", [], { ownerId: userId, origin: "web" });
-  const updated = await mutateProject(project.id, (p) => { p.seedStamp = stamp; const w = workflowFor(p); if (!w.profile.coreBehavior.trim()) w.profile = { ...w.profile, coreBehavior: [seed.idea, seed.sentence].filter(Boolean).join(" — ").slice(0, 1800) }; p.workflow = w; });
+  const updated = await mutateProject(project.id, (p) => { p.seedStamp = stamp; const refs = referencesFromOnboarding(seed.refs); if (refs.length) p.references = refs; const w = workflowFor(p); if (!w.profile.coreBehavior.trim()) w.profile = { ...w.profile, coreBehavior: [seed.idea, seed.sentence].filter(Boolean).join(" — ").slice(0, 1800) }; p.workflow = w; });
   return NextResponse.json({ projectId: updated.id, name: updated.name, kind: seed.kind, created: true });
 }
 

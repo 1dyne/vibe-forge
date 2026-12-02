@@ -1,5 +1,6 @@
 import type { LocalProject, SafetyItem, SafetyReview } from "./project-types";
 import { findCard } from "./parts/catalog";
+import { scopeSafety } from "./scope";
 
 // 안전 검토 (명세서 2차 v0.1 §11). 조건에 맞으면 서버가 필수 항목을 넣는다(빼거나 지울 수 없다).
 const BATTERY = /BAT|배터리|전지|LiPo|리튬|18650|cell/i;
@@ -30,6 +31,8 @@ export function requiredSafety(project: LocalProject): SafetyItem[] {
   if (hot.length || env?.heatSources.length) add("heat-vent", "발열", `열이 나는 부품(${[...hot, ...(env?.heatSources ?? [])].join(", ")}) 근처에 통풍 구멍을 두고 손이 닿지 않게 한다`);
   const motors = comps.filter((c) => findCard(c.catalogId)?.isMotor).map((c) => c.ref);
   if (motors.length) add("motor-pinch", "모터", `${motors.join(", ")}이(가) 움직이는 곳에 손가락·머리카락이 끼지 않게 막는다`);
+  // 급 안내에서 고른 위험 영역(드론·리튬·220V·힘센 기구). 같은 id가 이미 있으면 넣지 않는다
+  for (const item of scopeSafety(project)) if (!items.some((i) => i.id === item.id)) items.push(item);
   if (project.workflow?.profile?.purpose === "sell") add("sell-kc", "판매", "KC 전자파·전기용품 안전 인증 대상인지 확인한다 (판매 전 필수, 아직 모름)");
   return items;
 }

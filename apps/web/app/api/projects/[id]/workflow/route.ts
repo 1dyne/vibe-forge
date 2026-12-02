@@ -13,6 +13,8 @@ import type { DevProfile, MakerProfile } from "../../../../../lib/project-types"
 import { unackedRisks } from "../../../../../lib/safety";
 import { validateLog } from "../../../../../lib/contract";
 import { snapshot, RESTORABLE, FIELD_LABEL } from "../../../../../lib/history";
+import { addReferenceByPerson, chooseBlock } from "../../../../../lib/tools/scope-tools";
+import { BLOCK_KEYS } from "../../../../../lib/scope";
 
 // 스키마는 lib/profile-schema.ts 하나로 둔다. 계정 경로와 프로젝트 경로가 서로 다른
 // 모양을 받으면 사람 쪽 값이 한쪽에서만 저장되는 일이 생긴다.
@@ -22,6 +24,11 @@ const Input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("plan") }), z.object({ action: z.literal("approve_circuit") }),
   z.object({ action: z.literal("approve_mockup") }), z.object({ action: z.literal("enter_workshop") }),
   z.object({ action: z.literal("reopen") }),
+  // 첫 대화: 사람이 기능 블록의 기술을 고르고, 따라 할 참고 링크와 방향(그대로/바꿔서)을 넣는다
+  z.object({ action: z.literal("scope_choose"), blockKey: z.string().max(20), option: z.number().int().min(0).max(3).nullable() }),
+  z.object({ action: z.literal("reference_add"), url: z.string().trim().url().max(500), mode: z.enum(["as_is", "modify", "undecided"]), changes: z.string().trim().max(600).default(""), title: z.string().trim().max(120).optional() }),
+  z.object({ action: z.literal("reference_mode"), referenceId: z.string().max(40), mode: z.enum(["as_is", "modify", "undecided"]), changes: z.string().trim().max(600).default("") }),
+  z.object({ action: z.literal("reference_remove"), referenceId: z.string().max(40) }),
   z.object({ action: z.literal("evidence"), taskId: z.string(), text: z.string().trim().min(1).max(3000) }),
   z.object({ action: z.literal("task_mark"), taskId: z.string(), mark: z.enum(["checked", "skipped", "ready"]), note: z.string().trim().max(500).optional() }),
   z.object({ action: z.literal("dev_profile"), devProfile: z.object({ codingExperience: z.enum(["unanswered", "none", "guided", "independent"]), tool: z.enum(["undecided", "claude_code", "codex"]), os: z.enum(["unanswered", "mac", "windows", "linux"]), installed: z.array(z.string().max(40)).max(12), confirmed: z.boolean() }).strict() }),
@@ -90,6 +97,24 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         if (!p.designFinish?.routes.some((r) => r.route === input.route)) throw new Error("고를 수 있는 길이 아니에요.");
         p.designFinish.chosen = input.route;
         pushActivity(p, { source: "person", title: "디자인 마무리할 길을 골랐어요" });
+      } else if (input.action === "scope_choose") {
+        chooseBlock(p, input.blockKey, input.option);
+        const block = p.scope!.blocks.find((x) => x.key === input.blockKey)!;
+        const label = BLOCK_KEYS[block.key];
+        const chosen = input.option == null ? "달그락의 권고대로" : block.options[input.option].name;
+        p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: now, text: `기능 블록 '${label}'은 ${chosen}${input.option == null ? " 갈게요." : "(으)로 할게요."}` });
+        pushActivity(p, { source: "person", title: `기능 블록 고름: ${label}` });
+      } else if (input.action === "reference_add") {
+        const ref = addReferenceByPerson(p, { url: input.url, mode: input.mode, changes: input.changes ?? "", title: input.title });
+        p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: now, text: `이 링크를 참고하고 싶어요: ${ref.url}\n${{ as_is: "그대로 따라 할게요.", modify: `이 부분을 바꿔서 할게요: ${ref.changes || "(아직 안 적음)"}`, undecided: "그대로 할지 바꿀지는 아직 몰라요." }[ref.mode]}` });
+        pushActivity(p, { source: "person", title: "참고 링크를 넣었어요" });
+      } else if (input.action === "reference_mode") {
+        const ref = (p.references ?? []).find((r) => r.id === input.referenceId);
+        if (!ref) throw new Error("참고 링크를 찾을 수 없어요.");
+        Object.assign(ref, { mode: input.mode, changes: input.changes ?? "", updatedAt: now });
+        pushActivity(p, { source: "person", title: `참고 링크: ${{ as_is: "그대로", modify: "바꿔서", undecided: "아직 모름" }[input.mode]}` });
+      } else if (input.action === "reference_remove") {
+        p.references = (p.references ?? []).filter((r) => r.id !== input.referenceId);
       } else if (input.action === "reset_stage") {
         resetStage(p, input.stage);
       } else if (input.action === "safety_ack") {

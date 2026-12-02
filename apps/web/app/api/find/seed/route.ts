@@ -21,5 +21,5 @@ export async function POST(request: NextRequest) {
   const forge = owner ? await forgeForOwner(owner) : null;
   // 남의 도깨비불 번호를 넣어도 그 불의 내용은 실리지 않는다(내 대장간의 불일 때만).
   const mine = fire && forge && fire.forgeId === forge.id ? fire : null;
-  return NextResponse.json({ seed: makeSeed({ idea: parsed.data.idea as string, kind: parsed.data.kind as never, sentence: mine?.sentence ?? "", fireId: mine?.id ?? null, fireName: mine?.name ?? null, forgeId: forge?.id ?? null }) });
+  return NextResponse.json({ seed: makeSeed({ idea: parsed.data.idea as string, kind: parsed.data.kind as never, sentence: mine?.sentence ?? "", fireId: mine?.id ?? null, fireName: mine?.name ?? null, forgeId: forge?.id ?? null, refs: (mine?.matches ?? []).slice(0, 3).map((m) => m.id) }) });
 }

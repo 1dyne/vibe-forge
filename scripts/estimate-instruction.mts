@@ -84,6 +84,14 @@ await withVault(vaultFor(token, user.id), async () => {
     ...ORDER.map((tool) => ({ tools: [...(tool in DOING ? [f.progress(DOING[tool])] : []), { name: tool, input: f.arg(tool) }] })),
     finish
   ]));
+  // A+. 품질 구성 + 첫 대화의 급 안내·기능 블록(set_project_scope)까지
+  results.push(await run("A+ 품질 + 급 안내·기능 블록", (f) => [
+    { tools: [f.progress(0), { name: "get_project", input: { projectId: f.id } }] },
+    { tools: [{ name: "set_project_scope", input: f.arg("set_project_scope") }] },
+    { tools: [{ name: "find_part_cards", input: { query: "HX711" } }, { name: "find_part_cards", input: { query: "ATOMS3" } }] },
+    ...ORDER.map((tool) => ({ tools: [...(tool in DOING ? [f.progress(DOING[tool])] : []), { name: tool, input: f.arg(tool) }] })),
+    finish
+  ]));
   // A'. 품질 구성 + 거절 두 번(회로 한 번, 조립 가이드 한 번 고쳐 다시 냄)
   results.push(await run("A' 품질 + 거절 두 번 고침", (f) => {
     const broken = (tool: string) => ({ name: tool, input: { projectId: f.id } });

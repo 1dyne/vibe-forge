@@ -125,6 +125,10 @@ export type LocalProject = {
   oneLiner: string;
   stage: "idea" | "spec" | "workshop";
   workflow?: Workflow;
+  /** 첫 대화: 어떤 급의 물건인지와 기능 블록. scope.ts */
+  scope?: import("./scope").ProjectScope;
+  /** 따라 해 보고 싶은 참고 링크(출처·라이선스·원작자 포함). scope.ts */
+  references?: import("./scope").ProjectReference[];
   buildPlan?: BuildPlan;
   productForm?: ProductForm;
   assembly?: AssemblyGuide;
@@ -274,12 +278,18 @@ export type BuildPlan = {
   // Board selection STEP 1 and STEP 3 (see the guide): inputs/outputs and the pre-purchase checks.
   io?: { inputs: string[]; outputs: string[]; wireless: "none" | "bluetooth" | "wifi" | "both" };
   preBuyChecks?: Array<{ item: string; status: "confirmed" | "unknown"; source: string }>;
-  modules: Array<{ function: string; part: string; why: string; connection: string; whereToBuy: string; searchKeyword: string; estPriceKRW: number | null; difficulty: "쉬움" | "보통" | "어려움" }>;
+  modules: Array<{ function: string; part: string; why: string; connection: string; whereToBuy: string; searchKeyword: string; estPriceKRW: number | null; difficulty: "쉬움" | "보통" | "어려움"; grade?: import("./scope").PriceBand }>;
   structure: Array<{ name: string; role: string; connectsTo: string }>;
   stages: Array<{ title: string; goal: string; learn: string; practice: string; doneWhen: string; parts: string[] }>;
   prerequisites: Array<{ skill: string; why: string; practice: string; timeEstimate: string }>;
   // totalKRW counts parts plus the one-time setup items.
-  cost: { totalKRW: number; partsKRW?: number; setupKRW?: number; budgetKRW: number | null; verdict: "within" | "tight" | "over" | "unknown"; options: string[]; marginNote: string };
+  cost: { totalKRW: number; partsKRW?: number; setupKRW?: number; budgetKRW: number | null; verdict: "within" | "tight" | "over" | "unknown"; options: string[]; marginNote: string;
+    /** 항목별 최소 비용 영수증: 무엇 · 얼마 · 왜 뺄 수 없는지(또는 무엇으로 바꾸면 얼마가 줄고 무엇을 잃는지) */
+    receipt?: import("./scope").ReceiptLine[];
+    /** 이 설계가 고른 부품 가격대 */
+    priceBand?: import("./scope").PriceBand;
+    /** 서버가 넣은 값끼리 대조한 결과 (scope.ts checkReceipt) */
+    receiptCheck?: string[] };
   setupItems?: Array<{ item: string; why: string; estPriceKRW: number | null }>;
   timeline?: { stages: Array<{ title: string; weeks: number }>; reason: string; totalWeeks: number; targetWeeks: number | null; feasibility: "likely" | "stretch" | "unlikely" | "unknown" };
   fabrication: { needs3DPrint: boolean; plan: string };
