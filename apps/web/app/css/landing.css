@@ -55,3 +55,5 @@
 }
 .landing .l-hero-out>span{display:grid;gap:6px;align-content:start}
 .landing .l-hero-out i{font-style:normal;font-size:12px;font-weight:700;color:#2e6b5c}
+.landing .l-hero-sheet{display:block;width:100%;height:auto;border:1.5px solid #d9d2c3;border-radius:10px}
+@media(max-width:760px){.landing .l-cta .btn-main{font-size:clamp(16px,4.6vw,19px);padding:0 12px;white-space:nowrap}}

@@ -25,7 +25,7 @@ export default async function JoinPage({ searchParams }: { searchParams: Promise
       <section className="login-card join-card">
         {!inApp && <img src="/characters/idle.png" alt="대장 달그락" width="85" height="85" style={{ objectFit: "contain" }} />}
         <p className="eyebrow">달그락 대장간 가입</p>
-        <h1>{seed ? "내 아이디어의 회로 받기" : "달그락 대장간"}</h1>
+        <h1>{seed ? "내 조립 설명서 받기" : "달그락 대장간"}</h1>
         {mode === "closed"
           ? <p>지금은 가입을 받지 않아요. 운영자에게 문의해주세요.</p>
           : <JoinForm needsCode={mode === "invite"} google={googleConfigured()} email={emailOpen} askGoogleConsent={params.google === "consent"} seedIdea={seed?.idea ?? null} serverInApp={inApp} entryParam={entry} />}

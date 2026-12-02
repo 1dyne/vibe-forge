@@ -92,8 +92,8 @@ export default function JoinForm({ needsCode, google, email: emailOpen, askGoogl
   return <>
     {inApp && <InAppNotice app={inApp} entry={entry} hasSeed={Boolean(seedIdea)} />}
     <form onSubmit={submit} className="join-form">
-      {seedIdea ? <div className="join-seed"><small>가입하면 이 아이디어가 내 첫 프로젝트가 돼요</small><b>“{seedIdea.length > 90 ? `${seedIdea.slice(0, 90)}…` : seedIdea}”</b><span>달그락들이 여기서부터 회로와 부품 목록을 그려요.</span></div>
-        : <p>아이디어를 넣으면 달그락들이 회로도와 따라 할 조립 순서를 만들어요.</p>}
+      {seedIdea ? <div className="join-seed"><small>가입하면 이 아이디어의 조립 설명서를 만들어요</small><b>“{seedIdea.length > 90 ? `${seedIdea.slice(0, 90)}…` : seedIdea}”</b><span>3D 완성품 모습, 따라 할 조립 순서, 부품 목록과 어림 비용을 한 장에 받아요.</span></div>
+        : <p>아이디어를 넣으면 달그락들이 내 물건의 조립 설명서를 만들어요.</p>}
       {error && <p className="login-error" role="alert">{error}</p>}
       <label htmlFor="join-name">별명 <small>(다른 사람에게 보이지 않아요. 실명 대신 별명을 권해요)</small></label>
       <input id="join-name" value={name} maxLength={30} required onChange={(e) => setName(e.target.value)} autoComplete="nickname" />

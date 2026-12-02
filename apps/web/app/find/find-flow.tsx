@@ -416,14 +416,14 @@ function CircuitOffer({ onJoin, where, compact = false }: { onJoin: (where: stri
   return (
     <div className={`circuit-offer${compact ? " compact" : ""}`}>
       {!compact && <>
-        <b>이 아이디어의 회로는 가입하면 받아요</b>
+        <b>이 아이디어의 조립 설명서는 가입하면 받아요</b>
         <ol>
           <li>방금 적은 아이디어가 내 첫 프로젝트로 들어가요.</li>
-          <li>달그락들이 보드·센서·전원을 골라 회로와 부품 목록을 그려요.</li>
-          <li>그다음 3D로 따라 하는 조립 순서가 나와요.</li>
+          <li>달그락들이 보드·센서·전원을 골라 3D 완성품 모습, 따라 할 조립 순서, 부품 목록과 어림 비용을 한 장에 만들어요.</li>
+          <li>보고 마음에 들면 ‘이대로 만들게요’, 고치고 싶으면 ‘바꾸고 싶어요’를 골라요.</li>
         </ol>
       </>}
-      <button className="btn btn-fire" type="button" onClick={() => onJoin(where)}>내 아이디어의 회로를 받아 보기 →</button>
+      <button className="btn btn-fire" type="button" onClick={() => onJoin(where)}>내 아이디어의 조립 설명서 받아 보기 →</button>
       {!compact && <span className="muted tiny">구글 계정으로 가입해요. 처음 쓰는 AI 비용은 달그락이 내요.</span>}
     </div>
   );
@@ -479,7 +479,7 @@ function Reveal({ result, idea, maker, nickname, onShare, onAgain, onMore, onJoi
         <div className="note">
           <div className="small" style={{ fontWeight: 700, color: "#B5591A" }}>내 아이디어에만 있는 것</div>
           <div className="body">{unique.length ? unique.join(", ") : "질문에 한 단계 더 답하면 여기에 이 아이디어만의 특징이 나타나요."}</div>
-          <div className="muted tiny">→ 위의 프로젝트 어디에도 없는 부분이라 따로 설계해야 해요. 가입하면 달그락이 이 부분까지 넣어 그려요.</div>
+          <div className="muted tiny">→ 위의 프로젝트 어디에도 없는 부분이라 따로 설계해야 해요. 가입하면 달그락이 이 부분까지 넣어 설계해요.</div>
         </div>
       </div>
 
@@ -507,7 +507,7 @@ function Reveal({ result, idea, maker, nickname, onShare, onAgain, onMore, onJoi
         <button className="btn btn-ghost" type="button" onClick={onShare}>카드 저장·공유</button>
         <button className="btn btn-ghost" type="button" onClick={onAgain}>다시 해 보기</button>
       </div>
-      <div className="next-bar"><span>가입하면 이 아이디어가 첫 프로젝트가 돼요</span><CircuitOffer onJoin={onJoin} where="bar" compact /></div>
+      <div className="next-bar"><span>가입하면 이 아이디어의 조립 설명서를 받아요</span><CircuitOffer onJoin={onJoin} where="bar" compact /></div>
     </section>
   );
 }
