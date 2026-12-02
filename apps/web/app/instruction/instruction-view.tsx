@@ -168,7 +168,7 @@ function Sheet({ project, state, busy, setBusy, reload }: { project: LocalProjec
     setBusy("대장간을 여는 중이에요");
     track("instruction_change", { entry: currentEntry("main") });
     await fetch(`/api/projects/${project.id}/instruction`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "change" }) }).catch(() => undefined);
-    window.location.assign(`/?p=${project.id}`);
+    window.location.assign(`/?p=${project.id}${project.productForm ? "&open=product" : ""}`);
   }
 
   // 회로 승인 → 3D 승인 → 대장간 입장. 지금 있는 워크플로 동작을 지금 단계부터 차례로 부른다.
@@ -184,7 +184,7 @@ function Sheet({ project, state, busy, setBusy, reload }: { project: LocalProjec
       const r = await fetch(`/api/projects/${project.id}/workflow`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action }) });
       if (!r.ok) { const b = await r.json().catch(() => ({})); setBusy(""); setMessage(b.error ?? "진행하지 못했어요. 대장간에서 이어 주세요."); await reload(); return; }
     }
-    window.location.assign(`/?p=${project.id}${project.productForm ? "&open=product" : ""}`);
+    window.location.assign(`/?p=${project.id}`);
   }
 
   return <main className="instruction">
