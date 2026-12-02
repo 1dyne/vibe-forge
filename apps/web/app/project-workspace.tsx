@@ -143,7 +143,7 @@ export default function ProjectWorkspace() {
     void fetch("/api/me/forge-progress",{method:"POST"}).catch(()=>{});
     // Links from Claude can name a project and a panel (?p=<id>&open=profile|claude|dev).
     const query=new URLSearchParams(window.location.search);if(query.get("open")==="account"){setHub("account");window.history.replaceState(null,"","/");}const target=(b.projects as LocalProject[]).find(x=>x.id===query.get("p"));
-    if(target){setSelectedId(target.id);expand(target.id);const open=query.get("open");if(open==="profile"){setProfile(workflowFor(target).profile);setShowProfile(true);}else if(open==="ai"||open==="claude")setHub("ai");else if(open==="dev")setConnectTab("dev");window.history.replaceState(null,"","/");}
+    if(target){setSelectedId(target.id);expand(target.id);const open=query.get("open");if(open==="profile"){setProfile(workflowFor(target).profile);setShowProfile(true);}else if(open==="ai"||open==="claude")setHub("ai");else if(open==="dev")setConnectTab("dev");else if(open==="product"&&target.productForm){setWorkbench(target.id,true,"document:product");setPanelHidden(false);}/* 내 조립 설명서의 "바꾸고 싶어요": 완성품 3D를 연 채로 */window.history.replaceState(null,"","/");}
   }).catch(e=>setError(e.message)).finally(()=>setLoading(false));},[]);
   // Claude writes to projects from outside this page, so pick up changes while idle.
   // Poll every 3s while Claude reports live progress on the open project, else every 8s.

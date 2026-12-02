@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { LocalProject } from "../../lib/project-types";
 import { workflowFor } from "../../lib/workflow";
+import { samePartName } from "../../lib/owned-parts";
 import { guideToKit } from "../../lib/bench/from-guide";
 import { designChecks, SEV_PLAIN } from "../../lib/checkers";
 import { MockupView } from "../artifact-views";
@@ -148,11 +149,27 @@ function Sheet({ project, state, busy, setBusy, reload }: { project: LocalProjec
   const [message, setMessage] = useState("");
   const inWorkshop = w.phase === "workshop";
   const plan = project.buildPlan;
+  const owned = w.profile.ownedParts ?? [];
   const modules = plan?.modules ?? [];
-  const parts = modules.length ? modules.map((m) => ({ name: m.part, role: m.function, price: m.estPriceKRW }))
-    : (blueprint?.components ?? []).map((c) => ({ name: c.valueOrModel || c.type, role: c.type, price: null as number | null }));
-  const knownSum = parts.reduce((a, p) => a + (p.price ?? 0), 0);
-  const unknownPrices = parts.filter((p) => p.price == null).length;
+  // 부품 목록: 가진 부품은 "가지고 있어요"로 표시하고 합계에서 뺀다(사라고 하지 않는다)
+  const parts = (modules.length ? modules.map((m) => ({ name: m.part, role: m.function, price: m.estPriceKRW }))
+    : (blueprint?.components ?? []).map((c) => ({ name: c.valueOrModel || c.type, role: c.type, price: null as number | null })))
+    .map((p) => ({ ...p, owned: owned.some((o) => samePartName(o.name, p.name)) }));
+  const setup = (plan?.setupItems ?? []).map((x) => ({ name: x.item, role: x.why, price: x.estPriceKRW, owned: owned.some((o) => samePartName(o.name, x.item)) }));
+  const anyPrice = [...parts, ...setup].some((p) => p.price != null);
+  const knownSum = [...parts, ...setup].reduce((a, p) => a + (p.owned ? 0 : p.price ?? 0), 0);
+  const unknownPrices = [...parts, ...setup].filter((p) => !p.owned && p.price == null).length;
+  const [confirm, setConfirm] = useState(false);
+
+  // "바꾸고 싶어요": 승인은 하지 않는다. 대장간을 열 때 작업대의 완성품(3D 목업) 칸이 열린 채로 도착하게 하고
+  // (대장간의 ?open= 열기 매개변수에 product를 더했다), 대장 방에 "어디를 바꾸고 싶은지" 첫 안내를 남긴다.
+  async function wantChange() {
+    if (busy) return;
+    setBusy("대장간을 여는 중이에요");
+    track("instruction_change", { entry: currentEntry("main") });
+    await fetch(`/api/projects/${project.id}/instruction`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "change" }) }).catch(() => undefined);
+    window.location.assign(`/?p=${project.id}`);
+  }
 
   // 회로 승인 → 3D 승인 → 대장간 입장. 지금 있는 워크플로 동작을 지금 단계부터 차례로 부른다.
   async function buildAsIs() {
@@ -167,7 +184,7 @@ function Sheet({ project, state, busy, setBusy, reload }: { project: LocalProjec
       const r = await fetch(`/api/projects/${project.id}/workflow`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action }) });
       if (!r.ok) { const b = await r.json().catch(() => ({})); setBusy(""); setMessage(b.error ?? "진행하지 못했어요. 대장간에서 이어 주세요."); await reload(); return; }
     }
-    window.location.assign(`/?p=${project.id}`);
+    window.location.assign(`/?p=${project.id}${project.productForm ? "&open=product" : ""}`);
   }
 
   return <main className="instruction">
@@ -178,7 +195,6 @@ function Sheet({ project, state, busy, setBusy, reload }: { project: LocalProjec
       {project.build?.blueprint.title && project.build.blueprint.title !== project.name && <p className="ins-muted">{project.build.blueprint.title}</p>}
       <p className="ins-honest"><b>아직 실물로 확인되지 않은 설계예요.</b> 부품 값과 치수는 사기 전에 한 번 더 확인해요. 따라 만들며 다른 점이 보이면 대장간에서 문제로 적어 주세요.</p>
       {!state.complete && <p className="ins-partial"><b>여기까지 만들었어요.</b> 아직 안 된 조각: {state.pieces.filter((x) => !x.done).map((x) => x.label).join(" · ")}. 대장간에서 “이어서 해 주세요”라고 보내면 이어서 만들어요.</p>}
-      {state.assumptions.length > 0 && <details className="ins-assume"><summary>달그락이 가정한 것 {state.assumptions.length}개 · 사기 전에 확인해요</summary><ul>{state.assumptions.map((a) => <li key={a}>{a}</li>)}</ul></details>}
     </header>
 
     <div className="ins-grid">
@@ -195,36 +211,52 @@ function Sheet({ project, state, busy, setBusy, reload }: { project: LocalProjec
     <section className="ins-card">
       <h2><span>3</span>부품 목록과 어림 비용</h2>
       {plan?.board && <p className="ins-muted">보드: <b>{plan.board.model}</b> · 연결: {{ solder: "납땜", qwiic: "Qwiic 꽂기", grove: "Grove 꽂기", breadboard: "브레드보드", perfboard: "만능기판", pcb: "기판 주문", socket: "소켓", mixed: "섞어서" }[plan.connection.method]}</p>}
-      <table className="ins-bom"><thead><tr><th>부품</th><th>하는 일</th><th>어림값</th></tr></thead>
-        <tbody>{parts.map((p, i) => <tr key={`${p.name}-${i}`}><td>{p.name}</td><td>{p.role}</td><td>{p.price != null ? won(p.price) : "확인 필요"}</td></tr>)}</tbody></table>
-      <p className="ins-total">{plan?.cost?.totalKRW ? <>어림 합계 <b>{won(plan.cost.totalKRW)}</b>{plan.cost.setupKRW ? ` (처음 한 번 사는 도구·소모품 ${won(plan.cost.setupKRW)} 포함)` : ""}</> : knownSum ? <>값을 아는 부품 합계 <b>{won(knownSum)}</b></> : "아직 값을 찾아보지 않았어요"}{unknownPrices ? ` · 값 확인이 필요한 부품 ${unknownPrices}개` : ""}</p>
+      {anyPrice ? <>
+        <table className="ins-bom"><thead><tr><th>부품</th><th>하는 일</th><th>어림값</th></tr></thead>
+          <tbody>
+            {parts.map((p, i) => <tr key={`${p.name}-${i}`} className={p.owned ? "owned" : ""}><td>{p.name}</td><td>{p.role}</td><td>{p.owned ? "가지고 있어요" : p.price != null ? won(p.price) : "확인 필요"}</td></tr>)}
+            {setup.length > 0 && <tr className="ins-bom-sub"><td colSpan={3}>처음 한 번 사는 도구·소모품</td></tr>}
+            {setup.map((p, i) => <tr key={`s-${p.name}-${i}`} className={p.owned ? "owned" : ""}><td>{p.name}</td><td>{p.role}</td><td>{p.owned ? "가지고 있어요" : p.price != null ? won(p.price) : "확인 필요"}</td></tr>)}
+          </tbody></table>
+        <p className="ins-total">살 것 어림 합계 <b>{won(knownSum)}</b>{[...parts, ...setup].some((p) => p.owned) ? " · 가진 부품은 뺐어요" : ""}{unknownPrices ? ` · 값을 모르는 것 ${unknownPrices}개는 빠져 있어요` : ""}</p>
+        {plan?.cost?.budgetKRW ? <p className="ins-muted small">넣은 예산 {won(plan.cost.budgetKRW)} · 살 것 합계가 {knownSum <= plan.cost.budgetKRW ? "예산 안에 들어와요" : `예산보다 ${won(knownSum - plan.cost.budgetKRW)} 많아요`}{unknownPrices ? "(값을 모르는 것은 빼고)" : ""}</p> : null}
+      </> : <>
+        <ul className="ins-bom-plain">{parts.map((p, i) => <li key={`${p.name}-${i}`}><b>{p.name}</b> · {p.role}{p.owned ? " · 가지고 있어요" : ""}</li>)}</ul>
+        <p className="ins-total">어림값은 아직 없어요. 대장간에서 “부품 값을 찾아 주세요”라고 하거나, 사기 전에 판매처에서 확인해요.</p>
+      </>}
       <p className="ins-muted small">가격은 찾아본 때 기준이에요. 사기 전에 판매처에서 확인해요.</p>
     </section>
 
     <section className="ins-card">
-      <h2><span>4</span>설계 검사</h2>
+      <h2><span>4</span>설계 검사와 가정한 것</h2>
       <p>{SEV_PLAIN.blocked} <b>{dc.blocked}</b> · {SEV_PLAIN.warning} <b>{dc.warning}</b> · 회로 규칙 통과 {(project.build?.checks ?? []).filter((c) => c.verdict === "pass").length}/{project.build?.checks.length ?? 0}</p>
       <p className="ins-muted small">서버가 전압·핀·치수·끼움을 숫자로 검사한 결과예요. 출처를 확인하지 못한 기준은 ‘확인 필요’로 낮춰 보여요.</p>
+      <div className="ins-assume-box">
+        <b>달그락이 이렇게 가정했어요 — 다르면 ‘바꾸고 싶어요’</b>
+        {state.assumptions.length ? <ul>{state.assumptions.map((a) => <li key={a}>{a}</li>)}</ul> : <p className="ins-muted small">따로 가정한 것은 없어요.</p>}
+        <p className="ins-muted small">묻지 않고 처음 만드는 사람 기준으로 정한 설명서라, 내 상황과 다른 것이 있을 수 있어요.</p>
+      </div>
     </section>
     </div>
 
-    <section className="ins-choose">
-      {inWorkshop ? <>
-        <p>이미 대장간에서 따라 만들고 있어요.</p>
-        <a className="ins-btn primary" href={`/?p=${project.id}`}>대장간으로 가기</a>
-      </> : <>
-        <div className="ins-choice">
-          <button className="ins-btn primary" disabled={!!busy || stop.length > 0} onClick={() => void buildAsIs()}>{busy || "이대로 만들게요"}</button>
-          <p className="ins-muted small">회로와 3D 목업을 이대로 승인하고, 따라 만드는 대장간으로 들어가요. 승인해도 실물 검증은 아니에요.</p>
-          {stop.length > 0 && <div className="ins-stop" role="status"><b>먼저 고쳐야 할 것이 있어서 지금은 고를 수 없어요</b><ul>{stop.slice(0, 5).map((s) => <li key={s}>{s}</li>)}</ul></div>}
-          {message && <p className="ins-error" role="alert">{message}</p>}
-        </div>
-        <div className="ins-choice">
-          <a className="ins-btn" href={`/?p=${project.id}`} onClick={() => track("instruction_change", { entry: currentEntry("main") })}>바꾸고 싶어요</a>
-          <p className="ins-muted small">대장간에서 달그락들과 대화하며 고치고, 회로와 3D를 직접 승인해요.</p>
-        </div>
+    {!inWorkshop && stop.length > 0 && <section className="ins-stop ins-stop-block" role="status"><b>먼저 고쳐야 할 것이 있어서 지금은 ‘이대로 만들게요’를 고를 수 없어요</b><ul>{stop.slice(0, 6).map((x) => <li key={x}>{x}</li>)}</ul></section>}
+    {message && <p className="ins-error" role="alert">{message}</p>}
+    <section className="ins-choose" aria-label="이 조립 설명서로 무엇을 할까요">
+      {inWorkshop ? <a className="ins-btn primary" href={`/?p=${project.id}`}>대장간으로 가기</a> : <>
+        <button className="ins-btn primary" disabled={!!busy || stop.length > 0} onClick={() => setConfirm(true)}>{busy || "이대로 만들게요"}</button>
+        <button className="ins-btn" disabled={!!busy} onClick={() => void wantChange()}>바꾸고 싶어요</button>
+        <p className="ins-muted small ins-choose-note">{stop.length ? "먼저 고칠 것이 있어요(위)." : "누르면 무엇을 승인하는지 한 번 더 보여 드려요."} ‘바꾸고 싶어요’는 대장간에서 3D부터 보며 고쳐요.</p>
       </>}
     </section>
+    {confirm && <div className="ins-modal" role="dialog" aria-modal="true" aria-labelledby="ins-confirm-title" onClick={() => setConfirm(false)}>
+      <div className="ins-modal-card" onClick={(e) => e.stopPropagation()}>
+        <h2 id="ins-confirm-title">이대로 만들까요?</h2>
+        <p>누르면 이렇게 돼요.</p>
+        <ol><li>회로 방향을 승인해요.</li><li>3D 목업을 승인해요.</li><li>대장간에 들어가 조립 순서를 따라 만들기 시작해요.</li></ol>
+        <p className="ins-muted small">승인해도 실물로 검증된 것은 아니에요.{state.assumptions.length ? ` 달그락이 가정한 것 ${state.assumptions.length}개는 사기 전에 확인해요.` : ""} 나중에 고칠 것이 생기면 대장간에서 바꿀 수 있어요.</p>
+        <div className="ins-modal-actions"><button className="ins-btn" onClick={() => setConfirm(false)}>다시 볼게요</button><button className="ins-btn primary" disabled={!!busy} onClick={() => { setConfirm(false); void buildAsIs(); }}>승인하고 시작하기</button></div>
+      </div>
+    </div>}
   </main>;
 }
 

@@ -43,3 +43,23 @@
 .ins-partial{margin:10px 0 0;padding:10px 14px;border:2px solid #b0514b;border-radius:12px;background:#fce6e2;font-size:14px}
 .ins-assume{margin:10px 0 0;font-size:13.5px;border:1.5px dashed #9a9184;border-radius:12px;padding:8px 12px;background:#fff}.ins-assume ul{margin:6px 0 0;padding-left:18px}
 .ins-wait .ins-btn{min-width:min(100%,340px)}
+/* 부품 목록: 값이 없을 때는 줄마다 "확인 필요" 대신 한 줄 안내 */
+.ins-bom tr.owned td{color:#2e6b5c}.ins-bom-sub td{font-size:12px;color:#6f6a61;background:#faf7f0}
+.ins-bom-plain{margin:8px 0;padding-left:18px;font-size:14px;display:grid;gap:4px}
+.ins-assume-box{margin-top:12px;padding:12px 14px;border:2px dashed var(--ink);border-radius:12px;background:#fffdf6;font-size:14px}
+.ins-assume-box ul{margin:6px 0;padding-left:18px;display:grid;gap:3px}
+.ins-stop-block{margin-top:18px}
+/* 두 버튼: 휴대폰과 낮은 화면에서는 아래에 붙은 띠로 늘 보인다 */
+.ins-choose{grid-template-columns:1fr 1fr;gap:10px 14px}
+.ins-choose-note{grid-column:1/-1;margin:0}
+@media(max-width:640px),(max-height:820px){
+  .instruction{padding-bottom:150px}
+  .ins-choose{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;max-width:none!important;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:rgba(246,241,231,.96);border-top:2px solid var(--ink);backdrop-filter:blur(6px);grid-template-columns:1fr 1fr}
+  .ins-choose .ins-btn{min-height:50px;font-size:17px;box-shadow:3px 3px 0 var(--ink);padding:0 8px}
+  .ins-choose-note{font-size:12px}
+}
+@media(max-width:640px){.ins-choose{grid-template-columns:1fr 1fr}}
+.ins-modal{position:fixed;inset:0;z-index:50;background:rgba(35,35,35,.45);display:grid;place-items:center;padding:16px}
+.ins-modal-card{max-width:460px;width:100%;background:#fff;border:2px solid var(--ink);border-radius:18px;box-shadow:6px 6px 0 var(--ink);padding:18px}
+.ins-modal-card h2{font-size:22px;margin:0 0 6px}.ins-modal-card ol{margin:6px 0 10px;padding-left:20px}
+.ins-modal-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.ins-modal-actions .ins-btn{font-size:17px;min-height:50px}
