@@ -191,13 +191,13 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
           p.build = approvedCad(p.build!, p.productForm);
           announce("회로 방향을 승인했어요. 승인된 부품과 치수로 3D 목업을 만들었어요.\n\n드래그해서 돌려보고 형태를 검토해주세요.\n\n이 승인은 실물 전기 검증의 합격과는 별개예요.");
         } else if (input.action === "approve_mockup") {
-          announce("3D 목업 방향을 승인했어요.\n\n작업대의 '작업목록'에서 내가 할 일을, '부품목록'에서 무엇을 언제 살지 확인해 주세요. 그다음 아래에서 함께할 달그락을 고르고 대장간에 들어가요.");
+          announce("3D 목업 방향을 승인했어요.\n\n작업대의 '작업목록'에서 내가 할 일을, '부품목록'에서 무엇을 언제 살지 확인해 주세요. 다음은 함께할 달그락을 고르고 대장간에 들어가는 거예요.");
           p.tasks = p.tasks.filter((t) => !["measure", "run_firmware"].includes(t.kind));
           const build = p.build!;
           for (const [kind, texts] of [["measure", build.evaluator.hw.requiredMeasurements], ["run_firmware", build.evaluator.sw.requiredRuns]] as const) {
             texts.forEach((plain, index) => p.tasks.push({ id: randomUUID(), kind, title: `${kind === "measure" ? "멀티미터로 재기" : "펌웨어 확인"} ${index + 1}`, plain, status: "ready" }));
           }
-        } else { p.stage = "workshop"; announce("대장간에 오신 것을 환영해요.\n\n팀 전체 또는 개별 작업실에서 대화하세요. 모든 방의 변경·관측·제안은 공통 기록에 공유됩니다.\n\n제가 담당과 다음 순서를 조율할게요."); }
+        } else { p.stage = "workshop"; announce(`대장간에 오신 것을 환영해요.\n\n${p.assembly ? "먼저 작업대의 '조립 가이드'를 열어 1단계부터 따라 해 보세요. 막히면 여기에 그대로 적어 주세요." : "조립 가이드를 만들고 있어요. 준비되면 작업대에 '조립 가이드'가 생겨요."}\n\n팀 전체 또는 개별 대장간에서 대화할 수 있어요. 모든 방의 변경·관측·제안은 공통 기록에 공유돼요.`); }
       }
       p.workflow = w;
     }, project.designRevision);

@@ -104,7 +104,15 @@ export default function ProjectWorkspace() {
     const timer=setTimeout(()=>markSeen(id,pending),2500);
     return ()=>clearTimeout(timer);
   },[project?.id,showArtifacts,prefsReady,newMarks.join("|")]);// eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(()=>{if(prefsReady&&!preferences.tutorialSeen)setShowTutorial(true);},[prefsReady,preferences.tutorialSeen]);
+  // 할 일을 들고 도착한 사람(조립 설명서의 "바꾸고 싶어요"·"이어서 만들기", ?open= 링크)에게는 첫 방문 둘러보기가
+  // 그 안내 위에 겹쳐 떠서 가렸다. 이번에는 미루고(본 것으로 적지 않는다), 다음에 그냥 들어올 때 보여 준다.
+  const arrivedWithTask=useRef<boolean|null>(null);
+  // 이 앱은 Referer를 보내지 않으므로(next.config의 no-referrer), 조립 설명서를 거쳐 왔는지는 그 화면이 남기는
+  // 표시(dalgrak_instruction_started:<프로젝트>)로 안다. 같은 프로젝트로는 한 번만 미룬다(다음 방문엔 보여 준다).
+  if(arrivedWithTask.current===null&&typeof window!=="undefined"){const q=new URLSearchParams(window.location.search);const pid=q.get("p");
+    const fromInstruction=(()=>{try{if(!pid||!localStorage.getItem(`dalgrak_instruction_started:${pid}`)||localStorage.getItem(`dalgrak_tour_postponed:${pid}`))return false;localStorage.setItem(`dalgrak_tour_postponed:${pid}`,"1");return true;}catch{return false;}})();
+    arrivedWithTask.current=q.has("open")||q.get("from")==="instruction"||fromInstruction;}
+  useEffect(()=>{if(prefsReady&&!preferences.tutorialSeen&&!arrivedWithTask.current)setShowTutorial(true);},[prefsReady,preferences.tutorialSeen]);
   // 투어는 둘러보기까지만 한다. 한 장에 한 가지, 40자 안쪽. 설명서를 모달에 넣으면
   // 아무도 읽지 않는다. 실제로 하게 만드는 것은 아래 체크리스트가 맡는다.
   const tourStations: Station[] = [
