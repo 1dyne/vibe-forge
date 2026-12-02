@@ -30,6 +30,7 @@ const Input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("reference_add"), url: z.string().trim().url().max(500), mode: z.enum(["as_is", "modify", "undecided"]), changes: z.string().trim().max(600).default(""), title: z.string().trim().max(120).optional() }),
   z.object({ action: z.literal("reference_mode"), referenceId: z.string().max(40), mode: z.enum(["as_is", "modify", "undecided"]), changes: z.string().trim().max(600).default("") }),
   z.object({ action: z.literal("reference_remove"), referenceId: z.string().max(40) }),
+  z.object({ action: z.literal("start_mode"), mode: z.enum(["instruction", "step"]) }),
   z.object({ action: z.literal("evidence"), taskId: z.string(), text: z.string().trim().min(1).max(3000) }),
   z.object({ action: z.literal("task_mark"), taskId: z.string(), mark: z.enum(["checked", "skipped", "ready"]), note: z.string().trim().max(500).optional() }),
   z.object({ action: z.literal("dev_profile"), devProfile: z.object({ codingExperience: z.enum(["unanswered", "none", "guided", "independent"]), tool: z.enum(["undecided", "claude_code", "codex"]), os: z.enum(["unanswered", "mac", "windows", "linux"]), installed: z.array(z.string().max(40)).max(12), confirmed: z.boolean() }).strict() }),
@@ -116,6 +117,11 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         if (!ref) throw new Error("참고 링크를 찾을 수 없어요.");
         Object.assign(ref, { mode: input.mode, changes: input.changes ?? "", updatedAt: now });
         pushActivity(p, { source: "person", title: `참고 링크: ${{ as_is: "그대로", modify: "바꿔서", undecided: "아직 모름" }[input.mode]}` });
+      } else if (input.action === "start_mode") {
+        // 시작 방법을 바꾼다. step이면 조립 설명서 카드 대신 대화형 체크리스트로 하나씩 정한다
+        p.startMode = input.mode;
+        if (input.mode === "step") announce("좋아요, 하나씩 정하며 만들어요.\n\n먼저 무엇을 만들고 싶은지, 가진 장비와 보드에 코드를 올려 본 경험을 알려 주세요. 아래 '체크리스트 작성하기'로 골라도 돼요.");
+        pushActivity(p, { source: "person", title: input.mode === "step" ? "하나씩 정하며 만들기를 골랐어요" : "조립 설명서로 시작하기를 골랐어요" });
       } else if (input.action === "reference_remove") {
         p.references = (p.references ?? []).filter((r) => r.id !== input.referenceId);
       } else if (input.action === "reset_stage") {

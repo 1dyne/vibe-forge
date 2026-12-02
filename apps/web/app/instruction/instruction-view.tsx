@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { LocalProject } from "../../lib/project-types";
 import { workflowFor } from "../../lib/workflow";
 import { samePartName } from "../../lib/owned-parts";
+import { splitPlanCost } from "../../lib/plan-cost";
 import { guideToKit } from "../../lib/bench/from-guide";
 import { designChecks, SEV_PLAIN } from "../../lib/checkers";
 import { MockupView } from "../artifact-views";
@@ -151,14 +152,19 @@ function Sheet({ project, state, busy, setBusy, reload }: { project: LocalProjec
   const plan = project.buildPlan;
   const owned = w.profile.ownedParts ?? [];
   const modules = plan?.modules ?? [];
-  // 부품 목록: 가진 부품은 "가지고 있어요"로 표시하고 합계에서 뺀다(사라고 하지 않는다)
-  const parts = (modules.length ? modules.map((m) => ({ name: m.part, role: m.function, price: m.estPriceKRW }))
-    : (blueprint?.components ?? []).map((c) => ({ name: c.valueOrModel || c.type, role: c.type, price: null as number | null })))
-    .map((p) => ({ ...p, owned: owned.some((o) => samePartName(o.name, p.name)) }));
-  const setup = (plan?.setupItems ?? []).map((x) => ({ name: x.item, role: x.why, price: x.estPriceKRW, owned: owned.some((o) => samePartName(o.name, x.item)) }));
+  // 부품 목록: 가진 부품은 "가지고 있어요"로 표시하고 합계에서 뺀다(사라고 하지 않는다).
+  // 무엇을 가졌는지와 살 것 합계는 서버가 나눈 값(buildPlan.cost.owned·toBuyKRW, lib/plan-cost.ts)을 그대로 쓴다.
+  // 예전 설계도처럼 그 값이 없으면 같은 계산을 여기서 한 번 한다.
+  const split = plan ? (plan.cost.toBuyKRW != null ? { owned: plan.cost.owned ?? [], toBuyKRW: plan.cost.toBuyKRW } : splitPlanCost(plan, w.profile)) : null;
+  const left = [...(split?.owned ?? [])];
+  const take = (name: string) => { const i = left.findIndex((o) => o.item === name); return i < 0 ? null : left.splice(i, 1)[0].certainty; };
+  const parts = (modules.length ? modules.map((m) => ({ name: m.part, role: m.function, price: m.estPriceKRW, owned: take(m.part) }))
+    : (blueprint?.components ?? []).map((c) => ({ name: c.valueOrModel || c.type, role: c.type, price: null as number | null, owned: owned.some((o) => samePartName(o.name, c.valueOrModel || c.type)) ? "name" as const : null })));
+  const setup = (plan?.setupItems ?? []).map((x) => ({ name: x.item, role: x.why, price: x.estPriceKRW, owned: take(x.item) }));
   const anyPrice = [...parts, ...setup].some((p) => p.price != null);
-  const knownSum = [...parts, ...setup].reduce((a, p) => a + (p.owned ? 0 : p.price ?? 0), 0);
+  const knownSum = split ? split.toBuyKRW : [...parts, ...setup].reduce((a, p) => a + (p.owned ? 0 : p.price ?? 0), 0);
   const unknownPrices = [...parts, ...setup].filter((p) => !p.owned && p.price == null).length;
+  const ownedLabel = (o: "card" | "name" | null) => o === "name" ? "가진 것 같아요 · 값 확인" : "가지고 있어요 · 0원";
   const [confirm, setConfirm] = useState(false);
 
   // "바꾸고 싶어요": 승인은 하지 않는다. 대장간을 열 때 작업대의 완성품(3D 목업) 칸이 열린 채로 도착하게 하고
@@ -214,14 +220,14 @@ function Sheet({ project, state, busy, setBusy, reload }: { project: LocalProjec
       {anyPrice ? <>
         <table className="ins-bom"><thead><tr><th>부품</th><th>하는 일</th><th>어림값</th></tr></thead>
           <tbody>
-            {parts.map((p, i) => <tr key={`${p.name}-${i}`} className={p.owned ? "owned" : ""}><td>{p.name}</td><td>{p.role}</td><td>{p.owned ? "가지고 있어요" : p.price != null ? won(p.price) : "확인 필요"}</td></tr>)}
+            {parts.map((p, i) => <tr key={`${p.name}-${i}`} className={p.owned ? "owned" : ""}><td>{p.name}</td><td>{p.role}</td><td>{p.owned ? ownedLabel(p.owned) : p.price != null ? won(p.price) : "확인 필요"}</td></tr>)}
             {setup.length > 0 && <tr className="ins-bom-sub"><td colSpan={3}>처음 한 번 사는 도구·소모품</td></tr>}
-            {setup.map((p, i) => <tr key={`s-${p.name}-${i}`} className={p.owned ? "owned" : ""}><td>{p.name}</td><td>{p.role}</td><td>{p.owned ? "가지고 있어요" : p.price != null ? won(p.price) : "확인 필요"}</td></tr>)}
+            {setup.map((p, i) => <tr key={`s-${p.name}-${i}`} className={p.owned ? "owned" : ""}><td>{p.name}</td><td>{p.role}</td><td>{p.owned ? ownedLabel(p.owned) : p.price != null ? won(p.price) : "확인 필요"}</td></tr>)}
           </tbody></table>
         <p className="ins-total">살 것 어림 합계 <b>{won(knownSum)}</b>{[...parts, ...setup].some((p) => p.owned) ? " · 가진 부품은 뺐어요" : ""}{unknownPrices ? ` · 값을 모르는 것 ${unknownPrices}개는 빠져 있어요` : ""}</p>
         {plan?.cost?.budgetKRW ? <p className="ins-muted small">넣은 예산 {won(plan.cost.budgetKRW)} · 살 것 합계가 {knownSum <= plan.cost.budgetKRW ? "예산 안에 들어와요" : `예산보다 ${won(knownSum - plan.cost.budgetKRW)} 많아요`}{unknownPrices ? "(값을 모르는 것은 빼고)" : ""}</p> : null}
       </> : <>
-        <ul className="ins-bom-plain">{parts.map((p, i) => <li key={`${p.name}-${i}`}><b>{p.name}</b> · {p.role}{p.owned ? " · 가지고 있어요" : ""}</li>)}</ul>
+        <ul className="ins-bom-plain">{parts.map((p, i) => <li key={`${p.name}-${i}`}><b>{p.name}</b> · {p.role}{p.owned ? ` · ${ownedLabel(p.owned)}` : ""}</li>)}</ul>
         <p className="ins-total">어림값은 아직 없어요. 대장간에서 “부품 값을 찾아 주세요”라고 하거나, 사기 전에 판매처에서 확인해요.</p>
       </>}
       <p className="ins-muted small">가격은 찾아본 때 기준이에요. 사기 전에 판매처에서 확인해요.</p>

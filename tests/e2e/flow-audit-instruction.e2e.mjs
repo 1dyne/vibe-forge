@@ -57,7 +57,7 @@ const browser = await chromium.launch();
 const findings = [];
 for (const [label, viewport] of [["desktop", { width: 1280, height: 860 }], ["mobile", { width: 390, height: 844 }]]) {
   if (only && only !== label) continue;
-  for (const route of ["change", "asis"]) {
+  for (const route of ["change", "asis", "step"]) {
     const user = await participant(`설명서 ${label} ${route}`);
     const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
     await context.addCookies([{ name: "dalgeurak_session", value: user.cookie.split("=")[1], url: base }]);
@@ -66,6 +66,19 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 860 }], ["mo
     let n = 0;
     const shot = async (name) => { n += 1; const file = `${shots}/instruction-${label}-${route}-${String(n).padStart(2, "0")}-${name}.png`; await page.waitForTimeout(700); await page.screenshot({ path: file }); const wide = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2); if (wide) findings.push(`${label} ${route} ${name}: 가로 넘침`); log(file, wide ? "⚠ 가로 넘침" : ""); };
     const step = async (name, fn) => { try { await fn(); } catch (e) { findings.push(`${label} ${route} ${name}: 실패 ${e.message.split("\n")[0]}`); log(`✗ ${name}`, e.message.split("\n")[0]); await shot(`${name}-실패`).catch(() => {}); } };
+    if (route === "step") {
+      // 스스로 "하나씩 정하며 만들게요"를 고른 사람: 조립 설명서 카드 대신 대화형 체크리스트로
+      await context.addInitScript(() => { try { localStorage.setItem("forge-workspace-v1", JSON.stringify({ tutorialSeen: true, projectsOpen: true })); } catch {} });
+      await step("하나씩 정하며 만들게요", async () => {
+        await page.goto(`${base}/?p=${user.projectId}`); await page.getByText("내 조립 설명서를 받아 볼까요?").waitFor({ timeout: 60000 });
+        await shot("대장간-기본-조립설명서-카드");
+        await page.getByRole("button", { name: "하나씩 정하며 만들게요" }).first().click(); await page.waitForTimeout(2500);
+        await shot("하나씩-체크리스트");
+        if (!(await page.getByText("체크리스트 작성하기").count())) findings.push(`${label} 하나씩: 체크리스트 카드가 안 보임`);
+      });
+      await context.close();
+      continue;
+    }
     await step("설명서 첫 화면", async () => { await page.goto(`${base}/instruction?p=${user.projectId}`); await page.waitForTimeout(2500); await shot("설명서-시작"); });
     await step("만들기", async () => { await page.locator(".ins-btn.primary").first().click({ timeout: 10000 }); await page.getByRole("button", { name: /바꾸고 싶어요/ }).first().waitFor({ timeout: 120000 }); await shot("설명서-완성"); });
     if (route === "change") {

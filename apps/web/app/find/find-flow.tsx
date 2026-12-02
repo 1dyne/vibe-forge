@@ -134,11 +134,12 @@ export default function FindFlow({ couponText, findHost = false, joinBase = "" }
 
   // 온보딩의 끝: 아이디어를 쪽지에 담아 가입 화면으로 간다. 가입하면 그 쪽지가 첫 프로젝트가 되고, 거기서 첫 설계가 시작된다.
   // 가입 화면은 대장간 주소에 있다(온보딩이 다른 주소여도). 입구 이름도 같이 넘겨 가입까지 센다.
+  // 화면에 보여 준 닮은 공개 프로젝트(refs)도 쪽지에 싣는다: 가입 뒤 첫 프로젝트의 참고 링크가 된다(불을 만들지 않았어도)
   async function goJoin(fireId: string | null, where: string) {
     track("signup_cta", { entry, where, kind: analysis?.kind ?? "hardware" });
     let seed = "";
     try {
-      const response = await fetch("/api/find/seed", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ idea: [idea.trim(), ...words].join(" / ").slice(0, 300), kind: analysis?.kind ?? "hardware", fireId }) });
+      const response = await fetch("/api/find/seed", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ idea: [idea.trim(), ...words].join(" / ").slice(0, 300), kind: analysis?.kind ?? "hardware", fireId, refs: (result?.matches ?? []).slice(0, 3).map((m) => m.id) }) });
       if (response.ok) seed = (await response.json()).seed ?? "";
     } catch { /* 쪽지가 없어도 가입은 된다 */ }
     const params = new URLSearchParams({ entry });

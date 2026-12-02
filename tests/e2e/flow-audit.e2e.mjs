@@ -91,24 +91,17 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 860 }], ["mo
   const click = async (text, opts = {}) => { if (viewport.width < 600 && !["QA 체크리스트 켜기"].includes(text)) await toChat(); const el = page.getByRole(opts.role ?? "button", { name: text, exact: opts.exact ?? false }).first(); await el.scrollIntoViewIfNeeded(); await el.click({ timeout: 8000 }); };
 
   await step("가입", async () => { await page.goto(`${base}/join`); await shot("가입-화면"); });
-  await step("아이디어", async () => {
-    await page.goto(`${base}/?p=${user.projectId}`);
-    await page.getByText("내 조립 설명서를 받아 볼까요?").waitFor({ timeout: 60_000 });
-    await shot("아이디어-첫화면", "처음 들어온 화면(둘러보기 포함)");
-    // 처음 오는 사람의 둘러보기는 한 번 찍고 닫는다. 이후로는 열리지 않게 한다
-    await context.addInitScript(() => { try { localStorage.setItem("forge-workspace-v1", JSON.stringify({ tutorialSeen: true, projectsOpen: true })); } catch {} });
-    await page.goto(`${base}/?p=${user.projectId}`);
-    await page.getByText("내 조립 설명서를 받아 볼까요?").waitFor({ timeout: 60_000 });
-    await shot("아이디어-조립설명서-카드");
-  });
+  // 기본 길(운영자 결정): 가입 뒤 조립 설명서 한 장을 먼저 받고 "이대로 만들게요"로 대장간에 들어간다
   await step("조립 설명서", async () => {
-    await click("내 조립 설명서 받기");
-    await page.getByText("예시 조립 설명서를 채웠어요").first().waitFor({ timeout: 120_000 });
-    await shot("조립설명서-받음");
+    await page.goto(`${base}/instruction?p=${user.projectId}`); await page.waitForTimeout(2500);
+    await shot("조립설명서-시작");
+    await page.locator(".ins-btn.primary").first().click({ timeout: 10000 });
+    await page.getByRole("button", { name: /바꾸고 싶어요/ }).first().waitFor({ timeout: 120_000 });
+    await shot("조립설명서-완성");
   });
-  // 첫 대화의 영수증을 보이게: 예산을 적게 넣고 영수증이 있는 설계도로 다시 저장
+  // 영수증·가진 부품을 보이게: 예산을 적게 넣고, HX711은 가지고 있다고 하고, 영수증이 있는 설계도로 다시 저장
   await step("첫 대화 데이터", async () => {
-    await mcp(user, "set_maker_profile", { ...seedArgs("set_maker_profile", user.projectId), budgetKRW: 30000 });
+    await mcp(user, "set_maker_profile", { ...seedArgs("set_maker_profile", user.projectId), budgetKRW: 30000, ownedParts: [{ name: "HX711" }] });
     const plan = seedArgs("set_build_plan", user.projectId);
     plan.plan.modules = plan.plan.modules.map((m, i) => ({ ...m, estPriceKRW: [19800, 4500, 9900, 1200][i] ?? 1000, grade: "lowest" }));
     plan.plan.cost = { options: ["예산을 4만 원으로 올리면 모두 살 수 있어요", "받침대를 기성 상자로 바꾸면 5천 원이 줄어요"], marginNote: "", priceBand: "lowest", receipt: [
@@ -118,9 +111,22 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 860 }], ["mo
       { item: "3D 출력 대행 (몸통·받침)", kind: "service", amountKRW: 8000, why: "프린터가 없을 때 출력 대행", required: false, swap: { to: "기성 플라스틱 상자", saveKRW: 5000, lose: "로드셀 고정이 덜 단단해요" } }
     ] };
     await mcp(user, "set_build_plan", plan);
-    await reopen();
+    await page.reload(); await page.waitForTimeout(2500);
+    await page.locator(".ins-total").first().scrollIntoViewIfNeeded().catch(() => {});
+    await shot("조립설명서-살것합계");
+  });
+  await step("이대로 만들게요", async () => {
+    await page.getByRole("button", { name: /이대로 만들게요/ }).first().click(); await page.waitForTimeout(800);
+    await shot("이대로-확인");
+    await page.getByRole("button", { name: /승인하고 시작하기/ }).first().click();
+    await page.waitForURL((u) => u.pathname === "/", { timeout: 60_000 }); await page.waitForTimeout(3000);
+    if (await page.getByText("1 / 5").count()) findings.push(`${label}: 조립 설명서에서 온 사람에게 둘러보기가 겹쳐 뜸`);
+    await shot("대장간-도착");
+    // 이후 방문에서는 둘러보기를 본 것으로 둔다
+    await context.addInitScript(() => { try { localStorage.setItem("forge-workspace-v1", JSON.stringify({ tutorialSeen: true, projectsOpen: true })); } catch {} });
   });
   await step("첫 대화 화면", async () => {
+    await reopen();
     await openItem("첫대화");
     await shot("첫대화-급안내");
     await page.locator(".scope-block").first().scrollIntoViewIfNeeded(); await shot("첫대화-기능블록");
@@ -128,22 +134,12 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 860 }], ["mo
     await page.locator(".scope-ref").first().scrollIntoViewIfNeeded(); await shot("첫대화-참고링크");
     await page.locator(".receipt").first().scrollIntoViewIfNeeded(); await shot("첫대화-영수증");
   });
-  await step("회로 확인", async () => {
-    await openItem("circuit"); await shot("회로");
-  });
-  await step("목업 확인", async () => {
-    await openItem("완성품"); await shot("완성품-미리보기");
-  });
-  await step("회로 승인", async () => { await click("회로 방향 승인"); await page.waitForTimeout(2500); await shot("회로-승인-뒤"); });
-  await step("3D 승인", async () => { await click("3D 방향 승인"); await page.waitForTimeout(2500); await shot("3D-승인-뒤"); });
-  await step("대장간 준비", async () => {
+  await step("회로 확인", async () => { await openItem("circuit"); await shot("회로"); });
+  await step("목업 확인", async () => { await openItem("완성품"); await shot("완성품-미리보기"); });
+  await step("테스트·팀", async () => {
     for (const tool of ["set_test_plan", "set_team"]) await mcp(user, tool, seedArgs(tool, user.projectId));
-    const p = (await (await fetch(`${base}/api/projects`, { headers: { cookie: user.cookie } })).json()).projects.find((x) => x.id === user.projectId);
-    for (const i of p.safety?.items ?? []) if (i.status === "risk" && !i.ackAt) await act(user, { action: "safety_ack", itemId: i.id });
     await reopen();
-    await shot("대장간-입장-전");
   });
-  await step("대장간 입장", async () => { await click("대장간 입장"); await page.waitForTimeout(2500); await shot("대장간"); });
   await step("조립 가이드", async () => { await openItem("조립가이드"); await shot("조립가이드"); });
   await step("3D 작업대", async () => {
     const link = page.getByText("3D 작업대에서 따라 하기").first();
@@ -185,7 +181,8 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 860 }], ["mo
     const b = page.getByRole("button", { name: /^완성/ }).first();
     await b.scrollIntoViewIfNeeded(); await shot("완성-전");
     await b.click({ timeout: 8000 }); await page.waitForTimeout(1500);
-    const confirm = page.getByRole("button", { name: /완성할게요|완성하기|네/ }).first();
+    const confirm = page.getByRole("button", { name: /남기기|완성하기/ }).first();
+    await confirm.scrollIntoViewIfNeeded().catch(() => {}); await shot("완성-확인-경고");
     if (await confirm.isVisible().catch(() => false)) await confirm.click();
     await page.waitForTimeout(1500); await shot("완성-뒤");
   });

@@ -127,7 +127,7 @@ function AskAi({ project }: { project: LocalProject }) {
     !qa.enabled ? null : `달그락 대장간의 “${project.name}” 프로젝트 QA 체크리스트를 이 물건에 맞게 채워 줘. 기준 범위는 근거가 있는 값만 써 줘.`,
     qa.enabled ? `“${project.name}” QA 체크리스트에서 다음에 확인할 것 하나를 쉬운 말로 같이 해 보자.` : null,
     qa.issues.some((x) => x.status === "open") ? `“${project.name}”의 열린 문제를 보고, 무엇부터 고치면 좋을지 정리해 줘.` : null,
-    r.current > 1 ? `“${project.name}” v${r.current - 1}의 기록(get_version_context)을 보고 v${r.current}에서 고칠 것을 정리해 줘.` : null
+    r.current > 1 ? `“${project.name}” v${r.current - 1}을 완성할 때 남긴 기록(설계·조립 결과·QA·문제)을 읽고, v${r.current}에서 고칠 것을 정리해 줘.` : null
   ].filter((x): x is string => !!x);
   if (!lines.length) return null;
   return <section className="qa-ask"><h5>내 AI에게 물어볼 문구</h5><p className="muted">연결한 AI(Claude·ChatGPT)에게 붙여 넣으면 달그락 기록을 읽고 이어서 도와줘요.</p>

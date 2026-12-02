@@ -115,6 +115,8 @@ export type LocalProject = {
   ownerId?: string;
   // Where the conversation happens: the in-app agents or the owner's own Claude.
   origin?: "web" | "connector";
+  /** 시작 방법: 기본은 조립 설명서 한 장(묻지 않고 기본값). 사람이 "하나씩 정하며 만들게요"를 고르면 step(대화형 체크리스트) */
+  startMode?: "instruction" | "step";
   /** 온보딩에서 가져온 아이디어로 만든 프로젝트의 표시(같은 쪽지로 두 번 만들지 않게) */
   seedStamp?: string;
   // 사람이 끌어놓아 정한 목록 순서. 한 번도 정하지 않았으면 없고, 그때는 최근 작업 순서를
