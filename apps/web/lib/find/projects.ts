@@ -38,6 +38,8 @@ export type ProjectMatch = {
   image: { url: string; kind: "circuit" | "photo"; credit: string } | null;
   match: number;
   shared: string[];
+  /** 그 프로젝트가 쓴 부품(우리가 원문을 보고 적은 목록). 온보딩 끝의 "이런 식으로 만들어져요"에 보인다 */
+  parts: string[];
 };
 
 // 실제로 만들어보기 전엔 100%라고 하지 않는다.
@@ -74,7 +76,7 @@ export function matchProjects(picked: string[], find: (id: string) => Chip | und
     .slice(0, limit)
     .map(({ p, percent, shared }) => {
       const image = canShowImage(p.license) ? p.images[0] ?? null : null;
-      return { id: p.id, title_ko: p.title_ko, summary_ko: p.summary_ko, source: p.source, source_url: p.source_url, author: p.author, license: p.license, image, match: percent, shared };
+      return { id: p.id, title_ko: p.title_ko, summary_ko: p.summary_ko, source: p.source, source_url: p.source_url, author: p.author, license: p.license, image, match: percent, shared, parts: p.parts.slice(0, 6) };
     });
 }
 

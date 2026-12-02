@@ -11,7 +11,7 @@ import Opening from "./opening";
 import ForgeSignup from "./waitlist";
 import Mailbox from "./mailbox";
 import VillageNews from "./village-news";
-import { track } from "./track";
+import { currentEntry, rememberEntry, track, type Entry } from "./track";
 import { productSolids } from "./product-shape";
 
 // 장작 화면 질문: 각 질문은 한 갈래의 장작만 보여준다
@@ -37,8 +37,16 @@ type Result = { fire: Fire; matches: ProjectMatch[]; unique: string[]; maturity:
 
 const EMPTY_TREE: ChipTree = { root: [], follow: {} };
 
-export default function FindFlow({ couponText }: { couponText: string | null }) {
+export default function FindFlow({ couponText, findHost = false, joinBase = "" }: { couponText: string | null; /** 온보딩 전용 주소로 들어왔는지 */ findHost?: boolean; /** 가입 화면이 있는 대장간 주소 */ joinBase?: string }) {
   const [screen, setScreen] = useState<Screen>("opening");
+  // 어느 입구로 왔는지: 대장간 첫 화면(설명)에서 "내 아이디어로 해 보기"를 눌렀으면 main, 온보딩 주소로 바로 왔으면 find.
+  const [entry, setEntry] = useState<Entry>("find");
+  useEffect(() => {
+    const e: Entry = findHost ? "find" : currentEntry("find");
+    rememberEntry(e); setEntry(e);
+    // 설명형 첫 화면에서 온 방문은 거기서 이미 셌다.
+    if (e === "find") track("entry_view", { entry: "find", page: "find" });
+  }, [findHost]);
   const [nickname, setNickname] = useState("");
   // 이미 대장간이 있는 사람이 실수로 새 불 피우기에 들어왔을 때 돌아갈 수 있게
   const [myForge, setMyForge] = useState<string | null>(null);
@@ -124,15 +132,18 @@ export default function FindFlow({ couponText }: { couponText: string | null }) 
     setPicked([]); setWords([]); setDraft(""); setQi(0); setFire(FIRE.start); setPeak(FIRE.start); setShown(""); setResult(null);
   }
 
-  // 내 달그락을 받은 다음: 아이디어를 쪽지에 담아 달그락 대장간 소개로 간다. 가입하면 그 쪽지가 내 프로젝트가 된다.
-  async function goAbout(fireId: string | null) {
-    track("about_open", { kind: analysis?.kind ?? "hardware" });
+  // 온보딩의 끝: 아이디어를 쪽지에 담아 가입 화면으로 간다. 가입하면 그 쪽지가 첫 프로젝트가 되고, 거기서 첫 설계가 시작된다.
+  // 가입 화면은 대장간 주소에 있다(온보딩이 다른 주소여도). 입구 이름도 같이 넘겨 가입까지 센다.
+  async function goJoin(fireId: string | null, where: string) {
+    track("signup_cta", { entry, where, kind: analysis?.kind ?? "hardware" });
     let seed = "";
     try {
       const response = await fetch("/api/find/seed", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ idea: [idea.trim(), ...words].join(" / ").slice(0, 300), kind: analysis?.kind ?? "hardware", fireId }) });
       if (response.ok) seed = (await response.json()).seed ?? "";
-    } catch { /* 쪽지가 없어도 소개는 볼 수 있다 */ }
-    window.location.assign(`/find/about${seed ? `?seed=${encodeURIComponent(seed)}` : ""}`);
+    } catch { /* 쪽지가 없어도 가입은 된다 */ }
+    const params = new URLSearchParams({ entry });
+    if (seed) params.set("seed", seed);
+    window.location.assign(`${joinBase}/join?${params}`);
   }
 
   async function submitIdea(forceHardware = false) {
@@ -197,6 +208,7 @@ export default function FindFlow({ couponText }: { couponText: string | null }) 
       if (!response.ok) throw new Error(body.error ?? "불을 저장하지 못했어.");
       setResult(body as Result);
       go("reveal");
+      track("onboard_done", { entry, matches: (body as Result).matches.length });
     } catch (e) {
       setError(e instanceof Error ? e.message : "불을 저장하지 못했어.");
     } finally {
@@ -266,7 +278,7 @@ export default function FindFlow({ couponText }: { couponText: string | null }) 
           <h2>이건 소프트웨어 달그락이<br />맡을 일이야.</h2>
           <div className="maker-card" style={{ borderColor: MAKER.software.color }}><Dokkaebi motion="blaze" fire={60} width={150} maker="software" /><b style={{ background: MAKER.software.color }}>{MAKER.software.name}</b><p>{MAKER.software.line}</p></div>
           <p className="lead">달그락 대장간에서는 앱·웹도 같은 방식으로 만들어. 무엇을 만들지 정리하고, 화면을 설계하고, 네가 쓰는 AI 코딩 도구에 그대로 넘길 수 있게 준비해 줘.</p>
-          <button className="btn btn-fire" type="button" onClick={() => { track("software_next"); void goAbout(null); }}>다음</button>
+          <button className="btn btn-fire" type="button" onClick={() => { track("software_next"); void goJoin(null, "software"); }}>다음</button>
           <div className="note row">
             <div style={{ width: 76, flexShrink: 0 }}><Dokkaebi motion="idle" fire={50} width={76} /></div>
             <div>
@@ -338,7 +350,7 @@ export default function FindFlow({ couponText }: { couponText: string | null }) 
 
       {screen === "reveal" && result && (
         <Reveal result={result} picked={picked} find={find} idea={idea} maker={analysis?.kind ?? "hardware"} nickname={nickname} onShare={() => { setShareOpen(true); track("share_open"); }}
-          onAgain={() => { resetFire(); go("stoke"); }} onMore={() => { setResult(null); go("stoke"); }} onForge={() => void goAbout(result.fire.id)} />
+          onAgain={() => { resetFire(); go("stoke"); }} onMore={() => { setResult(null); go("stoke"); }} onJoin={(where) => void goJoin(result.fire.id, where)} />
       )}
 
       {screen === "forge" && (
@@ -390,17 +402,35 @@ function MakerSay({ maker, card, nickname }: { maker: MakerKind; card: FireCard 
   const attr = card?.attr;
   return (
     <div className="maker-say">
-      <p className="tiny muted">네 아이디어를 맡을 달그락이야</p>
-      <h2>이건 {MAKER[maker].name}이<br />맡을 거야.</h2>
+      <p className="tiny muted">이 아이디어를 맡을 달그락이에요</p>
+      <h2>{MAKER[maker].name}이<br />맡을 거예요.</h2>
       <p className="body">{MAKER[maker].line}</p>
-      {maker === "design" && <p className="body hand">디자인이 들어가야 해서 {who ? `${who}의` : "네"} 손이 더 많이 필요해!</p>}
-      {attr && <p className="small muted">카드에 붙은 <b>{attr.label}</b>은 네가 고른 반응이야. {ATTR_PART[attr.kind] ?? "알맞은 부품"} 같은 걸 달게 되고, 무엇을 보고 알려줄지는 ‘감지’에서 고른 센서가 정해.</p>}
+      {maker === "design" && <p className="body hand">디자인이 들어가야 해서 {who ? `${who}님의` : "직접"} 손이 더 많이 필요해요!</p>}
+      {attr && <p className="small muted">카드에 붙은 <b>{attr.label}</b>은 고른 반응이에요. {ATTR_PART[attr.kind] ?? "알맞은 부품"} 같은 걸 달게 되고, 무엇을 보고 알려 줄지는 ‘감지’에서 고른 센서가 정해요.</p>}
     </div>
   );
 }
 
-function Reveal({ result, picked, find, idea, maker, nickname, onShare, onAgain, onMore, onForge }: {
-  maker: MakerKind; result: Result; picked: string[]; find: (id: string) => Chip | undefined; idea: string; nickname: string; onShare: () => void; onAgain: () => void; onMore: () => void; onForge: () => void;
+/** 가입하면 무엇을 받는지. 온보딩의 끝에서 "그래서 내 회로도는?"에 답하는 자리 */
+function CircuitOffer({ onJoin, where, compact = false }: { onJoin: (where: string) => void; where: string; compact?: boolean }) {
+  return (
+    <div className={`circuit-offer${compact ? " compact" : ""}`}>
+      {!compact && <>
+        <b>이 아이디어의 회로는 가입하면 받아요</b>
+        <ol>
+          <li>방금 적은 아이디어가 내 첫 프로젝트로 들어가요.</li>
+          <li>달그락들이 보드·센서·전원을 골라 회로와 부품 목록을 그려요.</li>
+          <li>그다음 3D로 따라 하는 조립 순서가 나와요.</li>
+        </ol>
+      </>}
+      <button className="btn btn-fire" type="button" onClick={() => onJoin(where)}>내 아이디어의 회로를 받아 보기 →</button>
+      {!compact && <span className="muted tiny">구글 계정으로 가입해요. 처음 쓰는 AI 비용은 달그락이 내요.</span>}
+    </div>
+  );
+}
+
+function Reveal({ result, idea, maker, nickname, onShare, onAgain, onMore, onJoin }: {
+  maker: MakerKind; result: Result; picked: string[]; find: (id: string) => Chip | undefined; idea: string; nickname: string; onShare: () => void; onAgain: () => void; onMore: () => void; onJoin: (where: string) => void;
 }) {
   const { fire, matches, unique, maturity, forge } = result;
   return (
@@ -418,18 +448,49 @@ function Reveal({ result, picked, find, idea, maker, nickname, onShare, onAgain,
           <div className="muted small">최고 화력 <span className="display ink" style={{ fontSize: 20 }}>{fire.peak}</span> · {fireLabel(fire.peak)}</div>
         </div>
       )}
-      <button className="btn btn-fire next-top" type="button" onClick={() => { track("about_from_top"); onForge(); }}>이 아이디어 직접 만들어 보기 →</button>
       <div className="note">
-        <div className="tiny muted">도깨비가 받아 적은 설계 한 줄</div>
+        <div className="tiny muted">받아 적은 설계 한 줄</div>
         <div className="sentence">“{idea.trim()}”{"\n"}{fire.sentence}</div>
       </div>
-      {forge && <div className="forge-made"><span className="tiny muted">{forge.isNew ? "달그락 마을에 네 대장간이 생겼어" : "네 대장간 선반에 불이 하나 더 생겼어"}</span><b>{forge.line}</b></div>}
-      <details className="fold" open>
-        <summary>지금 더 해보면 좋은 것</summary>
+      {forge && <div className="forge-made"><span className="tiny muted">{forge.isNew ? "달그락 마을에 내 대장간이 생겼어요" : "내 대장간 선반에 불이 하나 더 생겼어요"}</span><b>{forge.line}</b></div>}
+
+      <div className="made-like">
+        <h2>이런 식으로 만들어져요</h2>
+        <p className="small body">{matches.length ? "이 아이디어와 닮은 공개 프로젝트예요. 다른 사람들이 어떤 부품으로 만들었는지 볼 수 있어요." : "아직 닮은 공개 프로젝트를 찾지 못했어요. 처음부터 같이 설계해야 하는 아이디어예요."}</p>
+        {matches.length > 0 && <>
+          <span className="badge" style={{ alignSelf: "flex-start" }}>일치율 = 갈래별로 겹친 특징</span>
+          <div className="rail" aria-label="닮은 공개 프로젝트 목록">
+            {matches.map((p) => (
+              <a className="proj" key={p.id} href={p.source_url} target="_blank" rel="noopener noreferrer">
+                <div className="img">{p.image ? <img src={p.image.url} alt={`${p.title_ko} 작품 사진`} loading="lazy" /> : <span>사진은 원문에서 볼 수 있어요 ↗</span>}</div>
+                <div className="meta">
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="proj-title">{p.title_ko}</div>
+                    <div className="muted tiny" style={{ marginTop: 3 }}>닮은 점: {p.shared.slice(0, 3).join(" · ")}</div>
+                  </div>
+                  <div className="pct">{p.match}%</div>
+                </div>
+                {p.parts.length > 0 && <div className="proj-parts"><span className="tiny muted">쓴 부품</span>{p.parts.slice(0, 4).map((part) => <i key={part}>{part}</i>)}</div>}
+                <div className="credit">{p.source}{p.author ? ` · ${p.author}` : ""}{p.license ? ` · ${p.license}` : " · 라이선스 표기 없음(링크만)"}</div>
+              </a>
+            ))}
+          </div>
+        </>}
+        <div className="note">
+          <div className="small" style={{ fontWeight: 700, color: "#B5591A" }}>내 아이디어에만 있는 것</div>
+          <div className="body">{unique.length ? unique.join(", ") : "질문에 한 단계 더 답하면 여기에 이 아이디어만의 특징이 나타나요."}</div>
+          <div className="muted tiny">→ 위의 프로젝트 어디에도 없는 부분이라 따로 설계해야 해요. 가입하면 달그락이 이 부분까지 넣어 그려요.</div>
+        </div>
+      </div>
+
+      <CircuitOffer onJoin={onJoin} where="reveal" />
+
+      <details className="fold">
+        <summary>지금 더 해 보면 좋은 것 · {maturity.label}</summary>
         <div className="fold-body">
           <div className="growth">
             <div className="growth-head">
-              <div><div className="tiny muted">지금 네 아이디어는</div><div className="display" style={{ fontSize: 21 }}>{maturity.label}</div></div>
+              <div><div className="tiny muted">지금 이 아이디어는</div><div className="display" style={{ fontSize: 21 }}>{maturity.label}</div></div>
               <div className="growth-steps" aria-label={`4단계 중 ${maturity.level}단계`}>{[1, 2, 3, 4].map((n) => <i key={n} className={n <= maturity.level ? "on" : ""} />)}</div>
             </div>
             <div className="body">{maturity.summary}</div>
@@ -438,50 +499,15 @@ function Reveal({ result, picked, find, idea, maker, nickname, onShare, onAgain,
                 <li key={n.title}><b>{n.title}</b><span>{n.body}</span>{n.href && <a href={n.href} target="_blank" rel="noopener noreferrer">원문 열기 ↗</a>}</li>
               ))}
             </ol>
-            {maturity.level <= 2 && <button className="btn btn-ghost" type="button" onClick={onMore}>고른 장작 그대로, 더 넣으러 가기</button>}
+            {maturity.level <= 2 && <button className="btn btn-ghost" type="button" onClick={onMore}>고른 것 그대로, 더 답하러 가기</button>}
           </div>
         </div>
       </details>
-      <details className="fold" open>
-        <summary>닮은 메이커 프로젝트 {matches.length}</summary>
-        <div className="fold-body">
-          {matches.length > 0 && <span className="badge" style={{ alignSelf: "flex-start" }}>일치율 = 갈래별 겹친 태그</span>}
-          {matches.length ? (
-            <div className="rail" aria-label="닮은 프로젝트 목록">
-              {matches.map((p) => (
-                <a className="proj" key={p.id} href={p.source_url} target="_blank" rel="noopener noreferrer">
-                  <div className="img">{p.image ? <img src={p.image.url} alt={`${p.title_ko} 작품 사진`} loading="lazy" /> : <span>사진은 원문에서 볼 수 있어 ↗</span>}</div>
-                  <div className="meta">
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="proj-title">{p.title_ko}</div>
-                      <div className="muted tiny" style={{ marginTop: 3 }}>닮은 점: {p.shared.slice(0, 3).join(" · ")}</div>
-                    </div>
-                    <div className="pct">{p.match}%</div>
-                  </div>
-                  <div className="credit">{p.source}{p.author ? ` · ${p.author}` : ""}{p.license ? ` · ${p.license}` : " · 라이선스 표기 없음(링크만)"}</div>
-                </a>
-              ))}
-            </div>
-          ) : (
-            <div className="small body">아직 닮은 프로젝트가 없어. 세상에 없는 도깨비불이야 — 처음부터 같이 설계해야 해.</div>
-          )}
-          <div className="note">
-            <div className="small" style={{ fontWeight: 700, color: "#B5591A" }}>네 아이디어에만 있는 것</div>
-            <div className="body">{unique.length ? unique.join(", ") : "장작을 한 단계 더 넣으면 여기에 네 것만의 특징이 나타나"}</div>
-            <div className="muted tiny">→ 위의 닮은 프로젝트 어디에도 없어서 추가 설계가 필요해. 달그락이 같이 그려줄게.</div>
-          </div>
-        </div>
-      </details>
-      <div className="next-card">
-        <b>이 카드는 아직 스케치야.</b>
-        <span>달그락 대장간에서는 이걸 3D로 미리 보고, 부품 목록·회로·출력 파일로 만들어서 네 손으로 조립하게 도와줘.</span>
-        <button className="btn btn-fire" type="button" onClick={() => { track(forge?.isNew ? "forge_created" : "forge_open"); onForge(); }}>이 아이디어 직접 만들어 보기 →</button>
-      </div>
-      <div className="next-bar"><span>달그락 대장간이 어떻게 도와주는지 볼래?</span><button className="btn btn-fire" type="button" onClick={() => { track("about_from_bar"); onForge(); }}>이 아이디어 직접 만들어 보기 →</button></div>
       <div className="two">
         <button className="btn btn-ghost" type="button" onClick={onShare}>카드 저장·공유</button>
-        <button className="btn btn-ghost" type="button" onClick={onAgain}>다시 피우기</button>
+        <button className="btn btn-ghost" type="button" onClick={onAgain}>다시 해 보기</button>
       </div>
+      <div className="next-bar"><span>가입하면 이 아이디어가 첫 프로젝트가 돼요</span><CircuitOffer onJoin={onJoin} where="bar" compact /></div>
     </section>
   );
 }
