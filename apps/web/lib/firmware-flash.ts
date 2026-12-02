@@ -54,6 +54,10 @@ export function sketchFor(project: Pick<LocalProject, "workspaceFiles" | "build"
   const main = files.find((f) => /\.ino$/i.test(f.name))!;
   const sketchName = main.name.replace(/\.ino$/i, "").replace(/[^A-Za-z0-9_]/g, "_").replace(/^(?=[0-9])/, "s") || "firmware";
   const out = files.map((f) => ({ name: f === main ? `${sketchName}.ino` : f.name, content: f.content }));
+  // 비밀 값을 담는 secrets.h는 저장소에 올리지 않고 secrets.example.h만 두는 것이 관례다. 소스가 secrets.h를
+  // 찾는데 없으면, 예시 파일을 그 이름으로 넣어 컴파일이 되게 한다(값은 예시 그대로다).
+  const example = out.find((f) => f.name === "secrets.example.h");
+  if (example && !out.some((f) => f.name === "secrets.h") && out.some((f) => /#\s*include\s*"secrets\.h"/.test(f.content))) out.push({ name: "secrets.h", content: example.content });
   if (out.reduce((n, f) => n + Buffer.byteLength(f.content), 0) > MAX_SKETCH_BYTES) return null;
   return { sketchName, files: out, version: detectVersion(main.content), source };
 }
@@ -98,19 +102,22 @@ export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 export const MAX_TOTAL_BYTES = 6 * 1024 * 1024;
 export const MAX_IMAGES = 5;
 export const MAX_LOG_CHARS = 20_000;
+// 마지막 소식(상태 글) 뒤로 이만큼 조용하면 멈춘 것으로 본다. 처음 한 번은 연결 앱이 보드 지원 파일을
+// 설치하느라 10~30분이 걸리므로, 만든 때가 아니라 마지막 소식을 기준으로 재고 전체 상한을 따로 둔다.
 const JOB_TTL_MS = 10 * 60_000;
+const JOB_HARD_TTL_MS = 60 * 60_000;
 const RESULT_TTL_MS = 5 * 60_000;
 const CLAIM_TIMEOUT_MS = 60_000;
 export const COMPILE_POLL_MS = 20_000;
 
-export type CompileRequest = { fqbn: string; core: string; coreUrl: string | null; chip: ChipFamily; layout: BoardFlash["layout"]; sketchName: string; files: SketchFile[] };
+export type CompileRequest = { fqbn: string; core: string; coreUrl: string | null; coreVersion?: string | null; chip: ChipFamily; layout: BoardFlash["layout"]; sketchName: string; files: SketchFile[] };
 export type FlashImage = { name: string; offset: number; data: Uint8Array };
 export type ImageMeta = { name: string; offset: number; size: number; sha256: string };
 export type CompileEvent = { type: "status"; text: string };
 export type CompileResult = { ok: boolean; problems: CompileProblem[]; log: string; images: ImageMeta[]; version: string | null; finishedAt: string };
 export type CompileJob = {
   id: string; userId: string; projectId: string; request: CompileRequest; version: string | null;
-  createdAt: number; claimedAt: number | null; finishedAt: number | null;
+  createdAt: number; claimedAt: number | null; finishedAt: number | null; lastEventAt?: number;
   events: CompileEvent[]; result: CompileResult | null;
   /** 브라우저가 받아 가기 전까지만 있다 */
   binary: FlashImage[] | null;
@@ -131,7 +138,7 @@ function wake(job: CompileJob) { for (const w of job.watchers) w(); job.watchers
 export function sweepCompile(now = Date.now()) {
   for (const [id, job] of cstate.jobs) {
     if (job.finishedAt && now - job.finishedAt > RESULT_TTL_MS) { job.binary = null; cstate.jobs.delete(id); continue; }
-    if (!job.finishedAt && now - job.createdAt > JOB_TTL_MS) { finishWith(job, failure("컴파일이 너무 오래 걸려 멈췄어요. 다시 눌러 주세요.")); }
+    if (!job.finishedAt && (now - (job.lastEventAt ?? job.createdAt) > JOB_TTL_MS || now - job.createdAt > JOB_HARD_TTL_MS)) { finishWith(job, failure("컴파일이 너무 오래 걸려 멈췄어요. 연결 앱이 보드 지원 파일을 처음 설치하는 중이었다면, 연결 앱 창에서 설치가 끝난 것을 확인한 뒤 다시 눌러 주세요.")); }
   }
 }
 
@@ -184,6 +191,7 @@ export function pushCompileStatus(id: string, userId: string, text: string) {
   const job = compileJobFor(id, userId);
   if (job.finishedAt || job.events.length >= 200) return job;
   job.events.push({ type: "status", text: text.slice(0, 200) });
+  job.lastEventAt = Date.now();
   wake(job);
   return job;
 }
