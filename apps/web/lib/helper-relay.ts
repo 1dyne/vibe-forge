@@ -14,7 +14,9 @@ export type HelperEvent =
   | { type: "delta"; text: string }
   | { type: "status"; text: string }
   | { type: "done"; text: string }
-  | { type: "error"; code: string; message: string };
+  | { type: "error"; code: string; message: string }
+  /** 웹 안의 AI가 답한 턴의 비용(서버가 답할 때만). 화면이 "이번 답 약 N원 · 남은 잔액"을 그린다 */
+  | { type: "usage"; usd: number; balanceUsd: number; stopped: string | null };
 
 export type HelperJob = {
   id: string;
@@ -94,6 +96,14 @@ export function enqueueJob(input: { userId: string; projectId: string | null; ch
   queue.push(job);
   state.queues.set(input.userId, queue);
   for (const wake of state.pollers.get(input.userId) ?? []) wake();
+  return job;
+}
+
+/** 서버(웹 안의 AI)가 답할 일. 연결 앱 우체통에 넣지 않고 바로 맡은 상태로 만든다(lib/web-ai/server-turn.ts) */
+export function openServerJob(input: { userId: string; projectId: string | null; channel: string; text: string }): HelperJob {
+  sweep();
+  const job: HelperJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, channel: input.channel, text: input.text, model: null, images: [], createdAt: Date.now(), claimedAt: Date.now(), events: [], finished: false, watchers: new Set() };
+  state.jobs.set(job.id, job);
   return job;
 }
 

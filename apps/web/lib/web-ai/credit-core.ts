@@ -1,0 +1,52 @@
+// 웹 안의 AI 잔액의 계산부. 계정 기록(users.ts)을 직접 바꾸는 순수 함수만 둔다.
+// 저장(직렬화된 쓰기)은 credit.ts가 맡는다. users.ts가 이 파일을 가져다 쓰므로
+// 여기서는 users.ts를 가져오지 않는다(서로 물리면 순서 문제가 난다).
+
+export type CreditLine = {
+  at: string;
+  /** start: 가입 시작 한도, turn: 웹 안의 AI가 답한 한 턴, topup: 더하기(운영자·결제), adjust: 바로잡기 */
+  kind: "start" | "turn" | "topup" | "adjust";
+  /** 무엇에 — 사람이 읽는 짧은 말. 대화 내용·프로젝트 이름은 넣지 않는다(계정 기록은 봉인되지 않는다) */
+  what: string;
+  /** 바뀐 금액(달러). 쓰면 음수 */
+  usd: number;
+  /** 이 줄 뒤에 남은 잔액 */
+  balanceUsd: number;
+  tokens?: { input: number; output: number; cacheRead: number; cacheWrite: number };
+  /** 누가 더했는지 (topup): operator | payment */
+  by?: string;
+};
+
+export type AiCredit = { balanceUsd: number; spentUsd: number; startGrantedAt?: string; lines: CreditLine[] };
+
+const MAX_LINES = 200;
+const round = (usd: number) => Math.round(usd * 1_000_000) / 1_000_000;
+
+export function startCreditUsd(): number {
+  const raw = process.env.WEB_AI_START_CREDIT_USD;
+  const value = raw === undefined || raw.trim() === "" ? 1 : Number(raw);
+  return Number.isFinite(value) && value >= 0 ? value : 1;
+}
+
+export const creditOf = (record: { credit?: AiCredit }): AiCredit => record.credit ?? { balanceUsd: 0, spentUsd: 0, lines: [] };
+
+function push(record: { credit?: AiCredit }, line: Omit<CreditLine, "at" | "balanceUsd">, at = new Date().toISOString()): CreditLine {
+  const credit = creditOf(record);
+  // 쓴 돈이 잔액보다 조금 클 수 있다(한 번의 모델 호출이 끝나야 값을 안다). 잔액은 0 아래로 내리지 않고, 넘친 만큼은 줄에 그대로 남긴다.
+  const balanceUsd = round(Math.max(0, credit.balanceUsd + line.usd));
+  const full: CreditLine = { at, ...line, usd: round(line.usd), balanceUsd };
+  record.credit = { ...credit, balanceUsd, spentUsd: round(credit.spentUsd + (line.kind === "turn" ? -line.usd : 0)), lines: [...credit.lines, full].slice(-MAX_LINES) };
+  return full;
+}
+
+/** 시작 한도를 한 번만 넣는다. 이미 넣었으면 아무것도 하지 않는다 */
+export function grantStartCredit(record: { credit?: AiCredit }): CreditLine | null {
+  if (record.credit?.startGrantedAt) return null;
+  const amount = startCreditUsd();
+  const line = push(record, { kind: "start", what: "가입 시작 한도", usd: amount });
+  record.credit = { ...creditOf(record), startGrantedAt: line.at };
+  return line;
+}
+
+export const spendLine = (record: { credit?: AiCredit }, usd: number, what: string, tokens?: CreditLine["tokens"]) => push(record, { kind: "turn", what, usd: -Math.abs(usd), ...(tokens ? { tokens } : {}) });
+export const topupLine = (record: { credit?: AiCredit }, usd: number, what: string, by: string) => push(record, { kind: usd >= 0 ? "topup" : "adjust", what, usd, by });

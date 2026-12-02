@@ -1,0 +1,153 @@
+import { randomUUID } from "node:crypto";
+import type Anthropic from "@anthropic-ai/sdk";
+import { after } from "next/server";
+import { openServerJob, pushJobEvent, type HelperImage, type HelperJob } from "../helper-relay";
+import { getProject, mutateProject } from "../local-project-store";
+import type { AgentId, ChatChannel, LocalProject } from "../project-types";
+import type { PublicUser } from "../users";
+import { withVault, type Vault } from "../vault";
+import { balanceOf, chargeTurn, ensureStartCredit } from "./credit";
+import { STOP_TEXT, runToolLoop, turnLimits, type TurnResult } from "./loop";
+import { mockModelFor } from "./mock";
+import { anthropicModel, type WebAiModel } from "./model";
+import { krwText, priceFor, type Price } from "./pricing";
+import { systemBlocks, toolList, type Room, type TurnMode, type TurnSituation } from "./prompt";
+import { SpendDenied, recordAlert, reserve, settle } from "./spend-guard";
+
+// 연결 앱 대신 서버가 답하는 한 턴. 화면은 연결 앱 경로와 똑같이 /api/helper/jobs/<id>로 답을 흘려 받는다.
+// 1. 턴을 시작하기 전에: 모델·값표가 있는지, 잔액이 있는지, 운영자 전체 상한과 계정당 속도를 넘지 않는지 본다.
+// 2. 뒤에서(응답을 돌려준 뒤) 도구 고리를 돌리고, 끝나면 답을 프로젝트 기록에 남기고 실제 비용을 잔액에서 뺀다.
+
+export type Denial = { status: number; code: string; error: string; balanceUsd?: number };
+export const MIN_BALANCE_USD = () => { const value = Number(process.env.WEB_AI_MIN_BALANCE_USD ?? 0.01); return Number.isFinite(value) && value >= 0 ? value : 0.01; };
+
+/** 잔액이 모자랄 때 사람에게 하는 말. 충전은 곧 열린다 + 지금 바로 이어 가는 두 길 */
+export const CREDIT_EXHAUSTED = "웹 안의 AI에 쓸 잔액을 다 썼어요. 충전은 곧 열려요.\n\n지금 바로 이어 가려면 내 AI를 연결해 쓰시면 돼요. 내 AI로 쓰면 잔액이 줄지 않아요.\n- 커넥터: Claude나 ChatGPT 채팅에 달그락을 연결해요.\n- 연결 앱: 내 컴퓨터에서 달그락 연결 앱을 켜면 이 화면에서 그대로 대화해요.";
+
+// 테스트가 모델 자리를 가짜로 세울 수 있게 한다.
+type ModelFactory = (situation: TurnSituation) => WebAiModel;
+const factoryKey = Symbol.for("dalgeurak.webAiModelFactory");
+export function setWebAiModelFactory(factory: ModelFactory | null) { (globalThis as Record<symbol, unknown>)[factoryKey] = factory; }
+const injected = () => (globalThis as Record<symbol, unknown>)[factoryKey] as ModelFactory | null | undefined;
+
+const live = () => process.env.APP_MODE === "live";
+const modelId = () => (process.env.ANTHROPIC_MODEL_WEB_AI || process.env.ANTHROPIC_MODEL_SMALL || "").trim();
+const ZERO_PRICE: Price = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, source: "mock" };
+
+function modelAndPrice(situation: TurnSituation): { model: WebAiModel; price: Price } | Denial {
+  const custom = injected();
+  if (custom) {
+    // 가짜 모델에도 값표를 붙여 차감을 시험할 수 있게 한다 (WEB_AI_PRICE_* 또는 모델 이름)
+    const price = priceFor(modelId() || "test") ?? ZERO_PRICE;
+    return { model: custom(situation), price };
+  }
+  if (!live()) return { model: mockModelFor(situation), price: ZERO_PRICE };
+  const id = modelId();
+  const price = priceFor(id);
+  if (!id || !process.env.ANTHROPIC_API_KEY || !price) {
+    void recordAlert("price_unknown", !id ? "ANTHROPIC_MODEL_WEB_AI(또는 ANTHROPIC_MODEL_SMALL)이 비어 있어요." : !process.env.ANTHROPIC_API_KEY ? "ANTHROPIC_API_KEY가 없어요." : `모델 ${id}의 값을 몰라요. WEB_AI_PRICE_INPUT_PER_M·WEB_AI_PRICE_OUTPUT_PER_M을 넣어 주세요.`).catch(() => {});
+    return { status: 503, code: "web_ai_unavailable", error: "지금은 웹 안의 AI를 쓸 수 없어요. 운영자에게 알렸어요. 그동안은 내 AI(커넥터·연결 앱)로 이어 갈 수 있어요." };
+  }
+  return { model: anthropicModel(id), price };
+}
+
+const ROOM_LABEL: Record<string, string> = { main: "대장 방", chief: "대장 방", hwlead: "하드웨어 방", hw: "전자회로 방", sw: "소프트웨어 방", me: "기구설계 방", id: "제품 디자인 방" };
+
+function historyOf(project: LocalProject | null, channel: string, text: string): Anthropic.MessageParam[] {
+  const said = (project?.messages ?? []).filter((m) => (m.channel ?? "main") === channel);
+  // 방금 기록한 내 말(과 끊긴 턴의 답)은 이번 턴의 것이므로 뺀다. 연결 앱의 /api/helper/poll과 같은 규칙.
+  const asked = said.findLastIndex((m) => m.role === "user" && (m.text === text || m.text.startsWith(`${text}\n\n(사진`)));
+  const past = asked >= 0 && asked >= said.length - 2 ? said.slice(0, asked) : said;
+  const history: Anthropic.MessageParam[] = past.filter((m) => m.text?.trim()).slice(-24).map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.text.slice(0, 4000) }));
+  // 대화의 첫 말은 사람 쪽이어야 한다. 프로젝트가 대장의 인사로 시작했으면 앞에 한 줄을 둔다.
+  if (history[0]?.role === "assistant") history.unshift({ role: "user", content: "(지금까지의 대화예요)" });
+  return history;
+}
+
+function userContent(text: string, images: HelperImage[]): Anthropic.MessageParam["content"] {
+  const pictures = images.flatMap((image): Anthropic.ImageBlockParam[] => {
+    const match = image.dataUrl.match(/^data:(image\/(?:png|jpeg|webp|gif));base64,(.+)$/);
+    return match ? [{ type: "image", source: { type: "base64", media_type: match[1] as "image/png", data: match[2] } }] : [];
+  });
+  return pictures.length ? [...pictures, { type: "text", text }] : text;
+}
+
+/** 서버가 뒤에서 일을 돌린다. Next의 after()가 있으면 그것으로(응답 뒤에도 끝까지 돈다), 없으면(테스트) 바로 */
+function background(task: () => Promise<void>) {
+  try { after(task); } catch { void task(); }
+}
+
+const running = new Map<string, Promise<void>>();
+/** 테스트용: 그 일이 끝날 때까지 기다린다 */
+export const serverTurnDone = (jobId: string) => running.get(jobId) ?? Promise.resolve();
+
+export async function startServerTurn(input: {
+  user: PublicUser; vault: Vault; project: LocalProject | null; channel: Room; text: string; images: HelperImage[];
+  mode: TurnMode; firstDesign: boolean; dashboardUrl: string;
+}): Promise<{ job: HelperJob } | Denial> {
+  const situation: TurnSituation = { projectId: input.project?.id ?? null, projectName: input.project?.name ?? null, channel: input.channel, mode: input.mode, firstDesign: input.firstDesign && !!input.project };
+  const chosen = modelAndPrice(situation);
+  if ("status" in chosen) return chosen;
+  const credit = input.user.credit?.startGrantedAt ? await balanceOf(input.user.id) : await ensureStartCredit(input.user.id);
+  if (credit.balanceUsd < MIN_BALANCE_USD()) return { status: 402, code: "credit_exhausted", error: CREDIT_EXHAUSTED, balanceUsd: credit.balanceUsd };
+  const limits = turnLimits(situation.firstDesign);
+  limits.maxUsd = Math.min(limits.maxUsd, credit.balanceUsd);
+  let ticket: string;
+  try { ticket = await reserve(input.user.id, chosen.price.source === "mock" ? 0 : limits.maxUsd); }
+  catch (error) {
+    if (error instanceof SpendDenied) return { status: error.code === "spend_cap" ? 503 : 429, code: error.code, error: error.code === "spend_cap" ? `${error.message}\n\n그동안은 내 AI(커넥터·연결 앱)로 이어 갈 수 있어요. 잔액은 줄지 않아요.` : error.message };
+    throw error;
+  }
+
+  const job = openServerJob({ userId: input.user.id, projectId: input.project?.id ?? null, channel: input.channel, text: input.text });
+  const context = { user: input.user, dashboardUrl: input.dashboardUrl };
+  const run = withVault(input.vault, async () => {
+    let result: TurnResult | null = null;
+    try {
+      pushJobEvent(job.id, input.user.id, { type: "status", text: "달그락이 생각하고 있어요" });
+      const project = input.project ? await getProject(input.project.id) : null;
+      result = await runToolLoop({
+        model: chosen.model, price: chosen.price, context, limits,
+        system: await systemBlocks(context, situation), tools: toolList(),
+        history: historyOf(project, input.channel, input.text), user: userContent(input.text, input.images),
+        onDelta: (text) => pushJobEvent(job.id, input.user.id, { type: "delta", text }),
+        onStatus: (text) => pushJobEvent(job.id, input.user.id, { type: "status", text })
+      });
+    } catch (error) {
+      result = { text: "", stopped: null, toolCalls: [], use: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, usd: 0, rounds: 0, error };
+    }
+    const done = result;
+    // 실제 비용을 뺀다. 실패한 턴도 그때까지 쓴 만큼은 나갔다.
+    let balanceUsd = credit.balanceUsd;
+    try {
+      if (done.usd > 0) {
+        const what = `웹 안의 AI · ${ROOM_LABEL[input.channel] ?? "대화"} · 도구 ${done.toolCalls.length}번${situation.firstDesign ? " · 첫 설계" : ""}${done.stopped ? " · 상한에서 멈춤" : ""}${done.error ? " · 중간에 실패" : ""}`;
+        const line = await chargeTurn(input.user.id, done.usd, what, done.use);
+        balanceUsd = line?.balanceUsd ?? balanceUsd;
+      }
+    } finally {
+      await settle(ticket, done.usd).catch(() => {});
+    }
+    if (done.error) {
+      const message = done.error instanceof Error ? done.error.message : String(done.error);
+      console.error("web ai turn failed", message.slice(0, 200));
+      void recordAlert("model_error", message).catch(() => {});
+    }
+    const note = done.stopped ? `${STOP_TEXT[done.stopped]}${done.stopped === "refusal" ? "" : `\n\n여기까지 했어요 (도구 ${done.toolCalls.length}번 · ${krwText(done.usd)}). 이어서 할까요? “이어서 해 주세요”라고 보내 주시면 이어 갈게요.`}` : "";
+    const text = [done.text.trim(), note].filter(Boolean).join("\n\n");
+    if (text && job.projectId && !done.error) {
+      await mutateProject(job.projectId, (p) => {
+        if (p.ownerId !== input.user.id) return;
+        const agent: AgentId = input.channel === "main" || input.channel === "chief" ? "chief" : input.channel as AgentId;
+        p.messages.push({ id: randomUUID(), role: "assistant", agent, channel: input.channel as ChatChannel, text, createdAt: new Date().toISOString() });
+      }).catch((error) => console.error("web ai reply not saved", error instanceof Error ? error.message : "unknown"));
+    }
+    pushJobEvent(job.id, input.user.id, { type: "usage", usd: done.usd, balanceUsd, stopped: done.stopped });
+    if (done.error && !done.text.trim()) pushJobEvent(job.id, input.user.id, { type: "error", code: "web_ai_failed", message: "답을 만들다가 멈췄어요. 잠시 후 다시 보내 주세요." });
+    else pushJobEvent(job.id, input.user.id, { type: "done", text });
+  });
+  const tracked = run.finally(() => running.delete(job.id));
+  running.set(job.id, tracked);
+  background(() => tracked);
+  return { job };
+}
