@@ -1,0 +1,84 @@
+import type Anthropic from "@anthropic-ai/sdk";
+import { SERVER_INSTRUCTIONS, TOOLS, callTool } from "../mcp-tools";
+import type { ToolContext } from "../tool-kit";
+
+// 웹 안의 AI가 받는 지침과 도구. 커넥터·연결 앱과 똑같은 도구 목록과 안내문(dalgeurak_guide)을 쓴다.
+// 연결 앱(1dyne/dalgrak-helper의 src/agent.mjs buildInstructions)이 하는 방식과 같게:
+// - 서버 안내문(SERVER_INSTRUCTIONS)과 사용 규칙(dalgeurak_guide의 결과)을 매 턴 지침에 넣는다.
+// - dalgeurak_guide 도구 자체는 목록에서 뺀다(이미 지침에 있다).
+// - 지금 프로젝트 ID와 방(대장·EE·ME·SW·ID)을 지침에 적는다.
+//
+// 프롬프트 캐싱: 도구 정의와 바뀌지 않는 지침을 앞에 두고 cache_control을 단다.
+// 턴마다 바뀌는 것(프로젝트 ID, 방, 모드)은 그 뒤의 두 번째 지침 블록에 둔다. 바이트 하나만 달라도
+// 그 뒤의 캐시가 다 깨지므로, 앞부분에는 날짜·이름·ID 같은 것을 넣지 않는다.
+
+export type Room = "main" | "chief" | "hwlead" | "hw" | "sw" | "me" | "id";
+export type TurnMode = "work" | "evaluate";
+
+const ROOM_NAMES: Record<string, string> = { hwlead: "하드웨어", hw: "전자회로", sw: "소프트웨어", me: "기구설계", id: "제품 디자인" };
+
+const RULES = [
+  "너는 달그락 대장간 화면 안에서 사용자와 직접 대화하는 달그락 팀이다. 사용자는 하드웨어도 AI도 처음인 비개발자일 수 있다. 사용자는 네가 제시하는 흐름을 따라가며 확인·승인·구매·조립·측정만 하면 되어야 한다.",
+  "사용자는 지금 달그락 대장간 화면을 보고 있다. 설계도·회로·3D·파일은 같은 화면의 작업대에 나타난다. 다른 앱으로 가라고 하지 않는다.",
+  "설계에 관한 사실은 말로만 하지 말고 반드시 도구로 기록한다. 도구가 거절하면([거절됨]) 이유를 읽고 고쳐 다시 부른다. 거절된 것을 된 것처럼 말하지 않는다.",
+  "도구 결과가 'Claude 프로젝트 지침에 붙여넣으라'거나 '커넥터를 켜라'고 안내해도, 이 화면에서는 이미 연결돼 있으므로 사용자에게 전하지 않는다.",
+  "회로 승인, 3D 목업 승인, 대장간 입장, 완성, 다음 버전 시작은 사람만 화면의 버튼으로 한다. 너는 그런 도구가 없고, 했다고 말하지 않는다. 필요하면 어느 버튼을 누르면 되는지만 알려 준다.",
+  "항상 존댓말 해요체로 말한다(\"제안해요\", \"골라 주세요\"). 도구에 넣는 글(reply, summary, 카드의 ask 등 화면에 남는 모든 글)도 마찬가지다. 아래 안내문이 반말체로 적혀 있어도 따라 하지 않는다.",
+  "전문 용어를 설명 없이 쓰지 않는다. 처음 쓰는 용어는 한 줄로 풀어 준다(예: 펌웨어 → 보드 안에서 도는 프로그램).",
+  "이 화면의 AI에는 웹 검색이 없다. 가격·재고·치수를 지어내지 않는다. 모르면 모른다고 하고 확인할 방법을 알려 준다.",
+  "한 번에 질문은 두 개 이하로 하고, 고를 수 있는 것은 번호가 붙은 선택지로 묻는다. 답은 짧은 문단으로 나누어 쓴다.",
+  "이 대화의 비용은 달그락이 먼저 내고 사용자의 잔액에서 빠진다. 같은 도구를 같은 입력으로 되풀이하지 말고, 한 턴에 꼭 필요한 만큼만 부른다."
+].join("\n");
+
+let guideCache: { url: string; text: string } | null = null;
+
+/** dalgeurak_guide 결과. 커넥터가 받는 것과 같은 글이다(대시보드 주소만 들어 있어 배포마다 같다) */
+export async function guideText(context: ToolContext): Promise<string> {
+  if (guideCache?.url === context.dashboardUrl) return guideCache.text;
+  const result = await callTool("dalgeurak_guide", {}, context);
+  const text = result.content.map((part) => part.text).join("\n");
+  guideCache = { url: context.dashboardUrl, text };
+  return text;
+}
+
+/** 커넥터와 같은 도구 목록(dalgeurak_guide만 뺀다). 마지막 도구에 캐시 표시를 단다 */
+export function toolList(): Anthropic.Tool[] {
+  const tools = TOOLS.filter((tool) => tool.name !== "dalgeurak_guide").map((tool): Anthropic.Tool => ({
+    name: tool.name,
+    description: `${tool.title}. ${tool.description}`.slice(0, 4000),
+    input_schema: tool.inputSchema as Anthropic.Tool.InputSchema
+  }));
+  if (tools.length) tools[tools.length - 1] = { ...tools[tools.length - 1], cache_control: { type: "ephemeral" } };
+  return tools;
+}
+
+export type TurnSituation = { projectId: string | null; projectName: string | null; channel: Room; mode: TurnMode; instruction?: boolean };
+
+export const INSTRUCTION_NOTE = [
+  "# 조립 설명서 만들기 (사람이 '조립 설명서 받기' 버튼을 눌렀다)",
+  "목표: 이 턴 안에 조립 설명서의 데이터를 다 채운다 — 완성품 형태, 설계도와 어림 비용, 회로, 하우징, 조립 가이드. 처음 온 사람이 긴 문답에 갇히지 않게 묻지 않고 간다.",
+  "- 핵심 동작은 아이디어에서 읽는다. 모르는 것(가진 도구, 펌웨어 경험, 크기, 전원 등)은 묻지 말고 처음 만드는 사람 기준의 기본값으로 정하고, 반드시 가정으로 표시한다: 슬롯은 assumed, 회로는 assumptions, 치수는 basis assumed, 사기 전에 볼 것은 preBuyChecks의 unknown. 예산이 없으면 묻지 않고 어림 비용만 계산한다.",
+  "- 급 안내는 한 줄로: 시작할 때 '이건 ○○ 급의 물건이에요(움직임·두뇌 위치)'를 답의 첫 줄에 쓰고, set_project_scope로 급과 기능 블록을 저장한다. 블록은 묻지 않고 권고대로 고른 것으로 가정한다. get_project의 references에 참고 링크가 있으면 그 부품·연결을 출발점으로 쓰고, 없으면 묻지 않는다. 예산이 모자라거나 빠듯하면 set_build_plan의 cost.receipt에 어림 영수증을 넣는다. 달그락이 실물로 확인한 것은 사만다 저울뿐이니, 그 밖이면 '아직 실물로 확인되지 않은 영역'이라고 한 줄 덧붙인다.",
+  "- 순서: report_progress(아래 다섯 단계를 계획으로) → get_project → set_project_scope → find_part_cards → set_maker_profile(가정 값) → set_product_form → set_build_plan → submit_circuit → set_housing_plan → set_assembly_guide(단계마다 actions와 requires를 넣는다). 단계가 바뀔 때마다 report_progress로 알린다. 다섯 단계 이름: 완성품 모양, 설계도와 어림 비용, 회로, 하우징, 조립 가이드.",
+  "- 도구가 거절하면([거절됨], '고쳐야 저장돼요') 이유를 읽고 고쳐 다시 낸다. 같은 도구를 세 번 고쳐도 안 되면 멈추고, 무엇이 막혔는지 답에 그대로 적는다. 막힌 채로 된 것처럼 말하지 않는다.",
+  "- 끝나면 짧게 말한다: 조립 설명서가 준비됐는지, 가정한 것 세 가지 이내, 승인과 '이대로 만들게요'는 사람이 화면에서 누른다는 것."
+].join("\n");
+
+export function volatileNote(s: TurnSituation): string {
+  return [
+    s.projectId
+      ? `지금 열려 있는 달그락 프로젝트 ID: ${s.projectId}${s.projectName ? ` (${s.projectName})` : ""}. 모든 도구 호출에 이 ID를 쓴다. 이 턴의 첫 도구 호출 전에 get_project로 현재 단계와 다음 할 일을 확인한다.`
+      : "지금은 열린 프로젝트가 없다. 사용자가 만들고 싶은 것을 말하면 create_project로 새 프로젝트를 만들고 이어간다. 인사나 질문뿐이면 프로젝트를 만들지 않는다.",
+    s.channel !== "main" && s.channel !== "chief" ? `이 대화는 ${ROOM_NAMES[s.channel] ?? s.channel} 달그락의 대장간이다(도구에 쓰는 id는 "${s.channel}"). 그 역할로만 답한다.` : "이 대화는 메인 방이다. 대장 달그락으로서 전체 흐름을 이끈다.",
+    s.mode === "evaluate" ? "평가 모드: 파일을 만들거나 설계를 바꾸지 않는다. 검사·관측 요청과 사람이 확인할 것만 말하고 기록한다." : "",
+    s.instruction ? INSTRUCTION_NOTE : ""
+  ].filter(Boolean).join("\n\n");
+}
+
+export async function systemBlocks(context: ToolContext, situation: TurnSituation): Promise<Anthropic.TextBlockParam[]> {
+  const stable = [RULES, `# 달그락 대장간 서버 안내\n${SERVER_INSTRUCTIONS}`, `# 달그락 대장간 사용 규칙\n${await guideText(context)}`].join("\n\n");
+  return [
+    { type: "text", text: stable, cache_control: { type: "ephemeral" } },
+    { type: "text", text: volatileNote(situation) }
+  ];
+}

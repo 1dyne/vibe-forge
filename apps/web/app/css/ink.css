@@ -31,6 +31,8 @@ button:active:not(:disabled):not(.find *){transform:translate(2px,2px);box-shado
 .send{background:var(--ink);color:#fff;border-color:var(--ink);border-radius:12px}.send:disabled{background:#b9b3a7;border-color:#b9b3a7}
 .finish-routes button,.print-files ul a{background:var(--c-chief);color:var(--ink);border:2px solid var(--ink)}
 .icon-button,.folder-toggle,.folder-delete,.folder-rename-button,.nav-toggle,.nav-close,.link-button,.projects-toggle,.project-tree button,.rooms button,.status-list button,.photo-chip button,.copy-button,.gear-menu button{box-shadow:none}
+/* 작업대 패널 위 "← 작업대": 모든 버튼에 붙는 2px 테두리 때문에 padding 0이면 글자가 테두리에 걸렸다 */
+button.back-to-status{padding:4px 11px;line-height:1.4;margin-bottom:6px;border-radius:10px;box-shadow:none;font-weight:600}
 .project-tree button,.rooms button,.projects-toggle,.status-list button,.link-button,.folder-toggle,.folder-delete,.folder-rename-button{border-color:transparent;background:transparent}
 .project-tree button:hover:not(:disabled),.rooms button:hover:not(:disabled),.status-list button:hover:not(:disabled){background:var(--soft)}
 .rooms button.selected,.project-tree .selected{background:#fff;border:2px solid var(--ink);box-shadow:var(--pop-s)}

@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { timingSafeEqualText } from "./session";
 import { importOnce, readRows, snapshotOf, usingPostgres, writeRows, type Row } from "./row-store";
+import { grantStartCredit, type AiCredit } from "./web-ai/credit-core";
 
 // People the operator invites. Each gets one secret token that works both as
 // their Claude connector URL and as their dashboard sign-in link. Only the
@@ -40,6 +41,11 @@ export type ForgeUser = {
   // 하루 한도(없으면 모두에게 같은 무료 한도).
   usage?: { day: string; usd: number; turns: number; totalUsd: number };
   dailyCreditUsd?: number;
+  // 쓰는 길: "web"이면 웹 안의 AI(달그락이 AI 비용을 내고 잔액에서 뺀다), "own"이면 내 AI(커넥터·연결 앱).
+  // 연결 앱이 켜져 있으면 이 값과 상관없이 연결 앱이 답한다(lib/web-ai/path.ts).
+  aiPath?: "web" | "own";
+  // 웹 안의 AI 잔액과 쓴 줄(lib/web-ai/credit.ts). 가입할 때 시작 한도를 한 번 넣는다.
+  credit?: AiCredit;
   createdAt: string;
   revokedAt: string | null;
   // How the account was made and what the person agreed to (self sign-up).
@@ -191,9 +197,10 @@ export function createAccount(input: { id?: string; name: string; email: string;
     const user: ForgeUser = {
       id: input.id ?? randomUUID(), name: input.name, auth: input.auth, email, emailVerifiedAt: input.emailVerified ? now : null,
       ...(input.googleSub ? { googleSub: input.googleSub } : {}), ...(input.passwordHash ? { passwordHash: input.passwordHash } : {}),
-      keys: input.keys, webAi: false, createdAt: now, revokedAt: null, source: "signup", consent: input.consent,
+      keys: input.keys, webAi: true, aiPath: "web", createdAt: now, revokedAt: null, source: "signup", consent: input.consent,
       ...(input.googleConsent ? { googleConsent: input.googleConsent } : {})
     };
+    grantStartCredit(user);
     database.users.push(user);
     await writeUsers(database);
     return toPublic(user);

@@ -610,16 +610,19 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
       {holdUi && <HoldRing x={holdUi.x} y={holdUi.y} start={holdUi.start} onLive={onHoldLive} />}
 
       {intro && ready && (
-        <div className="bench-sheet intro" role="dialog" aria-label="시작 전 안내">
+        // 클래스 이름을 "intro"로 두면 소개 페이지의 전역 .intro(min-height:100dvh 등)가 붙어, 휴대폰에서 이 안내가 화면 전체를 덮고
+        // 제목이 위로 잘렸다(돌아갈 단추도 안 보이는 막다른 길). 그래서 bench-intro로 이름을 바꾸고, 빈 칸은 숨기고, 돌아가기를 둔다.
+        <div className="bench-sheet bench-intro" role="dialog" aria-label="시작 전 안내">
           <h2>{kit.title}</h2>
           <p className="sub">{kit.subtitle}</p>
-          <h3>배우는 것</h3>
-          <ul>{kit.learn.map((l) => <li key={l}>{l}</li>)}</ul>
-          <h3>준비물</h3>
-          <p className="tools">{kit.tools.join(" · ")}</p>
-          <h3>안전</h3>
-          <ul className="safety">{kit.safety.map((l) => <li key={l}>{l}</li>)}</ul>
+          {kit.learn.length > 0 && <><h3>배우는 것</h3>
+          <ul>{kit.learn.map((l) => <li key={l}>{l}</li>)}</ul></>}
+          {kit.tools.length > 0 && <><h3>준비물</h3>
+          <p className="tools">{kit.tools.join(" · ")}</p></>}
+          {kit.safety.length > 0 && <><h3>안전</h3>
+          <ul className="safety">{kit.safety.map((l) => <li key={l}>{l}</li>)}</ul></>}
           <button type="button" className="btn-main wide" onClick={begin}>책상에 앉기</button>
+          {onClose ? <button type="button" className="bench-intro-back" onClick={leave}>← 작업대로 돌아가기</button> : <a className="bench-intro-back" href={backHref}>← 돌아가기</a>}
         </div>
       )}
 

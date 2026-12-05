@@ -1,5 +1,6 @@
 import { isOperator } from "../../../lib/find/admin-auth";
-import { allWaitlist, eventCounts, recentEvents, storageKind } from "../../../lib/find/store";
+import { allWaitlist, entryFunnel, eventCounts, recentEvents, storageKind } from "../../../lib/find/store";
+import { ENTRIES, ENTRY_LABEL, type EntryFunnel } from "../../../lib/find/entry-funnel";
 import { notFound } from "next/navigation";
 import { ClearEvents, DeleteEntry } from "./admin-actions";
 import { MailRow, NoticeForm, PlanAdmin, ReportRow, SyncButton } from "./village-admin";
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
 // 도깨비불 찾기 운영 화면 (로그인한 사람만). HANDOFF §8 핵심 지표 + 대기열.
 export default async function FindAdmin() {
   if (!(await isOperator())) notFound();
-  const [counts, waitlist, mails, notices, plans, reports, fps] = await Promise.all([eventCounts(), allWaitlist(), listMail(), latestNotices(10), listPlans(null), listReports(), recentEvents("world_fps", 40)]);
+  const [counts, waitlist, mails, notices, plans, reports, fps, funnel] = await Promise.all([eventCounts(), allWaitlist(), listMail(), latestNotices(10), listPlans(null), listReports(), recentEvents("world_fps", 40), entryFunnel()]);
   const n = (k: string) => counts[k] ?? 0;
   const referred = waitlist.filter((w) => w.referredBy).length;
   const rate = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "-");
@@ -37,6 +38,7 @@ export default async function FindAdmin() {
           </div>
         ))}
       </section>
+      <EntryFunnelView funnel={funnel} />
       <h2 style={{ fontSize: 16 }}>대기 명단 ({waitlist.length})</h2>
       <div style={{ overflowX: "auto" }}>
         <table style={{ borderCollapse: "collapse", width: "100%", background: "white" }}>
@@ -82,4 +84,31 @@ export default async function FindAdmin() {
       <p className="muted">{Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(" · ") || "아직 없음"}</p>
     </main>
   );
+}
+
+const cell = { padding: "6px 8px", borderBottom: "1px solid var(--line)" } as const;
+// 세션이 주소를 넘을 때 새로 생겨서 뒤 단계가 방문보다 많을 수 있다. 그때는 비율을 보이지 않는다(오해를 부른다).
+const pct = (a: number, b: number) => (b && a <= b ? `${Math.round((a / b) * 100)}%` : "-");
+
+/** 두 입구 비교: 방문 → 온보딩 끝 → 가입 화면 → 가입 → 첫 프로젝트. 칸마다 그 단계까지 온 세션 수와, 방문 대비 비율 */
+function EntryFunnelView({ funnel }: { funnel: EntryFunnel }) {
+  const first = funnel.steps[0].byEntry;
+  return <section id="entries" style={{ margin: "8px 0 28px" }}>
+    <h2 style={{ fontSize: 16 }}>입구별 흐름</h2>
+    <p className="muted" style={{ fontSize: 12 }}>익명 세션 수예요(이메일·아이디어는 쓰지 않아요). 세션은 탭마다, 그리고 온보딩 주소에서 대장간 주소로 넘어갈 때 새로 생겨서 한 사람을 끝까지 잇는 숫자는 아니에요. 단계마다 그 입구에서 몇 번의 방문이 거기까지 왔는지를 봐요. 가입은 가입 화면의 구글 버튼을 누른 브라우저가 가입 뒤 처음 들어올 때, 첫 프로젝트는 온보딩 아이디어가 프로젝트로 만들어질 때 세요.</p>
+    <div style={{ overflowX: "auto" }}><table style={{ borderCollapse: "collapse", width: "100%", background: "white" }}>
+      <thead><tr><th style={{ ...cell, textAlign: "left" }}>단계</th>{ENTRIES.map((e) => <th key={e} style={{ ...cell, textAlign: "right" }}>{ENTRY_LABEL[e]}</th>)}<th style={{ ...cell, textAlign: "right" }}>입구 모름</th></tr></thead>
+      <tbody>{funnel.steps.map((s) => <tr key={s.name}>
+        <td style={cell}><b>{s.label}</b><div className="muted" style={{ fontSize: 10 }}>{s.hint}</div></td>
+        {ENTRIES.map((e) => <td key={e} style={{ ...cell, textAlign: "right" }}><b>{s.byEntry[e]}</b> <span className="muted">(방문 대비 {pct(s.byEntry[e], first[e])})</span></td>)}
+        <td style={{ ...cell, textAlign: "right" }}>{s.byEntry.unknown}</td>
+      </tr>)}</tbody>
+    </table></div>
+    <h3 style={{ fontSize: 14, marginTop: 16 }}>앱 속 브라우저(카카오톡 등)에서 막힌 수</h3>
+    <p className="muted" style={{ fontSize: 12 }}>구글은 앱 속 브라우저의 가입을 막아요. 다른 가입 방식을 열지 정할 때 보는 숫자예요.</p>
+    <table style={{ borderCollapse: "collapse", width: "100%", background: "white" }}><tbody>
+      {funnel.inApp.map((s) => <tr key={s.name}><td style={cell}>{s.label}</td>{ENTRIES.map((e) => <td key={e} style={{ ...cell, textAlign: "right" }}>{ENTRY_LABEL[e].split(" ")[0]} <b>{s.byEntry[e]}</b></td>)}<td style={{ ...cell, textAlign: "right" }}>모름 {s.byEntry.unknown}</td></tr>)}
+    </tbody></table>
+    {funnel.inAppApps.length > 0 && <p className="muted" style={{ fontSize: 12 }}>앱별: {funnel.inAppApps.map((a) => `${a.app} ${a.sessions}`).join(" · ")}</p>}
+  </section>;
 }

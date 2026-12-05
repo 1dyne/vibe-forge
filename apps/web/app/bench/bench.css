@@ -287,3 +287,6 @@ body:has(.bench){background:#e9e5dd;overflow:hidden}
 .hold-ring span{text-align:center;border-radius:12px}
 .hold-ring span b{font-size:12px;color:#ffd7a8}
 .step-box .num-notes .src{color:#5d6170}.step-box .num-notes a{color:#1d6e60}
+
+/* 시작 전 안내의 돌아가기(휴대폰에서 막다른 길이 되지 않게) */
+.bench-intro-back{display:block;width:100%;margin-top:8px;padding:10px;border:0;background:none;color:var(--muted);font-size:13.5px;text-align:center;text-decoration:underline}

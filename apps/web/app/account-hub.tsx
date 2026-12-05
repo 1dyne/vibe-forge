@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import AiPathPanel from "./ai-path-panel";
 import type { LocalProject, MakerProfile } from "../lib/project-types";
 import { CHECKLIST, extraQuestionsFor, type ExtraAnswers } from "../lib/checklist";
 import { CODING_EXPERIENCE, DEV_INSTALL_OPTIONS, DEV_TOOLS, emptyDevProfile, projectInstructions } from "../lib/dev-handoff";
@@ -48,6 +49,7 @@ function AiTab({ project }: { project: LocalProject | null }) {
   }, []);
   const command = HELPER_COMMAND;
   return <>
+    <AiPathPanel />
     <h3 className="connect-subtitle">이 화면에서 바로 대화하기 · 내 ChatGPT 요금제</h3>
     <p className={`helper-state ${helper?.online ? "on" : ""}`}>{helper == null ? "확인하는 중…" : helper.online ? `달그락 연결 앱이 켜져 있어요${helper.account ? ` · ${helper.account}` : ""}${helper.model ? ` · ${helper.model}` : ""}` : "달그락 연결 앱이 꺼져 있어요"}</p>
     <p>내 컴퓨터에서 달그락 연결 앱을 켜 두면, 이 화면에서(휴대폰에서도) 바로 대화할 수 있어요. AI 사용량은 내 ChatGPT 요금제에서 나가고, 로그인 정보는 내 컴퓨터에만 남아요.</p>

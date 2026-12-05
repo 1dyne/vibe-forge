@@ -21,8 +21,10 @@ import { ownedHits } from "../lib/owned-parts";
 import { SOURCING_LABEL, sourcingLines, sourcingSummary } from "../lib/sourcing";
 import QaView from "./qa-view";
 import AssemblyCheck from "./assembly-check";
+import { ScopeView } from "./scope-view";
 
-export default function WorkbenchPanel({ project, items, selected, busy, onSelect, onClose, onAction, ownerName, newMarks = [], shortNames = false, connectorOnly = false, onProject }: {
+export default function WorkbenchPanel({ project, items, selected, busy, onSelect, onClose, onAction, ownerName, newMarks = [], shortNames = false, connectorOnly = false, onProject, onHide }: {
+  /** 휴대폰: 파일을 보다가 바로 대화(승인 단추가 있는 곳)로 돌아간다 */ onHide?: () => void;
   project: LocalProject; items: WorkbenchItem[]; selected: string; busy: boolean; connectorOnly?: boolean; ownerName: string; newMarks?: string[]; shortNames?: boolean;
   /** 사람이 직접 한 일(QA·문제·완성)로 바뀐 프로젝트를 화면에 반영한다 */ onProject?: (project: LocalProject) => void;
   onSelect: (id: string) => void; onClose: () => void; onAction: (input: Record<string, unknown>) => void;
@@ -34,11 +36,11 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
   if (!item) return null;
   const source = sourceItem === item.id;
   const workflow = workflowFor(project);
-  const hasPreview = ["mockup", "finish", "product", "assembly", "housing", "power", "tests", "qa", "safety", "contract", "circuit", "cad", "bom", "tasks", "record"].includes(item.kind) || item.mimeType.startsWith("text/html");
+  const hasPreview = ["scope", "mockup", "finish", "product", "assembly", "housing", "power", "tests", "qa", "safety", "contract", "circuit", "cad", "bom", "tasks", "record"].includes(item.kind) || item.mimeType.startsWith("text/html");
   const downloadUrl = workbenchDownloadUrl(project.id, item.id);
   function select(id: string) { setSourceItem(null); onSelect(id); }
   return <aside className="artifact-panel" id="workbench-panel" data-tour="workbench" aria-label="작업대">
-    <header className="artifact-header"><div><button className="back-to-status" onClick={onClose}>← 작업대</button><h2 className="viewer-title">{item.label}</h2></div><div className="workbench-header-actions"><span className="revision">r{project.designRevision}</span></div></header>
+    <header className="artifact-header"><div><button className="back-to-status" onClick={onClose}>← 작업대</button><h2 className="viewer-title">{item.label}</h2></div><div className="workbench-header-actions">{onHide && <button className="to-chat" onClick={onHide}>대화로</button>}<span className="revision">r{project.designRevision}</span></div></header>
     {/* 파일이 하나뿐이면 탭 줄은 파일명을 한 번 더 보여줄 뿐이라, 아래 도구줄에만 이름을 둔다. */}
     {items.length > 1 && <div ref={tabs} className="artifact-tabs" role="tablist" aria-label="작업물 파일" onKeyDown={e => {
       const index = items.findIndex(i => i.id === item.id);
@@ -62,6 +64,7 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
         {item.kind === "mockup" && project.preciseMockup && <><div className="artifact-title"><span className="pill">정밀 목업</span><h3>{project.preciseMockup.title}</h3></div><p className="pm-summary">{project.preciseMockup.summary}</p><PreciseMockup spec={project.preciseMockup} /><PrintFiles project={project} /><DesignChecksView project={project} which={["print"]} /></>}
         {item.kind === "finish" && project.designFinish && <FinishView project={project} onAction={onAction} busy={busy} />}
         {item.kind === "product" && project.productForm && <><div className="artifact-title"><span className="pill">완성품 미리보기</span><h3>{project.name}</h3></div><MockupView blueprint={project.build?.blueprint ?? { title: project.name, board: "", supplyVoltage: 5, components: [], nets: [], enclosure: { widthMm: 40, depthMm: 40, heightMm: 40, wallMm: 2 }, firmware: { platform: "arduino", behavior: "", pinAssignments: [], loopSteps: [] }, assumptions: [], humanChecks: [] }} form={project.productForm} /></>}
+        {item.kind === "scope" && <ScopeView project={project} onAction={onAction} busy={busy} connectorOnly={connectorOnly} />}
         {item.kind === "contract" && project.dataContract && <ContractView project={project} onAction={onAction} busy={busy} />}
         {item.kind === "power" && project.power && <PowerView project={project} />}
         {item.kind === "tests" && project.testPlan && <TestView project={project} onAction={onAction} busy={busy} />}
@@ -70,7 +73,7 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
         {item.kind === "qa" && onProject && <QaView project={project} onProject={onProject} connectorOnly={connectorOnly} />}
         {item.kind === "assembly" && project.assembly && <AssemblyCheck project={project} />}
         {item.kind === "assembly" && project.assembly && <AssemblyView project={project} busy={busy} onAction={onAction} connectorOnly={connectorOnly} />}
-        {item.kind === "cad" && project.build && <><div className="artifact-title"><span className="pill">치수 기반 3D</span><h3>{item.filename}</h3></div><MockupView blueprint={project.build.blueprint} /></>}
+        {item.kind === "cad" && project.build && <><div className="artifact-title"><span className="pill">치수 기반 3D</span><h3>{project.name}</h3></div><MockupView blueprint={project.build.blueprint} /></>}
         {item.kind === "bom" && project.build && <BomView project={project} workflow={workflow} busy={busy} onAction={onAction} />}
         {item.kind === "tasks" && <TaskView project={project} onAction={onAction} busy={busy} ownerName={ownerName} newMarks={newMarks} shortNames={shortNames} />}
         {item.kind === "record" && <><h3>팀 공통 기록</h3>{workflow.sharedUpdates.map(u => <article className="shared-record" key={u.id}><span className="pill">{agentName(u.agent,shortNames)}</span><p>{u.text}</p><small>{new Date(u.createdAt).toLocaleString("ko-KR")}</small></article>)}<HistoryList project={project} onAction={onAction} busy={busy} /></>}

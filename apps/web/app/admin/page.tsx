@@ -1,10 +1,12 @@
 "use client";
 import { FormEvent, useEffect, useState } from "react";
 
-type User = { id: string; name: string; webAi: boolean; createdAt: string; revokedAt: string | null; source?: "operator" | "signup"; auth?: "password" | "google" | "link"; email?: string; emailVerifiedAt?: string | null; lock?: "password" | "server" | "link" };
+type User = { id: string; name: string; webAi: boolean; aiPath?: "web" | "own"; credit?: { balanceUsd: number; spentUsd: number }; createdAt: string; revokedAt: string | null; source?: "operator" | "signup"; auth?: "password" | "google" | "link"; email?: string; emailVerifiedAt?: string | null; lock?: "password" | "server" | "link" };
 type Invite = { id: string; label: string; maxUses: number; used: number; expiresAt: string | null; createdAt: string; disabledAt: string | null };
 type InviteState = { mode: "closed" | "invite" | "open"; joinUrl: string; invites: Invite[] };
 type Issued = { name: string; connectorUrl: string; dashboardUrl: string };
+type Spend = { today: number; month: number; turnsToday: number; reserved: number; activeTurns: number; caps: { dayUsd: number; monthUsd: number; turnsPer10Min: number }; alerts: Array<{ at: string; kind: string; detail: string }>; model: string | null; live: boolean };
+const KIND: Record<string, string> = { day_cap: "하루 상한", month_cap: "한 달 상한", price_unknown: "모델·값 설정 없음", model_error: "모델 호출 실패" };
 
 function CopyRow({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
@@ -25,7 +27,16 @@ export default function AdminPage() {
   const [inviteDays, setInviteDays] = useState(14);
   const [issuedCode, setIssuedCode] = useState<{ label: string; code: string } | null>(null);
   const loadInvites = () => fetch("/api/admin/invites", { cache: "no-store" }).then(async (r) => { const b = await r.json(); if (r.ok) setInviteState(b); }).catch(() => {});
-  useEffect(() => { void load(); void loadInvites(); }, []);
+  // 웹 안의 AI: 전체 지출과 상한, 참여자 잔액 더하기(결제 연동 전의 충전 자리)
+  const [spend, setSpend] = useState<Spend | null>(null);
+  const [topup, setTopup] = useState<Record<string, string>>({});
+  const loadSpend = () => fetch("/api/admin/web-ai", { cache: "no-store" }).then(async (r) => { if (r.ok) setSpend(await r.json()); }).catch(() => {});
+  async function addCredit(user: User) {
+    const usd = Number(topup[user.id]); if (!Number.isFinite(usd) || usd === 0) { setError("더할 금액(달러)을 넣어 주세요. 빼려면 음수로 넣어요."); return; }
+    setError(""); const r = await fetch(`/api/admin/users/${user.id}/credit`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ usd, note: "운영자가 더함" }) }); const b = await r.json();
+    if (!r.ok) setError(b.error); else { setTopup((t) => ({ ...t, [user.id]: "" })); await load(); }
+  }
+  useEffect(() => { void load(); void loadInvites(); void loadSpend(); }, []);
   async function createCode(e: FormEvent) {
     e.preventDefault(); if (!inviteLabel.trim() || busy) return; setBusy(true); setError("");
     try {
@@ -59,8 +70,16 @@ export default function AdminPage() {
     if (!r.ok) setError(b.error); else await load();
   }
   return <main className="admin-shell">
-    <header><h1>참여자 관리</h1><a href="/">← 대장간으로</a></header>
+    <header><h1>참여자 관리</h1><a href="/admin/find#entries">입구별 가입 흐름 →</a> <a href="/">← 대장간으로</a></header>
     {error && <div role="alert" className="error-banner">{error}</div>}
+    <section className="admin-card">
+      <h2>웹 안의 AI 지출</h2>
+      {spend ? <>
+        <div className="admin-spend"><div><small>오늘</small><b>${spend.today.toFixed(2)}</b><small>상한 ${spend.caps.dayUsd} · {spend.turnsToday}턴</small></div><div><small>이번 달</small><b>${spend.month.toFixed(2)}</b><small>상한 ${spend.caps.monthUsd}</small></div><div><small>진행 중</small><b>{spend.activeTurns}턴</b><small>잡아 둔 금액 ${spend.reserved.toFixed(2)}</small></div><div><small>모델</small><b style={{ fontSize: 13 }}>{spend.live ? spend.model ?? "설정 없음" : "연습 모드(mock)"}</b><small>계정당 10분에 {spend.caps.turnsPer10Min}턴</small></div></div>
+        <p className="muted">상한은 Railway 변수 <code>WEB_AI_SPEND_CAP_DAY_USD</code>, <code>WEB_AI_SPEND_CAP_MONTH_USD</code>로 바꿔요. 상한에 닿으면 새 턴을 막고 아래에 남아요.</p>
+        {spend.alerts.length > 0 ? <table className="user-table"><thead><tr><th>언제</th><th>무엇</th><th>내용</th></tr></thead><tbody>{spend.alerts.map((a, i) => <tr key={i}><td>{new Date(a.at).toLocaleString("ko-KR")}</td><td>{KIND[a.kind] ?? a.kind}</td><td><small>{a.detail}</small></td></tr>)}</tbody></table> : <p className="muted">상한에 닿은 기록이 없어요.</p>}
+      </> : <p className="muted">불러오는 중…</p>}
+    </section>
     <section className="admin-card">
       <h2>참여자 초대</h2>
       <form className="admin-form" onSubmit={create}>
@@ -100,14 +119,15 @@ export default function AdminPage() {
     <section className="admin-card">
       <h2>참여자 {users.filter((u) => !u.revokedAt).length}명</h2>
       <p className="muted">참여자의 프로젝트는 각자의 링크로만 열리게 암호화돼 있어 여기서도, 서버에서도 볼 수 없어요. 링크를 잃어버린 참여자의 기록은 복구할 수 없고, 삭제만 할 수 있어요.</p>
-      <table className="user-table"><thead><tr><th>이름</th><th>웹 AI</th><th>만든 날</th><th></th></tr></thead><tbody>
+      <table className="user-table"><thead><tr><th>이름</th><th>웹 AI</th><th>잔액</th><th>만든 날</th><th></th></tr></thead><tbody>
         {users.map((u) => <tr key={u.id}>
           <td className={u.revokedAt ? "revoked" : ""}>{u.name}<br /><small>{u.email ?? "개인 링크"}{u.auth === "google" ? " · 구글" : u.auth === "password" ? " · 이메일" : ""}{u.email && !u.emailVerifiedAt ? " · 인증 대기" : ""}{u.lock === "server" ? " · 서버 보관 잠금" : u.lock === "password" ? " · 비밀번호 잠금" : ""}</small></td>
-          <td><label><input type="checkbox" checked={u.webAi} disabled={!!u.revokedAt} onChange={(e) => void patch(u.id, { webAi: e.target.checked })} /> 허용</label></td>
+          <td><label><input type="checkbox" checked={u.webAi} disabled={!!u.revokedAt} onChange={(e) => void patch(u.id, { webAi: e.target.checked })} /> 허용</label>{u.webAi && u.aiPath === "own" && <><br /><small>본인이 내 AI 선택</small></>}</td>
+          <td><b>${(u.credit?.balanceUsd ?? 0).toFixed(2)}</b><br /><small>쓴 금액 ${(u.credit?.spentUsd ?? 0).toFixed(2)}</small>{!u.revokedAt && <div className="admin-credit"><input type="number" step="0.5" aria-label={`${u.name} 잔액에 더할 달러`} placeholder="$" value={topup[u.id] ?? ""} onChange={(e) => setTopup((t) => ({ ...t, [u.id]: e.target.value }))} /><button onClick={() => void addCredit(u)}>더하기</button></div>}</td>
           <td>{new Date(u.createdAt).toLocaleDateString("ko-KR")}</td>
           <td>{u.revokedAt ? <small>중지됨</small> : <button onClick={() => { if (confirm(`${u.name}님의 커넥터와 대시보드 링크를 중지할까요? 되돌릴 수 없어요.`)) void patch(u.id, { revoke: true }); }}>링크 중지</button>} <button onClick={() => void erase(u)}>기록 삭제</button></td>
         </tr>)}
-        {!users.length && <tr><td colSpan={4} className="muted">아직 초대한 참여자가 없어요.</td></tr>}
+        {!users.length && <tr><td colSpan={5} className="muted">아직 초대한 참여자가 없어요.</td></tr>}
       </tbody></table>
     </section>
   </main>;

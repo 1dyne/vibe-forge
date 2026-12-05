@@ -1,0 +1,30 @@
+/* 웹 안의 AI: 쓰는 길, 잔액, 첫 설계 카드 */
+button.credit-line{background:none;border:0;padding:0;text-align:left;cursor:pointer;font:inherit;font-size:11px;color:#6f7d75}
+button.credit-line:hover{text-decoration:underline}
+.web-ai-hint{white-space:normal}
+.send-failed-message{white-space:pre-line}
+.ai-path{margin-bottom:18px;padding-bottom:14px;border-bottom:1px solid #e3e8e5}
+.ai-path-now{font-size:13px;padding:8px 12px;border-radius:10px;background:#e4f0ea;color:#2e6b5c;margin:6px 0 10px}
+.ai-path-options{display:grid;gap:8px}
+.ai-path-options label{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid #dfe5e1;border-radius:12px;cursor:pointer;background:#fff}
+.ai-path-options label.on{border-color:#2e6b5c;background:#f4faf6}
+.ai-path-options input{margin-top:3px}
+.ai-path-options span{display:grid;gap:3px}
+.ai-path-options small{color:#6f7d75;font-size:12px;line-height:1.45}
+.ai-balance{margin-top:12px}
+.ai-balance p{margin:4px 0}
+.ai-lines summary{cursor:pointer;font-size:13px;font-weight:600;margin-top:6px}
+.ai-lines table{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px}
+.ai-lines th,.ai-lines td{text-align:left;padding:5px 6px;border-bottom:1px solid #eef1ef;vertical-align:top}
+.ai-lines th{color:#6f7d75;font-weight:600}
+@media (max-width:480px){.ai-lines table{font-size:11px}.ai-lines th:nth-child(4),.ai-lines td:nth-child(4){display:none}}
+.first-design-card{margin:10px auto 8px;max-width:720px;border-color:#2e6b5c}
+.first-design-card button.primary{margin-top:8px}
+.admin-spend{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:8px 0 12px}
+.admin-spend div{background:#f3f3f0;border-radius:10px;padding:10px 12px}
+.admin-spend b{display:block;font-size:18px}
+.admin-credit{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.admin-credit input{width:72px}
+/* 휴대폰에서도 잔액은 작게 보인다(다른 안내 글은 숨겨도) */
+@media(max-width:540px){.composer-tools .composer-hint.web-ai-hint{display:block;font-size:10px;line-height:1.35;flex:1;min-width:0}}
+.first-design-actions{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:8px}.first-design-actions button.primary{margin-top:0}.first-design-actions .link-button{font-size:12.5px;text-decoration:underline;background:none;border:0;padding:6px 2px;color:#3f7a6c}

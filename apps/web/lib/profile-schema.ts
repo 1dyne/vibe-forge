@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+/** 예산 입력 상한: 100억 원. "1억이든 10억이든 방향은 제시하고, 감당할지는 사용자에게 맡긴다"(운영자) */
+export const BUDGET_MAX_KRW = 10_000_000_000;
+
 // 자주 가는 메이커스페이스. 예약 자체는 공간마다 제각각(메이크올·지자체 사이트·전화)이라
 // 여기서 대신 걸어주지 않는다. 대신 어디에 무엇이 있고 어디서 예약하는지를 들고 있다가,
 // 출력 크기를 적어두면 설계가 그 장비로 낼 수 있는 범위 안에 머물게 한다.
@@ -51,10 +54,10 @@ export const PersonProfileSchema = z.object({
 // 프로젝트마다 달라지는 값까지 포함한 전체 프로필.
 export const ProfileSchema = PersonProfileSchema.extend({
   coreBehavior: z.string().max(1800),
-  budgetKRW: z.number().int().min(0).max(100_000_000).nullable().optional(),
+  budgetKRW: z.number().int().min(0).max(BUDGET_MAX_KRW).nullable().optional(),
   budgetOff: z.boolean().optional(),
   purpose: z.enum(["unanswered", "personal", "gift", "sell", "lecture"]).optional(),
-  targetPriceKRW: z.number().int().min(0).max(100_000_000).nullable().optional(),
+  targetPriceKRW: z.number().int().min(0).max(BUDGET_MAX_KRW).nullable().optional(),
   timelineWeeks: z.number().min(0.5).max(104).nullable().optional(),
   projectExtras: z.record(z.string().max(40), z.union([z.string().max(200), z.array(z.string().max(80)).max(20)])).optional()
 }).strict();

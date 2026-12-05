@@ -58,6 +58,162 @@
       }
     },
     {
+      "tool": "set_project_scope",
+      "args": {
+        "projectId": "$PROJECT",
+        "scope": {
+          "motion": "none",
+          "brain": "onboard",
+          "label": "무게 재는 센서 장치",
+          "why": "움직이는 곳이 없고, 무게를 재서 보내는 일은 저울 안의 작은 보드가 해요. 개수 계산과 화면은 휴대폰 앱이 맡아요.",
+          "examples": [
+            "주방 저울",
+            "택배 저울"
+          ],
+          "estimate": {
+            "minKRW": 30000,
+            "maxKRW": 60000,
+            "weeks": "1~2주",
+            "difficulty": 2,
+            "basis": "reference"
+          },
+          "risks": [
+            "로드셀 선이 가늘어 당기면 끊어질 수 있어요"
+          ],
+          "domains": [],
+          "nextTier": {
+            "label": "작게 움직이는 장치",
+            "needs": [
+              "다 세면 칸막이를 여닫는 작은 서보 모터",
+              "모터용 전원 분리"
+            ],
+            "addedKRW": 15000
+          },
+          "verifiedBuild": "sam-scale",
+          "blocks": [
+            {
+              "key": "sense",
+              "need": "올린 부품의 무게를 0.1g 단위로 잰다",
+              "options": [
+                {
+                  "name": "5kg 바형 로드셀 + HX711",
+                  "costKRW": 12000,
+                  "difficulty": 2,
+                  "good": "자료가 많고 싸요",
+                  "tradeoff": "받침대를 단단히 고정해야 흔들리지 않아요"
+                },
+                {
+                  "name": "완제품 저울 분해",
+                  "costKRW": 15000,
+                  "difficulty": 4,
+                  "good": "몸체가 이미 있어요",
+                  "tradeoff": "회로를 알 수 없어 고치기 어려워요"
+                }
+              ],
+              "recommended": 0,
+              "why": "달그락이 실물로 만들어 본 조합이에요"
+            },
+            {
+              "key": "brain",
+              "need": "무게를 읽어 휴대폰으로 보낸다",
+              "options": [
+                {
+                  "name": "M5Stack ATOMS3 Lite (ESP32-S3)",
+                  "costKRW": 20000,
+                  "difficulty": 2,
+                  "good": "블루투스가 들어 있고 작아요",
+                  "tradeoff": "핀이 적어요"
+                },
+                {
+                  "name": "아두이노 UNO + 블루투스 모듈",
+                  "costKRW": 35000,
+                  "difficulty": 3,
+                  "good": "입문 자료가 많아요",
+                  "tradeoff": "크고 모듈을 더 붙여야 해요"
+                }
+              ],
+              "recommended": 0,
+              "why": "블루투스가 내장돼 선이 줄어요"
+            },
+            {
+              "key": "show",
+              "need": "무게와 개수를 보여 준다",
+              "options": [
+                {
+                  "name": "휴대폰 앱(셈)",
+                  "costKRW": 0,
+                  "difficulty": 2,
+                  "good": "화면을 따로 살 필요가 없어요",
+                  "tradeoff": "휴대폰이 있어야 해요"
+                },
+                {
+                  "name": "작은 OLED 화면",
+                  "costKRW": 6000,
+                  "difficulty": 2,
+                  "good": "저울만으로 보여요",
+                  "tradeoff": "선과 코드가 늘어요"
+                }
+              ],
+              "recommended": 0,
+              "why": "사용자가 화면은 휴대폰이 대신하길 원했어요"
+            },
+            {
+              "key": "connect",
+              "need": "휴대폰과 잇는다",
+              "options": [
+                {
+                  "name": "블루투스(BLE)",
+                  "costKRW": 0,
+                  "difficulty": 2,
+                  "good": "공유기가 없어도 돼요",
+                  "tradeoff": "가까이 있어야 해요"
+                }
+              ],
+              "recommended": 0,
+              "why": "보드에 들어 있어요"
+            },
+            {
+              "key": "power",
+              "need": "책상 위에서 계속 켜 둔다",
+              "options": [
+                {
+                  "name": "USB-C 전원",
+                  "costKRW": 0,
+                  "difficulty": 1,
+                  "good": "충전 걱정이 없어요",
+                  "tradeoff": "선이 있어요"
+                }
+              ],
+              "recommended": 0,
+              "why": "리튬 전지를 다루지 않아도 돼요"
+            },
+            {
+              "key": "body",
+              "need": "로드셀과 저울판을 받친다",
+              "options": [
+                {
+                  "name": "3D 프린트 몸통 + 받침대",
+                  "costKRW": 5000,
+                  "difficulty": 3,
+                  "good": "크기를 딱 맞출 수 있어요",
+                  "tradeoff": "프린터나 메이커스페이스가 필요해요"
+                },
+                {
+                  "name": "기성 플라스틱 상자 가공",
+                  "costKRW": 4000,
+                  "difficulty": 2,
+                  "good": "바로 구할 수 있어요",
+                  "tradeoff": "로드셀 고정이 덜 단단해요"
+                }
+              ],
+              "recommended": 0,
+              "why": "로드셀이 흔들리지 않게 받쳐야 해요"
+            }
+          ]
+        }
+      }
+    },
+    {
       "tool": "set_maker_profile",
       "args": {
         "projectId": "$PROJECT",

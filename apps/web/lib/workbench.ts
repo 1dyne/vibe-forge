@@ -6,6 +6,7 @@ import { workflowFor } from "./workflow";
 import { FINISH_ROUTES } from "./tools/finish-labels";
 import { housingParts, mockupCadQuery, mockupScad } from "./mockup-export";
 import { qaMarkdown } from "./qa-markdown";
+import { scopeMarkdown } from "./scope-markdown";
 
 export type WorkbenchItem = {
   id: string;
@@ -13,7 +14,7 @@ export type WorkbenchItem = {
   /** 탭에 보일 짧은 이름. 파일명은 내려받을 때 프로젝트를 알아볼 수 있게 길지만,
       화면의 탭 줄에서는 프로젝트 이름이 탭마다 되풀이돼 정작 무슨 파일인지가 잘린다. */
   label: string;
-  kind: "mockup" | "finish" | "product" | "assembly" | "housing" | "power" | "tests" | "qa" | "safety" | "contract" | "plan" | "circuit" | "cad" | "firmware" | "file" | "bom" | "tasks" | "record";
+  kind: "scope" | "mockup" | "finish" | "product" | "assembly" | "housing" | "power" | "tests" | "qa" | "safety" | "contract" | "plan" | "circuit" | "cad" | "firmware" | "file" | "bom" | "tasks" | "record";
   mimeType: string;
   content: string;
   /** 내려받을 때 서버가 만들어 내는 파일(출력용 STL). content에는 바뀜을 알아보는 원본만 든다 */
@@ -32,13 +33,16 @@ const VERDICT: Record<BuildPlan["cost"]["verdict"], string> = { within: "예산 
 function planDocument(name: string, plan: BuildPlan, sticker = ""): string {
   const e = escapeHtml;
   const rows = plan.modules.map(m => `<tr><td><b>${e(m.function)}</b></td><td>${e(m.part)}<p>${e(m.why)}</p></td><td>${e(m.connection)}</td><td>${e(m.whereToBuy)}<p class="k">검색어: ${e(m.searchKeyword)}</p></td><td class="n">${e(won(m.estPriceKRW))}</td><td>${e(m.difficulty)}</td></tr>`).join("");
-  const gap = plan.cost.budgetKRW == null ? "" : ` · 예산 ${e(won(plan.cost.budgetKRW))} 대비 ${plan.cost.totalKRW - plan.cost.budgetKRW >= 0 ? "+" : ""}${e((plan.cost.totalKRW - plan.cost.budgetKRW).toLocaleString("ko-KR"))}원`;
+  // 예산과 견주는 것은 살 것(가진 부품을 뺀 것)이다. 예전 설계도에는 toBuyKRW가 없어 전체로 견준다
+  const buy = plan.cost.toBuyKRW ?? plan.cost.totalKRW;
+  const gap = (plan.cost.ownedKRW ? ` · 가지고 계신 것 −${e(won(plan.cost.ownedKRW))} → 살 것 ${e(won(buy))}` : "") + (plan.cost.budgetKRW == null ? "" : ` · 예산 ${e(won(plan.cost.budgetKRW))} 대비 ${buy - plan.cost.budgetKRW >= 0 ? "+" : ""}${e((buy - plan.cost.budgetKRW).toLocaleString("ko-KR"))}원`);
   return `<!doctype html><html lang="ko"><meta charset="utf-8"><title>${e(name)} · 설계도</title><style>body{font:14px/1.75 system-ui,"Noto Sans KR",sans-serif;padding:20px;color:#1f1f1f;max-width:960px}h1{font-size:20px}h2{font-size:15px;margin-top:28px;border-bottom:1px solid #d8dcdb;padding-bottom:6px}table{border-collapse:collapse;width:100%;font-size:13px}td,th{border:1px solid #d8dcdb;padding:8px;text-align:left;vertical-align:top}th{background:#e5f3ee}td p{margin:4px 0 0;color:#5f6b66;font-size:12px}.k{color:#327b6d}.n{white-space:nowrap}.pill{display:inline-block;background:#e5f3ee;border-radius:5px;padding:2px 8px;font-size:12px;margin-right:6px}.warn{background:#f8edce}.bad{background:#f9e0dd}ol li{margin-bottom:12px}.box{background:#f4f7f5;border:1px solid #d8dcdb;border-radius:8px;padding:12px}</style>
 <h1>${e(name)} · 대장의 설계도</h1>${sticker}<p><span class="pill">${plan.track === "software" ? "A · 소프트웨어" : plan.track === "both" ? "A+B · 소프트웨어+하드웨어" : "B · 하드웨어"}</span><span class="pill">${e(BOARD[plan.board.choice])} · ${e(plan.board.model)}</span><span class="pill">${e(CONNECTION[plan.connection.method])}</span></p><p>${e(plan.summary)}</p>
 <h2>(1) 뇌·메인 보드</h2><p><b>${e(plan.board.model)}</b> — ${e(plan.board.why)}</p><p>다른 후보: ${e(plan.board.alternatives)}</p>
 <h2>(2) 연결 방식</h2><p><b>${e(CONNECTION[plan.connection.method])}</b> — ${e(plan.connection.why)}</p>
 <h2>(3) 기능별 부품 · 어디서 어떻게</h2><table><tr><th>기능</th><th>부품 · 왜</th><th>연결</th><th>어디서</th><th>예상 금액</th><th>난이도</th></tr>${rows}</table>
 <p class="box"><b>예상 비용 ${e(won(plan.cost.totalKRW))}</b>${plan.cost.setupKRW ? ` (부품 ${e(won(plan.cost.partsKRW ?? 0))} + 개발 환경 세팅 ${e(won(plan.cost.setupKRW))})` : ""}${gap} <span class="pill ${plan.cost.verdict === "over" ? "bad" : plan.cost.verdict === "tight" ? "warn" : ""}">${VERDICT[plan.cost.verdict]}</span><br>가격은 확인 시점 기준이며 배송비·예비 부품은 별도예요.${plan.cost.options.length ? `<br><b>병목을 푸는 방법</b><br>${plan.cost.options.map(o => `· ${e(o)}`).join("<br>")}` : ""}${plan.cost.marginNote ? `<br><b>판매 마진</b> ${e(plan.cost.marginNote)}` : ""}</p>
+${plan.cost.receipt?.length ? `<h2>최소 비용 영수증</h2><table><tr><th>무엇</th><th>왜 있어야 하나 / 바꾸면</th><th>얼마</th></tr>${plan.cost.receipt.map(l => `<tr><td><b>${e(l.item)}</b>${l.owned ? `<p>${l.owned === "card" ? "가지고 있어요 · 0원" : "가진 것 같아요 · 값 확인"}</p>` : ""}</td><td>${e(l.why)}${l.swap ? `<p>바꿀 수 있어요: ${e(l.swap.to)} · −${e(l.swap.saveKRW.toLocaleString("ko-KR"))}원 · 대신 ${e(l.swap.lose)}</p>` : ""}${l.required ? "" : "<p>꼭은 아니에요</p>"}</td><td class="n">${e(won(l.amountKRW))}</td></tr>`).join("")}</table>` : ""}
 ${plan.setupItems?.length ? `<h2>처음 한 번 드는 개발 환경 세팅</h2><ul>${plan.setupItems.map(i => `<li><b>${e(i.item)}</b> ${e(won(i.estPriceKRW))} — ${e(i.why)}</li>`).join("")}</ul>` : ""}
 ${plan.timeline ? `<h2>기간</h2><p class="box">예상 <b>${plan.timeline.totalWeeks}주</b>${plan.timeline.targetWeeks != null ? ` / 원하는 기간 ${plan.timeline.targetWeeks}주` : ""} <span class="pill ${plan.timeline.feasibility === "unlikely" ? "bad" : plan.timeline.feasibility === "stretch" ? "warn" : ""}">${{ likely: "가능", stretch: "빠듯함", unlikely: "달성 어려움", unknown: "목표 기간 미정" }[plan.timeline.feasibility]}</span><br>${e(plan.timeline.reason)}</p><ul>${plan.timeline.stages.map(s => `<li>${e(s.title)} — ${s.weeks}주</li>`).join("")}</ul>` : ""}
 <h2>전체 구조</h2><ul>${plan.structure.map(s => `<li><b>${e(s.name)}</b>: ${e(s.role)} <span class="k">→ ${e(s.connectsTo)}</span></li>`).join("")}</ul>
@@ -87,6 +91,8 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
   // 제작 후 QA와 완성(app/qa-view.tsx). 대장간에 들어오면 늘 있다
   if (workflow.phase === "workshop" || project.qa || project.release) items.push({ id: "document:qa", filename: `${stem}-QA와 완성.md`, kind: "qa", mimeType: "text/markdown; charset=utf-8", content: qaMarkdown(project) });
   if (project.safety) items.push({ id: "document:safety", filename: `${stem}-안전.md`, kind: "safety", mimeType: "text/markdown; charset=utf-8", content: `# ${project.name} · 안전 검토\n\n${project.safety.items.map((i) => `- [${i.status === "ok" || i.ackAt ? "x" : " "}] (${i.status}) ${i.topic}: ${i.text}${i.required ? " · 필수" : ""}`).join("\n")}\n` });
+  // 첫 대화: 급 안내·기능 블록·참고 링크·영수증. 무엇이든 하나라도 있으면 보인다
+  if (project.scope || project.references?.length || project.buildPlan?.cost.receipt?.length) items.push({ id: "document:scope", filename: `${stem}-첫대화.md`, kind: "scope", mimeType: "text/markdown; charset=utf-8", content: scopeMarkdown(project) });
   if (project.buildPlan) items.push(...[{ id: "document:plan", filename: `${stem}-설계도.html`, kind: "plan", mimeType: "text/html; charset=utf-8", content: planDocument(project.name, project.buildPlan, stickerHtml(provisionalReasons(project))) }] as Draft[]);
   items.push(...(project.build?.artifacts ?? [])
     .filter(a => a.kind !== "cad" || Boolean(workflow.circuitApprovedAt))
@@ -106,7 +112,9 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
     items.push({ id: "document:record", filename: `${stem}-팀기록.md`, kind: "record", mimeType: "text/markdown; charset=utf-8", content: `# ${project.name} · 팀 기록\n\n${workflow.sharedUpdates.map(u => `## ${u.agent} · ${u.createdAt}\n\n${u.text}`).join("\n\n")}\n` });
   }
   // 파일명 앞의 프로젝트 이름과 확장자를 떼면 "부품목록"만 남는다.
-  const shortLabel = (filename: string) => filename.startsWith(`${stem}-`) ? filename.slice(stem.length + 1).replace(/\.[a-z0-9]+$/i, "") : filename;
+  // 서버가 만든 회로·펌웨어·3D 파일은 영어 파일명이라, 하드웨어를 모르는 사람에게는 화면 제목으로 쓰지 않는다(내려받는 이름은 그대로)
+  const FRIENDLY: Record<string, string> = { "circuit-plan.md": "회로", "dalgeurak_firmware.ino": "펌웨어(보드에 올릴 프로그램)", "main.py": "펌웨어(보드에 올릴 프로그램)", "enclosure-mockup.scad": "3D 외형(치수 기반)" };
+  const shortLabel = (filename: string) => FRIENDLY[filename] ?? (filename.startsWith(`${stem}-`) ? filename.slice(stem.length + 1).replace(/\.[a-z0-9]+$/i, "") : filename);
   return items.map((item) => ({ ...item, label: shortLabel(item.filename) }));
 }
 

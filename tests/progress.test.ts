@@ -26,11 +26,12 @@ const designDone = (assemblySteps = 4, reports: ReturnType<typeof built> = []) =
 }, { phase: "workshop", circuitApprovedAt: "2026-01-01T00:00:00.000Z", mockupApprovedAt: "2026-01-01T00:00:00.000Z" });
 
 describe("프로젝트 진행률", () => {
-  it("막 시작한 프로젝트는 0%이고 체크리스트가 지금 할 일이다", () => {
+  // 2026-12 P4: 첫 단계가 '첫 대화'(급 안내·기능 블록)가 됐다. 그 전에는 체크리스트가 첫 할 일이었다
+  it("막 시작한 프로젝트는 0%이고 첫 대화가 지금 할 일이다", () => {
     const fresh = project({}, { profile: { tools: [], toolsConfirmed: false, firmwareExperience: "unanswered", coreBehavior: "" } });
     const progress = projectProgress(fresh);
     expect(progress.percent).toBe(0);
-    expect(progress.current?.label).toBe("체크리스트");
+    expect(progress.current?.label).toBe("첫 대화 · 어떤 물건인지");
     expect(progress.blocked).toBe(false);
   });
 
@@ -40,7 +41,8 @@ describe("프로젝트 진행률", () => {
     // 88%라고 말하는 셈이라, 이 숫자가 다시 그렇게 되지 않도록 잠가둔다.
     expect(progress.percent).toBeLessThan(70);
     expect(progress.percent).toBeGreaterThan(0);
-    expect(projectStages(designDone()).filter((s) => s.status === "done")).toHaveLength(7);
+    // 첫 대화 단계가 더해져(설계도가 있으면 지나간 것으로 봄) 끝난 단계가 7 → 8이 됐다
+    expect(projectStages(designDone()).filter((s) => s.status === "done")).toHaveLength(8);
   });
 
   it("조립이 진행된 만큼 올라간다", () => {
@@ -67,5 +69,21 @@ describe("프로젝트 진행률", () => {
     const progress = projectProgress(risky);
     expect(progress.blocked).toBe(true);
     expect(progress.current?.label).toBe("회로 · 규칙 검사");
+  });
+
+  it("완성한 버전은 조립 결과를 다 보내지 않았어도 100%다", () => {
+    const done = { ...designDone(4, []), release: { current: 1, status: "complete", history: [] } } as unknown as LocalProject;
+    expect(projectProgress(done)).toMatchObject({ percent: 100, current: null });
+  });
+
+  it("v2를 시작하면 이어받은 문제와 다시 확인할 QA로 다시 센다", () => {
+    const issue = (id: string, status: string, fixedInVersion?: number) => ({ id, status, fixedInVersion, foundInVersion: 1, severity: "must" });
+    const v2 = (issues: unknown[], answered: number) => ({ ...designDone(4, built(4)), release: { current: 2, status: "building", history: [] },
+      qa: { enabled: true, issues, items: [0, 1, 2].map((i) => ({ id: `q${i}`, result: i < answered ? { status: "pass" } : undefined })), updatedAt: null } }) as unknown as LocalProject;
+    expect(projectProgress(v2([issue("a", "open")], 0))).toMatchObject({ percent: 0, current: { label: "v2 고치고 다시 확인" } });
+    const half = projectProgress(v2([issue("a", "fixed", 2), issue("b", "open")], 1)).percent;
+    expect(half).toBe(40);
+    // v1에서 이미 닫힌 문제는 v2의 일로 세지 않는다
+    expect(projectProgress(v2([issue("old", "fixed", 1)], 3)).percent).toBe(99);
   });
 });

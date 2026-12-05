@@ -13,6 +13,9 @@ import type { DevProfile, MakerProfile } from "../../../../../lib/project-types"
 import { unackedRisks } from "../../../../../lib/safety";
 import { validateLog } from "../../../../../lib/contract";
 import { snapshot, RESTORABLE, FIELD_LABEL } from "../../../../../lib/history";
+import { addReferenceByPerson, chooseBlock } from "../../../../../lib/tools/scope-tools";
+import { BLOCK_KEYS } from "../../../../../lib/scope";
+import { recostPlan } from "../../../../../lib/plan-cost";
 
 // 스키마는 lib/profile-schema.ts 하나로 둔다. 계정 경로와 프로젝트 경로가 서로 다른
 // 모양을 받으면 사람 쪽 값이 한쪽에서만 저장되는 일이 생긴다.
@@ -22,6 +25,12 @@ const Input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("plan") }), z.object({ action: z.literal("approve_circuit") }),
   z.object({ action: z.literal("approve_mockup") }), z.object({ action: z.literal("enter_workshop") }),
   z.object({ action: z.literal("reopen") }),
+  // 첫 대화: 사람이 기능 블록의 기술을 고르고, 따라 할 참고 링크와 방향(그대로/바꿔서)을 넣는다
+  z.object({ action: z.literal("scope_choose"), blockKey: z.string().max(20), option: z.number().int().min(0).max(3).nullable() }),
+  z.object({ action: z.literal("reference_add"), url: z.string().trim().url().max(500), mode: z.enum(["as_is", "modify", "undecided"]), changes: z.string().trim().max(600).default(""), title: z.string().trim().max(120).optional() }),
+  z.object({ action: z.literal("reference_mode"), referenceId: z.string().max(40), mode: z.enum(["as_is", "modify", "undecided"]), changes: z.string().trim().max(600).default("") }),
+  z.object({ action: z.literal("reference_remove"), referenceId: z.string().max(40) }),
+  z.object({ action: z.literal("start_mode"), mode: z.enum(["instruction", "step"]) }),
   z.object({ action: z.literal("evidence"), taskId: z.string(), text: z.string().trim().min(1).max(3000) }),
   z.object({ action: z.literal("task_mark"), taskId: z.string(), mark: z.enum(["checked", "skipped", "ready"]), note: z.string().trim().max(500).optional() }),
   z.object({ action: z.literal("dev_profile"), devProfile: z.object({ codingExperience: z.enum(["unanswered", "none", "guided", "independent"]), tool: z.enum(["undecided", "claude_code", "codex"]), os: z.enum(["unanswered", "mac", "windows", "linux"]), installed: z.array(z.string().max(40)).max(12), confirmed: z.boolean() }).strict() }),
@@ -77,6 +86,8 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
       };
       if (input.action === "profile") {
         w.profile = input.profile as MakerProfile;
+        // 화면에서 가진 부품·예산을 바꿔도 설계도의 "살 것" 합계와 판정을 다시 나눈다
+        if (p.buildPlan) p.buildPlan = { ...p.buildPlan, cost: recostPlan(p.buildPlan, w.profile) };
         p.messages.push({ id: randomUUID(), role: "user", channel: "main", text: `제작 프로필을 알려드릴게요.\n핵심 동작: ${w.profile.coreBehavior || "아직 논의 중"}\n보유 도구: ${w.profile.tools.join(", ") || "없음"}\n펌웨어 경험: ${{ unanswered: "아직 답변 안 함", none: "처음이에요", guided: "안내를 보며 해봤어요", independent: "직접 할 수 있어요" }[w.profile.firmwareExperience]}`, createdAt: now });
         announce("제작 프로필을 저장했어요.\n\n목표는 유지하면서 경험에 맞춰 설명할게요.\n\n아이디어를 더 논의하거나, 준비되었다면 계획 시작을 눌러주세요.");
       } else if (input.action === "assembly_report") {
@@ -90,6 +101,29 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         if (!p.designFinish?.routes.some((r) => r.route === input.route)) throw new Error("고를 수 있는 길이 아니에요.");
         p.designFinish.chosen = input.route;
         pushActivity(p, { source: "person", title: "디자인 마무리할 길을 골랐어요" });
+      } else if (input.action === "scope_choose") {
+        chooseBlock(p, input.blockKey, input.option);
+        const block = p.scope!.blocks.find((x) => x.key === input.blockKey)!;
+        const label = BLOCK_KEYS[block.key];
+        const chosen = input.option == null ? "달그락의 권고대로" : block.options[input.option].name;
+        p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: now, text: input.option == null ? `기능 블록 '${label}'은 달그락의 권고대로 갈게요.` : `기능 블록 '${label}'에서 고른 것: ${chosen}` });
+        pushActivity(p, { source: "person", title: `기능 블록 고름: ${label}` });
+      } else if (input.action === "reference_add") {
+        const ref = addReferenceByPerson(p, { url: input.url, mode: input.mode, changes: input.changes ?? "", title: input.title });
+        p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: now, text: `이 링크를 참고하고 싶어요: ${ref.url}\n${{ as_is: "그대로 따라 할게요.", modify: `이 부분을 바꿔서 할게요: ${ref.changes || "(아직 안 적음)"}`, undecided: "그대로 할지 바꿀지는 아직 몰라요." }[ref.mode]}` });
+        pushActivity(p, { source: "person", title: "참고 링크를 넣었어요" });
+      } else if (input.action === "reference_mode") {
+        const ref = (p.references ?? []).find((r) => r.id === input.referenceId);
+        if (!ref) throw new Error("참고 링크를 찾을 수 없어요.");
+        Object.assign(ref, { mode: input.mode, changes: input.changes ?? "", updatedAt: now });
+        pushActivity(p, { source: "person", title: `참고 링크: ${{ as_is: "그대로", modify: "바꿔서", undecided: "아직 모름" }[input.mode]}` });
+      } else if (input.action === "start_mode") {
+        // 시작 방법을 바꾼다. step이면 조립 설명서 카드 대신 대화형 체크리스트로 하나씩 정한다
+        p.startMode = input.mode;
+        if (input.mode === "step") announce("좋아요, 하나씩 정하며 만들어요.\n\n먼저 무엇을 만들고 싶은지, 가진 장비와 보드에 코드를 올려 본 경험을 알려 주세요. 아래 '체크리스트 작성하기'로 골라도 돼요.");
+        pushActivity(p, { source: "person", title: input.mode === "step" ? "하나씩 정하며 만들기를 골랐어요" : "조립 설명서로 시작하기를 골랐어요" });
+      } else if (input.action === "reference_remove") {
+        p.references = (p.references ?? []).filter((r) => r.id !== input.referenceId);
       } else if (input.action === "reset_stage") {
         resetStage(p, input.stage);
       } else if (input.action === "safety_ack") {
@@ -163,13 +197,13 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
           p.build = approvedCad(p.build!, p.productForm);
           announce("회로 방향을 승인했어요. 승인된 부품과 치수로 3D 목업을 만들었어요.\n\n드래그해서 돌려보고 형태를 검토해주세요.\n\n이 승인은 실물 전기 검증의 합격과는 별개예요.");
         } else if (input.action === "approve_mockup") {
-          announce("3D 목업 방향을 승인했어요. 다음 할 일 탭에서 사람과 AI의 작업을 나누고 BOM의 구매 상태를 확인해주세요.");
+          announce("3D 목업 방향을 승인했어요.\n\n작업대의 '작업목록'에서 내가 할 일을, '부품목록'에서 무엇을 언제 살지 확인해 주세요. 다음은 함께할 달그락을 고르고 대장간에 들어가는 거예요.");
           p.tasks = p.tasks.filter((t) => !["measure", "run_firmware"].includes(t.kind));
           const build = p.build!;
           for (const [kind, texts] of [["measure", build.evaluator.hw.requiredMeasurements], ["run_firmware", build.evaluator.sw.requiredRuns]] as const) {
-            texts.forEach((plain, index) => p.tasks.push({ id: randomUUID(), kind, title: `${kind === "measure" ? "회로 계측" : "펌웨어 확인"} ${index + 1}`, plain, status: "ready" }));
+            texts.forEach((plain, index) => p.tasks.push({ id: randomUUID(), kind, title: `${kind === "measure" ? "멀티미터로 재기" : "펌웨어 확인"} ${index + 1}`, plain, status: "ready" }));
           }
-        } else { p.stage = "workshop"; announce("대장간에 오신 것을 환영해요.\n\n팀 전체 또는 개별 작업실에서 대화하세요. 모든 방의 변경·관측·제안은 공통 기록에 공유됩니다.\n\n제가 담당과 다음 순서를 조율할게요."); }
+        } else { p.stage = "workshop"; announce(`대장간에 오신 것을 환영해요.\n\n${p.assembly ? "먼저 작업대의 '조립 가이드'를 열어 1단계부터 따라 해 보세요. 막히면 여기에 그대로 적어 주세요." : "조립 가이드를 만들고 있어요. 준비되면 작업대에 '조립 가이드'가 생겨요."}\n\n팀 전체 또는 개별 대장간에서 대화할 수 있어요. 모든 방의 변경·관측·제안은 공통 기록에 공유돼요.`); }
       }
       p.workflow = w;
     }, project.designRevision);

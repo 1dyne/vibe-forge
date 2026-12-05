@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { inAppBrowserName } from "../lib/in-app-browser";
 
 /** 화면에 들어오면 부드럽게 나타난다. kind로 방향을, delay로 차례를 준다 */
 export function Reveal({ children, kind = "", delay = 0, as: Tag = "div", className = "" }: { children: ReactNode; kind?: "" | "left" | "right" | "pop"; delay?: number; as?: "div" | "article" | "figure" | "li"; className?: string }) {
@@ -40,7 +41,7 @@ export function useDeviceOs(): DeviceOs {
 /** 카카오톡·인스타그램 같은 앱 속 브라우저. 여기서는 구글 로그인이 막힌다 */
 export function useInAppBrowser(): string | null {
   const [app, setApp] = useState<string | null>(null);
-  useEffect(() => { const ua = navigator.userAgent; setApp(/KAKAOTALK/i.test(ua) ? "카카오톡" : /Instagram/i.test(ua) ? "인스타그램" : /NAVER\(inapp/i.test(ua) ? "네이버 앱" : /FBAN|FBAV/i.test(ua) ? "페이스북" : /Line\//i.test(ua) ? "라인" : null); }, []);
+  useEffect(() => { setApp(inAppBrowserName(navigator.userAgent)); }, []);
   return app;
 }
 

@@ -51,10 +51,13 @@ export function ReleasePanel({ project, onProject }: { project: LocalProject; on
   const [step, setStep] = useState<"idle" | "note" | "next">("idle");
   const [note, setNote] = useState("");
   const open = qaOf(project).issues.filter((x) => x.status === "open");
+  const must = open.filter((x) => x.severity === "must").length;
+  const failed = qaOf(project).items.filter((i) => i.result?.status === "fail").length;
   const record = s.history.find((h) => h.version === s.version);
   if (s.status === "complete") return <section className="release-panel done" aria-label="완성">
     <h4><span className="release-badge done">v{s.version} 완성</span>{record && <small>{day(record.completedAt)}</small>}</h4>
     {record?.note && <p className="release-note">“{record.note}”</p>}
+    {record && (record.qa.openIssues > 0 || record.qa.fail > 0) && <p className="muted">완성할 때 남긴 것: 열린 문제 {record.qa.openIssues}개{record.qa.openMust ? `(고치지 않으면 못 쓰는 것 ${record.qa.openMust}개)` : ""}{record.qa.fail ? ` · QA 기대와 다름 ${record.qa.fail}개` : ""}</p>}
     <p className="release-lock">{LOCK_LINE(s.version)}</p>
     {step === "next" ? <div className="release-confirm">
       <b>v{s.version + 1}을 시작하면</b>
@@ -75,9 +78,13 @@ export function ReleasePanel({ project, onProject }: { project: LocalProject; on
       : <div className="release-blocked"><b>완성하려면 남은 것</b><ul>{s.completeBlockedBy.map((r, i) => <li key={i}>{r}</li>)}</ul></div>}
     {step === "note" ? <div className="release-confirm">
       <label className="issue-field"><span>남길 한마디 <small>(없어도 돼요)</small></span><textarea rows={2} maxLength={300} value={note} placeholder="예: 밋업에서 실제로 써 본 버전이에요." onChange={(e) => setNote(e.target.value)} /></label>
-      {open.length > 0 ? <p className="release-carry">열려 있는 문제 <b>{open.length}개</b>는 지우지 않아요. v{s.version + 1}을 시작하면 그 버전의 할 일로 이어져요.</p> : <p className="muted">열려 있는 문제는 없어요.</p>}
+      {/* 막지 않고 경고한다: 열린 문제·실패한 QA가 있어도 v1으로 남길 수 있다. 수는 완성 기록(qa.openIssues·openMust·fail)에 남는다 */}
+      {open.length > 0 || failed > 0 ? <div className="release-warn" role="alert">
+        <b>{open.length > 0 ? <>열린 문제 {open.length}개{must > 0 ? <>(그중 고치지 않으면 못 쓰는 것 {must}개)</> : null}가 v{s.version + 1}의 할 일로 넘어가요.</> : null}{failed > 0 ? <> QA에서 기대와 다른 항목도 {failed}개 있어요.</> : null}</b>
+        <span>그래도 v{s.version}으로 남길까요? 남겨도 문제는 지우지 않고, v{s.version + 1}을 시작하면 그대로 이어져요.</span>
+      </div> : <p className="muted">열려 있는 문제는 없어요.</p>}
       <p className="muted">완성하면 설계가 잠겨서 달그락이 설계를 바꾸지 않아요. 문제 적기는 계속 할 수 있어요.</p>
-      <div className="qa-actions"><button className="vf-primary" disabled={busy} onClick={async () => { if (await post("release", { action: "complete", note: note.trim() })) { setStep("idle"); setNote(""); } }}>v{s.version} 완성하기</button><button className="vf-link" onClick={() => setStep("idle")}>그만두기</button></div>
+      <div className="qa-actions"><button className="vf-primary" disabled={busy} onClick={async () => { if (await post("release", { action: "complete", note: note.trim() })) { setStep("idle"); setNote(""); } }}>{open.length > 0 || failed > 0 ? `그래도 v${s.version}으로 남기기` : `v${s.version} 완성하기`}</button><button className="vf-link" onClick={() => setStep("idle")}>그만두기</button></div>
     </div> : <div className="qa-actions"><button className="vf-primary" disabled={!s.canComplete} onClick={() => setStep("note")}>완성</button></div>}
     {error && <p className="qa-error" role="alert">{error}</p>}
   </section>;
@@ -105,6 +112,7 @@ export function VersionView({ project, version }: { project: LocalProject; versi
   return <div className="version-view">
     <p className="version-ro">읽기 전용 · v{version}을 완성한 그때의 모습이에요{record ? ` (${day(record.completedAt)})` : ""}. 지금 설계는 바뀌었을 수 있어요.</p>
     {record?.note && <p className="release-note">“{record.note}”</p>}
+    {record && (record.qa.openIssues > 0 || record.qa.fail > 0) && <p className="muted">완성할 때 남긴 것: 열린 문제 {record.qa.openIssues}개{record.qa.openMust ? `(고치지 않으면 못 쓰는 것 ${record.qa.openMust}개)` : ""}{record.qa.fail ? ` · QA 기대와 다름 ${record.qa.fail}개` : ""}</p>}
     {record && <p className="muted">{record.qa.enabled ? `QA ${record.qa.total}개 중 통과 ${record.qa.pass} · 실패 ${record.qa.fail} · 건너뜀 ${record.qa.skipped}` : "QA 체크리스트 없이 완성했어요."}{record.firmwareVersion ? ` · 펌웨어 ${record.firmwareVersion}` : ""}</p>}
     <section><h5>회로</h5>{bp ? <><p><b>{bp.board}</b> · {bp.supplyVoltage}V</p><ul className="version-chips">{bp.components.map((c) => <li key={c.ref}><small>{c.ref}</small> {c.valueOrModel}</li>)}</ul></> : <p className="muted">회로 기록이 없어요.</p>}</section>
     <section><h5>하우징</h5>{design.housing ? <ul>{design.housing.regions.map((r) => <li key={r.id}><b>{r.name}</b> · {FAB_LABEL[r.method] ?? r.method}{r.join.length > 0 && <> · {r.join.map((j) => `${design.housing!.regions.find((x) => x.id === j.to)?.name ?? (j.to === "internal" ? "안쪽 부품" : j.to)}에 ${JOIN_LABEL[j.method] ?? j.method}`).join(", ")}</>}</li>)}</ul> : <p className="muted">하우징 기록이 없어요.</p>}</section>

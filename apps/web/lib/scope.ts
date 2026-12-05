@@ -1,0 +1,285 @@
+import type { BuildPlan, LocalProject, SafetyItem } from "./project-types";
+
+// 첫 대화 구간: 설계에 들어가기 전에 "이건 어떤 급의 물건인가"(급 안내), "무엇으로 이루어지는가"(기능 블록),
+// "따라 해 보고 싶은 것"(참고 링크), "왜 최소 이만큼 드는가"(영수증)를 구조 데이터로 받는다.
+// 이 파일은 계산과 검사만 한다. 도구는 lib/tools/scope-tools.ts, 화면은 app/scope-view.tsx.
+
+// ── 급 안내 ─────────────────────────────────────────────────────────────
+// 기준 두 가지: 움직이는가 × 두뇌가 어디 있는가. 로봇이 아닌 물건(센서 장치·조명·저울)도 같은 칸에 놓인다.
+export const MOTION = {
+  none: "안 움직여요",
+  little: "조금 움직여요 (고개·문·바늘처럼 한 자리에서)",
+  mobile: "돌아다니거나 물건을 다뤄요",
+  learned: "배워서 움직여요 (학습한 동작)"
+} as const;
+export const BRAIN = {
+  external: "두뇌가 바깥에 있어요 (PC·서버·클라우드)",
+  onboard: "두뇌가 몸 안에 있어요 (보드·작은 컴퓨터)"
+} as const;
+export type Motion = keyof typeof MOTION;
+export type Brain = keyof typeof BRAIN;
+export const MOTION_ORDER: Motion[] = ["none", "little", "mobile", "learned"];
+
+/** 칸마다 기본 이름(달그락이 더 알맞은 이름을 붙여도 된다). 예: 바깥 두뇌 + 안 움직임 = AI 기기 */
+export const TIER_NAME: Record<Motion, Record<Brain, string>> = {
+  none: { external: "AI 기기 (로봇 직전)", onboard: "혼자 도는 장치 (센서·조명·저울)" },
+  little: { external: "데스크봇 (두뇌는 바깥)", onboard: "작게 움직이는 장치" },
+  mobile: { external: "원격 두뇌 로봇 (바퀴·팔·드론)", onboard: "스스로 다니는 로봇 (바퀴·팔·드론)" },
+  learned: { external: "학습 로봇 (학습은 바깥 컴퓨터)", onboard: "학습 로봇 (몸 안에서 판단)" }
+};
+
+/** 달그락이 실물로 만들어 확인한 것. 이 목록 밖은 "아직 달그락에서 실물로 확인되지 않은 영역"이다 */
+export const VERIFIED_BUILDS = [
+  { id: "sam-scale", name: "사만다 재고 저울", motion: "none" as Motion, brain: "onboard" as Brain, note: "로드셀 + HX711 + ATOMS3, 2026-11 밋업에서 실물로 만들고 고쳤어요" }
+];
+
+/** 위험·법규가 걸리는 영역. 서버가 안전 검토의 필수 항목과 "공식 기준을 확인할 곳"을 붙인다(법규를 단정하지 않는다) */
+export const RISK_DOMAINS = {
+  drone: {
+    label: "드론·날아다니는 것",
+    safety: ["drone-props: 프로펠러가 도는 동안 손·얼굴이 닿지 않게 보호대를 달고, 첫 시험은 줄로 묶거나 바닥에서 한다", "drone-place: 날리는 곳이 비행이 허용된 곳인지 확인한다 (공항·도심·사람 위는 제한될 수 있어요)"],
+    checkAt: ["국토교통부 드론 원스톱 민원서비스 (drone.onestop.go.kr)에서 기체 무게별 신고·비행 승인 기준", "한국교통안전공단 드론 조종 자격 안내"]
+  },
+  lithium: {
+    label: "리튬 전지를 직접 다룸",
+    safety: ["lipo-charge: 리튬 전지는 보호회로가 있는 것만 쓰고, 전용 충전기로 불에 타지 않는 곳에서 충전한다"],
+    checkAt: ["쓰려는 전지·충전 모듈의 제조사 데이터시트(보호회로 유무, 충전 전류)", "택배로 전지를 보낼 때는 운송사의 리튬 전지 규정"]
+  },
+  mains: {
+    label: "220V 콘센트 전기",
+    safety: ["mains-isolate: 220V는 직접 배선하지 않고, 인증받은 어댑터·스마트 플러그·절연된 릴레이 모듈로 떨어뜨려 쓴다", "mains-expert: 220V 쪽 배선을 고쳐야 하면 전기 기술자에게 맡긴다"],
+    checkAt: ["국가기술표준원·KC 전기용품 안전인증 대상 여부 (제품안전정보센터 safetykorea.kr)", "쓰려는 어댑터·릴레이 모듈의 인증 표시와 정격"]
+  },
+  radio: {
+    label: "무선 송신 (판매·배포할 때)",
+    safety: [],
+    checkAt: ["국립전파연구원 적합성평가 (rra.go.kr): 인증받은 무선 모듈을 썼는지, 완제품 판매 시 추가 인증이 필요한지"]
+  },
+  heavy: {
+    label: "무겁거나 힘센 기구 (팔·큰 모터)",
+    safety: ["heavy-stop: 힘센 모터·팔에는 바로 끄는 비상 정지 스위치를 단다", "heavy-zone: 움직이는 범위 안에 사람이 들어가지 않게 처음엔 낮은 속도·힘으로 시험한다"],
+    checkAt: ["쓰려는 모터·액추에이터의 정격 토크와 정지 방법 (데이터시트)"]
+  }
+} as const;
+export type RiskDomain = keyof typeof RISK_DOMAINS;
+
+export type ProjectScope = {
+  motion: Motion;
+  brain: Brain;
+  /** 사람에게 보이는 급 이름 (예: "AI 기기", "데스크봇"). 비우면 TIER_NAME */
+  label: string;
+  /** 왜 이 급인지 쉬운 말로 */
+  why: string;
+  examples: string[];
+  estimate: { minKRW: number | null; maxKRW: number | null; weeks: string; difficulty: 1 | 2 | 3 | 4 | 5; basis: "assumed" | "reference" };
+  risks: string[];
+  domains: RiskDomain[];
+  /** 한 칸 더 가면: 무엇이 되고 무엇이 더 필요한지 */
+  nextTier: { label: string; needs: string[]; addedKRW: number | null } | null;
+  /** 서버가 정한다: 달그락이 실물로 확인한 영역인지 */
+  territory: { verified: boolean; buildId: string | null; note: string };
+  /** 서버가 붙인다: 위험·법규 영역마다 공식 기준을 확인할 곳 */
+  checkAt: Array<{ domain: RiskDomain; label: string; where: string[] }>;
+  blocks: FunctionBlock[];
+  updatedAt: string;
+};
+
+// ── 기능 블록 ───────────────────────────────────────────────────────────
+export const BLOCK_KEYS = {
+  see: "보기", hear: "듣기", speak: "말하기", show: "보여 주기", move: "움직이기",
+  brain: "생각하기 (두뇌)", connect: "연결", power: "전원", body: "몸", sense: "느끼기 (센서)"
+} as const;
+export type BlockKey = keyof typeof BLOCK_KEYS;
+export type BlockOption = { name: string; costKRW: number | null; difficulty: 1 | 2 | 3 | 4 | 5; good: string; tradeoff: string };
+export type FunctionBlock = {
+  key: BlockKey;
+  /** 이 물건에서 이 블록이 하는 일 */
+  need: string;
+  options: BlockOption[];
+  /** 달그락의 권고 (options의 번호) */
+  recommended: number;
+  why: string;
+  /** 사람이 고른 것 (화면에서). 없으면 아직 안 고름 → 권고대로 간다고 가정 */
+  chosen?: number | null;
+  chosenAt?: string;
+};
+
+export const chosenOption = (block: FunctionBlock) => block.options[block.chosen ?? block.recommended] ?? block.options[0];
+
+/** 다음 칸의 이름 */
+export function nextTierName(motion: Motion, brain: Brain): string | null {
+  const i = MOTION_ORDER.indexOf(motion);
+  return i < MOTION_ORDER.length - 1 ? TIER_NAME[MOTION_ORDER[i + 1]][brain] : null;
+}
+
+const SAM = /저울|로드셀|load ?cell|hx711|재고/i;
+
+/** 달그락이 실물로 확인한 영역인지는 서버가 정한다. 모델이 '확인됨'이라 우겨도 목록에 없으면 확인되지 않은 영역이다 */
+export function territoryOf(project: Pick<LocalProject, "idea" | "name">, motion: Motion, brain: Brain, claimed: string | null | undefined): ProjectScope["territory"] {
+  const hit = VERIFIED_BUILDS.find((b) => b.id === claimed && b.motion === motion && b.brain === brain && SAM.test(`${project.name} ${project.idea}`));
+  return hit
+    ? { verified: true, buildId: hit.id, note: `달그락이 실물로 확인한 영역이에요: ${hit.name}. ${hit.note}` }
+    : { verified: false, buildId: null, note: "아직 달그락에서 실물로 확인되지 않은 영역이에요. 방향과 비용은 제시하지만, 만들면서 바뀔 수 있어요." };
+}
+
+export function checkAtFor(domains: RiskDomain[]): ProjectScope["checkAt"] {
+  return [...new Set(domains)].map((domain) => ({ domain, label: RISK_DOMAINS[domain].label, where: [...RISK_DOMAINS[domain].checkAt] }));
+}
+
+/** 급 안내의 위험 영역에서 오는 안전 검토 필수 항목 (lib/safety.ts가 부른다) */
+export function scopeSafety(project: LocalProject): SafetyItem[] {
+  const items: SafetyItem[] = [];
+  for (const domain of project.scope?.domains ?? []) {
+    for (const line of RISK_DOMAINS[domain]?.safety ?? []) {
+      const [id, text] = line.split(": ");
+      items.push({ id, topic: RISK_DOMAINS[domain].label, text, status: "unknown", required: true });
+    }
+  }
+  return items;
+}
+
+/** 급 안내를 저장하기 전 검사. 거절할 것(errors)과 알릴 것(notes)을 나눈다 */
+export function checkScope(scope: Omit<ProjectScope, "territory" | "checkAt" | "updatedAt">): { errors: string[]; notes: string[] } {
+  const errors: string[] = [];
+  const notes: string[] = [];
+  const { minKRW, maxKRW } = scope.estimate;
+  if (minKRW != null && maxKRW != null && minKRW > maxKRW) errors.push(`estimate의 minKRW(${minKRW.toLocaleString("ko-KR")}원)가 maxKRW(${maxKRW.toLocaleString("ko-KR")}원)보다 커요.`);
+  const seen = new Set<string>();
+  for (const block of scope.blocks) {
+    if (seen.has(block.key)) errors.push(`기능 블록 '${BLOCK_KEYS[block.key]}'이 두 번 있어요. 한 블록에 선택지를 모아 주세요.`);
+    seen.add(block.key);
+    if (block.recommended < 0 || block.recommended >= block.options.length) errors.push(`'${BLOCK_KEYS[block.key]}'의 recommended(${block.recommended})가 선택지 번호(0~${block.options.length - 1}) 밖이에요.`);
+  }
+  if (!scope.blocks.some((b) => b.key === "brain")) notes.push("'생각하기(두뇌)' 블록이 없어요. 두뇌가 어디 있는지(바깥/몸 안)가 급을 가르니 넣어 주세요.");
+  if (!scope.blocks.some((b) => b.key === "power")) notes.push("'전원' 블록이 없어요. USB·전지·어댑터 중 무엇인지 넣어 주세요.");
+  if (scope.motion !== "none" && !scope.blocks.some((b) => b.key === "move")) notes.push(`움직이는 급(${MOTION[scope.motion]})인데 '움직이기' 블록이 없어요.`);
+  if (scope.motion === "none" && scope.blocks.some((b) => b.key === "move")) notes.push("'안 움직임' 급인데 '움직이기' 블록이 있어요. 급을 'little' 이상으로 고치거나 블록을 빼 주세요.");
+  if ((scope.motion === "mobile" || scope.motion === "learned") && !scope.domains.includes("heavy") && !scope.domains.includes("drone")) notes.push("돌아다니거나 물건을 다루는 급이에요. 힘센 기구(heavy)나 드론(drone) 위험 영역에 해당하는지 확인해 주세요.");
+  const text = `${scope.why} ${scope.risks.join(" ")} ${scope.blocks.map((b) => `${b.need} ${b.options.map((o) => o.name).join(" ")}`).join(" ")}`;
+  const hint: Array<[RiskDomain, RegExp]> = [["drone", /드론|프로펠러|비행|쿼드콥터|drone/i], ["lithium", /리튬|lipo|li-po|18650|리포/i], ["mains", /220 ?v|콘센트|교류|ac ?전원|mains/i]];
+  for (const [domain, re] of hint) if (re.test(text) && !scope.domains.includes(domain)) notes.push(`'${RISK_DOMAINS[domain].label}'이 보이는데 domains에 '${domain}'이 없어요. 넣으면 안전 검토 항목과 확인할 곳이 붙어요.`);
+  if (scope.nextTier === null && scope.motion !== "learned") notes.push("nextTier(한 칸 더 가면 필요한 것)가 비어 있어요. 사용자가 다음 단계를 가늠할 수 있게 넣어 주세요.");
+  return { errors, notes };
+}
+
+// ── 참고 링크 ───────────────────────────────────────────────────────────
+// 서버는 링크를 열지 않는다(비용·보안). 읽는 것은 AI 쪽이고, 서버는 읽어 온 내용을 받아 기록하고 검사한다.
+export type ProjectReference = {
+  id: string;
+  url: string;
+  title: string;
+  kind: "repo" | "tutorial" | "video" | "project" | "datasheet" | "other";
+  /** 사람이 정한다: 그대로 따라 할지, 바꿔서 할지. 아직 안 정했으면 undecided */
+  mode: "as_is" | "modify" | "undecided";
+  /** 바꿀 부분 (mode=modify일 때) */
+  changes: string;
+  /** 출처 표시와 공유에 필요한 것. 모르면 null (지어내지 않는다) */
+  license: string | null;
+  author: string | null;
+  /** AI가 읽어 온 내용. 읽지 못했으면 비어 있다 */
+  parts: string[];
+  connections: string[];
+  summary: string;
+  /** 누가 어떻게 넣었나: 사람이 화면에서 / AI가 읽고 / 온보딩 추천에서 */
+  addedBy: "person" | "ai" | "onboarding";
+  readStatus: "read" | "pasted" | "not_read";
+  addedAt: string;
+  updatedAt: string;
+};
+
+const OPEN = /^(mit|apache|bsd|isc|mpl|cc[- ]?by|cc0|unlicense|public domain|gpl|lgpl|agpl|cern|ohl|tapr)/i;
+const NC = /nc|non-?commercial|비영리/i;
+
+/** 참고 링크의 검사: 출처·라이선스·읽었는지 */
+export function referenceFindings(ref: ProjectReference): string[] {
+  const out: string[] = [];
+  if (!/^https:\/\//i.test(ref.url)) out.push("https 주소가 아니에요. 원문 주소를 다시 확인해 주세요.");
+  if (ref.license == null || !ref.license.trim() || /unknown|모름|없음|none/i.test(ref.license)) out.push("라이선스를 아직 몰라요. 그대로 따라 만드는 것은 괜찮아도, 나중에 마을에 올리거나 팔 때는 원작자의 허락이 필요할 수 있어요.");
+  else if (NC.test(ref.license)) out.push(`라이선스(${ref.license})가 비영리 조건이에요. 판매용으로는 쓸 수 없어요.`);
+  else if (/gpl/i.test(ref.license) && !/lgpl/i.test(ref.license)) out.push(`라이선스(${ref.license})는 고쳐서 공유할 때 같은 라이선스로 소스를 공개해야 해요.`);
+  else if (!OPEN.test(ref.license)) out.push(`라이선스(${ref.license})를 달그락이 아는 공개 라이선스와 맞춰 보지 못했어요. 원문에서 조건을 확인해 주세요.`);
+  if (!ref.author) out.push("원작자를 아직 몰라요. 공유할 때 출처 표시에 필요해요.");
+  if (ref.readStatus === "not_read") out.push("아직 아무도 내용을 읽지 않았어요. 부품·연결은 AI가 읽거나 사람이 붙여 넣은 뒤에 설계에 반영해요.");
+  if (ref.mode === "modify" && !ref.changes.trim()) out.push("바꿔서 하기로 했는데 무엇을 바꿀지가 비어 있어요.");
+  return out;
+}
+
+export function normalizeUrl(url: string): string {
+  try { const u = new URL(url.trim()); u.hash = ""; return u.toString().replace(/\/$/, ""); } catch { return url.trim(); }
+}
+
+// ── 최소 비용 영수증 ────────────────────────────────────────────────────
+export const RECEIPT_KINDS = { part: "부품", setup: "처음 한 번 드는 도구", tool: "도구", compute: "계산 자원 (그래픽카드·클라우드)", service: "대행 (출력·기판·가공)", shipping: "배송", software: "소프트웨어·구독", other: "기타" } as const;
+export type ReceiptLine = {
+  item: string;
+  kind: keyof typeof RECEIPT_KINDS;
+  amountKRW: number | null;
+  /** 이 줄이 왜 있어야 하는지 (뺄 수 없는 이유) */
+  why: string;
+  /** 꼭 있어야 하는 줄인가. false면 swap에 무엇으로 바꾸면 얼마가 줄고 무엇을 잃는지 */
+  required: boolean;
+  swap?: { to: string; saveKRW: number; lose: string } | null;
+  /** 서버가 단다: 이미 가진 부품이면 card(부품 카드로 확실)·name(이름만 겹쳐 확인 필요). 살 것 합계에서 빠진다 */
+  owned?: "card" | "name";
+};
+export type PriceBand = "lowest" | "mid" | "high";
+export const PRICE_BAND = { lowest: "가장 싼 쪽", mid: "중간", high: "넉넉한 쪽" } as const;
+
+/** 영수증 합계 */
+/** 영수증 합계. 이미 가진 줄(owned)은 살 것에서 빼고 ownedKRW로 따로 센다 */
+export function receiptTotals(receipt: ReceiptLine[]) {
+  const priced = receipt.filter((l) => l.amountKRW != null);
+  const buy = priced.filter((l) => !l.owned);
+  return {
+    totalKRW: buy.reduce((s, l) => s + (l.amountKRW ?? 0), 0),
+    requiredKRW: buy.filter((l) => l.required).reduce((s, l) => s + (l.amountKRW ?? 0), 0),
+    ownedKRW: priced.filter((l) => l.owned).reduce((s, l) => s + (l.amountKRW ?? 0), 0),
+    unpriced: receipt.length - priced.length,
+    possibleSaveKRW: receipt.filter((l) => !l.required && l.swap && !l.owned).reduce((s, l) => s + (l.swap?.saveKRW ?? 0), 0)
+  };
+}
+
+const SAYS_OVER = /예산\s*(을|를)?\s*(초과|넘|넘어|넘습|넘는)|over budget|초과/i;
+const SAYS_WITHIN = /예산\s*(안|이내|내에|으로 충분)|within budget/i;
+
+/**
+ * 넣은 값끼리의 대조만 한다(근거 없는 가격 판정은 하지 않는다).
+ * - 영수증 합계와 설계도의 부품·세팅 합계가 크게 다른지
+ * - 예산 안인데 "초과"라고 적었는지, 넘는데 "예산 안"이라고 적었는지
+ * - 예산이 넘는데 영수증이 없는지
+ * - 예산이 넉넉한데 가장 싼 등급만 골랐는지
+ * - 뺄 수 있는 줄에 바꿀 것이 적혀 있는지, 바꿔서 주는 금액이 그 줄보다 큰지
+ */
+export function checkReceipt(plan: Pick<BuildPlan, "modules" | "setupItems"> & { cost: Pick<BuildPlan["cost"], "totalKRW" | "budgetKRW" | "verdict" | "options"> & { receipt?: ReceiptLine[]; priceBand?: PriceBand; toBuyKRW?: number } }, budgetOff = false): string[] {
+  const out: string[] = [];
+  const { receipt, priceBand, budgetKRW, verdict, options } = plan.cost;
+  // 예산과 견주는 것은 살 것(가진 부품을 뺀 것)이다
+  const totalKRW = plan.cost.toBuyKRW ?? plan.cost.totalKRW;
+  const words = [...options, ...(receipt ?? []).map((l) => l.why)].join(" ");
+  if (verdict === "within" && SAYS_OVER.test(options.join(" "))) out.push(`합계 ${totalKRW.toLocaleString("ko-KR")}원은 예산 ${budgetKRW!.toLocaleString("ko-KR")}원 안인데, 제안 문장에 '초과'라고 적혀 있어요. 문장을 고쳐 주세요.`);
+  if (verdict === "over" && SAYS_WITHIN.test(options.join(" ")) && !SAYS_OVER.test(options.join(" "))) out.push(`합계 ${totalKRW.toLocaleString("ko-KR")}원이 예산 ${budgetKRW!.toLocaleString("ko-KR")}원을 넘는데, 제안 문장에 '예산 안'이라고 적혀 있어요.`);
+  if ((verdict === "over" || verdict === "tight") && !receipt?.length) out.push("예산을 넘거나 빠듯해요. 왜 최소 이만큼 드는지 cost.receipt(항목 · 금액 · 뺄 수 없는 이유 또는 바꿀 것)를 넣어 주세요.");
+  if (receipt?.length) {
+    const t = receiptTotals(receipt);
+    const planned = totalKRW;
+    if (planned > 0 && t.totalKRW > 0) {
+      const diff = Math.abs(t.totalKRW - planned) / planned;
+      const extra = receipt.filter((l) => ["compute", "service", "shipping", "software", "tool", "other"].includes(l.kind)).reduce((s, l) => s + (l.amountKRW ?? 0), 0);
+      // 영수증에는 설계도에 없는 줄(계산 자원·대행·배송)이 더 있을 수 있다. 그 몫을 빼고 견준다
+      const comparable = Math.abs(t.totalKRW - extra - planned) / planned;
+      if (diff > 0.1 && comparable > 0.1) out.push(`영수증 합계 ${t.totalKRW.toLocaleString("ko-KR")}원과 설계도 합계 ${planned.toLocaleString("ko-KR")}원이 ${Math.round(diff * 100)}% 달라요. 같은 부품을 같은 값으로 적었는지 맞춰 주세요.`);
+    }
+    for (const line of receipt) {
+      if (!line.required && !line.swap) out.push(`'${line.item}'은 꼭 필요하지 않다고 했는데, 무엇으로 바꾸면 얼마가 줄고 무엇을 잃는지(swap)가 없어요.`);
+      if (line.swap && line.amountKRW != null && line.swap.saveKRW > line.amountKRW) out.push(`'${line.item}'을 바꿔 아끼는 금액(${line.swap.saveKRW.toLocaleString("ko-KR")}원)이 그 줄의 금액(${line.amountKRW.toLocaleString("ko-KR")}원)보다 커요.`);
+    }
+  }
+  if (!budgetOff && budgetKRW != null && budgetKRW > 0) {
+    const grades = plan.modules.map((m) => (m as { grade?: PriceBand }).grade).filter(Boolean);
+    const allLowest = priceBand === "lowest" || (grades.length > 0 && grades.every((g) => g === "lowest"));
+    if (allLowest && totalKRW > 0 && budgetKRW >= totalKRW * 3) out.push(`예산 ${budgetKRW.toLocaleString("ko-KR")}원이 합계의 ${Math.floor(budgetKRW / totalKRW)}배인데 가장 싼 등급만 골랐어요. 사용자가 넣은 예산에 맞는 등급(내구·정확도·지원이 나은 부품)도 함께 보여 주세요.`);
+    if (priceBand === "high" && verdict === "over") out.push("예산을 넘는데 넉넉한 등급(high)을 골랐어요. 중간 등급으로 바꾸면 얼마가 되는지도 보여 주세요.");
+  }
+  if (budgetOff && /예산/.test(words) && SAYS_OVER.test(words)) out.push("이 프로젝트는 예산을 정하지 않기로 했는데 '예산 초과'라고 적혀 있어요. 예상 비용만 알려 주세요.");
+  return out;
+}

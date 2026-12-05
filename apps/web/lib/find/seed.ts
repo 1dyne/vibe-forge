@@ -4,7 +4,8 @@ import type { MakerKind } from "./classify";
 // 온보딩에서 스케치한 아이디어를 가입한 뒤의 대장간으로 들고 가는 쪽지.
 // 온보딩 주소와 대장간 주소가 달라도(쿠키가 따로여도) 이어지도록, 서버가 서명한 글자로 넘긴다.
 // 들어 있는 것: 아이디어, 달그락 종류, 받아 적은 한 줄, (있으면) 도깨비불과 대장간.
-export type Seed = { idea: string; kind: MakerKind; sentence: string; fireId: string | null; fireName: string | null; forgeId: string | null; at: number };
+// refs: 온보딩이 보여 준 닮은 공개 프로젝트(lib/find/projects.json의 id, 많아야 3개). 가입 뒤 프로젝트의 참고 링크가 된다.
+export type Seed = { idea: string; kind: MakerKind; sentence: string; fireId: string | null; fireName: string | null; forgeId: string | null; refs?: string[]; at: number };
 
 const key = () => process.env.SESSION_SECRET || "dev-only-seed-secret";
 const sign = (body: string) => createHmac("sha256", key()).update(`find-seed:${body}`).digest("base64url");

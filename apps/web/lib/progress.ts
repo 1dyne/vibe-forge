@@ -16,6 +16,8 @@ export function projectStages(project: LocalProject): Stage[] {
   const totalSteps = project.assembly?.steps.length ?? 0;
   const unknownChecks = plan?.preBuyChecks?.filter((c) => c.status === "unknown").length ?? 0;
   const raw: Array<Omit<Stage, "status"> & { done: boolean; blocked?: boolean }> = [
+    // 첫 대화: 어떤 급의 물건인지·무엇으로 이루어지는지(급 안내·기능 블록). 그 뒤 설계가 이미 나온 예전 프로젝트는 지나간 것으로 본다
+    { key: "first_talk", label: "첫 대화 · 어떤 물건인지", done: !!project.scope || !!project.productForm || !!plan, note: project.scope ? `${project.scope.label}${project.scope.blocks.some((b) => b.chosen == null) ? " · 고를 블록이 남았어요" : ""}` : plan || project.productForm ? "설계도가 먼저 나왔어요" : "만들고 싶은 것을 말하면 어떤 급의 물건인지부터 짚어 드려요" },
     { key: "checklist", label: "체크리스트", done: intakeMissing(w.profile).length === 0, note: intakeMissing(w.profile).length ? `필요: ${intakeMissing(w.profile).join(" · ")}` : "제작 경험과 예산을 확인했어요" },
     { key: "form", label: "완성품 형태", done: !!project.productForm, note: project.productForm ? "완성품 미리보기가 있어요" : "형태 질문 후 완성품 3D를 만들어요" },
     { key: "plan", label: "설계도 · 보드 선택", done: !!plan, note: plan ? `${plan.board.model} · ${plan.stages.length}단계` : "STEP 0~5 순서로 보드와 부품을 정해요", sub: [
@@ -39,7 +41,7 @@ export function projectStages(project: LocalProject): Stage[] {
 // 단계마다 실제로 드는 품이 다르다. 여덟 단계를 똑같이 1로 세면 부품도 사지 않은
 // 사람에게 7/8(88%)이라고 말하게 되는데, 그건 거짓말이고 한 번 겪으면 이 숫자를
 // 다시는 믿지 않는다. 뒤로 갈수록 무겁게 주고, 대장간은 조립 단계 진척만큼만 준다.
-const WEIGHT: Record<string, number> = { checklist: 1, form: 1, plan: 2, circuit: 2, circuit_ok: 1, mockup_ok: 1, assembly: 2, workshop: 8 };
+const WEIGHT: Record<string, number> = { first_talk: 1, checklist: 1, form: 1, plan: 2, circuit: 2, circuit_ok: 1, mockup_ok: 1, assembly: 2, workshop: 8 };
 
 export function projectProgress(project: LocalProject) {
   const stages = projectStages(project);
@@ -54,6 +56,20 @@ export function projectProgress(project: LocalProject) {
     else if (stage.key === "workshop" && steps > 0) earned += weight * Math.min(1, builtSteps / steps);
   }
   const everything = stages.every((s) => s.status === "done");
+  const release = project.release;
+  // 완성한 버전은 100%다(조립 결과를 다 보내지 않고 완성해도, 사람이 다 만들었다고 정한 것이다)
+  if (release?.status === "complete") return { percent: 100, current: null, blocked: false, done: stages.length, total: stages.length, version: release.current };
+  // v2부터는 그 버전의 일로 다시 센다: 이어받은 문제를 고친 것 + QA를 다시 확인한 것
+  if (release && release.current > 1) {
+    const qa = project.qa;
+    const issues = (qa?.issues ?? []).filter((i) => i.status === "open" || (i.fixedInVersion ?? 0) >= release.current);
+    const resolved = issues.filter((i) => i.status !== "open").length;
+    const items = qa?.enabled ? qa.items : [];
+    const answered = items.filter((i) => i.result).length;
+    const work = issues.length + items.length;
+    const current: Stage = { key: "version", label: `v${release.current} 고치고 다시 확인`, status: "current", note: `문제 ${resolved}/${issues.length} 해결 · QA ${answered}/${items.length} 확인` };
+    return { percent: work ? Math.min(99, Math.round(((resolved + answered) / work) * 100)) : 0, current, blocked: stages.some((s) => s.status === "blocked"), done: resolved + answered, total: work, version: release.current };
+  }
   return {
     percent: everything ? 100 : Math.min(99, Math.round((earned / total) * 100)),
     current: stages.find((s) => s.status === "current" || s.status === "blocked") ?? null,

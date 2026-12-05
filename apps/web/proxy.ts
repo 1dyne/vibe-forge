@@ -2,14 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { sessionSecretFrom, userTokenFrom, verifySession } from "./lib/session";
 import { publicUrl } from "./lib/request-security";
 
-const publicPaths = new Set(["/login", "/find", "/join", "/terms", "/privacy", "/api/link", "/u", "/auth/verify", "/auth/reset", "/api/mcp", "/oauth/authorize", "/api/session", "/api/health", "/characters/idle.png", "/characters/thinking_1.png", "/characters/thinking_2.png", "/manifest.webmanifest", "/icon.png", "/apple-icon.png"]);
+const publicPaths = new Set(["/login", "/landing", "/find", "/join", "/terms", "/privacy", "/api/link", "/u", "/auth/verify", "/auth/reset", "/api/mcp", "/oauth/authorize", "/api/session", "/api/health", "/characters/idle.png", "/characters/thinking_1.png", "/characters/thinking_2.png", "/manifest.webmanifest", "/icon.png", "/apple-icon.png"]);
 // The install prompt fetches the manifest and icons before anyone logs in.
 // /api/mcp/ authenticates with the participant token in its path; /u/<token>
 // is the older dashboard link form (new links use /u#<token>).
 // /api/helper/ 는 도우미가 OAuth 토큰으로 오는 자리다. 쿠키 관문 대신 각 라우트가 직접 확인한다
 // (도우미 자리는 Bearer 토큰, 화면 자리는 로그인 세션).
 // 달그락 그림은 가입 전 소개 화면에서도 보여야 한다.
-const publicPrefixes = ["/characters/", "/api/helper/", "/icons/", "/demo/", "/api/mcp/", "/u/", "/.well-known/", "/api/oauth/", "/api/auth/", "/find/", "/f/", "/api/find/"];
+const publicPrefixes = ["/characters/", "/landing/", "/api/helper/", "/icons/", "/demo/", "/api/mcp/", "/u/", "/.well-known/", "/api/oauth/", "/api/auth/", "/find/", "/f/", "/api/find/"];
 // 온보딩 전용 도메인(쉼표로 여러 개). 이 도메인의 첫 화면은 바로 도깨비불 찾기(/find)다.
 const landingHosts = () => (process.env.FIND_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
 
@@ -27,6 +27,7 @@ export async function proxy(request: NextRequest) {
   if (pathname === "/start") return NextResponse.redirect(publicUrl(request, "/find"), 308);
   if (publicPaths.has(pathname) || publicPrefixes.some((prefix) => pathname.startsWith(prefix))) return NextResponse.next();
   if (!process.env.APP_PASSWORD || !process.env.SESSION_SECRET) {
+    if (pathname === "/") { const url = request.nextUrl.clone(); url.pathname = "/landing"; return NextResponse.rewrite(url); }
     if (request.nextUrl.pathname.startsWith("/api/")) return NextResponse.json({ error: "로그인 설정이 필요합니다." }, { status: 503 });
     return NextResponse.redirect(publicUrl(request, "/login?setup=required"));
   }
@@ -34,6 +35,8 @@ export async function proxy(request: NextRequest) {
   const cookie = request.cookies.get("dalgeurak_session")?.value;
   const valid = userTokenFrom(cookie) !== null || sessionSecretFrom(cookie) !== null || await verifySession(cookie, process.env.SESSION_SECRET);
   if (valid) return NextResponse.next();
+  // 로그인하지 않은 사람의 대표 주소 첫 화면은 설명형 소개(무엇을 넣으면 무엇이 나오는지)다.
+  if (pathname === "/") { const url = request.nextUrl.clone(); url.pathname = "/landing"; return NextResponse.rewrite(url); }
   if (request.nextUrl.pathname.startsWith("/api/")) return NextResponse.json({ error: "다시 로그인해주세요." }, { status: 401 });
   return NextResponse.redirect(publicUrl(request, "/login"));
 }

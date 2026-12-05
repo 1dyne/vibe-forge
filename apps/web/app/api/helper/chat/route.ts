@@ -4,12 +4,16 @@ import { z } from "zod";
 import { MAX_IMAGES, MAX_IMAGE_CHARS, RelayError, enqueueJob, helperStatus } from "../../../../lib/helper-relay";
 import { getProject, mutateProject } from "../../../../lib/local-project-store";
 import { hit } from "../../../../lib/rate-limit";
-import { hasValidOrigin } from "../../../../lib/request-security";
+import { hasValidOrigin, publicUrl } from "../../../../lib/request-security";
+import { pathFor } from "../../../../lib/web-ai/path";
+import { startServerTurn } from "../../../../lib/web-ai/server-turn";
 import { canAccess, getViewer, notFound, unauthorized, withViewerVault } from "../../../../lib/viewer";
 
 export const dynamic = "force-dynamic";
+// 웹 안의 AI가 답할 때는 응답을 돌려준 뒤에도 그 턴을 끝까지 돌린다(after). 조립 설명서는 몇 분 걸릴 수 있다.
+export const maxDuration = 600;
 
-const Body = z.object({ projectId: z.string().uuid().nullish(), text: z.string().trim().min(1).max(4000), channel: z.enum(["main", "chief", "hwlead", "hw", "sw", "me", "id"]).default("main"), model: z.string().min(1).max(80).nullish(), images: z.array(z.object({ name: z.string().max(120).default("사진"), dataUrl: z.string().max(MAX_IMAGE_CHARS).regex(/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/) }).strict()).max(MAX_IMAGES).optional(), retry: z.boolean().optional() }).strict();
+const Body = z.object({ projectId: z.string().uuid().nullish(), text: z.string().trim().min(1).max(4000), channel: z.enum(["main", "chief", "hwlead", "hw", "sw", "me", "id"]).default("main"), model: z.string().min(1).max(80).nullish(), images: z.array(z.object({ name: z.string().max(120).default("사진"), dataUrl: z.string().max(MAX_IMAGE_CHARS).regex(/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/) }).strict()).max(MAX_IMAGES).optional(), retry: z.boolean().optional(), mode: z.enum(["work", "evaluate"]).default("work"), instruction: z.boolean().optional() }).strict();
 
 // 화면(휴대폰이든 PC든)에서 한 말을 그 사람 컴퓨터의 연결 앱에게 넘긴다.
 // AI 호출은 연결 앱이 그 사람의 ChatGPT 요금제로 하므로 여기서는 비용을 세지 않는다.
@@ -24,7 +28,9 @@ async function handlePOST(request: NextRequest) {
   const input = parsed.data;
   let project = input.projectId ? await getProject(input.projectId) : null;
   if (input.projectId && (!project || !canAccess(viewer, project))) return notFound();
-  if (!helperStatus(viewer.user.id).online) return NextResponse.json({ error: "컴퓨터의 달그락 연결 앱이 꺼져 있어요. 연결 앱을 켜면 여기서 바로 대화할 수 있어요.", code: "offline" }, { status: 409 });
+  // 누가 답하는가: 연결 앱이 켜져 있으면 연결 앱, 아니면 웹 안의 AI(켜져 있을 때), 둘 다 아니면 연결을 안내한다.
+  const path = pathFor(viewer.user, helperStatus(viewer.user.id).online);
+  if (path === "own") return NextResponse.json({ error: "컴퓨터의 달그락 연결 앱이 꺼져 있어요. 연결 앱을 켜면 여기서 바로 대화할 수 있어요.", code: "offline" }, { status: 409 });
   const images = (input.images ?? []).map((image) => ({ name: image.name ?? "사진", dataUrl: image.dataUrl as string }));
   try {
     // 말을 먼저 기록하고 넘긴다. 연결 앱은 일을 받을 때 기록을 함께 읽는다.
@@ -32,6 +38,11 @@ async function handlePOST(request: NextRequest) {
     // 맨 끝만 보면 안 된다. 답이 기록된 뒤에 받기만 끊긴 경우에는 그 답이 맨 끝이고, 내 말은 그 앞에 있다.
     const recorded = (text: string) => !!input.retry && project!.messages.filter((m) => (m.channel ?? "main") === input.channel).slice(-4).some((m) => m.role === "user" && m.text === text);
     if (project && !recorded(images.length ? `${input.text}\n\n(사진 ${images.length}장을 함께 보냈어요)` : input.text)) project = await mutateProject(project.id, (p) => { p.messages.push({ id: randomUUID(), role: "user", channel: input.channel, text: images.length ? `${input.text}\n\n(사진 ${images.length}장을 함께 보냈어요)` : input.text, createdAt: new Date().toISOString() }); });
+    if (path === "server") {
+      const started = await startServerTurn({ user: viewer.user, vault: viewer.vault, project, channel: input.channel, text: input.text, images, mode: input.mode ?? "work", instruction: !!input.instruction, dashboardUrl: publicUrl(request, "/").toString() });
+      if ("status" in started) return NextResponse.json({ error: started.error, code: started.code, balanceUsd: started.balanceUsd, project }, { status: started.status });
+      return NextResponse.json({ jobId: started.job.id, project, path });
+    }
     const job = enqueueJob({ userId: viewer.user.id, projectId: project?.id ?? null, channel: input.channel, text: input.text, model: input.model ?? null, images });
     return NextResponse.json({ jobId: job.id, project });
   } catch (error) {
