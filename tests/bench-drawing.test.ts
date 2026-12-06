@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { KITS, kitById } from "../apps/web/lib/bench/kits";
+import { samKit } from "../apps/web/lib/bench/sam-kit";
 import { stepFocus } from "../apps/web/lib/bench/focus";
 import { anchorText, shortName, stepLabels } from "../apps/web/lib/bench/labels";
 import { layoutLabels, layoutProblems, type LayoutItem } from "../apps/web/lib/bench/label-layout";
 
-const sam = kitById("sam-scale")!;
+// 화면에는 내놓지 않는 시험용 키트
+const sam = samKit();
 const solder = kitById("solder-basics")!;
 
 describe("step focus (camera fit targets)", () => {

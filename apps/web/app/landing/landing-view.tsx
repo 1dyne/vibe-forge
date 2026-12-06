@@ -6,10 +6,6 @@ import { rememberEntry, track } from "../find/track";
 // 가입하면 받는 시작 한도. 웹 안의 AI(P1)의 시작 한도 값이 바뀌면 여기만 고친다.
 const START_CREDIT = "1달러";
 
-// 사만다 재고 저울: 달그락이 실물로 만들어 본 예시. 그림은 모두 달그락 대장간의 실제 화면을 잘라 온 것이다
-// (docs/landing-stills/README.md에 어떻게 찍었는지 적어 둠).
-const SAM_IDEA = "나사·너트처럼 작고 많은 재고를 하나하나 세기 힘들어요. 통째로 올리면 무게로 개수를 알려 주는 작은 저울을 만들고 싶어요.";
-
 const FLOW: Array<{ img: string; color: string; title: string; body: string }> = [
   { img: "/characters/idle.png", color: "#9DD2C8", title: "아이디어를 넣어요", body: "만들고 싶은 것이나 요즘 귀찮은 일을 한 줄로 적어요. 대장 달그락이 몇 가지를 되물어 정해요." },
   { img: "/characters/hw/idle.png", color: "#9DA2DF", title: "조립 설명서를 받아요", body: "달그락들이 보드·센서·전원을 골라 3D 완성품 모습, 조립 순서, 부품 목록과 어림 비용을 한 장에 만들어요. 전압·핀·치수는 서버가 숫자로 검사해요. 보고 ‘이대로 만들게요’ 또는 ‘바꾸고 싶어요’를 골라요." },
@@ -33,27 +29,6 @@ export default function LandingView() {
           <a className="l-login" href="/login">이미 계정이 있어요 · 로그인</a>
         </div>
       </div>
-      <figure className="l-hero-shot" aria-label="받게 되는 조립 설명서의 실제 예시: 사만다 재고 저울">
-        <div className="l-hero-idea"><small>넣은 아이디어</small>“{SAM_IDEA.split(".")[0]}.”</div>
-        <img className="l-hero-sheet" src="/landing/sam-instruction.webp" alt="사만다 재고 저울의 조립 설명서: 왼쪽은 3D 완성품, 오른쪽은 3D 작업대의 조립 단계" width={1800} height={1290} />
-        <figcaption>받은 조립 설명서 · 3D 완성품과 조립 단계, 아래로 부품 목록과 두 갈래 버튼 (실제 달그락 화면)</figcaption>
-      </figure>
-    </section>
-
-    <section className="l-example">
-      <Reveal><span className="tag">실제 예시 · 사만다 재고 저울</span><h2>한 줄에서 완성까지,<br />이렇게 나왔어요</h2>
-        <p className="lead">달그락 운영자가 이 흐름으로 직접 만들어 써 본 저울이에요. 아래 그림은 모두 달그락 대장간의 실제 화면이에요.</p></Reveal>
-      <ol className="l-steps">
-        <Reveal as="li" kind="left"><b><i>1</i>아이디어 한 줄</b>
-          <div className="l-quote">“{SAM_IDEA}”</div>
-          <p>대장 달그락이 이렇게 정리했어요: 5kg 로드셀로 무게를 재고, 화면은 휴대폰 앱이 대신하고, 블루투스로 이어요.</p></Reveal>
-        <Reveal as="li" kind="right"><b><i>2</i>회로</b>
-          <figure className="shot"><img src="/landing/sam-circuit.webp" alt="보드 U1, 앰프 HX1, 로드셀 LC1 사이의 연결선과 핀 이름 목록" loading="lazy" width={420} height={510} /><figcaption>보드·앰프·로드셀을 어느 핀끼리 잇는지. 실제 모양이 아직 없는 부품은 사각형으로 보여요.</figcaption></figure></Reveal>
-        <Reveal as="li" kind="left"><b><i>3</i>3D로 따라 하는 조립</b>
-          <figure className="shot"><img src="/landing/sam-assembly.webp" alt="3D 작업대에서 ATOMS3 Lite 보드를 HX711 헤더에 꽂는 장면" loading="lazy" width={420} height={318} /><figcaption>조립 단계 중 하나: 보드를 헤더에 꽂기. 손대는 곳에 이름표가 붙고, 단계마다 확인할 것이 나와요.</figcaption></figure></Reveal>
-        <Reveal as="li" kind="right"><b><i>4</i>확인하고 완성</b>
-          <figure className="shot"><img src="/landing/sam-done.webp" alt="v1 완성 표시와 v2 시작 버튼이 있는 완성 화면" loading="lazy" width={415} height={280} /><figcaption>체크리스트에 다 답한 뒤 v1 완성. 설계가 잠기고, 고칠 것은 v2에서 이어 가요.</figcaption></figure></Reveal>
-      </ol>
     </section>
 
     <section>
@@ -81,16 +56,15 @@ export default function LandingView() {
     <section>
       <Reveal><span className="tag">솔직하게</span><h2>무엇이 되고,<br />무엇이 아직인가</h2></Reveal>
       <div className="l-two">
-        <Reveal kind="left"><div className="l-box yes"><b>달그락이 실물로 확인한 것</b><ul>
-          <li>사만다 재고 저울 v1: 회로, 3D 출력 몸체, 조립, 펌웨어, 휴대폰 앱 연결까지 실제로 만들어 썼어요.</li>
-          <li>만들면서 조립 방법 두 곳(받침대 고정, 순서)은 사람이 고쳐야 했어요. 그 뒤로 조립 순서와 고정 방법을 서버가 검사해요.</li>
-          <li>써 보며 찾은 문제(빈 저울의 무게 흔들림 등)는 v2의 할 일로 남아 있어요.</li>
-        </ul></div>
-          <figure className="shot l-issues"><img src="/landing/sam-issues.webp" alt="사만다 저울 v1에서 발견된 문제 기록: 빈 저울 흔들림, 앱 이동 불편" loading="lazy" width={415} height={340} /><figcaption>사만다 v1에 남은 문제 기록 (실제 화면)</figcaption></figure></Reveal>
+        <Reveal kind="left"><div className="l-box yes"><b>지금 되는 것</b><ul>
+          <li>아이디어 한 줄에서 3D 완성품 모습, 회로, 조립 순서, 부품 목록과 어림 비용까지 한 장으로 나와요.</li>
+          <li>전압·핀·치수, 조립 순서와 고정 방법은 서버가 숫자로 검사해요.</li>
+          <li>만든 뒤 확인(체크리스트), 완성(v1) 기록, 고칠 것을 v2로 넘기는 흐름이 있어요.</li>
+        </ul></div></Reveal>
         <Reveal kind="right"><div className="l-box not"><b>아직 아무도 실물로 만들어 보지 않은 것</b><ul>
           <li>이 화면에서 바로 펌웨어 올리기: 만들어 두었지만 실제 보드로는 아직 확인하지 못했어요.</li>
           <li>기판(PCB) 주문, 로봇, 드론: 아직 설계 전이에요.</li>
-          <li>달그락이 실물로 확인한 완성작은 아직 사만다 저울 하나예요. 다른 아이디어는 설계까지 나오지만, 실제로 맞는지는 만들어 보며 확인해야 해요.</li>
+          <li>공개할 수 있는 실물 완성 예시는 아직 없어요. 설계까지는 나오지만, 실제로 맞는지는 만들어 보며 확인해야 해요.</li>
           <li>설계 검사의 일부 기준값은 출처를 확인하지 못해 ‘확인 필요’로 표시돼요. 실제 모양이 없는 부품은 사각형으로 보여요.</li>
         </ul></div></Reveal>
       </div>

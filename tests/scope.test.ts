@@ -1,3 +1,4 @@
+import { kitById } from "../apps/web/lib/bench/kits";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -208,11 +209,14 @@ describe("참고 링크와 온보딩", () => {
 });
 
 describe("판정 규칙", () => {
-  it("실물로 확인한 영역은 사만다 저울 하나뿐이다", () => {
-    expect(territoryOf({ name: "사만다 재고 저울", idea: "로드셀 저울" }, "none", "onboard", "sam-scale").verified).toBe(true);
-    expect(territoryOf({ name: "사만다 재고 저울", idea: "로드셀 저울" }, "little", "onboard", "sam-scale").verified).toBe(false);
-    expect(territoryOf({ name: "화분 센서", idea: "흙이 마르면" }, "none", "onboard", "sam-scale").verified).toBe(false);
-    expect(territoryOf({ name: "사만다 재고 저울", idea: "로드셀 저울" }, "none", "onboard", null).verified).toBe(false);
+  it("공개한 기준 설계가 없어서 어떤 프로젝트도 실물 확인 영역으로 표시되지 않는다", () => {
+    expect(territoryOf({ name: "재고 저울", idea: "로드셀 저울" }, "none", "onboard", "sam-scale").verified).toBe(false);
+    expect(territoryOf({ name: "화분 센서", idea: "흙이 마르면" }, "none", "onboard", null).verified).toBe(false);
+  });
+
+  it("사람에게 보이는 화면과 AI 지침에 운영자 개인 프로젝트 이름이 없다", () => {
+    expect(SERVER_INSTRUCTIONS).not.toMatch(/사만다|Samantha/);
+    expect(kitById("sam-scale")).toBeNull();
   });
 
   it("움직임과 블록이 맞지 않으면 알린다", () => {

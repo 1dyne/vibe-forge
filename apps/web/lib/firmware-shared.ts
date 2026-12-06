@@ -34,7 +34,7 @@ export type BoardFlash = {
 };
 
 const ESP32_URL = "https://espressif.github.io/arduino-esp32/package_esp32_index.json";
-// 사만다 펌웨어가 실물 보드에서 컴파일·업로드 확인된 버전(1dyne/sam-stock-audit-mate firmware/README.md: "3.3.x, 4.x 아님").
+// 실물 보드에서 컴파일·업로드가 확인된 코어 버전대("3.3.x, 4.x 아님").
 // XIAO ESP32S3의 USB 시리얼 메뉴는 다른 보드와 반대(CDCOnBoot.default = 켜짐)라 옵션을 붙이지 않는다 (arduino-esp32 boards.txt 3.3.8·3.3.13에서 확인).
 const ESP32_CORE_VERSION = "3.3.13";
 const LAYOUT_ESP32 = { bootloader: 0x1000, partitions: 0x8000, bootApp0: 0xe000, app: 0x10000 };

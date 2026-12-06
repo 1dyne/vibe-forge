@@ -81,7 +81,7 @@ function AddItem({ busy, post }: { busy: boolean; post: Post }) {
   return <form className="qa-add" onSubmit={async (e) => { e.preventDefault(); if (!ready) return; if (await post("qa", { action: "add_item", area, title: title.trim(), how: how.trim(), expect: expect.trim() })) { setTitle(""); setHow(""); setExpect(""); setOpen(false); } }}>
     <h5>확인할 것 더하기</h5>
     <label className="issue-field"><span>영역</span><select value={area} onChange={(e) => setArea(e.target.value as QaArea)}>{QA_AREAS.map((a) => <option key={a} value={a}>{QA_AREA_LABEL[a]}</option>)}</select></label>
-    <label className="issue-field"><span>제목</span><input value={title} maxLength={60} placeholder="예: 셈과 사만다 오가기" onChange={(e) => setTitle(e.target.value)} /></label>
+    <label className="issue-field"><span>제목</span><input value={title} maxLength={60} placeholder="예: 앱 화면 사이 이동이 불편해요" onChange={(e) => setTitle(e.target.value)} /></label>
     <label className="issue-field"><span>할 일 <small>한 번에 동작 하나</small></span><input value={how} maxLength={300} placeholder="예: 개수 화면에서 무게 화면으로 가 봐요." onChange={(e) => setHow(e.target.value)} /></label>
     <label className="issue-field"><span>정상이면 보이는 것</span><input value={expect} maxLength={300} placeholder="예: 두 번 안에 가요." onChange={(e) => setExpect(e.target.value)} /></label>
     <div className="qa-actions"><button className="vf-primary" disabled={busy || !ready}>더하기</button><button type="button" className="vf-link" onClick={() => setOpen(false)}>그만두기</button></div>

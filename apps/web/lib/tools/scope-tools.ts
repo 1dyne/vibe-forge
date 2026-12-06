@@ -13,7 +13,7 @@ export const GUIDE_SECTION = `## 첫 대화: 급 → 기능 블록 → 참고 �
 1. **급 안내 (set_project_scope)**: "이건 이런 급의 물건이에요"를 한두 문장으로 먼저 말한다. 기준은 둘 — 움직이는가(motion: none 안 움직임 / little 고개·문처럼 조금 / mobile 돌아다니거나 물건을 다룸 / learned 배워서 움직임) × 두뇌가 어디 있는가(brain: external 바깥의 PC·서버·클라우드 / onboard 몸 안). 예: 카메라·스피커·작은 화면·무선이 달리고 두뇌가 로컬 AI 서버에 있으면 로봇 직전의 "AI 기기", 거기에 고개 모터를 달면 "데스크봇". 로봇이 아닌 물건(센서 장치·조명·저울)도 같은 칸에 놓는다.
    - 급마다 대략의 비용(minKRW~maxKRW)·기간·난이도(1~5)·위험과 "한 칸 더 가면 무엇이 더 필요한지(nextTier)"를 넣는다. 어림이면 basis assumed.
    - 위험·법규가 걸리는 영역(드론 drone, 리튬 전지 lithium, 220V mains, 무선 판매 radio, 힘센 기구 heavy)은 domains에 넣는다. 서버가 안전 검토의 필수 항목과 "공식 기준을 확인할 곳"을 붙인다. 법규는 단정하지 말고 "공식 기준을 확인하세요"와 확인할 곳을 안내한다.
-   - 달그락이 실물로 만들어 확인한 것은 지금 사만다 재고 저울 하나뿐이다(verifiedBuild: "sam-scale"). 그 밖은 서버가 "아직 달그락에서 실물로 확인되지 않은 영역"으로 표시한다. 그래도 길을 막지 않는다 — 기판 주문, 움직이는 로봇, 드론도 방향과 영수증을 제시한다.
+   - 달그락이 실물로 만들어 확인해 공개한 기준 설계는 아직 없다(verifiedBuild는 null). 서버가 모든 프로젝트를 "아직 달그락에서 실물로 확인되지 않은 영역"으로 표시한다. 그래도 길을 막지 않는다 — 기판 주문, 움직이는 로봇, 드론도 방향과 영수증을 제시한다.
 2. **기능 블록 (set_project_scope의 blocks)**: 아이디어를 보기·듣기·말하기·보여 주기·움직이기·느끼기(센서)·생각하기(두뇌)·연결·전원·몸으로 나눈다. 블록마다 고를 수 있는 기술 2~3개와 차이(비용·난이도·좋은 점·포기하는 점)를 넣고, 권고(recommended)와 이유를 붙인다. 사람은 화면에서 고르거나 권고를 받는다. get_project의 scope.blocks[].chosen이 사람이 고른 것이다(없으면 권고대로 간다고 가정). 이것은 "무엇으로 이루어지는가"이고, 설계도(set_build_plan)의 structure·stages는 그 뒤에 "어떻게 잇고 어떤 순서로 만드는가"다.
 3. **참고 링크 (record_reference)**: 사용자가 따라 해 보고 싶은 링크(GitHub 저장소, 튜토리얼, 영상, 공개 프로젝트)를 주면 "그대로 / 이 부분을 바꿔서" 중 무엇인지 묻는다. 달그락 서버는 링크를 열지 않는다. 네가 웹을 읽을 수 있으면 읽고 출처 URL·라이선스·원작자·부품·연결을 record_reference로 남긴다. 읽을 수 없으면 지어내지 말고, 사람에게 원문의 부품 목록·연결·라이선스를 붙여 달라고 하거나(readStatus pasted) 웹을 읽을 수 있는 커넥터·연결 앱으로 읽게 안내한다. 라이선스·원작자를 모르면 null로 둔다. 온보딩 추천에서 넘어온 프로젝트는 이미 참고 링크로 들어 있다(get_project의 references).
 4. **최소 비용 영수증 (set_build_plan의 cost.receipt)**: 예산은 사용자의 것이다. 장비·돈의 한계를 미리 가정해 길을 막지 않는다. 넣은 (심리적) 예산에 맞는 가격대의 부품을 고르고 cost.priceBand(lowest/mid/high)와 모듈마다 grade로 적는다. 예산이 모자라면 "왜 최소 N원이 필요한지"를 줄마다 무엇 · 얼마 · 왜 뺄 수 없는지(required: true) 또는 무엇으로 바꾸면 얼마가 줄고 무엇을 잃는지(required: false + swap)로 적는다. 그래픽카드·클라우드 대여(compute), 도구(tool), 출력·기판 대행(service), 배송(shipping)도 영수증의 줄이다. 1억이든 10억이든 방향은 제시하고, 감당할지는 사용자가 정한다. 서버가 영수증과 설계도 합계, 예산 판정과 문장을 대조해 cost.receiptCheck로 돌려준다.
@@ -89,7 +89,7 @@ export const tools: ToolDefinition[] = [
       risks: { type: "array", maxItems: 6, items: { type: "string" } },
       domains: { type: "array", items: { type: "string", enum: Object.keys(RISK_DOMAINS) }, description: "위험·법규 영역: drone, lithium, mains(220V), radio(무선 판매), heavy(힘센 기구)" },
       nextTier: { type: ["object", "null"], additionalProperties: false, required: ["needs", "addedKRW"], description: "한 칸 더 가면 무엇이 되고 무엇이 더 필요한지", properties: { label: { type: "string" }, needs: { type: "array", minItems: 1, maxItems: 6, items: { type: "string" } }, addedKRW: { type: ["integer", "null"] } } },
-      verifiedBuild: { type: ["string", "null"], description: `달그락이 실물로 확인한 기준 설계를 따르면 그 id (${VERIFIED_BUILDS.map((b) => `${b.id}=${b.name}`).join(", ")}). 아니면 null` },
+      verifiedBuild: { type: ["string", "null"], description: `달그락이 실물로 확인한 기준 설계를 따르면 그 id (${VERIFIED_BUILDS.map((b) => `${b.id}=${b.name}`).join(", ") || "지금은 없음"}). 아니면 null` },
       blocks: { type: "array", minItems: 1, maxItems: 10, items: blockSchema }
     } } } },
     run: async (input, context) => {
