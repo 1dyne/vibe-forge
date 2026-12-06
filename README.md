@@ -138,11 +138,7 @@ npm run dev
 | 폴더 | 내용 |
 |---|---|
 | `apps/web` | 화면과 API (Next.js) |
-| `apps/worker` | 후속 작업용 백그라운드 워커 진입점 |
-| `packages/schema`, `domain`, `rules` | 데이터 구조와 규칙 검사 |
-| `packages/agents` | OpenAI·Anthropic·mock 연결 |
-| `packages/db` | Postgres 스키마와 migration |
-| `config` | 모델 역할·비용·판매처 설정 |
+| `packages/wiring-lint`, `print-check`, `tolerance` | 들여온 검사기 (배선·출력 규칙·공차) |
 | `tests` | 유료 API 없이 돌아가는 자동 검사 |
 | `asset` | 달그락 캐릭터 원본 |
 

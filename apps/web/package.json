@@ -7,8 +7,6 @@
     "build": "next build"
   },
   "dependencies": {
-    "@dalgeurak/agents": "*",
-    "@dalgeurak/domain": "*",
     "@dalgeurak/print-check": "*",
     "@dalgeurak/tolerance": "*",
     "@dalgeurak/wiring-lint": "*",

@@ -55,13 +55,5 @@ export function canAccess(viewer: Viewer, project: Pick<LocalProject, "ownerId">
   return viewer.kind === "operator" ? !project.ownerId : project.ownerId === viewer.user.id;
 }
 
-// 예전 "웹 안의 AI" 경로(정해진 형식의 답 한 번: /api/projects POST, messages, workflow plan, build·evaluate·repair).
-// 참여자의 웹 안의 AI는 이제 도구 고리(lib/web-ai, /api/helper/chat)로만 가고 잔액에서 빠진다.
-// 예전 경로는 잔액을 거치지 않으므로 운영자(자기 키)에게만 남긴다.
-export function canUseWebAi(viewer: Viewer): boolean {
-  return viewer.kind === "operator";
-}
-
 export const unauthorized = () => NextResponse.json({ error: "다시 로그인해주세요." }, { status: 401 });
 export const notFound = () => NextResponse.json({ error: "프로젝트를 찾을 수 없습니다." }, { status: 404 });
-export const webAiDenied = () => NextResponse.json({ error: "이 요청은 이제 쓰지 않는 길이에요. 대화는 화면 아래의 입력칸에서 해 주세요. 달그락 AI나 내 AI가 같은 도구로 설계를 이어 가요." }, { status: 403 });

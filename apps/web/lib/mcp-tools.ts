@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { buildFromSubmission } from "./build-pipeline";
-import { PlanSchema } from "./design-agent";
+import { PlanSchema } from "./plan-schema";
 import { applyAgentPlan, createProject, getMakerProfile, getProject, listProjects, mutateProject, saveMakerProfile } from "./local-project-store";
 import type { AgentId, AgentPlan, DevProfile, LocalProject, MakerProfile } from "./project-types";
 import { CHECKLIST, checklistMissing, checklistText } from "./checklist";

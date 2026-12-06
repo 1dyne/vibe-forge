@@ -1,10 +1,8 @@
+// 회로 제출(submit_circuit)을 받아 결정론적으로 회로·펌웨어·CAD와 규칙 검사를 만든다. 모델 호출은 없다.
 import { randomUUID } from "node:crypto";
-import { AnthropicModelAdapter } from "@dalgeurak/agents";
-import { calculateModelCost } from "@dalgeurak/domain";
 import { z } from "zod";
-import { withLocalCostReservation } from "./local-cost-ledger";
 import { circuitRuleChecks } from "./checkers/wiring";
-import type { BuildBlueprint, BuildResult, EvaluatorReport, FirmwarePlatform, LocalProject, MakerProfile, ProductFeature, PinAssignment, ProjectArtifact, RuleCheck, ShapePart } from "./project-types";
+import type { BuildBlueprint, BuildResult, EvaluatorReport, FirmwarePlatform, MakerProfile, ProductFeature, PinAssignment, ProjectArtifact, RuleCheck, ShapePart } from "./project-types";
 
 const Verdict = z.enum(["pass", "fail", "unknown"]);
 const BlueprintSeedSchema = z.object({
@@ -135,15 +133,6 @@ export function normalizeBlueprintWiring(blueprint: BuildBlueprint): BuildBluepr
     ]
   };
 }
-
-const evaluatorJsonSchema = {
-  type: "object", additionalProperties: false, required: ["summary", "hwVerdict", "hwFinding", "measurement", "swVerdict", "swFinding", "firmwareRun"],
-  properties: {
-    summary: { type: "string", maxLength: 160 },
-    hwVerdict: { type: "string", enum: ["pass", "fail", "unknown"] }, hwFinding: { type: "string", maxLength: 160 }, measurement: { type: "string", maxLength: 200 },
-    swVerdict: { type: "string", enum: ["pass", "fail", "unknown"] }, swFinding: { type: "string", maxLength: 160 }, firmwareRun: { type: "string", maxLength: 200 }
-  }
-} as const;
 
 function deterministicChecks(blueprint: BuildBlueprint): RuleCheck[] {
   const checks: RuleCheck[] = [];
@@ -290,39 +279,6 @@ function generateCircuitMarkdown(blueprint: BuildBlueprint, checks: RuleCheck[])
   return `# ${blueprint.title}\n\n전원: ${blueprint.supplyVoltage} V · 보드: ${blueprint.board}\n\n## 부품\n\n| Ref | 종류 | 값/모델 | 이유 |\n|---|---|---|---|\n${components}\n\n## Net\n\n| 이름 | 종류 | 연결 |\n|---|---|---|\n${nets}\n\n## 결정론적 검사\n\n${verdicts}\n`;
 }
 
-async function callBlueprint(project: LocalProject): Promise<BuildBlueprint> {
-  const adapter = new AnthropicModelAdapter(process.env.ANTHROPIC_MODEL_SMALL ?? "");
-  // Korean blueprints with parts, nets and an enclosure ran past 1,200
-  // tokens and were cut off; 3,500 leaves room while staying under the
-  // 0.05 USD per-turn floor at the assumed 2/10 USD per million price.
-  const maximumUsd = 0.05;
-  const turnLimit = Number(process.env.LLM_COST_LIMIT_PER_TURN_USD ?? 0);
-  const dailyLimit = Number(process.env.LLM_COST_LIMIT_PER_DAY_USD ?? 0);
-  if (turnLimit < 0.05 || dailyLimit < maximumUsd) throw new Error("LIVE_BUDGET_BLOCKED");
-  return withLocalCostReservation(maximumUsd, dailyLimit, async () => {
-    const result = await adapter.call({
-      role: "domain_hw",
-      schemaName: "build_blueprint",
-      schema: blueprintJsonSchema as unknown as Record<string, unknown>,
-      maxOutputTokens: 3500,
-      effort: "low",
-      instructions: [
-        "달그락 대장간의 회로·기구·펌웨어 설계자다.",
-        "사용자의 전체 비전 중 오늘 검증할 첫 목업 하나만 설계한다. 미래 보행 기능은 포함하지 않는다.",
-        "Arduino 프레임워크 보드 하나와 3.3~12V 저전압 회로만 제안한다.",
-        "AC 전원, 리튬 셀 직접 충전, 고전압, 고전류 설계는 제안하지 않는다.",
-        "부품 재고나 정확한 기구 치수를 확인했다고 주장하지 말고 assumptions와 humanChecks에 넣는다.",
-        "sensor, actuator, camera는 각 한 항목으로 짧게 쓴다. pinAssignments는 실제 목업에 필요한 최대 6개만 쓰고 중복하지 않는다.",
-        "프로젝트에 필요 없는 sensor, actuator, camera는 정확히 '없음'으로 쓰며 해당 핀을 만들지 않는다. 프로필 coreBehavior가 구체적인 핵심 동작이며 도구 보유 여부를 목표 축소 근거로 쓰지 않는다.",
-        "assumptions, humanChecks, loopSteps는 각각 최대 4개이며 각 문장을 짧게 쓴다."
-      ].join("\n"),
-      input: { idea: project.idea, oneLiner: project.oneLiner, slots: project.slots, makerProfile: project.workflow?.profile, recentMessages: project.messages.slice(-6).map(({ role, text }) => ({ role, text })) }
-    }, BlueprintSeedSchema);
-    const actualUsd = calculateModelCost({ input: 2, output: 10 }, result.usage);
-    return { value: expandBlueprint(result.parsed as BlueprintSeed), actualUsd };
-  });
-}
-
 type EvaluatorCompact = z.infer<typeof EvaluatorCompactSchema>;
 
 function expandEvaluator(compact: EvaluatorCompact, checks: RuleCheck[], blueprint: BuildBlueprint): EvaluatorReport {
@@ -338,64 +294,6 @@ function expandEvaluator(compact: EvaluatorCompact, checks: RuleCheck[], bluepri
     value.hw.requiredMeasurements.push("서보 2개가 동시에 움직일 때 PS1.OUT-GND를 DC전압 모드로 측정해 4.75~5.25V가 유지되는지 알려주세요. 4.5V 미만이면 서보 전원을 분리해야 합니다.");
   }
   return value;
-}
-
-async function callEvaluator(project: LocalProject, blueprint: BuildBlueprint, checks: RuleCheck[], firmware: string): Promise<EvaluatorReport> {
-  const adapter = new AnthropicModelAdapter(process.env.ANTHROPIC_MODEL_LARGE ?? "");
-  const maximumUsd = 0.07;
-  const dailyLimit = Number(process.env.LLM_COST_LIMIT_PER_DAY_USD ?? 0);
-  return withLocalCostReservation(maximumUsd, dailyLimit, async () => {
-    const result = await adapter.call({
-      role: "evaluator_hw_sw",
-      schemaName: "evaluator_report",
-      schema: evaluatorJsonSchema as unknown as Record<string, unknown>,
-      maxOutputTokens: 2400,
-      effort: "low",
-      instructions: [
-        "당신은 설계자와 독립된 달그락 대장간 HW/SW Evaluator다.",
-        "결정론적 fail을 pass로 바꾸지 않는다. 실물 계측과 컴파일을 하지 않았으므로 근거가 없으면 unknown이다.",
-        "components와 nets에 포함된 레귤레이터, 레벨시프터, 분압 저항, 완충 커패시터를 실제 연결대로 반영한다.",
-        "필요한 멀티미터 측정은 측정 위치·모드·예상 범위를 한 문장에 포함한다.",
-        "makerProfile에 보유 도구가 있으면 이를 반영한다. 없는 장비는 먼저 확보 가능 여부와 장점을 안내하고, 거절된 경우 대체 확인법과 확인할 수 없는 한계를 설명한다.",
-        "펌웨어 확인은 Arduino IDE에서 선택할 보드와 확인할 결과를 한 문장에 포함한다.",
-        "모든 문자열은 160자 이하로 쓴다. 가장 중요한 위험과 다음 검증만 반환한다."
-      ].join("\n"),
-      input: {
-        idea: project.idea.slice(0, 220),
-        makerProfile: project.workflow?.profile,
-        blueprint: {
-          board: blueprint.board,
-          supplyVoltage: blueprint.supplyVoltage,
-          components: blueprint.components.map(({ ref, valueOrModel }) => `${ref}:${valueOrModel}`),
-          nets: blueprint.nets.map(({ name, members }) => `${name}:${members.join("->")}`),
-          pins: blueprint.firmware.pinAssignments.map(({ symbol, pin, role }) => [symbol, pin, role]),
-          assumptions: blueprint.assumptions.slice(0, 3)
-        },
-        deterministicChecks: checks.map(({ id, verdict }) => ({ id, verdict })),
-        firmware: firmware.slice(0, 2400)
-      }
-    }, EvaluatorCompactSchema);
-    const actualUsd = calculateModelCost({ input: 5, output: 25 }, result.usage);
-    const value = expandEvaluator(result.parsed as EvaluatorCompact, checks, blueprint);
-    return { value, actualUsd };
-  });
-}
-
-export async function runBuildPipeline(project: LocalProject, circuitOnly = false): Promise<BuildResult> {
-  if (process.env.APP_MODE !== "live") throw new Error("LIVE_MODE_REQUIRED");
-  const blueprint = normalizeBlueprintWiring(await callBlueprint(project));
-  const firmware = generateFirmware(blueprint);
-  const scad = generateScad(blueprint);
-  const checks = [...deterministicChecks(blueprint), ...firmwareChecks(firmware, blueprint), ...scadChecks(scad, blueprint)];
-  const evaluator = await callEvaluator(project, blueprint, checks, firmware);
-  const now = new Date().toISOString();
-  const artifact = (kind: ProjectArtifact["kind"], filename: string, mimeType: string, content: string): ProjectArtifact => ({ id: randomUUID(), kind, filename, mimeType, content, createdAt: now });
-  const artifacts = [
-    artifact("circuit", "circuit-plan.md", "text/markdown; charset=utf-8", generateCircuitMarkdown(blueprint, checks)),
-    ...(circuitOnly ? [] : [artifact("cad", "enclosure-mockup.scad", "text/plain; charset=utf-8", scad)]),
-    artifact("firmware", "dalgeurak_firmware.ino", "text/plain; charset=utf-8", firmware)
-  ];
-  return { status: buildStatus(checks, evaluator), blueprint, checks, evaluator, artifacts, createdAt: now };
 }
 
 const ShapePartSchema = z.object({
@@ -465,11 +363,9 @@ function solderCheck(blueprint: BuildBlueprint, profile?: MakerProfile | null): 
   return { id: "SOLDER_SKILL", verdict: "unknown", message: `납땜이 필요한 부품 ${soldered.join(", ")}이 있어요. 납땜 연습 단계를 먼저 하거나, 핀 납땜 완료 제품·Qwiic/Grove 대체품, 메이커스페이스 도움을 검토해주세요.` };
 }
 
-// Plugin users design with their own Claude: the server takes the submitted
-// seed and review, then runs the same deterministic wiring, firmware, CAD and
-// rule checks as the in-app pipeline. Deterministic fails still block "ready".
-export const BlueprintSubmissionSchema = BlueprintSeedSchema;
-export const EvaluatorSubmissionSchema = EvaluatorCompactSchema;
+// The AI (connector, helper app or the web AI tool loop) designs; the server
+// takes the submitted seed and review, then runs the deterministic wiring,
+// firmware, CAD and rule checks. Deterministic fails still block "ready".
 export { blueprintJsonSchema };
 
 export function buildFromSubmission(seed: unknown, review: unknown, profile?: MakerProfile | null): BuildResult {
@@ -507,31 +403,4 @@ export function approvedCad(build: BuildResult, form?: { shape: ShapePart[]; fea
   const blueprint = form?.shape.length ? { ...build.blueprint, shape: form.shape } : build.blueprint;
   const cad: ProjectArtifact = { id: randomUUID(), kind: "cad", filename: "enclosure-mockup.scad", mimeType: "text/plain; charset=utf-8", content: generateScad(blueprint, form?.features ?? []), createdAt: now };
   return { ...build, blueprint, artifacts: [...build.artifacts.filter((artifact) => artifact.kind !== "cad"), cad] };
-}
-
-export async function reevaluateBuild(project: LocalProject): Promise<BuildResult> {
-  if (process.env.APP_MODE !== "live") throw new Error("LIVE_MODE_REQUIRED");
-  if (!project.build) throw new Error("BUILD_REQUIRED");
-  const blueprint = normalizeBlueprintWiring(project.build.blueprint);
-  const firmware = project.build.artifacts.find((artifact) => artifact.kind === "firmware")?.content;
-  if (!firmware) throw new Error("FIRMWARE_REQUIRED");
-  const scad = generateScad(blueprint);
-  const checks = [...deterministicChecks(blueprint), ...firmwareChecks(firmware, blueprint), ...scadChecks(scad, blueprint)];
-  const evaluator = await callEvaluator(project, blueprint, checks, firmware);
-  const now = new Date().toISOString();
-  const artifacts = project.build.artifacts.map((artifact) => artifact.kind === "circuit" ? { ...artifact, content: generateCircuitMarkdown(blueprint, checks), createdAt: now } : artifact.kind === "cad" ? { ...artifact, content: scad, createdAt: now } : artifact);
-  return { ...project.build, status: buildStatus(checks, evaluator), blueprint, checks, evaluator, artifacts, createdAt: now };
-}
-
-export async function repairAndReevaluateBuild(project: LocalProject): Promise<BuildResult> {
-  if (process.env.APP_MODE !== "live") throw new Error("LIVE_MODE_REQUIRED");
-  if (!project.build) throw new Error("BUILD_REQUIRED");
-  const blueprint = normalizeBlueprintWiring(project.build.blueprint);
-  const firmware = generateFirmware(blueprint);
-  const scad = generateScad(blueprint);
-  const checks = [...deterministicChecks(blueprint), ...firmwareChecks(firmware, blueprint), ...scadChecks(scad, blueprint)];
-  const evaluator = await callEvaluator(project, blueprint, checks, firmware);
-  const now = new Date().toISOString();
-  const artifacts = project.build.artifacts.map((artifact) => artifact.kind === "firmware" ? { ...artifact, content: firmware, createdAt: now } : artifact.kind === "circuit" ? { ...artifact, content: generateCircuitMarkdown(blueprint, checks), createdAt: now } : artifact.kind === "cad" ? { ...artifact, content: scad, createdAt: now } : artifact);
-  return { ...project.build, status: buildStatus(checks, evaluator), blueprint, checks, evaluator, artifacts, createdAt: now };
 }
