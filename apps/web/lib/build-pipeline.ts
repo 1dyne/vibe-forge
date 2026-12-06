@@ -14,7 +14,7 @@ const BlueprintSeedSchema = z.object({
   camera: z.string().min(1).max(80),
   enclosure: z.object({ widthMm: z.number().min(20).max(300), depthMm: z.number().min(20).max(300), heightMm: z.number().min(15).max(300), wallMm: z.number().min(1.2).max(6) }).strict(),
   behavior: z.string().min(1).max(300),
-  pinAssignments: z.array(z.object({ symbol: z.string(), pin: z.number().int().min(0).max(39), role: z.enum(["digital_input", "analog_input", "digital_output", "pwm_output", "servo"]) }).strict()).max(6),
+  pinAssignments: z.array(z.object({ symbol: z.string(), pin: z.number().int().min(0).max(48), role: z.enum(["digital_input", "analog_input", "digital_output", "pwm_output", "servo"]) }).strict()).max(6),
   loopSteps: z.array(z.string().min(1).max(120)).min(1).max(4),
   assumptions: z.array(z.string().min(1).max(160)).max(4),
   humanChecks: z.array(z.string().min(1).max(200)).max(4)
@@ -383,7 +383,7 @@ export function buildFromSubmission(seed: unknown, review: unknown, profile?: Ma
   const scad = generateScad(blueprint);
   // 기존 규칙 + 배선 검사기(module-wiring-lint). 겹치는 것은 한 번만 (lib/checkers/wiring.ts)
   const ruleChecks: RuleCheck[] = components && nets ? circuitRuleChecks(blueprint) : [];
-  const platformCheck: RuleCheck = { id: "FIRMWARE_PLATFORM", verdict: "pass", severity: "info", message: blueprint.firmware.platform === "linux" ? "라즈베리파이(리눅스)라 .ino 대신 Python(gpiozero) 시작 코드를 만들었어요. Raspberry Pi Imager로 OS를 먼저 설치하세요." : blueprint.firmware.platform === "micropython" ? "피코용 MicroPython 시작 코드(main.py)를 만들었어요. Arduino로 하려면 platform을 arduino로 다시 제출하세요." : "Arduino 프레임워크 보드라 .ino 코드를 만들었어요." };
+  const platformCheck: RuleCheck = { id: "FIRMWARE_PLATFORM", verdict: "pass", severity: "info", message: blueprint.firmware.platform === "linux" ? "라즈베리파이(리눅스)라 .ino 대신 Python(gpiozero) 시작 코드를 만들었어요. 이 파일은 핀(버튼·LED·부저)을 다루는 시작 코드뿐이에요. 운영체제 설치(Raspberry Pi Imager), 원격 접속, 켜지면 자동으로 도는 프로그램(서비스), 카메라·AI 같은 프로그램은 여기에 없어요. 그것은 따로 소프트웨어 명세(write_dev_spec)로 정해요." : blueprint.firmware.platform === "micropython" ? "피코용 MicroPython 시작 코드(main.py)를 만들었어요. Arduino로 하려면 platform을 arduino로 다시 제출하세요." : "Arduino 프레임워크 보드라 .ino 코드를 만들었어요." };
   const checks = [...deterministicChecks(blueprint), solderCheck(blueprint, profile), ...ruleChecks, platformCheck, ...(python ? [] : firmwareChecks(firmware, blueprint)), ...scadChecks(scad, blueprint)];
   const evaluator = expandEvaluator(EvaluatorCompactSchema.parse(review), checks, blueprint);
   const now = new Date().toISOString();

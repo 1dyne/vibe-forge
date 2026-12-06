@@ -1,7 +1,7 @@
 import { has, hasAny } from "../model.js";
 import type { Rule } from "../rule.js";
 
-// A module's GND or VCC wired to a board GPIO instead of a real GND/3V3 pin (the Samantha scale does this with G7).
+// A module's GND or VCC wired to a board GPIO instead of a real GND/3V3 pin (the load-cell scale example does this with G7).
 export const groundViaGpio: Rule = {
   info: {
     id: "ground-via-gpio",

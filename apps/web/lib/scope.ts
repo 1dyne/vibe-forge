@@ -57,6 +57,36 @@ export const RISK_DOMAINS = {
     label: "무겁거나 힘센 기구 (팔·큰 모터)",
     safety: ["heavy-stop: 힘센 모터·팔에는 바로 끄는 비상 정지 스위치를 단다", "heavy-zone: 움직이는 범위 안에 사람이 들어가지 않게 처음엔 낮은 속도·힘으로 시험한다"],
     checkAt: ["쓰려는 모터·액추에이터의 정격 토크와 정지 방법 (데이터시트)"]
+  },
+  // 몸에 차는 것·건강과 관련된 쓰임(운동·재활 피드백 등). 막지 않는다. 의료기기인지는 달그락이 판단하지 않고 확인할 곳만 알린다
+  wearable: {
+    label: "몸에 붙이는 것·건강 관련",
+    safety: [
+      "wear-claim: 이 장치는 운동·자세를 참고로 보여 줄 뿐이에요. 진단하거나 치료하지 않아요. 아프거나 이상하면 쓰기를 멈추고 의료진에게 물어요",
+      "wear-skin: 피부에 닿는 재료가 가렵거나 붉어지지 않는지 짧게 차 보고, 땀이 안으로 스며들지 않게 해요",
+      "wear-strap: 밴드는 손가락 하나가 들어갈 만큼만 조여요. 저리거나 자국이 깊게 남으면 바로 풀어요",
+      "wear-battery: 전지는 몸에 바로 닿지 않게 감싸요. 뜨겁거나 부풀면 바로 벗고, 몸에 찬 채로 충전하거나 자지 않아요"
+    ],
+    checkAt: ["식품의약품안전처(mfds.go.kr)의 '의료기기 해당 여부' 확인 안내: 만들려는 물건과 쓰임(설명 문구 포함)이 의료기기에 해당하는지", "피부에 닿는 재료(TPU·실리콘·접착제·원단)의 제조사 안전 자료"]
+  },
+  recording: {
+    label: "카메라·마이크로 사람을 찍거나 녹음함",
+    safety: [
+      "rec-consent: 다른 사람이 찍히거나 녹음될 수 있으면 먼저 알리고 동의를 받아요. 몰래 찍히는 구조로 만들지 않아요",
+      "rec-light: 찍거나 녹음하는 동안 켜지는 표시등을 달아 누구나 알 수 있게 해요",
+      "rec-store: 영상·소리가 어디에 저장되고 어디로 보내지는지 정하고, 필요 없는 것은 지워요"
+    ],
+    checkAt: ["개인정보보호위원회(pipc.go.kr)의 영상·개인정보 안내: 다른 사람이 찍힌 영상을 모으거나 올릴 때 지킬 것", "영상을 올릴 서비스의 촬영·초상 관련 이용 규칙"]
+  },
+  accounts: {
+    label: "내 계정으로 로그인한 AI·프로그램이 도는 기기",
+    safety: [
+      "acct-loss: 이 기기를 잃어버리면 안에 로그인된 계정(AI 서비스·코드 저장소·서버)도 함께 넘어가요. 잃어버렸을 때 바로 끊을 곳을 미리 적어 둬요",
+      "acct-scope: 기기에는 꼭 필요한 권한만 가진 열쇠(토큰)를 따로 만들어 넣어요. 주 계정 비밀번호는 넣지 않아요",
+      "acct-lock: 저장 공간을 잠그고(암호화), 원격 접속은 비밀번호 대신 열쇠 파일과 사설망으로만 열어요",
+      "acct-agent: AI 에이전트가 사람 확인 없이 지우기·결제·배포를 하지 못하게 허용 범위를 정해요"
+    ],
+    checkAt: ["쓰려는 AI 서비스·코드 저장소의 공식 문서: 토큰 권한 범위와 기기별 로그아웃(세션 끊기) 방법", "쓰려는 원격 접속 도구의 공식 보안 안내"]
   }
 } as const;
 export type RiskDomain = keyof typeof RISK_DOMAINS;
@@ -153,8 +183,9 @@ export function checkScope(scope: Omit<ProjectScope, "territory" | "checkAt" | "
   if (scope.motion === "none" && scope.blocks.some((b) => b.key === "move")) notes.push("'안 움직임' 급인데 '움직이기' 블록이 있어요. 급을 'little' 이상으로 고치거나 블록을 빼 주세요.");
   if ((scope.motion === "mobile" || scope.motion === "learned") && !scope.domains.includes("heavy") && !scope.domains.includes("drone")) notes.push("돌아다니거나 물건을 다루는 급이에요. 힘센 기구(heavy)나 드론(drone) 위험 영역에 해당하는지 확인해 주세요.");
   const text = `${scope.why} ${scope.risks.join(" ")} ${scope.blocks.map((b) => `${b.need} ${b.options.map((o) => o.name).join(" ")}`).join(" ")}`;
-  const hint: Array<[RiskDomain, RegExp]> = [["drone", /드론|프로펠러|비행|쿼드콥터|drone/i], ["lithium", /리튬|lipo|li-po|18650|리포/i], ["mains", /220 ?v|콘센트|교류|ac ?전원|mains/i]];
-  for (const [domain, re] of hint) if (re.test(text) && !scope.domains.includes(domain)) notes.push(`'${RISK_DOMAINS[domain].label}'이 보이는데 domains에 '${domain}'이 없어요. 넣으면 안전 검토 항목과 확인할 곳이 붙어요.`);
+  const hint: Array<[RiskDomain, RegExp]> = [["drone", /드론|프로펠러|비행|쿼드콥터|drone/i], ["lithium", /리튬|lipo|li-po|18650|리포/i], ["mains", /220 ?v|콘센트|교류|ac ?전원|mains/i],
+    ["wearable", /몸에 (차|붙|감|거)|착용|웨어러블|재활|피부에 닿|wearable/i], ["recording", /카메라|마이크|촬영|녹음|녹화|camera|webcam|웹캠/i], ["accounts", /에이전트 ?cli|코딩 에이전트|로그인된|계정으로|토큰|ssh/i]];
+  for (const [domain, re] of hint) if (re.test(text) && !scope.domains.includes(domain)) notes.push(`'${RISK_DOMAINS[domain].label}'에 해당해 보이는데 domains에 '${domain}'이 없어요. 넣으면 안전 검토 항목과 확인할 곳이 붙어요.`);
   if (scope.nextTier === null && scope.motion !== "learned") notes.push("nextTier(한 칸 더 가면 필요한 것)가 비어 있어요. 사용자가 다음 단계를 가늠할 수 있게 넣어 주세요.");
   return { errors, notes };
 }

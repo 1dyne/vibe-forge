@@ -1,4 +1,5 @@
 import type { BuildPlan, LocalProject } from "./project-types";
+import { moduleLineKRW } from "./plan-cost";
 import { housingFiles, housingMarkdown } from "./housing";
 import { provisionalReasons, stickerHtml } from "./provisional";
 import { contractHeader, contractMarkdown, contractTs } from "./contract";
@@ -32,7 +33,7 @@ const VERDICT: Record<BuildPlan["cost"]["verdict"], string> = { within: "예산 
 
 function planDocument(name: string, plan: BuildPlan, sticker = ""): string {
   const e = escapeHtml;
-  const rows = plan.modules.map(m => `<tr><td><b>${e(m.function)}</b></td><td>${e(m.part)}<p>${e(m.why)}</p></td><td>${e(m.connection)}</td><td>${e(m.whereToBuy)}<p class="k">검색어: ${e(m.searchKeyword)}</p></td><td class="n">${e(won(m.estPriceKRW))}</td><td>${e(m.difficulty)}</td></tr>`).join("");
+  const rows = plan.modules.map(m => `<tr><td><b>${e(m.function)}</b></td><td>${e(m.part)}${(m.qty ?? 1) > 1 ? ` × ${m.qty}개` : ""}<p>${e(m.why)}</p></td><td>${e(m.connection)}</td><td>${e(m.whereToBuy)}<p class="k">검색어: ${e(m.searchKeyword)}</p></td><td class="n">${e(won(moduleLineKRW(m)))}${(m.qty ?? 1) > 1 && m.estPriceKRW != null ? `<p>한 개 ${e(won(m.estPriceKRW))}</p>` : ""}</td><td>${e(m.difficulty)}</td></tr>`).join("");
   // 예산과 견주는 것은 살 것(가진 부품을 뺀 것)이다. 예전 설계도에는 toBuyKRW가 없어 전체로 견준다
   const buy = plan.cost.toBuyKRW ?? plan.cost.totalKRW;
   const gap = (plan.cost.ownedKRW ? ` · 가지고 계신 것 −${e(won(plan.cost.ownedKRW))} → 살 것 ${e(won(buy))}` : "") + (plan.cost.budgetKRW == null ? "" : ` · 예산 ${e(won(plan.cost.budgetKRW))} 대비 ${buy - plan.cost.budgetKRW >= 0 ? "+" : ""}${e((buy - plan.cost.budgetKRW).toLocaleString("ko-KR"))}원`);
@@ -45,6 +46,7 @@ function planDocument(name: string, plan: BuildPlan, sticker = ""): string {
 ${plan.cost.receipt?.length ? `<h2>최소 비용 영수증</h2><table><tr><th>무엇</th><th>왜 있어야 하나 / 바꾸면</th><th>얼마</th></tr>${plan.cost.receipt.map(l => `<tr><td><b>${e(l.item)}</b>${l.owned ? `<p>${l.owned === "card" ? "가지고 있어요 · 0원" : "가진 것 같아요 · 값 확인"}</p>` : ""}</td><td>${e(l.why)}${l.swap ? `<p>바꿀 수 있어요: ${e(l.swap.to)} · −${e(l.swap.saveKRW.toLocaleString("ko-KR"))}원 · 대신 ${e(l.swap.lose)}</p>` : ""}${l.required ? "" : "<p>꼭은 아니에요</p>"}</td><td class="n">${e(won(l.amountKRW))}</td></tr>`).join("")}</table>` : ""}
 ${plan.setupItems?.length ? `<h2>처음 한 번 드는 개발 환경 세팅</h2><ul>${plan.setupItems.map(i => `<li><b>${e(i.item)}</b> ${e(won(i.estPriceKRW))} — ${e(i.why)}</li>`).join("")}</ul>` : ""}
 ${plan.timeline ? `<h2>기간</h2><p class="box">예상 <b>${plan.timeline.totalWeeks}주</b>${plan.timeline.targetWeeks != null ? ` / 원하는 기간 ${plan.timeline.targetWeeks}주` : ""} <span class="pill ${plan.timeline.feasibility === "unlikely" ? "bad" : plan.timeline.feasibility === "stretch" ? "warn" : ""}">${{ likely: "가능", stretch: "빠듯함", unlikely: "달성 어려움", unknown: "목표 기간 미정" }[plan.timeline.feasibility]}</span><br>${e(plan.timeline.reason)}</p><ul>${plan.timeline.stages.map(s => `<li>${e(s.title)} — ${s.weeks}주</li>`).join("")}</ul>` : ""}
+${plan.units?.length ? `<h2>이 물건을 이루는 덩어리</h2><ul>${plan.units.map(u => `<li><b>${e(u.name)}</b> × ${u.count}개: ${e(u.role)} <span class="k">→ ${e(u.link)}</span></li>`).join("")}</ul>` : ""}
 <h2>전체 구조</h2><ul>${plan.structure.map(s => `<li><b>${e(s.name)}</b>: ${e(s.role)} <span class="k">→ ${e(s.connectsTo)}</span></li>`).join("")}</ul>
 ${plan.prerequisites.length ? `<h2>먼저 익힐 것</h2><ol>${plan.prerequisites.map(p => `<li><b>${e(p.skill)}</b> (${e(p.timeEstimate)})<br>${e(p.why)}<br><span class="k">연습: ${e(p.practice)}</span></li>`).join("")}</ol>` : ""}
 <h2>단계별 구현</h2><ol>${plan.stages.map(s => `<li><b>${e(s.title)}</b><br>목표: ${e(s.goal)}<br>배우는 것: ${e(s.learn)}<br>연습: ${e(s.practice)}<br>완료 기준: ${e(s.doneWhen)}${s.parts.length ? `<br><span class="k">부품: ${e(s.parts.join(", "))}</span>` : ""}</li>`).join("")}</ol>

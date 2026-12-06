@@ -143,7 +143,13 @@ export function wiringInput(blueprint: BuildBlueprint, supplyFacts: SupplyFacts 
     // 검사기가 이 핀에 기대는 규칙을 skipped로 보내고, part-data-unknown(참고)으로 이름을 알려 준다.
     parts.push({ ref: c.ref, label, kind: card ? kindOf(card) : "other", model: card?.model ?? c.valueOrModel, pins: used(c.ref).map((name) => ({ name, roles: ["unknown"] })) });
   }
-  const board = parts.find((p) => p.kind === "board");
+  // 보드가 둘 이상이면(모터 보드 + 리눅스 컴퓨터) blueprint.board에 적힌, 코드가 올라갈 보드를 고른다. 못 찾으면 예전처럼 첫 보드
+  const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9가-힣]/g, "");
+  const boards = parts.filter((p) => p.kind === "board");
+  const named = norm(blueprint.board);
+  const board = boards.find((p) => { const m = norm(p.model ?? ""); return m.length > 2 && named.length > 2 && (named.includes(m) || m.includes(named)); })
+    ?? boards.find((p) => { const c = blueprint.components.find((x) => x.ref === p.ref); const v = norm(c?.valueOrModel ?? ""); return v.length > 2 && named.length > 2 && (named.includes(v) || v.includes(named)); })
+    ?? boards[0];
   const firmware: FirmwarePin[] = [];
   for (const a of blueprint.firmware.pinAssignments) {
     if (!board) { notBuilt.push("보드가 없어서 펌웨어가 쓰는 핀과 배선을 맞춰 보지 못했어요."); break; }

@@ -77,7 +77,7 @@ function atomS3Lite(ref: string): Part {
       pin("G41", ["gpio"], { aliases: ["GPIO41", "41", "BTN"], internal: true, note: "on-board button (not on the header)" }),
     ],
     notes: [
-      `Header pins G5–G8, G38, G39, 3V3, 5V, GND and the Grove port follow the vibe-forge part card (photo of the real board, 2026-11-27); Grove SCL G1 / SDA G2, RGB LED G35, button G41: ${SRC.m5unifiedAtomS3}; ${SRC.arduinoEsp32AtomS3}`,
+      `Header pins G5–G8, G38, G39, 3V3, 5V, GND and the Grove port follow a part card made from a photo of the real board (in-house, 2026-11); Grove SCL G1 / SDA G2, RGB LED G35, button G41: ${SRC.m5unifiedAtomS3}; ${SRC.arduinoEsp32AtomS3}`,
       `ADC1 channels on GPIO1, 2, 5–8 and no ADC on GPIO38/39: ${SRC.espGpioEsp32s3}`,
       `Header G5–G8, G38, G39, Grove G2/G1, 3.3 V from an SY8089 DC-DC: ${SRC.m5AtomS3LitePage}. G35 (RGB LED) and G41 (button) are not named in that page's text; they come from M5Unified.`,
       `None of the ESP32-S3 strapping pins (GPIO0, 3, 45, 46), USB pins (GPIO19/20) or flash pins (GPIO26–32) are on the header: ${SRC.espStrapping}; ${SRC.espGpioEsp32s3}`,

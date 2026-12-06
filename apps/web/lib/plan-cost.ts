@@ -11,12 +11,18 @@ import type { ReceiptLine } from "./scope";
 
 export type OwnedLine = { item: string; estPriceKRW: number | null; certainty: "card" | "name"; ownedName: string };
 
+/** 설계도 한 줄의 금액: estPriceKRW는 한 개 값이고, 같은 것을 여러 개 쓰면 qty를 곱한다(센서 노드 6개 등). 값을 모르면 null 그대로 */
+export const moduleLineKRW = (m: { estPriceKRW: number | null; qty?: number }): number | null => m.estPriceKRW == null ? null : m.estPriceKRW * (m.qty ?? 1);
+
 export function splitPlanCost(plan: Pick<BuildPlan, "modules" | "setupItems" | "board">, profile: Pick<MakerProfile, "ownedParts"> | null | undefined) {
   const items = [
-    ...plan.modules.map((m) => ({ item: m.part, price: m.estPriceKRW, catalogId: plan.board.catalogId && m.part === plan.board.model ? plan.board.catalogId : null })),
-    ...(plan.setupItems ?? []).map((s) => ({ item: s.item, price: s.estPriceKRW, catalogId: null }))
+    ...plan.modules.map((m) => ({ item: m.part, price: moduleLineKRW(m), qty: m.qty ?? 1, catalogId: plan.board.catalogId && m.part === plan.board.model ? plan.board.catalogId : null })),
+    ...(plan.setupItems ?? []).map((s) => ({ item: s.item, price: s.estPriceKRW, qty: 1, catalogId: null }))
   ];
-  const hits = ownedHits(profile, items.map((x) => ({ catalogId: x.catalogId, model: x.item })));
+  // 여러 개 쓰는 줄은 그 수만큼 가지고 있을 때만 '가진 것'으로 뺀다(모자라면 다 사는 것으로 세어 비용을 낮게 잡지 않는다)
+  const flat = items.flatMap((x, i) => Array.from({ length: x.qty }, () => ({ line: i, catalogId: x.catalogId, model: x.item })));
+  const flatHits = ownedHits(profile, flat);
+  const hits = items.map((x, i) => { const mine = flatHits.filter((h, k) => flat[k].line === i && h); return mine.length === x.qty ? mine[0] : null; });
   const owned: OwnedLine[] = [];
   items.forEach((x, i) => { const hit = hits[i]; if (hit) owned.push({ item: x.item, estPriceKRW: x.price, certainty: hit.certainty, ownedName: hit.part.name }); });
   const totalKRW = items.reduce((sum, x) => sum + (x.price ?? 0), 0);

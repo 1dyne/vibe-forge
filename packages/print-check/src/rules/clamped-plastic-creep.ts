@@ -4,12 +4,12 @@ import type { PrintRuleInfo } from "../types.js";
 export const info: PrintRuleInfo = {
   id: "clamped-plastic-creep",
   title: "Screw clamping printed plastic in a force path (creep)",
-  source: "Observed: Samantha scale (1dyne/sam-stock-audit-mate SAM_SPEC.md log, 2026-11-28) — after clamping the PLA pan with screws the load-cell reading drifted for 1–2 minutes and the zero shifted by hundreds to 2,000 counts; stable with the pan removed",
+  source: "Observed in one in-house build (2026-11): after clamping the PLA pan with screws the load-cell reading drifted for 1–2 minutes and the zero shifted by hundreds to 2,000 counts; stable with the pan removed",
   assumption: true,
   level: "parametric",
   maxSeverity: "warning",
   threshold: "screw with clampsPrintedPart = true: warning when loadPath = measurement, info when structural. Applies to thermoplastics (FDM); resin parts also creep, same rule",
-  verifyAgainst: "No allowed host carries filament creep data; the rule rests on the Samantha observation"
+  verifyAgainst: "No allowed host carries filament creep data; the rule rests on that single in-house observation"
 };
 
 export const rule: Rule<Ctx> = {

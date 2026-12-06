@@ -5,12 +5,12 @@ import type { PrintRuleInfo } from "../types.js";
 export const info: PrintRuleInfo = {
   id: "fit-retention",
   title: "Slip or slot fit with nothing holding the part",
-  source: "Observed: Samantha scale (1dyne/vibe-forge commit cc4ff63, 2026-11-27) — the pedestal slot fit had to be changed to double-sided tape during assembly",
+  source: "Observed in one in-house build (2026-11): the pedestal slot fit had to be changed to double-sided tape during assembly",
   assumption: true,
   level: "parametric",
   maxSeverity: "warning",
   threshold: "slip or slot fit whose retention is none or friction: warning (a clearance fit has no reliable friction)",
-  verifyAgainst: "Opened Hubs enclosure and snap-fit guides (2026-12-01): they recommend lugs, lips, snap-fits and glue for joining but give no rule about clearance fits without retention; the rule rests on the Samantha observation"
+  verifyAgainst: "Opened Hubs enclosure and snap-fit guides (2026-12-01): they recommend lugs, lips, snap-fits and glue for joining but give no rule about clearance fits without retention; the rule rests on that single in-house observation"
 };
 
 export const rule: Rule<Ctx> = {
