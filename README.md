@@ -124,9 +124,10 @@ npm run dev
 
 | 문서 | 내용 |
 |---|---|
-| [`달그락-대장간-1차-개발-명세서-v0.5.md`](달그락-대장간-1차-개발-명세서-v0.5.md) | 제품 정의와 설계 원칙, 전체 명세 |
+| [`달그락-대장간-1차-개발-명세서-v0.5.md`](archive/달그락-대장간-1차-개발-명세서-v0.5.md) | 제품 정의와 설계 원칙, 전체 명세 |
 | [`docs/WORKFLOW-v0.6.md`](docs/WORKFLOW-v0.6.md) | 최신 사용자 흐름과 달그락 역할 |
-| [`docs/STATUS.md`](docs/STATUS.md) | 구현 상태, 검증 결과, 남은 범위 |
+| [`STATUS.md`](STATUS.md) | 영역 지도와 진행 상황 (단일 기준) |
+| [`docs/구현-기록-2차.md`](docs/구현-기록-2차.md) | 2026-11까지의 구현 기록 |
 | [`docs/SETUP-v0.5.md`](docs/SETUP-v0.5.md) | 환경 설정 |
 | [`docs/CONNECTOR.md`](docs/CONNECTOR.md) | Claude 커넥터(MCP) 구조와 도구 |
 | [`docs/SECURITY.md`](docs/SECURITY.md) | 보안 설계, 위협과 대책, 남은 한계 |
