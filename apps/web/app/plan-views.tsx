@@ -15,8 +15,9 @@ export function PowerView({ project }: { project: LocalProject }) {
   const max = Math.max(1, ...sums);
   return <div className="plan-view">
     <div className="artifact-title"><span className="pill">전원</span><h3>배터리로 얼마나 가나요</h3></div>
-    <p className="power-big">{r.hours != null ? <>약 <b>{r.hours}</b>시간</> : pw.source.kind === "battery" ? "전지 용량을 알면 시간이 나와요" : "USB·어댑터 전원"}{r.estimated && <span className="pill unknown">추정</span>}</p>
+    <p className="power-big">{r.hours != null ? <>약 <b>{r.hours}</b>시간</> : pw.source.kind === "battery" ? "몇 시간 가는지 아직 몰라요 · 전지 용량 확인 필요" : "USB·어댑터 전원"}{r.estimated && <span className="pill unknown">추정</span>}</p>
     <p className="muted">{{ usb: "USB", battery: "전지", adapter: "어댑터" }[pw.source.kind]} {pw.source.part ?? ""} {pw.source.voltage}V{pw.source.capacityMah ? ` · ${pw.source.capacityMah}mAh` : ""} · 평균 {r.avgCurrentMa}mA · 가장 많이 쓸 때 {r.peakCurrentMa}mA · 효율 {Math.round(pw.regulatorEfficiency * 100)}% · 실사용 {Math.round(pw.derating * 100)}%</p>
+    {pw.rails && pw.rails.length > 0 && <p className="muted">전원 갈래: {pw.rails.map((x) => `${x.name} ${x.voltage}V (${x.from}) → ${x.refs.join("·")}`).join(" / ")}</p>}
     {pw.modes.map((m, i) => <div className="power-mode" key={m.name}>
       <div className="row"><b>{m.name}</b><span>{m.dutyPct}% 시간 · {sums[i]}mA</span></div>
       <div className="bar"><i style={{ width: `${(sums[i] / max) * 100}%` }} /></div>

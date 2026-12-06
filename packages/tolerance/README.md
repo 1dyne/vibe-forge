@@ -32,7 +32,7 @@ result.findings;   // blocked / warning / info, plain-language messages
 result.analyses;   // every number: nominal, worst case, RSS, MRSS, Monte Carlo, contributions
 ```
 
-`npm test` · `npm run build` · `npm run example` (runs the Samantha example).
+`npm test` · `npm run build` · `npm run example` (runs the load-cell scale example).
 
 ---
 
@@ -163,11 +163,11 @@ The tests check each of these.
 - modified RSS = 0.50 ± min(1.5 · 0.3606, 0.5) = 0.50 ± 0.50: capped at the worst case
 - P(gap < 0.2) = Φ(−0.3 / 0.1202) = Φ(−2.50) ≈ **0.63 %** (the Monte Carlo test checks this within 4 standard errors)
 
-**B. Samantha `board-in-pocket`**: lip placed by hand 26.5 ± 0.5 (uniform), wall 2.0 ± 0.3, board 24.0 ± 0.2.
+**B. Load-cell scale `board-in-pocket`**: lip placed by hand 26.5 ± 0.5 (uniform), wall 2.0 ± 0.3, board 24.0 ± 0.2.
 - nominal = 26.5 − 2.0 − 24.0 = **0.50**; worst case = 0.50 ± 1.0 = **−0.50 … 1.50**
 - σ = √((0.5/√3)² + (0.3/3)² + (0.2/3)²) = √(0.08333 + 0.01 + 0.00444) = 0.3127; RSS = 0.50 ± 0.938 = **−0.44 … 1.44**
 
-**C. Samantha `plate-clearance`** (lowest plate corner, 5 kg on the plate):
+**C. Load-cell scale `plate-clearance`** (lowest plate corner, 5 kg on the plate):
 - nominal = 6.0 + 12.7 + 4.3 − 21.0 − 0.30 (deflection) − 0 (warp) − 0.0212 (PLA rim, α·21·10 K with α = 101e-6) + 0.0029 (aluminium cell) = **1.68**
 - the warp band is +0.4/−0 on a −1 contributor, so the mean is 0.2 lower: ḡ = 1.48
 - T_wc = 0.3 + 0.2 + 0.3 + 0.3 + 0.2 + 0.2 + 0.0212 + 0.0029 = 1.524 → worst case **−0.04 … 3.01**
@@ -278,7 +278,7 @@ Thermal coefficients (`THERMAL_MATERIALS`, the page's unit is 10⁻⁶/°C, read
 - **PLA.** Only one PLA figure could be opened (Hubs, 101 ×10⁻⁶/°C). It is higher than our old 68, which came from search
   summaries, not from a page. We use 101: it is the only opened value and it is on the safe side (growth is not
   under-estimated). Caution: the same Hubs field is internally inconsistent for ABS (see below), so check your filament's
-  data sheet when the thermal term matters. In the Samantha example the PLA term is 0.02 mm.
+  data sheet when the thermal term matters. In the load-cell scale example the PLA term is 0.02 mm.
 
 #### Still assumed, and why
 
@@ -289,7 +289,7 @@ Thermal coefficients (`THERMAL_MATERIALS`, the page's unit is 10⁻⁶/°C, read
 | `fdm-desktop`, `fdm-desktop-z` | Prusa help centre [PLA](https://help.prusa3d.com/article/pla_2062), [PETG](https://help.prusa3d.com/article/petg_2059), [ABS](https://help.prusa3d.com/article/abs_2058) guides and the [material table](https://help.prusa3d.com/filament-material-guide); searched the help-centre sitemap for an accuracy article; UltiMaker support (support.ultimaker.com is a login-gated JS app, no text) | No printer maker accuracy statement found. Prusa only says ABS shrinks "around 1-2%". Note: Hubs' prototyping (desktop-class) FDM is ±0.5 %/±0.5 mm, wider than our ±0.2–0.4 mm for a calibrated own printer. That is a bureau's guarantee across machines, not a calibrated single printer, so it does not replace the value. Measure a coupon |
 | `laser-acrylic`, `laser-sheet-thickness` | www.ponoko.com: material and tolerance pages are a JS app (no text); blog [acrylic guide](https://www.ponoko.com/blog/digital-manufacturing/laser-cutting/how-to-laser-cut-acrylic/) says to "design your part to our manufacturing tolerances" without numbers; blog [kerf post](https://www.ponoko.com/blog/ponoko/figuring-out-kerf-for-precision-parts/) (2011, a user's 40 W laser: 3 mm acrylic kerf 0.125 mm) | no outline or sheet-thickness tolerance stated on any readable page |
 | `header-position` | [Samtec TSW page](https://www.samtec.com/products/tsw) (pitch .100" / 2.54 mm, no tolerance); its drawings are on suddendocs.samtec.com, which is not reachable from here. [SparkFun straight header](https://www.sparkfun.com/break-away-headers-straight.html): no datasheet link | no tolerance stated on a reachable page |
-| `module-outline` | [M5Stack AtomS3-Lite docs](https://docs.m5stack.com/en/core/AtomS3-Lite): "Product Size 24.0 x 24.0 x 9.5mm" | confirms the nominal size used in the Samantha example, gives no tolerance |
+| `module-outline` | [M5Stack AtomS3-Lite docs](https://docs.m5stack.com/en/core/AtomS3-Lite): "Product Size 24.0 x 24.0 x 9.5mm" | confirms the nominal size used in the load-cell scale example, gives no tolerance |
 | `header-seat`, `hand-placement` | — | no published source exists; measure |
 | `PETG` | [Hubs prototyping PETG](https://www.hubs.com/3d-printing/plastic/petg/fdm-prototyping-petg/) and [PETG ESD](https://www.hubs.com/3d-printing/plastic/petg/fdm-prototyping-petg-esd/): no thermal expansion field; Prusa PETG guide: "very little thermal expansion", no number | no figure |
 | `ABS` | Hubs [prototyping ABS](https://www.hubs.com/3d-printing/plastic/abs/fdm-prototyping-abs/) "0.882", [Stratasys ABS-M30](https://www.hubs.com/3d-printing/plastic/abs/stratasys-abs-m30/) "8.82 - 8.46", [CNC ABS](https://www.hubs.com/cnc-machining/plastic/abs/abs/) "84.6 - 234", all labelled 10⁻⁶/°C | the three Hubs pages disagree by factors of 10 and 100, so the field is not reliable for ABS; the CNC range is bulk ABS and too wide to choose from |
@@ -303,7 +303,7 @@ These do not give tolerances, so no preset changed. They are recorded so the nex
 
 | What | Value | Where (opened) | Status |
 |---|---|---|---|
-| ATOMS3 Lite outer size | 24.0 × 24.0 × 9.507 mm (nominal CAD bounding box) | [M5Stack's own CAD](https://raw.githubusercontent.com/m5stack/M5_Hardware/master/Products/C124_AtomS3-Lite/Structures/AtomS3-Lite.stl) | primary, nominal only; used in the Samantha example notes. USB-C position not extracted |
+| ATOMS3 Lite outer size | 24.0 × 24.0 × 9.507 mm (nominal CAD bounding box) | [M5Stack's own CAD](https://raw.githubusercontent.com/m5stack/M5_Hardware/master/Products/C124_AtomS3-Lite/Structures/AtomS3-Lite.stl) | primary, nominal only; used in the load-cell scale example notes. USB-C position not extracted |
 | UltiMaker shrinkage compensation | PLA 100.2 % XY / 100.1 % Z (S3/S5), PETG 100.5 % / 100.1 %, ABS 100 % | [UltiMaker material profiles](https://raw.githubusercontent.com/Ultimaker/fdm_materials/master/ultimaker_pla_black.xml.fdm_material) (plus the PETG, Tough PLA and ABS black profiles) | primary, but compensation factors, not accuracy or CLTE |
 | TAL220 bar load cell | 80 × 12.7 × 12.7 mm, M4/M5 holes; no deflection stated | [maker's datasheet PDF in a third-party repo](https://raw.githubusercontent.com/uwo-fast/mass-scale/241c8ed29992aa2d2282416d0fcf0b86f095de06/docs/datasheets/TAL220.pdf) | publisher's document, third-party copy; deflection still unknown |
 | USB Type-C overmold clearance | plug overmold ≥ 0.05 mm from the product's outer surface | USB Type-C Cable and Connector Specification R2.0 (2019), Fig. 3-80, [copy in a third-party repo](https://raw.githubusercontent.com/jenschr/USB-C-Connectors/6525e55a1f1ddc363e8e2e90b5322b41c78ad0b7/datasheets/USB%20Type-C%20Spec%20R2.0%20-%20August%202019.pdf) | publisher's document, third-party copy; plug/receptacle depths not extracted |
@@ -335,11 +335,11 @@ actually use.
 - **Hand calculations** above: `test/worst-case`, `rss`, `mrss` and `monte-carlo` tests.
 - One test file per rule, each with a passing and a failing case (`test/rule-*.test.ts`).
 
-## 6. The Samantha example (`examples/sam-scale.json`)
+## 6. The load-cell scale example (`examples/load-cell-scale.json`)
 
-Samantha is a stock scale: an ATOMS3 Lite on a header over an HX711 board, a 5 kg bar load cell, a printed
+The example is a load-cell stock scale: an ATOMS3 Lite on a header over an HX711 board, a 5 kg bar load cell, a printed
 88×58×21 mm body with a 2 mm wall, an L-bracket taped behind the board, and a scale plate on the load cell's
-free end. The nominal geometry comes from `1dyne/vibe-forge` `apps/web/lib/bench/sam-seed.json`. Printed-part
+free end. The nominal geometry was converted from an in-house design. Printed-part
 tolerances use that housing plan's own `toleranceMm: 0.3`. Run it with `npm run example` (add `en` for English).
 
 | Stack | Nominal | Worst case | RSS (3σ) | MC out of spec | Result |
@@ -357,8 +357,8 @@ What it means, in plain words:
 - **The taped bracket is the weak point.** With only 0.5 mm of designed play, placing the bracket by hand
   (assumed ±0.5 mm) decides whether the board fits. In about 1 of 10 builds the bracket either pushes the
   board or leaves room for it to slide back when the USB plug is pushed in. The bracket position is the
-  biggest contributor (50 %). This is exactly what went wrong at the 2026-11-28 meetup: the fixing turned
-  out to be tape, and people had to correct the assembly by hand. The fix the library proposes is to print a
+  biggest contributor (50 %). This is what was observed in one in-house build (2026-11): the fixing turned
+  out to be tape, and the assembly had to be corrected by hand. The fix the library proposes is to print a
   locating ledge into the body instead of taping. The `board-in-pocket-printed-ledge` stack shows that this
   drops the result to a warning (about 1 in 1,000 builds). The "blocked" depends on the ±0.5 mm placement
   assumption. Measuring five real placements would settle it.
@@ -383,7 +383,7 @@ Monte Carlo count are unchanged. The `assumed-tolerance` note for `plate-clearan
 
 Values marked "assumption" in the JSON notes are guesses with stated ranges, not measurements: load-cell
 deflection, plate warp, tape thickness, plug shell size, hand-placement spread, and the USB receptacle height
-on the module (derived from the seed's notch position).
+on the module (derived from the design's notch position).
 
 ## 7. What this does NOT do
 

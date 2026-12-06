@@ -14,6 +14,7 @@ export const GUIDE_SECTION = `## 제작 후 QA (get_qa · set_qa_checklist · re
 - 달그락은 set_qa_checklist로 이 물건에만 해당하는 항목을 더한다. 항목 하나는 "사람이 할 동작 하나(how) + 정상이면 무엇이 보이는지(expect)"다. 하드웨어를 모르는 사람이 읽는다: 낱말을 풀어 쓰고, 한 문장에 동작 하나만 넣는다.
 - 숫자로 판단할 수 있는 항목은 measure에 무엇을·어떤 단위로·어느 범위(min, max)·몇 초 동안(holdSec)인지 적는다. 범위는 데이터시트나 설계 목표에서 온 값만 쓰고, 근거가 없으면 범위 없이 "값을 적어 주세요"로 둔다. 기본 항목 base:stable-30s처럼 범위가 비어 있는 항목은 같은 id로 다시 보내 이 물건에 맞는 범위를 채운다.
 - 영역: power(전원) function(핵심 동작) stability(값이 안정적인지) calibration(보정) fault(고장 났을 때) firmware(펌웨어) fit(맞춤과 조립) durability(튼튼함) usability(처음 쓰는 사람) app(앱) safety(안전). 빠진 영역이 없는지 본다.
+- 보정 계수·영점 값처럼 다음 버전에서 다시 볼 숫자는 calibration 영역의 항목으로 만들고(measure에 무엇을·단위만, 범위 없이) record_qa_result의 value에 사람이 읽어 준 값을 적는다. 그 값은 완성 기록에 남아 다음 버전에서 get_version_context로 읽힌다. 사람이 읽어 주지 않은 값은 적지 않는다.
 - 한 번에 한 항목만 묻는다. 사람이 결과를 말해주면 record_qa_result로 그대로 적는다. 범위가 있는 항목은 값이 필요하고 판정은 서버가 한다. 사람이 말하지 않은 결과를 적지 않는다.
 - 실패하면 문제가 자동으로 열린다. "되긴 하는데 불편해요", "값이 조금 흔들려요"처럼 통과·실패로 적기 어려운 것은 report_qa_issue로 적는다: 종류(design 설계가 틀림 · guide 안내가 틀림 · part 부품 차이 · firmware · software · usability 쓰기 불편함), 심각도(must 고치지 않으면 못 쓴다 · should · nice), 맡을 달그락.
 - 문제를 바로 고치지 않는다. 문제는 다음 버전의 할 일이다. 지금 버전에서 고쳐서 다시 확인했으면 resolve_qa_issue로 어떻게 고쳤는지 적는다.

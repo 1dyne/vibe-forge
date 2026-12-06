@@ -18,6 +18,9 @@ export function requiredSafety(project: LocalProject): SafetyItem[] {
     add("bat-swell", "리튬 전지", "부풀거나 찍히거나 뜨거운 전지는 바로 쓰지 않고 폐기한다");
     add("bat-short", "리튬 전지", "전지 단자·전선이 서로 닿지 않게 절연(열수축·테이프)한다");
   }
+  // 셀을 여럿 이은 전지 팩(2셀 7.4V 등): 전원 계산의 cells나 부품 이름으로 안다
+  const pack = (project.power?.source.cells ?? 1) >= 2 || comps.some((c) => /\b[2-6]\s?S\b|[2-6]\s?셀|7\.4\s?V|11\.1\s?V|14\.8\s?V/i.test(c.valueOrModel));
+  if (battery && pack) add("pack-balance", "리튬 전지", "여러 셀을 이은 전지 팩은 보호회로가 든 것을 쓰고, 그 팩에 맞는 전용(밸런스) 충전기로만 충전해요. 셀 하나용 충전 모듈로 충전하지 않아요");
   if (env?.skinContact) {
     add("skin-temp", "피부 접촉", "닿는 면의 온도가 41℃를 넘지 않게 한다 (발열 부품과 떨어뜨리기)");
     add("skin-edge", "피부 접촉", "날카로운 모서리·버를 다듬는다");

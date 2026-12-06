@@ -196,14 +196,14 @@ that would let the rule run, so a caller can group "what to tell us so this can 
 | `loadCell4Wire(ref, { whiteIs? })` | Red E+, Black E−, White A−, Green A+ by default (SparkFun product page); `whiteIs: "sig+"` for cells documented the other way | — |
 | `led(ref, opts)`, `resistor(ref, ohms, watts?)` | | LED Vf / current (colour-specific) |
 
-## Samantha stock scale example
+## Load-cell stock scale example
 
-[`examples/sam-scale.json`](examples/sam-scale.json) is the Samantha scale (M5Stack ATOMS3 Lite + HX711 module +
-5 kg bar load cell), converted from vibe-forge `apps/web/lib/bench/sam-seed.json` (`submit_circuit`).
-Regenerate with `npm run build && node scripts/make-sam-example.mjs`. Result today:
+[`examples/load-cell-scale.json`](examples/load-cell-scale.json) is a load-cell stock scale (M5Stack ATOMS3 Lite + HX711 module +
+5 kg bar load cell), converted from an in-house design.
+Regenerate with `npm run build && node scripts/make-load-cell-scale-example.mjs`. Result today:
 
-- **0 blocked, 1 warning** — `ground-via-gpio`: HX711 GND is wired to G7 held LOW instead of a GND pin (the seed's own stated assumption). It works only while firmware holds G7 low, and the pin's resistance can shift the zero by a few grams.
-- **skipped** — after pass 3 the 3V3 rail has a limit (1500 mA), so `rail-overcurrent` now waits only on the HX711 module's current; the ground-via-gpio evidence carries an estimated offset of ≥ 27 mV (HX711 chip current only). Still skipped: `gpio-overcurrent` (G7 limit unknown), `rail-overcurrent` (3V3 limit unknown), `supply-overcurrent` (USB current unknown), `bridge-amp-headroom` (the generic HX711 module's AVDD setting is unknown). If the module turns out to be set like SparkFun's (≈ 4.3 V), running it at 3.3 V is the known HX711 trap: the excitation regulator has no headroom and the excitation follows the supply. A test (`test/sam-scale.test.ts`) shows the warning appears as soon as that value is supplied.
+- **0 blocked, 1 warning** — `ground-via-gpio`: HX711 GND is wired to G7 held LOW instead of a GND pin (the design's own stated assumption). It works only while firmware holds G7 low, and the pin's resistance can shift the zero by a few grams.
+- **skipped** — after pass 3 the 3V3 rail has a limit (1500 mA), so `rail-overcurrent` now waits only on the HX711 module's current; the ground-via-gpio evidence carries an estimated offset of ≥ 27 mV (HX711 chip current only). Still skipped: `gpio-overcurrent` (G7 limit unknown), `rail-overcurrent` (3V3 limit unknown), `supply-overcurrent` (USB current unknown), `bridge-amp-headroom` (the generic HX711 module's AVDD setting is unknown). If the module turns out to be set like SparkFun's (≈ 4.3 V), running it at 3.3 V is the known HX711 trap: the excitation regulator has no headroom and the excitation follows the supply. A test (`test/load-cell-scale.test.ts`) shows the warning appears as soon as that value is supplied.
 
 ## Using it from Dalgrak / vibe-forge
 
@@ -211,8 +211,8 @@ Regenerate with `npm run build && node scripts/make-sam-example.mjs`. Result tod
 in `test/` because the library never imports Dalgrak types). It passes the component's `valueOrModel` as `label`, and marks
 module pins the card only calls `signal` / `spi` / `uart` (no direction) as `unknown`. `test/vibe-forge-cards.test.ts` runs:
 
-- every combination (all 7 non-empty subsets) of the three part cards used in sam-seed, with their nets, in both locales, checking contract shape and determinism;
-- the full sam-seed circuit with explicit expectations;
+- every combination (all 7 non-empty subsets) of the three part cards used in the load-cell scale example, with their nets, in both locales, checking contract shape and determinism;
+- the full load-cell scale circuit with explicit expectations;
 - every one of the 30 vibe-forge part cards alone and wired to each board card.
 
 `test/vibe-forge-parity.test.ts` shows that every check in vibe-forge `apps/web/lib/parts/rules.ts` has a counterpart here
@@ -221,7 +221,7 @@ module pins the card only calls `signal` / `spi` / `uart` (no direction) as `unk
 `peripheral-pin-capability` / `output-on-power-net`, PIN_DUPLICATE → `pin-multiple-nets`, MOTOR_ON_BOARD_POWER →
 `motor-on-board-rail`, CURRENT_BUDGET → `rail-overcurrent`, I2C_ADDRESS → `i2c-address-conflict`, LED_RESISTOR → `led-no-series-resistor`).
 
-Found while doing this: the vibe-forge `m5stack-atoms3-lite` card has no `G35` pin, so the seed's LED pin assignment
+Found while doing this: the vibe-forge `m5stack-atoms3-lite` card has no `G35` pin, so the design's LED pin assignment
 cannot be resolved (`firmware-wiring-mismatch` warning through the adapter). Adding on-board pins (G35 LED, G41 button) to the card would fix it.
 
 ## What this does NOT check
@@ -303,5 +303,5 @@ register it in `src/rules/index.ts`, add its ko + en texts in `src/messages/`, a
 
 - MIT, see [`LICENSE`](LICENSE).
 - Rule ideas (single-pin nets, multi-driver nets, I2C pull-ups, UART pairing) were studied in [aklofas/kicad-happy](https://github.com/aklofas/kicad-happy) (MIT, © 2025 Andrew Klofas). No code was copied.
-- `test/fixtures/vibe-forge-part-cards.json` and `test/fixtures/sam-seed-circuit.json` are copied unchanged from [1dyne/vibe-forge](https://github.com/1dyne/vibe-forge) (branch `ccr-505013f6-thg4vf`, @92e38f2). The Wokwi pin names inside the cards come from [@wokwi/elements](https://github.com/wokwi/wokwi-elements) (MIT, © 2020 Uri Shaked).
+- `test/fixtures/vibe-forge-part-cards.json` and `test/fixtures/load-cell-scale-circuit.json` come from vibe-forge (Dalgrak); the part cards are unchanged. The Wokwi pin names inside the cards come from [@wokwi/elements](https://github.com/wokwi/wokwi-elements) (MIT, © 2020 Uri Shaked).
 - Datasheet facts are cited per rule (`RULES[].source`) and per profile (`notes`).

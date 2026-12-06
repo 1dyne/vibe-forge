@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { LocalProject } from "../../lib/project-types";
 import { workflowFor } from "../../lib/workflow";
 import { samePartName } from "../../lib/owned-parts";
-import { splitPlanCost } from "../../lib/plan-cost";
+import { moduleLineKRW, splitPlanCost } from "../../lib/plan-cost";
 import { guideToKit } from "../../lib/bench/from-guide";
 import { designChecks, SEV_PLAIN } from "../../lib/checkers";
 import { MockupView } from "../artifact-views";
@@ -158,7 +158,7 @@ function Sheet({ project, state, busy, setBusy, reload }: { project: LocalProjec
   const split = plan ? (plan.cost.toBuyKRW != null ? { owned: plan.cost.owned ?? [], toBuyKRW: plan.cost.toBuyKRW } : splitPlanCost(plan, w.profile)) : null;
   const left = [...(split?.owned ?? [])];
   const take = (name: string) => { const i = left.findIndex((o) => o.item === name); return i < 0 ? null : left.splice(i, 1)[0].certainty; };
-  const parts = (modules.length ? modules.map((m) => ({ name: m.part, role: m.function, price: m.estPriceKRW, owned: take(m.part) }))
+  const parts = (modules.length ? modules.map((m) => ({ name: (m.qty ?? 1) > 1 ? `${m.part} × ${m.qty}개` : m.part, role: m.function, price: moduleLineKRW(m), owned: take(m.part) }))
     : (blueprint?.components ?? []).map((c) => ({ name: c.valueOrModel || c.type, role: c.type, price: null as number | null, owned: owned.some((o) => samePartName(o.name, c.valueOrModel || c.type)) ? "name" as const : null })));
   const setup = (plan?.setupItems ?? []).map((x) => ({ name: x.item, role: x.why, price: x.estPriceKRW, owned: take(x.item) }));
   const anyPrice = [...parts, ...setup].some((p) => p.price != null);

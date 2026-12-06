@@ -280,7 +280,11 @@ export type BuildPlan = {
   // Board selection STEP 1 and STEP 3 (see the guide): inputs/outputs and the pre-purchase checks.
   io?: { inputs: string[]; outputs: string[]; wireless: "none" | "bluetooth" | "wifi" | "both" };
   preBuyChecks?: Array<{ item: string; status: "confirmed" | "unknown"; source: string }>;
-  modules: Array<{ function: string; part: string; why: string; connection: string; whereToBuy: string; searchKeyword: string; estPriceKRW: number | null; difficulty: "쉬움" | "보통" | "어려움"; grade?: import("./scope").PriceBand }>;
+  modules: Array<{ function: string; part: string; why: string; connection: string; whereToBuy: string; searchKeyword: string; estPriceKRW: number | null; difficulty: "쉬움" | "보통" | "어려움"; grade?: import("./scope").PriceBand;
+    /** 같은 부품을 몇 개 쓰는지(기본 1). estPriceKRW는 한 개 값이고 합계는 서버가 곱한다 */
+    qty?: number }>;
+  /** 한 프로젝트가 여러 덩어리로 이루어질 때(같은 센서 노드 6개 + 받는 쪽, 리눅스 컴퓨터 + 모터 보드): 덩어리마다 몇 개인지, 무슨 일을 하는지, 서로 무엇으로 이어지는지(선·무선) */
+  units?: Array<{ name: string; count: number; role: string; link: string }>;
   structure: Array<{ name: string; role: string; connectsTo: string }>;
   stages: Array<{ title: string; goal: string; learn: string; practice: string; doneWhen: string; parts: string[] }>;
   prerequisites: Array<{ skill: string; why: string; practice: string; timeEstimate: string }>;
@@ -345,7 +349,8 @@ export type AgentPlan = {
 
 // 하우징을 부위별로 무엇으로 어떻게 만드는지 (명세서 2차 v0.1 §6).
 // shapeRefs는 ProductForm.shape의 인덱스. feasible·outputs 상태·합계는 서버가 다시 계산한다.
-export type FabMethod = "print_fdm" | "print_resin" | "resin_cast" | "pp_sheet" | "laser_cut" | "foam_board" | "fabric_sew" | "off_the_shelf" | "none";
+// print_flex·soft_cast·plastic_form은 말랑하거나 휘는 하우징(몸에 차는 것 등)을 위한 방식이다. 딱딱한 프린트의 규칙을 느슨하게 하지 않고 따로 둔다
+export type FabMethod = "print_fdm" | "print_resin" | "print_flex" | "resin_cast" | "soft_cast" | "pp_sheet" | "plastic_form" | "laser_cut" | "foam_board" | "fabric_sew" | "off_the_shelf" | "none";
 export type JoinMethod = "screw" | "heat_insert" | "snap" | "magnet" | "tape" | "glue" | "slot" | "sew" | "velcro";
 export type HousingOutputKind = "stl" | "scad" | "dxf_unfold" | "svg_cut" | "pattern_pdf" | "mold_plan" | "buy_link";
 export type HousingRegion = {
@@ -385,7 +390,10 @@ export type HousingPlan = {
 export type PowerLoad = { ref: string; currentMa: number; basis: "card_typical" | "card_max" | "datasheet" | "measured" | "assumed" };
 export type PowerBudget = {
   source: { kind: "usb" | "battery" | "adapter"; part?: string; capacityMah?: number | null; voltage: number;
-    /** 전원이 줄 수 있는 최대 전류 mA (충전기·어댑터 표기, 전지 방전 한계). 설계 검사의 전원 전류 합계에 쓴다 */ maxCurrentMa?: number | null };
+    /** 전원이 줄 수 있는 최대 전류 mA (충전기·어댑터 표기, 전지 방전 한계). 설계 검사의 전원 전류 합계에 쓴다 */ maxCurrentMa?: number | null;
+    /** 전지를 몇 셀 직렬로 이었는지 (2셀 7.4V 팩이면 2). 2 이상이면 서버가 전용 충전기 안전 항목을 붙인다 */ cells?: number };
+  /** 전원이 여러 갈래일 때(모터용 7.4V + 컴퓨터용 5V): 갈래마다 전압, 어디서 만드는지, 그 갈래에 물린 부품. 있으면 전지 쪽 전류를 갈래 전압으로 환산해 계산한다 */
+  rails?: Array<{ name: string; voltage: number; from: string; refs: string[] }>;
   modes: Array<{ name: string; dutyPct: number; loads: PowerLoad[] }>;
   regulatorEfficiency: number;
   derating: number;

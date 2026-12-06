@@ -73,6 +73,6 @@ src/index.ts        public API
 src/rules/*.ts      one rule per file, each exporting its RuleInfo
 src/messages/*.ts   ko / en text
 test/*.test.ts      one test file per rule: a passing case and a failing case each
-examples/sam-scale.json   the Samantha stock scale (ATOMS3 Lite + HX711 + 5 kg load cell, 3D-printed housing)
+examples/load-cell-scale.json   a load-cell stock scale (ATOMS3 Lite + HX711 + 5 kg load cell, 3D-printed housing)
 README.md           what it checks, input schema, rule table with sources, limits (what it does NOT check)
 ```

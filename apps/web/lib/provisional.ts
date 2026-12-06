@@ -14,8 +14,17 @@ export function provisionalReasons(project: LocalProject | null | undefined): Pr
   if ((project.productForm || project.buildPlan) && !project.housing)
     out.push({ key: "housing", label: "하우징 미정", detail: "하우징을 무엇으로 만들지 아직 안 정했어요. 부품 배치·치수·고정 방법이 바뀔 수 있어요." });
   const unverified = comps.map((c) => findCard(c.catalogId)).filter((card) => card && !card.verifiedAt).map((card) => card!.model);
-  if (unverified.length)
-    out.push({ key: "parts", label: "부품 값 미검증", detail: `${[...new Set(unverified)].slice(0, 4).join(", ")}${unverified.length > 4 ? " 외" : ""}의 전압·핀 위치가 데이터시트로 확인되지 않았어요. 실물을 보고 바뀔 수 있어요.` });
+  // 부품 카드가 아예 없는 부품(리눅스 보드·카메라·화면·스피커 등)도 값이 확인되지 않은 것이다. 카드가 없다고 조용히 넘어가지 않는다.
+  // 보드에 들어 있는 기능(builtin)은 그 보드의 일부라 따로 세지 않는다.
+  const noCard = comps.filter((c) => !findCard(c.catalogId) && c.connection !== "builtin").map((c) => c.valueOrModel);
+  if (unverified.length || noCard.length) {
+    const some = (xs: string[]) => `${[...new Set(xs)].slice(0, 4).join(", ")}${new Set(xs).size > 4 ? " 외" : ""}`;
+    out.push({ key: "parts", label: "부품 값 미검증", detail: [
+      unverified.length ? `${some(unverified)}의 전압·핀 위치가 데이터시트로 확인되지 않았어요.` : "",
+      noCard.length ? `${some(noCard)}${unverified.length ? "도" : "은(는)"} 달그락에 부품 카드가 없어 전압·핀·치수를 검사하지 못했어요. 사기 전에 공식 문서로 확인해 주세요.` : "",
+      "실물을 보고 바뀔 수 있어요."
+    ].filter(Boolean).join(" ") });
+  }
   const hasBattery = comps.some((c) => BATTERY.test(c.ref) || BATTERY.test(c.type) || BATTERY.test(c.valueOrModel) || findCard(c.catalogId)?.type === "power");
   if (hasBattery && !project.power)
     out.push({ key: "power", label: "전원 미계산", detail: "배터리로 몇 시간 가는지 아직 계산하지 않았어요. 전지 용량이 바뀔 수 있어요." });

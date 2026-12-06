@@ -62,7 +62,18 @@ function headerRows(left: string[], right: string[], width: number, top: number,
   ];
 }
 
-const xiaoRoles = (name: string): PinRole[] => name === "5V" ? ["power_5v"] : name === "3V3" ? ["power_3v3"] : name === "GND" ? ["ground"] : name === "D4" ? ["gpio", "i2c_sda"] : name === "D5" ? ["gpio", "i2c_scl"] : ["gpio"];
+const xiaoRoles = (name: string): PinRole[] => name === "5V" ? ["power_5v"] : name === "3V3" ? ["power_3v3"] : name === "GND" ? ["ground"] : xiaoPin(name);
+// 공식 보드 정의(espressif/arduino-esp32 variants/XIAO_ESP32S3/pins_arduino.h, 2026-12-06 확인): A0~A5 = D0~D5, A8~A10 = D8~D10, SDA = D4, SCL = D5, TX = D6, RX = D7, SCK·MISO·MOSI = D8·D9·D10.
+// 그 핀들은 GPIO1~9이고, ESP32-S3에서 GPIO1~10은 ADC1 채널이다(docs.espressif.com ESP32-S3 GPIO 표).
+function xiaoPin(name: string): PinRole[] {
+  const out: PinRole[] = ["gpio"];
+  if (/^D([0-5]|8|9|10)$/.test(name)) out.push("analog");
+  if (name === "D4") out.push("i2c_sda");
+  if (name === "D5") out.push("i2c_scl");
+  if (name === "D6" || name === "D7") out.push("uart");
+  if (/^D(8|9|10)$/.test(name)) out.push("spi");
+  return out;
+}
 const picoRoles = (name: string): PinRole[] => {
   if (name === "GND") return ["ground"];
   if (name === "VBUS") return ["power_5v"];
@@ -109,7 +120,7 @@ export const PART_CARDS: PartCard[] = [
     renderer: { type: "fallback", ref: null },
     warnings: ["USB-C 입력 5V, 3V3 핀은 보드 레귤레이터 출력이에요.", "Sense 확장보드를 끼우면 높이가 15mm가 돼요.", "핀 위치는 2.54mm 간격 헤더 기준의 대체 표시예요. 실물 핀아웃으로 확인하세요."],
     board: { platform: "arduino", ioRecommendedMa: null, ioAbsoluteMaxMa: null, rail3v3MaxMa: 700, rail5vMaxMa: null, ioTolerates5V: false },
-    sourceUrls: ["https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/", "https://files.seeedstudio.com/Bazaar/product_pdf/113991115.pdf"], verifiedAt: VERIFIED
+    sourceUrls: ["https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/", "https://files.seeedstudio.com/Bazaar/product_pdf/113991115.pdf", "https://github.com/espressif/arduino-esp32/blob/master/variants/XIAO_ESP32S3/pins_arduino.h"], verifiedAt: VERIFIED
   },
   {
     id: "raspberry-pi-pico", model: "Raspberry Pi Pico", aliases: ["Pico", "라즈베리파이 피코"], type: "board", boardCompatibility: "MicroPython 또는 Arduino IDE · 마이크로컨트롤러(리눅스 컴퓨터 아님)",

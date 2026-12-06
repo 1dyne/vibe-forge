@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "print-rule-check 0.3.0 — vendored from github.com/1dyne/print-rule-check@ca65684 (see SOURCE.json). Do not edit by hand.",
+  "description": "print-rule-check 0.3.0 — vendored from github.com/1dyne/print-rule-check@7b06ef1 (see SOURCE.json). Do not edit by hand.",
   "exports": "./src/index.ts",
   "sideEffects": false
 }
