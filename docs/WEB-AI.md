@@ -102,9 +102,13 @@
 - `WEB_AI_TOOL_RESULT_MAX_CHARS`(자르기)는 이제 거의 효과가 없습니다(A + 6,000자: $0.79 / $0.40). 잘린 결과는 JSON이 중간에 끊기므로 쓰지 않는 것을 권합니다.
 - 생각 토큰은 출력 × 1.5 어림, 토큰은 글자 수 어림입니다. 실제 호출로 잰 값이 아닙니다.
 
-## 예전 경로
+## 예전 경로 (지웠습니다)
 
-1차의 "정해진 형식의 답 한 번" 경로(`design-agent.ts`, `workshop-agent.ts`, `build-pipeline.ts`, `packages/agents`, `/api/projects` POST·`messages`·`workflow` plan·`build`·`evaluate`·`repair`)는 **운영자 로그인에만 남겼습니다**(`canUseWebAi`). 참여자 화면은 새 고리만 씁니다. 예전 경로는 잔액을 거치지 않기 때문입니다. 지우지 않은 이유: 운영자 화면이 아직 그 입력칸을 쓰고(운영자 로그인은 연결 앱 우체통의 계정이 없다), 기존 테스트(오케스트레이션·빌드 파이프라인)가 기대고 있습니다. 운영자도 새 고리로 옮긴 뒤 지우는 것을 권합니다. `lib/usage.ts`(하루 한도)는 그 경로에서만 쓰입니다.
+1차의 "정해진 형식의 답 한 번" 경로(`design-agent.ts`, `workshop-agent.ts`, `build-pipeline.ts`의 모델 호출, `packages/agents`·`domain`, `/api/projects` POST·`messages`·`workflow`의 plan·`build`·`evaluate`·`repair`, 하루 한도 `lib/usage.ts`)는 지웠습니다. 대화는 모두 `POST /api/helper/chat` 하나로 갑니다.
+
+- `lib/build-pipeline.ts`에는 모델을 부르지 않는 부분만 남았습니다: `buildFromSubmission`(submit_circuit), `blockingChecks`, `approvedCad`, `blueprintJsonSchema`.
+- 운영자 로그인(비밀번호)은 계정·잔액·연결 앱 우체통이 없어 대화할 수 없습니다. 입력칸 자리에 참여자 계정으로 들어오라는 안내가 보입니다. 기록 보기와 승인은 그대로 됩니다.
+- 계정 기록의 `usage`·`dailyCreditUsd`는 예전 기록에 남아 있을 수 있어 타입에만 두고, 쓰지도 읽지도 않습니다.
 
 ## 확인한 것과 못 한 것
 

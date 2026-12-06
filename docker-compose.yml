@@ -20,12 +20,5 @@ services:
     volumes: [".:/app", "/app/node_modules"]
     depends_on:
       postgres: { condition: service_healthy }
-  worker:
-    build: .
-    command: npm run worker
-    env_file: [.env.local]
-    volumes: [".:/app", "/app/node_modules"]
-    depends_on:
-      postgres: { condition: service_healthy }
 volumes:
   dalgeurak-postgres:

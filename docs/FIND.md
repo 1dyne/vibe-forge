@@ -25,7 +25,7 @@
 
 | 이름 | 설명 |
 |---|---|
-| `DATABASE_URL` (또는 `DATABASE_URL_WEB`) | Postgres. 없으면 `.data/find.json`에 저장(로컬 전용 — 재배포하면 사라짐). 표는 처음 요청 때 자동으로 만들어지고, `packages/db/migrations/0002_find.sql`도 같은 내용 |
+| `DATABASE_URL` (또는 `DATABASE_URL_WEB`) | Postgres. 없으면 `.data/find.json`에 저장(로컬 전용 — 재배포하면 사라짐). 표는 처음 요청 때 자동으로 만들어진다(`apps/web/lib/find/store.ts`) |
 | `FIND_HOSTS` | 온보딩 전용 도메인(쉼표로 여러 개). 이 도메인의 `/`는 바로 `/find`를 보여준다. 대표 주소(`APP_BASE_URL`)의 `/`는 로그인 전이면 설명형 첫 화면이다. 두 입구는 `entry`(main/find)로 나눠 세고 `/admin/find#entries`에서 본다 |
 | `FIND_COUPON_TEXT` | 메밀묵(추천) 안내 끝에 붙는 쿠폰 문구. 비어 있으면 쿠폰 얘기를 숨긴다 |
 | `FIND_REFERRAL_BOOST` | 추천 1명당 앞당길 순번(기본 3) |

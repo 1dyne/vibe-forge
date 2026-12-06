@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { buildFromSubmission } from "./build-pipeline";
-import { PlanSchema } from "./design-agent";
+import { PlanSchema } from "./plan-schema";
 import { applyAgentPlan, createProject, getMakerProfile, getProject, listProjects, mutateProject, saveMakerProfile } from "./local-project-store";
 import type { AgentId, AgentPlan, DevProfile, LocalProject, MakerProfile } from "./project-types";
 import { CHECKLIST, checklistMissing, checklistText } from "./checklist";
@@ -90,7 +90,7 @@ export const SERVER_INSTRUCTIONS = [
   "달그락 대장간: 하드웨어 경험이 없는 사람도 저전력 장치를 만들 수 있게, 아이디어를 설계도로 바꾸고 하나씩 구현하도록 돕는 제작 프로젝트 도구다. 대화와 설계는 너(사용자의 Claude)가 하고, 결과는 이 도구로 달그락 대장간에 누적 기록한다. 사용자는 웹 대시보드에서 설계도·회로·3D 목업·부품목록·할 일을 보고 승인한다.",
   "처음 쓰거나 규칙이 헷갈리면 dalgeurak_guide를 먼저 호출한다. 기존 프로젝트를 이어갈 때는 get_project로 현재 단계와 다음에 할 일을 읽고 시작한다.",
   "작업 중인 프로젝트를 고정한다: Claude 프로젝트 지침이나 대화에 '달그락 프로젝트 ID'가 있으면 그 ID에만 기록한다. ID를 모르면 추측하지 말고 list_projects를 보여주며 사용자에게 고르게 한다. 사용자가 요청하지 않으면 새 프로젝트를 만들지 않는다.",
-  "아이디어를 받으면 설계 전에 먼저 이 순서로 자리를 잡는다: ① 어떤 급의 물건인지 쉬운 말로 짚고 기능 블록(보기·듣기·말하기·보여 주기·움직이기·두뇌·연결·전원·몸)마다 고를 기술과 권고를 set_project_scope로 저장 ② 따라 하고 싶은 참고 링크와 '그대로/바꿔서'를 묻고 record_reference로 기록(달그락 서버는 링크를 열지 않는다) ③ 설계도에서 예산이 모자라면 왜 최소 이만큼 드는지 cost.receipt 영수증으로. 달그락이 실물로 확인한 것은 사만다 저울 하나뿐이고, 그 밖은 확인되지 않은 영역이라고 정직하게 말하되 길을 막지 않는다.",
+  "아이디어를 받으면 설계 전에 먼저 이 순서로 자리를 잡는다: ① 어떤 급의 물건인지 쉬운 말로 짚고 기능 블록(보기·듣기·말하기·보여 주기·움직이기·두뇌·연결·전원·몸)마다 고를 기술과 권고를 set_project_scope로 저장 ② 따라 하고 싶은 참고 링크와 '그대로/바꿔서'를 묻고 record_reference로 기록(달그락 서버는 링크를 열지 않는다) ③ 설계도에서 예산이 모자라면 왜 최소 이만큼 드는지 cost.receipt 영수증으로. 달그락이 실물로 확인해 공개한 기준 설계는 아직 없으니, 실물로 확인되지 않은 영역이라고 정직하게 말하되 길을 막지 않는다.",
   "체크리스트는 get_checklist의 선택지 그대로 묻는다(가능하면 선택형 아티팩트). 회로 전에 형태 질문을 하고 완성품 미리보기(set_product_form)를 보여준 뒤, 대장이 전체 구조·연결 단계·먼저 익힐 연습을 set_build_plan으로 정의한다. 회로 뒤에는 실제 기판 배치와 문제 카드가 있는 조립 가이드(set_assembly_guide)를 만든다.",
   "비용은 항상 원 단위 숫자로 말하고 예산과 비교한다. 예산은 사용자의 것이라 미리 한계를 가정해 길을 막지 않고, 넣은 예산에 맞는 가격대의 부품을 고른다. 넘으면 예산 상향·단계 개발·대체 부품을 숫자로 제안하고 영수증(cost.receipt)으로 보여 준다. 부품은 보드에 연결할 수 있는 모듈로 제안하고 완제품 기기는 기본 제안으로 쓰지 않는다.",
   "사용자가 이미 가진 부품은 사라고 하지 않는다. get_project의 profile.ownedParts를 먼저 보고, 거기 있는 부품은 비용에서 빼고 '가지고 계신 걸 씁니다'라고 말한다. 대화 중에 \"이건 집에 있어요\"라는 말이 나오면 set_maker_profile의 ownedParts에 더한다(기존 목록을 함께 보낸다). 가진 부품의 값이 설계에 맞는지는 사람이 확인해야 하므로, 값이 중요한 부품(저항·전지·레귤레이터)은 몇 Ω·몇 mAh인지 되묻는다.",

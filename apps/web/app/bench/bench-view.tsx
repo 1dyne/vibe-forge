@@ -648,7 +648,7 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
               <input value={askText} onChange={(e) => setAskText(e.target.value)} placeholder="예: 5V 핀 납땜이 회색이에요" aria-label="EE 달그락에게 보낼 말" />
               <button type="submit" className="send" disabled={asking || !askText.trim()}>보내기</button>
             </form>
-            <p className="note">{connectorOnly ? "내 컴퓨터의 연결 앱이 켜져 있어야 답이 와요. 대화는 작업실에 기록돼요." : "대화는 HW 작업실에 기록되고 팀이 같이 봐요."}</p>
+            <p className="note">달그락 AI나 내 컴퓨터의 연결 앱이 답해요. 대화는 작업실에 기록돼요.</p>
           </> : <>
             <div className="quick">{kit.faq.map((f) => <button key={f.q} type="button" onClick={() => ask(f.q, f.a)}>{f.q}</button>)}</div>
             <p className="note">연습에서는 정해진 답만 해요. 실제 프로젝트에서는 납땜 사진을 올리면 EE 달그락이 직접 보고 답해요.</p>

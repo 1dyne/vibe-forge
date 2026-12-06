@@ -8,25 +8,9 @@ if (login.status !== 303) throw new Error(`login failed with ${login.status}`);
 const cookie = login.headers.get("set-cookie")?.split(";", 1)[0];
 if (!cookie) throw new Error("login did not return a session cookie");
 
-const headers = { cookie, origin: baseUrl, "content-type": "application/json" };
-const createdResponse = await fetch(`${baseUrl}/api/projects`, {
-  method: "POST",
-  headers,
-  body: JSON.stringify({ idea: "연기 테스트용 작은 상태 표시 장치" })
-});
-const createdBody = await createdResponse.json();
-if (!createdResponse.ok || !createdBody.project?.id) throw new Error(`project creation failed: ${createdBody.error ?? createdResponse.status}`);
-
-const updatedResponse = await fetch(`${baseUrl}/api/projects/${createdBody.project.id}/messages`, {
-  method: "POST",
-  headers,
-  body: JSON.stringify({ text: "USB 전원을 사용하고 실내 책상 위에 둘 거야." })
-});
-const updatedBody = await updatedResponse.json();
-if (!updatedResponse.ok || updatedBody.project?.designRevision !== 2) throw new Error(`project update failed: ${updatedBody.error ?? updatedResponse.status}`);
-
+// 프로젝트는 대화(/api/helper/chat)나 온보딩에서 만든다. 여기서는 운영자 로그인과 목록 읽기만 확인한다.
 const listResponse = await fetch(`${baseUrl}/api/projects`, { headers: { cookie } });
 const listBody = await listResponse.json();
-if (!listResponse.ok || !listBody.projects?.some((project) => project.id === createdBody.project.id)) throw new Error("persisted project was not returned");
+if (!listResponse.ok || !Array.isArray(listBody.projects)) throw new Error(`project list failed: ${listResponse.status}`);
 
-console.log(JSON.stringify({ ok: true, mode: createdBody.call.mode, projectCreated: true, revisionAfterReply: updatedBody.project.designRevision, persisted: true }));
+console.log(JSON.stringify({ ok: true, login: true, projects: listBody.projects.length }));

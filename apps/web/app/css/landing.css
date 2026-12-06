@@ -1,5 +1,5 @@
 /* dalgrak.app 첫 화면(설명형). 소개 페이지(.intro)의 먹선 말투를 그대로 쓰고, 설명이 먼저 읽히게 한다. */
-.landing .l-hero{min-height:auto;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);text-align:left;justify-items:stretch;align-items:center;gap:36px;padding-top:44px;padding-bottom:40px}
+.landing .l-hero{min-height:auto;grid-template-columns:minmax(0,1fr);text-align:left;justify-items:stretch;align-items:center;gap:36px;padding-top:44px;padding-bottom:40px}
 .landing .l-hero-text{display:grid;gap:16px;justify-items:start}
 .landing .l-eyebrow{display:inline-flex;align-items:center;gap:8px;margin:0;font-family:var(--font-display),var(--font-sans),sans-serif;font-size:18px}
 .landing .l-eyebrow img{object-fit:contain}.landing .l-eyebrow em{font-style:normal;font-size:12px;padding:1px 8px;border:2px solid var(--ink);border-radius:999px;background:#F0DFA7}

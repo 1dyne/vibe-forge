@@ -29,9 +29,7 @@ export const TIER_NAME: Record<Motion, Record<Brain, string>> = {
 };
 
 /** 달그락이 실물로 만들어 확인한 것. 이 목록 밖은 "아직 달그락에서 실물로 확인되지 않은 영역"이다 */
-export const VERIFIED_BUILDS = [
-  { id: "sam-scale", name: "사만다 재고 저울", motion: "none" as Motion, brain: "onboard" as Brain, note: "로드셀 + HX711 + ATOMS3, 2026-11 밋업에서 실물로 만들고 고쳤어요" }
-];
+export const VERIFIED_BUILDS: Array<{ id: string; name: string; motion: Motion; brain: Brain; note: string; match: RegExp }> = [];
 
 /** 위험·법규가 걸리는 영역. 서버가 안전 검토의 필수 항목과 "공식 기준을 확인할 곳"을 붙인다(법규를 단정하지 않는다) */
 export const RISK_DOMAINS = {
@@ -112,11 +110,10 @@ export function nextTierName(motion: Motion, brain: Brain): string | null {
   return i < MOTION_ORDER.length - 1 ? TIER_NAME[MOTION_ORDER[i + 1]][brain] : null;
 }
 
-const SAM = /저울|로드셀|load ?cell|hx711|재고/i;
 
 /** 달그락이 실물로 확인한 영역인지는 서버가 정한다. 모델이 '확인됨'이라 우겨도 목록에 없으면 확인되지 않은 영역이다 */
 export function territoryOf(project: Pick<LocalProject, "idea" | "name">, motion: Motion, brain: Brain, claimed: string | null | undefined): ProjectScope["territory"] {
-  const hit = VERIFIED_BUILDS.find((b) => b.id === claimed && b.motion === motion && b.brain === brain && SAM.test(`${project.name} ${project.idea}`));
+  const hit = VERIFIED_BUILDS.find((b) => b.id === claimed && b.motion === motion && b.brain === brain && b.match.test(`${project.name} ${project.idea}`));
   return hit
     ? { verified: true, buildId: hit.id, note: `달그락이 실물로 확인한 영역이에요: ${hit.name}. ${hit.note}` }
     : { verified: false, buildId: null, note: "아직 달그락에서 실물로 확인되지 않은 영역이에요. 방향과 비용은 제시하지만, 만들면서 바뀔 수 있어요." };

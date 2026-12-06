@@ -6,7 +6,6 @@ import { NextRequest } from "next/server";
 import { POST as mcpPost } from "../apps/web/app/api/mcp/[token]/route";
 import { GET as signIn } from "../apps/web/app/u/[token]/route";
 import { GET as listRoute } from "../apps/web/app/api/projects/route";
-import { POST as messagePost } from "../apps/web/app/api/projects/[id]/messages/route";
 import { POST as workflowPost } from "../apps/web/app/api/projects/[id]/workflow/route";
 import { createUser, updateUser } from "../apps/web/lib/users";
 import { GET as meRoute } from "../apps/web/app/api/me/route";
@@ -136,8 +135,6 @@ describe("Claude connector", () => {
     expect((await listAs(await cookieFor())).map((p) => p.id)).not.toContain(id);
 
     const post = (cookie: string, suffix: string, body: unknown) => new NextRequest(`http://localhost:3000/api/projects/${id}/${suffix}`, { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:3000", cookie }, body: JSON.stringify(body) });
-    expect((await messagePost(post(await cookieFor(a.token), "messages", { text: "안녕" }), { params: Promise.resolve({ id }) })).status).toBe(403);
-    expect((await messagePost(post(await cookieFor(b.token), "messages", { text: "안녕" }), { params: Promise.resolve({ id }) })).status).toBe(404);
     const profile = await workflowPost(post(await cookieFor(a.token), "workflow", { action: "profile", profile: { coreBehavior: "흙이 마르면 LED", tools: [], toolsConfirmed: true, firmwareExperience: "none" } }), { params: Promise.resolve({ id }) });
     expect(profile.status).toBe(200);
   });

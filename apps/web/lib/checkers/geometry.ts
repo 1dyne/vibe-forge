@@ -35,7 +35,7 @@ export type SlotFit = {
 
 /**
  * slot(끼움) 결합 가운데 "부위가 받는 쪽 바닥에 서 있고, 그 위에 내부 부품이 얹혀 사이에 끼워지는" 경우.
- * (사만다 처음 설계: 받침대가 몸통 바닥과 보드 사이 6.8mm에 끼워졌다.) 그 밖의 slot은 치수를 알 수 없다.
+  * (처음 만든 저울 설계: 받침대가 몸통 바닥과 보드 사이 6.8mm에 끼워졌다.) 그 밖의 slot은 치수를 알 수 없다.
  */
 /** 치수는 없지만 부위의 설계 여유(toleranceMm)는 있는 끼움 (예: 앞쪽 띠의 핀을 몸통 구멍에 끼움) */
 export type LooseSlot = { id: string; shaft: HousingRegion; hole: HousingRegion; retention: SlotFit["retention"]; detail: string; name: string };

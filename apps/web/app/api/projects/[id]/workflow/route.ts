@@ -1,13 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { budgetDenied, chargeTurn } from "../../../../../lib/usage";
 import { ProfileSchema } from "../../../../../lib/profile-schema";
 import { getMakerProfile, getProject, mutateProject, saveMakerProfile } from "../../../../../lib/local-project-store";
 import { hasValidOrigin } from "../../../../../lib/request-security";
-import { canAccess, canUseWebAi, getViewer, notFound, ownerIdOf, unauthorized, webAiDenied, withViewerVault } from "../../../../../lib/viewer";
+import { canAccess, getViewer, notFound, ownerIdOf, unauthorized, withViewerVault } from "../../../../../lib/viewer";
 import { withHardwareLead, AGENTS, emptyProfile, transition, workflowFor } from "../../../../../lib/workflow";
-import { approvedCad, blockingChecks, runBuildPipeline } from "../../../../../lib/build-pipeline";
+import { approvedCad, blockingChecks } from "../../../../../lib/build-pipeline";
 import { pushActivity, recordAssembly, resetStage } from "../../../../../lib/mcp-tools";
 import type { DevProfile, MakerProfile } from "../../../../../lib/project-types";
 import { unackedRisks } from "../../../../../lib/safety";
@@ -22,7 +21,7 @@ import { recostPlan } from "../../../../../lib/plan-cost";
 const Input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("profile"), profile: ProfileSchema }),
   z.object({ action: z.literal("agents"), agents: z.array(z.enum(["hw", "sw", "me", "id"])).min(1).max(4) }),
-  z.object({ action: z.literal("plan") }), z.object({ action: z.literal("approve_circuit") }),
+  z.object({ action: z.literal("approve_circuit") }),
   z.object({ action: z.literal("approve_mockup") }), z.object({ action: z.literal("enter_workshop") }),
   z.object({ action: z.literal("reopen") }),
   // 첫 대화: 사람이 기능 블록의 기술을 고르고, 따라 할 참고 링크와 방향(그대로/바꿔서)을 넣는다
@@ -53,17 +52,8 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
     const { id } = await context.params;
     const project = await getProject(id);
     if (!project || !canAccess(viewer, project)) return notFound();
-    // Approvals and records stay open to everyone; only "plan" calls the in-app AI.
-    if (input.action === "plan" && !canUseWebAi(viewer)) return webAiDenied();
-    // 무료 분량이 남았는지 보고, 모자라면 여기서 멈춘다. 실패한 호출도 토큰은 나가므로
-    // 보수적으로 먼저 적는다(운영자 계정은 자기 키를 쓰므로 세지 않는다).
-    // 앱 안의 AI를 부르는 것은 plan뿐이다. 승인·기록·체크는 AI를 쓰지 않으므로 세지 않는다.
-    // 전에는 모든 동작에서 세는 바람에, 승인 한 번에 하루치가 거의 다 깎여 다음 승인이 막혔다.
-    if (input.action === "plan") {
-      const denied = await budgetDenied(viewer, "build"); if (denied) return denied;
-      if (process.env.APP_MODE === "live") await chargeTurn(viewer, "build");
-    }
-    const current = workflowFor(project);
+    // 여기의 동작은 모두 사람이 누르는 승인·기록이다. AI를 부르지 않으므로 잔액을 쓰지 않는다.
+    // 회로 초안은 대화에서 submit_circuit 도구로 들어온다.
     // Electrical rules marked blocked hold back approvals and assembly progress.
     const blocked = blockingChecks(project.build);
     if (blocked.length && ["approve_circuit", "approve_mockup", "enter_workshop", "assembly_report"].includes(input.action)) {
@@ -71,11 +61,6 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
     }
     if (input.action === "enter_workshop" && unackedRisks(project).length) {
       return NextResponse.json({ error: `안전 검토에서 확인할 위험이 ${unackedRisks(project).length}개 있어요. 작업대의 '안전'에서 하나씩 '확인했어요'를 눌러 주세요.` }, { status: 409 });
-    }
-    let newBuild = null;
-    if (input.action === "plan") {
-      transition(current, "plan", !!project.build);
-      newBuild = await runBuildPipeline(project, true);
     }
     const updated = await mutateProject(id, (p) => {
       const w = workflowFor(p);
@@ -89,7 +74,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         // 화면에서 가진 부품·예산을 바꿔도 설계도의 "살 것" 합계와 판정을 다시 나눈다
         if (p.buildPlan) p.buildPlan = { ...p.buildPlan, cost: recostPlan(p.buildPlan, w.profile) };
         p.messages.push({ id: randomUUID(), role: "user", channel: "main", text: `제작 프로필을 알려드릴게요.\n핵심 동작: ${w.profile.coreBehavior || "아직 논의 중"}\n보유 도구: ${w.profile.tools.join(", ") || "없음"}\n펌웨어 경험: ${{ unanswered: "아직 답변 안 함", none: "처음이에요", guided: "안내를 보며 해봤어요", independent: "직접 할 수 있어요" }[w.profile.firmwareExperience]}`, createdAt: now });
-        announce("제작 프로필을 저장했어요.\n\n목표는 유지하면서 경험에 맞춰 설명할게요.\n\n아이디어를 더 논의하거나, 준비되었다면 계획 시작을 눌러주세요.");
+        announce("제작 프로필을 저장했어요.\n\n목표는 유지하면서 경험에 맞춰 설명할게요.\n\n아이디어를 더 논의하거나, 준비되었다면 대화창에서 회로 초안을 만들어 달라고 말해주세요.");
       } else if (input.action === "assembly_report") {
         recordAssembly(p, input.step, input.cardId ?? null, input.text, { value: input.value ?? null, yes: input.yes ?? null });
       } else if (input.action === "detail_request") {
@@ -186,14 +171,10 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         announce("설계 논의를 다시 열었어요. 기존 산출물은 참고용으로 남고, 새 회로와 3D는 다시 승인받습니다.");
       } else {
         Object.assign(w, transition(w, input.action, !!p.build));
-        pushActivity(p, { source: "person", title: { plan: "계획 시작", approve_circuit: "회로 승인", approve_mockup: "3D 승인", enter_workshop: "대장간 입장" }[input.action] });
-        const decisions = { plan: "브레인스토밍을 마치고 회로 계획을 시작할게요.", approve_circuit: "회로 방향을 승인합니다. 3D 목업을 만들어주세요.", approve_mockup: "3D 목업 방향을 승인합니다. 다음 작업을 나눠주세요.", enter_workshop: "선택한 달그락 팀과 대장간에서 작업을 시작할게요." };
+        pushActivity(p, { source: "person", title: { approve_circuit: "회로 승인", approve_mockup: "3D 승인", enter_workshop: "대장간 입장" }[input.action] });
+        const decisions = { approve_circuit: "회로 방향을 승인합니다. 3D 목업을 만들어주세요.", approve_mockup: "3D 목업 방향을 승인합니다. 다음 작업을 나눠주세요.", enter_workshop: "선택한 달그락 팀과 대장간에서 작업을 시작할게요." };
         p.messages.push({ id: randomUUID(), role: "user", channel: "main", text: decisions[input.action], createdAt: now, shared: true });
-        if (input.action === "plan") {
-          p.stage = "spec"; p.build = newBuild; p.lastAgentMode = "live";
-          p.tasks = p.tasks.map((task) => task.kind === "confirm_spec" ? { ...task, status: "completed" } : task);
-          announce("브레인스토밍을 마치고 회로 초안을 준비했어요.\n\n오른쪽 회로 탭에서 연결과 미확정 사항을 확인해주세요.\n\n회로 방향을 승인하면 3D 목업을 만듭니다.");
-        } else if (input.action === "approve_circuit") {
+        if (input.action === "approve_circuit") {
           p.build = approvedCad(p.build!, p.productForm);
           announce("회로 방향을 승인했어요. 승인된 부품과 치수로 3D 목업을 만들었어요.\n\n드래그해서 돌려보고 형태를 검토해주세요.\n\n이 승인은 실물 전기 검증의 합격과는 별개예요.");
         } else if (input.action === "approve_mockup") {
@@ -218,11 +199,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
     return NextResponse.json({ project: updated });
   } catch (error) {
     const message = error instanceof Error ? error.message : "요청에 실패했습니다.";
-    if (message.includes("max_tokens") || message.startsWith("MODEL_OUTPUT_INVALID")) {
-      console.error("model response incomplete", message);
-      return NextResponse.json({ error: "AI 설계 응답이 길어서 중간에 끊겼어요. 저장된 것은 없어요. 한 번 더 눌러보고, 같은 문제가 반복되면 Claude 커넥터 대화에서 “회로 제출해줘”로 진행해주세요." }, { status: 502 });
-    }
-    return NextResponse.json({ error: message.includes("BUDGET") ? "설정된 API 비용 한도에 도달했습니다. 한도를 확인해주세요." : error instanceof z.ZodError ? "입력값을 확인해주세요." : message }, { status: 409 });
+    return NextResponse.json({ error: error instanceof z.ZodError ? "입력값을 확인해주세요." : message }, { status: 409 });
   }
 }
 
