@@ -1,4 +1,5 @@
 import type { FabMethod, HousingPlan, HousingRegion, LocalProject, MakerProfile, ProductForm, ShapePart } from "./project-types";
+import { feelMismatch } from "./housing-fit";
 
 // 하우징 부위별 제작 방식 (명세서 2차 v0.1 §6): 서버 검증·계산과 산출물 생성.
 // 산출물은 ProductForm 도형에서 그대로 만든다(값을 지어내지 않음). 단위 mm.
@@ -98,12 +99,16 @@ export function checkHousing(plan: Omit<HousingPlan, "totals" | "updatedAt" | "r
     if ((r.method === "print_fdm" || r.method === "print_resin" || r.method === "print_flex") && r.shapeRefs.some((i) => form?.shape[i] && (form.shape[i].primitive === "sphere" || form.shape[i].primitive === "cone"))) warnings.push(`${r.name}: 공·원뿔 모양은 속이 꽉 찬 덩어리로 나와요. 안에 부품을 넣으려면 CAD나 슬라이서에서 속을 비우고 반으로 갈라야 해요. 작업대의 STL은 겉모양 참고용이에요.`);
     if ((r.method === "laser_cut" || r.method === "foam_board") && t == null) problems.push(`${r.name}: 판재 두께를 정하세요`);
     if (r.method === "resin_cast" && r.process.length < 3) problems.push(`${r.name}: 레진 주형은 원형 → 몰드 → 주입·경화 순서를 process에 3단계 이상 적어 주세요`);
-    if (r.method === "off_the_shelf" && !r.outputs.some((o) => o.kind === "buy_link" && o.url)) problems.push(`${r.name}: 기성 케이스는 구매 링크(outputs buy_link url)가 필요해요`);
+    // 기성품: 구매 링크가 있거나, 사용자가 매장에서 잰 기록(record_ready_made)이 있어야 한다. 어느 물건인지 모르는 채로 저장하지 않는다
+    if (r.method === "off_the_shelf" && !r.outputs.some((o) => o.kind === "buy_link" && o.url) && !(project.housingChoice?.candidates ?? []).some((c) => c.measuredInnerMm && c.basis === "measured")) problems.push(`${r.name}: 기성 케이스는 구매 링크(outputs buy_link url)나 사용자가 잰 기성품 기록(record_ready_made)이 필요해요`);
     if (r.method === "pp_sheet" && !r.join.some((j) => j.method === "tape" || j.method === "glue" || j.method === "slot")) warnings.push(`${r.name}: PP 시트는 양면테이프·접착·끼움 중 무엇으로 붙일지 join에 적어 주세요`);
     if ((r.method === "print_resin" || r.method === "resin_cast") && plan.environment.skinContact) warnings.push(`${r.name}: 피부에 닿는 레진은 완전 경화(후경화)와 코팅이 필요해요. 덜 굳은 레진은 피부 자극을 일으킬 수 있어요.`);
     for (const j of r.join) if (!plan.regions.some((x) => x.id === j.to) && j.to !== "internal" && j.to !== "base") warnings.push(`${r.name}: 결합 대상 ${j.to}가 부위 id에 없어요`);
   }
   if (form) for (const [i, s] of form.shape.entries()) if (!used.has(i)) warnings.push(`${i}번 도형(${s.name})이 어느 부위에도 없어요`);
+  // 몸의 느낌(형태 질문에서 받은 값)과 고른 방식이 어긋나면 알린다
+  warnings.push(...feelMismatch(form?.bodyFeel, plan.regions.map((r) => r.method)));
+  if (form?.partsOnly) warnings.push("완성품 형태가 아직 임시(부품만)예요. 외형을 넣어 set_product_form으로 형태를 확정해야 제작 파일과 목업 승인이 열려요.");
   // 내부 부품이 들어가는 부위 안에 공차까지 포함해 들어가는지
   for (const part of form?.internals ?? []) {
     const [px, py, pz] = part.position, [sx, sy, sz] = part.size;

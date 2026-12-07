@@ -104,7 +104,7 @@ export const gateOpen = (p: LocalProject) => { const s = gateState(p); return s 
 export const BUILD_GATED_TOOLS = new Set([
   "set_product_form", "set_build_plan", "submit_circuit", "set_precise_mockup", "set_housing_plan", "set_power_budget",
   "set_test_plan", "set_safety_review", "set_data_contract", "set_assembly_guide", "set_work_board",
-  "write_dev_spec", "set_design_finish", "set_firmware_notes"
+  "write_dev_spec", "set_design_finish", "set_firmware_notes", "set_housing_options", "record_ready_made"
 ]);
 
 export function gateMessage(state: GateState): string {
@@ -161,7 +161,7 @@ export function seedAnalysisCards(p: LocalProject, now = new Date().toISOString(
  */
 export function startBuild(p: LocalProject, by: "person" | "instruction", now = new Date().toISOString()): { already: boolean; cards: number } {
   if (gateOpen(p)) return { already: true, cards: 0 };
-  // 조립 설명서 단추는 "묻지 않고 끝까지 만들어 달라"는 사람의 요청이라 분석이 아직 없어도 시작으로 인정한다.
+  // by "instruction"은 예전 기록을 읽기 위해 남긴 값이다. 지금은 조립 설명서 단추가 빌드 시작을 대신하지 않는다(분석을 먼저 보여 준다).
   // 그 턴이 분석을 먼저 저장하고, 저장할 때 항목이 방으로 나뉜다(scope-tools).
   if (by === "person" && !analysisOf(p)) throw new Error("아이디어 정리가 아직 없어요. 달그락에게 만들고 싶은 것을 말해 분석을 먼저 받아 주세요.");
   p.buildStart = { startedAt: now, by };

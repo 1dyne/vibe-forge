@@ -11,6 +11,8 @@ import GuideBench from "../bench/guide-bench";
 import { currentEntry, track } from "../find/track";
 import { INSTRUCTION_TEXT } from "../instruction-card";
 import { instructionState, type InstructionState } from "../../lib/web-ai/instruction";
+import { gateState } from "../../lib/analysis";
+import { AnalysisView } from "../analysis-view";
 
 // "내 조립 설명서"(Instruction): 가입 직후 받는 한 장.
 // 대장간 전체 화면 대신 (1) 3D 완성품 (2) 조립 미리보기 (3) 부품 목록과 어림 비용 (4) 두 갈래 버튼만 보여 준다.
@@ -49,6 +51,7 @@ export default function InstructionView({ projectId }: { projectId: string | nul
   const [busy, setBusy] = useState("");
   const [startError, setStartError] = useState("");
   const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [analysisAt, setAnalysisAt] = useState(0);
   const load = useCallback(async () => {
     if (!projectId) { setError("어느 프로젝트의 조립 설명서인지 모르겠어요."); return; }
     try {
@@ -67,6 +70,10 @@ export default function InstructionView({ projectId }: { projectId: string | nul
   useEffect(() => { if (!projectId) return; try { const v = Number(localStorage.getItem(STARTED_KEY(projectId))); if (v && Date.now() - v < RUN_LIMIT_MS) setStartedAt(v); } catch { /* 없어도 된다 */ } }, [projectId]);
 
   const state = project ? instructionState(project) : null;
+  // 분석 먼저: 빌드 시작 전에는 이 단추가 아이디어 분석만 만든다. 사람이 분석을 보고 빌드 시작을 눌러야 조립 설명서로 간다
+  const gate = project ? gateState(project) : null;
+  const analyzing = !!analysisAt && gate === "need_analysis" && Date.now() - analysisAt < 6 * 60_000;
+  useEffect(() => { if (!analyzing) return; const t = setInterval(() => void load(), 4000); return () => clearInterval(t); }, [analyzing, load]);
   // 끝났다: 서버가 끝나며 진행 표시를 시작 뒤에 새로 적었거나, 다섯 조각이 다 찼다
   // (만드는 도중의 진행 알림도 liveStatus를 고치므로, 아직 "doing"인 줄이 있으면 끝난 것이 아니다)
   const live = project?.liveStatus;
@@ -76,6 +83,18 @@ export default function InstructionView({ projectId }: { projectId: string | nul
   useEffect(() => { if (project && viewable(project) && !running) track("instruction_view", { entry: currentEntry("main"), complete: !!state?.complete }); }, [project?.id, project && viewable(project), running]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 시작: 대장간의 "내 조립 설명서 받기" 카드와 같은 요청(instruction:true). 사람이 눌러야만 시작한다(저절로 돈을 쓰지 않는다).
+  // 사람이 분석을 보고 누르는 '빌드 시작'. 작업대의 같은 단추와 같은 요청이다
+  async function pressBuildStart(input: Record<string, unknown>) {
+    if (!project || busy) return;
+    setBusy("빌드를 시작하는 중이에요"); setStartError("");
+    try {
+      const r = await fetch(`/api/projects/${project.id}/workflow`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok) { setStartError(b.error ?? "시작하지 못했어요. 잠시 뒤 다시 눌러 주세요."); return; }
+      setAnalysisAt(0); await load();
+    } catch { setStartError("시작하지 못했어요. 연결을 확인하고 다시 눌러 주세요."); }
+    finally { setBusy(""); }
+  }
   async function start() {
     if (!project || busy) return;
     setBusy("시작하는 중이에요"); setStartError("");
@@ -83,6 +102,7 @@ export default function InstructionView({ projectId }: { projectId: string | nul
       const r = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project.id, text: INSTRUCTION_TEXT, channel: "main", instruction: true }) });
       const b = await r.json().catch(() => ({}));
       if (!r.ok) { setStartError(b.error ?? "시작하지 못했어요. 잠시 뒤 다시 눌러 주세요."); return; }
+      if (b.analysisFirst) { setAnalysisAt(Date.now()); track("instruction_analysis_start", { entry: currentEntry("main"), path: String(ai?.path ?? "") }); void load(); return; }
       const now = Date.now(); setStartedAt(now);
       try { localStorage.setItem(STARTED_KEY(project.id), String(now)); } catch { /* 없어도 된다 */ }
       track("instruction_start", { entry: currentEntry("main"), path: String(ai?.path ?? "") });
@@ -94,21 +114,30 @@ export default function InstructionView({ projectId }: { projectId: string | nul
   if (error) return <main className="instruction"><section className="ins-wait"><h1>내 조립 설명서</h1><p>{error}</p><a className="ins-btn" href="/">대장간으로 가기</a></section></main>;
   if (!project || !state) return <main className="instruction"><section className="ins-wait"><img src="/characters/thinking_1.png" alt="" width={96} height={96} /><p>불러오는 중이에요…</p></section></main>;
   if (running || (!viewable(project) && startedAt && !finished)) return <Waiting project={project} state={state} />;
-  if (untouched(project)) return <Start project={project} ai={ai} busy={busy} error={startError} onStart={() => void start()} />;
+  if (analyzing) return <main className="instruction"><section className="ins-wait" aria-live="polite"><img src="/characters/thinking_1.png" alt="" width={110} height={110} className="ins-think" /><p className="ins-eyebrow">내 조립 설명서</p><h1>“{project.name}”<br />아이디어를 정리하고 있어요</h1><p className="ins-muted">어떤 개발이 얼마나 들어가는지, 어디가 어려운지 먼저 보여 드려요. 1~2분 걸려요.</p></section></main>;
+  if (gate === "need_person" && project.scope?.analysis) return <main className="instruction"><section className="ins-analysis scope-view">
+    <p className="ins-eyebrow">내 조립 설명서</p>
+    <h1>“{project.name}” 아이디어 정리</h1>
+    <p className="ins-muted">조립 설명서를 만들기 전에 먼저 봐 주세요. 이대로 좋으면 아래 <b>빌드 시작</b>을 누르고, 이어서 조립 설명서를 받으면 돼요.</p>
+    {startError && <p className="ins-error" role="alert">{startError}</p>}
+    <AnalysisView project={project} analysis={project.scope.analysis} busy={!!busy} talk="" onAction={(input) => void pressBuildStart(input)} />
+  </section></main>;
+  if (untouched(project)) return <Start analysisFirst={gate === "need_analysis"} project={project} ai={ai} busy={busy} error={startError} onStart={() => void start()} />;
   if (!viewable(project)) return <Partial project={project} state={state} />;
   return <Sheet project={project} state={state} busy={busy} setBusy={setBusy} reload={load} />;
 }
 
 /** 아직 시작 전: 대장간의 카드와 같은 이름("내 조립 설명서 받기")으로, 누가 만들고 얼마가 드는지 먼저 말한다 */
-function Start({ project, ai, busy, error, onStart }: { project: LocalProject; ai: AiStatus | null; busy: string; error: string; onStart: () => void }) {
+function Start({ project, ai, busy, error, onStart, analysisFirst }: { analysisFirst?: boolean; project: LocalProject; ai: AiStatus | null; busy: string; error: string; onStart: () => void }) {
   const path = ai?.path ?? null;
   return <main className="instruction"><section className="ins-wait">
     <img src="/characters/idle.png" alt="" width={110} height={110} />
     <p className="ins-eyebrow">내 조립 설명서</p>
     <h1>“{project.name}”<br />조립 설명서를 받아 볼까요?</h1>
+    {analysisFirst && <p className="ins-muted"><b>먼저 아이디어 정리부터 보여 드려요.</b> 어떤 개발이 얼마나 들어가는지와 어려운 곳을 보고, 이대로 좋으면 빌드 시작을 누른 뒤 조립 설명서를 받아요.</p>}
     <p className="ins-muted">한 번 누르면 달그락이 묻지 않고 <b>완성품 모양 → 설계도와 어림 비용 → 회로 → 하우징 → 조립 순서</b>까지 만들어요. 모르는 것은 처음 만드는 사람 기준으로 정하고 “가정했어요”라고 표시해요. 몇 분 걸려요.</p>
     <p className="ins-muted small">{path === "server" ? <>달그락 AI가 만들고, 쓴 만큼 잔액에서 빠져요. 보통 0.5달러(약 700원) 안팎이에요(어림값).{ai?.webAi ? ` 지금 잔액 약 ${ai.webAi.balanceKrw.toLocaleString("ko-KR")}원.` : ""}</> : path === "helper" ? "내 컴퓨터의 연결 앱이 만들어요. 잔액은 줄지 않아요." : path === "own" ? "지금은 웹 안의 AI를 쓸 수 없어요. 대장간에서 내 AI(커넥터·연결 앱)를 연결하면 시작할 수 있어요." : "누가 만들지 확인하는 중이에요."}</p>
-    <button className="ins-btn primary" disabled={!!busy || path === "own" || path === null} onClick={onStart}>{busy || "내 조립 설명서 받기 →"}</button>
+    <button className="ins-btn primary" disabled={!!busy || path === "own" || path === null} onClick={onStart}>{busy || (analysisFirst ? "아이디어 정리 먼저 보기 →" : "내 조립 설명서 받기 →")}</button>
     {error && <p className="ins-error" role="alert" style={{ whiteSpace: "pre-line" }}>{error}</p>}
     <p className="ins-muted small"><a href={`/?p=${project.id}`}>대장간에서 직접 대화하며 만들 수도 있어요</a></p>
   </section></main>;

@@ -139,6 +139,8 @@ export type LocalProject = {
   productForm?: ProductForm;
   assembly?: AssemblyGuide;
   housing?: HousingPlan;
+  /** 하우징 정하기: 세 갈래 비교(기성품·손으로 만들기·3D 프린트·주형)와 기성품 후보(사용자가 잰 값). housing-fit.ts */
+  housingChoice?: HousingChoice;
   power?: PowerBudget;
   testPlan?: TestPlan;
   safety?: SafetyReview;
@@ -223,7 +225,18 @@ export type ProductInternal = {
   /** 헤더·소켓으로 서로 꽂히는 부품의 ref. 이 쌍의 겹침은 허용한다 */
   stackedWith?: string[];
 };
+/** 몸의 느낌. 형태 질문에서 가장 먼저 받고, 하우징 방식 제안의 출발점이 된다 */
+export type BodyFeel = "rigid" | "soft" | "fabric" | "ready_made" | "undecided";
+/** 서버가 붙이는 '다시 확인 필요'. 사람이 확인하거나, 고쳐서 다시 저장하면 풀린다. housing-fit.ts */
+export type RecheckReason = { code: "method_changed" | "wall_changed" | "join_changed" | "size_short" | "shape_missing" | "parts_changed" | "circuit_parts_changed"; message: string };
+export type Recheck = { reasons: RecheckReason[]; since: string; /** 무엇이 바뀌어 붙었는지 (도구 이름) */ from: string };
 export type ProductForm = {
+  /** 몸의 느낌 (딱딱함·말랑함·천·밴드·기성품에 넣기·아직 모름). 예전 프로젝트에는 없다 */
+  bodyFeel?: BodyFeel;
+  /** 임시(부품만): 하우징을 아직 안 정해서 외형(shape) 없이 안 부품 배치만 저장한 상태. 회로로는 갈 수 있고, 목업 승인·제작 파일·하우징 조립 단계는 막힌다 */
+  partsOnly?: boolean;
+  /** 하우징 방식이나 회로 부품이 바뀌어 이 형태를 다시 확인해야 하는 이유 */
+  recheck?: Recheck;
   summary: string;
   answers: Array<{ question: string; answer: string }>;
   shape: ShapePart[];
@@ -387,8 +400,16 @@ export type HousingPlan = {
   printer?: { name?: string; nozzleMm?: number | null; layerHeightMm?: number | null; bedMm?: [number, number, number] | null; printToleranceMm?: number | null };
   totals: { costKRW: number | null; timeHours: number | null; partial: boolean };
   risks: string[];
+  /** 형태 확정 뒤에 부품이 바뀌어 이 계획을 다시 확인해야 하는 이유 */
+  recheck?: Recheck;
   updatedAt: string;
 };
+// 하우징 정하기 (세 갈래 비교와 기성품 후보). access·missingTools·order는 서버가 사용자의 도구·프린터 접근성으로 다시 계산한다.
+export type HousingPath = "ready_made" | "hand_made" | "print_cast";
+export type HousingOption = { path: HousingPath; what: string; costKRW: number | null; timeHours: number | null; tools: string[]; tradeoff: string; access: "ready" | "needs_tool" | "needs_service" | "unknown"; missingTools: string[] };
+/** 기성품 후보. 상품명·가격·치수를 지어내지 않는다: measuredInnerMm은 사용자가 잰 값(measured)이나 사용자가 준 판매 페이지에 적힌 값(listing)만 */
+export type ReadyMadeCandidate = { id: string; kind: string; where: string; url?: string; priceKRW: number | null; measuredInnerMm: [number, number, number] | null; basis: "measured" | "listing" | null; note: string; at: string };
+export type HousingChoice = { options: HousingOption[]; order: HousingPath[]; recommended: HousingPath | null; why: string; chosen: HousingPath | null; candidates: ReadyMadeCandidate[]; updatedAt: string };
 
 // 전원·배터리 수명 (명세서 2차 v0.1 §7). result는 서버가 다시 계산한다.
 export type PowerLoad = { ref: string; currentMa: number; basis: "card_typical" | "card_max" | "datasheet" | "measured" | "assumed" };

@@ -15,6 +15,7 @@ import type { HousingPlan, JoinMethod, LocalProject } from "./project-types";
 
 export type AssemblyActionKind =
   | "dry_fit"   // 붙이거나 조이기 전에 자리에 대 보기
+  | "cut"       // 가공: 기성품·판에 구멍 뚫기, 자르기 (부품을 넣기 전에)
   | "place"     // 놓기·꽂기 (되돌릴 수 있음)
   | "join"      // 고정하기: 나사, 테이프, 접착, 끼움…
   | "wire"      // 선 잇기 (점퍼선, 커넥터)
@@ -53,7 +54,7 @@ const hasTool = (owned: string[], tool: string) => { const t = norm(tool); retur
 
 type Step = { title: string; prepared?: boolean; actions?: AssemblyAction[]; requires?: number[] };
 
-export function checkAssemblyPlan(guide: { parts: Array<{ ref: string }>; steps: Step[] }, context: { housing?: HousingPlan | null; tools?: string[] | null; toolsConfirmed?: boolean }): PlanCheck {
+export function checkAssemblyPlan(guide: { parts: Array<{ ref: string }>; steps: Step[] }, context: { housing?: HousingPlan | null; tools?: string[] | null; toolsConfirmed?: boolean; /** 뚫어야 할 구멍 수 (housing-fit.ts의 requiredOpenings). 기성품 부위가 있으면 가공 단계가 있는지 본다 */ cutHoles?: number }): PlanCheck {
   const findings: PlanFinding[] = [];
   const skipped: string[] = [];
   const steps = guide.steps;
@@ -80,6 +81,8 @@ export function checkAssemblyPlan(guide: { parts: Array<{ ref: string }>; steps:
 
   const placedAt = new Map<string, number>();   // 무엇이 몇 단계에서 자리에 놓였는지
   const dryFitAt = new Map<string, number>();
+  const filledAt = new Map<string, { step: number; part: string }>(); // 어느 하우징 부위에 부품이 몇 단계에서 들어갔는지
+  const cutTargets = new Set<string>();
   let closedAt: { step: number; target: string } | null = null;
   const done = new Set<string>();               // 가이드에서 실제로 한 고정: "a|b|method"
   const pair = (a: string, b: string) => [a, b].sort().join("|");
@@ -125,6 +128,14 @@ export function checkAssemblyPlan(guide: { parts: Array<{ ref: string }>; steps:
         for (const j of planned) if (j.method === a.method) done.add(`${pair(j.a, j.b)}|${j.method}`);
       }
 
+      // 가공(구멍 뚫기·자르기): 부품을 넣기 전에, 도구를 적어서
+      if (a.kind === "cut") {
+        cutTargets.add(a.target);
+        const filled = filledAt.get(a.target);
+        if (filled) add("cut-after-place", "blocked", n, [a.target, filled.part], `${filled.step}단계에서 "${filled.part}"을(를) "${a.target}"에 넣었는데, ${n}단계에서 "${a.target}"에 구멍을 뚫거나 잘라요. 부스러기와 날이 부품에 닿아요. 가공을 부품을 넣기 전으로 옮겨 주세요.`, `${a.target}: ${filled.step}단계에 부품이 들어감`);
+        if (!a.tools.length) add("tool-missing-in-action", "warning", n, [a.target], `${n}단계의 가공(구멍 뚫기·자르기)에 도구가 없어요. 칼·송곳·드릴 가운데 무엇을 쓰는지 tools에 적어 주세요.`, "tools 없음");
+      }
+      if ((a.kind === "place" || a.kind === "join") && a.onto && regionIds.has(a.onto) && partRefs.has(a.target) && !filledAt.has(a.onto)) filledAt.set(a.onto, { step: n, part: a.target });
       if (a.kind === "dry_fit") dryFitAt.set(a.target, n);
       if (a.kind === "place" || a.kind === "join") placedAt.set(a.target, n);
       if (a.kind === "close") { closedAt = { step: n, target: a.target }; placedAt.set(a.target, n); }
@@ -140,6 +151,10 @@ export function checkAssemblyPlan(guide: { parts: Array<{ ref: string }>; steps:
       add("housing-join-not-in-steps", "warning", null, [r.id, j.to], `하우징 계획에는 "${r.name}"을(를) "${j.to}"에 ${label(j.method)}(으)로 고정한다고 돼 있는데, 조립 단계 어디에도 그 동작이 없어요.`, `${r.id} → ${j.to}: ${j.method}`);
   }
 
+  // 기성품 부위에 뚫을 구멍이 있는데 가공 단계가 없는가
+  if (context.cutHoles) for (const r of regions) if (r.method === "off_the_shelf" && !cutTargets.has(r.id))
+    add("ready-made-cut-not-in-steps", "warning", null, [r.id], `"${r.name}"은(는) 기성품이고 뚫어야 할 구멍이 ${context.cutHoles}개 있는데, 조립 단계에 가공(cut) 동작이 없어요. 부품을 넣기 전에 구멍을 뚫는 단계를 넣고 도구(칼·송곳·드릴)를 적어 주세요.`, `${r.id}: off_the_shelf, 구멍 ${context.cutHoles}개`);
+
   // 사람이 가진 도구에 없는 도구
   if (context.toolsConfirmed && context.tools) {
     const missing = [...tools].filter((t) => t && !hasTool(context.tools!, t));
@@ -153,5 +168,6 @@ export function checkAssemblyPlan(guide: { parts: Array<{ ref: string }>; steps:
 export function planCheckOf(project: LocalProject): PlanCheck | null {
   if (!project.assembly) return null;
   const profile = project.workflow?.profile;
-  return checkAssemblyPlan(project.assembly, { housing: project.housing ?? null, tools: profile?.tools ?? null, toolsConfirmed: !!profile?.toolsConfirmed });
+  const cutHoles = (project.productForm?.internals ?? []).length ? (project.productForm?.features ?? []).length : 0;
+  return checkAssemblyPlan(project.assembly, { housing: project.housing ?? null, tools: profile?.tools ?? null, toolsConfirmed: !!profile?.toolsConfirmed, cutHoles });
 }

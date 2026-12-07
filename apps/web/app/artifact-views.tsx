@@ -53,7 +53,8 @@ function mockSolids(blueprint: BuildBlueprint, form?: ProductForm): MockSolid[] 
   const out: MockSolid[] = [];
   const palette = ["#94D2C9", "#b7d7cf", "#e9e3cf", "#d9b8c4", "#a9b7d9", "#424b48"];
   const shape = form?.shape ?? blueprint.shape ?? [];
-  if (shape.length) {
+  // 임시(부품만): 하우징을 아직 안 정해서 껍데기 없이 안 부품만 그린다
+  if (shape.length || form?.partsOnly) {
     shape.forEach((p, i) => out.push({ primitive: p.primitive, size: p.size, base: p.position, color: p.color ?? palette[i % palette.length], role: "shell", label: p.name }));
     const featureColor = { screen: "#1f2a2e", camera: "#111111", button: "#e0a43a", speaker: "#59636a", mic: "#59636a", port: "#7a7f84", light: "#f3d36b", other: "#8a8f94" } as const;
     for (const f of form?.features ?? []) {
@@ -87,7 +88,7 @@ export function MockupView({ blueprint, form }: { blueprint: BuildBlueprint; for
   const { widthMm: w, depthMm: d, heightMm: h, wallMm: wall } = blueprint.enclosure;
   if (!webgl) return <MockupSvg blueprint={blueprint} form={form} />;
   return <div className="mockup-view">
-    <div className="view-toolbar"><span>{form ? "완성품 미리보기" : `${w} × ${d} × ${h} mm`} · 벽 {wall}mm</span><button aria-pressed={inside} onClick={() => setInside(!inside)}>{inside ? "겉모습 보기" : "속 보기"}</button><button onClick={() => { setZoom(1); setResetKey((k) => k + 1); }}>시점 초기화</button></div>
+    <div className="view-toolbar"><span>{form?.partsOnly ? "부품 배치만 보기 · 하우징은 아직 안 정했어요" : `${form ? "완성품 미리보기" : `${w} × ${d} × ${h} mm`} · 벽 ${wall}mm`}</span>{!form?.partsOnly && <button aria-pressed={inside} onClick={() => setInside(!inside)}>{inside ? "겉모습 보기" : "속 보기"}</button>}<button onClick={() => { setZoom(1); setResetKey((k) => k + 1); }}>시점 초기화</button></div>
     <Mockup3D solids={solids} inside={inside} zoom={zoom} resetKey={resetKey} onFail={() => setWebgl(false)} />
     <div className="mockup3d-hint">드래그로 돌려보기 · 부품을 누르면 이름이 나와요</div>
     <label className="zoom-slider">확대 <input aria-label="3D 확대" type="range" min=".5" max="1.8" step=".05" value={zoom} onChange={(e)=>setZoom(Number(e.target.value))}/></label>
@@ -124,7 +125,7 @@ function MockupSvg({ blueprint, form }: { blueprint: BuildBlueprint; form?: Prod
     };
     const shape = shapeParts ?? [];
     const shell = inside ? .18 : undefined;
-    if (shape.length) {
+    if (shape.length || form?.partsOnly) {
       // Described outer form: each part as a low-poly mesh, painter-sorted.
       const palette = ["#94D2C9", "#b7d7cf", "#e9e3cf", "#d9b8c4", "#a9b7d9", "#424b48"];
       const face = (pts: Point[], fill: string, label: string, opacity = shell) => { const t = pts.map(rotate); output.push({ points: t.map(([px, py]) => `${px},${py}`).join(" "), z: t.reduce((a, p) => a + p[2], 0) / t.length, fill, label, opacity }); };

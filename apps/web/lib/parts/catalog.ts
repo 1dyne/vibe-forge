@@ -1,4 +1,5 @@
 import wokwi from "./wokwi-pins.json";
+import { FIVE_PROJECT_CARDS } from "./cards-five-projects";
 
 // Part cards: facts the rule engine and the assembly view rely on. A value we
 // could not confirm against a source is null (shown as "확인 필요"), never a
@@ -8,7 +9,15 @@ import wokwi from "./wokwi-pins.json";
 export type PinRole = "power_in" | "power_5v" | "power_3v3" | "ground" | "gpio" | "analog" | "pwm" | "i2c_sda" | "i2c_scl" | "spi" | "uart" | "signal" | "passive";
 export type CardPin = { name: string; roles: PinRole[]; xMm: number | null; yMm: number | null;
   /** 보드 안에서만 쓰는 핀(내장 LED·버튼). 헤더로 나오지 않아 배선할 수 없다 */
-  internal?: boolean };
+  internal?: boolean;
+  /** 같은 핀을 부르는 다른 이름 (예: 라즈베리파이 GPIO17 = PIN11, 칩 이름 VDD = 모듈 표기 VCC) */
+  aliases?: string[];
+  /** 40핀 헤더처럼 번호가 있는 커넥터에서 이 핀의 물리 번호 (같은 이름의 전원·GND 핀은 여러 개) */
+  physical?: number[];
+  /** 이 핀에만 적용되는 전압 한도. 카드의 voltageMin/Max와 다를 때만 쓴다 (예: 모터 드라이버의 로직 전원 핀) */
+  minV?: number; maxV?: number;
+  /** 헤더에 나와 있지만 다른 용도로 예약된 핀. 값은 이유 */
+  reserved?: string };
 export type PartCard = {
   id: string;
   model: string;
@@ -29,7 +38,13 @@ export type PartCard = {
   sourceUrls: string[];
   verifiedAt: string | null;
   // Boards only.
-  board?: { platform: "arduino" | "micropython" | "linux"; ioRecommendedMa: number | null; ioAbsoluteMaxMa: number | null; rail3v3MaxMa: number | null; rail5vMaxMa: number | null; ioTolerates5V: boolean | null };
+  board?: { platform: "arduino" | "micropython" | "linux"; ioRecommendedMa: number | null; ioAbsoluteMaxMa: number | null; rail3v3MaxMa: number | null; rail5vMaxMa: number | null; ioTolerates5V: boolean | null;
+    /** 모든 GPIO 핀을 합친 전류 한도 (공식 문서에 있을 때만) */
+    ioTotalMaxMa?: number | null };
+  /** verifiedAt이 있어도 출처에서 확인하지 못한 값의 이름. 화면과 AI에게 "이 칸만 미검증"으로 보인다 */
+  unverified?: string[];
+  /** 전원을 전용 커넥터(USB·카메라 케이블)로 받아 배선할 전원 핀이 없는 부품. 동작 전압 칸을 미검증으로 세지 않는다 */
+  poweredByConnector?: boolean;
   // Passive parts that must sit in series with something (e.g. an LED).
   needsSeriesResistor?: boolean;
   isMotor?: boolean;
@@ -345,8 +360,8 @@ const NEW_CARDS: PartCard[] = [
     ],
     dimensionsMm: [33.7, 21, null],
     renderer: { type: "fallback", ref: null },
-    warnings: ["로드셀 선 색은 빨강 E+, 검정 E−, 흰색 A−, 초록 A+가 흔해요. 제조사마다 흰색과 초록이 바뀐 것도 있어서, 값이 거꾸로 움직이면 두 선을 바꿔요.", "B−·B+는 두 번째 로드셀용이에요. 하나만 쓰면 비워 둬요.", "DT·SCK 신호 전압은 VCC를 따라가요. 3.3V 보드에는 VCC를 3V3에 이어요.", "전원이 흔들리면 값이 흔들려요. GND를 보드의 진짜 GND가 아닌 곳에 이었다면 영점이 몇 g 어긋날 수 있어요.", "전압 범위(2.6~5.5V)는 HX711 칩 데이터시트 값이고, 이 카드를 만들 때 다시 열어 확인하지는 못했어요. 핀 순서와 크기는 실물 사진 기준이에요."],
-    sourceUrls: ["https://cdn.sparkfun.com/datasheets/Sensors/ForceFlex/hx711_english.pdf"], verifiedAt: null
+    warnings: ["로드셀 선 색은 빨강 E+, 검정 E−, 흰색 A−, 초록 A+가 흔해요. 제조사마다 흰색과 초록이 바뀐 것도 있어서, 값이 거꾸로 움직이면 두 선을 바꿔요.", "B−·B+는 두 번째 로드셀용이에요. 하나만 쓰면 비워 둬요.", "DT·SCK 신호 전압은 VCC를 따라가요. 3.3V 보드에는 VCC를 3V3에 이어요.", "전원이 흔들리면 값이 흔들려요. GND를 보드의 진짜 GND가 아닌 곳에 이었다면 영점이 몇 g 어긋날 수 있어요.", "전압 범위(2.6~5.5V)와 동작 전류(1.5mA 미만)는 HX711 칩 데이터시트에서 확인했어요(2026-12-07). 핀 순서와 위치·크기는 실물 사진 기준이에요.", "측정 속도는 칩의 RATE 핀으로 초당 10번 또는 80번이에요."],
+    sourceUrls: ["https://cdn.sparkfun.com/datasheets/Sensors/ForceFlex/hx711_english.pdf"], verifiedAt: "2026-12-07", unverified: ["핀 위치(실물 사진에서 잰 값)"]
   },
   {
     id: "loadcell-bar-5kg", model: "5kg 바형 로드셀 (4선)", aliases: ["로드셀", "5kg 로드셀", "load cell", "무게 센서", "스트레인 게이지"], type: "sensor", boardCompatibility: "HX711 같은 로드셀 앰프가 꼭 필요 · 보드에 바로 못 이음",
@@ -359,6 +374,48 @@ const NEW_CARDS: PartCard[] = [
   }
 ];
 PART_CARDS.push(...NEW_CARDS);
+// 다섯 가지 수준의 프로젝트(동작 추적기·필기 캡처·리눅스 키링·카메라 로봇·저울 다음 버전)에 쓰는 카드. 만드는 규칙은 docs/부품-카드.md
+PART_CARDS.push(...FIVE_PROJECT_CARDS);
+
+/**
+ * 카드에서 확인하지 못한 칸의 이름. 비어 있으면 이 카드는 '값 미검증'이 아니다.
+ * 값이 null인 칸(동작 전압·로직 전압·핀·치수)과, 카드가 직접 적어 둔 unverified를 합친다.
+ */
+export function cardUnknowns(card: PartCard): string[] {
+  const out: string[] = [];
+  const passiveOnly = card.pins.length > 0 && card.pins.every((p) => p.roles.every((r) => r === "passive"));
+  const electrical = card.type !== "passive" && card.type !== "input" && !passiveOnly && !card.poweredByConnector;
+  if (electrical && card.voltageMin == null && card.voltageMax == null) out.push("동작 전압");
+  if (card.type === "board" && card.logicVoltage == null) out.push("로직 전압");
+  if (!card.pins.length) out.push("핀 배치");
+  if (!card.dimensionsMm) out.push("치수");
+  for (const name of card.unverified ?? []) if (!out.includes(name)) out.push(name);
+  return out;
+}
+
+const fold = (text: string) => text.toLowerCase().replace(/[\s\-_·./()"']/g, "");
+/**
+ * 부품 카드 찾기. 띄어쓰기·하이픈·대소문자를 무시하고 id·모델·종류·별칭에서 찾는다.
+ * 통째로 맞는 카드가 없으면, 낱말이 모두 들어 있는 카드를 고른다 (예: "라즈베리파이 제로", "BNO 085").
+ */
+export function searchCards(query: string | undefined | null): PartCard[] {
+  const raw = (query ?? "").trim();
+  if (!raw) return PART_CARDS;
+  const whole = fold(raw);
+  if (!whole) return PART_CARDS;
+  const hay = (card: PartCard) => [card.id, card.model, card.type, ...card.aliases].map(fold);
+  const exact = PART_CARDS.filter((card) => hay(card).some((t) => t.includes(whole)));
+  if (exact.length) return exact;
+  const words = raw.split(/\s+/).map(fold).filter(Boolean);
+  return PART_CARDS.filter((card) => { const all = hay(card).join(" "); return words.every((w) => all.includes(w)); });
+}
+
+/** 보드 이름(모델명이나 별칭 그대로)으로 보드 카드를 찾는다. 비슷한 이름은 맞추지 않는다 */
+export function boardCardByName(name: string | undefined | null): PartCard | null {
+  const want = fold(name ?? "");
+  if (!want) return null;
+  return PART_CARDS.find((card) => card.type === "board" && [card.id, card.model, ...card.aliases].some((t) => fold(t) === want)) ?? null;
+}
 
 export function findCard(id: string | undefined | null): PartCard | null {
   return id ? PART_CARDS.find((card) => card.id === id) ?? null : null;
@@ -370,7 +427,9 @@ export function cardSummary(card: PartCard) {
     id: card.id, model: card.model, type: card.type, boardCompatibility: card.boardCompatibility,
     voltage: card.voltageMin == null && card.voltageMax == null ? "확인 필요" : `${v(card.voltageMin, "V")}~${v(card.voltageMax, "V")}`,
     logicVoltage: v(card.logicVoltage, "V"), interface: card.interface, i2cAddresses: card.i2cAddresses,
-    pins: card.pins.map((pin) => `${pin.name}(${pin.roles.join("/")})`), dimensionsMm: card.dimensionsMm,
-    renderer: card.renderer.type === "wokwi" ? "실제 모양" : "대체 표시", warnings: card.warnings, sourceUrls: card.sourceUrls, verifiedAt: card.verifiedAt
+    pins: card.pins.map((pin) => `${pin.name}${pin.physical?.length ? `[핀 ${pin.physical.join("·")}]` : ""}(${pin.roles.join("/")})${pin.reserved ? " 예약됨" : ""}`), dimensionsMm: card.dimensionsMm,
+    renderer: card.renderer.type === "wokwi" ? "실제 모양" : "대체 표시", warnings: card.warnings, sourceUrls: card.sourceUrls, verifiedAt: card.verifiedAt,
+    // 확인하지 못한 칸. verifiedAt이 없으면 카드 전체가 미검증이다
+    unverified: card.verifiedAt ? cardUnknowns(card) : ["카드 전체(출처 원문을 직접 열어 확인하지 못함)", ...cardUnknowns(card)]
   };
 }
