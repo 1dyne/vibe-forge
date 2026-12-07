@@ -78,6 +78,8 @@ const DOCUMENT_SUBJECT: Record<string, [AgentId, string]> = {
   "document:tests": ["hw", "테스트"],
   "document:safety": ["id", "안전"],
   "document:plan": ["chief", "설계도"],
+  "document:reference": ["chief", "원작과 출처"],
+  "document:uploads": ["me", "외형 파일"],
   "document:bom": ["chief", "부품목록"],
   "document:tasks": ["chief", "작업목록"],
   "document:record": ["chief", "팀기록"],

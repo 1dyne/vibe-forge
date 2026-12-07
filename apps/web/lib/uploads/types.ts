@@ -32,7 +32,7 @@ export type ShapeUpload = {
   format: UploadFormat;
   bytes: number;
   sha256: string;
-  /** 내용을 푸는 열쇠. 프로젝트 기록과 함께 봉인된다. 도구 결과와 화면에는 내보내지 않는다 */
+  /** 내용을 푸는 열쇠. 프로젝트 기록과 함께 봉인된다. AI가 읽는 도구 결과에는 내보내지 않는다(소유자의 화면에는 프로젝트 기록의 일부로 간다) */
   key: string;
   uploadedAt: string;
   /** 읽어서 잰 값. null이면 이 형식은 서버가 재지 못했다 */

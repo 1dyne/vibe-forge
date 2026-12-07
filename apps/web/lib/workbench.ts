@@ -9,6 +9,8 @@ import { housingParts, mockupCadQuery, mockupScad } from "./mockup-export";
 import { qaMarkdown } from "./qa-markdown";
 import { scopeMarkdown } from "./scope-markdown";
 import { fabricationBlockers, housingDecideMarkdown } from "./housing-fit";
+import { attributionText, referenceMarkdown } from "./reference-build/core";
+import { uploadsMarkdown } from "./uploads/markdown";
 
 export type WorkbenchItem = {
   id: string;
@@ -16,7 +18,7 @@ export type WorkbenchItem = {
   /** 탭에 보일 짧은 이름. 파일명은 내려받을 때 프로젝트를 알아볼 수 있게 길지만,
       화면의 탭 줄에서는 프로젝트 이름이 탭마다 되풀이돼 정작 무슨 파일인지가 잘린다. */
   label: string;
-  kind: "scope" | "mockup" | "finish" | "product" | "assembly" | "housing" | "power" | "tests" | "qa" | "safety" | "contract" | "plan" | "circuit" | "cad" | "firmware" | "file" | "bom" | "tasks" | "record";
+  kind: "scope" | "reference" | "uploads" | "mockup" | "finish" | "product" | "assembly" | "housing" | "power" | "tests" | "qa" | "safety" | "contract" | "plan" | "circuit" | "cad" | "firmware" | "file" | "bom" | "tasks" | "record";
   mimeType: string;
   content: string;
   /** 내려받을 때 서버가 만들어 내는 파일(출력용 STL). content에는 바뀜을 알아보는 원본만 든다 */
@@ -98,6 +100,10 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
   if (project.safety) items.push({ id: "document:safety", filename: `${stem}-안전.md`, kind: "safety", mimeType: "text/markdown; charset=utf-8", content: `# ${project.name} · 안전 검토\n\n${project.safety.items.map((i) => `- [${i.status === "ok" || i.ackAt ? "x" : " "}] (${i.status}) ${i.topic}: ${i.text}${i.required ? " · 필수" : ""}`).join("\n")}\n` });
   // 첫 대화: 급 안내·기능 블록·참고 링크·영수증. 무엇이든 하나라도 있으면 보인다
   if (project.scope || project.references?.length || project.buildPlan?.cost.receipt?.length) items.push({ id: "document:scope", filename: `${stem}-첫대화.md`, kind: "scope", mimeType: "text/markdown; charset=utf-8", content: scopeMarkdown(project) });
+  // 그대로 만들기: 원작과 출처(라이선스·들여온 것·사람이 고른 것·달라진 곳). lib/reference-build
+  if (project.referenceBuild) items.push({ id: "document:reference", filename: `${stem}-원작과출처.md`, kind: "reference", mimeType: "text/markdown; charset=utf-8", content: referenceMarkdown(project) });
+  // 사람이 올린 외형 파일. 올린 것이 없어도 형태나 하우징을 다루기 시작했으면 올릴 자리를 보여 준다
+  if (project.uploads?.length || project.referenceBuild || project.productForm || project.housing) items.push({ id: "document:uploads", filename: `${stem}-외형파일.md`, kind: "uploads", mimeType: "text/markdown; charset=utf-8", content: uploadsMarkdown(project) });
   if (project.buildPlan) items.push(...[{ id: "document:plan", filename: `${stem}-설계도.html`, kind: "plan", mimeType: "text/html; charset=utf-8", content: planDocument(project.name, project.buildPlan, stickerHtml(provisionalReasons(project))) }] as Draft[]);
   items.push(...(project.build?.artifacts ?? [])
     .filter(a => a.kind !== "cad" || (Boolean(workflow.circuitApprovedAt) && gateOpen))
@@ -120,7 +126,16 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
   // 서버가 만든 회로·펌웨어·3D 파일은 영어 파일명이라, 하드웨어를 모르는 사람에게는 화면 제목으로 쓰지 않는다(내려받는 이름은 그대로)
   const FRIENDLY: Record<string, string> = { "circuit-plan.md": "회로", "dalgeurak_firmware.ino": "펌웨어(보드에 올릴 프로그램)", "main.py": "펌웨어(보드에 올릴 프로그램)", "enclosure-mockup.scad": "3D 외형(치수 기반)" };
   const shortLabel = (filename: string) => FRIENDLY[filename] ?? (filename.startsWith(`${stem}-`) ? filename.slice(stem.length + 1).replace(/\.[a-z0-9]+$/i, "") : filename);
-  return items.map((item) => ({ ...item, label: shortLabel(item.filename) }));
+  // 원작을 그대로 따라 만든 프로젝트는 내려받는 문서마다 출처 표시를 자동으로 넣는다(사람이 따로 챙기지 않아도 되게)
+  const credit = project.referenceBuild ? attributionText(project.referenceBuild) : "";
+  const DOCS = new Set(["document:scope", "document:assembly", "document:housing", "document:plan", "document:bom", "document:uploads", "document:qa"]);
+  const withCredit = (item: Draft): Draft => {
+    if (!credit || !DOCS.has(item.id)) return item;
+    if (item.mimeType.startsWith("text/markdown")) return { ...item, content: `${item.content}\n\n---\n\n## 출처 표시\n\n${credit}\n` };
+    if (item.mimeType.startsWith("text/html")) return { ...item, content: `${item.content.replace(/<\/html>\s*$/, "")}<h2>출처 표시</h2><pre style="white-space:pre-wrap;font:inherit">${escapeHtml(credit)}</pre></html>` };
+    return item;
+  };
+  return items.map(withCredit).map((item) => ({ ...item, label: shortLabel(item.filename) }));
 }
 
 export function workbenchDownloadUrl(projectId: string, itemId: string) {

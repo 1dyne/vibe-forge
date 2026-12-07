@@ -17,7 +17,10 @@ const Body = z.object({
   ok: z.boolean(),
   version: z.string().trim().min(1).max(32).nullable().optional(),
   sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
-  note: z.string().max(300).optional()
+  note: z.string().max(300).optional(),
+  // 원작 펌웨어를 원작의 방법으로 올렸을 때 (그대로 만들기)
+  source: z.enum(["original", "generated"]).optional(),
+  commit: z.string().trim().min(1).max(80).optional()
 }).strict();
 
 async function handlePOST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -33,9 +36,9 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
   const now = new Date().toISOString();
   const board = boardFlashFor(boardCatalogId(project))?.boardName ?? project.build?.blueprint.board ?? "보드 미정";
   const updated = await mutateProject(id, (p) => {
-    addFlash(p, { id: randomUUID(), version: input.version ?? null, at: now, board, method: input.method, by: "person", ok: input.ok, ...(input.sha256 ? { sha256: input.sha256 } : {}), ...(input.note ? { note: input.note } : {}) });
-    const how = input.method === "web" ? "이 화면에서" : "Arduino IDE로";
-    p.messages.push({ id: randomUUID(), role: "user", channel: "main", text: input.ok ? `펌웨어${input.version ? ` ${input.version}` : ""}를 ${how} ${board}에 올렸어요.` : `펌웨어를 ${how} 올리다가 실패했어요.${input.note ? `\n${input.note}` : ""}`, createdAt: now, shared: true });
+    addFlash(p, { id: randomUUID(), version: input.version ?? null, at: now, board, method: input.method, by: "person", ok: input.ok, ...(input.sha256 ? { sha256: input.sha256 } : {}), ...(input.note ? { note: input.note } : {}), ...(input.source ? { source: input.source } : {}), ...(input.source === "original" && (input.commit ?? p.firmware?.original?.commit) ? { commit: (input.commit ?? p.firmware?.original?.commit)! } : {}) });
+    const how = input.source === "original" ? "원작의 방법으로" : input.method === "web" ? "이 화면에서" : "Arduino IDE로";
+    p.messages.push({ id: randomUUID(), role: "user", channel: "main", text: input.ok ? `${input.source === "original" ? "원작 " : ""}펌웨어${input.version ? ` ${input.version}` : ""}를 ${how} ${board}에 올렸어요.` : `펌웨어를 ${how} 올리다가 실패했어요.${input.note ? `\n${input.note}` : ""}`, createdAt: now, shared: true });
   });
   return NextResponse.json({ project: updated });
 }

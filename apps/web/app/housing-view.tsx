@@ -51,7 +51,7 @@ export function HousingView({ project }: { project: LocalProject }) {
         {r.method === "off_the_shelf" && <details><summary>기성품 가공: 구멍 {holes.length}개 뚫는 순서 (서버 계산)</summary><ol>{readyMadeSteps(holes).map((x, k) => <li key={k}>{x}</li>)}</ol><p className="muted">칼·드릴을 쓸 때는 통을 바닥에 고정하고, 자르는 방향에 손을 두지 않아요. 안전 검토에 같은 항목이 있어요.</p></details>}
         {(mine.length > 0 || r.outputs.some((o) => o.url)) && <div className="housing-files">
           {mine.map((x) => <a key={x.id} href={workbenchDownloadUrl(project.id, x.id)} download={x.filename}>↓ {FILE_LABEL[x.kind] ?? x.filename}</a>)}
-          {r.outputs.filter((o) => o.url).map((o, k) => <a key={k} href={o.url} target="_blank" rel="noreferrer noopener">↗ {o.kind === "buy_link" ? "구매 링크" : o.kind} {o.note}</a>)}
+          {r.outputs.filter((o) => o.url).map((o, k) => o.kind === "upload" ? <a key={k} href={o.url} download>↓ 올린 파일 · {o.note}</a> : <a key={k} href={o.url} target="_blank" rel="noreferrer noopener">↗ {o.kind === "buy_link" ? "구매 링크" : o.kind} {o.note}</a>)}
         </div>}
         {/* 말랑한 부위처럼 파일이 '그대로 맞는 것'이 아니거나 아직 못 만드는 파일은 숨기지 않고 적는다 */}
         {r.outputs.some((o) => o.status === "todo" || /참고용|아니에요/.test(o.note)) && <ul className="muted housing-file-notes">{r.outputs.filter((o) => o.status === "todo" || /참고용|아니에요/.test(o.note)).map((o, k) => <li key={k}>{o.status === "todo" ? "아직 없는 파일: " : "받은 파일에 대해: "}{o.note}</li>)}</ul>}
