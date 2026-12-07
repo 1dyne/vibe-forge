@@ -8,6 +8,8 @@ import { HOLLOW_LABEL, hollowGuide } from "../lib/uploads/hollow";
 import { uploadDownloadUrl } from "../lib/uploads/link";
 import { FORMAT_LABEL, FORMAT_SUPPORT, REFUSED_FORMATS, sizeText, type ShapeUpload } from "../lib/uploads/types";
 import Upload3D, { type OverlayBox } from "./upload-3d";
+import { Shape3dMaker } from "./shape3d-maker";
+import { UploadScale } from "./upload-scale";
 
 // 외형 파일 올리기: 사람이 STL·3MF·STEP을 올리고, 서버가 잰 치수·검사 결과를 보고, 3D로 돌려 보고,
 // 안 부품과 겹쳐 보고, 하우징 부위의 제작 파일로 잇는다. 올리는 것은 사람만 한다(AI는 요약만 읽는다).
@@ -46,6 +48,7 @@ export function UploadsView({ project, onProject, connectorOnly = false }: { pro
     <div className="artifact-title"><span className="pill">외형 파일</span><h3>따로 만든 외형 올리기</h3></div>
     <p>캐릭터 모양처럼 달그락의 도형으로 만들 수 없는 외형이나, 공개된 원작의 외형 파일을 여기에 올려요. 올린 파일은 달그락 서버가 직접 읽어 치수와 닫힌 면을 확인해요.</p>
     {waiting.length > 0 && <div className="notice"><b>원작에서 받아 올릴 파일 {waiting.length}개</b><ul>{waiting.map((f) => <li key={f.id}>{f.name} <span className="muted">· {f.what}</span> {f.url ? <a href={f.url} target="_blank" rel="noopener noreferrer">받을 주소 ↗</a> : <span className="muted">받을 주소를 원작에서 확인하지 못했어요</span>}</li>)}</ul><p className="muted">달그락 서버는 원작의 파일을 대신 내려받지 않아요. 직접 받아서 아래에 올려 주세요.</p></div>}
+    <Shape3dMaker project={project} onProject={onProject} />
     <form className="uploads-add" onSubmit={(e) => e.preventDefault()}>
       {shapeFiles.length > 0 && <label>원작의 어느 파일인가요<select value={origin} onChange={(e) => setOrigin(e.target.value)}><option value="">원작 파일이 아니에요 (직접 만든 것)</option>{shapeFiles.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>}
       <label className="uploads-pick">파일 고르기 (STL · 3MF · STEP)<input ref={input} type="file" accept=".stl,.3mf,.step,.stp" multiple disabled={!!busy || !onProject} onChange={(e) => upload(e.target.files)} /></label>
@@ -82,6 +85,8 @@ function UploadCard({ project, upload: u, busy, onPatch, onDelete, talk }: { pro
       </dl>
       {m.volumeMm3 == null && <p className="muted">닫힌 면이 아니면 부피를 믿을 수 없어서 적지 않았어요.</p>}
     </> : <p className="notice">{u.note ?? "이 파일은 치수를 재지 못했어요."}</p>}
+    {u.origin && <p className="muted">그림 '{u.origin.image}'에서 {u.origin.tool}로 만든 외형이에요 ({u.origin.license}). 출처와 확인하지 못한 라이선스는 작업대의 '원작과 출처'에 있어요.</p>}
+    <UploadScale upload={u} busy={busy} onPatch={onPatch} />
     <div className={`upload-fit ${fit.verdict}`}><b>안에 들어가나요</b><p>{fit.message}</p><p className="muted">{fit.basis}</p></div>
     <InsideGuide project={project} upload={u} busy={busy} onPatch={onPatch} />
     {problems.length > 0 && <ul className="upload-findings">{problems.map((f, i) => <li key={i}><span className={`pill ${SEVERITY[f.severity][0]}`}>{SEVERITY[f.severity][1]}</span> {f.message}{f.fix && <><br /><small className="muted">고치는 방법: {f.fix}</small></>}</li>)}</ul>}

@@ -10,6 +10,7 @@ import { HELPER_COMMAND, HELPER_REPO_URL } from "./helper-composer";
 import MakerspaceList from "./makerspace-list";
 import OwnedPartsField from "./owned-parts-field";
 import { ExtraFields } from "./project-extras";
+import { SuggestSection } from "./suggest-form";
 
 // 나에 대한 것은 전부 여기 한 곳에 모은다. 예전에는 '내 계정', '제작 프로필',
 // '메이커스페이스', 'AI 연결', '개발 연결'이 사이드바에 따로 있었고, 같은 질문(코딩 경험,
@@ -175,6 +176,7 @@ export default function AccountHub({ initialTab = "skill", project, hasAccount, 
           <button onClick={settings.onToggleShortNames} aria-pressed={settings.shortNames}><b>달그락 이름 짧게 보기</b><small>{settings.shortNames ? "켜짐" : "꺼짐"}</small></button>
           <button onClick={settings.onTutorial}><b>사용법 다시 보기</b><small>화면을 한 바퀴 안내해요</small></button>
         </div>
+        {hasAccount && <><h3 className="connect-subtitle">건의하기</h3><SuggestSection /></>}
         <form method="post" action="/api/session" className="settings-logout"><input type="hidden" name="intent" value="logout" /><button>로그아웃</button></form>
       </>}
 

@@ -24,7 +24,8 @@ async function handleGET(request: NextRequest, context: { params: Promise<{ id: 
   const { id } = await context.params;
   const project = await getProject(id);
   if (!project || !canAccess(viewer, project)) return notFound();
-  return NextResponse.json({ uploads: uploadsBrief(project) });
+  // project: 화면이 그림에서 만든 외형이 올라온 뒤 목록을 새로 그릴 때 쓴다(소유자에게만 간다)
+  return NextResponse.json({ uploads: uploadsBrief(project), project }, { headers: { "cache-control": "no-store" } });
 }
 
 async function handlePOST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
