@@ -41,6 +41,8 @@ export type ChatMessage = {
   auto?: boolean;
   /** 대장이 넘긴 일이 어느 작업 카드의 것인지. 대화를 카드별로 묶어 보여줄 때 쓴다 */
   cardTitle?: string;
+  /** 연결 앱이 내 컴퓨터에서 코드 작업을 한 턴의 요약(명령 원문은 저장하지 않는다. lib/helper-activity.ts) */
+  work?: import("./helper-activity").HelperWork;
 };
 
 export type ConnectionKind = "builtin" | "socket" | "qwiic" | "grove" | "breadboard" | "solder";
@@ -63,6 +65,10 @@ export type BuildBlueprint = {
   assumptions: string[];
   humanChecks: string[];
   shape?: ShapePart[];
+  /** 코드가 올라가는 장치들(보드가 여럿이거나 같은 장치를 여러 대 만들 때). 없으면 board·firmware 하나가 곧 장치 하나다. lib/units.ts */
+  units?: import("./units").DesignUnit[];
+  /** 장치 사이 연결(선·USB·무선, 전원과 공통 접지). lib/units.ts */
+  links?: import("./units").UnitLink[];
 };
 
 export type RuleCheck = { id: string; verdict: "pass" | "fail" | "unknown"; message: string; severity?: "info" | "warning" | "blocked"; affectedRefs?: string[]; evidence?: string;
@@ -80,6 +86,8 @@ export type ProjectArtifact = {
   mimeType: string;
   content: string;
   createdAt: string;
+  /** 어느 장치의 파일인지(장치가 여럿일 때). lib/units.ts */
+  unitId?: string;
 };
 
 export type BuildResult = {
@@ -133,6 +141,10 @@ export type LocalProject = {
   scope?: import("./scope").ProjectScope;
   /** 따라 해 보고 싶은 참고 링크(출처·라이선스·원작자 포함). scope.ts */
   references?: import("./scope").ProjectReference[];
+  /** 공개된 원작을 그대로 만들 때: 원작에서 읽어 들여온 것(부품·배선·펌웨어 위치·외형 파일·라이선스)과 사람의 판단 기록. lib/reference-build */
+  referenceBuild?: import("./reference-build/types").ReferenceBuild;
+  /** 사람이 올린 외형 파일(STL·3MF·STEP)의 요약. 내용은 따로 저장한다. lib/uploads */
+  uploads?: import("./uploads/types").ShapeUpload[];
   /** 빌드 시작 문. 새 프로젝트는 startedAt null로 태어나고 사람이 '빌드 시작'을 눌러야 찬다. 이 필드가 없으면 문이 생기기 전 프로젝트라 이미 시작한 것으로 본다. analysis.ts */
   buildStart?: import("./analysis").BuildStart;
   buildPlan?: BuildPlan;
@@ -146,6 +158,12 @@ export type LocalProject = {
   safety?: SafetyReview;
   history?: DesignSnapshot[];
   dataContract?: DataContract;
+  /** 장치 쌍마다의 데이터 약속(모터 보드 ↔ 리눅스 컴퓨터). between이 꼭 있다. lib/units.ts */
+  unitContracts?: DataContract[];
+  /** 장치마다의 설정: 같은 장치 여러 대의 개별 값, 리눅스 설정, 기기에서 돌리는 AI. lib/unit-setup.ts */
+  unitSetup?: Record<string, import("./unit-setup").UnitSetup>;
+  /** 필기 쪽: 기기가 보낸 획을 사람이 쪽 단위로 저장한 것. lib/device/data.ts */
+  penPages?: import("./device/data").PenPage[];
   /** SW 명세서(write_dev_spec)가 적은 통신 방식·형식 — 데이터 약속과 대조한다 */
   swInterface?: { transport: "serial" | "ble" | "wifi_http" | "wifi_mqtt" | "none"; format: string; at: string };
   assemblyReports?: AssemblyReport[];
@@ -267,7 +285,9 @@ export type AssemblyStep = { title: string; action: string; place: string[]; wir
   /** 구조화된 동작: 무엇을·어디에·어떤 방법으로·어떤 도구로. 서버가 하우징 계획과 준비물에 대조한다 (assembly-plan.ts) */
   actions?: import("./assembly-plan").AssemblyAction[];
   /** 먼저 끝나 있어야 하는 단계 번호(1부터) */
-  requires?: number[] };
+  requires?: number[];
+  /** 어느 장치를 다루는 단계인지: 장치 id, 또는 장치끼리 잇는 단계면 "link". 장치가 여럿일 때 쓴다 */
+  unit?: string };
 export type AssemblyGuide = {
   stage: string;
   base: { name: string; kind: "breadboard" | "board" | "stack" | "perfboard"; width: number; height: number };
@@ -369,7 +389,8 @@ export type AgentPlan = {
 // print_flex·soft_cast·plastic_form은 말랑하거나 휘는 하우징(몸에 차는 것 등)을 위한 방식이다. 딱딱한 프린트의 규칙을 느슨하게 하지 않고 따로 둔다
 export type FabMethod = "print_fdm" | "print_resin" | "print_flex" | "resin_cast" | "soft_cast" | "pp_sheet" | "plastic_form" | "laser_cut" | "foam_board" | "fabric_sew" | "off_the_shelf" | "none";
 export type JoinMethod = "screw" | "heat_insert" | "snap" | "magnet" | "tape" | "glue" | "slot" | "sew" | "velcro";
-export type HousingOutputKind = "stl" | "scad" | "dxf_unfold" | "svg_cut" | "pattern_pdf" | "mold_plan" | "buy_link";
+// upload = 사람이 올린 외형 파일(lib/uploads). 연결된 부위는 달그락이 만든 STL 대신 그 파일이 제작 파일이다
+export type HousingOutputKind = "stl" | "scad" | "dxf_unfold" | "svg_cut" | "pattern_pdf" | "mold_plan" | "buy_link" | "upload";
 export type HousingRegion = {
   id: string;
   name: string;
@@ -381,7 +402,7 @@ export type HousingRegion = {
   join: Array<{ to: string; method: JoinMethod; detail: string }>;
   toleranceMm: number | null;
   access?: { purpose: "battery" | "charging" | "button" | "debug" | "none"; how: string };
-  outputs: Array<{ kind: HousingOutputKind; status: "ready" | "todo" | "unknown"; note: string; url?: string }>;
+  outputs: Array<{ kind: HousingOutputKind; status: "ready" | "todo" | "unknown"; note: string; url?: string; /** kind가 upload일 때 올린 파일의 id */ uploadId?: string }>;
   process: string[];
   costKRW: number | null;
   timeHours: number | null;
@@ -431,6 +452,8 @@ export type TestCase = {
   id: string; stage: number; title: string; setup: string; do: string;
   expect: { serial?: string[]; observe?: string; measure?: { what: string; min: number; max: number; unit: string } };
   result?: { status: "pass" | "fail" | "unknown"; evidence: string; at: string; by: "person" | "claude" };
+  /** 어느 장치의 테스트인지: 장치 id, 또는 장치끼리 이은 뒤의 테스트면 "link" */
+  unit?: string;
 };
 export type TestPlan = { board: string; cases: TestCase[]; updatedAt: string };
 
@@ -453,4 +476,6 @@ export type DataContract = {
   messages: ContractMessage[];
   runs: ContractRun[];
   updatedAt: string;
+  /** 장치 쌍의 약속일 때: 두 장치의 id. device_to_app은 between[0] → between[1] 방향이다 */
+  between?: [string, string];
 };

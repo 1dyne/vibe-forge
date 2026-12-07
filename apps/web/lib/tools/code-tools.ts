@@ -12,7 +12,7 @@ import { kit, projectIdSchema, ToolError, type ToolContext, type ToolDefinition,
 // 긴 파일을 통째로 다시 쓰지 않게: 읽기는 줄 범위로, 고치기는 정확한 문자열 치환(code_edit)으로 한다.
 // 바꿀 때마다 이전 내용이 남아 사람이 화면에서, AI가 code_revert로 되돌릴 수 있다.
 
-export const GUIDE_SECTION = `## 달그락 안에서 코드 쓰기 (code_list · code_read · code_write · code_edit · code_delete · code_search · code_history · code_revert · code_compile)
+export const GUIDE_SECTION = `## 달그락 안에서 코드 쓰기 (code_list · code_read · code_write · code_edit · code_remove · code_search · code_history · code_revert · code_compile)
 프로젝트마다 코드 작업 공간이 있다. 사람은 작업대의 '코드' 화면에서 같은 파일을 보고, 직접 고치고, 네가 바꾼 줄을 확인하고, 되돌린다. 코드를 말로만 보여 주지 말고 이 도구로 파일에 쓴다.
 - 시작: code_list로 무엇이 있는지 본다. 작업 공간은 처음 쓸 때 설계에서 채워진다: firmware/dalgrak_pins.h(회로의 핀), firmware/contract.h·web/contract.ts(데이터 약속), SPEC.md, 달그락이 만든 펌웨어. 폴더는 firmware/(보드에 올릴 프로그램)·web/(브라우저 화면)·그 밖(서버·스크립트)로 나눈다.
 - 작게 고친다: 고치기 전에 code_read로 그 줄을 읽고(줄 범위 from·to), code_edit로 바꿀 부분만 정확한 문자열로 바꾼다. old는 파일에 있는 글자 그대로(들여쓰기·줄 끝까지) 넣고, 한 곳만 가리키도록 앞뒤 줄을 조금 포함한다. 긴 파일을 code_write로 통째로 다시 쓰지 않는다(${CODE_LIMITS.rewriteLines()}줄이 넘는 파일은 거절된다). 새 파일을 만들 때만 code_write를 쓴다.
@@ -101,7 +101,7 @@ export const tools: ToolDefinition[] = [
     }
   },
   {
-    name: "code_delete", title: "코드 파일 지우기",
+    name: "code_remove", title: "코드 파일 지우기",
     description: "파일 하나를 지운다. 이전 내용은 남아 code_revert로 되살릴 수 있다. 달그락이 설계에서 만든 파일(핀 정의·약속 코드)은 지워도 설계가 바뀌면 다시 생긴다.",
     inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "path"], properties: { projectId: projectIdSchema, path: pathSchema, note: { type: "string" } } },
     run: async (input, context) => {

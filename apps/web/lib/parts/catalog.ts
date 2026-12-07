@@ -40,7 +40,9 @@ export type PartCard = {
   // Boards only.
   board?: { platform: "arduino" | "micropython" | "linux"; ioRecommendedMa: number | null; ioAbsoluteMaxMa: number | null; rail3v3MaxMa: number | null; rail5vMaxMa: number | null; ioTolerates5V: boolean | null;
     /** 모든 GPIO 핀을 합친 전류 한도 (공식 문서에 있을 때만) */
-    ioTotalMaxMa?: number | null };
+    ioTotalMaxMa?: number | null;
+    /** 메모리 MB (리눅스 보드). 기기에서 AI를 돌릴 수 있는지 견줄 때 쓴다. 공식 사양에서 확인한 값만 넣는다 (lib/unit-setup.ts) */
+    ramMb?: number | null };
   /** verifiedAt이 있어도 출처에서 확인하지 못한 값의 이름. 화면과 AI에게 "이 칸만 미검증"으로 보인다 */
   unverified?: string[];
   /** 전원을 전용 커넥터(USB·카메라 케이블)로 받아 배선할 전원 핀이 없는 부품. 동작 전압 칸을 미검증으로 세지 않는다 */
@@ -353,14 +355,14 @@ const NEW_CARDS: PartCard[] = [
   },
   {
     id: "hx711-module", model: "HX711 로드셀 앰프 모듈 (24비트 ADC)", aliases: ["HX711", "로드셀 앰프", "무게 센서 모듈", "SZH-SSBH-016"], type: "sensor", boardCompatibility: "디지털 핀 2개(DT·SCK) · 로드셀 4선 연결",
-    voltageMin: 2.6, voltageMax: 5.5, logicVoltage: null, typicalCurrentMa: null, maxCurrentMa: null, interface: ["2선 직렬(DT·SCK)"], i2cAddresses: [],
+    voltageMin: 2.6, voltageMax: 5.5, logicVoltage: null, typicalCurrentMa: 1.5, maxCurrentMa: null, interface: ["2선 직렬(DT·SCK)"], i2cAddresses: [],
     pins: [
       ...["E+", "E-", "A-", "A+", "B-", "B+"].map((name, i): CardPin => ({ name, roles: ["passive"], xMm: 3.4, yMm: Number((4.15 + i * 2.54).toFixed(2)) })),
       ...([["GND", ["ground"]], ["DT", ["signal"]], ["SCK", ["signal"]], ["VCC", ["power_in"]]] as Array<[string, PinRole[]]>).map(([name, roles], i): CardPin => ({ name, roles, xMm: 29.2, yMm: Number((6.69 + i * 2.54).toFixed(2)) }))
     ],
     dimensionsMm: [33.7, 21, null],
     renderer: { type: "fallback", ref: null },
-    warnings: ["로드셀 선 색은 빨강 E+, 검정 E−, 흰색 A−, 초록 A+가 흔해요. 제조사마다 흰색과 초록이 바뀐 것도 있어서, 값이 거꾸로 움직이면 두 선을 바꿔요.", "B−·B+는 두 번째 로드셀용이에요. 하나만 쓰면 비워 둬요.", "DT·SCK 신호 전압은 VCC를 따라가요. 3.3V 보드에는 VCC를 3V3에 이어요.", "전원이 흔들리면 값이 흔들려요. GND를 보드의 진짜 GND가 아닌 곳에 이었다면 영점이 몇 g 어긋날 수 있어요.", "전압 범위(2.6~5.5V)와 동작 전류(1.5mA 미만)는 HX711 칩 데이터시트에서 확인했어요(2026-12-07). 핀 순서와 위치·크기는 실물 사진 기준이에요.", "측정 속도는 칩의 RATE 핀으로 초당 10번 또는 80번이에요."],
+    warnings: ["로드셀 선 색은 빨강 E+, 검정 E−, 흰색 A−, 초록 A+가 흔해요. 제조사마다 흰색과 초록이 바뀐 것도 있어서, 값이 거꾸로 움직이면 두 선을 바꿔요.", "B−·B+는 두 번째 로드셀용이에요. 하나만 쓰면 비워 둬요.", "DT·SCK 신호 전압은 VCC를 따라가요. 3.3V 보드에는 VCC를 3V3에 이어요.", "전원이 흔들리면 값이 흔들려요. GND를 보드의 진짜 GND가 아닌 곳에 이었다면 영점이 몇 g 어긋날 수 있어요.", "전압 범위(2.6~5.5V)와 동작 전류는 HX711 칩 데이터시트에서 확인했어요(2026-12-07). 전류 1.5mA는 아날로그 쪽 1.4mA(레귤레이터 포함)와 디지털 쪽 0.1mA를 더한 대표값이고, 로드셀에 흐르는 전류는 들어 있지 않아요. 핀 순서와 위치·크기는 실물 사진 기준이에요.", "측정 속도는 칩의 RATE 핀으로 초당 10번 또는 80번이에요."],
     sourceUrls: ["https://cdn.sparkfun.com/datasheets/Sensors/ForceFlex/hx711_english.pdf"], verifiedAt: "2026-12-07", unverified: ["핀 위치(실물 사진에서 잰 값)"]
   },
   {
@@ -391,6 +393,18 @@ export function cardUnknowns(card: PartCard): string[] {
   if (!card.dimensionsMm) out.push("치수");
   for (const name of card.unverified ?? []) if (!out.includes(name)) out.push(name);
   return out;
+}
+
+// 못 읽은 칸을 두 가지로 가른다 (2026-12-07).
+// - 설계 판단에 쓰이는 칸(전압·전류·핀·논리 레벨·주소 등): 비어 있으면 회로가 맞는지 판단할 수 없다.
+// - 치수만 비어 있는 칸(크기·높이·두께·길이): 회로 판단은 되고, 케이스를 만들기 전에 실물을 재면 된다.
+// 이름에 치수 낱말만 있고 전기 낱말이 없을 때만 치수로 본다. 헷갈리면 설계 쪽(더 엄한 쪽)으로 둔다.
+const DIMENSION_WORD = /치수|높이|두께|길이|지름|크기/;
+const ELECTRICAL_WORD = /전압|전류|핀|로직|논리|주소|표기|순서|한도|저항|보호|커넥터|감속/;
+export const isDimensionOnly = (name: string) => DIMENSION_WORD.test(name) && !ELECTRICAL_WORD.test(name);
+export function splitUnknowns(card: PartCard): { design: string[]; dimensions: string[] } {
+  const all = cardUnknowns(card);
+  return { design: all.filter((n) => !isDimensionOnly(n)), dimensions: all.filter(isDimensionOnly) };
 }
 
 const fold = (text: string) => text.toLowerCase().replace(/[\s\-_·./()"']/g, "");
@@ -430,6 +444,8 @@ export function cardSummary(card: PartCard) {
     pins: card.pins.map((pin) => `${pin.name}${pin.physical?.length ? `[핀 ${pin.physical.join("·")}]` : ""}(${pin.roles.join("/")})${pin.reserved ? " 예약됨" : ""}`), dimensionsMm: card.dimensionsMm,
     renderer: card.renderer.type === "wokwi" ? "실제 모양" : "대체 표시", warnings: card.warnings, sourceUrls: card.sourceUrls, verifiedAt: card.verifiedAt,
     // 확인하지 못한 칸. verifiedAt이 없으면 카드 전체가 미검증이다
-    unverified: card.verifiedAt ? cardUnknowns(card) : ["카드 전체(출처 원문을 직접 열어 확인하지 못함)", ...cardUnknowns(card)]
+    unverified: card.verifiedAt ? cardUnknowns(card) : ["카드 전체(출처 원문을 직접 열어 확인하지 못함)", ...cardUnknowns(card)],
+    // 미검증 칸 가운데 치수만 해당하는 것. 회로 판단에는 영향이 없고, 케이스를 만들기 전에 실물을 재면 된다.
+    measureYourself: card.verifiedAt ? splitUnknowns(card).dimensions : []
   };
 }

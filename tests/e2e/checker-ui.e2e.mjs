@@ -37,6 +37,8 @@ async function load(name, edit) {
     const r = await tool(call.tool, args);
     if (r.isError) throw new Error(`${call.tool}: ${r.content[0].text}`);
     if (call.tool === "create_project") id = r.structuredContent.id;
+    // 사람이 아이디어 정리를 보고 '빌드 시작'을 누른다 (그 전에는 설계 도구가 거절된다)
+    if (call.tool === "set_project_scope") must((await fetch(`${base}/api/projects/${id}/workflow`, { method: "POST", headers: { "content-type": "application/json", origin: base, cookie: `dalgeurak_session=u.${linkToken}` }, body: JSON.stringify({ action: "build_start" }) })).status === 200, "빌드 시작 누르기");
   }
   return id;
 }
@@ -102,8 +104,9 @@ async function open(projectId, fileRe, shot, expectRe, device = "desktop") {
 
 try {
   for (const device of ["desktop", "phone"]) {
-    const circuit = await open(finalId, /circuit-plan\.md/, "1-circuit-sam", /고쳐야 저장돼요 0 · 한 번 봐 주세요 1 · 확인하지 못했어요 4[\s\S]*출처를 확인하지 못한 기준[\s\S]*U1\.G7/, device);
-    must(/추정: GND가 약 27mV 이상/.test(circuit) && /부품이 쓰는 전류/.test(circuit), `1-circuit-sam-${device}: 추정 오프셋과 '부품이 쓰는 전류'가 보여요`);
+    const circuit = await open(finalId, /circuit-plan\.md/, "1-circuit-sam", /고쳐야 저장돼요 0 · 한 번 봐 주세요 1 · 확인하지 못했어요 3[\s\S]*출처를 확인하지 못한 기준[\s\S]*U1\.G7/, device);
+    // 2026-12-07: HX711 카드에 데이터시트 전류(1.5mA)가 들어가, 전원 핀 전류 검사가 돌고 추정 오프셋이 카드 값으로 어림된다.
+    must(/추정: GND가 약 27mV 떠 있을 수 있어요/.test(circuit) && /로드셀에 흐르는 전류 등\)가 있으면 더 커져요/.test(circuit), `1-circuit-sam-${device}: 추정 오프셋과 '카드에 없는 부하' 안내가 보여요`);
     await open(finalId, /하우징\.md/, "2-housing-sam", /고쳐야 저장돼요 0 · 한 번 봐 주세요 2 · 확인하지 못했어요 \d+[\s\S]*앞쪽 띠를 몸통에 끼우는 자리[\s\S]*이렇게 고쳐요/, device);
     await open(firstId, /하우징\.md/, "3-housing-first-design", /같은 자리에서 나온 것[\s\S]*받침대를 몸통에 끼우는 자리[\s\S]*설계상 틈이 0이에요[\s\S]*붙잡아 주는 것이 없어요[\s\S]*받침대가 ATOMS3 Lite 밑에 들어가지 않아요[\s\S]*이렇게 고쳐요[\s\S]*자리를 잡아 주는 턱/, device);
     await open(firstId, /정밀목업\.json/, "4-mockup-first-design", /설계 검사/, device);

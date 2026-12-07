@@ -1,5 +1,6 @@
 import type { LocalProject } from "./project-types";
 import { findCard } from "./parts/catalog";
+import { hasUnits, unitById, unitCatalogId } from "./units";
 
 // 펌웨어 올리기에서 서버와 브라우저가 함께 쓰는 순수 함수(보드 표, 길 판단, 기대 줄 대조).
 // node 전용 기능을 쓰지 않는다: 테스트 화면이 그대로 가져다 쓴다.
@@ -49,8 +50,10 @@ export const BOARD_FLASH: Record<string, BoardFlash> = {
   "raspberry-pi-pico": { catalogId: "raspberry-pi-pico", boardName: "Raspberry Pi Pico", fqbn: "rp2040:rp2040:rpipico", core: "rp2040:rp2040", coreUrl: "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json", chip: "rp2040", browserFlash: false, layout: null, usbPlug: "보드 끝의 마이크로 USB 구멍에 꽂아요.", bootButton: { name: "BOOTSEL", how: "BOOTSEL 버튼을 누른 채로 USB를 꽂고, 꽂은 뒤 손을 떼요." }, baud: 115200, silentHint: "올린 뒤 USB를 뺐다가 다시 꽂아 보세요." }
 };
 
-/** 프로젝트 회로에서 보드 부품의 카드 id */
-export function boardCatalogId(project: Pick<LocalProject, "build">): string | undefined {
+/** 프로젝트 회로에서 보드 부품의 카드 id. 장치가 여럿이면 unitId로 고른 장치의 보드(없으면 첫 장치) */
+export function boardCatalogId(project: Pick<LocalProject, "build">, unitId?: string | null): string | undefined {
+  const blueprint = project.build?.blueprint;
+  if (hasUnits(blueprint)) return unitCatalogId(blueprint, unitById(blueprint, unitId));
   return (project.build?.blueprint.components ?? []).find((c) => findCard(c.catalogId)?.type === "board")?.catalogId;
 }
 export function boardFlashFor(catalogId: string | undefined): BoardFlash | null {
@@ -93,7 +96,12 @@ export function decideFlashPath(env: FlashEnv): FlashPath {
 
 
 /** 컴파일할 .ino가 있는가 (화면용. 실제 파일 고르기는 서버의 sketchFor) */
-export function hasSketch(project: Pick<LocalProject, "workspaceFiles" | "build">): boolean {
+export function hasSketch(project: Pick<LocalProject, "workspaceFiles" | "build">, unitId?: string | null): boolean {
+  if (hasUnits(project.build?.blueprint)) {
+    const unit = unitById(project.build?.blueprint, unitId);
+    if (!unit) return false;
+    return (project.workspaceFiles ?? []).some((f) => /\.ino$/i.test(f.filename) && f.filename.startsWith(`units/${unit.id}/`)) || (project.build?.artifacts ?? []).some((a) => a.kind === "firmware" && a.unitId === unit.id && /\.ino$/i.test(a.filename));
+  }
   return (project.workspaceFiles ?? []).some((f) => /\.ino$/i.test(f.filename)) || (project.build?.artifacts ?? []).some((a) => a.kind === "firmware" && /\.ino$/i.test(a.filename));
 }
 

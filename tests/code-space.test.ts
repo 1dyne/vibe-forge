@@ -119,7 +119,7 @@ describe("스펙 1 · 파일 묶음을 서버에 둔다: 암호화, 소유자 �
 
 describe("스펙 2 · AI 도구: 목록·읽기(줄 범위)·새로 쓰기·부분 고치기·지우기·찾기, 되돌리기", () => {
   it("세 경로가 같은 도구를 쓴다: TOOLS에 있고 웹 안의 AI의 도구 목록에도 있다", () => {
-    const names = ["code_list", "code_read", "code_write", "code_edit", "code_delete", "code_search", "code_history", "code_revert", "code_compile"];
+    const names = ["code_list", "code_read", "code_write", "code_edit", "code_remove", "code_search", "code_history", "code_revert", "code_compile"];
     for (const name of names) {
       expect(TOOLS.some((t) => t.name === name), name).toBe(true);
       expect(toolList().some((t) => t.name === name), name).toBe(true);
@@ -146,7 +146,7 @@ describe("스펙 2 · AI 도구: 목록·읽기(줄 범위)·새로 쓰기·부�
     expect((await a.tool("code_search", { query: "const [ab] =", regex: true })).structuredContent!.hits).toHaveLength(2);
     expect(text(await a.tool("code_search", { query: "없는말" }))).toContain("찾지 못했어요");
 
-    const gone = await a.tool("code_delete", { path: "web/app.js" });
+    const gone = await a.tool("code_remove", { path: "web/app.js" });
     expect((await a.tool("code_read", { path: "web/app.js" })).isError).toBe(true);
     expect(text(await a.tool("code_read", { path: "web/app.jss" }))).toContain("파일이 없어요");
     // 지운 것을 되살린다 → 고친 뒤의 내용으로 돌아온다
@@ -509,7 +509,7 @@ describe("스펙 7 · 서버 프로그램은 실행하지 않는다: 실행 안�
   });
 
   it("실행하는 도구는 없다", () => {
-    expect(TOOLS.filter((t) => /^code_/.test(t.name)).map((t) => t.name).sort()).toEqual(["code_compile", "code_delete", "code_edit", "code_history", "code_list", "code_read", "code_revert", "code_search", "code_write"]);
+    expect(TOOLS.filter((t) => /^code_/.test(t.name)).map((t) => t.name).sort()).toEqual(["code_compile", "code_edit", "code_history", "code_list", "code_read", "code_remove", "code_revert", "code_search", "code_write"]);
     expect(TOOLS.some((t) => /run|exec|shell/i.test(t.name))).toBe(false);
   });
 });

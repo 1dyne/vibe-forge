@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { helperSession, helperUnauthorized } from "../../../../lib/helper-auth";
-import { claimJob, touchHelper } from "../../../../lib/helper-relay";
+import { HELPER_FEATURES, claimJob, touchHelper } from "../../../../lib/helper-relay";
 import { getProject } from "../../../../lib/local-project-store";
 import { withVault } from "../../../../lib/vault";
 import { dispatchForUser } from "../../../../lib/dispatcher";
@@ -9,7 +9,7 @@ import { dispatchForUser } from "../../../../lib/dispatcher";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const Hello = z.object({ model: z.string().max(80).nullish(), version: z.string().max(40).nullish(), account: z.string().max(120).nullish(), models: z.array(z.object({ slug: z.string().min(1).max(80), name: z.string().max(80) }).strict()).max(40).optional(), wait: z.boolean().default(true) }).strict();
+const Hello = z.object({ model: z.string().max(80).nullish(), version: z.string().max(40).nullish(), account: z.string().max(120).nullish(), models: z.array(z.object({ slug: z.string().min(1).max(80), name: z.string().max(80) }).strict()).max(40).optional(), coding: z.enum(["on", "off", "ask"]).nullish(), wait: z.boolean().default(true) }).strict();
 const HISTORY = 24;
 
 // 연결 앱이 "나 켜져 있어요, 할 일 있나요?" 하고 묻는 자리. 할 일이 없으면 25초쯤
@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
   await withVault(session.vault, () => dispatchForUser(session.user.id)).catch(() => null);
   const job = await claimJob(session.user.id, hello.data.wait ? undefined : 0);
   touchHelper(session.user.id);
-  if (!job) return NextResponse.json({ job: null, account: session.user.name });
+  if (!job) return NextResponse.json({ job: null, account: session.user.name, features: HELPER_FEATURES });
   const project = job.projectId ? await withVault(session.vault, () => getProject(job.projectId!)) : null;
   const owned = project && project.ownerId === session.user.id ? project : null;
   // 지금 넘기는 말은 job.text로 따로 가므로 기록에서는 뺀다. 맨 끝만 보면 안 된다:
@@ -34,5 +34,5 @@ export async function POST(request: NextRequest) {
   const asked = said.findLastIndex((m) => m.role === "user" && m.text === job.text);
   const past = asked >= 0 && asked >= said.length - 2 ? said.slice(0, asked) : said;
   const history = past.slice(-HISTORY).map((m) => ({ role: m.role, agent: m.agent ?? null, text: m.text.slice(0, 4000) }));
-  return NextResponse.json({ job: { id: job.id, projectId: owned?.id ?? null, projectName: owned?.name ?? null, channel: job.channel, text: job.text, model: job.model, images: job.images, history } });
+  return NextResponse.json({ job: { id: job.id, projectId: owned?.id ?? null, projectName: owned?.name ?? null, channel: job.channel, text: job.text, model: job.model, images: job.images, history, features: HELPER_FEATURES }, features: HELPER_FEATURES });
 }

@@ -1,5 +1,6 @@
 import type { FabMethod, HousingPlan, HousingRegion, LocalProject, MakerProfile, ProductForm, ShapePart } from "./project-types";
 import { feelMismatch } from "./housing-fit";
+import { hasLinkedUpload, uploadOutputsFor } from "./uploads/link";
 
 // 하우징 부위별 제작 방식 (명세서 2차 v0.1 §6): 서버 검증·계산과 산출물 생성.
 // 산출물은 ProductForm 도형에서 그대로 만든다(값을 지어내지 않음). 단위 mm.
@@ -132,9 +133,7 @@ export function checkHousing(plan: Omit<HousingPlan, "totals" | "updatedAt" | "r
 export function finalizeHousing(plan: Omit<HousingPlan, "totals" | "updatedAt" | "risks"> & { risks?: string[] }, project: LocalProject, warnings: string[]): HousingPlan {
   const profile = project.workflow?.profile;
   const regions = plan.regions.map((r) => {
-    const generated = generatedKinds(r.method);
-    const outputs = [...r.outputs.filter((o) => !generated.includes(o.kind) && !honestTodo(r.method).some((h) => h.kind === o.kind)), ...generated.map((kind) => ({ kind, status: "ready" as const, note: outputNote(r.method, kind) })), ...honestTodo(r.method)];
-    return { ...r, outputs, feasible: feasibility(r.method, profile) };
+    return { ...r, outputs: regionOutputs(r, project), feasible: feasibility(r.method, profile) };
   });
   const costs = regions.map((r) => r.costKRW), times = regions.map((r) => r.timeHours);
   const sum = (xs: Array<number | null>) => xs.reduce<number>((a, x) => a + (x ?? 0), 0);
@@ -144,6 +143,21 @@ export function finalizeHousing(plan: Omit<HousingPlan, "totals" | "updatedAt" |
     risks: [...new Set([...(plan.risks ?? []), ...warnings])],
     updatedAt: new Date().toISOString()
   };
+}
+
+/**
+ * 부위의 outputs를 서버가 다시 짠다: 사람이 준 것(구매 링크 등) + 서버가 만드는 파일 + 아직 못 만드는 파일 + 올린 파일.
+ * 올린 파일이 연결된 부위는 달그락이 만든 STL을 내놓지 않는다(올린 파일이 그 부위의 제작 파일이다).
+ */
+export function regionOutputs(r: HousingRegion, project: Pick<LocalProject, "id" | "uploads">): HousingRegion["outputs"] {
+  const generated = generatedKinds(r.method);
+  const linked = uploadOutputsFor(r.id, project.uploads, project.id, r.method);
+  return [
+    ...r.outputs.filter((o) => o.kind !== "upload" && !generated.includes(o.kind) && !honestTodo(r.method).some((h) => h.kind === o.kind)),
+    ...generated.filter((kind) => !(kind === "stl" && linked.length)).map((kind) => ({ kind, status: "ready" as const, note: outputNote(r.method, kind) })),
+    ...honestTodo(r.method),
+    ...linked
+  ];
 }
 
 export function generatedKinds(method: FabMethod): HousingRegion["outputs"][number]["kind"][] {
@@ -437,7 +451,7 @@ export function housingFiles(project: LocalProject): Array<{ id: string; filenam
   const out: ReturnType<typeof housingFiles> = [];
   for (const r of plan.regions) {
     const kinds = generatedKinds(r.method);
-    if (kinds.includes("stl")) out.push({ id: `housing:${r.id}:stl`, filename: `${stem}-${r.name}.stl`, mimeType: "model/stl", content: regionStl(r, form), regionId: r.id, kind: "stl" });
+    if (kinds.includes("stl") && !hasLinkedUpload(r.id, project.uploads)) out.push({ id: `housing:${r.id}:stl`, filename: `${stem}-${r.name}.stl`, mimeType: "model/stl", content: regionStl(r, form), regionId: r.id, kind: "stl" });
     if (kinds.includes("dxf_unfold")) { const svg = ppUnfoldSvg(r, form); if (svg) out.push({ id: `housing:${r.id}:unfold`, filename: `${stem}-${r.name}-PP전개도.svg`, mimeType: "image/svg+xml", content: svg, regionId: r.id, kind: "dxf_unfold" }); }
     if (kinds.includes("svg_cut")) { const svg = laserPanelsSvg(r, form); if (svg) out.push({ id: `housing:${r.id}:cut`, filename: `${stem}-${r.name}-재단.svg`, mimeType: "image/svg+xml", content: svg, regionId: r.id, kind: "svg_cut" }); }
     if (kinds.includes("mold_plan")) { const md = moldPlanMd(r, form); if (md) out.push({ id: `housing:${r.id}:mold`, filename: `${stem}-${r.name}-주형계획.md`, mimeType: "text/markdown; charset=utf-8", content: md, regionId: r.id, kind: "mold_plan" }); }

@@ -7,6 +7,10 @@ import type { CardPin, PartCard, PinRole } from "./catalog";
 // - 숫자는 sourceUrls의 원문을 직접 열어 읽은 것만 넣는다. 못 읽은 칸은 null로 두고 unverified에 이름을 적는다.
 // - verifiedAt이 있는 카드는 "원문을 읽었다"는 뜻이고, 그래도 못 읽은 칸은 unverified로 그 칸만 미검증으로 보인다.
 // - verifiedAt이 null인 카드는 원문을 열지 못한 것이다(이번 작업 환경에서 해당 사이트에 접속할 수 없었다). 숫자를 기억으로 채우지 않았다.
+// - 2026-12-07 두 번째 작업: 그때 막혀 있던 사이트 가운데 열린 곳(adafruit.com, shop.pimoroni.com, docs.pisugar.com, ti.com, diodes.com,
+//   pololu.com, docs.sparkfun.com, wiki.seeedstudio.com)의 원문으로 빈 카드를 채우고 카드를 더했다.
+//   Adafruit 모듈의 핀 이름은 Adafruit가 공개한 기판 설계 파일(github.com/adafruit/...-PCB 의 .brd)의 인쇄 글자와 신호 이름에서 읽었다.
+//   제조사가 직접 파는 제품 페이지(Adafruit·Pimoroni·Pololu)에서만 읽은 값은 warnings에 "제품 판매 페이지 기준"이라고 적는다.
 // - 칩 데이터시트 값과 모듈(브레이크아웃) 값이 다르면 모듈 값을 쓰고 칩 값은 warnings에 적는다.
 // - 스파크펀 제품 페이지는 https://www.sparkfun.com/products/<번호> 주소로 열었다.
 // - cdn.sparkfun.com의 PDF는 제조사 데이터시트의 사본이다(스파크펀이 제품 문서로 걸어 둔 것). 스파크펀 제품 페이지에서만 읽은 값은 warnings에 "판매 페이지 기준"이라고 적는다.
@@ -85,6 +89,22 @@ const emptyCard = (id: string, model: string, aliases: string[], type: PartCard[
   interface: iface, i2cAddresses: [], pins: [], dimensionsMm: null, renderer: fallback, warnings: [...warnings, NO_ACCESS], sourceUrls, verifiedAt: null, ...extra
 });
 
+// Pimoroni의 광학 흐름 센서 두 가지. 기판과 핀은 같고 칩과 초점 거리가 다르다. 값은 Pimoroni 제품 페이지에서 읽었다.
+const opticalFlow = (id: string, model: string, aliases: string[], compat: string, size: [number, number, number], slug: string, own: string[]): PartCard => ({
+  id, model, aliases, type: "sensor", boardCompatibility: compat,
+  voltageMin: 3, voltageMax: 5, logicVoltage: null, typicalCurrentMa: 6, maxCurrentMa: null, interface: ["SPI"], i2cAddresses: [],
+  pins: [pin("3-5V", ["power_in"], { aliases: ["VCC", "VIN", "3V3", "5V"] }), pin("CS", ["spi"]), pin("SCK", ["spi"], { aliases: ["SCLK", "CLK"] }), pin("MOSI", ["spi"]), pin("MISO", ["spi"]), pin("INT", ["signal"]), pin("GND", ["ground"])],
+  dimensionsMm: size, renderer: fallback,
+  warnings: [
+    ...own,
+    "전원은 3~5V, 신호는 3.3V와 5V 보드 모두에 쓸 수 있고 역전압 보호가 있어요. 전류는 보통 6mA예요.",
+    "핀은 3-5V·CS·SCK·MOSI·MISO·INT·GND 일곱 개예요. 라즈베리파이에서는 CS를 GPIO7, SCK를 GPIO11, MOSI를 GPIO10, MISO를 GPIO9, INT를 GPIO19에 이으면 제조사 라이브러리의 기본값과 같아요.",
+    "PMW3901과 PAA5100JE는 같은 라이브러리를 쓰지만 초기화가 달라요. 코드에서 칩을 맞게 골라야 해요.",
+    "값은 만든 회사(Pimoroni)의 제품 판매 페이지 기준이에요. 칩 제조사(PixArt)의 데이터시트는 열지 못했어요."
+  ],
+  sourceUrls: [`https://shop.pimoroni.com/products/${slug}`, "https://raw.githubusercontent.com/pimoroni/pmw3901-python/main/README.md"], verifiedAt: VERIFIED
+});
+
 export const FIVE_PROJECT_CARDS: PartCard[] = [
   // ───────────────────────── 보드 ─────────────────────────
   {
@@ -100,7 +120,8 @@ export const FIVE_PROJECT_CARDS: PartCard[] = [
       "RAM이 512MB예요. 큰 언어 모델을 이 보드 안에서 돌리기는 어려워요.",
       "3V3 핀에서 뽑을 수 있는 전류 한도는 공식 문서에서 찾지 못했어요. 작은 센서·화면 정도만 물리고, 큰 부하는 따로 전원을 써요."
     ],
-    board: { platform: "linux", ioRecommendedMa: null, ioAbsoluteMaxMa: 16, rail3v3MaxMa: null, rail5vMaxMa: null, ioTolerates5V: false, ioTotalMaxMa: 50 },
+    // ramMb 512: 같은 카드의 출처(제품 문서)에 적힌 메모리. 기기에서 AI를 돌릴 수 있는지 견줄 때 쓴다(lib/unit-setup.ts)
+    board: { platform: "linux", ioRecommendedMa: null, ioAbsoluteMaxMa: 16, rail3v3MaxMa: null, rail5vMaxMa: null, ioTolerates5V: false, ioTotalMaxMa: 50, ramMb: 512 },
     unverified: ["3V3 핀 전류 한도", "5V 핀 전류 한도", "보드 높이"],
     sourceUrls: [...PI_SOURCES, `${RPI_DOCS}/computers/zero/zero-models.adoc`, "https://cdn.sparkfun.com/assets/f/8/d/a/c/Raspberry_Pi_Zero_2_W_Product_Brief.pdf"], verifiedAt: VERIFIED
   },
@@ -118,7 +139,8 @@ export const FIVE_PROJECT_CARDS: PartCard[] = [
       "보드만 켰을 때 약 800mA를 써요. 일을 시키면 훨씬 더 써서, 방열판이나 팬이 필요할 수 있어요.",
       "3V3 핀에서 뽑을 수 있는 전류 한도는 공식 문서에서 찾지 못했어요."
     ],
-    board: { platform: "linux", ioRecommendedMa: null, ioAbsoluteMaxMa: null, rail3v3MaxMa: null, rail5vMaxMa: null, ioTolerates5V: false, ioTotalMaxMa: 50 },
+    // ramMb는 비워 둔다: 라즈베리 파이 5는 메모리가 판마다 달라서(2·4·8·16GB) 카드 하나로 값을 정할 수 없다
+    board: { platform: "linux", ioRecommendedMa: null, ioAbsoluteMaxMa: null, rail3v3MaxMa: null, rail5vMaxMa: null, ioTolerates5V: false, ioTotalMaxMa: 50, ramMb: null },
     unverified: ["GPIO 핀당 전류 한도(공식 문서에 '정해지지 않음')", "3V3 핀 전류 한도", "5V 핀 전류 한도", "보드 높이"],
     sourceUrls: [...PI_SOURCES, `${RPI_DOCS}/computers/raspberry-pi/usb-bus-on-raspberry-pi.adoc`, `${RPI_DOCS}/computers/sbcs/sbc-models.adoc`, "https://cdn.sparkfun.com/assets/9/9/0/d/e/raspberry-pi-5-product-brief.pdf"], verifiedAt: VERIFIED
   },
@@ -196,18 +218,58 @@ export const FIVE_PROJECT_CARDS: PartCard[] = [
     id: "bno08x-imu", model: "BNO085/BNO086 9축 융합 IMU 모듈 (SparkFun VR IMU, Qwiic)", aliases: ["BNO085", "BNO086", "BNO080", "BNO08x", "BNO 085", "9축 IMU", "9축 융합 센서", "방향 센서", "VR IMU", "회전 벡터 센서"], type: "sensor",
     boardCompatibility: "I2C(주소 0x4B 또는 0x4A) · 3.3V 전용 · 센서 안에서 방향(쿼터니언)을 계산해 줌",
     voltageMin: 2.4, voltageMax: 3.6, logicVoltage: 3.3, typicalCurrentMa: 11, maxCurrentMa: null, interface: ["I2C", "SPI", "UART"], i2cAddresses: ["0x4B", "0x4A"],
-    pins: [pin("3V3", ["power_3v3"], { aliases: ["VIN", "VCC", "3.3V"] }), pin("GND", ["ground"]), pin("SDA", ["i2c_sda"]), pin("SCL", ["i2c_scl"]), pin("INT", ["signal"], { aliases: ["H_INTN"] }), pin("RST", ["signal"], { aliases: ["NRST"] })],
+    pins: [pin("3V3", ["power_3v3"], { aliases: ["VIN", "VCC", "3.3V"] }), pin("GND", ["ground"]), pin("SDA", ["i2c_sda"]), pin("SCL", ["i2c_scl"]), pin("INT", ["signal"], { aliases: ["H_INTN"] }), pin("RST", ["signal"], { aliases: ["NRST"] }), pin("WAK", ["signal"], { aliases: ["WAKE"] }), pin("BOOT", ["signal"], { aliases: ["BT"] })],
     dimensionsMm: [25.4, 30.48, null], renderer: fallback,
     warnings: [
       "3.3V 전용이에요(동작 2.4~3.6V). 5V를 넣으면 망가져요. 5V 보드에는 레벨 시프터가 필요해요.",
       "주소는 기본 0x4B, 점퍼로 0x4A예요. 한 버스에 두 개까지만 달 수 있어요. 노드마다 보드가 따로 있으면 문제없어요.",
       "전류 11mA는 9축 융합을 초당 100번 낼 때의 칩 기준(VDDIO 3.5mA + VDD 7.5mA, BNO080 데이터시트)이에요.",
       "칩 숫자는 BNO080 데이터시트 v1.3에서 읽었어요. BNO085·BNO086 전용 데이터시트(v1.16)는 열지 못했어요. 스파크펀 문서는 셋을 같은 계열로 다뤄요.",
-      "INT·RST 핀 이름은 칩 핀(H_INTN·NRST) 기준이에요. 모듈의 인쇄와 다를 수 있어요.",
-      "이 치수는 스파크펀 모듈(25.4×30.48mm)이에요. 다른 회사 BNO085 모듈은 크기와 핀 순서가 달라요."
+      "모듈에는 RST(LOW로 당기면 리셋), INT(준비되면 LOW), WAK, BOOT 핀이 따로 나와 있어요(스파크펀 하드웨어 문서). BOOT를 LOW로 둔 채 켜면 펌웨어 올리기 모드로 들어가니 평소에는 잇지 않아요.",
+      "스파크펀 문서는 한 버스에 BNO086을 두 개 다는 것과 Qwiic 멀티플렉서를 거치는 것을 권하지 않아요. I2C 선에는 2.2kΩ 풀업이 달려 있어요.",
+      "이 치수는 스파크펀 모듈(25.4×30.48mm)이에요. Adafruit BNO085 모듈은 전압·기본 주소·핀 순서가 달라서 카드가 따로 있어요(bno085-adafruit)."
     ],
-    unverified: ["INT·RST 핀 표기", "BNO085·BNO086 전용 데이터시트 값"],
-    sourceUrls: ["https://www.sparkfun.com/products/22857", "https://cdn.sparkfun.com/assets/1/3/4/5/9/BNO080_Datasheet_v1.3.pdf"], verifiedAt: VERIFIED
+    unverified: ["BNO085·BNO086 전용 데이터시트의 전류 값"],
+    sourceUrls: ["https://www.sparkfun.com/products/22857", "https://cdn.sparkfun.com/assets/1/3/4/5/9/BNO080_Datasheet_v1.3.pdf", "https://docs.sparkfun.com/SparkFun_VR_IMU_Breakout_BNO086_QWIIC/hardware_overview/"], verifiedAt: VERIFIED
+  },
+  {
+    id: "bno085-adafruit", model: "BNO085 9축 융합 IMU 모듈 (Adafruit 4754, STEMMA QT)", aliases: ["Adafruit BNO085", "BNO085 Adafruit", "Adafruit 4754", "BNO085 STEMMA QT", "9축 융합 센서(Adafruit)", "방향 센서 BNO085"], type: "sensor",
+    boardCompatibility: "I2C(기본 주소 0x4A) · 전원과 신호 3~5V(레귤레이터·레벨 시프터 내장) · 센서 안에서 방향(쿼터니언)을 계산해 줌",
+    voltageMin: 3, voltageMax: 5, logicVoltage: null, typicalCurrentMa: null, maxCurrentMa: null, interface: ["I2C", "SPI", "UART"], i2cAddresses: ["0x4A", "0x4B"],
+    pins: [
+      pin("VIN", ["power_in"], { aliases: ["VCC", "Vin"] }), pin("3Vo", ["passive"], { aliases: ["3V3", "3VO"] }), pin("GND", ["ground"]), pin("SCL", ["i2c_scl"], { aliases: ["SCK", "RX"] }), pin("SDA", ["i2c_sda"], { aliases: ["MISO", "TX"] }), pin("INT", ["signal"]),
+      pin("BT", ["signal"], { aliases: ["BOOT"] }), pin("P0", ["signal"], { aliases: ["PS0"] }), pin("P1", ["signal"], { aliases: ["PS1"] }), pin("RST", ["signal"]), pin("DI", ["signal"], { aliases: ["MOSI"] }), pin("CS", ["signal"])
+    ], dimensionsMm: [25.6, 22.7, 4.6], renderer: fallback,
+    warnings: [
+      "이 카드는 Adafruit 모듈(제품 4754) 기준이에요. 기판 인쇄는 한쪽 줄이 VIN·3Vo·GND·SCL·SDA·INT, 다른 줄이 BT·P0·P1·RST·DI·CS예요(Adafruit 설계 파일).",
+      "전원과 신호 모두 3~5V로 쓸 수 있어요(기판 인쇄 'VLogic/Vcc: 3-5VDC', 레귤레이터와 레벨 시프터 내장). 3Vo는 3.3V가 나오는 핀이에요.",
+      "기본 주소가 0x4A예요(Adafruit 회로도). 스파크펀 모듈은 기본이 0x4B라서, 코드의 주소가 모듈과 맞는지 확인해요.",
+      "I2C로 쓸 때는 VIN·GND·SCL·SDA 네 선이면 돼요. STEMMA QT(Qwiic) 커넥터가 두 개 있어 납땜 없이도 이을 수 있어요.",
+      "기판 25.6×22.7×4.6mm, 무게 2.5g이에요(제품 판매 페이지 기준).",
+      "쓰는 전류는 판매 페이지에 없어요. 칩 기준 값은 bno08x-imu 카드의 경고를 봐요."
+    ],
+    unverified: ["쓰는 전류"],
+    sourceUrls: ["https://www.adafruit.com/product/4754", "https://github.com/adafruit/Adafruit-BNO085-PCB"], verifiedAt: VERIFIED
+  },
+  {
+    id: "bno055-adafruit", model: "BNO055 9축 융합 IMU 모듈 (Adafruit 2472 / STEMMA QT판 4646)", aliases: ["BNO055", "BNO-055", "BNO 055", "Adafruit BNO055", "Adafruit 2472", "Adafruit 4646", "절대 방향 센서", "9축 방향 센서 BNO055"], type: "sensor",
+    boardCompatibility: "I2C(주소 0x28, 바꾸면 0x29) · 전원 3~5V(레귤레이터 내장) · 센서 안에서 방향(쿼터니언·오일러 각)을 계산해 줌",
+    voltageMin: 3, voltageMax: 5, logicVoltage: null, typicalCurrentMa: null, maxCurrentMa: null, interface: ["I2C"], i2cAddresses: ["0x28", "0x29"],
+    pins: [
+      pin("VIN", ["power_in"], { aliases: ["Vin", "VCC"] }), pin("3Vo", ["passive"], { aliases: ["3V", "3V3", "3VO"] }), pin("GND", ["ground"]), pin("SDA", ["i2c_sda"]), pin("SCL", ["i2c_scl"]), pin("RST", ["signal"]),
+      pin("PS0", ["signal"]), pin("PS1", ["signal"]), pin("INT", ["signal"]), pin("ADR", ["signal"])
+    ], dimensionsMm: [20, 27, 4], renderer: fallback,
+    warnings: [
+      "이 카드는 Adafruit 모듈 기준이에요. 기판 인쇄는 Vin·3Vo·GND·SDA·SCL·RST 여섯 핀과 PS0·PS1·INT·ADR 네 핀이에요(Adafruit 설계 파일). 두 판(2472, 4646)은 SDA·SCL의 순서가 서로 달라요. 실물 인쇄를 보고 이어요.",
+      "Vin은 3~5V예요. SDA·SCL·RST는 5V 신호를 받아도 돼요(기판 인쇄 'Vin: 3-5V DC', 'SDA/SCL/RST: 5V ok'). PS0·PS1·INT·ADR 쪽은 3V 신호만 돼요. 5V 보드의 핀을 이쪽에 바로 잇지 않아요.",
+      "주소는 기본 0x28이에요. ADR 핀(STEMMA QT판은 뒷면 점퍼도 있음)으로 0x29로 바꿔요. 한 버스에 두 개까지 달 수 있어요.",
+      "3Vo는 3.3V가 나오는 핀이에요. 전원을 넣는 곳이 아니에요.",
+      "치수 20×27×4mm와 무게 3g은 제품 2472의 판매 페이지 기준이에요. STEMMA QT판(4646)의 치수는 판매 페이지에 없어 확인하지 못했어요.",
+      "칩 제조사(Bosch)의 데이터시트는 이 작업 환경에서 열리지 않아, 쓰는 전류와 칩의 전압 한도는 넣지 않았어요.",
+      "BNO085(bno08x-imu, bno085-adafruit)와는 칩도 라이브러리도 달라요. 코드가 서로 바꿔 쓰이지 않아요."
+    ],
+    unverified: ["쓰는 전류", "STEMMA QT판(4646)의 치수"],
+    sourceUrls: ["https://www.adafruit.com/product/2472", "https://www.adafruit.com/product/4646", "https://github.com/adafruit/Adafruit-BNO055-Breakout-PCB"], verifiedAt: VERIFIED
   },
   {
     id: "icm20948-qwiic", model: "ICM-20948 9축 IMU 모듈 (SparkFun 9DoF, Qwiic)", aliases: ["ICM-20948", "ICM20948", "ICM 20948", "9DoF IMU", "9축 센서", "가속도 자이로 지자기"], type: "sensor",
@@ -333,12 +395,18 @@ export const FIVE_PROJECT_CARDS: PartCard[] = [
     sourceUrls: ["https://cdn.sparkfun.com/assets/7/9/2/7/6/2N3904.pdf"], verifiedAt: VERIFIED
   },
   {
-    id: "diode-1n4148", model: "다이오드 1N4148 (소신호)", aliases: ["1N4148", "다이오드", "플라이백 다이오드", "환류 다이오드", "보호 다이오드"], type: "passive",
-    boardCompatibility: "작은 모터·릴레이 코일 양끝에 거꾸로 달아 보드를 보호",
-    voltageMin: null, voltageMax: null, logicVoltage: null, typicalCurrentMa: null, maxCurrentMa: null, interface: [], i2cAddresses: [],
+    id: "diode-1n4148", model: "다이오드 1N4148 (소신호, DO-35)", aliases: ["1N4148", "다이오드", "플라이백 다이오드", "환류 다이오드", "보호 다이오드"], type: "passive",
+    boardCompatibility: "작은 모터·릴레이 코일 양끝에 거꾸로 달아 보드를 보호 · 역전압 75V · 연속 300mA",
+    voltageMin: null, voltageMax: 75, logicVoltage: null, typicalCurrentMa: null, maxCurrentMa: 300, interface: [], i2cAddresses: [],
     pins: [pin("A", ["passive"], { aliases: ["ANODE", "+"] }), pin("K", ["passive"], { aliases: ["C", "CATHODE", "-"] })], dimensionsMm: null, renderer: fallback,
-    warnings: ["띠가 있는 쪽이 K(캐소드)예요. 모터에 달 때는 띠 쪽을 + 전원 쪽으로 향하게 해요.", "판매 페이지에는 200mA까지의 신호용이라고 적혀 있어요. 제조사 데이터시트는 열지 못해서 전압·전류 한도를 카드에 넣지 않았어요.", "큰 모터에는 더 큰 다이오드(쇼트키 등)를 써요."],
-    sourceUrls: ["https://www.sparkfun.com/products/8588"], verifiedAt: null
+    warnings: [
+      "띠가 있는 쪽이 K(캐소드)예요. 모터에 달 때는 띠 쪽을 + 전원 쪽으로 향하게 해요.",
+      "거꾸로 걸리는 전압은 75V까지, 흐르는 전류는 연속 300mA(평균 정류 전류 150mA)까지예요. 1초 동안은 1A까지 견뎌요(Diodes Inc. 데이터시트 DS12019).",
+      "전류가 흐를 때 전압이 최대 1.0V(10mA에서) 떨어져요. 코인형 진동 모터(60mA) 보호에는 충분해요.",
+      "큰 모터(수백 mA 이상)에는 더 큰 다이오드(쇼트키 등)를 써요.",
+      "유리 몸통(DO-35)의 길이와 다리 간격은 데이터시트 그림에서 읽지 못했어요."
+    ],
+    sourceUrls: ["https://www.diodes.com/assets/Datasheets/ds12019.pdf", "https://www.sparkfun.com/products/8588"], verifiedAt: VERIFIED
   },
 
   // ───────────────────────── 종이 위 움직임(광학) ─────────────────────────
@@ -357,11 +425,19 @@ export const FIVE_PROJECT_CARDS: PartCard[] = [
     unverified: ["동작 전압", "모듈 전체 전류"],
     sourceUrls: ["https://www.sparkfun.com/products/24904", "https://cdn.sparkfun.com/assets/c/6/8/0/5/PAA5160_Datasheet_General.pdf"], verifiedAt: VERIFIED
   },
-  emptyCard("optical-flow-pmw3901", "PMW3901 / PAA5100JE 광학 흐름 센서 모듈", ["PMW3901", "PAA5100JE", "PAA5100", "광학 흐름 센서 모듈", "옵티컬 플로우", "optical flow", "움직임 센서(광학)"], "sensor", "SPI · 3.3V 계열로 알려져 있으나 미확인", ["SPI"],
-    ["두 칩은 같은 파이썬 라이브러리를 쓰지만 초기화 순서가 달라요(Pimoroni 라이브러리 안내). 코드에서 칩을 맞게 골라야 해요.", "초점 거리(면에서 얼마나 띄울지)가 칩마다 달라요. 펜에 달 때 가장 중요한 값인데 확인하지 못했어요."],
-    ["https://raw.githubusercontent.com/pimoroni/pmw3901-python/main/README.md"]),
+  opticalFlow("optical-flow-pmw3901", "PMW3901 광학 흐름 센서 모듈 (Pimoroni PMW3901 Breakout)", ["PMW3901", "광학 흐름 센서 모듈", "옵티컬 플로우", "optical flow", "움직임 센서(광학)", "드론 광학 흐름 센서"],
+    "SPI · 3~5V · 면에서 약 80mm 이상 띄워 쓰는 센서(드론·로봇용)", [24, 24, 5], "pmw3901-optical-flow-sensor-breakout", [
+      "면에서 약 80mm부터 멀리까지 봐요. 펜 끝처럼 종이에 가까운 자리에는 맞지 않아요. 가까운 면은 PAA5100JE 카드(optical-flow-paa5100je)를 봐요.",
+      "초당 121장을 찍고, 보는 각도는 42°예요. 기판에 흰색 LED 두 개가 달려 있어 면을 비춰요."
+    ]),
+  opticalFlow("optical-flow-paa5100je", "PAA5100JE 근거리 광학 흐름 센서 모듈 (Pimoroni PAA5100JE Breakout)", ["PAA5100JE", "PAA5100", "근거리 광학 흐름 센서", "광학 추적 센서(근거리)", "near optical flow", "펜용 광학 센서"],
+    "SPI · 3~5V · 면에서 15~35mm 띄워 쓰는 센서(로봇 청소기용 칩)", [24, 24.5, 5], "paa5100je-optical-tracking-spi-breakout", [
+      "면에서 15~35mm 떨어져 있어야 해요. 펜에 달 때는 센서와 종이 사이가 이 거리가 되도록 자리를 잡아야 하고, 종이에 붙이면 읽지 못해요.",
+      "초당 242장을 찍고, 보는 각도는 42°예요. 25mm 띄웠을 때 초속 1.14m까지 따라가요.",
+      "치수 24×24.5×5mm는 판매 페이지에 '약'이라고 적힌 값이에요(부품 높이 포함)."
+    ]),
   emptyCard("mouse-sensor-pmw3360", "PMW3360 마우스 센서 모듈", ["PMW3360", "PMW3360DM", "마우스 센서", "광학 마우스 센서", "게이밍 마우스 센서"], "sensor", "SPI · 렌즈와 함께 면에 바짝 붙여 쓰는 마우스용 센서(미확인)", ["SPI"],
-    ["마우스용 센서라 전용 렌즈와 정해진 높이가 필요해요. 펜에 달려면 렌즈까지 포함한 높이와 폭을 먼저 재야 해요."], []),
+    ["마우스용 센서라 전용 렌즈와 정해진 높이가 필요해요. 펜에 달려면 렌즈까지 포함한 높이와 폭을 먼저 재야 해요.", "제조사(PixArt) 사이트와 모듈 판매처가 이 작업 환경에서 열리지 않았어요(2026-12-07 다시 시도). 값을 확인한 근거리 센서는 PAA5100JE 카드(optical-flow-paa5100je)예요."], []),
 
   // ───────────────────────── 전지와 충전 ─────────────────────────
   lipo("lipo-110mah-401525", 110, "401525", [25, 15, 4], 22, "13853", "http://cdn.sparkfun.com/datasheets/Prototyping/spe-00-DTP401525-110mah-en-1.0ver.pdf", ["초소형 전지", "초소형 리튬 전지", "작은 LiPo", "펜용 전지"]),
@@ -398,9 +474,24 @@ export const FIVE_PROJECT_CARDS: PartCard[] = [
     unverified: ["모듈 핀 표기"],
     sourceUrls: ["http://cdn.sparkfun.com/datasheets/Components/General%20IC/33244_SPCN.pdf", "https://www.sparkfun.com/products/10217"], verifiedAt: VERIFIED
   },
-  emptyCard("pisugar-3", "PiSugar 3 (라즈베리파이 제로용 전지·전원 보드)", ["PiSugar", "PiSugar 3", "PiSugar3", "파이슈가", "파이 슈가", "라즈베리파이 UPS", "UPS 보드", "제로용 배터리 보드"], "power", "라즈베리파이 제로 뒷면에 붙이는 전지 보드 · I2C로 전지 상태 읽기 · RTC·버튼 있음(미확인)", ["I2C", "전원"],
-    ["제조사 GitHub 위키에는 I2C로 통신하고 RTC·전원 버튼·충전하며 쓰기가 된다고 적혀 있어요. 전지 용량, 5V 출력 전류, 쓰는 GPIO 핀, 치수는 공식 문서 사이트(docs.pisugar.com)를 열지 못해 확인하지 못했어요.", "I2C 핀(GPIO2·GPIO3)을 함께 쓰므로, 같은 버스에 다는 화면·센서와 주소가 겹치지 않는지 확인해야 해요."],
-    ["https://raw.githubusercontent.com/wiki/PiSugar/PiSugar/PiSugar-3-Series.md"]),
+  {
+    id: "pisugar-3", model: "PiSugar 3 (라즈베리파이 제로용 전지·전원 보드, 1200mAh)", aliases: ["PiSugar", "PiSugar 3", "PiSugar3", "파이슈가", "파이 슈가", "라즈베리파이 UPS", "UPS 보드", "제로용 배터리 보드"], type: "power",
+    boardCompatibility: "라즈베리파이 제로·제로 2 W 뒷면에 붙임(납땜 없음) · 5V 최대 2.5A 출력 · I2C(0x57, RTC 0x68) · USB-C 충전",
+    voltageMin: 5, voltageMax: 5, logicVoltage: null, typicalCurrentMa: null, maxCurrentMa: 2500, interface: ["I2C", "전원", "USB-C(충전)"], i2cAddresses: ["0x57", "0x68"],
+    pins: [pin("5V", ["passive"], { aliases: ["5V_OUT", "VOUT"] }), pin("GND", ["ground"]), pin("SDA", ["i2c_sda"]), pin("SCL", ["i2c_scl"])], dimensionsMm: [65, 30, null], renderer: fallback,
+    warnings: [
+      "보드 뒷면의 스프링 핀(포고 핀)이 라즈베리파이 헤더의 납땜 자리에 닿아 5V와 I2C를 이어요. 납땜하지 않고 나사 네 개로 고정해요. 헤더 구멍은 그대로 비어 있어 다른 부품을 달 수 있어요.",
+      "출력은 5V 최대 2.5A, 충전 입력은 USB-C 5V 최대 3A예요. 전지는 1200mAh(10×28.5×58mm)이고 기판은 65×30mm예요.",
+      "I2C 주소 0x57(전지 관리)과 0x68(시계, DS3231과 같은 방식)을 써요. 0x68은 MPU-6050·ICM-20948(점퍼 바꾼 것)과 겹쳐요. 같은 버스에 달 센서의 주소를 먼저 확인해요. PiSugar 쪽 주소는 바꿀 수 있다고 문서에 적혀 있어요.",
+      "충전하면서 쓸 수 있고, 밖의 전원이 끊겨도 꺼지지 않아요. 전지를 빼면 시계(RTC)가 멈춰요.",
+      "충전할 때 충전 칩이 뜨거워져요(2A에서 약 50~60℃, 3A에서 최대 80℃). 케이스 안에 넣을 때 그 자리에 틈을 두고, 손으로 만지지 않아요.",
+      "켜는 법이 독특해요. 짧게 한 번 누른 뒤 길게 눌러요(잘못 눌림 방지가 기본으로 켜져 있어요). 끌 때는 길게 눌러요.",
+      "라즈베리파이 3·4·5에는 큰 판(PiSugar 3 Plus, 5000mAh, 5V 3A, 기판 65×56mm)을 써요. 이 카드는 제로용 판이에요.",
+      "포고 핀이 헤더의 몇 번 핀에 닿는지는 문서에 그림으로만 있어 글로 확인하지 못했어요. 전지를 붙인 전체 두께도 확인하지 못했어요."
+    ],
+    unverified: ["포고 핀이 닿는 헤더 핀 번호", "전지를 붙인 전체 두께"],
+    sourceUrls: ["https://docs.pisugar.com/docs/product-wiki/battery/pisugar3/pisugar-3-series", "https://docs.pisugar.com/docs/product-wiki/battery/pisugar3/pisugar-3-i2c", "https://docs.pisugar.com/docs/product-wiki/battery/pisugar3/pisugar-3-rtc"], verifiedAt: VERIFIED
+  },
 
   // ───────────────────────── 화면·표시 ─────────────────────────
   {
@@ -419,12 +510,48 @@ export const FIVE_PROJECT_CARDS: PartCard[] = [
     unverified: ["기판 포함 치수"],
     sourceUrls: ["https://cdn.sparkfun.com/assets/0/2/3/0/c/ZJY200S0800TG01.pdf", "https://www.sparkfun.com/tft-lcd-display-module-screen-2-0in-240x320-spi-interface.html"], verifiedAt: VERIFIED
   },
-  emptyCard("st7789-240x240", "ST7789 1.3\" / 1.54\" IPS LCD 240×240 (SPI)", ["ST7789 1.3", "ST7789 1.54", "1.3인치 LCD", "1.54인치 LCD", "240x240 LCD", "정사각 LCD", "소형 컬러 LCD"], "display", "SPI · 3.3V 계열로 알려져 있으나 미확인", ["SPI"],
-    ["CS 핀이 없는 7핀 모듈도 있어요. 그런 모듈은 SPI 모드 설정이 달라요.", "2.0\" 모듈(st7789-2in-240x320)은 데이터시트로 확인한 카드가 있어요. 크기가 맞으면 그쪽을 써요."],
-    ["https://raw.githubusercontent.com/pimoroni/st7789-python/main/README.md"]),
-  emptyCard("gc9a01-round-1in28", "GC9A01 1.28\" 원형 LCD 240×240 (SPI)", ["GC9A01", "GC9A01A", "원형 LCD", "원형 화면", "1.28인치 원형", "둥근 LCD", "라운드 LCD"], "display", "SPI · 3.3V 계열로 알려져 있으나 미확인", ["SPI"],
-    ["스파크펀이 팔던 같은 화면의 제품(RoundyPi) 설명에는 1.28인치, 240×240, GC9A01 드라이버, SPI, 3.3V 동작이라고 적혀 있어요. 화면 모듈 단품의 문서는 아니라서 카드 값으로 넣지 않았어요.", "원형이라 케이스 구멍과 화면 중심을 맞추는 치수가 중요해요. 실물을 재서 넣어요."],
-    ["https://www.sparkfun.com/roundypi.html", "https://raw.githubusercontent.com/adafruit/Adafruit_GC9A01A/main/README.md"]),
+  {
+    id: "st7789-240x240", model: "ST7789 1.3\" IPS LCD 240×240 모듈 (Adafruit 4313, microSD 달림)", aliases: ["ST7789 1.3", "ST7789 1.54", "1.3인치 LCD", "1.54인치 LCD", "240x240 LCD", "정사각 LCD", "소형 컬러 LCD", "Adafruit 4313", "Adafruit 3787"], type: "display",
+    boardCompatibility: "SPI(4선) · 전원과 신호 모두 3.3V 또는 5V(레귤레이터·레벨 시프터 내장) · 11핀",
+    voltageMin: 3.3, voltageMax: 5, logicVoltage: null, typicalCurrentMa: null, maxCurrentMa: null, interface: ["SPI"], i2cAddresses: [],
+    pins: [
+      pin("VIN", ["power_in"], { aliases: ["Vin", "VCC"] }), pin("3Vo", ["passive"], { aliases: ["3V3", "3VO"] }), pin("GND", ["ground"], { aliases: ["Gnd"] }),
+      pin("SCK", ["spi"], { aliases: ["SCL", "CLK"] }), pin("SO", ["spi"], { aliases: ["MISO"] }), pin("SI", ["spi"], { aliases: ["MOSI", "SDA", "DIN"] }), pin("TCS", ["spi"], { aliases: ["CS", "TFTCS"] }),
+      pin("RST", ["gpio"], { aliases: ["RES", "RESET"] }), pin("DC", ["gpio"], { aliases: ["D/C", "TFTDC"] }), pin("CCS", ["gpio"], { aliases: ["CARDCS", "SDCS"] }), pin("Lite", ["gpio"], { aliases: ["LITE", "BL", "BLK", "BACKLIGHT"] })
+    ], dimensionsMm: [35.8, 35.8, 5.3], renderer: fallback,
+    warnings: [
+      "이 카드는 Adafruit 1.3인치 모듈(제품 4313) 기준이에요. 핀 순서는 기판 인쇄대로 Vin·3Vo·Gnd·SCK·SO·SI·TCS·RST·D/C·CCS·Lite예요.",
+      "3.3V 레귤레이터와 3/5V 레벨 시프터가 들어 있어 전원과 신호 모두 3.3V나 5V로 쓸 수 있어요(제품 판매 페이지 기준). 3Vo는 3.3V가 나오는 핀이에요. 전원을 넣는 곳이 아니에요.",
+      "CCS는 microSD 카드의 선택 핀, TCS는 화면의 선택 핀이에요(설계 파일의 신호 이름 CARDCS·TFTCS). 화면만 쓸 때는 Vin·Gnd·SCK·SI·TCS·D/C·RST를 이어요.",
+      "기판 35.8×35.8×5.3mm, 화면 유리 26×26mm, 고정 구멍 간격 33×30mm예요.",
+      "같은 회사 1.54인치 모듈(제품 3787)은 기판 43.7×41.8×5.5mm, 화면 32×31mm예요. 판매 페이지에는 핀 배치가 같다고 적혀 있지만 설계 파일로 확인한 것은 1.3인치예요.",
+      "다른 회사의 7핀·8핀 모듈은 3.3V 전용이고 CS 핀이 없는 것도 있어요. 그런 모듈은 이 카드와 달라요. 2.0인치는 st7789-2in-240x320 카드를 써요.",
+      "쓰는 전류는 판매 페이지에 없어 확인하지 못했어요."
+    ],
+    unverified: ["쓰는 전류", "1.54인치 모듈(3787)의 핀 순서"],
+    sourceUrls: ["https://www.adafruit.com/product/4313", "https://www.adafruit.com/product/3787", "https://github.com/adafruit/Adafruit-1.3-Inch-240x240-TFT-PCB"], verifiedAt: VERIFIED
+  },
+  {
+    id: "gc9a01-round-1in28", model: "GC9A01A 1.28\" 원형 LCD 240×240 모듈 (Adafruit 6178, microSD 달림)", aliases: ["GC9A01", "GC9A01A", "원형 LCD", "원형 화면", "1.28인치 원형", "둥근 LCD", "라운드 LCD", "Adafruit 6178"], type: "display",
+    boardCompatibility: "SPI(4선) · 전원과 신호 모두 3.3V 또는 5V(레귤레이터·레벨 시프터 내장) · 11핀 또는 EYESPI 18핀 케이블",
+    voltageMin: 3.3, voltageMax: 5, logicVoltage: null, typicalCurrentMa: null, maxCurrentMa: null, interface: ["SPI"], i2cAddresses: [],
+    pins: [
+      pin("VIN", ["power_in"], { aliases: ["Vin", "VCC"] }), pin("3V3", ["passive"], { aliases: ["3Vo", "3VO"] }), pin("GND", ["ground"]),
+      pin("SCK", ["spi"], { aliases: ["SCL", "CLK"] }), pin("MISO", ["spi"], { aliases: ["SO"] }), pin("MOSI", ["spi"], { aliases: ["SI", "SDA", "DIN"] }), pin("CS", ["spi"], { aliases: ["TFTCS", "TCS"] }),
+      pin("RST", ["gpio"], { aliases: ["TFTRST", "RES", "RESET"] }), pin("DC", ["gpio"], { aliases: ["TFTDC", "D/C"] }), pin("SDCS", ["gpio"], { aliases: ["CARDCS", "CCS"] }), pin("LITE", ["gpio"], { aliases: ["Lite", "BL", "BLK", "BACKLIGHT"] })
+    ], dimensionsMm: [42.4, 36.2, 5.4], renderer: fallback,
+    warnings: [
+      "이 카드는 Adafruit 1.28인치 원형 모듈(제품 6178) 기준이에요. 헤더는 11핀이고 순서는 설계 파일에서 VIN·3V3·GND·SCK·MISO·MOSI·화면 CS·RST·DC·카드 CS·백라이트예요.",
+      "핀 이름은 설계 파일의 신호 이름으로 적었어요. 기판에 인쇄된 글자는 확인하지 못했으니 실물 인쇄와 맞춰 봐요.",
+      "3.3V 레귤레이터와 3/5V 레벨 시프터가 들어 있어 전원과 신호 모두 3.3V나 5V로 쓸 수 있어요(제품 판매 페이지 기준). 3V3 핀은 3.3V가 나오는 핀이에요.",
+      "기판 42.4×36.2×5.4mm, 화면 부분 38.1×35.6mm, 고정 구멍 두 개의 간격은 22.8mm예요. 원형이라 케이스 구멍과 화면 중심을 맞추는 것이 중요해요. 화면 중심 위치는 실물을 재요.",
+      "드라이버 GC9A01A는 ST7789와 비슷하지만 라이브러리는 따로예요(Adafruit_GC9A01A).",
+      "다른 회사(Waveshare 등)의 1.28인치 원형 모듈은 핀 수와 순서, 허용 전압이 달라요. 그 회사 문서는 이 작업 환경에서 열리지 않아 확인하지 못했어요.",
+      "쓰는 전류는 판매 페이지에 없어 확인하지 못했어요."
+    ],
+    unverified: ["쓰는 전류", "기판 인쇄 표기"],
+    sourceUrls: ["https://www.adafruit.com/product/6178", "https://github.com/adafruit/Adafruit-1.28-240x240-Round-TFT-PCB"], verifiedAt: VERIFIED
+  },
   {
     id: "rgb-led-5mm-cc", model: "RGB LED 5mm (공통 캐소드)", aliases: ["RGB LED", "삼색 LED", "3색 LED", "공통 캐소드 RGB", "풀컬러 LED"], type: "indicator",
     boardCompatibility: "디지털(PWM) 핀 3개 · 색마다 직렬 저항 필요",
@@ -475,16 +602,18 @@ export const FIVE_PROJECT_CARDS: PartCard[] = [
     boardCompatibility: "I2S 출력이 있는 보드(라즈베리파이·ESP32) · 2.5~5.5V · 스피커 4~8Ω",
     voltageMin: 2.5, voltageMax: 5.5, logicVoltage: null, typicalCurrentMa: 2.4, maxCurrentMa: null, interface: ["I2S"], i2cAddresses: [],
     pins: [pin("VDD", ["power_in"], { aliases: ["VIN", "VCC"] }), pin("GND", ["ground"]), pin("BCLK", ["signal"], { aliases: ["BCK", "SCK"] }), pin("LRCLK", ["signal"], { aliases: ["LRC", "WS", "LRCK"] }), pin("DIN", ["signal"], { aliases: ["DATA", "SD_IN"] }), pin("GAIN", ["signal"], { aliases: ["GAIN_SLOT"] }), pin("SD", ["signal"], { aliases: ["SD_MODE", "SHDN"] }), pin("OUT+", ["signal"], { aliases: ["OUTP", "SPK+", "+"] }), pin("OUT-", ["signal"], { aliases: ["OUTN", "SPK-", "-"] })],
-    dimensionsMm: null, renderer: fallback,
+    dimensionsMm: [19.4, 17.8, 3], renderer: fallback,
     warnings: [
       "라즈베리파이에서는 BCLK를 GPIO18, LRCLK를 GPIO19, DIN을 GPIO21에 이어요(공식 핀 표의 PCM 클럭·프레임·출력).",
       "스피커는 OUT+와 OUT− 사이에 이어요. 둘 중 어느 쪽도 GND에 잇지 않아요.",
       "5V에서 4Ω 스피커에 최대 3.2W를 내요. 그만큼 전류를 쓰니, 크게 틀 거면 보드의 3V3 핀이 아니라 5V 전원에서 따로 받아요. 2.4mA는 소리를 안 낼 때의 전류예요.",
       "스피커 정격(예: 0.5W)보다 크게 틀면 스피커가 망가져요. GAIN 설정과 음량을 낮게 시작해요.",
-      "핀 이름은 칩 핀과 스파크펀 모듈 기준이에요. 다른 회사 모듈은 LRC·BCLK·DIN·GAIN·SD·GND·Vin 순서인 것이 많아요. 치수는 확인하지 못했어요."
+      "핀 순서와 치수는 Adafruit 모듈(제품 3006) 기준이에요. 기판 인쇄는 Vin·GND·SD·GAIN·DIN·BCLK·LRC 순서이고 스피커는 나사 단자에 이어요(Adafruit 설계 파일). 기판은 19.4×17.8×3.0mm예요(제품 판매 페이지 기준).",
+      "스파크펀 모듈(제품 14809)은 칩은 같지만 핀 순서와 크기가 달라요. 실물 인쇄를 보고 이어요.",
+      "GAIN을 비워 두면 9dB예요. SD를 비워 두면 왼쪽·오른쪽을 섞은 소리가 나와요(Adafruit 기판 인쇄와 제품 페이지)."
     ],
-    unverified: ["소리를 낼 때의 최대 전류", "모듈 핀 순서"],
-    sourceUrls: ["https://cdn.sparkfun.com/assets/3/5/4/d/5/MAX98357A-MAX98357B.pdf", "https://www.sparkfun.com/products/14809"], verifiedAt: VERIFIED
+    unverified: ["소리를 낼 때의 최대 전류"],
+    sourceUrls: ["https://cdn.sparkfun.com/assets/3/5/4/d/5/MAX98357A-MAX98357B.pdf", "https://www.sparkfun.com/products/14809", "https://www.adafruit.com/product/3006", "https://github.com/adafruit/Adafruit-MAX98357-I2S-Amp-Breakout"], verifiedAt: VERIFIED
   },
   {
     id: "speaker-8ohm-0w5-40mm", model: "스피커 8Ω 0.5W (지름 40mm, 얇은형)", aliases: ["스피커", "소형 스피커", "8옴 스피커", "0.5W 스피커", "Thin Speaker", "얇은 스피커"], type: "audio",
@@ -518,8 +647,8 @@ export const FIVE_PROJECT_CARDS: PartCard[] = [
   // ───────────────────────── 모터·드라이버·전원 변환 ─────────────────────────
   {
     id: "tb6612fng-driver", model: "TB6612FNG 2채널 모터 드라이버 모듈", aliases: ["TB6612FNG", "TB6612", "모터 드라이버 TB6612", "듀얼 모터 드라이버", "DC 모터 드라이버"], type: "actuator",
-    boardCompatibility: "작은 DC 모터 2개 · 모터 전원 최대 15V · 로직 2.7~5.5V",
-    voltageMin: null, voltageMax: 15, logicVoltage: null, typicalCurrentMa: null, maxCurrentMa: 1200, interface: ["PWM", "디지털 출력"], i2cAddresses: [],
+    boardCompatibility: "작은 DC 모터 2개 · 모터 전원 권장 4.5~13.5V(최대 15V) · 로직 2.7~5.5V",
+    voltageMin: 2.5, voltageMax: 15, logicVoltage: null, typicalCurrentMa: null, maxCurrentMa: 1200, interface: ["PWM", "디지털 출력"], i2cAddresses: [],
     pins: [
       pin("VM", ["power_in"], { aliases: ["VMOT"] }), pin("VCC", ["power_in"], { minV: 2.7, maxV: 5.5 }), pin("GND", ["ground"]),
       pin("PWMA", ["pwm"]), pin("AIN1", ["gpio"]), pin("AIN2", ["gpio"]), pin("STBY", ["gpio"]), pin("BIN1", ["gpio"]), pin("BIN2", ["gpio"]), pin("PWMB", ["pwm"]),
@@ -530,10 +659,12 @@ export const FIVE_PROJECT_CARDS: PartCard[] = [
       "채널당 평균 1.2A, 순간 최대 3.2A예요. 모터의 정지 전류가 1.2A를 넘지 않는지 확인해요.",
       "STBY를 HIGH로 둬야 움직여요. LOW면 대기 상태예요.",
       "속도는 PWMA·PWMB에 PWM(최대 100kHz)을 주고, 방향은 IN1·IN2로 정해요.",
-      "모터 전원의 최소 전압, 출력 핀 이름(AO1 등), 모듈 치수는 데이터시트 표를 읽지 못해 확인하지 못했어요. 입력 핀 이름은 스파크펀 공식 라이브러리 예제와 같아요."
+      "모터 전원(VM, Pololu 표기 VMOT)은 4.5~13.5V를 권장해요. 2.5V까지 내려가도 움직이지만 힘이 떨어져요(Pololu TB6612FNG 캐리어 문서). 1셀 리튬 전지(3.7V)로는 제 힘이 안 나와요.",
+      "출력 핀은 AO1·AO2가 한 채널, BO1·BO2가 다른 채널이에요. Pololu 모듈은 계속 낼 수 있는 전류를 채널당 1A로 안내해요. 식히는 정도에 따라 달라요.",
+      "Pololu 모듈은 모터 전원에 역전압 보호가 있어요. 스파크펀 모듈은 확인하지 못했어요. 입력 핀 이름은 두 회사가 같아요.",
+      "모듈 치수는 두 회사 문서에서 글로 읽지 못했어요. 실물을 재요."
     ],
-    unverified: ["모터 전원 최소 전압", "출력 핀 표기"],
-    sourceUrls: ["https://www.sparkfun.com/datasheets/Robotics/TB6612FNG.pdf", "https://www.sparkfun.com/products/14451", "https://raw.githubusercontent.com/sparkfun/SparkFun_TB6612FNG_Arduino_Library/master/examples/MotorTestRun/MotorTestRun.ino"], verifiedAt: VERIFIED
+    sourceUrls: ["https://www.sparkfun.com/datasheets/Robotics/TB6612FNG.pdf", "https://www.sparkfun.com/products/14451", "https://raw.githubusercontent.com/sparkfun/SparkFun_TB6612FNG_Arduino_Library/master/examples/MotorTestRun/MotorTestRun.ino", "https://www.pololu.com/product/713"], verifiedAt: VERIFIED
   },
   {
     id: "n20-gearmotor-encoder", model: "N20 기어 모터 (엔코더 달린 것, 12V 1000RPM급)", aliases: ["N20 엔코더 모터", "N20 모터 엔코더", "엔코더 모터", "N20 encoder", "기어 모터 엔코더", "마이크로 기어 모터 엔코더"], type: "actuator",
@@ -569,24 +700,45 @@ export const FIVE_PROJECT_CARDS: PartCard[] = [
     sourceUrls: ["https://www.sparkfun.com/products/12285"], verifiedAt: VERIFIED
   },
   {
-    id: "pca9685-servo-driver", model: "PCA9685 16채널 PWM·서보 드라이버 모듈", aliases: ["PCA9685", "서보 드라이버", "16채널 서보 드라이버", "PWM 드라이버", "서보 컨트롤러", "Servo pHAT"], type: "actuator",
+    id: "pca9685-servo-driver", model: "PCA9685 16채널 PWM·서보 드라이버 모듈 (Adafruit 815)", aliases: ["PCA9685", "서보 드라이버", "16채널 서보 드라이버", "PWM 드라이버", "서보 컨트롤러", "Adafruit 815"], type: "actuator",
     boardCompatibility: "I2C(기본 주소 0x40) · 로직 2.3~5.5V · 서보 16개까지 · 서보 전원은 따로",
     voltageMin: 2.3, voltageMax: 5.5, logicVoltage: null, typicalCurrentMa: null, maxCurrentMa: null, interface: ["I2C", "PWM 출력 16개"], i2cAddresses: ["0x40"],
     pins: [
-      pin("VDD", ["power_in"], { aliases: ["VCC"] }), pin("GND", ["ground"], { aliases: ["VSS"] }), pin("SDA", ["i2c_sda"]), pin("SCL", ["i2c_scl"]), pin("OE", ["gpio"]),
-      pin("V+", ["power_in"], { aliases: ["VSERVO", "SERVO_V"], maxV: 6 }),
+      pin("VCC", ["power_in"], { aliases: ["VDD"] }), pin("GND", ["ground"], { aliases: ["VSS"] }), pin("SDA", ["i2c_sda"]), pin("SCL", ["i2c_scl"]), pin("OE", ["gpio"]),
+      pin("V+", ["power_in"], { aliases: ["VSERVO", "SERVO_V", "PWRIN"], maxV: 6 }),
       ...Array.from({ length: 16 }, (_, n) => pin(`LED${n}`, ["signal"], { aliases: [`PWM${n}`, `CH${n}`, `${n}`] }))
-    ], dimensionsMm: null, renderer: fallback,
+    ], dimensionsMm: [62.5, 25.4, 3], renderer: fallback,
     warnings: [
-      "칩 전원(VDD)과 서보 전원(V+)은 다른 줄이에요. 서보 전원은 라즈베리파이의 5V 핀이 아니라 따로 준비한 5V에서 받고, GND만 함께 이어요.",
+      "칩 전원(VCC)과 서보 전원(V+)은 다른 줄이에요. 서보 전원은 라즈베리파이의 5V 핀이 아니라 따로 준비한 5V에서 받고, GND만 함께 이어요.",
       "주소는 A0~A5 납땜 점퍼로 정해요. 모두 열려 있으면 0x40이에요. 한 버스에 62개까지 달 수 있어요.",
       "출력 핀 하나는 5V에서 25mA를 받아들이고 10mA를 내보내요. 서보의 신호선에는 충분하지만, 서보 전원은 이 칩이 주지 않아요.",
       "OE는 LOW여야 출력이 나와요. 쓰지 않으면 GND에 이어요.",
-      "입력과 출력은 5.5V까지 견뎌요. 3.3V 보드(라즈베리파이)에는 VDD를 3.3V에 이어 I2C 풀업이 3.3V가 되게 해요.",
-      "V+ 핀과 그 한도(6V)는 흔한 16채널 모듈 기준으로 넣은 것이고 칩 데이터시트 값이 아니에요. 서보의 허용 전압(SG90은 4.8~6V)에 맞춰요. 모듈 핀 표기와 치수는 확인하지 못했어요."
+      "입력과 출력은 5.5V까지 견뎌요. 3.3V 보드(라즈베리파이)에는 VCC를 3.3V에 이어 I2C 풀업이 3.3V가 되게 해요.",
+      "핀 이름과 치수는 Adafruit 모듈(제품 815) 기준이에요. 옆 헤더는 GND·OE·SCL·SDA·VCC·V+ 여섯 핀이고, 기판에 'VCC: 3-5V', 'V+: 6V Max'라고 인쇄돼 있어요(Adafruit 설계 파일). V+ 6V 한도는 이 기판의 값이에요.",
+      "서보 전원은 나사 단자로 넣어요. 나사 단자에는 역전압 보호가 있고 옆 헤더의 V+ 핀에는 없어요(기판 인쇄). 서보의 허용 전압(SG90은 4.8~6V)에 맞춰요.",
+      "출력 줄마다 220Ω 저항이 들어 있어요. 서보 3핀 커넥터를 한 번에 16개 꽂을 수 있어요. 기판은 62.5×25.4×3mm(헤더·단자 빼고)예요(제품 판매 페이지 기준)."
     ],
-    unverified: ["모듈 핀 표기", "서보 전원(V+) 한도", "칩이 쓰는 전류"],
-    sourceUrls: ["https://cdn.sparkfun.com/assets/e/4/0/5/9/PCA9685.pdf"], verifiedAt: VERIFIED
+    unverified: ["칩이 쓰는 전류"],
+    sourceUrls: ["https://cdn.sparkfun.com/assets/e/4/0/5/9/PCA9685.pdf", "https://www.adafruit.com/product/815", "https://github.com/adafruit/Adafruit-16-Channel-PWM-Servo-Driver-PCB"], verifiedAt: VERIFIED
+  },
+  {
+    id: "power-switch-pololu-mosfet-mp", model: "큰 전류용 전원 스위치 (Pololu Big MOSFET Slide Switch, MP, 역전압 보호)", aliases: ["큰 전류 전원 스위치", "로봇 전원 스위치", "전지 전원 스위치", "MOSFET 전원 스위치", "MOSFET Slide Switch", "Pololu 2814", "Pololu 전원 스위치", "배터리 스위치"], type: "power",
+    boardCompatibility: "전지와 회로 사이에 넣는 전원 스위치 · 4.5~32V · 계속 4A(더 뜨거워져도 되면 8A) · 2셀 리튬 팩과 모터 전류용",
+    voltageMin: 4.5, voltageMax: 32, logicVoltage: null, typicalCurrentMa: null, maxCurrentMa: 4000, interface: ["전원"], i2cAddresses: [],
+    pins: [pin("VIN", ["power_in"], { aliases: ["IN", "IN+"] }), pin("VOUT", ["passive"], { aliases: ["OUT", "OUT+"] }), pin("GND", ["ground"]), pin("ON", ["signal"]), pin("SW", ["signal"])],
+    dimensionsMm: [20.3, 25.4, 4.1], renderer: fallback,
+    warnings: [
+      "전지의 +를 VIN에, 회로 쪽을 VOUT에 이어요. 기판의 작은 슬라이드 스위치가 MOSFET을 켜고 꺼서, 큰 전류는 스위치가 아니라 MOSFET으로 흘러요.",
+      "권장 전압은 4.5~32V(절대 최대 40V)예요. 2셀 리튬 팩(약 6~8.4V)에 맞아요. 1셀(3.7V)에는 낮은 전압용(LV, 1.8~16V)을 써요.",
+      "계속 흘릴 수 있는 전류는 기판이 55℃ 더 뜨거워지는 조건에서 4A, 150℃까지 올라가도 되는 조건에서 8A예요(12V, 주위 22℃, 바람 없음). 케이스 안에서는 4A로 봐요.",
+      "거꾸로 꽂아도 망가지지 않게 막아 줘요(역전압 보호). 켜져 있으면 표시 LED가 켜져요.",
+      "ON 핀에 약 1V 넘는 신호를 주면 켜져요(최대 30V). 이때 기판 스위치는 꺼짐 쪽에 둬요. 바깥에 다른 스위치를 달려면 스위치 제어 단자와 GND 사이에 이어요. 이 카드는 그 단자를 SW로 적었는데, 기판의 인쇄 글자는 그림으로만 있어 확인하지 못했어요.",
+      "제조사는 이 스위치를 비상 정지나 안전 차단용으로 쓰지 말라고 적어요. 사람이 다칠 수 있는 기계에는 따로 차단 장치를 둬요.",
+      "큰 전류를 끊을 때 선이 길면 전압이 순간 튀어요. 전지 선을 짧게 하고 스위치 가까이에 콘덴서를 둬요(제조사 안내).",
+      "치수 20.3×25.4×4.1mm는 문서의 인치 값(0.8×1.0×0.16)을 바꾼 것이에요. 값은 만든 회사(Pololu)의 제품 판매 페이지 기준이에요."
+    ],
+    unverified: ["스위치 제어 단자의 인쇄 표기"],
+    sourceUrls: ["https://www.pololu.com/product/2814"], verifiedAt: VERIFIED
   },
   {
     id: "buck-ap63357-5v", model: "5V 강압(벅) 모듈 AP63357 (SparkFun Buck Regulator 5V, 3A급)", aliases: ["AP63357", "5V 강압 모듈", "벅 컨버터 5V", "강압 모듈", "벅 모듈", "DC-DC 강압", "5V 3A 레귤레이터", "Buck Regulator"], type: "power",
@@ -604,9 +756,24 @@ export const FIVE_PROJECT_CARDS: PartCard[] = [
     unverified: ["출력 핀 표기", "EN 핀 문턱 전압"],
     sourceUrls: ["https://www.sparkfun.com/sparkfun-buck-regulator-breakout-5v-ap63357.html"], verifiedAt: VERIFIED
   },
-  emptyCard("buck-module-lm2596", "강압(벅) 모듈 LM2596 / MP1584 / XL4015 (가변 출력)", ["LM2596", "MP1584", "MP1584EN", "XL4015", "가변 강압 모듈", "DC-DC 벅 모듈", "스텝다운 모듈"], "power", "전지 전압을 5V 등으로 내리기 · 출력 가변(미확인)", ["전원"],
-    ["가변형은 부하를 잇기 전에 멀티미터를 보며 출력 전압을 먼저 맞춰야 해요. 처음 출력이 높게 나올 수 있어요.", "칩 이름에 적힌 전류(2A·3A·5A)는 방열 없이 계속 뽑을 수 있는 전류가 아니에요. 라즈베리파이 5처럼 3A 넘게 쓰는 보드에는 여유 있는 모듈을 골라요.", "값을 확인한 5V 강압 모듈 카드(buck-ap63357-5v)가 있어요."],
-    []),
+  {
+    id: "buck-module-lm2596", model: "LM2596 가변 강압(벅) 모듈 (칩 데이터시트 기준, 3A급)", aliases: ["LM2596", "LM2596S", "가변 강압 모듈", "DC-DC 벅 모듈", "스텝다운 모듈", "가변 벅 컨버터"], type: "power",
+    boardCompatibility: "4.5~40V 입력 → 1.2~37V 가변 출력 · 최대 3A(방열 필요) · 전지 전압을 5V 등으로 내리기",
+    voltageMin: 4.5, voltageMax: 40, logicVoltage: null, typicalCurrentMa: null, maxCurrentMa: 3000, interface: ["전원"], i2cAddresses: [],
+    pins: [pin("IN+", ["power_in"], { aliases: ["VIN", "IN", "VIN+"] }), pin("GND", ["ground"], { aliases: ["IN-", "OUT-", "VIN-", "VOUT-"] }), pin("OUT+", ["passive"], { aliases: ["VOUT", "OUT", "VOUT+"] })],
+    dimensionsMm: null, renderer: fallback,
+    warnings: [
+      "숫자는 TI의 LM2596 칩 데이터시트(SNVS124G)에서 읽었어요. 입력 4.5~40V(절대 최대 45V), 출력 3A, 가변형 출력 1.2~37V예요.",
+      "가변형은 부하를 잇기 전에 멀티미터를 보며 출력 전압을 먼저 맞춰야 해요. 처음 출력이 높게 나올 수 있어요.",
+      "3A는 방열이 될 때의 값이에요. 데이터시트는 대부분의 조건에서 방열판이 필요하다고 적어요. 방열판 없는 작은 모듈로 라즈베리파이 5처럼 3A 가까이 쓰는 보드를 켜면 뜨거워져 꺼질 수 있어요.",
+      "스위칭 주파수는 150kHz예요. 저울·마이크처럼 잡음에 민감한 회로와는 떨어뜨려 놓아요.",
+      "모듈의 단자 표기(IN+·IN−·OUT+·OUT−)와 치수는 만드는 곳마다 달라요. 이 카드의 핀 이름은 흔한 표기이고 원문으로 확인한 것이 아니에요.",
+      "MP1584·XL4015 모듈은 칩이 달라 이 카드와 값이 달라요. 두 칩의 제조사 사이트가 열리지 않아 카드를 만들지 못했어요.",
+      "값을 확인한 5V 고정 강압 모듈 카드(buck-ap63357-5v)가 있어요."
+    ],
+    unverified: ["모듈 단자 표기", "모듈이 방열 없이 낼 수 있는 전류"],
+    sourceUrls: ["https://www.ti.com/lit/ds/symlink/lm2596.pdf"], verifiedAt: VERIFIED
+  },
 
   // ───────────────────────── 무게·온도 (저울 다음 버전) ─────────────────────────
   {

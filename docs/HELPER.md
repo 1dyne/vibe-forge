@@ -52,6 +52,10 @@ OpenAI의 ChatGPT 요금제 사용(Sign in with ChatGPT · plan usage)은 지금
 
 사용자가 실행하는 명령은 `npx github:1dyne/dalgrak-helper` 하나입니다.
 
+## 코드 작업
+
+연결 앱이 사용자 컴퓨터의 작업 폴더에서 코드를 만들고, 컴파일하고, 보드에 올리고, 리눅스 기기에 설치하는 일을 웹이 받아 주는 약속(경로, 사건, 상한, 저장 범위)은 `docs/HELPER-CODING.md`에 있습니다. 이 경로에서는 한 일 목록의 명령 원문을 프로젝트 기록에 저장하지 않습니다.
+
 ## 펌웨어 컴파일 (2차 개편 O4)
 
 연결 앱은 대화 말고도 펌웨어 컴파일을 맡습니다. 화면의 "펌웨어 만들기"가 `/api/helper/compile`로 오면, 연결 앱이 `/api/helper/compile/next`로 가져가 사용자 컴퓨터의 `arduino-cli`로 컴파일하고 결과 바이너리를 올립니다. 서버는 바이너리를 메모리에만 잠깐 두었다가 그 사람의 브라우저로 한 번 넘기고 지웁니다. arduino-cli와 보드 코어가 없으면 연결 앱이 한 줄로 알리고 직접 설치합니다. 자세한 흐름과 연결 앱에 옮길 코드는 [`FIRMWARE-FLASH.md`](FIRMWARE-FLASH.md)에 있습니다.

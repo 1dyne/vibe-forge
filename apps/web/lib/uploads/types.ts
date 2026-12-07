@@ -1,0 +1,71 @@
+// 사람이 올린 외형 파일(STL·3MF·STEP). 내용은 따로 저장하고(lib/uploads/store.ts) 프로젝트에는 요약만 둔다.
+// 요약은 서버가 파일을 직접 읽어 잰 값이다. 읽지 못한 값은 null로 두고 "확인하지 못함"으로 보여 준다.
+// 이 파일은 화면(브라우저)도 읽으므로 node 모듈을 쓰지 않는다.
+
+export type UploadFormat = "stl" | "3mf" | "step";
+
+export type UploadFinding = { ruleId: string; severity: "info" | "warning" | "blocked"; message: string; evidence: string; fix?: string };
+
+/** 서버가 메시에서 잰 값. STEP처럼 삼각형으로 읽지 못하는 형식에는 없다 */
+export type UploadMeasure = {
+  triangles: number;
+  /** 바깥 상자 [가로 x, 세로 y, 높이 z] mm */
+  sizeMm: [number, number, number];
+  /** 바깥 상자의 가장 낮은 모서리와 가장 높은 모서리 (파일 좌표, mm) */
+  bboxMin: [number, number, number];
+  bboxMax: [number, number, number];
+  /** 부피 어림 mm³. 닫힌 면이 아니면 믿을 수 없어 null */
+  volumeMm3: number | null;
+  /** 닫힌 면인지 (열린 모서리와 셋 이상이 만나는 모서리가 없음) */
+  watertight: boolean;
+  openEdges: number;
+  nonManifoldEdges: number;
+  shells: number;
+  /** STL이 이진인지 글인지 */
+  encoding?: "binary" | "ascii";
+};
+
+export type ShapeUpload = {
+  id: string;
+  /** 사람이 올린 파일 이름 (경로·제어 문자는 뺀다) */
+  name: string;
+  format: UploadFormat;
+  bytes: number;
+  sha256: string;
+  /** 내용을 푸는 열쇠. 프로젝트 기록과 함께 봉인된다. AI가 읽는 도구 결과에는 내보내지 않는다(소유자의 화면에는 프로젝트 기록의 일부로 간다) */
+  key: string;
+  uploadedAt: string;
+  /** 읽어서 잰 값. null이면 이 형식은 서버가 재지 못했다 */
+  measure: UploadMeasure | null;
+  /** 메시 검사 결과 (print-check). 재지 못했으면 빈 배열 */
+  findings: UploadFinding[];
+  /** 검사하지 못한 것과 이유 */
+  skipped: string[];
+  /** 재지 못한 형식일 때 사람에게 보일 이유 */
+  note?: string;
+  /** 이 파일을 제작 파일로 쓰는 하우징 부위 id */
+  regionId?: string;
+  /** 원작 저장소의 어느 외형 파일을 받아 올린 것인지 (referenceBuild.shapeFiles의 id) */
+  originFileId?: string;
+};
+
+/** 도구 결과·화면에 내보내는 모양: 열쇠를 뺀다 */
+export type ShapeUploadView = Omit<ShapeUpload, "key"> & { downloadUrl: string };
+
+export const FORMAT_LABEL: Record<UploadFormat, string> = { stl: "STL", "3mf": "3MF", step: "STEP" };
+
+/** 올릴 수 있는 형식과 서버가 하는 일. 화면과 지침이 같은 글을 쓴다 */
+export const FORMAT_SUPPORT = [
+  { format: "stl", label: "STL (이진·글)", does: "치수·부피·닫힌 면 검사와 3D 미리보기까지 해요." },
+  { format: "3mf", label: "3MF", does: "안의 삼각형을 읽어 STL과 같은 검사와 미리보기를 해요. 색·재질·슬라이서 설정은 읽지 않아요. 모델이 여러 파일로 나뉜 3MF는 읽지 못해요." },
+  { format: "step", label: "STEP (.step, .stp)", does: "보관과 내려받기만 해요. STEP은 곡면을 식으로 적은 파일이라 삼각형으로 바꾸는 CAD 엔진이 있어야 치수와 닫힌 면을 잴 수 있는데, 달그락 서버에는 그 엔진이 없어요. 검사와 미리보기가 필요하면 CAD나 슬라이서에서 STL로 내보내 함께 올려 주세요." }
+] as const;
+export const REFUSED_FORMATS = "OBJ·AMF·F3D·SLDPRT·blend 같은 다른 형식은 받지 않아요. 달그락이 읽고 검사하는 방법을 갖추지 못했어요. CAD나 슬라이서에서 STL로 내보내 올려 주세요.";
+
+export class UploadError extends Error {
+  constructor(message: string, public status = 400) { super(message); }
+}
+
+/** 마음대로 읽을 수 있는 숫자 모양 */
+export const mm = (n: number) => (Math.round(n * 10) / 10).toString();
+export const sizeText = (s: [number, number, number]) => `가로 ${mm(s[0])} × 세로 ${mm(s[1])} × 높이 ${mm(s[2])}mm`;

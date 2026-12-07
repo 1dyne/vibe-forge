@@ -13,6 +13,7 @@ import type { LocalProject } from "./project-types";
 
 export * from "./firmware-shared";
 import type { BoardFlash, ChipFamily } from "./firmware-shared";
+import { hasUnits, unitById } from "./units";
 
 // ─── 펌웨어 소스 ────────────────────────────────────────────────────
 
@@ -31,9 +32,15 @@ export function detectVersion(source: string): string | null {
  * 컴파일할 파일 묶음. 작업 파일(달그락이 쓴 것)의 가장 새 .ino를 중심으로, 같은 이름이 여럿이면
  * 가장 새 것만 쓴다. 작업 파일에 .ino가 없으면 회로 제출 때 만든 시작 코드를 쓴다.
  */
-export function sketchFor(project: Pick<LocalProject, "workspaceFiles" | "build">): Sketch | null {
+export function sketchFor(project: Pick<LocalProject, "workspaceFiles" | "build">, unitId?: string | null): Sketch | null {
+  // 장치가 여럿이면 그 장치의 폴더(units/<id>/)에 있는 파일만 본다. 다른 장치의 코드가 섞이면 안 된다
+  const multi = hasUnits(project.build?.blueprint);
+  const unit = multi ? unitById(project.build?.blueprint, unitId) : null;
+  if (multi && !unit) return null;
+  const dir = unit ? `units/${unit.id}/` : null;
   const latest = new Map<string, SketchFile & { at: string }>();
   for (const f of project.workspaceFiles ?? []) {
+    if (dir && !f.filename.startsWith(dir)) continue;
     const name = f.filename.split("/").pop() ?? f.filename;
     if (!SKETCH_EXT.test(name)) continue;
     const before = latest.get(name);
@@ -43,13 +50,18 @@ export function sketchFor(project: Pick<LocalProject, "workspaceFiles" | "build"
   let source: Sketch["source"] = "workspace";
   const inos = files.filter((f) => /\.ino$/i.test(f.name)).sort((a, b) => b.at.localeCompare(a.at));
   if (!inos.length) {
-    const art = (project.build?.artifacts ?? []).find((a) => a.kind === "firmware" && /\.ino$/i.test(a.filename));
+    const mine = (project.build?.artifacts ?? []).filter((a) => a.kind === "firmware" && (!unit || a.unitId === unit.id));
+    const art = mine.find((a) => /\.ino$/i.test(a.filename));
     if (!art) return null;
-    files = [{ name: art.filename, content: art.content, at: art.createdAt }];
+    // 같은 장치 여러 대의 번호 파일(unit_config.h)처럼 서버가 함께 만든 헤더도 넣는다. 작업 파일에 같은 이름이 있으면 그쪽이 이긴다
+    const base = (n: string) => n.split("/").pop() ?? n;
+    files = [{ name: base(art.filename), content: art.content, at: art.createdAt }, ...mine.filter((a) => /\.h$/i.test(a.filename) && !latest.has(base(a.filename))).map((a) => ({ name: base(a.filename), content: a.content, at: a.createdAt }))];
     source = "build";
   } else {
     // .ino가 여럿이면 arduino-cli가 한 스케치로 이어 붙인다. 가장 새 것 하나만 남긴다.
     files = files.filter((f) => !/\.ino$/i.test(f.name) || f === inos[0]);
+    // 서버가 만든 그 장치의 헤더(unit_config.h)가 작업 파일에 없으면 함께 넣는다
+    if (unit) for (const a of project.build?.artifacts ?? []) { const n = a.filename.split("/").pop() ?? a.filename; if (a.kind === "firmware" && a.unitId === unit.id && /\.h$/i.test(n) && !files.some((f) => f.name === n)) files.push({ name: n, content: a.content, at: a.createdAt }); }
   }
   const main = files.find((f) => /\.ino$/i.test(f.name))!;
   const sketchName = main.name.replace(/\.ino$/i, "").replace(/[^A-Za-z0-9_]/g, "_").replace(/^(?=[0-9])/, "s") || "firmware";

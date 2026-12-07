@@ -1,5 +1,6 @@
 "use client";
 import { FormEvent, useEffect, useState } from "react";
+import Keyring from "./keyring";
 
 type User = { id: string; name: string; webAi: boolean; aiPath?: "web" | "own"; credit?: { balanceUsd: number; spentUsd: number }; createdAt: string; revokedAt: string | null; source?: "operator" | "signup"; auth?: "password" | "google" | "link"; email?: string; emailVerifiedAt?: string | null; lock?: "password" | "server" | "link" };
 type Invite = { id: string; label: string; maxUses: number; used: number; expiresAt: string | null; createdAt: string; disabledAt: string | null };
@@ -130,5 +131,6 @@ export default function AdminPage() {
         {!users.length && <tr><td colSpan={5} className="muted">아직 초대한 참여자가 없어요.</td></tr>}
       </tbody></table>
     </section>
+    <Keyring />
   </main>;
 }

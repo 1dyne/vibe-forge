@@ -142,5 +142,8 @@ export function estimateNotes(evidence: string): string[] {
   const out: string[] = [];
   const offset = evidence.match(/estimated offset ≥ ([\d.]+) mV/);
   if (offset) out.push(`추정: GND가 약 ${offset[1]}mV 이상 떠 있을 수 있어요. 보드 자료의 대표값으로 어림한 값이고, 로드셀에 흐르는 전류는 넣지 않았어요.`);
+  // 부품 카드에 전류 값이 있으면 검사기는 "≈"로 적는다. 카드의 전류는 칩이 쓰는 몫이라, 카드에 없는 부하(로드셀 등)가 있으면 더 커진다.
+  const known = evidence.match(/estimated offset ≈ ([\d.]+) mV/);
+  if (known) out.push(`추정: GND가 약 ${known[1]}mV 떠 있을 수 있어요. 보드 자료의 대표값과 부품 카드의 전류 값으로 어림했어요. 카드의 전류에 들어 있지 않은 부하(로드셀에 흐르는 전류 등)가 있으면 더 커져요.`);
   return out;
 }

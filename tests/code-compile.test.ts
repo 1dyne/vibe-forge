@@ -268,7 +268,7 @@ describe("스펙 5 · 펌웨어 컴파일: 도구와 화면 (가짜 컴파일러
     fakeCompiler();
     const a = await personWithCircuit("펌웨어없음");
     const ino = await mainIno(a);
-    await a.tool("code_delete", { path: ino });
+    await a.tool("code_remove", { path: ino });
     expect(text(await a.tool("code_compile"))).toContain("컴파일할 Arduino 펌웨어(.ino)가 작업 공간에 없어요");
     await a.tool("code_write", { path: "firmware/main.py", content: "print(1)\n" });
     expect(text(await a.tool("code_compile"))).toContain("파이썬(MicroPython)이라 컴파일하지 않아요");
