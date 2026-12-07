@@ -23,6 +23,7 @@ import { SOURCING_LABEL, sourcingLines, sourcingSummary } from "../lib/sourcing"
 import QaView from "./qa-view";
 import AssemblyCheck from "./assembly-check";
 import { ScopeView } from "./scope-view";
+import CodeView from "./code-view";
 
 export default function WorkbenchPanel({ project, items, selected, busy, onSelect, onClose, onAction, ownerName, newMarks = [], shortNames = false, connectorOnly = false, onProject, onHide }: {
   /** 휴대폰: 파일을 보다가 바로 대화(승인 단추가 있는 곳)로 돌아간다 */ onHide?: () => void;
@@ -37,7 +38,7 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
   if (!item) return null;
   const source = sourceItem === item.id;
   const workflow = workflowFor(project);
-  const hasPreview = ["scope", "mockup", "finish", "product", "assembly", "housing", "power", "tests", "qa", "safety", "contract", "circuit", "cad", "bom", "tasks", "record"].includes(item.kind) || item.mimeType.startsWith("text/html");
+  const hasPreview = ["scope", "mockup", "finish", "product", "assembly", "housing", "power", "tests", "qa", "safety", "contract", "circuit", "cad", "bom", "tasks", "record", "code"].includes(item.kind) || item.mimeType.startsWith("text/html");
   const downloadUrl = workbenchDownloadUrl(project.id, item.id);
   function select(id: string) { setSourceItem(null); onSelect(id); }
   return <aside className="artifact-panel" id="workbench-panel" data-tour="workbench" aria-label="작업대">
@@ -55,7 +56,7 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
       (e.currentTarget.querySelectorAll<HTMLButtonElement>("[role=tab]")[next])?.focus();
     }}>{items.map(i => <button key={i.id} id={`workbench-tab-${i.id}`} role="tab" aria-controls="workbench-content" tabIndex={item.id === i.id ? 0 : -1} aria-selected={item.id === i.id} className={(item.id === i.id ? "active" : "") + (newMarks.includes("item:" + i.id) ? " is-new" : "")} title={i.filename} onClick={() => select(i.id)}>{i.label}</button>)}</div>}
     {/* 탭이 보일 때는 그 탭이 곧 파일명이라 여기서는 비운다(자리는 지켜 버튼 정렬을 유지). */}
-    <div className="file-toolbar"><span title={item.filename}>{items.length > 1 ? "" : item.label}</span>{hasPreview && <button aria-pressed={source} onClick={() => setSourceItem(source ? null : item.id)}>{source ? "미리보기" : "파일 원문"}</button>}<a href={downloadUrl} download={item.filename}>다운로드 ↓</a></div>
+    {item.kind !== "code" && <div className="file-toolbar"><span title={item.filename}>{items.length > 1 ? "" : item.label}</span>{hasPreview && <button aria-pressed={source} onClick={() => setSourceItem(source ? null : item.id)}>{source ? "미리보기" : "파일 원문"}</button>}<a href={downloadUrl} download={item.filename}>다운로드 ↓</a></div>}
     <div className="artifact-content" id="workbench-content" role="tabpanel" tabIndex={0} aria-labelledby={`workbench-tab-${item.id}`}>
       {["product", "plan", "circuit", "cad", "assembly", "bom"].includes(item.kind) && <ChangeSticker reasons={provisionalReasons(project)} />}
       {source || !hasPreview ? <pre className="file-source">{item.content}</pre> : <>
@@ -66,6 +67,7 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
         {item.kind === "finish" && project.designFinish && <FinishView project={project} onAction={onAction} busy={busy} />}
         {item.kind === "product" && project.productForm && <><div className="artifact-title"><span className="pill">{project.productForm.partsOnly ? "부품 배치 (임시)" : "완성품 미리보기"}</span><h3>{project.name}</h3></div><HousingBanner project={project} onAction={onAction} busy={busy} /><MockupView blueprint={project.build?.blueprint ?? { title: project.name, board: "", supplyVoltage: 5, components: [], nets: [], enclosure: { widthMm: 40, depthMm: 40, heightMm: 40, wallMm: 2 }, firmware: { platform: "arduino", behavior: "", pinAssignments: [], loopSteps: [] }, assumptions: [], humanChecks: [] }} form={project.productForm} /><HousingDecide project={project} /></>}
         {item.kind === "scope" && <ScopeView project={project} onAction={onAction} busy={busy} connectorOnly={connectorOnly} />}
+        {item.kind === "code" && <CodeView project={project} onProject={onProject} connectorOnly={connectorOnly} />}
         {item.kind === "contract" && project.dataContract && <ContractView project={project} onAction={onAction} busy={busy} />}
         {item.kind === "power" && project.power && <PowerView project={project} />}
         {item.kind === "tests" && project.testPlan && <TestView project={project} onAction={onAction} busy={busy} />}

@@ -16,7 +16,7 @@ export type WorkbenchItem = {
   /** 탭에 보일 짧은 이름. 파일명은 내려받을 때 프로젝트를 알아볼 수 있게 길지만,
       화면의 탭 줄에서는 프로젝트 이름이 탭마다 되풀이돼 정작 무슨 파일인지가 잘린다. */
   label: string;
-  kind: "scope" | "mockup" | "finish" | "product" | "assembly" | "housing" | "power" | "tests" | "qa" | "safety" | "contract" | "plan" | "circuit" | "cad" | "firmware" | "file" | "bom" | "tasks" | "record";
+  kind: "scope" | "mockup" | "finish" | "product" | "assembly" | "housing" | "power" | "tests" | "qa" | "safety" | "contract" | "plan" | "circuit" | "cad" | "firmware" | "file" | "bom" | "tasks" | "record" | "code";
   mimeType: string;
   content: string;
   /** 내려받을 때 서버가 만들어 내는 파일(출력용 STL). content에는 바뀜을 알아보는 원본만 든다 */
@@ -91,6 +91,11 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
   if (project.dataContract) {
     items.push({ id: "document:contract", filename: `${stem}-데이터약속.md`, kind: "contract", mimeType: "text/markdown; charset=utf-8", content: contractMarkdown(project.dataContract, project) });
     if (opts.files) items.push({ id: "contract:h", filename: "contract.h", kind: "file", mimeType: "text/plain; charset=utf-8", content: contractHeader(project.dataContract, project) }, { id: "contract:ts", filename: "contract.ts", kind: "file", mimeType: "text/plain; charset=utf-8", content: contractTs(project.dataContract) });
+  }
+  // 코드 작업 공간(달그락 안에서 코드 쓰기). 파일 내용은 따로 저장돼 있고(lib/code-space), 여기에는 요약만 둔다. 화면은 app/code-view.tsx
+  if (project.codeSpace || project.build || project.dataContract || project.buildPlan) {
+    const c = project.codeSpace;
+    items.push({ id: "document:code", filename: `${stem}-코드.md`, kind: "code", mimeType: "text/markdown; charset=utf-8", content: `# ${project.name} · 코드\n\n${c ? `파일 ${c.files}개 · ${Math.round(c.bytes / 1000)}KB${c.firmware.main ? ` · 펌웨어 ${c.firmware.main}${c.firmware.version ? ` v${c.firmware.version}` : ""}` : ""}\n\n코드 화면의 '묶음 내려받기'로 모든 파일을 zip으로 받을 수 있어요.` : "아직 코드 작업 공간이 없어요. 코드 화면에서 만들 수 있어요."}\n` });
   }
   if (project.testPlan) items.push({ id: "document:tests", filename: `${stem}-테스트.md`, kind: "tests", mimeType: "text/markdown; charset=utf-8", content: `# ${project.name} · 테스트 계획\n\n${project.testPlan.cases.map((c) => `## ${c.stage}단계 · ${c.title}\n\n- 준비: ${c.setup}\n- 할 일: ${c.do}\n- 기대: ${[c.expect.serial?.join(" / "), c.expect.observe, c.expect.measure ? `${c.expect.measure.what} ${c.expect.measure.min}~${c.expect.measure.max}${c.expect.measure.unit}` : ""].filter(Boolean).join(" · ")}${c.result ? `\n- 결과: ${c.result.status} — ${c.result.evidence}` : ""}`).join("\n\n")}\n` });
   // 제작 후 QA와 완성(app/qa-view.tsx). 대장간에 들어오면 늘 있다

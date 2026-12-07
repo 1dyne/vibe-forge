@@ -1,6 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { SERVER_INSTRUCTIONS, TOOLS, callTool } from "../mcp-tools";
 import type { ToolContext } from "../tool-kit";
+import { codingNote } from "../code-space/coding-turn";
 
 // 웹 안의 AI가 받는 지침과 도구. 커넥터·연결 앱과 똑같은 도구 목록과 안내문(dalgeurak_guide)을 쓴다.
 // 연결 앱(1dyne/dalgrak-helper의 src/agent.mjs buildInstructions)이 하는 방식과 같게:
@@ -75,7 +76,7 @@ export function toolList(): Anthropic.Tool[] {
   return tools;
 }
 
-export type TurnSituation = { projectId: string | null; projectName: string | null; channel: Room; mode: TurnMode; instruction?: boolean; /** 조립 설명서를 눌렀지만 아직 빌드 시작 전: 이 턴은 아이디어 분석만 만든다 */ analysisFirst?: boolean; /** 오늘 날짜(YYYY-MM-DD). 웹에서 확인한 값의 확인 날짜에 쓴다 */ today?: string };
+export type TurnSituation = { projectId: string | null; projectName: string | null; channel: Room; mode: TurnMode; instruction?: boolean; /** 조립 설명서를 눌렀지만 아직 빌드 시작 전: 이 턴은 아이디어 분석만 만든다 */ analysisFirst?: boolean; /** 코딩 턴(코드 작업 공간을 쓰는 턴): 코딩 지침을 덧붙인다. lib/code-space/coding-turn.ts */ coding?: boolean; /** 오늘 날짜(YYYY-MM-DD). 웹에서 확인한 값의 확인 날짜에 쓴다 */ today?: string };
 
 export const INSTRUCTION_NOTE = [
   "# 조립 설명서 만들기 (사람이 '조립 설명서 받기' 버튼을 눌렀다)",
@@ -105,7 +106,8 @@ export function volatileNote(s: TurnSituation): string {
     s.mode === "evaluate" ? "평가 모드: 파일을 만들거나 설계를 바꾸지 않는다. 검사·관측 요청과 사람이 확인할 것만 말하고 기록한다." : "",
     s.today ? `오늘 날짜는 ${s.today}이다. 웹에서 확인한 값의 확인 날짜(record_part_source)에 이 날짜를 쓴다.` : "",
     s.instruction ? INSTRUCTION_NOTE : "",
-    s.analysisFirst ? ANALYSIS_FIRST_NOTE : ""
+    s.analysisFirst ? ANALYSIS_FIRST_NOTE : "",
+    s.coding ? codingNote() : ""
   ].filter(Boolean).join("\n\n");
 }
 

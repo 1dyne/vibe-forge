@@ -17,7 +17,7 @@ export type CodeScreen = {
   files: ScreenFile[];
   changes: ScreenChange[];
   /** 달그락(AI)이 마지막으로 이어서 바꾼 묶음: 파일마다 바꾸기 전과 후 */
-  aiBatch: { batch: number; at: string; files: Array<{ path: string; before: string | null; after: string | null; changes: number }> } | null;
+  aiBatch: { batch: number; at: string; files: Array<{ path: string; before: string | null; after: string | null; changes: number; firstChangeId: string }> } | null;
   brief: CodeBrief;
   previewPages: string[];
   runGuide: ReturnType<typeof runGuide>;
@@ -35,7 +35,7 @@ export async function codeScreen(opened: Opened, project: LocalProject, userId: 
     exists: true,
     files: [...space.files].sort((a, b) => a.path.localeCompare(b.path)).map((f) => ({ path: f.path, content: f.content, bytes: bytesOf(f.content), lines: lineCount(f.content), by: f.by, updatedAt: f.updatedAt })),
     changes: space.changes.slice(-40).reverse().map((c) => { const s = diffStat(c.before, afterOf(space, c)); return { id: c.id, batch: c.batch, at: c.at, by: c.by, path: c.path, op: c.op, note: c.note ?? "", added: s.added, removed: s.removed }; }),
-    aiBatch: batch === null ? null : { batch, at: space.changes.filter((c) => c.batch === batch).at(-1)?.at ?? "", files: batchFiles(space, batch).map(({ path, before, after, changes }) => ({ path, before, after, changes })) },
+    aiBatch: batch === null ? null : { batch, at: space.changes.filter((c) => c.batch === batch).at(-1)?.at ?? "", files: batchFiles(space, batch).map(({ path, before, after, changes, firstChangeId }) => ({ path, before, after, changes, firstChangeId })) },
     brief: codeBrief(project),
     previewPages: previewEntries(space.files),
     runGuide: runGuide(paths, project.name),

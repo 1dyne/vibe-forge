@@ -47,3 +47,9 @@ export async function personWithCircuit(name: string, opts: { webAi?: boolean; u
 
 /** 사람이 회로를 승인한 것으로 만든다(화면의 승인 단추가 남기는 표시) */
 export const approveCircuit = (p: Person) => p.inVault(() => mutateProject(p.projectId, (project) => { project.workflow = { ...workflowFor(project), circuitApprovedAt: new Date().toISOString() }; }));
+
+/** 기준 시드의 회로 제출 입력(projectId 없이). 핀을 바꿔 다시 내는 테스트가 쓴다 */
+export async function seedCircuit(): Promise<{ blueprint: Record<string, any>; review: Record<string, any> }> {
+  const { projectId: _drop, ...args } = structuredClone((await seedCalls()).find((call) => call.tool === "submit_circuit")!.args) as Record<string, any>;
+  return args as { blueprint: Record<string, any>; review: Record<string, any> };
+}

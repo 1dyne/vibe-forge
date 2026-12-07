@@ -262,8 +262,10 @@ export type DiffLine = { kind: "same" | "add" | "del"; text: string; oldNo: numb
 
 /** 두 글의 줄 단위 차이. 아주 긴 파일은 앞뒤 같은 부분을 떼고 가운데만 비교한다 */
 export function diffLines(before: string | null, after: string | null): DiffLine[] {
-  const a = before === null ? [] : before.split("\n");
-  const b = after === null ? [] : after.split("\n");
+  // 끝의 줄바꿈은 줄로 세지 않는다("a\n"은 한 줄)
+  const rows = (text: string | null) => { if (text === null || text === "") return []; const lines = text.split("\n"); if (lines[lines.length - 1] === "") lines.pop(); return lines; };
+  const a = rows(before);
+  const b = rows(after);
   let head = 0;
   while (head < a.length && head < b.length && a[head] === b[head]) head++;
   let tail = 0;

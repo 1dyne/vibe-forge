@@ -115,7 +115,8 @@ export async function startServerTurn(input: {
   const credit = input.user.credit?.startGrantedAt ? await balanceOf(input.user.id) : await ensureStartCredit(input.user.id);
   if (credit.balanceUsd < MIN_BALANCE_USD()) return { status: 402, code: "credit_exhausted", error: CREDIT_EXHAUSTED, balanceUsd: credit.balanceUsd };
   // 코딩 턴(코드 작업 공간을 쓰는 턴)은 상한 자리가 따로 있다. lib/code-space/coding-turn.ts
-  const coding = !situation.instruction && isCodingTurn(input.project, input.channel);
+  const coding = !situation.instruction && !situation.analysisFirst && isCodingTurn(input.project, input.channel);
+  if (coding) situation.coding = true;
   const limits = coding ? codingLimits(turnLimits(false)) : turnLimits(situation.instruction);
   // 웹 몫: 이 턴에서 검색·링크 읽기가 낼 수 있는 가장 큰 값을 턴 상한에 더해 잡아 둔다.
   // 고리는 모델을 부르기 전마다 "아직 안 쓴 웹 몫"을 어림에 넣으므로, 웹을 안 쓰는 턴이 쓸 수 있는 금액은 전과 같다.
