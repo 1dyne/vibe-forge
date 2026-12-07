@@ -203,6 +203,7 @@
 .power-mode{margin:8px 0}.power-mode .row{display:flex;justify-content:space-between;font-size:13px}
 .power-mode .bar{height:8px;background:#ebe7de;border-radius:99px;overflow:hidden;margin:3px 0}.power-mode .bar i{display:block;height:100%;background:#E2582E}
 .power-mode small{color:#5b6461;font-size:11.5px}
+.power-rails h4{margin:12px 0 4px;font-size:13px}.power-rails ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}.power-rails li{font-size:13px;line-height:1.6;overflow-wrap:anywhere}
 .upload-guide{border:1px solid #dfe5e3;border-radius:12px;padding:8px 12px;margin:8px 0;background:#fbfaf6;font-size:13px}
 .upload-guide summary{cursor:pointer;font-weight:700}.upload-guide code{font-size:12px;word-break:break-all}
 .test-case{border:1px solid #dfe5e3;border-radius:12px;padding:10px 12px;margin:10px 0;background:#fff;font-size:13px}
@@ -554,5 +555,9 @@ tr.is-new{animation-name:new-flash-row}
 .upload-fit{border-radius:8px;padding:8px 10px;font-size:12px;background:#f2f7f4;border:1px solid #cfe1d8}
 .upload-fit.short,.upload-fit.tight{background:#fdf8e8;border-color:#ead9a6}.upload-fit.no_parts,.upload-fit.unmeasured{background:#f3f4f3;border-color:var(--line)}
 .upload-findings{list-style:none;padding:0!important;margin:6px 0;display:grid;gap:6px}.upload-findings li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:start}
+.housing-make{display:grid;gap:6px;min-width:0;margin-top:8px;font-size:12px}.housing-make p{margin:0;overflow-wrap:anywhere}.housing-make ul{margin:4px 0;padding-left:18px}.housing-make li{overflow-wrap:anywhere}.housing-ask{border:1px solid #ead9a6;background:#fdf8e8;border-radius:8px;padding:8px 10px;min-width:0}.housing-pieces{list-style:none;padding:0!important;display:grid;gap:6px}.housing-pieces li{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;min-width:0}.housing-finding{flex-basis:100%;min-width:0;overflow-wrap:anywhere}.housing-pieces details{flex-basis:100%}
+.upload-inside{display:grid;gap:6px;min-width:0;border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:12px;background:#fbfaf6}.upload-inside p{margin:0;overflow-wrap:anywhere}.upload-inside details ul{margin:6px 0;padding-left:18px}.upload-inside li{overflow-wrap:anywhere}.upload-inside>button{justify-self:start;font-size:12px;padding:5px 10px}
 .upload-link{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px}.upload-actions{display:flex;flex-wrap:wrap;gap:6px}.upload-actions button,.upload-actions a{font-size:12px;padding:5px 10px}
 @media(max-width:540px){.ref-uses{grid-template-columns:1fr}.ref-table{font-size:11px}.ref-table th,.ref-table td{padding:5px 4px}}
+
+.wearable-notice{font-size:13px;line-height:1.6;overflow-wrap:anywhere}

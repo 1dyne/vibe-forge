@@ -59,8 +59,9 @@ describe("housing plan", () => {
     expect((cut.match(/<rect/g) ?? []).length).toBe(7); // 판 6장 + 앞면 충전 단자 구멍
     const mold = moldPlanMd(good[2], form)!;
     expect(mold).toContain("몰드 상자 안쪽");
-    expect(mold).toMatch(/레진 \(약, 꽉 찬 경우\) \| \d+ ml/);
+    expect(mold).toMatch(/레진 \(약, 꽉 찬 모양\) \| \d+ ml/);
+    expect(mold).toContain("틀 파일");
     const withPlan = { ...project(), housing: finalizeHousing(plan(good), project(), []) } as LocalProject;
-    expect(housingFiles(withPlan).map((f) => f.id)).toEqual(["housing:body:stl", "housing:lid:unfold", "housing:grip:stl", "housing:grip:mold"]);
+    expect(housingFiles(withPlan).map((f) => f.id)).toEqual(["housing:body:stl", "housing:lid:unfold", "housing:lid:unfold-pdf", "housing:grip:stl", "housing:grip:mold", "housing:grip:mold-a", "housing:grip:mold-b", "housing:grip:mold-core"]);
   });
 });

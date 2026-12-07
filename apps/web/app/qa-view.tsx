@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
 import type { LocalProject } from "../lib/project-types";
-import { qaOf, qaProgress, QA_AREA_LABEL, QA_AREAS, QA_ISSUE_KIND_LABEL, rangeText, type QaArea, type QaIssue, type QaItem } from "../lib/qa";
+import { qaNeeds, qaOf, qaProgress, QA_AREA_LABEL, QA_AREAS, QA_ISSUE_KIND_LABEL, rangeText, type QaArea, type QaIssue, type QaItem } from "../lib/qa";
 import { releaseOf } from "../lib/release";
 import { agentName } from "../lib/workflow";
 import { openIssue, OPEN_QA_EVENT, qaRequest, usePersonPost } from "./person-post";
@@ -52,10 +52,17 @@ function AnswerForm({ item, busy, post, onDone }: { item: QaItem; busy: boolean;
     <p className="vf-label">기준 안이면 통과, 벗어나면 실패로 달그락이 판정해요. 값 없이 통과로 적을 수는 없어요.</p>
     <div className="qa-links"><button type="button" className="vf-link" onClick={() => setMode("skip")}>지금은 확인할 수 없어요</button><button type="button" className="vf-link" onClick={() => openIssue({ itemId: item.id })}>되긴 하는데 이상해요 · 문제 적기</button></div>
   </form>;
+  // 범위가 없는 항목도 그 항목이 요구하는 것(잰 값, 사진, 본 것 한 줄)이 있어야 통과로 적힌다. 서버도 같은 이유로 거절한다
+  const need = qaNeeds(item);
+  const proofOk = need.kind === "value" ? valueOk : note.trim() !== "";
   return <div className="vf-form">
-    {m && <><label className="vf-label" htmlFor={`qa-in-${item.id}`}>잰 값이 있으면 같이 적어 주세요 · {m.what}</label>
-      <div className="vf-row"><input id={`qa-in-${item.id}`} inputMode="decimal" value={value} placeholder="예: 0.4" onChange={(e) => setValue(e.target.value)} /><span className="vf-unit">{m.unit}</span></div></>}
-    <div className="vf-row"><button type="button" className="vf-primary" disabled={busy || (value.trim() !== "" && !valueOk)} onClick={() => void send({ status: "pass", ...(valueOk ? { value: number } : {}) })}>예, 기대대로예요</button><button type="button" className="vf-secondary" disabled={busy} onClick={() => setMode("fail")}>아니요, 달라요</button></div>
+    {m ? <><label className="vf-label" htmlFor={`qa-in-${item.id}`}>잰 값을 넣어 주세요 · {m.what}</label>
+      <div className="vf-row"><input id={`qa-in-${item.id}`} inputMode="decimal" value={value} placeholder="예: 0.4" onChange={(e) => setValue(e.target.value)} /><span className="vf-unit">{m.unit}</span></div>
+      <input className="qa-note" value={note} maxLength={600} aria-label="같이 적을 말" placeholder="같이 적을 말이 있으면 (없어도 돼요)" onChange={(e) => setNote(e.target.value)} /></>
+      : <><label className="vf-label" htmlFor={`qa-seen-${item.id}`}>{need.kind === "photo" ? "사진을 찍어 두고, 사진에 무엇이 보이는지와 어디에 뒀는지 적어 주세요." : "무엇을 보았는지 한 줄로 적어 주세요."}</label>
+      <input id={`qa-seen-${item.id}`} className="qa-note" value={note} maxLength={600} placeholder={need.kind === "photo" ? "예: 납땜한 곳 사진, 휴대폰 사진첩에 있어요" : "예: 세 번 모두 불이 켜졌어요"} onChange={(e) => setNote(e.target.value)} /></>}
+    <div className="vf-row"><button type="button" className="vf-primary" disabled={busy || !proofOk} onClick={() => void send({ status: "pass", ...(valueOk ? { value: number } : {}), note: note.trim() || null })}>예, 기대대로예요</button><button type="button" className="vf-secondary" disabled={busy} onClick={() => setMode("fail")}>아니요, 달라요</button></div>
+    <p className="vf-label">{need.kind === "value" ? "잰 값 없이 통과로 적을 수는 없어요." : "본 것을 적어야 통과로 적을 수 있어요."}</p>
     <div className="qa-links"><button type="button" className="vf-link" onClick={() => setMode("skip")}>지금은 확인할 수 없어요</button><button type="button" className="vf-link" onClick={() => openIssue({ itemId: item.id })}>되긴 하는데 이상해요 · 문제 적기</button></div>
   </div>;
 }

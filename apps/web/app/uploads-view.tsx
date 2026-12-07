@@ -4,6 +4,7 @@ import type { LocalProject } from "../lib/project-types";
 import { footprint } from "../lib/form-check";
 import { FAB_LABEL } from "../lib/housing";
 import { uploadFit } from "../lib/uploads/fit";
+import { HOLLOW_LABEL, hollowGuide } from "../lib/uploads/hollow";
 import { uploadDownloadUrl } from "../lib/uploads/link";
 import { FORMAT_LABEL, FORMAT_SUPPORT, REFUSED_FORMATS, sizeText, type ShapeUpload } from "../lib/uploads/types";
 import Upload3D, { type OverlayBox } from "./upload-3d";
@@ -82,6 +83,7 @@ function UploadCard({ project, upload: u, busy, onPatch, onDelete, talk }: { pro
       {m.volumeMm3 == null && <p className="muted">닫힌 면이 아니면 부피를 믿을 수 없어서 적지 않았어요.</p>}
     </> : <p className="notice">{u.note ?? "이 파일은 치수를 재지 못했어요."}</p>}
     <div className={`upload-fit ${fit.verdict}`}><b>안에 들어가나요</b><p>{fit.message}</p><p className="muted">{fit.basis}</p></div>
+    <InsideGuide project={project} upload={u} busy={busy} onPatch={onPatch} />
     {problems.length > 0 && <ul className="upload-findings">{problems.map((f, i) => <li key={i}><span className={`pill ${SEVERITY[f.severity][0]}`}>{SEVERITY[f.severity][1]}</span> {f.message}{f.fix && <><br /><small className="muted">고치는 방법: {f.fix}</small></>}</li>)}</ul>}
     {m && problems.length === 0 && <p className="muted">메시 검사에서 문제는 나오지 않았어요. 뽑아서 확인한 것은 아니에요.</p>}
     {u.skipped.length > 0 && <details><summary>하지 못한 검사 {u.skipped.length}개</summary><ul>{u.skipped.map((s, i) => <li key={i}>{s}</li>)}</ul></details>}
@@ -98,4 +100,34 @@ function UploadCard({ project, upload: u, busy, onPatch, onDelete, talk }: { pro
       <button type="button" className="ref-remove" disabled={busy} onClick={onDelete}>지우기</button>
     </div>
   </article>;
+}
+
+/** 올린 껍데기의 속: 이미 비었는지, 어디가 얼마나 모자란지, 슬라이서에서 비우는 방법, 달그락이 만들어 주는 것 */
+function InsideGuide({ project, upload: u, busy, onPatch }: { project: LocalProject; upload: ShapeUpload; busy: boolean; onPatch: (u: ShapeUpload, body: Record<string, unknown>, label: string) => void }) {
+  const [error, setError] = useState("");
+  if (!u.measure) return null;
+  const g = hollowGuide(project, u);
+  if (!g.hollow) return <div className="upload-inside"><b>속이 비어 있나요</b><p className="muted">{g.unknown.join(" ")}</p><button type="button" disabled={busy} onClick={() => onPatch(u, { analyzeInside: true }, "속을 재고 있어요")}>속 분석하기</button></div>;
+  const tone = g.hollow.kind === "unknown" ? "unknown" : g.hollow.kind === "solid" ? "" : "pass";
+  // 받침대는 서버가 그때 만든다. 값이 모자라 못 만들면 이유를 여기에 보여 준다
+  async function tray() {
+    setError("");
+    const res = await fetch(`${uploadDownloadUrl(project.id, u.id)}?kit=tray`);
+    if (!res.ok) { setError((await res.json().catch(() => ({}))).error ?? "받침대를 만들지 못했어요."); return; }
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a"); a.href = url; a.download = `${u.name.replace(/\.[^.]+$/, "")}-부품받침대.stl`; a.click();
+    URL.revokeObjectURL(url);
+  }
+  return <div className="upload-inside">
+    <b>속이 비어 있나요</b> <span className={`pill ${tone}`}>{HOLLOW_LABEL[g.hollow.kind]}</span>
+    <p>{g.hollow.why}</p>
+    <p className="muted">달그락은 올린 파일의 속을 직접 비우지 않아요. 아무 모양이나 믿을 수 있게 비우지 못해서, 파일을 재서 알려 드리고 슬라이서에서 하는 방법을 안내해요.</p>
+    {g.shortage && <div className={`upload-fit ${g.shortage.verdict === "short" ? "short" : ""}`}><b>안쪽 공간</b><p>{g.shortage.text}</p><p className="muted">{g.inner?.basis}</p></div>}
+    <details open={g.hollow.kind === "solid"}><summary>슬라이서에서 속 비우고 가르기</summary><ul>{g.slicer.map((s, i) => <li key={i}>{s}</li>)}</ul></details>
+    {g.split && <p><b>가르는 자리 제안</b> {g.split.text}</p>}
+    <p><b>달그락이 만들어 주는 것</b> {g.kit.text}</p>
+    {g.kit.tray && <div className="upload-actions"><button type="button" disabled={busy} onClick={tray}>부품 받침대 STL 받기 ↓</button></div>}
+    {error && <p className="notice" role="alert">{error}</p>}
+    {g.unknown.length > 0 && <p className="muted">확인하지 못함: {g.unknown.join(" ")}</p>}
+  </div>;
 }

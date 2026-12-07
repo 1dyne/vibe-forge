@@ -5,6 +5,10 @@ import { kit, projectIdSchema, ToolError, type ToolDefinition } from "../tool-ki
 import { workflowFor } from "../workflow";
 import { ACCESS_LABEL, PATH_LABEL, judgeFit, rankOptions, requiredInner, requiredOpenings } from "../housing-fit";
 import type { HousingChoice, HousingOption, HousingPath, ReadyMadeCandidate } from "../project-types";
+import { fabricationBlockers, fabricationNext } from "../housing-fit";
+import { FAB_LABEL, housingFiles } from "../housing";
+import { housingMakeSummary } from "../housing-solid";
+import { unfoldNet, pdfPages, UNFOLD_STYLE_LABEL } from "../housing-unfold";
 
 // 하우징 정하기: 세 갈래 비교(set_housing_options)와 기성품 후보(record_ready_made).
 // 직접 만드는 것만이 하우징이 아니다. 다이소 같은 매장의 통·필통·파우치에 넣는 길을 늘 함께 견준다.
@@ -117,6 +121,45 @@ export const tools: ToolDefinition[] = [{
     const tail = fit.verdict === "fits" ? `${holes.length ? ` 뚫을 구멍은 ${holes.length}개예요(housingStatus.openings).` : ""}${saved.basis === "listing" ? " 판매 페이지 값 기준이에요. 받은 뒤 안쪽을 자로 다시 재 달라고 하세요." : ""} 이 물건으로 정하면 set_housing_plan의 부위 method를 off_the_shelf로 저장하세요.` : fit.verdict === "unmeasured" ? " 작업목록에 '재 주세요'를 남겼어요. 사용자가 잰 값을 알려 주면 같은 id로 다시 기록하세요." : "";
     return kit.stored(updated, context, `기성품 후보를 기록했어요: ${saved.kind}${saved.where ? ` (${saved.where})` : ""}. 판정: ${fit.message}${tail}`);
   }
+}, {
+  name: "get_housing_files", title: "하우징 제작 파일과 만들어 본 결과 읽기 (틀 · 전개도 · 속 빈 껍데기)",
+  description: "set_housing_plan으로 저장한 부위에서 달그락이 실제로 만들어 내는 파일의 목록과, 서버가 만들어 본 결과를 읽는다. 주형(soft_cast·resin_cast)은 틀 왼쪽·오른쪽·밑판(속심) STL 조각마다 크기·부피·메시 검사 결과와 부을 양(속 빈 모양으로 잰 ml), 전개도(pp_sheet·plastic_form)는 펼친 모양·뚜껑·A4 장 수·구멍, 프린트 부위의 속 빈 두 쪽 껍데기는 가른 자리와 맞춤 턱 여부가 온다. 사람이 정해야 하는 값(빼기 기울기, 끼움 여유, 둥근 모서리 반지름 등)은 questions에 그대로 온다. 그 값을 네가 지어내 채우지 말고 사용자에게 묻는다. 파일 내용은 오지 않는다. 사람이 작업대의 하우징 화면에서 내려받는다. 달그락이 실제로 뽑거나 부어 본 것이 아니다.",
+  inputSchema: { type: "object", additionalProperties: false, required: ["projectId"], properties: { projectId: projectIdSchema } },
+  annotations: { readOnlyHint: true },
+  run: async (input, context) => {
+    const { projectId } = z.object({ projectId: z.string().uuid() }).strict().parse(input);
+    const project = await kit.ownedProject(projectId, context);
+    if (!project.housing || !project.productForm) throw new ToolError("하우징 계획이 아직 없어요. set_product_form으로 형태를, set_housing_plan으로 부위를 먼저 정해 주세요.");
+    const blockers = fabricationBlockers(project);
+    if (blockers.length) return { text: `제작 파일은 아직 받을 수 없어요. ${blockers.join(" ")} ${fabricationNext(project)}`, data: { blocked: blockers, files: [], regions: [] } };
+    const form = project.productForm;
+    const files = housingFiles(project).map((f) => ({ id: f.id, filename: f.filename, kind: f.kind, regionId: f.regionId, ...(f.label ? { label: f.label } : {}) }));
+    const made = await housingMakeSummary(project);
+    const unfolds = project.housing.regions.filter((r) => r.method === "pp_sheet" || r.method === "plastic_form").map((r) => {
+      const result = unfoldNet(r, form);
+      return result.net
+        ? { regionId: r.id, name: r.name, thick: result.net.thick, style: result.net.style, lid: result.net.lid, sizeMm: [result.net.w, result.net.h], pdfPages: pdfPages(result.net), holes: result.net.holes.map((h) => `${h.name} (${h.piece})`), notes: result.net.notesKo, ask: null }
+        : { regionId: r.id, name: r.name, thick: r.method === "plastic_form", style: null, lid: null, sizeMm: null, pdfPages: null, holes: [], notes: [], ask: result.ask };
+    });
+    const lines: string[] = [];
+    for (const r of project.housing.regions) {
+      const mine = files.filter((f) => f.regionId === r.id);
+      const head = `- ${r.name} (${FAB_LABEL[r.method]}): ${mine.length ? mine.map((f) => f.filename).join(", ") : "달그락이 만드는 파일이 없어요"}`;
+      const extra: string[] = [];
+      const u = unfolds.find((x) => x.regionId === r.id);
+      if (u?.ask) extra.push(`  전개도를 만들지 못했어요. 사람에게 물어 정할 것: ${u.ask}`);
+      else if (u) extra.push(`  전개도: ${UNFOLD_STYLE_LABEL[u.style!]} · ${u.thick ? "두꺼운 판(접는 자리에 홈을 내요)" : "얇은 시트(칼등으로 금을 긋고 접어요)"} · 뚜껑 ${{ attached: "붙어 있음", separate: "따로", none: "없음" }[u.lid!]} · 그림 ${u.sizeMm![0].toFixed(0)} × ${u.sizeMm![1].toFixed(0)}mm · PDF는 A4 ${u.pdfPages}장${u.holes.length ? ` · 구멍: ${u.holes.join(", ")}` : " · 구멍 없음"}`);
+      const m = made.find((x) => x.regionId === r.id);
+      if (m?.blocked) extra.push(`  ${m.kind === "mold" ? "틀" : "껍데기"} 파일을 만들지 못했어요: ${m.blocked}`);
+      if (m?.cast) extra.push(`  틀: 부을 양 약 ${m.cast.ml}ml (${m.cast.hollow ? "속 빈 모양" : "꽉 찬 모양"}으로 잰 ${(m.cast.mm3 / 1000).toFixed(1)}ml에 여유 10%) · 틀을 뽑는 데 드는 부피 ${(m.cast.moldMm3 / 1000).toFixed(0)}cm³ · 틀 벽 여유 ${m.cast.marginMm}mm · 빼기 기울기 ${m.cast.draftDeg}도 · 붓는 구멍 ${m.cast.pourMm}mm · 공기 구멍 ${m.cast.ventMm}mm · 맞춤 핀 ${m.cast.pinMm == null ? "없음" : `${m.cast.pinMm}mm`}`);
+      if (m?.shell) extra.push(`  속 빈 두 쪽 껍데기: 벽 ${m.shell.wallMm}mm · ${{ x: "가로", y: "세로", z: "높이" }[m.shell.axis as "x" | "y" | "z"]} 방향 ${m.shell.atMm}mm에서 가름 · 맞춤 턱 ${m.shell.lip ? "있음" : "없음"} · 벽 부피 ${(m.shell.shellMm3 / 1000).toFixed(1)}cm³ · 빈 속 ${(m.shell.cavityMm3 / 1000).toFixed(1)}cm³${m.shell.openings ? ` · 겉 기능 구멍 ${m.shell.openings}개` : ""}${m.shell.solidShapes.length ? ` · 작아서 속을 비우지 못한 도형: ${m.shell.solidShapes.join(", ")}` : ""}`);
+      for (const p of m?.pieces ?? []) { const bad = p.findings.filter((f) => f.severity !== "info"); extra.push(`  · ${p.label}: ${p.sizeMm.join(" × ")}mm, ${(p.volumeMm3 / 1000).toFixed(1)}cm³, 메시 검사 ${bad.length ? bad.map((f) => `[${f.severity === "blocked" ? "꼭 고칠 것" : "주의"}] ${f.message}`).join(" / ") : "문제 없음"}${p.skipped.length ? ` (하지 못한 검사 ${p.skipped.length}개: ${p.skipped.join(" / ")})` : ""}`); }
+      if (m?.questions.length) extra.push(`  사람에게 물어 정할 것: ${m.questions.join(" ")}`);
+      if (m?.notes.length) extra.push(`  알아 둘 것: ${m.notes.join(" ")}`);
+      lines.push([head, ...extra].join("\n"));
+    }
+    return { text: `하우징 제작 파일이에요. 사람이 작업대의 하우징 화면에서 내려받아요.\n${lines.join("\n")}\n\n달그락이 이 파일들을 실제로 뽑거나 부어 본 것은 아니에요. '사람에게 물어 정할 것'은 네가 값을 지어내지 말고 사용자에게 물어 set_housing_plan으로 다시 저장하세요.`, data: { files, regions: made, unfolds } };
+  }
 }];
 
 export const GUIDE_SECTION = `## 하우징 흐름: 재질 먼저 → 부품만 보기 → 세 갈래 비교 → 확정 (bodyFeel · partsOnly · set_housing_options · record_ready_made)
@@ -130,4 +173,11 @@ export const GUIDE_SECTION = `## 하우징 흐름: 재질 먼저 → 부품만 �
    - 상품명·가격·치수를 지어내지 않는다. 특정 상품이 있다고 말하지 않는다. 사용자가 매장에서 잰 값이나 링크를 주면 record_ready_made로 기록한다(잰 값은 basis=measured). 서버가 "들어가요 / 모자라요 ○mm"를 판정한다. 값이 없으면 판정하지 않고 "재 주세요"가 작업목록에 남는다.
    - 기성품으로 정하면 set_housing_plan의 부위 method를 off_the_shelf로 저장한다(구매 링크나 잰 기록이 있어야 저장된다). 구멍 뚫기는 조립 가이드에 actions의 cut(가공)으로 넣고 도구(칼·송곳·드릴)를 적는다. 부품을 넣기 전에 뚫는다. 서버가 칼·드릴 안전 항목을 안전 검토에 넣는다.
 7. 다시 확인: 하우징 방식이 바뀌거나, 형태 확정 뒤에 부품(형태의 안 부품·회로 부품)이 바뀌어 맞지 않게 되면 서버가 형태나 하우징에 "다시 확인 필요"와 이유(벽 두께, 결합 방법, 크기 부족 등)를 붙인다(get_project의 housingStatus.recheck). 이유를 읽고 고쳐서 다시 저장하거나(형태는 set_product_form, 하우징은 set_housing_plan), 사용자에게 작업대에서 확인해 달라고 한다. 풀리기 전에는 목업 승인과 제작 파일이 막힌다.
+8. 만들 파일: set_housing_plan을 저장하면 달그락이 부위마다 실제 파일을 낸다. get_housing_files로 목록과 서버가 만들어 본 결과를 읽는다.
+   - 주형(soft_cast·resin_cast): 틀 왼쪽·오른쪽(가운데에서 갈라지는 두 쪽)과 밑판 STL. 붓는 구멍, 공기 구멍, 맞춤 핀이 들어 있고, 벽 두께가 있으면 안 부품 자리를 비우는 속심이 밑판에 붙는다. 부을 양은 속 빈 모양으로 잰다. 틀에도 메시 검사를 돌린다.
+   - 달그락에는 빼기 기울기 값이 없다. 사람이 정하기 전에는 말랑한 주형은 기울기 없이 만들고(묻는 자리로 남는다), 딱딱한 레진의 속심 있는 틀은 만들지 않는다. 기울기를 네가 지어내지 않는다. 사용자가 재료 설명서나 해 본 사람에게서 값을 받아 오면 부위의 mold.draftDeg에 넣는다. 틀 벽 여유는 mold.marginMm(기본 10mm)이다.
+   - 전개도(pp_sheet·plastic_form): 1:1 SVG와 A4 여러 장짜리 PDF. 부위의 unfold로 모양을 고른다: style은 box(각진 상자)·rounded_box(모서리가 둥근 상자, cornerRadiusMm이 꼭 필요하다)·wrap(둥글게 감는 통)·band(바닥·뚜껑 없는 띠), lid는 attached(붙은 뚜껑)·separate(따로 떨어진 뚜껑)·none. 정하지 않으면 도형에서 고른다(상자는 box, 원기둥은 wrap). 얇은 시트(pp_sheet)는 점선을 칼등으로 금 긋고 접고 날개에 테이프를 붙인다. 두꺼운 판(plastic_form)은 접는 자리에 판 두께만큼의 홈 띠가 그려지고, 날개 없이 맞대어 붙이며, 둥근 곳은 열풍기로 굽힌다. 두 경우의 안내를 섞지 않는다. 구멍(단추·화면·케이블)은 완성품 형태의 겉 기능(features)에서 온다.
+   - 속 빈 두 쪽 껍데기(print_fdm·print_resin·print_flex): 부위가 공·원뿔을 가리키거나 split(axis, atMm)을 정하면 속을 비우고 둘로 가른 STL 두 개를 낸다. 끼움 여유가 있으면 맞춤 턱이 붙는다. 캐릭터 몸통을 상자·원기둥·공으로 만들었다면 이 길이다.
+   - 값이 빠져 못 만든 파일은 부위의 outputs에 todo로 남고 이유가 적힌다. 사용자에게 그 값을 묻는다.
+   - 이 파일들은 실제로 뽑거나 부어 확인한 것이 아니다. "그대로 뽑으면 됩니다"라고 말하지 않고, 작은 시험 조각을 먼저 권한다.
 `;

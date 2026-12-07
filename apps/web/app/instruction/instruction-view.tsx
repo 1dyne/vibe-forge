@@ -186,8 +186,13 @@ function Sheet({ project, state, busy, setBusy, reload }: { project: LocalProjec
   // 예전 설계도처럼 그 값이 없으면 같은 계산을 여기서 한 번 한다.
   const split = plan ? (plan.cost.toBuyKRW != null ? { owned: plan.cost.owned ?? [], toBuyKRW: plan.cost.toBuyKRW } : splitPlanCost(plan, w.profile)) : null;
   const left = [...(split?.owned ?? [])];
-  const take = (name: string) => { const i = left.findIndex((o) => o.item === name); return i < 0 ? null : left.splice(i, 1)[0].certainty; };
-  const parts = (modules.length ? modules.map((m) => ({ name: (m.qty ?? 1) > 1 ? `${m.part} × ${m.qty}개` : m.part, role: m.function, price: moduleLineKRW(m), owned: take(m.part) }))
+  const takeLine = (name: string) => { const i = left.findIndex((o) => o.item === name); return i < 0 ? null : left.splice(i, 1)[0]; };
+  const take = (name: string) => takeLine(name)?.certainty ?? null;
+  // 여러 개 드는 줄을 일부만 가졌으면 '가진 것'으로 지우지 않고, 모자란 개수와 그만큼의 값을 보여 준다
+  const parts = (modules.length ? modules.map((m) => {
+    const line = takeLine(m.part); const short = line?.buyQty ? line : null;
+    return { name: (m.qty ?? 1) > 1 ? `${m.part} × ${m.qty}개` : m.part, role: short ? `${m.function} · ${short.needQty}개 중 ${short.ownedQty}개는 가지고 있어요. ${short.buyQty}개만 사요` : m.function, price: short ? (m.estPriceKRW == null ? null : m.estPriceKRW * short.buyQty!) : moduleLineKRW(m), owned: short ? null : line?.certainty ?? null };
+  })
     : (blueprint?.components ?? []).map((c) => ({ name: c.valueOrModel || c.type, role: c.type, price: null as number | null, owned: owned.some((o) => samePartName(o.name, c.valueOrModel || c.type)) ? "name" as const : null })));
   const setup = (plan?.setupItems ?? []).map((x) => ({ name: x.item, role: x.why, price: x.estPriceKRW, owned: take(x.item) }));
   const anyPrice = [...parts, ...setup].some((p) => p.price != null);

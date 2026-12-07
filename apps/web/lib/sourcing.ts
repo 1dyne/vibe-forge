@@ -1,5 +1,6 @@
 import type { LocalProject } from "./project-types";
-import { ownedHits, type OwnedHit } from "./owned-parts";
+import { ownedCounts, type OwnedHit } from "./owned-parts";
+import { hasUnits, unitsOf } from "./units";
 import { workflowFor } from "./workflow";
 
 // 언제 사야 하는가. 부품목록은 지금까지 "구매 예정 / 주문 완료 / 수령 완료"만
@@ -20,6 +21,10 @@ export type SourcingLine = {
   /** 왜 그렇게 봤는지. 화면에서는 말풍선으로만 띄운다 — 줄로 적으면 목록이 글밭이 된다. */
   reason: string;
   owned: OwnedHit | null;
+  /** 이 부품이 몇 개 필요한지(같은 장치를 여러 대 만들면 그 대수), 그중 몇 개를 가졌는지, 몇 개를 사야 하는지 */
+  need: number;
+  have: number;
+  buy: number;
 };
 
 export const SOURCING_LABEL: Record<SourcingVerdict, string> = {
@@ -36,19 +41,25 @@ export function sourcingLines(project: LocalProject): SourcingLine[] {
   const checks = project.build?.checks ?? [];
   const approved = Boolean(workflow.circuitApprovedAt);
 
-  // 가진 수량을 앞 줄부터 나눠 쓴다. LED 하나로 LED 자리 둘을 채울 수 없다.
-  const hits = ownedHits(workflow.profile, components);
+  // 같은 장치를 여러 대 만들면(센서 노드 6대) 그 장치에 속한 부품은 대수만큼 필요하다.
+  const blueprint = project.build?.blueprint;
+  const units = hasUnits(blueprint) ? unitsOf(blueprint) : [];
+  const needOf = (ref: string) => Math.max(1, units.find((u) => u.refs.includes(ref))?.count ?? 1);
+  // 가진 수량을 앞 줄부터 나눠 쓴다. LED 하나로 LED 자리 둘을 채울 수 없고, 6개 필요한데 2개 있으면 4개만 사면 된다.
+  const counts = ownedCounts(workflow.profile, components.map((c) => ({ ...c, qty: needOf(c.ref) })));
 
   return components.map((component, index) => {
-    const owned = hits[index];
+    const { hit: owned, need, have, buy } = counts[index];
     const mine = checks.filter((check) => (check.affectedRefs ?? []).includes(component.ref));
     const blocked = mine.find((check) => check.severity === "blocked" || check.verdict === "fail");
     const warned = mine.find((check) => check.severity === "warning" || check.verdict === "unknown");
-    const line = (verdict: SourcingVerdict, reason: string): SourcingLine => ({ ref: component.ref, name: component.valueOrModel, verdict, reason, owned });
+    // 일부만 가진 줄: 왜 그렇게 봤는지 앞에 "몇 개만 사면 되는지"를 붙인다
+    const short = owned?.certainty === "card" && buy > 0 ? `${need}개가 필요한데 ${owned.part.name} ${have}개를 가지고 있어요. ${buy}개만 사면 돼요. ` : need > 1 && !owned ? `${need}개가 필요해요. ` : "";
+    const line = (verdict: SourcingVerdict, reason: string): SourcingLine => ({ ref: component.ref, name: component.valueOrModel, verdict, reason: verdict === "owned" ? reason : `${short}${reason}`, owned, need, have, buy: owned?.certainty === "card" ? buy : need });
 
     // 이미 확실히 가진 것은 살 이유가 없다. 값까지 맞는지 확인이 필요한 것은
-    // 아직 '가진 것'으로 치지 않고 아래 판단을 그대로 받는다.
-    if (owned?.certainty === "card") return line("owned", `${owned.part.name} ${owned.part.qty}개를 이미 가지고 있어요.`);
+    // 아직 '가진 것'으로 치지 않고 아래 판단을 그대로 받는다. 필요한 수를 다 가졌을 때만 '안 사도 돼요'다.
+    if (owned?.certainty === "card" && buy === 0) return line("owned", `${owned.part.name} ${owned.part.qty}개를 이미 가지고 있어요.${need > 1 ? ` ${need}개가 필요해요.` : ""}`);
     // 이 부품에 꼭 고칠 것이 걸려 있으면, 고치는 과정에서 부품 자체가 바뀐다.
     if (blocked) return line("blocked", blocked.message);
     // 회로 승인 전에는 무엇이 들어갈지가 아직 정해지지 않았다.

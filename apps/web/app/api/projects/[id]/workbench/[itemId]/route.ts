@@ -3,6 +3,7 @@ import { canAccess, getViewer, withViewerVault } from "../../../../../../lib/vie
 import { getProject } from "../../../../../../lib/local-project-store";
 import { workbenchItems } from "../../../../../../lib/workbench";
 import { partStl } from "../../../../../../lib/mockup-stl";
+import { buildRegion, SolidError } from "../../../../../../lib/housing-solid";
 import { fabricationBlockers, fabricationNext } from "../../../../../../lib/housing-fit";
 
 async function handleGET(request: NextRequest, context: { params: Promise<{ id: string; itemId: string }> }) {
@@ -20,10 +21,20 @@ async function handleGET(request: NextRequest, context: { params: Promise<{ id: 
   const fallback = filename.replace(/[^A-Za-z0-9._-]/g, "_");
   let body: BodyInit = item.content;
   if (item.generate?.kind === "mockup-stl") {
-    const part = found?.preciseMockup?.parts.find((p) => p.id === item.generate!.partId);
+    const part = found?.preciseMockup?.parts.find((p) => p.id === (item.generate as { partId: string }).partId);
     if (!part) return Response.json({ error: "작업물을 찾을 수 없습니다." }, { status: 404 });
     try { body = (await partStl(part, { place: request.nextUrl.searchParams.get("place") === "model" ? "model" : "bed" })).stl as unknown as BodyInit; }
     catch { return Response.json({ error: "이 부위는 출력 파일로 만들지 못했어요. 목업의 도형을 확인해주세요." }, { status: 422 }); }
+  }
+  if (item.generate?.kind === "housing-solid" && found) {
+    // 틀·속 빈 껍데기: 도형에서 바로 깎아 만든다. 값이 모자라면 무엇을 정해야 하는지 말한다
+    const want = item.generate;
+    try {
+      const built = await buildRegion(found, want.regionId);
+      const piece = built?.pieces.find((p) => p.piece === want.piece);
+      if (!piece) return Response.json({ error: "작업물을 찾을 수 없습니다." }, { status: 404 });
+      body = piece.stl as unknown as BodyInit;
+    } catch (error) { return Response.json({ error: error instanceof SolidError ? error.message : "이 부위는 파일로 만들지 못했어요. 도형과 벽 두께를 확인해 주세요." }, { status: 422 }); }
   }
   return new Response(body, { headers: {
     "content-type": item.mimeType,

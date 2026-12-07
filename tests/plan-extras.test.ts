@@ -26,6 +26,33 @@ describe("power budget", () => {
   });
 });
 
+describe("갈래마다 전류 한도", () => {
+  const parts = [...comps, { ref: "U3", type: "regulator", valueOrModel: "AMS1117-3.3", reason: "", catalogId: "ams1117-3v3" }, { ref: "U4", type: "boost", valueOrModel: "MT3608", reason: "", catalogId: "mt3608-boost" }];
+  const p = () => base({ build: { blueprint: { components: parts, nets: [] } } } as never);
+  const budget = (rails: NonNullable<Parameters<typeof computePower>[0]["rails"]>, s1 = 20) => ({ source: { kind: "battery" as const, capacityMah: 500, voltage: 3.7 }, rails, modes: [{ name: "동작", dutyPct: 100, loads: [{ ref: "U1", currentMa: 240, basis: "datasheet" as const }, { ref: "S1", currentMa: s1, basis: "card_max" as const }, { ref: "M1", currentMa: 650, basis: "assumed" as const }] }], regulatorEfficiency: 0.85, derating: 0.8 });
+  it("레귤레이터 카드의 최대 전류와 그 갈래에 물린 부품 전류 합을 견준다", () => {
+    const ok = computePower(budget([{ name: "3.3V", voltage: 3.3, from: "레귤레이터", fromRef: "U3", refs: ["U1", "S1"] }]), p()).result;
+    expect(ok.rails).toHaveLength(1);
+    expect(ok.rails![0]).toMatchObject({ peakMa: 260, limitMa: 800, verdict: "ok" });
+    const over = computePower(budget([{ name: "3.3V", voltage: 3.3, from: "레귤레이터 U3", refs: ["U1", "S1", "M1"] }]), p()).result; // fromRef 없이 from 글의 ref로 찾는다
+    expect(over.rails![0]).toMatchObject({ peakMa: 910, limitMa: 800, verdict: "over" });
+    expect(over.railWarnings.join(" ")).toContain("한도 800mA");
+  });
+  it("카드에 값이 없으면 통과가 아니라 확인하지 못함이다", () => {
+    const r = computePower(budget([{ name: "5V", voltage: 5, from: "승압 모듈", fromRef: "U4", refs: ["M1"] }, { name: "어딘가", voltage: 9, from: "모르는 모듈", refs: ["S1"] }]), p()).result;
+    expect(r.rails!.map((x) => x.verdict)).toEqual(["unchecked", "unchecked"]);
+    expect(r.rails![0].limitMa).toBeNull();
+    expect(r.rails![0].text).toContain("확인하지 못했어요(통과가 아니에요)");
+    expect(r.rails![0].text).toContain("카드에 최대 전류 값이 없어요");
+    expect(r.rails![1].text).toContain("fromRef");
+    expect(r.railWarnings.join(" ")).toContain("확인하지 못했어요");
+    expect(checkPower(budget([{ name: "5V", voltage: 5, from: "x", fromRef: "ZZ9", refs: ["M1"] }]), p()).join()).toContain("ZZ9");
+  });
+  it("갈래가 없는 예전 계산은 그대로다", () => {
+    expect(computePower({ ...budget([]), rails: undefined }, p()).result.rails).toBeUndefined();
+  });
+});
+
 describe("safety review", () => {
   it("adds required items from the parts and housing, and keeps them", () => {
     const p = base({ housing: { environment: { indoorOutdoor: "indoor", water: "none", heatSources: [], skinContact: true, childUse: true } } as never });

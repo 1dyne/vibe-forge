@@ -166,7 +166,7 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 860 }], ["mo
     const items = p.qa?.items ?? [];
     for (const [i, item] of items.entries()) {
       const status = i === 0 ? "fail" : "pass";
-      const r = await fetch(`${base}/api/projects/${user.projectId}/qa`, { method: "POST", headers: { cookie: user.cookie, origin: base, "content-type": "application/json" }, body: JSON.stringify({ action: "result", itemId: item.id, status, ...(item.measure ? { value: item.measure.min ?? 0 } : {}), note: i === 0 ? "값이 0.1g 자리에서 흔들려요" : "" }) });
+      const r = await fetch(`${base}/api/projects/${user.projectId}/qa`, { method: "POST", headers: { cookie: user.cookie, origin: base, "content-type": "application/json" }, body: JSON.stringify({ action: "result", itemId: item.id, status, ...(item.measure ? { value: item.measure.min ?? 0 } : {}), note: i === 0 ? "값이 0.1g 자리에서 흔들려요" : "기대한 대로였어요" }) });
       if (!r.ok) log("qa result", r.status, (await r.text()).slice(0, 160));
     }
     await reopen(); await openItem("QA"); await shot("QA-답함");

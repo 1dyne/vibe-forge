@@ -8,6 +8,7 @@ import { printerFacts } from "../checkers/print";
 import type { LocalProject, ProductForm } from "../project-types";
 import { analyzeUpload, cleanName, formatOf, meshToBinaryStl, UPLOAD_LIMITS } from "./analyze";
 import { getUpload, newKey, putUpload, removeUpload } from "./store";
+import { analyzeHollow, hollowGuide } from "./hollow";
 import { FORMAT_LABEL, mm, sizeText, UploadError, type ShapeUpload, type ShapeUploadView } from "./types";
 
 // 외형 파일 올리기·지우기·부위 연결. 라우트(사람)와 도구(AI)가 같은 함수를 쓴다.
@@ -40,6 +41,7 @@ export async function addUpload(project: LocalProject, rawName: string, bytes: U
   const upload: ShapeUpload = {
     id: randomUUID(), name, format: analysis.format, bytes: bytes.length, sha256, key: newKey(), uploadedAt: new Date().toISOString(),
     measure: analysis.measure, findings: analysis.findings, skipped: analysis.skipped, ...(analysis.note ? { note: analysis.note } : {}),
+    ...(analysis.mesh && analysis.measure ? { hollow: analyzeHollow(analysis.mesh, analysis.measure.volumeMm3 != null) } : {}),
     ...(opts.originFileId ? { originFileId: opts.originFileId } : {})
   };
   await putUpload({ projectId: project.id, ownerId: project.ownerId ?? null, id: upload.id, key: upload.key, bytes });
@@ -76,6 +78,26 @@ export async function readUpload(project: LocalProject, uploadId: string): Promi
   const bytes = await getUpload(project.id, upload.id, upload.key);
   if (!bytes) throw new UploadError("파일 내용을 열지 못했어요. 다시 올려 주세요.", 410);
   return { upload, bytes };
+}
+
+/**
+ * 속 분석이 없는 파일(이 기능이 생기기 전에 올린 것)을 다시 읽어 속을 잰다. only를 주면 그 파일만.
+ * 파일 내용을 열지 못하면 그 파일은 그대로 둔다(분석 없음으로 남는다).
+ */
+export async function ensureHollow(project: LocalProject, only?: string): Promise<LocalProject> {
+  const todo = (project.uploads ?? []).filter((u) => u.measure && (only ? u.id === only : !u.hollow));
+  if (only && !(project.uploads ?? []).some((u) => u.id === only)) throw new UploadError("올린 파일을 찾을 수 없어요.", 404);
+  const found = new Map<string, ShapeUpload["hollow"]>();
+  for (const u of todo) {
+    try {
+      const bytes = await getUpload(project.id, u.id, u.key);
+      if (!bytes) continue;
+      const analysis = analyzeUpload(u.name, bytes);
+      if (analysis.mesh && analysis.measure) found.set(u.id, analyzeHollow(analysis.mesh, analysis.measure.volumeMm3 != null));
+    } catch { /* 읽지 못한 파일은 분석 없음으로 둔다 */ }
+  }
+  if (!found.size) return project;
+  return mutateProject(project.id, (p) => { for (const u of p.uploads ?? []) { const h = found.get(u.id); if (h) u.hollow = h; } });
 }
 
 /** 3D 미리보기용 이진 STL. 형식이 3MF여도 화면은 같은 것을 그린다. STEP은 그릴 수 없다 */
@@ -135,6 +157,8 @@ export function uploadsBrief(project: LocalProject) {
   return (project.uploads ?? []).map((u) => ({
     ...uploadView(project.id, u),
     regionName: project.housing?.regions.find((r) => r.id === u.regionId)?.name ?? null,
-    fit: uploadFit(project, u)
+    fit: uploadFit(project, u),
+    // 속이 비었는지, 어디가 얼마나 모자란지, 슬라이서 안내, 달그락이 만드는 것
+    inside: hollowGuide(project, u)
   }));
 }

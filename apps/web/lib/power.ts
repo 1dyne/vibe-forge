@@ -1,4 +1,4 @@
-import type { LocalProject, PowerBudget, PowerLoad } from "./project-types";
+import type { LocalProject, PowerBudget, PowerLoad, PowerRailCheck } from "./project-types";
 import { findCard } from "./parts/catalog";
 
 // 전원·배터리 수명 (명세서 2차 v0.1 §7). Claude가 보낸 result는 쓰지 않고 서버가 다시 계산한다.
@@ -17,6 +17,7 @@ export function checkPower(input: PowerInput, project: LocalProject): string[] {
     if (seen.has(ref)) problems.push(`${ref}가 전원 갈래 '${seen.get(ref)}'와 '${rail.name}' 두 곳에 들어 있어요. 한 갈래에만 넣어 주세요.`);
     seen.set(ref, rail.name);
   }
+  for (const rail of input.rails ?? []) if (rail.fromRef && refs.size && !refs.has(rail.fromRef)) problems.push(`전원 갈래 '${rail.name}'를 만드는 부품(fromRef) ${rail.fromRef}가 회로 부품에 없어요`);
   return problems;
 }
 
@@ -26,6 +27,37 @@ function sourceSideMa(load: PowerLoad, input: PowerInput, eff: number): number {
   if (!rail || !(input.source.voltage > 0)) return load.currentMa / eff;
   const direct = Math.abs(rail.voltage - input.source.voltage) < 0.05;
   return direct ? load.currentMa : (load.currentMa * rail.voltage) / input.source.voltage / eff;
+}
+
+/**
+ * 갈래마다 전류 한도: 그 갈래의 전압을 만드는 부품(레귤레이터·강압 모듈·보드)의 카드에 적힌 최대 전류와,
+ * 그 갈래에 물린 부품 전류 합(가장 많이 쓰는 모드)을 견준다. 카드에 값이 없으면 통과가 아니라 '확인하지 못함'이다.
+ */
+export function railChecks(input: PowerInput, project: LocalProject): PowerRailCheck[] {
+  const comps = project.build?.blueprint.components ?? [];
+  return (input.rails ?? []).map((rail): PowerRailCheck => {
+    const peakMa = Math.round(Math.max(0, ...input.modes.map((m) => m.loads.filter((l) => rail.refs.includes(l.ref)).reduce((a, l) => a + l.currentMa, 0))) * 100) / 100;
+    const base = { name: rail.name, voltage: rail.voltage, peakMa };
+    const direct = Math.abs(rail.voltage - input.source.voltage) < 0.05;
+    // 갈래를 만드는 부품: fromRef가 먼저, 없으면 from 글에 적힌 부품 ref
+    const maker = comps.find((c) => c.ref === rail.fromRef) ?? (rail.fromRef ? undefined : comps.find((c) => new RegExp(`(^|[^A-Za-z0-9])${c.ref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9]|$)`).test(rail.from)));
+    const card = maker ? findCard(maker.catalogId) : undefined;
+    let limitMa: number | null = null, limitFrom: string | null = null;
+    if (maker && card?.type === "power" && card.maxCurrentMa != null) { limitMa = card.maxCurrentMa; limitFrom = `${maker.ref} ${card.model} 카드의 최대 전류`; }
+    else if (maker && card?.type === "board") {
+      const v = Math.abs(rail.voltage - 3.3) < 0.2 ? card.board?.rail3v3MaxMa : Math.abs(rail.voltage - 5) < 0.3 ? card.board?.rail5vMaxMa : null;
+      if (v != null) { limitMa = v; limitFrom = `${maker.ref} ${card.model} 카드의 ${rail.voltage}V 핀 한도`; }
+    } else if (!maker && direct && input.source.maxCurrentMa != null) { limitMa = input.source.maxCurrentMa; limitFrom = "전원이 줄 수 있는 최대 전류(source.maxCurrentMa)"; }
+    if (limitMa == null) {
+      const why = maker ? (card ? `${maker.ref}(${card.model}) 카드에 최대 전류 값이 없어요. 그 모듈의 판매 페이지나 데이터시트에서 '최대 출력 전류'를 확인해 주세요.` : `${maker.ref}는 부품 카드가 없어서 최대 전류를 몰라요. 그 모듈의 판매 페이지나 데이터시트에서 '최대 출력 전류'를 확인해 주세요.`)
+        : direct ? "전원에서 바로 쓰는 갈래인데 전원이 줄 수 있는 최대 전류(source.maxCurrentMa)를 몰라요. 전지·어댑터에 적힌 값을 알려 주세요." : "이 갈래의 전압을 만드는 부품이 회로의 어느 부품인지(rails의 fromRef) 적혀 있지 않아요.";
+      return { ...base, limitMa: null, limitFrom: null, verdict: "unchecked", text: `'${rail.name}' ${rail.voltage}V 갈래: 가장 많이 쓸 때 ${peakMa}mA. 전류 한도는 확인하지 못했어요(통과가 아니에요). ${why}` };
+    }
+    const over = peakMa > limitMa;
+    return { ...base, limitMa, limitFrom, verdict: over ? "over" : "ok", text: over
+      ? `'${rail.name}' ${rail.voltage}V 갈래: 가장 많이 쓸 때 ${peakMa}mA로 한도 ${limitMa}mA(${limitFrom})를 넘어요. 더 큰 전류를 내는 모듈로 바꾸거나 부품을 다른 갈래로 옮겨 주세요.`
+      : `'${rail.name}' ${rail.voltage}V 갈래: 가장 많이 쓸 때 ${peakMa}mA, 한도 ${limitMa}mA(${limitFrom}) 안이에요.` };
+  });
 }
 
 export function computePower(input: PowerInput, project: LocalProject): PowerBudget {
@@ -46,12 +78,14 @@ export function computePower(input: PowerInput, project: LocalProject): PowerBud
     const railed = new Set(input.rails.flatMap((r) => r.refs));
     const loose = [...new Set(input.modes.flatMap((m) => m.loads.map((l) => l.ref)).filter((ref) => !railed.has(ref)))];
     if (loose.length) warnings.push(`${loose.join(", ")}이(가) 어느 전원 갈래에도 없어요. 전원 전압(${input.source.voltage}V)에서 쓰는 것으로 계산했어요. 갈래를 적어 주세요.`);
-    warnings.push(`전원이 ${input.rails.length}갈래예요(${input.rails.map((r) => `${r.name} ${r.voltage}V`).join(", ")}). 평균 전류는 전지 쪽으로 환산한 값이고, 갈래마다 그 전압을 만드는 모듈이 낼 수 있는 전류는 따로 확인해야 해요.`);
+    warnings.push(`전원이 ${input.rails.length}갈래예요(${input.rails.map((r) => `${r.name} ${r.voltage}V`).join(", ")}). 평균 전류는 전지 쪽으로 환산한 값이에요. 갈래마다 전류 한도는 아래에 따로 적었어요.`);
   }
+  const rails = railChecks(input, project);
+  for (const r of rails) if (r.verdict !== "ok") warnings.push(r.text);
   if (input.source.kind === "battery" && (input.source.cells ?? 1) >= 2) warnings.push(`${input.source.cells}셀 전지 팩이에요. 보호회로가 든 팩을 쓰고, 그 팩에 맞는 전용 충전기로만 충전해요. 셀 하나용 충전 모듈로는 충전하지 않아요.`);
   if (input.source.kind === "battery" && input.source.capacityMah == null) warnings.push("전지 용량을 몰라 몇 시간 가는지 계산하지 못했어요. 전지에 적힌 mAh를 알려 주시면 계산해요.");
   for (const c of comps) { const card = findCard(c.catalogId); if (card?.isMotor) warnings.push(`${c.ref}(${card.model})는 모터라 순간 전류가 커요. 보드 핀 대신 별도 전원을 권해요.`); }
-  return { ...input, regulatorEfficiency: eff, derating: derate, result: { avgCurrentMa: avg, peakCurrentMa: peak, hours, estimated, railWarnings: [...new Set(warnings)] }, updatedAt: new Date().toISOString() };
+  return { ...input, regulatorEfficiency: eff, derating: derate, result: { avgCurrentMa: avg, peakCurrentMa: peak, hours, estimated, railWarnings: [...new Set(warnings)], ...(rails.length ? { rails } : {}) }, updatedAt: new Date().toISOString() };
 }
 
 /** 부품 카드에 있는 전류로 부하 후보를 만든다 (Claude가 참고) */
