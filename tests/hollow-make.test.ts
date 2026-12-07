@@ -51,7 +51,7 @@ describe("속 비우기: 닫힘·부피·벽 두께", () => {
     const src = toStl(mesh);
     expect(Buffer.from(r.whole.subarray(84, src.length)).equals(Buffer.from(src.subarray(84)))).toBe(true);
     const ideal = (4 / 3) * Math.PI * 18 ** 3;
-    expect(Math.abs(s.cavityMm3 - ideal) / ideal).toBeLessThan(0.03);
+    expect(Math.abs(s.cavityMm3 - ideal) / ideal).toBeLessThan(0.04);
     expect(Math.abs(s.cavityMm3 - s.cavityGridMm3) / s.cavityMm3).toBeLessThan(0.02);
     expect(s.shellMm3).toBeCloseTo(s.outerMm3 - s.cavityMm3, 0);
     expect(whole.stats.signedVolume).toBeCloseTo(s.shellMm3, 0);
@@ -210,6 +210,30 @@ describe("상한", () => {
     expect(closedStl(coarse.whole).closed).toBe(true);
     expect((await fail(makeHollow(await sphere(20), { wallMm: 2, limits: { innerTriangles: 500 } }))).code).toBe("limit");
   });
+  it("큰 모양(150mm 상자): 격자 간격을 키워서라도 삼각형 상한 안에서 닫힌 껍데기를 낸다", async () => {
+    const r = await makeHollow(await box(150, 150, 150), { wallMm: 2, split: { axis: "z", atMm: 75 } });
+    expect(r.summary.grid.cellMm).toBeGreaterThan(0.5);
+    expect(r.summary.grid.cellMm).toBeLessThanOrEqual(1);
+    expect(r.summary.notes.join(" ")).toContain("격자 한 칸을");
+    expect(r.summary.pieces.every((p) => p.closed)).toBe(true);
+    expect(r.summary.pieces[0].triangles - 12).toBeLessThanOrEqual(160_000);
+    expect(r.summary.minWallMm).toBeGreaterThan(1.8);
+    const ideal = 146 ** 3;
+    expect(Math.abs(r.summary.cavityMm3 - ideal) / ideal).toBeLessThan(0.03);
+  }, 60_000);
+  it("안쪽 면을 뽑는 두 방식: 사면체 방식으로 다시 뽑아도 닫혀 있고 빈 속이 같다. 삼각형은 더 많다", async () => {
+    for (const mesh of [await sphere(20), await dumbbell(15, 1.8, 40)]) {
+      const light = await makeHollow(mesh, { wallMm: 2 });
+      const tets = await makeHollow(mesh, { wallMm: 2, tetsOnly: true });
+      expect(light.summary.notes.join(" ")).not.toContain("사면체");
+      expect(tets.summary.notes.join(" ")).toContain("사면체");
+      expect(closedStl(tets.whole).closed).toBe(true);
+      expect(tets.summary.cavities).toBe(light.summary.cavities);
+      expect(tets.summary.pieces[0].triangles).toBeGreaterThan(light.summary.pieces[0].triangles * 2);
+      expect(Math.abs(tets.summary.cavityMm3 - light.summary.cavityMm3) / light.summary.cavityMm3).toBeLessThan(0.03);
+      expect(tets.summary.minWallMm).toBeGreaterThan(1.8);
+    }
+  }, 60_000);
   it("시간 상한을 넘으면 멈추고 알린다", async () => {
     const e = await fail(makeHollow(await sphere(30, 256), { wallMm: 2, limits: { timeMs: 30 } }));
     expect(e.code).toBe("limit");

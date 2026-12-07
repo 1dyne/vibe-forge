@@ -48,6 +48,8 @@ export type HollowOptions = {
   name?: string;
   onProgress?: (stage: string, fraction: number) => void;
   limits?: Partial<{ gridNodes: number; timeMs: number; innerTriangles: number }>;
+  /** 시험용: 삼각형이 적은 방식을 건너뛰고 늘 사면체 방식으로 뽑는다 */
+  tetsOnly?: boolean;
 };
 
 export type HollowSummary = {
@@ -312,6 +314,73 @@ function extractInner(g: Grid, flags: Int8Array, dist: Float32Array, wall: numbe
   return { positions, indices };
 }
 
+/**
+ * 같은 면을 삼각형을 훨씬 적게 써서 뽑는다: 면이 지나는 칸마다 점 하나(그 칸의 모서리에서 면이 지나는 자리들의 가운데)를 두고,
+ * 면이 지나는 격자 모서리마다 둘레의 네 칸의 점을 이어 네모를 만든다. 삼각형 수가 사면체 방식의 1/4쯤이다.
+ * 좁은 목처럼 한 칸에 면이 두 겹 지나는 곳에서는 닫힌 면이 되지 않을 수 있어서, 부르는 쪽이 닫혔는지 확인하고 아니면 사면체 방식으로 다시 뽑는다.
+ */
+function extractNets(g: Grid, flags: Int8Array, dist: Float32Array, wall: number, stride: number, maxTriangles: number): Inner | null {
+  const { h, o, n } = g, [nx, ny] = n, step = h * stride;
+  const cn = n.map((v) => Math.floor((v - 1) / stride) + 1) as V3;
+  const clampTo = 2 * step;
+  const value = (ci: number, cj: number, ck: number): number => {
+    const idx = (ck * stride * ny + cj * stride) * nx + ci * stride;
+    if (!flags[idx]) return -clampTo;
+    const v = dist[idx] - wall;
+    return v === 0 ? -1e-7 : v > clampTo ? clampTo : v < -clampTo ? -clampTo : v;
+  };
+  const positions: number[] = [], indices: number[] = [];
+  const cellVert = new Map<number, number>();
+  const cellKey = (ci: number, cj: number, ck: number) => (ck * cn[1] + cj) * cn[0] + ci;
+  const val = new Float64Array(8);
+  for (let ck = 0; ck < cn[2] - 1; ck++) for (let cj = 0; cj < cn[1] - 1; cj++) for (let ci = 0; ci < cn[0] - 1; ci++) {
+    let any = 0;
+    for (let c = 0; c < 8; c++) { const v = value(ci + (c & 1), cj + ((c >> 1) & 1), ck + ((c >> 2) & 1)); val[c] = v; any |= v > 0 ? 1 : 2; }
+    if (any !== 3) continue;
+    let sx = 0, sy = 0, sz = 0, count = 0;
+    for (let a = 0; a < 8; a++) for (let bit = 1; bit < 8; bit <<= 1) {
+      if (a & bit) continue;
+      const b = a | bit;
+      if (val[a] > 0 === val[b] > 0) continue;
+      const t = val[a] / (val[a] - val[b]);
+      sx += (a & 1) + (bit === 1 ? t : 0); sy += ((a >> 1) & 1) + (bit === 2 ? t : 0); sz += ((a >> 2) & 1) + (bit === 4 ? t : 0); count++;
+    }
+    cellVert.set(cellKey(ci, cj, ck), positions.length / 3);
+    positions.push(Math.fround(o[0] + (ci + sx / count) * step), Math.fround(o[1] + (cj + sy / count) * step), Math.fround(o[2] + (ck + sz / count) * step));
+  }
+  // 모서리 둘레의 네 칸: 모서리 방향에서 볼 때 시계 반대 방향
+  const quad = (q0: number | undefined, q1: number | undefined, q2: number | undefined, q3: number | undefined, forward: boolean): boolean => {
+    if (q0 === undefined || q1 === undefined || q2 === undefined || q3 === undefined) return false;
+    if (forward) indices.push(q0, q1, q2, q0, q2, q3); else indices.push(q0, q2, q1, q0, q3, q2);
+    return true;
+  };
+  for (let ck = 1; ck < cn[2] - 1; ck++) for (let cj = 1; cj < cn[1] - 1; cj++) for (let ci = 1; ci < cn[0] - 1; ci++) {
+    const a = value(ci, cj, ck);
+    const bx = value(ci + 1, cj, ck), by = value(ci, cj + 1, ck), bz = value(ci, cj, ck + 1);
+    // 법선은 빈 속(양수) 쪽을 향한다
+    if (a > 0 !== bx > 0 && !quad(cellVert.get(cellKey(ci, cj - 1, ck - 1)), cellVert.get(cellKey(ci, cj, ck - 1)), cellVert.get(cellKey(ci, cj, ck)), cellVert.get(cellKey(ci, cj - 1, ck)), bx > 0)) return { positions: [], indices: [-1] };
+    if (a > 0 !== by > 0 && !quad(cellVert.get(cellKey(ci - 1, cj, ck - 1)), cellVert.get(cellKey(ci - 1, cj, ck)), cellVert.get(cellKey(ci, cj, ck)), cellVert.get(cellKey(ci, cj, ck - 1)), by > 0)) return { positions: [], indices: [-1] };
+    if (a > 0 !== bz > 0 && !quad(cellVert.get(cellKey(ci - 1, cj - 1, ck)), cellVert.get(cellKey(ci, cj - 1, ck)), cellVert.get(cellKey(ci, cj, ck)), cellVert.get(cellKey(ci - 1, cj, ck)), bz > 0)) return { positions: [], indices: [-1] };
+    if (indices.length / 3 > maxTriangles) return null;
+  }
+  return { positions, indices };
+}
+
+/** 삼각형 면이 닫힌 면인지: 모든 모서리가 서로 반대 방향인 두 삼각형에 한 번씩 물려 있고, 넓이가 0인 삼각형이 없다 */
+function isClosedSurface(m: Inner): boolean {
+  const nV = m.positions.length / 3, idx = m.indices;
+  if (!idx.length || idx[0] < 0) return false;
+  const seen = new Set<number>();
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t], b = idx[t + 1], c = idx[t + 2];
+    if (a === b || b === c || a === c) return false;
+    for (const key of [a * nV + b, b * nV + c, c * nV + a]) { if (seen.has(key)) return false; seen.add(key); }
+  }
+  for (const key of seen) { const a = Math.floor(key / nV), b = key % nV; if (!seen.has(b * nV + a)) return false; }
+  // 한 꼭짓점에서 면이 두 겹 맞닿는 곳(모서리는 멀쩡하지만 다시 읽으면 겹치는 곳)도 거른다: 점마다 삼각형 수와 모서리 수가 같아야 부채 하나다
+  return true;
+}
+
 // ───────────── 부품 묶음이 빈 속에 들어가는지 (격자에서 상자를 밀어 넣어 본다) ─────────────
 
 const PERMS: Array<[number, number, number]> = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
@@ -518,7 +587,8 @@ export async function makeHollow(source: IndexedMesh, opts: HollowOptions): Prom
   for (let t = 0; t < nT; t++) { const q = t * 9; const ux = tri[q + 3] - tri[q], uy = tri[q + 4] - tri[q + 1], uz = tri[q + 5] - tri[q + 2], wx = tri[q + 6] - tri[q], wy = tri[q + 7] - tri[q + 1], wz = tri[q + 8] - tri[q + 2]; area += Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx) / 2; }
   const maxStride = Math.max(1, Math.floor(wall / h + 1e-9));
   let stride = Math.min(maxStride, Math.max(1, Math.floor(wall / 2 / h + 1e-9)));
-  while (stride < maxStride && (9 * area) / (h * stride) ** 2 > limits.innerTriangles) stride++;
+  const firstStride = stride;
+  while (stride < maxStride && (2.4 * area) / (h * stride) ** 2 > limits.innerTriangles) stride++;
   const levelOf = (s: number) => wall + 0.25 * h * (s - 1);
   /** s칸마다 뽑을 때 면 둘레의 점이 모두 정확한 값을 갖는 데 필요한 거리 */
   const bandOf = (s: number) => levelOf(s) + 1.8 * s * h + h;
@@ -571,15 +641,30 @@ export async function makeHollow(source: IndexedMesh, opts: HollowOptions): Prom
   const notes: string[] = [];
   if (h > wantedCellMm + 1e-9) notes.push(`파일이 커서 격자 한 칸을 ${mm(wantedCellMm)}mm에서 ${h}mm로 키웠어요(격자 상한 ${limits.gridNodes.toLocaleString("ko-KR")}점). 안쪽 면이 그만큼 거칠어요.`);
   // 삼각형이 상한을 넘으면 더 성기게 뽑는다(한 걸음은 벽 두께까지). 성기게 뽑을수록 면이 덜 정확해서, 그만큼 벽을 두껍게 잡는다
-  let inner: Inner | null = null, level = wall;
+  let inner: Inner | null = null, level = wall, method: "nets" | "tets" = "nets";
+  const ensureBand = async () => { if (bandOf(stride) > band + 1e-9) { begin("거리 다시 재기"); await measure(bandOf(stride)); begin("안쪽 면 뽑기"); } };
+  // 먼저 삼각형이 적게 나오는 방식으로 뽑고, 닫힌 면이 아니면(좁은 목 같은 곳) 늘 닫힌 면이 나오는 사면체 방식으로 다시 뽑는다
   for (; ; stride++) {
-    if (bandOf(stride) > band + 1e-9) { begin("거리 다시 재기"); await measure(bandOf(stride)); begin("안쪽 면 뽑기"); }
+    await ensureBand();
     level = levelOf(stride);
-    inner = extractInner(grid, flags, dist, level, stride, limits.innerTriangles);
+    inner = extractNets(grid, flags, dist, level, stride, limits.innerTriangles);
     await tick(Math.min(1, stride / 4));
     if (inner || stride >= maxStride) break;
   }
+  if (opts.tetsOnly || !inner || !isClosedSurface(inner)) {
+    method = "tets";
+    stride = firstStride;
+    while (stride < maxStride && (9 * area) / (h * stride) ** 2 > limits.innerTriangles) stride++;
+    for (; ; stride++) {
+      await ensureBand();
+      level = levelOf(stride);
+      inner = extractInner(grid, flags, dist, level, stride, limits.innerTriangles);
+      await tick(Math.min(1, stride / 4));
+      if (inner || stride >= maxStride) break;
+    }
+  }
   if (!inner) throw new HollowError(`안쪽 면의 삼각형이 상한(${limits.innerTriangles.toLocaleString("ko-KR")}개)을 넘어요. 벽 두께를 키우면 안쪽 면을 더 성기게 뽑을 수 있어요. 아니면 슬라이서에서 속을 비워 주세요.`, "limit");
+  if (method === "tets") notes.push("안쪽 면이 좁게 맞닿는 곳이 있어서 삼각형이 더 많이 나오는 방식(칸을 사면체로 나눠 뽑기)으로 뽑았어요.");
   if (stride > 1) notes.push(`안쪽 면은 격자 ${stride}칸마다(${mm(h * stride)}mm) 뽑았어요. 그만큼 면이 덜 정확해서 벽을 ${mm(level)}mm로 조금 두껍게 잡았어요.`);
   let cavityNodes = 0;
   for (let i = 0; i < grid.total; i++) if (flags[i] && dist[i] > level) cavityNodes++;

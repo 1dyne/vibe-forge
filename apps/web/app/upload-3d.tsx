@@ -6,7 +6,7 @@ import type * as T from "three";
 // 안 부품을 상자로 겹쳐 보여 준다. 부품은 바깥 상자의 가운데 바닥에 놓은 그림이라 실제 자리와 다를 수 있다.
 export type OverlayBox = { label: string; size: [number, number, number]; /** 부품 배치의 바닥 중심 (mm) */ at: [number, number, number] };
 
-/** 단면 보기: 파일 좌표의 축(x 가로, y 세로, z 높이)과 자르는 자리(0~1, 그 방향 길이의 비율). 그 자리보다 큰 쪽을 가려 속을 보여 준다 */
+/** 단면 보기: 파일 좌표의 축(x 가로, y 세로, z 높이)과 자르는 자리(0~1, 그 방향 길이의 비율). 처음 보는 방향에서 가까운 쪽을 가려 속을 보여 준다 */
 export type Section = { axis: "x" | "y" | "z"; frac: number };
 
 export default function Upload3D({ url, boxes, showParts, seeThrough, section = null }: { url: string; boxes: OverlayBox[]; showParts: boolean; seeThrough: boolean; section?: Section | null }) {
@@ -87,7 +87,8 @@ export default function Upload3D({ url, boxes, showParts, seeThrough, section = 
             const f = Math.min(1, Math.max(0, cut.frac));
             if (cut.axis === "x") { plane.normal.set(-1, 0, 0); plane.constant = box.min.x + f * size.x; }
             else if (cut.axis === "z") { plane.normal.set(0, -1, 0); plane.constant = box.min.y + f * size.y; }
-            else { plane.normal.set(0, 0, 1); plane.constant = -box.max.z + f * size.z; }
+            // 세로는 보는 사람 쪽(화면 z가 큰 쪽)을 가려야 속이 보인다
+            else { plane.normal.set(0, 0, -1); plane.constant = box.max.z - (1 - f) * size.z; }
           }
           mat.clippingPlanes = cut ? [plane] : []; mat.side = cut ? three.FrontSide : three.DoubleSide; back.visible = !!cut;
           mat.opacity = clear && !cut ? 0.28 : 1; mat.depthWrite = !clear || !!cut; mat.needsUpdate = true;
