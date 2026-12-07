@@ -7,11 +7,11 @@ import { callTool } from "../apps/web/lib/mcp-tools";
 import { createUser } from "../apps/web/lib/users";
 import { vaultFor, withVault } from "../apps/web/lib/vault";
 import { getProject } from "../apps/web/lib/local-project-store";
-import { PART_CARDS, boardCardByName, cardSummary, cardUnknowns, findCard, searchCards } from "../apps/web/lib/parts/catalog";
+import { PART_CARDS, boardCardByName, cardSummary, cardUnknowns, findCard, isDimensionOnly, searchCards, splitUnknowns } from "../apps/web/lib/parts/catalog";
 import { FIVE_PROJECT_CARDS } from "../apps/web/lib/parts/cards-five-projects";
 import { evaluateRules, resolvePin } from "../apps/web/lib/parts/rules";
 import { cardToPart, circuitRuleChecks } from "../apps/web/lib/checkers/wiring";
-import { platformFor } from "../apps/web/lib/build-pipeline";
+import { MAX_NETS, platformFor } from "../apps/web/lib/build-pipeline";
 import { provisionalReasons } from "../apps/web/lib/provisional";
 import type { BuildBlueprint, CircuitComponent, CircuitNet, LocalProject } from "../apps/web/lib/project-types";
 import { analyzeAndStart } from "./build-gate";
@@ -71,7 +71,7 @@ describe("부품 카드: 만드는 규칙", () => {
     }
   });
   it("제조사 문서가 아닌 판매 페이지에서만 읽은 값은 그렇게 적혀 있다", () => {
-    for (const id of ["lipo-2s-7v4-pack", "n20-gearmotor", "diode-1n4148"]) expect(findCard(id)!.warnings.join(" "), id).toMatch(/판매 페이지/);
+    for (const id of ["lipo-2s-7v4-pack", "n20-gearmotor", "optical-flow-pmw3901", "optical-flow-paa5100je", "power-switch-pololu-mosfet-mp", "bno085-adafruit", "bno055-adafruit", "st7789-240x240", "gc9a01-round-1in28", "pca9685-servo-driver", "max98357a-i2s-amp"]) expect(findCard(id)!.warnings.join(" "), id).toMatch(/판매 페이지/);
   });
   it("카드마다 한글 별칭이 있고, 글은 해요체이며 긴 줄표를 쓰지 않는다", () => {
     for (const card of FIVE_PROJECT_CARDS) {
@@ -273,8 +273,8 @@ describe("'부품 값 미검증' 스티커", () => {
     expect(note).not.toMatch(/400mAh/);
   });
   it("원문을 열지 못한 카드는 전처럼 카드 전체가 미검증이다", () => {
-    const note = partsNote(blueprint("Arduino UNO R3", 5, [uno, comp("LCD1", "display", "원형 LCD", "gc9a01-round-1in28")], []));
-    expect(note).toMatch(/GC9A01.*데이터시트로 확인되지 않았어요/);
+    const note = partsNote(blueprint("Arduino UNO R3", 5, [uno, comp("OF1", "sensor", "마우스 센서", "mouse-sensor-pmw3360")], []));
+    expect(note).toMatch(/PMW3360.*데이터시트로 확인되지 않았어요/);
   });
   it("카드가 없는 부품은 전처럼 '카드가 없어'로 알린다", () => {
     const note = partsNote(blueprint("Arduino UNO R3", 5, [uno, comp("X1", "sensor", "이름 모를 센서")], []));
@@ -288,7 +288,7 @@ describe("'부품 값 미검증' 스티커", () => {
   it("찾기 결과(cardSummary)에 미검증 칸이 따로 실린다", () => {
     expect(cardSummary(findCard("lipo-400mah-502535")!).unverified).toEqual([]);
     expect(cardSummary(findCard("raspberry-pi-zero-2-w")!).unverified).toEqual(expect.arrayContaining(["3V3 핀 전류 한도"]));
-    expect(cardSummary(findCard("pisugar-3")!).unverified[0]).toMatch(/카드 전체/);
+    expect(cardSummary(findCard("mouse-sensor-pmw3360")!).unverified[0]).toMatch(/카드 전체/);
     expect(cardSummary(findCard("raspberry-pi-zero-2-w")!).pins.join(" ")).toMatch(/GPIO17\[핀 11\]/);
   });
 });
@@ -301,7 +301,7 @@ const SEARCHES: Array<[string, string]> = [
   ["BNO085", "bno08x-imu"], ["bno 086", "bno08x-imu"], ["9축 IMU", "bno08x-imu"], ["ICM20948", "icm20948-qwiic"], ["ICM-20948", "icm20948-qwiic"], ["LSM6DS", "lsm6dso-qwiic"], ["6축 IMU", "lsm6dso-qwiic"],
   ["진동모터", "vibration-motor-coin-10mm"], ["코인 진동 모터", "vibration-motor-coin-10mm"], ["햅틱 드라이버", "drv2605l-haptic"], ["트랜지스터", "npn-bc337"], ["다이오드", "diode-1n4148"],
   ["먹스", "cd74hc4067-mux"], ["멀티플렉서", "cd74hc4067-mux"], ["74HC4067", "cd74hc4067-mux"],
-  ["PMW3360", "mouse-sensor-pmw3360"], ["마우스 센서", "mouse-sensor-pmw3360"], ["PAA5100JE", "optical-flow-pmw3901"], ["PMW3901", "optical-flow-pmw3901"], ["옵티컬 플로우", "optical-flow-pmw3901"], ["소형 FSR", "fsr-400"], ["필압 센서", "fsr-400"],
+  ["PMW3360", "mouse-sensor-pmw3360"], ["마우스 센서", "mouse-sensor-pmw3360"], ["PAA5100JE", "optical-flow-paa5100je"], ["근거리 광학 흐름 센서", "optical-flow-paa5100je"], ["BNO055", "bno055-adafruit"], ["bno 055", "bno055-adafruit"], ["Adafruit BNO085", "bno085-adafruit"], ["로봇 전원 스위치", "power-switch-pololu-mosfet-mp"], ["전원 스위치", "power-switch-pololu-mosfet-mp"], ["MOSFET 스위치", "power-switch-pololu-mosfet-mp"], ["PMW3901", "optical-flow-pmw3901"], ["옵티컬 플로우", "optical-flow-pmw3901"], ["소형 FSR", "fsr-400"], ["필압 센서", "fsr-400"],
   ["110mAh", "lipo-110mah-401525"], ["초소형 전지", "lipo-110mah-401525"], ["2S 리튬", "lipo-2s-7v4-pack"], ["7.4V 배터리", "lipo-2s-7v4-pack"],
   ["GC9A01", "gc9a01-round-1in28"], ["원형 LCD", "gc9a01-round-1in28"], ["ST7789", "st7789-240x240"], ["1.54인치 LCD", "st7789-240x240"], ["2인치 TFT", "st7789-2in-240x320"], ["PiSugar", "pisugar-3"], ["파이슈가", "pisugar-3"], ["UPS 보드", "pisugar-3"], ["RGB LED", "rgb-led-5mm-cc"], ["삼색 LED", "rgb-led-5mm-cc"],
   ["카메라 모듈 3", "rpi-camera-module-3"], ["Camera Module 3", "rpi-camera-module-3"], ["벅 컨버터", "buck-ap63357-5v"], ["강압 모듈", "buck-ap63357-5v"], ["LM2596", "buck-module-lm2596"],
@@ -434,7 +434,7 @@ const TRACKER: Circuit = {
 const PEN: Circuit = {
   title: "펜 부착 필기 캡처", board: "Seeed Studio XIAO nRF52840 Sense", supply: 3.7, platform: "arduino",
   components: [
-    comp("U1", "board", "Seeed Studio XIAO nRF52840 Sense", "xiao-nrf52840-sense"), comp("OF1", "sensor", "PAA5100JE 광학 흐름 센서", "optical-flow-pmw3901"),
+    comp("U1", "board", "Seeed Studio XIAO nRF52840 Sense", "xiao-nrf52840-sense"), comp("OF1", "sensor", "PAA5100JE 광학 흐름 센서", "optical-flow-paa5100je"),
     comp("FSR1", "sensor", "FSR 400", "fsr-400"), comp("R1", "passive", "10kΩ 저항", "resistor"), comp("BAT1", "power", "리튬폴리머 110mAh", "lipo-110mah-401525")
   ],
   nets: [
@@ -458,23 +458,33 @@ const KEYRING: Circuit = {
     net("LED_R", "signal", "PI1.GPIO22", "R1.1"), net("LED_R2", "signal", "R1.2", "LED1.R"), net("LED_G", "signal", "PI1.GPIO23", "R2.1"), net("LED_G2", "signal", "R2.2", "LED1.G"), net("LED_B", "signal", "PI1.GPIO24", "R3.1"), net("LED_B2", "signal", "R3.2", "LED1.B")
   ]
 };
-// 4) 카메라·로컬 LLM 로봇: 라즈베리파이 5 + 카메라 + 2셀 전지 → 5V 강압 + 모터 드라이버 + 엔코더 모터 둘 + I2S 앰프·스피커 + USB 마이크
+// 4) 카메라·로컬 LLM 로봇: 라즈베리파이 5 + 카메라 + USB 마이크 + 2셀 전지 → 전원 스위치 → 5V 강압 + 모터 드라이버 + 엔코더 모터 둘
+//    + I2S 앰프·스피커 + 서보 드라이버(PCA9685)와 카메라를 돌리는 서보.
+//    전에는 연결 줄 한도(24줄) 때문에 서보 드라이버·카메라·USB 마이크의 연결을 뺐다. 한도를 40줄로 올린 뒤 모두 넣었다.
 const ROBOT: Circuit = {
   title: "카메라·로컬 LLM 로봇", board: "Raspberry Pi 5", supply: 7.4, platform: "linux",
   components: [
     comp("PI1", "board", "Raspberry Pi 5", "raspberry-pi-5"), comp("CAM1", "sensor", "Raspberry Pi Camera Module 3", "rpi-camera-module-3", "socket"), comp("MIC1", "input", "USB 마이크", "usb-device-generic", "socket"),
-    comp("BAT1", "power", "2셀 리튬 전지 팩 7.4V", "lipo-2s-7v4-pack"), comp("REG1", "power", "5V 강압 모듈 AP63357", "buck-ap63357-5v"),
+    comp("BAT1", "power", "2셀 리튬 전지 팩 7.4V", "lipo-2s-7v4-pack"), comp("SW1", "power", "전원 스위치 (Pololu MOSFET 스위치 MP)", "power-switch-pololu-mosfet-mp"), comp("REG1", "power", "5V 강압 모듈 AP63357", "buck-ap63357-5v"),
     comp("DRV1", "actuator", "TB6612FNG 모터 드라이버", "tb6612fng-driver"), comp("M1", "actuator", "N20 엔코더 모터 (왼쪽)", "n20-gearmotor-encoder"), comp("M2", "actuator", "N20 엔코더 모터 (오른쪽)", "n20-gearmotor-encoder"),
-    comp("AMP1", "audio", "MAX98357A I2S 앰프", "max98357a-i2s-amp"), comp("SPK1", "audio", "스피커 8Ω 0.5W", "speaker-8ohm-0w5-40mm")
+    comp("AMP1", "audio", "MAX98357A I2S 앰프", "max98357a-i2s-amp"), comp("SPK1", "audio", "스피커 8Ω 0.5W", "speaker-8ohm-0w5-40mm"),
+    comp("PWM1", "actuator", "PCA9685 서보 드라이버", "pca9685-servo-driver"), comp("SV1", "actuator", "SG90 서보 (카메라 좌우)", "sg90-servo"), comp("REG2", "power", "서보용 5V 강압 모듈 AP63357", "buck-ap63357-5v")
   ],
   nets: [
-    net("BAT_7.4V", "power", "BAT1.+", "REG1.VIN", "DRV1.VM"), net("5V", "power", "REG1.5V", "PI1.5V", "AMP1.VDD"), net("3V3", "power", "PI1.3V3", "DRV1.VCC", "DRV1.STBY", "M1.ENC_VCC", "M2.ENC_VCC"),
-    net("GND", "ground", "BAT1.-", "REG1.GND", "PI1.GND", "DRV1.GND", "AMP1.GND", "M1.GND", "M2.GND"),
+    // 전지 → 전원 스위치 → 강압 모듈·모터 드라이버. 스위치를 끄면 5V와 모터 전원이 함께 끊긴다.
+    net("BAT_RAW", "power", "BAT1.+", "SW1.VIN"), net("BAT_7.4V", "power", "SW1.VOUT", "REG1.VIN", "REG2.VIN", "DRV1.VM"),
+    // 서보는 움직일 때 전류가 튀어서 라즈베리파이와 같은 5V 줄에 두지 않는다. 서보용 강압 모듈을 따로 둔다.
+    net("5V", "power", "REG1.5V", "PI1.5V", "AMP1.VDD"), net("SERVO_5V", "power", "REG2.5V", "PWM1.V+", "SV1.V+"), net("3V3", "power", "PI1.3V3", "DRV1.VCC", "DRV1.STBY", "M1.ENC_VCC", "M2.ENC_VCC", "PWM1.VCC"),
+    net("GND", "ground", "BAT1.-", "SW1.GND", "REG1.GND", "REG2.GND", "PI1.GND", "DRV1.GND", "AMP1.GND", "M1.GND", "M2.GND", "PWM1.GND", "PWM1.OE", "SV1.GND"),
     net("PWMA", "signal", "PI1.GPIO12", "DRV1.PWMA"), net("PWMB", "signal", "PI1.GPIO13", "DRV1.PWMB"), net("AIN1", "signal", "PI1.GPIO5", "DRV1.AIN1"), net("AIN2", "signal", "PI1.GPIO6", "DRV1.AIN2"), net("BIN1", "signal", "PI1.GPIO16", "DRV1.BIN1"), net("BIN2", "signal", "PI1.GPIO26", "DRV1.BIN2"),
     net("M1_A", "signal", "DRV1.AO1", "M1.M+"), net("M1_B", "signal", "DRV1.AO2", "M1.M-"), net("M2_A", "signal", "DRV1.BO1", "M2.M+"), net("M2_B", "signal", "DRV1.BO2", "M2.M-"),
     net("ENC1_A", "signal", "PI1.GPIO17", "M1.ENC_A"), net("ENC1_B", "signal", "PI1.GPIO27", "M1.ENC_B"), net("ENC2_A", "signal", "PI1.GPIO22", "M2.ENC_A"), net("ENC2_B", "signal", "PI1.GPIO23", "M2.ENC_B"),
     net("I2S_BCLK", "signal", "PI1.GPIO18", "AMP1.BCLK"), net("I2S_LRCLK", "signal", "PI1.GPIO19", "AMP1.LRCLK"), net("I2S_DIN", "signal", "PI1.GPIO21", "AMP1.DIN"),
-    net("SPK_P", "signal", "AMP1.OUT+", "SPK1.+"), net("SPK_N", "signal", "AMP1.OUT-", "SPK1.-")
+    net("SPK_P", "signal", "AMP1.OUT+", "SPK1.+"), net("SPK_N", "signal", "AMP1.OUT-", "SPK1.-"),
+    // 서보 드라이버(I2C)와 카메라를 돌리는 서보
+    net("SDA", "signal", "PI1.GPIO2", "PWM1.SDA"), net("SCL", "signal", "PI1.GPIO3", "PWM1.SCL"), net("SERVO_PAN", "signal", "PWM1.LED0", "SV1.PWM"),
+    // 커넥터로 잇는 것: 카메라 리본 케이블과 USB 마이크
+    net("CSI_CAM", "signal", "PI1.CAM0", "CAM1.CSI"), net("USB_MIC", "power", "PI1.USB", "MIC1.USB")
   ]
 };
 // 5) 저울 다음 버전: I2C 로드셀 ADC + 온도 센서(온도 보정) + 로드셀
@@ -509,9 +519,9 @@ describe("다섯 프로젝트 회로", () => {
         expect(evaluateRules(circuit.components, circuit.nets, circuit.supply).filter((f) => f.ruleId === "CARD_MISSING")).toEqual([]);
         expect(partsNote(toBlueprint(circuit))).not.toMatch(/부품 카드가 없어/);
       });
-      it("서버가 받는 크기 안이다 (부품 16개, 연결 24줄, 핀 이름 형식)", () => {
+      it("서버가 받는 크기 안이다 (부품 16개, 연결 40줄, 핀 이름 형식)", () => {
         expect(circuit.components.length).toBeLessThanOrEqual(16);
-        expect(circuit.nets.length).toBeLessThanOrEqual(24);
+        expect(circuit.nets.length).toBeLessThanOrEqual(MAX_NETS);
         for (const n of circuit.nets) for (const m of n.members) expect(m, m).toMatch(/^[A-Za-z][A-Za-z0-9_]{0,15}\.[A-Za-z0-9_+\-/.()]{1,20}$/);
       });
       it("카드의 핀 이름으로 배선되고, 기존 규칙에서 막히는 것이 없다", () => {
@@ -528,10 +538,12 @@ describe("다섯 프로젝트 회로", () => {
     });
   }
   it("스티커에는 못 읽은 칸과 원문을 열지 못한 카드만 남는다", () => {
-    // 펜: 광학 흐름 센서 카드는 원문을 열지 못했다 → 카드 전체 미검증
-    expect(partsNote(toBlueprint(PEN))).toMatch(/PMW3901 \/ PAA5100JE.*데이터시트로 확인되지 않았어요/);
-    // 키링: PiSugar 카드는 원문을 열지 못했다. 보드는 못 읽은 칸만
-    expect(partsNote(toBlueprint(KEYRING))).toMatch(/PiSugar 3.*데이터시트로 확인되지 않았어요/);
+    // 펜: 광학 흐름 센서 카드는 이제 원문(Pimoroni 제품 페이지)으로 채웠다 → 카드 전체 미검증이 아니다
+    expect(partsNote(toBlueprint(PEN))).not.toMatch(/PAA5100JE[^.]*데이터시트로 확인되지 않았어요/);
+    expect(findCard("optical-flow-paa5100je")!.verifiedAt).toBe("2026-12-07");
+    // 키링: PiSugar 카드도 공식 문서로 채웠다. 못 읽은 칸(포고 핀 번호)만 남는다
+    expect(partsNote(toBlueprint(KEYRING))).not.toMatch(/PiSugar 3[^.]*데이터시트로 확인되지 않았어요/);
+    expect(partsNote(toBlueprint(KEYRING))).toMatch(/PiSugar 3.*포고 핀이 닿는 헤더 핀 번호/);
     expect(partsNote(toBlueprint(KEYRING))).toMatch(/Raspberry Pi Zero 2 W의 3V3 핀 전류 한도/);
     // 저울: 로드셀 카드는 출처가 없어 그대로 미검증
     expect(partsNote(toBlueprint(SCALE))).toMatch(/5kg 바형 로드셀.*데이터시트로 확인되지 않았어요/);
@@ -547,5 +559,213 @@ describe("다섯 프로젝트 회로", () => {
     expect(findCard("buck-ap63357-5v")!.maxCurrentMa).toBe(3000);
     expect(findCard("raspberry-pi-5")!.warnings.join(" ")).toMatch(/600mA/);
     expect(findCard("buck-ap63357-5v")!.warnings.join(" ")).toMatch(/5V 5A를 권장/);
+  });
+});
+
+// ───────────────────────── 6. 비어 있던 카드 채우기 (2026-12-07 두 번째 작업) ─────────────────────────
+describe("비어 있던 카드를 원문으로 채웠다", () => {
+  it("값이 모두 비어 있던 카드 여섯 개가 원문 주소·확인 날짜와 함께 값이 있다", () => {
+    for (const id of ["gc9a01-round-1in28", "st7789-240x240", "optical-flow-pmw3901", "pisugar-3", "buck-module-lm2596", "diode-1n4148"]) {
+      const card = findCard(id)!;
+      expect(card.verifiedAt, id).toBe("2026-12-07");
+      expect(card.sourceUrls.length, id).toBeGreaterThan(0);
+      expect([card.voltageMin, card.voltageMax, card.maxCurrentMa, card.typicalCurrentMa].some((v) => v != null), id).toBe(true);
+      expect(card.warnings.join(" "), id).not.toMatch(/공식 문서를 열지 못해 값이 비어/);
+    }
+  });
+  it("원문에서 읽은 값: 1N4148, LM2596, PiSugar 3, 화면 둘", () => {
+    expect(findCard("diode-1n4148")).toMatchObject({ voltageMax: 75, maxCurrentMa: 300 });
+    expect(findCard("diode-1n4148")!.sourceUrls[0]).toMatch(/diodes\.com/);
+    expect(findCard("buck-module-lm2596")).toMatchObject({ voltageMin: 4.5, voltageMax: 40, maxCurrentMa: 3000 });
+    expect(findCard("buck-module-lm2596")!.sourceUrls[0]).toMatch(/ti\.com/);
+    expect(findCard("pisugar-3")).toMatchObject({ voltageMin: 5, voltageMax: 5, maxCurrentMa: 2500, i2cAddresses: ["0x57", "0x68"], dimensionsMm: [65, 30, null] });
+    expect(findCard("pisugar-3")!.sourceUrls.every((u) => /docs\.pisugar\.com/.test(u))).toBe(true);
+    expect(findCard("st7789-240x240")).toMatchObject({ voltageMin: 3.3, voltageMax: 5, dimensionsMm: [35.8, 35.8, 5.3] });
+    expect(findCard("gc9a01-round-1in28")).toMatchObject({ voltageMin: 3.3, voltageMax: 5, dimensionsMm: [42.4, 36.2, 5.4] });
+  });
+  it("칩이 다르면 카드를 나눈다: PMW3901(80mm부터)과 PAA5100JE(15~35mm)는 다른 카드다", () => {
+    const far = findCard("optical-flow-pmw3901")!, near = findCard("optical-flow-paa5100je")!;
+    expect(far.model).not.toMatch(/PAA5100/);
+    expect(far.aliases).not.toContain("PAA5100JE");
+    expect(far.warnings.join(" ")).toMatch(/80mm/);
+    expect(near.warnings.join(" ")).toMatch(/15~35mm/);
+    for (const card of [far, near]) expect(card).toMatchObject({ voltageMin: 3, voltageMax: 5, typicalCurrentMa: 6 });
+    expect(near.dimensionsMm).toEqual([24, 24.5, 5]);
+    // LM2596 카드는 MP1584·XL4015를 대신하지 않는다 (원문을 열지 못해 카드를 만들지 않았다)
+    const buck = findCard("buck-module-lm2596")!;
+    expect(buck.aliases.join(" ")).not.toMatch(/MP1584|XL4015/);
+    expect(searchCards("MP1584").map((c) => c.id)).not.toContain("buck-module-lm2596");
+    expect(buck.warnings.join(" ")).toMatch(/MP1584·XL4015.*카드를 만들지 못했어요/);
+  });
+  it("원문을 끝내 열지 못한 PMW3360은 숫자를 채우지 않고 그대로 둔다", () => {
+    const card = findCard("mouse-sensor-pmw3360")!;
+    expect(card.verifiedAt).toBeNull();
+    expect([card.voltageMin, card.voltageMax, card.typicalCurrentMa, card.maxCurrentMa, card.dimensionsMm]).toEqual([null, null, null, null, null]);
+  });
+  it("어느 회사의 어느 모듈 기준인지 카드에 적혀 있다", () => {
+    for (const [id, who] of [["gc9a01-round-1in28", /Adafruit.*6178/], ["st7789-240x240", /Adafruit.*4313/], ["optical-flow-pmw3901", /Pimoroni/], ["optical-flow-paa5100je", /Pimoroni/], ["bno055-adafruit", /Adafruit/], ["bno085-adafruit", /Adafruit.*4754/], ["power-switch-pololu-mosfet-mp", /Pololu/], ["pca9685-servo-driver", /Adafruit.*815/], ["max98357a-i2s-amp", /Adafruit.*3006/], ["tb6612fng-driver", /Pololu/]] as Array<[string, RegExp]>) {
+      const card = findCard(id)!;
+      expect(`${card.model} ${card.warnings.join(" ")}`, id).toMatch(who);
+    }
+  });
+});
+
+describe("만들지 못했던 카드", () => {
+  it("BNO055: Adafruit 모듈 기준 카드가 있고, 3~5V·주소 0x28/0x29·핀 이름이 설계 파일과 같다", () => {
+    const card = findCard("bno055-adafruit")!;
+    expect(card).toMatchObject({ verifiedAt: "2026-12-07", voltageMin: 3, voltageMax: 5, i2cAddresses: ["0x28", "0x29"], dimensionsMm: [20, 27, 4] });
+    expect(card.pins.map((p) => p.name)).toEqual(["VIN", "3Vo", "GND", "SDA", "SCL", "RST", "PS0", "PS1", "INT", "ADR"]);
+    // 칩 데이터시트를 열지 못한 전류는 비워 두고 이름을 적었다
+    expect(card.typicalCurrentMa).toBeNull();
+    expect(cardUnknowns(card)).toContain("쓰는 전류");
+    // 5V 보드(UNO)의 5V에 이어도 전압 규칙에서 막히지 않는다. 3.3V 전용인 스파크펀 BNO08x는 막힌다
+    const uno = comp("U1", "board", "Arduino UNO R3", "arduino-uno-r3");
+    const wire = (id: string, vin: string) => evaluateRules([uno, comp("IMU1", "sensor", "IMU", id)], [net("5V", "power", "U1.5V", `IMU1.${vin}`), net("GND", "ground", "U1.GND.1", "IMU1.GND")], 5);
+    expect(ids(wire("bno055-adafruit", "VIN"))).toEqual([]);
+    expect(ids(wire("bno08x-imu", "3V3")).length).toBeGreaterThan(0);
+  });
+  it("Adafruit BNO085는 스파크펀 모듈과 전압·기본 주소가 달라 카드가 따로 있다", () => {
+    const ada = findCard("bno085-adafruit")!, sf = findCard("bno08x-imu")!;
+    expect(ada).toMatchObject({ voltageMin: 3, voltageMax: 5, dimensionsMm: [25.6, 22.7, 4.6] });
+    expect(ada.i2cAddresses[0]).toBe("0x4A");
+    expect(sf.i2cAddresses[0]).toBe("0x4B");
+    expect(sf.voltageMax).toBe(3.6);
+    // 스파크펀 카드의 INT·RST 표기는 스파크펀 하드웨어 문서로 확인해 미검증 목록에서 빠졌다
+    expect(cardUnknowns(sf).join(" ")).not.toMatch(/INT·RST/);
+    expect(sf.sourceUrls.join(" ")).toMatch(/docs\.sparkfun\.com/);
+  });
+  it("큰 전류용 전원 스위치: 2셀 팩 전압(8.4V)과 모터 전류(수 A)를 다룬다", () => {
+    const card = findCard("power-switch-pololu-mosfet-mp")!;
+    expect(card).toMatchObject({ verifiedAt: "2026-12-07", voltageMin: 4.5, voltageMax: 32, maxCurrentMa: 4000 });
+    expect(card.voltageMax!).toBeGreaterThanOrEqual(8.4);
+    // 작은 전류용 슬라이드 스위치(500mA)와는 다른 카드다
+    expect(findCard("slide-switch-spdt")!.maxCurrentMa).toBe(500);
+    expect(card.maxCurrentMa!).toBeGreaterThan(findCard("n20-gearmotor-encoder")!.maxCurrentMa! * 2 + 2000);
+    expect(card.warnings.join(" ")).toMatch(/비상 정지/);
+    expect(card.sourceUrls[0]).toMatch(/pololu\.com\/product\/2814/);
+  });
+  it("2셀 리튬 보호·충전 기판은 원문을 찾지 못해 카드를 만들지 않았다 (지어낸 카드가 없다)", () => {
+    expect(PART_CARDS.filter((c) => /2셀.*(보호|충전) 기판|2S BMS|2S 충전/.test(`${c.model} ${c.aliases.join(" ")}`))).toEqual([]);
+    expect(findCard("lipo-2s-7v4-pack")!.warnings.join(" ")).toMatch(/2셀 전용/);
+  });
+});
+
+describe("이제 열 수 있는 원문으로 채운 칸", () => {
+  it("TB6612FNG: 모터 전원 최소 전압과 출력 핀 표기(Pololu 문서)", () => {
+    const card = findCard("tb6612fng-driver")!;
+    expect(card.voltageMin).toBe(2.5);
+    expect(card.warnings.join(" ")).toMatch(/4\.5~13\.5V/);
+    expect(cardUnknowns(card)).toEqual(["치수"]);
+    expect(card.sourceUrls.join(" ")).toMatch(/pololu\.com\/product\/713/);
+  });
+  it("PCA9685: Adafruit 기판의 핀 표기·V+ 6V 한도·치수", () => {
+    const card = findCard("pca9685-servo-driver")!;
+    expect(card.dimensionsMm).toEqual([62.5, 25.4, 3]);
+    expect(card.pins.find((p) => p.name === "V+")!.maxV).toBe(6);
+    expect(resolvePin(card, "VDD")?.name).toBe("VCC");
+    expect(cardUnknowns(card)).toEqual(["칩이 쓰는 전류"]);
+    // 서보 전원 핀에 2셀 전지 전압을 바로 넣으면 막힌다
+    const found = evaluateRules([comp("BAT1", "power", "2셀 팩", "lipo-2s-7v4-pack"), comp("PWM1", "actuator", "PCA9685", "pca9685-servo-driver")], [net("VBAT", "power", "BAT1.+", "PWM1.V+"), net("GND", "ground", "BAT1.-", "PWM1.GND")], 7.4);
+    expect(ids(found)).toContain("SUPPLY_OVER");
+  });
+  it("MAX98357A: Adafruit 기판의 핀 순서와 치수", () => {
+    const card = findCard("max98357a-i2s-amp")!;
+    expect(card.dimensionsMm).toEqual([19.4, 17.8, 3]);
+    expect(cardUnknowns(card)).toEqual(["소리를 낼 때의 최대 전류"]);
+    expect(card.warnings.join(" ")).toMatch(/Vin·GND·SD·GAIN·DIN·BCLK·LRC/);
+  });
+  it("HX711: 데이터시트의 전류가 전류 칸에 들어 있다", () => {
+    expect(findCard("hx711-module")!.typicalCurrentMa).toBe(1.5);
+    expect(findCard("hx711-module")!.warnings.join(" ")).toMatch(/로드셀에 흐르는 전류는 들어 있지 않아요/);
+  });
+  it("아직 원문에 없는 칸은 그대로 미검증이다 (라즈베리파이 3V3 핀 전류, XIAO 보드 높이)", () => {
+    expect(findCard("raspberry-pi-5")!.board!.rail3v3MaxMa).toBeNull();
+    expect(cardUnknowns(findCard("raspberry-pi-zero-2-w")!)).toContain("3V3 핀 전류 한도");
+    expect(cardUnknowns(findCard("xiao-esp32c3")!)).toContain("보드 높이");
+  });
+});
+
+describe("로봇 회로: 전원 스위치와 연결 줄 한도", () => {
+  it("전지와 나머지 회로 사이에 큰 전류용 전원 스위치가 있다", () => {
+    const sw = ROBOT.components.find((c) => c.catalogId === "power-switch-pololu-mosfet-mp")!;
+    expect(sw).toBeTruthy();
+    const netOf = (member: string) => ROBOT.nets.find((n) => n.members.includes(member))!;
+    // 전지 +는 스위치 입력에만 닿고, 강압 모듈과 모터 드라이버는 스위치 출력 뒤에 있다
+    expect(netOf("BAT1.+").members).toEqual(["BAT1.+", `${sw.ref}.VIN`]);
+    expect(netOf(`${sw.ref}.VOUT`).members).toEqual(expect.arrayContaining(["REG1.VIN", "DRV1.VM"]));
+  });
+  it("전에 뺐던 서보 드라이버·카메라·USB 마이크가 연결까지 들어 있고, 줄 수가 옛 한도(24)를 넘는다", () => {
+    const members = ROBOT.nets.flatMap((n) => n.members);
+    for (const m of ["PWM1.SDA", "PWM1.SCL", "PWM1.V+", "PWM1.LED0", "CAM1.CSI", "PI1.CAM0", "MIC1.USB", "PI1.USB"]) expect(members, m).toContain(m);
+    expect(ROBOT.nets.length).toBeGreaterThan(24);
+    expect(ROBOT.nets.length).toBeLessThanOrEqual(MAX_NETS);
+    // 서보는 라즈베리파이와 같은 5V 줄에 있지 않다 (움직일 때 전압이 떨어진다)
+    expect(ROBOT.nets.find((n) => n.members.includes("SV1.V+"))!.members).not.toContain("PI1.5V");
+    expect(evaluateRules(ROBOT.components, ROBOT.nets, ROBOT.supply).map((f) => f.ruleId)).not.toContain("MOTOR_ON_BOARD_POWER");
+  });
+  it("서버가 40줄까지 받고 41줄은 거절한다. AI에게 보이는 입력 설명도 같은 값이다", async () => {
+    expect(MAX_NETS).toBe(40);
+    const seed = (nets: CircuitNet[]) => ({
+      title: "카메라 로봇", board: "Raspberry Pi 5", supplyVoltage: 7.4, sensor: "카메라", actuator: "모터", camera: "Camera Module 3", platform: "linux",
+      enclosure: { widthMm: 160, depthMm: 120, heightMm: 80, wallMm: 2 }, behavior: "카메라로 보고 바퀴로 움직여요.", pinAssignments: [], loopSteps: ["보기", "움직이기"], assumptions: [], humanChecks: [],
+      components: ROBOT.components.map((c) => ({ ref: c.ref, type: c.type, valueOrModel: c.valueOrModel, reason: "로봇", connection: c.connection, ...(c.catalogId ? { catalogId: c.catalogId } : {}) })), nets
+    });
+    const review = { summary: "첫 설계예요.", hwVerdict: "unknown", hwFinding: "실물로 확인하지 않았어요.", measurement: "강압 모듈 출력을 멀티미터로 재면 4.9~5.2V가 나와야 해요.", swVerdict: "unknown", swFinding: "뼈대 코드예요.", firmwareRun: "모터를 한 바퀴 돌려 봐요." };
+    const { buildFromSubmission } = await import("../apps/web/lib/build-pipeline");
+    const built = buildFromSubmission(seed(ROBOT.nets), review);
+    expect(built.blueprint.nets).toHaveLength(ROBOT.nets.length);
+    expect(built.checks.filter((c) => c.severity === "blocked").map((c) => `${c.id}: ${c.message}`)).toEqual([]);
+    const pad = Array.from({ length: MAX_NETS + 1 - ROBOT.nets.length }, (_, i) => net(`EXTRA_${i}`, "ground", "PI1.GND", "REG1.GND"));
+    expect(() => buildFromSubmission(seed([...ROBOT.nets, ...pad]), review)).toThrow();
+    const { TOOLS } = await import("../apps/web/lib/mcp-tools");
+    expect(JSON.stringify(TOOLS.find((t: { name: string }) => t.name === "submit_circuit"))).toContain('"maxItems":40');
+  });
+});
+
+describe("치수만 빈 카드는 낮은 단계 표시로 따로 보인다", () => {
+  const uno = comp("U1", "board", "Arduino UNO R3", "arduino-uno-r3");
+  const reasons = (...comps: CircuitComponent[]) => provisionalReasons(project(blueprint("Arduino UNO R3", 5, [uno, ...comps], [])));
+  it("치수만 못 읽은 카드(TB6612FNG)는 '부품 값 미검증'이 아니라 '치수는 직접 재 주세요'로 나온다", () => {
+    const got = reasons(comp("DRV1", "actuator", "TB6612FNG", "tb6612fng-driver"));
+    expect(got.map((r) => r.key)).toEqual(["dimensions"]);
+    expect(got[0]).toMatchObject({ level: "low", label: "치수는 직접 재 주세요" });
+    expect(got[0].detail).toMatch(/TB6612FNG.*치수/);
+    expect(got[0].detail).toMatch(/실물을 자로 재서/);
+  });
+  it("전압·전류·핀이 빈 카드는 전처럼 '부품 값 미검증'이고 낮은 단계가 아니다", () => {
+    const got = reasons(comp("PWM1", "actuator", "PCA9685", "pca9685-servo-driver"));
+    expect(got.map((r) => r.key)).toEqual(["parts"]);
+    expect(got[0].level).toBeUndefined();
+    expect(got[0].detail).toMatch(/칩이 쓰는 전류/);
+  });
+  it("둘 다 빈 카드는 두 표시가 함께 나오고, 치수 칸이 사라지지 않는다", () => {
+    const got = reasons(comp("PI1", "board", "Raspberry Pi 5", "raspberry-pi-5"));
+    expect(got.map((r) => r.key)).toEqual(["parts", "dimensions"]);
+    expect(got[0].detail).toMatch(/3V3 핀 전류 한도/);
+    expect(got[0].detail).not.toMatch(/보드 높이/);
+    expect(got[1].detail).toMatch(/Raspberry Pi 5의 보드 높이/);
+  });
+  it("원문을 열지 못한 카드와 카드 없는 부품은 치수 표시로 내려가지 않는다", () => {
+    const got = reasons(comp("OF1", "sensor", "마우스 센서", "mouse-sensor-pmw3360"), comp("X1", "sensor", "이름 모를 센서"));
+    expect(got.map((r) => r.key)).toEqual(["parts"]);
+    expect(got[0].detail).toMatch(/PMW3360.*데이터시트로 확인되지 않았어요/);
+    expect(got[0].detail).toMatch(/이름 모를 센서.*부품 카드가 없어/);
+  });
+  it("가르는 기준: 치수 낱말만 있으면 치수, 전기 낱말이 섞이면 설계 칸으로 둔다", () => {
+    for (const name of ["치수", "보드 높이", "두께", "꼬리 길이", "기판 포함 치수", "전지를 붙인 전체 두께"]) expect(isDimensionOnly(name), name).toBe(true);
+    for (const name of ["동작 전압", "3V3 핀 전류 한도", "핀 배치", "로직 전압", "핀 위치(실물 사진에서 잰 값)", "모듈 핀 표기", "쓰는 전류", "커넥터 종류"]) expect(isDimensionOnly(name), name).toBe(false);
+    expect(splitUnknowns(findCard("raspberry-pi-5")!).dimensions).toEqual(["보드 높이"]);
+  });
+  it("find_part_cards 결과에 '직접 잴 치수'가 따로 실리고, 미검증 목록에서는 빠지지 않는다", () => {
+    const s = cardSummary(findCard("tb6612fng-driver")!);
+    expect(s.measureYourself).toEqual(["치수"]);
+    expect(s.unverified).toEqual(["치수"]);
+  });
+  it("내려받는 문서의 스티커도 두 단계로 나뉜다", async () => {
+    const { stickerHtml } = await import("../apps/web/lib/provisional");
+    const html = stickerHtml(reasons(comp("PI1", "board", "Raspberry Pi 5", "raspberry-pi-5")));
+    expect(html).toMatch(/바뀔 수 있어요[\s\S]*부품 값 미검증/);
+    expect(html).toMatch(/📏 치수는 직접 재 주세요/);
+    expect(stickerHtml(reasons(comp("DRV1", "actuator", "TB6612FNG", "tb6612fng-driver")))).not.toMatch(/바뀔 수 있어요/);
   });
 });
