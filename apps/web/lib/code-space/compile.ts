@@ -1,0 +1,178 @@
+import { CompileError, boardCatalogId, boardFlashFor, claimCompile, enqueueCompile, finishCompile, pushCompileStatus, readCompile, type BoardFlash, type CompileProblem, type ImageMeta } from "../firmware-flash";
+import { helperStatus } from "../helper-relay";
+import type { LocalProject } from "../project-types";
+import { compileLimits, compileRunner, probeCompiler, type RunResult } from "./compiler";
+import { firmwareMain, pinDefs, pinMismatches, PIN_FIX } from "./design-link";
+import { recordCompile } from "./service";
+import type { CodeActor, CodeSpace } from "./types";
+
+// 코드 작업 공간의 펌웨어를 컴파일해 "브라우저에서 올리기"로 넘긴다.
+//
+// 결과(바이너리)는 연결 앱 컴파일과 같은 우체통(lib/firmware-flash.ts)에 둔다. 그래서 화면은 같은 주소
+// (/api/helper/compile/<id>, /binary)로 진행과 결과를 받고, 바이너리는 메모리에 잠깐만 있다가 한 번 주면 지워진다.
+// 서버에 툴체인이 없고 그 사람의 연결 앱이 켜져 있으면, 같은 일을 연결 앱이 가져가 컴파일한다.
+//
+// 제한: 계정당 한 번에 하나(우체통의 규칙), 계정당 한 시간·하루 횟수(아래), 서버 전체 동시 실행 수(줄 세우기).
+
+export type CodeProblem = { path: string | null; line: number | null; column: number | null; message: string; plain: string; next: string; excerpt: string | null };
+export type CompileOutcome =
+  | { status: "done"; ok: boolean; jobId: string; board: string; version: string | null; problems: CodeProblem[]; logTail: string; images: ImageMeta[]; by: "server" | "helper"; isolation: string | null; remaining: { hour: number; day: number } }
+  | { status: "refused"; code: "no_board" | "no_firmware" | "not_arduino" | "pins" | "rate" | "busy" | "unavailable" | "too_large"; reason: string; details?: string[] };
+
+const stateKey = Symbol.for("dalgeurak.codeCompile");
+type State = { runs: Map<string, number[]>; active: number; waiters: Array<() => void> };
+const state: State = ((globalThis as Record<symbol, unknown>)[stateKey] as State | undefined) ?? { runs: new Map(), active: 0, waiters: [] };
+(globalThis as Record<symbol, unknown>)[stateKey] = state;
+export function resetCompileCounters() { state.runs.clear(); state.active = 0; state.waiters = []; }
+
+const HOUR = 60 * 60_000;
+function usage(userId: string, now: number) {
+  const limits = compileLimits();
+  const runs = (state.runs.get(userId) ?? []).filter((t) => now - t < 24 * HOUR);
+  state.runs.set(userId, runs);
+  const hour = runs.filter((t) => now - t < HOUR).length;
+  return { runs, hour, day: runs.length, limits };
+}
+
+/** 컴파일 횟수 제한에 걸렸으면 이유를, 아니면 null */
+export function rateReason(userId: string, now = Date.now()): string | null {
+  const { runs, hour, day, limits } = usage(userId, now);
+  if (day >= limits.perDay) { const wait = Math.ceil((runs[0] + 24 * HOUR - now) / HOUR); return `오늘 할 수 있는 컴파일 ${limits.perDay}번을 다 썼어요. 약 ${wait}시간 뒤에 다시 할 수 있어요. 서버의 컴파일 자리를 여러 사람이 나눠 쓰기 때문에 횟수를 정해 두었어요. 급하면 연결 앱이나 Arduino IDE로 내 컴퓨터에서 컴파일할 수 있어요.`; }
+  if (hour >= limits.perHour) { const oldest = runs.filter((t) => now - t < HOUR)[0]; const wait = Math.max(1, Math.ceil((oldest + HOUR - now) / 60_000)); return `한 시간에 할 수 있는 컴파일 ${limits.perHour}번을 다 썼어요. 약 ${wait}분 뒤에 다시 할 수 있어요. 서버의 컴파일 자리를 여러 사람이 나눠 쓰기 때문에 횟수를 정해 두었어요. 그동안 오류를 한 번에 모아서 고쳐 두면 좋아요.`; }
+  return null;
+}
+export function compileRemaining(userId: string, now = Date.now()) { const { hour, day, limits } = usage(userId, now); return { hour: Math.max(0, limits.perHour - hour), day: Math.max(0, limits.perDay - day) }; }
+
+async function slot<T>(onWait: () => void, work: () => Promise<T>): Promise<T> {
+  if (state.active >= compileLimits().concurrency) { onWait(); await new Promise<void>((resolve) => state.waiters.push(resolve)); }
+  state.active += 1;
+  try { return await work(); }
+  finally { state.active -= 1; state.waiters.shift()?.(); }
+}
+
+const SKETCH_EXT = /\.(ino|h|hpp|c|cc|cpp|S)$/i;
+export const MAX_FIRMWARE_BYTES = 400_000;
+
+/** 작업 공간에서 컴파일할 파일 묶음: 중심 .ino가 있는 폴더의 소스(와 그 아래 src/)를 한 스케치로 */
+export function sketchFromSpace(space: Pick<CodeSpace, "files">): { sketchName: string; dir: string; main: string; version: string | null; files: Array<{ name: string; content: string }> } | null {
+  const { main, version } = firmwareMain(space);
+  if (!main || !/\.ino$/i.test(main)) return null;
+  const dir = main.includes("/") ? main.slice(0, main.lastIndexOf("/") + 1) : "";
+  const sketchName = main.slice(dir.length).replace(/\.ino$/i, "").replace(/[^A-Za-z0-9_]/g, "_").replace(/^(?=[0-9])/, "s") || "firmware";
+  const files: Array<{ name: string; content: string }> = [];
+  for (const file of space.files) {
+    if (!file.path.startsWith(dir) || !SKETCH_EXT.test(file.path)) continue;
+    const rest = file.path.slice(dir.length);
+    if (rest.includes("/") && !rest.startsWith("src/")) continue;
+    // .ino가 여럿이면 arduino-cli가 이어 붙인다. 중심 파일 하나만 쓴다.
+    if (/\.ino$/i.test(rest) && file.path !== main) continue;
+    files.push({ name: file.path === main ? `${sketchName}.ino` : rest, content: file.content });
+  }
+  const example = files.find((f) => f.name === "secrets.example.h");
+  if (example && !files.some((f) => f.name === "secrets.h") && files.some((f) => /#\s*include\s*"secrets\.h"/.test(f.content))) files.push({ name: "secrets.h", content: example.content });
+  return { sketchName, dir, main, version, files };
+}
+
+/** 컴파일러 글에서 "파일:줄:칸: error: 글"을 모두 뽑는다 */
+export function parseErrors(log: string, sketch: { dir: string; main: string; sketchName: string }, space: Pick<CodeSpace, "files">): Array<{ path: string | null; line: number | null; column: number | null; message: string; excerpt: string | null }> {
+  const out: Array<{ path: string | null; line: number | null; column: number | null; message: string; excerpt: string | null }> = [];
+  const seen = new Set<string>();
+  for (const raw of log.split(/\r?\n/)) {
+    const m = raw.match(/(?:^|[\s/])([A-Za-z0-9_./-]+\.(?:ino|h|hpp|c|cc|cpp|S)):(\d+)(?::(\d+))?:\s*(?:fatal\s+)?error:\s*(.+)$/);
+    if (!m) continue;
+    const name = m[1].split("/").pop()!;
+    const rest = m[1].includes("src/") ? m[1].slice(m[1].lastIndexOf("src/")) : name;
+    const path = name === `${sketch.sketchName}.ino` ? sketch.main : space.files.find((f) => f.path === `${sketch.dir}${rest}`)?.path ?? space.files.find((f) => f.path.endsWith(`/${name}`) || f.path === name)?.path ?? null;
+    const line = Number(m[2]);
+    const key = `${path}:${line}:${m[4]}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const source = path ? space.files.find((f) => f.path === path)?.content.split("\n")[line - 1] : undefined;
+    out.push({ path, line, column: m[3] ? Number(m[3]) : null, message: m[4].trim().slice(0, 300), excerpt: source !== undefined ? source.trim().slice(0, 160) : null });
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+function imagesFor(run: RunResult, board: BoardFlash, sketchName: string): Array<{ name: string; offset: number; base64: string }> {
+  const by = (suffix: string) => run.files.find((f) => f.name === `${sketchName}.ino${suffix}`);
+  const b64 = (data: Uint8Array) => Buffer.from(data).toString("base64");
+  if (board.layout) {
+    const parts: Array<[ReturnType<typeof by>, number, string]> = [[by(".bootloader.bin"), board.layout.bootloader, "bootloader.bin"], [by(".partitions.bin"), board.layout.partitions, "partitions.bin"], [run.files.find((f) => f.name === "boot_app0.bin"), board.layout.bootApp0, "boot_app0.bin"], [by(".bin"), board.layout.app, "app.bin"]];
+    return parts.filter((p): p is [NonNullable<ReturnType<typeof by>>, number, string] => !!p[0]).map(([file, offset, name]) => ({ name, offset, base64: b64(file.data) }));
+  }
+  const main = by(".uf2") ?? by(".hex") ?? by(".bin") ?? run.files[0];
+  return main ? [{ name: `firmware.${main.name.split(".").pop()}`, offset: 0, base64: b64(main.data) }] : [];
+}
+
+const plainFor = (problems: CompileProblem[], index: number, message: string) => problems[index] ?? problems.find((p) => p.raw.includes(message.slice(0, 40))) ?? null;
+
+/**
+ * 컴파일한다. 끝날 때까지 기다렸다가 결과를 돌려준다(화면은 jobId로 진행을 따로 읽을 수 있다).
+ * onJob: 일이 만들어지면 바로 알려 준다(화면이 진행을 읽기 시작하게).
+ */
+export async function compileCodeSpace(input: { userId: string; project: LocalProject; space: CodeSpace; by: CodeActor; onJob?: (jobId: string) => void; now?: number }): Promise<CompileOutcome> {
+  const { project, space, userId } = input;
+  const board = boardFlashFor(boardCatalogId(project));
+  if (!board) return { status: "refused", code: "no_board", reason: "이 프로젝트의 보드를 아직 몰라요. 회로에 보드(부품 카드에 있는 보드)를 넣으면 컴파일할 수 있어요." };
+  const sketch = sketchFromSpace(space);
+  if (!sketch) {
+    const python = space.files.some((f) => /(^|\/)main\.py$/.test(f.path));
+    return python
+      ? { status: "refused", code: "not_arduino", reason: "이 펌웨어는 파이썬(MicroPython)이라 컴파일하지 않아요. 묶음을 내려받아 보드에 그대로 복사해 올려요." }
+      : { status: "refused", code: "no_firmware", reason: "컴파일할 Arduino 펌웨어(.ino)가 작업 공간에 없어요. firmware/ 폴더에 .ino 파일을 만들어 주세요." };
+  }
+  if (sketch.files.reduce((n, f) => n + Buffer.byteLength(f.content), 0) > MAX_FIRMWARE_BYTES) return { status: "refused", code: "too_large", reason: `펌웨어 소스가 모두 합쳐 ${MAX_FIRMWARE_BYTES / 1000}KB를 넘어요. 쓰지 않는 파일을 firmware/ 밖으로 옮기거나 지워 주세요.` };
+  const pins = pinMismatches(pinDefs(space), project);
+  if (pins.approved && pins.mismatches.length) return { status: "refused", code: "pins", reason: `코드의 핀 번호가 사람이 승인한 회로와 달라서 컴파일하지 않았어요. 꼭 고쳐야 해요.\n${PIN_FIX}`, details: pins.mismatches.map((m) => m.text) };
+  const compiler = await probeCompiler();
+  const helperOnline = helperStatus(userId).online;
+  if (!compiler.available && !helperOnline) return { status: "refused", code: "unavailable", reason: `${compiler.reason ?? "지금은 서버에서 컴파일할 수 없어요."} 내 컴퓨터에서 달그락 연결 앱을 켜면 그쪽에서 컴파일해요. 또는 묶음을 내려받아 Arduino IDE로 올릴 수 있어요.` };
+  if (compiler.available) {
+    const core = board.core;
+    if (compiler.isolation !== "test" && !compiler.cores.includes(core)) return { status: "refused", code: "unavailable", reason: `${board.boardName}용 보드 지원 파일(${core})이 서버에 설치돼 있지 않아요. 지금 서버에서 컴파일할 수 있는 보드 종류: ${compiler.cores.join(", ")}. 이 보드는 연결 앱이나 Arduino IDE로 컴파일해 주세요.` };
+    const limited = rateReason(userId, input.now);
+    if (limited) return { status: "refused", code: "rate", reason: limited };
+  }
+  let job;
+  try { job = enqueueCompile({ userId, projectId: project.id, version: sketch.version, request: { fqbn: board.fqbn, core: board.core, coreUrl: board.coreUrl, coreVersion: board.coreVersion ?? null, chip: board.chip, layout: board.layout, sketchName: sketch.sketchName, files: sketch.files } }); }
+  catch (error) { if (error instanceof CompileError) return { status: "refused", code: "busy", reason: error.message }; throw error; }
+  input.onJob?.(job.id);
+  let by: "server" | "helper" = "helper";
+  let isolation: string | null = null;
+  if (compiler.available) {
+    by = "server";
+    // 우리 일을 우체통에서 꺼낸다(연결 앱이 같은 일을 또 가져가지 않게).
+    await claimCompile(userId, 0);
+    state.runs.set(userId, [...(state.runs.get(userId) ?? []), input.now ?? Date.now()]);
+    const run = await slot(() => pushCompileStatus(job.id, userId, "앞선 컴파일이 끝나기를 기다리고 있어요."), () => compileRunner()({ fqbn: board.fqbn, sketchName: sketch.sketchName, files: sketch.files, onStatus: (text) => { try { pushCompileStatus(job.id, userId, text); } catch { /* 일이 이미 끝났으면 넘어간다 */ } } }))
+      .catch((error): RunResult => ({ ok: false, log: `컴파일러를 돌리지 못했어요: ${error instanceof Error ? error.message : "알 수 없는 오류"}`, files: [], isolation: "none" }));
+    isolation = run.isolation;
+    const images = run.ok ? imagesFor(run, board, sketch.sketchName) : [];
+    try { finishCompile(job.id, userId, images.length ? { ok: true, log: run.log, images } : { ok: false, log: run.ok ? `${run.log}\nerror: 결과 파일을 찾지 못했어요.` : run.log || "error: 컴파일이 실패했어요.", images: [] }); }
+    catch (error) { if (!(error instanceof CompileError)) throw error; finishCompile(job.id, userId, { ok: false, log: `${run.log}\nerror: ${error.message}`, images: [] }); }
+  } else {
+    pushCompileStatus(job.id, userId, "서버에는 컴파일 도구가 없어서 내 컴퓨터의 연결 앱에게 맡겼어요.");
+  }
+  // 결과를 기다린다(서버가 했으면 이미 끝나 있다. 연결 앱이면 끝날 때까지)
+  const deadline = Date.now() + (by === "server" ? 5_000 : 10 * 60_000);
+  let result = (await readCompile(job.id, userId, 0, 0)).result;
+  while (!result && Date.now() < deadline) result = (await readCompile(job.id, userId, Number.MAX_SAFE_INTEGER, 15_000)).result;
+  if (!result) return { status: "refused", code: "unavailable", reason: "컴파일이 끝나지 않았어요. 연결 앱 창을 확인하고 다시 해 주세요." };
+  const errors = result.ok ? [] : parseErrors(result.log, sketch, space);
+  const problems: CodeProblem[] = errors.length
+    ? errors.map((e, i) => { const plain = plainFor(result!.problems, i, e.message); return { ...e, plain: plain?.plain ?? "코드에 고칠 곳이 있어요.", next: plain?.next ?? "이 줄을 고친 뒤 다시 컴파일해 주세요." }; })
+    : result.problems.map((p) => ({ path: p.file ? space.files.find((f) => f.path.endsWith(p.file!))?.path ?? p.file : null, line: p.line, column: null, message: p.raw, plain: p.plain, next: p.next, excerpt: null }));
+  const app = result.images.find((i) => /app|firmware/.test(i.name)) ?? result.images[result.images.length - 1];
+  await recordCompile(project.id, project.ownerId ?? null, { at: result.finishedAt, ok: result.ok, board: board.boardName, version: result.version, by: input.by, problems: problems.slice(0, 5).map((p) => ({ file: p.path, line: p.line, plain: p.plain })), ...(app ? { size: app.size, sha256: app.sha256 } : {}) }).catch(() => {});
+  return { status: "done", ok: result.ok, jobId: job.id, board: board.boardName, version: result.version, problems, logTail: result.log.slice(-4000), images: result.images, by, isolation, remaining: compileRemaining(userId, input.now) };
+}
+
+/** AI와 화면에 돌려줄 글 */
+export function outcomeText(outcome: CompileOutcome): string {
+  if (outcome.status === "refused") return [outcome.reason, ...(outcome.details ?? []).map((d) => `- ${d}`)].join("\n");
+  const left = `남은 컴파일: 이번 시간 ${outcome.remaining.hour}번, 오늘 ${outcome.remaining.day}번.`;
+  if (outcome.ok) return `컴파일이 됐어요(${outcome.board}${outcome.version ? ` · v${outcome.version}` : ""}). 사람이 코드 화면의 '보드에 올리기'를 누르면 브라우저에서 보드로 올릴 수 있어요. 컴파일이 됐다는 것은 문법이 맞다는 뜻이고, 보드에서 기대대로 도는지는 사람이 올려서 확인해야 해요.\n${left}`;
+  const lines = outcome.problems.map((p) => `- ${p.path ?? "(파일 모름)"}${p.line ? `:${p.line}` : ""}${p.column ? `:${p.column}` : ""} ${p.message}${p.excerpt ? `\n    > ${p.excerpt}` : ""}`);
+  return `컴파일 오류가 ${outcome.problems.length}개 있어요(${outcome.board}). 그 줄을 code_read로 읽고 code_edit로 고친 뒤 다시 컴파일해 주세요.\n${lines.join("\n") || outcome.logTail.slice(-1500)}\n${left}`;
+}

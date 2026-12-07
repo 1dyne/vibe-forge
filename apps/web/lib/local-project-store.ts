@@ -7,6 +7,7 @@ import { emptyProfile, personPart, workflowFor } from "./workflow";
 import { forgetLegacyTokens, takeLegacyTokens } from "./users";
 import { currentVault, open, seal, vaultFor, withVault, type Vault } from "./vault";
 import { importOnce, readRows, snapshotOf, usingPostgres, writeRows, type Row } from "./row-store";
+import { deleteSpace, deleteSpacesOfOwner } from "./code-space/store";
 
 const labels: Array<[DesignSlot["key"], string]> = [
   ["power", "전원"],
@@ -396,6 +397,8 @@ export function deleteOwnerData(ownerId: string): Promise<number> {
     if (database.profiles) delete database.profiles[ownerId];
     delete database.hidden.profiles[ownerId];
     await writeDatabase(database);
+    // 코드 작업 공간의 파일 묶음도 함께 지운다(lib/code-space/store)
+    await deleteSpacesOfOwner(ownerId);
     return removed;
   });
 }
@@ -455,6 +458,7 @@ export function deleteProject(id: string, ownerId: string | null): Promise<boole
     if (!project || (ownerId === null ? Boolean(project.ownerId) : project.ownerId !== ownerId)) return false;
     database.projects = database.projects.filter((item) => item.id !== id);
     await writeDatabase(database);
+    await deleteSpace(id);
     return true;
   });
 }

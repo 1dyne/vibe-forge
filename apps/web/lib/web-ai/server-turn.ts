@@ -10,6 +10,8 @@ import { balanceOf, chargeTurn, ensureStartCredit } from "./credit";
 import { parsePhoto, photoProblemText, type RejectedPhoto } from "../photo-rules";
 import { effortForTurn, turnWeight } from "./effort";
 import { STOP_TEXT, emptyTurn, runToolLoop, turnLimits, type TurnResult } from "./loop";
+import { codingLimits } from "../code-space/coding-turn";
+import { isCodingTurn } from "../code-space/service";
 import { mockModelFor } from "./mock";
 import { instructionLiveStatus, instructionState } from "./instruction";
 import { anthropicModel, type WebAiModel } from "./model";
@@ -112,7 +114,9 @@ export async function startServerTurn(input: {
   if ("status" in chosen) return chosen;
   const credit = input.user.credit?.startGrantedAt ? await balanceOf(input.user.id) : await ensureStartCredit(input.user.id);
   if (credit.balanceUsd < MIN_BALANCE_USD()) return { status: 402, code: "credit_exhausted", error: CREDIT_EXHAUSTED, balanceUsd: credit.balanceUsd };
-  const limits = turnLimits(situation.instruction);
+  // 코딩 턴(코드 작업 공간을 쓰는 턴)은 상한 자리가 따로 있다. lib/code-space/coding-turn.ts
+  const coding = !situation.instruction && isCodingTurn(input.project, input.channel);
+  const limits = coding ? codingLimits(turnLimits(false)) : turnLimits(situation.instruction);
   // 웹 몫: 이 턴에서 검색·링크 읽기가 낼 수 있는 가장 큰 값을 턴 상한에 더해 잡아 둔다.
   // 고리는 모델을 부르기 전마다 "아직 안 쓴 웹 몫"을 어림에 넣으므로, 웹을 안 쓰는 턴이 쓸 수 있는 금액은 전과 같다.
   limits.maxUsd = Math.min(limits.maxUsd + webReserveUsd(chosen.web, chosen.price), credit.balanceUsd);
@@ -150,7 +154,7 @@ export async function startServerTurn(input: {
     let balanceUsd = credit.balanceUsd;
     try {
       if (done.usd > 0) {
-        const what = `웹 안의 AI · ${ROOM_LABEL[input.channel] ?? "대화"} · 도구 ${done.toolCalls.length}번${done.web.searches ? ` · 웹 검색 ${done.web.searches}번` : ""}${done.web.fetches ? ` · 링크 읽기 ${done.web.fetches}번` : ""}${situation.instruction ? " · 조립 설명서" : ""}${done.stopped ? " · 상한에서 멈춤" : ""}${done.error ? " · 중간에 실패" : ""}`;
+        const what = `웹 안의 AI · ${ROOM_LABEL[input.channel] ?? "대화"} · 도구 ${done.toolCalls.length}번${done.web.searches ? ` · 웹 검색 ${done.web.searches}번` : ""}${done.web.fetches ? ` · 링크 읽기 ${done.web.fetches}번` : ""}${situation.instruction ? " · 조립 설명서" : ""}${coding ? " · 코딩" : ""}${done.stopped ? " · 상한에서 멈춤" : ""}${done.error ? " · 중간에 실패" : ""}`;
         const line = await chargeTurn(input.user.id, done.usd, what, done.use);
         balanceUsd = line?.balanceUsd ?? balanceUsd;
       }

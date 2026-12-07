@@ -1,0 +1,132 @@
+import { annotateProject, getProject } from "../local-project-store";
+import type { LocalProject } from "../project-types";
+import { changedAspects, aspectLabel, designBasis, firmwareMain, pinDefs, pinMismatches, seedSpace, syncDesign, usesOf, PIN_FIX } from "./design-link";
+import { CodeError, emptySpace, totalBytes } from "./ops";
+import { loadSpace, newSpaceKey, saveSpace } from "./store";
+import type { CodeSpace, CodeSpaceMeta, CompileSummary } from "./types";
+
+// 코드 작업 공간을 여닫는 한 자리. 도구(lib/tools/code-tools.ts)와 화면 API(app/api/code)가 모두 여기를 지난다.
+// - 프로젝트마다 한 번에 하나씩만 고친다(줄 세우기).
+// - 처음 열 때 설계에서 시작 파일을 채운다.
+// - 열 때마다 설계가 바뀌었는지 보고, 바뀌었으면 서버가 만든 파일을 다시 만들고 다시 볼 목록을 남긴다.
+// - 바뀐 것이 있으면 파일 묶음을 저장하고, 프로젝트 안의 요약(codeSpace)을 고친다.
+
+const queueKey = Symbol.for("dalgeurak.codeSpaceQueues");
+const queues: Map<string, Promise<unknown>> = ((globalThis as Record<symbol, unknown>)[queueKey] as Map<string, Promise<unknown>> | undefined) ?? new Map();
+(globalThis as Record<symbol, unknown>)[queueKey] = queues;
+
+function serialized<T>(projectId: string, operation: () => Promise<T>): Promise<T> {
+  const next = (queues.get(projectId) ?? Promise.resolve()).then(operation, operation);
+  const tail = next.then(() => undefined, () => undefined);
+  queues.set(projectId, tail);
+  void tail.then(() => { if (queues.get(projectId) === tail) queues.delete(projectId); });
+  return next;
+}
+
+function metaFor(space: CodeSpace, project: LocalProject, previous: CodeSpaceMeta, now: Date): CodeSpaceMeta {
+  return { ...previous, updatedAt: now.toISOString(), files: space.files.length, bytes: totalBytes(space), pins: pinDefs(space), uses: usesOf(space, project), firmware: firmwareMain(space) };
+}
+
+export type Opened = { project: LocalProject; space: CodeSpace; meta: CodeSpaceMeta };
+export type OpenResult<T> = Opened & { result: T; created: boolean; synced: NonNullable<CodeSpaceMeta["review"]> | null };
+
+export const NO_SPACE = "이 프로젝트에는 아직 코드 작업 공간이 없어요.";
+
+/**
+ * 작업 공간을 열고 일을 한다. create가 참이면 없을 때 만든다(시작 파일을 설계에서 채운다).
+ * ownerId는 부른 쪽이 확인한 소유자다(운영자의 프로젝트는 null). 여기서 한 번 더 본다.
+ */
+export function withCodeSpace<T>(projectId: string, ownerId: string | null, opts: { create: boolean; now?: Date; touchOpened?: boolean }, work: (opened: Opened) => T | Promise<T>): Promise<OpenResult<T>> {
+  return serialized(projectId, async () => {
+    const now = opts.now ?? new Date();
+    const project = await getProject(projectId);
+    if (!project || (ownerId === null ? !!project.ownerId : project.ownerId !== ownerId)) throw new CodeError("not_found", "프로젝트를 찾을 수 없어요.");
+    let meta = project.codeSpace ?? null;
+    let space = meta ? await loadSpace(projectId, meta.key) : null;
+    let created = false;
+    if (!meta || !space) {
+      if (!opts.create) throw new CodeError("not_found", NO_SPACE);
+      space = emptySpace();
+      seedSpace(space, project, now);
+      meta = { key: meta?.key ?? newSpaceKey(), createdAt: now.toISOString(), updatedAt: now.toISOString(), files: 0, bytes: 0, basis: designBasis(project, now.toISOString()), pins: [], uses: { pins: [], contract: [] }, firmware: { main: null, version: null } };
+      created = true;
+    }
+    const seqBefore = created ? -1 : space.seq;
+    const synced = created ? null : syncDesign(space, meta, project, now);
+    if (synced) meta = { ...meta, basis: designBasis(project, now.toISOString()), review: synced };
+    const metaBefore = JSON.stringify(project.codeSpace ?? null);
+    const result = await work({ project, space, meta });
+    let saved = project;
+    if (space.seq !== seqBefore) {
+      await saveSpace(projectId, project.ownerId ?? null, meta.key, space);
+      meta = metaFor(space, project, meta, now);
+      // 설계가 바뀐 뒤에 사람이든 AI든 고친 파일은 '다시 봤다'로 친다
+      if (meta.review) {
+        const touched = new Set(space.changes.filter((c) => c.by !== "server" && c.at >= meta!.review!.at).map((c) => c.path));
+        meta.review = { ...meta.review, files: meta.review.files.map((f) => ({ ...f, touched: f.touched || touched.has(f.path) })) };
+      }
+    }
+    if (opts.touchOpened) meta = { ...meta, openedAt: now.toISOString() };
+    if (JSON.stringify(meta) !== metaBefore) saved = (await annotateProject(projectId, (p) => { p.codeSpace = meta!; })) ?? project;
+    return { project: saved, space, meta, result, created, synced };
+  });
+}
+
+/** 프로젝트 요약만 고친다(컴파일 결과, 확인 표시 등) */
+export function updateCodeMeta(projectId: string, ownerId: string | null, change: (meta: CodeSpaceMeta) => void): Promise<LocalProject | null> {
+  return serialized(projectId, () => annotateProject(projectId, (p) => {
+    if ((ownerId === null ? !!p.ownerId : p.ownerId !== ownerId) || !p.codeSpace) return;
+    change(p.codeSpace);
+  }));
+}
+
+export const recordCompile = (projectId: string, ownerId: string | null, summary: CompileSummary) => updateCodeMeta(projectId, ownerId, (meta) => { meta.lastCompile = summary; });
+
+// ─── 프로젝트 요약에 넣는 한 덩어리 (get_project, 화면) ─────────────────
+
+export type CodeBrief = {
+  exists: boolean;
+  files: number; bytes: number;
+  firmware: CodeSpaceMeta["firmware"];
+  /** 설계가 바뀌었는데 아직 코드에 반영(확인)되지 않은 부분 */
+  designChanged: string[];
+  designChangedText: string | null;
+  /** 다시 볼 파일 */
+  recheck: Array<{ path: string; why: string }>;
+  /** 코드의 핀 번호가 회로와 다른 곳 */
+  pinProblems: { level: "blocked" | "warning"; items: string[]; fix: string } | null;
+  lastCompile: CompileSummary | null;
+};
+
+export function codeBrief(project: LocalProject): CodeBrief {
+  const meta = project.codeSpace;
+  if (!meta) return { exists: false, files: 0, bytes: 0, firmware: { main: null, version: null }, designChanged: [], designChangedText: null, recheck: [], pinProblems: null, lastCompile: null };
+  // 아직 다시 만들지 않은 변경(열어 보기 전)과, 다시 만들었지만 사람이 확인하지 않은 변경을 함께 본다
+  const pending = changedAspects(meta, project);
+  const waiting = (meta.review?.files ?? []).filter((f) => !f.touched);
+  const aspects = [...new Set([...pending, ...(waiting.length ? meta.review!.aspects : [])])];
+  const recheck = [
+    ...waiting.map(({ path, why }) => ({ path, why })),
+    ...(pending.includes("pins") ? meta.uses.pins.map((path) => ({ path, why: "핀을 쓰는 코드예요. 바뀐 핀에 맞는지 확인해 주세요." })) : []),
+    ...(pending.includes("contract") ? meta.uses.contract.map((path) => ({ path, why: "메시지를 보내거나 읽는 코드예요. 바뀐 약속에 맞는지 확인해 주세요." })) : []),
+    ...(pending.includes("power") && meta.firmware.main ? [{ path: meta.firmware.main, why: "전원 조건이 바뀌었어요. 잠자기·측정 주기를 확인해 주세요." }] : [])
+  ].filter((item, index, all) => all.findIndex((x) => x.path === item.path) === index);
+  const { approved, mismatches } = pinMismatches(meta.pins, project);
+  return {
+    exists: true, files: meta.files, bytes: meta.bytes, firmware: meta.firmware,
+    designChanged: aspects.map(aspectLabel),
+    designChangedText: aspects.length ? `설계가 바뀌었어요(${aspects.map(aspectLabel).join(", ")}). 이 파일들을 다시 확인하세요: ${recheck.map((r) => r.path).join(", ") || "(코드 화면에서 확인)"}` : null,
+    recheck,
+    pinProblems: mismatches.length ? { level: approved ? "blocked" : "warning", items: mismatches.map((m) => m.text), fix: PIN_FIX } : null,
+    lastCompile: meta.lastCompile ?? null
+  };
+}
+
+/** 코딩 턴인가: 코드 작업 공간이 있고, 소프트웨어 방이거나 최근 30분 안에 코드 화면을 열었거나 코드를 고쳤을 때 */
+export function isCodingTurn(project: Pick<LocalProject, "codeSpace"> | null | undefined, channel: string, now = Date.now()): boolean {
+  const meta = project?.codeSpace;
+  if (!meta) return false;
+  if (channel === "sw") return true;
+  const recent = Math.max(Date.parse(meta.openedAt ?? "") || 0, Date.parse(meta.updatedAt) || 0);
+  return now - recent < 30 * 60_000;
+}

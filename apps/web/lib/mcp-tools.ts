@@ -52,6 +52,8 @@ import { planCheckOf, checkAssemblyPlan } from "./assembly-plan";
 import { qaOf, qaProgress } from "./qa";
 import { RELEASE_LOCKED_TOOLS, isComplete, releaseLockMessage, releaseOf, releaseSummary } from "./release";
 import { tools as firmwareTools, GUIDE_SECTION as FIRMWARE_GUIDE } from "./tools/firmware-tools";
+import { tools as codeTools, GUIDE_SECTION as CODE_GUIDE } from "./tools/code-tools";
+import { codeBrief } from "./code-space/service";
 import { tools as scopeTools, GUIDE_SECTION as SCOPE_GUIDE } from "./tools/scope-tools";
 import { BUILD_GATED_TOOLS, analysisLine, gateMessage, gateNext, gateOpen, gateState } from "./analysis";
 import { BLOCK_KEYS, checkReceipt, receiptTotals, referenceFindings, RECEIPT_KINDS, PRICE_BAND } from "./scope";
@@ -97,6 +99,7 @@ export const SERVER_INSTRUCTIONS = [
   "비용은 항상 원 단위 숫자로 말하고 예산과 비교한다. 예산은 사용자의 것이라 미리 한계를 가정해 길을 막지 않고, 넣은 예산에 맞는 가격대의 부품을 고른다. 넘으면 예산 상향·단계 개발·대체 부품을 숫자로 제안하고 영수증(cost.receipt)으로 보여 준다. 부품은 보드에 연결할 수 있는 모듈로 제안하고 완제품 기기는 기본 제안으로 쓰지 않는다.",
   "사용자가 이미 가진 부품은 사라고 하지 않는다. get_project의 profile.ownedParts를 먼저 보고, 거기 있는 부품은 비용에서 빼고 '가지고 계신 걸 씁니다'라고 말한다. 대화 중에 \"이건 집에 있어요\"라는 말이 나오면 set_maker_profile의 ownedParts에 더한다(기존 목록을 함께 보낸다). 가진 부품의 값이 설계에 맞는지는 사람이 확인해야 하므로, 값이 중요한 부품(저항·전지·레귤레이터)은 몇 Ω·몇 mAh인지 되묻는다.",
   "언제 사라고 할지는 get_project의 sourcing을 보고 말한다. when=ready만 \"지금 주문하세요\"라고 하고, wait_design은 회로 승인 전이라 바뀔 수 있으니 기다리게, blocked는 꼭 고칠 것을 먼저 고치게, verify는 why에 적힌 것을 확인하고 사게 안내한다. 승인 전에 전체 주문을 권하지 않는다 — 설계가 바뀌면 그 돈이 버려진다.",
+  "코드는 달그락 안의 코드 작업 공간에 쓴다(code_list·code_read·code_write·code_edit·code_search·code_compile). 긴 파일을 통째로 다시 쓰지 않고 code_edit로 바꿀 부분만 고친다. 핀 번호는 서버가 회로에서 만든 firmware/dalgrak_pins.h의 이름을 쓰고, 코드의 핀이 사람이 승인한 회로와 다르면 꼭 고칠 문제다. get_project의 code에 \"설계가 바뀌었어요\"가 있으면 거기 적힌 파일을 다시 확인한다. 펌웨어 컴파일은 서버에서 되지만 보드에 올리는 것과 실물 확인은 사람이 한다. 서버 프로그램(파이썬·Node 등)은 달그락 서버에서 실행하지 않으니, 실행해 보지 않은 것을 돌아간다고 말하지 않는다.",
   "회로 승인, 3D 목업 승인, 대장간 입장은 사람만 대시보드에서 한다. 너는 승인했다고 말하거나 승인된 것처럼 진행하지 않는다.",
   "확인·측정·실행하지 않은 것은 unknown으로 둔다. 웹 검색을 쓸 수 있으면 부품·데이터시트·가격·메이커스페이스를 찾아도 되지만, 출처 링크와 확인 날짜를 record_part_source로 남기고 가격·재고는 '검색 시점 기준, 구매 전 확인'으로 안내한다. 찾지 못한 값은 꾸며내지 않는다.",
   "달그락 화면에 남는 글은 사람이 눈으로 훑는다. 한 덩어리로 길게 쓰지 말고, 생각이 바뀔 때마다 빈 줄을 넣어 문단을 나눈다. 나열할 것은 '- '로 줄을 바꿔 적고 순서가 있으면 '1. '을 쓴다. 한 문단은 세 문장을 넘기지 않는다. 줄글로 길게 쓰면 화면에서 읽히지 않는다."
@@ -469,6 +472,8 @@ function summarize(project: LocalProject, context: ToolContext) {
     qa: { progress: qaProgress(qaOf(project)), items: qaOf(project).items.map(({ id, area, title, result }) => ({ id, area, title, status: result?.status ?? null })), openIssues: qaOf(project).issues.filter((x) => x.status === "open") },
     release: releaseSummary(project),
     firmware: firmwareBrief(project),
+    // 코드 작업 공간: 파일 수, 설계가 바뀌어 다시 볼 파일, 코드와 회로의 핀 어긋남. lib/code-space
+    code: codeBrief(project),
     ideSetupPath: "/find/setup",
     uploadGuide: uploadGuideFor((project.build?.blueprint.components ?? []).find((c) => findCard(c.catalogId)?.type === "board")?.catalogId),
     safety: project.safety ?? null,
@@ -723,7 +728,7 @@ export const TOOLS: ToolDefinition[] = [
     description: "달그락 대장간의 단계, 역할, 기록 규칙을 읽는다. 처음 쓸 때나 규칙이 헷갈릴 때 먼저 호출한다.",
     inputSchema: { type: "object", additionalProperties: false, properties: {} },
     annotations: { readOnlyHint: true },
-    run: async (_input, context) => ({ text: `${GUIDE}\n\n${[REVISION_GUIDE, VERIFY_GUIDE, FILE_GUIDE, LEARN_GUIDE, FINISH_GUIDE, PLACE_GUIDE, ASSEMBLY_PLAN_GUIDE, QA_GUIDE, RELEASE_GUIDE, FIRMWARE_GUIDE].join("\n\n")}\n\n현재 서버 도구 (${TOOLS.length}개): ${TOOLS.map((t) => t.name).join(", ")}\n내 대시보드: ${context.dashboardUrl}` })
+    run: async (_input, context) => ({ text: `${GUIDE}\n\n${[REVISION_GUIDE, VERIFY_GUIDE, FILE_GUIDE, LEARN_GUIDE, FINISH_GUIDE, PLACE_GUIDE, ASSEMBLY_PLAN_GUIDE, QA_GUIDE, RELEASE_GUIDE, FIRMWARE_GUIDE, CODE_GUIDE].join("\n\n")}\n\n현재 서버 도구 (${TOOLS.length}개): ${TOOLS.map((t) => t.name).join(", ")}\n내 대시보드: ${context.dashboardUrl}` })
   },
   {
     name: "list_projects", title: "내 프로젝트 목록",
@@ -1798,4 +1803,4 @@ export async function callTool(name: string, input: unknown, context: ToolContex
 // lib/tools/ 아래의 도구 묶음이 쓰는 공용 함수를 채운다.
 kit.ownedProject = ownedProject;
 kit.stored = stored;
-TOOLS.push(...scopeTools, ...revisionTools, ...verifyTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools);
+TOOLS.push(...scopeTools, ...revisionTools, ...verifyTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools, ...codeTools);
