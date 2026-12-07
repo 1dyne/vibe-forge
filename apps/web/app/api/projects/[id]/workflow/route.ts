@@ -14,6 +14,7 @@ import { validateLog } from "../../../../../lib/contract";
 import { snapshot, RESTORABLE, FIELD_LABEL } from "../../../../../lib/history";
 import { addReferenceByPerson, chooseBlock } from "../../../../../lib/tools/scope-tools";
 import { BLOCK_KEYS } from "../../../../../lib/scope";
+import { AREAS, analysisLine, startBuild } from "../../../../../lib/analysis";
 import { recostPlan } from "../../../../../lib/plan-cost";
 
 // 스키마는 lib/profile-schema.ts 하나로 둔다. 계정 경로와 프로젝트 경로가 서로 다른
@@ -29,6 +30,8 @@ const Input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("reference_add"), url: z.string().trim().url().max(500), mode: z.enum(["as_is", "modify", "undecided"]), changes: z.string().trim().max(600).default(""), title: z.string().trim().max(120).optional() }),
   z.object({ action: z.literal("reference_mode"), referenceId: z.string().max(40), mode: z.enum(["as_is", "modify", "undecided"]), changes: z.string().trim().max(600).default("") }),
   z.object({ action: z.literal("reference_remove"), referenceId: z.string().max(40) }),
+  // 빌드 시작: 사람이 아이디어 정리를 보고 누른다. AI가 부르는 도구에는 이 동작이 없다
+  z.object({ action: z.literal("build_start") }),
   z.object({ action: z.literal("start_mode"), mode: z.enum(["instruction", "step"]) }),
   z.object({ action: z.literal("evidence"), taskId: z.string(), text: z.string().trim().min(1).max(3000) }),
   z.object({ action: z.literal("task_mark"), taskId: z.string(), mark: z.enum(["checked", "skipped", "ready"]), note: z.string().trim().max(500).optional() }),
@@ -93,6 +96,14 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         const chosen = input.option == null ? "달그락의 권고대로" : block.options[input.option].name;
         p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: now, text: input.option == null ? `기능 블록 '${label}'은 달그락의 권고대로 갈게요.` : `기능 블록 '${label}'에서 고른 것: ${chosen}` });
         pushActivity(p, { source: "person", title: `기능 블록 고름: ${label}` });
+      } else if (input.action === "build_start") {
+        const started = startBuild(p, "person", now);
+        if (!started.already) {
+          const analysis = p.scope!.analysis!;
+          p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: now, text: "아이디어 정리를 확인했어요. 빌드를 시작할게요." });
+          announce(`빌드를 시작해요.\n\n분석의 항목 ${started.cards}개를 영역별 방에 작업 카드로 나눠 넣었어요.\n${analysis.areas.filter((a) => a.items.length).map((a) => `- ${AREAS[a.area].short} ${AREAS[a.area].label} ${a.percent}%: ${a.items.map((i) => i.name).join(", ")}`).join("\n")}\n\n이제 대화창에서 "이어서 진행해 주세요"라고 말하면 체크리스트와 형태부터 차례로 잡아 드려요.`);
+          pushActivity(p, { source: "person", title: "빌드 시작", detail: analysisLine(analysis) });
+        }
       } else if (input.action === "reference_add") {
         const ref = addReferenceByPerson(p, { url: input.url, mode: input.mode, changes: input.changes ?? "", title: input.title });
         p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: now, text: `이 링크를 참고하고 싶어요: ${ref.url}\n${{ as_is: "그대로 따라 할게요.", modify: `이 부분을 바꿔서 할게요: ${ref.changes || "(아직 안 적음)"}`, undecided: "그대로 할지 바꿀지는 아직 몰라요." }[ref.mode]}` });

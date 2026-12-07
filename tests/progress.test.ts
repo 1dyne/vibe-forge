@@ -28,7 +28,8 @@ const designDone = (assemblySteps = 4, reports: ReturnType<typeof built> = []) =
 describe("프로젝트 진행률", () => {
   // 2026-12 P4: 첫 단계가 '첫 대화'(급 안내·기능 블록)가 됐다. 그 전에는 체크리스트가 첫 할 일이었다
   it("막 시작한 프로젝트는 0%이고 첫 대화가 지금 할 일이다", () => {
-    const fresh = project({}, { profile: { tools: [], toolsConfirmed: false, firmwareExperience: "unanswered", coreBehavior: "" } });
+    // 새 프로젝트는 빌드 시작 문 앞에서 태어난다(buildStart.startedAt null)
+    const fresh = project({ buildStart: { startedAt: null } }, { profile: { tools: [], toolsConfirmed: false, firmwareExperience: "unanswered", coreBehavior: "" } });
     const progress = projectProgress(fresh);
     expect(progress.percent).toBe(0);
     expect(progress.current?.label).toBe("첫 대화 · 어떤 물건인지");
@@ -41,8 +42,8 @@ describe("프로젝트 진행률", () => {
     // 88%라고 말하는 셈이라, 이 숫자가 다시 그렇게 되지 않도록 잠가둔다.
     expect(progress.percent).toBeLessThan(70);
     expect(progress.percent).toBeGreaterThan(0);
-    // 첫 대화 단계가 더해져(설계도가 있으면 지나간 것으로 봄) 끝난 단계가 7 → 8이 됐다
-    expect(projectStages(designDone()).filter((s) => s.status === "done")).toHaveLength(8);
+    // 첫 대화 단계가 더해져(설계도가 있으면 지나간 것으로 봄) 끝난 단계가 7 → 8이 됐다. 빌드 시작 단계가 더해져(이미 설계가 있으면 지나간 것으로 봄) 9가 됐다
+    expect(projectStages(designDone()).filter((s) => s.status === "done")).toHaveLength(9);
   });
 
   it("조립이 진행된 만큼 올라간다", () => {

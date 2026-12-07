@@ -131,6 +131,8 @@ export type LocalProject = {
   scope?: import("./scope").ProjectScope;
   /** 따라 해 보고 싶은 참고 링크(출처·라이선스·원작자 포함). scope.ts */
   references?: import("./scope").ProjectReference[];
+  /** 빌드 시작 문. 새 프로젝트는 startedAt null로 태어나고 사람이 '빌드 시작'을 눌러야 찬다. 이 필드가 없으면 문이 생기기 전 프로젝트라 이미 시작한 것으로 본다. analysis.ts */
+  buildStart?: import("./analysis").BuildStart;
   buildPlan?: BuildPlan;
   productForm?: ProductForm;
   assembly?: AssemblyGuide;
@@ -414,7 +416,7 @@ export type SafetyItem = { id: string; topic: string; text: string; status: "ok"
 export type SafetyReview = { items: SafetyItem[]; updatedAt: string };
 
 // 설계 기록 (§10). set_* 도구가 덮어쓰기 전 값을 남긴다.
-export type DesignSnapshot = { id: string; at: string; tool: string; summary: string; field: "productForm" | "buildPlan" | "build" | "assembly" | "housing" | "power" | "testPlan" | "safety" | "dataContract"; snapshot: string };
+export type DesignSnapshot = { id: string; at: string; tool: string; summary: string; field: "scope" | "productForm" | "buildPlan" | "build" | "assembly" | "housing" | "power" | "testPlan" | "safety" | "dataContract"; snapshot: string };
 
 // 펌웨어와 SW가 주고받는 데이터 약속 (2차 v0.2 추가). 한 줄 = 메시지 하나.
 // kv: "state=1;temp=23.5"  csv: "S,1,23.5" (prefix 다음 값 순서대로)  json: {"t":"state","on":1}

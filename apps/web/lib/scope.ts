@@ -109,6 +109,8 @@ export type ProjectScope = {
   /** 서버가 붙인다: 위험·법규 영역마다 공식 기준을 확인할 곳 */
   checkAt: Array<{ domain: RiskDomain; label: string; where: string[] }>;
   blocks: FunctionBlock[];
+  /** 아이디어 분석: 영역별 비율·항목·불꽃 난이도와 대장 총평. 문이 생기기 전 프로젝트에는 없다. analysis.ts */
+  analysis?: import("./analysis").IdeaAnalysis;
   updatedAt: string;
 };
 
