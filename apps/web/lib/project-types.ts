@@ -390,7 +390,7 @@ export type AgentPlan = {
 export type FabMethod = "print_fdm" | "print_resin" | "print_flex" | "resin_cast" | "soft_cast" | "pp_sheet" | "plastic_form" | "laser_cut" | "foam_board" | "fabric_sew" | "off_the_shelf" | "none";
 export type JoinMethod = "screw" | "heat_insert" | "snap" | "magnet" | "tape" | "glue" | "slot" | "sew" | "velcro";
 // upload = 사람이 올린 외형 파일(lib/uploads). 연결된 부위는 달그락이 만든 STL 대신 그 파일이 제작 파일이다
-export type HousingOutputKind = "stl" | "scad" | "dxf_unfold" | "svg_cut" | "pattern_pdf" | "mold_plan" | "buy_link" | "upload";
+export type HousingOutputKind = "stl" | "scad" | "dxf_unfold" | "pdf_unfold" | "svg_cut" | "pattern_pdf" | "mold_plan" | "mold_stl" | "shell_stl" | "buy_link" | "upload";
 export type HousingRegion = {
   id: string;
   name: string;
@@ -410,7 +410,12 @@ export type HousingRegion = {
   /** 이 부위를 씌울 때의 아주 쉬운 순서 (작업대에서 체크하며 따라 한다) */
   easy?: string[];
   /** 미리 끼워 둔 부위: 작업대의 씌우기 단계에서 뺀다 */
-  prepared?: boolean;
+  prepared?: boolean;  /** 전개도(pp_sheet·plastic_form)를 어떤 모양으로 펼지. style: box 각진 상자 · rounded_box 모서리가 둥근 상자(cornerRadiusMm 필요) · wrap 둥글게 감는 통 · band 바닥·뚜껑 없는 띠. lid: 뚜껑이 붙어 있는지·따로인지·없는지. 없으면 도형에서 고른다 */
+  unfold?: { style?: "box" | "rounded_box" | "wrap" | "band"; lid?: "attached" | "separate" | "none"; cornerRadiusMm?: number | null };
+  /** 주형(resin_cast·soft_cast)의 틀을 만들 때 쓰는 값. draftDeg: 속심이 빠지게 주는 빼기 기울기(도). 달그락에는 기울기 규칙 값이 없어서, 없으면 사람에게 묻는다. marginMm: 틀 벽 여유(없으면 주형 계획과 같은 10mm) */
+  mold?: { draftDeg?: number | null; marginMm?: number | null };
+  /** 프린트 부위를 속이 빈 두 쪽 껍데기로 낼 때 가르는 면. axis: 그 축에 수직인 면으로 가른다. atMm: 그 축의 좌표(없으면 가운데) */
+  split?: { axis: "x" | "y" | "z"; atMm?: number | null };
 };
 export type HousingPlan = {
   summary: string;

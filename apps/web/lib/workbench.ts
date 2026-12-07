@@ -24,7 +24,7 @@ export type WorkbenchItem = {
   mimeType: string;
   content: string;
   /** 내려받을 때 서버가 만들어 내는 파일(출력용 STL). content에는 바뀜을 알아보는 원본만 든다 */
-  generate?: { kind: "mockup-stl"; partId: string };
+  generate?: { kind: "mockup-stl"; partId: string } | { kind: "housing-solid"; regionId: string; piece: string };
 };
 
 function escapeHtml(value: string) {
@@ -89,7 +89,7 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
   }
   if (project.housing && project.productForm) {
     items.push({ id: "document:housing", filename: `${stem}-하우징.md`, kind: "housing", mimeType: "text/markdown; charset=utf-8", content: `${housingMarkdown(project)}\n${housingDecideMarkdown(project)}` });
-    if (opts.files && gateOpen) for (const f of housingFiles(project)) items.push({ id: f.id, filename: f.filename, kind: "file", mimeType: f.mimeType, content: f.content });
+    if (opts.files && gateOpen) for (const f of housingFiles(project)) items.push({ id: f.id, filename: f.filename, kind: "file", mimeType: f.mimeType, content: f.content, ...(f.generate ? { generate: f.generate } : {}) });
   }
   if (project.power) { const r = project.power.result; items.push({ id: "document:power", filename: `${stem}-전원.md`, kind: "power", mimeType: "text/markdown; charset=utf-8", content: `# ${project.name} · 전원\n\n평균 ${r.avgCurrentMa}mA · 최대 ${r.peakCurrentMa}mA${r.hours != null ? ` · 약 ${r.hours}시간` : ""}${r.estimated ? " (추정)" : ""}\n\n${project.power.modes.map((m) => `- ${m.name} ${m.dutyPct}%: ${m.loads.map((l) => `${l.ref} ${l.currentMa}mA`).join(", ")}`).join("\n")}\n${r.rails?.length ? `\n## 갈래마다 전류 한도\n${r.rails.map((x) => `- [${x.verdict === "ok" ? "한도 안" : x.verdict === "over" ? "한도 넘음" : "확인하지 못함"}] ${x.text}`).join("\n")}\n` : ""}${r.railWarnings.map((w) => `\n> ⚠ ${w}`).join("")}\n` }); }
   if (project.dataContract) {

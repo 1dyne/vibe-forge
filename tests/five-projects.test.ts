@@ -500,7 +500,7 @@ describe("내일 설계할 다섯 가지", () => {
       summary: "캐릭터 껍데기를 뽑아 컴퓨터·승압 보드·전지를 층층이 넣어요.",
       regions: [region("shell", "캐릭터 껍데기", [0, 1, 2], "print_fdm", { name: "PLA", thicknessMm: 2 }, [{ to: "internal", method: "screw", detail: "M2.5×6 나사 4개로 컴퓨터를 바닥 기둥에 고정" }], ["앞뒤 두 쪽으로 나눠 눕혀서 출력, 서포트 있음"], { toleranceMm: 0.3, access: { purpose: "charging", how: "오른쪽 구멍으로 충전 선을 꽂아요" } })],
       environment: env({ heatSources: ["작은 컴퓨터의 칩"] }), assemblyOrder: ["shell"] } });
-    expect(s.text(housing)).toMatch(/공·원뿔 모양은 속이 꽉 찬/);
+    expect(s.text(housing)).toMatch(/공·원뿔 모양은 속이 빈 두 쪽 껍데기 STL로 따로 내요/);
     await s.ok("set_power_budget", { projectId, budget: { source: { kind: "battery", part: "리튬폴리머 1셀 + 승압 보드", capacityMah: null, voltage: 3.7, maxCurrentMa: null }, modes: [{ name: "에이전트 도는 중", dutyPct: 30, loads: [{ ref: "PI1", currentMa: 400, basis: "assumed" }, { ref: "DISP1", currentMa: 20, basis: "assumed" }] }, { name: "기다리는 중", dutyPct: 70, loads: [{ ref: "PI1", currentMa: 150, basis: "assumed" }] }], regulatorEfficiency: 0.85, derating: 0.8 } });
     const safety = await answerSafety(s, projectId, [{ id: "pocket-heat", topic: "발열", text: "주머니 안에서 뜨거워지지 않는지 30분 켜 두고 만져 봐요", status: "unknown" }]);
     expect(safety.required.map((r) => r.id)).toEqual(expect.arrayContaining(["bat-protect", "acct-loss", "heat-vent"]));
@@ -756,7 +756,7 @@ describe("고친 것 하나씩", () => {
     expect(SOFT_METHODS.has("print_fdm")).toBe(false);
   });
 
-  it("말랑한 주형과 두꺼운 판: 두께·공정이 빠지면 받지 않고, 갖추면 받되 틀 파일은 '아직 못 만든다'고 남는다", () => {
+  it("말랑한 주형과 두꺼운 판: 두께·공정이 빠지면 받지 않고, 갖추면 받고 틀 파일과 전개도가 산출물에 들어간다", () => {
     const form = { summary: "손목 밴드", answers: [{ question: "크기", answer: "손목" }], shape: [{ name: "밴드", primitive: "box", size: [60, 30, 12], position: [0, 0, 0] }], features: [], internals: [], material: "말랑한 재료", updatedAt: "" };
     const project = { productForm: form } as unknown as LocalProject;
     const plan = (method: string, thicknessMm: number | null, process: string[]) => ({ regions: [region("band", "밴드", [0], method, { name: "재료", thicknessMm }, [], process)], environment: env({ skinContact: true, water: "splash" }), assemblyOrder: ["band"] }) as unknown as Parameters<typeof checkHousing>[0];
@@ -765,12 +765,12 @@ describe("고친 것 하나씩", () => {
     const cast = checkHousing(plan("soft_cast", 3, ["원형을 뽑아요", "틀을 만들어요", "재료를 섞어 부어요", "굳으면 꺼내요"]), project);
     expect(cast.problems).toEqual([]);
     expect(cast.warnings.join(" ")).toMatch(/피부/);
-    expect(generatedKinds("soft_cast")).toEqual(["stl", "mold_plan"]);
+    expect(generatedKinds("soft_cast")).toEqual(["stl", "mold_plan", "mold_stl"]);
     // 두꺼운 판: 1.5mm 이하(얇은 시트 영역)와 6mm 초과는 거절, 3mm는 받는다
     expect(checkHousing(plan("plastic_form", 1, ["자르기", "굽히기"]), project).problems.length).toBeGreaterThan(0);
     expect(checkHousing(plan("plastic_form", 8, ["자르기", "굽히기"]), project).problems.length).toBeGreaterThan(0);
     expect(checkHousing(plan("plastic_form", 3, ["종이 본 뜨기", "자르기", "열로 굽히기"]), project).problems).toEqual([]);
-    expect(generatedKinds("plastic_form")).toEqual([]);
+    expect(generatedKinds("plastic_form")).toEqual(["dxf_unfold", "pdf_unfold"]);
     // 딱딱한 프린트의 벽 두께 규칙은 그대로다
     expect(checkHousing(plan("print_fdm", 0.8, ["뽑기"]), project).problems.join(" ")).toMatch(/1\.2/);
   });

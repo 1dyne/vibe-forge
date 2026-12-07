@@ -736,12 +736,15 @@ const HousingSchema = z.object({
     toleranceMm: z.number().min(0).max(3).nullable(),
     access: z.object({ purpose: z.enum(["battery", "charging", "button", "debug", "none"]), how: z.string().min(1).max(200) }).strict().optional(),
     // 올린 파일(upload) 줄은 서버가 붙인다(link_shape_upload). get_project에서 읽은 것을 그대로 돌려보내도 거절하지 않고 뺀다
-    outputs: z.preprocess((v) => (Array.isArray(v) ? v.filter((o) => (o as { kind?: unknown } | null)?.kind !== "upload") : v), z.array(z.object({ kind: z.enum(["stl", "scad", "dxf_unfold", "svg_cut", "pattern_pdf", "mold_plan", "buy_link"]), status: z.enum(["ready", "todo", "unknown"]), note: z.string().max(200), url: z.string().url().max(500).optional() }).strict()).max(8)),
+    outputs: z.preprocess((v) => (Array.isArray(v) ? v.filter((o) => (o as { kind?: unknown } | null)?.kind !== "upload") : v), z.array(z.object({ kind: z.enum(["stl", "scad", "dxf_unfold", "pdf_unfold", "svg_cut", "pattern_pdf", "mold_plan", "mold_stl", "shell_stl", "buy_link"]), status: z.enum(["ready", "todo", "unknown"]), note: z.string().max(200), url: z.string().url().max(500).optional() }).strict()).max(8)),
     process: z.array(z.string().min(1).max(300)).min(1).max(12),
     costKRW: z.number().int().min(0).max(10_000_000).nullable(), timeHours: z.number().min(0).max(500).nullable(),
     feasible: z.enum(["yes", "needs_service", "no", "unknown"]).optional(),
     easy: z.array(z.string().min(1).max(160)).max(10).optional(),
-    prepared: z.boolean().optional()
+    prepared: z.boolean().optional(),
+    unfold: z.object({ style: z.enum(["box", "rounded_box", "wrap", "band"]).optional(), lid: z.enum(["attached", "separate", "none"]).optional(), cornerRadiusMm: z.number().min(0).max(200).nullable().optional() }).strict().optional(),
+    mold: z.object({ draftDeg: z.number().min(0).max(15).nullable().optional(), marginMm: z.number().min(8).max(40).nullable().optional() }).strict().optional(),
+    split: z.object({ axis: z.enum(["x", "y", "z"]), atMm: z.number().min(-500).max(500).nullable().optional() }).strict().optional()
   }).strict()).min(1).max(10),
   environment: z.object({ indoorOutdoor: z.enum(["indoor", "outdoor", "both"]), water: z.enum(["none", "splash", "rain", "submerge"]), heatSources: z.array(z.string().max(60)).max(6), skinContact: z.boolean(), childUse: z.boolean() }).strict(),
   assemblyOrder: z.array(z.string().max(24)).max(10),

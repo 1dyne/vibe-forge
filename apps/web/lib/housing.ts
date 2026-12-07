@@ -1,5 +1,8 @@
 import type { FabMethod, HousingPlan, HousingRegion, LocalProject, MakerProfile, ProductForm, ShapePart } from "./project-types";
 import { feelMismatch } from "./housing-fit";
+import { regionBox, shapeVolumeMm3, type Box3 } from "./housing-geom";
+import { castVolumeMm3, isCast, isPrint, moldSpec, printToleranceOf, shellSpec, solidFiles, CAST_SPARE, type SolidFile } from "./housing-make";
+import { netPdf, netSvg, pdfPages, unfoldNet } from "./housing-unfold";
 import { hasLinkedUpload, uploadOutputsFor } from "./uploads/link";
 
 // 하우징 부위별 제작 방식 (명세서 2차 v0.1 §6): 서버 검증·계산과 산출물 생성.
@@ -16,25 +19,7 @@ export const SOFT_METHODS = new Set<FabMethod>(["print_flex", "soft_cast", "plas
 const BATTERY = /BAT|배터리|전지|LiPo|리튬|18650|cell/i;
 const SEAL = /오링|O-?ring|실리콘|가스켓|gasket|실링|seal/i;
 
-export type Box3 = { min: [number, number, number]; max: [number, number, number] };
-export function shapeBox(s: ShapePart): Box3 {
-  const [sx, sy, sz] = s.size, [px, py, pz] = s.position;
-  return { min: [px - sx / 2, py - sy / 2, pz], max: [px + sx / 2, py + sy / 2, pz + sz] };
-}
-export function regionBox(region: HousingRegion, form: ProductForm | undefined): Box3 | null {
-  const shapes = region.shapeRefs.map((i) => form?.shape[i]).filter((s): s is ShapePart => !!s);
-  if (!shapes.length) return null;
-  const bs = shapes.map(shapeBox);
-  return { min: [0, 1, 2].map((k) => Math.min(...bs.map((b) => b.min[k]))) as Box3["min"], max: [0, 1, 2].map((k) => Math.max(...bs.map((b) => b.max[k]))) as Box3["max"] };
-}
-export function shapeVolumeMm3(s: ShapePart) {
-  const [a, b, c] = s.size;
-  if (s.primitive === "box") return a * b * c;
-  const r = Math.min(a, b) / 2;
-  if (s.primitive === "cylinder") return Math.PI * r * r * c;
-  if (s.primitive === "cone") return (Math.PI * r * r * c) / 3;
-  return (4 / 3) * Math.PI * (a / 2) * (b / 2) * (c / 2);
-}
+export { regionBox, shapeBox, shapeVolumeMm3, type Box3 } from "./housing-geom";
 
 /** 사용자 도구·접근성으로 이 방식을 직접 할 수 있는지 */
 export function feasibility(method: FabMethod, profile: MakerProfile | undefined): HousingRegion["feasible"] {
@@ -85,7 +70,7 @@ export function checkHousing(plan: Omit<HousingPlan, "totals" | "updatedAt" | "r
     if (r.method === "soft_cast") {
       if (t == null) problems.push(`${r.name}: 말랑한 주형은 벽 두께(material.thicknessMm)를 정해야 틀을 만들 수 있어요`);
       if (r.process.length < 3) problems.push(`${r.name}: 말랑한 주형은 틀 만들기 → 섞어 붓기 → 굳히고 빼기 순서를 process에 3단계 이상 적어 주세요`);
-      warnings.push(`${r.name}: 말랑한 재료는 딱딱한 틀(음각)에 부어서 만들어요. 그 틀 파일은 달그락이 만들어 주지 못해요. 같이 나오는 STL은 완성 모양(원형)이에요.`);
+      warnings.push(`${r.name}: 말랑한 재료는 딱딱한 틀(음각)에 부어서 만들어요. 작업대에서 두 쪽 틀과 밑판 STL을 받을 수 있어요. 달그락이 실제로 뽑아 부어 본 틀은 아니니, 작은 시험 조각으로 먼저 확인하세요. 같이 나오는 다른 STL은 완성 모양(원형)이에요.`);
       warnings.push(`${r.name}: 얇은 벽은 찢어지기 쉬워요. 작은 시험 조각을 먼저 부어 보고 두께를 정하세요.`);
     }
     if (r.method === "plastic_form") {
@@ -97,7 +82,7 @@ export function checkHousing(plan: Omit<HousingPlan, "totals" | "updatedAt" | "r
     }
     if (SOFT_METHODS.has(r.method) && r.join.some((j) => j.method === "screw" || j.method === "heat_insert" || j.method === "snap")) warnings.push(`${r.name}: 말랑하거나 휘는 부위는 나사·열 인서트·끼움 걸쇠가 잘 버티지 못해요. 꿰매기·벨크로·딱딱한 속틀에 고정하는 방법을 함께 보세요.`);
     if (r.method === "soft_cast" && plan.environment.skinContact) warnings.push(`${r.name}: 피부에 닿아요. 제조사가 피부 접촉용이라고 밝힌 재료인지 안전 자료로 확인하세요. 달그락은 그 재료가 피부에 안전한지 판단하지 못해요.`);
-    if ((r.method === "print_fdm" || r.method === "print_resin" || r.method === "print_flex") && r.shapeRefs.some((i) => form?.shape[i] && (form.shape[i].primitive === "sphere" || form.shape[i].primitive === "cone"))) warnings.push(`${r.name}: 공·원뿔 모양은 속이 꽉 찬 덩어리로 나와요. 안에 부품을 넣으려면 CAD나 슬라이서에서 속을 비우고 반으로 갈라야 해요. 작업대의 STL은 겉모양 참고용이에요.`);
+    if ((r.method === "print_fdm" || r.method === "print_resin" || r.method === "print_flex") && r.shapeRefs.some((i) => form?.shape[i] && (form.shape[i].primitive === "sphere" || form.shape[i].primitive === "cone"))) warnings.push(`${r.name}: 공·원뿔 모양은 속이 빈 두 쪽 껍데기 STL로 따로 내요(작업대). 가르는 면은 부위의 split으로 바꿀 수 있어요. 한 덩어리 STL은 겉모양 참고용이에요. 두 쪽이 실제로 잘 맞는지는 뽑아 봐야 알아요.`);
     if ((r.method === "laser_cut" || r.method === "foam_board") && t == null) problems.push(`${r.name}: 판재 두께를 정하세요`);
     if (r.method === "resin_cast" && r.process.length < 3) problems.push(`${r.name}: 레진 주형은 원형 → 몰드 → 주입·경화 순서를 process에 3단계 이상 적어 주세요`);
     // 기성품: 구매 링크가 있거나, 사용자가 매장에서 잰 기록(record_ready_made)이 있어야 한다. 어느 물건인지 모르는 채로 저장하지 않는다
@@ -149,37 +134,56 @@ export function finalizeHousing(plan: Omit<HousingPlan, "totals" | "updatedAt" |
  * 부위의 outputs를 서버가 다시 짠다: 사람이 준 것(구매 링크 등) + 서버가 만드는 파일 + 아직 못 만드는 파일 + 올린 파일.
  * 올린 파일이 연결된 부위는 달그락이 만든 STL을 내놓지 않는다(올린 파일이 그 부위의 제작 파일이다).
  */
-export function regionOutputs(r: HousingRegion, project: Pick<LocalProject, "id" | "uploads">): HousingRegion["outputs"] {
+export function regionOutputs(r: HousingRegion, project: Pick<LocalProject, "id" | "uploads"> & Partial<Pick<LocalProject, "productForm" | "housing" | "workflow">>): HousingRegion["outputs"] {
   const generated = generatedKinds(r.method);
   const linked = uploadOutputsFor(r.id, project.uploads, project.id, r.method);
+  const form = project.productForm;
+  const made: HousingRegion["outputs"] = generated.filter((kind) => !(kind === "stl" && linked.length)).map((kind) => {
+    // 값이 모자라 만들지 못하는 파일은 '준비됨'이 아니라, 무엇을 정해야 하는지를 적어 둔다
+    if (form && (kind === "dxf_unfold" || kind === "pdf_unfold")) { const net = unfoldNet(r, form); if (net.ask) return { kind, status: "todo" as const, note: net.ask }; }
+    if (form && kind === "mold_stl") {
+      const plan = solidFiles(r, form, printToleranceOf(project));
+      if (plan.blocked) return { kind, status: "todo" as const, note: plan.blocked };
+      if (plan.questions.length) return { kind, status: "ready" as const, note: `작업대에서 내려받기 · 틀 왼쪽·오른쪽·밑판 · 정할 것 ${plan.questions.length}가지가 남아 있어요: ${plan.questions.join(" ")}` };
+    }
+    return { kind, status: "ready" as const, note: outputNote(r.method, kind) };
+  });
+  // 공·원뿔이 있거나 가르는 면(split)을 정한 프린트 부위: 속 빈 두 쪽 껍데기
+  if (form && isPrint(r.method) && !linked.length) {
+    const shell = shellSpec(r, form, printToleranceOf(project));
+    if (shell.applies) made.push({ kind: "shell_stl", status: "ready", note: `작업대에서 내려받기 · 속 빈 두 쪽 껍데기 (${shell.reason})${shell.questions.length ? ` · ${shell.questions.join(" ")}` : ""}` });
+  }
+  const own = new Set<string>([...generated, "shell_stl", ...honestTodo(r.method).map((h) => h.kind)]);
   return [
-    ...r.outputs.filter((o) => o.kind !== "upload" && !generated.includes(o.kind) && !honestTodo(r.method).some((h) => h.kind === o.kind)),
-    ...generated.filter((kind) => !(kind === "stl" && linked.length)).map((kind) => ({ kind, status: "ready" as const, note: outputNote(r.method, kind) })),
+    ...r.outputs.filter((o) => o.kind !== "upload" && !own.has(o.kind)),
+    ...made,
     ...honestTodo(r.method),
     ...linked
   ];
 }
 
+/** 방식마다 서버가 만드는 파일 종류. 속 빈 두 쪽 껍데기(shell_stl)는 도형에 따라 달라 regionOutputs가 따로 붙인다 */
 export function generatedKinds(method: FabMethod): HousingRegion["outputs"][number]["kind"][] {
   if (method === "print_fdm" || method === "print_resin" || method === "print_flex") return ["stl"];
-  if (method === "pp_sheet") return ["dxf_unfold"];
+  if (method === "pp_sheet" || method === "plastic_form") return ["dxf_unfold", "pdf_unfold"];
   if (method === "laser_cut" || method === "foam_board") return ["svg_cut"];
-  if (method === "resin_cast" || method === "soft_cast") return ["stl", "mold_plan"];
+  if (method === "resin_cast" || method === "soft_cast") return ["stl", "mold_plan", "mold_stl"];
   return [];
 }
 
 /** 서버가 만든 파일에 붙는 한 줄. 말랑한 부위의 파일은 '그대로 맞는 파일'인 척하지 않는다 */
 function outputNote(method: FabMethod, kind: HousingRegion["outputs"][number]["kind"]): string {
   if (method === "print_flex" && kind === "stl") return "작업대에서 내려받기 · 모양 참고용이에요. 딱딱한 상자 기준으로 만든 파일이라, 말랑한 TPU로 뽑으면 얼마나 휘는지는 시험 출력으로 확인해야 해요 (확인 필요)";
-  if (method === "soft_cast" && kind === "stl") return "작업대에서 내려받기 · 완성 모양(원형)이에요. 말랑한 재료를 부을 틀(음각) 파일이 아니에요";
-  if (method === "soft_cast" && kind === "mold_plan") return "작업대에서 내려받기 · 틀 만들기와 붓는 순서, 어림 양 (완성품 도형 기준)";
+  if (method === "soft_cast" && kind === "stl") return "작업대에서 내려받기 · 완성 모양(원형)이에요. 말랑한 재료를 부을 틀은 따로 있는 틀 STL이에요";
+  if (kind === "mold_plan") return "작업대에서 내려받기 · 틀 만들기와 붓는 순서, 어림 양 (완성품 도형 기준)";
+  if (kind === "mold_stl") return "작업대에서 내려받기 · 틀 왼쪽·오른쪽·밑판 STL (붓는 구멍, 공기 구멍, 맞춤 핀 포함). 실제로 뽑아 부어 본 틀이 아니에요";
+  if (kind === "dxf_unfold") return method === "plastic_form" ? "작업대에서 내려받기 · 1:1 전개도 SVG. 회색 띠는 접는 홈을 낼 자리예요 (두꺼운 판)" : "작업대에서 내려받기 · 1:1 전개도 SVG. 파란 점선은 칼등으로 금을 긋고 접어요 (얇은 시트)";
+  if (kind === "pdf_unfold") return "작업대에서 내려받기 · 1:1 전개도 PDF (A4 여러 장으로 나눠 인쇄, 배율 100%). 글자는 기호와 영어로만 나와요";
   return "작업대에서 내려받기 (완성품 도형 기준)";
 }
 
 /** 서버가 만들지 못하는 파일. 없다고 숨기지 않고 '아직 못 만들어요'로 목록에 남긴다 */
 function honestTodo(method: FabMethod): HousingRegion["outputs"] {
-  if (method === "plastic_form") return [{ kind: "svg_cut", status: "todo", note: "펼친 재단선은 달그락이 아직 만들지 못해요. 종이로 본을 떠서 몸이나 부품에 대 보고, 맞으면 판에 옮겨 그려 자르세요" }];
-  if (method === "soft_cast") return [{ kind: "scad", status: "todo", note: "말랑한 재료를 부을 틀(음각 몰드) 파일은 달그락이 아직 만들지 못해요. CAD에서 상자에서 원형을 빼서 만들거나, 원형을 뽑아 석고·레진으로 틀을 떠야 해요" }];
   if (method === "fabric_sew") return [{ kind: "pattern_pdf", status: "todo", note: "옷본(패턴)은 달그락이 아직 만들지 못해요. 줄자로 둘레를 재서 종이 본을 먼저 만들어 대 보세요" }];
   return [];
 }
@@ -281,62 +285,10 @@ function regionHoles(region: HousingRegion, form: ProductForm): { box: Box3; hol
   return { box, holes };
 }
 
-/** PP 시트 상자 전개도 (1:1 mm). 실선 = 자르기, 점선 = 접기, 회색 = 양면테이프 붙일 날개 */
+/** PP 전개도 (1:1 mm) SVG. 그리는 일은 lib/housing-unfold.ts가 한다. 만들 수 없으면(정할 값이 빠졌으면) null */
 export function ppUnfoldSvg(region: HousingRegion, form: ProductForm): string | null {
-  const r = regionHoles(region, form); if (!r) return null;
-  const W = r.box.max[0] - r.box.min[0], D = r.box.max[1] - r.box.min[1], H = r.box.max[2] - r.box.min[2], F = 10, M = 15;
-  // 바닥을 가운데, 앞·뒤·왼·오 벽을 둘레에, 뚜껑은 뒤 벽에 붙인다
-  const ox = M + F + H, oy = M + H + D + 0; // 바닥 왼쪽 위
-  const panels: Array<{ face: Hole["face"]; x: number; y: number; w: number; h: number; label: string }> = [
-    { face: "top", x: ox, y: M, w: W, h: D, label: "뚜껑" },
-    { face: "back", x: ox, y: M + D, w: W, h: H, label: "뒤" },
-    { face: "bottom", x: ox, y: oy, w: W, h: D, label: "바닥" },
-    { face: "front", x: ox, y: oy + D, w: W, h: H, label: "앞" },
-    { face: "left", x: ox - H, y: oy, w: H, h: D, label: "왼" },
-    { face: "right", x: ox + W, y: oy, w: H, h: D, label: "오" }
-  ];
-  const totalW = ox + W + H + F + M, totalH = oy + D + H + F + M + 30;
-  const cut: string[] = [], fold: string[] = [], flaps: string[] = [], text: string[] = [];
-  for (const p of panels) text.push(`<text x="${p.x + p.w / 2}" y="${p.y + p.h / 2}" font-size="5" text-anchor="middle" fill="#888">${p.label}</text>`);
-  // 접는 선: 바닥 둘레, 뒤–뚜껑
-  fold.push(`M${ox} ${oy}h${W}`, `M${ox} ${oy + D}h${W}`, `M${ox} ${oy}v${D}`, `M${ox + W} ${oy}v${D}`, `M${ox} ${M + D}h${W}`);
-  // 날개: 앞·뒤 벽 양옆 (왼·오 벽 안쪽에 붙음), 뚜껑 앞쪽 끼움 날개
-  const flap = (x: number, y: number, w: number, h: number, side: "l" | "r" | "t" | "b") => {
-    const i = 2; let d = "";
-    if (side === "l") d = `M${x} ${y}l${-F} ${i}v${h - 2 * i}l${F} ${i}`;
-    if (side === "r") d = `M${x} ${y}l${F} ${i}v${h - 2 * i}l${-F} ${i}`;
-    if (side === "t") d = `M${x} ${y}l${i} ${-F}h${w - 2 * i}l${i} ${F}`;
-    if (side === "b") d = `M${x} ${y}l${i} ${F}h${w - 2 * i}l${i} ${-F}`;
-    flaps.push(`<path d="${d}" fill="#ddd" stroke="#000" stroke-width=".3"/>`);
-    fold.push(side === "l" || side === "r" ? `M${x} ${y}v${h}` : `M${x} ${y}h${w}`);
-  };
-  flap(ox, M + D, W, H, "l"); flap(ox + W, M + D, W, H, "r");
-  flap(ox, oy + D, W, H, "l"); flap(ox + W, oy + D, W, H, "r");
-  flap(ox, M, W, D, "t");
-  // 바깥 자르는 선 (날개 제외 패널 외곽)
-  cut.push(`M${ox} ${M}h${W}v${D + H}h${H}v${D}h${-H}v${H}h${-W}v${-H}h${-H}v${-D}h${H}z`);
-  cut.push(`M${ox} ${oy + D}v${H}h${W}v${-H}`);
-  // 구멍
-  for (const h of r.holes) {
-    const p = panels.find((x) => x.face === h.face); if (!p) continue;
-    const isWall = h.face !== "top" && h.face !== "bottom";
-    const cx = p.x + (h.face === "left" || h.face === "right" ? (p.w - h.v) : h.u), cy = isWall ? (h.face === "back" ? p.y + h.v : p.y + p.h - h.v) : p.y + (p.h - h.v);
-    const [w, hh] = h.face === "left" || h.face === "right" ? [h.h, h.w] : [h.w, h.h];
-    cut.push(`M${(cx - w / 2).toFixed(2)} ${(cy - hh / 2).toFixed(2)}h${w}v${hh}h${-w}z`);
-    text.push(`<text x="${cx}" y="${(cy + hh / 2 + 4).toFixed(2)}" font-size="3" text-anchor="middle">${esc(h.name)}</text>`);
-  }
-  const t = region.material.thicknessMm ?? 0.75;
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${totalW}mm" height="${totalH}mm" viewBox="0 0 ${totalW} ${totalH}">
-<title>${esc(region.name)} PP 시트 전개도 (1:1)</title>
-${flaps.join("\n")}
-<path d="${cut.join(" ")}" fill="none" stroke="#000" stroke-width=".35"/>
-<path d="${fold.join(" ")}" fill="none" stroke="#2a7fd6" stroke-width=".3" stroke-dasharray="2 1.5"/>
-${text.join("\n")}
-<g transform="translate(${M} ${totalH - 22})"><path d="M0 0h50M0 -2v4M10 -1v2M20 -1v2M30 -1v2M40 -1v2M50 -2v4" stroke="#000" stroke-width=".3"/><text x="0" y="8" font-size="3.5">50mm 눈금: 인쇄 후 자로 재서 50mm인지 확인 (배율 100%)</text>
-<text x="0" y="14" font-size="3.5">${esc(region.name)} · PP ${t}mm · ${W.toFixed(1)}×${D.toFixed(1)}×${H.toFixed(1)}mm · 실선 자르기 / 파란 점선 접기(칼등으로 금 긋기) / 회색 날개에 양면테이프</text></g>
-</svg>
-`;
+  const r = unfoldNet(region, form);
+  return r.net ? netSvg(r.net) : null;
 }
 
 /** 레이저·폼보드: 상자 6면을 따로 자르는 판 (1:1 mm). 맞대기 결합 기준, 커프 보정 없음 */
@@ -371,27 +323,55 @@ ${shapes.join("\n")}
 `;
 }
 
-/** 레진 주형 계획: 원형·몰드 상자·실리콘·레진 양 (꽉 찬 도형 기준) */
-export function moldPlanMd(region: HousingRegion, form: ProductForm): string | null {
-  if (region.method === "soft_cast") return softMoldPlanMd(region, form);
+/** 틀 파일 설명(주형 계획 글에 들어간다): 무엇이 나오고, 어떤 값으로 만들었고, 무엇을 사람이 정해야 하는지 */
+function moldFilesMd(region: HousingRegion, form: ProductForm, tol: number | null): string {
+  const spec = moldSpec(region, form, tol);
+  if (spec.blocked) return `## 틀 파일\n\n아직 만들지 않았어요. ${spec.blocked}\n`;
+  const hasCore = spec.cores.some((c) => c.kind !== "none");
+  return `## 틀 파일 (작업대에서 받는 STL 세 개)
+
+- 틀 왼쪽, 틀 오른쪽: 가운데에서 갈라지는 두 쪽이에요. 딱딱한 재료(PLA·PETG)로 뽑아요.
+- 틀 밑판${hasCore ? "과 속심: 안 부품이 들어갈 자리를 비워 두는 덩어리가 밑판에 붙어 있어요." : ": 틀의 열린 쪽을 막는 판이에요."}
+- 부을 때는 밑판을 바닥에 놓고 두 쪽을 세워 맞춘 뒤, 위에 난 붓는 구멍으로 부어요. 부품은 뒤집힌 채(바닥이 위) 만들어져요.
+
+| 값 | 얼마 | 어디서 온 값 |
+|---|---|---|
+| 틀 벽 여유 | ${spec.marginMm} mm | ${region.mold?.marginMm != null ? "부위에 정한 값(mold.marginMm)" : "달그락 기본 값"} |
+| 부품 벽 두께 | ${spec.wallMm ?? "정하지 않음"}${spec.wallMm != null ? " mm" : ""} | 부위의 material.thicknessMm |
+| 빼기 기울기 | ${region.mold?.draftDeg != null ? `${spec.draftDeg}도` : "정하지 않음 (0도로 만듦)"} | ${region.mold?.draftDeg != null ? "부위에 정한 값(mold.draftDeg)" : "달그락에 정해 둔 값이 없어요. 사람이 정해요"} |
+| 붓는 구멍 | 지름 ${spec.pourMm} mm | 틀 벽 여유에서 2mm를 뺀 값 |
+| 공기 구멍 | 지름 ${spec.ventMm} mm | 프린트 검사 규칙의 구멍 지름 하한 |
+| 맞춤 핀 | ${spec.pinClearanceMm != null ? `지름 ${spec.pinMm} mm, 여유 ${spec.pinClearanceMm} mm` : "넣지 않음"} | 핀 지름은 프린트 검사 규칙, 여유는 끼움 공차 |
+
+${spec.questions.length ? `### 사람이 정해야 하는 것\n${spec.questions.map((q) => `- ${q}`).join("\n")}\n\n` : ""}${spec.notes.length ? `### 알아 둘 것\n${spec.notes.map((q) => `- ${q}`).join("\n")}\n\n` : ""}달그락이 이 틀을 실제로 뽑아 부어 본 것은 아니에요. 작은 시험 조각으로 먼저 확인해 주세요.
+`;
+}
+
+/** 레진 주형 계획: 원형·몰드 상자·실리콘·레진 양. 벽 두께가 있고 속을 비울 수 있는 도형은 속 빈 모양으로 센다 */
+export function moldPlanMd(region: HousingRegion, form: ProductForm, printToleranceMm: number | null = null): string | null {
+  if (region.method === "soft_cast") return softMoldPlanMd(region, form, printToleranceMm);
   const box = regionBox(region, form); if (!box) return null;
   const W = box.max[0] - box.min[0], D = box.max[1] - box.min[1], H = box.max[2] - box.min[2], m = 10;
-  const partMl = region.shapeRefs.reduce((a, i) => a + (form.shape[i] ? shapeVolumeMm3(form.shape[i]) : 0), 0) / 1000;
+  const solidMl = region.shapeRefs.reduce((a, i) => a + (form.shape[i] ? shapeVolumeMm3(form.shape[i]) : 0), 0) / 1000;
+  const cast = castVolumeMm3(region, form, moldSpec(region, form, printToleranceMm));
   const moldMl = ((W + 2 * m) * (D + 2 * m) * (H + m) / 1000);
-  const silicone = Math.ceil((moldMl - partMl) * 1.1);
-  const resin = Math.ceil(partMl * 1.1);
+  const silicone = Math.ceil((moldMl - solidMl) * CAST_SPARE);
+  const resin = Math.ceil((cast.mm3 / 1000) * CAST_SPARE);
   return `# ${region.name} · 레진 주형 계획
 
-완성품 도형 기준 계산이에요. 속이 빈 모양이면 레진 양은 더 적어요.
+완성품 도형 기준 계산이에요. ${cast.hollow ? "벽 두께만큼만 차는 속 빈 모양으로 셌어요." : "속이 꽉 찬 모양으로 셌어요. 속을 비우면 레진 양은 더 적어요."}
 
 | 항목 | 값 |
 |---|---|
 | 원형(마스터) 크기 | ${W.toFixed(1)} × ${D.toFixed(1)} × ${H.toFixed(1)} mm |
 | 몰드 상자 안쪽 | ${(W + 2 * m).toFixed(1)} × ${(D + 2 * m).toFixed(1)} × ${(H + m).toFixed(1)} mm (사방 ${m}mm 여유) |
 | 실리콘 (약) | ${silicone} ml |
-| 레진 (약, 꽉 찬 경우) | ${resin} ml |
+| 레진 (약, ${cast.hollow ? "속 빈 모양" : "꽉 찬 모양"}) | ${resin} ml |
+${cast.hollow ? `| 레진 (꽉 채울 때의 최대) | ${Math.ceil(solidMl * CAST_SPARE)} ml |\n` : ""}
+길이 두 가지예요. 원형으로 실리콘 몰드를 뜨는 길(아래 순서)과, 달그락이 만든 딱딱한 틀에 바로 붓는 길(아래 '틀 파일')이에요.
+딱딱한 틀에 딱딱한 레진을 부으면 빼기가 어려워요. 이형제를 꼭 바르고, 빼기 기울기를 정해 주세요.
 
-## 순서
+## 순서 (실리콘 몰드를 뜨는 길)
 1. 원형 만들기: 같이 받은 STL을 3D 프린트하거나 점토로 빚어요. 표면을 사포(400→800방)로 다듬어요. 원형 표면이 그대로 찍혀요.
 2. 몰드 상자: 폼보드·레고로 위 크기의 상자를 만들고 원형을 바닥에 글루건으로 고정해요.
 3. 실리콘: A·B를 무게 비율대로 섞고, 기포가 덜 생기게 한쪽 구석에서 가늘게 부어요. 경화 시간은 제품 설명을 따라요.
@@ -399,6 +379,7 @@ export function moldPlanMd(region: HousingRegion, form: ProductForm): string | n
 5. 레진: A·B를 정확히 계량해 천천히 섞고, 기포는 이쑤시개·토치(멀리서 짧게)로 빼요. 붓고 경화 시간까지 건드리지 않아요.
 6. 마감: 꺼낸 뒤 버를 칼·사포로 다듬어요.
 
+${moldFilesMd(region, form, printToleranceMm)}
 ## 안전
 - 장갑·환기는 꼭. 덜 굳은 레진이 피부에 닿으면 비누로 바로 씻어요.
 - 피부에 닿는 물건이면 완전 경화(제품 설명의 시간 이상) 뒤에 써요.
@@ -406,11 +387,12 @@ export function moldPlanMd(region: HousingRegion, form: ProductForm): string | n
 ${region.process.length ? `## 대장 메모\n${region.process.map((p, i) => `${i + 1}. ${p}`).join("\n")}\n` : ""}`;
 }
 
-/** 말랑한 주형 계획: 딱딱한 틀에 실리콘·우레탄 고무를 부어 말랑한 부품을 만든다. 양은 꽉 찬 도형 기준의 어림이다 */
-function softMoldPlanMd(region: HousingRegion, form: ProductForm): string | null {
+/** 말랑한 주형 계획: 딱딱한 틀에 실리콘·우레탄 고무를 부어 말랑한 부품을 만든다. 양은 속 빈 모양 기준의 어림이다 */
+function softMoldPlanMd(region: HousingRegion, form: ProductForm, printToleranceMm: number | null): string | null {
   const box = regionBox(region, form); if (!box) return null;
   const W = box.max[0] - box.min[0], D = box.max[1] - box.min[1], H = box.max[2] - box.min[2];
   const solidMl = region.shapeRefs.reduce((a, i) => a + (form.shape[i] ? shapeVolumeMm3(form.shape[i]) : 0), 0) / 1000;
+  const cast = castVolumeMm3(region, form, moldSpec(region, form, printToleranceMm));
   return `# ${region.name} · 말랑한 주형 계획
 
 완성품 도형 기준의 어림이에요. 달그락이 실물로 확인한 방법이 아니에요.
@@ -420,20 +402,19 @@ function softMoldPlanMd(region: HousingRegion, form: ProductForm): string | null
 | 완성 모양(원형) 크기 | ${W.toFixed(1)} × ${D.toFixed(1)} × ${H.toFixed(1)} mm |
 | 벽 두께 | ${region.material.thicknessMm ?? "확인 필요"} mm |
 | 재료 | ${region.material.name || "확인 필요"} |
-| 말랑한 재료 양 (속이 꽉 찬 경우의 최대) | 약 ${Math.ceil(solidMl * 1.1)} ml · 속이 빈 모양이면 훨씬 적어요 |
+| 말랑한 재료 양 (${cast.hollow ? "속 빈 모양" : "꽉 찬 모양"}, 여유 10% 포함) | 약 ${Math.ceil((cast.mm3 / 1000) * CAST_SPARE)} ml |
+${cast.hollow ? `| 꽉 채울 때의 최대 | 약 ${Math.ceil(solidMl * CAST_SPARE)} ml |\n` : ""}
+정확한 양은 작업대의 하우징 화면에서 틀을 만들 때 다시 재서 보여 줘요.
 
-## 달그락이 만들어 주지 못하는 것
-- 말랑한 재료를 부을 **틀(음각)** 파일은 없어요. 같이 받은 STL은 완성 모양이에요.
-- 틀은 (1) CAD에서 상자에서 완성 모양을 빼서 딱딱한 재료로 뽑거나, (2) 완성 모양을 먼저 뽑아 그것으로 틀을 떠서 만들어요.
-- 속이 빈 모양이면 속을 채우는 심(코어)도 필요해요.
-
+${moldFilesMd(region, form, printToleranceMm)}
 ## 순서
-1. 틀 만들기: 두 쪽으로 갈라지게 만들고, 붓는 구멍과 공기 빠지는 구멍을 내요.
-2. 틀 안쪽에 이형제를 발라요(재료 설명서에 맞는 것).
-3. 재료의 A·B를 설명서의 비율대로 계량해 천천히 섞어요.
-4. 한쪽 구석에서 가늘게 부어요. 기포가 올라오게 틀을 톡톡 쳐요.
-5. 설명서의 굳는 시간까지 건드리지 않아요.
-6. 틀을 열어 꺼내고, 넘친 얇은 막을 가위로 다듬어요.
+1. 틀 뽑기: 틀 왼쪽·오른쪽·밑판을 딱딱한 재료로 뽑아요. 안쪽 면의 층 자국이 그대로 찍히니 사포로 다듬어요.
+2. 틀 안쪽과 속심에 이형제를 발라요(재료 설명서에 맞는 것).
+3. 밑판 위에 두 쪽을 세워 맞추고 고무줄이나 집게로 잡아요. 틈으로 새지 않게 해요.
+4. 재료의 A·B를 설명서의 비율대로 계량해 천천히 섞어요.
+5. 붓는 구멍으로 가늘게 부어요. 작은 공기 구멍으로 재료가 올라오면 다 찬 거예요. 기포가 올라오게 틀을 톡톡 쳐요.
+6. 설명서의 굳는 시간까지 건드리지 않아요.
+7. 두 쪽을 벌려 꺼내고, 속심에서 벗겨 내요. 붓는 구멍과 공기 구멍에 남은 기둥, 넘친 얇은 막을 가위로 다듬어요.
 
 ## 안전
 - 장갑·환기는 꼭 해요. 굳기 전의 재료가 피부에 닿으면 바로 씻어요.
@@ -443,18 +424,34 @@ function softMoldPlanMd(region: HousingRegion, form: ProductForm): string | null
 ${region.process.length ? `## 대장 메모\n${region.process.map((p, i) => `${i + 1}. ${p}`).join("\n")}\n` : ""}`;
 }
 
+export type HousingFile = { id: string; filename: string; mimeType: string; content: string; regionId: string; kind: HousingRegion["outputs"][number]["kind"]; label?: string; /** 내려받을 때 서버가 도형을 깎아 만드는 파일(틀·껍데기 STL). content에는 바뀜을 알아보는 원본만 든다 */ generate?: { kind: "housing-solid"; regionId: string; piece: SolidFile["piece"] } };
+
 /** 작업대에서 내려받을 하우징 파일들 */
-export function housingFiles(project: LocalProject): Array<{ id: string; filename: string; mimeType: string; content: string; regionId: string; kind: HousingRegion["outputs"][number]["kind"] }> {
+export function housingFiles(project: LocalProject): HousingFile[] {
   const plan = project.housing, form = project.productForm;
   if (!plan || !form) return [];
   const stem = project.name.replace(/[\\/:*?"<>|]/g, "").slice(0, 40) || "dalgeurak";
-  const out: ReturnType<typeof housingFiles> = [];
+  const tol = printToleranceOf(project);
+  const out: HousingFile[] = [];
   for (const r of plan.regions) {
     const kinds = generatedKinds(r.method);
-    if (kinds.includes("stl") && !hasLinkedUpload(r.id, project.uploads)) out.push({ id: `housing:${r.id}:stl`, filename: `${stem}-${r.name}.stl`, mimeType: "model/stl", content: regionStl(r, form), regionId: r.id, kind: "stl" });
-    if (kinds.includes("dxf_unfold")) { const svg = ppUnfoldSvg(r, form); if (svg) out.push({ id: `housing:${r.id}:unfold`, filename: `${stem}-${r.name}-PP전개도.svg`, mimeType: "image/svg+xml", content: svg, regionId: r.id, kind: "dxf_unfold" }); }
+    const linked = hasLinkedUpload(r.id, project.uploads);
+    if (kinds.includes("stl") && !linked) out.push({ id: `housing:${r.id}:stl`, filename: `${stem}-${r.name}.stl`, mimeType: "model/stl", content: regionStl(r, form), regionId: r.id, kind: "stl" });
+    if (kinds.includes("dxf_unfold")) {
+      const net = unfoldNet(r, form).net;
+      if (net) {
+        const what = r.method === "plastic_form" ? "PP판전개도" : "PP전개도";
+        out.push({ id: `housing:${r.id}:unfold`, filename: `${stem}-${r.name}-${what}.svg`, mimeType: "image/svg+xml", content: netSvg(net), regionId: r.id, kind: "dxf_unfold" });
+        out.push({ id: `housing:${r.id}:unfold-pdf`, filename: `${stem}-${r.name}-${what}.pdf`, mimeType: "application/pdf", content: netPdf(net), regionId: r.id, kind: "pdf_unfold", label: `A4 ${pdfPages(net)}장` });
+      }
+    }
     if (kinds.includes("svg_cut")) { const svg = laserPanelsSvg(r, form); if (svg) out.push({ id: `housing:${r.id}:cut`, filename: `${stem}-${r.name}-재단.svg`, mimeType: "image/svg+xml", content: svg, regionId: r.id, kind: "svg_cut" }); }
-    if (kinds.includes("mold_plan")) { const md = moldPlanMd(r, form); if (md) out.push({ id: `housing:${r.id}:mold`, filename: `${stem}-${r.name}-주형계획.md`, mimeType: "text/markdown; charset=utf-8", content: md, regionId: r.id, kind: "mold_plan" }); }
+    if (kinds.includes("mold_plan")) { const md = moldPlanMd(r, form, tol); if (md) out.push({ id: `housing:${r.id}:mold`, filename: `${stem}-${r.name}-주형계획.md`, mimeType: "text/markdown; charset=utf-8", content: md, regionId: r.id, kind: "mold_plan" }); }
+    // 틀(주형)과 속 빈 두 쪽 껍데기(프린트): 서버가 내려받을 때 깎아 만든다
+    if (isCast(r.method) || (isPrint(r.method) && !linked)) {
+      const source = JSON.stringify({ region: { method: r.method, shapeRefs: r.shapeRefs, material: r.material, toleranceMm: r.toleranceMm, mold: r.mold, split: r.split }, shapes: r.shapeRefs.map((i) => form.shape[i]), features: form.features, internals: form.internals, tol });
+      for (const f of solidFiles(r, form, tol).files) out.push({ id: `housing:${r.id}:${f.piece}`, filename: `${stem}-${r.name}-${f.suffix}.stl`, mimeType: "model/stl", content: source, regionId: r.id, kind: f.piece.startsWith("mold") ? "mold_stl" : "shell_stl", label: f.label, generate: { kind: "housing-solid", regionId: r.id, piece: f.piece } });
+    }
   }
   return out;
 }

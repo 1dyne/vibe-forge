@@ -1,0 +1,311 @@
+// 주형 틀, 속 빈 두 쪽 껍데기, 부품 받침대를 실제로 뽑을 수 있는 STL로 만든다(서버 전용).
+// 도형을 합치고 빼는 계산은 정밀 목업과 같은 manifold-3d(WASM)에 맡긴다. 결과는 항상 닫힌 덩어리다.
+// 어떤 값으로 만들지는 lib/housing-make.ts가 정한다(값이 없으면 묻는 자리). 여기서는 그 값대로 깎기만 한다.
+// 실물로 뽑거나 부어 확인한 것은 아니다. 만든 파일마다 print-check의 메시 검사를 돌려 결과를 함께 낸다.
+import { checkMesh, type IndexedMesh } from "@dalgeurak/print-check";
+import { printerFacts } from "./checkers/print";
+import { footprint } from "./form-check";
+import { regionBox } from "./housing-geom";
+import { AXIS_INDEX, CAST_SPARE, isCast, moldSpec, shellSpec, solidFiles, type MoldSpec, type ShellSpec, type SolidFile } from "./housing-make";
+import { loadKernel } from "./mockup-stl";
+import type { HousingRegion, LocalProject, ProductForm, ProductInternal, ShapePart } from "./project-types";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type K = any; // manifold-3d의 Manifold 클래스
+type Body = any;
+
+const SEG = 64;
+const cube = (M: K, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): Body => M.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0]);
+/** 서 있는 원기둥·원뿔대 (z0→z1, 아래 반지름 → 위 반지름) */
+const cyl = (M: K, cx: number, cy: number, z0: number, z1: number, rLow: number, rHigh = rLow): Body => M.cylinder(z1 - z0, rLow, rHigh, SEG).translate([cx, cy, z0]);
+/** x축으로 누운 원기둥 (x0→x1) */
+const cylX = (M: K, x0: number, x1: number, y: number, z: number, r: number): Body => M.cylinder(x1 - x0, r, r, SEG).rotate([0, 90, 0]).translate([x0, y, z]);
+const union = (bodies: Body[]): Body => bodies.reduce((a, b) => a.add(b));
+const radiusOf = (s: ShapePart) => Math.min(s.size[0], s.size[1]) / 2;
+
+function outerOf(M: K, s: ShapePart): Body {
+  const [sx, sy, sz] = s.size, [px, py, pz] = s.position;
+  if (s.primitive === "box") return cube(M, px - sx / 2, py - sy / 2, pz, px + sx / 2, py + sy / 2, pz + sz);
+  if (s.primitive === "cylinder") return cyl(M, px, py, pz, pz + sz, radiusOf(s));
+  if (s.primitive === "cone") return cyl(M, px, py, pz, pz + sz, radiusOf(s), 0);
+  return M.sphere(1, SEG).scale([sx / 2, sy / 2, sz / 2]).translate([px, py, pz + sz / 2]);
+}
+
+/** 타원체의 안쪽 면: 겉면에서 수직으로 t만큼 들어간 면(벽 두께가 어디서나 t). 너무 납작하면 만들 수 없어 null */
+function ellipsoidInset(M: K, s: ShapePart, t: number): Body | null {
+  const a = s.size[0] / 2, b = s.size[1] / 2, c = s.size[2] / 2;
+  if (Math.min(a, b, c) - t < 0.5 || t >= (Math.min(a, b, c) ** 2) / Math.max(a, b, c) - 0.5) return null;
+  return M.sphere(1, SEG).warp((v: number[]) => {
+    const [x, y, z] = v, nx = x / a, ny = y / b, nz = z / c, l = Math.hypot(nx, ny, nz) || 1;
+    v[0] = a * x - (t * nx) / l; v[1] = b * y - (t * ny) / l; v[2] = c * z - (t * nz) / l;
+  }).translate([s.position[0], s.position[1], s.position[2] + c]);
+}
+
+/** 사방이 막힌 속(벽 두께 t만큼 모든 면에서 들어간 모양). 그 도형이 너무 작으면 null */
+function closedInner(M: K, s: ShapePart, t: number): Body | null {
+  const [sx, sy, sz] = s.size, [px, py, pz] = s.position;
+  if (s.primitive === "box") return sx > 2 * t + 0.5 && sy > 2 * t + 0.5 && sz > 2 * t + 0.5 ? cube(M, px - sx / 2 + t, py - sy / 2 + t, pz + t, px + sx / 2 - t, py + sy / 2 - t, pz + sz - t) : null;
+  if (s.primitive === "cylinder") return radiusOf(s) > t + 0.25 && sz > 2 * t + 0.5 ? cyl(M, px, py, pz + t, pz + sz - t, radiusOf(s) - t) : null;
+  if (s.primitive === "cone") {
+    // 비스듬한 면을 수직으로 t만큼 들인 작은 원뿔
+    const r = radiusOf(s), alpha = Math.atan2(r, sz);
+    const rBase = ((sz - t) * r) / sz - t / Math.cos(alpha), hTop = sz - t / Math.sin(alpha);
+    return rBase > 0.5 && hTop > t + 0.5 ? cyl(M, px, py, pz + t, pz + hTop, rBase, 0) : null;
+  }
+  return ellipsoidInset(M, s, t);
+}
+
+/** 삼각형 → 이진 STL */
+function toStl(body: Body, header: string): { stl: Uint8Array; mesh: IndexedMesh; triangles: number } {
+  const mesh = body.getMesh();
+  const stride = mesh.numProp, v = mesh.vertProperties, tri = mesh.triVerts, count = tri.length / 3;
+  const out = new Uint8Array(84 + count * 50), view = new DataView(out.buffer);
+  new TextEncoder().encodeInto(header.slice(0, 79), out);
+  view.setUint32(80, count, true);
+  for (let i = 0; i < count; i++) {
+    const p = [0, 1, 2].map((k) => { const at = tri[i * 3 + k] * stride; return [v[at], v[at + 1], v[at + 2]]; });
+    const [ux, uy, uz] = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]], [wx, wy, wz] = [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]];
+    let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx; const len = Math.hypot(nx, ny, nz) || 1; nx /= len; ny /= len; nz /= len;
+    [nx, ny, nz, ...p.flat()].forEach((value, k) => view.setFloat32(84 + i * 50 + k * 4, value, true));
+  }
+  const positions: number[] = [];
+  for (let i = 0; i < v.length / stride; i++) positions.push(v[i * stride], v[i * stride + 1], v[i * stride + 2]);
+  return { stl: out, mesh: { positions, indices: Array.from(tri as ArrayLike<number>) }, triangles: count };
+}
+
+/** 바닥이 z=0에 닿고 가운데가 원점에 오게 옮긴다 */
+function toBed(body: Body): Body {
+  const b = body.boundingBox();
+  return body.translate([-(b.min[0] + b.max[0]) / 2, -(b.min[1] + b.max[1]) / 2, -b.min[2]]);
+}
+
+export type MeshFinding = { ruleId: string; severity: "info" | "warning" | "blocked"; message: string; evidence: string; fix?: string };
+export type BuiltPiece = SolidFile & { triangles: number; sizeMm: [number, number, number]; volumeMm3: number; stl: Uint8Array; findings: MeshFinding[]; skipped: string[] };
+
+/** 만든 덩어리 하나를 STL로 바꾸고 메시 검사(print-check)를 돌린다. 프린터 값은 프로젝트에 있는 것만 쓴다(없으면 그 검사는 건너뛰고 이유를 남긴다) */
+function finish(file: SolidFile, body: Body, project: LocalProject): BuiltPiece {
+  if (body.isEmpty()) throw new SolidError(`${file.label}: 남는 모양이 없어요. 벽 두께나 틀 벽 여유를 확인해 주세요.`);
+  const placed = toBed(body);
+  const { stl, mesh, triangles } = toStl(placed, `dalgrak forge ${file.piece}`);
+  const b = placed.boundingBox();
+  const facts = printerFacts(project);
+  const result = checkMesh({ process: { kind: "fdm", ...(facts.bed ? { bedMm: facts.bed } : {}), ...(facts.nozzleMm != null ? { nozzleMm: facts.nozzleMm } : {}), ...(facts.layerHeightMm != null ? { layerHeightMm: facts.layerHeightMm } : {}) }, parts: [{ id: file.piece, name: file.label, mesh }] }, { locale: "ko" });
+  return {
+    ...file, triangles, sizeMm: [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]].map((x) => Math.round(x * 100) / 100) as [number, number, number], volumeMm3: placed.volume(), stl,
+    findings: result.findings.map((f) => ({ ruleId: f.ruleId, severity: f.severity, message: f.message, evidence: f.evidence, ...(f.fix ? { fix: f.fix } : {}) })),
+    skipped: result.skipped.map((s) => s.why)
+  };
+}
+
+/** 사람에게 그대로 보일 "만들지 못했어요" */
+export class SolidError extends Error {}
+
+const shapesOf = (region: HousingRegion, form: ProductForm) => region.shapeRefs.map((index) => ({ index, shape: form.shape[index] })).filter((x): x is { index: number; shape: ShapePart } => !!x.shape);
+
+// ───────────── 두 쪽으로 갈라지는 주형 틀 ─────────────
+
+export type MoldBuild = { kind: "mold"; spec: MoldSpec; pieces: BuiltPiece[]; castMm3: number; castMl: number; hollow: boolean; moldMm3: number };
+
+/**
+ * 주형 틀 세 조각: 왼쪽·오른쪽 틀(가운데에서 갈라진다)과 밑판(+ 속심).
+ * 부을 때는 밑판을 바닥에 놓고 두 쪽을 세워 맞춘 뒤 위의 붓는 구멍으로 붓는다(부품은 뒤집힌 채 만들어진다. 바닥이 위).
+ * 틀 안쪽 좌표는 완성품 형태의 좌표와 같다.
+ */
+function buildMold(M: K, region: HousingRegion, form: ProductForm, project: LocalProject, spec: MoldSpec, files: SolidFile[]): MoldBuild {
+  const box = regionBox(region, form)!;
+  const [x0, y0, z0] = box.min, [x1, y1, z1] = box.max;
+  const m = spec.marginMm, t = spec.wallMm ?? 0, over = 1, plateT = m / 2;
+  const shapes = shapesOf(region, form);
+  const outer = union(shapes.map((s) => outerOf(M, s.shape)));
+  const tan = Math.tan((spec.draftDeg * Math.PI) / 180);
+  const coreParts: Body[] = [];
+  for (const c of spec.cores) {
+    const s = shapes.find((x) => x.index === c.index)!.shape;
+    const [sx, sy, sz] = s.size, [px, py, pz] = s.position;
+    if (c.kind === "open") {
+      // 위가 열린 그릇의 속: 바닥 두께 t 위에서 부위 맨 위까지. 기울기를 주면 아래로 갈수록 좁아진다(벽은 아래로 갈수록 두꺼워진다)
+      const shrink = (sz - t) * tan;
+      if (s.primitive === "box") {
+        const hx = sx / 2 - t, hy = sy / 2 - t;
+        if (hx - shrink < 0.5 || hy - shrink < 0.5) throw new SolidError(`${s.name}: 빼기 기울기 ${spec.draftDeg}도를 주면 속심 아래쪽이 남지 않아요. 기울기를 줄이거나 도형을 넓혀 주세요.`);
+        const pts: number[][] = [];
+        for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { pts.push([px + a * (hx - shrink), py + b * (hy - shrink), pz + t]); pts.push([px + a * hx, py + b * hy, pz + sz]); }
+        coreParts.push(M.hull(pts), cube(M, px - hx, py - hy, pz + sz - 0.01, px + hx, py + hy, z1 + over));
+      } else {
+        const r = radiusOf(s) - t;
+        if (r - shrink < 0.5) throw new SolidError(`${s.name}: 빼기 기울기 ${spec.draftDeg}도를 주면 속심 아래쪽이 남지 않아요. 기울기를 줄이거나 도형을 넓혀 주세요.`);
+        coreParts.push(cyl(M, px, py, pz + t, pz + sz, r - shrink, r), cyl(M, px, py, pz + sz - 0.01, z1 + over, r));
+      }
+    } else if (c.kind === "neck") {
+      const inner = ellipsoidInset(M, s, t);
+      if (!inner) throw new SolidError(`${s.name}: 벽 두께 ${t}mm로 속을 비울 수 없어요.`);
+      coreParts.push(inner, cyl(M, px, py, pz + sz / 2, z1 + over, c.neckRadiusMm!));
+    }
+  }
+  const core = coreParts.length ? union(coreParts) : null;
+  // 부을 재료가 차는 자리: 겉모양에서 속심을 뺀 것
+  const cast = core ? outer.subtract(core) : outer;
+  let block = cube(M, x0 - m, y0 - m, z0 - m, x1 + m, y1 + m, z1).subtract(outer);
+  if (core) block = block.subtract(core);
+  let plate = cube(M, x0 - m, y0 - m, z1, x1 + m, y1 + m, z1 + plateT);
+  // 붓는 구멍과 공기 구멍: 가장 아래 도형의 바닥으로(부을 때는 이쪽이 위다). 붓는 구멍은 갈라지는 면 위에 둔다
+  const low = [...shapes].sort((p, q) => p.shape.position[2] - q.shape.position[2] || q.shape.size[0] * q.shape.size[1] - p.shape.size[0] * p.shape.size[1])[0].shape;
+  const [lx, ly, lz] = low.position, pr = spec.pourMm / 2, vr = spec.ventMm / 2;
+  block = block.subtract(cyl(M, lx, ly, z0 - m - 1, lz + (low.primitive === "sphere" ? Math.min(low.size[2] / 2, pr + 0.5) : 0.5), pr));
+  if (low.primitive !== "sphere") {
+    const q = Math.max(vr + 0.5, t / 2, 1.5);
+    const spots: Array<[number, number]> = low.primitive === "box"
+      ? [[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => [lx + a * (low.size[0] / 2 - q), ly + b * (low.size[1] / 2 - q)])
+      : [45, 135, 225, 315].map((deg) => [lx + Math.cos((deg * Math.PI) / 180) * (radiusOf(low) - q), ly + Math.sin((deg * Math.PI) / 180) * (radiusOf(low) - q)]);
+    for (const [vx, vy] of spots) if (Math.hypot(vx - lx, vy - ly) > pr + vr + 1) block = block.subtract(cyl(M, vx, vy, z0 - m - 1, lz + 0.5, vr));
+  }
+  // 가운데(붓는 구멍을 지나는 면)에서 두 쪽으로 가른다
+  const [pos, neg] = block.splitByPlane([1, 0, 0], lx);
+  let a: Body = neg, b: Body = pos;
+  const c = spec.pinClearanceMm;
+  if (c != null && spec.pinMm >= 2) {
+    const pd = spec.pinMm, r = pd / 2, blockH = z1 - (z0 - m);
+    // 맞춤 핀 둘: 높이를 다르게 둬서 두 쪽을 거꾸로 맞출 수 없다
+    for (const [py, pz] of [[y0 - m / 2, z0 - m + blockH / 4], [y1 + m / 2, z0 - m + (3 * blockH) / 4]] as Array<[number, number]>) {
+      a = a.add(cylX(M, lx - pd, lx + pd, py, pz, r));
+      b = b.subtract(cylX(M, lx - 0.01, lx + pd + 1, py, pz, r + c));
+    }
+    // 밑판의 맞춤 핀: 두 쪽 틀을 밑판 위에 끼워 세운다
+    const cy = (y0 + y1) / 2;
+    for (const [px, half] of [[x0 - m / 2, "a"], [x1 + m / 2, "b"]] as Array<[number, "a" | "b"]>) {
+      plate = plate.add(cyl(M, px, cy, z1 - pd, z1 + over, r));
+      const hole = cyl(M, px, cy, z1 - pd - 1, z1 + 0.01, r + c);
+      if (half === "a") a = a.subtract(hole); else b = b.subtract(hole);
+    }
+  }
+  const corePiece = core ? plate.add(core) : plate;
+  for (const [name, body] of [["틀 왼쪽", a], ["틀 오른쪽", b], ["밑판", corePiece]] as Array<[string, Body]>) if (body.decompose().length !== 1) throw new SolidError(`${name}이 한 덩어리로 나오지 않았어요. 벽 두께, 틀 벽 여유, 도형 배치를 확인해 주세요.`);
+  // 뽑는 방향: 두 쪽 틀은 갈라지는 면이 위로(핀이 위로 서고 속이 위로 열린다), 밑판은 판이 바닥으로
+  const bodies: Record<string, Body> = { "mold-a": a.rotate([0, -90, 0]), "mold-b": b.rotate([0, 90, 0]), "mold-core": corePiece.rotate([180, 0, 0]) };
+  const pieces = files.map((f) => finish(f, bodies[f.piece], project));
+  const castMm3 = cast.volume();
+  return { kind: "mold", spec, pieces, castMm3, castMl: Math.ceil((castMm3 / 1000) * CAST_SPARE), hollow: !!core, moldMm3: pieces.reduce((s, p) => s + p.volumeMm3, 0) };
+}
+
+// ───────────── 속이 빈 두 쪽 껍데기 ─────────────
+
+export type ShellBuild = { kind: "shell"; spec: ShellSpec; pieces: BuiltPiece[]; shellMm3: number; cavityMm3: number; lip: boolean; solidShapes: string[]; openings: number };
+
+function buildShell(M: K, region: HousingRegion, form: ProductForm, project: LocalProject, spec: ShellSpec, files: SolidFile[]): ShellBuild {
+  const box = regionBox(region, form)!;
+  const shapes = shapesOf(region, form);
+  const t = spec.wallMm;
+  const outer = union(shapes.map((s) => outerOf(M, s.shape)));
+  const inners = (inset: number) => shapes.map((s) => closedInner(M, s.shape, inset));
+  const first = inners(t);
+  const solidShapes = shapes.filter((_, i) => !first[i]).map((s) => s.shape.name);
+  const hollow = first.filter(Boolean);
+  if (!hollow.length) throw new SolidError(`${region.name}: 벽 두께 ${t}mm로 속을 비울 수 있는 도형이 없어요. 벽을 얇게 하거나 도형을 키워 주세요.`);
+  const inner = union(hollow);
+  let shell = outer.subtract(inner);
+  // 겉 기능(단추·화면·케이블)의 구멍: 그 면의 벽을 뚫는다
+  const pad = 6;
+  const cuts: Body[] = [];
+  for (const f of form.features) {
+    const [fx, fy, fz] = f.position, [w, h] = f.size, depth = t + 1;
+    if (fx < box.min[0] - pad || fx > box.max[0] + pad || fy < box.min[1] - pad || fy > box.max[1] + pad || fz < box.min[2] - pad || fz > box.max[2] + pad) continue;
+    if (f.facing === "front" || f.facing === "back") cuts.push(cube(M, fx - w / 2, fy - depth, fz - h / 2, fx + w / 2, fy + depth, fz + h / 2));
+    else if (f.facing === "left" || f.facing === "right") cuts.push(cube(M, fx - depth, fy - w / 2, fz - h / 2, fx + depth, fy + w / 2, fz + h / 2));
+    else cuts.push(cube(M, fx - w / 2, fy - h / 2, fz - depth, fx + w / 2, fy + h / 2, fz + depth));
+  }
+  const k = AXIS_INDEX[spec.axis];
+  const normal = [0, 0, 0]; normal[k] = 1;
+  const [pos, neg] = shell.splitByPlane(normal, spec.atMm);
+  let a: Body = neg, b: Body = pos, lip = false;
+  const c = spec.clearanceMm;
+  if (c != null) {
+    // 맞춤 턱: 아래쪽 껍데기 안벽에서 올라와 위쪽 껍데기 안으로 들어가는 얇은 띠. 턱 두께는 벽 두께, 높이는 벽 두께의 두 배
+    const mid = inners(t + c), deep = inners(t + c + t);
+    if (shapes.every((_, i) => !first[i] || (mid[i] && deep[i]))) {
+      const band = (from: number, to: number) => { const lo = [box.min[0] - 1, box.min[1] - 1, box.min[2] - 1], hi = [box.max[0] + 1, box.max[1] + 1, box.max[2] + 1]; lo[k] = from; hi[k] = to; return cube(M, lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]); };
+      const hole = union(deep.filter(Boolean));
+      const lower = inner.subtract(hole).intersect(band(spec.atMm - 2 * t, spec.atMm + 0.01));
+      const upper = union(mid.filter(Boolean)).subtract(hole).intersect(band(spec.atMm, spec.atMm + 2 * t));
+      a = a.add(lower).add(upper); lip = true;
+    }
+  }
+  if (cuts.length) { const all = union(cuts); a = a.subtract(all); b = b.subtract(all); shell = shell.subtract(all); }
+  for (const [name, body] of [[files[0].label, a], [files[1].label, b]] as Array<[string, Body]>) {
+    if (body.isEmpty()) throw new SolidError(`${name}: 가르는 자리(${spec.atMm}mm)가 모양 밖이에요. split.atMm을 고쳐 주세요.`);
+  }
+  // 뽑는 방향: 턱이 있는 쪽은 가른 면이 위로, 다른 쪽은 가른 면이 바닥으로
+  const up: Record<string, number[]> = { x: [0, -90, 0], y: [90, 0, 0], z: [0, 0, 0] }, down: Record<string, number[]> = { x: [0, 90, 0], y: [-90, 0, 0], z: [180, 0, 0] };
+  const pieces = [finish(files[0], a.rotate(up[spec.axis]), project), finish(files[1], b.rotate(down[spec.axis]), project)];
+  return { kind: "shell", spec, pieces, shellMm3: shell.volume(), cavityMm3: inner.volume(), lip, solidShapes, openings: cuts.length };
+}
+
+export type RegionBuild = MoldBuild | ShellBuild;
+
+/** 부위 하나의 입체 파일을 만든다. 만들 것이 없으면 null, 값이 모자라 만들 수 없으면 SolidError */
+export async function buildRegion(project: LocalProject, regionId: string): Promise<RegionBuild | null> {
+  const form = project.productForm, region = project.housing?.regions.find((r) => r.id === regionId);
+  if (!form || !region) return null;
+  const tol = printerFacts(project).printToleranceMm ?? null;
+  const plan = solidFiles(region, form, tol);
+  if (plan.blocked) throw new SolidError(plan.blocked);
+  if (!plan.files.length) return null;
+  const { Manifold: M } = await loadKernel();
+  try {
+    return isCast(region.method) ? buildMold(M, region, form, project, moldSpec(region, form, tol), plan.files) : buildShell(M, region, form, project, shellSpec(region, form, tol), plan.files);
+  } catch (error) {
+    if (error instanceof SolidError) throw error;
+    throw new SolidError(`${region.name}: 도형을 깎다가 실패했어요. 도형의 크기와 벽 두께를 확인해 주세요.`);
+  }
+}
+
+// ───────────── 올린 껍데기 안에 넣는 부품 받침대 ─────────────
+
+export type TraySpec = { clearanceMm: number; screw: { name: string; mm: number } | null; questions: string[] };
+/** 받침대 판·벽 두께 mm: 하우징 벽 권장 값 (print-check FDM_ENCLOSURE_WALL_MM) */
+const TRAY_WALL_MM = 2;
+/** 부품 자리를 두르는 낮은 턱의 두께 mm: 프린트 벽 하한 (checkHousing의 1.2mm) */
+const TRAY_RIM_MM = 1.2;
+const SCREW_MM: Record<string, number> = { M2: 2, "M2.5": 2.5, M3: 3, M4: 4 };
+
+/** 받침대를 어떤 값으로 만들지. 끼움 여유가 없으면 만들지 않는다(SolidError) */
+export function traySpec(project: LocalProject, regionId?: string): TraySpec {
+  const region = project.housing?.regions.find((r) => r.id === regionId);
+  const clearance = region?.toleranceMm ?? printerFacts(project).printToleranceMm ?? null;
+  if (clearance == null) throw new SolidError("부품 자리의 끼움 여유를 몰라서 받침대를 만들지 못했어요. 이 파일을 이은 하우징 부위의 끼움 공차(toleranceMm)나 프린터 오차(printer.printToleranceMm)를 정해 주세요.");
+  const detail = (region?.join ?? []).filter((j) => j.method === "screw").map((j) => j.detail).join(" ");
+  const found = /M\s?(2\.5|2|3|4)(?![\d.])/i.exec(detail);
+  const screw = found ? { name: `M${found[1]}`, mm: SCREW_MM[`M${found[1]}`] } : null;
+  return { clearanceMm: clearance, screw, questions: screw ? [] : ["나사 기둥은 넣지 않았어요. 나사로 고정하려면 이은 하우징 부위의 결합(join)을 나사(screw)로 적고 규격(M2·M2.5·M3·M4)을 설명에 넣어 주세요."] };
+}
+
+export type TrayBuild = { spec: TraySpec; piece: BuiltPiece; pockets: string[]; skipped: string[] };
+
+/**
+ * 안 부품을 제자리에 앉히는 받침대: 바닥 판 + 부품마다 낮은 턱(자리) + (나사 규격이 있으면) 네 귀퉁이 나사 기둥.
+ * 올린 껍데기의 속 모양은 달그락이 모르므로, 껍데기 안 어디에 어떻게 붙일지는 사람이 정한다.
+ */
+export async function buildTray(project: LocalProject, regionId?: string): Promise<TrayBuild> {
+  const parts = project.productForm?.internals ?? [];
+  if (!parts.length) throw new SolidError("안에 들어갈 부품 배치가 아직 없어서 받침대를 만들지 못했어요. 완성품 형태(set_product_form)에 안 부품을 넣어 주세요.");
+  const spec = traySpec(project, regionId);
+  const { Manifold: M } = await loadKernel();
+  const c = spec.clearanceMm, w = TRAY_WALL_MM, rim = TRAY_RIM_MM;
+  const floorZ = Math.min(...parts.map((p) => p.position[2]));
+  // 맨 아래에 놓인 부품만 자리를 만든다. 다른 부품 위에 얹힌 부품은 받침대에 닿지 않는다
+  const seated = parts.filter((p) => p.position[2] <= floorZ + 0.5), stacked = parts.filter((p) => p.position[2] > floorZ + 0.5);
+  const rect = (p: ProductInternal, grow: number) => { const [sx, sy] = footprint(p); return [p.position[0] - sx / 2 - grow, p.position[1] - sy / 2 - grow, p.position[0] + sx / 2 + grow, p.position[1] + sy / 2 + grow]; };
+  const outerRects = seated.map((p) => rect(p, c + rim));
+  let bx0 = Math.min(...outerRects.map((r) => r[0])), by0 = Math.min(...outerRects.map((r) => r[1])), bx1 = Math.max(...outerRects.map((r) => r[2])), by1 = Math.max(...outerRects.map((r) => r[3]));
+  let body: Body;
+  const rims = union(seated.map((p) => { const r = rect(p, c + rim); return cube(M, r[0], r[1], w - 0.01, r[2], r[3], w + Math.min(p.size[2], 2 * w)); }));
+  const pockets = union(seated.map((p) => { const r = rect(p, c); return cube(M, r[0], r[1], w, r[2], r[3], w + p.size[2] + 5); }));
+  if (spec.screw) {
+    // 나사 기둥: 구멍은 나사 지름에서 0.25mm를 뺀 값(나사가 물리게), 구멍 둘레 벽은 구멍 지름만큼 (print-check의 셀프 태핑 규칙과 같은 값)
+    const pilot = spec.screw.mm - 0.25, od = 3 * pilot, height = 2 * spec.screw.mm + 1;
+    bx0 -= od; bx1 += od;
+    body = cube(M, bx0, by0, 0, bx1, by1, w).add(rims).subtract(pockets);
+    for (const [px, py] of [[bx0 + od / 2, by0 + od / 2], [bx1 - od / 2, by0 + od / 2], [bx0 + od / 2, by1 - od / 2], [bx1 - od / 2, by1 - od / 2]]) body = body.add(cyl(M, px, py, w - 0.01, w + height, od / 2)).subtract(cyl(M, px, py, w, w + height + 1, pilot / 2));
+  } else body = cube(M, bx0, by0, 0, bx1, by1, w).add(rims).subtract(pockets);
+  const piece = finish({ piece: "shell-a", label: "부품 받침대", suffix: "부품받침대" }, body, project);
+  return { spec, piece, pockets: seated.map((p) => `${p.ref} ${p.label}`), skipped: stacked.map((p) => `${p.ref} ${p.label}`) };
+}
