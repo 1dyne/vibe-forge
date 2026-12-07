@@ -135,12 +135,13 @@ export default function CodeView({ project, onProject, connectorOnly = false }: 
   const marks = useMemo(() => {
     const changed = new Set<number>(); const removedAfter = new Set<number>();
     const hit = aiFiles.find((f) => f.path === file?.path);
-    if (hit && hit.after !== null) {
+    // 그 뒤에 되돌리거나 사람이 고쳤으면 줄 번호가 맞지 않으니 표시하지 않는다
+    if (hit && hit.after !== null && hit.after === file?.content) {
       let last = 0;
       for (const line of diffLines(hit.before, hit.after)) { if (line.kind === "add") changed.add(line.newNo!); if (line.kind === "del") removedAfter.add(last); if (line.newNo) last = line.newNo; }
     }
     return { changed, removedAfter };
-  }, [aiFiles, file?.path]);
+  }, [aiFiles, file?.path, file?.content]);
 
   function open(path: string, line: number | null = null) { setSelected(path); setFocusLine(line); setDraft(null); setTab("file"); setTreeOpen(false); }
 
