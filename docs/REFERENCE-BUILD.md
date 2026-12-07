@@ -74,3 +74,7 @@
 - `app/api/projects/[id]/uploads/`, `app/api/projects/[id]/reference/`: 사람이 쓰는 길
 - `app/reference-view.tsx`, `app/uploads-view.tsx`, `app/upload-3d.tsx`, `app/original-firmware.tsx`: 화면
 - 테스트: `tests/reference-build.test.ts`, `tests/uploads.test.ts`
+
+## 그림으로 만든 외형
+
+'외형 파일'에서 그림 한 장으로 외형을 만들 수 있어요(`docs/SHAPE3D.md`). 이렇게 만든 파일에는 출처(도구, 라이선스, 달그락이 확인하지 못한 라이선스, 그림 파일 이름)가 붙고, '원작과 출처'와 내려받는 문서의 출처 표시에 들어가요. 실제 치수가 없어서 사람이 가장 긴 변을 정하기 전에는 들어가는지 검사를 하지 않아요.
