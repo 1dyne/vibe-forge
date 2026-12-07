@@ -7,6 +7,7 @@ import { emptyProfile, personPart, workflowFor } from "./workflow";
 import { forgetLegacyTokens, takeLegacyTokens } from "./users";
 import { currentVault, open, seal, vaultFor, withVault, type Vault } from "./vault";
 import { importOnce, readRows, snapshotOf, usingPostgres, writeRows, type Row } from "./row-store";
+import { removeOwnerUploads, removeProjectUploads } from "./uploads/store";
 
 const labels: Array<[DesignSlot["key"], string]> = [
   ["power", "전원"],
@@ -391,11 +392,14 @@ export function deleteOwnerData(ownerId: string): Promise<number> {
     const kept = database.projects.filter((project) => project.ownerId !== ownerId);
     const keptHidden = database.hidden.projects.filter((project) => project.ownerId !== ownerId);
     const removed = database.projects.length - kept.length + database.hidden.projects.length - keptHidden.length;
+    const removedIds = [...database.projects, ...database.hidden.projects].filter((project) => project.ownerId === ownerId).map((project) => project.id);
     database.projects = kept;
     database.hidden.projects = keptHidden;
     if (database.profiles) delete database.profiles[ownerId];
     delete database.hidden.profiles[ownerId];
     await writeDatabase(database);
+    // 올린 외형 파일도 함께 지운다 (lib/uploads/store.ts)
+    await removeOwnerUploads(ownerId, removedIds);
     return removed;
   });
 }
@@ -455,6 +459,8 @@ export function deleteProject(id: string, ownerId: string | null): Promise<boole
     if (!project || (ownerId === null ? Boolean(project.ownerId) : project.ownerId !== ownerId)) return false;
     database.projects = database.projects.filter((item) => item.id !== id);
     await writeDatabase(database);
+    // 올린 외형 파일도 함께 지운다 (lib/uploads/store.ts)
+    await removeProjectUploads(id);
     return true;
   });
 }

@@ -131,6 +131,10 @@ export type LocalProject = {
   scope?: import("./scope").ProjectScope;
   /** 따라 해 보고 싶은 참고 링크(출처·라이선스·원작자 포함). scope.ts */
   references?: import("./scope").ProjectReference[];
+  /** 공개된 원작을 그대로 만들 때: 원작에서 읽어 들여온 것(부품·배선·펌웨어 위치·외형 파일·라이선스)과 사람의 판단 기록. lib/reference-build */
+  referenceBuild?: import("./reference-build/types").ReferenceBuild;
+  /** 사람이 올린 외형 파일(STL·3MF·STEP)의 요약. 내용은 따로 저장한다. lib/uploads */
+  uploads?: import("./uploads/types").ShapeUpload[];
   /** 빌드 시작 문. 새 프로젝트는 startedAt null로 태어나고 사람이 '빌드 시작'을 눌러야 찬다. 이 필드가 없으면 문이 생기기 전 프로젝트라 이미 시작한 것으로 본다. analysis.ts */
   buildStart?: import("./analysis").BuildStart;
   buildPlan?: BuildPlan;
@@ -367,7 +371,8 @@ export type AgentPlan = {
 // print_flex·soft_cast·plastic_form은 말랑하거나 휘는 하우징(몸에 차는 것 등)을 위한 방식이다. 딱딱한 프린트의 규칙을 느슨하게 하지 않고 따로 둔다
 export type FabMethod = "print_fdm" | "print_resin" | "print_flex" | "resin_cast" | "soft_cast" | "pp_sheet" | "plastic_form" | "laser_cut" | "foam_board" | "fabric_sew" | "off_the_shelf" | "none";
 export type JoinMethod = "screw" | "heat_insert" | "snap" | "magnet" | "tape" | "glue" | "slot" | "sew" | "velcro";
-export type HousingOutputKind = "stl" | "scad" | "dxf_unfold" | "svg_cut" | "pattern_pdf" | "mold_plan" | "buy_link";
+// upload = 사람이 올린 외형 파일(lib/uploads). 연결된 부위는 달그락이 만든 STL 대신 그 파일이 제작 파일이다
+export type HousingOutputKind = "stl" | "scad" | "dxf_unfold" | "svg_cut" | "pattern_pdf" | "mold_plan" | "buy_link" | "upload";
 export type HousingRegion = {
   id: string;
   name: string;
@@ -379,7 +384,7 @@ export type HousingRegion = {
   join: Array<{ to: string; method: JoinMethod; detail: string }>;
   toleranceMm: number | null;
   access?: { purpose: "battery" | "charging" | "button" | "debug" | "none"; how: string };
-  outputs: Array<{ kind: HousingOutputKind; status: "ready" | "todo" | "unknown"; note: string; url?: string }>;
+  outputs: Array<{ kind: HousingOutputKind; status: "ready" | "todo" | "unknown"; note: string; url?: string; /** kind가 upload일 때 올린 파일의 id */ uploadId?: string }>;
   process: string[];
   costKRW: number | null;
   timeHours: number | null;
