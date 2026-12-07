@@ -49,6 +49,19 @@ export function textBox(t: PlacedText): Box {
 export const boxesOverlap = (a: Box, b: Box, pad = 0): boolean => a.x0 < b.x1 + pad && b.x0 < a.x1 + pad && a.y0 < b.y1 + pad && b.y0 < a.y1 + pad;
 const rectBox = (r: Rect): Box => ({ x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h });
 const inside = (a: Box, outer: Box): boolean => a.x0 >= outer.x0 && a.y0 >= outer.y0 && a.x1 <= outer.x1 && a.y1 <= outer.y1;
+/** 상자가 모서리가 둥근 네모(면) 안에 다 들어가는가 */
+export function insideFace(b: Box, area: Rect & { r?: number }): boolean {
+  const a = rectBox(area), eps = 1e-6;
+  if (b.x0 < a.x0 - eps || b.y0 < a.y0 - eps || b.x1 > a.x1 + eps || b.y1 > a.y1 + eps) return false;
+  const r = Math.max(0, Math.min(area.r ?? 0, area.w / 2, area.h / 2));
+  if (r < 0.05) return true;
+  // 둥근 모서리: 상자의 네 꼭짓점이 모서리 원 밖(네모 귀퉁이 쪽)에 있으면 안 된다
+  for (const [px, py] of [[b.x0, b.y0], [b.x1, b.y0], [b.x0, b.y1], [b.x1, b.y1]]) {
+    const cx = px < a.x0 + r ? a.x0 + r : px > a.x1 - r ? a.x1 - r : null, cy = py < a.y0 + r ? a.y0 + r : py > a.y1 - r ? a.y1 - r : null;
+    if (cx != null && cy != null && (px - cx) ** 2 + (py - cy) ** 2 > r * r + eps) return false;
+  }
+  return true;
+}
 /** 선분이 상자 안을 지나는가 */
 export function segmentCrossesBox([ax, ay, bx, by]: Seg, b: Box): boolean {
   let t0 = 0, t1 = 1;
@@ -65,8 +78,8 @@ export const crossings = (b: Box, lines: Seg[]): number => { let n = 0; for (con
 
 /** 면·조각 이름: area 안에서 자리를 찾는다. prefer가 top이면 위쪽부터(띠의 구간 이름) */
 export type FaceRequest = { ko: string; area: Rect; size: number; prefer: "center" | "top"; gray: boolean };
-/** 구멍 이름: 구멍 둘레에서 자리를 찾는다 */
-export type HoleRequest = { n: number; name: string; rect: Rect };
+/** 구멍 이름: 구멍 둘레에서, 그 구멍이 있는 면(area) 안에서만 자리를 찾는다. area.r은 면의 모서리 반지름 */
+export type HoleRequest = { n: number; name: string; rect: Rect; area: Rect & { r?: number } };
 export type LabelLayout = {
   labels: Array<{ x: number; y: number; size: number; ko: string; gray: boolean; rot?: boolean }>;
   /** 이름을 그림에 적지 못해 번호만 둔 구멍(아래 안내 목록으로 내린다) */
@@ -96,7 +109,7 @@ function sizesFrom(pref: number): number[] {
 /**
  * 글 자리를 잡는다. 구멍 이름을 먼저(구멍 번호 순서로), 그다음 면 이름을 놓는다.
  * 구멍 이름: 구멍 아래 → 위 → 오른쪽 → 왼쪽 → 한쪽으로 맞춘 아래·위 → 조금 떨어진 아래·위, 글자 크기 3 → 2.5.
- *   자리가 없으면 번호만 둔다(구멍 안 → 아래 → 위 → 오른쪽 → 왼쪽 → 모서리 넷). 이름은 listedHoles로 돌려준다.
+ *   구멍이 있는 면 안에서만 찾는다. 자리가 없으면 번호만 둔다(구멍 안 → 아래 → 위 → 오른쪽 → 왼쪽 → 모서리 넷). 이름은 listedHoles로 돌려준다.
  * 면 이름: 면 가운데 → 위·아래 → 왼쪽·오른쪽 → 모서리, 글자 크기를 3.5까지 줄이고, 세워서도 놓아 보고, 하한(2.5)까지 줄인다.
  * lines: 가리면 안 되는 선(자르는 선, 접는 선·홈, 날개 윤곽). bounds: 글이 들어가야 하는 그림 범위.
  */
@@ -112,6 +125,8 @@ export function placeLabels(input: { holes: HoleRequest[]; faces: FaceRequest[];
 
   input.holes.forEach((hole, index) => {
     const { x, y, w, h } = hole.rect, cx = x + w / 2, cy = y + h / 2;
+    // 구멍 이름과 번호는 그 구멍이 있는 면 안에만 둔다(윤곽 밖 빈 종이에 두면 어느 구멍 것인지 헷갈린다)
+    const own = (b: Box) => insideFace(b, hole.area);
     const around = (text: string, size: number, gap: number, wide: boolean): PlacedText[] => {
       const tw = textAdvance(text) * size, th = (TEXT_ASCENT + TEXT_DESCENT) * size;
       const below = y + h + gap + th / 2, above = y - gap - th / 2, right = x + w + gap + tw / 2, left = x - gap - tw / 2;
@@ -123,7 +138,7 @@ export function placeLabels(input: { holes: HoleRequest[]; faces: FaceRequest[];
     };
     const sizes = [HOLE_LABEL_SIZE, MIN_LABEL_SIZE];
     const full = `${hole.n}. ${hole.name}`, num = `${hole.n}`;
-    for (const size of sizes) for (const t of around(full, size, 1, true)) { const b = textBox(t); if (free(b) && clear(b)) { put(t, false); return; } }
+    for (const size of sizes) for (const t of around(full, size, 1, true)) { const b = textBox(t); if (own(b) && free(b) && clear(b)) { put(t, false); return; } }
     out.listedHoles.push(hole.n);
     // 번호만: 구멍 안에 들어가면 안에, 아니면 둘레에
     const numbers: Array<{ t: PlacedText; own: boolean }> = [];
@@ -132,10 +147,10 @@ export function placeLabels(input: { holes: HoleRequest[]; faces: FaceRequest[];
       if (b.x1 - b.x0 + 1 <= w && b.y1 - b.y0 + 1 <= h) numbers.push({ t, own: true });
       for (const c of around(num, size, 0.8, false)) numbers.push({ t: c, own: false });
     }
-    for (const c of numbers) { const b = textBox(c.t); if (free(b, c.own ? index : -1) && clear(b)) { put(c.t, false); return; } }
+    for (const c of numbers) { const b = textBox(c.t); if (own(b) && free(b, c.own ? index : -1) && clear(b)) { put(c.t, false); return; } }
     // 선을 피할 자리가 없으면 선을 가장 덜 가리는 자리
     let best: PlacedText | null = null, bestN = Infinity;
-    for (const c of numbers) { const b = textBox(c.t); if (!free(b, c.own ? index : -1)) continue; const n = crossings(pad(b, LINE_GAP), lines); if (n < bestN) { best = c.t; bestN = n; } }
+    for (const c of numbers) { const b = textBox(c.t); if (!own(b) || !free(b, c.own ? index : -1)) continue; const n = crossings(pad(b, LINE_GAP), lines); if (n < bestN) { best = c.t; bestN = n; } }
     if (best) put(best, false); else out.unplacedHoles.push(hole.n);
   });
 

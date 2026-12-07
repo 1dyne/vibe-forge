@@ -19,7 +19,7 @@ export type Net = {
   cut: NetPath[]; fold: NetPath[]; grooves: NetPath[]; zones: NetPath[]; flaps: NetPath[];
   labels: NetLabel[]; notesKo: string[];
   /** 구멍 번호와 이름 */
-  holes: Array<{ n: number; name: string; piece: string }>;
+  holes: Array<{ n: number; name: string; piece: string; /** 구멍이 있는 면(그림 좌표 mm, r은 모서리 반지름). 구멍 이름은 이 안에만 적는다 */ area: Rect & { r?: number } }>;
 };
 export type UnfoldStyle = "box" | "rounded_box" | "wrap" | "band";
 export type UnfoldLid = "attached" | "separate" | "none";
@@ -83,10 +83,10 @@ export function unfoldNet(region: HousingRegion, form: ProductForm, radiusHint?:
   const holes = holesOf(box, form);
   // 글은 자리를 바로 정하지 않고 모아 두었다가, 그림이 다 그려진 뒤에 한꺼번에 자리를 잡는다
   const holeReqs: HoleRequest[] = [], faceReqs: FaceRequest[] = [];
-  const addHole = (cx: number, cy: number, w: number, h: number, name: string, piece: string) => {
-    const n = net.holes.length + 1; net.holes.push({ n, name, piece });
+  const addHole = (cx: number, cy: number, w: number, h: number, name: string, piece: string, area: Rect & { r?: number }) => {
+    const n = net.holes.length + 1; net.holes.push({ n, name, piece, area });
     net.cut.push(rect(cx - w / 2, cy - h / 2, w, h));
-    holeReqs.push({ n, name, rect: { x: cx - w / 2, y: cy - h / 2, w, h } });
+    holeReqs.push({ n, name, rect: { x: cx - w / 2, y: cy - h / 2, w, h }, area });
   };
   // 접는 선: 얇은 시트는 점선(칼등으로 금), 두꺼운 판은 판 두께만큼의 띠(안쪽 면에 홈을 내는 자리)
   const foldLine = (x1: number, y1: number, x2: number, y2: number) => {
@@ -125,12 +125,12 @@ export function unfoldNet(region: HousingRegion, form: ProductForm, radiusHint?:
     if (lid === "attached") flap(ox, yTop, W, "t");
     for (const h of holes) {
       const dz = h.fz - z0, mx = x1 - h.fx, my = y1 - h.fy; // 바깥에서 본 좌표: x는 뒤집힌다
-      if (h.face === "bottom") addHole(ox + mx, oy + my, h.w, h.h, h.name, "바닥");
-      else if (h.face === "back") addHole(ox + mx, oy - dz, h.w, h.h, h.name, "뒤");
-      else if (h.face === "front") addHole(ox + mx, oy + D + dz, h.w, h.h, h.name, "앞");
-      else if (h.face === "left") addHole(ox + W + dz, oy + my, h.h, h.w, h.name, "왼쪽");
-      else if (h.face === "right") addHole(ox - dz, oy + my, h.h, h.w, h.name, "오른쪽");
-      else if (h.face === "top" && lid === "attached") addHole(ox + mx, yb - my, h.w, h.h, h.name, "뚜껑");
+      if (h.face === "bottom") addHole(ox + mx, oy + my, h.w, h.h, h.name, "바닥", panels.bottom);
+      else if (h.face === "back") addHole(ox + mx, oy - dz, h.w, h.h, h.name, "뒤", panels.back);
+      else if (h.face === "front") addHole(ox + mx, oy + D + dz, h.w, h.h, h.name, "앞", panels.front);
+      else if (h.face === "left") addHole(ox + W + dz, oy + my, h.h, h.w, h.name, "왼쪽", panels.left);
+      else if (h.face === "right") addHole(ox - dz, oy + my, h.h, h.w, h.name, "오른쪽", panels.right);
+      else if (h.face === "top" && lid === "attached") addHole(ox + mx, yb - my, h.w, h.h, h.name, "뚜껑", panels.top);
     }
     net.w = ox + W + H + FLAP + MARGIN; bottomY = oy + D + H + FLAP;
     if (lid === "separate") {
@@ -143,7 +143,7 @@ export function unfoldNet(region: HousingRegion, form: ProductForm, radiusHint?:
         foldLine(lx, ly, lx + W, ly); foldLine(lx, ly + D, lx + W, ly + D); foldLine(lx, ly, lx, ly + D); foldLine(lx + W, ly, lx + W, ly + D);
         flap(lx, ly - rim, rim, "l"); flap(lx + W, ly - rim, rim, "r"); flap(lx, ly + D, rim, "l"); flap(lx + W, ly + D, rim, "r");
       }
-      for (const h of holes.filter((x) => x.face === "top")) addHole(lx + (h.fx - x0), ly + (y1 - h.fy), h.w, h.h, h.name, "뚜껑");
+      for (const h of holes.filter((x) => x.face === "top")) addHole(lx + (h.fx - x0), ly + (y1 - h.fy), h.w, h.h, h.name, "뚜껑", { x: lx, y: ly, w: W, h: D });
       net.w = Math.max(net.w, lx + W + rim + FLAP + MARGIN); bottomY = ly + D + rim;
     }
   } else {
@@ -187,7 +187,7 @@ export function unfoldNet(region: HousingRegion, form: ProductForm, radiusHint?:
           const u = h.face === "front" ? h.fx - x0 : h.face === "right" ? h.fy - y0 : h.face === "back" ? x1 - h.fx : y1 - h.fy; // 면 왼쪽 끝에서 잰 거리(바깥에서 볼 때)
           const along = u - r - (s.from ?? 0);
           if (along < -0.01 || along > s.len + 0.01) continue;
-          addHole(at + along, sy + height - (h.fz - z0), h.w, h.h, h.name, "옆면 띠");
+          addHole(at + along, sy + height - (h.fz - z0), h.w, h.h, h.name, "옆면 띠", { x: at, y: sy, w: s.len, h: height });
         }
         at += s.len;
       });
@@ -197,7 +197,7 @@ export function unfoldNet(region: HousingRegion, form: ProductForm, radiusHint?:
         if (withHoles) for (const h of holes.filter((x) => x.face !== "top" && x.face !== "bottom")) {
           const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
           let a = Math.atan2(h.fy - cy, h.fx - cx) - Math.PI / 2; while (a < 0) a += 2 * Math.PI;
-          addHole(sx + (a / (2 * Math.PI)) * L, sy + height - (h.fz - z0), h.w, h.h, h.name, "옆면 띠");
+          addHole(sx + (a / (2 * Math.PI)) * L, sy + height - (h.fz - z0), h.w, h.h, h.name, "옆면 띠", { x: sx, y: sy, w: L, h: height });
         }
       }
     };
@@ -211,13 +211,13 @@ export function unfoldNet(region: HousingRegion, form: ProductForm, radiusHint?:
       const inset = thick ? (t ?? 0) : 0, bw = W - 2 * inset, bd = D - 2 * inset;
       net.cut.push(roundRect(px, rowY, bw, bd, Math.max(0, r - inset)));
       label(roundInner(px, rowY, bw, bd, Math.max(0, r - inset)), "바닥");
-      for (const h of holes.filter((x) => x.face === "bottom")) addHole(px + (x1 - h.fx) - inset, rowY + (y1 - h.fy) - inset, h.w, h.h, h.name, "바닥");
+      for (const h of holes.filter((x) => x.face === "bottom")) addHole(px + (x1 - h.fx) - inset, rowY + (y1 - h.fy) - inset, h.w, h.h, h.name, "바닥", { x: px, y: rowY, w: bw, h: bd, r: Math.max(0, r - inset) });
       px += bw + GAP; rowH = Math.max(rowH, bd);
     }
     if (lid === "separate" || (lid === "attached" && hasBottom)) {
       net.cut.push(roundRect(px, rowY, W, D, r));
       label(roundInner(px, rowY, W, D, r), "뚜껑 (따로)");
-      for (const h of holes.filter((x) => x.face === "top")) addHole(px + (h.fx - x0), rowY + (y1 - h.fy), h.w, h.h, h.name, "뚜껑");
+      for (const h of holes.filter((x) => x.face === "top")) addHole(px + (h.fx - x0), rowY + (y1 - h.fy), h.w, h.h, h.name, "뚜껑", { x: px, y: rowY, w: W, h: D, r: r as number });
       px += W + GAP; rowH = Math.max(rowH, D);
     }
     net.w = Math.max(net.w, px - GAP + MARGIN);

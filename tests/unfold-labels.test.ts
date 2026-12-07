@@ -5,7 +5,7 @@ import { inflateSync } from "node:zlib";
 import { netSvg, netTexts, unfoldNet, type Net } from "../apps/web/lib/housing-unfold";
 import { netPdf, netSvgEmbedded } from "../apps/web/lib/housing-unfold-pdf";
 import { subsetFont, textWidth } from "../apps/web/lib/unfold-font";
-import { boxesOverlap, charAdvance, crossings, placeLabels, segmentCrossesBox, textAdvance, textBox, wrapToWidth, MIN_LABEL_SIZE, type Box, type Seg } from "../apps/web/lib/unfold-labels";
+import { boxesOverlap, charAdvance, crossings, insideFace, placeLabels, segmentCrossesBox, textAdvance, textBox, wrapToWidth, MIN_LABEL_SIZE, type Box, type Seg } from "../apps/web/lib/unfold-labels";
 import { sampleForm, sampleNets, sampleRegion, sampleRegions } from "./unfold-samples";
 
 // 전개도의 글(면 이름·구멍 이름·눈금 글·안내)이 서로 겹치지 않는가.
@@ -61,6 +61,26 @@ describe("전개도 글 자리: 서로 겹치지 않는다", () => {
 
   it.each(Object.entries(nets))("%s: 글이 자르는 선·접는 선·구멍 윤곽을 가리지 않는다", (_name, net) => {
     expect(hidden(net)).toEqual([]);
+  });
+
+  it.each(Object.entries(nets))("%s: 구멍 이름 상자(번호만 적은 것도)가 제 면 안에 있다", (_name, net) => {
+    const texts = netTexts(net);
+    let seen = 0;
+    for (const h of net.holes) for (const t of texts.filter((x) => x.center && (x.text === `${h.n}. ${h.name}` || x.text === `${h.n}`))) {
+      seen++;
+      expect(insideFace(textBox(t), h.area), `${t.text} (${h.piece})`).toBe(true);
+    }
+    expect(seen).toBe(net.holes.length); // 구멍마다 그림에 이름이나 번호가 하나 있다
+  });
+
+  it("면 밖 빈 종이에는 구멍 이름을 두지 않는다: 아래 자르는 선 가까이의 구멍", () => {
+    const net = nets["각진-상자-얇은"], h = net.holes.find((x) => x.name === "상태 알림 등")!;
+    const t = netTexts(net).find((x) => x.text === `${h.n}. ${h.name}` || x.text === `${h.n}`)!;
+    expect(insideFace(textBox(t), h.area)).toBe(true);
+    // 둥근 면: 네모 귀퉁이(원 밖)는 면 안이 아니다
+    expect(insideFace({ x0: 0.5, y0: 0.5, x1: 3, y1: 2 }, { x: 0, y: 0, w: 40, h: 40, r: 20 })).toBe(false);
+    expect(insideFace({ x0: 15, y0: 15, x1: 25, y1: 20 }, { x: 0, y: 0, w: 40, h: 40, r: 20 })).toBe(true);
+    expect(insideFace({ x0: -1, y0: 5, x1: 3, y1: 8 }, { x: 0, y: 0, w: 40, h: 40 })).toBe(false);
   });
 
   it("고치기 전에 겹치던 자리: 앞면 가운데의 구멍 이름과 면 이름 '앞'이 떨어져 있다", () => {
