@@ -232,9 +232,24 @@ export function unfoldNet(region: HousingRegion, form: ProductForm, radiusHint?:
     `${dims}, sheet ${t ?? "?"} mm, ${style}, lid: ${lid}. Outside face shown; fold away from you.`,
     thick ? `Solid: cut (saw/knife). Orange band (${t} mm): groove on the INSIDE face, then heat and fold. No glue tabs.` : "Solid: cut. Blue dashed: fold (score first). Grey tabs: double-sided tape."
   );
+  // 눈금 안내 한 줄(약 120mm)이 잘리지 않을 폭은 지키고, 긴 안내 글은 그림 폭에 맞춰 줄을 나눈다
+  net.w = Math.max(net.w, 2 * MARGIN + 120);
+  const perLine = Math.max(20, Math.floor((net.w - 2 * MARGIN) / 3.5));
+  net.notesKo = net.notesKo.flatMap((line) => wrapWords(line, perLine));
   net.h = footY + 8 + 5 * (net.notesKo.length + 1) + MARGIN;
-  net.w = Math.max(net.w, 2 * MARGIN + 60);
   return { net };
+}
+
+/** 낱말 사이에서 줄을 나눈다(한글 한 자를 글자 크기만큼의 폭으로 어림한다) */
+function wrapWords(line: string, perLine: number): string[] {
+  const out: string[] = [];
+  let cur = "";
+  for (const word of line.split(" ")) {
+    if (cur && cur.length + 1 + word.length > perLine) { out.push(cur); cur = word; }
+    else cur = cur ? `${cur} ${word}` : word;
+  }
+  if (cur) out.push(cur);
+  return out;
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));

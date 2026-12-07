@@ -220,6 +220,6 @@ export function solidFiles(region: HousingRegion, form: ProductForm, printTolera
   if (!shell.applies) return { files: [], questions: [], blocked: null, notes: [] };
   const [a, b] = HALF_NAMES[shell.axis];
   return { questions: shell.questions, blocked: null, notes: shell.notes, files: [
-    { piece: "shell-a", label: `속 빈 껍데기 ${a}${shell.clearanceMm != null ? " (턱 있는 쪽)" : ""}`, suffix: `껍데기-${a}` }, { piece: "shell-b", label: `속 빈 껍데기 ${b}`, suffix: `껍데기-${b}` }
+    { piece: "shell-a", label: `속 빈 껍데기 ${a}`, suffix: `껍데기-${a}` }, { piece: "shell-b", label: `속 빈 껍데기 ${b}`, suffix: `껍데기-${b}` }
   ] };
 }

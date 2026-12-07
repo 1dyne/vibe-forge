@@ -291,7 +291,7 @@ export async function housingMakeSummary(project: LocalProject): Promise<RegionM
       if (!built) continue;
       const pieces = built.pieces.map(({ stl: _stl, suffix: _suffix, ...p }) => ({ ...p, id: `housing:${region.id}:${p.piece}`, volumeMm3: Math.round(p.volumeMm3) }));
       if (built.kind === "mold") out.push({ ...base, blocked: null, pieces, cast: { mm3: Math.round(built.castMm3), ml: built.castMl, hollow: built.hollow, moldMm3: Math.round(built.moldMm3), draftDeg: built.spec.draftDeg, marginMm: built.spec.marginMm, pourMm: built.spec.pourMm, ventMm: built.spec.ventMm, pinMm: built.spec.pinClearanceMm != null ? built.spec.pinMm : null } });
-      else out.push({ ...base, blocked: null, pieces, shell: { shellMm3: Math.round(built.shellMm3), cavityMm3: Math.round(built.cavityMm3), axis: built.spec.axis, atMm: built.spec.atMm, wallMm: built.spec.wallMm, lip: built.lip, openings: built.openings, solidShapes: built.solidShapes } });
+      else out.push({ ...base, notes: [...base.notes, ...(built.lip ? [`맞춤 턱은 ${built.pieces[0].label}에 붙어 있어요.`] : built.spec.clearanceMm != null ? ["도형이 작아서 맞춤 턱을 넣지 못했어요. 테이프나 접착제로 맞춰 붙여야 해요."] : [])], blocked: null, pieces, shell: { shellMm3: Math.round(built.shellMm3), cavityMm3: Math.round(built.cavityMm3), axis: built.spec.axis, atMm: built.spec.atMm, wallMm: built.spec.wallMm, lip: built.lip, openings: built.openings, solidShapes: built.solidShapes } });
     } catch (error) {
       out.push({ ...base, blocked: error instanceof SolidError ? error.message : "이 부위는 파일로 만들지 못했어요.", pieces: [] });
     }
