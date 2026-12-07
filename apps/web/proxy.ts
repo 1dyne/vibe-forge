@@ -8,8 +8,9 @@ const publicPaths = new Set(["/login", "/landing", "/find", "/join", "/terms", "
 // is the older dashboard link form (new links use /u#<token>).
 // /api/helper/ 는 도우미가 OAuth 토큰으로 오는 자리다. 쿠키 관문 대신 각 라우트가 직접 확인한다
 // (도우미 자리는 Bearer 토큰, 화면 자리는 로그인 세션).
+// /api/device/v1/ 는 만든 기기가 기기 열쇠(Bearer dgk_…)로 오는 자리다. 각 라우트가 직접 확인한다(lib/device/http.ts).
 // 달그락 그림은 가입 전 소개 화면에서도 보여야 한다.
-const publicPrefixes = ["/characters/", "/landing/", "/api/helper/", "/icons/", "/demo/", "/api/mcp/", "/u/", "/.well-known/", "/api/oauth/", "/api/auth/", "/find/", "/f/", "/api/find/"];
+const publicPrefixes = ["/characters/", "/landing/", "/api/helper/", "/api/device/v1/", "/icons/", "/demo/", "/api/mcp/", "/u/", "/.well-known/", "/api/oauth/", "/api/auth/", "/find/", "/f/", "/api/find/"];
 // 온보딩 전용 도메인(쉼표로 여러 개). 이 도메인의 첫 화면은 바로 도깨비불 찾기(/find)다.
 const landingHosts = () => (process.env.FIND_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
 

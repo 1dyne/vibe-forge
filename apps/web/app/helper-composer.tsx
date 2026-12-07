@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import type { LocalProject } from "../lib/project-types";
-import { MAX_PHOTOS, MAX_PHOTO_CHARS, photoProblemText, planPhotos, type RejectedPhoto } from "../lib/photo-rules";
+import { checkPhotos, MAX_PHOTOS, MAX_PHOTO_CHARS, photoProblemText, planPhotos, type RejectedPhoto } from "../lib/photo-rules";
+import { ATTACH_PHOTO_EVENT, type AttachPhotoDetail } from "./person-post";
 import TerminalHelp from "./terminal-help";
 import type { HelperActivity } from "../lib/helper-activity";
 import { codingLine } from "./helper-work";
@@ -101,6 +102,24 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     const check = () => fetch("/api/helper/status", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((s) => { if (alive.current && s) { setStatus(s); if (s.path) onPath?.(s.path); } }).catch(() => {}).finally(() => { if (alive.current) timer = setTimeout(check, document.hidden ? 20_000 : 8_000); });
     void check();
     return () => { alive.current = false; clearTimeout(timer); };
+  }, []);
+
+  // 화면의 다른 곳에서 넘긴 그림(필기 쪽 등)을 사진 첨부로 받는다. 직접 고른 사진과 같은 규칙(lib/photo-rules.ts)을 쓴다.
+  const photoCount = useRef(0);
+  photoCount.current = photos.length;
+  useEffect(() => {
+    const on = (event: Event) => {
+      const detail = (event as CustomEvent<AttachPhotoDetail>).detail;
+      if (!detail?.dataUrl) return;
+      detail.accept?.();
+      const checked = checkPhotos([{ name: detail.name, dataUrl: detail.dataUrl }]);
+      const rejected: RejectedPhoto[] = [...checked.rejected];
+      if (checked.ok.length && photoCount.current >= MAX_PHOTOS) rejected.push({ name: detail.name, problem: "count" });
+      else if (checked.ok.length) setPhotos((before) => [...before, ...checked.ok].slice(0, MAX_PHOTOS));
+      if (rejected.length) setError({ message: photoProblemText(rejected).replaceAll("\n", " "), usage: false });
+    };
+    window.addEventListener(ATTACH_PHOTO_EVENT, on);
+    return () => window.removeEventListener(ATTACH_PHOTO_EVENT, on);
   }, []);
 
   // 입력창은 쓴 만큼만 자란다. 사람이 높이를 끌어 맞출 일이 없게.

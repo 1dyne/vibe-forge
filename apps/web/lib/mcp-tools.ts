@@ -53,6 +53,7 @@ import { qaOf, qaProgress } from "./qa";
 import { RELEASE_LOCKED_TOOLS, isComplete, releaseLockMessage, releaseOf, releaseSummary } from "./release";
 import { tools as firmwareTools, GUIDE_SECTION as FIRMWARE_GUIDE } from "./tools/firmware-tools";
 import { tools as scopeTools, GUIDE_SECTION as SCOPE_GUIDE } from "./tools/scope-tools";
+import { tools as deviceTools, GUIDE_SECTION as DEVICE_GUIDE } from "./tools/device-tools";
 import { BUILD_GATED_TOOLS, analysisLine, gateMessage, gateNext, gateOpen, gateState } from "./analysis";
 import { tools as housingTools, GUIDE_SECTION as HOUSING_FLOW_GUIDE } from "./tools/housing-tools";
 import { fabricationNext, flagAfterCircuitChange, formChangeReasons, fitShortages, housingChangeReasons, housingStatus, housingStepBlockers, recheckOf, requiredInner, requiredOpenings } from "./housing-fit";
@@ -101,6 +102,7 @@ export const SERVER_INSTRUCTIONS = [
   "언제 사라고 할지는 get_project의 sourcing을 보고 말한다. when=ready만 \"지금 주문하세요\"라고 하고, wait_design은 회로 승인 전이라 바뀔 수 있으니 기다리게, blocked는 꼭 고칠 것을 먼저 고치게, verify는 why에 적힌 것을 확인하고 사게 안내한다. 승인 전에 전체 주문을 권하지 않는다 — 설계가 바뀌면 그 돈이 버려진다.",
   "회로 승인, 3D 목업 승인, 대장간 입장은 사람만 대시보드에서 한다. 너는 승인했다고 말하거나 승인된 것처럼 진행하지 않는다.",
   "확인·측정·실행하지 않은 것은 unknown으로 둔다. 웹 검색을 쓸 수 있으면 부품·데이터시트·가격·메이커스페이스를 찾아도 되지만, 출처 링크와 확인 날짜를 record_part_source로 남기고 가격·재고는 '검색 시점 기준, 구매 전 확인'으로 안내한다. 찾지 못한 값은 꾸며내지 않는다.",
+  "만든 기기가 달그락의 알림을 받거나 측정값·필기 획을 달그락으로 보내는 설계라면 device_api_guide를 먼저 읽는다. 기기 등록과 열쇠 보기는 사람만 화면에서 한다. 너는 기기 열쇠를 묻지도, 받아 적지도, 코드에 넣지도 않는다.",
   "달그락 화면에 남는 글은 사람이 눈으로 훑는다. 한 덩어리로 길게 쓰지 말고, 생각이 바뀔 때마다 빈 줄을 넣어 문단을 나눈다. 나열할 것은 '- '로 줄을 바꿔 적고 순서가 있으면 '1. '을 쓴다. 한 문단은 세 문장을 넘기지 않는다. 줄글로 길게 쓰면 화면에서 읽히지 않는다."
 ].join("\n");
 
@@ -748,7 +750,7 @@ export const TOOLS: ToolDefinition[] = [
     description: "달그락 대장간의 단계, 역할, 기록 규칙을 읽는다. 처음 쓸 때나 규칙이 헷갈릴 때 먼저 호출한다.",
     inputSchema: { type: "object", additionalProperties: false, properties: {} },
     annotations: { readOnlyHint: true },
-    run: async (_input, context) => ({ text: `${GUIDE}\n\n${[REVISION_GUIDE, VERIFY_GUIDE, FILE_GUIDE, LEARN_GUIDE, FINISH_GUIDE, PLACE_GUIDE, ASSEMBLY_PLAN_GUIDE, QA_GUIDE, RELEASE_GUIDE, FIRMWARE_GUIDE].join("\n\n")}\n\n현재 서버 도구 (${TOOLS.length}개): ${TOOLS.map((t) => t.name).join(", ")}\n내 대시보드: ${context.dashboardUrl}` })
+    run: async (_input, context) => ({ text: `${GUIDE}\n\n${[REVISION_GUIDE, VERIFY_GUIDE, FILE_GUIDE, LEARN_GUIDE, FINISH_GUIDE, PLACE_GUIDE, ASSEMBLY_PLAN_GUIDE, QA_GUIDE, RELEASE_GUIDE, FIRMWARE_GUIDE, DEVICE_GUIDE].join("\n\n")}\n\n현재 서버 도구 (${TOOLS.length}개): ${TOOLS.map((t) => t.name).join(", ")}\n내 대시보드: ${context.dashboardUrl}` })
   },
   {
     name: "list_projects", title: "내 프로젝트 목록",
@@ -1863,4 +1865,4 @@ export async function callTool(name: string, input: unknown, context: ToolContex
 // lib/tools/ 아래의 도구 묶음이 쓰는 공용 함수를 채운다.
 kit.ownedProject = ownedProject;
 kit.stored = stored;
-TOOLS.push(...scopeTools, ...housingTools, ...revisionTools, ...verifyTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools);
+TOOLS.push(...scopeTools, ...housingTools, ...revisionTools, ...verifyTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools, ...deviceTools);
