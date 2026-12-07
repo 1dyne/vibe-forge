@@ -19,6 +19,8 @@ const config: NextConfig = {
   poweredByHeader: false,
   // WASM을 스스로 읽는 패키지라 묶지 않고 그대로 쓴다.
   serverExternalPackages: ["manifold-3d"],
+  // 전개도 PDF·SVG에 넣는 글꼴 파일. 서버가 실행 중에 읽으므로 서버 묶음(파일 추적)에 넣는다 (lib/unfold-font.ts)
+  outputFileTracingIncludes: { "/api/projects/\\[id\\]/workbench/\\[itemId\\]": ["./assets/fonts/**/*"] },
   experimental: {
     externalDir: true
   },

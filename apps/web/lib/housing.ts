@@ -2,7 +2,7 @@ import type { FabMethod, HousingPlan, HousingRegion, LocalProject, MakerProfile,
 import { feelMismatch } from "./housing-fit";
 import { regionBox, shapeVolumeMm3, type Box3 } from "./housing-geom";
 import { castVolumeMm3, isCast, isPrint, moldSpec, printToleranceOf, shellSpec, solidFiles, CAST_SPARE, type SolidFile } from "./housing-make";
-import { netPdf, netSvg, pdfPages, unfoldNet } from "./housing-unfold";
+import { netSvg, pdfPages, unfoldNet } from "./housing-unfold";
 import { hasLinkedUpload, uploadOutputsFor } from "./uploads/link";
 
 // 하우징 부위별 제작 방식 (명세서 2차 v0.1 §6): 서버 검증·계산과 산출물 생성.
@@ -178,7 +178,7 @@ function outputNote(method: FabMethod, kind: HousingRegion["outputs"][number]["k
   if (kind === "mold_plan") return "작업대에서 내려받기 · 틀 만들기와 붓는 순서, 어림 양 (완성품 도형 기준)";
   if (kind === "mold_stl") return "작업대에서 내려받기 · 틀 왼쪽·오른쪽·밑판 STL (붓는 구멍, 공기 구멍, 맞춤 핀 포함). 실제로 뽑아 부어 본 틀이 아니에요";
   if (kind === "dxf_unfold") return method === "plastic_form" ? "작업대에서 내려받기 · 1:1 전개도 SVG. 회색 띠는 접는 홈을 낼 자리예요 (두꺼운 판)" : "작업대에서 내려받기 · 1:1 전개도 SVG. 파란 점선은 칼등으로 금을 긋고 접어요 (얇은 시트)";
-  if (kind === "pdf_unfold") return "작업대에서 내려받기 · 1:1 전개도 PDF (A4 여러 장으로 나눠 인쇄, 배율 100%). 글자는 기호와 영어로만 나와요";
+  if (kind === "pdf_unfold") return "작업대에서 내려받기 · 1:1 전개도 PDF (A4 여러 장으로 나눠 인쇄, 배율 100%). SVG와 같은 그림, 같은 한글 안내가 나와요";
   return "작업대에서 내려받기 (완성품 도형 기준)";
 }
 
@@ -424,7 +424,7 @@ ${moldFilesMd(region, form, printToleranceMm)}
 ${region.process.length ? `## 대장 메모\n${region.process.map((p, i) => `${i + 1}. ${p}`).join("\n")}\n` : ""}`;
 }
 
-export type HousingFile = { id: string; filename: string; mimeType: string; content: string; regionId: string; kind: HousingRegion["outputs"][number]["kind"]; label?: string; /** 내려받을 때 서버가 도형을 깎아 만드는 파일(틀·껍데기 STL). content에는 바뀜을 알아보는 원본만 든다 */ generate?: { kind: "housing-solid"; regionId: string; piece: SolidFile["piece"] } };
+export type HousingFile = { id: string; filename: string; mimeType: string; content: string; regionId: string; kind: HousingRegion["outputs"][number]["kind"]; label?: string; /** 내려받을 때 서버가 도형을 깎아 만드는 파일(틀·껍데기 STL). content에는 바뀜을 알아보는 원본만 든다 */ generate?: { kind: "housing-solid"; regionId: string; piece: SolidFile["piece"] } | { kind: "unfold"; regionId: string; format: "svg" | "pdf" } };
 
 /** 작업대에서 내려받을 하우징 파일들 */
 export function housingFiles(project: LocalProject): HousingFile[] {
@@ -438,11 +438,12 @@ export function housingFiles(project: LocalProject): HousingFile[] {
     const linked = hasLinkedUpload(r.id, project.uploads);
     if (kinds.includes("stl") && !linked) out.push({ id: `housing:${r.id}:stl`, filename: `${stem}-${r.name}.stl`, mimeType: "model/stl", content: regionStl(r, form), regionId: r.id, kind: "stl" });
     if (kinds.includes("dxf_unfold")) {
+      // 전개도: 내려받을 때 서버가 글꼴을 넣어 만든다(lib/housing-unfold-pdf.ts). 여기 content는 화면에서 보는 SVG(글꼴을 넣지 않은 것)와 PDF의 바뀜을 알아보는 원본이다
       const net = unfoldNet(r, form).net;
       if (net) {
         const what = r.method === "plastic_form" ? "PP판전개도" : "PP전개도";
-        out.push({ id: `housing:${r.id}:unfold`, filename: `${stem}-${r.name}-${what}.svg`, mimeType: "image/svg+xml", content: netSvg(net), regionId: r.id, kind: "dxf_unfold" });
-        out.push({ id: `housing:${r.id}:unfold-pdf`, filename: `${stem}-${r.name}-${what}.pdf`, mimeType: "application/pdf", content: netPdf(net), regionId: r.id, kind: "pdf_unfold", label: `A4 ${pdfPages(net)}장` });
+        out.push({ id: `housing:${r.id}:unfold`, filename: `${stem}-${r.name}-${what}.svg`, mimeType: "image/svg+xml", content: netSvg(net), regionId: r.id, kind: "dxf_unfold", generate: { kind: "unfold", regionId: r.id, format: "svg" } });
+        out.push({ id: `housing:${r.id}:unfold-pdf`, filename: `${stem}-${r.name}-${what}.pdf`, mimeType: "application/pdf", content: JSON.stringify({ unfoldPdf: net }), regionId: r.id, kind: "pdf_unfold", label: `A4 ${pdfPages(net)}장`, generate: { kind: "unfold", regionId: r.id, format: "pdf" } });
       }
     }
     if (kinds.includes("svg_cut")) { const svg = laserPanelsSvg(r, form); if (svg) out.push({ id: `housing:${r.id}:cut`, filename: `${stem}-${r.name}-재단.svg`, mimeType: "image/svg+xml", content: svg, regionId: r.id, kind: "svg_cut" }); }

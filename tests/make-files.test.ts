@@ -3,7 +3,8 @@ import { analyzeMesh, parseStl } from "@dalgeurak/print-check";
 import { checkHousing, finalizeHousing, generatedKinds, housingFiles, moldPlanMd } from "../apps/web/lib/housing";
 import { castVolumeMm3, moldSpec, proposeSplit, shellSpec, solidFiles } from "../apps/web/lib/housing-make";
 import { buildRegion, buildTray, SolidError } from "../apps/web/lib/housing-solid";
-import { netPdf, netSvg, pdfPages, unfoldNet } from "../apps/web/lib/housing-unfold";
+import { netSvg, pdfPages, unfoldNet } from "../apps/web/lib/housing-unfold";
+import { netPdf, unfoldFile } from "../apps/web/lib/housing-unfold-pdf";
 import { workbenchItems } from "../apps/web/lib/workbench";
 import type { HousingPlan, HousingRegion, LocalProject, ProductForm } from "../apps/web/lib/project-types";
 
@@ -151,16 +152,15 @@ describe("전개도: 상자 말고도, 얇은 시트와 두꺼운 판을 다르�
     const project = projectWith([sheet(), sheet({ id: "thick", name: "두꺼운 판", shapeRefs: [1], method: "plastic_form", material: { name: "PP 판", thicknessMm: 3 } })]);
     const files = housingFiles(project);
     expect(files.map((f) => f.id)).toEqual(["housing:wrap:unfold", "housing:wrap:unfold-pdf", "housing:thick:unfold", "housing:thick:unfold-pdf"]);
-    const svg = files[0].content, pdf = files[1].content;
+    // PDF는 내려받을 때 서버가 만든다(글꼴을 넣는다). 자세한 검사는 tests/unfold-pdf.test.ts
+    const svg = files[0].content, pdf = Buffer.from(unfoldFile(project, "wrap", "pdf") as Uint8Array).toString("latin1");
     const net = unfoldNet(sheet(), form).net!;
     expect(svg).toContain(`width="${net.w}mm"`);
     expect(pdf.startsWith("%PDF-1.4")).toBe(true); expect(pdf.trimEnd().endsWith("%%EOF")).toBe(true);
-    // 바이트 위치가 맞으려면 글자가 모두 1바이트여야 한다
-    expect(Buffer.byteLength(pdf, "utf8")).toBe(pdf.length);
     const xref = Number(/startxref\n(\d+)/.exec(pdf)![1]);
     expect(pdf.slice(xref, xref + 4)).toBe("xref");
     expect((pdf.match(/\/Type \/Page\b/g) ?? []).length).toBe(pdfPages(net));
-    expect(netPdf(net)).toBe(pdf);
+    expect(Buffer.from(netPdf(net)).toString("latin1")).toBe(pdf);
     expect(files[1].mimeType).toBe("application/pdf");
     expect(generatedKinds("plastic_form")).toEqual(["dxf_unfold", "pdf_unfold"]);
   });
