@@ -12,6 +12,8 @@ import { contractsOfUnit, EXTERNAL_LABEL, hasUnits, linksOf, LINK_LABEL, partner
 // 출처: Raspberry Pi 공식 문서의 원본 저장소 github.com/raspberrypi/documentation
 //       (확인한 판: dca9d9cedacc285d6376b89a3079dfea04a304d2, 2026-12-02 · 확인한 날 2026-12-07).
 //       웹 문서(www.raspberrypi.com/documentation)는 이 저장소에서 만들어진다. 아래 주석의 경로는 저장소의 documentation/asciidoc/ 아래다.
+//       웹 문서 쪽은 자동으로 읽는 프로그램을 막아서(사람 확인 화면) 서버에서 열어 보지 못했다. 그래서 같은 글의 원본인 저장소를 판 번호까지 적어 출처로 쓴다.
+//       2026-12-07에 아래 SOURCES의 파일을 그 판에서 다시 내려받아 명령 글자를 하나씩 맞춰 봤다.
 
 export const DOCS_REPO = "https://github.com/raspberrypi/documentation";
 export const DOCS_COMMIT = "dca9d9cedacc285d6376b89a3079dfea04a304d2";
@@ -19,7 +21,7 @@ export const DOCS_CHECKED = "2026-12-07";
 const src = (file: string) => `${DOCS_REPO}/blob/${DOCS_COMMIT}/documentation/asciidoc/${file}`;
 /** 묶음이 기대는 공식 문서와 거기서 확인한 것 */
 export const SOURCES = {
-  imager: { file: "computers/imager/os-customisation.adoc", fact: "Imager의 Customisation 탭: Hostname, Localisation, User, Wi-Fi, Remote access(Enable SSH · password/public key authentication), Raspberry Pi Connect" },
+  imager: { file: "computers/imager/os-customisation.adoc", fact: "Imager의 Customisation 탭: Hostname, Localisation, User, Wi-Fi, Remote access(Enable SSH · password/public key authentication), Raspberry Pi Connect. 기기와 운영체제에 따라 Interfaces & Features 탭(I2C·SPI·1-Wire·serial)이 보인다" },
   headless: { file: "computers/getting-started/configuring.adoc", fact: "미리 설정한 기기는 첫 부팅에 바로 네트워크에 붙고 ssh username@hostname.local 로 접속" },
   mdns: { file: "computers/remote-access/find-your-ip-address.adoc", fact: "ping <hostname>.local (mDNS)" },
   ssh: { file: "computers/remote-access/ssh.adoc", fact: "ssh <username>@<ip address>, ssh-keygen, ssh-copy-id" },
@@ -68,7 +70,7 @@ Imager가 운영체제를 구울 때 아래 값을 미리 넣어 두면, 모니�
 | Wi-Fi | ${linux.wifi ? "집 공유기의 이름(SSID)과 비밀번호: **직접 넣어요**" : "쓰지 않아요(유선으로 이어요)"} | 이 파일에는 적지 않아요 |
 | Remote access | Enable SSH 켜기 → ${linux.sshAuth === "public_key" ? "**Use public key authentication**" : "**Use password authentication**"} | ${linux.sshAuth === "public_key" ? "내 컴퓨터의 공개 열쇠를 붙여 넣어요. 열쇠가 없으면 아래 3번으로 먼저 만들어요. 비밀번호 없이 열쇠로만 들어가서 더 안전해요" : "위에서 정한 사용자 이름과 비밀번호로 들어가요. 집 밖에서도 접속할 기기라면 공개 열쇠 방식을 권해요"} |
 | Raspberry Pi Connect | 필요하면 켜요 | 브라우저로 화면과 터미널에 들어가는 공식 서비스예요. 계정 연결이 필요해요 |
-
+${linux.interfaces.some((i) => i !== "camera") ? `| Interfaces & Features | ${linux.interfaces.filter((i) => i !== "camera").map((i) => INTERFACE_LABEL[i]).join(", ")} 켜기 | 기기와 운영체제에 따라 이 탭이 안 보일 수 있어요. 안 보이면 첫 부팅 뒤에 \`sudo raspi-config\`로 켜요(점검표에 있어요) |\n` : ""}
 ${linux.sshAuth === "public_key" ? `## 3. 공개 열쇠가 없을 때 (내 컴퓨터에서 한 번)
 \`\`\`
 ssh-keygen

@@ -18,7 +18,7 @@ import { sketchFor } from "../apps/web/lib/firmware-flash";
 import { lastFlash, notesOf } from "../apps/web/lib/firmware-notes";
 import { baselineItems } from "../apps/web/lib/qa";
 import { guideToKit } from "../apps/web/lib/bench/from-guide";
-import { hasUnits, instanceConfig, unitOrderProblems, unitsBrief, unitsOf } from "../apps/web/lib/units";
+import { hasUnits, instanceConfig, platformFor, unitOrderProblems, unitsBrief, unitsOf } from "../apps/web/lib/units";
 import { GUIDE_SECTION as UNIT_GUIDE } from "../apps/web/lib/tools/unit-tools";
 import { aiFit, looksSecret } from "../apps/web/lib/unit-setup";
 import { DOCS_COMMIT, linuxBundle, unitFiles } from "../apps/web/lib/units-linux";
@@ -101,6 +101,12 @@ describe("장치: 예전 보드 하나짜리 설계는 장치 하나로 읽힌�
     expect(pi.artifacts.filter((a) => a.kind === "firmware").map((a) => a.filename)).toEqual(["main.py"]);
     const files = unitFiles({ id: "p", name: "열쇠고리", messages: [], build: pi } as unknown as LocalProject);
     expect(files.map((f) => f.filename)).toEqual(expect.arrayContaining(["linux-setup/01-OS-준비.md", "linux-setup/first-boot-setup.sh", "linux-setup/dalgeurak_app.py"]));
+    // 코드가 쓰는 17번은 이 보드의 GPIO17에서 찾는다(부품 카드의 40핀 표)
+    expect(pi.checks.filter((c) => c.id === "wiring:firmware-wiring-mismatch" && c.verdict === "fail")).toEqual([]);
+    expect(files.find((f) => f.name === "dalgeurak_app.py")!.content).toContain("LED(17)");
+    // 이름만으로 모르는 보드는 부품 카드의 플랫폼을 따른다
+    expect(platformFor("Zero 2 WH")).toBe("linux");
+    expect(platformFor("ESP32 DevKit V1")).toBe("arduino");
   });
 });
 
@@ -170,6 +176,30 @@ describe("장치 사이 연결: 공통 접지와 전압 레벨", () => {
   it("두 보드의 접지가 이어져 있지 않으면 꼭 고쳐야 하는 문제", () => {
     const build = buildFromSubmission(twoBoards({ nets: [net("UNO_TX", "signal", "U1.1", "U2.RX2"), net("UNO_RX", "signal", "U1.0", "U2.TX2")] }), review, null);
     expect(checksOf(build, "unit:link-ground:")[0]).toMatchObject({ verdict: "fail", severity: "blocked" });
+  });
+
+  it("5V 보드와 3.3V 리눅스 보드(라즈베리 파이 5 카드): 바로 이으면 꼭 고칠 문제, 레벨 변환을 거치면 통과", () => {
+    const circuit = (over: J) => seed("우노와 컴퓨터", "Arduino UNO R3", {
+      components: [comp("U1", "board", "Arduino UNO R3", "arduino-uno-r3"), comp("PI1", "computer", "Raspberry Pi 5", "raspberry-pi-5")],
+      nets: [net("GND", "ground", "U1.GND.1", "PI1.GND"), net("UNO_TX", "signal", "U1.1", "PI1.GPIO15"), net("PI_TX", "signal", "PI1.GPIO14", "U1.0")],
+      units: [unit("uno", "모터 보드", "U1"), unit("pi", "리눅스 컴퓨터", "PI1", [], { platform: "linux" })],
+      links: [{ from: "uno", to: "pi", kind: "uart", signals: [{ net: "UNO_TX", driver: "uno" }, { net: "PI_TX", driver: "pi" }] }], ...over });
+    const direct = buildFromSubmission(circuit({}), review, null);
+    const tx = checksOf(direct, "unit:link-level:").find((c) => c.id.endsWith(":UNO_TX"))!;
+    expect(tx).toMatchObject({ verdict: "fail", severity: "blocked" });
+    expect(tx.message).toContain("리눅스 컴퓨터");
+    expect(JSON.stringify(tx)).toContain("raspberry-pi-5");
+    expect(checksOf(direct, "unit:link-level:").find((c) => c.id.endsWith(":PI_TX"))).toMatchObject({ verdict: "unknown" });
+    expect(direct.status).not.toBe("passed");
+    const shifted = buildFromSubmission(circuit({
+      components: [comp("U1", "board", "Arduino UNO R3", "arduino-uno-r3"), comp("PI1", "computer", "Raspberry Pi 5", "raspberry-pi-5"), comp("LS1", "module", "4채널 레벨 변환 모듈")],
+      nets: [net("GND", "ground", "U1.GND.1", "PI1.GND", "LS1.GND"), net("TX_5V", "signal", "U1.1", "LS1.HV1"), net("TX_3V3", "signal", "LS1.LV1", "PI1.GPIO15")],
+      links: [{ from: "uno", to: "pi", kind: "uart", signals: [{ net: "TX_5V", driver: "uno" }, { net: "TX_3V3", driver: "uno" }], levelShifter: "LS1" }] }), review, null);
+    expect(checksOf(shifted, "unit:link-level:").map((c) => c.verdict)).toEqual(["pass", "pass"]);
+    // 리눅스 설정의 기본값: 시리얼 선으로 이었으니 시리얼 포트를 켜라고 한다
+    const files = unitFiles({ id: "p", name: "우노와 컴퓨터", messages: [], build: shifted } as unknown as LocalProject);
+    expect(files.find((f) => f.filename === "units/pi/first-boot-setup.sh")!.content).toContain("I6 Serial Port");
+    expect(files.find((f) => f.filename === "units/pi/01-OS-준비.md")!.content).toContain("Interfaces & Features");
   });
 
   it("부품 카드에 값이 없는 보드는 통과가 아니라 '확인하지 못함'", () => {
@@ -267,6 +297,13 @@ describe("리눅스 장치의 설정 묶음", () => {
     expect(lan.find((l) => l.topic === "memory")!.text).toContain("책상 PC");
     expect(lan.every((l) => l.level === "not_judged")).toBe(true);
     // 값이 있으면 판정한다: 전원이 줄 수 있는 전류보다 많이 끌면 모자람
+    // 메모리 값이 카드에 있는 보드(라즈베리 파이 제로 2 W, 512MB)는 판정한다
+    const zeroBuild = buildFromSubmission(seed("열쇠고리", "Raspberry Pi Zero 2 W", { components: [comp("PI1", "computer", "Raspberry Pi Zero 2 W", "raspberry-pi-zero-2-w"), comp("LED1", "indicator", "LED 5mm", "led-5mm"), comp("R1", "passive", "220Ω 저항", "resistor")], nets: [net("GND", "ground", "PI1.GND", "LED1.C"), net("LED_SIG", "signal", "PI1.GPIO17", "R1.1"), net("LED_A", "signal", "R1.2", "LED1.A")], units: [unit("keyring", "열쇠고리 컴퓨터", "PI1", [], { platform: "linux" })], links: [] }), review, null);
+    const zero = { id: "z", name: "열쇠고리", messages: [], build: zeroBuild } as unknown as LocalProject;
+    const zeroUnit = unitsOf(zeroBuild.blueprint)[0];
+    expect(aiFit(zero, zeroUnit, { ...ai, model: { ...ai.model, ramNeededMb: 4000 } }).find((l) => l.topic === "memory")).toMatchObject({ level: "short" });
+    expect(aiFit(zero, zeroUnit, { ...ai, model: { ...ai.model, ramNeededMb: 4000 } }).find((l) => l.topic === "memory")!.text).toContain("512");
+    expect(aiFit(zero, zeroUnit, { ...ai, model: { ...ai.model, ramNeededMb: 200 } }).find((l) => l.topic === "memory")).toMatchObject({ level: "ok" });
     const short = aiFit({ ...project, power: { source: { maxCurrentMa: 2000 } } } as unknown as LocalProject, pi, { ...ai, peakCurrentMa: 5000 });
     expect(short.find((l) => l.topic === "power")).toMatchObject({ level: "short" });
   });

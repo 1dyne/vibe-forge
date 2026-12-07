@@ -28,7 +28,7 @@ async function handlePOST(request: NextRequest) {
   if (!helperStatus(viewer.user.id).online) return NextResponse.json({ error: "컴퓨터의 달그락 연결 앱이 꺼져 있어요. 연결 앱을 켜면 여기서 펌웨어를 만들 수 있어요.", code: "offline" }, { status: 409 });
   // 장치가 여럿이면 고른 장치의 보드와 그 장치 폴더의 코드만 건넨다
   const blueprint = project.build?.blueprint;
-  const unit = hasUnits(blueprint) ? unitById(blueprint, parsed.data.unitId ?? "") : null;
+  const unit = hasUnits(blueprint) && parsed.data.unitId ? unitById(blueprint, parsed.data.unitId) : null;
   if (hasUnits(blueprint) && !unit) return NextResponse.json({ error: "어느 장치의 펌웨어를 만들지 골라 주세요.", code: "no_unit" }, { status: 400 });
   if (unit && unit.platform !== "arduino") return NextResponse.json({ error: `${unit.name}는 Arduino로 만드는 장치가 아니에요. 화면의 순서대로 파일을 옮겨 주세요.`, code: "no_sketch" }, { status: 409 });
   const board = boardFlashFor(boardCatalogId(project, unit?.id));

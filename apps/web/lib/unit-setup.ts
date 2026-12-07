@@ -127,7 +127,7 @@ export function aiFit(project: Pick<LocalProject, "build" | "power">, unit: Desi
   if (ai.placement === "on_device") {
     const need = ai.model?.ramNeededMb ?? null;
     if (need == null) out.push({ topic: "memory", level: "not_judged", text: `메모리: 판정하지 않았어요. ${ai.model ? `모델 ${ai.model.name}이 요구하는 메모리 값이 없어요` : "돌릴 모델이 아직 없어요"}. 모델의 공식 문서에서 필요한 메모리를 확인해 model.ramNeededMb와 source에 남겨 주세요.` });
-    else if (ramMb == null) out.push({ topic: "memory", level: "not_judged", text: `메모리: 판정하지 않았어요. 모델은 ${need.toLocaleString("ko-KR")}MB가 필요하다고 적혔는데, ${unit.board}의 메모리 값이 부품 카드에 없어요. 보드의 공식 사양에서 메모리를 확인해 주세요.` });
+    else if (ramMb == null) out.push({ topic: "memory", level: "not_judged", text: `메모리: 판정하지 않았어요. 모델은 ${need.toLocaleString("ko-KR")}MB가 필요하다고 적혔는데, ${unit.board}의 메모리 값이 부품 카드에 없어요${card ? "(메모리가 판마다 다른 보드는 카드에 값을 두지 않아요)" : ""}. 산 보드의 메모리를 공식 사양에서 확인해 사용자와 직접 견줘 주세요.` });
     else if (ramMb < need) out.push({ topic: "memory", level: "short", text: `메모리: 모자라요. 모델은 ${need.toLocaleString("ko-KR")}MB가 필요한데 ${unit.board}는 ${ramMb.toLocaleString("ko-KR")}MB예요. 더 작은 모델을 고르거나, 같은 네트워크의 PC에서 돌리는 구성(lan_pc)으로 바꿔 주세요.` });
     else out.push({ topic: "memory", level: "ok", text: `메모리: ${unit.board} ${ramMb.toLocaleString("ko-KR")}MB 가운데 모델이 ${need.toLocaleString("ko-KR")}MB를 써요. 운영체제와 다른 프로그램이 쓸 몫은 따로 남겨야 해요.` });
     const peak = ai.peakCurrentMa ?? card?.maxCurrentMa ?? null;
