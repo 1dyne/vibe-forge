@@ -663,7 +663,7 @@ describe("내일 설계할 다섯 가지", () => {
     await s.ok("record_qa_result", { projectId, itemId: "cal-factor", status: "pass", value: 418.6, note: "v1에서 100g 추로 잡은 값" });
     const qa1 = (await s.ok("get_qa", { projectId })).structuredContent!.qa as { items: Array<{ id: string; result?: { value?: number } }> };
     expect(qa1.items.find((i) => i.id === "cal-factor")!.result!.value).toBe(418.6);
-    for (const item of qa1.items.filter((i) => !i.result)) expect((await s.person(qaPost, "qa", projectId, { action: "result", itemId: item.id, status: "pass" })).status, item.id).toBe(200);
+    for (const item of qa1.items.filter((i) => !i.result)) expect((await s.person(qaPost, "qa", projectId, { action: "result", itemId: item.id, status: "pass", note: "기대한 대로였어요" })).status, item.id).toBe(200);
     const done = await s.person(releasePost, "release", projectId, { action: "complete", note: "v1 완성" });
     expect(done.status).toBe(200);
     expect(done.body.release).toMatchObject({ version: 1, status: "complete" });

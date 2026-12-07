@@ -58,6 +58,15 @@ describe("제작 후 QA", () => {
     const again = recordQaResult(failed.state, "hx-noise", { value: 0.9 }, "person", 1, { issue: "i2" }, NOW);
     expect(again.state.issues).toHaveLength(1);
     expect(() => recordQaResult(s, "base:strain", { status: "skipped" }, "person", 1, { issue: "x" }, NOW)).toThrow(/이유/);
+    // 값 없이 통과로 적히는 항목은 없다: 잴 것이 없는 항목은 본 것 한 줄, 잴 것이 있는 항목은 범위가 없어도 잰 값, 사진 항목은 사진 메모
+    expect(() => recordQaResult(s, "base:strain", { status: "pass" }, "person", 1, { issue: "x" }, NOW)).toThrow(/무엇을 보았는지 한 줄/);
+    expect(() => recordQaResult(s, "base:strain", { status: "pass", note: "   " }, "agent", 1, { issue: "x" }, NOW)).toThrow(/본 것 없이 통과로 적을 수 없어요/);
+    expect(recordQaResult(s, "base:strain", { status: "pass", note: "당겨도 빠지지 않았어요" }, "person", 1, { issue: "x" }, NOW).item.result).toMatchObject({ status: "pass", note: "당겨도 빠지지 않았어요" });
+    const proofs = setAgentItems(s, [{ id: "cal-factor", area: "calibration", title: "보정 계수", how: "보정 계수를 읽어요.", expect: "숫자가 보여요.", measure: { what: "보정 계수", unit: "" + "점" } }, { id: "solder-photo", area: "durability", title: "납땜 사진", how: "납땜한 곳을 찍어요.", expect: "납이 매끈해요.", proof: "photo" }], NOW);
+    expect(() => recordQaResult(proofs, "cal-factor", { status: "pass", note: "잘 나와요" }, "agent", 1, { issue: "x" }, NOW)).toThrow(/잰 값이 필요해요 \(보정 계수/);
+    expect(recordQaResult(proofs, "cal-factor", { status: "pass", value: 418.6 }, "person", 1, { issue: "x" }, NOW).item.result!.value).toBe(418.6);
+    expect(() => recordQaResult(proofs, "solder-photo", { status: "pass" }, "person", 1, { issue: "x" }, NOW)).toThrow(/사진을 찍고/);
+    expect(recordQaResult(proofs, "solder-photo", { status: "pass", note: "납땜 사진 세 장, 휴대폰 사진첩에 있어요" }, "person", 1, { issue: "x" }, NOW).item.result!.status).toBe("pass");
     expect(() => recordQaResult(s, "base:strain", { status: "fail" }, "person", 1, { issue: "x" }, NOW)).toThrow(/무엇이/);
   });
 
@@ -125,7 +134,7 @@ describe("완성과 버전 (사만다 시드)", () => {
     expect(noisy.content[0].text).toContain("실패");
     expect((await tool("report_qa_issue", { projectId: id, kind: "usability", severity: "should", title: "셈↔사만다 이동이 불편", detail: "무게 화면으로 가는 길을 못 찾았어요." })).isError).toBeFalsy();
     const state = (await tool("get_qa", { projectId: id })).structuredContent!.qa as QaState;
-    for (const item of state.items.filter((i) => !i.result)) expect((await post(qaPost, "qa", { action: "result", itemId: item.id, status: "pass" })).status, item.id).toBe(200);
+    for (const item of state.items.filter((i) => !i.result)) expect((await post(qaPost, "qa", { action: "result", itemId: item.id, status: "pass", note: "기대한 대로였어요" })).status, item.id).toBe(200);
 
     const done = await post(releasePost, "release", { action: "complete", note: "밋업에서 쓴 것" });
     expect(done.status).toBe(200);
