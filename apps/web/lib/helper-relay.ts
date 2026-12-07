@@ -1,6 +1,7 @@
 import { MAX_PHOTOS, MAX_PHOTO_CHARS } from "./photo-rules";
 import { randomUUID } from "node:crypto";
 import { clipActivity, type ApprovalKind, type ApprovalState, type HelperActivity } from "./helper-activity";
+import type { Shape3dEvent, Shape3dMime, Shape3dStatus, Shape3dStep } from "./shape3d";
 
 // 달그락 연결 앱(사용자 컴퓨터에서 도는 오픈소스 앱)와 이 서버 사이의 우체통.
 //
@@ -21,6 +22,8 @@ export type HelperEvent =
   | ({ type: "activity" } & HelperActivity)
   /** 연결 앱 창에서 사람의 확인을 기다린다(waiting) → 답이 났다. 승인은 연결 앱 창에서만 한다 */
   | { type: "approval"; state: ApprovalState; kind: ApprovalKind; label: string }
+  /** 그림으로 외형 만들기의 진행(lib/shape3d.ts). done·failed가 그 일의 끝이다 */
+  | Shape3dEvent
   /** 웹 안의 AI가 답한 턴의 비용(서버가 답할 때만). 화면이 "이번 답 약 N원 · 남은 잔액"을 그린다 */
   | { type: "usage"; usd: number; balanceUsd: number; stopped: string | null };
 
@@ -41,6 +44,8 @@ export type HelperJob = {
   /** 이 턴에서 받은 activity(마지막 것). 답의 끝을 기록할 때 요약해 함께 남긴다 */
   activity: HelperActivity | null;
   activityCount: number;
+  /** 그림으로 외형 만들기 일이면 있다. 그림은 연결 앱이 가져가면 메모리에서 지운다(저장하지 않는다) */
+  shape3d?: { image: { name: string; mime: Shape3dMime; base64: string }; options: { faces?: number }; step: Shape3dStep | null; uploadId: string | null };
   events: HelperEvent[];
   finished: boolean;
   watchers: Set<() => void>;
@@ -52,7 +57,7 @@ export const MAX_IMAGE_CHARS = MAX_PHOTO_CHARS;
 export type HelperModel = { slug: string; name: string };
 /** 연결 앱의 코딩 권한. on = 켜짐, off = 꺼짐, ask = 아직 묻지 않음(처음 코드 작업 때 연결 앱 창에서 묻는다), null = 연결 앱이 알려 주지 않음 */
 export type CodingState = "on" | "off" | "ask";
-type Presence = { lastSeen: number; model: string | null; version: string | null; account: string | null; models: HelperModel[]; coding: CodingState | null };
+type Presence = { lastSeen: number; model: string | null; version: string | null; account: string | null; models: HelperModel[]; coding: CodingState | null; shape3d: Shape3dStatus | null };
 type State = { presence: Map<string, Presence>; queues: Map<string, HelperJob[]>; jobs: Map<string, HelperJob>; pollers: Map<string, Set<() => void>> };
 
 // Next가 라우트마다 모듈을 따로 묶어도 우체통은 하나여야 한다.
@@ -62,9 +67,10 @@ const state: State = ((globalThis as Record<symbol, unknown>)[globalKey] as Stat
 
 /**
  * 이 서버가 연결 앱에게서 받을 수 있는 것. 연결 앱은 여기 있는 것만 보낸다(옛 서버는 모르는 사건을 거절한다).
- *   activity = 코드 작업에서 한 일 목록, approval = 사람 확인을 기다리는 상태, coding = 인사(hello)의 코딩 권한 상태
+ *   activity = 코드 작업에서 한 일 목록, approval = 사람 확인을 기다리는 상태, coding = 인사(hello)의 코딩 권한 상태,
+ *   shape3d = 인사의 shape3d 상태와 shape3d 사건, kind가 "shape3d"인 일 (docs/SHAPE3D.md)
  */
-export const HELPER_FEATURES = ["activity", "approval", "coding"] as const;
+export const HELPER_FEATURES = ["activity", "approval", "coding", "shape3d"] as const;
 
 export const ONLINE_WINDOW_MS = 45_000;
 export const POLL_WAIT_MS = 25_000;
@@ -103,22 +109,23 @@ function finish(job: HelperJob, event: HelperEvent) {
   job.events.push(event);
   job.finished = true;
   job.images = [];
+  if (job.shape3d) job.shape3d.image.base64 = "";
   for (const wake of job.watchers) wake();
   job.watchers.clear();
 }
 
 export function touchHelper(userId: string, info: Partial<Omit<Presence, "lastSeen">> = {}) {
   const before = state.presence.get(userId);
-  state.presence.set(userId, { lastSeen: Date.now(), model: info.model ?? before?.model ?? null, version: info.version ?? before?.version ?? null, account: info.account ?? before?.account ?? null, models: info.models ?? before?.models ?? [], coding: info.coding ?? before?.coding ?? null });
+  state.presence.set(userId, { lastSeen: Date.now(), model: info.model ?? before?.model ?? null, version: info.version ?? before?.version ?? null, account: info.account ?? before?.account ?? null, models: info.models ?? before?.models ?? [], coding: info.coding ?? before?.coding ?? null, shape3d: info.shape3d ?? before?.shape3d ?? null });
 }
 
-export function helperStatus(userId: string, now = Date.now()): { online: boolean; model: string | null; version: string | null; account: string | null; models: HelperModel[]; coding: CodingState | null } {
+export function helperStatus(userId: string, now = Date.now()): { online: boolean; model: string | null; version: string | null; account: string | null; models: HelperModel[]; coding: CodingState | null; shape3d: Shape3dStatus | null } {
   const p = state.presence.get(userId);
-  return { online: !!p && now - p.lastSeen < ONLINE_WINDOW_MS, model: p?.model ?? null, version: p?.version ?? null, account: p?.account ?? null, models: p?.models ?? [], coding: p?.coding ?? null };
+  return { online: !!p && now - p.lastSeen < ONLINE_WINDOW_MS, model: p?.model ?? null, version: p?.version ?? null, account: p?.account ?? null, models: p?.models ?? [], coding: p?.coding ?? null, shape3d: p?.shape3d ?? null };
 }
 
 export class RelayError extends Error {
-  constructor(public code: "offline" | "busy" | "not_found", message: string) { super(message); }
+  constructor(public code: "offline" | "busy" | "not_found" | "not_ready", message: string) { super(message); }
 }
 
 export function enqueueJob(input: { userId: string; projectId: string | null; channel: string; text: string; model?: string | null; images?: HelperImage[] }): HelperJob {
@@ -133,6 +140,33 @@ export function enqueueJob(input: { userId: string; projectId: string | null; ch
   state.queues.set(input.userId, queue);
   for (const wake of state.pollers.get(input.userId) ?? []) wake();
   return job;
+}
+
+/**
+ * 그림으로 외형 만들기 일을 연결 앱의 우체통에 넣는다. 사람이 화면의 단추로만 부른다(AI 도구에는 없다).
+ * 연결 앱이 "ready"라고 알린 때에만 받는다. 그림은 메모리에만 두고, 연결 앱이 가져가면 지운다.
+ */
+export function enqueueShape3dJob(input: { userId: string; projectId: string; image: { name: string; mime: Shape3dMime; base64: string }; options?: { faces?: number } }): HelperJob {
+  sweep();
+  const status = helperStatus(input.userId);
+  if (!status.online) throw new RelayError("offline", "컴퓨터의 달그락 연결 앱이 꺼져 있어요. 연결 앱을 켠 뒤 다시 해 주세요.");
+  if (status.shape3d?.state !== "ready") throw new RelayError("not_ready", "연결 앱이 아직 그림으로 외형을 만들 준비가 되지 않았어요. 화면의 안내를 확인해 주세요.");
+  const mine = [...state.jobs.values()].filter((job) => job.userId === input.userId && !job.finished);
+  if (mine.some((job) => job.shape3d)) throw new RelayError("busy", "그림으로 외형을 만드는 일이 이미 하나 돌고 있어요. 끝난 뒤에 다시 해 주세요.");
+  if (mine.length >= MAX_QUEUED) throw new RelayError("busy", "연결 앱이 앞선 일을 하는 중이에요. 끝나면 다시 해 주세요.");
+  const job: HelperJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, channel: "main", text: "", model: null, images: [], createdAt: Date.now(), claimedAt: null, lastEventAt: Date.now(), activity: null, activityCount: 0, shape3d: { image: input.image, options: input.options ?? {}, step: null, uploadId: null }, events: [], finished: false, watchers: new Set() };
+  state.jobs.set(job.id, job);
+  const queue = state.queues.get(input.userId) ?? [];
+  queue.push(job);
+  state.queues.set(input.userId, queue);
+  for (const wake of state.pollers.get(input.userId) ?? []) wake();
+  return job;
+}
+
+/** 그 사람의 아직 끝나지 않은 그림으로 외형 만들기 일. projectId를 주면 그 프로젝트의 것만 */
+export function activeShape3dJob(userId: string, projectId?: string): HelperJob | null {
+  sweep();
+  return [...state.jobs.values()].find((job) => job.userId === userId && !job.finished && !!job.shape3d && (!projectId || job.projectId === projectId)) ?? null;
 }
 
 /** 서버(웹 안의 AI)가 답할 일. 연결 앱 우체통에 넣지 않고 바로 맡은 상태로 만든다(lib/web-ai/server-turn.ts) */
@@ -178,7 +212,16 @@ export function pushJobEvent(jobId: string, userId: string, event: HelperEvent):
   // 소식이 왔다: 유효 시간을 다시 센다(절대 상한 JOB_MAX_MS는 넘지 않는다).
   job.lastEventAt = Date.now();
   if (event.type === "done" || event.type === "error") { finish(job, event.type === "done" ? { ...event, text: event.text.slice(0, DONE_MAX_CHARS) } : event); return job; }
-  if (event.type === "activity") {
+  if (event.type === "shape3d") {
+    // 그림으로 외형 만들기가 아닌 일에 온 shape3d 사건은 버린다
+    if (!job.shape3d) return job;
+    const clean: Shape3dEvent = { type: "shape3d", state: event.state, ...(event.note ? { note: event.note.replace(/\s+/g, " ").trim().slice(0, 300) } : {}), ...(event.uploadId ?? job.shape3d.uploadId ? { uploadId: event.uploadId ?? job.shape3d.uploadId! } : {}), ...(event.code ? { code: event.code } : {}) };
+    job.shape3d.step = clean.state;
+    if (clean.uploadId) job.shape3d.uploadId = clean.uploadId;
+    if (clean.state === "done" || clean.state === "failed") { finish(job, clean); return job; }
+    event = clean;
+    if (job.events.length >= MAX_EVENTS) return job;
+  } else if (event.type === "activity") {
     if (job.activityCount >= MAX_ACTIVITY_EVENTS) return job;
     job.activityCount++;
     const clipped = clipActivity(event);

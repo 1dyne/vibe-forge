@@ -1,6 +1,6 @@
 import { requiredInner } from "../housing-fit";
 import type { LocalProject } from "../project-types";
-import { mm, type ShapeUpload } from "./types";
+import { mm, needsScale, type ShapeUpload } from "./types";
 
 // 올린 외형 안에 부품이 들어가는지. 화면도 읽으므로 node 모듈을 쓰지 않는다.
 
@@ -14,6 +14,8 @@ export type UploadFit = { verdict: "fits_box" | "short" | "no_parts" | "unmeasur
 export function uploadFit(project: Pick<LocalProject, "productForm" | "housing" | "referenceBuild">, upload: ShapeUpload): UploadFit {
   const basis = "바깥 상자 기준이에요. 올린 파일의 벽 두께와 속 모양은 달그락이 판정하지 못해요. 실제로 들어가는지는 화면에서 겹쳐 보고, 뽑은 뒤 부품을 넣어 확인해 주세요.";
   if (!upload.measure) return { verdict: "unmeasured", message: "이 파일은 치수를 재지 못해서 들어가는지 볼 수 없어요.", basis };
+  // 그림에서 만든 외형은 실제 치수가 없다. 크기를 정하기 전의 숫자로 견주지 않는다
+  if (needsScale(upload)) return { verdict: "unmeasured", message: "그림에서 만든 외형이라 실제 치수가 아직 없어요. 가장 긴 변을 몇 mm로 할지 먼저 정해 주세요. 그 뒤에 부품이 들어가는지 견줘요.", basis };
   const form = project.productForm;
   const outer = upload.measure.sizeMm;
   const dims = (v: number[]) => v.map(mm).join(" × ");

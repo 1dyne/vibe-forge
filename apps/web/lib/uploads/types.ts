@@ -66,7 +66,16 @@ export type ShapeUpload = {
   regionId?: string;
   /** 원작 저장소의 어느 외형 파일을 받아 올린 것인지 (referenceBuild.shapeFiles의 id) */
   originFileId?: string;
+  /** 그림에서 만든 외형이면 무엇으로 만들었는지 (lib/shape3d.ts). 사람이 직접 올린 파일에는 없다 */
+  origin?: import("../shape3d").GeneratedOrigin;
+  /** 크기를 맞춘 기록. 가장 긴 변을 몇 mm로 맞췄는지와 몇 배 했는지 (service.ts의 rescaleUpload) */
+  scale?: { longestMm: number; factor: number; fromSizeMm: [number, number, number]; at: string };
 };
+
+/** 크기 맞추기에서 받는 가장 긴 변의 범위(mm) */
+export const SCALE_RANGE = { min: 5, max: 2000 } as const;
+/** 그림에서 만든 외형은 실제 치수가 없다. 크기를 정하기 전에는 치수와 '들어가는지'를 믿으면 안 된다 */
+export const needsScale = (u: Pick<ShapeUpload, "origin" | "scale" | "measure">) => u.origin?.kind === "generated" && !u.scale && !!u.measure;
 
 /** 도구 결과·화면에 내보내는 모양: 열쇠를 뺀다 */
 export type ShapeUploadView = Omit<ShapeUpload, "key"> & { downloadUrl: string };

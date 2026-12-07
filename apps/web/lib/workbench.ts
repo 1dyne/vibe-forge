@@ -12,6 +12,7 @@ import { unitFiles } from "./units-linux";
 import { hasUnits, unitsOf } from "./units";
 import { fabricationBlockers, housingDecideMarkdown } from "./housing-fit";
 import { attributionText, referenceMarkdown } from "./reference-build/core";
+import { generatedCredit } from "./shape3d";
 import { uploadsMarkdown } from "./uploads/markdown";
 
 export type WorkbenchItem = {
@@ -138,7 +139,8 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
   const FRIENDLY: Record<string, string> = { "circuit-plan.md": "회로", "dalgeurak_firmware.ino": "펌웨어(보드에 올릴 프로그램)", "main.py": "펌웨어(보드에 올릴 프로그램)", "enclosure-mockup.scad": "3D 외형(치수 기반)" };
   const shortLabel = (filename: string) => FRIENDLY[filename] ?? (filename.startsWith(`${stem}-`) ? filename.slice(stem.length + 1).replace(/\.[a-z0-9]+$/i, "") : filename);
   // 원작을 그대로 따라 만든 프로젝트는 내려받는 문서마다 출처 표시를 자동으로 넣는다(사람이 따로 챙기지 않아도 되게)
-  const credit = project.referenceBuild ? attributionText(project.referenceBuild) : "";
+  // 그림에서 만든 외형이 있으면 그 출처(만든 도구·라이선스·확인하지 못한 라이선스)도 함께 넣는다 (lib/shape3d.ts)
+  const credit = [project.referenceBuild ? attributionText(project.referenceBuild) : "", ...(project.uploads ?? []).filter((u) => u.origin).map((u) => generatedCredit(u.name, u.origin!))].filter(Boolean).join("\n\n");
   const DOCS = new Set(["document:scope", "document:assembly", "document:housing", "document:plan", "document:bom", "document:uploads", "document:qa"]);
   const withCredit = (item: Draft): Draft => {
     if (!credit || !DOCS.has(item.id)) return item;

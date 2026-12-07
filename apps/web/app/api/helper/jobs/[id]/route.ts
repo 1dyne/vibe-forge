@@ -8,6 +8,7 @@ import { getProject, mutateProject } from "../../../../../lib/local-project-stor
 import type { AgentId, ChatChannel } from "../../../../../lib/project-types";
 import { hit } from "../../../../../lib/rate-limit";
 import { getViewer, unauthorized } from "../../../../../lib/viewer";
+import { Shape3dEventSchema } from "../../../../../lib/shape3d-schema";
 import { dispatchForUser } from "../../../../../lib/dispatcher";
 import { withVault } from "../../../../../lib/vault";
 
@@ -21,7 +22,9 @@ const Event = z.discriminatedUnion("type", [
   z.object({ type: z.literal("done"), text: z.string().max(60000) }).strict(),
   z.object({ type: z.literal("error"), code: z.string().max(80), message: z.string().max(500) }).strict(),
   ActivityEvent,
-  ApprovalEvent
+  ApprovalEvent,
+  // 그림으로 외형 만들기의 진행. 올린 파일은 연결 앱이 외형 파일 올리기 길로 따로 올린다(docs/SHAPE3D.md)
+  Shape3dEventSchema
 ]);
 const Body = z.object({ events: z.array(Event).min(1).max(50) }).strict();
 
