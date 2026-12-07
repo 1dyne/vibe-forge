@@ -151,7 +151,7 @@ export function finalizeHousing(plan: Omit<HousingPlan, "totals" | "updatedAt" |
  */
 export function regionOutputs(r: HousingRegion, project: Pick<LocalProject, "id" | "uploads">): HousingRegion["outputs"] {
   const generated = generatedKinds(r.method);
-  const linked = uploadOutputsFor(r.id, project.uploads, project.id);
+  const linked = uploadOutputsFor(r.id, project.uploads, project.id, r.method);
   return [
     ...r.outputs.filter((o) => o.kind !== "upload" && !generated.includes(o.kind) && !honestTodo(r.method).some((h) => h.kind === o.kind)),
     ...generated.filter((kind) => !(kind === "stl" && linked.length)).map((kind) => ({ kind, status: "ready" as const, note: outputNote(r.method, kind) })),

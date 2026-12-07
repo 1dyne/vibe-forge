@@ -15,9 +15,10 @@ export const GUIDE_SECTION = `## 펌웨어 설명과 올린 기록 (set_firmware
 - version은 소스의 #define FW_VERSION "x.y.z"와 같게 쓴다. 소스에 버전을 꼭 넣는다(올린 기록이 버전을 소스에서 읽는다). baud는 Serial.begin 숫자.
 - 테스트 계획(set_test_plan)의 expect.serial은 이 serialLines의 pattern과 같은 말로 쓴다. 화면은 기대 줄이 나왔는지 표시만 하고, 통과는 사람이 버튼으로 정한다.
 - 사람이 "Arduino IDE로 올렸어요"라고 말하면 record_firmware_flash로 기록한다(버전을 모르면 null). 화면에서 올리면 화면이 스스로 기록한다.
+- 원작 펌웨어를 그대로 쓰는 프로젝트(get_project의 firmware.original이 있음): 달그락이 펌웨어를 새로 만들지 않는다. 화면의 펌웨어 올리기에 원작의 저장소 경로·빌드 방법·넣을 설정 값·버전과 커밋이 보이고, 사람은 원작의 방법(PlatformIO 등)으로 자기 컴퓨터에서 빌드해 올린다. 달그락 서버는 원작 코드를 가져오거나 보관하지 않는다. set_firmware_notes에는 원작 펌웨어가 하는 일을 네가 원작에서 읽은 대로 적고(읽지 못한 줄은 지어내지 않는다), 사람이 올렸다고 말하면 record_firmware_flash에 source original과 그 커밋(commit)을 적는다.
 `;
 
-const FlashInput = z.object({ projectId: z.string().uuid(), version: z.string().trim().min(1).max(32).nullable(), ok: z.boolean(), note: z.string().max(300).optional() }).strict();
+const FlashInput = z.object({ projectId: z.string().uuid(), version: z.string().trim().min(1).max(32).nullable(), ok: z.boolean(), note: z.string().max(300).optional(), source: z.enum(["original", "generated"]).optional(), commit: z.string().trim().min(1).max(80).optional() }).strict();
 
 export const tools: ToolDefinition[] = [
   {
@@ -39,7 +40,8 @@ export const tools: ToolDefinition[] = [
       const project = await kit.ownedProject(id, context);
       let notes;
       try { notes = toNotes(rest); } catch (error) { if (error instanceof NotesError) throw new ToolError(error.message); throw error; }
-      const sketch = sketchFor(project);
+      // 원작 펌웨어를 쓰면 달그락의 소스가 기준이 아니다(버전은 원작의 것)
+      const sketch = project.firmware?.original ? null : sketchFor(project);
       const warn = sketch?.version && notes.version && sketch.version !== notes.version ? `\n주의: 소스의 FW_VERSION(${sketch.version})과 적은 version(${notes.version})이 달라요. 같게 맞춰 주세요.` : sketch && !sketch.version ? "\n주의: 펌웨어 소스에 #define FW_VERSION \"…\"이 없어요. 넣어 두면 올린 기록에 버전이 남아요." : "";
       const updated = await mutateProject(id, (p) => {
         p.firmware = { ...(p.firmware ?? { flashes: [] }), notes };
@@ -50,14 +52,18 @@ export const tools: ToolDefinition[] = [
   },
   {
     name: "record_firmware_flash", title: "펌웨어를 올린 기록 (사람이 말해 준 것)",
-    description: "사람이 Arduino IDE 등으로 직접 올렸다고 말했을 때 버전과 성공 여부를 남긴다. 사람이 말하지 않은 업로드는 적지 않는다. 버전을 모르면 null.",
-    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "version", "ok"], properties: { projectId: projectIdSchema, version: { type: ["string", "null"] }, ok: { type: "boolean" }, note: { type: "string" } } },
+    description: "사람이 Arduino IDE 등으로 직접 올렸다고 말했을 때 버전과 성공 여부를 남긴다. 사람이 말하지 않은 업로드는 적지 않는다. 버전을 모르면 null. 원작 펌웨어를 원작의 방법으로 빌드해 올렸으면 source를 original로, 올린 커밋·태그를 commit에 적는다(생략하면 설계에 적힌 원작 커밋).",
+    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "version", "ok"], properties: { projectId: projectIdSchema, version: { type: ["string", "null"] }, ok: { type: "boolean" }, note: { type: "string" }, source: { type: "string", enum: ["original", "generated"], description: "original=원작 펌웨어, generated=달그락이 만든 펌웨어. 원작 펌웨어를 쓰는 프로젝트에서 생략하면 original" }, commit: { type: "string", description: "원작 펌웨어의 커밋·태그" } } },
     run: async (input, context) => {
       const parsed = FlashInput.parse(input) as z.infer<typeof FlashInput>;
       const project = await kit.ownedProject(parsed.projectId, context);
       const board = boardFlashFor(boardCatalogId(project))?.boardName ?? project.build?.blueprint.board ?? "보드 미정";
-      const updated = await mutateProject(parsed.projectId, (p) => { addFlash(p, { id: randomUUID(), version: parsed.version ?? null, at: new Date().toISOString(), board, method: "ide", by: "agent", ok: parsed.ok, ...(parsed.note ? { note: parsed.note } : {}) }); });
-      return kit.stored(updated, context, `올린 기록을 남겼어요: ${board}${parsed.version ? ` · ${parsed.version}` : ""} · ${parsed.ok ? "성공" : "실패"}. 지금까지 ${firmwareBrief(updated).flashCount}번.`);
+      // 원작 펌웨어를 쓰는 프로젝트: 무엇을 올렸는지(원작/달그락)와 커밋을 함께 남긴다
+      const original = project.firmware?.original;
+      const source = parsed.source ?? (original ? "original" : undefined);
+      const commit = source === "original" ? parsed.commit ?? original?.commit ?? undefined : undefined;
+      const updated = await mutateProject(parsed.projectId, (p) => { addFlash(p, { id: randomUUID(), version: parsed.version ?? (source === "original" ? original?.version ?? null : null), at: new Date().toISOString(), board, method: "ide", by: "agent", ok: parsed.ok, ...(parsed.note ? { note: parsed.note } : {}), ...(source ? { source } : {}), ...(commit ? { commit } : {}) }); });
+      return kit.stored(updated, context, `올린 기록을 남겼어요: ${board}${source === "original" ? ` · 원작 펌웨어${commit ? ` (${commit})` : " (커밋은 확인하지 못함)"}` : ""}${parsed.version ? ` · ${parsed.version}` : ""} · ${parsed.ok ? "성공" : "실패"}. 지금까지 ${firmwareBrief(updated).flashCount}번.`);
     }
   }
 ];

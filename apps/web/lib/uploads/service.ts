@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mutateProject } from "../local-project-store";
-import { requiredInner } from "../housing-fit";
+import { uploadFit } from "./fit";
+export { uploadFit, type UploadFit } from "./fit";
 import { regionOutputs } from "../housing";
 import { uploadDownloadUrl } from "./link";
 import { printerFacts } from "../checkers/print";
@@ -85,10 +86,15 @@ export async function previewStl(project: LocalProject, uploadId: string): Promi
   return meshToBinaryStl(analysis.mesh!);
 }
 
-/** 올린 파일을 부위에 연결하거나(regionId) 푼다(null). 프로젝트를 바꾸는 함수라 mutateProject 안에서 부른다 */
-export function linkUpload(p: LocalProject, uploadId: string, regionId: string | null): ShapeUpload {
+/** 올린 파일을 부위에 연결하거나(regionId) 푼다(null). undefined면 연결은 그대로 둔다. originFileId는 원작의 어느 외형 파일인지. 프로젝트를 바꾸는 함수라 mutateProject 안에서 부른다 */
+export function linkUpload(p: LocalProject, uploadId: string, regionId: string | null | undefined, originFileId?: string | null): ShapeUpload {
   const upload = (p.uploads ?? []).find((u) => u.id === uploadId);
   if (!upload) throw new UploadError("올린 파일을 찾을 수 없어요. list_shape_uploads로 id를 확인해 주세요.", 404);
+  if (originFileId !== undefined) {
+    if (originFileId && !(p.referenceBuild?.shapeFiles ?? []).some((f) => f.id === originFileId)) throw new UploadError("원작의 외형 파일 목록에 없는 id예요. get_project의 referenceBuild.shapeFiles에서 id를 확인해 주세요.", 404);
+    if (originFileId) upload.originFileId = originFileId; else delete upload.originFileId;
+  }
+  if (regionId === undefined) return upload;
   if (regionId) {
     if (!p.housing) throw new UploadError("하우징 계획이 아직 없어요. 먼저 set_housing_plan으로 부위를 정한 뒤 연결해 주세요.", 409);
     if (!p.housing.regions.some((r) => r.id === regionId)) throw new UploadError(`하우징 부위 '${regionId}'를 찾을 수 없어요. 부위 id: ${p.housing.regions.map((r) => r.id).join(", ")}`, 404);
@@ -119,27 +125,6 @@ export function useUploadAsForm(p: LocalProject, uploadId: string): ProductForm 
   delete form.recheck;
   p.productForm = form;
   return form;
-}
-
-export type UploadFit = { verdict: "fits_box" | "short" | "no_parts" | "unmeasured"; message: string; basis: string };
-
-/**
- * 안 부품이 올린 외형 안에 들어가는지. 서버는 올린 파일의 속 모양(벽 두께·빈 자리)을 모른다.
- * 그래서 바깥 상자끼리만 견준다: 바깥 상자가 필요한 안쪽보다 작으면 "안 들어가요"는 확실하고,
- * 크면 "바깥 상자 기준으로는 들어갈 수 있어요"까지만 말한다.
- */
-export function uploadFit(project: Pick<LocalProject, "productForm" | "housing">, upload: ShapeUpload): UploadFit {
-  const basis = "바깥 상자 기준이에요. 올린 파일의 벽 두께와 속 모양은 달그락이 판정하지 못해요. 실제로 들어가는지는 화면에서 겹쳐 보고, 뽑은 뒤 부품을 넣어 확인해 주세요.";
-  if (!upload.measure) return { verdict: "unmeasured", message: "이 파일은 치수를 재지 못해서 들어가는지 볼 수 없어요.", basis };
-  const need = requiredInner(project.productForm);
-  if (!need) return { verdict: "no_parts", message: "안에 들어갈 부품 배치가 아직 없어서 견주지 못했어요.", basis };
-  const wall = project.housing?.regions.find((r) => r.id === upload.regionId)?.material.thicknessMm ?? null;
-  const outer = upload.measure.sizeMm;
-  const a = [...need.innerMm].sort((p, q) => q - p), b = [...outer].sort((p, q) => q - p);
-  const gaps = a.map((v, i) => Math.round((b[i] - v) * 10) / 10);
-  const dims = (v: number[]) => v.map(mm).join(" × ");
-  if (gaps.some((g) => g < 0)) return { verdict: "short", basis, message: `안 들어가요. 올린 외형의 바깥 상자(${dims(outer)}mm)가 부품에 필요한 안쪽(${dims(need.innerMm)}mm)보다 작아요. 어느 방향으로 돌려도 ${mm(Math.max(...gaps.map((g) => -g)))}mm가 모자라요.` };
-  return { verdict: "fits_box", basis, message: `바깥 상자 기준으로는 들어갈 수 있어요. 바깥 상자 ${dims(outer)}mm, 부품에 필요한 안쪽 ${dims(need.innerMm)}mm예요.${wall != null ? ` 벽 두께를 ${mm(wall)}mm로 보면 양쪽 벽만큼(${mm(wall * 2)}mm) 더 줄어요.` : ""} 남는 틈은 긴 쪽부터 ${gaps.map(mm).join(", ")}mm인데, 벽과 속 모양을 빼기 전 값이에요.` };
 }
 
 /** AI와 화면이 읽는 요약: 치수·검사 결과·연결된 부위·들어가는지 */

@@ -44,8 +44,27 @@ export type FlashRecord = {
   /** 브라우저로 올렸을 때 앱 이미지의 지문 */
   sha256?: string;
   note?: string;
+  /** 무엇을 올렸나: 원작 펌웨어(original)인지 달그락이 만든 것(generated)인지. 예전 기록에는 없다 */
+  source?: "original" | "generated";
+  /** 원작 펌웨어를 올렸을 때 그 커밋·태그 */
+  commit?: string;
 };
-export type FirmwareState = { notes?: FirmwareNotes; flashes: FlashRecord[] };
+/**
+ * 원작 펌웨어를 그대로 쓰기로 한 설계 ('그대로 만들기', lib/reference-build).
+ * 달그락 서버는 원작 코드를 가져오거나 보관하지 않는다. 주소와 커밋, 원작이 적은 빌드 방법만 적는다.
+ */
+export type OriginalFirmware = {
+  repoUrl: string;
+  repoPath: string | null;
+  buildMethod: string | null;
+  settings: Array<{ name: string; value: string | null; note: string }>;
+  version: string | null;
+  commit: string | null;
+  /** 원작 어디에서 읽었는지 */
+  source: string | null;
+  setAt: string;
+};
+export type FirmwareState = { notes?: FirmwareNotes; flashes: FlashRecord[]; original?: OriginalFirmware };
 
 export const MAX_FLASH_RECORDS = 30;
 
@@ -95,5 +114,5 @@ export function classifyLine(notes: FirmwareNotes | undefined, line: string, pat
 export function firmwareBrief(p: { firmware?: FirmwareState }) {
   const f = firmwareOf(p);
   const last = lastFlash(p);
-  return { notes: f.notes ?? null, lastFlash: last, flashCount: f.flashes.length };
+  return { notes: f.notes ?? null, lastFlash: last, flashCount: f.flashes.length, original: f.original ?? null };
 }

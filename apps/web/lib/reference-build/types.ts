@@ -80,7 +80,7 @@ export type LicenseEntry = {
 
 export type DecisionChoice = "keep_original" | "fix";
 /** 검사가 원작과 다르게 판단한 곳에 대해 사람이 고른 것 */
-export type ReferenceDecision = { id: string; choice: DecisionChoice; note: string; decidedAt: string; /** 고를 때 보인 글(나중에 검사 결과가 사라져도 기록은 남는다) */ original: string; check: string };
+export type ReferenceDecision = { id: string; choice: DecisionChoice; note: string; decidedAt: string; /** 사람이 화면에서 골랐나(person), 사람이 대화에서 말한 것을 달그락이 적었나(agent) */ by?: "person" | "agent"; /** 고를 때 보인 글(나중에 검사 결과가 사라져도 기록은 남는다) */ original: string; check: string };
 
 export type ReferenceBuild = {
   /** project.references 안의 참고 링크 id */
@@ -104,6 +104,8 @@ export type ReferenceBuild = {
   applied?: {
     at: string;
     buildPlan: boolean; circuit: boolean; productForm: boolean; firmware: boolean;
+    /** 넣을 때 만든 형태의 시각. 지금 형태가 그때 것 그대로인지(부품을 늘어놓기만 한 배치인지) 알아보는 데 쓴다 */
+    formAt?: string;
     /** 넣지 못한 자리와 이유 */
     skipped: string[];
   };

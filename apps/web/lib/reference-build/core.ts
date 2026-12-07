@@ -1,5 +1,6 @@
 import type { LocalProject, RuleCheck } from "../project-types";
 import { findCard } from "../parts/catalog";
+import { uploadFit } from "../uploads/fit";
 import { LICENSE_SCOPES, PART_ROLES, USES, type DecisionChoice, type ImportedNet, type LicenseEntry, type LicenseScope, type ReferenceBuild } from "./types";
 
 // '그대로 만들기'에서 서버가 계산하는 것: 확인하지 못한 것, 라이선스 표, 출처 표시 글,
@@ -124,7 +125,7 @@ const decided = (ref: ReferenceBuild, id: string) => ref.decisions.find((d) => d
  * 들여온 설계에 같은 검사를 돌린 결과 가운데 원작과 다르게 말하는 곳. 조용히 고치지 않고 사람에게 묻는다.
  * 사람이 '원작대로'를 골라도 검사는 그대로 남는다(회로 승인의 '꼭 고칠 것'은 풀리지 않는다).
  */
-export function decisionItems(project: Pick<LocalProject, "referenceBuild" | "build" | "power" | "uploads" | "productForm" | "housing">, fitOf?: (uploadId: string) => { verdict: string; message: string } | null): DecisionItem[] {
+export function decisionItems(project: Pick<LocalProject, "referenceBuild" | "build" | "power" | "uploads" | "productForm" | "housing">): DecisionItem[] {
   const ref = project.referenceBuild;
   if (!ref?.applied) return [];
   const items: DecisionItem[] = [];
@@ -139,9 +140,9 @@ export function decisionItems(project: Pick<LocalProject, "referenceBuild" | "bu
       stays: c.severity === "blocked" ? "원작대로 두기로 해도 이 검사는 '꼭 고칠 것'으로 남아요. 회로 승인은 이 검사가 풀려야 할 수 있어요." : "원작대로 두기로 해도 이 주의는 화면에 그대로 남아요." });
   }
   for (const w of project.power?.result.railWarnings ?? []) push({ id: `p-${shortId(w)}`, topic: "power", original: `원작의 전원 구성: ${ref.parts.filter((p) => p.role === "power" || p.role === "board").map((p) => p.name).join(", ") || NOT_READ}`, check: w, refs: [], severity: "warning", stays: "원작대로 두기로 해도 전원 계산의 주의는 그대로 남아요." });
-  if (fitOf) for (const u of project.uploads ?? []) {
-    const fit = fitOf(u.id);
-    if (fit?.verdict === "short") push({ id: `f-${shortId(`${u.sha256}|${fit.message}`)}`, topic: "fit", original: `원작의 외형 파일로 올린 ${u.name}이에요.`, check: fit.message, refs: [], severity: "warning", stays: "원작대로 두기로 해도 '안 들어가요' 표시는 그대로 남아요. 뽑기 전에 부품 치수를 다시 확인해 주세요." });
+  for (const u of project.uploads ?? []) {
+    const fit = uploadFit(project, u);
+    if (fit.verdict === "short") push({ id: `f-${shortId(`${u.sha256}|${fit.message}`)}`, topic: "fit", original: `원작의 외형 파일로 올린 ${u.name}이에요.`, check: fit.message, refs: [], severity: "warning", stays: "원작대로 두기로 해도 '안 들어가요' 표시는 그대로 남아요. 뽑기 전에 부품 치수를 다시 확인해 주세요." });
   }
   return items;
 }
@@ -158,7 +159,7 @@ export type Deviation = { what: string; original: string; now: string; why: stri
 const same = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join("|") === [...b].sort().join("|");
 
 /** 지금 설계가 들여온 원작과 어디가 다른지. 넣은 적이 없으면 빈 목록 */
-export function deviationsOf(project: Pick<LocalProject, "referenceBuild" | "build" | "uploads" | "firmware">): Deviation[] {
+export function deviationsOf(project: Pick<LocalProject, "referenceBuild" | "build" | "buildPlan" | "uploads" | "firmware">): Deviation[] {
   const ref = project.referenceBuild;
   if (!ref?.applied) return [];
   const out: Deviation[] = [];
@@ -181,6 +182,12 @@ export function deviationsOf(project: Pick<LocalProject, "referenceBuild" | "bui
     }
     for (const n of bp.nets) if (!ref.wiring.some((x) => x.name === n.name)) out.push({ what: `배선 ${n.name}`, original: "원작에 없어요", now: n.members.join(" - "), why });
   }
+  if (ref.applied.buildPlan && project.buildPlan) {
+    const names = ref.parts.slice(0, 16).map((p) => p.name);
+    const now = project.buildPlan.modules.map((m) => m.part);
+    for (const n of names) if (!now.includes(n)) out.push({ what: `설계도 부품 ${n}`, original: n, now: "설계도에 없어요", why: "설계도를 다시 저장하면서 빠졌어요." });
+    for (const n of now) if (!names.includes(n)) out.push({ what: `설계도 부품 ${n}`, original: "원작에 없어요", now: n, why: "설계도를 다시 저장하면서 더해졌어요." });
+  }
   if (ref.shapeFiles.length) for (const u of project.uploads ?? []) {
     if (u.regionId && !u.originFileId) out.push({ what: `외형 파일 ${u.name}`, original: `원작의 외형 파일: ${ref.shapeFiles.map((f) => f.name).join(", ")}`, now: "원작 목록에 없는 파일을 올려 써요", why: "올릴 때 원작의 어느 파일인지 고르지 않았어요. 원작 파일이 맞으면 '외형 파일'에서 골라 주세요." });
   }
@@ -191,12 +198,31 @@ export function deviationsOf(project: Pick<LocalProject, "referenceBuild" | "bui
   return out;
 }
 
+/**
+ * 어느 설계 자리가 지금도 '원작 그대로'인지. 넣은 뒤에 바뀐 자리는 표시가 사라지고, 달라진 곳 목록에 나온다.
+ * 표시는 저장하지 않고 지금의 설계와 들여온 원작을 견줘 그때그때 계산한다(표시만 남고 내용이 달라지는 일이 없게).
+ */
+export function originMarks(project: Pick<LocalProject, "referenceBuild" | "build" | "buildPlan" | "productForm" | "firmware" | "uploads">) {
+  const ref = project.referenceBuild;
+  const a = ref?.applied;
+  if (!ref || !a) return { buildPlan: false, circuit: false, productForm: false, firmware: false };
+  const devs = deviationsOf(project);
+  const names = new Set(ref.parts.slice(0, 16).map((p) => p.name));
+  const plan = project.buildPlan;
+  return {
+    buildPlan: a.buildPlan && !!plan && plan.modules.length === names.size && plan.modules.every((m) => names.has(m.part)),
+    circuit: a.circuit && !!project.build && !devs.some((d) => /^(부품|배선|공급 전압)/.test(d.what)),
+    productForm: a.productForm && !!a.formAt && project.productForm?.updatedAt === a.formAt,
+    firmware: a.firmware && !!project.firmware?.original && !devs.some((d) => d.what === "펌웨어")
+  };
+}
+
 // ── 한눈에 ────────────────────────────────────────────────────────────
 /** get_project와 화면이 읽는 요약 */
-export function referenceBrief(project: LocalProject, fitOf?: (uploadId: string) => { verdict: string; message: string } | null) {
+export function referenceBrief(project: LocalProject) {
   const ref = project.referenceBuild;
   if (!ref) return null;
-  const decisions = decisionItems(project, fitOf);
+  const decisions = decisionItems(project);
   return {
     referenceId: ref.referenceId, url: ref.url, title: ref.title, commit: ref.commit, readFrom: ref.readFrom, summary: ref.summary,
     board: ref.board,
@@ -209,7 +235,7 @@ export function referenceBrief(project: LocalProject, fitOf?: (uploadId: string)
     applied: ref.applied ?? null,
     decisions, openDecisions: decisions.filter((d) => d.status === "open").length,
     pastDecisions: pastDecisions(ref, decisions),
-    deviations: deviationsOf(project),
+    deviations: deviationsOf(project), marks: originMarks(project),
     importedAt: ref.importedAt, updatedAt: ref.updatedAt
   };
 }

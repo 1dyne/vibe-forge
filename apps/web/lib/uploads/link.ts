@@ -7,10 +7,13 @@ import { sizeText, type ShapeUpload } from "./types";
 export const uploadDownloadUrl = (projectId: string, uploadId: string) => `/api/projects/${encodeURIComponent(projectId)}/uploads/${encodeURIComponent(uploadId)}`;
 
 /** 이 부위에 연결된 올린 파일들의 outputs 줄 */
-export function uploadOutputsFor(regionId: string, uploads: ShapeUpload[] | undefined, projectId: string): HousingRegion["outputs"] {
+export function uploadOutputsFor(regionId: string, uploads: ShapeUpload[] | undefined, projectId: string, method?: HousingRegion["method"]): HousingRegion["outputs"] {
+  // 주형으로 만드는 부위(레진·실리콘)는 올린 파일을 그대로 뽑아 쓰는 것이 아니라 원형이나 틀로 쓴다
+  const cast = method === "resin_cast" || method === "soft_cast";
+  const use = cast ? "이 파일을 원형이나 주형(틀)으로 써요. 틀인지 원형인지는 원작의 설명을 따라 주세요" : "달그락이 만든 도형 대신 이 파일로 만들어요";
   return (uploads ?? []).filter((u) => u.regionId === regionId).map((u) => ({
     kind: "upload" as const, status: "ready" as const, uploadId: u.id, url: uploadDownloadUrl(projectId, u.id),
-    note: `올린 파일 ${u.name}${u.measure ? ` · ${sizeText(u.measure.sizeMm)} · ${u.measure.watertight ? "닫힌 면" : "닫히지 않은 면이 있어요"}` : " · 치수는 확인하지 못했어요"}. 달그락이 만든 도형 대신 이 파일로 만들어요`
+    note: `올린 파일 ${u.name}${u.measure ? ` · ${sizeText(u.measure.sizeMm)} · ${u.measure.watertight ? "닫힌 면" : "닫히지 않은 면이 있어요"}` : " · 치수는 확인하지 못했어요"}. ${use}`
   }));
 }
 
