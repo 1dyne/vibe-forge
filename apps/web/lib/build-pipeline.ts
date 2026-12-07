@@ -304,9 +304,15 @@ const ShapePartSchema = z.object({
   position: z.tuple([z.number().min(-400).max(400), z.number().min(-400).max(400), z.number().min(0).max(400)]),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional()
 }).strict();
+// 회로 한 장에 받는 연결 줄(net) 수의 한도. 입력 크기를 묶어 두는 값이고 전기적인 뜻은 없다.
+// 24줄이던 것을 40줄로 올렸다(2026-12-07): 라즈베리파이 5 로봇(전원 스위치·모터 드라이버·엔코더 모터 둘·I2S 앰프·서보 드라이버·카메라·USB 마이크)이
+// 30줄을 넘어서, 24줄 한도가 이런 설계를 통째로 넣지 못하게 막고 있었다. 40핀 헤더(GPIO 26개 + 전원 줄)를 다 써도 40줄 안이다.
+// 회로 그림은 줄 수에 맞춰 높이가 늘고 색은 돌려 쓰므로(app/artifact-views.tsx, app/circuit-parts.tsx) 그리는 쪽에 고정 한도가 없다.
+// mcp-tools.ts의 submit_circuit 입력 설명(maxItems)도 같은 값이어야 한다.
+export const MAX_NETS = 40;
 const ExplicitCircuitSchema = z.object({
   components: z.array(z.object({ ref: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}$/), type: z.string().min(1).max(40), valueOrModel: z.string().min(1).max(120), reason: z.string().min(1).max(200), connection: z.enum(["builtin", "socket", "qwiic", "grove", "breadboard", "solder"]), catalogId: z.string().max(60).optional() }).strict()).min(1).max(16),
-  nets: z.array(z.object({ name: z.string().min(1).max(40), kind: z.enum(["power", "ground", "signal"]), members: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}\.[A-Za-z0-9_+\-/.()]{1,20}$/)).min(2).max(16) }).strict()).min(1).max(24)
+  nets: z.array(z.object({ name: z.string().min(1).max(40), kind: z.enum(["power", "ground", "signal"]), members: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}\.[A-Za-z0-9_+\-/.()]{1,20}$/)).min(2).max(16) }).strict()).min(1).max(MAX_NETS)
 }).strict();
 const ConnectorBlueprintSchema = BlueprintSeedSchema.extend({
   components: ExplicitCircuitSchema.shape.components.optional(),

@@ -192,6 +192,11 @@
 .change-sticker .tags{font-size:11.5px;opacity:.85}
 .change-sticker ul{margin:6px 0 0;padding:8px 12px 8px 26px;background:#fff8d6;border-radius:10px;font-size:12.5px;line-height:1.6;transform:rotate(2deg)}
 .change-sticker.compact button{padding:4px 9px;gap:6px}.change-sticker.compact b{font-size:12.5px}.change-sticker.compact .tags{display:none}
+.measure-note{display:block;max-width:100%;margin:0 0 12px}
+.measure-note button{display:inline-flex;align-items:center;gap:6px;max-width:100%;background:#f3f1ea;color:#4a4636;border:1px solid #d8d3c2;border-radius:8px;padding:4px 10px;font:inherit;font-size:12.5px;cursor:pointer;text-align:left}
+.measure-note b{font-weight:600}
+.measure-note ul{margin:6px 0 0;padding:8px 12px 8px 26px;background:#f8f6f0;border-radius:8px;font-size:12.5px;line-height:1.6;overflow-wrap:anywhere}
+.measure-note.compact button{padding:2px 8px;font-size:12px}
 
 /* 전원·테스트·안전·기록 */
 .plan-view .power-big{font-size:20px;margin:6px 0}.plan-view .power-big b{font-size:30px}
