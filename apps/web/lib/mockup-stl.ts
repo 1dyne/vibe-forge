@@ -4,14 +4,14 @@
 import type { MockupPart, MockupSolid } from "./mockup";
 import { openingBoxes } from "./mockup-export";
 
-type Kernel = { Manifold: any }; // eslint-disable-line @typescript-eslint/no-explicit-any
+type Kernel = { Manifold: any; Mesh: any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 let kernel: Promise<Kernel> | null = null;
 export async function loadKernel(): Promise<Kernel> {
   kernel ??= (async () => {
     const init = (await import("manifold-3d")).default;
     const wasm = await init();
     wasm.setup();
-    return { Manifold: wasm.Manifold };
+    return { Manifold: wasm.Manifold, Mesh: wasm.Mesh };
   })();
   return kernel;
 }

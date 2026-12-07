@@ -17,8 +17,10 @@ import { FORMAT_LABEL, mm, sizeText, UploadError, type ShapeUpload, type ShapeUp
 export const downloadUrl = uploadDownloadUrl;
 
 export const uploadView = (projectId: string, u: ShapeUpload): ShapeUploadView => {
-  const { key: _key, ...rest } = u;
-  return { ...rest, downloadUrl: downloadUrl(projectId, u.id) };
+  const { key: _key, hollowed, ...rest } = u;
+  // 서버가 만든 속 빈 파일의 열쇠도 내보내지 않는다
+  const made = hollowed ? (({ key: _k, ...h }) => h)(hollowed) : undefined;
+  return { ...rest, ...(made ? { hollowed: made } : {}), downloadUrl: downloadUrl(projectId, u.id) };
 };
 
 /** 메시 검사에 쓸 이 프로젝트의 프린터 값. 모르는 값은 넣지 않는다(그 검사는 건너뛴다) */
@@ -34,7 +36,7 @@ export async function addUpload(project: LocalProject, rawName: string, bytes: U
   if (bytes.length > UPLOAD_LIMITS.fileBytes()) throw new UploadError(`파일 하나는 ${Math.floor(UPLOAD_LIMITS.fileBytes() / 1_000_000)}MB까지 올릴 수 있어요. 슬라이서나 CAD에서 삼각형 수를 줄여(단순화) 다시 올려 주세요.`, 413);
   const have = project.uploads ?? [];
   if (have.length >= UPLOAD_LIMITS.perProject()) throw new UploadError(`외형 파일은 프로젝트마다 ${UPLOAD_LIMITS.perProject()}개까지 올릴 수 있어요. 안 쓰는 파일을 지운 뒤 다시 올려 주세요.`, 409);
-  if (have.reduce((s, u) => s + u.bytes, 0) + bytes.length > UPLOAD_LIMITS.projectBytes()) throw new UploadError(`이 프로젝트에 올린 파일의 합계가 ${Math.floor(UPLOAD_LIMITS.projectBytes() / 1_000_000)}MB를 넘어요. 안 쓰는 파일을 지운 뒤 다시 올려 주세요.`, 413);
+  if (have.reduce((s, u) => s + u.bytes + (u.hollowed?.bytes ?? 0), 0) + bytes.length > UPLOAD_LIMITS.projectBytes()) throw new UploadError(`이 프로젝트에 올린 파일의 합계가 ${Math.floor(UPLOAD_LIMITS.projectBytes() / 1_000_000)}MB를 넘어요. 안 쓰는 파일을 지운 뒤 다시 올려 주세요.`, 413);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   if (have.some((u) => u.sha256 === sha256)) throw new UploadError("같은 파일이 이미 올라와 있어요.", 409);
   const analysis = analyzeUpload(name, bytes, processOf(project));
@@ -60,14 +62,18 @@ export async function addUpload(project: LocalProject, rawName: string, bytes: U
 
 /** 올린 파일을 지운다. 부위에 연결돼 있었으면 그 부위는 달그락이 만든 파일로 돌아간다 */
 export async function deleteUpload(projectId: string, uploadId: string): Promise<LocalProject> {
+  let made: string | undefined;
   const updated = await mutateProject(projectId, (p) => {
     const found = (p.uploads ?? []).find((u) => u.id === uploadId);
     if (!found) throw new UploadError("올린 파일을 찾을 수 없어요.", 404);
+    made = found.hollowed?.id;
     p.uploads = (p.uploads ?? []).filter((u) => u.id !== uploadId);
     if (p.housing) p.housing = { ...p.housing, regions: p.housing.regions.map((r) => ({ ...r, outputs: regionOutputs(r, p) })) };
     p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: new Date().toISOString(), text: `올린 외형 파일을 지웠어요: ${found.name}` });
   });
   await removeUpload(projectId, uploadId);
+  // 서버가 이 파일로 만든 속 빈 파일도 함께 지운다
+  if (made) await removeUpload(projectId, made);
   return updated;
 }
 

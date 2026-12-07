@@ -7,10 +7,13 @@ import { deleteUpload, ensureHollow, linkUpload, previewStl, readUpload, uploads
 import { buildTray, SolidError } from "../../../../../../lib/housing-solid";
 import type { LocalProject } from "../../../../../../lib/project-types";
 import { UploadError } from "../../../../../../lib/uploads/types";
+import { hollowProgress, hollowUpload, readHollowed, removeHollowed } from "../../../../../../lib/uploads/hollow-service";
+import { isComplete, releaseOf } from "../../../../../../lib/release";
 
 export const dynamic = "force-dynamic";
 
 // 올린 외형 파일 하나: 내려받기(GET), 3D 미리보기용 메시(GET ?preview=1), 부품 받침대 STL(GET ?kit=tray), 부위에 잇기·속 분석(PATCH), 지우기(DELETE).
+// 속 비우기(POST, 사람만): 서버가 속 빈 파일을 만들어 검증하고 저장한다. 진행은 GET ?hollowStatus=1, 받기는 GET ?hollow=whole|a|b, 지우기는 DELETE ?hollow=1.
 // 모두 프로젝트 소유자만 한다.
 
 type Ctx = { params: Promise<{ id: string; uploadId: string }> };
@@ -30,6 +33,18 @@ async function handleGET(request: NextRequest, context: Ctx) {
   const found = await owned(request, context);
   if ("error" in found) return found.error;
   try {
+    const q = request.nextUrl.searchParams;
+    if (q.get("hollowStatus")) return NextResponse.json({ progress: hollowProgress(found.uploadId) }, { headers: { "cache-control": "private, no-store" } });
+    const piece = q.get("hollow");
+    if (piece) {
+      if (piece !== "whole" && piece !== "a" && piece !== "b") return NextResponse.json({ error: "입력을 확인해 주세요." }, { status: 400 });
+      const { bytes, fileName } = await readHollowed(found.project, found.uploadId, piece);
+      return new Response(bytes as unknown as BodyInit, { headers: {
+        "content-type": "model/stl",
+        "content-disposition": `attachment; filename="hollow-${piece}.stl"; filename*=UTF-8''${encodeURIComponent(fileName).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`,
+        "cache-control": "private, no-store", "x-content-type-options": "nosniff"
+      } });
+    }
     if (request.nextUrl.searchParams.get("preview")) {
       const stl = await previewStl(found.project, found.uploadId);
       return new Response(stl as unknown as BodyInit, { headers: { "content-type": "model/stl", "cache-control": "private, no-store", "x-content-type-options": "nosniff" } });
@@ -79,11 +94,37 @@ async function handlePATCH(request: NextRequest, context: Ctx) {
   } catch (error) { return fail(error); }
 }
 
+const Axis = z.enum(["x", "y", "z"]);
+const Hollow = z.object({
+  wallMm: z.number().min(0.1).max(50).nullable().optional(),
+  mode: z.enum(["split", "whole"]),
+  split: z.object({ axis: Axis, atMm: z.number().min(-5000).max(5000).nullable().optional() }).strict().nullable().optional(),
+  drain: z.object({ diameterMm: z.number().min(0.75).max(20), count: z.union([z.literal(1), z.literal(2)]) }).strict().nullable().optional()
+}).strict();
+
+/** 속 비우기. 사람이 화면에서 누른다(AI가 부르는 도구에는 없다) */
+async function handlePOST(request: NextRequest, context: Ctx) {
+  if (!hasValidOrigin(request)) return NextResponse.json({ error: "invalid origin" }, { status: 403 });
+  const found = await owned(request, context);
+  if ("error" in found) return found.error;
+  if (isComplete(found.project)) return NextResponse.json({ error: `이 프로젝트는 v${releaseOf(found.project).current}로 완성돼 있어요. 다음 버전을 시작한 뒤에 해 주세요.` }, { status: 409 });
+  const parsed = Hollow.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "입력을 확인해 주세요. 벽 두께는 숫자(mm), 물 빼는 구멍의 지름은 0.75mm 이상이어야 해요." }, { status: 400 });
+  try {
+    const { project } = await hollowUpload(found.project, found.uploadId, parsed.data);
+    return NextResponse.json({ project, uploads: uploadsBrief(project) });
+  } catch (error) { return fail(error); }
+}
+
 async function handleDELETE(request: NextRequest, context: Ctx) {
   if (!hasValidOrigin(request)) return NextResponse.json({ error: "invalid origin" }, { status: 403 });
   const found = await owned(request, context);
   if ("error" in found) return found.error;
   try {
+    if (request.nextUrl.searchParams.get("hollow")) {
+      const updated = await removeHollowed(found.project.id, found.uploadId);
+      return NextResponse.json({ project: updated, uploads: uploadsBrief(updated) });
+    }
     const updated = await deleteUpload(found.project.id, found.uploadId);
     return NextResponse.json({ project: updated, uploads: uploadsBrief(updated) });
   } catch (error) { return fail(error); }
@@ -91,4 +132,5 @@ async function handleDELETE(request: NextRequest, context: Ctx) {
 
 export const GET = withViewerVault(handleGET);
 export const PATCH = withViewerVault(handlePATCH);
+export const POST = withViewerVault(handlePOST);
 export const DELETE = withViewerVault(handleDELETE);
