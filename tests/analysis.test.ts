@@ -13,7 +13,7 @@ import { vaultFor, withVault } from "../apps/web/lib/vault";
 import { AREAS, BUILD_GATED_TOOLS, checkAnalysis, gateState, normalizeAnalysis, seedAnalysisCards, startBuild, type AnalysisInput } from "../apps/web/lib/analysis";
 import { projectProgress, projectStages } from "../apps/web/lib/progress";
 import { scopeMarkdown } from "../apps/web/lib/scope-markdown";
-import { INSTRUCTION_NOTE } from "../apps/web/lib/web-ai/prompt";
+import { ANALYSIS_FIRST_NOTE, INSTRUCTION_NOTE, volatileNote } from "../apps/web/lib/web-ai/prompt";
 import { GUIDE_SECTION } from "../apps/web/lib/tools/scope-tools";
 import { AnalysisView } from "../apps/web/app/analysis-view";
 import type { LocalProject } from "../apps/web/lib/project-types";
@@ -237,18 +237,13 @@ describe("빌드 시작 문", () => {
     expect(startBuild({ ...base, productForm: {} } as unknown as LocalProject, "person")).toEqual({ already: true, cards: 0 });
   });
 
-  it("'조립 설명서 받기' 단추는 빌드 시작으로 인정되고, 그 뒤 저장된 분석의 항목이 방으로 나뉜다", async () => {
-    const s = await setup("조립 설명서");
-    const p = await s.read(s.id);
-    // 사람의 '빌드 시작'은 분석이 있어야 하지만, 조립 설명서 단추는 분석 전에도 시작으로 인정한다
-    expect(() => startBuild(structuredClone(p), "person")).toThrow("아이디어 정리가 아직 없어요");
-    await s.edit(s.id, (x) => { expect(startBuild(x, "instruction")).toEqual({ already: false, cards: 0 }); });
-    expect((await s.read(s.id)).buildStart).toMatchObject({ by: "instruction" });
-    const saved = await s.call("set_project_scope", { projectId: s.id, scope: sampleScope() });
-    expect(text(saved)).toContain("새 항목 4개를 영역별 방의 작업 카드로 나눠 넣었어요");
-    expect((await s.read(s.id)).board!.cards.map((c) => c.owner)).toEqual(["hw", "me", "sw", "id"]);
-    // 같은 항목을 다시 나눠도 겹치지 않는다
-    await s.edit(s.id, (x) => { expect(seedAnalysisCards(x)).toBe(0); });
+  it("'조립 설명서 받기' 단추도 분석을 먼저 보여 준다: 빌드 시작을 대신하지 않는다", async () => {
+    expect(ANALYSIS_FIRST_NOTE).toContain("이 턴에서는 아이디어 분석만 만든다");
+    expect(ANALYSIS_FIRST_NOTE).toContain("'빌드 시작'을 누르면");
+    const base = { projectId: "p", projectName: "n", channel: "main" as const, mode: "work" as const };
+    expect(volatileNote({ ...base, analysisFirst: true })).toContain(ANALYSIS_FIRST_NOTE);
+    expect(volatileNote({ ...base, analysisFirst: true })).not.toContain(INSTRUCTION_NOTE);
+    expect(volatileNote({ ...base, instruction: true })).toContain(INSTRUCTION_NOTE);
   });
 });
 
@@ -260,7 +255,7 @@ describe("지침: 분석 → 사람이 빌드 시작 → 영역별 작업", () =
     expect(SERVER_INSTRUCTIONS).toContain("빌드 시작은 사람만 누르고");
     expect(SERVER_INSTRUCTIONS).toContain(GATE_WORDS);
     expect(GUIDE_SECTION.indexOf("아이디어 분석 → 사람이 빌드 시작 → 영역별 작업")).toBeLessThan(GUIDE_SECTION.indexOf("## 첫 대화"));
-    for (const words of ["합이 100이어야 저장된다", "flames 1~5", "\"할 수 없다\", \"불가능하다\"로 쓰지 않는다", "질문을 줄이고 분석부터 보여 준다", "너는 대신 누를 수 없고", "이전 분석은 기록에 남는다", "'조립 설명서 받기' 단추는", "이미 시작한 것으로 본다", "초보용 장난감으로 줄이자고 먼저 권하지 않는다"]) expect(GUIDE_SECTION, words).toContain(words);
+    for (const words of ["합이 100이어야 저장된다", "flames 1~5", "\"할 수 없다\", \"불가능하다\"로 쓰지 않는다", "질문을 줄이고 분석부터 보여 준다", "너는 대신 누를 수 없고", "이전 분석은 기록에 남는다", "'조립 설명서 받기' 단추도", "이미 시작한 것으로 본다", "초보용 장난감으로 줄이자고 먼저 권하지 않는다"]) expect(GUIDE_SECTION, words).toContain(words);
     const { user } = await createUser("지침 읽기", false);
     const guide = await callTool("dalgeurak_guide", {}, { user, dashboardUrl: "https://forge.example/" });
     expect(guide.content[0].text).toContain("## 아이디어 분석 → 사람이 빌드 시작 → 영역별 작업");
@@ -271,9 +266,8 @@ describe("지침: 분석 → 사람이 빌드 시작 → 영역별 작업", () =
     expect(schema.properties.scope.required).toContain("analysis");
     expect(schema.properties.scope.properties.analysis.properties.areas.items.properties.area.enum).toEqual(["ee", "me", "sw", "id"]);
     expect(schema.properties.scope.properties.analysis.properties.chief.required).toContain("easierIf");
-    // 조립 설명서 턴도 분석을 먼저 저장한다
-    expect(INSTRUCTION_NOTE).toContain("'빌드 시작'을 누른 것으로 인정된다");
-    expect(INSTRUCTION_NOTE.indexOf("아이디어 분석(analysis")).toBeLessThan(INSTRUCTION_NOTE.indexOf("set_product_form"));
+    // 조립 설명서 턴은 사람이 분석을 보고 빌드 시작을 누른 뒤에만 온다
+    expect(INSTRUCTION_NOTE).toContain("'빌드 시작'을 이미 눌렀다");
   });
 });
 

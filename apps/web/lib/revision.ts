@@ -1,4 +1,5 @@
 import type { AgentId, AssemblyGuide, BuildResult, CircuitComponent, HousingPlan, LocalProject, ProductForm, ProjectTask } from "./project-types";
+import { flagAfterRevision } from "./housing-fit";
 import type { MockupSpec } from "./mockup";
 
 // 제작 후 수정: 승인된 설계를 고치는 길.
@@ -304,6 +305,8 @@ export function applyProposal(project: LocalProject, proposalId: string, now: st
   if (c.preciseMockup) { if (project.preciseMockup) previous.preciseMockup = project.preciseMockup; project.preciseMockup = { ...c.preciseMockup, updatedAt: now }; }
   if (c.housing) { if (project.housing) previous.housing = project.housing; project.housing = { ...c.housing, updatedAt: now }; }
   if (c.assembly) { if (project.assembly) previous.assembly = project.assembly; project.assembly = { ...c.assembly, updatedAt: now }; }
+  // 하우징 흐름: 방식이나 부품이 한쪽만 바뀌어 서로 맞지 않게 됐으면 형태·하우징에 '다시 확인 필요'를 붙인다 (housing-fit.ts)
+  flagAfterRevision(project, previous, { build: !!c.build, productForm: !!c.productForm, housing: !!c.housing });
 
   // 회로가 바뀌었으면 예전 테스트 결과는 '모름'으로 돌린다. 지우지 않고, 왜 모름인지 남긴다.
   if (impact.invalidated.tests.length && project.testPlan) {

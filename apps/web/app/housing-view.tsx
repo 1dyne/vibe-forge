@@ -2,6 +2,7 @@
 import type { LocalProject, ProductForm } from "../lib/project-types";
 import { FAB_ICON, FAB_LABEL, housingFiles } from "../lib/housing";
 import { workbenchDownloadUrl } from "../lib/workbench";
+import { fabricationBlockers, fabricationNext, readyMadeSteps, requiredOpenings } from "../lib/housing-fit";
 import { MockupView } from "./artifact-views";
 
 // 하우징 부위별 제작 방식 (명세서 2차 v0.1 §6.5): 부위 색 지도 + 부위 카드 + 내려받을 파일
@@ -14,7 +15,10 @@ export function HousingView({ project }: { project: LocalProject }) {
   const h = project.housing!, form = project.productForm!;
   const colorOf = (i: number) => REGION_COLORS[i % REGION_COLORS.length];
   const tinted: ProductForm = { ...form, shape: form.shape.map((s, si) => { const ri = h.regions.findIndex((r) => r.shapeRefs.includes(si)); return { ...s, color: ri >= 0 ? colorOf(ri) : "#dddddd" }; }) };
-  const files = housingFiles(project);
+  // 형태가 임시이거나 '다시 확인 필요'가 남아 있으면 제작 파일을 내놓지 않는다 (서버도 같은 이유로 막는다)
+  const blocked = fabricationBlockers(project);
+  const files = blocked.length ? [] : housingFiles(project);
+  const holes = requiredOpenings(form);
   const env = h.environment;
   return <div className="housing-view">
     <div className="artifact-title"><span className="pill">하우징</span><h3>부위별 제작 방식</h3></div>
@@ -28,6 +32,7 @@ export function HousingView({ project }: { project: LocalProject }) {
       {env.childUse && <span className="pill unknown">아이 사용</span>}
       <span>합계 {won(h.totals.costKRW)} · {h.totals.timeHours == null ? "시간 확인 필요" : `${h.totals.timeHours}시간`}{h.totals.partial ? " (일부 미정)" : ""}</span>
     </p>
+    {blocked.length > 0 && <div className="hd-gate"><strong>제작 파일은 아직 받을 수 없어요</strong><ul>{blocked.map((b, k) => <li key={k}>{b}</li>)}</ul><p>{fabricationNext(project)}</p></div>}
     {h.assemblyOrder.length > 0 && <p className="muted">조립 순서: {h.assemblyOrder.map((id) => h.regions.find((r) => r.id === id)?.name ?? id).join(" → ")}</p>}
     {h.regions.map((r, i) => {
       const f = FEASIBLE[r.feasible];
@@ -43,6 +48,7 @@ export function HousingView({ project }: { project: LocalProject }) {
           <dt>비용·시간</dt><dd>{won(r.costKRW)} · {r.timeHours == null ? "?" : `${r.timeHours}시간`}</dd>
         </dl>
         <ol>{r.process.map((p, k) => <li key={k}>{p}</li>)}</ol>
+        {r.method === "off_the_shelf" && <details><summary>기성품 가공: 구멍 {holes.length}개 뚫는 순서 (서버 계산)</summary><ol>{readyMadeSteps(holes).map((x, k) => <li key={k}>{x}</li>)}</ol><p className="muted">칼·드릴을 쓸 때는 통을 바닥에 고정하고, 자르는 방향에 손을 두지 않아요. 안전 검토에 같은 항목이 있어요.</p></details>}
         {(mine.length > 0 || r.outputs.some((o) => o.url)) && <div className="housing-files">
           {mine.map((x) => <a key={x.id} href={workbenchDownloadUrl(project.id, x.id)} download={x.filename}>↓ {FILE_LABEL[x.kind] ?? x.filename}</a>)}
           {r.outputs.filter((o) => o.url).map((o, k) => <a key={k} href={o.url} target="_blank" rel="noreferrer noopener">↗ {o.kind === "buy_link" ? "구매 링크" : o.kind} {o.note}</a>)}

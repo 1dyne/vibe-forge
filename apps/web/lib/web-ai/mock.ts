@@ -30,6 +30,15 @@ export function mockModelFor(situation: TurnSituation, text = ""): WebAiModel {
       ]
     }], "mock");
   }
+  if (situation.analysisFirst && id) {
+    // 분석 먼저: 빌드 시작 전에 조립 설명서를 누르면 아이디어 분석만 넣는다
+    const scope = (samSeed as { calls: SeedCall[] }).calls.find((call) => call.tool === "set_project_scope")!;
+    return scriptedModel([
+      { waitMs: 800, tools: [{ name: "get_project", input: { projectId: id } }] },
+      { tools: [{ name: "set_project_scope", input: JSON.parse(JSON.stringify(scope.args).replaceAll("$PROJECT", id)) }] },
+      { text: "[연습 모드] 예시 아이디어 정리를 넣었어요.\n\n화면의 아이디어 정리를 보고 '빌드 시작'을 누르면, 다시 '조립 설명서 받기'로 이어서 만들어 드려요." }
+    ], "mock");
+  }
   if (situation.instruction && id) {
     const seed = (samSeed as { calls: SeedCall[] }).calls;
     const calls = INSTRUCTION_TOOLS.map((tool) => seed.find((call) => call.tool === tool)!).map((call) => ({ name: call.tool, input: JSON.parse(JSON.stringify(call.args).replaceAll("$PROJECT", id)) }));

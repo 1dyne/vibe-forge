@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { BuildBlueprint, CircuitComponent, CircuitNet, DataContract, FirmwarePlatform, LocalProject, PinAssignment, RuleCheck } from "./project-types";
-import { findCard } from "./parts/catalog";
+import { boardCardByName, findCard } from "./parts/catalog";
 import { ToolError } from "./tool-kit";
 
 // 코드가 올라가는 장치(unit).
@@ -134,6 +134,9 @@ export function platformFor(board: string, requested?: FirmwarePlatform): Firmwa
   if (requested) return requested;
   if (/pico|피코/i.test(board)) return "micropython";
   if (/raspberry\s*pi|라즈베리\s*파이|pi\s*zero|pi\s*[345]/i.test(board)) return "linux";
+  // 이름만으로 모르면 부품 카드에 적힌 플랫폼을 따른다 (예: "Zero 2 WH" → linux)
+  const fromCard = boardCardByName(board)?.board?.platform;
+  if (fromCard) return fromCard;
   return "arduino";
 }
 
