@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { normalizePartName, ownedHit, ownedHits, reconcileOwnedParts, samePartName, valueTokens, valuesCovered } from "../apps/web/lib/owned-parts";
+import { normalizePartName, ownedCounts, ownedHit, ownedHits, reconcileOwnedParts, samePartName, valueTokens, valuesCovered } from "../apps/web/lib/owned-parts";
+import { OwnedPartSchema } from "../apps/web/lib/profile-schema";
+import { splitPlanCost } from "../apps/web/lib/plan-cost";
 import type { MakerProfile, OwnedPart } from "../apps/web/lib/project-types";
 import { emptyProfile } from "../apps/web/lib/workflow";
 
@@ -119,5 +121,25 @@ describe("커넥터가 보낸 목록 맞추기", () => {
 
   it("빠진 값은 기본값으로 채운다", () => {
     expect(reconcileOwnedParts([], [{ name: "새 부품" }], newId)).toEqual([{ id: "new1", name: "새 부품", qty: 1, catalogId: null, note: "" }]);
+  });
+});
+
+describe("가진 부품의 수량", () => {
+  it("여러 개 드는 줄은 가진 수만큼만 빼고 모자란 수를 낸다", () => {
+    const profile = withParts([{ id: "a", name: "SG90 서보 모터", qty: 2, catalogId: null, note: "" }]);
+    const [first, second] = ownedCounts(profile, [{ model: "SG90 서보 모터", qty: 3 }, { model: "SG90 서보 모터", qty: 2 }]);
+    expect(first).toMatchObject({ need: 3, have: 2, buy: 1 });
+    expect(second).toMatchObject({ need: 2, have: 0, buy: 2 }); // 앞 줄이 다 썼다
+  });
+  it("수량이 없는 예전 기록은 한 개로 읽는다", () => {
+    const old = withParts([{ id: "a", name: "SG90 서보 모터", catalogId: null, note: "" } as unknown as OwnedPart]);
+    expect(ownedCounts(old, [{ model: "SG90 서보 모터", qty: 4 }])[0]).toMatchObject({ need: 4, have: 1, buy: 3 });
+    expect(OwnedPartSchema.parse({ id: "a", name: "SG90 서보 모터", catalogId: null, note: "" }).qty).toBe(1);
+  });
+  it("설계도 비용은 모자란 개수만큼만 살 것에 남긴다", () => {
+    const plan = { board: { model: "보드", catalogId: null }, modules: [{ part: "SG90 서보 모터", function: "움직이기", estPriceKRW: 2000, qty: 6 }], setupItems: [] } as never;
+    const split = splitPlanCost(plan, withParts([{ id: "a", name: "SG90 서보 모터", qty: 2, catalogId: null, note: "" }]));
+    expect(split).toMatchObject({ totalKRW: 12000, ownedKRW: 4000, toBuyKRW: 8000 });
+    expect(split.owned[0]).toMatchObject({ needQty: 6, ownedQty: 2, buyQty: 4 });
   });
 });

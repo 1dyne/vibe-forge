@@ -1,5 +1,5 @@
 import type { BuildPlan, MakerProfile } from "./project-types";
-import { ownedHits } from "./owned-parts";
+import { ownedCounts, ownedHits } from "./owned-parts";
 import type { ReceiptLine } from "./scope";
 
 // 설계도 비용을 "전체 / 이미 가진 것 / 살 것"으로 나눈다. 달그락 규칙은 "가진 부품은 사라고 하지 않고
@@ -9,22 +9,21 @@ import type { ReceiptLine } from "./scope";
 // - toBuyKRW: 살 것 = totalKRW − ownedKRW. 예산 판정(verdict)은 이것으로 한다.
 // 가진 수량을 앞 줄부터 써 나간다(ownedHits) — LED 하나를 가진 사람에게 LED 두 줄이 모두 '가짐'이 되지 않게.
 
-export type OwnedLine = { item: string; estPriceKRW: number | null; certainty: "card" | "name"; ownedName: string };
+/** estPriceKRW: 가진 만큼의 금액(한 개 값 × 가진 수). needQty·ownedQty·buyQty: 여러 개 드는 줄에서 필요한 수·가진 수·사야 하는 수 (예전 기록에는 없고, 없으면 다 가진 것으로 읽는다) */
+export type OwnedLine = { item: string; estPriceKRW: number | null; certainty: "card" | "name"; ownedName: string; needQty?: number; ownedQty?: number; buyQty?: number };
 
 /** 설계도 한 줄의 금액: estPriceKRW는 한 개 값이고, 같은 것을 여러 개 쓰면 qty를 곱한다(센서 노드 6개 등). 값을 모르면 null 그대로 */
 export const moduleLineKRW = (m: { estPriceKRW: number | null; qty?: number }): number | null => m.estPriceKRW == null ? null : m.estPriceKRW * (m.qty ?? 1);
 
 export function splitPlanCost(plan: Pick<BuildPlan, "modules" | "setupItems" | "board">, profile: Pick<MakerProfile, "ownedParts"> | null | undefined) {
   const items = [
-    ...plan.modules.map((m) => ({ item: m.part, price: moduleLineKRW(m), qty: m.qty ?? 1, catalogId: plan.board.catalogId && m.part === plan.board.model ? plan.board.catalogId : null })),
-    ...(plan.setupItems ?? []).map((s) => ({ item: s.item, price: s.estPriceKRW, qty: 1, catalogId: null }))
+    ...plan.modules.map((m) => ({ item: m.part, price: moduleLineKRW(m), unit: m.estPriceKRW, qty: m.qty ?? 1, catalogId: plan.board.catalogId && m.part === plan.board.model ? plan.board.catalogId : null })),
+    ...(plan.setupItems ?? []).map((s) => ({ item: s.item, price: s.estPriceKRW, unit: s.estPriceKRW, qty: 1, catalogId: null }))
   ];
-  // 여러 개 쓰는 줄은 그 수만큼 가지고 있을 때만 '가진 것'으로 뺀다(모자라면 다 사는 것으로 세어 비용을 낮게 잡지 않는다)
-  const flat = items.flatMap((x, i) => Array.from({ length: x.qty }, () => ({ line: i, catalogId: x.catalogId, model: x.item })));
-  const flatHits = ownedHits(profile, flat);
-  const hits = items.map((x, i) => { const mine = flatHits.filter((h, k) => flat[k].line === i && h); return mine.length === x.qty ? mine[0] : null; });
+  // 여러 개 쓰는 줄은 가진 수만큼만 빼고, 모자란 개수는 사는 것으로 센다(6개 필요한데 2개 있으면 4개 값이 살 것에 남는다)
+  const counts = ownedCounts(profile, items.map((x) => ({ catalogId: x.catalogId, model: x.item, qty: x.qty })));
   const owned: OwnedLine[] = [];
-  items.forEach((x, i) => { const hit = hits[i]; if (hit) owned.push({ item: x.item, estPriceKRW: x.price, certainty: hit.certainty, ownedName: hit.part.name }); });
+  items.forEach((x, i) => { const c = counts[i]; if (c.hit && c.have > 0) owned.push({ item: x.item, estPriceKRW: x.unit == null ? null : x.unit * c.have, certainty: c.hit.certainty, ownedName: c.hit.part.name, ...(x.qty > 1 ? { needQty: c.need, ownedQty: c.have, buyQty: c.buy } : {}) }); });
   const totalKRW = items.reduce((sum, x) => sum + (x.price ?? 0), 0);
   const ownedKRW = owned.reduce((sum, x) => sum + (x.estPriceKRW ?? 0), 0);
   return { totalKRW, ownedKRW, toBuyKRW: totalKRW - ownedKRW, owned };

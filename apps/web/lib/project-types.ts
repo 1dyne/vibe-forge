@@ -439,13 +439,17 @@ export type PowerBudget = {
     /** 전원이 줄 수 있는 최대 전류 mA (충전기·어댑터 표기, 전지 방전 한계). 설계 검사의 전원 전류 합계에 쓴다 */ maxCurrentMa?: number | null;
     /** 전지를 몇 셀 직렬로 이었는지 (2셀 7.4V 팩이면 2). 2 이상이면 서버가 전용 충전기 안전 항목을 붙인다 */ cells?: number };
   /** 전원이 여러 갈래일 때(모터용 7.4V + 컴퓨터용 5V): 갈래마다 전압, 어디서 만드는지, 그 갈래에 물린 부품. 있으면 전지 쪽 전류를 갈래 전압으로 환산해 계산한다 */
-  rails?: Array<{ name: string; voltage: number; from: string; refs: string[] }>;
+  rails?: Array<{ name: string; voltage: number; from: string; refs: string[];
+    /** 이 갈래의 전압을 만드는 레귤레이터·강압 모듈·보드의 회로 부품 ref. 있으면 그 부품 카드의 최대 전류와 이 갈래 전류 합을 견준다 */ fromRef?: string }>;
   modes: Array<{ name: string; dutyPct: number; loads: PowerLoad[] }>;
   regulatorEfficiency: number;
   derating: number;
-  result: { avgCurrentMa: number; peakCurrentMa: number; hours: number | null; estimated: boolean; railWarnings: string[] };
+  result: { avgCurrentMa: number; peakCurrentMa: number; hours: number | null; estimated: boolean; railWarnings: string[];
+    /** 갈래마다: 가장 많이 쓸 때의 전류 합과 그 갈래를 만드는 부품의 한도. 한도를 카드에서 찾지 못하면 unchecked(확인하지 못함, 통과 아님). 예전 기록에는 없다 */
+    rails?: PowerRailCheck[] };
   updatedAt: string;
 };
+export type PowerRailCheck = { name: string; voltage: number; peakMa: number; limitMa: number | null; limitFrom: string | null; verdict: "ok" | "over" | "unchecked"; text: string };
 
 // 펌웨어 업로드·동작 테스트 계획 (§8). 결과를 보내도 자동으로 pass가 되지 않는다.
 export type TestCase = {

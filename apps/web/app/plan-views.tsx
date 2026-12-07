@@ -24,6 +24,7 @@ export function PowerView({ project }: { project: LocalProject }) {
       <div className="bar"><i style={{ width: `${(sums[i] / max) * 100}%` }} /></div>
       <small>{m.loads.map((l) => `${l.ref} ${l.currentMa}mA${l.basis === "assumed" ? "(가정)" : l.basis === "measured" ? "(실측)" : ""}`).join(" · ")}</small>
     </div>)}
+    {r.rails && r.rails.length > 0 && <div className="power-rails"><h4>갈래마다 전류 한도</h4><ul>{r.rails.map((x) => <li key={x.name}><span className={`pill ${x.verdict === "ok" ? "pass" : x.verdict === "over" ? "fail" : "unknown"}`}>{x.verdict === "ok" ? "한도 안" : x.verdict === "over" ? "한도 넘음" : "확인하지 못함"}</span> {x.text}</li>)}</ul></div>}
     {r.railWarnings.length > 0 && <div className="housing-risks"><h4>주의</h4><ul>{r.railWarnings.map((w, i) => <li key={i}>{w}</li>)}</ul></div>}
     <p className="muted">시간 = 용량 × 실사용 비율 ÷ 평균 전류. 실제로는 온도·전지 상태에 따라 달라요. 실측값을 알려 주면 다시 계산해요.</p>
   </div>;

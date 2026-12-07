@@ -4,6 +4,7 @@ import { FAB_ICON, FAB_LABEL, housingFiles } from "../lib/housing";
 import { workbenchDownloadUrl } from "../lib/workbench";
 import { fabricationBlockers, fabricationNext, readyMadeSteps, requiredOpenings } from "../lib/housing-fit";
 import { MockupView } from "./artifact-views";
+import { isWearable, WEARABLE_NOTICE } from "../lib/scope";
 
 // 하우징 부위별 제작 방식 (명세서 2차 v0.1 §6.5): 부위 색 지도 + 부위 카드 + 내려받을 파일
 const REGION_COLORS = ["#e9a48c", "#9ed3cb", "#cdbdff", "#ffc48a", "#f7c1d4", "#b9d98a", "#a9c7f2", "#e6d17a", "#c7b8a6", "#8fd1e0"];
@@ -32,6 +33,7 @@ export function HousingView({ project }: { project: LocalProject }) {
       {env.childUse && <span className="pill unknown">아이 사용</span>}
       <span>합계 {won(h.totals.costKRW)} · {h.totals.timeHours == null ? "시간 확인 필요" : `${h.totals.timeHours}시간`}{h.totals.partial ? " (일부 미정)" : ""}</span>
     </p>
+    {isWearable(project) && <p className="notice wearable-notice">{WEARABLE_NOTICE}</p>}
     {blocked.length > 0 && <div className="hd-gate"><strong>제작 파일은 아직 받을 수 없어요</strong><ul>{blocked.map((b, k) => <li key={k}>{b}</li>)}</ul><p>{fabricationNext(project)}</p></div>}
     {h.assemblyOrder.length > 0 && <p className="muted">조립 순서: {h.assemblyOrder.map((id) => h.regions.find((r) => r.id === id)?.name ?? id).join(" → ")}</p>}
     {h.regions.map((r, i) => {

@@ -23,7 +23,8 @@ export const MakerSpaceSchema = z.object({
 export const OwnedPartSchema = z.object({
   id: z.string().max(40),
   name: z.string().trim().min(1).max(80),
-  qty: z.number().int().min(1).max(999),
+  // 수량이 없는 예전 기록은 한 개로 읽는다
+  qty: z.number().int().min(1).max(999).default(1),
   catalogId: z.string().trim().max(60).nullable(),
   note: z.string().trim().max(120)
 }).strict();

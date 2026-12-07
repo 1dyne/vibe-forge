@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import type { LocalProject } from "../lib/project-types";
 import { addPoint, checkLines, checkPage, latestValues, pageSize, penPoint, pointCount, series, splitLines, strokeShape, type DataLine, type PenPage, type PenStroke, type Sample, type StrokeShape } from "../lib/device/data";
 import { DEVICE_LIMITS } from "../lib/device/limits";
-import { RISK_DOMAINS } from "../lib/scope";
+import { isWearable, RISK_DOMAINS, WEARABLE_NOTICE } from "../lib/scope";
 import { attachPhotoToChat } from "./person-post";
 import css from "./device-view.module.css";
 
@@ -371,6 +371,7 @@ export default function DeviceView({ project, onProject }: { project: LocalProje
 
   return <div className={css.wrap}>
     <div className="artifact-title"><span className="pill">기기 데이터</span><h3>{project.name}</h3></div>
+    {isWearable(project) && <p className="notice wearable-notice">{WEARABLE_NOTICE}</p>}
     <DevicesPanel projectId={project.id} projectName={project.name} />
 
     <section className={css.block} aria-label="들어오는 값">

@@ -151,6 +151,11 @@ export function territoryOf(project: Pick<LocalProject, "idea" | "name">, motion
     : { verified: false, buildId: null, note: "아직 달그락에서 실물로 확인되지 않은 영역이에요. 방향과 비용은 제시하지만, 만들면서 바뀔 수 있어요." };
 }
 
+/** 몸에 차는 기기를 다루는 화면마다 보이는 한 줄. 법률 검토 대상이다(docs/법률-검토가-필요한-문구.md) */
+export const WEARABLE_NOTICE = "몸에 차는 기기는 의료 기기가 아니에요. 움직임이나 자세를 참고로 보여 줄 뿐이고, 진단하거나 치료하는 데 쓰지 않아요. 아프거나 이상하면 쓰기를 멈추고 의료진에게 물어보세요.";
+/** 이 프로젝트가 몸에 차는 기기인지: 안전 영역에 wearable이 있거나, 하우징이 피부에 닿는다고 적혀 있다 */
+export const isWearable = (project: { scope?: { domains?: string[] } | null; housing?: { environment?: { skinContact?: boolean } } | null }): boolean => Boolean(project.scope?.domains?.includes("wearable") || project.housing?.environment?.skinContact);
+
 export function checkAtFor(domains: RiskDomain[]): ProjectScope["checkAt"] {
   return [...new Set(domains)].map((domain) => ({ domain, label: RISK_DOMAINS[domain].label, where: [...RISK_DOMAINS[domain].checkAt] }));
 }

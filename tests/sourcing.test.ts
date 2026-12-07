@@ -109,4 +109,24 @@ describe("언제 사야 하는지", () => {
     expect(summary.owned).toBe(1);
     expect(summary.verify).toBe(1);
   });
+
+  // 같은 장치를 여러 대 만드는 설계: 그 장치의 부품은 대수만큼 필요하고, 모자란 개수만 사라고 한다
+  it("같은 부품이 여러 개 필요하면 모자란 개수만 사라고 한다", () => {
+    const base = project({
+      components: [part("U1", "MPU-6050 가속도·자이로 모듈 (GY-521)", "mpu6050-module"), part("U2", "AHT20 온습도 센서 모듈 (I2C)", "aht20-module")], approved: true,
+      owned: [{ name: "MPU-6050", catalogId: "mpu6050-module", qty: 2 }]
+    });
+    base.build!.blueprint.units = [{ id: "node", name: "센서 노드", role: "움직임 재기", boardRef: "U1", board: "보드", platform: "arduino", count: 6, instances: [], refs: ["U1"], firmware: { behavior: "", pinAssignments: [], loopSteps: [] }, upload: { method: "usb_web", note: "" } }] as never;
+    const [node, single] = sourcingLines(base);
+    expect(node).toMatchObject({ verdict: "ready", need: 6, have: 2, buy: 4 });
+    expect(node.reason).toContain("6개가 필요한데");
+    expect(node.reason).toContain("4개만 사면 돼요");
+    expect(single).toMatchObject({ need: 1, have: 0, buy: 1 });
+    // 여섯 개를 다 가졌을 때만 '안 사도 돼요'
+    base.workflow!.profile.ownedParts![0].qty = 6;
+    expect(sourcingLines(base)[0]).toMatchObject({ verdict: "owned", need: 6, have: 6, buy: 0 });
+    // 수량이 없는 예전 기록은 한 개로 읽는다
+    delete (base.workflow!.profile.ownedParts![0] as { qty?: number }).qty;
+    expect(sourcingLines(base)[0]).toMatchObject({ need: 6, have: 1, buy: 5 });
+  });
 });

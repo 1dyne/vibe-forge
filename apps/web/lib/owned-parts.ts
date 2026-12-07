@@ -29,7 +29,9 @@ export function samePartName(a: string, b: string): boolean {
   return nameable(shorter) && longer.includes(shorter);
 }
 
-export const ownedParts = (profile: Pick<MakerProfile, "ownedParts"> | null | undefined): OwnedPart[] => profile?.ownedParts ?? [];
+// 수량이 없는 예전 기록은 한 개로 읽는다(수량을 묻기 전에 적어 둔 부품이 사라지거나 0개가 되지 않게).
+export const ownedQty = (part: Pick<OwnedPart, "qty">): number => (Number.isFinite(part.qty) && part.qty >= 1 ? Math.floor(part.qty) : 1);
+export const ownedParts = (profile: Pick<MakerProfile, "ownedParts"> | null | undefined): OwnedPart[] => (profile?.ownedParts ?? []).map((part) => ({ ...part, qty: ownedQty(part) }));
 
 // 부품 카드 중에는 한 종류 전체를 가리키는 것이 있다. 저항 카드 하나가 220Ω도
 // 10kΩ도 다 받고, LED 카드 하나가 모든 LED를 받는다. 그래서 "카드가 같다"가
@@ -102,5 +104,22 @@ export function reconcileOwnedParts(
     const at = spare.findIndex((old) => old.name === part.name);
     const id = at >= 0 ? spare.splice(at, 1)[0].id : newId();
     return { id, name: part.name, qty: part.qty ?? 1, catalogId: part.catalogId ?? null, note: part.note ?? "" };
+  });
+}
+
+// 같은 부품이 여러 개 드는 줄(센서 노드 6대의 센서, 설계도의 "× 6개")을 수량까지 맞춰 본다.
+// 가진 수량을 앞 줄부터 써 나가고, 줄마다 "몇 개 필요 / 몇 개 가짐 / 몇 개 사야 함"을 낸다.
+// 다 가진 줄만 '안 사도 돼요'가 되고, 모자란 줄은 모자란 개수만 사라고 한다.
+export type OwnedCount = { need: number; have: number; buy: number; hit: OwnedHit | null };
+export function ownedCounts(profile: Pick<MakerProfile, "ownedParts"> | null | undefined, needed: Array<{ catalogId?: string | null; valueOrModel?: string; model?: string; qty?: number }>): OwnedCount[] {
+  const left = new Map(ownedParts(profile).map((part) => [part.id, part.qty]));
+  return needed.map((item) => {
+    const need = Math.max(1, Math.floor(item.qty ?? 1));
+    const hit = ownedHit(profile, item);
+    if (!hit) return { need, have: 0, buy: need, hit: null };
+    const have = Math.min(need, left.get(hit.part.id) ?? 0);
+    if (have <= 0) return { need, have: 0, buy: need, hit: null };
+    left.set(hit.part.id, (left.get(hit.part.id) ?? 0) - have);
+    return { need, have, buy: need - have, hit };
   });
 }

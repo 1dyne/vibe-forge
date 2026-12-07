@@ -18,7 +18,6 @@ import { HistoryList, PowerView, SafetyView, TestView } from "./plan-views";
 import { ContractView } from "./contract-view";
 import { DesignChecksView } from "./design-checks-view";
 import { provisionalReasons } from "../lib/provisional";
-import { ownedHits } from "../lib/owned-parts";
 import { SOURCING_LABEL, sourcingLines, sourcingSummary } from "../lib/sourcing";
 import QaView from "./qa-view";
 import AssemblyCheck from "./assembly-check";
@@ -102,9 +101,9 @@ function BomView({ project, workflow, busy, onAction }: {
   project: LocalProject; workflow: ReturnType<typeof workflowFor>; busy: boolean; onAction: (input: Record<string, unknown>) => void;
 }) {
   const components = project.build!.blueprint.components;
-  const hits = ownedHits(workflow.profile, components);
-  // 언제 사야 하는지는 따로 센다(sourcing.ts). 여기서는 받아 적기만 한다.
+  // 언제 사야 하는지와 몇 개를 사야 하는지는 따로 센다(sourcing.ts). 여기서는 받아 적기만 한다.
   const lines = sourcingLines(project);
+  const hits = lines.map((l) => l.owned);
   const sum = sourcingSummary(lines);
   const headline = [
     sum.ready && `지금 사도 되는 것 ${sum.ready}개`,
@@ -119,12 +118,14 @@ function BomView({ project, workflow, busy, onAction }: {
       {components.map((c, index) => {
         const hit = hits[index];
         const line = lines[index];
-        return <tr key={c.ref} className={hit?.certainty === "card" ? "bom-owned" : ""}>
+        return <tr key={c.ref} className={hit?.certainty === "card" && line.buy === 0 ? "bom-owned" : ""}>
           <td>
             <small>{c.ref}</small>
             <strong>{c.valueOrModel}</strong>
             {hit && (hit.certainty === "card"
-              ? <small className="owned-yes">가지고 있어요 · {hit.part.name} {hit.part.qty}개</small>
+              ? (line.buy > 0
+                ? <small className="owned-maybe">{line.need}개 필요 · {hit.part.name} {line.have}개 가지고 있어요 · {line.buy}개만 사면 돼요</small>
+                : <small className="owned-yes">가지고 있어요 · {hit.part.name} {hit.part.qty}개{line.need > 1 ? ` · ${line.need}개 필요` : ""}</small>)
               : <small className="owned-maybe">가진 것 같아요 · ‘{hit.part.name}’이 맞는 값인지 확인</small>)}
             <p>{c.reason}</p>
             {(workflow.partSources?.[c.ref] ?? []).map(s => <p className="part-source" key={s.url}>

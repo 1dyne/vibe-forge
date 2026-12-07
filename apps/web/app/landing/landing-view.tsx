@@ -49,6 +49,7 @@ export default function LandingView() {
         <Reveal kind="right"><div className="l-box"><b>지금 다루는 범위</b><ul>
           <li>USB나 작은 배터리로 도는 저전압 기기: 센서, LED, 버저, 작은 모터, 블루투스·와이파이 보드</li>
           <li>220V 콘센트 전기를 직접 다루는 것, 뜨거워지는 장치, 의료 판단이 필요한 것은 설계하지 않아요</li>
+          <li>몸에 차는 기기(동작 추적기 등)도 만들 수 있어요. 다만 의료 기기가 아니에요. 진단하거나 치료하는 데 쓰지 않아요</li>
         </ul></div></Reveal>
       </div>
     </section>
