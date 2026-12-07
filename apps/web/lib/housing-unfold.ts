@@ -1,16 +1,19 @@
 import type { HousingRegion, ProductForm } from "./project-types";
 import { regionBox, type Box3 } from "./housing-geom";
+import { placeLabels, wrapToWidth, type FaceRequest, type HoleRequest, type Rect, type Seg } from "./unfold-labels";
 
 // 전개도 (1:1 mm): 얇은 PP 시트(pp_sheet)와 두꺼운 PP 판(plastic_form)을 펼친 그림.
 // 완성품 형태의 도형과 겉 기능(단추·화면·케이블 구멍)에서 그대로 만든다. 값을 지어내지 않는다:
 // 둥근 모서리의 반지름처럼 도형에 없는 값은 사람에게 묻는 자리(ask)로 돌려준다.
 // 그림은 판의 바깥 면이다. 접는 선은 뒤로(그림 반대쪽으로) 접는다.
+// 글 자리(면 이름·구멍 이름)는 lib/unfold-labels.ts가 잡는다: 글끼리 겹치지 않고 선을 가리지 않는 자리를 정해진 순서로 찾는다.
 // 화면도 읽으므로 node 모듈을 쓰지 않는다. 같은 그림과 같은 글을 SVG와 PDF로 낸다.
 // PDF와 글꼴을 넣은 SVG는 서버 전용 lib/housing-unfold-pdf.ts가 만든다(글꼴 파일을 읽어야 해서).
 
 type Pt = [number, number];
 export type NetPath = { pts: Pt[]; closed?: boolean };
-export type NetLabel = { x: number; y: number; size: number; ko: string };
+/** 그림 안의 글 하나. (x, y)는 글 가운데의 기준선. rot면 아래에서 위로 읽게 세운 글 */
+export type NetLabel = { x: number; y: number; size: number; ko: string; gray?: boolean; rot?: boolean };
 export type Net = {
   title: string; w: number; h: number; thick: boolean; style: UnfoldStyle; lid: UnfoldLid;
   cut: NetPath[]; fold: NetPath[]; grooves: NetPath[]; zones: NetPath[]; flaps: NetPath[];
@@ -26,6 +29,10 @@ export const UNFOLD_STYLE_LABEL: Record<UnfoldStyle, string> = { box: "각진 �
 /** 붙이는 날개의 폭 mm (기존 상자 전개도와 같은 값) */
 const FLAP = 10;
 const MARGIN = 15;
+/** 아래 안내 글의 글자 크기 mm */
+const NOTE_SIZE = 3.5;
+/** 안내 글의 줄 간격 mm (글 상자 높이 5.25mm보다 넓게) */
+const NOTE_PITCH = 5.5;
 const GAP = 12;
 
 type Hole = { face: "front" | "back" | "left" | "right" | "top" | "bottom"; fx: number; fy: number; fz: number; w: number; h: number; name: string };
@@ -43,6 +50,8 @@ function roundRect(x: number, y: number, w: number, h: number, r: number): NetPa
   const H = Math.PI / 2;
   return { closed: true, pts: [...arc(x + w - q, y + q, q, -H, 0), ...arc(x + w - q, y + h - q, q, 0, H), ...arc(x + q, y + h - q, q, H, 2 * H), ...arc(x + q, y + q, q, 2 * H, 3 * H)] };
 }
+/** 모서리가 둥근 네모 안에서 글을 둘 수 있는 네모(둥근 모서리 밖으로 나가지 않게 안으로 들인다) */
+const roundInner = (x: number, y: number, w: number, h: number, r: number): Rect => { const k = Math.max(0, Math.min(r, w / 2, h / 2)) * 0.3; return { x: x + k, y: y + k, w: w - 2 * k, h: h - 2 * k }; };
 const rect = (x: number, y: number, w: number, h: number): NetPath => ({ pts: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], closed: true });
 
 /** 부위의 전개 방식: 사람이 정한 것(region.unfold)이 먼저, 없으면 도형에서 고른다 */
@@ -72,10 +81,12 @@ export function unfoldNet(region: HousingRegion, form: ProductForm, radiusHint?:
   const lid: UnfoldLid = region.unfold?.lid ?? (style === "box" ? "attached" : style === "band" ? "none" : "separate");
   const net: Net = { title: `${region.name} 전개도 (1:1)`, w: 0, h: 0, thick, style, lid, cut: [], fold: [], grooves: [], zones: [], flaps: [], labels: [], notesKo: [], holes: [] };
   const holes = holesOf(box, form);
+  // 글은 자리를 바로 정하지 않고 모아 두었다가, 그림이 다 그려진 뒤에 한꺼번에 자리를 잡는다
+  const holeReqs: HoleRequest[] = [], faceReqs: FaceRequest[] = [];
   const addHole = (cx: number, cy: number, w: number, h: number, name: string, piece: string) => {
     const n = net.holes.length + 1; net.holes.push({ n, name, piece });
     net.cut.push(rect(cx - w / 2, cy - h / 2, w, h));
-    net.labels.push({ x: cx, y: cy + h / 2 + 4, size: 3, ko: `${n}. ${name}` });
+    holeReqs.push({ n, name, rect: { x: cx - w / 2, y: cy - h / 2, w, h } });
   };
   // 접는 선: 얇은 시트는 점선(칼등으로 금), 두꺼운 판은 판 두께만큼의 띠(안쪽 면에 홈을 내는 자리)
   const foldLine = (x1: number, y1: number, x2: number, y2: number) => {
@@ -91,7 +102,8 @@ export function unfoldNet(region: HousingRegion, form: ProductForm, radiusHint?:
     net.flaps.push({ pts, closed: true });
     if (side === "l" || side === "r") foldLine(x, y, x, y + len); else foldLine(x, y, x + len, y);
   };
-  const label = (x: number, y: number, ko: string, size = 5) => net.labels.push({ x, y, size, ko });
+  /** 면·조각 이름: area 안에서 자리를 찾는다. 크기 5로 시작하는 이름은 옅은 색 */
+  const label = (area: Rect, ko: string, size = 5, prefer: "center" | "top" = "center") => faceReqs.push({ ko, area, size, prefer, gray: size >= 5 });
   const [x0, y0, z0] = box.min, [x1, y1] = box.max;
   let bottomY = MARGIN; // 다음 조각을 놓을 y
 
@@ -104,7 +116,7 @@ export function unfoldNet(region: HousingRegion, form: ProductForm, radiusHint?:
       front: { x: ox, y: oy + D, w: W, h: H, ko: "앞" }, right: { x: ox - H, y: oy, w: H, h: D, ko: "오른쪽" }, left: { x: ox + W, y: oy, w: H, h: D, ko: "왼쪽" },
       ...(lid === "attached" ? { top: { x: ox, y: yb - D, w: W, h: D, ko: "뚜껑" } } : {})
     };
-    for (const p of Object.values(panels)) label(p.x + p.w / 2, p.y + p.h / 2, p.ko);
+    for (const p of Object.values(panels)) label(p, p.ko);
     const yTop = yb - topH;
     net.cut.push({ closed: true, pts: [[ox, yTop], [ox + W, yTop], [ox + W, oy], [ox + W + H, oy], [ox + W + H, oy + D], [ox + W, oy + D], [ox + W, oy + D + H], [ox, oy + D + H], [ox, oy + D], [ox - H, oy + D], [ox - H, oy], [ox, oy]] });
     foldLine(ox, oy, ox + W, oy); foldLine(ox, oy + D, ox + W, oy + D); foldLine(ox, oy, ox, oy + D); foldLine(ox + W, oy, ox + W, oy + D);
@@ -124,7 +136,7 @@ export function unfoldNet(region: HousingRegion, form: ProductForm, radiusHint?:
     if (lid === "separate") {
       // 따로 자르는 뚜껑: 판 + 사방 턱(날개 폭만큼). 두꺼운 판은 판만 자른다
       const rim = thick ? 0 : FLAP, lx = MARGIN + FLAP + rim, ly = bottomY + GAP + rim;
-      label(lx + W / 2, ly + D / 2, "뚜껑 (따로)");
+      label({ x: lx, y: ly, w: W, h: D }, "뚜껑 (따로)");
       if (thick) net.cut.push(rect(lx, ly, W, D));
       else {
         net.cut.push({ closed: true, pts: [[lx, ly - rim], [lx + W, ly - rim], [lx + W, ly], [lx + W + rim, ly], [lx + W + rim, ly + D], [lx + W, ly + D], [lx + W, ly + D + rim], [lx, ly + D + rim], [lx, ly + D], [lx - rim, ly + D], [lx - rim, ly], [lx, ly]] });
@@ -155,7 +167,7 @@ export function unfoldNet(region: HousingRegion, form: ProductForm, radiusHint?:
     const hasBottom = style !== "band";
     const strip = (sx: number, sy: number, height: number, teeth: boolean, ko: string, withHoles: boolean) => {
       net.cut.push(rect(sx, sy, L, height));
-      label(sx + L / 2, sy + height / 2, ko, Math.min(5, Math.max(3, height / 3)));
+      label({ x: sx, y: sy, w: L, h: height }, ko, Math.min(5, Math.max(3, height / 3)));
       // 이음: 얇은 시트는 겹쳐 붙이는 날개, 두꺼운 판은 맞대기
       flap(sx + L, sy, height, "r");
       let at = sx;
@@ -163,7 +175,7 @@ export function unfoldNet(region: HousingRegion, form: ProductForm, radiusHint?:
         if (s.len <= 0.01) { at += s.len; return; }
         if (s.kind === "corner") {
           if (bendR > 0.05) net.zones.push(rect(at, sy, s.len, height));
-        } else if (s.ko && height > 12 && s.len > 14 && k !== 0) label(at + s.len / 2, sy + 6, s.ko, 3.5);
+        } else if (s.ko && height > 12 && s.len > 14 && k !== 0) label({ x: at, y: sy, w: s.len, h: height }, s.ko, 3.5, "top");
         // 각진 모서리(r=0)는 접는 선
         if (k > 0 && r < 0.05 && s.kind === "flat" && segs[k - 1].kind === "corner") foldLine(at, sy, at, sy + height);
         if (teeth && !thick) {
@@ -198,13 +210,13 @@ export function unfoldNet(region: HousingRegion, form: ProductForm, radiusHint?:
       // 바닥 판: 얇은 시트는 띠의 날개를 판 밑에 붙이고, 두꺼운 판은 띠 안쪽에 끼운다(판 두께만큼 작게)
       const inset = thick ? (t ?? 0) : 0, bw = W - 2 * inset, bd = D - 2 * inset;
       net.cut.push(roundRect(px, rowY, bw, bd, Math.max(0, r - inset)));
-      label(px + bw / 2, rowY + bd / 2, "바닥");
+      label(roundInner(px, rowY, bw, bd, Math.max(0, r - inset)), "바닥");
       for (const h of holes.filter((x) => x.face === "bottom")) addHole(px + (x1 - h.fx) - inset, rowY + (y1 - h.fy) - inset, h.w, h.h, h.name, "바닥");
       px += bw + GAP; rowH = Math.max(rowH, bd);
     }
     if (lid === "separate" || (lid === "attached" && hasBottom)) {
       net.cut.push(roundRect(px, rowY, W, D, r));
-      label(px + W / 2, rowY + D / 2, "뚜껑 (따로)");
+      label(roundInner(px, rowY, W, D, r), "뚜껑 (따로)");
       for (const h of holes.filter((x) => x.face === "top")) addHole(px + (h.fx - x0), rowY + (y1 - h.fy), h.w, h.h, h.name, "뚜껑");
       px += W + GAP; rowH = Math.max(rowH, D);
     }
@@ -220,8 +232,17 @@ export function unfoldNet(region: HousingRegion, form: ProductForm, radiusHint?:
     if (style === "band") { net.notesKo.push("띠 끝의 날개만큼 겹쳐서 고정해요(벨크로·단추·끈). 몸에 차는 띠는 손가락 하나가 들어갈 만큼만 조여요."); }
   }
 
-  // 눈금과 안내
+  // 글 자리 잡기: 그림 안(눈금 위)에서, 선(자르는 선·접는 선·홈·날개 윤곽)을 피한다
+  net.w = Math.max(net.w, 2 * MARGIN + 120);
   const footY = bottomY + GAP + 6;
+  const lines: Seg[] = [...net.cut, ...net.fold, ...net.grooves, ...net.flaps].flatMap((p) => p.pts.slice(p.closed ? 0 : 1).map((b, i) => { const a = p.closed ? p.pts[(i + p.pts.length - 1) % p.pts.length] : p.pts[i]; return [a[0], a[1], b[0], b[1]] as Seg; }));
+  const placed = placeLabels({ holes: holeReqs, faces: faceReqs, lines, bounds: { x0: 2, y0: 2, x1: net.w - 2, y1: footY - 4 } });
+  net.labels = placed.labels;
+  const holeLine = (n: number) => { const h = net.holes[n - 1]; return `${h.n}. ${h.name} (${h.piece})`; };
+  if (placed.listedHoles.length) net.notesKo.push("그림에 번호만 적은 구멍의 이름이에요(자리가 좁아 이름을 옆에 적지 못했어요):", ...placed.listedHoles.map(holeLine));
+  if (placed.unplacedHoles.length) net.notesKo.push(`번호를 적을 자리도 없던 구멍: ${placed.unplacedHoles.join(", ")}번. 위 목록의 조각 이름으로 자리를 찾아 주세요.`);
+  if (placed.unplacedFaces.length) net.notesKo.push(`자리가 좁아 그림에 적지 못한 면 이름: ${placed.unplacedFaces.join(", ")}`);
+  // 눈금과 안내
   const dims = `${W.toFixed(1)} x ${D.toFixed(1)} x ${H.toFixed(1)} mm`;
   net.notesKo.unshift(
     `${region.name} · ${region.material.name || "PP"} ${t ?? "두께 확인 필요"}mm · ${dims.replaceAll(" x ", "×").replace(" mm", "mm")} · ${UNFOLD_STYLE_LABEL[style]} · 뚜껑 ${{ attached: "붙어 있음", separate: "따로", none: "없음" }[lid]}`,
@@ -230,29 +251,15 @@ export function unfoldNet(region: HousingRegion, form: ProductForm, radiusHint?:
     ...(thick ? ["두꺼운 PP는 날개를 접어 붙이지 않아요. 테이프·접착제가 잘 붙지 않아 모서리는 맞대고 나사·끈·리벳으로 고정해요. 데운 판은 식을 때까지 맨손으로 잡지 않아요."] : [])
   );
   // 눈금 안내 한 줄(약 120mm)이 잘리지 않을 폭은 지키고, 긴 안내 글은 그림 폭에 맞춰 줄을 나눈다
-  net.w = Math.max(net.w, 2 * MARGIN + 120);
-  const perLine = Math.max(20, Math.floor((net.w - 2 * MARGIN) / 3.5));
-  net.notesKo = net.notesKo.flatMap((line) => wrapWords(line, perLine));
-  net.h = footY + 8 + 5 * (net.notesKo.length + 1) + MARGIN;
+  net.notesKo = net.notesKo.flatMap((line) => wrapToWidth(line, NOTE_SIZE, net.w - 2 * MARGIN));
+  net.h = footY + 8 + NOTE_PITCH * (net.notesKo.length + 1) + MARGIN;
   return { net };
-}
-
-/** 낱말 사이에서 줄을 나눈다(한글 한 자를 글자 크기만큼의 폭으로 어림한다) */
-function wrapWords(line: string, perLine: number): string[] {
-  const out: string[] = [];
-  let cur = "";
-  for (const word of line.split(" ")) {
-    if (cur && cur.length + 1 + word.length > perLine) { out.push(cur); cur = word; }
-    else cur = cur ? `${cur} ${word}` : word;
-  }
-  if (cur) out.push(cur);
-  return out;
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 const n2 = (v: number) => (Math.round(v * 100) / 100).toString();
 const d = (p: NetPath) => `M${p.pts.map(([x, y]) => `${n2(x)} ${n2(y)}`).join("L")}${p.closed ? "z" : ""}`;
-const footTop = (net: Net) => net.h - MARGIN - 5 * (net.notesKo.length + 1) - 8;
+const footTop = (net: Net) => net.h - MARGIN - NOTE_PITCH * (net.notesKo.length + 1) - 8;
 
 /** 글꼴 이름: PDF에 넣는 글꼴과 같은 것(IBM Plex Sans KR). 달그락 화면의 글꼴이기도 하다 */
 export const UNFOLD_FONT_FAMILY = "IBM Plex Sans KR";
@@ -260,14 +267,14 @@ export const UNFOLD_FONT_FAMILY = "IBM Plex Sans KR";
 export const UNFOLD_FONT_STACK = `'${UNFOLD_FONT_FAMILY}', 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif`;
 export const SCALE_NOTE = "50mm 눈금: 인쇄 후 자로 재서 50mm인지 확인 (배율 100%)";
 
-export type NetText = { x: number; y: number; size: number; text: string; center: boolean; gray: boolean };
+export type NetText = { x: number; y: number; size: number; text: string; center: boolean; gray: boolean; rot: boolean };
 /** 그림에 찍는 글 전부(자리·크기·색). SVG와 PDF가 이 목록 하나를 같이 쓴다 */
 export function netTexts(net: Net): NetText[] {
   const fy = footTop(net);
   return [
-    ...net.labels.map((l) => ({ x: l.x, y: l.y, size: l.size, text: l.ko, center: true, gray: l.size >= 5 })),
-    { x: MARGIN, y: fy + 8, size: 3.5, text: SCALE_NOTE, center: false, gray: false },
-    ...net.notesKo.map((line, i) => ({ x: MARGIN, y: fy + 13 + i * 5, size: 3.5, text: line, center: false, gray: false }))
+    ...net.labels.map((l) => ({ x: l.x, y: l.y, size: l.size, text: l.ko, center: true, gray: !!l.gray, rot: !!l.rot })),
+    { x: MARGIN, y: fy + 8, size: NOTE_SIZE, text: SCALE_NOTE, center: false, gray: false, rot: false },
+    ...net.notesKo.map((line, i) => ({ x: MARGIN, y: fy + 8 + NOTE_PITCH * (i + 1), size: NOTE_SIZE, text: line, center: false, gray: false, rot: false }))
   ];
 }
 /** 50mm 눈금의 선분들 (그림 좌표) */
@@ -290,7 +297,7 @@ ${net.grooves.length ? `<path d="${net.grooves.map(d).join(" ")}" fill="#f6b26b"
 <path d="${net.cut.map(d).join(" ")}" fill="none" stroke="#000" stroke-width=".35"/>
 ${net.fold.length ? `<path d="${net.fold.map(d).join(" ")}" fill="none" stroke="#2a7fd6" stroke-width=".3" stroke-dasharray="2 1.5"/>` : ""}
 <path d="${scaleBar(net).map(d).join(" ")}" stroke="#000" stroke-width=".3" fill="none"/>
-${netTexts(net).map((t) => `<text x="${n2(t.x)}" y="${n2(t.y)}" font-size="${t.size}"${t.center ? ' text-anchor="middle"' : ""}${t.gray ? ' fill="#888"' : ""}>${esc(t.text)}</text>`).join("\n")}
+${netTexts(net).map((t) => `<text x="${n2(t.x)}" y="${n2(t.y)}" font-size="${t.size}"${t.center ? ' text-anchor="middle"' : ""}${t.gray ? ' fill="#888"' : ""}${t.rot ? ` transform="rotate(-90 ${n2(t.x)} ${n2(t.y)})"` : ""}>${esc(t.text)}</text>`).join("\n")}
 </svg>
 `;
 }

@@ -49,7 +49,12 @@ export function netPdf(net: Net): Uint8Array {
     `0 0 0 RG ${mm(0.35)} w [] 0 d ${net.cut.map(path).join(" ")} S`,
     net.fold.length ? `0.165 0.498 0.839 RG ${mm(0.3)} w [${mm(2)} ${mm(1.5)}] 0 d ${net.fold.map(path).join(" ")} S [] 0 d` : "",
     `0 0 0 RG ${mm(0.3)} w ${scaleBar(net).map(path).join(" ")} S`,
-    ...netTexts(net).map((t) => `${t.gray ? "0.533 0.533 0.533" : "0 0 0"} rg BT /F1 ${mm(t.size)} Tf ${mm(t.x - (t.center ? (textWidth(t.text, sub) * t.size) / 2 : 0))} ${mm(net.h - t.y)} Td ${hexText(t.text, sub)} Tj ET`)
+    ...netTexts(net).map((t) => {
+      const half = t.center ? (textWidth(t.text, sub) * t.size) / 2 : 0;
+      // 세운 글(아래에서 위로 읽는다): SVG의 rotate(-90)과 같은 자리. 글 행렬(Tm)로 돌린다
+      const at = t.rot ? `0 1 -1 0 ${mm(t.x)} ${mm(net.h - t.y - half)} Tm` : `${mm(t.x - half)} ${mm(net.h - t.y)} Td`;
+      return `${t.gray ? "0.533 0.533 0.533" : "0 0 0"} rg BT /F1 ${mm(t.size)} Tf ${at} ${hexText(t.text, sub)} Tj ET`;
+    })
   ].filter(Boolean).join("\n");
 
   const { pw, ph, cols, rows } = pdfLayout(net);
