@@ -75,7 +75,8 @@ export type HollowBuild = { whole: Uint8Array; halves: [Uint8Array, Uint8Array] 
 
 // ───────────── 삼각형 묶음 나무 (가장 가까운 삼각형 찾기) ─────────────
 
-export type Bvh = { nearest2: (px: number, py: number, pz: number, bound2: number) => number; triangles: number };
+/** nearest2: 점에서 메시까지의 거리 제곱(bound2보다 멀면 bound2). seed는 먼저 재 볼 삼각형(바로 옆 점에서 가장 가까웠던 것). hit()은 방금 찾은 삼각형(없으면 -1) */
+export type Bvh = { nearest2: (px: number, py: number, pz: number, bound2: number, seed?: number) => number; hit: () => number; triangles: number };
 
 /** tri: 삼각형마다 좌표 9개. 점에서 메시까지의 거리 제곱을 돌려주는 나무를 만든다 */
 export function buildBvh(tri: Float64Array): Bvh {
@@ -122,16 +123,19 @@ export function buildBvh(tri: Float64Array): Bvh {
     const dz = pz < box[o + 2] ? box[o + 2] - pz : pz > box[o + 5] ? pz - box[o + 5] : 0;
     return dx * dx + dy * dy + dz * dz;
   };
-  function nearest2(px: number, py: number, pz: number, bound2: number): number {
+  let hit = -1;
+  function nearest2(px: number, py: number, pz: number, bound2: number, seed = -1): number {
     let best = bound2, sp = 0;
+    hit = -1;
     if (!n) return best;
+    if (seed >= 0) { const d = pointTri2(tri, seed * 9, px, py, pz); if (d < best) { best = d; hit = seed; } }
     stack[sp++] = 0;
     while (sp) {
       const node = stack[--sp];
       if (boxDist2(node, px, py, pz) >= best) continue;
       const l = left[node];
       if (l < 0) {
-        for (let i = start[node], e = i + count[node]; i < e; i++) { const d = pointTri2(tri, order[i] * 9, px, py, pz); if (d < best) best = d; }
+        for (let i = start[node], e = i + count[node]; i < e; i++) { const d = pointTri2(tri, order[i] * 9, px, py, pz); if (d < best) { best = d; hit = order[i]; } }
         continue;
       }
       const dl = boxDist2(l, px, py, pz), dr = boxDist2(l + 1, px, py, pz);
@@ -140,7 +144,7 @@ export function buildBvh(tri: Float64Array): Bvh {
     }
     return best;
   }
-  return { nearest2, triangles: n };
+  return { nearest2, hit: () => hit, triangles: n };
 }
 
 /** 점에서 삼각형까지의 거리 제곱 (가장 가까운 점이 면·모서리·꼭짓점 어디든) */
@@ -183,7 +187,7 @@ export function planGrid(bboxMin: V3, size: V3, wallMm: number, maxNodes: number
   const dims = (h: number) => size.map((s) => Math.ceil((s + 4 * h) / h) + 2) as V3;
   let h = wanted;
   for (let i = 0; i < 400; i++) { const d = dims(h); if (d[0] * d[1] * d[2] <= maxNodes) break; h *= 1.03; }
-  h = Math.round(h * 1000) / 1000;
+  h = Math.ceil(h * 1000 - 1e-9) / 1000;
   const n = dims(h);
   if (n[0] * n[1] * n[2] > maxNodes || h > wallMm / 2 + 1e-9) {
     throw new HollowError(`이 파일은 ${size.map(mm).join(" × ")}mm라서, 벽 ${mm(wallMm)}mm를 담으려면 격자 한 칸이 ${mm(wallMm / 2)}mm보다 작아야 하는데 달그락 서버의 격자 상한(${maxNodes.toLocaleString("ko-KR")}점)으로는 ${mm(h)}mm까지만 돼요. 벽 두께를 ${mm(Math.ceil(h * 2 * 10) / 10)}mm 이상으로 하거나, 슬라이서에서 속을 비워 주세요.`, "limit");
@@ -395,7 +399,12 @@ function fromManifold(body: any, header: string): Uint8Array {
   const stride = m.numProp, v = m.vertProperties as Float32Array, tri = m.triVerts as Uint32Array;
   const positions = new Float32Array((v.length / stride) * 3);
   for (let i = 0; i < v.length / stride; i++) { positions[i * 3] = v[i * stride]; positions[i * 3 + 1] = v[i * stride + 1]; positions[i * 3 + 2] = v[i * stride + 2]; }
-  return stlBytes(positions, tri, header);
+  // 다시 읽을 때 0.0001mm 안의 점은 한 점이 된다. 그래서 그런 점을 여기서 미리 합치고, 그 바람에 납작해진 삼각형은 뺀다
+  const key = new Map<string, number>(), remap = new Uint32Array(v.length / stride);
+  for (let i = 0; i < remap.length; i++) { const kx = `${Math.round(positions[i * 3] / 1e-4)},${Math.round(positions[i * 3 + 1] / 1e-4)},${Math.round(positions[i * 3 + 2] / 1e-4)}`; let id = key.get(kx); if (id === undefined) { id = i; key.set(kx, id); } remap[i] = id; }
+  const kept: number[] = [];
+  for (let t = 0; t < tri.length; t += 3) { const a = remap[tri[t]], b = remap[tri[t + 1]], c = remap[tri[t + 2]]; if (a !== b && b !== c && a !== c) kept.push(a, b, c); }
+  return stlBytes(positions, kept, header);
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
@@ -503,39 +512,58 @@ export async function makeHollow(source: IndexedMesh, opts: HollowOptions): Prom
   const bvh = buildBvh(tri);
   await tick(1);
   begin("거리 재기");
-  // 안쪽 면을 가장 성기게 뽑을 때(한 걸음이 벽 두께)에도 면 둘레의 점이 모두 정확한 값을 갖도록 넉넉히 잰다
-  const band = wall * 3.2 + 2 * h, band2 = band * band;
+  // 안쪽 면을 몇 칸마다 뽑을지 먼저 어림한다: 삼각형 수는 겉넓이 ÷ 걸음² 의 아홉 배쯤이다(사면체로 뽑을 때).
+  // 처음에는 한 걸음이 벽 두께의 절반쯤 되게 한다(안쪽 면은 보이지 않는 면이라 더 촘촘할 필요가 없고, 파일이 가벼워진다)
+  let area = 0;
+  for (let t = 0; t < nT; t++) { const q = t * 9; const ux = tri[q + 3] - tri[q], uy = tri[q + 4] - tri[q + 1], uz = tri[q + 5] - tri[q + 2], wx = tri[q + 6] - tri[q], wy = tri[q + 7] - tri[q + 1], wz = tri[q + 8] - tri[q + 2]; area += Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx) / 2; }
+  const maxStride = Math.max(1, Math.floor(wall / h + 1e-9));
+  let stride = Math.min(maxStride, Math.max(1, Math.floor(wall / 2 / h + 1e-9)));
+  while (stride < maxStride && (9 * area) / (h * stride) ** 2 > limits.innerTriangles) stride++;
+  const levelOf = (s: number) => wall + 0.25 * h * (s - 1);
+  /** s칸마다 뽑을 때 면 둘레의 점이 모두 정확한 값을 갖는 데 필요한 거리 */
+  const bandOf = (s: number) => levelOf(s) + 1.8 * s * h + h;
   const dist = new Float32Array(grid.total);
-  // 네 칸짜리 덩이의 가운데가 겉면에서 멀면 그 덩이는 통째로 깊은 곳이다
   const B = 4, bn = n.map((v) => Math.ceil(v / B)) as V3;
   const deep = new Uint8Array(bn[0] * bn[1] * bn[2]);
-  const reach = band + 1.5 * Math.sqrt(3) * h + 1e-6, reach2 = reach * reach;
-  for (let bk = 0; bk < bn[2]; bk++) {
-    for (let bj = 0; bj < bn[1]; bj++) for (let bi = 0; bi < bn[0]; bi++) {
-      const ci = Math.min(nx - 1, bi * B + 1), cj = Math.min(ny - 1, bj * B + 1), ck = Math.min(nz - 1, bk * B + 1);
-      // 덩이 안에 안쪽 점이 하나도 없을 수 있지만, 가운데 근처가 밖이면 어차피 가까운 곳이라 걸러지지 않는다
-      if (!flags[(ck * ny + cj) * nx + ci]) continue;
-      if (bvh.nearest2(ox + (bi * B + 1.5) * h, oy + (bj * B + 1.5) * h, oz + (bk * B + 1.5) * h, reach2) >= reach2) deep[(bk * bn[1] + bj) * bn[0] + bi] = 1;
-    }
-    await tick(0.1 * (bk / bn[2]));
-  }
-  let maxDepth = 0;
-  for (let k = 0; k < nz; k++) {
-    const pz = oz + k * h, bk = (k / B) | 0;
-    for (let j = 0; j < ny; j++) {
-      const py = oy + j * h, row = (k * ny + j) * nx, brow = (bk * bn[1] + ((j / B) | 0)) * bn[0];
-      let prev = band;
-      for (let i = 0; i < nx; i++) {
-        if (!flags[row + i]) { prev = 0; continue; }
-        let d: number;
-        if (deep[brow + ((i / B) | 0)]) d = band;
-        else { const bound = Math.min(band, prev + h + 1e-9); d = Math.sqrt(bvh.nearest2(ox + i * h, py, pz, bound === band ? band2 : bound * bound)); }
-        dist[row + i] = d; prev = d;
-        if (d > maxDepth) maxDepth = d;
+  let maxDepth = 0, band = 0;
+  /** 안쪽 점마다 겉면까지의 거리를 잰다. band보다 깊은 곳은 band로 둔다 */
+  const measure = async (upTo: number) => {
+    band = upTo; maxDepth = 0;
+    const band2 = band * band;
+    // 네 칸짜리 덩이의 가운데가 겉면에서 멀면 그 덩이는 통째로 깊은 곳이다
+    deep.fill(0);
+    const reach = band + 1.5 * Math.sqrt(3) * h + 1e-6, reach2 = reach * reach;
+    for (let bk = 0; bk < bn[2]; bk++) {
+      for (let bj = 0; bj < bn[1]; bj++) for (let bi = 0; bi < bn[0]; bi++) {
+        const ci = Math.min(nx - 1, bi * B + 1), cj = Math.min(ny - 1, bj * B + 1), ck = Math.min(nz - 1, bk * B + 1);
+        if (!flags[(ck * ny + cj) * nx + ci]) continue;
+        if (bvh.nearest2(ox + (bi * B + 1.5) * h, oy + (bj * B + 1.5) * h, oz + (bk * B + 1.5) * h, reach2) >= reach2) deep[(bk * bn[1] + bj) * bn[0] + bi] = 1;
       }
+      await tick(0.1 * (bk / bn[2]));
     }
-    await tick(0.1 + 0.9 * (k / nz));
-  }
+    for (let k = 0; k < nz; k++) {
+      const pz = oz + k * h, bk = (k / B) | 0;
+      for (let j = 0; j < ny; j++) {
+        const py = oy + j * h, row = (k * ny + j) * nx, brow = (bk * bn[1] + ((j / B) | 0)) * bn[0];
+        let prev = band, seed = -1;
+        for (let i = 0; i < nx; i++) {
+          if (!flags[row + i]) { prev = 0; seed = -1; continue; }
+          let d: number;
+          if (deep[brow + ((i / B) | 0)]) { d = band; seed = -1; }
+          else {
+            // 옆 점보다 한 칸 넘게 멀 수 없다. 옆 점에서 가장 가까웠던 삼각형부터 재 본다
+            const bound = Math.min(band, prev + h + 1e-9);
+            d = Math.sqrt(bvh.nearest2(ox + i * h, py, pz, bound === band ? band2 : bound * bound, seed));
+            seed = bvh.hit();
+          }
+          dist[row + i] = d; prev = d;
+          if (d > maxDepth) maxDepth = d;
+        }
+      }
+      await tick(0.1 + 0.9 * (k / nz));
+    }
+  };
+  await measure(bandOf(Math.min(maxStride, stride + 1)));
   if (maxDepth <= wall) throw new HollowError(`빈 공간이 생기지 않아요. 가장 깊은 곳도 겉면에서 ${mm(maxDepth)}mm라서 벽 ${mm(wall)}mm를 남기면 속이 다 차요. 벽 두께를 줄이거나 파일을 키워 주세요.`);
 
   // 3. 안쪽 면
@@ -543,13 +571,13 @@ export async function makeHollow(source: IndexedMesh, opts: HollowOptions): Prom
   const notes: string[] = [];
   if (h > wantedCellMm + 1e-9) notes.push(`파일이 커서 격자 한 칸을 ${mm(wantedCellMm)}mm에서 ${h}mm로 키웠어요(격자 상한 ${limits.gridNodes.toLocaleString("ko-KR")}점). 안쪽 면이 그만큼 거칠어요.`);
   // 삼각형이 상한을 넘으면 더 성기게 뽑는다(한 걸음은 벽 두께까지). 성기게 뽑을수록 면이 덜 정확해서, 그만큼 벽을 두껍게 잡는다
-  // 처음에는 한 걸음이 벽 두께의 절반쯤 되게 뽑는다(안쪽 면은 보이지 않는 면이라 더 촘촘할 필요가 없고, 파일이 가벼워진다)
-  let stride = Math.max(1, Math.floor(wall / 2 / h + 1e-9)), inner: Inner | null = null, level = wall;
+  let inner: Inner | null = null, level = wall;
   for (; ; stride++) {
-    level = wall + 0.25 * h * (stride - 1);
+    if (bandOf(stride) > band + 1e-9) { begin("거리 다시 재기"); await measure(bandOf(stride)); begin("안쪽 면 뽑기"); }
+    level = levelOf(stride);
     inner = extractInner(grid, flags, dist, level, stride, limits.innerTriangles);
     await tick(Math.min(1, stride / 4));
-    if (inner || h * (stride + 1) > wall + 1e-9) break;
+    if (inner || stride >= maxStride) break;
   }
   if (!inner) throw new HollowError(`안쪽 면의 삼각형이 상한(${limits.innerTriangles.toLocaleString("ko-KR")}개)을 넘어요. 벽 두께를 키우면 안쪽 면을 더 성기게 뽑을 수 있어요. 아니면 슬라이서에서 속을 비워 주세요.`, "limit");
   if (stride > 1) notes.push(`안쪽 면은 격자 ${stride}칸마다(${mm(h * stride)}mm) 뽑았어요. 그만큼 면이 덜 정확해서 벽을 ${mm(level)}mm로 조금 두껍게 잡았어요.`);
@@ -622,7 +650,7 @@ export async function makeHollow(source: IndexedMesh, opts: HollowOptions): Prom
   let whole = stlBytes(outPos, outIdx, "dalgrak forge hollow");
   await tick(0.7);
   let wholeCheck = checkPiece(whole, "whole", "속 빈 한 덩어리", opts.process, name);
-  const verifyWhole = (c: Checked, what: string) => { if (!c.piece.closed) throw new HollowError(`${what}가 닫힌 덩어리로 나오지 않았어요(열린 모서리 ${c.piece.openEdges}개). 파일을 내지 않았어요.`, "verify"); };
+  const verifyWhole = (c: Checked, what: string) => { if (!c.piece.closed) throw new HollowError(`${what}이 닫힌 덩어리로 나오지 않았어요(열린 모서리 ${c.piece.openEdges}개). 파일을 내지 않았어요.`, "verify"); };
   verifyWhole(wholeCheck, "속 빈 파일");
   if (wholeCheck.shells !== 1 + keptRooms.length) throw new HollowError(`속 빈 파일의 덩어리 수가 맞지 않아요(겉 1개와 빈 방 ${keptRooms.length}개여야 하는데 ${wholeCheck.shells}개). 파일을 내지 않았어요.`, "verify");
   const outerMm3 = before.signedVolume, shellMm3 = outerMm3 - cavityMm3;

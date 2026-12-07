@@ -18,7 +18,7 @@ export function uploadsMarkdown(project: LocalProject): string {
         ...(m ? [`- 치수: ${sizeText(m.sizeMm)}`, `- 삼각형: ${m.triangles.toLocaleString("ko-KR")}개 · 덩어리 ${m.shells}개`, `- 닫힌 면: ${m.watertight ? "예" : `아니요 (열린 모서리 ${m.openEdges}개, 셋 이상이 만나는 모서리 ${m.nonManifoldEdges}개)`}`, `- 부피 어림: ${m.volumeMm3 == null ? "확인하지 못함 (닫힌 면이 아니면 부피를 믿을 수 없어요)" : `${(m.volumeMm3 / 1000).toFixed(1)}cm³`}`] : [`- ${u.note ?? "치수를 재지 못했어요."}`]),
         `- 쓰는 곳: ${region ? `하우징 부위 '${region}'의 제작 파일` : "아직 부위에 잇지 않았어요"}`,
         `- 들어가는지: ${fit.message}`, `  - ${fit.basis}`,
-        ...((g) => g.hollow ? [`- 속: ${HOLLOW_LABEL[g.hollow.kind]}. ${g.hollow.why}`, ...(g.shortage ? [`- 안쪽 공간: ${g.shortage.text}`, `  - ${g.inner!.basis}`] : []), ...(g.split ? [`- 가르는 자리 제안: ${g.split.text}`] : []), "- 슬라이서에서 속 비우기:", ...g.slicer.map((x) => `  - ${x}`), `- 달그락이 만드는 것: ${g.kit.text}`] : [`- 속: ${g.unknown.join(" ")}`])(hollowGuide(project, u)),
+        ...((g) => g.hollow ? [`- 속: ${HOLLOW_LABEL[g.hollow.kind]}. ${g.hollow.why}`, ...(g.shortage ? [`- 안쪽 공간: ${g.shortage.text}`, `  - ${g.inner!.basis}`] : []), ...(g.split ? [`- 가르는 자리 제안: ${g.split.text}`] : []), ...(g.made ? ["- 서버가 속을 비운 결과:", ...g.made.map((x) => `  - ${x}`)] : []), "- 슬라이서에서 속 비우기:", ...g.slicer.map((x) => `  - ${x}`), `- 달그락이 만드는 것: ${g.kit.text}`] : [`- 속: ${g.unknown.join(" ")}`])(hollowGuide(project, u)),
         ...u.findings.filter((f) => f.severity !== "info").map((f) => `- 검사(${f.severity === "blocked" ? "꼭 고칠 것" : "주의"}): ${f.message}${f.fix ? ` → ${f.fix}` : ""}`),
         ...(u.skipped.length ? [`- 하지 못한 검사: ${u.skipped.join(" / ")}`] : []), ""];
     }) : ["아직 올린 파일이 없어요.", ""]),
