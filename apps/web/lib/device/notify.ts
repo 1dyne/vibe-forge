@@ -9,7 +9,7 @@ import { activeDevices, OPERATOR_OWNER, patchDevice, pushEvents, type DeviceRow 
 // 프로젝트 저장소가 기록을 쓸 때 앞뒤를 견주어(fingerprint) 만든다. 그래서 커넥터·연결 앱·웹 안 AI·
 // 사람의 화면 조작 어느 길로 바뀌어도 같은 알림이 나온다.
 
-export const NOTICE_KINDS = ["reply", "approval", "check", "stage", "qa", "notice", "bug"] as const;
+export const NOTICE_KINDS = ["reply", "approval", "check", "stage", "qa", "notice", "bug", "suggest"] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 export type Level = "info" | "warn" | "urgent";
 
@@ -20,7 +20,9 @@ export const KIND_INFO: Record<NoticeKind, { label: string; help: string; color:
   stage: { label: "조립·테스트 단계 변화", help: "단계가 바뀌거나 조립·테스트 결과가 적혔을 때", color: "22C55E", icon: "step" },
   qa: { label: "QA 문제 등록·해결", help: "써 보다 찾은 문제가 적히거나 해결됐을 때", color: "F97316", icon: "bug" },
   notice: { label: "운영자 공지", help: "달그락 대장간 운영자가 알릴 것이 있을 때", color: "A855F7", icon: "horn" },
-  bug: { label: "버그 리포트 접수", help: "사용자가 문제를 적었을 때(운영자 기기만)", color: "EC4899", icon: "bug", operatorOnly: true }
+  bug: { label: "버그 리포트 접수", help: "사용자가 문제를 적었을 때(운영자 기기만)", color: "EC4899", icon: "bug", operatorOnly: true },
+  // 건의(lib/suggestions). 제목은 서버가 정한 글(종류와 서버가 아는 주제 이름)이고, 사람이 쓴 글·누구인지는 넣지 않는다
+  suggest: { label: "건의 접수", help: "사용자가 개발자에게 건의를 보냈을 때(운영자 기기만)", color: "14B8A6", icon: "chat", operatorOnly: true }
 };
 
 /** 기기가 받는 알림 한 건. 이름이 짧은 것은 작은 기기의 메모리 때문이다 */

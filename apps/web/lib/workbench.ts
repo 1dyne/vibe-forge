@@ -111,7 +111,10 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
   // 첫 대화: 급 안내·기능 블록·참고 링크·영수증. 무엇이든 하나라도 있으면 보인다
   if (project.scope || project.references?.length || project.buildPlan?.cost.receipt?.length) items.push({ id: "document:scope", filename: `${stem}-첫대화.md`, kind: "scope", mimeType: "text/markdown; charset=utf-8", content: scopeMarkdown(project) });
   // 그대로 만들기: 원작과 출처(라이선스·들여온 것·사람이 고른 것·달라진 곳). lib/reference-build
-  if (project.referenceBuild) items.push({ id: "document:reference", filename: `${stem}-원작과출처.md`, kind: "reference", mimeType: "text/markdown; charset=utf-8", content: referenceMarkdown(project) });
+  // 그림에서 만든 외형(lib/shape3d.ts)이 있으면 원작이 없어도 이 자리가 생긴다: 무엇으로 만들었는지와 확인하지 못한 라이선스
+  const generated = (project.uploads ?? []).filter((u) => u.origin);
+  const generatedPart = generated.length ? ["## 그림에서 만든 외형", "", ...generated.flatMap((u) => [generatedCredit(u.name, u.origin!), ""])].join("\n") : "";
+  if (project.referenceBuild || generated.length) items.push({ id: "document:reference", filename: `${stem}-원작과출처.md`, kind: "reference", mimeType: "text/markdown; charset=utf-8", content: project.referenceBuild ? [referenceMarkdown(project), generatedPart].filter(Boolean).join("\n\n") : `# ${project.name} · 원작과 출처\n\n${generatedPart}` });
   // 사람이 올린 외형 파일. 올린 것이 없어도 형태나 하우징을 다루기 시작했으면 올릴 자리를 보여 준다
   if (project.uploads?.length || project.referenceBuild || project.productForm || project.housing) items.push({ id: "document:uploads", filename: `${stem}-외형파일.md`, kind: "uploads", mimeType: "text/markdown; charset=utf-8", content: uploadsMarkdown(project) });
   if (project.buildPlan) items.push(...[{ id: "document:plan", filename: `${stem}-설계도.html`, kind: "plan", mimeType: "text/html; charset=utf-8", content: planDocument(project.name, project.buildPlan, stickerHtml(provisionalReasons(project))) }] as Draft[]);

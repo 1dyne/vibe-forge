@@ -4,6 +4,7 @@ import type { LocalProject } from "../lib/project-types";
 import { NOT_READ, ORIGIN_MARK, referenceBrief } from "../lib/reference-build/core";
 import { PART_ROLES } from "../lib/reference-build/types";
 import { OriginalFirmware } from "./original-firmware";
+import { generatedCredit, SHAPE3D_UNCONFIRMED } from "../lib/shape3d";
 
 // 그대로 만들기: 원작과 출처. 달그락이 설계한 것이 아니라 원작에서 들여온 것임을 분명히 보여 준다.
 // 순서: 사람이 고를 것(검사가 원작과 다르게 말한 곳) → 달라진 곳 → 라이선스 → 들여온 것 → 확인하지 못한 것.
@@ -14,7 +15,8 @@ export function ReferenceView({ project, onProject, connectorOnly = false }: { p
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notes, setNotes] = useState<Record<string, string>>({});
-  if (!brief) return null;
+  const generated = (project.uploads ?? []).filter((u) => u.origin);
+  if (!brief) return generated.length ? <div className="plan-view ref-view"><div className="artifact-title"><span className="pill">출처</span><h3>원작과 출처</h3></div><GeneratedOrigins project={project} /></div> : null;
   const talk = connectorOnly ? "쓰고 계신 AI 대화창" : "왼쪽 대화창";
   async function decide(decisionId: string, choice: "keep_original" | "fix") {
     setBusy(decisionId); setError("");
@@ -79,6 +81,8 @@ export function ReferenceView({ project, onProject, connectorOnly = false }: { p
       <details><summary>출처 표시 글 (내려받는 문서에 자동으로 들어가요)</summary><pre className="ref-credit">{brief.attribution}</pre></details>
     </section>
 
+    <GeneratedOrigins project={project} />
+
     <section aria-labelledby="ref-in-title">
       <h4 id="ref-in-title">원작에서 들여온 것</h4>
       <p>보드: <b>{brief.board.model ?? NOT_READ}</b> · 공급 전압 {brief.board.supplyVoltage != null ? `${brief.board.supplyVoltage}V` : NOT_READ} <small className="muted">({src(brief.board.source)})</small></p>
@@ -106,6 +110,23 @@ export function ReferenceView({ project, onProject, connectorOnly = false }: { p
       {brief.unverified.length === 0 ? <p className="muted">없어요.</p> : <><p className="muted">비어 있는 것은 통과가 아니에요. 원작에서 직접 확인하거나 {talk}에 알려 주세요.</p><ul>{brief.unverified.map((u, i) => <li key={i}>{u}</li>)}</ul></>}
     </section>
   </div>;
+}
+
+/** 그림에서 만든 외형의 출처: 만든 도구, 라이선스, 원본 그림 이름, 확인하지 못한 라이선스 (lib/shape3d.ts) */
+function GeneratedOrigins({ project }: { project: LocalProject }) {
+  const generated = (project.uploads ?? []).filter((u) => u.origin);
+  if (!generated.length) return null;
+  return <section aria-labelledby="ref-generated-title">
+    <h4 id="ref-generated-title">그림에서 만든 외형</h4>
+    <p className="muted">내 컴퓨터의 연결 앱이 그림 한 장에서 만든 외형이에요. 달그락 서버는 원본 그림을 저장하지 않았어요.</p>
+    {generated.map((u) => <article className="ref-license" key={u.id}>
+      <header><b>{u.name}</b><span className="pill">{u.origin!.tool}</span></header>
+      <p className="muted">원본 그림: {u.origin!.image} · 라이선스: {u.origin!.license}</p>
+    </article>)}
+    <p className="notice">{SHAPE3D_UNCONFIRMED}</p>
+    <p className="muted">원본 그림의 저작권과 그 그림으로 만든 모양을 써도 되는지는 달그락이 판단하지 않아요. 직접 그린 그림이 아니면 그림 주인의 조건을 확인해 주세요.</p>
+    <details><summary>출처 표시 글 (내려받는 문서에 자동으로 들어가요)</summary><pre className="ref-credit">{generated.map((u) => generatedCredit(u.name, u.origin!)).join("\n\n")}</pre></details>
+  </section>;
 }
 
 /** 다른 화면(회로·설계도·완성품)의 제목 옆에 붙이는 '원작 그대로' 표시 */
