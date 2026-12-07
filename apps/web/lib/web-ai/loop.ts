@@ -1,8 +1,9 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { callTool } from "../mcp-tools";
 import type { ToolContext } from "../tool-kit";
-import type { ModelRequest, WebAiModel } from "./model";
-import { addUse, costUsd, noUse, type Price, type TokenUse } from "./pricing";
+import type { Effort, ModelRequest, WebAiModel } from "./model";
+import { addUse, costUsd, noUse, type CostPrice, type TokenUse } from "./pricing";
+import { NO_WEB, mergeSources, sourcesOf, webReserveUsd, webStatus, type Source, type WebTools } from "./web-tools";
 
 // 서버에서 도는 도구 사용 고리. 모델이 도구를 부르면 커넥터와 똑같이 callTool로 실행하고,
 // 결과(거절 포함)를 그대로 돌려줘 모델이 스스로 고치게 한다. 연결 앱(src/agent.mjs runTurn)과 같은 일을
@@ -10,10 +11,25 @@ import { addUse, costUsd, noUse, type Price, type TokenUse } from "./pricing";
 //
 // 한 턴의 상한 세 가지(도구 호출 수, 비용, 시간) 중 하나에 닿으면 모델을 더 부르지 않고
 // "여기까지 했어요, 이어서 할까요?"로 사람에게 넘긴다.
+//
+// 웹 검색·링크 읽기는 Anthropic 서버 도구라 우리 서버가 실행하지 않는다. 응답 안에 호출 블록과 결과 블록이
+// 함께 오고, 우리는 그 블록들을 고치지 않고 대화에 그대로 이어 붙인다.
+// - stop_reason이 pause_turn이면(서버 쪽 고리가 중간에 쉼) 응답을 assistant로 붙이고 사용자 말 없이 다시 부른다.
+// - 달그락 도구 호출과 섞여 오면 달그락 도구의 결과만 돌려준다(서버 도구의 결과는 이미 응답 안에 있다).
+// - 한 턴에 쓸 수 있는 검색·읽기 횟수가 있고, 그 몫이 낼 수 있는 값은 모델을 부르기 전 어림에 넣는다.
 
-export type TurnLimits = { maxToolCalls: number; maxUsd: number; maxMs: number; maxTokensPerCall: number };
-export type StopReason = "tools" | "budget" | "time" | "refusal" | "max_tokens";
-export type TurnResult = { text: string; stopped: StopReason | null; toolCalls: Array<{ name: string; ok: boolean; error?: string }>; use: TokenUse; usd: number; rounds: number; /** 모델 호출이 실패했으면 그 오류. 그 전까지 쓴 비용은 use·usd에 남는다 */ error?: unknown };
+export type TurnLimits = { maxToolCalls: number; maxUsd: number; maxMs: number; maxTokensPerCall: number; /** 서버 도구가 쉬었다 이어 가는(pause_turn) 횟수의 상한. 기본 5 */ maxPauses?: number };
+export type StopReason = "tools" | "budget" | "time" | "refusal" | "max_tokens" | "web";
+export type TurnResult = {
+  text: string; stopped: StopReason | null; toolCalls: Array<{ name: string; ok: boolean; error?: string }>; use: TokenUse; usd: number; rounds: number;
+  /** 이 턴에 한 웹 검색(값을 낸 것)과 읽은 링크 수 */
+  web: { searches: number; fetches: number };
+  /** 답이 인용했거나 직접 읽은 주소 */
+  sources: Source[];
+  /** 모델 호출이 실패했으면 그 오류. 그 전까지 쓴 비용은 use·usd에 남는다 */
+  error?: unknown;
+};
+export const emptyTurn = (error?: unknown): TurnResult => ({ text: "", stopped: null, toolCalls: [], use: noUse(), usd: 0, rounds: 0, web: { searches: 0, fetches: 0 }, sources: [], ...(error === undefined ? {} : { error }) });
 
 const num = (name: string, fallback: number) => { const raw = process.env[name]; const value = raw === undefined || raw.trim() === "" ? fallback : Number(raw); return Number.isFinite(value) && value > 0 ? value : fallback; };
 export function turnLimits(instruction = false): TurnLimits {
@@ -47,18 +63,25 @@ export const STOP_TEXT: Record<StopReason, string> = {
   budget: "이번 답에 쓸 수 있는 비용만큼 썼어요.",
   time: "이번 답에 쓸 수 있는 시간을 다 썼어요.",
   refusal: "이 요청은 이어서 답하기 어려워요. 다르게 말해 주시면 다시 해 볼게요.",
-  max_tokens: "답이 길어져 중간에 멈췄어요."
+  max_tokens: "답이 길어져 중간에 멈췄어요.",
+  web: "이번 답에서 웹을 찾아볼 수 있는 만큼 찾아봤어요."
 };
+
+export const WEB_LIMIT_NOTE = "(달그락 서버 알림: 이번 답에서 쓸 수 있는 웹 검색·링크 읽기 횟수를 다 썼어요. 더 찾지 말고 지금까지 확인한 것만으로 기록하고 답해요. 확인하지 못한 값은 지어내지 말고 확인하지 못했다고 적어요.)";
 
 export async function runToolLoop(input: {
   model: WebAiModel;
-  price: Pick<Price, "input" | "output" | "cacheRead" | "cacheWrite">;
+  price: CostPrice;
   system: Anthropic.TextBlockParam[];
   tools: Anthropic.Tool[];
   history: Anthropic.MessageParam[];
   user: Anthropic.MessageParam["content"];
   context: ToolContext;
   limits: TurnLimits;
+  /** 켜 둔 웹 도구. 없으면 웹을 쓰지 않는다 */
+  web?: WebTools;
+  /** 이 턴의 깊이(없으면 모델 기본 설정) */
+  effort?: Effort;
   onDelta: (text: string) => void;
   onStatus: (text: string) => void;
   signal?: AbortSignal;
@@ -76,10 +99,17 @@ export async function runToolLoop(input: {
   let stopped: StopReason | null = null;
   let lastInput = approxTokens(input.system) + approxTokens(input.tools) + approxTokens(messages);
   let pending = 0;
+  const web = input.web ?? NO_WEB;
+  const maxPauses = input.limits.maxPauses ?? 5;
+  let pauses = 0;
+  let container: string | undefined;
+  let sources: Source[] = [];
+  let limitNoted = false;
+  const webUsed = () => ({ searches: use.webSearches ?? 0, fetches: use.webFetches ?? 0 });
 
   const finish = (reason: StopReason | null): TurnResult => {
     stopped = reason;
-    return { text: full, stopped, toolCalls, use, usd, rounds };
+    return { text: full, stopped, toolCalls, use, usd, rounds, web: webUsed(), sources };
   };
 
   for (;;) {
@@ -90,14 +120,22 @@ export async function runToolLoop(input: {
     const projected = rounds === 0
       ? costUsd(input.price, { input: 0, output: expectedOutput, cacheRead: 0, cacheWrite: lastInput })
       : costUsd(input.price, { input: 0, output: expectedOutput, cacheRead: lastInput, cacheWrite: pending });
-    if (usd + projected > input.limits.maxUsd) return finish("budget");
+    // 웹 몫: 아직 안 쓴 검색·읽기가 다음 호출에서 낼 수 있는 가장 큰 값(검색 요금 + 읽어 올 글의 토큰)을 더한다.
+    const webReserve = web.tools.length ? webReserveUsd(web, input.price, webUsed()) : 0;
+    if (usd + projected + webReserve > input.limits.maxUsd) return finish("budget");
 
     // 마지막 메시지에 캐시 표시를 달아, 같은 턴의 다음 호출이 앞부분을 캐시에서 읽게 한다.
-    const request: ModelRequest = { system: input.system, tools: input.tools, messages: withCacheMark(messages), maxTokens: input.limits.maxTokensPerCall, signal: input.signal };
+    const request: ModelRequest = {
+      system: input.system, tools: input.tools, messages: withCacheMark(messages), maxTokens: input.limits.maxTokensPerCall, signal: input.signal,
+      ...(web.tools.length ? { serverTools: web.tools } : {}), ...(container ? { container } : {}), ...(input.effort ? { effort: input.effort } : {})
+    };
     let streamed = "";
+    let gap = false;
     let reply: Awaited<ReturnType<WebAiModel["call"]>>;
     try {
-      reply = await input.model.call(request, (delta) => { if (!streamed && full) input.onDelta("\n\n"); streamed += delta; input.onDelta(delta); });
+      reply = await input.model.call(request,
+        (delta) => { if ((!streamed && full) || (gap && streamed)) { input.onDelta("\n\n"); if (streamed) streamed += "\n\n"; } gap = false; streamed += delta; input.onDelta(delta); },
+        (event) => { if (event.type === "server_tool") { gap = true; input.onStatus(webStatus(event.name, event.input)); } });
     } catch (error) {
       if (streamed) full += (full ? "\n\n" : "") + streamed;
       return { ...finish(null), error };
@@ -106,12 +144,25 @@ export async function runToolLoop(input: {
     use = addUse(use, reply.usage);
     usd = costUsd(input.price, use);
     lastInput = reply.usage.input + reply.usage.cacheRead + reply.usage.cacheWrite + reply.usage.output;
-    const text = reply.content.filter((block): block is Anthropic.TextBlock => block.type === "text").map((block) => block.text).join("");
+    if (reply.container) container = reply.container;
+    const text = textOf(reply.content);
     if (text) full += (full ? "\n\n" : "") + text;
+    sources = mergeSources(sources, sourcesOf(reply.content));
     if (reply.stopReason === "refusal") return finish("refusal");
+    const used = webUsed();
+    const overWeb = web.tools.length > 0 && (used.searches > web.maxSearches || used.fetches > web.maxFetches);
     const calls = reply.content.filter((block): block is Anthropic.ToolUseBlock => block.type === "tool_use");
-    if (!calls.length || reply.stopReason !== "tool_use") return finish(reply.stopReason === "max_tokens" ? "max_tokens" : null);
+    if (!calls.length) {
+      if (reply.stopReason !== "pause_turn") return finish(reply.stopReason === "max_tokens" ? "max_tokens" : null);
+      // 서버 도구가 중간에 쉬었다: 응답을 고치지 않고 그대로 붙여 다시 부르면 서버가 이어서 한다. 사용자 말은 붙이지 않는다.
+      if (overWeb || ++pauses > maxPauses) return finish("web");
+      messages.push({ role: "assistant", content: reply.content as Anthropic.ContentBlockParam[] });
+      pending = approxTokens(reply.content);
+      continue;
+    }
+    if (reply.stopReason !== "tool_use" && reply.stopReason !== "pause_turn") return finish(reply.stopReason === "max_tokens" ? "max_tokens" : null);
 
+    // 서버 도구 블록(호출·결과)과 생각 블록도 받은 그대로 돌려보낸다. 달그락 도구 호출에만 결과를 붙인다.
     messages.push({ role: "assistant", content: reply.content as Anthropic.ContentBlockParam[] });
     const results: Anthropic.ToolResultBlockParam[] = [];
     for (const call of calls) {
@@ -123,19 +174,41 @@ export async function runToolLoop(input: {
       toolCalls.push({ name: call.name, ok: !result.isError, ...(result.isError ? { error: text.slice(0, 400) } : {}) });
       results.push({ type: "tool_result", tool_use_id: call.id, content: text, ...(result.isError ? { is_error: true } : {}) });
     }
-    messages.push({ role: "user", content: results });
+    // 웹 몫을 다 썼으면 그렇다고 알린다(도구 목록은 턴 안에서 바꾸지 않는다). 그래도 더 쓰면 그 응답까지만 받고 멈춘다.
+    const spentWeb = web.tools.length > 0 && ((web.maxSearches > 0 && used.searches >= web.maxSearches) || (web.maxFetches > 0 && used.fetches >= web.maxFetches));
+    const note: Anthropic.TextBlockParam[] = spentWeb && !limitNoted ? [{ type: "text", text: WEB_LIMIT_NOTE }] : [];
+    if (note.length) limitNoted = true;
+    messages.push({ role: "user", content: [...results, ...note] });
     pending = approxTokens(reply.content) + approxTokens(results);
+    if (overWeb) return finish("web");
     if (toolCalls.length >= input.limits.maxToolCalls) return finish("tools");
   }
 }
 
-/** 마지막 메시지의 마지막 블록에만 캐시 표시를 단 사본 (원본은 그대로 둔다) */
-function withCacheMark(messages: Anthropic.MessageParam[]): Anthropic.MessageParam[] {
-  if (!messages.length) return messages;
-  const last = messages[messages.length - 1];
+/** 글 블록을 잇는다. 인용 때문에 잘게 나뉜 글은 그대로 붙이고, 사이에 도구 호출이 끼었으면 문단을 나눈다 */
+function textOf(content: readonly Anthropic.ContentBlock[]): string {
+  let text = "";
+  let gap = false;
+  for (const block of content) {
+    if (block.type !== "text") { if (block.type !== "thinking" && block.type !== "redacted_thinking") gap = true; continue; }
+    if (!block.text) continue;
+    text += (text && gap ? "\n\n" : "") + block.text;
+    gap = false;
+  }
+  return text;
+}
+
+/**
+ * 마지막 사용자 메시지의 마지막 블록에만 캐시 표시를 단 사본 (원본은 그대로 둔다).
+ * 모델이 낸 블록(assistant)에는 표시를 달지 않는다: 그 블록들은 받은 그대로 돌려보내야 한다.
+ */
+export function withCacheMark(messages: Anthropic.MessageParam[]): Anthropic.MessageParam[] {
+  const at = messages.findLastIndex((message) => message.role === "user");
+  if (at < 0) return messages;
+  const last = messages[at];
   const blocks: Anthropic.ContentBlockParam[] = typeof last.content === "string" ? [{ type: "text", text: last.content }] : [...last.content];
   if (!blocks.length) return messages;
   const tail = blocks[blocks.length - 1] as Anthropic.ContentBlockParam & { cache_control?: Anthropic.CacheControlEphemeral };
   blocks[blocks.length - 1] = { ...tail, cache_control: { type: "ephemeral" } } as Anthropic.ContentBlockParam;
-  return [...messages.slice(0, -1), { ...last, content: blocks }];
+  return [...messages.slice(0, at), { ...last, content: blocks }, ...messages.slice(at + 1)];
 }

@@ -1,3 +1,4 @@
+import { MAX_PHOTOS, MAX_PHOTO_CHARS } from "./photo-rules";
 import { randomUUID } from "node:crypto";
 
 // 달그락 연결 앱(사용자 컴퓨터에서 도는 오픈소스 앱)와 이 서버 사이의 우체통.
@@ -36,8 +37,8 @@ export type HelperJob = {
 };
 
 export type HelperImage = { name: string; dataUrl: string };
-export const MAX_IMAGES = 3;
-export const MAX_IMAGE_CHARS = 2_000_000;
+export const MAX_IMAGES = MAX_PHOTOS;
+export const MAX_IMAGE_CHARS = MAX_PHOTO_CHARS;
 export type HelperModel = { slug: string; name: string };
 type Presence = { lastSeen: number; model: string | null; version: string | null; account: string | null; models: HelperModel[] };
 type State = { presence: Map<string, Presence>; queues: Map<string, HelperJob[]>; jobs: Map<string, HelperJob>; pollers: Map<string, Set<() => void>> };

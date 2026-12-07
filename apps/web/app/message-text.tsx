@@ -39,13 +39,43 @@ export function splitFileNames(text: string, files: FileLink[] | undefined): Seg
   return out;
 }
 
+// 웹 안의 AI가 답 끝에 붙이는 출처처럼, 글 속의 http(s) 주소는 누를 수 있는 링크로 보여 준다.
+// http·https로 시작하는 주소만 건다(다른 종류의 주소는 글자 그대로 둔다). 새 창으로 열고, 원래 화면의 정보를 넘기지 않는다.
+const URL_IN_TEXT = /https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&()*+,;=%]+/g;
+export type LinkPiece = { kind: "text"; text: string } | { kind: "link"; url: string };
+
+export function splitLinks(text: string): LinkPiece[] {
+  const out: LinkPiece[] = [];
+  let last = 0;
+  for (const match of text.matchAll(URL_IN_TEXT)) {
+    const at = match.index ?? 0;
+    // 문장 끝의 마침표·쉼표·닫는 괄호는 주소가 아니다(괄호는 주소 안에 여는 괄호가 없을 때만 뗀다)
+    let url = match[0].replace(/[.,;:!?。、]+$/, "");
+    while (/[)\]]$/.test(url) && !/[(\[]/.test(url)) url = url.slice(0, -1).replace(/[.,;:!?]+$/, "");
+    let ok = false;
+    try { const parsed = new URL(url); ok = (parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.hostname.includes("."); } catch { ok = false; }
+    if (!ok) continue;
+    if (at > last) out.push({ kind: "text", text: text.slice(last, at) });
+    out.push({ kind: "link", url });
+    last = at + url.length;
+  }
+  if (last < text.length) out.push({ kind: "text", text: text.slice(last) });
+  return out.length ? out : [{ kind: "text", text }];
+}
+
+function withLinks(text: string, keyPrefix: string): ReactNode[] {
+  return splitLinks(text).map((piece, index) => piece.kind === "text"
+    ? piece.text
+    : <a key={`${keyPrefix}-l${index}`} className="text-link" href={piece.url} target="_blank" rel="noopener noreferrer nofollow">{piece.url}</a>);
+}
+
 function withFiles(text: string, files: FileLink[] | undefined, keyPrefix: string): ReactNode[] {
-  return splitFileNames(text, files).map((segment, index) => segment.kind === "text"
-    ? segment.text
-    : <a key={`${keyPrefix}-f${index}`} className="file-chip" href={segment.url} download={segment.name} title={`${segment.name} 내려받기`}>
+  return splitFileNames(text, files).flatMap((segment, index): ReactNode[] => segment.kind === "text"
+    ? withLinks(segment.text, `${keyPrefix}-s${index}`)
+    : [<a key={`${keyPrefix}-f${index}`} className="file-chip" href={segment.url} download={segment.name} title={`${segment.name} 내려받기`}>
         <svg aria-hidden="true" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"><path d="M4 1.8h5l3 3v9.4H4z" /><path d="M9 1.8v3h3" /></svg>
         <span>{segment.name}</span>
-      </a>);
+      </a>]);
 }
 
 // **굵게**와 파일 이름만 살리고 나머지는 글자 그대로 둔다. HTML을 만들지 않으므로 끼워넣기 위험이 없다.

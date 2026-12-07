@@ -12,6 +12,7 @@ import BenchLabels from "./bench-labels";
 import { SECTION_W } from "./bench-section";
 import { stepLabels } from "../../lib/bench/labels";
 import { sectionFor } from "../../lib/bench/section";
+import { MAX_PHOTOS, photoProblemText, planPhotos, type RejectedPhoto } from "../../lib/photo-rules";
 import { tintCss } from "../../lib/find/classify";
 
 /** **굵게**와 사전 말(ⓘ)을 함께 그린다. seen = 이 단계에서 이미 ⓘ를 단 말 */
@@ -68,6 +69,7 @@ function fmt(sec: number) { return `${Math.floor(sec / 60)}:${String(Math.floor(
 export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "/", onClose, onFinish, onAsk, onReport, connectorOnly = false, reported = [] }: Props) {
   const [askText, setAskText] = useState("");
   const [photos, setPhotos] = useState<BenchPhoto[]>([]);
+  const [photoNote, setPhotoNote] = useState("");
   const [asking, setAsking] = useState(false);
   const [copied, setCopied] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -456,16 +458,23 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
     catch (e) { setChat((c) => [...c, { who: "hw", text: e instanceof Error ? e.message : "지금은 답하지 못했어요. 잠시 뒤 다시 보내 주세요." }]); motion("tilt"); }
     finally { setAsking(false); }
   }
+  // 붙이지 못한 사진(형식, 5MB 초과, 3장 초과)은 말없이 건너뛰지 않고 이유를 알린다.
   async function addPhotos(files: FileList | null) {
     if (!files) return;
+    const list = Array.from(files);
+    const plan = planPhotos(list, { room: Math.max(0, MAX_PHOTOS - photos.length), types: ["image/png", "image/jpeg", "image/webp"], maxBytes: 5 * 1024 * 1024 });
+    const rejected: RejectedPhoto[] = [...plan.rejected];
     const added: BenchPhoto[] = [];
-    for (const f of Array.from(files).slice(0, 3 - photos.length)) {
-      if (!["image/png", "image/jpeg", "image/webp"].includes(f.type) || f.size > 5 * 1024 * 1024) continue;
-      const bmp = await createImageBitmap(f); const c = document.createElement("canvas"); const sc = Math.min(1, 1200 / Math.max(bmp.width, bmp.height));
-      c.width = bmp.width * sc; c.height = bmp.height * sc; c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
-      added.push({ name: f.name, dataUrl: c.toDataURL("image/jpeg", 0.82) });
+    for (const index of plan.take) {
+      const f = list[index];
+      try {
+        const bmp = await createImageBitmap(f); const c = document.createElement("canvas"); const sc = Math.min(1, 1200 / Math.max(bmp.width, bmp.height));
+        c.width = bmp.width * sc; c.height = bmp.height * sc; c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
+        added.push({ name: f.name, dataUrl: c.toDataURL("image/jpeg", 0.82) });
+      } catch { rejected.push({ name: f.name.slice(0, 120) || "사진", problem: "unreadable" }); }
     }
-    setPhotos((p) => [...p, ...added].slice(0, 3));
+    setPhotoNote(photoProblemText(rejected));
+    setPhotos((p) => [...p, ...added].slice(0, MAX_PHOTOS));
     if (fileRef.current) fileRef.current.value = "";
   }
   function copyAsk(q: string) {
@@ -641,6 +650,7 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
             <p className="note">대화는 연결한 AI에서 해요. 위 문구를 누르면 지금 단계가 담긴 질문이 복사돼요. 내 Claude에 붙여 넣고 사진도 같이 보내 주세요.{copied ? " ✓ 복사했어요" : ""}</p>
           </> : mode === "project" && onAsk ? <>
             <div className="quick">{kit.faq.map((f) => <button key={f.q} type="button" disabled={asking} onClick={() => askReal(f.q)}>{f.q}</button>)}</div>
+            {photoNote && <p className="note" role="alert" style={{ whiteSpace: "pre-line" }}>{photoNote}</p>}
             {photos.length > 0 && <div className="photos">{photos.map((p, i) => <img key={i} src={p.dataUrl} alt={p.name} />)}<button type="button" onClick={() => setPhotos([])}>지우기</button></div>}
             <form className="ask" onSubmit={(e) => { e.preventDefault(); void askReal(askText); }}>
               <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onChange={(e) => void addPhotos(e.target.files)} />

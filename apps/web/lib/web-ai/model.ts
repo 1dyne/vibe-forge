@@ -1,52 +1,105 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { TokenUse } from "./pricing";
+import type { ServerToolDef } from "./web-tools";
 
 // 모델 자리. 실제로는 Anthropic Messages API를 흘려 받고(stream), 테스트와 APP_MODE=mock에서는
 // 정해진 응답(도구 호출 포함)을 내는 가짜를 세운다. 고리(loop.ts)는 이 모양만 안다.
 
-export type ModelRequest = { system: Anthropic.TextBlockParam[]; tools: Anthropic.Tool[]; messages: Anthropic.MessageParam[]; maxTokens: number; signal?: AbortSignal };
-export type ModelReply = { content: Anthropic.ContentBlock[]; stopReason: string | null; usage: TokenUse };
-export type WebAiModel = { id: string; call(request: ModelRequest, onText: (delta: string) => void): Promise<ModelReply> };
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+export type ModelRequest = {
+  system: Anthropic.TextBlockParam[]; tools: Anthropic.Tool[]; messages: Anthropic.MessageParam[]; maxTokens: number; signal?: AbortSignal;
+  /** Anthropic 서버 도구(웹 검색, 링크 읽기). 달그락 도구 앞에 붙여 보낸다 */
+  serverTools?: ServerToolDef[];
+  /** 앞선 응답이 준 컨테이너 ID. 서버 도구가 멈췄다 이어 갈 때 같은 컨테이너에서 잇게 한다 */
+  container?: string;
+  /** 이 턴의 깊이. 없으면 모델을 만들 때 읽은 WEB_AI_EFFORT */
+  effort?: Effort;
+};
+export type ModelReply = { content: Anthropic.ContentBlock[]; stopReason: string | null; usage: TokenUse; container?: string | null };
+/** 응답이 끝나기 전에 알 수 있는 일: 서버 도구를 부르기로 한 순간(입력이 다 온 때). 진행 표시에 쓴다 */
+export type ModelEvent = { type: "server_tool"; name: string; input: unknown };
+export type WebAiModel = { id: string; call(request: ModelRequest, onText: (delta: string) => void, onEvent?: (event: ModelEvent) => void): Promise<ModelReply> };
 
-export const useOf = (usage: Partial<Anthropic.Usage> | undefined): TokenUse => ({
-  input: usage?.input_tokens ?? 0,
-  output: usage?.output_tokens ?? 0,
-  cacheRead: usage?.cache_read_input_tokens ?? 0,
-  cacheWrite: usage?.cache_creation_input_tokens ?? 0
-});
+type RawUsage = Partial<Anthropic.Usage> & { server_tool_use?: { web_search_requests?: number | null; web_fetch_requests?: number | null } | null };
+export const useOf = (usage: RawUsage | undefined): TokenUse => {
+  const searches = usage?.server_tool_use?.web_search_requests ?? 0;
+  const fetches = usage?.server_tool_use?.web_fetch_requests ?? 0;
+  return {
+    input: usage?.input_tokens ?? 0,
+    output: usage?.output_tokens ?? 0,
+    cacheRead: usage?.cache_read_input_tokens ?? 0,
+    cacheWrite: usage?.cache_creation_input_tokens ?? 0,
+    ...(searches ? { webSearches: searches } : {}),
+    ...(fetches ? { webFetches: fetches } : {})
+  };
+};
+
+const EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
+export const effortOf = (raw: string | undefined | null): Effort | undefined => { const value = raw?.trim().toLowerCase(); return value && EFFORTS.has(value) ? value as Effort : undefined; };
 
 /**
  * Anthropic Messages API. 모델 이름은 환경 변수로만 받는다.
  * thinking은 보내지 않는다(최신 모델은 기본이 적응형이고, 예전 모델은 끈 상태가 기본).
- * 깊이는 WEB_AI_EFFORT(low·medium·high, 비우면 모델 기본)로만 고른다.
+ * 깊이는 요청이 정하면 그것을, 아니면 WEB_AI_EFFORT(비우면 모델 기본)를 쓴다.
+ *
+ * 서버 도구(web_search_20260318 등)와 그 결과 블록은 지금 쓰는 SDK(0.69)의 타입에 없어 몸통을 그대로 넘긴다.
+ * SDK는 모르는 블록도 받은 그대로 모아 주고, 우리는 그것을 고치지 않고 다음 요청에 돌려보낸다.
  */
 export function anthropicModel(modelId: string, apiKey = process.env.ANTHROPIC_API_KEY): WebAiModel {
   if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not configured");
   if (!modelId) throw new Error("web AI model ID is not configured");
   const client = new Anthropic({ apiKey, maxRetries: 2 });
-  const effort = process.env.WEB_AI_EFFORT?.trim();
+  const fallbackEffort = process.env.WEB_AI_EFFORT?.trim();
   return {
     id: modelId,
-    async call(request, onText) {
+    async call(request, onText, onEvent) {
+      const effort = request.effort ?? fallbackEffort;
       const body = {
         model: modelId,
         max_tokens: request.maxTokens,
         system: request.system,
-        tools: request.tools,
+        tools: [...(request.serverTools ?? []), ...request.tools],
         messages: request.messages,
+        ...(request.container ? { container: request.container } : {}),
         ...(effort ? { output_config: { effort } } : {})
-      } as Anthropic.MessageStreamParams;
+      } as unknown as Anthropic.MessageStreamParams;
       const stream = client.messages.stream(body, { signal: request.signal });
       stream.on("text", (delta) => onText(delta));
+      // 블록 하나가 다 오면(content_block_stop) 알린다. 서버 도구 호출은 이때 입력(검색어·주소)이 다 차 있고, 실행은 그 뒤에 돈다.
+      stream.on("contentBlock", (block) => { if (block.type === "server_tool_use") onEvent?.({ type: "server_tool", name: block.name, input: block.input }); });
       const message = await stream.finalMessage();
-      return { content: message.content, stopReason: message.stop_reason, usage: useOf(message.usage) };
+      const container = (message as unknown as { container?: { id?: string } | null }).container?.id ?? null;
+      return { content: message.content, stopReason: message.stop_reason, usage: useOf(message.usage as RawUsage), container };
     }
   };
 }
 
-/** 정해진 차례대로 답하는 가짜 모델. 차례마다 글과 도구 호출을 줄 수 있다 */
-export type ScriptReply = { text?: string; tools?: Array<{ name: string; input: unknown }>; usage?: Partial<TokenUse>; stopReason?: string; fail?: string };
+/**
+ * 정해진 차례대로 답하는 가짜 모델. 차례마다 글과 도구 호출을 줄 수 있다.
+ * content를 주면 그 블록들을 그대로 낸다(서버 도구 호출·결과, 인용 달린 글, 생각 블록을 흉내 낼 때).
+ */
+export type ScriptReply = { text?: string; tools?: Array<{ name: string; input: unknown }>; content?: unknown[]; usage?: Partial<TokenUse>; stopReason?: string; fail?: string; container?: string; /** 서버 도구를 부른 뒤 잠깐 기다린다(화면에서 진행 표시를 볼 수 있게) */ waitMs?: number };
 export type ScriptStep = ScriptReply | ((request: ModelRequest) => ScriptReply);
+
+let fakeSeq = 0;
+/** 가짜 웹 검색 한 번: 호출 블록과 결과 블록. error를 주면 실패한 검색(결과가 목록이 아니라 오류 객체) */
+export function fakeWebSearch(query: string, results: Array<{ url: string; title: string }>, error?: string): unknown[] {
+  const id = `srvtoolu_fake_${++fakeSeq}`;
+  return [
+    { type: "server_tool_use", id, name: "web_search", input: { query } },
+    { type: "web_search_tool_result", tool_use_id: id, content: error ? { type: "web_search_tool_result_error", error_code: error } : results.map((r) => ({ type: "web_search_result", url: r.url, title: r.title, encrypted_content: "ZmFrZQ==", page_age: null })) }
+  ];
+}
+/** 가짜 링크 읽기 한 번 */
+export function fakeWebFetch(url: string, title: string, text: string, error?: string): unknown[] {
+  const id = `srvtoolu_fake_${++fakeSeq}`;
+  return [
+    { type: "server_tool_use", id, name: "web_fetch", input: { url } },
+    { type: "web_fetch_tool_result", tool_use_id: id, content: error ? { type: "web_fetch_tool_result_error", error_code: error } : { type: "web_fetch_result", url, retrieved_at: "2026-12-07T00:00:00Z", content: { type: "document", title, source: { type: "text", media_type: "text/plain", data: text }, citations: { enabled: true } } } }
+  ];
+}
+/** 인용이 달린 글 블록 */
+export const fakeCitedText = (text: string, url: string, title: string): unknown => ({ type: "text", text, citations: [{ type: "web_search_result_location", url, title, cited_text: text.slice(0, 40), encrypted_index: "ZmFrZQ==" }] });
 
 export function scriptedModel(steps: ScriptStep[], id = "scripted"): WebAiModel & { calls: ModelRequest[] } {
   const calls: ModelRequest[] = [];
@@ -55,19 +108,26 @@ export function scriptedModel(steps: ScriptStep[], id = "scripted"): WebAiModel 
   return {
     id,
     calls,
-    async call(request, onText) {
+    async call(request, onText, onEvent) {
       calls.push({ ...request, messages: structuredClone(request.messages) });
       const raw = steps[Math.min(index++, steps.length - 1)];
       const step = typeof raw === "function" ? raw(request) : raw;
       if (step.fail) throw new Error(step.fail);
       const content: Anthropic.ContentBlock[] = [];
+      const say = (text: string) => { for (const piece of text.match(/[\s\S]{1,40}/g) ?? []) onText(piece); };
+      for (const item of step.content ?? []) {
+        const block = structuredClone(item) as { type?: string; text?: string; name?: string; input?: unknown };
+        if (block.type === "text" && block.text) say(block.text);
+        if (block.type === "server_tool_use") { onEvent?.({ type: "server_tool", name: block.name ?? "", input: block.input }); if (step.waitMs) await new Promise((resolve) => setTimeout(resolve, step.waitMs)); }
+        content.push(block as Anthropic.ContentBlock);
+      }
       if (step.text) {
-        for (const piece of step.text.match(/[\s\S]{1,40}/g) ?? []) onText(piece);
+        say(step.text);
         content.push({ type: "text", text: step.text, citations: null } as Anthropic.TextBlock);
       }
       for (const tool of step.tools ?? []) content.push({ type: "tool_use", id: `toolu_fake_${++toolSeq}`, name: tool.name, input: tool.input } as Anthropic.ToolUseBlock);
       const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, ...step.usage };
-      return { content, stopReason: step.stopReason ?? (step.tools?.length ? "tool_use" : "end_turn"), usage };
+      return { content, stopReason: step.stopReason ?? (step.tools?.length ? "tool_use" : "end_turn"), usage, container: step.container ?? null };
     }
   };
 }

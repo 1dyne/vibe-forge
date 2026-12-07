@@ -1,11 +1,12 @@
 import samSeed from "../bench/sam-seed.json";
-import { scriptedModel, type ScriptStep, type WebAiModel } from "./model";
+import { fakeCitedText, fakeWebFetch, scriptedModel, type ScriptStep, type WebAiModel } from "./model";
 import type { TurnSituation } from "./prompt";
 
 // APP_MODE=mock(로컬·미리보기)에서 웹 안의 AI 자리에 서는 가짜 모델. 유료 호출을 하지 않고 화면 흐름만 돌린다.
 // - 보통 말: get_project를 한 번 부르고, 연습 모드라는 답을 한다.
 // - 조립 설명서 버튼: 사만다 시드(재고 저울)의 도구 호출을 이 프로젝트에 그대로 넣고(형태 → 설계도 → 회로 → 하우징 → 조립 가이드),
 //   단계마다 report_progress로 알린다. 내 아이디어와 상관없는 예시라는 것을 답에 밝힌다.
+// - 말에 링크가 있으면: 링크를 읽는 진행 표시와 답 끝의 출처가 화면에 어떻게 보이는지만 흉내 낸다(실제로 읽지는 않는다).
 
 type SeedCall = { tool: string; args: Record<string, unknown> };
 const INSTRUCTION_TOOLS = ["set_project_scope", "set_maker_profile", "set_product_form", "set_build_plan", "submit_circuit", "set_housing_plan", "set_assembly_guide"];
@@ -17,8 +18,18 @@ const progress = (projectId: string, doing: number) => ({
   input: { projectId, title: "조립 설명서를 만들고 있어요", plan: STEPS.map((label, i) => ({ label, status: i < doing ? "done" : i === doing ? "doing" : "todo" })), thinking: "[연습 모드] 예시 설계(재고 저울)를 차례로 넣고 있어요." }
 });
 
-export function mockModelFor(situation: TurnSituation): WebAiModel {
+export function mockModelFor(situation: TurnSituation, text = ""): WebAiModel {
   const id = situation.projectId;
+  const link = text.match(/https?:\/\/[^\s<>"'`)\]]+/)?.[0];
+  if (link && !situation.instruction) {
+    return scriptedModel([{
+      waitMs: 1200,
+      content: [
+        ...fakeWebFetch(link, "연습용 문서", "연습 모드에서는 실제로 읽지 않아요."),
+        fakeCitedText("[연습 모드] 링크를 읽는 흐름만 보여 드려요. 지금은 실제 AI 없이 화면만 확인하는 모드라, 링크의 내용은 읽지 않았어요.", link, "보내 주신 링크")
+      ]
+    }], "mock");
+  }
   if (situation.instruction && id) {
     const seed = (samSeed as { calls: SeedCall[] }).calls;
     const calls = INSTRUCTION_TOOLS.map((tool) => seed.find((call) => call.tool === tool)!).map((call) => ({ name: call.tool, input: JSON.parse(JSON.stringify(call.args).replaceAll("$PROJECT", id)) }));

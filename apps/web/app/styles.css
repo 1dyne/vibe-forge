@@ -232,6 +232,7 @@ tr.is-new{animation-name:new-flash-row}
 .folder-rename-button .ink-icon,.folder-delete .ink-icon,.space-items button .ink-icon{margin:0}
 /* 줄글로 쌓인 대화를 문단과 목록으로 나눠 보여준다. 눈이 쉴 자리를 만든다. */
 .message-text>p{margin:0 0 10px}
+.message-text a.text-link{color:#2f6f57;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere;word-break:break-all}
 .message-text>p:last-child,.message-text>ul:last-child,.message-text>ol:last-child{margin-bottom:0}
 .message-text>ul,.message-text>ol{margin:0 0 10px;padding-left:19px}
 .message-text>ul li,.message-text>ol li{padding:2px 0}

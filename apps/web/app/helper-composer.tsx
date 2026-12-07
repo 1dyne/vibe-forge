@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import type { LocalProject } from "../lib/project-types";
+import { MAX_PHOTOS, MAX_PHOTO_CHARS, photoProblemText, planPhotos, type RejectedPhoto } from "../lib/photo-rules";
 import TerminalHelp from "./terminal-help";
 
 // 달그락 연결 앱(내 컴퓨터에서 도는 앱)가 켜져 있으면 여기서 바로 대화한다.
@@ -24,7 +25,6 @@ export const HELPER_REPO_URL = "https://github.com/1dyne/dalgrak-helper";
 export const HELPER_COMMAND = "npx github:1dyne/dalgrak-helper";
 const MODEL_KEY = "forge-helper-model";
 type Photo = { name: string; dataUrl: string };
-const MAX_PHOTOS = 3;
 const CLAUDE_INSTALL = "npm install -g @anthropic-ai/claude-code";
 const CLAUDE_LOGIN = "claude";
 /** 보내지 못한 말. 다시 보내기를 누르면 그대로 다시 보낸다 */
@@ -107,14 +107,22 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   const chosen = models.find((m) => m.slug === model)?.slug ?? status?.model ?? null;
   const pickModel = (slug: string) => { setModel(slug); try { localStorage.setItem(MODEL_KEY, slug); } catch { /* 이번 화면에서만 기억 */ } };
 
+  // 붙이지 못한 사진은 말없이 빼지 않는다: 어느 파일이 왜 안 되는지 알리고, 되는 사진은 그대로 붙인다.
   async function addPhotos(files: FileList | File[] | null) {
-    const list = [...(files ?? [])].filter((f) => f.type.startsWith("image/"));
+    const list = [...(files ?? [])];
     if (!list.length) return;
-    try {
-      const made = await Promise.all(list.slice(0, MAX_PHOTOS).map(shrink));
-      setPhotos((before) => [...before, ...made].slice(0, MAX_PHOTOS));
-      if (photos.length + list.length > MAX_PHOTOS) setError({ message: `사진은 한 번에 ${MAX_PHOTOS}장까지 보낼 수 있어요.`, usage: false });
-    } catch (caught) { setError({ message: caught instanceof Error ? caught.message : "사진을 읽지 못했어요.", usage: false }); }
+    const plan = planPhotos(list, { room: Math.max(0, MAX_PHOTOS - photos.length) });
+    const rejected: RejectedPhoto[] = [...plan.rejected];
+    const made: Photo[] = [];
+    for (const index of plan.take) {
+      const name = list[index].name.slice(0, 120) || "사진";
+      try {
+        const photo = await shrink(list[index]);
+        if (photo.dataUrl.length > MAX_PHOTO_CHARS) rejected.push({ name, problem: "size" }); else made.push(photo);
+      } catch { rejected.push({ name, problem: "unreadable" }); }
+    }
+    if (made.length) setPhotos((before) => [...before, ...made].slice(0, MAX_PHOTOS));
+    if (rejected.length) setError({ message: photoProblemText(rejected).replaceAll("\n", " "), usage: false });
   }
 
   async function follow(jobId: string, turnId: string, user: string): Promise<string> {
@@ -207,7 +215,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     {error && <p role="alert" className="helper-live-error">{error.message} {error.usage && <a href={USAGE_URL} target="_blank" rel="noreferrer noopener">사용량 관리</a>} <button type="button" onClick={() => setError(null)}>닫기</button></p>}
     <form className="composer helper-composer" onSubmit={submit} onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void addPhotos(e.dataTransfer.files); } }}>
       {photos.length > 0 && <div className="photo-strip">{photos.map((photo, index) => <span key={index} className="photo-chip"><img src={photo.dataUrl} alt={photo.name} /><button type="button" aria-label={`${photo.name} 빼기`} onClick={() => setPhotos((before) => before.filter((_, i) => i !== index))}>×</button></span>)}</div>}
-      <textarea ref={box} rows={1} value={text} aria-label={project ? "채팅 메시지" : "아이디어 입력"} placeholder={busy ? `${speaker}이 답하는 중이에요…` : suggestion ?? placeholder} title={suggestion && !text ? "한 번 누르면 이 문장이 입력돼요" : undefined} onClick={() => { if (!text && suggestion && !busy) setText(suggestion); }} onChange={(e) => setText(e.target.value)} onPaste={(e) => { const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/")); if (files.length) { e.preventDefault(); void addPhotos(files); } }} onKeyDown={(e) => { if (e.key === "Tab" && !e.shiftKey && !text && suggestion) { e.preventDefault(); setText(suggestion); return; } if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!busy) void submit(e); } }} disabled={busy} />
+      <textarea ref={box} rows={1} value={text} aria-label={project ? "채팅 메시지" : "아이디어 입력"} placeholder={busy ? `${speaker}이 답하는 중이에요…` : suggestion ?? placeholder} title={suggestion && !text ? "한 번 누르면 이 문장이 입력돼요" : undefined} onClick={() => { if (!text && suggestion && !busy) setText(suggestion); }} onChange={(e) => setText(e.target.value)} onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); void addPhotos(files); } }} onKeyDown={(e) => { if (e.key === "Tab" && !e.shiftKey && !text && suggestion) { e.preventDefault(); setText(suggestion); return; } if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!busy) void submit(e); } }} disabled={busy} />
       <div className="composer-tools">
         <input ref={picker} type="file" accept="image/*" multiple hidden onChange={(e) => { void addPhotos(e.target.files); e.target.value = ""; }} />
         <button type="button" className="attach" aria-label="사진 붙이기" title="사진 붙이기 (최대 3장) — 만든 것, 부품, 손그림을 보여주세요" disabled={busy || photos.length >= MAX_PHOTOS} onClick={() => picker.current?.click()}>＋</button>
