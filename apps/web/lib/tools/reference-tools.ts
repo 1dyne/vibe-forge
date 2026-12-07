@@ -16,7 +16,7 @@ import type { LocalProject } from "../project-types";
 // '그대로 만들기'의 도구: 공개된 원작(GitHub·Hugging Face 등)을 읽어 들여오고(import_reference_build),
 // 설계 자리에 넣어 같은 검사를 돌리고(apply_reference_build), 검사가 원작과 다르게 말한 곳에서 사람이 고른 것을 적고
 // (record_reference_decision), 사람이 올린 외형 파일의 요약을 읽고 부위에 잇는다(list_shape_uploads · link_shape_upload).
-// 달그락 서버는 원작 저장소를 열지 않는다. 읽는 것은 AI이고, 외형 파일을 올리는 것은 사람이다(docs/그대로-만들기.md).
+// 달그락 서버는 원작 저장소를 열지 않는다. 읽는 것은 AI이고, 외형 파일을 올리는 것은 사람이다(docs/REFERENCE-BUILD.md).
 
 export const GUIDE_SECTION = `## 공개된 원작을 그대로 만들기 (import_reference_build · apply_reference_build · record_reference_decision · list_shape_uploads · link_shape_upload)
 사용자가 GitHub나 Hugging Face 같은 곳에 공개된 도면·코드·외형 파일을 "그대로 만들고 싶다"고 하면, 달그락의 일은 "설계"가 아니라 "들여와 검증하고 안내"다. 처음부터 다시 설계하지 않는다.

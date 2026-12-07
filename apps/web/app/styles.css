@@ -527,7 +527,7 @@ tr.is-new{animation-name:new-flash-row}
 .ref-license{border-top:1px dashed var(--line);padding-top:8px;margin-top:8px;min-width:0}.ref-license:first-of-type{border-top:0;padding-top:0}
 .ref-quote{margin:6px 0;padding:8px 10px;border-left:3px solid var(--mint);background:#fff;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
 .ref-quote-label{font-size:11px;color:var(--muted);margin:6px 0 0}
-.ref-uses{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.ref-uses{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-top:8px}
 .ref-uses>div{border:1px solid var(--line);border-radius:8px;padding:8px;background:#fff;min-width:0;font-size:12px}.ref-uses strong{display:block;margin-bottom:4px}
 .ref-credit{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:6px 0;font-family:inherit}
 .ref-parts,.ref-fw{min-width:0}.ref-remove{font-size:11px;padding:3px 7px}
