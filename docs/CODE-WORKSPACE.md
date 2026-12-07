@@ -3,7 +3,7 @@
 달그락 웹 안에서 코드를 쓰고, 고치고, 컴파일하고, 웹 화면을 미리 보는 기능의 설계와 한계를 적은 문서입니다.
 확인한 것과 확인하지 못한 것을 나눠 적었습니다. 맨 아래 "확인하지 못한 것"을 먼저 읽어도 됩니다.
 
-코드 위치: `apps/web/lib/code-space/*`, `apps/web/lib/tools/code-tools.ts`, `apps/web/app/api/code/*`, `apps/web/app/code-view.tsx`
+코드 위치: `apps/web/lib/code-space/*`, `apps/web/lib/tools/code-tools.ts`, `apps/web/app/api/code/*`, `apps/web/app/code-view.tsx`, `services/compile-worker/*`(컴파일 워커)
 
 ## 1. 저장
 
@@ -96,45 +96,164 @@
 
 ## 5. 펌웨어 컴파일 (서버)
 
-사용자의 코드를 arduino-cli와 그 안의 gcc에 넘기는 일입니다. 컴파일러는 사용자가 쓴 글을 읽어 파일을 여는 프로그램이라(`#include`, `#embed`), 가두지 않으면 서버의 파일을 끌어다 쓸 수 있습니다. 그래서 아래처럼 가둡니다.
+사용자의 코드를 arduino-cli와 그 안의 gcc에 넘기는 일입니다. 컴파일러는 사용자가 쓴 글을 읽어 파일을 여는 프로그램이라(`#include`, `#embed`), 가두지 않으면 서버의 파일을 끌어다 쓸 수 있습니다.
+
+### 어디서 컴파일하나
+
+웹 서버의 `CODE_COMPILE`로 고릅니다.
+
+| 값 | 컴파일하는 곳 | 쓰는 때 |
+|---|---|---|
+| `remote` | **컴파일 워커**(`services/compile-worker`). 달그락의 비밀값이 하나도 없는 별도 서비스 | 운영. 여러 사람이 함께 쓰는 서버 |
+| `auto` (기본) | 웹 서버와 같은 컨테이너. 툴체인과 가둘 방법이 있을 때만 켜짐 | 개발, 혼자 쓰는 서버 |
+| `off` | 서버에서 컴파일하지 않음 | |
+
+운영에서 `remote`를 쓰는 까닭: 웹 서버 컨테이너에는 API 열쇠, 세션 비밀, DB 주소가 있습니다. Railway에서 가장 센 가두기(`namespace`)가 되는지 확인하지 못했고, 안 되면 네트워크를 막을 수 없습니다. 컴파일만 하는 서비스를 따로 두면, 컴파일하는 코드가 가두기를 뚫어도 가져갈 비밀값이 없습니다.
+
+`remote`일 때 웹 서버가 하는 일과 하지 않는 일:
+
+- 자기 컨테이너에서 컴파일러를 **실행하지 않습니다.** 툴체인이 있는지 시험하는 명령(`arduino-cli version`, `unshare`, `setpriv`)도 돌리지 않습니다(`compiler.ts`의 `probeCompiler`, `compileRunner`).
+- 프로젝트 소유 확인, 계정마다 동시에 하나·한 시간 12번·하루 60번, 장치 고르기(`unitId`), 핀 어긋남 막음은 웹 서버가 그대로 합니다. 막힌 요청은 워커에 가지 않습니다.
+- 워커에는 보드 이름(FQBN), 스케치 이름, 그 스케치의 소스 파일만 보냅니다. 누구의 것인지, 어느 프로젝트인지는 보내지 않습니다.
+- 워커가 줄이 가득 차서 받지 않으면(503) "지금은 컴파일 서버가 바빠요", 닿지 않거나 답이 이상하면 "지금은 컴파일 서버가 꺼져 있어요"를 화면과 AI에게 돌려주고, 연결 앱과 Arduino IDE 길을 함께 알려 줍니다. 이런 때는 컴파일 횟수에 넣지 않습니다.
+- 워커가 꺼져 있어도 그 사람의 연결 앱이 켜져 있으면 예전처럼 연결 앱이 컴파일합니다.
+- 코드 화면 '컴파일·올리기'의 "운영자용: 컴파일 자리의 사정"에 워커의 상태가 보입니다: 닿는지, 가두는 수준, 컴파일 중 네트워크를 막는지, 지금 도는 수와 줄 선 수, 워커가 알려 준 사정(`/health`). 토큰은 보이지 않습니다. 15초 동안 기억합니다.
+
+### 컴파일 워커 (`services/compile-worker`)
+
+Node 내장 모듈만 쓰는 작은 HTTP 서버입니다(설치할 의존성 없음, `.ts`를 Node가 그대로 실행).
+
+| 주소 | 하는 일 |
+|---|---|
+| `GET /health` | 토큰 없이: `{ ok: true }`만(배포 도구의 상태 확인용). 토큰과 함께: 가두는 수준(`isolation`), 네트워크(`network`: `blocked`/`open`), 설치된 코어와 라이브러리, 미리 만든 코어 수, 지금 도는 수(`active`)와 줄 선 수(`queued`), 상한 |
+| `POST /compile` | `{ fqbn, sketchName, files: [{ name, content }] }` → `{ ok, log, errors: [{ file, line, column, message }], files: [{ name, base64 }], timedOut, isolation, network, ms, waitedMs }` |
+
+- 호출용 토큰(`Authorization: Bearer …`)이 맞아야 합니다. 걸린 시간으로 짐작하지 못하게 비교하고(SHA-256 뒤 `timingSafeEqual`), 틀리면 401입니다. 토큰이 32자보다 짧으면 워커가 뜨지 않습니다.
+- 워커 컨테이너에 있는 값은 이 토큰 하나뿐입니다. 볼륨도 없습니다.
+- 한 번에 정해진 수만 컴파일하고 나머지는 줄을 세웁니다. 줄이 가득 찼거나 줄에서 너무 오래 기다리면 503과 `Retry-After`를 돌려줍니다. 요청한 쪽이 끊으면 줄에서 뺍니다.
+- 일마다 새 임시 폴더를 만들고, 성공·오류·시간 초과 어느 쪽이든 끝나면 지웁니다. 다른 사람의 코드가 남지 않습니다.
+- 사용자 사이에 나누는 캐시는 이미지에 미리 만들어 둔 코어(`core.a`)뿐이고 읽기 전용입니다(아래). 스케치를 컴파일한 중간 파일은 그 일의 폴더에만 생기고 함께 지워집니다.
+- 받는 묶음의 상한: 글 전체 1500KB, 소스 합계 600KB, 파일 200개. 파일 이름은 영문·숫자·`_.-`만, `..`와 절대 경로는 받지 않습니다. 설치되지 않은 코어의 보드는 422로 돌려줍니다.
+- 남기는 기록은 보드 이름, 걸린 시간, 결과뿐입니다. 코드 내용과 누구의 것인지는 적지 않습니다(애초에 받지 않습니다).
+
+가둬서 돌리는 로직은 웹 서버가 직접 컴파일할 때와 같은 파일을 씁니다: `services/compile-worker/src/sandbox.ts`. 웹의 `apps/web/lib/code-space/compiler.ts`는 그것을 불러 쓰고, "어디에 맡길지"만 정합니다.
 
 ### 가두는 수준
 
-서버가 처음 컴파일을 쓸 때 무엇이 되는지 직접 시험해서 고릅니다(`compiler.ts`의 `probeCompiler`).
+처음 컴파일을 쓸 때 무엇이 되는지 직접 시험해서 고릅니다(`sandbox.ts`의 `probeSandbox`). 워커는 고른 수준을 `/health`에 알립니다.
 
 | 수준 | 조건 | 막는 것 | 못 막는 것 |
 |---|---|---|---|
 | `namespace` | 컨테이너가 사용자 이름공간(`unshare --user`)을 허용 | 네트워크(빈 net 이름공간), 다른 프로세스 보기(pid), 서버 파일(새 뿌리에 `/usr`·툴체인(읽기 전용)·그 일의 폴더만 있음), 서버 환경 변수, 권한(모두 버림) | 같은 커널을 쓰므로 커널 취약점. 메모리·CPU는 `prlimit` 상한까지 씀 |
-| `uid` | 이름공간이 안 되고 서버가 root로 돎 | 서버 환경 변수, root만 읽는 파일(데이터 폴더는 600), 권한 얻기 | **네트워크를 막지 못함.** 누구나 읽을 수 있는 파일(앱 코드, `/etc`)은 읽힘 |
+| `uid` | 이름공간이 안 될 때. 서버와 다른 권한 없는 사용자로 바꿔 돌림 | 서버 환경 변수(호출 토큰 포함: 다른 사용자의 `/proc/<pid>/environ`은 읽지 못함), 다른 일의 폴더(일마다 다른 계정, 폴더는 그 계정만 들어감), 권한 얻기(`no-new-privs`) | **네트워크를 막지 못함.** 누구나 읽을 수 있는 파일(툴체인, `/etc`, 워커의 소스)은 읽힘 |
 | `none` | `CODE_COMPILE_ISOLATION=none`을 직접 넣었을 때만 | 환경 변수 비우기와 상한만 | 나머지 전부. 개발용 |
 
-둘 다 안 되면 서버 컴파일은 꺼지고, 화면과 도구가 그 이유를 말합니다. 그때는 연결 앱(내 컴퓨터에서 컴파일)이나 Arduino IDE를 쓰도록 안내합니다.
+`uid` 수준에서 사용자를 바꾸는 방법:
+
+- 워커 이미지에는 서버 계정 `dalgrak`(root 아님)과 컴파일 전용 계정 `dalgrak-job1`~`4`가 있습니다. 동시에 도는 일마다 다른 전용 계정을 쓰고, 일이 끝나면 그 계정으로 남은 프로세스를 모두 죽입니다(다음 일의 파일을 엿보지 못하게). 동시에 도는 수는 전용 계정 수를 넘지 않습니다.
+- 서버가 root가 아니라서 `sudo` 규칙으로 바꿉니다. 규칙은 `dalgrak`이 그 네 계정으로만 바꿀 수 있게 묶여 있고 root로는 못 바꿉니다. 일 폴더는 그 계정의 모둠(group)에 넘기고 다른 사람은 막습니다(2770).
+- 서버가 root로 돌면(웹 서버가 직접 컴파일하는 예전 길, 또는 워커에 `RAILWAY_RUN_UID=0`을 넣었을 때) `setpriv`로 바꿉니다. 전용 계정이 없으면 `nobody` 하나를 씁니다.
+
+둘 다 안 되면 컴파일은 꺼지고(`/health`의 `available: false`, `/compile`은 503), 화면과 도구가 그 이유를 말합니다. 그때는 연결 앱이나 Arduino IDE를 쓰도록 안내합니다.
 
 어느 수준에서나 하는 것:
 
-- 환경 변수를 비웁니다(`env -i`). 바깥 명령에도 `PATH`만 줍니다.
+- 환경 변수를 비웁니다(`env -i`). 바깥 명령(`unshare`, `setpriv`, `sudo`)에도 `PATH`만 줍니다.
 - 시간(기본 180초, 넘으면 죽임), 메모리(주소 공간 4096MB), 만드는 파일 하나의 크기(64MB), 출력 글(20만 자) 상한
-- 일마다 새 폴더를 쓰고 끝나면 지웁니다. 다른 사람의 일 폴더는 보이지 않습니다(`namespace`).
-- 툴체인은 이미지에 미리 넣은 것만 씁니다. 컴파일 중에는 아무것도 내려받지 않습니다.
-- 서버 전체에서 한 번에 하나(`CODE_COMPILE_CONCURRENCY`), 한 계정이 동시에 하나, 계정마다 한 시간 12번·하루 60번. 막히면 왜 막혔는지(횟수, 앞선 컴파일, 툴체인 없음, 핀 어긋남)를 화면과 AI에게 그대로 말합니다.
+- 일마다 새 폴더를 쓰고 끝나면 지웁니다.
+- 툴체인과 라이브러리는 이미지에 미리 넣은 것만 씁니다. 컴파일 중에는 아무것도 내려받지 않습니다(arduino-cli의 프록시를 닿지 않는 주소로 돌려 둠. `namespace`에서는 네트워크 자체가 없음).
 - 결과 파일은 기존 올리기 길(`/api/helper/compile/<id>`, `/binary`)로 넘깁니다. 한 번 받아 가면 지웁니다.
+
+### 라이브러리
+
+웹 컴파일은 처음부터 "서버에 미리 설치된 라이브러리만 쓴다"였고(AI 지침에도 그렇게 적혀 있음), 워커도 그대로 따릅니다. 달라진 것은 무엇을 설치하는지를 파일로 정한 것입니다.
+
+- 허용 목록: `services/compile-worker/libraries.txt`. 한 줄에 `이름@버전`. 설치 스크립트가 적힌 것만, 적힌 버전 그대로 설치합니다(`lib install --no-deps`: 딸린 라이브러리를 알아서 더 받지 않으므로 딸린 것도 목록에 직접 적습니다).
+- 지금 목록(26개, 2026-12-07 색인의 가장 새 버전): Servo, ESP32Servo, AccelStepper, Adafruit PWM Servo Driver Library, Adafruit NeoPixel, FastLED, ArduinoJson, PubSubClient, WebSockets, NimBLE-Arduino, Adafruit BusIO, Adafruit Unified Sensor, Adafruit GFX Library, Adafruit SSD1306, Adafruit GC9A01A, U8g2, DHT sensor library, Adafruit BME280 Library, Adafruit MPU6050, Adafruit BNO08x, Adafruit INA219, HX711, VL53L0X, OneWire, DallasTemperature, SparkFun MAX3010x Pulse and Proximity Sensor Library. 설치 뒤 크기 173MB.
+- 코어에 딸린 라이브러리(ESP32의 WiFi, HTTPClient, BLE 등)는 코어와 함께 들어 있습니다.
+- 목록에 없는 라이브러리를 쓰는 코드는 "그런 파일이 없다"는 컴파일 오류로 돌아옵니다. 화면과 AI는 그 기능을 직접 짜거나 Arduino IDE 길을 안내합니다.
+- 목록을 바꾸면 워커 이미지를 다시 만들어야 합니다. 설치된 것은 `/health`의 `libraries`와 코드 화면에 보입니다.
+- 어느 라이브러리를 넣을지는 운영자가 정할 일입니다. 지금 목록은 달그락의 시작 펌웨어와 부품 카드에 나오는 종류(서보, LED 줄, 화면, 온습도·움직임·무게·거리 센서, 전류 센서, BLE, MQTT)를 보고 고른 것이고, 쓰임을 재서 고른 것은 아닙니다.
+
+### 코어를 미리 만들어 두기 (ESP32 컴파일 시간)
+
+arduino-cli는 보드마다 코어(`core.a`)를 한 번 컴파일합니다. 일마다 새 폴더를 쓰면 이것을 매번 다시 하게 됩니다. 그래서 이미지 만들 때 `services/compile-worker/boards.txt`의 보드마다 빈 스케치를 한 번 컴파일해 코어를 `<툴체인>/cache/cores/`에 남기고, 컴파일할 때는 arduino-cli의 `build_cache.extra_paths`로 읽기만 합니다.
+
+- 코어에는 사용자 코드가 들어가지 않습니다. 폴더는 root 것이고 읽기 전용이라(`namespace`에서는 읽기 전용으로 붙임), 한 사람의 컴파일이 다른 사람이 쓸 코어를 바꿀 수 없습니다.
+- 캐시를 찾는 열쇠에 보드 이름(옵션 포함)과 툴체인 경로가 들어갑니다. 그래서 `boards.txt`는 달그락의 보드 표(`firmware-shared.ts`의 `BOARD_FLASH`)와 글자 그대로 같아야 하고(테스트가 견줌), `namespace`에서도 툴체인을 바깥과 같은 경로에 붙입니다.
+- 미리 만든 코어가 없는 보드도 컴파일은 됩니다. 조금 느릴 뿐입니다.
+
+이 작업 환경에서 잰 값(CPU 4개, `--jobs 2`, `namespace`, 워커를 거쳐서, 깜빡이 예제):
+
+| 보드 | 미리 만든 코어 없이 | 미리 만든 코어로 |
+|---|---|---|
+| ESP32 DevKit (`esp32:esp32:esp32`) | 13.7초 | 5.5초 |
+| M5Stack ATOMS3 Lite | 16.6초 | 4.7초 |
+| Arduino UNO (Servo 라이브러리 포함, 둘을 동시에) | | 0.9초 |
+
+코어 하나의 크기는 ESP32가 약 3MB, AVR이 약 0.4MB입니다. Railway의 CPU는 이보다 느릴 수 있습니다(재 보지 못함).
+
+### 알파 테스트에 맞춘 기본값과 이유
+
+알파는 몇 명에서 스무 명 안팎이 함께 쓰는 것으로 보고 정했습니다. 모두 워커의 환경 변수로 바꿀 수 있습니다.
+
+| 무엇 | 기본값 | 이유 |
+|---|---|---|
+| 동시 컴파일 수 | 2 | ESP32 컴파일 하나가 컴파일러를 여러 개 띄웁니다. 하나만 돌리면 한 사람의 긴 컴파일 뒤에 모두가 기다리고, 넷을 돌리면 메모리와 CPU가 그만큼 필요합니다. 둘이면 한 사람이 오래 걸려도 다른 한 자리가 돕니다 |
+| 컴파일 하나가 띄우는 컴파일러 수(`--jobs`) | 2 | 동시 2 × 2 = 컴파일러 4개까지. vCPU 2~4개에서 서로 굶기지 않게 하려는 값입니다. 0이면 CPU 수만큼 띄웁니다 |
+| 줄 길이 | 8 | 스무 명이 한꺼번에 눌러도 열 명(도는 2 + 줄 8)까지는 받습니다. 한 사람은 동시에 하나만 할 수 있으니 줄에 선 것은 모두 다른 사람입니다 |
+| 줄에서 기다리는 시간 | 90초 | 컴파일 시간 상한 180초와 더해 270초. 웹 화면의 요청 한도(300초)와 웹 서버가 워커를 기다리는 시간(290초) 안에 들어옵니다. 넘으면 "바빠요"로 돌려보내는 편이 말없이 기다리게 하는 것보다 낫습니다 |
+| 일 하나의 시간 상한 | 180초 | 미리 만든 코어가 있으면 ESP32 예제가 5초쯤, 없으면 15초쯤이었습니다(위). 라이브러리를 여러 개 쓰는 큰 스케치와 느린 CPU를 보아 넉넉히 둔 값입니다. 처음 컴파일이 오래 걸리는 까닭인 코어 컴파일은 이미지에 미리 해 두었습니다 |
+| 메모리(프로세스 하나의 주소 공간) | 4096MB | 실제로 쓰는 메모리가 아니라 주소 공간 상한입니다. 웹 서버가 직접 컴파일하던 때의 값 그대로이고, 낮춰도 되는지는 재 보지 못했습니다. 서비스 전체의 메모리는 Railway의 서비스 한도로 정합니다(운영 문서) |
+| 만드는 파일 하나 | 64MB | 디스크를 채우는 코드를 막습니다 |
+| 출력 글 | 20만 자 | |
+| 계정마다 | 한 시간 12번, 하루 60번, 동시에 하나 | 웹 서버가 셉니다(바뀌지 않음) |
+
+### 환경 변수
+
+웹 서버(`web`):
 
 | 환경 변수 | 기본값 | 뜻 |
 |---|---|---|
-| `CODE_COMPILE` | `auto` | `off`면 서버 컴파일을 끕니다 |
+| `CODE_COMPILE` | `auto` | `remote`, `auto`, `off` (위) |
+| `CODE_COMPILE_URL` | | `remote`일 때 워커의 주소. 사설 주소를 씁니다(예: `http://compile-worker.railway.internal:8080`) |
+| `CODE_COMPILE_TOKEN` | | `remote`일 때 워커와 나누는 호출용 토큰. 워커의 `COMPILE_WORKER_TOKEN`과 같은 값 |
+| `CODE_COMPILE_REMOTE_TIMEOUT_SECONDS` | 290 | 워커의 답을 기다리는 시간 |
+| `CODE_COMPILE_PER_HOUR` / `_PER_DAY` | 12 / 60 | 계정마다 |
+| `CODE_COMPILE_CONCURRENCY` | 1 | 웹 서버가 직접 컴파일할 때(`auto`)의 서버 전체 동시 수. `remote`에서는 쓰지 않습니다 |
+
+컴파일 워커(`compile-worker`):
+
+| 환경 변수 | 기본값 | 뜻 |
+|---|---|---|
+| `COMPILE_WORKER_TOKEN` | (꼭 넣어야 함) | 호출용 토큰. 32자 이상의 무작위 글 |
+| `PORT` | 8080 | 듣는 포트 |
+| `COMPILE_WORKER_HOST` | `::` | 듣는 주소. `::`이어야 사설 망(IPv6)과 IPv4를 함께 받습니다 |
+| `COMPILE_WORKER_CONCURRENCY` | 2 | 동시 컴파일 수 |
+| `COMPILE_WORKER_QUEUE` | 8 | 줄 길이 |
+| `COMPILE_WORKER_QUEUE_WAIT_SECONDS` | 90 | 줄에서 기다리는 시간 |
+| `COMPILE_WORKER_MAX_BODY_KB` / `_MAX_SOURCE_KB` / `_MAX_FILES` | 1500 / 600 / 200 | 받는 묶음의 상한 |
+| `CODE_COMPILE_JOBS` | 2 (워커) / 0 (웹이 직접 할 때) | 컴파일 하나가 띄우는 컴파일러 수 |
+
+둘이 함께 쓰는 것(컴파일하는 쪽에 넣습니다. `remote`면 워커에):
+
+| 환경 변수 | 기본값 | 뜻 |
+|---|---|---|
 | `CODE_COMPILE_ISOLATION` | (자동) | `namespace`, `uid`, `none` 가운데 하나로 고정 |
-| `CODE_COMPILE_TOOLCHAIN_DIR` | `/opt/dalgrak-toolchain` | `bin/arduino-cli`, `data`, `user`가 있는 폴더 |
-| `CODE_COMPILE_WORK_DIR` | 임시 폴더 아래 `dalgrak-build` | 일 폴더 |
+| `CODE_COMPILE_TOOLCHAIN_DIR` | `/opt/dalgrak-toolchain` | `bin/arduino-cli`, `data`, `user`, `cache`가 있는 폴더 |
+| `CODE_COMPILE_WORK_DIR` | 임시 폴더 아래 `dalgrak-build`(워커 이미지는 `/var/lib/dalgrak-build`) | 일 폴더 |
 | `CODE_COMPILE_TIMEOUT_SECONDS` | 180 | |
 | `CODE_COMPILE_MEMORY_MB` | 4096 | |
 | `CODE_COMPILE_FILE_MB` | 64 | |
 | `CODE_COMPILE_LOG_CHARS` | 200000 | |
-| `CODE_COMPILE_PER_HOUR` / `_PER_DAY` | 12 / 60 | 계정마다 |
-| `CODE_COMPILE_CONCURRENCY` | 1 | 서버 전체 |
 
 ### 툴체인을 이미지에 넣기
 
-`Dockerfile`의 빌드 인자 `CODE_TOOLCHAIN`에 넣을 종류를 적습니다(`avr`, `esp32`, `rp2040`. 여러 개면 띄어 씀). 비워 두면 넣지 않고, 서버 컴파일만 꺼진 채로 뜹니다. 설치는 `scripts/install-code-toolchain.sh`가 합니다.
+설치는 `services/compile-worker/install-toolchain.sh`가 합니다(arduino-cli, 코어, 라이브러리, 코어 미리 만들기).
+
+- 워커: `services/compile-worker/Dockerfile`의 빌드 인자 `CODE_TOOLCHAIN`. 기본 `avr esp32 rp2040`.
+- 웹 서버가 직접 컴파일할 때만: 저장소 뿌리 `Dockerfile`의 `CODE_TOOLCHAIN`. 기본은 비어 있고, `remote`를 쓰면 비워 둡니다.
+- 고를 수 있는 것: `avr`, `esp32`, `rp2040`(달그락의 Pico 보드 표가 쓰는 `rp2040:rp2040`, earlephilhower), `rp2040-mbed`(Arduino의 `arduino:mbed_rp2040`. 보드 표는 쓰지 않음).
 
 이 작업 환경에서 잰 값(arduino-cli 1.6.0, 2026-12-07):
 
@@ -143,18 +262,27 @@
 | arduino-cli | 40MB | 몇 초 | |
 | `arduino:avr` 1.8.8 | 약 330MB(도구 포함) | 14초 | |
 | `esp32:esp32` 3.3.13 | 약 3.9GB | 48초(내려받기 1.2GB) | 크기의 대부분 |
-| `arduino:mbed_rp2040` 4.6.0 | 약 400MB(도구 포함) | 29초 | 달그락의 Pico 보드 표가 쓰는 코어는 아님(아래) |
+| `arduino:mbed_rp2040` 4.6.0 | 약 400MB(도구 포함) | 29초 | 달그락의 Pico 보드 표가 쓰는 코어는 아님 |
+| `rp2040:rp2040` | 재 보지 못함 | | 색인을 받는 주소가 이 작업 환경에서 막혀 있음(아래) |
+| 라이브러리 26개 | 173MB | 약 40초 | |
+| 미리 만든 코어 | 보드마다 0.4~3MB | 보드마다 12~18초(ESP32) | |
 
-같은 환경에서 가둔 채(`namespace`) 컴파일한 시간: AVR 우노 깜빡이 0.8초, ESP32 깜빡이 8.9초(올리기에 쓰는 네 조각이 나옴), RP2040(`arduino:mbed_rp2040:pico`) 5.2초. 기준 설계의 시작 펌웨어(M5Stack ATOMS3 Lite)도 화면에서 컴파일해 네 조각이 올리기로 넘어가는 것까지 확인했습니다(올리기 자체는 가짜 보드).
+워커 이미지의 크기는 재지 못했습니다(Docker를 돌리지 못함). 위 숫자를 더하면 `avr esp32 rp2040` 기준으로 바탕 이미지(약 0.25GB)까지 5GB 안팎으로 어림합니다. `rp2040:rp2040`의 크기를 모르므로 이 어림은 틀릴 수 있습니다.
 
-다시 해 보기: `DALGRAK_REAL_TOOLCHAIN=<툴체인 폴더> npx vitest run tests/code-compile-real.test.ts`
+다시 해 보기:
+
+- `DALGRAK_REAL_TOOLCHAIN=<툴체인 폴더> npx vitest run tests/code-compile-real.test.ts` (웹이 직접)
+- `DALGRAK_REAL_TOOLCHAIN=<툴체인 폴더> npx vitest run tests/compile-worker.test.ts` (워커를 거쳐서. `DALGRAK_REAL_ISOLATION=uid`로 수준을 고정할 수 있음)
 
 ### Railway에서
 
-- Railway 문서에서 사용자 이름공간이나 권한 있는 컨테이너를 켜는 설정은 찾지 못했습니다. 그래서 실제 Railway 컨테이너에서 `namespace` 수준이 되는지는 **확인하지 못했습니다.** 서버가 뜬 뒤 코드 화면의 '컴파일·올리기'에 운영자에게만 보이는 줄("이름공간(unshare): 됨/안 됨")로 알 수 있습니다.
-- `namespace`가 안 되면 `uid` 수준으로 내려갑니다. 이 수준은 네트워크를 막지 못합니다. 컴파일러는 스스로 네트워크를 쓰지 않지만, 가두는 힘이 약한 것은 사실입니다. 공개 서비스에서 이 수준으로 켤지는 운영자가 정해야 합니다(`CODE_COMPILE=off`로 끌 수 있습니다).
-- 더 단단한 길은 컴파일만 하는 서비스를 따로 두는 것입니다. 비밀값과 볼륨이 없는 서비스에서 컴파일하면, 뚫려도 가져갈 것이 없습니다. Railway 문서에 "Sandboxes"라는 제품이 올라와 있는데(명령 실행, 네트워크 모드), 내용을 읽고 써 보지는 못했습니다.
-- 이미지가 4GB 넘게 커지면 빌드와 배포 교체가 느려집니다. ESP32를 넣을지는 그 값을 보고 정해야 합니다.
+배포 순서는 `docs/OPERATIONS.md` 5a장에 있습니다. 여기에는 사정만 적습니다.
+
+- Railway 문서에서 사용자 이름공간이나 권한 있는 컨테이너를 켜는 설정은 찾지 못했습니다. 그래서 실제 Railway 컨테이너에서 `namespace` 수준이 되는지는 **확인하지 못했습니다.** 워커가 뜬 뒤 `/health`의 `isolation`과 코드 화면의 운영자 줄로 알 수 있습니다.
+- `namespace`가 안 되면 `uid` 수준으로 내려갑니다. 이 수준은 네트워크를 막지 못하고, `/health`의 `network`가 `open`으로 나옵니다. 워커에는 비밀값이 없으므로 새어 나갈 수 있는 것은 같은 시각에 도는 다른 사람의 코드뿐이고, 그것은 일마다 다른 계정과 폴더로 막습니다(`docs/SECURITY.md` T30).
+- `uid` 수준의 `sudo`가 Railway에서 되는지도 **확인하지 못했습니다**(컨테이너가 새 권한 얻기를 막아 두면 `sudo`가 안 됩니다). 둘 다 안 되면 워커는 컴파일을 받지 않습니다. 그때는 워커 서비스에 `RAILWAY_RUN_UID=0`을 넣어 서버를 root로 띄우면 `setpriv`로 전용 계정에 바꿔 돌립니다(컴파일은 여전히 root가 아닌 계정으로 돕니다).
+- 사설 망으로만 부릅니다. 워커 서비스에 공개 도메인을 만들지 않습니다.
+- Railway 문서에 "Sandboxes"라는 제품이 올라와 있는데(명령 실행, 네트워크 모드), 내용을 읽고 써 보지는 못했습니다.
 
 ## 6. 웹 화면 미리보기
 
@@ -201,19 +329,23 @@
 - `tests/code-space.test.ts`: 저장·소유·삭제·한도, 도구, 화면 API, 설계와 잇기, 미리보기 묶기, 실행 안내, 지침
 - `tests/code-compile.test.ts`: 가두는 명령의 모양, 컴파일 성공·오류·횟수·동시 실행, 코딩 턴(가짜 모델), 값 표시. 컴파일러는 가짜 자리(`setCompileRunner`)
 - `tests/code-compile-real.test.ts`: 진짜 툴체인이 있을 때만 돎
+- `tests/compile-worker.test.ts`: 컴파일 워커(토큰, 줄 세우기, 상한, 오류 모양, 임시 폴더 지우기, 환경 변수가 컴파일러에 가지 않는지, 이미지에 넣는 것)와 웹의 `remote` 길(워커를 진짜로 띄우고 컴파일러 자리만 가짜: 맡기기, 횟수·소유·핀 막음, 바쁨·꺼짐·틀린 토큰, 운영자 줄). 맨 끝은 진짜 툴체인이 있을 때만 돎
 - `tests/e2e/code-space.e2e.mjs`: 화면을 1280·390폭으로
 - `tests/code-units.test.ts`: 장치가 여럿인 설계. 로봇(모터 보드 + 라즈베리 파이)과 트래커(같은 노드 5대)로 장치별 시작 파일, 설계 변경, 핀 어긋남 막음, 장치를 골라 컴파일, 약속 코드, 예전 프로젝트가 그대로인지. 컴파일러는 가짜 자리
 - `tests/e2e/code-units.e2e.mjs`: 장치 고르기 화면을 1280·390폭으로(mock 개발 서버 + Playwright)
 
 ## 확인하지 못한 것
 
-- Railway의 실제 컨테이너에서 `namespace` 수준이 되는지. 안 되면 `uid`(네트워크 못 막음)로 내려갑니다.
-- 툴체인을 넣은 Docker 이미지 빌드. 이 작업 환경에서는 Docker를 돌리지 못했고, ESP32 색인 주소(`espressif.github.io`)와 `github.com`이 막혀 있어 설치 스크립트를 그대로 돌려 보지 못했습니다. 같은 명령을 손으로 돌려 설치한 것(색인 파일은 따로 구함)으로 컴파일을 확인했습니다.
+- Railway의 실제 컨테이너에서 `namespace` 수준이 되는지, 안 될 때 `uid` 수준의 `sudo`가 되는지. 컴파일 워커를 Railway에 올려 본 적이 없습니다. 올린 뒤 `/health`로 알 수 있습니다.
+- 컴파일 워커의 Docker 이미지 빌드와 크기. 이 작업 환경에서는 Docker를 돌리지 못했습니다. 대신 한 것: 설치 스크립트(`install-toolchain.sh`)를 `avr`로 그대로 돌려 arduino-cli·코어·라이브러리 26개·코어 미리 만들기까지 확인했고(apt 줄만 건너뜀), Dockerfile의 계정·`sudo` 줄을 손으로 돌려 워커를 `dalgrak` 사용자로 띄운 뒤 `uid`(sudo)와 `namespace` 두 수준에서 AVR 컴파일 둘을 동시에 돌렸습니다. 일 폴더가 남지 않고, 서버의 환경 변수를 `#embed`로 끌어다 쓰려는 코드에 토큰이 나오지 않는 것을 봤습니다.
+- 설치 스크립트의 ESP32 줄. 색인 주소(`espressif.github.io`)가 이 작업 환경에서 막혀 있어 스크립트로는 설치하지 못했습니다. 예전에 같은 명령을 손으로 돌려 설치해 둔 툴체인(색인 파일은 따로 구함)으로, 워커를 거친 ESP32 컴파일과 코어 미리 만들기를 확인했습니다.
+- 바탕 이미지(`node:24-bookworm-slim`)에서 워커가 뜨는지. 이 작업 환경의 Node는 22.23이고, 여기서 `.ts`를 그대로 실행하는 것은 확인했습니다.
 - `node:24-bookworm-slim` 안에서 ESP32 코어가 더 필요로 하는 것이 있는지(스크립트는 `python3`를 함께 넣습니다).
 - 달그락의 Pico 보드 표가 쓰는 코어 `rp2040:rp2040`(색인이 `github.com`에 있음). RP2040은 Arduino의 `arduino:mbed_rp2040`으로만 컴파일해 봤습니다.
 - 실물 보드에 올리기. 컴파일한 조각이 올리기 길로 넘어가는 것까지만 봤고, 보드는 가짜였습니다.
 - 크롬 계열이 아닌 브라우저에서의 미리보기.
-- 여러 사람이 동시에 컴파일할 때 서버의 메모리와 응답 시간.
+- 여러 사람이 동시에 컴파일할 때 워커의 메모리와 응답 시간. 동시 둘까지만 돌려 봤고(AVR), ESP32 둘이 동시에 돌 때 실제로 쓰는 메모리는 재지 못했습니다. 운영 문서의 권장 메모리는 어림입니다.
+- 라이브러리 26개가 ESP32·RP2040 코어에서 모두 컴파일되는지. 설치와 AVR에서의 Servo 컴파일만 확인했습니다.
 - 장치가 여럿인 설계의 장치별 컴파일을 진짜 툴체인으로 돌려 보는 것. 가짜 컴파일러 자리로 "어느 보드 이름과 어느 파일이 넘어가는지"까지만 확인했습니다.
 - 리눅스 장치 폴더의 파일을 실제 라즈베리 파이로 옮겨 실행하는 것. 묶음의 내용은 `lib/units-linux.ts`가 만든 그대로이고, 코드 작업 공간은 그것을 폴더에 넣고 실행 안내로 잇기만 합니다.
 - 연결 앱(헬퍼)이 장치별 컴파일 일을 가져가 컴파일하는 것. 일의 모양(보드 이름과 파일 묶음)은 예전과 같아서 연결 앱을 고칠 것은 없다고 보지만, 돌려 보지는 못했습니다.

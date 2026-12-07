@@ -584,4 +584,25 @@ real("컴파일 워커 · 진짜 툴체인으로 컴파일", () => {
     expect(await readdir(work)).toEqual([]);
     expect(existsSync(`${REAL}/cache/cores`) ? (await readdir(`${REAL}/cache/cores`)).sort() : []).toEqual(before);
   }, 600_000);
+
+  it("ESP32 예제가 워커를 거쳐 컴파일되고 올리기에 쓰는 네 조각이 나온다 (esp32 코어가 있을 때만)", async (context) => {
+    const work = path.join(folder, "work-real-esp");
+    await chmod(folder, 0o711);
+    vi.stubEnv("CODE_COMPILE_TOOLCHAIN_DIR", REAL);
+    vi.stubEnv("CODE_COMPILE_WORK_DIR", work);
+    vi.stubEnv("CODE_COMPILE_JOBS", "2");
+    if (process.env.DALGRAK_REAL_ISOLATION) vi.stubEnv("CODE_COMPILE_ISOLATION", process.env.DALGRAK_REAL_ISOLATION);
+    resetSandboxProbe();
+    const w = await startWorker({ runner: undefined, probe: undefined, maxBodyBytes: 1_500_000, maxSourceBytes: 600_000 });
+    const health = await (await w.call("/health")).json();
+    if (!health.cores.includes("esp32:esp32")) return context.skip();
+    const ino = "void setup() { Serial.begin(115200); pinMode(2, OUTPUT); }\nvoid loop() { delay(500); Serial.println(millis()); }\n";
+    for (const fqbn of ["esp32:esp32:m5stack_atoms3:CDCOnBoot=cdc,PartitionScheme=default_8MB", "esp32:esp32:esp32"]) {
+      const job = await (await w.call("/compile", { body: { fqbn, sketchName: "blink", files: [{ name: "blink.ino", content: ino }] } })).json();
+      console.log(`esp32 ${fqbn} · ${job.isolation} · ${job.ms}ms · 미리 만든 코어 ${health.cachedCores}개 · ${job.files.map((f: { name: string; base64: string }) => `${f.name} ${Buffer.from(f.base64, "base64").length}`).join(", ")}`);
+      expect(job.ok, job.log).toBe(true);
+      for (const name of ["blink.ino.bin", "blink.ino.bootloader.bin", "blink.ino.partitions.bin", "boot_app0.bin"]) expect(job.files.map((f: { name: string }) => f.name)).toContain(name);
+    }
+    expect(await readdir(work)).toEqual([]);
+  }, 900_000);
 });
