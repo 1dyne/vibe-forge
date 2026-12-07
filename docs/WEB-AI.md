@@ -58,6 +58,9 @@
 | `WEB_AI_WEB_TOOLS` | 켬 | `off`(또는 `0`, `false`)면 두 도구 모두 끈다. 끄면 지침도 예전처럼 "웹 검색이 없다"로 돌아간다 |
 | `WEB_AI_MAX_WEB_SEARCHES` | 5 | 한 턴의 웹 검색 횟수. 0이면 검색만 끈다 |
 | `WEB_AI_MAX_WEB_FETCHES` | 3 | 한 턴의 링크 읽기 횟수. 0이면 읽기만 끈다 |
+| `WEB_AI_CODING_MAX_TOOL_CALLS` | 40 | 코딩 턴(코드 작업 공간의 파일을 읽고 고치는 턴)의 도구 호출 수. 보통 턴의 상한 대신 쓴다 |
+| `WEB_AI_CODING_MAX_USD` | 1 | 코딩 턴의 값 상한(달러). 잔액과 운영자 전체 상한은 그대로 지킨다 |
+| `WEB_AI_CODING_MAX_SECONDS` | 420 | 코딩 턴의 시간 상한. 자세한 것은 `docs/CODE-WORKSPACE.md` 8장 |
 | `WEB_AI_WEB_FETCH_MAX_TOKENS` | 8000 | 링크 하나에서 읽는 글의 상한(토큰). 긴 데이터시트는 여기서 잘린다 |
 | `WEB_AI_PRICE_WEB_SEARCH_PER_1K` | 10 | 웹 검색 1,000번의 값(달러). **값을 넣었는데 숫자가 아니면 모르는 것으로 보고 검색 도구를 켜지 않는다**(운영자 기록에 `price_unknown` 한 번) |
 | `WEB_AI_WEB_SEARCH_EST_TOKENS` | 2000 | 검색 한 번이 대화에 들이는 글의 어림(토큰). 미리 막는 계산에만 쓴다. **근거 없는 어림값**이라 실제 사용 기록을 보고 고쳐야 한다 |

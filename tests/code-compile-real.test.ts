@@ -39,6 +39,17 @@ real("진짜 툴체인으로 컴파일 (가둬서)", () => {
     for (const name of ["blink.ino.bin", "blink.ino.bootloader.bin", "blink.ino.partitions.bin", "boot_app0.bin"]) expect(run.files.map((f) => f.name)).toContain(name);
   }, 600_000);
 
+  it("RP2040 예제가 컴파일된다 (Arduino의 mbed 코어가 깔려 있을 때만. 달그락의 Pico 보드 표는 rp2040:rp2040 코어를 쓴다)", async (context) => {
+    const status = await probeCompiler();
+    const fqbn = status.cores.includes("rp2040:rp2040") ? "rp2040:rp2040:rpipico" : status.cores.includes("arduino:mbed_rp2040") ? "arduino:mbed_rp2040:pico" : null;
+    if (!fqbn) return context.skip();
+    const started = Date.now();
+    const run = await compileRunner()({ fqbn, sketchName: "blink", files: files(BLINK) });
+    console.log(`rp2040 ${fqbn} ${Date.now() - started}ms · ${run.isolation} · ${run.files.map((f) => `${f.name} ${f.data.length}`).join(", ")}`);
+    expect(run.ok, run.log).toBe(true);
+    expect(run.files.some((f) => /\.(uf2|bin)$/.test(f.name))).toBe(true);
+  }, 600_000);
+
   it("오류는 파일·줄과 함께 나오고, 서버의 폴더 경로는 글에 남지 않는다", async () => {
     const run = await compileRunner()({ fqbn: "arduino:avr:uno", sketchName: "blink", files: files(BLINK.replace("delay(500); Serial", "delay(500) Serial")) });
     expect(run.ok).toBe(false);
