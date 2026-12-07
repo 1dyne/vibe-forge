@@ -163,7 +163,7 @@ export async function compileCodeSpace(input: { userId: string; project: LocalPr
   const problems: CodeProblem[] = errors.length
     ? errors.map((e, i) => { const plain = plainFor(result!.problems, i, e.message); return { ...e, plain: plain?.plain ?? "코드에 고칠 곳이 있어요.", next: plain?.next ?? "이 줄을 고친 뒤 다시 컴파일해 주세요." }; })
     : result.problems.map((p) => ({ path: p.file ? space.files.find((f) => f.path.endsWith(p.file!))?.path ?? p.file : null, line: p.line, column: null, message: p.raw, plain: p.plain, next: p.next, excerpt: null }));
-  const app = result.images.find((i) => /app|firmware/.test(i.name)) ?? result.images[result.images.length - 1];
+  const app = result.images.find((i) => i.name === "app.bin" || i.name.startsWith("firmware.")) ?? result.images[result.images.length - 1];
   await recordCompile(project.id, project.ownerId ?? null, { at: result.finishedAt, ok: result.ok, board: board.boardName, version: result.version, by: input.by, problems: problems.slice(0, 5).map((p) => ({ file: p.path, line: p.line, plain: p.plain })), ...(app ? { size: app.size, sha256: app.sha256 } : {}) }).catch(() => {});
   return { status: "done", ok: result.ok, jobId: job.id, board: board.boardName, version: result.version, problems, logTail: result.log.slice(-4000), images: result.images, by, isolation, remaining: compileRemaining(userId, input.now) };
 }
