@@ -9,7 +9,8 @@ import { findCard } from "../parts/catalog";
 import { applyReference } from "../reference-build/apply";
 import { NOT_READ, decisionItems, deviationsOf, licenseTable, referenceBrief, unverifiedOf } from "../reference-build/core";
 import { LICENSE_SCOPES, PART_ROLES, SHAPE_FORMATS, type DecisionChoice, type ReferenceBuild } from "../reference-build/types";
-import { linkUpload, uploadsBrief, useUploadAsForm } from "../uploads/service";
+import { ensureHollow, linkUpload, uploadsBrief, useUploadAsForm } from "../uploads/service";
+import { hollowText } from "../uploads/hollow";
 import { FORMAT_SUPPORT, REFUSED_FORMATS, UploadError } from "../uploads/types";
 import type { LocalProject } from "../project-types";
 
@@ -38,6 +39,8 @@ export const GUIDE_SECTION = `## 공개된 원작을 그대로 만들기 (import
    - "안에 들어가는지"는 바깥 상자 기준이다. 서버는 올린 파일의 속 모양을 모른다. "들어가요"라고 단정하지 말고 "바깥 상자 기준으로는 들어갈 수 있어요"까지만 말한다.
    - 올린 파일을 부위의 제작 파일로 쓰려면: link_shape_upload의 asOuterForm으로 바깥 상자를 완성품 형태로 삼고 → set_housing_plan으로 부위를 정한 뒤(세 갈래 비교는 건너뛴다. 재료와 방식은 원작의 권장 출력 조건을 따른다) → link_shape_upload로 부위에 잇는다. 이어진 부위는 달그락이 만든 도형 대신 올린 파일이 제작 파일이다. 말랑한 재료나 주형으로 만드는 부위에도 이을 수 있다(그때는 원형이나 틀로 쓴다).
    - 캐릭터 모양처럼 달그락의 도형으로는 만들 수 없는 외형도 같은 방법이다: 사람이 따로 만든 STL을 올리고 부위에 잇는다.
+   - 올린 껍데기의 속: 달그락 서버는 올린 파일의 속을 직접 비우지 않는다(아무 모양이나 믿을 수 있게 비우지 못한다). 대신 list_shape_uploads의 inside가 네 가지를 준다. (가) 이미 속이 비었는지, (나) 안 부품에 어느 방향으로 얼마나 모자란지, (다) 이 파일의 치수에 맞춘 슬라이서 안내(벽 줄 수, 속 채움 0%, 가르는 자리, 끼움 자리), (라) 달그락이 만드는 것(가르는 자리 제안, 부품 받침대 STL은 '외형 파일' 화면에서 받는다). 이 값들은 상자끼리 견준 어림이다. "들어가요", "이대로 뽑으면 돼요"라고 단정하지 말고, 슬라이서의 단면 미리보기로 벽과 빈 속을 확인하라고 안내한다. 노즐 지름·층 높이·끼움 여유가 없어 계산하지 못한 줄은 "확인하지 못함"으로 전하고, 사용자에게 그 값을 묻는다(짐작으로 채우지 않는다).
+   - 상자·원기둥·공·원뿔 같은 기본 도형으로 만든 캐릭터 몸통은 올릴 필요가 없다. set_housing_plan의 프린트 부위가 공·원뿔을 가리키거나 split을 정하면 달그락이 속 빈 두 쪽 껍데기 STL을 직접 낸다.
 10. 원작 펌웨어: firmware.useOriginal을 true로 들여오면 달그락이 펌웨어를 새로 만들지 않는다. 설계에는 "원작 펌웨어를 이 방법으로 빌드해 올린다"가 들어가고, 펌웨어 올리기 화면에 원작의 저장소 경로·빌드 방법·넣을 설정 값·버전과 커밋이 보인다. 달그락 서버는 원작 코드를 가져오거나 보관하지 않는다(주소와 커밋만). set_firmware_notes에는 원작 펌웨어가 켜지면 하는 일을 네가 읽은 대로 적고, 사람이 올렸다고 하면 record_firmware_flash에 source original과 커밋을 적는다.
 11. 조립 가이드(set_assembly_guide)는 원작 README를 베끼지 않는다. 달그락의 형식(단계·동작·필요한 것·문제 카드)으로 다시 쓴다. 원작의 글과 사진을 그대로 옮기지 않고, 단계마다 "원작의 이 부분을 참고하세요"처럼 출처 링크를 건다.
 12. 사용자가 원작에서 무언가를 바꾸고 싶어 하면 mode를 modify로 바꾸고 평소의 설계 흐름으로 간다. 들여온 것은 출발점으로 남고, 달라진 곳 목록에 계속 보인다.
@@ -231,15 +234,16 @@ export const tools: ToolDefinition[] = [{
   }
 }, {
   name: "list_shape_uploads", title: "올린 외형 파일의 요약 읽기",
-  description: "사람이 작업대의 '외형 파일'에 올린 STL·3MF·STEP의 요약을 읽는다: 치수(가로×세로×높이), 부피 어림, 닫힌 면인지, 삼각형 수, 메시 검사 결과, 이어진 하우징 부위, 안 부품이 들어가는지(바깥 상자 기준). 파일 내용은 읽지 못하고, 너는 파일을 올릴 수도 없다(사람이 화면에서 올린다). 원작의 외형 파일 가운데 아직 올라오지 않은 것과 받을 주소도 함께 돌려준다.",
+  description: "사람이 작업대의 '외형 파일'에 올린 STL·3MF·STEP의 요약을 읽는다: 치수(가로×세로×높이), 부피 어림, 닫힌 면인지, 삼각형 수, 메시 검사 결과, 이어진 하우징 부위, 안 부품이 들어가는지(바깥 상자 기준). 파일마다 속(inside)도 함께 온다: 이미 속이 비었는지(막힌 빈 속·얇은 껍데기·속이 찬 덩어리·판정하지 못함), 안 부품에 어느 방향으로 얼마나 모자란지, 이 파일의 치수에 맞춘 슬라이서 속 비우기 안내(벽 줄 수, 속 채움 0%, 가르는 자리, 끼움 자리), 달그락이 만들어 주는 것(가르는 자리 제안, 부품 받침대 STL). 달그락 서버는 올린 파일의 속을 직접 비우지 않는다. 파일 내용은 읽지 못하고, 너는 파일을 올릴 수도 없다(사람이 화면에서 올린다). 원작의 외형 파일 가운데 아직 올라오지 않은 것과 받을 주소도 함께 돌려준다.",
   inputSchema: { type: "object", additionalProperties: false, required: ["projectId"], properties: { projectId: projectIdSchema } },
   annotations: { readOnlyHint: true },
   run: async (input, context) => {
     const { projectId } = z.object({ projectId: z.string().uuid() }).strict().parse(input);
-    const project = await kit.ownedProject(projectId, context);
+    // 속 분석이 없는 예전 파일은 여기서 다시 읽어 잰다
+    const project = await ensureHollow(await kit.ownedProject(projectId, context));
     const uploads = uploadsBrief(project);
     const waiting = referenceBrief(project)?.shapeFiles.filter((f) => !f.uploaded.length) ?? [];
-    const lines = uploads.map((u) => `- ${u.name} (${u.format.toUpperCase()}, id ${u.id})${u.measure ? ` · 가로 ${u.measure.sizeMm[0].toFixed(1)} × 세로 ${u.measure.sizeMm[1].toFixed(1)} × 높이 ${u.measure.sizeMm[2].toFixed(1)}mm · 삼각형 ${u.measure.triangles}개 · ${u.measure.watertight ? "닫힌 면" : `닫히지 않음(열린 모서리 ${u.measure.openEdges})`} · 부피 ${u.measure.volumeMm3 == null ? "확인하지 못함" : `${Math.round(u.measure.volumeMm3 / 100) / 10}cm³`}` : ` · ${u.note ?? "치수를 재지 못했어요"}`}${u.regionName ? ` · 부위 '${u.regionName}'에 이어짐` : " · 아직 부위에 잇지 않음"}\n  들어가는지: ${u.fit.message} (${u.fit.basis})${u.findings.filter((f) => f.severity !== "info").length ? `\n  검사: ${u.findings.filter((f) => f.severity !== "info").slice(0, 4).map((f) => f.message).join(" / ")}` : ""}`);
+    const lines = uploads.map((u) => `- ${u.name} (${u.format.toUpperCase()}, id ${u.id})${u.measure ? ` · 가로 ${u.measure.sizeMm[0].toFixed(1)} × 세로 ${u.measure.sizeMm[1].toFixed(1)} × 높이 ${u.measure.sizeMm[2].toFixed(1)}mm · 삼각형 ${u.measure.triangles}개 · ${u.measure.watertight ? "닫힌 면" : `닫히지 않음(열린 모서리 ${u.measure.openEdges})`} · 부피 ${u.measure.volumeMm3 == null ? "확인하지 못함" : `${Math.round(u.measure.volumeMm3 / 100) / 10}cm³`}` : ` · ${u.note ?? "치수를 재지 못했어요"}`}${u.regionName ? ` · 부위 '${u.regionName}'에 이어짐` : " · 아직 부위에 잇지 않음"}\n  들어가는지: ${u.fit.message} (${u.fit.basis})${u.findings.filter((f) => f.severity !== "info").length ? `\n  검사: ${u.findings.filter((f) => f.severity !== "info").slice(0, 4).map((f) => f.message).join(" / ")}` : ""}\n${hollowText(u.inside)}`);
     const text = [
       uploads.length ? `올린 외형 파일 ${uploads.length}개예요.\n${lines.join("\n")}` : "아직 올린 외형 파일이 없어요. 파일은 사람이 작업대의 '외형 파일'에서 올려요.",
       waiting.length ? `원작의 외형 파일 가운데 아직 올라오지 않은 것:\n${waiting.map((f) => `- ${f.name}: ${f.ask}`).join("\n")}` : "",

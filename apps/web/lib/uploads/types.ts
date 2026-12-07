@@ -25,6 +25,23 @@ export type UploadMeasure = {
   encoding?: "binary" | "ascii";
 };
 
+/** 올린 파일의 속을 잰 값 (lib/uploads/hollow.ts). 닫힌 면이 아니면 kind가 unknown이고 값은 null이다 */
+export type UploadHollow = {
+  /** hollow_closed 속이 막힌 채 비어 있음 · thin_shell 얇은 껍데기·그릇 모양 · solid 속이 찬 덩어리 · unknown 판정하지 못함 */
+  kind: "hollow_closed" | "thin_shell" | "solid" | "unknown";
+  /** 왜 그렇게 봤는지 (사람에게 그대로 보인다) */
+  why: string;
+  /** 바깥 덩어리의 부피 mm³ */
+  outerMm3: number | null;
+  /** 막힌 빈 속의 부피 mm³ (hollow_closed일 때만) */
+  cavityMm3: number | null;
+  /** 벽 두께 어림 mm. 잰 값이 아니라 부피와 겉넓이, 상자끼리 견줘 구한 어림이다 */
+  wallEstimateMm: number | null;
+  /** 안쪽 공간의 상자 [가로, 세로, 높이] mm. 판정하지 못했으면 null */
+  innerBoxMm: [number, number, number] | null;
+  cavities: number;
+};
+
 export type ShapeUpload = {
   id: string;
   /** 사람이 올린 파일 이름 (경로·제어 문자는 뺀다) */
@@ -41,6 +58,8 @@ export type ShapeUpload = {
   findings: UploadFinding[];
   /** 검사하지 못한 것과 이유 */
   skipped: string[];
+  /** 속이 비었는지 잰 값. 이 기능이 생기기 전에 올린 파일에는 없다(화면의 '속 분석하기'나 list_shape_uploads가 채운다) */
+  hollow?: UploadHollow;
   /** 재지 못한 형식일 때 사람에게 보일 이유 */
   note?: string;
   /** 이 파일을 제작 파일로 쓰는 하우징 부위 id */

@@ -132,12 +132,13 @@ export function printInputs(project: LocalProject): { inputs: Array<{ input: Pri
 
 // 메시 검사(checkMesh)는 돌리지 않는다: 달그락에 사람이 올린 실제 STL이 없고, 작업대의 STL(regionStl)은
 // 완성품 도형의 상자를 겹쳐 만든 것이라 "틈·겹친 면", "받침 없는 아랫면" 경고가 생성 방식 때문에 늘 나온다.
-// 실제 CAD STL을 받는 자리가 생기면 거기서 checkMesh를 돌린다.
+// 닫힌 덩어리로 만드는 파일에는 checkMesh를 돌린다: 사람이 올린 외형 파일(lib/uploads/analyze.ts)과
+// 주형 틀·속 빈 두 쪽 껍데기(lib/housing-solid.ts). 그 결과는 하우징 화면과 get_housing_files에 나온다.
 
 export function printReport(project: LocalProject): CheckerReport | null {
   if (!project.housing) return null;
   const { inputs, notBuilt } = printInputs(project);
   const results = inputs.map(({ input, where }) => ({ result: checkPrint(input, { locale: "ko" }), where }));
-  if (results.length) notBuilt.push("STL 파일 검사는 하지 않았어요. 작업대의 STL은 완성품 모양을 상자로 대강 만든 것이라, 검사하면 실제와 상관없는 경고가 나와요. 실제 CAD에서 뽑은 STL을 올리는 자리가 생기면 검사해요.");
+  if (results.length) notBuilt.push("STL 파일 검사는 하지 않았어요. 작업대의 STL은 완성품 모양을 상자로 대강 만든 것이라, 검사하면 실제와 상관없는 경고가 나와요. 주형 틀과 속 빈 두 쪽 껍데기 STL, 직접 올린 외형 파일은 닫힌 덩어리라 따로 검사해요(하우징 화면, 외형 파일 화면).");
   return report("print", CHECKER_VERSION.print, RULES, results, notBuilt);
 }

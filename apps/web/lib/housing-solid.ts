@@ -258,6 +258,47 @@ export async function buildRegion(project: LocalProject, regionId: string): Prom
   }
 }
 
+// ───────────── 화면과 AI가 읽는 요약 ─────────────
+
+export type PieceSummary = { id: string; piece: SolidFile["piece"]; label: string; sizeMm: [number, number, number]; volumeMm3: number; triangles: number; findings: MeshFinding[]; skipped: string[] };
+export type RegionMakeSummary = {
+  regionId: string; name: string; kind: "mold" | "shell";
+  /** 사람이 정해야 하는 값 (묻는 자리) */
+  questions: string[]; notes: string[];
+  /** 만들지 못한 이유. 있으면 pieces는 비어 있다 */
+  blocked: string | null;
+  pieces: PieceSummary[];
+  /** 주형: 부을 재료의 부피(서버가 잰 값)와 여유 10%를 더한 ml, 속 빈 모양으로 쟀는지 */
+  cast?: { mm3: number; ml: number; hollow: boolean; moldMm3: number; draftDeg: number; marginMm: number; pourMm: number; ventMm: number; pinMm: number | null };
+  /** 껍데기: 벽 부피, 빈 속 부피, 가른 자리, 턱이 있는지 */
+  shell?: { shellMm3: number; cavityMm3: number; axis: string; atMm: number; wallMm: number; lip: boolean; openings: number; solidShapes: string[] };
+};
+
+/** 프로젝트의 주형 틀·속 빈 껍데기를 모두 만들어 보고 크기·부피·메시 검사 결과를 모은다. 파일 내용은 넣지 않는다 */
+export async function housingMakeSummary(project: LocalProject): Promise<RegionMakeSummary[]> {
+  const form = project.productForm, plan = project.housing;
+  if (!form || !plan) return [];
+  const tol = printerFacts(project).printToleranceMm ?? null;
+  const out: RegionMakeSummary[] = [];
+  for (const region of plan.regions) {
+    const cast = isCast(region.method);
+    const files = solidFiles(region, form, tol);
+    if (!cast && !files.files.length) continue;
+    if (!cast && (project.uploads ?? []).some((u) => u.regionId === region.id)) continue;
+    const base = { regionId: region.id, name: region.name, kind: cast ? "mold" as const : "shell" as const, questions: files.questions, notes: files.notes };
+    try {
+      const built = await buildRegion(project, region.id);
+      if (!built) continue;
+      const pieces = built.pieces.map(({ stl: _stl, suffix: _suffix, ...p }) => ({ ...p, id: `housing:${region.id}:${p.piece}`, volumeMm3: Math.round(p.volumeMm3) }));
+      if (built.kind === "mold") out.push({ ...base, blocked: null, pieces, cast: { mm3: Math.round(built.castMm3), ml: built.castMl, hollow: built.hollow, moldMm3: Math.round(built.moldMm3), draftDeg: built.spec.draftDeg, marginMm: built.spec.marginMm, pourMm: built.spec.pourMm, ventMm: built.spec.ventMm, pinMm: built.spec.pinClearanceMm != null ? built.spec.pinMm : null } });
+      else out.push({ ...base, blocked: null, pieces, shell: { shellMm3: Math.round(built.shellMm3), cavityMm3: Math.round(built.cavityMm3), axis: built.spec.axis, atMm: built.spec.atMm, wallMm: built.spec.wallMm, lip: built.lip, openings: built.openings, solidShapes: built.solidShapes } });
+    } catch (error) {
+      out.push({ ...base, blocked: error instanceof SolidError ? error.message : "이 부위는 파일로 만들지 못했어요.", pieces: [] });
+    }
+  }
+  return out;
+}
+
 // ───────────── 올린 껍데기 안에 넣는 부품 받침대 ─────────────
 
 export type TraySpec = { clearanceMm: number; screw: { name: string; mm: number } | null; questions: string[] };
