@@ -120,7 +120,8 @@ export const FIVE_PROJECT_CARDS: PartCard[] = [
       "RAM이 512MB예요. 큰 언어 모델을 이 보드 안에서 돌리기는 어려워요.",
       "3V3 핀에서 뽑을 수 있는 전류 한도는 공식 문서에서 찾지 못했어요. 작은 센서·화면 정도만 물리고, 큰 부하는 따로 전원을 써요."
     ],
-    board: { platform: "linux", ioRecommendedMa: null, ioAbsoluteMaxMa: 16, rail3v3MaxMa: null, rail5vMaxMa: null, ioTolerates5V: false, ioTotalMaxMa: 50 },
+    // ramMb 512: 같은 카드의 출처(제품 문서)에 적힌 메모리. 기기에서 AI를 돌릴 수 있는지 견줄 때 쓴다(lib/unit-setup.ts)
+    board: { platform: "linux", ioRecommendedMa: null, ioAbsoluteMaxMa: 16, rail3v3MaxMa: null, rail5vMaxMa: null, ioTolerates5V: false, ioTotalMaxMa: 50, ramMb: 512 },
     unverified: ["3V3 핀 전류 한도", "5V 핀 전류 한도", "보드 높이"],
     sourceUrls: [...PI_SOURCES, `${RPI_DOCS}/computers/zero/zero-models.adoc`, "https://cdn.sparkfun.com/assets/f/8/d/a/c/Raspberry_Pi_Zero_2_W_Product_Brief.pdf"], verifiedAt: VERIFIED
   },
@@ -138,7 +139,8 @@ export const FIVE_PROJECT_CARDS: PartCard[] = [
       "보드만 켰을 때 약 800mA를 써요. 일을 시키면 훨씬 더 써서, 방열판이나 팬이 필요할 수 있어요.",
       "3V3 핀에서 뽑을 수 있는 전류 한도는 공식 문서에서 찾지 못했어요."
     ],
-    board: { platform: "linux", ioRecommendedMa: null, ioAbsoluteMaxMa: null, rail3v3MaxMa: null, rail5vMaxMa: null, ioTolerates5V: false, ioTotalMaxMa: 50 },
+    // ramMb는 비워 둔다: 라즈베리 파이 5는 메모리가 판마다 달라서(2·4·8·16GB) 카드 하나로 값을 정할 수 없다
+    board: { platform: "linux", ioRecommendedMa: null, ioAbsoluteMaxMa: null, rail3v3MaxMa: null, rail5vMaxMa: null, ioTolerates5V: false, ioTotalMaxMa: 50, ramMb: null },
     unverified: ["GPIO 핀당 전류 한도(공식 문서에 '정해지지 않음')", "3V3 핀 전류 한도", "5V 핀 전류 한도", "보드 높이"],
     sourceUrls: [...PI_SOURCES, `${RPI_DOCS}/computers/raspberry-pi/usb-bus-on-raspberry-pi.adoc`, `${RPI_DOCS}/computers/sbcs/sbc-models.adoc`, "https://cdn.sparkfun.com/assets/9/9/0/d/e/raspberry-pi-5-product-brief.pdf"], verifiedAt: VERIFIED
   },

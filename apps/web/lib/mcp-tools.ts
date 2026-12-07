@@ -3,7 +3,7 @@ import { z } from "zod";
 import { buildFromSubmission } from "./build-pipeline";
 import { PlanSchema } from "./plan-schema";
 import { applyAgentPlan, createProject, getMakerProfile, getProject, listProjects, mutateProject, saveMakerProfile } from "./local-project-store";
-import type { AgentId, AgentPlan, DevProfile, LocalProject, MakerProfile } from "./project-types";
+import type { AgentId, AgentPlan, DevProfile, LocalProject, MakerProfile, BuildResult } from "./project-types";
 import { CHECKLIST, checklistMissing, checklistText } from "./checklist";
 import type { AssemblyGuide, BuildPlan, ProductForm } from "./project-types";
 import { approvedCad, blockingChecks } from "./build-pipeline";
@@ -53,6 +53,8 @@ import { qaOf, qaProgress } from "./qa";
 import { RELEASE_LOCKED_TOOLS, isComplete, releaseLockMessage, releaseOf, releaseSummary } from "./release";
 import { tools as firmwareTools, GUIDE_SECTION as FIRMWARE_GUIDE } from "./tools/firmware-tools";
 import { tools as scopeTools, GUIDE_SECTION as SCOPE_GUIDE } from "./tools/scope-tools";
+import { tools as unitTools, GUIDE_SECTION as UNIT_GUIDE } from "./tools/unit-tools";
+import { contractFor, contractLinkNote, EXTERNAL, hasUnits, linkJsonSchema, linksOf, partnerName, putContract, unitJsonSchema, unitOrderProblems, unitsBrief, unitsOf } from "./units";
 import { tools as deviceTools, GUIDE_SECTION as DEVICE_GUIDE } from "./tools/device-tools";
 import { BUILD_GATED_TOOLS, analysisLine, gateMessage, gateNext, gateOpen, gateState } from "./analysis";
 import { tools as housingTools, GUIDE_SECTION as HOUSING_FLOW_GUIDE } from "./tools/housing-tools";
@@ -100,6 +102,7 @@ export const SERVER_INSTRUCTIONS = [
   "비용은 항상 원 단위 숫자로 말하고 예산과 비교한다. 예산은 사용자의 것이라 미리 한계를 가정해 길을 막지 않고, 넣은 예산에 맞는 가격대의 부품을 고른다. 넘으면 예산 상향·단계 개발·대체 부품을 숫자로 제안하고 영수증(cost.receipt)으로 보여 준다. 부품은 보드에 연결할 수 있는 모듈로 제안하고 완제품 기기는 기본 제안으로 쓰지 않는다.",
   "사용자가 이미 가진 부품은 사라고 하지 않는다. get_project의 profile.ownedParts를 먼저 보고, 거기 있는 부품은 비용에서 빼고 '가지고 계신 걸 씁니다'라고 말한다. 대화 중에 \"이건 집에 있어요\"라는 말이 나오면 set_maker_profile의 ownedParts에 더한다(기존 목록을 함께 보낸다). 가진 부품의 값이 설계에 맞는지는 사람이 확인해야 하므로, 값이 중요한 부품(저항·전지·레귤레이터)은 몇 Ω·몇 mAh인지 되묻는다.",
   "언제 사라고 할지는 get_project의 sourcing을 보고 말한다. when=ready만 \"지금 주문하세요\"라고 하고, wait_design은 회로 승인 전이라 바뀔 수 있으니 기다리게, blocked는 꼭 고칠 것을 먼저 고치게, verify는 why에 적힌 것을 확인하고 사게 안내한다. 승인 전에 전체 주문을 권하지 않는다 — 설계가 바뀌면 그 돈이 버려진다.",
+  "보드가 둘 이상이거나(모터 보드 + 리눅스 컴퓨터) 같은 장치를 여러 대 만드는 설계(센서 노드 여러 개)는 보드 하나짜리로 줄이지 않는다. 회로(submit_circuit)의 units에 코드가 올라가는 장치마다 보드·역할·핀 배치를, links에 장치 사이 연결을 적는다. 그러면 장치마다 코드 파일과 올린 기록이 따로 생기고, 서버가 장치마다 핀을, 연결마다 공통 접지와 전압 레벨을 검사한다. 리눅스 장치는 서버가 설정 묶음(운영체제 준비·첫 설정 스크립트·자동 실행 서비스·원격 접속 점검표·프로그램 시작 코드)을 작업대에 만들고, 기기에서 돌리는 AI와 리눅스 설정은 set_unit_setup으로 정한다. 비밀번호·토큰은 어느 도구에도 넣지 않는다. 순서는 '장치마다 혼자 확인 → 서로 잇기'다. 자세한 방법은 dalgeurak_guide의 '장치가 여럿인 설계'를 본다.",
   "회로 승인, 3D 목업 승인, 대장간 입장은 사람만 대시보드에서 한다. 너는 승인했다고 말하거나 승인된 것처럼 진행하지 않는다.",
   "확인·측정·실행하지 않은 것은 unknown으로 둔다. 웹 검색을 쓸 수 있으면 부품·데이터시트·가격·메이커스페이스를 찾아도 되지만, 출처 링크와 확인 날짜를 record_part_source로 남기고 가격·재고는 '검색 시점 기준, 구매 전 확인'으로 안내한다. 찾지 못한 값은 꾸며내지 않는다.",
   "만든 기기가 달그락의 알림을 받거나 측정값·필기 획을 달그락으로 보내는 설계라면 device_api_guide를 먼저 읽는다. 기기 등록과 열쇠 보기는 사람만 화면에서 한다. 너는 기기 열쇠를 묻지도, 받아 적지도, 코드에 넣지도 않는다.",
@@ -364,7 +367,7 @@ const blueprintJsonSchema = {
   type: "object", additionalProperties: false,
   required: ["title", "board", "supplyVoltage", "sensor", "actuator", "camera", "enclosure", "behavior", "pinAssignments", "loopSteps", "assumptions", "humanChecks"],
   properties: {
-    title: { type: "string", description: "100자 이내" }, board: { type: "string", description: "Arduino 프레임워크 보드 1개" },
+    title: { type: "string", description: "100자 이내" }, board: { type: "string", description: "코드가 올라가는 보드. 보드가 둘 이상이면 units에 장치마다 적는다(그때 이 값은 첫 장치의 보드로 갈음된다)" },
     supplyVoltage: { type: "number", description: "1~24 (권장 3.3~12)" },
     sensor: { type: "string", description: "한 항목 또는 '없음'" }, actuator: { type: "string", description: "한 항목 또는 '없음'" }, camera: { type: "string", description: "한 항목 또는 '없음'" },
     enclosure: { type: "object", additionalProperties: false, required: ["widthMm", "depthMm", "heightMm", "wallMm"], properties: { widthMm: { type: "number", description: "20~300" }, depthMm: { type: "number", description: "20~300" }, heightMm: { type: "number", description: "15~300" }, wallMm: { type: "number", description: "1.2~6" } } },
@@ -373,7 +376,9 @@ const blueprintJsonSchema = {
     loopSteps: { type: "array", minItems: 1, maxItems: 4, items: { type: "string" } },
     assumptions: { type: "array", maxItems: 4, items: { type: "string" } },
     humanChecks: { type: "array", maxItems: 4, items: { type: "string" } },
-    components: { type: "array", maxItems: 16, description: "실제 부품 목록. 쓰면 기본 템플릿 대신 이대로 회로를 만든다 (nets와 함께). 보드 내장 기능은 builtin, 끼우는 보드·화면은 socket.", items: { type: "object", additionalProperties: false, required: ["ref", "type", "valueOrModel", "reason", "connection"], properties: { ref: { type: "string", description: "U1, MIC1, CAM1, DISP1, SPK1, AMP1, BAT1 등" }, type: { type: "string" }, valueOrModel: { type: "string", description: "구체적인 모델명 (저항은 값 포함, 예: 220Ω)" }, reason: { type: "string" }, connection: { type: "string", enum: ["builtin", "socket", "qwiic", "grove", "breadboard", "solder"] }, catalogId: { type: "string", description: "find_part_cards로 찾은 부품 카드 id. 카드가 있으면 꼭 넣는다 (전압·핀 규칙 검사와 실제 모양 조립도에 쓰임)" } } } },
+    units: unitJsonSchema,
+    links: linkJsonSchema,
+    components: { type: "array", maxItems: 24, description: "실제 부품 목록. 쓰면 기본 템플릿 대신 이대로 회로를 만든다 (nets와 함께). 보드 내장 기능은 builtin, 끼우는 보드·화면은 socket.", items: { type: "object", additionalProperties: false, required: ["ref", "type", "valueOrModel", "reason", "connection"], properties: { ref: { type: "string", description: "U1, MIC1, CAM1, DISP1, SPK1, AMP1, BAT1 등" }, type: { type: "string" }, valueOrModel: { type: "string", description: "구체적인 모델명 (저항은 값 포함, 예: 220Ω)" }, reason: { type: "string" }, connection: { type: "string", enum: ["builtin", "socket", "qwiic", "grove", "breadboard", "solder"] }, catalogId: { type: "string", description: "find_part_cards로 찾은 부품 카드 id. 카드가 있으면 꼭 넣는다 (전압·핀 규칙 검사와 실제 모양 조립도에 쓰임)" } } } },
     nets: { type: "array", maxItems: 40, description: "배선. 전원·GND·신호 net마다 연결되는 단자 'REF.PIN' 목록 (예: VBUS: [U1.5V, AMP1.VIN])", items: { type: "object", additionalProperties: false, required: ["name", "kind", "members"], properties: { name: { type: "string" }, kind: { type: "string", enum: ["power", "ground", "signal"] }, members: { type: "array", minItems: 2, items: { type: "string" } } } } },
     platform: { type: "string", enum: ["arduino", "micropython", "linux"], description: "코드 종류. 생략하면 보드 이름으로 정한다: 라즈베리파이(리눅스)=linux(Python), 피코=micropython, 나머지=arduino(.ino)" },
     shape: { type: "array", maxItems: 16, description: "3D 목업 외형. 이미지·설명의 구조를 기본 도형으로 (mm, 바닥 중심 원점, position은 도형 바닥 중심)", items: { type: "object", additionalProperties: false, required: ["name", "primitive", "size", "position"], properties: { name: { type: "string", description: "예: 머리, 왼쪽 귀, 몸통, 눈(카메라)" }, primitive: { type: "string", enum: ["box", "sphere", "cylinder", "cone"] }, size: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "[폭 x, 깊이 y, 높이 z]" }, position: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "[x, y, z] z는 바닥에서 높이" }, color: { type: "string", description: "#RRGGBB" } } } }
@@ -432,12 +437,17 @@ const PHASE_NEXT: Record<string, string> = {
   brainstorm: "① 아이디어 분석·급 안내·기능 블록(set_project_scope) → ② 참고 링크가 있으면 record_reference → ③ get_checklist의 선택지로 체크리스트 → ④ 형태 질문(몸의 느낌 먼저) 후 완성품 미리보기(set_product_form. 하우징을 나중에 정하면 확인받고 partsOnly로 부품 배치만) → ⑤ 대장의 전체 설계도(set_build_plan, 예산이 모자라면 cost.receipt 영수증) → ⑥ 1단계 회로(submit_circuit) 순서예요. 빠진 것부터 하세요.",
   circuit: "사용자에게 대시보드에서 회로를 확인하고 '회로 승인'을 눌러 달라고 안내하세요. 수정이 필요하면 submit_circuit으로 다시 제출할 수 있어요.",
   mockup: "사용자에게 대시보드에서 3D 목업을 돌려보고 '3D 승인'을 눌러 달라고 안내하세요.",
-  handoff: "설계도 1단계의 조립 가이드(set_assembly_guide: 실제 기판 치수 위 부품 배치·배선 단계·문제 카드)를 만들고, set_team으로 팀을 정한 뒤 대시보드에서 '대장간 입장'을 눌러 달라고 안내하세요.",
+  handoff: "설계도 1단계의 조립 가이드(set_assembly_guide: 실제 기판 치수 위 부품 배치·배선 단계·문제 카드. 장치가 여럿이면 단계마다 unit을 적어 '장치마다 혼자 확인 → 서로 잇기' 순서로)를 만들고, set_team으로 팀을 정한 뒤 대시보드에서 '대장간 입장'을 눌러 달라고 안내하세요.",
   workshop: "사용자는 대시보드의 조립 가이드를 단계별로 따라 해요. assemblyReports(문제 카드 확인 결과)를 읽고 원인을 좁혀 답하고, 다음 단계 가이드가 필요하면 set_assembly_guide로 갱신하세요. 매 턴을 log_team_turn으로 기록하세요."
 };
 
 /** 다음에 할 일. 빌드 시작 문 앞이면 그 안내가 먼저다 */
-const nextFor = (project: LocalProject) => (workflowFor(project).phase === "brainstorm" ? gateNext(project) : null) ?? PHASE_NEXT[workflowFor(project).phase];
+const nextFor = (project: LocalProject) => {
+  const base = (workflowFor(project).phase === "brainstorm" ? gateNext(project) : null) ?? PHASE_NEXT[workflowFor(project).phase];
+  // 장치가 여럿인 설계는 장치별로 남은 일을 덧붙인다 (lib/units.ts)
+  const units = unitsBrief(project)?.next;
+  return units ? `${base}\n장치: ${units}` : base;
+};
 
 /** 단계의 다음 할 일에 하우징 흐름(임시·다시 확인)을 덧붙인다 */
 function nextOf(project: LocalProject): string {
@@ -488,6 +498,9 @@ function summarize(project: LocalProject, context: ToolContext) {
     qa: { progress: qaProgress(qaOf(project)), items: qaOf(project).items.map(({ id, area, title, result }) => ({ id, area, title, status: result?.status ?? null })), openIssues: qaOf(project).issues.filter((x) => x.status === "open") },
     release: releaseSummary(project),
     firmware: firmwareBrief(project),
+    // 코드가 올라가는 장치들: 장치마다 보드·올리는 방법·코드 파일·올린 기록·남은 일, 장치 사이 연결과 데이터 약속 여부. lib/units.ts
+    units: unitsBrief(project),
+    unitContracts: (project.unitContracts ?? []).map((c) => ({ ...c, runs: c.runs.slice(-3) })),
     ideSetupPath: "/find/setup",
     uploadGuide: uploadGuideFor((project.build?.blueprint.components ?? []).find((c) => findCard(c.catalogId)?.type === "board")?.catalogId),
     safety: project.safety ?? null,
@@ -523,6 +536,14 @@ function summarize(project: LocalProject, context: ToolContext) {
     recentMessages: project.messages.slice(-8).map(({ role, agent, channel, text }) => ({ role, agent, channel, text })),
     dashboardUrl: context.dashboardUrl
   };
+}
+
+/** 회로 제출 결과에 붙이는 장치·연결 검사 요약. 확인하지 못한 것을 통과처럼 읽지 않게 따로 적는다 */
+function unitNote(build: BuildResult): string {
+  if (!hasUnits(build.blueprint)) return "";
+  const checks = build.checks.filter((c) => c.id.startsWith("unit:"));
+  const line = (title: string, list: typeof checks) => list.length ? `\n${title}: ${list.map((c) => `${c.message}${c.fix ? ` 고치는 방법: ${c.fix}` : ""}`).join(" / ")}` : "";
+  return `\n장치 ${unitsOf(build.blueprint).length}가지의 코드 파일을 따로 만들었어요: ${build.artifacts.filter((a) => a.kind === "firmware").map((a) => a.filename).join(", ")}.${line("장치 사이 연결에서 꼭 고칠 것", checks.filter((c) => c.severity === "blocked"))}${line("장치 사이 연결에서 확인하지 못한 것(통과가 아니에요)", checks.filter((c) => c.verdict === "unknown"))}`;
 }
 
 const checklistUrl = (project: LocalProject, context: ToolContext) => withLinkParams(context.dashboardUrl, { p: project.id, open: "profile" });
@@ -570,7 +591,8 @@ const FOCUS: Record<string, Pick1[]> = {
   record_reference: ["references"],
   set_product_form: ["productForm", "productFormFindings", "housingStatus", "files"],
   set_build_plan: ["buildPlan", "files"],
-  submit_circuit: ["circuit", "files", "sourcing"],
+  submit_circuit: ["circuit", "files", "sourcing", "units"],
+  set_unit_setup: ["units", "files"],
   set_team: ["team"],
   log_team_turn: ["files", (s) => ({ sharedUpdates: s.sharedUpdates.slice(-3) })],
   record_task_result: [(s) => ({ evidence: s.evidence.slice(-3) })],
@@ -582,7 +604,7 @@ const FOCUS: Record<string, Pick1[]> = {
   set_power_budget: ["power", "powerSuggestedLoads"],
   set_test_plan: ["testPlan"], record_test_result: ["testPlan"],
   set_safety_review: ["safety", "safetyRequired"],
-  set_data_contract: ["dataContract", "dataContractFindings"], check_data_contract: ["dataContractFindings"],
+  set_data_contract: ["dataContract", "dataContractFindings", "unitContracts", "units"], check_data_contract: ["dataContractFindings", "unitContracts"],
   set_assembly_guide: ["assembly", "assemblyPlanCheck", "assemblyLibraryCards", "designChecks"],
   record_assembly_result: [(s) => ({ assemblyReports: s.assemblyReports.slice(-3) })],
   expand_assembly_step: ["assemblyDetails"],
@@ -594,7 +616,7 @@ const FOCUS: Record<string, Pick1[]> = {
   propose_design_change: ["designChanges"],
   record_verification: ["verification"],
   set_qa_checklist: ["qa"], record_qa_result: ["qa"], report_qa_issue: ["qa"], resolve_qa_issue: ["qa"],
-  set_firmware_notes: ["firmware"], record_firmware_flash: ["firmware"],
+  set_firmware_notes: ["firmware", "units"], record_firmware_flash: ["firmware", "units"],
   add_makerspace: ["profile"], set_learning_mode: ["profile"]
 };
 
@@ -726,7 +748,8 @@ const AssemblySchema = z.object({
     prepared: z.boolean().optional(),
     easy: z.array(z.string().min(1).max(160)).max(10).optional(),
     actions: z.array(z.object({ kind: z.enum(["dry_fit", "cut", "place", "join", "wire", "solder", "close", "flash", "measure"]), target: z.string().min(1).max(24), onto: z.string().min(1).max(24).optional(), method: z.enum(["screw", "heat_insert", "snap", "magnet", "tape", "glue", "slot", "sew", "velcro", "header", "breadboard", "connector", "solder", "rest"]).optional(), tools: z.array(z.string().min(1).max(40)).max(6), consumables: z.array(z.string().min(1).max(60)).max(6) }).strict()).max(12).optional(),
-    requires: z.array(z.number().int().min(1).max(20)).max(8).optional()
+    requires: z.array(z.number().int().min(1).max(20)).max(8).optional(),
+    unit: z.string().regex(/^[a-z][a-z0-9_]{0,23}$/).optional()
   }).strict()).min(1).max(20)
 }).strict();
 
@@ -750,7 +773,7 @@ export const TOOLS: ToolDefinition[] = [
     description: "달그락 대장간의 단계, 역할, 기록 규칙을 읽는다. 처음 쓸 때나 규칙이 헷갈릴 때 먼저 호출한다.",
     inputSchema: { type: "object", additionalProperties: false, properties: {} },
     annotations: { readOnlyHint: true },
-    run: async (_input, context) => ({ text: `${GUIDE}\n\n${[REVISION_GUIDE, VERIFY_GUIDE, FILE_GUIDE, LEARN_GUIDE, FINISH_GUIDE, PLACE_GUIDE, ASSEMBLY_PLAN_GUIDE, QA_GUIDE, RELEASE_GUIDE, FIRMWARE_GUIDE, DEVICE_GUIDE].join("\n\n")}\n\n현재 서버 도구 (${TOOLS.length}개): ${TOOLS.map((t) => t.name).join(", ")}\n내 대시보드: ${context.dashboardUrl}` })
+    run: async (_input, context) => ({ text: `${GUIDE}\n\n${[REVISION_GUIDE, VERIFY_GUIDE, FILE_GUIDE, LEARN_GUIDE, FINISH_GUIDE, PLACE_GUIDE, ASSEMBLY_PLAN_GUIDE, QA_GUIDE, RELEASE_GUIDE, FIRMWARE_GUIDE, UNIT_GUIDE, DEVICE_GUIDE].join("\n\n")}\n\n현재 서버 도구 (${TOOLS.length}개): ${TOOLS.map((t) => t.name).join(", ")}\n내 대시보드: ${context.dashboardUrl}` })
   },
   {
     name: "list_projects", title: "내 프로젝트 목록",
@@ -921,7 +944,7 @@ export const TOOLS: ToolDefinition[] = [
   },
   {
     name: "submit_circuit", title: "첫 목업 회로 제출",
-    description: "설계도(set_build_plan)의 1단계 회로를 제출한다 (brainstorm 또는 circuit 단계). blueprint.components와 nets에 실제 부품과 배선을 쓰면 그대로 회로도가 되고, blueprint.shape에 외형을 도형으로 쓰면 3D 목업이 그 형태로 만들어진다. 서버가 펌웨어(.ino)와 규칙 검사(납땜 필요 여부 포함)를 만들고 Evaluator 할 일을 추가한다. review에는 설계와 분리된 검토를 담는다. 제출 뒤 사용자가 대시보드에서 승인해야 3D 목업으로 넘어간다.",
+    description: "보드가 둘 이상이거나 같은 장치를 여러 대 만드는 설계는 blueprint.units(장치마다 보드·역할·핀 배치·대수)와 blueprint.links(장치 사이 연결)를 꼭 쓴다: 서버가 장치마다 코드 파일을 만들고, 장치마다 그 보드에서 핀을, 연결마다 공통 접지와 전압 레벨을 검사한다(dalgeurak_guide의 '장치가 여럿인 설계'). 설계도(set_build_plan)의 1단계 회로를 제출한다 (brainstorm 또는 circuit 단계). blueprint.components와 nets에 실제 부품과 배선을 쓰면 그대로 회로도가 되고, blueprint.shape에 외형을 도형으로 쓰면 3D 목업이 그 형태로 만들어진다. 서버가 펌웨어(.ino)와 규칙 검사(납땜 필요 여부 포함)를 만들고 Evaluator 할 일을 추가한다. review에는 설계와 분리된 검토를 담는다. 제출 뒤 사용자가 대시보드에서 승인해야 3D 목업으로 넘어간다.",
     inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "blueprint", "review"], properties: { projectId, blueprint: blueprintJsonSchema, review: reviewJsonSchema } },
     run: async (input, context) => {
       const { projectId: id, blueprint, review } = z.object({ projectId: z.string().uuid(), blueprint: z.unknown(), review: z.unknown() }).strict().parse(input);
@@ -958,13 +981,14 @@ export const TOOLS: ToolDefinition[] = [
           ...build.evaluator.sw.requiredRuns.map((plain, index) => ({ kind: "run_firmware" as const, title: `펌웨어 확인 ${index + 1}`, plain }))
         ];
         for (const task of evaluatorTasks) p.tasks.push({ ...task, id: randomUUID(), status: "ready" });
-        const text = `회로 초안과 펌웨어를 준비했어요. ${build.evaluator.summary} 오른쪽 작업대에서 연결과 미확정 사항을 확인하고, 괜찮으면 회로 방향을 승인해주세요. 승인하면 3D 목업을 만듭니다.`;
+        const multiNote = hasUnits(build.blueprint) ? ` 장치는 ${unitsOf(build.blueprint).map((u) => `${u.name}${u.count > 1 ? ` ${u.count}대` : ""}`).join(", ")}이고, 장치마다 코드 파일이 따로 있어요.` : "";
+        const text = `회로 초안과 펌웨어를 준비했어요.${multiNote} ${build.evaluator.summary} 오른쪽 작업대에서 연결과 미확정 사항을 확인하고, 괜찮으면 회로 방향을 승인해주세요. 승인하면 3D 목업을 만듭니다.`;
         p.messages.push({ id: randomUUID(), role: "assistant", agent: "chief", channel: "main", text, createdAt: now, shared: true });
         w.sharedUpdates.push({ id: randomUUID(), agent: "hw", text: `회로 제출: ${build.blueprint.board}, ${build.blueprint.supplyVoltage}V, 부품 ${build.blueprint.components.map((c) => c.ref).join("·")}. 규칙 검사 fail ${build.checks.filter((c) => c.verdict === "fail").length}건, unknown ${build.checks.filter((c) => c.verdict === "unknown").length}건.`, createdAt: now });
         p.workflow = w;
       });
       const fails = build.checks.filter((check) => check.verdict === "fail");
-      return stored(updated, context, `회로를 제출했어요 (상태: ${build.status}).${fails.length ? `\n규칙 검사 실패: ${fails.map((f) => f.message).join(" / ")}` : ""}${designNote(updated, ["wiring"])}${updated.productForm?.recheck?.from === "submit_circuit" ? `\n회로 부품이 바뀌어 완성품 형태${updated.housing?.recheck ? "와 하우징 계획" : ""}을 다시 확인해야 해요:\n${updated.productForm.recheck.reasons.map((r) => `- ${r.message}`).join("\n")}` : ""}${updated.productForm?.partsOnly ? "\n형태는 아직 임시(부품만)예요. 회로 승인까지는 그대로 가고, 3D 승인 전에 하우징을 정해야 해요." : ""}\n사용자에게 대시보드에서 회로를 확인하고 승인해 달라고 안내하세요.`);
+      return stored(updated, context, `회로를 제출했어요 (상태: ${build.status}).${fails.length ? `\n규칙 검사 실패: ${fails.map((f) => f.message).join(" / ")}` : ""}${designNote(updated, ["wiring"])}${updated.productForm?.recheck?.from === "submit_circuit" ? `\n회로 부품이 바뀌어 완성품 형태${updated.housing?.recheck ? "와 하우징 계획" : ""}을 다시 확인해야 해요:\n${updated.productForm.recheck.reasons.map((r) => `- ${r.message}`).join("\n")}` : ""}${updated.productForm?.partsOnly ? "\n형태는 아직 임시(부품만)예요. 회로 승인까지는 그대로 가고, 3D 승인 전에 하우징을 정해야 해요." : ""}${unitNote(build)}\n사용자에게 대시보드에서 회로를 확인하고 승인해 달라고 안내하세요.`);
     }
   },
   {
@@ -1420,15 +1444,17 @@ TOOLS.push(
   },
   {
     name: "set_test_plan", title: "펌웨어 업로드·동작 테스트 계획",
-    description: "설계도 단계마다 업로드 후 확인할 테스트를 만든다: 준비(setup), 할 일(do), 기대(시리얼에 찍힐 줄 serial, 눈으로 볼 것 observe, 멀티미터로 잴 값 measure min~max). 사용자는 대시보드 '테스트' 탭에서 보드별 업로드 안내(get_project uploadGuide)를 보고 결과를 보낸다. 결과가 와도 자동으로 통과가 되지 않는다. 기존 결과는 같은 id면 유지된다.",
-    inputSchema: { type: "object", required: ["projectId", "cases"], properties: { projectId, cases: { type: "array", items: { type: "object", required: ["id", "stage", "title", "setup", "do", "expect"], properties: { id: { type: "string", description: "영문 id (예: t1-led)" }, stage: { type: "integer" }, title: { type: "string" }, setup: { type: "string" }, do: { type: "string" }, expect: { type: "object", properties: { serial: { type: "array", items: { type: "string" } }, observe: { type: "string" }, measure: { type: "object", required: ["what", "min", "max", "unit"], properties: { what: { type: "string" }, min: { type: "number" }, max: { type: "number" }, unit: { type: "string" } } } } } } } } } },
+    description: "장치가 여럿인 설계면 테스트마다 unit을 적어 장치마다 혼자 하는 테스트와, 서로 이은 뒤의 테스트(link)를 따로 둔다(혼자 하는 테스트의 stage가 link보다 앞). 설계도 단계마다 업로드 후 확인할 테스트를 만든다: 준비(setup), 할 일(do), 기대(시리얼에 찍힐 줄 serial, 눈으로 볼 것 observe, 멀티미터로 잴 값 measure min~max). 사용자는 대시보드 '테스트' 탭에서 보드별 업로드 안내(get_project uploadGuide)를 보고 결과를 보낸다. 결과가 와도 자동으로 통과가 되지 않는다. 기존 결과는 같은 id면 유지된다.",
+    inputSchema: { type: "object", required: ["projectId", "cases"], properties: { projectId, cases: { type: "array", items: { type: "object", required: ["id", "stage", "title", "setup", "do", "expect"], properties: { id: { type: "string", description: "영문 id (예: t1-led)" }, stage: { type: "integer" }, title: { type: "string" }, unit: { type: "string", description: "장치가 여럿인 설계에서 꼭 적는다: 어느 장치의 테스트인지(장치 id), 장치끼리 이은 뒤의 테스트면 link" }, setup: { type: "string" }, do: { type: "string" }, expect: { type: "object", properties: { serial: { type: "array", items: { type: "string" } }, observe: { type: "string" }, measure: { type: "object", required: ["what", "min", "max", "unit"], properties: { what: { type: "string" }, min: { type: "number" }, max: { type: "number" }, unit: { type: "string" } } } } } } } } } },
     run: async (input, context) => {
-      const Case = z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/), stage: z.number().int().min(1).max(20), title: z.string().min(1).max(80), setup: z.string().min(1).max(300), do: z.string().min(1).max(300), expect: z.object({ serial: z.array(z.string().min(1).max(80)).max(6).optional(), observe: z.string().max(200).optional(), measure: z.object({ what: z.string().min(1).max(80), min: z.number(), max: z.number(), unit: z.string().min(1).max(8) }).strict().optional() }).strict().refine((e) => e.serial?.length || e.observe || e.measure, "기대 결과(serial·observe·measure) 중 하나는 있어야 해요") }).strict();
+      const Case = z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/), stage: z.number().int().min(1).max(20), title: z.string().min(1).max(80), unit: z.string().regex(/^[a-z][a-z0-9_]{0,23}$/).optional(), setup: z.string().min(1).max(300), do: z.string().min(1).max(300), expect: z.object({ serial: z.array(z.string().min(1).max(80)).max(6).optional(), observe: z.string().max(200).optional(), measure: z.object({ what: z.string().min(1).max(80), min: z.number(), max: z.number(), unit: z.string().min(1).max(8) }).strict().optional() }).strict().refine((e) => e.serial?.length || e.observe || e.measure, "기대 결과(serial·observe·measure) 중 하나는 있어야 해요") }).strict();
       const { projectId: id, cases } = z.object({ projectId: z.string().uuid(), cases: z.array(Case).min(1).max(30) }).strict().parse(input) as { projectId: string; cases: TestCase[] };
       const project = await ownedProject(id, context);
       if (new Set(cases.map((c) => c.id)).size !== cases.length) throw new ToolError("테스트 id가 중복돼요");
       const bad = cases.filter((c) => c.expect.measure && c.expect.measure.min > c.expect.measure.max).map((c) => c.id);
       if (bad.length) throw new ToolError(`측정 범위의 min이 max보다 커요: ${bad.join(", ")}`);
+      const unitProblems = unitOrderProblems(project.build?.blueprint, [...cases].sort((a, b) => a.stage - b.stage).map((c) => ({ unit: c.unit, title: c.title })), "테스트");
+      if (unitProblems.length) throw new ToolError(`테스트 계획을 저장하지 못했어요: ${unitProblems.join(" / ")}`);
       const board = (project.build?.blueprint.components ?? []).map((c) => findCard(c.catalogId)).find((c) => c?.type === "board");
       const updated = await mutateProject(id, (p) => {
         snapshot(p, "testPlan", "set_test_plan", "테스트 계획 바꾸기 전");
@@ -1471,9 +1497,10 @@ TOOLS.push(
   },
   {
     name: "set_data_contract", title: "데이터 약속 (펌웨어 ↔ 앱)",
-    description: "보드(펌웨어)와 앱(SW)이 주고받는 한 줄 메시지를 하나의 약속으로 정한다. EE 달그락과 SW 달그락이 같이 쓴다. 통신 방식·속도(baud), 형식(kv: 'state=1;temp=23.5', csv: 'S,1,23.5', json), 메시지마다 방향(device_to_app/app_to_device)·시작 글자(prefix)·값(이름·타입·단위·범위)·예시를 넣는다. 서버가 예시가 규칙에 맞는지 검사하고, 펌웨어 코드(통신 속도·보내는 코드), SW 명세(write_dev_spec의 dataInterface), 테스트 계획의 시리얼 기대값과 대조해 dataContractFindings로 돌려준다. 펌웨어용 contract.h와 앱용 contract.ts가 작업대에 생기고, SW 명세서에도 들어간다. 사용자는 보드를 연결해 시리얼 모니터 줄을 붙여 넣어 실제로 맞는지 검사한다.",
+    description: "장치가 여럿인 설계에서 장치끼리(모터 보드 ↔ 리눅스 컴퓨터, 센서 노드 → 컴퓨터) 주고받는 줄은 contract.between에 두 장치 id를 넣어 쌍마다 따로 정한다. 보드(펌웨어)와 앱(SW)이 주고받는 한 줄 메시지를 하나의 약속으로 정한다. EE 달그락과 SW 달그락이 같이 쓴다. 통신 방식·속도(baud), 형식(kv: 'state=1;temp=23.5', csv: 'S,1,23.5', json), 메시지마다 방향(device_to_app/app_to_device)·시작 글자(prefix)·값(이름·타입·단위·범위)·예시를 넣는다. 서버가 예시가 규칙에 맞는지 검사하고, 펌웨어 코드(통신 속도·보내는 코드), SW 명세(write_dev_spec의 dataInterface), 테스트 계획의 시리얼 기대값과 대조해 dataContractFindings로 돌려준다. 펌웨어용 contract.h와 앱용 contract.ts가 작업대에 생기고, SW 명세서에도 들어간다. 사용자는 보드를 연결해 시리얼 모니터 줄을 붙여 넣어 실제로 맞는지 검사한다.",
     inputSchema: { type: "object", required: ["projectId", "contract"], properties: { projectId, contract: { type: "object", required: ["transport", "format", "baud", "messages"], properties: {
-      transport: { type: "string", enum: ["serial", "ble", "wifi_http", "wifi_mqtt"] }, format: { type: "string", enum: ["kv", "csv", "json"], description: "초보자는 kv를 권장" }, baud: { type: ["integer", "null"], description: "시리얼이면 115200 등" },
+      between: { type: "array", minItems: 2, maxItems: 2, items: { type: "string" }, description: "장치 쌍의 약속일 때: 두 장치의 id (상대가 이미 가진 컴퓨터·휴대폰이면 pc·phone). device_to_app은 첫째 → 둘째 방향이다. 쌍마다 따로 저장된다. 비우면 보드 ↔ 앱의 약속" },
+      transport: { type: "string", enum: ["serial", "ble", "wifi_http", "wifi_mqtt"], description: "선(UART)·USB로 이은 장치 쌍은 serial" }, format: { type: "string", enum: ["kv", "csv", "json"], description: "초보자는 kv를 권장" }, baud: { type: ["integer", "null"], description: "시리얼이면 115200 등" },
       messages: { type: "array", items: { type: "object", required: ["id", "direction", "prefix", "description", "fields", "example"], properties: {
         id: { type: "string", description: "영문 소문자 (예: state, cmd)" }, direction: { type: "string", enum: ["device_to_app", "app_to_device"] }, prefix: { type: "string", description: "이 메시지가 시작하는 글자. kv면 첫 이름= (예: 'state='), csv면 'S', json이면 '{\"t\":\"state\"'" }, description: { type: "string" }, every: { type: "string", description: "보내는 주기 (예: 1초마다, 버튼 누를 때)" },
         fields: { type: "array", items: { type: "object", required: ["name", "type"], properties: { name: { type: "string" }, type: { type: "string", enum: ["int", "float", "bool", "string", "enum"] }, unit: { type: "string" }, min: { type: "number" }, max: { type: "number" }, values: { type: "array", items: { type: "string" } } } } },
@@ -1483,10 +1510,33 @@ TOOLS.push(
     run: async (input, context) => {
       const Field = z.object({ name: z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,23}$/), type: z.enum(["int", "float", "bool", "string", "enum"]), unit: z.string().max(12).optional(), min: z.number().optional(), max: z.number().optional(), values: z.array(z.string().max(24)).max(12).optional() }).strict();
       const Msg = z.object({ id: z.string().regex(/^[a-z][a-z0-9_]{0,23}$/), direction: z.enum(["device_to_app", "app_to_device"]), prefix: z.string().min(1).max(40), description: z.string().min(1).max(200), every: z.string().max(60).optional(), fields: z.array(Field).min(1).max(12), example: z.string().min(1).max(200) }).strict();
-      const { projectId: id, contract } = z.object({ projectId: z.string().uuid(), contract: z.object({ transport: z.enum(["serial", "ble", "wifi_http", "wifi_mqtt"]), format: z.enum(["kv", "csv", "json"]), baud: z.number().int().min(300).max(2_000_000).nullable(), messages: z.array(Msg).min(1).max(12) }).strict() }).strict().parse(input) as { projectId: string; contract: Omit<DataContract, "runs" | "updatedAt"> & { messages: ContractMessage[] } };
+      const { projectId: id, contract } = z.object({ projectId: z.string().uuid(), contract: z.object({ between: z.tuple([z.string().regex(/^[a-z][a-z0-9_]{0,23}$/), z.string().regex(/^[a-z][a-z0-9_]{0,23}$/)]).optional(), transport: z.enum(["serial", "ble", "wifi_http", "wifi_mqtt"]), format: z.enum(["kv", "csv", "json"]), baud: z.number().int().min(300).max(2_000_000).nullable(), messages: z.array(Msg).min(1).max(12) }).strict() }).strict().parse(input) as { projectId: string; contract: Omit<DataContract, "runs" | "updatedAt"> & { messages: ContractMessage[] } };
       const project = await ownedProject(id, context);
       const problems = selfCheck(contract);
       if (problems.length) throw new ToolError(`데이터 약속을 저장하지 못했어요: ${problems.slice(0, 6).join(" / ")}`);
+      // 장치 쌍의 약속: 쌍마다 따로 둔다. 장치마다 그 약속의 코드가 작업대에 생긴다 (lib/units.ts · lib/units-linux.ts)
+      if (contract.between) {
+        const pair = contract.between;
+        const blueprint = project.build?.blueprint;
+        const ids = unitsOf(blueprint).map((u) => u.id);
+        if (!hasUnits(blueprint)) throw new ToolError("장치 쌍의 약속(between)은 회로(submit_circuit)에 units를 적은 설계에서 써요. 보드 하나와 앱 사이의 약속이면 between 없이 저장해 주세요.");
+        if (!ids.includes(pair[0])) throw new ToolError(`between의 첫째 '${pair[0]}'은 이 설계의 장치가 아니에요. 장치: ${ids.join(", ")}`);
+        if (!ids.includes(pair[1]) && !(EXTERNAL as readonly string[]).includes(pair[1])) throw new ToolError(`between의 둘째 '${pair[1]}'은 이 설계의 장치도, pc·phone·cloud도 아니에요. 장치: ${ids.join(", ")}`);
+        if (pair[0] === pair[1]) throw new ToolError("between의 두 장치가 같아요.");
+        if (!linksOf(blueprint).some((l) => (l.from === pair[0] && l.to === pair[1]) || (l.from === pair[1] && l.to === pair[0]))) throw new ToolError(`${partnerName(blueprint, pair[0])}와 ${partnerName(blueprint, pair[1])} 사이의 연결이 회로의 links에 없어요. 무엇으로 이어지는지(선·USB·무선)를 회로에 먼저 적어 주세요.`);
+        const note = contractLinkNote(blueprint, pair, contract.transport);
+        if (note) throw new ToolError(`데이터 약속을 저장하지 못했어요: ${note}`);
+        const label = `${partnerName(blueprint, pair[0])} ↔ ${partnerName(blueprint, pair[1])}`;
+        const saved = await mutateProject(id, (p) => {
+          const now = new Date().toISOString();
+          p.unitContracts = putContract(p.unitContracts, { ...contract, between: pair, runs: contractFor(p, pair)?.runs ?? [], updatedAt: now });
+          const w = workflowFor(p);
+          p.messages.push({ id: randomUUID(), role: "assistant", agent: "sw", channel: w.phase === "workshop" && w.activeAgents.includes("sw") ? "sw" : "main", text: `${label}가 주고받을 데이터 약속을 정했어요: ${contract.messages.map((m) => `${m.direction === "device_to_app" ? "→" : "←"} ${m.example}`).join(" / ")}.\n\n장치마다 이 약속대로 읽고 보내는 코드 파일이 작업대에 생겼어요.`, createdAt: now, shared: true });
+          w.sharedUpdates.push({ id: randomUUID(), agent: "sw", text: `데이터 약속 ${pair.join(" ↔ ")}: ${contract.transport} ${contract.format} · ${contract.messages.map((m) => m.id).join(", ")}`, createdAt: now });
+          p.workflow = w;
+        });
+        return stored(saved, context, `${label}의 데이터 약속을 저장했어요. device_to_app은 ${partnerName(blueprint, pair[0])} → ${partnerName(blueprint, pair[1])} 방향이에요. 장치마다 약속 코드가 작업대에 있어요(아두이노는 contract_<상대>.h, 파이썬은 contract_${pair.join("_")}.py). 두 장치의 코드가 이 파일만 써서 읽고 보내게 하세요. 실제 줄은 check_data_contract의 between으로 검사해요.`);
+      }
       const updated = await mutateProject(id, (p) => {
         snapshot(p, "dataContract", "set_data_contract", "데이터 약속 바꾸기 전");
         p.dataContract = { ...contract, runs: p.dataContract?.runs ?? [], updatedAt: new Date().toISOString() };
@@ -1503,10 +1553,21 @@ TOOLS.push(
   {
     name: "check_data_contract", title: "데이터 약속 검사 (실제 줄)",
     description: "사용자가 보낸 시리얼 모니터 줄이나 앱이 만든 줄을 데이터 약속으로 한 줄씩 검사한다. 부팅 메시지 같은 잡음은 건너뛴다. 결과는 기록되고, 맞지 않는 줄은 이유(값 범위, 빠진 이름, 형식)가 나온다. 판단은 결과를 보고 사람과 함께 한다.",
-    inputSchema: { type: "object", required: ["projectId", "lines", "source"], properties: { projectId, lines: { type: "string", description: "검사할 줄들 (줄바꿈으로 구분)" }, source: { type: "string", enum: ["device_log", "app_sample"] } } },
+    inputSchema: { type: "object", required: ["projectId", "lines", "source"], properties: { projectId, lines: { type: "string", description: "검사할 줄들 (줄바꿈으로 구분)" }, source: { type: "string", enum: ["device_log", "app_sample"], description: "device_log: 보드가 보낸 줄(장치 쌍이면 between의 첫째가 보낸 줄). app_sample: 반대 방향" }, between: { type: "array", minItems: 2, maxItems: 2, items: { type: "string" }, description: "장치 쌍의 약속으로 검사할 때 두 장치 id" } } },
     run: async (input, context) => {
-      const { projectId: id, lines, source } = z.object({ projectId: z.string().uuid(), lines: z.string().min(1).max(20000), source: z.enum(["device_log", "app_sample"]) }).strict().parse(input);
+      const { projectId: id, lines, source, between } = z.object({ projectId: z.string().uuid(), lines: z.string().min(1).max(20000), source: z.enum(["device_log", "app_sample"]), between: z.tuple([z.string().max(24), z.string().max(24)]).optional() }).strict().parse(input);
       const project = await ownedProject(id, context);
+      if (between) {
+        const c = contractFor(project, between);
+        if (!c?.between) throw new ToolError(`${between.join(" ↔ ")}의 데이터 약속이 아직 없어요. 먼저 set_data_contract의 between으로 정하세요.`);
+        const flipped = c.between[0] !== between[0];
+        const dir = (source === "device_log") !== flipped ? "device_to_app" : "app_to_device";
+        const r = validateLog(c, lines, { dir, ignoreNoise: true });
+        const problems = [...r.results.filter((x) => !x.ok).map((x) => `"${x.line}": ${x.errors.join(", ")}`), ...r.missing.map((m) => `${m} 메시지가 한 번도 안 나왔어요`)];
+        const pair = c.between;
+        const updated = await mutateProject(id, (p) => { const mine = contractFor(p, pair); if (mine) mine.runs = [...mine.runs, { id: randomUUID(), at: new Date().toISOString(), source: "claude" as const, total: r.total, ok: r.ok, problems: problems.slice(0, 10), by: "claude" as const }].slice(-20); });
+        return stored(updated, context, `${partnerName(project.build?.blueprint, pair[0])} ↔ ${partnerName(project.build?.blueprint, pair[1])}: ${r.total}줄 중 ${r.ok}줄이 약속과 맞아요.${problems.length ? ` 안 맞는 곳: ${problems.slice(0, 5).join(" / ")}` : r.total ? " 모두 맞아요." : " 검사할 줄이 없었어요(약속의 시작 글자로 시작하는 줄이 없어요)."}`);
+      }
       if (!project.dataContract) throw new ToolError("먼저 set_data_contract로 데이터 약속을 정하세요.");
       const r = validateLog(project.dataContract, lines, { dir: source === "device_log" ? "device_to_app" : "app_to_device", ignoreNoise: true });
       const problems = [...r.results.filter((x) => !x.ok).map((x) => `"${x.line}": ${x.errors.join(", ")}`), ...r.missing.map((m) => `${m} 메시지가 한 번도 안 나왔어요`)];
@@ -1527,6 +1588,7 @@ TOOLS.push(
         check: { type: "string", description: "이 단계를 마치면 확인할 것" },
         actions: { type: "array", description: "이 단계의 동작을 구조로 적는다(강력 권장). 서버가 하우징 계획의 고정 방법, 단계 순서, 사람의 준비물과 대조해 틀리면 저장을 거절한다. 납땜·전선만 있는 단계도 적는다.", items: { type: "object", additionalProperties: false, required: ["kind", "target", "tools", "consumables"], properties: { kind: { type: "string", enum: ["dry_fit", "cut", "place", "join", "wire", "solder", "close", "flash", "measure"], description: "dry_fit 붙이기 전에 대 보기 · cut 가공(기성품·판에 구멍 뚫기, 자르기. 부품을 넣기 전에 하고 도구에 칼·송곳·드릴을 적는다) · place 놓기·꽂기 · join 고정하기 · wire 선 잇기 · solder 납땜 · close 덮기(이 뒤로 안쪽에 손이 안 닿음) · flash 펌웨어 올리기 · measure 재기" }, target: { type: "string", description: "다루는 것: parts의 ref 또는 하우징 부위 id" }, onto: { type: "string", description: "어디에: 부품 ref, 하우징 부위 id, 또는 base" }, method: { type: "string", enum: ["screw", "heat_insert", "snap", "magnet", "tape", "glue", "slot", "sew", "velcro", "header", "breadboard", "connector", "solder", "rest"], description: "join이면 필수. 하우징 계획(set_housing_plan)의 join과 같아야 한다" }, tools: { type: "array", items: { type: "string" }, description: "이 동작의 도구 (예: 십자드라이버). 없으면 빈 배열" }, consumables: { type: "array", items: { type: "string" }, description: "소모품과 규격 (예: M3×8 나사 2개, 양면테이프). 없으면 빈 배열" } } } },
         requires: { type: "array", items: { type: "integer" }, description: "먼저 끝나 있어야 하는 단계 번호(1부터). 자기보다 앞 단계만" },
+        unit: { type: "string", description: "장치가 여럿인 설계에서 꼭 적는다: 이 단계가 다루는 장치 id, 장치끼리 잇는 단계면 link. 장치마다 혼자 확인하는 단계가 link 단계보다 먼저 와야 한다" },
         prepared: { type: "boolean", description: "선택. 미리 해 둔 단계면 true (예: 납땜을 끝내 둔 부품). 작업대에서 '미리 해 뒀어요'로 바로 넘어갈 수 있다" },
         cards: { type: "array", items: { type: "object", additionalProperties: false, required: ["symptom", "check", "expected", "ifNot"], properties: { symptom: { type: "string" }, check: { type: "string", description: "멀티미터 모드·측정 위치까지 구체적으로" }, expected: { type: "string" }, ifNot: { type: "string" } } } },
         ops: { type: "array", description: "선택. 3D 작업대에서 연출할 추가 동작. 납땜 연결이면 어느 핀을 납땜하는지(solder), 리드 자르기(trim), 확인(check: look·continuity·power_on). 없으면 place·wires로만 연출하고, 연결 방식이 solder/perfboard/pcb면 전선 양 끝을 납땜으로 보여준다.", items: { type: "object", required: ["op"], properties: {
@@ -1550,6 +1612,8 @@ TOOLS.push(
       const cardFor = (part: (typeof guide.parts)[number]) => findCard(part.catalogId ?? circuitParts.find((c) => c.ref === part.ref)?.catalogId);
       const problems: string[] = [];
       if (new Set(guide.parts.map((p) => p.ref)).size !== guide.parts.length) problems.push("parts의 ref가 중복돼요");
+      // 장치가 여럿이면: 장치마다 혼자 확인하는 단계 → 서로 잇는 단계 (lib/units.ts)
+      problems.push(...unitOrderProblems(project.build?.blueprint, guide.steps.map((s) => ({ unit: s.unit, title: s.title })), "단계"));
       const hasPin = (ref: string, pin: string) => {
         const part = guide.parts.find((p) => p.ref === ref);
         if (!part) return false;
@@ -1743,7 +1807,7 @@ TOOLS.push(
   },
   {
     name: "write_dev_spec", title: "SW 명세서 만들기 (Claude Code·Codex용)",
-    description: "SW 달그락으로서 소프트웨어 명세서를 만든다. 서버가 회로의 보드·핀 정보와 사용자 개발 경험을 붙여 SPEC.md, CLAUDE.md(Claude Code용), AGENTS.md(Codex용)를 작업대에 저장한다. 다시 호출하면 최신 내용으로 바뀐다. learningSteps는 처음 하는 사람도 따라갈 수 있게 쉬운 말로 쓴다.",
+    description: "장치가 여럿이거나 리눅스 장치·기기에서 돌리는 AI가 있으면 먼저 set_unit_setup으로 장치 설정을 정한다: SPEC.md에 장치별 구성(보드·올리는 방법·연결·리눅스 설정 묶음·AI 구성과 견준 결과)이 함께 들어간다. SW 달그락으로서 소프트웨어 명세서를 만든다. 서버가 회로의 보드·핀 정보와 사용자 개발 경험을 붙여 SPEC.md, CLAUDE.md(Claude Code용), AGENTS.md(Codex용)를 작업대에 저장한다. 다시 호출하면 최신 내용으로 바뀐다. learningSteps는 처음 하는 사람도 따라갈 수 있게 쉬운 말로 쓴다.",
     inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "title", "goal", "whyCode", "pieces", "features", "acceptance", "outOfScope", "dataInterface", "stack", "learningSteps", "recommendedTool"], properties: {
       projectId, title: { type: "string" }, goal: { type: "string", description: "무엇을 만드는지 쉬운 말로" }, whyCode: { type: "string", description: "왜 코드가 필요한지, 하드웨어만으로는 왜 안 되는지" },
       pieces: { type: "array", minItems: 1, maxItems: 6, items: { type: "object", additionalProperties: false, required: ["name", "kind", "purpose"], properties: { name: { type: "string" }, kind: { type: "string", enum: ["firmware", "web", "app", "script", "server"] }, purpose: { type: "string" } } } },
@@ -1865,4 +1929,4 @@ export async function callTool(name: string, input: unknown, context: ToolContex
 // lib/tools/ 아래의 도구 묶음이 쓰는 공용 함수를 채운다.
 kit.ownedProject = ownedProject;
 kit.stored = stored;
-TOOLS.push(...scopeTools, ...housingTools, ...revisionTools, ...verifyTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools, ...deviceTools);
+TOOLS.push(...scopeTools, ...housingTools, ...revisionTools, ...verifyTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools, ...unitTools, ...deviceTools);

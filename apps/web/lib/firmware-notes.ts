@@ -37,16 +37,21 @@ export type FlashRecord = {
   version: string | null;
   at: string;
   board: string;
-  /** web = 이 화면에서, ide = 사람이 Arduino IDE 등으로 직접, helper = 연결 앱이 이 컴퓨터에서(사람이 연결 앱 창에서 허락) */
-  method: "web" | "ide" | "helper";
+  /** web = 이 화면에서, ide = 사람이 Arduino IDE 등으로 직접, helper = 연결 앱이 이 컴퓨터에서(사람이 연결 앱 창에서 허락), copy = 파일을 옮겨서(리눅스 장치에 원격 접속으로, 피코의 드라이브로) */
+  method: "web" | "ide" | "helper" | "copy";
   /** 사람이 화면에서 눌렀나, 사람이 말해 준 것을 달그락이 적었나 */
   by: "person" | "agent";
   ok: boolean;
   /** 브라우저로 올렸을 때 앱 이미지의 지문 */
   sha256?: string;
   note?: string;
+  /** 어느 장치에 올렸는지(장치가 여럿일 때). lib/units.ts */
+  unitId?: string;
+  /** 같은 장치 여러 대 가운데 어느 한 대인지 (instances의 id) */
+  instance?: string;
 };
-export type FirmwareState = { notes?: FirmwareNotes; flashes: FlashRecord[] };
+/** notes는 장치를 따로 적지 않은 설계(보드 하나)의 설명, units는 장치마다의 설명 */
+export type FirmwareState = { notes?: FirmwareNotes; flashes: FlashRecord[]; units?: Record<string, { notes?: FirmwareNotes }> };
 
 export const MAX_FLASH_RECORDS = 30;
 
@@ -80,9 +85,15 @@ export function addFlash(p: { firmware?: FirmwareState }, record: FlashRecord): 
   return next;
 }
 
-/** 기기에 지금 올라가 있다고 아는 것: 성공한 마지막 기록 */
-export function lastFlash(p: { firmware?: FirmwareState }): FlashRecord | null {
-  return [...firmwareOf(p).flashes].reverse().find((r) => r.ok) ?? null;
+/** 기기에 지금 올라가 있다고 아는 것: 성공한 마지막 기록. unitId를 주면 그 장치의 것만 본다 */
+export function lastFlash(p: { firmware?: FirmwareState }, unitId?: string | null): FlashRecord | null {
+  return [...firmwareOf(p).flashes].reverse().find((r) => r.ok && (!unitId || r.unitId === unitId)) ?? null;
+}
+
+/** 장치의 설명. unitId가 없으면 보드 하나짜리 설계의 설명 */
+export function notesOf(p: { firmware?: FirmwareState }, unitId?: string | null): FirmwareNotes | undefined {
+  const f = firmwareOf(p);
+  return unitId ? f.units?.[unitId]?.notes : f.notes;
 }
 
 /** 시리얼 줄 하나가 설명서의 어느 줄에 해당하는지 (설명 옆에 "방금 이 줄이 나왔어요" 표시용) */
@@ -96,5 +107,5 @@ export function classifyLine(notes: FirmwareNotes | undefined, line: string, pat
 export function firmwareBrief(p: { firmware?: FirmwareState }) {
   const f = firmwareOf(p);
   const last = lastFlash(p);
-  return { notes: f.notes ?? null, lastFlash: last, flashCount: f.flashes.length };
+  return { notes: f.notes ?? null, unitNotes: Object.fromEntries(Object.entries(f.units ?? {}).map(([id, u]) => [id, u.notes ?? null])), lastFlash: last, flashCount: f.flashes.length };
 }
