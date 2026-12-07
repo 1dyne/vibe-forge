@@ -72,7 +72,7 @@ function ExpectCard({ c, lines, onAction, busy }: { c: TestCase; lines: string[]
   </article>;
 }
 
-const HOW: Record<string, string> = { web: "이 화면에서", ide: "Arduino IDE로", copy: "파일을 옮겨서" };
+const HOW: Record<string, string> = { web: "이 화면에서", ide: "Arduino IDE로", helper: "연결 앱이 내 컴퓨터에서 (연결 앱 창에서 허락)", copy: "파일을 옮겨서" };
 
 /** 장치가 여럿이면 장치를 고르게 하고, 고른 장치에 맞는 올리는 길을 보여 준다 */
 export function FirmwareFlash({ project, onAction, busy }: { project: LocalProject; onAction: Act; busy: boolean }) {

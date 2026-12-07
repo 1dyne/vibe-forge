@@ -16,12 +16,12 @@ export const GUIDE_SECTION = `## 펌웨어 설명과 올린 기록 (set_firmware
 - normal: 정상이면 보이는 것. faults: 고장 신호(sign) → 뜻(meaning) → 다음 동작(next).
 - version은 소스의 #define FW_VERSION "x.y.z"와 같게 쓴다. 소스에 버전을 꼭 넣는다(올린 기록이 버전을 소스에서 읽는다). baud는 Serial.begin 숫자.
 - 테스트 계획(set_test_plan)의 expect.serial은 이 serialLines의 pattern과 같은 말로 쓴다. 화면은 기대 줄이 나왔는지 표시만 하고, 통과는 사람이 버튼으로 정한다.
-- 사람이 "Arduino IDE로 올렸어요"라고 말하면 record_firmware_flash로 기록한다(버전을 모르면 null). 화면에서 올리면 화면이 스스로 기록한다.
+- 사람이 "Arduino IDE로 올렸어요"라고 말하면 record_firmware_flash로 기록한다(버전을 모르면 null). 화면에서 올리면 화면이 스스로 기록한다. 연결 앱이 이 컴퓨터에서 올렸으면(사람이 연결 앱 창에서 허락한 것) method를 helper로 적는다.
 - 장치가 여럿인 설계(회로에 units가 있는 설계)는 두 도구 모두 unitId를 꼭 넣는다. 설명도 올린 기록도 장치마다 따로다. 같은 장치 여러 대면 한 대를 올릴 때마다 instance(그 한 대의 id)를 넣어 기록한다. 리눅스 장치에 프로그램을 옮겨 실행한 것, 피코의 드라이브에 파일을 옮긴 것도 사람이 말해 주면 같은 도구로 기록한다.
 `;
 
 const UnitId = z.string().regex(/^[a-z][a-z0-9_]{0,23}$/);
-const FlashInput = z.object({ projectId: z.string().uuid(), version: z.string().trim().min(1).max(32).nullable(), ok: z.boolean(), note: z.string().max(300).optional(), unitId: UnitId.optional(), instance: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,23}$/).optional() }).strict();
+const FlashInput = z.object({ projectId: z.string().uuid(), version: z.string().trim().min(1).max(32).nullable(), ok: z.boolean(), note: z.string().max(300).optional(), method: z.enum(["ide", "helper"]).optional(), unitId: UnitId.optional(), instance: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,23}$/).optional() }).strict();
 
 /** 장치가 여럿인 설계에서 어느 장치인지 고른다. 안 적었거나 없는 id면 고를 수 있는 장치를 알려 주며 거절한다 */
 function pickUnit(project: LocalProject, unitId: string | undefined) {
@@ -67,9 +67,9 @@ export const tools: ToolDefinition[] = [
     }
   },
   {
-    name: "record_firmware_flash", title: "펌웨어를 올린 기록 (사람이 말해 준 것)",
-    description: "사람이 Arduino IDE 등으로 직접 올렸다고 말했을 때 버전과 성공 여부를 남긴다. 사람이 말하지 않은 업로드는 적지 않는다. 버전을 모르면 null. 장치가 여럿인 설계면 unitId로 어느 장치인지, 같은 장치 여러 대면 instance로 어느 한 대인지 적는다. 리눅스 장치에 프로그램을 옮겨 실행한 것도 여기에 적는다.",
-    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "version", "ok"], properties: { projectId: projectIdSchema, version: { type: ["string", "null"] }, ok: { type: "boolean" }, note: { type: "string" }, unitId: { type: "string", description: "장치 id. 장치가 여럿인 설계에서는 꼭 넣는다" }, instance: { type: "string", description: "같은 장치 여러 대 가운데 어느 한 대인지 (units의 instances id)" } } },
+    name: "record_firmware_flash", title: "펌웨어를 올린 기록 (사람이 말해 준 것 · 연결 앱이 올린 것)",
+    description: "사람이 Arduino IDE 등으로 직접 올렸다고 말했을 때(method: ide), 또는 연결 앱이 이 컴퓨터에서 올리고 사람이 확인 창에서 허락했을 때(method: helper) 버전과 성공 여부를 남긴다. 사람이 말하지도, 연결 앱이 올리지도 않은 업로드는 적지 않는다. 버전을 모르면 null. 장치가 여럿인 설계면 unitId로 어느 장치인지, 같은 장치 여러 대면 instance로 어느 한 대인지 적는다. 리눅스 장치에 프로그램을 옮겨 실행한 것도 여기에 적는다.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "version", "ok"], properties: { projectId: projectIdSchema, version: { type: ["string", "null"] }, ok: { type: "boolean" }, note: { type: "string" }, method: { type: "string", enum: ["ide", "helper"], description: "ide = 사람이 직접 올렸다고 말함(기본), helper = 연결 앱이 이 컴퓨터에서 올림" }, unitId: { type: "string", description: "장치 id. 장치가 여럿인 설계에서는 꼭 넣는다" }, instance: { type: "string", description: "같은 장치 여러 대 가운데 어느 한 대인지 (units의 instances id)" } } },
     run: async (input, context) => {
       const parsed = FlashInput.parse(input) as z.infer<typeof FlashInput>;
       const project = await kit.ownedProject(parsed.projectId, context);
@@ -77,10 +77,12 @@ export const tools: ToolDefinition[] = [
       if (parsed.instance && !unit?.instances.some((i) => i.id === parsed.instance)) throw new ToolError(unit?.instances.length ? `'${parsed.instance}'는 ${unit.name}의 한 대가 아니에요. 고를 수 있는 것: ${unit.instances.map((i) => `${i.id}(${i.label})`).join(", ")}` : "이 장치는 한 대뿐이라 instance를 적지 않아요.");
       if (unit && unit.count > 1 && !parsed.instance) throw new ToolError(`${unit.name}는 ${unit.count}대예요. 어느 한 대에 올렸는지 instance를 넣어 주세요: ${unit.instances.map((i) => `${i.id}(${i.label})`).join(", ")}`);
       const board = unit ? (boardFlashFor(boardCatalogId(project, unit.id))?.boardName ?? unit.board) : boardFlashFor(boardCatalogId(project))?.boardName ?? project.build?.blueprint.board ?? "보드 미정";
-      const method = unit && (unit.upload.method === "ssh_copy" || unit.upload.method === "usb_drive") ? "copy" as const : "ide" as const;
+      // method를 보내지 않는 연결 앱(0.x)은 note를 "연결 앱이 이 컴퓨터에서 올렸어요"로 시작한다. 그것도 연결 앱이 올린 것으로 적는다.
+      const viaHelper = parsed.method === "helper" || (!parsed.method && parsed.note?.startsWith("연결 앱이 이 컴퓨터에서 올렸어요"));
+      const method = viaHelper ? "helper" as const : unit && (unit.upload.method === "ssh_copy" || unit.upload.method === "usb_drive") ? "copy" as const : "ide" as const;
       const updated = await mutateProject(parsed.projectId, (p) => { addFlash(p, { id: randomUUID(), version: parsed.version ?? null, at: new Date().toISOString(), board, method, by: "agent", ok: parsed.ok, ...(parsed.note ? { note: parsed.note } : {}), ...(unit ? { unitId: unit.id } : {}), ...(parsed.instance ? { instance: parsed.instance } : {}) }); });
       const left = unit && unit.count > 1 ? unit.instances.filter((i) => !updated.firmware!.flashes.some((f) => f.ok && f.unitId === unit.id && f.instance === i.id)) : [];
-      return kit.stored(updated, context, `올린 기록을 남겼어요: ${unit ? `${unit.name}${parsed.instance ? ` ${unit.instances.find((i) => i.id === parsed.instance)!.label}` : ""} · ${UPLOAD_LABEL[unit.upload.method]} · ` : ""}${left.length ? `아직 남은 것 ${left.map((i) => i.label).join(", ")} · ` : ""}${board}${parsed.version ? ` · ${parsed.version}` : ""} · ${parsed.ok ? "성공" : "실패"}. 지금까지 ${firmwareBrief(updated).flashCount}번.`);
+      return kit.stored(updated, context, `올린 기록을 남겼어요: ${unit ? `${unit.name}${parsed.instance ? ` ${unit.instances.find((i) => i.id === parsed.instance)!.label}` : ""} · ${UPLOAD_LABEL[unit.upload.method]} · ` : ""}${left.length ? `아직 남은 것 ${left.map((i) => i.label).join(", ")} · ` : ""}${board}${parsed.version ? ` · ${parsed.version}` : ""} · ${parsed.ok ? "성공" : "실패"}${method === "helper" ? " · 연결 앱이 올림" : ""}. 지금까지 ${firmwareBrief(updated).flashCount}번.`);
     }
   }
 ];

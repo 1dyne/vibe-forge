@@ -75,6 +75,7 @@ const DOCUMENT_SUBJECT: Record<string, [AgentId, string]> = {
   "document:housing": ["me", "하우징 계획"],
   "document:power": ["hw", "전원"],
   "document:contract": ["hw", "데이터 약속"],
+  "document:device": ["sw", "기기 데이터"],
   "document:tests": ["hw", "테스트"],
   "document:safety": ["id", "안전"],
   "document:plan": ["chief", "설계도"],

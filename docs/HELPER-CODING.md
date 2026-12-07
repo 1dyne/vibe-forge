@@ -1,0 +1,138 @@
+# 연결 앱의 코드 작업: 웹 쪽 계약
+
+연결 앱([`1dyne/dalgrak-helper`](https://github.com/1dyne/dalgrak-helper))은 사용자 컴퓨터의 Claude Code·Codex로 **프로젝트 작업 폴더**에서 코드를 만들고, 컴파일하고, 보드에 올리고, 리눅스 기기에 설치합니다. 이 문서는 그 일을 웹(이 저장소)이 받아 주는 쪽의 약속입니다. 대화 중계의 기본 흐름은 `docs/HELPER.md`, 펌웨어 컴파일은 `docs/FIRMWARE-FLASH.md`에 있습니다.
+
+원칙 세 가지.
+
+- **승인은 연결 앱 창에서만 합니다.** 코딩 권한, 명령 실행, 보드 올리기, 기기 설치의 허락은 사용자 컴퓨터의 연결 앱 창에서 사람이 합니다. 웹에는 승인 단추도, 승인을 대신하는 API도 없습니다. 웹은 "기다리고 있어요"를 보여 주기만 합니다.
+- **명령 원문은 저장하지 않습니다.** 그 턴 동안 화면에 보여 주고(서버 메모리), 프로젝트 기록에는 좁은 요약만 남깁니다.
+- **모르는 값은 null입니다.** 보드의 컴파일 정보를 지어내지 않습니다.
+
+## 1. 경로
+
+| 경로 | 누가 | 하는 일 |
+|---|---|---|
+| `POST /api/helper/poll` | 연결 앱 | 인사(hello)와 일 받기. 응답과 일에 `features`가 붙습니다 |
+| `POST /api/helper/workspace` | 연결 앱 | 작업 폴더에 내려놓을 SW 작업 파일과 보드 목록 |
+| `POST /api/helper/jobs/[id]` | 연결 앱 | 사건 올리기 (`delta` `status` `done` `error` `activity` `approval`) |
+| `GET /api/helper/jobs/[id]?from=N` | 화면 | 사건 읽기. `lastEventAt`·`now`가 함께 옵니다 |
+| `GET /api/helper/status` | 화면 | 연결 상태. `coding`(코딩 권한)이 함께 옵니다 |
+
+연결 앱이 부르는 경로는 모두 같은 로그인입니다(`lib/helper-auth.ts`: 커넥터와 같은 OAuth 토큰, 그 사람의 기록만 열 수 있는 열쇠). 화면이 부르는 경로는 브라우저 로그인입니다. 브라우저 로그인으로는 사건을 올릴 수 없습니다(401).
+
+### 기능 알림 (`features`)
+
+`/api/helper/poll`의 응답 맨 위와 `job` 안에 `features: ["activity", "approval", "coding"]`가 있습니다(`lib/helper-relay.ts`의 `HELPER_FEATURES`). 연결 앱은 여기 있는 것만 보냅니다. 옛 서버는 모르는 사건이나 모르는 인사 항목을 400으로 거절하기 때문입니다.
+
+- `activity`: `activity` 사건을 받습니다.
+- `approval`: `approval` 사건을 받습니다.
+- `coding`: 인사(hello)에 `coding`을 실을 수 있습니다.
+
+## 2. `POST /api/helper/workspace`
+
+요청 `{ "projectId": "<uuid>" }`. 그 밖의 항목이 있으면 400입니다.
+
+응답
+
+```json
+{
+  "files": [{ "filename": "SPEC.md", "content": "…" }],
+  "boards": [{ "name": "ESP32 DevKit V1", "id": "esp32-devkit-v1", "ref": "U1", "kind": "mcu",
+               "fqbn": "esp32:esp32:esp32", "core": "esp32:esp32", "coreUrl": "https://…", "coreVersion": "3.3.13", "baud": 115200 }],
+  "skipped": [{ "filename": "CLAUDE.md", "why": "파일 하나의 상한(200,000바이트)을 넘어요" }]
+}
+```
+
+- `files`: `write_dev_spec`이 만든 `SPEC.md`·`CLAUDE.md`·`AGENTS.md`(SW 달그락의 작업 파일 가운데 가장 나중 것)와, 데이터 약속이 있으면 `contract.h`·`contract.ts`·`CONTRACT.md`. 데이터 약속 파일은 저장해 둔 사본이 아니라 지금의 약속에서 새로 만듭니다. 만든 것이 없으면 빈 배열입니다.
+- `boards`: 회로의 부품 가운데 부품 카드가 보드인 것. 컴파일 정보(`fqbn` `core` `coreUrl` `coreVersion` `baud`)는 `lib/firmware-shared.ts`의 `BOARD_FLASH` 표에 있는 보드만 채우고, 나머지는 `null`입니다. `kind`는 카드의 플랫폼이 리눅스면 `linux`, 아니면 `mcu`. 카드로 보드를 하나도 찾지 못했으면 설계도의 보드 이름 하나를 `id: null`, 컴파일 정보 전부 `null`로 알립니다. 회로가 없으면 빈 배열이고, 그때 연결 앱은 자기 표로 보드를 찾습니다.
+- `skipped`: 상한 때문에 뺀 파일과 이유. 말없이 빼지 않습니다(연결 앱은 지금 이 항목을 읽지 않습니다).
+
+상한 (`lib/helper-workspace.ts`의 `WORKSPACE_LIMITS`): 파일 30개, 파일 하나 200,000바이트(연결 앱이 받는 상한과 같음), 합계 1,000,000바이트, 보드 8개. 파일 이름은 연결 앱이 받는 모양(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$`)만 보냅니다.
+
+거절: 로그인 없음 401, 모양 틀림 400, 없는 프로젝트와 남의 프로젝트는 똑같이 404, 너무 잦으면 429(다른 도구 호출과 같은 한도).
+
+## 3. 사건
+
+`POST /api/helper/jobs/[id]`의 `{ "events": [...] }`(한 번에 50개까지).
+
+### `activity`
+
+```json
+{ "type": "activity",
+  "commands": [{ "command": "arduino-cli version", "by": "ai" }],
+  "ops": [{ "op": "bench_compile", "ok": true, "summary": "컴파일: …" }],
+  "denied": [{ "what": "rm -rf build", "why": "사용자가 허락하지 않았어요" }],
+  "files": ["firmware/esp32/esp32.ino"],
+  "removed": [] }
+```
+
+- 받을 때는 넉넉히 받고(글 4,000자, 목록 500·2,000개) 담을 때 자릅니다. 길이 하나 때문에 묶음 전체를 거절하면 그 안의 답의 끝(`done`)까지 버려져 화면이 끝없이 기다리기 때문입니다.
+- 담는 상한(`lib/helper-activity.ts`의 `ACTIVITY_LIMITS`, 연결 앱의 `activityData`와 같은 숫자): 명령 60개 × 300자, 한 일 40개 × 300자, 하지 않은 것 20개(무엇 300자, 왜 200자), 바뀐 파일 200개, 지워진 파일 100개, 경로 300자.
+- 한 턴에 5번까지 받고, 마지막 것을 그 턴의 것으로 봅니다.
+- `activity`를 받은 턴에서는 `done` 글의 끝에 붙은 같은 목록(연결 앱의 `activityText`)을 서버가 떼어 냅니다(`stripActivityReport`). 화면에 같은 것이 두 번 보이지 않고, 명령 원문이 기록에 남지 않습니다. `activity`를 보내지 않는 옛 연결 앱의 답은 그대로 둡니다.
+
+**저장 범위.** 프로젝트 기록(그 턴의 답 메시지의 `work`)에는 이것만 남습니다.
+
+| 남기는 것 | 남기지 않는 것 |
+|---|---|
+| 명령 개수, 하지 않은 것 개수 | 명령 원문 |
+| 연결 앱이 스스로 적은 한 일 요약 20개(200자) | 하지 않은 것의 원문과 이유 |
+| 바뀐 파일 이름 30개와 전체 개수, 지워진 파일 개수 | 지워진 파일 이름, 30개를 넘는 파일 이름 |
+
+이유: 달그락은 대화 원문을 저장하지 않는 것이 원칙이고, 명령 줄에는 토큰이나 비밀번호 같은 비밀값이 섞일 수 있습니다(`curl -H "Authorization: …"`). "하지 않은 것"의 원문도 대개 명령 줄입니다. 한 일 요약은 연결 앱이 정해진 틀로 적은 글(컴파일, 올리기, 시리얼 읽기, 기기 설치)이라 남깁니다. 자세한 목록은 그 턴이 끝난 화면에서만 볼 수 있고(브라우저 메모리), 새로 고치면 요약만 보입니다. 서버 메모리의 사건은 일이 정리될 때 함께 사라집니다.
+
+남는 한계: 한 일 요약에는 SSH 주소(`pi@raspberrypi.local`)와 시리얼 포트 이름이 들어갑니다. 연결 앱이 `log_dev_progress`로 남기는 진행 기록에도 같은 글이 들어갑니다.
+
+### `approval`
+
+```json
+{ "type": "approval", "state": "waiting", "kind": "upload", "label": "firmware/esp32 → /dev/ttyUSB0" }
+```
+
+- `state`: `waiting`(연결 앱 창에서 사람의 대답을 기다림) 또는 결과 `allowed` `denied` `no_answer` `no_window`.
+- `kind`: `coding` `command` `upload` `library` `device` `network`. 모르는 값은 `other`로 받습니다.
+- `label`: 무엇을 묻는지 한 줄. 300자에서 자릅니다. 기록에 저장하지 않습니다.
+- 화면은 마지막 `approval`이 `waiting`인 동안 "연결 앱 창에서 확인을 기다리고 있어요"를 보여 주고, 결과가 오거나 턴이 끝나면 지웁니다.
+- `kind: "coding"`의 결과 `allowed`·`denied`는 코딩 권한 상태(켜짐·꺼짐)로도 기억합니다.
+- 이 사건은 알림일 뿐입니다. 웹이 이것으로 무엇을 허락하지 않습니다.
+
+`approval`을 보내지 않는 지금의 연결 앱은 진행 글(`status`)로 알아봅니다: "컴퓨터의 연결 앱 창에서"로 시작하는 진행 글이 오면 기다림 표시를 켜고, 다음 진행 글이나 답 글이 오면 끕니다.
+
+### 코딩 권한 상태 (인사의 `coding`)
+
+`/api/helper/poll`의 인사에 `coding: "on" | "off" | "ask"`를 실을 수 있습니다. `ask`는 아직 묻지 않음(처음 코드 작업 때 연결 앱 창에서 묻는다)입니다. 화면은 입력창 아래에 "코딩 권한: 켜짐 / 꺼짐 / 아직 안 물음"을 보여 주고, 연결 앱이 알려 주지 않으면 "확인하지 못함"이라고 적습니다. 웹에서는 바꿀 수 없습니다.
+
+### `done`
+
+글은 20,000자까지 담습니다(`DONE_MAX_CHARS`, 연결 앱이 자르는 길이와 같음). 60,000자까지는 거절하지 않고 잘라 담습니다. 한 일 목록은 `activity`로 받으므로 글의 한도를 늘리지 않았습니다.
+
+## 4. 긴 턴
+
+코드 작업 턴은 연결 앱에서 최대 60분입니다(`claude-code.mjs`의 `CODING_TIMEOUT_MS`).
+
+- **소식이 올 때마다 연장.** 일의 유효 시간은 마지막 사건에서 15분입니다(`JOB_IDLE_MS`). `status`·`activity`·`approval`·`delta` 어느 것이든 오면 다시 셉니다.
+- **절대 상한 75분**(`JOB_MAX_MS`). 연결 앱의 60분에, 턴을 열 때 코딩 권한을 묻는 시간(5분)과 설계 내려놓기·닫을 때의 기록을 더한 여유 15분입니다. 소식이 계속 와도 넘기지 않습니다.
+- 15분 동안 소식이 없으면 "연결 앱에서 오랫동안 소식이 없어 멈췄어요", 절대 상한을 넘기면 "일을 나누어 다시 말해 주세요"를 화면에 알립니다(`error`, `code: "timeout"`).
+- 화면은 30초 넘게 조용하거나 2분 넘게 걸리면 "N분째 하고 있어요 · 마지막 소식 N분 전"을 보여 줍니다. 5분 넘게 조용하면 연결 앱 창을 확인하라고 알립니다. 시각은 서버 시계끼리 뺀 값(`now - lastEventAt`)이라 기기 시계가 틀려도 맞습니다.
+
+## 5. 올린 기록 (`record_firmware_flash`)
+
+`method`를 받습니다: `ide`(사람이 직접 올렸다고 말함, 기본) 또는 `helper`(연결 앱이 이 컴퓨터에서 올리고 사람이 연결 앱 창에서 허락함). 기록의 `method`는 `web`·`ide`·`helper` 셋이고, 화면의 "마지막으로 올린 것"에 "연결 앱이 내 컴퓨터에서 (연결 앱 창에서 허락)"으로 보입니다. `method`를 보내지 않는 지금의 연결 앱은 `note`가 "연결 앱이 이 컴퓨터에서 올렸어요"로 시작하므로 그것으로 `helper`로 적습니다.
+
+## 6. 연결 앱 쪽에 필요한 변경
+
+웹은 지금의 연결 앱과 그대로 맞물립니다. 아래는 웹이 받을 준비를 해 둔 것을 연결 앱이 쓰려면 고칠 곳입니다.
+
+1. `approval` 사건 보내기. `approvals.mjs`의 `gate()`와 `makeCodingConsent()`가 묻기 직전에 `{ type: "approval", state: "waiting", kind, label }`을, 대답 뒤에 결과를 보냅니다. 지금은 `say()`로 진행 글만 보냅니다. `relay.mjs`의 `answer()`에 `onApproval`을 더하고, `job.features`에 `approval`이 있을 때만 보냅니다.
+2. 인사에 `coding` 싣기. `relay.mjs`의 `serve()`에서 `hello`에 `coding: codingSetting() ?? "ask"`. 응답의 `features`에 `coding`이 있는 것을 본 뒤부터 싣습니다(옛 서버는 모르는 항목을 400으로 거절합니다).
+3. `record_firmware_flash`에 `method: "helper"` 보내기(`bench.mjs`의 `recordFlash`). 옛 서버는 모르는 항목을 거절하므로 도구 목록의 입력 모양에 `method`가 있을 때만 싣습니다.
+4. `job.features`에 `activity`가 있으면 답의 끝에 목록 글을 붙이지 않아도 됩니다(`coding.mjs`의 `finish`). 서버가 떼어 내지만, 붙이지 않으면 20,000자 한도를 답에 온전히 쓸 수 있습니다.
+5. 긴 침묵에 소식 보내기. 컴파일이나 기기 설치가 15분 넘게 아무 진행 글 없이 걸리면 서버가 멈춘 것으로 봅니다. 몇 분마다 진행 글을 한 번 보내면 됩니다.
+
+## 7. 코드와 테스트
+
+- `apps/web/lib/helper-workspace.ts`, `apps/web/app/api/helper/workspace/route.ts`
+- `apps/web/lib/helper-activity.ts`(사건의 모양, 상한, 요약, 목록 글 떼어 내기)
+- `apps/web/lib/helper-relay.ts`(유효 시간, 기능 알림, 코딩 권한 상태)
+- `apps/web/app/helper-work.tsx`(한 일 접힘 상자, 기다림·마지막 소식 표시), `apps/web/app/helper-composer.tsx`
+- `tests/helper-coding.test.ts`

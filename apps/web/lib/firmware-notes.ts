@@ -37,8 +37,8 @@ export type FlashRecord = {
   version: string | null;
   at: string;
   board: string;
-  /** web = 달그락 화면에서, ide = Arduino IDE로, copy = 파일을 옮겨서(리눅스 장치에 원격 접속으로, 피코의 드라이브로) */
-  method: "web" | "ide" | "copy";
+  /** web = 이 화면에서, ide = 사람이 Arduino IDE 등으로 직접, helper = 연결 앱이 이 컴퓨터에서(사람이 연결 앱 창에서 허락), copy = 파일을 옮겨서(리눅스 장치에 원격 접속으로, 피코의 드라이브로) */
+  method: "web" | "ide" | "helper" | "copy";
   /** 사람이 화면에서 눌렀나, 사람이 말해 준 것을 달그락이 적었나 */
   by: "person" | "agent";
   ok: boolean;

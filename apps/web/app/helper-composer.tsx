@@ -1,8 +1,11 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import type { LocalProject } from "../lib/project-types";
-import { MAX_PHOTOS, MAX_PHOTO_CHARS, photoProblemText, planPhotos, type RejectedPhoto } from "../lib/photo-rules";
+import { checkPhotos, MAX_PHOTOS, MAX_PHOTO_CHARS, photoProblemText, planPhotos, type RejectedPhoto } from "../lib/photo-rules";
+import { ATTACH_PHOTO_EVENT, type AttachPhotoDetail } from "./person-post";
 import TerminalHelp from "./terminal-help";
+import type { HelperActivity } from "../lib/helper-activity";
+import { codingLine } from "./helper-work";
 
 // 달그락 연결 앱(내 컴퓨터에서 도는 앱)가 켜져 있으면 여기서 바로 대화한다.
 // 답은 연결 앱이 내 ChatGPT 요금제로, 또는 내 컴퓨터의 Claude Code(내 Claude 구독)로 만들고, 이 화면은 그 답을 흘려 받는다.
@@ -11,13 +14,18 @@ import TerminalHelp from "./terminal-help";
 type Model = { slug: string; name: string };
 type WebAi = { allowed: boolean; chosen: boolean; balanceUsd: number; balanceKrw: number; mock: boolean };
 // path: 지금 말하면 누가 답하는가. helper(내 컴퓨터의 연결 앱) · server(웹 안의 AI, 잔액에서 빠짐) · own(내 AI를 연결해야 답함)
-type Status = { online: boolean; model: string | null; account: string | null; models?: Model[]; path?: "helper" | "server" | "own"; webAi?: WebAi | null };
-type RelayEvent = { type: "delta"; text: string } | { type: "status"; text: string } | { type: "done"; text: string } | { type: "error"; code: string; message: string } | { type: "usage"; usd: number; balanceUsd: number; stopped: string | null };
+// coding: 연결 앱의 코딩 권한(on·off·ask = 아직 안 물음). 연결 앱이 알려 주지 않으면 null
+type Status = { online: boolean; model: string | null; account: string | null; models?: Model[]; path?: "helper" | "server" | "own"; webAi?: WebAi | null; coding?: "on" | "off" | "ask" | null };
+type RelayEvent = { type: "delta"; text: string } | { type: "status"; text: string } | { type: "done"; text: string } | { type: "error"; code: string; message: string } | { type: "usage"; usd: number; balanceUsd: number; stopped: string | null }
+  | ({ type: "activity" } & HelperActivity) | { type: "approval"; state: string; kind: string; label: string };
+const APPROVAL_LABEL: Record<string, string> = { coding: "코딩 권한", command: "명령 실행", upload: "보드에 펌웨어 올리기", library: "Arduino 라이브러리 받기", device: "같은 네트워크의 기기에 설치·실행", network: "인터넷 연결", other: "사람 확인이 필요한 일" };
 const krw = (usd: number) => { const won = Math.round(usd * 1400); return usd > 0 && won < 10 ? "10원 미만" : `약 ${won.toLocaleString("ko-KR")}원`; };
 // 한 번 말을 거는 일(보내고 → 답을 받기)에 붙는 id. 다시 보내기는 같은 id를 그대로 쓰므로,
 // 화면은 먼저 그린 실패한 턴을 지우고 새 결과로 갈아 끼운다. 같은 말이 두 줄로 남지 않는다.
-export type HelperLive = { turnId: string; user: string; text: string; step: string };
-export type HelperTurn = { turnId: string; user: string; assistant: string | null; error: string | null; hadProject: boolean };
+// waiting: 연결 앱 창에서 사람의 확인을 기다리는 일(없으면 null). lastAt·startedAt: 마지막 소식과 시작 시각(이 기기의 시계)
+export type HelperLive = { turnId: string; user: string; text: string; step: string; waiting?: string | null; lastAt?: number; startedAt?: number };
+// work: 연결 앱이 이 턴에 내 컴퓨터에서 한 일(명령 원문 포함). 기록에는 요약만 남으므로 이 화면에서만 들고 있는다
+export type HelperTurn = { turnId: string; user: string; assistant: string | null; error: string | null; hadProject: boolean; work?: { jobId: string; activity: HelperActivity } | null };
 let turnSeq = 0;
 const newTurnId = () => `turn-${Date.now().toString(36)}-${++turnSeq}`;
 const USAGE_URL = "https://chatgpt.com/settings/usage";
@@ -96,6 +104,24 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     return () => { alive.current = false; clearTimeout(timer); };
   }, []);
 
+  // 화면의 다른 곳에서 넘긴 그림(필기 쪽 등)을 사진 첨부로 받는다. 직접 고른 사진과 같은 규칙(lib/photo-rules.ts)을 쓴다.
+  const photoCount = useRef(0);
+  photoCount.current = photos.length;
+  useEffect(() => {
+    const on = (event: Event) => {
+      const detail = (event as CustomEvent<AttachPhotoDetail>).detail;
+      if (!detail?.dataUrl) return;
+      detail.accept?.();
+      const checked = checkPhotos([{ name: detail.name, dataUrl: detail.dataUrl }]);
+      const rejected: RejectedPhoto[] = [...checked.rejected];
+      if (checked.ok.length && photoCount.current >= MAX_PHOTOS) rejected.push({ name: detail.name, problem: "count" });
+      else if (checked.ok.length) setPhotos((before) => [...before, ...checked.ok].slice(0, MAX_PHOTOS));
+      if (rejected.length) setError({ message: photoProblemText(rejected).replaceAll("\n", " "), usage: false });
+    };
+    window.addEventListener(ATTACH_PHOTO_EVENT, on);
+    return () => window.removeEventListener(ATTACH_PHOTO_EVENT, on);
+  }, []);
+
   // 입력창은 쓴 만큼만 자란다. 사람이 높이를 끌어 맞출 일이 없게.
   useLayoutEffect(() => {
     const el = box.current; if (!el) return;
@@ -125,25 +151,43 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     if (rejected.length) setError({ message: photoProblemText(rejected).replaceAll("\n", " "), usage: false });
   }
 
-  async function follow(jobId: string, turnId: string, user: string): Promise<string> {
+  async function follow(jobId: string, turnId: string, user: string): Promise<{ text: string; activity: HelperActivity | null }> {
     let from = 0;
     let shown = "";
+    let step = ""; let activity: HelperActivity | null = null;
+    // 사람 확인을 기다리는 중인가. 연결 앱이 approval 사건을 보내면 그것을 따르고, 보내지 않는 연결 앱은 진행 글로 알아본다.
+    let waiting: string | null = null; let waitingFrom: "event" | "status" | null = null;
+    const startedAt = Date.now(); let lastAt = startedAt;
+    const show = () => onLive({ turnId, user, text: shown, step, waiting, lastAt, startedAt });
     for (let misses = 0; alive.current;) {
       const response = await fetch(`/api/helper/jobs/${jobId}?from=${from}`, { cache: "no-store" }).catch(() => null);
       if (!response?.ok) { if (++misses > 5 || response?.status === 404) throw new Error("답변을 이어 받지 못했어요. 화면을 새로고침해 기록을 확인해주세요."); await new Promise((r) => setTimeout(r, 1500)); continue; }
       misses = 0;
-      const body = await response.json() as { events: RelayEvent[]; next: number; finished: boolean };
+      const body = await response.json() as { events: RelayEvent[]; next: number; finished: boolean; lastEventAt?: number; now?: number };
       from = body.next;
+      // 마지막 소식 시각은 서버 시계끼리 뺀 값으로 맞춘다(이 기기의 시계가 틀려도 된다).
+      if (typeof body.lastEventAt === "number" && typeof body.now === "number") lastAt = Date.now() - Math.max(0, body.now - body.lastEventAt);
       for (const event of body.events) {
-        if (event.type === "delta") { shown += event.text; onLive({ turnId, user, text: shown, step: "" }); }
-        else if (event.type === "status") onLive({ turnId, user, text: shown, step: event.text });
+        if (event.type === "delta") { shown += event.text; step = ""; if (waitingFrom === "status") { waiting = null; waitingFrom = null; } show(); }
+        else if (event.type === "status") {
+          step = event.text;
+          if (/^컴퓨터의 연결 앱 창에서/.test(event.text)) { if (waitingFrom !== "event") { waiting = event.text.replace(/^컴퓨터의 연결 앱 창에서\s*(확인해 주세요:\s*)?/, ""); waitingFrom = "status"; } }
+          else if (waitingFrom === "status") { waiting = null; waitingFrom = null; }
+          show();
+        }
+        else if (event.type === "approval") {
+          if (event.state === "waiting") { waiting = `${APPROVAL_LABEL[event.kind] ?? APPROVAL_LABEL.other}${event.label ? ` · ${event.label}` : ""}`; waitingFrom = "event"; }
+          else { waiting = null; waitingFrom = null; if (event.kind === "coding" && (event.state === "allowed" || event.state === "denied")) setStatus((s) => s ? { ...s, coding: event.state === "allowed" ? "on" : "off" } : s); }
+          show();
+        }
+        else if (event.type === "activity") activity = { commands: event.commands, ops: event.ops, denied: event.denied, files: event.files, removed: event.removed };
         else if (event.type === "usage") { setSpent({ usd: event.usd, balanceUsd: event.balanceUsd }); setStatus((s) => s?.webAi ? { ...s, webAi: { ...s.webAi, balanceUsd: event.balanceUsd, balanceKrw: Math.round(event.balanceUsd * 1400) } } : s); }
         else if (event.type === "error") throw Object.assign(new Error(event.message), { code: event.code, partial: shown });
-        else if (event.type === "done") return event.text || shown;
+        else if (event.type === "done") return { text: event.text || shown, activity };
       }
-      if (body.finished) return shown;
+      if (body.finished) return { text: shown, activity };
     }
-    return shown;
+    return { text: shown, activity };
   }
 
   async function submit(e: FormEvent | null, again: Failed | null = null, starter: { text: string; instruction?: boolean } | null = null) {
@@ -156,7 +200,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     setFailed(null);
     const hadProject = !!project;
     setBusy(true); setError(null);
-    onLive({ turnId, user: message, text: "", step: `${speaker}에게 전하는 중` });
+    onLive({ turnId, user: message, text: "", step: `${speaker}에게 전하는 중`, lastAt: Date.now(), startedAt: Date.now() });
     try {
       const response = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project?.id ?? null, text: message, channel, ...(chosen ? { model: chosen } : {}), ...(sending.length ? { images: sending } : {}), ...(again ? { retry: true } : {}), ...(instruction ? { instruction: true } : {}) }) });
       if (response.status === 401) { window.location.assign("/login"); return; }
@@ -166,7 +210,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       if (body.project) onProject(body.project);
       if (!body.jobId) return; // 서버가 바로 처리한 말 (AI 호출 없음)
       const answer = await follow(body.jobId, turnId, message);
-      await onTurnEnd({ turnId, user: message, assistant: answer, error: null, hadProject });
+      await onTurnEnd({ turnId, user: message, assistant: answer.text, error: null, hadProject, work: answer.activity ? { jobId: body.jobId, activity: answer.activity } : null });
     } catch (caught) {
       const code = (caught as { code?: string }).code ?? "";
       const message2 = caught instanceof Error ? caught.message : "답변을 받지 못했어요.";
@@ -229,6 +273,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
           : chosen && <span className="composer-hint">{chosen}</span>}
         <button type="submit" className="send" aria-label="메시지 보내기" disabled={busy || (!text.trim() && !photos.length)}>↑</button>
       </div>
+      {status.online && project && (() => { const c = codingLine(status.coding); return <p className={`helper-coding coding-${status.coding ?? "unknown"}`} title="코딩 권한은 내 컴퓨터의 연결 앱에서만 켜고 꺼요. 이 화면에서는 바꿀 수 없어요.">코딩 권한: <b>{c.label}</b> <span>· {c.tail}</span></p>; })()}
     </form>
   </>;
 }

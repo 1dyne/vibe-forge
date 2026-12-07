@@ -41,6 +41,8 @@ export type ChatMessage = {
   auto?: boolean;
   /** 대장이 넘긴 일이 어느 작업 카드의 것인지. 대화를 카드별로 묶어 보여줄 때 쓴다 */
   cardTitle?: string;
+  /** 연결 앱이 내 컴퓨터에서 코드 작업을 한 턴의 요약(명령 원문은 저장하지 않는다. lib/helper-activity.ts) */
+  work?: import("./helper-activity").HelperWork;
 };
 
 export type ConnectionKind = "builtin" | "socket" | "qwiic" | "grove" | "breadboard" | "solder";
@@ -154,6 +156,8 @@ export type LocalProject = {
   unitContracts?: DataContract[];
   /** 장치마다의 설정: 같은 장치 여러 대의 개별 값, 리눅스 설정, 기기에서 돌리는 AI. lib/unit-setup.ts */
   unitSetup?: Record<string, import("./unit-setup").UnitSetup>;
+  /** 필기 쪽: 기기가 보낸 획을 사람이 쪽 단위로 저장한 것. lib/device/data.ts */
+  penPages?: import("./device/data").PenPage[];
   /** SW 명세서(write_dev_spec)가 적은 통신 방식·형식 — 데이터 약속과 대조한다 */
   swInterface?: { transport: "serial" | "ble" | "wifi_http" | "wifi_mqtt" | "none"; format: string; at: string };
   assemblyReports?: AssemblyReport[];

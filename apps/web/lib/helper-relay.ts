@@ -1,5 +1,6 @@
 import { MAX_PHOTOS, MAX_PHOTO_CHARS } from "./photo-rules";
 import { randomUUID } from "node:crypto";
+import { clipActivity, type ApprovalKind, type ApprovalState, type HelperActivity } from "./helper-activity";
 
 // 달그락 연결 앱(사용자 컴퓨터에서 도는 오픈소스 앱)와 이 서버 사이의 우체통.
 //
@@ -16,6 +17,10 @@ export type HelperEvent =
   | { type: "status"; text: string }
   | { type: "done"; text: string }
   | { type: "error"; code: string; message: string }
+  /** 코드 작업 턴에서 실행한 명령·연결 앱이 한 일·하지 않은 것·바뀐 파일 (lib/helper-activity.ts) */
+  | ({ type: "activity" } & HelperActivity)
+  /** 연결 앱 창에서 사람의 확인을 기다린다(waiting) → 답이 났다. 승인은 연결 앱 창에서만 한다 */
+  | { type: "approval"; state: ApprovalState; kind: ApprovalKind; label: string }
   /** 웹 안의 AI가 답한 턴의 비용(서버가 답할 때만). 화면이 "이번 답 약 N원 · 남은 잔액"을 그린다 */
   | { type: "usage"; usd: number; balanceUsd: number; stopped: string | null };
 
@@ -31,6 +36,11 @@ export type HelperJob = {
   images: HelperImage[];
   createdAt: number;
   claimedAt: number | null;
+  /** 마지막으로 소식(사건)이 온 때. 소식이 올 때마다 유효 시간이 늘어난다 */
+  lastEventAt: number;
+  /** 이 턴에서 받은 activity(마지막 것). 답의 끝을 기록할 때 요약해 함께 남긴다 */
+  activity: HelperActivity | null;
+  activityCount: number;
   events: HelperEvent[];
   finished: boolean;
   watchers: Set<() => void>;
@@ -40,7 +50,9 @@ export type HelperImage = { name: string; dataUrl: string };
 export const MAX_IMAGES = MAX_PHOTOS;
 export const MAX_IMAGE_CHARS = MAX_PHOTO_CHARS;
 export type HelperModel = { slug: string; name: string };
-type Presence = { lastSeen: number; model: string | null; version: string | null; account: string | null; models: HelperModel[] };
+/** 연결 앱의 코딩 권한. on = 켜짐, off = 꺼짐, ask = 아직 묻지 않음(처음 코드 작업 때 연결 앱 창에서 묻는다), null = 연결 앱이 알려 주지 않음 */
+export type CodingState = "on" | "off" | "ask";
+type Presence = { lastSeen: number; model: string | null; version: string | null; account: string | null; models: HelperModel[]; coding: CodingState | null };
 type State = { presence: Map<string, Presence>; queues: Map<string, HelperJob[]>; jobs: Map<string, HelperJob>; pollers: Map<string, Set<() => void>> };
 
 // Next가 라우트마다 모듈을 따로 묶어도 우체통은 하나여야 한다.
@@ -48,19 +60,42 @@ const globalKey = Symbol.for("dalgeurak.helperRelay");
 const state: State = ((globalThis as Record<symbol, unknown>)[globalKey] as State | undefined) ?? { presence: new Map(), queues: new Map(), jobs: new Map(), pollers: new Map() };
 (globalThis as Record<symbol, unknown>)[globalKey] = state;
 
+/**
+ * 이 서버가 연결 앱에게서 받을 수 있는 것. 연결 앱은 여기 있는 것만 보낸다(옛 서버는 모르는 사건을 거절한다).
+ *   activity = 코드 작업에서 한 일 목록, approval = 사람 확인을 기다리는 상태, coding = 인사(hello)의 코딩 권한 상태
+ */
+export const HELPER_FEATURES = ["activity", "approval", "coding"] as const;
+
 export const ONLINE_WINDOW_MS = 45_000;
 export const POLL_WAIT_MS = 25_000;
-const JOB_TTL_MS = 15 * 60_000;
+/** 소식(사건)이 이만큼 끊기면 멈춘 것으로 본다. 소식이 올 때마다 다시 센다 */
+export const JOB_IDLE_MS = 15 * 60_000;
+/**
+ * 한 턴의 절대 상한. 소식이 계속 와도 이 시간을 넘기지 않는다.
+ * 연결 앱의 코드 작업 턴 제한(claude-code.mjs의 CODING_TIMEOUT_MS = 60분)에, 턴을 열 때 코딩 권한을
+ * 묻는 시간(5분)·설계 내려놓기·닫을 때의 기록을 더한 여유 15분을 붙였다.
+ */
+export const JOB_MAX_MS = 75 * 60_000;
+/** 답의 끝(done) 글의 상한. 연결 앱은 20,000자에서 자른다. 넘치면 거절하지 않고 잘라 담는다 */
+export const DONE_MAX_CHARS = 20_000;
+/** 한 턴에 받는 activity 수. 사건 수 상한(MAX_EVENTS)이 찬 뒤에도 이만큼은 받는다 */
+const MAX_ACTIVITY_EVENTS = 5;
 const CLAIM_TIMEOUT_MS = 60_000;
 const MAX_QUEUED = 3;
 const MAX_EVENTS = 4000;
 
+const expired = (job: HelperJob, now: number) => now - job.lastEventAt > JOB_IDLE_MS || now - job.createdAt > JOB_MAX_MS;
+/** 유효 시간이 지난 일을 끝낸다. 끝냈으면 true */
+function expire(job: HelperJob, now = Date.now()): boolean {
+  if (job.finished || !expired(job, now)) return false;
+  finish(job, now - job.createdAt > JOB_MAX_MS
+    ? { type: "error", code: "timeout", message: "한 번에 할 수 있는 시간을 넘겨 멈췄어요. 일을 나누어 다시 말해 주세요." }
+    : { type: "error", code: "timeout", message: "연결 앱에서 오랫동안 소식이 없어 멈췄어요. 컴퓨터의 연결 앱 창을 확인하고 다시 보내주세요." });
+  return true;
+}
 function sweep(now = Date.now()) {
   for (const [id, job] of state.jobs) {
-    if (now - job.createdAt > JOB_TTL_MS) {
-      if (!job.finished) finish(job, { type: "error", code: "timeout", message: "답변이 너무 오래 걸려 멈췄어요. 다시 보내주세요." });
-      state.jobs.delete(id);
-    }
+    if (expired(job, now)) { expire(job, now); state.jobs.delete(id); }
   }
 }
 
@@ -74,12 +109,12 @@ function finish(job: HelperJob, event: HelperEvent) {
 
 export function touchHelper(userId: string, info: Partial<Omit<Presence, "lastSeen">> = {}) {
   const before = state.presence.get(userId);
-  state.presence.set(userId, { lastSeen: Date.now(), model: info.model ?? before?.model ?? null, version: info.version ?? before?.version ?? null, account: info.account ?? before?.account ?? null, models: info.models ?? before?.models ?? [] });
+  state.presence.set(userId, { lastSeen: Date.now(), model: info.model ?? before?.model ?? null, version: info.version ?? before?.version ?? null, account: info.account ?? before?.account ?? null, models: info.models ?? before?.models ?? [], coding: info.coding ?? before?.coding ?? null });
 }
 
-export function helperStatus(userId: string, now = Date.now()): { online: boolean; model: string | null; version: string | null; account: string | null; models: HelperModel[] } {
+export function helperStatus(userId: string, now = Date.now()): { online: boolean; model: string | null; version: string | null; account: string | null; models: HelperModel[]; coding: CodingState | null } {
   const p = state.presence.get(userId);
-  return { online: !!p && now - p.lastSeen < ONLINE_WINDOW_MS, model: p?.model ?? null, version: p?.version ?? null, account: p?.account ?? null, models: p?.models ?? [] };
+  return { online: !!p && now - p.lastSeen < ONLINE_WINDOW_MS, model: p?.model ?? null, version: p?.version ?? null, account: p?.account ?? null, models: p?.models ?? [], coding: p?.coding ?? null };
 }
 
 export class RelayError extends Error {
@@ -92,7 +127,7 @@ export function enqueueJob(input: { userId: string; projectId: string | null; ch
   const queue = state.queues.get(input.userId) ?? [];
   const active = [...state.jobs.values()].filter((job) => job.userId === input.userId && !job.finished).length;
   if (active >= MAX_QUEUED) throw new RelayError("busy", "앞서 보낸 말에 답하는 중이에요. 답이 끝나면 다시 보내주세요.");
-  const job: HelperJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, channel: input.channel, text: input.text, model: input.model ?? null, images: (input.images ?? []).slice(0, MAX_IMAGES), createdAt: Date.now(), claimedAt: null, events: [], finished: false, watchers: new Set() };
+  const job: HelperJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, channel: input.channel, text: input.text, model: input.model ?? null, images: (input.images ?? []).slice(0, MAX_IMAGES), createdAt: Date.now(), claimedAt: null, lastEventAt: Date.now(), activity: null, activityCount: 0, events: [], finished: false, watchers: new Set() };
   state.jobs.set(job.id, job);
   queue.push(job);
   state.queues.set(input.userId, queue);
@@ -103,7 +138,7 @@ export function enqueueJob(input: { userId: string; projectId: string | null; ch
 /** 서버(웹 안의 AI)가 답할 일. 연결 앱 우체통에 넣지 않고 바로 맡은 상태로 만든다(lib/web-ai/server-turn.ts) */
 export function openServerJob(input: { userId: string; projectId: string | null; channel: string; text: string }): HelperJob {
   sweep();
-  const job: HelperJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, channel: input.channel, text: input.text, model: null, images: [], createdAt: Date.now(), claimedAt: Date.now(), events: [], finished: false, watchers: new Set() };
+  const job: HelperJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, channel: input.channel, text: input.text, model: null, images: [], createdAt: Date.now(), claimedAt: Date.now(), lastEventAt: Date.now(), activity: null, activityCount: 0, events: [], finished: false, watchers: new Set() };
   state.jobs.set(job.id, job);
   return job;
 }
@@ -139,20 +174,34 @@ export function jobFor(jobId: string, userId: string): HelperJob {
 
 export function pushJobEvent(jobId: string, userId: string, event: HelperEvent): HelperJob {
   const job = jobFor(jobId, userId);
-  if (job.finished) return job;
-  if (event.type === "done" || event.type === "error") finish(job, event);
-  else if (job.events.length < MAX_EVENTS) {
-    job.events.push(event);
-    for (const wake of job.watchers) wake();
-    job.watchers.clear();
-  }
+  if (job.finished || expire(job)) return job;
+  // 소식이 왔다: 유효 시간을 다시 센다(절대 상한 JOB_MAX_MS는 넘지 않는다).
+  job.lastEventAt = Date.now();
+  if (event.type === "done" || event.type === "error") { finish(job, event.type === "done" ? { ...event, text: event.text.slice(0, DONE_MAX_CHARS) } : event); return job; }
+  if (event.type === "activity") {
+    if (job.activityCount >= MAX_ACTIVITY_EVENTS) return job;
+    job.activityCount++;
+    const clipped = clipActivity(event);
+    job.activity = clipped;
+    event = { type: "activity", ...clipped };
+  } else if (event.type === "approval") {
+    event = { ...event, label: event.label.replace(/\s+/g, " ").trim().slice(0, 300) };
+    // 코딩 권한을 물은 결과는 연결 앱의 상태로도 기억한다(화면의 "코딩 권한: 켜짐/꺼짐").
+    if (event.kind === "coding" && (event.state === "allowed" || event.state === "denied")) { const p = state.presence.get(userId); if (p) p.coding = event.state === "allowed" ? "on" : "off"; }
+    if (job.events.length >= MAX_EVENTS) return job;
+  } else if (job.events.length >= MAX_EVENTS) return job;
+  job.events.push(event);
+  for (const wake of job.watchers) wake();
+  job.watchers.clear();
   return job;
 }
 
 /** 화면이 from번째 이후의 사건을 읽는다. 새 사건이 없으면 waitMs까지 기다린다. */
-export async function readJobEvents(jobId: string, userId: string, from: number, waitMs = 20_000): Promise<{ events: HelperEvent[]; next: number; finished: boolean }> {
+export async function readJobEvents(jobId: string, userId: string, from: number, waitMs = 20_000): Promise<{ events: HelperEvent[]; next: number; finished: boolean; lastEventAt: number; now: number }> {
   const job = jobFor(jobId, userId);
-  const snapshot = () => ({ events: job.events.slice(from), next: job.events.length, finished: job.finished });
+  // lastEventAt·now: 화면이 "마지막 소식 N분 전"을 그릴 때 쓴다(서버 시계끼리 빼므로 기기 시계가 틀려도 맞다).
+  const snapshot = () => ({ events: job.events.slice(from), next: job.events.length, finished: job.finished, lastEventAt: job.lastEventAt, now: Date.now() });
+  expire(job);
   // 연결 앱이 가져가지 않은 채 오래 남았으면, 연결 앱이 꺼진 것이다.
   if (!job.finished && !job.claimedAt && Date.now() - job.createdAt > CLAIM_TIMEOUT_MS) finish(job, { type: "error", code: "offline", message: "컴퓨터의 달그락 연결 앱이 응답하지 않아요. 연결 앱이 켜져 있는지 확인해주세요." });
   if (job.events.length > from || job.finished || waitMs <= 0) return snapshot();

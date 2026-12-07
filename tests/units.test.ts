@@ -479,6 +479,9 @@ describe("끝까지: 회로 → 장치별 코드와 설정 묶음 → 장치별 
     await s.ok("set_firmware_notes", { projectId, unitId: "motor", ...notes });
     expect(await s.rejected("record_firmware_flash", { projectId, version: "0.1.0", ok: true })).toContain("어느 장치");
     expect(await s.rejected("record_firmware_flash", { projectId, unitId: "ghost", version: "0.1.0", ok: true })).toContain("ghost");
+    // 연결 앱이 올린 것도 장치를 적어 남긴다
+    await s.ok("record_firmware_flash", { projectId, unitId: "motor", version: "0.0.9", ok: true, method: "helper" });
+    expect(lastFlash(await s.read(projectId), "motor")).toMatchObject({ unitId: "motor", method: "helper" });
     await s.ok("record_firmware_flash", { projectId, unitId: "motor", version: "0.1.0", ok: true });
     // 사람이 화면에서 리눅스 컴퓨터에 프로그램을 옮겼다고 누른다
     expect((await s.person(firmwarePost, "firmware", projectId, { action: "flash", method: "copy", ok: true, version: "0.1.0" })).status).toBe(400);
