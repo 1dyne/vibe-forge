@@ -1,14 +1,14 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { LocalProject } from "../lib/project-types";
-import { SHAPE3D_FAIL_TEXT, SHAPE3D_IMAGE, SHAPE3D_PROGRESS, SHAPE3D_STEP_LABEL, SHAPE3D_SUGGEST_CODES, SHAPE3D_TOPIC, SHAPE3D_UNCONFIRMED, type Shape3dAdvice, type Shape3dFailCode, type Shape3dStatus, type Shape3dStep } from "../lib/shape3d";
+import { SHAPE3D_FAIL_TEXT, SHAPE3D_IMAGE, SHAPE3D_INSTALL_COMMAND, SHAPE3D_STATUS_COMMAND, SHAPE3D_PROGRESS, SHAPE3D_STEP_LABEL, SHAPE3D_SUGGEST_CODES, SHAPE3D_TOPIC, SHAPE3D_UNCONFIRMED, type Shape3dAdvice, type Shape3dFailCode, type Shape3dStatus, type Shape3dStep } from "../lib/shape3d";
 import { SuggestForm } from "./suggest-form";
 
 // 그림으로 외형 만들기: 그림 한 장을 내 컴퓨터의 연결 앱이 TripoSG로 3D 외형으로 바꾼다 (docs/SHAPE3D.md).
 // 시작은 사람이 이 화면의 단추로만 한다. 그림은 달그락 서버에 저장되지 않고 연결 앱으로 지나가기만 한다.
 // 내 컴퓨터 사양으로 안 되면 개발자에게 건의하는 길과, 지금 할 수 있는 다른 길을 보여 준다.
 
-type Info = { online: boolean; shape3d: Shape3dStatus | null; advice: Shape3dAdvice; job: { id: string; step: Shape3dStep | null } | null };
+type Info = { online: boolean; shape3d: Shape3dStatus | null; advice: Shape3dAdvice; job: { id: string; step: Shape3dStep | null; cancelling?: boolean } | null };
 type Run = { jobId: string; step: Shape3dStep | null; note: string; ended: null | { ok: true; uploadId: string | null } | { ok: false; code: string; message: string } };
 
 const toBase64 = (file: File) => new Promise<string>((resolve, reject) => {
@@ -24,6 +24,7 @@ export function Shape3dMaker({ project, onProject }: { project: LocalProject; on
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const running = !!run && !run.ended;
 
@@ -35,7 +36,7 @@ export function Shape3dMaker({ project, onProject }: { project: LocalProject; on
       if (!alive || !b) return;
       setInfo(b);
       // 새로 고친 뒤에도 돌고 있는 일을 이어서 본다
-      if (b.job) setRun((now) => now ?? { jobId: b.job!.id, step: b.job!.step, note: "", ended: null });
+      if (b.job) { setRun((now) => now ?? { jobId: b.job!.id, step: b.job!.step, note: "", ended: null }); if (b.job.cancelling) setCancelling(true); }
     }).catch(() => {});
     void load();
     const timer = setInterval(load, 8000);
@@ -61,7 +62,8 @@ export function Shape3dMaker({ project, onProject }: { project: LocalProject; on
           if (e.type === "shape3d") {
             step = e.state as Shape3dStep; note = e.note ?? "";
             if (e.state === "done") ended = { ok: true, uploadId: e.uploadId ?? null };
-            if (e.state === "failed") ended = { ok: false, code: e.code ?? "tool_error", message: SHAPE3D_FAIL_TEXT[(e.code ?? "tool_error") as Shape3dFailCode] ?? SHAPE3D_FAIL_TEXT.tool_error };
+            // 연결 앱이 왜 안 됐는지 적어 준 글(note)이 있으면 함께 보여 준다(설치 명령 등)
+            if (e.state === "failed") ended = { ok: false, code: e.code ?? "tool_error", message: [SHAPE3D_FAIL_TEXT[(e.code ?? "tool_error") as Shape3dFailCode] ?? SHAPE3D_FAIL_TEXT.tool_error, e.note].filter(Boolean).join(" ") };
           } else if (e.type === "error") ended = { ok: false, code: e.code ?? "tool_error", message: e.message ?? "만들지 못했어요." };
           else if (e.type === "status") note = e.text ?? "";
         }
@@ -87,6 +89,12 @@ export function Shape3dMaker({ project, onProject }: { project: LocalProject; on
     if (f && f.size > SHAPE3D_IMAGE.maxBytes) { setFile(null); setError(`그림은 ${SHAPE3D_IMAGE.maxBytes / 1_000_000}MB까지예요. 그림을 줄여서 다시 골라 주세요.`); return; }
     setFile(f);
   }
+  async function cancel() {
+    if (cancelling || !confirm("만들기를 그만둘까요?")) return;
+    setCancelling(true);
+    const r = await fetch(`/api/projects/${project.id}/shape3d`, { method: "DELETE" }).catch(() => null);
+    if (!r?.ok && r?.status !== 404) { setCancelling(false); setError("취소하지 못했어요. 다시 눌러 주세요."); }
+  }
   async function start() {
     if (!file || busy) return;
     setBusy(true); setError("");
@@ -94,7 +102,7 @@ export function Shape3dMaker({ project, onProject }: { project: LocalProject; on
       const r = await fetch(`/api/projects/${project.id}/shape3d`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ image: { name: file.name, mime: file.type, base64: await toBase64(file) } }) });
       const b = await r.json().catch(() => ({}));
       if (!r.ok) { setError(b.error ?? "시작하지 못했어요. 다시 해 주세요."); if (b.advice) setInfo((now) => now && { ...now, advice: b.advice }); }
-      else { setRun({ jobId: b.jobId, step: null, note: "", ended: null }); setFile(null); if (input.current) input.current.value = ""; }
+      else { setCancelling(false); setRun({ jobId: b.jobId, step: null, note: "", ended: null }); setFile(null); if (input.current) input.current.value = ""; }
     } catch { setError("시작하지 못했어요. 연결을 확인하고 다시 해 주세요."); }
     setBusy(false);
   }
@@ -119,7 +127,8 @@ export function Shape3dMaker({ project, onProject }: { project: LocalProject; on
       <b>만들고 있어요</b>
       <ol>{SHAPE3D_PROGRESS.map((s) => { const at = SHAPE3D_PROGRESS.indexOf(run!.step as Shape3dStep); const i = SHAPE3D_PROGRESS.indexOf(s); return <li key={s} className={i < at ? "done" : i === at ? "now" : ""}>{SHAPE3D_STEP_LABEL[s]}</li>; })}</ol>
       {run!.note && <p className="muted">{run!.note}</p>}
-      <p className="muted">처음에는 모델 파일(수 GB)을 내려받느라 오래 걸릴 수 있어요. 연결 앱 창에서 설치와 내려받기를 허락해 달라고 물으면 거기서 대답해 주세요. 이 화면을 닫아도 일은 이어져요.</p>
+      <p className="muted">내 그래픽카드로 몇 분에서 20분쯤 걸려요. 모델 파일을 처음 받는 중이면 더 오래 걸릴 수 있어요. 이 화면을 닫아도 일은 이어져요.</p>
+      <div className="upload-actions"><button type="button" disabled={cancelling} onClick={cancel}>{cancelling ? "그만두는 중이에요 (길면 1분쯤 걸려요)" : "그만두기"}</button></div>
     </div>}
 
     {run?.ended?.ok && <div className="shape3d-done" role="status"><b>외형이 올라왔어요.</b><p>아래 목록에서 그 파일을 찾아 <b>가장 긴 변을 몇 mm로 할지</b> 정해 주세요. 그림에서 만든 외형은 실제 치수가 없어서, 크기를 정해야 부품이 들어가는지 볼 수 있어요.</p><div className="upload-actions"><button type="button" onClick={() => setRun(null)}>다른 그림으로 하나 더 만들기</button></div></div>}
@@ -134,19 +143,20 @@ export function Shape3dMaker({ project, onProject }: { project: LocalProject; on
         <p>{advice.why}</p>
         <dl><div><dt>필요한 것</dt><dd>{advice.need}</dd></div><div><dt>내 것</dt><dd>{advice.mine}</dd></div></dl>
       </div>
-      {advice.kind === "start" && <>
+      {(advice.kind === "start" || advice.tryAnyway) && <>
         <label className="uploads-pick">그림 고르기 (PNG · JPEG, 4MB까지)<input ref={input} type="file" accept="image/png,image/jpeg" disabled={busy || !onProject} onChange={(e) => pick(e.target.files)} /></label>
         <small className="muted">배경이 단순하고 물건 하나가 또렷하게 보이는 그림이 잘 돼요. 내가 써도 되는 그림인지 먼저 확인해 주세요.</small>
         <div className="upload-actions"><button type="button" className="primary" disabled={!file || busy || !onProject} onClick={start}>{busy ? "보내는 중…" : "이 그림으로 만들기 시작"}</button></div>
         <p className="muted">{SHAPE3D_UNCONFIRMED}</p>
       </>}
       {advice.kind === "install" && <div className="shape3d-install">
-        <b>연결 앱에서 설치하는 방법</b>
+        <b>내 컴퓨터에 설치하는 방법</b>
         <ol>
-          <li>컴퓨터의 달그락 연결 앱 창을 열어요. 그림으로 외형 만들기(TripoSG) 설치 안내가 거기에 있어요.</li>
-          <li>창에 나온 명령과 내려받는 양(모델 파일 수 GB)을 확인하고, 설치를 허락해요. 설치와 실행의 허락은 연결 앱 창에서만 해요.</li>
-          <li>달그락이 확인하지 못한 라이선스(모델 가중치, 배경 지우기 모델)도 연결 앱 창에서 보여 줘요. 읽어 보고 정해 주세요.</li>
-          <li>설치가 끝나면 이 화면이 저절로 "만들 수 있어요"로 바뀌어요.</li>
+          <li>연결 앱을 켠 그 컴퓨터에서 터미널(윈도우는 PowerShell)을 하나 더 열고 아래 명령을 붙여 넣어요.<div className="copy-row"><code>{SHAPE3D_INSTALL_COMMAND}</code></div></li>
+          <li>터미널이 내 그래픽카드, 디스크 여유, 받을 것과 받는 곳, 실행할 명령을 차례로 보여 줘요. 내려받는 양은 수 GB이고, 수십 분에서 몇 시간 걸릴 수 있어요. 읽어 보고 <b>y</b>를 눌러야만 받아요. 허락은 그 터미널에서만 해요.</li>
+          <li>달그락이 확인하지 못한 라이선스(모델 가중치, 배경 지우기 모델)도 그 터미널에서 알려 줘요. 읽어 보고 정해 주세요.</li>
+          <li>Python 3.10이 있어야 해요. 없으면 터미널이 설치 방법을 알려 줘요.</li>
+          <li>설치가 끝나면 이 화면이 저절로 "만들 수 있어요"로 바뀌어요(길면 10분쯤 걸려요). 지금 상태는 <code>{SHAPE3D_STATUS_COMMAND}</code>로도 볼 수 있어요.</li>
         </ol>
         {info.shape3d?.reason && <p className="muted">연결 앱이 알려 준 것: {info.shape3d.reason}</p>}
       </div>}

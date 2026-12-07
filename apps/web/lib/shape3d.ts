@@ -57,8 +57,11 @@ export const SHAPE3D_IMAGE = {
 };
 export type Shape3dMime = (typeof SHAPE3D_IMAGE.mimes)[number];
 
-/** 올릴 수 있는 크기(8MB, 이진 STL 삼각형 하나 50바이트) 안에 들어오게 연결 앱에 알리는 면 수 */
-export const SHAPE3D_DEFAULT_FACES = 80_000;
+/** 연결 앱에 알리는 면 수. 연결 앱의 기본값과 같다(최대 15만 = 이진 STL 7.5MB, 올릴 수 있는 8MB 안) */
+export const SHAPE3D_DEFAULT_FACES = 100_000;
+/** 연결 앱에서 설치·확인하는 명령 (연결 앱 README). 설치의 허락은 그 터미널에서 한다 */
+export const SHAPE3D_INSTALL_COMMAND = "npx github:1dyne/dalgrak-helper shape3d install";
+export const SHAPE3D_STATUS_COMMAND = "npx github:1dyne/dalgrak-helper shape3d status";
 
 /** 그림에서 만든 외형의 출처. 올린 파일(ShapeUpload.origin)에 남는다 */
 export type GeneratedOrigin = { kind: "generated"; tool: string; license: string; image: string };
@@ -88,6 +91,8 @@ export type Shape3dAdvice = {
   mine: string;
   /** 지금 할 수 있는 다른 길 */
   alternatives: string[];
+  /** 건의로 이어지는 상태지만 그래도 시작해 볼 수 있다 (연결 앱이 그래픽카드를 확인하지 못한 unknown) */
+  tryAnyway?: boolean;
 };
 
 export const SHAPE3D_ALTERNATIVES = [
@@ -104,10 +109,10 @@ export function shape3dAdvice(online: boolean, status: Shape3dStatus | null | un
   const mine = gpuText(status.gpu);
   switch (status.state) {
     case "ready": return { ...base, kind: "start", title: "내 컴퓨터로 만들 수 있어요", mine, why: "연결 앱에 TripoSG가 설치돼 있고 그래픽카드 메모리가 충분해요." };
-    case "not_installed": return { ...base, kind: "install", title: "연결 앱에서 TripoSG를 설치하면 돼요", mine, why: "그래픽카드는 충분한데 TripoSG가 아직 설치되지 않았어요. 설치는 연결 앱 창에서 해요." };
+    case "not_installed": return { ...base, kind: "install", title: "내 컴퓨터에 TripoSG를 설치하면 돼요", mine, why: "그래픽카드는 충분한데 TripoSG가 아직 설치되지 않았어요. 설치는 내 컴퓨터의 터미널에서 해요." };
     case "low_vram": return { ...base, kind: "suggest", title: "그래픽카드 메모리가 모자라요", mine, why: "TripoSG는 그래픽카드 메모리가 8GB 이상이어야 돌아가요. 내 그래픽카드는 그보다 작아요." };
     case "no_gpu": return { ...base, kind: "suggest", title: "NVIDIA 그래픽카드가 없어요", mine, why: "TripoSG는 NVIDIA 그래픽카드(CUDA)에서만 돌아가요. 맥이나 내장 그래픽만 있는 컴퓨터에서는 돌릴 수 없어요." };
-    default: return { ...base, kind: "suggest", title: "내 컴퓨터로 되는지 확인하지 못했어요", mine, why: `연결 앱이 그래픽카드를 확인하지 못했어요.${status.reason ? ` (${status.reason})` : ""} 연결 앱 창의 안내를 봐 주세요.` };
+    default: return { ...base, kind: "suggest", tryAnyway: true, title: "내 컴퓨터로 되는지 확인하지 못했어요", mine, why: `연결 앱이 그래픽카드를 확인하지 못했어요.${status.reason ? ` (${status.reason})` : ""} TripoSG가 설치돼 있다면 그래도 해 볼 수 있어요. 안 되면 왜 안 됐는지 알려 드려요.` };
   }
 }
 
@@ -118,7 +123,7 @@ export function shape3dBrief(online: boolean, status: Shape3dStatus | null | und
     helperOnline: online, state: online ? status?.state ?? null : null, gpu: status?.gpu ?? null,
     canStart: a.kind === "start",
     say: a.kind === "start" ? "사람이 작업대의 '외형 파일'에서 '그림으로 외형 만들기' 단추를 누르면 시작돼요. AI는 시작하지 못해요."
-      : a.kind === "install" ? "사람이 연결 앱 창에서 TripoSG를 설치한 뒤 '그림으로 외형 만들기' 단추를 누르면 돼요."
+      : a.kind === "install" ? `사람이 자기 컴퓨터의 터미널에서 \`${SHAPE3D_INSTALL_COMMAND}\`로 TripoSG를 설치한 뒤 '그림으로 외형 만들기' 단추를 누르면 돼요. 무엇을 받는지는 그 터미널이 보여 주고 사람이 허락해요.`
       : `${a.title}. ${a.why} 사람에게 작업대의 '외형 파일'에 있는 '개발자에게 건의하기'를 안내하고, 지금은 직접 만든 STL을 올리거나 기본 도형 몸통으로 가는 길을 권하세요.`
   };
 }

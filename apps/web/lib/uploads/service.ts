@@ -109,18 +109,38 @@ export async function ensureHollow(project: LocalProject, only?: string): Promis
  * 그림에서 만든 외형처럼 실제 치수가 없는 파일에 쓰고, 단위가 틀린 채 올린 파일에도 쓸 수 있다.
  * 결과는 이진 STL로 다시 저장하고(3MF였다면 STL로 바뀐다) 치수·검사·속 분석을 새로 잰다. STEP은 삼각형으로 읽지 못해 맞출 수 없다.
  */
-export async function rescaleUpload(project: LocalProject, uploadId: string, longestMm: number): Promise<LocalProject> {
-  if (!Number.isFinite(longestMm) || longestMm < SCALE_RANGE.min || longestMm > SCALE_RANGE.max) throw new UploadError(`가장 긴 변은 ${SCALE_RANGE.min}mm에서 ${SCALE_RANGE.max}mm 사이로 적어 주세요.`, 400);
+export const rescaleUpload = (project: LocalProject, uploadId: string, longestMm: number) => reshapeUpload(project, uploadId, { longestMm });
+
+/** 축 하나를 중심으로 90도 돌린 좌표. 그림에서 만든 외형은 좌표축이 달라 누워 있을 수 있다 */
+const TURN: Record<"x" | "y" | "z", (x: number, y: number, z: number) => [number, number, number]> = {
+  x: (x, y, z) => [x, -z, y],
+  y: (x, y, z) => [z, y, -x],
+  z: (x, y, z) => [-y, x, z]
+};
+export type TurnAxis = keyof typeof TURN;
+
+/**
+ * 올린 메시를 고친다: 가장 긴 변을 longestMm로 맞추거나(같은 비율), 축 하나를 중심으로 90도 돌린다(turn). 둘을 함께 줘도 된다.
+ * 돌리기는 모양과 크기를 바꾸지 않고 어느 쪽이 위인지만 바꾼다.
+ */
+export async function reshapeUpload(project: LocalProject, uploadId: string, change: { longestMm?: number; turn?: TurnAxis }): Promise<LocalProject> {
+  const { longestMm, turn } = change;
+  if (longestMm == null && !turn) throw new UploadError("바꿀 것을 골라 주세요.", 400);
+  if (longestMm != null && (!Number.isFinite(longestMm) || longestMm < SCALE_RANGE.min || longestMm > SCALE_RANGE.max)) throw new UploadError(`가장 긴 변은 ${SCALE_RANGE.min}mm에서 ${SCALE_RANGE.max}mm 사이로 적어 주세요.`, 400);
   const { upload, bytes } = await readUpload(project, uploadId);
-  if (upload.format === "step") throw new UploadError("STEP은 달그락이 삼각형으로 읽지 못해서 크기를 맞출 수 없어요. CAD에서 크기를 맞춰 STL로 내보내 올려 주세요.", 422);
+  if (upload.format === "step") throw new UploadError("STEP은 달그락이 삼각형으로 읽지 못해서 크기를 맞추거나 돌릴 수 없어요. CAD에서 고쳐 STL로 내보내 올려 주세요.", 422);
   const before = analyzeUpload(upload.name, bytes);
   if (!before.mesh || !before.measure) throw new UploadError("이 파일은 치수를 재지 못해서 크기를 맞출 수 없어요.", 422);
   const longest = Math.max(...before.measure.sizeMm);
   if (!(longest > 0)) throw new UploadError("이 파일은 크기가 0이라 맞출 수 없어요.", 422);
-  const factor = longestMm / longest;
-  // 가장 낮은 모서리를 원점에 놓고 키운다. 좌표가 원점에서 멀리 떨어진 파일도 같은 자리에 온다
-  const min = before.measure.bboxMin;
-  const positions = before.mesh.positions.map((v, i) => (v - min[i % 3]) * factor);
+  const factor = longestMm != null ? longestMm / longest : 1;
+  // 돌린 뒤 가장 낮은 모서리를 원점에 놓고 키운다. 좌표가 원점에서 멀리 떨어진 파일도 같은 자리에 온다
+  const src = before.mesh.positions;
+  const turned = turn ? src.slice() : src;
+  if (turn) for (let i = 0; i < src.length; i += 3) { const [x, y, z] = TURN[turn](src[i], src[i + 1], src[i + 2]); turned[i] = x; turned[i + 1] = y; turned[i + 2] = z; }
+  const min = [Infinity, Infinity, Infinity];
+  for (let i = 0; i < turned.length; i++) if (turned[i] < min[i % 3]) min[i % 3] = turned[i];
+  const positions = turned.map((v, i) => (v - min[i % 3]) * factor);
   const stl = meshToBinaryStl({ ...before.mesh, positions });
   if (stl.length > UPLOAD_LIMITS.fileBytes()) throw new UploadError("크기를 맞춘 파일이 올릴 수 있는 크기를 넘어요. 삼각형 수를 줄인 파일로 다시 올려 주세요.", 413);
   const name = upload.format === "stl" ? upload.name : `${upload.name.replace(/\.[^.]+$/, "")}.stl`;
@@ -138,9 +158,9 @@ export async function rescaleUpload(project: LocalProject, uploadId: string, lon
       delete u.note;
       if (after.mesh && after.measure) u.hollow = analyzeHollow(after.mesh, after.measure.volumeMm3 != null); else delete u.hollow;
       // fromSizeMm은 처음 올린 때의 값을 남긴다(여러 번 맞춰도 원래 파일의 숫자를 알 수 있게)
-      u.scale = { longestMm, factor: (u.scale?.factor ?? 1) * factor, fromSizeMm: u.scale?.fromSizeMm ?? before.measure!.sizeMm, at };
+      if (longestMm != null) u.scale = { longestMm, factor: (u.scale?.factor ?? 1) * factor, fromSizeMm: u.scale?.fromSizeMm ?? before.measure!.sizeMm, at };
       if (p.housing) p.housing = { ...p.housing, regions: p.housing.regions.map((r) => ({ ...r, outputs: regionOutputs(r, p) })) };
-      p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: at, text: `외형 파일 ${name}의 크기를 맞췄어요: 가장 긴 변 ${mm(longestMm)}mm · ${sizeText(after.measure!.sizeMm)}` });
+      p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: at, text: longestMm != null ? `외형 파일 ${name}의 크기를 맞췄어요: 가장 긴 변 ${mm(longestMm)}mm · ${sizeText(after.measure!.sizeMm)}` : `외형 파일 ${name}을 90도 돌렸어요.` });
     });
   } catch (error) {
     await putUpload({ projectId: project.id, ownerId: project.ownerId ?? null, id: upload.id, key: upload.key, bytes }).catch(() => {});

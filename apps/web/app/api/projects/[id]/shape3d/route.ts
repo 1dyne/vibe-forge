@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { RelayError, activeShape3dJob, enqueueShape3dJob, helperStatus } from "../../../../../lib/helper-relay";
+import { RelayError, activeShape3dJob, cancelShape3dJob, enqueueShape3dJob, helperStatus } from "../../../../../lib/helper-relay";
 import { getProject } from "../../../../../lib/local-project-store";
 import { hit } from "../../../../../lib/rate-limit";
 import { isComplete, releaseOf } from "../../../../../lib/release";
@@ -14,6 +14,7 @@ export const dynamic = "force-dynamic";
 
 // 그림으로 외형 만들기 (docs/SHAPE3D.md).
 //   GET  : 연결 앱의 상태와 사람에게 보일 안내, 돌고 있는 일
+//   DELETE : 취소
 //   POST : 시작. 사람이 화면의 단추로만 부른다(브라우저 로그인 + 같은 사이트). AI가 부르는 도구에는 이 길이 없다.
 // 그림은 서버에 저장하지 않는다. 이 요청의 본문 → 서버 메모리 → 연결 앱이 일을 가져갈 때 한 번 건네고 지운다.
 
@@ -36,7 +37,7 @@ async function handleGET(request: NextRequest, context: { params: Promise<{ id: 
   const job = userId ? activeShape3dJob(userId, found.project.id) : null;
   return NextResponse.json({
     online: !!helper?.online, shape3d: helper?.shape3d ?? null, advice: shape3dAdvice(!!helper?.online, helper?.shape3d),
-    job: job ? { id: job.id, step: job.shape3d?.step ?? null } : null,
+    job: job ? { id: job.id, step: job.shape3d?.step ?? null, cancelling: !!job.shape3d?.cancel } : null,
     limits: { imageBytes: SHAPE3D_IMAGE.maxBytes, mimes: SHAPE3D_IMAGE.mimes }
   }, { headers: { "cache-control": "no-store" } });
 }
@@ -73,5 +74,18 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
   }
 }
 
+// 취소: 사람이 화면에서 누른다. 연결 앱이 다음 소식을 올릴 때 알게 되어 멈춘다(길면 1분쯤 걸린다).
+async function handleDELETE(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+  if (!hasValidOrigin(request)) return NextResponse.json({ error: "invalid origin" }, { status: 403 });
+  const found = await owned(request, context);
+  if ("error" in found) return found.error;
+  if (found.viewer.kind !== "user") return NextResponse.json({ error: "참여자 계정에서 쓸 수 있어요." }, { status: 403 });
+  const job = activeShape3dJob(found.viewer.user.id, found.project.id);
+  if (!job) return NextResponse.json({ error: "취소할 일이 없어요. 이미 끝났을 수 있어요." }, { status: 404 });
+  const after = cancelShape3dJob(job.id, found.viewer.user.id);
+  return NextResponse.json({ jobId: job.id, finished: after.finished, cancelling: !after.finished });
+}
+
 export const GET = withViewerVault(handleGET);
+export const DELETE = withViewerVault(handleDELETE);
 export const POST = withViewerVault(handlePOST);

@@ -45,7 +45,7 @@ export type HelperJob = {
   activity: HelperActivity | null;
   activityCount: number;
   /** 그림으로 외형 만들기 일이면 있다. 그림은 연결 앱이 가져가면 메모리에서 지운다(저장하지 않는다) */
-  shape3d?: { image: { name: string; mime: Shape3dMime; base64: string }; options: { faces?: number }; step: Shape3dStep | null; uploadId: string | null };
+  shape3d?: { image: { name: string; mime: Shape3dMime; base64: string }; options: { faces?: number }; step: Shape3dStep | null; uploadId: string | null; /** 사람이 화면에서 취소를 눌렀다. 연결 앱의 다음 사건 응답에 cancel: true로 알린다 */ cancel: boolean };
   events: HelperEvent[];
   finished: boolean;
   watchers: Set<() => void>;
@@ -150,11 +150,12 @@ export function enqueueShape3dJob(input: { userId: string; projectId: string; im
   sweep();
   const status = helperStatus(input.userId);
   if (!status.online) throw new RelayError("offline", "컴퓨터의 달그락 연결 앱이 꺼져 있어요. 연결 앱을 켠 뒤 다시 해 주세요.");
-  if (status.shape3d?.state !== "ready") throw new RelayError("not_ready", "연결 앱이 아직 그림으로 외형을 만들 준비가 되지 않았어요. 화면의 안내를 확인해 주세요.");
+  // unknown은 연결 앱이 그래픽카드를 확인하지 못한 것이다. 설치돼 있으면 연결 앱이 시도하고, 안 되면 실패 code로 알려 준다
+  if (status.shape3d?.state !== "ready" && status.shape3d?.state !== "unknown") throw new RelayError("not_ready", "연결 앱이 아직 그림으로 외형을 만들 준비가 되지 않았어요. 화면의 안내를 확인해 주세요.");
   const mine = [...state.jobs.values()].filter((job) => job.userId === input.userId && !job.finished);
   if (mine.some((job) => job.shape3d)) throw new RelayError("busy", "그림으로 외형을 만드는 일이 이미 하나 돌고 있어요. 끝난 뒤에 다시 해 주세요.");
   if (mine.length >= MAX_QUEUED) throw new RelayError("busy", "연결 앱이 앞선 일을 하는 중이에요. 끝나면 다시 해 주세요.");
-  const job: HelperJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, channel: "main", text: "", model: null, images: [], createdAt: Date.now(), claimedAt: null, lastEventAt: Date.now(), activity: null, activityCount: 0, shape3d: { image: input.image, options: input.options ?? {}, step: null, uploadId: null }, events: [], finished: false, watchers: new Set() };
+  const job: HelperJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, channel: "main", text: "", model: null, images: [], createdAt: Date.now(), claimedAt: null, lastEventAt: Date.now(), activity: null, activityCount: 0, shape3d: { image: input.image, options: input.options ?? {}, step: null, uploadId: null, cancel: false }, events: [], finished: false, watchers: new Set() };
   state.jobs.set(job.id, job);
   const queue = state.queues.get(input.userId) ?? [];
   queue.push(job);
@@ -167,6 +168,19 @@ export function enqueueShape3dJob(input: { userId: string; projectId: string; im
 export function activeShape3dJob(userId: string, projectId?: string): HelperJob | null {
   sweep();
   return [...state.jobs.values()].find((job) => job.userId === userId && !job.finished && !!job.shape3d && (!projectId || job.projectId === projectId)) ?? null;
+}
+
+/**
+ * 사람이 화면에서 그림으로 외형 만들기를 취소한다. 연결 앱이 아직 가져가지 않았으면 바로 끝내고,
+ * 가져갔으면 표시만 해 둔다: 연결 앱이 다음 사건을 올릴 때 응답의 cancel: true를 보고 멈춘 뒤 failed(cancelled)를 보낸다.
+ */
+export function cancelShape3dJob(jobId: string, userId: string): HelperJob {
+  const job = jobFor(jobId, userId);
+  if (!job.shape3d || job.finished) return job;
+  job.shape3d.cancel = true;
+  if (!job.claimedAt) finish(job, { type: "shape3d", state: "failed", code: "cancelled", note: "시작하기 전에 취소했어요." });
+  else { for (const wake of job.watchers) wake(); job.watchers.clear(); }
+  return job;
 }
 
 /** 서버(웹 안의 AI)가 답할 일. 연결 앱 우체통에 넣지 않고 바로 맡은 상태로 만든다(lib/web-ai/server-turn.ts) */

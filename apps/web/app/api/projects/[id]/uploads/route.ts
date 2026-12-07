@@ -56,8 +56,9 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
 /**
  * 연결 앱이 그림에서 만든 외형(STL)을 올리는 길 (docs/SHAPE3D.md). 연결 앱의 로그인(Bearer)으로 오고,
  * 그 사람이 화면에서 시작한, 아직 끝나지 않은 '그림으로 외형 만들기' 일이 이 프로젝트에 있을 때만 받는다.
- * 그래서 연결 앱의 토큰만으로는 아무 때나 파일을 올릴 수 없다. 출처(origin)는 서버가 그 일에서 적는다:
- * 도구 이름과 라이선스 글은 서버가 정한 값이고, 그림 이름은 사람이 고른 그림의 이름이다.
+ * 그래서 연결 앱의 토큰만으로는 아무 때나 파일을 올릴 수 없다. 연결 앱은 ?generated=<출처 JSON>도 보내지만,
+ * 출처(origin)는 서버가 그 일에서 적는다: 도구 이름과 라이선스 글은 서버가 정한 값이고, 그림 이름은 사람이 고른 그림의 이름이다.
+ * (연결 앱이 보내는 값과 같은 내용이다. 받은 값을 그대로 믿어 저장하지 않으려는 것이다.)
  */
 async function handleHelperPOST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const session = await helperSession(request);
@@ -72,6 +73,7 @@ async function handleHelperPOST(request: NextRequest, context: { params: Promise
     let job = activeShape3dJob(session.user.id, project.id);
     if (asked) { try { const found = jobFor(asked, session.user.id); job = !found.finished && found.shape3d && found.projectId === project.id ? found : null; } catch { job = null; } }
     if (!job?.shape3d) return NextResponse.json({ error: "이 프로젝트에 진행 중인 '그림으로 외형 만들기' 일이 없어요. 연결 앱은 사람이 화면에서 시작한 일의 결과만 올릴 수 있어요.", code: "no_job" }, { status: 409 });
+    if (job.shape3d.cancel) return NextResponse.json({ error: "사람이 이 일을 취소했어요.", code: "cancelled" }, { status: 409 });
     if (job.shape3d.uploadId) return NextResponse.json({ error: "이 일의 결과는 이미 올라왔어요.", code: "already_uploaded", uploadId: job.shape3d.uploadId }, { status: 409 });
     if (isComplete(project)) return NextResponse.json({ error: `이 프로젝트는 v${releaseOf(project).current}로 완성돼 있어요.` }, { status: 409 });
     const limit = UPLOAD_LIMITS.fileBytes();

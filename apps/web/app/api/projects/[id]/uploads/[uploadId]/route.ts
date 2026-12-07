@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getProject, mutateProject } from "../../../../../../lib/local-project-store";
 import { hasValidOrigin } from "../../../../../../lib/request-security";
 import { canAccess, getViewer, notFound, unauthorized, withViewerVault } from "../../../../../../lib/viewer";
-import { deleteUpload, ensureHollow, linkUpload, previewStl, readUpload, rescaleUpload, uploadsBrief, useUploadAsForm } from "../../../../../../lib/uploads/service";
+import { deleteUpload, ensureHollow, linkUpload, previewStl, readUpload, reshapeUpload, uploadsBrief, useUploadAsForm } from "../../../../../../lib/uploads/service";
 import { buildTray, SolidError } from "../../../../../../lib/housing-solid";
 import type { LocalProject } from "../../../../../../lib/project-types";
 import { UploadError } from "../../../../../../lib/uploads/types";
@@ -58,7 +58,7 @@ async function handleGET(request: NextRequest, context: Ctx) {
   } catch (error) { return fail(error); }
 }
 
-const Patch = z.object({ regionId: z.string().max(24).nullable().optional(), originFileId: z.string().max(12).nullable().optional(), asOuterForm: z.boolean().optional(), analyzeInside: z.boolean().optional(), longestMm: z.number().positive().max(100000).optional() }).strict();
+const Patch = z.object({ regionId: z.string().max(24).nullable().optional(), originFileId: z.string().max(12).nullable().optional(), asOuterForm: z.boolean().optional(), analyzeInside: z.boolean().optional(), longestMm: z.number().positive().max(100000).optional(), turn: z.enum(["x", "y", "z"]).optional() }).strict();
 
 async function handlePATCH(request: NextRequest, context: Ctx) {
   if (!hasValidOrigin(request)) return NextResponse.json({ error: "invalid origin" }, { status: 403 });
@@ -72,8 +72,9 @@ async function handlePATCH(request: NextRequest, context: Ctx) {
       return NextResponse.json({ project: updated, uploads: uploadsBrief(updated) });
     }
     // 크기 맞추기: 가장 긴 변을 몇 mm로 할지 (그림에서 만든 외형, 단위가 틀린 파일)
-    if (parsed.data.longestMm != null) {
-      const updated = await rescaleUpload(found.project, found.uploadId, parsed.data.longestMm);
+    // 돌리기(turn): 축 하나를 중심으로 90도. 그림에서 만든 외형은 누워 있을 수 있다
+    if (parsed.data.longestMm != null || parsed.data.turn) {
+      const updated = await reshapeUpload(found.project, found.uploadId, { ...(parsed.data.longestMm != null ? { longestMm: parsed.data.longestMm } : {}), ...(parsed.data.turn ? { turn: parsed.data.turn } : {}) });
       return NextResponse.json({ project: updated, uploads: uploadsBrief(updated) });
     }
     const updated = await mutateProject(found.project.id, (p) => {

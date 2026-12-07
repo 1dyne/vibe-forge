@@ -75,7 +75,7 @@ function UploadCard({ project, upload: u, busy, onPatch, onDelete, talk }: { pro
     <header><b>{u.name}</b><span className="pill">{FORMAT_LABEL[u.format]}</span>{m && <span className={`pill ${m.watertight ? "pass" : "unknown"}`}>{m.watertight ? "닫힌 면" : "닫히지 않은 면이 있어요"}</span>}{u.regionId && <span className="pill pass">부위에 이어짐</span>}</header>
     {m ? <>
       <div className="view-toolbar"><span>{sizeText(m.sizeMm)}</span>{boxes.length > 0 && <button type="button" aria-pressed={parts} onClick={() => setParts(!parts)}>{parts ? "부품 숨기기" : "부품 겹쳐 보기"}</button>}<button type="button" aria-pressed={clear} onClick={() => setClear(!clear)}>{clear ? "겉모습 보기" : "속 비쳐 보기"}</button></div>
-      <Upload3D url={`${uploadDownloadUrl(project.id, u.id)}?preview=1`} boxes={boxes} showParts={parts && boxes.length > 0} seeThrough={clear} />
+      <Upload3D url={`${uploadDownloadUrl(project.id, u.id)}?preview=1&v=${u.sha256.slice(0, 8)}`} boxes={boxes} showParts={parts && boxes.length > 0} seeThrough={clear} />
       <p className="muted">드래그로 돌려 봐요. {boxes.length > 0 ? "짙은 상자가 안 부품이에요. 부품은 외형 바깥 상자의 가운데 바닥에 놓은 그림이라 실제 자리와 다를 수 있어요." : "안 부품 배치가 생기면 겹쳐 볼 수 있어요."}</p>
       <dl className="upload-facts">
         <div><dt>가로 × 세로 × 높이</dt><dd>{m.sizeMm.map((v) => v.toFixed(1)).join(" × ")} mm</dd></div>

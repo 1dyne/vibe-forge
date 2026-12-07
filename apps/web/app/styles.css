@@ -576,3 +576,5 @@ tr.is-new{animation-name:new-flash-row}
 .suggest-list{display:grid;gap:8px;min-width:0}.suggest-item{display:grid;gap:5px;min-width:0;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:#fff;font-size:12.5px}.suggest-item header{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}.suggest-item header b{min-width:0;overflow-wrap:anywhere}
 .suggest-body,.suggest-reply p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.suggest-reply{border-left:3px solid #cfe1d8;padding-left:8px}.suggest-item ul{margin:0;padding-left:18px}.suggest-item li{overflow-wrap:anywhere}
 .suggest-section{display:grid;gap:8px;min-width:0}.suggest-section h4{margin:6px 0 0;font-size:13px}.suggest-admin-row{display:grid;gap:3px;font-size:12px;min-width:0}
+.upload-turn{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0;margin-top:6px}.upload-turn span{font-weight:700}.upload-turn button{font-size:12px;padding:5px 9px}.upload-turn small{flex-basis:100%}
+.shape3d-install .copy-row{margin-top:4px;min-width:0}.shape3d-install code{overflow-wrap:anywhere;word-break:break-all}
