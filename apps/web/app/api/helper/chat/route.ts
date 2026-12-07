@@ -4,7 +4,7 @@ import { z } from "zod";
 import { RelayError, enqueueJob, helperStatus } from "../../../../lib/helper-relay";
 import { getProject, mutateProject } from "../../../../lib/local-project-store";
 import { checkPhotos, photoProblemText } from "../../../../lib/photo-rules";
-import { gateOpen, startBuild } from "../../../../lib/analysis";
+import { gateOpen } from "../../../../lib/analysis";
 import { pushActivity } from "../../../../lib/mcp-tools";
 import { hit } from "../../../../lib/rate-limit";
 import { hasValidOrigin, publicUrl } from "../../../../lib/request-security";
@@ -47,12 +47,14 @@ async function handlePOST(request: NextRequest) {
     // 맨 끝만 보면 안 된다. 답이 기록된 뒤에 받기만 끊긴 경우에는 그 답이 맨 끝이고, 내 말은 그 앞에 있다.
     const recorded = (text: string) => !!input.retry && project!.messages.filter((m) => (m.channel ?? "main") === input.channel).slice(-4).some((m) => m.role === "user" && m.text === text);
     if (project && !recorded(images.length ? `${input.text}\n\n(사진 ${images.length}장을 함께 보냈어요)` : input.text)) project = await mutateProject(project.id, (p) => { p.messages.push({ id: randomUUID(), role: "user", channel: input.channel, text: images.length ? `${input.text}\n\n(사진 ${images.length}장을 함께 보냈어요)` : input.text, createdAt: new Date().toISOString() }); });
-    // '조립 설명서 받기'는 사람이 "묻지 않고 끝까지 만들어 달라"고 누른 단추다. 빌드 시작으로 인정한다(분석은 그 턴이 먼저 저장한다).
-    if (project && input.instruction && !gateOpen(project)) project = await mutateProject(project.id, (p) => { if (!startBuild(p, "instruction").already) pushActivity(p, { source: "person", title: "조립 설명서 받기를 눌러 빌드를 시작했어요" }); });
+    // '조립 설명서 받기'도 분석을 먼저 보여 준다. 아직 사람이 '빌드 시작'을 누르지 않았으면 이 턴은 아이디어 분석만 만들고,
+    // 사람이 분석을 보고 빌드 시작을 누른 뒤에 다시 눌러야 조립 설명서를 만든다. 이 단추가 빌드 시작을 대신하지 않는다.
+    const analysisFirst = !!(project && input.instruction && !gateOpen(project));
+    const instruction = !!input.instruction && !analysisFirst;
     if (path === "server") {
-      const started = await startServerTurn({ user: viewer.user, vault: viewer.vault, project, channel: input.channel, text: input.text, images, mode: input.mode ?? "work", instruction: !!input.instruction, dashboardUrl: publicUrl(request, "/").toString() });
+      const started = await startServerTurn({ user: viewer.user, vault: viewer.vault, project, channel: input.channel, text: input.text, images, mode: input.mode ?? "work", instruction, analysisFirst, dashboardUrl: publicUrl(request, "/").toString() });
       if ("status" in started) return NextResponse.json({ error: started.error, code: started.code, balanceUsd: started.balanceUsd, project }, { status: started.status });
-      return NextResponse.json({ jobId: started.job.id, project, path });
+      return NextResponse.json({ jobId: started.job.id, project, path, analysisFirst });
     }
     const job = enqueueJob({ userId: viewer.user.id, projectId: project?.id ?? null, channel: input.channel, text: input.text, model: input.model ?? null, images });
     return NextResponse.json({ jobId: job.id, project });

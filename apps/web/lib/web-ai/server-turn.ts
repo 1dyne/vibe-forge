@@ -105,9 +105,9 @@ export const serverTurnDone = (jobId: string) => running.get(jobId) ?? Promise.r
 
 export async function startServerTurn(input: {
   user: PublicUser; vault: Vault; project: LocalProject | null; channel: Room; text: string; images: HelperImage[];
-  mode: TurnMode; instruction: boolean; dashboardUrl: string;
+  mode: TurnMode; instruction: boolean; analysisFirst?: boolean; dashboardUrl: string;
 }): Promise<{ job: HelperJob } | Denial> {
-  const situation: TurnSituation = { projectId: input.project?.id ?? null, projectName: input.project?.name ?? null, channel: input.channel, mode: input.mode, instruction: input.instruction && !!input.project };
+  const situation: TurnSituation = { projectId: input.project?.id ?? null, projectName: input.project?.name ?? null, channel: input.channel, mode: input.mode, instruction: input.instruction && !!input.project, analysisFirst: !!input.analysisFirst && !!input.project };
   const chosen = modelAndPrice(situation, input.text);
   if ("status" in chosen) return chosen;
   const credit = input.user.credit?.startGrantedAt ? await balanceOf(input.user.id) : await ensureStartCredit(input.user.id);
