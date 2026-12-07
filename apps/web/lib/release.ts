@@ -143,7 +143,7 @@ export function releaseSummary(project: LocalProject) {
 
 /** 완성된 동안 거절되는 도구: 설계를 바꾸는 것. 기록·조회·QA·문제 적기는 그대로 된다 */
 export const RELEASE_LOCKED_TOOLS = new Set([
-  "record_brainstorm", "set_build_plan", "submit_circuit", "set_precise_mockup", "set_product_form", "set_housing_plan", "set_power_budget",
+  "record_brainstorm", "set_build_plan", "submit_circuit", "set_precise_mockup", "set_product_form", "set_housing_plan", "set_housing_options", "record_ready_made", "set_power_budget",
   "set_test_plan", "set_safety_review", "set_data_contract", "set_assembly_guide", "expand_assembly_step", "reset_project_stage",
   "write_dev_spec", "set_design_finish", "propose_design_change", "set_qa_checklist", "set_firmware_notes"
 ]);

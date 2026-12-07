@@ -75,17 +75,25 @@ export function toolList(): Anthropic.Tool[] {
   return tools;
 }
 
-export type TurnSituation = { projectId: string | null; projectName: string | null; channel: Room; mode: TurnMode; instruction?: boolean; /** 오늘 날짜(YYYY-MM-DD). 웹에서 확인한 값의 확인 날짜에 쓴다 */ today?: string };
+export type TurnSituation = { projectId: string | null; projectName: string | null; channel: Room; mode: TurnMode; instruction?: boolean; /** 조립 설명서를 눌렀지만 아직 빌드 시작 전: 이 턴은 아이디어 분석만 만든다 */ analysisFirst?: boolean; /** 오늘 날짜(YYYY-MM-DD). 웹에서 확인한 값의 확인 날짜에 쓴다 */ today?: string };
 
 export const INSTRUCTION_NOTE = [
   "# 조립 설명서 만들기 (사람이 '조립 설명서 받기' 버튼을 눌렀다)",
   "목표: 이 턴 안에 조립 설명서의 데이터를 다 채운다 — 완성품 형태, 설계도와 어림 비용, 회로, 하우징, 조립 가이드. 처음 온 사람이 긴 문답에 갇히지 않게 묻지 않고 간다.",
   "- 핵심 동작은 아이디어에서 읽는다. 모르는 것(가진 도구, 펌웨어 경험, 크기, 전원 등)은 묻지 말고 처음 만드는 사람 기준의 기본값으로 정하고, 반드시 가정으로 표시한다: 슬롯은 assumed, 회로는 assumptions, 치수는 basis assumed, 사기 전에 볼 것은 preBuyChecks의 unknown. 예산이 없으면 묻지 않고 어림 비용만 계산한다.",
-  "- 이 버튼을 누른 것은 사람이 '빌드 시작'을 누른 것으로 인정된다(서버가 그렇게 기록했다). 그래도 가장 먼저 set_project_scope로 아이디어 분석(analysis: 영역별 비율 합 100, 항목과 불꽃, 대장 총평)을 저장하고 답의 앞부분에 총평을 두세 줄로 말한다. 분석의 항목은 서버가 영역별 방의 작업 카드로 나눠 넣는다.",
+  "- 사람은 아이디어 분석을 보고 '빌드 시작'을 이미 눌렀다. 분석(set_project_scope의 analysis)은 저장돼 있으니 다시 만들지 말고, get_project로 읽어 그 영역과 항목에 맞춰 만든다. 아이디어가 분석과 달라졌을 때만 분석을 고쳐 저장한다.",
   "- 급 안내는 한 줄로: 시작할 때 '이건 ○○ 급의 물건이에요(움직임·두뇌 위치)'를 답의 첫 줄에 쓰고, set_project_scope로 급과 기능 블록을 저장한다. 블록은 묻지 않고 권고대로 고른 것으로 가정한다. get_project의 references에 참고 링크가 있으면 그 부품·연결을 출발점으로 쓰고, 없으면 묻지 않는다. 예산이 모자라거나 빠듯하면 set_build_plan의 cost.receipt에 어림 영수증을 넣는다. 달그락이 실물로 확인해 공개한 기준 설계는 아직 없으니 '아직 실물로 확인되지 않은 영역'이라고 한 줄 덧붙인다.",
   "- 순서: report_progress(아래 다섯 단계를 계획으로) → get_project → set_project_scope → find_part_cards → set_maker_profile(가정 값) → set_product_form → set_build_plan → submit_circuit → set_housing_plan → set_assembly_guide(단계마다 actions와 requires를 넣는다). 단계가 바뀔 때마다 report_progress로 알린다. 다섯 단계 이름: 완성품 모양, 설계도와 어림 비용, 회로, 하우징, 조립 가이드.",
   "- 도구가 거절하면([거절됨], '고쳐야 저장돼요') 이유를 읽고 고쳐 다시 낸다. 같은 도구를 세 번 고쳐도 안 되면 멈추고, 무엇이 막혔는지 답에 그대로 적는다. 막힌 채로 된 것처럼 말하지 않는다.",
   "- 끝나면 짧게 말한다: 조립 설명서가 준비됐는지, 가정한 것 세 가지 이내, 승인과 '이대로 만들게요'는 사람이 화면에서 누른다는 것."
+].join("\n");
+
+export const ANALYSIS_FIRST_NOTE = [
+  "# 조립 설명서 전에 아이디어 분석부터 (사람이 '조립 설명서 받기'를 눌렀지만 아직 '빌드 시작' 전이다)",
+  "이 턴에서는 아이디어 분석만 만든다. 조립 설명서(완성품 형태·설계도·회로·하우징·조립 가이드)는 만들지 않는다. 그 도구들은 사람이 빌드 시작을 누르기 전에는 서버가 거절한다.",
+  "- 묻지 않고 간다: 아이디어에서 읽고, 모르는 것은 가정으로 둔다. get_project → (find_part_cards가 도움이 되면) → set_project_scope로 급·기능 블록과 analysis(영역별 비율 합 100, 영역마다 항목과 불꽃 1~5, 대장 총평과 '이게 채워지면 더 쉬워져요')를 저장한다.",
+  "- 답은 짧게: 대장 총평을 두세 줄로 말하고, \"화면의 아이디어 정리를 보고 '빌드 시작'을 누르면, 다시 '조립 설명서 받기'로 이어서 만들어 드려요\"라고 안내한다. 바꾸고 싶은 것이 있으면 말해 달라고 한다.",
+  "- 난이도가 높아도 '할 수 없다'고 쓰지 않는다. 무엇이 채워지면 쉬워지는지를 말한다."
 ].join("\n");
 
 export function volatileNote(s: TurnSituation): string {
@@ -96,7 +104,8 @@ export function volatileNote(s: TurnSituation): string {
     s.channel !== "main" && s.channel !== "chief" ? `이 대화는 ${ROOM_NAMES[s.channel] ?? s.channel} 달그락의 대장간이다(도구에 쓰는 id는 "${s.channel}"). 그 역할로만 답한다.` : "이 대화는 메인 방이다. 대장 달그락으로서 전체 흐름을 이끈다.",
     s.mode === "evaluate" ? "평가 모드: 파일을 만들거나 설계를 바꾸지 않는다. 검사·관측 요청과 사람이 확인할 것만 말하고 기록한다." : "",
     s.today ? `오늘 날짜는 ${s.today}이다. 웹에서 확인한 값의 확인 날짜(record_part_source)에 이 날짜를 쓴다.` : "",
-    s.instruction ? INSTRUCTION_NOTE : ""
+    s.instruction ? INSTRUCTION_NOTE : "",
+    s.analysisFirst ? ANALYSIS_FIRST_NOTE : ""
   ].filter(Boolean).join("\n\n");
 }
 
