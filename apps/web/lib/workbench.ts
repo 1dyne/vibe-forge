@@ -8,6 +8,8 @@ import { FINISH_ROUTES } from "./tools/finish-labels";
 import { housingParts, mockupCadQuery, mockupScad } from "./mockup-export";
 import { qaMarkdown } from "./qa-markdown";
 import { scopeMarkdown } from "./scope-markdown";
+import { unitFiles } from "./units-linux";
+import { hasUnits, unitsOf } from "./units";
 import { fabricationBlockers, housingDecideMarkdown } from "./housing-fit";
 import { attributionText, referenceMarkdown } from "./reference-build/core";
 import { uploadsMarkdown } from "./uploads/markdown";
@@ -18,7 +20,7 @@ export type WorkbenchItem = {
   /** 탭에 보일 짧은 이름. 파일명은 내려받을 때 프로젝트를 알아볼 수 있게 길지만,
       화면의 탭 줄에서는 프로젝트 이름이 탭마다 되풀이돼 정작 무슨 파일인지가 잘린다. */
   label: string;
-  kind: "scope" | "reference" | "uploads" | "mockup" | "finish" | "product" | "assembly" | "housing" | "power" | "tests" | "qa" | "safety" | "contract" | "plan" | "circuit" | "cad" | "firmware" | "file" | "bom" | "tasks" | "record";
+  kind: "scope" | "reference" | "uploads" | "mockup" | "finish" | "product" | "assembly" | "housing" | "power" | "tests" | "qa" | "safety" | "contract" | "device" | "plan" | "circuit" | "cad" | "firmware" | "file" | "bom" | "tasks" | "record";
   mimeType: string;
   content: string;
   /** 내려받을 때 서버가 만들어 내는 파일(출력용 STL). content에는 바뀜을 알아보는 원본만 든다 */
@@ -94,6 +96,8 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
     items.push({ id: "document:contract", filename: `${stem}-데이터약속.md`, kind: "contract", mimeType: "text/markdown; charset=utf-8", content: contractMarkdown(project.dataContract, project) });
     if (opts.files) items.push({ id: "contract:h", filename: "contract.h", kind: "file", mimeType: "text/plain; charset=utf-8", content: contractHeader(project.dataContract, project) }, { id: "contract:ts", filename: "contract.ts", kind: "file", mimeType: "text/plain; charset=utf-8", content: contractTs(project.dataContract) });
   }
+  // 기기 데이터(app/device-view.tsx): 만든 기기의 알림·들어오는 값·필기. 설계가 하나라도 생긴 프로젝트에 보인다
+  if (items.length || project.dataContract || project.buildPlan || project.build || project.penPages?.length) items.push({ id: "document:device", filename: `${stem}-기기 데이터.md`, kind: "device", mimeType: "text/markdown; charset=utf-8", content: `# ${project.name} · 기기 데이터\n\n만든 기기가 달그락의 알림을 받고, 데이터 약속에 맞는 값을 보내는 길이에요. 경로·형식·제한은 docs/DEVICE-API.md 와 달그락 도구 device_api_guide 에 있어요.\n\n- 데이터 약속: ${project.dataContract ? `${project.dataContract.messages.length}개 메시지` : "아직 없어요"}\n- 저장한 필기 쪽: ${project.penPages?.length ?? 0}쪽\n` });
   if (project.testPlan) items.push({ id: "document:tests", filename: `${stem}-테스트.md`, kind: "tests", mimeType: "text/markdown; charset=utf-8", content: `# ${project.name} · 테스트 계획\n\n${project.testPlan.cases.map((c) => `## ${c.stage}단계 · ${c.title}\n\n- 준비: ${c.setup}\n- 할 일: ${c.do}\n- 기대: ${[c.expect.serial?.join(" / "), c.expect.observe, c.expect.measure ? `${c.expect.measure.what} ${c.expect.measure.min}~${c.expect.measure.max}${c.expect.measure.unit}` : ""].filter(Boolean).join(" · ")}${c.result ? `\n- 결과: ${c.result.status} — ${c.result.evidence}` : ""}`).join("\n\n")}\n` });
   // 제작 후 QA와 완성(app/qa-view.tsx). 대장간에 들어오면 늘 있다
   if (workflow.phase === "workshop" || project.qa || project.release) items.push({ id: "document:qa", filename: `${stem}-QA와 완성.md`, kind: "qa", mimeType: "text/markdown; charset=utf-8", content: qaMarkdown(project) });
@@ -108,10 +112,12 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
   items.push(...(project.build?.artifacts ?? [])
     .filter(a => a.kind !== "cad" || (Boolean(workflow.circuitApprovedAt) && gateOpen))
     .map(a => ({ id: `artifact:${a.id}`, filename: a.filename, kind: a.kind, mimeType: a.mimeType, content: a.content })));
+  // 장치별 파일: 리눅스 장치의 설정 묶음(운영체제 준비·첫 설정 스크립트·자동 실행 서비스·원격 접속 점검표·프로그램 시작 코드)과 장치 쌍의 데이터 약속 코드. lib/units-linux.ts
+  for (const f of unitFiles(project)) items.push({ id: f.id, filename: f.filename, kind: "file", mimeType: f.mimeType, content: f.content });
   for (const file of project.workspaceFiles ?? []) {
     items.push({ id: `file:${file.id}`, filename: file.filename, kind: "file", mimeType: /\.html?$/i.test(file.filename) ? "text/html; charset=utf-8" : "text/plain; charset=utf-8", content: file.content });
   }
-  if (project.build?.blueprint.components.length) {
+  if (project.build?.blueprint.components?.length) {
     const sourceCell = (ref: string) => (workflow.partSources?.[ref] ?? []).map(s => `<a href="${escapeHtml(s.url)}" rel="noreferrer noopener">${escapeHtml(s.title)}</a>${s.price ? ` · ${escapeHtml(s.price)}` : ""} <small>(${escapeHtml(s.checkedAt.slice(0, 10))} 확인)</small>`).join("<br>") || "-";
     const rows = project.build.blueprint.components.map(c => `<tr><td>${escapeHtml(c.ref)}</td><td>${escapeHtml(c.valueOrModel)}</td><td>${escapeHtml(c.reason)}</td><td>${sourceCell(c.ref)}</td><td>${escapeHtml(workflow.purchases[c.ref] ?? "needed")}</td></tr>`).join("");
     items.push({ id: "document:bom", filename: `${stem}-부품목록.html`, kind: "bom", mimeType: "text/html; charset=utf-8", content: `<!doctype html><html lang="ko"><meta charset="utf-8"><title>${escapeHtml(project.name)} · 부품목록</title><style>body{font:14px/1.8 system-ui;padding:24px;color:#1f1f1f}table{border-collapse:collapse;width:100%}td,th{border:1px solid #d8dcdb;padding:12px;text-align:left}th{background:#e5f3ee}</style><h1>${escapeHtml(project.name)} · 부품목록</h1><p>구매 전 정확한 모델·수량·가격·재고를 확인해주세요. 출처의 가격은 확인한 날짜 기준이에요.</p><table><tr><th>참조</th><th>부품</th><th>용도</th><th>출처</th><th>구매 상태</th></tr>${rows}</table></html>` });
@@ -135,7 +141,11 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
     if (item.mimeType.startsWith("text/html")) return { ...item, content: `${item.content.replace(/<\/html>\s*$/, "")}<h2>출처 표시</h2><pre style="white-space:pre-wrap;font:inherit">${escapeHtml(credit)}</pre></html>` };
     return item;
   };
-  return items.map(withCredit).map((item) => ({ ...item, label: shortLabel(item.filename) }));
+  // 장치가 여럿이면 탭 이름에 어느 장치의 것인지 붙인다("모터 보드 · 펌웨어")
+  const unitName = new Map(unitsOf(project.build?.blueprint).map((u) => [u.id, u.name]));
+  const unitLabel = new Map(unitFiles(project).map((f) => [f.id, `${f.unitName} · ${f.label}`]));
+  if (hasUnits(project.build?.blueprint)) for (const a of project.build?.artifacts ?? []) if (a.unitId) unitLabel.set(`artifact:${a.id}`, `${unitName.get(a.unitId) ?? a.unitId} · ${/unit_config\./.test(a.filename) ? "한 대마다 다른 값" : "펌웨어(보드에 올릴 프로그램)"}`);
+  return items.map(withCredit).map((item) => ({ ...item, label: unitLabel.get(item.id) ?? shortLabel(item.filename) }));
 }
 
 export function workbenchDownloadUrl(projectId: string, itemId: string) {

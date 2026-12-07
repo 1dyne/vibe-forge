@@ -40,7 +40,9 @@ export type PartCard = {
   // Boards only.
   board?: { platform: "arduino" | "micropython" | "linux"; ioRecommendedMa: number | null; ioAbsoluteMaxMa: number | null; rail3v3MaxMa: number | null; rail5vMaxMa: number | null; ioTolerates5V: boolean | null;
     /** 모든 GPIO 핀을 합친 전류 한도 (공식 문서에 있을 때만) */
-    ioTotalMaxMa?: number | null };
+    ioTotalMaxMa?: number | null;
+    /** 메모리 MB (리눅스 보드). 기기에서 AI를 돌릴 수 있는지 견줄 때 쓴다. 공식 사양에서 확인한 값만 넣는다 (lib/unit-setup.ts) */
+    ramMb?: number | null };
   /** verifiedAt이 있어도 출처에서 확인하지 못한 값의 이름. 화면과 AI에게 "이 칸만 미검증"으로 보인다 */
   unverified?: string[];
   /** 전원을 전용 커넥터(USB·카메라 케이블)로 받아 배선할 전원 핀이 없는 부품. 동작 전압 칸을 미검증으로 세지 않는다 */

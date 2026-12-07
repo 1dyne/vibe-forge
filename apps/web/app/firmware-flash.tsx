@@ -2,7 +2,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { LocalProject, TestCase } from "../lib/project-types";
 import { boardCatalogId, boardFlashFor, decideFlashPath, expectPattern, hasSketch, matchSerial, serialEvidence, type BoardFlash } from "../lib/firmware-shared";
-import { classifyLine, firmwareOf, lastFlash, type FirmwareNotes } from "../lib/firmware-notes";
+import { classifyLine, firmwareOf, lastFlash, notesOf, type FirmwareNotes } from "../lib/firmware-notes";
+import { hasUnits, unitsOf, UPLOAD_LABEL, type DesignUnit } from "../lib/units";
+import { unitFiles } from "../lib/units-linux";
 import { ideSteps, symptoms, webSteps, type EasyStep } from "../lib/firmware-steps";
 import { flasher, fromBase64, isMobile, pickPort, readLines, serialApi, sha256Hex, type SerialSession, type WebSerialPort } from "../lib/esp-flasher";
 
@@ -70,15 +72,73 @@ function ExpectCard({ c, lines, onAction, busy }: { c: TestCase; lines: string[]
   </article>;
 }
 
+const HOW: Record<string, string> = { web: "이 화면에서", ide: "Arduino IDE로", helper: "연결 앱이 내 컴퓨터에서 (연결 앱 창에서 허락)", copy: "파일을 옮겨서" };
+
+/** 장치가 여럿이면 장치를 고르게 하고, 고른 장치에 맞는 올리는 길을 보여 준다 */
 export function FirmwareFlash({ project, onAction, busy }: { project: LocalProject; onAction: Act; busy: boolean }) {
-  const catalogId = boardCatalogId(project);
+  const blueprint = project.build?.blueprint;
+  const split = hasUnits(blueprint);
+  const units = useMemo(() => unitsOf(blueprint), [blueprint]);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [one, setOne] = useState<Record<string, string>>({});
+  const unit = units.find((u) => u.id === picked) ?? units[0] ?? null;
+  if (!unit || (!split && unit.platform === "arduino")) return <FlashOne project={project} onAction={onAction} busy={busy} unit={null} instance={null} />;
+  const instance = unit.count > 1 ? (one[unit.id] ?? unit.instances[0]?.id ?? null) : null;
+  return <div className="fw-units">
+    {units.length > 1 && <nav className="fw-unit-pick" aria-label="장치 고르기"><p className="muted">이 설계는 장치가 {units.length}가지예요. 코드를 올릴 장치를 골라 주세요. 장치마다 따로 올리고, 기록도 따로 남아요.</p>
+      <div className="fw-unit-tabs">{units.map((u) => { const last = lastFlash(project, u.id); return <button key={u.id} type="button" className={u.id === unit.id ? "active" : ""} aria-pressed={u.id === unit.id} onClick={() => setPicked(u.id)}><b>{u.name}{u.count > 1 ? ` × ${u.count}` : ""}</b><small>{u.board}</small><small>{last ? `올림${last.version ? ` v${last.version}` : ""}` : "아직 안 올림"}</small></button>; })}</div></nav>}
+    <p className="fw-unit-role"><b>{unit.name}</b> · {unit.role}</p>
+    {unit.count > 1 && <div className="fw-unit-one"><label>어느 한 대에 올리나요? <select value={instance ?? ""} onChange={(e) => setOne({ ...one, [unit.id]: e.target.value })}>{unit.instances.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}</select></label>
+      <ul>{unit.instances.map((i) => { const done = [...firmwareOf(project).flashes].reverse().find((f) => f.ok && f.unitId === unit.id && f.instance === i.id); return <li key={i.id} className={done ? "done" : ""}>{done ? "✓" : "…"} {i.label}{Object.keys(i.settings).length > 0 && <small> ({Object.entries(i.settings).map(([k, v]) => `${k}=${v}`).join(", ")})</small>} {done ? `올림${done.version ? ` v${done.version}` : ""}` : "아직 안 올림"}</li>; })}</ul>
+      <p className="muted">코드는 한 벌이에요. 올리기 전에 <code>unit_config</code> 파일에서 이 한 대의 번호만 바꿔요.</p></div>}
+    {unit.platform === "arduino"
+      ? <FlashOne key={`${unit.id}:${instance ?? ""}`} project={project} onAction={onAction} busy={busy} unit={unit} instance={instance} />
+      : <CopyUpload key={`${unit.id}:${instance ?? ""}`} project={project} unit={unit} unitId={split ? unit.id : null} instance={instance} />}
+  </div>;
+}
+
+/** Arduino로 올리지 않는 장치(리눅스 컴퓨터, 파이썬 보드): 옮길 파일과 순서를 보여 주고, 사람이 올렸다고 누르면 기록한다 */
+function CopyUpload({ project, unit, unitId, instance }: { project: LocalProject; unit: DesignUnit; unitId: string | null; instance: string | null }) {
+  const files = useMemo(() => [
+    ...(project.build?.artifacts ?? []).filter((a) => a.kind === "firmware" && (unitId ? a.unitId === unit.id : true)).map((a) => ({ name: a.filename, label: "장치에서 돌릴 프로그램" })),
+    ...unitFiles(project).filter((f) => f.unitId === unit.id).map((f) => ({ name: f.filename, label: f.label }))
+  ], [project, unit.id, unitId]);
+  const notes = notesOf(project, unitId);
+  const [recorded, setRecorded] = useState(lastFlash(project, unitId));
+  const [version, setVersion] = useState(notes?.version ?? "");
+  const [error, setError] = useState<string | null>(null);
+  async function record(ok: boolean) {
+    setError(null);
+    const r = await fetch(`/api/projects/${project.id}/firmware`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "flash", method: "copy", ok, version: version.trim() || null, ...(unitId ? { unitId } : {}), ...(instance ? { instance } : {}) }) });
+    const j = await r.json().catch(() => null);
+    if (r.ok && j) setRecorded(lastFlash(j.project, unitId)); else setError(j?.error ?? "기록하지 못했어요. 다시 눌러 주세요.");
+  }
+  return <section className="fw-flash" aria-label={`${unit.name}에 프로그램 올리기`}>
+    <div className="fw-path ide" role="status"><b>{UPLOAD_LABEL[unit.upload.method]}</b>
+      <p>이 장치는 {unit.platform === "linux" ? "리눅스 컴퓨터라 이 화면에서 바로 올리지 않아요. 아래 파일을 순서대로 따라 해 주세요." : "파이썬으로 돌리는 보드라 이 화면에서 바로 올리지 않아요. 아래 파일을 보드에 옮겨 주세요."}</p>
+      {unit.upload.note && <p>👉 {unit.upload.note}</p>}</div>
+    {recorded && <p className="muted fw-last">마지막으로 올린 것: {recorded.version ? `v${recorded.version} · ` : ""}{new Date(recorded.at).toLocaleString("ko-KR")} · {HOW[recorded.method] ?? recorded.method}</p>}
+    <div className="fw-grid"><div className="fw-main">
+      <section className="fw-steps" aria-label="옮길 파일"><h4>작업대에 있는 이 장치의 파일</h4>
+        {files.length ? <ol className="fw-unit-files">{files.map((f) => <li key={f.name}><code>{f.name}</code> <span>{f.label}</span></li>)}</ol> : <p className="muted">아직 파일이 없어요. 달그락에게 이 장치의 코드를 만들어 달라고 말해 주세요.</p>}
+        <p className="muted">파일은 작업대(파일 탭)에서 열거나 내려받아요. 비밀번호 같은 값은 파일에 적혀 있지 않아요. 빈칸을 채우는 방법이 파일 안에 있어요.</p></section>
+      <div className="fw-action fw-ide-done"><label>올린 버전 <input value={version} placeholder="모르면 비워 두세요" onChange={(e) => setVersion(e.target.value)} /></label>
+        <button onClick={() => record(true)}>옮겨서 실행했어요</button><button onClick={() => record(false)}>해 봤는데 안 됐어요</button></div>
+      {error && <p className="fw-problems" role="alert">{error}</p>}
+    </div><NotesPanel notes={notes} /></div>
+  </section>;
+}
+
+function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalProject; onAction: Act; busy: boolean; unit: DesignUnit | null; instance: string | null }) {
+  const unitId = unit?.id ?? null;
+  const catalogId = boardCatalogId(project, unitId);
   const board: BoardFlash | null = boardFlashFor(catalogId);
   const helperOnline = useHelperOnline();
   const [env, setEnv] = useState<{ webSerial: boolean; mobile: boolean } | null>(null);
   useEffect(() => { setEnv({ webSerial: !!serialApi(), mobile: isMobile() }); }, []);
-  const decision = env ? decideFlashPath({ ...env, helperOnline, board, hasSketch: hasSketch(project) }) : null;
-  const notes = firmwareOf(project).notes;
-  const [recorded, setRecorded] = useState(lastFlash(project));
+  const decision = env ? decideFlashPath({ ...env, helperOnline, board, hasSketch: hasSketch(project, unitId) }) : null;
+  const notes = notesOf(project, unitId);
+  const [recorded, setRecorded] = useState(lastFlash(project, unitId));
 
   const [compile, setCompile] = useState<CompileView>(idleCompile);
   const binary = useRef<Array<{ name: string; offset: number; data: Uint8Array }> | null>(null);
@@ -95,19 +155,19 @@ export function FirmwareFlash({ project, onAction, busy }: { project: LocalProje
   const [forceIde, setForceIde] = useState(false);
   useEffect(() => () => { void session.current?.close(); }, []);
 
-  const serialCases = (project.testPlan?.cases ?? []).filter((c) => c.expect.serial?.length);
+  const serialCases = (project.testPlan?.cases ?? []).filter((c) => c.expect.serial?.length && (!unitId || !c.unit || c.unit === unitId));
   const texts = useMemo(() => lines.map((l) => l.text), [lines]);
   const path = forceIde ? "ide" : decision?.path ?? "ide";
 
   const record = useCallback(async (body: Record<string, unknown>) => {
-    const r = await fetch(`/api/projects/${project.id}/firmware`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "flash", ...body }) });
-    if (r.ok) { const j = await r.json(); setRecorded(lastFlash(j.project)); }
-  }, [project.id]);
+    const r = await fetch(`/api/projects/${project.id}/firmware`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "flash", ...body, ...(unitId ? { unitId } : {}), ...(instance ? { instance } : {}) }) });
+    if (r.ok) { const j = await r.json(); setRecorded(lastFlash(j.project, unitId)); }
+  }, [project.id, unitId, instance]);
 
   async function startCompile() {
     binary.current = null;
     setCompile({ ...idleCompile, state: "sending" });
-    const r = await fetch("/api/helper/compile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project.id }) });
+    const r = await fetch("/api/helper/compile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project.id, ...(unitId ? { unitId } : {}) }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { setCompile({ ...idleCompile, state: "failed", problems: [{ file: null, line: null, raw: "", plain: j.error ?? "펌웨어 만들기를 시작하지 못했어요.", next: "잠시 뒤 다시 눌러 주세요." }] }); return; }
     setCompile({ ...idleCompile, state: "compiling", version: j.version ?? null, status: ["연결 앱에게 맡겼어요. 기다려 주세요."] });
@@ -184,7 +244,7 @@ export function FirmwareFlash({ project, onAction, busy }: { project: LocalProje
       {!forceIde && decision.fix && <p>👉 {decision.fix}</p>}
       {decision.path === "web" && <button className="link-btn" onClick={() => setForceIde(!forceIde)}>{forceIde ? "이 화면에서 올리기로 돌아가기" : "Arduino IDE로 올릴래요"}</button>}
     </div>
-    {recorded && <p className="muted fw-last">마지막으로 올린 것: {recorded.version ? `v${recorded.version} · ` : ""}{new Date(recorded.at).toLocaleString("ko-KR")} · {recorded.method === "web" ? "이 화면에서" : "Arduino IDE로"}</p>}
+    {recorded && <p className="muted fw-last">마지막으로 올린 것: {recorded.version ? `v${recorded.version} · ` : ""}{new Date(recorded.at).toLocaleString("ko-KR")} · {HOW[recorded.method] ?? recorded.method}</p>}
 
     <div className="fw-grid">
       <div className="fw-main">

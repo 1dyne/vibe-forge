@@ -1,3 +1,4 @@
+import { unitsSpecSection } from "./units-linux";
 import type { DevProfile, LocalProject } from "./project-types";
 
 // Shared by the server (MCP tools) and the dashboard, so no Node imports here.
@@ -92,6 +93,7 @@ ${spec.features.map((f) => `### ${f.name}\n${f.detail}`).join("\n\n")}
 
 ${hardwareSection(project)}
 
+${unitsSpecSection(project)}
 ## 기술 선택
 ${spec.stack.map((s) => `- **${s.name}**: ${s.reason}`).join("\n")}
 

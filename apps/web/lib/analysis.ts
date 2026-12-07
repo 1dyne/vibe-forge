@@ -104,7 +104,7 @@ export const gateOpen = (p: LocalProject) => { const s = gateState(p); return s 
 export const BUILD_GATED_TOOLS = new Set([
   "set_product_form", "set_build_plan", "submit_circuit", "set_precise_mockup", "set_housing_plan", "set_power_budget",
   "set_test_plan", "set_safety_review", "set_data_contract", "set_assembly_guide", "set_work_board",
-  "write_dev_spec", "set_design_finish", "set_firmware_notes", "set_housing_options", "record_ready_made"
+  "write_dev_spec", "set_design_finish", "set_firmware_notes", "set_housing_options", "record_ready_made", "set_unit_setup"
 ]);
 
 export function gateMessage(state: GateState): string {
