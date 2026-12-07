@@ -1,0 +1,13 @@
+{
+  "name": "dalgrak-compile-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "달그락 대장간의 펌웨어 컴파일 워커. 비밀값 없이 컴파일만 한다.",
+  "scripts": {
+    "start": "node src/server.ts"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

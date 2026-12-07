@@ -12,6 +12,12 @@ Copyright (c) 2023 Espressif Systems (Shanghai) Co. Ltd.
 Used in the browser to write firmware to ESP32-family boards over Web Serial (테스트 탭, `apps/web/lib/esp-flasher.ts`). Not modified; loaded from npm as a dependency. Its own dependencies are `pako` (MIT AND Zlib) and `atob-lite` (MIT).
 Source: https://github.com/espressif/esptool-js · License: https://github.com/espressif/esptool-js/blob/main/LICENSE
 
+## IBM Plex Sans KR 1.1.0 (Regular) — SIL Open Font License 1.1
+Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
+
+The font file `apps/web/assets/fonts/IBMPlexSansKR-Regular.woff` is copied unchanged from the npm package `@ibm/plex-sans-kr` 1.1.0 (`fonts/complete/woff/hinted/`). The full license text is next to it in `apps/web/assets/fonts/IBMPlexSansKR-LICENSE.txt`. The server embeds only the glyphs a drawing uses into the unfold PDF and SVG it generates (`apps/web/lib/unfold-font.ts`, `apps/web/lib/housing-unfold-pdf.ts`); the font is not sold by itself. The same family is also used for the site UI through `@fontsource/ibm-plex-sans-kr`.
+Source: https://github.com/IBM/plex · License: https://github.com/IBM/plex/blob/master/LICENSE.txt
+
 ## Part card facts
 Each card in `apps/web/lib/parts/catalog.ts` lists its own `sourceUrls` and `verifiedAt`. Values that could not be confirmed against a source are left `null` (shown as "확인 필요").
 

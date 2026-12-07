@@ -1,6 +1,7 @@
 import { CompileError, boardCatalogId, boardFlashFor, claimCompile, enqueueCompile, finishCompile, pushCompileStatus, readCompile, type BoardFlash, type CompileProblem, type ImageMeta } from "../firmware-flash";
 import { helperStatus } from "../helper-relay";
 import type { LocalProject } from "../project-types";
+import { compilerErrorLines } from "../../../../services/compile-worker/src/sandbox";
 import { compileLimits, compileRunner, probeCompiler, type RunResult } from "./compiler";
 import { compileNote, firmwareMain, pinDefs, pinMismatches, scopesOf, PIN_FIX, type CodeScope } from "./design-link";
 import { recordCompile } from "./service";
@@ -13,6 +14,8 @@ import type { CodeActor, CodeSpace } from "./types";
 // 서버에 툴체인이 없고 그 사람의 연결 앱이 켜져 있으면, 같은 일을 연결 앱이 가져가 컴파일한다.
 //
 // 제한: 계정당 한 번에 하나(우체통의 규칙), 계정당 한 시간·하루 횟수(아래), 서버 전체 동시 실행 수(줄 세우기).
+// CODE_COMPILE=remote면 컴파일은 별도 컴파일 서버가 하고(이 서버는 컴파일러를 실행하지 않는다), 줄 세우기도 그쪽이 한다.
+// 계정별 횟수·동시 하나·프로젝트 소유 확인·핀 어긋남 막음은 어느 방식에서나 이 서버가 한다.
 
 export type CodeProblem = { path: string | null; line: number | null; column: number | null; message: string; plain: string; next: string; excerpt: string | null };
 export type CompileOutcome =
@@ -50,6 +53,9 @@ async function slot<T>(onWait: () => void, work: () => Promise<T>): Promise<T> {
   finally { state.active -= 1; state.waiters.shift()?.(); }
 }
 
+/** 서버에서 컴파일하지 못할 때 알려 줄 다른 길 */
+const OTHER_WAYS = "내 컴퓨터에서 달그락 연결 앱을 켜면 그쪽에서도 컴파일할 수 있어요. 또는 묶음을 내려받아 Arduino IDE로 올릴 수 있어요.";
+
 const SKETCH_EXT = /\.(ino|h|hpp|c|cc|cpp|S)$/i;
 export const MAX_FIRMWARE_BYTES = 400_000;
 
@@ -78,18 +84,16 @@ export function sketchFromSpace(space: Pick<CodeSpace, "files">, unitDir?: strin
 export function parseErrors(log: string, sketch: { dir: string; main: string; sketchName: string }, space: Pick<CodeSpace, "files">): Array<{ path: string | null; line: number | null; column: number | null; message: string; excerpt: string | null }> {
   const out: Array<{ path: string | null; line: number | null; column: number | null; message: string; excerpt: string | null }> = [];
   const seen = new Set<string>();
-  for (const raw of log.split(/\r?\n/)) {
-    const m = raw.match(/(?:^|[\s/])([A-Za-z0-9_./-]+\.(?:ino|h|hpp|c|cc|cpp|S)):(\d+)(?::(\d+))?:\s*(?:fatal\s+)?error:\s*(.+)$/);
-    if (!m) continue;
-    const name = m[1].split("/").pop()!;
-    const rest = m[1].includes("src/") ? m[1].slice(m[1].lastIndexOf("src/")) : name;
+  for (const found of compilerErrorLines(log, 200)) {
+    const name = found.file.split("/").pop()!;
+    const rest = found.file.includes("src/") ? found.file.slice(found.file.lastIndexOf("src/")) : name;
     const path = name === `${sketch.sketchName}.ino` ? sketch.main : space.files.find((f) => f.path === `${sketch.dir}${rest}`)?.path ?? space.files.find((f) => f.path.endsWith(`/${name}`) || f.path === name)?.path ?? null;
-    const line = Number(m[2]);
-    const key = `${path}:${line}:${m[4]}`;
+    const line = found.line;
+    const key = `${path}:${line}:${found.message}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const source = path ? space.files.find((f) => f.path === path)?.content.split("\n")[line - 1] : undefined;
-    out.push({ path, line, column: m[3] ? Number(m[3]) : null, message: m[4].trim().slice(0, 300), excerpt: source !== undefined ? source.trim().slice(0, 160) : null });
+    out.push({ path, line, column: found.column, message: found.message, excerpt: source !== undefined ? source.trim().slice(0, 160) : null });
     if (out.length >= 20) break;
   }
   return out;
@@ -179,10 +183,21 @@ export async function compileCodeSpace(input: { userId: string; project: LocalPr
     by = "server";
     // 우리 일을 우체통에서 꺼낸다(연결 앱이 같은 일을 또 가져가지 않게).
     await claimCompile(userId, 0);
-    state.runs.set(userId, [...(state.runs.get(userId) ?? []), input.now ?? Date.now()]);
-    const run = await slot(() => pushCompileStatus(job.id, userId, "앞선 컴파일이 끝나기를 기다리고 있어요."), () => compileRunner()({ fqbn: board.fqbn, sketchName: sketch.sketchName, files: sketch.files, onStatus: (text) => { try { pushCompileStatus(job.id, userId, text); } catch { /* 일이 이미 끝났으면 넘어간다 */ } } }))
+    const counted = input.now ?? Date.now();
+    state.runs.set(userId, [...(state.runs.get(userId) ?? []), counted]);
+    const call = () => compileRunner()({ fqbn: board.fqbn, sketchName: sketch.sketchName, files: sketch.files, onStatus: (text) => { try { pushCompileStatus(job.id, userId, text); } catch { /* 일이 이미 끝났으면 넘어간다 */ } } });
+    // 컴파일 서버에 맡길 때는 그쪽이 줄을 세운다. 이 서버에서 직접 할 때만 여기서 줄을 세운다
+    const run = await (compiler.mode === "remote" ? call() : slot(() => pushCompileStatus(job.id, userId, "앞선 컴파일이 끝나기를 기다리고 있어요."), call))
       .catch((error): RunResult => ({ ok: false, log: `컴파일러를 돌리지 못했어요: ${error instanceof Error ? error.message : "알 수 없는 오류"}`, files: [], isolation: "none" }));
     isolation = run.isolation;
+    if (run.unavailable) {
+      // 컴파일을 해 보지도 못했다(컴파일 서버가 바쁘거나 꺼짐). 코드의 잘못이 아니니 횟수에서 빼고, 이유와 다른 길을 알려 준다
+      const runs = state.runs.get(userId) ?? [];
+      const at = runs.lastIndexOf(counted);
+      if (at >= 0) { runs.splice(at, 1); state.runs.set(userId, runs); }
+      try { finishCompile(job.id, userId, { ok: false, log: run.log, images: [] }); } catch (error) { if (!(error instanceof CompileError)) throw error; }
+      return { status: "refused", code: run.unavailable === "busy" ? "busy" : "unavailable", reason: `${run.log} ${OTHER_WAYS}` };
+    }
     const images = run.ok ? imagesFor(run, board, sketch.sketchName) : [];
     try { finishCompile(job.id, userId, images.length ? { ok: true, log: run.log, images } : { ok: false, log: run.ok ? `${run.log}\nerror: 결과 파일을 찾지 못했어요.` : run.log || "error: 컴파일이 실패했어요.", images: [] }); }
     catch (error) { if (!(error instanceof CompileError)) throw error; finishCompile(job.id, userId, { ok: false, log: `${run.log}\nerror: ${error.message}`, images: [] }); }

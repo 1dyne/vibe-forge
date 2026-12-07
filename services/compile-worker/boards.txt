@@ -1,0 +1,8 @@
+# 코어를 미리 만들어 둘 보드(FQBN). 달그락의 보드 표(apps/web/lib/firmware-shared.ts의 BOARD_FLASH)와 같아야 한다.
+# 옵션까지 글자 그대로 같아야 미리 만든 코어를 쓴다(tests/compile-worker.test.ts가 견준다).
+esp32:esp32:esp32
+esp32:esp32:XIAO_ESP32S3
+esp32:esp32:m5stack_atoms3:CDCOnBoot=cdc,PartitionScheme=default_8MB
+arduino:avr:uno
+arduino:avr:nano:cpu=atmega328
+rp2040:rp2040:rpipico

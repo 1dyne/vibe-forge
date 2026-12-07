@@ -21,8 +21,9 @@
 | `RESEND_API_KEY`, `MAIL_FROM` | Resend에서 도메인 인증 후 키, 보내는 주소(예: `달그락 대장간 <no-reply@도메인>`) | 이메일 가입이 "메일 발송이 아직 준비되지 않았어요"로 실패 |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google Cloud OAuth 클라이언트(웹). 승인된 리디렉션 URI: `<APP_BASE_URL>/api/auth/google/callback` | 구글 버튼이 안 보임 |
 | `VAULT_MASTER_KEY` | 32자 이상 무작위. **따로 백업** | 구글 가입이 실패 |
-| `CODE_TOOLCHAIN` (빌드 인자) | `avr`, `esp32`, `rp2040` 가운데 넣을 것(띄어 씀). 이미지가 수 GB 커진다 | 서버 컴파일만 꺼짐. 코드 작업 공간·미리보기는 그대로 됨. 켜기 전에 `docs/CODE-WORKSPACE.md` 5장의 가두는 수준을 읽을 것 |
-| `CODE_COMPILE` | `off`면 툴체인이 있어도 서버 컴파일을 끔 | 자동(툴체인과 가둘 방법이 있으면 켜짐) |
+| `CODE_COMPILE` | `remote`: 컴파일 워커에 맡김(운영에서 쓰는 값, 5a장). `off`: 서버 컴파일을 끔 | `auto`: 이 컨테이너에 툴체인과 가둘 방법이 있으면 여기서 컴파일. 운영 이미지에는 툴체인이 없으므로 꺼진 것과 같음 |
+| `CODE_COMPILE_URL`, `CODE_COMPILE_TOKEN` | `remote`일 때 워커의 사설 주소와 호출용 토큰(5a장) | `remote`인데 비어 있으면 "지금은 컴파일 서버를 쓸 수 없어요"가 뜨고, 운영자 줄에 무엇이 비었는지 보임 |
+| `CODE_TOOLCHAIN` (빌드 인자) | 웹 서버에서 직접 컴파일할 때만. `remote`를 쓰면 **비워 둔다** | 툴체인을 넣지 않음 |
 
 초대 코드는 `SIGNUP_MODE=invite`일 때 `/admin` → 가입 코드에서 만든다(이메일·구글 가입 모두 코드 필요).
 
@@ -58,6 +59,73 @@
 - 규모 한계: 매 쓰기가 파일 전체를 다시 씀. 수백 명·수천 프로젝트를 넘으면 Postgres(이미 `packages/db`에 스키마 초안)로 옮긴다. 옮길 때도 참여자 레코드는 `sealed` 열 그대로 옮기면 된다.
 - 첫 배포 시 자동 이전: 예전 링크로 만든 평문 기록을 암호화하고 복구용 토큰 사본을 지운다. **이 버전을 배포한 뒤 예전 버전으로 롤백하면 예전 코드는 암호화된 기록을 못 읽는다.** 롤백이 필요하면 이 버전에서 고친다.
 - 기존 참여자 영향: 예전 대시보드 링크 `/u/<토큰>`와 예전 커넥터 주소 `/api/mcp/<토큰>`도 계속 동작. 새로 연결할 때는 공개 주소 `/api/mcp` + 허용을 쓰도록 안내.
+
+## 5a. 컴파일 워커 배포 (Railway에 서비스 하나 더)
+
+웹에서 누르는 펌웨어 컴파일을 맡는 서비스다. 달그락의 비밀값을 넣지 않는 것이 핵심이다. 왜 따로 두는지는 `docs/SECURITY.md` "컴파일 워커", 동작과 변수 전체는 `docs/CODE-WORKSPACE.md` 5장.
+
+**1. 서비스 만들기** (web과 같은 프로젝트, 같은 환경)
+
+1. 프로젝트 화면에서 **New → GitHub Repo** → 이 저장소. 서비스 이름을 `compile-worker`로 바꾼다(이름이 사설 주소가 된다).
+2. 서비스 **Settings → Source → Root Directory**: `services/compile-worker`
+   - 이 폴더에 `Dockerfile`이 있어서 Railway가 그것으로 만든다. Dockerfile 경로를 따로 적을 필요는 없다.
+   - 이 폴더만 가져가므로 저장소의 다른 파일은 워커 이미지에 들어가지 않는다.
+3. **Settings → Source → Watch Paths**: `services/compile-worker/**` (다른 곳을 고쳤을 때 6GB짜리 이미지를 다시 만들지 않게)
+4. **Settings → Networking**: Public Networking에서 **도메인을 만들지 않는다.** Private Networking은 기본으로 켜져 있다.
+5. 볼륨을 붙이지 않는다. DB를 연결하지 않는다.
+
+**2. 워커의 변수** (compile-worker → Variables)
+
+| 변수 | 넣을 것 |
+|---|---|
+| `COMPILE_WORKER_TOKEN` | 32자 이상의 무작위 글. 예: `openssl rand -hex 32`로 만든 것. 없거나 짧으면 워커가 뜨지 않는다 |
+| `PORT` | `8080` (사설 주소로 부를 때 포트를 적어야 하므로 정해 둔다) |
+| `CODE_TOOLCHAIN` | 넣지 않으면 `avr esp32 rp2040`. 줄이려면 여기에 적는다(빌드 인자로 쓰인다). 예: ESP32만 쓸 거면 `esp32` |
+
+넣지 않는 것: `ANTHROPIC_API_KEY`, `SESSION_SECRET`, `VAULT_MASTER_KEY`, `DATABASE_URL`, `APP_PASSWORD`, 메일·구글 열쇠 등 web의 변수 전부. 프로젝트의 **Shared Variables**에 그런 값이 있으면 이 서비스에는 연결하지 않는다.
+
+기본값을 바꾸고 싶을 때만: `COMPILE_WORKER_CONCURRENCY`(2), `COMPILE_WORKER_QUEUE`(8), `COMPILE_WORKER_QUEUE_WAIT_SECONDS`(90), `CODE_COMPILE_TIMEOUT_SECONDS`(180), `CODE_COMPILE_JOBS`(2).
+
+**3. 웹의 변수** (web → Variables)
+
+| 변수 | 넣을 것 |
+|---|---|
+| `CODE_COMPILE` | `remote` |
+| `CODE_COMPILE_URL` | `http://compile-worker.railway.internal:8080` (서비스 이름과 `PORT`를 바꿨으면 그에 맞게. 사설 망은 `http`다) |
+| `CODE_COMPILE_TOKEN` | 워커의 `COMPILE_WORKER_TOKEN`과 같은 값. 값을 두 번 적지 않으려면 Railway의 변수 참조로 넣는다(`${{compile-worker.COMPILE_WORKER_TOKEN}}`. 변수 입력 칸의 자동 완성에서 고르면 된다) |
+| `CODE_TOOLCHAIN` | 있으면 지운다 |
+
+**4. 확인**
+
+1. 워커의 Deploy Logs 첫 줄(`"event":"start"`)에서 `available`, `isolation`, `network`, `cores`를 본다.
+2. web을 다시 배포한 뒤 운영자로 로그인해 아무 프로젝트의 코드 화면 → '컴파일·올리기' → "운영자용: 컴파일 자리의 사정"을 연다. "컴파일 서버 상태: 켜져 있음 · 컴파일할 수 있음"과 가두는 수준, 네트워크가 보여야 한다.
+3. 참여자 계정으로 컴파일을 한 번 눌러 본다.
+
+보이는 것에 따라:
+
+| 운영자 줄 | 뜻과 할 일 |
+|---|---|
+| 가두는 수준 `namespace`, 네트워크 "막힘" | 가장 센 수준. 할 일 없음 |
+| 가두는 수준 `uid`, 네트워크 "막지 못함" | 이름공간이 안 되는 컨테이너. 컴파일은 되고 비밀값은 없지만, 컴파일 중 네트워크가 열려 있다. `docs/SECURITY.md` "컴파일 워커"의 남는 위험을 읽고 알파에서 이대로 쓸지 정한다 |
+| "컴파일할 수 없음(… 안전하게 가둬서 돌릴 수 없어 …)" | 이름공간도 `sudo`도 안 되는 컨테이너. 워커에 `RAILWAY_RUN_UID` = `0`을 넣고 다시 배포하면 `uid` 수준으로 뜬다(서버만 root, 컴파일은 전용 계정) |
+| "닿지 않아요" | 워커가 안 떴거나 주소·포트가 다르다. 서비스 이름, `PORT`, `CODE_COMPILE_URL`을 맞춘다 |
+| "토큰이 맞지 않아요" 또는 "짧은 답만 왔어요" | 두 서비스의 토큰 값이 다르다 |
+| "사설 망 주소가 아니에요" | `CODE_COMPILE_URL`이 공개 주소다. 사설 주소로 바꾼다 |
+
+**5. 크기와 비용에 영향을 주는 숫자** (어림. Docker를 돌려 재지 못했다)
+
+| 무엇 | 값 | 근거 |
+|---|---|---|
+| 이미지 크기 | `avr esp32 rp2040`: 6.4GB 안팎. `avr esp32`: 4.7GB 안팎. `esp32`만: 4.4GB 안팎. `avr`만: 0.8GB 안팎 | 설치 뒤 크기를 더한 것(ESP32 3.9GB, RP2040 1.7GB, AVR 0.33GB, 라이브러리 0.17GB, arduino-cli 0.04GB, 바탕 이미지 약 0.25GB). 풀어 놓은 크기다 |
+| 첫 빌드 시간 | 재지 못함. 이 작업 환경에서 ESP32 내려받기와 설치만 48초, 라이브러리 40초, 코어 미리 만들기 보드마다 12~18초 | Railway의 빌드 속도는 모름 |
+| 메모리 | 권장 4GB 한도. 최소 2GB | 동시 2 × 컴파일러 2개. ESP32 컴파일러 하나가 수백 MB를 쓴다고 보고 잡은 값이고, 실제로 재지는 못했다. 쉬는 동안은 Node 하나(수십 MB) |
+| CPU | 2 vCPU 이상 | 동시 2 × `--jobs 2` |
+| 디스크(일 폴더) | 일 하나에 수십 MB, 끝나면 지움. 볼륨 필요 없음 | ESP32 스케치의 중간 파일 |
+| 쉬는 동안 | 워커는 요청이 없으면 아무것도 하지 않는다 | Railway의 App Sleeping(Serverless)을 켜면 쉬는 동안의 값이 줄 수 있으나, 깨어나는 동안 "꺼져 있어요"가 뜰 수 있고 사설 망 요청으로 깨어나는지는 확인하지 못했다 |
+
+**6. 토큰을 바꿀 때**: 워커의 `COMPILE_WORKER_TOKEN`을 새 값으로 바꾼다. web이 참조(`${{…}}`)로 받고 있으면 둘 다 다시 배포되고, 값을 따로 적었으면 web의 `CODE_COMPILE_TOKEN`도 바꾼다.
+
+**7. 라이브러리나 보드를 더할 때**: `services/compile-worker/libraries.txt`(이름@버전), `boards.txt`(보드 표와 같게)를 고쳐 올리면 워커가 다시 만들어진다.
 
 ## 6. 아직 없는 것 (우선순위)
 
