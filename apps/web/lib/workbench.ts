@@ -8,6 +8,8 @@ import { FINISH_ROUTES } from "./tools/finish-labels";
 import { housingParts, mockupCadQuery, mockupScad } from "./mockup-export";
 import { qaMarkdown } from "./qa-markdown";
 import { scopeMarkdown } from "./scope-markdown";
+import { unitFiles } from "./units-linux";
+import { hasUnits, unitsOf } from "./units";
 
 export type WorkbenchItem = {
   id: string;
@@ -99,6 +101,8 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
   items.push(...(project.build?.artifacts ?? [])
     .filter(a => a.kind !== "cad" || Boolean(workflow.circuitApprovedAt))
     .map(a => ({ id: `artifact:${a.id}`, filename: a.filename, kind: a.kind, mimeType: a.mimeType, content: a.content })));
+  // 장치별 파일: 리눅스 장치의 설정 묶음(운영체제 준비·첫 설정 스크립트·자동 실행 서비스·원격 접속 점검표·프로그램 시작 코드)과 장치 쌍의 데이터 약속 코드. lib/units-linux.ts
+  for (const f of unitFiles(project)) items.push({ id: f.id, filename: f.filename, kind: "file", mimeType: f.mimeType, content: f.content });
   for (const file of project.workspaceFiles ?? []) {
     items.push({ id: `file:${file.id}`, filename: file.filename, kind: "file", mimeType: /\.html?$/i.test(file.filename) ? "text/html; charset=utf-8" : "text/plain; charset=utf-8", content: file.content });
   }
@@ -117,7 +121,11 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
   // 서버가 만든 회로·펌웨어·3D 파일은 영어 파일명이라, 하드웨어를 모르는 사람에게는 화면 제목으로 쓰지 않는다(내려받는 이름은 그대로)
   const FRIENDLY: Record<string, string> = { "circuit-plan.md": "회로", "dalgeurak_firmware.ino": "펌웨어(보드에 올릴 프로그램)", "main.py": "펌웨어(보드에 올릴 프로그램)", "enclosure-mockup.scad": "3D 외형(치수 기반)" };
   const shortLabel = (filename: string) => FRIENDLY[filename] ?? (filename.startsWith(`${stem}-`) ? filename.slice(stem.length + 1).replace(/\.[a-z0-9]+$/i, "") : filename);
-  return items.map((item) => ({ ...item, label: shortLabel(item.filename) }));
+  // 장치가 여럿이면 탭 이름에 어느 장치의 것인지 붙인다("모터 보드 · 펌웨어")
+  const unitName = new Map(unitsOf(project.build?.blueprint).map((u) => [u.id, u.name]));
+  const unitLabel = new Map(unitFiles(project).map((f) => [f.id, `${f.unitName} · ${f.label}`]));
+  if (hasUnits(project.build?.blueprint)) for (const a of project.build?.artifacts ?? []) if (a.unitId) unitLabel.set(`artifact:${a.id}`, `${unitName.get(a.unitId) ?? a.unitId} · ${/unit_config\./.test(a.filename) ? "한 대마다 다른 값" : "펌웨어(보드에 올릴 프로그램)"}`);
+  return items.map((item) => ({ ...item, label: unitLabel.get(item.id) ?? shortLabel(item.filename) }));
 }
 
 export function workbenchDownloadUrl(projectId: string, itemId: string) {

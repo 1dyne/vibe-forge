@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { circuitRuleChecks } from "./checkers/wiring";
 import type { BuildBlueprint, BuildResult, EvaluatorReport, FirmwarePlatform, MakerProfile, ProductFeature, PinAssignment, ProjectArtifact, RuleCheck, ShapePart } from "./project-types";
+import { EXTERNAL_LABEL, firmwareFilename, hasUnits, instanceConfig, linkChecks, LinkInputSchema, LINK_LABEL, normalizeUnits, platformFor, unitDir, UnitError, UnitInputSchema, unitsOf, type DesignUnit, type LinkInput, type UnitInput } from "./units";
 
 const Verdict = z.enum(["pass", "fail", "unknown"]);
 const BlueprintSeedSchema = z.object({
@@ -276,7 +277,8 @@ function generateCircuitMarkdown(blueprint: BuildBlueprint, checks: RuleCheck[])
   const components = blueprint.components.map((item) => `| ${item.ref} | ${item.type} | ${item.valueOrModel} | ${item.reason} |`).join("\n");
   const nets = blueprint.nets.map((net) => `| ${net.name} | ${net.kind} | ${net.members.join(", ")} |`).join("\n");
   const verdicts = checks.map((check) => `- **${check.id}**: ${check.verdict} — ${check.message}`).join("\n");
-  return `# ${blueprint.title}\n\n전원: ${blueprint.supplyVoltage} V · 보드: ${blueprint.board}\n\n## 부품\n\n| Ref | 종류 | 값/모델 | 이유 |\n|---|---|---|---|\n${components}\n\n## Net\n\n| 이름 | 종류 | 연결 |\n|---|---|---|\n${nets}\n\n## 결정론적 검사\n\n${verdicts}\n`;
+  const unitsText = hasUnits(blueprint) ? `\n\n## 장치\n\n${blueprint.units!.map((u) => `- **${u.name}** (${u.id})${u.count > 1 ? ` × ${u.count}대` : ""}: ${u.board} · ${u.role} · 부품 ${u.refs.join(", ")}`).join("\n")}${blueprint.links?.length ? `\n\n## 장치 사이 연결\n\n${blueprint.links.map((l) => `- ${l.from} ↔ ${l.to}: ${LINK_LABEL[l.kind]}${l.signals.length ? ` · 신호선 ${l.signals.map((x) => x.net).join(", ")}` : ""}${l.levelShifter ? ` · 레벨 변환 ${l.levelShifter}` : ""}${l.note ? ` · ${l.note}` : ""}`).join("\n")}` : ""}` : "";
+  return `# ${blueprint.title}\n\n전원: ${blueprint.supplyVoltage} V · 보드: ${hasUnits(blueprint) ? blueprint.units!.map((u) => u.board).join(" + ") : blueprint.board}${unitsText}\n\n## 부품\n\n| Ref | 종류 | 값/모델 | 이유 |\n|---|---|---|---|\n${components}\n\n## Net\n\n| 이름 | 종류 | 연결 |\n|---|---|---|\n${nets}\n\n## 결정론적 검사\n\n${verdicts}\n`;
 }
 
 type EvaluatorCompact = z.infer<typeof EvaluatorCompactSchema>;
@@ -304,24 +306,20 @@ const ShapePartSchema = z.object({
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional()
 }).strict();
 const ExplicitCircuitSchema = z.object({
-  components: z.array(z.object({ ref: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}$/), type: z.string().min(1).max(40), valueOrModel: z.string().min(1).max(120), reason: z.string().min(1).max(200), connection: z.enum(["builtin", "socket", "qwiic", "grove", "breadboard", "solder"]), catalogId: z.string().max(60).optional() }).strict()).min(1).max(16),
-  nets: z.array(z.object({ name: z.string().min(1).max(40), kind: z.enum(["power", "ground", "signal"]), members: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}\.[A-Za-z0-9_+\-/.()]{1,20}$/)).min(2).max(16) }).strict()).min(1).max(24)
+  components: z.array(z.object({ ref: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}$/), type: z.string().min(1).max(40), valueOrModel: z.string().min(1).max(120), reason: z.string().min(1).max(200), connection: z.enum(["builtin", "socket", "qwiic", "grove", "breadboard", "solder"]), catalogId: z.string().max(60).optional() }).strict()).min(1).max(24),
+  nets: z.array(z.object({ name: z.string().min(1).max(40), kind: z.enum(["power", "ground", "signal"]), members: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}\.[A-Za-z0-9_+\-/.()]{1,20}$/)).min(2).max(16) }).strict()).min(1).max(40)
 }).strict();
 const ConnectorBlueprintSchema = BlueprintSeedSchema.extend({
   components: ExplicitCircuitSchema.shape.components.optional(),
   nets: ExplicitCircuitSchema.shape.nets.optional(),
   shape: z.array(ShapePartSchema).max(16).optional(),
-  platform: z.enum(["arduino", "micropython", "linux"]).optional()
+  platform: z.enum(["arduino", "micropython", "linux"]).optional(),
+  // 코드가 올라가는 장치가 여럿일 때(보드 여러 개, 같은 장치 여러 대)와 장치 사이 연결. lib/units.ts
+  units: z.array(UnitInputSchema).min(1).max(8).optional(),
+  links: z.array(LinkInputSchema).max(12).optional()
 });
 
-// Raspberry Pi boards run Linux and Python, the Pico runs MicroPython unless
-// Arduino is asked for; everything else here is an Arduino-framework board.
-export function platformFor(board: string, requested?: FirmwarePlatform): FirmwarePlatform {
-  if (requested) return requested;
-  if (/pico|피코/i.test(board)) return "micropython";
-  if (/raspberry\s*pi|라즈베리\s*파이|pi\s*zero|pi\s*[345]/i.test(board)) return "linux";
-  return "arduino";
-}
+export { platformFor };
 
 function generatePython(blueprint: BuildBlueprint): string {
   const pins = blueprint.firmware.pinAssignments;
@@ -368,29 +366,78 @@ function solderCheck(blueprint: BuildBlueprint, profile?: MakerProfile | null): 
 // firmware, CAD and rule checks. Deterministic fails still block "ready".
 export { blueprintJsonSchema };
 
+/** 장치 하나의 코드를 만들 때 쓰는 회로: 보드와 핀 배치만 그 장치의 것으로 바꾼다 */
+function blueprintOfUnit(blueprint: BuildBlueprint, unit: DesignUnit): BuildBlueprint {
+  return { ...blueprint, board: unit.board, firmware: { platform: unit.platform, behavior: unit.firmware.behavior, pinAssignments: unit.firmware.pinAssignments, loopSteps: unit.firmware.loopSteps } };
+}
+
+/** 장치의 시작 코드. 같은 장치 여러 대면 번호 파일(unit_config)을 읽고, 이어진 장치를 주석으로 적는다 */
+function unitFirmware(blueprint: BuildBlueprint, unit: DesignUnit): string {
+  const base = unit.platform === "arduino" ? generateFirmware(blueprintOfUnit(blueprint, unit)) : generatePython(blueprintOfUnit(blueprint, unit));
+  if (!hasUnits(blueprint)) return base;
+  const c = unit.platform === "arduino" ? "//" : "#";
+  const name = (id: string) => EXTERNAL_LABEL[id] ?? blueprint.units?.find((u) => u.id === id)?.name ?? id;
+  const mine = (blueprint.links ?? []).filter((l) => l.from === unit.id || l.to === unit.id);
+  const head = [
+    `${c} 장치: ${unit.name} (${unit.id})${unit.count > 1 ? ` · 같은 코드를 ${unit.count}대에 올려요` : ""}`,
+    ...mine.map((l) => `${c} 이어진 곳: ${name(l.from === unit.id ? l.to : l.from)} · ${LINK_LABEL[l.kind]}. 주고받는 줄은 데이터 약속(작업대의 contract 파일)을 따라요.`)
+  ];
+  const lines = base.split("\n");
+  const at = lines.findIndex((l) => /^(\/\/|#) Behavior:/.test(l)) + 1;
+  lines.splice(at, 0, ...head);
+  let text = lines.join("\n");
+  if (unit.instances.length) {
+    if (unit.platform === "arduino") text = text.replace("\nvoid setup() {\n  Serial.begin(115200);", "\nvoid setup() {\n  Serial.begin(115200);\n  Serial.print(\"unit=\");\n  Serial.println(UNIT.id);").replace(/\n\n(?=const int |void setup\(\))/, "\n#include \"unit_config.h\"\n\n");
+    else text = text.replace("import time\n", "import time\nfrom unit_config import UNIT\n\nprint(\"unit=\" + UNIT[\"id\"])\n");
+  }
+  return text;
+}
+
+const PLATFORM_NOTE: Record<FirmwarePlatform, string> = {
+  linux: "라즈베리파이(리눅스)라 .ino 대신 Python(gpiozero) 시작 코드를 만들었어요. 이 파일은 핀(버튼·LED·부저)을 다루는 시작 코드예요. 운영체제 준비, 원격 접속, 켜지면 자동으로 도는 프로그램(서비스), 카메라·통신 프로그램의 시작 코드는 작업대의 '리눅스 설정 묶음'에 따로 있어요. 호스트 이름·켤 인터페이스·기기에서 돌릴 AI는 set_unit_setup으로 정하고, 프로그램의 나머지는 소프트웨어 명세(write_dev_spec)로 정해요.",
+  micropython: "피코용 MicroPython 시작 코드(main.py)를 만들었어요. Arduino로 하려면 platform을 arduino로 다시 제출하세요.",
+  arduino: "Arduino 프레임워크 보드라 .ino 코드를 만들었어요."
+};
+
 export function buildFromSubmission(seed: unknown, review: unknown, profile?: MakerProfile | null): BuildResult {
-  const parsed = ConnectorBlueprintSchema.parse(seed) as BlueprintSeed & { components?: BuildBlueprint["components"]; nets?: BuildBlueprint["nets"]; shape?: ShapePart[]; platform?: FirmwarePlatform };
-  const { components, nets, shape, platform, ...base } = parsed;
+  const parsed = ConnectorBlueprintSchema.parse(seed) as BlueprintSeed & { components?: BuildBlueprint["components"]; nets?: BuildBlueprint["nets"]; shape?: ShapePart[]; platform?: FirmwarePlatform; units?: UnitInput[]; links?: LinkInput[] };
+  const { components, nets, shape, platform, units: unitsIn, links: linksIn, ...base } = parsed;
   // With an explicit parts list and wiring, Claude's circuit is used as given;
   // otherwise the seed expands into the standard first-mockup template.
   const expanded = components && nets
     ? { ...expandBlueprint(base), components, nets }
     : normalizeBlueprintWiring(expandBlueprint(base));
   const withShape: BuildBlueprint = shape?.length ? { ...expanded, shape } : expanded;
-  const blueprint: BuildBlueprint = { ...withShape, firmware: { ...withShape.firmware, platform: platformFor(withShape.board, platform) } };
-  const python = blueprint.firmware.platform !== "arduino";
-  const firmware = python ? generatePython(blueprint) : generateFirmware(blueprint);
+  let blueprint: BuildBlueprint = { ...withShape, firmware: { ...withShape.firmware, platform: platformFor(withShape.board, platform) } };
+  if (unitsIn?.length || linksIn?.length) {
+    if (!components || !nets) throw new UnitError("장치(units)와 연결(links)을 쓰려면 실제 부품(components)과 배선(nets)을 함께 제출해야 해요. 장치의 보드와 신호선을 회로에서 찾아 검사하기 때문이에요.");
+    if (!unitsIn?.length) throw new UnitError("연결(links)만 있고 장치(units)가 없어요. 이어지는 장치들을 units에 먼저 적어 주세요.");
+    const { units, links } = normalizeUnits(components, nets, unitsIn, linksIn ?? []);
+    // 맨 위의 보드·핀 배치는 첫 장치의 것으로 둔다(장치를 모르는 예전 화면과 검사가 첫 장치를 읽는다)
+    blueprint = { ...blueprintOfUnit(blueprint, units[0]), units, links };
+  }
+  const units = unitsOf(blueprint);
+  const multi = hasUnits(blueprint);
+  const code = units.map((unit) => ({ unit, text: unitFirmware(blueprint, unit) }));
   const scad = generateScad(blueprint);
   // 기존 규칙 + 배선 검사기(module-wiring-lint). 겹치는 것은 한 번만 (lib/checkers/wiring.ts)
   const ruleChecks: RuleCheck[] = components && nets ? circuitRuleChecks(blueprint) : [];
-  const platformCheck: RuleCheck = { id: "FIRMWARE_PLATFORM", verdict: "pass", severity: "info", message: blueprint.firmware.platform === "linux" ? "라즈베리파이(리눅스)라 .ino 대신 Python(gpiozero) 시작 코드를 만들었어요. 이 파일은 핀(버튼·LED·부저)을 다루는 시작 코드뿐이에요. 운영체제 설치(Raspberry Pi Imager), 원격 접속, 켜지면 자동으로 도는 프로그램(서비스), 카메라·AI 같은 프로그램은 여기에 없어요. 그것은 따로 소프트웨어 명세(write_dev_spec)로 정해요." : blueprint.firmware.platform === "micropython" ? "피코용 MicroPython 시작 코드(main.py)를 만들었어요. Arduino로 하려면 platform을 arduino로 다시 제출하세요." : "Arduino 프레임워크 보드라 .ino 코드를 만들었어요." };
-  const checks = [...deterministicChecks(blueprint), solderCheck(blueprint, profile), ...ruleChecks, platformCheck, ...(python ? [] : firmwareChecks(firmware, blueprint)), ...scadChecks(scad, blueprint)];
+  const platformCheck: RuleCheck = { id: "FIRMWARE_PLATFORM", verdict: "pass", severity: "info", message: multi ? units.map((u) => `${u.name}(${u.board}): ${PLATFORM_NOTE[u.platform]}`).join("\n") : PLATFORM_NOTE[blueprint.firmware.platform] };
+  const unitFwChecks = code.flatMap(({ unit, text }) => unit.platform !== "arduino" ? [] : firmwareChecks(text, blueprintOfUnit(blueprint, unit)).map((c) => multi ? { ...c, id: `${c.id}:${unit.id}`, message: `${unit.name}: ${c.message}` } : c));
+  const checks = [...deterministicChecks(blueprint), solderCheck(blueprint, profile), ...ruleChecks, ...linkChecks(blueprint), platformCheck, ...unitFwChecks, ...scadChecks(scad, blueprint)];
   const evaluator = expandEvaluator(EvaluatorCompactSchema.parse(review), checks, blueprint);
   const now = new Date().toISOString();
-  const artifact = (kind: ProjectArtifact["kind"], filename: string, mimeType: string, content: string): ProjectArtifact => ({ id: randomUUID(), kind, filename, mimeType, content, createdAt: now });
+  const artifact = (kind: ProjectArtifact["kind"], filename: string, mimeType: string, content: string, unitId?: string): ProjectArtifact => ({ id: randomUUID(), kind, filename, mimeType, content, createdAt: now, ...(unitId ? { unitId } : {}) });
   const artifacts = [
     artifact("circuit", "circuit-plan.md", "text/markdown; charset=utf-8", generateCircuitMarkdown(blueprint, checks)),
-    artifact("firmware", python ? "main.py" : "dalgeurak_firmware.ino", "text/plain; charset=utf-8", firmware)
+    // 장치마다 코드 파일 하나. 같은 장치 여러 대면 한 대마다 다른 값을 담는 파일이 하나 더 있다
+    ...code.flatMap(({ unit, text }) => {
+      const config = multi ? instanceConfig(unit) : null;
+      return [
+        artifact("firmware", firmwareFilename(blueprint, unit), "text/plain; charset=utf-8", text, multi ? unit.id : undefined),
+        ...(config ? [artifact("firmware", `${unitDir(blueprint, unit)}${config.name}`, "text/plain; charset=utf-8", config.content, unit.id)] : [])
+      ];
+    })
   ];
   return { status: buildStatus(checks, evaluator), blueprint, checks, evaluator, artifacts, createdAt: now };
 }

@@ -63,6 +63,10 @@ export type BuildBlueprint = {
   assumptions: string[];
   humanChecks: string[];
   shape?: ShapePart[];
+  /** 코드가 올라가는 장치들(보드가 여럿이거나 같은 장치를 여러 대 만들 때). 없으면 board·firmware 하나가 곧 장치 하나다. lib/units.ts */
+  units?: import("./units").DesignUnit[];
+  /** 장치 사이 연결(선·USB·무선, 전원과 공통 접지). lib/units.ts */
+  links?: import("./units").UnitLink[];
 };
 
 export type RuleCheck = { id: string; verdict: "pass" | "fail" | "unknown"; message: string; severity?: "info" | "warning" | "blocked"; affectedRefs?: string[]; evidence?: string;
@@ -80,6 +84,8 @@ export type ProjectArtifact = {
   mimeType: string;
   content: string;
   createdAt: string;
+  /** 어느 장치의 파일인지(장치가 여럿일 때). lib/units.ts */
+  unitId?: string;
 };
 
 export type BuildResult = {
@@ -142,6 +148,10 @@ export type LocalProject = {
   safety?: SafetyReview;
   history?: DesignSnapshot[];
   dataContract?: DataContract;
+  /** 장치 쌍마다의 데이터 약속(모터 보드 ↔ 리눅스 컴퓨터). between이 꼭 있다. lib/units.ts */
+  unitContracts?: DataContract[];
+  /** 장치마다의 설정: 같은 장치 여러 대의 개별 값, 리눅스 설정, 기기에서 돌리는 AI. lib/unit-setup.ts */
+  unitSetup?: Record<string, import("./unit-setup").UnitSetup>;
   /** SW 명세서(write_dev_spec)가 적은 통신 방식·형식 — 데이터 약속과 대조한다 */
   swInterface?: { transport: "serial" | "ble" | "wifi_http" | "wifi_mqtt" | "none"; format: string; at: string };
   assemblyReports?: AssemblyReport[];
@@ -252,7 +262,9 @@ export type AssemblyStep = { title: string; action: string; place: string[]; wir
   /** 구조화된 동작: 무엇을·어디에·어떤 방법으로·어떤 도구로. 서버가 하우징 계획과 준비물에 대조한다 (assembly-plan.ts) */
   actions?: import("./assembly-plan").AssemblyAction[];
   /** 먼저 끝나 있어야 하는 단계 번호(1부터) */
-  requires?: number[] };
+  requires?: number[];
+  /** 어느 장치를 다루는 단계인지: 장치 id, 또는 장치끼리 잇는 단계면 "link". 장치가 여럿일 때 쓴다 */
+  unit?: string };
 export type AssemblyGuide = {
   stage: string;
   base: { name: string; kind: "breadboard" | "board" | "stack" | "perfboard"; width: number; height: number };
@@ -408,6 +420,8 @@ export type TestCase = {
   id: string; stage: number; title: string; setup: string; do: string;
   expect: { serial?: string[]; observe?: string; measure?: { what: string; min: number; max: number; unit: string } };
   result?: { status: "pass" | "fail" | "unknown"; evidence: string; at: string; by: "person" | "claude" };
+  /** 어느 장치의 테스트인지: 장치 id, 또는 장치끼리 이은 뒤의 테스트면 "link" */
+  unit?: string;
 };
 export type TestPlan = { board: string; cases: TestCase[]; updatedAt: string };
 
@@ -430,4 +444,6 @@ export type DataContract = {
   messages: ContractMessage[];
   runs: ContractRun[];
   updatedAt: string;
+  /** 장치 쌍의 약속일 때: 두 장치의 id. device_to_app은 between[0] → between[1] 방향이다 */
+  between?: [string, string];
 };

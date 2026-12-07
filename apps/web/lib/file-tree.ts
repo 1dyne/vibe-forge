@@ -117,9 +117,11 @@ function classify(project: LocalProject, item: WorkbenchItem): Draft {
   }
   if (item.id.startsWith("artifact:")) {
     const artifact = project.build?.artifacts.find((a) => `artifact:${a.id}` === item.id);
-    const [agent, subject]: [AgentId, string] = item.kind === "cad" ? ["me", "외형 목업"] : item.kind === "firmware" ? ["hw", "펌웨어"] : ["hw", "회로"];
+    // 장치가 여럿이면 장치마다 다른 대상이다(한 대상의 여러 판으로 묶이면 안 된다)
+    const [agent, subject]: [AgentId, string] = item.kind === "cad" ? ["me", "외형 목업"] : item.kind === "firmware" ? ["hw", artifact?.unitId ? item.label : "펌웨어"] : ["hw", "회로"];
     return { item, agent, subject, createdAt: artifact?.createdAt ?? null, fromChannel: null };
   }
+  if (item.id.startsWith("unit:")) return { item, agent: /\.(h|ino)$/i.test(item.filename) ? "hw" : "sw", subject: item.label, createdAt: project.unitSetup?.[item.id.split(":")[1]]?.updatedAt ?? project.build?.createdAt ?? null, fromChannel: null };
   if (item.id.startsWith("file:")) {
     const file = project.workspaceFiles?.find((f) => `file:${f.id}` === item.id);
     const agent: AgentId = file?.agent ?? (SW_FILES.has(item.filename.toLowerCase()) ? "sw" : "chief");

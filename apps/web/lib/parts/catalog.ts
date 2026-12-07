@@ -29,7 +29,8 @@ export type PartCard = {
   sourceUrls: string[];
   verifiedAt: string | null;
   // Boards only.
-  board?: { platform: "arduino" | "micropython" | "linux"; ioRecommendedMa: number | null; ioAbsoluteMaxMa: number | null; rail3v3MaxMa: number | null; rail5vMaxMa: number | null; ioTolerates5V: boolean | null };
+  board?: { platform: "arduino" | "micropython" | "linux"; ioRecommendedMa: number | null; ioAbsoluteMaxMa: number | null; rail3v3MaxMa: number | null; rail5vMaxMa: number | null; ioTolerates5V: boolean | null;
+    /** 메모리 MB (리눅스 보드). 기기에서 AI를 돌릴 수 있는지 견줄 때 쓴다. 공식 사양에서 확인한 값만 넣는다 (lib/unit-setup.ts) */ ramMb?: number | null };
   // Passive parts that must sit in series with something (e.g. an LED).
   needsSeriesResistor?: boolean;
   isMotor?: boolean;

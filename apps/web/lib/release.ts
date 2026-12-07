@@ -145,6 +145,6 @@ export function releaseSummary(project: LocalProject) {
 export const RELEASE_LOCKED_TOOLS = new Set([
   "record_brainstorm", "set_build_plan", "submit_circuit", "set_precise_mockup", "set_product_form", "set_housing_plan", "set_power_budget",
   "set_test_plan", "set_safety_review", "set_data_contract", "set_assembly_guide", "expand_assembly_step", "reset_project_stage",
-  "write_dev_spec", "set_design_finish", "propose_design_change", "set_qa_checklist", "set_firmware_notes"
+  "write_dev_spec", "set_design_finish", "propose_design_change", "set_qa_checklist", "set_firmware_notes", "set_unit_setup"
 ]);
 export const releaseLockMessage = (version: number) => `이 프로젝트는 v${version}로 완성돼 있어서 설계를 바꿀 수 없어요. 고칠 것이 있으면 report_qa_issue로 문제를 적어 두고, 사람에게 대시보드에서 "v${version + 1} 시작"을 눌러 달라고 안내해 주세요. 그러면 v${version}의 기록을 보면서(get_version_context) 고칠 수 있어요.`;

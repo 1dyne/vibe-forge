@@ -3,6 +3,7 @@ import type { BuildBlueprint, PinAssignment, RuleCheck } from "../project-types"
 import { findCard, type CardPin, type PartCard } from "../parts/catalog";
 import { evaluateRules } from "../parts/rules";
 import { report } from "./severity";
+import { hasUnits, legacyBoardRef, unitsOf } from "../units";
 import type { CheckerReport, DesignFinding } from "./types";
 import { CHECKER_VERSION } from "./version";
 
@@ -143,20 +144,23 @@ export function wiringInput(blueprint: BuildBlueprint, supplyFacts: SupplyFacts 
     // 검사기가 이 핀에 기대는 규칙을 skipped로 보내고, part-data-unknown(참고)으로 이름을 알려 준다.
     parts.push({ ref: c.ref, label, kind: card ? kindOf(card) : "other", model: card?.model ?? c.valueOrModel, pins: used(c.ref).map((name) => ({ name, roles: ["unknown"] })) });
   }
-  // 보드가 둘 이상이면(모터 보드 + 리눅스 컴퓨터) blueprint.board에 적힌, 코드가 올라갈 보드를 고른다. 못 찾으면 예전처럼 첫 보드
-  const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9가-힣]/g, "");
-  const boards = parts.filter((p) => p.kind === "board");
-  const named = norm(blueprint.board);
-  const board = boards.find((p) => { const m = norm(p.model ?? ""); return m.length > 2 && named.length > 2 && (named.includes(m) || m.includes(named)); })
-    ?? boards.find((p) => { const c = blueprint.components.find((x) => x.ref === p.ref); const v = norm(c?.valueOrModel ?? ""); return v.length > 2 && named.length > 2 && (named.includes(v) || v.includes(named)); })
-    ?? boards[0];
+  // 코드가 쓰는 핀은 장치마다 그 장치의 보드에서 찾는다. 장치를 따로 적지 않은 예전 회로는 blueprint.board에 적힌 보드 하나다(못 찾으면 첫 보드)
   const firmware: FirmwarePin[] = [];
-  for (const a of blueprint.firmware.pinAssignments) {
-    if (!board) { notBuilt.push("보드가 없어서 펌웨어가 쓰는 핀과 배선을 맞춰 보지 못했어요."); break; }
-    // 펌웨어 생성기(build-pipeline.ts)는 analog_input을 A<n>으로 쓴다 (Arduino analogRead(n) = An)
-    const names = [...(a.role === "analog_input" ? [`A${a.pin}`] : []), `G${a.pin}`, `GPIO${a.pin}`, `D${a.pin}`, `GP${a.pin}`, `${a.pin}`, `IO${a.pin}`];
-    const pinName = names.map((n) => board.pins.find((p) => p.name === n)?.name).find(Boolean) ?? `G${a.pin}`;
-    firmware.push({ pin: `${board.ref}.${pinName}`, use: FW[a.role], label: a.symbol });
+  const boards = parts.filter((p) => p.kind === "board");
+  const multi = hasUnits(blueprint);
+  const legacyRef = multi ? null : legacyBoardRef(blueprint);
+  for (const unit of unitsOf(blueprint)) {
+    if (!unit.firmware.pinAssignments.length) continue;
+    const board = multi ? parts.find((p) => p.ref === unit.boardRef) : boards.find((p) => p.ref === legacyRef) ?? boards[0];
+    if (!board) { notBuilt.push(multi ? `${unit.name}의 보드를 회로에서 찾지 못해 코드가 쓰는 핀과 배선을 맞춰 보지 못했어요.` : "보드가 없어서 펌웨어가 쓰는 핀과 배선을 맞춰 보지 못했어요."); continue; }
+    // 부품 카드가 없는 보드(핀 정보 없음)는 핀 이름을 맞춰 볼 수 없다. 통과로 치지 않고 못 본 것으로 남긴다
+    if (board.kind !== "board") { notBuilt.push(`${unit.name}(${unit.board})는 부품 카드가 없어 코드가 쓰는 핀이 그 보드에 있는지 확인하지 못했어요.`); continue; }
+    for (const a of unit.firmware.pinAssignments) {
+      // 펌웨어 생성기(build-pipeline.ts)는 analog_input을 A<n>으로 쓴다 (Arduino analogRead(n) = An)
+      const names = [...(a.role === "analog_input" ? [`A${a.pin}`] : []), `G${a.pin}`, `GPIO${a.pin}`, `D${a.pin}`, `GP${a.pin}`, `${a.pin}`, `IO${a.pin}`];
+      const pinName = names.map((n) => board.pins.find((p) => p.name === n)?.name).find(Boolean) ?? `G${a.pin}`;
+      firmware.push({ pin: `${board.ref}.${pinName}`, use: FW[a.role], label: multi ? `${unit.name} ${a.symbol}` : a.symbol });
+    }
   }
   const nets: Net[] = blueprint.nets.map((n) => ({ name: n.name, kind: n.kind, members: n.members }));
   // 전원의 종류·최대 전류는 회로에 없고 전원 계산(power.source)에 있다. 있으면 넣는다.

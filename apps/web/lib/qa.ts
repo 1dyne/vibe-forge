@@ -1,4 +1,5 @@
 import type { AgentId, LocalProject } from "./project-types";
+import { hasUnits, linksOf, LINK_LABEL, unitsOf, WIRED } from "./units";
 import { findCard } from "./parts/catalog";
 
 // 제작 후 QA: 만든 물건이 "책상에서 한 번 켜졌다"를 넘어 "써도 된다"인지 확인하는 체크리스트와,
@@ -91,6 +92,20 @@ export function baselineItems(project: LocalProject): QaItem[] {
   if (f.sensors.length) add("calibration-keeps", "calibration", "보정이 남아 있는지", "보정(또는 영점)을 한 뒤 전원을 껐다 켜고, 같은 것을 다시 재요.", "껐다 켜기 전과 같은 값이 나와요.");
   if (f.sensors.length) add("fault-unplug", "fault", "센서 선이 빠졌을 때", "전원을 뺀 상태에서 센서 선 하나를 빼고, 다시 전원을 넣어요. 확인한 뒤에는 전원을 빼고 선을 다시 꽂아요.", "엉뚱한 값을 보여 주는 대신, 고장이라는 표시(불빛 색, 화면 글, 시리얼 줄)가 나와요.");
   if (f.firmware) add("firmware-version", "firmware", "올라가 있는 펌웨어 확인", "기기에 지금 올라가 있는 펌웨어가 어떤 것인지 확인해요(업로드 화면의 기록이나 시리얼 창의 첫 줄).", "달그락에 기록된 것과 같은 버전이에요.");
+  // 장치가 여럿이면: 장치마다 혼자 확인 → 올라가 있는 코드 → 서로 이은 뒤 (lib/units.ts)
+  const blueprint = project.build?.blueprint;
+  const units = hasUnits(blueprint) ? unitsOf(blueprint) : [];
+  if (units.length > 1 || units.some((u) => u.count > 1)) {
+    for (const u of units) {
+      add(`unit-alone:${u.id}`, "function", `${u.name}만 혼자 켜 보기`, `다른 장치와 잇는 선을 뺀 채로 ${u.name}(${u.board})만 전원을 넣고, 이 장치가 맡은 일(${u.role})을 해 봐요.`, "다른 장치 없이도 켜지고, 맡은 일을 해요. 안 되면 잇기 전에 이 장치부터 고쳐요.");
+      add(`unit-firmware:${u.id}`, "firmware", `${u.name}에 올라가 있는 코드 확인`, u.count > 1 ? `${u.name} ${u.count}대(${u.instances.map((i) => i.label).join(", ")})에 각각 어떤 버전이 올라가 있는지, 번호가 서로 다른지 확인해요.` : `${u.name}에 지금 올라가 있는 코드가 어떤 것인지 확인해요(업로드 화면의 기록).`, u.count > 1 ? "모두 달그락에 기록된 것과 같은 버전이고, 한 대마다 번호가 달라요." : "달그락에 기록된 것과 같은 버전이에요.");
+    }
+    for (const l of linksOf(blueprint)) {
+      const a = units.find((u) => u.id === l.from), b = units.find((u) => u.id === l.to);
+      if (!a || !b) continue;
+      add(`unit-link:${l.id}`, "function", `${a.name}와 ${b.name}를 이은 뒤`, WIRED.includes(l.kind) ? `두 장치의 전원을 모두 뺀 상태에서 ${LINK_LABEL[l.kind]} 선과 접지(GND)를 잇고, 전원을 넣어 서로 주고받는지 봐요.` : `두 장치를 모두 켜고 ${LINK_LABEL[l.kind]}로 서로 주고받는지 봐요.`, "한쪽이 보낸 것을 다른 쪽이 받아요. 한쪽을 껐다 켜도 다시 이어져요.");
+    }
+  }
   if (f.housing) add("fit-shake", "fit", "가볍게 흔들기", "케이스를 닫은 채로 손에 들고 가볍게 흔들어요.", "안에서 부품이 움직이는 소리가 나지 않고, 뚜껑이나 판이 뜨지 않아요.");
   if (f.housing && f.hasBoard) add("fit-usb", "fit", "케이블 꽂고 빼기", "USB 케이블을 다섯 번 꽂았다 빼요.", "보드가 안쪽으로 밀리지 않고, 케이블이 끝까지 들어가요.");
   add("strain", "durability", "선을 살짝 당기기", "밖으로 나온 선과 케이블을 손가락으로 살짝 당겨요.", "선이 빠지거나 납땜한 곳이 움직이지 않아요.");
