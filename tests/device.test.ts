@@ -604,6 +604,8 @@ describe("8. 기기 쪽 예제와 AI 도구", () => {
     expect(rules).toContain("만든 기기와 달그락 잇기");
     expect(rules).toMatch(/열쇠를 묻지도, 받아 적지도/);
     expect(SERVER_INSTRUCTIONS).not.toMatch(/dgk_/);
+    expect(SERVER_INSTRUCTIONS).toMatch(/device_api_guide/);
+    expect(SERVER_INSTRUCTIONS).toMatch(/기기 등록과 열쇠 보기는 사람만/);
   });
 });
 

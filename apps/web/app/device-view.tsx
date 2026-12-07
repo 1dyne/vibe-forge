@@ -47,7 +47,8 @@ export function DevicesPanel({ projectId, projectName }: { projectId: string | n
       setListing(b);
     } catch (e) { setError(e instanceof Error && e.message ? e.message : "기기 목록을 불러오지 못했어요."); }
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  // 마지막 접속 시각이 화면을 열어 둔 동안에도 따라오게 20초마다 다시 읽는다
+  useEffect(() => { void load(); const timer = setInterval(() => void load(), 20_000); return () => clearInterval(timer); }, [load]);
 
   async function create(event: FormEvent) {
     event.preventDefault();
@@ -357,7 +358,9 @@ export default function DeviceView({ project, onProject }: { project: LocalProje
   const sizeOf = (page: PenPage) => ({ x0: 0, y0: 0, w: page.w, h: page.h });
   function download(name: string, strokesOf: PenStroke[], size: { x0: number; y0: number; w: number; h: number }) {
     const link = document.createElement("a");
-    link.href = pageImage(strokesOf, size); link.download = `${name}.png`; link.click();
+    // 파일 이름이 지켜지게 문서에 붙였다가 뗀다
+    link.href = pageImage(strokesOf, size); link.download = `${name.replace(/[\\/:*?"<>|]/g, "_")}.png`; link.style.display = "none";
+    document.body.appendChild(link); link.click(); link.remove();
   }
   function attach(name: string, strokesOf: PenStroke[], size: { x0: number; y0: number; w: number; h: number }) {
     if (!pointCount(strokesOf)) { setPageNote("아직 그려진 획이 없어요."); return; }
