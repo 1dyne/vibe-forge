@@ -1,3 +1,5 @@
+import { AREAS, gateState } from "../apps/web/lib/analysis";
+import { scopeMarkdown } from "../apps/web/lib/scope-markdown";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -109,6 +111,105 @@ async function approve(s: Awaited<ReturnType<typeof session>>, projectId: string
   return last.project as LocalProject;
 }
 
+// ── 아이디어 분석: 전체를 100으로 놓은 영역별 비율, 항목과 불꽃, 대장 총평 ─────────────
+const item = (name: string, desc: string, flames: number, kind: string, whyHard?: string, easierIf?: string) => ({ name, desc, flames, kind, ...(whyHard ? { whyHard } : {}), ...(easierIf ? { easierIf } : {}) });
+const ANALYSES = {
+  wearable: {
+    areas: [
+      { area: "ee", percent: 25, items: [
+        item("센서 노드 회로", "노드마다 보드와 자이로 센서, 전지를 이어요", 3, "circuit", "같은 노드를 여러 개 만들어 납땜이 많아요", "센서가 이미 올라간 보드를 쓰면 배선이 줄어요"),
+        item("노드 전원과 충전", "작은 리튬 전지와 보호형 충전 모듈을 달아요", 3, "power") ] },
+      { area: "me", percent: 20, items: [
+        item("말랑한 노드 주머니와 밴드", "몸에 차도 아프지 않은 주머니와 벨크로 밴드를 만들어요", 3, "structure", "말랑한 재료는 출력이 까다로워요", "딱딱한 작은 케이스에 밴드만 달면 쉬워져요") ] },
+      { area: "sw", percent: 45, items: [
+        item("노드 펌웨어", "센서를 읽어 같은 박자로 무선으로 보내요", 4, "firmware", "노드 여러 개의 시간을 맞춰야 해요", "공개된 전신 트래커 펌웨어를 가져오면 쉬워져요"),
+        item("자세 계산", "노드 값을 모아 팔다리의 각도로 바꿔요", 5, "algorithm", "자이로 값이 시간이 지나면 틀어져요", "방향을 스스로 계산해 주는 9축 센서를 쓰면 쉬워져요"),
+        item("자세 화면", "컴퓨터 웹 화면에 자세를 그려요", 3, "app"),
+        item("값 받는 프로그램", "컴퓨터에서 노드들의 값을 받아 모아요", 3, "server") ] },
+      { area: "id", percent: 10, items: [ item("차는 자리와 착용감", "어디에 어떻게 차는지와 벗기 쉬운지를 정해요", 2, "experience") ] }
+    ],
+    chief: { flames: 4, comment: "노드 하나는 어렵지 않은데, 여러 개를 같은 박자로 맞추고 자세로 바꾸는 소프트웨어가 가장 큰 덩어리예요. 노드 하나부터 값이 나오게 한 뒤 수를 늘려 가요.",
+      easierIf: ["공개된 전신 트래커의 펌웨어와 받는 프로그램을 출발점으로 삼으면 소프트웨어가 크게 줄어요", "방향을 스스로 계산하는 9축 센서를 쓰면 자세 계산이 쉬워져요", "처음에는 노드 2개로 한 관절만 읽어 보면 빨리 확인돼요"] }
+  },
+  pen: {
+    areas: [
+      { area: "ee", percent: 25, items: [
+        item("움직임 센서 회로", "광학 움직임 센서와 누름 스위치를 작은 보드에 이어요", 4, "circuit", "펜에 달 만큼 작게 배선해야 해요", "센서가 올라간 모듈을 쓰면 쉬워져요"),
+        item("작은 전지 전원", "아주 작은 리튬 전지로 한 시간쯤 돌려요", 3, "power") ] },
+      { area: "me", percent: 20, items: [
+        item("펜에 끼우는 몸통", "펜 굵기가 달라도 단단히 물리는 몸통을 만들어요", 4, "structure", "센서가 종이를 보는 높이와 각도가 맞아야 해요", "한 가지 펜에만 맞추면 쉬워져요") ] },
+      { area: "sw", percent: 45, items: [
+        item("센서 읽기 펌웨어", "움직임과 눌림을 읽어 블루투스로 보내요", 3, "firmware"),
+        item("획 복원", "센서 값을 펜 끝이 지나간 길로 바꿔요", 5, "algorithm", "센서가 펜 끝에서 떨어져 있어 기울기에 따라 어긋나요", "펜을 세워 쓰는 조건으로 좁히거나 기울기 센서를 더하면 쉬워져요"),
+        item("웹 화면", "웹 블루투스로 받아 획을 그려요", 3, "app") ] },
+      { area: "id", percent: 10, items: [ item("쥐는 느낌", "달아도 글씨 쓰기가 불편하지 않게 무게와 자리를 정해요", 3, "experience") ] }
+    ],
+    chief: { flames: 5, comment: "작은 몸통 안에서 펜 끝의 길을 정확히 읽는 일이 가장 어려워요. 그래도 길은 있어요. 먼저 큰 시험판으로 획이 그려지는 것부터 확인하고 작게 줄여 가요.",
+      easierIf: ["처음에는 펜에 달지 않고 손바닥만 한 시험판으로 획 복원부터 확인하면 쉬워져요", "펜을 세워서 쓰는 조건으로 좁히면 어긋남이 줄어요", "공개된 마우스 센서 예제 코드를 가져오면 센서 읽기가 바로 돼요"] }
+  },
+  keyring: {
+    areas: [
+      { area: "ee", percent: 25, items: [
+        item("전지와 5V 전원", "리튬 전지를 5V로 올리고 충전하는 보드를 달아요", 4, "power", "작은 컴퓨터는 전류를 많이 써요", "보조배터리에 선으로 이으면 가장 쉬워져요"),
+        item("화면과 부저 연결", "작은 화면과 부저를 컴퓨터의 핀에 이어요", 2, "circuit") ] },
+      { area: "me", percent: 20, items: [
+        item("캐릭터 껍데기", "둥근 캐릭터 모양 안에 부품을 넣어요", 4, "structure", "둥근 모양은 속을 비우고 고정 자리를 만드는 일이 따로 필요해요", "네모난 속 상자에 캐릭터 얼굴판만 붙이면 쉬워져요") ] },
+      { area: "sw", percent: 40, items: [
+        item("리눅스 설정", "작은 컴퓨터에 리눅스를 깔고 원격 접속을 열어요", 3, "server"),
+        item("코딩 에이전트 실행", "코딩 에이전트 CLI를 깔고 권한 범위를 정해요", 3, "app", "계정 열쇠를 안전하게 넣어야 해요", "권한이 좁은 열쇠를 따로 만들어 넣으면 쉬워져요"),
+        item("알림 화면 프로그램", "알림을 얼굴 화면과 소리로 알려요", 3, "app") ] },
+      { area: "id", percent: 15, items: [ item("캐릭터 얼굴과 들고 다니기", "얼굴 화면 자리와 열쇠고리 고리를 정해요", 3, "form") ] }
+    ],
+    chief: { flames: 4, comment: "부품 수는 적지만 작은 몸 안에 전원과 컴퓨터를 넣는 일, 그리고 계정이 든 기기를 안전하게 다루는 일이 큰 덩어리예요. 책상 위에서 먼저 돌려 보고 껍데기에 넣어요.",
+      easierIf: ["처음에는 보조배터리에 선으로 이어 전원 고민을 미루면 쉬워져요", "화면이 붙은 확장 보드를 쓰면 배선이 없어져요", "껍데기는 네모난 속 상자부터 만들면 치수가 쉬워요"] }
+  },
+  robot: {
+    areas: [
+      { area: "ee", percent: 25, items: [
+        item("전원 두 갈래", "모터용과 컴퓨터용 전원을 나눠 줘요", 4, "power", "모터가 돌 때 컴퓨터가 꺼지지 않아야 해요", "컴퓨터는 보조배터리, 모터는 따로 주면 쉬워져요"),
+        item("모터 드라이버와 배선", "바퀴 모터 두 개를 드라이버로 돌려요", 3, "circuit") ] },
+      { area: "me", percent: 15, items: [
+        item("2층 몸체", "아크릴 판 2층에 부품을 싣고 머리를 달아요", 3, "structure") ] },
+      { area: "sw", percent: 50, items: [
+        item("모터 보드 펌웨어", "컴퓨터의 명령을 받아 바퀴를 돌려요", 3, "firmware"),
+        item("로컬 언어 모델 돌리기", "몸 안의 컴퓨터에서 작은 언어 모델을 돌려요", 5, "algorithm", "작은 컴퓨터에서는 작은 모델만 느리게 돌아요", "처음에는 같은 공유기의 PC에서 돌리면 쉬워져요"),
+        item("기억 구조", "본 것과 한 일을 저장하고 다시 꺼내요", 4, "algorithm", undefined, "공개된 기억 저장 코드를 가져오면 쉬워져요"),
+        item("촬영과 영상 저장", "카메라로 세로 영상을 찍고 저장해요", 3, "app") ] },
+      { area: "id", percent: 10, items: [ item("찍는 중 표시와 얼굴", "찍는 동안 켜지는 표시등과 로봇의 인상을 정해요", 2, "experience") ] }
+    ],
+    chief: { flames: 5, comment: "바퀴로 다니는 몸은 흔한 구성이라 따라갈 자료가 많아요. 큰 덩어리는 몸 안에서 도는 AI와 기억이에요. 몸과 두뇌를 따로 만들어 나중에 합쳐요.",
+      easierIf: ["두뇌를 처음에는 같은 공유기의 PC에서 돌리면 몸부터 빨리 움직여요", "공개된 로봇 바닥판 설계를 가져오면 몸체가 쉬워져요", "컴퓨터와 모터의 전원을 따로 주면 전원 문제가 줄어요"] }
+  }
+};
+
+/** 분석이 저장된 뒤: 사람이 누르기 전에는 영역별 설계가 거절되고, 누르면 항목이 영역별 방의 작업 카드로 나뉜다 */
+async function reviewAndStart(s: Awaited<ReturnType<typeof session>>, projectId: string): Promise<LocalProject> {
+  const before = (await s.read(projectId))!;
+  const analysis = before.scope!.analysis!;
+  expect(analysis.areas.map((a) => a.area)).toEqual(["ee", "me", "sw", "id"]);
+  expect(analysis.areas.reduce((sum, a) => sum + a.percent, 0)).toBe(100);
+  expect(analysis.chief.easierIf.length).toBeGreaterThan(0);
+  expect(gateState(before)).toBe("need_person");
+  // 화면에 보이는 글(내려받기와 같은 내용): 총평, 비율, 항목. "추정"이라는 말은 없다
+  const shown = scopeMarkdown(before);
+  expect(shown).toContain(`대장 달그락의 총평 · 난이도 5 중 ${analysis.chief.flames}`);
+  for (const a of analysis.areas) expect(shown).toContain(`${AREAS[a.area].short} ${AREAS[a.area].label}: ${a.percent}%`);
+  expect(shown.slice(0, shown.indexOf("## 이건"))).not.toMatch(/추정|어림/);
+  // 사람이 누르기 전: 영역별 설계 도구는 거절된다
+  for (const tool of ["set_product_form", "set_build_plan", "submit_circuit"]) expect(await s.rejected(tool, { projectId })).toContain("아이디어 정리를 보고 빌드 시작을 눌러 주세요");
+  const pressed = await s.person(workflowPost, "workflow", projectId, { action: "build_start" });
+  expect(pressed.status, String(pressed.body.error)).toBe(200);
+  const after = pressed.body.project as LocalProject;
+  expect(after.buildStart?.startedAt).toBeTruthy();
+  expect(after.buildStart?.by).toBe("person");
+  for (const a of analysis.areas) for (const it of a.items) {
+    const card = after.board!.cards.find((c) => c.title === it.name);
+    expect(card?.owner, `${it.name} 카드가 ${AREAS[a.area].room} 방에 있어야 해요`).toBe(AREAS[a.area].room);
+    expect(after.workflow!.activeAgents).toContain(AREAS[a.area].room);
+  }
+  return after;
+}
+
 describe("내일 설계할 다섯 가지", () => {
   it("1. 몸에 차는 동작 센서: 말랑한 하우징·같은 노드 여러 개·몸에 닿는 것의 위험 영역", async () => {
     const s = await session("웨어러블");
@@ -118,6 +219,7 @@ describe("내일 설계할 다섯 가지", () => {
     // 급 안내: 몸에 붙이는 것·건강 관련 위험 영역이 있어야 한다(막지 않고, 정직하게)
     expect(Object.keys(RISK_DOMAINS)).toEqual(expect.arrayContaining(["wearable"]));
     const scope = await s.ok("set_project_scope", { projectId, scope: {
+      analysis: ANALYSES.wearable,
       motion: "none", brain: "external", label: "몸에 차는 센서 묶음", why: "움직이는 부품은 없고, 센서 노드들이 값을 무선으로 보내면 자세 계산은 컴퓨터가 해요.",
       examples: ["오픈소스 전신 트래커", "스마트 밴드"], estimate: { minKRW: 120000, maxKRW: 300000, weeks: "4~8주", difficulty: 4, basis: "assumed" },
       risks: ["자이로 값은 시간이 지나면 조금씩 틀어져요", "땀이 들어가면 고장 날 수 있어요"], domains: ["lithium", "wearable"],
@@ -130,6 +232,7 @@ describe("내일 설계할 다섯 가지", () => {
         block("body", "몸에 차도 아프지 않고 땀에 버틴다", [opt("말랑한 TPU 3D 프린트 주머니 + 벨크로 밴드", 6000, 3, "말랑하고 모양을 맞출 수 있어요", "말랑한 재료는 출력이 까다로워요"), opt("실리콘 주형", 15000, 4, "피부에 부드러워요", "틀을 먼저 만들어야 해요"), opt("두꺼운 PP 판을 잘라 굽힘", 4000, 3, "싸고 땀에 강해요", "모서리를 다듬어야 해요")], "프린터를 빌릴 수 있고, 모양을 여러 번 고치기 쉬워요"),
         block("show", "자세를 화면으로 보여 준다", [opt("컴퓨터 화면의 웹 페이지", 0, 3, "화면을 따로 안 사요", "컴퓨터가 켜져 있어야 해요")], "두뇌가 컴퓨터에 있어요")
       ] } });
+    await reviewAndStart(s, projectId);
     const checkAt = (scope.structuredContent?.scope?.checkAt ?? []) as Array<{ domain: string; where: string[] }>;
     expect(checkAt.find((c) => c.domain === "wearable")?.where.join(" ")).toMatch(/식품의약품안전처/);
     expect((scope.structuredContent?.safetyRequired as Array<{ id: string }>).map((i) => i.id)).toEqual(expect.arrayContaining(["wear-claim", "wear-skin", "wear-strap", "wear-battery"]));
@@ -254,6 +357,7 @@ describe("내일 설계할 다섯 가지", () => {
     const created = await s.ok("create_project", idea("필기 따라 그리기 클립", "샤프나 볼펜에 끼우면 종이에 쓴 획이 웹 화면에 바로 그려져요.", "실제 샤프나 볼펜에 작은 장치를 끼워서, 종이에 쓰는 글씨가 웹 화면에 실시간으로 그려지게 하고 싶어요. 공부한 손글씨를 타이핑이나 사진 없이 AI가 볼 수 있게요."));
     const projectId = created.structuredContent!.id as string;
     await s.ok("set_project_scope", { projectId, scope: {
+      analysis: ANALYSES.pen,
       motion: "none", brain: "onboard", label: "필기구에 끼우는 센서 장치", why: "움직이는 부품은 없고, 끼운 장치가 펜 끝의 움직임을 읽어 블루투스로 웹 화면에 보내요.",
       estimate: { minKRW: 40000, maxKRW: 120000, weeks: "4~10주", difficulty: 5, basis: "assumed" },
       risks: ["펜 끝의 정확한 위치를 작은 센서로 읽는 일은 취미 제작으로는 아주 어려워요. 글자가 어긋나게 그려질 수 있어요.", "펜을 기울이는 각도에 따라 값이 달라져요"], domains: ["lithium"],
@@ -266,6 +370,7 @@ describe("내일 설계할 다섯 가지", () => {
         block("body", "펜에 단단히 물리되 펜을 상하게 하지 않는다", [opt("딱딱한 3D 프린트 몸통 + 말랑한 고리", 4000, 3, "펜 굵기가 달라도 물려요", "말랑한 재료 출력이 까다로워요")], "펜마다 굵기가 달라요"),
         block("show", "획을 화면에 그린다", [opt("웹 페이지", 0, 3, "AI에게 바로 보여 줄 수 있어요", "페이지를 따로 만들어야 해요")], "원하신 쓰임이에요")
       ] } });
+    await reviewAndStart(s, projectId);
     await s.ok("set_maker_profile", profileArgs(projectId, "펜에 끼운 장치가 종이 위 펜의 움직임을 읽어 블루투스로 보내고, 웹 화면이 그 획을 실시간으로 그린다"));
     const form = await s.ok("set_product_form", { projectId, form: {
       summary: "엄지손가락만 한 상자가 펜 옆에 붙고, 말랑한 고리 두 개가 펜을 감싸 물어요. 센서 창은 펜 끝 쪽 바닥에 있어요.",
@@ -336,6 +441,7 @@ describe("내일 설계할 다섯 가지", () => {
     const created = await s.ok("create_project", idea("달그락 열쇠고리", "주머니 속 작은 리눅스 컴퓨터가 코딩 에이전트를 돌리고, 알림을 얼굴 화면에 보여 줘요.", "캐릭터 모양 열쇠고리 안에 라즈베리파이 같은 작은 리눅스 컴퓨터를 넣어서, 코딩 에이전트 CLI를 그 안에서 돌리고 휴대폰으로 조종하고 싶어요. 달그락 에이전트의 알림이나 버그 제보가 오면 열쇠고리가 알려 주면 좋겠어요."));
     const projectId = created.structuredContent!.id as string;
     const scope = await s.ok("set_project_scope", { projectId, scope: {
+      analysis: ANALYSES.keyring,
       motion: "none", brain: "onboard", label: "주머니 컴퓨터", why: "움직이는 부품은 없고, 작은 리눅스 컴퓨터가 몸 안에서 프로그램을 돌려요.",
       estimate: { minKRW: 60000, maxKRW: 150000, weeks: "3~6주", difficulty: 4, basis: "assumed" },
       risks: ["작은 컴퓨터는 전지를 빨리 써요", "잃어버리면 안에 로그인된 계정도 함께 넘어가요"], domains: ["lithium", "accounts"],
@@ -348,6 +454,7 @@ describe("내일 설계할 다섯 가지", () => {
         block("power", "주머니에서 몇 시간 간다", [opt("리튬폴리머 전지 + 5V 승압·충전 보드", 15000, 3, "한 몸에 들어가요", "보드마다 값이 달라 확인이 필요해요"), opt("보조배터리에 선으로", 0, 1, "가장 안전해요", "열쇠고리 안에 안 들어가요")], "들고 다니려면 한 몸이어야 해요"),
         block("body", "캐릭터 모양 껍데기", [opt("3D 프린트", 5000, 3, "모양을 마음대로", "둥근 모양은 속을 비우는 작업이 따로 필요해요")], "캐릭터 모양이에요")
       ] } });
+    await reviewAndStart(s, projectId);
     expect((scope.structuredContent?.safetyRequired as Array<{ id: string }>).map((i) => i.id)).toEqual(expect.arrayContaining(["acct-loss", "acct-scope", "acct-lock", "acct-agent"]));
     await s.ok("set_maker_profile", profileArgs(projectId, "열쇠고리 안의 작은 컴퓨터가 코딩 에이전트를 돌리고, 휴대폰으로 접속해 조종하며, 알림이 오면 화면과 소리로 알려 준다", { firmwareExperience: "independent" }));
     await s.ok("set_product_form", { projectId, form: {
@@ -393,7 +500,7 @@ describe("내일 설계할 다섯 가지", () => {
       summary: "캐릭터 껍데기를 뽑아 컴퓨터·승압 보드·전지를 층층이 넣어요.",
       regions: [region("shell", "캐릭터 껍데기", [0, 1, 2], "print_fdm", { name: "PLA", thicknessMm: 2 }, [{ to: "internal", method: "screw", detail: "M2.5×6 나사 4개로 컴퓨터를 바닥 기둥에 고정" }], ["앞뒤 두 쪽으로 나눠 눕혀서 출력, 서포트 있음"], { toleranceMm: 0.3, access: { purpose: "charging", how: "오른쪽 구멍으로 충전 선을 꽂아요" } })],
       environment: env({ heatSources: ["작은 컴퓨터의 칩"] }), assemblyOrder: ["shell"] } });
-    expect(s.text(housing)).toMatch(/공·원뿔 모양은 속이 꽉 찬/);
+    expect(s.text(housing)).toMatch(/공·원뿔 모양은 속이 빈 두 쪽 껍데기 STL로 따로 내요/);
     await s.ok("set_power_budget", { projectId, budget: { source: { kind: "battery", part: "리튬폴리머 1셀 + 승압 보드", capacityMah: null, voltage: 3.7, maxCurrentMa: null }, modes: [{ name: "에이전트 도는 중", dutyPct: 30, loads: [{ ref: "PI1", currentMa: 400, basis: "assumed" }, { ref: "DISP1", currentMa: 20, basis: "assumed" }] }, { name: "기다리는 중", dutyPct: 70, loads: [{ ref: "PI1", currentMa: 150, basis: "assumed" }] }], regulatorEfficiency: 0.85, derating: 0.8 } });
     const safety = await answerSafety(s, projectId, [{ id: "pocket-heat", topic: "발열", text: "주머니 안에서 뜨거워지지 않는지 30분 켜 두고 만져 봐요", status: "unknown" }]);
     expect(safety.required.map((r) => r.id)).toEqual(expect.arrayContaining(["bat-protect", "acct-loss", "heat-vent"]));
@@ -421,6 +528,7 @@ describe("내일 설계할 다섯 가지", () => {
     const created = await s.ok("create_project", idea("찍는 로봇", "카메라로 세로 영상을 직접 찍고, 몸 안의 AI가 기억하며 일을 돕는 작은 바퀴 로봇이에요.", "짧은 세로 영상을 스스로 찍을 수 있는 로봇을 만들고 싶어요. 몸 안에서 로컬 LLM이 돌고, 기억 구조가 있어서 업무 보조와 AI 실험용 몸으로 쓰려고 해요."));
     const projectId = created.structuredContent!.id as string;
     const scope = await s.ok("set_project_scope", { projectId, scope: {
+      analysis: ANALYSES.robot,
       motion: "mobile", brain: "onboard", label: "스스로 다니는 작은 로봇", why: "바퀴로 돌아다니고, 생각하는 컴퓨터가 몸 안에 있어요.",
       estimate: { minKRW: 250000, maxKRW: 900000, weeks: "8~16주", difficulty: 5, basis: "assumed" },
       risks: ["몸 안의 작은 컴퓨터로 돌릴 수 있는 AI는 작고 느려요", "찍는 영상에 다른 사람이 들어올 수 있어요"], domains: ["lithium", "recording"],
@@ -434,6 +542,7 @@ describe("내일 설계할 다섯 가지", () => {
         block("power", "컴퓨터와 모터에 따로 준다", [opt("2셀 리튬 전지 팩(보호회로 내장) + 5V 강압 모듈", 45000, 4, "한 전지로 둘 다 줘요", "리튬 전지 주의가 필요해요"), opt("컴퓨터는 보조배터리, 모터는 건전지", 30000, 2, "안전하고 쉬워요", "무겁고 전지가 둘이에요")], "한 몸에 넣기 좋아요"),
         block("body", "부품을 싣는 몸", [opt("아크릴 판 2층 + 3D 프린트 머리", 20000, 3, "층층이 쌓기 쉬워요", "레이저 커팅 대행이 필요해요")], "고치기 쉬워요")
       ] } });
+    await reviewAndStart(s, projectId);
     expect((scope.structuredContent?.safetyRequired as Array<{ id: string }>).map((i) => i.id)).toEqual(expect.arrayContaining(["rec-consent", "rec-light", "rec-store"]));
     await s.ok("set_maker_profile", profileArgs(projectId, "바퀴로 다니며 카메라로 세로 영상을 찍고, 몸 안의 작은 AI가 말을 알아듣고 기억하며 대답한다", { budgetKRW: 400000 }));
     await s.ok("set_product_form", { projectId, form: {
@@ -535,6 +644,7 @@ describe("내일 설계할 다섯 가지", () => {
     for (const call of seed.calls) {
       const r = await s.ok(call.tool, JSON.parse(JSON.stringify(call.args).replaceAll("$PROJECT", projectId)));
       if (call.tool === "create_project") projectId = r.structuredContent!.id as string;
+      if (call.tool === "set_project_scope") await reviewAndStart(s, projectId);
     }
     expect(s.failures).toEqual([]);
     await approve(s, projectId);
@@ -553,7 +663,7 @@ describe("내일 설계할 다섯 가지", () => {
     await s.ok("record_qa_result", { projectId, itemId: "cal-factor", status: "pass", value: 418.6, note: "v1에서 100g 추로 잡은 값" });
     const qa1 = (await s.ok("get_qa", { projectId })).structuredContent!.qa as { items: Array<{ id: string; result?: { value?: number } }> };
     expect(qa1.items.find((i) => i.id === "cal-factor")!.result!.value).toBe(418.6);
-    for (const item of qa1.items.filter((i) => !i.result)) expect((await s.person(qaPost, "qa", projectId, { action: "result", itemId: item.id, status: "pass" })).status, item.id).toBe(200);
+    for (const item of qa1.items.filter((i) => !i.result)) expect((await s.person(qaPost, "qa", projectId, { action: "result", itemId: item.id, status: "pass", note: "기대한 대로였어요" })).status, item.id).toBe(200);
     const done = await s.person(releasePost, "release", projectId, { action: "complete", note: "v1 완성" });
     expect(done.status).toBe(200);
     expect(done.body.release).toMatchObject({ version: 1, status: "complete" });
@@ -568,6 +678,30 @@ describe("내일 설계할 다섯 가지", () => {
 
     // v1 읽기: 설계, 보정 실패, 적어 둔 보정 계수가 보인다
     const before = await s.ok("get_version_context", { projectId });
+    // 다음 버전의 아이디어 분석: 이미 만든 물건이라 문은 열려 있다. 이전 분석은 기록에 남고, 새 항목은 영역별 방으로 들어간다
+    const seedScope = (seed.calls.find((c) => c.tool === "set_project_scope")!.args as J).scope as J;
+    const v1Analysis = (await s.read(projectId))!.scope!.analysis!;
+    const v2Analysis = {
+      areas: [
+        { area: "ee", percent: 20, items: [item("온도 센서 추가", "저울 안 온도를 재는 작은 센서를 달아요", 2, "circuit")] },
+        { area: "me", percent: 15, items: [item("센서 자리", "로드셀 가까이에 온도 센서를 고정해요", 2, "structure")] },
+        { area: "sw", percent: 55, items: [
+          item("온도 보정", "온도에 따라 달라지는 무게 값을 바로잡아요", 4, "algorithm", "방 온도마다 값을 재서 표를 만들어야 해요", "따뜻한 방과 서늘한 방 두 곳에서만 재도 대부분 잡혀요"),
+          item("보정 다시 하기 화면", "휴대폰에서 영점과 보정을 다시 해요", 3, "app")] },
+        { area: "id", percent: 10, items: [item("보정 안내 문구", "언제 다시 보정할지 화면에 알려요", 1, "experience")] }
+      ],
+      chief: { flames: 3, comment: "몸과 회로는 그대로 두고 소프트웨어를 고치는 버전이에요. 온도에 따른 값의 차이를 재는 일에 시간이 들어요.", easierIf: ["v1에서 잰 값과 문제 기록을 그대로 쓰면 어디를 고칠지 바로 보여요", "온도 센서가 든 보드로 바꾸면 회로를 덜 고쳐요"] }
+    };
+    const rescoped = await s.ok("set_project_scope", { projectId, scope: { ...seedScope, analysis: v2Analysis } });
+    expect(s.text(rescoped)).toContain("새 항목 5개를 영역별 방의 작업 카드로 나눠 넣었어요");
+    const v2Project = (await s.read(projectId))!;
+    expect(gateState(v2Project)).toBe("started");
+    expect(v2Project.scope!.analysis!.areas.find((x) => x.area === "sw")!.percent).toBe(55);
+    const kept = v2Project.history!.filter((h) => h.field === "scope");
+    expect(kept.length).toBeGreaterThan(0);
+    expect((JSON.parse(kept.at(-1)!.snapshot) as { analysis: typeof v1Analysis }).analysis.chief.comment).toBe(v1Analysis.chief.comment);
+    expect(v2Project.board!.cards.find((c) => c.title === "온도 보정")?.owner).toBe("sw");
+    expect(scopeMarkdown(v2Project)).toContain("SW 소프트웨어: 55%");
     expect(s.text(before)).toContain("v1");
     expect(s.text(before)).toContain("100g 추 올리기");
     expect(s.text(before)).toContain("418.6");
@@ -622,7 +756,7 @@ describe("고친 것 하나씩", () => {
     expect(SOFT_METHODS.has("print_fdm")).toBe(false);
   });
 
-  it("말랑한 주형과 두꺼운 판: 두께·공정이 빠지면 받지 않고, 갖추면 받되 틀 파일은 '아직 못 만든다'고 남는다", () => {
+  it("말랑한 주형과 두꺼운 판: 두께·공정이 빠지면 받지 않고, 갖추면 받고 틀 파일과 전개도가 산출물에 들어간다", () => {
     const form = { summary: "손목 밴드", answers: [{ question: "크기", answer: "손목" }], shape: [{ name: "밴드", primitive: "box", size: [60, 30, 12], position: [0, 0, 0] }], features: [], internals: [], material: "말랑한 재료", updatedAt: "" };
     const project = { productForm: form } as unknown as LocalProject;
     const plan = (method: string, thicknessMm: number | null, process: string[]) => ({ regions: [region("band", "밴드", [0], method, { name: "재료", thicknessMm }, [], process)], environment: env({ skinContact: true, water: "splash" }), assemblyOrder: ["band"] }) as unknown as Parameters<typeof checkHousing>[0];
@@ -631,12 +765,12 @@ describe("고친 것 하나씩", () => {
     const cast = checkHousing(plan("soft_cast", 3, ["원형을 뽑아요", "틀을 만들어요", "재료를 섞어 부어요", "굳으면 꺼내요"]), project);
     expect(cast.problems).toEqual([]);
     expect(cast.warnings.join(" ")).toMatch(/피부/);
-    expect(generatedKinds("soft_cast")).toEqual(["stl", "mold_plan"]);
+    expect(generatedKinds("soft_cast")).toEqual(["stl", "mold_plan", "mold_stl"]);
     // 두꺼운 판: 1.5mm 이하(얇은 시트 영역)와 6mm 초과는 거절, 3mm는 받는다
     expect(checkHousing(plan("plastic_form", 1, ["자르기", "굽히기"]), project).problems.length).toBeGreaterThan(0);
     expect(checkHousing(plan("plastic_form", 8, ["자르기", "굽히기"]), project).problems.length).toBeGreaterThan(0);
     expect(checkHousing(plan("plastic_form", 3, ["종이 본 뜨기", "자르기", "열로 굽히기"]), project).problems).toEqual([]);
-    expect(generatedKinds("plastic_form")).toEqual([]);
+    expect(generatedKinds("plastic_form")).toEqual(["dxf_unfold", "pdf_unfold"]);
     // 딱딱한 프린트의 벽 두께 규칙은 그대로다
     expect(checkHousing(plan("print_fdm", 0.8, ["뽑기"]), project).problems.join(" ")).toMatch(/1\.2/);
   });

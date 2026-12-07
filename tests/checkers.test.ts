@@ -1,3 +1,4 @@
+import { pressBuildStart } from "./build-gate";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -18,6 +19,7 @@ import { printInputs } from "../apps/web/lib/checkers/print";
 import { estimateNotes } from "../apps/web/lib/checkers/plain";
 import { guardDesign } from "../apps/web/lib/checkers/tool-hooks";
 import { ToolError } from "../apps/web/lib/tool-kit";
+import { findCard } from "../apps/web/lib/parts/catalog";
 import type { HousingPlan, LocalProject, ProductForm } from "../apps/web/lib/project-types";
 
 // 검사기 3종을 달그락에 붙인 결과를 고정한다 (O7).
@@ -78,7 +80,7 @@ describe("사만다 시드의 designChecks", () => {
     expect(dc.wiring!.findings[0]!.fix).toBeTruthy();
     // 카드에 G35를 더한 뒤로는 펌웨어 LED 핀이 대조된다
     expect(dc.wiring!.findings.some((f) => f.ruleId === "firmware-wiring-mismatch")).toBe(false);
-    expect(dc.wiring!.skipped.map((s) => s.ruleId).sort()).toEqual(["bridge-amp-headroom", "gpio-overcurrent", "rail-overcurrent", "supply-overcurrent"]);
+    expect(dc.wiring!.skipped.map((s) => s.ruleId).sort()).toEqual(["bridge-amp-headroom", "gpio-overcurrent", "supply-overcurrent"]);
   });
 
   it("프린트: 막힘 없음. 노즐·베드 크기를 지어내지 않고 건너뜀으로 둔다", () => {
@@ -179,14 +181,26 @@ describe("출처가 생긴 규칙 (print-rule-check 0.3)", () => {
 
 describe("배선: 검사기 profiles의 출처 있는 값", () => {
   const dc = designChecks(samProject());
-  it("ATOMS3 Lite 3V3 한계(1500mA)를 알아서, 전원 핀 전류는 HX711의 전류만 기다린다", () => {
-    expect(dc.wiring!.skipped.find((s) => s.ruleId === "rail-overcurrent")!.needs).toEqual(["parts[HX1].current"]);
-    expect(dc.wiring!.needs!.some((n) => n.key === "partCurrent" && /전원 핀에 흐르는 전류/.test(n.line))).toBe(true);
+  it("ATOMS3 Lite 3V3 한계(1500mA)와 HX711의 전류(데이터시트 1.5mA)를 둘 다 알아서, 전원 핀 전류를 실제로 계산한다", () => {
+    // 2026-12-07: HX711 카드에 데이터시트의 동작 전류가 들어갔다. 전에는 이 값을 기다리느라 건너뛰던 검사가 이제 돈다.
+    expect(findCard("hx711-module")!.typicalCurrentMa).toBe(1.5);
+    expect(findCard("hx711-module")!.sourceUrls.join(" ")).toMatch(/hx711_english\.pdf/);
+    expect(dc.wiring!.skipped.find((s) => s.ruleId === "rail-overcurrent")).toBeUndefined();
+    expect(dc.wiring!.needs!.some((n) => n.key === "partCurrent")).toBe(false);
+    // 1.5mA는 1500mA 한계 안이라 넘침 경고는 없다. 검사를 끈 것이 아니라 계산해서 통과한 것이다.
+    expect(dc.wiring!.findings.some((f) => f.ruleId === "rail-overcurrent")).toBe(false);
+    // 검사기에 넘어가는 부품 정보에 그 전류가 실려 있다
+    expect(JSON.stringify(wiringInput(samProject().build!.blueprint).input)).toContain('"typicalMa":1.5');
   });
-  it("G7 접지 경고의 근거에 추정 오프셋(≥27mV)이 들어가고, 사람 말로는 '추정'으로 보인다", () => {
+  it("G7 접지 경고의 근거에 추정 오프셋(약 27mV)이 들어가고, 사람 말로는 '추정'으로 보인다", () => {
     const g7 = dc.wiring!.findings.find((f) => f.ruleId === "ground-via-gpio")!;
-    expect(g7.evidence).toContain("estimated offset ≥ 27 mV");
-    expect(estimateNotes(g7.evidence)).toEqual(["추정: GND가 약 27mV 이상 떠 있을 수 있어요. 보드 자료의 대표값으로 어림한 값이고, 로드셀에 흐르는 전류는 넣지 않았어요."]);
+    // 카드에 전류 값이 생겨 "칩만의 하한(≥)"이 "카드 값으로 어림(≈)"으로 바뀌었다. 경고 자체는 그대로 남는다.
+    expect(g7.severity).toBe("warning");
+    expect(g7.evidence).toContain("estimated offset ≈ 27 mV");
+    expect(g7.evidence).toContain("× 1.5 mA");
+    expect(estimateNotes(g7.evidence)).toEqual(["추정: GND가 약 27mV 떠 있을 수 있어요. 보드 자료의 대표값과 부품 카드의 전류 값으로 어림했어요. 카드의 전류에 들어 있지 않은 부하(로드셀에 흐르는 전류 등)가 있으면 더 커져요."]);
+    // 전류 값이 없는 부품이면 전처럼 하한(≥)으로 말한다
+    expect(estimateNotes("estimated offset ≥ 27 mV (x)")).toEqual(["추정: GND가 약 27mV 이상 떠 있을 수 있어요. 보드 자료의 대표값으로 어림한 값이고, 로드셀에 흐르는 전류는 넣지 않았어요."]);
   });
 });
 
@@ -316,9 +330,11 @@ describe("도구에 걸린 자리 (사만다 시드를 실제 도구로)", () =>
       const r = await tool(call.tool, JSON.parse(JSON.stringify(call.args).replaceAll("$PROJECT", id)));
       expect(r.isError, `${call.tool}: ${r.content?.[0]?.text}`).toBeFalsy();
       if (call.tool === "create_project") id = r.structuredContent!.id as string;
+      // 사람이 아이디어 정리를 보고 '빌드 시작'을 누른다 (그 전에는 설계 도구가 거절된다)
+      if (call.tool === "set_project_scope") expect((await pressBuildStart(token, id)).status).toBe(200);
       texts[call.tool] = r.content[0].text;
     }
-    expect(texts.submit_circuit).toContain("설계 검사 (배선): 고쳐야 저장돼요 0 · 한 번 봐 주세요 1 · 확인하지 못했어요 4");
+    expect(texts.submit_circuit).toContain("설계 검사 (배선): 고쳐야 저장돼요 0 · 한 번 봐 주세요 1 · 확인하지 못했어요 3");
     expect(texts.submit_circuit).toContain("U1.G7");
     expect(texts.submit_circuit).toContain("이렇게 고쳐요");
     expect(texts.submit_circuit).toContain("전원(충전기·어댑터·전지)이 줄 수 있는 최대 전류");
@@ -333,7 +349,7 @@ describe("도구에 걸린 자리 (사만다 시드를 실제 도구로)", () =>
     expect(dc.wiring.findings.map((f: { ruleId: string }) => f.ruleId)).toEqual(["ground-via-gpio"]); // 규칙 id는 데이터에 남는다
     expect(dc.summary).toMatch(/^고쳐야 저장돼요 0 · 한 번 봐 주세요 3 · 확인하지 못했어요 \d+$/); // 배선 1(G7) + 앞쪽 띠 핀 끼움 2
     expect(dc.print.askUser.map((a: { ask: string }) => a.ask)).toEqual(expect.arrayContaining(["프린터의 노즐 굵기와 층 높이", "프린터가 뽑을 수 있는 크기(가로·세로·높이)"]));
-    expect(dc.wiring.skipped.length).toBe(4);
+    expect(dc.wiring.skipped.length).toBe(3); // 2026-12-07: HX711 전류 값이 카드에 들어가 전원 핀 전류 검사가 돈다 (건너뜀 4 → 3)
     expect(dc.print.skipped.length).toBeGreaterThan(0);
     expect(dc.tolerance.notBuilt.length).toBeGreaterThan(0);
     // 회로 검사 목록에도 합쳐졌고, 막는 것은 없다

@@ -14,7 +14,9 @@ import { validateLog } from "../../../../../lib/contract";
 import { snapshot, RESTORABLE, FIELD_LABEL } from "../../../../../lib/history";
 import { addReferenceByPerson, chooseBlock } from "../../../../../lib/tools/scope-tools";
 import { BLOCK_KEYS } from "../../../../../lib/scope";
+import { AREAS, analysisLine, startBuild } from "../../../../../lib/analysis";
 import { recostPlan } from "../../../../../lib/plan-cost";
+import { fabricationBlockers, fabricationNext } from "../../../../../lib/housing-fit";
 
 // 스키마는 lib/profile-schema.ts 하나로 둔다. 계정 경로와 프로젝트 경로가 서로 다른
 // 모양을 받으면 사람 쪽 값이 한쪽에서만 저장되는 일이 생긴다.
@@ -29,6 +31,8 @@ const Input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("reference_add"), url: z.string().trim().url().max(500), mode: z.enum(["as_is", "modify", "undecided"]), changes: z.string().trim().max(600).default(""), title: z.string().trim().max(120).optional() }),
   z.object({ action: z.literal("reference_mode"), referenceId: z.string().max(40), mode: z.enum(["as_is", "modify", "undecided"]), changes: z.string().trim().max(600).default("") }),
   z.object({ action: z.literal("reference_remove"), referenceId: z.string().max(40) }),
+  // 빌드 시작: 사람이 아이디어 정리를 보고 누른다. AI가 부르는 도구에는 이 동작이 없다
+  z.object({ action: z.literal("build_start") }),
   z.object({ action: z.literal("start_mode"), mode: z.enum(["instruction", "step"]) }),
   z.object({ action: z.literal("evidence"), taskId: z.string(), text: z.string().trim().min(1).max(3000) }),
   z.object({ action: z.literal("task_mark"), taskId: z.string(), mark: z.enum(["checked", "skipped", "ready"]), note: z.string().trim().max(500).optional() }),
@@ -38,6 +42,8 @@ const Input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("choose_finish"), route: z.enum(["own_tool", "easy_tool", "learn", "outsource", "hand_finish", "makerspace", "simplify"]) }),
   z.object({ action: z.literal("reset_stage"), stage: z.enum(["product_form", "plan"]) }),
   z.object({ action: z.literal("safety_ack"), itemId: z.string().max(32) }),
+  // 하우징 흐름: 서버가 붙인 '다시 확인 필요'를 사람이 확인하고 푼다
+  z.object({ action: z.literal("recheck_confirm"), target: z.enum(["form", "housing"]) }),
   z.object({ action: z.literal("test_result"), caseId: z.string().max(32), status: z.enum(["pass", "fail", "unknown"]), evidence: z.string().trim().min(1).max(2000) }),
   z.object({ action: z.literal("restore_version"), snapshotId: z.string().uuid() }),
   z.object({ action: z.literal("contract_check"), source: z.enum(["device_log", "app_sample"]), lines: z.string().trim().min(1).max(20000) }),
@@ -58,6 +64,10 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
     const blocked = blockingChecks(project.build);
     if (blocked.length && ["approve_circuit", "approve_mockup", "enter_workshop", "assembly_report"].includes(input.action)) {
       return NextResponse.json({ error: `회로에 꼭 고쳐야 할 문제가 ${blocked.length}건 있어 진행할 수 없어요: ${blocked.map((check) => check.message).join(" / ")} Claude에게 회로를 고쳐 다시 제출해 달라고 해주세요.` }, { status: 409 });
+    }
+    // 출력·제작으로 넘어가는 문: 형태가 임시(부품만)이거나 '다시 확인 필요'가 남아 있으면 3D 승인을 받지 않는다
+    if (input.action === "approve_mockup" && fabricationBlockers(project).length) {
+      return NextResponse.json({ error: `3D 승인을 아직 할 수 없어요. ${fabricationBlockers(project).join(" ")} ${fabricationNext(project)}` }, { status: 409 });
     }
     if (input.action === "enter_workshop" && unackedRisks(project).length) {
       return NextResponse.json({ error: `안전 검토에서 확인할 위험이 ${unackedRisks(project).length}개 있어요. 작업대의 '안전'에서 하나씩 '확인했어요'를 눌러 주세요.` }, { status: 409 });
@@ -93,6 +103,14 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         const chosen = input.option == null ? "달그락의 권고대로" : block.options[input.option].name;
         p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: now, text: input.option == null ? `기능 블록 '${label}'은 달그락의 권고대로 갈게요.` : `기능 블록 '${label}'에서 고른 것: ${chosen}` });
         pushActivity(p, { source: "person", title: `기능 블록 고름: ${label}` });
+      } else if (input.action === "build_start") {
+        const started = startBuild(p, "person", now);
+        if (!started.already) {
+          const analysis = p.scope!.analysis!;
+          p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: now, text: "아이디어 정리를 확인했어요. 빌드를 시작할게요." });
+          announce(`빌드를 시작해요.\n\n분석의 항목 ${started.cards}개를 영역별 방에 작업 카드로 나눠 넣었어요.\n${analysis.areas.filter((a) => a.items.length).map((a) => `- ${AREAS[a.area].short} ${AREAS[a.area].label} ${a.percent}%: ${a.items.map((i) => i.name).join(", ")}`).join("\n")}\n\n이제 대화창에서 "이어서 진행해 주세요"라고 말하면 체크리스트와 형태부터 차례로 잡아 드려요.`);
+          pushActivity(p, { source: "person", title: "빌드 시작", detail: analysisLine(analysis) });
+        }
       } else if (input.action === "reference_add") {
         const ref = addReferenceByPerson(p, { url: input.url, mode: input.mode, changes: input.changes ?? "", title: input.title });
         p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: now, text: `이 링크를 참고하고 싶어요: ${ref.url}\n${{ as_is: "그대로 따라 할게요.", modify: `이 부분을 바꿔서 할게요: ${ref.changes || "(아직 안 적음)"}`, undecided: "그대로 할지 바꿀지는 아직 몰라요." }[ref.mode]}` });
@@ -111,6 +129,14 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         p.references = (p.references ?? []).filter((r) => r.id !== input.referenceId);
       } else if (input.action === "reset_stage") {
         resetStage(p, input.stage);
+      } else if (input.action === "recheck_confirm") {
+        const holder = input.target === "form" ? p.productForm : p.housing;
+        if (!holder?.recheck) throw new Error("다시 확인할 것이 없어요.");
+        const reasons = holder.recheck.reasons.map((r) => r.message);
+        delete holder.recheck;
+        const what = input.target === "form" ? "완성품 형태" : "하우징 계획";
+        p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: now, text: `${what}의 '다시 확인 필요'를 확인했어요.\n${reasons.map((r) => `- ${r}`).join("\n")}` });
+        pushActivity(p, { source: "person", title: `${what} 다시 확인함` });
       } else if (input.action === "safety_ack") {
         const item = p.safety?.items.find((i) => i.id === input.itemId);
         if (!item) throw new Error("안전 항목을 찾을 수 없어요.");

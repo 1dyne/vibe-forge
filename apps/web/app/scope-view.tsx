@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { LocalProject } from "../lib/project-types";
+import { AnalysisView, Flames } from "./analysis-view";
 import { BLOCK_KEYS, BRAIN, MOTION, MOTION_ORDER, PRICE_BAND, RECEIPT_KINDS, chosenOption, receiptTotals, referenceFindings, type ProjectReference } from "../lib/scope";
 
 // 첫 대화: 이건 어떤 급의 물건인지 → 무엇으로 이루어지는지(기능 블록, 사람이 고름) → 따라 해 보고 싶은 링크 → 왜 최소 이만큼 드는지(영수증).
@@ -17,6 +18,7 @@ export function ScopeView({ project, onAction, busy, connectorOnly = false }: { 
   const talk = connectorOnly ? "쓰고 계신 AI(Claude·ChatGPT) 대화창에" : "왼쪽 대화창에";
   return <div className="plan-view scope-view">
     <div className="artifact-title"><span className="pill">첫 대화</span><h3>무엇을 만들려는지 자리 잡기</h3></div>
+    {scope?.analysis && <AnalysisView project={project} analysis={scope.analysis} onAction={onAction} busy={busy} talk={talk} />}
     <ol className="scope-steps" aria-label="첫 대화 순서">
       <li className={scope ? "done" : "now"}>어떤 급의 물건인지</li>
       <li className={scope ? (scope.blocks.some((b) => b.chosen == null) ? "now" : "done") : ""}>무엇으로 이루어지는지</li>
@@ -25,8 +27,8 @@ export function ScopeView({ project, onAction, busy, connectorOnly = false }: { 
     </ol>
 
     {!scope && <div className="scope-empty">
-      <p><b>아직 급 안내가 없어요.</b></p>
-      <p>{talk} 만들고 싶은 것을 한두 문장으로 적어 주세요. 달그락이 "이건 이런 급의 물건이에요"를 먼저 알려 드리고, 필요한 기술을 블록으로 나눠 보여 드려요.</p>
+      <p><b>아직 아이디어 분석이 없어요.</b></p>
+      <p>{talk} 만들고 싶은 것을 한두 문장으로 적어 주세요. 달그락이 어떤 개발이 얼마나 들어가는지(전자 회로 · 기구 · 소프트웨어 · 디자인의 비율과 항목별 난이도)를 먼저 정리해 드려요. 정리를 보고 '빌드 시작'을 누르면 그때부터 영역별로 만들어요.</p>
       <p className="muted">예: "책상 위에서 내 얼굴을 보면 인사하는 작은 로봇", "화분 흙이 마르면 알려 주는 장치"</p>
     </div>}
 
@@ -38,7 +40,7 @@ export function ScopeView({ project, onAction, busy, connectorOnly = false }: { 
       <dl className="scope-facts">
         <div><dt>대략의 비용</dt><dd>{scope.estimate.minKRW == null && scope.estimate.maxKRW == null ? "아직 몰라요" : `${won(scope.estimate.minKRW)} ~ ${won(scope.estimate.maxKRW)}`}{scope.estimate.basis === "assumed" && <span className="pill unknown">어림</span>}</dd></div>
         <div><dt>기간</dt><dd>{scope.estimate.weeks}</dd></div>
-        <div><dt>난이도</dt><dd><span aria-label={`5 중 ${scope.estimate.difficulty}`}>{stars(scope.estimate.difficulty)}</span></dd></div>
+        <div><dt>난이도</dt><dd>{scope.analysis ? <Flames n={scope.estimate.difficulty} /> : <span aria-label={`5 중 ${scope.estimate.difficulty}`}>{stars(scope.estimate.difficulty)}</span>}</dd></div>
       </dl>
       {scope.risks.length > 0 && <><h5>조심할 것</h5><ul>{scope.risks.map((r, i) => <li key={i}>{r}</li>)}</ul></>}
       {scope.checkAt.length > 0 && <div className="scope-law"><h5>공식 기준을 확인하세요</h5><p className="muted">달그락은 법규를 대신 판단하지 않아요. 만들기 전에 아래에서 확인해 주세요. 안전 검토에도 같은 항목이 들어갔어요.</p>

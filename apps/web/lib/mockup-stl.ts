@@ -6,7 +6,7 @@ import { openingBoxes } from "./mockup-export";
 
 type Kernel = { Manifold: any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 let kernel: Promise<Kernel> | null = null;
-async function load(): Promise<Kernel> {
+export async function loadKernel(): Promise<Kernel> {
   kernel ??= (async () => {
     const init = (await import("manifold-3d")).default;
     const wasm = await init();
@@ -52,7 +52,7 @@ export type PartMesh = { triangles: number; volumeMm3: number; size: [number, nu
 
 /** 한 부위를 한 덩어리로 합치고 cuts를 파낸 뒤, 바닥이 z=0에 닿게 내려 이진 STL로 만든다 */
 export async function partStl(part: MockupPart, opts: { place?: "bed" | "model" } = {}): Promise<PartMesh> {
-  const { Manifold: M } = await load();
+  const { Manifold: M } = await loadKernel();
   let body = part.solids.map((s) => solidOf(M, s)).reduce((a, b) => a.add(b));
   for (const cut of part.cuts ?? []) body = body.subtract(solidOf(M, cut));
   const box = body.boundingBox();

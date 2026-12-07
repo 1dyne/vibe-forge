@@ -1,3 +1,4 @@
+import { analyzeAndStart } from "./build-gate";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -62,6 +63,8 @@ describe("Claude connector", () => {
     const created = await tool(token, "create_project", { idea: "버튼을 누르면 켜지는 탁상 램프", plan });
     expect(created.isError).toBeFalsy();
     const id = created.structuredContent!.id as string;
+    // 분석을 저장하고 사람이 '빌드 시작'을 누른 뒤의 일이다 (그 전에는 설계 도구가 거절된다)
+    await analyzeAndStart(token, id, (name, args) => tool(token, name, args));
     expect(created.structuredContent!.phase).toBe("brainstorm");
 
     const early = await tool(token, "submit_circuit", { projectId: id, blueprint, review });
@@ -158,6 +161,8 @@ describe("Claude connector", () => {
     await rpc(token, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "claude-code", version: "2.1.0" } });
     const created = await tool(token, "create_project", { idea: "버튼을 누르면 켜지는 탁상 램프", plan });
     const id = created.structuredContent!.id as string;
+    // 분석을 저장하고 사람이 '빌드 시작'을 누른 뒤의 일이다 (그 전에는 설계 도구가 거절된다)
+    await analyzeAndStart(token, id, (name, args) => tool(token, name, args));
     expect(created.content[0].text).toContain(`달그락 프로젝트 ID: ${id}`);
     expect(created.structuredContent!.projectInstructions).toContain("새 달그락 프로젝트를 만들지 마");
     const guide = await tool(token, "dalgeurak_guide", {});
@@ -219,6 +224,8 @@ describe("Claude connector", () => {
     const { user: userE, token } = await createUser("참여자 E", false);
     const created = await tool(token, "create_project", { idea: "말하면 눈을 깜빡이는 털복숭이 반려 로봇", plan });
     const id = created.structuredContent!.id as string;
+    // 분석을 저장하고 사람이 '빌드 시작'을 누른 뒤의 일이다 (그 전에는 설계 도구가 거절된다)
+    await analyzeAndStart(token, id, (name, args) => tool(token, name, args));
     const checklist = await tool(token, "get_checklist", { projectId: id });
     expect(checklist.content[0].text).toContain("① 해본 적 없어요");
     expect(checklist.structuredContent!.checklistUrl).toBe(`https://forge.example/u?p=${id}&open=profile#${token}`);
@@ -267,6 +274,8 @@ describe("Claude connector", () => {
   it("shows the finished product first, then guides assembly step by step into the workshop", async () => {
     const { user, token } = await createUser("참여자 F", false);
     const id = (await tool(token, "create_project", { idea: "버튼 램프", plan })).structuredContent!.id as string;
+    // 분석을 저장하고 사람이 '빌드 시작'을 누른 뒤의 일이다 (그 전에는 설계 도구가 거절된다)
+    await analyzeAndStart(token, id, (name, args) => tool(token, name, args));
     await tool(token, "set_maker_profile", { projectId: id, coreBehavior: "버튼으로 LED 토글", tools: [], toolsConfirmed: true, firmwareExperience: "none" });
     await tool(token, "set_build_plan", { projectId: id, plan: buildPlan });
     const noForm = await tool(token, "submit_circuit", { projectId: id, blueprint, review });

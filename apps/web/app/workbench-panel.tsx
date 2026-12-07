@@ -12,16 +12,21 @@ import { AssemblyView } from "./assembly-view";
 import PreciseMockup from "./precise-mockup";
 import CircuitReading from "./circuit-reading";
 import { HousingView } from "./housing-view";
+import { HousingBanner, HousingDecide } from "./housing-decide";
 import { ChangeSticker } from "./change-sticker";
 import { HistoryList, PowerView, SafetyView, TestView } from "./plan-views";
 import { ContractView } from "./contract-view";
 import { DesignChecksView } from "./design-checks-view";
 import { provisionalReasons } from "../lib/provisional";
-import { ownedHits } from "../lib/owned-parts";
 import { SOURCING_LABEL, sourcingLines, sourcingSummary } from "../lib/sourcing";
 import QaView from "./qa-view";
 import AssemblyCheck from "./assembly-check";
 import { ScopeView } from "./scope-view";
+import CodeView from "./code-view";
+import { OriginPill, ReferenceView } from "./reference-view";
+import { UploadsView } from "./uploads-view";
+import { originMarks } from "../lib/reference-build/core";
+import DeviceView from "./device-view";
 
 export default function WorkbenchPanel({ project, items, selected, busy, onSelect, onClose, onAction, ownerName, newMarks = [], shortNames = false, connectorOnly = false, onProject, onHide }: {
   /** 휴대폰: 파일을 보다가 바로 대화(승인 단추가 있는 곳)로 돌아간다 */ onHide?: () => void;
@@ -36,7 +41,7 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
   if (!item) return null;
   const source = sourceItem === item.id;
   const workflow = workflowFor(project);
-  const hasPreview = ["scope", "mockup", "finish", "product", "assembly", "housing", "power", "tests", "qa", "safety", "contract", "circuit", "cad", "bom", "tasks", "record"].includes(item.kind) || item.mimeType.startsWith("text/html");
+  const hasPreview = ["scope", "reference", "uploads", "mockup", "finish", "product", "assembly", "housing", "power", "tests", "qa", "safety", "contract", "device", "circuit", "cad", "bom", "tasks", "record", "code"].includes(item.kind) || item.mimeType.startsWith("text/html");
   const downloadUrl = workbenchDownloadUrl(project.id, item.id);
   function select(id: string) { setSourceItem(null); onSelect(id); }
   return <aside className="artifact-panel" id="workbench-panel" data-tour="workbench" aria-label="작업대">
@@ -54,7 +59,7 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
       (e.currentTarget.querySelectorAll<HTMLButtonElement>("[role=tab]")[next])?.focus();
     }}>{items.map(i => <button key={i.id} id={`workbench-tab-${i.id}`} role="tab" aria-controls="workbench-content" tabIndex={item.id === i.id ? 0 : -1} aria-selected={item.id === i.id} className={(item.id === i.id ? "active" : "") + (newMarks.includes("item:" + i.id) ? " is-new" : "")} title={i.filename} onClick={() => select(i.id)}>{i.label}</button>)}</div>}
     {/* 탭이 보일 때는 그 탭이 곧 파일명이라 여기서는 비운다(자리는 지켜 버튼 정렬을 유지). */}
-    <div className="file-toolbar"><span title={item.filename}>{items.length > 1 ? "" : item.label}</span>{hasPreview && <button aria-pressed={source} onClick={() => setSourceItem(source ? null : item.id)}>{source ? "미리보기" : "파일 원문"}</button>}<a href={downloadUrl} download={item.filename}>다운로드 ↓</a></div>
+    {item.kind !== "code" && <div className="file-toolbar"><span title={item.filename}>{items.length > 1 ? "" : item.label}</span>{hasPreview && <button aria-pressed={source} onClick={() => setSourceItem(source ? null : item.id)}>{source ? "미리보기" : "파일 원문"}</button>}<a href={downloadUrl} download={item.filename}>다운로드 ↓</a></div>}
     <div className="artifact-content" id="workbench-content" role="tabpanel" tabIndex={0} aria-labelledby={`workbench-tab-${item.id}`}>
       {["product", "plan", "circuit", "cad", "assembly", "bom"].includes(item.kind) && <ChangeSticker reasons={provisionalReasons(project)} />}
       {source || !hasPreview ? <pre className="file-source">{item.content}</pre> : <>
@@ -63,13 +68,18 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
         {item.kind === "circuit" && project.build && <DesignChecksView project={project} which={["wiring"]} />}
         {item.kind === "mockup" && project.preciseMockup && <><div className="artifact-title"><span className="pill">정밀 목업</span><h3>{project.preciseMockup.title}</h3></div><p className="pm-summary">{project.preciseMockup.summary}</p><PreciseMockup spec={project.preciseMockup} /><PrintFiles project={project} /><DesignChecksView project={project} which={["print"]} /></>}
         {item.kind === "finish" && project.designFinish && <FinishView project={project} onAction={onAction} busy={busy} />}
-        {item.kind === "product" && project.productForm && <><div className="artifact-title"><span className="pill">완성품 미리보기</span><h3>{project.name}</h3></div><MockupView blueprint={project.build?.blueprint ?? { title: project.name, board: "", supplyVoltage: 5, components: [], nets: [], enclosure: { widthMm: 40, depthMm: 40, heightMm: 40, wallMm: 2 }, firmware: { platform: "arduino", behavior: "", pinAssignments: [], loopSteps: [] }, assumptions: [], humanChecks: [] }} form={project.productForm} /></>}
+        {item.kind === "product" && project.productForm && <><div className="artifact-title"><span className="pill">{project.productForm.partsOnly ? "부품 배치 (임시)" : "완성품 미리보기"}</span><h3>{project.name}</h3></div><HousingBanner project={project} onAction={onAction} busy={busy} /><MockupView blueprint={project.build?.blueprint ?? { title: project.name, board: "", supplyVoltage: 5, components: [], nets: [], enclosure: { widthMm: 40, depthMm: 40, heightMm: 40, wallMm: 2 }, firmware: { platform: "arduino", behavior: "", pinAssignments: [], loopSteps: [] }, assumptions: [], humanChecks: [] }} form={project.productForm} /><HousingDecide project={project} /></>}
+        {item.kind === "reference" && <ReferenceView project={project} onProject={onProject} connectorOnly={connectorOnly} />}
+        {item.kind === "uploads" && <UploadsView project={project} onProject={onProject} connectorOnly={connectorOnly} />}
+        {(item.kind === "circuit" || item.kind === "plan" || item.kind === "product") && project.referenceBuild?.applied && <p className="origin-line"><OriginPill on={originMarks(project)[item.kind === "circuit" ? "circuit" : item.kind === "plan" ? "buildPlan" : "productForm"]} />{originMarks(project)[item.kind === "circuit" ? "circuit" : item.kind === "plan" ? "buildPlan" : "productForm"] ? " 공개된 원작에서 들여온 그대로예요. 달그락이 새로 설계하지 않았어요. 자세한 것은 '원작과출처'에 있어요." : " 원작에서 들여온 뒤 바뀌었어요. 달라진 곳은 '원작과출처'에 있어요."}</p>}
         {item.kind === "scope" && <ScopeView project={project} onAction={onAction} busy={busy} connectorOnly={connectorOnly} />}
+        {item.kind === "code" && <CodeView project={project} onProject={onProject} connectorOnly={connectorOnly} />}
         {item.kind === "contract" && project.dataContract && <ContractView project={project} onAction={onAction} busy={busy} />}
+        {item.kind === "device" && <DeviceView project={project} onProject={onProject} />}
         {item.kind === "power" && project.power && <PowerView project={project} />}
         {item.kind === "tests" && project.testPlan && <TestView project={project} onAction={onAction} busy={busy} />}
         {item.kind === "safety" && project.safety && <SafetyView project={project} onAction={onAction} busy={busy} />}
-        {item.kind === "housing" && project.housing && project.productForm && <><HousingView project={project} /><DesignChecksView project={project} which={["print", "tolerance"]} /></>}
+        {item.kind === "housing" && project.housing && project.productForm && <><HousingBanner project={project} onAction={onAction} busy={busy} /><HousingView project={project} /><HousingDecide project={project} /><DesignChecksView project={project} which={["print", "tolerance"]} /></>}
         {item.kind === "qa" && onProject && <QaView project={project} onProject={onProject} connectorOnly={connectorOnly} />}
         {item.kind === "assembly" && project.assembly && <AssemblyCheck project={project} />}
         {item.kind === "assembly" && project.assembly && <AssemblyView project={project} busy={busy} onAction={onAction} connectorOnly={connectorOnly} />}
@@ -91,9 +101,9 @@ function BomView({ project, workflow, busy, onAction }: {
   project: LocalProject; workflow: ReturnType<typeof workflowFor>; busy: boolean; onAction: (input: Record<string, unknown>) => void;
 }) {
   const components = project.build!.blueprint.components;
-  const hits = ownedHits(workflow.profile, components);
-  // 언제 사야 하는지는 따로 센다(sourcing.ts). 여기서는 받아 적기만 한다.
+  // 언제 사야 하는지와 몇 개를 사야 하는지는 따로 센다(sourcing.ts). 여기서는 받아 적기만 한다.
   const lines = sourcingLines(project);
+  const hits = lines.map((l) => l.owned);
   const sum = sourcingSummary(lines);
   const headline = [
     sum.ready && `지금 사도 되는 것 ${sum.ready}개`,
@@ -108,12 +118,14 @@ function BomView({ project, workflow, busy, onAction }: {
       {components.map((c, index) => {
         const hit = hits[index];
         const line = lines[index];
-        return <tr key={c.ref} className={hit?.certainty === "card" ? "bom-owned" : ""}>
+        return <tr key={c.ref} className={hit?.certainty === "card" && line.buy === 0 ? "bom-owned" : ""}>
           <td>
             <small>{c.ref}</small>
             <strong>{c.valueOrModel}</strong>
             {hit && (hit.certainty === "card"
-              ? <small className="owned-yes">가지고 있어요 · {hit.part.name} {hit.part.qty}개</small>
+              ? (line.buy > 0
+                ? <small className="owned-maybe">{line.need}개 필요 · {hit.part.name} {line.have}개 가지고 있어요 · {line.buy}개만 사면 돼요</small>
+                : <small className="owned-yes">가지고 있어요 · {hit.part.name} {hit.part.qty}개{line.need > 1 ? ` · ${line.need}개 필요` : ""}</small>)
               : <small className="owned-maybe">가진 것 같아요 · ‘{hit.part.name}’이 맞는 값인지 확인</small>)}
             <p>{c.reason}</p>
             {(workflow.partSources?.[c.ref] ?? []).map(s => <p className="part-source" key={s.url}>

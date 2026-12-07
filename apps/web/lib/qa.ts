@@ -1,4 +1,5 @@
 import type { AgentId, LocalProject } from "./project-types";
+import { hasUnits, linksOf, LINK_LABEL, unitsOf, WIRED } from "./units";
 import { findCard } from "./parts/catalog";
 
 // 제작 후 QA: 만든 물건이 "책상에서 한 번 켜졌다"를 넘어 "써도 된다"인지 확인하는 체크리스트와,
@@ -32,8 +33,18 @@ export type QaItem = {
   /** 누가 만든 항목인지. server = 프로젝트 내용에서 서버가 만든 기본 항목 */
   by: "server" | "agent" | "person";
   measure?: QaMeasure;
+  /** 잴 것이 없는 항목을 통과로 적을 때 남겨야 하는 것. note = 본 것을 한 줄로(기본), photo = 사진을 찍고 무엇이 찍혔는지·어디에 뒀는지. 예전 항목에는 없다(note로 읽는다) */
+  proof?: "note" | "photo";
   result?: QaResult;
 };
+
+/** 이 항목을 통과로 적으려면 무엇이 있어야 하는지. 값 없이 통과로 바뀌는 항목은 없다 */
+export type QaNeed = { kind: "value" | "photo" | "note"; ask: string };
+export function qaNeeds(item: Pick<QaItem, "measure" | "proof">): QaNeed {
+  if (item.measure) return { kind: "value", ask: `잰 값이 필요해요 (${item.measure.what}, 단위 ${item.measure.unit})` };
+  if (item.proof === "photo") return { kind: "photo", ask: "사진을 찍고, 사진에 무엇이 보이는지와 어디에 뒀는지 적어 주세요" };
+  return { kind: "note", ask: "무엇을 보았는지 한 줄로 적어 주세요" };
+}
 
 export type QaIssueKind = "design" | "guide" | "part" | "firmware" | "software" | "usability";
 export const QA_ISSUE_KIND_LABEL: Record<QaIssueKind, string> = { design: "설계가 틀림", guide: "안내가 틀림", part: "부품 차이", firmware: "펌웨어", software: "앱·소프트웨어", usability: "쓰기 불편함" };
@@ -91,6 +102,20 @@ export function baselineItems(project: LocalProject): QaItem[] {
   if (f.sensors.length) add("calibration-keeps", "calibration", "보정이 남아 있는지", "보정(또는 영점)을 한 뒤 전원을 껐다 켜고, 같은 것을 다시 재요.", "껐다 켜기 전과 같은 값이 나와요.");
   if (f.sensors.length) add("fault-unplug", "fault", "센서 선이 빠졌을 때", "전원을 뺀 상태에서 센서 선 하나를 빼고, 다시 전원을 넣어요. 확인한 뒤에는 전원을 빼고 선을 다시 꽂아요.", "엉뚱한 값을 보여 주는 대신, 고장이라는 표시(불빛 색, 화면 글, 시리얼 줄)가 나와요.");
   if (f.firmware) add("firmware-version", "firmware", "올라가 있는 펌웨어 확인", "기기에 지금 올라가 있는 펌웨어가 어떤 것인지 확인해요(업로드 화면의 기록이나 시리얼 창의 첫 줄).", "달그락에 기록된 것과 같은 버전이에요.");
+  // 장치가 여럿이면: 장치마다 혼자 확인 → 올라가 있는 코드 → 서로 이은 뒤 (lib/units.ts)
+  const blueprint = project.build?.blueprint;
+  const units = hasUnits(blueprint) ? unitsOf(blueprint) : [];
+  if (units.length > 1 || units.some((u) => u.count > 1)) {
+    for (const u of units) {
+      add(`unit-alone:${u.id}`, "function", `${u.name}만 혼자 켜 보기`, `다른 장치와 잇는 선을 뺀 채로 ${u.name}(${u.board})만 전원을 넣고, 이 장치가 맡은 일(${u.role})을 해 봐요.`, "다른 장치 없이도 켜지고, 맡은 일을 해요. 안 되면 잇기 전에 이 장치부터 고쳐요.");
+      add(`unit-firmware:${u.id}`, "firmware", `${u.name}에 올라가 있는 코드 확인`, u.count > 1 ? `${u.name} ${u.count}대(${u.instances.map((i) => i.label).join(", ")})에 각각 어떤 버전이 올라가 있는지, 번호가 서로 다른지 확인해요.` : `${u.name}에 지금 올라가 있는 코드가 어떤 것인지 확인해요(업로드 화면의 기록).`, u.count > 1 ? "모두 달그락에 기록된 것과 같은 버전이고, 한 대마다 번호가 달라요." : "달그락에 기록된 것과 같은 버전이에요.");
+    }
+    for (const l of linksOf(blueprint)) {
+      const a = units.find((u) => u.id === l.from), b = units.find((u) => u.id === l.to);
+      if (!a || !b) continue;
+      add(`unit-link:${l.id}`, "function", `${a.name}와 ${b.name}를 이은 뒤`, WIRED.includes(l.kind) ? `두 장치의 전원을 모두 뺀 상태에서 ${LINK_LABEL[l.kind]} 선과 접지(GND)를 잇고, 전원을 넣어 서로 주고받는지 봐요.` : `두 장치를 모두 켜고 ${LINK_LABEL[l.kind]}로 서로 주고받는지 봐요.`, "한쪽이 보낸 것을 다른 쪽이 받아요. 한쪽을 껐다 켜도 다시 이어져요.");
+    }
+  }
   if (f.housing) add("fit-shake", "fit", "가볍게 흔들기", "케이스를 닫은 채로 손에 들고 가볍게 흔들어요.", "안에서 부품이 움직이는 소리가 나지 않고, 뚜껑이나 판이 뜨지 않아요.");
   if (f.housing && f.hasBoard) add("fit-usb", "fit", "케이블 꽂고 빼기", "USB 케이블을 다섯 번 꽂았다 빼요.", "보드가 안쪽으로 밀리지 않고, 케이블이 끝까지 들어가요.");
   add("strain", "durability", "선을 살짝 당기기", "밖으로 나온 선과 케이블을 손가락으로 살짝 당겨요.", "선이 빠지거나 납땜한 곳이 움직이지 않아요.");
@@ -121,7 +146,7 @@ function mergeItems(state: QaState, incoming: QaItem[], source: QaItem["by"]): Q
   return { ...state, items: [...kept, ...merged].sort((a, b) => order(a) - order(b)) };
 }
 
-export type AgentItemInput = { id: string; area: QaArea; title: string; how: string; expect: string; measure?: QaMeasure };
+export type AgentItemInput = { id: string; area: QaArea; title: string; how: string; expect: string; measure?: QaMeasure; proof?: "note" | "photo" };
 /** 달그락이 이 물건에 맞는 항목을 정한다. 기본 항목(base:)의 id를 쓰면 그 항목의 방법·기준을 이 물건에 맞게 고친다 */
 export function setAgentItems(state: QaState, items: AgentItemInput[], now: string): QaState {
   if (!state.enabled) throw new QaError("사람이 아직 QA 체크리스트를 켜지 않았어요. 대시보드의 QA에서 켜 달라고 안내해 주세요.");
@@ -135,7 +160,7 @@ export function setAgentItems(state: QaState, items: AgentItemInput[], now: stri
   const overrides = items.filter((i) => i.id.startsWith("base:"));
   for (const o of overrides) if (!state.items.some((i) => i.id === o.id)) throw new QaError(`${o.id}는 이 프로젝트의 기본 항목이 아니에요.`);
   let next = mergeItems(state, items.filter((i) => !i.id.startsWith("base:")).map((i) => ({ ...i, by: "agent" as const })), "agent");
-  next = { ...next, items: next.items.map((i) => { const o = overrides.find((x) => x.id === i.id); if (!o) return i; const changed = o.how !== i.how || o.expect !== i.expect || JSON.stringify(o.measure ?? null) !== JSON.stringify(i.measure ?? null); return { ...i, title: o.title, how: o.how, expect: o.expect, ...(o.measure ? { measure: o.measure } : {}), ...(changed ? { result: undefined } : {}) }; }) };
+  next = { ...next, items: next.items.map((i) => { const o = overrides.find((x) => x.id === i.id); if (!o) return i; const changed = o.how !== i.how || o.expect !== i.expect || JSON.stringify(o.measure ?? null) !== JSON.stringify(i.measure ?? null); return { ...i, title: o.title, how: o.how, expect: o.expect, ...(o.measure ? { measure: o.measure } : {}), ...(o.proof ? { proof: o.proof } : {}), ...(changed ? { result: undefined } : {}) }; }) };
   return { ...next, updatedAt: now };
 }
 
@@ -174,6 +199,12 @@ export function recordQaResult(state: QaState, itemId: string, input: ResultInpu
     const inside = (m!.min == null || input.value >= m!.min) && (m!.max == null || input.value <= m!.max);
     status = inside ? "pass" : "fail";
   } else if (status !== "pass" && status !== "fail") throw new QaError("통과, 실패, 건너뜀 가운데 하나로 적어 주세요.");
+  else if (status === "pass") {
+    // 범위가 없는 항목도 그 항목이 요구하는 것(잰 값, 사진, 본 것 한 줄)이 있어야 통과로 적는다
+    const need = qaNeeds(item);
+    if (need.kind === "value" && (input.value == null || !Number.isFinite(input.value))) throw new QaError(`이 항목은 ${need.ask}. 값 없이 통과로 적을 수 없어요.`);
+    if (need.kind !== "value" && !note) throw new QaError(`통과로 적으려면 ${need.ask}. 본 것 없이 통과로 적을 수 없어요.`);
+  }
   if (status === "fail" && !bounded && !note) throw new QaError("무엇이 기대와 달랐는지 적어 주세요.");
   const result: QaResult = { status: status!, note, ...(input.value != null ? { value: input.value } : {}), at: now, by };
   const updated: QaItem = { ...item, result };
@@ -224,7 +255,7 @@ export function qaBrief(state: QaState): string {
   const p = qaProgress(state);
   const next = state.items.find((i) => !i.result);
   const lines = [state.enabled ? `QA ${p.total}개 중 통과 ${p.pass} · 실패 ${p.fail} · 건너뜀 ${p.skipped} · 아직 ${p.unanswered}` : "QA 체크리스트는 꺼져 있어요."];
-  if (next) lines.push(`다음에 확인할 것: [${next.id}] ${next.title} — ${next.how} → ${next.expect}${next.measure ? ` (잴 것: ${next.measure.what}, ${rangeText(next.measure)})` : ""}`);
+  if (next) lines.push(`다음에 확인할 것: [${next.id}] ${next.title} — ${next.how} → ${next.expect}${next.measure ? ` (잴 것: ${next.measure.what}, ${rangeText(next.measure)})` : ""} · 통과로 적으려면: ${qaNeeds(next).ask}`);
   const open = state.issues.filter((x) => x.status === "open");
   if (open.length) lines.push(`열린 문제 ${open.length}개:\n${open.slice(0, 12).map((x) => `- [${x.id}] (${x.severity}, ${QA_ISSUE_KIND_LABEL[x.kind]}, ${x.owner}) ${x.title}`).join("\n")}`);
   return lines.join("\n");

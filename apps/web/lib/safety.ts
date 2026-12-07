@@ -30,6 +30,15 @@ export function requiredSafety(project: LocalProject): SafetyItem[] {
     add("child-small", "아이 사용", "지름 31.7mm보다 작은 떨어지는 부품이 없다 (삼킴 위험)");
     add("child-battery", "아이 사용", "배터리 덮개는 나사로 잠근다");
   }
+  // 기성품에 구멍을 뚫거나 판을 손으로 자르는 하우징: 칼·드릴 안전
+  const methods = (project.housing?.regions ?? []).map((r) => r.method);
+  const chosen = project.housingChoice?.chosen;
+  if (methods.includes("off_the_shelf") || chosen === "ready_made") {
+    add("cut-fix", "가공(칼·드릴)", "구멍을 뚫을 때 통을 손으로 잡지 않고 바닥에 고정한다. 부품은 꺼낸 뒤에 뚫는다");
+    add("cut-drill", "가공(칼·드릴)", "드릴·송곳을 쓸 때 보안경을 쓰고, 작은 구멍부터 내고 조금씩 넓힌다");
+    add("cut-knife", "가공(칼·드릴)", "칼은 커팅 매트 위에서 자르는 방향에 손을 두지 않고, 한 번에 힘주지 않고 여러 번 얕게 긋는다");
+    add("cut-edge", "가공(칼·드릴)", "자르거나 뚫은 자리의 날카로운 가장자리를 사포·줄로 다듬는다");
+  }
   const hot = comps.filter((c) => HOT.includes(c.catalogId ?? "")).map((c) => c.ref);
   if (hot.length || env?.heatSources.length) add("heat-vent", "발열", `열이 나는 부품(${[...hot, ...(env?.heatSources ?? [])].join(", ")}) 근처에 통풍 구멍을 두고 손이 닿지 않게 한다`);
   const motors = comps.filter((c) => findCard(c.catalogId)?.isMotor).map((c) => c.ref);

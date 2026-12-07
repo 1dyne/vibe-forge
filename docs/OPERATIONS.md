@@ -21,6 +21,8 @@
 | `RESEND_API_KEY`, `MAIL_FROM` | Resend에서 도메인 인증 후 키, 보내는 주소(예: `달그락 대장간 <no-reply@도메인>`) | 이메일 가입이 "메일 발송이 아직 준비되지 않았어요"로 실패 |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google Cloud OAuth 클라이언트(웹). 승인된 리디렉션 URI: `<APP_BASE_URL>/api/auth/google/callback` | 구글 버튼이 안 보임 |
 | `VAULT_MASTER_KEY` | 32자 이상 무작위. **따로 백업** | 구글 가입이 실패 |
+| `CODE_TOOLCHAIN` (빌드 인자) | `avr`, `esp32`, `rp2040` 가운데 넣을 것(띄어 씀). 이미지가 수 GB 커진다 | 서버 컴파일만 꺼짐. 코드 작업 공간·미리보기는 그대로 됨. 켜기 전에 `docs/CODE-WORKSPACE.md` 5장의 가두는 수준을 읽을 것 |
+| `CODE_COMPILE` | `off`면 툴체인이 있어도 서버 컴파일을 끔 | 자동(툴체인과 가둘 방법이 있으면 켜짐) |
 
 초대 코드는 `SIGNUP_MODE=invite`일 때 `/admin` → 가입 코드에서 만든다(이메일·구글 가입 모두 코드 필요).
 

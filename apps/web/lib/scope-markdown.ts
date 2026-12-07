@@ -1,4 +1,5 @@
 import type { LocalProject } from "./project-types";
+import { AREAS, ITEM_KINDS } from "./analysis";
 import { BLOCK_KEYS, BRAIN, MOTION, RECEIPT_KINDS, chosenOption, receiptTotals, referenceFindings } from "./scope";
 
 const won = (v: number | null | undefined) => v == null ? "가격 미정" : `${v.toLocaleString("ko-KR")}원`;
@@ -7,6 +8,12 @@ const won = (v: number | null | undefined) => v == null ? "가격 미정" : `${v
 export function scopeMarkdown(project: LocalProject): string {
   const s = project.scope;
   const out = [`# ${project.name} · 첫 대화`];
+  const a = s?.analysis;
+  if (a) {
+    out.push(`## 대장 달그락의 총평 · 난이도 5 중 ${a.chief.flames}`, a.chief.comment, `### 이게 채워지면 더 쉬워져요\n${a.chief.easierIf.map((x) => `- ${x}`).join("\n")}`,
+      `## 개발 비율\n${a.areas.map((x) => `- ${AREAS[x.area].short} ${AREAS[x.area].label}: ${x.percent}%`).join("\n")}`,
+      ...a.areas.filter((x) => x.items.length).map((x) => `### ${AREAS[x.area].short} ${AREAS[x.area].label} (${x.percent}%)\n${x.items.map((i) => `- **${i.name}**${i.kind ? ` (${ITEM_KINDS[i.kind]})` : ""} · 난이도 ${i.flames}/5: ${i.desc}${i.whyHard ? `\n  - 어려운 점: ${i.whyHard}` : ""}${i.easierIf ? `\n  - 이게 채워지면 쉬워져요: ${i.easierIf}` : ""}`).join("\n")}`));
+  }
   if (s) {
     out.push(`## 이건 '${s.label}' 급이에요`, s.why, `- ${MOTION[s.motion]}\n- ${BRAIN[s.brain]}\n- ${s.territory.note}`,
       `대략 ${won(s.estimate.minKRW)} ~ ${won(s.estimate.maxKRW)} · ${s.estimate.weeks} · 난이도 ${s.estimate.difficulty}/5${s.estimate.basis === "assumed" ? " (어림)" : ""}`);

@@ -12,7 +12,7 @@ export type CreditLine = {
   usd: number;
   /** 이 줄 뒤에 남은 잔액 */
   balanceUsd: number;
-  tokens?: { input: number; output: number; cacheRead: number; cacheWrite: number };
+  tokens?: { input: number; output: number; cacheRead: number; cacheWrite: number; /** 값을 낸 웹 검색 횟수 */ webSearches?: number; /** 읽은 링크 수 */ webFetches?: number };
   /** 누가 더했는지 (topup): operator | payment */
   by?: string;
 };

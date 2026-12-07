@@ -5,6 +5,7 @@ import { uploadGuideFor } from "../lib/firmware-guide";
 import { findCard } from "../lib/parts/catalog";
 import { FIELD_LABEL, RESTORABLE } from "../lib/history";
 import { FirmwareFlash } from "./firmware-flash";
+import { OriginalFirmware } from "./original-firmware";
 
 // 전원·테스트·안전·설계 기록 (명세서 2차 v0.1 §7·§8·§10·§11)
 type Act = (input: Record<string, unknown>) => void;
@@ -23,6 +24,7 @@ export function PowerView({ project }: { project: LocalProject }) {
       <div className="bar"><i style={{ width: `${(sums[i] / max) * 100}%` }} /></div>
       <small>{m.loads.map((l) => `${l.ref} ${l.currentMa}mA${l.basis === "assumed" ? "(가정)" : l.basis === "measured" ? "(실측)" : ""}`).join(" · ")}</small>
     </div>)}
+    {r.rails && r.rails.length > 0 && <div className="power-rails"><h4>갈래마다 전류 한도</h4><ul>{r.rails.map((x) => <li key={x.name}><span className={`pill ${x.verdict === "ok" ? "pass" : x.verdict === "over" ? "fail" : "unknown"}`}>{x.verdict === "ok" ? "한도 안" : x.verdict === "over" ? "한도 넘음" : "확인하지 못함"}</span> {x.text}</li>)}</ul></div>}
     {r.railWarnings.length > 0 && <div className="housing-risks"><h4>주의</h4><ul>{r.railWarnings.map((w, i) => <li key={i}>{w}</li>)}</ul></div>}
     <p className="muted">시간 = 용량 × 실사용 비율 ÷ 평균 전류. 실제로는 온도·전지 상태에 따라 달라요. 실측값을 알려 주면 다시 계산해요.</p>
   </div>;
@@ -35,7 +37,7 @@ export function TestView({ project, onAction, busy }: { project: LocalProject; o
   const [text, setText] = useState<Record<string, string>>({});
   return <div className="plan-view">
     <div className="artifact-title"><span className="pill">테스트</span><h3>업로드하고 확인하기</h3></div>
-    <FirmwareFlash project={project} onAction={onAction} busy={busy} />
+    {project.firmware?.original ? <OriginalFirmware project={project} /> : <FirmwareFlash project={project} onAction={onAction} busy={busy} />}
     {!guide && <p className="notice">이 보드의 Arduino IDE 설정표는 아직 없어요. 판매처 문서도 함께 봐 주세요.</p>}
     {guide && <p className="muted">아두이노 IDE가 처음이면 <a href={`/find/setup?board=${boardId ?? ""}&back=/`} target="_blank" rel="noreferrer">설치부터 LED 깜빡이기까지 따라 하기 ↗</a></p>}
     <h4>테스트 하나씩 (눈으로 보거나 잰 것)</h4>

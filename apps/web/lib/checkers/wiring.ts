@@ -3,6 +3,7 @@ import type { BuildBlueprint, PinAssignment, RuleCheck } from "../project-types"
 import { findCard, type CardPin, type PartCard } from "../parts/catalog";
 import { evaluateRules } from "../parts/rules";
 import { report } from "./severity";
+import { hasUnits, legacyBoardRef, unitsOf } from "../units";
 import type { CheckerReport, DesignFinding } from "./types";
 import { CHECKER_VERSION } from "./version";
 
@@ -12,7 +13,10 @@ import { CHECKER_VERSION } from "./version";
 
 const FAMILY: Record<string, NonNullable<Part["board"]>["family"]> = {
   "esp32-devkit-v1": "esp32", "xiao-esp32s3-sense": "esp32-s3", "m5stack-atoms3-lite": "esp32-s3",
-  "arduino-uno-r3": "avr", "arduino-nano": "avr", "raspberry-pi-pico": "rp2040"
+  "arduino-uno-r3": "avr", "arduino-nano": "avr", "raspberry-pi-pico": "rp2040",
+  "xiao-esp32c3": "esp32-c3", "esp32-c3-supermini": "esp32-c3",
+  // 리눅스 보드와 nRF52840은 검사기에 칩 자료가 없다. "other"로 넘겨 칩별 규칙(부팅 핀 등)을 건너뜀으로 둔다
+  "raspberry-pi-zero-2-w": "other", "raspberry-pi-5": "other", "xiao-nrf52840-sense": "other"
 };
 
 // 카드가 "signal"·"passive"로만 적은 핀의 방향. 근거는 각 카드의 warnings 글(예: HX711 "DT·SCK 신호 전압은 VCC를 따라가요").
@@ -29,7 +33,11 @@ function pinFromCard(card: PartCard, p: CardPin, isBoard: boolean): Pin {
   const known = KNOWN[card.id]?.[p.name];
   const roles: PinRole[] = [];
   let voltage: number | undefined;
+  // 자기 전압 범위가 따로 적힌 전원 핀(모터 드라이버의 로직 전원, 엔코더 전원)은 부품 전체 범위와 견주면 틀린 결과가 나온다.
+  // 검사기에는 "unknown"으로 넘겨 건너뜀으로 두고, 이 핀의 전압은 lib/parts/rules.ts가 핀별 범위로 검사한다.
+  const ownRange = !isBoard && (p.minV != null || p.maxV != null);
   if (known) roles.push(...known);
+  else if (ownRange) roles.push("unknown");
   else for (const r of p.roles) {
     if (r === "power_in") roles.push("power-in");
     else if (r === "power_5v") { if (isBoard) { roles.push("power-out"); voltage = 5; } else roles.push("power-in"); }
@@ -45,6 +53,7 @@ function pinFromCard(card: PartCard, p: CardPin, isBoard: boolean): Pin {
   }
   if (!known && !isBoard && !roles.length && p.roles.some((r) => r === "signal" || r === "spi" || r === "uart")) roles.push("unknown");
   const pin: Pin = { name: p.name, roles };
+  if (p.aliases?.length) pin.aliases = p.aliases;
   if (voltage != null) pin.voltage = voltage;
   if (p.internal) pin.internal = true;
   if (isBoard && card.board) {
@@ -60,7 +69,9 @@ function kindOf(card: PartCard): Part["kind"] {
   if (card.type === "board") return "board";
   if (card.needsSeriesResistor) return "led";
   if (card.id === "resistor") return "resistor";
-  if (card.id === "drv8833-driver") return "motor-driver";
+  if (card.id === "drv8833-driver" || card.id === "tb6612fng-driver" || card.id === "drv2605l-haptic") return "motor-driver";
+  if (card.id.startsWith("diode-")) return "diode";
+  if (card.id === "mcp73831-charger") return "charger";
   if (card.isMotor) return "motor";
   if (card.id === "hx711-module") return "load-cell-amp";
   if (card.id === "loadcell-bar-5kg") return "load-cell";
@@ -113,7 +124,7 @@ function cardToPartOnly(card: PartCard, ref: string, valueOrModel = ""): Part {
   if (isBoard) {
     if (card.board?.ioTolerates5V != null) part.fiveVoltTolerant = card.board.ioTolerates5V;
     const family = FAMILY[card.id];
-    part.board = { ...(family ? { family } : {}), ...(family?.startsWith("esp32") ? { anyPinMux: true } : family === "avr" ? { anyPinMux: false } : {}) };
+    part.board = { ...(family ? { family } : {}), ...(family?.startsWith("esp32") ? { anyPinMux: true } : family === "avr" ? { anyPinMux: false } : {}), ...(card.board?.ioTotalMaxMa != null ? { totalGpioCurrentMa: card.board.ioTotalMaxMa } : {}) };
   }
   if (card.typicalCurrentMa != null || card.maxCurrentMa != null) part.current = { ...(card.typicalCurrentMa != null ? { typicalMa: card.typicalCurrentMa } : {}), ...(card.maxCurrentMa != null ? { maxMa: card.maxCurrentMa } : {}) };
   if (card.i2cAddresses.length) part.i2c = { addresses: card.i2cAddresses };
@@ -143,20 +154,23 @@ export function wiringInput(blueprint: BuildBlueprint, supplyFacts: SupplyFacts 
     // 검사기가 이 핀에 기대는 규칙을 skipped로 보내고, part-data-unknown(참고)으로 이름을 알려 준다.
     parts.push({ ref: c.ref, label, kind: card ? kindOf(card) : "other", model: card?.model ?? c.valueOrModel, pins: used(c.ref).map((name) => ({ name, roles: ["unknown"] })) });
   }
-  // 보드가 둘 이상이면(모터 보드 + 리눅스 컴퓨터) blueprint.board에 적힌, 코드가 올라갈 보드를 고른다. 못 찾으면 예전처럼 첫 보드
-  const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9가-힣]/g, "");
-  const boards = parts.filter((p) => p.kind === "board");
-  const named = norm(blueprint.board);
-  const board = boards.find((p) => { const m = norm(p.model ?? ""); return m.length > 2 && named.length > 2 && (named.includes(m) || m.includes(named)); })
-    ?? boards.find((p) => { const c = blueprint.components.find((x) => x.ref === p.ref); const v = norm(c?.valueOrModel ?? ""); return v.length > 2 && named.length > 2 && (named.includes(v) || v.includes(named)); })
-    ?? boards[0];
+  // 코드가 쓰는 핀은 장치마다 그 장치의 보드에서 찾는다. 장치를 따로 적지 않은 예전 회로는 blueprint.board에 적힌 보드 하나다(못 찾으면 첫 보드)
   const firmware: FirmwarePin[] = [];
-  for (const a of blueprint.firmware.pinAssignments) {
-    if (!board) { notBuilt.push("보드가 없어서 펌웨어가 쓰는 핀과 배선을 맞춰 보지 못했어요."); break; }
-    // 펌웨어 생성기(build-pipeline.ts)는 analog_input을 A<n>으로 쓴다 (Arduino analogRead(n) = An)
-    const names = [...(a.role === "analog_input" ? [`A${a.pin}`] : []), `G${a.pin}`, `GPIO${a.pin}`, `D${a.pin}`, `GP${a.pin}`, `${a.pin}`, `IO${a.pin}`];
-    const pinName = names.map((n) => board.pins.find((p) => p.name === n)?.name).find(Boolean) ?? `G${a.pin}`;
-    firmware.push({ pin: `${board.ref}.${pinName}`, use: FW[a.role], label: a.symbol });
+  const boards = parts.filter((p) => p.kind === "board");
+  const multi = hasUnits(blueprint);
+  const legacyRef = multi ? null : legacyBoardRef(blueprint);
+  for (const unit of unitsOf(blueprint)) {
+    if (!unit.firmware.pinAssignments.length) continue;
+    const board = multi ? parts.find((p) => p.ref === unit.boardRef) : boards.find((p) => p.ref === legacyRef) ?? boards[0];
+    if (!board) { notBuilt.push(multi ? `${unit.name}의 보드를 회로에서 찾지 못해 코드가 쓰는 핀과 배선을 맞춰 보지 못했어요.` : "보드가 없어서 펌웨어가 쓰는 핀과 배선을 맞춰 보지 못했어요."); continue; }
+    // 부품 카드가 없는 보드(핀 정보 없음)는 핀 이름을 맞춰 볼 수 없다. 통과로 치지 않고 못 본 것으로 남긴다
+    if (board.kind !== "board") { notBuilt.push(`${unit.name}(${unit.board})는 부품 카드가 없어 코드가 쓰는 핀이 그 보드에 있는지 확인하지 못했어요.`); continue; }
+    for (const a of unit.firmware.pinAssignments) {
+      // 펌웨어 생성기(build-pipeline.ts)는 analog_input을 A<n>으로 쓴다 (Arduino analogRead(n) = An)
+      const names = [...(a.role === "analog_input" ? [`A${a.pin}`] : []), `G${a.pin}`, `GPIO${a.pin}`, `D${a.pin}`, `GP${a.pin}`, `${a.pin}`, `IO${a.pin}`];
+      const pinName = names.map((n) => board.pins.find((p) => p.name === n)?.name).find(Boolean) ?? `G${a.pin}`;
+      firmware.push({ pin: `${board.ref}.${pinName}`, use: FW[a.role], label: multi ? `${unit.name} ${a.symbol}` : a.symbol });
+    }
   }
   const nets: Net[] = blueprint.nets.map((n) => ({ name: n.name, kind: n.kind, members: n.members }));
   // 전원의 종류·최대 전류는 회로에 없고 전원 계산(power.source)에 있다. 있으면 넣는다.
@@ -167,7 +181,17 @@ export function wiringInput(blueprint: BuildBlueprint, supplyFacts: SupplyFacts 
 
 export function wiringReport(blueprint: BuildBlueprint, supplyFacts: SupplyFacts = {}, labels: Labels = {}): CheckerReport {
   const { input, notBuilt } = wiringInput(blueprint, supplyFacts, labels);
-  return report("wiring", CHECKER_VERSION.wiring, RULES, [{ result: checkWiring(input, { locale: "ko" }) }], notBuilt);
+  const result = checkWiring(input, { locale: "ko" });
+  // 엔코더가 달린 모터는 한 부품 안에 모터 선과 엔코더 신호선이 함께 있다. 검사기는 모터 부품의 어느 핀이든 보드 핀에 닿으면
+  // "모터를 핀에 바로 이었다"고 보는데, 엔코더 출력(카드에 gpio로 적힌 핀)은 보드 핀에 잇는 것이 맞다. 그 경우만 뺀다.
+  // 모터 선(M+·M−)을 보드 핀에 이은 것은 그대로 잡힌다.
+  const encoderLine = (f: { ruleId: string; evidence: string }) => {
+    if (f.ruleId !== "inductive-load-on-gpio") return false;
+    const m = f.evidence.match(/^([A-Za-z][A-Za-z0-9_]*)\.(\S+) \(/);
+    const card = m ? findCard(blueprint.components.find((c) => c.ref === m[1])?.catalogId) : null;
+    return !!card?.pins.find((p) => p.name === m![2])?.roles.includes("gpio");
+  };
+  return report("wiring", CHECKER_VERSION.wiring, RULES, [{ result: { ...result, findings: result.findings.filter((f) => !encoderLine(f)) } }], notBuilt);
 }
 
 // ───────────── 기존 규칙(lib/parts/rules.ts)과 합치기 ─────────────

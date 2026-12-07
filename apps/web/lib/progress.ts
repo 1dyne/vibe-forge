@@ -1,5 +1,6 @@
 import type { LocalProject } from "./project-types";
 import { intakeMissing, workflowFor } from "./workflow";
+import { gateState } from "./analysis";
 
 
 export type Status = "done" | "current" | "blocked" | "todo";
@@ -14,10 +15,13 @@ export function projectStages(project: LocalProject): Stage[] {
   const blocked = (project.build?.checks ?? []).filter((c) => c.severity === "blocked");
   const doneSteps = new Set(reports.filter((r) => !r.cardId).map((r) => r.step));
   const totalSteps = project.assembly?.steps.length ?? 0;
+  const gate = gateState(project);
   const unknownChecks = plan?.preBuyChecks?.filter((c) => c.status === "unknown").length ?? 0;
   const raw: Array<Omit<Stage, "status"> & { done: boolean; blocked?: boolean }> = [
     // 첫 대화: 어떤 급의 물건인지·무엇으로 이루어지는지(급 안내·기능 블록). 그 뒤 설계가 이미 나온 예전 프로젝트는 지나간 것으로 본다
     { key: "first_talk", label: "첫 대화 · 어떤 물건인지", done: !!project.scope || !!project.productForm || !!plan, note: project.scope ? `${project.scope.label}${project.scope.blocks.some((b) => b.chosen == null) ? " · 고를 블록이 남았어요" : ""}` : plan || project.productForm ? "설계도가 먼저 나왔어요" : "만들고 싶은 것을 말하면 어떤 급의 물건인지부터 짚어 드려요" },
+    // 빌드 시작: 사람이 아이디어 정리(영역별 비율·항목·대장 총평)를 보고 누른다. 문이 생기기 전 프로젝트는 지나간 것으로 본다
+    { key: "build_start", label: "빌드 시작", done: gate === "started" || gate === "legacy", note: gate === "started" ? "아이디어 정리를 보고 시작했어요" : gate === "legacy" ? "이미 시작한 프로젝트예요" : gate === "need_person" ? "첫 대화의 아이디어 정리를 보고 '빌드 시작'을 눌러 주세요" : "아이디어 분석이 나오면 보고 시작해요" },
     { key: "checklist", label: "체크리스트", done: intakeMissing(w.profile).length === 0, note: intakeMissing(w.profile).length ? `필요: ${intakeMissing(w.profile).join(" · ")}` : "제작 경험과 예산을 확인했어요" },
     { key: "form", label: "완성품 형태", done: !!project.productForm, note: project.productForm ? "완성품 미리보기가 있어요" : "형태 질문 후 완성품 3D를 만들어요" },
     { key: "plan", label: "설계도 · 보드 선택", done: !!plan, note: plan ? `${plan.board.model} · ${plan.stages.length}단계` : "STEP 0~5 순서로 보드와 부품을 정해요", sub: [
@@ -41,7 +45,7 @@ export function projectStages(project: LocalProject): Stage[] {
 // 단계마다 실제로 드는 품이 다르다. 여덟 단계를 똑같이 1로 세면 부품도 사지 않은
 // 사람에게 7/8(88%)이라고 말하게 되는데, 그건 거짓말이고 한 번 겪으면 이 숫자를
 // 다시는 믿지 않는다. 뒤로 갈수록 무겁게 주고, 대장간은 조립 단계 진척만큼만 준다.
-const WEIGHT: Record<string, number> = { first_talk: 1, checklist: 1, form: 1, plan: 2, circuit: 2, circuit_ok: 1, mockup_ok: 1, assembly: 2, workshop: 8 };
+const WEIGHT: Record<string, number> = { first_talk: 1, build_start: 1, checklist: 1, form: 1, plan: 2, circuit: 2, circuit_ok: 1, mockup_ok: 1, assembly: 2, workshop: 8 };
 
 export function projectProgress(project: LocalProject) {
   const stages = projectStages(project);

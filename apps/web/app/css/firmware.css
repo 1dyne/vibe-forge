@@ -40,3 +40,16 @@
 .fw-symptoms ol{padding-left:18px}
 .fw-steps .fw-problems li,.fw-steps .fw-status li{display:list-item;border:0;padding:2px 0}.fw-steps .fw-problems ul{list-style:disc}
 .fw-send{display:flex;gap:6px;padding:6px 10px;border-bottom:1px solid #e3e8e5}.fw-send input{flex:1;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font-family:ui-monospace,monospace;font-size:12px}.fw-send button{font-size:12px;padding:4px 10px}
+
+/* 장치가 여럿인 설계: 장치 고르기 */
+.fw-unit-pick{margin:0 0 10px}.fw-unit-pick p{margin:0 0 6px}
+.fw-unit-tabs{display:flex;flex-wrap:wrap;gap:8px}
+.fw-unit-tabs button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;max-width:100%;padding:8px 12px;border-radius:12px;border:1.5px solid #d8dedb;background:#fff;text-align:left;cursor:pointer}
+.fw-unit-tabs button.active{border-color:#2f7d67;background:#f1f8f5}
+.fw-unit-tabs small{color:#5d6b66;overflow-wrap:anywhere}
+.fw-unit-role{margin:0 0 8px;overflow-wrap:anywhere}
+.fw-unit-one{border:1.5px solid #e3e8e5;border-radius:12px;padding:10px 14px;margin:0 0 10px}
+.fw-unit-one ul{margin:8px 0;padding-left:18px}.fw-unit-one li.done{color:#2f7d67}
+.fw-unit-one select{max-width:100%}
+.fw-unit-files{padding-left:20px;margin:6px 0}.fw-unit-files li{margin:4px 0;overflow-wrap:anywhere}
+.fw-unit-files code{overflow-wrap:anywhere;word-break:break-all}

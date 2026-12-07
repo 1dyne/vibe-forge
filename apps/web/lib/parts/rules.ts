@@ -1,5 +1,5 @@
 import type { CircuitComponent, CircuitNet } from "../project-types";
-import { findCard, type CardPin, type PartCard } from "./catalog";
+import { cardUnknowns, findCard, type CardPin, type PartCard } from "./catalog";
 
 // Electrical rules judged by code from part cards, never by the model.
 // blocked findings stop circuit approval and the assembly steps.
@@ -15,12 +15,21 @@ export function resolvePin(card: PartCard | null, pin: string): CardPin | null {
   const upper = pin.toUpperCase();
   const candidates = [upper, upper.replace(/^D(?=\d)/, ""), upper === "3V3" || upper === "3.3V" ? "3.3V" : "", upper === "3.3V" ? "3V3" : "", upper === "VCC" ? "VIN" : ""].filter(Boolean);
   for (const name of candidates) { const hit = card.pins.find((p) => p.name.toUpperCase() === name); if (hit) return hit; }
+  // 카드에 적어 둔 다른 이름 (예: 라즈베리파이 GPIO17 = GP17 = BCM17 = PIN11)
+  const alias = card.pins.find((p) => p.aliases?.some((a) => a.toUpperCase() === upper));
+  if (alias) return alias;
   if (upper === "GND") return card.pins.find((p) => p.roles.includes("ground")) ?? null;
   return null;
 }
 
 function netVoltage(net: CircuitNet, ends: Endpoint[], supply: number): number | null {
   if (net.kind !== "power") return null;
+  // 전압은 전원을 내는 쪽(보드의 전원 핀)이 정한다. 부품의 "3V3" 입력 핀 이름만 보고 3.3V라고 믿으면 5V에 잘못 이은 것을 놓친다.
+  const boards = ends.filter((e) => e.card?.type === "board");
+  if (boards.some((e) => e.cardPin?.roles.includes("power_3v3"))) return 3.3;
+  if (boards.some((e) => e.cardPin?.roles.includes("power_5v"))) return 5;
+  const named0 = /3V3|3\.3V/i.test(net.name) ? 3.3 : Number(net.name.match(/(\d+(?:\.\d+)?)\s*V/i)?.[1] ?? NaN);
+  if (Number.isFinite(named0)) return named0;
   if (ends.some((e) => e.cardPin?.roles.includes("power_3v3"))) return 3.3;
   if (ends.some((e) => e.cardPin?.roles.includes("power_5v"))) return 5;
   const named = /3V3|3\.3V/i.test(net.name) ? 3.3 : Number(net.name.match(/(\d+(?:\.\d+)?)\s*V/i)?.[1] ?? NaN);
@@ -48,7 +57,7 @@ export function evaluateRules(components: CircuitComponent[], nets: CircuitNet[]
     if (!component.catalogId) add("CARD_MISSING", "warning", [component.ref], `${component.ref}(${component.valueOrModel})는 부품 카드에 없어요. 사양을 확인하지 않은 부품이라 전압·전류 검사를 못 해요.`, "catalogId 없음");
     else if (!card) add("CARD_MISSING", "warning", [component.ref], `${component.ref}의 부품 카드 ${component.catalogId}를 찾을 수 없어요.`, `catalogId=${component.catalogId}`);
     else {
-      const unknown = [card.type !== "passive" && card.type !== "input" && card.voltageMin == null && card.voltageMax == null && "동작 전압", card.type === "board" && card.logicVoltage == null && "로직 전압", !card.pins.length && "핀 배치", !card.dimensionsMm && "치수"].filter(Boolean);
+      const unknown = cardUnknowns(card);
       if (unknown.length) add("CARD_UNKNOWN_SPEC", "info", [component.ref], `${component.ref}(${card.model})의 ${unknown.join("·")}은 카드에서 확인 필요예요. 구매 전 공식 문서로 확인하세요.`, card.sourceUrls[0] ?? "출처 없음");
     }
   }
@@ -58,7 +67,9 @@ export function evaluateRules(components: CircuitComponent[], nets: CircuitNet[]
   // Pins must exist on the card.
   for (const { net, ends } of resolved) for (const end of ends) {
     if (!end.component) continue;
-    if (end.card?.pins.length && !end.cardPin) add("PIN_UNKNOWN", "blocked", [end.ref], `${end.ref}.${end.pin}은 ${end.card.model}에 없는 핀이에요.`, `${net.name} · 카드 핀: ${end.card.pins.map((p) => p.name).slice(0, 12).join(", ")}…`);
+    if (end.cardPin?.reserved) add("PIN_RESERVED", "warning", [end.ref], `${end.ref}.${end.cardPin.name}은 다른 용도로 정해진 핀이에요. ${end.cardPin.reserved}`, `${net.name} · ${end.card?.sourceUrls[0] ?? ""}`);
+    if (end.card?.pins.length && !end.cardPin && end.card.board?.platform === "linux" && /^\d+$/.test(end.pin)) add("PIN_UNKNOWN", "blocked", [end.ref], `${end.ref}.${end.pin}은 숫자만 적혀 있어 GPIO 번호인지 보드의 물리 핀 번호인지 알 수 없어요. GPIO${end.pin} 또는 PIN${end.pin}처럼 적어 주세요. 둘은 서로 다른 핀이에요.`, `${net.name} · ${end.card.model}`);
+    else if (end.card?.pins.length && !end.cardPin) add("PIN_UNKNOWN", "blocked", [end.ref], `${end.ref}.${end.pin}은 ${end.card.model}에 없는 핀이에요.`, `${net.name} · 카드 핀: ${end.card.pins.map((p) => p.name).slice(0, 12).join(", ")}…`);
   }
 
   // GND: every part with a ground pin needs it on a ground net.
@@ -78,8 +89,19 @@ export function evaluateRules(components: CircuitComponent[], nets: CircuitNet[]
     for (const end of ends) {
       const card = end.card;
       if (!card || card.type === "board" || !end.cardPin?.roles.some((r) => r === "power_in" || r === "power_3v3")) continue;
-      if (card.voltageMax != null && volts > card.voltageMax) add("SUPPLY_OVER", "blocked", [end.ref], `${end.ref}(${card.model})에 ${volts}V가 들어가요. 허용 최대 ${card.voltageMax}V를 넘어요.`, `${net.name} ${volts}V · ${card.sourceUrls[0] ?? ""}`);
-      else if (card.voltageMin != null && volts < card.voltageMin) add("SUPPLY_UNDER", "warning", [end.ref], `${end.ref}(${card.model})에 ${volts}V가 들어가요. 최소 ${card.voltageMin}V보다 낮아 제대로 동작하지 않을 수 있어요.`, `${net.name} ${volts}V`);
+      // 전원 핀이 여럿인 부품(모터 드라이버의 모터 전원·로직 전원)은 핀마다 적힌 범위를 먼저 본다
+      const own = end.cardPin.minV != null || end.cardPin.maxV != null;
+      const max = own ? end.cardPin.maxV ?? null : card.voltageMax, min = own ? end.cardPin.minV ?? null : card.voltageMin;
+      const where = own ? `${end.ref}.${end.cardPin.name}` : end.ref;
+      if (max != null && volts > max) add("SUPPLY_OVER", "blocked", [end.ref], `${where}(${card.model})에 ${volts}V가 들어가요. 허용 최대 ${max}V를 넘어요.`, `${net.name} ${volts}V · ${card.sourceUrls[0] ?? ""}`);
+      else if (min != null && volts < min) add("SUPPLY_UNDER", "warning", [end.ref], `${where}(${card.model})에 ${volts}V가 들어가요. 최소 ${min}V보다 낮아 제대로 동작하지 않을 수 있어요.`, `${net.name} ${volts}V`);
+    }
+    // 보드의 신호 핀이 그 보드 로직 전압보다 높은 전원 줄에 닿으면 칩이 망가진다 (예: 라즈베리파이 GPIO에 5V)
+    for (const end of ends) {
+      const card = end.card;
+      if (card?.type !== "board" || !end.cardPin || card.logicVoltage == null || card.board?.ioTolerates5V !== false) continue;
+      if (end.cardPin.roles.some((r) => r === "ground" || r === "power_5v" || r === "power_3v3" || r === "power_in")) continue;
+      if (volts > card.logicVoltage) add("GPIO_OVERVOLTAGE", "blocked", [end.ref], `${end.ref}.${end.cardPin.name}은 ${card.logicVoltage}V 신호 핀인데 ${volts}V 전원 줄(${net.name})에 이어졌어요. ${card.model}의 핀은 ${card.logicVoltage}V보다 높은 전압을 견디지 못해요. 레벨 시프터나 분압 저항을 거쳐야 해요.`, `${net.name} ${volts}V · ${card.sourceUrls[0] ?? ""}`);
     }
   }
 
@@ -106,8 +128,12 @@ export function evaluateRules(components: CircuitComponent[], nets: CircuitNet[]
         const needs = [...others.flatMap((e) => e.cardPin?.roles ?? []), ...(others.some((e) => e.card?.interface.some((i) => /아날로그/.test(i))) ? ["analog" as const] : [])];
         const has = be.cardPin?.roles ?? [];
         if (!be.cardPin) continue;
-        if (needs.includes("analog") && !has.includes("analog")) add("PIN_ROLE", "blocked", [board.ref], `${board.ref}.${key}에는 아날로그 입력 기능이 없어요. 아날로그 핀으로 옮기세요.`, net.name);
-        if (needs.includes("pwm") && !has.includes("pwm")) add("PIN_ROLE", "warning", [board.ref], `${board.ref}.${key}은 PWM 표시가 없는 핀이에요. PWM이 필요한 부품이면 PWM 핀으로 옮기세요.`, net.name);
+        const noAnalogAtAll = !boardCard?.pins.some((p) => p.roles.includes("analog"));
+        if (needs.includes("analog") && !has.includes("analog")) add("PIN_ROLE", "blocked", [board.ref], noAnalogAtAll ? `${board.ref}.${key}에는 아날로그 입력 기능이 없어요. ${boardCard?.model ?? "이 보드"}에는 아날로그 입력 핀이 하나도 없어서, 아날로그 값을 읽으려면 ADC 모듈을 거쳐야 해요.` : `${board.ref}.${key}에는 아날로그 입력 기능이 없어요. 아날로그 핀으로 옮기세요.`, net.name);
+        if (needs.includes("pwm") && !has.includes("pwm")) {
+          if (boardCard?.board?.platform === "linux") add("PIN_ROLE", "info", [board.ref], `${board.ref}.${key}은 공식 핀 표에 PWM으로 적힌 핀이 아니에요. 코드(gpiozero)가 소프트웨어로 PWM을 만들 수는 있어요. 떨림이 적어야 하면 PWM 표시가 있는 핀으로 옮기세요.`, net.name);
+          else add("PIN_ROLE", "warning", [board.ref], `${board.ref}.${key}은 PWM 표시가 없는 핀이에요. PWM이 필요한 부품이면 PWM 핀으로 옮기세요.`, net.name);
+        }
         for (const bus of ["i2c_sda", "i2c_scl"] as const) if (needs.includes(bus) && !has.includes(bus)) add("PIN_ROLE", boardCard?.id.startsWith("esp32") || boardCard?.id.startsWith("xiao") ? "info" : "warning", [board.ref], `${board.ref}.${key}은 기본 ${bus === "i2c_sda" ? "SDA" : "SCL"} 핀이 아니에요.${boardCard?.id.startsWith("esp32") || boardCard?.id.startsWith("xiao") ? " ESP32는 코드에서 핀을 지정하면 돼요." : " 기본 I2C 핀으로 옮기세요."}`, net.name);
         if (has.some((r) => r === "ground" || r === "power_5v" || r === "power_3v3" || r === "power_in")) add("PIN_ROLE", "blocked", [board.ref], `${board.ref}.${key}은 전원 핀인데 신호선에 연결됐어요.`, net.name);
       }
@@ -118,7 +144,8 @@ export function evaluateRules(components: CircuitComponent[], nets: CircuitNet[]
   // Motors straight off the board's power pin.
   for (const { net, ends } of resolved.filter((r) => r.net.kind === "power")) {
     const fromBoard = ends.some((e) => e.ref === board?.ref && e.cardPin?.roles.some((r) => r === "power_5v" || r === "power_3v3"));
-    for (const end of ends) if (fromBoard && end.card?.isMotor) add("MOTOR_ON_BOARD_POWER", "warning", [end.ref], `${end.ref}(${end.card.model})가 보드의 전원 핀에서 직접 전원을 받아요. 움직일 때 전압이 떨어져 보드가 리셋될 수 있어요. 별도 5V 전원을 쓰고 GND만 공통으로 연결하세요.`, net.name);
+    // 핀에 자기 전압 범위가 적힌 것(엔코더 전원 같은 보조 전원)은 모터 전원이 아니다
+    for (const end of ends) if (fromBoard && end.card?.isMotor && end.cardPin?.minV == null && end.cardPin?.maxV == null) add("MOTOR_ON_BOARD_POWER", "warning", [end.ref], `${end.ref}(${end.card.model})가 보드의 전원 핀에서 직접 전원을 받아요. 움직일 때 전압이 떨어져 보드가 리셋될 수 있어요. 별도 5V 전원을 쓰고 GND만 공통으로 연결하세요.`, net.name);
   }
 
   // Current on a board rail.

@@ -7,6 +7,12 @@ import { emptyProfile, personPart, workflowFor } from "./workflow";
 import { forgetLegacyTokens, takeLegacyTokens } from "./users";
 import { currentVault, open, seal, vaultFor, withVault, type Vault } from "./vault";
 import { importOnce, readRows, snapshotOf, usingPostgres, writeRows, type Row } from "./row-store";
+import { deleteSpace, deleteSpacesOfOwner } from "./code-space/store";
+import { removeOwnerUploads, removeProjectUploads } from "./uploads/store";
+// 기기 알림: 기록을 쓴 앞뒤를 견주어 알림을 만든다(lib/device/notify.ts). 저장을 막지 않는다.
+import { fingerprint, projectChanged } from "./device/notify";
+import { deleteOwnerDevices, deleteProjectDevices } from "./device/store";
+import { rekeyOwnerDevices } from "./device/registry";
 
 const labels: Array<[DesignSlot["key"], string]> = [
   ["power", "전원"],
@@ -253,6 +259,8 @@ export function createProject(idea: string, plan: AgentPlan, mode: LocalProject[
       idea,
       oneLiner: plan.oneLiner,
       stage: "idea",
+      // 새 프로젝트는 빌드 시작 문 앞에서 시작한다. 사람이 아이디어 정리를 보고 눌러야 열린다 (analysis.ts)
+      buildStart: { startedAt: null },
       designRevision: 1,
       slots: labels.map(([key, label]) => ({ key, label, status: "empty", valueText: null, assumption: null, acknowledged: false, ...updates.get(key) })),
       tasks: plan.tasks.map((task) => ({ ...task, id: randomUUID(), status: "ready" })),
@@ -284,6 +292,7 @@ export function applyBuildResult(id: string, build: BuildResult): Promise<LocalP
     const database = await readDatabase();
     const project = database.projects.find((item) => item.id === id);
     if (!project) return null;
+    const was = fingerprint(project);
     const now = new Date().toISOString();
     project.build = build;
     const workflow = workflowFor(project);
@@ -308,6 +317,7 @@ export function applyBuildResult(id: string, build: BuildResult): Promise<LocalP
     }
     project.messages.push({ id: randomUUID(), role: "assistant", text: `회로·3D 목업·펌웨어 초안을 만들고 Evaluator 검토를 마쳤습니다. ${build.evaluator.summary}`, createdAt: now });
     await writeDatabase(database);
+    projectChanged(was, project);
     return structuredClone(project);
   });
 }
@@ -319,6 +329,7 @@ export function applyAgentPlan(id: string, userText: string | null, plan: AgentP
     const database = await readDatabase();
     const project = database.projects.find((item) => item.id === id);
     if (!project) return null;
+    const was = fingerprint(project);
     const now = new Date().toISOString();
     const updates = new Map(plan.slotUpdates.map((slot) => [slot.key, slot]));
     project.slots = project.slots.map((slot) => ({ ...slot, ...updates.get(slot.key) }));
@@ -333,6 +344,7 @@ export function applyAgentPlan(id: string, userText: string | null, plan: AgentP
     project.lastAgentMode = mode;
     project.updatedAt = now;
     await writeDatabase(database);
+    projectChanged(was, project);
     return structuredClone(project);
   });
 }
@@ -343,10 +355,12 @@ export function mutateProject(id: string, operation: (project: LocalProject) => 
     const project = database.projects.find((item) => item.id === id);
     if (!project) throw new Error("프로젝트를 찾을 수 없습니다.");
     if (expectedRevision !== undefined && project.designRevision !== expectedRevision) throw new Error("다른 변경이 먼저 저장됐습니다. 새로고침 후 다시 시도해주세요.");
+    const was = fingerprint(project);
     operation(project);
     project.designRevision++;
     project.updatedAt = new Date().toISOString();
     await writeDatabase(database);
+    projectChanged(was, project);
     return structuredClone(project);
   });
 }
@@ -389,11 +403,18 @@ export function deleteOwnerData(ownerId: string): Promise<number> {
     const kept = database.projects.filter((project) => project.ownerId !== ownerId);
     const keptHidden = database.hidden.projects.filter((project) => project.ownerId !== ownerId);
     const removed = database.projects.length - kept.length + database.hidden.projects.length - keptHidden.length;
+    const removedIds = [...database.projects, ...database.hidden.projects].filter((project) => project.ownerId === ownerId).map((project) => project.id);
     database.projects = kept;
     database.hidden.projects = keptHidden;
     if (database.profiles) delete database.profiles[ownerId];
     delete database.hidden.profiles[ownerId];
     await writeDatabase(database);
+    // 코드 작업 공간의 파일 묶음도 함께 지운다(lib/code-space/store)
+    await deleteSpacesOfOwner(ownerId);
+    // 올린 외형 파일도 함께 지운다 (lib/uploads/store.ts)
+    await removeOwnerUploads(ownerId, removedIds);
+    // 기기·쌓인 알림·기기가 보낸 값도 함께 지운다
+    await deleteOwnerDevices(ownerId);
     return removed;
   });
 }
@@ -405,8 +426,10 @@ export function annotateProject(id: string, operation: (project: LocalProject) =
     const database = await readDatabase();
     const project = database.projects.find((item) => item.id === id);
     if (!project) return null;
+    const was = fingerprint(project);
     operation(project);
     await writeDatabase(database);
+    projectChanged(was, project);
     return structuredClone(project);
   });
 }
@@ -427,6 +450,8 @@ export function rekeyOwnerData(from: Vault, to: Vault, commit: () => Promise<voi
       await writeStored(previous);
       throw error;
     }
+    // 기기의 씨앗 사본도 새 열쇠로 다시 잠근다(기기 쪽 열쇠는 그대로다)
+    await rekeyOwnerDevices(from, to).catch(() => {});
     return owned;
   });
 }
@@ -453,6 +478,11 @@ export function deleteProject(id: string, ownerId: string | null): Promise<boole
     if (!project || (ownerId === null ? Boolean(project.ownerId) : project.ownerId !== ownerId)) return false;
     database.projects = database.projects.filter((item) => item.id !== id);
     await writeDatabase(database);
+    await deleteSpace(id);
+    // 올린 외형 파일도 함께 지운다 (lib/uploads/store.ts)
+    await removeProjectUploads(id);
+    // 이 프로젝트에 묶인 기기와 그 기기가 보낸 값도 함께 지운다
+    await deleteProjectDevices(id, ownerId ?? "(operator)");
     return true;
   });
 }

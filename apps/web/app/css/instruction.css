@@ -63,3 +63,5 @@
 .ins-modal-card{max-width:460px;width:100%;background:#fff;border:2px solid var(--ink);border-radius:18px;box-shadow:6px 6px 0 var(--ink);padding:18px}
 .ins-modal-card h2{font-size:22px;margin:0 0 6px}.ins-modal-card ol{margin:6px 0 10px;padding-left:20px}
 .ins-modal-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.ins-modal-actions .ins-btn{font-size:17px;min-height:50px}
+
+.ins-analysis{display:grid;gap:12px;max-width:560px;margin:0 auto;padding:4vh 16px 48px;text-align:left}.ins-analysis h1{margin:0}

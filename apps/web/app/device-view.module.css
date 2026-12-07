@@ -1,0 +1,84 @@
+/* 기기 데이터(기기·들어오는 값·필기). 작업대의 다른 화면과 같은 색을 쓴다 */
+.wrap { display: grid; gap: 14px; min-width: 0; }
+.block { border: 1px solid #e0e7db; border-radius: 9px; padding: 14px; background: #fff; min-width: 0; }
+.block h4 { margin: 0 0 8px; font-size: 14px; color: #334e37; }
+.lead { margin: 0 0 10px; font-size: 12.5px; line-height: 1.75; color: #5f6f59; overflow-wrap: anywhere; }
+.lead code, .lines code, .bad code { font: 11px/1.6 ui-monospace, monospace; background: #f1f5ee; padding: 1px 4px; border-radius: 4px; overflow-wrap: anywhere; }
+.lost { margin: 0 0 10px; padding: 9px 11px; border-radius: 7px; background: #fdf3ec; border: 1px solid #edc9b4; font-size: 12.5px; line-height: 1.7; color: #7a3f22; }
+.error { margin: 0 0 10px; padding: 8px 10px; border-radius: 7px; background: #fae7e4; border: 1px solid #e7bcb6; color: #9c4440; font-size: 12px; }
+.warn { margin: 0 0 10px; padding: 9px 11px; border-radius: 7px; background: #fbf2da; border-left: 3px solid #d2af58; font-size: 12.5px; line-height: 1.7; color: #80622a; }
+.empty { margin: 6px 0; font-size: 12px; color: #8a9689; }
+.hint { display: block; font-size: 11px; color: #8a9689; line-height: 1.6; }
+.sub { display: block; margin: 14px 0 6px; font-size: 12.5px; color: #334e37; }
+
+.issued { margin: 0 0 12px; padding: 12px; border-radius: 9px; background: #eef7f3; border: 1.5px solid #8fc7b9; }
+.issued strong { display: block; font-size: 13px; color: #24594c; }
+.issued p { margin: 6px 0 8px; font-size: 12px; line-height: 1.7; color: #456a60; }
+.keyRow { display: flex; gap: 8px; align-items: stretch; margin-bottom: 8px; min-width: 0; }
+.keyRow code { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 7px; background: #fff; border: 1px solid #cfe1da; font: 12px/1.6 ui-monospace, monospace; overflow-wrap: anywhere; word-break: break-all; user-select: all; }
+.keyRow button { flex-shrink: 0; font-size: 12px; }
+.small { font-size: 11px; padding: 5px 9px; }
+
+.devices { list-style: none; margin: 0 0 4px; padding: 0; display: grid; gap: 8px; }
+.devices > li { border: 1px solid #e3e9de; border-radius: 8px; padding: 10px 11px; background: #fafcf8; min-width: 0; }
+.deviceHead { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.deviceName { display: grid; gap: 3px; min-width: 0; flex: 1 1 180px; }
+.deviceName strong { font-size: 13px; overflow-wrap: anywhere; }
+.deviceName small { font-size: 11px; color: #7c8a78; line-height: 1.5; }
+.danger { background: #fff; border-color: #dba29c; color: #a23f3a; font-weight: 650; font-size: 12px; min-height: 36px; }
+.danger:hover { background: #fae7e4; }
+.confirm { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.confirm em { font-style: normal; font-size: 11px; color: #a23f3a; }
+.confirm button { font-size: 12px; min-height: 36px; }
+.kinds { margin: 8px 0 0; padding: 8px 10px; }
+.kindList { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; }
+.kindList label { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #4c5d49; }
+.kindList i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.revoked { margin: 6px 0 0; padding-left: 16px; font-size: 11.5px; color: #8a9689; line-height: 1.7; }
+
+.create { display: grid; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed #dfe6da; }
+.field { display: grid; gap: 4px; font-size: 12px; color: #4c5d49; min-width: 0; }
+.field input, .field select { width: 100%; max-width: 340px; padding: 8px 10px; border: 1px solid #d5dfd0; border-radius: 7px; background: #fff; }
+.scope { display: grid; gap: 5px; font-size: 12.5px; }
+.scope label { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.scope small { color: #7c8a78; font-size: 11px; }
+.safety { padding: 10px 12px; border-radius: 8px; background: #fdf8ec; border: 1px solid #ecdcb4; }
+.safety strong { font-size: 12.5px; color: #80622a; }
+.safety ul { margin: 6px 0 8px; padding-left: 17px; font-size: 12px; line-height: 1.7; color: #6c6456; }
+.agree { display: flex; gap: 6px; align-items: center; font-size: 12.5px; font-weight: 600; color: #5f4a1e; }
+.create > button { justify-self: start; }
+
+.sources { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.sources button { font-size: 12px; padding: 7px 11px; background: #fff; }
+.sources .on { background: #dceee4; border-color: #9fcab9; color: #24594c; font-weight: 650; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.row button { font-size: 12px; }
+.status { display: flex; gap: 7px; align-items: baseline; margin: 6px 0; font-size: 12px; color: #5f6f59; line-height: 1.6; }
+.live, .idle { flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: #c2c9c0; }
+.live { background: #3fa37f; box-shadow: 0 0 0 3px #3fa37f33; }
+.tableWrap { overflow-x: auto; margin: 8px 0; }
+.values { margin: 0; min-width: 320px; }
+.values td, .values th { padding: 8px 7px; }
+.values b { font-size: 14px; font-variant-numeric: tabular-nums; }
+.chart { margin: 8px 0; }
+.chart svg { display: block; width: 100%; height: 140px; background: #f7faf5; border: 1px solid #e0e7db; border-radius: 7px; }
+.chart figcaption { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; font-size: 11px; color: #7c8a78; }
+.lines { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+.bad { margin: 10px 0; padding: 9px 11px; border-radius: 7px; background: #fce6e2; border: 1px solid #f1c9c2; }
+.bad strong { font-size: 12px; color: #9c4440; }
+.bad ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+.bad li { display: grid; gap: 2px; font-size: 11.5px; color: #8a3b37; }
+
+.paper { display: block; width: 100%; height: auto; border: 1px solid #d5dfd0; border-radius: 8px; background: #fff; }
+.pages { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.pages li { display: flex; gap: 9px; align-items: flex-start; border: 1px solid #e3e9de; border-radius: 8px; padding: 8px; min-width: 0; }
+.pages li > div { display: grid; gap: 3px; min-width: 0; }
+.pages b { font-size: 12.5px; }
+.pages small { font-size: 10.5px; color: #8a9689; }
+.thumb { width: 84px; height: 60px; flex-shrink: 0; border: 1px solid #e0e7db; border-radius: 5px; background: #fff; }
+
+@media (max-width: 520px) {
+  .block { padding: 12px 10px; }
+  .keyRow { flex-direction: column; }
+  .danger, .confirm button, .row button, .sources button { min-height: 44px; }
+}

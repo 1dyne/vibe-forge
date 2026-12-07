@@ -41,6 +41,8 @@ export type ChatMessage = {
   auto?: boolean;
   /** 대장이 넘긴 일이 어느 작업 카드의 것인지. 대화를 카드별로 묶어 보여줄 때 쓴다 */
   cardTitle?: string;
+  /** 연결 앱이 내 컴퓨터에서 코드 작업을 한 턴의 요약(명령 원문은 저장하지 않는다. lib/helper-activity.ts) */
+  work?: import("./helper-activity").HelperWork;
 };
 
 export type ConnectionKind = "builtin" | "socket" | "qwiic" | "grove" | "breadboard" | "solder";
@@ -63,6 +65,10 @@ export type BuildBlueprint = {
   assumptions: string[];
   humanChecks: string[];
   shape?: ShapePart[];
+  /** 코드가 올라가는 장치들(보드가 여럿이거나 같은 장치를 여러 대 만들 때). 없으면 board·firmware 하나가 곧 장치 하나다. lib/units.ts */
+  units?: import("./units").DesignUnit[];
+  /** 장치 사이 연결(선·USB·무선, 전원과 공통 접지). lib/units.ts */
+  links?: import("./units").UnitLink[];
 };
 
 export type RuleCheck = { id: string; verdict: "pass" | "fail" | "unknown"; message: string; severity?: "info" | "warning" | "blocked"; affectedRefs?: string[]; evidence?: string;
@@ -80,6 +86,8 @@ export type ProjectArtifact = {
   mimeType: string;
   content: string;
   createdAt: string;
+  /** 어느 장치의 파일인지(장치가 여럿일 때). lib/units.ts */
+  unitId?: string;
 };
 
 export type BuildResult = {
@@ -109,6 +117,8 @@ export type LocalProject = {
   verify?: import("./verify-ladder").VerifyState;
   // 이 펌웨어가 하는 일(에이전트가 남긴 구조 데이터)과 올린 기록. firmware-notes.ts
   firmware?: import("./firmware-notes").FirmwareState;
+  /** 코드 작업 공간의 요약과 파일 묶음 열쇠. 파일 내용은 따로 저장한다. lib/code-space */
+  codeSpace?: import("./code-space/types").CodeSpaceMeta;
   // 파일마다의 표시(초안·최종·대체됨, 만든 달그락). file-tree.ts
   fileMarks?: import("./file-tree").FileMarks;
   // Invited user who owns the project; absent for the operator's own projects.
@@ -131,15 +141,29 @@ export type LocalProject = {
   scope?: import("./scope").ProjectScope;
   /** 따라 해 보고 싶은 참고 링크(출처·라이선스·원작자 포함). scope.ts */
   references?: import("./scope").ProjectReference[];
+  /** 공개된 원작을 그대로 만들 때: 원작에서 읽어 들여온 것(부품·배선·펌웨어 위치·외형 파일·라이선스)과 사람의 판단 기록. lib/reference-build */
+  referenceBuild?: import("./reference-build/types").ReferenceBuild;
+  /** 사람이 올린 외형 파일(STL·3MF·STEP)의 요약. 내용은 따로 저장한다. lib/uploads */
+  uploads?: import("./uploads/types").ShapeUpload[];
+  /** 빌드 시작 문. 새 프로젝트는 startedAt null로 태어나고 사람이 '빌드 시작'을 눌러야 찬다. 이 필드가 없으면 문이 생기기 전 프로젝트라 이미 시작한 것으로 본다. analysis.ts */
+  buildStart?: import("./analysis").BuildStart;
   buildPlan?: BuildPlan;
   productForm?: ProductForm;
   assembly?: AssemblyGuide;
   housing?: HousingPlan;
+  /** 하우징 정하기: 세 갈래 비교(기성품·손으로 만들기·3D 프린트·주형)와 기성품 후보(사용자가 잰 값). housing-fit.ts */
+  housingChoice?: HousingChoice;
   power?: PowerBudget;
   testPlan?: TestPlan;
   safety?: SafetyReview;
   history?: DesignSnapshot[];
   dataContract?: DataContract;
+  /** 장치 쌍마다의 데이터 약속(모터 보드 ↔ 리눅스 컴퓨터). between이 꼭 있다. lib/units.ts */
+  unitContracts?: DataContract[];
+  /** 장치마다의 설정: 같은 장치 여러 대의 개별 값, 리눅스 설정, 기기에서 돌리는 AI. lib/unit-setup.ts */
+  unitSetup?: Record<string, import("./unit-setup").UnitSetup>;
+  /** 필기 쪽: 기기가 보낸 획을 사람이 쪽 단위로 저장한 것. lib/device/data.ts */
+  penPages?: import("./device/data").PenPage[];
   /** SW 명세서(write_dev_spec)가 적은 통신 방식·형식 — 데이터 약속과 대조한다 */
   swInterface?: { transport: "serial" | "ble" | "wifi_http" | "wifi_mqtt" | "none"; format: string; at: string };
   assemblyReports?: AssemblyReport[];
@@ -219,7 +243,18 @@ export type ProductInternal = {
   /** 헤더·소켓으로 서로 꽂히는 부품의 ref. 이 쌍의 겹침은 허용한다 */
   stackedWith?: string[];
 };
+/** 몸의 느낌. 형태 질문에서 가장 먼저 받고, 하우징 방식 제안의 출발점이 된다 */
+export type BodyFeel = "rigid" | "soft" | "fabric" | "ready_made" | "undecided";
+/** 서버가 붙이는 '다시 확인 필요'. 사람이 확인하거나, 고쳐서 다시 저장하면 풀린다. housing-fit.ts */
+export type RecheckReason = { code: "method_changed" | "wall_changed" | "join_changed" | "size_short" | "shape_missing" | "parts_changed" | "circuit_parts_changed"; message: string };
+export type Recheck = { reasons: RecheckReason[]; since: string; /** 무엇이 바뀌어 붙었는지 (도구 이름) */ from: string };
 export type ProductForm = {
+  /** 몸의 느낌 (딱딱함·말랑함·천·밴드·기성품에 넣기·아직 모름). 예전 프로젝트에는 없다 */
+  bodyFeel?: BodyFeel;
+  /** 임시(부품만): 하우징을 아직 안 정해서 외형(shape) 없이 안 부품 배치만 저장한 상태. 회로로는 갈 수 있고, 목업 승인·제작 파일·하우징 조립 단계는 막힌다 */
+  partsOnly?: boolean;
+  /** 하우징 방식이나 회로 부품이 바뀌어 이 형태를 다시 확인해야 하는 이유 */
+  recheck?: Recheck;
   summary: string;
   answers: Array<{ question: string; answer: string }>;
   shape: ShapePart[];
@@ -250,7 +285,9 @@ export type AssemblyStep = { title: string; action: string; place: string[]; wir
   /** 구조화된 동작: 무엇을·어디에·어떤 방법으로·어떤 도구로. 서버가 하우징 계획과 준비물에 대조한다 (assembly-plan.ts) */
   actions?: import("./assembly-plan").AssemblyAction[];
   /** 먼저 끝나 있어야 하는 단계 번호(1부터) */
-  requires?: number[] };
+  requires?: number[];
+  /** 어느 장치를 다루는 단계인지: 장치 id, 또는 장치끼리 잇는 단계면 "link". 장치가 여럿일 때 쓴다 */
+  unit?: string };
 export type AssemblyGuide = {
   stage: string;
   base: { name: string; kind: "breadboard" | "board" | "stack" | "perfboard"; width: number; height: number };
@@ -352,7 +389,8 @@ export type AgentPlan = {
 // print_flex·soft_cast·plastic_form은 말랑하거나 휘는 하우징(몸에 차는 것 등)을 위한 방식이다. 딱딱한 프린트의 규칙을 느슨하게 하지 않고 따로 둔다
 export type FabMethod = "print_fdm" | "print_resin" | "print_flex" | "resin_cast" | "soft_cast" | "pp_sheet" | "plastic_form" | "laser_cut" | "foam_board" | "fabric_sew" | "off_the_shelf" | "none";
 export type JoinMethod = "screw" | "heat_insert" | "snap" | "magnet" | "tape" | "glue" | "slot" | "sew" | "velcro";
-export type HousingOutputKind = "stl" | "scad" | "dxf_unfold" | "svg_cut" | "pattern_pdf" | "mold_plan" | "buy_link";
+// upload = 사람이 올린 외형 파일(lib/uploads). 연결된 부위는 달그락이 만든 STL 대신 그 파일이 제작 파일이다
+export type HousingOutputKind = "stl" | "scad" | "dxf_unfold" | "pdf_unfold" | "svg_cut" | "pattern_pdf" | "mold_plan" | "mold_stl" | "shell_stl" | "buy_link" | "upload";
 export type HousingRegion = {
   id: string;
   name: string;
@@ -364,7 +402,7 @@ export type HousingRegion = {
   join: Array<{ to: string; method: JoinMethod; detail: string }>;
   toleranceMm: number | null;
   access?: { purpose: "battery" | "charging" | "button" | "debug" | "none"; how: string };
-  outputs: Array<{ kind: HousingOutputKind; status: "ready" | "todo" | "unknown"; note: string; url?: string }>;
+  outputs: Array<{ kind: HousingOutputKind; status: "ready" | "todo" | "unknown"; note: string; url?: string; /** kind가 upload일 때 올린 파일의 id */ uploadId?: string }>;
   process: string[];
   costKRW: number | null;
   timeHours: number | null;
@@ -372,7 +410,12 @@ export type HousingRegion = {
   /** 이 부위를 씌울 때의 아주 쉬운 순서 (작업대에서 체크하며 따라 한다) */
   easy?: string[];
   /** 미리 끼워 둔 부위: 작업대의 씌우기 단계에서 뺀다 */
-  prepared?: boolean;
+  prepared?: boolean;  /** 전개도(pp_sheet·plastic_form)를 어떤 모양으로 펼지. style: box 각진 상자 · rounded_box 모서리가 둥근 상자(cornerRadiusMm 필요) · wrap 둥글게 감는 통 · band 바닥·뚜껑 없는 띠. lid: 뚜껑이 붙어 있는지·따로인지·없는지. 없으면 도형에서 고른다 */
+  unfold?: { style?: "box" | "rounded_box" | "wrap" | "band"; lid?: "attached" | "separate" | "none"; cornerRadiusMm?: number | null };
+  /** 주형(resin_cast·soft_cast)의 틀을 만들 때 쓰는 값. draftDeg: 속심이 빠지게 주는 빼기 기울기(도). 달그락에는 기울기 규칙 값이 없어서, 없으면 사람에게 묻는다. marginMm: 틀 벽 여유(없으면 주형 계획과 같은 10mm) */
+  mold?: { draftDeg?: number | null; marginMm?: number | null };
+  /** 프린트 부위를 속이 빈 두 쪽 껍데기로 낼 때 가르는 면. axis: 그 축에 수직인 면으로 가른다. atMm: 그 축의 좌표(없으면 가운데) */
+  split?: { axis: "x" | "y" | "z"; atMm?: number | null };
 };
 export type HousingPlan = {
   summary: string;
@@ -383,8 +426,16 @@ export type HousingPlan = {
   printer?: { name?: string; nozzleMm?: number | null; layerHeightMm?: number | null; bedMm?: [number, number, number] | null; printToleranceMm?: number | null };
   totals: { costKRW: number | null; timeHours: number | null; partial: boolean };
   risks: string[];
+  /** 형태 확정 뒤에 부품이 바뀌어 이 계획을 다시 확인해야 하는 이유 */
+  recheck?: Recheck;
   updatedAt: string;
 };
+// 하우징 정하기 (세 갈래 비교와 기성품 후보). access·missingTools·order는 서버가 사용자의 도구·프린터 접근성으로 다시 계산한다.
+export type HousingPath = "ready_made" | "hand_made" | "print_cast";
+export type HousingOption = { path: HousingPath; what: string; costKRW: number | null; timeHours: number | null; tools: string[]; tradeoff: string; access: "ready" | "needs_tool" | "needs_service" | "unknown"; missingTools: string[] };
+/** 기성품 후보. 상품명·가격·치수를 지어내지 않는다: measuredInnerMm은 사용자가 잰 값(measured)이나 사용자가 준 판매 페이지에 적힌 값(listing)만 */
+export type ReadyMadeCandidate = { id: string; kind: string; where: string; url?: string; priceKRW: number | null; measuredInnerMm: [number, number, number] | null; basis: "measured" | "listing" | null; note: string; at: string };
+export type HousingChoice = { options: HousingOption[]; order: HousingPath[]; recommended: HousingPath | null; why: string; chosen: HousingPath | null; candidates: ReadyMadeCandidate[]; updatedAt: string };
 
 // 전원·배터리 수명 (명세서 2차 v0.1 §7). result는 서버가 다시 계산한다.
 export type PowerLoad = { ref: string; currentMa: number; basis: "card_typical" | "card_max" | "datasheet" | "measured" | "assumed" };
@@ -393,19 +444,25 @@ export type PowerBudget = {
     /** 전원이 줄 수 있는 최대 전류 mA (충전기·어댑터 표기, 전지 방전 한계). 설계 검사의 전원 전류 합계에 쓴다 */ maxCurrentMa?: number | null;
     /** 전지를 몇 셀 직렬로 이었는지 (2셀 7.4V 팩이면 2). 2 이상이면 서버가 전용 충전기 안전 항목을 붙인다 */ cells?: number };
   /** 전원이 여러 갈래일 때(모터용 7.4V + 컴퓨터용 5V): 갈래마다 전압, 어디서 만드는지, 그 갈래에 물린 부품. 있으면 전지 쪽 전류를 갈래 전압으로 환산해 계산한다 */
-  rails?: Array<{ name: string; voltage: number; from: string; refs: string[] }>;
+  rails?: Array<{ name: string; voltage: number; from: string; refs: string[];
+    /** 이 갈래의 전압을 만드는 레귤레이터·강압 모듈·보드의 회로 부품 ref. 있으면 그 부품 카드의 최대 전류와 이 갈래 전류 합을 견준다 */ fromRef?: string }>;
   modes: Array<{ name: string; dutyPct: number; loads: PowerLoad[] }>;
   regulatorEfficiency: number;
   derating: number;
-  result: { avgCurrentMa: number; peakCurrentMa: number; hours: number | null; estimated: boolean; railWarnings: string[] };
+  result: { avgCurrentMa: number; peakCurrentMa: number; hours: number | null; estimated: boolean; railWarnings: string[];
+    /** 갈래마다: 가장 많이 쓸 때의 전류 합과 그 갈래를 만드는 부품의 한도. 한도를 카드에서 찾지 못하면 unchecked(확인하지 못함, 통과 아님). 예전 기록에는 없다 */
+    rails?: PowerRailCheck[] };
   updatedAt: string;
 };
+export type PowerRailCheck = { name: string; voltage: number; peakMa: number; limitMa: number | null; limitFrom: string | null; verdict: "ok" | "over" | "unchecked"; text: string };
 
 // 펌웨어 업로드·동작 테스트 계획 (§8). 결과를 보내도 자동으로 pass가 되지 않는다.
 export type TestCase = {
   id: string; stage: number; title: string; setup: string; do: string;
   expect: { serial?: string[]; observe?: string; measure?: { what: string; min: number; max: number; unit: string } };
   result?: { status: "pass" | "fail" | "unknown"; evidence: string; at: string; by: "person" | "claude" };
+  /** 어느 장치의 테스트인지: 장치 id, 또는 장치끼리 이은 뒤의 테스트면 "link" */
+  unit?: string;
 };
 export type TestPlan = { board: string; cases: TestCase[]; updatedAt: string };
 
@@ -414,7 +471,7 @@ export type SafetyItem = { id: string; topic: string; text: string; status: "ok"
 export type SafetyReview = { items: SafetyItem[]; updatedAt: string };
 
 // 설계 기록 (§10). set_* 도구가 덮어쓰기 전 값을 남긴다.
-export type DesignSnapshot = { id: string; at: string; tool: string; summary: string; field: "productForm" | "buildPlan" | "build" | "assembly" | "housing" | "power" | "testPlan" | "safety" | "dataContract"; snapshot: string };
+export type DesignSnapshot = { id: string; at: string; tool: string; summary: string; field: "scope" | "productForm" | "buildPlan" | "build" | "assembly" | "housing" | "power" | "testPlan" | "safety" | "dataContract"; snapshot: string };
 
 // 펌웨어와 SW가 주고받는 데이터 약속 (2차 v0.2 추가). 한 줄 = 메시지 하나.
 // kv: "state=1;temp=23.5"  csv: "S,1,23.5" (prefix 다음 값 순서대로)  json: {"t":"state","on":1}
@@ -428,4 +485,6 @@ export type DataContract = {
   messages: ContractMessage[];
   runs: ContractRun[];
   updatedAt: string;
+  /** 장치 쌍의 약속일 때: 두 장치의 id. device_to_app은 between[0] → between[1] 방향이다 */
+  between?: [string, string];
 };

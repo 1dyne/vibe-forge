@@ -18,7 +18,13 @@ export const RATE_LIMITS = {
   passwordEmail: { limit: 8, windowMs: 15 * 60_000 },
   mailIp: { limit: 20, windowMs: 60 * 60_000 },
   mailEmail: { limit: 4, windowMs: 60 * 60_000 },
-  account: { limit: 10, windowMs: 60 * 60_000 }
+  account: { limit: 10, windowMs: 60 * 60_000 },
+  // 기기 API (docs/DEVICE-API.md). 기기 하나당. 열쇠가 틀린 요청은 IP당.
+  deviceRead: { limit: 60, windowMs: 60_000 },
+  deviceStream: { limit: 12, windowMs: 60_000 },
+  deviceData: { limit: 600, windowMs: 60_000 },
+  deviceAuthFail: { limit: 20, windowMs: 15 * 60_000 },
+  deviceManage: { limit: 30, windowMs: 60 * 60_000 }
 } as const;
 
 export function hit(kind: keyof typeof RATE_LIMITS, key: string, now = Date.now()): { ok: boolean; retryAfterSec: number } {
