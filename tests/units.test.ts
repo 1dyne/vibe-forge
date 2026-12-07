@@ -581,6 +581,10 @@ describe("끝까지: 회로 → 장치별 코드와 설정 묶음 → 장치별 
     const brief = (await s.ok("get_project", { projectId })).structuredContent!.units as J;
     expect(brief.units[0]).toMatchObject({ id: "node", count: 5 });
     expect(brief.units[0].flashedInstances).toHaveLength(5);
+    // 장치가 한 가지면 테스트에도 장치 표시를 강제하지 않는다. 적으면 그 장치여야 한다
+    const nodeCase = { id: "t1-node", stage: 1, title: "노드 한 대: 번호가 맞게 나온다", setup: "노드 한 대만 USB로 노트북에 꽂아요", do: "시리얼 창을 열어요", expect: { serial: ["[NODE] id="], observe: "첫 줄에 이 한 대의 번호가 나온다" } };
+    expect(await s.rejected("set_test_plan", { projectId, cases: [{ ...nodeCase, unit: "ghost" }] })).toContain("ghost");
+    await s.ok("set_test_plan", { projectId, cases: [nodeCase] });
     // 장치가 한 가지면 조립 단계에 장치 표시를 강제하지 않는다
     expect(unitOrderProblems(p.build!.blueprint, [{ title: "노드 하나 만들기" }], "단계")).toEqual([]);
     expect(baselineItems(p).map((i) => i.id)).toEqual(expect.arrayContaining(["base:unit-alone:node", "base:unit-firmware:node"]));
