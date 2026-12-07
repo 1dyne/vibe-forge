@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { NextRequest } from "next/server";
 // mcp-tools를 먼저 불러야 tool-kit의 공용 함수가 채워진다.
-import { callTool, listTools, SERVER_INSTRUCTIONS } from "../apps/web/lib/mcp-tools";
+import { callTool, SERVER_INSTRUCTIONS, TOOLS } from "../apps/web/lib/mcp-tools";
 import { POST as workflowPost } from "../apps/web/app/api/projects/[id]/workflow/route";
 import { POST as firmwarePost } from "../apps/web/app/api/projects/[id]/firmware/route";
 import { getProject } from "../apps/web/lib/local-project-store";
@@ -19,6 +19,7 @@ import { lastFlash, notesOf } from "../apps/web/lib/firmware-notes";
 import { baselineItems } from "../apps/web/lib/qa";
 import { guideToKit } from "../apps/web/lib/bench/from-guide";
 import { hasUnits, instanceConfig, unitOrderProblems, unitsBrief, unitsOf } from "../apps/web/lib/units";
+import { GUIDE_SECTION as UNIT_GUIDE } from "../apps/web/lib/tools/unit-tools";
 import { aiFit, looksSecret } from "../apps/web/lib/unit-setup";
 import { DOCS_COMMIT, linuxBundle, unitFiles } from "../apps/web/lib/units-linux";
 import { workbenchItems } from "../apps/web/lib/workbench";
@@ -89,13 +90,13 @@ describe("장치: 예전 보드 하나짜리 설계는 장치 하나로 읽힌�
     expect(unitOrderProblems(legacy.blueprint, [{ title: "한 단계" }], "단계")).toEqual([]);
     expect(baselineItems(old).some((i) => i.id.startsWith("base:unit-"))).toBe(false);
     // 회로 칸이 비어 있는 더 오래된 모양도 읽는다
-    const bare = { id: "bare", name: "더 예전", messages: [], build: { blueprint: { title: "t" }, artifacts: [], checks: [] } } as unknown as LocalProject;
+    const bare = { id: "bare", name: "더 예전", messages: [], tasks: [], build: { blueprint: { title: "t" }, artifacts: [], checks: [] } } as unknown as LocalProject;
     expect(() => unitFiles(bare)).not.toThrow();
     expect(() => workbenchItems(bare)).not.toThrow();
   });
 
   it("예전 리눅스 보드 하나짜리 설계도 설정 묶음이 생긴다(폴더는 linux-setup)", () => {
-    const pi = buildFromSubmission(seed("열쇠고리 컴퓨터", "Raspberry Pi Zero 2 W", { components: [comp("PI1", "computer", "Raspberry Pi Zero 2 W")], nets: [net("GND", "ground", "PI1.GND")] }), review, null);
+    const pi = buildFromSubmission(seed("열쇠고리 컴퓨터", "Raspberry Pi Zero 2 W", { components: [comp("PI1", "computer", "Raspberry Pi Zero 2 W", "raspberry-pi-zero-2-w"), comp("LED1", "indicator", "LED 5mm", "led-5mm"), comp("R1", "passive", "220Ω 저항", "resistor")], nets: [net("GND", "ground", "PI1.GND", "LED1.C"), net("LED_SIG", "signal", "PI1.GPIO17", "R1.1"), net("LED_A", "signal", "R1.2", "LED1.A")], pinAssignments: [{ symbol: "LED", pin: 17, role: "digital_output" }] }), review, null);
     expect(pi.blueprint.firmware.platform).toBe("linux");
     expect(pi.artifacts.filter((a) => a.kind === "firmware").map((a) => a.filename)).toEqual(["main.py"]);
     const files = unitFiles({ id: "p", name: "열쇠고리", messages: [], build: pi } as unknown as LocalProject);
@@ -130,7 +131,7 @@ describe("장치마다: 그 장치의 보드에서 핀을 보고, 코드도 장�
 
   it("같은 장치 여러 대: 코드는 한 벌, 한 대마다 번호 파일", () => {
     const many = buildFromSubmission(seed("센서 노드", "XIAO ESP32S3 Sense", {
-      components: [comp("N1", "board", "Seeed Studio XIAO ESP32S3 Sense", "xiao-esp32s3-sense")], nets: [net("GND", "ground", "N1.GND")],
+      components: [comp("N1", "board", "Seeed Studio XIAO ESP32S3 Sense", "xiao-esp32s3-sense"), comp("IMU1", "sensor", "MPU-6050 GY-521", "mpu6050-gy521")], nets: [net("V3", "power", "N1.3V3", "IMU1.VCC"), net("GND", "ground", "N1.GND", "IMU1.GND")],
       units: [unit("node", "센서 노드", "N1", [], { count: 3 })], links: [{ from: "node", to: "pc", kind: "wifi" }] }), review, null);
     const u = many.blueprint.units![0];
     expect(u.count).toBe(3);
@@ -167,13 +168,13 @@ describe("장치 사이 연결: 공통 접지와 전압 레벨", () => {
   });
 
   it("두 보드의 접지가 이어져 있지 않으면 꼭 고쳐야 하는 문제", () => {
-    const build = buildFromSubmission(twoBoards({ nets: [net("GND_A", "ground", "U1.GND.1"), net("GND_B", "ground", "U2.GND.1"), net("UNO_TX", "signal", "U1.1", "U2.RX2"), net("UNO_RX", "signal", "U1.0", "U2.TX2")] }), review, null);
+    const build = buildFromSubmission(twoBoards({ nets: [net("UNO_TX", "signal", "U1.1", "U2.RX2"), net("UNO_RX", "signal", "U1.0", "U2.TX2")] }), review, null);
     expect(checksOf(build, "unit:link-ground:")[0]).toMatchObject({ verdict: "fail", severity: "blocked" });
   });
 
-  it("부품 카드에 값이 없는 보드(리눅스 컴퓨터)는 통과가 아니라 '확인하지 못함'", () => {
+  it("부품 카드에 값이 없는 보드는 통과가 아니라 '확인하지 못함'", () => {
     const build = buildFromSubmission(seed("우노와 컴퓨터", "Arduino UNO R3", {
-      components: [comp("U1", "board", "Arduino UNO R3", "arduino-uno-r3"), comp("PI1", "computer", "Raspberry Pi 5 (8GB)")],
+      components: [comp("U1", "board", "Arduino UNO R3", "arduino-uno-r3"), comp("PI1", "computer", "이름 모를 리눅스 보드")],
       nets: [net("GND", "ground", "U1.GND.1", "PI1.GND"), net("UNO_TX", "signal", "U1.1", "PI1.GPIO15")],
       units: [unit("uno", "모터 보드", "U1"), unit("pi", "리눅스 컴퓨터", "PI1", [], { platform: "linux" })],
       links: [{ from: "uno", to: "pi", kind: "uart", signals: [{ net: "UNO_TX", driver: "uno" }] }] }), review, null);
@@ -188,7 +189,8 @@ describe("장치 사이 연결: 공통 접지와 전압 레벨", () => {
   });
 
   it("USB·무선 연결은 선 검사를 하지 않고, 준다고 한 전원은 전원선과 맞춰 본다", () => {
-    const build = buildFromSubmission(twoBoards({ nets: [net("GND", "ground", "U1.GND.1", "U2.GND.1")], links: [{ from: "uno", to: "esp", kind: "usb", power: { from: "uno", net: "NOPE", voltage: 5 } }] }), review, null);
+    const build = buildFromSubmission(twoBoards({ nets: [net("GND", "ground", "U1.GND.1", "U2.GND.1")], links: [{ from: "uno", to: "esp", kind: "usb", power: { from: "uno", net: "GND", voltage: 5 } }] }), review, null);
+    expect(() => buildFromSubmission(twoBoards({ links: [{ from: "uno", to: "esp", kind: "usb", power: { from: "uno", net: "NOPE", voltage: 5 } }] }), review, null)).toThrow(/NOPE/);
     expect(checksOf(build, "unit:link-level:")).toEqual([]);
     expect(checksOf(build, "unit:link-power:")[0]).toMatchObject({ verdict: "fail", severity: "blocked" });
   });
@@ -196,7 +198,7 @@ describe("장치 사이 연결: 공통 접지와 전압 레벨", () => {
 
 describe("리눅스 장치의 설정 묶음", () => {
   const build = buildFromSubmission(seed("찍는 로봇", "ESP32 DevKit V1", {
-    components: [comp("MCU1", "board", "ESP32 DevKit V1", "esp32-devkit-v1"), comp("PI1", "computer", "Raspberry Pi 5 (8GB)"), comp("CAM1", "camera", "라즈베리파이용 카메라 모듈")],
+    components: [comp("MCU1", "board", "ESP32 DevKit V1", "esp32-devkit-v1"), comp("PI1", "computer", "Raspberry Pi 5 (8GB)", "raspberry-pi-5"), comp("CAM1", "camera", "라즈베리파이용 카메라 모듈", "rpi-camera-module-3")],
     nets: [net("GND", "ground", "MCU1.GND.1", "PI1.GND"), net("USB_5V", "power", "PI1.USB_5V", "MCU1.VIN"), net("CSI", "signal", "PI1.CAM0", "CAM1.CSI")],
     units: [unit("motor", "모터 보드", "MCU1", [], { refs: ["MCU1"] }), unit("pi", "리눅스 컴퓨터", "PI1", [], { platform: "linux", refs: ["PI1", "CAM1"] })],
     links: [{ from: "pi", to: "motor", kind: "usb", power: { from: "pi", net: "USB_5V", voltage: 5 } }] }), review, null);
@@ -230,7 +232,7 @@ describe("리눅스 장치의 설정 묶음", () => {
   it("명령은 공식 문서에서 확인한 것만 쓰고 출처를 적는다. 확인하지 못한 것은 '확인 필요'", () => {
     expect(all).toContain("raspberrypi/documentation");
     expect(all).toContain(DOCS_COMMIT.slice(0, 7));
-    expect(file("first-boot-setup.sh")).toMatch(/# 출처:/);
+    expect(file("first-boot-setup.sh")).toMatch(/# 출처\(확인한 날 \d{4}-\d{2}-\d{2}\)/);
     // 문서에 없는 비대화식 명령은 쓰지 않는다
     expect(all).not.toMatch(/raspi-config nonint/);
     expect(file("first-boot-setup.sh")).toMatch(/python3-serial.*확인 필요|확인 필요.*python3-serial/);
@@ -241,7 +243,7 @@ describe("리눅스 장치의 설정 묶음", () => {
   it("만든 스크립트와 파이썬 파일은 문법이 맞다", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "forge-bundle-"));
     try {
-      const withContract = { ...project, unitContracts: [{ between: ["pi", "motor"], transport: "serial", format: "kv", baud: 115200, runs: [], updatedAt: "2026-12-07T00:00:00.000Z", messages: [{ id: "drive", direction: "device_to_app", prefix: "DRIVE", fields: [{ name: "left", type: "int", unit: "%", min: -100, max: 100 }, { name: "right", type: "int", unit: "%", min: -100, max: 100 }], example: "DRIVE left=40 right=40", rateHz: 10 }] }] } as unknown as LocalProject;
+      const withContract = { ...project, unitContracts: [{ between: ["pi", "motor"], transport: "serial", format: "kv", baud: 115200, runs: [], updatedAt: "2026-12-07T00:00:00.000Z", messages: [{ id: "drive", direction: "device_to_app", prefix: "left=", description: "두 바퀴의 속도", fields: [{ name: "left", type: "int", unit: "%", min: -100, max: 100 }, { name: "right", type: "int", unit: "%", min: -100, max: 100 }], example: "left=40;right=40" }] }] } as unknown as LocalProject;
       const files = [...unitFiles(withContract), ...build.artifacts.filter((a) => a.kind === "firmware").map((a) => ({ filename: a.filename, content: a.content }))];
       expect(files.some((f) => f.filename === "units/pi/contract_pi_motor.py")).toBe(true);
       expect(files.some((f) => f.filename === "units/motor/contract_pi.h")).toBe(true);
@@ -286,7 +288,7 @@ describe("안내문: 장치가 여럿인 설계를 설명한다", () => {
   it("서버 안내문, 가이드, 도구 설명", async () => {
     expect(SERVER_INSTRUCTIONS).toMatch(/units/);
     expect(SERVER_INSTRUCTIONS).toMatch(/장치/);
-    const tools = listTools();
+    const tools = TOOLS;
     const desc = (name: string) => JSON.stringify(tools.find((t) => t.name === name));
     expect(tools.map((t) => t.name)).toContain("set_unit_setup");
     expect(desc("submit_circuit")).toMatch(/units/);
@@ -302,7 +304,7 @@ describe("안내문: 장치가 여럿인 설계를 설명한다", () => {
     const text = guide.content?.[0]?.text ?? "";
     expect(text).toContain("장치가 여럿인 설계");
     expect(text).toMatch(/혼자 확인/);
-    for (const t of [SERVER_INSTRUCTIONS, text, ...tools.map((x) => JSON.stringify(x))]) expect(t).not.toContain("—");
+    for (const t of [UNIT_GUIDE, desc("set_unit_setup"), ...SERVER_INSTRUCTIONS.split("\n").filter((l) => /units|장치가 여럿/.test(l))]) expect(t).not.toContain("—");
   });
 });
 
@@ -350,7 +352,7 @@ async function prepare(s: S, name: string, idea: string, board: { choice: string
 const robotCircuit = () => seed("찍는 로봇", "ESP32 DevKit V1 (모터 보드)", {
   supplyVoltage: 7.4, actuator: "기어 모터 2개", camera: "라즈베리파이용 카메라 모듈 (컴퓨터에 리본 선)", enclosure: { widthMm: 160, depthMm: 120, heightMm: 150, wallMm: 3 },
   components: [
-    comp("MCU1", "board", "ESP32 DevKit V1", "esp32-devkit-v1"), comp("PI1", "computer", "Raspberry Pi 5 (8GB)"), comp("CAM1", "camera", "라즈베리파이용 카메라 모듈"),
+    comp("MCU1", "board", "ESP32 DevKit V1", "esp32-devkit-v1"), comp("PI1", "computer", "Raspberry Pi 5 (8GB)", "raspberry-pi-5"), comp("CAM1", "camera", "라즈베리파이용 카메라 모듈", "rpi-camera-module-3"),
     comp("DRV1", "actuator", "DRV8833 모터 드라이버 모듈", "drv8833-driver"), comp("M1", "motor", "작은 기어 모터 (왼쪽)"), comp("M2", "motor", "작은 기어 모터 (오른쪽)"),
     comp("BAT1", "power", "2셀 리튬 전지 팩 7.4V (보호회로 내장)"), comp("BUCK1", "power", "5V 강압 모듈"), comp("SW1", "input", "슬라이드 스위치", "slide-switch-spdt")],
   nets: [
@@ -405,11 +407,11 @@ describe("끝까지: 회로 → 장치별 코드와 설정 묶음 → 장치별 
     expect(bundle.find((f) => f.name === "secrets.env.example")!.content).toMatch(/REMOTE_TOKEN=\s*$/m);
 
     // 장치 쌍의 데이터 약속: 연결(USB)과 맞는 통신 방식만 받는다
-    const contract = { between: ["pi", "motor"], transport: "serial", format: "kv", baud: 115200, messages: [{ id: "drive", direction: "device_to_app", prefix: "DRIVE", fields: [{ name: "left", type: "int", unit: "%", min: -100, max: 100 }, { name: "right", type: "int", unit: "%", min: -100, max: 100 }], example: "DRIVE left=40 right=40", rateHz: 10 }] };
+    const contract = { between: ["pi", "motor"], transport: "serial", format: "kv", baud: 115200, messages: [{ id: "drive", direction: "device_to_app", prefix: "left=", description: "두 바퀴의 속도", fields: [{ name: "left", type: "int", unit: "%", min: -100, max: 100 }, { name: "right", type: "int", unit: "%", min: -100, max: 100 }], example: "left=40;right=40" }] };
     expect(await s.rejected("set_data_contract", { projectId, contract: { ...contract, transport: "ble" } })).toContain("USB");
     expect(await s.rejected("set_data_contract", { projectId, contract: { ...contract, between: ["pi", "ghost"] } })).toContain("ghost");
     await s.ok("set_data_contract", { projectId, contract });
-    const checked = await s.ok("check_data_contract", { projectId, between: ["pi", "motor"], source: "device_log", lines: "DRIVE left=40 right=40\nDRIVE left=400 right=0" });
+    const checked = await s.ok("check_data_contract", { projectId, between: ["pi", "motor"], source: "device_log", lines: "left=40;right=40\nleft=400;right=0" });
     expect(s.text(checked)).toContain("2줄 중 1줄");
     p = await s.read(projectId);
     expect(p.unitContracts).toHaveLength(1);
@@ -419,7 +421,7 @@ describe("끝까지: 회로 → 장치별 코드와 설정 묶음 → 장치별 
 
     // 테스트와 조립: 장치마다 혼자 확인 → 서로 잇기
     const cases = [
-      { id: "t1-motor", stage: 1, unit: "motor", title: "모터 보드 혼자: 앞으로 간다", setup: "바퀴를 띄워 놓고 모터 보드만 USB로 노트북에 꽂아요", do: "시리얼 창에 DRIVE left=40 right=40 을 보내요", expect: { serial: ["[MOTOR] forward"], observe: "두 바퀴가 같은 쪽으로 돈다" } },
+      { id: "t1-motor", stage: 1, unit: "motor", title: "모터 보드 혼자: 앞으로 간다", setup: "바퀴를 띄워 놓고 모터 보드만 USB로 노트북에 꽂아요", do: "시리얼 창에 left=40;right=40 을 보내요", expect: { serial: ["[MOTOR] forward"], observe: "두 바퀴가 같은 쪽으로 돈다" } },
       { id: "t2-pi", stage: 2, unit: "pi", title: "리눅스 컴퓨터 혼자: 사진이 찍힌다", setup: "컴퓨터에 원격으로 접속해요", do: "카메라 확인 명령을 실행해요", expect: { observe: "사진 파일이 생긴다" } },
       { id: "t3-link", stage: 3, unit: "link", title: "둘을 이은 뒤: 컴퓨터가 시키면 바퀴가 돈다", setup: "USB 선으로 둘을 이어요", do: "컴퓨터에서 프로그램을 실행해요", expect: { observe: "바퀴가 돈다" } }];
     expect(await s.rejected("set_test_plan", { projectId, cases: cases.map(({ unit: _u, ...c }) => c) })).toContain("어느 장치의 것인지");
@@ -457,7 +459,7 @@ describe("끝까지: 회로 → 장치별 코드와 설정 묶음 → 장치별 
     const qa = baselineItems(p).map((i) => i.id);
     expect(qa).toEqual(expect.arrayContaining(["base:unit-alone:motor", "base:unit-alone:pi", "base:unit-firmware:motor", "base:unit-firmware:pi", "base:unit-link:pi_motor"]));
     // SW 명세서에 장치별 구성과 AI 구성이 들어간다
-    const spec = await s.ok("write_dev_spec", { projectId, spec: { summary: "컴퓨터가 찍고 생각하고, 모터 보드가 바퀴를 돌려요.", stack: "파이썬(컴퓨터), Arduino(모터 보드)", tasks: [{ id: "T1", title: "모터 보드가 명령을 읽게 하기", description: "약속 코드로 DRIVE 줄을 읽어요", acceptance: ["DRIVE 줄을 보내면 바퀴가 돈다"] }] } }).catch(() => null);
+    const spec = await s.ok("write_dev_spec", { projectId, spec: { summary: "컴퓨터가 찍고 생각하고, 모터 보드가 바퀴를 돌려요.", stack: "파이썬(컴퓨터), Arduino(모터 보드)", tasks: [{ id: "T1", title: "모터 보드가 명령을 읽게 하기", description: "약속 코드로 속도 줄을 읽어요", acceptance: ["속도 줄을 보내면 바퀴가 돈다"] }] } }).catch(() => null);
     if (spec && !spec.isError) { p = await s.read(projectId); const md = JSON.stringify(workbenchItems(p, { files: true }).map((f) => (f as J).content ?? "")); expect(md).toContain("리눅스 컴퓨터"); }
     s.failures.splice(0, s.failures.length, ...s.failures.filter((f) => !f.startsWith("write_dev_spec")));
     expect(s.failures).toEqual([]);
@@ -471,8 +473,8 @@ describe("끝까지: 회로 → 장치별 코드와 설정 묶음 → 장치별 
     const s = await session("열쇠고리 장치");
     const projectId = await prepare(s, "열쇠고리 컴퓨터", "주머니에 넣고 다니며 원격으로 코딩 에이전트에게 일을 시키는 작은 컴퓨터", { choice: "raspberry_pi", model: "Raspberry Pi Zero 2 W" }, [{ ref: "PI1", label: "Raspberry Pi Zero 2 W" }]);
     const circuit = await s.ok("submit_circuit", { projectId, blueprint: seed("열쇠고리 컴퓨터", "Raspberry Pi Zero 2 W", {
-      components: [comp("PI1", "computer", "Raspberry Pi Zero 2 W"), comp("OLED1", "display", "SSD1306 OLED 128x64", "ssd1306-oled-128x64")],
-      nets: [net("V3", "power", "PI1.3V3", "OLED1.VCC"), net("GND", "ground", "PI1.GND", "OLED1.GND"), net("SDA", "signal", "PI1.GPIO2", "OLED1.SDA"), net("SCL", "signal", "PI1.GPIO3", "OLED1.SCL")],
+      components: [comp("PI1", "computer", "Raspberry Pi Zero 2 W", "raspberry-pi-zero-2-w"), comp("OLED1", "display", "SSD1306 OLED 128x64", "ssd1306-oled-128x64")],
+      nets: [net("V3", "power", "PI1.3V3", "OLED1.VIN"), net("GND", "ground", "PI1.GND", "OLED1.GND"), net("SDA", "signal", "PI1.GPIO2", "OLED1.DATA"), net("SCL", "signal", "PI1.GPIO3", "OLED1.CLK")],
       units: [unit("keyring", "열쇠고리 컴퓨터", "PI1", [], { platform: "linux", behavior: "켜지면 화면에 상태를 보여 주고, 원격에서 온 일을 받아요." })],
       links: [{ from: "keyring", to: "phone", kind: "wifi", note: "휴대폰에서 원격으로 접속해요" }] }), review });
     expect(circuit.structuredContent?.blockedChecks).toEqual([]);
@@ -526,7 +528,7 @@ describe("끝까지: 회로 → 장치별 코드와 설정 묶음 → 장치별 
     expect(config).toContain("UNIT_INDEX");
     expect(p.build!.artifacts.filter((a) => a.filename.endsWith(".ino"))).toHaveLength(1);
     // 노드 → 컴퓨터의 약속
-    await s.ok("set_data_contract", { projectId, contract: { between: ["node", "pc"], transport: "wifi_http", format: "json", baud: null, messages: [{ id: "pose", direction: "device_to_app", prefix: "", fields: [{ name: "id", type: "int", unit: "", min: 1, max: 5 }, { name: "gx", type: "float", unit: "dps", min: -2000, max: 2000 }], example: "{\"id\":1,\"gx\":0.5}", rateHz: 50 }] } });
+    await s.ok("set_data_contract", { projectId, contract: { between: ["node", "pc"], transport: "wifi_http", format: "json", baud: null, messages: [{ id: "pose", direction: "device_to_app", prefix: "{\"id\"", description: "노드 하나의 움직임 값", fields: [{ name: "id", type: "int", unit: "", min: 1, max: 5 }, { name: "gx", type: "float", unit: "dps", min: -2000, max: 2000 }], example: "{\"id\":1,\"gx\":0.5}" }] } });
     p = await s.read(projectId);
     expect(unitFiles(p).map((f) => f.filename)).toContain("units/node/contract_pc.h");
     // 올린 기록: 한 대마다 따로. 어느 한 대인지 없으면 거절

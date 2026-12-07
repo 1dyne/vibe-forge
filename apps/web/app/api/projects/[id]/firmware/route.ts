@@ -36,7 +36,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
   const input = parsed.data;
   const now = new Date().toISOString();
   const blueprint = project.build?.blueprint;
-  const unit = hasUnits(blueprint) ? unitById(blueprint, input.unitId ?? "") : null;
+  const unit = hasUnits(blueprint) && input.unitId ? unitById(blueprint, input.unitId) : null;
   if (hasUnits(blueprint) && !unit) return NextResponse.json({ error: "어느 장치에 올렸는지 골라 주세요." }, { status: 400 });
   if (!hasUnits(blueprint) && (input.unitId || input.instance)) return NextResponse.json({ error: "이 설계는 장치를 따로 나누지 않았어요." }, { status: 400 });
   if (unit && unit.count > 1 && !unit.instances.some((i) => i.id === input.instance)) return NextResponse.json({ error: `${unit.name}는 ${unit.count}대예요. 어느 한 대에 올렸는지 골라 주세요.` }, { status: 400 });
