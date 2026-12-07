@@ -7,7 +7,7 @@ import { uploadFit } from "../lib/uploads/fit";
 import { HOLLOW_LABEL, hollowGuide, hollowedLines } from "../lib/uploads/hollow";
 import { proposeSplit } from "../lib/housing-make";
 import { uploadDownloadUrl } from "../lib/uploads/link";
-import { FORMAT_LABEL, FORMAT_SUPPORT, REFUSED_FORMATS, sizeText, type ShapeUpload } from "../lib/uploads/types";
+import { FORMAT_LABEL, FORMAT_SUPPORT, REFUSED_FORMATS, needsScale, sizeText, type ShapeUpload } from "../lib/uploads/types";
 import Upload3D, { type OverlayBox, type Section } from "./upload-3d";
 import { Shape3dMaker } from "./shape3d-maker";
 import { UploadScale } from "./upload-scale";
@@ -90,7 +90,7 @@ function UploadCard({ project, upload: u, busy, onPatch, onProject, onDelete, ta
     <UploadScale upload={u} busy={busy} onPatch={onPatch} />
     <div className={`upload-fit ${fit.verdict}`}><b>안에 들어가나요</b><p>{fit.message}</p><p className="muted">{fit.basis}</p></div>
     <InsideGuide project={project} upload={u} busy={busy} onPatch={onPatch} />
-    <HollowMaker project={project} upload={u} busy={busy} boxes={boxes} onProject={onProject} />
+    {needsScale(u) ? <p className="muted">먼저 위에서 크기를 정해 주세요. 그다음에 속을 비울 수 있어요.</p> : <HollowMaker project={project} upload={u} busy={busy} boxes={boxes} onProject={onProject} />}
     {problems.length > 0 && <ul className="upload-findings">{problems.map((f, i) => <li key={i}><span className={`pill ${SEVERITY[f.severity][0]}`}>{SEVERITY[f.severity][1]}</span> {f.message}{f.fix && <><br /><small className="muted">고치는 방법: {f.fix}</small></>}</li>)}</ul>}
     {m && problems.length === 0 && <p className="muted">메시 검사에서 문제는 나오지 않았어요. 뽑아서 확인한 것은 아니에요.</p>}
     {u.skipped.length > 0 && <details><summary>하지 못한 검사 {u.skipped.length}개</summary><ul>{u.skipped.map((s, i) => <li key={i}>{s}</li>)}</ul></details>}
