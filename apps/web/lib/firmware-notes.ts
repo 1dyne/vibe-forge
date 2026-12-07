@@ -37,7 +37,8 @@ export type FlashRecord = {
   version: string | null;
   at: string;
   board: string;
-  method: "web" | "ide";
+  /** web = 이 화면에서, ide = 사람이 Arduino IDE 등으로 직접, helper = 연결 앱이 이 컴퓨터에서(사람이 연결 앱 창에서 허락) */
+  method: "web" | "ide" | "helper";
   /** 사람이 화면에서 눌렀나, 사람이 말해 준 것을 달그락이 적었나 */
   by: "person" | "agent";
   ok: boolean;
