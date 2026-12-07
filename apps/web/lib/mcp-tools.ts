@@ -53,6 +53,7 @@ import { qaOf, qaProgress } from "./qa";
 import { RELEASE_LOCKED_TOOLS, isComplete, releaseLockMessage, releaseOf, releaseSummary } from "./release";
 import { tools as firmwareTools, GUIDE_SECTION as FIRMWARE_GUIDE } from "./tools/firmware-tools";
 import { tools as scopeTools, GUIDE_SECTION as SCOPE_GUIDE } from "./tools/scope-tools";
+import { tools as deviceTools, GUIDE_SECTION as DEVICE_GUIDE } from "./tools/device-tools";
 import { BUILD_GATED_TOOLS, analysisLine, gateMessage, gateNext, gateOpen, gateState } from "./analysis";
 import { BLOCK_KEYS, checkReceipt, receiptTotals, referenceFindings, RECEIPT_KINDS, PRICE_BAND } from "./scope";
 import { BUDGET_MAX_KRW } from "./profile-schema";
@@ -723,7 +724,7 @@ export const TOOLS: ToolDefinition[] = [
     description: "달그락 대장간의 단계, 역할, 기록 규칙을 읽는다. 처음 쓸 때나 규칙이 헷갈릴 때 먼저 호출한다.",
     inputSchema: { type: "object", additionalProperties: false, properties: {} },
     annotations: { readOnlyHint: true },
-    run: async (_input, context) => ({ text: `${GUIDE}\n\n${[REVISION_GUIDE, VERIFY_GUIDE, FILE_GUIDE, LEARN_GUIDE, FINISH_GUIDE, PLACE_GUIDE, ASSEMBLY_PLAN_GUIDE, QA_GUIDE, RELEASE_GUIDE, FIRMWARE_GUIDE].join("\n\n")}\n\n현재 서버 도구 (${TOOLS.length}개): ${TOOLS.map((t) => t.name).join(", ")}\n내 대시보드: ${context.dashboardUrl}` })
+    run: async (_input, context) => ({ text: `${GUIDE}\n\n${[REVISION_GUIDE, VERIFY_GUIDE, FILE_GUIDE, LEARN_GUIDE, FINISH_GUIDE, PLACE_GUIDE, ASSEMBLY_PLAN_GUIDE, QA_GUIDE, RELEASE_GUIDE, FIRMWARE_GUIDE, DEVICE_GUIDE].join("\n\n")}\n\n현재 서버 도구 (${TOOLS.length}개): ${TOOLS.map((t) => t.name).join(", ")}\n내 대시보드: ${context.dashboardUrl}` })
   },
   {
     name: "list_projects", title: "내 프로젝트 목록",
@@ -1798,4 +1799,4 @@ export async function callTool(name: string, input: unknown, context: ToolContex
 // lib/tools/ 아래의 도구 묶음이 쓰는 공용 함수를 채운다.
 kit.ownedProject = ownedProject;
 kit.stored = stored;
-TOOLS.push(...scopeTools, ...revisionTools, ...verifyTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools);
+TOOLS.push(...scopeTools, ...revisionTools, ...verifyTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools, ...deviceTools);
