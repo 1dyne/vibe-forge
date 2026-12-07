@@ -21,7 +21,7 @@ export function uploadsMarkdown(project: LocalProject): string {
         ...(needsScale(u) ? ["- 크기: 실제 치수가 없는 파일이에요. 위 치수는 파일 안의 숫자일 뿐이고, 가장 긴 변을 몇 mm로 할지 아직 정하지 않았어요."] : u.scale ? [`- 크기: 가장 긴 변을 ${u.scale.longestMm}mm로 맞췄어요 (${u.scale.at.slice(0, 10)}, 처음 파일의 ${Number(u.scale.factor.toPrecision(4))}배).`] : []),
         `- 쓰는 곳: ${region ? `하우징 부위 '${region}'의 제작 파일` : "아직 부위에 잇지 않았어요"}`,
         `- 들어가는지: ${fit.message}`, `  - ${fit.basis}`,
-        ...((g) => g.hollow ? [`- 속: ${HOLLOW_LABEL[g.hollow.kind]}. ${g.hollow.why}`, ...(g.shortage ? [`- 안쪽 공간: ${g.shortage.text}`, `  - ${g.inner!.basis}`] : []), ...(g.split ? [`- 가르는 자리 제안: ${g.split.text}`] : []), "- 슬라이서에서 속 비우기:", ...g.slicer.map((x) => `  - ${x}`), `- 달그락이 만드는 것: ${g.kit.text}`] : [`- 속: ${g.unknown.join(" ")}`])(hollowGuide(project, u)),
+        ...((g) => g.hollow ? [`- 속: ${HOLLOW_LABEL[g.hollow.kind]}. ${g.hollow.why}`, ...(g.shortage ? [`- 안쪽 공간: ${g.shortage.text}`, `  - ${g.inner!.basis}`] : []), ...(g.split ? [`- 가르는 자리 제안: ${g.split.text}`] : []), ...(g.made ? ["- 서버가 속을 비운 결과:", ...g.made.map((x) => `  - ${x}`)] : []), "- 슬라이서에서 속 비우기:", ...g.slicer.map((x) => `  - ${x}`), `- 달그락이 만드는 것: ${g.kit.text}`] : [`- 속: ${g.unknown.join(" ")}`])(hollowGuide(project, u)),
         ...u.findings.filter((f) => f.severity !== "info").map((f) => `- 검사(${f.severity === "blocked" ? "꼭 고칠 것" : "주의"}): ${f.message}${f.fix ? ` → ${f.fix}` : ""}`),
         ...(u.skipped.length ? [`- 하지 못한 검사: ${u.skipped.join(" / ")}`] : []), ""];
     }) : ["아직 올린 파일이 없어요.", ""]),

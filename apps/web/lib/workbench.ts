@@ -25,7 +25,7 @@ export type WorkbenchItem = {
   mimeType: string;
   content: string;
   /** 내려받을 때 서버가 만들어 내는 파일(출력용 STL). content에는 바뀜을 알아보는 원본만 든다 */
-  generate?: { kind: "mockup-stl"; partId: string } | { kind: "housing-solid"; regionId: string; piece: string };
+  generate?: { kind: "mockup-stl"; partId: string } | { kind: "housing-solid"; regionId: string; piece: string } | { kind: "unfold"; regionId: string; format: "svg" | "pdf" };
 };
 
 function escapeHtml(value: string) {

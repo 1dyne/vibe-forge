@@ -71,7 +71,7 @@ export function Shape3dMaker({ project, onProject }: { project: LocalProject; on
         setRun((now) => now && { ...now, step: step ?? now.step, note: note || now.note, ended });
         if (ended) {
           // 올라온 외형이 아래 목록에 보이게 프로젝트를 다시 읽는다
-          const fresh = await fetch(`/api/projects/${project.id}/uploads`, { cache: "no-store" }).then((p) => p.ok ? p.json() : null).catch(() => null);
+          const fresh = await fetch(`/api/projects/${project.id}/shape3d?project=1`, { cache: "no-store" }).then((p) => p.ok ? p.json() : null).catch(() => null);
           if (alive && fresh?.project) onProject?.(fresh.project);
           return;
         }

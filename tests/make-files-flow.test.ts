@@ -191,8 +191,10 @@ describe("만든 파일을 받는 길: 작업대 내려받기, 요약, get_housi
     await s.change((p) => { p.housing = finalizeHousing({ ...p.housing!, regions: p.housing!.regions.map((r) => r.id === "lid" ? { ...r, unfold: { style: "rounded_box", lid: "separate", cornerRadiusMm: 6 } } : r) }, p, []); });
     const pdf = await s.file("housing:lid:unfold-pdf");
     expect(pdf.status).toBe(200); expect(pdf.headers.get("content-type")).toBe("application/pdf");
-    expect((await pdf.text()).startsWith("%PDF-1.4")).toBe(true);
-    expect((await (await s.file("housing:lid:unfold")).text())).toContain("50mm 눈금");
+    const pdfText = Buffer.from(await pdf.arrayBuffer()).toString("latin1");
+    expect(pdfText.startsWith("%PDF-1.4")).toBe(true); expect(pdfText).toContain("/FontFile2"); expect(pdfText).toContain("+IBMPlexSansKR-Regular");
+    const svgText = await (await s.file("housing:lid:unfold")).text();
+    expect(svgText).toContain("50mm 눈금"); expect(svgText).toContain("@font-face");
     // 딱딱한 레진에 기울기가 없으면 틀을 만들지 않는다
     await s.change((p) => { p.housing = finalizeHousing({ ...p.housing!, regions: p.housing!.regions.map((r) => r.id === "case" ? { ...r, method: "resin_cast" as const } : r) }, p, []); });
     expect((await s.file("housing:case:mold-a")).status).toBe(404);

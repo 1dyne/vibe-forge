@@ -12,8 +12,8 @@ import { POST as poll } from "../apps/web/app/api/helper/poll/route";
 import { GET as readJob, POST as reportJob } from "../apps/web/app/api/helper/jobs/[id]/route";
 import { GET as statusRoute } from "../apps/web/app/api/helper/status/route";
 import { DELETE as shapeCancel, GET as shapeGet, POST as shapeStart } from "../apps/web/app/api/projects/[id]/shape3d/route";
-import { GET as uploadList, POST as uploadPost } from "../apps/web/app/api/projects/[id]/uploads/route";
-import { GET as uploadGet, PATCH as uploadPatch } from "../apps/web/app/api/projects/[id]/uploads/[uploadId]/route";
+import { POST as uploadPost } from "../apps/web/app/api/projects/[id]/uploads/route";
+import { GET as uploadGet, PATCH as uploadPatch, POST as hollowPost } from "../apps/web/app/api/projects/[id]/uploads/[uploadId]/route";
 import { HELPER_FEATURES, resetHelperRelay } from "../apps/web/lib/helper-relay";
 import { SERVER_INSTRUCTIONS, TOOLS } from "../apps/web/lib/mcp-tools";
 import { resetRateLimits } from "../apps/web/lib/rate-limit";
@@ -70,7 +70,7 @@ async function person(name: string) {
   const events = async (jobId: string, list: J[], headers: J = bearer) => { const res = await reportJob(post(`/api/helper/jobs/${jobId}`, { events: list }, headers), idOf(jobId)); return { status: res.status, body: await res.json() as J }; };
   const read = async (jobId: string) => (await (await readJob(new NextRequest(`${ORIGIN}/api/helper/jobs/${jobId}?from=0`, { headers: cookie }), idOf(jobId))).json()) as J;
   const helperUpload = async (bytes: Uint8Array, query = "?name=character-3d.stl", headers: J = bearer, id = projectId) => { const res = await uploadPost(new NextRequest(`${ORIGIN}/api/projects/${id}/uploads${query}`, { method: "POST", headers: { "content-type": "model/stl", ...headers }, body: bytes }), idOf(id)); return { status: res.status, body: await res.json() as J }; };
-  const project = async () => (await (await uploadList(new NextRequest(`${ORIGIN}/api/projects/${projectId}/uploads`, { headers: cookie }), idOf(projectId))).json()).project as LocalProject;
+  const project = async () => (await (await shapeGet(new NextRequest(`${ORIGIN}/api/projects/${projectId}/shape3d?project=1`, { headers: cookie }), idOf(projectId))).json()).project as LocalProject;
   const patch = async (uploadId: string, body: J) => { const res = await uploadPatch(new NextRequest(`${ORIGIN}/api/projects/${projectId}/uploads/${uploadId}`, { method: "PATCH", headers: { "content-type": "application/json", origin: ORIGIN, ...cookie }, body: JSON.stringify(body) }), { params: Promise.resolve({ id: projectId, uploadId }) }); return { status: res.status, body: await res.json() as J }; };
   const cancel = async () => { const res = await shapeCancel(new NextRequest(`${ORIGIN}/api/projects/${projectId}/shape3d`, { method: "DELETE", headers: { origin: ORIGIN, ...cookie } }), idOf(projectId)); return { status: res.status, body: await res.json() as J }; };
   return { user, cookie, bearer, projectId, tool, hello, info, start, events, read, helperUpload, project, patch, cancel };
@@ -379,6 +379,22 @@ describe("A2. 크기 맞추기와 돌리기", () => {
     expect((twice.body.project as LocalProject).uploads![0].scale).toMatchObject({ longestMm: 30 });
     expect(Math.round((twice.body.project as LocalProject).uploads![0].scale!.factor)).toBe(30);
   });
+
+  it("속 비우기와 이어진다: 크기를 정하기 전에는 비우지 않고, 크기나 방향을 바꾸면 전에 만든 속 빈 파일을 지운다", async () => {
+    const { a, uploadId } = await generated("속 비우기");
+    const hollow = async (body: unknown) => { const res = await hollowPost(new NextRequest(`${ORIGIN}/api/projects/${a.projectId}/uploads/${uploadId}`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, ...a.cookie }, body: JSON.stringify(body) }), { params: Promise.resolve({ id: a.projectId, uploadId }) }); return { status: res.status, body: await res.json() }; };
+    const early = await hollow({ wallMm: 2, mode: "whole" });
+    expect(early.status).toBe(422);
+    expect(early.body.error).toContain("먼저 크기를 정해 주세요");
+    expect((await a.project()).uploads![0].hollowed).toBeUndefined();
+    expect((await a.patch(uploadId, { longestMm: 60 })).status).toBe(200);
+    const made = await hollow({ wallMm: 2, mode: "whole" });
+    expect(made.status).toBe(200);
+    expect((await a.project()).uploads![0].hollowed).toMatchObject({ wallMm: 2 });
+    const turned = await a.patch(uploadId, { turn: "x" });
+    expect(turned.status).toBe(200);
+    expect((await a.project()).uploads![0].hollowed).toBeUndefined();
+  }, 120_000);
 
   it("범위 밖 숫자, STEP, 없는 파일은 거절한다", async () => {
     const { a, uploadId } = await generated("크기 거절");

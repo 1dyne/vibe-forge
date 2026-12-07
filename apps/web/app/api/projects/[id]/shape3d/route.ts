@@ -38,7 +38,9 @@ async function handleGET(request: NextRequest, context: { params: Promise<{ id: 
   return NextResponse.json({
     online: !!helper?.online, shape3d: helper?.shape3d ?? null, advice: shape3dAdvice(!!helper?.online, helper?.shape3d),
     job: job ? { id: job.id, step: job.shape3d?.step ?? null, cancelling: !!job.shape3d?.cancel } : null,
-    limits: { imageBytes: SHAPE3D_IMAGE.maxBytes, mimes: SHAPE3D_IMAGE.mimes }
+    limits: { imageBytes: SHAPE3D_IMAGE.maxBytes, mimes: SHAPE3D_IMAGE.mimes },
+    // ?project=1: 연결 앱이 결과를 올린 뒤 화면이 목록을 새로 그릴 때만 달라고 한다(올리기·고치기 응답과 같은 것이 소유자에게만 간다)
+    ...(new URL(request.url).searchParams.get("project") === "1" ? { project: found.project } : {})
   }, { headers: { "cache-control": "no-store" } });
 }
 
