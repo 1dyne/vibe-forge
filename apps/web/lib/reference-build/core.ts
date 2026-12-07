@@ -73,8 +73,10 @@ export function licenseTable(ref: ReferenceBuild) {
       : l.status === "unread" ? "읽지 못했어요. 공유하거나 팔기 전에 원문에서 조건을 확인하고, 없으면 원작자에게 확인해 주세요."
       : l.conditions.length ? "" : "라이선스 이름은 읽었지만 조건 글은 옮기지 못했어요. 원문에서 조건을 확인해 주세요."
   }));
+  // 세 쓰임에 똑같은 원문 조건을 나란히 놓는다. 어느 조건이 어느 쓰임에 걸리는지는 달그락이 가르지 않는다.
+  const side = rows.map((r) => ({ scope: r.label, name: r.name, conditions: r.conditions, note: r.note }));
   const uses = (Object.keys(USES) as Array<keyof typeof USES>).map((use) => ({
-    use, label: USES[use],
+    use, label: USES[use], conditions: side,
     // 판단하지 않는다: 어느 쓰임이든 같은 원문 조건을 놓고, 사람이 읽고 정한다
     say: use === "personal" ? "혼자 만들어 쓸 때도 아래 조건이 걸릴 수 있어요. 원문 조건을 읽어 주세요."
       : use === "share" ? "고쳐서 공유할 때는 출처 표시, 같은 조건으로 공유 같은 조건이 걸릴 수 있어요. 아래 원문 조건을 자리마다 확인해 주세요."
@@ -255,7 +257,7 @@ export function referenceMarkdown(project: LocalProject): string {
     "## 출처 표시", "", attributionText(ref), "",
     "## 라이선스", "", "달그락은 써도 되는지 판단하지 않아요. 원문의 조건을 자리마다 그대로 옮겼어요.", "",
     ...t.rows.flatMap((r) => [`### ${r.label}`, "", `- 라이선스: ${r.name}`, `- 원작자 표시: ${r.holder ?? NOT_READ}`, `- 읽은 곳: ${src(r.source)}`, ...(r.conditions.length ? ["- 원문 조건:", ...r.conditions.map((c) => `  - ${c}`)] : []), ...(r.note ? [`- ${r.note}`] : []), ""]),
-    "### 쓰임별로 볼 것", "", ...t.uses.map((u) => `- **${u.label}**: ${u.say}`), ...(t.advice ? ["", `> ${t.advice}`] : []), "",
+    "### 쓰임별로 볼 것", "", ...t.uses.flatMap((u) => [`- **${u.label}**: ${u.say}`, ...u.conditions.flatMap((c) => c.conditions.length ? c.conditions.map((x) => `  - ${c.scope} (${c.name}): ${x}`) : [`  - ${c.scope}: ${c.note || c.name}`])]), ...(t.advice ? ["", `> ${t.advice}`] : []), "",
     "## 원작에서 들여온 것", "",
     `- 보드: ${ref.board.model ?? NOT_READ} · 공급 전압 ${ref.board.supplyVoltage != null ? `${ref.board.supplyVoltage}V` : NOT_READ} (${where(ref.board.source)})`, "",
     "### 부품", "", "| 이름 | 수량 | 구실 | 구매 링크 | 부품 카드 | 읽은 곳 |", "|---|---|---|---|---|---|",
@@ -267,8 +269,8 @@ export function referenceMarkdown(project: LocalProject): string {
     "### 원작의 조립 순서 (요약)", "", ...(ref.assembly.length ? ref.assembly.map((a, i) => `${i + 1}. ${a.text} (${where(a.source)})`) : [`- ${NOT_READ}`]), "",
     "### 원작이 밝힌 주의점", "", ...(ref.cautions.length ? ref.cautions.map((a) => `- ${a.text} (${where(a.source)})`) : [`- ${NOT_READ}. 없다는 뜻이 아니에요.`]), "",
     "## 원작에서 확인하지 못한 것", "", ...(un.length ? un.map((u) => `- ${u}`) : ["- 없어요."]), "",
-    "## 검사가 원작과 다르게 말한 곳", "", ...(decisions.length ? decisions.flatMap((d) => [`- **${d.status === "open" ? "아직 고르지 않음" : d.status === "keep_original" ? "원작대로 두기로 함" : "고치기로 함"}**${d.decidedAt ? ` (${d.decidedAt.slice(0, 10)})` : ""}`, `  - 원작: ${d.original}`, `  - 검사: ${d.check}`, ...(d.note ? [`  - 적은 말: ${d.note}`] : [])]) : ["- 없어요."]),
-    ...pastDecisions(ref, decisions).flatMap((d) => [`- **${d.choice === "keep_original" ? "원작대로 두기로 함" : "고치기로 함"}** (${d.decidedAt.slice(0, 10)}, 지금은 검사에 나오지 않아요)`, `  - 원작: ${d.original}`, `  - 검사: ${d.check}`]), "",
+    "## 검사가 원작과 다르게 말한 곳", "", ...(decisions.length ? decisions.flatMap((d) => [`- **${d.status === "open" ? "아직 고르지 않음" : d.status === "keep_original" ? "원작대로 두기로 함" : "고치기로 함"}**${d.decidedAt ? ` (${d.decidedAt.slice(0, 10)})` : ""}`, `  - 원작: ${d.original}`, `  - 검사: ${d.check}`, ...(d.note ? [`  - 적은 말: ${d.note}`] : [])]) : pastDecisions(ref, decisions).length ? [] : ["- 없어요."]),
+    ...pastDecisions(ref, decisions).flatMap((d) => [`- **${d.choice === "keep_original" ? "원작대로 두기로 함" : "고치기로 함"}** (${d.decidedAt.slice(0, 10)}, 지금은 검사에 나오지 않아요)`, `  - 원작: ${d.original}`, `  - 검사: ${d.check}`, ...(d.note ? [`  - 적은 말: ${d.note}`] : [])]), "",
     "## 원작과 달라진 곳", "", ...(devs.length ? devs.map((d) => `- ${d.what}: 원작 ${d.original} → 지금 ${d.now}. ${d.why}`) : [ref.applied ? "- 없어요. 들여온 그대로예요." : "- 아직 설계 자리에 넣지 않았어요."]), ""
   ].join("\n");
 }

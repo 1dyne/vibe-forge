@@ -290,3 +290,10 @@ export function referenceNext(project: LocalProject): string {
   if (devs) out.push(`원작과 달라진 곳이 ${devs}개 있어요(referenceBuild.deviations).`);
   return out.join(" ");
 }
+
+/** 원작을 설계 자리에 넣은 프로젝트는 하우징의 출발점이 '세 갈래 비교'가 아니라 원작의 외형 파일이다 */
+export function referenceHousingStatus<T extends { start: string | null }>(project: LocalProject, status: T): T {
+  if (!project.referenceBuild?.applied) return status;
+  const files = project.referenceBuild.shapeFiles.length;
+  return { ...status, start: files ? "원작이 외형을 이미 정했어요. 원작의 외형 파일을 사람이 올리면 그 파일을 부위의 제작 파일로 써요. 방식 비교는 건너뛰어요." : "원작에서 외형 파일을 확인하지 못했어요. 원작이 케이스를 어떻게 만들었는지 사용자와 확인하고, 없으면 그때 하우징을 정해요." };
+}

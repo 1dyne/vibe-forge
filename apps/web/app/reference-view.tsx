@@ -74,7 +74,7 @@ export function ReferenceView({ project, onProject, connectorOnly = false }: { p
         {r.conditions.length > 0 && <><p className="ref-quote-label">원문 조건</p><ul className="ref-quote">{r.conditions.map((c, i) => <li key={i}>{c}</li>)}</ul></>}
         {r.note && <p className="notice">{r.note}</p>}
       </article>)}
-      <div className="ref-uses" aria-label="쓰임별로 볼 것">{t.uses.map((u) => <div key={u.use}><b>{u.label}</b><p>{u.say}</p></div>)}</div>
+      <div className="ref-uses" aria-label="쓰임별로 볼 것">{t.uses.map((u) => <div key={u.use}><strong>{u.label}</strong><p>{u.say}</p><ul>{u.conditions.map((c) => c.conditions.length ? c.conditions.map((x, i) => <li key={`${c.scope}-${i}`}><b>{c.scope}</b> ({c.name}): {x}</li>) : <li key={c.scope}><b>{c.scope}</b>: {c.note || c.name}</li>)}</ul></div>)}</div>
       {t.advice && <p className="notice">{t.advice}</p>}
       <details><summary>출처 표시 글 (내려받는 문서에 자동으로 들어가요)</summary><pre className="ref-credit">{brief.attribution}</pre></details>
     </section>

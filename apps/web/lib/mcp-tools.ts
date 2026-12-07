@@ -55,7 +55,7 @@ import { tools as firmwareTools, GUIDE_SECTION as FIRMWARE_GUIDE } from "./tools
 import { tools as scopeTools, GUIDE_SECTION as SCOPE_GUIDE } from "./tools/scope-tools";
 import { BUILD_GATED_TOOLS, analysisLine, gateMessage, gateNext, gateOpen, gateState } from "./analysis";
 import { tools as housingTools, GUIDE_SECTION as HOUSING_FLOW_GUIDE } from "./tools/housing-tools";
-import { tools as referenceTools, GUIDE_SECTION as REFERENCE_GUIDE, referenceNext } from "./tools/reference-tools";
+import { tools as referenceTools, GUIDE_SECTION as REFERENCE_GUIDE, referenceNext, referenceHousingStatus } from "./tools/reference-tools";
 import { referenceBrief } from "./reference-build/core";
 import { uploadsBrief } from "./uploads/service";
 import { fabricationNext, flagAfterCircuitChange, formChangeReasons, fitShortages, housingChangeReasons, housingStatus, housingStepBlockers, recheckOf, requiredInner, requiredOpenings } from "./housing-fit";
@@ -483,7 +483,7 @@ function summarize(project: LocalProject, context: ToolContext) {
     productFormFindings: project.productForm ? checkProductForm(project.productForm) : [],
     housing: project.housing ?? null,
     // 하우징 흐름 한눈에: 임시(부품만)인지, 필요한 안쪽 치수·구멍, 세 갈래 비교, 기성품 후보 판정, 다시 확인할 것. lib/housing-fit.ts
-    housingStatus: housingStatus(project),
+    housingStatus: referenceHousingStatus(project, housingStatus(project)),
     provisional: provisionalReasons(project),
     // 언제 사야 하는지. 구매를 권하는 쪽은 모델이라, 모델이 이걸 봐야 한다.
     sourcing: project.build ? sourcingLines(project).map((line) => ({ ref: line.ref, name: line.name, when: line.verdict, why: line.reason })) : [],

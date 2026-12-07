@@ -123,6 +123,9 @@ export function useUploadAsForm(p: LocalProject, uploadId: string): ProductForm 
   };
   delete form.partsOnly;
   delete form.recheck;
+  // 부품을 나란히 늘어놓은 임시 배치(원작을 들여올 때 만든 것)는 실제 자리가 아니다. 외형만 바꿨으니 그 표시를 이어 간다.
+  const applied = p.referenceBuild?.applied;
+  if (applied?.formAt && before?.updatedAt === applied.formAt) applied.formAt = now;
   p.productForm = form;
   return form;
 }

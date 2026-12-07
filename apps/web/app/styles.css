@@ -541,7 +541,7 @@ tr.is-new{animation-name:new-flash-row}
 .upload3d{position:relative;width:100%;aspect-ratio:14/10;max-height:420px;min-height:200px;border:1px solid #dce7d6;border-radius:8px;overflow:hidden;background:radial-gradient(circle at 50% 35%,#fff,#eef3ee);cursor:grab;touch-action:none}
 .upload3d:active{cursor:grabbing}.upload3d canvas{display:block;width:100%!important;height:100%!important}
 .upload-fit{border-radius:8px;padding:8px 10px;font-size:12px;background:#f2f7f4;border:1px solid #cfe1d8}
-.upload-fit.short,.upload-fit.tight{background:#fdf8e8;border-color:#ead9a6}.upload-fit.unknown{background:#f3f4f3;border-color:var(--line)}
+.upload-fit.short,.upload-fit.tight{background:#fdf8e8;border-color:#ead9a6}.upload-fit.no_parts,.upload-fit.unmeasured{background:#f3f4f3;border-color:var(--line)}
 .upload-findings{list-style:none;padding:0!important;margin:6px 0;display:grid;gap:6px}.upload-findings li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:start}
 .upload-link{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px}.upload-actions{display:flex;flex-wrap:wrap;gap:6px}.upload-actions button,.upload-actions a{font-size:12px;padding:5px 10px}
 @media(max-width:540px){.ref-uses{grid-template-columns:1fr}.ref-table{font-size:11px}.ref-table th,.ref-table td{padding:5px 4px}}
