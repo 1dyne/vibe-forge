@@ -70,7 +70,7 @@
 2. 서비스 **Settings → Source → Root Directory**: `services/compile-worker`
    - 이 폴더에 `Dockerfile`이 있어서 Railway가 그것으로 만든다. Dockerfile 경로를 따로 적을 필요는 없다.
    - 이 폴더만 가져가므로 저장소의 다른 파일은 워커 이미지에 들어가지 않는다.
-3. **Settings → Source → Watch Paths**: `services/compile-worker/**` (다른 곳을 고쳤을 때 5GB짜리 이미지를 다시 만들지 않게)
+3. **Settings → Source → Watch Paths**: `services/compile-worker/**` (다른 곳을 고쳤을 때 6GB짜리 이미지를 다시 만들지 않게)
 4. **Settings → Networking**: Public Networking에서 **도메인을 만들지 않는다.** Private Networking은 기본으로 켜져 있다.
 5. 볼륨을 붙이지 않는다. DB를 연결하지 않는다.
 
@@ -116,7 +116,7 @@
 
 | 무엇 | 값 | 근거 |
 |---|---|---|
-| 이미지 크기 | `avr esp32 rp2040`: 5GB 안팎. `esp32`만: 4.5GB 안팎. `avr`만: 0.8GB 안팎 | 설치 뒤 크기를 더한 것(ESP32 3.9GB, AVR 0.33GB, 라이브러리 0.17GB, arduino-cli 0.04GB, 바탕 이미지). `rp2040:rp2040`은 재지 못함 |
+| 이미지 크기 | `avr esp32 rp2040`: 6.4GB 안팎. `avr esp32`: 4.7GB 안팎. `esp32`만: 4.4GB 안팎. `avr`만: 0.8GB 안팎 | 설치 뒤 크기를 더한 것(ESP32 3.9GB, RP2040 1.7GB, AVR 0.33GB, 라이브러리 0.17GB, arduino-cli 0.04GB, 바탕 이미지 약 0.25GB). 풀어 놓은 크기다 |
 | 첫 빌드 시간 | 재지 못함. 이 작업 환경에서 ESP32 내려받기와 설치만 48초, 라이브러리 40초, 코어 미리 만들기 보드마다 12~18초 | Railway의 빌드 속도는 모름 |
 | 메모리 | 권장 4GB 한도. 최소 2GB | 동시 2 × 컴파일러 2개. ESP32 컴파일러 하나가 수백 MB를 쓴다고 보고 잡은 값이고, 실제로 재지는 못했다. 쉬는 동안은 Node 하나(수십 MB) |
 | CPU | 2 vCPU 이상 | 동시 2 × `--jobs 2` |
