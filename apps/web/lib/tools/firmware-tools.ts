@@ -14,10 +14,10 @@ export const GUIDE_SECTION = `## 펌웨어 설명과 올린 기록 (set_firmware
 - normal: 정상이면 보이는 것. faults: 고장 신호(sign) → 뜻(meaning) → 다음 동작(next).
 - version은 소스의 #define FW_VERSION "x.y.z"와 같게 쓴다. 소스에 버전을 꼭 넣는다(올린 기록이 버전을 소스에서 읽는다). baud는 Serial.begin 숫자.
 - 테스트 계획(set_test_plan)의 expect.serial은 이 serialLines의 pattern과 같은 말로 쓴다. 화면은 기대 줄이 나왔는지 표시만 하고, 통과는 사람이 버튼으로 정한다.
-- 사람이 "Arduino IDE로 올렸어요"라고 말하면 record_firmware_flash로 기록한다(버전을 모르면 null). 화면에서 올리면 화면이 스스로 기록한다.
+- 사람이 "Arduino IDE로 올렸어요"라고 말하면 record_firmware_flash로 기록한다(버전을 모르면 null). 화면에서 올리면 화면이 스스로 기록한다. 연결 앱이 이 컴퓨터에서 올렸으면(사람이 연결 앱 창에서 허락한 것) method를 helper로 적는다.
 `;
 
-const FlashInput = z.object({ projectId: z.string().uuid(), version: z.string().trim().min(1).max(32).nullable(), ok: z.boolean(), note: z.string().max(300).optional() }).strict();
+const FlashInput = z.object({ projectId: z.string().uuid(), version: z.string().trim().min(1).max(32).nullable(), ok: z.boolean(), note: z.string().max(300).optional(), method: z.enum(["ide", "helper"]).optional() }).strict();
 
 export const tools: ToolDefinition[] = [
   {
@@ -49,15 +49,17 @@ export const tools: ToolDefinition[] = [
     }
   },
   {
-    name: "record_firmware_flash", title: "펌웨어를 올린 기록 (사람이 말해 준 것)",
-    description: "사람이 Arduino IDE 등으로 직접 올렸다고 말했을 때 버전과 성공 여부를 남긴다. 사람이 말하지 않은 업로드는 적지 않는다. 버전을 모르면 null.",
-    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "version", "ok"], properties: { projectId: projectIdSchema, version: { type: ["string", "null"] }, ok: { type: "boolean" }, note: { type: "string" } } },
+    name: "record_firmware_flash", title: "펌웨어를 올린 기록 (사람이 말해 준 것 · 연결 앱이 올린 것)",
+    description: "사람이 Arduino IDE 등으로 직접 올렸다고 말했을 때(method: ide), 또는 연결 앱이 이 컴퓨터에서 올리고 사람이 확인 창에서 허락했을 때(method: helper) 버전과 성공 여부를 남긴다. 사람이 말하지도, 연결 앱이 올리지도 않은 업로드는 적지 않는다. 버전을 모르면 null.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "version", "ok"], properties: { projectId: projectIdSchema, version: { type: ["string", "null"] }, ok: { type: "boolean" }, note: { type: "string" }, method: { type: "string", enum: ["ide", "helper"], description: "ide = 사람이 직접 올렸다고 말함(기본), helper = 연결 앱이 이 컴퓨터에서 올림" } } },
     run: async (input, context) => {
       const parsed = FlashInput.parse(input) as z.infer<typeof FlashInput>;
       const project = await kit.ownedProject(parsed.projectId, context);
       const board = boardFlashFor(boardCatalogId(project))?.boardName ?? project.build?.blueprint.board ?? "보드 미정";
-      const updated = await mutateProject(parsed.projectId, (p) => { addFlash(p, { id: randomUUID(), version: parsed.version ?? null, at: new Date().toISOString(), board, method: "ide", by: "agent", ok: parsed.ok, ...(parsed.note ? { note: parsed.note } : {}) }); });
-      return kit.stored(updated, context, `올린 기록을 남겼어요: ${board}${parsed.version ? ` · ${parsed.version}` : ""} · ${parsed.ok ? "성공" : "실패"}. 지금까지 ${firmwareBrief(updated).flashCount}번.`);
+      // method를 보내지 않는 연결 앱(0.x)은 note를 "연결 앱이 이 컴퓨터에서 올렸어요"로 시작한다. 그것도 연결 앱이 올린 것으로 적는다.
+      const method = parsed.method ?? (parsed.note?.startsWith("연결 앱이 이 컴퓨터에서 올렸어요") ? "helper" : "ide");
+      const updated = await mutateProject(parsed.projectId, (p) => { addFlash(p, { id: randomUUID(), version: parsed.version ?? null, at: new Date().toISOString(), board, method, by: "agent", ok: parsed.ok, ...(parsed.note ? { note: parsed.note } : {}) }); });
+      return kit.stored(updated, context, `올린 기록을 남겼어요: ${board}${parsed.version ? ` · ${parsed.version}` : ""} · ${parsed.ok ? "성공" : "실패"}${method === "helper" ? " · 연결 앱이 올림" : ""}. 지금까지 ${firmwareBrief(updated).flashCount}번.`);
     }
   }
 ];

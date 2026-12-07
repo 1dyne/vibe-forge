@@ -184,7 +184,7 @@ export function FirmwareFlash({ project, onAction, busy }: { project: LocalProje
       {!forceIde && decision.fix && <p>👉 {decision.fix}</p>}
       {decision.path === "web" && <button className="link-btn" onClick={() => setForceIde(!forceIde)}>{forceIde ? "이 화면에서 올리기로 돌아가기" : "Arduino IDE로 올릴래요"}</button>}
     </div>
-    {recorded && <p className="muted fw-last">마지막으로 올린 것: {recorded.version ? `v${recorded.version} · ` : ""}{new Date(recorded.at).toLocaleString("ko-KR")} · {recorded.method === "web" ? "이 화면에서" : "Arduino IDE로"}</p>}
+    {recorded && <p className="muted fw-last">마지막으로 올린 것: {recorded.version ? `v${recorded.version} · ` : ""}{new Date(recorded.at).toLocaleString("ko-KR")} · {recorded.method === "web" ? "이 화면에서" : recorded.method === "helper" ? "연결 앱이 내 컴퓨터에서 (연결 앱 창에서 허락)" : "Arduino IDE로"}</p>}
 
     <div className="fw-grid">
       <div className="fw-main">

@@ -40,3 +40,13 @@ export function openQa(version?: number) {
   qaRequest.version = version ?? null;
   window.dispatchEvent(new CustomEvent<{ version?: number }>(OPEN_QA_EVENT, { detail: { version } }));
 }
+
+/** 화면의 다른 곳(필기 쪽 등)에서 만든 그림을 대화 입력칸의 사진 첨부로 넘긴다. 입력칸(helper-composer)이 받으면 accept를 부른다 */
+export type AttachPhotoDetail = { name: string; dataUrl: string; accept?: () => void };
+export const ATTACH_PHOTO_EVENT = "forge:attach-photo";
+/** 입력칸이 받았으면 true. 입력칸이 없는 화면(커넥터만 쓰는 경우)이면 false */
+export function attachPhotoToChat(name: string, dataUrl: string): boolean {
+  let taken = false;
+  window.dispatchEvent(new CustomEvent<AttachPhotoDetail>(ATTACH_PHOTO_EVENT, { detail: { name, dataUrl, accept: () => { taken = true; } } }));
+  return taken;
+}
