@@ -10,18 +10,21 @@ export class CodeError extends Error {
 export const emptySpace = (): CodeSpace => ({ version: 1, files: [], changes: [], seq: 0, batch: 0 });
 
 const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$|^\.[A-Za-z0-9_][A-Za-z0-9._-]{0,62}$/;
+// 한글 이름은 달그락이 설계에서 만드는 안내 파일(리눅스 설정 묶음의 01-OS-준비.md 등)에만 쓰인다.
+// 서버가 만들 때와, 이미 있는 파일을 읽고 고칠 때만 받아 준다. 사람과 AI가 새로 만드는 파일 이름에는 쓸 수 없다.
+const SEGMENT_HANGUL = /^[A-Za-z0-9_가-힣][A-Za-z0-9가-힣._-]{0,63}$/;
 // 글 파일만 둔다. 실행 파일·압축 파일 같은 것은 이름에서 막는다.
 const BLOCKED_EXT = /\.(exe|dll|so|dylib|bin|elf|hex|uf2|zip|tar|gz|7z|rar|png|jpe?g|gif|webp|pdf|mp[34]|wav|woff2?|ttf)$/i;
 
 /** 경로를 정리하고 검사한다. 폴더는 /로 나눈다 */
-export function cleanPath(raw: string): string {
+export function cleanPath(raw: string, opts: { hangul?: boolean } = {}): string {
   const path = String(raw ?? "").trim().replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+/g, "/");
   if (!path || path.length > 160) throw new CodeError("path", "파일 경로는 1~160자로 적어 주세요.");
   if (path.startsWith("/") || path.endsWith("/")) throw new CodeError("path", "경로는 폴더/파일이름 모양으로 적어 주세요(맨 앞과 끝에 /를 두지 않아요).");
   const parts = path.split("/");
   if (parts.length > 6) throw new CodeError("path", "폴더는 다섯 단계까지만 만들 수 있어요.");
   for (const part of parts) {
-    if (part === "." || part === ".." || !SEGMENT.test(part)) throw new CodeError("path", `경로의 ‘${part.slice(0, 40)}’는 쓸 수 없어요. 영문·숫자·밑줄·점·빼기표만 쓰고, ..은 쓸 수 없어요.`);
+    if (part === "." || part === ".." || !(SEGMENT.test(part) || (opts.hangul && SEGMENT_HANGUL.test(part)))) throw new CodeError("path", `경로의 ‘${part.slice(0, 40)}’는 쓸 수 없어요. 영문·숫자·밑줄·점·빼기표만 쓰고, ..은 쓸 수 없어요.`);
   }
   if (parts[0] === ".git") throw new CodeError("path", ".git 폴더는 둘 수 없어요.");
   if (BLOCKED_EXT.test(path)) throw new CodeError("binary", "코드 작업 공간에는 글 파일만 둘 수 있어요(그림·압축·실행 파일은 안 돼요).");
@@ -67,12 +70,12 @@ function trimHistory(space: CodeSpace) {
 
 export type FileInfo = { path: string; bytes: number; lines: number; updatedAt: string; by: CodeActor };
 export function listFiles(space: CodeSpace, under?: string): FileInfo[] {
-  const prefix = under ? `${cleanPath(under)}/` : "";
+  const prefix = under ? `${cleanPath(under, { hangul: true })}/` : "";
   return space.files.filter((f) => !prefix || f.path.startsWith(prefix)).map((f) => ({ path: f.path, bytes: bytesOf(f.content), lines: lineCount(f.content), updatedAt: f.updatedAt, by: f.by })).sort((a, b) => a.path.localeCompare(b.path));
 }
 
 export function getFile(space: CodeSpace, rawPath: string): CodeFile {
-  const path = cleanPath(rawPath);
+  const path = cleanPath(rawPath, { hangul: true });
   const file = find(space, path);
   if (!file) {
     const base = path.split("/").pop()!.toLowerCase();
@@ -108,7 +111,8 @@ export function readFile(space: CodeSpace, rawPath: string, from?: number, to?: 
 
 /** 새로 쓰거나 통째로 바꾼다. 긴 파일을 통째로 바꾸려면 overwrite가 있어야 한다 */
 export function writeFile(space: CodeSpace, rawPath: string, content: string, by: CodeActor, opts: { overwrite?: boolean; now?: Date; note?: string; op?: CodeChange["op"] } = {}): CodeChange {
-  const path = cleanPath(rawPath);
+  const lenient = cleanPath(rawPath, { hangul: true });
+  const path = by === "server" || find(space, lenient) ? lenient : cleanPath(rawPath);
   const now = opts.now ?? new Date();
   const existing = find(space, path);
   checkContent(space, path, content);

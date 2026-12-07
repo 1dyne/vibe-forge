@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LocalProject } from "../lib/project-types";
 import type { CodeScreen, ScreenFile } from "../lib/code-space/screen";
+import type { CodeUnitBrief } from "../lib/code-space/service";
 import { diffLines, type DiffLine } from "../lib/code-space/ops";
 import { highlight, langOf } from "../lib/code-space/highlight";
 import { PREVIEW_ALLOW, PREVIEW_SANDBOX, buildPreview } from "../lib/code-space/preview";
@@ -97,6 +98,8 @@ export default function CodeView({ project, onProject, connectorOnly = false }: 
   const [draft, setDraft] = useState<string | null>(null);
   const [newPath, setNewPath] = useState<string | null>(null);
   const [treeOpen, setTreeOpen] = useState(false);
+  // 장치를 따로 적은 설계에서 지금 보는 장치. null은 '전체'. 장치가 둘 이상이면 사람이 고른다(첫 장치로 알아서 정하지 않는다)
+  const [unitPick, setUnitPick] = useState<string | null>(null);
   const stamp = project.codeSpace?.updatedAt ?? "";
   const basis = project.codeSpace ? `${project.designRevision}:${project.dataContract?.updatedAt ?? ""}:${JSON.stringify(project.power?.modes ?? "").length}` : "";
   const base = `/api/code/${project.id}`;
@@ -126,8 +129,12 @@ export default function CodeView({ project, onProject, connectorOnly = false }: 
     } finally { setBusy(false); }
   }, [base, take]);
 
-  const files = screen?.files ?? [];
-  const file = files.find((f) => f.path === selected) ?? files.find((f) => f.path === screen?.brief.firmware.main) ?? files[0] ?? null;
+  const allFiles = screen?.files ?? [];
+  const units = screen?.brief.units ?? [];
+  const unit = units.length === 1 ? units[0] : units.find((u) => u.id === unitPick) ?? null;
+  // 장치를 고르면 그 장치의 폴더와 장치에 속하지 않는 파일(web/, SPEC.md 등)만 보인다
+  const files = useMemo(() => (unit && units.length > 1 ? allFiles.filter((f) => f.path.startsWith(unit.dir) || !units.some((u) => f.path.startsWith(u.dir))) : allFiles), [allFiles, unit, units]);
+  const file = files.find((f) => f.path === selected) ?? files.find((f) => f.path === (unit ? unit.firmware.main : screen?.brief.firmware.main)) ?? files[0] ?? null;
   const aiFiles = screen?.aiBatch?.files ?? [];
   const aiChanged = useMemo(() => new Set(aiFiles.map((f) => f.path)), [aiFiles]);
   const recheck = useMemo(() => new Set((screen?.brief.recheck ?? []).map((r) => r.path)), [screen]);
@@ -143,7 +150,13 @@ export default function CodeView({ project, onProject, connectorOnly = false }: 
     return { changed, removedAfter };
   }, [aiFiles, file?.path, file?.content]);
 
-  function open(path: string, line: number | null = null) { setSelected(path); setFocusLine(line); setDraft(null); setTab("file"); setTreeOpen(false); }
+  function open(path: string, line: number | null = null) {
+    // 다른 장치의 파일을 열면 그 장치로 옮겨 간다(고른 장치의 파일만 보이므로)
+    const owner = units.find((u) => path.startsWith(u.dir));
+    if (owner && units.length > 1 && unitPick !== null && owner.id !== unitPick) setUnitPick(owner.id);
+    setSelected(path); setFocusLine(line); setDraft(null); setTab("file"); setTreeOpen(false);
+  }
+  function pickUnit(id: string | null) { setUnitPick(id); setSelected(null); setFocusLine(null); setDraft(null); }
 
   if (error && !screen && !missing) return <section className="code-view"><p className="code-alert" role="alert">{error}</p></section>;
   if (missing) return <section className="code-view code-empty" aria-label="코드">
@@ -163,9 +176,22 @@ export default function CodeView({ project, onProject, connectorOnly = false }: 
   const tabs: Array<[Tab, string]> = [["file", "파일"], ["changes", `바뀐 내용${aiFiles.length ? ` ${aiFiles.length}` : ""}`], ["compile", "컴파일·올리기"], ["preview", "미리보기"], ["run", "실행 안내"]];
   return <section className="code-view" aria-label="코드">
     <header className="code-top">
-      <div><span className="pill">코드</span> <b>{project.name}</b> <small className="muted">파일 {files.length}개 · {kb(brief.bytes)} / {kb(screen.limits.maxTotalBytes)}</small></div>
+      <div><span className="pill">코드</span> <b>{project.name}</b> <small className="muted">파일 {allFiles.length}개 · {kb(brief.bytes)} / {kb(screen.limits.maxTotalBytes)}</small></div>
       <a className="code-zip" href={`${base}/zip`} download>묶음 내려받기 (zip)</a>
     </header>
+
+    {units.length > 0 && <div className="code-units" role="group" aria-label="장치 고르기">
+      <span className="code-units-label">장치</span>
+      {units.length > 1 && <button type="button" className={unit ? "" : "on"} aria-pressed={!unit} onClick={() => pickUnit(null)}>전체</button>}
+      {units.map((u) => <button key={u.id} type="button" className={unit?.id === u.id ? "on" : ""} aria-pressed={unit?.id === u.id} title={`${u.board} · ${u.dir}`} onClick={() => pickUnit(u.id)}>
+        {u.name}{u.count > 1 ? ` ×${u.count}` : ""}
+        {u.pinProblems && <em className={`code-mark ${u.pinProblems.level === "blocked" ? "stop" : "warn"}`}>{u.pinProblems.level === "blocked" ? "고칠 것" : "확인"}</em>}
+        {!u.pinProblems && u.designChanged.length > 0 && <em className="code-mark warn">확인</em>}
+      </button>)}
+      <p className="code-units-note muted">{unit
+        ? <>{unit.board} · <code>{unit.dir}</code>{unit.count > 1 ? ` · 같은 것 ${unit.count}대, 코드는 한 벌이에요` : ""} · {unit.compilable ? "달그락 안에서 컴파일해요" : unit.platform === "linux" ? "리눅스 컴퓨터라 컴파일하지 않고 폴더째 옮겨 실행해요" : "컴파일하지 않고 그대로 복사해 올려요"}</>
+        : "장치마다 폴더가 따로 있어요. 장치를 고르면 그 장치의 파일과 컴파일만 보여요."}</p>
+    </div>}
 
     {brief.pinProblems && <div className={`code-alert ${brief.pinProblems.level}`} role="alert">
       <b>{brief.pinProblems.level === "blocked" ? "꼭 고칠 문제: 코드의 핀 번호가 승인한 회로와 달라요" : "확인: 코드의 핀 번호가 회로와 달라요 (회로는 아직 승인 전이에요)"}</b>
@@ -230,7 +256,13 @@ export default function CodeView({ project, onProject, connectorOnly = false }: 
       </li>)}</ul> : <p className="muted">기록이 없어요.</p>}
     </div>}
 
-    {tab === "compile" && <CompilePane project={project} screen={screen} base={base} connectorOnly={connectorOnly} onOpen={open} onProject={onProject} />}
+    {tab === "compile" && (units.length > 1 && !unit
+      ? <div className="code-pane">
+          <h4>펌웨어 컴파일</h4>
+          <p>이 프로젝트는 코드가 올라가는 장치가 {units.length}가지예요. 장치마다 보드가 달라서, 어느 장치를 컴파일할지 먼저 골라 주세요.</p>
+          <ul className="code-unit-list">{units.map((u) => <li key={u.id}><button type="button" onClick={() => pickUnit(u.id)}>{u.name}</button> <small className="muted">{u.board} · {u.compilable ? "컴파일해요" : u.platform === "linux" ? "리눅스 컴퓨터라 컴파일하지 않아요" : "컴파일하지 않아요"}</small></li>)}</ul>
+        </div>
+      : <CompilePane key={unit?.id ?? "main"} project={project} screen={screen} unit={unit} base={base} connectorOnly={connectorOnly} onOpen={open} onProject={onProject} />)}
     {tab === "preview" && <PreviewPane screen={screen} baud={project.dataContract?.baud ?? 115200} />}
     {tab === "run" && <div className="code-pane">
       <h4>달그락 안에서 되는 것과 안 되는 것</h4>
@@ -251,8 +283,11 @@ export default function CodeView({ project, onProject, connectorOnly = false }: 
 
 // ─── 컴파일과 올리기 ────────────────────────────────────────────────
 
-function CompilePane({ project, screen, base, connectorOnly, onOpen, onProject }: { project: LocalProject; screen: CodeScreen; base: string; connectorOnly: boolean; onOpen: (path: string, line?: number | null) => void; onProject?: (project: LocalProject) => void }) {
-  const board = boardFlashFor(boardCatalogId(project));
+function CompilePane({ project, screen, unit, base, connectorOnly, onOpen, onProject }: { project: LocalProject; screen: CodeScreen; /** 장치를 따로 적은 설계에서 고른 장치. 예전 프로젝트는 null */ unit: CodeUnitBrief | null; base: string; connectorOnly: boolean; onOpen: (path: string, line?: number | null) => void; onProject?: (project: LocalProject) => void }) {
+  const board = boardFlashFor(boardCatalogId(project, unit?.id));
+  // 같은 장치 여러 대: 어느 한 대에 올리는지 골라야 올린 기록이 그 한 대에 남는다
+  const [instance, setInstance] = useState("");
+  const needInstance = !!unit && unit.count > 1;
   const [view, setView] = useState<CompileView>({ state: "idle", status: [], outcome: null });
   const [flash, setFlash] = useState<FlashView>({ state: "idle", percent: 0, error: null });
   const [portReady, setPortReady] = useState(false);
@@ -262,15 +297,17 @@ function CompilePane({ project, screen, base, connectorOnly, onOpen, onProject }
   const [saved, setSaved] = useState<string | null>(null);
   useEffect(() => { setEnv({ webSerial: !!serialApi(), mobile: isMobile() }); }, []);
   const compiler = screen.compiler;
-  const last = screen.brief.lastCompile;
+  const last = unit ? unit.lastCompile : screen.brief.lastCompile;
   const outcome = view.outcome;
-  const firmware = screen.brief.firmware.main;
+  const firmware = unit ? unit.firmware.main : screen.brief.firmware.main;
+  const version = unit ? unit.firmware.version : screen.brief.firmware.version;
+  const folder = unit ? unit.dir : "firmware/";
 
   async function start() {
     binary.current = null; setSaved(null);
     setFlash({ state: "idle", percent: 0, error: null });
     setView({ state: "running", status: ["컴파일을 시작해요."], outcome: null });
-    const started = await call(`${base}/compile`, {});
+    const started = await call(`${base}/compile`, unit ? { unitId: unit.id } : {});
     if (!started.data.jobId) {
       const d = started.data;
       setView({ state: "done", status: [], outcome: d.status ? d as CompileDone | CompileRefused : { status: "refused", code: "error", reason: d.error ?? "컴파일을 시작하지 못했어요. 잠시 뒤 다시 눌러 주세요.", details: [] } });
@@ -301,9 +338,9 @@ function CompilePane({ project, screen, base, connectorOnly, onOpen, onProject }
   async function connect() { const p = await pickPort(); port.current = p; setPortReady(!!p); }
 
   async function upload() {
-    if (!port.current || !binary.current || outcome?.status !== "done") return;
+    if (!port.current || !binary.current || outcome?.status !== "done" || (needInstance && !instance)) return;
     setFlash({ state: "flashing", percent: 0, error: null });
-    const record = (body: Record<string, unknown>) => call(`/api/projects/${project.id}/firmware`, { action: "flash", method: "web", version: outcome.version, ...body }).then((r) => { if (r.ok && r.data.project && onProject) onProject(r.data.project as LocalProject); });
+    const record = (body: Record<string, unknown>) => call(`/api/projects/${project.id}/firmware`, { action: "flash", method: "web", version: outcome.version, ...(unit ? { unitId: unit.id } : {}), ...(needInstance ? { instance } : {}), ...body }).then((r) => { if (r.ok && r.data.project && onProject) onProject(r.data.project as LocalProject); });
     try {
       await flasher()(port.current, binary.current, { progress: (p) => setFlash((f) => ({ ...f, percent: Math.round(((p.part - 1) * 100 + p.percent) / p.parts) })), log: () => {} });
       setFlash({ state: "done", percent: 100, error: null });
@@ -325,12 +362,29 @@ function CompilePane({ project, screen, base, connectorOnly, onOpen, onProject }
     setSaved(main.name);
   }
 
+  // 컴파일 대상이 아닌 장치(리눅스 컴퓨터 등): 이유와 그 장치의 길을 보여 준다
+  if (unit && !unit.compilable) {
+    const steps = screen.runGuide.steps.filter((s) => s.title.startsWith(`${unit.name} `));
+    return <div className="code-pane">
+      <h4>{unit.name}: 컴파일하지 않는 장치예요</h4>
+      <div className="code-alert changed" role="status"><p>{unit.compileWhy}</p></div>
+      <dl className="code-facts">
+        <dt>보드</dt><dd>{unit.board}</dd>
+        <dt>폴더</dt><dd><code>{unit.dir}</code></dd>
+        <dt>프로그램</dt><dd>{firmware ? <button type="button" className="link-btn" onClick={() => onOpen(firmware)}>{firmware}</button> : "아직 없어요"}</dd>
+      </dl>
+      {steps.map((step) => <article key={step.title} className="code-run-step"><h5>{step.title}</h5><p className="muted">어디서: {step.where}</p><pre>{step.commands.join("\n")}</pre>{step.note && <p className="muted">{step.note}</p>}</article>)}
+      <p className="muted">파일은 <a href={`${base}/zip`} download>묶음 내려받기 (zip)</a>로 받아요. 이 장치의 파일은 묶음 안의 <code>{unit.dir}</code>에 있어요.</p>
+    </div>;
+  }
+
   return <div className="code-pane">
-    <h4>펌웨어 컴파일</h4>
+    <h4>펌웨어 컴파일{unit ? `: ${unit.name}` : ""}</h4>
     <p className="muted">컴파일은 코드를 보드가 알아듣는 형태로 바꾸는 일이에요. 달그락 서버가 대신 해 줘서 내 컴퓨터에 아무것도 설치하지 않아도 돼요.</p>
     <dl className="code-facts">
-      <dt>보드</dt><dd>{board ? board.boardName : "아직 몰라요. 회로에 보드가 정해지면 컴파일할 수 있어요."}</dd>
-      <dt>펌웨어</dt><dd>{firmware ? <button type="button" className="link-btn" onClick={() => onOpen(firmware)}>{firmware}</button> : "아직 없어요 (firmware/ 폴더의 .ino 파일)"}{screen.brief.firmware.version ? ` · v${screen.brief.firmware.version}` : ""}</dd>
+      {unit && <><dt>장치</dt><dd>{unit.name}{unit.count > 1 ? ` · 같은 것 ${unit.count}대 (코드는 한 벌이고, 올리기 전에 unit_config.h의 UNIT_INDEX만 그 한 대의 번호로 바꿔요)` : ""}</dd></>}
+      <dt>보드</dt><dd>{board ? board.boardName : unit ? `${unit.board} (달그락이 컴파일할 줄 아는 보드 목록에 없어요. 회로의 보드를 부품 카드에 있는 보드로 맞춰 주세요.)` : "아직 몰라요. 회로에 보드가 정해지면 컴파일할 수 있어요."}</dd>
+      <dt>펌웨어</dt><dd>{firmware ? <button type="button" className="link-btn" onClick={() => onOpen(firmware)}>{firmware}</button> : `아직 없어요 (${folder} 폴더의 .ino 파일)`}{version ? ` · v${version}` : ""}</dd>
       <dt>서버 컴파일</dt><dd>{compiler.available ? `쓸 수 있어요${compiler.cores.length && compiler.isolation !== "test" ? ` (보드 종류: ${compiler.cores.join(", ")})` : ""}` : `${compiler.reason ?? "지금은 쓸 수 없어요."} 내 컴퓨터에서 달그락 연결 앱을 켜면 그쪽에서 컴파일해요.`}</dd>
       {compiler.available && compiler.libraries.length > 0 && <><dt>쓸 수 있는 라이브러리</dt><dd>{compiler.libraries.join(", ")}</dd></>}
       <dt>횟수</dt><dd>{compiler.remaining ? `이번 시간 ${compiler.remaining.hour}번, 오늘 ${compiler.remaining.day}번 남았어요 ` : ""}<small className="muted">(한 시간 {compiler.perHour}번 · 하루 {compiler.perDay}번, 한 번에 하나씩. 서버의 컴파일 자리를 여러 사람이 나눠 써서 정해 둔 횟수예요.)</small></dd>
@@ -365,7 +419,9 @@ function CompilePane({ project, screen, base, connectorOnly, onOpen, onProject }
         : board?.browserFlash && env?.webSerial && !env.mobile ? <div className="code-flash">
           <p>{board.usbPlug}</p>
           <button type="button" disabled={flash.state === "flashing"} onClick={() => void connect()}>① 보드 연결하기</button>{portReady && <span className="code-good">연결됐어요</span>}
-          <button type="button" className="primary" disabled={!portReady || flash.state === "flashing"} onClick={() => void upload()}>② 보드에 올리기</button>
+          {needInstance && <label className="code-instance">어느 한 대에 올리나요? <select aria-label="올릴 한 대" value={instance} onChange={(e) => setInstance(e.target.value)}><option value="">골라 주세요</option>{unit!.instances.map((i, n) => <option key={i.id} value={i.id}>{i.label} (UNIT_INDEX {n})</option>)}</select></label>}
+          {needInstance && <p className="muted">컴파일하기 전에 unit_config.h의 UNIT_INDEX를 이 한 대의 번호로 바꿨는지 확인해 주세요. 번호가 같으면 두 대가 같은 장치인 척해요.</p>}
+          <button type="button" className="primary" disabled={!portReady || flash.state === "flashing" || (needInstance && !instance)} onClick={() => void upload()}>② 보드에 올리기</button>
           {flash.state === "flashing" && <div className="fw-progress" role="progressbar" aria-valuenow={flash.percent} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${flash.percent}%` }} /><span>{flash.percent}% 올리는 중… 케이블을 건드리지 마세요</span></div>}
           {flash.state === "done" && <p className="code-good" role="status">다 올렸어요. 보드의 동작과 시리얼 줄은 ‘테스트’ 문서의 시리얼 창에서 확인해 주세요.</p>}
           {flash.state === "failed" && <p className="code-alert" role="alert">올리지 못했어요: {flash.error}{board.bootButton ? ` ${board.bootButton.how}` : ""}</p>}

@@ -74,3 +74,12 @@ ul.code-note{padding-left:26px}
   .code-facts{grid-template-columns:1fr}.code-facts dt{font-weight:650;margin-top:6px}
   .code-history li{flex-direction:column;align-items:flex-start}
 }
+/* 장치 고르기 (장치를 따로 적은 설계에서만 보인다) */
+.code-units{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 8px;min-width:0}
+.code-units-label{font-size:11px;color:#6a7a70;margin-right:2px}
+.code-units button{font-size:12px;padding:6px 10px;border-radius:999px;border:1px solid var(--line);background:#f8f9f7;display:inline-flex;gap:5px;align-items:center;max-width:100%;overflow-wrap:anywhere;text-align:left}
+.code-units button.on{background:#dfe7e3;border-color:#75b9a6;font-weight:650;color:#295e49}
+.code-units-note{flex:1 1 100%;margin:2px 0 0;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.code-mark.stop{background:#fae7e4;color:#8c3d39}
+.code-unit-list{list-style:none;margin:8px 0;padding:0;display:grid;gap:8px}.code-unit-list li{overflow-wrap:anywhere}
+.code-instance{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;margin:6px 0}.code-instance select{max-width:100%;min-width:0;font-size:12px;padding:5px 6px;border:1px solid var(--line);border-radius:6px}

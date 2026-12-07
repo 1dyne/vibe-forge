@@ -8,10 +8,30 @@ export const NOT_RUN_HERE = "파이썬·Node 같은 서버 프로그램은 달�
 
 const dirOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".");
 
-export function runGuide(paths: string[], projectName = "project"): RunGuide {
+/** 장치를 따로 적은 설계의 장치 하나(폴더와 플랫폼). lib/code-space/design-link.ts의 runUnits가 만든다 */
+export type RunUnit = { id: string; name: string; dir: string; platform: "arduino" | "micropython" | "linux"; how: string };
+
+export function runGuide(allPaths: string[], projectName = "project", units: RunUnit[] = []): RunGuide {
   const folder = projectName.replace(/[^A-Za-z0-9가-힣_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "project";
   const steps: RunStep[] = [];
-  const has = (re: RegExp) => paths.filter((p) => re.test(p));
+  // 장치 폴더(units/<id>/)의 파일은 그 장치의 길로 안내한다: 리눅스 장치는 설정 묶음의 순서대로. 보드에 올리는 장치의 코드는 여기서 다루지 않는다
+  for (const unit of units) {
+    if (unit.platform !== "linux" || !allPaths.some((p) => p.startsWith(unit.dir))) continue;
+    const here = (name: string) => allPaths.includes(`${unit.dir}${name}`);
+    steps.push({
+      title: `${unit.name} 프로그램 돌리기 (리눅스 컴퓨터)`, where: `${unit.name} · ${unit.how}`,
+      commands: [
+        `cd ${folder}/${unit.dir.replace(/\/$/, "")}`,
+        ...(here("01-OS-준비.md") ? ["# 1) 01-OS-준비.md 대로 운영체제를 준비해요"] : []),
+        ...(here("02-원격-접속-점검표.md") ? ["# 2) 02-원격-접속-점검표.md 를 위에서부터 따라 파일을 기기로 옮겨요"] : []),
+        ...(here("first-boot-setup.sh") ? ["# 3) 기기 안에서 한 번:", "bash first-boot-setup.sh"] : []),
+        ...(here("dalgeurak_app.py") ? ["# 4) 기기 안에서 직접 돌려 볼 때:", "~/dalgeurak/env/bin/python ~/dalgeurak/dalgeurak_app.py"] : [])
+      ],
+      note: "이 장치는 컴파일하지 않아요. 달그락 서버는 이 프로그램을 실행하지 않으니, 기기에서 돌려 보고 나온 글이나 오류를 달그락에게 붙여 주세요. 비밀번호와 토큰은 기기 안의 secrets.env에만 넣어요."
+    });
+  }
+  const paths = allPaths.filter((p) => !units.some((u) => p.startsWith(u.dir)));
+  const has =(re: RegExp) => paths.filter((p) => re.test(p));
   const py = has(/\.py$/i).filter((p) => !/^firmware\//.test(p));
   const requirements = has(/(^|\/)requirements\.txt$/);
   const packages = has(/(^|\/)package\.json$/);
@@ -47,8 +67,8 @@ export function runGuide(paths: string[], projectName = "project"): RunGuide {
 }
 
 /** README에 넣는 글 */
-export function runGuideText(paths: string[], projectName = "project"): string {
-  const guide = runGuide(paths, projectName);
+export function runGuideText(paths: string[], projectName = "project", units: RunUnit[] = []): string {
+  const guide = runGuide(paths, projectName, units);
   const head = "## 내 컴퓨터·리눅스 기기에서 돌리기\n1. 코드 화면의 '묶음 내려받기'로 zip을 받아 풀어요.\n2. 리눅스 기기로 옮기려면 같은 와이파이에서 `scp -r 폴더이름 사용자@기기주소:~/` 를 쓰거나 USB로 옮겨요.";
   if (!guide.steps.length) return `${head}\n3. 서버 프로그램(파이썬·Node)을 만들면 여기에 실행 순서가 생겨요. 코드 화면의 '실행 안내'에서도 볼 수 있어요.`;
   return `${head}\n\n${guide.steps.map((s) => `### ${s.title}\n어디서: ${s.where}\n\n\`\`\`\n${s.commands.join("\n")}\n\`\`\`${s.note ? `\n${s.note}` : ""}`).join("\n\n")}`;

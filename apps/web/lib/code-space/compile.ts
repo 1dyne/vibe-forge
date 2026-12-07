@@ -2,7 +2,7 @@ import { CompileError, boardCatalogId, boardFlashFor, claimCompile, enqueueCompi
 import { helperStatus } from "../helper-relay";
 import type { LocalProject } from "../project-types";
 import { compileLimits, compileRunner, probeCompiler, type RunResult } from "./compiler";
-import { firmwareMain, pinDefs, pinMismatches, PIN_FIX } from "./design-link";
+import { compileNote, firmwareMain, pinDefs, pinMismatches, scopesOf, PIN_FIX, type CodeScope } from "./design-link";
 import { recordCompile } from "./service";
 import type { CodeActor, CodeSpace } from "./types";
 
@@ -16,8 +16,8 @@ import type { CodeActor, CodeSpace } from "./types";
 
 export type CodeProblem = { path: string | null; line: number | null; column: number | null; message: string; plain: string; next: string; excerpt: string | null };
 export type CompileOutcome =
-  | { status: "done"; ok: boolean; jobId: string; board: string; version: string | null; problems: CodeProblem[]; logTail: string; images: ImageMeta[]; by: "server" | "helper"; isolation: string | null; remaining: { hour: number; day: number } }
-  | { status: "refused"; code: "no_board" | "no_firmware" | "not_arduino" | "pins" | "rate" | "busy" | "unavailable" | "too_large"; reason: string; details?: string[] };
+  | { status: "done"; ok: boolean; jobId: string; board: string; version: string | null; problems: CodeProblem[]; logTail: string; images: ImageMeta[]; by: "server" | "helper"; isolation: string | null; remaining: { hour: number; day: number }; /** 장치를 따로 적은 설계일 때 컴파일한 장치 */ unit: { id: string; name: string } | null }
+  | { status: "refused"; code: "no_board" | "no_firmware" | "not_arduino" | "pins" | "rate" | "busy" | "unavailable" | "too_large" | "pick_unit" | "no_unit" | "linux"; reason: string; details?: string[]; /** 고를 수 있는 장치(pick_unit·no_unit일 때) */ units?: Array<{ id: string; name: string; board: string; compilable: boolean }> };
 
 const stateKey = Symbol.for("dalgeurak.codeCompile");
 type State = { runs: Map<string, number[]>; active: number; waiters: Array<() => void> };
@@ -54,8 +54,9 @@ const SKETCH_EXT = /\.(ino|h|hpp|c|cc|cpp|S)$/i;
 export const MAX_FIRMWARE_BYTES = 400_000;
 
 /** 작업 공간에서 컴파일할 파일 묶음: 중심 .ino가 있는 폴더의 소스(와 그 아래 src/)를 한 스케치로 */
-export function sketchFromSpace(space: Pick<CodeSpace, "files">): { sketchName: string; dir: string; main: string; version: string | null; files: Array<{ name: string; content: string }> } | null {
-  const { main, version } = firmwareMain(space);
+export function sketchFromSpace(space: Pick<CodeSpace, "files">, unitDir?: string): { sketchName: string; dir: string; main: string; version: string | null; files: Array<{ name: string; content: string }> } | null {
+  // unitDir을 주면 그 장치 폴더 안의 것만 본다(다른 장치의 코드가 섞이면 안 된다)
+  const { main, version } = firmwareMain(space, unitDir);
   if (!main || !/\.ino$/i.test(main)) return null;
   const dir = main.includes("/") ? main.slice(0, main.lastIndexOf("/") + 1) : "";
   const sketchName = main.slice(dir.length).replace(/\.ino$/i, "").replace(/[^A-Za-z0-9_]/g, "_").replace(/^(?=[0-9])/, "s") || "firmware";
@@ -107,24 +108,58 @@ function imagesFor(run: RunResult, board: BoardFlash, sketchName: string): Array
 
 const plainFor = (problems: CompileProblem[], index: number, message: string) => problems[index] ?? problems.find((p) => p.raw.includes(message.slice(0, 40))) ?? null;
 
+const unitChoices = (scopes: CodeScope[]) => scopes.map((s) => ({ id: s.unit.id, name: s.unit.name, board: s.unit.board, compilable: compileNote(s).compilable }));
+const choiceLines = (scopes: CodeScope[]) => scopes.map((s) => `${s.unit.id}: ${s.unit.name} · ${s.unit.board}${compileNote(s).compilable ? "" : s.platform === "linux" ? " (리눅스 컴퓨터라 컴파일하지 않아요)" : " (컴파일하지 않고 그대로 복사해 올려요)"}`);
+
+/**
+ * 어느 장치를 컴파일할지 정한다. 장치가 둘 이상인데 고르지 않았으면 거절한다:
+ * 첫 장치로 알아서 처리하면 다른 보드용 결과를 엉뚱한 보드에 올리게 된다.
+ * 장치를 따로 적지 않은 예전 프로젝트는 scope가 하나뿐이고, 회로가 아직 없으면 null이다.
+ */
+export function pickScope(project: LocalProject, unitId?: string | null): { scope: CodeScope | null } | Extract<CompileOutcome, { status: "refused" }> {
+  const scopes = scopesOf(project);
+  const multi = scopes.some((s) => s.multi);
+  if (!multi) {
+    if (unitId) return { status: "refused", code: "no_unit", reason: "이 설계는 장치를 따로 나누지 않아서 장치를 고르지 않아요. unitId 없이 다시 해 주세요." };
+    return { scope: scopes[0] ?? null };
+  }
+  if (!unitId) {
+    if (scopes.length === 1) return { scope: scopes[0] };
+    return { status: "refused", code: "pick_unit", reason: `이 프로젝트는 코드가 올라가는 장치가 ${scopes.length}가지라, 어느 장치를 컴파일할지 골라야 해요. 장치마다 보드가 달라서 달그락이 알아서 고르지 않아요. 장치 id를 골라 다시 해 주세요.`, details: choiceLines(scopes), units: unitChoices(scopes) };
+  }
+  const scope = scopes.find((s) => s.unit.id === unitId);
+  if (!scope) return { status: "refused", code: "no_unit", reason: `'${unitId}'는 이 설계의 장치가 아니에요. 아래에서 골라 주세요.`, details: choiceLines(scopes), units: unitChoices(scopes) };
+  return { scope };
+}
+
 /**
  * 컴파일한다. 끝날 때까지 기다렸다가 결과를 돌려준다(화면은 jobId로 진행을 따로 읽을 수 있다).
  * onJob: 일이 만들어지면 바로 알려 준다(화면이 진행을 읽기 시작하게).
  */
-export async function compileCodeSpace(input: { userId: string; project: LocalProject; space: CodeSpace; by: CodeActor; onJob?: (jobId: string) => void; now?: number }): Promise<CompileOutcome> {
+export async function compileCodeSpace(input: { userId: string; project: LocalProject; space: CodeSpace; by: CodeActor; /** 장치를 따로 적은 설계에서 컴파일할 장치의 id */ unitId?: string | null; onJob?: (jobId: string) => void; now?: number }): Promise<CompileOutcome> {
   const { project, space, userId } = input;
-  const board = boardFlashFor(boardCatalogId(project));
-  if (!board) return { status: "refused", code: "no_board", reason: "이 프로젝트의 보드를 아직 몰라요. 회로에 보드(부품 카드에 있는 보드)를 넣으면 컴파일할 수 있어요." };
-  const sketch = sketchFromSpace(space);
+  const picked = pickScope(project, input.unitId);
+  if ("status" in picked) return picked;
+  const scope = picked.scope;
+  const unit = scope?.multi ? { id: scope.unit.id, name: scope.unit.name } : null;
+  const who = unit ? `${unit.name}의 ` : "";
+  const folder = scope?.multi ? scope.dir : "firmware/";
+  // 리눅스 컴퓨터(라즈베리 파이 등)는 컴파일 대상이 아니다. 이유와 그 장치의 길을 알려 준다
+  if (scope && scope.platform === "linux") return { status: "refused", code: "linux", reason: compileNote(scope).why! };
+  if (scope?.multi && scope.platform === "micropython") return { status: "refused", code: "not_arduino", reason: compileNote(scope).why! };
+  const board = boardFlashFor(boardCatalogId(project, unit?.id));
+  if (!board) return { status: "refused", code: "no_board", reason: unit ? `${unit.name}의 보드(${scope!.unit.board})는 달그락이 컴파일할 줄 아는 보드 목록에 없어요. 회로의 그 보드 부품을 부품 카드에 있는 보드로 맞추면 컴파일할 수 있어요. 그 전에는 묶음을 내려받아 Arduino IDE로 컴파일해 주세요.` : "이 프로젝트의 보드를 아직 몰라요. 회로에 보드(부품 카드에 있는 보드)를 넣으면 컴파일할 수 있어요." };
+  const sketch = sketchFromSpace(space, scope?.multi ? scope.dir : undefined);
   if (!sketch) {
-    const python = space.files.some((f) => /(^|\/)main\.py$/.test(f.path));
+    const python = space.files.some((f) => /(^|\/)main\.py$/.test(f.path) && (!scope?.multi || f.path.startsWith(scope.dir)));
     return python
-      ? { status: "refused", code: "not_arduino", reason: "이 펌웨어는 파이썬(MicroPython)이라 컴파일하지 않아요. 묶음을 내려받아 보드에 그대로 복사해 올려요." }
-      : { status: "refused", code: "no_firmware", reason: "컴파일할 Arduino 펌웨어(.ino)가 작업 공간에 없어요. firmware/ 폴더에 .ino 파일을 만들어 주세요." };
+      ? { status: "refused", code: "not_arduino", reason: `${who || "이 "}펌웨어는 파이썬(MicroPython)이라 컴파일하지 않아요. 묶음을 내려받아 보드에 그대로 복사해 올려요.` }
+      : { status: "refused", code: "no_firmware", reason: `컴파일할 ${who}Arduino 펌웨어(.ino)가 작업 공간에 없어요. ${folder} 폴더에 .ino 파일을 만들어 주세요.` };
   }
-  if (sketch.files.reduce((n, f) => n + Buffer.byteLength(f.content), 0) > MAX_FIRMWARE_BYTES) return { status: "refused", code: "too_large", reason: `펌웨어 소스가 모두 합쳐 ${MAX_FIRMWARE_BYTES / 1000}KB를 넘어요. 쓰지 않는 파일을 firmware/ 밖으로 옮기거나 지워 주세요.` };
-  const pins = pinMismatches(pinDefs(space), project);
-  if (pins.approved && pins.mismatches.length) return { status: "refused", code: "pins", reason: `코드의 핀 번호가 사람이 승인한 회로와 달라서 컴파일하지 않았어요. 꼭 고쳐야 해요.\n${PIN_FIX}`, details: pins.mismatches.map((m) => m.text) };
+  if (sketch.files.reduce((n, f) => n + Buffer.byteLength(f.content), 0) > MAX_FIRMWARE_BYTES) return { status: "refused", code: "too_large", reason: `${who}펌웨어 소스가 모두 합쳐 ${MAX_FIRMWARE_BYTES / 1000}KB를 넘어요. 쓰지 않는 파일을 ${folder} 밖으로 옮기거나 지워 주세요.` };
+  // 핀 검사는 컴파일하는 그 장치의 코드만 본다(다른 장치의 문제로 이 장치를 막지 않는다. 그 문제는 요약에 따로 뜬다)
+  const pins = pinMismatches(pinDefs(space), project, unit?.id);
+  if (pins.approved && pins.mismatches.length) return { status: "refused", code: "pins", reason: `${who}코드의 핀 번호가 사람이 승인한 회로와 달라서 컴파일하지 않았어요. 꼭 고쳐야 해요.\n${PIN_FIX}`, details: pins.mismatches.map((m) => m.text) };
   const compiler = await probeCompiler();
   const helperOnline = helperStatus(userId).online;
   if (!compiler.available && !helperOnline) return { status: "refused", code: "unavailable", reason: `${compiler.reason ?? "지금은 서버에서 컴파일할 수 없어요."} 내 컴퓨터에서 달그락 연결 앱을 켜면 그쪽에서 컴파일해요. 또는 묶음을 내려받아 Arduino IDE로 올릴 수 있어요.` };
@@ -164,15 +199,15 @@ export async function compileCodeSpace(input: { userId: string; project: LocalPr
     ? errors.map((e, i) => { const plain = plainFor(result!.problems, i, e.message); return { ...e, plain: plain?.plain ?? "코드에 고칠 곳이 있어요.", next: plain?.next ?? "이 줄을 고친 뒤 다시 컴파일해 주세요." }; })
     : result.problems.map((p) => ({ path: p.file ? space.files.find((f) => f.path.endsWith(p.file!))?.path ?? p.file : null, line: p.line, column: null, message: p.raw, plain: p.plain, next: p.next, excerpt: null }));
   const app = result.images.find((i) => i.name === "app.bin" || i.name.startsWith("firmware.")) ?? result.images[result.images.length - 1];
-  await recordCompile(project.id, project.ownerId ?? null, { at: result.finishedAt, ok: result.ok, board: board.boardName, version: result.version, by: input.by, problems: problems.slice(0, 5).map((p) => ({ file: p.path, line: p.line, plain: p.plain })), ...(app ? { size: app.size, sha256: app.sha256 } : {}) }).catch(() => {});
-  return { status: "done", ok: result.ok, jobId: job.id, board: board.boardName, version: result.version, problems, logTail: result.log.slice(-4000), images: result.images, by, isolation, remaining: compileRemaining(userId, input.now) };
+  await recordCompile(project.id, project.ownerId ?? null, { at: result.finishedAt, ok: result.ok, board: board.boardName, version: result.version, by: input.by, ...(unit ? { unitId: unit.id } : {}), problems: problems.slice(0, 5).map((p) => ({ file: p.path, line: p.line, plain: p.plain })), ...(app ? { size: app.size, sha256: app.sha256 } : {}) }).catch(() => {});
+  return { status: "done", ok: result.ok, jobId: job.id, board: board.boardName, version: result.version, problems, logTail: result.log.slice(-4000), images: result.images, by, isolation, remaining: compileRemaining(userId, input.now), unit };
 }
 
 /** AI와 화면에 돌려줄 글 */
 export function outcomeText(outcome: CompileOutcome): string {
   if (outcome.status === "refused") return [outcome.reason, ...(outcome.details ?? []).map((d) => `- ${d}`)].join("\n");
   const left = `남은 컴파일: 이번 시간 ${outcome.remaining.hour}번, 오늘 ${outcome.remaining.day}번.`;
-  if (outcome.ok) return `컴파일이 됐어요(${outcome.board}${outcome.version ? ` · v${outcome.version}` : ""}). 사람이 코드 화면의 '보드에 올리기'를 누르면 브라우저에서 보드로 올릴 수 있어요. 컴파일이 됐다는 것은 문법이 맞다는 뜻이고, 보드에서 기대대로 도는지는 사람이 올려서 확인해야 해요.\n${left}`;
+  if (outcome.ok) return `컴파일이 됐어요(${outcome.unit ? `${outcome.unit.name} · ` : ""}${outcome.board}${outcome.version ? ` · v${outcome.version}` : ""}). 사람이 코드 화면의 '보드에 올리기'를 누르면 브라우저에서 보드로 올릴 수 있어요. 컴파일이 됐다는 것은 문법이 맞다는 뜻이고, 보드에서 기대대로 도는지는 사람이 올려서 확인해야 해요.\n${left}`;
   const lines = outcome.problems.map((p) => `- ${p.path ?? "(파일 모름)"}${p.line ? `:${p.line}` : ""}${p.column ? `:${p.column}` : ""} ${p.message}${p.excerpt ? `\n    > ${p.excerpt}` : ""}`);
-  return `컴파일 오류가 ${outcome.problems.length}개 있어요(${outcome.board}). 그 줄을 code_read로 읽고 code_edit로 고친 뒤 다시 컴파일해 주세요.\n${lines.join("\n") || outcome.logTail.slice(-1500)}\n${left}`;
+  return `컴파일 오류가 ${outcome.problems.length}개 있어요(${outcome.unit ? `${outcome.unit.name} · ` : ""}${outcome.board}). 그 줄을 code_read로 읽고 code_edit로 고친 뒤 다시 컴파일해 주세요.\n${lines.join("\n") || outcome.logTail.slice(-1500)}\n${left}`;
 }

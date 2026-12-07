@@ -28,15 +28,22 @@ export type CodeChange = {
 export type CodeSpace = { version: 1; files: CodeFile[]; changes: CodeChange[]; seq: number; batch: number };
 
 /** 설계의 어느 부분에서 코드가 만들어졌는지. 값은 그 부분의 지문(sha256 앞 16자) */
-export type DesignBasis = { pins: string; contract: string; power: string; at: string };
+export type DesignBasis = {
+  pins: string; contract: string; power: string; at: string;
+  /** 장치를 따로 적은 설계(blueprint.units)일 때만: 장치마다의 지문. 예전(보드 하나) 프로젝트에는 없다 */
+  units?: Record<string, UnitBasis>;
+};
+/** 장치 하나의 지문: 그 장치의 핀, 그 장치 폴더의 약속 코드, 그 장치의 설정 파일(리눅스 묶음·대수 번호 파일) */
+export type UnitBasis = { pins: string; contract: string; setup: string };
 
-export type DesignAspect = "pins" | "contract" | "power";
+export type DesignAspect = "pins" | "contract" | "power" | "setup";
 
 /** 코드에 적힌 핀 정의 한 줄 */
 export type PinDef = { path: string; line: number; symbol: string; value: string };
 
 export type CompileSummary = {
   at: string; ok: boolean; board: string; version: string | null;
+  /** 장치를 따로 적은 설계일 때: 어느 장치를 컴파일했나 */ unitId?: string;
   /** 누가 눌렀나 */ by: CodeActor;
   /** 오류의 첫 몇 줄(파일·줄·쉬운 말) */ problems: Array<{ file: string | null; line: number | null; plain: string }>;
   /** 성공했을 때 앱 이미지의 크기와 지문 */ size?: number; sha256?: string;
@@ -58,9 +65,14 @@ export type CodeSpaceMeta = {
   uses: { pins: string[]; contract: string[] };
   firmware: { main: string | null; version: string | null };
   /** 설계가 바뀐 뒤 다시 볼 파일. 사람이 '확인했어요'를 누르거나 파일을 고치면 줄어든다 */
-  review?: { at: string; aspects: DesignAspect[]; files: Array<{ path: string; why: string; touched: boolean }> };
+  review?: { at: string; aspects: DesignAspect[]; files: ReviewFile[] };
   lastCompile?: CompileSummary;
+  /** 장치를 따로 적은 설계일 때만: 장치마다의 중심 파일과 마지막 컴파일. 예전 프로젝트에는 없다 */
+  units?: Record<string, { main: string | null; version: string | null; lastCompile?: CompileSummary }>;
 };
+
+/** 다시 볼 파일 한 줄. unit·aspect는 장치를 따로 적은 설계에서 어느 장치의 무엇 때문인지 */
+export type ReviewFile = { path: string; why: string; touched: boolean; unit?: string; aspect?: DesignAspect };
 
 export const CODE_LIMITS = {
   maxFiles: () => envInt("CODE_SPACE_MAX_FILES", 200),

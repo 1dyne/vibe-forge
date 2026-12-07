@@ -3,7 +3,8 @@ import { compileRemaining } from "./compile";
 import { compileLimits, probeCompiler } from "./compiler";
 import { afterOf, batchFiles, bytesOf, diffStat, lastAiBatch, lineCount } from "./ops";
 import { DEVICE_SCRIPT, DEVICE_SCRIPT_SOURCE, previewEntries } from "./preview";
-import { runGuide, runGuideText } from "./run-guide";
+import { runUnits } from "./design-link";
+import { runGuide, runGuideText, type RunUnit } from "./run-guide";
 import { codeBrief, type CodeBrief, type Opened } from "./service";
 import { CODE_LIMITS, type CodeActor, type CodeSpace } from "./types";
 import { makeZip, type ZipEntry } from "./zip";
@@ -38,18 +39,18 @@ export async function codeScreen(opened: Opened, project: LocalProject, userId: 
     aiBatch: batch === null ? null : { batch, at: space.changes.filter((c) => c.batch === batch).at(-1)?.at ?? "", files: batchFiles(space, batch).map(({ path, before, after, changes, firstChangeId }) => ({ path, before, after, changes, firstChangeId })) },
     brief: codeBrief(project),
     previewPages: previewEntries(space.files),
-    runGuide: runGuide(paths, project.name),
+    runGuide: runGuide(paths, project.name, runUnits(project)),
     compiler: { available: status.available, reason: status.reason, cores: status.cores, libraries: status.libraries, isolation: status.isolation, remaining: userId ? compileRemaining(userId) : null, perHour: limits.perHour, perDay: limits.perDay, ...(operator ? { detail: status.detail } : {}) },
     limits: { maxFiles: CODE_LIMITS.maxFiles(), maxFileBytes: CODE_LIMITS.maxFileBytes(), maxTotalBytes: CODE_LIMITS.maxTotalBytes() }
   };
 }
 
 /** 내려받기 묶음: 작업 공간의 파일 그대로 + 실행 안내 + (웹 화면이 있으면) 기기 연결 스크립트 */
-export function codeZip(space: Pick<CodeSpace, "files">, projectName: string): Buffer {
+export function codeZip(space: Pick<CodeSpace, "files">, projectName: string, units: RunUnit[] = []): Buffer {
   const entries: ZipEntry[] = space.files.map((f) => ({ path: f.path, content: f.content, at: new Date(f.updatedAt) }));
   const has = (path: string) => entries.some((e) => e.path === path);
   const dirs = new Set(previewEntries(space.files).map((p) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/") + 1) : "")));
   for (const dir of dirs) if (!has(`${dir}${DEVICE_SCRIPT}`)) entries.push({ path: `${dir}${DEVICE_SCRIPT}`, content: DEVICE_SCRIPT_SOURCE });
-  if (!has("실행-안내.txt")) entries.push({ path: "실행-안내.txt", content: runGuideText(space.files.map((f) => f.path), projectName) });
+  if (!has("실행-안내.txt")) entries.push({ path: "실행-안내.txt", content: runGuideText(space.files.map((f) => f.path), projectName, units) });
   return makeZip(entries);
 }

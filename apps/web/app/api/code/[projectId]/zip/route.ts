@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { CodeError } from "../../../../../lib/code-space/ops";
+import { runUnits } from "../../../../../lib/code-space/design-link";
 import { codeZip } from "../../../../../lib/code-space/screen";
 import { withCodeSpace } from "../../../../../lib/code-space/service";
 import { getProject } from "../../../../../lib/local-project-store";
@@ -15,7 +16,7 @@ async function handleGET(request: NextRequest, context: { params: Promise<{ proj
   const project = await getProject(projectId);
   if (!project || !canAccess(viewer, project) || !project.codeSpace) return notFound();
   try {
-    const opened = await withCodeSpace(projectId, ownerIdOf(viewer), { create: false }, ({ space }) => codeZip(space, project.name));
+    const opened = await withCodeSpace(projectId, ownerIdOf(viewer), { create: false }, ({ space }) => codeZip(space, project.name, runUnits(project)));
     const name = encodeURIComponent(`${project.name.replace(/[\\/:*?"<>|\s]+/g, "-").slice(0, 60) || "project"}-code.zip`);
     return new NextResponse(new Uint8Array(opened.result), { headers: { "content-type": "application/zip", "content-disposition": `attachment; filename="code.zip"; filename*=UTF-8''${name}`, "cache-control": "no-store" } });
   } catch (error) { if (error instanceof CodeError) return notFound(); throw error; }

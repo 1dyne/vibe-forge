@@ -18,8 +18,8 @@ const held: Map<string, Held> = ((globalThis as Record<symbol, unknown>)[key] as
 (globalThis as Record<symbol, unknown>)[key] = held;
 
 const view = (outcome: CompileOutcome) => outcome.status === "refused"
-  ? { status: "refused" as const, code: outcome.code, reason: outcome.reason, details: outcome.details ?? [], text: outcomeText(outcome) }
-  : { status: "done" as const, ok: outcome.ok, jobId: outcome.jobId, board: outcome.board, version: outcome.version, problems: outcome.problems, logTail: outcome.logTail, images: outcome.images.map(({ name, size, offset }) => ({ name, size, offset })), by: outcome.by, remaining: outcome.remaining };
+  ? { status: "refused" as const, code: outcome.code, reason: outcome.reason, details: outcome.details ?? [], units: outcome.units ?? [], text: outcomeText(outcome) }
+  : { status: "done" as const, ok: outcome.ok, jobId: outcome.jobId, board: outcome.board, version: outcome.version, problems: outcome.problems, logTail: outcome.logTail, images: outcome.images.map(({ name, size, offset }) => ({ name, size, offset })), by: outcome.by, remaining: outcome.remaining, unit: outcome.unit };
 
 async function handlePOST(request: NextRequest, context: { params: Promise<{ projectId: string }> }) {
   if (!hasValidOrigin(request)) return NextResponse.json({ error: "invalid origin" }, { status: 403 });
@@ -30,6 +30,11 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ pro
   const { projectId } = await context.params;
   const project = await getProject(projectId);
   if (!project || !canAccess(viewer, project)) return notFound();
+  // 장치를 따로 적은 설계면 화면이 고른 장치의 id가 온다. 장치가 여럿인데 없으면 compileCodeSpace가 거절한다
+  const body = (await request.json().catch(() => null)) as { unitId?: unknown } | null;
+  const rawUnit = body?.unitId;
+  if (rawUnit !== undefined && rawUnit !== null && (typeof rawUnit !== "string" || !/^[a-z][a-z0-9_]{0,23}$/.test(rawUnit))) return NextResponse.json({ error: "장치를 다시 골라 주세요." }, { status: 400 });
+  const unitId = typeof rawUnit === "string" ? rawUnit : null;
   let opened;
   try { opened = await withCodeSpace(projectId, viewer.user.id, { create: false }, ({ space }) => structuredClone(space)); }
   catch (error) { if (error instanceof CodeError) return NextResponse.json({ error: error.message }, { status: 409 }); throw error; }
@@ -38,7 +43,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ pro
   const source = opened;
   // 일이 만들어지면(jobId) 바로 답하고, 컴파일은 뒤에서 이어진다. 거절이면 그 이유를 바로 돌려준다.
   const first = await new Promise<{ jobId: string } | { outcome: CompileOutcome }>((resolve) => {
-    const outcome: Promise<CompileOutcome> = compileCodeSpace({ userId, project: source.project, space: source.result, by: "person", onJob: (jobId) => { held.set(jobId, { userId, projectId, at: Date.now(), outcome }); resolve({ jobId }); } });
+    const outcome: Promise<CompileOutcome> = compileCodeSpace({ userId, project: source.project, space: source.result, by: "person", unitId, onJob: (jobId) => { held.set(jobId, { userId, projectId, at: Date.now(), outcome }); resolve({ jobId }); } });
     outcome.then((done) => resolve({ outcome: done }), () => resolve({ outcome: { status: "refused", code: "unavailable", reason: "컴파일을 시작하지 못했어요. 잠시 후 다시 해 주세요." } }));
   });
   if ("jobId" in first) return NextResponse.json({ jobId: first.jobId });
