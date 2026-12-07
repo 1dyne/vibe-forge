@@ -9,7 +9,7 @@ import type { AssemblyGuide, BuildPlan, ProductForm } from "./project-types";
 import { approvedCad, blockingChecks } from "./build-pipeline";
 import { QuotaError, annotateProject } from "./local-project-store";
 import { withLinkParams } from "./links";
-import { PART_CARDS, cardSummary, findCard } from "./parts/catalog";
+import { cardSummary, findCard, searchCards } from "./parts/catalog";
 import { resolvePin } from "./parts/rules";
 import { judgeReading, libraryCardsForStep, parseOhms } from "./parts/trouble-cards";
 import { stepBasis, wireLengths } from "./assembly-utils";
@@ -1627,8 +1627,7 @@ TOOLS.push(
     annotations: { readOnlyHint: true },
     run: async (input) => {
       const { query } = z.object({ query: z.string().max(80).optional() }).strict().parse(input ?? {});
-      const q = (query ?? "").toLowerCase();
-      const hits = PART_CARDS.filter((card) => !q || [card.id, card.model, card.type, ...card.aliases].some((t) => t.toLowerCase().includes(q)));
+      const hits = searchCards(query);
       return { text: hits.length ? hits.map((c) => `- ${c.id}: ${c.model} (${c.renderer.type === "wokwi" ? "실제 모양" : "대체 표시"})`).join("\n") : "맞는 부품 카드가 없어요. 이 부품은 사양을 추정하지 말고 catalogId 없이 넣으면 서버가 '카드에 없는 부품'으로 표시해요.", data: { cards: hits.map(cardSummary) } };
     }
   },

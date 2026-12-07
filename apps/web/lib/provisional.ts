@@ -1,5 +1,5 @@
 import type { LocalProject } from "./project-types";
-import { findCard } from "./parts/catalog";
+import { cardUnknowns, findCard } from "./parts/catalog";
 
 // '바뀔 수 있어요' 스티커 (사용자 요청 2026-11-11): 정해지지 않은 것이 있어도 설계를 멈추지 않고,
 // 그 대신 결과물에 스티커를 붙여 빌드하면서 바뀔 부분이 있다는 걸 바로 알게 한다.
@@ -13,15 +13,20 @@ export function provisionalReasons(project: LocalProject | null | undefined): Pr
   const comps = project.build?.blueprint.components ?? [];
   if ((project.productForm || project.buildPlan) && !project.housing)
     out.push({ key: "housing", label: "하우징 미정", detail: "하우징을 무엇으로 만들지 아직 안 정했어요. 부품 배치·치수·고정 방법이 바뀔 수 있어요." });
-  const unverified = comps.map((c) => findCard(c.catalogId)).filter((card) => card && !card.verifiedAt).map((card) => card!.model);
-  // 부품 카드가 아예 없는 부품(리눅스 보드·카메라·화면·스피커 등)도 값이 확인되지 않은 것이다. 카드가 없다고 조용히 넘어가지 않는다.
+  const cards = comps.map((c) => findCard(c.catalogId));
+  // 출처 원문을 열지 못한 카드: 카드 전체가 미검증이다.
+  const unverified = cards.filter((card) => card && !card.verifiedAt).map((card) => card!.model);
+  // 원문을 확인한 카드라도 못 읽은 칸이 있으면 그 칸만 미검증으로 알린다. 다 확인된 카드는 스티커를 만들지 않는다.
+  const partial = [...new Map(cards.filter((card) => card?.verifiedAt && cardUnknowns(card).length).map((card) => [card!.id, `${card!.model}의 ${cardUnknowns(card!).join("·")}`])).values()];
+  // 부품 카드가 아예 없는 부품도 값이 확인되지 않은 것이다. 카드가 없다고 조용히 넘어가지 않는다.
   // 보드에 들어 있는 기능(builtin)은 그 보드의 일부라 따로 세지 않는다.
   const noCard = comps.filter((c) => !findCard(c.catalogId) && c.connection !== "builtin").map((c) => c.valueOrModel);
-  if (unverified.length || noCard.length) {
+  if (unverified.length || noCard.length || partial.length) {
     const some = (xs: string[]) => `${[...new Set(xs)].slice(0, 4).join(", ")}${new Set(xs).size > 4 ? " 외" : ""}`;
     out.push({ key: "parts", label: "부품 값 미검증", detail: [
       unverified.length ? `${some(unverified)}의 전압·핀 위치가 데이터시트로 확인되지 않았어요.` : "",
       noCard.length ? `${some(noCard)}${unverified.length ? "도" : "은(는)"} 달그락에 부품 카드가 없어 전압·핀·치수를 검사하지 못했어요. 사기 전에 공식 문서로 확인해 주세요.` : "",
+      partial.length ? `카드에서 확인하지 못한 칸이 있어요: ${partial.slice(0, 6).join(" / ")}${partial.length > 6 ? ` 외 ${partial.length - 6}개` : ""}. 나머지 값은 공식 문서로 확인했어요.` : "",
       "실물을 보고 바뀔 수 있어요."
     ].filter(Boolean).join(" ") });
   }

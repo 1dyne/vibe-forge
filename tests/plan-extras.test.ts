@@ -50,8 +50,14 @@ describe("design history and the change sticker", () => {
   it("says what may still change", () => {
     const keys = provisionalReasons(base()).map((r) => r.key);
     expect(keys).toEqual(["housing", "parts", "power"]);
-    const done = base({ housing: {} as never, power: {} as never, build: { blueprint: { components: [comps[0]], nets: [] } } as never });
+    // 값이 모두 확인된 카드(아두이노 UNO R3)만 쓰면 스티커가 없다
+    const done = base({ housing: {} as never, power: {} as never, build: { blueprint: { components: [{ ...comps[0], valueOrModel: "Arduino UNO R3", catalogId: "arduino-uno-r3" }], nets: [] } } as never });
     expect(provisionalReasons(done).map((r) => r.key)).toEqual([]);
+    // 확인된 카드라도 못 읽은 칸이 있으면(ESP32 DevKit의 동작 전압) 그 칸만 미검증으로 보인다 (2026-12-07)
+    const partial = provisionalReasons(base({ housing: {} as never, power: {} as never, build: { blueprint: { components: [comps[0]], nets: [] } } as never }));
+    expect(partial.map((r) => r.key)).toEqual(["parts"]);
+    expect(partial[0].detail).toContain("동작 전압");
+    expect(partial[0].detail).not.toContain("부품 카드가 없어");
   });
   it("adds housing steps to the 3D bench and carries the sticker", () => {
     const p = base({

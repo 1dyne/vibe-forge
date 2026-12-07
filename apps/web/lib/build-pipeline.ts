@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { circuitRuleChecks } from "./checkers/wiring";
+import { boardCardByName } from "./parts/catalog";
 import type { BuildBlueprint, BuildResult, EvaluatorReport, FirmwarePlatform, MakerProfile, ProductFeature, PinAssignment, ProjectArtifact, RuleCheck, ShapePart } from "./project-types";
 
 const Verdict = z.enum(["pass", "fail", "unknown"]);
@@ -320,6 +321,9 @@ export function platformFor(board: string, requested?: FirmwarePlatform): Firmwa
   if (requested) return requested;
   if (/pico|피코/i.test(board)) return "micropython";
   if (/raspberry\s*pi|라즈베리\s*파이|pi\s*zero|pi\s*[345]/i.test(board)) return "linux";
+  // 이름만으로 모르면 부품 카드에 적힌 플랫폼을 따른다 (예: "Zero 2 WH" → linux)
+  const fromCard = boardCardByName(board)?.board?.platform;
+  if (fromCard) return fromCard;
   return "arduino";
 }
 
