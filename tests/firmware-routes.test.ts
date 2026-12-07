@@ -1,3 +1,4 @@
+import { pressBuildStart } from "./build-gate";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -62,6 +63,8 @@ async function samPerson(name: string) {
     const result = await tool(call.tool, JSON.parse(JSON.stringify(call.args).replaceAll("$PROJECT", projectId)));
     expect(result.isError, `${call.tool}: ${result.content?.[0]?.text}`).toBeFalsy();
     if (call.tool === "create_project") projectId = result.structuredContent.id;
+    // 사람이 아이디어 정리를 보고 '빌드 시작'을 누른다 (그 전에는 설계 도구가 거절된다)
+    if (call.tool === "set_project_scope") expect((await pressBuildStart(linkToken, projectId)).status).toBe(200);
   }
   return { linkToken, access, projectId, tool };
 }

@@ -1,3 +1,4 @@
+import { pressBuildStart } from "./build-gate";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -101,6 +102,9 @@ describe("웹 안의 AI · 도구 고리", () => {
     const byTool = (tool: string) => s.calls.find((c) => c.tool === tool)!;
     // 커넥터 경로: 시드를 그대로 부른다
     const connector = await person("커넥터");
+    // 커넥터에서는 분석을 저장한 뒤 사람이 화면에서 '빌드 시작'을 누른다
+    expect((await mcp(connector.token, "set_project_scope", JSON.parse(JSON.stringify(byTool("set_project_scope").args).replaceAll("$PROJECT", connector.projectId)))).isError).toBeFalsy();
+    expect((await pressBuildStart(connector.token, connector.projectId)).status).toBe(200);
     for (const tool of ["set_maker_profile", "set_product_form", "set_build_plan", "submit_circuit", "set_housing_plan", "set_assembly_guide"]) {
       const result = await mcp(connector.token, tool, JSON.parse(JSON.stringify(byTool(tool).args).replaceAll("$PROJECT", connector.projectId)));
       expect(result.isError, result.content[0].text).toBeFalsy();
@@ -138,6 +142,10 @@ describe("웹 안의 AI · 도구 고리", () => {
     const a = (await getProjectAs(connector))!;
     const b = (await getProjectAs(web))!;
     expect(designOf(b)).toEqual(designOf(a));
+    // 빌드 시작 문: 커넥터 쪽은 사람이 '빌드 시작'을 눌렀고, 웹 쪽은 '조립 설명서 받기'를 누른 것이 시작으로 인정됐다
+    expect(a.buildStart).toMatchObject({ by: "person" });
+    expect(b.buildStart).toMatchObject({ by: "instruction" });
+    expect(b.buildStart!.startedAt).toBeTruthy();
     expect(b.messages.at(-1)!.role).toBe("assistant");
     // 서버가 조립 설명서의 다섯 조각을 진행 표시로 남긴다 (P2의 화면이 읽는다)
     expect(b.liveStatus!.title).toBe("조립 설명서가 준비됐어요");

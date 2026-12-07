@@ -1,3 +1,4 @@
+import { pressBuildStart, sampleAnalysis } from "./build-gate";
 import { kitById } from "../apps/web/lib/bench/kits";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -36,6 +37,7 @@ const scope = (over: Record<string, unknown> = {}) => ({
   motion: "little", brain: "external", why: "카메라·스피커가 있고 두뇌는 PC의 AI 서버, 고개만 돌아가요.", estimate: { minKRW: 80000, maxKRW: 200000, weeks: "3~6주", difficulty: 3, basis: "assumed" },
   risks: ["모터에 손가락이 낄 수 있어요"], domains: [], nextTier: { needs: ["바퀴와 모터 드라이버", "전지"], addedKRW: 60000 },
   blocks: [block("see", ["ESP32-S3 카메라", "USB 웹캠"]), block("move", ["SG90 서보", "스텝 모터"]), block("brain", ["PC의 로컬 AI 서버", "라즈베리파이 5"]), block("power", ["USB-C 5V"])],
+  analysis: sampleAnalysis(),
   ...over
 });
 const buildPlan = (cost: Record<string, unknown>, modules?: unknown[]) => ({ track: "hardware", summary: "고개를 돌리는 데스크봇", board: { choice: "esp32", model: "ESP32-S3", why: "무선", alternatives: "없음" }, connection: { method: "breadboard", why: "연습" }, modules: modules ?? [{ function: "보기", part: "ESP32-S3 카메라", why: "보기", connection: "USB", whereToBuy: "디바이스마트", searchKeyword: "esp32-s3 cam", estPriceKRW: 20000, difficulty: "보통", grade: "lowest" }, { function: "움직이기", part: "SG90", why: "고개", connection: "점퍼", whereToBuy: "엘레파츠", searchKeyword: "sg90", estPriceKRW: 3000, difficulty: "쉬움", grade: "lowest" }], structure: [{ name: "머리", role: "카메라", connectsTo: "보드" }], stages: [{ title: "1", goal: "g", learn: "l", practice: "p", doneWhen: "d", parts: [] }], prerequisites: [], cost: { options: [], marginNote: "", ...cost }, fabrication: { needs3DPrint: false, plan: "상자" }, risks: [] });
@@ -125,9 +127,12 @@ describe("사람이 화면에서: 블록 고르기와 참고 링크 넣기", () 
 
 describe("영수증과 가격대 (set_build_plan의 cost.receipt)", () => {
   it("영수증을 저장하고, 넣은 값끼리 대조한다", async () => {
-    const { context, vault } = await setup("예산 있는 사람");
+    const { context, vault, token } = await setup("예산 있는 사람");
     await withVault(vault, async () => {
       const id = ((await callTool("create_project", { idea: "책상 로봇", plan }, context)).structuredContent as { id: string }).id;
+      // 분석을 저장하고 사람이 '빌드 시작'을 누른 뒤의 일이다 (그 전에는 설계 도구가 거절된다)
+      await callTool("set_project_scope", { projectId: id, scope: scope() }, context);
+      expect((await pressBuildStart(token, id)).status).toBe(200);
       // 예산 1억을 넘는 값도 받는다(상한 100억)
       expect((await callTool("set_maker_profile", { projectId: id, coreBehavior: "고개를 돌린다", tools: [], toolsConfirmed: true, firmwareExperience: "none", budgetKRW: 3_000_000_000 }, context)).isError).toBeFalsy();
       const rich = await callTool("set_build_plan", { projectId: id, plan: buildPlan({ priceBand: "lowest" }) }, context);
@@ -148,9 +153,12 @@ describe("영수증과 가격대 (set_build_plan의 cost.receipt)", () => {
   });
 
   it("가진 부품은 '살 것'에서 빼고, 예산 판정은 살 것으로 한다 (가진 부품이 바뀌면 다시 나눈다)", async () => {
-    const { context, vault } = await setup("서보를 가진 사람");
+    const { context, vault, token } = await setup("서보를 가진 사람");
     await withVault(vault, async () => {
       const id = ((await callTool("create_project", { idea: "책상 로봇", plan }, context)).structuredContent as { id: string }).id;
+      // 분석을 저장하고 사람이 '빌드 시작'을 누른 뒤의 일이다 (그 전에는 설계 도구가 거절된다)
+      await callTool("set_project_scope", { projectId: id, scope: scope() }, context);
+      expect((await pressBuildStart(token, id)).status).toBe(200);
       const profile = { projectId: id, coreBehavior: "고개를 돌린다", tools: [], toolsConfirmed: true, firmwareExperience: "none", budgetKRW: 21000 };
       await callTool("set_maker_profile", { ...profile, ownedParts: [{ name: "SG90 서보 모터" }] }, context);
       const saved = await callTool("set_build_plan", { projectId: id, plan: buildPlan({ receipt: [

@@ -1,3 +1,4 @@
+import { analyzeAndStart } from "./build-gate";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -128,6 +129,8 @@ describe("도우미 대화 경로", () => {
   it("달그락이 도구로 넘긴 차례가 사람 화면의 '지금 할 일'이 되고, 사람이 답하면 달그락 차례로 돌아간다", async () => {
     const a = await person("마");
     const call = async (name: string, args: Record<string, unknown>) => (await (await mcp(post("/api/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { projectId: a.projectId, ...args } } }, bearer(a.access)))).json()).result;
+    // 분석을 저장하고 사람이 '빌드 시작'을 누른 뒤의 일이다 (그 전에는 set_work_board가 거절된다)
+    await analyzeAndStart(a.linkToken, a.projectId, call);
     // 설계도 없이는 일을 나눌 수 없다
     const early = await call("set_work_board", { cards: [{ id: "c1", title: "회로", detail: "d", owner: "chief" }] });
     expect(early.isError).toBe(true);

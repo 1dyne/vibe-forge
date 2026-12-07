@@ -253,6 +253,8 @@ export function createProject(idea: string, plan: AgentPlan, mode: LocalProject[
       idea,
       oneLiner: plan.oneLiner,
       stage: "idea",
+      // 새 프로젝트는 빌드 시작 문 앞에서 시작한다. 사람이 아이디어 정리를 보고 눌러야 열린다 (analysis.ts)
+      buildStart: { startedAt: null },
       designRevision: 1,
       slots: labels.map(([key, label]) => ({ key, label, status: "empty", valueText: null, assumption: null, acknowledged: false, ...updates.get(key) })),
       tasks: plan.tasks.map((task) => ({ ...task, id: randomUUID(), status: "ready" })),

@@ -4,6 +4,8 @@ import { z } from "zod";
 import { RelayError, enqueueJob, helperStatus } from "../../../../lib/helper-relay";
 import { getProject, mutateProject } from "../../../../lib/local-project-store";
 import { checkPhotos, photoProblemText } from "../../../../lib/photo-rules";
+import { gateOpen, startBuild } from "../../../../lib/analysis";
+import { pushActivity } from "../../../../lib/mcp-tools";
 import { hit } from "../../../../lib/rate-limit";
 import { hasValidOrigin, publicUrl } from "../../../../lib/request-security";
 import { pathFor } from "../../../../lib/web-ai/path";
@@ -45,6 +47,8 @@ async function handlePOST(request: NextRequest) {
     // 맨 끝만 보면 안 된다. 답이 기록된 뒤에 받기만 끊긴 경우에는 그 답이 맨 끝이고, 내 말은 그 앞에 있다.
     const recorded = (text: string) => !!input.retry && project!.messages.filter((m) => (m.channel ?? "main") === input.channel).slice(-4).some((m) => m.role === "user" && m.text === text);
     if (project && !recorded(images.length ? `${input.text}\n\n(사진 ${images.length}장을 함께 보냈어요)` : input.text)) project = await mutateProject(project.id, (p) => { p.messages.push({ id: randomUUID(), role: "user", channel: input.channel, text: images.length ? `${input.text}\n\n(사진 ${images.length}장을 함께 보냈어요)` : input.text, createdAt: new Date().toISOString() }); });
+    // '조립 설명서 받기'는 사람이 "묻지 않고 끝까지 만들어 달라"고 누른 단추다. 빌드 시작으로 인정한다(분석은 그 턴이 먼저 저장한다).
+    if (project && input.instruction && !gateOpen(project)) project = await mutateProject(project.id, (p) => { if (!startBuild(p, "instruction").already) pushActivity(p, { source: "person", title: "조립 설명서 받기를 눌러 빌드를 시작했어요" }); });
     if (path === "server") {
       const started = await startServerTurn({ user: viewer.user, vault: viewer.vault, project, channel: input.channel, text: input.text, images, mode: input.mode ?? "work", instruction: !!input.instruction, dashboardUrl: publicUrl(request, "/").toString() });
       if ("status" in started) return NextResponse.json({ error: started.error, code: started.code, balanceUsd: started.balanceUsd, project }, { status: started.status });

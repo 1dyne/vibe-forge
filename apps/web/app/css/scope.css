@@ -66,3 +66,39 @@
 @media (max-width:520px){.scope-facts{grid-template-columns:1fr 1fr}.scope-options{grid-template-columns:1fr}.tier-row{grid-template-columns:minmax(0,1.1fr) .9fr .9fr;font-size:11px}}
 .receipt-line.owned b{color:#356e62}.receipt-line .pill{margin-left:5px}.receipt .amount s{color:#9aa39e;font-weight:400}
 .scope-total .muted{font-size:12px}
+
+/* 아이디어 분석(대장 총평 · 영역별 비율 그래프 · 항목과 불꽃 · 빌드 시작). app/analysis-view.tsx
+   영역 색은 방 색(전자회로 남색 · 기구 분홍 · 소프트웨어 파랑 · 디자인 노랑)과 같은 계열에서, 색각이 달라도 이웃끼리 구분되는 값으로 골랐다 */
+.scope-view{--an-ee:#4a51a8;--an-me:#9ea4e6;--an-sw:#1f8a70;--an-id:#c9a227;--an-flame:#e2622b;--an-flame-off:#d9ddd6}
+.scope-view .analysis>section:first-child{border-top:0;margin-top:14px;padding-top:0}
+.analysis{margin-bottom:26px}
+.an-chief{background:#f3f8f6;border:1px solid #d5e6df;border-radius:12px;padding:14px 16px!important}
+.an-chief p{font-size:13px;line-height:1.75;margin:6px 0;overflow-wrap:anywhere}
+.an-level{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px!important;color:#5d6b64}
+.an-level b{color:#1f1f1f;font-variant-numeric:tabular-nums}
+.flames{display:inline-flex;gap:1px;vertical-align:-2px;flex:none}
+.flames svg{fill:var(--an-flame-off,#d9ddd6)}
+.flames svg.on{fill:var(--an-flame,#e2622b)}
+.an-bar{display:flex;gap:2px;height:16px;margin:12px 0 10px;min-width:0}
+.an-seg{min-width:3px;flex-basis:0;border-radius:1px}
+.an-seg:first-child{border-radius:4px 1px 1px 4px}.an-seg:last-child{border-radius:1px 4px 4px 1px}.an-seg:only-child{border-radius:4px}
+.an-ee{background:var(--an-ee)}.an-me{background:var(--an-me)}.an-sw{background:var(--an-sw)}.an-id{background:var(--an-id)}
+.an-dot{width:10px;height:10px;border-radius:3px;flex:none;display:inline-block}
+.scope-view ul.an-legend{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px}
+.an-legend li{display:flex;align-items:center;gap:6px;min-width:0;background:#f5f7f3;border-radius:8px;padding:7px 9px;font-size:12px;line-height:1.4}
+.an-legend li>span{min-width:0;overflow-wrap:anywhere;flex:1}
+.an-legend strong,.an-area h5 strong{font-variant-numeric:tabular-nums;font-size:13px}
+.an-legend li.zero{color:#8a938c}.an-legend li.zero .an-dot{opacity:.35}
+.an-area{border:1px solid #e2e8e0;border-radius:10px;padding:4px 12px 6px;margin:10px 0}
+.scope-view .an-area h5{display:flex;align-items:center;gap:7px;font-size:13px;margin:8px 0 2px;font-weight:500}
+.an-area h5>span{flex:1;min-width:0}
+.scope-view ul.an-items{list-style:none;padding:0;margin:0}
+.an-items li{padding:9px 0;border-top:1px dashed #e3e8e0}
+.an-item-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:13px}
+.an-item-head b{overflow-wrap:anywhere}.an-item-head .flames{margin-left:auto}
+.an-items p{font-size:12.5px;line-height:1.65;margin:3px 0 0;overflow-wrap:anywhere}
+.an-items .an-hard{color:#7a6331}.an-items .an-easier{color:#356e62}
+.an-start{background:#fbf2da;border:1px solid #ecd9a6!important;border-radius:12px;padding:14px 16px!important}
+.an-start p{font-size:13px;line-height:1.7;margin:4px 0}
+.an-start .primary{margin-top:8px;font-size:14px;padding:11px 22px}
+.an-started{font-size:12.5px;background:#e3efeb;color:#2f6a5c;border-radius:8px;padding:9px 11px;margin:18px 0 0}

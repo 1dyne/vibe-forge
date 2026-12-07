@@ -1,3 +1,4 @@
+import { analyzeAndStart } from "./build-gate";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -101,6 +102,8 @@ describe("assembly guide on real parts", () => {
     const tool = async (name: string, args: Record<string, unknown>) => (await (await mcpPost(new NextRequest(`http://localhost/api/mcp/${token}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++n, method: "tools/call", params: { name, arguments: args } }) }), { params: Promise.resolve({ token }) })).json()).result as { content: Array<{ text: string }>; structuredContent?: Record<string, any>; isError?: boolean };
     const plan = { projectName: "압력 램프", oneLiner: "누르면 밝아지는 램프", reply: "좋아요", slotUpdates: [], tasks: [] };
     const id = (await tool("create_project", { idea: "누르는 힘으로 LED 밝기가 바뀌는 램프", plan })).structuredContent!.id as string;
+    // 분석을 저장하고 사람이 '빌드 시작'을 누른 뒤의 일이다 (그 전에는 설계 도구가 거절된다)
+    await analyzeAndStart(token, id, tool);
     await tool("set_maker_profile", { projectId: id, coreBehavior: "세게 누르면 LED가 밝아진다", tools: [], toolsConfirmed: true, firmwareExperience: "none", solderingSkill: "none" });
     await tool("set_product_form", { projectId: id, form: { summary: "원통형", answers: [{ question: "크기", answer: "손바닥" }], shape: [{ name: "몸통", primitive: "cylinder", size: [80, 80, 60], position: [0, 0, 0] }], features: [{ name: "USB 포트", kind: "port", facing: "back", position: [0, -40, 10], size: [12, 6], linkedRef: "U1" }], internals: [{ ref: "U1", label: "UNO", size: [68.6, 53.4, 15], position: [0, 0, 2] }], material: "PLA" } }).then((r) => expect(r.content[0].text).toContain("U1의 back 면과 맞지 않아요"));
     const cards = await tool("find_part_cards", { query: "FSR" });
@@ -170,6 +173,8 @@ describe("assembly guide on real parts", () => {
     let n = 100;
     const tool = async (name: string, args: Record<string, unknown>) => (await (await mcpPost(new NextRequest(`http://localhost/api/mcp/${token}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++n, method: "tools/call", params: { name, arguments: args } }) }), { params: Promise.resolve({ token }) })).json()).result as { content: Array<{ text: string }>; structuredContent?: Record<string, any>; isError?: boolean };
     const id = (await tool("create_project", { idea: "말하면 반응하는 로봇", plan: { projectName: "로봇", oneLiner: "o", reply: "r", slotUpdates: [], tasks: [] } })).structuredContent!.id as string;
+    // 분석을 저장하고 사람이 '빌드 시작'을 누른 뒤의 일이다 (그 전에는 설계 도구가 거절된다)
+    await analyzeAndStart(token, id, tool);
     const profile = await tool("set_maker_profile", { projectId: id, coreBehavior: "말하면 눈을 깜빡인다", tools: [], toolsConfirmed: true, firmwareExperience: "none", budgetKRW: 50000, timelineWeeks: 1, travelRange: "transit30" });
     expect(profile.structuredContent!.profile).toMatchObject({ timelineWeeks: 1, travelRange: "transit30" });
     const planned = await tool("set_build_plan", { projectId: id, plan: { track: "hardware", summary: "s", board: { choice: "esp32", model: "ESP32 DevKit V1", why: "w", alternatives: "a" }, connection: { method: "breadboard", why: "w" }, modules: [{ function: "f", part: "p", why: "w", connection: "c", whereToBuy: "w", searchKeyword: "k", estPriceKRW: 30000, difficulty: "보통" }], setupItems: [{ item: "멀티미터", why: "측정", estPriceKRW: 15000 }, { item: "브레드보드·점퍼선", why: "연습", estPriceKRW: 8000 }], timeline: { stages: [{ title: "업로드 익히기", weeks: 1 }, { title: "마이크·화면", weeks: 2 }, { title: "외형", weeks: 1 }], reason: "펌웨어가 처음이라 업로드와 부품 하나씩 시험이 먼저예요." }, structure: [{ name: "n", role: "r", connectsTo: "c" }], stages: [{ title: "t", goal: "g", learn: "l", practice: "p", doneWhen: "d", parts: [] }], prerequisites: [], cost: { options: [], marginNote: "" }, fabrication: { needs3DPrint: false, plan: "p" }, risks: [] } });

@@ -1,3 +1,4 @@
+import { pressBuildStart } from "./build-gate";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -316,6 +317,8 @@ describe("도구에 걸린 자리 (사만다 시드를 실제 도구로)", () =>
       const r = await tool(call.tool, JSON.parse(JSON.stringify(call.args).replaceAll("$PROJECT", id)));
       expect(r.isError, `${call.tool}: ${r.content?.[0]?.text}`).toBeFalsy();
       if (call.tool === "create_project") id = r.structuredContent!.id as string;
+      // 사람이 아이디어 정리를 보고 '빌드 시작'을 누른다 (그 전에는 설계 도구가 거절된다)
+      if (call.tool === "set_project_scope") expect((await pressBuildStart(token, id)).status).toBe(200);
       texts[call.tool] = r.content[0].text;
     }
     expect(texts.submit_circuit).toContain("설계 검사 (배선): 고쳐야 저장돼요 0 · 한 번 봐 주세요 1 · 확인하지 못했어요 4");
