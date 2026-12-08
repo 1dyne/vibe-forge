@@ -33,9 +33,9 @@ export default function Kkachi({ where, onTutorial }: { where: "village" | "forg
   }
   return (
     <>
-      <button type="button" className={`kkachi ${unread ? "has-news" : ""}`} onClick={openSheet} aria-label={unread ? "까치: 새 소식 있음" : "까치: 소식, 만든 사람에게 보내기"}>
+      <button type="button" className={`kkachi ${unread ? "has-news" : ""}`} onClick={openSheet} aria-label={unread ? "까치 조: 새 소식 있음" : "까치 조: 소식, 만든 사람에게 보내기"}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/find/kkachi.png" alt="" width={40} height={40} />
+        <img src="/characters/jo/side.webp" alt="" width={40} height={40} />
         {unread && <i aria-hidden />}
       </button>
       {open && <KkachiSheet notices={notices} replies={replies} where={where} onTutorial={onTutorial} onReplySeen={(id) => setReplies((r) => r.filter((x) => x.id !== id))} onClose={() => setOpen(false)} />}
@@ -56,7 +56,7 @@ function KkachiSheet({ notices, replies, where, onTutorial, onReplySeen, onClose
     const res = await fetch("/api/find/mail", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "bug", body: body.trim(), screen: `${where}:${location.pathname}`.slice(0, 120) }) }).catch(() => null);
     setBusy(false);
     if (!res?.ok) { setMsg("못 보냈어. 잠시 뒤 다시 해줘."); return; }
-    setBody(""); setMode("news"); setMsg("만든 사람 dyne에게 전했어! 답이 오면 까치가 물어다 줄게.");
+    setBody(""); setMode("news"); setMsg("만든 사람 dyne에게 전했어! 답이 오면 조가 물어다 줄게.");
     track("mail_sent", { kind: "bug", via: "kkachi" });
   }
   async function seenReply(id: string) {
@@ -65,9 +65,9 @@ function KkachiSheet({ notices, replies, where, onTutorial, onReplySeen, onClose
   }
   async function copyMail() { try { await navigator.clipboard.writeText(MAKER_EMAIL); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* 직접 선택해서 복사 */ } }
   return (
-    <div className="overlay kkachi-overlay" role="dialog" aria-label="까치가 물어온 소식" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="overlay kkachi-overlay" role="dialog" aria-label="까치 조가 물어온 소식" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="sheet tall kkachi-sheet">
-        <div className="display" style={{ fontSize: 22 }}>까치가 물어온 소식</div>
+        <div className="kk-head">{/* eslint-disable-next-line @next/next/no-img-element */}<img src="/characters/jo/front.webp" alt="" width={56} height={56} /><div><div className="display" style={{ fontSize: 22 }}>조가 물어온 소식</div><div className="tiny muted">대장 달그락의 조수, 까치 조예요</div></div></div>
         {mode === "news" ? (
           <>
             {replies.map((r) => (
@@ -77,7 +77,7 @@ function KkachiSheet({ notices, replies, where, onTutorial, onReplySeen, onClose
                 <button className="link" type="button" onClick={() => seenReply(r.id)}>고마워</button>
               </div>
             ))}
-            {notices.length === 0 ? <div className="small muted">아직 새 소식이 없어. 대장간이나 마을이 바뀌면 까치가 먼저 알려줄게.</div> : (
+            {notices.length === 0 ? <div className="small muted">아직 새 소식이 없어. 대장간이나 마을이 바뀌면 조가 먼저 알려줄게.</div> : (
               <div className="kk-list">
                 {notices.map((n) => (
                   <div key={n.id} className="kk-item">
@@ -103,7 +103,7 @@ function KkachiSheet({ notices, replies, where, onTutorial, onReplySeen, onClose
           <form className="lantern-form" onSubmit={(e) => { e.preventDefault(); if (body.trim().length >= 2) sendBug(); }}>
             <label htmlFor="kk-bug">어디서 뭐가 이상했어?</label>
             <textarea id="kk-bug" rows={5} maxLength={2000} value={body} onChange={(e) => setBody(e.target.value)} placeholder="예: 대장간에서 작업대를 눌렀는데 아무것도 안 떠" />
-            <div className="tiny muted">달그락 대장간을 만드는 dyne에게만 가. 다른 사람에게는 안 보여. 지금 보던 화면과 기기 종류가 같이 가고, 이름이나 연락처는 안 받아. 답이 오면 까치가 물어다 줘.</div>
+            <div className="tiny muted">달그락 대장간을 만드는 dyne에게만 가. 다른 사람에게는 안 보여. 지금 보던 화면과 기기 종류가 같이 가고, 이름이나 연락처는 안 받아. 답이 오면 조가 물어다 줘.</div>
             {msg && <div className="error" role="alert">{msg}</div>}
             <div className="two">
               <button className="btn btn-ghost" type="button" onClick={() => setMode("news")}>뒤로</button>

@@ -658,3 +658,5 @@ button.world-enter { font: inherit; font-family: var(--font-display, Jua), sans-
 .find .circuit-offer.compact{padding:0;border:0;box-shadow:none;background:transparent}
 .find .next-bar .circuit-offer .btn{width:auto}
 @media(max-width:480px){.find .next-bar .circuit-offer{width:100%}.find .next-bar .circuit-offer .btn{width:100%}}
+.kk-head{display:flex;align-items:center;gap:12px}
+.kk-head img{flex:none;width:56px;height:56px;object-fit:contain}
