@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { creditOf } from "../../../lib/web-ai/credit-core";
-import { prefersWeb } from "../../../lib/web-ai/path";
+import { prefersWeb, webAiAllowed } from "../../../lib/web-ai/path";
 import { ensureStartCredit } from "../../../lib/web-ai/credit";
 import { accountById } from "../../../lib/users";
 import { limits, listProjects, reorderProjects } from "../../../lib/local-project-store";
@@ -17,7 +17,7 @@ async function handleGET(request: NextRequest) {
   return NextResponse.json({
     projects: await listProjects(ownerIdOf(viewer)),
     viewer: viewer.kind === "operator" ? { kind: "operator" } : {
-      kind: "user", name: viewer.user.name, webAi: viewer.user.webAi, projectLimit: limits.projectsPerUser(),
+      kind: "user", name: viewer.user.name, webAi: webAiAllowed(viewer.user), projectLimit: limits.projectsPerUser(),
       // 웹 안의 AI 잔액. 웹 안의 AI로 대화할 때만 줄어든다(커넥터·연결 앱으로 쓰면 줄지 않는다).
       credit: account ? { balanceUsd: creditOf(account).balanceUsd, web: prefersWeb(account) } : null
     }
