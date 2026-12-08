@@ -147,3 +147,6 @@ button .ink-icon,a .ink-icon,summary .ink-icon{vertical-align:-.2em}
 .research-brief header.by-jo .jo-mark{grid-row:1/3}
 .tp-step .jo-mark{margin-right:4px}
 .jo-line{display:flex;align-items:center;gap:10px}
+
+/* 입력칸은 바깥 상자 하나만 테두리를 갖는다 */
+.composer textarea{border:0;background:transparent;box-shadow:none;outline:0}

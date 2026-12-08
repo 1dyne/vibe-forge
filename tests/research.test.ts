@@ -578,7 +578,7 @@ describe("B. 연습 모드(APP_MODE=mock)와 화면", () => {
     expect(html).toContain(HEALTH_NOTE);
     expect(html).toContain(QUESTION);
     expect(html).toContain("2026.12.08 · 조수 조가 찾아봤어요 · 검색 2번");
-    expect(html).toContain(`<a href="${REVIEW}" target="_blank" rel="noopener noreferrer nofollow">걸음 안내 검토 ↗</a>`);
+    expect(html).toContain(`<a href="${REVIEW}" target="_blank" rel="noopener noreferrer nofollow">걸음 안내 검토</a>`);
     expect(html).toContain("설계에 주는 뜻");
     expect(html).toContain("근거가 탄탄해요");
     expect(html).toContain("확인하지 못한 것");
