@@ -5,9 +5,9 @@ import { footprint } from "../lib/form-check";
 import { FAB_LABEL } from "../lib/housing";
 import { uploadFit } from "../lib/uploads/fit";
 import { HOLLOW_LABEL, hollowGuide, hollowedLines } from "../lib/uploads/hollow";
-import { proposeSplit } from "../lib/housing-make";
+import { printToleranceOf, proposeSplit } from "../lib/housing-make";
 import { uploadDownloadUrl } from "../lib/uploads/link";
-import { FORMAT_LABEL, FORMAT_SUPPORT, REFUSED_FORMATS, needsScale, sizeText, type ShapeUpload } from "../lib/uploads/types";
+import { FORMAT_LABEL, FORMAT_SUPPORT, REFUSED_FORMATS, needsScale, sizeText, type HollowJoint, type ShapeUpload } from "../lib/uploads/types";
 import Upload3D, { type OverlayBox, type Section } from "./upload-3d";
 import { Shape3dMaker } from "./shape3d-maker";
 import { UploadScale } from "./upload-scale";
@@ -139,6 +139,16 @@ function InsideGuide({ project, upload: u, busy, onPatch }: { project: LocalProj
   </div>;
 }
 
+/** 속 비우기 결과의 맞춤 턱·핀 한눈 표시: 들어갔는지, 끊긴 구간, 핀 수 */
+function JointPills({ joint: j }: { joint?: HollowJoint }) {
+  if (!j || !j.applied) return <> <span className="pill unknown">턱과 핀 없음 (평평한 면)</span></>;
+  return <>
+    {" "}<span className={`pill ${j.lip.ok ? "pass" : "unknown"}`}>{j.lip.ok ? "맞춤 턱 있음" : "맞춤 턱 없음"}</span>
+    {j.lip.ok && <> <span className={`pill ${j.lip.thinGaps ? "unknown" : "pass"}`}>{j.lip.thinGaps ? `턱이 끊긴 구간 ${j.lip.thinGaps}곳` : "끊긴 구간 없음"}</span></>}
+    {" "}<span className={`pill ${j.pins.ok ? "pass" : "unknown"}`}>{j.pins.ok ? `핀 ${j.pins.count}개` : "핀 없음"}</span>
+  </>;
+}
+
 const AXIS_PICK = [["x", "가로 (왼쪽·오른쪽으로 가름)"], ["y", "세로 (뒤·앞으로 가름)"], ["z", "높이 (아래·위로 가름)"]] as const;
 type Axis = "x" | "y" | "z";
 
@@ -155,6 +165,10 @@ function HollowMaker({ project, upload: u, busy, boxes, onProject }: { project: 
   const [mode, setMode] = useState<"split" | "whole">(h?.mode ?? "split");
   const [axis, setAxis] = useState<Axis>(h?.split?.ok ? h.split.axis : proposal?.axis ?? "z");
   const [at, setAt] = useState(h?.split?.ok ? String(h.split.askedMm) : proposal ? String(proposal.atMm) : "");
+  const knownClearance = region?.toleranceMm ?? printToleranceOf(project);
+  const [joint, setJoint] = useState<"auto" | "none">(h?.joint?.asked ?? "auto");
+  const [clearance, setClearance] = useState(h?.joint?.clearanceFrom === "person" && h.joint.clearanceMm != null ? String(h.joint.clearanceMm) : "");
+  const [show, setShow] = useState<"whole" | "a" | "b">("whole");
   const [drain, setDrain] = useState("");
   const [drainCount, setDrainCount] = useState<1 | 2>(2);
   const [running, setRunning] = useState<{ stage: string; fraction: number; seconds: number } | null>(null);
@@ -175,7 +189,7 @@ function HollowMaker({ project, upload: u, busy, boxes, onProject }: { project: 
     const wallMm = Number(wall);
     if (!wall.trim() || !Number.isFinite(wallMm) || wallMm <= 0) { setError("벽 두께를 mm로 적어 주세요. 달그락이 대신 고르지 않아요."); return; }
     const body: Record<string, unknown> = { wallMm, mode };
-    if (mode === "split") { const atMm = Number(at); if (!at.trim() || !Number.isFinite(atMm)) { setError("가르는 자리를 mm로 적어 주세요."); return; } body.split = { axis, atMm }; }
+    if (mode === "split") { const atMm = Number(at); if (!at.trim() || !Number.isFinite(atMm)) { setError("가르는 자리를 mm로 적어 주세요."); return; } body.split = { axis, atMm }; body.joint = joint; if (joint === "auto" && knownClearance == null && clearance.trim()) { const c = Number(clearance); if (!Number.isFinite(c) || c <= 0 || c > 3) { setError("끼움 여유는 0보다 크고 3mm 이하인 숫자로 적어 주세요. 턱과 핀 없이 가르려면 '턱 없이'를 골라 주세요."); return; } body.clearanceMm = c; } }
     else if (drain.trim()) { const d = Number(drain); if (!Number.isFinite(d) || d < 0.75) { setError("물 빼는 구멍의 지름은 0.75mm 이상으로 적어 주세요. 구멍을 뚫지 않으려면 비워 두세요."); return; } body.drain = { diameterMm: d, count: drainCount }; }
     const started = Date.now();
     setRunning({ stage: "시작", fraction: 0, seconds: 0 });
@@ -190,7 +204,7 @@ function HollowMaker({ project, upload: u, busy, boxes, onProject }: { project: 
     try {
       const res = await fetch(base, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok) setError(json.error ?? "속을 비우지 못했어요. 다시 해 주세요."); else { setCut(null); onProject?.(json.project); }
+      if (!res.ok) setError(json.error ?? "속을 비우지 못했어요. 다시 해 주세요."); else { setCut(null); setShow("whole"); onProject?.(json.project); }
     } catch { setError("속을 비우지 못했어요. 연결을 확인하고 다시 해 주세요."); }
     if (timer.current) clearInterval(timer.current);
     timer.current = null; setRunning(null);
@@ -217,7 +231,17 @@ function HollowMaker({ project, upload: u, busy, boxes, onProject }: { project: 
       {mode === "split" && <>
         <label>가르는 방향<select value={axis} disabled={off} onChange={(e) => pickAxis(e.target.value as Axis)}>{AXIS_PICK.map(([v, label]) => <option key={v} value={v}>{label}</option>)}</select></label>
         <label>가르는 자리 (파일 좌표 mm)<input type="number" inputMode="decimal" step="0.1" value={at} disabled={off} onChange={(e) => setAt(e.target.value)} /></label>
-        <small className="muted">이 방향으로 파일은 {m.bboxMin[k].toFixed(1)}mm에서 {m.bboxMax[k].toFixed(1)}mm까지예요.{proposal ? ` 달그락의 제안은 ${AXIS_PICK.find(([v]) => v === proposal.axis)![1].split(" ")[0]} 방향 ${proposal.atMm}mm예요.` : ""} 두 쪽을 맞추는 턱이나 핀은 넣지 않아요.</small>
+        <small className="muted">이 방향으로 파일은 {m.bboxMin[k].toFixed(1)}mm에서 {m.bboxMax[k].toFixed(1)}mm까지예요.{proposal ? ` 달그락의 제안은 ${AXIS_PICK.find(([v]) => v === proposal.axis)![1].split(" ")[0]} 방향 ${proposal.atMm}mm예요.` : ""}</small>
+        <fieldset><legend>두 쪽을 맞추는 턱과 핀</legend>
+          <label><input type="radio" name={`joint-${u.id}`} checked={joint === "auto"} disabled={off} onChange={() => setJoint("auto")} /> 맞춤 턱과 핀 넣기</label>
+          <label><input type="radio" name={`joint-${u.id}`} checked={joint === "none"} disabled={off} onChange={() => setJoint("none")} /> 턱 없이 (가른 면을 평평하게)</label>
+          {joint === "auto" && (knownClearance != null
+            ? <small className="muted">끼움 여유 {knownClearance}mm({region?.toleranceMm != null ? `이은 부위 '${region.name}'의 끼움 공차` : "프린터 오차"})를 써요. 아래쪽 조각에 턱과 핀이 서고, 위쪽 조각에 홈과 구멍이 파여요. 벽이 얇은 구간은 턱을 끊고, 검증에서 떨어지면 평평한 조각으로 내요.</small>
+            : <>
+              <label>끼움 여유 (mm)<input type="number" inputMode="decimal" step="0.05" min="0.05" max="3" value={clearance} disabled={off} onChange={(e) => setClearance(e.target.value)} placeholder="비우면 턱 없이" /></label>
+              <small className="muted">턱과 홈, 핀과 구멍 사이에 둘 틈이에요. 이은 부위의 끼움 공차도 프린터 오차도 없어서 달그락이 값을 몰라요. 대신 고르지 않으니 직접 적어 주세요. 쓰는 프린터로 시험 조각을 뽑아 재 본 값이 가장 좋아요. 비워 두면 턱과 핀 없이 평평하게 갈라요.</small>
+            </>)}
+        </fieldset>
       </>}
       {mode === "whole" && <details><summary>물 빼는 구멍 (레진으로 뽑을 때만)</summary>
         <label>구멍 지름 (mm)<input type="number" inputMode="decimal" step="0.1" min="0.75" max="20" value={drain} disabled={off} onChange={(e) => setDrain(e.target.value)} placeholder="비우면 안 뚫어요" /></label>
@@ -229,15 +253,16 @@ function HollowMaker({ project, upload: u, busy, boxes, onProject }: { project: 
     {running && <div role="status" className="hollow-progress"><progress max={1} value={running.fraction > 0 ? running.fraction : undefined} /><span>{running.stage} · {running.seconds}초 지났어요. 큰 파일은 1분쯤 걸릴 수 있어요.</span></div>}
     {error && <p className="notice" role="alert">{error}</p>}
     {h && <div className="hollow-result">
-      <div><b>서버가 만든 속 빈 파일</b> <span className={`pill ${h.pieces.every((p) => p.closed) ? "pass" : "fail"}`}>{h.pieces.every((p) => p.closed) ? "닫힌 덩어리 확인" : "닫히지 않음"}</span> {h.fit.verdict !== "no_parts" && <span className={`pill ${h.fit.verdict === "fits" ? "pass" : "unknown"}`}>{h.fit.verdict === "fits" ? "부품 상자가 들어가요" : "부품 상자가 안 들어가요"}</span>}</div>
+      <div><b>서버가 만든 속 빈 파일</b> <span className={`pill ${h.pieces.every((p) => p.closed) ? "pass" : "fail"}`}>{h.pieces.every((p) => p.closed) ? "닫힌 덩어리 확인" : "닫히지 않음"}</span> {h.fit.verdict !== "no_parts" && <span className={`pill ${h.fit.verdict === "fits" ? "pass" : "unknown"}`}>{h.fit.verdict === "fits" ? "부품 상자가 들어가요" : "부품 상자가 안 들어가요"}</span>}{h.split?.ok && <JointPills joint={h.joint} />}</div>
       <div className="view-toolbar">
         <button type="button" aria-pressed={!!cut} onClick={() => setCut(cut ? null : { axis: cutAxis, frac: 0.5 })}>{cut ? "단면 끄기" : "단면으로 속 보기"}</button>
         {boxes.length > 0 && <button type="button" aria-pressed={parts} onClick={() => setParts(!parts)}>{parts ? "부품 숨기기" : "부품 겹쳐 보기"}</button>}
         {cut && <label>자르는 방향<select value={cut.axis} onChange={(e) => setCut({ axis: e.target.value as Axis, frac: cut.frac })}><option value="x">가로</option><option value="y">세로</option><option value="z">높이</option></select></label>}
+        {h.split?.ok && <label>보는 조각<select value={show} onChange={(e) => setShow(e.target.value as "whole" | "a" | "b")}>{h.pieces.map((p) => <option key={p.piece} value={p.piece}>{p.label}{h.joint?.applied && p.piece === "a" ? " (턱과 핀)" : h.joint?.applied && p.piece === "b" ? " (홈과 구멍)" : ""}</option>)}</select></label>}
         {cut && <label className="hollow-cut">자르는 자리<input type="range" min={0} max={1} step={0.01} value={cut.frac} onChange={(e) => setCut({ axis: cut.axis, frac: Number(e.target.value) })} /></label>}
       </div>
-      <Upload3D url={`${base}?hollow=whole&v=${h.sha256.slice(0, 12)}`} boxes={boxes} showParts={parts && boxes.length > 0} seeThrough={!cut} section={cut} />
-      <p className="muted">'단면으로 속 보기'를 누르고 자르는 자리를 움직이면 벽과 빈 속이 보여요. 짙은 면이 안쪽 면이에요.</p>
+      <Upload3D url={`${base}?hollow=${h.split?.ok ? show : "whole"}&v=${h.sha256.slice(0, 12)}`} boxes={boxes} showParts={parts && boxes.length > 0} seeThrough={!cut} section={cut} />
+      <p className="muted">'단면으로 속 보기'를 누르고 자르는 자리를 움직이면 벽과 빈 속이 보여요. 짙은 면이 안쪽 면이에요.{h.joint?.applied ? " 맞춤 턱과 핀은 '보는 조각'에서 조각을 하나 골라야 보여요. 한 덩어리에는 없어요." : ""}</p>
       <ul>{hollowedLines(h).map((line, i) => <li key={i}>{line}</li>)}</ul>
       <div className="upload-actions">
         {h.pieces.map((p) => <a key={p.piece} href={`${base}?hollow=${p.piece}`} download>{p.label} STL 받기 ↓ <small>({(p.bytes / 1_000_000).toFixed(1)}MB)</small></a>)}

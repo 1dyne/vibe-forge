@@ -13,7 +13,7 @@ import { isComplete, releaseOf } from "../../../../../../lib/release";
 export const dynamic = "force-dynamic";
 
 // 올린 외형 파일 하나: 내려받기(GET), 3D 미리보기용 메시(GET ?preview=1), 부품 받침대 STL(GET ?kit=tray), 부위에 잇기·속 분석(PATCH), 지우기(DELETE).
-// 속 비우기(POST, 사람만): 서버가 속 빈 파일을 만들어 검증하고 저장한다. 진행은 GET ?hollowStatus=1, 받기는 GET ?hollow=whole|a|b, 지우기는 DELETE ?hollow=1.
+// 속 비우기(POST, 사람만): 서버가 속 빈 파일을 만들어 검증하고 저장한다. 두 쪽으로 가르면 맞춤 턱과 핀을 넣는다(joint: "none"이면 평평하게). 진행은 GET ?hollowStatus=1, 받기는 GET ?hollow=whole|a|b, 지우기는 DELETE ?hollow=1.
 // 모두 프로젝트 소유자만 한다.
 
 type Ctx = { params: Promise<{ id: string; uploadId: string }> };
@@ -105,6 +105,9 @@ const Hollow = z.object({
   wallMm: z.number().min(0.1).max(50).nullable().optional(),
   mode: z.enum(["split", "whole"]),
   split: z.object({ axis: Axis, atMm: z.number().min(-5000).max(5000).nullable().optional() }).strict().nullable().optional(),
+  // 맞춤 턱과 핀: auto 넣기(기본) · none 턱 없이. 끼움 여유는 부위나 프린터에 값이 없을 때만 쓴다 (범위는 부위의 toleranceMm과 같다)
+  joint: z.enum(["auto", "none"]).optional(),
+  clearanceMm: z.number().min(0).max(3).nullable().optional(),
   drain: z.object({ diameterMm: z.number().min(0.75).max(20), count: z.union([z.literal(1), z.literal(2)]) }).strict().nullable().optional()
 }).strict();
 

@@ -9,7 +9,7 @@ import type { LocalProject, ProductForm } from "../project-types";
 import { analyzeUpload, cleanName, formatOf, meshToBinaryStl, UPLOAD_LIMITS } from "./analyze";
 import { getUpload, newKey, putUpload, removeUpload } from "./store";
 import { analyzeHollow, hollowGuide } from "./hollow";
-import { FORMAT_LABEL, mm, needsScale, SCALE_RANGE, sizeText, UploadError, type ShapeUpload, type ShapeUploadView } from "./types";
+import { FORMAT_LABEL, hollowedBytes, hollowedIds, hollowedView, mm, needsScale, SCALE_RANGE, sizeText, UploadError, type ShapeUpload, type ShapeUploadView } from "./types";
 import type { GeneratedOrigin } from "../shape3d";
 
 // 외형 파일 올리기·지우기·부위 연결. 라우트(사람)와 도구(AI)가 같은 함수를 쓴다.
@@ -20,7 +20,7 @@ export const downloadUrl = uploadDownloadUrl;
 export const uploadView = (projectId: string, u: ShapeUpload): ShapeUploadView => {
   const { key: _key, hollowed, ...rest } = u;
   // 서버가 만든 속 빈 파일의 열쇠도 내보내지 않는다
-  const made = hollowed ? (({ key: _k, ...h }) => h)(hollowed) : undefined;
+  const made = hollowed ? hollowedView(hollowed) : undefined;
   return { ...rest, ...(made ? { hollowed: made } : {}), downloadUrl: downloadUrl(projectId, u.id) };
 };
 
@@ -37,7 +37,7 @@ export async function addUpload(project: LocalProject, rawName: string, bytes: U
   if (bytes.length > UPLOAD_LIMITS.fileBytes()) throw new UploadError(`파일 하나는 ${Math.floor(UPLOAD_LIMITS.fileBytes() / 1_000_000)}MB까지 올릴 수 있어요. 슬라이서나 CAD에서 삼각형 수를 줄여(단순화) 다시 올려 주세요.`, 413);
   const have = project.uploads ?? [];
   if (have.length >= UPLOAD_LIMITS.perProject()) throw new UploadError(`외형 파일은 프로젝트마다 ${UPLOAD_LIMITS.perProject()}개까지 올릴 수 있어요. 안 쓰는 파일을 지운 뒤 다시 올려 주세요.`, 409);
-  if (have.reduce((s, u) => s + u.bytes + (u.hollowed?.bytes ?? 0), 0) + bytes.length > UPLOAD_LIMITS.projectBytes()) throw new UploadError(`이 프로젝트에 올린 파일의 합계가 ${Math.floor(UPLOAD_LIMITS.projectBytes() / 1_000_000)}MB를 넘어요. 안 쓰는 파일을 지운 뒤 다시 올려 주세요.`, 413);
+  if (have.reduce((s, u) => s + u.bytes + hollowedBytes(u.hollowed), 0) + bytes.length > UPLOAD_LIMITS.projectBytes()) throw new UploadError(`이 프로젝트에 올린 파일의 합계가 ${Math.floor(UPLOAD_LIMITS.projectBytes() / 1_000_000)}MB를 넘어요. 안 쓰는 파일을 지운 뒤 다시 올려 주세요.`, 413);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   if (have.some((u) => u.sha256 === sha256)) throw new UploadError("같은 파일이 이미 올라와 있어요.", 409);
   const analysis = analyzeUpload(name, bytes, processOf(project));
@@ -66,18 +66,18 @@ export async function addUpload(project: LocalProject, rawName: string, bytes: U
 
 /** 올린 파일을 지운다. 부위에 연결돼 있었으면 그 부위는 달그락이 만든 파일로 돌아간다 */
 export async function deleteUpload(projectId: string, uploadId: string): Promise<LocalProject> {
-  let made: string | undefined;
+  let made: string[] = [];
   const updated = await mutateProject(projectId, (p) => {
     const found = (p.uploads ?? []).find((u) => u.id === uploadId);
     if (!found) throw new UploadError("올린 파일을 찾을 수 없어요.", 404);
-    made = found.hollowed?.id;
+    made = hollowedIds(found.hollowed);
     p.uploads = (p.uploads ?? []).filter((u) => u.id !== uploadId);
     if (p.housing) p.housing = { ...p.housing, regions: p.housing.regions.map((r) => ({ ...r, outputs: regionOutputs(r, p) })) };
     p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: new Date().toISOString(), text: `올린 외형 파일을 지웠어요: ${found.name}` });
   });
   await removeUpload(projectId, uploadId);
   // 서버가 이 파일로 만든 속 빈 파일도 함께 지운다
-  if (made) await removeUpload(projectId, made);
+  for (const id of made) await removeUpload(projectId, id);
   return updated;
 }
 
@@ -154,7 +154,7 @@ export async function reshapeUpload(project: LocalProject, uploadId: string, cha
   const sha256 = createHash("sha256").update(stl).digest("hex");
   if ((project.uploads ?? []).some((u) => u.id !== upload.id && u.sha256 === sha256)) throw new UploadError("같은 크기의 같은 파일이 이미 올라와 있어요.", 409);
   const at = new Date().toISOString();
-  let staleHollow: string | undefined;
+  let staleHollow: string[] = [];
   // 같은 id와 열쇠로 내용을 바꿔 쓴다. 기록을 고치지 못하면 원래 내용으로 되돌린다
   await putUpload({ projectId: project.id, ownerId: project.ownerId ?? null, id: upload.id, key: upload.key, bytes: stl });
   try {
@@ -162,7 +162,7 @@ export async function reshapeUpload(project: LocalProject, uploadId: string, cha
       const u = (p.uploads ?? []).find((x) => x.id === uploadId);
       if (!u) throw new UploadError("올린 파일을 찾을 수 없어요.", 404);
       // 크기나 방향이 바뀌면 전에 서버가 만든 속 빈 파일은 더 맞지 않는다. 지우고 다시 만들게 한다
-      staleHollow = u.hollowed?.id;
+      staleHollow = hollowedIds(u.hollowed);
       delete u.hollowed;
       Object.assign(u, { name, format: after.format, bytes: stl.length, sha256, measure: after.measure, findings: after.findings, skipped: after.skipped });
       delete u.note;
@@ -172,7 +172,7 @@ export async function reshapeUpload(project: LocalProject, uploadId: string, cha
       if (p.housing) p.housing = { ...p.housing, regions: p.housing.regions.map((r) => ({ ...r, outputs: regionOutputs(r, p) })) };
       p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: at, text: longestMm != null ? `외형 파일 ${name}의 크기를 맞췄어요: 가장 긴 변 ${mm(longestMm)}mm · ${sizeText(after.measure!.sizeMm)}` : `외형 파일 ${name}을 90도 돌렸어요.` });
     });
-    if (staleHollow) await removeUpload(project.id, staleHollow).catch(() => {});
+    for (const id of staleHollow) await removeUpload(project.id, id).catch(() => {});
     return updated;
   } catch (error) {
     await putUpload({ projectId: project.id, ownerId: project.ownerId ?? null, id: upload.id, key: upload.key, bytes }).catch(() => {});

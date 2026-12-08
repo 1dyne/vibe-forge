@@ -264,3 +264,124 @@ describe("저장: 올린 파일과 같은 저장소, 같은 상한, 함께 지�
     expect((await s.hollow(id, { wallMm: 2, mode: "whole" })).status).toBe(200);
   }, 60_000);
 });
+
+describe("가른 두 쪽의 맞춤 턱과 핀", () => {
+  const withRegion = (s: Awaited<ReturnType<typeof session>>, more: J = {}) => withVault(s.vault, () => mutateProject(s.projectId, (p) => {
+    p.housing = { summary: "", regions: [{ id: "body", name: "몸통", shapeNames: [], method: "print_fdm", material: { name: "PLA", thicknessMm: 2 }, toleranceMm: 0.2, joins: [], finish: "", steps: [], outputs: [], costKrw: 0, hours: 0, ...more }], order: ["body"], openings: [], printer: { nozzleMm: 0.4 } } as any;
+    p.uploads![0].regionId = "body";
+  }));
+
+  it("이은 부위의 끼움 공차로 턱과 핀을 넣고, 검증한 두 조각을 저장해 그대로 내려 준다. 요약에는 열쇠가 없다", async () => {
+    const s = await session("hollow-joint-a");
+    const id = await s.upload("ball.stl", toStl(await sphere(20)));
+    await withRegion(s);
+    const done = await s.hollow(id, { mode: "split", split: { axis: "z", atMm: 0 } });
+    expect(done.status).toBe(200);
+    const p = await s.read(), h = p.uploads![0].hollowed!;
+    expect(h.joint).toMatchObject({ asked: "auto", applied: true, clearanceMm: 0.2, clearanceFrom: "region" });
+    expect(h.joint!.lip.ok && h.joint!.pins.ok).toBe(true);
+    expect(h.halves).toHaveLength(2);
+    // 올린 파일, 속 빈 한 덩어리, 턱과 핀을 넣은 두 조각
+    expect(await stored(s.projectId)).toHaveLength(4);
+    expect(p.messages.at(-1)!.text).toContain("맞춤 턱과 핀 2개를 넣었어요");
+    const a = await s.get(id, "?hollow=a"), b = await s.get(id, "?hollow=b");
+    expect(decodeURIComponent(a.headers.get("content-disposition")!)).toContain("ball-속빈-아래쪽-맞춤턱.stl");
+    const sa = await stl(a), sb = await stl(b);
+    expect(sa.closed && sb.closed).toBe(true);
+    expect(sa.bytes.length).toBe(h.halves![0].bytes);
+    expect(sa.stats.signedVolume).toBeCloseTo(h.pieces[1].volumeMm3, 0);
+    // 아래쪽 조각은 턱과 핀만큼 가른 자리(0mm) 위로 올라와 있다
+    expect(sa.stats.bbox.max[2]).toBeGreaterThan(1.9);
+    expect(sb.stats.bbox.min[2]).toBeGreaterThan(-0.01);
+    // 한 덩어리는 턱 없이 그대로다
+    expect((await stl(await s.get(id, "?hollow=whole"))).stats.signedVolume).toBeCloseTo(h.shellMm3, 0);
+    // 열쇠는 화면 요약과 AI 도구 결과에 나가지 않는다
+    const keys = [h.key, h.halves![0].key, h.halves![1].key];
+    for (const key of keys) expect(JSON.stringify(done.body.uploads)).not.toContain(key);
+    const listed = await s.call("list_shape_uploads", { projectId: s.projectId });
+    const text = listed.content[0].text as string, data = JSON.stringify(listed.structuredContent);
+    for (const key of keys) { expect(data).not.toContain(key); expect(text).not.toContain(key); }
+    expect(data).toContain("\"flipBlocked\":true");
+    expect(text).toContain("끼움 여유: 0.2mm (이은 부위의 끼움 공차)");
+    expect(text).toContain("맞춤 턱: 아래쪽 조각의 가른 면에");
+    expect(text).toContain("맞춤 핀: 지름");
+    expect(text).toContain("서버가 확인한 것");
+    expect(text).toContain("실제 프린터에서 이 끼움 여유로 맞는지는 뽑아 봐야 알아요");
+    expect(uploadsMarkdown(p)).toContain("맞춤 턱: 아래쪽 조각의 가른 면에");
+
+    // 사람이 '턱 없이'를 고르면 평평하게 가르고, 앞에 저장한 두 조각은 지운다
+    expect((await s.hollow(id, { mode: "split", split: { axis: "z", atMm: 0 }, joint: "none" })).status).toBe(200);
+    const flat = (await s.read()).uploads![0].hollowed!;
+    expect(flat.joint).toMatchObject({ asked: "none", applied: false });
+    expect(flat.halves).toBeUndefined();
+    expect(await stored(s.projectId)).toHaveLength(2);
+    const fa = await stl(await s.get(id, "?hollow=a"));
+    expect(fa.closed).toBe(true);
+    expect(fa.stats.bbox.max[2]).toBeLessThan(0.01);
+    expect((await s.call("list_shape_uploads", { projectId: s.projectId })).content[0].text).toContain("'턱 없이'를 골라서");
+
+    // 다시 넣고, 속 빈 파일을 지우면 두 조각도 함께 지운다. 올린 파일을 지워도 그렇다
+    expect((await s.hollow(id, { mode: "split", split: { axis: "z", atMm: 0 } })).status).toBe(200);
+    expect(await stored(s.projectId)).toHaveLength(4);
+    expect((await s.remove(id, "?hollow=1")).status).toBe(200);
+    expect(await stored(s.projectId)).toEqual([`${id}.bin`]);
+    expect((await s.hollow(id, { mode: "split", split: { axis: "z", atMm: 0 } })).status).toBe(200);
+    expect((await s.remove(id)).status).toBe(200);
+    expect(await stored(s.projectId)).toEqual([]);
+  }, 120_000);
+
+  it("끼움 여유는 부위, 프린터 오차, 사람이 적은 값 순서로만 온다. 없으면 지어내지 않고 평평하게 가른 뒤 묻는다", async () => {
+    const s = await session("hollow-joint-b");
+    const id = await s.upload("ball.stl", toStl(await sphere(20)));
+    const none = await s.hollow(id, { wallMm: 2, mode: "split", split: { axis: "z", atMm: 0 } });
+    expect(none.status).toBe(200);
+    const h0 = (await s.read()).uploads![0].hollowed!;
+    expect(h0.joint).toMatchObject({ applied: false, clearanceMm: null, clearanceFrom: null });
+    expect(!h0.joint!.lip.ok && h0.joint!.lip.why).toContain("끼움 여유를 몰라서");
+    expect(h0.halves).toBeUndefined();
+    expect((await s.read()).messages.at(-1)!.text).toContain("턱과 핀 없이 평평해요");
+    // 사람이 화면에 적은 값
+    expect((await s.hollow(id, { wallMm: 2, mode: "split", split: { axis: "z", atMm: 0 }, clearanceMm: 0.25 })).status).toBe(200);
+    expect((await s.read()).uploads![0].hollowed!.joint).toMatchObject({ applied: true, clearanceMm: 0.25, clearanceFrom: "person" });
+    // 프린터 오차가 있으면 그 값을 쓴다
+    await withVault(s.vault, () => mutateProject(s.projectId, (p) => { p.housing = { summary: "", regions: [], order: [], openings: [], printer: { nozzleMm: 0.4, printToleranceMm: 0.3 } } as any; }));
+    expect((await s.hollow(id, { wallMm: 2, mode: "split", split: { axis: "z", atMm: 0 }, clearanceMm: 0.25 })).status).toBe(200);
+    expect((await s.read()).uploads![0].hollowed!.joint).toMatchObject({ applied: true, clearanceMm: 0.3, clearanceFrom: "printer" });
+    // 틀린 입력
+    expect((await s.hollow(id, { wallMm: 2, mode: "split", split: { axis: "z", atMm: 0 }, clearanceMm: 5 })).status).toBe(400);
+    expect((await s.hollow(id, { wallMm: 2, mode: "split", joint: "lip" })).status).toBe(400);
+    // 한 덩어리로 두면 턱 이야기가 없다
+    expect((await s.hollow(id, { wallMm: 2, mode: "whole" })).status).toBe(200);
+    expect((await s.read()).uploads![0].hollowed!.joint).toBeUndefined();
+    expect(await stored(s.projectId)).toHaveLength(2);
+  }, 120_000);
+
+  it("두 조각까지 저장할 자리가 없으면 평평한 조각으로 내려가고 그렇게 적는다. 이 기능 전에 만든 기록도 그대로 읽힌다", async () => {
+    const s = await session("hollow-joint-c");
+    const ball = toStl(await sphere(20));
+    const id = await s.upload("ball.stl", ball);
+    await withRegion(s);
+    expect((await s.hollow(id, { mode: "split", split: { axis: "z", atMm: 0 } })).status).toBe(200);
+    const full = (await s.read()).uploads![0].hollowed!;
+    // 한 덩어리는 들어가지만 두 조각은 못 들어가는 상한
+    vi.stubEnv("LIMIT_UPLOAD_PROJECT_BYTES", String(ball.length + full.bytes + full.halves![0].bytes));
+    const tight = await s.hollow(id, { mode: "split", split: { axis: "z", atMm: 0 } });
+    expect(tight.status).toBe(200);
+    const h = (await s.read()).uploads![0].hollowed!;
+    expect(h.joint).toMatchObject({ applied: false });
+    expect(!h.joint!.lip.ok && h.joint!.lip.why).toContain("저장하면 이 프로젝트의 파일 합계가");
+    expect(h.halves).toBeUndefined();
+    expect(await stored(s.projectId)).toHaveLength(2);
+    const a = await stl(await s.get(id, "?hollow=a"));
+    expect(a.closed).toBe(true);
+    expect(a.stats.signedVolume).toBeCloseTo(h.pieces[1].volumeMm3, 0);
+    expect(a.stats.bbox.max[2]).toBeLessThan(0.01);
+    delete process.env.LIMIT_UPLOAD_PROJECT_BYTES;
+    // 예전 기록: joint와 halves가 없다. 화면 글과 AI 요약, 내려받기가 깨지지 않는다
+    await withVault(s.vault, () => mutateProject(s.projectId, (p) => { delete p.uploads![0].hollowed!.joint; }));
+    const text = (await s.call("list_shape_uploads", { projectId: s.projectId })).content[0].text as string;
+    expect(text).toContain("잘린 면은 평평하게 막혀 있어요");
+    expect(text).not.toContain("맞춤 턱:");
+    expect((await stl(await s.get(id, "?hollow=b"))).closed).toBe(true);
+  }, 120_000);
+});
