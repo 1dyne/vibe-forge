@@ -1,0 +1,90 @@
+/* 대화 화면의 세 가지: 살아 있는 대장 달그락(app/live-character.tsx), 답을 기다리는 동안의 진행 목록(app/turn-progress.tsx),
+   대화 안의 아이디어 분석 카드(app/analysis-chat-card.tsx). 폭 360px에서 가로로 넘치지 않게 전부 min-width:0과 줄바꿈을 둔다. */
+
+/* ── 살아 있는 대장 달그락 ─────────────────────────────────────────────
+   그림은 달그락 마을의 스프라이트 그대로다(25프레임 가로 한 줄). 12초가 한 바퀴:
+   0~6초 숨쉬기(앞으로 3초, 거꾸로 3초라 처음 자세로 매끄럽게 돌아온다) → 6~12초 몸을 기울였다 돌아오기.
+   눈은 숨쉬기가 처음 자세일 때(0초, 6초)에만 깜빡인다. 눈 감은 그림이 그 자세로 그려져 있어서다. */
+.live-character{display:inline-block}
+.live-character .lc-bob{position:absolute;inset:0;display:block;transform-origin:50% 100%;animation:dalgeurak-breathe 4.2s ease-in-out infinite}
+.live-character .lc-layer{position:absolute;top:0;left:50%;height:100%;aspect-ratio:1;transform:translateX(-50%);background-repeat:no-repeat;background-position:0 0;background-size:2500% 100%}
+.live-character .lc-idle{background-image:url(/find/sprites/idle.webp);animation:lc-frames 3s steps(25,jump-none) infinite alternate,lc-idle-show 12s linear infinite}
+.live-character .lc-tilt{background-image:url(/find/sprites/tilt.webp);opacity:0;animation:lc-tilt-frames 12s linear infinite,lc-tilt-show 12s linear infinite}
+.live-character .lc-blink{background-image:url(/find/sprites/blink-closed.webp);background-size:100% 100%;opacity:0;animation:lc-blink 12s steps(1) infinite}
+@keyframes lc-frames{from{background-position-x:0%}to{background-position-x:100%}}
+@keyframes lc-idle-show{0%,52.5%{opacity:1}52.6%,97.4%{opacity:0}97.5%,100%{opacity:1}}
+@keyframes lc-tilt-show{0%,50%{opacity:0}52.5%,97.5%{opacity:1}100%{opacity:0}}
+@keyframes lc-tilt-frames{0%,52.5%{background-position-x:0%;animation-timing-function:steps(25,jump-none)}73%,77%{background-position-x:100%;animation-timing-function:steps(25,jump-none)}97.5%,100%{background-position-x:0%}}
+@keyframes lc-blink{0%{opacity:1}1.1%{opacity:0}49.1%{opacity:1}50.1%,100%{opacity:0}}
+/* 움직임을 줄이기로 한 사람: 첫 프레임 한 장만. (styles.css의 전체 규칙이 animation을 끄지만, 여기서도 분명히 적는다) */
+@media(prefers-reduced-motion:reduce){.live-character .lc-bob,.live-character .lc-layer{animation:none!important}.live-character .lc-tilt,.live-character .lc-blink{opacity:0}}
+
+/* ── 답을 기다리는 동안: 한 일 목록 + 지금 하는 일 + 걸린 시간 ───────────── */
+.turn-progress{margin:8px 0 0;min-width:0;max-width:100%;font-size:12.5px;line-height:1.5;color:#4f5c55}
+.tp-steps{list-style:none;margin:0 0 4px;padding:0;display:flex;flex-direction:column;gap:2px}
+.tp-step{display:flex;align-items:flex-start;gap:7px;min-width:0}
+.tp-step span{min-width:0;overflow-wrap:anywhere}
+.tp-step i,.turn-steps li i{flex:none;width:16px;height:16px;margin-top:1px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:10px;font-weight:700;line-height:1}
+.tp-ok i{background:#dcefe7;color:#22705c}
+.tp-fail i{background:#f6dfda;color:#a3443c}
+.tp-ok span{color:#6f7d75}
+.tp-fail span{color:#8a4a44}
+.tp-run i{border:2px solid #cfe1d8;border-top-color:#2fa395;background:none;animation:tp-spin .9s linear infinite}
+.tp-run span{color:#1f1f1f;font-weight:600}
+.tp-more{font-size:11.5px;color:#8a938c;padding-left:23px}
+.tp-now{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0;min-width:0}
+.tp-now b{font-weight:600;color:#2e3d36}
+.tp-now time{font-variant-numeric:tabular-nums;color:#6f7d75}
+.tp-now small{font-size:11.5px;color:#8a938c}
+.tp-pulse{flex:none;width:8px;height:8px;margin:0 4px;border-radius:50%;background:#2fa395;animation:tp-pulse 1.2s ease-in-out infinite}
+@keyframes tp-spin{to{transform:rotate(360deg)}}
+@keyframes tp-pulse{0%,100%{opacity:.35;transform:scale(.8)}50%{opacity:1;transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){.tp-run i{animation:none!important;border-top-color:#2fa395}.tp-pulse{animation:none!important;opacity:1}}
+
+/* 끝난 답 아래의 '한 일 n가지' */
+.turn-steps{margin:8px 0 0;font-size:12px;line-height:1.5;color:#5d6b64;max-width:100%;min-width:0}
+.turn-steps summary{cursor:pointer;display:inline-block;padding:3px 10px;border:1px solid #dbe3dd;border-radius:999px;background:#f8faf8;color:#4f5c55;list-style:none}
+.turn-steps summary::-webkit-details-marker{display:none}
+.turn-steps summary::after{content:" ▾";color:#8a938c}
+.turn-steps[open] summary::after{content:" ▴"}
+.turn-steps ol{list-style:none;margin:6px 0 0;padding:8px 10px;border:1px solid #e3e8e0;border-radius:9px;background:#fafcf9;display:flex;flex-direction:column;gap:3px}
+.turn-steps li{display:flex;align-items:flex-start;gap:7px;min-width:0;flex-wrap:wrap}
+.turn-steps li span{min-width:0;overflow-wrap:anywhere}
+.turn-steps li em{font-style:normal;font-size:11px;color:#a3443c;flex-basis:100%;padding-left:23px}
+
+/* ── 대화 안의 아이디어 분석 카드 ───────────────────────────────────── */
+.an-chat{--an-ee:#4a51a8;--an-me:#9ea4e6;--an-sw:#1f8a70;--an-id:#c9a227;--an-flame:#e2622b;--an-flame-off:#d9ddd6;margin:10px 0 0;border:1px solid #d5e6df;border-radius:12px;background:#fbfdfb;max-width:520px;min-width:0;font-size:12.5px;line-height:1.55}
+.an-chat summary{cursor:pointer;display:flex;align-items:center;gap:8px;padding:9px 12px;min-width:0;list-style:none}
+.an-chat summary::-webkit-details-marker{display:none}
+.an-chat summary b{font-size:13px;flex:none}
+.an-chat summary::after{content:"▾";color:#8a938c;flex:none}
+.an-chat[open] summary::after{content:"▴"}
+.an-chat[open] summary .anc-mini{visibility:hidden}
+.anc-mini{display:flex;gap:1px;height:8px;flex:1;min-width:24px;border-radius:4px;overflow:hidden}
+.anc-mini .an-seg{border-radius:0;min-width:2px;flex-basis:0}
+.anc-body{padding:0 12px 12px;min-width:0}
+.anc-overall{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;margin:0 0 4px;color:#5d6b64}
+.anc-overall b{color:#1f1f1f;font-variant-numeric:tabular-nums}
+.anc-comment{margin:0 0 8px;font-size:13px;line-height:1.65;overflow-wrap:anywhere;color:#2e3d36}
+.an-chat .anc-bar{height:22px;margin:8px 0 10px}
+.anc-bar .an-seg{display:grid;place-items:center;overflow:hidden}
+.anc-bar .an-seg em{font-style:normal;font-size:11px;font-weight:700;color:#fff;font-variant-numeric:tabular-nums;white-space:nowrap}
+.anc-bar .an-seg.an-me em,.anc-bar .an-seg.an-id em{color:#1f1f1f}
+.anc-rows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px}
+.anc-rows li{min-width:0}
+.anc-rows li.zero{opacity:.6}
+.anc-head{display:flex;align-items:center;gap:6px;min-width:0}
+.anc-name{flex:1;min-width:0;overflow-wrap:anywhere}
+.anc-name b{font-size:13px}
+.anc-name small{font-size:11px;color:#7d877e;white-space:nowrap}
+.anc-head strong{flex:none;font-variant-numeric:tabular-nums;font-size:13px;min-width:38px;text-align:right}
+.anc-track{height:6px;border-radius:3px;background:#edf0eb;margin:4px 0 0;overflow:hidden}
+.anc-track span{display:block;height:100%;border-radius:3px;min-width:0}
+.anc-items{margin:4px 0 0;font-size:12px;color:#5d6b64;overflow-wrap:anywhere}
+.anc-note{margin:9px 0 0;font-size:11.5px;color:#8a938c}
+.anc-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:10px 0 0}
+.anc-actions .primary{font-size:13.5px;padding:9px 18px}
+@media(max-width:400px){.an-chat summary{padding:8px 10px}.anc-body{padding:0 10px 10px}.an-chat .flames svg{width:13px;height:13px}}
+
+/* 첫 화면의 한 줄 알림(전체에서 이 한 곳에만 둔다) */
+.composer-footnote.quiet-notice{color:#a1a59e}

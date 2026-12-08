@@ -15,7 +15,8 @@ import type { Shape3dEvent, Shape3dMime, Shape3dStatus, Shape3dStep } from "./sh
 
 export type HelperEvent =
   | { type: "delta"; text: string }
-  | { type: "status"; text: string }
+  /** 진행 글. step·phase는 웹 안의 AI만 붙인다(도구 한 번의 시작·끝, 모델을 기다리는 중). lib/turn-progress.ts */
+  | { type: "status"; text: string; step?: import("./turn-progress").StepMark; phase?: "think" }
   | { type: "done"; text: string }
   | { type: "error"; code: string; message: string }
   /** 코드 작업 턴에서 실행한 명령·연결 앱이 한 일·하지 않은 것·바뀐 파일 (lib/helper-activity.ts) */
