@@ -81,10 +81,11 @@ describe("웹 안의 AI · 도구 고리", () => {
     const tools = toolList();
     // 길마다 하나만 보이는 도구(사전 조사)만 다르다: 웹 안의 AI에는 research_brief, 커넥터·연결 앱에는 record_research_brief
     expect(tools.map((t) => t.name)).toEqual(TOOLS.filter((t) => t.name !== "dalgeurak_guide" && t.only !== "own").map((t) => t.name));
-    expect(tools.at(-1)!.cache_control).toEqual({ type: "ephemeral" });
+    // 앞부분은 기본이 1시간 캐시다(tests/web-ai-cache.test.ts가 수명·순서·끄기를 따로 본다)
+    expect(tools.at(-1)!.cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
     const { user } = await createUser("지침", true);
     const system = await systemBlocks({ user, dashboardUrl: `${ORIGIN}/` }, { projectId: "p-1", projectName: "램프", channel: "hw", mode: "work" });
-    expect(system[0].cache_control).toEqual({ type: "ephemeral" });
+    expect(system[0].cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
     expect(system[0].text).toContain("달그락 대장간 사용 규칙");
     expect(system[0].text).toContain("get_checklist");
     // 바뀌는 것은 캐시 뒤에만 있다

@@ -7,14 +7,26 @@
 // 값표 출처: Anthropic 공개 요금(2026-11 기준, 1M 토큰당 달러). 캐시 쓰기는 5분 캐시의 값.
 // 바뀌면 WEB_AI_PRICE_* 환경 변수로 덮는다.
 //
+// 1시간 캐시 쓰기(cache_control의 ttl "1h")는 기본 입력 값의 2배다(5분 캐시는 1.25배).
+// 출처: Anthropic 프롬프트 캐싱 문서의 요금표와 배수 설명(2026-12-08 확인). 값표에는 따로 적지 않고 입력 × 2로 계산하며,
+// WEB_AI_PRICE_CACHE_WRITE_1H_PER_M으로 덮을 수 있다.
+// 응답의 usage.cache_creation이 5분 쓰기와 1시간 쓰기를 나눠 주면 그대로 계산하고, 나눠 주지 않았는데
+// 요청이 1시간 캐시를 썼으면 캐시 쓰기 전부를 비싼 쪽(1시간)으로 센다(model.ts의 useOf).
+//
 // 웹 검색은 토큰과 따로 건당 값을 낸다: 1,000번에 10달러(Anthropic 요금 페이지, 2026-12-07 확인).
 // 실패한 검색은 값을 내지 않고, 응답의 usage.server_tool_use.web_search_requests가 값을 낸 횟수다.
 // 링크 읽기(web_fetch)는 건당 값이 없고, 읽어 온 글이 입력 토큰으로 잡힌다(usage의 토큰 수에 이미 들어 있다).
 
-export type Price = { input: number; output: number; cacheRead: number; cacheWrite: number; source: string; /** 웹 검색 1,000번의 값(달러). 모르면 null이고, 그러면 검색 도구를 켜지 않는다 */ webSearchPer1k?: number | null };
+export type Price = { input: number; output: number; cacheRead: number; cacheWrite: number; /** 1시간 캐시 쓰기의 값. 없으면 입력 × 2 */ cacheWrite1h?: number; source: string; /** 웹 검색 1,000번의 값(달러). 모르면 null이고, 그러면 검색 도구를 켜지 않는다 */ webSearchPer1k?: number | null };
 /** webSearches: 값을 낸 웹 검색 횟수, webFetches: 읽은 링크 수(값은 토큰에 들어 있다) */
-export type TokenUse = { input: number; output: number; cacheRead: number; cacheWrite: number; webSearches?: number; webFetches?: number };
-export type CostPrice = Pick<Price, "input" | "output" | "cacheRead" | "cacheWrite" | "webSearchPer1k">;
+/** cacheWrite: 캐시에 쓴 토큰 전부(5분 + 1시간). cacheWrite1h: 그 가운데 1시간 캐시로 쓴 몫(없으면 0) */
+export type TokenUse = { input: number; output: number; cacheRead: number; cacheWrite: number; cacheWrite1h?: number; webSearches?: number; webFetches?: number };
+export type CostPrice = Pick<Price, "input" | "output" | "cacheRead" | "cacheWrite" | "cacheWrite1h" | "webSearchPer1k">;
+
+/** 1시간 캐시 쓰기의 배수(기본 입력 값 대비). Anthropic 프롬프트 캐싱 문서의 값 */
+export const CACHE_WRITE_1H_MULTIPLIER = 2;
+/** 이 값표에서 1시간 캐시 쓰기 1M 토큰의 값 */
+export const cacheWrite1hPrice = (price: Pick<Price, "input" | "cacheWrite1h">) => price.cacheWrite1h ?? price.input * CACHE_WRITE_1H_MULTIPLIER;
 
 const WEB_SEARCH_PER_1K = 10;
 /** 웹 검색 1,000번의 값. WEB_AI_PRICE_WEB_SEARCH_PER_1K로 덮는다. 값을 넣었는데 숫자가 아니면 모르는 것으로 본다(null) */
@@ -46,14 +58,16 @@ export function priceFor(model: string): Price | null {
   const input = envNumber("WEB_AI_PRICE_INPUT_PER_M");
   const output = envNumber("WEB_AI_PRICE_OUTPUT_PER_M");
   if (input !== null && output !== null) {
-    return { input, output, cacheRead: envNumber("WEB_AI_PRICE_CACHE_READ_PER_M") ?? input * 0.1, cacheWrite: envNumber("WEB_AI_PRICE_CACHE_WRITE_PER_M") ?? input * 1.25, source: "env", webSearchPer1k: webSearchPricePer1k() };
+    return { input, output, cacheRead: envNumber("WEB_AI_PRICE_CACHE_READ_PER_M") ?? input * 0.1, cacheWrite: envNumber("WEB_AI_PRICE_CACHE_WRITE_PER_M") ?? input * 1.25, cacheWrite1h: envNumber("WEB_AI_PRICE_CACHE_WRITE_1H_PER_M") ?? input * CACHE_WRITE_1H_MULTIPLIER, source: "env", webSearchPer1k: webSearchPricePer1k() };
   }
   const row = TABLE.find((item) => item.match.test(model));
-  return row ? { ...row.price, source: "table", webSearchPer1k: webSearchPricePer1k() } : null;
+  return row ? { ...row.price, cacheWrite1h: envNumber("WEB_AI_PRICE_CACHE_WRITE_1H_PER_M") ?? row.price.input * CACHE_WRITE_1H_MULTIPLIER, source: "table", webSearchPer1k: webSearchPricePer1k() } : null;
 }
 
 export function costUsd(price: CostPrice, use: TokenUse): number {
-  const usd = (use.input * price.input + use.output * price.output + use.cacheRead * price.cacheRead + use.cacheWrite * price.cacheWrite) / 1_000_000
+  // 1시간 캐시로 쓴 몫은 그 값으로, 나머지 캐시 쓰기는 5분 캐시의 값으로 센다.
+  const write1h = Math.min(Math.max(0, use.cacheWrite1h ?? 0), use.cacheWrite);
+  const usd = (use.input * price.input + use.output * price.output + use.cacheRead * price.cacheRead + (use.cacheWrite - write1h) * price.cacheWrite + write1h * cacheWrite1hPrice(price)) / 1_000_000
     + (use.webSearches ?? 0) * (price.webSearchPer1k ?? 0) / 1000;
   return Math.round(usd * 1_000_000) / 1_000_000;
 }
@@ -62,11 +76,20 @@ export const addUse = (a: TokenUse, b: TokenUse): TokenUse => {
   const sum: TokenUse = { input: a.input + b.input, output: a.output + b.output, cacheRead: a.cacheRead + b.cacheRead, cacheWrite: a.cacheWrite + b.cacheWrite };
   const searches = (a.webSearches ?? 0) + (b.webSearches ?? 0);
   const fetches = (a.webFetches ?? 0) + (b.webFetches ?? 0);
-  // 웹을 쓰지 않은 턴의 기록은 예전 모양 그대로 둔다
+  const write1h = (a.cacheWrite1h ?? 0) + (b.cacheWrite1h ?? 0);
+  // 1시간 캐시를 쓰지 않은 턴, 웹을 쓰지 않은 턴의 기록은 예전 모양 그대로 둔다
+  if (write1h) sum.cacheWrite1h = write1h;
   if (searches) sum.webSearches = searches;
   if (fetches) sum.webFetches = fetches;
   return sum;
 };
+/** 장부 한 줄의 토큰을 사람이 읽는 글로. 캐시가 일하는지(읽기가 크고 쓰기가 작은지) 볼 때 쓴다 */
+export function tokensText(use: TokenUse | undefined | null): string {
+  if (!use) return "";
+  const n = (value: number) => value.toLocaleString("ko-KR");
+  const write1h = use.cacheWrite1h ?? 0;
+  return [`입력 ${n(use.input)}`, `출력 ${n(use.output)}`, `캐시 읽기 ${n(use.cacheRead)}`, `캐시 쓰기 ${n(use.cacheWrite)}${write1h ? ` (그 가운데 1시간 캐시 ${n(write1h)})` : ""}`].join(" · ");
+}
 export const noUse = (): TokenUse => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 
 /** 화면에 보일 원 단위 어림. 환율은 USD_KRW(기본 1,400원, 어림값) */

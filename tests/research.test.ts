@@ -307,7 +307,9 @@ describe("B. 비용: 조수의 상한과 턴의 상한", () => {
     const sub = costUsd(PRICE, { input: 20_000, output: 1500, cacheRead: 0, cacheWrite: 0, webSearches: 2 });
     expect(result.usd).toBeCloseTo(own + sub, 6);
     expect(result.use).toMatchObject({ input: 32_000, output: 2000, webSearches: 2, webFetches: 1 });
-    expect(result.research).toEqual({ briefs: 1, usd: sub, searches: 2, fetches: 1 });
+    expect(result.research).toMatchObject({ briefs: 1, usd: sub, searches: 2, fetches: 1 });
+    // 조수가 쓴 토큰도 따로 남는다(쓴 돈을 나눠 볼 때 조수의 몫을 가른다)
+    expect(costUsd(PRICE, result.research!.use!)).toBe(sub);
     // 대장 자신의 웹 횟수에는 조수의 검색이 들어가지 않는다
     expect(result.web).toEqual({ searches: 0, fetches: 0 });
     expect(result.toolCalls).toEqual([{ name: "research_brief", ok: true }]);

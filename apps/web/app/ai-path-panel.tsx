@@ -1,11 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
+import { tokensText, type TokenUse } from "../lib/web-ai/pricing";
 
 // 내 계정 → AI 연결의 맨 위: 지금 어느 길로 쓰는지, 남은 잔액, 바꾸기.
 // 세 길: ① 웹에서 바로(달그락 AI, 잔액에서 빠짐) ② 커넥터(Claude·ChatGPT 채팅) ③ 연결 앱(내 컴퓨터).
 // 연결 앱이 켜져 있으면 고른 것과 상관없이 연결 앱이 답하고 잔액을 쓰지 않는다.
 
-type Line = { at: string; kind: "start" | "turn" | "topup" | "adjust"; what: string; usd: number; balanceUsd: number };
+type Line = { at: string; kind: "start" | "turn" | "topup" | "adjust"; what: string; usd: number; balanceUsd: number; tokens?: TokenUse };
 type View = { path: "helper" | "server" | "own"; webAi: { allowed: boolean; chosen: boolean; balanceUsd: number; balanceKrw: number; spentUsd: number; startUsd: number; mock: boolean } | null; lines: Line[] };
 
 const won = (usd: number) => { const krw = Math.round(Math.abs(usd) * 1400); return usd !== 0 && krw < 10 ? "10원 미만" : `약 ${krw.toLocaleString("ko-KR")}원`; };
@@ -47,7 +48,7 @@ export default function AiPathPanel() {
       <p className="muted"><small>가입할 때 시작 한도 ${ai.startUsd.toFixed(2)}를 한 번 넣어 드려요. 첫 설계와 몇 번의 대화에 쓸 수 있는 만큼이에요. 충전은 곧 열려요. 원 금액은 1달러 1,400원으로 어림한 값이에요.</small></p>
       {view.lines.length > 0 && <details className="ai-lines"><summary>쓴 기록 보기</summary>
         <table><thead><tr><th>언제</th><th>무엇에</th><th>얼마</th><th>남은 잔액</th></tr></thead><tbody>
-          {view.lines.map((l, i) => <tr key={i}><td>{new Date(l.at).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td><td>{l.what}</td><td>{usdText(l.usd)} <small className="muted">({won(l.usd)})</small></td><td>{usdText(l.balanceUsd)}</td></tr>)}
+          {view.lines.map((l, i) => <tr key={i}><td>{new Date(l.at).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td><td title={tokensText(l.tokens) || undefined}>{l.what}</td><td>{usdText(l.usd)} <small className="muted">({won(l.usd)})</small></td><td>{usdText(l.balanceUsd)}</td></tr>)}
         </tbody></table></details>}
     </div>}
   </section>;

@@ -49,12 +49,14 @@ export function setWebAiResearchModelFactory(factory: (() => WebAiModel) | null)
 const injectedResearch = () => (globalThis as Record<symbol, unknown>)[researchKey] as (() => WebAiModel) | null | undefined;
 
 const live = () => process.env.APP_MODE === "live";
+/** 장부 줄의 모델 이름으로 값표를 찾는다. 이름이 없는 예전 줄은 지금 설정된 모델의 값표로 본다. 모르면 null */
+export const linePrice = (model?: string): Price | null => priceFor(model || modelId() || "");
 const modelId = () => (process.env.ANTHROPIC_MODEL_WEB_AI || process.env.ANTHROPIC_MODEL_SMALL || "").trim();
 const ZERO_PRICE: Price = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, source: "mock", webSearchPer1k: 0 };
 let searchPriceAlerted = false;
 let researchPriceAlerted = false;
 
-type Chosen = { model: WebAiModel; price: Price; web: WebTools; /** 조수의 모델·값표·상한. 조수를 쓸 수 없으면 없다 */ research?: ResearchSetup };
+type Chosen = { model: WebAiModel; /** 값표를 찾을 때 쓴 모델 이름(장부 줄에 남긴다) */ priceModel: string; price: Price; web: WebTools; /** 조수의 모델·값표·상한. 조수를 쓸 수 없으면 없다 */ research?: ResearchSetup };
 
 /**
  * 조수(사전 조사)의 자리. 따로 정하지 않으면 대장과 같은 모델이다.
@@ -81,9 +83,9 @@ function modelAndPrice(situation: TurnSituation, text: string): Chosen | Denial 
   if (custom) {
     // 가짜 모델에도 값표를 붙여 차감을 시험할 수 있게 한다 (WEB_AI_PRICE_* 또는 모델 이름)
     const price = priceFor(modelId() || "test") ?? ZERO_PRICE;
-    return { model: custom(situation), price, web: webToolsFor(modelId() || "test", price), research: researchSetup(modelId() || "test", price, false) };
+    return { model: custom(situation), priceModel: modelId() || "test", price, web: webToolsFor(modelId() || "test", price), research: researchSetup(modelId() || "test", price, false) };
   }
-  if (!live()) return { model: mockModelFor(situation, text), price: ZERO_PRICE, web: NO_WEB, research: researchSetup("mock", ZERO_PRICE, false) };
+  if (!live()) return { model: mockModelFor(situation, text), priceModel: "mock", price: ZERO_PRICE, web: NO_WEB, research: researchSetup("mock", ZERO_PRICE, false) };
   const id = modelId();
   const price = priceFor(id);
   if (!id || !process.env.ANTHROPIC_API_KEY || !price) {
@@ -95,20 +97,33 @@ function modelAndPrice(situation: TurnSituation, text: string): Chosen | Denial 
     searchPriceAlerted = true;
     void recordAlert("price_unknown", "웹 검색의 값을 몰라 검색 도구를 껐어요. WEB_AI_PRICE_WEB_SEARCH_PER_1K에 1,000번당 달러 값을 숫자로 넣어 주세요.").catch(() => {});
   }
-  return { model: anthropicModel(id), price, web: webToolsFor(id, price), research: researchSetup(id, price, true) };
+  return { model: anthropicModel(id), priceModel: id, price, web: webToolsFor(id, price), research: researchSetup(id, price, true) };
 }
 
 const ROOM_LABEL: Record<string, string> = { main: "대장 방", chief: "대장 방", hwlead: "하드웨어 방", hw: "전자회로 방", sw: "소프트웨어 방", me: "기구설계 방", id: "제품 디자인 방" };
 
-function historyOf(project: LocalProject | null, channel: string, text: string): Anthropic.MessageParam[] {
+/** 지난 대화에서 보내는 메시지 수와 메시지 하나의 글자 상한 */
+export const HISTORY_MAX_MESSAGES = 24;
+export const HISTORY_MAX_CHARS = 4000;
+
+/**
+ * 이 방의 지난 대화를 모델에게 보낼 모양으로. 최근 24개, 메시지당 4,000자.
+ * - 자른 자리가 답(assistant)으로 시작하면 그 답의 질문(바로 앞 사용자 메시지)까지 넣는다. 질문 없는 답이 맨 앞에 남지 않게 한다.
+ * - 길어서 줄인 메시지에는 줄였다고 적고, 끝의 출처 목록은 줄 단위로 남긴다(clipKeepingSources).
+ * - 보내지 않은 메시지 수(dropped)를 돌려준다. 지침의 바뀌는 부분이 모델에게 알린다(prompt.ts droppedHistoryNote).
+ * 지난 대화는 저장된 글뿐이라 도구 호출·결과 블록은 들어 있지 않다(호출과 결과의 짝이 갈라질 일이 없다).
+ */
+export function historyOf(project: Pick<LocalProject, "messages"> | null, channel: string, text: string): { messages: Anthropic.MessageParam[]; dropped: number } {
   const said = (project?.messages ?? []).filter((m) => (m.channel ?? "main") === channel);
   // 방금 기록한 내 말(과 끊긴 턴의 답)은 이번 턴의 것이므로 뺀다. 연결 앱의 /api/helper/poll과 같은 규칙.
   const asked = said.findLastIndex((m) => m.role === "user" && (m.text === text || m.text.startsWith(`${text}\n\n(사진`)));
-  const past = asked >= 0 && asked >= said.length - 2 ? said.slice(0, asked) : said;
-  const history: Anthropic.MessageParam[] = past.filter((m) => m.text?.trim()).slice(-24).map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: clipKeepingSources(m.text, 4000) }));
+  const past = (asked >= 0 && asked >= said.length - 2 ? said.slice(0, asked) : said).filter((m) => m.text?.trim());
+  let start = Math.max(0, past.length - HISTORY_MAX_MESSAGES);
+  if (start > 0 && past[start].role === "assistant" && past[start - 1].role !== "assistant") start -= 1;
+  const history: Anthropic.MessageParam[] = past.slice(start).map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: clipKeepingSources(m.text, HISTORY_MAX_CHARS) }));
   // 대화의 첫 말은 사람 쪽이어야 한다. 프로젝트가 대장의 인사로 시작했으면 앞에 한 줄을 둔다.
   if (history[0]?.role === "assistant") history.unshift({ role: "user", content: "(지금까지의 대화예요)" });
-  return history;
+  return { messages: history, dropped: start };
 }
 
 /**
@@ -183,11 +198,12 @@ export async function startServerTurn(input: {
       const ability = { search: chosen.web.maxSearches > 0, fetch: chosen.web.maxFetches > 0 };
       const said = userContent(input.text, input.images);
       droppedPhotos = said.dropped;
+      const history = historyOf(project, input.channel, input.text);
       result = await runToolLoop({
         model: chosen.model, price: chosen.price, context, limits, web: chosen.web, ...(research ? { research } : {}),
         effort: effortForTurn(turnWeight({ instruction: situation.instruction, mode: situation.mode, phase: project?.workflow?.phase })),
-        system: await systemBlocks(context, { ...situation, ...(ability.search || ability.fetch ? { today: new Date().toISOString().slice(0, 10) } : {}) }, ability), tools: toolList(),
-        history: historyOf(project, input.channel, input.text), user: said.content,
+        system: await systemBlocks(context, { ...situation, ...(history.dropped ? { droppedHistory: history.dropped } : {}), ...(ability.search || ability.fetch ? { today: new Date().toISOString().slice(0, 10) } : {}) }, ability), tools: toolList(),
+        history: history.messages, user: said.content,
         onDelta: (text) => pushJobEvent(job.id, input.user.id, { type: "delta", text }),
         onStatus: (text, step) => pushJobEvent(job.id, input.user.id, { type: "status", text, ...(step ? { step } : {}) }),
         onStepEnd: (text, step) => pushJobEvent(job.id, input.user.id, { type: "status", text, step }),
@@ -201,8 +217,8 @@ export async function startServerTurn(input: {
     let balanceUsd = credit.balanceUsd;
     try {
       if (done.usd > 0) {
-        const what = `웹 안의 AI · ${ROOM_LABEL[input.channel] ?? "대화"} · 도구 ${done.toolCalls.length}번${done.web.searches ? ` · 웹 검색 ${done.web.searches}번` : ""}${done.web.fetches ? ` · 링크 읽기 ${done.web.fetches}번` : ""}${done.research ? ` · 사전 조사 ${done.research.briefs}번(검색 ${done.research.searches}번)` : ""}${situation.instruction ? " · 조립 설명서" : ""}${coding ? " · 코딩" : ""}${done.stopped ? " · 상한에서 멈춤" : ""}${done.error ? " · 중간에 실패" : ""}`;
-        const line = await chargeTurn(input.user.id, done.usd, what, done.use);
+        const what = `웹 안의 AI · ${ROOM_LABEL[input.channel] ?? "대화"} · 도구 ${done.toolCalls.length}번${done.web.searches ? ` · 웹 검색 ${done.web.searches}번` : ""}${done.web.fetches ? ` · 링크 읽기 ${done.web.fetches}번` : ""}${done.research ? ` · 사전 조사 ${done.research.briefs}번(검색 ${done.research.searches}번)` : ""}${situation.instruction ? " · 조립 설명서" : ""}${coding ? " · 코딩" : ""}${done.trimmed ? ` · 옛 도구 결과 ${done.trimmed.results}개 덜어 냄` : ""}${done.stopped ? " · 상한에서 멈춤" : ""}${done.error ? " · 중간에 실패" : ""}`;
+        const line = await chargeTurn(input.user.id, done.usd, what, done.use, { model: chosen.priceModel, ...(done.research?.use && done.research.usd > 0 ? { research: { usd: done.research.usd, tokens: done.research.use } } : {}) });
         balanceUsd = line?.balanceUsd ?? balanceUsd;
       }
     } finally {

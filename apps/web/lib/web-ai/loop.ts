@@ -6,6 +6,8 @@ import { addUse, costUsd, noUse, type CostPrice, type TokenUse } from "./pricing
 import { RESEARCH_MESSAGES, runResearch, type ResearchAsk, type ResearchOutcome, type ResearchSetup } from "./research";
 import { toolLabel } from "../tool-labels";
 import type { StepMark } from "../turn-progress";
+import { sends1hCache } from "./model";
+import { applyTrim, metaOf, planTrim, remainingCallsGuess, serverClearConfig, trimSettings, trimWorthIt, type ResultMeta, type TrimSettings } from "./context-trim";
 import { NO_WEB, mergeSources, sourcesOf, webReserveUsd, webStatus, type Source, type WebTools } from "./web-tools";
 
 // 서버에서 도는 도구 사용 고리. 모델이 도구를 부르면 커넥터와 똑같이 callTool로 실행하고,
@@ -23,6 +25,8 @@ import { NO_WEB, mergeSources, sourcesOf, webReserveUsd, webStatus, type Source,
 //
 // 조수의 사전 조사(research_brief 도구)는 이 고리가 모델을 따로 불러 돌린다(research.ts). 조수가 쓴 실제 사용량과 비용은
 // 이 턴의 use·usd에 더해지고 턴의 전체 상한(maxTotalUsd)에 들어간다. 조수가 쓴 시간은 대장의 시간 상한에서 뺀다(조수는 자기 시간 상한이 따로 있다).
+// 캐시: 앞부분(도구 + 바뀌지 않는 지침)은 prompt.ts가 단 표시(기본 1시간)를 그대로 쓰고, 턴 안에서는 마지막 사용자 메시지에
+// 5분 표시를 단다. 긴 턴에서 오래된 도구 결과를 덜어 내는 규칙은 context-trim.ts에 있다(생각 블록은 지우지 않는다).
 
 export type TurnLimits = { maxToolCalls: number; maxUsd: number; maxMs: number; maxTokensPerCall: number; /** 서버 도구가 쉬었다 이어 가는(pause_turn) 횟수의 상한. 기본 5 */ maxPauses?: number; /** 조수의 조사까지 합친 턴 전체의 비용 상한. 없으면 maxUsd와 같다(조수는 대장의 남은 몫 안에서만 쓴다) */ maxTotalUsd?: number };
 export type StopReason = "tools" | "budget" | "time" | "refusal" | "max_tokens" | "web";
@@ -33,9 +37,11 @@ export type TurnResult = {
   /** 답이 인용했거나 직접 읽은 주소 */
   sources: Source[];
   /** 이 턴에 조수가 한 사전 조사: 보낸 횟수와 그 비용(usd·use에 이미 들어 있다), 조수가 한 검색·읽기 */
-  research?: { briefs: number; usd: number; searches: number; fetches: number };
+  research?: { briefs: number; usd: number; searches: number; fetches: number; /** 조수가 쓴 토큰(use에 이미 들어 있는 것 가운데 조수의 몫) */ use?: TokenUse };
   /** 모델 호출이 실패했으면 그 오류. 그 전까지 쓴 비용은 use·usd에 남는다 */
   error?: unknown;
+  /** 이 턴에 오래된 도구 결과를 덜어 낸 횟수와 줄어든 토큰(우리 쪽은 어림, 서버 쪽은 서버가 알려 준 값). 덜어 내지 않았으면 없다 */
+  trimmed?: { times: number; results: number; tokens: number; by: "client" | "server" };
 };
 export const emptyTurn = (error?: unknown): TurnResult => ({ text: "", stopped: null, toolCalls: [], use: noUse(), usd: 0, rounds: 0, web: { searches: 0, fetches: 0 }, sources: [], ...(error === undefined ? {} : { error }) });
 
@@ -92,6 +98,8 @@ export async function runToolLoop(input: {
   effort?: Effort;
   /** 조수(사전 조사)의 모델·값표·상한. 없으면 이 턴에서는 조수를 보내지 못한다 */
   research?: ResearchSetup;
+  /** 오래된 도구 결과 덜어 내기 설정(없으면 환경 변수에서 읽는다) */
+  trim?: TrimSettings;
   onDelta: (text: string) => void;
   /** 진행 글. 달그락 도구를 부르기 직전에는 step(이 호출의 번호, 하는 중)이 함께 온다 */
   onStatus: (text: string, step?: StepMark) => void;
@@ -121,6 +129,12 @@ export async function runToolLoop(input: {
   let sources: Source[] = [];
   let limitNoted = false;
   const webUsed = () => ({ searches: use.webSearches ?? 0, fetches: use.webFetches ?? 0 });
+  const trim = input.trim ?? trimSettings();
+  const serverClear = serverClearConfig(trim);
+  const resultMeta = new Map<string, ResultMeta>();
+  let trimmed: TurnResult["trimmed"];
+  // 앞부분을 1시간 캐시로 쓰면 첫 호출의 어림에서 그 몫을 1시간 쓰기 값으로 센다.
+  const prefix1h = sends1hCache({ system: input.system, tools: input.tools }) ? approxTokens(input.tools) + approxTokens(input.system.filter((block) => block.cache_control)) : 0;
 
   // 조수가 쓴 것은 따로 센다: 값표가 대장과 다를 수 있고, 대장의 웹 횟수 상한과 섞이면 안 된다.
   let researchUse = noUse();
@@ -154,7 +168,8 @@ export async function runToolLoop(input: {
     stopped = reason;
     return {
       text: full, stopped, toolCalls, use: briefs ? addUse(use, researchUse) : use, usd: round6(usd + researchUsd), rounds, web: webUsed(), sources,
-      ...(briefs ? { research: { briefs, usd: researchUsd, searches: researchUse.webSearches ?? 0, fetches: researchUse.webFetches ?? 0 } } : {})
+      ...(briefs ? { research: { briefs, usd: researchUsd, searches: researchUse.webSearches ?? 0, fetches: researchUse.webFetches ?? 0, use: researchUse } } : {}),
+      ...(trimmed ? { trimmed } : {})
     };
   };
 
@@ -163,7 +178,7 @@ export async function runToolLoop(input: {
     // 다음 호출의 어림: 앞서 읽은 것은 캐시로, 새로 붙은 것은 캐시 쓰기로, 출력은 상한의 절반을 쓴다고 본다.
     // 첫 호출은 캐시가 비어 있다고 보고 전부 캐시 쓰기로 센다. 어림이 남은 몫을 넘으면 부르지 않는다.
     const projected = rounds === 0
-      ? costUsd(input.price, { input: 0, output: expectedOutput, cacheRead: 0, cacheWrite: lastInput })
+      ? costUsd(input.price, { input: 0, output: expectedOutput, cacheRead: 0, cacheWrite: lastInput, ...(prefix1h ? { cacheWrite1h: Math.min(prefix1h, lastInput) } : {}) })
       : costUsd(input.price, { input: 0, output: expectedOutput, cacheRead: lastInput, cacheWrite: pending });
     // 웹 몫: 아직 안 쓴 검색·읽기가 다음 호출에서 낼 수 있는 가장 큰 값(검색 요금 + 읽어 올 글의 토큰)을 더한다.
     const webReserve = web.tools.length ? webReserveUsd(web, input.price, webUsed()) : 0;
@@ -172,7 +187,8 @@ export async function runToolLoop(input: {
     // 마지막 메시지에 캐시 표시를 달아, 같은 턴의 다음 호출이 앞부분을 캐시에서 읽게 한다.
     const request: ModelRequest = {
       system: input.system, tools: input.tools, messages: withCacheMark(messages), maxTokens: input.limits.maxTokensPerCall, signal: input.signal,
-      ...(web.tools.length ? { serverTools: web.tools } : {}), ...(container ? { container } : {}), ...(input.effort ? { effort: input.effort } : {})
+      ...(web.tools.length ? { serverTools: web.tools } : {}), ...(container ? { container } : {}), ...(input.effort ? { effort: input.effort } : {}),
+      ...(serverClear ? { contextManagement: serverClear } : {})
     };
     let streamed = "";
     let gap = false;
@@ -191,6 +207,7 @@ export async function runToolLoop(input: {
     usd = costUsd(input.price, use);
     lastInput = reply.usage.input + reply.usage.cacheRead + reply.usage.cacheWrite + reply.usage.output;
     if (reply.container) container = reply.container;
+    if (reply.cleared && reply.cleared.toolUses > 0) trimmed = { times: (trimmed?.times ?? 0) + 1, results: (trimmed?.results ?? 0) + reply.cleared.toolUses, tokens: (trimmed?.tokens ?? 0) + reply.cleared.inputTokens, by: "server" };
     const text = textOf(reply.content);
     if (text) full += (full ? "\n\n" : "") + text;
     sources = mergeSources(sources, sourcesOf(reply.content));
@@ -222,6 +239,7 @@ export async function runToolLoop(input: {
       const text = toolResultText(result);
       toolCalls.push({ name: call.name, ok: !result.isError, ...(result.isError ? { error: text.slice(0, 400) } : {}) });
       results.push({ type: "tool_result", tool_use_id: call.id, content: text, ...(result.isError ? { is_error: true } : {}) });
+      resultMeta.set(call.id, metaOf(call.name, call.input, result));
     }
     // 웹 몫을 다 썼으면 그렇다고 알린다(도구 목록은 턴 안에서 바꾸지 않는다). 그래도 더 쓰면 그 응답까지만 받고 멈춘다.
     const spentWeb = web.tools.length > 0 && ((web.maxSearches > 0 && used.searches >= web.maxSearches) || (web.maxFetches > 0 && used.fetches >= web.maxFetches));
@@ -231,6 +249,19 @@ export async function runToolLoop(input: {
     pending = approxTokens(reply.content) + approxTokens(results);
     if (overWeb) return finish("web");
     if (toolCalls.length >= input.limits.maxToolCalls) return finish("tools");
+    // 오래된 도구 결과 덜어 내기(우리 쪽): 다음 요청이 문턱을 넘을 때만 살펴보고, 한 번에 묶어서, 아끼는 값이 캐시를 다시 쓰는 값보다 클 때만 한다.
+    if ((trim.mode === "dedupe" || trim.mode === "readonly") && lastInput + pending >= trim.triggerTokens) {
+      const plan = planTrim(messages, resultMeta, trim);
+      const worth = trimWorthIt({ plan, price: input.price, nextInputTokens: lastInput + pending, triggerTokens: trim.triggerTokens, remainingCalls: remainingCallsGuess(rounds, toolCalls.length, input.limits.maxToolCalls) });
+      if (worth.go) {
+        applyTrim(messages, plan);
+        trimmed = { times: (trimmed?.times ?? 0) + 1, results: (trimmed?.results ?? 0) + plan.edits.length, tokens: (trimmed?.tokens ?? 0) + plan.removed, by: "client" };
+        // 다음 호출의 어림: 덜어 낸 만큼은 사라지고, 고친 자리 뒤는 캐시에서 읽지 못해 다시 쓴다.
+        const moved = Math.min(lastInput, plan.rewrite);
+        lastInput = Math.max(0, lastInput - moved - plan.removed);
+        pending += moved;
+      }
+    }
   }
 }
 

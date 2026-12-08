@@ -1,5 +1,5 @@
 import { accountById, changeAccount } from "../users";
-import { creditOf, grantStartCredit, spendLine, topupLine, type AiCredit, type CreditLine } from "./credit-core";
+import { creditOf, grantStartCredit, spendLine, topupLine, type AiCredit, type CreditLine, type SpendExtra } from "./credit-core";
 
 // 웹 안의 AI 잔액. 쓰는 곳은 셋뿐이다.
 // - 턴을 시작하기 전: balanceOf로 남은 잔액을 본다.
@@ -23,10 +23,10 @@ export async function ensureStartCredit(userId: string): Promise<AiCredit> {
   return creditOf(after);
 }
 
-export async function chargeTurn(userId: string, usd: number, what: string, tokens?: CreditLine["tokens"]): Promise<CreditLine | null> {
+export async function chargeTurn(userId: string, usd: number, what: string, tokens?: CreditLine["tokens"], extra?: SpendExtra): Promise<CreditLine | null> {
   if (!(usd > 0)) return null;
   let line: CreditLine | null = null;
-  await changeAccount(userId, (record) => { line = spendLine(record, usd, what, tokens); });
+  await changeAccount(userId, (record) => { line = spendLine(record, usd, what, tokens, extra); });
   return line;
 }
 

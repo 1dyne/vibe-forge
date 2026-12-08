@@ -12,11 +12,26 @@ import { codingNote } from "../code-space/coding-turn";
 // 프롬프트 캐싱: 도구 정의와 바뀌지 않는 지침을 앞에 두고 cache_control을 단다.
 // 턴마다 바뀌는 것(프로젝트 ID, 방, 모드)은 그 뒤의 두 번째 지침 블록에 둔다. 바이트 하나만 달라도
 // 그 뒤의 캐시가 다 깨지므로, 앞부분에는 날짜·이름·ID 같은 것을 넣지 않는다.
+//
+// 캐시 수명: 모든 사용자에게 같은 앞부분(도구 + 바뀌지 않는 지침)은 1시간 캐시(ttl "1h")로 둔다.
+// WEB_AI_CACHE_TTL=5m 이면 예전처럼 5분 캐시. 턴 안의 대화에 다는 표시(loop.ts withCacheMark)는 늘 5분이다.
+// 한 요청 안에서 수명이 긴 표시가 짧은 표시보다 앞에 와야 하는데(Anthropic 문서), 도구 → 지침 → 대화 순서라 지켜진다.
+// 캐시 표시는 한 요청에 4개까지다. 우리는 3개를 쓴다(도구 끝, 바뀌지 않는 지침, 마지막 사용자 메시지).
+// 캐시는 같은 글을 다시 읽는 값만 바꾸고 모델이 받는 글은 그대로라, 답의 내용에는 영향이 없다.
 
 export type Room = "main" | "chief" | "hwlead" | "hw" | "sw" | "me" | "id";
 export type TurnMode = "work" | "evaluate";
 
 const ROOM_NAMES: Record<string, string> = { hwlead: "하드웨어", hw: "전자회로", sw: "소프트웨어", me: "기구설계", id: "제품 디자인" };
+
+export type CacheTtl = "1h" | "5m";
+/** 앞부분 캐시의 수명. WEB_AI_CACHE_TTL=5m(또는 off)이면 5분, 그 밖에는 1시간(기본) */
+export function cacheTtl(): CacheTtl {
+  const raw = (process.env.WEB_AI_CACHE_TTL ?? "").trim().toLowerCase();
+  return raw === "5m" || raw === "off" || raw === "0" || raw === "false" ? "5m" : "1h";
+}
+/** 앞부분에 다는 캐시 표시. 5분이면 예전과 같은 모양(ttl 없음) */
+export const prefixCacheControl = (ttl: CacheTtl = cacheTtl()): Anthropic.CacheControlEphemeral => ttl === "1h" ? { type: "ephemeral", ttl: "1h" } : { type: "ephemeral" };
 
 /** 이 배포에서 웹 안의 AI가 웹을 읽을 수 있는지. 환경 변수로 정해지므로 배포 안에서는 늘 같다(캐시가 깨지지 않는다) */
 export type WebAbility = { search: boolean; fetch: boolean };
@@ -68,17 +83,20 @@ export async function guideText(context: ToolContext): Promise<string> {
 }
 
 /** 커넥터와 같은 도구 목록(dalgeurak_guide만 뺀다). 마지막 도구에 캐시 표시를 단다 */
-export function toolList(): Anthropic.Tool[] {
+export function toolList(ttl: CacheTtl = cacheTtl()): Anthropic.Tool[] {
   const tools = TOOLS.filter((tool) => tool.name !== "dalgeurak_guide" && toolVisible(tool, "web")).map((tool): Anthropic.Tool => ({
     name: tool.name,
     description: `${tool.title}. ${tool.description}`.slice(0, 4000),
     input_schema: tool.inputSchema as Anthropic.Tool.InputSchema
   }));
-  if (tools.length) tools[tools.length - 1] = { ...tools[tools.length - 1], cache_control: { type: "ephemeral" } };
+  if (tools.length) tools[tools.length - 1] = { ...tools[tools.length - 1], cache_control: prefixCacheControl(ttl) };
   return tools;
 }
 
-export type TurnSituation = { projectId: string | null; projectName: string | null; channel: Room; mode: TurnMode; instruction?: boolean; /** 조립 설명서를 눌렀지만 아직 빌드 시작 전: 이 턴은 아이디어 분석만 만든다 */ analysisFirst?: boolean; /** 코딩 턴(코드 작업 공간을 쓰는 턴): 코딩 지침을 덧붙인다. lib/code-space/coding-turn.ts */ coding?: boolean; /** 오늘 날짜(YYYY-MM-DD). 웹에서 확인한 값의 확인 날짜에 쓴다 */ today?: string };
+export type TurnSituation = { projectId: string | null; projectName: string | null; channel: Room; mode: TurnMode; instruction?: boolean; /** 조립 설명서를 눌렀지만 아직 빌드 시작 전: 이 턴은 아이디어 분석만 만든다 */ analysisFirst?: boolean; /** 코딩 턴(코드 작업 공간을 쓰는 턴): 코딩 지침을 덧붙인다. lib/code-space/coding-turn.ts */ coding?: boolean; /** 오늘 날짜(YYYY-MM-DD). 웹에서 확인한 값의 확인 날짜에 쓴다 */ today?: string; /** 이 방의 지난 대화 가운데 길어서 보내지 않은 메시지 수 */ droppedHistory?: number };
+
+/** 지난 대화의 앞쪽을 보내지 않았을 때 모델에게 알리는 말 */
+export const droppedHistoryNote = (count: number) => `이 방의 앞선 대화 ${count}개는 길어서 보내지 않았다. 거기서 정한 설계는 달그락에 기록돼 있으니 get_project로 읽는다. 기록에 없는 앞선 이야기를 기억하는 것처럼 말하지 않고, 필요하면 사용자에게 다시 묻는다.`;
 
 export const INSTRUCTION_NOTE = [
   "# 조립 설명서 만들기 (사람이 '조립 설명서 받기' 버튼을 눌렀다)",
@@ -106,6 +124,7 @@ export function volatileNote(s: TurnSituation): string {
       : "지금은 열린 프로젝트가 없다. 사용자가 만들고 싶은 것을 말하면 create_project로 새 프로젝트를 만들고 이어간다. 인사나 질문뿐이면 프로젝트를 만들지 않는다.",
     s.channel !== "main" && s.channel !== "chief" ? `이 대화는 ${ROOM_NAMES[s.channel] ?? s.channel} 달그락의 대장간이다(도구에 쓰는 id는 "${s.channel}"). 그 역할로만 답한다.` : "이 대화는 메인 방이다. 대장 달그락으로서 전체 흐름을 이끈다.",
     s.mode === "evaluate" ? "평가 모드: 파일을 만들거나 설계를 바꾸지 않는다. 검사·관측 요청과 사람이 확인할 것만 말하고 기록한다." : "",
+    s.droppedHistory && s.droppedHistory > 0 ? droppedHistoryNote(s.droppedHistory) : "",
     s.today ? `오늘 날짜는 ${s.today}이다. 웹에서 확인한 값의 확인 날짜(record_part_source)에 이 날짜를 쓴다.` : "",
     s.instruction ? INSTRUCTION_NOTE : "",
     s.analysisFirst ? ANALYSIS_FIRST_NOTE : "",
@@ -113,10 +132,10 @@ export function volatileNote(s: TurnSituation): string {
   ].filter(Boolean).join("\n\n");
 }
 
-export async function systemBlocks(context: ToolContext, situation: TurnSituation, web: WebAbility = NO_WEB_ABILITY): Promise<Anthropic.TextBlockParam[]> {
+export async function systemBlocks(context: ToolContext, situation: TurnSituation, web: WebAbility = NO_WEB_ABILITY, ttl: CacheTtl = cacheTtl()): Promise<Anthropic.TextBlockParam[]> {
   const stable = [rulesText(web), `# 달그락 대장간 서버 안내\n${SERVER_INSTRUCTIONS}`, `# 달그락 대장간 사용 규칙\n${await guideText(context)}`].join("\n\n");
   return [
-    { type: "text", text: stable, cache_control: { type: "ephemeral" } },
+    { type: "text", text: stable, cache_control: prefixCacheControl(ttl) },
     { type: "text", text: volatileNote(situation) }
   ];
 }
