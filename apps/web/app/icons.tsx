@@ -72,3 +72,28 @@ export const IconBook = (p: SVGProps<SVGSVGElement>) => <Ink {...p}>
   <path d="M10 5.6v10.2" /><path d="M10 5.6C8.4 4.3 6.4 3.8 3.6 3.8v10.2c2.8 0 4.8.5 6.4 1.8" />
   <path d="M10 5.6c1.6-1.3 3.6-1.8 6.4-1.8v10.2c-2.8 0-4.8.5-6.4 1.8" />
 </Ink>;
+
+// 접고 펴는 화살표. 글자(⌄ ›)로 쓰면 글꼴마다 굵기와 높이가 달라서 선으로 그린다.
+export const IconChevron = ({ open = false, ...p }: SVGProps<SVGSVGElement> & { open?: boolean }) => <Ink size={13} {...p}>
+  {open ? <path d="m5.4 7.8 4.6 4.6 4.6-4.6" /> : <path d="m7.8 5.4 4.6 4.6-4.6 4.6" />}
+</Ink>;
+// 목록 열기(가로 세 줄)와 닫기(가위표)
+export const IconMenu = (p: SVGProps<SVGSVGElement>) => <Ink size={17} {...p}><path d="M3.6 5.6h12.8M3.6 10h12.8M3.6 14.4h12.8" /></Ink>;
+export const IconClose = (p: SVGProps<SVGSVGElement>) => <Ink {...p}><path d="m5 5 10 10M15 5 5 15" /></Ink>;
+
+// 이모지(🔥 ⚠ ✅ 💡 …)를 대신하는 선 그림. 이모지는 글꼴·기기마다 색과 모양이 달라 화면이 조잡해 보였다.
+export const IconFlame = (p: SVGProps<SVGSVGElement>) => <Ink {...p}><path d="M10 2.8c.6 2.6 4.4 4.4 4.4 8.6a4.4 4.4 0 0 1-8.8 0c0-1.6.7-2.8 1.6-3.8.2 1.2.8 1.9 1.6 2.2C8.4 7.6 9 5 10 2.8Z" /></Ink>;
+export const IconWarn = (p: SVGProps<SVGSVGElement>) => <Ink {...p}><path d="M10 3.4 17.2 16H2.8Z" /><path d="M10 8.2v3.6M10 13.9v.1" /></Ink>;
+export const IconCheck = (p: SVGProps<SVGSVGElement>) => <Ink {...p}><path d="m4.6 10.4 3.6 3.6 7.2-7.6" /></Ink>;
+export const IconQuestion = (p: SVGProps<SVGSVGElement>) => <Ink {...p}><path d="M7.6 7.6a2.4 2.4 0 1 1 3.6 2.1c-.8.5-1.2 1-1.2 1.9M10 14.4v.1" /></Ink>;
+export const IconBulb = (p: SVGProps<SVGSVGElement>) => <Ink {...p}><path d="M7.4 12.6a4.4 4.4 0 1 1 5.2 0c-.4.3-.6.8-.6 1.3v.5H8v-.5c0-.5-.2-1-.6-1.3Z" /><path d="M8.4 16.8h3.2" /></Ink>;
+export const IconHand = (p: SVGProps<SVGSVGElement>) => <Ink {...p}><path d="M6.6 10.6V5.6a1.1 1.1 0 0 1 2.2 0v3.8V4.4a1.1 1.1 0 0 1 2.2 0v5-3.6a1.1 1.1 0 0 1 2.2 0v4.2-2a1.1 1.1 0 0 1 2.2 0v4.4c0 2.8-2 4.8-4.8 4.8-2.2 0-3.4-.8-4.6-2.6L4.2 12.4a1.1 1.1 0 0 1 1.8-1.2l.6.8" /></Ink>;
+export const IconCamera = (p: SVGProps<SVGSVGElement>) => <Ink {...p}><path d="M3.4 6.8h3l1.2-1.8h4.8l1.2 1.8h3v8.6H3.4z" /><circle cx="10" cy="11" r="2.6" /></Ink>;
+export const IconPlug = (p: SVGProps<SVGSVGElement>) => <Ink {...p}><path d="M7.4 3.4v3.4M12.6 3.4v3.4M5.6 6.8h8.8v2.6a4.4 4.4 0 0 1-8.8 0zM10 13.8v2.8" /></Ink>;
+export const IconWrench = (p: SVGProps<SVGSVGElement>) => <Ink {...p}><path d="M12.9 3.6a3.6 3.6 0 0 0-3.3 5L3.8 14.4a1.3 1.3 0 0 0 1.8 1.8l5.8-5.8a3.6 3.6 0 0 0 5-3.3l-2.2 2.2-2-.4-.4-2z" /></Ink>;
+export const IconRuler = (p: SVGProps<SVGSVGElement>) => <Ink {...p}><path d="M3 12.6 12.6 3l4.4 4.4L7.4 17zM6.6 11l1.4 1.4M9 8.6l1.4 1.4M11.4 6.2l1.4 1.4" /></Ink>;
+export const IconGear = (p: SVGProps<SVGSVGElement>) => <Ink {...p}><circle cx="10" cy="10" r="2.4" /><path d="M10 3.2v2M10 14.8v2M3.2 10h2M14.8 10h2M5.2 5.2l1.4 1.4M13.4 13.4l1.4 1.4M5.2 14.8l1.4-1.4M13.4 6.6l1.4-1.4" /></Ink>;
+export const IconPlay = (p: SVGProps<SVGSVGElement>) => <Ink {...p}><path d="M7 4.8v10.4l8.2-5.2z" /></Ink>;
+export const IconPause = (p: SVGProps<SVGSVGElement>) => <Ink {...p}><path d="M7 5v10M13 5v10" /></Ink>;
+export const IconPrev = (p: SVGProps<SVGSVGElement>) => <Ink {...p}><path d="m12 5.4-4.6 4.6 4.6 4.6" /></Ink>;
+export const IconNext = (p: SVGProps<SVGSVGElement>) => <Ink {...p}><path d="m8 5.4 4.6 4.6-4.6 4.6" /></Ink>;

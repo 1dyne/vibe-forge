@@ -31,7 +31,7 @@ export function OriginalFirmware({ project, onProject }: { project: LocalProject
     <h4 id="origin-fw-title">원작 펌웨어 올리기 <span className="pill pass">원작 그대로</span></h4>
     <p>이 프로젝트는 달그락이 펌웨어를 새로 만들지 않아요. 원작 펌웨어를 원작의 방법으로 내 컴퓨터에서 빌드해 보드에 올려요. 달그락 서버는 원작 코드를 가져오거나 보관하지 않아요.</p>
     <dl>
-      <dt>저장소</dt><dd><a href={o.repoUrl} target="_blank" rel="noopener noreferrer">{o.repoUrl} ↗</a></dd>
+      <dt>저장소</dt><dd><a href={o.repoUrl} target="_blank" rel="noopener noreferrer">{o.repoUrl}</a></dd>
       <dt>펌웨어 경로</dt><dd>{o.repoPath ? <code>{o.repoPath}</code> : NOT_READ}</dd>
       <dt>빌드 방법</dt><dd>{o.buildMethod ?? NOT_READ}</dd>
       <dt>버전</dt><dd>{o.version ?? NOT_READ}</dd>

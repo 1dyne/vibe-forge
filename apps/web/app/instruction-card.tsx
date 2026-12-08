@@ -14,7 +14,7 @@ export default function InstructionCard({ path, busy, onStart, onStep }: { path:
     <strong>내 조립 설명서를 받아 볼까요?</strong>
     <p>한 번 누르면 달그락이 묻지 않고 <b>완성품 모양 → 설계도와 어림 비용 → 회로 → 하우징 → 조립 순서</b>까지 만들어요. 모르는 것은 처음 만드는 사람 기준으로 정하고 “가정했어요”라고 표시해요. 몇 분 걸려요.</p>
     <p className="muted"><small>{path === "server" ? "달그락 AI가 만들고, 쓴 만큼 잔액에서 빠져요. 보통 0.5달러(약 700원) 안팎이에요(어림값)." : path === "helper" ? "내 컴퓨터의 연결 앱이 만들어요. 잔액은 줄지 않아요." : "내 AI를 연결하면 시작할 수 있어요."}</small></p>
-    <div className="first-design-actions"><button className="primary" disabled={busy || path === "own" || path === null} onClick={onStart}>내 조립 설명서 받기 →</button>
+    <div className="first-design-actions"><button className="primary" disabled={busy || path === "own" || path === null} onClick={onStart}>내 조립 설명서 받기</button>
     {onStep && <button className="link-button" disabled={busy} onClick={onStep}>하나씩 정하며 만들게요</button>}</div>
   </div>;
 }

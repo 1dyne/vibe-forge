@@ -39,7 +39,7 @@ export function TestView({ project, onAction, busy }: { project: LocalProject; o
     <div className="artifact-title"><span className="pill">테스트</span><h3>업로드하고 확인하기</h3></div>
     {project.firmware?.original ? <OriginalFirmware project={project} /> : <FirmwareFlash project={project} onAction={onAction} busy={busy} />}
     {!guide && <p className="notice">이 보드의 Arduino IDE 설정표는 아직 없어요. 판매처 문서도 함께 봐 주세요.</p>}
-    {guide && <p className="muted">아두이노 IDE가 처음이면 <a href={`/find/setup?board=${boardId ?? ""}&back=/`} target="_blank" rel="noreferrer">설치부터 LED 깜빡이기까지 따라 하기 ↗</a></p>}
+    {guide && <p className="muted">아두이노 IDE가 처음이면 <a href={`/find/setup?board=${boardId ?? ""}&back=/`} target="_blank" rel="noreferrer">설치부터 LED 깜빡이기까지 따라 하기</a></p>}
     <h4>테스트 하나씩 (눈으로 보거나 잰 것)</h4>
     {plan.cases.map((c) => <article className="test-case" key={c.id}>
       <header><b>{c.stage}단계 · {c.title}</b>{c.result && <span className={`pill ${c.result.status === "pass" ? "pass" : c.result.status === "fail" ? "fail" : "unknown"}`}>{{ pass: "기대대로", fail: "다름", unknown: "모름" }[c.result.status]}</span>}</header>

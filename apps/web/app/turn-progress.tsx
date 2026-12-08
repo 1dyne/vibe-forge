@@ -20,7 +20,7 @@ export function LiveProgress({ progress, startedAt, hasText }: { progress: TurnP
   return <div className="turn-progress">
     {steps.length > 0 && <ol className="tp-steps" aria-label="이번 답에서 한 일">
       {hidden > 0 && <li className="tp-more">앞서 끝낸 일 {hidden}가지</li>}
-      {shown.map((s) => <li key={s.key} className={`tp-step tp-${s.state}`}><i aria-hidden="true">{s.state === "ok" ? "✓" : s.state === "fail" ? "✕" : ""}</i><span>{s.label}</span><em className="sr-only"> ({STATE_WORD[s.state]})</em></li>)}
+      {shown.map((s) => <li key={s.key} className={`tp-step tp-${s.state}`}><i aria-hidden="true">{s.state === "ok" ? "✓" : s.state === "fail" ? "✕" : ""}</i>{s.label.includes("조수") && <img className="jo-mark" src="/characters/jo/side.webp" alt="" width={18} height={18} />}<span>{s.label}</span><em className="sr-only"> ({STATE_WORD[s.state]})</em></li>)}
     </ol>}
     <p className="tp-now">
       <span className="tp-pulse" aria-hidden="true" />

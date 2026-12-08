@@ -48,7 +48,7 @@ export function UploadsView({ project, onProject, connectorOnly = false }: { pro
   return <div className="plan-view uploads-view">
     <div className="artifact-title"><span className="pill">외형 파일</span><h3>따로 만든 외형 올리기</h3></div>
     <p>캐릭터 모양처럼 달그락의 도형으로 만들 수 없는 외형이나, 공개된 원작의 외형 파일을 여기에 올려요. 올린 파일은 달그락 서버가 직접 읽어 치수와 닫힌 면을 확인해요.</p>
-    {waiting.length > 0 && <div className="notice"><b>원작에서 받아 올릴 파일 {waiting.length}개</b><ul>{waiting.map((f) => <li key={f.id}>{f.name} <span className="muted">· {f.what}</span> {f.url ? <a href={f.url} target="_blank" rel="noopener noreferrer">받을 주소 ↗</a> : <span className="muted">받을 주소를 원작에서 확인하지 못했어요</span>}</li>)}</ul><p className="muted">달그락 서버는 원작의 파일을 대신 내려받지 않아요. 직접 받아서 아래에 올려 주세요.</p></div>}
+    {waiting.length > 0 && <div className="notice"><b>원작에서 받아 올릴 파일 {waiting.length}개</b><ul>{waiting.map((f) => <li key={f.id}>{f.name} <span className="muted">· {f.what}</span> {f.url ? <a href={f.url} target="_blank" rel="noopener noreferrer">받을 주소</a> : <span className="muted">받을 주소를 원작에서 확인하지 못했어요</span>}</li>)}</ul><p className="muted">달그락 서버는 원작의 파일을 대신 내려받지 않아요. 직접 받아서 아래에 올려 주세요.</p></div>}
     <Shape3dMaker project={project} onProject={onProject} />
     <form className="uploads-add" onSubmit={(e) => e.preventDefault()}>
       {shapeFiles.length > 0 && <label>원작의 어느 파일인가요<select value={origin} onChange={(e) => setOrigin(e.target.value)}><option value="">원작 파일이 아니에요 (직접 만든 것)</option>{shapeFiles.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>}

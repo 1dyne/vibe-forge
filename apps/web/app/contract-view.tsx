@@ -1,4 +1,5 @@
 "use client";
+import { IconCheck, IconClose, IconPlug, IconQuestion, IconWarn } from "./icons";
 import { useMemo, useState } from "react";
 import type { LocalProject } from "../lib/project-types";
 import { crossCheck, validateLog } from "../lib/contract";
@@ -6,7 +7,7 @@ import { workbenchDownloadUrl } from "../lib/workbench";
 
 // 데이터 약속 (펌웨어 ↔ 앱): 설계물 대조 + 실제 줄 검사기
 type Act = (input: Record<string, unknown>) => void;
-const ICON = { ok: "✅", warn: "⚠️", fail: "❌", unknown: "❔" } as const;
+const ICON = { ok: <IconCheck/>, warn: <IconWarn/>, fail: <IconClose/>, unknown: <IconQuestion/> } as const;
 const SIDE = { firmware: "펌웨어 (EE 달그락)", sw: "앱 (SW 달그락)", tests: "테스트 계획" } as const;
 
 type SerialPortLike = { open: (o: { baudRate: number }) => Promise<void>; close: () => Promise<void>; readable: ReadableStream<Uint8Array> | null };
@@ -52,19 +53,19 @@ export function ContractView({ project, onAction, busy }: { project: LocalProjec
 
     <h4>설계끼리 맞춰 보기</h4>
     {(["firmware", "sw", "tests"] as const).map((side) => { const fs = findings.filter((f) => f.side === side); return fs.length ? <div key={side} className="contract-side"><b>{SIDE[side]}</b><ul>{fs.map((f, i) => <li key={i} className={f.level}>{ICON[f.level]} {f.text}</li>)}</ul></div> : null; })}
-    {findings.some((f) => f.level === "fail") && <p className="notice">❌가 있으면 채팅에서 “데이터 약속에 맞게 펌웨어(또는 앱)를 고쳐줘”라고 말해 주세요.</p>}
+    {findings.some((f) => f.level === "fail") && <p className="notice">어긋난 항목이 있으면 채팅에서 “데이터 약속에 맞게 펌웨어(또는 앱)를 고쳐줘”라고 말해 주세요.</p>}
 
     <h4>실제로 주고받는 줄 검사</h4>
     <div className="row-btns">
       <button className={source === "device_log" ? "primary" : ""} onClick={() => setSource("device_log")}>보드가 보낸 줄 (시리얼 모니터)</button>
       <button className={source === "app_sample" ? "primary" : ""} onClick={() => setSource("app_sample")}>앱이 보낼 줄</button>
-      {canSerial && source === "device_log" && <button disabled={reading} onClick={readBoard}>{reading ? "5초 동안 읽는 중…" : "🔌 보드에서 바로 읽기"}</button>}
+      {canSerial && source === "device_log" && <button disabled={reading} onClick={readBoard}>{reading ? "5초 동안 읽는 중…" : <><IconPlug/> 보드에서 바로 읽기</>}</button>}
     </div>
     {note && <p className="notice">{note}</p>}
     <textarea className="contract-input" value={text} onChange={(e) => setText(e.target.value)} placeholder={source === "device_log" ? "Arduino IDE 시리얼 모니터에 나온 줄을 그대로 붙여 넣어 주세요" : "앱이 보드로 보내는 줄을 붙여 넣어 주세요"} rows={6} />
     {result && <div className="contract-result">
       <p><b>{result.total}줄 중 {result.ok}줄 일치</b>{result.missing.length > 0 && <> · 한 번도 안 나온 메시지: {result.missing.join(", ")}</>}</p>
-      <ol>{result.results.slice(0, 60).map((r, i) => <li key={i} className={r.ok ? "ok" : r.messageId ? "fail" : "noise"}><code>{r.line}</code> {r.ok ? `✅ ${r.messageId}` : r.messageId ? `❌ ${r.errors.join(" / ")}` : "· 약속 밖 줄 (부팅 메시지면 괜찮아요)"}</li>)}</ol>
+      <ol>{result.results.slice(0, 60).map((r, i) => <li key={i} className={r.ok ? "ok" : r.messageId ? "fail" : "noise"}><code>{r.line}</code> {r.ok ? <><IconCheck/> {r.messageId}</> : r.messageId ? <><IconClose/> {r.errors.join(" / ")}</> : "· 약속 밖 줄 (부팅 메시지면 괜찮아요)"}</li>)}</ol>
       <button className="primary" disabled={busy} onClick={() => onAction({ action: "contract_check", source, lines: text })}>이 결과를 팀에 기록하기</button>
     </div>}
     {c.runs.length > 0 && <><h4>검사 기록</h4><ul className="contract-runs">{[...c.runs].reverse().slice(0, 5).map((r) => <li key={r.id}>{new Date(r.at).toLocaleString("ko-KR")} · {{ device_log: "보드 로그", app_sample: "앱 출력", claude: "Claude 검사" }[r.source]} · {r.ok}/{r.total} 일치{r.problems.length ? ` · ${r.problems[0]}` : ""}</li>)}</ul></>}

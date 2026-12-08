@@ -577,8 +577,8 @@ describe("B. 연습 모드(APP_MODE=mock)와 화면", () => {
     expect(RESEARCH_DISCLAIMER).toBe("AI가 모은 참고 자료예요. 출처를 눌러 직접 확인해 주세요. 의료 조언이 아니에요.");
     expect(html).toContain(HEALTH_NOTE);
     expect(html).toContain(QUESTION);
-    expect(html).toContain("2026.12.08 · 조수가 찾아봤어요 · 검색 2번");
-    expect(html).toContain(`<a href="${REVIEW}" target="_blank" rel="noopener noreferrer nofollow">걸음 안내 검토 ↗</a>`);
+    expect(html).toContain("2026.12.08 · 조수 조가 찾아봤어요 · 검색 2번");
+    expect(html).toContain(`<a href="${REVIEW}" target="_blank" rel="noopener noreferrer nofollow">걸음 안내 검토</a>`);
     expect(html).toContain("설계에 주는 뜻");
     expect(html).toContain("근거가 탄탄해요");
     expect(html).toContain("확인하지 못한 것");

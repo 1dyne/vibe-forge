@@ -50,10 +50,10 @@ function Section({ section: s, changed, find, onOpenItem, children }: { section:
     {s.lines.length > 0 && <ul className="dd-lines">{s.lines.map((l, i) => <li key={i}>
       <div className="dd-line-head"><b>{l.title}</b>{l.meta && <span>{l.meta}</span>}</div>
       {l.text && <p>{l.text}</p>}
-      {l.url && <a href={l.url} target="_blank" rel="noopener noreferrer nofollow">출처: {l.urlLabel} ↗</a>}
+      {l.url && <a href={l.url} target="_blank" rel="noopener noreferrer nofollow">출처: {l.urlLabel}</a>}
     </li>)}</ul>}
     {s.notes.map((n, i) => <p className="dd-note" key={i}>{n}</p>)}
     {children}
-    {links.length > 0 && <div className="dd-links">{links.map((l) => <button type="button" key={l.item!.id + l.label} onClick={() => onOpenItem(l.item!.id)}>{l.label} →</button>)}</div>}
+    {links.length > 0 && <div className="dd-links">{links.map((l) => <button type="button" key={l.item!.id + l.label} onClick={() => onOpenItem(l.item!.id)}>{l.label}</button>)}</div>}
   </section>;
 }

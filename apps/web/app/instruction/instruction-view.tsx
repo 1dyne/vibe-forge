@@ -1,4 +1,5 @@
 "use client";
+import { IconNext, IconPrev } from "../icons";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { LocalProject } from "../../lib/project-types";
 import { workflowFor } from "../../lib/workflow";
@@ -137,7 +138,7 @@ function Start({ project, ai, busy, error, onStart, analysisFirst }: { analysisF
     {analysisFirst && <p className="ins-muted"><b>먼저 아이디어 정리부터 보여 드려요.</b> 어떤 개발이 얼마나 들어가는지와 어려운 곳을 보고, 이대로 좋으면 빌드 시작을 누른 뒤 조립 설명서를 받아요.</p>}
     <p className="ins-muted">한 번 누르면 달그락이 묻지 않고 <b>완성품 모양 → 설계도와 어림 비용 → 회로 → 하우징 → 조립 순서</b>까지 만들어요. 모르는 것은 처음 만드는 사람 기준으로 정하고 “가정했어요”라고 표시해요. 몇 분 걸려요.</p>
     <p className="ins-muted small">{path === "server" ? <>달그락 AI가 만들고, 쓴 만큼 잔액에서 빠져요. 보통 0.5달러(약 700원) 안팎이에요(어림값).{ai?.webAi ? ` 지금 잔액 약 ${ai.webAi.balanceKrw.toLocaleString("ko-KR")}원.` : ""}</> : path === "helper" ? "내 컴퓨터의 연결 앱이 만들어요. 잔액은 줄지 않아요." : path === "own" ? "지금은 웹 안의 AI를 쓸 수 없어요. 대장간에서 내 AI(커넥터·연결 앱)를 연결하면 시작할 수 있어요." : "누가 만들지 확인하는 중이에요."}</p>
-    <button className="ins-btn primary" disabled={!!busy || path === "own" || path === null} onClick={onStart}>{busy || (analysisFirst ? "아이디어 정리 먼저 보기 →" : "내 조립 설명서 받기 →")}</button>
+    <button className="ins-btn primary" disabled={!!busy || path === "own" || path === null} onClick={onStart}>{busy || (analysisFirst ? "아이디어 정리 먼저 보기" : "내 조립 설명서 받기")}</button>
     {error && <p className="ins-error" role="alert" style={{ whiteSpace: "pre-line" }}>{error}</p>}
     <p className="ins-muted small"><a href={`/?p=${project.id}`}>대장간에서 직접 대화하며 만들 수도 있어요</a></p>
   </section></main>;
@@ -315,9 +316,9 @@ function AssemblyPreview({ kit }: { kit: NonNullable<ReturnType<typeof guideToKi
     {!no3d ? <GuideBench kit={kit} step={step} replayKey={0} onFail={() => setNo3d(true)} /> : <p className="ins-muted">이 기기에서는 3D를 보여 줄 수 없어요. 단계 글로 볼게요.</p>}
     <div className="ins-step-text"><small>{step + 1} / {n} · {s.phase}</small><b>{s.title}</b><p>{s.action.replace(/\*\*/g, "")}</p></div>
     <div className="ins-step-nav">
-      <button onClick={() => { setAuto(false); setStep((step - 1 + n) % n); }} aria-label="이전 단계">◀</button>
+      <button onClick={() => { setAuto(false); setStep((step - 1 + n) % n); }} aria-label="이전 단계"><IconPrev/></button>
       <button onClick={() => setAuto(!auto)} aria-pressed={auto}>{auto ? "멈추기" : "저절로 넘기기"}</button>
-      <button onClick={() => { setAuto(false); setStep((step + 1) % n); }} aria-label="다음 단계">▶</button>
+      <button onClick={() => { setAuto(false); setStep((step + 1) % n); }} aria-label="다음 단계"><IconNext/></button>
     </div>
   </div>;
 }

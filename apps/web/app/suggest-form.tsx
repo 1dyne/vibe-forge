@@ -104,7 +104,7 @@ export function SuggestSection() {
   const [open, setOpen] = useState(false);
   const [round, setRound] = useState(0);
   return <div className="suggest-section">
-    <p className="muted">달그락 대장간에 없는 기능, 불편한 점, 내 컴퓨터로는 안 되는 일을 개발자에게 알려 주세요. 보낸 글은 개발자만 읽어요.</p>
+    <p className="muted jo-line"><img className="jo-mark" src="/characters/jo/front.webp" alt="" width={36} height={36} /><span>달그락 대장간에 없는 기능, 불편한 점, 내 컴퓨터로는 안 되는 일을 적어 주세요. 조수 까치 조가 개발자에게 전해요. 보낸 글은 개발자만 읽어요.</span></p>
     {open ? <SuggestForm onSent={() => setRound(round + 1)} /> : <div className="upload-actions"><button type="button" onClick={() => setOpen(true)}>건의하기</button></div>}
     <h4>내 건의</h4>
     <MySuggestions key={round} />

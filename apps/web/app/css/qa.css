@@ -110,16 +110,16 @@ small .release-badge{margin:0 4px 0 0}
 
 /* ink.css의 button:not(.find *) 규칙이 .vf-primary보다 강해서 흰 바탕에 흰 글자가 됐다(검증 사다리도 같았다).
    잉크 화면의 버튼 모양(민트 바탕, 진한 테두리)을 따른다. */
-button.vf-primary:not(.find *){background:var(--c-chief);color:var(--ink);border:2px solid var(--ink);box-shadow:var(--pop-s)}
+button.vf-primary:not(.find *){background:var(--c-chief);color:var(--ink);border:1px solid var(--edge);box-shadow:var(--pop-s)}
 button.vf-primary:hover:not(:disabled):not(.find *){background:#b5dfd7}
 button.vf-secondary:not(.find *){background:#fdf3ec;color:#a65a36;border:2px solid #a65a36}
 button.vf-link:not(.find *),button.qa-remove:not(.find *){border:0;background:none;box-shadow:none;border-radius:4px;padding:2px 0}
 button.vf-link:hover:not(:disabled):not(.find *),button.qa-remove:hover:not(:disabled):not(.find *){background:none;color:var(--ink)}
 button.vf-rung-head:not(.find *){border:0;background:none;box-shadow:none;border-radius:12px}
 button.vf-rung-head:hover:not(:disabled):not(.find *){background:#f6f8f7}
-.qa-tabs button:not(.find *){border:2px solid var(--ink);border-radius:999px;background:#fff;padding:4px 11px}
+.qa-tabs button:not(.find *){border:1px solid var(--edge);border-radius:999px;background:#fff;padding:4px 11px}
 .qa-tabs button.on:not(.find *){background:var(--c-chief);color:var(--ink)}
-button.qa-add-open:not(.find *){border:2px dashed var(--ink);background:#fff}
+button.qa-add-open:not(.find *){border:1px dashed var(--edge);background:#fff}
 /* 목록의 작은 줄에서는 표시를 한 줄 위에 따로 둔다(옆에 두면 진행률이 잘린다) */
 .folder-name small .release-badge{display:block;width:fit-content;margin:2px 0 3px}
 .issue-modal fieldset.issue-field{margin:0}

@@ -1,4 +1,5 @@
 "use client";
+import { IconBulb, IconCamera, IconHand, IconNext, IconPrev, IconWarn, IconWrench } from "../icons";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { BenchKit, BenchView } from "../../lib/bench/types";
 import type { BenchApi, HoldEvent, MistakeKind } from "./bench-scene";
@@ -164,7 +165,7 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
     const next = s + 1;
     setDoneSteps((d) => Math.max(d, next));
     motion("blaze");
-    say(next >= total ? "완성! 진짜 잘했어 🔥" : PRAISE[s % PRAISE.length], 2200);
+    say(next >= total ? "완성! 진짜 잘했어" : PRAISE[s % PRAISE.length], 2200);
     try { localStorage.setItem(storeKey, JSON.stringify({ step: next })); } catch { /* 무시 */ }
     if (next >= total) {
       advancing.current = false; setPlaying(false);
@@ -516,7 +517,7 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
           <div className="eyebrow"><span>{mode === "practice" ? "미리 만들어보기" : "조립 가이드"}</span><span>{String(Math.min(step + 1, total)).padStart(2, "0")} / {String(total).padStart(2, "0")}</span></div>
           <h1>{kit.title}</h1>
           <p className="sub">{kit.subtitle}</p>
-          {kit.provisional && kit.provisional.length > 0 && <span className="bench-sticker" title={`빌드하면서 바뀔 수 있어요: ${kit.provisional.join(", ")}`}>🔧 바뀔 수 있어요 · {kit.provisional.join(" · ")}</span>}
+          {kit.provisional && kit.provisional.length > 0 && <span className="bench-sticker" title={`빌드하면서 바뀔 수 있어요: ${kit.provisional.join(", ")}`}><IconWrench/> 바뀔 수 있어요 · {kit.provisional.join(" · ")}</span>}
           <div className="meta"><span className="lvl"><i /><i /><i className={kit.level === "처음" ? "off" : ""} />{kit.level}</span><span>약 {kit.minutes}분</span><button type="button" className="chip-btn" onClick={toggleLight} aria-pressed={light}>{light ? "가볍게 ✓" : "가볍게"}</button></div>
         </div>
       </header>
@@ -540,10 +541,10 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
           <div className="step-box done">
             <div className="phase">완성</div>
             {mode === "practice" ? <>
-              <p className="action">다 했어요! 🔥 이 손 기술은 내 대장간 연장 걸이에 걸어 둘게요.</p>
+              <p className="action">다 했어요! 이 손 기술은 내 대장간 연장 걸이에 걸어 둘게요.</p>
               <p className="why">실제 프로젝트에서는 EE 달그락이 같은 화면으로 내 설계도대로 안내해요.</p>
             </> : <>
-              <p className="action">화면 속 조립을 끝까지 봤어요. 🔥</p>
+              <p className="action">화면 속 조립을 끝까지 봤어요.</p>
               <p className="why">실물로 마친 단계는 ‘실제로 했어요’로 보내 주세요. 전원을 넣기 전에 문제 카드의 측정부터 해요.</p>
             </>}
             <div className="row"><button type="button" className="btn-main" onClick={leave}>돌아가기</button><button type="button" className="btn-ghost" onClick={restart}>처음부터</button></div>
@@ -554,15 +555,15 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
               {tools.length > 0 && <span className="tools" aria-label="이번에 쓰는 연장">{tools.map((t) => <button key={t} type="button" className={`tool ${gloss?.term === TOOL_NAME[t] ? "on" : ""}`} onClick={() => { const e = lookupGlossary(TOOL_NAME[t]); setGloss(gloss && e && gloss.term === e.term ? null : e); api.current?.peek(t); }}>{TOOL_NAME[t]}<sup aria-hidden>ⓘ</sup></button>)}</span>}
             </div>
             {(() => { const seen = new Set<string>(); const onTerm = (e: GlossaryEntry) => setGloss((g) => (g?.term === e.term ? null : e)); return <>
-              {cur.easy?.length ? <button type="button" className={`easy-toggle ${easy ? "on" : ""}`} aria-pressed={easy} onClick={() => { if (!easy) pickView("top"); setEasy(!easy); }}>{easy ? "원래 설명 보기" : "✅ 쉬운 순서로 보기"}</button> : null}
+              {cur.easy?.length ? <button type="button" className={`easy-toggle ${easy ? "on" : ""}`} aria-pressed={easy} onClick={() => { if (!easy) pickView("top"); setEasy(!easy); }}>{easy ? "원래 설명 보기" : "쉬운 순서로 보기"}</button> : null}
               {easy && cur.easy?.length ? <ol className="easy-list">{cur.easy.map((line, i) => { const k = `${step}:${i}`; return <li key={k} className={easyTicks[k] ? "done" : ""}><label><input type="checkbox" checked={!!easyTicks[k]} onChange={(e) => setEasyTicks((t) => ({ ...t, [k]: e.target.checked }))} /><span>{rich(line, seen, onTerm)}</span></label></li>; })}</ol> : <>
               <p className="action">{rich(cur.action, seen, onTerm)}</p>
               <p className="why">{rich(cur.why, seen, onTerm)}</p></>}
-              {cur.caution && <p className="caution">⚠ {rich(cur.caution, seen, onTerm)}</p>}
+              {cur.caution && <p className="caution"><IconWarn/> {rich(cur.caution, seen, onTerm)}</p>}
             </>; })()}
             {gloss && <p className="gloss-note" role="note"><b>{gloss.term}</b> {gloss.short} <button type="button" className="link" onClick={() => { setDrawer(true); ask(`‘${gloss.term}’ 뜻이 뭐예요?`, gloss.short); }}>달그락에게 더 묻기</button><button type="button" className="x" aria-label="닫기" onClick={() => setGloss(null)}>×</button></p>}
             {feedback ? <p className={`feedback ${feedback.ok ? "ok" : "no"}`}>{feedback.text}{feedback.skip && <> <button type="button" className="link" onClick={skipHold}>이대로 넘어가기</button></>}</p>
-              : stage && <p className="hands-line"><span>👐 {stage.kind === "tap" ? cur.tapHint : stageText(stage, stage.kind === "hold" ? stage.keys.filter((k) => grades[k] === "good").length : 0)}</span>{(stage.kind === "flip" || stage.kind === "hands" || stage.kind === "bend") && <button type="button" className="link" disabled={playing} onClick={advance}>보여줘</button>}</p>}
+              : stage && <p className="hands-line"><span><IconHand/> {stage.kind === "tap" ? cur.tapHint : stageText(stage, stage.kind === "hold" ? stage.keys.filter((k) => grades[k] === "good").length : 0)}</span>{(stage.kind === "flip" || stage.kind === "hands" || stage.kind === "bend") && <button type="button" className="link" disabled={playing} onClick={advance}>보여줘</button>}</p>}
             {cur.mistakes && cur.mistakes.length > 0 && (
               <div className="mistakes">
                 <span>흔한 실수</span>
@@ -599,18 +600,18 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
 
         {!finished && (
           <div className={`actions ${act ? "has-act" : ""}`}>
-            <button type="button" className="btn-ghost hint" disabled={!ready || playing} aria-label="힌트" onClick={() => { api.current?.hint(); say(stage && stage.kind !== "tap" ? stageText(stage) : cur?.tapHint ?? "", 2600); }}>💡<span className="lbl"> 힌트</span></button>
+            <button type="button" className="btn-ghost hint" disabled={!ready || playing} aria-label="힌트" onClick={() => { api.current?.hint(); say(stage && stage.kind !== "tap" ? stageText(stage) : cur?.tapHint ?? "", 2600); }}><IconBulb/><span className="lbl"> 힌트</span></button>
             <button type="button" className={`btn-main ${act ? "act" : ""}`} disabled={!ready || playing} onClick={act ? act.run : advance}>{playing ? "하는 중…" : act ? act.label : "보여줘"}</button>
             <button type="button" className={`toggle ${challenge ? "on" : ""}`} aria-pressed={challenge} disabled={playing} onClick={() => { const on = !challenge; if (!on) userOff.current = true; setFeedback(null); setChallenge(on); }}><span className="sw" />직접<span className="lbl2"> 하기</span></button>
-            <button type="button" className="btn-ghost nav" disabled={playing || step === 0} onClick={() => goStep(step - 1)} aria-label="이전 단계">◀</button>
-            <button type="button" className="btn-ghost nav" disabled={playing || step >= doneSteps} onClick={() => goStep(step + 1)} aria-label="다음 단계">▶</button>
+            <button type="button" className="btn-ghost nav" disabled={playing || step === 0} onClick={() => goStep(step - 1)} aria-label="이전 단계"><IconPrev/></button>
+            <button type="button" className="btn-ghost nav" disabled={playing || step >= doneSteps} onClick={() => goStep(step + 1)} aria-label="다음 단계"><IconNext/></button>
           </div>
         )}
         {!finished && cur && ((mode === "project" && onReport) || (cur.prepared && doneSteps <= step)) && (
           <div className="report-row">
             {cur.prepared && doneSteps <= step ? <button type="button" className="btn-ghost" disabled={playing} onClick={() => { if (onReport && !reported.includes(step + 1)) onReport(step + 1, `3D 작업대 ${step + 1}단계(${cur.title})는 미리 해 뒀어요.`); passPrepared(); }}>✓ 미리 해 뒀어요 · 넘어가기</button>
               : reported.includes(step + 1) ? <span className="sent">✓ 실물 완료를 보냈어요</span>
-              : <button type="button" className="btn-ghost" disabled={doneSteps <= step} onClick={() => onReport?.(step + 1, `3D 작업대 ${step + 1}단계(${cur.title})를 실물로 마쳤어요.`)}>✋ 실제로 했어요</button>}
+              : <button type="button" className="btn-ghost" disabled={doneSteps <= step} onClick={() => onReport?.(step + 1, `3D 작업대 ${step + 1}단계(${cur.title})를 실물로 마쳤어요.`)}><IconHand/> 실제로 했어요</button>}
             <span className="muted-s">{cur.prepared && doneSteps <= step ? "미리 끝내 둔 단계예요. 어떻게 했는지 보려면 ‘보여줘’" : doneSteps <= step ? "화면에서 먼저 해 보면 눌러져요" : "실물로 마쳤으면 눌러요"}</span>
           </div>
         )}
@@ -654,7 +655,7 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
             {photos.length > 0 && <div className="photos">{photos.map((p, i) => <img key={i} src={p.dataUrl} alt={p.name} />)}<button type="button" onClick={() => setPhotos([])}>지우기</button></div>}
             <form className="ask" onSubmit={(e) => { e.preventDefault(); void askReal(askText); }}>
               <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onChange={(e) => void addPhotos(e.target.files)} />
-              <button type="button" className="clip" aria-label="사진 첨부" onClick={() => fileRef.current?.click()}>📷</button>
+              <button type="button" className="clip" aria-label="사진 첨부" onClick={() => fileRef.current?.click()}><IconCamera/></button>
               <input value={askText} onChange={(e) => setAskText(e.target.value)} placeholder="예: 5V 핀 납땜이 회색이에요" aria-label="EE 달그락에게 보낼 말" />
               <button type="submit" className="send" disabled={asking || !askText.trim()}>보내기</button>
             </form>

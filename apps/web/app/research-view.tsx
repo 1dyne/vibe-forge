@@ -7,6 +7,12 @@ const host = (url: string) => { try { return new URL(url).hostname.replace(/^www
 const day = (iso: string) => iso.slice(0, 10).replaceAll("-", ".");
 const safeHref = (url: string) => /^https?:\/\//i.test(url) ? url : undefined;
 
+/** 대장 달그락의 조수, 까치 조. 조수가 한 일 옆에만 작게 붙는다 */
+export function JoMark({ size = 28 }: { size?: number }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img className="jo-mark" src="/characters/jo/side.webp" alt="" width={size} height={size} />;
+}
+
 export function ResearchView({ project }: { project: LocalProject }) {
   const briefs = project.researchBriefs ?? [];
   if (!briefs.length) return null;
@@ -14,9 +20,10 @@ export function ResearchView({ project }: { project: LocalProject }) {
     <h4 id="research-title">사전 조사</h4>
     <p className="research-warn" role="note">ⓘ {RESEARCH_DISCLAIMER}</p>
     {[...briefs].reverse().map((brief) => <article className="research-brief" key={brief.id}>
-      <header>
+      <header className={brief.by === "assistant" ? "by-jo" : undefined}>
+        {brief.by === "assistant" && <JoMark />}
         <b>{brief.question}</b>
-        <span className="muted">{day(brief.at)} · {brief.by === "assistant" ? "조수가 찾아봤어요" : "연결한 AI가 찾아봤어요"}{brief.cost ? ` · 검색 ${brief.cost.searches}번` : ""}</span>
+        <span className="muted">{day(brief.at)} · {brief.by === "assistant" ? "조수 조가 찾아봤어요" : "연결한 AI가 찾아봤어요"}{brief.cost ? ` · 검색 ${brief.cost.searches}번` : ""}</span>
       </header>
       {brief.health && <p className="research-health">{HEALTH_NOTE}</p>}
       {brief.findings.length > 0
@@ -25,7 +32,7 @@ export function ResearchView({ project }: { project: LocalProject }) {
           <p>{finding.claim}</p>
           <p className="rf-meaning"><b>설계에 주는 뜻</b> {finding.meaning}</p>
           <p className="rf-meta"><span className={`pill ${finding.confidence === "high" ? "" : "unknown"}`}>{confidenceLabel(finding.confidence)}</span> <span className="muted">{finding.confidenceNote}</span></p>
-          <p className="rf-source">출처: <a href={safeHref(finding.sourceUrl)} target="_blank" rel="noopener noreferrer nofollow">{finding.sourceTitle || host(finding.sourceUrl)} ↗</a> <span className="muted">{host(finding.sourceUrl)}</span></p>
+          <p className="rf-source">출처: <a href={safeHref(finding.sourceUrl)} target="_blank" rel="noopener noreferrer nofollow">{finding.sourceTitle || host(finding.sourceUrl)}</a> <span className="muted">{host(finding.sourceUrl)}</span></p>
         </li>)}</ul>
         : <p className="muted">확인한 사실이 없어요.</p>}
       {brief.notFound.length > 0 && <div className="research-missing"><h5>확인하지 못한 것</h5><ul>{brief.notFound.map((line, i) => <li key={i}>{line}</li>)}</ul></div>}

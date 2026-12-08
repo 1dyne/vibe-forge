@@ -31,7 +31,7 @@ export function ReferenceView({ project, onProject, connectorOnly = false }: { p
   const t = brief.licenses;
   return <div className="plan-view ref-view">
     <div className="artifact-title"><span className="pill">그대로 만들기</span><h3>원작과 출처</h3></div>
-    <p><a href={brief.url} target="_blank" rel="noopener noreferrer">{brief.title} ↗</a></p>
+    <p><a href={brief.url} target="_blank" rel="noopener noreferrer">{brief.title}</a></p>
     <p className="muted">읽은 버전: {brief.commit ?? NOT_READ} · {brief.readFrom === "read" ? "AI가 링크를 직접 읽었어요" : "붙여 준 글에서 옮겼어요"} · 달그락 서버는 원작을 열거나 내려받지 않아요.</p>
     {brief.summary && <p>{brief.summary}</p>}
     <ul className="ref-marks" aria-label="설계 자리">
@@ -89,7 +89,7 @@ export function ReferenceView({ project, onProject, connectorOnly = false }: { p
       <h5>부품 {brief.parts.length}개</h5>
       {brief.parts.length === 0 ? <p className="muted">{NOT_READ}</p> : <ul className="ref-parts">{brief.parts.map((p) => <li key={p.ref}>
         <b>{p.ref}</b> {p.name} <span className="muted">· {PART_ROLES[p.role]} · {p.qty == null ? `수량 ${NOT_READ}` : `${p.qty}개`}</span> <span className={`pill ${p.card === "대조함" ? "pass" : p.card === "값 미검증" ? "unknown" : ""}`}>{p.card === "대조함" ? "부품 카드와 대조함" : p.card}</span>
-        <br /><small className="muted">읽은 곳: {src(p.source)}{p.buyUrl ? <> · <a href={p.buyUrl} target="_blank" rel="noopener noreferrer">원작의 구매 링크 ↗</a></> : " · 원작에 구매 링크 없음"}</small>
+        <br /><small className="muted">읽은 곳: {src(p.source)}{p.buyUrl ? <> · <a href={p.buyUrl} target="_blank" rel="noopener noreferrer">원작의 구매 링크</a></> : " · 원작에 구매 링크 없음"}</small>
       </li>)}</ul>}
       <h5>배선 {brief.wiring.length}묶음</h5>
       {brief.wiring.length === 0 ? <p className="muted">{NOT_READ}</p> : <ul className="ref-parts">{brief.wiring.map((n) => <li key={n.name}><b>{n.name}</b> <code>{n.pins.join(" - ")}</code><br /><small className="muted">읽은 곳: {src(n.source)}</small></li>)}</ul>}
@@ -97,7 +97,7 @@ export function ReferenceView({ project, onProject, connectorOnly = false }: { p
       {brief.firmware ? <dl className="ref-fw"><dt>방식</dt><dd>{brief.firmware.useOriginal ? "원작 펌웨어를 원작의 방법으로 빌드해 올려요. 달그락은 펌웨어를 새로 만들지 않고, 원작 코드를 가져오거나 보관하지도 않아요." : "원작 펌웨어의 자리만 적어 뒀어요."}</dd><dt>저장소 경로</dt><dd>{src(brief.firmware.repoPath)}</dd><dt>빌드 방법</dt><dd>{src(brief.firmware.buildMethod)}</dd><dt>버전</dt><dd>{src(brief.firmware.version)}</dd>{brief.firmware.settings.length > 0 && <><dt>넣을 값</dt><dd><ul>{brief.firmware.settings.map((s) => <li key={s.name}><code>{s.name}</code> {s.value ?? "직접 정해요"}{s.note ? ` · ${s.note}` : ""}</li>)}</ul></dd></>}<dt>읽은 곳</dt><dd>{src(brief.firmware.source)}</dd></dl> : <p className="muted">{NOT_READ}</p>}
       <h5>외형 파일 {brief.shapeFiles.length}개</h5>
       {brief.shapeFiles.length === 0 ? <p className="muted">{NOT_READ}</p> : <ul className="ref-parts">{brief.shapeFiles.map((f) => <li key={f.id}><b>{f.name}</b> <span className="muted">{f.format.toUpperCase()} · {f.what}</span> <span className={`pill ${f.uploaded.length ? "pass" : "unknown"}`}>{f.uploaded.length ? "올렸어요" : "아직 안 올렸어요"}</span>
-        <br /><small className="muted">권장 출력 조건: {src(f.printNotes)}{f.url ? <> · <a href={f.url} target="_blank" rel="noopener noreferrer">받을 주소 ↗</a></> : ` · 받을 주소는 ${NOT_READ}`}</small></li>)}</ul>}
+        <br /><small className="muted">권장 출력 조건: {src(f.printNotes)}{f.url ? <> · <a href={f.url} target="_blank" rel="noopener noreferrer">받을 주소</a></> : ` · 받을 주소는 ${NOT_READ}`}</small></li>)}</ul>}
       {brief.shapeFiles.length > 0 && <p className="muted">달그락 서버는 원작의 파일을 대신 내려받지 않아요. 받을 주소에서 직접 받아 작업대의 '외형파일'에 올려 주세요.</p>}
       <h5>원작의 조립 순서 (요약)</h5>
       {brief.assembly.length === 0 ? <p className="muted">{NOT_READ}</p> : <ol>{brief.assembly.map((a, i) => <li key={i}>{a.text} <small className="muted">({src(a.source)})</small></li>)}</ol>}
