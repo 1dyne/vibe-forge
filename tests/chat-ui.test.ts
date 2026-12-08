@@ -29,7 +29,11 @@ import { scriptedModel } from "../apps/web/lib/web-ai/model";
 import { mockModelFor } from "../apps/web/lib/web-ai/mock";
 import { rulesText } from "../apps/web/lib/web-ai/prompt";
 import { serverTurnDone, setWebAiModelFactory, turnSteps } from "../apps/web/lib/web-ai/server-turn";
-import AnalysisChatCard from "../apps/web/app/analysis-chat-card";
+import AnalysisGraph from "../apps/web/app/analysis-chat-card";
+import { DesignDocView } from "../apps/web/app/design-doc-view";
+import { DOC_ITEM_ID, chipCarriers, designDoc, latestChanges } from "../apps/web/lib/design-doc";
+import { workbenchItems } from "../apps/web/lib/workbench";
+import { SERVER_INSTRUCTIONS } from "../apps/web/lib/mcp-tools";
 import type { LocalProject } from "../apps/web/lib/project-types";
 import { pressBuildStart, sampleAnalysis, sampleScope } from "./build-gate";
 
@@ -152,7 +156,7 @@ describe("조립 설명서를 권하는 때 (아이디어 정리가 끝난 뒤)"
   });
 });
 
-describe("대화 안의 분석 카드 (저장된 분석으로만 그린다)", () => {
+describe("분석은 설계 정리에 그리고, 대화에는 칩만 둔다 (저장된 분석으로만 그린다)", () => {
   const analysis: IdeaAnalysis = normalizeAnalysis({
     areas: [
       { area: "ee", percent: 20, items: [{ name: "센서 내장 보드", desc: "", flames: 2 }, { name: "배터리와 충전", desc: "", flames: 3 }] },
@@ -183,22 +187,33 @@ describe("대화 안의 분석 카드 (저장된 분석으로만 그린다)", ()
     expect(oneLine("가".repeat(300)).length).toBe(110);
   });
 
-  it("그림: 전체 막대와 영역별 막대, 불꽃(읽는 프로그램에는 '난이도 5 중 n'), 가장 최근 카드만 펼친다", () => {
-    const open = renderToStaticMarkup(createElement(AnalysisChatCard, { analysis, latest: true, canStart: true, onStart: () => {}, onOpen: () => {} }));
-    expect(open).toMatch(/<details class="an-chat" open=""/);
+  it("그림: 전체 막대와 영역별 막대, 불꽃(읽는 프로그램에는 '난이도 5 중 n'). 대화가 아니라 설계 정리의 분석 구역에 그린다", async () => {
+    const open = renderToStaticMarkup(createElement(AnalysisGraph, { card: analysisCard(analysis) }));
     expect(open).toContain('role="img" aria-label="개발 비율: 전자 회로 HW-EE 20%');
     expect(open).toContain("flex-grow:65");
     expect(open).toContain("width:65%");
     expect(open).toContain("<b>전자 회로</b> <small>HW-EE</small>");
     expect(open).toContain('aria-label="난이도 5 중 5"');
-    expect(open).toContain('aria-label="난이도 5 중 4"');
-    expect((open.match(/<svg class="on"/g) ?? []).length).toBe(4 + 3 + 2 + 5 + 4); // 요약 줄 + 전체 + 세 영역
+    expect((open.match(/<svg class="on"/g) ?? []).length).toBe(4 + 3 + 2 + 5); // 전체 + 세 영역
     expect(open).toContain("걸음 순간 찾기 · 잘못된 걸음 판단 · 휴대폰 앱 외 2개");
-    expect(open).toContain(">빌드 시작</button>");
-    const old = renderToStaticMarkup(createElement(AnalysisChatCard, { analysis, latest: false, canStart: true, onStart: () => {} }));
-    expect(old).toMatch(/<details class="an-chat">/);
-    expect(old).toContain("앞서 본 아이디어 분석");
-    expect(old).not.toContain(">빌드 시작</button>");
+    // 문서: 분석 구역에 그래프와 총평, 그리고 사람이 누르는 '빌드 시작'
+    const p = await setup("설계 정리를 보는 사람");
+    await p.call("set_project_scope", { projectId: p.id, scope: sampleScope() });
+    const project = await p.read(p.id);
+    const items = workbenchItems(project);
+    expect(items[0].id).toBe(DOC_ITEM_ID);
+    expect(items[0].label).toBe("설계 정리");
+    const doc = renderToStaticMarkup(createElement(DesignDocView, { project, items, changed: latestChanges(project), focus: null, busy: false, onOpenItem: () => {}, onAction: () => {} }));
+    expect(doc).toContain('data-section="analysis"');
+    expect(doc).toContain("방금 바뀜");
+    expect(doc).toContain('role="img" aria-label="개발 비율:');
+    expect(doc).toContain(">빌드 시작</button>");
+    expect(doc).toContain("항목 전체 보기");
+    // 대화 화면은 분석 카드를 그리지 않고 칩 한 줄만 둔다
+    const source = await readFile(path.join(__dirname, "..", "apps", "web", "app", "project-workspace.tsx"), "utf8");
+    expect(source).not.toContain("AnalysisChatCard");
+    expect(source).toContain("설계 정리가 바뀌었어요");
+    expect(source).toContain("openDoc(c.section)");
   });
 
   it("분석을 저장한 도구가 대장의 말에 분석 사본을 붙인다. 그 말에는 비율을 글로 적지 않는다 (세 경로가 같은 도구를 쓴다)", async () => {
@@ -212,6 +227,18 @@ describe("대화 안의 분석 카드 (저장된 분석으로만 그린다)", ()
     expect(carrier.text).not.toContain("개발 비율");
     expect(carrier.text).not.toMatch(/HW-EE \d+%/);
     expect(carrier.text).toContain("대장이 본 난이도는 5 중 3");
+    // 대화에는 총평 한 줄만: 쉬워지는 길 목록은 설계 정리에 있다
+    expect(carrier.text).not.toContain("이게 채워지면");
+    expect(carrier.text).toContain("'설계 정리'");
+    // 도구 층이 이 말에 바뀐 구역을 붙인다(칩)
+    expect(carrier.changes!.map((c) => c.label)).toEqual(expect.arrayContaining(["개요", "분석", "기능"]));
+    expect(chipCarriers(first.messages, first.scope!.analysis).get(carrier.id)!.some((c) => c.section === "analysis")).toBe(true);
+    // 같은 분석을 그대로 다시 저장하면 바뀐 구역이 없다(칩이 또 생기지 않는다)
+    await p.call("set_project_scope", { projectId: p.id, scope: sampleScope() });
+    const same = await p.read(p.id);
+    expect(same.messages.filter((m) => m.analysis)).toHaveLength(2);
+    expect(same.messages.filter((m) => m.changes?.length)).toHaveLength(1);
+    await p.edit(p.id, (x) => { x.messages = x.messages.filter((m) => m.id === carrier.id || !m.analysis); for (const m of x.messages) m.createdAt = "2026-12-08T00:00:00.000Z"; });
     // 분석을 다시 내면 새 말이 가장 최근 카드가 되고, 앞의 것은 그때의 분석을 그대로 들고 접힌다
     await p.call("set_project_scope", { projectId: p.id, scope: sampleScope({ analysis: sampleAnalysis({ chief: { flames: 4, comment: "다시 보니 조금 더 어려워요.", easierIf: ["예제 코드"] } }) }) });
     const second = await p.read(p.id);
@@ -223,6 +250,9 @@ describe("대화 안의 분석 카드 (저장된 분석으로만 그린다)", ()
     expect(cards.get(ids[0])!.analysis.chief.flames).toBe(3);
     expect(cards.get(ids[1])!.latest).toBe(true);
     expect(cards.get(ids[1])!.analysis.chief.flames).toBe(4);
+    // 고친 분석의 말에는 '분석' 칩만 붙는다(개요·기능은 그대로다)
+    expect(second.messages.find((m) => m.id === ids[1])!.changes).toEqual([{ section: "analysis", label: "분석" }]);
+    expect([...latestChanges(second)]).toEqual(["analysis"]);
   });
 
   it("사본이 없는 예전 기록은 분석을 저장한 시각에 대장이 남긴 말에 지금의 분석을 붙인다. 분석이 없으면 아무 카드도 없다", () => {
@@ -236,11 +266,20 @@ describe("대화 안의 분석 카드 (저장된 분석으로만 그린다)", ()
     expect(analysisCarriers([{ ...messages[0] }], analysis).size).toBe(0);
   });
 
-  it("웹 안의 AI에게: 화면이 그래프를 그리니 비율을 글로 되풀이하지 말라고 한다. 도구 결과도 같은 말을 한다", async () => {
-    expect(rulesText()).toContain("글로 되풀이하지 않는다");
+  it("대장에게: 정리는 화면의 설계 정리가 맡고 대화에서는 이야기만 한다. 세 경로 모두(서버 안내)와 웹 규칙, 도구 결과가 같은 말을 한다", async () => {
+    expect(SERVER_INSTRUCTIONS).toContain("'설계 정리'가 맡는다");
+    expect(SERVER_INSTRUCTIONS).toContain("설계 전체, 부품 목록, 분석을 대화에 다시 적지 않는다");
+    expect(SERVER_INSTRUCTIONS).toContain("전체 정리는 사용자가 해 달라고 할 때만");
+    // 겹치던 문장은 걷어 냈다(지침은 호출마다 값을 낸다)
+    expect(rulesText()).not.toContain("개발 비율: HW-EE");
+    expect(rulesText()).not.toContain("이미 한 말을 되풀이하지 않는다");
+    expect(rulesText()).toContain("그 물음에만 짧게 답한다");
+    // 사람만 하는 일은 그대로다
+    expect(rulesText()).toContain("회로 승인, 3D 목업 승인, 대장간 입장, 완성, 다음 버전 시작은 사람만");
+    expect(SERVER_INSTRUCTIONS).toContain("회로 승인, 3D 목업 승인, 대장간 입장은 사람만");
     const p = await setup("도구 결과를 읽는 AI");
     const result = await p.call("set_project_scope", { projectId: p.id, scope: sampleScope() });
-    expect(result.content[0].text).toContain("비율과 불꽃 수를 글로 되풀이하지 말고");
+    expect(result.content[0].text).toContain("비율·항목을 다시 적지 말고");
   });
 });
 
@@ -331,6 +370,10 @@ describe("답을 기다리는 동안의 진행 목록 (실제로 온 사건으�
     expect(after.scope?.analysis).toBeTruthy();
     expect(after.messages.some((m) => m.analysis)).toBe(true);
     expect(gateState(after)).toBe("need_person");
+    // 설계 정리가 생기고, 이 턴의 말에 바뀐 구역이 붙어 있다
+    expect(designDoc(after).some((x) => x.key === "analysis")).toBe(true);
+    expect(latestChanges(after).has("analysis")).toBe(true);
+    expect(after.docPending).toBeUndefined();
   });
 });
 

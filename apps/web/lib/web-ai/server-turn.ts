@@ -22,6 +22,7 @@ import { systemBlocks, toolList, type Room, type TurnMode, type TurnSituation } 
 import { mockResearchModel, researchCaps, researchEffort, researchModelId, researchReserveUsd, researchWanted, type ResearchSetup } from "./research";
 import { SpendDenied, recordAlert, reserve, settle } from "./spend-guard";
 import { NO_WEB, clipKeepingSources, sourcesText, webReserveUsd, webToolsFor, webToolsWanted, type WebTools } from "./web-tools";
+import { takeDocChanges } from "../design-doc";
 
 // 연결 앱 대신 서버가 답하는 한 턴. 화면은 연결 앱 경로와 똑같이 /api/helper/jobs/<id>로 답을 흘려 받는다.
 // 1. 턴을 시작하기 전에: 모델·값표가 있는지, 잔액이 있는지, 운영자 전체 상한과 계정당 속도를 넘지 않는지 본다.
@@ -239,7 +240,7 @@ export async function startServerTurn(input: {
       await mutateProject(job.projectId, (p) => {
         if (p.ownerId !== input.user.id) return;
         const agent: AgentId = input.channel === "main" || input.channel === "chief" ? "chief" : input.channel as AgentId;
-        p.messages.push({ id: randomUUID(), role: "assistant", agent, channel: input.channel as ChatChannel, text, createdAt: new Date().toISOString(), ...(steps.length ? { steps } : {}) });
+        p.messages.push({ id: randomUUID(), role: "assistant", agent, channel: input.channel as ChatChannel, text, createdAt: new Date().toISOString(), ...(steps.length ? { steps } : {}), ...takeDocChanges(p) });
       }).catch((error) => console.error("web ai reply not saved", error instanceof Error ? error.message : "unknown"));
     }
     // 조립 설명서: 무엇이 찼고 무엇이 막혔는지를 진행 표시로 남긴다(모델이 빠뜨려도 서버가 계산한다)

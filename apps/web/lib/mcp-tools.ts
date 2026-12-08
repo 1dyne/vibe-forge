@@ -60,6 +60,7 @@ import { researchSummary } from "./research";
 import { tools as unitTools, GUIDE_SECTION as UNIT_GUIDE } from "./tools/unit-tools";
 import { contractFor, contractLinkNote, EXTERNAL, hasUnits, linkJsonSchema, linksOf, partnerName, putContract, unitJsonSchema, unitOrderProblems, unitsBrief, unitsOf } from "./units";
 import { tools as deviceTools, GUIDE_SECTION as DEVICE_GUIDE } from "./tools/device-tools";
+import { noteDocChanges, sectionPrints } from "./design-doc";
 import { BUILD_GATED_TOOLS, analysisLine, gateMessage, gateNext, gateOpen, gateState } from "./analysis";
 import { tools as housingTools, GUIDE_SECTION as HOUSING_FLOW_GUIDE } from "./tools/housing-tools";
 import { tools as referenceTools, GUIDE_SECTION as REFERENCE_GUIDE, referenceNext, referenceHousingStatus } from "./tools/reference-tools";
@@ -120,7 +121,8 @@ export const SERVER_INSTRUCTIONS = [
   "회로 승인, 3D 목업 승인, 대장간 입장은 사람만 대시보드에서 한다. 너는 승인했다고 말하거나 승인된 것처럼 진행하지 않는다.",
   "확인·측정·실행하지 않은 것은 unknown으로 둔다. 웹 검색을 쓸 수 있으면 부품·데이터시트·가격·메이커스페이스를 찾아도 되지만, 출처 링크와 확인 날짜를 record_part_source로 남기고 가격·재고는 '검색 시점 기준, 구매 전 확인'으로 안내한다. 찾지 못한 값은 꾸며내지 않는다.",
   "만든 기기가 달그락의 알림을 받거나 측정값·필기 획을 달그락으로 보내는 설계라면 device_api_guide를 먼저 읽는다. 기기 등록과 열쇠 보기는 사람만 화면에서 한다. 너는 기기 열쇠를 묻지도, 받아 적지도, 코드에 넣지도 않는다.",
-  "달그락 화면에 남는 글은 사람이 눈으로 훑는다. 한 덩어리로 길게 쓰지 말고, 생각이 바뀔 때마다 빈 줄을 넣어 문단을 나눈다. 나열할 것은 '- '로 줄을 바꿔 적고 순서가 있으면 '1. '을 쓴다. 한 문단은 세 문장을 넘기지 않는다. 줄글로 길게 쓰면 화면에서 읽히지 않는다."
+  "달그락 화면에 남는 글은 사람이 눈으로 훑는다. 한 덩어리로 길게 쓰지 말고, 생각이 바뀔 때마다 빈 줄을 넣어 문단을 나눈다. 나열할 것은 '- '로 줄을 바꿔 적고 순서가 있으면 '1. '을 쓴다. 한 문단은 세 문장을 넘기지 않는다. 줄글로 길게 쓰면 화면에서 읽히지 않는다.",
+  "설계의 정리는 달그락 화면의 '설계 정리'가 맡는다. 네가 도구로 기록한 것으로 화면이 알아서 고쳐 보여 준다. 대화에서는 이야기만 한다: 사용자의 말에 답하고, 바뀐 것만 한두 줄로 말한다. 설계 전체, 부품 목록, 분석을 대화에 다시 적지 않는다. 전체 정리는 사용자가 해 달라고 할 때만 한다."
 ].join("\n");
 
 const GUIDE = `# 달그락 대장간 사용 규칙 (Claude용)
@@ -1958,10 +1960,13 @@ export async function callTool(name: string, input: unknown, context: ToolContex
     if (RELEASE_LOCKED_TOOLS.has(name)) { const ref = (input as { projectId?: unknown } | null)?.projectId; const locked = typeof ref === "string" && /^[0-9a-f-]{36}$/i.test(ref) ? await getProject(ref).catch(() => null) : null; if (locked && locked.ownerId === context.user.id && isComplete(locked)) return { content: [{ type: "text", text: releaseLockMessage(releaseOf(locked).current) }], isError: true }; }
     // 빌드 시작 문: 사람이 아이디어 정리를 보고 '빌드 시작'을 누르기 전에는 영역별 설계 도구를 받지 않는다 (lib/analysis.ts)
     if (BUILD_GATED_TOOLS.has(name)) { const ref = (input as { projectId?: unknown } | null)?.projectId; const held = typeof ref === "string" && /^[0-9a-f-]{36}$/i.test(ref) ? await getProject(ref).catch(() => null) : null; if (held && held.ownerId === context.user.id && !gateOpen(held)) return { content: [{ type: "text", text: gateMessage(gateState(held)) }], isError: true }; }
-    const result = await tool.run(input ?? {}, context);
     const projectRef = (input as { projectId?: unknown } | null)?.projectId;
-    if (typeof projectRef === "string" && !tool.annotations?.readOnlyHint && tool.name !== "report_progress") {
-      await annotateProject(projectRef, (p) => { if (p.ownerId === context.user.id) pushActivity(p, { source: "tool", title: tool.title, detail: result.text.split("\n")[0].slice(0, 160) }); }).catch(() => {});
+    const writes = typeof projectRef === "string" && !tool.annotations?.readOnlyHint && tool.name !== "report_progress";
+    // 설계 정리의 바뀐 구역: 호출 앞의 구역 지문을 적어 두었다가 뒤의 것과 견준다. 세 경로가 모두 이 함수를 지나므로 여기서 한다 (lib/design-doc.ts)
+    const docBefore = writes && /^[0-9a-f-]{36}$/i.test(projectRef as string) ? await getProject(projectRef as string).then((p) => p && p.ownerId === context.user.id ? { prints: sectionPrints(p), ids: new Set(p.messages.map((m) => m.id)) } : null).catch(() => null) : null;
+    const result = await tool.run(input ?? {}, context);
+    if (writes) {
+      await annotateProject(projectRef as string, (p) => { if (p.ownerId !== context.user.id) return; pushActivity(p, { source: "tool", title: tool.title, detail: result.text.split("\n")[0].slice(0, 160) }); if (docBefore) noteDocChanges(p, docBefore.prints, docBefore.ids); }).catch(() => {});
     }
     const data = result.data && typeof result.data === "object" && STORED.has(result.data) ? compactSummary(result.data as Summary, name) : result.data;
     const text = data === undefined ? result.text : `${result.text}\n\n${JSON.stringify(data, null, 2)}`;

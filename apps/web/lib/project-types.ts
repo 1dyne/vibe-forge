@@ -47,6 +47,8 @@ export type ChatMessage = {
   steps?: import("./turn-progress").TurnStep[];
   /** 이 말이 저장한 아이디어 분석의 사본. 대화 안에 그래프 카드로 그린다. lib/analysis-card.ts */
   analysis?: import("./analysis").IdeaAnalysis;
+  /** 이 말(턴)이 바꾼 '설계 정리'의 구역. 대화에는 칩 한 줄로, 문서에는 '방금 바뀜'으로 보인다. 도구 층이 붙인다. lib/design-doc.ts */
+  changes?: Array<{ section: string; label: string }>;
 };
 
 export type ConnectionKind = "builtin" | "socket" | "qwiic" | "grove" | "breadboard" | "solder";
@@ -178,6 +180,8 @@ export type LocalProject = {
   liveStatus?: LiveStatus;
   activity?: ActivityEntry[];
   workspaceFiles?: Array<{ id: string; agent: AgentId; filename: string; content: string; createdAt: string }>;
+  /** 도구가 설계를 바꿨지만 아직 어느 말에도 붙지 않은 '설계 정리'의 바뀐 구역. 다음 달그락의 말에 붙으며 비워진다. lib/design-doc.ts */
+  docPending?: Array<{ section: string; label: string }>;
   designRevision: number;
   slots: DesignSlot[];
   tasks: ProjectTask[];

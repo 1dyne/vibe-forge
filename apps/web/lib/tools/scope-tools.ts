@@ -5,6 +5,7 @@ import type { LocalProject } from "../project-types";
 import { kit, projectIdSchema, ToolError, type ToolDefinition } from "../tool-kit";
 import { AREAS, AREA_ORDER, ITEM_KINDS, analysisLine, checkAnalysis, gateState, normalizeAnalysis, seedAnalysisCards, type AnalysisInput } from "../analysis";
 import { snapshot } from "../history";
+import { oneLine } from "../analysis-card";
 import { BLOCK_KEYS, BRAIN, MOTION, RECEIPT_KINDS, RISK_DOMAINS, TIER_NAME, VERIFIED_BUILDS, checkAtFor, checkScope, nextTierName, normalizeUrl, referenceFindings, territoryOf, type ProjectReference, type ProjectScope } from "../scope";
 
 // 첫 대화 구간의 도구: 급 안내 + 기능 블록(set_project_scope), 참고 링크(record_reference).
@@ -176,15 +177,15 @@ export const tools: ToolDefinition[] = [
         p.scope = saved;
         // 사람이 이미 빌드를 시작했으면(조립 설명서 단추 포함) 새 항목을 바로 영역별 방에 나눈다
         if (p.buildStart?.startedAt) seeded = seedAnalysisCards(p, saved.updatedAt);
-        // 이 말에 분석의 사본을 붙인다. 화면이 이 말 아래에 비율 그래프와 불꽃을 그린다(lib/analysis-card.ts). 그래서 비율을 글로 되풀이하지 않는다.
-        p.messages.push({ id: randomUUID(), role: "assistant", agent: "chief", channel: "main", shared: true, createdAt: saved.updatedAt, analysis, text: `이건 '${saved.label}' 급의 물건이에요.\n${saved.why}\n\n- ${MOTION[saved.motion]}\n- ${BRAIN[saved.brain]}\n- ${territory.verified ? "달그락이 실물로 확인한 영역이에요." : "아직 달그락에서 실물로 확인되지 않은 영역이에요."}\n\n${chiefText(analysis)}\n\n${gateState(p) === "need_person" ? "아래 그림으로 영역별 비율과 난이도를 보고, 괜찮으면 '빌드 시작'을 눌러 주세요. 그때부터 영역별로 나눠 작업해요. 항목 전체는 작업대의 '첫 대화'에 있어요." : "영역별 비율과 난이도는 아래 그림에, 항목 전체는 작업대의 '첫 대화'에 있어요."}` });
+        // 이 말에 분석의 사본을 붙인다. 화면은 이 말 아래에 '설계 정리가 바뀌었어요' 칩을 두고, 비율 그래프와 불꽃은 '설계 정리' 문서에 그린다(lib/design-doc.ts). 그래서 비율과 항목을 글로 적지 않는다.
+        p.messages.push({ id: randomUUID(), role: "assistant", agent: "chief", channel: "main", shared: true, createdAt: saved.updatedAt, analysis, text: `이건 '${saved.label}' 급의 물건이에요.\n${saved.why}\n\n- ${MOTION[saved.motion]}\n- ${BRAIN[saved.brain]}\n- ${territory.verified ? "달그락이 실물로 확인한 영역이에요." : "아직 달그락에서 실물로 확인되지 않은 영역이에요."}\n\n${chiefText(analysis)}\n\n${gateState(p) === "need_person" ? "영역별 비율과 난이도는 '설계 정리'에 있어요. 보고 괜찮으면 '빌드 시작'을 눌러 주세요." : "영역별 비율과 난이도는 '설계 정리'에 있어요."}` });
       });
       const gate = gateState(updated);
       const unchosen = saved.blocks.filter((b) => b.chosen == null).length;
       const lines = [
         `아이디어 분석을 저장했어요: ${analysisLine(analysis)} · 전체 난이도 5 중 ${analysis.chief.flames}.`,
-        "달그락 화면은 방금 저장한 분석을 대화 안에 그래프(영역별 비율 막대와 난이도 불꽃)로 그려요. 달그락 화면 안에서 답하는 중이면(웹 안의 AI·연결 앱) 비율과 불꽃 수를 글로 되풀이하지 말고 총평만 두세 줄로 말해요.",
-        gate === "need_person" ? "이제 사용자에게 분석을 짧게 보여 주고, 작업대의 '첫 대화'에서 아이디어 정리를 보고 '빌드 시작'을 눌러 달라고 안내하세요. 사람만 누를 수 있어요. 누르기 전에는 영역별 설계 도구가 거절돼요." : seeded ? `빌드가 시작된 프로젝트라 새 항목 ${seeded}개를 영역별 방의 작업 카드로 나눠 넣었어요.` : "",
+        "달그락 화면의 '설계 정리'가 방금 저장한 분석(비율 그래프·불꽃·항목)을 보여 줘요. 대화에는 비율·항목을 다시 적지 말고 총평만 한두 줄로 말해요.",
+        gate === "need_person" ? "이제 사용자에게 '설계 정리'를 보고 괜찮으면 '빌드 시작'을 눌러 달라고 안내하세요. 사람만 누를 수 있어요. 누르기 전에는 영역별 설계 도구가 거절돼요." : seeded ? `빌드가 시작된 프로젝트라 새 항목 ${seeded}개를 영역별 방의 작업 카드로 나눠 넣었어요.` : "",
         `급 안내를 저장했어요: ${saved.label} (${MOTION[saved.motion]} · ${BRAIN[saved.brain]}).`,
         territory.verified ? territory.note : "서버 판정: 아직 달그락에서 실물로 확인되지 않은 영역이에요. 사용자에게 그대로 알리되 길을 막지는 마세요.",
         saved.checkAt.length ? `위험·법규 영역: ${saved.checkAt.map((c) => c.label).join(", ")} — 안전 검토에 필수 항목이 붙었어요. 법규는 단정하지 말고 확인할 곳을 안내하세요: ${saved.checkAt.flatMap((c) => c.where).slice(0, 4).join(" / ")}` : "",
@@ -238,7 +239,8 @@ export const tools: ToolDefinition[] = [
   }
 ];
 
-const chiefText = (a: ReturnType<typeof normalizeAnalysis>) => `대장이 본 난이도는 5 중 ${a.chief.flames}이에요. ${a.chief.comment}\n\n이게 채워지면 더 쉬워져요:\n${a.chief.easierIf.map((x) => `- ${x}`).join("\n")}`;
+// 대화에는 총평 한 줄만 남긴다. 쉬워지는 길과 항목은 '설계 정리'에 있다(대화에 같은 목록이 되풀이되지 않게)
+const chiefText = (a: ReturnType<typeof normalizeAnalysis>) => `대장이 본 난이도는 5 중 ${a.chief.flames}이에요. ${oneLine(a.chief.comment)}`;
 
 /** 사람이 화면에서 기능 블록의 선택지를 고른다 (workflow 경로가 부른다) */
 export function chooseBlock(p: LocalProject, key: string, option: number | null) {
