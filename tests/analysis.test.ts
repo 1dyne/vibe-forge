@@ -115,7 +115,10 @@ describe("분석 저장 (set_project_scope의 analysis)", () => {
     const said = p.messages.at(-1)!;
     expect(said.agent).toBe("chief");
     expect(said.text).toContain("대장이 본 난이도는 5 중 3이에요");
-    expect(said.text).toContain("이게 채워지면 더 쉬워져요");
+    // 쉬워지는 길 목록은 대화에 적지 않는다. 화면의 '설계 정리'가 보여 준다(이 말에는 바뀐 구역 칩이 붙는다)
+    expect(said.text).not.toContain("이게 채워지면 더 쉬워져요");
+    expect(said.text).toContain("'설계 정리'");
+    expect(said.changes?.some((c) => c.section === "analysis")).toBe(true);
     expect(said.text).toContain("'빌드 시작'을 눌러 주세요");
     expect(said.text).not.toMatch(/추정/);
     expect(projectProgress(p).current?.key).toBe("build_start");

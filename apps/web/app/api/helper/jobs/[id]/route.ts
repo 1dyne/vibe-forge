@@ -11,6 +11,7 @@ import { getViewer, unauthorized } from "../../../../../lib/viewer";
 import { Shape3dEventSchema } from "../../../../../lib/shape3d-schema";
 import { dispatchForUser } from "../../../../../lib/dispatcher";
 import { withVault } from "../../../../../lib/vault";
+import { takeDocChanges } from "../../../../../lib/design-doc";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -52,7 +53,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
           const project = await getProject(job.projectId!);
           if (!project || project.ownerId !== session.user.id) return;
           const agent: AgentId = job.channel === "main" || job.channel === "chief" ? "chief" : job.channel as AgentId;
-          await mutateProject(project.id, (p) => { p.messages.push({ id: randomUUID(), role: "assistant", agent, channel: job.channel as ChatChannel, text: event.text.trim(), createdAt: new Date().toISOString(), ...(work ? { work: workSummary(work, job.id) } : {}) }); });
+          await mutateProject(project.id, (p) => { p.messages.push({ id: randomUUID(), role: "assistant", agent, channel: job.channel as ChatChannel, text: event.text.trim(), createdAt: new Date().toISOString(), ...(work ? { work: workSummary(work, job.id) } : {}), ...takeDocChanges(p) }); });
         });
       }
     }

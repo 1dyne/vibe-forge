@@ -88,3 +88,59 @@
 
 /* 첫 화면의 한 줄 알림(전체에서 이 한 곳에만 둔다) */
 .composer-footnote.quiet-notice{color:#a1a59e}
+
+/* ── 설계 정리: 대화 옆의 문서 한 장 (app/design-doc-view.tsx) ─────────── */
+.design-doc{max-width:680px;min-width:0;font-size:13.5px;line-height:1.65;color:#232323}
+.dd-top h3{font-size:20px;margin:0 0 8px;overflow-wrap:anywhere}
+.dd-nav{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 6px}
+.dd-nav button{border:1px solid #d9ddd3;background:#fff;border-radius:999px;padding:4px 11px;font-size:12px;color:#4d5a53;cursor:pointer;min-height:30px}
+.dd-nav button.changed{border-color:#e2a27f;background:#fdf1e8;color:#8a4a22}
+.dd-section{padding:16px 0 14px;border-top:1px solid #e4e0d4;scroll-margin-top:8px;min-width:0}
+.dd-section:first-of-type{border-top:0}
+.dd-section h4{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:16px;margin:0 0 8px}
+.dd-new{font-style:normal;font-family:var(--font-sans),sans-serif;font-size:11px;font-weight:600;letter-spacing:0;color:#8a4a22;background:#fdf1e8;border:1px solid #efc4a8;border-radius:999px;padding:1px 8px}
+.dd-section.changed{box-shadow:-3px 0 0 #edb69a;padding-left:12px;margin-left:-15px;padding-left:15px}
+.dd-flash{animation:dd-flash 1.4s ease-out 1}
+@keyframes dd-flash{0%{background:#fdf1e8}100%{background:transparent}}
+@media(prefers-reduced-motion:reduce){.dd-flash{animation:none}}
+.dd-lead{margin:0 0 10px;overflow-wrap:anywhere}
+.dd-sub{margin:12px 0 4px;font-size:12px;font-weight:600;color:#5d6b64}
+.dd-facts{margin:0 0 10px;display:grid;grid-template-columns:1fr;gap:0}
+.dd-facts>div{display:grid;grid-template-columns:minmax(84px,30%) 1fr;gap:10px;padding:5px 0;border-bottom:1px dashed #e7e3d8;min-width:0}
+.dd-facts>div:last-child{border-bottom:0}
+.dd-facts dt{color:#6f6a61;font-size:12.5px}
+.dd-facts dd{margin:0;overflow-wrap:anywhere;min-width:0}
+.dd-facts .warn dd{color:#a3443c;font-weight:600}
+.dd-facts .unknown dd{color:#7a6a3a}
+.dd-lines{list-style:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:8px}
+.dd-lines li{min-width:0}
+.dd-line-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;min-width:0}
+.dd-line-head b{font-weight:600;overflow-wrap:anywhere;min-width:0}
+.dd-line-head span{flex:none;max-width:55%;text-align:right;font-size:12px;color:#6f6a61;overflow-wrap:anywhere}
+.dd-lines p{margin:1px 0 0;font-size:12.5px;color:#5d6b64;overflow-wrap:anywhere}
+.dd-lines a{font-size:12px;color:#2f6f5e;overflow-wrap:anywhere}
+.dd-note{margin:6px 0 0;font-size:12px;color:#6f6a61;overflow-wrap:anywhere}
+.dd-links{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
+.dd-links button{border:1px solid #cfd8d1;background:#fff;border-radius:10px;padding:6px 12px;font-size:12.5px;color:#2f6f5e;cursor:pointer;min-height:34px}
+.dd-start{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:12px 0 0}
+.dd-start span{font-size:12px;color:#6f6a61}
+.design-doc .an-doc{border:0;background:none;margin:0 0 4px;max-width:none}
+.design-doc .an-doc .anc-body{padding:0}
+/* 대화의 칩 한 줄: 설계를 바꾼 말 아래 */
+.doc-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 0;font-size:12px;color:#6f6a61;min-width:0}
+.doc-chips button{border:1px solid #cfd8d1;background:#fff;border-radius:999px;padding:3px 11px;font-size:12px;color:#2f6f5e;cursor:pointer;min-height:28px}
+.doc-chips button:hover,.dd-links button:hover,.dd-nav button:hover{background:#eef5f1}
+.workbench-toggle.doc-toggle{position:relative}
+@media(max-width:600px){
+  .doc-chips button,.dd-links button,.dd-nav button{min-height:44px;padding-left:14px;padding-right:14px}
+  .dd-start .primary{min-height:44px}
+  .to-chat{min-height:44px;padding:6px 16px;font-size:13px}
+  .chat-header .header-actions{gap:5px}
+  .chat-header .workbench-toggle{min-height:44px;padding:8px 9px}
+  .design-doc{font-size:14px}
+  .dd-section.changed{margin-left:-10px;padding-left:10px}
+}
+.dd-section[data-section="analysis"] .dd-line-head b{font-weight:400}
+.dd-section[data-section="analysis"] .dd-lines{gap:4px;list-style:disc;padding-left:18px}
+/* 휴대폰: 설계 정리 단추가 있으면 파일 단추는 접는다(파일 목록은 작업대 안에 있다). 제목이 잘리지 않게 */
+@media(max-width:600px){.chat-header .files-toggle.beside-doc{display:none}}

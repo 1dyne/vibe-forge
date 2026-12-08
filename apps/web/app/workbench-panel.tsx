@@ -27,8 +27,10 @@ import { OriginPill, ReferenceView } from "./reference-view";
 import { UploadsView } from "./uploads-view";
 import { originMarks } from "../lib/reference-build/core";
 import DeviceView from "./device-view";
+import { DesignDocView, type DocFocus } from "./design-doc-view";
 
-export default function WorkbenchPanel({ project, items, selected, busy, onSelect, onClose, onAction, ownerName, newMarks = [], shortNames = false, connectorOnly = false, onProject, onHide }: {
+export default function WorkbenchPanel({ project, items, selected, busy, onSelect, onClose, onAction, ownerName, newMarks = [], shortNames = false, connectorOnly = false, onProject, onHide, docChanged, docFocus = null }: {
+  /** 설계 정리: 가장 최근 턴에 바뀐 구역과, 대화의 칩이 가리킨 구역 */ docChanged?: Set<string>; docFocus?: DocFocus;
   /** 휴대폰: 파일을 보다가 바로 대화(승인 단추가 있는 곳)로 돌아간다 */ onHide?: () => void;
   project: LocalProject; items: WorkbenchItem[]; selected: string; busy: boolean; connectorOnly?: boolean; ownerName: string; newMarks?: string[]; shortNames?: boolean;
   /** 사람이 직접 한 일(QA·문제·완성)로 바뀐 프로젝트를 화면에 반영한다 */ onProject?: (project: LocalProject) => void;
@@ -41,7 +43,7 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
   if (!item) return null;
   const source = sourceItem === item.id;
   const workflow = workflowFor(project);
-  const hasPreview = ["scope", "reference", "uploads", "mockup", "finish", "product", "assembly", "housing", "power", "tests", "qa", "safety", "contract", "device", "circuit", "cad", "bom", "tasks", "record", "code"].includes(item.kind) || item.mimeType.startsWith("text/html");
+  const hasPreview = ["design", "scope", "reference", "uploads", "mockup", "finish", "product", "assembly", "housing", "power", "tests", "qa", "safety", "contract", "device", "circuit", "cad", "bom", "tasks", "record", "code"].includes(item.kind) || item.mimeType.startsWith("text/html");
   const downloadUrl = workbenchDownloadUrl(project.id, item.id);
   function select(id: string) { setSourceItem(null); onSelect(id); }
   return <aside className="artifact-panel" id="workbench-panel" data-tour="workbench" aria-label="작업대">
@@ -72,6 +74,7 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
         {item.kind === "reference" && <ReferenceView project={project} onProject={onProject} connectorOnly={connectorOnly} />}
         {item.kind === "uploads" && <UploadsView project={project} onProject={onProject} connectorOnly={connectorOnly} />}
         {(item.kind === "circuit" || item.kind === "plan" || item.kind === "product") && project.referenceBuild?.applied && <p className="origin-line"><OriginPill on={originMarks(project)[item.kind === "circuit" ? "circuit" : item.kind === "plan" ? "buildPlan" : "productForm"]} />{originMarks(project)[item.kind === "circuit" ? "circuit" : item.kind === "plan" ? "buildPlan" : "productForm"] ? " 공개된 원작에서 들여온 그대로예요. 달그락이 새로 설계하지 않았어요. 자세한 것은 '원작과출처'에 있어요." : " 원작에서 들여온 뒤 바뀌었어요. 달라진 곳은 '원작과출처'에 있어요."}</p>}
+        {item.kind === "design" && <DesignDocView project={project} items={items} changed={docChanged ?? new Set()} focus={docFocus} busy={busy} onOpenItem={select} onAction={onAction} />}
         {item.kind === "scope" && <ScopeView project={project} onAction={onAction} busy={busy} connectorOnly={connectorOnly} />}
         {item.kind === "code" && <CodeView project={project} onProject={onProject} connectorOnly={connectorOnly} />}
         {item.kind === "contract" && project.dataContract && <ContractView project={project} onAction={onAction} busy={busy} />}
