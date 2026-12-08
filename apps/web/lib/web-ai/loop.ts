@@ -3,6 +3,7 @@ import { callTool } from "../mcp-tools";
 import type { ToolContext } from "../tool-kit";
 import type { Effort, ModelRequest, WebAiModel } from "./model";
 import { addUse, costUsd, noUse, type CostPrice, type TokenUse } from "./pricing";
+import { RESEARCH_MESSAGES, runResearch, type ResearchAsk, type ResearchOutcome, type ResearchSetup } from "./research";
 import { NO_WEB, mergeSources, sourcesOf, webReserveUsd, webStatus, type Source, type WebTools } from "./web-tools";
 
 // 서버에서 도는 도구 사용 고리. 모델이 도구를 부르면 커넥터와 똑같이 callTool로 실행하고,
@@ -17,8 +18,11 @@ import { NO_WEB, mergeSources, sourcesOf, webReserveUsd, webStatus, type Source,
 // - stop_reason이 pause_turn이면(서버 쪽 고리가 중간에 쉼) 응답을 assistant로 붙이고 사용자 말 없이 다시 부른다.
 // - 달그락 도구 호출과 섞여 오면 달그락 도구의 결과만 돌려준다(서버 도구의 결과는 이미 응답 안에 있다).
 // - 한 턴에 쓸 수 있는 검색·읽기 횟수가 있고, 그 몫이 낼 수 있는 값은 모델을 부르기 전 어림에 넣는다.
+//
+// 조수의 사전 조사(research_brief 도구)는 이 고리가 모델을 따로 불러 돌린다(research.ts). 조수가 쓴 실제 사용량과 비용은
+// 이 턴의 use·usd에 더해지고 턴의 전체 상한(maxTotalUsd)에 들어간다. 조수가 쓴 시간은 대장의 시간 상한에서 뺀다(조수는 자기 시간 상한이 따로 있다).
 
-export type TurnLimits = { maxToolCalls: number; maxUsd: number; maxMs: number; maxTokensPerCall: number; /** 서버 도구가 쉬었다 이어 가는(pause_turn) 횟수의 상한. 기본 5 */ maxPauses?: number };
+export type TurnLimits = { maxToolCalls: number; maxUsd: number; maxMs: number; maxTokensPerCall: number; /** 서버 도구가 쉬었다 이어 가는(pause_turn) 횟수의 상한. 기본 5 */ maxPauses?: number; /** 조수의 조사까지 합친 턴 전체의 비용 상한. 없으면 maxUsd와 같다(조수는 대장의 남은 몫 안에서만 쓴다) */ maxTotalUsd?: number };
 export type StopReason = "tools" | "budget" | "time" | "refusal" | "max_tokens" | "web";
 export type TurnResult = {
   text: string; stopped: StopReason | null; toolCalls: Array<{ name: string; ok: boolean; error?: string }>; use: TokenUse; usd: number; rounds: number;
@@ -26,6 +30,8 @@ export type TurnResult = {
   web: { searches: number; fetches: number };
   /** 답이 인용했거나 직접 읽은 주소 */
   sources: Source[];
+  /** 이 턴에 조수가 한 사전 조사: 보낸 횟수와 그 비용(usd·use에 이미 들어 있다), 조수가 한 검색·읽기 */
+  research?: { briefs: number; usd: number; searches: number; fetches: number };
   /** 모델 호출이 실패했으면 그 오류. 그 전까지 쓴 비용은 use·usd에 남는다 */
   error?: unknown;
 };
@@ -82,6 +88,8 @@ export async function runToolLoop(input: {
   web?: WebTools;
   /** 이 턴의 깊이(없으면 모델 기본 설정) */
   effort?: Effort;
+  /** 조수(사전 조사)의 모델·값표·상한. 없으면 이 턴에서는 조수를 보내지 못한다 */
+  research?: ResearchSetup;
   onDelta: (text: string) => void;
   onStatus: (text: string) => void;
   signal?: AbortSignal;
@@ -107,22 +115,52 @@ export async function runToolLoop(input: {
   let limitNoted = false;
   const webUsed = () => ({ searches: use.webSearches ?? 0, fetches: use.webFetches ?? 0 });
 
+  // 조수가 쓴 것은 따로 센다: 값표가 대장과 다를 수 있고, 대장의 웹 횟수 상한과 섞이면 안 된다.
+  let researchUse = noUse();
+  let researchUsd = 0;
+  let researchMs = 0;
+  let briefs = 0;
+  const maxTotalUsd = input.limits.maxTotalUsd ?? input.limits.maxUsd;
+  const round6 = (value: number) => Math.round(value * 1_000_000) / 1_000_000;
+  const expectedOutput = Math.ceil(input.limits.maxTokensPerCall / 2);
+  const research = async (ask: ResearchAsk): Promise<ResearchOutcome> => {
+    const setup = input.research;
+    const none = { usd: 0, searches: 0, fetches: 0, model: setup?.model.id ?? "" };
+    const refuse = (code: "off" | "limit" | "budget", message: string): ResearchOutcome => ({ ok: false, code, message, cost: none, use: noUse() });
+    if (!setup) return refuse("off", RESEARCH_MESSAGES.off);
+    if (briefs >= setup.caps.maxPerTurn) return refuse("limit", RESEARCH_MESSAGES.limit);
+    // 조사 결과를 읽고 답할 대장의 다음 호출 몫은 남겨 둔다.
+    const next = costUsd(input.price, { input: 0, output: expectedOutput, cacheRead: lastInput, cacheWrite: pending + 2000 });
+    const cap = Math.min(setup.caps.maxUsd, round6(maxTotalUsd - usd - researchUsd - next));
+    if (cap < setup.caps.minUsd) return refuse("budget", RESEARCH_MESSAGES.budget);
+    briefs += 1;
+    const at = now();
+    const outcome = await runResearch({ setup, ask, capUsd: cap, onStatus: input.onStatus, signal: input.signal, now });
+    researchMs += now() - at;
+    researchUse = addUse(researchUse, outcome.use);
+    researchUsd = round6(researchUsd + outcome.cost.usd);
+    return outcome;
+  };
+  const context: ToolContext = { ...input.context, path: "web", research };
+
   const finish = (reason: StopReason | null): TurnResult => {
     stopped = reason;
-    return { text: full, stopped, toolCalls, use, usd, rounds, web: webUsed(), sources };
+    return {
+      text: full, stopped, toolCalls, use: briefs ? addUse(use, researchUse) : use, usd: round6(usd + researchUsd), rounds, web: webUsed(), sources,
+      ...(briefs ? { research: { briefs, usd: researchUsd, searches: researchUse.webSearches ?? 0, fetches: researchUse.webFetches ?? 0 } } : {})
+    };
   };
 
   for (;;) {
-    if (now() - started > input.limits.maxMs) return finish("time");
+    if (now() - started - researchMs > input.limits.maxMs) return finish("time");
     // 다음 호출의 어림: 앞서 읽은 것은 캐시로, 새로 붙은 것은 캐시 쓰기로, 출력은 상한의 절반을 쓴다고 본다.
     // 첫 호출은 캐시가 비어 있다고 보고 전부 캐시 쓰기로 센다. 어림이 남은 몫을 넘으면 부르지 않는다.
-    const expectedOutput = Math.ceil(input.limits.maxTokensPerCall / 2);
     const projected = rounds === 0
       ? costUsd(input.price, { input: 0, output: expectedOutput, cacheRead: 0, cacheWrite: lastInput })
       : costUsd(input.price, { input: 0, output: expectedOutput, cacheRead: lastInput, cacheWrite: pending });
     // 웹 몫: 아직 안 쓴 검색·읽기가 다음 호출에서 낼 수 있는 가장 큰 값(검색 요금 + 읽어 올 글의 토큰)을 더한다.
     const webReserve = web.tools.length ? webReserveUsd(web, input.price, webUsed()) : 0;
-    if (usd + projected + webReserve > input.limits.maxUsd) return finish("budget");
+    if (usd + projected + webReserve > input.limits.maxUsd || usd + researchUsd + projected > maxTotalUsd) return finish("budget");
 
     // 마지막 메시지에 캐시 표시를 달아, 같은 턴의 다음 호출이 앞부분을 캐시에서 읽게 한다.
     const request: ModelRequest = {
@@ -169,7 +207,7 @@ export async function runToolLoop(input: {
       // 상한을 넘는 호출은 실행하지 않고, 그렇다고 모델에게 알린다(다음 호출은 하지 않는다).
       if (toolCalls.length >= input.limits.maxToolCalls) { results.push({ type: "tool_result", tool_use_id: call.id, content: "이번 턴의 도구 호출 상한에 닿아 실행하지 않았어요.", is_error: true }); continue; }
       input.onStatus(titles.get(call.name) ?? call.name);
-      const result = await callTool(call.name, call.input, input.context);
+      const result = await callTool(call.name, call.input, context);
       const text = toolResultText(result);
       toolCalls.push({ name: call.name, ok: !result.isError, ...(result.isError ? { error: text.slice(0, 400) } : {}) });
       results.push({ type: "tool_result", tool_use_id: call.id, content: text, ...(result.isError ? { is_error: true } : {}) });

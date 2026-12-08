@@ -6,6 +6,7 @@ import type { TurnSituation } from "./prompt";
 // - 보통 말: get_project를 한 번 부르고, 연습 모드라는 답을 한다.
 // - 조립 설명서 버튼: 사만다 시드(재고 저울)의 도구 호출을 이 프로젝트에 그대로 넣고(형태 → 설계도 → 회로 → 하우징 → 조립 가이드),
 //   단계마다 report_progress로 알린다. 내 아이디어와 상관없는 예시라는 것을 답에 밝힌다.
+// - 말에 "사전 조사"가 있으면: research_brief를 한 번 불러 가짜 조수(research.ts의 mockResearchModel)의 결과를 저장한다. 조수의 진행 표시와 화면의 '사전 조사' 목록을 볼 수 있다.
 // - 말에 링크가 있으면: 링크를 읽는 진행 표시와 답 끝의 출처가 화면에 어떻게 보이는지만 흉내 낸다(실제로 읽지는 않는다).
 
 type SeedCall = { tool: string; args: Record<string, unknown> };
@@ -29,6 +30,12 @@ export function mockModelFor(situation: TurnSituation, text = ""): WebAiModel {
         fakeCitedText("[연습 모드] 링크를 읽는 흐름만 보여 드려요. 지금은 실제 AI 없이 화면만 확인하는 모드라, 링크의 내용은 읽지 않았어요.", link, "보내 주신 링크")
       ]
     }], "mock");
+  }
+  if (id && !situation.instruction && !situation.analysisFirst && /사전\s*조사/.test(text)) {
+    return scriptedModel([
+      { text: "[연습 모드] 조수가 자료를 찾아보는 흐름만 보여 드려요.", tools: [{ name: "research_brief", input: { projectId: id, question: "연습용 질문: 이 분야에서 이미 쓰는 방법과 주의할 점", focus: ["무엇을 재는지", "알려진 함정과 안전 한계"], why: "화면에서 사전 조사가 어떻게 보이는지 확인해요." } }] },
+      { text: "[연습 모드] 조수가 돌아왔어요. 연습용 항목 2건을 '첫 대화'의 '사전 조사'에 넣었어요.\n\n실제로 찾아본 내용이 아니에요. 실제 서비스에서는 자료에서 확인한 사실과 출처가 들어가요." }
+    ], "mock");
   }
   if (situation.analysisFirst && id) {
     // 분석 먼저: 빌드 시작 전에 조립 설명서를 누르면 아이디어 분석만 넣는다

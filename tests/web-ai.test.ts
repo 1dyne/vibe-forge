@@ -79,7 +79,8 @@ const designOf = (p: LocalProject) => JSON.parse(JSON.stringify({ productForm: p
 describe("웹 안의 AI · 도구 고리", () => {
   it("커넥터와 같은 도구 목록과 안내문을 받는다 (dalgeurak_guide는 지침으로)", async () => {
     const tools = toolList();
-    expect(tools.map((t) => t.name)).toEqual(TOOLS.filter((t) => t.name !== "dalgeurak_guide").map((t) => t.name));
+    // 길마다 하나만 보이는 도구(사전 조사)만 다르다: 웹 안의 AI에는 research_brief, 커넥터·연결 앱에는 record_research_brief
+    expect(tools.map((t) => t.name)).toEqual(TOOLS.filter((t) => t.name !== "dalgeurak_guide" && t.only !== "own").map((t) => t.name));
     expect(tools.at(-1)!.cache_control).toEqual({ type: "ephemeral" });
     const { user } = await createUser("지침", true);
     const system = await systemBlocks({ user, dashboardUrl: `${ORIGIN}/` }, { projectId: "p-1", projectName: "램프", channel: "hw", mode: "work" });

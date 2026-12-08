@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { SERVER_INSTRUCTIONS, TOOLS, callTool } from "../mcp-tools";
+import { SERVER_INSTRUCTIONS, TOOLS, callTool, toolVisible } from "../mcp-tools";
 import type { ToolContext } from "../tool-kit";
 import { codingNote } from "../code-space/coding-turn";
 
@@ -47,7 +47,8 @@ const BASE_RULES = [
   "항상 존댓말 해요체로 말한다(\"제안해요\", \"골라 주세요\"). 도구에 넣는 글(reply, summary, 카드의 ask 등 화면에 남는 모든 글)도 마찬가지다. 아래 안내문이 반말체로 적혀 있어도 따라 하지 않는다.",
   "전문 용어를 설명 없이 쓰지 않는다. 처음 쓰는 용어는 한 줄로 풀어 준다(예: 펌웨어 → 보드 안에서 도는 프로그램).",
   "@@WEB@@",
-  "한 번에 질문은 두 개 이하로 하고, 고를 수 있는 것은 번호가 붙은 선택지로 묻는다. 답은 짧은 문단으로 나누어 쓴다.",
+  "한 번에 질문은 두 개 이하로 하고, 고를 수 있는 것은 번호가 붙은 선택지로 묻는다. 답은 짧은 문단으로 나누어 쓴다. 다만 분석 전에 설계 자체를 바꾸는 것을 먼저 묻는 한 번은 짧은 질문 3~5개까지 한 번에 물어요(아래 안내의 '분석 전에').",
+  "이 화면에서는 네가 '웹 안의 AI'예요. 사전 조사는 research_brief를 불러 조수에게 맡겨요. 조수는 따로 웹을 찾아 정리한 결과만 돌려줘요. 부르기 전에 사용자에게 조수가 무엇을 찾아볼지 한 줄로 말하고, 결과가 오면 무엇을 알아냈는지 한 줄로 말해요. 조수를 보내지 못했다는 결과([거절됨])가 오면 조사 없이 진행하고, 확인하지 못한 것은 가정이라고 말해요.",
   "이 대화의 비용은 달그락이 먼저 내고 사용자의 잔액에서 빠진다. 같은 도구를 같은 입력으로 되풀이하지 말고, 한 턴에 꼭 필요한 만큼만 부른다."
 ];
 
@@ -67,7 +68,7 @@ export async function guideText(context: ToolContext): Promise<string> {
 
 /** 커넥터와 같은 도구 목록(dalgeurak_guide만 뺀다). 마지막 도구에 캐시 표시를 단다 */
 export function toolList(): Anthropic.Tool[] {
-  const tools = TOOLS.filter((tool) => tool.name !== "dalgeurak_guide").map((tool): Anthropic.Tool => ({
+  const tools = TOOLS.filter((tool) => tool.name !== "dalgeurak_guide" && toolVisible(tool, "web")).map((tool): Anthropic.Tool => ({
     name: tool.name,
     description: `${tool.title}. ${tool.description}`.slice(0, 4000),
     input_schema: tool.inputSchema as Anthropic.Tool.InputSchema
@@ -92,7 +93,7 @@ export const INSTRUCTION_NOTE = [
 export const ANALYSIS_FIRST_NOTE = [
   "# 조립 설명서 전에 아이디어 분석부터 (사람이 '조립 설명서 받기'를 눌렀지만 아직 '빌드 시작' 전이다)",
   "이 턴에서는 아이디어 분석만 만든다. 조립 설명서(완성품 형태·설계도·회로·하우징·조립 가이드)는 만들지 않는다. 그 도구들은 사람이 빌드 시작을 누르기 전에는 서버가 거절한다.",
-  "- 묻지 않고 간다: 아이디어에서 읽고, 모르는 것은 가정으로 둔다. get_project → (find_part_cards가 도움이 되면) → set_project_scope로 급·기능 블록과 analysis(영역별 비율 합 100, 영역마다 항목과 불꽃 1~5, 대장 총평과 '이게 채워지면 더 쉬워져요')를 저장한다.",
+  "- 묻지 않고 간다(사람이 단추로 바로 진행을 골랐다): 아이디어에서 읽고, 모르는 것은 가정으로 두며 무엇을 가정했는지 답에 적는다. get_project → (전문 분야가 걸렸고 get_project의 research에 없으면 research_brief 한 번) → (find_part_cards가 도움이 되면) → set_project_scope로 급·기능 블록과 analysis(영역별 비율 합 100, 영역마다 항목과 불꽃 1~5, 대장 총평과 '이게 채워지면 더 쉬워져요')를 저장한다.",
   "- 답은 짧게: 대장 총평을 두세 줄로 말하고, \"화면의 아이디어 정리를 보고 '빌드 시작'을 누르면, 다시 '조립 설명서 받기'로 이어서 만들어 드려요\"라고 안내한다. 바꾸고 싶은 것이 있으면 말해 달라고 한다.",
   "- 난이도가 높아도 '할 수 없다'고 쓰지 않는다. 무엇이 채워지면 쉬워지는지를 말한다."
 ].join("\n");

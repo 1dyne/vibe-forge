@@ -17,6 +17,7 @@ import { instructionLiveStatus, instructionState } from "./instruction";
 import { anthropicModel, type WebAiModel } from "./model";
 import { krwText, priceFor, type Price } from "./pricing";
 import { systemBlocks, toolList, type Room, type TurnMode, type TurnSituation } from "./prompt";
+import { mockResearchModel, researchCaps, researchEffort, researchModelId, researchReserveUsd, researchWanted, type ResearchSetup } from "./research";
 import { SpendDenied, recordAlert, reserve, settle } from "./spend-guard";
 import { NO_WEB, clipKeepingSources, sourcesText, webReserveUsd, webToolsFor, webToolsWanted, type WebTools } from "./web-tools";
 
@@ -40,19 +41,47 @@ const factoryKey = Symbol.for("dalgeurak.webAiModelFactory");
 export function setWebAiModelFactory(factory: ModelFactory | null) { (globalThis as Record<symbol, unknown>)[factoryKey] = factory; }
 const injected = () => (globalThis as Record<symbol, unknown>)[factoryKey] as ModelFactory | null | undefined;
 
+// 조수(사전 조사)의 모델 자리도 가짜로 세울 수 있다. 세우지 않으면 연습 모드의 가짜 조수(mockResearchModel)가 선다.
+const researchKey = Symbol.for("dalgeurak.webAiResearchModelFactory");
+export function setWebAiResearchModelFactory(factory: (() => WebAiModel) | null) { (globalThis as Record<symbol, unknown>)[researchKey] = factory; }
+const injectedResearch = () => (globalThis as Record<symbol, unknown>)[researchKey] as (() => WebAiModel) | null | undefined;
+
 const live = () => process.env.APP_MODE === "live";
 const modelId = () => (process.env.ANTHROPIC_MODEL_WEB_AI || process.env.ANTHROPIC_MODEL_SMALL || "").trim();
 const ZERO_PRICE: Price = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, source: "mock", webSearchPer1k: 0 };
 let searchPriceAlerted = false;
+let researchPriceAlerted = false;
 
-function modelAndPrice(situation: TurnSituation, text: string): { model: WebAiModel; price: Price; web: WebTools } | Denial {
+type Chosen = { model: WebAiModel; price: Price; web: WebTools; /** 조수의 모델·값표·상한. 조수를 쓸 수 없으면 없다 */ research?: ResearchSetup };
+
+/**
+ * 조수(사전 조사)의 자리. 따로 정하지 않으면 대장과 같은 모델이다.
+ * 실제 호출에서는 조수 모델의 값과 웹 검색의 값을 둘 다 알아야 켠다: 얼마를 뺄지 모르는 채 돈을 쓰지 않는다.
+ */
+function researchSetup(chiefId: string, chiefPrice: Price, isLive: boolean): ResearchSetup | undefined {
+  if (!researchWanted()) return undefined;
+  const caps = researchCaps();
+  if (caps.maxPerTurn < 1 || caps.maxSearches < 1) return undefined;
+  const effort = researchEffort();
+  const custom = injectedResearch();
+  if (!isLive) return { model: custom ? custom() : mockResearchModel(), price: custom ? chiefPrice : ZERO_PRICE, caps, ...(effort ? { effort } : {}) };
+  const id = researchModelId(chiefId);
+  const price = id === chiefId ? chiefPrice : priceFor(id);
+  if (!price || price.webSearchPer1k == null) {
+    if (!researchPriceAlerted) { researchPriceAlerted = true; void recordAlert("price_unknown", !price ? `조수 모델 ${id}의 값을 몰라 사전 조사를 껐어요. 값표에 있는 모델을 ANTHROPIC_MODEL_WEB_AI_RESEARCH에 넣어 주세요.` : "웹 검색의 값을 몰라 사전 조사를 껐어요. WEB_AI_PRICE_WEB_SEARCH_PER_1K를 넣어 주세요.").catch(() => {}); }
+    return undefined;
+  }
+  return { model: custom ? custom() : anthropicModel(id), price, caps, ...(effort ? { effort } : {}) };
+}
+
+function modelAndPrice(situation: TurnSituation, text: string): Chosen | Denial {
   const custom = injected();
   if (custom) {
     // 가짜 모델에도 값표를 붙여 차감을 시험할 수 있게 한다 (WEB_AI_PRICE_* 또는 모델 이름)
     const price = priceFor(modelId() || "test") ?? ZERO_PRICE;
-    return { model: custom(situation), price, web: webToolsFor(modelId() || "test", price) };
+    return { model: custom(situation), price, web: webToolsFor(modelId() || "test", price), research: researchSetup(modelId() || "test", price, false) };
   }
-  if (!live()) return { model: mockModelFor(situation, text), price: ZERO_PRICE, web: NO_WEB };
+  if (!live()) return { model: mockModelFor(situation, text), price: ZERO_PRICE, web: NO_WEB, research: researchSetup("mock", ZERO_PRICE, false) };
   const id = modelId();
   const price = priceFor(id);
   if (!id || !process.env.ANTHROPIC_API_KEY || !price) {
@@ -64,7 +93,7 @@ function modelAndPrice(situation: TurnSituation, text: string): { model: WebAiMo
     searchPriceAlerted = true;
     void recordAlert("price_unknown", "웹 검색의 값을 몰라 검색 도구를 껐어요. WEB_AI_PRICE_WEB_SEARCH_PER_1K에 1,000번당 달러 값을 숫자로 넣어 주세요.").catch(() => {});
   }
-  return { model: anthropicModel(id), price, web: webToolsFor(id, price) };
+  return { model: anthropicModel(id), price, web: webToolsFor(id, price), research: researchSetup(id, price, true) };
 }
 
 const ROOM_LABEL: Record<string, string> = { main: "대장 방", chief: "대장 방", hwlead: "하드웨어 방", hw: "전자회로 방", sw: "소프트웨어 방", me: "기구설계 방", id: "제품 디자인 방" };
@@ -120,9 +149,14 @@ export async function startServerTurn(input: {
   const limits = coding ? codingLimits(turnLimits(false)) : turnLimits(situation.instruction);
   // 웹 몫: 이 턴에서 검색·링크 읽기가 낼 수 있는 가장 큰 값을 턴 상한에 더해 잡아 둔다.
   // 고리는 모델을 부르기 전마다 "아직 안 쓴 웹 몫"을 어림에 넣으므로, 웹을 안 쓰는 턴이 쓸 수 있는 금액은 전과 같다.
-  limits.maxUsd = Math.min(limits.maxUsd + webReserveUsd(chosen.web, chosen.price), credit.balanceUsd);
+  const ownMaxUsd = limits.maxUsd + webReserveUsd(chosen.web, chosen.price);
+  limits.maxUsd = Math.min(ownMaxUsd, credit.balanceUsd);
+  // 조수 몫: 사전 조사는 설계를 시작하는 턴(코딩·평가 턴이 아닌 턴)에서만 보낸다. 조수가 쓸 수 있는 가장 큰 값을 턴의 전체 상한에 더해 잡아 둔다.
+  // 대장이 쓸 수 있는 금액(maxUsd)은 전과 같고, 조수가 쓴 것까지 합친 금액이 전체 상한(maxTotalUsd)과 잔액을 넘지 않는다.
+  const research = !coding && situation.mode !== "evaluate" ? chosen.research : undefined;
+  limits.maxTotalUsd = Math.min(ownMaxUsd + (research ? researchReserveUsd(research.caps) : 0), credit.balanceUsd);
   let ticket: string;
-  try { ticket = await reserve(input.user.id, chosen.price.source === "mock" ? 0 : limits.maxUsd); }
+  try { ticket = await reserve(input.user.id, chosen.price.source === "mock" ? 0 : limits.maxTotalUsd); }
   catch (error) {
     if (error instanceof SpendDenied) return { status: error.code === "spend_cap" ? 503 : 429, code: error.code, error: error.code === "spend_cap" ? `${error.message}\n\n그동안은 내 AI(커넥터·연결 앱)로 이어 갈 수 있어요. 잔액은 줄지 않아요.` : error.message };
     throw error;
@@ -140,7 +174,7 @@ export async function startServerTurn(input: {
       const said = userContent(input.text, input.images);
       droppedPhotos = said.dropped;
       result = await runToolLoop({
-        model: chosen.model, price: chosen.price, context, limits, web: chosen.web,
+        model: chosen.model, price: chosen.price, context, limits, web: chosen.web, ...(research ? { research } : {}),
         effort: effortForTurn(turnWeight({ instruction: situation.instruction, mode: situation.mode, phase: project?.workflow?.phase })),
         system: await systemBlocks(context, { ...situation, ...(ability.search || ability.fetch ? { today: new Date().toISOString().slice(0, 10) } : {}) }, ability), tools: toolList(),
         history: historyOf(project, input.channel, input.text), user: said.content,
@@ -155,7 +189,7 @@ export async function startServerTurn(input: {
     let balanceUsd = credit.balanceUsd;
     try {
       if (done.usd > 0) {
-        const what = `웹 안의 AI · ${ROOM_LABEL[input.channel] ?? "대화"} · 도구 ${done.toolCalls.length}번${done.web.searches ? ` · 웹 검색 ${done.web.searches}번` : ""}${done.web.fetches ? ` · 링크 읽기 ${done.web.fetches}번` : ""}${situation.instruction ? " · 조립 설명서" : ""}${coding ? " · 코딩" : ""}${done.stopped ? " · 상한에서 멈춤" : ""}${done.error ? " · 중간에 실패" : ""}`;
+        const what = `웹 안의 AI · ${ROOM_LABEL[input.channel] ?? "대화"} · 도구 ${done.toolCalls.length}번${done.web.searches ? ` · 웹 검색 ${done.web.searches}번` : ""}${done.web.fetches ? ` · 링크 읽기 ${done.web.fetches}번` : ""}${done.research ? ` · 사전 조사 ${done.research.briefs}번(검색 ${done.research.searches}번)` : ""}${situation.instruction ? " · 조립 설명서" : ""}${coding ? " · 코딩" : ""}${done.stopped ? " · 상한에서 멈춤" : ""}${done.error ? " · 중간에 실패" : ""}`;
         const line = await chargeTurn(input.user.id, done.usd, what, done.use);
         balanceUsd = line?.balanceUsd ?? balanceUsd;
       }

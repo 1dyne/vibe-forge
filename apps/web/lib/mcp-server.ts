@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { SERVER_INSTRUCTIONS, TOOLS, callTool } from "./mcp-tools";
+import { SERVER_INSTRUCTIONS, TOOLS, callTool, toolVisible } from "./mcp-tools";
 import { hit } from "./rate-limit";
 import { recordClient, type PublicUser } from "./users";
 import { withVault, type Vault } from "./vault";
@@ -43,7 +43,7 @@ export async function serveMcp(request: Request, session: { user: PublicUser; va
     case "ping":
       return reply({});
     case "tools/list":
-      return reply({ tools: TOOLS.map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, ...(annotations ? { annotations } : {}) })) });
+      return reply({ tools: TOOLS.filter((tool) => toolVisible(tool, "own")).map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, ...(annotations ? { annotations } : {}) })) });
     case "tools/call": {
       const name = String(message.params?.name ?? "");
       return reply(await withVault(vault, () => callTool(name, message.params?.arguments, { user, dashboardUrl })));
