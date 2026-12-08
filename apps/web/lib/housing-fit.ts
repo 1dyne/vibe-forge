@@ -153,7 +153,7 @@ export function rankOptions(input: Array<Omit<HousingOption, "access" | "missing
   const options = input.map((o): HousingOption => {
     const missingTools = profile?.toolsConfirmed ? o.tools.filter((t) => t.trim() && !ownsTool(profile.tools, t)) : [];
     let access: HousingOption["access"] = !profile?.toolsConfirmed ? "unknown" : missingTools.length ? "needs_tool" : "ready";
-    if (o.path === "print_cast") access = printer === "own" || printer === "makerspace" ? (missingTools.length ? "needs_tool" : "ready") : printer === "service" || printer === "none" ? "needs_service" : "unknown";
+    if (o.path === "print_cast") access = printer === "own" || printer === "makerspace_have" || printer === "makerspace" ? (missingTools.length ? "needs_tool" : "ready") : printer === "service" || printer === "none" ? "needs_service" : "unknown";
     return { ...o, access, missingTools };
   });
   const order = [...options].sort((a, b) => ACCESS_RANK[a.access] - ACCESS_RANK[b.access] || (a.costKRW ?? Infinity) - (b.costKRW ?? Infinity) || PATH_ORDER.indexOf(a.path) - PATH_ORDER.indexOf(b.path)).map((o) => o.path);

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { DevProfile, LocalProject } from "../lib/project-types";
-import { CODING_EXPERIENCE, DEV_INSTALL_OPTIONS, DEV_TOOLS, projectInstructions, devProfileMissing, devSetupSteps, emptyDevProfile } from "../lib/dev-handoff";
+import { CODING_EXPERIENCE, DEV_TOOLS, projectInstructions, devProfileMissing, devSetupSteps, devToolsText, emptyDevProfile } from "../lib/dev-handoff";
 import { workbenchDownloadUrl } from "../lib/workbench";
 import { workflowFor } from "../lib/workflow";
 import { AI_CLIENTS, aiClient, type AiClientId } from "../lib/ai-clients";
@@ -83,7 +83,7 @@ export default function ConnectPanel({ project, tab, busy, onClose, onAccount }:
           ? "SW 달그락이 명세서를 만들고, 설치와 연결은 순서대로 짚어드려요. 막히는 곳은 그대로 알려주시면 됩니다."
           : "소프트웨어가 필요하면 SW 달그락이 명세서를 만들고, 실제 코드는 Claude Code나 Codex에서 함께 만들어요. 처음이어도 괜찮아요. 설치부터 한 줄씩 같이 갑니다."}</p>
         <div className="dev-summary">
-          <span>{saved.codingExperience === "unanswered" ? "코딩 경험을 아직 안 적었어요" : CODING_EXPERIENCE[saved.codingExperience]} · {DEV_TOOLS[saved.tool]} · {{ unanswered: "컴퓨터 종류 미정", mac: "Mac", windows: "Windows", linux: "Linux" }[saved.os]}</span>
+          <span>{saved.codingExperience === "unanswered" ? "코딩 경험을 아직 안 적었어요" : CODING_EXPERIENCE[saved.codingExperience]} · {devToolsText(saved) || DEV_TOOLS[saved.tool]} · {{ unanswered: "컴퓨터 종류 미정", mac: "Mac", windows: "Windows", linux: "Linux" }[saved.os]}</span>
           <button onClick={onAccount}>내 계정에서 {missing.length ? "채우기" : "고치기"}</button>
           <small className="muted">{missing.length ? `맞춤 설치 순서를 보려면 내 계정 · 경험에 ${missing.join(" · ")}을(를) 적어주세요.` : "코딩 경험과 컴퓨터 환경은 내 계정에 있어서 다음 프로젝트에서는 다시 묻지 않아요."}</small>
         </div>

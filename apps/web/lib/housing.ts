@@ -24,7 +24,7 @@ export { regionBox, shapeBox, shapeVolumeMm3, type Box3 } from "./housing-geom";
 /** 사용자 도구·접근성으로 이 방식을 직접 할 수 있는지 */
 export function feasibility(method: FabMethod, profile: MakerProfile | undefined): HousingRegion["feasible"] {
   const printer = profile?.printerAccess ?? "unanswered";
-  if (method === "print_fdm") return printer === "own" || printer === "makerspace" ? "yes" : printer === "service" ? "needs_service" : "unknown";
+  if (method === "print_fdm") return printer === "own" || printer === "makerspace_have" || printer === "makerspace" ? "yes" : printer === "service" ? "needs_service" : "unknown";
   if (method === "print_resin") return printer === "service" ? "needs_service" : "unknown";
   // 말랑한 필라멘트는 프린터마다 되는 곳과 안 되는 곳이 있어, 프린터가 있어도 '확인 필요'다
   if (method === "print_flex") return printer === "service" ? "needs_service" : "unknown";

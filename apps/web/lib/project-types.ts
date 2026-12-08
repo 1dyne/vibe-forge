@@ -216,7 +216,8 @@ export type MakerProfile = {
   devProfile?: DevProfile;
   // Extended checklist; optional so older projects keep loading.
   solderingSkill?: "unanswered" | "none" | "tried" | "comfortable";
-  printerAccess?: "unanswered" | "own" | "makerspace" | "service" | "none";
+  // makerspace_have = 다니는 메이커스페이스가 있다, makerspace = 알아보고 싶다(예전의 뭉뚱그린 답도 이쪽으로 읽는다)
+  printerAccess?: "unanswered" | "own" | "makerspace_have" | "makerspace" | "service" | "none";
   region?: string;
   budgetKRW?: number | null;
   /** 이 프로젝트는 예산을 정하지 않는다(묻지도, 예산으로 부품을 낮추지도 않는다) */
@@ -349,6 +350,8 @@ export type PartSource = { url: string; title: string; price: string | null; che
 export type DevProfile = {
   codingExperience: "unanswered" | "none" | "guided" | "independent";
   tool: "undecided" | "claude_code" | "codex";
+  /** 코드를 만들 때 쓰는 도구 전부(여러 개). 없으면 예전 기록이라 tool 하나로 읽는다. lib/dev-handoff의 devToolsOf */
+  tools?: string[];
   os: "unanswered" | "mac" | "windows" | "linux";
   installed: string[];
   confirmed: boolean;
