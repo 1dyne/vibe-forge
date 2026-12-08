@@ -80,15 +80,20 @@ describe("스펙 5 · 펌웨어 컴파일: 가둬서 돌리는 명령의 모양"
       expect(args.join(" ")).toContain("ARDUINO_NETWORK_PROXY=http://127.0.0.1:9");
       expect(args.at(-1)).toMatch(/\/sketch\/blink$/);
     }
-    // 이름공간: 네트워크·프로세스·파일 뿌리를 새로 만들고, 안에서는 /tool과 /work만 본다
+    // 이름공간: 네트워크·프로세스·파일 뿌리를 새로 만들고, 안에서는 툴체인(읽기 전용)과 /work만 본다
     const ns = sandboxCommand("namespace", { tool: "/opt/dalgrak-toolchain", job: "/tmp/dalgrak-build/job-x" }, "arduino:avr:uno", "blink");
     expect(ns.command).toBe("unshare");
     expect(ns.args).toEqual(expect.arrayContaining(["--user", "--net", "--pid", "--mount", "--ipc", "--kill-child"]));
     const script = ns.args[ns.args.indexOf("-c") + 1];
     expect(script).toContain("pivot_root");
     expect(script).toContain("--bounding-set=-all");
-    expect(ns.args).toContain("/tool/bin/arduino-cli");
-    expect(ns.args.join(" ")).not.toContain("/opt/dalgrak-toolchain/bin/arduino-cli");
+    // 툴체인은 바깥과 같은 경로에 읽기 전용으로 붙인다(미리 만든 코어를 찾는 열쇠에 경로가 들어간다). 일 폴더는 /work로만 보인다
+    expect(ns.args).toContain("/opt/dalgrak-toolchain/bin/arduino-cli");
+    expect(script).toContain('mount --rbind "$TOOL" "$R$TOOL"; mount -o remount,bind,ro "$R$TOOL"');
+    expect(ns.args.join(" ")).toContain("ARDUINO_BUILD_CACHE_PATH=/work/cache");
+    expect(ns.args.join(" ")).toContain("ARDUINO_BUILD_CACHE_EXTRA_PATHS=/opt/dalgrak-toolchain/cache");
+    expect(ns.args.at(-1)).toBe("/work/sketch/blink");
+    expect(ns.args.join(" ")).not.toContain("/tmp/dalgrak-build/job-x/work/sketch");
     // 권한 없는 사용자: nobody로 바꾸고 새 권한을 못 얻게 한다
     const uid = sandboxCommand("uid", { tool: "/opt/dalgrak-toolchain", job: "/tmp/j" }, "arduino:avr:uno", "blink");
     expect(uid.command).toBe("setpriv");

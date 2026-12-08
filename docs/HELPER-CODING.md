@@ -141,3 +141,7 @@
 - `apps/web/lib/helper-relay.ts`(유효 시간, 기능 알림, 코딩 권한 상태)
 - `apps/web/app/helper-work.tsx`(한 일 접힘 상자, 기다림·마지막 소식 표시), `apps/web/app/helper-composer.tsx`
 - `tests/helper-coding.test.ts`
+
+## 그림으로 외형 만들기 (`shape3d`)
+
+`features`에 `shape3d`가 더해졌어요. 인사의 `shape3d` 칸, 일 종류 `shape3d`, 사건 `{ type: "shape3d", ... }`, 취소(`cancel: true`), 올리기 길은 `docs/SHAPE3D.md`에 적었어요.

@@ -2,15 +2,16 @@ import type { IndexedMesh } from "@dalgeurak/print-check";
 import { requiredInner } from "../housing-fit";
 import { printToleranceOf, proposeSplit, type SplitAxis } from "../housing-make";
 import type { LocalProject } from "../project-types";
-import { mm, type ShapeUpload, type UploadHollow } from "./types";
+import { mm, type ShapeUpload, type UploadHollow, type UploadHollowed } from "./types";
 
-// 올린 외형 파일(캐릭터 껍데기 등)의 속: 이미 비어 있는지, 안 부품에 얼마나 모자란지, 슬라이서에서 어떻게 비울지.
+// 올린 외형 파일(캐릭터 껍데기 등)의 속: 이미 비어 있는지, 안 부품에 얼마나 모자란지, 어떻게 비울지.
 //
-// 달그락 서버는 올린 메시의 속을 직접 비우지 않는다. 아무 모양의 메시를 벽 두께만큼 안으로 들이는 계산은
-// (1) 삼각형이 많으면 오래 걸리고, (2) 오목한 곳·얇은 곳에서 면이 서로 뚫고 지나가 닫히지 않은 결과가 나오기 쉽고,
-// (3) 그 결과가 맞는지 서버가 확인할 방법이 없다. 그래서 믿을 수 있게 할 수 있는 일만 한다:
-// 파일을 재서 속이 비었는지 판정하고, 모자란 공간을 말하고, 슬라이서에서 비우는 방법을 이 파일의 치수에 맞춰 안내하고,
-// 달그락이 만들 수 있는 것(가르는 자리 제안, 부품 받침대 STL)을 따로 낸다.
+// 속을 비우는 길은 둘이다.
+//   (1) 달그락 서버가 직접 비운다: 사람이 화면에서 '속 비우기'를 누르면 lib/uploads/hollow-make.ts가 격자에서 계산해
+//       속 빈 파일을 만들고, 닫힘·부피·벽 두께를 검증한 것만 낸다. 이 파일은 그 결과의 요약(upload.hollowed)을 글로 옮긴다.
+//   (2) 슬라이서에서 비운다: 서버가 못 하는 경우(닫히지 않은 메시, 덩어리가 여럿, 격자 상한을 넘는 큰 파일)와
+//       사람이 슬라이서를 쓰고 싶은 경우를 위해, 이 파일의 치수에 맞춘 안내를 그대로 둔다.
+// 그 밖에 파일을 재서 속이 비었는지 판정하고, 모자란 공간을 말하고, 가르는 자리 제안과 부품 받침대 STL을 낸다.
 // 화면도 읽으므로 node 모듈을 쓰지 않는다.
 
 /** 벽 두께 어림 ÷ 가장 짧은 바깥 치수가 이 값보다 작으면 껍데기 모양으로 본다 */
@@ -95,6 +96,8 @@ export type HollowGuide = {
   split: { axis: SplitAxis; atMm: number; openingMm: [number, number]; text: string } | null;
   /** 달그락이 만들어 주는 것 */
   kit: { tray: boolean; text: string };
+  /** 서버가 속을 비워 만든 파일의 요약 줄. 아직 만들지 않았으면 null */
+  made: string[] | null;
   /** 값이 없어 답하지 못한 것 */
   unknown: string[];
 };
@@ -106,7 +109,8 @@ export type HollowGuide = {
 export function hollowGuide(project: Pick<LocalProject, "productForm" | "housing" | "workflow">, upload: ShapeUpload): HollowGuide {
   const m = upload.measure, h = upload.hollow ?? null;
   const unknown: string[] = [];
-  const empty: HollowGuide = { hollow: h, inner: null, shortage: null, slicer: [], split: null, kit: { tray: false, text: "" }, unknown };
+  const made = upload.hollowed ? hollowedLines(upload.hollowed) : null;
+  const empty: HollowGuide = { hollow: h, inner: null, shortage: null, slicer: [], split: null, kit: { tray: false, text: "" }, made, unknown };
   if (!m) { unknown.push("이 형식은 치수를 재지 못해서 속을 분석하지 못했어요. STL로 내보내 함께 올려 주세요."); return empty; }
   if (!h) { unknown.push("이 파일은 속 분석 전에 올린 파일이에요. '속 분석하기'를 누르면 다시 재요."); return empty; }
   const region = project.housing?.regions.find((r) => r.id === upload.regionId);
@@ -142,7 +146,7 @@ export function hollowGuide(project: Pick<LocalProject, "productForm" | "housing
   if (h.kind === "hollow_closed") slicer.push(`이 파일은 이미 속이 비어 있어요(빈 속 ${h.innerBoxMm!.map(mm).join(" × ")}mm, 벽 어림 ${mm(h.wallEstimateMm ?? 0)}mm). 속을 다시 비울 필요는 없어요. 속이 막혀 있으니 부품을 넣으려면 갈라야 해요.`);
   else if (h.kind === "thin_shell") slicer.push(`이 파일은 이미 얇은 껍데기 모양이에요(벽 어림 ${mm(h.wallEstimateMm ?? 0)}mm). 속을 따로 비울 필요는 없어 보여요. 슬라이서의 단면 보기로 확인해 주세요.`);
   else {
-    slicer.push(`속 채움(infill)을 0%로 두면 벽만 남고 속이 비어요. 벽 두께는 ${wallFrom}로 잡았어요.`);
+    slicer.push(`슬라이서에서 비우는 방법이에요(달그락의 '속 비우기'를 쓰지 않을 때). 속 채움(infill)을 0%로 두면 벽만 남고 속이 비어요. 벽 두께는 ${wallFrom}로 잡았어요.`);
     slicer.push(nozzle != null ? `벽 줄 수(벽 루프): 노즐 ${mm(nozzle)}mm로 벽 ${mm(wall)}mm를 내려면 ${Math.ceil(wall / nozzle - 1e-9)}줄이에요.` : `벽 줄 수(벽 루프): 프린터의 노즐 지름을 알려 주시면 계산해요. 벽 두께 ÷ 노즐 지름을 올림한 값이에요(벽 ${mm(wall)}mm 기준).`);
     slicer.push(layer != null ? `윗면·바닥 층 수: 층 높이 ${mm(layer)}mm로 ${mm(wall)}mm를 내려면 ${Math.ceil(wall / layer - 1e-9)}층이에요.` : `윗면·바닥 층 수: 층 높이를 알려 주시면 계산해요. 벽 두께 ÷ 층 높이를 올림한 값이에요.`);
     slicer.push("속 채움이 0%면 넓은 윗면이 처질 수 있어요. 가른 면이 바닥으로 가게 놓으면 윗면이 둥근 지붕이 되어 덜 처져요.");
@@ -155,7 +159,29 @@ export function hollowGuide(project: Pick<LocalProject, "productForm" | "housing
   if (tol == null) unknown.push("끼움 여유를 몰라 맞춤 핀의 여유를 정하지 못했어요.");
   const hasParts = !!project.productForm?.internals.length;
   const kit = { tray: hasParts && tol != null, text: !hasParts ? "안 부품 배치가 생기면 부품 받침대 STL을 만들 수 있어요." : tol == null ? "부품 받침대 STL은 끼움 여유(부위의 toleranceMm이나 프린터 오차)를 정해야 만들 수 있어요." : "부품 받침대 STL을 받을 수 있어요. 안 부품을 제자리에 앉히는 판이에요. 이은 부위의 결합이 나사이고 규격(M2·M2.5·M3·M4)이 적혀 있으면 나사 기둥도 넣어요. 껍데기 안 어디에 어떻게 붙일지는 달그락이 속 모양을 몰라서 정해 드리지 못해요." };
-  return { hollow: h, inner, shortage, slicer, split, kit, unknown };
+  return { hollow: h, inner, shortage, slicer, split, kit, made, unknown };
+}
+
+const HALF_KO: Record<SplitAxis, string> = { x: "왼쪽과 오른쪽", y: "뒤쪽과 앞쪽", z: "아래쪽과 위쪽" };
+
+/** 서버가 속을 비워 만든 파일의 요약 줄 (화면·문서·AI가 같은 글을 쓴다). 값은 서버가 만든 파일을 다시 읽어 잰 것이다 */
+export function hollowedLines(h: Omit<UploadHollowed, "key">): string[] {
+  const cm3 = (v: number) => `${(v / 1000).toFixed(1)}cm³`;
+  const whole = h.pieces.find((p) => p.piece === "whole");
+  const halves = h.pieces.filter((p) => p.piece !== "whole");
+  return [
+    `벽 ${mm(h.wallMm)}mm(${h.wallFrom === "region" ? "이은 부위의 값" : "사람이 화면에 적은 값"})로 속을 비웠어요. 겉면은 올린 파일 그대로이고, 안쪽 면은 격자 ${mm(h.grid.cellMm * h.grid.stride)}mm로 뽑았어요.`,
+    `닫힌 덩어리: ${h.pieces.every((p) => p.closed) ? "모든 조각이 닫혀 있어요(모든 모서리가 두 면에 물려 있어요)" : "닫히지 않은 조각이 있어요"}.`,
+    `부피: 겉 ${cm3(h.outerMm3)} - 빈 속 ${cm3(h.cavityMm3)} = 재료 ${cm3(h.outerMm3 - h.cavityMm3)}${whole && h.drain ? `(구멍을 뚫은 뒤 ${cm3(whole.volumeMm3)})` : ""}. 빈 속을 격자 점으로 따로 세면 ${cm3(h.cavityGridMm3)}예요.`,
+    `벽 두께: 안쪽 면의 점 ${h.wallSamples.toLocaleString("ko-KR")}곳에서 겉면까지 다시 재니 가장 얇은 곳이 ${mm(h.minWallMm)}mm예요. 벽 두께의 두 배보다 얇은 곳(귀·팔 같은 곳)은 비우지 않고 속이 찬 채로 뒀어요.`,
+    `빈 속: ${h.cavities > 1 ? `방 ${h.cavities}개, 가장 큰 방의 상자` : "상자"} ${h.cavityBoxMm.map(mm).join(" × ")}mm.${h.cavities > 1 ? " 방끼리는 이어져 있지 않아요." : ""}`,
+    `안 부품: ${h.fit.text}`,
+    h.split?.ok ? `가르기: ${AXIS_KO[h.split.axis]} 방향 ${mm(h.split.atMm)}mm 자리에서 ${HALF_KO[h.split.axis]} 두 조각으로 갈랐어요(${halves.map((p) => `${p.label} ${p.sizeMm.map(mm).join(" × ")}mm`).join(", ")}). 잘린 면은 평평하게 막혀 있어요.` : h.split ? `가르기: 하지 못했어요. ${h.split.why}` : "가르기: 하지 않았어요(한 덩어리).",
+    ...(h.drain ? [`물 빼는 구멍: 지름 ${mm(h.drain.diameterMm)}mm ${h.drain.holes}개. ${h.drain.notes.join(" ")}`] : []),
+    ...h.notes,
+    ...((probs) => probs.length ? [`메시 검사에서 나온 것: ${probs.join(" / ")}`] : [])(h.pieces.flatMap((p) => p.findings.filter((f) => f.severity !== "info").map((f) => `${p.label}: ${f.message}`)).slice(0, 6)),
+    "실제로 뽑아 확인한 것은 아니에요. 슬라이서의 단면 미리보기로 벽과 빈 속을 한 번 더 봐 주세요."
+  ];
 }
 
 /** AI가 읽는 한 덩어리 글 */
@@ -168,6 +194,7 @@ export function hollowText(g: HollowGuide): string {
     g.slicer.length ? `  슬라이서 안내:\n${g.slicer.map((s) => `   - ${s}`).join("\n")}` : "",
     g.split ? `  가르는 자리: ${g.split.text}` : "",
     g.kit.text ? `  달그락이 만드는 것: ${g.kit.text}` : "",
+    g.made ? `  서버가 속을 비운 결과(사람이 화면에서 눌러 만들었어요):\n${g.made.map((s) => `   - ${s}`).join("\n")}` : "  서버의 속 비우기: 아직 하지 않았어요. 사람이 작업대의 '외형 파일'에서 '속 비우기'를 누르면 서버가 속 빈 파일을 만들어요(닫힌 덩어리 하나일 때만).",
     g.unknown.length ? `  확인하지 못함: ${g.unknown.join(" ")}` : ""
   ].filter(Boolean).join("\n");
 }

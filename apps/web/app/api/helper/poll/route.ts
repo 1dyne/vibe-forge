@@ -4,12 +4,13 @@ import { helperSession, helperUnauthorized } from "../../../../lib/helper-auth";
 import { HELPER_FEATURES, claimJob, touchHelper } from "../../../../lib/helper-relay";
 import { getProject } from "../../../../lib/local-project-store";
 import { withVault } from "../../../../lib/vault";
+import { Shape3dHello } from "../../../../lib/shape3d-schema";
 import { dispatchForUser } from "../../../../lib/dispatcher";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const Hello = z.object({ model: z.string().max(80).nullish(), version: z.string().max(40).nullish(), account: z.string().max(120).nullish(), models: z.array(z.object({ slug: z.string().min(1).max(80), name: z.string().max(80) }).strict()).max(40).optional(), coding: z.enum(["on", "off", "ask"]).nullish(), wait: z.boolean().default(true) }).strict();
+const Hello = z.object({ model: z.string().max(80).nullish(), version: z.string().max(40).nullish(), account: z.string().max(120).nullish(), models: z.array(z.object({ slug: z.string().min(1).max(80), name: z.string().max(80) }).strict()).max(40).optional(), coding: z.enum(["on", "off", "ask"]).nullish(), shape3d: Shape3dHello.nullish(), wait: z.boolean().default(true) }).strict();
 const HISTORY = 24;
 
 // 연결 앱이 "나 켜져 있어요, 할 일 있나요?" 하고 묻는 자리. 할 일이 없으면 25초쯤
@@ -27,6 +28,13 @@ export async function POST(request: NextRequest) {
   if (!job) return NextResponse.json({ job: null, account: session.user.name, features: HELPER_FEATURES });
   const project = job.projectId ? await withVault(session.vault, () => getProject(job.projectId!)) : null;
   const owned = project && project.ownerId === session.user.id ? project : null;
+  // 그림으로 외형 만들기 일(docs/SHAPE3D.md). 그림은 여기서 한 번 건네고 서버 메모리에서 지운다. 저장하지 않는다.
+  if (job.shape3d) {
+    const { image, options } = job.shape3d;
+    const body = { job: { kind: "shape3d", id: job.id, jobId: job.id, projectId: owned?.id ?? null, projectName: owned?.name ?? null, image: { ...image }, options, features: HELPER_FEATURES }, features: HELPER_FEATURES };
+    job.shape3d.image = { ...image, base64: "" };
+    return NextResponse.json(body, { headers: { "cache-control": "no-store" } });
+  }
   // 지금 넘기는 말은 job.text로 따로 가므로 기록에서는 뺀다. 맨 끝만 보면 안 된다:
   // 다시 보내기라 그 말을 새로 적지 않았다면, 끊긴 턴의 답이 그 뒤에 적혀 있을 수 있다.
   // 그 답도 이번 턴의 것이므로 같이 뺀다. 그보다 앞에 있는 같은 말은 지난 대화이니 남긴다.

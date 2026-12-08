@@ -8,6 +8,7 @@ import { getProject, mutateProject } from "../../../../../lib/local-project-stor
 import type { AgentId, ChatChannel } from "../../../../../lib/project-types";
 import { hit } from "../../../../../lib/rate-limit";
 import { getViewer, unauthorized } from "../../../../../lib/viewer";
+import { Shape3dEventSchema } from "../../../../../lib/shape3d-schema";
 import { dispatchForUser } from "../../../../../lib/dispatcher";
 import { withVault } from "../../../../../lib/vault";
 
@@ -21,7 +22,9 @@ const Event = z.discriminatedUnion("type", [
   z.object({ type: z.literal("done"), text: z.string().max(60000) }).strict(),
   z.object({ type: z.literal("error"), code: z.string().max(80), message: z.string().max(500) }).strict(),
   ActivityEvent,
-  ApprovalEvent
+  ApprovalEvent,
+  // 그림으로 외형 만들기의 진행. 올린 파일은 연결 앱이 외형 파일 올리기 길로 따로 올린다(docs/SHAPE3D.md)
+  Shape3dEventSchema
 ]);
 const Body = z.object({ events: z.array(Event).min(1).max(50) }).strict();
 
@@ -55,7 +58,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     }
     // 한 턴이 끝났으면 대장이 다음 일을 넘긴다(자동 진행을 켠 프로젝트만).
     if (jobFor(id, session.user.id).finished) await withVault(session.vault, () => dispatchForUser(session.user.id)).catch((error) => console.error("auto dispatch failed", error instanceof Error ? error.message : "unknown"));
-    return NextResponse.json({ ok: true });
+    // 사람이 화면에서 그림으로 외형 만들기를 취소했으면 알린다. 연결 앱은 cancel: true를 보면 멈춘다(docs/SHAPE3D.md)
+    return NextResponse.json({ ok: true, ...(jobFor(id, session.user.id).shape3d?.cancel ? { cancel: true } : {}) });
   } catch (error) {
     if (error instanceof RelayError) return NextResponse.json({ error: error.message, code: error.code }, { status: 404 });
     throw error;

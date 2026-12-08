@@ -10,6 +10,7 @@ export type AuditEvent =
   | "invite_created" | "invite_disabled" | "project_deleted" | "app_connected" | "app_disconnected"
   | "email_verified" | "login" | "login_failed" | "password_reset_requested" | "password_reset" | "password_reset_records_erased"
   | "device_created" | "device_revoked" | "device_notice_sent"
+  | "suggestion_created" | "suggestion_updated" | "suggestion_withdrawn"
   | "password_changed" | "password_set" | "lock_upgraded" | "link_converted" | "recovery_code_replaced" | "records_reset";
 
 function auditFile() {

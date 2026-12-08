@@ -12,6 +12,7 @@ import { removeOwnerUploads, removeProjectUploads } from "./uploads/store";
 // 기기 알림: 기록을 쓴 앞뒤를 견주어 알림을 만든다(lib/device/notify.ts). 저장을 막지 않는다.
 import { fingerprint, projectChanged } from "./device/notify";
 import { deleteOwnerDevices, deleteProjectDevices } from "./device/store";
+import { deleteOwnerSuggestions } from "./suggestions/store";
 import { rekeyOwnerDevices } from "./device/registry";
 
 const labels: Array<[DesignSlot["key"], string]> = [
@@ -415,6 +416,8 @@ export function deleteOwnerData(ownerId: string): Promise<number> {
     await removeOwnerUploads(ownerId, removedIds);
     // 기기·쌓인 알림·기기가 보낸 값도 함께 지운다
     await deleteOwnerDevices(ownerId);
+    // 개발자에게 보낸 건의도 함께 지운다. 사람이 쓴 글이라 익명으로 남기지 않는다 (lib/suggestions/store.ts)
+    await deleteOwnerSuggestions(ownerId);
     return removed;
   });
 }

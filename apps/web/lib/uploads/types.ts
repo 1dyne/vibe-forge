@@ -42,6 +42,64 @@ export type UploadHollow = {
   cavities: number;
 };
 
+/** 서버가 만든 속 빈 파일의 조각 하나 (한 덩어리 whole, 가른 두 쪽 a·b). 값은 내보낼 파일 바이트를 다시 읽어 잰 것이다 */
+export type HollowPiece = {
+  piece: "whole" | "a" | "b";
+  label: string;
+  triangles: number;
+  bytes: number;
+  sizeMm: [number, number, number];
+  /** 재료의 부피 mm³ */
+  volumeMm3: number;
+  /** 모든 모서리가 두 면에 물려 있고 방향이 한결같은지 */
+  closed: boolean;
+  openEdges: number;
+  /** 메시 검사 결과 (print-check) */
+  findings: UploadFinding[];
+  skipped: string[];
+};
+
+/**
+ * 서버가 올린 파일의 속을 비워 만든 결과 (lib/uploads/hollow-make.ts). 사람이 화면에서 '속 비우기'를 눌렀을 때만 생긴다.
+ * 속 빈 한 덩어리 파일은 올린 파일과 같은 저장소에 같은 방법으로 잠가 두고(id·key), 가른 두 쪽은 내려받을 때 그 파일을 갈라 낸다.
+ */
+export type UploadHollowed = {
+  id: string;
+  /** 내용을 푸는 열쇠. AI가 읽는 도구 결과에는 내보내지 않는다 */
+  key: string;
+  bytes: number;
+  sha256: string;
+  madeAt: string;
+  wallMm: number;
+  /** 벽 두께를 어디서 가져왔는지: 이은 부위의 값인지, 사람이 화면에 적은 값인지 */
+  wallFrom: "region" | "person";
+  mode: "split" | "whole";
+  /** 격자 한 칸 mm, 바라던 칸 mm(상한 때문에 키웠으면 cellMm이 더 크다), 점의 수, 안쪽 면을 몇 칸마다 뽑았는지 */
+  grid: { cellMm: number; wantedCellMm: number; nodes: number; stride: number };
+  outerMm3: number;
+  /** 빈 속의 부피: 안쪽 면으로 잰 값과 격자 점으로 센 값 */
+  cavityMm3: number;
+  cavityGridMm3: number;
+  /** 남은 재료의 부피 (겉 - 빈 속, 구멍을 뚫었으면 그만큼 더 적다) */
+  shellMm3: number;
+  cavities: number;
+  filledSmall: number;
+  /** 가장 큰 빈 방의 상자 [가로, 세로, 높이] mm */
+  cavityBoxMm: [number, number, number];
+  /** 안쪽 면의 점에서 겉면까지 다시 잰 가장 짧은 거리 mm 와 잰 점의 수 */
+  minWallMm: number;
+  wallSamples: number;
+  /** 안 부품 묶음의 상자가 빈 속에 들어가는 자리가 있는지 (격자에서 여섯 방향으로 밀어 넣어 본 값) */
+  fit: { verdict: "fits" | "short" | "no_parts"; text: string };
+  /** 가르기: 됐으면 축과 자리, 못 했으면 이유(그때는 한 덩어리만 낸다). 가르지 않았으면 null */
+  split: { ok: true; axis: "x" | "y" | "z"; atMm: number; askedMm: number } | { ok: false; why: string } | null;
+  /** 물 빼는 구멍 (레진, 사람이 값을 줬을 때만) */
+  drain: { diameterMm: number; holes: number; notes: string[] } | null;
+  pieces: HollowPiece[];
+  notes: string[];
+  timing: { totalMs: number; triangles: number; heapMb: number; stages: Array<{ stage: string; ms: number }> };
+};
+
 export type ShapeUpload = {
   id: string;
   /** 사람이 올린 파일 이름 (경로·제어 문자는 뺀다) */
@@ -60,16 +118,27 @@ export type ShapeUpload = {
   skipped: string[];
   /** 속이 비었는지 잰 값. 이 기능이 생기기 전에 올린 파일에는 없다(화면의 '속 분석하기'나 list_shape_uploads가 채운다) */
   hollow?: UploadHollow;
+  /** 서버가 속을 비워 만든 파일의 요약. 사람이 '속 비우기'를 눌렀을 때만 생긴다 */
+  hollowed?: UploadHollowed;
   /** 재지 못한 형식일 때 사람에게 보일 이유 */
   note?: string;
   /** 이 파일을 제작 파일로 쓰는 하우징 부위 id */
   regionId?: string;
   /** 원작 저장소의 어느 외형 파일을 받아 올린 것인지 (referenceBuild.shapeFiles의 id) */
   originFileId?: string;
+  /** 그림에서 만든 외형이면 무엇으로 만들었는지 (lib/shape3d.ts). 사람이 직접 올린 파일에는 없다 */
+  origin?: import("../shape3d").GeneratedOrigin;
+  /** 크기를 맞춘 기록. 가장 긴 변을 몇 mm로 맞췄는지와 몇 배 했는지 (service.ts의 rescaleUpload) */
+  scale?: { longestMm: number; factor: number; fromSizeMm: [number, number, number]; at: string };
 };
 
+/** 크기 맞추기에서 받는 가장 긴 변의 범위(mm) */
+export const SCALE_RANGE = { min: 5, max: 2000 } as const;
+/** 그림에서 만든 외형은 실제 치수가 없다. 크기를 정하기 전에는 치수와 '들어가는지'를 믿으면 안 된다 */
+export const needsScale = (u: Pick<ShapeUpload, "origin" | "scale" | "measure">) => u.origin?.kind === "generated" && !u.scale && !!u.measure;
+
 /** 도구 결과·화면에 내보내는 모양: 열쇠를 뺀다 */
-export type ShapeUploadView = Omit<ShapeUpload, "key"> & { downloadUrl: string };
+export type ShapeUploadView = Omit<ShapeUpload, "key" | "hollowed"> & { downloadUrl: string; hollowed?: Omit<UploadHollowed, "key"> };
 
 export const FORMAT_LABEL: Record<UploadFormat, string> = { stl: "STL", "3mf": "3MF", step: "STEP" };
 

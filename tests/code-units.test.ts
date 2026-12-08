@@ -3,6 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { NextRequest } from "next/server";
+import type { AddressInfo } from "node:net";
+import { createWorker } from "../services/compile-worker/src/server";
 // mcp-tools를 먼저 불러야 tool-kit의 공용 함수가 채워진다.
 import { callTool, TOOLS } from "../apps/web/lib/mcp-tools";
 import { GET as codeGet } from "../apps/web/app/api/code/[projectId]/route";
@@ -349,6 +351,42 @@ describe("스펙 3 · 장치를 골라 그 장치의 보드로 컴파일한다",
     const code = await r.code();
     expect(code.units.find((u: J) => u.id === "motor").lastCompile).toMatchObject({ ok: true, unitId: "motor", board: "ESP32 DevKit V1", by: "ai" });
     expect(code.units.find((u: J) => u.id === "pi").lastCompile).toBeNull();
+  });
+
+  it("컴파일 서버에 맡길 때(CODE_COMPILE=remote)도 장치를 골라 그 장치의 보드와 폴더만 보내고, 핀 어긋남은 보내기 전에 막는다", async () => {
+    const seen: RunRequest[] = [];
+    const worker = createWorker({ token: "units-worker-token-0123456789abcdef0123", concurrency: 2, queueMax: 8, queueWaitMs: 5_000, maxBodyBytes: 1_500_000, maxSourceBytes: 600_000, maxFiles: 200,
+      probe: async () => ({ available: true, reason: null, isolation: "namespace", network: "blocked", cores: ["esp32:esp32"], libraries: [], cli: "x", detail: [] }),
+      runner: async (request) => { seen.push(request); const name = `${request.sketchName}.ino`; return { ok: true, log: "ok", isolation: "namespace", files: [{ name: `${name}.bootloader.bin`, data: new Uint8Array(10) }, { name: `${name}.partitions.bin`, data: new Uint8Array(10) }, { name: "boot_app0.bin", data: new Uint8Array(10) }, { name: `${name}.bin`, data: new Uint8Array(100) }] }; } });
+    await new Promise<void>((resolve) => worker.server.listen(0, "127.0.0.1", resolve));
+    try {
+      vi.stubEnv("CODE_COMPILE", "remote");
+      vi.stubEnv("CODE_COMPILE_URL", `http://127.0.0.1:${(worker.server.address() as AddressInfo).port}`);
+      vi.stubEnv("CODE_COMPILE_TOKEN", "units-worker-token-0123456789abcdef0123");
+      setCompileRunner(null);
+      const r = await robot("워커 로봇");
+      await r.tool("code_list");
+      const none = await r.tool("code_compile");
+      expect(none.structuredContent).toMatchObject({ compiled: false, reason: "pick_unit" });
+      expect((await r.tool("code_compile", { unitId: "pi" })).structuredContent).toMatchObject({ compiled: false, reason: "linux" });
+      expect(seen).toHaveLength(0);
+      const motor = await r.tool("code_compile", { unitId: "motor" });
+      expect(motor.structuredContent).toMatchObject({ compiled: true, ok: true, unitId: "motor", board: "ESP32 DevKit V1", by: "server" });
+      expect(seen).toHaveLength(1);
+      expect(seen[0].fqbn).toMatch(/^esp32:esp32:esp32/);
+      expect(seen[0].files.map((f) => f.name).sort()).toEqual(["dalgrak_pins.h", "motor_firmware.ino"]);
+      expect((await r.code()).units.find((u: J) => u.id === "motor").lastCompile).toMatchObject({ ok: true, unitId: "motor" });
+      // 승인한 회로와 핀이 다르면 워커에 보내지 않는다
+      await r.tool("code_write", { path: "units/motor/drive.h", content: "#pragma once\n#define PIN_MOTOR_A1 32\n" });
+      await r.approve();
+      const refused = await r.tool("code_compile", { unitId: "motor" });
+      expect(refused.structuredContent).toMatchObject({ compiled: false, mustFix: true, unitId: "motor" });
+      expect(seen).toHaveLength(1);
+    } finally {
+      for (const name of ["CODE_COMPILE", "CODE_COMPILE_URL", "CODE_COMPILE_TOKEN"]) vi.stubEnv(name, "");
+      worker.server.closeAllConnections();
+      await new Promise<void>((resolve) => worker.server.close(() => resolve()));
+    }
   });
 
   it("화면의 컴파일 단추: 장치를 보내지 않으면 거절, 리눅스 장치는 이유, 고른 장치는 컴파일된다", async () => {

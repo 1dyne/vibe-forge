@@ -9,7 +9,8 @@ import type { LocalProject, ProductForm } from "../project-types";
 import { analyzeUpload, cleanName, formatOf, meshToBinaryStl, UPLOAD_LIMITS } from "./analyze";
 import { getUpload, newKey, putUpload, removeUpload } from "./store";
 import { analyzeHollow, hollowGuide } from "./hollow";
-import { FORMAT_LABEL, mm, sizeText, UploadError, type ShapeUpload, type ShapeUploadView } from "./types";
+import { FORMAT_LABEL, mm, needsScale, SCALE_RANGE, sizeText, UploadError, type ShapeUpload, type ShapeUploadView } from "./types";
+import type { GeneratedOrigin } from "../shape3d";
 
 // 외형 파일 올리기·지우기·부위 연결. 라우트(사람)와 도구(AI)가 같은 함수를 쓴다.
 // AI는 파일 내용을 올리지 못한다. 올리는 것은 사람이 화면에서 하고, AI는 요약(uploadView)만 읽는다.
@@ -17,8 +18,10 @@ import { FORMAT_LABEL, mm, sizeText, UploadError, type ShapeUpload, type ShapeUp
 export const downloadUrl = uploadDownloadUrl;
 
 export const uploadView = (projectId: string, u: ShapeUpload): ShapeUploadView => {
-  const { key: _key, ...rest } = u;
-  return { ...rest, downloadUrl: downloadUrl(projectId, u.id) };
+  const { key: _key, hollowed, ...rest } = u;
+  // 서버가 만든 속 빈 파일의 열쇠도 내보내지 않는다
+  const made = hollowed ? (({ key: _k, ...h }) => h)(hollowed) : undefined;
+  return { ...rest, ...(made ? { hollowed: made } : {}), downloadUrl: downloadUrl(projectId, u.id) };
 };
 
 /** 메시 검사에 쓸 이 프로젝트의 프린터 값. 모르는 값은 넣지 않는다(그 검사는 건너뛴다) */
@@ -28,13 +31,13 @@ function processOf(project: LocalProject) {
 }
 
 /** 사람이 올린 파일을 검사하고 저장한다. 소유자 검사는 부르는 쪽(라우트)이 먼저 한다 */
-export async function addUpload(project: LocalProject, rawName: string, bytes: Uint8Array, opts: { originFileId?: string } = {}): Promise<{ project: LocalProject; upload: ShapeUpload }> {
+export async function addUpload(project: LocalProject, rawName: string, bytes: Uint8Array, opts: { originFileId?: string; origin?: GeneratedOrigin } = {}): Promise<{ project: LocalProject; upload: ShapeUpload }> {
   const name = cleanName(rawName);
   if (!name || !formatOf(name)) throw new UploadError("STL, 3MF, STEP(.step·.stp) 파일만 올릴 수 있어요. 다른 형식은 CAD나 슬라이서에서 STL로 내보내 올려 주세요.", 415);
   if (bytes.length > UPLOAD_LIMITS.fileBytes()) throw new UploadError(`파일 하나는 ${Math.floor(UPLOAD_LIMITS.fileBytes() / 1_000_000)}MB까지 올릴 수 있어요. 슬라이서나 CAD에서 삼각형 수를 줄여(단순화) 다시 올려 주세요.`, 413);
   const have = project.uploads ?? [];
   if (have.length >= UPLOAD_LIMITS.perProject()) throw new UploadError(`외형 파일은 프로젝트마다 ${UPLOAD_LIMITS.perProject()}개까지 올릴 수 있어요. 안 쓰는 파일을 지운 뒤 다시 올려 주세요.`, 409);
-  if (have.reduce((s, u) => s + u.bytes, 0) + bytes.length > UPLOAD_LIMITS.projectBytes()) throw new UploadError(`이 프로젝트에 올린 파일의 합계가 ${Math.floor(UPLOAD_LIMITS.projectBytes() / 1_000_000)}MB를 넘어요. 안 쓰는 파일을 지운 뒤 다시 올려 주세요.`, 413);
+  if (have.reduce((s, u) => s + u.bytes + (u.hollowed?.bytes ?? 0), 0) + bytes.length > UPLOAD_LIMITS.projectBytes()) throw new UploadError(`이 프로젝트에 올린 파일의 합계가 ${Math.floor(UPLOAD_LIMITS.projectBytes() / 1_000_000)}MB를 넘어요. 안 쓰는 파일을 지운 뒤 다시 올려 주세요.`, 413);
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   if (have.some((u) => u.sha256 === sha256)) throw new UploadError("같은 파일이 이미 올라와 있어요.", 409);
   const analysis = analyzeUpload(name, bytes, processOf(project));
@@ -42,13 +45,16 @@ export async function addUpload(project: LocalProject, rawName: string, bytes: U
     id: randomUUID(), name, format: analysis.format, bytes: bytes.length, sha256, key: newKey(), uploadedAt: new Date().toISOString(),
     measure: analysis.measure, findings: analysis.findings, skipped: analysis.skipped, ...(analysis.note ? { note: analysis.note } : {}),
     ...(analysis.mesh && analysis.measure ? { hollow: analyzeHollow(analysis.mesh, analysis.measure.volumeMm3 != null) } : {}),
-    ...(opts.originFileId ? { originFileId: opts.originFileId } : {})
+    ...(opts.originFileId ? { originFileId: opts.originFileId } : {}),
+    ...(opts.origin ? { origin: opts.origin } : {})
   };
   await putUpload({ projectId: project.id, ownerId: project.ownerId ?? null, id: upload.id, key: upload.key, bytes });
   try {
     const updated = await mutateProject(project.id, (p) => {
       p.uploads = [...(p.uploads ?? []), upload];
       const m = upload.measure;
+      // 그림에서 만든 외형은 실제 치수가 없다. 크기를 정하기 전의 숫자를 기록에 치수처럼 적지 않는다
+      if (upload.origin) { p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: upload.uploadedAt, text: `그림 '${upload.origin.image}'에서 ${upload.origin.tool}로 만든 외형이 올라왔어요: ${upload.name}. 실제 치수가 없는 파일이라, 작업대의 '외형 파일'에서 가장 긴 변을 몇 mm로 할지 정해야 해요.` }); return; }
       p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: upload.uploadedAt, text: `외형 파일을 올렸어요: ${upload.name} (${FORMAT_LABEL[upload.format]})${m ? ` · ${sizeText(m.sizeMm)} · ${m.watertight ? "닫힌 면" : "닫히지 않은 면이 있어요"}` : " · 치수는 확인하지 못했어요"}` });
     });
     return { project: updated, upload };
@@ -60,14 +66,18 @@ export async function addUpload(project: LocalProject, rawName: string, bytes: U
 
 /** 올린 파일을 지운다. 부위에 연결돼 있었으면 그 부위는 달그락이 만든 파일로 돌아간다 */
 export async function deleteUpload(projectId: string, uploadId: string): Promise<LocalProject> {
+  let made: string | undefined;
   const updated = await mutateProject(projectId, (p) => {
     const found = (p.uploads ?? []).find((u) => u.id === uploadId);
     if (!found) throw new UploadError("올린 파일을 찾을 수 없어요.", 404);
+    made = found.hollowed?.id;
     p.uploads = (p.uploads ?? []).filter((u) => u.id !== uploadId);
     if (p.housing) p.housing = { ...p.housing, regions: p.housing.regions.map((r) => ({ ...r, outputs: regionOutputs(r, p) })) };
     p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: new Date().toISOString(), text: `올린 외형 파일을 지웠어요: ${found.name}` });
   });
   await removeUpload(projectId, uploadId);
+  // 서버가 이 파일로 만든 속 빈 파일도 함께 지운다
+  if (made) await removeUpload(projectId, made);
   return updated;
 }
 
@@ -98,6 +108,76 @@ export async function ensureHollow(project: LocalProject, only?: string): Promis
   }
   if (!found.size) return project;
   return mutateProject(project.id, (p) => { for (const u of p.uploads ?? []) { const h = found.get(u.id); if (h) u.hollow = h; } });
+}
+
+/**
+ * 크기 맞추기: 가장 긴 변이 longestMm가 되게 메시 전체를 같은 비율로 키우거나 줄인다.
+ * 그림에서 만든 외형처럼 실제 치수가 없는 파일에 쓰고, 단위가 틀린 채 올린 파일에도 쓸 수 있다.
+ * 결과는 이진 STL로 다시 저장하고(3MF였다면 STL로 바뀐다) 치수·검사·속 분석을 새로 잰다. STEP은 삼각형으로 읽지 못해 맞출 수 없다.
+ */
+export const rescaleUpload = (project: LocalProject, uploadId: string, longestMm: number) => reshapeUpload(project, uploadId, { longestMm });
+
+/** 축 하나를 중심으로 90도 돌린 좌표. 그림에서 만든 외형은 좌표축이 달라 누워 있을 수 있다 */
+const TURN: Record<"x" | "y" | "z", (x: number, y: number, z: number) => [number, number, number]> = {
+  x: (x, y, z) => [x, -z, y],
+  y: (x, y, z) => [z, y, -x],
+  z: (x, y, z) => [-y, x, z]
+};
+export type TurnAxis = keyof typeof TURN;
+
+/**
+ * 올린 메시를 고친다: 가장 긴 변을 longestMm로 맞추거나(같은 비율), 축 하나를 중심으로 90도 돌린다(turn). 둘을 함께 줘도 된다.
+ * 돌리기는 모양과 크기를 바꾸지 않고 어느 쪽이 위인지만 바꾼다.
+ */
+export async function reshapeUpload(project: LocalProject, uploadId: string, change: { longestMm?: number; turn?: TurnAxis }): Promise<LocalProject> {
+  const { longestMm, turn } = change;
+  if (longestMm == null && !turn) throw new UploadError("바꿀 것을 골라 주세요.", 400);
+  if (longestMm != null && (!Number.isFinite(longestMm) || longestMm < SCALE_RANGE.min || longestMm > SCALE_RANGE.max)) throw new UploadError(`가장 긴 변은 ${SCALE_RANGE.min}mm에서 ${SCALE_RANGE.max}mm 사이로 적어 주세요.`, 400);
+  const { upload, bytes } = await readUpload(project, uploadId);
+  if (upload.format === "step") throw new UploadError("STEP은 달그락이 삼각형으로 읽지 못해서 크기를 맞추거나 돌릴 수 없어요. CAD에서 고쳐 STL로 내보내 올려 주세요.", 422);
+  const before = analyzeUpload(upload.name, bytes);
+  if (!before.mesh || !before.measure) throw new UploadError("이 파일은 치수를 재지 못해서 크기를 맞출 수 없어요.", 422);
+  const longest = Math.max(...before.measure.sizeMm);
+  if (!(longest > 0)) throw new UploadError("이 파일은 크기가 0이라 맞출 수 없어요.", 422);
+  const factor = longestMm != null ? longestMm / longest : 1;
+  // 돌린 뒤 가장 낮은 모서리를 원점에 놓고 키운다. 좌표가 원점에서 멀리 떨어진 파일도 같은 자리에 온다
+  const src = before.mesh.positions;
+  const turned = turn ? src.slice() : src;
+  if (turn) for (let i = 0; i < src.length; i += 3) { const [x, y, z] = TURN[turn](src[i], src[i + 1], src[i + 2]); turned[i] = x; turned[i + 1] = y; turned[i + 2] = z; }
+  const min = [Infinity, Infinity, Infinity];
+  for (let i = 0; i < turned.length; i++) if (turned[i] < min[i % 3]) min[i % 3] = turned[i];
+  const positions = turned.map((v, i) => (v - min[i % 3]) * factor);
+  const stl = meshToBinaryStl({ ...before.mesh, positions });
+  if (stl.length > UPLOAD_LIMITS.fileBytes()) throw new UploadError("크기를 맞춘 파일이 올릴 수 있는 크기를 넘어요. 삼각형 수를 줄인 파일로 다시 올려 주세요.", 413);
+  const name = upload.format === "stl" ? upload.name : `${upload.name.replace(/\.[^.]+$/, "")}.stl`;
+  const after = analyzeUpload(name, stl, processOf(project));
+  const sha256 = createHash("sha256").update(stl).digest("hex");
+  if ((project.uploads ?? []).some((u) => u.id !== upload.id && u.sha256 === sha256)) throw new UploadError("같은 크기의 같은 파일이 이미 올라와 있어요.", 409);
+  const at = new Date().toISOString();
+  let staleHollow: string | undefined;
+  // 같은 id와 열쇠로 내용을 바꿔 쓴다. 기록을 고치지 못하면 원래 내용으로 되돌린다
+  await putUpload({ projectId: project.id, ownerId: project.ownerId ?? null, id: upload.id, key: upload.key, bytes: stl });
+  try {
+    const updated = await mutateProject(project.id, (p) => {
+      const u = (p.uploads ?? []).find((x) => x.id === uploadId);
+      if (!u) throw new UploadError("올린 파일을 찾을 수 없어요.", 404);
+      // 크기나 방향이 바뀌면 전에 서버가 만든 속 빈 파일은 더 맞지 않는다. 지우고 다시 만들게 한다
+      staleHollow = u.hollowed?.id;
+      delete u.hollowed;
+      Object.assign(u, { name, format: after.format, bytes: stl.length, sha256, measure: after.measure, findings: after.findings, skipped: after.skipped });
+      delete u.note;
+      if (after.mesh && after.measure) u.hollow = analyzeHollow(after.mesh, after.measure.volumeMm3 != null); else delete u.hollow;
+      // fromSizeMm은 처음 올린 때의 값을 남긴다(여러 번 맞춰도 원래 파일의 숫자를 알 수 있게)
+      if (longestMm != null) u.scale = { longestMm, factor: (u.scale?.factor ?? 1) * factor, fromSizeMm: u.scale?.fromSizeMm ?? before.measure!.sizeMm, at };
+      if (p.housing) p.housing = { ...p.housing, regions: p.housing.regions.map((r) => ({ ...r, outputs: regionOutputs(r, p) })) };
+      p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: at, text: longestMm != null ? `외형 파일 ${name}의 크기를 맞췄어요: 가장 긴 변 ${mm(longestMm)}mm · ${sizeText(after.measure!.sizeMm)}` : `외형 파일 ${name}을 90도 돌렸어요.` });
+    });
+    if (staleHollow) await removeUpload(project.id, staleHollow).catch(() => {});
+    return updated;
+  } catch (error) {
+    await putUpload({ projectId: project.id, ownerId: project.ownerId ?? null, id: upload.id, key: upload.key, bytes }).catch(() => {});
+    throw error;
+  }
 }
 
 /** 3D 미리보기용 이진 STL. 형식이 3MF여도 화면은 같은 것을 그린다. STEP은 그릴 수 없다 */
@@ -158,6 +238,8 @@ export function uploadsBrief(project: LocalProject) {
     ...uploadView(project.id, u),
     regionName: project.housing?.regions.find((r) => r.id === u.regionId)?.name ?? null,
     fit: uploadFit(project, u),
+    // 그림에서 만든 외형인데 아직 크기를 정하지 않았다: 치수·속 분석의 숫자는 실제 값이 아니다
+    needsScale: needsScale(u),
     // 속이 비었는지, 어디가 얼마나 모자란지, 슬라이서 안내, 달그락이 만드는 것
     inside: hollowGuide(project, u)
   }));

@@ -4,6 +4,7 @@ import { getProject } from "../../../../../../lib/local-project-store";
 import { workbenchItems } from "../../../../../../lib/workbench";
 import { partStl } from "../../../../../../lib/mockup-stl";
 import { buildRegion, SolidError } from "../../../../../../lib/housing-solid";
+import { unfoldFile } from "../../../../../../lib/housing-unfold-pdf";
 import { fabricationBlockers, fabricationNext } from "../../../../../../lib/housing-fit";
 
 async function handleGET(request: NextRequest, context: { params: Promise<{ id: string; itemId: string }> }) {
@@ -35,6 +36,17 @@ async function handleGET(request: NextRequest, context: { params: Promise<{ id: 
       if (!piece) return Response.json({ error: "작업물을 찾을 수 없습니다." }, { status: 404 });
       body = piece.stl as unknown as BodyInit;
     } catch (error) { return Response.json({ error: error instanceof SolidError ? error.message : "이 부위는 파일로 만들지 못했어요. 도형과 벽 두께를 확인해 주세요." }, { status: 422 }); }
+  }
+  if (item.generate?.kind === "unfold" && found) {
+    // 전개도: 글꼴(쓰는 글자만)을 넣은 SVG와 PDF를 만든다. 둘이 같은 글꼴로 같게 보인다
+    try {
+      const made = unfoldFile(found, item.generate.regionId, item.generate.format);
+      if (!made) return Response.json({ error: "작업물을 찾을 수 없습니다." }, { status: 404 });
+      body = made as BodyInit;
+    } catch (error) {
+      console.error("unfold file failed", error);
+      return Response.json({ error: "전개도 파일을 만들지 못했어요. 서버에 전개도 글꼴 파일이 있는지 확인이 필요해요." }, { status: 500 });
+    }
   }
   return new Response(body, { headers: {
     "content-type": item.mimeType,

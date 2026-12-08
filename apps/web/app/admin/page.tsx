@@ -1,6 +1,7 @@
 "use client";
 import { FormEvent, useEffect, useState } from "react";
 import Keyring from "./keyring";
+import AdminSuggestions from "./suggestions";
 
 type User = { id: string; name: string; webAi: boolean; aiPath?: "web" | "own"; credit?: { balanceUsd: number; spentUsd: number }; createdAt: string; revokedAt: string | null; source?: "operator" | "signup"; auth?: "password" | "google" | "link"; email?: string; emailVerifiedAt?: string | null; lock?: "password" | "server" | "link" };
 type Invite = { id: string; label: string; maxUses: number; used: number; expiresAt: string | null; createdAt: string; disabledAt: string | null };
@@ -71,7 +72,7 @@ export default function AdminPage() {
     if (!r.ok) setError(b.error); else await load();
   }
   return <main className="admin-shell">
-    <header><h1>참여자 관리</h1><a href="/admin/find#entries">입구별 가입 흐름 →</a> <a href="/">← 대장간으로</a></header>
+    <header><h1>참여자 관리</h1><a href="#suggestions">건의 ↓</a> <a href="/admin/find#entries">입구별 가입 흐름 →</a> <a href="/">← 대장간으로</a></header>
     {error && <div role="alert" className="error-banner">{error}</div>}
     <section className="admin-card">
       <h2>웹 안의 AI 지출</h2>
@@ -131,6 +132,7 @@ export default function AdminPage() {
         {!users.length && <tr><td colSpan={5} className="muted">아직 초대한 참여자가 없어요.</td></tr>}
       </tbody></table>
     </section>
+    <AdminSuggestions />
     <Keyring />
   </main>;
 }
