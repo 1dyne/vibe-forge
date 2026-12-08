@@ -1,7 +1,8 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { googleConfigured } from "../../lib/google";
-import { signupMode } from "../../lib/policies";
+import { mailConfigured } from "../../lib/mailer";
+import { emailSignupOpen, signupMode } from "../../lib/policies";
 import { viewerFromCookie } from "../../lib/viewer";
 import ParticipantLogin from "./participant-login";
 
@@ -34,7 +35,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <p className="eyebrow">나만의 제작 작업 공간</p>
         <h1>달그락 대장간<em className="beta-badge">베타</em></h1>
         {params.error && MESSAGES[params.error] && <p className="login-error" role="alert">{MESSAGES[params.error]}</p>}
-        <ParticipantLogin next={next} google={googleConfigured()} unlock={params.unlock === "1"} canJoin={signupMode() !== "closed"} />
+        <ParticipantLogin next={next} google={googleConfigured()} unlock={params.unlock === "1"} canJoin={signupMode() !== "closed"} emailOpen={emailSignupOpen() && mailConfigured()} startByEmail={params.error === "google_taken"} />
         {operatorReady && <details className="operator-login" open>
           <summary>운영자 로그인</summary>
           <form method="post" action="/api/session">

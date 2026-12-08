@@ -4,7 +4,8 @@ import type { DevProfile, LocalProject } from "./project-types";
 // Shared by the server (MCP tools) and the dashboard, so no Node imports here.
 
 export const emptyDevProfile = (): DevProfile => ({ codingExperience: "unanswered", tool: "undecided", os: "unanswered", installed: [], confirmed: false });
-export const DEV_INSTALL_OPTIONS = ["Node.js", "Git", "VS Code", "GitHub 계정", "Arduino IDE"];
+// 편집기(VS Code, Arduino IDE)는 "코드를 만들 때 쓸 도구"에서 묻는다. 여기서 또 묻지 않는다.
+export const DEV_INSTALL_OPTIONS = ["Node.js", "Git", "GitHub 계정"];
 export const CODING_EXPERIENCE: Record<DevProfile["codingExperience"], string> = {
   unanswered: "아직 답변 안 함",
   none: "처음이에요 · 터미널도 낯설어요",
@@ -12,6 +13,65 @@ export const CODING_EXPERIENCE: Record<DevProfile["codingExperience"], string> =
   independent: "직접 코드를 고치고 실행할 수 있어요"
 };
 export const DEV_TOOLS: Record<DevProfile["tool"], string> = { undecided: "아직 모르겠어요", claude_code: "Claude Code", codex: "Codex" };
+
+// 코드를 만들 때 쓰는 도구. 여러 개를 고를 수 있다(devProfile.tools). 목록에 없는 것은 직접 적는다.
+// 예전 기록은 하나만 골랐다(devProfile.tool). tool은 설치 안내가 고르는 "대표 도구"로 계속 남는다.
+export const DEV_TOOL_GROUPS: Array<{ title: string; options: Array<{ id: string; label: string }> }> = [
+  { title: "AI 코딩 도구", options: [
+    { id: "claude_code", label: "Claude Code" }, { id: "codex", label: "Codex" }, { id: "cursor", label: "Cursor" },
+    { id: "github_copilot", label: "GitHub Copilot" }, { id: "antigravity", label: "Antigravity" }, { id: "cline", label: "Cline" }, { id: "replit", label: "Replit" }
+  ] },
+  { title: "코드 편집기·개발 환경", options: [
+    { id: "vscode", label: "VS Code" }, { id: "arduino_ide", label: "Arduino IDE" }, { id: "platformio", label: "PlatformIO" },
+    { id: "thonny", label: "Thonny" }, { id: "jetbrains", label: "JetBrains (CLion·PyCharm)" }
+  ] }
+];
+export const DEV_TOOL_OPTIONS = DEV_TOOL_GROUPS.flatMap((g) => g.options);
+export const DEV_TOOLS_MAX = 20;
+export const devToolLabel = (id: string) => DEV_TOOL_OPTIONS.find((o) => o.id === id)?.label ?? id;
+// 예전에는 "컴퓨터에 이미 설치된 것"에서 편집기도 함께 물었다. 그 답은 도구 쪽으로 읽는다.
+const LEGACY_INSTALLED_TOOL: Record<string, string> = { "VS Code": "vscode", "Arduino IDE": "arduino_ide" };
+const cleanTools = (tools: string[]) => [...new Set(tools.map((t) => {
+  const text = String(t).trim().slice(0, 40);
+  // 이름으로 적어 보내도 목록의 것이면 같은 항목으로 읽는다
+  return DEV_TOOL_OPTIONS.find((o) => o.id === text || o.label.toLowerCase() === text.toLowerCase())?.id ?? text;
+}).filter((t) => t && t !== "undecided"))].slice(0, DEV_TOOLS_MAX);
+
+/** 고른 도구 목록. null = 아직 답하지 않음, [] = "아직 모르겠어요". 예전의 한 개짜리 기록은 한 개짜리 목록으로 읽는다 */
+export function devToolsOf(profile: DevProfile | undefined): string[] | null {
+  if (!profile) return null;
+  const legacy = (profile.installed ?? []).map((name) => LEGACY_INSTALLED_TOOL[name]).filter(Boolean);
+  if (Array.isArray(profile.tools)) return cleanTools([...profile.tools, ...legacy]);
+  const old = profile.tool && profile.tool !== "undecided" ? [profile.tool] : [];
+  return old.length || legacy.length ? cleanTools([...old, ...legacy]) : null;
+}
+/** 사람이 읽는 한 줄. 답이 없으면 빈 글 */
+export function devToolsText(profile: DevProfile | undefined): string {
+  const tools = devToolsOf(profile);
+  return tools == null ? "" : tools.length ? tools.map(devToolLabel).join(", ") : "아직 모르겠어요";
+}
+/** 도구 목록을 바꾼다. 대표 도구(tool)를 목록에 맞추고, 편집기 이름을 설치된 것에서 뺀다 */
+export function withDevTools(profile: DevProfile, tools: string[]): DevProfile {
+  const next = cleanTools(tools);
+  const tool: DevProfile["tool"] = profile.tool !== "undecided" && next.includes(profile.tool) ? profile.tool : next.includes("claude_code") ? "claude_code" : next.includes("codex") ? "codex" : "undecided";
+  return { ...profile, tools: next, tool, installed: (profile.installed ?? []).filter((name) => !LEGACY_INSTALLED_TOOL[name]) };
+}
+/**
+ * 저장하기 전에 한 모양으로 맞춘다. tools를 보내지 않은 예전 방식(tool 하나만)도 받는다:
+ * 그때는 전에 저장된 목록을 지우지 않고, 보낸 tool이 목록에 없으면 더한다.
+ */
+export function normalizeDevProfile(input: DevProfile, previous?: DevProfile): DevProfile {
+  if (Array.isArray(input.tools)) {
+    const next = withDevTools(input, [...input.tools, ...(devToolsOf({ ...input, tools: [] }) ?? [])]);
+    // AI가 tools를 비워 보내면서 tool은 골라 보냈다면 그 하나를 목록으로 본다
+    return next.tools!.length || input.tool === "undecided" ? next : withDevTools(input, [input.tool]);
+  }
+  const kept = devToolsOf(previous) ?? [];
+  const now = devToolsOf(input) ?? [];
+  const merged = [...now, ...kept.filter((t) => !now.includes(t))];
+  if (!merged.length && !Array.isArray(previous?.tools)) { const { tools: _none, ...rest } = input; return rest; }
+  return withDevTools(input, merged);
+}
 
 export function devProfileMissing(profile: DevProfile | undefined): string[] {
   const p = profile ?? emptyDevProfile();
@@ -113,7 +173,7 @@ ${spec.learningSteps.map((s, i) => `${i + 1}. **${s.step}**\n   ${s.explain}`).j
 ## 사용자
 - 코딩 경험: ${level}
 - 컴퓨터: ${{ unanswered: "확인 필요", mac: "Mac", windows: "Windows", linux: "Linux" }[profile.os]}
-- 설치된 것: ${profile.installed.join(", ") || "확인 필요"}
+- 설치된 것: ${profile.installed.join(", ") || "확인 필요"}${devToolsOf(profile)?.length ? `\n- 쓰는 도구: ${devToolsText(profile)}` : ""}
 - 경험 수준에 맞춰 설명해요. 명령어를 실행하기 전에 무엇을 하는 명령인지 한 줄로 말하고, 한 번에 한 단계씩 진행해요. 목표를 임의로 줄이지 않아요.
 
 ## 진행 방식

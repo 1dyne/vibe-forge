@@ -44,7 +44,7 @@ export default function OwnedPartsField({ parts, onChange, max = 120 }: { parts:
 
   return <fieldset className="owned-parts">
     <legend>가지고 있는 부품 <small>(선택)</small></legend>
-    <small className="muted">적어두면 부품목록에서 이미 가진 것은 빼고 보여줘요. 아는 부품이면 사양까지 같이 봐서 회로 검사에 씁니다.</small>
+    <small className="muted">적어두면 살 것에서 빼요.</small>
 
     {parts.length > 0 && <ul className="owned-items">{parts.map((item) => <li key={item.id}>
       <span>

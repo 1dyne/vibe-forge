@@ -19,6 +19,7 @@
 |---|---|---|
 | `SIGNUP_MODE` | `open`(누구나) / `invite`(초대 코드 필요) / `closed` | 기본 `closed`: 가입 화면이 닫힘 |
 | `RESEND_API_KEY`, `MAIL_FROM` | Resend에서 도메인 인증 후 키, 보내는 주소(예: `달그락 대장간 <no-reply@도메인>`) | 이메일 가입이 "메일 발송이 아직 준비되지 않았어요"로 실패 |
+| `EMAIL_SIGNUP` | `on`이면 이메일·비밀번호 가입을 받는다. `RESEND_API_KEY`·`MAIL_FROM`도 있어야 가입 화면에 나온다 | 꺼짐: 가입 화면에 구글만 보이고, 로그인 화면은 "이메일로 로그인" 버튼 대신 "이메일로 가입했다면 여기로" 글 링크만 둔다(이미 가입한 이메일 계정의 로그인은 그대로 된다) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google Cloud OAuth 클라이언트(웹). 승인된 리디렉션 URI: `<APP_BASE_URL>/api/auth/google/callback` | 구글 버튼이 안 보임 |
 | `VAULT_MASTER_KEY` | 32자 이상 무작위. **따로 백업** | 구글 가입이 실패 |
 | `SUGGEST_VILLAGE` | `on`이면 건의 양식에 "마을 안건으로도 올리기"가 보임(`docs/SHAPE3D.md` 7절). 마을 화면에 올리는 부분은 아직 없음 | 꺼짐: "마을이 열리면 안건으로도 올릴 수 있어요"만 보임 |

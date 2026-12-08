@@ -9,6 +9,7 @@ import { withHardwareLead, AGENTS, emptyProfile, transition, workflowFor } from 
 import { approvedCad, blockingChecks } from "../../../../../lib/build-pipeline";
 import { pushActivity, recordAssembly, resetStage } from "../../../../../lib/mcp-tools";
 import type { DevProfile, MakerProfile } from "../../../../../lib/project-types";
+import { normalizeDevProfile } from "../../../../../lib/dev-handoff";
 import { unackedRisks } from "../../../../../lib/safety";
 import { validateLog } from "../../../../../lib/contract";
 import { snapshot, RESTORABLE, FIELD_LABEL } from "../../../../../lib/history";
@@ -36,7 +37,7 @@ const Input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("start_mode"), mode: z.enum(["instruction", "step"]) }),
   z.object({ action: z.literal("evidence"), taskId: z.string(), text: z.string().trim().min(1).max(3000) }),
   z.object({ action: z.literal("task_mark"), taskId: z.string(), mark: z.enum(["checked", "skipped", "ready"]), note: z.string().trim().max(500).optional() }),
-  z.object({ action: z.literal("dev_profile"), devProfile: z.object({ codingExperience: z.enum(["unanswered", "none", "guided", "independent"]), tool: z.enum(["undecided", "claude_code", "codex"]), os: z.enum(["unanswered", "mac", "windows", "linux"]), installed: z.array(z.string().max(40)).max(12), confirmed: z.boolean() }).strict() }),
+  z.object({ action: z.literal("dev_profile"), devProfile: z.object({ codingExperience: z.enum(["unanswered", "none", "guided", "independent"]), tool: z.enum(["undecided", "claude_code", "codex"]), tools: z.array(z.string().trim().min(1).max(40)).max(20).optional(), os: z.enum(["unanswered", "mac", "windows", "linux"]), installed: z.array(z.string().max(40)).max(12), confirmed: z.boolean() }).strict() }),
   z.object({ action: z.literal("assembly_report"), step: z.number().int().min(1).max(20), cardId: z.string().regex(/^(s\d+-c\d+|lib:[a-z0-9-]+)$/).optional(), text: z.string().trim().min(1).max(1000), value: z.number().finite().nullable().optional(), yes: z.boolean().nullable().optional() }),
   z.object({ action: z.literal("detail_request"), step: z.number().int().min(1).max(20), level: z.enum(["beginner", "micro"]) }),
   z.object({ action: z.literal("choose_finish"), route: z.enum(["own_tool", "easy_tool", "learn", "outsource", "hand_finish", "makerspace", "simplify"]) }),
@@ -161,7 +162,8 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         (p as unknown as Record<string, unknown>)[snap.field] = JSON.parse(snap.snapshot);
         announce(`${FIELD_LABEL[snap.field]}를 ${new Date(snap.at).toLocaleString("ko-KR")} 버전으로 되돌렸어요. 되돌리기 전 버전도 기록에 남아 있어요.`);
       } else if (input.action === "dev_profile") {
-        w.devProfile = input.devProfile as DevProfile;
+        // tools 없이 tool 하나만 보내는 예전 화면도 받는다. 그때는 저장된 도구 목록을 지우지 않는다.
+        w.devProfile = normalizeDevProfile(input.devProfile as DevProfile, w.devProfile);
       } else if (input.action === "agents") {
         w.activeAgents = withHardwareLead([...new Set(input.agents)]);
         announce(`함께할 팀을 ${w.activeAgents.map((a) => AGENTS[a].name).join(" · ")}으로 변경했어요. 공통 프로젝트 기록을 함께 참고합니다.`);
@@ -220,7 +222,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
     if (input.action === "dev_profile") {
       const owner = ownerIdOf(viewer);
       const account = (await getMakerProfile(owner)) ?? emptyProfile();
-      await saveMakerProfile({ ...account, devProfile: input.devProfile as DevProfile }, owner);
+      await saveMakerProfile({ ...account, devProfile: workflowFor(updated).devProfile ?? (input.devProfile as DevProfile) }, owner);
     }
     return NextResponse.json({ project: updated });
   } catch (error) {

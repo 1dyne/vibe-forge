@@ -35,7 +35,7 @@ export const PersonProfileSchema = z.object({
   toolsConfirmed: z.boolean(),
   firmwareExperience: z.enum(["unanswered", "none", "guided", "independent"]),
   solderingSkill: z.enum(["unanswered", "none", "tried", "comfortable"]).optional(),
-  printerAccess: z.enum(["unanswered", "own", "makerspace", "service", "none"]).optional(),
+  printerAccess: z.enum(["unanswered", "own", "makerspace_have", "makerspace", "service", "none"]).optional(),
   region: z.string().max(60).optional(),
   travelRange: z.enum(["unanswered", "walk", "transit30", "transit60", "car"]).optional(),
   makerspaces: z.array(MakerSpaceSchema).max(10).optional(),
@@ -46,6 +46,7 @@ export const PersonProfileSchema = z.object({
   devProfile: z.object({
     codingExperience: z.enum(["unanswered", "none", "guided", "independent"]),
     tool: z.enum(["undecided", "claude_code", "codex"]),
+    tools: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
     os: z.enum(["unanswered", "mac", "windows", "linux"]),
     installed: z.array(z.string().max(40)).max(12),
     confirmed: z.boolean()
