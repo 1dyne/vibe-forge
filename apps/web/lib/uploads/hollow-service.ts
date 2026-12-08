@@ -98,7 +98,16 @@ export async function hollowUpload(project: LocalProject, uploadId: string, inpu
       throw error;
     }
     // 턱과 핀을 넣은 두 조각은 검증한 그 바이트를 저장해 둔다(내려받을 때 다시 만들지 않는다). 평평하게 가른 조각은 전처럼 내려받을 때 한 덩어리를 가른다
-    const jointHalves = build.summary.joint?.applied && build.halves ? build.halves : null;
+    let jointHalves = build.summary.joint?.applied && build.halves ? build.halves : null;
+    if (jointHalves && build.flat && storedBytes(project.uploads, uploadId) + build.whole.length <= UPLOAD_LIMITS.projectBytes() && storedBytes(project.uploads, uploadId) + build.whole.length + jointHalves[0].length + jointHalves[1].length > UPLOAD_LIMITS.projectBytes()) {
+      // 한 덩어리는 들어가는데 턱과 핀을 넣은 두 조각까지는 못 넣는다: 파일을 못 내는 것보다 평평한 조각이 낫다
+      const why = `턱과 핀을 넣은 두 조각(${((jointHalves[0].length + jointHalves[1].length) / 1_000_000).toFixed(1)}MB)을 저장하면 이 프로젝트의 파일 합계가 ${Math.floor(UPLOAD_LIMITS.projectBytes() / 1_000_000)}MB를 넘어서 평평하게 가른 조각으로 냈어요. 안 쓰는 파일을 지우거나 삼각형 수를 줄인 뒤 다시 해 주세요.`;
+      const j = build.summary.joint!;
+      build.summary.joint = { ...j, applied: false, lip: { ok: false, why }, pins: { ok: false, why }, checks: [], fellBack: [...j.fellBack, why] };
+      build.summary.pieces.splice(1, 2, ...build.flat);
+      build.summary.notes.push("가른 면은 평평하게 막혀 있어요. 두 쪽을 맞추는 턱이나 핀이 없어서, 접착제나 테이프로 붙이거나 슬라이서의 자르기 기능에서 맞춤 핀을 넣어야 해요.");
+      jointHalves = null;
+    }
     const made = build.whole.length + (jointHalves ? jointHalves[0].length + jointHalves[1].length : 0);
     const total = storedBytes(project.uploads, uploadId) + made;
     if (total > UPLOAD_LIMITS.projectBytes()) throw new UploadError(`속 빈 파일(${(made / 1_000_000).toFixed(1)}MB)을 더하면 이 프로젝트의 파일 합계가 ${Math.floor(UPLOAD_LIMITS.projectBytes() / 1_000_000)}MB를 넘어요. 안 쓰는 파일을 지운 뒤 다시 해 주세요.`, 413);
@@ -117,7 +126,7 @@ export async function hollowUpload(project: LocalProject, uploadId: string, inpu
         old = hollowedIds(u.hollowed);
         u.hollowed = hollowed;
         const s = hollowed.split;
-        p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: hollowed.madeAt, text: `올린 외형 파일의 속을 비웠어요: ${u.name} · 벽 ${mm(hollowed.wallMm)}mm · 빈 속 ${(hollowed.cavityMm3 / 1000).toFixed(1)}cm³${s?.ok ? ` · ${HALF_LABEL[s.axis].join("과 ")}으로 갈랐어요${hollowed.joint?.applied ? ` · ${[hollowed.joint.lip.ok ? "맞춤 턱" : "", hollowed.joint.pins.ok ? `핀 ${hollowed.joint.pins.count}개` : ""].filter(Boolean).join("과 ")}을 넣었어요` : " · 턱과 핀 없이 평평해요"}` : s ? " · 가르지 못해 한 덩어리로 냈어요" : " · 한 덩어리"}` });
+        p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: hollowed.madeAt, text: `올린 외형 파일의 속을 비웠어요: ${u.name} · 벽 ${mm(hollowed.wallMm)}mm · 빈 속 ${(hollowed.cavityMm3 / 1000).toFixed(1)}cm³${s?.ok ? ` · ${HALF_LABEL[s.axis].join("과 ")}으로 갈랐어요${hollowed.joint?.applied ? ` · ${hollowed.joint.lip.ok ? (hollowed.joint.pins.ok ? `맞춤 턱과 핀 ${hollowed.joint.pins.count}개를` : "맞춤 턱을") : hollowed.joint.pins.ok ? `맞춤 핀 ${hollowed.joint.pins.count}개를` : "맞춤 자리를"} 넣었어요` : " · 턱과 핀 없이 평평해요"}` : s ? " · 가르지 못해 한 덩어리로 냈어요" : " · 한 덩어리"}` });
       });
       for (const id of old) await removeUpload(project.id, id).catch(() => {});
       return { project: updated, hollowed };

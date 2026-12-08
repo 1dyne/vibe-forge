@@ -2,7 +2,7 @@ import type { IndexedMesh } from "@dalgeurak/print-check";
 import { requiredInner } from "../housing-fit";
 import { printToleranceOf, proposeSplit, type SplitAxis } from "../housing-make";
 import type { LocalProject } from "../project-types";
-import { mm, type HollowJoint, type HollowedView, type ShapeUpload, type UploadHollow } from "./types";
+import { mm, mm2, type HollowJoint, type HollowedView, type ShapeUpload, type UploadHollow } from "./types";
 
 // 올린 외형 파일(캐릭터 껍데기 등)의 속: 이미 비어 있는지, 안 부품에 얼마나 모자란지, 어떻게 비울지.
 //
@@ -173,21 +173,21 @@ export function jointLines(j: HollowJoint, a: string, b: string): string[] {
     const same = !j.lip.ok && !j.pins.ok && j.lip.why === j.pins.why;
     return [same && !j.lip.ok ? `맞춤 턱과 핀: 넣지 않았어요. ${j.lip.why} 가른 면은 평평해요.` : `맞춤 턱과 핀: 넣지 않았어요. 턱: ${j.lip.ok ? "" : j.lip.why} 핀: ${j.pins.ok ? "" : j.pins.why} 가른 면은 평평해요.`, ...j.fellBack.map((x) => `검증에서 떨어진 것: ${x}`)];
   }
-  const out: string[] = [`끼움 여유: ${mm(j.clearanceMm!)}mm (${CLEARANCE_FROM[j.clearanceFrom ?? "person"]}). 턱과 홈 사이, 핀과 구멍 사이에 이만큼 틈을 뒀어요.`];
+  const out: string[] = [`끼움 여유: ${mm2(j.clearanceMm!)}mm (${CLEARANCE_FROM[j.clearanceFrom ?? "person"]}). 턱과 홈 사이, 핀과 구멍 사이에 이만큼 틈을 뒀어요.`];
   const l = j.lip, p = j.pins;
   if (l.ok) out.push([
-    `맞춤 턱: ${a}의 가른 면에 높이 ${mm(l.heightMm)}mm, 폭 ${mm(l.widthMm)}mm인 턱이 서 있고, ${b}에는 그 턱이 들어가는 홈이 파여 있어요. 홈 바깥에는 벽이 ${mm(l.flankMm)}mm 남아요.`,
-    `가른 둘레 ${mm(l.seamMm)}mm 가운데 ${mm(l.coveredMm)}mm에 턱이 있어요(선 턱의 평균 폭 ${mm(l.meanWidthMm)}mm).`,
-    l.thinGaps ? `벽이 얇거나 기울어서 턱을 끊은 구간이 ${l.thinGaps}곳(합쳐서 약 ${mm(l.thinGapMm)}mm) 있어요. 폭이 ${mm(l.minWidthMm)}mm보다 좁아지는 곳은 끊어요.` : "벽이 얇아서 끊은 구간은 없어요.",
-    l.pinGaps ? `핀 자리 둘레 ${l.pinGaps}곳(약 ${mm(l.pinGapMm)}mm)에서는 턱을 비웠어요.` : "",
+    `맞춤 턱: ${a}의 가른 면에 높이 ${mm2(l.heightMm)}mm, 폭 ${mm2(l.widthMm)}mm인 턱이 서 있고, ${b}에는 그 턱이 들어가는 홈이 파여 있어요. 홈 바깥에는 벽이 ${mm2(l.flankMm)}mm 남아요.`,
+    `가른 둘레 ${mm2(l.seamMm)}mm 가운데 ${mm2(l.coveredMm)}mm에 턱이 있어요(선 턱의 평균 폭 ${mm2(l.meanWidthMm)}mm).`,
+    l.thinGaps ? `벽이 얇거나 기울어서 턱을 끊은 구간이 ${l.thinGaps}곳(합쳐서 약 ${mm2(l.thinGapMm)}mm) 있어요. 폭이 ${mm2(l.minWidthMm)}mm보다 좁아지는 곳은 끊어요.` : "벽이 얇아서 끊은 구간은 없어요.",
+    l.pinGaps ? `핀 자리 둘레 ${l.pinGaps}곳(약 ${mm2(l.pinGapMm)}mm)에서는 턱을 비웠어요.` : "",
     l.lowered ? "가른 자리의 벽이 기울어 있어서 턱 높이를 벽 두께의 두 배에서 벽 두께만큼으로 낮췄어요." : "",
     l.weak ?? ""
   ].filter(Boolean).join(" "));
   else out.push(`맞춤 턱: 넣지 못했어요. ${l.why}`);
   if (p.ok) out.push([
-    `맞춤 핀: 지름 ${mm(p.diameterMm)}mm, 높이 ${mm(p.heightMm)}mm인 핀 ${p.count}개가 ${a}에 서 있고, ${b}에는 지름 ${mm(p.holeMm)}mm, 깊이 ${mm(p.holeDepthMm)}mm인 구멍이 있어요.`,
-    p.bosses ? `벽이 핀을 담기에 얇아서 안벽에 지름 ${mm(p.bossMm)}mm인 덧살을 ${p.bosses}곳(조각마다) 붙였어요. 덧살은 안벽에서 빈 속으로 ${mm(p.bossReachMm)}mm쯤 들어와요. 덧살을 뺀 빈 속에도 부품 상자가 들어가는지는 다시 봤어요(부품 배치가 있을 때).` : "벽이 두꺼운 곳에 세워서 덧살은 붙이지 않았어요.",
-    `두 핀의 가운데를 단면의 가운데에서 ${mm(p.offCenterMm)}mm 비켜 놓았어요.`,
+    `맞춤 핀: 지름 ${mm2(p.diameterMm)}mm, 높이 ${mm2(p.heightMm)}mm인 핀 ${p.count}개가 ${a}에 서 있고, ${b}에는 지름 ${mm2(p.holeMm)}mm, 깊이 ${mm2(p.holeDepthMm)}mm인 구멍이 있어요.`,
+    p.bosses ? `벽이 핀을 담기에 얇아서 안벽에 지름 ${mm2(p.bossMm)}mm인 덧살을 ${p.bosses}곳(조각마다) 붙였어요. 덧살은 안벽에서 빈 속으로 ${mm2(p.bossReachMm)}mm쯤 들어와요. 덧살을 뺀 빈 속에도 부품 상자가 들어가는지는 다시 봤어요(부품 배치가 있을 때).` : "벽이 두꺼운 곳에 세워서 덧살은 붙이지 않았어요.",
+    `두 핀의 가운데를 단면의 가운데에서 ${mm2(p.offCenterMm)}mm 비켜 놓았어요.`,
     p.flipBlocked ? `${b}을 반 바퀴 돌려서는 끼워지지 않아요(서버가 맞대 봤어요).` : `${b}을 반 바퀴 돌려도 서버 계산으로는 겹치는 곳이 없었어요. 겉모양을 보고 방향을 맞춰 주세요.`,
     p.weak ?? ""
   ].filter(Boolean).join(" "));

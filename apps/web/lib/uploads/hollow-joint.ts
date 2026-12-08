@@ -1,7 +1,7 @@
 import type { IndexedMesh, ProcessSpec } from "@dalgeurak/print-check";
 import { loadKernel } from "../mockup-stl";
 import { AXIS_K, checkPiece, fromManifold, HALF_LABEL, HollowError, toManifold, type SplitAxis } from "./hollow-make";
-import { mm, type HollowJoint, type HollowPiece } from "./types";
+import { mm2 as mm, type HollowJoint, type HollowPiece } from "./types";
 
 // 속을 비워 두 쪽으로 가른 조각에 맞춤 턱과 맞춤 핀을 넣는다(서버 전용).
 // 모든 계산은 가르는 방향을 높이(z)로 돌려 놓고 한다. 아래쪽 조각(a)에 턱과 핀이 서고, 위쪽 조각(b)에 홈과 구멍이 파인다.
@@ -54,7 +54,7 @@ export type JointInput = {
   /** 덧살이 안 부품 자리를 막지 않는지 (막으면 false) */
   bossesFit?: (bosses: JointBoss[]) => boolean;
   tick?: () => Promise<void>;
-  /** 시험용: 턱만(lip), 핀만(pins) 만들어 본다. 검증을 일부러 떨어뜨린다(breakVerify) */
+  /** 시험용: 턱만(lip), 핀만(pins) 만들어 본다. breakVerify는 홈과 구멍을 파지 않아 검증(맞대면 겹침)에서 떨어지게 한다 */
   only?: "lip" | "pins"; breakVerify?: boolean;
 };
 export type JointResult = { halves: [Uint8Array, Uint8Array]; pieces: [HollowPiece, HollowPiece]; joint: Pick<HollowJoint, "lip" | "pins" | "checks" | "fellBack"> };
@@ -264,7 +264,8 @@ export async function addJoint(input: JointInput): Promise<JointResult> {
         if (bossA.length) { A = keep(A.add(keep(M.union(bossA)))); Bfull = B = keep(B.add(keep(M.union(bossB)))); }
         const posts = keep(M.union(pins.pins.map((pin) => keep(M.cylinder(pins.hp + 0.01, pins.rp, pins.rp, SEG).translate([pin.p[0], pin.p[1], at - 0.01])))));
         const holes = keep(M.union(pins.pins.map((pin) => keep(M.cylinder(pins.hp + JOINT_RULES.holeExtraMm + 0.01, pins.rp + c, pins.rp + c, SEG).translate([pin.p[0], pin.p[1], at - 0.01])))));
-        A = keep(A.add(posts)); B = keep(B.subtract(holes)); added.push(posts);
+        A = keep(A.add(posts)); added.push(posts);
+        if (!input.breakVerify) B = keep(B.subtract(holes));
         // 구멍 둘레에 벽이 남는지: 구멍보다 (덧살 벽의 85%)만큼 큰 원기둥이 구멍을 뚫기 전의 조각 안에 다 들어 있어야 한다
         const around = keep(M.union(pins.pins.map((pin) => keep(M.cylinder(pins.hp + JOINT_RULES.holeExtraMm - 0.1, pins.rp + c + JOINT_RULES.keepRatio * pins.bw, pins.rp + c + JOINT_RULES.keepRatio * pins.bw, SEG).translate([pin.p[0], pin.p[1], at + 0.05])))));
         const outside = vol(around.subtract(Bfull));
@@ -276,7 +277,8 @@ export async function addJoint(input: JointInput): Promise<JointResult> {
         const tongue = keep(M.extrude(lip.T, lip.h + 0.01).translate([0, 0, at - 0.01]));
         const slot = round(lip.T, c);
         const groove = keep(M.extrude(slot, lip.h + c + 0.01).translate([0, 0, at - 0.01]));
-        A = keep(A.add(tongue)); B = keep(B.subtract(groove)); added.push(tongue);
+        A = keep(A.add(tongue)); added.push(tongue);
+        if (!input.breakVerify) B = keep(B.subtract(groove));
         // 홈 바깥에 벽이 남는지: 홈을 (바깥 벽의 85%)만큼 키운 기둥이 올린 겉면 안에 다 들어 있어야 한다
         const guard = keep(M.extrude(round(slot, JOINT_RULES.keepRatio * f), lip.h + c - 0.1).translate([0, 0, at + 0.05]));
         const outside = vol(guard.subtract(solid));
@@ -284,7 +286,6 @@ export async function addJoint(input: JointInput): Promise<JointResult> {
         checks.push(`홈 바깥의 벽: 홈의 높이(${mm(lip.h + c)}mm) 어디서나 겉면까지 ${mm(JOINT_RULES.keepRatio * f)}mm 넘게 남아요(계획한 값 ${mm(f)}mm의 85%까지 확인).`);
         await tick();
       }
-      if (input.breakVerify && added.length) B = keep(B.add(added[0]));
 
       // 1. 닫힘과 부피: 내보낼 파일 바이트를 다시 읽어 잰다
       const stlA = fromManifold(A, `dalgrak forge hollow ${input.axis}-low joint`, k), stlB = fromManifold(B, `dalgrak forge hollow ${input.axis}-high joint`, k);
@@ -307,18 +308,21 @@ export async function addJoint(input: JointInput): Promise<JointResult> {
       const entered = vol(A.intersect(Bfull));
       if (!stuck(entered)) throw new HollowError("턱과 핀이 위쪽 조각 안으로 들어가지 않아요(맞물리는 부피가 0이에요).", "verify");
       const height = Math.max(lip?.h ?? 0, pins?.hp ?? 0);
-      const lifted = vol(A.intersect(keep(B.translate([0, 0, height / 2]))));
+      // 아래쪽 조각의 몸은 가른 면 아래에, 위쪽 조각은 위에 있다. 위쪽 조각을 옮겼을 때 닿을 수 있는 것은 가른 면 위로 올라온 턱과 핀뿐이라,
+      // 옮겨 보는 검사는 턱과 핀만 떼어 견준다(큰 파일에서 훨씬 빠르다). 맞댄 그대로의 겹침은 위에서 조각 전체로 봤다
+      const risen = keep(M.union(added));
+      const lifted = vol(risen.intersect(keep(B.translate([0, 0, height / 2]))));
       if (stuck(lifted)) throw new HollowError(`위쪽 조각을 곧게 들어 올리면 걸려요(겹친 부피 ${mm(lifted)}mm³). 끼울 수 없는 모양이에요.`, "verify");
       await tick();
       const shift = 2 * c;
-      const held = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as V2[]).map(([dx, dy]) => stuck(vol(A.intersect(keep(B.translate([dx * shift, dy * shift, 0]))))));
+      const held = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as V2[]).map(([dx, dy]) => stuck(vol(risen.intersect(keep(B.translate([dx * shift, dy * shift, 0]))))));
       const holds = held.filter(Boolean).length;
       if (!holds || (pins && holds < 4)) throw new HollowError(`옆으로 ${mm(shift)}mm 밀었을 때 걸리지 않는 방향이 있어요(네 방향 가운데 ${holds}곳만 걸려요).`, "verify");
       checks.push(`맞물림: 맞대면 겹친 부피 ${mm(overlap)}mm³, 턱·핀이 ${labels[1]} 안으로 ${mm(entered)}mm³ 들어가요. 가르는 방향으로 곧게 ${mm(height / 2)}mm 들어 올려도 걸리지 않고, 옆으로 ${mm(shift)}mm(끼움 여유의 두 배) 밀면 네 방향 가운데 ${holds}곳에서 걸려요.`);
       await tick();
       // 4. 반 바퀴 돌려 끼우면 걸리는지
       const pivot: V2 = pins ? [(pins.pins[0].p[0] + pins.pins[1].p[0]) / 2, (pins.pins[0].p[1] + pins.pins[1].p[1]) / 2] : center;
-      const flipped = vol(A.intersect(keep(keep(B.rotate([0, 0, 180])).translate([2 * pivot[0], 2 * pivot[1], 0]))));
+      const flipped = vol(risen.intersect(keep(keep(B.rotate([0, 0, 180])).translate([2 * pivot[0], 2 * pivot[1], 0]))));
       const flipBlocked = stuck(flipped);
       checks.push(flipBlocked ? `거꾸로 끼우기: ${labels[1]}을 반 바퀴 돌려${pins ? " 핀과 구멍을 바꿔" : ""} 맞대면 ${mm(flipped)}mm³가 겹쳐서 끼워지지 않아요.` : `거꾸로 끼우기: ${labels[1]}을 반 바퀴 돌려도 겹치는 곳이 없어요. 턱과 핀만으로는 방향을 막지 못하니 겉모양을 보고 방향을 맞춰 주세요.`);
       return { A, B, stlA, stlB, a: a.piece, b: b.piece, checks, flipBlocked };

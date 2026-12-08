@@ -78,7 +78,8 @@ export type HollowSummary = {
   timing: { totalMs: number; triangles: number; heapMb: number; stages: Array<{ stage: string; ms: number }> };
 };
 
-export type HollowBuild = { whole: Uint8Array; halves: [Uint8Array, Uint8Array] | null; summary: HollowSummary };
+/** flat: 턱과 핀을 넣었을 때, 그 전에 평평하게 가른 두 조각의 기록(파일은 한 덩어리를 가르면 다시 나온다). 저장할 자리가 모자라면 부르는 쪽이 이것으로 내려간다 */
+export type HollowBuild = { whole: Uint8Array; halves: [Uint8Array, Uint8Array] | null; summary: HollowSummary; flat?: [HollowPiece, HollowPiece] };
 
 // ───────────── 삼각형 묶음 나무 (가장 가까운 삼각형 찾기) ─────────────
 
@@ -829,7 +830,7 @@ export async function makeHollow(source: IndexedMesh, opts: HollowOptions): Prom
   }
 
   // 8. 두 쪽으로 가르기
-  let split: HollowSummary["split"] = null, halves: [Uint8Array, Uint8Array] | null = null, joint: HollowJoint | undefined;
+  let split: HollowSummary["split"] = null, halves: [Uint8Array, Uint8Array] | null = null, joint: HollowJoint | undefined, flat: [HollowPiece, HollowPiece] | undefined;
   const pieces: HollowPiece[] = [wholeCheck.piece];
   if (opts.split) {
     begin("두 쪽으로 가르기");
@@ -853,7 +854,7 @@ export async function makeHollow(source: IndexedMesh, opts: HollowOptions): Prom
             solid: { positions: Array.from(positions), indices: source.indices }, whole: wholeCheck.mesh, axis: opts.split.axis, atMm: done.atMm, wallMm: wall, clearanceMm: asked.clearanceMm,
             flatMm3: [done.pieces[0].volumeMm3, done.pieces[1].volumeMm3], process: opts.process, name, bossesFit, tick: () => tick(0.5), breakVerify: asked.breakVerify
           });
-          halves = made.halves; pieces.splice(1, 2, ...made.pieces);
+          flat = done.pieces; halves = made.halves; pieces.splice(1, 2, ...made.pieces);
           joint = { asked: "auto", clearanceMm: asked.clearanceMm, clearanceFrom: asked.clearanceFrom, applied: true, ...made.joint };
         } catch (error) {
           if (!(error instanceof HollowError) || error.code === "limit") throw error;
@@ -878,5 +879,5 @@ export async function makeHollow(source: IndexedMesh, opts: HollowOptions): Prom
     timing: { totalMs: Math.round(now() - t0), triangles: nT, heapMb: Math.round(process.memoryUsage().rss / 1e6), stages }
   };
   opts.onProgress?.("끝", 1);
-  return { whole, halves, summary };
+  return { whole, halves, summary, ...(flat ? { flat } : {}) };
 }

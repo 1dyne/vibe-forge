@@ -212,4 +212,6 @@ export class UploadError extends Error {
 
 /** 마음대로 읽을 수 있는 숫자 모양 */
 export const mm = (n: number) => (Math.round(n * 10) / 10).toString();
+/** 턱·핀·끼움 여유처럼 1mm보다 작은 값을 적을 때: 소수 둘째 자리까지 */
+export const mm2 = (n: number) => (Math.round(n * 100) / 100).toString();
 export const sizeText = (s: [number, number, number]) => `가로 ${mm(s[0])} × 세로 ${mm(s[1])} × 높이 ${mm(s[2])}mm`;
