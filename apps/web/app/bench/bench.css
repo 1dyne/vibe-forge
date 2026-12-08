@@ -248,7 +248,7 @@ body:has(.bench){background:#e9e5dd;overflow:hidden}
 }
 
 /* 쉬운 순서: 한 줄에 동작 하나, 체크하며 따라 한다 */
-.step-box .easy-toggle{border:1.5px solid #232323;border-radius:999px;background:#ffe9a8;font-weight:700;font-size:13px;padding:3px 12px;margin:4px 0 6px;cursor:pointer}
+.step-box .easy-toggle{border:1.5px solid #232323;border-radius:999px;background:var(--wash);font-weight:700;font-size:13px;padding:3px 12px;margin:4px 0 6px;cursor:pointer}
 .step-box .easy-toggle.on{background:#fff}
 .step-box .easy-list{list-style:none;margin:4px 0 6px;padding:0;display:grid;gap:6px}
 .step-box .easy-list label{display:flex;gap:10px;align-items:flex-start;font-size:16px;line-height:1.45;cursor:pointer;border:1.5px solid #d9d3c6;border-radius:12px;background:#fff;padding:8px 12px}
@@ -258,7 +258,7 @@ body:has(.bench){background:#e9e5dd;overflow:hidden}
 .bench-labels{position:absolute;inset:0;pointer-events:none;z-index:2;overflow:visible}
 .bench-labels .leader{stroke:#1d2033;stroke-width:1.5}
 .bench-labels .dot{fill:#1d2033}
-.bench-labels .box{fill:#fffdf8;stroke:#1d2033;stroke-width:1.5}
+.bench-labels .box{fill:var(--paper);stroke:#1d2033;stroke-width:1.5}
 .bench-labels .t1{font:600 13px "IBM Plex Sans KR",system-ui,sans-serif;fill:#1d2033}
 .bench-labels .t2{font:600 13px "IBM Plex Sans KR",system-ui,sans-serif;fill:#b44a12}
 .bench-labels .do .box{fill:#fff}

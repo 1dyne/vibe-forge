@@ -1,0 +1,136 @@
+/* ── 민트 테마 ────────────────────────────────────────────────────────────────
+   브랜드 색은 대장 달그락의 민트(#9DD2C8)다. 바탕·선·보조 글자에 민트 기운을 아주 옅게 깔고,
+   먹선·딱 떨어지는 그림자·종이색은 내려놓았다(css/ink.css의 값이 여기서 바뀐다).
+   오래 읽는 화면이라 색 면은 연하게, 테두리는 가는 선 하나로만 쓴다. */
+
+/* 누르는 것 */
+.primary,button.primary,.send{background:var(--ink-strong);border-color:var(--ink-strong);color:#fff}
+.primary:hover:not(:disabled),button.primary:hover:not(:disabled),.send:hover:not(:disabled){background:#2c403c;color:#fff}
+.send:disabled{background:#dce7e3;border-color:#dce7e3;color:#7a8d88}
+input:not([type=checkbox]):not([type=radio]):not(.find *),textarea:not(.find *),select:not(.find *){border:1px solid var(--edge);border-radius:10px;background:#fff}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid #5fa595;outline-offset:2px}
+.ink-icon{flex:none}
+
+/* 큰 틀: 위쪽 띠 한 줄 + 왼쪽 프로젝트 목록 + 대화 + 작업대 */
+.forge-app.resizable-workspace{grid-template-rows:52px minmax(0,1fr);padding:0;background:var(--bg)}
+.top-bar{grid-column:1/-1;grid-row:1;display:flex;align-items:center;gap:16px;padding:0 18px;border-bottom:1px solid var(--line);background:var(--bg);min-width:0}
+.resizable-workspace .top-bar .brand{margin:0;padding:4px 6px;border:0;background:transparent;display:flex;align-items:center;gap:9px;font-size:16px;border-radius:8px}
+.top-bar .brand img{width:28px;height:30px;mix-blend-mode:normal}
+.top-bar .brand span{font-size:16px;font-weight:600;letter-spacing:-.02em;display:flex;align-items:center;gap:8px}
+.beta-badge{margin:0;padding:1px 8px;border:0;background:rgba(157,210,200,.32);color:var(--ink-strong);font-size:11px;font-weight:500;line-height:1.6}
+.top-nav{margin-left:auto;display:flex;align-items:center;gap:4px}
+.top-nav .village-link,.top-nav .my-workshop{width:auto;margin:0;height:32px;padding:0 11px;border:0;border-radius:8px;background:transparent;box-shadow:none;font-family:var(--font-sans),sans-serif;font-size:13.5px;font-weight:500;color:var(--ink);display:inline-flex;align-items:center;gap:6px;text-decoration:none}
+.top-nav .village-link:hover,.top-nav .my-workshop:hover:not(:disabled){background:var(--soft)}
+.top-nav .my-workshop.has-turn{background:transparent}
+.turn-badge,.rv-heading em{border:0;background:var(--c-chief);color:var(--ink-strong);min-width:18px;height:18px;padding:0 5px;border-radius:999px;font-size:11px;font-weight:600!important;line-height:18px;display:inline-block;text-align:center;font-style:normal}
+.resizable-workspace .sidebar,.resizable-workspace .sidebar-resizer,.resizable-workspace .chat-panel,.resizable-workspace .workbench-resizer,.resizable-workspace .artifact-panel{grid-row:2}
+.resizable-workspace .sidebar{padding:14px 10px 10px;border-right:1px solid var(--line);background:var(--bg)}
+.sidebar-resizer{width:0}
+.forge-app.resizable-workspace{grid-template-columns:var(--sidebar-width) 0 minmax(300px,1fr) 8px var(--workbench-width)}
+.forge-app.resizable-workspace.artifacts-hidden{grid-template-columns:var(--sidebar-width) 0 minmax(300px,1fr)}
+.resizable-workspace .chat-panel,.resizable-workspace .artifact-panel{border:0;border-radius:0;background:var(--paper)}
+.resizable-workspace .artifact-panel{border-left:1px solid var(--line);background:var(--bg)}
+.workbench-resizer{background:var(--paper)}
+
+/* 왼쪽: 프로젝트 목록 */
+.projects-toggle{margin:0 0 6px;padding:6px 8px;font-size:12px;font-weight:500!important;color:var(--muted);letter-spacing:0}
+.projects-toggle span{display:inline-flex;align-items:center;gap:4px}
+.project-tree{gap:2px}
+.folder-heading{border-radius:10px;align-items:flex-start}
+.active-folder>.folder-heading{background:var(--ink-strong)}
+.active-folder>.folder-heading .folder-name,.active-folder>.folder-heading button{color:#fff}
+.active-folder>.folder-heading .folder-name small{color:rgba(255,255,255,.72)}
+.folder-heading:not(:hover):not(:focus-within) .folder-rename-button,.folder-heading:not(:hover):not(:focus-within) .folder-delete{opacity:0}
+.folder-rename-button,.folder-delete{padding:10px 5px;color:var(--muted);transition:opacity .12s}
+.folder-toggle{flex:0 0 24px;padding:12px 0 0;color:var(--muted);display:flex;justify-content:center}
+.folder-name{overflow:hidden;padding:9px 4px 9px 0;font-size:14px;font-weight:500;letter-spacing:-.01em;gap:0}
+.folder-name .progress-ring{display:none}
+.folder-name>span:last-child{white-space:normal;overflow:visible;display:block;min-width:0;width:100%}
+.folder-name small{margin-top:2px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.project-tree button:hover:not(:disabled),.rooms button:hover:not(:disabled){background:var(--soft)}
+.active-folder>.folder-heading button:hover:not(:disabled){background:rgba(255,255,255,.1)}
+.team-dots{display:flex;align-items:center;gap:5px;margin-top:7px;min-width:0}
+.team-dot{width:8px;height:8px;border-radius:50%;background:#c9d1ce!important;flex:none;display:block}
+.team-dot.is-working.dot-chief{background:var(--c-chief)!important}.team-dot.is-working.dot-hwlead{background:var(--c-hw-team)!important}.team-dot.is-working.dot-hw{background:var(--c-ee)!important}.team-dot.is-working.dot-sw{background:var(--c-sw)!important}.team-dot.is-working.dot-me{background:var(--c-me)!important}.team-dot.is-working.dot-id{background:var(--c-id)!important}
+.team-dot.is-working{box-shadow:0 0 0 2px rgba(157,210,200,.28)}
+.active-folder .team-dot:not(.is-working){background:#5d6b68!important}
+.team-dots em{margin-left:4px;min-width:0;overflow:hidden;text-overflow:ellipsis;font-style:normal;font-size:11.5px;font-weight:400;color:var(--muted);white-space:nowrap}
+.team-dots em.is-mine{color:#2c6b5e;font-weight:500}
+.active-folder>.folder-heading .team-dots em{color:rgba(255,255,255,.72)}.active-folder>.folder-heading .team-dots em.is-mine{color:var(--c-chief)}
+.project-rooms{margin:4px 0 6px 12px;padding-left:10px;border-left:1px solid var(--line)}
+.project-rooms button{padding:6px 8px;font-size:13px;border-radius:8px;display:flex;align-items:center}
+.rooms button.selected,.project-tree .selected{background:var(--wash);border:1px solid transparent;box-shadow:none;font-weight:500}
+.agent-dot,.fs-dot{box-shadow:none}
+.sidebar .new-project{margin:10px 0 0;width:100%;height:40px;padding:0 12px;border:1px dashed var(--edge);border-radius:10px;background:transparent;box-shadow:none;color:var(--muted);font-size:13.5px;font-weight:500!important;display:flex;align-items:center;gap:8px;flex-shrink:0}
+.sidebar .new-project:hover:not(:disabled){background:rgba(157,210,200,.2);border-style:solid;color:var(--ink)}
+.resizable-workspace .sidebar-bottom{padding:12px 4px 2px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.me-button{border:0;background:transparent;box-shadow:none;padding:8px;margin-top:4px;font-size:13px;font-weight:500!important;border-radius:8px}
+.credit-line{border:0!important;background:transparent!important;padding:6px 0 0!important;font-size:12px;color:var(--muted)}
+
+/* 대화 머리 */
+.resizable-workspace .chat-header{height:auto;min-height:56px;padding:10px max(18px,calc((100% - 760px)/2));border-bottom:1px solid var(--line)}
+.artifacts-hidden.resizable-workspace .chat-header{padding-left:max(18px,calc((100% - 760px)/2));padding-right:max(18px,calc((100% - 760px)/2))}
+.chat-header h1{font-size:17px;font-weight:600;letter-spacing:-.02em}
+.breadcrumb{font-size:12px;color:var(--muted)}
+.workbench-toggle{border:0;background:transparent;box-shadow:none!important;padding:6px 9px;font-size:13px;font-weight:400!important;color:var(--muted);border-radius:8px;gap:5px}
+.workbench-toggle:hover:not(:disabled){background:var(--soft);color:var(--ink)}
+.workbench-toggle[aria-pressed=true]{background:var(--soft);color:var(--ink);font-weight:500!important}
+.workbench-toggle.has-new{background:transparent}
+.workbench-toggle span{background:var(--c-chief);color:var(--ink-strong);border-radius:999px;min-width:18px;height:18px;line-height:18px;padding:0 5px;font-size:11px;font-weight:600;text-align:center}
+.workbench-toggle.files-toggle span,.workbench-toggle.doc-toggle span{background:transparent;padding:0;min-width:0;color:inherit;font-weight:400;font-size:13px}
+.new-dot{background:var(--c-chief)!important;width:6px;height:6px;border-radius:50%}
+.nav-toggle{border:0;background:transparent;width:36px;height:36px;padding:0;display:none;align-items:center;justify-content:center}
+
+/* 대화: 테두리 없는 말풍선. 달그락은 왼쪽에 연한 민트, 내 말은 오른쪽에 바탕보다 조금 어두운 회색 */
+.chat-message{gap:10px;margin:22px 0}
+.chat-message.user{flex-direction:row-reverse}
+.chat-message.user .message-body{display:flex;flex-direction:column;align-items:flex-end;min-width:0;max-width:min(560px,86%)}
+.chat-message.user .message-meta{display:none}
+.chat-message.user .message-body>*:not(.message-meta),.chat-message.user .message-text{background:var(--user-bubble);border:0;border-radius:12px;padding:11px 15px;display:block}
+.chat-message.user .message-body>*:not(.message-meta) .message-text{background:transparent;padding:0}
+.chat-message.assistant .message-body{min-width:0;max-width:100%}
+.message-meta strong{font-size:12.5px;font-weight:500;color:var(--muted)}
+.avatar{width:30px;height:34px}.avatar>img{mix-blend-mode:normal}
+.avatar b{border:0}
+.project-intro .pill,.pill{border:0;background:rgba(157,210,200,.32);color:var(--ink-strong);font-size:11.5px;font-weight:500!important;padding:2px 9px}
+.card-divider::before,.card-divider::after{background:var(--line);height:1px}
+
+/* 카드와 알림: 선 하나, 그림자 없음 */
+.stage-card,.intake-card,.handoff-card,.room-card,.next-card,.print-files,.finish-routes article,.rv-card,.fs-room,.pm-wrap,.files-view,.auto-line{border:1px solid var(--line);border-radius:14px;box-shadow:none;background:#f7fbfa}
+.next-banner,.room-card.turn-person{border:0;border-radius:12px;background:rgba(157,210,200,.22);box-shadow:none;color:var(--ink)}
+.next-banner em,.room-card.turn-person small{color:#2c6b5e}
+.workshop-modal,.profile-modal{border:1px solid var(--line);border-radius:16px;box-shadow:var(--lift)}
+.modal-backdrop{background:rgba(24,35,33,.38)}
+.error-banner{border-radius:12px}
+
+/* 쓰는 곳 */
+.composer{border:1px solid var(--edge);border-radius:14px;box-shadow:none;background:#fff}
+.composer:focus-within{box-shadow:0 0 0 3px rgba(157,210,200,.35);border-color:#8fc7bc}
+.composer-footnote{color:var(--muted)}
+
+/* 좁은 화면 */
+@media(max-width:1000px){
+  .forge-app.resizable-workspace{grid-template-columns:var(--sidebar-width) 0 minmax(0,1fr);grid-template-rows:52px minmax(240px,1fr) 8px var(--workbench-height)}
+  .forge-app.resizable-workspace.artifacts-hidden{grid-template-columns:var(--sidebar-width) 0 minmax(0,1fr);grid-template-rows:52px minmax(0,1fr)}
+  .resizable-workspace .sidebar,.resizable-workspace .sidebar-resizer{grid-row:2/-1}
+  .resizable-workspace .chat-panel{grid-row:2}
+  .resizable-workspace .workbench-resizer{grid-row:3}
+  .resizable-workspace .artifact-panel{grid-row:4;border-left:0;border-top:1px solid var(--line)}
+}
+@media(max-width:600px){
+  .forge-app.resizable-workspace,.forge-app.resizable-workspace.artifacts-hidden{display:flex;flex-direction:column;height:100dvh;padding:0}
+  .top-bar{flex:none;height:48px;padding:0 10px;gap:8px}
+  .top-bar .brand span{font-size:15px}
+  .top-nav .village-link,.top-nav .my-workshop{padding:0 8px;font-size:13px}
+  .resizable-workspace .chat-panel{flex:1;height:auto;min-height:0}
+  .resizable-workspace.nav-open .sidebar{background:var(--bg);top:48px;border-right:0}
+  .nav-toggle{display:inline-flex;margin-right:4px}
+  .resizable-workspace .chat-header{padding:8px 12px;min-height:52px}
+  .chat-message.user .message-body{max-width:88%}
+}
+
+/* 달그락 말풍선: 연한 민트. 표·목록이 든 긴 답도 한 덩어리로 읽히게 본문만 감싼다 */
+.chat-message.assistant .message-body>.message-text{background:#eaf5f2;border-radius:12px;padding:12px 16px;display:block;width:fit-content;max-width:100%}
+.chat-message.assistant .message-body>.message-text>:last-child{margin-bottom:0}
+.sidebar-bottom .me-button{border:0;background:transparent}
+.sidebar-bottom .me-button:hover{background:var(--soft)}

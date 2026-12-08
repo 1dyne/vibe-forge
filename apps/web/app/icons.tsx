@@ -72,3 +72,11 @@ export const IconBook = (p: SVGProps<SVGSVGElement>) => <Ink {...p}>
   <path d="M10 5.6v10.2" /><path d="M10 5.6C8.4 4.3 6.4 3.8 3.6 3.8v10.2c2.8 0 4.8.5 6.4 1.8" />
   <path d="M10 5.6c1.6-1.3 3.6-1.8 6.4-1.8v10.2c-2.8 0-4.8.5-6.4 1.8" />
 </Ink>;
+
+// 접고 펴는 화살표. 글자(⌄ ›)로 쓰면 글꼴마다 굵기와 높이가 달라서 선으로 그린다.
+export const IconChevron = ({ open = false, ...p }: SVGProps<SVGSVGElement> & { open?: boolean }) => <Ink size={13} {...p}>
+  {open ? <path d="m5.4 7.8 4.6 4.6 4.6-4.6" /> : <path d="m7.8 5.4 4.6 4.6-4.6 4.6" />}
+</Ink>;
+// 목록 열기(가로 세 줄)와 닫기(가위표)
+export const IconMenu = (p: SVGProps<SVGSVGElement>) => <Ink size={17} {...p}><path d="M3.6 5.6h12.8M3.6 10h12.8M3.6 14.4h12.8" /></Ink>;
+export const IconClose = (p: SVGProps<SVGSVGElement>) => <Ink {...p}><path d="m5 5 10 10M15 5 5 15" /></Ink>;
