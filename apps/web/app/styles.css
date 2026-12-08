@@ -582,3 +582,18 @@ tr.is-new{animation-name:new-flash-row}
 .suggest-section{display:grid;gap:8px;min-width:0}.suggest-section h4{margin:6px 0 0;font-size:13px}.suggest-admin-row{display:grid;gap:3px;font-size:12px;min-width:0}
 .upload-turn{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0;margin-top:6px}.upload-turn span{font-weight:700}.upload-turn button{font-size:12px;padding:5px 9px}.upload-turn small{flex-basis:100%}
 .shape3d-install .copy-row{margin-top:4px;min-width:0}.shape3d-install code{overflow-wrap:anywhere;word-break:break-all}
+/* ── 안내 카드 접기(app/fold-card.tsx): 접으면 한 줄, 펴도 폰에서는 화면의 일부만 쓴다 ── */
+.fold-card{position:relative;min-width:0}
+.fold-card .intake-card>strong:first-child{padding-right:74px}
+.forge-app .fold-card .fold-close{position:absolute;top:12px;right:12px;z-index:1;margin:0;min-height:32px;padding:4px 10px;font-size:12px;line-height:1.2;border:1px solid #cfd8d1;border-radius:999px;background:#fff;color:#4c5a53;box-shadow:none;cursor:pointer;white-space:nowrap}
+.forge-app .fold-card .fold-close:hover{background:#f1f5ef}
+.forge-app .fold-chip{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-width:0;min-height:36px;margin:8px 0;padding:6px 12px;font-size:13px;line-height:1.3;text-align:left;border:1px solid #cfe1d8;border-radius:999px;background:#f1f7f4;color:#2e6b5c;box-shadow:none;cursor:pointer}
+.forge-app .fold-chip:hover{background:#e4f0ea}
+.fold-chip span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+.fold-chip em{flex-shrink:0;font-style:normal;font-size:12px;text-decoration:underline;text-underline-offset:3px}
+.composer-area .fold-chip{margin:0 0 8px}
+.composer-area .fold-card .intake-card{margin:0 0 8px}
+@media(max-width:600px){
+  .composer-area .fold-card .intake-card{max-height:38dvh;overflow-y:auto;padding:14px}
+  .chat-scroll .fold-card .intake-card{margin:14px 0;padding:14px}
+}
