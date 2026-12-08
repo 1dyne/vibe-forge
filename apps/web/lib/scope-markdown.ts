@@ -1,4 +1,5 @@
 import type { LocalProject } from "./project-types";
+import { researchMarkdown } from "./research";
 import { AREAS, ITEM_KINDS } from "./analysis";
 import { BLOCK_KEYS, BRAIN, MOTION, RECEIPT_KINDS, chosenOption, receiptTotals, referenceFindings } from "./scope";
 
@@ -22,6 +23,8 @@ export function scopeMarkdown(project: LocalProject): string {
     if (s.nextTier) out.push(`### 한 칸 더 가면: ${s.nextTier.label}\n${s.nextTier.needs.map((n) => `- ${n}`).join("\n")}${s.nextTier.addedKRW != null ? `\n- 더 드는 비용 약 ${won(s.nextTier.addedKRW)}` : ""}`);
     out.push(`## 기능 블록\n${s.blocks.map((b) => `- **${BLOCK_KEYS[b.key]}** (${b.need}): ${chosenOption(b).name}${b.chosen == null ? " — 권고대로" : " — 직접 고름"}`).join("\n")}`);
   }
+  const research = researchMarkdown(project);
+  if (research) out.push(research);
   const refs = project.references ?? [];
   if (refs.length) out.push(`## 참고 링크 (출처)\n${refs.map((r) => `- [${r.title}](${r.url}) · 원작자 ${r.author ?? "모름"} · 라이선스 ${r.license ?? "모름"} · ${{ as_is: "그대로", modify: `바꿔서: ${r.changes}`, undecided: "방향 미정" }[r.mode]}${referenceFindings(r).length ? `\n  - 확인: ${referenceFindings(r).join(" / ")}` : ""}`).join("\n")}`);
   const receipt = project.buildPlan?.cost.receipt;

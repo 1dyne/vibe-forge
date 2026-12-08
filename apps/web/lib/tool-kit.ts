@@ -4,9 +4,15 @@ import type { PublicUser } from "./users";
 // 달그락 도구를 여러 파일로 나눠 쓰기 위한 공용 판. mcp-tools.ts가 너무 커져서,
 // 새 도구 묶음은 lib/tools/ 아래 파일에 두고 여기 것만 가져다 쓴다(mcp-tools를 직접
 // import하면 서로 물려서 순서 문제가 난다). mcp-tools.ts가 시작할 때 kit을 채운다.
-export type ToolContext = { user: PublicUser; dashboardUrl: string };
+export type ToolContext = {
+  user: PublicUser; dashboardUrl: string;
+  /** 웹 안의 AI가 부른 것이면 "web". 없으면 커넥터·연결 앱(사용자의 AI) */
+  path?: "web";
+  /** 웹 안의 AI 턴에서만 있다: 조수를 보내 사전 조사를 하고 그 비용을 이 턴에 더한다. lib/web-ai/research.ts */
+  research?: (ask: import("./web-ai/research").ResearchAsk) => Promise<import("./web-ai/research").ResearchOutcome>;
+};
 export type ToolResult = { text: string; data?: unknown };
-export type ToolDefinition = { name: string; title: string; description: string; inputSchema: Record<string, unknown>; annotations?: Record<string, boolean>; run: (input: unknown, context: ToolContext) => Promise<ToolResult> };
+export type ToolDefinition = { name: string; title: string; description: string; inputSchema: Record<string, unknown>; annotations?: Record<string, boolean>; /** 이 도구를 볼 수 있는 길. web: 웹 안의 AI만 / own: 커넥터·연결 앱만. 없으면 세 길 모두 */ only?: "web" | "own"; run: (input: unknown, context: ToolContext) => Promise<ToolResult> };
 
 /** 사용자(모델)에게 그대로 보여줄 거절. 이유와 고칠 방법을 한국어 존댓말로 적는다 */
 export class ToolError extends Error {}

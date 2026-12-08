@@ -97,7 +97,7 @@ describe("분석 저장 (set_project_scope의 analysis)", () => {
     const s = await setup("분석 저장 2");
     const fresh = await s.call("get_project", { projectId: s.id });
     expect((fresh.structuredContent as any).buildStart.state).toBe("need_analysis");
-    expect((fresh.structuredContent as any).next).toContain("먼저 아이디어 분석을 보여 주세요");
+    expect((fresh.structuredContent as any).next).toContain("아이디어 분석을 보여 주세요");
     const saved = await s.call("set_project_scope", { projectId: s.id, scope: sampleScope({ estimate: { minKRW: 20000, maxKRW: 50000, weeks: "1~2주", difficulty: 1, basis: "assumed" } }) });
     expect(saved.isError, text(saved)).toBeFalsy();
     expect(text(saved)).toContain("아이디어 분석을 저장했어요: HW-EE 30% · HW-ME 20% · SW 40% · ID 10% · 전체 난이도 5 중 3.");
@@ -250,12 +250,14 @@ describe("빌드 시작 문", () => {
 describe("지침: 분석 → 사람이 빌드 시작 → 영역별 작업", () => {
   it("서버 안내와 사용 규칙, 도구 설명이 새 순서를 말한다", async () => {
     expect(SERVER_INSTRUCTIONS).toContain("분석 → 사람이 빌드 시작 → 영역별 작업");
-    expect(SERVER_INSTRUCTIONS).toContain("질문을 줄이고 먼저 분석을 보여 준다");
+    // 분석 전에 설계를 바꾸는 것은 한 번 묻고, 전문 분야면 사전 조사를 한다 (자세한 검사는 tests/research.test.ts)
+    expect(SERVER_INSTRUCTIONS).not.toContain("질문을 줄이고 먼저 분석을 보여 준다");
+    expect(SERVER_INSTRUCTIONS).toContain("'분석 전에'의 두 가지(먼저 물을 것, 사전 조사)를 살핀 뒤 분석을 보여 준다");
     expect(SERVER_INSTRUCTIONS).toContain("'할 수 없다'로 쓰지 않고, 난이도가 높아도 길을 막지 않는다");
     expect(SERVER_INSTRUCTIONS).toContain("빌드 시작은 사람만 누르고");
     expect(SERVER_INSTRUCTIONS).toContain(GATE_WORDS);
     expect(GUIDE_SECTION.indexOf("아이디어 분석 → 사람이 빌드 시작 → 영역별 작업")).toBeLessThan(GUIDE_SECTION.indexOf("## 첫 대화"));
-    for (const words of ["합이 100이어야 저장된다", "flames 1~5", "\"할 수 없다\", \"불가능하다\"로 쓰지 않는다", "질문을 줄이고 분석부터 보여 준다", "너는 대신 누를 수 없고", "이전 분석은 기록에 남는다", "'조립 설명서 받기' 단추도", "이미 시작한 것으로 본다", "초보용 장난감으로 줄이자고 먼저 권하지 않는다"]) expect(GUIDE_SECTION, words).toContain(words);
+    for (const words of ["합이 100이어야 저장된다", "flames 1~5", "\"할 수 없다\", \"불가능하다\"로 쓰지 않는다", "설계 자체를 바꾸는 것만 한 번 묻고", "너는 대신 누를 수 없고", "이전 분석은 기록에 남는다", "'조립 설명서 받기' 단추도", "이미 시작한 것으로 본다", "초보용 장난감으로 줄이자고 먼저 권하지 않는다"]) expect(GUIDE_SECTION, words).toContain(words);
     const { user } = await createUser("지침 읽기", false);
     const guide = await callTool("dalgeurak_guide", {}, { user, dashboardUrl: "https://forge.example/" });
     expect(guide.content[0].text).toContain("## 아이디어 분석 → 사람이 빌드 시작 → 영역별 작업");

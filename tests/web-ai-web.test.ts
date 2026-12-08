@@ -264,7 +264,9 @@ describe("비용 (스펙 3)", () => {
     // 턴을 시작할 때 잡아 두는 금액 = 턴 상한 0.5달러 + 웹 몫(검색 5번의 요금·결과 글 어림 + 링크 3개의 글)
     const allowance = webReserveUsd(webToolsFor("test", PRICE), PRICE);
     expect(allowance).toBeCloseTo(5 * (0.01 + 2000 * 2 / 1e6) + 3 * 8000 * 2 / 1e6, 6);
-    expect((await held!).reserved).toBeCloseTo(0.5 + allowance, 6);
+    // 조수 몫(사전 조사 2번 × 0.5달러, 기본값)도 턴의 전체 상한에 더해 잡아 둔다.
+    // 잔액이 그보다 적으면 잔액까지만 잡는다
+    expect((await held!).reserved).toBeCloseTo(Math.min(before, 0.5 + allowance + 2 * 0.5), 6);
     expect((await spendSummary()).reserved).toBe(0);
   });
 
