@@ -145,6 +145,10 @@ describe("조립 설명서를 권하는 때 (아이디어 정리가 끝난 뒤)"
     expect(source).toContain("connectorOnly&&room===\"main\"&&project&&wantsInstruction(project)&&<FoldCard");
     const card = await readFile(path.join(__dirname, "..", "apps", "web", "app", "instruction-card.tsx"), "utf8");
     expect(card).toContain('export { wantsInstruction } from "../lib/suggest"');
+    // 옆줄의 '시작하기'도 같다: 정리가 끝나기 전에는 '조립 설명서 받기' 대신 '아이디어 정리하기'를 둔다
+    const start = await readFile(path.join(__dirname, "..", "apps", "web", "app", "start-checklist.tsx"), "utf8");
+    expect(start).toContain("instructionDone || projects.some(ideaBuildingDone)");
+    expect(start).toContain('label: "아이디어 정리하기"');
   });
 });
 
