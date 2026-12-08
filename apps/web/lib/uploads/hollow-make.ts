@@ -1,6 +1,7 @@
 import { analyzeMesh, checkMesh, parseStl, type IndexedMesh, type ProcessSpec } from "@dalgeurak/print-check";
 import { loadKernel } from "../mockup-stl";
-import { mm, type HollowPiece, type UploadFinding } from "./types";
+import { addJoint, type JointBoss } from "./hollow-joint";
+import { mm, type HollowJoint, type HollowPiece, type UploadFinding } from "./types";
 
 // 올린 메시의 속을 서버가 직접 비운다(서버 전용). 삼각형을 안으로 밀어 넣지 않고 격자에서 계산한다:
 //   1. 메시를 감싸는 격자의 점마다 안인지 밖인지 가린다(세로 광선이 면을 지날 때마다 감김수를 센다).
@@ -13,7 +14,7 @@ import { mm, type HollowPiece, type UploadFinding } from "./types";
 
 type V3 = [number, number, number];
 export type SplitAxis = "x" | "y" | "z";
-const AXIS_K: Record<SplitAxis, 0 | 1 | 2> = { x: 0, y: 1, z: 2 };
+export const AXIS_K: Record<SplitAxis, 0 | 1 | 2> = { x: 0, y: 1, z: 2 };
 const AXIS_KO: Record<SplitAxis, string> = { x: "가로", y: "세로", z: "높이" };
 /** 가른 두 조각의 이름: 좌표가 작은 쪽, 큰 쪽 */
 export const HALF_LABEL: Record<SplitAxis, [string, string]> = { x: ["왼쪽 조각", "오른쪽 조각"], y: ["뒤쪽 조각", "앞쪽 조각"], z: ["아래쪽 조각", "위쪽 조각"] };
@@ -40,6 +41,8 @@ export type HollowOptions = {
   wallMm: number;
   /** 가르는 면. null이면 가르지 않는다 */
   split?: { axis: SplitAxis; atMm: number } | null;
+  /** 가른 두 쪽의 맞춤 턱과 핀. 끼움 여유가 없거나(null) 사람이 '턱 없이'를 고르면 평평하게만 가른다 */
+  joint?: { asked: "auto" | "none"; clearanceMm: number | null; clearanceFrom: HollowJoint["clearanceFrom"]; breakVerify?: boolean } | null;
   /** 물 빼는 구멍(레진). 가르지 않을 때만 */
   drain?: { diameterMm: number; count: 1 | 2 } | null;
   /** 안 부품 묶음에 필요한 안쪽 [가로, 세로, 높이] mm. 없으면 들어가는지 재지 않는다 */
@@ -68,12 +71,15 @@ export type HollowSummary = {
   fit: { verdict: "fits" | "short" | "no_parts"; text: string };
   split: { ok: true; axis: SplitAxis; atMm: number; askedMm: number } | { ok: false; why: string } | null;
   drain: { diameterMm: number; holes: number; notes: string[] } | null;
+  /** 맞춤 턱과 핀 (가른 경우에만) */
+  joint?: HollowJoint;
   pieces: HollowPiece[];
   notes: string[];
   timing: { totalMs: number; triangles: number; heapMb: number; stages: Array<{ stage: string; ms: number }> };
 };
 
-export type HollowBuild = { whole: Uint8Array; halves: [Uint8Array, Uint8Array] | null; summary: HollowSummary };
+/** flat: 턱과 핀을 넣었을 때, 그 전에 평평하게 가른 두 조각의 기록(파일은 한 덩어리를 가르면 다시 나온다). 저장할 자리가 모자라면 부르는 쪽이 이것으로 내려간다 */
+export type HollowBuild = { whole: Uint8Array; halves: [Uint8Array, Uint8Array] | null; summary: HollowSummary; flat?: [HollowPiece, HollowPiece] };
 
 // ───────────── 삼각형 묶음 나무 (가장 가까운 삼각형 찾기) ─────────────
 
@@ -456,18 +462,20 @@ export function checkPiece(stl: Uint8Array, piece: HollowPiece["piece"], label: 
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-async function toManifold(mesh: IndexedMesh): Promise<any> {
+export async function toManifold(mesh: IndexedMesh): Promise<any> {
   const { Manifold, Mesh } = await loadKernel();
   const body = new Manifold(new Mesh({ numProp: 3, vertProperties: Float32Array.from(mesh.positions), triVerts: Uint32Array.from(mesh.indices) }));
   const status = body.status();
   if (status !== "NoError" && status?.value !== 0 && status !== 0) { body.delete?.(); throw new HollowError(`도형 엔진이 이 메시를 닫힌 덩어리로 받지 않았어요(${String(status?.constructor?.name === "Object" ? JSON.stringify(status) : status)}).`, "verify"); }
   return body;
 }
-function fromManifold(body: any, header: string): Uint8Array {
+/** turnedK: 가르는 방향을 높이로 돌려 놓고 만든 덩어리면 그 방향(0·1). 좌표를 파일의 방향으로 되돌려 쓴다 */
+export function fromManifold(body: any, header: string, turnedK: 0 | 1 | 2 = 2): Uint8Array {
   const m = body.getMesh();
   const stride = m.numProp, v = m.vertProperties as Float32Array, tri = m.triVerts as Uint32Array;
   const positions = new Float32Array((v.length / stride) * 3);
-  for (let i = 0; i < v.length / stride; i++) { positions[i * 3] = v[i * stride]; positions[i * 3 + 1] = v[i * stride + 1]; positions[i * 3 + 2] = v[i * stride + 2]; }
+  const c0 = (turnedK + 1) % 3, c1 = (turnedK + 2) % 3;
+  for (let i = 0; i < v.length / stride; i++) { positions[i * 3 + c0] = v[i * stride]; positions[i * 3 + c1] = v[i * stride + 1]; positions[i * 3 + turnedK] = v[i * stride + 2]; }
   // 다시 읽을 때 0.0001mm 안의 점은 한 점이 된다. 그래서 그런 점을 여기서 미리 합치고, 그 바람에 납작해진 삼각형은 뺀다
   const key = new Map<string, number>(), remap = new Uint32Array(v.length / stride);
   for (let i = 0; i < remap.length; i++) { const kx = `${Math.round(positions[i * 3] / 1e-4)},${Math.round(positions[i * 3 + 1] / 1e-4)},${Math.round(positions[i * 3 + 2] / 1e-4)}`; let id = key.get(kx); if (id === undefined) { id = i; key.set(kx, id); } remap[i] = id; }
@@ -747,6 +755,8 @@ export async function makeHollow(source: IndexedMesh, opts: HollowOptions): Prom
   const big = keptRooms[0];
   const cavityBoxMm = [0, 1, 2].map((k) => Math.round((big.max[k] - big.min[k]) * 10) / 10) as V3;
   let fit: HollowSummary["fit"];
+  /** 덧살(가르는 방향으로 선 원기둥)을 빈 속에서 뺀 뒤에도 부품 상자가 들어가는지. 부품이 없거나 처음부터 안 들어가면 따지지 않는다 */
+  let bossesFit: (bosses: JointBoss[]) => boolean = () => true;
   if (!opts.needMm) fit = { verdict: "no_parts", text: "안에 들어갈 부품 배치가 아직 없어서 들어가는지 재지 못했어요." };
   else {
     const cav = new Uint8Array(grid.total);
@@ -754,6 +764,20 @@ export async function makeHollow(source: IndexedMesh, opts: HollowOptions): Prom
     for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) { const row = (k * ny + j) * nx; for (let i = 0; i < nx; i++) if (flags[row + i] && dist[row + i] > level) { cav[row + i] = 1; if (i < lo[0]) lo[0] = i; if (i > hi[0]) hi[0] = i; if (j < lo[1]) lo[1] = j; if (j > hi[1]) hi[1] = j; if (k < lo[2]) lo[2] = k; if (k > hi[2]) hi[2] = k; } }
     await tick(0.3);
     const found = boxFits(grid, cav, lo, hi, opts.needMm, step - h);
+    const need = opts.needMm, origin: V3 = [ox, oy, oz];
+    if (found) bossesFit = (bosses) => {
+      const k = opts.split ? AXIS_K[opts.split.axis] : 2, a1 = (k + 1) % 3, a2 = (k + 2) % 3;
+      const left = cav.slice();
+      for (const b of bosses) {
+        const r = b.radiusMm + h, from: V3 = [0, 0, 0], to: V3 = [0, 0, 0];
+        for (const c of [0, 1, 2]) { const half = c === k ? b.halfMm + h : r; from[c] = Math.max(0, Math.floor((b.centerMm[c] - half - origin[c]) / h)); to[c] = Math.min(n[c] - 1, Math.ceil((b.centerMm[c] + half - origin[c]) / h)); }
+        for (let kk = from[2]; kk <= to[2]; kk++) for (let j = from[1]; j <= to[1]; j++) for (let i = from[0]; i <= to[0]; i++) {
+          const p = [origin[0] + i * h, origin[1] + j * h, origin[2] + kk * h];
+          if (Math.hypot(p[a1] - b.centerMm[a1], p[a2] - b.centerMm[a2]) <= r) left[(kk * ny + j) * nx + i] = 0;
+        }
+      }
+      return !!boxFits(grid, left, lo, hi, need, step - h);
+    };
     const needText = opts.needMm.map(mm).join(" × ");
     const turned = found && found.perm.join("") !== "012" ? ` 부품 묶음을 돌려 넣은 경우예요(부품의 ${found.perm.map((src, k) => `${AXIS_KO[(["x", "y", "z"] as const)[src]]}를 파일의 ${AXIS_KO[(["x", "y", "z"] as const)[k]]} 방향으로`).join(", ")}).` : "";
     fit = found
@@ -806,7 +830,7 @@ export async function makeHollow(source: IndexedMesh, opts: HollowOptions): Prom
   }
 
   // 8. 두 쪽으로 가르기
-  let split: HollowSummary["split"] = null, halves: [Uint8Array, Uint8Array] | null = null;
+  let split: HollowSummary["split"] = null, halves: [Uint8Array, Uint8Array] | null = null, joint: HollowJoint | undefined, flat: [HollowPiece, HollowPiece] | undefined;
   const pieces: HollowPiece[] = [wholeCheck.piece];
   if (opts.split) {
     begin("두 쪽으로 가르기");
@@ -816,7 +840,29 @@ export async function makeHollow(source: IndexedMesh, opts: HollowOptions): Prom
       halves = done.halves; pieces.push(...done.pieces);
       split = { ok: true, axis: opts.split.axis, atMm: done.atMm, askedMm: opts.split.atMm };
       if (Math.abs(done.atMm - opts.split.atMm) > 1e-6) notes.push(`가르는 자리가 꼭짓점과 겹쳐서 ${mm(Math.abs(done.atMm - opts.split.atMm) * 1000)}µm 옮겼어요.`);
-      notes.push("가른 면은 평평하게 막혀 있어요. 두 쪽을 맞추는 턱이나 핀은 넣지 않았어요. 접착제나 테이프로 붙이거나, 슬라이서의 자르기 기능에서 맞춤 핀을 넣어 주세요.");
+      // 맞춤 턱과 핀: 끼움 여유가 있을 때만. 계획이나 검증에서 떨어지면 방금 만든 평평한 조각을 그대로 낸다
+      const asked = opts.joint ?? { asked: "auto" as const, clearanceMm: null, clearanceFrom: null };
+      const none = (why: string): HollowJoint => ({ asked: asked.asked, clearanceMm: asked.clearanceMm, clearanceFrom: asked.clearanceFrom, applied: false, lip: { ok: false, why }, pins: { ok: false, why }, checks: [], fellBack: [] });
+      if (asked.asked === "none") joint = none("'턱 없이'를 골라서 넣지 않았어요.");
+      else if (asked.clearanceMm == null) joint = none("끼움 여유를 몰라서 넣지 않았어요. 이은 하우징 부위의 끼움 공차(toleranceMm)나 프린터 오차(printer.printToleranceMm)를 정하거나, 화면에 끼움 여유를 적어 주세요. 달그락이 대신 고르지 않아요.");
+      else if (!(asked.clearanceMm > 0)) joint = none("끼움 여유가 0이라 넣지 않았어요. 턱과 홈, 핀과 구멍 사이에는 틈이 있어야 끼워져요.");
+      else {
+        begin("맞춤 턱과 핀");
+        await tick(0);
+        try {
+          const made = await addJoint({
+            solid: { positions: Array.from(positions), indices: source.indices }, whole: wholeCheck.mesh, axis: opts.split.axis, atMm: done.atMm, wallMm: wall, clearanceMm: asked.clearanceMm,
+            flatMm3: [done.pieces[0].volumeMm3, done.pieces[1].volumeMm3], process: opts.process, name, bossesFit, tick: () => tick(0.5), breakVerify: asked.breakVerify
+          });
+          flat = done.pieces; halves = made.halves; pieces.splice(1, 2, ...made.pieces);
+          joint = { asked: "auto", clearanceMm: asked.clearanceMm, clearanceFrom: asked.clearanceFrom, applied: true, ...made.joint };
+        } catch (error) {
+          if (!(error instanceof HollowError) || error.code === "limit") throw error;
+          joint = none(error.code === "verify" ? `턱과 핀을 넣은 조각이 검증에서 떨어져서 평평하게 가른 조각을 냈어요. (${error.message})` : error.message);
+          if (error.code === "verify") joint.fellBack = [error.message];
+        }
+      }
+      if (!joint.applied) notes.push("가른 면은 평평하게 막혀 있어요. 두 쪽을 맞추는 턱이나 핀이 없어서, 접착제나 테이프로 붙이거나 슬라이서의 자르기 기능에서 맞춤 핀을 넣어야 해요.");
     } catch (error) {
       if (!(error instanceof HollowError) || error.code === "input") throw error;
       split = { ok: false, why: `${error.message} 한 덩어리 파일만 냈어요. 슬라이서의 자르기(Cut) 기능으로 ${AXIS_KO[opts.split.axis]} 방향 ${mm(opts.split.atMm)}mm 자리에서 갈라 주세요.` };
@@ -829,9 +875,9 @@ export async function makeHollow(source: IndexedMesh, opts: HollowOptions): Prom
     grid: { cellMm: h, wantedCellMm, nodes: grid.total, stride },
     outerMm3: r2(outerMm3), cavityMm3: r2(cavityMm3), cavityGridMm3: r2(cavityGridMm3), shellMm3: r2(wholeCheck.piece.volumeMm3),
     cavities: keptRooms.length, filledSmall, cavityBoxMm, minWallMm: r2(minWallMm), wallSamples,
-    fit, split, drain, pieces, notes,
+    fit, split, drain, ...(joint ? { joint } : {}), pieces, notes,
     timing: { totalMs: Math.round(now() - t0), triangles: nT, heapMb: Math.round(process.memoryUsage().rss / 1e6), stages }
   };
   opts.onProgress?.("끝", 1);
-  return { whole, halves, summary };
+  return { whole, halves, summary, ...(flat ? { flat } : {}) };
 }

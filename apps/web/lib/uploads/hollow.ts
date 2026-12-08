@@ -2,7 +2,7 @@ import type { IndexedMesh } from "@dalgeurak/print-check";
 import { requiredInner } from "../housing-fit";
 import { printToleranceOf, proposeSplit, type SplitAxis } from "../housing-make";
 import type { LocalProject } from "../project-types";
-import { mm, type ShapeUpload, type UploadHollow, type UploadHollowed } from "./types";
+import { mm, mm2, type HollowJoint, type HollowedView, type ShapeUpload, type UploadHollow } from "./types";
 
 // 올린 외형 파일(캐릭터 껍데기 등)의 속: 이미 비어 있는지, 안 부품에 얼마나 모자란지, 어떻게 비울지.
 //
@@ -165,7 +165,40 @@ export function hollowGuide(project: Pick<LocalProject, "productForm" | "housing
 const HALF_KO: Record<SplitAxis, string> = { x: "왼쪽과 오른쪽", y: "뒤쪽과 앞쪽", z: "아래쪽과 위쪽" };
 
 /** 서버가 속을 비워 만든 파일의 요약 줄 (화면·문서·AI가 같은 글을 쓴다). 값은 서버가 만든 파일을 다시 읽어 잰 것이다 */
-export function hollowedLines(h: Omit<UploadHollowed, "key">): string[] {
+const CLEARANCE_FROM: Record<NonNullable<HollowJoint["clearanceFrom"]>, string> = { region: "이은 부위의 끼움 공차", printer: "프린터 오차", person: "사람이 화면에 적은 값" };
+
+/** 맞춤 턱과 핀의 요약 줄. a·b는 두 조각의 이름(턱과 핀은 a에 서고, 홈과 구멍은 b에 파인다) */
+export function jointLines(j: HollowJoint, a: string, b: string): string[] {
+  if (!j.applied) {
+    const same = !j.lip.ok && !j.pins.ok && j.lip.why === j.pins.why;
+    return [same && !j.lip.ok ? `맞춤 턱과 핀: 넣지 않았어요. ${j.lip.why} 가른 면은 평평해요.` : `맞춤 턱과 핀: 넣지 않았어요. 턱: ${j.lip.ok ? "" : j.lip.why} 핀: ${j.pins.ok ? "" : j.pins.why} 가른 면은 평평해요.`, ...j.fellBack.map((x) => `검증에서 떨어진 것: ${x}`)];
+  }
+  const out: string[] = [`끼움 여유: ${mm2(j.clearanceMm!)}mm (${CLEARANCE_FROM[j.clearanceFrom ?? "person"]}). 턱과 홈 사이, 핀과 구멍 사이에 이만큼 틈을 뒀어요.`];
+  const l = j.lip, p = j.pins;
+  if (l.ok) out.push([
+    `맞춤 턱: ${a}의 가른 면에 높이 ${mm2(l.heightMm)}mm, 폭 ${mm2(l.widthMm)}mm인 턱이 서 있고, ${b}에는 그 턱이 들어가는 홈이 파여 있어요. 홈 바깥에는 벽이 ${mm2(l.flankMm)}mm 남아요.`,
+    `가른 둘레 ${mm2(l.seamMm)}mm 가운데 ${mm2(l.coveredMm)}mm에 턱이 있어요(선 턱의 평균 폭 ${mm2(l.meanWidthMm)}mm).`,
+    l.thinGaps ? `벽이 얇거나 기울어서 턱을 끊은 구간이 ${l.thinGaps}곳(합쳐서 약 ${mm2(l.thinGapMm)}mm) 있어요. 폭이 ${mm2(l.minWidthMm)}mm보다 좁아지는 곳은 끊어요.` : "벽이 얇아서 끊은 구간은 없어요.",
+    l.pinGaps ? `핀 자리 둘레 ${l.pinGaps}곳(약 ${mm2(l.pinGapMm)}mm)에서는 턱을 비웠어요.` : "",
+    l.lowered ? "가른 자리의 벽이 기울어 있어서 턱 높이를 벽 두께의 두 배에서 벽 두께만큼으로 낮췄어요." : "",
+    l.weak ?? ""
+  ].filter(Boolean).join(" "));
+  else out.push(`맞춤 턱: 넣지 못했어요. ${l.why}`);
+  if (p.ok) out.push([
+    `맞춤 핀: 지름 ${mm2(p.diameterMm)}mm, 높이 ${mm2(p.heightMm)}mm인 핀 ${p.count}개가 ${a}에 서 있고, ${b}에는 지름 ${mm2(p.holeMm)}mm, 깊이 ${mm2(p.holeDepthMm)}mm인 구멍이 있어요.`,
+    p.bosses ? `벽이 핀을 담기에 얇아서 안벽에 지름 ${mm2(p.bossMm)}mm인 덧살을 ${p.bosses}곳(조각마다) 붙였어요. 덧살은 안벽에서 빈 속으로 ${mm2(p.bossReachMm)}mm쯤 들어와요. 덧살을 뺀 빈 속에도 부품 상자가 들어가는지는 다시 봤어요(부품 배치가 있을 때).` : "벽이 두꺼운 곳에 세워서 덧살은 붙이지 않았어요.",
+    `두 핀의 가운데를 단면의 가운데에서 ${mm2(p.offCenterMm)}mm 비켜 놓았어요.`,
+    p.flipBlocked ? `${b}을 반 바퀴 돌려서는 끼워지지 않아요(서버가 맞대 봤어요).` : `${b}을 반 바퀴 돌려도 서버 계산으로는 겹치는 곳이 없었어요. 겉모양을 보고 방향을 맞춰 주세요.`,
+    p.weak ?? ""
+  ].filter(Boolean).join(" "));
+  else out.push(`맞춤 핀: 넣지 못했어요. ${p.why}`);
+  for (const c of j.checks) out.push(`서버가 확인한 것 · ${c}`);
+  for (const f of j.fellBack) out.push(`검증에서 떨어져 뺀 것 · ${f}`);
+  out.push(`턱과 핀이 있는 ${a}은 가른 면을 위로, 홈과 구멍이 있는 ${b}은 가른 면을 바닥으로 놓고 뽑으면 받침이 덜 들어요. 실제 프린터에서 이 끼움 여유로 맞는지는 뽑아 봐야 알아요.`);
+  return out;
+}
+
+export function hollowedLines(h: HollowedView): string[] {
   const cm3 = (v: number) => `${(v / 1000).toFixed(1)}cm³`;
   const whole = h.pieces.find((p) => p.piece === "whole");
   const halves = h.pieces.filter((p) => p.piece !== "whole");
@@ -176,7 +209,8 @@ export function hollowedLines(h: Omit<UploadHollowed, "key">): string[] {
     `벽 두께: 안쪽 면의 점 ${h.wallSamples.toLocaleString("ko-KR")}곳에서 겉면까지 다시 재니 가장 얇은 곳이 ${mm(h.minWallMm)}mm예요. 벽 두께의 두 배보다 얇은 곳(귀·팔 같은 곳)은 비우지 않고 속이 찬 채로 뒀어요.`,
     `빈 속: ${h.cavities > 1 ? `방 ${h.cavities}개, 가장 큰 방의 상자` : "상자"} ${h.cavityBoxMm.map(mm).join(" × ")}mm.${h.cavities > 1 ? " 방끼리는 이어져 있지 않아요." : ""}`,
     `안 부품: ${h.fit.text}`,
-    h.split?.ok ? `가르기: ${AXIS_KO[h.split.axis]} 방향 ${mm(h.split.atMm)}mm 자리에서 ${HALF_KO[h.split.axis]} 두 조각으로 갈랐어요(${halves.map((p) => `${p.label} ${p.sizeMm.map(mm).join(" × ")}mm`).join(", ")}). 잘린 면은 평평하게 막혀 있어요.` : h.split ? `가르기: 하지 못했어요. ${h.split.why}` : "가르기: 하지 않았어요(한 덩어리).",
+    h.split?.ok ? `가르기: ${AXIS_KO[h.split.axis]} 방향 ${mm(h.split.atMm)}mm 자리에서 ${HALF_KO[h.split.axis]} 두 조각으로 갈랐어요(${halves.map((p) => `${p.label} ${p.sizeMm.map(mm).join(" × ")}mm`).join(", ")}). ${h.joint?.applied ? "가른 면에 맞춤 턱이나 핀을 넣었어요." : "잘린 면은 평평하게 막혀 있어요."}` : h.split ? `가르기: 하지 못했어요. ${h.split.why}` : "가르기: 하지 않았어요(한 덩어리).",
+    ...(h.split?.ok && h.joint && halves.length === 2 ? jointLines(h.joint, halves[0].label, halves[1].label) : []),
     ...(h.drain ? [`물 빼는 구멍: 지름 ${mm(h.drain.diameterMm)}mm ${h.drain.holes}개. ${h.drain.notes.join(" ")}`] : []),
     ...h.notes,
     ...((probs) => probs.length ? [`메시 검사에서 나온 것: ${probs.join(" / ")}`] : [])(h.pieces.flatMap((p) => p.findings.filter((f) => f.severity !== "info").map((f) => `${p.label}: ${f.message}`)).slice(0, 6)),

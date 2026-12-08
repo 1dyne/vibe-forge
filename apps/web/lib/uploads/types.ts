@@ -59,6 +59,52 @@ export type HollowPiece = {
   skipped: string[];
 };
 
+/** 저장해 둔 조각 파일 하나. key는 내용을 푸는 열쇠라 AI가 읽는 도구 결과와 화면에는 내보내지 않는다 */
+export type HollowStored = { id: string; key: string; bytes: number; sha256: string };
+
+/**
+ * 가른 두 쪽의 맞춤 턱과 핀 (lib/uploads/hollow-joint.ts). 아래쪽(좌표가 작은 쪽) 조각 a에 턱과 핀이 서고, 위쪽 조각 b에 홈과 구멍이 파인다.
+ * 값은 서버가 조각을 만든 뒤 다시 재고 도형 엔진으로 맞대 본 것이다. 실제로 뽑아 끼워 본 것은 아니다.
+ */
+export type HollowJoint = {
+  /** 사람이 고른 것: auto 넣기 · none 턱 없이 */
+  asked: "auto" | "none";
+  /** 끼움 여유 mm 와 그 값이 온 곳 (이은 부위의 toleranceMm · 프린터 오차 · 사람이 화면에 적은 값). 없으면 턱과 핀을 넣지 않는다 */
+  clearanceMm: number | null;
+  clearanceFrom: "region" | "printer" | "person" | null;
+  /** 턱이나 핀이 조각에 실제로 들어갔는지. false면 조각은 평평하게 가른 것이다 */
+  applied: boolean;
+  lip: {
+    ok: true; onPiece: "a";
+    /** 턱 높이, 턱의 폭(벽이 곧게 서 있을 때), 홈 바깥에 남는 벽, 끊는 기준 폭, 실제로 선 턱의 평균 폭 mm */
+    heightMm: number; widthMm: number; flankMm: number; minWidthMm: number; meanWidthMm: number;
+    /** 벽이 기울어 있어서 턱 높이를 벽 두께의 두 배에서 한 배로 낮췄는지 */
+    lowered: boolean;
+    /** 가른 둘레(겉 윤곽)의 길이와 그 가운데 턱이 선 길이 mm */
+    seamMm: number; coveredMm: number;
+    /** 끊긴 구간: 벽이 얇거나 기울어서(thin), 핀 자리라서(pin). 수와 길이 합 */
+    thinGaps: number; thinGapMm: number; pinGaps: number; pinGapMm: number;
+    /** 끊긴 구간 가운데 긴 것부터 12곳까지 (자리는 파일 좌표) */
+    gaps: Array<{ why: "thin" | "pin"; lengthMm: number; atMm: [number, number, number] }>;
+    /** 뽑히기는 하지만 약할 수 있다는 말, 또는 노즐을 몰라 확인하지 못했다는 말 */
+    weak: string | null;
+  } | { ok: false; why: string };
+  pins: {
+    ok: true; count: number;
+    diameterMm: number; heightMm: number; holeMm: number; holeDepthMm: number;
+    /** 안벽에 덧살(보스)을 붙인 핀의 수, 덧살의 지름, 덧살이 안벽에서 빈 속으로 들어오는 길이 mm */
+    bosses: number; bossMm: number; bossReachMm: number;
+    atMm: Array<[number, number, number]>;
+    /** 두 핀의 가운데가 단면의 가운데에서 비켜난 거리 mm, 반 바퀴 돌려 끼우면 걸리는지(도형 엔진으로 맞대 본 값) */
+    offCenterMm: number; flipBlocked: boolean;
+    weak: string | null;
+  } | { ok: false; why: string };
+  /** 서버가 확인한 것 (숫자와 함께) */
+  checks: string[];
+  /** 검증에서 떨어져 더 단순한 조합으로 내려간 기록 */
+  fellBack: string[];
+};
+
 /**
  * 서버가 올린 파일의 속을 비워 만든 결과 (lib/uploads/hollow-make.ts). 사람이 화면에서 '속 비우기'를 눌렀을 때만 생긴다.
  * 속 빈 한 덩어리 파일은 올린 파일과 같은 저장소에 같은 방법으로 잠가 두고(id·key), 가른 두 쪽은 내려받을 때 그 파일을 갈라 낸다.
@@ -95,6 +141,10 @@ export type UploadHollowed = {
   split: { ok: true; axis: "x" | "y" | "z"; atMm: number; askedMm: number } | { ok: false; why: string } | null;
   /** 물 빼는 구멍 (레진, 사람이 값을 줬을 때만) */
   drain: { diameterMm: number; holes: number; notes: string[] } | null;
+  /** 가른 두 쪽의 맞춤 턱과 핀. 이 기능이 생기기 전에 만든 결과에는 없다(그때는 평평하게 가른 것이다) */
+  joint?: HollowJoint;
+  /** 턱과 핀을 넣은 두 조각 [a, b]의 저장 자리. 있으면 내려받을 때 이 파일을 그대로 낸다. 없으면 한 덩어리를 그때 갈라 낸다 */
+  halves?: [HollowStored, HollowStored];
   pieces: HollowPiece[];
   notes: string[];
   timing: { totalMs: number; triangles: number; heapMb: number; stages: Array<{ stage: string; ms: number }> };
@@ -138,7 +188,13 @@ export const SCALE_RANGE = { min: 5, max: 2000 } as const;
 export const needsScale = (u: Pick<ShapeUpload, "origin" | "scale" | "measure">) => u.origin?.kind === "generated" && !u.scale && !!u.measure;
 
 /** 도구 결과·화면에 내보내는 모양: 열쇠를 뺀다 */
-export type ShapeUploadView = Omit<ShapeUpload, "key" | "hollowed"> & { downloadUrl: string; hollowed?: Omit<UploadHollowed, "key"> };
+export type ShapeUploadView = Omit<ShapeUpload, "key" | "hollowed"> & { downloadUrl: string; hollowed?: HollowedView };
+/** 화면과 AI가 읽는 속 빈 파일의 요약: 열쇠를 모두 뺀 것 */
+export type HollowedView = Omit<UploadHollowed, "key" | "halves"> & { halves?: Array<Omit<HollowStored, "key">> };
+export const hollowedView = ({ key: _key, halves, ...h }: UploadHollowed): HollowedView => ({ ...h, ...(halves ? { halves: halves.map(({ key: _k, ...x }) => x) } : {}) });
+/** 서버가 만들어 저장해 둔 파일들의 id (한 덩어리와, 턱·핀을 넣은 두 조각) 와 크기 합계 */
+export const hollowedIds = (h: UploadHollowed | undefined): string[] => h ? [h.id, ...(h.halves ?? []).map((x) => x.id)] : [];
+export const hollowedBytes = (h: UploadHollowed | undefined): number => h ? h.bytes + (h.halves ?? []).reduce((s, x) => s + x.bytes, 0) : 0;
 
 export const FORMAT_LABEL: Record<UploadFormat, string> = { stl: "STL", "3mf": "3MF", step: "STEP" };
 
@@ -156,4 +212,6 @@ export class UploadError extends Error {
 
 /** 마음대로 읽을 수 있는 숫자 모양 */
 export const mm = (n: number) => (Math.round(n * 10) / 10).toString();
+/** 턱·핀·끼움 여유처럼 1mm보다 작은 값을 적을 때: 소수 둘째 자리까지 */
+export const mm2 = (n: number) => (Math.round(n * 100) / 100).toString();
 export const sizeText = (s: [number, number, number]) => `가로 ${mm(s[0])} × 세로 ${mm(s[1])} × 높이 ${mm(s[2])}mm`;
