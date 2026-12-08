@@ -7,10 +7,10 @@ import "../css/landing.css";
 
 export const dynamic = "force-dynamic";
 
-const DESCRIPTION = "아이디어를 넣으면 3D 완성품, 조립 순서, 부품 목록이 담긴 조립 설명서가 나와요. 하드웨어를 몰라도 부품을 사서 따라 하면 물건이 돼요.";
+const DESCRIPTION = "만들고 싶은 걸 말하면 3D 완성품 모습, 조립 순서, 부품 목록이 담긴 조립 설명서가 나와요. 하드웨어가 처음이어도 부품을 사서 따라 하면 물건이 돼요.";
 
 export const metadata: Metadata = {
-  title: "달그락 대장간 · 아이디어를 넣으면 조립 설명서가 나와요",
+  title: "달그락 대장간 · 만들고 싶은 걸 말하면 조립 설명서가 나와요",
   description: DESCRIPTION,
   openGraph: { title: "달그락 대장간", description: DESCRIPTION, siteName: "달그락 대장간", type: "website", locale: "ko_KR" }
 };
