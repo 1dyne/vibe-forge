@@ -25,7 +25,7 @@ export function ResearchView({ project }: { project: LocalProject }) {
           <p>{finding.claim}</p>
           <p className="rf-meaning"><b>설계에 주는 뜻</b> {finding.meaning}</p>
           <p className="rf-meta"><span className={`pill ${finding.confidence === "high" ? "" : "unknown"}`}>{confidenceLabel(finding.confidence)}</span> <span className="muted">{finding.confidenceNote}</span></p>
-          <p className="rf-source">출처: <a href={safeHref(finding.sourceUrl)} target="_blank" rel="noopener noreferrer nofollow">{finding.sourceTitle || host(finding.sourceUrl)} ↗</a> <span className="muted">{host(finding.sourceUrl)}</span></p>
+          <p className="rf-source">출처: <a href={safeHref(finding.sourceUrl)} target="_blank" rel="noopener noreferrer nofollow">{finding.sourceTitle || host(finding.sourceUrl)}</a> <span className="muted">{host(finding.sourceUrl)}</span></p>
         </li>)}</ul>
         : <p className="muted">확인한 사실이 없어요.</p>}
       {brief.notFound.length > 0 && <div className="research-missing"><h5>확인하지 못한 것</h5><ul>{brief.notFound.map((line, i) => <li key={i}>{line}</li>)}</ul></div>}

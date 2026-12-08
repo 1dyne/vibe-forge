@@ -132,7 +132,7 @@ function BomView({ project, workflow, busy, onAction }: {
               : <small className="owned-maybe">가진 것 같아요 · ‘{hit.part.name}’이 맞는 값인지 확인</small>)}
             <p>{c.reason}</p>
             {(workflow.partSources?.[c.ref] ?? []).map(s => <p className="part-source" key={s.url}>
-              <a href={s.url} target="_blank" rel="noreferrer noopener">↗ {s.title}</a>{s.price && <> · {s.price}</>} <small>{s.checkedAt.slice(0, 10)} 확인</small>
+              <a href={s.url} target="_blank" rel="noreferrer noopener">{s.title}</a>{s.price && <> · {s.price}</>} <small>{s.checkedAt.slice(0, 10)} 확인</small>
             </p>)}
           </td>
           <td>

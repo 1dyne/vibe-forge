@@ -1,4 +1,5 @@
 "use client";
+import { IconBulb, IconCheck, IconWarn } from "./icons";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { LocalProject, TestCase } from "../lib/project-types";
 import { boardCatalogId, boardFlashFor, decideFlashPath, expectPattern, hasSketch, matchSerial, serialEvidence, type BoardFlash } from "../lib/firmware-shared";
@@ -40,7 +41,7 @@ function Steps({ steps, title, slots = {} }: { steps: EasyStep[]; title: string;
       <label className="fw-step-check"><input type="checkbox" checked={!!done[s.id]} onChange={(e) => setDone({ ...done, [s.id]: e.target.checked })} /> <b>{i + 1}.</b></label>
       <div><p className="fw-do">{s.do}</p><p className="fw-see"><span>그러면</span> {s.see}</p>
         <div className="fw-picture" role="img" aria-label={s.picture}>{s.picture}</div>
-        {s.tip && <p className="fw-tip">💡 {s.tip}</p>}
+        {s.tip && <p className="fw-tip"><IconBulb/> {s.tip}</p>}
         {slots[s.id] && <div className="fw-action">{slots[s.id]}</div>}</div>
     </li>)}
   </ol></section>;
@@ -116,7 +117,7 @@ function CopyUpload({ project, unit, unitId, instance }: { project: LocalProject
   return <section className="fw-flash" aria-label={`${unit.name}에 프로그램 올리기`}>
     <div className="fw-path ide" role="status"><b>{UPLOAD_LABEL[unit.upload.method]}</b>
       <p>이 장치는 {unit.platform === "linux" ? "리눅스 컴퓨터라 이 화면에서 바로 올리지 않아요. 아래 파일을 순서대로 따라 해 주세요." : "파이썬으로 돌리는 보드라 이 화면에서 바로 올리지 않아요. 아래 파일을 보드에 옮겨 주세요."}</p>
-      {unit.upload.note && <p>👉 {unit.upload.note}</p>}</div>
+      {unit.upload.note && <p>{unit.upload.note}</p>}</div>
     {recorded && <p className="muted fw-last">마지막으로 올린 것: {recorded.version ? `v${recorded.version} · ` : ""}{new Date(recorded.at).toLocaleString("ko-KR")} · {HOW[recorded.method] ?? recorded.method}</p>}
     <div className="fw-grid"><div className="fw-main">
       <section className="fw-steps" aria-label="옮길 파일"><h4>작업대에 있는 이 장치의 파일</h4>
@@ -239,9 +240,9 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
   if (!decision) return null;
   return <section className="fw-flash" aria-label="펌웨어 올리기와 시리얼 창">
     <div className={`fw-path ${path}`} role="status">
-      <b>{path === "web" ? "✅ 이 화면에서 바로 올릴 수 있어요" : forceIde ? "Arduino IDE로 올리는 길을 보여 드려요" : decision.title}</b>
+      <b>{path === "web" ? "이 화면에서 바로 올릴 수 있어요" : forceIde ? "Arduino IDE로 올리는 길을 보여 드려요" : decision.title}</b>
       {!forceIde && decision.reasons.length > 0 && <ul>{decision.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
-      {!forceIde && decision.fix && <p>👉 {decision.fix}</p>}
+      {!forceIde && decision.fix && <p>{decision.fix}</p>}
       {decision.path === "web" && <button className="link-btn" onClick={() => setForceIde(!forceIde)}>{forceIde ? "이 화면에서 올리기로 돌아가기" : "Arduino IDE로 올릴래요"}</button>}
     </div>
     {recorded && <p className="muted fw-last">마지막으로 올린 것: {recorded.version ? `v${recorded.version} · ` : ""}{new Date(recorded.at).toLocaleString("ko-KR")} · {HOW[recorded.method] ?? recorded.method}</p>}
@@ -280,7 +281,7 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
       {!serialOpen && !lines.length && <p className="muted">올리기가 끝나면 저절로 열려요. 이미 올린 보드라면 ‘② 보드 연결하기’ 뒤 ‘시리얼 창 열기’를 눌러요.</p>}
       {serialOpen && !lines.length && <p className="muted">줄을 기다리는 중이에요. 5초가 지나도 아무것도 없으면: {board?.silentHint}</p>}
       {serialOpen && <form className="fw-send" onSubmit={(e) => { e.preventDefault(); void sendCommand(); }}><input aria-label="보드에 보낼 명령" value={command} placeholder="테스트의 ‘할 일’에 적힌 명령(예: log 2)을 쳐서 보내요" onChange={(e) => setCommand(e.target.value)} /><button type="submit" disabled={!command.trim()}>보내기</button></form>}
-      <ol className="fw-lines" aria-live="polite">{lines.slice(-200).map((l, i) => { const n = classifyLine(notes, l.text, expectPattern); return <li key={`${l.at}-${i}`} className={n?.kind ?? ""}><code>{l.text}</code>{n && <small>{n.kind === "fault" ? "⚠️ " : n.kind === "warning" ? "△ " : "✓ "}{n.meaning}{n.next ? ` → ${n.next}` : ""}</small>}</li>; })}</ol>
+      <ol className="fw-lines" aria-live="polite">{lines.slice(-200).map((l, i) => { const n = classifyLine(notes, l.text, expectPattern); return <li key={`${l.at}-${i}`} className={n?.kind ?? ""}><code>{l.text}</code>{n && <small>{n.kind === "fault" ? <IconWarn/> : n.kind === "warning" ? <IconWarn/> : <IconCheck/>} {n.meaning}{n.next ? ` → ${n.next}` : ""}</small>}</li>; })}</ol>
     </section>}
 
     {serialCases.length > 0 && <section className="fw-expects" aria-label="기대하는 줄"><h4>기대하는 줄 (테스트 계획)</h4>

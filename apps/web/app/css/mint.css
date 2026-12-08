@@ -134,3 +134,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .chat-message.assistant .message-body>.message-text>:last-child{margin-bottom:0}
 .sidebar-bottom .me-button{border:0;background:transparent}
 .sidebar-bottom .me-button:hover{background:var(--soft)}
+
+/* 선 그림 아이콘은 글줄 가운데에 맞춘다. 새 창으로 열리는 링크는 글자(↗) 대신 작은 표시를 뒤에 붙인다 */
+.ink-icon{vertical-align:-.18em}
+button .ink-icon,a .ink-icon,summary .ink-icon{vertical-align:-.2em}
+.forge-app a[target="_blank"]:not(.village-link)::after,.instruction a[target="_blank"]::after{content:"";display:inline-block;width:.78em;height:.78em;margin-left:.28em;vertical-align:-.04em;background:currentColor;opacity:.7;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 5H5v10h10v-3M11 4h5v5M16 4l-7 7'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 5H5v10h10v-3M11 4h5v5M16 4l-7 7'/%3E%3C/svg%3E") center/contain no-repeat}
+.gear-menu summary{display:inline-flex;align-items:center;justify-content:center}

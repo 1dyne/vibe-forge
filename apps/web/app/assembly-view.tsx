@@ -1,4 +1,5 @@
 "use client";
+import { IconFlame, IconNext, IconPause, IconPlay, IconPrev, IconWarn } from "./icons";
 import { useEffect, useMemo, useState } from "react";
 import type { LocalProject } from "../lib/project-types";
 import { judgeReading, libraryCardsForStep, type ExpectedRange } from "../lib/parts/trouble-cards";
@@ -113,15 +114,15 @@ export function AssemblyView({ project, busy, onAction, connectorOnly = false }:
     : <PartsBoard base={guide.base} placed={placed} label={`${guide.base.name} · ${W}×${H}mm 실제 비율`} replayKey={`${step}-${replay}`}
       wires={wires.map((w) => ({ from: w.from, to: w.to, stroke: w.stroke, fresh: w.fresh }))} freshRefs={new Set(visible.filter((p) => placedAt.get(p.ref) === step).map((p) => p.ref))}
       pastRefs={new Set(visible.filter((p) => (placedAt.get(p.ref) ?? 0) < step).map((p) => p.ref))} activePins={activePins} />}
-    <div className="board-actions"><button className="primary bench-open" onClick={() => setBench(true)}>🔥 3D 작업대에서 따라 하기</button><button onClick={() => setReplay(replay + 1)}>↺ 이 단계 다시 보기</button>{kit && !no3d && <button aria-pressed={flat} onClick={() => setFlat(!flat)}>{flat ? "3D로 보기" : "평면 배치도"}</button>}</div>
+    <div className="board-actions"><button className="primary bench-open" onClick={() => setBench(true)}><IconFlame/> 3D 작업대에서 따라 하기</button><button onClick={() => setReplay(replay + 1)}>↺ 이 단계 다시 보기</button>{kit && !no3d && <button aria-pressed={flat} onClick={() => setFlat(!flat)}>{flat ? "3D로 보기" : "평면 배치도"}</button>}</div>
     {bench && kit && typeof document !== "undefined" && createPortal(
       <div className="bench-overlay"><BenchViewScreen kit={kit} mode="project" onClose={() => setBench(false)} onAsk={askHelper} connectorOnly={connectorOnly} reported={reportedSteps}
         onReport={(n, text) => onAction({ action: "assembly_report", step: n, text })} /></div>, document.body)}
     {fallbacks.length > 0 && <p className="notice">대체 표시: {fallbacks.map((p) => `${p.ref}(${p.card?.model ?? p.label})`).join(", ")}는 실제 모양이 아직 준비되지 않아 사각형으로 보여요. 핀 위치는 {fallbacks.some((p) => p.card?.pins.length) ? "부품 카드" : "가이드"} 기준이니, 판매 페이지 사진과 핀 이름으로 방향을 확인하세요.</p>}
     <div className="assembly-controls">
-      <button disabled={step === 0} onClick={() => { setPlaying(false); setStep(step - 1); setShowDetail(false); }}>◀ 이전</button>
-      <button className="primary" onClick={() => { if (!playing && step === guide.steps.length - 1) setStep(0); setPlaying(!playing); }}>{playing ? "⏸ 멈춤" : "▶ 전체 재생"}</button>
-      <button disabled={step === guide.steps.length - 1} onClick={() => { setPlaying(false); setStep(step + 1); setShowDetail(false); }}>다음 ▶</button>
+      <button disabled={step === 0} onClick={() => { setPlaying(false); setStep(step - 1); setShowDetail(false); }}><IconPrev/> 이전</button>
+      <button className="primary" onClick={() => { if (!playing && step === guide.steps.length - 1) setStep(0); setPlaying(!playing); }}>{playing ? <><IconPause/> 멈춤</> : <><IconPlay/> 전체 재생</>}</button>
+      <button disabled={step === guide.steps.length - 1} onClick={() => { setPlaying(false); setStep(step + 1); setShowDetail(false); }}>다음 <IconNext/></button>
       <span>{step + 1} / {guide.steps.length}</span>
     </div>
     <ol className="assembly-steps">{guide.steps.map((s, i) => <li key={i} className={i === step ? "current" : reports.some((r) => r.step === i + 1 && !r.cardId) ? "done" : ""}><button onClick={() => { setPlaying(false); setStep(i); setShowDetail(false); }}>{s.title}{s.prepared && <small className="prepared-tag"> · 미리 해 뒀어요 ✓</small>}</button></li>)}</ol>
@@ -137,7 +138,7 @@ export function AssemblyView({ project, busy, onAction, connectorOnly = false }:
           <ol className="substeps">{detail.substeps.map((sub) => <li key={sub.id}>
             <strong>{sub.action}</strong>
             {(sub.materials.length > 0 || sub.tools.length > 0) && <small>{sub.materials.length ? `재료: ${sub.materials.join(", ")}` : ""}{sub.materials.length && sub.tools.length ? " · " : ""}{sub.tools.length ? `도구: ${sub.tools.join(", ")}` : ""}</small>}
-            {sub.caution && <small className="caution">⚠ {sub.caution}</small>}
+            {sub.caution && <small className="caution"><IconWarn/> {sub.caution}</small>}
             <small>완료: {sub.doneWhen}{sub.checkMethod ? ` · 확인: ${sub.checkMethod}` : ""}</small>
             <span className="repeat-ticks">{Array.from({ length: sub.repeatCount }, (_, k) => <label key={k}><input type="checkbox" checked={!!ticks[`${sub.id}-${k}`]} onChange={() => tick(`${sub.id}-${k}`)} />{sub.repeatCount > 1 ? `${k + 1}` : "완료"}</label>)}{sub.repeatCount > 1 && <b>×{sub.repeatCount}</b>}</span>
           </li>)}</ol>
@@ -152,7 +153,7 @@ export function AssemblyView({ project, busy, onAction, connectorOnly = false }:
         const r = readings[card.libId] ?? { value: "", yes: null };
         const judged = judgeReading(card.resolvedRange, r.value === "" ? null : Number(r.value), r.yes);
         return <article key={card.libId} className="trouble-card">
-          <strong>⚠ {card.symptom}</strong>
+          <strong><IconWarn/> {card.symptom}</strong>
           <p><b>원인 후보</b> {card.cause}</p>
           <p><b>확인</b> {card.checkMethod}{card.meterMode ? <span className="pill">{card.meterMode}</span> : null}</p>
           <p><b>재는 곳</b> {card.probe}</p>
@@ -169,7 +170,7 @@ export function AssemblyView({ project, busy, onAction, connectorOnly = false }:
         </article>;
       })}
       {current.cards.map((card) => <article key={card.id} className="trouble-card">
-        <strong>⚠ {card.symptom}</strong>
+        <strong><IconWarn/> {card.symptom}</strong>
         <p><b>확인</b> {card.check}</p><p><b>정상이면</b> {card.expected}</p><p><b>아니면</b> {card.ifNot}</p>
         <div className="evidence-input"><textarea aria-label={`${card.symptom} 확인 결과`} placeholder="측정값이나 본 것을 적어주세요" value={answers[card.id] ?? ""} onChange={(e) => setAnswers({ ...answers, [card.id]: e.target.value })} /><button disabled={busy || !(answers[card.id] ?? "").trim()} onClick={() => sendText(card.id, card.id)}>확인 결과 보내기</button></div>
       </article>)}

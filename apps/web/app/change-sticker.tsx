@@ -1,4 +1,5 @@
 "use client";
+import { IconRuler, IconWrench } from "./icons";
 import { useState } from "react";
 import type { Provisional } from "../lib/provisional";
 
@@ -12,13 +13,13 @@ export function ChangeSticker({ reasons, compact = false }: { reasons: Provision
   return <>
     {main.length > 0 && <div className={`change-sticker ${compact ? "compact" : ""} ${open ? "open" : ""}`}>
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} title={main.map((r) => r.detail).join("\n")}>
-        <span className="ic" aria-hidden>🔧</span><b>바뀔 수 있어요</b><span className="tags">{main.map((r) => r.label).join(" · ")}</span>
+        <span className="ic" aria-hidden><IconWrench/></span><b>바뀔 수 있어요</b><span className="tags">{main.map((r) => r.label).join(" · ")}</span>
       </button>
       {open && <ul>{main.map((r) => <li key={r.key}><b>{r.label}</b> {r.detail}</li>)}</ul>}
     </div>}
     {low.length > 0 && <div className={`measure-note ${compact ? "compact" : ""}`}>
       <button type="button" onClick={() => setLowOpen(!lowOpen)} aria-expanded={lowOpen} title={low.map((r) => r.detail).join("\n")}>
-        <span aria-hidden>📏</span><b>{low.map((r) => r.label).join(" · ")}</b>
+        <span aria-hidden><IconRuler/></span><b>{low.map((r) => r.label).join(" · ")}</b>
       </button>
       {lowOpen && <ul>{low.map((r) => <li key={r.key}>{r.detail}</li>)}</ul>}
     </div>}

@@ -105,7 +105,7 @@ function References({ project, onAction, busy, talk }: { project: LocalProject; 
     <h4 id="scope-refs-title">따라 해 보고 싶은 것</h4>
     <p className="muted">GitHub 저장소, 튜토리얼, 영상, 공개 프로젝트 주소를 넣으면 달그락이 그것을 출발점으로 삼아요. 달그락 서버는 링크를 열지 않아요 — 내용은 AI가 읽거나, 못 읽으면 부품 목록을 {talk} 붙여 달라고 해요.</p>
     {refs.map((r) => <article className="scope-ref" key={r.id}>
-      <header><a href={r.url} target="_blank" rel="noopener noreferrer">{r.title} ↗</a>{r.addedBy === "onboarding" && <span className="pill">온보딩 추천</span>}</header>
+      <header><a href={r.url} target="_blank" rel="noopener noreferrer">{r.title}</a>{r.addedBy === "onboarding" && <span className="pill">온보딩 추천</span>}</header>
       <p className="muted">출처 {new URL(r.url).hostname.replace(/^www\./, "")} · 원작자 {r.author ?? "모름"} · 라이선스 {r.license ?? "모름"} · {r.readStatus === "read" ? "내용 읽음" : r.readStatus === "pasted" ? "붙여 준 내용" : "아직 안 읽음"}</p>
       {r.summary && <p>{r.summary}</p>}
       {r.parts.length > 0 && <p className="muted">부품: {r.parts.slice(0, 8).join(", ")}{r.parts.length > 8 ? ` 외 ${r.parts.length - 8}개` : ""}</p>}

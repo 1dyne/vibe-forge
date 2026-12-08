@@ -96,7 +96,7 @@ export function HousingDecide({ project }: { project: LocalProject }) {
         <b>{c.kind}</b>{c.where ? ` · ${c.where}` : ""}{c.priceKRW != null ? ` · ${won(c.priceKRW)}` : ""} <span className={`pill ${cls}`}>{label}</span>
         <br />{c.measuredInnerMm ? <>안쪽 {dims(c.measuredInnerMm)} mm <span className="muted">({c.basis === "listing" ? "판매 페이지에 적힌 값" : "잰 값"})</span></> : <span className="muted">안쪽 치수를 아직 재지 않았어요</span>}
         <br /><span className="muted">{c.fit.message}</span>
-        {c.url && <><br /><a href={c.url} target="_blank" rel="noreferrer noopener">↗ 상품 링크</a></>}
+        {c.url && <><br /><a href={c.url} target="_blank" rel="noreferrer noopener">상품 링크</a></>}
         {c.note && <><br /><span className="muted">{c.note}</span></>}
       </li>; })}</ul>
       <details><summary>기성품에 구멍 뚫는 순서</summary><ol>{readyMadeSteps(s.openings).map((x, i) => <li key={i}>{x}</li>)}</ol><p className="muted">칼·드릴을 쓸 때는 통을 바닥에 고정하고, 자르는 방향에 손을 두지 않아요.</p></details>

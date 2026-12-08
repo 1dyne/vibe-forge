@@ -56,7 +56,7 @@ export default function MakerspaceList({ finder = true }: { /** 달그락이 대
         {space.printers && <small className="space-line">장비: {space.printers}</small>}
         {space.maxPrintMm && <small className="space-line">출력 가능 크기: {space.maxPrintMm.join(" × ")} mm</small>}
         {space.note && <small className="space-line">{space.note}</small>}
-        {space.url && <a href={space.url} target="_blank" rel="noreferrer noopener">예약·안내 페이지 ↗</a>}
+        {space.url && <a href={space.url} target="_blank" rel="noreferrer noopener">예약·안내 페이지</a>}
       </div>
       <button disabled={busy} aria-label={`${space.name} 지우기`} onClick={() => void save(spaces.filter((s) => s.id !== space.id))}><IconTrash/></button>
     </li>)}</ul>}

@@ -1,4 +1,5 @@
 "use client";
+import { IconGear } from "./icons";
 import { useState } from "react";
 import type { BoardView, CardTurn, autoStatus } from "../lib/board";
 import type { AgentId, LocalProject } from "../lib/project-types";
@@ -55,7 +56,7 @@ export default function StatusPanel({ mode, project, board, items, newMarks, sho
 
   // 글을 줄인다: 비어 있는 칸은 아예 보이지 않고, 자세한 목록은 접어 둔다.
   return <aside className="artifact-panel status-panel" id="workbench-panel" data-tour="workbench" aria-label="작업대">
-    <header className="artifact-header"><div><h2>작업대</h2></div><div className="workbench-header-actions"><details className="gear-menu"><summary aria-label="이 프로젝트의 설정" title="이 프로젝트의 설정">⚙</summary><div><button onClick={onProjectSettings}>프로젝트 설정<small>목적 · 기한 · 예산</small></button><button onClick={onDevConnect}>앱·코드 만들기 연결<small>쓰는 도구와 명세서</small></button></div></details><button className="icon-button" onClick={onClose} aria-label="작업대 접기">×</button></div></header>
+    <header className="artifact-header"><div><h2>작업대</h2></div><div className="workbench-header-actions"><details className="gear-menu"><summary aria-label="이 프로젝트의 설정" title="이 프로젝트의 설정"><IconGear/></summary><div><button onClick={onProjectSettings}>프로젝트 설정<small>목적 · 기한 · 예산</small></button><button onClick={onDevConnect}>앱·코드 만들기 연결<small>쓰는 도구와 명세서</small></button></div></details><button className="icon-button" onClick={onClose} aria-label="작업대 접기">×</button></div></header>
     <div className="status-scroll">
       {board.cards.length > 0 && <div className="auto-line"><button className={auto.on ? "on" : ""} disabled={busy} aria-pressed={auto.on} onClick={() => void onBoard({ action: "auto", on: !auto.on })}>{auto.on ? "잠시 멈추기" : "달그락들에게 맡기기"}</button><span className="auto-state">{auto.on ? auto.text : "켜면 대장이 다음 일을 달그락들에게 차례로 넘겨요. 나는 내 공방에 온 것에만 답하면 돼요."}</span></div>}
       <ForgeScene compact board={board} shortNames={shortNames} activeRoom={activeRoom} liveRoom={liveRoom} onRoom={onRoom} />
