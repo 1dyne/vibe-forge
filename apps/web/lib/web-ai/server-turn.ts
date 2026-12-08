@@ -6,6 +6,8 @@ import { getProject, mutateProject } from "../local-project-store";
 import type { AgentId, ChatChannel, LocalProject } from "../project-types";
 import type { PublicUser } from "../users";
 import { withVault, type Vault } from "../vault";
+import { toolLabel } from "../tool-labels";
+import { keepSteps, type TurnStep } from "../turn-progress";
 import { balanceOf, chargeTurn, ensureStartCredit } from "./credit";
 import { parsePhoto, photoProblemText, type RejectedPhoto } from "../photo-rules";
 import { effortForTurn, turnWeight } from "./effort";
@@ -125,6 +127,15 @@ export function userContent(text: string, images: HelperImage[]): { content: Ant
   return { content: pictures.length ? [...pictures, { type: "text", text: said }] : said, dropped };
 }
 
+/** 끝난 턴이 실제로 한 일: 달그락 도구 호출(순서대로)과 웹 검색·링크 읽기 횟수 */
+export function turnSteps(done: Pick<TurnResult, "toolCalls" | "web">): TurnStep[] {
+  return [
+    ...done.toolCalls.map((call) => ({ label: toolLabel(call.name), ok: call.ok })),
+    ...(done.web.searches ? [{ label: `${toolLabel("web_search")} ${done.web.searches}번`, ok: true }] : []),
+    ...(done.web.fetches ? [{ label: `${toolLabel("web_fetch")} ${done.web.fetches}번`, ok: true }] : [])
+  ];
+}
+
 /** 서버가 뒤에서 일을 돌린다. Next의 after()가 있으면 그것으로(응답 뒤에도 끝까지 돈다), 없으면(테스트) 바로 */
 function background(task: () => Promise<void>) {
   try { after(task); } catch { void task(); }
@@ -168,7 +179,6 @@ export async function startServerTurn(input: {
     let result: TurnResult | null = null;
     let droppedPhotos: RejectedPhoto[] = [];
     try {
-      pushJobEvent(job.id, input.user.id, { type: "status", text: "달그락이 생각하고 있어요" });
       const project = input.project ? await getProject(input.project.id) : null;
       const ability = { search: chosen.web.maxSearches > 0, fetch: chosen.web.maxFetches > 0 };
       const said = userContent(input.text, input.images);
@@ -179,7 +189,9 @@ export async function startServerTurn(input: {
         system: await systemBlocks(context, { ...situation, ...(ability.search || ability.fetch ? { today: new Date().toISOString().slice(0, 10) } : {}) }, ability), tools: toolList(),
         history: historyOf(project, input.channel, input.text), user: said.content,
         onDelta: (text) => pushJobEvent(job.id, input.user.id, { type: "delta", text }),
-        onStatus: (text) => pushJobEvent(job.id, input.user.id, { type: "status", text })
+        onStatus: (text, step) => pushJobEvent(job.id, input.user.id, { type: "status", text, ...(step ? { step } : {}) }),
+        onStepEnd: (text, step) => pushJobEvent(job.id, input.user.id, { type: "status", text, step }),
+        onThink: () => pushJobEvent(job.id, input.user.id, { type: "status", text: "생각하는 중", phase: "think" })
       });
     } catch (error) {
       result = emptyTurn(error);
@@ -205,11 +217,13 @@ export async function startServerTurn(input: {
     // 답 끝에 출처(인용했거나 직접 읽은 주소)를 붙인다. 프로젝트 기록에도 같이 남아 다음 턴이 그 주소를 다시 읽을 수 있다.
     const photoNote = droppedPhotos.length ? `사진을 받지 못해서 보지 못했어요.\n${photoProblemText(droppedPhotos)}` : "";
     const text = [done.text.trim(), done.text.trim() ? sourcesText(done.sources) : "", photoNote, note].filter(Boolean).join("\n\n");
+    // 이 턴에 한 일(도구 이름표와 됐는지만). 답 아래 '한 일 n가지'로 접혀 보인다. 도구에 넣은 값은 남기지 않는다.
+    const steps = keepSteps(turnSteps(done));
     if (text && job.projectId && !done.error) {
       await mutateProject(job.projectId, (p) => {
         if (p.ownerId !== input.user.id) return;
         const agent: AgentId = input.channel === "main" || input.channel === "chief" ? "chief" : input.channel as AgentId;
-        p.messages.push({ id: randomUUID(), role: "assistant", agent, channel: input.channel as ChatChannel, text, createdAt: new Date().toISOString() });
+        p.messages.push({ id: randomUUID(), role: "assistant", agent, channel: input.channel as ChatChannel, text, createdAt: new Date().toISOString(), ...(steps.length ? { steps } : {}) });
       }).catch((error) => console.error("web ai reply not saved", error instanceof Error ? error.message : "unknown"));
     }
     // 조립 설명서: 무엇이 찼고 무엇이 막혔는지를 진행 표시로 남긴다(모델이 빠뜨려도 서버가 계산한다)

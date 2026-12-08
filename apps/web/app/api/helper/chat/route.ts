@@ -4,7 +4,7 @@ import { z } from "zod";
 import { RelayError, enqueueJob, helperStatus } from "../../../../lib/helper-relay";
 import { getProject, mutateProject } from "../../../../lib/local-project-store";
 import { checkPhotos, photoProblemText } from "../../../../lib/photo-rules";
-import { gateOpen } from "../../../../lib/analysis";
+import { ideaBuildingDone } from "../../../../lib/analysis";
 import { pushActivity } from "../../../../lib/mcp-tools";
 import { hit } from "../../../../lib/rate-limit";
 import { hasValidOrigin, publicUrl } from "../../../../lib/request-security";
@@ -49,7 +49,9 @@ async function handlePOST(request: NextRequest) {
     if (project && !recorded(images.length ? `${input.text}\n\n(사진 ${images.length}장을 함께 보냈어요)` : input.text)) project = await mutateProject(project.id, (p) => { p.messages.push({ id: randomUUID(), role: "user", channel: input.channel, text: images.length ? `${input.text}\n\n(사진 ${images.length}장을 함께 보냈어요)` : input.text, createdAt: new Date().toISOString() }); });
     // '조립 설명서 받기'도 분석을 먼저 보여 준다. 아직 사람이 '빌드 시작'을 누르지 않았으면 이 턴은 아이디어 분석만 만들고,
     // 사람이 분석을 보고 빌드 시작을 누른 뒤에 다시 눌러야 조립 설명서를 만든다. 이 단추가 빌드 시작을 대신하지 않는다.
-    const analysisFirst = !!(project && input.instruction && !gateOpen(project));
+    // 화면은 아이디어 정리가 끝난 뒤에만 이 단추를 보인다(lib/suggest.ts wantsInstruction). 서버도 같은 규칙으로 본다:
+    // 분석이 없거나 빌드 시작 전이면, 단추로 온 요청이라도 조립 설명서를 만들지 않는다.
+    const analysisFirst = !!(project && input.instruction && !ideaBuildingDone(project));
     const instruction = !!input.instruction && !analysisFirst;
     if (path === "server") {
       const started = await startServerTurn({ user: viewer.user, vault: viewer.vault, project, channel: input.channel, text: input.text, images, mode: input.mode ?? "work", instruction, analysisFirst, dashboardUrl: publicUrl(request, "/").toString() });

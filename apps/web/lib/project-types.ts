@@ -43,6 +43,10 @@ export type ChatMessage = {
   cardTitle?: string;
   /** 연결 앱이 내 컴퓨터에서 코드 작업을 한 턴의 요약(명령 원문은 저장하지 않는다. lib/helper-activity.ts) */
   work?: import("./helper-activity").HelperWork;
+  /** 웹 안의 AI가 이 턴에 한 일(도구 이름표와 됐는지만). 답 아래 '한 일 n가지'로 접어 둔다. lib/turn-progress.ts */
+  steps?: import("./turn-progress").TurnStep[];
+  /** 이 말이 저장한 아이디어 분석의 사본. 대화 안에 그래프 카드로 그린다. lib/analysis-card.ts */
+  analysis?: import("./analysis").IdeaAnalysis;
 };
 
 export type ConnectionKind = "builtin" | "socket" | "qwiic" | "grove" | "breadboard" | "solder";

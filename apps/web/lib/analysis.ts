@@ -100,6 +100,13 @@ export function gateState(p: LocalProject): GateState {
 }
 export const gateOpen = (p: LocalProject) => { const s = gateState(p); return s === "started" || s === "legacy"; };
 
+/**
+ * 아이디어 정리가 끝났나: 분석이 저장돼 있고, 사람이 '빌드 시작'을 눌렀다(buildStart.startedAt).
+ * '조립 설명서 받기'는 이때부터 권한다. 그 전에는 화면에 카드도, 입력칸의 권하는 말도 내지 않는다.
+ * 빌드 시작 문이 생기기 전에 만든 프로젝트(buildStart 표시가 없다)는 누를 단추가 없으므로, 분석이 저장돼 있으면 끝난 것으로 본다.
+ */
+export const ideaBuildingDone = (p: LocalProject) => !!analysisOf(p) && gateOpen(p);
+
 /** 빌드 시작 전에는 거절되는 도구: 영역별 설계를 만드는 것. 분석·참고 링크·체크리스트·기록·조회는 그대로 된다 */
 export const BUILD_GATED_TOOLS = new Set([
   "set_product_form", "set_build_plan", "submit_circuit", "set_precise_mockup", "set_housing_plan", "set_power_budget",

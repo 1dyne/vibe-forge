@@ -113,6 +113,9 @@ export function scriptedModel(steps: ScriptStep[], id = "scripted"): WebAiModel 
       const raw = steps[Math.min(index++, steps.length - 1)];
       const step = typeof raw === "function" ? raw(request) : raw;
       if (step.fail) throw new Error(step.fail);
+      // 연습 모드에서 진행 표시(생각하는 중 → 도구 → 답을 쓰는 중)를 눈으로 볼 수 있게, 응답마다 잠깐 기다릴 수 있다. 기본은 기다리지 않는다.
+      const pause = Number(process.env.WEB_AI_MOCK_STEP_MS) || 0;
+      if (pause > 0 && id === "mock") await new Promise((resolve) => setTimeout(resolve, Math.min(pause, 5000)));
       const content: Anthropic.ContentBlock[] = [];
       const say = (text: string) => { for (const piece of text.match(/[\s\S]{1,40}/g) ?? []) onText(piece); };
       for (const item of step.content ?? []) {

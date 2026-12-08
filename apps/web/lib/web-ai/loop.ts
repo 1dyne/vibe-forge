@@ -4,6 +4,8 @@ import type { ToolContext } from "../tool-kit";
 import type { Effort, ModelRequest, WebAiModel } from "./model";
 import { addUse, costUsd, noUse, type CostPrice, type TokenUse } from "./pricing";
 import { RESEARCH_MESSAGES, runResearch, type ResearchAsk, type ResearchOutcome, type ResearchSetup } from "./research";
+import { toolLabel } from "../tool-labels";
+import type { StepMark } from "../turn-progress";
 import { NO_WEB, mergeSources, sourcesOf, webReserveUsd, webStatus, type Source, type WebTools } from "./web-tools";
 
 // 서버에서 도는 도구 사용 고리. 모델이 도구를 부르면 커넥터와 똑같이 callTool로 실행하고,
@@ -91,7 +93,12 @@ export async function runToolLoop(input: {
   /** 조수(사전 조사)의 모델·값표·상한. 없으면 이 턴에서는 조수를 보내지 못한다 */
   research?: ResearchSetup;
   onDelta: (text: string) => void;
-  onStatus: (text: string) => void;
+  /** 진행 글. 달그락 도구를 부르기 직전에는 step(이 호출의 번호, 하는 중)이 함께 온다 */
+  onStatus: (text: string, step?: StepMark) => void;
+  /** 달그락 도구 하나가 끝났다(됐는지 거절됐는지). 화면의 진행 목록에 체크 표시를 한다 */
+  onStepEnd?: (text: string, step: StepMark) => void;
+  /** 모델을 부르고 답을 기다리기 시작했다 */
+  onThink?: () => void;
   signal?: AbortSignal;
   now?: () => number;
 }): Promise<TurnResult> {
@@ -170,6 +177,7 @@ export async function runToolLoop(input: {
     let streamed = "";
     let gap = false;
     let reply: Awaited<ReturnType<WebAiModel["call"]>>;
+    input.onThink?.();
     try {
       reply = await input.model.call(request,
         (delta) => { if ((!streamed && full) || (gap && streamed)) { input.onDelta("\n\n"); if (streamed) streamed += "\n\n"; } gap = false; streamed += delta; input.onDelta(delta); },
@@ -206,8 +214,11 @@ export async function runToolLoop(input: {
     for (const call of calls) {
       // 상한을 넘는 호출은 실행하지 않고, 그렇다고 모델에게 알린다(다음 호출은 하지 않는다).
       if (toolCalls.length >= input.limits.maxToolCalls) { results.push({ type: "tool_result", tool_use_id: call.id, content: "이번 턴의 도구 호출 상한에 닿아 실행하지 않았어요.", is_error: true }); continue; }
-      input.onStatus(titles.get(call.name) ?? call.name);
+      const label = toolLabel(call.name, titles.get(call.name));
+      const stepId = String(toolCalls.length + 1);
+      input.onStatus(label, { id: stepId, state: "run" });
       const result = await callTool(call.name, call.input, context);
+      input.onStepEnd?.(label, { id: stepId, state: result.isError ? "fail" : "ok" });
       const text = toolResultText(result);
       toolCalls.push({ name: call.name, ok: !result.isError, ...(result.isError ? { error: text.slice(0, 400) } : {}) });
       results.push({ type: "tool_result", tool_use_id: call.id, content: text, ...(result.isError ? { is_error: true } : {}) });
