@@ -46,7 +46,7 @@ export const tools: ToolDefinition[] = [{
     if (!same && before.length >= 10) return kit.stored(project, context, "메이커스페이스는 열 곳까지 등록할 수 있어요. '내 계정 → 만드는 곳'에서 안 쓰는 곳을 지운 뒤 다시 등록해 주세요.");
     // apps/web의 tsconfig는 strict가 아니라 zod가 추론한 칸이 선택값으로 보인다. 스키마가 기본값을 채우므로 좁혀 쓴다.
     const next = (same ? before.map((s) => (s === same ? { ...same, ...Object.fromEntries(Object.entries(space).filter(([, v]) => v !== "" && v !== null)) } : s)) : [...before, { ...space, id: randomUUID().slice(0, 8) }]) as MakerSpace[];
-    await saveMakerProfile({ ...account, makerspaces: next, printerAccess: account.printerAccess === "own" ? "own" : "makerspace" }, context.user.id);
+    await saveMakerProfile({ ...account, makerspaces: next, printerAccess: account.printerAccess === "own" ? "own" : "makerspace_have" }, context.user.id);
     const empty = [!space.where && "위치", !space.printers && "보유 장비", !space.maxPrintMm && "출력 가능 크기", !space.url && "예약 페이지"].filter(Boolean);
     return kit.stored(project, context, `${same ? "등록돼 있던 곳을 고쳤어요" : "메이커스페이스를 등록했어요"}: ${space.name} (${{ photo: "사진", link: "주소", said: "말씀", search: "검색" }[source]}에서 읽음).${empty.length ? ` 비어 있는 것: ${empty.join(", ")}.` : ""} 사용자에게 채운 내용을 한 번 읽어 주고, 틀린 곳은 '내 계정 → 만드는 곳'에서 고칠 수 있다고 알려주세요.${space.maxPrintMm ? ` 이제 하우징은 ${space.maxPrintMm.join("×")}mm 안에 들어가게 설계하세요.` : ""}`);
   }
@@ -62,5 +62,6 @@ export const GUIDE_SECTION = `## 예산, 구매처, 만드는 곳
 - 배송 기간은 구매처마다 다르다. 웹 검색을 쓸 수 있으면 그 판매 페이지의 배송 안내를 확인하고, 사용자가 기다릴 수 있는 기간(extras.deliveryWait)과 견줘 말한다. 확인하지 못했으면 "국내 2~3일, 해외 2~3주가 보통이에요. 판매 페이지에서 확인해 주세요"처럼 일반적인 값임을 밝힌다.
 ### 메이커스페이스 (profile.makerspaces)
 - 사용자가 예약 화면 캡처, 장비 안내 사진, 지도·예약 페이지 주소를 올리거나 말로 알려주면 add_makerspace로 등록한다. 사용자에게 칸을 하나씩 채우라고 하지 않는다.
-- 등록된 곳이 없고 3D 출력이 필요하면, 웹 검색을 쓸 수 있을 때 사용자 지역(profile.region)과 이동 범위(travelRange) 안의 메이커스페이스를 두세 곳 찾아 장비·예약 방법·출처 주소와 함께 보여준다. 지역을 모르면 먼저 묻는다. 사용자가 고르면 add_makerspace로 등록한다.
+- profile.printerAccess가 makerspace_have("다니는 메이커스페이스가 있어요")면 그 사람은 이미 다니는 곳이 있고 예약도 스스로 한다. 메이커스페이스가 무엇인지 설명하거나, 새로 찾아 주거나, 예약하라고 권하지 않는다. 등록된 곳이 없으면 "다니시는 곳의 프린터 이름이나 출력 크기를 알려 주시면 그 안에 들어가게 설계할게요"처럼 장비만 한 번 묻는다.
+- profile.printerAccess가 makerspace("알아보고 싶어요")이거나 none이고, 등록된 곳이 없고 3D 출력이 필요하면, 웹 검색을 쓸 수 있을 때 사용자 지역(profile.region)과 이동 범위(travelRange) 안의 메이커스페이스를 두세 곳 찾아 장비·예약 방법·출처 주소와 함께 보여준다. 지역을 모르면 먼저 묻는다. 사용자가 고르면 add_makerspace로 등록한다.
 - 등록된 곳의 출력 가능 크기 안에 들어가게 하우징을 나눈다. 크기를 모르면 장비 이름으로 찾아보거나 사용자에게 확인을 부탁한다.`;

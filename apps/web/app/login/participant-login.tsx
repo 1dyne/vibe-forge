@@ -1,10 +1,16 @@
 "use client";
 import { FormEvent, useState } from "react";
 
-export default function ParticipantLogin({ next, google, unlock, canJoin }: { next: string; google: boolean; unlock: boolean; canJoin: boolean }) {
+export default function ParticipantLogin({ next, google, unlock, canJoin, emailOpen, startByEmail = false }: {
+  next: string; google: boolean; unlock: boolean; canJoin: boolean;
+  /** 이메일 가입을 받고 있는지(가입 화면과 같은 조건). 닫혀 있으면 큰 버튼 대신 작은 글 링크만 둔다 */
+  emailOpen: boolean;
+  /** "이 이메일은 이메일·비밀번호로 가입돼 있어요"처럼 이메일 칸을 바로 써야 하는 안내와 함께 열렸을 때 */
+  startByEmail?: boolean;
+}) {
   const [mode, setMode] = useState<"login" | "forgot">("login");
   const [email, setEmail] = useState("");
-  const [byEmail, setByEmail] = useState(false);
+  const [byEmail, setByEmail] = useState(startByEmail);
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -60,15 +66,17 @@ export default function ParticipantLogin({ next, google, unlock, canJoin }: { ne
     <button type="button" className="link-button" onClick={() => { setMode("login"); setInfo(""); setError(""); }}>← 로그인으로</button>
   </form>;
 
-  // 구글이 켜져 있으면 구글을 먼저, 이메일은 같은 크기의 버튼을 눌러 펼친다.
+  // 구글이 켜져 있으면 구글을 먼저 둔다. 이메일 가입을 받고 있으면 같은 크기의 버튼으로 펼치고,
+  // 받지 않으면 버튼을 없애고 예전에 이메일로 가입한 사람이 들어올 작은 글 링크만 남긴다.
   return <form className="join-form" onSubmit={login}>
     {error && <p className="login-error" role="alert">{error}</p>}
     {unverified && <button type="button" onClick={() => void resend()}>인증 메일 다시 받기</button>}
     {info && <p className="notice" role="status">{info}</p>}
-    <div className={"join-methods" + (google ? " two" : "")}>
+    <div className={"join-methods" + (google && emailOpen ? " two" : "")}>
       {google && <a className="join-method google" href={`/api/auth/google/start?intent=login&next=${encodeURIComponent(next)}`}>구글로 로그인</a>}
-      {google && <button type="button" className={"join-method" + (byEmail ? " on" : "")} aria-expanded={byEmail} onClick={() => setByEmail((v) => !v)}>이메일로 로그인</button>}
+      {google && emailOpen && <button type="button" className={"join-method" + (byEmail ? " on" : "")} aria-expanded={byEmail} onClick={() => setByEmail((v) => !v)}>이메일로 로그인</button>}
     </div>
+    {google && !emailOpen && !byEmail && <button type="button" className="link-button login-email-link" aria-expanded={false} onClick={() => setByEmail(true)}>이메일로 가입했다면 여기로</button>}
     {(byEmail || !google) && <div className="join-email-fields">
       <label htmlFor="login-email">이메일</label>
       <input id="login-email" type="email" value={email} required onChange={(e) => setEmail(e.target.value)} autoComplete="email" />

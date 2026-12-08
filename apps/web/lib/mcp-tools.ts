@@ -17,7 +17,7 @@ import type { ActivityEntry, AssemblyDetail, AssemblySubstep, LiveStatus } from 
 import { checkProductForm, footprint, placementReadback } from "./form-check";
 import { BoardError, autoStatus, boardOf, moveCard, postNotice, recordReal, seeNotices, unseenNotices, upsertCards, viewBoard } from "./board";
 import { expand, checkMockup, mockupBrief, type MockupSpec } from "./mockup";
-import { buildDevHandoff, projectInstructions, devProfileMissing, emptyDevProfile, type DevSpecInput } from "./dev-handoff";
+import { buildDevHandoff, projectInstructions, devProfileMissing, emptyDevProfile, normalizeDevProfile, DEV_TOOL_OPTIONS, type DevSpecInput } from "./dev-handoff";
 import type { PublicUser } from "./users";
 import { withHardwareLead, AGENTS as AGENT_DEFS, TOOL_OPTIONS, emptyProfile, intakeMissing, transition, workflowFor } from "./workflow";
 import { workbenchItems } from "./workbench";
@@ -226,7 +226,8 @@ ${REFERENCE_GUIDE}
 - 웹 검색을 쓸 수 있으면 실제 판매 페이지를 찾아 record_part_source로 링크·가격·확인 날짜를 남긴다. 가격·재고는 검색 시점 기준, 구매 전 확인.
 
 ### 3D 프린터가 없으면 (메이커스페이스 안내)
-- 체크리스트의 3D 프린터 접근이 "메이커스페이스"·"없음"·"모르겠음"이면 먼저 메이커스페이스가 무엇인지 쉬운 말로 설명한다: 3D 프린터·레이저 커터·납땜 도구 같은 장비를 교육 후 무료나 재료비 정도로 빌려 쓰는 공공·민간 작업 공간이다.
+- 체크리스트의 3D 프린터 접근(profile.printerAccess)이 makerspace_have("다니는 메이커스페이스가 있어요")면 이 안내를 하지 않는다. 그 사람은 다니는 곳이 있고 예약도 스스로 한다. 메이커스페이스를 설명하거나 찾아 주거나 예약을 권하지 않고, 그곳 장비의 출력 크기만 확인해 설계에 쓴다.
+- makerspace("메이커스페이스를 알아보고 싶어요")·none("아직 모르겠어요")이거나 답이 없으면 먼저 메이커스페이스가 무엇인지 쉬운 말로 설명한다: 3D 프린터·레이저 커터·납땜 도구 같은 장비를 교육 후 무료나 재료비 정도로 빌려 쓰는 공공·민간 작업 공간이다.
 - 비슷한 부류도 함께 알려준다: 팹랩(Fab Lab), 무한상상실, 공공도서관·과학관 메이커존, 구청·시청 메이커스페이스, 대학 팹랩·창업지원센터, 3D 출력 대행 서비스.
 - 그다음 사용자에게 지금 사는 곳(시·구·동네)과 이동 가능 범위(도보, 대중교통 30분, 1시간, 차량)를 먼저 묻는다. 체크리스트의 region·travelRange가 있으면 그 값을 확인만 한다.
 - 웹 검색으로 그 범위 안의 사용 가능한 공간을 찾는다: 메이크올(makeall.com) 공간 검색, "[지역] 메이커스페이스 3D 프린터 예약", "[지역] 팹랩", "[지역] 무한상상실". 공간마다 이름, 대략 거리, 보유 장비, 이용 조건(교육 이수·예약·비용), 공식 링크를 정리하고, 운영 시간과 예약 방법은 방문 전에 공식 페이지에서 다시 확인하라고 안내한다. 찾지 못한 정보는 꾸며내지 않는다.
@@ -669,7 +670,7 @@ const ProfileInput = z.object({
   toolsConfirmed: z.boolean(),
   firmwareExperience: z.enum(["unanswered", "none", "guided", "independent"]),
   solderingSkill: z.enum(["unanswered", "none", "tried", "comfortable"]).optional(),
-  printerAccess: z.enum(["unanswered", "own", "makerspace", "service", "none"]).optional(),
+  printerAccess: z.enum(["unanswered", "own", "makerspace_have", "makerspace", "service", "none"]).optional(),
   region: z.string().trim().max(60).optional(),
   budgetKRW: z.number().int().min(0).max(BUDGET_MAX_KRW).nullable().optional(),
   budgetOff: z.boolean().optional(),
@@ -861,7 +862,7 @@ export const TOOLS: ToolDefinition[] = [
     inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "coreBehavior", "tools", "toolsConfirmed", "firmwareExperience"], properties: {
       projectId, coreBehavior: { type: "string" }, tools: { type: "array", items: { type: "string" }, description: `보유 도구. 예: ${TOOL_OPTIONS.join(", ")}` }, toolsConfirmed: { type: "boolean", description: "사용자가 보유 도구를 직접 확인해줬으면 true" },
       firmwareExperience: { type: "string", enum: ["unanswered", "none", "guided", "independent"], description: "none=처음, guided=안내 보며 해봄, independent=직접 가능" },
-      solderingSkill: { type: "string", enum: ["unanswered", "none", "tried", "comfortable"] }, printerAccess: { type: "string", enum: ["unanswered", "own", "makerspace", "service", "none"] },
+      solderingSkill: { type: "string", enum: ["unanswered", "none", "tried", "comfortable"] }, printerAccess: { type: "string", enum: ["unanswered", "own", "makerspace_have", "makerspace", "service", "none"], description: "own=내 프린터, makerspace_have=다니는 메이커스페이스가 있음(찾기·예약을 권하지 않는다), makerspace=메이커스페이스를 알아보고 싶음(찾아 준다), service=출력 대행, none=아직 모름" },
       region: { type: "string", description: "시·구 (메이커스페이스 안내용)" }, budgetKRW: { type: ["integer", "null"], description: "부품 총 예산 상한(원)" },
       purpose: { type: "string", enum: ["unanswered", "personal", "gift", "sell", "lecture"] }, targetPriceKRW: { type: ["integer", "null"], description: "판매 목적일 때 목표 판매가(원)" },
       travelRange: { type: "string", enum: ["unanswered", "walk", "transit30", "transit60", "car"], description: "메이커스페이스까지 이동 가능 범위" }, timelineWeeks: { type: ["number", "null"], description: "원하는 완성 기간(주). 선택" },
@@ -901,7 +902,7 @@ export const TOOLS: ToolDefinition[] = [
           `보유 도구: ${profile.tools.join(", ") || "없음"}`,
           `펌웨어 경험: ${{ unanswered: "아직 답변 안 함", none: "처음이에요", guided: "안내를 보며 해봤어요", independent: "직접 할 수 있어요" }[profile.firmwareExperience]}`,
           profile.solderingSkill && profile.solderingSkill !== "unanswered" && `납땜: ${{ none: "해본 적 없음", tried: "한두 번", comfortable: "익숙함" }[profile.solderingSkill]}`,
-          profile.printerAccess && profile.printerAccess !== "unanswered" && `3D 프린터: ${{ own: "보유", makerspace: "메이커스페이스", service: "출력 대행", none: "미정" }[profile.printerAccess]}`,
+          profile.printerAccess && profile.printerAccess !== "unanswered" && `3D 프린터: ${{ own: "보유", makerspace_have: "다니는 메이커스페이스가 있음", makerspace: "메이커스페이스를 알아보고 싶음", service: "출력 대행", none: "미정" }[profile.printerAccess]}`,
           profile.region && `지역: ${profile.region}`,
           profile.budgetKRW != null && `예산: ${profile.budgetKRW.toLocaleString("ko-KR")}원 이하`,
           profile.timelineWeeks != null && `원하는 기간: ${profile.timelineWeeks}주`,
@@ -1300,6 +1301,7 @@ const DevProfileInput = z.object({
   projectId: z.string().uuid(),
   codingExperience: z.enum(["unanswered", "none", "guided", "independent"]),
   tool: z.enum(["undecided", "claude_code", "codex"]),
+  tools: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
   os: z.enum(["unanswered", "mac", "windows", "linux"]),
   installed: z.array(z.string().max(40)).max(12),
   confirmed: z.boolean()
@@ -1833,11 +1835,13 @@ TOOLS.push(
   },
   {
     name: "set_dev_profile", title: "개발 경험 체크리스트 저장",
-    description: "소프트웨어 작업 전에 사용자의 코딩 경험, 쓸 도구(Claude Code/Codex/미정), 컴퓨터 종류, 설치된 것(Node.js, Git, VS Code, GitHub 계정, Arduino IDE)을 저장한다. 설명 수준과 설치 안내를 맞추는 데 쓴다.",
-    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "codingExperience", "tool", "os", "installed", "confirmed"], properties: { projectId, codingExperience: { type: "string", enum: ["unanswered", "none", "guided", "independent"], description: "none=처음, guided=따라 하며 실행해봄, independent=직접 가능" }, tool: { type: "string", enum: ["undecided", "claude_code", "codex"] }, os: { type: "string", enum: ["unanswered", "mac", "windows", "linux"] }, installed: { type: "array", items: { type: "string" } }, confirmed: { type: "boolean", description: "사용자가 설치된 것을 직접 확인해줬으면 true" } } },
+    description: "소프트웨어 작업 전에 사용자의 코딩 경험, 코드를 만들 때 쓰는 도구(tools, 여러 개), 컴퓨터 종류, 설치된 것(Node.js, Git, GitHub 계정)을 저장한다. 설명 수준과 설치 안내를 맞추는 데 쓴다. 편집기(VS Code, Arduino IDE 등)는 installed가 아니라 tools에 넣는다.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "codingExperience", "tool", "os", "installed", "confirmed"], properties: { projectId, codingExperience: { type: "string", enum: ["unanswered", "none", "guided", "independent"], description: "none=처음, guided=따라 하며 실행해봄, independent=직접 가능" }, tool: { type: "string", enum: ["undecided", "claude_code", "codex"], description: "설치 안내를 맞출 대표 도구. Claude Code도 Codex도 아니면 undecided로 두고 tools에 적는다" }, tools: { type: "array", maxItems: 20, items: { type: "string" }, description: `사용자가 쓰는 도구 전부. 보내면 목록 전체가 바뀐다(get_project의 devProfile.tools에 더해 보낸다). 아는 값: ${DEV_TOOL_OPTIONS.map((o) => `${o.id}(${o.label})`).join(", ")}. 목록에 없는 도구는 이름 그대로 적는다. "아직 모르겠어요"는 빈 배열. 생략하면 저장된 목록을 그대로 둔다` }, os: { type: "string", enum: ["unanswered", "mac", "windows", "linux"] }, installed: { type: "array", items: { type: "string" } }, confirmed: { type: "boolean", description: "사용자가 설치된 것을 직접 확인해줬으면 true" } } },
     run: async (input, context) => {
-      const { projectId: id, ...profile } = DevProfileInput.parse(input) as DevProfile & { projectId: string };
-      await ownedProject(id, context);
+      const { projectId: id, ...sent } = DevProfileInput.parse(input) as DevProfile & { projectId: string };
+      const before = await ownedProject(id, context);
+      // tools 없이 tool 하나만 보내는 예전 방식도 받는다. 그때는 저장된 목록을 지우지 않는다.
+      const profile = normalizeDevProfile(sent, workflowFor(before).devProfile);
       const updated = await mutateProject(id, (p) => { const w = workflowFor(p); w.devProfile = profile; p.workflow = w; });
       // 계정에도 올려 다음 프로젝트가 같은 것을 다시 묻지 않게 한다.
       const account = (await getMakerProfile(context.user.id)) ?? emptyProfile();
