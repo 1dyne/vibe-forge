@@ -7,6 +7,7 @@ import { accountById, changeAccount } from "../../../../lib/users";
 import { getViewer, unauthorized } from "../../../../lib/viewer";
 import { creditOf } from "../../../../lib/web-ai/credit-core";
 import { webAiStatus } from "../../../../lib/web-ai/status";
+import { webAiAllowed } from "../../../../lib/web-ai/path";
 
 // 계정 화면의 "어느 길로 쓰나요". 웹 안의 AI(달그락이 AI 비용을 내고 잔액에서 뺀다)와
 // 내 AI(커넥터·연결 앱) 가운데 사람이 고른다. 연결 앱이 켜져 있으면 고른 것과 상관없이 연결 앱이 답한다.
@@ -35,7 +36,7 @@ export async function POST(request: NextRequest) {
   if (!limited.ok) return tooMany(limited.retryAfterSec);
   const parsed = z.object({ path: z.enum(["web", "own"]) }).strict().safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "쓸 길을 골라 주세요." }, { status: 400 });
-  if (parsed.data.path === "web" && !viewer.user.webAi) return NextResponse.json({ error: "이 계정은 운영자가 웹 안의 AI를 꺼 두었어요. 내 AI(커넥터·연결 앱)로 이어 가 주세요." }, { status: 403 });
+  if (parsed.data.path === "web" && !webAiAllowed(viewer.user)) return NextResponse.json({ error: "이 계정은 운영자가 웹 안의 AI를 꺼 두었어요. 내 AI(커넥터·연결 앱)로 이어 가 주세요." }, { status: 403 });
   await changeAccount(viewer.user.id, (record) => { record.aiPath = parsed.data.path; });
   return NextResponse.json(await view(viewer.user.id), { headers: noStore });
 }

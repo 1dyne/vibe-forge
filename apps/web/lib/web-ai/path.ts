@@ -10,7 +10,8 @@ import type { PublicUser } from "../users";
 
 export type AiPath = "helper" | "server" | "own";
 
-export const webAiAllowed = (user: Pick<PublicUser, "webAi">) => user.webAi === true;
+// WEB_AI_ALLOW_ALL=1이면 운영자가 계정마다 켜지 않아도 모든 계정에 허용한다(혼자 시험할 때, 관리자 화면에 들어가기 어려울 때)
+export const webAiAllowed = (user: Pick<PublicUser, "webAi">) => user.webAi === true || process.env.WEB_AI_ALLOW_ALL === "1";
 export const prefersWeb = (user: Pick<PublicUser, "webAi" | "aiPath">) => webAiAllowed(user) && user.aiPath !== "own";
 
 export function pathFor(user: Pick<PublicUser, "webAi" | "aiPath">, helperOnline: boolean): AiPath {
