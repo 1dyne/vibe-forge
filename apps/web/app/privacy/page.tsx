@@ -1,4 +1,5 @@
 import { OPERATOR_CONTACT, PRIVACY_VERSION } from "../../lib/policies";
+import { BizInfo } from "../biz-info";
 
 export const metadata = { title: "개인정보 처리방침 · 달그락 대장간" };
 
@@ -100,6 +101,7 @@ export default function PrivacyPage() {
 
     <h2>8. 문의</h2>
     <p>개인정보 보호책임자: 원다인 · <a href={`mailto:${OPERATOR_CONTACT()}`}>{OPERATOR_CONTACT()}</a></p>
+    <BizInfo />
     <p><a href="/">← 돌아가기</a></p>
   </article></main>;
 }

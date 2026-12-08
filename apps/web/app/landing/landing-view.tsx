@@ -2,6 +2,7 @@
 import { useEffect } from "react";
 import { Reveal, StickyCta } from "../intro-kit";
 import { rememberEntry, track } from "../find/track";
+import { BizInfo } from "../biz-info";
 
 // 가입하면 받는 시작 한도. 웹 안의 AI(P1)의 시작 한도 값이 바뀌면 여기만 고친다.
 const START_CREDIT = "1달러";
@@ -85,6 +86,7 @@ export default function LandingView() {
         <a className="btn-main" href="/find" onClick={start("bottom")}>내 아이디어의 조립 설명서 받아 보기</a><br />
         <span className="btn-sub">가입은 마지막에, 구글 계정으로 해요.</span></Reveal>
       <p className="l-foot"><a href="/login">로그인</a> · <a href="/terms">이용약관</a> · <a href="/privacy">개인정보 처리방침</a></p>
+      <BizInfo />
     </section>
     <StickyCta><span>아이디어를 넣으면 조립 설명서가 나와요</span><a className="btn-main" href="/find" onClick={start("sticky")}>조립 설명서 받아 보기</a></StickyCta>
   </main>;
