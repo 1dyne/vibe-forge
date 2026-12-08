@@ -249,7 +249,7 @@ export default function FindFlow({ couponText, findHost = false, joinBase = "" }
           <div className="field">
             <label htmlFor="idea">뭘 만들고 싶어?</label>
             <textarea id="idea" rows={3} maxLength={300} placeholder={`예: ${PH[ph]}`} value={idea} onChange={(e) => setIdea(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submitIdea(); } }} />
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !(typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches)) { e.preventDefault(); submitIdea(); } }} />
           </div>
           <div className="chips">
             {EXAMPLES.map((t) => <button key={t} type="button" className="chip example" onClick={() => setIdea(t)}>{t}</button>)}
