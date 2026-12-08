@@ -235,10 +235,12 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
 
   if (!status) return <div className="connector-composer"><p>연결 상태를 확인하고 있어요…</p></div>;
   if (!status.online && status.path !== "server" && !offlineOk) return <div className="connector-composer">
-    <strong>달그락 연결 앱이 꺼져 있어요 · 켜면 여기서 바로 대화할 수 있어요</strong>
+    <strong>달그락 연결 앱이 꺼져 있어요 · 컴퓨터에서 켜 두면 폰에서도 여기서 바로 대화할 수 있어요</strong>
+    <p>연결 앱은 컴퓨터에서만 켤 수 있어요. 지금 폰으로 보고 있다면, 컴퓨터에서 아래 순서로 켜 두고 이 화면으로 돌아오세요. 연결 앱과 이 화면이 같은 달그락 계정이어야 해요.</p>
     <p>내 컴퓨터의 <button type="button" className="term-link" onClick={() => setTerminal(HELPER_COMMAND)}>터미널(윈도우는 명령 프롬프트)</button>에 아래를 붙여넣고 Enter를 누르세요. 전에 로그인했다면 다시 묻지 않고 바로 켜져요. “준비됐어요”가 뜨면 이 화면이 몇 초 안에 입력창으로 바뀌어요.</p>
     <div className="copy-row"><code>{HELPER_COMMAND}</code><button type="button" className="copy-button" onClick={() => { void navigator.clipboard?.writeText(HELPER_COMMAND).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }); }}>{copied ? "복사됨" : "복사"}</button></div>
     <p>터미널 창을 닫으면 연결 앱도 꺼져요. 대화하는 동안에는 켜 두세요. 꺼져 있어도 기록·설계·파일 보기, 승인, 구매·측정 기록은 여기서 그대로 할 수 있어요. <a href={HELPER_REPO_URL} target="_blank" rel="noreferrer noopener">처음 설치하는 방법 · 더블클릭으로 켜는 파일 받기</a> · <a href={HELPER_REPO_URL + "/blob/main/SECURITY.md"} target="_blank" rel="noreferrer noopener">이 앱이 하는 일과 하지 않는 일(보안 안내)</a></p>
+    <p>Claude에 달그락 커넥터를 연결해 쓰고 있다면 이 입력창은 필요 없어요. 대화는 Claude에서 하고, 결과는 이 화면에 그대로 나타나요. 이 입력창은 연결 앱을 켰을 때만 열려요.</p>
     {status.webAi?.allowed && !status.webAi.chosen && <p>연결 앱 없이 바로 쓰고 싶으면 <b>내 계정 → 쓰는 길</b>에서 “웹에서 바로”로 바꾸세요. 달그락 AI가 답하고, 쓴 만큼 잔액에서 빠져요.{onConnect && <> <button type="button" className="link-button" onClick={onConnect}>쓰는 길 바꾸기</button></>}</p>}
     {terminal && <TerminalHelp command={terminal} onClose={() => setTerminal(null)} />}
   </div>;
