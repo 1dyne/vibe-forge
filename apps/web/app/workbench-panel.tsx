@@ -113,7 +113,7 @@ function BomView({ project, workflow, busy, onAction }: {
   ].filter(Boolean).join(" · ");
   return <>
     <h3>부품목록</h3>
-    <p className="notice">{headline || "사기 전에 모델·수량·재고를 한 번 더 확인해주세요."}</p>
+    {headline && <p className="notice">{headline}</p>}
     <table className="bom-table"><thead><tr><th>부품 / 용도</th><th>진행 상태</th></tr></thead><tbody>
       {components.map((c, index) => {
         const hit = hits[index];
