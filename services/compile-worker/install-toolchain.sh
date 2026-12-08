@@ -34,7 +34,10 @@ CLI="$TC/bin/arduino-cli"
 URLS=""
 for chip in $WANT; do case "$chip" in
   esp32) URLS="$URLS,https://espressif.github.io/arduino-esp32/package_esp32_index.json" ;;
-  rp2040) URLS="$URLS,https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json" ;;
+  # GitHub 릴리스 주소는 arduino-cli가 받다가 404로 끊길 때가 있다. curl로 여러 번 시도해 받아 두고 그 파일을 가리킨다
+  rp2040) curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o "$TC/data/package_rp2040_index.json" \
+      "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json"
+    URLS="$URLS,file://$TC/data/package_rp2040_index.json" ;;
 esac; done
 # 빈 값으로 두면 arduino-cli가 "Invalid URL"로 멈춘다. 더할 색인이 있을 때만 넣는다
 [ -z "$URLS" ] || export ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS="${URLS#,}"
