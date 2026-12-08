@@ -54,15 +54,21 @@ const OLD_MODEL = /(haiku-4-5|sonnet-4-5|sonnet-4(?!-6)|opus-4-[015](?!\d)|opus-
  */
 export function webToolsFor(modelId: string, price: Pick<CostPrice, "webSearchPer1k">): WebTools {
   if (!webToolsWanted()) return NO_WEB;
-  const old = OLD_MODEL.test(modelId);
   const maxSearches = price.webSearchPer1k === null || price.webSearchPer1k === undefined ? 0 : count("WEB_AI_MAX_WEB_SEARCHES", 5);
   const maxFetches = count("WEB_AI_MAX_WEB_FETCHES", 3);
   const fetchMaxTokens = Math.max(1000, count("WEB_AI_WEB_FETCH_MAX_TOKENS", 8000));
+  return webToolsWith(modelId, { maxSearches, maxFetches, fetchMaxTokens, searchEstTokens: count("WEB_AI_WEB_SEARCH_EST_TOKENS", 2000) });
+}
+
+/** 횟수와 읽는 양을 직접 정해 만든 웹 도구 묶음. 조수의 사전 조사(research.ts)가 자기 몫으로 쓴다 */
+export function webToolsWith(modelId: string, caps: { maxSearches: number; maxFetches: number; fetchMaxTokens: number; searchEstTokens: number }): WebTools {
+  const old = OLD_MODEL.test(modelId);
+  const { maxSearches, maxFetches, fetchMaxTokens } = caps;
   const tools: ServerToolDef[] = [];
   if (maxSearches > 0) tools.push({ type: old ? "web_search_20250305" : "web_search_20260318", name: "web_search", max_uses: maxSearches });
   if (maxFetches > 0) tools.push({ type: old ? "web_fetch_20250910" : "web_fetch_20260318", name: "web_fetch", max_uses: maxFetches, max_content_tokens: fetchMaxTokens, citations: { enabled: true } });
   if (!tools.length) return NO_WEB;
-  return { tools, maxSearches, maxFetches, fetchMaxTokens, searchEstTokens: count("WEB_AI_WEB_SEARCH_EST_TOKENS", 2000) };
+  return { tools, maxSearches, maxFetches, fetchMaxTokens, searchEstTokens: caps.searchEstTokens };
 }
 
 /**

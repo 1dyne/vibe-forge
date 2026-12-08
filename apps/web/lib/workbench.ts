@@ -109,7 +109,7 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
   if (workflow.phase === "workshop" || project.qa || project.release) items.push({ id: "document:qa", filename: `${stem}-QA와 완성.md`, kind: "qa", mimeType: "text/markdown; charset=utf-8", content: qaMarkdown(project) });
   if (project.safety) items.push({ id: "document:safety", filename: `${stem}-안전.md`, kind: "safety", mimeType: "text/markdown; charset=utf-8", content: `# ${project.name} · 안전 검토\n\n${project.safety.items.map((i) => `- [${i.status === "ok" || i.ackAt ? "x" : " "}] (${i.status}) ${i.topic}: ${i.text}${i.required ? " · 필수" : ""}`).join("\n")}\n` });
   // 첫 대화: 급 안내·기능 블록·참고 링크·영수증. 무엇이든 하나라도 있으면 보인다
-  if (project.scope || project.references?.length || project.buildPlan?.cost.receipt?.length) items.push({ id: "document:scope", filename: `${stem}-첫대화.md`, kind: "scope", mimeType: "text/markdown; charset=utf-8", content: scopeMarkdown(project) });
+  if (project.scope || project.references?.length || project.researchBriefs?.length || project.buildPlan?.cost.receipt?.length) items.push({ id: "document:scope", filename: `${stem}-첫대화.md`, kind: "scope", mimeType: "text/markdown; charset=utf-8", content: scopeMarkdown(project) });
   // 그대로 만들기: 원작과 출처(라이선스·들여온 것·사람이 고른 것·달라진 곳). lib/reference-build
   // 그림에서 만든 외형(lib/shape3d.ts)이 있으면 원작이 없어도 이 자리가 생긴다: 무엇으로 만들었는지와 확인하지 못한 라이선스
   const generated = (project.uploads ?? []).filter((u) => u.origin);
