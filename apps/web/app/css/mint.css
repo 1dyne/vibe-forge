@@ -150,3 +150,7 @@ button .ink-icon,a .ink-icon,summary .ink-icon{vertical-align:-.2em}
 
 /* 입력칸은 바깥 상자 하나만 테두리를 갖는다 */
 .composer textarea{border:0;background:transparent;box-shadow:none;outline:0}
+
+/* 로그인·가입의 주 버튼은 진한 색 하나로 */
+.login-card form button:not(.link-button):not(.join-method):not([type=button]){background:var(--ink-strong);border-color:var(--ink-strong);color:#fff;min-height:44px;font-weight:600}
+.login-card form button:not(.link-button):not(.join-method):not([type=button]):disabled{opacity:.45}
