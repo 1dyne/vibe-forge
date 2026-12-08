@@ -170,6 +170,12 @@ describe("코드를 만들 때 쓸 도구: 여러 개 고르기", () => {
     });
   });
 
+  it("프로젝트 화면에서 저장하는 길(workflow의 dev_profile)도 같은 모양으로 맞춘다", async () => {
+    const route = await source("apps/web/app/api/projects/[id]/workflow/route.ts");
+    expect(route).toContain("w.devProfile = normalizeDevProfile(input.devProfile as DevProfile, w.devProfile);");
+    expect(route).toContain("tools: z.array(z.string().trim().min(1).max(40)).max(20).optional()");
+  });
+
   it("화면: 계정 화면은 여러 개 고르기와 직접 적기, '아직 모르겠어요'를 쓴다", async () => {
     const hub = await source("apps/web/app/account-hub.tsx");
     expect(hub).toContain("DEV_TOOL_GROUPS.map");

@@ -9,6 +9,7 @@ import { withHardwareLead, AGENTS, emptyProfile, transition, workflowFor } from 
 import { approvedCad, blockingChecks } from "../../../../../lib/build-pipeline";
 import { pushActivity, recordAssembly, resetStage } from "../../../../../lib/mcp-tools";
 import type { DevProfile, MakerProfile } from "../../../../../lib/project-types";
+import { normalizeDevProfile } from "../../../../../lib/dev-handoff";
 import { unackedRisks } from "../../../../../lib/safety";
 import { validateLog } from "../../../../../lib/contract";
 import { snapshot, RESTORABLE, FIELD_LABEL } from "../../../../../lib/history";
@@ -161,7 +162,8 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         (p as unknown as Record<string, unknown>)[snap.field] = JSON.parse(snap.snapshot);
         announce(`${FIELD_LABEL[snap.field]}를 ${new Date(snap.at).toLocaleString("ko-KR")} 버전으로 되돌렸어요. 되돌리기 전 버전도 기록에 남아 있어요.`);
       } else if (input.action === "dev_profile") {
-        w.devProfile = input.devProfile as DevProfile;
+        // tools 없이 tool 하나만 보내는 예전 화면도 받는다. 그때는 저장된 도구 목록을 지우지 않는다.
+        w.devProfile = normalizeDevProfile(input.devProfile as DevProfile, w.devProfile);
       } else if (input.action === "agents") {
         w.activeAgents = withHardwareLead([...new Set(input.agents)]);
         announce(`함께할 팀을 ${w.activeAgents.map((a) => AGENTS[a].name).join(" · ")}으로 변경했어요. 공통 프로젝트 기록을 함께 참고합니다.`);
@@ -220,7 +222,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
     if (input.action === "dev_profile") {
       const owner = ownerIdOf(viewer);
       const account = (await getMakerProfile(owner)) ?? emptyProfile();
-      await saveMakerProfile({ ...account, devProfile: input.devProfile as DevProfile }, owner);
+      await saveMakerProfile({ ...account, devProfile: workflowFor(updated).devProfile ?? (input.devProfile as DevProfile) }, owner);
     }
     return NextResponse.json({ project: updated });
   } catch (error) {
