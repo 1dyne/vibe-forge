@@ -14,25 +14,50 @@ export type ModelRequest = {
   container?: string;
   /** 이 턴의 깊이. 없으면 모델을 만들 때 읽은 WEB_AI_EFFORT */
   effort?: Effort;
+  /** 서버 쪽 맥락 덜어 내기(context editing, 베타). 있으면 베타 길(client.beta.messages)로 보낸다. context-trim.ts의 serverClearConfig */
+  contextManagement?: ContextManagement;
 };
-export type ModelReply = { content: Anthropic.ContentBlock[]; stopReason: string | null; usage: TokenUse; container?: string | null };
+/** Anthropic context editing의 요청 모양(문서의 clear_tool_uses_20250919 설정 그대로) */
+export type ContextManagement = { edits: Array<{ type: "clear_tool_uses_20250919"; trigger?: { type: "input_tokens"; value: number }; keep?: { type: "tool_uses"; value: number }; clear_at_least?: { type: "input_tokens"; value: number }; exclude_tools?: string[] }> };
+export const CONTEXT_MANAGEMENT_BETA = "context-management-2025-06-27";
+export type ModelReply = { content: Anthropic.ContentBlock[]; stopReason: string | null; usage: TokenUse; container?: string | null; /** 서버가 이번 요청에서 덜어 낸 것(context editing을 켰을 때만) */ cleared?: { toolUses: number; inputTokens: number } | null };
 /** 응답이 끝나기 전에 알 수 있는 일: 서버 도구를 부르기로 한 순간(입력이 다 온 때). 진행 표시에 쓴다 */
 export type ModelEvent = { type: "server_tool"; name: string; input: unknown };
 export type WebAiModel = { id: string; call(request: ModelRequest, onText: (delta: string) => void, onEvent?: (event: ModelEvent) => void): Promise<ModelReply> };
 
-type RawUsage = Partial<Anthropic.Usage> & { server_tool_use?: { web_search_requests?: number | null; web_fetch_requests?: number | null } | null };
-export const useOf = (usage: RawUsage | undefined): TokenUse => {
+type RawUsage = Partial<Omit<Anthropic.Usage, "cache_creation">> & {
+  server_tool_use?: { web_search_requests?: number | null; web_fetch_requests?: number | null } | null;
+  cache_creation?: { ephemeral_5m_input_tokens?: number | null; ephemeral_1h_input_tokens?: number | null } | null;
+};
+/**
+ * 응답의 usage를 우리 장부 모양으로 바꾼다.
+ * 캐시 쓰기: usage.cache_creation이 5분·1시간 몫을 나눠 주면 그대로 쓴다(둘의 합이 cache_creation_input_tokens).
+ * 나눠 주지 않았는데 요청이 1시간 캐시를 썼으면(sent1h) 캐시 쓰기 전부를 1시간 몫으로 센다(비싼 쪽, 덜 받지 않게).
+ */
+export const useOf = (usage: RawUsage | undefined, sent1h = false): TokenUse => {
   const searches = usage?.server_tool_use?.web_search_requests ?? 0;
   const fetches = usage?.server_tool_use?.web_fetch_requests ?? 0;
+  const split = usage?.cache_creation;
+  const hasSplit = !!split && (typeof split.ephemeral_5m_input_tokens === "number" || typeof split.ephemeral_1h_input_tokens === "number");
+  const splitSum = (split?.ephemeral_5m_input_tokens ?? 0) + (split?.ephemeral_1h_input_tokens ?? 0);
+  const cacheWrite = Math.max(usage?.cache_creation_input_tokens ?? 0, hasSplit ? splitSum : 0);
+  const write1h = hasSplit ? (split?.ephemeral_1h_input_tokens ?? 0) : sent1h ? cacheWrite : 0;
   return {
     input: usage?.input_tokens ?? 0,
     output: usage?.output_tokens ?? 0,
     cacheRead: usage?.cache_read_input_tokens ?? 0,
-    cacheWrite: usage?.cache_creation_input_tokens ?? 0,
+    cacheWrite,
+    ...(write1h ? { cacheWrite1h: write1h } : {}),
     ...(searches ? { webSearches: searches } : {}),
     ...(fetches ? { webFetches: fetches } : {})
   };
 };
+
+/** 이 요청이 1시간 캐시 표시(ttl "1h")를 달았는지 */
+export function sends1hCache(request: Pick<ModelRequest, "system" | "tools">): boolean {
+  const has = (block: unknown) => (block as { cache_control?: { ttl?: string } | null }).cache_control?.ttl === "1h";
+  return request.system.some(has) || request.tools.some(has);
+}
 
 const EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
 export const effortOf = (raw: string | undefined | null): Effort | undefined => { const value = raw?.trim().toLowerCase(); return value && EFFORTS.has(value) ? value as Effort : undefined; };
@@ -61,15 +86,22 @@ export function anthropicModel(modelId: string, apiKey = process.env.ANTHROPIC_A
         tools: [...(request.serverTools ?? []), ...request.tools],
         messages: request.messages,
         ...(request.container ? { container: request.container } : {}),
-        ...(effort ? { output_config: { effort } } : {})
+        ...(effort ? { output_config: { effort } } : {}),
+        ...(request.contextManagement ? { context_management: request.contextManagement, betas: [CONTEXT_MANAGEMENT_BETA] } : {})
       } as unknown as Anthropic.MessageStreamParams;
-      const stream = client.messages.stream(body, { signal: request.signal });
+      // 서버 쪽 덜어 내기는 베타라 베타 길로 보낸다(문서: client.beta.messages + betas). 그 밖에는 지금까지와 같은 길.
+      const stream = request.contextManagement
+        ? (client.beta.messages.stream(body as unknown as Parameters<typeof client.beta.messages.stream>[0], { signal: request.signal }) as unknown as ReturnType<typeof client.messages.stream>)
+        : client.messages.stream(body, { signal: request.signal });
       stream.on("text", (delta) => onText(delta));
       // 블록 하나가 다 오면(content_block_stop) 알린다. 서버 도구 호출은 이때 입력(검색어·주소)이 다 차 있고, 실행은 그 뒤에 돈다.
       stream.on("contentBlock", (block) => { if (block.type === "server_tool_use") onEvent?.({ type: "server_tool", name: block.name, input: block.input }); });
       const message = await stream.finalMessage();
       const container = (message as unknown as { container?: { id?: string } | null }).container?.id ?? null;
-      return { content: message.content, stopReason: message.stop_reason, usage: useOf(message.usage as RawUsage), container };
+      const edits = (message as unknown as { context_management?: { applied_edits?: Array<{ type?: string; cleared_tool_uses?: number; cleared_input_tokens?: number }> } | null }).context_management?.applied_edits ?? [];
+      const toolEdits = edits.filter((edit) => edit.type === "clear_tool_uses_20250919");
+      const cleared = toolEdits.length ? { toolUses: toolEdits.reduce((sum, edit) => sum + (edit.cleared_tool_uses ?? 0), 0), inputTokens: toolEdits.reduce((sum, edit) => sum + (edit.cleared_input_tokens ?? 0), 0) } : null;
+      return { content: message.content, stopReason: message.stop_reason, usage: useOf(message.usage as RawUsage, sends1hCache(request)), container, cleared };
     }
   };
 }
@@ -78,7 +110,7 @@ export function anthropicModel(modelId: string, apiKey = process.env.ANTHROPIC_A
  * 정해진 차례대로 답하는 가짜 모델. 차례마다 글과 도구 호출을 줄 수 있다.
  * content를 주면 그 블록들을 그대로 낸다(서버 도구 호출·결과, 인용 달린 글, 생각 블록을 흉내 낼 때).
  */
-export type ScriptReply = { text?: string; tools?: Array<{ name: string; input: unknown }>; content?: unknown[]; usage?: Partial<TokenUse>; stopReason?: string; fail?: string; container?: string; /** 서버 도구를 부른 뒤 잠깐 기다린다(화면에서 진행 표시를 볼 수 있게) */ waitMs?: number };
+export type ScriptReply = { text?: string; tools?: Array<{ name: string; input: unknown }>; content?: unknown[]; usage?: Partial<TokenUse>; cleared?: { toolUses: number; inputTokens: number }; stopReason?: string; fail?: string; container?: string; /** 서버 도구를 부른 뒤 잠깐 기다린다(화면에서 진행 표시를 볼 수 있게) */ waitMs?: number };
 export type ScriptStep = ScriptReply | ((request: ModelRequest) => ScriptReply);
 
 let fakeSeq = 0;
@@ -130,7 +162,7 @@ export function scriptedModel(steps: ScriptStep[], id = "scripted"): WebAiModel 
       }
       for (const tool of step.tools ?? []) content.push({ type: "tool_use", id: `toolu_fake_${++toolSeq}`, name: tool.name, input: tool.input } as Anthropic.ToolUseBlock);
       const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, ...step.usage };
-      return { content, stopReason: step.stopReason ?? (step.tools?.length ? "tool_use" : "end_turn"), usage, container: step.container ?? null };
+      return { content, stopReason: step.stopReason ?? (step.tools?.length ? "tool_use" : "end_turn"), usage, container: step.container ?? null, ...(step.cleared ? { cleared: step.cleared } : {}) };
     }
   };
 }

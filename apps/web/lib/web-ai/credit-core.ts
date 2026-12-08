@@ -12,7 +12,11 @@ export type CreditLine = {
   usd: number;
   /** 이 줄 뒤에 남은 잔액 */
   balanceUsd: number;
-  tokens?: { input: number; output: number; cacheRead: number; cacheWrite: number; /** 값을 낸 웹 검색 횟수 */ webSearches?: number; /** 읽은 링크 수 */ webFetches?: number };
+  tokens?: { input: number; output: number; cacheRead: number; cacheWrite: number; /** 캐시 쓰기 가운데 1시간 캐시로 쓴 몫(없으면 전부 5분 캐시) */ cacheWrite1h?: number; /** 값을 낸 웹 검색 횟수 */ webSearches?: number; /** 읽은 링크 수 */ webFetches?: number };
+  /** 이 턴을 답한 모델 이름. 쓴 돈을 나눠 볼 때 값표를 찾는 데 쓴다(예전 줄에는 없다) */
+  model?: string;
+  /** 이 턴에 조수가 한 사전 조사의 몫. usd와 tokens에 이미 들어 있는 것 가운데 조수가 쓴 만큼이다(조수는 모델이 다를 수 있다) */
+  research?: { usd: number; tokens: NonNullable<CreditLine["tokens"]> };
   /** 누가 더했는지 (topup): operator | payment */
   by?: string;
 };
@@ -48,5 +52,6 @@ export function grantStartCredit(record: { credit?: AiCredit }): CreditLine | nu
   return line;
 }
 
-export const spendLine = (record: { credit?: AiCredit }, usd: number, what: string, tokens?: CreditLine["tokens"]) => push(record, { kind: "turn", what, usd: -Math.abs(usd), ...(tokens ? { tokens } : {}) });
+export type SpendExtra = Pick<CreditLine, "model" | "research">;
+export const spendLine = (record: { credit?: AiCredit }, usd: number, what: string, tokens?: CreditLine["tokens"], extra?: SpendExtra) => push(record, { kind: "turn", what, usd: -Math.abs(usd), ...(tokens ? { tokens } : {}), ...(extra?.model ? { model: extra.model } : {}), ...(extra?.research ? { research: extra.research } : {}) });
 export const topupLine = (record: { credit?: AiCredit }, usd: number, what: string, by: string) => push(record, { kind: usd >= 0 ? "topup" : "adjust", what, usd, by });

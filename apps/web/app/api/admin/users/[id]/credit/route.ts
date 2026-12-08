@@ -6,6 +6,8 @@ import { accountById } from "../../../../../../lib/users";
 import { getViewer } from "../../../../../../lib/viewer";
 import { addCredit } from "../../../../../../lib/web-ai/credit";
 import { creditOf } from "../../../../../../lib/web-ai/credit-core";
+import { linePrice } from "../../../../../../lib/web-ai/server-turn";
+import { usageReport } from "../../../../../../lib/web-ai/usage-report";
 
 // 운영자가 참여자의 웹 안의 AI 잔액을 더한다(결제 연동 전의 충전 자리).
 // 결제가 붙으면 결제 확인 뒤에 같은 addCredit(…, "payment")을 부른다.
@@ -15,7 +17,8 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
   if ((await getViewer(request))?.kind !== "operator") return forbidden();
   const account = await accountById((await context.params).id);
   if (!account) return NextResponse.json({ error: "사용자를 찾을 수 없습니다." }, { status: 404 });
-  return NextResponse.json({ credit: creditOf(account) });
+  // usage: 쓴 돈을 어디에 썼는지 나눈 것(참여자의 계정 화면과 같은 계산)
+  return NextResponse.json({ credit: creditOf(account), usage: usageReport(creditOf(account).lines, linePrice) });
 }
 
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {

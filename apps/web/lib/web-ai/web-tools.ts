@@ -137,10 +137,26 @@ export function sourcesText(sources: Source[]): string {
 }
 
 /** 대화 기록에 넣을 때 길어서 자르더라도 끝의 출처 목록은 남긴다 */
+export const CLIPPED_NOTE = "\n…(길어서 여기까지만 보냈어요)";
+/**
+ * 대화 기록에 넣을 때 길어서 자르더라도 끝의 출처 목록은 남긴다.
+ * 자른 글에는 줄였다고 적고, 출처 목록은 줄 단위로만 줄인다(주소가 반쪽 난 줄을 남기지 않는다). 결과는 max를 넘지 않는다.
+ */
 export function clipKeepingSources(text: string, max: number): string {
   if (text.length <= max) return text;
   const at = text.lastIndexOf(`\n\n${SOURCES_HEADING}\n- `);
-  if (at < 0) return text.slice(0, max);
-  const tail = text.slice(at).slice(0, Math.floor(max / 2));
-  return `${text.slice(0, Math.min(at, max - tail.length))}${tail}`;
+  if (at < 0) return `${text.slice(0, Math.max(0, max - CLIPPED_NOTE.length))}${CLIPPED_NOTE}`;
+  const room = Math.floor(max / 2);
+  const lines: string[] = [];
+  let size = -1;
+  for (const line of text.slice(at).split("\n")) {
+    if (size + 1 + line.length > room) break;
+    lines.push(line);
+    size += 1 + line.length;
+  }
+  const tail = lines.join("\n");
+  // 출처 줄이 하나도 못 들어가면(주소 하나가 아주 길 때) 목록 없이 본문만 줄인다
+  if (!tail.includes("\n- ")) return `${text.slice(0, Math.max(0, max - CLIPPED_NOTE.length))}${CLIPPED_NOTE}`;
+  const head = text.slice(0, Math.min(at, Math.max(0, max - tail.length - CLIPPED_NOTE.length)));
+  return head.length < at ? `${head}${CLIPPED_NOTE}${tail}` : `${head}${tail}`;
 }

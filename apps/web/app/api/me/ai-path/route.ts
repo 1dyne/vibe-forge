@@ -8,6 +8,8 @@ import { getViewer, unauthorized } from "../../../../lib/viewer";
 import { creditOf } from "../../../../lib/web-ai/credit-core";
 import { webAiStatus } from "../../../../lib/web-ai/status";
 import { webAiAllowed } from "../../../../lib/web-ai/path";
+import { linePrice } from "../../../../lib/web-ai/server-turn";
+import { usageReport } from "../../../../lib/web-ai/usage-report";
 
 // 계정 화면의 "어느 길로 쓰나요". 웹 안의 AI(달그락이 AI 비용을 내고 잔액에서 뺀다)와
 // 내 AI(커넥터·연결 앱) 가운데 사람이 고른다. 연결 앱이 켜져 있으면 고른 것과 상관없이 연결 앱이 답한다.
@@ -17,7 +19,9 @@ async function view(userId: string) {
   const account = await accountById(userId);
   const status = await webAiStatus(userId, helperStatus(userId).online);
   // 잔액 줄은 최근 것부터 열 줄만 보인다
-  return { ...status, lines: account ? creditOf(account).lines.slice(-10).reverse() : [] };
+  // 쓴 돈을 나눠 본 것은 남아 있는 줄 전부(가장 많이 200줄)로 계산하고, 턴 목록은 최근 20개만 보낸다
+  const lines = account ? creditOf(account).lines : [];
+  return { ...status, lines: lines.slice(-10).reverse(), usage: usageReport(lines, linePrice) };
 }
 
 export async function GET(request: NextRequest) {
