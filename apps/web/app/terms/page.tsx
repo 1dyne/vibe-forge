@@ -1,4 +1,5 @@
 import { OPERATOR_CONTACT, TERMS_VERSION } from "../../lib/policies";
+import { BizInfo } from "../biz-info";
 
 export const metadata = { title: "이용약관 · 달그락 대장간" };
 
@@ -39,6 +40,7 @@ export default function TermsPage() {
     <p>참여자는 언제든 내 계정에서 탈퇴할 수 있고, 탈퇴하면 계정과 기록이 즉시 삭제됩니다.</p>
     <h2>7. 문의</h2>
     <p><a href={`mailto:${OPERATOR_CONTACT()}`}>{OPERATOR_CONTACT()}</a></p>
+    <BizInfo />
     <p><a href="/">← 돌아가기</a></p>
   </article></main>;
 }
