@@ -3,6 +3,17 @@ import type { LocalProject } from "./project-types";
 import { openTasks } from "./project-types";
 import { workflowFor } from "./workflow";
 import { stageCardFor } from "./project-kind";
+import { gateState, ideaBuildingDone } from "./analysis";
+
+/**
+ * '내 조립 설명서 받기' 카드를 보일 때. 아이디어 정리가 끝난 뒤(분석이 있고 사람이 빌드 시작을 누른 뒤)에만 권한다.
+ * 전에는 프로젝트가 생기자마자 떴다(설계가 하나도 없으면 무조건 보였다). 분석을 보고 고칠 틈도 없이 다음 일을 권한 셈이라 바꿨다.
+ * 그 뒤로도 형태·설계도·회로가 아직 없고, 사람이 "하나씩 정하며 만들게요"(startMode step)를 고르지 않았을 때만 보인다.
+ */
+export const wantsInstruction = (project: LocalProject | null) => !!project && ideaBuildingDone(project) && project.startMode !== "step" && !project.productForm && !project.build && !project.buildPlan && stageCardFor(project).kind !== "software";
+
+/** 아직 아이디어를 정리하는 중인가(분석 전이거나, 분석을 보고 빌드 시작을 누르기 전). 이때는 체크리스트·조립 설명서를 권하지 않는다 */
+export const ideaBuilding = (project: LocalProject | null) => { if (!project) return false; const gate = gateState(project); return gate === "need_analysis" || gate === "need_person"; };
 
 // 입력창에 흐리게 띄울 "다음에 할 법한 말". 비개발자는 무엇을 물어야 하는지부터 막힌다.
 // 그대로 보내도 되고, 쓰기 시작하면 사라진다. 지금 단계에서 실제로 다음 차례인 것만 고른다.
@@ -11,6 +22,10 @@ export function suggestNext(project: LocalProject | null): string | null {
   const workflow = workflowFor(project);
   switch (workflow.phase) {
     case "brainstorm": {
+      // 아이디어를 정리하는 중에는 그 단계에 맞는 말만 권한다(체크리스트·형태·조립 설명서는 빌드 시작 뒤의 일이다).
+      const gate = gateState(project);
+      if (gate === "need_analysis") return "이 아이디어에 어떤 개발이 얼마나 들어가는지 먼저 정리해줘";
+      if (gate === "need_person") return "가장 어려운 부분을 더 쉽게 만드는 방법이 있을까?";
       // 화면 안에서 도는 것(앱·게임)이나 아직 종류를 모르는 것에는 하드웨어 순서를 권하지 않는다.
       const card = stageCardFor(project);
       if (card.kind === "software" || card.kind === "unknown") return card.nextSentence;

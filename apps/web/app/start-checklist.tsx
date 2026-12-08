@@ -2,16 +2,18 @@
 import { useEffect, useState } from "react";
 import type { LocalProject } from "../lib/project-types";
 import { workflowFor } from "../lib/workflow";
+import { ideaBuildingDone } from "../lib/analysis";
 
 // 투어로 가르치는 것보다 '남은 게 보이는' 쪽이 끝까지 가는 비율이 높다는 게, 찾아본
 // 자료 중 유일하게 숫자가 붙은 주장이었다. 그래서 둘러보기는 둘러보기로 끝내고,
 // 실제로 하게 만드는 일은 이 세 줄이 맡는다. 셋 다 끝나면 조용히 사라진다.
 // 세 번째 줄은 쓰는 길에 따라 다르다: 웹에서 바로 쓰는 사람(path "server")에게는 다음 행동인 "조립 설명서 받기",
 // 내 AI(커넥터·연결 앱)를 고른 사람에게만 "내 AI에 연결하기". 길을 아직 모르면(null) 연결 안내를 둔다.
-export default function StartChecklist({ projects, onIdea, onProfile, onConnect, path = null, onInstruction }: {
+// 조립 설명서는 아이디어 정리가 끝난 뒤(분석이 있고 사람이 빌드 시작을 누른 뒤)에만 권한다. 그 전에는 같은 자리에 "아이디어 정리하기"를 둔다.
+export default function StartChecklist({ projects, onIdea, onProfile, onConnect, path = null, onInstruction, onAnalysis }: {
   projects: LocalProject[];
   onIdea: () => void; onProfile: () => void; onConnect: () => void;
-  path?: "helper" | "server" | "own" | null; onInstruction?: () => void;
+  path?: "helper" | "server" | "own" | null; onInstruction?: () => void; onAnalysis?: () => void;
 }) {
   const [connected, setConnected] = useState<boolean | null>(null);
   useEffect(() => {
@@ -22,11 +24,14 @@ export default function StartChecklist({ projects, onIdea, onProfile, onConnect,
     return () => { alive = false; };
   }, [projects.length]);
 
+  const instructionDone = projects.some(p => !!p.buildPlan || !!p.productForm);
   const items = [
     { key: "idea", label: "아이디어 적기", done: projects.length > 0, act: onIdea },
     { key: "tools", label: "가진 장비 알려주기", done: projects.some(p => workflowFor(p).profile.toolsConfirmed), act: onProfile },
     path === "server" && onInstruction
-      ? { key: "instruction", label: "조립 설명서 받기", done: projects.some(p => !!p.buildPlan || !!p.productForm), act: onInstruction }
+      ? (instructionDone || projects.some(ideaBuildingDone)
+        ? { key: "instruction", label: "조립 설명서 받기", done: instructionDone, act: onInstruction }
+        : { key: "analysis", label: "아이디어 정리하기", done: false, act: onAnalysis ?? onIdea })
       : { key: "ai", label: "내 AI에 연결하기", done: connected === true || path === "helper", act: onConnect }
   ];
   const done = items.filter(item => item.done).length;

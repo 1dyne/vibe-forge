@@ -152,6 +152,6 @@ function Receipt({ plan }: { plan: NonNullable<LocalProject["buildPlan"]> }) {
     </div> : <p className="muted">{c.verdict === "over" || c.verdict === "tight" ? "아직 영수증이 없어요. 대화창에서 \"왜 이만큼 드는지 영수증으로 보여 줘\"라고 해 보세요." : "예산 안이라 따로 영수증을 만들지 않았어요. 부품별 금액은 작업대의 '설계도'에 있어요."}</p>}
     {c.options.length > 0 && <><h5>예산을 맞추는 길</h5><ul>{c.options.map((o, i) => <li key={i}>{o}</li>)}</ul></>}
     {c.receiptCheck && c.receiptCheck.length > 0 && <div className="notice"><b>달그락이 고칠 것</b><ul>{c.receiptCheck.map((x, i) => <li key={i}>{x}</li>)}</ul></div>}
-    <p className="muted">예산은 정하신 대로 따라가요. 더 크게 가고 싶으면 그에 맞는 방향도 보여 드려요. 가격은 어림이라 사기 전에 다시 확인해 주세요.</p>
+    <p className="muted">예산은 정하신 대로 따라가요. 더 크게 가고 싶으면 그에 맞는 방향도 보여 드려요. 가격은 어림이에요.</p>
   </>;
 }

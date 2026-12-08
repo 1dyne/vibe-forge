@@ -7,6 +7,7 @@ import type { TurnSituation } from "./prompt";
 // - 조립 설명서 버튼: 사만다 시드(재고 저울)의 도구 호출을 이 프로젝트에 그대로 넣고(형태 → 설계도 → 회로 → 하우징 → 조립 가이드),
 //   단계마다 report_progress로 알린다. 내 아이디어와 상관없는 예시라는 것을 답에 밝힌다.
 // - 말에 "사전 조사"가 있으면: research_brief를 한 번 불러 가짜 조수(research.ts의 mockResearchModel)의 결과를 저장한다. 조수의 진행 표시와 화면의 '사전 조사' 목록을 볼 수 있다.
+// - 말에 "분석"이나 "정리해"가 있으면: 예시 아이디어 분석(set_project_scope)을 넣는다. 대화 안에 비율 그래프 카드가 그려지고 '빌드 시작'을 누를 수 있다.
 // - 말에 링크가 있으면: 링크를 읽는 진행 표시와 답 끝의 출처가 화면에 어떻게 보이는지만 흉내 낸다(실제로 읽지는 않는다).
 
 type SeedCall = { tool: string; args: Record<string, unknown> };
@@ -37,7 +38,8 @@ export function mockModelFor(situation: TurnSituation, text = ""): WebAiModel {
       { text: "[연습 모드] 조수가 돌아왔어요. 연습용 항목 2건을 '첫 대화'의 '사전 조사'에 넣었어요.\n\n실제로 찾아본 내용이 아니에요. 실제 서비스에서는 자료에서 확인한 사실과 출처가 들어가요." }
     ], "mock");
   }
-  if (situation.analysisFirst && id) {
+  // 말에 "분석"이나 "정리해"가 있으면: 아이디어 분석만 넣는다(대화 안의 분석 그래프 카드와 '빌드 시작'을 볼 수 있다)
+  if ((situation.analysisFirst || (!situation.instruction && /분석|정리해/.test(text))) && id) {
     // 분석 먼저: 빌드 시작 전에 조립 설명서를 누르면 아이디어 분석만 넣는다
     const scope = (samSeed as { calls: SeedCall[] }).calls.find((call) => call.tool === "set_project_scope")!;
     return scriptedModel([
