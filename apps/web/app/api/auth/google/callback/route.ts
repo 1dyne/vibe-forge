@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AccountError, googleSignIn, unlockToken } from "../../../../../lib/account-service";
 import { audit } from "../../../../../lib/audit";
-import { UNLOCK_COOKIE, clearCookie, origin, setAccountCookie } from "../../../../../lib/auth-http";
+import { GOOGLE_HINT_COOKIE, UNLOCK_COOKIE, clearCookie, origin, setAccountCookie } from "../../../../../lib/auth-http";
 import { GOOGLE_COOKIE, finishGoogle, unpackState } from "../../../../../lib/google";
 import { signupMode } from "../../../../../lib/policies";
 import { publicUrl } from "../../../../../lib/request-security";
@@ -17,7 +17,15 @@ export async function GET(request: NextRequest) {
     const profile = await finishGoogle(origin(request), params.get("code")!, state.verifier);
     const signup = state.intent === "signup" && state.agreed ? { agreed: true, name: state.name, inviteCode: signupMode() === "invite" ? state.inviteCode ?? "" : undefined } : null;
     const result = await googleSignIn(profile, signup);
-    if (result.kind === "needs_signup") return back(request, signupMode() === "closed" ? "/login?error=google_noaccount" : "/join?google=consent");
+    // 가입 기록이 없는 구글 계정이다. 여기까지 오는 건 '구글로 로그인'을 누른 사람뿐이라
+    // (가입은 동의를 받고 오므로 이 갈래로 오지 않는다), 조용히 가입 화면으로 보내면
+    // "왜 또 가입하라고 하지?"가 된다. 휴대폰에서 쓴 것과 다른 구글 계정을 골랐을 때가 많아서,
+    // 로그인 화면으로 돌려보내며 방금 쓴 계정을 알려 주고 계정을 바꿔 보게 한다.
+    if (result.kind === "needs_signup") {
+      const response = back(request, `/login?error=google_noaccount&next=${encodeURIComponent(state.next ?? "/")}`);
+      response.cookies.set(GOOGLE_HINT_COOKIE, profile.email.slice(0, 190), { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/login", maxAge: 180 });
+      return response;
+    }
     if (result.kind === "unlock") {
       const response = back(request, `/login?unlock=1&next=${encodeURIComponent(state.next ?? "/")}`);
       response.cookies.set(UNLOCK_COOKIE, await unlockToken(result.userId), { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/api/auth/unlock", maxAge: 600 });

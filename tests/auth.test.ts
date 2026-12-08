@@ -194,8 +194,11 @@ describe("Google accounts", () => {
     const noConsent = await googleRound("intent=signup");
     expect(noConsent.start.pathname + noConsent.start.search).toBe("/join?google=consent");
     mockGoogle({ sub: "g-1", email: "googler@example.com", name: "구글러" });
+    // 로그인을 눌렀는데 가입 기록이 없으면, 가입 화면으로 보내지 않고 로그인 화면으로
+    // 돌려보내며 방금 쓴 구글 계정을 알려 준다(다른 계정을 골랐을 때가 많다).
     const unknownLogin = await googleRound("intent=login");
-    expect(new URL(unknownLogin.callback!.headers.get("location")!).search).toBe("?google=consent");
+    expect(new URL(unknownLogin.callback!.headers.get("location")!).search).toBe("?error=google_noaccount&next=%2F");
+    expect(decodeURIComponent(cookieOf(unknownLogin.callback!, "dalgeurak_google_hint"))).toContain("googler@example.com");
 
     const { start, callback } = await googleRound("intent=signup&agree=1&name=%EA%B5%AC%EA%B8%80%EB%9F%AC");
     expect(start.searchParams.get("code_challenge_method")).toBe("S256");

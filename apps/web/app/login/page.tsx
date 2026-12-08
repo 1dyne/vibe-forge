@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { GOOGLE_HINT_COOKIE } from "../../lib/auth-http";
 import { googleConfigured } from "../../lib/google";
 import { mailConfigured } from "../../lib/mailer";
 import { emailSignupOpen, signupMode } from "../../lib/policies";
@@ -16,7 +17,7 @@ const MESSAGES: Record<string, string> = {
   google_off: "구글 로그인은 아직 준비 중이에요. 이메일로 로그인해주세요.",
   google_state: "구글 로그인 시간이 지났어요. 다시 시도해주세요.",
   google_cancel: "구글 로그인을 취소했어요.",
-  google_noaccount: "가입된 구글 계정이 아니에요.",
+  google_noaccount: "이 구글 계정으로 가입한 기록이 없어요.",
   google_taken: "이 이메일은 이메일·비밀번호로 가입돼 있어요. 이메일로 로그인해주세요.",
   google_signup: "지금은 구글로 새로 가입할 수 없어요(정원 또는 초대 코드 확인)."
 };
@@ -24,7 +25,11 @@ const MESSAGES: Record<string, string> = {
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; unlock?: string; next?: string; as?: string }> }) {
   const params = await searchParams;
   const next = params.next && /^\/(?!\/)/.test(params.next) ? params.next : "/";
-  if (await viewerFromCookie((await cookies()).get("dalgeurak_session")?.value)) redirect(next);
+  const jar = await cookies();
+  if (await viewerFromCookie(jar.get("dalgeurak_session")?.value)) redirect(next);
+  // 가입 기록을 못 찾은 직후에만, 방금 쓴 구글 계정을 한 번 보여 준다(쿠키는 3분이면 사라진다).
+  const noAccount = params.error === "google_noaccount";
+  const googleHint = noAccount ? jar.get(GOOGLE_HINT_COOKIE)?.value?.slice(0, 190) ?? null : null;
   // 운영자 로그인은 일반 사용자 화면에 보이지 않는다. 운영자만 아는 주소(/login?as=operator)로 열고,
   // 그 주소를 알아도 운영자 비밀번호가 있어야 들어간다.
   const operatorReady = params.as === "operator" && Boolean(process.env.APP_PASSWORD && process.env.SESSION_SECRET);
@@ -35,7 +40,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <p className="eyebrow">나만의 제작 작업 공간</p>
         <h1>달그락 대장간<em className="beta-badge">베타</em></h1>
         {params.error && MESSAGES[params.error] && <p className="login-error" role="alert">{MESSAGES[params.error]}</p>}
-        <ParticipantLogin next={next} google={googleConfigured()} unlock={params.unlock === "1"} canJoin={signupMode() !== "closed"} emailOpen={emailSignupOpen() && mailConfigured()} startByEmail={params.error === "google_taken"} />
+        <ParticipantLogin next={next} google={googleConfigured()} unlock={params.unlock === "1"} canJoin={signupMode() !== "closed"} emailOpen={emailSignupOpen() && mailConfigured()} startByEmail={params.error === "google_taken"} noAccount={noAccount} googleHint={googleHint} />
         {operatorReady && <details className="operator-login" open>
           <summary>운영자 로그인</summary>
           <form method="post" action="/api/session">

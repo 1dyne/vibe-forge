@@ -6,6 +6,9 @@ import { publicOrigin } from "./request-security";
 import { accountSessionValue } from "./session";
 
 export const UNLOCK_COOKIE = "dalgeurak_unlock";
+// 구글로 로그인했는데 그 계정으로 가입한 기록이 없을 때, 방금 쓴 구글 계정을 로그인 화면이
+// 한 번 보여 주려고 두는 쪽지다. 본인에게만 보이고(httpOnly, path=/login) 3분이면 사라진다.
+export const GOOGLE_HINT_COOKIE = "dalgeurak_google_hint";
 export const origin = (request: NextRequest) => publicOrigin(request);
 const secure = () => process.env.NODE_ENV === "production";
 

@@ -2,7 +2,7 @@ import { createEmailToken, consumeEmailToken, createSession, endUserSessions, SE
 import { hashPassword, newDataKey, newRecoveryCode, openWithPassword, openWithRecovery, openWithServer, passwordProblem, sealWithPassword, sealWithRecovery, sealWithServer, verifyPassword } from "./account-keys";
 import { audit } from "./audit";
 import { deleteOwnerData } from "./local-project-store";
-import { resetMail, sendMail, verifyMail } from "./mailer";
+import { MailNotConfigured, mailConfigured, resetMail, sendMail, verifyMail } from "./mailer";
 import { revokeUserGrants } from "./oauth";
 import { GOOGLE_NOTICE_VERSION, PRIVACY_VERSION, TERMS_VERSION } from "./policies";
 import { randomUUID } from "node:crypto";
@@ -20,6 +20,9 @@ export async function signUpWithEmail(input: { name: string; email: string; pass
   if (!EMAIL.test(email)) throw new AccountError("이메일 주소를 확인해주세요.");
   const problem = passwordProblem(input.password, email);
   if (problem) throw new AccountError(problem);
+  // 이메일 가입은 인증 메일을 보내야 끝난다. 메일 설정이 없는데 계정을 먼저 만들면
+  // 영원히 인증을 못 끝내는 계정만 남으므로, 만들기 전에 멈춘다.
+  if (!mailConfigured()) throw new MailNotConfigured("메일 발송이 아직 설정되지 않았어요.");
   const id = randomUUID();
   const dataKey = newDataKey();
   const recoveryCode = newRecoveryCode();
@@ -112,6 +115,10 @@ export async function setPassword(input: { user: PublicUser; dataKey: Buffer; pa
   const passwordEnvelope = await sealWithPassword(input.dataKey, input.password, current.id);
   const passwordHash = await hashPassword(input.password);
   const becameEmailAccount = !current.email;
+  // 개인 링크 계정을 이메일 계정으로 바꾸는 길도 인증 메일로 끝난다. 메일 설정이 없는데
+  // 계정을 먼저 바꾸면 개인 링크는 지워지고(tokenHash 삭제) 이메일 인증은 끝낼 수 없어서,
+  // 이미 열려 있는 세션 말고는 어느 기기에서도 들어올 수 없게 된다. 바꾸기 전에 멈춘다.
+  if (becameEmailAccount && !mailConfigured()) throw new MailNotConfigured("메일 발송이 아직 설정되지 않았어요.");
   await changeAccount(current.id, (record) => {
     record.email = email;
     record.passwordHash = passwordHash;
