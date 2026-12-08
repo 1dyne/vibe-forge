@@ -77,7 +77,7 @@ export default function ProjectWorkspace() {
   // 연결 앱이 방금 끝낸 코드 작업 턴의 자세한 목록(명령 원문 포함). 기록에는 요약만 남으므로 이 화면에만 둔다
   const [turnWork,setTurnWork]=useState<Record<string,HelperActivity>>({});
   // 연결 앱이 방금 끝낸 턴에서 한 일. 연결 앱 경로는 이 목록을 기록에 남기지 않으므로(웹 안의 AI는 남긴다) 이 화면에서만 마지막 답 아래에 보인다
-  const [recentSteps,setRecentSteps]=useState<{projectId:string;channel:string;steps:TurnStep[]}|null>(null);
+  const [recentSteps,setRecentSteps]=useState<{messageId:string;steps:TurnStep[]}|null>(null);
   const [loose,setLoose]=useState<Array<{turnId:string;role:"user"|"assistant";text:string}>>([]);
   const [deleting,setDeleting]=useState<LocalProject|null>(null);
   const {preferences,setWorkbench,expand,toggleProjects,toggleFolder,toggleShortNames,setShortNames,setTutorialSeen,markSeen,ready:prefsReady}=useWorkspacePreferences();
@@ -180,9 +180,10 @@ export default function ProjectWorkspace() {
   // 프로젝트가 생기지 않은 대화(인사, 질문)는 저장할 곳이 없으므로 화면에 남겨 둔다.
   async function helperTurnEnd(turn:HelperTurn) {
     if(turn.work){const w=turn.work;setTurnWork(all=>({...all,[w.jobId]:w.activity}));}
-    setRecentSteps(turn.hadProject&&selectedId&&!turn.error&&turn.steps?.length?{projectId:selectedId,channel:room,steps:turn.steps}:null);
     const b=await fetch("/api/projects",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null);
     const known=new Set(projects.map(p=>p.id));if(b)setProjects(b.projects);
+    // 이 턴의 '한 일'을 방금 저장된 답에 붙인다. 웹 안의 AI는 답에 이미 목록이 저장돼 있으므로(m.steps) 겹쳐 붙이지 않는다.
+    {const answer=turn.hadProject&&b&&!turn.error&&turn.steps?.length?[...((b.projects as LocalProject[]).find(p=>p.id===selectedId)?.messages??[])].reverse().find(m=>m.role==="assistant"&&!m.auto&&(room==="main"?["main","chief"].includes(m.channel??"main"):(m.channel??"main")===room)):null;setRecentSteps(answer&&!answer.steps?.length&&turn.steps?{messageId:answer.id,steps:turn.steps}:null);}
     // 답하는 동안 새로 생긴 작업물(회로 등)이 있으면 작업대에서 바로 연다
     if(turn.hadProject&&b){const after=(b.projects as LocalProject[]).find(p=>p.id===selectedId);const before=workbenchItems(projects.find(p=>p.id===selectedId)??null);const added=after?workbenchItems(after).find(i=>i.kind==="circuit"&&!before.some(o=>o.id===i.id)):null;if(after&&added){setWorkbench(after.id,true,added.id);setPanelHidden(false);}}
     if(turn.hadProject)return;
@@ -204,7 +205,6 @@ export default function ProjectWorkspace() {
   const activeSpeaker=channel==="main"?"chief":channel;
   // 아이디어 분석을 저장한 말 아래에 그래프 카드를 그린다(가장 최근 것만 펼친다). 방금 끝난 턴의 '한 일'은 마지막 답 아래에.
   const analysisCards=useMemo(()=>analysisCarriers(messages,project?.scope?.analysis),[project?.messages,project?.scope?.analysis,roomsOn,room]);// eslint-disable-line react-hooks/exhaustive-deps
-  const lastAssistantId=[...messages].reverse().find(m=>m.role==="assistant"&&!m.auto)?.id;
   const openScope=()=>{if(!project)return;setWorkbench(project.id,true,"document:scope");setPanelHidden(false);};
   // 이름은 목록에서 바로 고친다. 먼저 화면에 반영하고 서버가 거절하면 되돌린다.
   async function renameTo(id:string,name:string) {
@@ -291,7 +291,7 @@ export default function ProjectWorkspace() {
         {project&&roomsOn&&board.cards.filter(c=>c.turn!=="done"&&(room==="main"?c.owner==="chief":c.owner===room)).map(c=><div key={c.id} className={"room-card turn-"+c.turn+(c.active?"":" held")}><div><small>{c.heldBy.length?"앞 작업을 기다리는 중":c.turn==="person"?"내 차례":c.turn==="waiting"?"기다리는 중":c.turn==="blocked"?"막힘":"달그락 작업 중"}</small><strong>{c.title}</strong><p>{c.turn==="person"?c.ask:c.turn==="waiting"?(c.waiting?.what??"")+(c.waiting?.expectedAt?" · "+c.waiting.expectedAt+" 예정":""):c.turn==="blocked"?c.note:c.detail}</p></div>{c.turn==="person"&&c.active&&<CardPrompt card={c} busy={!!busy} onAnswer={body=>boardAction({action:"answer",...body})}/>}</div>)}
         {messages.map(m=><Fragment key={m.id}>{m.auto&&m.cardTitle&&<div className="card-divider" role="separator"><span>{m.cardTitle}</span></div>}<article className={"chat-message "+(m.auto?"assistant agent-chief auto-order":m.role+(m.role==="assistant"?" agent-"+(m.agent??"chief"):""))}>
           {m.role==="assistant"||m.auto?<Avatar agent={m.auto?"chief":m.agent??"chief"}/>:<span className="user-avatar">나</span>}
-          <div className="message-body"><div className="message-meta"><strong>{m.auto?agentName("chief",preferences.shortNames)+"의 전달":m.role==="user"?"나":agentName(m.agent??"chief",preferences.shortNames)}</strong>{m.mode==="evaluate"&&<span className="pill unknown">Evaluator</span>}{workshop&&channel==="main"&&m.channel&&m.channel!=="main"&&<small>{agentName(m.channel,preferences.shortNames)} 작업실에서 공유</small>}<time>{new Date(m.createdAt).toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"})}</time></div><MessageText files={fileLinks} text={m.text}/>{analysisCards.has(m.id)&&<AnalysisChatCard analysis={analysisCards.get(m.id)!.analysis} latest={analysisCards.get(m.id)!.latest} canStart={connectorOnly&&gateState(project!)==="need_person"} busy={!!busy||!!helperLive} onStart={()=>void action({action:"build_start"})} onOpen={openScope}/>}{m.steps?.length?<TurnSteps steps={m.steps}/>:recentSteps&&m.id===lastAssistantId&&recentSteps.projectId===project?.id&&recentSteps.channel===room?<TurnSteps steps={recentSteps.steps}/>:null}{m.work&&<HelperWorkPanel work={m.work} full={turnWork[m.work.jobId]}/>}{m.attachments?.length?<div className="message-images">{m.attachments.map((a,i)=><a href={a.dataUrl} download={a.name} key={i}><img src={a.dataUrl} alt={a.name}/><span>{a.name}</span></a>)}</div>:null}{m.shared&&workshop&&<span className="shared-tag">↗ 팀 공통 기록에 공유됨</span>}</div>
+          <div className="message-body"><div className="message-meta"><strong>{m.auto?agentName("chief",preferences.shortNames)+"의 전달":m.role==="user"?"나":agentName(m.agent??"chief",preferences.shortNames)}</strong>{m.mode==="evaluate"&&<span className="pill unknown">Evaluator</span>}{workshop&&channel==="main"&&m.channel&&m.channel!=="main"&&<small>{agentName(m.channel,preferences.shortNames)} 작업실에서 공유</small>}<time>{new Date(m.createdAt).toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"})}</time></div><MessageText files={fileLinks} text={m.text}/>{analysisCards.has(m.id)&&<AnalysisChatCard analysis={analysisCards.get(m.id)!.analysis} latest={analysisCards.get(m.id)!.latest} canStart={connectorOnly&&gateState(project!)==="need_person"} busy={!!busy||!!helperLive} onStart={()=>void action({action:"build_start"})} onOpen={openScope}/>}{m.steps?.length?<TurnSteps steps={m.steps}/>:recentSteps&&m.id===recentSteps.messageId?<TurnSteps steps={recentSteps.steps}/>:null}{m.work&&<HelperWorkPanel work={m.work} full={turnWork[m.work.jobId]}/>}{m.attachments?.length?<div className="message-images">{m.attachments.map((a,i)=><a href={a.dataUrl} download={a.name} key={i}><img src={a.dataUrl} alt={a.name}/><span>{a.name}</span></a>)}</div>:null}{m.shared&&workshop&&<span className="shared-tag">↗ 팀 공통 기록에 공유됨</span>}</div>
         </article></Fragment>)}
         {project&&room==="main"&&phase==="brainstorm"&&!(connectorOnly&&(wantsInstruction(project)||ideaBuilding(project)))&&(()=>{const card=stageCardFor(project);const pf=workflow!.profile;const hard=card.kind==="hardware"||card.kind==="both";
           const done=(k:string)=>k==="coreBehavior"?!!pf.coreBehavior.trim():k==="tools"?pf.toolsConfirmed:k==="firmwareExperience"?pf.firmwareExperience!=="unanswered":k==="codingExperience"?(pf.devProfile?.codingExperience??"unanswered")!=="unanswered":k==="whereToRun"?(pf.devProfile?.os??"unanswered")!=="unanswered":k==="whatToMake"?!!project.idea.trim():false;
