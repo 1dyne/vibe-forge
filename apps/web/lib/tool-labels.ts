@@ -42,6 +42,8 @@ export const TOOL_LABELS: Record<string, string> = {
   log_dev_progress: "개발 진행 적기",
   set_project_scope: "아이디어 분석 저장하기",
   record_reference: "참고 링크 적기",
+  show_concept: "작업대에 스케치 띄우기",
+  close_tasks: "필요 없어진 할 일 닫기",
   research_brief: "조수 조에게 사전 조사 맡기기",
   record_research_brief: "사전 조사 적기",
   import_reference_build: "공개된 원작 들여오기",

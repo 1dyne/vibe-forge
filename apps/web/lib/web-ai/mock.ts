@@ -38,6 +38,17 @@ export function mockModelFor(situation: TurnSituation, text = ""): WebAiModel {
       { text: "[연습 모드] 조수가 돌아왔어요. 연습용 항목 2건을 '첫 대화'의 '사전 조사'에 넣었어요.\n\n실제로 찾아본 내용이 아니에요. 실제 서비스에서는 자료에서 확인한 사실과 출처가 들어가요." }
     ], "mock");
   }
+  // 말에 "스케치"나 "3D"가 있으면: 작업대에 연습용 3D 스케치를 띄운다(아이디어 단계에서도 된다)
+  if (id && !situation.instruction && !situation.analysisFirst && /스케치|3D|3d/.test(text)) {
+    return scriptedModel([
+      { waitMs: 600, tools: [{ name: "show_concept", input: { projectId: id, title: "연습용 부착 위치 스케치", note: "[연습 모드] 다리에 차는 센서 자리를 어림으로 놓아 봤어요.", mannequin: { heightMm: 1700 }, parts: [
+        { name: "왼 정강이 센서", primitive: "box", size: [45, 18, 55], anchor: "left_shin", color: "#E07A5F" },
+        { name: "오른 정강이 센서", primitive: "box", size: [45, 18, 55], anchor: "right_shin", color: "#E07A5F" },
+        { name: "허리 본체", primitive: "box", size: [90, 25, 60], anchor: "pelvis_back", color: "#3D7EA6" }
+      ] } }] },
+      { text: "[연습 모드] 작업대에 스케치를 띄웠어요. 돌려 보고 옮기고 싶은 곳을 말해 주세요." }
+    ], "mock");
+  }
   // 말에 "분석"이나 "정리해"가 있으면: 아이디어 분석만 넣는다(대화 안의 분석 그래프 카드와 '빌드 시작'을 볼 수 있다)
   if ((situation.analysisFirst || (!situation.instruction && /분석|정리해/.test(text))) && id) {
     // 분석 먼저: 빌드 시작 전에 조립 설명서를 누르면 아이디어 분석만 넣는다

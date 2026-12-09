@@ -16,7 +16,7 @@ export const wantsInstruction = (project: LocalProject | null) => !!project && i
 export const ideaBuilding = (project: LocalProject | null) => { if (!project) return false; const gate = gateState(project); return gate === "need_analysis" || gate === "need_person"; };
 
 // 입력창에 흐리게 띄울 "다음에 할 법한 말". 비개발자는 무엇을 물어야 하는지부터 막힌다.
-// 그대로 보내도 되고, 쓰기 시작하면 사라진다. 지금 단계에서 실제로 다음 차례인 것만 고른다.
+// Tab을 누르면 채워지고(눌러서 채워지지는 않는다), 쓰기 시작하면 사라진다. 지금 단계에서 실제로 다음 차례인 것만 고른다.
 export function suggestNext(project: LocalProject | null): string | null {
   if (!project) return null;
   const workflow = workflowFor(project);
@@ -24,8 +24,8 @@ export function suggestNext(project: LocalProject | null): string | null {
     case "brainstorm": {
       // 아이디어를 정리하는 중에는 그 단계에 맞는 말만 권한다(체크리스트·형태·조립 설명서는 빌드 시작 뒤의 일이다).
       const gate = gateState(project);
-      if (gate === "need_analysis") return "이 아이디어에 어떤 개발이 얼마나 들어가는지 먼저 정리해줘";
-      if (gate === "need_person") return "가장 어려운 부분을 더 쉽게 만드는 방법이 있을까?";
+      // 아이디어를 이야기하는 중에는 아무 말도 권하지 않는다. 대장과 나누는 이야기에 정해진 다음 말은 없고, 흐린 문장이 오히려 생각을 끊는다.
+      if (gate === "need_analysis" || gate === "need_person") return null;
       // 화면 안에서 도는 것(앱·게임)이나 아직 종류를 모르는 것에는 하드웨어 순서를 권하지 않는다.
       const card = stageCardFor(project);
       if (card.kind === "software" || card.kind === "unknown") return card.nextSentence;

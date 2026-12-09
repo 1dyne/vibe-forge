@@ -124,7 +124,7 @@ export function gateMessage(state: GateState): string {
 export function gateNext(p: LocalProject): string | null {
   const state = gateState(p);
   if (state === "need_analysis") return "① 설계 자체를 바꾸는데 아직 모르는 것이 있으면 한 번만(질문 3~5개, 선택지와 '알아서 정해 주세요' 포함) 묻고, 전문 분야면 사전 조사를 한 뒤 아이디어 분석을 보여 주세요. 아이디어가 구체적이거나 사용자가 그냥 진행하라고 했으면 바로 분석해요: set_project_scope에 급·기능 블록과 함께 analysis(영역별 비율 합 100, 영역마다 항목과 불꽃 1~5, 대장 총평과 '무엇이 채워지면 더 쉬워지는지')를 넣어요. 나머지 모르는 것은 가정으로 두고, 무엇을 가정했는지 말해요. ② 사용자가 화면의 '빌드 시작'을 누르면 영역별 작업(체크리스트 → 형태 → 설계도 → 회로)을 시작해요. 그 전에는 설계 도구가 거절돼요.";
-  if (state === "need_person") return "아이디어 분석을 저장했어요. 사용자에게 작업대의 '첫 대화'에서 아이디어 정리를 보고 '빌드 시작'을 눌러 달라고 안내하세요(사람만 누를 수 있어요). 바꾸고 싶은 것이 있다고 하면 set_project_scope로 분석을 고쳐요. 기다리는 동안 참고 링크(record_reference)와 체크리스트(get_checklist)는 받아도 돼요.";
+  if (state === "need_person") return "아이디어 분석을 저장했어요. 사용자가 '설계 정리'를 보고 '빌드 시작'을 누르면 영역별 작업이 열려요(사람만 누를 수 있어요). 이 안내는 분석을 처음 저장한 턴에 한 번만 하고, 이미 했으면 사용자가 다음 순서를 묻기 전에는 되풀이하지 않아요. 사용자가 아이디어를 더 이야기하면 대화로 답하고, 방향이 정해졌을 때 set_project_scope로 분석을 한 번 고쳐요. 모양이나 위치를 보여 주려면 show_concept를 써요(빌드 시작 전에도 돼요). 기다리는 동안 참고 링크(record_reference)와 체크리스트(get_checklist)는 받아도 돼요.";
   return null;
 }
 

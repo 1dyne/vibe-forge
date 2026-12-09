@@ -173,12 +173,15 @@ export const tools: ToolDefinition[] = [
       let seeded = 0;
       const updated = await mutateProject(projectId, (p) => {
         // 아이디어가 바뀌어 분석을 다시 내면 이전 것을 기록에 남긴다
+        const revised = !!p.scope;
         if (p.scope) snapshot(p, "scope", "set_project_scope", `${p.scope.label}${p.scope.analysis ? ` · ${analysisLine(p.scope.analysis)}` : ""}`);
         p.scope = saved;
         // 사람이 이미 빌드를 시작했으면(조립 설명서 단추 포함) 새 항목을 바로 영역별 방에 나눈다
         if (p.buildStart?.startedAt) seeded = seedAnalysisCards(p, saved.updatedAt);
         // 이 말에 분석의 사본을 붙인다. 화면은 이 말 아래에 '설계 정리가 바뀌었어요' 칩을 두고, 비율 그래프와 불꽃은 '설계 정리' 문서에 그린다(lib/design-doc.ts). 그래서 비율과 항목을 글로 적지 않는다.
-        p.messages.push({ id: randomUUID(), role: "assistant", agent: "chief", channel: "main", shared: true, createdAt: saved.updatedAt, analysis, text: `이건 '${saved.label}' 급의 물건이에요.\n${saved.why}\n\n- ${MOTION[saved.motion]}\n- ${BRAIN[saved.brain]}\n- ${territory.verified ? "달그락이 실물로 확인한 영역이에요." : "아직 달그락에서 실물로 확인되지 않은 영역이에요."}\n\n${chiefText(analysis)}\n\n${gateState(p) === "need_person" ? "영역별 비율과 난이도는 '설계 정리'에 있어요. 보고 괜찮으면 '빌드 시작'을 눌러 주세요." : "영역별 비율과 난이도는 '설계 정리'에 있어요."}` });
+        // 조(대장의 조수)가 받아 적은 기록으로 남긴다. 대화에는 말풍선이 아니라 조의 한 줄로 접혀 보이고, 내용은 '설계 정리'가 보여 준다(lib/jo.ts).
+        // 전에는 저장할 때마다 대장의 긴 요약("이건 ○○ 급의 물건이에요…")이 대화에 끼어들어, 아이디어를 고칠 때마다 같은 정리가 되풀이됐다.
+        p.messages.push({ id: randomUUID(), role: "assistant", agent: "chief", by: "jo", channel: "main", shared: true, createdAt: saved.updatedAt, analysis, text: `${revised ? "설계 정리를 고쳤어요" : "아이디어 분석을 설계 정리에 적었어요"}: '${saved.label}' · 난이도 5 중 ${analysis.chief.flames}\n\n${oneLine(analysis.chief.comment)}${gateState(p) === "need_person" && !revised ? "\n\n'설계 정리'를 보고 괜찮으면 '빌드 시작'을 눌러 주세요." : ""}` });
       });
       const gate = gateState(updated);
       const unchosen = saved.blocks.filter((b) => b.chosen == null).length;
@@ -240,7 +243,6 @@ export const tools: ToolDefinition[] = [
 ];
 
 // 대화에는 총평 한 줄만 남긴다. 쉬워지는 길과 항목은 '설계 정리'에 있다(대화에 같은 목록이 되풀이되지 않게)
-const chiefText = (a: ReturnType<typeof normalizeAnalysis>) => `대장이 본 난이도는 5 중 ${a.chief.flames}이에요. ${oneLine(a.chief.comment)}`;
 
 /** 사람이 화면에서 기능 블록의 선택지를 고른다 (workflow 경로가 부른다) */
 export function chooseBlock(p: LocalProject, key: string, option: number | null) {

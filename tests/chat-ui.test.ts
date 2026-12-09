@@ -79,10 +79,8 @@ describe("조립 설명서를 권하는 때 (아이디어 정리가 끝난 뒤)"
     expect(gateState(fresh)).toBe("need_analysis");
     expect(wantsInstruction(fresh)).toBe(false);
     expect(ideaBuilding(fresh)).toBe(true);
-    const hint = suggestNext(fresh)!;
-    expect(hint).not.toContain("체크리스트");
-    expect(hint).not.toContain("조립 설명서");
-    expect(hint).toContain("정리");
+    // 아이디어를 이야기하는 중에는 입력칸에 아무 말도 권하지 않는다(흐린 문장이 생각을 끊는다)
+    expect(suggestNext(fresh)).toBeNull();
   });
 
   it("분석이 저장돼도 사람이 빌드 시작을 누르기 전에는 권하지 않는다", async () => {
@@ -94,7 +92,7 @@ describe("조립 설명서를 권하는 때 (아이디어 정리가 끝난 뒤)"
     expect(ideaBuildingDone(mid)).toBe(false);
     expect(wantsInstruction(mid)).toBe(false);
     expect(ideaBuilding(mid)).toBe(true);
-    expect(suggestNext(mid)).not.toMatch(/체크리스트|조립 설명서/);
+    expect(suggestNext(mid)).toBeNull();
   });
 
   it("분석이 있고 사람이 빌드 시작을 누르면 그때부터 권한다. 형태가 생기거나 '하나씩 정하며'를 고르면 다시 거둔다", async () => {
@@ -226,7 +224,10 @@ describe("분석은 설계 정리에 그리고, 대화에는 칩만 둔다 (저�
     expect(carrier.analysis).toEqual(first.scope!.analysis);
     expect(carrier.text).not.toContain("개발 비율");
     expect(carrier.text).not.toMatch(/HW-EE \d+%/);
-    expect(carrier.text).toContain("대장이 본 난이도는 5 중 3");
+    expect(carrier.text).toContain("난이도 5 중 3");
+    // 이 기록은 대장의 말풍선이 아니라 조의 한 줄로 접힌다
+    expect(carrier.by).toBe("jo");
+    expect(carrier.shared).toBe(true);
     // 대화에는 총평 한 줄만: 쉬워지는 길 목록은 설계 정리에 있다
     expect(carrier.text).not.toContain("이게 채워지면");
     expect(carrier.text).toContain("'설계 정리'");

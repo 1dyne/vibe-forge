@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "re
 import type { LocalProject } from "../lib/project-types";
 import { checkPhotos, MAX_PHOTOS, MAX_PHOTO_CHARS, photoProblemText, planPhotos, type RejectedPhoto } from "../lib/photo-rules";
 import { ATTACH_PHOTO_EVENT, type AttachPhotoDetail } from "./person-post";
+import { checkDocs, checkTextFiles, fileKind, fileProblemText, MAX_DOC_CHARS, type DocFile, type RejectedFile, type TextFile } from "../lib/attach-rules";
+import { COMMAND_EVENT, matchCommands, type ComposerCommand } from "../lib/composer-commands";
 import TerminalHelp from "./terminal-help";
 import type { HelperActivity } from "../lib/helper-activity";
 import { codingLine } from "./helper-work";
@@ -38,7 +40,7 @@ type Photo = { name: string; dataUrl: string };
 const CLAUDE_INSTALL = "npm install -g @anthropic-ai/claude-code";
 const CLAUDE_LOGIN = "claude";
 /** 보내지 못한 말. 다시 보내기를 누르면 그대로 다시 보낸다 */
-type Failed = { turnId: string; message: string; usage: boolean; code: string; text: string; photos: Photo[]; instruction?: boolean };
+type Failed = { turnId: string; message: string; usage: boolean; code: string; text: string; photos: Photo[]; files?: TextFile[]; docs?: DocFile[]; instruction?: boolean };
 
 // 휴대폰 사진은 몇 MB씩 된다. 긴 변을 1,280px로 줄여 JPEG로 바꿔 보낸다.
 async function shrink(file: File): Promise<Photo> {
@@ -90,6 +92,10 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   const [terminal, setTerminal] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [photos, setPhotos] = useState<Photo[]>([]);
+  const [files, setFiles] = useState<TextFile[]>([]);
+  const [docs, setDocs] = useState<DocFile[]>([]);
+  const [menu, setMenu] = useState(false);
+  const [pick, setPick] = useState(0);
   const picker = useRef<HTMLInputElement>(null);
   const [model, setModel] = useState<string | null>(null);
   const alive = useRef(true);
@@ -153,6 +159,52 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     if (rejected.length) setError({ message: photoProblemText(rejected).replaceAll("\n", " "), usage: false });
   }
 
+  // ＋로 고르거나 끌어다 놓은 파일을 종류별로 보낸다(lib/attach-rules.ts): 사진은 사진으로, 글 파일은 내용을 글로, PDF는 문서로, 외형 파일은 작업대의 '외형 파일'로.
+  // 못 받는 파일은 말없이 빼지 않고 왜 안 되는지 알린다.
+  async function addFiles(input: FileList | File[] | null) {
+    const list = [...(input ?? [])];
+    if (!list.length) return;
+    const pictures: File[] = [], texts: TextFile[] = [], papers: DocFile[] = [], rejected: RejectedFile[] = [], notes: string[] = [];
+    for (const file of list) {
+      const name = file.name.slice(0, 120) || "파일";
+      const kind = fileKind(file.name, file.type);
+      try {
+        if (kind === "image") pictures.push(file);
+        else if (kind === "text") texts.push({ name, text: await file.text() });
+        else if (kind === "pdf") {
+          if (status?.online || status?.path !== "server") rejected.push({ name, problem: "pdf_path" });
+          else if (file.size * 1.37 > MAX_DOC_CHARS) rejected.push({ name, problem: "pdf_size" });
+          else papers.push({ name, dataUrl: await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).replace(/^data:[^;,]*/, "data:application/pdf")); r.onerror = () => no(r.error); r.readAsDataURL(file); }) });
+        } else if (kind === "shape") {
+          if (!project) rejected.push({ name, problem: "shape_no_project" });
+          else {
+            const response = await fetch(`/api/projects/${project.id}/uploads?name=${encodeURIComponent(file.name)}`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: file });
+            const body = await response.json().catch(() => ({}));
+            if (!response.ok) notes.push(`${name}: ${body.error ?? "올리지 못했어요."}`);
+            else { if (body.project) onProject(body.project); window.dispatchEvent(new CustomEvent(COMMAND_EVENT, { detail: { run: "uploads" } })); notes.push(`${name}은 작업대의 '외형 파일'에 올렸어요.`); }
+          }
+        } else rejected.push({ name, problem: "unreadable" });
+      } catch { rejected.push({ name, problem: "binary" }); }
+    }
+    if (pictures.length) await addPhotos(pictures);
+    const t = checkTextFiles([...files, ...texts]);
+    const d = checkDocs([...docs, ...papers]);
+    setFiles(t.ok); setDocs(d.ok);
+    rejected.push(...t.rejected, ...d.rejected);
+    const message = [...notes, rejected.length ? fileProblemText(rejected).replaceAll("\n", " ") : ""].filter(Boolean).join(" ");
+    if (message) setError({ message, usage: false });
+  }
+
+  // '/'로 시작하면 명령어를 고른다. 화면을 여는 명령은 바로 하고, 나머지는 문장을 채워 준다(보내는 것은 사람이 한다).
+  const commands = text.startsWith("/") && !/\s/.test(text) ? matchCommands(text, !!project) : [];
+  function runCommand(command: ComposerCommand) {
+    setMenu(false); setPick(0);
+    if (command.run === "file") { setText(""); picker.current?.click(); return; }
+    if (command.run) { setText(""); window.dispatchEvent(new CustomEvent(COMMAND_EVENT, { detail: { run: command.run } })); return; }
+    setText(command.fill ?? "");
+    requestAnimationFrame(() => { const el = box.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+  }
+
   async function follow(jobId: string, turnId: string, user: string, startedAt: number): Promise<{ text: string; activity: HelperActivity | null; steps: TurnStep[] }> {
     let from = 0;
     let shown = "";
@@ -197,9 +249,11 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
 
   async function submit(e: FormEvent | null, again: Failed | null = null, starter: { text: string; instruction?: boolean } | null = null) {
     e?.preventDefault();
-    const message = starter ? starter.text : again ? again.text : text.trim() || (photos.length ? "이 사진을 봐주세요." : "");
+    const message = starter ? starter.text : again ? again.text : text.trim() || (photos.length ? "이 사진을 봐주세요." : files.length || docs.length ? "이 파일을 봐주세요." : "");
     if (!message || busy) return;
     const sending = starter ? [] : again ? again.photos : photos;
+    const sendFiles = starter ? [] : again ? again.files ?? [] : files;
+    const sendDocs = starter ? [] : again ? again.docs ?? [] : docs;
     const instruction = starter?.instruction ?? again?.instruction ?? false;
     const turnId = again ? again.turnId : newTurnId();
     setFailed(null);
@@ -208,11 +262,11 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     const startedAt = Date.now();
     onLive({ turnId, user: message, text: "", step: `${speaker}에게 전하는 중`, lastAt: startedAt, startedAt, progress: emptyProgress("send") });
     try {
-      const response = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project?.id ?? null, text: message, channel, ...(chosen ? { model: chosen } : {}), ...(sending.length ? { images: sending } : {}), ...(again ? { retry: true } : {}), ...(instruction ? { instruction: true } : {}) }) });
+      const response = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project?.id ?? null, text: message, channel, ...(chosen ? { model: chosen } : {}), ...(sending.length ? { images: sending } : {}), ...(sendFiles.length ? { files: sendFiles } : {}), ...(sendDocs.length ? { docs: sendDocs } : {}), ...(again ? { retry: true } : {}), ...(instruction ? { instruction: true } : {}) }) });
       if (response.status === 401) { window.location.assign("/login"); return; }
       const body = await response.json();
       if (!response.ok) { if (body.code === "offline") setStatus((s) => ({ ...(s ?? { model: null, account: null }), online: false })); throw Object.assign(new Error(body.error ?? "보내지 못했어요."), { code: body.code ?? "" }); }
-      if (!again && !starter) { setText(""); setPhotos([]); }
+      if (!again && !starter) { setText(""); setPhotos([]); setFiles([]); setDocs([]); }
       if (body.project) onProject(body.project);
       if (!body.jobId) return; // 서버가 바로 처리한 말 (AI 호출 없음)
       const answer = await follow(body.jobId, turnId, message, startedAt);
@@ -221,8 +275,8 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       const code = (caught as { code?: string }).code ?? "";
       const message2 = caught instanceof Error ? caught.message : "답변을 받지 못했어요.";
       // 보내지 못한 말은 버리지 않는다. 전송 실패로 남기고 다시 보낼 수 있게 한다.
-      setFailed({ turnId, message: message2, usage: code.includes("usage"), code, text: message, photos: sending, instruction });
-      if (!again && !starter) { setText(""); setPhotos([]); }
+      setFailed({ turnId, message: message2, usage: code.includes("usage"), code, text: message, photos: sending, files: sendFiles, docs: sendDocs, instruction });
+      if (!again && !starter) { setText(""); setPhotos([]); setFiles([]); setDocs([]); }
       await onTurnEnd({ turnId, user: message, assistant: (caught as { partial?: string }).partial || null, error: message2, hadProject });
     } finally {
       onLive(null);
@@ -265,12 +319,21 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     </div>}
     {terminal && <TerminalHelp command={terminal} onClose={() => setTerminal(null)} />}
     {error && <p role="alert" className="helper-live-error">{error.message} {error.usage && <a href={USAGE_URL} target="_blank" rel="noreferrer noopener">사용량 관리</a>} <button type="button" onClick={() => setError(null)}>닫기</button></p>}
-    <form className="composer helper-composer" onSubmit={submit} onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void addPhotos(e.dataTransfer.files); } }}>
+    <form className="composer helper-composer" onSubmit={submit} onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void addFiles(e.dataTransfer.files); } }}>
       {photos.length > 0 && <div className="photo-strip">{photos.map((photo, index) => <span key={index} className="photo-chip"><img src={photo.dataUrl} alt={photo.name} /><button type="button" aria-label={`${photo.name} 빼기`} onClick={() => setPhotos((before) => before.filter((_, i) => i !== index))}>×</button></span>)}</div>}
-      <textarea ref={box} rows={1} value={text} aria-label={project ? "채팅 메시지" : "아이디어 입력"} placeholder={busy ? `${speaker}이 답하는 중이에요…` : suggestion ?? placeholder} title={suggestion && !text ? "한 번 누르면 이 문장이 입력돼요" : undefined} onClick={() => { if (!text && suggestion && !busy) setText(suggestion); }} onChange={(e) => setText(e.target.value)} onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); void addPhotos(files); } }} onKeyDown={(e) => { if (e.key === "Tab" && !e.shiftKey && !text && suggestion) { e.preventDefault(); setText(suggestion); return; } if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !(typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches)) { e.preventDefault(); if (!busy) void submit(e); } }} disabled={busy} />
+      {(files.length > 0 || docs.length > 0) && <div className="file-strip">{files.map((file, index) => <span key={`t${index}`} className="file-chip"><b>{file.name}</b><button type="button" aria-label={`${file.name} 빼기`} onClick={() => setFiles((before) => before.filter((_, i) => i !== index))}>×</button></span>)}{docs.map((doc, index) => <span key={`d${index}`} className="file-chip"><b>{doc.name}</b><button type="button" aria-label={`${doc.name} 빼기`} onClick={() => setDocs((before) => before.filter((_, i) => i !== index))}>×</button></span>)}</div>}
+      {commands.length > 0 && <ul className="command-list" role="listbox" aria-label="명령어">{commands.map((command, index) => <li key={command.name} role="option" aria-selected={index === pick}><button type="button" className={index === pick ? "is-picked" : ""} onMouseDown={(e) => { e.preventDefault(); runCommand(command); }}><b>/{command.name}</b><span>{command.hint}</span></button></li>)}</ul>}
+      <textarea ref={box} rows={1} value={text} aria-label={project ? "채팅 메시지" : "아이디어 입력"} placeholder={busy ? `${speaker}이 답하는 중이에요…` : suggestion ?? placeholder} onChange={(e) => { setText(e.target.value); setPick(0); }} onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); void addFiles(files); } }} onKeyDown={(e) => { if (commands.length) { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setPick((n) => (n + (e.key === "ArrowDown" ? 1 : commands.length - 1)) % commands.length); return; } if ((e.key === "Enter" && !e.nativeEvent.isComposing) || e.key === "Tab") { e.preventDefault(); runCommand(commands[Math.min(pick, commands.length - 1)]); return; } if (e.key === "Escape") { setText(""); return; } } if (e.key === "Tab" && !e.shiftKey && !text && suggestion) { e.preventDefault(); setText(suggestion); return; } if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !(typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches)) { e.preventDefault(); if (!busy) void submit(e); } }} disabled={busy} />
       <div className="composer-tools">
-        <input ref={picker} type="file" accept="image/*" multiple hidden onChange={(e) => { void addPhotos(e.target.files); e.target.value = ""; }} />
-        <button type="button" className="attach" aria-label="사진 붙이기" title="사진 붙이기 (최대 3장) — 만든 것, 부품, 손그림을 보여주세요" disabled={busy || photos.length >= MAX_PHOTOS} onClick={() => picker.current?.click()}>＋</button>
+        <input ref={picker} type="file" multiple hidden onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }} />
+        <span className="attach-wrap">
+          <button type="button" className="attach" aria-label="파일·링크·명령어 더하기" aria-expanded={menu} title="파일·사진·링크·명령어" disabled={busy} onClick={() => setMenu((open) => !open)}>＋</button>
+          {menu && <span className="attach-menu" role="menu" onMouseLeave={() => setMenu(false)}>
+            <button type="button" role="menuitem" onClick={() => { setMenu(false); picker.current?.click(); }}><b>파일·사진 추가</b><span>사진, 글·코드·표, PDF, 외형 파일(STL·3MF·STEP)</span></button>
+            <button type="button" role="menuitem" onClick={() => runCommand({ name: "링크", hint: "", fill: "이 링크를 참고해 주세요: " })}><b>링크 가져오기</b><span>GitHub 저장소·이슈, 참고할 제품이나 글</span></button>
+            <button type="button" role="menuitem" onClick={() => { setMenu(false); setText("/"); box.current?.focus(); }}><b>명령어</b><span>입력창에 / 를 쳐도 돼요</span></button>
+          </span>}
+        </span>
         {!status.online && status.path === "server"
           ? <span className="composer-hint web-ai-hint" title="달그락이 AI 비용을 먼저 내고, 실제로 쓴 만큼 잔액에서 빠져요. 내 AI(커넥터·연결 앱)로 쓰면 줄지 않아요.">{status.webAi?.mock ? "달그락 AI · 연습 모드라 비용이 들지 않아요" : `달그락 AI · 남은 잔액 $${(status.webAi?.balanceUsd ?? 0).toFixed(2)} (${krw(status.webAi?.balanceUsd ?? 0)})`}{spent && !status.webAi?.mock && <> · 이번 답 ${spent.usd.toFixed(3)} ({krw(spent.usd)})</>}</span>
           : chosen?.startsWith("claude:")
@@ -279,7 +342,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
         {!status.online ? null : models.length > 1
           ? <select className="model-select" aria-label="모델 선택" value={chosen ?? ""} disabled={busy} onChange={(e) => pickModel(e.target.value)}>{models.map((m) => <option key={m.slug} value={m.slug}>{m.name}</option>)}</select>
           : chosen && <span className="composer-hint">{chosen}</span>}
-        <button type="submit" className="send" aria-label="메시지 보내기" disabled={busy || (!text.trim() && !photos.length)}>↑</button>
+        <button type="submit" className="send" aria-label="메시지 보내기" disabled={busy || (!text.trim() && !photos.length && !files.length && !docs.length)}>↑</button>
       </div>
       {status.online && project && (() => { const c = codingLine(status.coding); return <p className={`helper-coding coding-${status.coding ?? "unknown"}`} title="코딩 권한은 내 컴퓨터의 연결 앱에서만 켜고 꺼요. 이 화면에서는 바꿀 수 없어요.">코딩 권한: <b>{c.label}</b> <span>· {c.tail}</span></p>; })()}
     </form>

@@ -49,6 +49,8 @@ export type ChatMessage = {
   analysis?: import("./analysis").IdeaAnalysis;
   /** 이 말(턴)이 바꾼 '설계 정리'의 구역. 대화에는 칩 한 줄로, 문서에는 '방금 바뀜'으로 보인다. 도구 층이 붙인다. lib/design-doc.ts */
   changes?: Array<{ section: string; label: string }>;
+  /** 조(대장의 조수 까치)가 받아 적은 기록. 대화에는 말풍선이 아니라 조의 한 줄로 접혀 보인다. lib/jo.ts */
+  by?: "jo";
 };
 
 export type ConnectionKind = "builtin" | "socket" | "qwiic" | "grove" | "breadboard" | "solder";
@@ -107,6 +109,8 @@ export type BuildResult = {
 
 export type LocalProject = {
   id: string;
+  /** 아이디어 스케치(3D 도형·그림). 설계가 아니라 이야기용 그림이라 빌드 시작 전에도 생긴다. lib/concept.ts */
+  concepts?: import("./concept").ConceptSketch[];
   // 현황판: 작업 카드(누구 차례인지)와 화면 밖 현실의 상태. board.ts
   board?: import("./board").Board;
   // 정밀 목업: 하우징 부위와 실측 부품을 실제 치수로 놓고 서버가 겹침·틈을 잰다. mockup.ts

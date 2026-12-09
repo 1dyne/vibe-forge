@@ -37,16 +37,18 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 860 }], ["mo
   const box = page.getByLabel("채팅 메시지");
   await box.waitFor({ timeout: 90_000 });
   await page.getByText("달그락 AI · 연습 모드").first().waitFor({ timeout: 30_000 });
-  // 사진: 사진이 아닌 파일과 읽지 못하는 파일은 이유와 함께 알린다
-  await page.locator('input[type=file][accept="image/*"]').setInputFiles([`${shots}/memo.txt`, `${shots}/broken.png`]);
+  // 파일: 글 파일은 붙고(이름표가 보인다), 읽지 못하는 사진은 이유와 함께 알린다
+  await page.locator('.composer-tools input[type=file]').setInputFiles([`${shots}/memo.txt`, `${shots}/broken.png`]);
   const alert = page.locator(".helper-live-error");
   await alert.waitFor({ timeout: 15_000 });
   const alertText = await alert.innerText();
-  must(alertText.includes("‘memo.txt’: 받지 못하는 형식이에요") && alertText.includes("‘broken.png’: 이 브라우저에서 읽지 못했어요"), `${label}: 붙이지 못한 파일을 이유와 함께 알림 → ${alertText.replace(/\s+/g, " ").slice(0, 160)}`);
+  must(alertText.includes("‘broken.png’: 이 브라우저에서 읽지 못했어요") && !alertText.includes("memo.txt"), `${label}: 붙이지 못한 파일만 이유와 함께 알림 → ${alertText.replace(/\s+/g, " ").slice(0, 160)}`);
+  must((await page.locator(".file-chip").innerText()).includes("memo.txt"), `${label}: 글 파일은 붙음`);
   await page.screenshot({ path: `${shots}/${label}-photo-rejected.png` });
   let overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   must(overflow <= 0, `${label}: 사진 알림에서 가로 넘침 없음 (${overflow})`);
   await alert.getByRole("button", { name: "닫기" }).click();
+  await page.locator(".file-chip button").click();
   // 링크 읽기: 진행 표시 → 답 끝의 출처 링크
   await box.fill(`${LINK} 이 프로젝트를 참고하고 싶어요`);
   await box.press("Enter");
