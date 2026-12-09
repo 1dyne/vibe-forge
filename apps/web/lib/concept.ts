@@ -1,10 +1,11 @@
 import landmarks from "./human-landmarks.json";
+import type { PlacedAsset } from "./assets/types";
 import { z } from "zod";
 import type { AgentId } from "./project-types";
 
 // 아이디어 스케치: 아직 설계가 정해지지 않은 단계에서도 달그락이 "이렇게 생겼어요 / 여기에 달아요"를
 // 3D 도형이나 그림 한 장으로 작업대에 바로 보여 주는 것. 설계가 아니라 이야기용 그림이라 '빌드 시작' 전에도 된다.
-// - 3D: 기본 도형(상자·공·원기둥·원뿔)을 mm로 놓는다. 몸에 차는 물건은 사람 모형(mannequin)을 세우고 부위 이름(anchor)으로 놓는다.
+// - 3D: 기본 도형(상자·공·원기둥·원뿔)을 mm로 놓고, 기본 제공 에셋(사람 몸·몸속 구조·로봇 부품, lib/assets)을 이름으로 불러 함께 놓는다.
 // - 그림: PNG·JPEG·WEBP 한 장(dataUrl) 또는 SVG 글. SVG는 <img>로만 그리므로 스크립트가 돌지 않는다. 그래도 위험한 태그는 받지 않는다.
 // 화면은 app/concept-view.tsx, 도구는 lib/tools/concept-tools.ts. 이 파일은 브라우저도 읽는다(node 모듈을 쓰지 않는다).
 
@@ -31,7 +32,10 @@ export type ConceptPart = {
   size: [number, number, number];
   /** 바닥 중심 위치(mm, z가 위, +y가 앞). anchor가 있으면 서버가 채운다 */
   position: [number, number, number];
+  /** 예전 스케치에만 있다(서버가 정해 둔 부착 자리). 새 스케치는 자리를 설계하는 쪽이 position으로 정한다 */
   anchor?: AnchorKey;
+  /** 도형의 가운데를 축으로 x·y·z 차례로 돌리는 각도(도) */
+  rotation?: [number, number, number];
   color?: string;
   note?: string;
 };
@@ -41,8 +45,10 @@ export type ConceptSketch = {
   note: string;
   kind: "3d" | "image";
   parts?: ConceptPart[];
-  /** 사람 모형을 세울 때의 키(mm) */
+  /** 예전 스케치: 사람 모형을 세울 때의 키(mm) */
   mannequinMm?: number;
+  /** 이름으로 불러 놓은 기본 제공 에셋(사람 몸, 몸속 구조, 로봇 부품 등). lib/assets */
+  assets?: PlacedAsset[];
   image?: { name: string; dataUrl: string };
   by: AgentId;
   createdAt: string;
@@ -55,14 +61,33 @@ const PartInput = z.object({
   size: z.tuple([mm.positive().max(5000), mm.positive().max(5000), mm.positive().max(5000)]),
   position: z.tuple([mm.min(-5000).max(5000), mm.min(-5000).max(5000), mm.min(-5000).max(5000)]).optional(),
   anchor: z.enum(anchorKeys).optional(),
+  rotation: z.tuple([mm.min(-360).max(360), mm.min(-360).max(360), mm.min(-360).max(360)]).optional(),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
   note: z.string().trim().max(120).optional()
 }).strict();
 
+const vec = z.tuple([mm.min(-10000).max(10000), mm.min(-10000).max(10000), mm.min(-10000).max(10000)]);
+const deg = z.tuple([mm.min(-360).max(360), mm.min(-360).max(360), mm.min(-360).max(360)]);
+const AssetUseInput = z.object({
+  asset: z.string().trim().min(1).max(80),
+  name: z.string().trim().max(40).optional(),
+  position: vec.optional(), rotation: deg.optional(),
+  heightMm: mm.min(300).max(2500).optional(),
+  layers: z.array(z.string().trim().min(1).max(20)).max(6).optional(),
+  opacity: z.number().min(0.05).max(1).optional(),
+  pose: z.string().trim().max(20).optional(),
+  joints: z.record(z.string().max(30), deg).optional(),
+  highlight: z.array(z.string().trim().min(1).max(80)).max(40).optional(),
+  params: z.record(z.string().max(30), z.number().finite()).optional(),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional()
+}).strict();
+export type AssetUseInputT = z.infer<typeof AssetUseInput>;
+
 export const ConceptInput = z.object({
   title: z.string().trim().min(1).max(60),
   note: z.string().trim().max(400).default(""),
-  parts: z.array(PartInput).min(1).max(60).optional(),
+  parts: z.array(PartInput).min(1).max(80).optional(),
+  assets: z.array(AssetUseInput).min(1).max(12).optional(),
   mannequin: z.object({ heightMm: mm.min(500).max(2300).default(1700) }).strict().optional(),
   image: z.object({ name: z.string().trim().max(120).default("스케치"), dataUrl: z.string().max(MAX_CONCEPT_IMAGE_CHARS) }).strict().optional(),
   svg: z.string().max(MAX_CONCEPT_SVG_CHARS).optional()
@@ -90,23 +115,27 @@ export function placeOnAnchor(anchor: AnchorKey, size: [number, number, number],
 }
 
 /** 받은 값을 저장할 모양으로. 못 받는 것은 이유(사람 말)를 errors에 담는다 */
-export function buildConcept(input: ConceptInputT, by: AgentId, id: string, now: string): { concept?: ConceptSketch; errors: string[] } {
+export function buildConcept(input: ConceptInputT, by: AgentId, id: string, now: string, place?: (use: AssetUseInputT) => { placed?: PlacedAsset; errors: string[] }): { concept?: ConceptSketch; errors: string[] } {
   const errors: string[] = [];
   const base = { id, title: input.title, note: input.note, by, createdAt: now };
-  const given = [input.parts ? 1 : 0, input.image ? 1 : 0, input.svg ? 1 : 0].reduce((a, b) => a + b, 0);
-  if (given !== 1) return { errors: ["parts(3D 도형), image(그림 dataUrl), svg(SVG 글) 가운데 하나만 넣어 주세요."] };
-  if (input.parts) {
-    const H = input.mannequin?.heightMm;
+  const given = [input.parts || input.assets ? 1 : 0, input.image ? 1 : 0, input.svg ? 1 : 0].reduce((a, b) => a + b, 0);
+  if (given !== 1) return { errors: ["3D(parts·assets), image(그림 dataUrl), svg(SVG 글) 가운데 하나만 넣어 주세요."] };
+  if (input.parts || input.assets) {
+    const assets: PlacedAsset[] = [];
+    for (const use of input.assets ?? []) {
+      const r = place ? place(use) : { errors: ["이 경로에서는 에셋을 쓸 수 없어요."] };
+      if (r.placed) assets.push(r.placed); else errors.push(...r.errors);
+    }
+    // 사람 모형과 부착 자리는 서버가 정해 주지 않는다: 사람 몸은 에셋(human/male·human/female)으로 세우고, 자리는 get_asset의 관절·치수를 읽어 설계하는 쪽이 position으로 정한다
+    if (input.mannequin) errors.push("mannequin은 없어졌어요. assets에 { asset: \"human/male\" } 또는 \"human/female\"을 넣어 주세요(heightMm로 키를 정해요).");
     const parts: ConceptPart[] = [];
-    for (const p of input.parts) {
-      if (p.anchor && !H) { errors.push(`'${p.name}': anchor(${p.anchor})를 쓰려면 mannequin을 함께 넣어 주세요.`); continue; }
-      if (!p.anchor && !p.position) { errors.push(`'${p.name}': position이나 anchor 가운데 하나가 있어야 해요.`); continue; }
-      let position = p.position as [number, number, number] | undefined;
-      if (p.anchor && H) position = placeOnAnchor(p.anchor, p.size, H);
-      parts.push({ name: p.name, primitive: p.primitive, size: p.size, position: position!, ...(p.anchor ? { anchor: p.anchor } : {}), ...(p.color ? { color: p.color } : {}), ...(p.note ? { note: p.note } : {}) });
+    for (const p of input.parts ?? []) {
+      if (p.anchor) { errors.push(`'${p.name}': anchor는 없어졌어요. get_asset으로 그 몸의 관절 자리와 겉면까지의 거리를 읽고, 붙일 자리를 position으로 정해 주세요.`); continue; }
+      if (!p.position) { errors.push(`'${p.name}': position이 있어야 해요.`); continue; }
+      parts.push({ name: p.name, primitive: p.primitive, size: p.size, position: p.position, ...(p.rotation ? { rotation: p.rotation } : {}), ...(p.color ? { color: p.color } : {}), ...(p.note ? { note: p.note } : {}) });
     }
     if (errors.length) return { errors };
-    return { concept: { ...base, kind: "3d", parts, ...(H ? { mannequinMm: H } : {}) }, errors };
+    return { concept: { ...base, kind: "3d", parts, ...(assets.length ? { assets } : {}) }, errors };
   }
   if (input.image) {
     if (!/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(input.image.dataUrl)) return { errors: ["image.dataUrl은 data:image/png;base64,… 꼴의 PNG·JPEG·WEBP·GIF여야 해요."] };
@@ -120,7 +149,10 @@ export function buildConcept(input: ConceptInputT, by: AgentId, id: string, now:
 }
 
 /** 3D 화면(app/mockup-3d.tsx)이 그리는 도형 */
-export type ConceptSolid = { primitive: ConceptPart["primitive"]; size: [number, number, number]; base: [number, number, number]; color: string; role: "shell" | "feature" | "internal"; label: string };
+export type ConceptSolid = { primitive: ConceptPart["primitive"]; size: [number, number, number]; base: [number, number, number]; color: string; role: "shell" | "feature" | "internal"; label: string;
+  rotation?: [number, number, number];
+  /** 묶음(에셋)에 든 도형: 묶음의 원점과 돌림 */
+  group?: { origin: [number, number, number]; rotation: [number, number, number] } };
 
 const BODY = "#D9DEDB";
 /** 키 H의 사람 모형(상자와 원기둥). 몸 에셋을 불러오지 못했을 때만 대신 그린다 */
@@ -150,7 +182,10 @@ const PALETTE = ["#2BB7A3", "#E86A5C", "#4C8DF6", "#E8B93B", "#9B6BD6", "#5DBB63
 export function conceptSolids(concept: ConceptSketch): ConceptSolid[] {
   if (concept.kind !== "3d") return [];
   const H = concept.mannequinMm;
-  return (concept.parts ?? []).map((p, i): ConceptSolid => ({ primitive: p.primitive, size: p.size, base: p.anchor && H ? placeOnAnchor(p.anchor, p.size, H) : p.position, color: p.color ?? PALETTE[i % PALETTE.length], role: "feature", label: p.name }));
+  const parts = (concept.parts ?? []).map((p, i): ConceptSolid => ({ primitive: p.primitive, size: p.size, base: p.anchor && H ? placeOnAnchor(p.anchor, p.size, H) : p.position, color: p.color ?? PALETTE[i % PALETTE.length], role: "feature", label: p.name, ...(p.rotation ? { rotation: p.rotation } : {}) }));
+  // 기본 도형으로 된 에셋(로봇 부품 등)은 묶음째 옮기고 돌린다
+  const fromAssets = (concept.assets ?? []).flatMap((a) => (a.solids ?? []).map((s): ConceptSolid => ({ primitive: s.primitive, size: s.size, base: s.base, color: s.color, role: "feature", label: `${a.name} · ${s.label}`, ...(s.rotation ? { rotation: s.rotation } : {}), group: { origin: a.position, rotation: a.rotation } })));
+  return [...fromAssets, ...parts];
 }
 /** 범례에 쓰는 색(도형과 같은 순서) */
 export const conceptColor = (part: ConceptPart, index: number) => part.color ?? PALETTE[index % PALETTE.length];
@@ -160,6 +195,7 @@ export function conceptMarkdown(projectName: string, concepts: ConceptSketch[]):
   const lines = [`# ${projectName} · 스케치`, "", "아이디어를 이야기하려고 그린 그림이에요. 치수와 자리는 어림이고, 확정된 설계가 아니에요.", ""];
   for (const c of [...concepts].reverse()) {
     lines.push(`## ${c.title}`, "", c.note || "", "");
+    if (c.kind === "3d") for (const a of c.assets ?? []) lines.push(`- [에셋] ${a.name} (${a.asset}) · 자리 ${a.position.join(", ")}mm · 크기 ${a.sizeMm.join("×")}mm${a.model?.layers ? ` · 층 ${a.model.layers.join(", ")}` : ""}`);
     if (c.kind === "3d") for (const p of c.parts ?? []) lines.push(`- ${p.name}${p.anchor ? ` · ${ANCHORS[p.anchor]}` : ""} · ${p.size.join("×")}mm${p.note ? ` · ${p.note}` : ""}`);
     else lines.push(`- 그림: ${c.image?.name ?? ""}`);
     lines.push("");

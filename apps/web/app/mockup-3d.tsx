@@ -5,6 +5,10 @@ import type * as T from "three";
 // 완성품 미리보기를 달그락 마을과 같은 로우폴리 3D로 그린다.
 // 입력은 SVG 목업과 같은 mm 단위 도형 목록이다 (z가 위, 도형·부품 position의 z는 바닥 높이, 겉 표시는 중심).
 export type MockSolid = {
+  /** 도형의 가운데를 축으로 x·y·z 차례로 돌리는 각도(도) */
+  rotation?: [number, number, number];
+  /** 묶음에 든 도형: 묶음의 원점과 돌림(묶음째 옮기고 돌린다) */
+  group?: { origin: [number, number, number]; rotation: [number, number, number] };
   primitive: "box" | "sphere" | "cylinder" | "cone";
   size: [number, number, number];
   /** 바닥 중심 (mm, z-up) */
@@ -14,9 +18,11 @@ export type MockSolid = {
   label: string;
 };
 
-/** 사람 몸 에셋을 함께 세울 때: 모델 주소, 모델의 키(m), 세울 키(mm), 불러오지 못했을 때 대신 그릴 도형 */
+/** 예전 스케치의 사람 모형: 모델 주소, 모델의 키(m), 세울 키(mm), 불러오지 못했을 때 대신 그릴 도형 */
 export type MockBody = { url: string; modelHeightM: number; heightMm: number; fallback: MockSolid[] };
-export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body }: { solids: MockSolid[]; inside: boolean; zoom: number; resetKey: number; onFail: () => void; body?: MockBody }) {
+/** 불러와 놓는 3D 모델(기본 제공 에셋). 좌표는 달그락 mm([왼쪽, 앞, 위]), 각도는 도 */
+export type MockModel = { urls: string[]; label: string; position: [number, number, number]; rotation: [number, number, number]; unitMm: number; sizeMm: [number, number, number]; opacity: number; keepColors: boolean; color?: string; pose?: Record<string, [number, number, number]>; highlight?: string[] };
+export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body, models }: { solids: MockSolid[]; inside: boolean; zoom: number; resetKey: number; onFail: () => void; body?: MockBody; models?: MockModel[] }) {
   const mount = useRef<HTMLDivElement>(null);
   const api = useRef<{ setInside: (v: boolean) => void; setZoom: (z: number) => void; reset: () => void } | null>(null);
   const insideRef = useRef(inside); insideRef.current = inside;
@@ -44,12 +50,35 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body 
       const disposables: Array<{ dispose: () => void }> = [];
       // mm(z-up) → three(y-up). 앞면(+y)이 카메라 쪽(+z)을 보게 한다.
       const toV = (x: number, y: number, z: number) => new three.Vector3(x, z, y);
+      // mm 좌표의 돌림(x·y·z 차례, 도)을 이 장면의 돌림으로. 두 좌표는 거울상이라 축을 바꾸고 각도의 부호를 뒤집는다
+      const AX = new three.Vector3(1, 0, 0), AY = new three.Vector3(0, 0, 1), AZ = new three.Vector3(0, 1, 0);
+      const toQ = (r?: [number, number, number]) => {
+        const q = new three.Quaternion();
+        if (!r) return q;
+        const rad = (d: number) => (-d * Math.PI) / 180;
+        return q.setFromAxisAngle(AZ, rad(r[2])).multiply(new three.Quaternion().setFromAxisAngle(AY, rad(r[1]))).multiply(new three.Quaternion().setFromAxisAngle(AX, rad(r[0])));
+      };
+      /** 도형의 가운데(장면 좌표)와 돌림. 묶음에 든 도형은 묶음째 돌리고 옮긴다 */
+      const poseOf = (s: MockSolid) => {
+        const [bx, by, bz] = s.base;
+        const center = toV(bx, by, bz + s.size[2] / 2);
+        const own = toQ(s.rotation);
+        if (!s.group) return { center, quaternion: own };
+        const gq = toQ(s.group.rotation);
+        return { center: center.applyQuaternion(gq).add(toV(...s.group.origin)), quaternion: gq.multiply(own) };
+      };
 
       // 크기에 맞춰 카메라 거리를 잡는다
       const box3 = new three.Box3();
       for (const s of solids) {
+        const { center: c } = poseOf(s); const r = Math.hypot(...s.size) / 2;
+        if (s.rotation || s.group) { box3.expandByPoint(c.clone().addScalar(-r)); box3.expandByPoint(c.clone().addScalar(r)); if (box3.min.y < 0 && !s.group) box3.min.y = Math.min(0, box3.min.y); continue; }
         const [sx, sy, sz] = s.size; const [bx, by, bz] = s.base;
         box3.expandByPoint(toV(bx - sx / 2, by - sy / 2, bz)); box3.expandByPoint(toV(bx + sx / 2, by + sy / 2, bz + sz));
+      }
+      for (const m of models ?? []) {
+        const [px, py, pz] = m.position; const [w, d, h] = m.sizeMm; const r = Math.max(w, d) / 2;
+        box3.expandByPoint(toV(px - r, py - r, pz)); box3.expandByPoint(toV(px + r, py + r, pz + h));
       }
       // 몸 에셋(선 자세, 팔 벌림)이 다 들어오게: 키와 팔 너비
       if (body) { const H = body.heightMm; box3.expandByPoint(toV(-0.3 * H, -0.08 * H, 0)); box3.expandByPoint(toV(0.3 * H, 0.12 * H, H)); }
@@ -98,13 +127,14 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body 
         return new three.CylinderGeometry(0.5, 0.5, 1, 10);
       };
       const addSolid = (s: MockSolid) => {
-        const [sx, sy, sz] = s.size; const [bx, by, bz] = s.base;
+        const [sx, sy, sz] = s.size;
         const geo = geoFor(s.primitive); disposables.push(geo);
         const mat = new three.MeshStandardMaterial({ color: s.color, roughness: s.role === "feature" ? 0.45 : 0.75, flatShading: true, transparent: s.role === "shell", emissive: s.role === "feature" && /light|불빛/.test(s.label) ? new three.Color(s.color) : undefined, emissiveIntensity: 0.4 });
         disposables.push(mat);
         const mesh = new three.Mesh(geo, mat);
         mesh.scale.set(sx, sz, sy);
-        mesh.position.copy(toV(bx, by, bz + sz / 2));
+        const at = poseOf(s);
+        mesh.position.copy(at.center); mesh.quaternion.copy(at.quaternion);
         mesh.castShadow = true; mesh.receiveShadow = true;
         mesh.userData.label = s.label;
         // 테두리 선: 마을처럼 먹선 느낌
@@ -129,6 +159,42 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body 
           gltf.scene.scale.setScalar(body.heightMm / body.modelHeightM);
           scene.add(gltf.scene);
         } catch { if (disposed) return; for (const s of body.fallback) addSolid(s); }
+      }
+      // 기본 제공 에셋(사람 몸, 몸속 구조 등): 모델 좌표(y가 위, +z가 앞, +x가 왼쪽)가 이 장면의 좌표와 같다. 뼈의 돌림도 같은 식으로 바꾼다
+      for (const m of models ?? []) {
+        const group = new three.Group();
+        group.position.copy(toV(...m.position)); group.quaternion.copy(toQ(m.rotation)); group.scale.setScalar(m.unitMm);
+        scene.add(group);
+        const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
+        const see = m.opacity < 1;
+        const paint = m.keepColors ? null : new three.MeshStandardMaterial({ color: m.color ?? "#D9DEDB", roughness: 0.85, transparent: see, opacity: m.opacity, depthWrite: !see });
+        if (paint) disposables.push(paint);
+        const marked = new Set((m.highlight ?? []).map((n) => n.toLowerCase()));
+        const glow = marked.size ? new three.MeshStandardMaterial({ color: "#FFB020", emissive: new three.Color("#C96A00"), emissiveIntensity: 0.5, roughness: 0.5 }) : null;
+        if (glow) disposables.push(glow);
+        await Promise.all(m.urls.map(async (url) => {
+          try {
+            const gltf = await new GLTFLoader().loadAsync(url);
+            if (disposed) return;
+            gltf.scene.traverse((o) => {
+              // 불러오는 쪽이 노드 이름의 점과 빈칸을 바꿔 놓는다. 원래 이름은 userData.name에 있다
+              const named = (x: T.Object3D | null) => String((x?.userData as { name?: string } | undefined)?.name ?? x?.name ?? "");
+              const bone = m.pose?.[named(o)];
+              if (bone) o.quaternion.copy(toQ(bone));
+              const mesh = o as T.Mesh; if (!mesh.isMesh) return;
+              disposables.push(mesh.geometry);
+              const hit = glow && marked.has((named(o) || named(o.parent)).toLowerCase());
+              if (hit) mesh.material = glow!;
+              else if (paint) mesh.material = paint;
+              else { const own = mesh.material as T.MeshStandardMaterial; if (see || marked.size) { own.transparent = true; own.opacity = marked.size ? Math.min(m.opacity, 0.28) : m.opacity; own.depthWrite = false; } disposables.push(own); }
+              mesh.castShadow = !see; mesh.receiveShadow = true; mesh.frustumCulled = false;
+              mesh.userData.label = m.keepColors ? `${m.label} · ${named(o) || named(o.parent)}` : m.label;
+              pickables.push(mesh);
+            });
+            group.add(gltf.scene);
+          } catch { /* 이 층만 못 불러온 것. 나머지는 그린다 */ }
+        }));
+        if (disposed) return;
       }
 
       const applyInside = (v: boolean) => {
@@ -187,7 +253,7 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body 
     return () => { disposed = true; cleanup(); };
     // 도형이 바뀌면 장면을 새로 짓는다
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [JSON.stringify(solids), body?.url, body?.heightMm]);
+  }, [JSON.stringify(solids), body?.url, body?.heightMm, JSON.stringify(models ?? [])]);
 
   useEffect(() => { api.current?.setInside(inside); }, [inside]);
   useEffect(() => { api.current?.setZoom(zoom); }, [zoom]);

@@ -6,6 +6,7 @@ import { ATTACH_PHOTO_EVENT, type AttachPhotoDetail } from "./person-post";
 import { checkDocs, checkTextFiles, fileKind, fileProblemText, MAX_DOC_CHARS, type DocFile, type RejectedFile, type TextFile } from "../lib/attach-rules";
 import { COMMAND_EVENT, matchCommands, type ComposerCommand } from "../lib/composer-commands";
 import TerminalHelp from "./terminal-help";
+import { missingProviderNote, PROVIDER_LABEL, providerHint, providerOf, providersIn } from "../lib/ai-providers";
 import type { HelperActivity } from "../lib/helper-activity";
 import { codingLine } from "./helper-work";
 import { emptyProgress, finishedSteps, reduceProgress, type StepMark, type TurnProgress, type TurnStep } from "../lib/turn-progress";
@@ -300,8 +301,9 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     <p>내 컴퓨터의 <button type="button" className="term-link" onClick={() => setTerminal(HELPER_COMMAND)}>터미널(윈도우는 명령 프롬프트)</button>에 아래를 붙여넣고 Enter를 누르세요. 전에 로그인했다면 다시 묻지 않고 바로 켜져요. “준비됐어요”가 뜨면 이 화면이 몇 초 안에 입력창으로 바뀌어요.</p>
     <div className="copy-row"><code>{HELPER_COMMAND}</code><button type="button" className="copy-button" onClick={() => { void navigator.clipboard?.writeText(HELPER_COMMAND).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }); }}>{copied ? "복사됨" : "복사"}</button></div>
     <p>터미널 창을 닫으면 연결 앱도 꺼져요. 대화하는 동안에는 켜 두세요. 꺼져 있어도 기록·설계·파일 보기, 승인, 구매·측정 기록은 여기서 그대로 할 수 있어요. <a href={HELPER_REPO_URL} target="_blank" rel="noreferrer noopener">처음 설치하는 방법 · 더블클릭으로 켜는 파일 받기</a> · <a href={HELPER_REPO_URL + "/blob/main/SECURITY.md"} target="_blank" rel="noreferrer noopener">이 앱이 하는 일과 하지 않는 일(보안 안내)</a></p>
-    <p>Claude에 달그락 커넥터를 연결해 쓰고 있다면 이 입력창은 필요 없어요. 대화는 Claude에서 하고, 결과는 이 화면에 그대로 나타나요. 이 입력창은 연결 앱을 켰을 때만 열려요.</p>
-    {status.webAi?.allowed && !status.webAi.chosen && <p>연결 앱 없이 바로 쓰고 싶으면 <b>내 계정 → 쓰는 길</b>에서 “웹에서 바로”로 바꾸세요. 달그락 AI가 답하고, 쓴 만큼 잔액에서 빠져요.{onConnect && <> <button type="button" className="link-button" onClick={onConnect}>쓰는 길 바꾸기</button></>}</p>}
+    <p>연결 앱은 그 컴퓨터에 로그인돼 있는 내 Claude 구독(Claude Code)이나 ChatGPT 요금제로 답해요. 켜지면 따로 바꿀 것 없이 이 입력창이 열려요.</p>
+    <p>Claude·ChatGPT 앱에 달그락 커넥터를 붙여 쓰고 있다면 이 입력창은 필요 없어요. 대화는 그 앱에서 하고, 결과는 이 화면에 그대로 나타나요.</p>
+    {status.webAi?.allowed && !status.webAi.chosen && <p>연결 앱 없이 바로 쓰고 싶으면 <b>내 계정 → AI 연결</b>에서 “웹에서 바로”를 고르세요. 달그락 AI가 답하고, 쓴 만큼 잔액에서 빠져요.{onConnect && <> <button type="button" className="link-button" onClick={onConnect}>바꾸러 가기</button></>}</p>}
     {terminal && <TerminalHelp command={terminal} onClose={() => setTerminal(null)} />}
   </div>;
   return <>
@@ -336,14 +338,13 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
         </span>
         {!status.online && status.path === "server"
           ? <span className="composer-hint web-ai-hint" title="달그락이 AI 비용을 먼저 내고, 실제로 쓴 만큼 잔액에서 빠져요. 내 AI(커넥터·연결 앱)로 쓰면 줄지 않아요.">{status.webAi?.mock ? "달그락 AI · 연습 모드라 비용이 들지 않아요" : `달그락 AI · 남은 잔액 $${(status.webAi?.balanceUsd ?? 0).toFixed(2)} (${krw(status.webAi?.balanceUsd ?? 0)})`}{spent && !status.webAi?.mock && <> · 이번 답 ${spent.usd.toFixed(3)} ({krw(spent.usd)})</>}</span>
-          : chosen?.startsWith("claude:")
-          ? <span className="composer-hint" title="내 컴퓨터에 깔린 Claude Code가 내 Claude 구독으로 답해요">Claude 구독 사용 중 · 내 컴퓨터의 Claude Code</span>
-          : <span className="composer-hint">ChatGPT 요금제 사용 중 · <a href={USAGE_URL} target="_blank" rel="noreferrer noopener">사용량 관리</a></span>}
+          : (() => { const hint = providerHint(chosen); return <span className="composer-hint" title={hint.title}>{hint.text}{hint.provider === "chatgpt" && <> · <a href={USAGE_URL} target="_blank" rel="noreferrer noopener">사용량 관리</a></>}</span>; })()}
         {!status.online ? null : models.length > 1
-          ? <select className="model-select" aria-label="모델 선택" value={chosen ?? ""} disabled={busy} onChange={(e) => pickModel(e.target.value)}>{models.map((m) => <option key={m.slug} value={m.slug}>{m.name}</option>)}</select>
+          ? <select className="model-select" aria-label="모델 선택" value={chosen ?? ""} disabled={busy} onChange={(e) => pickModel(e.target.value)}>{providersIn(models).length > 1 ? providersIn(models).map((p) => <optgroup key={p} label={PROVIDER_LABEL[p]}>{models.filter((m) => providerOf(m.slug) === p).map((m) => <option key={m.slug} value={m.slug}>{m.name}</option>)}</optgroup>) : models.map((m) => <option key={m.slug} value={m.slug}>{m.name}</option>)}</select>
           : chosen && <span className="composer-hint">{chosen}</span>}
         <button type="submit" className="send" aria-label="메시지 보내기" disabled={busy || (!text.trim() && !photos.length && !files.length && !docs.length)}>↑</button>
       </div>
+      {(() => { const note = missingProviderNote(status.online, models, status.model); return note ? <details className="helper-providers"><summary>{PROVIDER_LABEL[providersIn(models, status.model)[0]]}만 보여요 · 다른 AI도 쓰려면</summary><p>{note}</p></details> : null; })()}
       {status.online && project && (() => { const c = codingLine(status.coding); return <p className={`helper-coding coding-${status.coding ?? "unknown"}`} title="코딩 권한은 내 컴퓨터의 연결 앱에서만 켜고 꺼요. 이 화면에서는 바꿀 수 없어요.">코딩 권한: <b>{c.label}</b> <span>· {c.tail}</span></p>; })()}
     </form>
   </>;

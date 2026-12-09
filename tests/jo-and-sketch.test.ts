@@ -16,6 +16,8 @@ import { gateState } from "../apps/web/lib/analysis";
 import { chatRows, isJoRecord, recordsLine } from "../apps/web/lib/jo";
 import { ANCHORS, CONCEPT_ITEM_ID, MAX_CONCEPTS, anchorPoint, conceptSolids, placeOnAnchor } from "../apps/web/lib/concept";
 import landmarks from "../apps/web/lib/human-landmarks.json";
+import { buildSolids, listAssets, placeAsset } from "../apps/web/lib/assets/catalog";
+import { ANATOMY, HUMAN_BODIES, POSES } from "../apps/web/lib/assets/humans";
 import { workbenchItems } from "../apps/web/lib/workbench";
 import { designDoc, docAttention } from "../apps/web/lib/design-doc";
 import { attachText, checkDocs, checkTextFiles, fileKind, fileProblemText, sentNote, MAX_TEXT_FILE_CHARS } from "../apps/web/lib/attach-rules";
@@ -91,34 +93,38 @@ describe("대장은 이야기하고, 조가 받아 적는다", () => {
 });
 
 describe("아이디어 단계에서 3D·그림을 작업대에 띄운다 (show_concept)", () => {
-  it("빌드 시작 전에도 된다. 작업대에 '스케치'가 생기고 사람 모형의 부위에 도형이 놓인다", async () => {
+  it("빌드 시작 전에도 된다. 작업대에 '스케치'가 생기고, 사람 몸 에셋 옆에 도형이 놓인다", async () => {
     const p = await setup("스케치");
     expect(gateState(await p.read(p.id))).toBe("need_analysis");
-    await p.call("show_concept", { projectId: p.id, title: "트래커 부착 위치 초안", note: "어림이에요", mannequin: { heightMm: 1700 }, parts: [
-      { name: "왼 정강이 트래커", primitive: "box", size: [40, 15, 50], anchor: "left_shin" },
-      { name: "오른 정강이 트래커", primitive: "box", size: [40, 15, 50], anchor: "right_shin" }
-    ] });
+    const shown = await p.call("show_concept", { projectId: p.id, title: "트래커 부착 위치 초안", note: "어림이에요",
+      assets: [{ asset: "human/female", heightMm: 1620, pose: "arms_down" }],
+      parts: [{ name: "왼 정강이 트래커", primitive: "box", size: [40, 15, 50], position: [140, 60, 230], rotation: [0, 0, 10] }, { name: "오른 정강이 트래커", primitive: "box", size: [40, 15, 50], position: [-140, 60, 230] }] });
+    expect(shown.isError, JSON.stringify(shown).slice(0, 400)).toBeFalsy();
     const after = await p.read(p.id);
     expect(after.concepts).toHaveLength(1);
     const sketch = after.concepts![0];
     expect(sketch.kind).toBe("3d");
     expect(workbenchItems(after).some((i) => i.id === CONCEPT_ITEM_ID)).toBe(true);
-    // 도형 둘만 그린다(사람 몸은 에셋으로 따로 선다)
+    // 도형 둘만 도형으로 그린다. 사람 몸은 모델 파일로 따로 선다
     expect(conceptSolids(sketch)).toHaveLength(2);
-    // 자리는 몸 에셋에서 잰 점이다: 왼쪽은 +x, 오른쪽은 −x이고 높이는 같다. 정강이는 무릎과 발목 사이, 몸 앞쪽
-    const [lx, ly, lz] = anchorPoint("left_shin", 1700);
-    const [rx, , rz] = anchorPoint("right_shin", 1700);
-    expect(lx).toBeGreaterThan(0); expect(rx).toBe(-lx); expect(lz).toBe(rz);
-    expect(lz).toBeLessThan(anchorPoint("left_knee", 1700)[2]); expect(lz).toBeGreaterThan(anchorPoint("left_ankle", 1700)[2]);
-    expect(ly).toBeGreaterThan(0);
-    // 등은 몸 뒤쪽, 가슴은 앞쪽이고 위에서 아래로 차례가 맞다
-    expect(anchorPoint("mid_back", 1700)[1]).toBeLessThan(0); expect(anchorPoint("chest", 1700)[1]).toBeGreaterThan(0);
-    const spine = (["neck_back", "upper_back", "mid_back", "lower_back", "pelvis_back"] as const).map((k) => anchorPoint(k, 1700)[2]);
-    expect([...spine].sort((a, b) => b - a)).toEqual(spine);
-    // 등에 얹은 도형은 뒤로, 정강이에 얹은 도형은 앞으로 붙는다
+    const body = sketch.assets![0];
+    expect(body.model!.urls).toEqual(["/assets/human/female.glb"]);
+    expect(body.model!.unitMm).toBeCloseTo(1000 * 1620 / 1589.8, 3);
+    expect(body.model!.pose).toHaveProperty(["upperarm01.L"]);
+  });
+  it("자리를 서버가 정해 주지 않는다: 예전의 mannequin과 anchor는 거절하고, 도형에는 position이 꼭 있어야 한다", async () => {
+    const p = await setup("자리는 대장이");
+    const part = { name: "트래커", primitive: "box", size: [40, 15, 50] };
+    expect((await p.call("show_concept", { projectId: p.id, title: "가", mannequin: { heightMm: 1700 }, parts: [{ ...part, position: [0, 0, 0] }] })).isError).toBe(true);
+    expect((await p.call("show_concept", { projectId: p.id, title: "나", parts: [{ ...part, anchor: "left_shin" }] })).isError).toBe(true);
+    expect((await p.call("show_concept", { projectId: p.id, title: "다", parts: [part] })).isError).toBe(true);
+    expect((await p.read(p.id)).concepts ?? []).toHaveLength(0);
+  });
+  it("예전에 저장된 스케치(사람 모형과 부위 이름)는 그대로 그려진다", () => {
+    const old = { id: "c1", title: "옛 스케치", kind: "3d" as const, by: "ai", at: "2026-12-01T00:00:00.000Z", mannequin: { heightMm: 1700 }, parts: [{ name: "등 센서", primitive: "box" as const, size: [40, 20, 40] as [number, number, number], anchor: "mid_back" as const }] };
+    const solids = conceptSolids(old as never);
+    expect(solids.length).toBeGreaterThan(0);
     expect(placeOnAnchor("mid_back", [40, 20, 40], 1700)[1]).toBeLessThan(anchorPoint("mid_back", 1700)[1]);
-    expect(placeOnAnchor("left_shin", [40, 20, 40], 1700)[1]).toBeGreaterThan(ly);
-    // 모든 부위에 잰 점이 있다
     for (const key of Object.keys(ANCHORS)) expect(landmarks.anchors).toHaveProperty(key);
   });
   it("같은 이름으로 다시 보내면 바꿔 끼우고, 오래된 것은 밀려난다", async () => {
@@ -198,5 +204,123 @@ describe("대화에 붙이는 파일", () => {
     expect(matchCommands("/", false).some((c) => c.needsProject)).toBe(false);
     expect(matchCommands("/스케", true).map((c) => c.name)).toEqual(["스케치", "스케치보기"]);
     expect(matchCommands("/없는명령", true)).toEqual([]);
+  });
+});
+
+describe("기본 제공 에셋을 이름으로 불러 쓴다 (list_assets, get_asset, show_concept의 assets)", () => {
+  const data = (r: { structuredContent?: unknown }) => r.structuredContent as Record<string, any>;
+  it("목록에 사람 몸(남·여)·몸속 구조·로봇 부품·크기 견줌·부품 카드가 있고, 이름은 겹치지 않는다", async () => {
+    const all = listAssets(); const ids = all.map((a) => a.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toEqual(expect.arrayContaining(["human/male", "human/female", "human/anatomy", "actuator/servo-sg90", "actuator/stepper-nema17", "robot/arm", "robot/chassis-2wd", "robot/gripper", "reference/desk", "structure/extrusion-2020"]));
+    expect(ids.some((id) => id.startsWith("part/"))).toBe(true);
+    for (const a of all) { expect(a.license, a.id).toBeTruthy(); expect(a.basisNote, a.id).toBeTruthy(); expect(a.sizeMm.every((v) => v > 0), a.id).toBe(true); }
+    const p = await setup("에셋 목록");
+    const listed = await p.call("list_assets", { query: "서보" });
+    expect(listed.isError).toBeFalsy();
+    expect(data(listed).assets.map((a: { id: string }) => a.id)).toEqual(expect.arrayContaining(["actuator/servo-sg90", "actuator/servo-mg996r"]));
+    expect(data(await p.call("list_assets", { category: "human" })).assets).toHaveLength(3);
+  });
+  it("모든 도형 에셋은 기본 치수로 만들어지고, 도형이 적어 둔 크기 안에 든다", () => {
+    for (const a of listAssets().filter((x) => x.category !== "human")) {
+      const made = buildSolids(a.id)!;
+      expect(made, a.id).toBeTruthy(); expect(made.errors, a.id).toEqual([]); expect(made.solids.length, a.id).toBeGreaterThan(0);
+      for (const s of made.solids) expect(s.size.every((v) => Number.isFinite(v) && v > 0), `${a.id} ${s.label}`).toBe(true);
+      const placed = placeAsset({ asset: a.id });
+      expect(placed.errors, a.id).toEqual([]); expect(placed.placed!.solids!.length, a.id).toBe(made.solids.length);
+    }
+  });
+  it("사람 몸: 남녀의 치수가 다르고, 왼쪽은 +x, 관절은 아래에서 위로 차례가 맞고, 키를 주면 그만큼 늘어난다", async () => {
+    const p = await setup("사람 몸");
+    const m = data(await p.call("get_asset", { asset: "human/male" })); const f = data(await p.call("get_asset", { asset: "human/female" }));
+    expect(m.heightMm).toBeGreaterThan(f.heightMm);
+    for (const d of [m, f]) {
+      const j = d.joints;
+      expect(j.left_shoulder[0]).toBeGreaterThan(0); expect(j.right_shoulder[0]).toBeCloseTo(-j.left_shoulder[0], 0);
+      const up = [j.left_ankle, j.left_knee, j.left_hip, j.left_shoulder, j.head_top].map((v: number[]) => v[2]);
+      expect([...up].sort((a, b) => a - b)).toEqual(up);
+      expect(j.head_top[2]).toBeCloseTo(d.heightMm, 0);
+      const seg = Object.values(d.segments)[0] as { samples?: Array<{ girthMm: number }> };
+      expect(JSON.stringify(d.segments)).toContain("girthMm"); expect(seg).toBeTruthy();
+      expect(d.files.model).toMatch(/^https:\/\/forge\.example\/assets\/human\/(male|female)\.glb$/);
+    }
+    const tall = data(await p.call("get_asset", { asset: "human/female", heightMm: 1700 }));
+    expect(tall.heightMm).toBe(1700);
+    expect(tall.joints.left_knee[2] / f.joints.left_knee[2]).toBeCloseTo(1700 / f.heightMm, 2);
+    expect(data(await p.call("get_asset", { asset: "human/male", detail: "bones" })).bones).toHaveProperty(["upperarm01.L"]);
+    expect((await p.call("get_asset", { asset: "human/none" })).isError).toBe(true);
+  });
+  it("몸속 구조: 영어 이름으로 부품의 자리를 찾고, 뼈는 몸 안쪽 그럴듯한 높이에 있다", async () => {
+    const p = await setup("몸속");
+    const overview = data(await p.call("get_asset", { asset: "human/anatomy" }));
+    expect(Object.keys(overview.partCounts)).toEqual(["skin", "skeleton", "muscles", "organs", "vessels", "nervous"]);
+    for (const n of Object.values(overview.partCounts)) expect(n).toBeGreaterThan(0);
+    const found = data(await p.call("get_asset", { asset: "human/anatomy", find: "femur, heart" }));
+    const femurs = found.parts.filter((x: { name: string }) => /femur/i.test(x.name));
+    expect(femurs.length).toBeGreaterThanOrEqual(2);
+    for (const b of femurs) { expect(b.layer).toBe("skeleton"); expect(b.center[2]).toBeGreaterThan(400); expect(b.center[2]).toBeLessThan(1000); }
+    const left = femurs.find((x: { name: string }) => /left/i.test(x.name)), right = femurs.find((x: { name: string }) => /right/i.test(x.name));
+    if (left && right) { expect(left.center[0]).toBeGreaterThan(0); expect(right.center[0]).toBeLessThan(0); }
+    expect(found.parts.some((x: { layer: string }) => x.layer === "organs")).toBe(true);
+    expect(data(await p.call("get_asset", { asset: "human/anatomy", find: "femur", layer: "muscles" })).parts.every((x: { layer: string }) => x.layer === "muscles")).toBe(true);
+  });
+  it("스케치에 에셋을 놓는다: 몸속 층·강조, 로봇 팔의 치수, 부품 카드. 없는 이름·층·자세·치수는 이유와 함께 거절한다", async () => {
+    const p = await setup("에셋 놓기");
+    const ok = await p.call("show_concept", { projectId: p.id, title: "에셋", assets: [
+      { asset: "human/anatomy", layers: ["skin", "skeleton"], opacity: 0.4, highlight: ["left femur"] },
+      { asset: "robot/arm", position: [500, 0, 0], rotation: [0, 0, 90], params: { upperArm: 150 } },
+      { asset: "actuator/servo-sg90", position: [300, 0, 0] }
+    ] });
+    expect(ok.isError, JSON.stringify(ok).slice(0, 400)).toBeFalsy();
+    const sketch = (await p.read(p.id)).concepts![0];
+    expect(sketch.assets).toHaveLength(3);
+    expect(sketch.assets![0].model!.urls).toEqual(["/assets/human/anatomy/skin.glb", "/assets/human/anatomy/skeleton.glb"]);
+    const solids = conceptSolids(sketch);
+    expect(solids.length).toBeGreaterThan(3);
+    expect(solids.some((s) => s.group && s.group.rotation?.[2] === 90 && s.group.origin[0] === 500)).toBe(true);
+    for (const bad of [{ asset: "robot/none" }, { asset: "human/anatomy", layers: ["fat"] }, { asset: "human/male", pose: "flying" }, { asset: "robot/arm", params: { upperArm: 99999 } }, { asset: "robot/arm", params: { nope: 1 } }, { asset: "actuator/servo-sg90", pose: "sitting" }])
+      expect((await p.call("show_concept", { projectId: p.id, title: "나쁜 에셋", assets: [bad] })).isError, JSON.stringify(bad)).toBe(true);
+    expect((await p.read(p.id)).concepts).toHaveLength(1);
+  });
+  it("에셋 파일이 실제로 있고, 자세에 쓰는 뼈 이름이 모델에 있다", async () => {
+    const { readFile, stat } = await import("node:fs/promises");
+    const pub = path.join(__dirname, "../apps/web/public");
+    for (const b of Object.values(HUMAN_BODIES)) {
+      expect((await stat(path.join(pub, b.file))).size).toBeGreaterThan(100_000);
+      const bones = JSON.parse(await readFile(path.join(pub, b.data), "utf8")).bones;
+      for (const pose of Object.values(POSES)) for (const bone of Object.keys(pose.joints)) expect(bones, bone).toHaveProperty([bone]);
+    }
+    for (const layer of Object.keys(ANATOMY.layers)) expect((await stat(path.join(pub, ANATOMY.file(layer)))).size).toBeGreaterThan(100_000);
+  });
+  it("AI에게 주는 안내에 에셋이 재료일 뿐이라는 것과 두 도구가 들어 있다", () => {
+    expect(TOOLS.map((t) => t.name)).toEqual(expect.arrayContaining(["list_assets", "get_asset"]));
+    const show = TOOLS.find((t) => t.name === "show_concept")!;
+    expect(JSON.stringify(show.inputSchema)).not.toContain("mannequin"); expect(JSON.stringify(show.inputSchema)).not.toContain("anchor");
+  });
+});
+
+describe("AI 연결 안내: 누가 답하는지와 어느 요금제인지", () => {
+  it("연결 앱이 켜져 있으면 고른 것과 상관없이 연결 앱이다. 사람이 바꿔야 하는 것은 꺼져 있을 때뿐이다", async () => {
+    const { pathFor } = await import("../apps/web/lib/web-ai/path");
+    for (const aiPath of ["web", "own", undefined] as const) expect(pathFor({ webAi: true, aiPath } as never, true)).toBe("helper");
+    expect(pathFor({ webAi: true, aiPath: "web" } as never, false)).toBe("server");
+    expect(pathFor({ webAi: true, aiPath: "own" } as never, false)).toBe("own");
+    expect(pathFor({ webAi: false } as never, false)).toBe("own");
+  });
+  it("화면 글이 그것을 그대로 말하고, 요금제 이름을 지어내지 않는다", async () => {
+    const { missingProviderNote, providerHint, providersIn, whoAnswers } = await import("../apps/web/lib/ai-providers");
+    expect(whoAnswers("helper", { webAllowed: true, webChosen: true, model: "claude:sonnet" }).now).toContain("Claude 구독");
+    expect(whoAnswers("helper", { webAllowed: true, webChosen: true }).why).toContain("무엇을 골랐든");
+    expect(whoAnswers("server", { webAllowed: true, webChosen: true }).why).toContain("따로 바꾸지 않아도");
+    expect(whoAnswers("own", { webAllowed: false, webChosen: false }).why).toContain("운영자");
+    expect(providerHint(null).text).not.toMatch(/ChatGPT|Claude/);
+    expect(providerHint("claude:opus").provider).toBe("claude");
+    expect(providerHint("gpt-5").provider).toBe("chatgpt");
+    const both = [{ slug: "claude:sonnet", name: "Claude" }, { slug: "gpt-5", name: "GPT" }];
+    expect(providersIn(both)).toEqual(["claude", "chatgpt"]);
+    expect(missingProviderNote(true, both)).toBeNull();
+    expect(missingProviderNote(true, [both[0]])).toContain("ChatGPT");
+    expect(missingProviderNote(true, [both[1]])).toContain("Claude");
+    expect(missingProviderNote(false, [both[0]])).toBeNull();
   });
 });

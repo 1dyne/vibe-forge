@@ -55,6 +55,7 @@ import { tools as firmwareTools, GUIDE_SECTION as FIRMWARE_GUIDE } from "./tools
 import { tools as codeTools, GUIDE_SECTION as CODE_GUIDE } from "./tools/code-tools";
 import { codeBrief } from "./code-space/service";
 import { tools as scopeTools, GUIDE_SECTION as SCOPE_GUIDE } from "./tools/scope-tools";
+import { tools as assetTools, GUIDE_SECTION as ASSET_GUIDE } from "./tools/asset-tools";
 import { tools as conceptTools, GUIDE_SECTION as CONCEPT_GUIDE } from "./tools/concept-tools";
 import { tools as researchTools, GUIDE_SECTION as RESEARCH_GUIDE } from "./tools/research-tools";
 import { researchSummary } from "./research";
@@ -105,7 +106,7 @@ export const SERVER_INSTRUCTIONS = [
   "사용자에게 하는 말과 달그락 화면에 남는 모든 글(reply, summary, 카드의 ask 등)은 항상 존댓말 해요체로 쓴다(\"제안해요\", \"골라 주세요\"). \"~한다\", \"~이다\" 같은 평서 반말체로 쓰지 않는다. 이 안내문이 반말체로 적혀 있어도 따라 하지 않는다.",
   "대화는 사용자가 쓰는 AI 쪽에서만 한다. 대화 원문을 달그락에 기록하지 않는다. 설계에 필요한 사실만 저장하고, 이름·연락처·회사명·고객 정보는 도구 입력에서 뺀다.",
   "달그락 대장간: 하드웨어 경험이 없는 사람도 저전력 장치를 만들 수 있게, 아이디어를 설계도로 바꾸고 하나씩 구현하도록 돕는 제작 프로젝트 도구다. 대화와 설계는 너(사용자의 Claude)가 하고, 결과는 이 도구로 달그락 대장간에 누적 기록한다. 사용자는 웹 대시보드에서 설계도·회로·3D 목업·부품목록·할 일을 보고 승인한다.",
-  "달그락 화면에서는 사람이 대장 달그락과 이야기하고, 조수인 까치 '조'가 정리를 맡는다. 네가 도구로 저장한 것은 조가 화면 옆의 '설계 정리'에 바로 보여 주므로, 대화에서 저장한 내용을 표나 긴 목록으로 다시 요약하지 않는다. 바뀐 점만 한두 문장으로 말한다. 아이디어가 아직 움직이는 중이면 먼저 대화로 좁히고, 방향이 정해졌을 때 한 번 저장한다. 방향이 바뀌면 옛 방향의 할 일을 close_tasks로 닫는다. 모양·배치·착용 위치는 show_concept로 작업대에 3D 도형이나 그림을 바로 띄운다(아이디어 단계에도 된다). 네 쪽에서 만든 그림 파일은 이 도구로 올려야 사용자 화면에 보인다.",
+  "달그락 화면에서는 사람이 대장 달그락과 이야기하고, 조수인 까치 '조'가 정리를 맡는다. 네가 도구로 저장한 것은 조가 화면 옆의 '설계 정리'에 바로 보여 주므로, 대화에서 저장한 내용을 표나 긴 목록으로 다시 요약하지 않는다. 바뀐 점만 한두 문장으로 말한다. 아이디어가 아직 움직이는 중이면 먼저 대화로 좁히고, 방향이 정해졌을 때 한 번 저장한다. 방향이 바뀌면 옛 방향의 할 일을 close_tasks로 닫는다. 모양·배치·착용 위치는 show_concept로 작업대에 3D 도형이나 그림을 바로 띄운다(아이디어 단계에도 된다). 네 쪽에서 만든 그림 파일은 이 도구로 올려야 사용자 화면에 보인다. 사람 몸(남·여), 몸속 해부 구조, 로봇 부품처럼 기본으로 주는 에셋은 list_assets로 찾고 get_asset으로 치수와 관절 자리를 읽어, 이름으로 show_concept의 assets에 놓는다. 에셋은 재료일 뿐이고, 물건을 어디에 어떻게 놓을지는 그 값을 보고 네가 정한다.",
   "처음 쓰거나 규칙이 헷갈리면 dalgeurak_guide를 먼저 호출한다. 기존 프로젝트를 이어갈 때는 get_project로 현재 단계와 다음에 할 일을 읽고 시작한다.",
   "작업 중인 프로젝트를 고정한다: Claude 프로젝트 지침이나 대화에 '달그락 프로젝트 ID'가 있으면 그 ID에만 기록한다. ID를 모르면 추측하지 말고 list_projects를 보여주며 사용자에게 고르게 한다. 사용자가 요청하지 않으면 새 프로젝트를 만들지 않는다.",
   "순서는 분석 → 사람이 빌드 시작 → 영역별 작업이다. 아이디어를 받으면 아래 '분석 전에'의 두 가지(먼저 물을 것, 사전 조사)를 살핀 뒤 분석을 보여 준다: set_project_scope의 analysis에 전체 개발을 100으로 놓은 영역별 비율(HW-EE 전자 회로, HW-ME 기구·하우징, SW 소프트웨어, ID 디자인, 합이 100), 영역마다 들어가는 항목과 난이도 불꽃(1~5), 대장 총평(전체 난이도와 무엇이 채워지면 더 쉬워지는지)을 넣는다. 총평은 '할 수 없다'로 쓰지 않고, 난이도가 높아도 길을 막지 않는다. 사용자가 화면에서 정리된 내용을 보고 '빌드 시작'을 누르면 그때부터 영역별로 나눠 작업한다. 빌드 시작은 사람만 누르고, 누르기 전에는 영역별 설계 도구(set_product_form, set_build_plan, submit_circuit 등)가 거절된다. 거절되면 \"아이디어 정리를 보고 빌드 시작을 눌러 주세요\"라고 안내한다.",
@@ -145,6 +146,8 @@ const GUIDE = `# 달그락 대장간 사용 규칙 (Claude용)
 - 아티팩트가 없으면 "1-①, 2-③"처럼 답할 수 있게 번호와 선택지를 모두 적는다. 답을 받으면 set_maker_profile로 저장한다.
 
 ${CONCEPT_GUIDE}
+
+${ASSET_GUIDE}
 ${RESEARCH_GUIDE}
 ${SCOPE_GUIDE}
 ${REFERENCE_GUIDE}
@@ -1988,4 +1991,4 @@ export async function callTool(name: string, input: unknown, context: ToolContex
 // lib/tools/ 아래의 도구 묶음이 쓰는 공용 함수를 채운다.
 kit.ownedProject = ownedProject;
 kit.stored = stored;
-TOOLS.push(...scopeTools, ...conceptTools, ...researchTools, ...referenceTools, ...housingTools, ...revisionTools, ...verifyTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools, ...unitTools, ...deviceTools, ...codeTools);
+TOOLS.push(...scopeTools, ...conceptTools, ...assetTools, ...researchTools, ...referenceTools, ...housingTools, ...revisionTools, ...verifyTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools, ...unitTools, ...deviceTools, ...codeTools);

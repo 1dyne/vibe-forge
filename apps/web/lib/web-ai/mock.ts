@@ -38,17 +38,19 @@ export function mockModelFor(situation: TurnSituation, text = ""): WebAiModel {
       { text: "[연습 모드] 조수가 돌아왔어요. 연습용 항목 2건을 '첫 대화'의 '사전 조사'에 넣었어요.\n\n실제로 찾아본 내용이 아니에요. 실제 서비스에서는 자료에서 확인한 사실과 출처가 들어가요." }
     ], "mock");
   }
-  // 말에 "스케치"나 "3D"가 있으면: 작업대에 연습용 3D 스케치를 띄운다(아이디어 단계에서도 된다)
+  // 말에 "스케치"나 "3D"가 있으면: 작업대에 연습용 3D 스케치를 띄운다(아이디어 단계에서도 된다). "해부"·"로봇"·"앉"이 함께 있으면 그 에셋을 쓴다
   if (id && !situation.instruction && !situation.analysisFirst && /스케치|3D|3d/.test(text)) {
+    const scene = /해부/.test(text)
+      ? { title: "연습용 몸속 구조 스케치", note: "[연습 모드] 피부를 비치게 하고 뼈대에서 허리뼈를 칠했어요.", assets: [{ asset: "human/anatomy", layers: ["skin", "skeleton"], opacity: 0.3, highlight: ["first lumbar vertebra", "second lumbar vertebra", "third lumbar vertebra"] }] }
+      : /근육/.test(text)
+      ? { title: "연습용 근육 스케치", note: "[연습 모드] 근육과 장기 층이에요.", assets: [{ asset: "human/anatomy", layers: ["muscles", "skeleton"], position: [-400, 0, 0] }, { asset: "human/anatomy", layers: ["organs", "skeleton", "vessels", "nervous"], position: [400, 0, 0] }] }
+      : /로봇/.test(text)
+      ? { title: "연습용 로봇 스케치", note: "[연습 모드] 로봇 팔과 차체를 사람 옆에 놓아 크기를 견줬어요.", assets: [{ asset: "human/male", pose: "arms_down", position: [-700, 0, 0] }, { asset: "robot/arm", position: [0, 0, 720] }, { asset: "reference/desk" }, { asset: "robot/chassis-2wd", position: [600, 200, 0], rotation: [0, 0, 30] }, { asset: "robot/chassis-4wd", position: [600, -250, 0] }, { asset: "actuator/servo-mg996r", position: [-300, 100, 720] }, { asset: "actuator/stepper-nema17", position: [-200, 100, 720] }, { asset: "robot/gripper", position: [-380, -100, 720] }, { asset: "robot/pan-tilt", position: [300, 100, 720] }, { asset: "part/arduino-uno-r3", position: [200, -150, 720] }] }
+      : /앉/.test(text)
+      ? { title: "연습용 앉은 자세 스케치", note: "[연습 모드] 의자에 앉은 사람이에요.", assets: [{ asset: "human/female", pose: "sitting", position: [0, 0, -300] }, { asset: "reference/chair", position: [0, -120, 0] }, { asset: "human/male", pose: "walking", position: [700, 0, 0] }] }
+      : { title: "연습용 착용 위치 스케치", note: "[연습 모드] 남·여 몸에 손목 띠와 정강이 센서를 어림으로 놓아 봤어요.", assets: [{ asset: "human/female", heightMm: 1620, pose: "arms_down", position: [-350, 0, 0] }, { asset: "human/male", position: [450, 0, 0] }], parts: [{ name: "왼 정강이 센서(연습용 자리)", primitive: "box", size: [45, 18, 55], position: [596, 75, 230], color: "#E07A5F" }, { name: "허리 본체(연습용 자리)", primitive: "box", size: [90, 25, 60], position: [450, -135, 1000], color: "#3D7EA6" }] };
     return scriptedModel([
-      { waitMs: 600, tools: [{ name: "show_concept", input: { projectId: id, title: "연습용 부착 위치 스케치", note: "[연습 모드] 다리에 차는 센서 자리를 어림으로 놓아 봤어요.", mannequin: { heightMm: 1700 }, parts: [
-        { name: "왼 정강이 센서", primitive: "box", size: [45, 18, 55], anchor: "left_shin", color: "#E07A5F" },
-        { name: "오른 정강이 센서", primitive: "box", size: [45, 18, 55], anchor: "right_shin", color: "#E07A5F" },
-        { name: "허리 본체", primitive: "box", size: [90, 25, 60], anchor: "pelvis_back", color: "#3D7EA6" },
-        { name: "가운데 등 센서", primitive: "box", size: [40, 15, 40], anchor: "mid_back", color: "#E8B93B" },
-        { name: "왼 손목 센서", primitive: "box", size: [40, 40, 15], anchor: "left_wrist", color: "#9B6BD6" },
-        { name: "왼 허벅지 센서", primitive: "box", size: [18, 45, 55], anchor: "left_thigh", color: "#5DBB63" }
-      ] } }] },
+      { waitMs: 600, tools: [{ name: "show_concept", input: { projectId: id, ...scene } }] },
       { text: "[연습 모드] 작업대에 스케치를 띄웠어요. 돌려 보고 옮기고 싶은 곳을 말해 주세요." }
     ], "mock");
   }
