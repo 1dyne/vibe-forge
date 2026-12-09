@@ -14,7 +14,8 @@ import { createUser } from "../apps/web/lib/users";
 import { vaultFor, withVault } from "../apps/web/lib/vault";
 import { gateState } from "../apps/web/lib/analysis";
 import { chatRows, isJoRecord, recordsLine } from "../apps/web/lib/jo";
-import { CONCEPT_ITEM_ID, MAX_CONCEPTS, anchorPoint, conceptSolids } from "../apps/web/lib/concept";
+import { ANCHORS, CONCEPT_ITEM_ID, MAX_CONCEPTS, anchorPoint, conceptSolids, placeOnAnchor } from "../apps/web/lib/concept";
+import landmarks from "../apps/web/lib/human-landmarks.json";
 import { workbenchItems } from "../apps/web/lib/workbench";
 import { designDoc, docAttention } from "../apps/web/lib/design-doc";
 import { attachText, checkDocs, checkTextFiles, fileKind, fileProblemText, sentNote, MAX_TEXT_FILE_CHARS } from "../apps/web/lib/attach-rules";
@@ -102,13 +103,23 @@ describe("아이디어 단계에서 3D·그림을 작업대에 띄운다 (show_c
     const sketch = after.concepts![0];
     expect(sketch.kind).toBe("3d");
     expect(workbenchItems(after).some((i) => i.id === CONCEPT_ITEM_ID)).toBe(true);
-    const solids = conceptSolids(sketch);
-    expect(solids.length).toBeGreaterThan(2); // 사람 모형 + 도형 둘
-    // 왼쪽은 −x, 오른쪽은 +x이고 높이는 같다
-    const [lx, , lz] = anchorPoint("left_shin", 1700);
+    // 도형 둘만 그린다(사람 몸은 에셋으로 따로 선다)
+    expect(conceptSolids(sketch)).toHaveLength(2);
+    // 자리는 몸 에셋에서 잰 점이다: 왼쪽은 +x, 오른쪽은 −x이고 높이는 같다. 정강이는 무릎과 발목 사이, 몸 앞쪽
+    const [lx, ly, lz] = anchorPoint("left_shin", 1700);
     const [rx, , rz] = anchorPoint("right_shin", 1700);
-    expect(lx).toBeLessThan(0); expect(rx).toBeGreaterThan(0); expect(lz).toBe(rz);
-    expect(lz).toBeGreaterThan(0); expect(lz).toBeLessThan(1700 / 2);
+    expect(lx).toBeGreaterThan(0); expect(rx).toBe(-lx); expect(lz).toBe(rz);
+    expect(lz).toBeLessThan(anchorPoint("left_knee", 1700)[2]); expect(lz).toBeGreaterThan(anchorPoint("left_ankle", 1700)[2]);
+    expect(ly).toBeGreaterThan(0);
+    // 등은 몸 뒤쪽, 가슴은 앞쪽이고 위에서 아래로 차례가 맞다
+    expect(anchorPoint("mid_back", 1700)[1]).toBeLessThan(0); expect(anchorPoint("chest", 1700)[1]).toBeGreaterThan(0);
+    const spine = (["neck_back", "upper_back", "mid_back", "lower_back", "pelvis_back"] as const).map((k) => anchorPoint(k, 1700)[2]);
+    expect([...spine].sort((a, b) => b - a)).toEqual(spine);
+    // 등에 얹은 도형은 뒤로, 정강이에 얹은 도형은 앞으로 붙는다
+    expect(placeOnAnchor("mid_back", [40, 20, 40], 1700)[1]).toBeLessThan(anchorPoint("mid_back", 1700)[1]);
+    expect(placeOnAnchor("left_shin", [40, 20, 40], 1700)[1]).toBeGreaterThan(ly);
+    // 모든 부위에 잰 점이 있다
+    for (const key of Object.keys(ANCHORS)) expect(landmarks.anchors).toHaveProperty(key);
   });
   it("같은 이름으로 다시 보내면 바꿔 끼우고, 오래된 것은 밀려난다", async () => {
     const p = await setup("스케치 여러 장");

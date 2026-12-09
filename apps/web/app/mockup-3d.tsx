@@ -14,7 +14,9 @@ export type MockSolid = {
   label: string;
 };
 
-export default function Mockup3D({ solids, inside, zoom, resetKey, onFail }: { solids: MockSolid[]; inside: boolean; zoom: number; resetKey: number; onFail: () => void }) {
+/** 사람 몸 에셋을 함께 세울 때: 모델 주소, 모델의 키(m), 세울 키(mm), 불러오지 못했을 때 대신 그릴 도형 */
+export type MockBody = { url: string; modelHeightM: number; heightMm: number; fallback: MockSolid[] };
+export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body }: { solids: MockSolid[]; inside: boolean; zoom: number; resetKey: number; onFail: () => void; body?: MockBody }) {
   const mount = useRef<HTMLDivElement>(null);
   const api = useRef<{ setInside: (v: boolean) => void; setZoom: (z: number) => void; reset: () => void } | null>(null);
   const insideRef = useRef(inside); insideRef.current = inside;
@@ -49,6 +51,8 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail }: { s
         const [sx, sy, sz] = s.size; const [bx, by, bz] = s.base;
         box3.expandByPoint(toV(bx - sx / 2, by - sy / 2, bz)); box3.expandByPoint(toV(bx + sx / 2, by + sy / 2, bz + sz));
       }
+      // 몸 에셋(선 자세, 팔 벌림)이 다 들어오게: 키와 팔 너비
+      if (body) { const H = body.heightMm; box3.expandByPoint(toV(-0.3 * H, -0.08 * H, 0)); box3.expandByPoint(toV(0.3 * H, 0.12 * H, H)); }
       if (box3.isEmpty()) box3.set(new three.Vector3(-20, 0, -20), new three.Vector3(20, 40, 20));
       const center = box3.getCenter(new three.Vector3());
       const radius = Math.max(20, box3.getSize(new three.Vector3()).length() / 2);
@@ -93,7 +97,7 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail }: { s
         if (p === "cone") return new three.ConeGeometry(0.5, 1, 9);
         return new three.CylinderGeometry(0.5, 0.5, 1, 10);
       };
-      for (const s of solids) {
+      const addSolid = (s: MockSolid) => {
         const [sx, sy, sz] = s.size; const [bx, by, bz] = s.base;
         const geo = geoFor(s.primitive); disposables.push(geo);
         const mat = new three.MeshStandardMaterial({ color: s.color, roughness: s.role === "feature" ? 0.45 : 0.75, flatShading: true, transparent: s.role === "shell", emissive: s.role === "feature" && /light|불빛/.test(s.label) ? new three.Color(s.color) : undefined, emissiveIntensity: 0.4 });
@@ -111,6 +115,20 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail }: { s
         pickables.push(mesh);
         if (s.role === "shell") { shellMats.push(mat); edgeMats.push(edges.material as T.LineBasicMaterial); }
         if (s.role === "internal") internals.push(mesh);
+      };
+      for (const s of solids) addSolid(s);
+      // 사람 몸: 에셋을 불러와 키에 맞춰 세운다. 모델 좌표(y가 위, +z가 앞, +x가 왼쪽)가 이 장면의 좌표와 같다
+      if (body) {
+        try {
+          const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
+          const gltf = await new GLTFLoader().loadAsync(body.url);
+          if (disposed) return;
+          const mat = new three.MeshStandardMaterial({ color: "#D9DEDB", roughness: 0.85 });
+          disposables.push(mat);
+          gltf.scene.traverse((o) => { const m = o as T.Mesh; if (!m.isMesh) return; disposables.push(m.geometry); m.material = mat; m.castShadow = true; m.receiveShadow = true; m.userData.label = "사람 몸"; pickables.push(m); });
+          gltf.scene.scale.setScalar(body.heightMm / body.modelHeightM);
+          scene.add(gltf.scene);
+        } catch { if (disposed) return; for (const s of body.fallback) addSolid(s); }
       }
 
       const applyInside = (v: boolean) => {
@@ -169,7 +187,7 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail }: { s
     return () => { disposed = true; cleanup(); };
     // 도형이 바뀌면 장면을 새로 짓는다
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [JSON.stringify(solids)]);
+  }, [JSON.stringify(solids), body?.url, body?.heightMm]);
 
   useEffect(() => { api.current?.setInside(inside); }, [inside]);
   useEffect(() => { api.current?.setZoom(zoom); }, [zoom]);

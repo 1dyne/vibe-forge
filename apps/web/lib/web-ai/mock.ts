@@ -44,7 +44,10 @@ export function mockModelFor(situation: TurnSituation, text = ""): WebAiModel {
       { waitMs: 600, tools: [{ name: "show_concept", input: { projectId: id, title: "연습용 부착 위치 스케치", note: "[연습 모드] 다리에 차는 센서 자리를 어림으로 놓아 봤어요.", mannequin: { heightMm: 1700 }, parts: [
         { name: "왼 정강이 센서", primitive: "box", size: [45, 18, 55], anchor: "left_shin", color: "#E07A5F" },
         { name: "오른 정강이 센서", primitive: "box", size: [45, 18, 55], anchor: "right_shin", color: "#E07A5F" },
-        { name: "허리 본체", primitive: "box", size: [90, 25, 60], anchor: "pelvis_back", color: "#3D7EA6" }
+        { name: "허리 본체", primitive: "box", size: [90, 25, 60], anchor: "pelvis_back", color: "#3D7EA6" },
+        { name: "가운데 등 센서", primitive: "box", size: [40, 15, 40], anchor: "mid_back", color: "#E8B93B" },
+        { name: "왼 손목 센서", primitive: "box", size: [40, 40, 15], anchor: "left_wrist", color: "#9B6BD6" },
+        { name: "왼 허벅지 센서", primitive: "box", size: [18, 45, 55], anchor: "left_thigh", color: "#5DBB63" }
       ] } }] },
       { text: "[연습 모드] 작업대에 스케치를 띄웠어요. 돌려 보고 옮기고 싶은 곳을 말해 주세요." }
     ], "mock");

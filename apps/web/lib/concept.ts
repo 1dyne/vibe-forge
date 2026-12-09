@@ -1,3 +1,4 @@
+import landmarks from "./human-landmarks.json";
 import { z } from "zod";
 import type { AgentId } from "./project-types";
 
@@ -68,20 +69,24 @@ export const ConceptInput = z.object({
 }).strict();
 export type ConceptInputT = z.infer<typeof ConceptInput>;
 
-/** 사람 모형 위의 자리. 키 H에 대한 비율로 잡은 겉면의 점 [x, y, z](mm). 왼쪽은 -x, 앞은 +y */
+/** 사람 몸 에셋(public/assets/human/body.glb)의 주소와 그 모델의 키(m). scripts/build-human-asset.py가 만든다 */
+export const BODY_MODEL = { url: "/assets/human/body.glb", heightM: landmarks.modelHeightM };
+const POINTS = landmarks.anchors as Record<AnchorKey, number[]>;
+
+/** 사람 몸 겉면의 자리 [x, y, z](mm). 몸 에셋에서 잰 점이다(키에 대한 비율 × 키). +x가 모형의 왼쪽, +y가 앞, z가 위 */
 export function anchorPoint(anchor: AnchorKey, heightMm: number): [number, number, number] {
-  const H = heightMm;
-  const side = anchor.startsWith("left_") ? -1 : anchor.startsWith("right_") ? 1 : 0;
-  const key = anchor.replace(/^(left|right)_/, "");
-  const back = -0.058; const front = 0.058;
-  const table: Record<string, [number, number, number]> = {
-    head: [0, 0, 0.935], neck_back: [0, -0.03, 0.85], upper_back: [0, back, 0.77], mid_back: [0, back, 0.69], lower_back: [0, back, 0.61], pelvis_back: [0, back, 0.5],
-    chest: [0, front, 0.74], belly: [0, front, 0.62], waist_front: [0, front, 0.56],
-    shoulder: [0.125, 0, 0.815], upper_arm: [0.165, 0, 0.72], forearm: [0.165, 0, 0.58], wrist: [0.165, 0, 0.5],
-    thigh: [0.103, 0, 0.36], knee: [0.058, 0.045, 0.27], shin: [0.058, 0.036, 0.16], ankle: [0.092, 0, 0.055], foot_top: [0.058, 0.07, 0.032]
-  };
-  const [fx, fy, fz] = table[key] ?? [0, 0, 0.5];
-  return [Math.round(side * fx * H), Math.round(fy * H), Math.round(fz * H)];
+  const [fx, fy, fz] = POINTS[anchor] ?? [0, 0, 0.5];
+  return [Math.round(fx * heightMm), Math.round(fy * heightMm), Math.round(fz * heightMm)];
+}
+
+/** 그 자리에 도형을 얹었을 때 도형의 바닥 중심. 도형은 몸 겉면에서 바깥쪽으로 붙는다(등은 뒤로, 가슴·무릎·정강이는 앞으로, 팔·발등은 위로, 허벅지·발목은 옆으로) */
+export function placeOnAnchor(anchor: AnchorKey, size: [number, number, number], heightMm: number): [number, number, number] {
+  const [x, y, z] = anchorPoint(anchor, heightMm);
+  const [sx, sy, sz] = size;
+  if (/back$/.test(anchor)) return [x, y - sy / 2, Math.max(0, z - sz / 2)];
+  if (/shoulder|upper_arm|forearm|wrist|foot_top/.test(anchor)) return [x, y, z];
+  if (/thigh|ankle/.test(anchor)) return [x + Math.sign(x) * sx / 2, y, Math.max(0, z - sz / 2)];
+  return [x, y + sy / 2, Math.max(0, z - sz / 2)];
 }
 
 /** 받은 값을 저장할 모양으로. 못 받는 것은 이유(사람 말)를 errors에 담는다 */
@@ -97,13 +102,7 @@ export function buildConcept(input: ConceptInputT, by: AgentId, id: string, now:
       if (p.anchor && !H) { errors.push(`'${p.name}': anchor(${p.anchor})를 쓰려면 mannequin을 함께 넣어 주세요.`); continue; }
       if (!p.anchor && !p.position) { errors.push(`'${p.name}': position이나 anchor 가운데 하나가 있어야 해요.`); continue; }
       let position = p.position as [number, number, number] | undefined;
-      if (p.anchor && H) {
-        // 겉면의 점이 도형의 가운데가 되게 놓는다(바닥 높이 = 점의 높이 - 도형 높이의 반)
-        const [x, y, z] = anchorPoint(p.anchor, H);
-        const out = y < 0 ? -p.size[1] / 2 : y > 0 ? p.size[1] / 2 : 0;
-        const sideOut = /shoulder|upper_arm|forearm|wrist|thigh|ankle/.test(p.anchor) ? Math.sign(x) * p.size[0] / 2 : 0;
-        position = [x + sideOut, y + out, Math.max(0, z - p.size[2] / 2)];
-      }
+      if (p.anchor && H) position = placeOnAnchor(p.anchor, p.size, H);
       parts.push({ name: p.name, primitive: p.primitive, size: p.size, position: position!, ...(p.anchor ? { anchor: p.anchor } : {}), ...(p.color ? { color: p.color } : {}), ...(p.note ? { note: p.note } : {}) });
     }
     if (errors.length) return { errors };
@@ -124,7 +123,7 @@ export function buildConcept(input: ConceptInputT, by: AgentId, id: string, now:
 export type ConceptSolid = { primitive: ConceptPart["primitive"]; size: [number, number, number]; base: [number, number, number]; color: string; role: "shell" | "feature" | "internal"; label: string };
 
 const BODY = "#D9DEDB";
-/** 키 H의 사람 모형(로우폴리). 선 자세, 앞이 +y */
+/** 키 H의 사람 모형(상자와 원기둥). 몸 에셋을 불러오지 못했을 때만 대신 그린다 */
 export function mannequinSolids(heightMm: number): ConceptSolid[] {
   const H = heightMm;
   const s = (primitive: ConceptPart["primitive"], size: [number, number, number], base: [number, number, number]): ConceptSolid => ({ primitive, size: size.map((v) => v * H) as [number, number, number], base: base.map((v) => v * H) as [number, number, number], color: BODY, role: "shell", label: "사람 모형" });
@@ -147,10 +146,11 @@ export function mannequinSolids(heightMm: number): ConceptSolid[] {
 }
 
 const PALETTE = ["#2BB7A3", "#E86A5C", "#4C8DF6", "#E8B93B", "#9B6BD6", "#5DBB63", "#F28C38", "#D85C9E"];
+/** 화면에 그릴 도형. 부위에 붙인 도형은 지금의 몸 에셋에 맞춰 다시 놓는다(예전 스케치도 새 몸에 맞는다). 사람 몸은 여기 없다: bodyHeight로 따로 그린다 */
 export function conceptSolids(concept: ConceptSketch): ConceptSolid[] {
   if (concept.kind !== "3d") return [];
-  const parts = (concept.parts ?? []).map((p, i): ConceptSolid => ({ primitive: p.primitive, size: p.size, base: p.position, color: p.color ?? PALETTE[i % PALETTE.length], role: "feature", label: p.name }));
-  return [...(concept.mannequinMm ? mannequinSolids(concept.mannequinMm) : []), ...parts];
+  const H = concept.mannequinMm;
+  return (concept.parts ?? []).map((p, i): ConceptSolid => ({ primitive: p.primitive, size: p.size, base: p.anchor && H ? placeOnAnchor(p.anchor, p.size, H) : p.position, color: p.color ?? PALETTE[i % PALETTE.length], role: "feature", label: p.name }));
 }
 /** 범례에 쓰는 색(도형과 같은 순서) */
 export const conceptColor = (part: ConceptPart, index: number) => part.color ?? PALETTE[index % PALETTE.length];

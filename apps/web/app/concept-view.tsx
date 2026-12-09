@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { LocalProject } from "../lib/project-types";
-import { ANCHORS, conceptColor, conceptSolids, type ConceptSketch } from "../lib/concept";
+import { ANCHORS, BODY_MODEL, conceptColor, conceptSolids, mannequinSolids, type ConceptSketch } from "../lib/concept";
 import { agentName } from "../lib/workflow";
 import Mockup3D from "./mockup-3d";
 
@@ -30,7 +30,7 @@ function Concept3D({ concept }: { concept: ConceptSketch }) {
   return <div className="mockup-view">
     {webgl ? <>
       <div className="view-toolbar"><span>드래그로 돌려 보기 · 도형을 누르면 이름이 나와요</span><button onClick={() => { setZoom(1); setResetKey((k) => k + 1); }}>시점 초기화</button></div>
-      <Mockup3D solids={conceptSolids(concept)} inside={false} zoom={zoom} resetKey={resetKey} onFail={() => setWebgl(false)} />
+      <Mockup3D solids={conceptSolids(concept)} body={concept.mannequinMm ? { url: BODY_MODEL.url, modelHeightM: BODY_MODEL.heightM, heightMm: concept.mannequinMm, fallback: mannequinSolids(concept.mannequinMm) } : undefined} inside={false} zoom={zoom} resetKey={resetKey} onFail={() => setWebgl(false)} />
       <label className="zoom-slider">확대 <input aria-label="3D 확대" type="range" min=".5" max="2.4" step=".05" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} /></label>
     </> : <p className="notice">이 기기에서는 3D를 그리지 못해요. 아래 목록으로 자리를 확인해 주세요.</p>}
     <ul className="concept-legend">{parts.map((p, i) => <li key={i}><i style={{ background: conceptColor(p, i) }} aria-hidden="true" /><b>{p.name}</b><span>{[p.anchor ? ANCHORS[p.anchor] : null, `${p.size.map((v) => Math.round(v)).join("×")}mm`, p.note].filter(Boolean).join(" · ")}</span></li>)}</ul>
