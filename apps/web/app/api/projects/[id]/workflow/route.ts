@@ -84,7 +84,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         w.profile = input.profile as MakerProfile;
         // 화면에서 가진 부품·예산을 바꿔도 설계도의 "살 것" 합계와 판정을 다시 나눈다
         if (p.buildPlan) p.buildPlan = { ...p.buildPlan, cost: recostPlan(p.buildPlan, w.profile) };
-        p.messages.push({ id: randomUUID(), role: "user", channel: "main", text: `제작 프로필을 알려드릴게요.\n핵심 동작: ${w.profile.coreBehavior || "아직 논의 중"}\n보유 도구: ${w.profile.tools.join(", ") || "없음"}\n펌웨어 경험: ${{ unanswered: "아직 답변 안 함", none: "처음이에요", guided: "안내를 보며 해봤어요", independent: "직접 할 수 있어요" }[w.profile.firmwareExperience]}`, createdAt: now });
+        p.messages.push({ id: randomUUID(), role: "user", by: "jo", shared: true, channel: "main", text: `제작 프로필을 알려드릴게요.\n핵심 동작: ${w.profile.coreBehavior || "아직 논의 중"}\n보유 도구: ${w.profile.tools.join(", ") || "없음"}\n펌웨어 경험: ${{ unanswered: "아직 답변 안 함", none: "처음이에요", guided: "안내를 보며 해봤어요", independent: "직접 할 수 있어요" }[w.profile.firmwareExperience]}`, createdAt: now });
         announce("제작 프로필을 저장했어요.\n\n목표는 유지하면서 경험에 맞춰 설명할게요.\n\n아이디어를 더 논의하거나, 준비되었다면 대화창에서 회로 초안을 만들어 달라고 말해주세요.");
       } else if (input.action === "assembly_report") {
         recordAssembly(p, input.step, input.cardId ?? null, input.text, { value: input.value ?? null, yes: input.yes ?? null });

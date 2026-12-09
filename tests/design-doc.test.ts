@@ -62,7 +62,9 @@ describe("설계 정리 문서: 저장된 데이터로만, 있는 구역만", ()
     expect(keys(p)).toEqual(["what", "analysis", "blocks", "research", "parts", "circuit", "plan"]);
     const research = designDoc(p).find((s) => s.key === "research")!;
     expect(research.lines.find((l) => l.url)).toMatchObject({ url: "https://example.org/gait", urlLabel: "example.org" });
-    expect(research.notes).toContain("확인하지 못함: 적정 표본 속도");
+    // 확인하지 못한 것은 본문에 줄줄이 적지 않고 따로 모은다(화면은 자세히 보기에서만 접어 보여 준다)
+    expect(research.unknowns).toContain("적정 표본 속도");
+    expect(research.notes.join(" ")).not.toContain("확인하지 못함");
     expect(research.notes[0]).toContain("의료 조언이 아니고");
   });
 

@@ -1,0 +1,81 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { ANCHORS, ConceptInput, MAX_CONCEPTS, MAX_CONCEPT_IMAGE_CHARS, buildConcept } from "../concept";
+import { mutateProject } from "../local-project-store";
+import { kit, projectIdSchema, ToolError, type ToolDefinition } from "../tool-kit";
+
+// 아이디어 단계에서도 쓰는 도구 둘.
+// - show_concept: 3D 도형이나 그림 한 장을 작업대의 '스케치'에 바로 띄운다. 설계가 아니라 이야기용 그림이라 '빌드 시작' 전에도 된다.
+// - close_tasks: 아이디어가 바뀌어 필요 없어진 '할 일'을 닫는다. 닫지 않으면 옛 설계의 질문이 계속 쌓여 사람이 무엇에 답해야 하는지 모른다.
+
+const AGENT = ["chief", "hwlead", "hw", "sw", "me", "id"] as const;
+
+export const tools: ToolDefinition[] = [
+  {
+    name: "show_concept", title: "아이디어 스케치 보여 주기 (3D · 그림)",
+    description: `사용자와 아이디어를 이야기하다가 "어떻게 생겼는지", "어디에 다는지", "3D로 보여 줘"처럼 눈으로 보면 빨리 통하는 순간에 부른다. 작업대의 '스케치'가 바로 열려 사용자가 돌려 본다. 설계를 확정하는 것이 아니라 이야기용 그림이라, 아이디어 단계('빌드 시작' 전)에도 쓸 수 있다. 세 가지 가운데 하나만 넣는다. (1) parts: 3D 기본 도형(box·sphere·cylinder·cone)을 mm로 놓는다. size는 [가로 x, 앞뒤 y, 높이 z], position은 바닥 중심 [x, y, z](z가 위, +y가 앞). 몸에 차는 물건은 mannequin(키 mm)을 넣고 position 대신 anchor(부위 이름)로 놓으면 서버가 사람 모형의 그 자리에 붙인다. anchor: ${Object.entries(ANCHORS).map(([k, v]) => `${k}=${v}`).join(", ")}. (2) image: 네가 만든 그림 파일(PNG·JPEG·WEBP)을 dataUrl(data:image/png;base64,…)로. 글자 수 ${MAX_CONCEPT_IMAGE_CHARS.toLocaleString("en-US")}자까지(넘으면 줄여서). (3) svg: <svg>…</svg> 글(도형과 글자만, 스크립트·바깥 주소 없이). 네 쪽에서 그림 파일을 만들기만 하고 이 도구로 올리지 않으면 사용자 화면에는 보이지 않는다. 올리지 않은 그림을 '위 그림을 보세요'라고 말하지 않는다. 치수는 어림이라고 note에 적는다.`,
+    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "title"], properties: {
+      projectId: projectIdSchema,
+      by: { type: "string", enum: [...AGENT], description: "보여 주는 달그락. 비우면 대장" },
+      title: { type: "string", description: "스케치 이름 (예: 트래커 부착 위치 초안)" },
+      note: { type: "string", description: "무엇을 보여 주는지와 어림인 점 한두 문장" },
+      mannequin: { type: "object", additionalProperties: false, properties: { heightMm: { type: "number", description: "사람 모형의 키(mm). 모르면 1700" } }, description: "몸에 차는 물건일 때: 사람 모형을 세운다" },
+      parts: { type: "array", minItems: 1, maxItems: 60, items: { type: "object", additionalProperties: false, required: ["name", "primitive", "size"], properties: {
+        name: { type: "string", description: "화면에 보일 이름 (예: 왼 정강이 트래커)" },
+        primitive: { type: "string", enum: ["box", "sphere", "cylinder", "cone"] },
+        size: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "[가로 x, 앞뒤 y, 높이 z] mm" },
+        position: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "바닥 중심 [x, y, z] mm. anchor를 쓰면 비운다" },
+        anchor: { type: "string", enum: Object.keys(ANCHORS), description: "사람 모형의 부위(mannequin이 있을 때)" },
+        color: { type: "string", description: "#RRGGBB. 같은 종류끼리 같은 색으로" },
+        note: { type: "string", description: "이 도형이 무엇인지 한 줄" }
+      } } },
+      image: { type: "object", additionalProperties: false, required: ["dataUrl"], properties: { name: { type: "string" }, dataUrl: { type: "string", description: "data:image/png;base64,… (PNG·JPEG·WEBP·GIF)" } } },
+      svg: { type: "string", description: "<svg …>…</svg>" }
+    } },
+    run: async (input, context) => {
+      const parsed = z.object({ projectId: z.string().uuid(), by: z.enum(AGENT).default("chief") }).passthrough().safeParse(input);
+      if (!parsed.success) throw new ToolError("projectId를 확인해 주세요.");
+      const { projectId, by, ...rest } = parsed.data;
+      const body = ConceptInput.safeParse(rest);
+      if (!body.success) throw new ToolError(`스케치를 받지 못했어요:\n${body.error.issues.slice(0, 6).map((i) => `- ${i.path.join(".") || "(입력)"}: ${i.message}`).join("\n")}\n그림이 너무 크면 긴 변을 1,000px 안쪽의 JPEG로 줄여 다시 보내 주세요.`);
+      await kit.ownedProject(projectId, context);
+      const built = buildConcept(body.data, by, randomUUID(), new Date().toISOString());
+      if (!built.concept) throw new ToolError(`스케치를 받지 못했어요:\n${built.errors.map((e) => `- ${e}`).join("\n")}`);
+      const concept = built.concept;
+      const updated = await mutateProject(projectId, (p) => { p.concepts = [...(p.concepts ?? []).filter((c) => c.title !== concept.title), concept].slice(-MAX_CONCEPTS); });
+      return kit.stored(updated, context, `스케치 '${concept.title}'를 작업대에 띄웠어요(${concept.kind === "3d" ? `3D 도형 ${concept.parts?.length ?? 0}개${concept.mannequinMm ? " · 사람 모형" : ""}` : "그림 한 장"}). 사용자 화면의 작업대 '스케치'가 바로 열려요. 대화에서는 "작업대에 3D로 띄웠어요. 돌려 보세요"처럼 한 줄로 알리고, 그림의 내용을 표로 다시 적지 마세요. 확정된 설계가 아니라 어림 그림이라는 것도 한 줄로 말해요.`);
+    }
+  },
+  {
+    name: "close_tasks", title: "필요 없어진 할 일 닫기",
+    description: "아이디어나 설계가 바뀌어 더는 맞지 않는 '할 일'(get_project의 openTasks)을 닫는다. 예: 압력센서를 빼기로 했는데 '압력센서 모델 알려 주기'가 남아 있을 때. 설계 방향을 바꿨으면 같은 턴에 openTasks를 훑어, 옛 방향에만 해당하는 것과 사용자가 이미 대화에서 답한 것을 닫는다. 아직 필요한 것은 닫지 않는다. 닫은 일은 지워지지 않고 '건너뜀'과 이유로 기록에 남는다.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "taskIds", "reason"], properties: { projectId: projectIdSchema, taskIds: { type: "array", minItems: 1, maxItems: 30, items: { type: "string" }, description: "닫을 할 일의 id (get_project의 openTasks)" }, reason: { type: "string", description: "왜 필요 없어졌는지 한 줄 (예: 발바닥 압력센서를 쓰지 않기로 했어요)" } } },
+    run: async (input, context) => {
+      const { projectId, taskIds, reason } = z.object({ projectId: z.string().uuid(), taskIds: z.array(z.string().min(1).max(80)).min(1).max(30), reason: z.string().trim().min(1).max(200) }).strict().parse(input);
+      await kit.ownedProject(projectId, context);
+      const closed: string[] = [];
+      const now = new Date().toISOString();
+      const updated = await mutateProject(projectId, (p) => {
+        p.tasks = p.tasks.map((t) => { if (t.status !== "ready" || !taskIds.includes(t.id)) return t; closed.push(t.title); return { ...t, status: "skipped" as const, closedAt: now, skipNote: `설계가 바뀌어 닫았어요: ${reason}` }; });
+      });
+      if (!closed.length) throw new ToolError("닫을 수 있는 할 일을 찾지 못했어요. get_project의 openTasks에 있는 id를 보내 주세요.");
+      return kit.stored(updated, context, `할 일 ${closed.length}개를 닫았어요: ${closed.join(", ")}. 남은 할 일 ${updated.tasks.filter((t) => t.status === "ready").length}개.`);
+    }
+  }
+];
+
+export const GUIDE_SECTION = `## 대장은 이야기하고, 조가 받아 적는다 (대화와 정리의 분담)
+달그락 화면에는 대장 달그락의 조수인 까치 '조'가 있다. 사람은 대장과 이야기하며 고민하고, 정리·조사 링크·체크리스트 같은 기록은 조가 화면 옆의 '설계 정리'에 모아 둔다.
+- 네가 도구로 저장한 것은 조가 '설계 정리'에 바로 반영해 보여 준다. 그래서 대화에서 저장한 내용을 다시 요약하지 않는다. 표·긴 목록·"정리하면" 식의 되풀이를 쓰지 않는다. 바뀐 점은 한두 문장으로만 말하고, 사용자의 말에 대한 대답과 다음 질문에 집중한다.
+- 사용자가 화면의 단추나 체크리스트로 넣은 값(예산·도구·경험·기간 등)은 대화에 보이지 않고 조가 보관한다. get_project의 profile에서 읽어 쓰되, "체크리스트를 받았어요" 하며 내용을 되읊지 않는다.
+- 아이디어가 아직 움직이는 중이면(사용자가 "아직 아이디어인데", "이건 어때?"처럼 떠 보는 말) 먼저 대화로 답하고 선택지를 좁힌다. 방향이 정해졌을 때 한 번 저장한다. 사용자의 말 한마디마다 분석 전체(set_project_scope)를 다시 저장하지 않는다.
+- '빌드 시작' 안내는 분석을 처음 저장했을 때 한 번만 한다. 그 뒤로는 사용자가 다음에 무엇을 하느냐고 묻거나 더 바꿀 것이 없다고 할 때만 다시 말한다.
+- 설계 방향이 바뀌었으면 같은 턴에 get_project의 openTasks를 보고, 옛 방향에만 해당하는 할 일과 이미 답을 들은 할 일을 close_tasks로 닫는다. 사용자가 답해야 할 것은 늘 지금 설계에 맞는 몇 개만 남게 한다.
+- 조사해서 확인하지 못한 것은 대화에서 하나씩 늘어놓지 않는다. 지금 결정에 걸리는 것만 한 줄로 말한다(나머지는 조가 '설계 정리'의 자세히 보기에 둔다).
+
+## 눈으로 보여 주기 (show_concept)
+- 모양·배치·착용 위치처럼 말보다 그림이 빠른 이야기는 show_concept로 작업대에 바로 띄운다. 아이디어 단계에서도 된다('빌드 시작'을 기다리지 않는다).
+- 몸에 차는 것은 mannequin과 anchor로, 책상 위 물건은 기본 도형 몇 개로 충분하다. 정밀할 필요 없다. 치수는 어림이라고 note에 적는다.
+- 직접 그림 파일(PNG 등)이나 SVG를 만들 수 있으면 그것을 image·svg로 올려도 된다. 올리지 않은 그림은 사용자에게 보이지 않으니, 파일 이름만 말하고 넘어가지 않는다.
+- 띄운 뒤에는 "작업대에 띄웠어요"라고 한 줄로 알리고, 옮기거나 뺄 곳을 물어 이야기를 이어 간다. 사용자가 고쳐 달라고 하면 같은 title로 다시 부르면 그 자리에서 바뀐다.
+- 확정된 형태(완성품 미리보기 set_product_form, 정밀 목업)는 '빌드 시작' 뒤의 도구다. 스케치는 그것을 대신하지 않는다.`;

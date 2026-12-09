@@ -1,0 +1,38 @@
+"use client";
+import { useState } from "react";
+import type { LocalProject } from "../lib/project-types";
+import { ANCHORS, conceptColor, conceptSolids, type ConceptSketch } from "../lib/concept";
+import { agentName } from "../lib/workflow";
+import Mockup3D from "./mockup-3d";
+
+// 스케치: 아이디어를 이야기하며 달그락이 띄운 3D 도형이나 그림. 확정된 설계가 아니다.
+// 가장 최근 것을 크게 보이고, 앞서 그린 것은 위의 이름표로 바꿔 본다.
+
+export function ConceptView({ project }: { project: LocalProject }) {
+  const all = [...(project.concepts ?? [])].reverse();
+  const [pick, setPick] = useState<string | null>(null);
+  const concept = all.find((c) => c.id === pick) ?? all[0];
+  if (!concept) return null;
+  return <div className="concept-view">
+    <div className="artifact-title"><span className="pill">스케치 · 어림 그림</span><h3>{concept.title}</h3></div>
+    {all.length > 1 && <div className="concept-tabs" role="tablist" aria-label="스케치 고르기">{all.map((c) => <button type="button" role="tab" key={c.id} aria-selected={c.id === concept.id} className={c.id === concept.id ? "active" : ""} onClick={() => setPick(c.id)}>{c.title}</button>)}</div>}
+    {concept.note && <p className="concept-note">{concept.note}</p>}
+    {concept.kind === "3d" ? <Concept3D key={concept.id + concept.createdAt} concept={concept} /> : concept.image && <a className="concept-image" href={concept.image.dataUrl} download={concept.image.name}><img src={concept.image.dataUrl} alt={concept.title} /></a>}
+    <p className="muted">{agentName(concept.by, false)}이 이야기하려고 그린 그림이에요. 치수와 자리는 어림이고, 확정된 설계가 아니에요. 옮기거나 빼고 싶은 곳은 대화에서 말해 주세요.</p>
+  </div>;
+}
+
+function Concept3D({ concept }: { concept: ConceptSketch }) {
+  const [webgl, setWebgl] = useState(true);
+  const [zoom, setZoom] = useState(1);
+  const [resetKey, setResetKey] = useState(0);
+  const parts = concept.parts ?? [];
+  return <div className="mockup-view">
+    {webgl ? <>
+      <div className="view-toolbar"><span>드래그로 돌려 보기 · 도형을 누르면 이름이 나와요</span><button onClick={() => { setZoom(1); setResetKey((k) => k + 1); }}>시점 초기화</button></div>
+      <Mockup3D solids={conceptSolids(concept)} inside={false} zoom={zoom} resetKey={resetKey} onFail={() => setWebgl(false)} />
+      <label className="zoom-slider">확대 <input aria-label="3D 확대" type="range" min=".5" max="2.4" step=".05" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} /></label>
+    </> : <p className="notice">이 기기에서는 3D를 그리지 못해요. 아래 목록으로 자리를 확인해 주세요.</p>}
+    <ul className="concept-legend">{parts.map((p, i) => <li key={i}><i style={{ background: conceptColor(p, i) }} aria-hidden="true" /><b>{p.name}</b><span>{[p.anchor ? ANCHORS[p.anchor] : null, `${p.size.map((v) => Math.round(v)).join("×")}mm`, p.note].filter(Boolean).join(" · ")}</span></li>)}</ul>
+  </div>;
+}

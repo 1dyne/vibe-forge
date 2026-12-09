@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
+import { parsePdf, type DocFile } from "../attach-rules";
 import { after } from "next/server";
 import { openServerJob, pushJobEvent, type HelperImage, type HelperJob } from "../helper-relay";
 import { getProject, mutateProject } from "../local-project-store";
@@ -117,7 +118,7 @@ export const HISTORY_MAX_CHARS = 4000;
 export function historyOf(project: Pick<LocalProject, "messages"> | null, channel: string, text: string): { messages: Anthropic.MessageParam[]; dropped: number } {
   const said = (project?.messages ?? []).filter((m) => (m.channel ?? "main") === channel);
   // 방금 기록한 내 말(과 끊긴 턴의 답)은 이번 턴의 것이므로 뺀다. 연결 앱의 /api/helper/poll과 같은 규칙.
-  const asked = said.findLastIndex((m) => m.role === "user" && (m.text === text || m.text.startsWith(`${text}\n\n(사진`)));
+  const asked = said.findLastIndex((m) => m.role === "user" && (m.text === text || m.text.startsWith(`${text}\n\n(사진`) || m.text.startsWith(`${text}\n\n(파일`)));
   const past = (asked >= 0 && asked >= said.length - 2 ? said.slice(0, asked) : said).filter((m) => m.text?.trim());
   let start = Math.max(0, past.length - HISTORY_MAX_MESSAGES);
   if (start > 0 && past[start].role === "assistant" && past[start - 1].role !== "assistant") start -= 1;
@@ -131,7 +132,7 @@ export function historyOf(project: Pick<LocalProject, "messages"> | null, channe
  * 사용자의 말과 사진을 모델이 받는 모양으로 바꾼다. 사진은 글 앞에 둔다.
  * 받지 못하는 사진은 말없이 빼지 않는다: dropped로 돌려주고(화면에 알린다), 모델에게도 그 사진은 보지 못했다고 적어 준다.
  */
-export function userContent(text: string, images: HelperImage[]): { content: Anthropic.MessageParam["content"]; dropped: RejectedPhoto[] } {
+export function userContent(text: string, images: HelperImage[], docs: DocFile[] = []): { content: Anthropic.MessageParam["content"]; dropped: RejectedPhoto[] } {
   const pictures: Anthropic.ImageBlockParam[] = [];
   const dropped: RejectedPhoto[] = [];
   for (const image of images) {
@@ -140,7 +141,10 @@ export function userContent(text: string, images: HelperImage[]): { content: Ant
     else dropped.push({ name: image.name || "사진", problem: "format" });
   }
   const said = dropped.length ? `${text}\n\n(달그락 서버 알림: 사용자가 붙인 사진 ${dropped.length}장은 받지 못하는 형식이라 전달되지 않았어요. 본 것처럼 말하지 않아요.)` : text;
-  return { content: pictures.length ? [...pictures, { type: "text", text: said }] : said, dropped };
+  // 붙인 PDF는 문서로 넘긴다(사진처럼 글 앞에 둔다)
+  const papers: Anthropic.DocumentBlockParam[] = [];
+  for (const doc of docs) { const data = parsePdf(doc.dataUrl); if (data) papers.push({ type: "document", title: doc.name.slice(0, 120), source: { type: "base64", media_type: "application/pdf", data } }); }
+  return { content: pictures.length || papers.length ? [...papers, ...pictures, { type: "text", text: said }] : said, dropped };
 }
 
 /** 끝난 턴이 실제로 한 일: 달그락 도구 호출(순서대로)과 웹 검색·링크 읽기 횟수 */
@@ -163,6 +167,8 @@ export const serverTurnDone = (jobId: string) => running.get(jobId) ?? Promise.r
 
 export async function startServerTurn(input: {
   user: PublicUser; vault: Vault; project: LocalProject | null; channel: Room; text: string; images: HelperImage[];
+  /** 붙인 글 파일의 내용(모델에게만 간다. 기록과 지난 대화 맞추기에는 text만 쓴다)과 붙인 PDF. lib/attach-rules.ts */
+  attach?: string; docs?: DocFile[];
   mode: TurnMode; instruction: boolean; analysisFirst?: boolean; dashboardUrl: string;
 }): Promise<{ job: HelperJob } | Denial> {
   const situation: TurnSituation = { projectId: input.project?.id ?? null, projectName: input.project?.name ?? null, channel: input.channel, mode: input.mode, instruction: input.instruction && !!input.project, analysisFirst: !!input.analysisFirst && !!input.project };
@@ -197,7 +203,7 @@ export async function startServerTurn(input: {
     try {
       const project = input.project ? await getProject(input.project.id) : null;
       const ability = { search: chosen.web.maxSearches > 0, fetch: chosen.web.maxFetches > 0 };
-      const said = userContent(input.text, input.images);
+      const said = userContent(`${input.text}${input.attach ?? ""}`, input.images, input.docs ?? []);
       droppedPhotos = said.dropped;
       const history = historyOf(project, input.channel, input.text);
       result = await runToolLoop({

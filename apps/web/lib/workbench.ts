@@ -15,6 +15,7 @@ import { attributionText, referenceMarkdown } from "./reference-build/core";
 import { generatedCredit } from "./shape3d";
 import { uploadsMarkdown } from "./uploads/markdown";
 import { DOC_ITEM_ID, designDocMarkdown, hasDesignData } from "./design-doc";
+import { CONCEPT_ITEM_ID, conceptMarkdown } from "./concept";
 
 export type WorkbenchItem = {
   id: string;
@@ -22,7 +23,7 @@ export type WorkbenchItem = {
   /** 탭에 보일 짧은 이름. 파일명은 내려받을 때 프로젝트를 알아볼 수 있게 길지만,
       화면의 탭 줄에서는 프로젝트 이름이 탭마다 되풀이돼 정작 무슨 파일인지가 잘린다. */
   label: string;
-  kind: "design" | "scope" | "reference" | "uploads" | "mockup" | "finish" | "product" | "assembly" | "housing" | "power" | "tests" | "qa" | "safety" | "contract" | "device" | "plan" | "circuit" | "cad" | "firmware" | "file" | "bom" | "tasks" | "record" | "code";
+  kind: "design" | "concept" | "scope" | "reference" | "uploads" | "mockup" | "finish" | "product" | "assembly" | "housing" | "power" | "tests" | "qa" | "safety" | "contract" | "device" | "plan" | "circuit" | "cad" | "firmware" | "file" | "bom" | "tasks" | "record" | "code";
   mimeType: string;
   content: string;
   /** 내려받을 때 서버가 만들어 내는 파일(출력용 STL). content에는 바뀜을 알아보는 원본만 든다 */
@@ -75,6 +76,7 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
   const gateOpen = fabricationBlockers(project).length === 0;
   // 설계 정리: 저장된 설계가 하나라도 있으면 맨 앞에 놓인다. 대화 옆에서 제자리에서 바뀌는 문서 한 장이다. lib/design-doc.ts
   if (hasDesignData(project)) items.push({ id: DOC_ITEM_ID, filename: `${stem}-설계 정리.md`, kind: "design", mimeType: "text/markdown; charset=utf-8", content: designDocMarkdown(project) });
+  if (project.concepts?.length) items.push({ id: CONCEPT_ITEM_ID, filename: `${stem}-스케치.md`, kind: "concept", mimeType: "text/markdown; charset=utf-8", content: `${conceptMarkdown(project.name, project.concepts)}\n<!-- ${project.concepts.map((c) => `${c.id}@${c.createdAt}`).join(" ")} -->\n` });
   if (project.preciseMockup) items.push({ id: "document:mockup", filename: `${stem}-정밀목업.json`, kind: "mockup", mimeType: "application/json; charset=utf-8", content: JSON.stringify(project.preciseMockup, null, 2) });
   if (project.preciseMockup && opts.files && gateOpen && housingParts(project.preciseMockup).length) {
     const spec = project.preciseMockup;

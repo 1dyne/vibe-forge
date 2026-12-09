@@ -104,7 +104,9 @@ describe("분석 저장 (set_project_scope의 analysis)", () => {
     expect(text(saved)).toContain("사람만 누를 수 있어요");
     const data = saved.structuredContent as any;
     expect(data.buildStart).toMatchObject({ state: "need_person", open: false, startedAt: null });
-    expect(data.next).toContain("'빌드 시작'을 눌러 달라고 안내하세요");
+    expect(data.next).toContain("'빌드 시작'을 누르면 영역별 작업이 열려요");
+    // 빌드 시작 안내는 한 번만: 턴마다 되풀이하면 대화가 끊긴다
+    expect(data.next).toContain("한 번만");
     const p = await s.read(s.id);
     const analysis = p.scope!.analysis!;
     expect(analysis.areas.map((x) => x.area)).toEqual(["ee", "me", "sw", "id"]);
@@ -114,7 +116,7 @@ describe("분석 저장 (set_project_scope의 analysis)", () => {
     // 화면에 남는 대장의 말: 총평과 쉬워지는 길이 먼저, '추정'이라는 말은 없다
     const said = p.messages.at(-1)!;
     expect(said.agent).toBe("chief");
-    expect(said.text).toContain("대장이 본 난이도는 5 중 3이에요");
+    expect(said.text).toContain("난이도 5 중 3");
     // 쉬워지는 길 목록은 대화에 적지 않는다. 화면의 '설계 정리'가 보여 준다(이 말에는 바뀐 구역 칩이 붙는다)
     expect(said.text).not.toContain("이게 채워지면 더 쉬워져요");
     expect(said.text).toContain("'설계 정리'");
