@@ -1,87 +1,124 @@
-/* 조의 한 줄(대화), 설계 정리의 간단히/자세히, 작업대 스케치, 입력창의 파일·명령어. 모양 다듬기는 디자인 쪽에서 이어 가고, 여기서는 읽히고 눌리는 것까지만 잡는다. */
+/* 조의 한 줄(대화), 설계 정리의 간단히/자세히, 작업대 스케치, 입력창의 파일·명령어.
+   색과 모서리는 css/mint.css의 값(--line, --edge, --soft, --wash, --muted, --ink-strong)을 그대로 쓴다. 주황과 점선 테두리는 쓰지 않는다. */
 
 /* 대화 속 조의 한 줄: 사람이 쓴 말이 아닌 기록은 말풍선이 아니라 접힌 한 줄 */
-.jo-row{margin:6px 0 10px;min-width:0}
-.jo-records{border:1px dashed #cfd8d2;border-radius:10px;background:#f6f8f6;font-size:12px;color:#4d5a53}
-.jo-records summary{display:flex;align-items:center;gap:8px;padding:7px 10px;cursor:pointer;list-style:none;min-width:0}
+.jo-row{margin:2px 0 12px;min-width:0}
+.jo-records{border:1px solid transparent;border-radius:12px;font-size:12.5px;color:var(--muted);transition:background .12s,border-color .12s}
+.jo-records summary{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:11px;cursor:pointer;list-style:none;min-width:0;min-height:34px}
 .jo-records summary::-webkit-details-marker{display:none}
-.jo-records summary b{flex:none;font-weight:650;color:#2f3b36}
+.jo-records summary:hover{background:var(--soft)}
+.jo-records summary:focus-visible{outline:2px solid var(--ink-strong);outline-offset:1px}
+.jo-records summary b{flex:none;font-weight:600;color:var(--ink)}
 .jo-records summary span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.jo-records summary time{flex:none;color:#6b7772;font-size:11px}
-.jo-records summary::after{content:"펼치기";flex:none;font-size:11px;color:#327963}
-.jo-records[open] summary::after{content:"접기"}
-.jo-records ul{list-style:none;margin:0;padding:2px 12px 10px;display:grid;gap:10px;border-top:1px dashed #d9e0db}
-.jo-records li{min-width:0;overflow-wrap:anywhere}
-.jo-records li small{display:block;color:#6b7772;margin:8px 0 2px}
-.jo-row .doc-chips{margin-top:6px}
+.jo-records summary time{flex:none;font-size:11.5px;font-variant-numeric:tabular-nums}
+.jo-records summary::after{content:"";flex:none;width:6px;height:6px;margin:0 3px 3px 2px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);transition:transform .15s}
+.jo-records[open]{background:#f7fbfa;border-color:var(--line)}
+.jo-records[open] summary::after{transform:rotate(-135deg);margin-bottom:-3px}
+.jo-records[open] summary:hover{background:transparent}
+.jo-records ul{list-style:none;margin:0 12px;padding:2px 0 12px;display:grid;gap:0;border-top:1px solid var(--line)}
+.jo-records li{min-width:0;overflow-wrap:anywhere;padding:10px 0 0;color:var(--ink);font-size:13px;line-height:1.6}
+.jo-records li+li{margin-top:10px;border-top:1px solid var(--line)}
+.jo-records li small{display:block;margin:0 0 3px;font-size:11.5px;color:var(--muted)}
+.jo-row .doc-chips{margin:6px 0 0 10px;color:var(--muted)}
+.doc-chips button,.dd-links button{border-color:var(--edge);color:var(--ink)}
+.doc-chips button:hover,.dd-links button:hover{background:var(--soft)}
 
 /* 설계 정리: 위에는 확인할 것과 답할 것만 */
-.dd-by{display:flex;align-items:center;gap:8px;font-size:12px;color:#4d5a53;margin-bottom:6px}
+.dd-by{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);margin-bottom:8px}
 .dd-by>span{flex:1;min-width:0}
-.dd-switch{display:inline-flex;align-items:center;gap:7px;cursor:pointer;font-size:12px;color:#2f3b36;flex:none;min-height:30px}
+.dd-switch{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;color:var(--ink);flex:none;min-height:30px;position:relative}
 .dd-switch input{position:absolute;opacity:0;width:1px;height:1px}
-.dd-switch i{width:34px;height:20px;border-radius:999px;background:#b9c3be;position:relative;transition:background .15s;flex:none}
-.dd-switch i::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px #0003;transition:transform .15s}
-.dd-switch input:checked+i{background:#2f8f76}
+.dd-switch i{width:34px;height:20px;border-radius:999px;background:#c3d2cd;position:relative;transition:background .15s;flex:none}
+.dd-switch i::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(24,35,33,.25);transition:transform .15s}
+.dd-switch input:checked+i{background:var(--ink-strong)}
 .dd-switch input:checked+i::after{transform:translateX(14px)}
-.dd-switch input:focus-visible+i{outline:2px solid #1f1f1f;outline-offset:2px}
-.dd-attention{display:grid;gap:10px;margin:10px 0 6px}
-.dd-clear{margin:0;padding:10px 12px;border-radius:10px;background:#f1f5f2;color:#4d5a53;font-size:13px}
-.dd-box{border:1px solid #d9ddd3;border-radius:12px;background:#fff;padding:12px 14px;min-width:0}
-.dd-box>h4{margin:0 0 8px;font-size:13px}
-.dd-review{border-color:#e2a27f;background:#fff8f3}
-.dd-asks{border-color:#9ccbbd;background:#f4faf7}
-.dd-box ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
-.dd-box li{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere;font-size:13px}
-.dd-box li+li{border-top:1px solid #e6e9e4;padding-top:10px}
-.dd-box li p{margin:0;color:#4d5a53}
-.dd-box li>span{color:#4d5a53}
-.dd-changed{margin:0 0 8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:#8a4a22}
-.dd-changed button,.dd-jump,.dd-more{border:1px solid #d9ddd3;background:#fff;border-radius:999px;padding:4px 11px;font-size:12px;color:#33423b;min-height:30px;justify-self:start}
-.dd-more{margin-top:10px}
-.dd-ask-input{display:flex;gap:6px;align-items:flex-end;flex-wrap:wrap}
-.dd-ask-input textarea{flex:1;min-width:160px;border:1px solid #cfd8d2;border-radius:8px;padding:8px 10px;resize:vertical;min-height:36px;background:#fff}
-.dd-ask-actions{display:flex;gap:6px;flex-wrap:wrap}
-.dd-ask-input button,.dd-ask-actions button{font-size:12px;padding:7px 12px}
-.dd-hint{font-size:12px;color:#6b7772}
-.dd-brief{margin:4px 0 8px;font-size:13px;color:#33423b}
-.dd-unknowns{margin-top:10px;font-size:12px;color:#5d6663}
+.dd-switch input:focus-visible+i{outline:2px solid var(--ink-strong);outline-offset:2px}
+.dd-attention{display:grid;gap:10px;margin:12px 0 8px}
+.dd-clear{margin:0;padding:10px 14px;border-radius:12px;background:var(--soft);color:var(--muted);font-size:13px}
+.dd-box{border:1px solid var(--line);border-radius:14px;background:#fff;padding:14px 16px;min-width:0}
+.dd-box>h4{display:flex;align-items:center;gap:7px;margin:0 0 10px;font-size:13.5px;color:var(--ink)}
+.dd-box>h4 em{font-style:normal;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--c-chief,#9dd2c8);color:var(--ink-strong);font-size:11px;font-weight:600;line-height:18px;text-align:center}
+.dd-review{border-color:transparent;background:var(--wash)}
+.dd-asks{background:#fff}
+.dd-box ul{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.dd-box li{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere;font-size:13px;line-height:1.6}
+.dd-box li+li{border-top:1px solid var(--line);padding-top:12px}
+.dd-review li+li{border-top-color:rgba(24,35,33,.08)}
+.dd-box li b{font-weight:600;color:var(--ink)}
+.dd-box li p{margin:0;color:var(--muted)}
+.dd-box li>span{color:var(--muted)}
+.dd-changed{margin:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--muted)}
+.dd-changed+ul{margin-top:12px}
+.dd-changed button,.dd-jump,.dd-more{border:1px solid var(--edge);background:#fff;border-radius:999px;padding:4px 11px;font-size:12px;font-weight:500;color:var(--ink);min-height:30px;justify-self:start;box-shadow:none}
+.dd-review .dd-changed button,.dd-review .dd-jump{border-color:transparent}
+.dd-changed button:hover,.dd-jump:hover,.dd-more:hover{background:var(--soft)}
+.dd-review .dd-changed button:hover,.dd-review .dd-jump:hover{background:#fff;border-color:var(--ink-strong)}
+.dd-more{margin-top:12px}
+.dd-ask-input{display:flex;gap:6px;align-items:flex-end;flex-wrap:wrap;margin-top:4px}
+.dd-ask-input textarea{flex:1;min-width:160px;border:1px solid var(--edge);border-radius:10px;padding:8px 10px;resize:vertical;min-height:38px;background:#fff;font-size:13px}
+.dd-ask-input textarea:focus{outline:0;border-color:#8fc7bc;box-shadow:0 0 0 3px rgba(157,210,200,.35)}
+.dd-ask-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.dd-ask-input button,.dd-ask-actions button{font-size:12.5px;padding:0 14px;min-height:38px;border-radius:10px}
+.dd-ask-input button:not(.primary){border:1px solid var(--edge);background:#fff;color:var(--muted);box-shadow:none}
+.dd-ask-input button:not(.primary):hover:not(:disabled){background:var(--soft);color:var(--ink)}
+.dd-ask-input button.primary:disabled{background:#c3d2cd;border-color:#c3d2cd;color:#fff;opacity:1}
+.dd-hint{font-size:12px;color:var(--muted)}
+.dd-brief{margin:4px 0 8px;font-size:13px;color:var(--ink)}
+.dd-unknowns{margin-top:10px;font-size:12px;color:var(--muted)}
 .dd-unknowns summary{cursor:pointer}
 .dd-unknowns ul{margin:6px 0 0;padding-left:18px;display:grid;gap:3px}
-.dd-foot{margin:14px 0 0;font-size:12px;color:#6b7772}
+.dd-foot{margin:14px 0 0;font-size:12px;color:var(--muted)}
 .design-doc:not(.is-detail) .dd-section{padding:12px 0 10px}
+/* 방금 바뀐 구역 표시도 같은 민트로 */
+.dd-section{border-top-color:var(--line)}
+.dd-new{color:var(--ink-strong);background:rgba(157,210,200,.4);border:0;padding:2px 8px;font-weight:500}
+.dd-section.changed{box-shadow:-3px 0 0 var(--c-chief,#9dd2c8)}
+.dd-facts>div{border-bottom:1px solid var(--line)}
+.dd-facts dt{color:var(--muted)}
 
 /* 작업대의 스케치 */
-.concept-view{display:grid;gap:10px;min-width:0}
+.concept-view{display:grid;gap:12px;min-width:0}
 .concept-tabs{display:flex;flex-wrap:wrap;gap:6px}
-.concept-tabs button{border-radius:999px;padding:4px 11px;font-size:12px;min-height:30px;background:#fff}
-.concept-tabs button.active{background:#1f1f1f;border-color:#1f1f1f;color:#fff}
-.concept-note{margin:0;font-size:13px;color:#33423b;white-space:pre-wrap;overflow-wrap:anywhere}
-.concept-image{justify-self:center;max-width:100%}.concept-image img{display:block;max-width:100%;max-height:70vh;border:1px solid #d9ddd3;border-radius:10px;background:#fff;object-fit:contain}
-.concept-legend{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:#33423b}
-.concept-legend li{display:inline-flex;align-items:center;gap:6px}
-.concept-legend i{width:11px;height:11px;border-radius:3px;border:1px solid #0002;flex:none}
+.concept-tabs button{border:1px solid var(--edge);border-radius:999px;padding:4px 12px;font-size:12.5px;font-weight:500;min-height:30px;background:#fff;color:var(--ink);box-shadow:none}
+.concept-tabs button:hover{background:var(--soft)}
+.concept-tabs button.active{background:var(--ink-strong);border-color:var(--ink-strong);color:#fff}
+.concept-note{margin:0;font-size:13.5px;line-height:1.6;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.concept-image{justify-self:center;max-width:100%}
+.concept-image img{display:block;max-width:100%;max-height:70vh;border:1px solid var(--line);border-radius:14px;background:#fff;object-fit:contain}
+.concept-legend{list-style:none;margin:0;padding:0;display:grid;gap:0;font-size:12.5px;color:var(--muted)}
+.concept-legend li{display:flex;align-items:baseline;gap:8px;padding:7px 0;min-width:0}
+.concept-legend li+li{border-top:1px solid var(--line)}
+.concept-legend i{width:10px;height:10px;border-radius:50%;flex:none;align-self:center}
+.concept-legend b{flex:none;font-weight:600;color:var(--ink)}
+.concept-legend span{min-width:0;overflow-wrap:anywhere}
+.concept-view>.muted{margin:0;font-size:12px;line-height:1.6;color:var(--muted)}
 
 /* 입력창: 붙인 파일, ＋ 메뉴, / 명령어 */
-.file-strip{display:flex;gap:6px;padding:8px 10px 0;flex-wrap:wrap}
-.file-chip{display:inline-flex;align-items:center;gap:6px;max-width:240px;border:1px solid #cfd8d2;border-radius:8px;background:#f6f8f6;padding:4px 4px 4px 9px;font-size:12px}
-.file-chip b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.file-chip button{border:0;background:#1f1f1f;color:#fff;border-radius:50%;width:18px;height:18px;padding:0;font-size:12px;line-height:1;flex:none}
+.file-strip{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}
+.file-chip{display:inline-flex;align-items:center;gap:4px;max-width:240px;border:0;border-radius:8px;background:var(--soft);padding:3px 3px 3px 10px;font-size:12.5px;color:var(--ink)}
+.file-chip b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file-chip button{border:0;background:transparent;color:var(--muted);border-radius:6px;width:22px;height:22px;padding:0;font-size:15px;line-height:1;flex:none;box-shadow:none}
+.file-chip button:hover{background:#fff;color:var(--ink)}
 .helper-composer{position:relative}
+.helper-composer .composer-tools button.attach{border-color:var(--edge);color:var(--muted);box-shadow:none}
+.helper-composer .composer-tools button.attach:hover:not(:disabled),.helper-composer .composer-tools button.attach[aria-expanded=true]{background:var(--soft);color:var(--ink)}
 .attach-wrap{position:relative;display:inline-flex;margin-right:auto}
 .attach-wrap+.composer-hint{margin-left:0}
-.attach-menu,.command-list{position:absolute;bottom:calc(100% + 6px);left:0;z-index:30;display:grid;gap:2px;min-width:250px;max-width:min(340px,86vw);margin:0;padding:6px;list-style:none;border:1px solid #cfd8d2;border-radius:12px;background:#fff;box-shadow:0 8px 24px #223c3026}
-.command-list{left:8px;bottom:calc(100% + 4px);max-height:260px;overflow:auto}
-.attach-menu button,.command-list button{display:grid;gap:1px;width:100%;text-align:left;border:0;background:none;border-radius:8px;padding:7px 9px;box-shadow:none}
-.command-list button{grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:baseline}
-.attach-menu button b,.command-list button b{font-size:13px;font-weight:650;color:#1f1f1f}
-.attach-menu button span,.command-list button span{font-size:11px;color:#5d6663}
-.attach-menu button:hover,.command-list button:hover,.command-list button.is-picked{background:#eef5f1}
+.attach-menu,.command-list{position:absolute;bottom:calc(100% + 8px);left:0;z-index:30;display:grid;gap:2px;min-width:260px;max-width:min(340px,86vw);margin:0;padding:6px;list-style:none;border:1px solid var(--line);border-radius:14px;background:#fff;box-shadow:var(--lift)}
+.command-list{left:8px;bottom:calc(100% + 6px);max-height:264px;overflow:auto}
+.attach-menu button,.command-list button{display:grid;gap:1px;width:100%;text-align:left;border:0;background:none;border-radius:9px;padding:8px 10px;box-shadow:none}
+.command-list button{grid-template-columns:minmax(84px,auto) minmax(0,1fr);gap:12px;align-items:baseline}
+.attach-menu button b,.command-list button b{font-size:13px;font-weight:600;color:var(--ink)}
+.attach-menu button span,.command-list button span{font-size:12px;font-weight:400;color:var(--muted)}
+.attach-menu button:hover,.command-list button:hover{background:var(--soft)}
+.command-list button.is-picked{background:var(--wash)}
 
 /* 묻혀서 안 보이던 것: 프로젝트 삭제·이름 바꾸기 단추. 전에는 마우스를 올려야만 나왔고(터치 화면에서는 끝내 안 나옴) 색도 흐렸다 */
-.folder-heading .folder-rename-button,.folder-heading .folder-delete,.folder-heading:not(:hover):not(:focus-within) .folder-rename-button,.folder-heading:not(:hover):not(:focus-within) .folder-delete{opacity:.8;color:#4b5552}
-.folder-heading .folder-rename-button:hover,.folder-heading .folder-delete:hover,.folder-heading .folder-rename-button:focus-visible,.folder-heading .folder-delete:focus-visible{opacity:1;color:#1f1f1f}
+.folder-heading .folder-rename-button,.folder-heading .folder-delete,.folder-heading:not(:hover):not(:focus-within) .folder-rename-button,.folder-heading:not(:hover):not(:focus-within) .folder-delete{opacity:.75;color:var(--muted)}
+.folder-heading .folder-rename-button:hover,.folder-heading .folder-delete:hover,.folder-heading .folder-rename-button:focus-visible,.folder-heading .folder-delete:focus-visible{opacity:1;color:var(--ink)}
 .folder-heading .folder-delete:hover{color:var(--danger)}
-.active-folder>.folder-heading .folder-rename-button,.active-folder>.folder-heading .folder-delete,.active-folder>.folder-heading:not(:hover):not(:focus-within) .folder-rename-button,.active-folder>.folder-heading:not(:hover):not(:focus-within) .folder-delete{opacity:1;color:#fff}
-.active-folder>.folder-heading .folder-delete:hover{color:#ffd0cc}
-@media(pointer:coarse){.dd-switch,.dd-changed button,.dd-jump,.dd-more,.concept-tabs button{min-height:44px}.attach-menu button,.command-list button{padding:11px 10px}}
+.active-folder>.folder-heading .folder-rename-button,.active-folder>.folder-heading .folder-delete,.active-folder>.folder-heading:not(:hover):not(:focus-within) .folder-rename-button,.active-folder>.folder-heading:not(:hover):not(:focus-within) .folder-delete{opacity:.85;color:#fff}
+.active-folder>.folder-heading .folder-rename-button:hover,.active-folder>.folder-heading .folder-rename-button:focus-visible{opacity:1;color:#fff}
+.active-folder>.folder-heading .folder-delete:hover{opacity:1;color:#ffd0cc}
+@media(pointer:coarse){.dd-switch,.dd-changed button,.dd-jump,.dd-more,.concept-tabs button,.jo-records summary{min-height:44px}.attach-menu button,.command-list button{padding:11px 10px}.file-chip button{width:32px;height:32px}.dd-ask-input button,.dd-ask-actions button{min-height:44px}}
+@media(prefers-reduced-motion:reduce){.jo-records,.jo-records summary::after,.dd-switch i,.dd-switch i::after{transition:none}}
