@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { ANCHORS, ConceptInput, MAX_CONCEPTS, MAX_CONCEPT_IMAGE_CHARS, buildConcept } from "../concept";
+import { ConceptInput, MAX_CONCEPTS, MAX_CONCEPT_IMAGE_CHARS, buildConcept } from "../concept";
+import { placeAsset } from "../assets/catalog";
+import { placeUpload, UPLOAD_PREFIX } from "../assets/upload-asset";
 import { mutateProject } from "../local-project-store";
 import { kit, projectIdSchema, ToolError, type ToolDefinition } from "../tool-kit";
 
@@ -13,21 +15,34 @@ const AGENT = ["chief", "hwlead", "hw", "sw", "me", "id"] as const;
 export const tools: ToolDefinition[] = [
   {
     name: "show_concept", title: "아이디어 스케치 보여 주기 (3D · 그림)",
-    description: `사용자와 아이디어를 이야기하다가 "어떻게 생겼는지", "어디에 다는지", "3D로 보여 줘"처럼 눈으로 보면 빨리 통하는 순간에 부른다. 작업대의 '스케치'가 바로 열려 사용자가 돌려 본다. 설계를 확정하는 것이 아니라 이야기용 그림이라, 아이디어 단계('빌드 시작' 전)에도 쓸 수 있다. 세 가지 가운데 하나만 넣는다. (1) parts: 3D 기본 도형(box·sphere·cylinder·cone)을 mm로 놓는다. size는 [가로 x, 앞뒤 y, 높이 z], position은 바닥 중심 [x, y, z](z가 위, +y가 앞). 몸에 차는 물건은 mannequin(키 mm)을 넣고 position 대신 anchor(부위 이름)로 놓으면 서버가 사람 모형의 그 자리에 붙인다. anchor: ${Object.entries(ANCHORS).map(([k, v]) => `${k}=${v}`).join(", ")}. (2) image: 네가 만든 그림 파일(PNG·JPEG·WEBP)을 dataUrl(data:image/png;base64,…)로. 글자 수 ${MAX_CONCEPT_IMAGE_CHARS.toLocaleString("en-US")}자까지(넘으면 줄여서). (3) svg: <svg>…</svg> 글(도형과 글자만, 스크립트·바깥 주소 없이). 네 쪽에서 그림 파일을 만들기만 하고 이 도구로 올리지 않으면 사용자 화면에는 보이지 않는다. 올리지 않은 그림을 '위 그림을 보세요'라고 말하지 않는다. 치수는 어림이라고 note에 적는다.`,
+    description: `사용자와 아이디어를 이야기하다가 "어떻게 생겼는지", "어디에 다는지", "3D로 보여 줘"처럼 눈으로 보면 빨리 통하는 순간에 부른다. 작업대의 '스케치'가 바로 열려 사용자가 돌려 본다. 설계를 확정하는 것이 아니라 이야기용 그림이라, 아이디어 단계('빌드 시작' 전)에도 쓸 수 있다. 세 가지 가운데 하나만 넣는다. (1) 3D: parts와 assets 가운데 하나나 둘 다. 좌표는 mm이고 [x, y, z] = [왼쪽(+x, 사람이면 그 사람의 왼쪽), 앞(+y), 위(+z)]. parts는 기본 도형(box·sphere·cylinder·cone)이다: size는 [가로 x, 앞뒤 y, 높이 z], position은 바닥 중심, rotation은 도형의 가운데를 축으로 x·y·z 차례로 돌리는 각도(도. 원기둥을 눕히려면 [90, 0, 0]이나 [0, 90, 0]). assets는 기본 제공 에셋을 이름으로 부른다(list_assets로 찾는다): 사람 몸 { asset: "human/female", heightMm: 1620, pose: "arms_down" }, 몸속 구조 { asset: "human/anatomy", layers: ["skin", "skeleton"], opacity: 0.35, highlight: ["first lumbar vertebra"] }, 로봇 부품 { asset: "actuator/servo-sg90", position: [0, 40, 20], rotation: [0, 0, 90] }, 치수를 바꾸는 에셋 { asset: "robot/arm", params: { upperArm: 120 } }. 에셋의 position은 그 에셋의 바닥 가운데가 놓일 자리다. 몸에 붙이는 물건의 자리는 서버가 정해 주지 않는다: get_asset으로 그 몸의 관절 자리와 겉면까지의 거리를 읽고 네가 position을 계산해 parts로 놓는다. 자세를 직접 잡으려면 joints에 뼈 이름과 각도를 넣는다(get_asset의 detail "bones"). (2) image: 네가 만든 그림 파일(PNG·JPEG·WEBP)을 dataUrl(data:image/png;base64,…)로. 글자 수 ${MAX_CONCEPT_IMAGE_CHARS.toLocaleString("en-US")}자까지(넘으면 줄여서). (3) svg: <svg>…</svg> 글(도형과 글자만, 스크립트·바깥 주소 없이). 네 쪽에서 그림 파일을 만들기만 하고 이 도구로 올리지 않으면 사용자 화면에는 보이지 않는다. 올리지 않은 그림을 '위 그림을 보세요'라고 말하지 않는다. 치수는 어림이라고 note에 적는다.`,
     inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "title"], properties: {
       projectId: projectIdSchema,
       by: { type: "string", enum: [...AGENT], description: "보여 주는 달그락. 비우면 대장" },
       title: { type: "string", description: "스케치 이름 (예: 트래커 부착 위치 초안)" },
       note: { type: "string", description: "무엇을 보여 주는지와 어림인 점 한두 문장" },
-      mannequin: { type: "object", additionalProperties: false, properties: { heightMm: { type: "number", description: "사람 모형의 키(mm). 모르면 1700" } }, description: "몸에 차는 물건일 때: 사람 모형을 세운다" },
-      parts: { type: "array", minItems: 1, maxItems: 60, items: { type: "object", additionalProperties: false, required: ["name", "primitive", "size"], properties: {
+      parts: { type: "array", minItems: 1, maxItems: 60, items: { type: "object", additionalProperties: false, required: ["name", "primitive", "size", "position"], properties: {
         name: { type: "string", description: "화면에 보일 이름 (예: 왼 정강이 트래커)" },
         primitive: { type: "string", enum: ["box", "sphere", "cylinder", "cone"] },
         size: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "[가로 x, 앞뒤 y, 높이 z] mm" },
-        position: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "바닥 중심 [x, y, z] mm. anchor를 쓰면 비운다" },
-        anchor: { type: "string", enum: Object.keys(ANCHORS), description: "사람 모형의 부위(mannequin이 있을 때)" },
+        position: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "바닥 중심 [x, y, z] mm" },
+        rotation: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "도형의 가운데를 축으로 x·y·z 차례로 돌리는 각도(도)" },
         color: { type: "string", description: "#RRGGBB. 같은 종류끼리 같은 색으로" },
         note: { type: "string", description: "이 도형이 무엇인지 한 줄" }
+      } } },
+      assets: { type: "array", minItems: 1, maxItems: 12, description: "이름으로 부르는 기본 제공 에셋과, 사람이 올린 외형 파일(upload/<id>). 올린 파일은 파일의 −y쪽을 앞으로 보고 바닥 가운데를 position에 세운다. 방향이 다르면 rotation으로 돌린다. position·rotation·heightMm·opacity·color만 쓴다", items: { type: "object", additionalProperties: false, required: ["asset"], properties: {
+        asset: { type: "string", description: "에셋 이름 (list_assets의 id). 사람이 작업대의 '외형 파일'에 올린 메시를 세우려면 \"upload/<list_shape_uploads의 id>\"" },
+        name: { type: "string", description: "화면에 보일 이름" },
+        position: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "에셋의 바닥 가운데가 놓일 자리 [x, y, z] mm. 비우면 원점" },
+        rotation: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "x·y·z 차례로 돌리는 각도(도). 바닥에 선 채 방향만 돌리려면 [0, 0, 각도]" },
+        heightMm: { type: "number", description: "사람 몸·몸속 구조: 세울 키. 올린 외형 파일: 높이를 이 값으로 맞춰 그린다(파일은 그대로)" },
+        pose: { type: "string", description: "사람 몸: 자세 이름 (a_pose, arms_down, sitting, walking)" },
+        joints: { type: "object", additionalProperties: { type: "array", items: { type: "number" } }, description: "사람 몸: 뼈 이름 → [x, y, z] 각도(도)로 자세를 직접 잡는다" },
+        layers: { type: "array", items: { type: "string" }, description: "몸속 구조: 보일 층 (skin, skeleton, muscles, organs, vessels, nervous)" },
+        highlight: { type: "array", items: { type: "string" }, description: "몸속 구조: 눈에 띄게 칠할 부품의 영어 이름(get_asset의 find로 찾은 이름 그대로). 나머지는 흐려진다" },
+        opacity: { type: "number", description: "0.05~1. 속이 비쳐 보이게 할 때" },
+        params: { type: "object", additionalProperties: { type: "number" }, description: "치수를 바꾸는 에셋의 값 (get_asset으로 확인)" },
+        color: { type: "string", description: "#RRGGBB" }
       } } },
       image: { type: "object", additionalProperties: false, required: ["dataUrl"], properties: { name: { type: "string" }, dataUrl: { type: "string", description: "data:image/png;base64,… (PNG·JPEG·WEBP·GIF)" } } },
       svg: { type: "string", description: "<svg …>…</svg>" }
@@ -38,12 +53,12 @@ export const tools: ToolDefinition[] = [
       const { projectId, by, ...rest } = parsed.data;
       const body = ConceptInput.safeParse(rest);
       if (!body.success) throw new ToolError(`스케치를 받지 못했어요:\n${body.error.issues.slice(0, 6).map((i) => `- ${i.path.join(".") || "(입력)"}: ${i.message}`).join("\n")}\n그림이 너무 크면 긴 변을 1,000px 안쪽의 JPEG로 줄여 다시 보내 주세요.`);
-      await kit.ownedProject(projectId, context);
-      const built = buildConcept(body.data, by, randomUUID(), new Date().toISOString());
+      const project = await kit.ownedProject(projectId, context);
+      const built = buildConcept(body.data, by, randomUUID(), new Date().toISOString(), (use) => use.asset.startsWith(UPLOAD_PREFIX) ? placeUpload(project.uploads ?? [], use) : placeAsset(use));
       if (!built.concept) throw new ToolError(`스케치를 받지 못했어요:\n${built.errors.map((e) => `- ${e}`).join("\n")}`);
       const concept = built.concept;
       const updated = await mutateProject(projectId, (p) => { p.concepts = [...(p.concepts ?? []).filter((c) => c.title !== concept.title), concept].slice(-MAX_CONCEPTS); });
-      return kit.stored(updated, context, `스케치 '${concept.title}'를 작업대에 띄웠어요(${concept.kind === "3d" ? `3D 도형 ${concept.parts?.length ?? 0}개${concept.mannequinMm ? " · 사람 모형" : ""}` : "그림 한 장"}). 사용자 화면의 작업대 '스케치'가 바로 열려요. 대화에서는 "작업대에 3D로 띄웠어요. 돌려 보세요"처럼 한 줄로 알리고, 그림의 내용을 표로 다시 적지 마세요. 확정된 설계가 아니라 어림 그림이라는 것도 한 줄로 말해요.`);
+      return kit.stored(updated, context, `스케치 '${concept.title}'를 작업대에 띄웠어요(${concept.kind === "3d" ? `3D 도형 ${concept.parts?.length ?? 0}개${concept.assets?.length ? ` · 에셋 ${concept.assets.map((a) => a.name).join(", ")}` : ""}` : "그림 한 장"}). 사용자 화면의 작업대 '스케치'가 바로 열려요. 대화에서는 "작업대에 3D로 띄웠어요. 돌려 보세요"처럼 한 줄로 알리고, 그림의 내용을 표로 다시 적지 마세요. 확정된 설계가 아니라 어림 그림이라는 것도 한 줄로 말해요.`);
     }
   },
   {
@@ -75,7 +90,7 @@ export const GUIDE_SECTION = `## 대장은 이야기하고, 조가 받아 적는
 
 ## 눈으로 보여 주기 (show_concept)
 - 모양·배치·착용 위치처럼 말보다 그림이 빠른 이야기는 show_concept로 작업대에 바로 띄운다. 아이디어 단계에서도 된다('빌드 시작'을 기다리지 않는다).
-- 몸에 차는 것은 mannequin과 anchor로, 책상 위 물건은 기본 도형 몇 개로 충분하다. 정밀할 필요 없다. 치수는 어림이라고 note에 적는다.
+- 책상 위 물건은 기본 도형 몇 개로 충분하다. 몸에 차는 것, 사람이 쓰는 것, 로봇은 기본 제공 에셋을 불러 함께 놓는다(아래 '기본 제공 에셋'). 치수가 어림이면 note에 그렇게 적는다.
 - 직접 그림 파일(PNG 등)이나 SVG를 만들 수 있으면 그것을 image·svg로 올려도 된다. 올리지 않은 그림은 사용자에게 보이지 않으니, 파일 이름만 말하고 넘어가지 않는다.
 - 띄운 뒤에는 "작업대에 띄웠어요"라고 한 줄로 알리고, 옮기거나 뺄 곳을 물어 이야기를 이어 간다. 사용자가 고쳐 달라고 하면 같은 title로 다시 부르면 그 자리에서 바뀐다.
 - 확정된 형태(완성품 미리보기 set_product_form, 정밀 목업)는 '빌드 시작' 뒤의 도구다. 스케치는 그것을 대신하지 않는다.`;

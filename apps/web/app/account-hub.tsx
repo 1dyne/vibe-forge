@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import AiPathPanel from "./ai-path-panel";
+import { missingProviderNote, PROVIDER_LABEL, providersIn, type ListedModel } from "../lib/ai-providers";
 import type { LocalProject, MakerProfile } from "../lib/project-types";
 import { CHECKLIST, extraQuestionsFor, type ExtraAnswers } from "../lib/checklist";
 import { CODING_EXPERIENCE, DEV_INSTALL_OPTIONS, DEV_TOOL_GROUPS, DEV_TOOL_OPTIONS, DEV_TOOLS_MAX, devToolsOf, emptyDevProfile, projectInstructions, withDevTools } from "../lib/dev-handoff";
@@ -39,7 +40,7 @@ function Copy({ value, label = "복사" }: { value: string; label?: string }) {
 }
 
 function AiTab({ project }: { project: LocalProject | null }) {
-  const [helper, setHelper] = useState<{ online: boolean; model: string | null; account: string | null } | null>(null);
+  const [helper, setHelper] = useState<{ online: boolean; model: string | null; account: string | null; models?: ListedModel[] } | null>(null);
   const [connectorUrl, setConnectorUrl] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -50,20 +51,23 @@ function AiTab({ project }: { project: LocalProject | null }) {
     return () => { alive = false; clearInterval(timer); };
   }, []);
   const command = HELPER_COMMAND;
+  const have = helper?.online ? providersIn(helper.models ?? [], helper.model) : [];
+  const oneOnly = helper ? missingProviderNote(helper.online, helper.models ?? [], helper.model) : null;
   return <>
     <AiPathPanel />
-    <h3 className="connect-subtitle">이 화면에서 바로 대화하기 · 내 ChatGPT 요금제</h3>
-    <p className={`helper-state ${helper?.online ? "on" : ""}`}>{helper == null ? "확인하는 중…" : helper.online ? `달그락 연결 앱이 켜져 있어요${helper.account ? ` · ${helper.account}` : ""}${helper.model ? ` · ${helper.model}` : ""}` : "달그락 연결 앱이 꺼져 있어요"}</p>
-    <p>내 컴퓨터에서 연결 앱을 켜 두면 여기서(휴대폰에서도) 대화해요. 사용량은 내 ChatGPT 요금제에서 나가요.</p>
+    <h3 className="connect-subtitle">내 AI로 쓰기 ① 연결 앱 · 이 화면에서 바로 대화해요</h3>
+    <p className={`helper-state ${helper?.online ? "on" : ""}`}>{helper == null ? "확인하는 중…" : helper.online ? `달그락 연결 앱이 켜져 있어요${helper.account ? ` · ${helper.account}` : ""}${have.length ? ` · 쓸 수 있는 AI: ${have.map((p) => PROVIDER_LABEL[p]).join(", ")}` : ""}` : "달그락 연결 앱이 꺼져 있어요"}</p>
+    <p>내 컴퓨터에서 연결 앱을 켜 두면 여기서(휴대폰에서도) 대화해요. 연결 앱은 그 컴퓨터에 로그인돼 있는 내 AI를 써요: <b>Claude 구독</b>(Claude Code)과 <b>ChatGPT 요금제</b>. 둘 다 로그인돼 있으면 입력창의 모델 목록에서 골라 써요. 사용량은 고른 쪽의 내 요금제에서 나가고, 달그락 잔액은 줄지 않아요.</p>
+    {oneOnly && <p className="helper-note">{oneOnly}</p>}
     <ol className="connect-steps">
       <li><strong>Node.js 설치 (처음 한 번)</strong><p>nodejs.org에서 LTS 버전을 받아 설치해요.</p></li>
-      <li><strong>터미널에서 연결 앱 켜기</strong><p>맥은 “터미널”, 윈도우는 “PowerShell”에 아래를 붙여넣고, 열리는 브라우저에서 로그인해요.</p><div className="copy-row"><code>{command}</code><Copy value={command} /></div></li>
+      <li><strong>터미널에서 연결 앱 켜기</strong><p>맥은 “터미널”, 윈도우는 “명령 프롬프트”(PowerShell이 아니에요)에 아래를 붙여넣고 Enter를 눌러요. 처음이면 열리는 브라우저에서 로그인해요.</p><div className="copy-row"><code>{command}</code><Copy value={command} /></div></li>
       <li><strong>창을 켜 둔 채 대화하기</strong><p>창을 닫으면 대화가 멈추고, 다시 켜면 이어져요.</p></li>
     </ol>
     <p className="muted"><a href={HELPER_REPO_URL} target="_blank" rel="noreferrer noopener">연결 앱이 무엇을 어디로 보내는지 보기 (공개 코드)</a></p>
 
-    <details className="hub-more"><summary>다른 AI 앱에서 대화하고 싶어요 (Claude 등, 커넥터)</summary>
-      <p>그 앱의 설정 → 커넥터 → 커스텀 커넥터 추가에 아래 주소를 넣어요.</p>
+    <details className="hub-more"><summary>내 AI로 쓰기 ② 커넥터 · Claude·ChatGPT 앱에서 대화하고 결과만 여기서 봐요</summary>
+      <p>연결 앱을 켜지 않아도 돼요. 대화는 그 AI 앱에서 하고, 저장된 설계는 이 화면에 그대로 나타나요. 그 앱의 설정 → 커넥터 → 커스텀 커넥터 추가에 아래 주소를 넣어요.</p>
       {connectorUrl ? <div className="copy-row"><code>{connectorUrl}</code><Copy value={connectorUrl} /></div> : <p className="muted">커넥터 주소를 불러오지 못했어요.</p>}
       {project ? <>
         <p className="muted">그 앱의 프로젝트 지침에 붙여넣으면 대화가 <b>「{project.name}」에만</b> 쌓여요.</p>

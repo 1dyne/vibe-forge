@@ -11,6 +11,7 @@ import { FORMAT_LABEL, FORMAT_SUPPORT, REFUSED_FORMATS, needsScale, sizeText, ty
 import Upload3D, { type OverlayBox, type Section } from "./upload-3d";
 import { Shape3dMaker } from "./shape3d-maker";
 import { UploadScale } from "./upload-scale";
+import { CONVERT_NOTE } from "../lib/uploads/convert-note";
 
 // 외형 파일 올리기: 사람이 STL·3MF·STEP을 올리고, 서버가 잰 치수·검사 결과를 보고, 3D로 돌려 보고,
 // 안 부품과 겹쳐 보고, 하우징 부위의 제작 파일로 잇는다. 올리는 것은 사람만 한다(AI는 요약만 읽는다).
@@ -52,7 +53,7 @@ export function UploadsView({ project, onProject, connectorOnly = false }: { pro
     <Shape3dMaker project={project} onProject={onProject} />
     <form className="uploads-add" onSubmit={(e) => e.preventDefault()}>
       {shapeFiles.length > 0 && <label>원작의 어느 파일인가요<select value={origin} onChange={(e) => setOrigin(e.target.value)}><option value="">원작 파일이 아니에요 (직접 만든 것)</option>{shapeFiles.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>}
-      <label className="uploads-pick">파일 고르기 (STL · 3MF · STEP)<input ref={input} type="file" accept=".stl,.3mf,.step,.stp" multiple disabled={!!busy || !onProject} onChange={(e) => upload(e.target.files)} /></label>
+      <label className="uploads-pick">파일 고르기 (STL · 3MF · STEP · GLB · OBJ)<input ref={input} type="file" accept=".stl,.3mf,.step,.stp,.glb,.obj" multiple disabled={!!busy || !onProject} onChange={(e) => upload(e.target.files)} /></label>
       {busy && <p className="muted" role="status">{busy}…</p>}
       {error && <p className="notice" role="alert">{error}</p>}
       <details><summary>올릴 수 있는 형식</summary><ul>{FORMAT_SUPPORT.map((f) => <li key={f.format}><b>{f.label}</b> {f.does}</li>)}<li>{REFUSED_FORMATS}</li></ul></details>
@@ -87,6 +88,7 @@ function UploadCard({ project, upload: u, busy, onPatch, onProject, onDelete, ta
       {m.volumeMm3 == null && <p className="muted">닫힌 면이 아니면 부피를 믿을 수 없어서 적지 않았어요.</p>}
     </> : <p className="notice">{u.note ?? "이 파일은 치수를 재지 못했어요."}</p>}
     {u.origin && <p className="muted">그림 '{u.origin.image}'에서 {u.origin.tool}로 만든 외형이에요 ({u.origin.license}). 출처와 확인하지 못한 라이선스는 작업대의 '원작과 출처'에 있어요.</p>}
+    {u.convertedFrom && <p className="muted">{CONVERT_NOTE[u.convertedFrom]}</p>}
     <UploadScale upload={u} busy={busy} onPatch={onPatch} />
     <div className={`upload-fit ${fit.verdict}`}><b>안에 들어가나요</b><p>{fit.message}</p><p className="muted">{fit.basis}</p></div>
     <InsideGuide project={project} upload={u} busy={busy} onPatch={onPatch} />

@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { LocalProject } from "../lib/project-types";
-import { ANCHORS, conceptColor, conceptSolids, type ConceptSketch } from "../lib/concept";
+import { ANCHORS, BODY_MODEL, conceptColor, conceptSolids, mannequinSolids, type ConceptSketch } from "../lib/concept";
 import { agentName } from "../lib/workflow";
 import Mockup3D from "./mockup-3d";
 
@@ -17,12 +17,12 @@ export function ConceptView({ project }: { project: LocalProject }) {
     <div className="artifact-title"><span className="pill">스케치 · 어림 그림</span><h3>{concept.title}</h3></div>
     {all.length > 1 && <div className="concept-tabs" role="tablist" aria-label="스케치 고르기">{all.map((c) => <button type="button" role="tab" key={c.id} aria-selected={c.id === concept.id} className={c.id === concept.id ? "active" : ""} onClick={() => setPick(c.id)}>{c.title}</button>)}</div>}
     {concept.note && <p className="concept-note">{concept.note}</p>}
-    {concept.kind === "3d" ? <Concept3D key={concept.id + concept.createdAt} concept={concept} /> : concept.image && <a className="concept-image" href={concept.image.dataUrl} download={concept.image.name}><img src={concept.image.dataUrl} alt={concept.title} /></a>}
+    {concept.kind === "3d" ? <Concept3D key={concept.id + concept.createdAt} concept={concept} projectId={project.id} /> : concept.image && <a className="concept-image" href={concept.image.dataUrl} download={concept.image.name}><img src={concept.image.dataUrl} alt={concept.title} /></a>}
     <p className="muted">{agentName(concept.by, false)}이 이야기하려고 그린 그림이에요. 치수와 자리는 어림이고, 확정된 설계가 아니에요. 옮기거나 빼고 싶은 곳은 대화에서 말해 주세요.</p>
   </div>;
 }
 
-function Concept3D({ concept }: { concept: ConceptSketch }) {
+function Concept3D({ concept, projectId }: { concept: ConceptSketch; projectId: string }) {
   const [webgl, setWebgl] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [resetKey, setResetKey] = useState(0);
@@ -30,9 +30,9 @@ function Concept3D({ concept }: { concept: ConceptSketch }) {
   return <div className="mockup-view">
     {webgl ? <>
       <div className="view-toolbar"><span>드래그로 돌려 보기 · 도형을 누르면 이름이 나와요</span><button onClick={() => { setZoom(1); setResetKey((k) => k + 1); }}>시점 초기화</button></div>
-      <Mockup3D solids={conceptSolids(concept)} inside={false} zoom={zoom} resetKey={resetKey} onFail={() => setWebgl(false)} />
+      <Mockup3D solids={conceptSolids(concept)} models={(concept.assets ?? []).filter((a) => a.model).map((a) => ({ urls: a.model!.urls, label: a.name, position: a.position, rotation: a.rotation, unitMm: a.model!.unitMm, sizeMm: a.sizeMm, opacity: a.model!.opacity, keepColors: a.model!.keepColors, color: a.model!.color, pose: a.model!.pose, highlight: a.model!.highlight }))} meshes={(concept.assets ?? []).filter((a) => a.upload).map((a) => ({ url: `/api/projects/${projectId}/uploads/${a.upload!.id}?preview=1`, label: a.name, position: a.position, rotation: a.rotation, origin: a.upload!.origin, scale: a.upload!.scale, sizeMm: a.sizeMm, opacity: a.upload!.opacity, color: a.upload!.color }))} body={concept.mannequinMm ? { url: BODY_MODEL.url, modelHeightM: BODY_MODEL.heightM, heightMm: concept.mannequinMm, fallback: mannequinSolids(concept.mannequinMm) } : undefined} inside={false} zoom={zoom} resetKey={resetKey} onFail={() => setWebgl(false)} />
       <label className="zoom-slider">확대 <input aria-label="3D 확대" type="range" min=".5" max="2.4" step=".05" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} /></label>
     </> : <p className="notice">이 기기에서는 3D를 그리지 못해요. 아래 목록으로 자리를 확인해 주세요.</p>}
-    <ul className="concept-legend">{parts.map((p, i) => <li key={i}><i style={{ background: conceptColor(p, i) }} aria-hidden="true" /><b>{p.name}</b><span>{[p.anchor ? ANCHORS[p.anchor] : null, `${p.size.map((v) => Math.round(v)).join("×")}mm`, p.note].filter(Boolean).join(" · ")}</span></li>)}</ul>
+    <ul className="concept-legend">{(concept.assets ?? []).map((a, i) => <li key={`a${i}`}><i style={{ background: a.upload?.color ?? a.model?.color ?? "#D9DEDB" }} aria-hidden="true" /><b>{a.name}</b><span>{[a.upload ? "올린 외형 파일" : "기본 제공 에셋", `${a.sizeMm.join("×")}mm`].join(" · ")}</span></li>)}{parts.map((p, i) => <li key={i}><i style={{ background: conceptColor(p, i) }} aria-hidden="true" /><b>{p.name}</b><span>{[p.anchor ? ANCHORS[p.anchor] : null, `${p.size.map((v) => Math.round(v)).join("×")}mm`, p.note].filter(Boolean).join(" · ")}</span></li>)}</ul>
   </div>;
 }

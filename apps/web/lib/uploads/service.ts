@@ -7,9 +7,10 @@ import { uploadDownloadUrl } from "./link";
 import { printerFacts } from "../checkers/print";
 import type { LocalProject, ProductForm } from "../project-types";
 import { analyzeUpload, cleanName, formatOf, meshToBinaryStl, UPLOAD_LIMITS } from "./analyze";
+import { convertFormatOf, convertToStl, type ConvertFrom } from "./convert";
 import { getUpload, newKey, putUpload, removeUpload } from "./store";
 import { analyzeHollow, hollowGuide } from "./hollow";
-import { FORMAT_LABEL, hollowedBytes, hollowedIds, hollowedView, mm, needsScale, SCALE_RANGE, sizeText, UploadError, type ShapeUpload, type ShapeUploadView } from "./types";
+import { FORMAT_LABEL, hollowedBytes, hollowedIds, hollowedView, mm, needsScale, REFUSED_FORMATS, SCALE_RANGE, sizeText, UploadError, type ShapeUpload, type ShapeUploadView } from "./types";
 import type { GeneratedOrigin } from "../shape3d";
 
 // 외형 파일 올리기·지우기·부위 연결. 라우트(사람)와 도구(AI)가 같은 함수를 쓴다.
@@ -32,9 +33,16 @@ function processOf(project: LocalProject) {
 
 /** 사람이 올린 파일을 검사하고 저장한다. 소유자 검사는 부르는 쪽(라우트)이 먼저 한다 */
 export async function addUpload(project: LocalProject, rawName: string, bytes: Uint8Array, opts: { originFileId?: string; origin?: GeneratedOrigin } = {}): Promise<{ project: LocalProject; upload: ShapeUpload }> {
-  const name = cleanName(rawName);
-  if (!name || !formatOf(name)) throw new UploadError("STL, 3MF, STEP(.step·.stp) 파일만 올릴 수 있어요. 다른 형식은 CAD나 슬라이서에서 STL로 내보내 올려 주세요.", 415);
+  let name = cleanName(rawName);
+  // GLB·OBJ는 삼각형만 꺼내 STL로 바꿔 저장한다(lib/uploads/convert.ts). 그 뒤는 STL과 같은 길이다
+  let convertedFrom: ConvertFrom | undefined;
   if (bytes.length > UPLOAD_LIMITS.fileBytes()) throw new UploadError(`파일 하나는 ${Math.floor(UPLOAD_LIMITS.fileBytes() / 1_000_000)}MB까지 올릴 수 있어요. 슬라이서나 CAD에서 삼각형 수를 줄여(단순화) 다시 올려 주세요.`, 413);
+  if (name && convertFormatOf(name)) {
+    const made = convertToStl(name, bytes, UPLOAD_LIMITS.triangles());
+    name = made.name; bytes = made.bytes; convertedFrom = made.from;
+    if (bytes.length > UPLOAD_LIMITS.fileBytes()) throw new UploadError(`STL로 바꾸니 ${Math.ceil(bytes.length / 1_000_000)}MB라서 한도(${Math.floor(UPLOAD_LIMITS.fileBytes() / 1_000_000)}MB)를 넘어요. 삼각형을 ${Math.floor((UPLOAD_LIMITS.fileBytes() - 84) / 50 / 10000)}만 개 아래로 줄여(단순화) 다시 올려 주세요.`, 413);
+  }
+  if (!name || !formatOf(name)) throw new UploadError(`STL, 3MF, STEP(.step·.stp), GLB, OBJ 파일만 올릴 수 있어요. ${REFUSED_FORMATS}`, 415);
   const have = project.uploads ?? [];
   if (have.length >= UPLOAD_LIMITS.perProject()) throw new UploadError(`외형 파일은 프로젝트마다 ${UPLOAD_LIMITS.perProject()}개까지 올릴 수 있어요. 안 쓰는 파일을 지운 뒤 다시 올려 주세요.`, 409);
   if (have.reduce((s, u) => s + u.bytes + hollowedBytes(u.hollowed), 0) + bytes.length > UPLOAD_LIMITS.projectBytes()) throw new UploadError(`이 프로젝트에 올린 파일의 합계가 ${Math.floor(UPLOAD_LIMITS.projectBytes() / 1_000_000)}MB를 넘어요. 안 쓰는 파일을 지운 뒤 다시 올려 주세요.`, 413);
@@ -46,7 +54,8 @@ export async function addUpload(project: LocalProject, rawName: string, bytes: U
     measure: analysis.measure, findings: analysis.findings, skipped: analysis.skipped, ...(analysis.note ? { note: analysis.note } : {}),
     ...(analysis.mesh && analysis.measure ? { hollow: analyzeHollow(analysis.mesh, analysis.measure.volumeMm3 != null) } : {}),
     ...(opts.originFileId ? { originFileId: opts.originFileId } : {}),
-    ...(opts.origin ? { origin: opts.origin } : {})
+    ...(opts.origin ? { origin: opts.origin } : {}),
+    ...(convertedFrom ? { convertedFrom } : {})
   };
   await putUpload({ projectId: project.id, ownerId: project.ownerId ?? null, id: upload.id, key: upload.key, bytes });
   try {
@@ -55,7 +64,7 @@ export async function addUpload(project: LocalProject, rawName: string, bytes: U
       const m = upload.measure;
       // 그림에서 만든 외형은 실제 치수가 없다. 크기를 정하기 전의 숫자를 기록에 치수처럼 적지 않는다
       if (upload.origin) { p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: upload.uploadedAt, text: `그림 '${upload.origin.image}'에서 ${upload.origin.tool}로 만든 외형이 올라왔어요: ${upload.name}. 실제 치수가 없는 파일이라, 작업대의 '외형 파일'에서 가장 긴 변을 몇 mm로 할지 정해야 해요.` }); return; }
-      p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: upload.uploadedAt, text: `외형 파일을 올렸어요: ${upload.name} (${FORMAT_LABEL[upload.format]})${m ? ` · ${sizeText(m.sizeMm)} · ${m.watertight ? "닫힌 면" : "닫히지 않은 면이 있어요"}` : " · 치수는 확인하지 못했어요"}` });
+      p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: upload.uploadedAt, text: `외형 파일을 올렸어요: ${upload.name} (${FORMAT_LABEL[upload.format]}${upload.convertedFrom ? `, ${upload.convertedFrom.toUpperCase()}에서 바꿈` : ""})${m ? ` · ${sizeText(m.sizeMm)} · ${m.watertight ? "닫힌 면" : "닫히지 않은 면이 있어요"}` : " · 치수는 확인하지 못했어요"}` });
     });
     return { project: updated, upload };
   } catch (error) {

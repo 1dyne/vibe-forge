@@ -178,6 +178,8 @@ export type ShapeUpload = {
   originFileId?: string;
   /** 그림에서 만든 외형이면 무엇으로 만들었는지 (lib/shape3d.ts). 사람이 직접 올린 파일에는 없다 */
   origin?: import("../shape3d").GeneratedOrigin;
+  /** GLB·OBJ로 올린 것을 서버가 STL로 바꿔 저장했으면 원래 형식 (lib/uploads/convert.ts). 색·재질·뼈대는 빠졌다 */
+  convertedFrom?: "glb" | "obj";
   /** 크기를 맞춘 기록. 가장 긴 변을 몇 mm로 맞췄는지와 몇 배 했는지 (service.ts의 rescaleUpload) */
   scale?: { longestMm: number; factor: number; fromSizeMm: [number, number, number]; at: string };
 };
@@ -202,9 +204,11 @@ export const FORMAT_LABEL: Record<UploadFormat, string> = { stl: "STL", "3mf": "
 export const FORMAT_SUPPORT = [
   { format: "stl", label: "STL (이진·글)", does: "치수·부피·닫힌 면 검사와 3D 미리보기까지 해요." },
   { format: "3mf", label: "3MF", does: "안의 삼각형을 읽어 STL과 같은 검사와 미리보기를 해요. 색·재질·슬라이서 설정은 읽지 않아요. 모델이 여러 파일로 나뉜 3MF는 읽지 못해요." },
-  { format: "step", label: "STEP (.step, .stp)", does: "보관과 내려받기만 해요. STEP은 곡면을 식으로 적은 파일이라 삼각형으로 바꾸는 CAD 엔진이 있어야 치수와 닫힌 면을 잴 수 있는데, 달그락 서버에는 그 엔진이 없어요. 검사와 미리보기가 필요하면 CAD나 슬라이서에서 STL로 내보내 함께 올려 주세요." }
+  { format: "step", label: "STEP (.step, .stp)", does: "보관과 내려받기만 해요. STEP은 곡면을 식으로 적은 파일이라 삼각형으로 바꾸는 CAD 엔진이 있어야 치수와 닫힌 면을 잴 수 있는데, 달그락 서버에는 그 엔진이 없어요. 검사와 미리보기가 필요하면 CAD나 슬라이서에서 STL로 내보내 함께 올려 주세요." },
+  { format: "glb", label: "GLB", does: "삼각형만 꺼내 STL로 바꿔 저장하고, STL과 같은 검사와 미리보기를 해요. 색·재질·뼈대는 빠져요. 1을 1m로 읽어요. 압축(Draco·meshopt)된 GLB와 데이터를 따로 둔 .gltf는 읽지 못해요." },
+  { format: "obj", label: "OBJ", does: "면만 꺼내 STL로 바꿔 저장해요. OBJ에는 단위와 위쪽 방향이 없어서 숫자를 mm로, y를 위로 읽어요. 올린 뒤 '돌리기'와 '크기 맞추기'로 고칠 수 있어요." }
 ] as const;
-export const REFUSED_FORMATS = "OBJ·AMF·F3D·SLDPRT·blend 같은 다른 형식은 받지 않아요. 달그락이 읽고 검사하는 방법을 갖추지 못했어요. CAD나 슬라이서에서 STL로 내보내 올려 주세요.";
+export const REFUSED_FORMATS = "FBX·AMF·F3D·SLDPRT·blend 같은 다른 형식은 받지 않아요. 달그락이 읽고 검사하는 방법을 갖추지 못했어요. STL이나 GLB로 내보내 올려 주세요.";
 
 export class UploadError extends Error {
   constructor(message: string, public status = 400) { super(message); }

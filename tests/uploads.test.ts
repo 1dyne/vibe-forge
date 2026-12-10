@@ -112,10 +112,10 @@ describe("형식 읽기와 메시 검사", () => {
     expect(step.skipped).toEqual(expect.arrayContaining(["치수", "닫힌 면"]));
     expect(analyzeUpload("part.STP", stepFile()).format).toBe("step");
     expect(() => analyzeUpload("part.step", new TextEncoder().encode("not a step file"))).toThrow("ISO-10303-21");
-    expect(() => analyzeUpload("model.obj", new TextEncoder().encode("v 0 0 0"))).toThrow("STL, 3MF, STEP");
-    expect(FORMAT_SUPPORT.map((f) => f.format)).toEqual(["stl", "3mf", "step"]);
+    expect(() => analyzeUpload("model.fbx", new TextEncoder().encode("v 0 0 0"))).toThrow("STL, 3MF, STEP");
+    expect(FORMAT_SUPPORT.map((f) => f.format)).toEqual(["stl", "3mf", "step", "glb", "obj"]);
     expect(FORMAT_SUPPORT.find((f) => f.format === "step")!.does).toContain("보관과 내려받기만");
-    expect(REFUSED_FORMATS).toContain("OBJ");
+    expect(REFUSED_FORMATS).toContain("FBX");
   });
 
   it("들어가는지는 바깥 상자 기준이라고 정직하게 말한다", () => {
@@ -203,7 +203,7 @@ describe("올리기 길: 저장·소유자 검사·상한·삭제", () => {
 
   it("형식·크기·개수·합계 상한과 같은 파일 다시 올리기를 막는다", async () => {
     const s = await session("상한");
-    expect((await s.upload("model.obj", new TextEncoder().encode("v 0 0 0"))).status).toBe(415);
+    expect((await s.upload("model.fbx", new TextEncoder().encode("v 0 0 0"))).status).toBe(415);
     expect((await s.upload("noext", binaryBox(10, 10, 10))).status).toBe(415);
     const broken = await s.upload("broken.stl", binaryBox(10, 10, 10).subarray(0, 200));
     expect(broken.status).toBe(400);
@@ -274,5 +274,81 @@ describe("올리기 길: 저장·소유자 검사·상한·삭제", () => {
     expect((project.structuredContent as J).referenceBuild ?? null).toBeNull();
     expect((await s.list()).body.uploads).toEqual([]);
     expect(workbenchItems(p).some((i) => i.id === "document:uploads" || i.id === "document:reference")).toBe(false);
+  });
+});
+
+// GLB·OBJ로 올린 외형, 올린 메시를 스케치에 세우기
+/** 상자 하나가 든 GLB. 크기는 미터 [x 가로, y 높이, z 앞뒤], 발바닥이 y=0. 노드에 자리 옮김과 크기 배율을 둘 수 있다 */
+function glbBox(w: number, h: number, d: number, node: J = {}): Uint8Array {
+  const p = [[-w / 2, 0, -d / 2], [w / 2, 0, -d / 2], [w / 2, h, -d / 2], [-w / 2, h, -d / 2], [-w / 2, 0, d / 2], [w / 2, 0, d / 2], [w / 2, h, d / 2], [-w / 2, h, d / 2]];
+  const idx = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5];
+  const bin = new Uint8Array(8 * 12 + 36 * 2); const view = new DataView(bin.buffer);
+  p.flat().forEach((v, i) => view.setFloat32(i * 4, v, true)); idx.forEach((v, i) => view.setUint16(96 + i * 2, v, true));
+  const json = { asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, ...node }], meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 8, type: "VEC3" }, { bufferView: 1, componentType: 5123, count: 36, type: "SCALAR" }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 96 }, { buffer: 0, byteOffset: 96, byteLength: 72 }], buffers: [{ byteLength: 168 }] };
+  let text = JSON.stringify(json); while (text.length % 4) text += " ";
+  const head = new TextEncoder().encode(text);
+  const out = new Uint8Array(12 + 8 + head.length + 8 + bin.length); const o = new DataView(out.buffer);
+  o.setUint32(0, 0x46546c67, true); o.setUint32(4, 2, true); o.setUint32(8, out.length, true);
+  o.setUint32(12, head.length, true); o.setUint32(16, 0x4e4f534a, true); out.set(head, 20);
+  o.setUint32(20 + head.length, bin.length, true); o.setUint32(24 + head.length, 0x004e4942, true); out.set(bin, 28 + head.length);
+  return out;
+}
+const objBox = (w: number, h: number, d: number) => new TextEncoder().encode([
+  ...[[0, 0, 0], [w, 0, 0], [w, h, 0], [0, h, 0], [0, 0, d], [w, 0, d], [w, h, d], [0, h, d]].map((v) => `v ${v.join(" ")}`),
+  "f 1 4 3 2", "f 5 6 7 8", "f 1 2 6 5", "f 4 8 7 3", "f 1 5 8 4", "f 2/1/1 3/2/1 7/3/1 6/4/1"].join("\n"));
+
+describe("GLB·OBJ로 올린 외형과, 올린 메시를 스케치에 세우기", () => {
+  it("GLB는 미터를 mm로, y(위)를 z(위)로 옮겨 닫힌 STL로 저장한다. 노드의 자리 옮김과 배율도 따른다", async () => {
+    const s = await session("글브");
+    const up = await s.upload("dummy.glb", glbBox(0.4, 1.7, 0.2, { translation: [0, 0.1, 0], scale: [1, 1, 1] }));
+    expect(up.status, JSON.stringify(up.body).slice(0, 300)).toBe(200);
+    const u = (await s.read()).uploads![0];
+    expect(u).toMatchObject({ name: "dummy.stl", format: "stl", convertedFrom: "glb" });
+    expect(u.measure!.sizeMm.map(Math.round)).toEqual([400, 200, 1700]);
+    expect(Math.round(u.measure!.bboxMin[2])).toBe(100);
+    expect(u.measure).toMatchObject({ triangles: 12, watertight: true });
+    expect(u.measure!.volumeMm3).toBeCloseTo(400 * 200 * 1700, -3); // 면의 방향이 뒤집히지 않았다
+    expect((await s.get(u.id, "?preview=1")).status).toBe(200);
+  });
+  it("OBJ는 여러 각형을 삼각형으로 가르고 y를 위로 읽는다. 깨진 파일과 받지 않는 형식은 이유를 말한다", async () => {
+    const s = await session("오비제이");
+    const up = await s.upload("case.obj", objBox(30, 50, 20));
+    expect(up.status, JSON.stringify(up.body).slice(0, 300)).toBe(200);
+    const u = (await s.read()).uploads![0];
+    expect(u).toMatchObject({ name: "case.stl", convertedFrom: "obj" });
+    expect(u.measure!.sizeMm.map(Math.round)).toEqual([30, 20, 50]);
+    expect(u.measure).toMatchObject({ triangles: 12, watertight: true });
+    const broken = await s.upload("bad.glb", new TextEncoder().encode("this is not a glb file at all"));
+    expect(broken.status).toBe(400); expect(broken.body.error).toContain("GLB");
+    expect((await s.upload("empty.obj", new TextEncoder().encode("v 0 0 0\nv 1 0 0\n"))).body.error).toContain("면");
+    const fbx = await s.upload("man.fbx", new Uint8Array(40));
+    expect(fbx.status).toBe(415); expect(fbx.body.error).toContain("GLB");
+    expect((await s.read()).uploads).toHaveLength(1);
+  });
+  it("올린 메시를 show_concept의 assets에 upload/<id>로 세운다. 바닥 가운데가 자리에 오고, heightMm로 높이를 맞춘다", async () => {
+    const s = await session("세우기");
+    await s.upload("dummy.glb", glbBox(0.4, 1.7, 0.2));
+    const u = (await s.read()).uploads![0];
+    const shown = await s.call("show_concept", { projectId: s.projectId, title: "내 더미", assets: [{ asset: `upload/${u.id}`, position: [0, 0, 0], rotation: [0, 0, 180], heightMm: 1600, opacity: 0.6 }], parts: [{ name: "등 센서", primitive: "box", size: [40, 15, 40], position: [0, -110, 1100] }] });
+    expect(shown.isError, JSON.stringify(shown).slice(0, 400)).toBeFalsy();
+    const placed = (await s.read()).concepts![0].assets![0];
+    expect(placed).toMatchObject({ asset: `upload/${u.id}`, name: "dummy", rotation: [0, 0, 180] });
+    expect(placed.upload!.scale).toBeCloseTo(1600 / 1700, 4);
+    expect(placed.upload!.origin.map(Math.round)).toEqual([0, 0, 0]);
+    expect(placed.sizeMm[2]).toBe(1600);
+    expect(JSON.stringify(placed)).not.toContain(u.key); // 내용을 푸는 열쇠는 스케치에 들어가지 않는다
+    // 이름으로도 부른다. 없는 파일, STEP, 쓸 수 없는 값은 이유와 함께 거절한다
+    expect((await s.call("show_concept", { projectId: s.projectId, title: "이름으로", assets: [{ asset: "upload/dummy.stl" }] })).isError).toBeFalsy();
+    const none = await s.call("show_concept", { projectId: s.projectId, title: "없음", assets: [{ asset: "upload/00000000-nope" }] });
+    expect(none.isError).toBe(true); expect(JSON.stringify(none)).toContain("list_shape_uploads");
+    expect((await s.call("show_concept", { projectId: s.projectId, title: "자세", assets: [{ asset: `upload/${u.id}`, pose: "sitting" }] })).isError).toBe(true);
+    await s.upload("part.step", stepFile());
+    const step = (await s.read()).uploads!.find((x) => x.format === "step")!;
+    expect((await s.call("show_concept", { projectId: s.projectId, title: "스텝", assets: [{ asset: `upload/${step.id}` }] })).isError).toBe(true);
+    // 다른 사람의 프로젝트에 올린 파일은 부를 수 없다
+    const other = await session("남");
+    expect((await other.call("show_concept", { projectId: other.projectId, title: "남의 것", assets: [{ asset: `upload/${u.id}` }] })).isError).toBe(true);
   });
 });

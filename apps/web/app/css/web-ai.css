@@ -42,3 +42,12 @@ button.credit-line:hover{text-decoration:underline}
 .ai-usage-when{color:#6f7d75;min-width:104px}
 .ai-usage-top{display:inline-flex;gap:5px;align-items:baseline;margin-left:auto}
 @media (max-width:480px){.ai-usage-legend{grid-template-columns:1fr}.ai-usage-legend small{min-width:0}.ai-usage-top{margin-left:0;flex-basis:100%}}
+.ai-path-now{display:grid;gap:4px}
+.ai-path-now small{font-size:12px;line-height:1.5;color:#3f6f62}
+.ai-path-rule{margin:0 0 12px;padding-left:20px;font-size:13px;line-height:1.6;color:#3d4a44}
+.ai-path-ask{font-size:13px;font-weight:700;margin:0 0 6px}
+.ai-path-ask small{font-weight:400;color:#6f7d75}
+.helper-note{font-size:12.5px;line-height:1.5;padding:8px 12px;border-radius:10px;background:#fff6e6;color:#6b4e12}
+.helper-providers{font-size:12px;color:#6f7d75;margin:4px 2px 0}
+.helper-providers summary{cursor:pointer}
+.helper-providers p{margin:4px 0 0;line-height:1.5}
