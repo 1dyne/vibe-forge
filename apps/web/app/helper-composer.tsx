@@ -331,7 +331,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
         <span className="attach-wrap">
           <button type="button" className="attach" aria-label="파일·링크·명령어 더하기" aria-expanded={menu} title="파일·사진·링크·명령어" disabled={busy} onClick={() => setMenu((open) => !open)}>＋</button>
           {menu && <span className="attach-menu" role="menu" onMouseLeave={() => setMenu(false)}>
-            <button type="button" role="menuitem" onClick={() => { setMenu(false); picker.current?.click(); }}><b>파일·사진 추가</b><span>사진, 글·코드·표, PDF, 외형 파일(STL·3MF·STEP)</span></button>
+            <button type="button" role="menuitem" onClick={() => { setMenu(false); picker.current?.click(); }}><b>파일·사진 추가</b><span>사진, 글·코드·표, PDF, 외형 파일(STL·3MF·STEP·GLB·OBJ)</span></button>
             <button type="button" role="menuitem" onClick={() => runCommand({ name: "링크", hint: "", fill: "이 링크를 참고해 주세요: " })}><b>링크 가져오기</b><span>GitHub 저장소·이슈, 참고할 제품이나 글</span></button>
             <button type="button" role="menuitem" onClick={() => { setMenu(false); setText("/"); box.current?.focus(); }}><b>명령어</b><span>입력창에 / 를 쳐도 돼요</span></button>
           </span>}

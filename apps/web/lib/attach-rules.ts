@@ -17,7 +17,7 @@ export const MAX_DOCS = 2;
 export const MAX_DOC_CHARS = 4_200_000;
 
 const TEXT_EXT = new Set(["txt", "md", "markdown", "csv", "tsv", "json", "jsonl", "yaml", "yml", "xml", "html", "htm", "css", "js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "ino", "c", "cc", "cpp", "h", "hpp", "rs", "go", "java", "kt", "swift", "sh", "bat", "ps1", "ini", "toml", "cfg", "conf", "env", "log", "svg", "scad", "gcode", "kicad_sch", "kicad_pcb", "net", "tex", "sql", "ipynb", "lua", "rb", "php"]);
-const SHAPE_EXT = new Set(["stl", "3mf", "step", "stp"]);
+const SHAPE_EXT = new Set(["stl", "3mf", "step", "stp", "glb", "obj"]);
 export type FileKind = "image" | "text" | "pdf" | "shape" | "other";
 
 const ext = (name: string) => (name.toLowerCase().match(/\.([a-z0-9_]+)$/)?.[1] ?? "");

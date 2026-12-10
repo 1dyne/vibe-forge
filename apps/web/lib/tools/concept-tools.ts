@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { ConceptInput, MAX_CONCEPTS, MAX_CONCEPT_IMAGE_CHARS, buildConcept } from "../concept";
 import { placeAsset } from "../assets/catalog";
+import { placeUpload, UPLOAD_PREFIX } from "../assets/upload-asset";
 import { mutateProject } from "../local-project-store";
 import { kit, projectIdSchema, ToolError, type ToolDefinition } from "../tool-kit";
 
@@ -29,12 +30,12 @@ export const tools: ToolDefinition[] = [
         color: { type: "string", description: "#RRGGBB. 같은 종류끼리 같은 색으로" },
         note: { type: "string", description: "이 도형이 무엇인지 한 줄" }
       } } },
-      assets: { type: "array", minItems: 1, maxItems: 12, description: "이름으로 부르는 기본 제공 에셋", items: { type: "object", additionalProperties: false, required: ["asset"], properties: {
-        asset: { type: "string", description: "에셋 이름 (list_assets의 id)" },
+      assets: { type: "array", minItems: 1, maxItems: 12, description: "이름으로 부르는 기본 제공 에셋과, 사람이 올린 외형 파일(upload/<id>). 올린 파일은 파일의 −y쪽을 앞으로 보고 바닥 가운데를 position에 세운다. 방향이 다르면 rotation으로 돌린다. position·rotation·heightMm·opacity·color만 쓴다", items: { type: "object", additionalProperties: false, required: ["asset"], properties: {
+        asset: { type: "string", description: "에셋 이름 (list_assets의 id). 사람이 작업대의 '외형 파일'에 올린 메시를 세우려면 \"upload/<list_shape_uploads의 id>\"" },
         name: { type: "string", description: "화면에 보일 이름" },
         position: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "에셋의 바닥 가운데가 놓일 자리 [x, y, z] mm. 비우면 원점" },
         rotation: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "x·y·z 차례로 돌리는 각도(도). 바닥에 선 채 방향만 돌리려면 [0, 0, 각도]" },
-        heightMm: { type: "number", description: "사람 몸·몸속 구조: 세울 키" },
+        heightMm: { type: "number", description: "사람 몸·몸속 구조: 세울 키. 올린 외형 파일: 높이를 이 값으로 맞춰 그린다(파일은 그대로)" },
         pose: { type: "string", description: "사람 몸: 자세 이름 (a_pose, arms_down, sitting, walking)" },
         joints: { type: "object", additionalProperties: { type: "array", items: { type: "number" } }, description: "사람 몸: 뼈 이름 → [x, y, z] 각도(도)로 자세를 직접 잡는다" },
         layers: { type: "array", items: { type: "string" }, description: "몸속 구조: 보일 층 (skin, skeleton, muscles, organs, vessels, nervous)" },
@@ -52,8 +53,8 @@ export const tools: ToolDefinition[] = [
       const { projectId, by, ...rest } = parsed.data;
       const body = ConceptInput.safeParse(rest);
       if (!body.success) throw new ToolError(`스케치를 받지 못했어요:\n${body.error.issues.slice(0, 6).map((i) => `- ${i.path.join(".") || "(입력)"}: ${i.message}`).join("\n")}\n그림이 너무 크면 긴 변을 1,000px 안쪽의 JPEG로 줄여 다시 보내 주세요.`);
-      await kit.ownedProject(projectId, context);
-      const built = buildConcept(body.data, by, randomUUID(), new Date().toISOString(), placeAsset);
+      const project = await kit.ownedProject(projectId, context);
+      const built = buildConcept(body.data, by, randomUUID(), new Date().toISOString(), (use) => use.asset.startsWith(UPLOAD_PREFIX) ? placeUpload(project.uploads ?? [], use) : placeAsset(use));
       if (!built.concept) throw new ToolError(`스케치를 받지 못했어요:\n${built.errors.map((e) => `- ${e}`).join("\n")}`);
       const concept = built.concept;
       const updated = await mutateProject(projectId, (p) => { p.concepts = [...(p.concepts ?? []).filter((c) => c.title !== concept.title), concept].slice(-MAX_CONCEPTS); });

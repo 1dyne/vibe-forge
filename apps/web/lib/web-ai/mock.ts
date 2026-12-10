@@ -38,10 +38,12 @@ export function mockModelFor(situation: TurnSituation, text = ""): WebAiModel {
       { text: "[연습 모드] 조수가 돌아왔어요. 연습용 항목 2건을 '첫 대화'의 '사전 조사'에 넣었어요.\n\n실제로 찾아본 내용이 아니에요. 실제 서비스에서는 자료에서 확인한 사실과 출처가 들어가요." }
     ], "mock");
   }
-  // 말에 "스케치"나 "3D"가 있으면: 작업대에 연습용 3D 스케치를 띄운다(아이디어 단계에서도 된다). "해부"·"로봇"·"앉"이 함께 있으면 그 에셋을 쓴다
+  // 말에 "스케치"나 "3D"가 있으면: 작업대에 연습용 3D 스케치를 띄운다(아이디어 단계에서도 된다). "해부"·"로봇"·"앉"·"올린"이 함께 있으면 그 에셋을 쓴다
   if (id && !situation.instruction && !situation.analysisFirst && /스케치|3D|3d/.test(text)) {
     const scene = /해부/.test(text)
       ? { title: "연습용 몸속 구조 스케치", note: "[연습 모드] 피부를 비치게 하고 뼈대에서 허리뼈를 칠했어요.", assets: [{ asset: "human/anatomy", layers: ["skin", "skeleton"], opacity: 0.3, highlight: ["first lumbar vertebra", "second lumbar vertebra", "third lumbar vertebra"] }] }
+      : /올린/.test(text)
+      ? { title: "연습용 올린 메시 스케치", note: "[연습 모드] 작업대의 '외형 파일'에 올린 dummy 파일을 세웠어요.", assets: [{ asset: "upload/dummy.stl", position: [0, 0, 0], heightMm: 1650 }, { asset: "human/male", pose: "arms_down", position: [800, 0, 0] }], parts: [{ name: "허리 센서", primitive: "box", size: [60, 20, 40], position: [0, -130, 1000], color: "#C2553D" }] }
       : /근육/.test(text)
       ? { title: "연습용 근육 스케치", note: "[연습 모드] 근육과 장기 층이에요.", assets: [{ asset: "human/anatomy", layers: ["muscles", "skeleton"], position: [-400, 0, 0] }, { asset: "human/anatomy", layers: ["organs", "skeleton", "vessels", "nervous"], position: [400, 0, 0] }] }
       : /로봇/.test(text)

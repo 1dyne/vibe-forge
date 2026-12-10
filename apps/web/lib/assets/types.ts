@@ -18,6 +18,8 @@ export type PlacedAsset = {
   rotation: Vec3;
   sizeMm: Vec3;
   solids?: AssetSolid[];
+  /** 사람이 올린 외형 파일(작업대의 '외형 파일')을 세운 것. origin은 파일 좌표에서 바닥 가운데가 되는 점, scale은 그릴 때 곱하는 배율. 파일의 −y를 앞으로 본다 */
+  upload?: { id: string; origin: Vec3; scale: number; opacity: number; color: string };
   model?: {
     urls: string[];
     /** 모델 좌표 1이 몇 mm로 그려지는가(키를 맞춘 뒤) */

@@ -22,7 +22,9 @@ export type MockSolid = {
 export type MockBody = { url: string; modelHeightM: number; heightMm: number; fallback: MockSolid[] };
 /** 불러와 놓는 3D 모델(기본 제공 에셋). 좌표는 달그락 mm([왼쪽, 앞, 위]), 각도는 도 */
 export type MockModel = { urls: string[]; label: string; position: [number, number, number]; rotation: [number, number, number]; unitMm: number; sizeMm: [number, number, number]; opacity: number; keepColors: boolean; color?: string; pose?: Record<string, [number, number, number]>; highlight?: string[] };
-export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body, models }: { solids: MockSolid[]; inside: boolean; zoom: number; resetKey: number; onFail: () => void; body?: MockBody; models?: MockModel[] }) {
+/** 사람이 올린 외형 파일(미리보기용 이진 STL, 파일 좌표 mm·z 위). origin(파일 좌표)을 바닥 가운데로, 파일의 −y를 앞으로 보고 position에 세운다 */
+export type MockMesh = { url: string; label: string; position: [number, number, number]; rotation: [number, number, number]; origin: [number, number, number]; scale: number; sizeMm: [number, number, number]; opacity: number; color: string };
+export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body, models, meshes }: { solids: MockSolid[]; inside: boolean; zoom: number; resetKey: number; onFail: () => void; body?: MockBody; models?: MockModel[]; meshes?: MockMesh[] }) {
   const mount = useRef<HTMLDivElement>(null);
   const api = useRef<{ setInside: (v: boolean) => void; setZoom: (z: number) => void; reset: () => void } | null>(null);
   const insideRef = useRef(inside); insideRef.current = inside;
@@ -76,7 +78,7 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
         const [sx, sy, sz] = s.size; const [bx, by, bz] = s.base;
         box3.expandByPoint(toV(bx - sx / 2, by - sy / 2, bz)); box3.expandByPoint(toV(bx + sx / 2, by + sy / 2, bz + sz));
       }
-      for (const m of models ?? []) {
+      for (const m of [...(models ?? []), ...(meshes ?? [])]) {
         const [px, py, pz] = m.position; const [w, d, h] = m.sizeMm; const r = Math.max(w, d) / 2;
         box3.expandByPoint(toV(px - r, py - r, pz)); box3.expandByPoint(toV(px + r, py + r, pz + h));
       }
@@ -197,6 +199,40 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
         if (disposed) return;
       }
 
+      for (const m of meshes ?? []) {
+        const group = new three.Group();
+        group.position.copy(toV(...m.position)); group.quaternion.copy(toQ(m.rotation));
+        scene.add(group);
+        const see = m.opacity < 1;
+        const mat = new three.MeshStandardMaterial({ color: m.color, roughness: 0.85, side: three.DoubleSide, transparent: see, opacity: m.opacity, depthWrite: !see });
+        disposables.push(mat);
+        try {
+          const res = await fetch(m.url);
+          if (!res.ok) throw new Error("preview");
+          const buf = await res.arrayBuffer();
+          if (disposed) return;
+          const view = new DataView(buf); const count = buf.byteLength >= 84 ? view.getUint32(80, true) : 0;
+          if (!count || 84 + count * 50 > buf.byteLength) throw new Error("mesh");
+          const pos = new Float32Array(count * 9);
+          for (let t = 0; t < count; t++) for (let k = 0; k < 3; k++) {
+            const o = 84 + t * 50 + 12 + k * 12, i = t * 9 + k * 3;
+            // 파일 (x, y, z) → 장면 (x, z, −y): 거울로 뒤집지 않는 돌림
+            pos[i] = (view.getFloat32(o, true) - m.origin[0]) * m.scale; pos[i + 1] = (view.getFloat32(o + 8, true) - m.origin[2]) * m.scale; pos[i + 2] = -(view.getFloat32(o + 4, true) - m.origin[1]) * m.scale;
+          }
+          const geo = new three.BufferGeometry(); geo.setAttribute("position", new three.BufferAttribute(pos, 3)); geo.computeVertexNormals();
+          disposables.push(geo);
+          const mesh = new three.Mesh(geo, mat); mesh.castShadow = !see; mesh.receiveShadow = true; mesh.userData.label = m.label;
+          group.add(mesh); pickables.push(mesh);
+        } catch {
+          if (disposed) return;
+          // 파일을 지웠거나 받지 못했다: 크기만큼의 흐린 상자로 자리를 남긴다
+          const geo = new three.BoxGeometry(m.sizeMm[0], m.sizeMm[2], m.sizeMm[1]); disposables.push(geo);
+          mat.transparent = true; mat.opacity = 0.25; mat.depthWrite = false;
+          const mesh = new three.Mesh(geo, mat); mesh.position.set(0, m.sizeMm[2] / 2, 0); mesh.userData.label = `${m.label} (파일을 불러오지 못했어요)`;
+          group.add(mesh); pickables.push(mesh);
+        }
+      }
+
       const applyInside = (v: boolean) => {
         for (const m of shellMats) { m.opacity = v ? 0.16 : 1; m.depthWrite = !v; m.needsUpdate = true; }
         for (const m of edgeMats) m.opacity = v ? 0.3 : 0.55;
@@ -253,7 +289,7 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
     return () => { disposed = true; cleanup(); };
     // 도형이 바뀌면 장면을 새로 짓는다
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [JSON.stringify(solids), body?.url, body?.heightMm, JSON.stringify(models ?? [])]);
+  }, [JSON.stringify(solids), body?.url, body?.heightMm, JSON.stringify(models ?? []), JSON.stringify(meshes ?? [])]);
 
   useEffect(() => { api.current?.setInside(inside); }, [inside]);
   useEffect(() => { api.current?.setZoom(zoom); }, [zoom]);
