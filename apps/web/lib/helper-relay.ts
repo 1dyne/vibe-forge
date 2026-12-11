@@ -140,6 +140,24 @@ export function noteLooseCreated(userId: string, projectId: string): void {
   const job = looseJob(userId); if (!job) return;
   looseMade.set(job, (looseMade.get(job) ?? new Set()).add(projectId));
 }
+/**
+ * 프로젝트 없이 시작한 대화가 이 턴에 만든 프로젝트(여럿이면 마지막 것). 그 턴의 답을 이 프로젝트의 대화에 남기는 데 쓴다.
+ * 예전에는 답을 남길 곳(job.projectId)이 없다고 보고 버려서, 화면이 새 프로젝트로 넘어가는 순간 방금 본 답이 사라졌다.
+ */
+export function looseCreatedIn(job: HelperJob): string | null {
+  if (job.projectId !== null) return null;
+  const made = [...(looseMade.get(job) ?? [])];
+  return made.length ? made[made.length - 1] : null;
+}
+/**
+ * 턴의 답을 프로젝트 대화에 남긴다. 이 턴이 방금 만든 프로젝트라면 create_project가 넣어 둔 한 줄 요약(plan.reply)이
+ * 마지막 말로 있으니, 그 자리를 실제 답으로 바꾼다(요약과 답이 연달아 두 번 보이지 않게).
+ */
+export function putTurnAnswer<M extends { role: string; text: string }>(messages: M[], answer: M, justCreated: boolean): void {
+  const last = messages[messages.length - 1];
+  if (justCreated && messages.length === 2 && last?.role === "assistant") { messages[messages.length - 1] = answer; return; }
+  messages.push(answer);
+}
 /** 프로젝트 없는 대화 중에 이 프로젝트에 쓰면 안 되는가 */
 export function looseWriteBlocked(userId: string, projectId: string): boolean {
   const job = looseJob(userId);

@@ -119,3 +119,24 @@ describe("내가 할 일과 파일 묶음", () => {
     expect(groups.map((g) => [g.group, g.items.map((i) => i.kind)])).toEqual([["mine", ["bom", "tasks"]], ["design", ["circuit", "scope"]], ["made", ["file"]], ["log", ["record"]]]);
   });
 });
+
+describe("프로젝트 없이 시작한 대화의 답", () => {
+  it("그 턴이 만든 프로젝트에 답이 남는다(요약 한 줄 자리를 실제 답으로 바꾼다)", async () => {
+    const { looseCreatedIn, noteLooseCreated, putTurnAnswer } = await import("../apps/web/lib/helper-relay");
+    resetHelperRelay();
+    const job = openServerJob({ userId: "u9", projectId: null, channel: "main", text: "키링을 만들고 싶어요" });
+    expect(looseCreatedIn(job)).toBeNull();
+    noteLooseCreated("u9", "new-project");
+    expect(looseCreatedIn(job)).toBe("new-project");
+    const made = [{ role: "user", text: "키링을 만들고 싶어요" }, { role: "assistant", text: "먼저 여쭤봤어요." }];
+    putTurnAnswer(made, { role: "assistant", text: "1) 화면은 무엇으로 할까요? 2) 밖에서는 어떻게 연결하나요?" }, true);
+    expect(made.map((m) => m.text)).toEqual(["키링을 만들고 싶어요", "1) 화면은 무엇으로 할까요? 2) 밖에서는 어떻게 연결하나요?"]);
+    // 이미 있던 프로젝트의 대화에는 그냥 덧붙인다
+    const old = [{ role: "user", text: "가" }, { role: "assistant", text: "나" }];
+    putTurnAnswer(old, { role: "assistant", text: "다" }, false);
+    expect(old).toHaveLength(3);
+    // 프로젝트가 있는 턴은 해당 없음
+    expect(looseCreatedIn(openServerJob({ userId: "u9", projectId: "p", channel: "main", text: "x" }))).toBeNull();
+    resetHelperRelay();
+  });
+});
