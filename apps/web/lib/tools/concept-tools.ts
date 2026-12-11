@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isWearable } from "../scope";
 import { z } from "zod";
 import { ConceptInput, MAX_CONCEPTS, MAX_CONCEPT_IMAGE_CHARS, buildConcept } from "../concept";
 import { placeAsset } from "../assets/catalog";
@@ -58,7 +59,9 @@ export const tools: ToolDefinition[] = [
       if (!built.concept) throw new ToolError(`스케치를 받지 못했어요:\n${built.errors.map((e) => `- ${e}`).join("\n")}`);
       const concept = built.concept;
       const updated = await mutateProject(projectId, (p) => { p.concepts = [...(p.concepts ?? []).filter((c) => c.title !== concept.title), concept].slice(-MAX_CONCEPTS); });
-      return kit.stored(updated, context, `스케치 '${concept.title}'를 작업대에 띄웠어요(${concept.kind === "3d" ? `3D 도형 ${concept.parts?.length ?? 0}개${concept.assets?.length ? ` · 에셋 ${concept.assets.map((a) => a.name).join(", ")}` : ""}` : "그림 한 장"}). 사용자 화면의 작업대 '스케치'가 바로 열려요. 대화에서는 "작업대에 3D로 띄웠어요. 돌려 보세요"처럼 한 줄로 알리고, 그림의 내용을 표로 다시 적지 마세요. 확정된 설계가 아니라 어림 그림이라는 것도 한 줄로 말해요.`);
+      // 몸에 차는 물건인데 어느 스케치에도 사람 몸이 없으면 알려 준다(붙이는 자리를 보여 줄 때 필요하다)
+      const noBody = isWearable(updated) && !(updated.concepts ?? []).some((c) => c.assets?.some((x) => x.asset.startsWith("human/")));
+      return kit.stored(updated, context, `스케치 '${concept.title}'를 작업대에 띄웠어요(${concept.kind === "3d" ? `3D 도형 ${concept.parts?.length ?? 0}개${concept.assets?.length ? ` · 에셋 ${concept.assets.map((a) => a.name).join(", ")}` : ""}` : "그림 한 장"}). 사용자 화면의 작업대 '스케치'가 바로 열려요. 대화에서는 "작업대에 3D로 띄웠어요. 돌려 보세요"처럼 한 줄로 알리고, 그림의 내용을 표로 다시 적지 마세요. 확정된 설계가 아니라 어림 그림이라는 것도 한 줄로 말해요.${noBody ? " 이 프로젝트는 몸에 차는 물건인데 아직 사람 몸(더미)을 세운 스케치가 없어요. 몸의 어디에 차는지 보여 줄 때는 assets에 human/male이나 human/female을 넣어 주세요(올릴 필요 없는 기본 제공 에셋이에요)." : ""}`);
     }
   },
   {

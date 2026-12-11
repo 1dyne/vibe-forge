@@ -35,3 +35,8 @@ export type PlacedAsset = {
     layers?: string[];
   };
 };
+
+/** "더미"라는 말의 뜻. 지침·도구 설명·도구 결과가 같은 문장을 쓴다 */
+export const DUMMY_NOTE = "사용자가 '더미'·'마네킹'·'사람 모형'이라고 하면 기본으로 주는 사람 몸 에셋(human/male, human/female)을 뜻한다. 올릴 필요가 없는 것이라 '외형 파일'에서 찾지 않고, '더미가 없다'거나 '올려 달라'고 말하지 않는다. list_assets와 get_asset으로 읽어 show_concept의 assets에 세운다. 사용자가 자기 파일을 직접 올렸다고 말한 경우에만 list_shape_uploads를 본다.";
+/** 외형 파일이 비었을 때 도구 결과에 붙이는 말 */
+export const DUMMY_HINT = "사람 몸 더미는 올리는 파일이 아니라 기본 제공 에셋이에요(human/male, human/female). 사용자가 더미를 찾으면 여기서 찾지 말고 list_assets → get_asset → show_concept의 assets로 바로 세워 주세요.";

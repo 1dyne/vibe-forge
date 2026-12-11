@@ -45,7 +45,9 @@ const defaults = (spec?: ParamSpec) => Object.fromEntries(Object.entries(spec ??
 export const findAsset = (id: string) => listAssets().find((a) => a.id === id) ?? null;
 export function searchAssets(query?: string, category?: string): AssetInfo[] {
   const q = (query ?? "").trim().toLowerCase();
-  return listAssets().filter((a) => (!category || a.category === category) && (!q || `${a.id} ${a.name} ${a.summary}`.toLowerCase().includes(q)));
+  // 사람들이 사람 몸 에셋을 부르는 다른 이름들
+  const body = /더미|마네킹|인체|사람\s*모형|몸\s*모형|dummy|mannequin|body/.test(q);
+  return listAssets().filter((a) => (!category || a.category === category) && (!q || `${a.id} ${a.name} ${a.summary}`.toLowerCase().includes(q) || body && a.id.startsWith("human/")));
 }
 
 export type AssetUse = { asset: string; name?: string; position?: Vec3; rotation?: Vec3; heightMm?: number; layers?: string[]; opacity?: number; pose?: string; joints?: Record<string, Vec3>; highlight?: string[]; params?: Record<string, number>; color?: string };
