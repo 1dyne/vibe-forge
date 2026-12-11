@@ -109,7 +109,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         if (!started.already) {
           const analysis = p.scope!.analysis!;
           p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: now, text: "아이디어 정리를 확인했어요. 빌드를 시작할게요." });
-          announce(`빌드를 시작해요.\n\n분석의 항목 ${started.cards}개를 영역별 방에 작업 카드로 나눠 넣었어요.\n${analysis.areas.filter((a) => a.items.length).map((a) => `- ${AREAS[a.area].short} ${AREAS[a.area].label} ${a.percent}%: ${a.items.map((i) => i.name).join(", ")}`).join("\n")}\n\n이제 대화창에서 "이어서 진행해 주세요"라고 말하면 체크리스트와 형태부터 차례로 잡아 드려요.`);
+          announce(`빌드를 시작해요.\n\n분석의 항목 ${started.cards}개를 영역별 방에 작업 카드로 나눠 넣었어요.\n${analysis.areas.filter((a) => a.items.length).map((a) => `- ${AREAS[a.area].short} ${AREAS[a.area].label} ${a.percent}%: ${a.items.map((i) => i.name).join(", ")}`).join("\n")}\n\n이어서 체크리스트와 형태부터 차례로 잡아 드려요. 달그락이 바로 답하지 않으면 대화창에 "이어서 진행해 주세요"라고 말해 주세요.`);
           pushActivity(p, { source: "person", title: "빌드 시작", detail: analysisLine(analysis) });
         }
       } else if (input.action === "reference_add") {

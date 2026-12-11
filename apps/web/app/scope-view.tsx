@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { LocalProject } from "../lib/project-types";
 import { AnalysisView, Flames } from "./analysis-view";
 import { ResearchView } from "./research-view";
+import { PartScoutView } from "./part-scout-view";
 import { BLOCK_KEYS, BRAIN, MOTION, MOTION_ORDER, PRICE_BAND, RECEIPT_KINDS, betterIfBuying, chosenOption, receiptTotals, referenceFindings, type ProjectReference } from "../lib/scope";
 
 // 첫 대화: 이건 어떤 급의 물건인지 → 무엇으로 이루어지는지(기능 블록, 사람이 고름) → 따라 해 보고 싶은 링크 → 왜 최소 이만큼 드는지(영수증).
@@ -75,6 +76,7 @@ export function ScopeView({ project, onAction, busy, connectorOnly = false }: { 
     </section>}
 
     <ResearchView project={project} />
+    <PartScoutView project={project} />
 
     <References project={project} onAction={onAction} busy={busy} talk={talk} />
 

@@ -1,4 +1,5 @@
 import type { BuildPlan, LocalProject } from "./project-types";
+import { hasParts, partsHtml } from "./parts-list";
 import { moduleLineKRW } from "./plan-cost";
 import { housingFiles, housingMarkdown } from "./housing";
 import { provisionalReasons, stickerHtml } from "./provisional";
@@ -131,11 +132,8 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
   for (const file of project.workspaceFiles ?? []) {
     items.push({ id: `file:${file.id}`, filename: file.filename, kind: "file", mimeType: /\.html?$/i.test(file.filename) ? "text/html; charset=utf-8" : "text/plain; charset=utf-8", content: file.content });
   }
-  if (project.build?.blueprint.components?.length) {
-    const sourceCell = (ref: string) => (workflow.partSources?.[ref] ?? []).map(s => `<a href="${escapeHtml(s.url)}" rel="noreferrer noopener">${escapeHtml(s.title)}</a>${s.price ? ` · ${escapeHtml(s.price)}` : ""} <small>(${escapeHtml(s.checkedAt.slice(0, 10))} 확인)</small>`).join("<br>") || "-";
-    const rows = project.build.blueprint.components.map(c => `<tr><td>${escapeHtml(c.ref)}</td><td>${escapeHtml(c.valueOrModel)}</td><td>${escapeHtml(c.reason)}</td><td>${sourceCell(c.ref)}</td><td>${escapeHtml(workflow.purchases[c.ref] ?? "needed")}</td></tr>`).join("");
-    items.push({ id: "document:bom", filename: `${stem}-부품목록.html`, kind: "bom", mimeType: "text/html; charset=utf-8", content: `<!doctype html><html lang="ko"><meta charset="utf-8"><title>${escapeHtml(project.name)} · 부품목록</title><style>body{font:14px/1.8 system-ui;padding:24px;color:#1f1f1f}table{border-collapse:collapse;width:100%}td,th{border:1px solid #d8dcdb;padding:12px;text-align:left}th{background:#e5f3ee}</style><h1>${escapeHtml(project.name)} · 부품목록</h1><p>구매 전 정확한 모델·수량·가격·재고를 확인해주세요. 출처의 가격은 확인한 날짜 기준이에요.</p><table><tr><th>참조</th><th>부품</th><th>용도</th><th>출처</th><th>구매 상태</th></tr>${rows}</table></html>` });
-  }
+  // 부품목록: 회로가 생기기 전에도 설계도의 부품 줄과 찾아 둔 구매처로 만든다 (lib/parts-list.ts, 화면은 app/parts-view.tsx)
+  if (hasParts(project)) items.push({ id: "document:bom", filename: `${stem}-부품목록.html`, kind: "bom", mimeType: "text/html; charset=utf-8", content: partsHtml(project) });
   if (project.tasks.length) {
     items.push({ id: "document:tasks", filename: `${stem}-작업목록.md`, kind: "tasks", mimeType: "text/markdown; charset=utf-8", content: `# ${project.name} · 작업목록\n\n${project.tasks.map(t => `- [${t.status === "completed" || t.status === "checked" ? "x" : t.status === "skipped" ? "-" : " "}] ${t.title}${t.status === "checked" ? " (확인만)" : t.status === "skipped" ? ` (건너뜀${t.skipNote ? `: ${t.skipNote}` : ""})` : ""}\n  ${t.plain}`).join("\n\n")}\n` });
   }
@@ -161,6 +159,20 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
   const unitLabel = new Map(unitFiles(project).map((f) => [f.id, `${f.unitName} · ${f.label}`]));
   if (hasUnits(project.build?.blueprint)) for (const a of project.build?.artifacts ?? []) if (a.unitId) unitLabel.set(`artifact:${a.id}`, `${unitName.get(a.unitId) ?? a.unitId} · ${/unit_config\./.test(a.filename) ? "한 대마다 다른 값" : "펌웨어(보드에 올릴 프로그램)"}`);
   return items.map(withCredit).map((item) => ({ ...item, label: unitLabel.get(item.id) ?? shortLabel(item.filename) }));
+}
+
+// 작업대의 파일 목록을 '무엇을 하려고 여는가'로 묶는다. 스무 개 가까운 파일이 만든 순서대로 한 줄로 늘어서면
+// 사람이 자기가 볼 것(부품·할 일·조립·확인)을 설계 문서와 기록 사이에서 찾아야 한다.
+export type ItemGroup = "mine" | "design" | "made" | "log";
+export const ITEM_GROUP_LABEL: Record<ItemGroup, string> = { mine: "내가 보고 하는 것", design: "설계", made: "만든 파일", log: "기록" };
+const GROUP_OF: Record<string, ItemGroup> = {
+  bom: "mine", tasks: "mine", assembly: "mine", tests: "mine", qa: "mine", safety: "mine", uploads: "mine",
+  design: "design", concept: "design", scope: "design", plan: "design", product: "design", housing: "design", mockup: "design", finish: "design", circuit: "design", cad: "design", power: "design", contract: "design", reference: "design",
+  record: "log"
+};
+export const itemGroup = (item: Pick<WorkbenchItem, "kind">): ItemGroup => GROUP_OF[item.kind] ?? "made";
+export function groupItems<T extends Pick<WorkbenchItem, "kind">>(items: T[]): Array<{ group: ItemGroup; label: string; items: T[] }> {
+  return (["mine", "design", "made", "log"] as ItemGroup[]).map((group) => ({ group, label: ITEM_GROUP_LABEL[group], items: items.filter((item) => itemGroup(item) === group) })).filter((g) => g.items.length);
 }
 
 export function workbenchDownloadUrl(projectId: string, itemId: string) {

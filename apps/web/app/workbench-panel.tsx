@@ -18,7 +18,7 @@ import { HistoryList, PowerView, SafetyView, TestView } from "./plan-views";
 import { ContractView } from "./contract-view";
 import { DesignChecksView } from "./design-checks-view";
 import { provisionalReasons } from "../lib/provisional";
-import { SOURCING_LABEL, sourcingLines, sourcingSummary } from "../lib/sourcing";
+import PartsView from "./parts-view";
 import QaView from "./qa-view";
 import AssemblyCheck from "./assembly-check";
 import { ScopeView } from "./scope-view";
@@ -30,12 +30,13 @@ import DeviceView from "./device-view";
 import { DesignDocView, type DocFocus } from "./design-doc-view";
 import { ConceptView } from "./concept-view";
 
-export default function WorkbenchPanel({ project, items, selected, busy, onSelect, onClose, onAction, ownerName, newMarks = [], shortNames = false, connectorOnly = false, onProject, onHide, docChanged, docFocus = null }: {
+export default function WorkbenchPanel({ project, items, selected, busy, onSelect, onClose, onAction, ownerName, newMarks = [], shortNames = false, connectorOnly = false, onProject, onHide, docChanged, docFocus = null, onBoard }: {
   /** 설계 정리: 가장 최근 턴에 바뀐 구역과, 대화의 칩이 가리킨 구역 */ docChanged?: Set<string>; docFocus?: DocFocus;
   /** 휴대폰: 파일을 보다가 바로 대화(승인 단추가 있는 곳)로 돌아간다 */ onHide?: () => void;
   project: LocalProject; items: WorkbenchItem[]; selected: string; busy: boolean; connectorOnly?: boolean; ownerName: string; newMarks?: string[]; shortNames?: boolean;
   /** 사람이 직접 한 일(QA·문제·완성)로 바뀐 프로젝트를 화면에 반영한다 */ onProject?: (project: LocalProject) => void;
   onSelect: (id: string) => void; onClose: () => void; onAction: (input: Record<string, unknown>) => void;
+  /** 작업 카드·배송 기록처럼 작업대(board)에 사람이 직접 적는 일 */ onBoard?: (body: Record<string, unknown>) => Promise<void> | void;
 }) {
   const item = items.find(i => i.id === selected) ?? items[0];
   const [sourceItem, setSourceItem] = useState<string | null>(null);
@@ -89,7 +90,7 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
         {item.kind === "assembly" && project.assembly && <AssemblyCheck project={project} />}
         {item.kind === "assembly" && project.assembly && <AssemblyView project={project} busy={busy} onAction={onAction} connectorOnly={connectorOnly} />}
         {item.kind === "cad" && project.build && <><div className="artifact-title"><span className="pill">치수 기반 3D</span><h3>{project.name}</h3></div><MockupView blueprint={project.build.blueprint} /></>}
-        {item.kind === "bom" && project.build && <BomView project={project} workflow={workflow} busy={busy} onAction={onAction} />}
+        {item.kind === "bom" && <PartsView project={project} busy={busy} onAction={onAction} onBoard={onBoard} />}
         {item.kind === "tasks" && <TaskView project={project} onAction={onAction} busy={busy} ownerName={ownerName} newMarks={newMarks} shortNames={shortNames} />}
         {item.kind === "record" && <><h3>팀 공통 기록</h3>{workflow.sharedUpdates.map(u => <article className="shared-record" key={u.id}><span className="pill">{agentName(u.agent,shortNames)}</span><p>{u.text}</p><small>{new Date(u.createdAt).toLocaleString("ko-KR")}</small></article>)}<HistoryList project={project} onAction={onAction} busy={busy} /></>}
         {(item.kind === "file" || item.kind === "plan") && item.mimeType.startsWith("text/html") && <iframe title={item.filename} className="file-preview" sandbox="" referrerPolicy="no-referrer" srcDoc={`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">${item.content}`} />}
@@ -97,56 +98,6 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
     </div>
     <footer className="artifact-footer"><span>● 저장됨 · {item.filename}</span><button disabled={busy} onClick={() => onAction({ action: "reopen" })}>설계 다시 논의</button></footer>
   </aside>;
-}
-
-// 사러 가기 전에 보는 화면. 서랍에 있는 것을 또 사게 하지 않는 것이 여기서 할 일이다.
-// '가지고 있어요'와 '가진 것 같아요'를 구분해 적는다. 부품 카드가 같으면 같은
-// 부품이지만, 이름만 겹치는 것은 값이 다를 수 있어서(저항 220Ω / 10kΩ) 사람이 봐야 한다.
-function BomView({ project, workflow, busy, onAction }: {
-  project: LocalProject; workflow: ReturnType<typeof workflowFor>; busy: boolean; onAction: (input: Record<string, unknown>) => void;
-}) {
-  const components = project.build!.blueprint.components;
-  // 언제 사야 하는지와 몇 개를 사야 하는지는 따로 센다(sourcing.ts). 여기서는 받아 적기만 한다.
-  const lines = sourcingLines(project);
-  const hits = lines.map((l) => l.owned);
-  const sum = sourcingSummary(lines);
-  const headline = [
-    sum.ready && `지금 사도 되는 것 ${sum.ready}개`,
-    sum.waiting && `기다릴 것 ${sum.waiting}개`,
-    sum.verify && `확인할 것 ${sum.verify}개`,
-    sum.owned && `이미 가진 것 ${sum.owned}개`
-  ].filter(Boolean).join(" · ");
-  return <>
-    <h3>부품목록</h3>
-    {headline && <p className="notice">{headline}</p>}
-    <table className="bom-table"><thead><tr><th>부품 / 용도</th><th>진행 상태</th></tr></thead><tbody>
-      {components.map((c, index) => {
-        const hit = hits[index];
-        const line = lines[index];
-        return <tr key={c.ref} className={hit?.certainty === "card" && line.buy === 0 ? "bom-owned" : ""}>
-          <td>
-            <small>{c.ref}</small>
-            <strong>{c.valueOrModel}</strong>
-            {hit && (hit.certainty === "card"
-              ? (line.buy > 0
-                ? <small className="owned-maybe">{line.need}개 필요 · {hit.part.name} {line.have}개 가지고 있어요 · {line.buy}개만 사면 돼요</small>
-                : <small className="owned-yes">가지고 있어요 · {hit.part.name} {hit.part.qty}개{line.need > 1 ? ` · ${line.need}개 필요` : ""}</small>)
-              : <small className="owned-maybe">가진 것 같아요 · ‘{hit.part.name}’이 맞는 값인지 확인</small>)}
-            <p>{c.reason}</p>
-            {(workflow.partSources?.[c.ref] ?? []).map(s => <p className="part-source" key={s.url}>
-              <a href={s.url} target="_blank" rel="noreferrer noopener">{s.title}</a>{s.price && <> · {s.price}</>} <small>{s.checkedAt.slice(0, 10)} 확인</small>
-            </p>)}
-          </td>
-          <td>
-            {line.verdict !== "owned" && <span className={`buy-when buy-${line.verdict}`} title={line.reason}>{SOURCING_LABEL[line.verdict]}</span>}
-            <select aria-label={`${c.ref} 구매 상태`} value={workflow.purchases[c.ref] ?? "needed"} disabled={busy} onChange={e => onAction({ action: "purchase", ref: c.ref, status: e.target.value })}>
-            <option value="needed">구매 예정</option><option value="ordered">주문 완료</option><option value="received">수령 완료</option><option value="problem">문제 발생</option>
-          </select>
-          </td>
-        </tr>;
-      })}
-    </tbody></table>
-  </>;
 }
 
 // 정밀 목업에서 바로 나오는 출력용 파일. 검사에 실패한 채로 뽑지 않게 먼저 알린다.

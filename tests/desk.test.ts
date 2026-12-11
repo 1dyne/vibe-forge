@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vitest";
+import type { LocalProject } from "../apps/web/lib/project-types";
+import { emptyBoard, viewBoard, type Board, type WorkCard } from "../apps/web/lib/board";
+import { roomState, roomLine } from "../apps/web/app/forge-scene";
+import { liveRooms } from "../apps/web/lib/live-rooms";
+import { partsList, partsHtml, partsSummaryText } from "../apps/web/lib/parts-list";
+import { myTodos } from "../apps/web/lib/my-todos";
+import { groupItems, workbenchItems } from "../apps/web/lib/workbench";
+import { activeTurns, enqueueJob, openServerJob, resetHelperRelay, touchHelper } from "../apps/web/lib/helper-relay";
+
+const at = "2026-12-11T06:51:21.000Z";
+const card = (over: Partial<WorkCard>): WorkCard => ({ id: "c1", title: "포드 회로", detail: "회로를 그려요", owner: "hw", turn: "agent", dependsOn: [], order: 0, createdAt: at, updatedAt: at, history: [], ...over });
+const boardWith = (...cards: WorkCard[]): Board => ({ ...emptyBoard(), cards });
+const mod = (part: string, qty: number, over: object = {}) => ({ function: `${part}의 일`, part, why: "필요해요", connection: "납땜", whereToBuy: "국내 전자부품 쇼핑몰", searchKeyword: part, estPriceKRW: 1000, difficulty: "보통" as const, qty, ...over });
+function project(over: Partial<LocalProject> = {}): LocalProject {
+  return { id: "p1", name: "보행 코치", idea: "몸에 차는 센서", messages: [], tasks: [], stage: "idea", ...over } as unknown as LocalProject;
+}
+const planOf = (modules: ReturnType<typeof mod>[]) => ({ board: { choice: "esp32", model: "XIAO ESP32C3", why: "", alternatives: "" }, modules, cost: { totalKRW: 0, budgetKRW: null, verdict: "unknown", options: [], marginNote: "" } }) as unknown as LocalProject["buildPlan"];
+
+describe("달그락이 실제로 일할 때만 '작업 중'", () => {
+  it("맡은 카드가 있다는 것만으로는 작업 중이 아니다", () => {
+    const view = viewBoard(boardWith(card({ id: "a", owner: "hw" }), card({ id: "b", owner: "me" })));
+    expect(roomState(view, "hw")).toBe("queued");
+    expect(roomState(view, "me")).toBe("queued");
+    expect(roomState(view, "hw", true)).toBe("working");
+    expect(roomLine(view, "hw")).toContain("포드 회로");
+  });
+  it("카드가 없어도 지금 답하고 있으면 작업 중이고, 사람 차례가 먼저다", () => {
+    expect(roomState(viewBoard(emptyBoard()), "chief", true)).toBe("working");
+    expect(roomState(viewBoard(emptyBoard()), "chief")).toBe("idle");
+    const view = viewBoard(boardWith(card({ turn: "person", ask: "길이를 재 주세요" })));
+    expect(roomState(view, "hw", true)).toBe("my_turn");
+  });
+  it("일하는 달그락은 이 화면의 답, 서버가 아는 턴, 방금 남긴 진행 표시에서만 나온다", () => {
+    const now = Date.parse("2026-12-11T07:00:00Z");
+    const p = project();
+    expect(liveRooms(p, { now })).toEqual([]);
+    expect(liveRooms(p, { local: "me", now })).toEqual(["me"]);
+    expect(liveRooms(p, { active: [{ projectId: "p1", channel: "hw" }, { projectId: "other", channel: "sw" }, { projectId: "p1", channel: "main" }], now }).sort()).toEqual(["chief", "hw"]);
+    const live = (updatedAt: string, status: "doing" | "done") => project({ liveStatus: { title: "회로", plan: [{ label: "핀 고르기", status }], thinking: "", updatedAt } });
+    expect(liveRooms(live("2026-12-11T06:59:00Z", "doing"), { now })).toEqual(["chief"]);
+    expect(liveRooms(live("2026-12-11T06:50:00Z", "doing"), { now })).toEqual([]);
+    expect(liveRooms(live("2026-12-11T06:59:30Z", "done"), { now })).toEqual([]);
+  });
+  it("서버는 누가 가져간 턴만 '답하는 중'으로 알린다(줄에서 기다리는 일은 아니다)", () => {
+    resetHelperRelay();
+    touchHelper("u1");
+    enqueueJob({ userId: "u1", projectId: "p1", channel: "hw", text: "회로 그려 주세요" });
+    expect(activeTurns("u1")).toEqual([]);
+    openServerJob({ userId: "u1", projectId: "p1", channel: "main", text: "안녕" });
+    expect(activeTurns("u1")).toEqual([{ projectId: "p1", channel: "main" }]);
+    expect(activeTurns("u2")).toEqual([]);
+    resetHelperRelay();
+  });
+});
+
+describe("부품 한눈에 보기", () => {
+  const sources = {
+    U1: [
+      { url: "https://shop.example/xiao", title: "Seeed Studio XIAO ESP32-C3 [113991054]", price: "10,560원", checkedAt: at, note: "" },
+      { url: "https://shop.example/mini", title: "ESP32-C3 SuperMini 개발보드", price: "7,900원", checkedAt: at, note: "후보" }
+    ]
+  };
+  const p = project({
+    buildPlan: planOf([mod("Seeed Studio XIAO ESP32C3", 10, { searchKeyword: "XIAO ESP32C3", estPriceKRW: 7810 }), mod("MPU-6050 모듈 (GY-521)", 10, { searchKeyword: "GY-521 MPU6050", estPriceKRW: 1940 }), mod("택트 스위치", 2, { estPriceKRW: null })]),
+    workflow: { phase: "brainstorm", profile: {}, activeAgents: [], circuitApprovedAt: null, mockupApprovedAt: null, sharedUpdates: [], purchases: {}, evidence: [], partSources: sources } as unknown as LocalProject["workflow"]
+  });
+
+  it("회로가 없어도 설계도의 부품 줄에서 부품·수량·살 곳이 나온다", () => {
+    const list = partsList(p);
+    expect(list.stage).toBe("plan");
+    expect(list.rows.map((r) => [r.name, r.need, r.buy])).toEqual([["Seeed Studio XIAO ESP32C3", 10, 10], ["MPU-6050 모듈 (GY-521)", 10, 10], ["택트 스위치", 2, 2]]);
+    expect(list.rows[0].where).toBe("국내 전자부품 쇼핑몰");
+    expect(list.summary).toMatchObject({ kinds: 3, toBuy: 3, buyKRW: 78100 + 19400, unpriced: 1 });
+    expect(partsSummaryText(list.summary)).toBe("부품 3종 · 살 것 3종");
+  });
+  it("구매처는 상품 제목에 그 줄의 검색어가 그대로 있을 때만 잇고, 나머지는 따로 보인다", () => {
+    const list = partsList(p);
+    expect(list.rows[0].sources.map((s) => s.url)).toEqual(["https://shop.example/xiao"]);
+    expect(list.rows[1].sources).toEqual([]);
+    expect(list.otherSources).toEqual([{ ref: "U1", sources: [sources.U1[1]] }]);
+  });
+  it("작업대에 부품목록이 회로 전부터 있고, 내려받는 표에 수량이 들어간다", () => {
+    const full = { ...p, buildPlan: { ...p.buildPlan!, track: "hardware", summary: "", connection: { method: "solder", why: "" }, structure: [], stages: [], prerequisites: [], fabrication: { needs3DPrint: false, plan: "" }, risks: [], updatedAt: at } } as unknown as LocalProject;
+    const item = workbenchItems(full).find((i) => i.id === "document:bom");
+    expect(item?.label).toBe("부품목록");
+    expect(partsHtml(p)).toContain("<th>필요</th><th>살 것</th>");
+    expect(workbenchItems(project()).some((i) => i.id === "document:bom")).toBe(false);
+  });
+  it("사람이 '주문했어요'라고 적으면 그 줄이 주문함이 된다", () => {
+    const board: Board = { ...emptyBoard(), real: { now: null, availability: null, events: [], deliveries: [{ label: "택트 스위치", status: "ordered", updatedAt: at, expectedAt: "2026-12-14" }] } };
+    const list = partsList({ ...p, board } as LocalProject);
+    expect(list.rows[2]).toMatchObject({ status: "ordered", expectedAt: "2026-12-14" });
+    expect(list.summary).toMatchObject({ toBuy: 2, ordered: 1 });
+  });
+});
+
+describe("내가 할 일과 파일 묶음", () => {
+  it("승인·내 차례 카드·확인할 일·살 부품을 한 목록으로 모으고, 갈 곳을 붙인다", () => {
+    const p = project({
+      buildStart: {} as LocalProject["buildStart"], scope: { analysis: { areas: [] } } as unknown as LocalProject["scope"],
+      board: boardWith(card({ id: "q", owner: "me", turn: "person", title: "띠 길이", ask: "정강이 둘레를 재 주세요" }), card({ id: "w", owner: "hw" })),
+      tasks: [{ id: "t1", kind: "measure", title: "전지 두께 재기", plain: "자로 재요", status: "ready" }] as unknown as LocalProject["tasks"],
+      buildPlan: planOf([mod("택트 스위치", 2)])
+    });
+    const todos = myTodos(p);
+    const cardTodo = todos.find((t) => t.kind === "card");
+    expect(cardTodo).toMatchObject({ title: "띠 길이", detail: "정강이 둘레를 재 주세요", go: { kind: "room", room: "me" }, from: "me" });
+    expect(todos.find((t) => t.kind === "task")).toMatchObject({ title: "전지 두께 재기", go: { kind: "item", itemId: "document:tasks" } });
+    expect(todos.find((t) => t.kind === "buy")).toMatchObject({ title: "살 부품 보기 1종", go: { kind: "item", itemId: "document:bom" } });
+    // 달그락이 맡은 카드(w)는 사람의 할 일이 아니다
+    expect(todos.some((t) => t.cardId === "w")).toBe(false);
+  });
+  it("할 일이 없으면 빈 목록이다", () => {
+    expect(myTodos(project())).toEqual([]);
+  });
+  it("파일은 내가 보고 하는 것 · 설계 · 만든 파일 · 기록으로 묶인다", () => {
+    const groups = groupItems([{ kind: "record" }, { kind: "circuit" }, { kind: "bom" }, { kind: "file" }, { kind: "tasks" }, { kind: "scope" }]);
+    expect(groups.map((g) => [g.group, g.items.map((i) => i.kind)])).toEqual([["mine", ["bom", "tasks"]], ["design", ["circuit", "scope"]], ["made", ["file"]], ["log", ["record"]]]);
+  });
+});

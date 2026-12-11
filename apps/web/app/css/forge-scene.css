@@ -13,7 +13,7 @@
 .fs-text small{font-size:11.5px;line-height:1.45;color:#6f7d75;max-width:100%;overflow-wrap:anywhere;word-break:keep-all}
 .fs-line{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .fs-tag{font-weight:600}
-.fs-tag-my_turn{color:#c4442b!important}.fs-tag-blocked{color:#c4442b!important}.fs-tag-working{color:#3f7a6c!important}.fs-tag-done{color:#9aa69f!important}
+.fs-tag-my_turn{color:#c4442b!important}.fs-tag-blocked{color:#c4442b!important}.fs-tag-working{color:#3f7a6c!important}.fs-tag-done{color:#9aa69f!important}.fs-tag-queued{color:#6b7772!important}
 
 /* 상태별 모습 */
 .fs-is-my_turn{background:#fdf3ec;border-color:#edb69a}
@@ -37,7 +37,7 @@
 .fs-my_turn .fs-body,.fs-my_turn .fs-sign{animation:fs-bob 2.2s ease-in-out infinite}
 @keyframes fs-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2.5px)}}
 /* 기다림 · 쉼: 느린 숨 */
-.fs-waiting .fs-body,.fs-idle .fs-body{transform-origin:50% 100%;animation:fs-breathe 4.5s ease-in-out infinite}
+.fs-waiting .fs-body,.fs-idle .fs-body,.fs-queued .fs-body{transform-origin:50% 100%;animation:fs-breathe 4.5s ease-in-out infinite}
 @keyframes fs-breathe{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.975)}}
 .fs-blocked .fs-body{filter:saturate(.5) sepia(.35) hue-rotate(-28deg)}
 .fs-zz{animation:fs-fade 3.2s ease-in-out infinite}

@@ -153,6 +153,8 @@ export type LocalProject = {
   references?: import("./scope").ProjectReference[];
   /** 사전 조사: 전문 분야의 자료를 모아 온 것(질문·확인한 사실·출처·확인하지 못한 것·비용). 없으면 조사한 적이 없다. research.ts */
   researchBriefs?: import("./research").ResearchBrief[];
+  /** 부품 조사 요청과 결과(작업 줄). 대장이 올리고, 조사하는 쪽이 가져가 결과를 돌려준다. part-scout.ts */
+  partScouts?: import("./part-scout").PartScout[];
   /** 공개된 원작을 그대로 만들 때: 원작에서 읽어 들여온 것(부품·배선·펌웨어 위치·외형 파일·라이선스)과 사람의 판단 기록. lib/reference-build */
   referenceBuild?: import("./reference-build/types").ReferenceBuild;
   /** 사람이 올린 외형 파일(STL·3MF·STEP)의 요약. 내용은 따로 저장한다. lib/uploads */
