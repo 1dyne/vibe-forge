@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { helperSession, helperUnauthorized } from "../../../../../lib/helper-auth";
 import { ActivityEvent, ApprovalEvent, activityEmpty, stripActivityReport, workSummary } from "../../../../../lib/helper-activity";
-import { DONE_MAX_CHARS, RelayError, jobFor, pushJobEvent, readJobEvents, touchHelper, type HelperEvent } from "../../../../../lib/helper-relay";
+import { DONE_MAX_CHARS, RelayError, jobFor, looseCreatedIn, pushJobEvent, putTurnAnswer, readJobEvents, touchHelper, type HelperEvent } from "../../../../../lib/helper-relay";
 import { getProject, mutateProject } from "../../../../../lib/local-project-store";
 import type { AgentId, ChatChannel } from "../../../../../lib/project-types";
 import { hit } from "../../../../../lib/rate-limit";
@@ -48,12 +48,15 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       const work = raw.type === "done" && !activityEmpty(before.activity) ? before.activity : null;
       const event: HelperEvent = raw.type === "done" ? { type: "done", text: (work ? stripActivityReport(raw.text) || "코드 작업을 마쳤어요. 한 일은 아래에 있어요." : raw.text).slice(0, DONE_MAX_CHARS) } : raw;
       const job = pushJobEvent(id, session.user.id, event);
-      if (event.type === "done" && event.text.trim() && job.projectId) {
+      // 프로젝트 없이 시작한 대화가 이 턴에 프로젝트를 만들었으면, 답을 그 프로젝트에 남긴다
+      const madeHere = looseCreatedIn(job);
+      const target = job.projectId ?? madeHere;
+      if (event.type === "done" && event.text.trim() && target) {
         await withVault(session.vault, async () => {
-          const project = await getProject(job.projectId!);
+          const project = await getProject(target);
           if (!project || project.ownerId !== session.user.id) return;
           const agent: AgentId = job.channel === "main" || job.channel === "chief" ? "chief" : job.channel as AgentId;
-          await mutateProject(project.id, (p) => { p.messages.push({ id: randomUUID(), role: "assistant", agent, channel: job.channel as ChatChannel, text: event.text.trim(), createdAt: new Date().toISOString(), ...(work ? { work: workSummary(work, job.id) } : {}), ...takeDocChanges(p) }); });
+          await mutateProject(project.id, (p) => { putTurnAnswer(p.messages, { id: randomUUID(), role: "assistant", agent, channel: job.channel as ChatChannel, text: event.text.trim(), createdAt: new Date().toISOString(), ...(work ? { work: workSummary(work, job.id) } : {}), ...takeDocChanges(p) }, !!madeHere); });
         });
       }
     }

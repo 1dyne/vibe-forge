@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import { parsePdf, type DocFile } from "../attach-rules";
 import { after } from "next/server";
-import { openServerJob, pushJobEvent, type HelperImage, type HelperJob } from "../helper-relay";
+import { looseCreatedIn, openServerJob, pushJobEvent, putTurnAnswer, type HelperImage, type HelperJob } from "../helper-relay";
 import { getProject, mutateProject } from "../local-project-store";
 import type { AgentId, ChatChannel, LocalProject } from "../project-types";
 import type { PublicUser } from "../users";
@@ -242,11 +242,14 @@ export async function startServerTurn(input: {
     const text = [done.text.trim(), done.text.trim() ? sourcesText(done.sources) : "", photoNote, note].filter(Boolean).join("\n\n");
     // 이 턴에 한 일(도구 이름표와 됐는지만). 답 아래 '한 일 n가지'로 접혀 보인다. 도구에 넣은 값은 남기지 않는다.
     const steps = keepSteps(turnSteps(done));
-    if (text && job.projectId && !done.error) {
-      await mutateProject(job.projectId, (p) => {
+    // 프로젝트 없이 시작한 대화가 이 턴에 프로젝트를 만들었으면, 답을 그 프로젝트에 남긴다
+    const madeHere = looseCreatedIn(job);
+    const target = job.projectId ?? madeHere;
+    if (text && target && !done.error) {
+      await mutateProject(target, (p) => {
         if (p.ownerId !== input.user.id) return;
         const agent: AgentId = input.channel === "main" || input.channel === "chief" ? "chief" : input.channel as AgentId;
-        p.messages.push({ id: randomUUID(), role: "assistant", agent, channel: input.channel as ChatChannel, text, createdAt: new Date().toISOString(), ...(steps.length ? { steps } : {}), ...takeDocChanges(p) });
+        putTurnAnswer(p.messages, { id: randomUUID(), role: "assistant", agent, channel: input.channel as ChatChannel, text, createdAt: new Date().toISOString(), ...(steps.length ? { steps } : {}), ...takeDocChanges(p) }, !!madeHere);
       }).catch((error) => console.error("web ai reply not saved", error instanceof Error ? error.message : "unknown"));
     }
     // 조립 설명서: 무엇이 찼고 무엇이 막혔는지를 진행 표시로 남긴다(모델이 빠뜨려도 서버가 계산한다)
