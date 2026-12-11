@@ -174,3 +174,6 @@ export function startBuild(p: LocalProject, by: "person" | "instruction", now = 
   p.buildStart = { startedAt: now, by };
   return { already: false, cards: seedAnalysisCards(p, now) };
 }
+
+/** 사람이 '빌드 시작'을 누르면 화면이 대신 보내는 말. 따로 입력하지 않아도 달그락이 바로 이어서 진행한다 */
+export const BUILD_CONTINUE_TEXT = "이어서 진행해 주세요";

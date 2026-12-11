@@ -12,7 +12,7 @@ import LiveCharacter from "./live-character";
 import { TurnSteps } from "./turn-progress";
 import { DOC_ITEM_ID, chipCarriers, latestChangeMark, latestChanges } from "../lib/design-doc";
 import type { DocFocus } from "./design-doc-view";
-import { gateState } from "../lib/analysis";
+import { BUILD_CONTINUE_TEXT, gateState } from "../lib/analysis";
 import type { TurnStep } from "../lib/turn-progress";
 import FoldCard from "./fold-card";
 import ProjectSettings from "./project-settings";
@@ -225,7 +225,7 @@ export default function ProjectWorkspace() {
     catch(e){setError(e instanceof Error?e.message:"요청에 실패했습니다.");}
     finally{setBusy("");}
   }
-  async function action(input:Record<string,unknown>) {if(!project)return;const labels:Record<string,string>={approve_circuit:"승인된 회로로 3D 목업을 만들고 있어요",approve_mockup:"다음 작업을 정리하고 있어요",enter_workshop:"대장간을 준비하고 있어요"};const p=await request("/api/projects/"+project.id+"/workflow",input,labels[String(input.action)]??"프로젝트에 반영하고 있어요");if(p){const kind=input.action==="approve_circuit"?"cad":input.action==="approve_mockup"?"tasks":input.action==="enter_workshop"?"assembly":null;const item=workbenchItems(p).find(i=>i.kind===kind);if(item)setWorkbench(p.id,true,item.id);if(input.action==="enter_workshop")setChannel("main");if(input.action==="profile"){setShowProfile(false);const access=(input.profile as MakerProfile|undefined)?.printerAccess;if(access==="makerspace"||access==="none")setHub("place");}}}
+  async function action(input:Record<string,unknown>) {if(!project)return;const wasWaiting=input.action==="build_start"&&gateState(project)==="need_person";const labels:Record<string,string>={approve_circuit:"승인된 회로로 3D 목업을 만들고 있어요",approve_mockup:"다음 작업을 정리하고 있어요",enter_workshop:"대장간을 준비하고 있어요"};const p=await request("/api/projects/"+project.id+"/workflow",input,labels[String(input.action)]??"프로젝트에 반영하고 있어요");if(p){const kind=input.action==="approve_circuit"?"cad":input.action==="approve_mockup"?"tasks":input.action==="enter_workshop"?"assembly":null;const item=workbenchItems(p).find(i=>i.kind===kind);if(item)setWorkbench(p.id,true,item.id);if(input.action==="enter_workshop")setChannel("main");if(wasWaiting&&gateState(p)!=="need_person"){setChannel("main");const sid="build-"+p.id+"-"+Date.now();setStarter({id:sid,text:BUILD_CONTINUE_TEXT,instruction:false});setTimeout(()=>setStarter(cur=>cur?.id===sid?null:cur),20000);}if(input.action==="profile"){setShowProfile(false);const access=(input.profile as MakerProfile|undefined)?.printerAccess;if(access==="makerspace"||access==="none")setHub("place");}}}
   function switchProject(id:string|null,room:ChatChannel="main"){if(busy)return;if(!(id&&id===carriedFor)){setLoose([]);setCarriedFor(null);}setNavOpen(false);if(layout.mobile)setPanelHidden(true);setConnectTab(null);setSelectedId(id);setChannel(room);setError("");setShowProfile(false);if(id)expand(id);}
   function toggleAgent(agent:AgentId) {if(!workflow)return;const next=workflow.activeAgents.includes(agent)?workflow.activeAgents.filter(a=>a!==agent):[...workflow.activeAgents,agent];if(!next.length){setError("함께 작업할 에이전트를 하나 이상 선택해주세요.");return;}if(channel===agent)setChannel("main");void action({action:"agents",agents:next});}
   // 방이 열리면 방마다 자기 대화만 본다. 메인에는 대장과 나눈 이야기만 남는다.
