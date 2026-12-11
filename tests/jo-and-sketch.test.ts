@@ -324,3 +324,35 @@ describe("AI 연결 안내: 누가 답하는지와 어느 요금제인지", () =
     expect(missingProviderNote(false, [both[0]])).toBeNull();
   });
 });
+
+describe("프로젝트를 열지 않은 대화에서는 AI가 이미 있는 프로젝트를 골라 쓰지 않는다", () => {
+  it("그 대화가 도는 동안 있던 프로젝트에 쓰는 것은 거절하고(읽기는 된다), 그 대화에서 새로 만든 프로젝트에는 쓴다. 대화가 끝나면 풀린다", async () => {
+    const { enqueueJob, pushJobEvent, resetHelperRelay, touchHelper } = await import("../apps/web/lib/helper-relay");
+    const { LOOSE_BLOCKED } = await import("../apps/web/lib/mcp-tools");
+    resetHelperRelay();
+    const { user, token } = await createUser("열린 프로젝트 없음", false);
+    const context = { user, dashboardUrl: "https://forge.example/" };
+    const vault = vaultFor(token, user.id);
+    const call = (tool: string, args: Record<string, unknown>) => withVault(vault, () => callTool(tool, args, context));
+    const old = ((await call("create_project", { idea: "있던 프로젝트", plan })).structuredContent as { id: string }).id;
+    const sketch = (projectId: string) => call("show_concept", { projectId, title: "시험", parts: [{ name: "받침", primitive: "box", size: [10, 10, 10], position: [0, 0, 0] }] });
+    expect((await sketch(old)).isError).toBeFalsy(); // 대화가 없을 때(커넥터로 쓸 때)는 그대로 된다
+
+    touchHelper(user.id);
+    const job = enqueueJob({ userId: user.id, projectId: null, channel: "main", text: "더미 열리는지 봐 줘" });
+    const blocked = await sketch(old);
+    expect(blocked.isError).toBe(true); expect(blocked.content[0].text).toBe(LOOSE_BLOCKED);
+    expect((await call("get_project", { projectId: old })).isError).toBeFalsy();
+    expect((await withVault(vault, () => getProject(old)))!.concepts).toHaveLength(1);
+    const made = ((await call("create_project", { idea: "이 대화에서 만든 것", plan })).structuredContent as { id: string }).id;
+    expect((await sketch(made)).isError).toBeFalsy();
+    expect((await sketch(old)).isError).toBe(true);
+    // 다른 사람의 대화는 내 것을 막지 않는다
+    const other = await setup("다른 사람");
+    expect((await other.call("show_concept", { projectId: other.id, title: "시험", parts: [{ name: "받침", primitive: "box", size: [10, 10, 10], position: [0, 0, 0] }] })).isError).toBeFalsy();
+
+    pushJobEvent(job.id, user.id, { type: "done", text: "끝" } as never);
+    expect((await sketch(old)).isError).toBeFalsy();
+    resetHelperRelay();
+  });
+});

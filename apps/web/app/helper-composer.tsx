@@ -30,7 +30,7 @@ const krw = (usd: number) => { const won = Math.round(usd * 1400); return usd > 
 // progress: 이번 답에서 한 일의 목록과 지금 단계(lib/turn-progress.ts). 실제로 온 사건으로만 채운다
 export type HelperLive = { turnId: string; user: string; text: string; step: string; waiting?: string | null; lastAt?: number; startedAt?: number; progress?: TurnProgress };
 // work: 연결 앱이 이 턴에 내 컴퓨터에서 한 일(명령 원문 포함). 기록에는 요약만 남으므로 이 화면에서만 들고 있는다
-export type HelperTurn = { turnId: string; user: string; assistant: string | null; error: string | null; hadProject: boolean; work?: { jobId: string; activity: HelperActivity } | null; /** 이 턴에 한 일(화면의 진행 목록 그대로). 답 아래에 접어 둔다 */ steps?: TurnStep[] };
+export type HelperTurn = { turnId: string; user: string; assistant: string | null; error: string | null; hadProject: boolean; /** 이 턴을 보낸 때(브라우저 시계, ms) */ startedAt?: number; work?: { jobId: string; activity: HelperActivity } | null; /** 이 턴에 한 일(화면의 진행 목록 그대로). 답 아래에 접어 둔다 */ steps?: TurnStep[] };
 let turnSeq = 0;
 const newTurnId = () => `turn-${Date.now().toString(36)}-${++turnSeq}`;
 const USAGE_URL = "https://chatgpt.com/settings/usage";
@@ -271,7 +271,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       if (body.project) onProject(body.project);
       if (!body.jobId) return; // 서버가 바로 처리한 말 (AI 호출 없음)
       const answer = await follow(body.jobId, turnId, message, startedAt);
-      await onTurnEnd({ turnId, user: message, assistant: answer.text, error: null, hadProject, work: answer.activity ? { jobId: body.jobId, activity: answer.activity } : null, steps: answer.steps });
+      await onTurnEnd({ turnId, user: message, assistant: answer.text, error: null, hadProject, startedAt, work: answer.activity ? { jobId: body.jobId, activity: answer.activity } : null, steps: answer.steps });
     } catch (caught) {
       const code = (caught as { code?: string }).code ?? "";
       const message2 = caught instanceof Error ? caught.message : "답변을 받지 못했어요.";

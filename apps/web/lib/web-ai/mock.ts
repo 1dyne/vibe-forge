@@ -32,6 +32,13 @@ export function mockModelFor(situation: TurnSituation, text = ""): WebAiModel {
       ]
     }], "mock");
   }
+  // 열린 프로젝트 없이 만들고 싶은 것을 말하면: 실제 서비스처럼 새 프로젝트를 만든다(화면이 그 프로젝트로 넘어가는 흐름을 볼 수 있게)
+  if (!id && /만들고 싶/.test(text)) {
+    return scriptedModel([
+      { waitMs: 600, tools: [{ name: "create_project", input: { idea: text.slice(0, 300), plan: { projectName: "연습용 새 프로젝트", oneLiner: text.slice(0, 80), reply: "[연습 모드] 새 프로젝트를 만들었어요.", slotUpdates: [], tasks: [] } } }] },
+      { text: "[연습 모드] 새 프로젝트를 만들었어요. 실제 AI 없이 화면 흐름만 보여 드려요." }
+    ], "mock");
+  }
   if (id && !situation.instruction && !situation.analysisFirst && /사전\s*조사/.test(text)) {
     return scriptedModel([
       { text: "[연습 모드] 조수가 자료를 찾아보는 흐름만 보여 드려요.", tools: [{ name: "research_brief", input: { projectId: id, question: "연습용 질문: 이 분야에서 이미 쓰는 방법과 주의할 점", focus: ["무엇을 재는지", "알려진 함정과 안전 한계"], why: "화면에서 사전 조사가 어떻게 보이는지 확인해요." } }] },
