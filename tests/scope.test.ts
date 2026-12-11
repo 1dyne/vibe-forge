@@ -12,7 +12,7 @@ import { getProject } from "../apps/web/lib/local-project-store";
 import { createUser } from "../apps/web/lib/users";
 import { userSessionValue } from "../apps/web/lib/session";
 import { vaultFor, withVault } from "../apps/web/lib/vault";
-import { checkReceipt, checkScope, referenceFindings, receiptTotals, territoryOf, type ProjectReference } from "../apps/web/lib/scope";
+import { betterIfBuying, checkReceipt, checkScope, referenceFindings, receiptTotals, territoryOf, type ProjectReference } from "../apps/web/lib/scope";
 import { requiredSafety } from "../apps/web/lib/safety";
 import { referencesFromOnboarding } from "../apps/web/lib/find/seed-refs";
 import { ProfileSchema } from "../apps/web/lib/profile-schema";
@@ -230,6 +230,30 @@ describe("판정 규칙", () => {
   it("움직임과 블록이 맞지 않으면 알린다", () => {
     const s = { ...scope(), motion: "none" as const, brain: "onboard" as const, label: "x", examples: [], domains: [], blocks: scope().blocks as never } as never;
     expect(checkScope(s).notes.join(" ")).toContain("'안 움직임' 급인데");
+  });
+
+  it("가진 부품을 권고하면 재고가 없을 때의 최선(bestFit)을 함께 적어야 한다", () => {
+    const opt = (name: string, extra: object = {}) => ({ name, costKRW: 0, difficulty: 2 as const, good: "g", tradeoff: "t", ...extra });
+    const withBlock = (b: object) => ({ ...scope(), motion: "none" as const, brain: "onboard" as const, label: "x", examples: [], domains: [], blocks: [{ key: "connect", need: "값을 보낸다", why: "거리가 충분해요", ...b }] } as never);
+    const errs = (b: object) => checkScope(withBlock(b)).errors.join(" ");
+    // 가진 부품이라고 표시했는데 bestFit이 없다
+    expect(errs({ options: [opt("보드 A", { usesOwned: true }), opt("보드 B")], recommended: 0 })).toContain("bestFit");
+    // 이름에 '가진'이 있는데 표시가 없다
+    expect(errs({ options: [opt("가진 보드 A로 받기"), opt("보드 B")], recommended: 0 })).toContain("usesOwned");
+    // 이유에 '가지고 계신'이 있어도 잡는다
+    expect(errs({ options: [opt("보드 A"), opt("보드 B")], recommended: 0, why: "가지고 계신 보드라 돈이 안 들어요" })).toContain("usesOwned");
+    // 기능을 말하는 '가진'은 재고 이야기가 아니다
+    expect(errs({ options: [opt("무선을 가진 보드"), opt("보드 B")], recommended: 0 })).not.toMatch(/usesOwned/);
+    // 번호가 범위 밖
+    expect(errs({ options: [opt("보드 A", { usesOwned: true })], recommended: 0, bestFit: 2 })).toContain("bestFit(2)");
+    // 제대로 적으면 통과하고, 권고와 최선이 다르면 최선을 돌려준다
+    const ok = { options: [opt("보드 A", { usesOwned: true }), opt("보드 B")], recommended: 0, bestFit: 1 };
+    expect(errs(ok)).not.toMatch(/bestFit|usesOwned/);
+    expect(betterIfBuying({ key: "connect", need: "n", why: "w", ...ok } as never)?.name).toBe("보드 B");
+    expect(betterIfBuying({ key: "connect", need: "n", why: "w", ...ok, bestFit: 0 } as never)).toBeNull();
+    // 가진 부품이 아닌 것을 권고하면 아무것도 요구하지 않는다
+    expect(errs({ options: [opt("보드 A", { usesOwned: true }), opt("보드 B")], recommended: 1 })).not.toMatch(/bestFit|usesOwned/);
+    expect(SERVER_INSTRUCTIONS).toContain("재고와 상관없이");
   });
 
   it("세 길(커넥터·연결 앱·웹 안의 AI)이 같은 순서를 받고, 조립 설명서에서는 급 안내를 한 줄로 넣는다", () => {
