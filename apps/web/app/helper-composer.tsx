@@ -62,9 +62,11 @@ function CopyRow({ text }: { text: string }) {
   return <span className="copy-row"><code>{text}</code><button type="button" className="copy-button" onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }); }}>{done ? "복사됨" : "복사"}</button></span>;
 }
 
-export default function HelperComposer({ project, channel, speaker, placeholder, suggestion, onProject, onLive, onTurnEnd, offlineOk = false, send = null, onConnect, onPath }: {
+export default function HelperComposer({ project, channel, speaker, placeholder, suggestion, onProject, onLive, onTurnEnd, offlineOk = false, send = null, onConnect, onPath, onActive }: {
   /** 지금 누가 답하는지(연결 앱·웹 안의 AI·내 AI)를 바깥에 알린다 */
   onPath?: (path: "helper" | "server" | "own") => void;
+  /** 서버가 알고 있는, 지금 답하고 있는 턴들(다른 대장간·자동 진행 포함). 어느 달그락이 실제로 일하는지 그리는 데 쓴다 */
+  onActive?: (turns: Array<{ projectId: string | null; channel: string }>) => void;
   /** 화면의 버튼이 대신 보내는 말 (예: 조립 설명서). id가 바뀔 때 한 번 보낸다 */
   send?: { id: string; text: string; instruction?: boolean } | null;
   /** 잔액이 모자랄 때 "내 AI 연결하는 방법 보기"를 누르면 연다 */
@@ -108,7 +110,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     alive.current = true;
     try { setModel(localStorage.getItem(MODEL_KEY)); } catch { /* 저장소 없이도 된다 */ }
     let timer: ReturnType<typeof setTimeout>;
-    const check = () => fetch("/api/helper/status", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((s) => { if (alive.current && s) { setStatus(s); if (s.path) onPath?.(s.path); } }).catch(() => {}).finally(() => { if (alive.current) timer = setTimeout(check, document.hidden ? 20_000 : 8_000); });
+    const check = () => fetch("/api/helper/status", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((s) => { if (alive.current && s) { setStatus(s); if (s.path) onPath?.(s.path); if (Array.isArray(s.active)) onActive?.(s.active); } }).catch(() => {}).finally(() => { if (alive.current) timer = setTimeout(check, document.hidden ? 20_000 : 8_000); });
     void check();
     return () => { alive.current = false; clearTimeout(timer); };
   }, []);

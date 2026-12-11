@@ -1,0 +1,129 @@
+import { boardOf, type Delivery } from "./board";
+import { ownedCounts } from "./owned-parts";
+import type { LocalProject, PartSource } from "./project-types";
+import { SOURCING_LABEL, sourcingLines, type SourcingVerdict } from "./sourcing";
+import { workflowFor } from "./workflow";
+
+// 부품 한눈에 보기: 무엇을, 몇 개, 어디서.
+//
+// 만드는 사람이 가장 자주 여는 것이 이 세 가지인데, 예전 부품목록은 회로가 제출된 뒤에야 생겼고
+// 수량 칸이 없었다. 설계도(set_build_plan)의 부품 줄에는 이미 수량·살 곳·한 개 값이 있고,
+// 달그락이 찾아 둔 구매처(record_part_source)도 회로 전부터 쌓인다. 그것을 한 표로 모은다.
+//
+// 회로가 있으면 회로의 부품이 기준이고(ref로 구매처·구매 상태가 정확히 이어진다),
+// 회로가 아직 없으면 설계도의 부품 줄이 기준이다. 새 값을 만들지 않는다: 저장된 것만 옮겨 적는다.
+
+export type PartStatus = "owned" | "needed" | "ordered" | "received" | "problem";
+export const PART_STATUS_LABEL: Record<PartStatus, string> = { owned: "가지고 있어요", needed: "살 것", ordered: "주문함", received: "받았어요", problem: "문제 있음" };
+
+export type PartRow = {
+  key: string;
+  /** 회로 부품 번호(U1 등). 회로가 없으면 없다 */
+  ref?: string;
+  name: string;
+  /** 이 부품이 하는 일 */
+  use: string;
+  need: number; have: number; buy: number;
+  /** 한 개 값(설계도의 어림값). 모르면 null */
+  unitKRW: number | null;
+  /** 달그락이 적어 둔 살 곳(가게 이름이나 "국내 전자부품 쇼핑몰" 같은 말). 링크가 아니다 */
+  where: string;
+  /** 쇼핑몰에서 찾을 때 넣을 말 */
+  search: string;
+  /** 실제로 확인한 구매처 링크 (record_part_source) */
+  sources: PartSource[];
+  status: PartStatus;
+  /** 가진 부품과 이름만 겹쳐서, 같은 것인지 사람이 봐야 하는 경우 그 가진 부품의 이름 */
+  ownedMaybe?: string;
+  /** 회로 단계에서: 지금 사도 되는지 (lib/sourcing.ts) */
+  when?: { verdict: SourcingVerdict; label: string; reason: string };
+  expectedAt?: string | null;
+};
+
+export type PartsList = {
+  /** circuit = 회로의 부품 기준, plan = 설계도의 부품 줄 기준(회로 전) */
+  stage: "circuit" | "plan" | "none";
+  rows: PartRow[];
+  /** 어느 줄에도 잇지 못한 구매처(후보로 찾아 둔 다른 부품 등) */
+  otherSources: Array<{ ref: string; sources: PartSource[] }>;
+  summary: { kinds: number; toBuy: number; ordered: number; received: number; owned: number; /** 살 것 가운데 값을 아는 줄의 합 */ buyKRW: number; unpriced: number };
+};
+
+const norm = (text: string) => text.toLowerCase().replace(/[^0-9a-z가-힣]/g, "");
+const deliveryStatus = (d: Delivery | undefined): PartStatus | null => !d ? null : d.status === "arrived" ? "received" : d.status === "problem" ? "problem" : "ordered";
+/** 사람이 화면에서 '주문했어요'를 누를 때 배송 기록에 쓰는 이름 (board의 delivery.label은 80자까지) */
+export const deliveryLabel = (name: string) => name.trim().slice(0, 80);
+
+export function partsList(project: LocalProject): PartsList {
+  const workflow = workflowFor(project);
+  const sources = workflow.partSources ?? {};
+  const deliveries = boardOf(project).real.deliveries;
+  const byLabel = (name: string, ref?: string) => deliveries.find((d) => (ref && d.ref === ref) || d.label.trim().toLowerCase() === deliveryLabel(name).toLowerCase());
+  const modules = project.buildPlan?.modules ?? [];
+  const components = project.build?.blueprint.components ?? [];
+  const used = new Set<string>();
+  let rows: PartRow[] = [];
+  let stage: PartsList["stage"] = "none";
+
+  if (components.length) {
+    stage = "circuit";
+    const lines = sourcingLines(project);
+    rows = components.map((c, i) => {
+      const line = lines[i];
+      // 설계도에 같은 이름의 줄이 있으면 살 곳·검색어·한 개 값을 가져온다(이름이 정확히 같을 때만)
+      const plan = modules.find((m) => norm(m.part) === norm(c.valueOrModel));
+      const d = byLabel(c.valueOrModel, c.ref);
+      const bought = workflow.purchases[c.ref];
+      const status: PartStatus = line.verdict === "owned" ? "owned" : bought && bought !== "needed" ? bought : deliveryStatus(d) ?? "needed";
+      if (sources[c.ref]?.length) used.add(c.ref);
+      return { key: c.ref, ref: c.ref, name: c.valueOrModel, use: c.reason, need: line.need, have: line.have, buy: line.verdict === "owned" ? 0 : line.buy, unitKRW: plan?.estPriceKRW ?? null, where: plan?.whereToBuy ?? "", search: plan?.searchKeyword ?? "", sources: sources[c.ref] ?? [], status,
+        ...(line.owned?.certainty === "name" ? { ownedMaybe: line.owned.part.name } : {}),
+        when: { verdict: line.verdict, label: SOURCING_LABEL[line.verdict], reason: line.reason }, ...(d?.expectedAt ? { expectedAt: d.expectedAt } : {}) };
+    });
+  } else if (modules.length) {
+    stage = "plan";
+    const counts = ownedCounts(workflow.profile, modules.map((m) => ({ catalogId: project.buildPlan!.board.catalogId && m.part === project.buildPlan!.board.model ? project.buildPlan!.board.catalogId : null, model: m.part, qty: m.qty ?? 1 })));
+    // 구매처는 ref(임시 이름)로 저장돼 있어 설계도의 줄과 바로 이어지지 않는다. 상품 제목에 그 줄의 검색어나 부품 이름이 그대로 들어 있을 때만 잇는다.
+    const all = Object.entries(sources).flatMap(([ref, list]) => list.map((source) => ({ ref, source })));
+    const taken = new Set<string>();
+    rows = modules.map((m, i) => {
+      const c = counts[i];
+      const keys = [m.searchKeyword, m.part].map(norm).filter((k) => k.length >= 4);
+      const mine = all.filter(({ source }) => !taken.has(source.url) && keys.some((k) => norm(source.title).includes(k)));
+      mine.forEach(({ source }) => taken.add(source.url));
+      const sure = c.hit?.certainty === "card";
+      const d = byLabel(m.part);
+      const status: PartStatus = sure && c.buy === 0 ? "owned" : deliveryStatus(d) ?? "needed";
+      return { key: `plan-${i}`, name: m.part, use: m.function, need: c.need, have: sure ? c.have : 0, buy: sure ? c.buy : c.need, unitKRW: m.estPriceKRW, where: m.whereToBuy, search: m.searchKeyword, sources: mine.map((x) => x.source), status,
+        ...(c.hit && !sure ? { ownedMaybe: c.hit.part.name } : {}), ...(d?.expectedAt ? { expectedAt: d.expectedAt } : {}) };
+    });
+    // 이어지지 않은 구매처만 '그 밖에'로 보낸다
+    const otherSources = Object.entries(sources).map(([ref, list]) => ({ ref, sources: list.filter((s) => !taken.has(s.url)) })).filter((x) => x.sources.length);
+    return { stage, rows, otherSources, summary: summarize(rows) };
+  }
+  const otherSources = Object.entries(sources).filter(([ref]) => !used.has(ref)).map(([ref, list]) => ({ ref, sources: list }));
+  return { stage, rows, otherSources, summary: summarize(rows) };
+}
+
+function summarize(rows: PartRow[]): PartsList["summary"] {
+  const buying = rows.filter((r) => r.status === "needed" && r.buy > 0);
+  return { kinds: rows.length, toBuy: buying.length, ordered: rows.filter((r) => r.status === "ordered").length, received: rows.filter((r) => r.status === "received").length, owned: rows.filter((r) => r.status === "owned").length,
+    buyKRW: buying.reduce((sum, r) => sum + (r.unitKRW ?? 0) * r.buy, 0), unpriced: buying.filter((r) => r.unitKRW == null).length };
+}
+
+export const hasParts = (project: LocalProject) => { const list = partsList(project); return list.rows.length > 0 || list.otherSources.length > 0; };
+
+const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
+export function partsSummaryText(s: PartsList["summary"]): string {
+  return [`부품 ${s.kinds}종`, s.toBuy ? `살 것 ${s.toBuy}종` : "", s.ordered ? `주문함 ${s.ordered}종` : "", s.received ? `받음 ${s.received}종` : "", s.owned ? `가진 것 ${s.owned}종` : ""].filter(Boolean).join(" · ");
+}
+
+const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+/** 내려받는 부품목록(HTML 표). 화면은 app/parts-view.tsx */
+export function partsHtml(project: LocalProject): string {
+  const list = partsList(project);
+  const src = (sources: PartSource[]) => sources.map((s) => `<a href="${esc(s.url)}" rel="noreferrer noopener">${esc(s.title)}</a>${s.price ? ` · ${esc(s.price)}` : ""} <small>(${esc(s.checkedAt.slice(0, 10))} 확인)</small>`).join("<br>");
+  const rows = list.rows.map((r) => `<tr><td>${r.ref ? `<small>${esc(r.ref)}</small> ` : ""}${esc(r.name)}<br><small>${esc(r.use)}</small></td><td>${r.need}</td><td>${r.buy}</td><td>${r.unitKRW == null ? "-" : won(r.unitKRW)}</td><td>${[esc(r.where), src(r.sources)].filter(Boolean).join("<br>") || "-"}</td><td>${PART_STATUS_LABEL[r.status]}</td></tr>`).join("");
+  const others = list.otherSources.length ? `<h2>그 밖에 찾아 둔 구매처</h2><ul>${list.otherSources.map((o) => `<li>${esc(o.ref)}: ${src(o.sources)}</li>`).join("")}</ul>` : "";
+  return `<!doctype html><html lang="ko"><meta charset="utf-8"><title>${esc(project.name)} · 부품목록</title><style>body{font:14px/1.8 system-ui;padding:24px;color:#1f1f1f}table{border-collapse:collapse;width:100%}td,th{border:1px solid #d8dcdb;padding:12px;text-align:left;vertical-align:top}th{background:#edf2f1}small{color:#667}</style><h1>${esc(project.name)} · 부품목록</h1><p>${esc(partsSummaryText(list.summary))}${list.stage === "plan" ? " · 회로를 그리기 전의 목록이라 바뀔 수 있어요." : ""} 가격과 재고는 사기 전에 다시 확인해 주세요.</p><table><thead><tr><th>부품 / 하는 일</th><th>필요</th><th>살 것</th><th>한 개 값(어림)</th><th>살 곳 · 확인한 구매처</th><th>상태</th></tr></thead><tbody>${rows}</tbody></table>${others}</html>`;
+}

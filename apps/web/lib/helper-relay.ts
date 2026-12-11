@@ -291,6 +291,12 @@ export function resetHelperRelay() {
   state.presence.clear(); state.queues.clear(); state.jobs.clear(); state.pollers.clear();
 }
 
+/** 지금 누군가 맡아서 답하고 있는 턴(연결 앱이 가져갔거나 서버가 답하는 중). 줄에서 기다리는 일은 아직 '일하는 중'이 아니다 */
+export function activeTurns(userId: string): Array<{ projectId: string | null; channel: string }> {
+  sweep();
+  return [...state.jobs.values()].filter((job) => job.userId === userId && !job.finished && job.claimedAt != null && !job.shape3d).map((job) => ({ projectId: job.projectId, channel: job.channel }));
+}
+
 /** 그 사람의 연결 앱이 지금 답하고 있거나 답할 일이 쌓여 있는가 */
 export function hasActiveJob(userId: string): boolean {
   sweep();

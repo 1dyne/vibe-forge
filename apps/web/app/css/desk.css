@@ -1,0 +1,44 @@
+/* 작업대 첫 화면: 내가 할 일 · 부품 · 넘긴 일 바로가기 · 파일 묶음. 색과 모서리는 기존 변수와 status-block을 따른다 */
+.todo-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.todo-list button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1px solid #edb69a;background:#fdf3ec;border-radius:12px;padding:10px 12px;cursor:pointer;color:var(--ink);box-shadow:none}
+.todo-list button:hover{background:#fbe9dd}
+.todo-list button>span:not(.agent-dot){display:grid;gap:2px;min-width:0;flex:1}
+.todo-list b{font-size:13.5px}
+.todo-list small{font-size:12px;color:#4c5a53;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.todo-list em{font-style:normal;font-size:11.5px;font-weight:700;color:#a65a36;white-space:nowrap}
+.todo-buy button,.todo-task button,.todo-arrival button{border-color:#d8dcdb;background:#fff}
+.todo-buy em,.todo-task em,.todo-arrival em{color:#4c5a53}
+.todo-block .muted{margin:0;font-size:12.5px}
+
+.parts-mini{width:100%;border-collapse:collapse;font-size:12.5px;table-layout:fixed}
+.parts-mini th{text-align:left;font-weight:600;font-size:11px;color:#8a968f;padding:2px 6px 4px 0;border-bottom:1px solid #e6ebe8}
+.parts-mini th:nth-child(2){width:64px}.parts-mini th:nth-child(3){width:42%}
+.parts-mini td{padding:6px 6px 6px 0;border-bottom:1px solid #f0f3f1;vertical-align:top;word-break:keep-all;overflow-wrap:anywhere}
+.parts-mini td em{display:block;font-style:normal;font-size:10.5px;color:#3f7a6c;font-weight:700}
+.parts-mini td small{display:block;color:#8a968f;font-size:11px}
+.parts-mini tr.part-owned td{color:#8a968f}
+.parts-mini a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+.parts-open{margin-top:8px;width:100%;border:1px solid #d8dcdb;background:#fff;border-radius:10px;padding:7px 10px;font-size:12.5px;cursor:pointer;color:var(--ink);box-shadow:none}
+.parts-open:hover{background:#eef3f0}
+
+.parts-table td{vertical-align:top}.parts-table th:nth-child(2){min-width:92px}.parts-table th:nth-child(4){min-width:96px}
+.parts-qty b{display:block;white-space:nowrap}
+.parts-qty small,.parts-search,.parts-note{display:block;color:#6f7d75;font-size:11.5px}
+.parts-where{margin:0 0 4px;font-size:12.5px}
+.parts-note{margin-top:2px;line-height:1.5}.parts-note summary{cursor:pointer;color:#8a968f}
+.parts-mark{display:grid;gap:5px;justify-items:start}
+.parts-state{font-size:12px}.parts-state-ordered{color:#977537}.parts-state-received{color:#3f7a6c}.parts-state-problem{color:#c4442b}
+.parts-mark .mini{border:1px solid #d8dcdb;background:#fff;border-radius:999px;padding:3px 9px;font-size:11.5px;cursor:pointer;box-shadow:none;white-space:nowrap}
+.parts-others{margin-top:18px}.parts-others h4{margin:0 0 4px;font-size:13px}
+.parts-others ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
+
+.handoff-strip{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 10px}
+.handoff-strip>small{font-size:11.5px;color:#6f7d75;font-weight:600;margin-right:2px}
+.handoff-strip button{display:inline-flex;align-items:center;gap:6px;border:1px solid #d8dcdb;background:#fff;border-radius:999px;padding:5px 11px;font-size:12.5px;cursor:pointer;color:var(--ink);box-shadow:none}
+.handoff-strip button:hover:not(:disabled){background:#eef3f0}
+.handoff-strip button span:not(.agent-dot){color:#6f7d75;font-size:11.5px}
+.handoff-strip button em{font-style:normal;font-size:11.5px;font-weight:700;color:#3f7a6c}
+
+.file-group+.file-group{margin-top:10px}
+.file-group h4{margin:0;font-size:11px;font-weight:600;color:#8a968f;padding:0 8px}
+.file-group .status-list{margin-top:2px}

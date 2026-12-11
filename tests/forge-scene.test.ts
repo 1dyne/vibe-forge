@@ -23,9 +23,10 @@ describe("대장간 그림의 상태", () => {
     expect(roomLine(view(emptyBoard()), "hw")).toBe("");
   });
 
-  it("달그락이 일하는 중이면 작업 중이고, 지금 손댈 수 있는 카드의 이름을 보여준다", () => {
+  it("맡은 카드만 있으면 '맡은 일 있음'이고, 실제로 답하고 있을 때만 작업 중이다. 지금 손댈 수 있는 카드의 이름을 보여준다", () => {
     const v = view(seeded());
-    expect(roomState(v, "hw")).toBe("working");
+    expect(roomState(v, "hw")).toBe("queued");
+    expect(roomState(v, "hw", true)).toBe("working");
     expect(roomLine(v, "hw")).toBe("1단계 회로 · 값 읽기");
     expect(roomLine(v, "me")).toBe("하우징 저울판");
   });
@@ -68,7 +69,7 @@ describe("대장간 그림의 상태", () => {
 
   it("그 달그락의 카드가 모두 끝나야 끝남이다", () => {
     let board = moveCard(seeded(), "lid", { turn: "done" }, "me", T0);
-    expect(roomState(view(board), "me")).toBe("working");
+    expect(roomState(view(board), "me")).toBe("queued");
     board = moveCard(board, "body", { turn: "done" }, "me", T0);
     expect(roomState(view(board), "me")).toBe("done");
     expect(roomLine(view(board), "me")).toBe("끝났어요");

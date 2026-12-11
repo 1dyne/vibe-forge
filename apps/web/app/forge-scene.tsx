@@ -8,13 +8,14 @@ import { agentName } from "../lib/workflow";
 // 상자 옆에 앉아 있으면 현실을 기다리는 중. 누르면 그 달그락의 대장간이 열린다.
 // 작업대(board.ts)의 값만 본다. 따로 저장하는 것은 없다.
 
-export type RoomState = "my_turn" | "blocked" | "working" | "waiting" | "done" | "idle";
+// working = 그 달그락이 지금 실제로 답하고 있다. queued = 맡은 일은 있지만 지금 일하고 있지는 않다(lib/live-rooms.ts).
+export type RoomState = "my_turn" | "blocked" | "working" | "queued" | "waiting" | "done" | "idle";
 
 /** styles.css의 .agent-dot.dot-* 와 같은 색 */
 export const AGENT_COLOR: Record<AgentId, string> = { chief: "#9DD2C8", hwlead: "#B7B3D7", hw: "#9DA2DF", sw: "#AAC8DF", me: "#DCB2D2", id: "#F0DFA7" };
 /** 팀 색으로 칠한 달그락 그림 */
 const art = (room: AgentId, frame: "idle" | "thinking_1" | "thinking_2") => `/characters/${room === "chief" ? "" : `${room}/`}${frame}.png`;
-const STATE_LABEL: Record<RoomState, string> = { my_turn: "내 차례", blocked: "막힘", working: "작업 중", waiting: "기다리는 중", done: "끝남", idle: "쉬는 중" };
+const STATE_LABEL: Record<RoomState, string> = { my_turn: "내 차례", blocked: "막힘", working: "작업 중", queued: "맡은 일 있음", waiting: "기다리는 중", done: "끝남", idle: "쉬는 중" };
 
 /** 대장은 카드가 없어도 늘 있다. 나머지는 작업대에 카드가 있는 달그락만. */
 export function sceneRooms(board: BoardView): AgentId[] {
@@ -22,12 +23,13 @@ export function sceneRooms(board: BoardView): AgentId[] {
   return order.filter((room) => room === "chief" || board.rooms.some((r) => r.room === room));
 }
 
-export function roomState(board: BoardView, room: AgentId): RoomState {
+export function roomState(board: BoardView, room: AgentId, live = false): RoomState {
   const cards = board.cards.filter((card) => card.owner === room);
-  if (!cards.length) return "idle";
+  if (!cards.length) return live ? "working" : "idle";
   if (cards.some((card) => card.active && card.turn === "person")) return "my_turn";
   if (cards.some((card) => card.turn === "blocked")) return "blocked";
-  if (cards.some((card) => card.turn === "agent")) return "working";
+  if (live) return "working";
+  if (cards.some((card) => card.turn === "agent")) return "queued";
   if (cards.some((card) => card.turn === "waiting")) return "waiting";
   if (cards.every((card) => card.turn === "done")) return "done";
   // 앞 카드를 기다리는 사람 차례 카드만 남은 경우: 아직 알릴 때가 아니다.
@@ -38,13 +40,13 @@ const clip = (text: string, max = 34) => { const t = text.replace(/\s+/g, " ").t
 const day = (iso: string) => iso.slice(5, 10).replace("-", "/");
 
 /** 그 대장간 아래에 보일 한 줄 */
-export function roomLine(board: BoardView, room: AgentId): string {
+export function roomLine(board: BoardView, room: AgentId, live = false): string {
   const cards = board.cards.filter((card) => card.owner === room);
-  const state = roomState(board, room);
+  const state = roomState(board, room, live);
   if (state === "idle") return room === "chief" ? "이야기를 기다려요" : "";
   if (state === "my_turn") return clip(cards.find((card) => card.active && card.turn === "person")!.ask ?? "확인이 필요해요");
   if (state === "blocked") return clip(cards.find((card) => card.turn === "blocked")!.note ?? "막혔어요");
-  if (state === "working") return clip(cards.find((card) => card.turn === "agent" && card.active)?.title ?? cards.find((card) => card.turn === "agent")!.title);
+  if (state === "working" || state === "queued") { const card = cards.find((c) => c.turn === "agent" && c.active) ?? cards.find((c) => c.turn === "agent"); return card ? clip(card.title) : "답하고 있어요"; }
   if (state === "waiting") {
     const card = cards.find((c) => c.turn === "waiting");
     if (!card) return "앞 일을 기다려요";
@@ -126,12 +128,12 @@ function Station({ room, state, count, selected, live, compact, late }: { room: 
   </svg>;
 }
 
-export default function ForgeScene({ board, shortNames, activeRoom, liveRoom, onRoom, compact = false }: {
+export default function ForgeScene({ board, shortNames, activeRoom, liveRooms, onRoom, compact = false }: {
   board: BoardView; shortNames: boolean;
   /** 지금 대화창에 열려 있는 대장간 */
   activeRoom: AgentId | null;
-  /** 지금 답하고 있는 달그락 */
-  liveRoom: AgentId | null;
+  /** 지금 실제로 답하고 있는 달그락들(lib/live-rooms.ts). 여기에 있을 때만 망치질을 그린다 */
+  liveRooms: AgentId[];
   onRoom: (room: AgentId) => void;
   /** true = 작업대 위에 얹는 낮은 띠, false = 넉넉한 그림 */
   compact?: boolean;
@@ -153,15 +155,16 @@ export default function ForgeScene({ board, shortNames, activeRoom, liveRoom, on
     </div>}
 
     {rooms.map((room) => {
-      const state = roomState(board, room);
+      const live = liveRooms.includes(room);
+      const state = roomState(board, room, live);
       const info = board.rooms.find((r) => r.room === room);
       const count = info?.myTurn ?? 0;
-      const line = roomLine(board, room);
+      const line = roomLine(board, room, live);
       const name = agentName(room, shortNames);
       const late = board.cards.some((card) => card.owner === room && card.overdue);
       const label = `${name} 대장간 · ${count > 0 ? `내 차례 ${count}개` : STATE_LABEL[state]}${line && count === 0 ? ` · ${line}` : ""}`;
       return <button key={room} type="button" className={`fs-room fs-is-${state}${activeRoom === room ? " fs-active" : ""}`} aria-label={label} aria-current={activeRoom === room ? "true" : undefined} title={line || STATE_LABEL[state]} onClick={() => onRoom(room)}>
-        <Station room={room} state={state} count={count} selected={activeRoom === room} live={liveRoom === room} compact={compact} late={late} />
+        <Station room={room} state={state} count={count} selected={activeRoom === room} live={live} compact={compact} late={late} />
         <span className="fs-text">
           <b><i className="fs-dot" style={{ background: AGENT_COLOR[room] }} />{name}</b>
           {compact
