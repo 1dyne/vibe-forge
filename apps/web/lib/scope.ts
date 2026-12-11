@@ -120,7 +120,7 @@ export const BLOCK_KEYS = {
   brain: "생각하기 (두뇌)", connect: "연결", power: "전원", body: "몸", sense: "느끼기 (센서)"
 } as const;
 export type BlockKey = keyof typeof BLOCK_KEYS;
-export type BlockOption = { name: string; costKRW: number | null; difficulty: 1 | 2 | 3 | 4 | 5; good: string; tradeoff: string };
+export type BlockOption = { name: string; costKRW: number | null; difficulty: 1 | 2 | 3 | 4 | 5; good: string; tradeoff: string; /** 사용자가 이미 가진 부품을 쓰는 선택 */ usesOwned?: boolean };
 export type FunctionBlock = {
   key: BlockKey;
   /** 이 물건에서 이 블록이 하는 일 */
@@ -128,12 +128,18 @@ export type FunctionBlock = {
   options: BlockOption[];
   /** 달그락의 권고 (options의 번호) */
   recommended: number;
+  /** 재고를 생각하지 않았을 때 이 일에 가장 맞는 선택 (options의 번호). 가진 부품을 권고할 때는 꼭 적는다. 권고와 다르면 화면이 둘을 나란히 보여 준다 */
+  bestFit?: number;
   why: string;
   /** 사람이 고른 것 (화면에서). 없으면 아직 안 고름 → 권고대로 간다고 가정 */
   chosen?: number | null;
   chosenAt?: string;
 };
 
+/** 선택지 이름이나 이유에 "가진 부품"이라는 뜻의 말이 있는지 */
+const OWNED_WORDS = /(?<![을를]\s?)(가진|가지고\s*(계신|있는)|갖고\s*(계신|있는))|보유\s*(중|한|하신)|집에\s*있|재고가\s*있/;
+/** 권고가 재고 때문에 최선과 달라졌는가. 달라졌으면 최선의 선택지를 준다 */
+export const betterIfBuying = (block: FunctionBlock): BlockOption | null => block.bestFit != null && block.bestFit !== block.recommended ? block.options[block.bestFit] ?? null : null;
 export const chosenOption = (block: FunctionBlock) => block.options[block.chosen ?? block.recommended] ?? block.options[0];
 
 /** 다음 칸의 이름 */
@@ -183,6 +189,11 @@ export function checkScope(scope: Omit<ProjectScope, "territory" | "checkAt" | "
     if (seen.has(block.key)) errors.push(`기능 블록 '${BLOCK_KEYS[block.key]}'이 두 번 있어요. 한 블록에 선택지를 모아 주세요.`);
     seen.add(block.key);
     if (block.recommended < 0 || block.recommended >= block.options.length) errors.push(`'${BLOCK_KEYS[block.key]}'의 recommended(${block.recommended})가 선택지 번호(0~${block.options.length - 1}) 밖이에요.`);
+    // 재고 때문에 권고가 기울지 않게: 가진 부품을 권고하면 "재고가 없다면 무엇을 권할지"를 함께 적게 한다
+    const rec = block.options[block.recommended];
+    if (block.bestFit != null && (block.bestFit < 0 || block.bestFit >= block.options.length)) errors.push(`'${BLOCK_KEYS[block.key]}'의 bestFit(${block.bestFit})이 선택지 번호(0~${block.options.length - 1}) 밖이에요.`);
+    else if (rec && !rec.usesOwned && OWNED_WORDS.test(`${rec.name} ${block.why}`)) errors.push(`'${BLOCK_KEYS[block.key]}'의 권고 '${rec.name}'는 가진 부품을 쓰는 선택으로 읽혀요. 그 선택지에 usesOwned: true를 적고, 재고가 없다고 치면 무엇을 권할지 bestFit에 options 번호로 적어 주세요(그래도 같은 선택이면 같은 번호). 가진 부품이 아니면 이름과 이유에서 '가진'이라는 말을 빼 주세요.`);
+    else if (rec?.usesOwned && block.bestFit == null) errors.push(`'${BLOCK_KEYS[block.key]}'에서 가진 부품을 쓰는 '${rec.name}'를 권고했어요. 재고가 없다고 치면 이 일에 무엇이 가장 맞는지 bestFit에 options 번호로 적어 주세요(그래도 같은 선택이면 ${block.recommended}). 더 맞는 부품이 선택지에 없으면 선택지로 더한 뒤 그 번호를 적어요.`);
   }
   if (!scope.blocks.some((b) => b.key === "brain")) notes.push("'생각하기(두뇌)' 블록이 없어요. 두뇌가 어디 있는지(바깥/몸 안)가 급을 가르니 넣어 주세요.");
   if (!scope.blocks.some((b) => b.key === "power")) notes.push("'전원' 블록이 없어요. USB·전지·어댑터 중 무엇인지 넣어 주세요.");

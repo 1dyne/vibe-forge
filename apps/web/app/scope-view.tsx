@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { LocalProject } from "../lib/project-types";
 import { AnalysisView, Flames } from "./analysis-view";
 import { ResearchView } from "./research-view";
-import { BLOCK_KEYS, BRAIN, MOTION, MOTION_ORDER, PRICE_BAND, RECEIPT_KINDS, chosenOption, receiptTotals, referenceFindings, type ProjectReference } from "../lib/scope";
+import { BLOCK_KEYS, BRAIN, MOTION, MOTION_ORDER, PRICE_BAND, RECEIPT_KINDS, betterIfBuying, chosenOption, receiptTotals, referenceFindings, type ProjectReference } from "../lib/scope";
 
 // 첫 대화: 이건 어떤 급의 물건인지 → 무엇으로 이루어지는지(기능 블록, 사람이 고름) → 따라 해 보고 싶은 링크 → 왜 최소 이만큼 드는지(영수증).
 // 데이터는 달그락이 도구(set_project_scope·record_reference·set_build_plan)로 넣고, 사람은 고르기·링크 넣기만 한다.
@@ -60,13 +60,15 @@ export function ScopeView({ project, onAction, busy, connectorOnly = false }: { 
             {block.options.map((o, i) => {
               const on = (block.chosen ?? block.recommended) === i;
               return <button type="button" role="radio" aria-checked={on} key={i} className={`scope-option${on ? " on" : ""}`} disabled={busy} onClick={() => onAction({ action: "scope_choose", blockKey: block.key, option: i })}>
-                <span className="so-head"><b>{o.name}</b>{block.recommended === i && <span className="pill">★ 권고</span>}</span>
+                <span className="so-head"><b>{o.name}</b>{block.recommended === i && <span className="pill">★ 권고</span>}{o.usesOwned && <span className="pill owned">가진 부품</span>}{block.bestFit === i && block.bestFit !== block.recommended && <span className="pill fit">재고가 없다면 이것</span>}</span>
                 <span className="so-meta">{won(o.costKRW)} · 난이도 {stars(o.difficulty)}</span>
                 <span className="so-good">좋은 점: {o.good}</span>
                 <span className="so-lose">포기: {o.tradeoff}</span>
               </button>;
             })}
           </div>
+          {betterIfBuying(block) && <p className="scope-stock-note">권고(★)는 가진 부품을 쓰려고 고른 것이에요. 재고를 생각하지 않으면 <b>{betterIfBuying(block)!.name}</b>가 이 일에 더 맞아요. 둘의 차이를 보고 골라 주세요.</p>}
+          {!betterIfBuying(block) && block.options[block.recommended]?.usesOwned && block.bestFit === block.recommended && <p className="muted">권고(★)는 가진 부품이에요. 재고가 없었어도 같은 것을 권했을 선택이에요.</p>}
           <p className="muted">{block.chosen == null ? `아직 안 골랐어요 → 권고대로 '${current.name}'로 가요. 이유: ${block.why}` : `골랐어요: ${current.name}`}</p>
         </fieldset>;
       })}
