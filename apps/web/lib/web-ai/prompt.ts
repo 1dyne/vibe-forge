@@ -125,7 +125,7 @@ export function volatileNote(s: TurnSituation): string {
   return [
     s.projectId
       ? `지금 열려 있는 달그락 프로젝트 ID: ${s.projectId}${s.projectName ? ` (${s.projectName})` : ""}. 모든 도구 호출에 이 ID를 쓴다. 이 턴의 첫 도구 호출 전에 get_project로 현재 단계와 다음 할 일을 확인한다.`
-      : "지금은 열린 프로젝트가 없다. 사용자가 만들고 싶은 것을 말하면 create_project로 새 프로젝트를 만들고 이어간다. 인사나 질문뿐이면 프로젝트를 만들지 않는다.",
+      : "지금은 열린 프로젝트가 없다. 사용자가 만들고 싶은 것을 말하면 create_project로 새 프로젝트를 만들고 이어간다. 인사나 질문뿐이면 프로젝트를 만들지 않는다. 이미 있는 프로젝트를 임의로 골라 쓰지 않는다(서버가 거절한다). 사용자가 있던 프로젝트 이야기를 하면 화면 왼쪽 목록에서 그 프로젝트를 열고 다시 말해 달라고 한다.",
     s.channel !== "main" && s.channel !== "chief" ? `이 대화는 ${ROOM_NAMES[s.channel] ?? s.channel} 달그락의 대장간이다(도구에 쓰는 id는 "${s.channel}"). 그 역할로만 답한다.` : "이 대화는 메인 방이다. 대장 달그락으로서 전체 흐름을 이끈다.",
     s.mode === "evaluate" ? "평가 모드: 파일을 만들거나 설계를 바꾸지 않는다. 검사·관측 요청과 사람이 확인할 것만 말하고 기록한다." : "",
     s.droppedHistory && s.droppedHistory > 0 ? droppedHistoryNote(s.droppedHistory) : "",

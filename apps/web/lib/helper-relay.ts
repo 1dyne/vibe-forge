@@ -129,6 +129,23 @@ export class RelayError extends Error {
   constructor(public code: "offline" | "busy" | "not_found" | "not_ready", message: string) { super(message); }
 }
 
+/**
+ * 프로젝트를 열지 않은 대화의 문. 그 대화가 도는 동안 AI는 이 대화에서 새로 만든 프로젝트에만 쓸 수 있다.
+ * 이미 있는 프로젝트를 AI가 골라 쓰면, 사람은 보고 있지도 않은 프로젝트가 바뀌고 화면은 엉뚱한 곳으로 넘어간다.
+ * made: 이 대화에서 create_project로 만든 프로젝트.
+ */
+const looseMade = new WeakMap<HelperJob, Set<string>>();
+const looseJob = (userId: string) => { sweep(); return [...state.jobs.values()].find((job) => job.userId === userId && !job.finished && !job.shape3d && job.projectId === null) ?? null; };
+export function noteLooseCreated(userId: string, projectId: string): void {
+  const job = looseJob(userId); if (!job) return;
+  looseMade.set(job, (looseMade.get(job) ?? new Set()).add(projectId));
+}
+/** 프로젝트 없는 대화 중에 이 프로젝트에 쓰면 안 되는가 */
+export function looseWriteBlocked(userId: string, projectId: string): boolean {
+  const job = looseJob(userId);
+  return !!job && !looseMade.get(job)?.has(projectId);
+}
+
 export function enqueueJob(input: { userId: string; projectId: string | null; channel: string; text: string; model?: string | null; images?: HelperImage[] }): HelperJob {
   sweep();
   if (!helperStatus(input.userId).online) throw new RelayError("offline", "컴퓨터의 달그락 연결 앱이 꺼져 있어요. 연결 앱을 켜면 여기서 바로 대화할 수 있어요.");

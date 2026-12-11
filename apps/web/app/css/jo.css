@@ -122,3 +122,4 @@
 .active-folder>.folder-heading .folder-delete:hover{opacity:1;color:#ffd0cc}
 @media(pointer:coarse){.dd-switch,.dd-changed button,.dd-jump,.dd-more,.concept-tabs button,.jo-records summary{min-height:44px}.attach-menu button,.command-list button{padding:11px 10px}.file-chip button{width:32px;height:32px}.dd-ask-input button,.dd-ask-actions button{min-height:44px}}
 @media(prefers-reduced-motion:reduce){.jo-records,.jo-records summary::after,.dd-switch i,.dd-switch i::after{transition:none}}
+.carried-note{font-size:12px;color:#6f7d75;text-align:center;margin:4px 0 10px;padding:6px 10px;border-radius:10px;background:#f3f6f4}

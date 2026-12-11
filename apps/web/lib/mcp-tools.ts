@@ -69,7 +69,7 @@ import { tools as referenceTools, GUIDE_SECTION as REFERENCE_GUIDE, referenceNex
 import { referenceBrief } from "./reference-build/core";
 import { uploadsBrief } from "./uploads/service";
 import { shape3dBrief } from "./shape3d";
-import { helperStatus } from "./helper-relay";
+import { helperStatus, looseWriteBlocked, noteLooseCreated } from "./helper-relay";
 import { fabricationNext, flagAfterCircuitChange, formChangeReasons, fitShortages, housingChangeReasons, housingStatus, housingStepBlockers, recheckOf, requiredInner, requiredOpenings } from "./housing-fit";
 import { BLOCK_KEYS, checkReceipt, receiptTotals, referenceFindings, RECEIPT_KINDS, PRICE_BAND } from "./scope";
 import { BUDGET_MAX_KRW } from "./profile-schema";
@@ -1959,6 +1959,7 @@ export function recordAssembly(p: LocalProject, step: number, cardId: string | n
 /** 이 길(web: 웹 안의 AI / own: 커넥터·연결 앱)에서 보이는 도구인지 */
 export const toolVisible = (tool: Pick<ToolDefinition, "only">, path: "web" | "own") => !tool.only || tool.only === path;
 
+export const LOOSE_BLOCKED = "지금 사용자는 프로젝트를 열지 않은 화면에서 이야기하고 있어요. 이 대화에서는 이미 있는 프로젝트를 바꾸지 않아요(읽는 것은 돼요). 어느 프로젝트에 넣을지 임의로 고르지 말고, 사용자에게 화면 왼쪽 목록에서 그 프로젝트를 열고 다시 말해 달라고 해 주세요. 새로 만드는 이야기라면 create_project로 새 프로젝트를 만들어 거기에 이어 가요.";
 export async function callTool(name: string, input: unknown, context: ToolContext): Promise<{ content: Array<{ type: "text"; text: string }>; structuredContent?: Record<string, unknown>; isError?: boolean }> {
   const tool = TOOLS.find((item) => item.name === name);
   // 길마다 쓸 수 있는 도구가 다르다: only가 web이면 웹 안의 AI만, own이면 커넥터·연결 앱만 부를 수 있다
@@ -1972,7 +1973,10 @@ export async function callTool(name: string, input: unknown, context: ToolContex
     const writes = typeof projectRef === "string" && !tool.annotations?.readOnlyHint && tool.name !== "report_progress";
     // 설계 정리의 바뀐 구역: 호출 앞의 구역 지문을 적어 두었다가 뒤의 것과 견준다. 세 경로가 모두 이 함수를 지나므로 여기서 한다 (lib/design-doc.ts)
     const docBefore = writes && /^[0-9a-f-]{36}$/i.test(projectRef as string) ? await getProject(projectRef as string).then((p) => p && p.ownerId === context.user.id ? { prints: sectionPrints(p), ids: new Set(p.messages.map((m) => m.id)) } : null).catch(() => null) : null;
+    // 프로젝트를 열지 않은 대화에서는 이미 있는 프로젝트에 쓰지 않는다(그 대화에서 새로 만든 것에는 쓴다). lib/helper-relay.ts
+    if (writes && looseWriteBlocked(context.user.id, projectRef as string)) return { content: [{ type: "text", text: LOOSE_BLOCKED }], isError: true };
     const result = await tool.run(input ?? {}, context);
+    if (name === "create_project" && result.data && typeof (result.data as { id?: unknown }).id === "string") noteLooseCreated(context.user.id, (result.data as { id: string }).id);
     if (writes) {
       await annotateProject(projectRef as string, (p) => { if (p.ownerId !== context.user.id) return; pushActivity(p, { source: "tool", title: tool.title, detail: result.text.split("\n")[0].slice(0, 160) }); if (docBefore) noteDocChanges(p, docBefore.prints, docBefore.ids); }).catch(() => {});
     }
