@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { DUMMY_HINT } from "../assets/types";
 import { z } from "zod";
 import { mutateProject } from "../local-project-store";
 import { kit, projectIdSchema, ToolError, type ToolDefinition } from "../tool-kit";
@@ -245,7 +246,7 @@ export const tools: ToolDefinition[] = [{
   }
 }, {
   name: "list_shape_uploads", title: "올린 외형 파일의 요약 읽기",
-  description: "사람이 작업대의 '외형 파일'에 올린 STL·3MF·STEP의 요약을 읽는다: 치수(가로×세로×높이), 부피 어림, 닫힌 면인지, 삼각형 수, 메시 검사 결과, 이어진 하우징 부위, 안 부품이 들어가는지(바깥 상자 기준). 파일마다 속(inside)도 함께 온다: 이미 속이 비었는지(막힌 빈 속·얇은 껍데기·속이 찬 덩어리·판정하지 못함), 안 부품에 어느 방향으로 얼마나 모자란지, 이 파일의 치수에 맞춘 슬라이서 속 비우기 안내(벽 줄 수, 속 채움 0%, 가르는 자리, 끼움 자리), 달그락이 만들어 주는 것(가르는 자리 제안, 부품 받침대 STL). 사람이 화면에서 '속 비우기'를 눌렀으면 서버가 만든 속 빈 파일의 결과도 온다(inside.made 글, hollowed 값: 벽 두께, 닫힌 덩어리인지, 겉·빈 속·재료 부피, 다시 잰 가장 얇은 벽, 빈 속의 상자, 부품 상자가 들어가는지, 가른 조각, 가른 두 쪽의 맞춤 턱과 핀(joint: 넣었는지, 끼움 여유와 그 값이 온 곳, 턱의 높이·폭·끊긴 구간, 핀의 지름·수·덧살, 서버가 맞대 본 것, 못 넣었으면 이유), 물 빼는 구멍, 격자 간격과 걸린 시간). 속 비우기를 실행하는 것은 사람뿐이고 너는 결과만 읽는다. 파일 내용은 읽지 못하고, 너는 파일을 올릴 수도 없다(사람이 화면에서 올린다). 원작의 외형 파일 가운데 아직 올라오지 않은 것과 받을 주소도 함께 돌려준다.",
+  description: "사람이 작업대의 '외형 파일'에 올린 STL·3MF·STEP의 요약을 읽는다(기본으로 주는 사람 몸 더미는 여기 없다. 그것은 list_assets의 human/male·human/female이다): 치수(가로×세로×높이), 부피 어림, 닫힌 면인지, 삼각형 수, 메시 검사 결과, 이어진 하우징 부위, 안 부품이 들어가는지(바깥 상자 기준). 파일마다 속(inside)도 함께 온다: 이미 속이 비었는지(막힌 빈 속·얇은 껍데기·속이 찬 덩어리·판정하지 못함), 안 부품에 어느 방향으로 얼마나 모자란지, 이 파일의 치수에 맞춘 슬라이서 속 비우기 안내(벽 줄 수, 속 채움 0%, 가르는 자리, 끼움 자리), 달그락이 만들어 주는 것(가르는 자리 제안, 부품 받침대 STL). 사람이 화면에서 '속 비우기'를 눌렀으면 서버가 만든 속 빈 파일의 결과도 온다(inside.made 글, hollowed 값: 벽 두께, 닫힌 덩어리인지, 겉·빈 속·재료 부피, 다시 잰 가장 얇은 벽, 빈 속의 상자, 부품 상자가 들어가는지, 가른 조각, 가른 두 쪽의 맞춤 턱과 핀(joint: 넣었는지, 끼움 여유와 그 값이 온 곳, 턱의 높이·폭·끊긴 구간, 핀의 지름·수·덧살, 서버가 맞대 본 것, 못 넣었으면 이유), 물 빼는 구멍, 격자 간격과 걸린 시간). 속 비우기를 실행하는 것은 사람뿐이고 너는 결과만 읽는다. 파일 내용은 읽지 못하고, 너는 파일을 올릴 수도 없다(사람이 화면에서 올린다). 원작의 외형 파일 가운데 아직 올라오지 않은 것과 받을 주소도 함께 돌려준다.",
   inputSchema: { type: "object", additionalProperties: false, required: ["projectId"], properties: { projectId: projectIdSchema } },
   annotations: { readOnlyHint: true },
   run: async (input, context) => {
@@ -256,7 +257,7 @@ export const tools: ToolDefinition[] = [{
     const waiting = referenceBrief(project)?.shapeFiles.filter((f) => !f.uploaded.length) ?? [];
     const lines = uploads.map((u) => `- ${u.name} (${u.format.toUpperCase()}, id ${u.id})${u.measure ? ` · 가로 ${u.measure.sizeMm[0].toFixed(1)} × 세로 ${u.measure.sizeMm[1].toFixed(1)} × 높이 ${u.measure.sizeMm[2].toFixed(1)}mm · 삼각형 ${u.measure.triangles}개 · ${u.measure.watertight ? "닫힌 면" : `닫히지 않음(열린 모서리 ${u.measure.openEdges})`} · 부피 ${u.measure.volumeMm3 == null ? "확인하지 못함" : `${Math.round(u.measure.volumeMm3 / 100) / 10}cm³`}` : ` · ${u.note ?? "치수를 재지 못했어요"}`}${u.regionName ? ` · 부위 '${u.regionName}'에 이어짐` : " · 아직 부위에 잇지 않음"}\n  들어가는지: ${u.fit.message} (${u.fit.basis})${u.findings.filter((f) => f.severity !== "info").length ? `\n  검사: ${u.findings.filter((f) => f.severity !== "info").slice(0, 4).map((f) => f.message).join(" / ")}` : ""}${u.origin ? `\n  출처: 그림 '${u.origin.image}'에서 ${u.origin.tool}로 만든 외형 (${u.origin.license}). 가중치 라이선스는 확인하지 못함` : ""}${u.needsScale ? "\n  크기: 실제 치수가 없는 파일이에요. 위 치수는 믿지 말고, 사람에게 화면에서 가장 긴 변을 몇 mm로 할지 정해 달라고 하세요." : u.scale ? `\n  크기: 사람이 가장 긴 변을 ${u.scale.longestMm}mm로 맞췄어요` : ""}\n${hollowText(u.inside)}`);
     const text = [
-      uploads.length ? `올린 외형 파일 ${uploads.length}개예요.\n${lines.join("\n")}` : "아직 올린 외형 파일이 없어요. 파일은 사람이 작업대의 '외형 파일'에서 올려요.",
+      uploads.length ? `올린 외형 파일 ${uploads.length}개예요.\n${lines.join("\n")}` : `아직 올린 외형 파일이 없어요. 파일은 사람이 작업대의 '외형 파일'에서 올려요.\n${DUMMY_HINT}`,
       waiting.length ? `원작의 외형 파일 가운데 아직 올라오지 않은 것:\n${waiting.map((f) => `- ${f.name}: ${f.ask}`).join("\n")}` : "",
       `올릴 수 있는 형식: ${FORMAT_SUPPORT.map((f) => f.label).join(", ")}. ${REFUSED_FORMATS}`
     ].filter(Boolean).join("\n\n");

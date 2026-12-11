@@ -19,7 +19,7 @@ const line = (a: AssetInfo) => `- ${a.id} — ${a.name} · ${a.sizeMm.join("×")
 export const tools: ToolDefinition[] = [
   {
     name: "list_assets", title: "기본 제공 에셋 찾기", annotations: { readOnlyHint: true },
-    description: "달그락이 기본으로 주는 3D 에셋의 목록을 본다: 사람 몸(남·여, 뼈대가 있어 자세를 바꿀 수 있다), 사람 몸속 해부 구조(뼈·근육·장기·혈관·신경), 로봇 부품(서보·모터·바퀴·프로파일·전지), 로봇 조합(차체·팔·집게), 크기를 견줄 물건(책상·의자·스마트폰), 부품 카드의 전자 부품. 사람 몸에 차는 물건, 사람이 쓰는 물건의 크기, 로봇의 배치를 이야기하거나 설계할 때, 그리고 사람 몸을 코드로 그리거나 계산해야 할 때 먼저 부른다. 프로젝트를 바꾸지 않는다.",
+    description: "달그락이 기본으로 주는 3D 에셋의 목록을 본다: 사람 몸(남·여, 뼈대가 있어 자세를 바꿀 수 있다), 사람 몸속 해부 구조(뼈·근육·장기·혈관·신경), 로봇 부품(서보·모터·바퀴·프로파일·전지), 로봇 조합(차체·팔·집게), 크기를 견줄 물건(책상·의자·스마트폰), 부품 카드의 전자 부품. 사람 몸에 차는 물건, 사람이 쓰는 물건의 크기, 로봇의 배치를 이야기하거나 설계할 때, 그리고 사람 몸을 코드로 그리거나 계산해야 할 때 먼저 부른다. 사용자가 '더미'·'마네킹'·'사람 모형'을 찾을 때도 이 도구다(올린 파일이 아니라 여기 있는 human/male, human/female). 프로젝트를 바꾸지 않는다.",
     inputSchema: { type: "object", additionalProperties: false, properties: { category: { type: "string", enum: Object.keys(CATEGORY_LABEL), description: "갈래. 비우면 전부" }, query: { type: "string", description: "이름에 들어간 말 (예: 서보, 사람, esp32)" } } },
     run: async (input) => {
       const { category, query } = z.object({ category: z.string().max(20).optional(), query: z.string().max(60).optional() }).strict().parse(input);
@@ -77,10 +77,11 @@ export const tools: ToolDefinition[] = [
 
 export const GUIDE_SECTION = `## 기본 제공 에셋 (list_assets, get_asset, show_concept의 assets)
 - 달그락에는 이름으로 불러 쓰는 3D 에셋이 있다: 사람 몸(human/male, human/female), 사람 몸속 구조(${ANATOMY.id}), 로봇 부품과 조합, 크기를 견줄 물건, 부품 카드의 전자 부품. list_assets로 찾는다.
+- **더미**: 사용자가 '더미'·'마네킹'·'사람 모형'이라고 하면 기본으로 주는 사람 몸 에셋(human/male, human/female)을 뜻한다. 올릴 필요가 없는 것이라 '외형 파일'에서 찾지 않고, '더미가 없다'거나 '올려 달라'고 말하지 않는다. list_assets와 get_asset으로 읽어 show_concept의 assets에 세운다. 사용자가 자기 파일을 직접 올렸다고 말한 경우에만 list_shape_uploads를 본다.
 - 쓰는 때: 몸에 차거나 몸에 닿는 물건(웨어러블·보조기·재활 기기), 사람이 쥐거나 앉거나 올려놓고 쓰는 물건의 크기와 자리, 로봇의 뼈대와 배치, 그리고 사람 몸을 코드로 그리거나 관절 각도를 계산해야 할 때.
 - 에셋은 재료일 뿐이다. 물건을 몸의 어디에 붙일지, 부품을 어디에 놓을지는 네가 정한다. get_asset으로 관절 자리·마디 길이·둘레·겉면까지의 거리(사람 몸), 부품의 이름과 자리(몸속 구조), 축과 고정면(로봇 부품)을 읽고, 그 숫자로 position을 계산해 show_concept에 넣는다. 서버는 자리를 대신 정해 주지 않는다.
 - 사용자의 성별·키를 알면 그에 맞는 몸과 heightMm을 쓴다. 모르면 묻거나, 가정한 것을 말한다. 평균 체형 모델이라 실제 사람과 다르니, 띠 길이처럼 몸 치수에 걸리는 값은 사용자가 잰 값으로 확인한다.
 - 몸속 구조는 성인 남성 한 사람의 실제 몸에서 나온 모델이다(여성의 몸속 구조는 없다). 뼈나 근육의 자리를 근거로 삼을 때는 그렇게 말하고, 건강에 닿는 판단은 전문가의 확인이 필요하다고 말한다.
 - 치수의 근거가 '대표값'인 부품은 실물과 다를 수 있다. 맞춤이 중요한 자리(나사 구멍, 끼움)는 사용자가 실물을 재거나 판매 페이지의 도면을 줄 때까지 확정하지 않는다.
 - 사람 몸이나 부품을 코드에서 써야 하면(앱의 3D 화면, 자세 계산) get_asset의 files 주소에 있는 GLB와 JSON을 그대로 받아 쓴다. 새로 그리지 않는다.
-- 사용자가 자기 메시(더미, 스캔한 몸, 기성품 모양)를 작업대의 '외형 파일'에 올렸으면(STL·3MF·GLB·OBJ) list_shape_uploads로 id와 크기를 읽고 show_concept의 assets에 { asset: "upload/<id>" }로 세운다. 파일의 −y쪽을 앞으로 보고 바닥 가운데가 position에 온다. 방향이 다르면 rotation으로 돌리고, heightMm로 높이를 맞춘다. 올린 메시에는 관절 자리가 없으니, 자리는 크기(sizeMm)와 화면을 본 사용자의 말로 잡는다. 목록에 없으면 올라오지 않은 것이니 다시 올려 달라고 한다.`;
+- 사용자가 자기 메시(직접 만든 몸 모형, 스캔한 몸, 기성품 모양)를 작업대의 '외형 파일'에 올렸으면(STL·3MF·GLB·OBJ) list_shape_uploads로 id와 크기를 읽고 show_concept의 assets에 { asset: "upload/<id>" }로 세운다. 파일의 −y쪽을 앞으로 보고 바닥 가운데가 position에 온다. 방향이 다르면 rotation으로 돌리고, heightMm로 높이를 맞춘다. 올린 메시에는 관절 자리가 없으니, 자리는 크기(sizeMm)와 화면을 본 사용자의 말로 잡는다. 목록에 없으면 올라오지 않은 것이니 다시 올려 달라고 한다.`;
