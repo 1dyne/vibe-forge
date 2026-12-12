@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { RelayError, enqueueJob, helperReadsDocs, helperStatus } from "../../../../lib/helper-relay";
+import { RelayError, carriedNote, enqueueJob, helperReadsDocs, helperStatus, photosForTurn } from "../../../../lib/helper-relay";
 import { getProject, mutateProject } from "../../../../lib/local-project-store";
 import { MAX_PHOTOS, checkPhotos, photoProblemText } from "../../../../lib/photo-rules";
 import { attachText, attachTotalProblem, checkDocs, checkTextFiles, fileProblemText, sentNote } from "../../../../lib/attach-rules";
@@ -52,7 +52,10 @@ async function handlePOST(request: NextRequest) {
   if (path === "own") return NextResponse.json({ error: "컴퓨터의 달그락 연결 앱이 꺼져 있어요. 연결 앱을 켜면 여기서 바로 대화할 수 있어요.", code: "offline" }, { status: 409 });
   // PDF는 웹 안의 AI와, PDF를 받을 줄 아는 연결 앱(0.6.1부터)이 읽는다. 그보다 옛 연결 앱은 문서 자리를 몰라 말없이 버리므로 막는다.
   if (path !== "server" && docs.ok.length && !helperReadsDocs(helperStatus(viewer.user.id).version)) return NextResponse.json({ error: `붙인 파일을 받지 못해서 보내지 않았어요.\n${fileProblemText(docs.ok.map((d) => ({ name: d.name, problem: "pdf_path" as const })))}`, code: "file_rejected" }, { status: 400 });
-  const images = photos.ok;
+  // 이번 말에 사진이 없으면, 같은 대장간에서 방금(한 시간 안) 붙인 사진을 함께 보낸다 (lib/helper-relay.ts photosForTurn)
+  const turnPhotos = photosForTurn(viewer.user.id, project?.id ?? null, input.channel, photos.ok);
+  const images = turnPhotos.images;
+  const again = turnPhotos.carriedOver ? carriedNote(images.length) : "";
   // 다시 응답 받기: 이 대장간에서 내가 마지막으로 한 말을 다시 보낸다. 새로 적지 않고, 그 말의 답을 새 답으로 바꾼다.
   if (input.regenerate) {
     const mine = project?.messages.filter((m) => (m.channel ?? "main") === input.channel && m.role === "user").at(-1);
@@ -60,7 +63,7 @@ async function handlePOST(request: NextRequest) {
     input.text = mine.text;
     input.retry = true;
   }
-  const saidText = input.regenerate ? input.text : `${input.text}${sentNote(images.length, [...files.ok, ...docs.ok].map((f) => f.name))}`;
+  const saidText = input.regenerate ? input.text : `${input.text}${sentNote(photos.ok.length, [...files.ok, ...docs.ok].map((f) => f.name))}`;
   try {
     // 말을 먼저 기록하고 넘긴다. 연결 앱은 일을 받을 때 기록을 함께 읽는다.
     // 다시 보내기: 방금 기록한 같은 말이 끝자락에 있으면 한 번 더 적지 않는다.
@@ -74,11 +77,11 @@ async function handlePOST(request: NextRequest) {
     const analysisFirst = !!(project && input.instruction && !ideaBuildingDone(project));
     const instruction = !!input.instruction && !analysisFirst;
     if (path === "server") {
-      const started = await startServerTurn({ user: viewer.user, vault: viewer.vault, project, channel: input.channel, text: input.text, attach: attachText(files.ok), docs: docs.ok, images, redoOf: input.retry ? saidText : null, mode: input.mode ?? "work", instruction, analysisFirst, dashboardUrl: publicUrl(request, "/").toString() });
+      const started = await startServerTurn({ user: viewer.user, vault: viewer.vault, project, channel: input.channel, text: input.text, attach: `${attachText(files.ok)}${again}`, docs: docs.ok, images, redoOf: input.retry ? saidText : null, mode: input.mode ?? "work", instruction, analysisFirst, dashboardUrl: publicUrl(request, "/").toString() });
       if ("status" in started) return NextResponse.json({ error: started.error, code: started.code, balanceUsd: started.balanceUsd, project }, { status: started.status });
       return NextResponse.json({ jobId: started.job.id, project, path, analysisFirst });
     }
-    const job = enqueueJob({ userId: viewer.user.id, projectId: project?.id ?? null, channel: input.channel, text: `${input.text}${attachText(files.ok)}`, model: input.model ?? null, images, docs: docs.ok, redoOf: input.retry ? saidText : null });
+    const job = enqueueJob({ userId: viewer.user.id, projectId: project?.id ?? null, channel: input.channel, text: `${input.text}${attachText(files.ok)}${again}`, model: input.model ?? null, images, docs: docs.ok, redoOf: input.retry ? saidText : null });
     return NextResponse.json({ jobId: job.id, project });
   } catch (error) {
     if (error instanceof RelayError) return NextResponse.json({ error: error.message, code: error.code }, { status: 409 });

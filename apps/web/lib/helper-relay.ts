@@ -211,6 +211,28 @@ export function putTurnAnswer<M extends { role: string; text: string; channel?: 
   }
   messages.push(answer);
 }
+// 방금 붙인 사진을 다음 말에서도 보게 한다.
+// 사진은 붙인 그 턴에만 모델에 갔다. 그래서 사진을 보내고 다음 말로 "이걸로 디자인해 줘"라고 하면 달그락은 사진을 다시 붙여 달라고 했다.
+// 사진을 프로젝트에 저장하지는 않는다. 서버 메모리에 그 사람의 가장 최근 사진 묶음 하나만, 한 시간 동안 들고 있다가 같은 대장간의 다음 말에 함께 보낸다.
+// 서버가 다시 켜지면 사라진다. 그때는 달그락이 다시 붙여 달라고 한다.
+export const PHOTO_CARRY_MS = 60 * 60_000;
+type Carried = { projectId: string | null; channel: string; images: HelperImage[]; at: number };
+const carriedKey = Symbol.for("dalgeurak.helper-relay.photos");
+const carried: Map<string, Carried> = ((globalThis as Record<symbol, unknown>)[carriedKey] as Map<string, Carried> | undefined) ?? new Map();
+(globalThis as Record<symbol, unknown>)[carriedKey] = carried;
+/** 이번 말의 사진을 기억하거나(붙였을 때), 앞선 말의 사진을 돌려준다(안 붙였을 때). carriedOver는 앞선 말의 사진이라는 뜻 */
+export function photosForTurn(userId: string, projectId: string | null, channel: string, images: HelperImage[], now = Date.now()): { images: HelperImage[]; carriedOver: boolean } {
+  if (images.length) { carried.set(userId, { projectId, channel, images: images.slice(0, MAX_IMAGES), at: now }); return { images, carriedOver: false }; }
+  const kept = carried.get(userId);
+  if (!kept) return { images: [], carriedOver: false };
+  if (now - kept.at > PHOTO_CARRY_MS) { carried.delete(userId); return { images: [], carriedOver: false }; }
+  // 프로젝트 없이 시작한 대화가 프로젝트를 만든 뒤에도 이어지게, 프로젝트 없이 붙인 사진은 그 사람의 대장 대화로 이어진다
+  const same = kept.channel === channel && (kept.projectId === projectId || kept.projectId === null);
+  if (!same) return { images: [], carriedOver: false };
+  if (kept.projectId === null && projectId) kept.projectId = projectId;
+  return { images: kept.images, carriedOver: true };
+}
+export const carriedNote = (count: number) => `\n\n(달그락 서버 알림: 사용자가 앞선 말에 붙인 사진 ${count}장을 이번에도 함께 보내요. 이번 말에 새로 붙인 것은 아니에요. 사진에서 본 생김새처럼 설계에 필요한 사실은 도구로 기록해 두세요.)`;
 /** 프로젝트 없는 대화 중에 이 프로젝트에 쓰면 안 되는가 */
 export function looseWriteBlocked(userId: string, projectId: string): boolean {
   const job = looseJob(userId);
@@ -373,7 +395,7 @@ export async function readJobEvents(jobId: string, userId: string, from: number,
 }
 
 export function resetHelperRelay() {
-  state.devices?.clear(); state.presence.clear(); state.queues.clear(); state.jobs.clear(); state.pollers.clear();
+  carried.clear(); state.devices?.clear(); state.presence.clear(); state.queues.clear(); state.jobs.clear(); state.pollers.clear();
 }
 
 /** 지금 누군가 맡아서 답하고 있는 턴(연결 앱이 가져갔거나 서버가 답하는 중). 줄에서 기다리는 일은 아직 '일하는 중'이 아니다 */
