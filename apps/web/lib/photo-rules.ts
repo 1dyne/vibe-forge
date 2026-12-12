@@ -3,8 +3,12 @@
 
 export type Photo = { name: string; dataUrl: string };
 
-/** 한 번에 보낼 수 있는 사진 수 */
-export const MAX_PHOTOS = 3;
+/**
+ * 한 번에 보낼 수 있는 사진 수. 모델이 한 번에 받는 장수보다 낮게 자르지 않는다.
+ * 20장은 Claude가 사진 크기를 더 줄이라고 요구하지 않는 범위다(그보다 많으면 장당 2000px 이하여야 한다).
+ * 실제 상한은 장수가 아니라 한 번에 보내는 전체 크기다(lib/attach-rules.ts의 MAX_ATTACH_TOTAL_CHARS).
+ */
+export const MAX_PHOTOS = 20;
 /** 사진 한 장의 data URL 길이 상한(글자). 약 1.5MB의 파일에 해당한다 */
 export const MAX_PHOTO_CHARS = 2_000_000;
 /** 모델이 받는 형식 */

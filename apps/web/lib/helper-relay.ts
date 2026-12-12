@@ -1,4 +1,5 @@
 import { MAX_PHOTOS, MAX_PHOTO_CHARS } from "./photo-rules";
+import { MAX_DOCS } from "./attach-rules";
 import { randomUUID } from "node:crypto";
 import { clipActivity, type ApprovalKind, type ApprovalState, type HelperActivity } from "./helper-activity";
 import type { Shape3dEvent, Shape3dMime, Shape3dStatus, Shape3dStep } from "./shape3d";
@@ -38,6 +39,7 @@ export type HelperJob = {
   model: string | null;
   /** 이번 말에 붙인 사진. 연결 앱에게 건네는 동안만 메모리에 있고 저장하지 않는다 */
   images: HelperImage[];
+  docs?: HelperDoc[];
   createdAt: number;
   claimedAt: number | null;
   /** 마지막으로 소식(사건)이 온 때. 소식이 올 때마다 유효 시간이 늘어난다 */
@@ -53,6 +55,8 @@ export type HelperJob = {
 };
 
 export type HelperImage = { name: string; dataUrl: string };
+/** 이번 말에 붙인 PDF. 사진처럼 연결 앱에게 건네는 동안만 메모리에 있고 저장하지 않는다 */
+export type HelperDoc = { name: string; dataUrl: string };
 export const MAX_IMAGES = MAX_PHOTOS;
 export const MAX_IMAGE_CHARS = MAX_PHOTO_CHARS;
 export type HelperModel = { slug: string; name: string };
@@ -109,7 +113,7 @@ function sweep(now = Date.now()) {
 function finish(job: HelperJob, event: HelperEvent) {
   job.events.push(event);
   job.finished = true;
-  job.images = [];
+  job.images = []; delete job.docs;
   if (job.shape3d) job.shape3d.image.base64 = "";
   for (const wake of job.watchers) wake();
   job.watchers.clear();
@@ -164,13 +168,21 @@ export function looseWriteBlocked(userId: string, projectId: string): boolean {
   return !!job && !looseMade.get(job)?.has(projectId);
 }
 
-export function enqueueJob(input: { userId: string; projectId: string | null; channel: string; text: string; model?: string | null; images?: HelperImage[] }): HelperJob {
+/** 이 연결 앱이 PDF를 받을 줄 아는가 (0.6.1부터 일의 docs를 읽는다. 그 전 것은 모르고 버린다) */
+export function helperReadsDocs(version: string | null | undefined): boolean {
+  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(String(version ?? ""));
+  if (!m) return false;
+  const [major, minor, patch] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  return major > 0 || minor > 6 || (minor === 6 && patch >= 1);
+}
+
+export function enqueueJob(input: { userId: string; projectId: string | null; channel: string; text: string; model?: string | null; images?: HelperImage[]; docs?: HelperDoc[] }): HelperJob {
   sweep();
   if (!helperStatus(input.userId).online) throw new RelayError("offline", "컴퓨터의 달그락 연결 앱이 꺼져 있어요. 연결 앱을 켜면 여기서 바로 대화할 수 있어요.");
   const queue = state.queues.get(input.userId) ?? [];
   const active = [...state.jobs.values()].filter((job) => job.userId === input.userId && !job.finished).length;
   if (active >= MAX_QUEUED) throw new RelayError("busy", "앞서 보낸 말에 답하는 중이에요. 답이 끝나면 다시 보내주세요.");
-  const job: HelperJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, channel: input.channel, text: input.text, model: input.model ?? null, images: (input.images ?? []).slice(0, MAX_IMAGES), createdAt: Date.now(), claimedAt: null, lastEventAt: Date.now(), activity: null, activityCount: 0, events: [], finished: false, watchers: new Set() };
+  const job: HelperJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, channel: input.channel, text: input.text, model: input.model ?? null, images: (input.images ?? []).slice(0, MAX_IMAGES), ...(input.docs?.length ? { docs: input.docs.slice(0, MAX_DOCS) } : {}), createdAt: Date.now(), claimedAt: null, lastEventAt: Date.now(), activity: null, activityCount: 0, events: [], finished: false, watchers: new Set() };
   state.jobs.set(job.id, job);
   queue.push(job);
   state.queues.set(input.userId, queue);

@@ -400,11 +400,11 @@ describe("사진 (스펙 6)", () => {
     const web = await person("사진 거절");
     const model = scriptedModel([{ text: "네." }]);
     setWebAiModelFactory(() => model);
-    expect([MAX_PHOTOS, MAX_PHOTO_CHARS]).toEqual([3, 2_000_000]);
-    const many = await say(web.token, { projectId: web.projectId, text: "사진 봐 주세요", channel: "main", images: [1, 2, 3, 4].map((n) => ({ name: `${n}.png`, dataUrl: PNG })) });
+    expect([MAX_PHOTOS, MAX_PHOTO_CHARS]).toEqual([20, 2_000_000]);
+    const many = await say(web.token, { projectId: web.projectId, text: "사진 봐 주세요", channel: "main", images: Array.from({ length: 21 }, (_, i) => i + 1).map((n) => ({ name: `${n}.png`, dataUrl: PNG })) });
     expect(many.status).toBe(400);
     expect(many.sent.code).toBe("photo_rejected");
-    expect(many.sent.error).toBe("사진을 받지 못해서 보내지 않았어요.\n‘4.png’: 한 번에 3장까지 보낼 수 있어요. 나머지는 다음 말에 붙여 주세요.");
+    expect(many.sent.error).toBe("사진을 받지 못해서 보내지 않았어요.\n‘21.png’: 한 번에 20장까지 보낼 수 있어요. 나머지는 다음 말에 붙여 주세요.");
     const format = await say(web.token, { projectId: web.projectId, text: "사진 봐 주세요", channel: "main", images: [{ name: "ok.png", dataUrl: PNG }, { name: "IMG_1.heic", dataUrl: "data:image/heic;base64,AAAA" }, { name: "doc.svg", dataUrl: "data:image/svg+xml;base64,AAAA" }] });
     expect(format.status).toBe(400);
     expect(format.sent.error).toBe("사진을 받지 못해서 보내지 않았어요.\n‘IMG_1.heic’, ‘doc.svg’: 받지 못하는 형식이에요. JPG, PNG, WEBP, GIF 사진으로 바꿔 보내 주세요.");
@@ -434,7 +434,7 @@ describe("사진 (스펙 6)", () => {
     const composer = planPhotos(files, { room: 2 });
     expect(composer.take).toEqual([0, 2]);
     expect(composer.rejected).toEqual([{ name: "memo.pdf", problem: "format" }, { name: "c.png", problem: "count" }]);
-    expect(photoProblemText(composer.rejected)).toBe("‘memo.pdf’: 받지 못하는 형식이에요. JPG, PNG, WEBP, GIF 사진으로 바꿔 보내 주세요.\n‘c.png’: 한 번에 3장까지 보낼 수 있어요. 나머지는 다음 말에 붙여 주세요.");
+    expect(photoProblemText(composer.rejected)).toBe("‘memo.pdf’: 받지 못하는 형식이에요. JPG, PNG, WEBP, GIF 사진으로 바꿔 보내 주세요.\n‘c.png’: 한 번에 20장까지 보낼 수 있어요. 나머지는 다음 말에 붙여 주세요.");
     const bench = planPhotos([{ name: "x.gif", type: "image/gif", size: 10 }, { name: "huge.jpg", type: "image/jpeg", size: 6 * 1024 * 1024 }, { name: "ok.webp", type: "image/webp", size: 10 }], { room: 3, types: ["image/png", "image/jpeg", "image/webp"], maxBytes: 5 * 1024 * 1024 });
     expect(bench.take).toEqual([2]);
     expect(bench.rejected).toEqual([{ name: "x.gif", problem: "format" }, { name: "huge.jpg", problem: "size" }]);

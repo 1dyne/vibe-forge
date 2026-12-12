@@ -22,7 +22,9 @@ const config: NextConfig = {
   // 전개도 PDF·SVG에 넣는 글꼴 파일. 서버가 실행 중에 읽으므로 서버 묶음(파일 추적)에 넣는다 (lib/unfold-font.ts)
   outputFileTracingIncludes: { "/api/projects/\\[id\\]/workbench/\\[itemId\\]": ["./assets/fonts/**/*"] },
   experimental: {
-    externalDir: true
+    externalDir: true,
+    // 사진 20장과 PDF를 한 번에 받는다. 기본값(10MB)이면 그보다 큰 요청의 본문이 잘려 대화가 실패한다.
+    proxyClientMaxBodySize: "40mb"
   },
   turbopack: {
     rules: {
