@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "re
 import type { LocalProject } from "../lib/project-types";
 import { checkPhotos, MAX_PHOTOS, MAX_PHOTO_CHARS, photoProblemText, planPhotos, type RejectedPhoto } from "../lib/photo-rules";
 import { ATTACH_PHOTO_EVENT, type AttachPhotoDetail } from "./person-post";
-import { checkDocs, checkTextFiles, fileKind, fileProblemText, MAX_DOC_CHARS, type DocFile, type RejectedFile, type TextFile } from "../lib/attach-rules";
+import { attachTotalProblem, checkDocs, checkTextFiles, fileKind, fileProblemText, MAX_DOC_CHARS, type DocFile, type RejectedFile, type TextFile } from "../lib/attach-rules";
 import { COMMAND_EVENT, matchCommands, type ComposerCommand } from "../lib/composer-commands";
 import TerminalHelp from "./terminal-help";
 import { missingProviderNote, PROVIDER_LABEL, providerHint, providerOf, providersIn } from "../lib/ai-providers";
@@ -19,7 +19,7 @@ type Model = { slug: string; name: string };
 type WebAi = { allowed: boolean; chosen: boolean; balanceUsd: number; balanceKrw: number; mock: boolean };
 // path: 지금 말하면 누가 답하는가. helper(내 컴퓨터의 연결 앱) · server(웹 안의 AI, 잔액에서 빠짐) · own(내 AI를 연결해야 답함)
 // coding: 연결 앱의 코딩 권한(on·off·ask = 아직 안 물음). 연결 앱이 알려 주지 않으면 null
-type Status = { online: boolean; model: string | null; account: string | null; models?: Model[]; path?: "helper" | "server" | "own"; webAi?: WebAi | null; coding?: "on" | "off" | "ask" | null };
+type Status = { online: boolean; model: string | null; account: string | null; models?: Model[]; path?: "helper" | "server" | "own"; webAi?: WebAi | null; coding?: "on" | "off" | "ask" | null; /** 켜져 있는 연결 앱이 PDF를 받을 줄 아는가 */ helperDocs?: boolean };
 type RelayEvent = { type: "delta"; text: string } | { type: "status"; text: string; step?: StepMark; phase?: "think" } | { type: "done"; text: string } | { type: "error"; code: string; message: string } | { type: "usage"; usd: number; balanceUsd: number; stopped: string | null }
   | ({ type: "activity" } & HelperActivity) | { type: "approval"; state: string; kind: string; label: string };
 const APPROVAL_LABEL: Record<string, string> = { coding: "코딩 권한", command: "명령 실행", upload: "보드에 펌웨어 올리기", library: "Arduino 라이브러리 받기", device: "같은 네트워크의 기기에 설치·실행", network: "인터넷 연결", other: "사람 확인이 필요한 일" };
@@ -43,17 +43,17 @@ const CLAUDE_LOGIN = "claude";
 /** 보내지 못한 말. 다시 보내기를 누르면 그대로 다시 보낸다 */
 type Failed = { turnId: string; message: string; usage: boolean; code: string; text: string; photos: Photo[]; files?: TextFile[]; docs?: DocFile[]; instruction?: boolean };
 
-// 휴대폰 사진은 몇 MB씩 된다. 긴 변을 1,280px로 줄여 JPEG로 바꿔 보낸다.
+// 휴대폰 사진은 몇 MB씩 된다. 긴 변을 1,568px로 줄여(Claude가 줄이지 않고 그대로 보는 크기) JPEG로 바꿔 보낸다.
 async function shrink(file: File): Promise<Photo> {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => { const el = new Image(); el.onload = () => resolve(el); el.onerror = () => reject(new Error("사진을 읽지 못했어요.")); el.src = url; });
-    const scale = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+    const scale = Math.min(1, 1568 / Math.max(img.naturalWidth, img.naturalHeight));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(img.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
     const ctx = canvas.getContext("2d"); if (!ctx) throw new Error("사진을 읽지 못했어요.");
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    return { name: file.name.slice(0, 120) || "사진", dataUrl: canvas.toDataURL("image/jpeg", 0.82) };
+    return { name: file.name.slice(0, 120) || "사진", dataUrl: canvas.toDataURL("image/jpeg", 0.85) };
   } finally { URL.revokeObjectURL(url); }
 }
 
@@ -175,7 +175,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
         if (kind === "image") pictures.push(file);
         else if (kind === "text") texts.push({ name, text: await file.text() });
         else if (kind === "pdf") {
-          if (status?.online || status?.path !== "server") rejected.push({ name, problem: "pdf_path" });
+          if (status?.path !== "server" && !(status?.online && status.helperDocs)) rejected.push({ name, problem: "pdf_path" });
           else if (file.size * 1.37 > MAX_DOC_CHARS) rejected.push({ name, problem: "pdf_size" });
           else papers.push({ name, dataUrl: await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).replace(/^data:[^;,]*/, "data:application/pdf")); r.onerror = () => no(r.error); r.readAsDataURL(file); }) });
         } else if (kind === "shape") {
@@ -258,6 +258,8 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     const sendFiles = starter ? [] : again ? again.files ?? [] : files;
     const sendDocs = starter ? [] : again ? again.docs ?? [] : docs;
     const instruction = starter?.instruction ?? again?.instruction ?? false;
+    const tooBig = attachTotalProblem([...sending, ...sendDocs]);
+    if (tooBig) { setError({ message: tooBig, usage: false }); return; }
     const turnId = again ? again.turnId : newTurnId();
     setFailed(null);
     const hadProject = !!project;

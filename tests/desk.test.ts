@@ -140,3 +140,13 @@ describe("프로젝트 없이 시작한 대화의 답", () => {
     resetHelperRelay();
   });
 });
+
+describe("붙이는 것의 한도", () => {
+  it("장수가 아니라 합계 크기로 막는다: 사진 20장·PDF 5개까지 받고, 합쳐서 너무 크면 알린다", async () => {
+    const { attachTotalProblem, MAX_ATTACH_TOTAL_CHARS, MAX_DOCS } = await import("../apps/web/lib/attach-rules");
+    const { MAX_PHOTOS } = await import("../apps/web/lib/photo-rules");
+    expect([MAX_PHOTOS, MAX_DOCS]).toEqual([20, 5]);
+    expect(attachTotalProblem([{ dataUrl: "a".repeat(1000) }])).toBe("");
+    expect(attachTotalProblem([{ dataUrl: "a".repeat(MAX_ATTACH_TOTAL_CHARS) }, { dataUrl: "a" }])).toContain("나눠서 보내 주세요");
+  });
+});

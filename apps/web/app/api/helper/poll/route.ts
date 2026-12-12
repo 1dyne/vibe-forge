@@ -42,5 +42,5 @@ export async function POST(request: NextRequest) {
   const asked = said.findLastIndex((m) => m.role === "user" && m.text === job.text);
   const past = asked >= 0 && asked >= said.length - 2 ? said.slice(0, asked) : said;
   const history = past.slice(-HISTORY).map((m) => ({ role: m.role, agent: m.agent ?? null, text: m.text.slice(0, 4000) }));
-  return NextResponse.json({ job: { id: job.id, projectId: owned?.id ?? null, projectName: owned?.name ?? null, channel: job.channel, text: job.text, model: job.model, images: job.images, history, features: HELPER_FEATURES }, features: HELPER_FEATURES });
+  return NextResponse.json({ job: { id: job.id, projectId: owned?.id ?? null, projectName: owned?.name ?? null, channel: job.channel, text: job.text, model: job.model, images: job.images, ...(job.docs?.length ? { docs: job.docs } : {}), history, features: HELPER_FEATURES }, features: HELPER_FEATURES });
 }

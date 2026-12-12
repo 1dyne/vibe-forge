@@ -53,14 +53,20 @@ describe("달그락 도우미 우체통", () => {
 });
 
 describe("photos on a job", () => {
-  it("carries at most three photos to the app and drops them when the turn ends", async () => {
+  it("carries at most twenty photos and five PDFs to the app and drops them when the turn ends", async () => {
     const relay = await import("../apps/web/lib/helper-relay");
     relay.resetHelperRelay();
     relay.touchHelper("photo-user");
     const photo = { name: "a.jpg", dataUrl: "data:image/jpeg;base64,AAAA" };
-    const job = relay.enqueueJob({ userId: "photo-user", projectId: null, channel: "main", text: "봐주세요", images: [photo, photo, photo, photo] });
-    expect((await relay.claimJob("photo-user", 0))?.images).toHaveLength(3);
+    const job = relay.enqueueJob({ userId: "photo-user", projectId: null, channel: "main", text: "봐주세요", images: Array(24).fill(photo), docs: Array(7).fill({ name: "a.pdf", dataUrl: "data:application/pdf;base64,AAAA" }) });
+    const claimed = await relay.claimJob("photo-user", 0);
+    expect(claimed?.images).toHaveLength(20);
+    expect(claimed?.docs).toHaveLength(5);
+    expect(relay.helperReadsDocs("0.6.1")).toBe(true);
+    expect(relay.helperReadsDocs("0.6.0")).toBe(false);
+    expect(relay.helperReadsDocs(null)).toBe(false);
     relay.pushJobEvent(job.id, "photo-user", { type: "done", text: "네" });
     expect(job.images).toHaveLength(0);
+    expect(job.docs).toBeUndefined();
   });
 });

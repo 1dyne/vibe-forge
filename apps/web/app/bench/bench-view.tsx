@@ -13,7 +13,7 @@ import BenchLabels from "./bench-labels";
 import { SECTION_W } from "./bench-section";
 import { stepLabels } from "../../lib/bench/labels";
 import { sectionFor } from "../../lib/bench/section";
-import { MAX_PHOTOS, photoProblemText, planPhotos, type RejectedPhoto } from "../../lib/photo-rules";
+import { photoProblemText, planPhotos, type RejectedPhoto } from "../../lib/photo-rules";
 import { tintCss } from "../../lib/find/classify";
 
 /** **굵게**와 사전 말(ⓘ)을 함께 그린다. seen = 이 단계에서 이미 ⓘ를 단 말 */
@@ -459,6 +459,8 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
     catch (e) { setChat((c) => [...c, { who: "hw", text: e instanceof Error ? e.message : "지금은 답하지 못했어요. 잠시 뒤 다시 보내 주세요." }]); motion("tilt"); }
     finally { setAsking(false); }
   }
+  // 대화의 사진 수(lib/photo-rules.ts)와 따로 센다: 여기 사진은 한 장이 5MB까지라 3장으로 둔다.
+  const MAX_PHOTOS = 3;
   // 붙이지 못한 사진(형식, 5MB 초과, 3장 초과)은 말없이 건너뛰지 않고 이유를 알린다.
   async function addPhotos(files: FileList | null) {
     if (!files) return;
