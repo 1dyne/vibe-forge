@@ -169,3 +169,45 @@ describe("대장이 일하는 중인지", () => {
     expect(liveRooms(waiting, { now: at + 30_000, active: [{ projectId: "p", channel: "main" }] })).toEqual(["chief"]);
   });
 });
+
+describe("대장간의 안내", () => {
+  const card = (id: string, owner: string, turn: string, extra: Record<string, unknown> = {}) => ({ id, title: `${id} 일`, detail: "", owner, turn, dependsOn: [], order: Number(id.replace(/\D/g, "")) || 0, createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z", history: [], ...extra });
+  const projectWith = (cards: unknown[], deliveries: unknown[] = []) => ({ id: "p", name: "키링", idea: "", oneLiner: "", messages: [], ownerId: "u", board: { cards, real: { now: null, availability: null, deliveries, events: [] } } }) as never;
+
+  it("자기소개와, 이 달그락이 묻는 것만 올리고 맡은 일은 접어 둔다", async () => {
+    const { roomGuide } = await import("../apps/web/lib/room-guide");
+    const p = projectWith([card("c1", "hw", "person", { ask: "전지는 몇 시간 가야 하나요?" }), card("c2", "hw", "agent"), card("c3", "sw", "agent"), card("c4", "sw", "person", { ask: "화면은 휴대폰인가요?", dependsOn: ["c3"] })]);
+    const hw = roomGuide(p, "hw", { items: [] });
+    expect(hw.intro.who).toContain("전자회로 달그락");
+    expect(hw.intro.does).toContain("‘c1 일’, ‘c2 일’");
+    expect(hw.intro.now).toContain("여쭤볼 것이 1개");
+    expect(hw.asks).toEqual(["c1"]);
+    expect(hw.assigned.map((c) => [c.cardId, c.startable])).toEqual([["c2", true]]);
+    expect(hw.next).toBeNull();
+    // 앞 카드가 안 끝난 카드의 질문은 아직 묻지 않는다
+    expect(hw.elsewhere).toEqual([]);
+    // 대장 방에서는 다른 달그락이 묻는 것을 달그락별로 보여 주고, 거기로 넘겨준다
+    const chief = roomGuide(p, "main", { items: [] });
+    expect(chief.room).toBe("chief");
+    expect(chief.elsewhere).toEqual([{ room: "hw", count: 1, title: "c1 일", ask: "전지는 몇 시간 가야 하나요?" }]);
+    expect(chief.next?.room).toBe("hw");
+    expect(chief.intro.now).toContain("전자회로 달그락에게 가시면 돼요");
+  });
+
+  it("주문한 부품을 기다리는 동안 먼저 시작할 수 있는 일을 알려 준다", async () => {
+    const { roomGuide, startText } = await import("../apps/web/lib/room-guide");
+    const cards = [card("c1", "hw", "agent", { dependsOn: ["c9"] }), card("c2", "sw", "agent"), card("c9", "hw", "waiting", { waiting: { what: "부품 도착", kind: "delivery", expectedAt: "2026-12-14" } })];
+    const none = roomGuide(projectWith([card("c2", "sw", "agent")]), "main", { items: [] });
+    expect(none.meanwhile).toEqual([]);
+    expect(none.next?.room).toBe("sw");
+    const waiting = roomGuide(projectWith(cards), "main", { items: [] });
+    expect(waiting.waitingFor).toEqual([{ label: "부품 도착", expectedAt: "2026-12-14" }]);
+    // 부품을 기다려야 하는 회로 일(c1)은 빼고, 지금 되는 SW 일만 권한다
+    expect(waiting.meanwhile.map((c) => [c.cardId, c.room])).toEqual([["c2", "sw"]]);
+    const ordered = roomGuide(projectWith([card("c2", "sw", "agent")], [{ label: "ESP32 보드", status: "ordered", expectedAt: "2026-12-14", updatedAt: "2026-12-12T00:00:00Z" }]), "sw", { items: [] });
+    expect(ordered.waitingFor[0].label).toBe("ESP32 보드");
+    expect(ordered.meanwhile.map((c) => c.cardId)).toEqual(["c2"]);
+    expect(ordered.intro.now).toContain("제가 일할 차례예요");
+    expect(startText("대시보드")).toBe("‘대시보드’ 작업을 시작해 주세요.");
+  });
+});

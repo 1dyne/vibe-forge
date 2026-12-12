@@ -42,3 +42,29 @@
 .file-group+.file-group{margin-top:10px}
 .file-group h4{margin:0;font-size:11px;font-weight:600;color:#8a968f;padding:0 8px}
 .file-group .status-list{margin-top:2px}
+
+/* 대장간의 안내: 자기소개(맨 위)와 지금 할 것(맨 아래) — app/room-guide-view.tsx */
+.room-intro .message-body{background:#f4f7f5;border:1px solid #dfe6e2;border-radius:14px;padding:10px 14px}
+.room-intro .message-body p{margin:4px 0;font-size:13.5px;line-height:1.55}
+.room-intro-tag{margin-left:6px;font-size:11px;color:#6f7d75;border:1px solid #cfd8d3;border-radius:999px;padding:0 7px}
+.room-intro-files{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.room-intro-files span{font-size:12px;color:#6f7d75;font-weight:600}
+.room-intro-files button{border:1px solid #d8dcdb;background:#fff;border-radius:8px;padding:3px 9px;font-size:12.5px;cursor:pointer;color:var(--ink);box-shadow:none}
+.room-intro-files button:hover{background:#eef3f0}
+.room-intro-now{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-weight:600}
+.go-room{display:inline-flex;align-items:center;gap:6px;border:1px solid #3f7a6c;background:#fff;color:#2f6558;border-radius:999px;padding:4px 12px;font-size:12.5px;font-weight:700;cursor:pointer;box-shadow:none;white-space:nowrap}
+.go-room:hover:not(:disabled){background:#e8f2ee}
+.go-room:disabled{opacity:.5;cursor:default}
+.room-now{display:flex;flex-direction:column;gap:10px;margin:14px 0 6px}
+.room-now-block,.room-now-assigned{border:1px solid var(--edge,#dfe3e1);border-radius:14px;padding:10px 12px;background:#fff}
+.room-now-block h4{margin:0 0 6px;font-size:12.5px;color:#4b5a52}
+.room-now-block.meanwhile{background:#fbf8ef;border-color:#eadfbf}
+.room-now-wait{margin:0 0 6px;font-size:12px;color:#7a6a3a}
+.room-now-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.room-now-list li{display:flex;align-items:center;gap:8px}
+.room-now-list li>div{flex:1;min-width:0}
+.room-now-list b{font-size:13px}
+.room-now-list p{margin:1px 0 0;font-size:12.5px;color:#5d6a63;overflow-wrap:anywhere}
+.room-now-assigned summary{cursor:pointer;font-size:12.5px;color:#4b5a52;font-weight:600}
+.room-now-assigned ul{margin-top:8px}
+.room-now .room-card{margin:0 0 6px}
