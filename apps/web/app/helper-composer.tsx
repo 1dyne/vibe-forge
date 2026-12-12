@@ -19,7 +19,7 @@ type Model = { slug: string; name: string };
 type WebAi = { allowed: boolean; chosen: boolean; balanceUsd: number; balanceKrw: number; mock: boolean };
 // path: 지금 말하면 누가 답하는가. helper(내 컴퓨터의 연결 앱) · server(웹 안의 AI, 잔액에서 빠짐) · own(내 AI를 연결해야 답함)
 // coding: 연결 앱의 코딩 권한(on·off·ask = 아직 안 물음). 연결 앱이 알려 주지 않으면 null
-type Status = { online: boolean; model: string | null; account: string | null; models?: Model[]; path?: "helper" | "server" | "own"; webAi?: WebAi | null; coding?: "on" | "off" | "ask" | null; /** 켜져 있는 연결 앱이 PDF를 받을 줄 아는가 */ helperDocs?: boolean };
+type Status = { online: boolean; model: string | null; account: string | null; models?: Model[]; path?: "helper" | "server" | "own"; webAi?: WebAi | null; coding?: "on" | "off" | "ask" | null; /** 켜져 있는 연결 앱이 PDF를 받을 줄 아는가 */ helperDocs?: boolean; /** 일을 맡은 연결 앱(운영체제·칩)과, 켜져 있지만 기다리는 연결 앱 수 */ device?: string | null; standby?: number };
 type RelayEvent = { type: "delta"; text: string } | { type: "status"; text: string; step?: StepMark; phase?: "think" } | { type: "done"; text: string } | { type: "error"; code: string; message: string } | { type: "usage"; usd: number; balanceUsd: number; stopped: string | null }
   | ({ type: "activity" } & HelperActivity) | { type: "approval"; state: string; kind: string; label: string };
 const APPROVAL_LABEL: Record<string, string> = { coding: "코딩 권한", command: "명령 실행", upload: "보드에 펌웨어 올리기", library: "Arduino 라이브러리 받기", device: "같은 네트워크의 기기에 설치·실행", network: "인터넷 연결", other: "사람 확인이 필요한 일" };
@@ -349,6 +349,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
         <button type="submit" className="send" aria-label="메시지 보내기" disabled={busy || (!text.trim() && !photos.length && !files.length && !docs.length)}>↑</button>
       </div>
       {(() => { const note = missingProviderNote(status.online, models, status.model); return note ? <details className="helper-providers"><summary>{PROVIDER_LABEL[providersIn(models, status.model)[0]]}만 보여요 · 다른 AI도 쓰려면</summary><p>{note}</p></details> : null; })()}
+      {status.online && (status.standby ?? 0) > 0 && <p className="helper-coding" title="가장 나중에 켠 연결 앱이 일을 맡아요. 다른 컴퓨터로 받으려면 그 컴퓨터의 연결 앱을 껐다 켜 주세요.">연결 앱 {(status.standby ?? 0) + 1}대가 켜져 있어요 · 지금은 {status.device ?? "나중에 켠 쪽"}에서 받아요</p>}
       {status.online && project && (() => { const c = codingLine(status.coding); return <p className={`helper-coding coding-${status.coding ?? "unknown"}`} title="코딩 권한은 내 컴퓨터의 연결 앱에서만 켜고 꺼요. 이 화면에서는 바꿀 수 없어요.">코딩 권한: <b>{c.label}</b> <span>· {c.tail}</span></p>; })()}
     </form>
   </>;

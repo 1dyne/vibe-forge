@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { helperSession, helperUnauthorized } from "../../../../lib/helper-auth";
-import { HELPER_FEATURES, claimJob, touchHelper } from "../../../../lib/helper-relay";
+import { type HelperJob, HELPER_FEATURES, claimJob, isLead, leadDevice, touchHelper } from "../../../../lib/helper-relay";
 import { getProject } from "../../../../lib/local-project-store";
 import { withVault } from "../../../../lib/vault";
 import { Shape3dHello } from "../../../../lib/shape3d-schema";
@@ -10,7 +10,7 @@ import { dispatchForUser } from "../../../../lib/dispatcher";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const Hello = z.object({ model: z.string().max(80).nullish(), version: z.string().max(40).nullish(), account: z.string().max(120).nullish(), models: z.array(z.object({ slug: z.string().min(1).max(80), name: z.string().max(80) }).strict()).max(40).optional(), coding: z.enum(["on", "off", "ask"]).nullish(), shape3d: Shape3dHello.nullish(), wait: z.boolean().default(true) }).strict();
+const Hello = z.object({ model: z.string().max(80).nullish(), version: z.string().max(40).nullish(), account: z.string().max(120).nullish(), models: z.array(z.object({ slug: z.string().min(1).max(80), name: z.string().max(80) }).strict()).max(40).optional(), coding: z.enum(["on", "off", "ask"]).nullish(), shape3d: Shape3dHello.nullish(), wait: z.boolean().default(true), device: z.object({ id: z.string().min(8).max(64), startedAt: z.number().int().nonnegative().nullish(), label: z.string().max(60).nullish() }).strict().nullish() }).strict();
 const HISTORY = 24;
 
 // 연결 앱이 "나 켜져 있어요, 할 일 있나요?" 하고 묻는 자리. 할 일이 없으면 25초쯤
@@ -20,12 +20,25 @@ export async function POST(request: NextRequest) {
   if (!session) return helperUnauthorized();
   const hello = Hello.safeParse(await request.json().catch(() => ({})));
   if (!hello.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
-  touchHelper(session.user.id, hello.data as Parameters<typeof touchHelper>[1]);
+  // 연결 앱이 여러 대면 가장 나중에 켠 쪽이 일을 맡는다(lib/helper-relay.ts의 leadDevice). 기기를 알리지 않는 옛 연결 앱은 한 대로 본다.
+  const { device: told, wait, ...info } = hello.data;
+  const device = told ?? { id: "legacy", startedAt: 0, label: null };
+  touchHelper(session.user.id, info as Parameters<typeof touchHelper>[1], device);
+  if (!isLead(session.user.id, device.id)) {
+    const idle = await claimJob(session.user.id, wait ? undefined : 0, device.id);
+    touchHelper(session.user.id, {}, device);
+    if (!idle) return NextResponse.json({ job: null, account: session.user.name, features: HELPER_FEATURES, standby: isLead(session.user.id, device.id) ? null : { lead: leadDevice(session.user.id)?.label ?? null } });
+    return jobResponse(idle, session);
+  }
   // 연결 앱이 한가하면, 자동 진행을 켠 프로젝트의 다음 일을 대장이 넘긴다.
   await withVault(session.vault, () => dispatchForUser(session.user.id)).catch(() => null);
-  const job = await claimJob(session.user.id, hello.data.wait ? undefined : 0);
-  touchHelper(session.user.id);
+  const job = await claimJob(session.user.id, wait ? undefined : 0, device.id);
+  touchHelper(session.user.id, {}, device);
   if (!job) return NextResponse.json({ job: null, account: session.user.name, features: HELPER_FEATURES });
+  return jobResponse(job, session);
+}
+
+async function jobResponse(job: HelperJob, session: NonNullable<Awaited<ReturnType<typeof helperSession>>>) {
   const project = job.projectId ? await withVault(session.vault, () => getProject(job.projectId!)) : null;
   const owned = project && project.ownerId === session.user.id ? project : null;
   // 그림으로 외형 만들기 일(docs/SHAPE3D.md). 그림은 여기서 한 번 건네고 서버 메모리에서 지운다. 저장하지 않는다.
