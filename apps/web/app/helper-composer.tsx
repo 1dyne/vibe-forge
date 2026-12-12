@@ -68,7 +68,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   /** 서버가 알고 있는, 지금 답하고 있는 턴들(다른 대장간·자동 진행 포함). 어느 달그락이 실제로 일하는지 그리는 데 쓴다 */
   onActive?: (turns: Array<{ projectId: string | null; channel: string }>) => void;
   /** 화면의 버튼이 대신 보내는 말 (예: 조립 설명서). id가 바뀔 때 한 번 보낸다 */
-  send?: { id: string; text: string; instruction?: boolean } | null;
+  send?: { id: string; text: string; instruction?: boolean; /** 다시 응답 받기: 기록에 있는 마지막 내 말로 답을 다시 받는다 */ regenerate?: boolean } | null;
   /** 잔액이 모자랄 때 "내 AI 연결하는 방법 보기"를 누르면 연다 */
   onConnect?: () => void;
   /** 연결 앱이 꺼져 있어도 입력칸을 연다 */
@@ -250,7 +250,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     return { text: shown, activity, steps: finishedSteps(progress) };
   }
 
-  async function submit(e: FormEvent | null, again: Failed | null = null, starter: { text: string; instruction?: boolean } | null = null) {
+  async function submit(e: FormEvent | null, again: Failed | null = null, starter: { text: string; instruction?: boolean; regenerate?: boolean } | null = null) {
     e?.preventDefault();
     const message = starter ? starter.text : again ? again.text : text.trim() || (photos.length ? "이 사진을 봐주세요." : files.length || docs.length ? "이 파일을 봐주세요." : "");
     if (!message || busy) return;
@@ -267,7 +267,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     const startedAt = Date.now();
     onLive({ turnId, user: message, text: "", step: `${speaker}에게 전하는 중`, lastAt: startedAt, startedAt, progress: emptyProgress("send") });
     try {
-      const response = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project?.id ?? null, text: message, channel, ...(chosen ? { model: chosen } : {}), ...(sending.length ? { images: sending } : {}), ...(sendFiles.length ? { files: sendFiles } : {}), ...(sendDocs.length ? { docs: sendDocs } : {}), ...(again ? { retry: true } : {}), ...(instruction ? { instruction: true } : {}) }) });
+      const response = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project?.id ?? null, text: message, channel, ...(chosen ? { model: chosen } : {}), ...(sending.length ? { images: sending } : {}), ...(sendFiles.length ? { files: sendFiles } : {}), ...(sendDocs.length ? { docs: sendDocs } : {}), ...(again ? { retry: true } : {}), ...(instruction ? { instruction: true } : {}), ...(starter?.regenerate ? { regenerate: true } : {}) }) });
       if (response.status === 401) { window.location.assign("/login"); return; }
       const body = await response.json();
       if (!response.ok) { if (body.code === "offline") setStatus((s) => ({ ...(s ?? { model: null, account: null }), online: false })); throw Object.assign(new Error(body.error ?? "보내지 못했어요."), { code: body.code ?? "" }); }

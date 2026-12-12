@@ -479,3 +479,26 @@ describe("단계별 깊이 (스펙 7)", () => {
     vi.stubEnv("WEB_AI_EFFORT_LIGHT", "");
   });
 });
+
+describe("같은 말에 답은 하나", () => {
+  it("다시 보내기와 다시 응답 받기는 답을 덧붙이지 않고 옛 답의 자리를 바꾼다", async () => {
+    const web = await person("다시 받기");
+    const model = scriptedModel([{ text: "첫 답이에요." }, { text: "다시 보낸 답이에요." }, { text: "새로 받은 답이에요." }, { text: "다음 말의 답이에요." }]);
+    setWebAiModelFactory(() => model);
+    const talk = async () => (await load(web))!.messages.filter((m) => (m.channel ?? "main") === "main").map((m) => `${m.role}:${m.text}`);
+    const before = (await talk()).length;
+    await say(web.token, { projectId: web.projectId, text: "키링 크기는요?", channel: "main" });
+    expect((await talk()).slice(before)).toEqual(["user:키링 크기는요?", "assistant:첫 답이에요."]);
+    // 답은 기록됐는데 화면이 받지 못해 다시 보낸 경우: 내 말도 답도 두 번 남지 않는다
+    await say(web.token, { projectId: web.projectId, text: "키링 크기는요?", channel: "main", retry: true });
+    expect((await talk()).slice(before)).toEqual(["user:키링 크기는요?", "assistant:다시 보낸 답이에요."]);
+    // 다시 응답 받기: 보낸 글과 상관없이 기록의 마지막 내 말로 다시 받는다
+    const again = await say(web.token, { projectId: web.projectId, text: "아무 글", channel: "main", regenerate: true });
+    expect(again.status).toBe(200);
+    expect((await talk()).slice(before)).toEqual(["user:키링 크기는요?", "assistant:새로 받은 답이에요."]);
+    // 보통의 다음 말은 그대로 덧붙는다
+    await say(web.token, { projectId: web.projectId, text: "전지는요?", channel: "main" });
+    expect((await talk()).slice(before)).toEqual(["user:키링 크기는요?", "assistant:새로 받은 답이에요.", "user:전지는요?", "assistant:다음 말의 답이에요."]);
+    expect((await say(web.token, { projectId: web.projectId, text: "x", channel: "sw", regenerate: true })).status).toBe(400);
+  });
+});

@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 // 웹 안의 AI가 답할 때는 응답을 돌려준 뒤에도 그 턴을 끝까지 돌린다(after). 조립 설명서는 몇 분 걸릴 수 있다.
 export const maxDuration = 600;
 
-const Body = z.object({ projectId: z.string().uuid().nullish(), text: z.string().trim().min(1).max(4000), channel: z.enum(["main", "chief", "hwlead", "hw", "sw", "me", "id"]).default("main"), model: z.string().min(1).max(80).nullish(), images: z.array(z.object({ name: z.string().max(300).default("사진"), dataUrl: z.string().max(12_000_000) }).strict()).max(24).optional(), files: z.array(z.object({ name: z.string().max(300).default("파일"), text: z.string().max(200_000) }).strict()).max(16).optional(), docs: z.array(z.object({ name: z.string().max(300).default("문서"), dataUrl: z.string().max(15_000_000) }).strict()).max(8).optional(), retry: z.boolean().optional(), mode: z.enum(["work", "evaluate"]).default("work"), instruction: z.boolean().optional() }).strict();
+const Body = z.object({ projectId: z.string().uuid().nullish(), text: z.string().trim().min(1).max(4000), channel: z.enum(["main", "chief", "hwlead", "hw", "sw", "me", "id"]).default("main"), model: z.string().min(1).max(80).nullish(), images: z.array(z.object({ name: z.string().max(300).default("사진"), dataUrl: z.string().max(12_000_000) }).strict()).max(24).optional(), files: z.array(z.object({ name: z.string().max(300).default("파일"), text: z.string().max(200_000) }).strict()).max(16).optional(), docs: z.array(z.object({ name: z.string().max(300).default("문서"), dataUrl: z.string().max(15_000_000) }).strict()).max(8).optional(), retry: z.boolean().optional(), regenerate: z.boolean().optional(), mode: z.enum(["work", "evaluate"]).default("work"), instruction: z.boolean().optional() }).strict();
 
 // 화면(휴대폰이든 PC든)에서 한 말을 그 사람 컴퓨터의 연결 앱에게 넘긴다.
 // AI 호출은 연결 앱이 그 사람의 ChatGPT 요금제로 하므로 여기서는 비용을 세지 않는다.
@@ -34,6 +34,8 @@ async function handlePOST(request: NextRequest) {
     return NextResponse.json({ error: aboutPhotos ? `사진을 받지 못했어요. 사진은 한 번에 ${MAX_PHOTOS}장까지, JPG·PNG·WEBP·GIF로 보내 주세요.` : "메시지는 4,000자 이내로 보내 주세요.", ...(aboutPhotos ? { code: "photo_rejected" } : {}) }, { status: 400 });
   }
   const input = parsed.data;
+  // 다시 응답 받기는 붙인 것 없이, 기록에 있는 마지막 내 말로 한다
+  if (input.regenerate && ((input.images?.length ?? 0) || (input.files?.length ?? 0) || (input.docs?.length ?? 0))) return NextResponse.json({ error: "다시 응답 받기에는 파일을 붙일 수 없어요." }, { status: 400 });
   // 사진은 형식·크기·장수를 하나씩 보고, 못 받는 사진이 있으면 말없이 빼지 않고 어느 사진이 왜 안 되는지 알린다.
   const photos = checkPhotos((input.images ?? []).map((image) => ({ name: image.name ?? "사진", dataUrl: image.dataUrl })));
   if (photos.rejected.length) return NextResponse.json({ error: `사진을 받지 못해서 보내지 않았어요.\n${photoProblemText(photos.rejected)}`, code: "photo_rejected", rejected: photos.rejected }, { status: 400 });
@@ -51,7 +53,14 @@ async function handlePOST(request: NextRequest) {
   // PDF는 웹 안의 AI와, PDF를 받을 줄 아는 연결 앱(0.6.1부터)이 읽는다. 그보다 옛 연결 앱은 문서 자리를 몰라 말없이 버리므로 막는다.
   if (path !== "server" && docs.ok.length && !helperReadsDocs(helperStatus(viewer.user.id).version)) return NextResponse.json({ error: `붙인 파일을 받지 못해서 보내지 않았어요.\n${fileProblemText(docs.ok.map((d) => ({ name: d.name, problem: "pdf_path" as const })))}`, code: "file_rejected" }, { status: 400 });
   const images = photos.ok;
-  const saidText = `${input.text}${sentNote(images.length, [...files.ok, ...docs.ok].map((f) => f.name))}`;
+  // 다시 응답 받기: 이 대장간에서 내가 마지막으로 한 말을 다시 보낸다. 새로 적지 않고, 그 말의 답을 새 답으로 바꾼다.
+  if (input.regenerate) {
+    const mine = project?.messages.filter((m) => (m.channel ?? "main") === input.channel && m.role === "user").at(-1);
+    if (!mine) return NextResponse.json({ error: "다시 답을 받을 말이 없어요.", code: "nothing_to_redo" }, { status: 400 });
+    input.text = mine.text;
+    input.retry = true;
+  }
+  const saidText = input.regenerate ? input.text : `${input.text}${sentNote(images.length, [...files.ok, ...docs.ok].map((f) => f.name))}`;
   try {
     // 말을 먼저 기록하고 넘긴다. 연결 앱은 일을 받을 때 기록을 함께 읽는다.
     // 다시 보내기: 방금 기록한 같은 말이 끝자락에 있으면 한 번 더 적지 않는다.
@@ -65,11 +74,11 @@ async function handlePOST(request: NextRequest) {
     const analysisFirst = !!(project && input.instruction && !ideaBuildingDone(project));
     const instruction = !!input.instruction && !analysisFirst;
     if (path === "server") {
-      const started = await startServerTurn({ user: viewer.user, vault: viewer.vault, project, channel: input.channel, text: input.text, attach: attachText(files.ok), docs: docs.ok, images, mode: input.mode ?? "work", instruction, analysisFirst, dashboardUrl: publicUrl(request, "/").toString() });
+      const started = await startServerTurn({ user: viewer.user, vault: viewer.vault, project, channel: input.channel, text: input.text, attach: attachText(files.ok), docs: docs.ok, images, redoOf: input.retry ? saidText : null, mode: input.mode ?? "work", instruction, analysisFirst, dashboardUrl: publicUrl(request, "/").toString() });
       if ("status" in started) return NextResponse.json({ error: started.error, code: started.code, balanceUsd: started.balanceUsd, project }, { status: started.status });
       return NextResponse.json({ jobId: started.job.id, project, path, analysisFirst });
     }
-    const job = enqueueJob({ userId: viewer.user.id, projectId: project?.id ?? null, channel: input.channel, text: `${input.text}${attachText(files.ok)}`, model: input.model ?? null, images, docs: docs.ok });
+    const job = enqueueJob({ userId: viewer.user.id, projectId: project?.id ?? null, channel: input.channel, text: `${input.text}${attachText(files.ok)}`, model: input.model ?? null, images, docs: docs.ok, redoOf: input.retry ? saidText : null });
     return NextResponse.json({ jobId: job.id, project });
   } catch (error) {
     if (error instanceof RelayError) return NextResponse.json({ error: error.message, code: error.code }, { status: 409 });
