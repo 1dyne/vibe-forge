@@ -240,11 +240,34 @@ export function looseWriteBlocked(userId: string, projectId: string): boolean {
 }
 
 /** 이 연결 앱이 PDF를 받을 줄 아는가 (0.6.1부터 일의 docs를 읽는다. 그 전 것은 모르고 버린다) */
-export function helperReadsDocs(version: string | null | undefined): boolean {
-  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(String(version ?? ""));
-  if (!m) return false;
-  const [major, minor, patch] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  return major > 0 || minor > 6 || (minor === 6 && patch >= 1);
+export const helperReadsDocs = (version: string | null | undefined): boolean => versionAtLeast(version, "0.6.1");
+/** 이 연결 앱이 붙인 사진을 AI에 넘기는가 (0.6.1부터. 그 전 것은 사진을 버리고 "볼 수 없어요"라고만 한다) */
+export const helperSeesPhotos = (version: string | null | undefined): boolean => versionAtLeast(version, "0.6.1");
+const parts = (version: string | null | undefined) => { const m = /^(\d+)\.(\d+)\.(\d+)/.exec(String(version ?? "")); return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null; };
+/** 버전 비교. 읽을 수 없는 버전은 옛것으로 본다 */
+export function versionAtLeast(version: string | null | undefined, need: string): boolean {
+  const have = parts(version); const want = parts(need);
+  if (!have || !want) return false;
+  for (let i = 0; i < 3; i++) if (have[i] !== want[i]) return have[i] > want[i];
+  return true;
+}
+
+// 연결 앱의 최신 버전. 연결 앱은 내 컴퓨터에서 도는 프로그램이라 서버를 배포해도 저절로 새것이 되지 않는다.
+// 옛 연결 앱은 사진을 버리고 링크를 열지 못하면서도 화면에는 그냥 '연결됨'으로 보였다. 최신 버전을 알아야 화면이 알려 줄 수 있다.
+// 연결 앱 저장소(공개)의 package.json에서 읽고 10분 동안 기억한다. 읽지 못하면 아래 값(이 서버가 아는 가장 낮은 권장 버전)을 쓴다.
+export const HELPER_KNOWN_VERSION = "0.6.3";
+const LATEST_URL = "https://raw.githubusercontent.com/1dyne/dalgrak-helper/main/package.json";
+const latest = { version: HELPER_KNOWN_VERSION, at: 0, loading: false };
+/** 지금 아는 최신 버전을 바로 돌려주고, 오래됐으면 뒤에서 다시 읽는다 (요청을 기다리게 하지 않는다) */
+export function latestHelperVersion(now = Date.now(), fetchImpl: typeof fetch = fetch): string {
+  if (now - latest.at > 10 * 60_000 && !latest.loading && process.env.APP_MODE !== "mock" && process.env.NODE_ENV !== "test") {
+    latest.loading = true;
+    fetchImpl(LATEST_URL, { signal: AbortSignal.timeout(5000) }).then((r) => (r.ok ? r.json() : null)).then((pkg: { version?: unknown } | null) => {
+      const v = typeof pkg?.version === "string" ? pkg.version : null;
+      if (v && versionAtLeast(v, HELPER_KNOWN_VERSION)) latest.version = v;
+    }).catch(() => {}).finally(() => { latest.at = Date.now(); latest.loading = false; });
+  }
+  return latest.version;
 }
 
 export function enqueueJob(input: { userId: string; projectId: string | null; channel: string; text: string; model?: string | null; images?: HelperImage[]; docs?: HelperDoc[]; redoOf?: string | null }): HelperJob {
