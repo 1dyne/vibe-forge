@@ -1,4 +1,5 @@
 "use client";
+import { liveStatusWorking } from "../lib/live-rooms";
 import { useState } from "react";
 import type { LocalProject } from "../lib/project-types";
 import { projectProgress, projectStages, type Status } from "../lib/progress";
@@ -23,7 +24,10 @@ export default function ProgressPanel({ project, onAction, busy }: { project: Lo
   const progress = projectProgress(project);
   const current = progress.current;
   const live = project.liveStatus && Date.now() - new Date(project.liveStatus.updatedAt).getTime() < 15 * 60_000 ? project.liveStatus : null;
-  const working = live?.plan.some((item) => item.status !== "done");
+  // 끝나지 않은 단계가 남아 있다고 일하는 중은 아니다: 대장이 답을 마치고 사람을 기다릴 수도 있다 (lib/live-rooms.ts)
+  const unfinished = !!live?.plan.some((item) => item.status !== "done");
+  const working = liveStatusWorking(project, Date.now(), 15 * 60_000);
+  const paused = unfinished && !working;
   const activity = (project.activity ?? []).slice(-6).reverse();
   return <section className="progress-panel" data-tour="progress" aria-label="진행 단계">
     <button className="progress-head" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -31,8 +35,8 @@ export default function ProgressPanel({ project, onAction, busy }: { project: Lo
       <span className={"progress-now" + (progress.blocked ? " blocked" : "")}>{current ? `${progress.blocked ? "꼭 고칠 것 · " : ""}${progress.percent}% · ${current.label}` : "다 끝냈어요 · 100%"}</span>
     </button>
     {live && <div className={"live-card " + (working ? "working" : "")} role="status">
-      <div className="live-title">{working ? <span className="live-dot" /> : "✓"} 대장 달그락 · {live.title}<small>{new Date(live.updatedAt).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}</small></div>
-      {live.plan.length > 0 && <ol className="live-plan">{live.plan.map((item, i) => <li key={i} className={item.status}>{item.status === "done" ? "✓" : item.status === "doing" ? "◐" : "○"} {item.label}</li>)}</ol>}
+      <div className="live-title">{working ? <span className="live-dot" /> : paused ? "‖" : "✓"} 대장 달그락 · {live.title}{paused ? " · 여기까지 하고 기다리는 중" : ""}<small>{new Date(live.updatedAt).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}</small></div>
+      {live.plan.length > 0 && <ol className="live-plan">{live.plan.map((item, i) => <li key={i} className={item.status}>{item.status === "done" ? "✓" : item.status === "doing" && working ? "◐" : "○"} {item.label}</li>)}</ol>}
       {live.thinking && <><button className="thinking-toggle" aria-expanded={showThinking} onClick={() => setShowThinking(!showThinking)}>{showThinking ? "⌄" : "›"} 생각 요약</button>{showThinking && <p className="live-thinking">{live.thinking}</p>}</>}
     </div>}
     {open && <ol className="stage-list">{stages.map((stage, i) => <li key={stage.key} className={stage.status}>
