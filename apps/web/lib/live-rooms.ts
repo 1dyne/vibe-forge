@@ -9,7 +9,8 @@ import type { AgentId, LocalProject } from "./project-types";
 // 그래서 '일하는 중'은 아래 셋 중 하나가 있을 때만이다.
 //   1) 이 화면에서 지금 답이 흘러나오고 있는 대장간 (local)
 //   2) 서버가 알고 있는, 맡아서 답하고 있는 턴 (active: 연결 앱·웹 안의 AI·자동 진행)
-//   3) 연결한 AI가 report_progress로 방금(2분 안) 남긴 진행 표시에 끝나지 않은 단계가 있을 때 (대장)
+//   3) 연결한 AI가 report_progress로 방금(2분 안) 남긴 진행 표시에 끝나지 않은 단계가 있을 때 (대장).
+//      단, 그 뒤에 대장의 답이 이미 기록됐으면 그 턴은 끝난 것이다: 남은 단계가 있어도 사람의 답을 기다리는 중이다.
 
 export type ActiveTurn = { projectId: string | null; channel: string };
 export const LIVE_STATUS_MS = 120_000;
@@ -17,7 +18,16 @@ export const LIVE_STATUS_MS = 120_000;
 const roomOf = (channel: string): AgentId | null =>
   channel === "main" ? "chief" : (["hwlead", "hw", "sw", "me", "id"] as string[]).includes(channel) ? (channel as AgentId) : null;
 
-export function liveRooms(project: Pick<LocalProject, "id" | "liveStatus"> | null, opts: { active?: ActiveTurn[]; local?: AgentId | null; now?: number } = {}): AgentId[] {
+/** 진행 표시(liveStatus)가 '지금 일하는 중'을 뜻하는가. 진행 단계 카드와 대장간 그림이 같은 답을 쓴다 */
+export function liveStatusWorking(project: Pick<LocalProject, "liveStatus"> & { messages?: LocalProject["messages"] }, now = Date.now(), windowMs = LIVE_STATUS_MS): boolean {
+  const live = project.liveStatus;
+  if (!live || !live.plan.some((item) => item.status !== "done")) return false;
+  const at = new Date(live.updatedAt).getTime();
+  if (now - at >= windowMs) return false;
+  return !(project.messages ?? []).some((m) => m.role === "assistant" && (m.channel ?? "main") === "main" && new Date(m.createdAt).getTime() > at);
+}
+
+export function liveRooms(project: (Pick<LocalProject, "id" | "liveStatus"> & { messages?: LocalProject["messages"] }) | null, opts: { active?: ActiveTurn[]; local?: AgentId | null; now?: number } = {}): AgentId[] {
   if (!project) return [];
   const out = new Set<AgentId>();
   if (opts.local) out.add(opts.local);
@@ -26,7 +36,6 @@ export function liveRooms(project: Pick<LocalProject, "id" | "liveStatus"> | nul
     const room = roomOf(turn.channel);
     if (room) out.add(room);
   }
-  const live = project.liveStatus;
-  if (live && (opts.now ?? Date.now()) - new Date(live.updatedAt).getTime() < LIVE_STATUS_MS && live.plan.some((item) => item.status !== "done")) out.add("chief");
+  if (liveStatusWorking(project, opts.now ?? Date.now())) out.add("chief");
   return [...out];
 }

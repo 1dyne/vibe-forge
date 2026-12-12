@@ -150,3 +150,22 @@ describe("붙이는 것의 한도", () => {
     expect(attachTotalProblem([{ dataUrl: "a".repeat(MAX_ATTACH_TOTAL_CHARS) }, { dataUrl: "a" }])).toContain("나눠서 보내 주세요");
   });
 });
+
+describe("대장이 일하는 중인지", () => {
+  it("진행 표시에 남은 단계가 있어도, 그 뒤에 대장의 답이 기록됐으면 기다리는 중이다", async () => {
+    const { liveRooms, liveStatusWorking } = await import("../apps/web/lib/live-rooms");
+    const at = Date.parse("2026-12-12T10:00:00Z");
+    const liveStatus = { title: "회로 설계", plan: [{ label: "부품 고르기", status: "done" as const }, { label: "배선", status: "doing" as const }], updatedAt: new Date(at).toISOString() };
+    const said = (ms: number, channel = "main", role = "assistant") => ({ id: "m", role, channel, text: "어느 쪽으로 할까요?", createdAt: new Date(at + ms).toISOString() });
+    const working = { id: "p", liveStatus, messages: [said(-5000)] } as never;
+    expect(liveStatusWorking(working, at + 30_000)).toBe(true);
+    expect(liveRooms(working, { now: at + 30_000 })).toEqual(["chief"]);
+    const waiting = { id: "p", liveStatus, messages: [said(10_000)] } as never;
+    expect(liveStatusWorking(waiting, at + 30_000)).toBe(false);
+    expect(liveRooms(waiting, { now: at + 30_000 })).toEqual([]);
+    // 다른 대장간의 답이나 사람의 말은 대장의 턴이 끝났다는 뜻이 아니다
+    expect(liveStatusWorking({ id: "p", liveStatus, messages: [said(10_000, "sw"), said(10_000, "main", "user")] } as never, at + 30_000)).toBe(true);
+    // 실제로 답하고 있는 턴이 있으면 그대로 일하는 중이다
+    expect(liveRooms(waiting, { now: at + 30_000, active: [{ projectId: "p", channel: "main" }] })).toEqual(["chief"]);
+  });
+});
