@@ -117,6 +117,14 @@ describe("사람이 화면에서: 블록 고르기와 참고 링크 넣기", () 
     // 아무도 읽지 않았는데 부품을 적으면 거절
     const fake = await withVault(vault, () => callTool("record_reference", { projectId: id, url: "https://example.com/other", title: "x", kind: "tutorial", license: null, author: null, parts: ["지어낸 부품"], readStatus: "not_read" }, context));
     expect(fake.isError).toBe(true);
+    // 원문의 사진 주소를 남기면 화면이 사진으로 보여 준다. 사진 없이 다시 저장해도 남고, https가 아니거나 안 읽은 링크의 사진은 거절한다
+    const base = { projectId: id, url: "https://github.com/someone/desk-bot", title: "Desk bot", kind: "repo", license: "MIT", author: "someone", parts: [], connections: [], summary: "고개를 돌리는 로봇" };
+    const photo = await withVault(vault, () => callTool("record_reference", { ...base, readStatus: "read", images: [{ url: "https://raw.githubusercontent.com/someone/desk-bot/main/photo.jpg", caption: "완성품" }] }, context));
+    expect(photo.isError, photo.content[0].text).toBeFalsy();
+    await withVault(vault, () => callTool("record_reference", { ...base, readStatus: "read" }, context));
+    expect((await load(id))!.references![0].images).toEqual([{ url: "https://raw.githubusercontent.com/someone/desk-bot/main/photo.jpg", caption: "완성품" }]);
+    expect((await withVault(vault, () => callTool("record_reference", { ...base, readStatus: "read", images: [{ url: "http://example.com/a.jpg" }] }, context))).isError).toBe(true);
+    expect((await withVault(vault, () => callTool("record_reference", { ...base, url: "https://example.com/unread", readStatus: "not_read", images: [{ url: "https://example.com/a.jpg" }] }, context))).isError).toBe(true);
     // 다시 저장해도 사람이 고른 블록(USB 웹캠)은 남는다
     await withVault(vault, () => callTool("set_project_scope", { projectId: id, scope: scope() }, context));
     expect((await load(id))!.scope!.blocks.find((b) => b.key === "see")!.chosen).toBe(1);

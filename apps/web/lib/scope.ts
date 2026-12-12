@@ -210,8 +210,17 @@ export function checkScope(scope: Omit<ProjectScope, "territory" | "checkAt" | "
 
 // ── 참고 링크 ───────────────────────────────────────────────────────────
 // 서버는 링크를 열지 않는다(비용·보안). 읽는 것은 AI 쪽이고, 서버는 읽어 온 내용을 받아 기록하고 검사한다.
+/** 참고 링크의 사진 한 장: 원문에 있는 사진의 주소. 달그락 서버는 내려받지 않고, 사람의 화면이 그 주소에서 바로 불러온다 */
+export type ReferenceImage = { url: string; caption?: string };
+export const MAX_REFERENCE_IMAGES = 4;
+/** 화면에 띄울 수 있는 사진 주소인가: https이고, 주소에 계정 정보가 없어야 한다 */
+export function okImageUrl(url: string): boolean {
+  try { const u = new URL(url); return u.protocol === "https:" && !u.username && !u.password && u.hostname.includes("."); } catch { return false; }
+}
 export type ProjectReference = {
   id: string;
+  /** 원문에서 가져온 사진(실물·화면). 사람이 글을 읽지 않고 생김새를 바로 볼 수 있게 */
+  images?: ReferenceImage[];
   url: string;
   title: string;
   kind: "repo" | "tutorial" | "video" | "project" | "datasheet" | "other";

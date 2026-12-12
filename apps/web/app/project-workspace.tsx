@@ -20,6 +20,7 @@ import ProjectSettings from "./project-settings";
 import StatusPanel from "./status-panel";
 import { autoStatus, boardOf, viewBoard } from "../lib/board";
 import CardPrompt from "./card-prompt";
+import ReferenceGallery from "./reference-gallery";
 import { RoomIntro, RoomNow } from "./room-guide-view";
 import { roomGuide, startText } from "../lib/room-guide";
 import { fileNameIndex } from "../lib/file-tree";
@@ -363,6 +364,7 @@ export default function ProjectWorkspace() {
         {helperLive&&!project&&<article className="chat-message user"><div className="message-body"><div className="message-meta"><strong>나</strong></div><MessageText files={fileLinks} text={helperLive.user}/></div></article>}
         {helperLive&&<article className={"chat-message assistant agent-"+(room!=="main"?room:"chief")} aria-live="polite"><Avatar agent={room!=="main"?room as AgentId:"chief"} busy/><div className="message-body"><div className="message-meta"><strong>{agentName(room!=="main"?room as AgentId:"chief",preferences.shortNames)}</strong></div>{helperLive.text&&<MessageText files={fileLinks} text={helperLive.text}/>}<LiveStatus live={helperLive}/></div></article>}
         {busy&&<div className="thinking-message" role="status"><Avatar agent={activeSpeaker} busy/><div><strong>{busy}</strong><p>필요한 정보를 살펴보고 있어요<span className="loading-dots">…</span></p></div></div>}
+        {project&&room==="main"&&!helperLive&&(project.references??[]).some(r=>r.mode==="undecided")&&<ReferenceGallery references={project.references??[]} busy={!!busy} canAsk={connectorOnly} onAction={input=>void action(input)} onFindPhotos={text=>{if(!busy)setStarter({id:"refs-"+Date.now(),text,instruction:false});}}/>}
         {project&&roomsOn&&guide&&!helperLive&&<RoomNow guide={guide} name={r=>agentName(r,preferences.shortNames)} busy={!!busy} live={liveNow} onGo={r=>switchProject(project.id,r==="chief"?"main":r)} onStart={(r,title)=>{if(busy)return;if(r!==guide.room)switchProject(project.id,r==="chief"?"main":r);setStarter({id:"start-"+Date.now(),text:startText(title),instruction:false});}} askCard={id=>{const c=board.cards.find(x=>x.id===id);return c?<div key={c.id} className="room-card turn-person"><div><small>내 차례</small><strong>{c.title}</strong><p>{c.ask}</p></div><CardPrompt card={c} busy={!!busy} onAnswer={body=>boardAction({action:"answer",...body})}/></div>:null;}}/>}
         {loading&&<p className="loading-text">저장한 프로젝트를 불러오고 있어요…</p>}<div ref={end}/>
       </div>

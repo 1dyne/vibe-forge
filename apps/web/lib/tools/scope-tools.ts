@@ -6,7 +6,7 @@ import { kit, projectIdSchema, ToolError, type ToolDefinition } from "../tool-ki
 import { AREAS, AREA_ORDER, ITEM_KINDS, analysisLine, checkAnalysis, gateState, normalizeAnalysis, seedAnalysisCards, type AnalysisInput } from "../analysis";
 import { snapshot } from "../history";
 import { oneLine } from "../analysis-card";
-import { BLOCK_KEYS, BRAIN, MOTION, RECEIPT_KINDS, RISK_DOMAINS, TIER_NAME, VERIFIED_BUILDS, checkAtFor, checkScope, nextTierName, normalizeUrl, referenceFindings, territoryOf, type ProjectReference, type ProjectScope } from "../scope";
+import { BLOCK_KEYS, BRAIN, MOTION, RECEIPT_KINDS, RISK_DOMAINS, TIER_NAME, VERIFIED_BUILDS, checkAtFor, checkScope, nextTierName, normalizeUrl, referenceFindings, territoryOf, MAX_REFERENCE_IMAGES, okImageUrl, type ProjectReference, type ProjectScope } from "../scope";
 
 // 첫 대화 구간의 도구: 급 안내 + 기능 블록(set_project_scope), 참고 링크(record_reference).
 // 영수증은 설계도(set_build_plan)의 cost.receipt로 받는다(mcp-tools.ts).
@@ -85,6 +85,7 @@ const ReferenceInput = z.object({
   kind: z.enum(["repo", "tutorial", "video", "project", "datasheet", "other"]),
   mode: z.enum(["as_is", "modify", "undecided"]).optional(),
   changes: z.string().trim().max(600).optional(),
+  images: z.array(z.object({ url: z.string().trim().url().max(600), caption: z.string().trim().max(80).optional() }).strict()).max(MAX_REFERENCE_IMAGES).optional(),
   license: z.string().trim().max(60).nullable(),
   author: z.string().trim().max(80).nullable(),
   parts: z.array(z.string().trim().min(1).max(100)).max(40).default([]),
@@ -213,11 +214,15 @@ export const tools: ToolDefinition[] = [
       parts: { type: "array", maxItems: 40, items: { type: "string" }, description: "원문의 부품 목록" },
       connections: { type: "array", maxItems: 40, items: { type: "string" }, description: "원문의 연결 (예: HX711 DT → D2)" },
       summary: { type: "string", description: "무엇을 하는 프로젝트인지 2~3문장" },
+      images: { type: "array", maxItems: 4, description: "원문에 실제로 있는 사진(완성품 실물·화면·케이스)의 주소. 사람이 글 대신 생김새를 바로 보고 고를 수 있게 화면에 사진으로 띄운다. 생김새·디자인을 참고하는 링크라면 원문을 읽을 때 꼭 함께 남긴다. 읽은 페이지에서 본 https 이미지 파일 주소만(예: README의 사진 주소). 지어내거나 짐작한 주소는 넣지 않는다. 생략하면 전에 남긴 사진을 그대로 둔다", items: { type: "object", additionalProperties: false, required: ["url"], properties: { url: { type: "string", description: "이미지 파일의 https 주소" }, caption: { type: "string", description: "무엇이 찍힌 사진인지 짧게" } } } },
       readStatus: { type: "string", enum: ["read", "pasted", "not_read"] }
     } },
     run: async (input, context) => {
       const parsed = ReferenceInput.parse(input);
       if (!/^https:\/\//i.test(parsed.url)) throw new ToolError("https로 시작하는 원문 주소만 기록해요.");
+      const badImage = (parsed.images ?? []).find((image) => !okImageUrl(image.url));
+      if (badImage) throw new ToolError(`사진 주소는 https로 시작하는 이미지 파일 주소여야 해요: ${badImage.url.slice(0, 80)}`);
+      if (parsed.readStatus === "not_read" && parsed.images?.length) throw new ToolError("아무도 읽지 않은 링크(not_read)에는 사진 주소를 적을 수 없어요. 원문을 읽고 거기 있는 사진 주소를 남겨 주세요.");
       if (parsed.readStatus === "not_read" && (parsed.parts.length || parsed.connections.length)) throw new ToolError("아무도 읽지 않은 링크(not_read)에 부품·연결을 적을 수 없어요. 읽었으면 read, 사람이 붙여 준 내용이면 pasted로 보내 주세요.");
       const project = await kit.ownedProject(parsed.projectId, context);
       const url = normalizeUrl(parsed.url);
@@ -233,6 +238,7 @@ export const tools: ToolDefinition[] = [
           mode: parsed.mode ?? old?.mode ?? "undecided", changes: parsed.changes ?? old?.changes ?? "",
           license: parsed.license ?? old?.license ?? null, author: parsed.author ?? old?.author ?? null,
           parts: parsed.parts, connections: parsed.connections, summary: parsed.summary,
+          ...((parsed.images ?? old?.images)?.length ? { images: parsed.images ?? old!.images } : {}),
           addedBy: old?.addedBy ?? "ai", readStatus: parsed.readStatus, addedAt: old?.addedAt ?? now, updatedAt: now
         };
         p.references = index >= 0 ? list.map((r, i) => i === index ? saved! : r) : [...list, saved];
