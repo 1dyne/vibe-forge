@@ -68,3 +68,29 @@
 .room-now-assigned summary{cursor:pointer;font-size:12.5px;color:#4b5a52;font-weight:600}
 .room-now-assigned ul{margin-top:8px}
 .room-now .room-card{margin:0 0 6px}
+
+/* 참고 링크를 사진으로 — app/reference-gallery.tsx */
+.ref-gallery{border:1px solid var(--edge,#dfe3e1);border-radius:14px;padding:12px;background:#fff;margin:14px 0 6px}
+.ref-gallery>header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.ref-gallery>header b{font-size:13.5px}
+.ref-gallery>header small{display:block;font-size:11.5px;color:#6f7d75}
+.ref-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.ref-card{border:1px solid #e2e8e0;border-radius:12px;overflow:hidden;display:flex;flex-direction:column;background:#fbfcfb}
+.ref-card-body{padding:9px 11px 11px;display:flex;flex-direction:column;gap:3px;flex:1}
+.ref-card-body a{color:var(--ink);text-decoration:none;font-size:13px;overflow-wrap:anywhere}
+.ref-card-body a:hover{text-decoration:underline}
+.ref-card-body small{font-size:11.5px;color:#6f7d75}
+.ref-card-body p{margin:3px 0 0;font-size:12.5px;line-height:1.5;color:#46524b;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.ref-card-pick{display:flex;flex-wrap:wrap;gap:5px;margin-top:auto;padding-top:8px}
+.ref-card-pick button{border:1px solid #d8dcdb;background:#fff;border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer;color:var(--ink);box-shadow:none}
+.ref-card-pick button:hover:not(:disabled){background:#eef3f0}
+.ref-card-pick .ref-drop{color:#8a5a52;border-color:#e6d5d1}
+.ref-nophoto{height:120px;display:grid;place-items:center;background:#f1f4f2;color:#7b877f;font-size:12px;text-align:center;padding:0 10px}
+.ref-photos{display:flex;gap:6px;overflow-x:auto;margin:6px 0}
+.ref-photos a{flex:0 0 auto;display:block;position:relative;border-radius:8px;overflow:hidden;background:#f1f4f2}
+.ref-photos img{display:block;height:84px;width:auto;max-width:180px;object-fit:cover}
+.ref-photos span{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.55);color:#fff;font-size:10.5px;padding:2px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ref-photos.large{margin:0;gap:2px;scroll-snap-type:x mandatory}
+.ref-photos.large a{border-radius:0;scroll-snap-align:start;flex:0 0 100%}
+.ref-photos.large a:not(:only-child){flex-basis:86%}
+.ref-photos.large img{height:170px;width:100%;max-width:none}

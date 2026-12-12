@@ -1,4 +1,5 @@
 "use client";
+import { ReferenceImages } from "./reference-gallery";
 import { useState } from "react";
 import type { LocalProject } from "../lib/project-types";
 import { AnalysisView, Flames } from "./analysis-view";
@@ -111,6 +112,7 @@ function References({ project, onAction, busy, talk }: { project: LocalProject; 
     {refs.map((r) => <article className="scope-ref" key={r.id}>
       <header><a href={r.url} target="_blank" rel="noopener noreferrer">{r.title}</a>{r.addedBy === "onboarding" && <span className="pill">온보딩 추천</span>}</header>
       <p className="muted">출처 {new URL(r.url).hostname.replace(/^www\./, "")} · 원작자 {r.author ?? "모름"} · 라이선스 {r.license ?? "모름"} · {r.readStatus === "read" ? "내용 읽음" : r.readStatus === "pasted" ? "붙여 준 내용" : "아직 안 읽음"}</p>
+      <ReferenceImages reference={r} />
       {r.summary && <p>{r.summary}</p>}
       {r.parts.length > 0 && <p className="muted">부품: {r.parts.slice(0, 8).join(", ")}{r.parts.length > 8 ? ` 외 ${r.parts.length - 8}개` : ""}</p>}
       <div className="scope-ref-mode" role="radiogroup" aria-label={`${r.title}: 어떻게 따라 할지`}>
