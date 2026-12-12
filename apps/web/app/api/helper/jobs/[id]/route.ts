@@ -56,7 +56,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
           const project = await getProject(target);
           if (!project || project.ownerId !== session.user.id) return;
           const agent: AgentId = job.channel === "main" || job.channel === "chief" ? "chief" : job.channel as AgentId;
-          await mutateProject(project.id, (p) => { putTurnAnswer(p.messages, { id: randomUUID(), role: "assistant", agent, channel: job.channel as ChatChannel, text: event.text.trim(), createdAt: new Date().toISOString(), ...(work ? { work: workSummary(work, job.id) } : {}), ...takeDocChanges(p) }, !!madeHere); });
+          await mutateProject(project.id, (p) => { putTurnAnswer(p.messages, { id: randomUUID(), role: "assistant", agent, channel: job.channel as ChatChannel, text: event.text.trim(), createdAt: new Date().toISOString(), ...(work ? { work: workSummary(work, job.id) } : {}), ...takeDocChanges(p) }, !!madeHere, job.redoOf); });
         });
       }
     }

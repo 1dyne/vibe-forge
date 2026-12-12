@@ -94,3 +94,9 @@
 .ref-photos.large a{border-radius:0;scroll-snap-align:start;flex:0 0 100%}
 .ref-photos.large a:not(:only-child){flex-basis:86%}
 .ref-photos.large img{height:170px;width:100%;max-width:none}
+
+/* 달그락의 말 아래 단추: 복사, 다시 응답 받기 — app/message-actions.tsx */
+.msg-actions{display:flex;gap:2px;margin-top:6px}
+.msg-actions button{display:inline-flex;align-items:center;gap:5px;border:0;background:transparent;color:#75827a;border-radius:8px;padding:4px 8px;font-size:12px;cursor:pointer;box-shadow:none}
+.msg-actions button:hover:not(:disabled){background:#eef2ef;color:var(--ink)}
+.msg-actions button:disabled{opacity:.45;cursor:default}

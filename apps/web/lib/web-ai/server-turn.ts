@@ -169,6 +169,8 @@ export async function startServerTurn(input: {
   user: PublicUser; vault: Vault; project: LocalProject | null; channel: Room; text: string; images: HelperImage[];
   /** 붙인 글 파일의 내용(모델에게만 간다. 기록과 지난 대화 맞추기에는 text만 쓴다)과 붙인 PDF. lib/attach-rules.ts */
   attach?: string; docs?: DocFile[];
+  /** 다시 보내기·다시 응답 받기일 때 기록에 있는 그 말 (lib/helper-relay.ts putTurnAnswer) */
+  redoOf?: string | null;
   mode: TurnMode; instruction: boolean; analysisFirst?: boolean; dashboardUrl: string;
 }): Promise<{ job: HelperJob } | Denial> {
   const situation: TurnSituation = { projectId: input.project?.id ?? null, projectName: input.project?.name ?? null, channel: input.channel, mode: input.mode, instruction: input.instruction && !!input.project, analysisFirst: !!input.analysisFirst && !!input.project };
@@ -249,7 +251,7 @@ export async function startServerTurn(input: {
       await mutateProject(target, (p) => {
         if (p.ownerId !== input.user.id) return;
         const agent: AgentId = input.channel === "main" || input.channel === "chief" ? "chief" : input.channel as AgentId;
-        putTurnAnswer(p.messages, { id: randomUUID(), role: "assistant", agent, channel: input.channel as ChatChannel, text, createdAt: new Date().toISOString(), ...(steps.length ? { steps } : {}), ...takeDocChanges(p) }, !!madeHere);
+        putTurnAnswer(p.messages, { id: randomUUID(), role: "assistant", agent, channel: input.channel as ChatChannel, text, createdAt: new Date().toISOString(), ...(steps.length ? { steps } : {}), ...takeDocChanges(p) }, !!madeHere, input.redoOf);
       }).catch((error) => console.error("web ai reply not saved", error instanceof Error ? error.message : "unknown"));
     }
     // 조립 설명서: 무엇이 찼고 무엇이 막혔는지를 진행 표시로 남긴다(모델이 빠뜨려도 서버가 계산한다)

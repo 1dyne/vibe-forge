@@ -52,8 +52,8 @@ async function jobResponse(job: HelperJob, session: NonNullable<Awaited<ReturnTy
   // 다시 보내기라 그 말을 새로 적지 않았다면, 끊긴 턴의 답이 그 뒤에 적혀 있을 수 있다.
   // 그 답도 이번 턴의 것이므로 같이 뺀다. 그보다 앞에 있는 같은 말은 지난 대화이니 남긴다.
   const said = (owned?.messages ?? []).filter((m) => (m.channel ?? "main") === job.channel);
-  const asked = said.findLastIndex((m) => m.role === "user" && m.text === job.text);
+  const asked = said.findLastIndex((m) => m.role === "user" && (m.text === job.text || (job.redoOf != null && m.text === job.redoOf)));
   const past = asked >= 0 && asked >= said.length - 2 ? said.slice(0, asked) : said;
   const history = past.slice(-HISTORY).map((m) => ({ role: m.role, agent: m.agent ?? null, text: m.text.slice(0, 4000) }));
-  return NextResponse.json({ job: { id: job.id, projectId: owned?.id ?? null, projectName: owned?.name ?? null, channel: job.channel, text: job.text, model: job.model, images: job.images, ...(job.docs?.length ? { docs: job.docs } : {}), history, features: HELPER_FEATURES }, features: HELPER_FEATURES });
+  return NextResponse.json({ job: { id: job.id, projectId: owned?.id ?? null, projectName: owned?.name ?? null, channel: job.channel, text: job.text, model: job.model, images: job.images, ...(job.docs?.length ? { docs: job.docs } : {}), history, ...(owned?.references?.length ? { links: owned.references.map((r) => r.url).slice(0, 12) } : {}), features: HELPER_FEATURES }, features: HELPER_FEATURES });
 }

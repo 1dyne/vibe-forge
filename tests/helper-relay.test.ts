@@ -110,3 +110,23 @@ describe("연결 앱 여러 대", () => {
     } finally { vi.useRealTimers(); }
   });
 });
+
+describe("방금 붙인 사진", () => {
+  it("다음 말에서도 한 시간 동안 함께 가고, 다른 대장간이나 다른 프로젝트로는 가지 않는다", async () => {
+    const relay = await import("../apps/web/lib/helper-relay");
+    relay.resetHelperRelay();
+    const photo = { name: "jo.png", dataUrl: "data:image/png;base64,AAAA" };
+    const t0 = 1_000_000;
+    expect(relay.photosForTurn("u", "p1", "main", [photo, photo], t0)).toEqual({ images: [photo, photo], carriedOver: false });
+    expect(relay.photosForTurn("u", "p1", "main", [], t0 + 60_000)).toEqual({ images: [photo, photo], carriedOver: true });
+    expect(relay.photosForTurn("u", "p1", "sw", [], t0 + 60_000).images).toEqual([]);
+    expect(relay.photosForTurn("u", "p2", "main", [], t0 + 60_000).images).toEqual([]);
+    expect(relay.photosForTurn("other", "p1", "main", [], t0 + 60_000).images).toEqual([]);
+    expect(relay.photosForTurn("u", "p1", "main", [], t0 + relay.PHOTO_CARRY_MS + 1).images).toEqual([]);
+    // 프로젝트를 만들기 전에 붙인 사진은 그 대화가 만든 프로젝트로 이어진다
+    relay.photosForTurn("u", null, "main", [photo], t0);
+    expect(relay.photosForTurn("u", "new", "main", [], t0 + 1000)).toEqual({ images: [photo], carriedOver: true });
+    expect(relay.photosForTurn("u", "p1", "main", [], t0 + 2000).images).toEqual([]);
+    expect(relay.carriedNote(2)).toContain("앞선 말에 붙인 사진 2장");
+  });
+});

@@ -38,6 +38,8 @@ export type HelperJob = {
   /** 사용자가 화면에서 고른 모델. 연결 앱이 쓸 수 있는 것일 때만 따른다 */
   model: string | null;
   /** 이번 말에 붙인 사진. 연결 앱에게 건네는 동안만 메모리에 있고 저장하지 않는다 */
+  /** 다시 보내기·다시 응답 받기일 때, 기록에 있는 그 말. 답을 남길 때 같은 말의 옛 답을 바꾼다 */
+  redoOf?: string;
   /** 이 일을 가져간 연결 앱(여러 대일 때) */
   deviceId?: string;
   images: HelperImage[];
@@ -192,12 +194,45 @@ export function looseCreatedIn(job: HelperJob): string | null {
 /**
  * 턴의 답을 프로젝트 대화에 남긴다. 이 턴이 방금 만든 프로젝트라면 create_project가 넣어 둔 한 줄 요약(plan.reply)이
  * 마지막 말로 있으니, 그 자리를 실제 답으로 바꾼다(요약과 답이 연달아 두 번 보이지 않게).
+ *
+ * 다시 보내기·다시 응답 받기(redoOf: 그때 기록된 내 말)라면, 같은 말에 대한 답이 이미 끝에 기록돼 있을 수 있다
+ * (답은 기록됐는데 화면이 받지 못해 다시 보낸 경우, 또는 사람이 답을 다시 받겠다고 한 경우).
+ * 그때는 새 답을 덧붙이지 않고 그 답의 자리를 바꾼다. 한 말에 답이 두 번 남지 않게.
  */
-export function putTurnAnswer<M extends { role: string; text: string }>(messages: M[], answer: M, justCreated: boolean): void {
+export function putTurnAnswer<M extends { role: string; text: string; channel?: string; auto?: boolean }>(messages: M[], answer: M, justCreated: boolean, redoOf?: string | null): void {
   const last = messages[messages.length - 1];
   if (justCreated && messages.length === 2 && last?.role === "assistant") { messages[messages.length - 1] = answer; return; }
+  if (redoOf != null) {
+    const room = (m: M) => (m.channel ?? "main") === (answer.channel ?? "main");
+    const here = messages.map((m, index) => ({ m, index })).filter(({ m }) => room(m));
+    const tail = here[here.length - 1];
+    const before = here[here.length - 2];
+    if (tail && before && tail.m.role === "assistant" && !tail.m.auto && before.m.role === "user" && before.m.text === redoOf) { messages[tail.index] = answer; return; }
+  }
   messages.push(answer);
 }
+// 방금 붙인 사진을 다음 말에서도 보게 한다.
+// 사진은 붙인 그 턴에만 모델에 갔다. 그래서 사진을 보내고 다음 말로 "이걸로 디자인해 줘"라고 하면 달그락은 사진을 다시 붙여 달라고 했다.
+// 사진을 프로젝트에 저장하지는 않는다. 서버 메모리에 그 사람의 가장 최근 사진 묶음 하나만, 한 시간 동안 들고 있다가 같은 대장간의 다음 말에 함께 보낸다.
+// 서버가 다시 켜지면 사라진다. 그때는 달그락이 다시 붙여 달라고 한다.
+export const PHOTO_CARRY_MS = 60 * 60_000;
+type Carried = { projectId: string | null; channel: string; images: HelperImage[]; at: number };
+const carriedKey = Symbol.for("dalgeurak.helper-relay.photos");
+const carried: Map<string, Carried> = ((globalThis as Record<symbol, unknown>)[carriedKey] as Map<string, Carried> | undefined) ?? new Map();
+(globalThis as Record<symbol, unknown>)[carriedKey] = carried;
+/** 이번 말의 사진을 기억하거나(붙였을 때), 앞선 말의 사진을 돌려준다(안 붙였을 때). carriedOver는 앞선 말의 사진이라는 뜻 */
+export function photosForTurn(userId: string, projectId: string | null, channel: string, images: HelperImage[], now = Date.now()): { images: HelperImage[]; carriedOver: boolean } {
+  if (images.length) { carried.set(userId, { projectId, channel, images: images.slice(0, MAX_IMAGES), at: now }); return { images, carriedOver: false }; }
+  const kept = carried.get(userId);
+  if (!kept) return { images: [], carriedOver: false };
+  if (now - kept.at > PHOTO_CARRY_MS) { carried.delete(userId); return { images: [], carriedOver: false }; }
+  // 프로젝트 없이 시작한 대화가 프로젝트를 만든 뒤에도 이어지게, 프로젝트 없이 붙인 사진은 그 사람의 대장 대화로 이어진다
+  const same = kept.channel === channel && (kept.projectId === projectId || kept.projectId === null);
+  if (!same) return { images: [], carriedOver: false };
+  if (kept.projectId === null && projectId) kept.projectId = projectId;
+  return { images: kept.images, carriedOver: true };
+}
+export const carriedNote = (count: number) => `\n\n(달그락 서버 알림: 사용자가 앞선 말에 붙인 사진 ${count}장을 이번에도 함께 보내요. 이번 말에 새로 붙인 것은 아니에요. 사진에서 본 생김새처럼 설계에 필요한 사실은 도구로 기록해 두세요.)`;
 /** 프로젝트 없는 대화 중에 이 프로젝트에 쓰면 안 되는가 */
 export function looseWriteBlocked(userId: string, projectId: string): boolean {
   const job = looseJob(userId);
@@ -212,13 +247,13 @@ export function helperReadsDocs(version: string | null | undefined): boolean {
   return major > 0 || minor > 6 || (minor === 6 && patch >= 1);
 }
 
-export function enqueueJob(input: { userId: string; projectId: string | null; channel: string; text: string; model?: string | null; images?: HelperImage[]; docs?: HelperDoc[] }): HelperJob {
+export function enqueueJob(input: { userId: string; projectId: string | null; channel: string; text: string; model?: string | null; images?: HelperImage[]; docs?: HelperDoc[]; redoOf?: string | null }): HelperJob {
   sweep();
   if (!helperStatus(input.userId).online) throw new RelayError("offline", "컴퓨터의 달그락 연결 앱이 꺼져 있어요. 연결 앱을 켜면 여기서 바로 대화할 수 있어요.");
   const queue = state.queues.get(input.userId) ?? [];
   const active = [...state.jobs.values()].filter((job) => job.userId === input.userId && !job.finished).length;
   if (active >= MAX_QUEUED) throw new RelayError("busy", "앞서 보낸 말에 답하는 중이에요. 답이 끝나면 다시 보내주세요.");
-  const job: HelperJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, channel: input.channel, text: input.text, model: input.model ?? null, images: (input.images ?? []).slice(0, MAX_IMAGES), ...(input.docs?.length ? { docs: input.docs.slice(0, MAX_DOCS) } : {}), createdAt: Date.now(), claimedAt: null, lastEventAt: Date.now(), activity: null, activityCount: 0, events: [], finished: false, watchers: new Set() };
+  const job: HelperJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, channel: input.channel, text: input.text, model: input.model ?? null, images: (input.images ?? []).slice(0, MAX_IMAGES), ...(input.docs?.length ? { docs: input.docs.slice(0, MAX_DOCS) } : {}), ...(input.redoOf != null ? { redoOf: input.redoOf } : {}), createdAt: Date.now(), claimedAt: null, lastEventAt: Date.now(), activity: null, activityCount: 0, events: [], finished: false, watchers: new Set() };
   state.jobs.set(job.id, job);
   queue.push(job);
   state.queues.set(input.userId, queue);
@@ -360,7 +395,7 @@ export async function readJobEvents(jobId: string, userId: string, from: number,
 }
 
 export function resetHelperRelay() {
-  state.devices?.clear(); state.presence.clear(); state.queues.clear(); state.jobs.clear(); state.pollers.clear();
+  carried.clear(); state.devices?.clear(); state.presence.clear(); state.queues.clear(); state.jobs.clear(); state.pollers.clear();
 }
 
 /** 지금 누군가 맡아서 답하고 있는 턴(연결 앱이 가져갔거나 서버가 답하는 중). 줄에서 기다리는 일은 아직 '일하는 중'이 아니다 */
