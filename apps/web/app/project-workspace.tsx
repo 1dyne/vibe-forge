@@ -20,6 +20,8 @@ import ProjectSettings from "./project-settings";
 import StatusPanel from "./status-panel";
 import { autoStatus, boardOf, viewBoard } from "../lib/board";
 import CardPrompt from "./card-prompt";
+import { RoomIntro, RoomNow } from "./room-guide-view";
+import { roomGuide, startText } from "../lib/room-guide";
 import { fileNameIndex } from "../lib/file-tree";
 import { pendingProposals } from "../lib/revision";
 import { stageCardFor } from "../lib/project-kind";
@@ -174,7 +176,7 @@ export default function ProjectWorkspace() {
   const hereRoom:AgentId=room==="main"?"chief":room as AgentId;
   const liveNow=liveRooms(project,{active:serverActive,local:helperLive?hereRoom:null});
   // 대장이 다른 달그락에게 넘긴 일: 대장 방에서 그 달그락의 대장간으로 바로 건너가는 길
-  const handedOff=roomsOn?board.rooms.filter(r=>r.room!=="chief"&&r.total>r.done):[];
+  const guide=project&&roomsOn?roomGuide(project,room,{items}):null;
   async function boardAction(body:Record<string,unknown>) {if(!project)return;try{const r=await fetch("/api/projects/"+project.id+"/board",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});const b=await r.json();if(!r.ok)throw new Error(b.error??"반영하지 못했어요.");if(b.project)setProjects(ps=>ps.map(x=>x.id===b.project.id?b.project:x));}catch(e){setError(e instanceof Error?e.message:"반영하지 못했어요.");}}
   async function personPost(path:string,body:Record<string,unknown>) {if(!project)return null;try{const r=await fetch("/api/projects/"+project.id+path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});const b=await r.json();if(!r.ok)throw new Error(b.error??"반영하지 못했어요.");if(b.project)setProjects(ps=>ps.map(x=>x.id===b.project.id?b.project:x));return b;}catch(e){setError(e instanceof Error?e.message:"반영하지 못했어요.");return null;}}
   const putProject=(p:LocalProject)=>setProjects(ps=>ps.map(x=>x.id===p.id?p:x));
@@ -338,8 +340,7 @@ export default function ProjectWorkspace() {
         {!project&&!loose.length&&!helperLive&&<div className="welcome"><LiveCharacter label="대장 달그락 캐릭터"/><p className="eyebrow">YOUR IDEA, OUR NEXT PROJECT</p><h2>무엇을 만들어볼까요?</h2>{connectorOnly?<p>만들고 싶은 것을 아래에 적어주세요.<br/>대장 달그락이 질문하며 함께 구체화하고, 프로젝트 폴더를 만들어요.</p>:<p>운영자 계정에서는 AI와 대화할 수 없어요.<br/>참여자 관리에서 본인 이름으로 링크를 만들어 그 계정으로 시작해 주세요.</p>}</div>}
         {project&&<div className="project-intro"><span className="pill">{phaseNames[phase]}</span><p>{project.oneLiner}</p></div>}
         {project&&<ReleaseBar project={project}/>}
-        {project&&room==="main"&&handedOff.length>0&&<nav className="handoff-strip" aria-label="다른 달그락에게 넘긴 일"><small>넘긴 일</small>{handedOff.map(r=>{const live=liveNow.includes(r.room);const left=r.total-r.done;return <button key={r.room} disabled={!!busy} onClick={()=>switchProject(project.id,r.room)} title={agentName(r.room,preferences.shortNames)+" 대장간으로 가기"}><span className={"agent-dot dot-"+r.room}/><b>{agentName(r.room,preferences.shortNames)}</b><span>{r.myTurn>0?"내 차례 "+r.myTurn+"개":live?"작업 중":r.blocked>0?"막힘":"남은 일 "+left+"개"}</span><em>가기 →</em></button>;})}</nav>}
-        {project&&roomsOn&&board.cards.filter(c=>c.turn!=="done"&&(room==="main"?c.owner==="chief":c.owner===room)).map(c=><div key={c.id} className={"room-card turn-"+c.turn+(c.active?"":" held")}><div><small>{c.heldBy.length?"앞 작업을 기다리는 중":c.turn==="person"?"내 차례":c.turn==="waiting"?"기다리는 중":c.turn==="blocked"?"막힘":liveNow.includes(c.owner)?"달그락 작업 중":"달그락이 맡은 일"}</small><strong>{c.title}</strong><p>{c.turn==="person"?c.ask:c.turn==="waiting"?(c.waiting?.what??"")+(c.waiting?.expectedAt?" · "+c.waiting.expectedAt+" 예정":""):c.turn==="blocked"?c.note:c.detail}</p></div>{c.turn==="person"&&c.active&&<CardPrompt card={c} busy={!!busy} onAnswer={body=>boardAction({action:"answer",...body})}/>}</div>)}
+        {project&&roomsOn&&guide&&<RoomIntro guide={guide} name={r=>agentName(r,preferences.shortNames)} avatar={<Avatar agent={guide.room}/>} busy={!!busy} onOpenItem={id=>{setWorkbench(project.id,true,id);setPanelHidden(false);}} onGo={r=>switchProject(project.id,r==="chief"?"main":r)}/>}
         {project&&carriedFor===project.id&&loose.filter(m=>m.turnId!==helperLive?.turnId).map((m,i)=><article key={"carried"+i} className={"chat-message "+m.role+(m.role==="assistant"?" agent-chief":"")}>{m.role==="assistant"?<Avatar agent="chief"/>:null}<div className="message-body"><div className="message-meta"><strong>{m.role==="user"?"나":agentName("chief",preferences.shortNames)}</strong></div><MessageText files={fileLinks} text={m.text}/></div></article>)}
         {project&&carriedFor===project.id&&loose.length>0&&<p className="carried-note">여기까지는 프로젝트를 만들기 전에 나눈 대화예요. 이 화면에만 남아 있고, 다른 프로젝트로 옮기면 사라져요.</p>}
         {chatRows(messages).map(row=>{if(row.kind==="records"){const keys=new Set(row.records.flatMap(r=>docChips.get(r.id)??[]).map(c=>c.section));return <JoRecords key={row.id} records={row.records} files={fileLinks} onOpenDoc={hasDoc?openDoc:null} chips={SECTION_ORDER.filter(k=>keys.has(k)).map(k=>({section:k,label:SECTION_LABEL[k]}))}/>;}const m=row.message;return <Fragment key={m.id}>{m.auto&&m.cardTitle&&<div className="card-divider" role="separator"><span>{m.cardTitle}</span></div>}<article className={"chat-message "+(m.auto?"assistant agent-chief auto-order":m.role+(m.role==="assistant"?" agent-"+(m.agent??"chief"):""))}>
@@ -362,6 +363,7 @@ export default function ProjectWorkspace() {
         {helperLive&&!project&&<article className="chat-message user"><div className="message-body"><div className="message-meta"><strong>나</strong></div><MessageText files={fileLinks} text={helperLive.user}/></div></article>}
         {helperLive&&<article className={"chat-message assistant agent-"+(room!=="main"?room:"chief")} aria-live="polite"><Avatar agent={room!=="main"?room as AgentId:"chief"} busy/><div className="message-body"><div className="message-meta"><strong>{agentName(room!=="main"?room as AgentId:"chief",preferences.shortNames)}</strong></div>{helperLive.text&&<MessageText files={fileLinks} text={helperLive.text}/>}<LiveStatus live={helperLive}/></div></article>}
         {busy&&<div className="thinking-message" role="status"><Avatar agent={activeSpeaker} busy/><div><strong>{busy}</strong><p>필요한 정보를 살펴보고 있어요<span className="loading-dots">…</span></p></div></div>}
+        {project&&roomsOn&&guide&&!helperLive&&<RoomNow guide={guide} name={r=>agentName(r,preferences.shortNames)} busy={!!busy} live={liveNow} onGo={r=>switchProject(project.id,r==="chief"?"main":r)} onStart={(r,title)=>{if(busy)return;if(r!==guide.room)switchProject(project.id,r==="chief"?"main":r);setStarter({id:"start-"+Date.now(),text:startText(title),instruction:false});}} askCard={id=>{const c=board.cards.find(x=>x.id===id);return c?<div key={c.id} className="room-card turn-person"><div><small>내 차례</small><strong>{c.title}</strong><p>{c.ask}</p></div><CardPrompt card={c} busy={!!busy} onAnswer={body=>boardAction({action:"answer",...body})}/></div>:null;}}/>}
         {loading&&<p className="loading-text">저장한 프로젝트를 불러오고 있어요…</p>}<div ref={end}/>
       </div>
       

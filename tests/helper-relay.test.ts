@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RelayError, claimJob, enqueueJob, helperStatus, pushJobEvent, readJobEvents, resetHelperRelay, touchHelper } from "../apps/web/lib/helper-relay";
 
 const job = (userId = "u1") => enqueueJob({ userId, projectId: "p1", channel: "main", text: "안녕" });
@@ -68,5 +68,45 @@ describe("photos on a job", () => {
     relay.pushJobEvent(job.id, "photo-user", { type: "done", text: "네" });
     expect(job.images).toHaveLength(0);
     expect(job.docs).toBeUndefined();
+  });
+});
+
+describe("연결 앱 여러 대", () => {
+  it("가장 나중에 켠 연결 앱이 일을 맡고, 그쪽이 꺼지면 남은 쪽이 이어받는다", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-12T10:00:00Z"));
+      const relay = await import("../apps/web/lib/helper-relay");
+      relay.resetHelperRelay();
+      const t0 = Date.now();
+      const laptop = { id: "laptop-0001", startedAt: t0 - 3_600_000, label: "Windows x64" };
+      const keyring = { id: "keyring-0001", startedAt: t0 - 60_000, label: "Linux arm64" };
+      relay.touchHelper("u", { version: "0.6.2", model: "claude:sonnet" }, laptop);
+      expect(relay.helperStatus("u")).toMatchObject({ online: true, device: "Windows x64", standby: 0 });
+      // 키링을 나중에 켰다: 키링이 맡는다. 노트북의 인사는 화면에 보이는 모델을 덮지 않는다.
+      relay.touchHelper("u", { version: "0.6.2", model: "claude:haiku" }, keyring);
+      relay.touchHelper("u", { version: "0.6.2", model: "claude:sonnet" }, laptop);
+      expect(relay.helperStatus("u")).toMatchObject({ device: "Linux arm64", standby: 1, model: "claude:haiku" });
+      const job = relay.enqueueJob({ userId: "u", projectId: null, channel: "main", text: "안녕" });
+      expect(await relay.claimJob("u", 0, laptop.id)).toBeNull();
+      expect((await relay.claimJob("u", 0, keyring.id))?.id).toBe(job.id);
+      // 일하는 동안에는 인사가 없어도, 일의 소식이 오면 맡은 쪽으로 남는다
+      vi.advanceTimersByTime(40_000);
+      relay.touchHelper("u", {}, laptop);
+      relay.pushJobEvent(job.id, "u", { type: "delta", text: "네" });
+      vi.advanceTimersByTime(20_000);
+      relay.touchHelper("u", {}, laptop);
+      expect(relay.isLead("u", keyring.id)).toBe(true);
+      relay.pushJobEvent(job.id, "u", { type: "done", text: "네" });
+      // 키링이 꺼졌다: 노트북이 이어받는다
+      vi.advanceTimersByTime(50_000);
+      relay.touchHelper("u", { model: "claude:sonnet" }, laptop);
+      expect(relay.helperStatus("u")).toMatchObject({ online: true, device: "Windows x64", standby: 0, model: "claude:sonnet" });
+      const next = relay.enqueueJob({ userId: "u", projectId: null, channel: "main", text: "다음" });
+      expect((await relay.claimJob("u", 0, laptop.id))?.id).toBe(next.id);
+      // 기기를 알리지 않는 옛 연결 앱은 새 연결 앱에 자리를 내준다
+      relay.touchHelper("u", {}, { id: "legacy", startedAt: 0, label: null });
+      expect(relay.isLead("u", laptop.id)).toBe(true);
+    } finally { vi.useRealTimers(); }
   });
 });

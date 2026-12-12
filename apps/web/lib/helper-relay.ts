@@ -38,6 +38,8 @@ export type HelperJob = {
   /** 사용자가 화면에서 고른 모델. 연결 앱이 쓸 수 있는 것일 때만 따른다 */
   model: string | null;
   /** 이번 말에 붙인 사진. 연결 앱에게 건네는 동안만 메모리에 있고 저장하지 않는다 */
+  /** 이 일을 가져간 연결 앱(여러 대일 때) */
+  deviceId?: string;
   images: HelperImage[];
   docs?: HelperDoc[];
   createdAt: number;
@@ -63,11 +65,14 @@ export type HelperModel = { slug: string; name: string };
 /** 연결 앱의 코딩 권한. on = 켜짐, off = 꺼짐, ask = 아직 묻지 않음(처음 코드 작업 때 연결 앱 창에서 묻는다), null = 연결 앱이 알려 주지 않음 */
 export type CodingState = "on" | "off" | "ask";
 type Presence = { lastSeen: number; model: string | null; version: string | null; account: string | null; models: HelperModel[]; coding: CodingState | null; shape3d: Shape3dStatus | null };
-type State = { presence: Map<string, Presence>; queues: Map<string, HelperJob[]>; jobs: Map<string, HelperJob>; pollers: Map<string, Set<() => void>> };
+/** 한 사람이 켜 둔 연결 앱 한 대(노트북, 키링 등). startedAt은 그 연결 앱이 켜진 때 */
+type Device = { startedAt: number; lastSeen: number; label: string | null };
+export type HelperDevice = { id: string; startedAt?: number | null; label?: string | null };
+type State = { devices: Map<string, Map<string, Device>>; presence: Map<string, Presence>; queues: Map<string, HelperJob[]>; jobs: Map<string, HelperJob>; pollers: Map<string, Set<() => void>> };
 
 // Next가 라우트마다 모듈을 따로 묶어도 우체통은 하나여야 한다.
 const globalKey = Symbol.for("dalgeurak.helperRelay");
-const state: State = ((globalThis as Record<symbol, unknown>)[globalKey] as State | undefined) ?? { presence: new Map(), queues: new Map(), jobs: new Map(), pollers: new Map() };
+const state: State = ((globalThis as Record<symbol, unknown>)[globalKey] as State | undefined) ?? { devices: new Map(), presence: new Map(), queues: new Map(), jobs: new Map(), pollers: new Map() };
 (globalThis as Record<symbol, unknown>)[globalKey] = state;
 
 /**
@@ -75,7 +80,7 @@ const state: State = ((globalThis as Record<symbol, unknown>)[globalKey] as Stat
  *   activity = 코드 작업에서 한 일 목록, approval = 사람 확인을 기다리는 상태, coding = 인사(hello)의 코딩 권한 상태,
  *   shape3d = 인사의 shape3d 상태와 shape3d 사건, kind가 "shape3d"인 일 (docs/SHAPE3D.md)
  */
-export const HELPER_FEATURES = ["activity", "approval", "coding", "shape3d"] as const;
+export const HELPER_FEATURES = ["activity", "approval", "coding", "shape3d", "device"] as const;
 
 export const ONLINE_WINDOW_MS = 45_000;
 export const POLL_WAIT_MS = 25_000;
@@ -119,14 +124,45 @@ function finish(job: HelperJob, event: HelperEvent) {
   job.watchers.clear();
 }
 
-export function touchHelper(userId: string, info: Partial<Omit<Presence, "lastSeen">> = {}) {
+/**
+ * 연결 앱이 여러 대 켜져 있을 때 누가 일을 맡는가: 가장 나중에 켠 것.
+ * "키링으로 접속했으면 키링이 맡는다"가 되려면 나중에 켠 쪽이 이겨야 한다. 그쪽이 꺼지면(소식이 끊기면) 남은 것 중 가장 나중에 켠 것이 이어받는다.
+ * 기기를 알리지 않는 옛 연결 앱은 "legacy" 한 대로 보고, 켜진 때를 모르니 가장 먼저 켠 것으로 친다.
+ */
+export function leadDevice(userId: string, now = Date.now()): { id: string; label: string | null; standby: number } | null {
+  const devices = (state.devices ??= new Map()).get(userId);
+  if (!devices) return null;
+  let lead: [string, Device] | null = null;
+  let online = 0;
+  for (const entry of devices) {
+    if (now - entry[1].lastSeen >= ONLINE_WINDOW_MS) continue;
+    online++;
+    if (!lead || entry[1].startedAt > lead[1].startedAt) lead = entry;
+  }
+  return lead ? { id: lead[0], label: lead[1].label, standby: online - 1 } : null;
+}
+function seeDevice(userId: string, device: HelperDevice, now = Date.now()) {
+  const devices = (state.devices ??= new Map()).get(userId) ?? new Map<string, Device>();
+  state.devices.set(userId, devices);
+  for (const [id, d] of devices) if (now - d.lastSeen > 10 * ONLINE_WINDOW_MS) devices.delete(id);
+  const before = devices.get(device.id);
+  const startedAt = before?.startedAt ?? Math.min(now, Math.max(0, Number(device.startedAt) || 0));
+  devices.set(device.id, { startedAt, lastSeen: now, label: device.label ?? before?.label ?? null });
+}
+/** 이 연결 앱이 지금 일을 맡는 쪽인가 */
+export const isLead = (userId: string, deviceId: string) => leadDevice(userId)?.id === deviceId;
+
+export function touchHelper(userId: string, info: Partial<Omit<Presence, "lastSeen">> = {}, device?: HelperDevice) {
+  // 기다리는 쪽(맡지 않은 연결 앱)의 인사는 그 기기가 살아 있다는 것만 적는다. 화면에 보이는 모델·버전은 맡은 쪽의 것이다.
+  if (device) { seeDevice(userId, device); if (!isLead(userId, device.id)) return; }
   const before = state.presence.get(userId);
   state.presence.set(userId, { lastSeen: Date.now(), model: info.model ?? before?.model ?? null, version: info.version ?? before?.version ?? null, account: info.account ?? before?.account ?? null, models: info.models ?? before?.models ?? [], coding: info.coding ?? before?.coding ?? null, shape3d: info.shape3d ?? before?.shape3d ?? null });
 }
 
-export function helperStatus(userId: string, now = Date.now()): { online: boolean; model: string | null; version: string | null; account: string | null; models: HelperModel[]; coding: CodingState | null; shape3d: Shape3dStatus | null } {
+export function helperStatus(userId: string, now = Date.now()): { online: boolean; model: string | null; version: string | null; account: string | null; models: HelperModel[]; coding: CodingState | null; shape3d: Shape3dStatus | null; device: string | null; standby: number } {
   const p = state.presence.get(userId);
-  return { online: !!p && now - p.lastSeen < ONLINE_WINDOW_MS, model: p?.model ?? null, version: p?.version ?? null, account: p?.account ?? null, models: p?.models ?? [], coding: p?.coding ?? null, shape3d: p?.shape3d ?? null };
+  const lead = leadDevice(userId, now);
+  return { online: (!!p && now - p.lastSeen < ONLINE_WINDOW_MS) || (!!p && !!lead), model: p?.model ?? null, version: p?.version ?? null, account: p?.account ?? null, models: p?.models ?? [], coding: p?.coding ?? null, shape3d: p?.shape3d ?? null, device: lead?.label ?? null, standby: lead?.standby ?? 0 };
 }
 
 export class RelayError extends Error {
@@ -240,13 +276,16 @@ export function openServerJob(input: { userId: string; projectId: string | null;
 }
 
 /** 연결 앱이 일을 가져간다. 없으면 waitMs까지 기다렸다가 null. */
-export async function claimJob(userId: string, waitMs = POLL_WAIT_MS): Promise<HelperJob | null> {
+export async function claimJob(userId: string, waitMs = POLL_WAIT_MS, deviceId?: string): Promise<HelperJob | null> {
   const take = () => {
+    // 맡지 않은 연결 앱에게는 일을 주지 않는다. 기다리다가 맡은 쪽이 꺼지면 그때 받는다.
+    if (deviceId && !isLead(userId, deviceId)) return null;
     const queue = state.queues.get(userId) ?? [];
     while (queue.length) {
       const job = queue.shift()!;
       if (job.finished) continue;
       job.claimedAt = Date.now();
+      if (deviceId) job.deviceId = deviceId;
       return job;
     }
     return null;
@@ -273,6 +312,9 @@ export function pushJobEvent(jobId: string, userId: string, event: HelperEvent):
   if (job.finished || expire(job)) return job;
   // 소식이 왔다: 유효 시간을 다시 센다(절대 상한 JOB_MAX_MS는 넘지 않는다).
   job.lastEventAt = Date.now();
+  // 일하는 동안에는 연결 앱이 인사를 하지 않는다. 일의 소식이 그 기기가 살아 있다는 표시다.
+  const working = job.deviceId ? state.devices?.get(userId)?.get(job.deviceId) : null;
+  if (working) working.lastSeen = Date.now();
   if (event.type === "done" || event.type === "error") { finish(job, event.type === "done" ? { ...event, text: event.text.slice(0, DONE_MAX_CHARS) } : event); return job; }
   if (event.type === "shape3d") {
     // 그림으로 외형 만들기가 아닌 일에 온 shape3d 사건은 버린다
@@ -318,7 +360,7 @@ export async function readJobEvents(jobId: string, userId: string, from: number,
 }
 
 export function resetHelperRelay() {
-  state.presence.clear(); state.queues.clear(); state.jobs.clear(); state.pollers.clear();
+  state.devices?.clear(); state.presence.clear(); state.queues.clear(); state.jobs.clear(); state.pollers.clear();
 }
 
 /** 지금 누군가 맡아서 답하고 있는 턴(연결 앱이 가져갔거나 서버가 답하는 중). 줄에서 기다리는 일은 아직 '일하는 중'이 아니다 */
