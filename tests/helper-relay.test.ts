@@ -130,3 +130,18 @@ describe("방금 붙인 사진", () => {
     expect(relay.carriedNote(2)).toContain("앞선 말에 붙인 사진 2장");
   });
 });
+
+describe("연결 앱 버전", () => {
+  it("옛 연결 앱은 사진을 넘기지 못한다고 보고, 읽을 수 없는 버전은 옛것으로 친다", async () => {
+    const relay = await import("../apps/web/lib/helper-relay");
+    expect(relay.versionAtLeast("0.6.3", "0.6.3")).toBe(true);
+    expect(relay.versionAtLeast("0.7.0", "0.6.3")).toBe(true);
+    expect(relay.versionAtLeast("1.0.0", "0.6.3")).toBe(true);
+    expect(relay.versionAtLeast("0.6.2", "0.6.3")).toBe(false);
+    expect(relay.versionAtLeast("0.5.9", "0.6.0")).toBe(false);
+    expect(relay.versionAtLeast(null, "0.6.3")).toBe(false);
+    expect(relay.versionAtLeast("이상한 값", "0.6.3")).toBe(false);
+    expect([relay.helperSeesPhotos("0.6.0"), relay.helperSeesPhotos("0.6.1"), relay.helperSeesPhotos(undefined)]).toEqual([false, true, false]);
+    expect(relay.versionAtLeast(relay.latestHelperVersion(), relay.HELPER_KNOWN_VERSION)).toBe(true);
+  });
+});

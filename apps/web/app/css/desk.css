@@ -100,3 +100,7 @@
 .msg-actions button{display:inline-flex;align-items:center;gap:5px;border:0;background:transparent;color:#75827a;border-radius:8px;padding:4px 8px;font-size:12px;cursor:pointer;box-shadow:none}
 .msg-actions button:hover:not(:disabled){background:#eef2ef;color:var(--ink)}
 .msg-actions button:disabled{opacity:.45;cursor:default}
+
+/* 연결 앱이 옛 버전일 때 — app/helper-composer.tsx */
+.helper-outdated{margin:6px 0 0;padding:8px 11px;border:1px solid #e8c9a0;background:#fdf6ea;border-radius:10px;font-size:12.5px;line-height:1.55;color:#6b4a1d}
+.helper-outdated code{background:#fff;border:1px solid #ead9bd;border-radius:5px;padding:1px 5px;font-size:12px;user-select:all}

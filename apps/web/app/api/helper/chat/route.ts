@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { RelayError, carriedNote, enqueueJob, helperReadsDocs, helperStatus, photosForTurn } from "../../../../lib/helper-relay";
+import { RelayError, carriedNote, enqueueJob, helperReadsDocs, helperSeesPhotos, helperStatus, photosForTurn } from "../../../../lib/helper-relay";
 import { getProject, mutateProject } from "../../../../lib/local-project-store";
 import { MAX_PHOTOS, checkPhotos, photoProblemText } from "../../../../lib/photo-rules";
 import { attachText, attachTotalProblem, checkDocs, checkTextFiles, fileProblemText, sentNote } from "../../../../lib/attach-rules";
@@ -50,6 +50,8 @@ async function handlePOST(request: NextRequest) {
   // 누가 답하는가: 연결 앱이 켜져 있으면 연결 앱, 아니면 웹 안의 AI(켜져 있을 때), 둘 다 아니면 연결을 안내한다.
   const path = pathFor(viewer.user, helperStatus(viewer.user.id).online);
   if (path === "own") return NextResponse.json({ error: "컴퓨터의 달그락 연결 앱이 꺼져 있어요. 연결 앱을 켜면 여기서 바로 대화할 수 있어요.", code: "offline" }, { status: 409 });
+  // 옛 연결 앱(0.6.1 전)은 사진을 AI에 넘기지 않고 버린다. 보낸 줄 알았는데 달그락이 못 보는 일이 없게, 보내기 전에 막고 고치는 법을 알린다.
+  if (path !== "server" && photos.ok.length && !helperSeesPhotos(helperStatus(viewer.user.id).version)) return NextResponse.json({ error: `컴퓨터에 켜져 있는 연결 앱이 옛 버전(${helperStatus(viewer.user.id).version ?? "알 수 없음"})이라 사진을 달그락에게 넘기지 못해요. 보내지 않았어요.\n컴퓨터에서 연결 앱 창을 닫고 다시 켜 주세요. 다시 켜도 옛 버전이면 npx github:1dyne/dalgrak-helper#main 으로 켜 주세요.`, code: "helper_outdated" }, { status: 409 });
   // PDF는 웹 안의 AI와, PDF를 받을 줄 아는 연결 앱(0.6.1부터)이 읽는다. 그보다 옛 연결 앱은 문서 자리를 몰라 말없이 버리므로 막는다.
   if (path !== "server" && docs.ok.length && !helperReadsDocs(helperStatus(viewer.user.id).version)) return NextResponse.json({ error: `붙인 파일을 받지 못해서 보내지 않았어요.\n${fileProblemText(docs.ok.map((d) => ({ name: d.name, problem: "pdf_path" as const })))}`, code: "file_rejected" }, { status: 400 });
   // 이번 말에 사진이 없으면, 같은 대장간에서 방금(한 시간 안) 붙인 사진을 함께 보낸다 (lib/helper-relay.ts photosForTurn)
