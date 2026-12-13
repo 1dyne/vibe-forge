@@ -338,3 +338,12 @@ export function checkReceipt(plan: Pick<BuildPlan, "modules" | "setupItems"> & {
   if (budgetOff && /예산/.test(words) && SAYS_OVER.test(words)) out.push("이 프로젝트는 예산을 정하지 않기로 했는데 '예산 초과'라고 적혀 있어요. 예상 비용만 알려 주세요.");
   return out;
 }
+
+/** 참고 링크 고르기 카드가 대화의 어느 말 뒤에 놓이는가: 아직 안 정한 참고 링크 가운데 가장 먼저 넣은 것 뒤에 나온 대장의 첫 답.
+ *  대화가 이어져도 카드는 그 자리에 남는다(맨 아래로 계속 따라오지 않는다). 그런 답이 아직 없으면 null이고, 그때만 대화 맨 아래에 둔다. */
+export function referenceAnchor(messages: { id: string; role: string; channel?: string | null; auto?: boolean; by?: string; shared?: boolean; createdAt: string }[], references: ProjectReference[]): string | null {
+  const open = references.filter((r) => r.mode === "undecided");
+  if (!open.length) return null;
+  const first = open.map((r) => r.addedAt).sort()[0];
+  return messages.find((m) => m.role === "assistant" && !m.auto && m.by !== "jo" && !m.shared && ["main", "chief"].includes(m.channel ?? "main") && m.createdAt >= first)?.id ?? null;
+}

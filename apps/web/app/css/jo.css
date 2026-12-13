@@ -83,8 +83,9 @@
 .concept-tabs button:hover{background:var(--soft)}
 .concept-tabs button.active{background:var(--ink-strong);border-color:var(--ink-strong);color:#fff}
 .concept-note{margin:0;font-size:13.5px;line-height:1.6;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
-.concept-image{justify-self:center;max-width:100%}
-.concept-image img{display:block;max-width:100%;max-height:70vh;border:1px solid var(--line);border-radius:14px;background:#fff;object-fit:contain}
+/* 크기를 적지 않은 SVG(viewBox만 있는 그림)는 폭을 정해 주지 않으면 2px로 쪼그라든다 */
+.concept-image{justify-self:center;width:min(100%,640px)}
+.concept-image img{display:block;width:100%;height:auto;max-height:70vh;border:1px solid var(--line);border-radius:14px;background:#fff;object-fit:contain}
 .concept-legend{list-style:none;margin:0;padding:0;display:grid;gap:0;font-size:12.5px;color:var(--muted)}
 .concept-legend li{display:flex;align-items:baseline;gap:8px;padding:7px 0;min-width:0}
 .concept-legend li+li{border-top:1px solid var(--line)}
@@ -123,3 +124,15 @@
 @media(pointer:coarse){.dd-switch,.dd-changed button,.dd-jump,.dd-more,.concept-tabs button,.jo-records summary{min-height:44px}.attach-menu button,.command-list button{padding:11px 10px}.file-chip button{width:32px;height:32px}.dd-ask-input button,.dd-ask-actions button{min-height:44px}}
 @media(prefers-reduced-motion:reduce){.jo-records,.jo-records summary::after,.dd-switch i,.dd-switch i::after{transition:none}}
 .carried-note{font-size:12px;color:#6f7d75;text-align:center;margin:4px 0 10px;padding:6px 10px;border-radius:10px;background:#f3f6f4}
+
+/* 대화 안의 스케치: 답 바로 아래에서 그림을 보고, 누르면 작업대에서 크게 */
+.concept-chat{display:grid;gap:8px;margin:2px 0 14px 44px}
+.concept-chip{display:flex;align-items:center;gap:12px;width:fit-content;max-width:100%;padding:8px 14px 8px 8px;border:1px solid var(--line);border-radius:14px;background:var(--card,#fff);text-align:left;cursor:pointer}
+.concept-chip:hover{border-color:var(--accent,#2f8f7f)}
+.concept-chip img{width:132px;height:132px;object-fit:contain;border-radius:10px;background:#fff;border:1px solid var(--line);flex:none}
+.concept-chip-3d{display:grid;place-items:center;width:64px;height:64px;border-radius:10px;background:var(--soft,#eef3f1);font-weight:700;color:var(--muted);flex:none}
+.concept-chip>span:last-child{display:grid;gap:3px;min-width:0}
+.concept-chip small{color:var(--muted);font-size:11.5px}
+.concept-chip b{font-size:14px;overflow-wrap:anywhere}
+.concept-chip em{font-style:normal;font-size:12.5px;color:var(--accent,#2f8f7f)}
+@media (max-width:720px){.concept-chat{margin-left:0}.concept-chip img{width:96px;height:96px}}

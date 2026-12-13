@@ -202,3 +202,15 @@ export function conceptMarkdown(projectName: string, concepts: ConceptSketch[]):
   }
   return lines.join("\n");
 }
+
+/** 스케치가 대화의 어느 말 아래에 보이는가: 스케치를 띄운 뒤에 나온 대장의 첫 답(그 답이 "작업대에 띄웠어요"라고 말하는 답이다).
+ *  작업대가 닫혀 있거나(휴대폰), 나중에 다시 들어와도 그 답 아래에서 그림을 바로 본다. 아직 답이 없는 스케치는 ""(대화 맨 아래)에 둔다. */
+export function conceptAnchors<C extends { id: string; createdAt: string }>(messages: { id: string; role: string; channel?: string | null; auto?: boolean; by?: string; shared?: boolean; createdAt: string }[], concepts: C[]): Map<string, C[]> {
+  const out = new Map<string, C[]>();
+  const answers = messages.filter((m) => m.role === "assistant" && !m.auto && m.by !== "jo" && !m.shared && ["main", "chief"].includes(m.channel ?? "main"));
+  for (const c of concepts) {
+    const key = answers.find((m) => m.createdAt >= c.createdAt)?.id ?? "";
+    out.set(key, [...(out.get(key) ?? []), c]);
+  }
+  return out;
+}
