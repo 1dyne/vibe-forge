@@ -22,6 +22,7 @@ import { autoStatus, boardOf, viewBoard } from "../lib/board";
 import CardPrompt from "./card-prompt";
 import MessageActions from "./message-actions";
 import ReferenceGallery from "./reference-gallery";
+import { referenceAnchor } from "../lib/scope";
 import { RoomIntro, RoomNow } from "./room-guide-view";
 import { roomGuide, startText } from "../lib/room-guide";
 import { fileNameIndex } from "../lib/file-tree";
@@ -51,7 +52,8 @@ import { OPEN_QA_EVENT } from "./person-post";
 import { COMMAND_EVENT, type CommandRun } from "../lib/composer-commands";
 import JoRecords, { JoMark } from "./jo-records";
 import { chatRows } from "../lib/jo";
-import { CONCEPT_ITEM_ID } from "../lib/concept";
+import { CONCEPT_ITEM_ID, conceptAnchors } from "../lib/concept";
+import { ConceptInChat } from "./concept-view";
 import { SECTION_ORDER, SECTION_LABEL } from "../lib/design-doc";
 
 type ViewerInfo = { kind: "operator" } | { kind: "user"; name: string; webAi: boolean; projectLimit?: number; credit?: { balanceUsd: number; web: boolean } | null };
@@ -245,6 +247,9 @@ export default function ProjectWorkspace() {
   // 방이 열리면 방마다 자기 대화만 본다. 메인에는 대장과 나눈 이야기만 남는다.
   const messages=project?.messages.filter(m=>!roomsOn||(room==="main"?["main","chief"].includes(m.channel??"main"):(m.channel??"main")===room))??[];
   // 이 대장간의 마지막 말이 달그락의 답이고 그 앞에 내 말이 있으면, 그 답은 다시 받을 수 있다
+  const conceptAt=project&&room==="main"?conceptAnchors(messages,project.concepts??[]):new Map<string,NonNullable<LocalProject["concepts"]>>();
+  const openConcept=()=>{if(!project)return;setWorkbench(project.id,true,CONCEPT_ITEM_ID);setPanelHidden(false);};
+  const refAnchor=project&&room==="main"?referenceAnchor(messages,project.references??[]):null;
   const lastAnswerId=(()=>{const here=messages.filter(m=>!m.auto&&(m.channel??"main")===(room==="main"?"main":room));const tail=here.at(-1);const before=here.at(-2);return tail&&before&&tail.role==="assistant"&&before.role==="user"?tail.id:null;})();
   const activeSpeaker=channel==="main"?"chief":channel;
   // 아이디어 분석을 저장한 말 아래에 그래프 카드를 그린다(가장 최근 것만 펼친다). 방금 끝난 턴의 '한 일'은 마지막 답 아래에.
@@ -352,7 +357,7 @@ export default function ProjectWorkspace() {
         {chatRows(helperLive&&regenId?messages.filter(m=>m.id!==regenId):messages).map(row=>{if(row.kind==="records"){const keys=new Set(row.records.flatMap(r=>docChips.get(r.id)??[]).map(c=>c.section));return <JoRecords key={row.id} records={row.records} files={fileLinks} onOpenDoc={hasDoc?openDoc:null} chips={SECTION_ORDER.filter(k=>keys.has(k)).map(k=>({section:k,label:SECTION_LABEL[k]}))}/>;}const m=row.message;return <Fragment key={m.id}>{m.auto&&m.cardTitle&&<div className="card-divider" role="separator"><span>{m.cardTitle}</span></div>}<article className={"chat-message "+(m.auto?"assistant agent-chief auto-order":m.role+(m.role==="assistant"?" agent-"+(m.agent??"chief"):""))}>
           {m.role==="assistant"||m.auto?<Avatar agent={m.auto?"chief":m.agent??"chief"}/>:null}
           <div className="message-body"><div className="message-meta"><strong>{m.auto?agentName("chief",preferences.shortNames)+"의 전달":m.role==="user"?"나":agentName(m.agent??"chief",preferences.shortNames)}</strong>{m.mode==="evaluate"&&<span className="pill unknown">Evaluator</span>}{workshop&&channel==="main"&&m.channel&&m.channel!=="main"&&<small>{agentName(m.channel,preferences.shortNames)} 작업실에서 공유</small>}<time>{new Date(m.createdAt).toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"})}</time></div><MessageText files={fileLinks} text={m.text}/>{hasDoc&&docChips.has(m.id)&&<div className="doc-chips" role="group" aria-label="설계 정리에서 바뀐 곳"><span>설계 정리가 바뀌었어요</span>{docChips.get(m.id)!.map(c=><button type="button" key={c.section} onClick={()=>openDoc(c.section)}>{c.label}</button>)}</div>}{m.steps?.length?<TurnSteps steps={m.steps}/>:recentSteps&&m.id===recentSteps.messageId?<TurnSteps steps={recentSteps.steps}/>:null}{m.work&&<HelperWorkPanel work={m.work} full={turnWork[m.work.jobId]}/>}{m.attachments?.length?<div className="message-images">{m.attachments.map((a,i)=><a href={a.dataUrl} download={a.name} key={i}><img src={a.dataUrl} alt={a.name}/><span>{a.name}</span></a>)}</div>:null}{m.shared&&workshop&&<span className="shared-tag">팀 공통 기록에 공유됨</span>}{m.role==="assistant"&&!m.auto&&<MessageActions text={m.text} busy={!!busy||!!helperLive} onRegenerate={connectorOnly&&m.id===lastAnswerId?()=>{const mine=messages.filter(x=>x.role==="user").at(-1);if(!mine)return;setRegenId(m.id);setStarter({id:"regen-"+Date.now(),text:mine.text.slice(0,4000),instruction:false,regenerate:true});}:null}/>}</div>
-        </article></Fragment>;})}
+        </article>{conceptAt.get(m.id)&&<ConceptInChat concepts={conceptAt.get(m.id)!} onOpen={openConcept}/>}{project&&room==="main"&&m.id===refAnchor&&<ReferenceGallery references={project.references??[]} busy={!!busy} canAsk={connectorOnly} onAction={input=>void action(input)} onFindPhotos={text=>{if(!busy)setStarter({id:"refs-"+Date.now(),text,instruction:false});}}/>}</Fragment>;})}
         {project&&room==="main"&&phase==="brainstorm"&&!(connectorOnly&&(wantsInstruction(project)||ideaBuilding(project)))&&(()=>{const card=stageCardFor(project);const pf=workflow!.profile;const hard=card.kind==="hardware"||card.kind==="both";
           const done=(k:string)=>k==="coreBehavior"?!!pf.coreBehavior.trim():k==="tools"?pf.toolsConfirmed:k==="firmwareExperience"?pf.firmwareExperience!=="unanswered":k==="codingExperience"?(pf.devProfile?.codingExperience??"unanswered")!=="unanswered":k==="whereToRun"?(pf.devProfile?.os??"unanswered")!=="unanswered":k==="whatToMake"?!!project.idea.trim():false;
           // 다 채운 체크리스트를 계속 띄우면 길잡이가 아니라 잔소리가 된다. 남은 항목이 있을 때만 둔다.
@@ -369,7 +374,8 @@ export default function ProjectWorkspace() {
         {helperLive&&!project&&<article className="chat-message user"><div className="message-body"><div className="message-meta"><strong>나</strong></div><MessageText files={fileLinks} text={helperLive.user}/></div></article>}
         {helperLive&&<article className={"chat-message assistant agent-"+(room!=="main"?room:"chief")} aria-live="polite"><Avatar agent={room!=="main"?room as AgentId:"chief"} busy/><div className="message-body"><div className="message-meta"><strong>{agentName(room!=="main"?room as AgentId:"chief",preferences.shortNames)}</strong></div>{helperLive.text&&<MessageText files={fileLinks} text={helperLive.text}/>}<LiveStatus live={helperLive}/></div></article>}
         {busy&&<div className="thinking-message" role="status"><Avatar agent={activeSpeaker} busy/><div><strong>{busy}</strong><p>필요한 정보를 살펴보고 있어요<span className="loading-dots">…</span></p></div></div>}
-        {project&&room==="main"&&!helperLive&&(project.references??[]).some(r=>r.mode==="undecided")&&<ReferenceGallery references={project.references??[]} busy={!!busy} canAsk={connectorOnly} onAction={input=>void action(input)} onFindPhotos={text=>{if(!busy)setStarter({id:"refs-"+Date.now(),text,instruction:false});}}/>}
+        {!helperLive&&conceptAt.get("")&&<ConceptInChat concepts={conceptAt.get("")!} onOpen={openConcept}/>}
+        {project&&room==="main"&&!helperLive&&!refAnchor&&(project.references??[]).some(r=>r.mode==="undecided")&&<ReferenceGallery references={project.references??[]} busy={!!busy} canAsk={connectorOnly} onAction={input=>void action(input)} onFindPhotos={text=>{if(!busy)setStarter({id:"refs-"+Date.now(),text,instruction:false});}}/>}
         {project&&roomsOn&&guide&&!helperLive&&<RoomNow guide={guide} name={r=>agentName(r,preferences.shortNames)} busy={!!busy} live={liveNow} onGo={r=>switchProject(project.id,r==="chief"?"main":r)} onStart={(r,title)=>{if(busy)return;if(r!==guide.room)switchProject(project.id,r==="chief"?"main":r);setStarter({id:"start-"+Date.now(),text:startText(title),instruction:false});}} askCard={id=>{const c=board.cards.find(x=>x.id===id);return c?<div key={c.id} className="room-card turn-person"><div><small>내 차례</small><strong>{c.title}</strong><p>{c.ask}</p></div><CardPrompt card={c} busy={!!busy} onAnswer={body=>boardAction({action:"answer",...body})}/></div>:null;}}/>}
         {loading&&<p className="loading-text">저장한 프로젝트를 불러오고 있어요…</p>}<div ref={end}/>
       </div>

@@ -36,3 +36,11 @@ function Concept3D({ concept, projectId }: { concept: ConceptSketch; projectId: 
     <ul className="concept-legend">{(concept.assets ?? []).map((a, i) => <li key={`a${i}`}><i style={{ background: a.upload?.color ?? a.model?.color ?? "#D9DEDB" }} aria-hidden="true" /><b>{a.name}</b><span>{[a.upload ? "올린 외형 파일" : "기본 제공 에셋", `${a.sizeMm.join("×")}mm`].join(" · ")}</span></li>)}{parts.map((p, i) => <li key={i}><i style={{ background: conceptColor(p, i) }} aria-hidden="true" /><b>{p.name}</b><span>{[p.anchor ? ANCHORS[p.anchor] : null, `${p.size.map((v) => Math.round(v)).join("×")}mm`, p.note].filter(Boolean).join(" · ")}</span></li>)}</ul>
   </div>;
 }
+
+/** 대화 안의 스케치: 달그락이 "작업대에 띄웠어요"라고 한 답 바로 아래에 그림을 보이고, 누르면 작업대에서 크게 연다 */
+export function ConceptInChat({ concepts, onOpen }: { concepts: ConceptSketch[]; onOpen: () => void }) {
+  return <div className="concept-chat">{concepts.map((c) => <button type="button" key={c.id} className="concept-chip" onClick={onOpen} title="작업대에서 크게 보기">
+    {c.kind === "image" && c.image ? <img src={c.image.dataUrl} alt={c.title} /> : <span className="concept-chip-3d" aria-hidden="true">3D</span>}
+    <span><small>스케치 · 어림 그림</small><b>{c.title}</b><em>{c.kind === "3d" ? "작업대에서 돌려 보기 →" : "작업대에서 크게 보기 →"}</em></span>
+  </button>)}</div>;
+}

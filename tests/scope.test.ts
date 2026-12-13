@@ -292,3 +292,31 @@ describe("작업대: 첫 대화 파일과 쉬운 제목", () => {
     expect(labels).toEqual(expect.arrayContaining([["circuit-plan.md", "회로"], ["dalgeurak_firmware.ino", "펌웨어(보드에 올릴 프로그램)"]]));
   });
 });
+
+describe("참고 링크 고르기 카드의 자리", () => {
+  it("아직 안 정한 참고 링크를 처음 넣은 뒤의 대장 첫 답에 붙고, 대화가 이어져도 옮겨 가지 않는다", async () => {
+    const { referenceAnchor } = await import("../apps/web/lib/scope");
+    const ref = (addedAt: string, mode: "undecided" | "as_is" = "undecided") => ({ id: addedAt, url: "https://example.com", title: "t", kind: "repo", mode, changes: "", license: null, author: null, parts: [], connections: [], summary: "", addedBy: "ai", readStatus: "read", addedAt, updatedAt: addedAt }) as never;
+    const msgs = [
+      { id: "a0", role: "assistant", createdAt: "2026-01-01T00:00:00Z" },
+      { id: "u1", role: "user", createdAt: "2026-01-01T00:01:00Z" },
+      { id: "jo", role: "assistant", by: "jo", createdAt: "2026-01-01T00:02:30Z" },
+      { id: "hw", role: "assistant", channel: "hw", createdAt: "2026-01-01T00:02:40Z" },
+      { id: "a1", role: "assistant", createdAt: "2026-01-01T00:03:00Z" },
+      { id: "a2", role: "assistant", createdAt: "2026-01-01T00:09:00Z" },
+    ];
+    expect(referenceAnchor(msgs, [ref("2026-01-01T00:02:00Z"), ref("2026-01-01T00:08:00Z")])).toBe("a1");
+    expect(referenceAnchor(msgs, [ref("2026-01-01T00:02:00Z", "as_is"), ref("2026-01-01T00:08:00Z")])).toBe("a2");
+    expect(referenceAnchor(msgs, [ref("2026-01-01T00:10:00Z")])).toBeNull();
+    expect(referenceAnchor(msgs, [ref("2026-01-01T00:02:00Z", "as_is")])).toBeNull();
+  });
+});
+
+describe("대화 안의 스케치 자리", () => {
+  it("스케치를 띄운 뒤의 대장 첫 답 아래에 놓고, 아직 답이 없으면 맨 아래에 둔다", async () => {
+    const { conceptAnchors } = await import("../apps/web/lib/concept");
+    const msgs = [{ id: "a1", role: "assistant", createdAt: "2026-01-01T00:03:00Z" }, { id: "u", role: "user", createdAt: "2026-01-01T00:04:00Z" }, { id: "a2", role: "assistant", createdAt: "2026-01-01T00:09:00Z" }];
+    const at = conceptAnchors(msgs, [{ id: "c1", createdAt: "2026-01-01T00:02:00Z" }, { id: "c2", createdAt: "2026-01-01T00:08:00Z" }, { id: "c3", createdAt: "2026-01-01T00:10:00Z" }]);
+    expect([at.get("a1")?.map((c) => c.id), at.get("a2")?.map((c) => c.id), at.get("")?.map((c) => c.id)]).toEqual([["c1"], ["c2"], ["c3"]]);
+  });
+});
