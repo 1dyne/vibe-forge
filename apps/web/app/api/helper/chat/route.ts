@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 // 웹 안의 AI가 답할 때는 응답을 돌려준 뒤에도 그 턴을 끝까지 돌린다(after). 조립 설명서는 몇 분 걸릴 수 있다.
 export const maxDuration = 600;
 
-const Body = z.object({ projectId: z.string().uuid().nullish(), text: z.string().trim().min(1).max(4000), channel: z.enum(["main", "chief", "hwlead", "hw", "sw", "me", "id"]).default("main"), model: z.string().min(1).max(80).nullish(), images: z.array(z.object({ name: z.string().max(300).default("사진"), dataUrl: z.string().max(12_000_000) }).strict()).max(24).optional(), files: z.array(z.object({ name: z.string().max(300).default("파일"), text: z.string().max(200_000) }).strict()).max(16).optional(), docs: z.array(z.object({ name: z.string().max(300).default("문서"), dataUrl: z.string().max(15_000_000) }).strict()).max(8).optional(), retry: z.boolean().optional(), regenerate: z.boolean().optional(), mode: z.enum(["work", "evaluate"]).default("work"), instruction: z.boolean().optional() }).strict();
+const Body = z.object({ projectId: z.string().uuid().nullish(), text: z.string().trim().min(1).max(4000), channel: z.enum(["main", "chief", "hwlead", "hw", "sw", "me", "id"]).default("main"), model: z.string().min(1).max(80).nullish(), thumbs: z.array(z.object({ name: z.string().max(300).default("사진"), dataUrl: z.string().max(90_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/) }).strict()).max(24).optional().catch(undefined), images: z.array(z.object({ name: z.string().max(300).default("사진"), dataUrl: z.string().max(12_000_000) }).strict()).max(24).optional(), files: z.array(z.object({ name: z.string().max(300).default("파일"), text: z.string().max(200_000) }).strict()).max(16).optional(), docs: z.array(z.object({ name: z.string().max(300).default("문서"), dataUrl: z.string().max(15_000_000) }).strict()).max(8).optional(), retry: z.boolean().optional(), regenerate: z.boolean().optional(), mode: z.enum(["work", "evaluate"]).default("work"), instruction: z.boolean().optional() }).strict();
 
 // 화면(휴대폰이든 PC든)에서 한 말을 그 사람 컴퓨터의 연결 앱에게 넘긴다.
 // AI 호출은 연결 앱이 그 사람의 ChatGPT 요금제로 하므로 여기서는 비용을 세지 않는다.
@@ -66,12 +66,14 @@ async function handlePOST(request: NextRequest) {
     input.retry = true;
   }
   const saidText = input.regenerate ? input.text : `${input.text}${sentNote(photos.ok.length, [...files.ok, ...docs.ok].map((f) => f.name))}`;
+  // 보낸 사진은 작은 그림으로 대화에 남긴다(화면이 줄여 보낸 것. 원본은 저장하지 않는다). 받은 사진 장수를 넘기지 않는다.
+  const shown = input.regenerate ? [] : (input.thumbs ?? []).slice(0, photos.ok.length);
   try {
     // 말을 먼저 기록하고 넘긴다. 연결 앱은 일을 받을 때 기록을 함께 읽는다.
     // 다시 보내기: 방금 기록한 같은 말이 끝자락에 있으면 한 번 더 적지 않는다.
     // 맨 끝만 보면 안 된다. 답이 기록된 뒤에 받기만 끊긴 경우에는 그 답이 맨 끝이고, 내 말은 그 앞에 있다.
     const recorded = (text: string) => !!input.retry && project!.messages.filter((m) => (m.channel ?? "main") === input.channel).slice(-4).some((m) => m.role === "user" && m.text === text);
-    if (project && !recorded(saidText)) project = await mutateProject(project.id, (p) => { p.messages.push({ id: randomUUID(), role: "user", channel: input.channel, text: saidText, createdAt: new Date().toISOString() }); });
+    if (project && !recorded(saidText)) project = await mutateProject(project.id, (p) => { p.messages.push({ id: randomUUID(), role: "user", channel: input.channel, text: saidText, createdAt: new Date().toISOString(), ...(shown.length ? { attachments: shown } : {}) }); });
     // '조립 설명서 받기'도 분석을 먼저 보여 준다. 아직 사람이 '빌드 시작'을 누르지 않았으면 이 턴은 아이디어 분석만 만들고,
     // 사람이 분석을 보고 빌드 시작을 누른 뒤에 다시 눌러야 조립 설명서를 만든다. 이 단추가 빌드 시작을 대신하지 않는다.
     // 화면은 아이디어 정리가 끝난 뒤에만 이 단추를 보인다(lib/suggest.ts wantsInstruction). 서버도 같은 규칙으로 본다:
