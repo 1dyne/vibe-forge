@@ -178,9 +178,11 @@ export class RelayError extends Error {
  */
 const looseMade = new WeakMap<HelperJob, Set<string>>();
 const looseJob = (userId: string) => { sweep(); return [...state.jobs.values()].find((job) => job.userId === userId && !job.finished && !job.shape3d && job.projectId === null) ?? null; };
-export function noteLooseCreated(userId: string, projectId: string): void {
-  const job = looseJob(userId); if (!job) return;
+/** 그 대화가 만든 프로젝트를 적어 두고, 그 턴에 사람이 실제로 보낸 말을 돌려준다(없으면 null). */
+export function noteLooseCreated(userId: string, projectId: string): string | null {
+  const job = looseJob(userId); if (!job) return null;
   looseMade.set(job, (looseMade.get(job) ?? new Set()).add(projectId));
+  return job.text.trim() || null;
 }
 /**
  * 프로젝트 없이 시작한 대화가 이 턴에 만든 프로젝트(여럿이면 마지막 것). 그 턴의 답을 이 프로젝트의 대화에 남기는 데 쓴다.

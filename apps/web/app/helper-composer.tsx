@@ -315,9 +315,10 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   if (!status.online && status.path !== "server" && !offlineOk) return <div className="connector-composer">
     <strong>달그락 연결 앱이 꺼져 있어요 · 컴퓨터에서 켜 두면 폰에서도 여기서 바로 대화할 수 있어요</strong>
     <p>연결 앱은 컴퓨터에서만 켤 수 있어요. 지금 폰으로 보고 있다면, 컴퓨터에서 아래 순서로 켜 두고 이 화면으로 돌아오세요. 연결 앱과 이 화면이 같은 달그락 계정이어야 해요.</p>
-    <p>내 컴퓨터의 <button type="button" className="term-link" onClick={() => setTerminal(HELPER_COMMAND)}>터미널(윈도우는 명령 프롬프트)</button>에 아래를 붙여넣고 Enter를 누르세요. 전에 로그인했다면 다시 묻지 않고 바로 켜져요. “준비됐어요”가 뜨면 이 화면이 몇 초 안에 입력창으로 바뀌어요.</p>
+    <p><b>처음이라면</b> <button type="button" className="term-link" onClick={() => setTerminal(HELPER_COMMAND)}>연결 앱 처음 켜기 · 하나씩 따라 하기</button>를 눌러 주세요. 필요한 프로그램(Node.js) 설치부터 로그인까지 순서대로 알려 드려요.</p>
+    <p><b>전에 켜 본 적이 있다면</b> 그때처럼 다시 켜면 돼요(윈도우: “달그락 연결 앱” 파일 두 번 누르기 · 맥: 터미널에 아래 한 줄). 로그인은 다시 묻지 않고, “준비됐어요”가 뜨면 이 화면이 몇 초 안에 입력창으로 바뀌어요.</p>
     <div className="copy-row"><code>{HELPER_COMMAND}</code><button type="button" className="copy-button" onClick={() => { void navigator.clipboard?.writeText(HELPER_COMMAND).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }); }}>{copied ? "복사됨" : "복사"}</button></div>
-    <p>터미널 창을 닫으면 연결 앱도 꺼져요. 대화하는 동안에는 켜 두세요. 꺼져 있어도 기록·설계·파일 보기, 승인, 구매·측정 기록은 여기서 그대로 할 수 있어요. <a href={HELPER_REPO_URL} target="_blank" rel="noreferrer noopener">처음 설치하는 방법 · 더블클릭으로 켜는 파일 받기</a> · <a href={HELPER_REPO_URL + "/blob/main/SECURITY.md"} target="_blank" rel="noreferrer noopener">이 앱이 하는 일과 하지 않는 일(보안 안내)</a></p>
+    <p>연결 앱의 창을 닫으면 꺼져요. 대화하는 동안에는 켜 두세요. 꺼져 있어도 기록·설계·파일 보기, 승인, 구매·측정 기록은 여기서 그대로 할 수 있어요. <a href={HELPER_REPO_URL + "/blob/main/SECURITY.md"} target="_blank" rel="noreferrer noopener">이 앱이 하는 일과 하지 않는 일(보안 안내)</a></p>
     <p>연결 앱은 그 컴퓨터에 로그인돼 있는 내 Claude 구독(Claude Code)이나 ChatGPT 요금제로 답해요. 켜지면 따로 바꿀 것 없이 이 입력창이 열려요.</p>
     <p>Claude·ChatGPT 앱에 달그락 커넥터를 붙여 쓰고 있다면 이 입력창은 필요 없어요. 대화는 그 앱에서 하고, 결과는 이 화면에 그대로 나타나요.</p>
     {status.webAi?.allowed && !status.webAi.chosen && <p>연결 앱 없이 바로 쓰고 싶으면 <b>내 계정 → AI 연결</b>에서 “웹에서 바로”를 고르세요. 달그락 AI가 답하고, 쓴 만큼 잔액에서 빠져요.{onConnect && <> <button type="button" className="link-button" onClick={onConnect}>바꾸러 가기</button></>}</p>}
@@ -334,7 +335,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
         <li>아래를 붙여넣고 Enter를 눌러요. 로그인 안내가 나오면 브라우저에서 Claude 계정으로 로그인해요.<CopyRow text={CLAUDE_LOGIN} /></li>
         <li>“무엇을 도와드릴까요” 같은 입력 줄이 보이면 로그인된 거예요. 그 창은 닫아도 돼요. 여기로 돌아와 <b>다시 보내기</b>를 눌러요.</li>
       </ol>}
-      {failed.code === "offline" && <p>컴퓨터에서 <button type="button" className="term-link" onClick={() => setTerminal(HELPER_COMMAND)}>터미널</button>을 열고 아래를 붙여넣어 연결 앱을 켠 뒤 다시 보내주세요.<CopyRow text={HELPER_COMMAND} /></p>}
+      {failed.code === "offline" && <p>컴퓨터에서 연결 앱을 다시 켠 뒤 다시 보내주세요. 켜는 법이 기억나지 않으면 <button type="button" className="term-link" onClick={() => setTerminal(HELPER_COMMAND)}>연결 앱 켜는 법</button>을 눌러 주세요.</p>}
     </div>}
     {terminal && <TerminalHelp command={terminal} onClose={() => setTerminal(null)} />}
     {error && <p role="alert" className="helper-live-error">{error.message} {error.usage && <a href={USAGE_URL} target="_blank" rel="noreferrer noopener">사용량 관리</a>} <button type="button" onClick={() => setError(null)}>닫기</button></p>}

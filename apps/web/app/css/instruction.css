@@ -65,3 +65,11 @@
 .ins-modal-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.ins-modal-actions .ins-btn{font-size:17px;min-height:50px}
 
 .ins-analysis{display:grid;gap:12px;max-width:560px;margin:0 auto;padding:4vh 16px 48px;text-align:left}.ins-analysis h1{margin:0}
+
+/* 내 AI로 만드는 법 (시작 전 화면) */
+.ins-own{max-width:560px;margin:18px auto 6px;padding:14px 16px;border:1px dashed var(--edge);border-radius:14px;background:#fffdf7;text-align:left;font-size:14px;color:#4d4840}
+.ins-own b{display:block;font-size:15px;color:#22201c;margin-bottom:4px}.ins-own p{margin:4px 0}
+.ins-own-cmd{display:flex;gap:8px;align-items:center;margin:8px 0}
+.ins-own-cmd code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap;padding:9px 12px;border:1px solid var(--edge);border-radius:10px;background:#fff;font-size:13px}
+.ins-own-cmd button{flex:none;min-height:38px;padding:0 14px;border:1px solid var(--edge);border-radius:10px;background:#fff;cursor:pointer;font:inherit}
+.instruction .ins-own .ins-own-go{display:inline-block;margin:8px 0 4px;min-height:42px;padding:0 16px;border:2px solid #22201c;border-radius:12px;background:#EDB69A;color:#22201c;font:inherit;font-weight:700;cursor:pointer}

@@ -1,8 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
 
-// "터미널이 뭐예요?" — 터미널을 한 번도 열어 본 적 없는 사람이 따라 할 수 있게,
-// 어디서 무엇을 검색해 무엇을 열고 무엇을 하면 되는지를 그림과 함께 보여준다.
+// "연결 앱 처음 켜기" — 개발을 해 본 적 없는 사람이 Node.js 설치부터 "준비됐어요"까지 따라 할 수 있게,
+// 무엇을 받아 무엇을 누르면 되는지를 순서대로 보여준다.
+// 윈도우는 터미널 없이(ZIP을 받아 두 번 누르기) 켠다. 터미널 한 줄(npx github:…)은 git이 있어야 해서
+// 윈도우에서는 그대로 실패하기 때문이다. 맥은 git이 없으면 맥이 설치 창을 띄워 주므로 터미널 한 줄로 켠다.
 // 그림은 실제 화면을 찍은 것이 아니라 생김새를 알려주는 그림이다(컴퓨터마다 조금씩 다르다).
 
 type Os = "windows" | "mac";
@@ -42,30 +44,80 @@ function WindowPicture({ os, command }: { os: Os; command: string }) {
   </svg>;
 }
 
+/** 연결 앱을 ZIP으로 받는 주소. 푼 폴더의 launch 안에 두 번 눌러 켜는 파일이 있다 */
+export const HELPER_ZIP_URL = "https://github.com/1dyne/dalgrak-helper/archive/refs/heads/main.zip";
+
+function NodeStep({ os }: { os: Os }) {
+  const win = os === "windows";
+  return <li><b>Node.js 설치하기 (처음 한 번)</b> 연결 앱을 돌리는 데 필요한 무료 프로그램이에요. 아래 단추로 설치 파일을 받아 두 번 누르고, 묻는 창마다 <b>{win ? "Next" : "계속"}</b>만 눌러 끝까지 가면 돼요. 바꿀 설정은 없어요.{win && " 중간에 나오는 체크 상자(Tools for Native Modules)는 비워 둬요."}
+    <a className="th-get" href={`/api/helper/node-installer?os=${os}`}>Node.js 설치 파일 받기 ({win ? "윈도우" : "맥"}용)</a>
+    <small>nodejs.org(공식)에서 내려받아요. 이미 설치했다면 건너뛰어요. 설치했는지 모르겠으면 일단 다음으로 가 보세요. 없으면 다음 단계에서 알려 줘요.</small>
+  </li>;
+}
+
+function LoginSteps() {
+  return <>
+    <li><b>브라우저가 저절로 열리면 로그인하기</b> 먼저 <b>달그락 대장간</b>에 로그인하고 연결을 허용해요. 이어서 <b>ChatGPT</b>에 로그인하고 “ChatGPT 요금제 사용”을 허용해요. 지금 이 화면과 <b>같은 달그락 계정</b>이어야 해요.</li>
+    <li><b>“준비됐어요”가 보이면 끝</b> 검은 창에 “준비됐어요”가 뜨면 이 화면으로 돌아오세요. 몇 초 안에 입력창이 열려요. <b>검은 창은 닫지 말고</b> 작게 줄여 두세요.</li>
+  </>;
+}
+
 export default function TerminalHelp({ command, onClose }: { command: string; onClose: () => void }) {
   const [os, setOs] = useState<Os>("windows");
   useEffect(() => { setOs(detect()); const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", esc); return () => window.removeEventListener("keydown", esc); }, [onClose]);
   const win = os === "windows";
-  return <div className="modal-backdrop" onClick={onClose}>
+  // 연결 앱을 켜는 줄이면 처음 준비 안내를, 다른 명령(Claude Code 로그인 등)이면 터미널 여는 법만 보여준다
+  const setup = command.includes("dalgrak-helper");
+  const terminalSteps = <>
+    <li><b>검색창 열기</b>{win ? <> 키보드의 <kbd>⊞ Win</kbd> 키를 누르거나, 화면 아래 작업 표시줄의 돋보기(검색)를 눌러요.</> : <> 키보드에서 <kbd>⌘ Command</kbd> + <kbd>Space</kbd>를 함께 눌러요. 화면 가운데에 검색창(Spotlight)이 떠요.</>}</li>
+    <li><b>{win ? "cmd" : "터미널"}</b>{win ? "라고" : "이라고"} 치고, 맨 위에 나온 <b>{win ? "명령 프롬프트" : "터미널"}</b>{win ? "를" : "을"} 눌러 열어요.{win ? " 한글 상태라면 한/영 키를 눌러 영어로 바꿔요. PowerShell이 아니라 명령 프롬프트예요." : " 영어로 terminal이라고 쳐도 돼요. 글자만 보이는 창이 열려요."}<SearchPicture os={os} /></li>
+    <li>아래 줄을 <b>복사</b>해서, 열린 창을 한 번 누른 뒤 붙여넣고(<kbd>{win ? "Ctrl" : "⌘"}</kbd> + <kbd>V</kbd>) <kbd>Enter</kbd>를 눌러요.<CopyLine text={command} /><WindowPicture os={os} command={command} />
+      <small>“Ok to proceed? (y)”라고 물으면 <kbd>y</kbd>를 치고 <kbd>Enter</kbd>를 눌러요.{!win && " ‘명령어 라인 개발자 도구’를 설치하겠냐는 창이 뜨면 ‘설치’를 누르고, 설치가 끝난 뒤 이 줄을 한 번 더 붙여넣어요."}</small></li>
+  </>;
+  if (!setup) return <div className="modal-backdrop" onClick={onClose}>
     <section className="profile-modal terminal-help" role="dialog" aria-modal="true" aria-label="터미널 여는 법" onClick={(e) => e.stopPropagation()}>
       <header><h2>터미널이 뭐예요?</h2><button aria-label="닫기" onClick={onClose}>×</button></header>
-      <p>컴퓨터에게 글자로 일을 시키는 창이에요. 검은(또는 파란) 창에 글자만 보여서 낯설지만, 여기서는 <b>한 줄을 붙여넣고 Enter</b>만 누르면 돼요. 컴퓨터에 원래 들어 있어서 따로 설치하지 않아요.</p>
+      <p>컴퓨터에게 글자로 일을 시키는 창이에요. 글자만 보여서 낯설지만, 여기서는 <b>한 줄을 붙여넣고 Enter</b>만 누르면 돼요. 컴퓨터에 원래 들어 있어서 따로 설치하지 않아요.</p>
       <div className="th-tabs" role="tablist"><button role="tab" aria-selected={win} className={win ? "on" : ""} onClick={() => setOs("windows")}>윈도우</button><button role="tab" aria-selected={!win} className={!win ? "on" : ""} onClick={() => setOs("mac")}>맥</button></div>
-      <ol className="th-steps">
-        <li><b>검색창 열기</b>{win ? <> 키보드의 <kbd>⊞ Win</kbd> 키를 누르거나, 화면 아래 작업 표시줄의 돋보기(검색)를 눌러요.</> : <> 키보드에서 <kbd>⌘ Command</kbd> + <kbd>Space</kbd>를 함께 눌러요. 화면 가운데에 검색창(Spotlight)이 떠요.</>}</li>
-        <li><b>{win ? "cmd" : "터미널"}</b>{win ? "라고" : "이라고"} 쳐요.{win ? " 한글 상태라면 한/영 키를 눌러 영어로 바꿔요." : " 영어로 terminal이라고 쳐도 돼요."}<SearchPicture os={os} /></li>
-        <li>맨 위에 나온 <b>{win ? "명령 프롬프트" : "터미널"}</b>{win ? "를" : "을"} 눌러 열어요.{win && " PowerShell이 아니라 명령 프롬프트예요. ‘관리자 권한으로 실행’은 고르지 않아요."}</li>
-        <li>아래 줄을 <b>복사</b>해서, 열린 창을 한 번 누른 뒤 붙여넣고(<kbd>{win ? "Ctrl" : "⌘"}</kbd> + <kbd>V</kbd>, {win ? "또는 마우스 오른쪽 버튼" : ""}) <kbd>Enter</kbd>를 눌러요.<CopyLine text={command} /><WindowPicture os={os} command={command} /></li>
-        <li>로그인하라는 안내가 나오면 <b>브라우저가 저절로 열려요.</b> 거기서 로그인하고 돌아오면 끝이에요.</li>
-      </ol>
-      <h3>주의할 것</h3>
+      <ol className="th-steps">{terminalSteps}</ol>
       <ul className="th-cautions">
-        <li><b>창을 닫으면 꺼져요.</b> 달그락과 대화하는 동안에는 이 창을 그대로 두세요. 작게 줄여 두는 건 괜찮아요.</li>
-        <li><b>비밀번호는 이 창에 치지 않아요.</b> 로그인은 항상 브라우저에서 해요. 터미널이 비밀번호를 치라고 하면 멈추고 물어보세요.</li>
-        <li><b>모르는 곳에서 받은 명령은 붙여넣지 마세요.</b> 터미널은 시키는 대로 다 해요. 달그락 화면에 적힌 줄만 쓰세요.</li>
+        <li><b>비밀번호는 이 창에 치지 않아요.</b> 로그인은 항상 브라우저에서 해요.</li>
+        <li><b>모르는 곳에서 받은 명령은 붙여넣지 마세요.</b> 달그락 화면에 적힌 줄만 쓰세요.</li>
+        {win && <li><b>“스크립트를 실행할 수 없습니다”</b>라는 빨간 글씨가 나오면 PowerShell을 연 거예요. 닫고 <b>명령 프롬프트</b>(cmd)로 다시 해요.</li>}
+      </ul>
+    </section>
+  </div>;
+  return <div className="modal-backdrop" onClick={onClose}>
+    <section className="profile-modal terminal-help" role="dialog" aria-modal="true" aria-label="연결 앱 처음 켜기" onClick={(e) => e.stopPropagation()}>
+      <header><h2>연결 앱 처음 켜기</h2><button aria-label="닫기" onClick={onClose}>×</button></header>
+      <p>내 ChatGPT·Claude 요금제로 달그락과 대화하게 해 주는 작은 프로그램이에요. <b>컴퓨터에서</b> 한 번만 준비하면 되고, 10분쯤 걸려요. 처음 해 보는 분도 아래 순서대로만 누르면 돼요.</p>
+      <div className="th-tabs" role="tablist"><button role="tab" aria-selected={win} className={win ? "on" : ""} onClick={() => setOs("windows")}>윈도우</button><button role="tab" aria-selected={!win} className={!win ? "on" : ""} onClick={() => setOs("mac")}>맥</button></div>
+      {win ? <ol className="th-steps">
+        <NodeStep os={os} />
+        <li><b>연결 앱 받아서 압축 풀기</b> 아래 단추로 받은 파일(dalgrak-helper-main.zip)을 <b>오른쪽 버튼으로 눌러 “압축 풀기”</b>(모두 추출)를 해요. 압축을 풀지 않고 안에서 바로 누르면 켜지지 않아요.
+          <a className="th-get" href={HELPER_ZIP_URL}>연결 앱 받기 (ZIP)</a></li>
+        <li><b>“달그락 연결 앱” 두 번 누르기</b> 푼 폴더 안의 <b>launch</b> 폴더를 열고 <b>달그락 연결 앱</b>(.bat) 파일을 두 번 눌러요. 검은 창이 열려요.
+          <small>“Windows의 PC 보호” 같은 파란 경고가 뜨면 <b>추가 정보 → 실행</b>을 눌러요. “Node.js가 없어요”라고 나오면 1번을 먼저 한 뒤 다시 눌러요.</small></li>
+        <LoginSteps />
+      </ol> : <ol className="th-steps">
+        <NodeStep os={os} />
+        {terminalSteps}
+        <LoginSteps />
+      </ol>}
+      <p className="th-next"><b>다음부터는</b> {win ? "3번(달그락 연결 앱 두 번 누르기)만 하면 바로 켜져요." : "터미널을 열고 같은 줄을 붙여넣기만 하면 바로 켜져요."} 로그인은 다시 묻지 않아요.</p>
+      {win && <details className="th-more"><summary>명령 프롬프트(터미널)로 켜고 싶다면</summary>
+        <p>이 방법은 Node.js 말고도 <a href="https://git-scm.com/download/win" target="_blank" rel="noreferrer noopener">Git</a>이 설치돼 있어야 해요. 잘 모르겠으면 위의 방법을 쓰세요.</p>
+        <ol className="th-steps">{terminalSteps}</ol>
+      </details>}
+      <h3>알아 둘 것</h3>
+      <ul className="th-cautions">
+        <li><b>창을 닫으면 꺼져요.</b> 달그락과 대화하는 동안에는 검은 창을 그대로 두세요. 꺼져도 기록과 설계는 그대로 남고, 다시 켜면 이어져요.</li>
+        <li><b>비밀번호는 검은 창에 치지 않아요.</b> 로그인은 항상 브라우저에서 해요. 검은 창이 비밀번호를 치라고 하면 멈추고 물어보세요.</li>
         <li>글자가 줄줄 올라가거나 영어가 나와도 고장이 아니에요. <b>“준비됐어요”</b>가 보이면 된 거예요.</li>
-        <li><b>“스크립트를 실행할 수 없습니다”</b>라는 빨간 글씨가 나오면 PowerShell을 연 거예요. 닫고 <b>명령 프롬프트</b>(cmd)로 다시 해요.</li>
-        <li>‘명령을 찾을 수 없다’고 나오면 Node.js가 아직 없는 거예요. <a href="https://nodejs.org/ko" target="_blank" rel="noreferrer noopener">nodejs.org</a>에서 LTS를 설치하고, 터미널을 <b>닫았다가 다시 열어</b> 한 번 더 해보세요.</li>
+        {win ? <li><b>“스크립트를 실행할 수 없습니다”</b>라는 빨간 글씨가 나오면 PowerShell을 연 거예요. 닫고 위 순서대로 다시 해요.</li>
+          : <li>‘command not found’(명령을 찾을 수 없다)가 나오면 Node.js가 아직 없는 거예요. 1번을 하고, 터미널을 <b>닫았다가 다시 열어</b> 한 번 더 해보세요.</li>}
+        <li><b>모르는 곳에서 받은 명령은 붙여넣지 마세요.</b> 달그락 화면에 적힌 것만 쓰세요.</li>
+        <li>막히면 화면에 보이는 글을 그대로 복사해 <a href="mailto:1dyne.official@gmail.com">1dyne.official@gmail.com</a>으로 보내 주세요.</li>
       </ul>
       <p className="muted"><small>그림은 생김새를 알려주는 그림이에요. 컴퓨터마다 색과 글자가 조금 달라요.</small></p>
     </section>
