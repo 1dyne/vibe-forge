@@ -1,4 +1,5 @@
 "use client";
+import { VILLAGE_OPEN } from "../lib/find/village-open";
 import {Fragment, useMemo, useEffect, useRef, useState } from "react";
 import type { AgentId, ChatChannel, LocalProject, MakerProfile } from "../lib/project-types";
 import { TEAM_ORDER, withHardwareLead, AGENTS, agentName, emptyProfile, personPart, TOOL_OPTIONS, workflowFor } from "../lib/workflow";
@@ -313,7 +314,7 @@ export default function ProjectWorkspace() {
   }
   const resize=(key:keyof typeof layout.sizes,value:number)=>layout.resize(key,value,showArtifacts);
   return <LearnModeContext.Provider value={workflow?.profile.learningMode===true}><main style={layout.style} className={"forge-app resizable-workspace "+(showArtifacts?"":"artifacts-hidden")+(navOpen?" nav-open":"")}>
-    <header className="top-bar"><button className="brand" onClick={()=>switchProject(null)} disabled={!!busy} aria-label="달그락 대장간 · 새로운 아이디어로 이동"><img src="/characters/idle.png" alt=""/><span>달그락 대장간<em className="beta-badge">베타</em></span></button><nav className="top-nav" aria-label="주요 메뉴"><a className="village-link" href="/find/home" title="내 대장간을 꾸미고, 다른 사람의 대장간에 놀러 가요">달그락 마을</a><button className={"my-workshop"+(myCount?" has-turn":"")} onClick={()=>{setShowWorkshop(true);setNavOpen(false);}}>내 공방{myCount>0&&<em className="turn-badge" aria-label={`내가 확인할 것 ${myCount}개`}>{myCount}</em>}</button></nav></header>
+    <header className="top-bar"><button className="brand" onClick={()=>switchProject(null)} disabled={!!busy} aria-label="달그락 대장간 · 새로운 아이디어로 이동"><img src="/characters/idle.png" alt=""/><span>달그락 대장간<em className="beta-badge">베타</em></span></button><nav className="top-nav" aria-label="주요 메뉴">{VILLAGE_OPEN && <a className="village-link" href="/find/home" title="내 대장간을 꾸미고, 다른 사람의 대장간에 놀러 가요">달그락 마을</a>}<button className={"my-workshop"+(myCount?" has-turn":"")} onClick={()=>{setShowWorkshop(true);setNavOpen(false);}}>내 공방{myCount>0&&<em className="turn-badge" aria-label={`내가 확인할 것 ${myCount}개`}>{myCount}</em>}</button></nav></header>
     <aside className="sidebar" id="project-sidebar" aria-label="프로젝트 탐색">
       <button className="nav-close" aria-label="프로젝트 목록 닫기" onClick={()=>setNavOpen(false)}><IconClose/></button>
             <button className="nav-caption projects-toggle" aria-expanded={preferences.projectsOpen} aria-controls="project-folders" onClick={toggleProjects}><span><IconChevron open={preferences.projectsOpen}/> 프로젝트</span><span>{projects.length}{viewer.kind==="user"&&viewer.projectLimit?`/${viewer.projectLimit}`:""}</span></button>
