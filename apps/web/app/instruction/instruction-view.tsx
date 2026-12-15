@@ -14,6 +14,7 @@ import { INSTRUCTION_TEXT } from "../instruction-card";
 import { instructionState, type InstructionState } from "../../lib/web-ai/instruction";
 import { gateState } from "../../lib/analysis";
 import { AnalysisView } from "../analysis-view";
+import { HELPER_COMMAND, HELPER_REPO_URL } from "../helper-composer";
 
 // "내 조립 설명서"(Instruction): 가입 직후 받는 한 장.
 // 대장간 전체 화면 대신 (1) 3D 완성품 (2) 조립 미리보기 (3) 부품 목록과 어림 비용 (4) 두 갈래 버튼만 보여 준다.
@@ -66,7 +67,14 @@ export default function InstructionView({ projectId }: { projectId: string | nul
   }, [projectId]);
   useEffect(() => { void load(); }, [load]);
   // 누가 만드나(연결 앱 · 웹 안의 AI · 내 AI를 연결해야 함)와 잔액
-  useEffect(() => { fetch("/api/helper/status", { cache: "no-store" }).then((r) => r.json()).then((b) => setAi({ path: b.path ?? null, webAi: b.webAi ?? null })).catch(() => setAi({ path: null, webAi: null })); }, []);
+  // 누가 만들지는 계속 살핀다: 이 화면을 보다가 컴퓨터에서 연결 앱을 켜면, 새로 고치지 않아도 "내 AI로 만들기"로 바뀐다.
+  useEffect(() => {
+    let off = false;
+    const read = () => fetch("/api/helper/status", { cache: "no-store" }).then((r) => r.json()).then((b) => { if (!off) setAi({ path: b.path ?? null, webAi: b.webAi ?? null }); }).catch(() => { if (!off) setAi((was) => was ?? { path: null, webAi: null }); });
+    void read();
+    const timer = setInterval(() => { if (document.visibilityState === "visible") void read(); }, 5000);
+    return () => { off = true; clearInterval(timer); };
+  }, []);
   // 이 브라우저에서 시작을 눌렀는지(새로 고쳐도 기다림 화면을 이어 보여 주려고)
   useEffect(() => { if (!projectId) return; try { const v = Number(localStorage.getItem(STARTED_KEY(projectId))); if (v && Date.now() - v < RUN_LIMIT_MS) setStartedAt(v); } catch { /* 없어도 된다 */ } }, [projectId]);
 
@@ -128,6 +136,17 @@ export default function InstructionView({ projectId }: { projectId: string | nul
   return <Sheet project={project} state={state} busy={busy} setBusy={setBusy} reload={load} />;
 }
 
+/** 내 ChatGPT·Claude로 만드는 법. 연결 앱이 켜지면 이 화면이 알아서 바뀐다(위의 5초 살피기) */
+function OwnAiHow() {
+  const [copied, setCopied] = useState(false);
+  return <div className="ins-own">
+    <b>내 ChatGPT·Claude로 만들고 싶다면</b>
+    <p>컴퓨터의 터미널(윈도우는 명령 프롬프트)에 아래 한 줄을 붙여 넣고 Enter를 누르세요. 처음에는 로그인을 물어봐요. “준비됐어요”가 뜨면 이 화면이 알아서 바뀌고, 그때부터는 내 요금제로 만들어요.</p>
+    <div className="ins-own-cmd"><code>{HELPER_COMMAND}</code><button type="button" onClick={() => { void navigator.clipboard?.writeText(HELPER_COMMAND).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600); }); }}>{copied ? "복사했어요" : "복사"}</button></div>
+    <p className="small"><a href={HELPER_REPO_URL} target="_blank" rel="noreferrer noopener">처음 설치하는 방법</a> · 터미널 창은 만드는 동안 켜 두세요.</p>
+  </div>;
+}
+
 /** 아직 시작 전: 대장간의 카드와 같은 이름("내 조립 설명서 받기")으로, 누가 만들고 얼마가 드는지 먼저 말한다 */
 function Start({ project, ai, busy, error, onStart, analysisFirst }: { analysisFirst?: boolean; project: LocalProject; ai: AiStatus | null; busy: string; error: string; onStart: () => void }) {
   const path = ai?.path ?? null;
@@ -137,9 +156,10 @@ function Start({ project, ai, busy, error, onStart, analysisFirst }: { analysisF
     <h1>“{project.name}”<br />조립 설명서를 받아 볼까요?</h1>
     {analysisFirst && <p className="ins-muted"><b>먼저 아이디어 정리부터 보여 드려요.</b> 어떤 개발이 얼마나 들어가는지와 어려운 곳을 보고, 이대로 좋으면 빌드 시작을 누른 뒤 조립 설명서를 받아요.</p>}
     <p className="ins-muted">한 번 누르면 달그락이 묻지 않고 <b>완성품 모양 → 설계도와 어림 비용 → 회로 → 하우징 → 조립 순서</b>까지 만들어요. 모르는 것은 처음 만드는 사람 기준으로 정하고 “가정했어요”라고 표시해요. 몇 분 걸려요.</p>
-    <p className="ins-muted small">{path === "server" ? <>달그락 AI가 만들고, 쓴 만큼 잔액에서 빠져요. 보통 0.5달러(약 700원) 안팎이에요(어림값).{ai?.webAi ? ` 지금 잔액 약 ${ai.webAi.balanceKrw.toLocaleString("ko-KR")}원.` : ""}</> : path === "helper" ? "내 컴퓨터의 연결 앱이 만들어요. 잔액은 줄지 않아요." : path === "own" ? "지금은 웹 안의 AI를 쓸 수 없어요. 대장간에서 내 AI(커넥터·연결 앱)를 연결하면 시작할 수 있어요." : "누가 만들지 확인하는 중이에요."}</p>
+    <p className="ins-muted small">{path === "server" ? <>달그락 AI가 만들고, 쓴 만큼 잔액에서 빠져요. 보통 0.5달러(약 700원) 안팎이에요(어림값).{ai?.webAi ? ` 지금 잔액 약 ${ai.webAi.balanceKrw.toLocaleString("ko-KR")}원.` : ""}</> : path === "helper" ? "내 컴퓨터의 연결 앱이 만들어요. 잔액은 줄지 않아요." : path === "own" ? "지금은 웹 안의 AI를 쓸 수 없어요. 아래 방법으로 내 AI를 연결하면 바로 시작할 수 있어요." : "누가 만들지 확인하는 중이에요."}</p>
     <button className="ins-btn primary" disabled={!!busy || path === "own" || path === null} onClick={onStart}>{busy || (analysisFirst ? "아이디어 정리 먼저 보기" : "내 조립 설명서 받기")}</button>
     {error && <p className="ins-error" role="alert" style={{ whiteSpace: "pre-line" }}>{error}</p>}
+    {path !== "helper" && path !== null && <OwnAiHow />}
     <p className="ins-muted small"><a href={`/?p=${project.id}`}>대장간에서 직접 대화하며 만들 수도 있어요</a></p>
   </section></main>;
 }
