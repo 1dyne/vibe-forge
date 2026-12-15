@@ -30,7 +30,7 @@
 .landing .l-scene-bar{display:flex;align-items:center;gap:6px;height:38px;padding:0 14px;border-bottom:1px solid var(--line);font-size:13px;font-weight:600}
 .landing .l-scene-bar>i{width:9px;height:9px;border-radius:50%;background:var(--edge)}.landing .l-scene-bar>span{margin-left:8px}
 .landing .l-dots{display:inline-flex;gap:4px;margin-left:6px}.landing .l-dots b{width:8px;height:8px;border-radius:50%;background:#cfd8d5}
-.landing .l-scene-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.86fr);min-height:330px}
+.landing .l-scene-body{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1fr);min-height:330px}
 .landing .l-chat{display:flex;flex-direction:column;gap:10px;padding:16px 14px;font-size:13.5px;line-height:1.55}
 .intro.landing .l-chat p{max-width:92%;font-size:13.5px;color:var(--ink)}
 .landing .l-chat .me{align-self:flex-end;background:#eceeed;border-radius:12px;padding:8px 12px}
@@ -38,7 +38,9 @@
 .landing .l-chat .dal span{background:#eaf5f2;border-radius:12px;padding:8px 12px}
 .landing .l-sheet{display:grid;align-content:start;gap:10px;padding:14px;border-left:1px solid var(--line);background:#f7fbfa;font-size:12.5px}
 .landing .l-sheet>b{font-size:14px}
-.landing .l-sheet-3d{display:grid;justify-items:center;gap:2px;border:1px solid var(--line);border-radius:10px;background:var(--paper);padding:10px 6px 6px}
+.landing .l-sheet-3d{display:grid;justify-items:stretch;text-align:center;gap:4px;border:1px solid var(--line);border-radius:10px;background:var(--paper);padding:10px 6px 6px}
+.landing .l-sheet-3d .mockup3d{aspect-ratio:5/4;max-height:none;border:0;border-radius:8px;background:radial-gradient(ellipse at 50% 35%,#fcfefd 0%,#eef6f3 75%,#e3efeb 100%)}
+.landing .l-sheet-3d small button{margin-left:4px;padding:1px 8px;border:1px solid var(--edge);border-radius:999px;background:var(--paper);font:inherit;font-weight:600;color:var(--ink);cursor:pointer}
 .landing .l-sheet-3d svg{width:100%;max-width:180px;height:auto}.landing .l-sheet small{color:var(--muted);font-size:11px}
 .landing .l-sheet ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .landing .l-sheet li{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}

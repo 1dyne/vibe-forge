@@ -1,5 +1,7 @@
 "use client";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
+import type { MockSolid } from "../mockup-3d";
 import { Reveal, StickyCta } from "../intro-kit";
 import { rememberEntry, track } from "../find/track";
 import { BizInfo } from "../biz-info";
@@ -10,6 +12,27 @@ import { FAQ } from "./faq";
 // → 대장장이 노트(준비 중) → 기술과 신뢰 → 자주 묻는 질문 → 마지막 화면.
 // '하드웨어'라는 말을 모르는 사람에게 먼저 말을 건다. 검색·AI가 읽을 정의와 범위·요금은 자주 묻는 질문(faq.ts)과 public/llms.txt가 맡는다.
 // 색과 말풍선은 대장간 안(css/mint.css)과 같다.
+
+// 첫 화면 예시의 3D 완성품. 대장간 안에서 완성품을 그리는 것과 같은 그리개(app/mockup-3d.tsx)를 쓴다. 치수는 mm.
+const Mockup3D = dynamic(() => import("../mockup-3d"), { ssr: false, loading: () => <PlantSketch /> });
+const PLANT_ALERT: MockSolid[] = [
+  { primitive: "cylinder", size: [120, 120, 14], base: [0, 0, 0], color: "#B9714C", role: "feature", label: "화분 받침" },
+  { primitive: "cylinder", size: [104, 104, 86], base: [0, 0, 8], color: "#CF8A63", role: "feature", label: "화분" },
+  { primitive: "cylinder", size: [94, 94, 4], base: [0, 0, 92], color: "#5A4636", role: "feature", label: "흙" },
+  { primitive: "cylinder", size: [5, 5, 78], base: [-14, -8, 94], color: "#4F8F5B", role: "feature", label: "줄기" },
+  { primitive: "sphere", size: [46, 22, 9], base: [-34, -8, 150], rotation: [0, -28, 0], color: "#6FB37A", role: "feature", label: "잎" },
+  { primitive: "sphere", size: [44, 22, 9], base: [6, -10, 164], rotation: [0, 30, 0], color: "#7CC088", role: "feature", label: "잎" },
+  { primitive: "sphere", size: [34, 18, 8], base: [-18, 6, 176], rotation: [20, 0, 40], color: "#8BCB95", role: "feature", label: "새잎" },
+  { primitive: "box", size: [16, 2.4, 62], base: [26, 22, 62], color: "#2F5D50", role: "feature", label: "흙 습도 센서" },
+  { primitive: "box", size: [44, 20, 34], base: [26, 22, 122], color: "#F4F1EA", role: "shell", label: "케이스" },
+  { primitive: "box", size: [34, 10, 24], base: [26, 22, 127], color: "#9DA2DF", role: "internal", label: "보드" },
+  { primitive: "sphere", size: [11, 11, 11], base: [36, 33, 139], color: "#7EE0C6", role: "feature", label: "불빛 LED" },
+  { primitive: "cylinder", size: [7, 7, 3], base: [14, 32, 140], rotation: [90, 0, 0], color: "#DCB2D2", role: "feature", label: "버튼" }
+];
+
+function PlantSketch() {
+  return <svg viewBox="0 0 220 110" role="presentation"><path d="M40 78 110 98 180 78 180 50 110 30 40 50Z" fill="#eaf5f2" stroke="#182321" strokeWidth="1.6" strokeLinejoin="round" /><path d="M40 50 110 70 180 50M110 70v28" fill="none" stroke="#182321" strokeWidth="1.6" strokeLinejoin="round" /><rect x="66" y="45" width="34" height="14" rx="2" transform="skewY(16) translate(0 -22)" fill="#9DA2DF" stroke="#182321" strokeWidth="1.3" /><circle cx="146" cy="50" r="6" fill="#9DD2C8" stroke="#182321" strokeWidth="1.3" /><path d="M110 30V12" stroke="#182321" strokeWidth="1.6" strokeLinecap="round" /><path d="M110 16c-9-1-13-7-12-13 8 0 12 5 12 13zm0 4c8-1 12-6 11-12-7 0-11 5-11 12z" fill="#9DD2C8" stroke="#182321" strokeWidth="1.3" strokeLinejoin="round" /></svg>;
+}
 
 const WISHES = [
   "화분이 목마르면 스스로 알려줬으면 좋겠다.",
@@ -39,6 +62,8 @@ const CHECKS = ["부품 간 전압과 연결 호환성", "회로와 핀 연결",
 
 /** 첫 화면의 예시 장면. 대장간 안의 화면과 같은 모양이고, 말풍선이 차례로 뜬 뒤 설명서가 채워진다 */
 function HeroScene() {
+  const [webgl, setWebgl] = useState(true);
+  const [inside, setInside] = useState(false);
   return <figure className="l-scene" aria-label="예시 화면: 대화로 아이디어를 말하면 옆에 조립 설명서가 채워져요">
     <div className="l-scene-bar"><i /><i /><i /><span>화분 물 알림</span><em className="l-dots"><b style={{ background: "#9DD2C8" }} /><b style={{ background: "#9DA2DF" }} /><b /><b /></em></div>
     <div className="l-scene-body">
@@ -48,9 +73,9 @@ function HeroScene() {
         <p className="me s3">창가에 두고, 불빛이면 돼요</p>
         <p className="dal s4"><img src="/characters/idle.png" alt="" width={30} height={30} /><span>정리했어요. 옆의 조립 설명서를 보고 골라 주세요.</span></p>
       </div>
-      <div className="l-sheet s5" aria-hidden="true">
+      <div className="l-sheet s5">
         <b>조립 설명서</b>
-        <div className="l-sheet-3d"><svg viewBox="0 0 220 110" role="presentation"><path d="M40 78 110 98 180 78 180 50 110 30 40 50Z" fill="#eaf5f2" stroke="#182321" strokeWidth="1.6" strokeLinejoin="round" /><path d="M40 50 110 70 180 50M110 70v28" fill="none" stroke="#182321" strokeWidth="1.6" strokeLinejoin="round" /><rect x="66" y="45" width="34" height="14" rx="2" transform="skewY(16) translate(0 -22)" fill="#9DA2DF" stroke="#182321" strokeWidth="1.3" /><circle cx="146" cy="50" r="6" fill="#9DD2C8" stroke="#182321" strokeWidth="1.3" /><path d="M110 30V12" stroke="#182321" strokeWidth="1.6" strokeLinecap="round" /><path d="M110 16c-9-1-13-7-12-13 8 0 12 5 12 13zm0 4c8-1 12-6 11-12-7 0-11 5-11 12z" fill="#9DD2C8" stroke="#182321" strokeWidth="1.3" strokeLinejoin="round" /></svg><small>3D 완성품 모습</small></div>
+        <div className="l-sheet-3d">{webgl ? <Mockup3D solids={PLANT_ALERT} inside={inside} zoom={1.15} resetKey={0} onFail={() => setWebgl(false)} /> : <PlantSketch />}<small>3D 완성품 모습 · 드래그로 돌려 보세요 {webgl && <button type="button" aria-pressed={inside} onClick={() => setInside(!inside)}>{inside ? "겉 보기" : "속 보기"}</button>}</small></div>
         <ul>
           <li className="r1"><i />보드 1개<em>확인</em></li>
           <li className="r2"><i />흙 습도 센서 1개<em>확인</em></li>
