@@ -7,10 +7,10 @@ import "../css/landing.css";
 
 export const dynamic = "force-dynamic";
 
-const DESCRIPTION = "하드웨어 아이디어를 말하면 대장·전자회로·기구설계·소프트웨어·제품 디자인 AI 에이전트가 일을 나눠 맡아 부품 목록, 회로와 핀 연결, 3D 모습, 조립 순서를 함께 만들어요. 하드웨어가 처음이어도 브라우저에서 시작할 수 있어요.";
+const DESCRIPTION = "하드웨어 아이디어를 말하면 대장·전자회로·기구설계·소프트웨어·제품 디자인 AI 에이전트가 일을 나눠 맡아 부품 목록, 회로와 핀 연결, 3D 모습, 조립 순서를 함께 만듭니다. 하드웨어가 처음이어도 브라우저에서 시작할 수 있습니다.";
 
 export const metadata: Metadata = {
-  title: "달그락 대장간 · 만들고 싶은 걸 말하면 하드웨어 작업대가 열려요",
+  title: "달그락 대장간 · 만들고 싶은 걸 말하면 하드웨어 작업대가 열립니다",
   description: DESCRIPTION,
   openGraph: { title: "달그락 대장간", description: DESCRIPTION, siteName: "달그락 대장간", type: "website", locale: "ko_KR" },
   twitter: { card: "summary", title: "달그락 대장간", description: DESCRIPTION }
