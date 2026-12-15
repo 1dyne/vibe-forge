@@ -3,18 +3,18 @@ import { useEffect } from "react";
 import { Reveal, StickyCta } from "../intro-kit";
 import { rememberEntry, track } from "../find/track";
 import { BizInfo } from "../biz-info";
+import { FAQ, START_CREDIT } from "./faq";
 
-// dalgrak.app 첫 화면. 읽는 순서는 설득 순서다:
-// 무엇이 나오나(첫 화면) → 어디서 막혔나 → 한 장에 무엇이 담기나 → 누가 만드나 → 어떻게 흘러가나 → 하는 일과 범위 → 시작하는 길.
-// 색과 말풍선은 대장간 안(css/mint.css)과 같다. 같은 내용을 두 번 적지 않는다.
-
-// 가입하면 받는 시작 한도. 웹 안의 AI(P1)의 시작 한도 값이 바뀌면 여기만 고친다.
-const START_CREDIT = "1달러";
+// dalgrak.app 첫 화면. 읽는 순서가 이야기다:
+// 하고 싶은 것(첫 화면) → 어디서 막히나 → AI에게 물어 봤지만 흩어진다 → 그래서 하나로 묶었다(한 장) → 믿어도 되나 → 손으로 만드는 순서 → 범위 → 시작 → 자주 묻는 질문.
+// 칸 제목은 사람들이 실제로 묻는 말로 쓰고, 바로 아래 첫 문장이 그 답이다(검색·AI가 한 칸만 떼어 읽어도 뜻이 통하게).
+// 색과 말풍선은 대장간 안(css/mint.css)과 같다.
 
 const STUCK: Array<{ q: string; body: string; a: string }> = [
-  { q: "무슨 부품을 사야 하지?", body: "보드와 센서는 종류가 너무 많고, 서로 호환되는지도 알기 어렵습니다.", a: "꼭 필요한 것만 담은 부품 목록과 예상 비용" },
-  { q: "어떤 순서로 만들지?", body: "영상마다 부품이 달라 그대로 따라 하기 어렵습니다.", a: "내 부품에 맞춘 단계별 조립 순서" },
-  { q: "이대로 전원을 넣어도 되나?", body: "다 연결하고도 전원을 넣어도 되는지 확신하기 어렵습니다.", a: "전압·핀·치수 검사와 확인 체크리스트" }
+  { q: "무슨 부품을 사야 하지?", body: "보드와 센서는 종류가 너무 많습니다.", a: "꼭 필요한 것만 담은 부품 목록과 예상 비용" },
+  { q: "이 보드와 센서는 호환되나?", body: "전압과 핀이 맞지 않으면 작동하지 않거나 부품이 상합니다.", a: "전압과 핀을 서버가 숫자로 검사" },
+  { q: "회로는 어떻게 연결하지?", body: "영상마다 부품이 달라 그대로 따라 하기 어렵습니다.", a: "내 부품에 맞춘 핀 연결 그림과 조립 순서" },
+  { q: "설계는 했는데, 이제 뭘 하지?", body: "케이스, 조립, 프로그램 올리기, 확인까지 남은 일이 많습니다.", a: "케이스 파일, 3D 작업대, 확인 체크리스트" }
 ];
 
 const TEAM: Array<{ img: string; color: string; name: string; role: string }> = [
@@ -69,8 +69,8 @@ export default function LandingView() {
 
     <section className="hero l-hero">
       <div className="l-hero-text">
-        <h1>만들고 싶은 것을 말하면<br /><mark>조립 설명서</mark>가 됩니다</h1>
-        <p className="l-sub">무엇을 사서 어떤 순서로 조립할지 한 장으로 정리해 드립니다. 하드웨어를 배운 적이 없어도 순서대로 따라 하면 완성할 수 있습니다.</p>
+        <h1>하드웨어를 배운 적 없어도<br />아이디어를 <mark>실제 기기</mark>로</h1>
+        <p className="l-sub">달그락 대장간은 만들고 싶은 것을 말하면 살 부품, 회로 연결, 3D 모습, 조립 순서를 조립 설명서 한 장으로 정리해 주는 AI 하드웨어 제작 도구입니다.</p>
         <div className="l-cta">
           <a className="btn-main" href="/find" onClick={start("hero")}>내 아이디어로 시작하기</a>
           <span className="btn-sub">가입 없이 1분. 몇 가지만 고르면 비슷한 공개 프로젝트를 보여 드립니다. 설명서는 가입 후 받을 수 있습니다.</span>
@@ -80,25 +80,34 @@ export default function LandingView() {
     </section>
 
     <section>
-      <Reveal><h2>아이디어는 있는데<br />그다음에서 늘 막혔다면</h2><p className="lead">모르는 게 생길 때마다 AI에게 묻고, 부품을 찾아보고, 설계를 다시 고치던 과정을 하나로 묶었습니다. 회로나 납땜을 몰라도 괜찮아요.</p></Reveal>
+      <Reveal><h2>하드웨어를 처음 만들 때,<br />어디서 막히나요?</h2><p className="lead">아이디어를 떠올린 다음부터입니다. 질문 하나를 풀면 다음 질문이 나옵니다.</p></Reveal>
       <div className="l-stuck">{STUCK.map((s, i) => <Reveal as="article" key={s.q} delay={i * 90}>
         <b>{s.q}</b><p>{s.body}</p><span>{s.a}</span>
       </Reveal>)}</div>
     </section>
 
     <section>
-      <Reveal><h2>한 장에 모두 담았습니다</h2><p className="lead">대화로 정한 내용은 옆의 문서 한 장에 차례로 정리됩니다.</p></Reveal>
+      <Reveal><h2>ChatGPT나 Claude에게<br />물어보면 되지 않나요?</h2></Reveal>
+      <Reveal className="l-story">
+        <p>됩니다. 달그락을 만든 사람도 하드웨어 비전공자였고, 그렇게 시작했습니다. 모르는 것이 생길 때마다 AI 채팅을 오가며 질문하고, 부품 정보를 찾고, 코드를 고치고, 설계를 다시 그렸습니다.</p>
+        <p>AI 덕분에 비전공자도 많은 것을 할 수 있게 됐습니다. 다만 답은 대화 여기저기에 흩어지고, 부품이 서로 맞는지와 지난번에 무엇을 정했는지는 결국 사람이 직접 이어 붙여야 했습니다.</p>
+        <p><strong>그래서 이 과정을 하나로 묶었습니다. 그것이 달그락 대장간입니다.</strong></p>
+      </Reveal>
+    </section>
+
+    <section>
+      <Reveal><h2>아이디어를 말하면<br />무엇을 받나요?</h2><p className="lead">조립 설명서 한 장을 받습니다. 대화로 정한 내용이 옆의 문서에 차례로 정리됩니다.</p></Reveal>
       <div className="l-gets">
         <Reveal as="article" delay={0}><svg viewBox="0 0 120 80" role="presentation"><path d="M24 54 60 66 96 54 96 34 60 22 24 34Z" fill="#eaf5f2" stroke="#182321" strokeWidth="1.6" strokeLinejoin="round" /><path d="M24 34 60 46 96 34M60 46v20" fill="none" stroke="#182321" strokeWidth="1.6" strokeLinejoin="round" /><circle cx="78" cy="33" r="4" fill="#9DD2C8" stroke="#182321" strokeWidth="1.2" /></svg><b>3D 완성품 모습</b><p>완성하면 어떤 모양인지 돌려 보며 미리 확인합니다.</p></Reveal>
         <Reveal as="article" delay={90}><svg viewBox="0 0 120 80" role="presentation"><rect x="14" y="22" width="38" height="36" rx="4" fill="#9DA2DF" stroke="#182321" strokeWidth="1.6" /><rect x="78" y="14" width="28" height="18" rx="3" fill="#eaf5f2" stroke="#182321" strokeWidth="1.6" /><rect x="78" y="48" width="28" height="18" rx="3" fill="#F0DFA7" stroke="#182321" strokeWidth="1.6" /><path d="M52 32h14v-9h12M52 48h14v9h12" fill="none" stroke="#182321" strokeWidth="1.6" strokeLinejoin="round" /></svg><b>회로와 핀 연결</b><p>어느 선을 어느 핀에 꽂는지 그림으로 보여 드립니다.</p></Reveal>
         <Reveal as="article" delay={180}><svg viewBox="0 0 120 80" role="presentation"><circle cx="24" cy="20" r="8" fill="#9DD2C8" stroke="#182321" strokeWidth="1.6" /><circle cx="24" cy="42" r="8" fill="#fcfefd" stroke="#182321" strokeWidth="1.6" /><circle cx="24" cy="64" r="8" fill="#fcfefd" stroke="#182321" strokeWidth="1.6" /><path d="m20 20 3 3 5-6M42 20h60M42 42h46M42 64h54" fill="none" stroke="#182321" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg><b>조립 순서</b><p>한 단계에 한 가지만 합니다. 제대로 됐는지 확인할 기준도 함께 적혀 있습니다.</p></Reveal>
         <Reveal as="article" delay={270}><svg viewBox="0 0 120 80" role="presentation"><rect x="22" y="10" width="76" height="60" rx="6" fill="#fcfefd" stroke="#182321" strokeWidth="1.6" /><path d="M34 26h34M34 40h28M34 54h38M82 26h6M82 40h6M82 54h6" stroke="#182321" strokeWidth="1.8" strokeLinecap="round" /><rect x="76" y="48" width="18" height="12" rx="3" fill="#DCB2D2" stroke="#182321" strokeWidth="1.2" /></svg><b>부품 목록과 예상 비용</b><p>무엇을 사야 하고 대략 얼마가 드는지 구매 전에 알 수 있습니다.</p></Reveal>
       </div>
-      <Reveal className="l-check"><b>숫자는 서버가 검사합니다</b><span>전압·핀·치수, 조립 순서와 고정 방법은 AI의 답에 맡기지 않고 서버가 직접 계산해 확인합니다. 출처를 확인하지 못한 기준값은 ‘확인 필요’로 표시합니다.</span></Reveal>
     </section>
 
     <section>
-      <Reveal><h2>다섯 달그락이 나눠 맡습니다</h2><p className="lead">분야별 달그락이 각자 설계하고, 결과가 서로 맞는지 함께 확인합니다.</p></Reveal>
+      <Reveal><h2>AI가 설계한 회로,<br />믿어도 되나요?</h2><p className="lead">AI의 답을 그대로 믿지 않아도 되게 만들었습니다. 숫자는 서버가 검사하고, 설계는 분야별 달그락 다섯이 나눠 맡아 서로 맞는지 확인합니다.</p></Reveal>
+      <Reveal className="l-check l-check-top"><b>숫자는 서버가 검사합니다</b><span>전압·핀·치수, 조립 순서와 고정 방법은 AI의 답에 맡기지 않고 서버가 직접 계산해 확인합니다. 출처를 확인하지 못한 기준값은 ‘확인 필요’로 표시합니다.</span></Reveal>
       <div className="l-team">{TEAM.map((t, i) => <Reveal as="article" key={t.name} delay={i * 70}>
         <img src={t.img} alt="" width={72} height={72} loading="lazy" /><b><i style={{ background: t.color }} />{t.name}</b><p>{t.role}</p>
       </Reveal>)}</div>
@@ -106,14 +115,14 @@ export default function LandingView() {
     </section>
 
     <section>
-      <Reveal><h2>말하고, 받고, 따라 만듭니다</h2></Reveal>
+      <Reveal><h2>실제로는 어떤 순서로<br />만드나요?</h2><p className="lead">말하고, 받고, 따라 만듭니다. 하드웨어는 결국 손으로 만드는 일이어서, 화면은 손이 할 일을 한 단계씩 보여 줍니다.</p></Reveal>
       <ol className="l-flow">{FLOW.map((f, i) => <Reveal as="li" key={f.title} delay={i * 110}>
         <span className="l-num">{i + 1}</span><b>{f.title}</b><p>{f.body}</p>
       </Reveal>)}</ol>
     </section>
 
     <section>
-      <Reveal><h2>아이디어 한 줄에서<br />완성까지</h2></Reveal>
+      <Reveal><h2>어떤 물건까지<br />만들 수 있나요?</h2><p className="lead">USB나 작은 배터리로 작동하는 저전압 기기라면 아이디어 한 줄에서 완성까지 함께합니다.</p></Reveal>
       <div className="l-honest">
         <Reveal as="article" className="yes"><b>설계할 때</b><ul>
           <li>아이디어 한 줄로 3D 모습, 회로와 핀 연결, 조립 순서, 부품 목록과 예상 비용을 받습니다.</li>
@@ -137,7 +146,7 @@ export default function LandingView() {
     </section>
 
     <section>
-      <Reveal><h2>시작하는 방법</h2><p className="lead">처음이라면 웹에서 바로 시작하시길 권합니다. 나중에 다른 방법으로 옮겨도 프로젝트는 그대로 이어집니다.</p></Reveal>
+      <Reveal><h2>어떻게 시작하나요?</h2><p className="lead">처음이라면 웹에서 바로 시작하시길 권합니다. 나중에 다른 방법으로 옮겨도 프로젝트는 그대로 이어집니다.</p></Reveal>
       <div className="l-ways">
         <Reveal as="article" className="first"><span className="l-pill">처음이라면</span><b>웹에서 바로</b><p>가입하면 웹 안의 AI가 첫 설명서를 만들고, 같은 화면에서 달그락과 대화합니다. 처음 {START_CREDIT} 상당의 AI 사용료는 달그락이 부담합니다. 첫 설명서를 받고 몇 차례 대화해 볼 수 있습니다.</p><a className="btn-main" href="/find" onClick={start("ways")}>시작하기</a></Reveal>
         <Reveal as="article" delay={90}><b>내 Claude·ChatGPT에 연결</b><p>새 AI 서비스를 또 구독할 필요 없이, 이미 쓰는 AI 채팅에 달그락을 커넥터로 연결합니다. 대화는 내 구독으로 하고, 설계 기록은 달그락에 쌓입니다.</p></Reveal>
@@ -145,8 +154,15 @@ export default function LandingView() {
       </div>
     </section>
 
+    <section>
+      <Reveal><h2>자주 묻는 질문</h2></Reveal>
+      <div className="l-faq">{FAQ.map((f, i) => <Reveal as="article" key={f.q} delay={(i % 2) * 90}>
+        <h3>{f.q}</h3><p>{f.a}</p>
+      </Reveal>)}</div>
+    </section>
+
     <section className="cta">
-      <Reveal kind="pop"><img src="/characters/idle.png" alt="" width={96} height={96} loading="lazy" /><h2>내 아이디어는<br />어떤 물건이 될까요?</h2><p className="lead" style={{ margin: "0 auto 26px" }}>고통받아야 하는 건 부품 불량과 아이디어 피봇뿐. 바이브 코딩 다음은 바이브 메이킹입니다.</p>
+      <Reveal kind="pop"><img src="/characters/idle.png" alt="" width={96} height={96} loading="lazy" /><h2>내 아이디어는<br />어떤 물건이 될까요?</h2><p className="lead" style={{ margin: "0 auto 26px" }}>고통받아야 하는 건 부품 불량과 아이디어 피봇뿐.<br />바이브 코딩 다음은 바이브 메이킹입니다.</p>
         <a className="btn-main" href="/find" onClick={start("bottom")}>내 아이디어로 시작하기</a><br />
         <span className="btn-sub">가입은 마지막에, 구글 계정으로 합니다.</span></Reveal>
       <p className="l-foot"><a href="/login">로그인</a> · <a href="/terms">이용약관</a> · <a href="/privacy">개인정보 처리방침</a></p>

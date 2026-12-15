@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { viewerFromCookie } from "../../lib/viewer";
 import LandingView from "./landing-view";
+import { FAQ } from "./faq";
 import "../css/landing.css";
 
 export const dynamic = "force-dynamic";
@@ -16,9 +17,21 @@ export const metadata: Metadata = {
   twitter: { card: "summary", title: "달그락 대장간", description: DESCRIPTION }
 };
 
+// 검색 엔진과 AI가 읽는 구조화 데이터(schema.org). 자주 묻는 질문은 화면에 보이는 글과 같은 것을 쓴다.
+const STRUCTURED = {
+  "@context": "https://schema.org",
+  "@graph": [
+    { "@type": "SoftwareApplication", name: "달그락 대장간", url: "https://dalgrak.app/", applicationCategory: "DesignApplication", operatingSystem: "Web", inLanguage: "ko", description: DESCRIPTION },
+    { "@type": "FAQPage", mainEntity: FAQ.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })) }
+  ]
+};
+
 // dalgrak.app의 첫 화면(로그인하지 않은 사람). proxy.ts가 "/"를 여기로 다시 쓴다.
 // 로그인한 사람이 이 주소를 직접 열면 대장간으로 보낸다.
 export default async function LandingPage() {
   if (await viewerFromCookie((await cookies()).get("dalgeurak_session")?.value)) redirect("/");
-  return <LandingView />;
+  return <>
+    <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED).replace(/</g, "\\u003c") }} />
+    <LandingView />
+  </>;
 }
