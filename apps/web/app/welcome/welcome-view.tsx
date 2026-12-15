@@ -60,27 +60,27 @@ export default function WelcomeView() {
       <Reveal delay={80}><h1>어서 와요!<br />이제 내 대장간이 생겼어요</h1></Reveal>
       <Reveal delay={200}><p>{state === "failed" ? "아까의 아이디어를 옮겨 오지 못했어요. 대장간에서 다시 한 번 들려주세요." : "대장 달그락에게 만들고 싶은 것을 들려주면 거기서부터 시작해요."}</p></Reveal>
       <Reveal delay={320}><a className="btn-main" href={startUrl}>{startLabel}</a></Reveal>
-      <div className="scroll-hint">달그락 마을도 구경해 봐요 ↓</div>
+      <div className="scroll-hint">대장간을 더 알아봐요 ↓</div>
     </section>
 
     <section>
       <Reveal><span className="tag">두 곳이 있어요</span><h2>만드는 곳과 모이는 곳</h2></Reveal>
       <div className="needs" style={{ marginTop: 0 }}>
         <Reveal kind="left"><div style={{ background: "#e3f2ee", borderStyle: "solid" }}><b>달그락 대장간 · 만드는 곳</b>달그락들과 대화하며 설계하고, 3D로 미리 보고, 파일을 받아 조립해요. 지금 가입한 곳이에요.</div></Reveal>
-        <Reveal kind="right"><div style={{ background: "#fdeee3", borderStyle: "solid" }}><b>달그락 마을 · 모이는 곳</b>내 대장간을 꾸미고, 다른 사람의 대장간에 놀러 가고, 소원을 걸어요. 대장간 왼쪽 메뉴의 “달그락 마을”로 언제든 오갈 수 있어요.</div></Reveal>
+        <Reveal kind="right"><div style={{ background: "#fdeee3", borderStyle: "solid" }}><b>달그락 마을 · 준비 중</b>내 대장간을 꾸미고, 다른 사람의 대장간에 놀러 가고, 소원을 거는 곳이에요. 지금 단장하고 있고, 문을 열면 알려 드릴게요.</div></Reveal>
       </div>
     </section>
 
     <section>
-      <Reveal><span className="tag">달그락 마을에서는</span><h2>이런 걸 할 수 있어요</h2></Reveal>
+      <Reveal><span className="tag">달그락 마을 · 준비 중</span><h2>곧 이런 걸 할 수 있어요</h2></Reveal>
       <div className="town-grid">{TOWN.map((t, i) => <Reveal as="article" key={t.title} delay={(i % 2) * 110} kind={i % 2 ? "right" : "left"}><b><i style={{ background: t.color }} />{t.title}</b>{t.body}</Reveal>)}</div>
-      <Reveal><p style={{ textAlign: "center", marginTop: 26 }}><a className="btn-main" href="/find/home" style={{ background: "#EDB69A" }}>달그락 마을 구경하기</a></p></Reveal>
+      <Reveal><p style={{ textAlign: "center", marginTop: 26 }}>마을은 지금 준비 중이에요. 문을 열면 알려 드릴게요.</p></Reveal>
     </section>
 
     <section>
       <Reveal><span className="tag">시작하기 전에</span><h2>이것만 알고 가요</h2></Reveal>
       <div className="needs" style={{ marginTop: 0 }}>
-        <Reveal><div><b>웹에서 바로 대화할 수 있어요</b>가입하면 처음 1달러 상당의 AI 사용은 달그락이 내요. 첫 설계와 몇 번의 대화를 해 볼 수 있어요.</div></Reveal>
+        <Reveal><div><b>웹에서 바로 대화할 수 있어요</b>가입하면 처음 약 28,000원 상당의 AI 사용은 달그락이 내요. 첫 설계와 몇 번의 대화를 해 볼 수 있어요.</div></Reveal>
         <Reveal delay={120}><div><b>내 AI에 연결해도 돼요</b>이미 쓰는 Claude·ChatGPT에 달그락을 커넥터로 붙이거나, 컴퓨터의 연결 앱·Claude Code로 써도 돼요. 이때는 내 구독으로 대화해요.</div></Reveal>
       </div>
     </section>

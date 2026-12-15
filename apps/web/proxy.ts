@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sessionSecretFrom, userTokenFrom, verifySession } from "./lib/session";
 import { publicUrl } from "./lib/request-security";
+import { villageClosedPath } from "./lib/find/village-open";
 
 const publicPaths = new Set(["/login", "/landing", "/find", "/join", "/terms", "/privacy", "/api/link", "/u", "/auth/verify", "/auth/reset", "/api/mcp", "/oauth/authorize", "/api/session", "/api/health", "/characters/idle.png", "/characters/thinking_1.png", "/characters/thinking_2.png", "/manifest.webmanifest", "/llms.txt", "/robots.txt", "/sitemap.xml", "/icon.png", "/apple-icon.png"]);
 // The install prompt fetches the manifest and icons before anyone logs in.
@@ -26,6 +27,11 @@ export async function proxy(request: NextRequest) {
     return NextResponse.rewrite(url);
   }
   if (pathname === "/start") return NextResponse.redirect(publicUrl(request, "/find"), 308);
+  // 달그락 마을은 준비 중: 마을 주소는 안내 화면을 보여 준다(운영자는 그대로 들어가 손볼 수 있다).
+  if (villageClosedPath(pathname) && !(await verifySession(request.cookies.get("dalgeurak_session")?.value, process.env.SESSION_SECRET))) {
+    const url = request.nextUrl.clone(); url.pathname = "/find/soon"; url.search = "";
+    return NextResponse.rewrite(url);
+  }
   if (publicPaths.has(pathname) || publicPrefixes.some((prefix) => pathname.startsWith(prefix))) return NextResponse.next();
   if (!process.env.APP_PASSWORD || !process.env.SESSION_SECRET) {
     if (pathname === "/") { const url = request.nextUrl.clone(); url.pathname = "/landing"; return NextResponse.rewrite(url); }

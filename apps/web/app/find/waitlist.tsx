@@ -1,4 +1,5 @@
 "use client";
+import { VILLAGE_OPEN } from "../../lib/find/village-open";
 import { useState } from "react";
 import { track } from "./track";
 
@@ -43,7 +44,7 @@ export default function ForgeSignup({ fire, forgeId, refCode, couponText, onRest
             <b>#{standing.position}</b>
             <div className="muted tiny">{standing.fireName ?? "네 도깨비불"} 자리 맡아둘게 · 받은 장작 {standing.fuel ?? 0}개</div>
           </div>
-          {forgeId && (
+          {VILLAGE_OPEN && forgeId && (
             <div className="note village-open">
               <div className="display" style={{ fontSize: 18 }}>달그락 마을 문이 열렸어</div>
               <div className="small body">다른 도깨비들이 구상 중인 것들을 구경하고, 네 대장간도 꾸며봐.</div>
