@@ -17,6 +17,7 @@ import { ANALYSIS_FIRST_NOTE, INSTRUCTION_NOTE, volatileNote } from "../apps/web
 import { GUIDE_SECTION } from "../apps/web/lib/tools/scope-tools";
 import { AnalysisView } from "../apps/web/app/analysis-view";
 import type { LocalProject } from "../apps/web/lib/project-types";
+import { openServerJob, resetHelperRelay } from "../apps/web/lib/helper-relay";
 import { pressBuildStart, sampleAnalysis, sampleScope } from "./build-gate";
 
 let folder = "";
@@ -327,5 +328,25 @@ describe("화면: 대장 총평 → 비율 그래프 → 영역별 항목 → �
     expect(md).toContain("## 대장 달그락의 총평 · 난이도 5 중 4");
     expect(md).toContain("- SW 소프트웨어: 40%");
     expect(md).toContain("- **펌웨어** (펌웨어) · 난이도 3/5: 센서 값을 읽어 보내요");
+  });
+});
+
+describe("프로젝트를 만든 말은 사람이 보낸 그대로 남는다", () => {
+  it("화면에서 대화하다 만든 프로젝트의 첫 말은 원문이고, AI가 정리한 문장은 idea에만 있다", async () => {
+    resetHelperRelay();
+    const { user, token } = await createUser("원문", false);
+    const vault = vaultFor(token, user.id);
+    const said = "음 그니까 화분이 자꾸 죽어서ㅠ 물 줄 때 되면 알려주는 거 만들고 싶은데 가능해요??";
+    openServerJob({ userId: user.id, projectId: null, channel: "main", text: said });
+    const made = await withVault(vault, () => callTool("create_project", { idea: "화분 흙이 마르면 알려 주는 장치", plan }, { user, dashboardUrl: "https://forge.example/" }));
+    const project = (await withVault(vault, () => getProject((made.structuredContent as { id: string }).id)))!;
+    expect(project.messages[0]).toMatchObject({ role: "user", text: said });
+    expect(project.idea).toBe("화분 흙이 마르면 알려 주는 장치");
+    resetHelperRelay();
+  });
+  it("원문을 모르는 길(커넥터)에서는 전과 같다", async () => {
+    resetHelperRelay();
+    const { read, id } = await setup("커넥터");
+    expect((await read(id)).messages[0].text).toBe("팔다리에 차는 센서 여러 개로 자세를 읽는 장치");
   });
 });

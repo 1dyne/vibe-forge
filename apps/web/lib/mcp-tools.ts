@@ -1987,7 +1987,13 @@ export async function callTool(name: string, input: unknown, context: ToolContex
     // 프로젝트를 열지 않은 대화에서는 이미 있는 프로젝트에 쓰지 않는다(그 대화에서 새로 만든 것에는 쓴다). lib/helper-relay.ts
     if (writes && !SCOUT_SIDE_TOOLS.has(name) && looseWriteBlocked(context.user.id, projectRef as string)) return { content: [{ type: "text", text: LOOSE_BLOCKED }], isError: true };
     const result = await tool.run(input ?? {}, context);
-    if (name === "create_project" && result.data && typeof (result.data as { id?: unknown }).id === "string") noteLooseCreated(context.user.id, (result.data as { id: string }).id);
+    if (name === "create_project" && result.data && typeof (result.data as { id?: unknown }).id === "string") {
+      // 대화의 첫 말은 사람이 보낸 그대로 남긴다. AI가 정리한 아이디어 문장(idea)은 프로젝트 안에만 두고, 사람의 말 자리에 대신 넣지 않는다.
+      // (화면에서 대화하는 길에서만 원문을 안다. 커넥터는 원문을 보내지 않으므로 그대로다.)
+      const made = (result.data as { id: string }).id;
+      const said = noteLooseCreated(context.user.id, made);
+      if (said) await mutateProject(made, (p) => { const first = p.messages[0]; if (p.ownerId === context.user.id && first?.role === "user" && !first.shared) first.text = said; }).catch(() => {});
+    }
     if (writes) {
       await annotateProject(projectRef as string, (p) => { if (p.ownerId !== context.user.id) return; pushActivity(p, { source: "tool", title: tool.title, detail: result.text.split("\n")[0].slice(0, 160) }); if (docBefore) noteDocChanges(p, docBefore.prints, docBefore.ids); }).catch(() => {});
     }
