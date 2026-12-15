@@ -7,6 +7,8 @@ import { rememberEntry, track } from "../find/track";
 import { BizInfo } from "../biz-info";
 import { FAQ } from "./faq";
 
+const LandingDemo = dynamic(() => import("./landing-demo"), { ssr: false, loading: () => <p className="l-demo-wait">예시를 불러오는 중이에요…</p> });
+
 // dalgrak.app 첫 화면. 읽는 순서가 이야기다:
 // 이런 거 어디 안 파나(첫 화면) → 누구나 한 번쯤은 발명가 → 대장간이 생긴 까닭 → 이용 방법 다섯 걸음 → 대장간 식구들
 // → 대장장이 노트(준비 중) → 기술과 신뢰 → 자주 묻는 질문 → 마지막 화면.
@@ -140,6 +142,11 @@ export default function LandingView() {
       <ol className="l-flow">{STEPS.map((f, i) => <Reveal as="li" key={f.title} delay={i * 70}>
         <span className="l-num">{String(i + 1).padStart(2, "0")}</span><div><b>{f.title}</b>{f.body.map((line) => <p key={line}>{line}</p>)}</div>
       </Reveal>)}</ol>
+    </section>
+
+    <section>
+      <Reveal><span className="l-eyebrow">조립 설명서 미리 보기</span><h2>회로도는 그려 드리고,<br />조립은 3D로 함께 따라 합니다.</h2><p className="lead">글로만 된 설명서가 아닙니다. 어디에 무엇을 잇는지 그림으로 보고, 한 단계씩 화면과 똑같이 따라 하면 됩니다. 아래는 “화분 흙이 마르면 불빛으로 알려 주는 것”의 예시입니다.</p></Reveal>
+      <Reveal><LandingDemo /></Reveal>
     </section>
 
     <section>
