@@ -15,6 +15,7 @@ import { instructionState, type InstructionState } from "../../lib/web-ai/instru
 import { gateState } from "../../lib/analysis";
 import { AnalysisView } from "../analysis-view";
 import { HELPER_COMMAND, HELPER_REPO_URL } from "../helper-composer";
+import TerminalHelp from "../terminal-help";
 
 // "내 조립 설명서"(Instruction): 가입 직후 받는 한 장.
 // 대장간 전체 화면 대신 (1) 3D 완성품 (2) 조립 미리보기 (3) 부품 목록과 어림 비용 (4) 두 갈래 버튼만 보여 준다.
@@ -138,13 +139,14 @@ export default function InstructionView({ projectId }: { projectId: string | nul
 
 /** 내 ChatGPT·Claude로 만드는 법. 연결 앱이 켜지면 이 화면이 알아서 바뀐다(위의 5초 살피기) */
 function OwnAiHow() {
-  const [copied, setCopied] = useState(false);
-  return <div className="ins-own">
+  const [guide, setGuide] = useState(false);
+  return <><div className="ins-own">
     <b>내 ChatGPT·Claude로 만들고 싶다면</b>
-    <p>컴퓨터의 터미널(윈도우는 명령 프롬프트)에 아래 한 줄을 붙여 넣고 Enter를 누르세요. 처음에는 로그인을 물어봐요. “준비됐어요”가 뜨면 이 화면이 알아서 바뀌고, 그때부터는 내 요금제로 만들어요.</p>
-    <div className="ins-own-cmd"><code>{HELPER_COMMAND}</code><button type="button" onClick={() => { void navigator.clipboard?.writeText(HELPER_COMMAND).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600); }); }}>{copied ? "복사했어요" : "복사"}</button></div>
-    <p className="small"><a href={HELPER_REPO_URL} target="_blank" rel="noreferrer noopener">처음 설치하는 방법</a> · 터미널 창은 만드는 동안 켜 두세요.</p>
-  </div>;
+    <p>컴퓨터에서 <strong>달그락 연결 앱</strong>을 한 번 켜 두면 돼요. 처음이어도 괜찮아요. 필요한 프로그램 설치부터 로그인까지 하나씩 알려 드려요. 연결 앱에 “준비됐어요”가 뜨면 이 화면이 알아서 바뀌고, 그때부터는 내 요금제로 만들어요.</p>
+    <button type="button" className="ins-own-go" onClick={() => setGuide(true)}>연결 앱 처음 켜기 · 따라 하기</button>
+    <p className="small">지금 휴대폰이라면, 컴퓨터에서 dalgrak.app에 같은 계정으로 들어와 이 단추를 눌러 주세요. <a href={HELPER_REPO_URL} target="_blank" rel="noreferrer noopener">연결 앱이 하는 일 보기 (공개 코드)</a></p>
+  </div>
+    {guide && <TerminalHelp command={HELPER_COMMAND} onClose={() => setGuide(false)} />}</>;
 }
 
 /** 아직 시작 전: 대장간의 카드와 같은 이름("내 조립 설명서 받기")으로, 누가 만들고 얼마가 드는지 먼저 말한다 */

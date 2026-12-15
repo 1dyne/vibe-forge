@@ -103,3 +103,8 @@ h1:not(.find *),h2:not(.find *),h3:not(.find *),h4:not(.find *),.brand span,.nav
 
 /* 아직 베타라는 걸 이름 옆에 작게 적어 둔다. 처음 온 사람이 완성된 서비스로 기대하지 않게. */
 .beta-badge{display:inline-block;margin-left:6px;padding:1px 7px;border:1px solid var(--edge);border-radius:999px;background:var(--wash);color:var(--ink);font-size:.52em;font-style:normal;font-weight:700;letter-spacing:0;line-height:1.5;vertical-align:middle;white-space:nowrap}
+.terminal-help{text-align:left}
+.th-get{display:block;width:fit-content;margin:8px 0 4px;padding:9px 14px;border:2px solid var(--ink,#232323);border-radius:10px;background:var(--c-chief,#EDB69A);color:var(--ink,#232323);font-weight:700;text-decoration:none}
+.th-steps small{display:block;margin-top:4px;color:#6b665c;font-size:12.5px;line-height:1.6}.th-next{margin:12px 0 0;font-size:14px}
+.th-more{margin-top:12px;font-size:14px}.th-more summary{cursor:pointer;font-weight:600}
+.instruction .terminal-help>p:not(.muted){color:#3a362f;font-size:14px}

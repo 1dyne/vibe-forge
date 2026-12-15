@@ -72,3 +72,4 @@
 .ins-own-cmd{display:flex;gap:8px;align-items:center;margin:8px 0}
 .ins-own-cmd code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap;padding:9px 12px;border:1px solid var(--edge);border-radius:10px;background:#fff;font-size:13px}
 .ins-own-cmd button{flex:none;min-height:38px;padding:0 14px;border:1px solid var(--edge);border-radius:10px;background:#fff;cursor:pointer;font:inherit}
+.instruction .ins-own .ins-own-go{display:inline-block;margin:8px 0 4px;min-height:42px;padding:0 16px;border:2px solid #22201c;border-radius:12px;background:#EDB69A;color:#22201c;font:inherit;font-weight:700;cursor:pointer}

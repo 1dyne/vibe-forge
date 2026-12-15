@@ -8,6 +8,7 @@ import { CODING_EXPERIENCE, DEV_INSTALL_OPTIONS, DEV_TOOL_GROUPS, DEV_TOOL_OPTIO
 import { emptyProfile, personPart, TOOL_OPTIONS } from "../lib/workflow";
 import AccountPanel from "./account-panel";
 import { HELPER_COMMAND, HELPER_REPO_URL } from "./helper-composer";
+import TerminalHelp from "./terminal-help";
 import MakerspaceList from "./makerspace-list";
 import OwnedPartsField from "./owned-parts-field";
 import { ExtraFields } from "./project-extras";
@@ -51,6 +52,7 @@ function AiTab({ project }: { project: LocalProject | null }) {
     return () => { alive = false; clearInterval(timer); };
   }, []);
   const command = HELPER_COMMAND;
+  const [guide, setGuide] = useState(false);
   const have = helper?.online ? providersIn(helper.models ?? [], helper.model) : [];
   const oneOnly = helper ? missingProviderNote(helper.online, helper.models ?? [], helper.model) : null;
   return <>
@@ -60,10 +62,11 @@ function AiTab({ project }: { project: LocalProject | null }) {
     <p>내 컴퓨터에서 연결 앱을 켜 두면 여기서(휴대폰에서도) 대화해요. 연결 앱은 그 컴퓨터에 로그인돼 있는 내 AI를 써요: <b>Claude 구독</b>(Claude Code)과 <b>ChatGPT 요금제</b>. 둘 다 로그인돼 있으면 입력창의 모델 목록에서 골라 써요. 사용량은 고른 쪽의 내 요금제에서 나가고, 달그락 잔액은 줄지 않아요.</p>
     {oneOnly && <p className="helper-note">{oneOnly}</p>}
     <ol className="connect-steps">
-      <li><strong>Node.js 설치 (처음 한 번)</strong><p>nodejs.org에서 LTS 버전을 받아 설치해요.</p></li>
-      <li><strong>터미널에서 연결 앱 켜기</strong><p>맥은 “터미널”, 윈도우는 “명령 프롬프트”(PowerShell이 아니에요)에 아래를 붙여넣고 Enter를 눌러요. 처음이면 열리는 브라우저에서 로그인해요.</p><div className="copy-row"><code>{command}</code><Copy value={command} /></div></li>
+      <li><strong>처음이라면: 하나씩 따라 하기</strong><p>Node.js 설치부터 로그인까지 순서대로 알려 드려요. 터미널을 써 본 적 없어도 돼요.</p><button type="button" onClick={() => setGuide(true)}>연결 앱 처음 켜기</button></li>
+      <li><strong>해 본 적 있다면: 터미널 한 줄</strong><p>Node.js와 Git이 있는 컴퓨터의 터미널(윈도우는 명령 프롬프트)에 아래를 붙여넣고 Enter를 눌러요.</p><div className="copy-row"><code>{command}</code><Copy value={command} /></div></li>
       <li><strong>창을 켜 둔 채 대화하기</strong><p>창을 닫으면 대화가 멈추고, 다시 켜면 이어져요.</p></li>
     </ol>
+    {guide && <TerminalHelp command={command} onClose={() => setGuide(false)} />}
     <p className="muted"><a href={HELPER_REPO_URL} target="_blank" rel="noreferrer noopener">연결 앱이 무엇을 어디로 보내는지 보기 (공개 코드)</a></p>
 
     <details className="hub-more"><summary>내 AI로 쓰기 ② 커넥터 · Claude·ChatGPT 앱에서 대화하고 결과만 여기서 봐요</summary>
