@@ -69,8 +69,8 @@ export default function LandingView() {
 
     <section className="hero l-hero">
       <div className="l-hero-text">
-        <h1>하드웨어를 배운 적 없어도<br />아이디어를 <mark>실제 기기</mark>로</h1>
-        <p className="l-sub">달그락 대장간은 만들고 싶은 것을 말하면 살 부품, 회로 연결, 3D 모습, 조립 순서를 조립 설명서 한 장으로 정리해 주는 AI 하드웨어 제작 도구입니다.</p>
+        <h1>아이디어를 넣으면<br /><mark>조립 설명서</mark>가 나옵니다</h1>
+        <p className="l-sub">불편한 일을 한 줄로 적으면, 달그락 대장간이 무엇을 사서 어떤 순서로 조립하면 되는지 한 장으로 정리해 드립니다. ‘하드웨어’라는 말을 몰라도 됩니다.</p>
         <div className="l-cta">
           <a className="btn-main" href="/find" onClick={start("hero")}>내 아이디어로 시작하기</a>
           <span className="btn-sub">가입 없이 1분. 몇 가지만 고르면 비슷한 공개 프로젝트를 보여 드립니다. 설명서는 가입 후 받을 수 있습니다.</span>
@@ -80,7 +80,7 @@ export default function LandingView() {
     </section>
 
     <section>
-      <Reveal><h2>하드웨어를 처음 만들 때,<br />어디서 막히나요?</h2><p className="lead">아이디어를 떠올린 다음부터입니다. 질문 하나를 풀면 다음 질문이 나옵니다.</p></Reveal>
+      <Reveal><h2>앱으로는 해결되지 않는<br />불편이 있나요?</h2><p className="lead">화면 안에서 끝나지 않는 일이 있습니다. 흙이 말랐는지, 문이 열렸는지, 방 공기가 탁한지처럼 현실을 직접 읽어야 하는 일입니다. 그런 물건은 직접 만들 수 있지만, 막상 시작하면 질문이 꼬리를 뭅니다.</p></Reveal>
       <div className="l-stuck">{STUCK.map((s, i) => <Reveal as="article" key={s.q} delay={i * 90}>
         <b>{s.q}</b><p>{s.body}</p><span>{s.a}</span>
       </Reveal>)}</div>
@@ -89,8 +89,9 @@ export default function LandingView() {
     <section>
       <Reveal><h2>ChatGPT나 Claude에게<br />물어보면 되지 않나요?</h2></Reveal>
       <Reveal className="l-story">
-        <p>됩니다. 달그락을 만든 사람도 하드웨어 비전공자였고, 그렇게 시작했습니다. 모르는 것이 생길 때마다 AI 채팅을 오가며 질문하고, 부품 정보를 찾고, 코드를 고치고, 설계를 다시 그렸습니다.</p>
+        <p>됩니다. 달그락을 만든 사람도 그렇게 시작했습니다. 불편한 일이 있었는데 화면 안에서 해결되는 일이 아니었고, 하드웨어를 배운 적은 없었습니다. 모르는 것이 생길 때마다 AI 채팅을 오가며 질문하고, 부품 정보를 찾고, 코드를 고치고, 설계를 다시 그렸습니다.</p>
         <p>AI 덕분에 비전공자도 많은 것을 할 수 있게 됐습니다. 다만 답은 대화 여기저기에 흩어지고, 부품이 서로 맞는지와 지난번에 무엇을 정했는지는 결국 사람이 직접 이어 붙여야 했습니다.</p>
+        <p>‘아이디어를 넣으면 조립 설명서가 나오면 좋겠다.’</p>
         <p><strong>그래서 이 과정을 하나로 묶었습니다. 그것이 달그락 대장간입니다.</strong></p>
       </Reveal>
     </section>
@@ -168,6 +169,6 @@ export default function LandingView() {
       <p className="l-foot"><a href="/login">로그인</a> · <a href="/terms">이용약관</a> · <a href="/privacy">개인정보 처리방침</a></p>
       <BizInfo />
     </section>
-    <StickyCta><span>말하면 조립 설명서가 됩니다</span><a className="btn-main" href="/find" onClick={start("sticky")}>시작하기</a></StickyCta>
+    <StickyCta><span>아이디어를 넣으면 조립 설명서가 나옵니다</span><a className="btn-main" href="/find" onClick={start("sticky")}>시작하기</a></StickyCta>
   </main>;
 }
