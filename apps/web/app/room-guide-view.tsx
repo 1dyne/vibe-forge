@@ -37,18 +37,23 @@ export function RoomNow({ guide, name, busy, live, askCard, onGo, onStart }: {
   if (!hasAny) return null;
   const shown = guide.meanwhile.slice(0, 5);
   return <section className="room-now" aria-label="지금 할 것">
-    {guide.asks.length > 0 && <div className="room-now-block"><h4>{name(here)}이 물어봐요</h4>{guide.asks.map((id) => askCard(id))}</div>}
-    {guide.elsewhere.length > 0 && <div className="room-now-block"><h4>다른 달그락이 물어봐요</h4><ul className="room-now-list">{guide.elsewhere.map((e) => <li key={e.room}>
-      <span className={"agent-dot dot-" + e.room} /><div><b>{name(e.room)}{e.count > 1 ? ` · ${e.count}개` : ""}</b><p>{e.ask}</p></div>
-      <button type="button" className="go-room" disabled={busy} onClick={() => onGo(e.room)}>답하러 가기 →</button></li>)}</ul></div>}
-    {!guide.asks.length && !guide.elsewhere.length && guide.next && <div className="room-now-block"><h4>다음은 여기예요</h4><ul className="room-now-list"><li>
-      <span className={"agent-dot dot-" + guide.next.room} /><div><b>{name(guide.next.room)}</b><p>{guide.next.why}</p></div>
-      <button type="button" className="go-room" disabled={busy} onClick={() => onGo(guide.next!.room)}>가기 →</button></li></ul></div>}
-    {guide.meanwhile.length > 0 && <div className="room-now-block meanwhile"><h4>기다리는 동안 먼저 할 수 있어요</h4>
+    {/* 사람이 할 일은 한 번에 하나만 보인다: 여기서 묻는 것 → 다른 달그락이 묻는 것 → 다음에 갈 곳 → 기다리는 동안 할 수 있는 일 */}
+    {guide.asks.length > 0 ? <div className="room-now-block"><h4>{name(here)}이 물어봐요</h4>{guide.asks.map((id) => askCard(id))}</div>
+    : guide.elsewhere.length > 0 ? <div className="room-now-block"><h4>다음은 여기예요 · {name(guide.elsewhere[0].room)}이 물어봐요</h4><ul className="room-now-list"><li>
+      <span className={"agent-dot dot-" + guide.elsewhere[0].room} /><div><b>{guide.elsewhere[0].title}</b><p>{guide.elsewhere[0].ask}</p><p className="room-now-what">가서 이 질문에 답하면 돼요.{guide.elsewhere.length > 1 ? ` 그다음에 물어보는 달그락이 ${guide.elsewhere.length - 1}곳 더 있어요.` : ""}</p></div>
+      <button type="button" className="go-room" disabled={busy} onClick={() => onGo(guide.elsewhere[0].room)}>답하러 가기 →</button></li></ul></div>
+    : guide.next ? <div className="room-now-block"><h4>여기 이야기는 정리됐어요 · 다음은 {name(guide.next.room)}이에요</h4><ul className="room-now-list"><li>
+      <span className={"agent-dot dot-" + guide.next.room} /><div><b>{guide.next.title ?? name(guide.next.room)}</b>{guide.next.detail && <p>{guide.next.detail}</p>}<p className="room-now-what">가서 ‘시작시키기’를 누르면 {name(guide.next.room)}이 이 일을 시작해요. 정할 것이 생기면 그 대장간에서 물어봐요.</p></div>
+      <button type="button" className="go-room" disabled={busy} onClick={() => onGo(guide.next!.room)}>{name(guide.next.room)}에게 가기 →</button></li></ul></div>
+    : shown.length > 0 ? <div className="room-now-block meanwhile"><h4>기다리는 동안 먼저 할 수 있어요</h4>
       <p className="room-now-wait">기다리는 것: {guide.waitingFor.slice(0, 3).map((w) => w.label + (w.expectedAt ? ` (${w.expectedAt} 예정)` : "")).join(", ")}{guide.waitingFor.length > 3 ? ` 외 ${guide.waitingFor.length - 3}개` : ""}</p>
-      <ul className="room-now-list">{shown.map((c) => <li key={c.cardId}>
+      <ul className="room-now-list">{shown.slice(0, 1).map((c) => <li key={c.cardId}>
         <span className={"agent-dot dot-" + c.room} /><div><b>{c.title}</b><p>{name(c.room)}{live.includes(c.room) ? " · 작업 중" : ""}</p></div>
-        <button type="button" className="go-room" disabled={busy || live.includes(c.room)} onClick={() => onStart(c.room, c.title)}>{c.room === here ? "시작시키기" : "가서 시작시키기 →"}</button></li>)}</ul></div>}
+        <button type="button" className="go-room" disabled={busy || live.includes(c.room)} onClick={() => onStart(c.room, c.title)}>{c.room === here ? "시작시키기" : "가서 시작시키기 →"}</button></li>)}</ul>
+      {shown.length > 1 && <details className="room-now-more"><summary>먼저 할 수 있는 일 {guide.meanwhile.length - 1}개 더 보기</summary><ul className="room-now-list">{shown.slice(1).map((c) => <li key={c.cardId}>
+        <span className={"agent-dot dot-" + c.room} /><div><b>{c.title}</b><p>{name(c.room)}{live.includes(c.room) ? " · 작업 중" : ""}</p></div>
+        <button type="button" className="go-room" disabled={busy || live.includes(c.room)} onClick={() => onStart(c.room, c.title)}>{c.room === here ? "시작시키기" : "가서 시작시키기 →"}</button></li>)}</ul></details>}</div>
+    : null}
     {guide.assigned.length > 0 && <details className="room-now-assigned"><summary>{name(here)}이 맡은 일 {guide.assigned.length}개</summary><ul className="room-now-list">{guide.assigned.map((c) => <li key={c.cardId}>
       <div><b>{c.title}</b><p>{live.includes(here) && c.startable ? "달그락 작업 중" : c.state}</p></div>
       {c.startable && !shown.some((m) => m.cardId === c.cardId) && <button type="button" className="go-room" disabled={busy || live.includes(here)} onClick={() => onStart(here, c.title)}>시작시키기</button>}</li>)}</ul></details>}
