@@ -104,3 +104,7 @@
 /* 연결 앱이 옛 버전일 때 — app/helper-composer.tsx */
 .helper-outdated{margin:6px 0 0;padding:8px 11px;border:1px solid #e8c9a0;background:#fdf6ea;border-radius:10px;font-size:12.5px;line-height:1.55;color:#6b4a1d}
 .helper-outdated code{background:#fff;border:1px solid #ead9bd;border-radius:5px;padding:1px 5px;font-size:12px;user-select:all}
+
+.room-now-what{color:var(--muted);font-size:12.5px;margin-top:3px}
+.room-now-more{margin-top:8px}
+.room-now-more summary{cursor:pointer;font-size:12.5px;color:var(--muted)}

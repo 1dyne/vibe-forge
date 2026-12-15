@@ -194,6 +194,25 @@ describe("대장간의 안내", () => {
     expect(chief.intro.now).toContain("전자회로 달그락에게 가시면 돼요");
   });
 
+  it("대장과 이야기가 진행 중이면 다른 대장간으로 넘기지 않고, 정리된 뒤에 가서 무엇을 하는지와 함께 넘긴다", async () => {
+    const { roomGuide } = await import("../apps/web/lib/room-guide");
+    const cards = [card("c2", "sw", "agent", { detail: "보드와 앱이 주고받는 데이터를 정해요." })];
+    const say = (role: string, text: string, channel = "main") => ({ id: text, role, channel, text, createdAt: "2026-12-01T00:00:00Z" });
+    const withTalk = (messages: unknown[]) => ({ ...(projectWith(cards) as object), messages }) as never;
+    // 대장이 묻고 있다 → 넘기지 않는다
+    const asking = roomGuide(withTalk([say("user", "키링 만들래요"), say("assistant", "몸통은 어느 쪽이 좋으세요?\n- ① 조\n- ② 달그락")]), "main", { items: [] });
+    expect([asking.talking, asking.next, asking.meanwhile]).toEqual([true, null, []]);
+    expect(asking.intro.now).toContain("이야기하는 중");
+    // 내 말에 아직 답이 없다 → 넘기지 않는다
+    expect(roomGuide(withTalk([say("assistant", "정리했어요."), say("user", "하나 더 있어요")]), "main", { items: [] }).next).toBeNull();
+    // 대장의 말이 정리로 끝났다 → 넘기고, 가서 하게 되는 일을 알려 준다
+    const done = roomGuide(withTalk([say("user", "①로 가요"), say("assistant", "①로 정했고 일을 나눴어요. 소프트웨어 달그락이 데이터 약속부터 시작해요.")]), "main", { items: [] });
+    expect(done.talking).toBe(false);
+    expect(done.next).toMatchObject({ room: "sw", title: "c2 일", detail: "보드와 앱이 주고받는 데이터를 정해요." });
+    // 다른 대장간에서 한 말은 대장과의 이야기로 치지 않는다
+    expect(roomGuide(withTalk([say("assistant", "정리했어요."), say("user", "질문 있어요", "sw")]), "main", { items: [] }).talking).toBe(false);
+  });
+
   it("주문한 부품을 기다리는 동안 먼저 시작할 수 있는 일을 알려 준다", async () => {
     const { roomGuide, startText } = await import("../apps/web/lib/room-guide");
     const cards = [card("c1", "hw", "agent", { dependsOn: ["c9"] }), card("c2", "sw", "agent"), card("c9", "hw", "waiting", { waiting: { what: "부품 도착", kind: "delivery", expectedAt: "2026-12-14" } })];

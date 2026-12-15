@@ -21,8 +21,11 @@ export type RoomGuide = {
   asks: string[];
   /** 다른 대장간의 달그락이 나에게 묻는 것 */
   elsewhere: Array<{ room: AgentId; count: number; title: string; ask: string }>;
-  /** 여기서 내가 할 일이 없을 때, 지금 가면 되는 곳 */
-  next: { room: AgentId; why: string } | null;
+  /** 이 달그락과 이야기가 아직 진행 중인가: 달그락의 마지막 말이 나에게 묻거나 부탁하는 말이거나, 내 말에 아직 답이 없다.
+   *  사람이 할 일은 한 번에 하나다. 이야기 중에는 다른 대장간으로 가라는 안내와 단추를 띄우지 않는다. */
+  talking: boolean;
+  /** 여기서 내가 할 일이 없을 때, 지금 가면 되는 곳. 가서 무슨 이야기를 하고 무슨 작업이 시작되는지(title·detail)를 함께 준다 */
+  next: { room: AgentId; why: string; title: string | null; detail: string | null } | null;
   /** 지금 기다리는 것 (배송, 출력 등) */
   waitingFor: Array<{ label: string; expectedAt: string | null }>;
   /** 기다리는 동안 먼저 할 수 있는 일 */
@@ -52,6 +55,16 @@ const FILES: Record<AgentId, WorkbenchItem["kind"][]> = {
 const roomOfChannel = (room: string): AgentId => (room === "main" ? "chief" : (room as AgentId));
 const list = (titles: string[]) => titles.map((t) => `‘${t}’`).join(", ");
 
+/** 달그락의 말이 사람에게 묻거나 부탁하며 끝나는가 (끝자락만 본다) */
+const ASKS = /[?？]|(정해|골라|알려|말씀해|붙여|눌러|확인해|답해|보내|올려|적어|선택해) ?주세요|부탁드려요/;
+export function stillTalking(messages: LocalProject["messages"], channel: string): boolean {
+  const here = channel === "main" || channel === "chief" ? ["main", "chief"] : [channel];
+  const last = messages.filter((m) => here.includes(m.channel ?? "main") && !m.auto && m.by !== "jo" && !m.shared).at(-1);
+  if (!last) return false;
+  if (last.role === "user") return true;
+  return ASKS.test(last.text.slice(-700));
+}
+
 export function roomGuide(project: LocalProject, channel: string, opts: { now?: number; items?: WorkbenchItem[] } = {}): RoomGuide {
   const room = roomOfChannel(channel);
   const now = opts.now ?? Date.now();
@@ -79,10 +92,12 @@ export function roomGuide(project: LocalProject, channel: string, opts: { now?: 
   const assigned = own.filter((c) => !(c.active && c.turn === "person")).map((c) => ({ cardId: c.id, room: c.owner, title: c.title, turn: c.turn, state: state(c), startable: c.active && c.turn === "agent" }));
 
   // 여기서 할 일이 없으면 어디로 가면 되는가: 나에게 묻는 달그락 → (대장 방에서) 바로 시작할 수 있는 일을 맡은 달그락
+  const talking = !asks.length && stillTalking(project.messages, channel);
   const begin = startable.find((c) => c.owner !== room);
-  const next = asks.length ? null
-    : elsewhere.length ? { room: elsewhere[0].room, why: `${agentName(elsewhere[0].room)}이 물어보는 것이 있어요: ${elsewhere[0].ask}` }
-    : !assigned.some((c) => c.startable) && begin ? { room: begin.owner, why: `지금 바로 시작할 수 있는 일이 있어요: ${begin.title}` }
+  const beginCard = begin ? { title: begin.title, detail: begin.detail?.trim() || null } : { title: null, detail: null };
+  const next = asks.length || talking ? null
+    : elsewhere.length ? { room: elsewhere[0].room, why: `${agentName(elsewhere[0].room)}이 물어보는 것이 있어요: ${elsewhere[0].ask}`, title: elsewhere[0].title, detail: null }
+    : !assigned.some((c) => c.startable) && begin ? { room: begin.owner, why: `지금 바로 시작할 수 있는 일이 있어요: ${begin.title}`, ...beginCard }
     : null;
 
   const titles = own.slice(0, 3).map((c) => c.title);
@@ -94,12 +109,13 @@ export function roomGuide(project: LocalProject, channel: string, opts: { now?: 
     does: titles.length ? `이 대장간에서는 ${DEFAULT_DOES[room]} 지금 맡은 일은 ${list(titles)}${own.length > 3 ? ` 외 ${own.length - 3}개` : ""}예요.` : `이 대장간에서는 ${DEFAULT_DOES[room]}`,
     files,
     now: asks.length ? `지금은 제가 여쭤볼 것이 ${asks.length}개 있어요. 아래에서 답해 주세요.`
+      : talking ? "지금은 저와 이야기하는 중이에요. 여기 이야기가 정리되면 다음에 갈 곳을 알려 드릴게요."
       : next ? `지금 이 대장간에서 하실 일은 없어요. ${agentName(next.room)}에게 가시면 돼요.`
       : assigned.some((c) => c.startable) ? "지금은 제가 일할 차례예요. 아래에서 시작하라고 눌러 주시거나, 궁금한 것을 물어보세요."
       : waitingFor.length ? "지금은 기다리는 것이 있어요. 도착하면 알려 주세요."
       : "지금 이 대장간에서 하실 일은 없어요. 궁금한 것은 언제든 물어보세요."
   };
-  return { room, intro, asks, elsewhere, next, waitingFor, meanwhile, assigned };
+  return { room, intro, asks, talking, elsewhere: talking ? [] : elsewhere, next, waitingFor, meanwhile: talking ? [] : meanwhile, assigned };
 }
 
 /** 달그락에게 그 카드를 시작하라고 보내는 말 */
