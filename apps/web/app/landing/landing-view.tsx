@@ -146,7 +146,7 @@ export default function LandingView() {
     </section>
 
     <section className="cta">
-      <Reveal kind="pop"><img src="/characters/idle.png" alt="" width={96} height={96} loading="lazy" /><h2>내 아이디어는<br />어떤 물건이 될까요?</h2><p className="lead">고통받아야 하는 건 부품 불량과 아이디어 피봇뿐. 바이브 코딩 다음은 바이브 메이킹입니다.</p>
+      <Reveal kind="pop"><img src="/characters/idle.png" alt="" width={96} height={96} loading="lazy" /><h2>내 아이디어는<br />어떤 물건이 될까요?</h2><p className="lead" style={{ margin: "0 auto 26px" }}>고통받아야 하는 건 부품 불량과 아이디어 피봇뿐. 바이브 코딩 다음은 바이브 메이킹입니다.</p>
         <a className="btn-main" href="/find" onClick={start("bottom")}>내 아이디어로 시작하기</a><br />
         <span className="btn-sub">가입은 마지막에, 구글 계정으로 합니다.</span></Reveal>
       <p className="l-foot"><a href="/login">로그인</a> · <a href="/terms">이용약관</a> · <a href="/privacy">개인정보 처리방침</a></p>
