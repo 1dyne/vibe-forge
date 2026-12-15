@@ -3,33 +3,39 @@ import { useEffect } from "react";
 import { Reveal, StickyCta } from "../intro-kit";
 import { rememberEntry, track } from "../find/track";
 import { BizInfo } from "../biz-info";
-import { FAQ, START_CREDIT } from "./faq";
+import { FAQ } from "./faq";
 
 // dalgrak.app 첫 화면. 읽는 순서가 이야기다:
-// 하고 싶은 것(첫 화면) → 어디서 막히나 → AI에게 물어 봤지만 흩어진다 → 그래서 하나로 묶었다(한 장) → 믿어도 되나 → 손으로 만드는 순서 → 범위 → 시작 → 자주 묻는 질문.
-// 칸 제목은 사람들이 실제로 묻는 말로 쓰고, 바로 아래 첫 문장이 그 답이다(검색·AI가 한 칸만 떼어 읽어도 뜻이 통하게).
+// 이런 거 어디 안 파나(첫 화면) → 누구나 한 번쯤은 발명가 → 대장간이 생긴 까닭 → 이용 방법 다섯 걸음 → 대장간 식구들
+// → 대장장이 노트(준비 중) → 기술과 신뢰 → 자주 묻는 질문 → 마지막 화면.
+// '하드웨어'라는 말을 모르는 사람에게 먼저 말을 건다. 검색·AI가 읽을 정의와 범위·요금은 자주 묻는 질문(faq.ts)과 public/llms.txt가 맡는다.
 // 색과 말풍선은 대장간 안(css/mint.css)과 같다.
 
-const STUCK: Array<{ q: string; body: string; a: string }> = [
-  { q: "무슨 부품을 사야 하지?", body: "보드와 센서는 종류가 너무 많습니다.", a: "꼭 필요한 것만 담은 부품 목록과 예상 비용" },
-  { q: "이 보드와 센서는 호환되나?", body: "전압과 핀이 맞지 않으면 작동하지 않거나 부품이 상합니다.", a: "전압과 핀을 서버가 숫자로 검사" },
-  { q: "회로는 어떻게 연결하지?", body: "영상마다 부품이 달라 그대로 따라 하기 어렵습니다.", a: "내 부품에 맞춘 핀 연결 그림과 조립 순서" },
-  { q: "설계는 했는데, 이제 뭘 하지?", body: "케이스, 조립, 프로그램 올리기, 확인까지 남은 일이 많습니다.", a: "케이스 파일, 3D 작업대, 확인 체크리스트" }
+const WISHES = [
+  "화분이 목마르면 스스로 알려줬으면 좋겠다.",
+  "택배가 도착하면 내 책상 위에 작은 불이 켜졌으면 좋겠다.",
+  "내가 좋아하는 캐릭터가 책상 위에서 살아 움직였으면 좋겠다.",
+  "영화 속 주인공처럼, 팔을 들어 올리면 손목부터 어깨까지 빛이 차오르는 옷을 입어 보고 싶다."
 ];
 
-const TEAM: Array<{ img: string; color: string; name: string; role: string }> = [
-  { img: "/characters/idle.png", color: "#9DD2C8", name: "대장", role: "아이디어를 되물어 정리하고 일을 나눕니다" },
-  { img: "/characters/hw/idle.png", color: "#9DA2DF", name: "전자회로", role: "보드와 센서를 고르고 회로와 펌웨어를 만듭니다" },
-  { img: "/characters/me/idle.png", color: "#DCB2D2", name: "기구설계", role: "부품이 들어갈 자리와 케이스 구조를 잡습니다" },
-  { img: "/characters/sw/idle.png", color: "#AAC8DF", name: "소프트웨어", role: "필요한 앱을 만들고 결과를 검사합니다" },
-  { img: "/characters/id/idle.png", color: "#F0DFA7", name: "제품 디자인", role: "모양과 사용감, 안전을 살핍니다" }
+const STEPS: Array<{ title: string; body: string[] }> = [
+  { title: "만들고 싶은 걸 말해주세요.", body: ["그림도, 설계도도 필요 없습니다.", "어디에 쓰고 싶은지, 어떻게 움직였으면 좋겠는지 이야기하다 보면 막연했던 아이디어가 조금씩 구체적인 모양을 갖춥니다."] },
+  { title: "부품을 사기 전에 완성품을 만나보세요.", body: ["3D로 이리저리 돌려보고, 예상 비용도 확인하세요.", "너무 크거나 비싸다면 지금 바꾸면 됩니다. 아직 아무것도 사지 않았으니까요."] },
+  { title: "필요한 것만 준비하세요.", body: ["어떤 부품을 몇 개 사야 하는지, 어디에서 구할 수 있는지, 이미 가지고 있는 부품을 다시 쓸 수 있는지 달그락들이 확인합니다."] },
+  { title: "한 단계씩, 직접 만들어 보세요.", body: ["어느 선을 어디에 꽂아야 하는지, 나사는 어디에 조여야 하는지, 제대로 작동하면 무엇이 보이는지.", "당신의 물건을 위한 조립 설명서가 준비됩니다."] },
+  { title: "써보니까, 또 다른 생각이 떠올랐나요?", body: ["버튼의 위치가 조금 불편할 수도 있고, 생각보다 배터리가 빨리 닳을 수도 있습니다. 아니면 만들다 보니 더 재미있는 기능이 떠올랐을지도 모르죠.", "첫 번째 완성품의 기록을 남기고, 다음 버전을 만들어 보세요. 발명은 그렇게 계속됩니다."] }
 ];
 
-const FLOW: Array<{ title: string; body: string }> = [
-  { title: "아이디어 말하기", body: "만들고 싶은 것이나 요즘 불편한 일을 한 줄로 적습니다. 대장 달그락이 몇 가지를 되물어 방향을 정합니다." },
-  { title: "설명서 받기", body: "달그락들이 보드·센서·전원을 골라 한 장으로 만듭니다. 살펴본 뒤 ‘이대로 만들게요’와 ‘바꾸고 싶어요’ 중에서 고릅니다." },
-  { title: "사서 따라 만들기", body: "목록대로 구매하고, 3D 작업대에서 한 단계씩 따라 조립합니다. 체크리스트로 확인하면 완성(v1)입니다. 써 보며 불편했던 점은 적어 두었다가 v2에서 고칩니다." }
+const TEAM: Array<{ img: string; color: string; name: string; says: string; role: string }> = [
+  { img: "/characters/idle.png", color: "#9DD2C8", name: "대장 달그락", says: "잠깐, 그래서 이걸 어디에 쓰고 싶다고요?", role: "당신의 아이디어를 가장 먼저 듣습니다. 필요한 기능을 함께 정리하고, 어떤 달그락들이 힘을 합쳐야 할지 결정합니다." },
+  { img: "/characters/hw/idle.png", color: "#9DA2DF", name: "전자회로 달그락", says: "이 부품이면 되겠어요. 전원도 확인해 볼게요.", role: "필요한 부품을 고르고 회로를 설계합니다. 부품들이 서로 잘 맞는지 살피고, 실제로 작동하는 데 필요한 프로그램도 준비합니다." },
+  { img: "/characters/me/idle.png", color: "#DCB2D2", name: "기구설계 달그락", says: "잠깐만요. 그 크기에는 배터리가 안 들어가는데요?", role: "부품이 들어갈 자리부터 케이스의 구조, 나사를 조일 위치까지 설계합니다. 손으로 만질 수 있는 물건의 형태를 만듭니다." },
+  { img: "/characters/sw/idle.png", color: "#AAC8DF", name: "소프트웨어 달그락", says: "휴대폰에서도 조작할 수 있게 해드릴까요?", role: "당신이 만든 물건과 연결되는 웹사이트나 앱의 설계와 제작을 돕습니다. 멀리서 불을 켜거나, 센서가 기록한 정보를 화면으로 확인할 수도 있습니다." },
+  { img: "/characters/id/idle.png", color: "#F0DFA7", name: "제품 디자인 달그락", says: "매일 보는 물건인데, 예뻐야죠.", role: "어떤 모양과 색이 어울릴지, 손에 쥐었을 때 편안할지, 실제로 사용할 때 불편한 점은 없을지 살펴봅니다." },
+  { img: "/characters/jo/side.webp", color: "#182321", name: "조수 까치 조", says: "잠시만요! 어디서 비슷한 걸 본 적이 있어요!", role: "대장간 안팎을 부지런히 날아다니며 참고할 만한 프로젝트와 기술 자료를 찾아옵니다. 필요한 내용을 알아보기 쉽게 정리하고, 새로운 정보가 생기면 기록을 업데이트합니다." }
 ];
+
+const CHECKS = ["부품 간 전압과 연결 호환성", "회로와 핀 연결", "부품의 치수와 배치", "조립 순서와 고정 방법"];
 
 /** 첫 화면의 예시 장면. 대장간 안의 화면과 같은 모양이고, 말풍선이 차례로 뜬 뒤 설명서가 채워진다 */
 function HeroScene() {
@@ -69,106 +75,95 @@ export default function LandingView() {
 
     <section className="hero l-hero">
       <div className="l-hero-text">
-        <h1>아이디어를 넣으면<br /><mark>조립 설명서</mark>가 나옵니다</h1>
-        <p className="l-sub">불편한 일을 한 줄로 적으면, 달그락 대장간이 무엇을 사서 어떤 순서로 조립하면 되는지 한 장으로 정리해 드립니다. ‘하드웨어’라는 말을 몰라도 됩니다.</p>
+        <h1>이런 거 어디 안 파나?<br /><mark>없으면, 만들어 볼까요?</mark></h1>
+        <p className="l-sub"><b>머릿속에만 있던 물건을 직접 만들어 보세요.</b>어떤 부품이 필요한지, 얼마가 드는지, 어떻게 조립하는지. 당신의 아이디어를 들은 도깨비들이 설계부터 조립까지 함께합니다.</p>
         <div className="l-cta">
-          <a className="btn-main" href="/find" onClick={start("hero")}>내 아이디어로 시작하기</a>
-          <span className="btn-sub">가입 없이 1분. 몇 가지만 고르면 비슷한 공개 프로젝트를 보여 드립니다. 설명서는 가입 후 받을 수 있습니다.</span>
+          <a className="btn-main" href="/find" onClick={start("hero")}>내 아이디어로 시작하기 →</a>
+          <span className="btn-sub">가입 없이 먼저 둘러볼 수 있어요.</span>
         </div>
       </div>
       <HeroScene />
     </section>
 
     <section>
-      <Reveal><h2>앱으로는 해결되지 않는<br />불편이 있나요?</h2><p className="lead">화면 안에서 끝나지 않는 일이 있습니다. 흙이 말랐는지, 문이 열렸는지, 방 공기가 탁한지처럼 현실을 직접 읽어야 하는 일입니다. 그런 물건은 직접 만들 수 있지만, 막상 시작하면 질문이 꼬리를 뭅니다.</p></Reveal>
-      <div className="l-stuck">{STUCK.map((s, i) => <Reveal as="article" key={s.q} delay={i * 90}>
-        <b>{s.q}</b><p>{s.body}</p><span>{s.a}</span>
-      </Reveal>)}</div>
-    </section>
-
-    <section>
-      <Reveal><h2>ChatGPT나 Claude에게<br />물어보면 되지 않나요?</h2></Reveal>
+      <Reveal><span className="l-eyebrow">누구나 한 번쯤은</span><h2>살면서 한 번쯤은,<br />발명가가 되어 본 적이 있을 거예요.</h2></Reveal>
+      <div className="l-wishes">{WISHES.map((w, i) => <Reveal as="article" key={w} delay={i * 80}><p>{w}</p></Reveal>)}</div>
       <Reveal className="l-story">
-        <p>됩니다. 달그락을 만든 사람도 그렇게 시작했습니다. 불편한 일이 있었는데 화면 안에서 해결되는 일이 아니었고, 하드웨어를 배운 적은 없었습니다. 모르는 것이 생길 때마다 AI 채팅을 오가며 질문하고, 부품 정보를 찾고, 코드를 고치고, 설계를 다시 그렸습니다.</p>
-        <p>AI 덕분에 비전공자도 많은 것을 할 수 있게 됐습니다. 다만 답은 대화 여기저기에 흩어지고, 부품이 서로 맞는지와 지난번에 무엇을 정했는지는 결국 사람이 직접 이어 붙여야 했습니다.</p>
-        <p>‘아이디어를 넣으면 조립 설명서가 나오면 좋겠다.’</p>
-        <p><strong>그래서 이 과정을 하나로 묶었습니다. 그것이 달그락 대장간입니다.</strong></p>
+        <p>누군가는 이미 비슷한 물건을 만들어 팔고 있을지도 모릅니다.</p>
+        <p>그런데 크기가 조금 더 작았으면 좋겠고, 색깔도 달랐으면 좋겠고, 기왕이면 이런 기능도 하나 더 있었으면 좋겠어요.</p>
+        <p>그렇게 세상에 하나쯤 있었으면 하는 물건이 생깁니다.</p>
+        <p><strong>그런데 이걸, 내가 만들 수 있을까요?</strong></p>
       </Reveal>
     </section>
 
     <section>
-      <Reveal><h2>아이디어를 말하면<br />무엇을 받나요?</h2><p className="lead">조립 설명서 한 장을 받습니다. 대화로 정한 내용이 옆의 문서에 차례로 정리됩니다.</p></Reveal>
-      <div className="l-gets">
-        <Reveal as="article" delay={0}><svg viewBox="0 0 120 80" role="presentation"><path d="M24 54 60 66 96 54 96 34 60 22 24 34Z" fill="#eaf5f2" stroke="#182321" strokeWidth="1.6" strokeLinejoin="round" /><path d="M24 34 60 46 96 34M60 46v20" fill="none" stroke="#182321" strokeWidth="1.6" strokeLinejoin="round" /><circle cx="78" cy="33" r="4" fill="#9DD2C8" stroke="#182321" strokeWidth="1.2" /></svg><b>3D 완성품 모습</b><p>완성하면 어떤 모양인지 돌려 보며 미리 확인합니다.</p></Reveal>
-        <Reveal as="article" delay={90}><svg viewBox="0 0 120 80" role="presentation"><rect x="14" y="22" width="38" height="36" rx="4" fill="#9DA2DF" stroke="#182321" strokeWidth="1.6" /><rect x="78" y="14" width="28" height="18" rx="3" fill="#eaf5f2" stroke="#182321" strokeWidth="1.6" /><rect x="78" y="48" width="28" height="18" rx="3" fill="#F0DFA7" stroke="#182321" strokeWidth="1.6" /><path d="M52 32h14v-9h12M52 48h14v9h12" fill="none" stroke="#182321" strokeWidth="1.6" strokeLinejoin="round" /></svg><b>회로와 핀 연결</b><p>어느 선을 어느 핀에 꽂는지 그림으로 보여 드립니다.</p></Reveal>
-        <Reveal as="article" delay={180}><svg viewBox="0 0 120 80" role="presentation"><circle cx="24" cy="20" r="8" fill="#9DD2C8" stroke="#182321" strokeWidth="1.6" /><circle cx="24" cy="42" r="8" fill="#fcfefd" stroke="#182321" strokeWidth="1.6" /><circle cx="24" cy="64" r="8" fill="#fcfefd" stroke="#182321" strokeWidth="1.6" /><path d="m20 20 3 3 5-6M42 20h60M42 42h46M42 64h54" fill="none" stroke="#182321" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg><b>조립 순서</b><p>한 단계에 한 가지만 합니다. 제대로 됐는지 확인할 기준도 함께 적혀 있습니다.</p></Reveal>
-        <Reveal as="article" delay={270}><svg viewBox="0 0 120 80" role="presentation"><rect x="22" y="10" width="76" height="60" rx="6" fill="#fcfefd" stroke="#182321" strokeWidth="1.6" /><path d="M34 26h34M34 40h28M34 54h38M82 26h6M82 40h6M82 54h6" stroke="#182321" strokeWidth="1.8" strokeLinecap="round" /><rect x="76" y="48" width="18" height="12" rx="3" fill="#DCB2D2" stroke="#182321" strokeWidth="1.2" /></svg><b>부품 목록과 예상 비용</b><p>무엇을 사야 하고 대략 얼마가 드는지 구매 전에 알 수 있습니다.</p></Reveal>
-      </div>
+      <Reveal><span className="l-eyebrow">달그락 대장간의 탄생</span><h2>아이디어와 완성품 사이에는<br />모르는 것이 너무 많았습니다.</h2></Reveal>
+      <Reveal className="l-story">
+        <p>만들고 싶은 물건은 분명했습니다. 그런데 무엇을 검색해야 하는지조차 알 수 없었습니다.</p>
+        <p>겨우 찾아낸 부품은 종류가 수십 가지였고, 영상을 보고 따라 하려니 같은 부품을 구할 수 없었습니다.</p>
+        <p>AI에게 물어보면 그럴듯한 답변이 돌아왔지만, 그걸 믿고 부품을 주문해도 되는지는 또 다른 문제였습니다.</p>
+        <p>그러다 문득 이런 생각이 들었습니다.</p>
+        <blockquote>레고는 설명서 하나만 있으면 처음 보는 물건도 조립할 수 있는데, 내가 상상한 물건에는 왜 그런 설명서가 없을까?</blockquote>
+        <p>그래서 달그락 대장간을 만들었습니다.</p>
+        <p><strong>당신이 만들고 싶은 물건에 맞춰, 세상에 하나뿐인 조립 설명서를 만드는 곳입니다.</strong></p>
+      </Reveal>
     </section>
 
     <section>
-      <Reveal><h2>AI가 설계한 회로,<br />믿어도 되나요?</h2><p className="lead">AI의 답을 그대로 믿지 않아도 되게 만들었습니다. 숫자는 서버가 검사하고, 설계는 분야별 달그락 다섯이 나눠 맡아 서로 맞는지 확인합니다.</p></Reveal>
-      <Reveal className="l-check l-check-top"><b>숫자는 서버가 검사합니다</b><span>전압·핀·치수, 조립 순서와 고정 방법은 AI의 답에 맡기지 않고 서버가 직접 계산해 확인합니다. 출처를 확인하지 못한 기준값은 ‘확인 필요’로 표시합니다.</span></Reveal>
-      <div className="l-team">{TEAM.map((t, i) => <Reveal as="article" key={t.name} delay={i * 70}>
-        <img src={t.img} alt="" width={72} height={72} loading="lazy" /><b><i style={{ background: t.color }} />{t.name}</b><p>{t.role}</p>
-      </Reveal>)}</div>
-      <Reveal className="l-jo"><img src="/characters/jo/side.webp" alt="" width={64} height={64} loading="lazy" /><p><b>조수 까치 조</b>재활이나 음향처럼 전문 분야가 걸린 물건은 설계 전에 자료를 찾아 출처와 함께 보여 드립니다.</p></Reveal>
-    </section>
-
-    <section>
-      <Reveal><h2>실제로는 어떤 순서로<br />만드나요?</h2><p className="lead">말하고, 받고, 따라 만듭니다. 하드웨어는 결국 손으로 만드는 일이어서, 화면은 손이 할 일을 한 단계씩 보여 줍니다.</p></Reveal>
-      <ol className="l-flow">{FLOW.map((f, i) => <Reveal as="li" key={f.title} delay={i * 110}>
-        <span className="l-num">{i + 1}</span><b>{f.title}</b><p>{f.body}</p>
+      <Reveal><span className="l-eyebrow">대장간 이용 방법</span><h2>이제, 대장간에<br />아이디어를 맡겨 보세요.</h2><p className="lead">대장간에 들어서면 도깨비 하나가 당신을 맞이합니다.</p></Reveal>
+      <Reveal className="l-greet"><img src="/characters/idle.png" alt="" width={56} height={56} loading="lazy" /><p><b>대장 달그락</b>어서 오세요! 오늘은 뭘 만들어 볼까요?</p></Reveal>
+      <ol className="l-flow">{STEPS.map((f, i) => <Reveal as="li" key={f.title} delay={i * 70}>
+        <span className="l-num">{String(i + 1).padStart(2, "0")}</span><div><b>{f.title}</b>{f.body.map((line) => <p key={line}>{line}</p>)}</div>
       </Reveal>)}</ol>
     </section>
 
     <section>
-      <Reveal><h2>어떤 물건까지<br />만들 수 있나요?</h2><p className="lead">USB나 작은 배터리로 작동하는 저전압 기기라면 아이디어 한 줄에서 완성까지 함께합니다.</p></Reveal>
-      <div className="l-honest">
-        <Reveal as="article" className="yes"><b>설계할 때</b><ul>
-          <li>아이디어 한 줄로 3D 모습, 회로와 핀 연결, 조립 순서, 부품 목록과 예상 비용을 받습니다.</li>
-          <li>사진이나 스케치, 참고하고 싶은 공개 프로젝트 링크에서 시작할 수 있습니다.</li>
-          <li>가진 부품은 빼고 계산합니다. 예산이 빠듯하면 어디에 왜 드는지 항목별로 보여 드립니다.</li>
-          <li>전압·핀·치수는 서버가 숫자로 검사합니다.</li>
-        </ul></Reveal>
-        <Reveal as="article" delay={90}><b>만들 때</b><ul>
-          <li>3D 작업대에서 한 단계씩 따라 조립합니다. 단계마다 확인할 기준이 적혀 있습니다.</li>
-          <li>케이스는 3D 프린트, 말랑한 주형, 접어 만드는 판, 기성품 통 중에서 고르고, 출력 파일과 전개도를 받습니다.</li>
-          <li>펌웨어와 앱 코드도 같은 화면에서 만듭니다. 화면에서 보드로 바로 올리는 기능은 실제 보드 검증을 넓혀 가고 있습니다.</li>
-          <li>체크리스트로 확인해 완성(v1)을 기록하고, 불편한 점은 v2에서 고칩니다.</li>
-        </ul></Reveal>
-        <Reveal as="article" delay={180}><b>다루는 범위</b><ul>
-          <li>USB나 작은 배터리로 작동하는 저전압 기기가 중심입니다. 센서, LED, 버저, 작은 모터, 블루투스·와이파이 보드를 다룹니다.</li>
-          <li>로봇이나 드론처럼 큰 프로젝트는 어떤 급인지, 예상 비용과 안전을 위해 확인할 것부터 정리해 드립니다. 기판(PCB) 설계는 준비 중입니다.</li>
-          <li>몸에 착용하는 기기도 만들 수 있지만 의료 기기는 아닙니다. 진단이나 치료에는 쓰지 않습니다.</li>
-          <li>220V 콘센트 전기를 직접 다루는 것, 뜨거워지는 장치, 의료 판단이 필요한 것은 설계하지 않습니다.</li>
-        </ul></Reveal>
-      </div>
+      <Reveal><span className="l-eyebrow">대장간 식구들</span><h2>당신의 첫 번째 제작팀을<br />소개합니다.</h2><p className="lead">혼자서 전자회로도 배우고, 코딩도 배우고, 3D 설계까지 공부하려면 꽤 오랜 시간이 걸립니다. 달그락 대장간에는 각자의 분야를 맡은 도깨비들이 살고 있습니다.</p></Reveal>
+      <div className="l-team">{TEAM.map((t, i) => <Reveal as="article" key={t.name} delay={(i % 3) * 70}>
+        <img src={t.img} alt="" width={72} height={72} loading="lazy" /><b><i style={{ background: t.color }} />{t.name}</b><em>“{t.says}”</em><p>{t.role}</p>
+      </Reveal>)}</div>
+      <Reveal><p className="l-next">그리고 조에게는 요즘 한 가지 일이 더 생겼습니다.</p></Reveal>
     </section>
 
     <section>
-      <Reveal><h2>어떻게 시작하나요?</h2><p className="lead">처음이라면 웹에서 바로 시작하시길 권합니다. 나중에 다른 방법으로 옮겨도 프로젝트는 그대로 이어집니다.</p></Reveal>
-      <div className="l-ways">
-        <Reveal as="article" className="first"><span className="l-pill">처음이라면</span><b>웹에서 바로</b><p>가입하면 웹 안의 AI가 첫 설명서를 만들고, 같은 화면에서 달그락과 대화합니다. 처음 {START_CREDIT} 상당의 AI 사용료는 달그락이 부담합니다. 첫 설명서를 받고 몇 차례 대화해 볼 수 있습니다.</p><a className="btn-main" href="/find" onClick={start("ways")}>시작하기</a></Reveal>
-        <Reveal as="article" delay={90}><b>내 Claude·ChatGPT에 연결</b><p>새 AI 서비스를 또 구독할 필요 없이, 이미 쓰는 AI 채팅에 달그락을 커넥터로 연결합니다. 대화는 내 구독으로 하고, 설계 기록은 달그락에 쌓입니다.</p></Reveal>
-        <Reveal as="article" delay={180}><b>터미널</b><p>달그락 연결 앱이나 Claude Code 플러그인으로 사용합니다. 명령어 창이 익숙한 분께 가장 자유로운 방법입니다.</p></Reveal>
-      </div>
+      <Reveal><span className="l-eyebrow">대장장이 노트<i>준비 중</i></span><h2>만들다 보니,<br />어느새 아는 것이 늘었습니다.</h2></Reveal>
+      <Reveal className="l-story">
+        <p>처음에는 그저 설명서에 나온 대로 선을 꽂았을 뿐입니다. 그런데 몇 번 만들다 보면 궁금해집니다.</p>
+        <blockquote>이 작은 부품은 어떻게 거리를 알아내는 걸까?<br />저항은 왜 필요하지?<br />펌웨어랑 소프트웨어는 무슨 차이일까?<br />내가 만든 물건은 어떻게 휴대폰과 대화하는 걸까?</blockquote>
+        <p>까치 조가 당신의 제작 과정에서 마주친 용어와 원리를 대장장이 노트에 하나씩 모아 둡니다.</p>
+        <p>하드웨어부터 소프트웨어까지, 내가 직접 사용해 본 부품과 기술을 통해 배워보세요.</p>
+        <p>처음에는 이름조차 몰랐던 부품이, 다음 아이디어를 떠올리는 재료가 될지도 모릅니다.</p>
+      </Reveal>
     </section>
 
     <section>
-      <Reveal><h2>자주 묻는 질문</h2></Reveal>
+      <Reveal><span className="l-eyebrow">기술과 신뢰</span><h2>상상은 자유롭게,<br />설계는 꼼꼼하게.</h2><p className="lead">도깨비들이 아무리 자신 있게 이야기해도, 부품에는 지켜야 할 규격이 있습니다.</p></Reveal>
+      <Reveal className="l-check">
+        <p>각자의 전문 분야를 가진 AI 에이전트들이 하나의 프로젝트를 함께 설계하고, 별도의 검증 시스템이 설계에 필요한 수치를 확인합니다.</p>
+        <ul>{CHECKS.map((c) => <li key={c}>{c}</li>)}</ul>
+        <p>근거를 확인하지 못한 정보는 ‘확인 필요’로 표시합니다.</p>
+      </Reveal>
+      <Reveal><p className="l-next">당신의 시간과 부품값은 소중하니까요.</p></Reveal>
+    </section>
+
+    <section>
+      <Reveal><span className="l-eyebrow">자주 묻는 질문</span><h2>시작하기 전에<br />궁금한 것들</h2></Reveal>
       <div className="l-faq">{FAQ.map((f, i) => <Reveal as="article" key={f.q} delay={(i % 2) * 90}>
         <h3>{f.q}</h3><p>{f.a}</p>
       </Reveal>)}</div>
     </section>
 
     <section className="cta">
-      <Reveal kind="pop"><img src="/characters/idle.png" alt="" width={96} height={96} loading="lazy" /><h2>내 아이디어는<br />어떤 물건이 될까요?</h2><p className="lead" style={{ margin: "0 auto 26px" }}>고통받아야 하는 건 부품 불량과 아이디어 피봇뿐.<br />바이브 코딩 다음은 바이브 메이킹입니다.</p>
-        <a className="btn-main" href="/find" onClick={start("bottom")}>내 아이디어로 시작하기</a><br />
-        <span className="btn-sub">가입은 마지막에, 구글 계정으로 합니다.</span></Reveal>
+      <Reveal kind="pop"><img src="/characters/idle.png" alt="" width={96} height={96} loading="lazy" /><h2>그러고 보니,<br />만들고 싶었던 게 하나 있지 않나요?</h2>
+        <div className="l-last">
+          <p>몇 년 전에 생각만 해보고 잊어버린 물건도, 어젯밤 잠들기 전에 떠오른 엉뚱한 발명품도 좋습니다.</p>
+          <p>거창한 발명일 필요도, 세상에 꼭 필요한 물건일 필요도 없습니다.<br /><strong>그냥, 당신이 갖고 싶다는 이유만으로도 충분합니다.</strong></p>
+          <p>대장간에 불을 지펴 두었습니다.</p>
+        </div>
+        <a className="btn-main" href="/find" onClick={start("bottom")}>내 대장간 열기 →</a></Reveal>
       <p className="l-foot"><a href="/login">로그인</a> · <a href="/terms">이용약관</a> · <a href="/privacy">개인정보 처리방침</a></p>
       <BizInfo />
     </section>
-    <StickyCta><span>아이디어를 넣으면 조립 설명서가 나옵니다</span><a className="btn-main" href="/find" onClick={start("sticky")}>시작하기</a></StickyCta>
+    <StickyCta><span>상상한 물건을, 내 손으로.</span><a className="btn-main" href="/find" onClick={start("sticky")}>시작하기</a></StickyCta>
   </main>;
 }
