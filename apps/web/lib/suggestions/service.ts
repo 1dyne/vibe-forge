@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { audit } from "../audit";
 import { emitToOperator, makeNotice } from "../device/notify";
+import { notifyOperator } from "../mailer";
 import { createSuggestion, listAllSuggestions, type NewSuggestion } from "./store";
 import { SUGGESTION_AUDIENCES, SUGGESTION_KINDS, SUGGESTION_LIMITS as L, SUGGESTION_STATUSES, TOPIC_LABEL, TOPIC_PATTERN, type MySuggestion, type Suggestion, type SuggestionKind } from "./types";
 
@@ -36,6 +37,7 @@ export async function submitSuggestion(input: NewSuggestion): Promise<{ suggesti
   const out = await createSuggestion(input);
   if (!out.existing) {
     await audit("suggestion_created", { userId: input.ownerId, note: `${input.kind}${input.topic ? `/${input.topic}` : ""}/${input.audience}` });
+    void notifyOperator({ source: "대장간 건의", kind: NOTICE_KIND[out.suggestion.kind], body: `${out.suggestion.title}\n\n${out.suggestion.body}`, details: [["주제", out.suggestion.topic], ["건의 ID", out.suggestion.id]], adminPath: "/admin" });
     void emitToOperator([makeNotice("suggest", noticeTitle(out.suggestion), "", "info")]).catch((error) => console.error("suggestion notify failed", error instanceof Error ? error.message : "unknown error"));
   }
   return out;

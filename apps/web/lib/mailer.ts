@@ -43,3 +43,25 @@ export function verifyMail(to: string, name: string, url: string): Mail {
 export function resetMail(to: string, url: string): Mail {
   return { to, subject: "[달그락 대장간] 비밀번호 다시 만들기", ...layout("비밀번호를 다시 만들 수 있어요", ["아래 버튼을 눌러 새 비밀번호를 만들어주세요. 내 기록을 그대로 열려면 가입할 때 받은 복구 코드가 필요해요.", "링크는 30분 동안 한 번만 쓸 수 있어요."], { label: "비밀번호 다시 만들기", url }, "요청하지 않았다면 이 메일을 무시하세요. 비밀번호는 바뀌지 않아요.") };
 }
+
+/** 신고·건의가 들어왔을 때 운영자에게 보내는 알림 메일. 받는 곳은 운영자 연락처 하나뿐이다 */
+export function reportMail(to: string, input: { source: string; kind: string; body: string; details: Array<[string, string]>; adminUrl: string }): Mail {
+  const first = input.body.replace(/\s+/g, " ").trim().slice(0, 40);
+  const rows = input.details.filter(([, v]) => v);
+  const text = `${input.source} · ${input.kind}\n\n${input.body}\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\n운영자 화면에서 보기: ${input.adminUrl}\n\n달그락 대장간`;
+  const html = `<div style="font-family:system-ui,sans-serif;max-width:560px;margin:auto;padding:24px;color:#1f2a24">
+<p style="font-size:13px;color:#6b776f;margin:0">${escape(input.source)} · ${escape(input.kind)}</p>
+<p style="white-space:pre-wrap;line-height:1.7;font-size:15px">${escape(input.body)}</p>
+<table style="font-size:12px;color:#6b776f;border-collapse:collapse">${rows.map(([k, v]) => `<tr><td style="padding:2px 12px 2px 0">${escape(k)}</td><td>${escape(v)}</td></tr>`).join("")}</table>
+<p><a href="${escape(input.adminUrl)}" style="display:inline-block;background:#8fd0bd;color:#10241c;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:600">운영자 화면에서 보기</a></p></div>`;
+  return { to, subject: `[달그락 신고] ${input.kind}: ${first}`, text, html };
+}
+
+/** 운영자에게 알림 메일을 보낸다. 메일이 설정돼 있지 않거나 실패해도 신고 저장을 막지 않는다 */
+export async function notifyOperator(input: { source: string; kind: string; body: string; details?: Array<[string, string]>; adminPath: string }): Promise<boolean> {
+  if (!mailConfigured()) return false;
+  const to = process.env.OPERATOR_CONTACT_EMAIL || "1dyne.official@gmail.com";
+  const base = (process.env.APP_BASE_URL ?? "").replace(/\/+$/, "");
+  try { await sendMail(reportMail(to, { source: input.source, kind: input.kind, body: input.body, details: input.details ?? [], adminUrl: `${base}${input.adminPath}` })); return true; }
+  catch (error) { console.error("operator mail failed", error instanceof Error ? error.message : "unknown error"); return false; }
+}

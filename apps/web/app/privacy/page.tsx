@@ -78,7 +78,7 @@ export default function PrivacyPage() {
     <h2>4. 처리 위탁과 국외 이전</h2>
     <table><thead><tr><th>받는 곳</th><th>국가</th><th>내용</th></tr></thead><tbody>
       <tr><td>Railway Corp. (서버·저장소 호스팅)</td><td>미국</td><td>1항의 정보(프로젝트 기록은 암호문), 요청 처리 중 접속 IP와 주소</td></tr>
-      <tr><td>Resend, Inc. (메일 발송)</td><td>미국</td><td>이메일 주소, 별명, 인증·비밀번호 재설정 메일 내용</td></tr>
+      <tr><td>Resend, Inc. (메일 발송)</td><td>미국</td><td>이메일 주소, 별명, 인증·비밀번호 재설정 메일 내용, 참여자가 보낸 신고·건의 글(운영자에게 알리는 메일)</td></tr>
       <tr><td>Google LLC (구글로 로그인한 경우)</td><td>미국</td><td>로그인 요청. 서비스는 구글로부터 계정 식별자, 이메일, 이름을 받습니다</td></tr>
       <tr><td>Anthropic (웹 안의 AI로 대화하는 경우에만)</td><td>미국</td><td>웹에서 입력한 대화와 첨부 이미지, 답을 만들 때 필요한 프로젝트 기록(2-3항)</td></tr>
     </tbody></table>
