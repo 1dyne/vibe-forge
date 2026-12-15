@@ -7,12 +7,13 @@ import "../css/landing.css";
 
 export const dynamic = "force-dynamic";
 
-const DESCRIPTION = "만들고 싶은 걸 말하면 3D 완성품 모습, 조립 순서, 부품 목록이 담긴 조립 설명서가 나와요. 하드웨어가 처음이어도 부품을 사서 따라 하면 물건이 돼요.";
+const DESCRIPTION = "하드웨어 아이디어를 말하면 대장·전자회로·기구설계·소프트웨어·제품 디자인 AI 에이전트가 일을 나눠 맡아 부품 목록, 회로와 핀 연결, 3D 모습, 조립 순서를 함께 만들어요. 하드웨어가 처음이어도 브라우저에서 시작할 수 있어요.";
 
 export const metadata: Metadata = {
-  title: "달그락 대장간 · 만들고 싶은 걸 말하면 조립 설명서가 나와요",
+  title: "달그락 대장간 · 만들고 싶은 걸 말하면 하드웨어 작업대가 열려요",
   description: DESCRIPTION,
-  openGraph: { title: "달그락 대장간", description: DESCRIPTION, siteName: "달그락 대장간", type: "website", locale: "ko_KR" }
+  openGraph: { title: "달그락 대장간", description: DESCRIPTION, siteName: "달그락 대장간", type: "website", locale: "ko_KR" },
+  twitter: { card: "summary", title: "달그락 대장간", description: DESCRIPTION }
 };
 
 // dalgrak.app의 첫 화면(로그인하지 않은 사람). proxy.ts가 "/"를 여기로 다시 쓴다.
