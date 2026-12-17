@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { pushMail } from "../../../../lib/find/notion";
+import { notifyOperator } from "../../../../lib/mailer";
 import { ownerHashFromRequest } from "../../../../lib/find/owner";
 import { allow, clientKey } from "../../../../lib/find/rate-limit";
 import { hasValidOrigin } from "../../../../lib/request-security";
@@ -24,5 +25,7 @@ export async function POST(request: NextRequest) {
   const device = (request.headers.get("user-agent") ?? "").slice(0, 160);
   const mail = await createMail({ forgeId: forge?.id ?? null, kind: parsed.data.kind!, body: parsed.data.body!, context: { screen: parsed.data.screen ?? "", device } });
   await pushMail(mail);
+  const KIND = { feature: "기능 제안", bug: "이상해요", decor: "꾸미기 아이디어", chat: "그냥 한마디" } as const;
+  await notifyOperator({ source: "까치 우체통", kind: KIND[mail.kind], body: mail.body, details: [["화면", mail.context.screen ?? ""], ["기기", mail.context.device ?? ""], ["대장간 ID", mail.forgeId ?? ""], ["편지 ID", mail.id]], adminPath: "/admin/find" });
   return NextResponse.json({ ok: true, id: mail.id, hasForge: Boolean(forge) }, { status: 201 });
 }
