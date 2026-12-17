@@ -72,7 +72,7 @@ export default function AdminPage() {
     if (!r.ok) setError(b.error); else await load();
   }
   return <main className="admin-shell">
-    <header><h1>참여자 관리</h1><a href="#suggestions">건의 ↓</a> <a href="/admin/find#entries">입구별 가입 흐름 →</a> <a href="/">← 대장간으로</a></header>
+    <header><h1>참여자 관리</h1><a href="#suggestions">건의 ↓</a> <a href="/admin/village">달그락 마을 운영 →</a> <a href="/admin/find#entries">입구별 가입 흐름 →</a> <a href="/">← 대장간으로</a></header>
     {error && <div role="alert" className="error-banner">{error}</div>}
     <section className="admin-card">
       <h2>웹 안의 AI 지출</h2>

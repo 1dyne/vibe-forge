@@ -14,6 +14,8 @@ import { fingerprint, projectChanged } from "./device/notify";
 import { deleteOwnerDevices, deleteProjectDevices } from "./device/store";
 import { deleteOwnerSuggestions } from "./suggestions/store";
 import { rekeyOwnerDevices } from "./device/registry";
+import { rekeyOwnerNotes } from "./village/notes";
+import { removeOwnerDocs } from "./village/store";
 
 const labels: Array<[DesignSlot["key"], string]> = [
   ["power", "전원"],
@@ -418,6 +420,8 @@ export function deleteOwnerData(ownerId: string): Promise<number> {
     await deleteOwnerDevices(ownerId);
     // 개발자에게 보낸 건의도 함께 지운다. 사람이 쓴 글이라 익명으로 남기지 않는다 (lib/suggestions/store.ts)
     await deleteOwnerSuggestions(ownerId);
+    // 달그락 마을에 남긴 것(프로필·글·댓글·연등·자리·대장장이 노트·올린 그림)도 함께 지운다 (lib/village/store.ts)
+    await removeOwnerDocs(ownerId);
     return removed;
   });
 }
@@ -455,6 +459,8 @@ export function rekeyOwnerData(from: Vault, to: Vault, commit: () => Promise<voi
     }
     // 기기의 씨앗 사본도 새 열쇠로 다시 잠근다(기기 쪽 열쇠는 그대로다)
     await rekeyOwnerDevices(from, to).catch(() => {});
+    // 대장장이 노트도 새 열쇠로 다시 잠근다
+    await rekeyOwnerNotes(from, to).catch(() => {});
     return owned;
   });
 }

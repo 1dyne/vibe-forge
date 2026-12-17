@@ -1,0 +1,50 @@
+{
+  "dalgrak-dance": {
+    "frames": 25,
+    "ms": 2000
+  },
+  "dalgrak-idle": {
+    "frames": 25,
+    "ms": 2000
+  },
+  "dalgrak-jump": {
+    "frames": 23,
+    "ms": 1840
+  },
+  "dalgrak-point": {
+    "frames": 9,
+    "ms": 720
+  },
+  "dalgrak-run": {
+    "frames": 25,
+    "ms": 2000
+  },
+  "dalgrak-sleep": {
+    "frames": 25,
+    "ms": 2000
+  },
+  "dalgrak-squint": {
+    "frames": 25,
+    "ms": 2000
+  },
+  "dalgrak-step": {
+    "frames": 8,
+    "ms": 640
+  },
+  "dalgrak-sway": {
+    "frames": 23,
+    "ms": 1840
+  },
+  "dalgrak-wave": {
+    "frames": 25,
+    "ms": 2000
+  },
+  "dalgrak-wiggle": {
+    "frames": 25,
+    "ms": 2000
+  },
+  "jo-bob": {
+    "frames": 16,
+    "ms": 1280
+  }
+}

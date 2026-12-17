@@ -22,6 +22,10 @@ export const RATE_LIMITS = {
   // 그림으로 외형 만들기 시작(사람당), 건의 보내기(사람당)
   shape3d: { limit: 12, windowMs: 60 * 60_000 },
   suggest: { limit: 6, windowMs: 60 * 60_000 },
+  // 달그락 마을(사람당): 신고, 사진 올리기, 조에게 묻기
+  villageReport: { limit: 20, windowMs: 60 * 60_000 },
+  villageImage: { limit: 40, windowMs: 60 * 60_000 },
+  villageAsk: { limit: 30, windowMs: 60 * 60_000 },
   // 기기 API (docs/DEVICE-API.md). 기기 하나당. 열쇠가 틀린 요청은 IP당.
   deviceRead: { limit: 60, windowMs: 60_000 },
   deviceStream: { limit: 12, windowMs: 60_000 },

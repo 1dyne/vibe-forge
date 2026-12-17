@@ -1,0 +1,322 @@
+/* ── 달그락 마을 ───────────────────────────────────────────────────────────────
+   대장간과 같은 민트 바탕·가는 선을 쓰고, 연등에만 따뜻한 등불색을 쓴다.
+   전역 CSS가 button·input에 테두리를 주므로 모든 규칙을 .village 아래에 둔다. */
+.village{--v-lamp:#f6d58a;--v-lamp-deep:#e9a45f;--v-lamp-ink:#6b4318;--v-night:#22343a;--v-mint:#9dd2c8;--v-mint-soft:rgba(157,210,200,.28);--v-warn:#a4472f;
+  min-height:100dvh;background:var(--bg);color:var(--ink);font-family:var(--font-sans),sans-serif;font-size:15px;line-height:1.6;display:flex;flex-direction:column;word-break:keep-all;overflow-wrap:break-word}
+.village h1,.village h2,.village h3,.village h4,.village p,.village ul,.village dl,.village dd,.village blockquote{margin:0;padding:0}
+.village ul{list-style:none}
+.village a{color:inherit}
+.village small{font-size:12.5px;color:var(--muted);font-weight:400}
+.village .v-quiet{color:var(--muted);font-size:13.5px}
+.village .v-loading{padding:48px 0;text-align:center}
+.village .v-grow{flex:1}
+.village .v-error{color:var(--v-warn);background:#fbeee9;border-radius:10px;padding:9px 12px;font-size:13.5px}
+.village .v-note{background:var(--wash);border-radius:10px;padding:10px 13px;font-size:13px;color:var(--muted);line-height:1.6}
+
+/* 스프라이트: 가로 한 줄 그림을 프레임 수만큼 끊어서 민다 */
+.village .v-sprite,.v-sprite{display:inline-block;flex:none;background-repeat:no-repeat;background-position:0 0;animation-name:v-sprite-run;animation-fill-mode:forwards}
+.v-sprite.is-still{animation:none}
+@keyframes v-sprite-run{from{background-position-x:0}to{background-position-x:100%}}
+@media (prefers-reduced-motion:reduce){.v-sprite{animation:none!important}}
+
+/* 틀 */
+.village .v-top{position:sticky;top:0;z-index:20;height:56px;display:flex;align-items:center;gap:20px;padding:0 20px;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.village .v-brand{display:flex;align-items:center;gap:8px;text-decoration:none;font-family:var(--font-display),var(--font-sans),sans-serif;font-size:19px;color:var(--ink-strong);white-space:nowrap}
+.village .v-brand em{font-style:normal;font-family:var(--font-sans),sans-serif;font-size:11px;font-weight:500;background:var(--v-mint-soft);border-radius:999px;padding:1px 8px;margin-left:8px;vertical-align:2px}
+.village .v-nav{display:flex;gap:2px}
+.village .v-nav a{padding:7px 13px;border-radius:9px;text-decoration:none;font-size:14.5px;font-weight:500;color:var(--muted);white-space:nowrap}
+.village .v-nav a:hover{background:var(--soft);color:var(--ink)}
+.village .v-nav a[aria-current=page]{background:var(--v-mint-soft);color:var(--ink-strong);font-weight:600}
+.village .v-back{margin-left:auto;font-size:13.5px;color:var(--muted);text-decoration:none;padding:6px 10px;border-radius:8px;white-space:nowrap}
+.village .v-back:hover{background:var(--soft);color:var(--ink)}
+.village .v-main{flex:1;width:100%;max-width:1080px;margin:0 auto;padding:28px 20px 72px}
+.village .v-tabbar{display:none}
+.village.v-solo{align-items:center;justify-content:center;padding:24px}
+
+/* 누르는 것 */
+.village .v-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:0 18px;border:1px solid var(--ink-strong);border-radius:11px;background:var(--ink-strong);color:#fff;font:inherit;font-size:14.5px;font-weight:600;text-decoration:none;cursor:pointer;white-space:nowrap}
+.village .v-btn:hover:not(:disabled){background:#2c403c;color:#fff}
+.village .v-btn:disabled{background:#dce7e3;border-color:#dce7e3;color:#7a8d88;cursor:default}
+.village .v-btn.is-ghost{background:var(--paper);color:var(--ink);border-color:var(--edge)}
+.village .v-btn.is-ghost:hover:not(:disabled){background:var(--soft);color:var(--ink)}
+.village .v-btn.is-ghost:disabled{background:var(--paper);color:#9aa9a5}
+.village .v-btn.is-small{min-height:34px;padding:0 13px;font-size:13.5px;border-radius:9px}
+.village button.v-text,.village a.v-text{border:0;background:none;padding:4px 2px;border-radius:6px;font:inherit;font-size:13px;color:var(--muted);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.village button.v-text:hover:not(:disabled),.village a.v-text:hover{background:none;color:var(--ink)}
+.village button.v-text:disabled{text-decoration:none;cursor:default}
+.village button.v-toggle{min-height:36px;padding:0 14px;border:1px solid var(--edge);border-radius:999px;background:var(--paper);font:inherit;font-size:13.5px;font-weight:500;color:var(--ink);cursor:pointer}
+.village button.v-toggle:hover:not(:disabled){background:var(--soft)}
+.village button.v-toggle[aria-pressed=true]{background:var(--v-mint-soft);border-color:#7fbfb3;color:var(--ink-strong);font-weight:600}
+.village .v-chips{display:flex;flex-wrap:wrap;gap:6px}
+.village .v-chips button,.village button.v-chip{min-height:34px;padding:0 13px;border:1px solid var(--edge);border-radius:999px;background:var(--paper);font:inherit;font-size:13.5px;color:var(--ink);cursor:pointer}
+.village .v-chips button:hover,.village button.v-chip:hover{background:var(--soft)}
+.village .v-chips button[aria-pressed=true]{background:var(--ink-strong);border-color:var(--ink-strong);color:#fff}
+.village button.v-chip{min-height:28px;padding:0 10px;font-size:12.5px;margin:2px 4px 2px 0}
+.village .v-seg{display:inline-flex;flex-wrap:wrap;gap:0;border:1px solid var(--edge);border-radius:11px;background:var(--paper);padding:3px;align-self:flex-start}
+.village .v-seg button{border:0;background:none;border-radius:8px;min-height:34px;padding:0 14px;font:inherit;font-size:14px;color:var(--muted);cursor:pointer}
+.village .v-seg button:hover:not(:disabled){background:var(--soft)}
+.village .v-seg button[aria-checked=true]{background:var(--v-mint-soft);color:var(--ink-strong);font-weight:600}
+.village .v-seg.is-small button{min-height:30px;padding:0 11px;font-size:13px}
+
+/* 카드·머리 */
+.village .v-card{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:20px}
+.village .v-card h2,.village .v-card h3{font-size:15px;margin-bottom:10px}
+.village .v-col{display:flex;flex-direction:column;gap:18px;min-width:0}
+.village .v-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px}
+.village .v-head h1{font-family:var(--font-display),var(--font-sans),sans-serif;font-weight:400;font-size:30px;letter-spacing:0;line-height:1.2;color:var(--ink-strong)}
+.village .v-head p{color:var(--muted);font-size:14.5px;margin-top:4px;max-width:46em;text-wrap:pretty}
+.village .v-sub{font-size:15px;margin-top:10px}
+.village .v-filter{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.village .v-filter input[type=search]{margin-left:auto;width:220px;max-width:100%;height:36px;padding:0 12px;font:inherit;font-size:14px}
+.village .v-empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:44px 20px;border:1px dashed var(--edge);border-radius:16px}
+.village .v-empty strong{font-size:16px}
+.village .v-empty p{color:var(--muted);font-size:14px;max-width:30em;text-wrap:pretty}
+.village .v-name{font-weight:600;font-size:13.5px;text-decoration:none;color:var(--ink)}
+.village a.v-name:hover{text-decoration:underline}
+.village .v-vendor{font-style:normal;font-size:11px;font-weight:600;background:#fdf0d5;color:var(--v-lamp-ink);border-radius:999px;padding:1px 8px;margin-left:6px;vertical-align:1px}
+.village .v-badge{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;font-size:12px;font-weight:600;font-style:normal;border-radius:999px;padding:2px 10px;background:var(--soft);color:var(--ink-strong)}
+.village .v-badge i{font-style:normal;font-weight:400;color:var(--muted)}
+.village .v-badge.is-work{background:var(--v-mint-soft)}
+.village .v-badge.is-knowhow{background:#e8eefb;color:#2c4170}
+.village .v-badge.is-team{background:#fbe6db;color:#7a3d1f}
+.village .v-badge.is-part,.village .v-badge.is-idea{background:#fdf0d5;color:var(--v-lamp-ink)}
+.village .v-badge.is-done{background:var(--ink-strong);color:#fff}
+.village .v-badge.is-done i{color:#cfe2dd}
+.village .v-tags{display:flex;flex-wrap:wrap;gap:6px;font-size:13px;color:var(--muted)}
+.village .v-report{position:relative;display:inline-flex;align-items:center;gap:8px}
+.village .v-report-menu{position:absolute;right:0;bottom:calc(100% + 4px);z-index:5;display:flex;flex-direction:column;min-width:150px;background:var(--paper);border:1px solid var(--edge);border-radius:12px;padding:5px;box-shadow:var(--lift)}
+.village .v-report-menu button{border:0;background:none;border-radius:8px;padding:8px 10px;text-align:left;font:inherit;font-size:13.5px;cursor:pointer}
+.village .v-report-menu button:hover{background:var(--soft)}
+
+/* 광장 */
+.village .v-plaza{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:28px;align-items:start}
+.village .v-side{display:flex;flex-direction:column;gap:14px;position:sticky;top:76px}
+.village .v-side .v-card{padding:16px}
+.village .v-more{display:inline-block;margin-top:10px;font-size:13.5px;font-weight:600;color:var(--ink-strong);text-underline-offset:3px}
+.village .v-side-seats{display:flex;flex-direction:column;gap:8px}
+.village .v-side-seats li{display:flex;align-items:center;gap:8px;min-width:0}
+.village .v-side-seats span{display:flex;flex-direction:column;min-width:0;line-height:1.35}
+.village .v-side-seats b{font-size:13.5px}
+.village .v-side-seats small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.village .v-side-wishes{display:flex;flex-direction:column;gap:10px}
+.village .v-side-wishes li{display:flex;flex-direction:column;border-left:3px solid var(--v-lamp);padding-left:10px;line-height:1.4}
+.village .v-side-wishes a{font-size:14px;font-weight:600;text-decoration:none}
+.village .v-side-wishes a:hover{text-decoration:underline}
+.village .v-side-wishes.is-wide li{background:var(--paper);border:1px solid var(--line);border-left:3px solid var(--v-lamp);border-radius:0 12px 12px 0;padding:12px 14px}
+.village .v-feed{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.village .v-feed.is-one{grid-template-columns:1fr}
+.village .v-post{display:flex;flex-direction:column;background:var(--paper);border:1px solid var(--line);border-radius:16px;overflow:hidden;transition:border-color .15s}
+.village .v-post:hover{border-color:#b9d3cb}
+.village .v-post.is-hidden{opacity:.7}
+.village .v-post-link{display:flex;flex-direction:column;flex:1;text-decoration:none}
+.village .v-post-photo{position:relative;display:block;aspect-ratio:16/10;background:var(--wash)}
+.village .v-post-photo img{width:100%;height:100%;object-fit:cover;display:block}
+.village .v-post-photo i{position:absolute;right:8px;bottom:8px;font-style:normal;font-size:12px;background:rgba(24,35,33,.7);color:#fff;border-radius:999px;padding:1px 8px}
+.village .v-post-body{display:flex;flex-direction:column;gap:6px;padding:14px 16px 10px}
+.village .v-post-body strong{font-size:16px;line-height:1.4;color:var(--ink-strong);text-wrap:pretty}
+.village .v-post-text{font-size:13.5px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line}
+.village .v-post-wish,.village .v-post-team,.village .v-post-parts{font-size:12.5px;color:var(--ink);background:var(--wash);border-radius:8px;padding:4px 9px;align-self:flex-start}
+.village .v-post-wish{background:#fdf5e0;color:var(--v-lamp-ink)}
+.village .v-post footer{display:flex;align-items:center;gap:10px;padding:10px 16px 12px;border-top:1px solid var(--line);font-size:12.5px}
+.village .v-post footer .v-quiet{font-size:12.5px;margin-right:auto}
+.village .v-post-count{color:var(--muted)}
+.village .v-post>p{padding:0 16px 12px;font-size:12.5px}
+
+/* 올리기·대화상자 */
+.village dialog.v-dialog{width:min(640px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:0;border:1px solid var(--edge);border-radius:20px;background:var(--paper);color:var(--ink);box-shadow:var(--lift);overflow:auto}
+.village dialog.v-dialog.is-narrow{width:min(480px,calc(100vw - 24px))}
+.village dialog.v-dialog::backdrop{background:rgba(24,35,33,.42)}
+.village dialog.v-dialog>form,.village dialog.v-wish-detail{padding:22px}
+.village dialog.v-wish-detail[open]{display:flex;flex-direction:column;gap:14px}
+.village .v-dialog-head,.village .v-form>header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.village .v-form>header h2{font-size:18px}
+.village .v-form{display:flex;flex-direction:column;gap:14px}
+.village .v-form label{display:block;font-size:13.5px;font-weight:600;color:var(--ink-strong);min-width:0}
+.village .v-form label .v-quiet{font-weight:400;font-size:12.5px}
+.village .v-form input:not([type=checkbox]):not([type=file]),.village .v-form textarea,.village .v-form select,.village .v-notecard textarea{width:100%;font:inherit;font-size:15px;font-weight:400;color:var(--ink);padding:10px 12px;border:1px solid var(--edge);border-radius:10px;background:#fff}
+.village .v-form textarea,.village .v-notecard textarea{resize:vertical;line-height:1.6}
+.village .v-form label>input,.village .v-form label>textarea,.village .v-form label>select{display:block;margin-top:5px}
+.village .v-form label>small{display:block;margin-top:4px}
+.village .v-form textarea.is-code,.village .v-code pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.55;tab-size:2}
+.village .v-form ::placeholder,.village .v-notecard ::placeholder{color:#93a5a0}
+.village .v-form>footer{display:flex;justify-content:flex-end;gap:8px}
+.village .v-row{display:flex;gap:12px;align-items:flex-start}
+.village .v-row>label{flex:1}
+.village .v-row>label.is-narrow{flex:0 0 150px}
+.village .v-form label.v-check{display:flex;align-items:center;gap:8px;font-weight:500}
+.village .v-photos{display:flex;flex-wrap:wrap;gap:8px}
+.village .v-photo{position:relative;width:96px;height:96px;border-radius:12px;overflow:hidden;border:1px solid var(--line)}
+.village .v-photo img{width:100%;height:100%;object-fit:cover;display:block}
+.village .v-photo button{position:absolute;right:4px;bottom:4px;border:0;border-radius:999px;background:rgba(24,35,33,.75);color:#fff;font:inherit;font-size:11.5px;padding:1px 8px;cursor:pointer}
+.village .v-form label.v-photo-add{display:flex;flex-direction:column;width:96px;height:96px;align-items:center;justify-content:center;gap:2px;border:1px dashed #b5cbc4;border-radius:12px;background:var(--wash);font-weight:500;cursor:pointer}
+.village .v-photo-add input{position:absolute;width:1px;height:1px;opacity:0}
+.village .v-photo-add:focus-within{outline:2px solid #5fa595;outline-offset:2px}
+
+/* 글 보기 */
+.village .v-view{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+.village .v-crumb{font-size:13.5px;color:var(--muted);text-decoration:none;align-self:flex-start}
+.village .v-crumb:hover{color:var(--ink)}
+.village .v-view>header{display:flex;flex-direction:column;gap:8px}
+.village .v-view h1{font-size:26px;line-height:1.35;letter-spacing:-.02em;color:var(--ink-strong);text-wrap:balance}
+.village .v-byline{display:flex;align-items:center;gap:10px}
+.village .v-wishlink{align-self:flex-start;background:#fdf5e0;color:var(--v-lamp-ink);border-radius:10px;padding:7px 12px;font-size:13.5px;font-weight:500;text-decoration:none}
+.village .v-wishlink:hover{background:#fbecc6}
+.village .v-gallery{display:grid;gap:8px;grid-template-columns:repeat(2,1fr)}
+.village .v-gallery.n1{grid-template-columns:1fr}
+.village .v-gallery.n3 a:first-child{grid-column:1/-1}
+.village .v-gallery img{width:100%;max-height:520px;object-fit:cover;border-radius:14px;display:block;background:var(--wash)}
+.village .v-text-body{font-size:16px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}
+.village .v-text-body a,.village .v-comments p a,.village .v-linkrow a{color:#2a6f62;overflow-wrap:anywhere}
+.village .v-team dl,.village .v-project dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:14px;margin-bottom:12px}
+.village .v-team dt,.village .v-project dt{color:var(--muted)}
+.village .v-team .v-quiet{margin-top:10px}
+.village .v-parts{display:flex;flex-wrap:wrap;gap:5px}
+.village .v-parts li{background:var(--wash);border-radius:8px;padding:1px 9px;font-size:13px}
+.village .v-code{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff}
+.village .v-code header{display:flex;justify-content:space-between;align-items:center;padding:6px 14px;border-bottom:1px solid var(--line);font-size:13px;background:var(--wash)}
+.village .v-code pre{margin:0;padding:14px;overflow:auto;max-height:420px}
+.village .v-linkrow{font-size:14px;color:var(--muted)}
+.village .v-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:4px}
+.village .v-comments{display:flex;flex-direction:column;gap:14px}
+.village .v-comments>ul{display:flex;flex-direction:column;gap:10px}
+.village .v-comments li{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.village .v-comments li.is-idea{border-color:#efd9a3;background:#fffaf0}
+.village .v-comments li header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:4px}
+.village .v-comments li p{font-size:14.5px;white-space:pre-wrap;overflow-wrap:anywhere}
+.village .v-comments li footer{display:flex;justify-content:flex-end;margin-top:2px}
+.village .v-comments .v-form .v-btn{align-self:flex-end}
+
+/* 소원 연등 */
+.village .v-sky{align-items:center;background:linear-gradient(160deg,#22343a,#2f4a4a 70%,#3d5a52);color:#eef6f3;border-radius:20px;padding:20px 24px}
+.village .v-sky h1{color:#fff}
+.village .v-sky p{color:#c9dcd6}
+.village .v-sky>div{flex:1}
+.village .v-sky .v-btn{background:var(--v-lamp);border-color:var(--v-lamp);color:#3d2a0c}
+.village .v-sky .v-btn:hover{background:#fbe2a5;color:#3d2a0c}
+.village .v-lanterns{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:26px 18px;padding-top:6px}
+.village .v-lantern{display:flex;flex-direction:column;align-items:stretch;gap:8px}
+.village .v-lantern-body{position:relative;display:flex;flex-direction:column;justify-content:center;gap:4px;min-height:150px;margin-top:14px;padding:18px 16px;border:1px solid #edc77e;border-radius:26px 26px 20px 20px;background:radial-gradient(120% 90% at 50% 100%,#ffe9ad 0,#fff6dc 55%,#fffaf0 100%);color:var(--v-lamp-ink);font:inherit;text-align:center;cursor:pointer;box-shadow:0 10px 26px -14px rgba(233,164,95,.9);transition:transform .2s,box-shadow .2s}
+.village .v-lantern-body::before{content:"";position:absolute;left:50%;top:-15px;width:1px;height:14px;background:#c9a469}
+.village .v-lantern-body::after{content:"";position:absolute;left:28%;right:28%;top:-2px;height:5px;border-radius:3px;background:#b98a4a}
+.village .v-lantern-body:hover:not(:disabled){background:radial-gradient(120% 90% at 50% 100%,#ffe29a 0,#fff3d0 55%,#fffaf0 100%);transform:translateY(-3px);box-shadow:0 16px 30px -14px rgba(233,164,95,1)}
+.village .v-lantern-body small{color:#8a6a3c}
+.village .v-lantern-body strong{font-size:16px;line-height:1.45;text-wrap:balance;font-weight:600}
+.village .v-lantern-body em{font-style:normal;font-size:12px;font-weight:600;align-self:center;background:var(--v-lamp-ink);color:#fff3d6;border-radius:999px;padding:1px 10px;margin-top:4px}
+.village .v-lantern.is-done .v-lantern-body{background:#f4f1e6;border-color:#dccfae;box-shadow:none}
+.village .v-lantern.is-hidden{opacity:.6}
+.village .v-lantern-foot{display:flex;justify-content:center;flex-wrap:wrap;gap:4px 10px;font-size:12px;color:var(--muted)}
+.village .v-lantern-foot b{color:var(--ink)}
+.village .v-wish-top{background:radial-gradient(120% 100% at 50% 100%,#ffe9ad 0,#fff6dc 60%,#fffaf0 100%);border:1px solid #edc77e;border-radius:18px;padding:20px;color:var(--v-lamp-ink);display:flex;flex-direction:column;gap:6px}
+.village .v-wish-top.is-done{background:#f4f1e6;border-color:#dccfae}
+.village .v-wish-top h2{font-size:21px;line-height:1.4;text-wrap:balance}
+.village .v-wish-top p{font-size:14.5px;white-space:pre-wrap}
+.village .v-wish-top small{color:#8a6a3c}
+.village .v-make{padding:16px;display:flex;flex-direction:column;gap:8px}
+.village .v-make h3{margin:0}
+
+/* 작업실 */
+.village .v-room-count{font-size:14px;color:var(--muted);white-space:nowrap}
+.village .v-room-count b{font-size:22px;color:var(--ink-strong);margin-right:3px}
+.village .v-desk{display:flex;align-items:center;gap:16px}
+.village .v-desk-fields{flex:1;display:flex;flex-direction:column;gap:10px;min-width:0}
+.village .v-desk label{display:flex;flex-direction:column;gap:5px;font-size:13.5px;font-weight:600}
+.village .v-desk input{width:100%;font:inherit;font-size:15px;padding:10px 12px}
+.village .v-desk-go{display:flex;flex-direction:column;align-items:stretch;gap:6px;max-width:190px}
+.village .v-desk-go small{text-align:center;line-height:1.4}
+.village .v-seats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.village .v-seat{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:196px;padding:14px 10px 10px;border-radius:16px;background:var(--paper);border:1px solid var(--line);text-align:center}
+.village .v-seat.is-mine{border-color:#7fbfb3;box-shadow:0 0 0 3px var(--v-mint-soft)}
+.village .v-seat.is-empty{min-height:120px;justify-content:center;background:none;border-style:dashed;color:#b3c4bf}
+.village .v-seat.is-empty button{border:0;background:none;width:100%;height:100%;min-height:100px;border-radius:14px;font:inherit;font-size:13.5px;color:var(--muted);cursor:pointer}
+.village .v-seat.is-empty button:hover{background:var(--soft);color:var(--ink)}
+.village .v-seat-doing{font-size:13px;line-height:1.4;color:var(--ink);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.village .v-seat-meta{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-top:auto;padding-top:4px}
+.village .v-mood{font-style:normal;border-radius:999px;padding:0 8px;background:var(--soft);color:var(--ink-strong);font-weight:600}
+.village .v-mood.is-stuck{background:#fbe6db;color:#7a3d1f}
+.village .v-mood.is-rest{background:#e8eefb;color:#2c4170}
+.village .v-mood.is-help{background:#fdf0d5;color:var(--v-lamp-ink)}
+.village .v-cheer{position:absolute;top:8px;right:10px;font-size:12px;font-weight:700;color:#b5562f;animation:v-pop .5s ease-out}
+@keyframes v-pop{from{transform:translateY(6px) scale(.8);opacity:0}}
+.village .v-room-note{text-align:center;max-width:44em;margin:0 auto;text-wrap:pretty}
+
+/* 내 대장간·대장장이 노트 */
+.village .v-profile{display:flex;align-items:center;gap:18px}
+.village .v-profile>div{display:flex;flex-direction:column;gap:5px;min-width:0}
+.village .v-profile h1{font-family:var(--font-display),var(--font-sans),sans-serif;font-weight:400;font-size:26px;color:var(--ink-strong);line-height:1.25}
+.village .v-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto}
+.village .v-tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:10px 14px;font:inherit;font-size:14.5px;font-weight:500;color:var(--muted);cursor:pointer;white-space:nowrap;margin-bottom:-1px}
+.village .v-tabs button:hover{background:none;color:var(--ink)}
+.village .v-tabs button[aria-selected=true]{color:var(--ink-strong);font-weight:600;border-bottom-color:var(--ink-strong)}
+.village .v-tabs i{font-style:normal;font-size:12px;color:var(--muted);margin-left:5px}
+.village .v-notes{display:flex;flex-direction:column;gap:16px}
+.village .v-notes-head{display:flex;align-items:center;gap:14px}
+.village .v-notes-head h2{font-size:19px}
+.village .v-notes-head p{font-size:14px;color:var(--muted);max-width:44em;text-wrap:pretty}
+.village .v-notes-head b{color:var(--ink);font-weight:600}
+.village .v-notes-empty{padding:28px 0;text-align:center}
+.village .v-jo{background:#f4f7fb;border:1px solid #dfe7f2;border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.village .v-jo h4,.village .v-notecard-body h4{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-strong)}
+.village .v-jo h4 small{font-weight:400;margin-left:4px}
+.village .v-jo-text{font-size:14.5px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere}
+.village .v-related{font-size:13px;color:var(--muted)}
+.village .v-notelist{display:flex;flex-direction:column;gap:10px}
+.village .v-notecard{background:var(--paper);border:1px solid var(--line);border-left:4px solid #d9e2df;border-radius:14px;overflow:hidden}
+.village .v-notecard.is-learning{border-left-color:var(--v-lamp)}
+.village .v-notecard.is-got{border-left-color:var(--v-mint)}
+.village button.v-notecard-head{width:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;border:0;border-radius:0;background:none;padding:13px 16px;font:inherit;text-align:left;cursor:pointer}
+.village button.v-notecard-head:hover{background:var(--soft)}
+.village .v-notecard-head strong{font-size:16px;color:var(--ink-strong)}
+.village .v-notecard-head small{margin-left:auto}
+.village .v-state{font-size:12px;font-weight:600;border-radius:999px;padding:1px 9px;background:var(--soft);color:var(--muted)}
+.village .v-state.is-learning{background:#fdf0d5;color:var(--v-lamp-ink)}
+.village .v-state.is-got{background:var(--v-mint-soft);color:var(--ink-strong)}
+.village .v-notecard-peek{padding:0 16px 13px;font-size:13.5px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.village .v-quiz{padding:0 16px 14px;display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.village .v-quiz>p:first-child{font-size:14.5px;white-space:pre-wrap}
+.village .v-quiz-rate{display:flex;flex-wrap:wrap;gap:6px}
+.village .v-notecard-body{display:flex;flex-direction:column;gap:14px;padding:4px 16px 14px;border-top:1px solid var(--line)}
+.village .v-notecard-body>section{display:flex;flex-direction:column;gap:7px}
+.village .v-notecard-body>section:first-child{margin-top:12px}
+.village .v-notecard blockquote{border-left:3px solid var(--edge);padding:2px 0 2px 12px;font-size:14px;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
+.village .v-note-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.village .v-notecard-body>footer{display:flex;align-items:center;gap:10px}
+
+/* 처음 온 사람·문 앞 */
+.village .v-welcome{max-width:520px;margin:24px auto;display:flex;flex-direction:column;gap:14px;padding:28px}
+.village .v-welcome.is-compact{margin:0;max-width:none;padding:20px}
+.village .v-welcome h1{font-family:var(--font-display),var(--font-sans),sans-serif;font-weight:400;font-size:26px;color:var(--ink-strong)}
+.village .v-welcome.is-compact h1{font-family:var(--font-sans),sans-serif;font-weight:600;font-size:16px}
+.village .v-welcome>p{font-size:15px;color:var(--muted);text-wrap:pretty}
+.village .v-welcome>p b{color:var(--ink);font-weight:600}
+.village .v-welcome-art{display:flex;align-items:flex-end;justify-content:center;gap:4px}
+.village .v-gate{max-width:480px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;padding:32px}
+.village .v-gate h1{font-size:20px}
+.village .v-gate p{color:var(--muted);font-size:14.5px}
+
+@media (max-width:860px){
+  .village .v-plaza{grid-template-columns:1fr}
+  .village .v-side{position:static}
+}
+@media (max-width:680px){
+  .village .v-top{height:50px;padding:0 14px}
+  .village .v-top .v-nav{display:none}
+  .village .v-main{padding:18px 14px 96px}
+  .village .v-tabbar{display:block;position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--paper);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+  .village .v-tabbar .v-nav{display:grid;grid-template-columns:repeat(4,1fr)}
+  .village .v-tabbar .v-nav a{text-align:center;padding:10px 2px;font-size:13.5px}
+  .village .v-head{flex-direction:column;align-items:stretch}
+  .village .v-head h1{font-size:25px}
+  .village .v-sky .v-sprite{display:none}
+  .village .v-filter input[type=search]{margin-left:0;width:100%}
+  .village .v-row{flex-direction:column}
+  .village .v-row>label,.village .v-row>label.is-narrow{flex:auto;width:100%}
+  .village .v-desk{flex-direction:column;align-items:stretch}
+  .village .v-desk>.v-sprite{align-self:center}
+  .village .v-desk-go{max-width:none}
+  .village .v-seats{grid-template-columns:repeat(2,1fr)}
+  .village .v-lanterns{grid-template-columns:repeat(2,1fr);gap:20px 12px}
+  .village .v-view h1{font-size:22px}
+  .village .v-profile .v-sprite{width:64px!important;height:64px!important}
+  .village .v-notes-head .v-sprite{display:none}
+  .village dialog.v-dialog>form,.village dialog.v-wish-detail{padding:16px}
+}

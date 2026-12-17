@@ -26,5 +26,18 @@ export default function MessageActions({ text, onRegenerate, busy }: { text: str
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16" /><path d="M3 21v-5h5" /></svg>
       <span>다시 응답 받기</span>
     </button>}
+    <button type="button" aria-label="이 말을 대장장이 노트에 담기" title="이해가 안 된 말을 대장장이 노트에 담아 조에게 물어봐요. 글을 긁어 고른 뒤 누르면 고른 부분만 담겨요." onClick={clipToNote(text)}>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z" /></svg>
+      <span>노트에 담기</span>
+    </button>
   </div>;
+}
+
+/** 달그락의 말(고른 부분이 있으면 그 부분)을 대장장이 노트의 '들은 말'로 넘긴다. 이 기기 안에서만 넘기고, 노트 화면이 받아 지운다 */
+function clipToNote(text: string) {
+  return () => {
+    const picked = window.getSelection()?.toString().trim() ?? "";
+    try { window.localStorage.setItem("dalgrak-note-clip", (picked.length > 1 ? picked : text).slice(0, 3000)); } catch { /* 저장이 막힌 브라우저에서는 빈 노트로 연다 */ }
+    window.open("/village/me?new=dalgrak", "_blank", "noopener");
+  };
 }
