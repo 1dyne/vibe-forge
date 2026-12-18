@@ -16,6 +16,12 @@ export type Grant = {
   id: string; userId: string; clientId: string; clientName: string; createdAt: string; lastUsedAt: string;
   accessHash: string; accessExpiresAt: number; accessWrapped: string;
   refreshHash: string; refreshExpiresAt: number; refreshWrapped: string;
+  /**
+   * 방금 새것으로 바꾼 옛 갱신 열쇠. 새 열쇠가 한 번이라도 쓰이면 지운다.
+   * 갱신 응답이 오는 길에 끊기면(와이파이 끊김, 노트북 잠자기) 앱은 새 열쇠를 받지 못한다. 그때 옛 열쇠로 다시
+   * 청할 수 있어야 한다. 전에는 바로 버려서, 응답 하나를 놓친 연결 앱이 로그인이 풀린 채 꺼졌다.
+   */
+  previous?: { refreshHash: string; refreshWrapped: string };
 };
 export type PublicGrant = Pick<Grant, "id" | "clientName" | "createdAt" | "lastUsedAt">;
 type OAuthDatabase = { version: 1; clients: OAuthClient[]; codes: AuthCode[]; grants: Grant[] };
@@ -157,13 +163,15 @@ export function exchangeCode(input: { code: string; clientId: string; redirectUr
 export function refreshGrant(input: { refreshToken: string; clientId: string }): Promise<TokenSet> {
   return serialized(async (database) => {
     const refreshHash = hash(input.refreshToken);
-    const index = database.grants.findIndex((item) => timingSafeEqualText(item.refreshHash, refreshHash));
+    const current = database.grants.findIndex((item) => timingSafeEqualText(item.refreshHash, refreshHash));
+    const index = current >= 0 ? current : database.grants.findIndex((item) => !!item.previous && timingSafeEqualText(item.previous.refreshHash, refreshHash));
     const found = index >= 0 ? database.grants[index] : null;
     if (!found || found.refreshExpiresAt <= Date.now() || found.clientId !== input.clientId) throw new OAuthError("invalid_grant", "refresh token is invalid or expired");
-    const dataKey = unwrap(found.refreshWrapped, input.refreshToken, `refresh:${found.id}`);
+    const used = current >= 0 ? { refreshHash: found.refreshHash, refreshWrapped: found.refreshWrapped } : found.previous!;
+    const dataKey = unwrap(used.refreshWrapped, input.refreshToken, `refresh:${found.id}`);
     if (!dataKey) throw new OAuthError("invalid_grant", "refresh token could not be opened");
     const { grant, tokens } = issue({ id: found.id, userId: found.userId, clientId: found.clientId, clientName: found.clientName, createdAt: found.createdAt, lastUsedAt: new Date().toISOString() }, dataKey);
-    database.grants[index] = grant;
+    database.grants[index] = { ...grant, previous: used };
     await writeDb(database);
     return tokens;
   });
@@ -177,10 +185,11 @@ export async function authenticateAccess(accessToken: string): Promise<{ userId:
   if (!grant || grant.accessExpiresAt <= Date.now()) return null;
   const dataKey = unwrap(grant.accessWrapped, accessToken, `access:${grant.id}`);
   if (!dataKey) return null;
-  if (Date.now() - new Date(grant.lastUsedAt).getTime() > 10 * 60_000) {
+  // 새 열쇠가 쓰였다 = 앱이 잘 받았다. 이제 옛 갱신 열쇠는 쓸 수 없게 한다.
+  if (grant.previous || Date.now() - new Date(grant.lastUsedAt).getTime() > 10 * 60_000) {
     void serialized(async (database) => {
       const current = database.grants.find((item) => item.id === grant.id);
-      if (current) { current.lastUsedAt = new Date().toISOString(); await writeDb(database); }
+      if (current) { if (timingSafeEqualText(current.accessHash, accessHash)) delete current.previous; current.lastUsedAt = new Date().toISOString(); await writeDb(database); }
     }).catch(() => {});
   }
   return { userId: grant.userId, grantId: grant.id, dataKey };
@@ -189,6 +198,13 @@ export async function authenticateAccess(accessToken: string): Promise<{ userId:
 export async function listGrants(userId: string): Promise<PublicGrant[]> {
   await queue;
   return (await readDb()).grants.filter((grant) => grant.userId === userId).map(({ id, clientName, createdAt, lastUsedAt }) => ({ id, clientName, createdAt, lastUsedAt }));
+}
+
+/** 연결 앱이 스스로 등록할 때 쓰는 이름(dalgrak-helper의 src/dalgrak.mjs). 화면에 보일 안내를 고르는 데만 쓴다 */
+const HELPER_CLIENT = "달그락 연결 앱";
+/** 연결 앱이 이 계정에 마지막으로 로그인한 때. 한 번도 없거나 끊었으면 null */
+export async function helperLinkedAt(userId: string): Promise<string | null> {
+  return (await listGrants(userId)).filter((grant) => grant.clientName === HELPER_CLIENT).map((grant) => grant.createdAt).sort().at(-1) ?? null;
 }
 
 export function revokeGrant(userId: string, grantId: string): Promise<boolean> {

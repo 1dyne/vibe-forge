@@ -32,6 +32,9 @@ export function startCreditUsd(): number {
   return Number.isFinite(value) && value >= 0 ? value : 1;
 }
 
+/** 웹 안의 AI가 한 턴을 시작하는 데 필요한 최소 잔액. 화면도 이 값으로 입력창을 잠근다 */
+export const MIN_BALANCE_USD = () => { const value = Number(process.env.WEB_AI_MIN_BALANCE_USD ?? 0.01); return Number.isFinite(value) && value >= 0 ? value : 0.01; };
+
 export const creditOf = (record: { credit?: AiCredit }): AiCredit => record.credit ?? { balanceUsd: 0, spentUsd: 0, lines: [] };
 
 function push(record: { credit?: AiCredit }, line: Omit<CreditLine, "at" | "balanceUsd">, at = new Date().toISOString()): CreditLine {
