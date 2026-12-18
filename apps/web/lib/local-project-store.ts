@@ -425,6 +425,8 @@ export function deleteOwnerData(ownerId: string): Promise<number> {
     await deleteOwnerDevices(ownerId);
     // 개발자에게 보낸 건의도 함께 지운다. 사람이 쓴 글이라 익명으로 남기지 않는다 (lib/suggestions/store.ts)
     await deleteOwnerSuggestions(ownerId);
+    // 알림을 받던 기기의 구독 주소도 함께 지운다 (lib/push/store.ts)
+    await removeOwnerSubscriptions(ownerId);
     return removed;
   });
 }
