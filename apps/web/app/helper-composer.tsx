@@ -148,6 +148,8 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     setText(readDraft(key)); setPhotos(next?.photos ?? []); setFiles(next?.files ?? []); setDocs(next?.docs ?? []); setFailed(next?.failed ?? null);
     setError(null); setMenu(false); setPick(0);
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 조에게 맡긴 말(app/jo-briefing.tsx)이 지금 열려 있는 대화의 것이면 입력창에 바로 올린다
+  useEffect(() => { const onDraft = (e: Event) => { if ((e as CustomEvent<string>).detail === here.current) setText(readDraft(here.current)); }; window.addEventListener("dalgrak-draft", onDraft); return () => window.removeEventListener("dalgrak-draft", onDraft); }, []);
   /** 글을 바꾸고 바로 저장한다. 화면의 글은 모두 이것으로 바꾼다 */
   const write = (value: string) => { setText(value); writeDraft(here.current, value); };
   const latest = useRef(text);
