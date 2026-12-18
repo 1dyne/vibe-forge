@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { analyzeMesh, parseStl, type IndexedMesh } from "@dalgeurak/print-check";
 import { buildBvh, HollowError, makeHollow, planGrid, pointTri2, splitClosed } from "../apps/web/lib/uploads/hollow-make";
 import { box, dumbbell, finned, sphere, torus, toStl } from "./hollow-mesh";
 import { BOX_FACES } from "./shape-mesh";
+
+// 계산이 무거워 다른 테스트와 함께 돌면 기본 5초를 넘긴다. 느린 컴퓨터에서도 시간 때문에 떨어지지 않게 넉넉히 둔다.
+vi.setConfig({ testTimeout: 60_000 });
 
 // 올린 메시의 속을 서버가 비우는 계산(lib/uploads/hollow-make.ts): 닫힘, 부피, 벽 두께, 가르기, 상한.
 

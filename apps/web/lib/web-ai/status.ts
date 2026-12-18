@@ -1,5 +1,5 @@
 import { accountById } from "../users";
-import { creditOf, startCreditUsd } from "./credit-core";
+import { MIN_BALANCE_USD, creditOf, startCreditUsd } from "./credit-core";
 import { ensureStartCredit } from "./credit";
 import { pathFor, prefersWeb, webAiAllowed } from "./path";
 import { usdToKrw } from "./pricing";
@@ -16,6 +16,8 @@ export async function webAiStatus(userId: string, helperOnline: boolean) {
       allowed: webAiAllowed(account),
       chosen: prefersWeb(account),
       balanceUsd: credit.balanceUsd,
+      /** 잔액이 모자라 지금 보내면 거절된다. 화면은 보내기 전에 미리 알린다 */
+      exhausted: credit.balanceUsd < MIN_BALANCE_USD(),
       balanceKrw: usdToKrw(credit.balanceUsd),
       spentUsd: credit.spentUsd,
       startUsd: startCreditUsd(),
