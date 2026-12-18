@@ -1,0 +1,68 @@
+import { createHash, randomBytes } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it } from "vitest";
+import { GET } from "../apps/web/app/api/helper/setup-file/route";
+import { HELPER_INSTALL, advance, setupBat } from "../apps/web/lib/helper-setup";
+import { WORKING_WINDOW_MS, claimJob, enqueueJob, helperStatus, pushJobEvent, resetHelperRelay, touchHelper } from "../apps/web/lib/helper-relay";
+import { authenticateAccess, createCode, exchangeCode, helperLinkedAt, refreshGrant, registerClient } from "../apps/web/lib/oauth";
+
+describe("설치 마법사", () => {
+  it("연결 앱이 로그인하면 AI 연결로, 켜지면 끝으로 저절로 간다", () => {
+    expect(advance("get", { online: false, linkedAt: null }, null)).toBe("get");
+    expect(advance("run", { online: false, linkedAt: "t1" }, null)).toBe("ai");
+    expect(advance("login", { online: false, linkedAt: "t2" }, "t1")).toBe("ai");
+    expect(advance("run", { online: true, linkedAt: "t1" }, "t1")).toBe("done");
+  });
+  it("예전 로그인은 방금 한 것으로 보지 않는다", () => {
+    expect(advance("run", { online: false, linkedAt: "t1" }, "t1")).toBe("run");
+  });
+  it("윈도우 설치 파일은 한 줄 설치를 그대로 돌리고, 창이 바로 닫히지 않는다", async () => {
+    const response = GET();
+    expect(response.headers.get("content-disposition")).toBe('attachment; filename="dalgrak-setup.bat"');
+    const text = await response.text();
+    expect(text).toBe(setupBat());
+    expect(text).toContain(`\r\n${HELPER_INSTALL.windows}\r\n`);
+    expect(text).toMatch(/pause >nul\r\n$/);
+    expect(text).toMatch(/^[\x00-\x7f]*$/); // 명령 프롬프트가 잘못 읽을 글자가 없다
+  });
+});
+
+describe("연결이 이유 없이 끊기지 않는다", () => {
+  beforeEach(() => resetHelperRelay());
+  it("연결 앱이 일하는 동안에는 몇 분 조용해도 꺼진 것으로 보지 않는다", async () => {
+    const device = { id: "device-1234", startedAt: Date.now(), label: "Windows x64" };
+    touchHelper("u", { model: "m" }, device);
+    const job = enqueueJob({ userId: "u", projectId: null, channel: "main", text: "안녕" });
+    await claimJob("u", 0, device.id);
+    expect(helperStatus("u", Date.now() + 4 * 60_000).online).toBe(true);
+    expect(helperStatus("u", Date.now() + WORKING_WINDOW_MS + 1000).online).toBe(false);
+    pushJobEvent(job.id, "u", { type: "done", text: "네" });
+    expect(helperStatus("u", Date.now() + 60_000).online).toBe(false);
+  });
+
+  const signIn = async () => {
+    process.env.FORGE_TEST_OAUTH_FILE = join(mkdtempSync(join(tmpdir(), "oauth-")), "oauth.json");
+    const uri = "http://127.0.0.1:1466/callback"; const verifier = randomBytes(32).toString("base64url");
+    const client = await registerClient("달그락 연결 앱", [uri]);
+    const code = await createCode({ clientId: client.id, userId: "u", redirectUri: uri, challenge: createHash("sha256").update(verifier).digest("base64url"), dataKey: randomBytes(32) });
+    return { clientId: client.id, tokens: await exchangeCode({ code, clientId: client.id, redirectUri: uri, verifier }) };
+  };
+  it("갱신 응답을 놓쳐도 옛 열쇠로 다시 갱신할 수 있다", async () => {
+    const { clientId, tokens } = await signIn();
+    expect(await helperLinkedAt("u")).toBeTruthy();
+    expect(await helperLinkedAt("other")).toBeNull();
+    const lost = await refreshGrant({ refreshToken: tokens.refresh_token, clientId });
+    const again = await refreshGrant({ refreshToken: tokens.refresh_token, clientId });
+    expect((await authenticateAccess(again.access_token))?.userId).toBe("u");
+    expect(await authenticateAccess(lost.access_token)).toBeNull();
+  });
+  it("새 열쇠가 한 번 쓰이면 옛 열쇠는 더 통하지 않는다", async () => {
+    const { clientId, tokens } = await signIn();
+    const next = await refreshGrant({ refreshToken: tokens.refresh_token, clientId });
+    await authenticateAccess(next.access_token);
+    await expect(refreshGrant({ refreshToken: tokens.refresh_token, clientId })).rejects.toThrow();
+    await expect(refreshGrant({ refreshToken: next.refresh_token, clientId })).resolves.toBeTruthy();
+  });
+});
