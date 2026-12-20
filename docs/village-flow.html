@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>달그락 마을 — 화면 뼈대</title>
+<style>
+  :root { --ink:#222; --line:#9a9a9a; --soft:#e9e9e6; --bg:#f6f5f2; --mark:#2f6f6a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.55 system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 24px 16px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 40px 0 6px; }
+  p { margin: 6px 0; }
+  .note { color:#555; font-size: 13.5px; }
+  .rule { background:#fff; border:1px solid var(--line); border-radius:8px; padding:12px 16px; margin:14px 0; }
+  .rule ol { margin:6px 0 0; padding-left: 20px; }
+  .pair { display:grid; grid-template-columns: minmax(0,1.25fr) 40px minmax(0,1fr); gap:10px; align-items:stretch; margin-top:10px; }
+  .mid { display:flex; align-items:center; justify-content:center; font-size:22px; color:var(--mark); }
+  .scr { background:#fff; border:1.5px solid var(--ink); border-radius:10px; overflow:hidden; }
+  .cap { font-size:12px; font-weight:700; padding:5px 10px; background:var(--ink); color:#fff; }
+  .vil .cap { background:var(--mark); }
+  .vil { border-color: var(--mark); border-style: dashed; }
+  .bar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:8px 10px; border-bottom:1px solid var(--line); font-size:13px; }
+  .tab { padding:3px 9px; border:1px solid var(--line); border-radius:999px; white-space:nowrap; }
+  .tab.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .btn { margin-left:auto; padding:4px 10px; border:1.5px solid var(--mark); color:var(--mark); border-radius:6px; font-weight:700; white-space:nowrap; }
+  .body { padding:10px; display:grid; gap:8px; }
+  .cols { display:grid; grid-template-columns: 1fr 1fr; gap:8px; }
+  .box { border:1px solid var(--line); border-radius:6px; padding:8px 10px; font-size:13px; background:#fff; }
+  .box b { display:block; font-size:13px; margin-bottom:2px; }
+  .box.fill { background:var(--soft); }
+  .say { font-size:12.5px; color:#444; }
+  .pill { display:inline-block; border:1px solid var(--line); border-radius:999px; padding:1px 8px; font-size:12px; margin:3px 4px 0 0; background:#fff; }
+  .jo { display:flex; justify-content:flex-end; padding:0 10px 10px; }
+  .jo span { border:1.5px solid var(--ink); border-radius:999px; padding:4px 12px; font-size:12.5px; font-weight:700; background:#fff; }
+  .vil .body { font-size:13px; }
+  .vil ul { margin:0; padding-left:18px; }
+  @media (max-width: 720px) {
+    .pair { grid-template-columns: 1fr; }
+    .mid { transform: rotate(90deg); height: 26px; }
+    .cols { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>달그락 마을 — 화면 뼈대</h1>
+  <p class="note">색과 모양은 디자인이 아니에요. 무엇이 어디에 있고 어디로 이어지는지만 그렸어요. 이름은 임시예요.</p>
+
+  <div class="rule">
+    <b>생각한 것</b>
+    <ol>
+      <li>웹 페이지 하나는 마을의 장소 하나예요. 탭은 장소 이름이에요.</li>
+      <li>첫 화면은 <b>내 대장간</b>이에요. 조와 대장장이 노트가 여기 있어요.</li>
+      <li>[마을 들어가기]를 누르면 지금 보던 그 장소에 서 있어요.</li>
+      <li>마을에서 장소나 물건을 누르면 같은 페이지가 옆에 열려요.</li>
+      <li>조와 노트는 페이지와 마을에서 같은 하나예요. 페이지에서 한 일은 마을에 보여요.</li>
+    </ol>
+  </div>
+
+  <h2>1. 내 대장간 — 첫 화면</h2>
+  <p class="note">하러 오는 일: 조와 이야기하기, 노트 보기, 내게 온 소식 보기.</p>
+  <div class="pair">
+    <div class="scr">
+      <div class="cap">웹 페이지</div>
+      <div class="bar"><span class="tab on">내 대장간</span><span class="tab">등불 호수</span><span class="tab">이웃 대장간</span><span class="btn">마을 들어가기</span></div>
+      <div class="body">
+        <div class="cols">
+          <div class="box fill"><b>조</b><span class="say">“오늘 뭐가 궁금했어요?”<br>모르는 말을 물으면 풀어 주고, [노트에 담기]</span></div>
+          <div class="box fill"><b>선반 · 대장장이 노트</b><span class="say">최근에 담은 것 3장 · 전체 지도 · .md로 내보내기</span></div>
+        </div>
+        <div class="cols">
+          <div class="box"><b>편지함 · 돌아온 소식</b><span class="say">“보태 주신 경험으로 누군가 만들기 시작했어요”</span></div>
+          <div class="box"><b>화덕 · 내 불씨</b><span class="say">내가 만드는 것 → 누르면 달그락 대장간(도구)으로</span></div>
+        </div>
+        <div class="box"><b>창밖 · 오늘 마을</b><span class="say">새로 걸린 등불 2개 · 불 켜진 대장간 5곳</span><br><span class="pill">저도 그래요</span><span class="pill">저는 좀 달라요</span></div>
+      </div>
+    </div>
+    <div class="mid">⇄</div>
+    <div class="scr vil">
+      <div class="cap">마을에서는 · 내 대장간 안</div>
+      <div class="body">
+        <ul>
+          <li>지금 있는 방 그대로예요(화덕, 선반, 편지함, 작업대).</li>
+          <li>선반을 누르면 노트, 편지함을 누르면 소식이 열려요.</li>
+          <li>조가 방 안에 앉아 있어요. 누르면 같은 대화가 이어져요.</li>
+          <li>문을 나서면 마을이에요.</li>
+          <li>첫 프로젝트 전인 사람은 빈 대장간과 몰로 시작해요(제안).</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <h2>2. 등불 호수</h2>
+  <p class="note">하러 오는 일: 필요한 것·좋았던 순간을 걸기, 남의 등불에 경험 보태기, 불씨 붙이기.</p>
+  <div class="pair">
+    <div class="scr">
+      <div class="cap">웹 페이지</div>
+      <div class="bar"><span class="tab">내 대장간</span><span class="tab on">등불 호수</span><span class="tab">이웃 대장간</span><span class="btn">마을 들어가기</span></div>
+      <div class="body">
+        <div class="box fill"><b>등불 걸기</b><span class="say">길게 적으면 조가 공개할 글을 다듬어 보여 줘요. 확인해야 걸려요.</span></div>
+        <div class="box"><b>비슷한 등불 줄 · 4개</b><span class="say">“약을 먹었는지 자꾸 헷갈려요” 외 3</span><br><span class="pill">경험 6</span><span class="pill">불씨 2</span></div>
+        <div class="box"><b>등불 한 개를 열면</b><span class="say">공개 글 → 보탠 경험 → 물음과 답 → “여기까지는 해 볼 수 있어요” → 붙은 불씨 → 다 된 물건</span><br><span class="pill">저도 그래요</span><span class="pill">저는 좀 달라요</span><span class="pill">불씨 붙이기</span></div>
+      </div>
+      <div class="jo"><span>조</span></div>
+    </div>
+    <div class="mid">⇄</div>
+    <div class="scr vil">
+      <div class="cap">마을에서는 · 호수와 선착장</div>
+      <div class="body">
+        <ul>
+          <li>웹에서 건 등불이 호수에 떠 있어요. 같은 줄끼리 이어져요.</li>
+          <li>등불을 누르면 왼쪽 ‘등불 한 개’가 옆에 열려요.</li>
+          <li>불씨가 붙은 등불은 더 밝아요. 아직 없는 등불 곁에는 몰이 모여 있어요.</li>
+          <li>이뤄진 등불은 물 위로 흘러가요.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <h2>3. 이웃 대장간</h2>
+  <p class="note">하러 오는 일: 누가 지금 무엇을 만드는지 구경하기, 같이 앉기.</p>
+  <div class="pair">
+    <div class="scr">
+      <div class="cap">웹 페이지</div>
+      <div class="bar"><span class="tab">내 대장간</span><span class="tab">등불 호수</span><span class="tab on">이웃 대장간</span><span class="btn">마을 들어가기</span></div>
+      <div class="body">
+        <div class="box"><b>지금 불 켜진 대장간</b><span class="say">만드는 것 한 줄 · 어느 등불에서 왔는지 · 지금 막힌 곳</span><br><span class="pill">구경하기</span><span class="pill">방해 금지 중</span></div>
+        <div class="box"><b>같이 작업해요</b><span class="say">“오늘 밤 9시, 각자 납땜해요” · 3명</span><br><span class="pill">끼기</span></div>
+        <div class="box"><b>대장간 한 곳을 열면</b><span class="say">주인이 보이기로 한 작업 과정 · 보탠 경험 · 다 만든 것</span></div>
+      </div>
+      <div class="jo"><span>조</span></div>
+    </div>
+    <div class="mid">⇄</div>
+    <div class="scr vil">
+      <div class="cap">마을에서는 · 골목과 집들</div>
+      <div class="body">
+        <ul>
+          <li>작업 중인 대장간은 창에 불이 켜져 있어요.</li>
+          <li>표지가 없으면 들어가서 구경해요. 표지가 있으면 문 앞까지만.</li>
+          <li>‘같이 작업해요’는 마을의 한 자리예요. 앉으면 타이머가 돌아요.</li>
+          <li>할 일이 없어도 앉아 있을 수 있어요.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <h2>4. 조와 노트 — 어디서나</h2>
+  <div class="pair">
+    <div class="scr">
+      <div class="cap">웹 페이지 · 어느 탭에서나</div>
+      <div class="body">
+        <div class="cols">
+          <div class="box fill"><b>글 속 낱말을 누르면</b><span class="say">조가 쉬운 말로 풀어 줘요. 다른 언어 글은 번역해요.</span><br><span class="pill">노트에 담기</span></div>
+          <div class="box fill"><b>조를 누르면</b><span class="say">대화 · 그 옆에 [노트] 바로 열기</span></div>
+        </div>
+        <div class="box"><b>노트 한 장</b><span class="say">제목 · 쉬운 풀이 · 들은 상황(마을에서 조에게 / 만들다가 대장 달그락에게 + 프로젝트) · 관련 오픈소스 · 다른 대장간에서 쓰인 곳</span></div>
+      </div>
+    </div>
+    <div class="mid">⇄</div>
+    <div class="scr vil">
+      <div class="cap">마을에서는</div>
+      <div class="body">
+        <ul>
+          <li>조(까치)가 따라다녀요. 누르면 같은 대화예요.</li>
+          <li>마을에서 담은 노트도 내 대장간 선반에 꽂혀요.</li>
+          <li>등불이나 남의 작업에서 담은 노트에는 어디서 들었는지가 남아요.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <h2>나중</h2>
+  <p>나눔·대여와 쓰던 물건 넘기기는 네 번째 장소로 둘 생각이에요(이름과 마을 속 자리 미정). 외부 소식·제휴·이벤트는 탭으로 만들지 않아요.</p>
+</main>
+</body>
+</html>
