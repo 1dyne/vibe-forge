@@ -47,6 +47,8 @@ export type ConceptSketch = {
   /** live = 작동 목업: 달그락이 짠 HTML·JS를 격리된 틀에서 돌린다 (lib/live-concept.ts) */
   kind: "3d" | "image" | "live";
   html?: string;
+  /** 이 목업에 담긴, 사용자가 정한 설계 의도(여는 방식, 재료, 만드는 방법 등). 뒤의 설계 단계가 바꾸지 않고 지킨다 */
+  keeps?: string[];
   parts?: ConceptPart[];
   /** 예전 스케치: 사람 모형을 세울 때의 키(mm) */
   mannequinMm?: number;
@@ -94,7 +96,8 @@ export const ConceptInput = z.object({
   mannequin: z.object({ heightMm: mm.min(500).max(2300).default(1700) }).strict().optional(),
   image: z.object({ name: z.string().trim().max(120).default("스케치"), dataUrl: z.string().max(MAX_CONCEPT_IMAGE_CHARS) }).strict().optional(),
   svg: z.string().max(MAX_CONCEPT_SVG_CHARS).optional(),
-  html: z.string().max(MAX_CONCEPT_HTML_CHARS).optional()
+  html: z.string().max(MAX_CONCEPT_HTML_CHARS).optional(),
+  keeps: z.array(z.string().trim().min(1).max(240)).max(16).optional()
 }).strict();
 export type ConceptInputT = z.infer<typeof ConceptInput>;
 
@@ -127,7 +130,7 @@ export function buildConcept(input: ConceptInputT, by: AgentId, id: string, now:
   if (input.html) {
     const problems = liveHtmlProblems(input.html);
     if (problems.length) return { errors: problems };
-    return { concept: { ...base, kind: "live", html: input.html }, errors };
+    return { concept: { ...base, kind: "live", html: input.html, ...(input.keeps?.length ? { keeps: input.keeps } : {}) }, errors };
   }
   if (input.parts || input.assets) {
     const assets: PlacedAsset[] = [];
@@ -206,7 +209,7 @@ export function conceptMarkdown(projectName: string, concepts: ConceptSketch[]):
     lines.push(`## ${c.title}`, "", c.note || "", "");
     if (c.kind === "3d") for (const a of c.assets ?? []) lines.push(`- [에셋] ${a.name} (${a.asset}) · 자리 ${a.position.join(", ")}mm · 크기 ${a.sizeMm.join("×")}mm${a.model?.layers ? ` · 층 ${a.model.layers.join(", ")}` : ""}`);
     if (c.kind === "3d") for (const p of c.parts ?? []) lines.push(`- ${p.name}${p.anchor ? ` · ${ANCHORS[p.anchor]}` : ""} · ${p.size.join("×")}mm${p.note ? ` · ${p.note}` : ""}`);
-    else if (c.kind === "live") lines.push("- 작동 목업 (작업대에서 움직여 봐요)");
+    else if (c.kind === "live") lines.push("- 작동 목업 (작업대에서 움직여 봐요)", ...(c.keeps ?? []).map((k) => `- 지킬 것: ${k}`));
     else lines.push(`- 그림: ${c.image?.name ?? ""}`);
     lines.push("");
   }
