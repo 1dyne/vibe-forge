@@ -510,7 +510,7 @@ function summarize(project: LocalProject, context: ToolContext) {
     research: researchSummary(project),
     // 부품 조사 요청과 결과(작업 줄). lib/part-scout.ts
     partScouts: scoutSummary(project),
-    concepts: (project.concepts ?? []).map((c) => ({ id: c.id, title: c.title, kind: c.kind, note: c.note, parts: c.parts?.map((x) => `${x.name}${x.anchor ? ` @${x.anchor}` : ""}`) ?? null, assets: c.assets?.map((x) => x.asset) ?? null, at: c.createdAt })),
+    concepts: (project.concepts ?? []).map((c) => ({ id: c.id, title: c.title, kind: c.kind, note: c.note, ...(c.kind === "live" ? { htmlChars: c.html?.length ?? 0 } : {}), parts: c.parts?.map((x) => `${x.name}${x.anchor ? ` @${x.anchor}` : ""}`) ?? null, assets: c.assets?.map((x) => x.asset) ?? null, at: c.createdAt })),
     // 그대로 만들기: 들여온 원작, 라이선스 표, 확인하지 못한 것, 사람이 고를 것(decisions), 원작과 달라진 곳(deviations). lib/reference-build
     referenceBuild: referenceBrief(project),
     // 사람이 올린 외형 파일의 요약(치수·검사·이어진 부위·들어가는지). 내용과 열쇠는 내보내지 않는다. lib/uploads

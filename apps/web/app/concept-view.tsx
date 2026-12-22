@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { liveDocument } from "../lib/live-concept";
 import type { LocalProject } from "../lib/project-types";
 import { ANCHORS, BODY_MODEL, conceptColor, conceptSolids, mannequinSolids, type ConceptSketch } from "../lib/concept";
 import { agentName } from "../lib/workflow";
@@ -14,11 +15,22 @@ export function ConceptView({ project }: { project: LocalProject }) {
   const concept = all.find((c) => c.id === pick) ?? all[0];
   if (!concept) return null;
   return <div className="concept-view">
-    <div className="artifact-title"><span className="pill">스케치 · 어림 그림</span><h3>{concept.title}</h3></div>
+    <div className="artifact-title"><span className="pill">{concept.kind === "live" ? "작동 목업 · 직접 움직여 보세요" : "스케치 · 어림 그림"}</span><h3>{concept.title}</h3></div>
     {all.length > 1 && <div className="concept-tabs" role="tablist" aria-label="스케치 고르기">{all.map((c) => <button type="button" role="tab" key={c.id} aria-selected={c.id === concept.id} className={c.id === concept.id ? "active" : ""} onClick={() => setPick(c.id)}>{c.title}</button>)}</div>}
     {concept.note && <p className="concept-note">{concept.note}</p>}
-    {concept.kind === "3d" ? <Concept3D key={concept.id + concept.createdAt} concept={concept} projectId={project.id} /> : concept.image && <a className="concept-image" href={concept.image.dataUrl} download={concept.image.name}><img src={concept.image.dataUrl} alt={concept.title} /></a>}
+    {concept.kind === "live" ? <ConceptLive key={concept.id + concept.createdAt} concept={concept} /> : concept.kind === "3d" ? <Concept3D key={concept.id + concept.createdAt} concept={concept} projectId={project.id} /> : concept.image && <a className="concept-image" href={concept.image.dataUrl} download={concept.image.name}><img src={concept.image.dataUrl} alt={concept.title} /></a>}
     <p className="muted">{agentName(concept.by, false)}이 이야기하려고 그린 그림이에요. 치수와 자리는 어림이고, 확정된 설계가 아니에요. 옮기거나 빼고 싶은 곳은 대화에서 말해 주세요.</p>
+  </div>;
+}
+
+/** 작동 목업: 달그락이 짠 코드를 격리된 틀에서 돌린다. 틀은 달그락 화면·쿠키·바깥 주소에 닿지 못한다 (lib/live-concept.ts) */
+function ConceptLive({ concept }: { concept: ConceptSketch }) {
+  const [run, setRun] = useState(0);
+  const [big, setBig] = useState(false);
+  const doc = useMemo(() => liveDocument(concept.html ?? "", typeof window === "undefined" ? "" : window.location.origin), [concept.html]);
+  return <div className={big ? "mockup-view concept-live big" : "mockup-view concept-live"}>
+    <div className="view-toolbar"><span>목업 안의 단추를 눌러 움직여 보세요</span><span><button onClick={() => setRun((n) => n + 1)}>처음부터 다시</button> <button onClick={() => setBig((b) => !b)}>{big ? "작게" : "크게 보기"}</button></span></div>
+    <iframe key={run} className="concept-live-frame" title={concept.title} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={doc} />
   </div>;
 }
 
@@ -40,7 +52,7 @@ function Concept3D({ concept, projectId }: { concept: ConceptSketch; projectId: 
 /** 대화 안의 스케치: 달그락이 "작업대에 띄웠어요"라고 한 답 바로 아래에 그림을 보이고, 누르면 작업대에서 크게 연다 */
 export function ConceptInChat({ concepts, onOpen }: { concepts: ConceptSketch[]; onOpen: () => void }) {
   return <div className="concept-chat">{concepts.map((c) => <button type="button" key={c.id} className="concept-chip" onClick={onOpen} title="작업대에서 크게 보기">
-    {c.kind === "image" && c.image ? <img src={c.image.dataUrl} alt={c.title} /> : <span className="concept-chip-3d" aria-hidden="true">3D</span>}
-    <span><small>스케치 · 어림 그림</small><b>{c.title}</b><em>{c.kind === "3d" ? "작업대에서 돌려 보기 →" : "작업대에서 크게 보기 →"}</em></span>
+    {c.kind === "image" && c.image ? <img src={c.image.dataUrl} alt={c.title} /> : <span className="concept-chip-3d" aria-hidden="true">{c.kind === "live" ? "▶" : "3D"}</span>}
+    <span><small>{c.kind === "live" ? "작동 목업" : "스케치 · 어림 그림"}</small><b>{c.title}</b><em>{c.kind === "live" ? "작업대에서 움직여 보기 →" : c.kind === "3d" ? "작업대에서 돌려 보기 →" : "작업대에서 크게 보기 →"}</em></span>
   </button>)}</div>;
 }

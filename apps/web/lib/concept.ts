@@ -2,6 +2,7 @@ import landmarks from "./human-landmarks.json";
 import type { PlacedAsset } from "./assets/types";
 import { z } from "zod";
 import type { AgentId } from "./project-types";
+import { MAX_CONCEPT_HTML_CHARS, liveHtmlProblems } from "./live-concept";
 
 // 아이디어 스케치: 아직 설계가 정해지지 않은 단계에서도 달그락이 "이렇게 생겼어요 / 여기에 달아요"를
 // 3D 도형이나 그림 한 장으로 작업대에 바로 보여 주는 것. 설계가 아니라 이야기용 그림이라 '빌드 시작' 전에도 된다.
@@ -43,7 +44,9 @@ export type ConceptSketch = {
   id: string;
   title: string;
   note: string;
-  kind: "3d" | "image";
+  /** live = 작동 목업: 달그락이 짠 HTML·JS를 격리된 틀에서 돌린다 (lib/live-concept.ts) */
+  kind: "3d" | "image" | "live";
+  html?: string;
   parts?: ConceptPart[];
   /** 예전 스케치: 사람 모형을 세울 때의 키(mm) */
   mannequinMm?: number;
@@ -90,7 +93,8 @@ export const ConceptInput = z.object({
   assets: z.array(AssetUseInput).min(1).max(12).optional(),
   mannequin: z.object({ heightMm: mm.min(500).max(2300).default(1700) }).strict().optional(),
   image: z.object({ name: z.string().trim().max(120).default("스케치"), dataUrl: z.string().max(MAX_CONCEPT_IMAGE_CHARS) }).strict().optional(),
-  svg: z.string().max(MAX_CONCEPT_SVG_CHARS).optional()
+  svg: z.string().max(MAX_CONCEPT_SVG_CHARS).optional(),
+  html: z.string().max(MAX_CONCEPT_HTML_CHARS).optional()
 }).strict();
 export type ConceptInputT = z.infer<typeof ConceptInput>;
 
@@ -118,8 +122,13 @@ export function placeOnAnchor(anchor: AnchorKey, size: [number, number, number],
 export function buildConcept(input: ConceptInputT, by: AgentId, id: string, now: string, place?: (use: AssetUseInputT) => { placed?: PlacedAsset; errors: string[] }): { concept?: ConceptSketch; errors: string[] } {
   const errors: string[] = [];
   const base = { id, title: input.title, note: input.note, by, createdAt: now };
-  const given = [input.parts || input.assets ? 1 : 0, input.image ? 1 : 0, input.svg ? 1 : 0].reduce((a, b) => a + b, 0);
-  if (given !== 1) return { errors: ["3D(parts·assets), image(그림 dataUrl), svg(SVG 글) 가운데 하나만 넣어 주세요."] };
+  const given = [input.parts || input.assets ? 1 : 0, input.image ? 1 : 0, input.svg ? 1 : 0, input.html ? 1 : 0].reduce((a, b) => a + b, 0);
+  if (given !== 1) return { errors: ["3D(parts·assets), image(그림 dataUrl), svg(SVG 글), html(작동 목업) 가운데 하나만 넣어 주세요."] };
+  if (input.html) {
+    const problems = liveHtmlProblems(input.html);
+    if (problems.length) return { errors: problems };
+    return { concept: { ...base, kind: "live", html: input.html }, errors };
+  }
   if (input.parts || input.assets) {
     const assets: PlacedAsset[] = [];
     for (const use of input.assets ?? []) {
@@ -197,6 +206,7 @@ export function conceptMarkdown(projectName: string, concepts: ConceptSketch[]):
     lines.push(`## ${c.title}`, "", c.note || "", "");
     if (c.kind === "3d") for (const a of c.assets ?? []) lines.push(`- [에셋] ${a.name} (${a.asset}) · 자리 ${a.position.join(", ")}mm · 크기 ${a.sizeMm.join("×")}mm${a.model?.layers ? ` · 층 ${a.model.layers.join(", ")}` : ""}`);
     if (c.kind === "3d") for (const p of c.parts ?? []) lines.push(`- ${p.name}${p.anchor ? ` · ${ANCHORS[p.anchor]}` : ""} · ${p.size.join("×")}mm${p.note ? ` · ${p.note}` : ""}`);
+    else if (c.kind === "live") lines.push("- 작동 목업 (작업대에서 움직여 봐요)");
     else lines.push(`- 그림: ${c.image?.name ?? ""}`);
     lines.push("");
   }
