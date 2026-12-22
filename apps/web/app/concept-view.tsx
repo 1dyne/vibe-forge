@@ -31,6 +31,7 @@ function ConceptLive({ concept }: { concept: ConceptSketch }) {
   return <div className={big ? "mockup-view concept-live big" : "mockup-view concept-live"}>
     <div className="view-toolbar"><span>목업 안의 단추를 눌러 움직여 보세요</span><span><button onClick={() => setRun((n) => n + 1)}>처음부터 다시</button> <button onClick={() => setBig((b) => !b)}>{big ? "작게" : "크게 보기"}</button></span></div>
     <iframe key={run} className="concept-live-frame" title={concept.title} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={doc} />
+    {!!concept.keeps?.length && <div className="concept-keeps"><b>이 목업에서 정한 것 (달그락이 바꾸려면 먼저 물어봐요)</b><ul>{concept.keeps.map((k, i) => <li key={i}>{k}</li>)}</ul></div>}
   </div>;
 }
 
