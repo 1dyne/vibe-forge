@@ -24,46 +24,94 @@
 .jo{justify-content:flex-end}
 .chief p{border-bottom-left-radius:4px}
 .jo p{border-bottom-right-radius:4px}
-.chief :global(.avatar.large){flex:none;width:132px;height:136px;margin:0 0 0 -8px}
-.jo img{flex:none;object-fit:contain}
+.chief>:first-child{margin:0 -14px 0 -22px}
+.hop{margin:0 -12px 0 -20px;animation:hop 1.5s cubic-bezier(.3,.7,.4,1) .5s both}
+@keyframes hop{0%{transform:translateX(160px)}20%{transform:translate(120px,-26px)}40%{transform:translateX(80px)}60%{transform:translate(40px,-22px)}80%{transform:translateX(12px)}90%{transform:translate(4px,-10px)}100%{transform:none}}
 /* 영상 */
 .film{position:relative;overflow:hidden;border-radius:20px;background:#1f2e2b}
 .film video{display:block;width:100%;aspect-ratio:9/16;object-fit:cover}
 .film div{position:absolute;inset:auto 12px 12px;display:flex;justify-content:space-between}
 .film button{min-height:44px;padding:0 16px;border:0;border-radius:999px;background:rgba(24,35,33,.78);color:#fff;font:inherit;font-size:15px;cursor:pointer}
-/* 하늘색 라이터 */
-.sky{display:grid;gap:12px;margin-top:18px}
-.stage{position:relative;height:340px;overflow:hidden;border-radius:20px;background:#1f2e2b;touch-action:pan-y;cursor:grab}
-.stage canvas{display:block}
-.stage p{padding:40px 20px;color:#fff;text-align:center}
-.colors{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:0;padding:0;list-style:none}
-.colors li{display:grid;place-items:center;height:34px;border-radius:9px;background:var(--wash);color:var(--ink);font-size:11.5px;transition:background .25s}
-.page .sky button,.page .poke button{min-height:54px;border:0;border-radius:14px;background:var(--mint);color:var(--ink);font:inherit;font-size:17px;font-weight:700;cursor:pointer;user-select:none;-webkit-user-select:none}
-.page .sky button:active,.page .poke button:active{transform:scale(.97)}
-.small{font-size:14px;color:var(--muted);text-align:center}
-.page .note{padding-top:14px}
+/* 요즘 만드는 것들: 화면에 붙어 있는 동안 아래로 내리면 조립되고, 옆으로 넘기면 작업물이 바뀐다 */
+.page>.works{max-width:none;height:460svh;margin:52px -20px 0;padding:0}
+.pin{position:sticky;top:0;display:flex;flex-direction:column;gap:8px;width:100%;max-width:480px;height:100svh;margin:0 auto;padding:14px 0 10px;overflow:hidden}
+.worksHead{display:grid;gap:8px;padding:0 20px}
+.worksHead nav{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.page .worksHead nav button{min-height:44px;padding:0 2px;border:0;border-bottom:3px solid var(--edge);border-radius:0;background:none;color:var(--muted);font:inherit;font-size:14px;white-space:nowrap;cursor:pointer}
+.page .worksHead nav button[aria-current=true]{border-color:#1f2e2b;color:var(--ink);font-weight:700}
+.strip{display:flex;flex:1;min-height:0;overflow:auto hidden;scroll-snap-type:x mandatory;scrollbar-width:none}
+.strip::-webkit-scrollbar{display:none}
+.slide{display:flex;flex:0 0 100%;flex-direction:column;gap:6px;min-width:0;padding:6px 20px 0;scroll-snap-align:start;scroll-snap-stop:always}
+.page .slide h3{font-size:20px;line-height:1.35}
+.line{font-size:15px;line-height:1.45;color:var(--muted)}
+.stage{position:relative;flex:1;min-height:150px;overflow:hidden;border-radius:20px;background:#1f2e2b}
+.stage canvas{position:absolute;inset:0;display:block}
+.stage>p:first-child:last-child{padding:40px 20px;color:#fff;text-align:center}
+.page .snap{position:absolute;left:50%;bottom:14px;display:grid;place-content:center;justify-items:center;min-width:170px;min-height:52px;padding:8px 20px;border:0;border-radius:16px;background:var(--mint);color:var(--ink);font:inherit;font-size:17px;font-weight:700;transform:translateX(-50%);animation:rise .35s ease-out;cursor:pointer;user-select:none;-webkit-user-select:none}
+.snap i{display:flex;gap:4px;margin-top:3px}
+.snap i b{width:20px;height:8px;border-radius:3px;background:rgba(24,35,33,.2)}
+.say{min-height:3em;font-size:16px;line-height:1.5}
+.say b{margin-right:4px;font-variant-numeric:tabular-nums}
+.parts{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.page .parts button{min-height:40px;padding:0 12px;border:1.5px dashed var(--edge);border-radius:12px;background:none;color:var(--muted);font:inherit;font-size:14px;cursor:pointer;transition:background .25s,color .25s}
+.page .parts button[data-in=true]{border-style:solid;border-color:transparent;background:var(--wash);color:var(--ink)}
+.page .parts button[aria-pressed=true]{background:#1f2e2b;color:#fff}
+.status{font-size:13px;line-height:1.45;color:var(--muted)}
+.guide{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 14px;font-size:13.5px;line-height:1.4;text-align:center}
+.page .guide button{flex:none;width:44px;height:44px;border:0;border-radius:50%;background:var(--wash);color:var(--ink);font:inherit;font-size:24px;line-height:1;cursor:pointer}
+.page .guide button:disabled{opacity:.35;cursor:default}
+.page .worksHead nav button:hover{background:none}
+.page .snap:hover,.page .joButtons button:first-child:hover,.page .poke button:hover{background:#b5dfd7}
+.page .parts button[aria-pressed=true]:hover,.page .dev button[aria-pressed=true]:hover{background:#1f2e2b}
+/* 조 번역기 */
+.chat{display:flex;flex-direction:column;justify-content:space-between;gap:10px;padding:18px 16px 8px;background:var(--wash)}
+.chat small{display:block;font-size:13px;font-weight:500;color:var(--muted)}
+.dev span{display:inline-block;padding:12px 15px;border-radius:4px 16px 16px;background:#fff;font-size:18px;line-height:1.75}
+.page .dev button{margin:0 1px;padding:2px 5px;border:0;border-radius:6px;background:linear-gradient(transparent 60%,var(--mint) 60%);color:inherit;font:inherit;font-weight:700;cursor:pointer}
+.page .dev button[aria-pressed=true]{background:#1f2e2b;color:#fff}
+.joSays{display:flex;align-items:flex-end;gap:4px}
+.joSays p{flex:1;margin-bottom:40px;padding:12px 15px;border-radius:16px 16px 4px;background:#1f2e2b;color:#fff;font-size:17px;line-height:1.5;animation:pop .22s ease-out}
+.joSays small{color:var(--mint)}
+.joSays b{display:block;font-size:19px}
+.joButtons{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.page .joButtons button{min-height:50px;padding:0 8px;border:0;border-radius:14px;background:var(--mint);color:var(--ink);font:inherit;font-size:15.5px;font-weight:700;cursor:pointer}
+.page .joButtons button+button{background:#fff;box-shadow:inset 0 0 0 1.5px var(--edge)}
+@media(max-height:640px){.page .slide h3{font-size:18px}.line{display:none}.page .worksHead h2{display:none}.page .parts button{min-height:36px;padding:0 9px;font-size:13px}.say{min-height:0}.page .snap{min-height:44px;padding:5px 16px;font-size:15px}.chat{padding:10px 12px 4px}.chat .dev small{display:none}.dev span{padding:8px 12px;font-size:16px;line-height:1.6}.joSays p{margin-bottom:8px;padding:8px 12px;font-size:14.5px;line-height:1.4}.joSays b{font-size:16px}.joSays .sprite{zoom:.72}.page .joButtons button{min-height:44px}}
+.sprite{display:block;flex:none;background-repeat:no-repeat;background-position:0 0;animation:frames 2s infinite}
+@keyframes frames{from{background-position-x:0%}to{background-position-x:100%}}
+@keyframes rise{from{opacity:0;transform:translate(-50%,12px)}}
 /* 달그락들 */
 .team{display:grid;gap:10px;margin:14px 0 0;padding:0;list-style:none}
 .team li{display:flex;align-items:center;gap:12px}
-.team img{flex:none;object-fit:contain}
+.think{position:relative;flex:none;width:64px;height:64px}
+.think img{position:absolute;inset:0;object-fit:contain;opacity:0;animation:think 2.8s steps(1) infinite;animation-delay:inherit}
+.think img:first-child{opacity:1;animation-name:rest}
+.think img:last-child{animation-name:think2}
+@keyframes rest{0%{opacity:1}50%,100%{opacity:0}}
+@keyframes think{0%{opacity:0}50%{opacity:1}62.5%{opacity:0}75%{opacity:1}87.5%,100%{opacity:0}}
+@keyframes think2{0%{opacity:0}62.5%{opacity:1}75%{opacity:0}87.5%{opacity:1}100%{opacity:0}}
 .team b{display:block}
 /* 만드는 사람 */
 .maker{display:grid;gap:10px}
 .photo{display:block;width:100%;max-height:480px;margin-top:6px;border-radius:20px;object-fit:cover}
-.role span{color:var(--muted)}
+.role{font-size:19px;font-weight:700;white-space:nowrap}
+.swap{display:inline-grid}
+.swap i,.swap b{grid-area:1/1;font-style:normal}
+.swap i{color:var(--muted);animation:fadeOld 7s infinite}
+.swap b{animation:showNew 7s infinite}
+/* Independent Maker 가 깜빡, 깜빡 흐려지고 Imagination Manager 로 바뀐다 */
+@keyframes fadeOld{0%,22%{opacity:1;filter:none}25%{opacity:.15}28%{opacity:1}31%{opacity:.15}34%{opacity:.8;filter:none}44%,96%{opacity:0;filter:blur(5px)}100%{opacity:1;filter:none}}
+@keyframes showNew{0%,38%{opacity:0;filter:blur(5px)}50%,92%{opacity:1;filter:none}97%,100%{opacity:0;filter:blur(5px)}}
 .contact{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:4px}
 .contact a,.page .insta{display:flex;align-items:center;justify-content:center;min-height:50px;padding:0 12px;border:1.5px solid var(--edge);border-radius:14px;background:#fff;color:var(--ink);font-weight:700;text-align:center;text-decoration:none}
 .email{font-size:14px;color:var(--muted);overflow-wrap:anywhere}
 .poke{display:grid;gap:12px;margin-top:22px;padding:22px 20px;border-radius:20px;background:var(--wash)}
 .page .poke h3{font-size:18px;line-height:1.45}
 .pokeStage{display:flex;align-items:center;gap:10px;min-height:100px}
-.pokeStage img{flex:none;object-fit:contain;transform-origin:50% 100%}
 .pokeStage b{display:inline-block;padding:9px 15px;border-radius:16px 16px 16px 4px;background:#fff;font-size:18px;animation:pop .22s ease-out}
-.poked{animation:poked .35s ease-out}
 .count{text-align:center}
 .count b{font-size:20px;font-variant-numeric:tabular-nums}
 @keyframes pop{0%{transform:scale(.8)}60%{transform:scale(1.06)}100%{transform:none}}
-@keyframes poked{0%{transform:none}25%{transform:rotate(-9deg) scaleY(.9)}60%{transform:rotate(6deg)}100%{transform:none}}
 /* 신청 */
 .beta{scroll-margin-top:0}
 .beta form{display:grid;gap:8px;margin-top:18px}
@@ -78,7 +126,6 @@
 .beta form .main{margin-top:8px}
 .page .trap{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
 .done{display:grid;justify-items:center;gap:8px;text-align:center;overflow-wrap:anywhere}
-.done img{object-fit:contain}
 .foot{padding-top:32px;font-size:14px}
 .foot a{color:var(--muted)}
-@media(prefers-reduced-motion:reduce){.poked,.pokeStage b{animation:none}}
+@media(prefers-reduced-motion:reduce){.sprite,.hop,.think img,.pokeStage b,.joSays p,.snap,.swap i,.swap b{animation:none}.swap i{display:none}}

@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Sprite from "./sprite";
 import styles from "./hi.module.css";
 
 export default function BetaForm() {
@@ -27,7 +28,7 @@ export default function BetaForm() {
   }
 
   if (done) return <div role="status" className={styles.done}>
-    <img src="/characters/idle.png" alt="" width={120} height={120} />
+    <Sprite motion="dalgrak-dance" size={132} />
     <h2>접수됐어요!</h2>
     <p>준비되면 <b>{email.trim()}</b>로 순서대로 초대할게요.</p>
   </div>;

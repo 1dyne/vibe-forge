@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import Sprite from "./sprite";
 import styles from "./hi.module.css";
 
 const SAY = ["일해라!", "기다리고 있어요"];
@@ -41,7 +42,7 @@ export default function Poke({ instagram }: { instagram: string | null }) {
   return <div className={styles.poke}>
     <h3>메이커가 작업물도 안 올리는 계정을 찾았다면</h3>
     <div className={styles.pokeStage}>
-      <img key={taps} className={taps ? styles.poked : undefined} src="/characters/idle.png" alt="" width={96} height={96} />
+      {taps ? <Sprite key={taps} motion="dalgrak-jump" size={104} once /> : <Sprite motion="dalgrak-wave" size={104} />}
       <p role="status">{taps > 0 && <b key={taps}>{SAY[(taps - 1) % 2]}</b>}</p>
     </div>
     <button type="button" onClick={poke}>콕 찌르기</button>
