@@ -266,6 +266,15 @@ describe("공개 API와 저장소 (파일 저장)", () => {
     expect(again.referrals).toBe(1);
     expect(again.position).toBe(1);
   });
+  it("현장 QR 신청은 도깨비불 없이 메일만으로 받고, 같은 와이파이의 여러 사람을 막지 않는다", async () => {
+    for (let i = 0; i < 20; i++) {
+      const r = await waitlistRoute(post("/api/find/waitlist", { email: `qr${i}@example.com`, fireId: null, privacyConsent: true, marketingConsent: false, ref: null, website: "" }));
+      expect(r.status).toBe(201);
+    }
+    const list = await allWaitlist();
+    expect(list).toHaveLength(20);
+    expect(list[0]).toMatchObject({ email: "qr0@example.com", fireId: null, idea: null });
+  });
   it("삭제 요청이 오면 신청과 그 사람의 도깨비불을 함께 지운다", async () => {
     const find = lookup(chipTree("화분에 물 줄 때를 모르겠어"));
     const { fire } = await (await fireRoute(post("/api/find/fires", { idea: "화분에 물 줄 때를 모르겠어", picked: ["f_pot", "s_soil", "r_light"].map((id) => find(id)), peak: 50 }))).json();
