@@ -47,6 +47,8 @@ export type WorkCard = {
   note?: string;
   /** 먼저 끝나야 하는 카드의 id */
   dependsOn: string[];
+  /** 이 일에 걸리는 날(어림). 일정표가 날짜를 셀 때 쓴다 (lib/schedule.ts) */
+  estDays?: number;
   order: number;
   createdAt: string;
   updatedAt: string;
@@ -142,10 +144,10 @@ export function viewBoard(board: Board, now = Date.now()): BoardView {
 export class BoardError extends Error {}
 
 /** 대장이 카드를 정하거나 고친다. 이미 있는 id는 내용을 고치고 차례·기록은 지킨다. */
-export function upsertCards(board: Board, input: Array<{ id: string; title: string; detail: string; owner: AgentId; dependsOn?: string[]; turn?: CardTurn; ask?: string }>, team: AgentId[], by: AgentId, now = new Date().toISOString()): Board {
+export function upsertCards(board: Board, input: Array<{ id: string; title: string; detail: string; owner: AgentId; dependsOn?: string[]; turn?: CardTurn; ask?: string; estDays?: number }>, team: AgentId[], by: AgentId, now = new Date().toISOString()): Board {
   const ids = new Set(input.map((card) => card.id));
   if (ids.size !== input.length) throw new BoardError("카드 id가 겹쳐요.");
-  const known = new Set([...board.cards.map((card) => card.id), ...ids]);
+  const known = new Set([...board.cards.map((card) => card.id), ...ids, "parts-order"]);
   const existing = new Map(board.cards.map((card) => [card.id, card]));
   const next = [...board.cards];
   input.forEach((card, index) => {
@@ -159,9 +161,9 @@ export function upsertCards(board: Board, input: Array<{ id: string; title: stri
     const before = existing.get(card.id);
     if (before) {
       const at = next.findIndex((c) => c.id === card.id);
-      next[at] = { ...before, title: card.title, detail: card.detail, owner: card.owner, dependsOn: deps, order: index, updatedAt: now };
+      next[at] = { ...before, title: card.title, detail: card.detail, owner: card.owner, dependsOn: deps, order: index, updatedAt: now, ...(card.estDays != null ? { estDays: card.estDays } : {}) };
     } else {
-      next.push({ id: card.id, title: card.title, detail: card.detail, owner: card.owner, turn, ...(card.ask ? { ask: card.ask } : {}), dependsOn: deps, order: index, createdAt: now, updatedAt: now, history: [{ at: now, by, turn, note: "카드를 만들었어요" }] });
+      next.push({ id: card.id, title: card.title, detail: card.detail, owner: card.owner, turn, ...(card.ask ? { ask: card.ask } : {}), dependsOn: deps, ...(card.estDays != null ? { estDays: card.estDays } : {}), order: index, createdAt: now, updatedAt: now, history: [{ at: now, by, turn, note: "카드를 만들었어요" }] });
     }
   });
   // 서로 기다리는 고리가 있으면 아무도 시작하지 못한다.

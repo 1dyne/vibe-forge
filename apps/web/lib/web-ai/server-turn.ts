@@ -10,6 +10,7 @@ import { withVault, type Vault } from "../vault";
 import { toolLabel } from "../tool-labels";
 import { keepSteps, type TurnStep } from "../turn-progress";
 import { balanceOf, chargeTurn, ensureStartCredit } from "./credit";
+import { MIN_BALANCE_USD } from "./credit-core";
 import { parsePhoto, photoProblemText, type RejectedPhoto } from "../photo-rules";
 import { effortForTurn, turnWeight } from "./effort";
 import { STOP_TEXT, emptyTurn, runToolLoop, turnLimits, type TurnResult } from "./loop";
@@ -34,7 +35,6 @@ import { takeDocChanges } from "../design-doc";
 // 주소가 글로 남아 있으므로 다음 턴에 그 링크를 다시 읽을 수 있다(링크 읽기는 대화에 나온 주소만 읽는다).
 
 export type Denial = { status: number; code: string; error: string; balanceUsd?: number };
-export const MIN_BALANCE_USD = () => { const value = Number(process.env.WEB_AI_MIN_BALANCE_USD ?? 0.01); return Number.isFinite(value) && value >= 0 ? value : 0.01; };
 
 /** 잔액이 모자랄 때 사람에게 하는 말. 충전은 곧 열린다 + 지금 바로 이어 가는 두 길 */
 export const CREDIT_EXHAUSTED = "웹 안의 AI에 쓸 잔액을 다 썼어요. 충전은 곧 열려요.\n\n지금 바로 이어 가려면 내 AI를 연결해 쓰시면 돼요. 내 AI로 쓰면 잔액이 줄지 않아요.\n- 커넥터: Claude나 ChatGPT 채팅에 달그락을 연결해요.\n- 연결 앱: 내 컴퓨터에서 달그락 연결 앱을 켜면 이 화면에서 그대로 대화해요.";

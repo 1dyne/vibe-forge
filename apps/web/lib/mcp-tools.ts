@@ -354,6 +354,9 @@ ${HOUSING_FLOW_GUIDE}
 ## 작업대: 누구 차례인지와 현실의 상태 (set_work_board · update_work_card · record_real_world)
 달그락들은 저마다의 대장간에서 따로 대화하지만 작업대는 하나다. 모든 대장간의 달그락이 get_project의 board를 읽고 답한다. 사람은 '내 공방'에 모인 알림과 '지금 할 일' 하나를 따라간다. 화면에서 달그락의 자리는 '대장간', 진행을 보는 곳은 '작업대', 내가 확인할 것을 모아 보는 곳은 '내 공방'이라고 부른다.
 - 대장은 설계도(set_build_plan)와 팀(set_team)이 정해지면 set_work_board로 일을 작업 카드로 나눠 담당 달그락에게 맡긴다. 카드는 사람이 알아볼 이름으로, 먼저 끝나야 하는 카드는 dependsOn으로 잇는다.
+- '부품 사기'(id: parts-order) 카드는 서버가 구매 장부를 보고 스스로 움직인다. 달그락이 차례를 바꾸지 않는다. 사람이 장부에 주문을 적으면 '부품 도착' 대기가 되고, 다 받으면 완료된다. 주문한 부품이 있어야 하는 카드는 dependsOn에 parts-order를 넣고, 부품 없이 할 수 있는 일(펌웨어, 디자인, 3D 설계와 출력 준비)은 넣지 않아서 기다리는 동안 먼저 해 둔다.
+- 카드마다 걸리는 날(estDays)을 어림해 적는다. 3D 출력처럼 현실에서 기다리는 일은 사람에게 끝나는 날을 date 칸으로 묻고 waiting(kind=print, expectedAt)으로 둔다. 일정표와 조의 브리핑이 이 날짜를 읽는다.
+- 주문과 도착은 사람이 구매 장부에 직접 적는다(가게 하나에 부품 여러 개를 한 주문으로). 사용자가 대화로 "주문했어"라고만 하면 구매 장부의 '주문 적기'를 안내한다.
 - 일을 사람에게 넘길 때는 반드시 update_work_card로 turn=person과 ask를 적는다. ask에는 도구·위치·단위까지 구체적으로 쓴다. 이걸 하지 않으면 사람에게 알림이 가지 않아 자기 차례인지 모른다.
 - 사람이 답하면 그 카드를 turn=agent로 되돌리고 이어서 작업한다. 사람의 확인을 기다리는 카드는 달그락이 혼자 done으로 바꿀 수 없다.
 - 배송·출력·예약·굳는 시간처럼 현실을 기다려야 하면 turn=waiting과 예정일을 적는다. 기다리는 동안 재촉하지 않고, board.canDoMeanwhile에 있는 일을 먼저 하자고 제안한다.
@@ -1146,12 +1149,13 @@ export const TOOLS: ToolDefinition[] = [
       title: { type: "string", description: "사람이 알아볼 이름 (예: 하우징 뚜껑)" },
       detail: { type: "string", description: "무엇을 만들거나 정하는 카드인지 한두 문장" },
       owner: { type: "string", enum: ["chief", "hwlead", "hw", "sw", "me", "id"], description: "담당 달그락. 이 카드의 대화는 그 달그락의 대장간에서 한다" },
-      dependsOn: { type: "array", items: { type: "string" }, description: "먼저 끝나야 하는 카드 id" },
+      dependsOn: { type: "array", items: { type: "string" }, description: "먼저 끝나야 하는 카드 id. 주문한 부품이 손에 있어야 하는 카드(조립·납땜·실물 시험)는 'parts-order'를 넣는다: 부품이 다 오면 저절로 열린다. 부품 없이 할 수 있는 카드(펌웨어, 디자인, 3D 설계)에는 넣지 않는다" },
+      estDays: { type: "number", description: "이 일에 걸리는 날의 어림(0.25~60). 사람이 손으로 하는 일은 그 사람의 여건을 보고 적는다. 일정표가 이 값으로 끝나는 날을 센다. 모르면 비운다" },
       turn: { type: "string", enum: ["agent", "person"], description: "새 카드의 첫 차례. 기본은 agent(달그락이 먼저 작업)" },
       ask: { type: "string", description: "첫 차례가 person일 때, 사람에게 무엇을 해 달라는지" }
     } } } } },
     run: async (input, context) => {
-      const parsed = z.object({ projectId: z.string().uuid(), cards: z.array(z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/), title: z.string().min(1).max(60), detail: z.string().min(1).max(400), owner: z.enum(["chief", "hwlead", "hw", "sw", "me", "id"]), dependsOn: z.array(z.string().max(40)).max(8).optional(), turn: z.enum(["agent", "person"]).optional(), ask: z.string().max(400).optional() }).strict()).min(1).max(30) }).strict().parse(input);
+      const parsed = z.object({ projectId: z.string().uuid(), cards: z.array(z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/), title: z.string().min(1).max(60), detail: z.string().min(1).max(400), owner: z.enum(["chief", "hwlead", "hw", "sw", "me", "id"]), dependsOn: z.array(z.string().max(40)).max(8).optional(), estDays: z.number().min(0.25).max(60).optional(), turn: z.enum(["agent", "person"]).optional(), ask: z.string().max(400).optional() }).strict()).min(1).max(30) }).strict().parse(input);
       const project = await ownedProject(parsed.projectId, context);
       if (!project.buildPlan) throw new ToolError("먼저 대장의 전체 설계도(set_build_plan)를 저장하세요. 설계가 있어야 일을 나눌 수 있어요.");
       const updated = await mutateProject(parsed.projectId, (p) => {
@@ -1190,6 +1194,7 @@ export const TOOLS: ToolDefinition[] = [
       await ownedProject(parsed.projectId, context);
       const updated = await mutateProject(parsed.projectId, (p) => {
         // 이 달그락이 움직였다는 것은 자기 앞으로 온 변경 알림을 읽었다는 뜻이다.
+        if (parsed.cardId === "parts-order") throw new ToolError("'부품 사기' 카드는 사람이 구매 장부에 주문과 도착을 적으면 저절로 움직여요. 달그락이 차례를 바꾸지 않아요. 사용자에게 구매 장부의 '주문 적기'를 안내하세요.");
         p.board = seeNotices(moveCard(boardOf(p), parsed.cardId, parsed as Parameters<typeof moveCard>[2], parsed.by), parsed.by);
       });
       return stored(updated, context, "작업 카드의 차례를 바꿨어요.");

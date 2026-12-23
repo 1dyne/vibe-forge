@@ -6,18 +6,17 @@ import { getMakerProfile, getProject, mutateProject, saveMakerProfile } from "..
 import { hasValidOrigin } from "../../../../../lib/request-security";
 import { canAccess, getViewer, notFound, ownerIdOf, unauthorized, withViewerVault } from "../../../../../lib/viewer";
 import { withHardwareLead, AGENTS, emptyProfile, transition, workflowFor } from "../../../../../lib/workflow";
-import { approvedCad, blockingChecks } from "../../../../../lib/build-pipeline";
+import { approvalBlock, blockingChecks } from "../../../../../lib/approval-gate";
+import { approvedCad } from "../../../../../lib/build-pipeline";
 import { pushActivity, recordAssembly, resetStage } from "../../../../../lib/mcp-tools";
 import type { DevProfile, MakerProfile } from "../../../../../lib/project-types";
 import { normalizeDevProfile } from "../../../../../lib/dev-handoff";
-import { unackedRisks } from "../../../../../lib/safety";
 import { validateLog } from "../../../../../lib/contract";
 import { snapshot, RESTORABLE, FIELD_LABEL } from "../../../../../lib/history";
 import { addReferenceByPerson, chooseBlock } from "../../../../../lib/tools/scope-tools";
 import { BLOCK_KEYS } from "../../../../../lib/scope";
 import { AREAS, analysisLine, startBuild } from "../../../../../lib/analysis";
 import { recostPlan } from "../../../../../lib/plan-cost";
-import { fabricationBlockers, fabricationNext } from "../../../../../lib/housing-fit";
 
 // 스키마는 lib/profile-schema.ts 하나로 둔다. 계정 경로와 프로젝트 경로가 서로 다른
 // 모양을 받으면 사람 쪽 값이 한쪽에서만 저장되는 일이 생긴다.
@@ -63,15 +62,13 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
     // 회로 초안은 대화에서 submit_circuit 도구로 들어온다.
     // Electrical rules marked blocked hold back approvals and assembly progress.
     const blocked = blockingChecks(project.build);
-    if (blocked.length && ["approve_circuit", "approve_mockup", "enter_workshop", "assembly_report"].includes(input.action)) {
-      return NextResponse.json({ error: `회로에 꼭 고쳐야 할 문제가 ${blocked.length}건 있어 진행할 수 없어요: ${blocked.map((check) => check.message).join(" / ")} Claude에게 회로를 고쳐 다시 제출해 달라고 해주세요.` }, { status: 409 });
+    if (blocked.length && input.action === "assembly_report") {
+      return NextResponse.json({ error: approvalBlock(project, "approve_circuit")!.message }, { status: 409 });
     }
-    // 출력·제작으로 넘어가는 문: 형태가 임시(부품만)이거나 '다시 확인 필요'가 남아 있으면 3D 승인을 받지 않는다
-    if (input.action === "approve_mockup" && fabricationBlockers(project).length) {
-      return NextResponse.json({ error: `3D 승인을 아직 할 수 없어요. ${fabricationBlockers(project).join(" ")} ${fabricationNext(project)}` }, { status: 409 });
-    }
-    if (input.action === "enter_workshop" && unackedRisks(project).length) {
-      return NextResponse.json({ error: `안전 검토에서 확인할 위험이 ${unackedRisks(project).length}개 있어요. 작업대의 '안전'에서 하나씩 '확인했어요'를 눌러 주세요.` }, { status: 409 });
+    // 승인을 막는 이유는 화면도 같은 것을 미리 보여 준다(lib/approval-gate.ts): 막힌 회로, 임시 형태·'다시 확인 필요', 확인하지 않은 위험
+    if (input.action === "approve_circuit" || input.action === "approve_mockup" || input.action === "enter_workshop") {
+      const block = approvalBlock(project, input.action);
+      if (block) return NextResponse.json({ error: block.message }, { status: 409 });
     }
     const updated = await mutateProject(id, (p) => {
       const w = workflowFor(p);
