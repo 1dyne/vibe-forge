@@ -448,7 +448,7 @@ export function buildFromSubmission(seed: unknown, review: unknown, profile?: Ma
   return { status: buildStatus(checks, evaluator), blueprint, checks, evaluator, artifacts, createdAt: now };
 }
 
-export const blockingChecks = (build: BuildResult | null | undefined) => (build?.checks ?? []).filter((check) => check.severity === "blocked");
+export { blockingChecks } from "./approval-gate";
 
 // The settled product form, when there is one, gives the CAD its outer shape.
 export function approvedCad(build: BuildResult, form?: { shape: ShapePart[]; features: ProductFeature[] }): BuildResult {

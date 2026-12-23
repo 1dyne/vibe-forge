@@ -1,0 +1,50 @@
+// 연결 앱 설치 마법사(app/setup-wizard.tsx)의 규칙. 화면과 서버, 테스트가 같이 읽는다.
+//
+// 알파 테스트에서 가장 많이 막힌 곳이 "터미널을 열고 한 줄을 붙여넣기"였다. 윈도우에서는 파일 하나를 받아
+// 두 번 누르면 되게 한다. 맥은 서명하지 않은 파일을 운영체제가 막아서(설정 앱까지 들어가 풀어야 한다) 아직
+// 터미널이 더 짧은 길이다. 애플 서명(Developer ID)이 생기면 맥도 파일로 바꾼다.
+
+export type SetupOs = "windows" | "mac";
+
+/** 한 줄 설치: Node.js와 git이 없어도 필요한 것을 받아 켜고, 바탕화면에 바로가기를 만든다 (dalgrak-helper의 install/) */
+export const HELPER_INSTALL: Record<SetupOs, string> = {
+  mac: "curl -fsSL https://raw.githubusercontent.com/1dyne/dalgrak-helper/main/install/install.sh | bash",
+  windows: 'powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/1dyne/dalgrak-helper/main/install/install.ps1 | iex"'
+};
+
+export const SETUP_FILE_NAME = "dalgrak-setup.bat";
+export const SETUP_FILE_URL = "/api/helper/setup-file";
+
+/**
+ * 윈도우 설치 파일. 하는 일은 한 줄 설치와 똑같다(그 줄을 대신 쳐 줄 뿐이다).
+ * 안의 글은 영어와 숫자만 쓴다: 명령 프롬프트는 켜질 때의 글자 방식으로 파일을 읽어서 한글을 잘못 끊을 수 있다.
+ * 한글 안내는 설치 스크립트가 한다.
+ */
+export const setupBat = (): string => [
+  "@echo off",
+  "title Dalgrak",
+  "chcp 65001 >nul",
+  HELPER_INSTALL.windows,
+  "echo.",
+  "echo Dalgrak has stopped. Press any key to close this window.",
+  "pause >nul",
+  ""
+].join("\r\n");
+
+/** 마법사의 자리. get 받기 · run 열기 · login 달그락 로그인 · ai ChatGPT 로그인 · done 끝 */
+export type SetupStep = "get" | "run" | "login" | "ai" | "done";
+export const SETUP_STEPS: SetupStep[] = ["get", "run", "login", "ai", "done"];
+
+/**
+ * 서버가 본 것으로 지금 자리를 정한다. 사람이 누르지 않아도 앞으로 가고, 뒤로는 가지 않는다.
+ * - 연결 앱이 켜졌다 → 끝
+ * - 마법사를 연 뒤에 연결 앱이 달그락에 로그인했다(linkedAt이 바뀌었다) → 남은 것은 ChatGPT
+ */
+export function advance(step: SetupStep, seen: { online: boolean; linkedAt: string | null }, linkedBefore: string | null): SetupStep {
+  if (seen.online) return "done";
+  if (seen.linkedAt && seen.linkedAt !== linkedBefore && SETUP_STEPS.indexOf(step) < SETUP_STEPS.indexOf("ai")) return "ai";
+  return step;
+}
+
+/** 한 자리에서 이만큼 멈춰 있으면 막힌 것으로 보고 도움말을 먼저 펼친다. 내려받기가 1~2분 걸리는 run은 더 기다린다 */
+export const STUCK_MS: Record<SetupStep, number> = { get: 60_000, run: 150_000, login: 120_000, ai: 120_000, done: Infinity };

@@ -154,3 +154,10 @@ button .ink-icon,a .ink-icon,summary .ink-icon{vertical-align:-.2em}
 /* 로그인·가입의 주 버튼은 진한 색 하나로 */
 .login-card form button:not(.link-button):not(.join-method):not([type=button]){background:var(--ink-strong);border-color:var(--ink-strong);color:#fff;min-height:44px;font-weight:600}
 .login-card form button:not(.link-button):not(.join-method):not([type=button]):disabled{opacity:.45}
+
+/* 입력창 위에 고정된 승인 줄과, 막힌 이유 (app/approval-bar.tsx) */
+.approval-bar{display:flex;align-items:center;gap:12px;margin:0 0 8px;padding:10px 12px;border-radius:12px;background:#eaf5f2;font-size:13.5px;line-height:1.55}
+.approval-bar>div{flex:1;min-width:0}.approval-bar>button{flex:none}
+.approval-reason,.stage-card .approval-reason,.handoff-card .approval-reason{margin:4px 0 10px;color:#8a4b1f;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.approval-reason .link-button{margin-left:6px}
+.approval-bar .approval-reason{margin:2px 0 0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+@media(max-width:480px){.approval-bar{flex-wrap:wrap}.approval-bar>div{flex-basis:100%}.approval-bar>button{width:100%}}
