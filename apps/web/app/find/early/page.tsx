@@ -1,15 +1,8 @@
-import type { Metadata } from "next";
-import "../fonts";
-import EarlyForm from "./early-form";
+import { redirect } from "next/navigation";
+import { siteOrigin } from "../../../lib/find/site";
 
-export const metadata: Metadata = {
-  title: "대장간 기다리기 · 달그락 대장간",
-  description: "만들고 싶은 걸 말하면 부품, 회로, 조립 설명서까지 같이 만드는 달그락 대장간. 메일을 남기면 열릴 때 먼저 알려 드려요.",
-  robots: { index: false }
-};
-
-// 현장 QR로 들어오는 한 장짜리 신청 화면. 도깨비불 찾기를 거치지 않고 메일만 받는다.
-// 명단은 /find 신청과 같은 곳(find_waitlist)에 쌓이고 /admin/find 에서 보고 CSV로 내려받는다.
-export default function EarlyPage() {
-  return <EarlyForm />;
+// 현장 QR(docs/early-qr)에 적힌 주소. 처음 보는 사람이 찍으므로 메일 칸이 아니라 짧은 소개(/landing)를 먼저 보여 준다.
+// QR 그림을 다시 만들지 않아도 되도록 주소는 그대로 두고 갈 곳만 여기서 정한다. 메일 칸은 /find/wait 에 있다.
+export default async function EarlyQr() {
+  redirect(new URL("/landing?from=qr", await siteOrigin()).href);
 }

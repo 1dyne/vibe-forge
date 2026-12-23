@@ -9,6 +9,6 @@ export async function siteOrigin() {
   return `${proto.split(",")[0]}://${host}`;
 }
 
-export const FIND_TITLE = "내 아이디어, 누가 이미 만들었을까? · 달그락 대장간";
-export const FIND_DESCRIPTION = "만들고 싶은 것이나 요즘 귀찮은 일을 적으면, 다른 사람들이 만들어서 공개한 비슷한 작품을 찾아 드려요.";
+export const FIND_TITLE = "한 줄 적으면 설계도가 나와요 · 달그락 대장간";
+export const FIND_DESCRIPTION = "만들고 싶은 것이나 요즘 귀찮은 일을 적으면, 달그락과 조가 3D 조립 그림과 회로도, 살 것을 바로 보여 줘요.";
 export const COUPON_TEXT = process.env.FIND_COUPON_TEXT?.trim() || null;

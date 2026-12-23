@@ -18,12 +18,9 @@
 .landing .l-top nav a{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;border-radius:9px;font-size:14px;font-weight:600;color:var(--ink);text-decoration:none}
 .landing .l-top nav a:hover{background:var(--wash)}
 /* 첫 화면 */
-.intro.landing .l-hero{min-height:auto;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);text-align:left;justify-items:stretch;align-items:center;gap:44px;padding-top:64px;padding-bottom:72px}
-.landing .l-hero-text{display:grid;gap:18px;justify-items:start}
-.intro.landing .l-hero h1{font-size:clamp(30px,3.6vw,44px);line-height:1.24;margin:0}
+.intro.landing .l-hero{padding-top:36px}
+.intro.landing .l-hero h1{font-size:clamp(28px,3.6vw,42px);line-height:1.24;margin:0}
 .landing h1 mark{background:linear-gradient(transparent 60%,var(--mint) 60%);color:inherit;padding:0 2px}
-.intro.landing .l-sub{font-size:clamp(16px,1.6vw,18px);color:var(--muted);max-width:480px}
-.landing .l-cta{display:grid;gap:14px;width:100%;max-width:440px;margin-top:6px}
 .landing .l-btn{display:flex;align-items:center;gap:14px;min-height:72px;box-sizing:border-box;padding:12px 18px;border:2px solid var(--ink);border-radius:16px;background:#fff;color:var(--ink);text-align:left;text-decoration:none;box-shadow:0 5px 0 var(--ink);transition:transform .1s ease,box-shadow .1s ease}
 .landing .l-btn-main{background:var(--mint)}
 .landing .l-btn:hover{transform:translateY(-2px);box-shadow:0 7px 0 var(--ink)}
@@ -32,44 +29,16 @@
 .landing .l-btn span{flex:1;min-width:0}.landing .l-btn b{display:block;font-size:18px;line-height:1.35}.landing .l-btn small{display:block;font-size:14px;line-height:1.45}
 .landing .l-btn i{font-style:normal;font-size:22px;font-weight:700}
 .intro.landing .l-end .l-foot{margin-top:56px}
-.landing .l-end{display:grid;justify-items:center;text-align:center}.landing .l-end>img{object-fit:contain}
-/* 예시 장면 */
-.landing .l-scene{margin:0;border:1px solid var(--edge);border-radius:16px;background:var(--paper);box-shadow:0 24px 60px rgba(24,35,33,.12);overflow:hidden}
-.landing .l-scene-bar{display:flex;align-items:center;gap:6px;height:38px;padding:0 14px;border-bottom:1px solid var(--line);font-size:13px;font-weight:600}
-.landing .l-scene-bar>i{width:9px;height:9px;border-radius:50%;background:var(--edge)}.landing .l-scene-bar>span{margin-left:8px}
-.landing .l-dots{display:inline-flex;gap:4px;margin-left:6px}.landing .l-dots b{width:8px;height:8px;border-radius:50%;background:#cfd8d5}
-.landing .l-scene-body{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1fr);min-height:330px}
-.landing .l-chat{display:flex;flex-direction:column;gap:10px;padding:16px 14px;font-size:13.5px;line-height:1.55}
-.intro.landing .l-chat p{max-width:92%;font-size:13.5px;color:var(--ink)}
-.landing .l-chat .me{align-self:flex-end;background:#eceeed;border-radius:12px;padding:8px 12px}
-.landing .l-chat .dal{display:flex;gap:8px;align-items:flex-start}.landing .l-chat .dal img{flex:none;object-fit:contain}
-.landing .l-chat .dal span{background:#eaf5f2;border-radius:12px;padding:8px 12px}
-.landing .l-sheet{display:grid;align-content:start;gap:10px;padding:14px;border-left:1px solid var(--line);background:#f7fbfa;font-size:12.5px}
-.landing .l-sheet>b{font-size:14px}
-.landing .l-sheet-3d{display:grid;justify-items:stretch;text-align:center;gap:4px;border:1px solid var(--line);border-radius:10px;background:var(--paper);padding:10px 6px 6px}
-.landing .l-sheet-3d .mockup3d{aspect-ratio:5/4;max-height:none;border:0;border-radius:8px;background:radial-gradient(ellipse at 50% 35%,#fcfefd 0%,#eef6f3 75%,#e3efeb 100%)}
-.landing .l-sheet-3d small button{margin-left:4px;padding:1px 8px;border:1px solid var(--edge);border-radius:999px;background:var(--paper);font:inherit;font-weight:600;color:var(--ink);cursor:pointer}
-.landing .l-sheet-3d svg{width:100%;max-width:180px;height:auto}.landing .l-sheet small{color:var(--muted);font-size:11px}
-.landing .l-sheet ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
-.landing .l-sheet li{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
-.landing .l-sheet li i{width:8px;height:8px;border-radius:50%;background:var(--mint)}.landing .l-sheet li em{margin-left:auto;font-style:normal;font-size:11px;color:#2e6b5c}
-.landing .l-sheet-foot{display:flex;flex-wrap:wrap;gap:6px}.landing .l-sheet-foot span{padding:2px 8px;border-radius:999px;background:var(--wash);font-size:11.5px;color:#2e6b5c;font-weight:600}
-.landing .l-scene figcaption{padding:7px 14px;border-top:1px solid var(--line);font-size:11.5px;color:var(--muted);text-align:right}
-/* 장면은 차례로 뜬다 */
-@keyframes l-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-.landing .l-scene .s1,.landing .l-scene .s2,.landing .l-scene .s3,.landing .l-scene .s4,.landing .l-scene .s5,.landing .l-sheet li{opacity:0;animation:l-in .5s cubic-bezier(.2,.7,.2,1) forwards}
-.landing .l-scene .s1{animation-delay:.2s}.landing .l-scene .s2{animation-delay:.8s}.landing .l-scene .s3{animation-delay:1.5s}.landing .l-scene .s4{animation-delay:2.1s}.landing .l-scene .s5{animation-delay:2.5s}
-.landing .l-sheet .r1{animation-delay:2.8s}.landing .l-sheet .r2{animation-delay:3s}.landing .l-sheet .r3{animation-delay:3.2s}
+.landing .l-end{display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center}
+.landing .l-end .l-btn{width:100%;max-width:440px;margin-top:10px}
+.landing .l-end .l-faq{width:100%;margin-top:56px;text-align:left}
 /* 카드 공통 */
-.landing .l-range article,.landing .l-flow li{border:1px solid var(--line);border-radius:14px;background:var(--paper);padding:20px}
-.landing article b,.landing .l-flow b{display:block;font-size:17px;line-height:1.4}
-.landing article p,.landing .l-flow p{font-size:14.5px;color:var(--muted);margin-top:6px}
-.intro.landing .l-sub b{display:block;margin-bottom:6px;color:var(--ink)}
+.landing .l-flow li{border:1px solid var(--line);border-radius:14px;background:var(--paper);padding:20px}
+.landing .l-flow b{display:block;font-size:17px;line-height:1.4}
+.landing .l-flow p{font-size:14.5px;color:var(--muted);margin-top:6px}
 .landing .l-flow{list-style:none;margin:20px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 .landing .l-flow li{display:grid;gap:14px;align-content:start}
 .landing .l-num{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--mint);font-weight:700;font-size:15px}
-.landing .l-range{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:20px}
-.landing .l-range b{margin-bottom:6px}
 /* 자주 묻는 질문 */
 .landing .l-faq{display:grid;gap:10px;max-width:820px;margin-top:20px}
 .landing .l-faq details{margin:0;border:1px solid var(--line);border-radius:14px;background:var(--paper);padding:0 20px}
@@ -77,27 +46,8 @@
 .intro.landing .l-faq p{padding-bottom:18px;font-size:15px;color:var(--muted)}
 .landing .l-foot{margin-top:56px;font-size:14px;color:var(--muted)}.landing .l-foot a{color:inherit}
 .biz-info{margin-top:14px;font-size:12px;line-height:1.6;color:#6f7d7a;word-break:keep-all}
-@media(max-width:980px){
-  .intro.landing .l-hero{grid-template-columns:minmax(0,1fr);gap:32px;padding-top:40px}
-}
 @media(max-width:760px){
-  .intro.landing section{padding:56px 18px}
-  .intro.landing .l-hero{padding-top:28px;padding-bottom:48px}
-  .intro.landing .l-hero h1{font-size:clamp(28px,8vw,36px)}
-  .landing .l-cta{max-width:none}
-  .landing .l-flow,.landing .l-range{grid-template-columns:minmax(0,1fr)}
-  .landing .l-scene-body{grid-template-columns:minmax(0,1fr);min-height:0}.landing .l-sheet{border-left:0;border-top:1px solid var(--line)}
+  .intro.landing section{padding:48px 18px}
+  .intro.landing .l-hero{padding-top:16px}
+  .landing .l-flow{grid-template-columns:minmax(0,1fr)}
 }
-@media (prefers-reduced-motion:reduce){.landing .l-scene .s1,.landing .l-scene .s2,.landing .l-scene .s3,.landing .l-scene .s4,.landing .l-scene .s5,.landing .l-sheet li{opacity:1;animation:none}}
-.intro.landing .l-demo{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:26px;align-items:start;text-align:left}
-.intro.landing .l-demo-card{margin:0;padding:16px;border:2px solid var(--ink,#232323);border-radius:18px;background:#fff;min-width:0}
-.intro.landing .l-demo-card figcaption{display:grid;gap:4px;margin-bottom:12px}
-.intro.landing .l-demo-card figcaption b{font-size:18px}.intro.landing .l-demo-card figcaption span{font-size:14px;color:#5b564c;line-height:1.6}
-.intro.landing .l-demo-circuit{overflow-x:auto}.intro.landing .l-demo-circuit .muted{display:none}
-.intro.landing .l-demo-bench .guide-bench{touch-action:pan-y;aspect-ratio:4/3}
-.intro.landing .l-demo-step{margin-top:12px;display:grid;gap:2px}.intro.landing .l-demo-step small{color:#7a7468;font-size:12.5px}
-.intro.landing .l-demo-step b{font-size:16px}.intro.landing .l-demo-step p{margin:0;font-size:14px;line-height:1.65;color:#3f3b34;min-height:3.3em}
-.intro.landing .l-demo-nav{display:flex;gap:8px;margin-top:10px}
-.intro.landing .l-demo-nav button{flex:1;min-height:40px;border:1.5px solid var(--ink,#232323);border-radius:10px;background:#fff;font:inherit;font-size:14px;cursor:pointer}
-.intro.landing .l-demo-wait,.intro.landing .l-demo-no3d{color:#7a7468;font-size:14px;padding:24px 0;text-align:center}
-@media (max-width:860px){.intro.landing .l-demo{grid-template-columns:1fr}}

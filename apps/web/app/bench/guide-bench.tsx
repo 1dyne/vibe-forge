@@ -5,7 +5,7 @@ import type { BenchApi } from "./bench-scene";
 
 // 조립 가이드 카드 안의 3D 단계 그림. 3D 작업대와 같은 장면을 쓰고,
 // 가이드의 단계가 바뀌면 그 단계까지 놓인 상태에서 이번 단계 동작을 재생한다.
-export default function GuideBench({ kit, step, replayKey, onFail }: { kit: BenchKit; step: number; replayKey: number; onFail: () => void }) {
+export default function GuideBench({ kit, step, replayKey, onFail, onReady }: { kit: BenchKit; step: number; replayKey: number; onFail: () => void; /** 3D 장면이 다 떠서 재생할 수 있을 때 */ onReady?: () => void }) {
   const mount = useRef<HTMLDivElement>(null);
   const api = useRef<BenchApi | null>(null);
   const [ready, setReady] = useState(false);
@@ -22,7 +22,7 @@ export default function GuideBench({ kit, step, replayKey, onFail }: { kit: Benc
         if (disposed) { a.dispose(); return; }
         api.current = a;
         a.setInsets(0, 0);
-        setReady(true);
+        setReady(true); onReady?.();
       } catch (e) {
         console.error(e);
         if (!disposed) onFail();

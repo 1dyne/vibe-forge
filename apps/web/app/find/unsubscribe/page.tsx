@@ -1,6 +1,6 @@
 import "../fonts";
 import { validUnsubscribe } from "../../../lib/find/broadcast";
-import styles from "../early/early.module.css";
+import styles from "../wait/early.module.css";
 import UnsubscribeButton from "./unsubscribe-button";
 
 export const metadata = { title: "메일 그만 받기 · 달그락 대장간", robots: { index: false } };

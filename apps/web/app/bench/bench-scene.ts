@@ -722,7 +722,7 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
       }
       case "check": {
         if (op.how === "power_on") {
-          for (const tg of op.targets) { const p = parts.get(tg); if (p?.led) { p.led.lens.emissiveIntensity = 2.6 * smooth(t); p.led.glow.intensity = 900 * smooth(t); ((p.led.glow.userData.halo as T.Sprite).material as T.SpriteMaterial).opacity = 0.9 * smooth(t); } }
+          for (const tg of op.targets) { const p = parts.get(tg); if (p?.led) { p.led.lens.emissiveIntensity = 2.6 * smooth(t); p.led.glow.intensity = 900 * smooth(t); ((p.led.glow.userData.halo as T.Sprite).material as T.SpriteMaterial).opacity = 0.9 * smooth(t); } p?.obj.traverse((o) => { if (o.userData.screen) ((o as T.Mesh).material as T.MeshStandardMaterial).emissiveIntensity = 1.4 * smooth(t); }); }
         }
         if ((op.how === "continuity" || op.how === "voltage") && active) {
           const up = kit.steps[current]?.view !== "bottom";

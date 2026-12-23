@@ -1,0 +1,5 @@
+.page{min-height:100dvh;box-sizing:border-box;padding:0 max(18px,calc((100vw - 1080px)/2)) 72px;background:#f3f8f6;font-family:"IBM Plex Sans KR",sans-serif}
+.page header{padding:12px 0 20px}
+.page header a{display:inline-flex;align-items:center;gap:8px;min-height:44px;color:#182321;font-weight:700;text-decoration:none}
+.page header img{object-fit:contain}
+.page h1{margin:0;font-size:clamp(28px,4vw,42px);line-height:1.28;letter-spacing:-.02em}

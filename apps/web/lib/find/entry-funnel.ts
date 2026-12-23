@@ -8,7 +8,7 @@ export const ENTRY_LABEL: Record<Entry, string> = { main: "dalgrak.app · 설명
 
 export const FUNNEL_STEPS = [
   { name: "entry_view", label: "방문", hint: "첫 화면(설명형) 또는 온보딩 첫 화면을 연 세션" },
-  { name: "onboard_done", label: "온보딩 끝", hint: "비슷한 작품 찾기 결과까지 본 세션" },
+  { name: "onboard_done", label: "온보딩 끝", hint: "한 줄 적고 첫 설계도를 본 세션" },
   { name: "join_view", label: "가입 화면", hint: "가입 화면을 연 세션" },
   { name: "signup_done", label: "가입", hint: "가입을 마치고 처음 들어온 세션" },
   { name: "first_project", label: "첫 프로젝트", hint: "온보딩 아이디어가 첫 프로젝트로 만들어진 세션" },

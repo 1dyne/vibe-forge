@@ -1,7 +1,7 @@
 import { classify, normalize, type MakerKind } from "./classify";
 import { PROJECTS, canShowImage, type MakerProject } from "./projects";
 
-// "비슷한 작품 찾아보기"(/find): 한 줄을 적으면 다른 사람들이 공개한 작품 중 비슷한 것을 바로 보여 준다.
+// 첫 설계도 아래 "비슷한 걸 먼저 만든 사람들": 적은 한 줄과 비슷한 공개 작품을 찾는다.
 // 모아 둔 작품이 40개 남짓이라 점수로 고르면 엉뚱한 것이 섞인다. 그래서 주제마다 맞는 작품을 사람이 읽고 짝지어 둔다.
 // projects.json에 작품을 더하면 여기 주제에도 넣는다(빠지면 tests/find.test.ts가 알려 준다).
 export type FoundProject = Pick<MakerProject, "id" | "title_ko" | "summary_ko" | "source" | "source_url" | "author" | "license" | "parts"> & { image: MakerProject["images"][number] | null };

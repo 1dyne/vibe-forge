@@ -63,9 +63,9 @@ export async function landingOg(host: string) {
         </div>
         <div style={{ display: "flex", flexDirection: "column", marginLeft: 40, flex: 1 }}>
           <div style={{ fontFamily: "Jua", fontSize: 30, color: MUTED }}>달그락 대장간</div>
-          <div style={{ fontFamily: "Jua", display: "flex", flexDirection: "column", fontSize: 66, color: INK, lineHeight: 1.2, marginTop: 8 }}><span>내 아이디어,</span><span>누가 이미 만들었을까?</span></div>
+          <div style={{ fontFamily: "Jua", display: "flex", flexDirection: "column", fontSize: 66, color: INK, lineHeight: 1.2, marginTop: 8 }}><span>만들고 싶은 거</span><span>한 줄만 적어 봐요</span></div>
           <div style={{ display: "flex", marginTop: 26, background: SURFACE, border: `2px solid ${LINE}`, borderRadius: "28px 28px 28px 6px", padding: "20px 26px", fontSize: 32, color: INK, lineHeight: 1.45 }}>
-            <div style={{ display: "flex", flexDirection: "column" }}><span>만들고 싶은 걸 적으면</span><span>비슷한 작품을 찾아 드려요.</span></div>
+            <div style={{ display: "flex", flexDirection: "column" }}><span>3D 조립 그림과 회로도를</span><span>바로 보여 줄게요.</span></div>
           </div>
           <div style={{ fontSize: 24, color: MUTED, marginTop: 22 }}>{host}</div>
         </div>

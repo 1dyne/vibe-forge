@@ -20,7 +20,7 @@ export const EVENT_NAMES = ["screen_view", "idea_submit", "dice", "chip_pick", "
   "entry_view", "landing_cta", "onboard_done", "signup_cta", "join_view", "join_google", "join_inapp", "join_inapp_copy", "join_inapp_open", "join_inapp_google", "signup_done", "first_project",
   // 화면이 보내고 있었지만 목록에 없어 버려지던 것
   "gate_about", "software_next", "words_add",
-  // 비슷한 작품 찾기에서 원문을 연 것, 기다리기 화면의 응원하기·일해라
-  "project_open", "cheer_up", "cheer_nag",
+  // 첫 설계도: 글만으로 못 정한 것·부품을 바꿔 본 것·탭, 비슷한 작품의 원문을 연 것, 기다리기 화면의 응원하기·일해라
+  "quick_miss", "quick_pick", "quick_tab", "project_open", "cheer_up", "cheer_nag",
   // 내 조립 설명서(가입 직후 받는 한 장)
   "instruction_view", "instruction_start", "instruction_build", "instruction_change"] as const;

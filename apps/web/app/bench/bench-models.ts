@@ -201,10 +201,11 @@ export function perfboard(k: Kit3D, cols = 18, rows = 14): GridBoard {
 
 /**
  * 브레드보드(400칸형). 원점 = 바닥 가운데. 윗면 y = 8.5.
+ * 행 수가 30보다 많으면 판도 그만큼 길어진다(63행 ≈ 165mm, 830칸형).
  * 행 1..30 = x(왼→오), 열 A..J = z(뒤→앞), 가운데 홈.
  */
 export function breadboard(k: Kit3D, rowsN = 30): GridBoard {
-  const three = k.three, H = 8.5, W = 82, D = 54.6, CH = 1.3; // CH = 가운데 홈 반폭
+  const three = k.three, H = 8.5, W = 82 + (rowsN - 30) * PITCH, D = 54.6, CH = 1.3; // CH = 가운데 홈 반폭
   const pxmm = Math.min(20, 2048 / W);
   const rx = (r: number) => -((rowsN - 1) * PITCH) / 2 + (r - 1) * PITCH;
   const cz = (c: number) => (c < 5 ? -(3.81 + (4 - c) * PITCH) : 3.81 + (c - 5) * PITCH);

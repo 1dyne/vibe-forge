@@ -16,7 +16,7 @@ const Body = z.object({
 
 export async function POST(request: NextRequest) {
   if (!hasValidOrigin(request)) return NextResponse.json({ error: "invalid origin" }, { status: 403 });
-  // 행사장에서는 여러 사람이 같은 와이파이(한 주소)로 QR 신청(/find/early)을 하므로 넉넉히 둔다
+  // 행사장에서는 여러 사람이 같은 와이파이(한 주소)로 QR로 들어와 신청(/find/wait)을 하므로 넉넉히 둔다
   if (!allow("find-waitlist", clientKey(request), 40)) return NextResponse.json({ error: "잠깐 쉬었다 다시 해줘." }, { status: 429 });
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {

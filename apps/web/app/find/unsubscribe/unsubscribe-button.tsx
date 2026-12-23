@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import styles from "../early/early.module.css";
+import styles from "../wait/early.module.css";
 
 export default function UnsubscribeButton({ query }: { query: string }) {
   const [state, setState] = useState<"ask" | "busy" | "done" | "error">("ask");
