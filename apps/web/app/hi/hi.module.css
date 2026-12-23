@@ -11,39 +11,98 @@
 .page button,.page a{touch-action:manipulation}
 .page button:focus-visible,.page a:focus-visible,.page input:focus-visible,.page textarea:focus-visible{outline:3px solid #2e6b5c;outline-offset:2px}
 .lead{padding-top:8px;color:var(--muted)}
-.hero{display:grid;gap:18px;padding-top:22px}
 .page .brand{font-weight:700;font-size:15px;color:#2e6b5c}
 .page .main{display:flex;align-items:center;justify-content:center;width:100%;min-height:58px;padding:0 18px;border:0;border-radius:14px;background:#1f2e2b;color:#fff;font:inherit;font-size:18px;font-weight:700;text-decoration:none;cursor:pointer}
 .page .main:hover:not(:disabled){background:#2c423d}
 .page .main:active{transform:scale(.98)}
 .page .main:disabled{opacity:.6;cursor:default}
-/* 달그락과 조 */
-.talk{display:grid;gap:4px}
-.talk p{position:relative;padding:10px 15px;border-radius:16px;background:var(--wash);font-weight:500}
-.chief,.jo{display:flex;align-items:center;gap:8px}
-.jo{justify-content:flex-end}
-.chief p{border-bottom-left-radius:4px}
-.jo p{border-bottom-right-radius:4px}
-.chief>:first-child{margin:0 -14px 0 -22px}
-.hop{margin:0 -12px 0 -20px;animation:hop 1.5s cubic-bezier(.3,.7,.4,1) .5s both}
-@keyframes hop{0%{transform:translateX(160px)}20%{transform:translate(120px,-26px)}40%{transform:translateX(80px)}60%{transform:translate(40px,-22px)}80%{transform:translateX(12px)}90%{transform:translate(4px,-10px)}100%{transform:none}}
+/* 첫 장면: 하늘을 보다가 라이터를 떠올린다. 내리는 만큼 다음 생각으로 넘어간다 */
+.page>.sky{max-width:none;height:440svh;margin:0 -20px;padding:0}
+.skyPin{position:sticky;top:0;height:100svh;padding:22px 24px;overflow:hidden;color:var(--ink);transition:color .8s}
+.skyPin>*{position:relative;max-width:440px;margin-inline:auto}
+.skyPin>div,.bands,.night{position:absolute;inset:0;max-width:none}
+.bands{display:flex;flex-direction:column}
+.bands i{flex:1}
+.bands i:first-child{flex:1.7}
+.sun{position:absolute;left:62%;bottom:15%;width:84px;height:84px;border-radius:50%;background:#fff3dc;transition:transform 1.1s ease-in}
+.night{background:#17252b;opacity:0;transition:opacity 1.1s}
+.roofs{position:absolute;inset:auto 0 0;width:100%;border-bottom:52px solid #1f2e2b;box-sizing:content-box!important;height:13%;fill:#1f2e2b;overflow:visible}
+.page .skyPin .brand{color:inherit}
+.page .thought{color:inherit;padding-top:9svh;font-size:clamp(28px,8.4vw,36px);line-height:1.4;animation:think-in .5s ease-out}
+.down{position:absolute;right:0;bottom:10px;left:0;color:#fff;font-weight:700;text-align:center}
+.down span{display:inline-block;margin-left:8px;font-size:20px;line-height:1.2;animation:nod 1.4s ease-in-out infinite}
+.phone{position:absolute;top:36%;left:50%;width:170px;height:42%;max-height:330px;border:9px solid #1f2e2b;border-radius:26px;overflow:hidden;opacity:0;transform:translate(-50%,120%) rotate(-5deg);transition:transform .7s cubic-bezier(.2,.8,.3,1),opacity .4s}
+.skyPin[data-step="1"] .phone{opacity:1;transform:translate(-50%,0) rotate(-5deg)}
+.skyPin:not([data-step="0"],[data-step="1"]){color:#fff}
+.skyPin:not([data-step="0"],[data-step="1"]) .sun{transform:translateY(40svh)}
+.skyPin:not([data-step="0"],[data-step="1"]) .night{opacity:1}
+.sketch{position:absolute;top:33%;left:50%;width:min(68vw,40svh,300px);transform:translateX(-46%);overflow:visible;transition:transform .5s cubic-bezier(.3,1.7,.5,1)}
+.pencil path{fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1;opacity:0;transition:stroke-dashoffset 1s ease-out,opacity .2s}
+.pencil path:nth-child(2){stroke-dasharray:none;stroke-dashoffset:0;transition-delay:.5s}
+.fire path{opacity:0;transition:opacity .4s}
+:is(.skyPin[data-step="3"],.skyPin[data-step="4"]) .pencil path{stroke-dashoffset:0;opacity:1}
+:is(.skyPin[data-step="3"],.skyPin[data-step="4"]) .fire path{opacity:1}
+.skyPin[data-step="4"] .sketch{transform:translateX(-46%) scale(1.14) rotate(-3deg)}
+@keyframes think-in{from{opacity:0;transform:translateY(14px)}}
+@keyframes nod{50%{transform:translateY(7px)}}
+/* 대장과 나누는 이야기 */
+.page .talk h2{margin-bottom:14px}
+.talk,.team{display:grid;gap:12px}
+.line{display:flex;align-items:flex-end;gap:6px;opacity:0;transform:translateY(18px);transition:opacity .4s,transform .45s cubic-bezier(.3,1.4,.5,1)}
+.line[data-seen=true]{opacity:1;transform:none}
+.line p{max-width:280px;padding:11px 16px;border-radius:18px 18px 18px 4px;background:var(--wash);font-size:17px;font-weight:500;line-height:1.5}
+.line[data-who=me]{justify-content:flex-end}
+.line[data-who=me] p{border-radius:18px 18px 4px;background:#1f2e2b;color:#fff}
+.line[data-who=jo]{justify-content:flex-end}
+.line[data-who=jo] p{border-radius:18px 18px 4px;background:#fff;box-shadow:inset 0 0 0 1.5px var(--edge)}
+.face{flex:none;width:66px;margin-bottom:-6px}
+.face>*{margin:0 -9px}
+.line[data-who=jo] .face>*{margin:0 -16px}
+.choice{display:flex;justify-content:flex-end;gap:8px}
+.page .choice button{min-height:50px;padding:0 16px;border:1.5px solid #1f2e2b;border-radius:16px;background:none;color:var(--ink);font:inherit;font-size:16px;font-weight:700;cursor:pointer;transition:opacity .3s}
+.page .choice button[aria-pressed=true]{background:#1f2e2b;color:#fff}
+.choice[data-picked] button[aria-pressed=false]{opacity:.55}
+.reply{min-height:78px}
+.reply .line{animation:think-in .4s ease-out}
+.mock{position:relative;display:flex;flex-direction:column;height:min(380px,58svh)}
+/* 같이 만들 달그락들 */
+.team ul{display:grid;grid-template-columns:1fr 1fr;gap:26px 12px;margin:8px 0 0;padding:0;list-style:none}
+.team li{min-width:0;opacity:0}
+.team ul[data-seen=true] li{opacity:1;animation:drop .6s cubic-bezier(.3,1.5,.5,1) backwards}
+.job{display:grid;place-items:center;height:118px;padding:8px 8px 14px;border-radius:16px;background:#1f2e2b;overflow:hidden}
+.job svg{width:100%;height:100%}
+.team li>span{margin:-30px 0 0 2px}
+.team li p{padding:2px 2px 0;font-size:14.5px;line-height:1.45}
+.team li p b{display:block;font-size:15.5px}
+.tags text,.dim text{font-size:11px;font-weight:700;text-anchor:middle;fill:#182321}
+.tags text:first-child,.dim text{fill:#fff}
+.wire path{fill:none;stroke:var(--mint);stroke-width:3;stroke-dasharray:1;animation:draw 3.2s ease-in-out infinite}
+.draft path{fill:none;stroke:#cfe5df;stroke-width:2;stroke-linejoin:round;stroke-dasharray:1;animation:draw 4s ease-in-out infinite}
+.draft path:nth-child(2),.wire path:nth-child(2){animation-delay:.3s}
+.draft path:nth-child(n+3),.wire path:nth-child(3){animation-delay:.6s}
+.code{display:grid;align-content:center;width:100%;margin:0;color:#d9ebe6;font:12px/1.75 ui-monospace,monospace}
+.code span{overflow:hidden;white-space:pre;animation:type 4.5s steps(20) infinite}
+.code span:nth-child(2){color:var(--mint);animation-delay:.4s}
+.code span:nth-child(3){color:#f6c9a0;animation-delay:.8s}
+.code span:nth-child(4){animation-delay:1.2s}
+.paint path{animation:fill 4s infinite}
+.paint path:nth-child(2){animation-delay:.3s}.paint path:nth-child(3){animation-delay:.6s}.paint path:nth-child(4){animation-delay:.9s}.paint path:nth-child(5){animation-delay:1.2s}
+@keyframes drop{from{opacity:0;transform:translateY(-50px)}}
+@keyframes draw{0%{stroke-dashoffset:1}40%,88%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}
+@keyframes type{0%{max-width:0}35%,100%{max-width:100%}}
+@keyframes fill{0%,100%{fill:#52645f}}
+/* 달그락 소개 */
+.intro{display:grid;justify-items:center;gap:10px;text-align:center}
+.page .intro .main{margin-top:12px}
 /* 영상 */
 .film{position:relative;overflow:hidden;border-radius:20px;background:#1f2e2b}
 .film video{display:block;width:100%;aspect-ratio:9/16;object-fit:cover}
 .film div{position:absolute;inset:auto 12px 12px;display:flex;justify-content:space-between}
 .film button{min-height:44px;padding:0 16px;border:0;border-radius:999px;background:rgba(24,35,33,.78);color:#fff;font:inherit;font-size:15px;cursor:pointer}
-/* 요즘 만드는 것들: 화면에 붙어 있는 동안 아래로 내리면 조립되고, 옆으로 넘기면 작업물이 바뀐다 */
-.page>.works{max-width:none;height:460svh;margin:52px -20px 0;padding:0}
-.pin{position:sticky;top:0;display:flex;flex-direction:column;gap:8px;width:100%;max-width:480px;height:100svh;margin:0 auto;padding:14px 0 10px;overflow:hidden}
-.worksHead{display:grid;gap:8px;padding:0 20px}
-.worksHead nav{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
-.page .worksHead nav button{min-height:44px;padding:0 2px;border:0;border-bottom:3px solid var(--edge);border-radius:0;background:none;color:var(--muted);font:inherit;font-size:14px;white-space:nowrap;cursor:pointer}
-.page .worksHead nav button[aria-current=true]{border-color:#1f2e2b;color:var(--ink);font-weight:700}
-.strip{display:flex;flex:1;min-height:0;overflow:auto hidden;scroll-snap-type:x mandatory;scrollbar-width:none}
-.strip::-webkit-scrollbar{display:none}
-.slide{display:flex;flex:0 0 100%;flex-direction:column;gap:6px;min-width:0;padding:6px 20px 0;scroll-snap-align:start;scroll-snap-stop:always}
-.page .slide h3{font-size:20px;line-height:1.35}
-.line{font-size:15px;line-height:1.45;color:var(--muted)}
+/* 지금 만들고 있는 라이터: 화면에 붙어 있는 동안 아래로 내리면 조립된다 */
+.page>.works{max-width:none;height:440svh;margin:52px -20px 0;padding:0}
+.pin{position:sticky;top:0;display:flex;flex-direction:column;gap:10px;width:100%;max-width:480px;height:100svh;margin:0 auto;padding:20px 20px 16px;overflow:hidden}
+.pin .mock{flex:1;min-height:0;height:auto}
 .stage{position:relative;flex:1;min-height:150px;overflow:hidden;border-radius:20px;background:#1f2e2b}
 .stage canvas{position:absolute;inset:0;display:block}
 .stage>p:first-child:last-child{padding:40px 20px;color:#fff;text-align:center}
@@ -57,40 +116,20 @@
 .page .parts button[data-in=true]{border-style:solid;border-color:transparent;background:var(--wash);color:var(--ink)}
 .page .parts button[aria-pressed=true]{background:#1f2e2b;color:#fff}
 .status{font-size:13px;line-height:1.45;color:var(--muted)}
-.guide{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 14px;font-size:13.5px;line-height:1.4;text-align:center}
-.page .guide button{flex:none;width:44px;height:44px;border:0;border-radius:50%;background:var(--wash);color:var(--ink);font:inherit;font-size:24px;line-height:1;cursor:pointer}
-.page .guide button:disabled{opacity:.35;cursor:default}
-.page .worksHead nav button:hover{background:none}
-.page .snap:hover,.page .joButtons button:first-child:hover,.page .poke button:hover{background:#b5dfd7}
-.page .parts button[aria-pressed=true]:hover,.page .dev button[aria-pressed=true]:hover{background:#1f2e2b}
-/* 조 번역기 */
-.chat{display:flex;flex-direction:column;justify-content:space-between;gap:10px;padding:18px 16px 8px;background:var(--wash)}
-.chat small{display:block;font-size:13px;font-weight:500;color:var(--muted)}
-.dev span{display:inline-block;padding:12px 15px;border-radius:4px 16px 16px;background:#fff;font-size:18px;line-height:1.75}
-.page .dev button{margin:0 1px;padding:2px 5px;border:0;border-radius:6px;background:linear-gradient(transparent 60%,var(--mint) 60%);color:inherit;font:inherit;font-weight:700;cursor:pointer}
-.page .dev button[aria-pressed=true]{background:#1f2e2b;color:#fff}
-.joSays{display:flex;align-items:flex-end;gap:4px}
-.joSays p{flex:1;margin-bottom:40px;padding:12px 15px;border-radius:16px 16px 4px;background:#1f2e2b;color:#fff;font-size:17px;line-height:1.5;animation:pop .22s ease-out}
-.joSays small{color:var(--mint)}
-.joSays b{display:block;font-size:19px}
-.joButtons{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.page .joButtons button{min-height:50px;padding:0 8px;border:0;border-radius:14px;background:var(--mint);color:var(--ink);font:inherit;font-size:15.5px;font-weight:700;cursor:pointer}
-.page .joButtons button+button{background:#fff;box-shadow:inset 0 0 0 1.5px var(--edge)}
-@media(max-height:640px){.page .slide h3{font-size:18px}.line{display:none}.page .worksHead h2{display:none}.page .parts button{min-height:36px;padding:0 9px;font-size:13px}.say{min-height:0}.page .snap{min-height:44px;padding:5px 16px;font-size:15px}.chat{padding:10px 12px 4px}.chat .dev small{display:none}.dev span{padding:8px 12px;font-size:16px;line-height:1.6}.joSays p{margin-bottom:8px;padding:8px 12px;font-size:14.5px;line-height:1.4}.joSays b{font-size:16px}.joSays .sprite{zoom:.72}.page .joButtons button{min-height:44px}}
+.page .snap:hover,.page .poke button:hover{background:#b5dfd7}
+.page .parts button[aria-pressed=true]:hover,.page .choice button[aria-pressed=true]:hover{background:#1f2e2b}
+@media(max-height:640px){.page .pin{gap:6px;padding-top:12px}.page .pin h2{font-size:19px}.pin h2 br{display:none}.page .parts button{min-height:36px;padding:0 9px;font-size:13px}.say{min-height:0}.page .snap{min-height:44px;padding:5px 16px;font-size:15px}}
 .sprite{display:block;flex:none;background-repeat:no-repeat;background-position:0 0;animation:frames 2s infinite}
 @keyframes frames{from{background-position-x:0%}to{background-position-x:100%}}
 @keyframes rise{from{opacity:0;transform:translate(-50%,12px)}}
-/* 달그락들 */
-.team{display:grid;gap:10px;margin:14px 0 0;padding:0;list-style:none}
-.team li{display:flex;align-items:center;gap:12px}
-.think{position:relative;flex:none;width:64px;height:64px}
+/* 생각하는 달그락 */
+.think{display:block;position:relative;flex:none;width:72px;height:72px}
 .think img{position:absolute;inset:0;object-fit:contain;opacity:0;animation:think 2.8s steps(1) infinite;animation-delay:inherit}
 .think img:first-child{opacity:1;animation-name:rest}
 .think img:last-child{animation-name:think2}
 @keyframes rest{0%{opacity:1}50%,100%{opacity:0}}
 @keyframes think{0%{opacity:0}50%{opacity:1}62.5%{opacity:0}75%{opacity:1}87.5%,100%{opacity:0}}
 @keyframes think2{0%{opacity:0}62.5%{opacity:1}75%{opacity:0}87.5%{opacity:1}100%{opacity:0}}
-.team b{display:block}
 /* 만드는 사람 */
 .maker{display:grid;gap:10px}
 .photo{display:block;width:100%;max-height:480px;margin-top:6px;border-radius:20px;object-fit:cover}
@@ -128,4 +167,4 @@
 .done{display:grid;justify-items:center;gap:8px;text-align:center;overflow-wrap:anywhere}
 .foot{padding-top:32px;font-size:14px}
 .foot a{color:var(--muted)}
-@media(prefers-reduced-motion:reduce){.sprite,.hop,.think img,.pokeStage b,.joSays p,.snap,.swap i,.swap b{animation:none}.swap i{display:none}}
+@media(prefers-reduced-motion:reduce){.sprite,.think img,.pokeStage b,.snap,.swap i,.swap b,.thought,.down span,.team li,.job *,.reply .line{animation:none!important}.line,.skyPin *{transition:none}.swap i{display:none}}
