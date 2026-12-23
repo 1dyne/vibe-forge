@@ -3,7 +3,7 @@ import { sessionSecretFrom, userTokenFrom, verifySession } from "./lib/session";
 import { publicUrl } from "./lib/request-security";
 import { villageClosedPath } from "./lib/find/village-open";
 
-const publicPaths = new Set(["/login", "/landing", "/find", "/join", "/terms", "/privacy", "/api/link", "/u", "/auth/verify", "/auth/reset", "/api/mcp", "/oauth/authorize", "/api/session", "/api/health", "/characters/idle.png", "/characters/thinking_1.png", "/characters/thinking_2.png", "/manifest.webmanifest", "/llms.txt", "/robots.txt", "/sitemap.xml", "/icon.png", "/apple-icon.png"]);
+const publicPaths = new Set(["/login", "/landing", "/hi", "/find", "/join", "/terms", "/privacy", "/api/link", "/u", "/auth/verify", "/auth/reset", "/api/mcp", "/oauth/authorize", "/api/session", "/api/health", "/characters/idle.png", "/characters/thinking_1.png", "/characters/thinking_2.png", "/manifest.webmanifest", "/llms.txt", "/robots.txt", "/sitemap.xml", "/icon.png", "/apple-icon.png"]);
 // The install prompt fetches the manifest and icons before anyone logs in.
 // /api/mcp/ authenticates with the participant token in its path; /u/<token>
 // is the older dashboard link form (new links use /u#<token>).
@@ -11,7 +11,7 @@ const publicPaths = new Set(["/login", "/landing", "/find", "/join", "/terms", "
 // (도우미 자리는 Bearer 토큰, 화면 자리는 로그인 세션).
 // /api/device/v1/ 는 만든 기기가 기기 열쇠(Bearer dgk_…)로 오는 자리다. 각 라우트가 직접 확인한다(lib/device/http.ts).
 // 달그락 그림은 가입 전 소개 화면에서도 보여야 한다.
-const publicPrefixes = ["/characters/", "/landing/", "/api/helper/", "/api/device/v1/", "/icons/", "/demo/", "/api/mcp/", "/u/", "/.well-known/", "/api/oauth/", "/api/auth/", "/find/", "/f/", "/api/find/"];
+const publicPrefixes = ["/hi/", "/api/hi/", "/characters/", "/landing/", "/api/helper/", "/api/device/v1/", "/icons/", "/demo/", "/api/mcp/", "/u/", "/.well-known/", "/api/oauth/", "/api/auth/", "/find/", "/f/", "/api/find/"];
 // 온보딩 전용 도메인(쉼표로 여러 개). 이 도메인의 첫 화면은 바로 도깨비불 찾기(/find)다.
 const landingHosts = () => (process.env.FIND_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
 

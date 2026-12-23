@@ -7,6 +7,8 @@ import { MailRow, NoticeForm, PlanAdmin, ReportRow, SyncButton } from "./village
 import { latestNotices, listMail, listPlans, listReports } from "../../../lib/find/village-store";
 import { notionEnabled } from "../../../lib/find/notion";
 import CouponToggle from "./coupon-toggle";
+import BetaList from "./beta-list";
+import { listBeta } from "../../../lib/find/hi-store";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +41,7 @@ export default async function FindAdmin() {
         ))}
       </section>
       <EntryFunnelView funnel={funnel} />
+      <BetaList rows={await listBeta()} />
       <h2 style={{ fontSize: 16 }}>대기 명단 ({waitlist.length})</h2>
       <div style={{ overflowX: "auto" }}>
         <table style={{ borderCollapse: "collapse", width: "100%", background: "white" }}>

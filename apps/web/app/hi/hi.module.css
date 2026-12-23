@@ -1,0 +1,84 @@
+/* 현장 QR로 여는 소개. 대장간과 같은 민트 바탕·진한 먹색·민트 형광펜. 휴대폰 폭이 기본이다. */
+.page{--ink:#182321;--muted:#52645f;--mint:#9DD2C8;--wash:#e0f0ec;--edge:#b9cfc8;min-height:100dvh;padding:0 20px 28px;background:#f3f8f6;color:var(--ink);font-family:var(--font-sans),sans-serif;font-size:16px;line-height:1.65;word-break:keep-all}
+.page *{box-sizing:border-box}
+.page>*{max-width:440px;margin:0 auto}
+.page>section{padding:52px 0 0}
+.page p,.page h1,.page h2,.page h3{margin:0}
+.page h1,.page h2,.page h3{font-weight:700;letter-spacing:-.02em;color:var(--ink)}
+.page h1{font-size:29px;line-height:1.36}
+.page h2{font-size:24px;line-height:1.38}
+.page mark{padding:0 2px;background:linear-gradient(transparent 60%,var(--mint) 60%);color:inherit}
+.page button,.page a{touch-action:manipulation}
+.page button:focus-visible,.page a:focus-visible,.page input:focus-visible,.page textarea:focus-visible{outline:3px solid #2e6b5c;outline-offset:2px}
+.lead{padding-top:8px;color:var(--muted)}
+.hero{display:grid;gap:18px;padding-top:22px}
+.page .brand{font-weight:700;font-size:15px;color:#2e6b5c}
+.page .main{display:flex;align-items:center;justify-content:center;width:100%;min-height:58px;padding:0 18px;border:0;border-radius:14px;background:#1f2e2b;color:#fff;font:inherit;font-size:18px;font-weight:700;text-decoration:none;cursor:pointer}
+.page .main:hover:not(:disabled){background:#2c423d}
+.page .main:active{transform:scale(.98)}
+.page .main:disabled{opacity:.6;cursor:default}
+/* 달그락과 조 */
+.talk{display:grid;gap:4px}
+.talk p{position:relative;padding:10px 15px;border-radius:16px;background:var(--wash);font-weight:500}
+.chief,.jo{display:flex;align-items:center;gap:8px}
+.jo{justify-content:flex-end}
+.chief p{border-bottom-left-radius:4px}
+.jo p{border-bottom-right-radius:4px}
+.chief :global(.avatar.large){flex:none;width:132px;height:136px;margin:0 0 0 -8px}
+.jo img{flex:none;object-fit:contain}
+/* 영상 */
+.film{position:relative;overflow:hidden;border-radius:20px;background:#1f2e2b}
+.film video{display:block;width:100%;aspect-ratio:9/16;object-fit:cover}
+.film div{position:absolute;inset:auto 12px 12px;display:flex;justify-content:space-between}
+.film button{min-height:44px;padding:0 16px;border:0;border-radius:999px;background:rgba(24,35,33,.78);color:#fff;font:inherit;font-size:15px;cursor:pointer}
+/* 하늘색 라이터 */
+.sky{display:grid;gap:12px;margin-top:18px}
+.stage{position:relative;height:340px;overflow:hidden;border-radius:20px;background:#1f2e2b;touch-action:pan-y;cursor:grab}
+.stage canvas{display:block}
+.stage p{padding:40px 20px;color:#fff;text-align:center}
+.colors{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:0;padding:0;list-style:none}
+.colors li{display:grid;place-items:center;height:34px;border-radius:9px;background:var(--wash);color:var(--ink);font-size:11.5px;transition:background .25s}
+.page .sky button,.page .poke button{min-height:54px;border:0;border-radius:14px;background:var(--mint);color:var(--ink);font:inherit;font-size:17px;font-weight:700;cursor:pointer;user-select:none;-webkit-user-select:none}
+.page .sky button:active,.page .poke button:active{transform:scale(.97)}
+.small{font-size:14px;color:var(--muted);text-align:center}
+.page .note{padding-top:14px}
+/* 달그락들 */
+.team{display:grid;gap:10px;margin:14px 0 0;padding:0;list-style:none}
+.team li{display:flex;align-items:center;gap:12px}
+.team img{flex:none;object-fit:contain}
+.team b{display:block}
+/* 만드는 사람 */
+.maker{display:grid;gap:10px}
+.photo{display:block;width:100%;max-height:480px;margin-top:6px;border-radius:20px;object-fit:cover}
+.role span{color:var(--muted)}
+.contact{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:4px}
+.contact a,.page .insta{display:flex;align-items:center;justify-content:center;min-height:50px;padding:0 12px;border:1.5px solid var(--edge);border-radius:14px;background:#fff;color:var(--ink);font-weight:700;text-align:center;text-decoration:none}
+.email{font-size:14px;color:var(--muted);overflow-wrap:anywhere}
+.poke{display:grid;gap:12px;margin-top:22px;padding:22px 20px;border-radius:20px;background:var(--wash)}
+.page .poke h3{font-size:18px;line-height:1.45}
+.pokeStage{display:flex;align-items:center;gap:10px;min-height:100px}
+.pokeStage img{flex:none;object-fit:contain;transform-origin:50% 100%}
+.pokeStage b{display:inline-block;padding:9px 15px;border-radius:16px 16px 16px 4px;background:#fff;font-size:18px;animation:pop .22s ease-out}
+.poked{animation:poked .35s ease-out}
+.count{text-align:center}
+.count b{font-size:20px;font-variant-numeric:tabular-nums}
+@keyframes pop{0%{transform:scale(.8)}60%{transform:scale(1.06)}100%{transform:none}}
+@keyframes poked{0%{transform:none}25%{transform:rotate(-9deg) scaleY(.9)}60%{transform:rotate(6deg)}100%{transform:none}}
+/* 신청 */
+.beta{scroll-margin-top:0}
+.beta form{display:grid;gap:8px;margin-top:18px}
+.beta form>label{font-weight:700;color:var(--ink)}
+.beta label small{font-weight:400;font-size:14px;color:var(--muted)}
+.page .beta textarea,.page .beta input[type=email]{width:100%;margin:0 0 8px;padding:14px;border:1.5px solid var(--edge);border-radius:14px;background:#fff;color:var(--ink);font:inherit;font-size:17px}
+.beta textarea{resize:vertical}
+.beta form .check{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:500;cursor:pointer}
+.check input{flex:none;width:22px;height:22px;margin:0;accent-color:#2e6b5c}
+.fine{font-size:13.5px;color:var(--muted)}
+.error{color:#a5341f;font-weight:700}
+.beta form .main{margin-top:8px}
+.page .trap{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+.done{display:grid;justify-items:center;gap:8px;text-align:center;overflow-wrap:anywhere}
+.done img{object-fit:contain}
+.foot{padding-top:32px;font-size:14px}
+.foot a{color:var(--muted)}
+@media(prefers-reduced-motion:reduce){.poked,.pokeStage b{animation:none}}
