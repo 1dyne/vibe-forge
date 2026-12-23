@@ -17,7 +17,7 @@
 .page .main:active{transform:scale(.98)}
 .page .main:disabled{opacity:.6;cursor:default}
 /* 첫 장면: 하늘을 보다가 라이터를 떠올린다. 내리는 만큼 다음 생각으로 넘어간다 */
-.page>.sky{max-width:none;height:440svh;margin:0 -20px;padding:0}
+.page>.sky{max-width:none;height:360svh;margin:0 -20px;padding:0}
 .skyPin{position:sticky;top:0;height:100svh;padding:22px 24px;overflow:hidden;color:var(--ink);transition:color .8s}
 .skyPin>*{position:relative;max-width:440px;margin-inline:auto}
 .skyPin>div,.bands,.night{position:absolute;inset:0;max-width:none}
@@ -31,18 +31,17 @@
 .page .thought{color:inherit;padding-top:9svh;font-size:clamp(28px,8.4vw,36px);line-height:1.4;animation:think-in .5s ease-out}
 .down{position:absolute;right:0;bottom:10px;left:0;color:#fff;font-weight:700;text-align:center}
 .down span{display:inline-block;margin-left:8px;font-size:20px;line-height:1.2;animation:nod 1.4s ease-in-out infinite}
-.phone{position:absolute;top:36%;left:50%;width:170px;height:42%;max-height:330px;border:9px solid #1f2e2b;border-radius:26px;overflow:hidden;opacity:0;transform:translate(-50%,120%) rotate(-5deg);transition:transform .7s cubic-bezier(.2,.8,.3,1),opacity .4s}
-.skyPin[data-step="1"] .phone{opacity:1;transform:translate(-50%,0) rotate(-5deg)}
 .skyPin:not([data-step="0"],[data-step="1"]){color:#fff}
+.skyPin[data-step="1"] .sun{transform:translateY(7svh)}
 .skyPin:not([data-step="0"],[data-step="1"]) .sun{transform:translateY(40svh)}
 .skyPin:not([data-step="0"],[data-step="1"]) .night{opacity:1}
 .sketch{position:absolute;top:33%;left:50%;width:min(68vw,40svh,300px);transform:translateX(-46%);overflow:visible;transition:transform .5s cubic-bezier(.3,1.7,.5,1)}
 .pencil path{fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1;opacity:0;transition:stroke-dashoffset 1s ease-out,opacity .2s}
 .pencil path:nth-child(2){stroke-dasharray:none;stroke-dashoffset:0;transition-delay:.5s}
 .fire path{opacity:0;transition:opacity .4s}
-:is(.skyPin[data-step="3"],.skyPin[data-step="4"]) .pencil path{stroke-dashoffset:0;opacity:1}
-:is(.skyPin[data-step="3"],.skyPin[data-step="4"]) .fire path{opacity:1}
-.skyPin[data-step="4"] .sketch{transform:translateX(-46%) scale(1.14) rotate(-3deg)}
+:is(.skyPin[data-step="2"],.skyPin[data-step="3"]) .pencil path{stroke-dashoffset:0;opacity:1}
+:is(.skyPin[data-step="2"],.skyPin[data-step="3"]) .fire path{opacity:1}
+.skyPin[data-step="3"] .sketch{transform:translateX(-46%) scale(1.14) rotate(-3deg)}
 @keyframes think-in{from{opacity:0;transform:translateY(14px)}}
 @keyframes nod{50%{transform:translateY(7px)}}
 /* 대장과 나누는 이야기 */
