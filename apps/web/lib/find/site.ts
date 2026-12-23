@@ -9,6 +9,6 @@ export async function siteOrigin() {
   return `${proto.split(",")[0]}://${host}`;
 }
 
-export const FIND_TITLE = "내 도깨비불 찾기 · 달그락 대장간";
-export const FIND_DESCRIPTION = "만들고 싶은 거, 아니면 요즘 귀찮은 거 하나만 줘봐. 장작을 넣어 네 도깨비불을 찾고, 닮은 메이커 프로젝트까지 보여줄게.";
+export const FIND_TITLE = "내 아이디어, 누가 이미 만들었을까? · 달그락 대장간";
+export const FIND_DESCRIPTION = "만들고 싶은 것이나 요즘 귀찮은 일을 적으면, 다른 사람들이 만들어서 공개한 비슷한 작품을 찾아 드려요.";
 export const COUPON_TEXT = process.env.FIND_COUPON_TEXT?.trim() || null;

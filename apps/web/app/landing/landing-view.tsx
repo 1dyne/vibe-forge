@@ -9,8 +9,8 @@ import { FAQ } from "./faq";
 
 const LandingDemo = dynamic(() => import("./landing-demo"), { ssr: false, loading: () => <p className="l-demo-wait">예시를 불러오는 중이에요…</p> });
 
-// dalgrak.app 첫 화면. 달그락이 무엇인지 한 번에 알게 하고, 할 일은 두 가지만 둔다: 대장간 기다리기(메일) / find 달그락.
-// 순서: 한 줄 설명과 두 버튼 → 세 걸음 → 받는 것(회로도·3D 조립 예시) → 되는 것/안 되는 것 → 자주 묻는 질문 셋.
+// dalgrak.app 첫 화면. 달그락이 무엇인지 한 번에 알게 하고, 할 일은 두 가지만 둔다: 대장간 기다리기(메일) / 비슷한 작품 찾아보기(/find).
+// 순서: 한 줄 설명과 두 버튼 → 세 걸음 → 받는 것(회로도·3D 조립 예시) → 되는 것/안 되는 것 → 자주 묻는 질문 셋 → 같은 두 버튼 한 번 더.
 // '하드웨어'라는 말을 모르는 사람에게 먼저 말을 건다. 검색·AI가 읽을 자세한 글은 public/llms.txt가 맡는다.
 // 색과 말풍선은 대장간 안(css/mint.css)과 같다.
 
@@ -69,6 +69,20 @@ function HeroScene() {
   </figure>;
 }
 
+/** 이 화면에서 할 수 있는 두 가지. 단추마다 누르면 무엇이 되는지 한 줄로 적는다 */
+function Choices({ go, where }: { go: (where: string) => () => void; where: string }) {
+  return <div className="l-cta">
+    <a className="l-btn l-btn-main" href="/find/early" onClick={go(`wait-${where}`)}>
+      <svg viewBox="0 0 24 24" aria-hidden><path d="M6 10a6 6 0 0 1 12 0v4l2 3H4l2-3zM10 20h4" /></svg>
+      <span><b>달그락 대장간 기다리기</b><small>다 지어지면 메일로 가장 먼저 알려 줘요</small></span><i aria-hidden>→</i>
+    </a>
+    <a className="l-btn" href="/find" onClick={go(`find-${where}`)}>
+      <svg viewBox="0 0 24 24" aria-hidden><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5 21 21" /></svg>
+      <span><b>비슷한 작품 찾아보기</b><small>내 아이디어, 누가 이미 만들었을까?</small></span><i aria-hidden>→</i>
+    </a>
+  </div>;
+}
+
 export default function LandingView() {
   useEffect(() => { rememberEntry("main"); track("entry_view", { entry: "main", page: "landing" }); }, []);
   const go = (where: string) => () => { rememberEntry("main"); track("landing_cta", { entry: "main", where }); };
@@ -82,11 +96,7 @@ export default function LandingView() {
       <div className="l-hero-text">
         <h1>이런 거 어디 안 파나?<br /><mark>없으면, 만들어 볼까요?</mark></h1>
         <p className="l-sub"><b>달그락 대장간은 만들고 싶은 물건을 말하면, 나만의 조립 설명서를 만들어 주는 곳이에요.</b>어떤 부품을 사서, 어디에 꽂고, 어떤 순서로 조립하는지. 전자회로와 코딩이 처음이어도 AI 도깨비들이 처음부터 같이 설계해요.</p>
-        <div className="l-cta">
-          <a className="btn-main" href="/find/early" onClick={go("wait")}>대장간 기다리기</a>
-          <a className="btn-main l-ghost" href="/find" onClick={go("find")}>find 달그락</a>
-        </div>
-        <p className="btn-sub">메일을 남기면 대장간이 열릴 때 알려 드려요. 먼저 놀아 보고 싶다면 find 달그락에서 내 아이디어로 도깨비불을 만들어 보세요. 가입은 필요 없어요.</p>
+        <Choices go={go} where="hero" />
       </div>
       <HeroScene />
     </section>
@@ -111,9 +121,15 @@ export default function LandingView() {
       </div>
     </section>
 
-    <section className="l-end">
+    <section>
       <Reveal><h2>자주 묻는 질문</h2></Reveal>
       <div className="l-faq">{FAQ.map((f) => <details key={f.q}><summary>{f.q}</summary><p>{f.a}</p></details>)}</div>
+    </section>
+
+    <section className="l-end">
+      <img src="/characters/idle.png" alt="" width={96} height={96} loading="lazy" />
+      <h2>만들고 싶은 게 떠올랐나요?</h2>
+      <Choices go={go} where="end" />
       <p className="l-foot"><a href="/terms">이용약관</a> · <a href="/privacy">개인정보 처리방침</a></p>
       <BizInfo />
     </section>

@@ -39,6 +39,19 @@ describe("받아 적기 문장", () => {
   });
 });
 
+describe("비슷한 작품 찾기", () => {
+  it("아이디어 한 줄에 맞는 공개 작품을 찾고, 없으면 없다고 한다", async () => {
+    const { findSimilar, TOPIC_PROJECT_IDS } = await import("../apps/web/lib/find/search");
+    const ids = (idea: string) => findSimilar(idea).projects.map((p) => p.id);
+    expect(ids("화분에 물 주는 걸 자꾸 까먹어")).toEqual(["nano-soil-moisture-led", "smart-plant-soil-monitor", "diy-plant-moisture-rgb", "higrow"]);
+    for (const example of ["고양이가 밥을 먹었는지 궁금해", "현관문을 잠갔는지 불안해", "누워서 불 끄고 싶어", "오래 앉아 있어서 허리가 아파"]) expect(ids(example).length).toBeGreaterThan(1);
+    expect(ids("재고를 하나씩 세기 힘들어")).toEqual([]);
+    expect(findSimilar("몰래 촬영하는 화분")).toMatchObject({ safety: { ok: false }, projects: [] });
+    // 모아 둔 작품은 모두 어느 주제에선가 나온다
+    expect([...TOPIC_PROJECT_IDS].sort()).toEqual(PROJECTS.map((p) => p.id).sort());
+  });
+});
+
 describe("규칙 기반 판별", () => {
   it("앱·웹 일은 소프트웨어, 손에 잡히는 물건은 하드웨어, 둘 다면 쌍둥이, 모양이 먼저면 디자인", () => {
     expect(classify("고양이 모양 키링 예쁘게 만들고 싶어").kind).toBe("design");

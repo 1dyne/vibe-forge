@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { track } from "../track";
+import Cheer from "./cheer";
 import styles from "./early.module.css";
 
 export default function EarlyForm() {
@@ -36,13 +37,13 @@ export default function EarlyForm() {
         <img src="/characters/idle.png" alt="대장 달그락" width={120} height={120} />
         {done ? (
           <div role="status" className={styles.done}>
-            <h1>신청됐어요!</h1>
-            <p>달그락 대장간이 열리면 <b>{email.trim()}</b>로 먼저 알려 드릴게요.</p>
+            <h1>기다려 줘서 고마워요!</h1>
+            <p>대장간이 다 지어지면 <b>{email.trim()}</b>로 가장 먼저 알려줄게요!</p>
           </div>
         ) : (
           <>
-            <h1>대장간 기다리기</h1>
-            <p>달그락 대장간은 만들고 싶은 물건을 말하면 부품 목록, 회로도, 조립 설명서를 만들어 주는 곳이에요. 메일을 남기면 열릴 때 먼저 알려 드릴게요.</p>
+            <h1>열심히 고치고 있어요!<br />대장간이 다 지어지면<br />가장 먼저 알려줄게요!</h1>
+            <p>달그락 대장간은 만들고 싶은 물건을 말하면 부품 목록, 회로도, 조립 설명서를 만들어 주는 곳이에요. <a href="/landing">더 알아보기</a></p>
             <form onSubmit={(e) => { e.preventDefault(); if (privacy && !busy) void join(); }}>
               <label htmlFor="early-email">이메일</label>
               <input id="early-email" className={styles.email} type="email" required maxLength={254} autoComplete="email" inputMode="email" placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -51,10 +52,16 @@ export default function EarlyForm() {
               <p className={styles.fine}>수집 항목: 이메일 · 목적: 대장간 오픈 알림 · 보관: 오픈 안내 후 6개월 또는 삭제 요청 시까지. 동의하지 않아도 되지만, 그러면 알림을 보낼 수 없어요. <a href="/privacy" target="_blank">개인정보 처리방침</a></p>
               <label className={styles.check}><input type="checkbox" checked={marketing} onChange={(e) => setMarketing(e.target.checked)} /><span><b>[선택]</b> 오픈 이후 새 소식·이벤트 받기</span></label>
               {error && <p className={styles.error} role="alert">{error}</p>}
-              <button type="submit" disabled={busy || !privacy || !email}>{busy ? "신청하는 중…" : "대장간 기다리기"}</button>
+              <button type="submit" disabled={busy || !privacy || !email}>{busy ? "신청하는 중…" : "메일 남기고 기다리기"}</button>
             </form>
           </>
         )}
+        <Cheer />
+        <section className={styles.dain}>
+          <h2>‘다인’은 누구인가요?</h2>
+          <p>“이대로는 재활 탈출 못하겠다!” 싶어 시작한 첫 프로젝트가 웨어러블 보행 장치였던 바람에, 나에게 필요한 것을 내가 만들기 시작한 메이커.</p>
+          <p><b>누구든지 자기의 상상을 꿈꾸며 살 수 있기를!</b></p>
+        </section>
       </section>
     </main>
   );

@@ -23,9 +23,16 @@
 .intro.landing .l-hero h1{font-size:clamp(30px,3.6vw,44px);line-height:1.24;margin:0}
 .landing h1 mark{background:linear-gradient(transparent 60%,var(--mint) 60%);color:inherit;padding:0 2px}
 .intro.landing .l-sub{font-size:clamp(16px,1.6vw,18px);color:var(--muted);max-width:480px}
-.landing .l-cta{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
-.intro.landing .l-ghost{background:var(--paper);color:var(--strong);box-shadow:inset 0 0 0 2px var(--strong)}.intro.landing .l-ghost:hover{background:var(--wash)}
-.landing .l-hero-text .btn-sub{max-width:460px}
+.landing .l-cta{display:grid;gap:14px;width:100%;max-width:440px;margin-top:6px}
+.landing .l-btn{display:flex;align-items:center;gap:14px;min-height:72px;box-sizing:border-box;padding:12px 18px;border:2px solid var(--ink);border-radius:16px;background:#fff;color:var(--ink);text-align:left;text-decoration:none;box-shadow:0 5px 0 var(--ink);transition:transform .1s ease,box-shadow .1s ease}
+.landing .l-btn-main{background:var(--mint)}
+.landing .l-btn:hover{transform:translateY(-2px);box-shadow:0 7px 0 var(--ink)}
+.landing .l-btn:active{transform:translateY(5px);box-shadow:none}
+.landing .l-btn svg{flex:none;width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.landing .l-btn span{flex:1;min-width:0}.landing .l-btn b{display:block;font-size:18px;line-height:1.35}.landing .l-btn small{display:block;font-size:14px;line-height:1.45}
+.landing .l-btn i{font-style:normal;font-size:22px;font-weight:700}
+.intro.landing .l-end .l-foot{margin-top:56px}
+.landing .l-end{display:grid;justify-items:center;text-align:center}.landing .l-end>img{object-fit:contain}
 /* 예시 장면 */
 .landing .l-scene{margin:0;border:1px solid var(--edge);border-radius:16px;background:var(--paper);box-shadow:0 24px 60px rgba(24,35,33,.12);overflow:hidden}
 .landing .l-scene-bar{display:flex;align-items:center;gap:6px;height:38px;padding:0 14px;border-bottom:1px solid var(--line);font-size:13px;font-weight:600}
@@ -77,7 +84,7 @@
   .intro.landing section{padding:56px 18px}
   .intro.landing .l-hero{padding-top:28px;padding-bottom:48px}
   .intro.landing .l-hero h1{font-size:clamp(28px,8vw,36px)}
-  .landing .l-cta{width:100%}.landing .l-cta .btn-main{flex:1;padding:0 10px;font-size:17px;white-space:nowrap}
+  .landing .l-cta{max-width:none}
   .landing .l-flow,.landing .l-range{grid-template-columns:minmax(0,1fr)}
   .landing .l-scene-body{grid-template-columns:minmax(0,1fr);min-height:0}.landing .l-sheet{border-left:0;border-top:1px solid var(--line)}
 }
