@@ -275,6 +275,57 @@ describe("공개 API와 저장소 (파일 저장)", () => {
     expect(list).toHaveLength(20);
     expect(list[0]).toMatchObject({ email: "qr0@example.com", fireId: null, idea: null });
   });
+  it("기다리는 사람에게 메일: 오픈 알림은 모두, 새 소식은 동의한 사람만, 그만 받은 사람은 빼고, 두 번 보내지 않는다", async () => {
+    vi.stubEnv("SESSION_SECRET", "test-secret-test-secret-test-secret");
+    const { sendBroadcast, unsubscribeQuery, validUnsubscribe } = await import("../apps/web/lib/find/broadcast");
+    const { outbox } = await import("../apps/web/lib/mailer");
+    const { POST: unsubscribeRoute } = await import("../apps/web/app/api/find/unsubscribe/route");
+    const join = (email: string, marketingConsent = false) => waitlistRoute(post("/api/find/waitlist", { email, fireId: null, privacyConsent: true, marketingConsent, ref: null }));
+    await join("plain@example.com"); await join("news@example.com", true); await join("bye@example.com", true);
+    const bye = (await allWaitlist()).find((w) => w.email === "bye@example.com")!;
+    const leave = (query: string) => unsubscribeRoute(new NextRequest(`http://localhost/api/find/unsubscribe?${query}`, { method: "POST" }));
+    expect((await leave(`id=${bye.id}&t=wrong`)).status).toBe(400);
+    expect((await leave(unsubscribeQuery(bye.id))).status).toBe(200);
+    expect(validUnsubscribe("other", new URLSearchParams(unsubscribeQuery(bye.id)).get("t"))).toBe(false);
+
+    outbox.length = 0;
+    const open = { id: "11111111-1111-4111-8111-111111111111", kind: "open" as const, subject: "열렸어요", body: "<b>안녕</b>\nhttps://dalgrak.app 으로 오세요", origin: "https://dalgrak.app" };
+    const [first, twice] = await Promise.all([sendBroadcast(open), sendBroadcast(open)]);
+    expect(first).toMatchObject({ total: 2, sent: 2, remaining: 0, error: null });
+    expect(twice.sent).toBe(2);
+    expect(outbox.map((m) => m.to)).toEqual(["plain@example.com", "news@example.com"]);
+    expect(outbox[0].subject).toBe("열렸어요");
+    expect(outbox[0].html).toContain("&lt;b&gt;안녕");
+    expect(outbox[0].html).toContain('href="https://dalgrak.app"');
+    expect(outbox[0].text).toContain("https://dalgrak.app/find/unsubscribe?id=");
+    await expect(sendBroadcast({ ...open, body: "다른 글" })).rejects.toThrow("내용을 바꿀 수 없어요");
+
+    outbox.length = 0;
+    await sendBroadcast({ ...open, id: "22222222-2222-4222-8222-222222222222", kind: "news" });
+    expect(outbox.map((m) => [m.to, m.subject])).toEqual([["news@example.com", "(광고) 열렸어요"]]);
+
+    await join("bye@example.com"); // 다시 신청하면 오픈 알림만 되살아난다
+    expect((await allWaitlist()).find((w) => w.email === "bye@example.com")).toMatchObject({ unsubscribedAt: null, marketingConsent: false });
+  });
+  it("메일 회사가 중간에 거절하면 멈추고, 다시 보내면 남은 사람에게만 간다", async () => {
+    vi.stubEnv("SESSION_SECRET", "test-secret-test-secret-test-secret");
+    const store = await import("../apps/web/lib/find/store");
+    const { sendBroadcast } = await import("../apps/web/lib/find/broadcast");
+    for (let i = 0; i < 150; i++) await store.joinWaitlist({ email: `p${i}@example.com`, fireId: null, idea: null, sentence: null, picked: [], peakFire: null, fireColor: null, referredBy: null, marketingConsent: false });
+    vi.stubEnv("RESEND_API_KEY", "re_test"); vi.stubEnv("MAIL_FROM", "달그락 <hi@example.com>");
+    const got: string[] = []; let calls = 0;
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      if (++calls === 2) return new Response("{}", { status: 500 });
+      for (const m of JSON.parse(String(init.body)) as Array<{ to: string[] }>) { expect(m.to).toHaveLength(1); got.push(m.to[0]); }
+      return new Response("{}", { status: 200 });
+    });
+    try {
+      const job = { id: "33333333-3333-4333-8333-333333333333", kind: "open" as const, subject: "제목", body: "내용", origin: "https://dalgrak.app" };
+      expect(await sendBroadcast(job)).toMatchObject({ total: 150, sent: 100, remaining: 50, error: "메일 회사가 거절했어요 (500)" });
+      expect(await sendBroadcast(job)).toMatchObject({ sent: 150, remaining: 0, error: null });
+      expect(new Set(got).size).toBe(150); expect(got).toHaveLength(150);
+    } finally { vi.unstubAllGlobals(); }
+  });
   it("삭제 요청이 오면 신청과 그 사람의 도깨비불을 함께 지운다", async () => {
     const find = lookup(chipTree("화분에 물 줄 때를 모르겠어"));
     const { fire } = await (await fireRoute(post("/api/find/fires", { idea: "화분에 물 줄 때를 모르겠어", picked: ["f_pot", "s_soil", "r_light"].map((id) => find(id)), peak: 50 }))).json();

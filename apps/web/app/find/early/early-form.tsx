@@ -41,8 +41,8 @@ export default function EarlyForm() {
           </div>
         ) : (
           <>
-            <h1>달그락 미리 받아보기</h1>
-            <p>만들고 싶은 걸 말하면 부품, 회로, 조립 설명서까지 같이 만들어요. 메일을 남기면 열릴 때 먼저 알려 드릴게요.</p>
+            <h1>대장간 기다리기</h1>
+            <p>달그락 대장간은 만들고 싶은 물건을 말하면 부품 목록, 회로도, 조립 설명서를 만들어 주는 곳이에요. 메일을 남기면 열릴 때 먼저 알려 드릴게요.</p>
             <form onSubmit={(e) => { e.preventDefault(); if (privacy && !busy) void join(); }}>
               <label htmlFor="early-email">이메일</label>
               <input id="early-email" className={styles.email} type="email" required maxLength={254} autoComplete="email" inputMode="email" placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -51,7 +51,7 @@ export default function EarlyForm() {
               <p className={styles.fine}>수집 항목: 이메일 · 목적: 대장간 오픈 알림 · 보관: 오픈 안내 후 6개월 또는 삭제 요청 시까지. 동의하지 않아도 되지만, 그러면 알림을 보낼 수 없어요. <a href="/privacy" target="_blank">개인정보 처리방침</a></p>
               <label className={styles.check}><input type="checkbox" checked={marketing} onChange={(e) => setMarketing(e.target.checked)} /><span><b>[선택]</b> 오픈 이후 새 소식·이벤트 받기</span></label>
               {error && <p className={styles.error} role="alert">{error}</p>}
-              <button type="submit" disabled={busy || !privacy || !email}>{busy ? "신청하는 중…" : "미리 받아보기"}</button>
+              <button type="submit" disabled={busy || !privacy || !email}>{busy ? "신청하는 중…" : "대장간 기다리기"}</button>
             </form>
           </>
         )}

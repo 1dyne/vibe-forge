@@ -41,6 +41,8 @@ export type WaitlistRecord = {
   consentedAt: string;
   marketingConsent: boolean;
   couponSentAt: string | null;
+  /** 메일 그만 받기를 누른 때. 그 뒤로는 어떤 안내 메일도 보내지 않는다 */
+  unsubscribedAt?: string | null;
   createdAt: string;
 };
 
@@ -79,11 +81,13 @@ interface Backend {
   /** 지금까지 쌓인 도깨비불 중 같은 조합 수와 화력이 더 센 불의 수 (등급 계산용) */
   rarity(comboKey: string, peak: number): Promise<Rarity>;
   getFire(id: string): Promise<FireRecord | null>;
-  join(input: Omit<WaitlistRecord, "id" | "referralCode" | "couponSentAt" | "createdAt" | "consentedAt">): Promise<{ record: WaitlistRecord; alreadyJoined: boolean }>;
+  join(input: Omit<WaitlistRecord, "id" | "referralCode" | "couponSentAt" | "unsubscribedAt" | "createdAt" | "consentedAt">): Promise<{ record: WaitlistRecord; alreadyJoined: boolean }>;
   allWaitlist(): Promise<WaitlistRecord[]>;
   markCoupon(id: string, sent: boolean): Promise<void>;
   /** 대기 신청 한 건과 그 사람이 만든 도깨비불을 지운다(삭제 요청·테스트 정리). */
   removeEntry(id: string): Promise<boolean>;
+  /** 메일 그만 받기: 명단에는 남기고 메일만 끊는다. 다시 신청하면 풀린다. */
+  unsubscribe(id: string): Promise<boolean>;
   clearEvents(): Promise<number>;
   event(e: EventRecord): Promise<void>;
   eventCounts(): Promise<Record<string, number>>;
@@ -129,7 +133,15 @@ const fileBackend: Backend = {
   join: (input) => serial(async () => {
     const d = await readData();
     const existing = d.waitlist.find((w) => w.email === input.email);
-    if (existing) return { record: existing, alreadyJoined: true };
+    if (existing) {
+      // 다시 신청하면 새로 한 동의를 반영한다: 그만 받기가 풀리고, 새 소식은 동의했을 때만 켜진다
+      if (existing.unsubscribedAt || (input.marketingConsent && !existing.marketingConsent)) {
+        if (existing.unsubscribedAt) existing.consentedAt = new Date().toISOString();
+        existing.marketingConsent = input.marketingConsent; existing.unsubscribedAt = null;
+        await writeData(d);
+      }
+      return { record: existing, alreadyJoined: true };
+    }
     const codes = new Set(d.waitlist.map((w) => w.referralCode));
     const now = new Date().toISOString();
     const record: WaitlistRecord = { ...input, id: newId(8), referralCode: newCode(codes), referredBy: input.referredBy && codes.has(input.referredBy) ? input.referredBy : null, consentedAt: now, couponSentAt: null, createdAt: now };
@@ -145,6 +157,14 @@ const fileBackend: Backend = {
     if (!w) return false;
     d.waitlist = d.waitlist.filter((x) => x.id !== id);
     if (w.fireId) d.fires = d.fires.filter((f) => f.id !== w.fireId);
+    await writeData(d);
+    return true;
+  }),
+  unsubscribe: (id) => serial(async () => {
+    const d = await readData();
+    const w = d.waitlist.find((x) => x.id === id);
+    if (!w) return false;
+    w.unsubscribedAt = new Date().toISOString(); w.marketingConsent = false;
     await writeData(d);
     return true;
   }),
@@ -166,6 +186,7 @@ CREATE TABLE IF NOT EXISTS find_waitlist (
   referral_code text NOT NULL UNIQUE, referred_by text, consented_at timestamptz NOT NULL, marketing_consent boolean NOT NULL DEFAULT false,
   coupon_sent_at timestamptz, created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE find_waitlist ADD COLUMN IF NOT EXISTS unsubscribed_at timestamptz;
 CREATE TABLE IF NOT EXISTS find_events (
   id bigserial PRIMARY KEY, name text NOT NULL, session text, props jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now()
 );
@@ -225,7 +246,7 @@ export async function db() {
 }
 
 export const rowToFire = (r: Record<string, unknown>): FireRecord => ({ id: r.id as string, idea: r.idea as string, sentence: r.sentence as string, picked: r.picked as string[], labels: r.labels as string[], peak: r.peak as number, color: r.color as string, reactKind: r.react_kind as string, name: r.name as string, matches: r.matches as FireRecord["matches"], comboKey: (r.combo_key as string) ?? "", card: (r.card as FireCard) ?? null, nickname: (r.nickname as string) ?? "이름 없는 도깨비", forgeId: (r.forge_id as string) ?? null, createdAt: new Date(r.created_at as string).toISOString() });
-const rowToWait = (r: Record<string, unknown>): WaitlistRecord => ({ id: r.id as string, email: r.email as string, fireId: (r.fire_id as string) ?? null, idea: (r.idea as string) ?? null, sentence: (r.sentence as string) ?? null, picked: (r.picked as string[]) ?? [], peakFire: (r.peak_fire as number) ?? null, fireColor: (r.fire_color as string) ?? null, referralCode: r.referral_code as string, referredBy: (r.referred_by as string) ?? null, consentedAt: new Date(r.consented_at as string).toISOString(), marketingConsent: Boolean(r.marketing_consent), couponSentAt: r.coupon_sent_at ? new Date(r.coupon_sent_at as string).toISOString() : null, createdAt: new Date(r.created_at as string).toISOString() });
+const rowToWait = (r: Record<string, unknown>): WaitlistRecord => ({ id: r.id as string, email: r.email as string, fireId: (r.fire_id as string) ?? null, idea: (r.idea as string) ?? null, sentence: (r.sentence as string) ?? null, picked: (r.picked as string[]) ?? [], peakFire: (r.peak_fire as number) ?? null, fireColor: (r.fire_color as string) ?? null, referralCode: r.referral_code as string, referredBy: (r.referred_by as string) ?? null, consentedAt: new Date(r.consented_at as string).toISOString(), marketingConsent: Boolean(r.marketing_consent), unsubscribedAt: r.unsubscribed_at ? new Date(r.unsubscribed_at as string).toISOString() : null, couponSentAt: r.coupon_sent_at ? new Date(r.coupon_sent_at as string).toISOString() : null, createdAt: new Date(r.created_at as string).toISOString() });
 
 const pgBackend: Backend = {
   async saveFire(f) {
@@ -245,7 +266,11 @@ const pgBackend: Backend = {
       await client.query("BEGIN");
       await client.query("SELECT pg_advisory_xact_lock(hashtext('find_waitlist'))");
       const existing = await client.query("SELECT * FROM find_waitlist WHERE email = $1", [input.email]);
-      if (existing.rows[0]) { await client.query("COMMIT"); return { record: rowToWait(existing.rows[0]), alreadyJoined: true }; }
+      if (existing.rows[0]) {
+        const updated = await client.query("UPDATE find_waitlist SET consented_at = CASE WHEN unsubscribed_at IS NULL THEN consented_at ELSE now() END, marketing_consent = $2, unsubscribed_at = NULL WHERE email = $1 AND (unsubscribed_at IS NOT NULL OR ($2 AND NOT marketing_consent)) RETURNING *", [input.email, input.marketingConsent]);
+        await client.query("COMMIT");
+        return { record: rowToWait(updated.rows[0] ?? existing.rows[0]), alreadyJoined: true };
+      }
       const taken = new Set((await client.query("SELECT referral_code FROM find_waitlist")).rows.map((r) => r.referral_code as string));
       const referredBy = input.referredBy && taken.has(input.referredBy) ? input.referredBy : null;
       const { rows } = await client.query(
@@ -273,6 +298,9 @@ const pgBackend: Backend = {
     if (!rows[0]) return false;
     if (rows[0].fire_id) await pool.query("DELETE FROM find_fires WHERE id = $1", [rows[0].fire_id]);
     return true;
+  },
+  async unsubscribe(id) {
+    return ((await (await db()).query("UPDATE find_waitlist SET unsubscribed_at = now(), marketing_consent = false WHERE id = $1", [id])).rowCount ?? 0) > 0;
   },
   async clearEvents() {
     return (await (await db()).query("DELETE FROM find_events")).rowCount ?? 0;
@@ -317,6 +345,7 @@ export async function entryFunnel() {
 export const allWaitlist = () => backend().allWaitlist();
 export const markCoupon = (id: string, sent: boolean) => backend().markCoupon(id, sent);
 export const removeEntry = (id: string) => backend().removeEntry(id);
+export const unsubscribe = (id: string) => backend().unsubscribe(id);
 export const clearEvents = () => backend().clearEvents();
 
 export async function joinWaitlist(input: Parameters<Backend["join"]>[0]): Promise<Standing> {

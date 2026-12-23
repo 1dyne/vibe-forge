@@ -17,14 +17,15 @@
 .landing .l-top nav{display:flex;align-items:center;gap:6px}
 .landing .l-top nav a{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;border-radius:9px;font-size:14px;font-weight:600;color:var(--ink);text-decoration:none}
 .landing .l-top nav a:hover{background:var(--wash)}
-.landing .l-top nav .l-top-go{background:var(--strong);color:#fff}.landing .l-top nav .l-top-go:hover{background:#2c423d}
 /* 첫 화면 */
 .intro.landing .l-hero{min-height:auto;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);text-align:left;justify-items:stretch;align-items:center;gap:44px;padding-top:64px;padding-bottom:72px}
 .landing .l-hero-text{display:grid;gap:18px;justify-items:start}
 .intro.landing .l-hero h1{font-size:clamp(30px,3.6vw,44px);line-height:1.24;margin:0}
 .landing h1 mark{background:linear-gradient(transparent 60%,var(--mint) 60%);color:inherit;padding:0 2px}
 .intro.landing .l-sub{font-size:clamp(16px,1.6vw,18px);color:var(--muted);max-width:480px}
-.landing .l-cta{display:grid;justify-items:start;gap:10px;margin-top:6px}.landing .l-cta .btn-sub{max-width:420px}
+.landing .l-cta{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
+.intro.landing .l-ghost{background:var(--paper);color:var(--strong);box-shadow:inset 0 0 0 2px var(--strong)}.intro.landing .l-ghost:hover{background:var(--wash)}
+.landing .l-hero-text .btn-sub{max-width:460px}
 /* 예시 장면 */
 .landing .l-scene{margin:0;border:1px solid var(--edge);border-radius:16px;background:var(--paper);box-shadow:0 24px 60px rgba(24,35,33,.12);overflow:hidden}
 .landing .l-scene-bar{display:flex;align-items:center;gap:6px;height:38px;padding:0 14px;border-bottom:1px solid var(--line);font-size:13px;font-weight:600}
@@ -46,8 +47,6 @@
 .landing .l-sheet li{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
 .landing .l-sheet li i{width:8px;height:8px;border-radius:50%;background:var(--mint)}.landing .l-sheet li em{margin-left:auto;font-style:normal;font-size:11px;color:#2e6b5c}
 .landing .l-sheet-foot{display:flex;flex-wrap:wrap;gap:6px}.landing .l-sheet-foot span{padding:2px 8px;border-radius:999px;background:var(--wash);font-size:11.5px;color:#2e6b5c;font-weight:600}
-.landing .l-sheet-act{display:flex;gap:6px}.landing .l-sheet-act span{flex:1;text-align:center;padding:7px 4px;border:1px solid var(--edge);border-radius:8px;background:var(--paper);font-weight:600}
-.landing .l-sheet-act .go{background:var(--strong);border-color:var(--strong);color:#fff}
 .landing .l-scene figcaption{padding:7px 14px;border-top:1px solid var(--line);font-size:11.5px;color:var(--muted);text-align:right}
 /* 장면은 차례로 뜬다 */
 @keyframes l-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
@@ -55,63 +54,32 @@
 .landing .l-scene .s1{animation-delay:.2s}.landing .l-scene .s2{animation-delay:.8s}.landing .l-scene .s3{animation-delay:1.5s}.landing .l-scene .s4{animation-delay:2.1s}.landing .l-scene .s5{animation-delay:2.5s}
 .landing .l-sheet .r1{animation-delay:2.8s}.landing .l-sheet .r2{animation-delay:3s}.landing .l-sheet .r3{animation-delay:3.2s}
 /* 카드 공통 */
-.landing .l-team article,.landing .l-wishes article,.landing .l-flow li{border:1px solid var(--line);border-radius:14px;background:var(--paper);padding:20px}
+.landing .l-range article,.landing .l-flow li{border:1px solid var(--line);border-radius:14px;background:var(--paper);padding:20px}
 .landing article b,.landing .l-flow b{display:block;font-size:17px;line-height:1.4}
 .landing article p,.landing .l-flow p{font-size:14.5px;color:var(--muted);margin-top:6px}
-/* 칸 머리표와 이야기 글 */
-.landing .l-eyebrow{display:inline-flex;align-items:center;gap:8px;margin-bottom:10px;font-size:14px;font-weight:700;color:#2e6b5c}
-.landing .l-eyebrow i{font-style:normal;font-size:12px;font-weight:600;padding:1px 9px;border-radius:999px;background:var(--mint);color:var(--ink)}
-.landing .l-story{display:grid;gap:14px;max-width:680px}
-.intro.landing .l-story p{font-size:17px;color:#3d4e4a}.intro.landing .l-story strong{color:var(--ink);font-size:19px}
-.landing .l-story blockquote{margin:6px 0;padding:16px 20px;border-left:4px solid var(--mint);border-radius:0 12px 12px 0;background:#eaf5f2;font-size:17px;font-weight:600;color:var(--strong);line-height:1.75}
-.intro.landing .l-next{margin-top:22px;font-size:17px;font-weight:600;color:var(--strong)}
 .intro.landing .l-sub b{display:block;margin-bottom:6px;color:var(--ink)}
-/* 한 번쯤 떠올린 물건 */
-.landing .l-wishes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:8px 0 30px}
-.intro.landing .l-wishes p{margin:0;font-size:16.5px;font-weight:600;color:var(--strong)}
-.landing .l-wishes article{background:#eaf5f2;border-color:#d3e9e3}
-/* 이용 방법 다섯 걸음 */
-.landing .l-greet{display:flex;align-items:center;gap:12px;margin:0 0 18px}
-.landing .l-greet img{flex:none;object-fit:contain}
-.intro.landing .l-greet p{padding:12px 16px;border-radius:14px;background:#eaf5f2;font-size:16px;color:var(--ink)}.landing .l-greet b{display:block;font-size:13px;color:#2e6b5c}
-.landing .l-flow{list-style:none;margin:0;padding:0;display:grid;gap:12px;max-width:820px}
-.landing .l-flow li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:16px;align-items:start}
+.landing .l-flow{list-style:none;margin:20px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.landing .l-flow li{display:grid;gap:14px;align-content:start}
 .landing .l-num{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--mint);font-weight:700;font-size:15px}
-/* 식구들 */
-.landing .l-team{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
-.landing .l-team img{display:block;width:72px;height:72px;object-fit:contain;margin-bottom:8px}
-.landing .l-team b{display:flex;align-items:center;gap:7px}.landing .l-team b i{width:9px;height:9px;border-radius:50%;flex:none}
-.landing .l-team em{display:block;margin-top:8px;font-style:normal;font-weight:600;font-size:15px;color:var(--strong)}
-/* 검사하는 것 */
-.landing .l-check{display:grid;gap:14px;padding:22px 24px;border-radius:14px;background:var(--strong);color:#fff;max-width:820px}
-.intro.landing .l-check p{font-size:15.5px;color:#cfe3de}
-.landing .l-check ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.landing .l-check li{padding:10px 14px;border-radius:10px;background:rgba(255,255,255,.08);font-size:15px;font-weight:600}
+.landing .l-range{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:20px}
+.landing .l-range b{margin-bottom:6px}
 /* 자주 묻는 질문 */
-.landing .l-faq{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
-.landing .l-faq article{border:1px solid var(--line);border-radius:14px;background:var(--paper);padding:20px}
-.intro.landing .l-faq h3{margin:0;font-size:16.5px;line-height:1.45;font-family:var(--font-sans),sans-serif;font-weight:700}
-/* 마지막 */
-.intro.landing .cta{padding-bottom:120px}
-.landing .cta img{display:block;margin:0 auto 8px;object-fit:contain}
-.landing .cta h2{margin-bottom:18px}.landing .l-last{display:grid;gap:12px;max-width:560px;margin:0 auto 26px}.intro.landing .l-last p{font-size:17px;color:#3d4e4a}.intro.landing .l-last strong{color:var(--ink)}.landing .cta .btn-sub{margin-top:12px}
+.landing .l-faq{display:grid;gap:10px;max-width:820px;margin-top:20px}
+.landing .l-faq details{margin:0;border:1px solid var(--line);border-radius:14px;background:var(--paper);padding:0 20px}
+.landing .l-faq summary{color:var(--ink);padding:16px 0;font-size:16.5px;font-weight:700;cursor:pointer}
+.intro.landing .l-faq p{padding-bottom:18px;font-size:15px;color:var(--muted)}
 .landing .l-foot{margin-top:56px;font-size:14px;color:var(--muted)}.landing .l-foot a{color:inherit}
 .biz-info{margin-top:14px;font-size:12px;line-height:1.6;color:#6f7d7a;word-break:keep-all}
-.intro.landing .sticky-cta{background:rgba(243,248,246,.94);border-top:1px solid var(--line)}
-.intro.landing .sticky-cta span{color:var(--muted)}.intro.landing .sticky-cta .btn-main{min-height:44px;font-size:15px;padding:0 20px}
 @media(max-width:980px){
-  .landing .l-team{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .landing .l-faq{grid-template-columns:minmax(0,1fr)}
   .intro.landing .l-hero{grid-template-columns:minmax(0,1fr);gap:32px;padding-top:40px}
 }
 @media(max-width:760px){
-  .landing .l-team,.landing .l-wishes,.landing .l-check ul{grid-template-columns:minmax(0,1fr)}
   .intro.landing section{padding:56px 18px}
   .intro.landing .l-hero{padding-top:28px;padding-bottom:48px}
   .intro.landing .l-hero h1{font-size:clamp(28px,8vw,36px)}
-  .landing .l-cta{justify-items:stretch;width:100%}.landing .l-cta .btn-main{width:100%}
+  .landing .l-cta{width:100%}.landing .l-cta .btn-main{flex:1;padding:0 10px;font-size:17px;white-space:nowrap}
+  .landing .l-flow,.landing .l-range{grid-template-columns:minmax(0,1fr)}
   .landing .l-scene-body{grid-template-columns:minmax(0,1fr);min-height:0}.landing .l-sheet{border-left:0;border-top:1px solid var(--line)}
-  .intro.landing .sticky-cta span{display:none}
 }
 @media (prefers-reduced-motion:reduce){.landing .l-scene .s1,.landing .l-scene .s2,.landing .l-scene .s3,.landing .l-scene .s4,.landing .l-scene .s5,.landing .l-sheet li{opacity:1;animation:none}}
 .intro.landing .l-demo{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:26px;align-items:start;text-align:left}

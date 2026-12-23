@@ -3,7 +3,7 @@ import "../fonts";
 import EarlyForm from "./early-form";
 
 export const metadata: Metadata = {
-  title: "달그락 미리 받아보기",
+  title: "대장간 기다리기 · 달그락 대장간",
   description: "만들고 싶은 걸 말하면 부품, 회로, 조립 설명서까지 같이 만드는 달그락 대장간. 메일을 남기면 열릴 때 먼저 알려 드려요.",
   robots: { index: false }
 };

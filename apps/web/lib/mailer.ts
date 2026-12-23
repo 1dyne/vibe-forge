@@ -1,7 +1,7 @@
 // Sends account email through Resend's HTTP API. Without RESEND_API_KEY the
 // messages go to an in-memory outbox (tests, local runs with MAIL_MODE=outbox);
 // in production without a key, sending fails with MailNotConfigured.
-export type Mail = { to: string; subject: string; text: string; html: string };
+export type Mail = { to: string; subject: string; text: string; html: string; replyTo?: string; headers?: Record<string, string> };
 export const outbox: Mail[] = [];
 export class MailNotConfigured extends Error {}
 
@@ -23,6 +23,24 @@ export async function sendMail(mail: Mail): Promise<void> {
   });
   // Never log the body: it carries the one-time link.
   if (!response.ok) throw new Error(`mail provider returned ${response.status}`);
+}
+
+/** 여러 사람에게 한 통씩 따로 보낸다(서로의 주소는 보이지 않는다). Resend 한 번에 100통까지. */
+export async function sendMailBatch(mails: Mail[], idempotencyKey: string): Promise<void> {
+  if (!mails.length) return;
+  const key = process.env.RESEND_API_KEY;
+  const from = process.env.MAIL_FROM;
+  if (!key || !from) {
+    if (process.env.MAIL_MODE === "outbox" || process.env.NODE_ENV === "test") { outbox.push(...mails); return; }
+    throw new MailNotConfigured("메일 발송이 아직 설정되지 않았어요.");
+  }
+  const response = await fetch("https://api.resend.com/emails/batch", {
+    method: "POST",
+    headers: { authorization: `Bearer ${key}`, "content-type": "application/json", "idempotency-key": idempotencyKey },
+    body: JSON.stringify(mails.map((m) => ({ from, to: [m.to], subject: m.subject, text: m.text, html: m.html, reply_to: m.replyTo, headers: m.headers }))),
+    signal: AbortSignal.timeout(30_000)
+  });
+  if (!response.ok) throw new Error(`메일 회사가 거절했어요 (${response.status})`);
 }
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);

@@ -6,6 +6,9 @@ import { ClearEvents, DeleteEntry } from "./admin-actions";
 import { MailRow, NoticeForm, PlanAdmin, ReportRow, SyncButton } from "./village-admin";
 import { latestNotices, listMail, listPlans, listReports } from "../../../lib/find/village-store";
 import { notionEnabled } from "../../../lib/find/notion";
+import { listBroadcasts, recipientsFor } from "../../../lib/find/broadcast";
+import { mailConfigured } from "../../../lib/mailer";
+import { BroadcastForm } from "./broadcast-form";
 import CouponToggle from "./coupon-toggle";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +16,7 @@ export const dynamic = "force-dynamic";
 // 도깨비불 찾기 운영 화면 (로그인한 사람만). HANDOFF §8 핵심 지표 + 대기열.
 export default async function FindAdmin() {
   if (!(await isOperator())) notFound();
-  const [counts, waitlist, mails, notices, plans, reports, fps, funnel] = await Promise.all([eventCounts(), allWaitlist(), listMail(), latestNotices(10), listPlans(null), listReports(), recentEvents("world_fps", 40), entryFunnel()]);
+  const [counts, waitlist, mails, notices, plans, reports, fps, funnel, broadcasts] = await Promise.all([eventCounts(), allWaitlist(), listMail(), latestNotices(10), listPlans(null), listReports(), recentEvents("world_fps", 40), entryFunnel(), listBroadcasts()]);
   const n = (k: string) => counts[k] ?? 0;
   const referred = waitlist.filter((w) => w.referredBy).length;
   const rate = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "-");
@@ -39,6 +42,8 @@ export default async function FindAdmin() {
         ))}
       </section>
       <EntryFunnelView funnel={funnel} />
+      <h2 id="mail" style={{ fontSize: 16 }}>기다리는 사람들에게 메일 보내기</h2>
+      <BroadcastForm counts={{ open: recipientsFor("open", waitlist).length, news: recipientsFor("news", waitlist).length }} configured={mailConfigured()} past={broadcasts} />
       <h2 style={{ fontSize: 16 }}>대기 명단 ({waitlist.length})</h2>
       <div style={{ overflowX: "auto" }}>
         <table style={{ borderCollapse: "collapse", width: "100%", background: "white" }}>
@@ -52,7 +57,7 @@ export default async function FindAdmin() {
                 <td style={{ padding: 6 }}>{w.peakFire ?? "-"}</td>
                 <td style={{ padding: 6 }}>{w.referralCode}</td>
                 <td style={{ padding: 6 }}>{w.referredBy ?? "-"}</td>
-                <td style={{ padding: 6 }}>{w.marketingConsent ? "예" : "아니오"}</td>
+                <td style={{ padding: 6 }}>{w.unsubscribedAt ? "그만 받기" : w.marketingConsent ? "예" : "아니오"}</td>
                 <td style={{ padding: 6 }}><CouponToggle id={w.id} sentAt={w.couponSentAt} /></td>
                 <td style={{ padding: 6 }}><DeleteEntry id={w.id} email={w.email} /></td>
               </tr>
