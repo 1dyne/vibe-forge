@@ -7,12 +7,14 @@ import { mutateProject } from "../local-project-store";
 import type { LocalProject } from "../project-types";
 import type { PublicUser } from "../users";
 import { withVault, type Vault } from "../vault";
-import { balanceOf, chargeTurn, ensureStartCredit } from "./credit";
+import { chargeTurn, ensureStartCredit } from "./credit";
+import { turnBudget } from "./plan";
+import { settleOrphans } from "./recover";
 import { emptyTurn, runToolLoop, type TurnLimits, type TurnResult } from "./loop";
 import { scriptedModel } from "./model";
 import { toolList } from "./prompt";
-import { CREDIT_EXHAUSTED, MIN_BALANCE_USD, modelAndPrice, type Denial } from "./server-turn";
-import { SpendDenied, reserve, settle } from "./spend-guard";
+import { CREDIT_EXHAUSTED, MIN_BALANCE_USD, USER_LIMIT_TEXT, modelAndPrice, type Denial } from "./server-turn";
+import { SpendDenied, noteSpent, reserve, settle } from "./spend-guard";
 
 // 조와의 채팅의 한 턴(웹 안의 AI). 대장의 턴(server-turn.ts)과 같은 잔액·상한·일 흐름을 쓰되 훨씬 작다:
 // - 지침은 조의 규칙과 이 프로젝트의 작은 맥락뿐이다(대장의 안내서 6만 자를 보내지 않는다).
@@ -39,16 +41,30 @@ export async function startJoTurn(input: { user: PublicUser; vault: Vault; proje
   if ("status" in chosen) return chosen;
   // 연습 모드: 대장의 가짜 모델 대신 조의 한 줄 답
   if (chosen.price.source === "mock" && chosen.priceModel === "mock") chosen = { ...chosen, model: scriptedModel([{ text: "[연습 모드] 실제 AI 없이 화면만 보여 드려요.\n더: 이 프로젝트의 핀 보기" }], "mock") };
-  const credit = input.user.credit?.startGrantedAt ? await balanceOf(input.user.id) : await ensureStartCredit(input.user.id);
-  if (credit.balanceUsd < MIN_BALANCE_USD()) return { status: 402, code: "credit_exhausted", error: CREDIT_EXHAUSTED, balanceUsd: credit.balanceUsd };
+  await settleOrphans().catch(() => {});
+  if (!input.user.credit?.startGrantedAt) await ensureStartCredit(input.user.id);
+  // 대장의 턴과 같은 잔액·한도를 본다: 사람이 스스로 정한 이번 달 한도와 프로젝트 한도에 닿았으면 조에게 묻는 것도 멈춘다
+  const budget = await turnBudget(input.user.id, input.project.id);
+  const credit = budget.credit;
+  const denied = (b: typeof budget): Denial | null =>
+    b.credit.balanceUsd < MIN_BALANCE_USD() ? { status: 402, code: "credit_exhausted", error: CREDIT_EXHAUSTED, balanceUsd: b.credit.balanceUsd }
+      : b.room.leftUsd !== null && b.room.leftUsd < MIN_BALANCE_USD() ? { status: 402, code: "user_limit", error: USER_LIMIT_TEXT[b.room.hit ?? "month"], balanceUsd: b.credit.balanceUsd }
+        : null;
+  const blocked = denied(budget);
+  if (blocked) return blocked;
   const limits = joLimits();
-  limits.maxUsd = Math.min(limits.maxUsd, credit.balanceUsd);
+  limits.maxUsd = Math.min(limits.maxUsd, credit.balanceUsd, budget.room.leftUsd ?? Infinity);
   let ticket: string;
-  try { ticket = await reserve(input.user.id, chosen.price.source === "mock" ? 0 : limits.maxUsd); }
+  try { ticket = await reserve(input.user.id, chosen.price.source === "mock" ? 0 : limits.maxUsd, new Date(), { maxMs: limits.maxMs, what: "웹 안의 AI · 조와의 채팅", model: chosen.priceModel, projectId: input.project.id }); }
   catch (error) {
     if (error instanceof SpendDenied) return { status: error.code === "spend_cap" ? 503 : 429, code: error.code, error: error.message };
     throw error;
   }
+  // 자리를 잡은 뒤 한 번 더 본다(거의 동시에 온 요청이 같은 잔액·한도로 둘 다 지나가지 않게)
+  const fresh = await turnBudget(input.user.id, input.project.id);
+  const late = denied(fresh);
+  if (late) { await settle(ticket, 0).catch(() => {}); return late; }
+  limits.maxUsd = Math.min(limits.maxUsd, fresh.credit.balanceUsd, fresh.room.leftUsd ?? Infinity);
   const job = openServerJob({ userId: input.user.id, projectId: input.project.id, channel: "jo", text: input.text });
   const context = { user: input.user, dashboardUrl: input.dashboardUrl, turnProjectId: input.project.id };
   const model = chosen.model; const price = chosen.price; const priceModel = chosen.priceModel;
@@ -61,11 +77,12 @@ export async function startJoTurn(input: { user: PublicUser; vault: Vault; proje
     try {
       result = await runToolLoop({ model, price, context, limits, system: joSystem(input.project, input.entry), tools: joTools(), history, user: input.text,
         onDelta: (text) => pushJobEvent(job.id, input.user.id, { type: "delta", text }),
-        onStatus: (text, step) => pushJobEvent(job.id, input.user.id, { type: "status", text, ...(step ? { step } : {}) }) });
+        onStatus: (text, step) => pushJobEvent(job.id, input.user.id, { type: "status", text, ...(step ? { step } : {}) }),
+        onSpend: (usd) => { void noteSpent(ticket, usd).catch(() => {}); } });
     } catch (error) { result = emptyTurn(error); }
     let balanceUsd = credit.balanceUsd;
     try {
-      if (result.usd > 0) balanceUsd = (await chargeTurn(input.user.id, result.usd, "웹 안의 AI · 조와의 채팅", result.use, { model: priceModel }))?.balanceUsd ?? balanceUsd;
+      if (result.usd > 0) balanceUsd = (await chargeTurn(input.user.id, result.usd, "웹 안의 AI · 조와의 채팅", result.use, { model: priceModel, projectId: input.project.id }))?.balanceUsd ?? balanceUsd;
     } finally { await settle(ticket, result.usd).catch(() => {}); }
     const text = result.text.trim();
     if (text && !result.error) await mutateProject(input.project.id, (p) => { if (p.ownerId === input.user.id) p.jo = saveJoAnswer(joOf(p), text, randomUUID(), new Date().toISOString()); }).catch(() => {});

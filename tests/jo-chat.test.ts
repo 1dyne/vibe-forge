@@ -18,6 +18,8 @@ import { MEMO_TEXT_MAX, addMemo, closeMemo, guessField, listMemos, memoBrief, ty
 import { noteFor } from "../apps/web/lib/learn";
 import { JO_TOOLS, joLimits, joSystem, joTools, joTurnDone } from "../apps/web/lib/web-ai/jo-turn";
 import { setWebAiModelFactory } from "../apps/web/lib/web-ai/server-turn";
+import { saveLimit, turnBudget } from "../apps/web/lib/web-ai/plan";
+import { chargeTurn } from "../apps/web/lib/web-ai/credit";
 import { scriptedModel } from "../apps/web/lib/web-ai/model";
 import { rulesText } from "../apps/web/lib/web-ai/prompt";
 import type { LocalProject } from "../apps/web/lib/project-types";
@@ -267,6 +269,26 @@ describe("도구와 화면에서 (세 길)", () => {
     const project = await s.read(s.pid);
     expect(project.jo!.messages.at(-1)).toMatchObject({ role: "jo", text: "저항은 LED에 전류가 너무 많이 흐르지 않게 막아요.", more: { label: "옴의 법칙" } });
     expect(project.messages.length).toBe(before);
+  });
+
+  it("웹 안의 AI: 사람이 스스로 정한 한도에 닿으면 조에게 묻는 것도 멈춘다", async () => {
+    const s = await setup("jo-limit", true);
+    let calls = 0;
+    setWebAiModelFactory(() => { const model = scriptedModel([{ text: "답" }]); return { ...model, call: async (request, onText, onEvent) => { calls += 1; return model.call(request, onText, onEvent); } }; });
+    await turnBudget(s.user.id, s.pid);
+    await saveLimit(s.user.id, { monthKrw: 1000, projectKrw: 100 });
+    // 이 프로젝트에서 한도(100원 ≈ 0.07달러)만큼 썼다
+    await chargeTurn(s.user.id, 0.07, "웹 안의 AI · 대화", undefined, { projectId: s.pid });
+    const asked = await s.jo({ action: "ask", text: "이 저항은 왜 있어요?", entry: { kind: "term", term: "저항" } });
+    expect(asked.status).toBe(402);
+    expect(asked.body.code).toBe("user_limit");
+    expect(calls).toBe(0);
+    // 한도를 없애면 다시 된다
+    await saveLimit(s.user.id, { monthKrw: null, projectKrw: null });
+    const again = await s.jo({ action: "ask", text: "이 저항은 왜 있어요?", entry: { kind: "term", term: "저항" } });
+    expect(again.status).toBe(200);
+    await joTurnDone(again.body.jobId);
+    expect(calls).toBe(1);
   });
 
   it("연결 앱: 조의 지침과 맥락을 실은 일이 'jo' 방으로 가고, 지난 대장 대화는 싣지 않는다", async () => {
