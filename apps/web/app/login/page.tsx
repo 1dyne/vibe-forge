@@ -18,7 +18,8 @@ const MESSAGES: Record<string, string> = {
   google_cancel: "구글 로그인을 취소했어요.",
   google_noaccount: "가입된 구글 계정이 아니에요.",
   google_taken: "이 이메일은 이메일·비밀번호로 가입돼 있어요. 이메일로 로그인해주세요.",
-  google_signup: "지금은 구글로 새로 가입할 수 없어요(정원 또는 초대 코드 확인)."
+  google_signup: "지금은 구글로 새로 가입할 수 없어요(정원 또는 초대 코드 확인).",
+  google_busy: "가입 요청이 너무 많아요. 잠시 뒤에 다시 해 주세요."
 };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; unlock?: string; next?: string; as?: string }> }) {

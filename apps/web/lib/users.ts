@@ -3,7 +3,8 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { timingSafeEqualText } from "./session";
 import { importOnce, readRows, snapshotOf, usingPostgres, writeRows, type Row } from "./row-store";
-import { grantStartCredit, type AiCredit } from "./web-ai/credit-core";
+import { denyStartCredit, grantStartCredit, type AiCredit } from "./web-ai/credit-core";
+import { grantKeys, rememberGranted, wasGranted } from "./start-grant-ledger";
 import type { PlanState } from "./web-ai/plan-core";
 
 // People the operator invites. Each gets one secret token that works both as
@@ -202,7 +203,8 @@ export function createAccount(input: { id?: string; name: string; email: string;
       keys: input.keys, webAi: true, aiPath: "web", createdAt: now, revokedAt: null, source: "signup", consent: input.consent,
       ...(input.googleConsent ? { googleConsent: input.googleConsent } : {})
     };
-    grantStartCredit(user);
+    // 탈퇴했다가 다시 가입한 사람에게는 시작 한도를 다시 주지 않는다(해시만 견준다. lib/start-grant-ledger.ts)
+    if (await wasGranted(grantKeys(user), dataFile())) denyStartCredit(user); else grantStartCredit(user);
     database.users.push(user);
     await writeUsers(database);
     return toPublic(user);
@@ -307,7 +309,10 @@ export function deleteUser(id: string): Promise<void> {
   return serialized(async () => {
     const database = await readUsers();
     const users = database.users.filter((item) => item.id !== id);
-    if (users.length === database.users.length) throw new Error("사용자를 찾을 수 없습니다.");
+    const gone = database.users.find((item) => item.id === id);
+    if (!gone) throw new Error("사용자를 찾을 수 없습니다.");
+    // 계정은 지우고, 시작 한도를 받았다는 표시만 해시로 남긴다(다시 가입해 또 받는 길을 막는다)
+    if (gone.credit?.startGrantedAt) await rememberGranted(grantKeys(gone), dataFile());
     await writeUsers({ ...database, users });
   });
 }

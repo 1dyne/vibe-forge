@@ -4,6 +4,7 @@ import { audit } from "../../../../../lib/audit";
 import { UNLOCK_COOKIE, clearCookie, origin, setAccountCookie } from "../../../../../lib/auth-http";
 import { GOOGLE_COOKIE, finishGoogle, unpackState } from "../../../../../lib/google";
 import { signupMode } from "../../../../../lib/policies";
+import { clientIp, hit } from "../../../../../lib/rate-limit";
 import { publicUrl } from "../../../../../lib/request-security";
 
 const back = (request: NextRequest, path: string) => clearCookie(NextResponse.redirect(publicUrl(request, path), 303), GOOGLE_COOKIE);
@@ -16,6 +17,8 @@ export async function GET(request: NextRequest) {
   try {
     const profile = await finishGoogle(origin(request), params.get("code")!, state.verifier);
     const signup = state.intent === "signup" && state.agreed ? { agreed: true, name: state.name, inviteCode: signupMode() === "invite" ? state.inviteCode ?? "" : undefined } : null;
+    // 가입으로 온 요청은 이메일 가입과 같은 IP당 횟수 제한을 받는다(가입·탈퇴를 되풀이하는 길)
+    if (signup && !hit("signup", clientIp(request)).ok) return back(request, "/login?error=google_busy");
     const result = await googleSignIn(profile, signup);
     if (result.kind === "needs_signup") return back(request, signupMode() === "closed" ? "/login?error=google_noaccount" : "/join?google=consent");
     if (result.kind === "unlock") {
