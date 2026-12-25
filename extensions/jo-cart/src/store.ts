@@ -5,7 +5,7 @@ import { SHOPS } from "../../../apps/web/lib/cart-shops";
 //   consent  처음 설치할 때의 동의
 //   enabled  끄기 스위치
 //   run      지금(또는 마지막으로) 담은 목록과 결과
-export type RunRecord = { state: CartRunState; job: CartJob | null; tabId: number | null; attempts: number };
+export type RunRecord = { state: CartRunState; job: CartJob | null; tabId: number | null; attempts: number; /** 담을 목록을 보여 주는 확인 창 */ confirmWindowId?: number | null };
 export const emptyRun = (): RunRecord => ({ state: { ...IDLE_STATE }, job: null, tabId: null, attempts: 0 });
 
 export async function loadRun(): Promise<RunRecord> { return (await chrome.storage.local.get("run")).run ?? emptyRun(); }

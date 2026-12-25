@@ -34,7 +34,7 @@ window.postMessage({ from: "dalgrak-page", type: "start", job: { id: "t1", proje
   items: [{ key: "n:test", name: "시험 상품", refs: [], url: "https://smartstore.naver.com/<스토어>/products/<번호>", title: "", qty: 1, options: [] }] } }, location.origin);
 ```
 
-결과는 확장 프로그램 아이콘을 누르면 보여요(담음 / 옵션 선택 / 품절 / 실패 + 이유).
+목록을 보내면 조의 확인 창이 열려요. 거기서 **담기**를 눌러야 시작해요. 결과는 확장 프로그램 아이콘을 누르면 보여요(담음 / 옵션 선택 / 품절 / 실패 + 이유).
 
 ## 구조
 
@@ -53,6 +53,8 @@ src/shop.ts        가게 페이지의 손. 일꾼이 시킬 때만 움직여요
 ```
 
 - 화면 → 확장: `hello` `start(job)` `stop` `resume` `consent` / 확장 → 화면: `status` `refused(consent|disabled|busy|invalid)`
+- `start`는 바로 시작하지 않아요. 일꾼이 목록을 `confirm` 상태로 적고 확인 창(`confirm.html`)을 열어요. 창에는 부품 이름, 상품 제목, 판매자, 호스트, 수량이 보이고, 사람이 **담기**를 눌러야 `running`이 돼요. 승인(`approve`)은 확장 프로그램 자신의 화면에서 온 것만 받아서, 달그락 화면의 스크립트는 스스로 시작할 수 없어요. 창을 닫거나 취소하면 목록을 버려요.
+- 여는 주소는 아는 가게(`apps/web/lib/cart-shops.ts`의 호스트 표)의 https 주소뿐이에요. 달그락 화면도 그런 주소만 보내고(`jobForExtension`), 일꾼도 받을 때와 열기 직전에 다시 봐요. 모르는 주소가 하나라도 섞이면 목록을 통째로 거절해요(`invalid`). 모르는 가게의 상품은 달그락 화면의 평범한 링크로만 남아요.
 - 진행 상황은 `chrome.storage.local`에만 있어요. 밖으로 보내는 것은 달그락 화면에 돌려주는 결과뿐이에요.
 - 한 번에 하나씩 담고, 상품 사이에 1.8초 쉬어요. 로그인·보안 확인이 나오면 멈추고 그 탭을 앞으로 가져와요. 사람이 끝내면 이어서 해요.
 - 담았거나 품절인 탭은 닫고, 사람이 손봐야 하는 탭(옵션 선택, 실패)은 열어 둬요.

@@ -1,5 +1,5 @@
 import type { CartItem, CartItemResult, CartJob, CartOutcome } from "./cart-protocol";
-import { shopOf, type ShopId } from "./cart-shops";
+import { isKnownShopUrl, shopOf, type ShopId } from "./cart-shops";
 import { recheckOf } from "./housing-fit";
 import { partsList, type PartRow } from "./parts-list";
 import type { LocalProject, PartSource, Recheck } from "./project-types";
@@ -123,9 +123,10 @@ export function cartPlan(project: LocalProject): CartPlan {
   };
 }
 
-/** 확장 프로그램에 보낼 모양(화면용 값은 뺀다) */
+/** 확장 프로그램에 보낼 모양(화면용 값은 뺀다). 아는 가게의 https 주소만 보낸다. 모르는 주소는 화면의 링크로만 남는다 */
 export const jobForExtension = (job: CartPlanJob): CartJob => ({
-  ...job, items: job.items.map(({ key, name, refs, url, title, qty, options, seller }) => ({ key, name, refs, url, title, qty, options, ...(seller ? { seller } : {}) }))
+  id: job.id, projectId: job.projectId, shop: job.shop, shopName: job.shopName, mode: job.mode,
+  items: job.items.filter((item) => isKnownShopUrl(item.url)).map(({ key, name, refs, url, title, qty, options, seller }) => ({ key, name, refs, url, title, qty, options, ...(seller ? { seller } : {}) }))
 });
 
 // ── 고치기 ─────────────────────────────────────────────────────────────────

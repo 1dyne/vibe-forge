@@ -18,7 +18,7 @@ const { version } = JSON.parse(await readFile(path.join(here, "package.json"), "
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 await build({
-  entryPoints: ["background", "bridge", "shop", "popup", "onboarding"].map((name) => path.join(here, "src", `${name}.ts`)),
+  entryPoints: ["background", "bridge", "shop", "popup", "onboarding", "confirm"].map((name) => path.join(here, "src", `${name}.ts`)),
   outdir: out, bundle: true, format: "iife", target: "chrome120", legalComments: "none", define: { __DEV__: String(dev) }, logLevel: "warning"
 });
 await cp(path.join(here, "static"), out, { recursive: true });

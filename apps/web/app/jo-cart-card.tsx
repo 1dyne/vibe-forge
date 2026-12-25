@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CART_OUTCOME_LABEL, EXT, PAGE, REFUSED_TEXT, type CartItemResult, type CartJob, type CartOutcome, type ExtMessage, type ExtStatus, type PageMessage } from "../lib/cart-protocol";
-import type { CartPlan, CartPlanItem, CartPlanJob } from "../lib/cart-jobs";
+import { jobForExtension, type CartPlan, type CartPlanItem, type CartPlanJob } from "../lib/cart-jobs";
 import { IconCheck, IconClose, IconLink, IconPause, IconPencil, IconPlay, IconUndo, IconWarn } from "./icons";
 import styles from "./jo-cart-card.module.css";
 
@@ -65,9 +65,12 @@ export default function JoCartCard({ projectId, onChange }: { projectId: string;
 
   const ready = Boolean(ext?.consent && ext.enabled);
   const busy = ext?.state.phase === "running" || ext?.state.phase === "paused";
+  // 목록을 보냈고, 사람이 조의 창에서 '담기'를 누르기를 기다린다
+  const asking = ext?.state.phase === "confirm" && live ? live.jobId : null;
   const resultOf = (item: CartPlanItem): CartItemResult | undefined => live?.results.find((r) => r.key === item.key && r.url === item.url) ?? item.result;
   const start = (job: CartPlanJob) => {
-    const send: CartJob = { ...job, items: job.items.map(({ key, name, refs, url, title, qty, options, seller }) => ({ key, name, refs, url, title, qty, options, ...(seller ? { seller } : {}) })) };
+    const send: CartJob = jobForExtension(job);
+    if (!send.items.length) { setNotice("주소 오류"); return; }
     setNotice("");
     say({ from: PAGE, type: "start", job: send });
   };
@@ -107,6 +110,7 @@ export default function JoCartCard({ projectId, onChange }: { projectId: string;
               <b>{job.shopName}</b><span className={styles.dim}>{job.items.length}</span>
               {job.mode === "cart" && ready && (running
                 ? <button className={styles.ghost} onClick={() => say({ from: PAGE, type: "stop" })} aria-label="그만"><IconPause /> {live!.results.length}/{live!.total}</button>
+                : asking === job.id ? <span className={styles.dim} role="status">조 창에서 확인</span>
                 : <button className={styles.main} disabled={busy} onClick={() => start(job)}>담기</button>)}
             </div>
             <ul className={styles.items}>

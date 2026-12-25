@@ -27,6 +27,11 @@ declare namespace chrome {
     const onUpdated: { addListener(fn: (tabId: number, change: { status?: string }, tab: Tab) => void): void };
     const onRemoved: { addListener(fn: (tabId: number) => void): void };
   }
-  namespace windows { function update(windowId: number, props: { focused?: boolean }): Promise<unknown> }
+  namespace windows {
+    function update(windowId: number, props: { focused?: boolean }): Promise<unknown>;
+    function create(props: { url: string; type?: "popup" | "normal"; width?: number; height?: number; focused?: boolean }): Promise<{ id?: number }>;
+    function remove(windowId: number): Promise<void>;
+    const onRemoved: { addListener(fn: (windowId: number) => void): void };
+  }
   namespace action { function setBadgeText(details: { text: string }): Promise<void>; function setBadgeBackgroundColor(details: { color: string }): Promise<void> }
 }

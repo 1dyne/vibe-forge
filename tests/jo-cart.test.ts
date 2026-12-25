@@ -8,7 +8,7 @@ import { analyzeAndStart } from "./build-gate";
 import { callTool } from "../apps/web/lib/mcp-tools";
 import { GET as cartGet, POST as cartPost } from "../apps/web/app/api/projects/[id]/cart/route";
 import { cartPlan, jobForExtension, partKey, type CartPlan } from "../apps/web/lib/cart-jobs";
-import { canAutoCart, shopOf } from "../apps/web/lib/cart-shops";
+import { canAutoCart, isKnownShopUrl, shopOf } from "../apps/web/lib/cart-shops";
 import { getProject } from "../apps/web/lib/local-project-store";
 import { userSessionValue } from "../apps/web/lib/session";
 import { createUser } from "../apps/web/lib/users";
@@ -74,6 +74,13 @@ describe("가게 알아보기", () => {
     // 가게 이름을 흉내 낸 주소와 http(s)가 아닌 주소
     expect(shopOf("https://smartstore.naver.com.evil.example/a/products/1")).toMatchObject({ shop: "other" });
     expect(shopOf("javascript:alert(1)")).toBeNull();
+    // 확장 프로그램이 열어도 되는 주소: 아는 가게의 https 주소만
+    expect(isKnownShopUrl("https://smartstore.naver.com/makerstore/products/123456")).toBe(true);
+    expect(isKnownShopUrl("https://www.devicemart.co.kr/goods/view?no=1")).toBe(true);
+    for (const bad of ["http://smartstore.naver.com/makerstore/products/1", "https://evil.example/x", "https://smartstore.naver.com.evil.example/a/products/1", "https://search.shopping.naver.com/catalog/1", "javascript:alert(1)", "data:text/html,x", "그냥 글"]) expect(isKnownShopUrl(bad), bad).toBe(false);
+    // 화면이 확장 프로그램에 보내는 목록에서도 모르는 주소는 빠진다
+    const mixed = { id: "naver:cart", projectId: "p", shop: "naver" as const, shopName: "네이버", mode: "cart" as const, items: ["https://smartstore.naver.com/a/products/1", "https://evil.example/x", "http://smartstore.naver.com/a/products/2"].map((url, i) => ({ key: `k${i}`, name: `부품${i}`, refs: [], url, title: "", qty: 1, options: [], use: "", price: null, checkedAt: null })) };
+    expect(jobForExtension(mixed).items.map((i) => i.url)).toEqual(["https://smartstore.naver.com/a/products/1"]);
     expect(shopOf("그냥 글")).toBeNull();
   });
 });
