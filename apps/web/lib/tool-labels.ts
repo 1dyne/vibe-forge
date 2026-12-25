@@ -89,6 +89,8 @@ export const TOOL_LABELS: Record<string, string> = {
   report_qa_issue: "문제 적기",
   resolve_qa_issue: "문제 닫기",
   get_version_context: "앞 버전 기록 읽기",
+  register_existing_device: "이미 만든 기기 적기",
+  check_robot_statics: "관절 힘·무게중심 계산",
   set_firmware_notes: "펌웨어가 하는 일 적기",
   record_firmware_flash: "펌웨어 올린 기록 적기",
   set_unit_setup: "장치 설정 저장하기",
