@@ -236,3 +236,13 @@
 .forge-app .msg-actions button{min-height:44px;padding:0 10px}
 .forge-app .turn-steps{border:0;background:transparent;padding:0}
 .forge-app .turn-steps summary{display:inline-flex;align-items:center;min-height:44px;padding:0 14px}
+.account-hub .hub-tabs button{min-height:44px}
+.account-hub .hub-save button,.account-hub button.primary{min-height:44px}
+.link-chip button{min-height:44px;padding:0 14px}
+.account-hub summary,.helper-composer summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+.setup-wizard .term-link,.account-hub .term-link{display:inline-flex;align-items:center;min-height:44px}
+.setup-wizard header button,.account-hub>header button,.profile-modal>header button{min-width:44px;min-height:44px}
+.term-button{padding-block:10px;margin-block:-10px;min-width:44px;text-align:center}
+@media(pointer:coarse){.start-checklist button{min-height:44px}}
+@media(pointer:coarse){.back-to-status,.workbench-head button,.doc-actions button,.doc-actions a,.doc-foot button{min-height:44px;display:inline-flex;align-items:center}}
+.setup-wizard .copy-button{min-height:44px}

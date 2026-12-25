@@ -89,7 +89,7 @@ export default function SetupWizard({ onClose }: { onClose: () => void }) {
 
   if (handheld) return frame(<div className="sw-body">
     <h3>컴퓨터에서 이어서 해 주세요</h3>
-    <p>연결 앱은 컴퓨터에만 설치할 수 있어요. 컴퓨터에서 아래 주소를 열고 <b>같은 계정</b>으로 로그인한 뒤 ‘연결 앱 켜기’를 눌러 주세요.</p>
+    <p>연결 앱은 컴퓨터에만 설치할 수 있어요. 컴퓨터에서 아래 주소를 열고 <b>같은 계정</b>으로 로그인한 뒤 설정 → 내 AI 연결 → ‘연결’을 눌러 주세요.</p>
     <CopyLine text={typeof window === "undefined" ? "" : window.location.origin} />
     {waiting("컴퓨터에서 켜지면 이 화면도 저절로 바뀌어요.")}
   </div>);
