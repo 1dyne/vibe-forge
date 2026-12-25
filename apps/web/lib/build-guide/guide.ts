@@ -1,0 +1,188 @@
+import type { LocalProject, RuleCheck, TestCase } from "../project-types";
+import { mergeSafety } from "../safety";
+import { stepDiagram } from "./diagram";
+import { printJobs } from "./print-estimate";
+import { deriveSessions, type SessionOptions } from "./sessions";
+import { generateSteps } from "./steps";
+import { effectiveSteps, symptomsFor } from "./stuck";
+import type { BuildGuide, BuildGuideRecord, BuildSession, GuideState, GuideStep, Outcome, Readiness, StepRecord, StepStatus, StuckReport, StuckSymptom } from "./types";
+
+// 만들기 가이드를 만들고, 비어 있지 않게 지키고, 화면에 줄 모양으로 바꾼다. 계산만 한다(Node 모듈 없음).
+//
+// 가이드는 AI를 기다리지 않는다. 회로 기록과 하우징 계획만 있으면 서버가 바로 만든다(deriveBuildGuide).
+// 달그락이 조립 가이드·테스트 계획을 쓰면 그것을 따라 다시 만든다(지문 basis가 달라지므로).
+// 사람이 한 기록(끝남·막힘·고치기 단계)은 다시 만들어도 같은 단계 id에 남는다.
+
+type P = LocalProject;
+
+function hash(text: string): string {
+  let h = 0;
+  for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(16);
+}
+
+function printWhereOf(project: P, hasJobs: boolean): BuildGuide["print"]["where"] {
+  if (!hasJobs) return "none";
+  const access = project.workflow?.profile.printerAccess;
+  return access === "own" ? "home" : access === "service" ? "service" : "makerspace";
+}
+
+/** 가이드의 지문. 회로·조립 가이드·하우징·준비물·테스트 계획이 바뀌면 달라진다 */
+export function guideBasis(project: P): string {
+  const profile = project.workflow?.profile;
+  return hash(JSON.stringify({
+    v: 1,
+    components: project.build?.blueprint.components, nets: project.build?.blueprint.nets, behavior: project.build?.blueprint.firmware?.behavior,
+    assembly: project.assembly?.steps, parts: project.assembly?.parts.map((p) => [p.ref, p.catalogId]),
+    regions: project.housing?.regions.map((r) => [r.id, r.name, r.method, r.join, r.easy, r.prepared, r.timeHours, r.shapeRefs, r.material.thicknessMm]), order: project.housing?.assemblyOrder, printer: project.housing?.printer?.bedMm,
+    shape: project.productForm?.shape, power: project.power?.source, domains: project.scope?.domains, skin: project.housing?.environment.skinContact,
+    tools: profile?.tools, confirmed: profile?.toolsConfirmed, skill: profile?.solderingSkill, printer2: profile?.printerAccess, spaces: profile?.makerspaces?.map((m) => m.maxPrintMm),
+    tests: project.testPlan?.cases.filter((c) => !c.id.startsWith("bg-")).map((c) => [c.id, c.stage, c.title, c.do, c.expect])
+  }));
+}
+
+/** 회로 기록·하우징 계획에서 가이드를 만든다. 만들 것이 없으면 단계와 자리가 빈 가이드가 나온다(checkReadiness가 막는다) */
+export function deriveBuildGuide(project: P, options: Partial<SessionOptions> = {}, now = new Date().toISOString()): BuildGuide {
+  const jobs = printJobs(project);
+  const where = printWhereOf(project, jobs.length > 0);
+  const { steps, source, notes } = generateSteps(project, jobs, where);
+  const sessions = deriveSessions(steps, where === "service" ? [] : jobs, { printWhere: where, ...options });
+  const totalMinutes = jobs.length && jobs.every((j) => j.minutes != null) ? jobs.reduce((sum, j) => sum + j.minutes!, 0) : null;
+  return { version: 1, basis: guideBasis(project), generatedAt: now, source, sessions, steps, print: { jobs, totalMinutes, where }, notes };
+}
+
+export const emptyState = (now = new Date(0).toISOString()): GuideState => ({ results: {}, stuck: [], fixes: [], startedAt: null, updatedAt: now });
+
+const blocking = (checks: RuleCheck[] | undefined) => (checks ?? []).filter((c) => c.verdict === "fail" && c.severity === "blocked");
+
+/** 빈 만들기 화면을 보이지 않는다: 가이드가 사람이 따라 할 만큼 차 있는지 본다 */
+export function checkReadiness(project: P, guide: BuildGuide | null): Readiness {
+  const wait = "설계를 마무리하고 있어요.";
+  const hasCircuit = !!project.build?.blueprint.components.length;
+  const hasHousing = !!project.housing?.regions.length;
+  if (!hasCircuit && !hasHousing) return { ok: false, code: "no_design", internal: "회로(build.blueprint)도 하우징 계획(housing.regions)도 없어 만들 단계가 없다.", agentNext: "submit_circuit으로 회로를 저장하거나 set_housing_plan으로 하우징을 저장한 뒤 get_build_guide를 다시 부른다.", personLine: wait };
+  const blocked = blocking(project.build?.checks);
+  if (blocked.length) return { ok: false, code: "circuit_blocked", internal: `회로 검사에 꼭 고쳐야 할 문제가 ${blocked.length}건 있다: ${blocked.map((c) => c.id).join(", ")}`, agentNext: "회로를 고쳐 submit_circuit으로 다시 제출한다. 틀린 배선으로 조립 단계를 보이지 않는다.", personLine: "회로를 고치고 있어요." };
+  if (!guide || !guide.sessions.length || !guide.steps.length) return { ok: false, code: "no_sessions", internal: `단계 ${guide?.steps.length ?? 0}개, 자리 ${guide?.sessions.length ?? 0}개. ${guide?.notes.join(" ") ?? "가이드가 없다."}`, agentNext: hasCircuit ? "회로의 연결(nets)이 비어 있는지 본다. 비어 있으면 submit_circuit으로 연결을 넣고, 아니면 set_assembly_guide로 조립 가이드를 쓴다." : "set_housing_plan의 부위에 고정 방법(join)이나 쉬운 순서(easy)를 넣는다.", personLine: wait };
+  const ids = new Set(guide.steps.map((s) => s.id));
+  const emptySession = guide.sessions.find((s) => !s.stepIds.length || s.stepIds.some((id) => !ids.has(id)));
+  if (emptySession) return { ok: false, code: "empty_session", internal: `${emptySession.title}에 단계가 없거나 없는 단계를 가리킨다.`, agentNext: "get_build_guide를 다시 불러 가이드를 새로 만든다. 그래도 같으면 set_assembly_guide로 조립 가이드를 쓴다.", personLine: wait };
+  const noOutcome = guide.sessions.find((s) => !s.outcome.length);
+  if (noOutcome) return { ok: false, code: "no_outcome", internal: `${noOutcome.title}의 작업 목표가 비어 있다.`, agentNext: "get_build_guide를 다시 불러 가이드를 새로 만든다.", personLine: wait };
+  const thin = guide.steps.find((s) => !s.action.trim() || !s.doneLook.trim() || !s.mistake.trim() || ((s.kind === "solder" || s.kind === "wire") && !s.connections.length));
+  if (thin) return { ok: false, code: "step_incomplete", internal: `단계 ${thin.id}에 할 일·된 모습·흔한 실수 가운데 빈 것이 있거나 핀이 없다.`, agentNext: `refine_build_step으로 ${thin.id}의 빈 칸을 채운다.`, personLine: wait };
+  if (hasCircuit && !guide.steps.some((s) => s.kind === "check")) return { ok: false, code: "no_tests", internal: "회로가 있는데 중간 테스트(check) 단계가 하나도 없다.", agentNext: "set_test_plan으로 테스트 계획을 저장한 뒤 get_build_guide를 다시 부른다.", personLine: wait };
+  return { ok: true };
+}
+
+/** 예전 '테스트' 자리도 비지 않게, 가이드의 확인 단계에서 테스트 계획을 만든다(달그락이 쓴 계획이 없을 때만) */
+export function testCasesFrom(guide: BuildGuide): TestCase[] {
+  return guide.steps.filter((s) => s.check).slice(0, 30).map((s, i) => ({
+    id: `bg-${i + 1}`, stage: Math.min(20, i + 1), title: s.title.slice(0, 80), setup: (s.check!.guards.length ? "앞 단계를 끝낸 뒤에 해요." : "전원을 뺀 상태에서 시작해요.").slice(0, 300), do: s.action.slice(0, 300), expect: { observe: s.check!.expect.slice(0, 200) }
+  }));
+}
+
+/**
+ * 가이드가 없거나 설계가 바뀌었으면 다시 만든다. 사람의 기록은 남긴다. 프로젝트를 고친다(mutateProject 안에서 부른다).
+ * 테스트 계획과 안전 검토가 비어 있으면 함께 채운다(있는 것은 건드리지 않는다).
+ */
+export function ensureBuildGuide(project: P, now = new Date().toISOString()): { changed: boolean; readiness: Readiness } {
+  const basis = guideBasis(project);
+  let changed = false;
+  if (!project.buildGuide || project.buildGuide.guide.basis !== basis) {
+    const guide = deriveBuildGuide(project, {}, now);
+    const state = project.buildGuide?.state ?? emptyState(now);
+    // 사라진 단계 앞에 끼워 둔 고치기 단계는 버린다
+    const ids = new Set(guide.steps.map((s) => s.id));
+    state.fixes = state.fixes.filter((f) => ids.has(f.beforeId));
+    project.buildGuide = { guide, state };
+    changed = true;
+  }
+  const readiness = checkReadiness(project, project.buildGuide.guide);
+  if (readiness.ok) {
+    const guide = project.buildGuide.guide;
+    if (!project.testPlan?.cases.length && project.build) {
+      const cases = testCasesFrom(guide);
+      if (cases.length) { project.testPlan = { board: project.build.blueprint.board || "보드 미정", cases, updatedAt: now }; changed = true; }
+    }
+    if (!project.safety) { const safety = mergeSafety([], project); if (safety.items.length) { project.safety = safety; changed = true; } }
+  }
+  return { changed, readiness };
+}
+
+/** 다시 만들 필요가 있는지(읽기만 하는 자리에서 먼저 본다) */
+export const guideStale = (project: P) => !project.buildGuide || project.buildGuide.guide.basis !== guideBasis(project) || (!project.testPlan?.cases.length && !!project.build) || !project.safety;
+
+export class GuideError extends Error {}
+
+const FINISHED: ReadonlySet<StepStatus> = new Set(["done", "skipped"]);
+
+/** 단계의 결과를 적는다: 끝남 / 건너뜀 / 다시 */
+export function recordStep(record: BuildGuideRecord, stepId: string, status: "done" | "skipped" | "redo", by: "person" | "agent", note?: string, now = new Date().toISOString()): GuideState {
+  const steps = effectiveSteps(record.guide, record.state);
+  const target = steps.find((s) => s.id === stepId);
+  if (!target) throw new GuideError("그 단계를 찾지 못했어요.");
+  const next: GuideState = structuredClone(record.state);
+  const prev = next.results[stepId];
+  if (prev?.status === "stuck" && status === "done" && next.stuck.some((s) => s.stepId === stepId && s.status === "open" && s.adapted === "stopped")) throw new GuideError("멈춰 둔 단계예요. 대장의 답을 받은 뒤에 이어 가요.");
+  if (status === "skipped" && target.kind === "check" && (target.id === "check:short" || target.id.startsWith("check:polarity")) && !note?.trim()) throw new GuideError("전원을 넣기 전 확인은 그냥 건너뛸 수 없어요. 건너뛰는 까닭을 적어 주세요.");
+  next.results[stepId] = { status, at: now, by, attempts: (prev?.attempts ?? 0) + (status === "redo" ? 1 : 0), ...(note?.trim() ? { note: note.trim().slice(0, 300) } : {}) };
+  // 끝냈으면 그 단계에 열려 있던 막힘도 닫는다
+  if (status === "done") for (const s of next.stuck) if (s.stepId === stepId && s.status === "open") { s.status = "resolved"; s.resolvedAt = now; s.resolvedBy = by; s.resolution = s.resolution ?? "다시 해서 됐어요."; }
+  next.startedAt = next.startedAt ?? now;
+  next.updatedAt = now;
+  return next;
+}
+
+export type StepView = GuideStep & { status: StepStatus; record: StepRecord | null; number: number };
+export type SessionView = Omit<BuildSession, "stepIds"> & { steps: StepView[]; done: number; total: number; status: "done" | "now" | "later" };
+export type CurrentView = { step: StepView; total: number; sessionId: string; picture: string; symptoms: StuckSymptom[]; stuck: StuckReport | null; next: { title: string; kind: GuideStep["kind"] } | null };
+export type BuildView =
+  | { state: "blocked"; code: Exclude<Readiness, { ok: true }>["code"]; personLine: string }
+  | { state: "ready"; sessions: SessionView[]; today: { sessionId: string; title: string; where: BuildSession["where"]; outcome: Outcome[]; done: number; total: number; minutesLeft: number; print: { minutes: number | null; finishesHere: boolean; started: boolean } | null } | null; current: CurrentView | null; finished: boolean; openStuck: StuckReport[] };
+
+/** 화면에 줄 모양. 비어 있으면 blocked로만 나간다(빈 ready는 없다) */
+export function viewBuildGuide(project: P): BuildView {
+  const record = project.buildGuide ?? null;
+  const readiness = checkReadiness(project, record?.guide ?? null);
+  if (!readiness.ok) return { state: "blocked", code: readiness.code, personLine: readiness.personLine };
+  const { guide, state } = record!;
+  const all = effectiveSteps(guide, state);
+  const sessionOf = (step: GuideStep) => guide.sessions.find((s) => s.stepIds.includes("beforeId" in step ? (step as { beforeId: string }).beforeId : step.id))!;
+  let n = 0;
+  const views: StepView[] = all.map((s) => ({ ...s, status: state.results[s.id]?.status ?? "todo", record: state.results[s.id] ?? null, number: ++n }));
+  const pending = views.filter((s) => !FINISHED.has(s.status));
+  // 기계 줄(출력 걸기, 충전)은 걸어 두면 끝이라 순서대로 지나가고, 지금 할 일은 맨 앞의 안 끝난 단계다
+  const current = pending[0] ?? null;
+  const sessions: SessionView[] = guide.sessions.map((session) => {
+    const { stepIds: _ids, ...rest } = session;
+    const steps = views.filter((v) => sessionOf(v)?.id === session.id);
+    const done = steps.filter((s) => FINISHED.has(s.status)).length;
+    return { ...rest, steps, done, total: steps.length, status: done === steps.length ? "done" : current && sessionOf(current).id === session.id ? "now" : "later" };
+  });
+  const now = sessions.find((s) => s.status === "now") ?? null;
+  const printTrack = now?.tracks.find((t) => t.id === "print");
+  const openStuck = state.stuck.filter((s) => s.status === "open");
+  const after = current ? pending[1] ?? null : null;
+  return {
+    state: "ready", sessions, finished: !current, openStuck,
+    today: now ? { sessionId: now.id, title: now.title, where: now.where, outcome: now.outcome, done: now.done, total: now.total, minutesLeft: now.steps.filter((s) => !FINISHED.has(s.status)).reduce((sum, s) => sum + s.minutes, 0), print: printTrack ? { minutes: printTrack.minutes, finishesHere: !!printTrack.finishesHere, started: FINISHED.has(state.results[printTrack.stepIds[0]]?.status ?? "todo") } : null } : null,
+    current: current ? { step: current, total: views.length, sessionId: sessionOf(current).id, picture: stepDiagram(current, guide.print.jobs), symptoms: symptomsFor(current), stuck: openStuck.filter((s) => s.stepId === current.id).at(-1) ?? null, next: after ? { title: after.title, kind: after.kind } : null } : null
+  };
+}
+
+/** 달그락(AI)이 읽는 짧은 요약 */
+export function guideBrief(project: P): string {
+  const record = project.buildGuide ?? null;
+  const readiness = checkReadiness(project, record?.guide ?? null);
+  if (!readiness.ok) return `만들기 가이드를 보일 수 없어요 [${readiness.code}]. 이유: ${readiness.internal}\n다음에 할 일: ${readiness.agentNext}`;
+  const view = viewBuildGuide(project);
+  if (view.state !== "ready") return "";
+  const lines = [`만들기 가이드: 자리 ${view.sessions.length}개, 단계 ${view.sessions.reduce((sum, s) => sum + s.total, 0)}개 (${{ circuit: "회로 기록에서 서버가 만듦", assembly: "조립 가이드를 따라 만듦", housing_only: "하우징 계획에서 만듦" }[record!.guide.source]}).`];
+  for (const s of view.sessions) lines.push(`- ${s.title} · ${s.where === "makerspace" ? "메이커스페이스" : "집"} · ${s.minutes}분 · 작업 목표: ${s.outcome.map((o) => o.text).join(", ")} · ${s.done}/${s.total}${s.breakReason ? ` · 끊은 까닭: ${s.breakReason}` : ""}`);
+  if (view.current) lines.push(`지금 단계 ${view.current.step.number}/${view.current.total}: ${view.current.step.title} [${view.current.step.id}] — ${view.current.step.action}`);
+  else lines.push("모든 단계가 끝났어요.");
+  for (const s of view.openStuck) lines.push(`열린 막힘 [${s.id}] 단계 ${s.stepId}: ${s.symptomLabel}${s.text ? ` — "${s.text}"` : ""}${s.hasPhoto ? " (사진 있음)" : ""} · 바로 안내: ${s.firstAid} · resolve_stuck으로 답한다.`);
+  if (record!.guide.notes.length) lines.push(`알아 둘 것: ${record!.guide.notes.join(" ")}`);
+  return lines.join("\n");
+}

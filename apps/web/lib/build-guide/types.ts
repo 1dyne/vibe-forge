@@ -1,0 +1,180 @@
+// 만들기(Build) 가이드의 자료 모양. 계산만 하는 파일들이 함께 쓴다(Node 모듈 없음, 화면도 읽는다).
+//
+// 사람의 단위는 '하루(한 번 앉는 자리)'다: 메이커스페이스에 가서 출력을 걸고, 도는 동안 납땜하고,
+// 끝나면 손에 무엇이 남는지를 먼저 본다. 그래서 가이드는 단계의 긴 목록이 아니라
+// 자리(session) → 그 자리에서 나란히 도는 줄(track) → 한 번에 하나인 단계(step)로 짠다.
+
+export type StepKind =
+  | "prepare"        // 부품·도구 꺼내 놓기
+  | "print_start"    // 출력 걸기 (기계가 도는 줄의 시작)
+  | "print_watch"    // 첫 층이 붙는지 보기
+  | "print_collect"  // 출력물 떼기
+  | "place"          // 놓기·꽂기 (소켓, 브레드보드, 케이블)
+  | "wire"           // 점퍼선 잇기
+  | "solder"         // 납땜
+  | "check"          // 중간 테스트 (눈·통전·전압·전원·시리얼)
+  | "wait"           // 기다리기 (접착제 굳기, 충전, 출력 끝나기)
+  | "flash"          // 코드 올리기
+  | "housing"        // 하우징에 넣기·대 보기·고정
+  | "close"          // 덮기 (이 뒤에는 안쪽에 손이 닿지 않는다)
+  | "tryout"         // 손에 들고 써 보기
+  | "fix";           // 막혔을 때 끼워 넣는 고치기 단계
+
+export type Where = "makerspace" | "home" | "any";
+export type SafetyDomain = "lithium" | "mains" | "heat" | "wearable";
+export type WireColor = "red" | "black" | "yellow" | "green" | "blue" | "orange" | "white" | "purple";
+
+/** 선의 한쪽 끝. label은 보드에 인쇄된 이름 그대로다(부품 카드의 핀 이름) */
+export type GuidePin = { ref: string; pin: string; label: string; partName: string; /** 부품에서 나온 선 자체가 이 끝이다(로드셀의 빨간 선처럼) */ lead?: boolean };
+export type GuideConnection = { from: GuidePin; to: GuidePin; net: string; netKind: "power" | "ground" | "signal"; color: WireColor };
+
+export type StepCheck = {
+  how: "look" | "continuity" | "voltage" | "power_on" | "serial" | "behavior";
+  /** 멀티미터 모드. 눈으로 보는 확인이면 null */
+  meter: "통전(삐 소리)" | "DC 전압" | null;
+  /** 리드를 대는 두 자리들. 눈으로 보는 확인이면 비어 있다 */
+  probes: Array<{ a: GuidePin; b: GuidePin }>;
+  /** 맞게 됐을 때 보이는·들리는 것 */
+  expect: string;
+  /** 다르면 먼저 할 일 */
+  ifNot: string;
+  /** 이 확인이 지키는 단계들(방금 한 위험한 단계) */
+  guards: string[];
+};
+
+export type GuideStep = {
+  id: string;
+  kind: StepKind;
+  /** hands: 사람이 손으로 하는 줄(한 번에 하나) / machine: 기계나 시간이 하는 줄(사람은 다른 일을 한다) */
+  track: "hands" | "machine";
+  /** 짧은 이름 (목록용) */
+  title: string;
+  /** 지금 할 한 가지. 해요체 한 문장 */
+  action: string;
+  parts: Array<{ ref: string; name: string }>;
+  connections: GuideConnection[];
+  tools: string[];
+  /** 제대로 됐을 때의 모습 */
+  doneLook: string;
+  /** 가장 흔한 실수 */
+  mistake: string;
+  /** 이 단계에 걸리는 안전 한 줄씩 */
+  safety: Array<{ domain: SafetyDomain; line: string }>;
+  check?: StepCheck;
+  /** 손이 가는 시간(분). machine 줄이면 걸어 두는 데 드는 시간 */
+  minutes: number;
+  /** machine·wait: 기다리는 시간(분). 모르면 null */
+  waitMinutes?: number | null;
+  where: Where;
+  /** 납땜 자리 수 */
+  joints: number;
+  /** 이 단계 전에 끝나 있어야 하는 것: 출력(print) */
+  needs?: "print";
+  /** 하우징 부위 id (출력·하우징 단계) */
+  regionId?: string;
+  /** 어디서 나온 단계인지: 회로 기록에서 서버가 만듦 / 달그락이 쓴 조립 가이드 / 막혔을 때 끼움 */
+  origin: "circuit" | "assembly" | "housing" | "tests" | "fix";
+  /** 미리 해 둔 단계 (가져온 부품에 이미 돼 있다) */
+  prepared?: boolean;
+  /** 고치기 단계: 어느 막힘에서 나왔는지 */
+  stuckId?: string;
+};
+
+export type OutcomeIcon = "circuit" | "power" | "code" | "print" | "housing" | "device";
+export type Outcome = { icon: OutcomeIcon; text: string };
+
+export type SessionTrack = {
+  id: "hands" | "print" | "wait";
+  label: string;
+  minutes: number | null;
+  stepIds: string[];
+  /** print·wait 줄: 이 단계가 끝난 뒤에 시작한다 */
+  startsAfter?: string | null;
+  /** 이 자리 안에 끝나는지. 끝나지 않으면 다음 자리에서 찾는다 */
+  finishesHere?: boolean;
+};
+
+export type BuildSession = {
+  id: string;
+  index: number;
+  title: string;
+  where: Exclude<Where, "any">;
+  /** 손이 가는 시간의 합(분), 기다림 포함 */
+  minutes: number;
+  /** 오늘 끝나면 갖게 될 것 */
+  outcome: Outcome[];
+  tracks: SessionTrack[];
+  /** 사람이 하는 순서 그대로 */
+  stepIds: string[];
+  /** 이 자리에 챙겨 갈 도구 */
+  tools: string[];
+  /** 왜 여기서 자리를 끊었는지 (안쪽 기록) */
+  breakReason?: string;
+};
+
+export type PrintJob = {
+  regionId: string;
+  name: string;
+  /** 출력에 걸리는 시간(분). 모르면 null */
+  minutes: number | null;
+  /** 감싸는 상자 크기 mm */
+  sizeMm: [number, number, number] | null;
+  /** 프린터 판에 들어가는지. 판 크기를 모르면 null */
+  fitsBed: boolean | null;
+  /** 값의 근거: estimator(출력 추정기) / housing_time(하우징 계획에 적힌 시간) / rough(상자 겉넓이로 어림) / unknown */
+  basis: "estimator" | "housing_time" | "rough" | "unknown";
+};
+
+export type BuildGuide = {
+  version: 1;
+  /** 무엇에서 만들었는지의 지문. 회로·하우징·준비물이 바뀌면 달라져 다시 만든다 */
+  basis: string;
+  generatedAt: string;
+  source: "circuit" | "assembly" | "housing_only";
+  sessions: BuildSession[];
+  steps: GuideStep[];
+  print: { jobs: PrintJob[]; totalMinutes: number | null; where: "makerspace" | "home" | "service" | "none" };
+  /** 만들면서 서버가 채우지 못한 것 (안쪽 기록) */
+  notes: string[];
+};
+
+export type StepStatus = "todo" | "done" | "stuck" | "redo" | "skipped";
+export type StepRecord = { status: StepStatus; at: string; by: "person" | "agent"; note?: string; attempts: number };
+
+export type StuckAdapt =
+  | { type: "insert_fix"; fix: Pick<GuideStep, "title" | "action" | "doneLook" | "mistake" | "tools" | "minutes"> }
+  | { type: "redo" }
+  | { type: "stop"; line: string }
+  | { type: "ask" };
+
+export type StuckSymptom = { id: string; label: string; icon: "heat" | "bridge" | "loose" | "find" | "meter" | "dead" | "fit" | "print" | "code" | "other"; firstAid: string; adapt: StuckAdapt; urgent?: boolean };
+
+export type StuckReport = {
+  id: string;
+  stepId: string;
+  symptomId: string;
+  symptomLabel: string;
+  text: string;
+  hasPhoto: boolean;
+  at: string;
+  status: "open" | "resolved";
+  /** 바로 해 볼 것 (서버가 아는 것) */
+  firstAid: string;
+  /** 가이드가 어떻게 바뀌었는지 */
+  adapted: "fix_inserted" | "redo_marked" | "stopped" | "asked";
+  fixStepId?: string;
+  resolvedAt?: string;
+  resolution?: string;
+  resolvedBy?: "person" | "agent";
+};
+
+/** 고치기 단계: beforeId 단계 바로 앞에 끼운다 */
+export type FixStep = GuideStep & { beforeId: string };
+
+export type GuideState = { results: Record<string, StepRecord>; stuck: StuckReport[]; fixes: FixStep[]; startedAt: string | null; updatedAt: string };
+export type BuildGuideRecord = { guide: BuildGuide; state: GuideState };
+
+/** 빈 만들기 화면을 보이지 않으려고 서버가 내는 판정 */
+export type Readiness =
+  | { ok: true }
+  | { ok: false; code: "no_design" | "circuit_blocked" | "no_sessions" | "empty_session" | "step_incomplete" | "no_tests" | "no_outcome"; /** 안쪽 이유 (사람에게 보이지 않는다) */ internal: string; /** 달그락(AI)이 다음에 할 일 */ agentNext: string; /** 사람에게 보일 한 줄 */ personLine: string };
