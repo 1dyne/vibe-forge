@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { BOARD_FLASH, CompileError, MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, claimCompile, decideFlashPath, detectVersion, enqueueCompile, explainCompileLog, finishCompile, matchSerial, pushCompileStatus, readCompile, resetCompileRelay, serialEvidence, sketchFor, takeBinary, type CompileRequest } from "../apps/web/lib/firmware-flash";
+import { BOARD_FLASH, CompileError, MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, claimCompile, decideFlashPath, detectVersion, enqueueCompile, explainCompileLog, failCompile, finishCompile, matchSerial, pushCompileStatus, readCompile, resetCompileRelay, serialEvidence, serverCompiles, sketchFor, takeBinary, unsupportedBoardName, type CompileRequest } from "../apps/web/lib/firmware-flash";
 import { addFlash, classifyLine, lastFlash, NotesError, toNotes, MAX_FLASH_RECORDS } from "../apps/web/lib/firmware-notes";
 import { expectPattern } from "../apps/web/lib/firmware-flash";
 import { ideSteps, symptoms, webSteps } from "../apps/web/lib/firmware-steps";
@@ -90,6 +90,32 @@ describe("기대 줄 대조", () => {
   });
 });
 
+describe("오류 글이 낯설어도 빈손으로 끝나지 않는다", () => {
+  const request = { fqbn: "esp32:esp32:esp32", core: "esp32:esp32", coreUrl: null, chip: "esp32", layout: null, sketchName: "a", files: [{ name: "a.ino", content: "" }] } as unknown as CompileRequest;
+  it("링커 오류(undefined reference)를 쉬운 말로 바꾼다", () => {
+    const [p] = explainCompileLog("/tmp/x/a.ino.cpp.o: in function `loop()':\na.ino:7: undefined reference to `readWeight()'\ncollect2: error: ld returned 1 exit status");
+    expect(p).toMatchObject({ file: "a.ino", line: 7 });
+    expect(p.plain).toContain("readWeight()");
+  });
+  it("아는 모양의 오류 줄이 없으면 원래 글을 보라고 안내한다", async () => {
+    resetCompileRelay();
+    const job = enqueueCompile({ userId: "u-x", projectId: "p", version: null, request });
+    finishCompile(job.id, "u-x", { ok: false, log: "뭔가 이상한 글\nexit status 1", images: [] });
+    const { result } = await readCompile(job.id, "u-x", 0, 0);
+    expect(result!.problems).toHaveLength(1);
+    expect(result!.problems[0].next).toContain("원래 오류 글 보기");
+    expect(result!.log).toContain("뭔가 이상한 글");
+  });
+  it("컴파일을 해 보지도 못했으면 이유와 할 일을 그대로 남긴다", async () => {
+    resetCompileRelay();
+    const job = enqueueCompile({ userId: "u-y", projectId: "p", version: "1.0", request });
+    failCompile(job.id, "u-y", "지금은 컴파일 서버가 바빠요.", "1분쯤 뒤에 다시 눌러 주세요.");
+    const { result, binaryReady } = await readCompile(job.id, "u-y", 0, 0);
+    expect(result).toMatchObject({ ok: false, version: "1.0", problems: [{ plain: "지금은 컴파일 서버가 바빠요.", next: "1분쯤 뒤에 다시 눌러 주세요.", file: null, line: null }] });
+    expect(binaryReady).toBe(false);
+  });
+});
+
 describe("어느 길로 갈지", () => {
   const base = { webSerial: true, mobile: false, helperOnline: true, board: esp, hasSketch: true };
   it("크롬·엣지 PC + 연결 앱 + ESP32 + 펌웨어면 이 화면에서", () => {
@@ -99,6 +125,24 @@ describe("어느 길로 갈지", () => {
     expect(decideFlashPath({ ...base, webSerial: false })).toMatchObject({ path: "ide", fix: expect.stringContaining("크롬") });
     expect(decideFlashPath({ ...base, mobile: true, webSerial: false }).reasons[0]).toContain("휴대폰");
     expect(decideFlashPath({ ...base, helperOnline: false }).reasons.join()).toContain("연결 앱");
+    // 연결 앱이 꺼져 있어도 서버가 그 보드를 컴파일해 줄 수 있으면 이 화면에서 한다
+    expect(decideFlashPath({ ...base, helperOnline: false, serverCompile: true })).toMatchObject({ path: "web", reasons: [] });
+    expect(serverCompiles({ available: true, cores: ["esp32:esp32"] }, esp)).toBe(true);
+    expect(serverCompiles({ available: true, cores: ["arduino:avr"] }, esp)).toBe(false);
+    expect(serverCompiles({ available: false, cores: ["esp32:esp32"] }, esp)).toBe(false);
+    expect(serverCompiles({ available: true, cores: ["*"] }, esp)).toBe(true);
+    expect(serverCompiles(null, esp)).toBe(false);
+    expect(serverCompiles({ available: true, cores: ["esp32:esp32"] }, null)).toBe(false);
+    // 회로에 보드는 있는데 아직 지원하지 않는 보드(예: NU40)면 "보드를 모른다"가 아니라 그 보드가 아직 안 된다고 말한다
+    const nu40 = { build: { blueprint: { components: [{ catalogId: "nucode-nu40-dk" }] } } } as never;
+    expect(unsupportedBoardName(nu40)).toContain("NU40");
+    expect(unsupportedBoardName({ build: { blueprint: { components: [{ catalogId: "esp32-devkit-v1" }] } } } as never)).toBeNull();
+    expect(unsupportedBoardName({ build: { blueprint: { components: [] } } } as never)).toBeNull();
+    const unsupported = decideFlashPath({ ...base, board: null, unsupportedBoard: unsupportedBoardName(nu40) });
+    expect(unsupported.path).toBe("ide");
+    expect(unsupported.reasons[0]).toContain("아직 서버에서 컴파일해 올리지 못해요");
+    expect(unsupported.reasons[0]).toContain("ESP32 DevKit V1");
+    expect(decideFlashPath({ ...base, board: null }).reasons[0]).toContain("보드를 아직 몰라요");
     const uno = decideFlashPath({ ...base, board: BOARD_FLASH["arduino-uno-r3"] });
     expect(uno.path).toBe("ide");
     expect(uno.reasons[0]).toContain("ESP32 계열");

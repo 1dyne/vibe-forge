@@ -56,6 +56,19 @@ export function boardCatalogId(project: Pick<LocalProject, "build">, unitId?: st
   if (hasUnits(blueprint)) return unitCatalogId(blueprint, unitById(blueprint, unitId));
   return (project.build?.blueprint.components ?? []).find((c) => findCard(c.catalogId)?.type === "board")?.catalogId;
 }
+/** 회로에 보드는 있는데 달그락이 아직 컴파일·올리기를 모르는 보드면 그 이름. 보드가 없거나 아는 보드면 null */
+export function unsupportedBoardName(project: Pick<LocalProject, "build">, unitId?: string | null): string | null {
+  const id = boardCatalogId(project, unitId);
+  if (!id || BOARD_FLASH[id]) return null;
+  return findCard(id)?.model ?? id;
+}
+/** 그런 보드일 때 사람에게 할 말. 보드를 더하려면 BOARD_FLASH에 한 줄(FQBN·코어·배치)을 넣고 워커의 boards.txt에 같은 FQBN을 적는다 */
+export const unsupportedBoardText = (name: string) => `‘${name}’ 보드는 아직 서버에서 컴파일해 올리지 못해요. 지금 서버가 컴파일하는 보드는 ${Object.values(BOARD_FLASH).map((b) => b.boardName).join(", ")}이고, 그 가운데 브라우저에서 바로 올릴 수 있는 것은 ESP32 계열이에요. 이 보드는 묶음을 내려받아 Arduino IDE나 그 보드의 도구로 올려 주세요.`;
+
+/** /api/helper/status의 serverCompile을 보고, 서버가 이 보드를 컴파일해 줄 수 있는지 */
+export function serverCompiles(status: { available?: boolean; cores?: string[] } | null | undefined, board: Pick<BoardFlash, "core"> | null): boolean {
+  return !!status?.available && !!board && Array.isArray(status.cores) && (status.cores.includes("*") || status.cores.includes(board.core));
+}
 export function boardFlashFor(catalogId: string | undefined): BoardFlash | null {
   return catalogId ? BOARD_FLASH[catalogId] ?? null : null;
 }
@@ -69,8 +82,12 @@ export type FlashEnv = {
   mobile: boolean;
   /** 이 사람의 연결 앱이 켜져 있는가 */
   helperOnline: boolean;
+  /** 연결 앱 없이도 서버가 이 보드를 컴파일해 줄 수 있는가 (/api/helper/status의 serverCompile로 정한다) */
+  serverCompile?: boolean;
   /** 이 프로젝트의 보드 */
   board: BoardFlash | null;
+  /** 회로에 보드는 있는데 아직 지원하지 않는 보드일 때 그 이름 (unsupportedBoardName) */
+  unsupportedBoard?: string | null;
   /** 컴파일할 Arduino 펌웨어(.ino)가 있는가 */
   hasSketch: boolean;
 };
@@ -86,10 +103,12 @@ export function decideFlashPath(env: FlashEnv): FlashPath {
   const add = (reason: string, how: string | null) => { reasons.push(reason); if (!fix && how) fix = how; };
   if (env.mobile) add("휴대폰이나 태블릿에서는 보드에 펌웨어를 올릴 수 없어요.", "보드를 꽂을 컴퓨터(윈도·맥)에서 이 화면을 열어 주세요.");
   else if (!env.webSerial) add("이 브라우저는 USB로 보드와 이야기하는 기능(Web Serial)이 없어요. 사파리·파이어폭스가 그래요.", "크롬이나 엣지로 이 화면을 열면 여기서 바로 올릴 수 있어요.");
-  if (!env.board) add("이 프로젝트의 보드를 아직 몰라요.", "회로에 보드를 넣으면 알맞은 길을 알려 드려요.");
+  if (!env.board && env.unsupportedBoard) add(unsupportedBoardText(env.unsupportedBoard), null);
+  else if (!env.board) add("이 프로젝트의 보드를 아직 몰라요.", "회로에 보드를 넣으면 알맞은 길을 알려 드려요.");
   else if (!env.board.browserFlash) add(`${env.board.boardName}는 아직 브라우저에서 올리기를 지원하지 않아요. 지금은 ESP32 계열 보드만 돼요.`, null);
   if (!env.hasSketch) add("올릴 Arduino 펌웨어(.ino)가 아직 없어요.", "달그락에게 펌웨어를 만들어 달라고 말해 주세요.");
-  if (!env.helperOnline) add("컴퓨터의 달그락 연결 앱이 꺼져 있어요. 코드를 보드가 알아듣는 형태로 바꾸는 일(컴파일)은 연결 앱이 해요.", "연결 앱을 켜면 이 화면이 알아서 바뀌어요.");
+  // 컴파일은 연결 앱이 켜져 있으면 연결 앱이, 아니면 서버가 한다. 둘 다 안 될 때만 막힌다
+  if (!env.helperOnline && !env.serverCompile) add("지금은 서버에서 이 보드의 펌웨어를 만들 수 없는데, 컴퓨터의 달그락 연결 앱이 꺼져 있어요. 코드를 보드가 알아듣는 형태로 바꾸는 일(컴파일)을 맡을 곳이 없어요.", "연결 앱을 켜면 이 화면이 알아서 바뀌어요.");
   if (!reasons.length) return { path: "web", title: "이 화면에서 바로 올릴 수 있어요", reasons: [], fix: null };
   return { path: "ide", title: "지금은 Arduino IDE로 올리는 길을 안내할게요", reasons, fix };
 }

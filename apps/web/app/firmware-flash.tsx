@@ -2,7 +2,7 @@
 import { IconBulb, IconCheck, IconWarn } from "./icons";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { LocalProject, TestCase } from "../lib/project-types";
-import { boardCatalogId, boardFlashFor, decideFlashPath, expectPattern, hasSketch, matchSerial, serialEvidence, type BoardFlash } from "../lib/firmware-shared";
+import { boardCatalogId, boardFlashFor, decideFlashPath, expectPattern, hasSketch, matchSerial, serialEvidence, serverCompiles, unsupportedBoardName, type BoardFlash } from "../lib/firmware-shared";
 import { classifyLine, firmwareOf, lastFlash, notesOf, type FirmwareNotes } from "../lib/firmware-notes";
 import { hasUnits, unitsOf, UPLOAD_LABEL, type DesignUnit } from "../lib/units";
 import { unitFiles } from "../lib/units-linux";
@@ -10,7 +10,7 @@ import { ideSteps, symptoms, webSteps, type EasyStep } from "../lib/firmware-ste
 import { flasher, fromBase64, isMobile, pickPort, readLines, serialApi, sha256Hex, type SerialSession, type WebSerialPort } from "../lib/esp-flasher";
 
 // 테스트 탭의 "펌웨어 올리기 + 시리얼 창". 화면이 스스로 길을 고른다:
-//   이 화면에서(크롬·엣지 PC + 연결 앱 + ESP32 계열 + .ino) 또는 Arduino IDE를 따라 하는 길.
+//   이 화면에서(크롬·엣지 PC + ESP32 계열 + .ino. 컴파일은 연결 앱이 켜져 있으면 연결 앱이, 아니면 서버가) 또는 Arduino IDE를 따라 하는 길.
 // 시리얼 창은 기대 줄이 나왔는지 표시만 한다. 통과는 사람이 버튼으로 정한다.
 
 type Act = (input: Record<string, unknown>) => void;
@@ -22,16 +22,18 @@ type Line = { at: number; text: string };
 const MAX_LINES = 500;
 const idleCompile: CompileView = { state: "idle", status: [], problems: [], log: "", version: null, images: [] };
 
-export function useHelperOnline() {
-  const [online, setOnline] = useState(false);
+type CompilePlace = { online: boolean; serverCompile: { available?: boolean; cores?: string[] } | null };
+/** 컴파일을 맡을 곳: 연결 앱이 켜져 있는지, 서버가 컴파일해 줄 수 있는지 */
+export function useCompilePlace(): CompilePlace {
+  const [place, setPlace] = useState<CompilePlace>({ online: false, serverCompile: null });
   useEffect(() => {
     let stop = false;
-    const check = () => fetch("/api/helper/status", { cache: "no-store" }).then((r) => r.ok ? r.json() : { online: false }).then((s) => { if (!stop) setOnline(!!s.online); }).catch(() => {});
+    const check = () => fetch("/api/helper/status", { cache: "no-store" }).then((r) => r.ok ? r.json() : { online: false }).then((s) => { if (!stop) setPlace({ online: !!s.online, serverCompile: s.serverCompile ?? null }); }).catch(() => {});
     check();
     const t = setInterval(check, 10_000);
     return () => { stop = true; clearInterval(t); };
   }, []);
-  return online;
+  return place;
 }
 
 function Steps({ steps, title, slots = {} }: { steps: EasyStep[]; title: string; slots?: Record<string, ReactNode> }) {
@@ -134,10 +136,11 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
   const unitId = unit?.id ?? null;
   const catalogId = boardCatalogId(project, unitId);
   const board: BoardFlash | null = boardFlashFor(catalogId);
-  const helperOnline = useHelperOnline();
+  const place = useCompilePlace();
+  const helperOnline = place.online;
   const [env, setEnv] = useState<{ webSerial: boolean; mobile: boolean } | null>(null);
   useEffect(() => { setEnv({ webSerial: !!serialApi(), mobile: isMobile() }); }, []);
-  const decision = env ? decideFlashPath({ ...env, helperOnline, board, hasSketch: hasSketch(project, unitId) }) : null;
+  const decision = env ? decideFlashPath({ ...env, helperOnline, serverCompile: serverCompiles(place.serverCompile, board), unsupportedBoard: unsupportedBoardName(project, unitId), board, hasSketch: hasSketch(project, unitId) }) : null;
   const notes = notesOf(project, unitId);
   const [recorded, setRecorded] = useState(lastFlash(project, unitId));
 
@@ -171,7 +174,7 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
     const r = await fetch("/api/helper/compile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project.id, ...(unitId ? { unitId } : {}) }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { setCompile({ ...idleCompile, state: "failed", problems: [{ file: null, line: null, raw: "", plain: j.error ?? "펌웨어 만들기를 시작하지 못했어요.", next: "잠시 뒤 다시 눌러 주세요." }] }); return; }
-    setCompile({ ...idleCompile, state: "compiling", version: j.version ?? null, status: ["연결 앱에게 맡겼어요. 기다려 주세요."] });
+    setCompile({ ...idleCompile, state: "compiling", version: j.version ?? null, status: [j.by === "server" ? "서버에서 펌웨어를 만들고 있어요. 기다려 주세요." : "연결 앱에게 맡겼어요. 기다려 주세요."] });
     let from = 0;
     for (let i = 0; i < 80; i++) {
       const res = await fetch(`/api/helper/compile/${j.jobId}?from=${from}`, { cache: "no-store" });
@@ -189,7 +192,7 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
         return;
       }
     }
-    setCompile((c) => ({ ...c, state: "failed", problems: [{ file: null, line: null, raw: "", plain: "너무 오래 걸려요.", next: "연결 앱 창을 확인하고 다시 눌러 주세요." }] }));
+    setCompile((c) => ({ ...c, state: "failed", problems: [{ file: null, line: null, raw: "", plain: "너무 오래 걸려요.", next: j.by === "server" ? "잠시 뒤 다시 눌러 주세요." : "연결 앱 창을 확인하고 다시 눌러 주세요." }] }));
   }
 
   async function connect() {
@@ -296,3 +299,6 @@ function PasteLines({ onLines }: { onLines: (lines: string[]) => void }) {
   const [text, setText] = useState("");
   return <div className="evidence-input"><textarea aria-label="시리얼 모니터 줄 붙여 넣기" placeholder="시리얼 모니터에 찍힌 줄을 붙여 넣어 주세요" value={text} onChange={(e) => { setText(e.target.value); onLines(e.target.value.split(/\r?\n/).filter((l) => l.trim())); }} /></div>;
 }
+
+/** 연결 앱이 켜져 있는지만 필요한 화면용 */
+export function useHelperOnline() { return useCompilePlace().online; }
