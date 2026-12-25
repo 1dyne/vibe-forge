@@ -4,7 +4,7 @@ import { currentTab, imagineState, printInfo, shopGroups, shopsLeft, type TabId 
 import type { LocalProject } from "./project-types";
 import { qaOf, qaProgress } from "./qa";
 import { isComplete } from "./release";
-import { pendingProposals } from "./revision";
+import { PROPOSAL_CALL, pendingProposals } from "./revision";
 import { workflowFor } from "./workflow";
 
 // 부름: 달그락이나 조가 사람을 부를 때의 규칙.
@@ -29,7 +29,8 @@ export function callsFor(project: LocalProject): Call[] {
   // 1) 달그락이 넘긴 질문·부탁: 답이 있어야 달그락이 다음으로 간다
   for (const card of viewBoard(boardOf(project)).cards.filter((c) => c.active && c.turn === "person")) out.push({ id: `ask:${card.id}`, label: short(card.title), tab: here === "try" ? "build" : here, target: "ask", cardId: card.id });
   // 2) 승인을 기다리는 수정안
-  for (const p of pendingProposals(project)) out.push({ id: `proposal:${p.id}`, label: short(p.title), tab: here, target: "proposal" });
+  // 부르는 이름은 할 일("수정안 확인")이고, 닿는 곳은 지금 탭 맨 위의 그 카드다
+  for (const p of pendingProposals(project)) out.push({ id: `proposal:${p.id}`, label: PROPOSAL_CALL, tab: here, target: "proposal" });
   if (!started) {
     const state = imagineState(project);
     if (state === "confirm") out.push({ id: "confirm", label: "아이디어 확인", tab: "imagine", target: "primary" });

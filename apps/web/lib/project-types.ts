@@ -39,6 +39,8 @@ export type ChatMessage = {
   shared?: boolean;
   /** 사람이 쓴 말이 아니라 대장이 자동 진행으로 넘긴 지시 */
   auto?: boolean;
+  /** 사람이 적은 말이 아니라 화면의 단추가 대신 보낸 말. 대화에는 말풍선이 아니라 한 줄로 보인다. lib/action-line.ts */
+  button?: boolean;
   /** 대장이 넘긴 일이 어느 작업 카드의 것인지. 대화를 카드별로 묶어 보여줄 때 쓴다 */
   cardTitle?: string;
   /** 연결 앱이 내 컴퓨터에서 코드 작업을 한 턴의 요약(명령 원문은 저장하지 않는다. lib/helper-activity.ts) */

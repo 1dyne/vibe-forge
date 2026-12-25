@@ -244,7 +244,7 @@ describe("수정안 도구와 승인 경로", () => {
     expect(approved.proposals[0].status).toBe("approved");
     expect((approved.project.preciseMockup.parts[0].solids[0].openings[0].bottom)).toBe(7);
     expect(approved.project.tasks.map((t: { title: string }) => t.title)).toEqual(expect.arrayContaining(["하우징 다시 만들기", "고친 자리 실물로 확인"]));
-    expect(approved.project.messages.at(-1).text).toContain("수정안 「USB 구멍 1mm 올리기」을(를) 승인했어요");
+    expect(approved.project.messages.at(-1).text).toContain("수정안 「USB 구멍 1mm 올리기」 승인했어요");
     // 이미 결정한 것은 다시 결정할 수 없다
     expect((await revisionPost(post(`/api/projects/${a.projectId}/revision`, { action: "reject", proposalId }, cookie(a.linkToken)), params(a.projectId))).status).toBe(409);
   });

@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 // 웹 안의 AI가 답할 때는 응답을 돌려준 뒤에도 그 턴을 끝까지 돌린다(after). 조립 설명서는 몇 분 걸릴 수 있다.
 export const maxDuration = 600;
 
-const Body = z.object({ projectId: z.string().uuid().nullish(), text: z.string().trim().min(1).max(4000), channel: z.enum(["main", "chief", "hwlead", "hw", "sw", "me", "id"]).default("main"), model: z.string().min(1).max(80).nullish(), thumbs: z.array(z.object({ name: z.string().max(300).default("사진"), dataUrl: z.string().max(90_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/) }).strict()).max(24).optional().catch(undefined), images: z.array(z.object({ name: z.string().max(300).default("사진"), dataUrl: z.string().max(12_000_000) }).strict()).max(24).optional(), files: z.array(z.object({ name: z.string().max(300).default("파일"), text: z.string().max(200_000) }).strict()).max(16).optional(), docs: z.array(z.object({ name: z.string().max(300).default("문서"), dataUrl: z.string().max(15_000_000) }).strict()).max(8).optional(), retry: z.boolean().optional(), regenerate: z.boolean().optional(), mode: z.enum(["work", "evaluate"]).default("work"), instruction: z.boolean().optional() }).strict();
+const Body = z.object({ projectId: z.string().uuid().nullish(), text: z.string().trim().min(1).max(4000), button: z.boolean().optional(), channel: z.enum(["main", "chief", "hwlead", "hw", "sw", "me", "id"]).default("main"), model: z.string().min(1).max(80).nullish(), thumbs: z.array(z.object({ name: z.string().max(300).default("사진"), dataUrl: z.string().max(90_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/) }).strict()).max(24).optional().catch(undefined), images: z.array(z.object({ name: z.string().max(300).default("사진"), dataUrl: z.string().max(12_000_000) }).strict()).max(24).optional(), files: z.array(z.object({ name: z.string().max(300).default("파일"), text: z.string().max(200_000) }).strict()).max(16).optional(), docs: z.array(z.object({ name: z.string().max(300).default("문서"), dataUrl: z.string().max(15_000_000) }).strict()).max(8).optional(), retry: z.boolean().optional(), regenerate: z.boolean().optional(), mode: z.enum(["work", "evaluate"]).default("work"), instruction: z.boolean().optional() }).strict();
 
 const REFUSED_KEEPS_DRAFT = new Set(["credit_short", "credit_exhausted", "user_limit", "spend_cap", "web_ai_unavailable"]);
 
@@ -78,7 +78,7 @@ async function handlePOST(request: NextRequest) {
     const recorded = (text: string) => !!input.retry && project!.messages.filter((m) => (m.channel ?? "main") === input.channel).slice(-4).some((m) => m.role === "user" && m.text === text);
     const saidId = randomUUID();
     const wrote = !!project && !recorded(saidText);
-    if (project && wrote) project = await mutateProject(project.id, (p) => { p.messages.push({ id: saidId, role: "user", channel: input.channel, text: saidText, createdAt: new Date().toISOString(), ...(shown.length ? { attachments: shown } : {}) });
+    if (project && wrote) project = await mutateProject(project.id, (p) => { p.messages.push({ id: saidId, role: "user", channel: input.channel, text: saidText, createdAt: new Date().toISOString(), ...(input.button ? { button: true } : {}), ...(shown.length ? { attachments: shown } : {}) });
       // 되묻지 않기: 사람의 말에서 맡긴 것("어림으로", "알아서 정해 주세요")과 링크를 읽어 적고, 그걸로 답이 된 질문 카드를 닫는다 (lib/known.ts)
       notePersonText(p, input.text, randomUUID, new Date().toISOString());
     });

@@ -19,6 +19,8 @@ import SafetyConfirm from "./safety-confirm";
 import { OPEN_TAB, TAB_NAME, currentTab, imagineState, isTab, primaryFor, shopGroups, startSequence, unfoundNames, whereLine, type PrimaryAct, type TabId } from "../lib/forge-tabs";
 import { AskCard, BuildSurface, ImagineSurface, PrepareSurface, PrimaryButton, TabBar, TabGlyph, TabHead, TryExits, TrySurface } from "./forge-tabs";
 import DocsPanel from "./docs-panel";
+import ProposalCards from "./proposal-card";
+import ReplyChoices from "./reply-choices";
 import { deliveryLabel } from "../lib/parts-list";
 import type { TurnStep } from "../lib/turn-progress";
 import FoldCard from "./fold-card";
@@ -46,8 +48,8 @@ import { projectProgress } from "../lib/progress";
 import { CHECKLIST } from "../lib/checklist";
 import { ResizeHandle, useWorkspaceLayout, layoutLimits } from "./workspace-layout";
 import { useWorkspacePreferences } from "./workspace-preferences";
-import { IconChat, IconChevron, IconClose, IconCog, IconDetail, IconMenu, IconPlus, IconPencil, IconPeople, IconPerson, IconTrash } from "./icons";
-import MessageText from "./message-text";
+import { IconChat, IconChevron, IconClose, IconCog, IconDetail, IconHand, IconMenu, IconPlus, IconPencil, IconPeople, IconPerson, IconTrash } from "./icons";
+import MessageText, { plainEntities } from "./message-text";
 import HelperComposer, { type HelperLive, type HelperTurn } from "./helper-composer";
 import { HelperWorkPanel, LiveStatus } from "./helper-work";
 import { turnCostLine, type CostStatus } from "../lib/turn-cost";
@@ -56,12 +58,14 @@ import type { HelperActivity } from "../lib/helper-activity";
 import { ideaBuilding, suggestNext } from "../lib/suggest";
 import IssueDialog from "./issue-dialog";
 import { ReleaseBadge } from "./release-bar";
+import { isComplete } from "../lib/release";
 import { OPEN_QA_EVENT } from "./person-post";
 import { COMMAND_EVENT, type CommandRun } from "../lib/composer-commands";
 import JoRecords, { JoMark } from "./jo-records";
 import { chatRows } from "../lib/jo";
 import { CONCEPT_ITEM_ID, conceptAnchors } from "../lib/concept";
 import { callsFor, type Call } from "../lib/calls";
+import { actionLine } from "../lib/action-line";
 import type { JoEntry } from "../lib/jo-chat";
 import { joActivityEntry, joTermEntry } from "./jo-chat";
 import { memosOf } from "../lib/memo";
@@ -90,6 +94,8 @@ function Avatar({ agent="chief", busy=false, large=false }: {agent?:AgentId;busy
   return <span className={["avatar",large?"large":"","avatar-"+agent].join(" ")}><img src={characterSrc(agent,"idle")} alt={AGENTS[agent].name+" 캐릭터"} className={busy?"hidden":""}/>{busy&&<><img className="thinking first" src={characterSrc(agent,"thinking_1")} alt="생각하는 달그락"/><img className="thinking second" src={characterSrc(agent,"thinking_2")} alt=""/></>}<b>{AGENTS[agent].short}</b></span>;
 }
 
+/** 수정안을 승인한 뒤 화면이 대장에게 대신 보내는 말 */
+const APPROVED_TEXT="승인했어요. 이어서 새 코드를 만들어 주세요.";
 // 내 말풍선에는 내가 한 말만 보인다. 화면이 대장에게 함께 보낸 맥락(단계 번호·핀·기록 번호)은 대장만 읽는다
 const personText=(text:string,role:string)=>role==="user"?text.split(/\n+— 달그락이 붙인 맥락 —/)[0].replace(/\n\(사진을 함께 보냈어요\)$/,"").trimEnd():text;
 export default function ProjectWorkspace() {
@@ -246,7 +252,7 @@ export default function ProjectWorkspace() {
   // 다른 프로젝트로 가면 조 서랍을 닫는다. 주소(?open=jo|memo)로 그 프로젝트의 서랍을 연 것은 닫지 않는다.
   useEffect(()=>{if(joFor.current&&joFor.current===project?.id){joFor.current=null;return;}setJo(null);},[project?.id]);
   // 부름을 누르면 그 자리로 간다: 탭을 바꾸고, 그 자리(data-call)를 화면에 올려 잠깐 비춘다
-  const goCall=(p:LocalProject,call:Call)=>{setShowWorkshop(false);setChatPick(call.tab==="imagine"&&call.target==="primary"?null:false);if(p.id!==selectedId)switchProject(p.id);setTabPick(all=>({...all,[p.id]:call.tab}));if(call.target==="proposal"){setPanelMode("status");setPanelHidden(false);}setCallAt({call,nonce:Date.now()});};
+  const goCall=(p:LocalProject,call:Call)=>{setShowWorkshop(false);setChatPick(call.tab==="imagine"&&call.target==="primary"?null:false);if(p.id!==selectedId)switchProject(p.id);setTabPick(all=>({...all,[p.id]:call.tab}));setCallAt({call,nonce:Date.now()});};
   useEffect(()=>{if(!callAt||!project)return;const name=callAt.call.target==="ask"?`ask:${callAt.call.cardId}`:callAt.call.target;let tries=0;let timer:ReturnType<typeof setTimeout>;const find=()=>{const el=document.querySelector<HTMLElement>(`[data-call="${name}"]`);if(!el){if(tries++<20)timer=setTimeout(find,120);return;}el.scrollIntoView({behavior:"smooth",block:"center"});el.classList.add("call-here");const focus=el.matches("button,input")?el:el.querySelector<HTMLElement>("button:not([disabled]),input:not([disabled])");focus?.focus({preventScroll:true});timer=setTimeout(()=>el.classList.remove("call-here"),2400);};timer=setTimeout(find,60);return()=>clearTimeout(timer);},[callAt?.nonce,project?.id]);// eslint-disable-line react-hooks/exhaustive-deps
   // 현장 구매하러 갈 날짜. 주문했다고 누를 때 함께 적는다
   const [visitDate,setVisitDate]=useState("");
@@ -255,9 +261,11 @@ export default function ProjectWorkspace() {
   // 화면이 좁아 탭 화면과 대화가 한 줄로 쌓이면(휴대폰) 상상하기 밖에서는 대화 끝으로 저절로 내려가지 않는다. 지금 할 것이 위에 있다.
   const tabScroll=useRef<HTMLDivElement>(null);
   useEffect(()=>{if(!helperLive&&!busy)setImagineSettled(imagineNow);},[imagineNow,helperLive,busy]);// eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(()=>{if(!(callAt&&Date.now()-callAt.nonce<1500))setChatPick(null);toTabTop();},[project?.id,tab,imagineSettled]);// eslint-disable-line react-hooks/exhaustive-deps
+  // 내가 말을 보내 대화가 열려 있으면, 답이 와서 단계(탭)가 바뀌어도 대화를 접지 않는다. 내가 접거나 다른 곳으로 갈 때까지 답이 보인다.
+  const sentIn=useRef<string|null>(null);
+  useEffect(()=>{if(sentIn.current&&sentIn.current===project?.id&&chatPick===true)return;sentIn.current=null;if(!(callAt&&Date.now()-callAt.nonce<1500))setChatPick(null);toTabTop();},[project?.id,tab,imagineSettled]);// eslint-disable-line react-hooks/exhaustive-deps
   // 내가 적어 보낸 말이면 대화를 연다. 화면의 단추가 대신 보낸 말(막혔어요, 조립 순서 받기)은 하던 자리를 지킨다.
-  useEffect(()=>{if(helperLive&&!(starter&&starter.text===helperLive.user))setChatPick(true);},[helperLive?.turnId]);// eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{if(helperLive&&!(starter&&starter.text===helperLive.user)){sentIn.current=project?.id??null;setChatPick(true);}},[helperLive?.turnId]);// eslint-disable-line react-hooks/exhaustive-deps
   const [chatSeen,setChatSeen]=useState<Record<string,string>>({});
   async function boardAction(body:Record<string,unknown>) {if(!project)return;try{const r=await fetch("/api/projects/"+project.id+"/board",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});const b=await r.json();if(!r.ok)throw new Error(b.error??"반영하지 못했어요.");if(b.project)setProjects(ps=>ps.map(x=>x.id===b.project.id?b.project:x));}catch(e){setError(e instanceof Error?e.message:"반영하지 못했어요.");}}
   async function personPost(path:string,body:Record<string,unknown>) {if(!project)return null;try{const r=await fetch("/api/projects/"+project.id+path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});const b=await r.json();if(!r.ok)throw new Error(b.error??"반영하지 못했어요.");if(b.project)setProjects(ps=>ps.map(x=>x.id===b.project.id?b.project:x));return b;}catch(e){setError(e instanceof Error?e.message:"반영하지 못했어요.");return null;}}
@@ -443,7 +451,7 @@ export default function ProjectWorkspace() {
   }
   const resize=(key:keyof typeof layout.sizes,value:number)=>layout.resize(key,value,showArtifacts);
   return <LearnModeContext.Provider value={workflow?.profile.learningMode===true}><main style={layout.style} className={"forge-app resizable-workspace "+(showArtifacts?"":"artifacts-hidden")+(navOpen?" nav-open":"")}>
-    <header className="top-bar"><button className="brand" onClick={()=>switchProject(null)} disabled={!!busy} aria-label="달그락 대장간 · 새 아이디어"><img src="/characters/idle.png" alt=""/><span>달그락 대장간<em className="beta-badge">베타</em></span></button><nav className="top-nav" aria-label="주요 메뉴">{VILLAGE_OPEN && <a className="village-link" href="/find/home" title="내 대장간을 꾸미고, 다른 사람의 대장간에 놀러 가요">달그락 마을</a>}<button data-tour="calls" className={"my-workshop"+(myCount?" has-turn":"")} aria-label={myCount?`내 차례 ${myCount}개`:"내 차례 없음"} onClick={()=>{if(myCount===1){goCall(myCalls[0].project,myCalls[0].calls[0]);setNavOpen(false);return;}setShowWorkshop(true);setNavOpen(false);}}>내 차례{myCount>0&&<em className="turn-badge" aria-hidden="true">{myCount}</em>}</button></nav></header>
+    <header className="top-bar"><button className="brand" onClick={()=>switchProject(null)} disabled={!!busy} aria-label="달그락 대장간 · 새 아이디어"><img src="/characters/idle.png" alt=""/><span>달그락 대장간<em className="beta-badge">베타</em></span></button><nav className="top-nav" aria-label="주요 메뉴">{VILLAGE_OPEN && <a className="village-link" href="/find/home" title="내 대장간을 꾸미고, 다른 사람의 대장간에 놀러 가요">달그락 마을</a>}<button data-tour="calls" className={"my-workshop"+(myCount?" has-turn":"")} aria-label={myCount?`내 차례 ${myCount}개`:"내 차례 없음"} onClick={()=>{/* 내 차례는 늘 지금 할 것 하나를 연다: 보고 있는 프로젝트의 것부터, 없으면 다른 프로젝트의 첫 번째 */if(myCount>0){const here=myCalls.find(x=>x.project.id===selectedId)??myCalls[0];goCall(here.project,here.calls[0]);setNavOpen(false);return;}setShowWorkshop(true);setNavOpen(false);}}>내 차례{myCount>0&&<em className="turn-badge" aria-hidden="true">{myCount}</em>}</button></nav></header>
     <aside className="sidebar" id="project-sidebar" aria-label="프로젝트 탐색">
       <button className="nav-close" aria-label="프로젝트 목록 닫기" onClick={()=>setNavOpen(false)}><IconClose/></button>
             <button className="nav-caption projects-toggle" aria-expanded={preferences.projectsOpen} aria-controls="project-folders" onClick={toggleProjects}><span><IconChevron open={preferences.projectsOpen}/> 프로젝트</span><span>{projects.length}{viewer.kind==="user"&&viewer.projectLimit?`/${viewer.projectLimit}`:""}</span></button>
@@ -473,22 +481,24 @@ export default function ProjectWorkspace() {
     </aside>
     <div className="sidebar-resizer" aria-hidden="true"/>
     <section className="chat-panel" id="chat-panel" aria-label="대화">
-      <header className="chat-header"><button className="nav-toggle" aria-label="프로젝트 목록 열기" aria-expanded={navOpen} onClick={()=>setNavOpen(o=>!o)}><IconMenu/></button><div><h1 title={project?.name??"새 아이디어"}>{project?.name??"새 아이디어"}</h1><span className="breadcrumb">{project&&<ReleaseBadge project={project}/>}{!project&&"대장 달그락"}</span></div>{project&&<span className="tab-bar-wrap" data-tour="tabs"><TabBar tab={tab} now={nowTab} onTab={pickTab}/></span>}{project&&<div className="header-actions"><span data-tour="jo"><JoButton count={memoCount} onClick={()=>openJo()}/></span><button data-tour="workbench-button" className={"icon-button"+(newMarks.length||docUnseen?" has-new":"")} aria-pressed={showArtifacts} aria-controls="workbench-panel" aria-label="자세히 보기" title="자세히 보기" onClick={()=>{if(showArtifacts)setPanelHidden(true);else openDetail();}}><IconDetail size={20}/>{(newMarks.length>0||docUnseen)&&<em className="new-dot" role="img" aria-label="새로 온 것"/>}</button><button className="icon-button" aria-label="설정" title="설정" onClick={()=>setHub("settings")}><IconCog size={20}/></button></div>}{/* 프로젝트가 아직 없는 새 아이디어 화면에도 설정(로그아웃)으로 가는 길을 둔다 */}{!project&&<div className="header-actions"><button className="icon-button" aria-label="설정" title="설정" onClick={()=>setHub("settings")}><IconCog size={20}/></button></div>}</header>
+      <header className="chat-header"><button className="nav-toggle" aria-label="프로젝트 목록 열기" aria-expanded={navOpen} onClick={()=>setNavOpen(o=>!o)}><IconMenu/></button><div><h1 title={project?.name??"새 아이디어"}>{project?.name??"새 아이디어"}</h1><span className="breadcrumb">{project&&(isComplete(project)?<button type="button" className="release-go" onClick={()=>{setTabPick(all=>({...all,[project.id]:"try"}));setChatPick(false);toTabTop();}}><ReleaseBadge project={project}/> 다음 버전 <IconChevron/></button>:<ReleaseBadge project={project}/>)}{!project&&"대장 달그락"}</span></div>{project&&<span className="tab-bar-wrap" data-tour="tabs"><TabBar tab={tab} now={nowTab} onTab={pickTab}/></span>}{project&&<div className="header-actions"><span data-tour="jo"><JoButton count={memoCount} onClick={()=>openJo()}/></span><button data-tour="workbench-button" className={"icon-button"+(newMarks.length||docUnseen?" has-new":"")} aria-pressed={showArtifacts} aria-controls="workbench-panel" aria-label="자세히 보기" title="자세히 보기" onClick={()=>{if(showArtifacts)setPanelHidden(true);else openDetail();}}><IconDetail size={20}/>{(newMarks.length>0||docUnseen)&&<em className="new-dot" role="img" aria-label="새로 온 것"/>}</button><button className="icon-button" aria-label="설정" title="설정" onClick={()=>setHub("settings")}><IconCog size={20}/></button></div>}{/* 프로젝트가 아직 없는 새 아이디어 화면에도 설정(로그아웃)으로 가는 길을 둔다 */}{!project&&<div className="header-actions"><button className="icon-button" aria-label="설정" title="설정" onClick={()=>setHub("settings")}><IconCog size={20}/></button></div>}</header>
       <div className={"tab-body"+(project?(chatOpen?" chat-open":" chat-closed")+(chatFirst?" cta-with-chat":""):" no-tabs")}>
       {/* 좁은 화면에서 대화를 보는 동안: 이 줄을 누르면 하던 탭 화면으로 돌아간다 */}
       {project&&<button type="button" className="chat-back" aria-label={TAB_NAME[tab]+" 보기"} onClick={()=>{setChatPick(false);toTabTop();}}><TabGlyph tab={tab} size={18}/><b>{TAB_NAME[tab]}</b><span>{whereLine(project,tab)}</span><IconChevron/></button>}
       <div className="tab-scroll" ref={tabScroll}>
         {project&&<div className="tab-side" ref={tabSide}><TabHead tab={tab} line={whereLine(project,tab)}/>
+          {/* 수정안 확인: 어느 탭에 있든 맨 위에 한 장. '내 차례'가 여기로 닿는다 */}
+          <ProposalCards project={project} busy={!!busy||!!helperLive} onProject={putProject} onApproved={()=>{if(connectorOnly)ask(APPROVED_TEXT);}} onTalk={title=>{setDraft({id:"talk-"+Date.now(),text:`「${title}」에서 바꾸고 싶은 것: `});setChatPick(true);}}/>
           {tab==="imagine"&&<>{/* 대장이 일하는 동안에는 '사람이 할 일' 카드를 띄우지 않는다: 그 턴이 스스로 풀 수 있고, 끝난 뒤 남은 것만 보인다 */}{!helperLive&&<AskCard project={project} busy={!!busy} onBoard={boardAction}/>}<ImagineSurface project={project} shape={shape} onDetail={openDetail} onChange={text=>{setChatPick(true);setDraft({id:"change-"+Date.now(),text});}}/></>}
           {tab==="prepare"&&<PrepareSurface project={project} started={workshop} shape={shape} visitDate={visitDate} onVisitDate={saveVisitDate} onBoard={boardAction} onReload={reloadProjects} onKit={body=>void personPost("/workflow",{action:"kit",...body})} onDetail={openDetail}/>}
-          {tab==="build"&&<BuildSurface project={project} started={workshop} busy={!!busy||!!helperLive} onAsk={ask} onDetail={openDetail} onProject={putProject} onBoard={boardAction} onJo={entry=>openJo(entry)} onBuilt={()=>runPrimary("built")}/>}
+          {tab==="build"&&<BuildSurface project={project} started={workshop} busy={!!busy||!!helperLive} onTalk={()=>setChatPick(true)} onAsk={ask} onDetail={openDetail} onProject={putProject} onBoard={boardAction} onJo={entry=>openJo(entry)} onBuilt={()=>runPrimary("built")}/>}
           {tab==="try"&&<TrySurface project={project} started={workshop} onProject={putProject}/>}
         </div>}
       <div className="chat-scroll" role="log" aria-label="프로젝트 대화" aria-live="polite">
         {!project&&!loose.length&&!helperLive&&<div className="welcome"><LiveCharacter label="대장 달그락 캐릭터"/><h2>무엇을 만들어볼까요?</h2>{connectorOnly?<p>아래에 적어 주세요.</p>:<p>운영자 계정은 보기 전용이에요.</p>}</div>}
         {project&&carriedFor===project.id&&loose.filter(m=>m.turnId!==helperLive?.turnId).map((m,i)=><article key={"carried"+i} className={"chat-message "+m.role+(m.role==="assistant"?" agent-chief":"")}>{m.role==="assistant"?<Avatar agent="chief"/>:null}<div className="message-body"><div className="message-meta"><strong>{m.role==="user"?"나":agentName("chief",preferences.shortNames)}</strong></div><MessageText files={fileLinks} text={m.text}/></div></article>)}
         {project&&carriedFor===project.id&&loose.length>0&&<p className="carried-note">여기까지는 프로젝트 전 대화예요. 이 화면에만 남아요.</p>}
-        {chatRows(helperLive&&regenId?messages.filter(m=>m.id!==regenId):messages).map(row=>{if(row.kind==="records"){const keys=new Set(row.records.flatMap(r=>docChips.get(r.id)??[]).map(c=>c.section));return <JoRecords key={row.id} records={row.records} files={fileLinks} onOpenDoc={hasDoc?openDoc:null} chips={SECTION_ORDER.filter(k=>keys.has(k)).map(k=>({section:k,label:SECTION_LABEL[k]}))}/>;}const m=row.message;return <Fragment key={m.id}>{m.auto&&m.cardTitle&&<div className="card-divider" role="separator"><span>{m.cardTitle}</span></div>}<article className={"chat-message "+(m.auto?"assistant agent-chief auto-order":m.role+(m.role==="assistant"?" agent-"+(m.agent??"chief"):""))}>
+        {chatRows(helperLive&&regenId?messages.filter(m=>m.id!==regenId):messages).map(row=>{if(row.kind==="records"){const keys=new Set(row.records.flatMap(r=>docChips.get(r.id)??[]).map(c=>c.section));return <JoRecords key={row.id} records={row.records} files={fileLinks} onOpenDoc={hasDoc?openDoc:null} chips={SECTION_ORDER.filter(k=>keys.has(k)).map(k=>({section:k,label:SECTION_LABEL[k]}))}/>;}const m=row.message;const pressed=actionLine(m);if(pressed)return <div key={m.id} className="action-line" role="note" aria-label={"누른 것: "+pressed} title={m.text}><IconHand size={15}/><span>{pressed}</span><time>{new Date(m.createdAt).toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"})}</time></div>;return <Fragment key={m.id}>{m.auto&&m.cardTitle&&<div className="card-divider" role="separator"><span>{m.cardTitle}</span></div>}<article className={"chat-message "+(m.auto?"assistant agent-chief auto-order":m.role+(m.role==="assistant"?" agent-"+(m.agent??"chief"):""))}>
           {m.role==="assistant"||m.auto?<Avatar agent={m.auto?"chief":m.agent??"chief"}/>:null}
           <div className="message-body"><div className="message-meta"><strong>{m.auto?agentName("chief",preferences.shortNames)+"의 전달":m.role==="user"?"나":agentName(m.agent??"chief",preferences.shortNames)}</strong>{m.mode==="evaluate"&&<span className="pill unknown">Evaluator</span>}<time>{new Date(m.createdAt).toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"})}</time></div><MessageText files={fileLinks} onTerm={m.role==="assistant"&&!m.auto?term=>openJo(joTermEntry(term)):undefined} text={personText(m.attachments?.length?m.text.replace(/\n\n\(사진 \d+장을 함께 보냈어요\)$/,""):m.text,m.role)}/>{hasDoc&&docChips.has(m.id)&&<div className="doc-chips" role="group" aria-label="설계 정리에서 바뀐 곳"><span>바뀐 곳</span>{docChips.get(m.id)!.map(c=><button type="button" key={c.section} onClick={()=>openDoc(c.section)}>{c.label}</button>)}</div>}{m.steps?.length?<TurnSteps steps={m.steps} onAsk={askActivity}/>:recentSteps&&m.id===recentSteps.messageId?<TurnSteps steps={recentSteps.steps} onAsk={askActivity}/>:null}{m.work&&<HelperWorkPanel work={m.work} full={turnWork[m.work.jobId]}/>}{m.attachments?.length?<div className="message-images">{m.attachments.map((a,i)=><a href={a.dataUrl} download={a.name} title={a.name} key={i}><img src={a.dataUrl} alt={a.name}/><span>{a.name}</span></a>)}</div>:null}{m.role==="assistant"&&!m.auto&&<MessageActions text={m.text} busy={!!busy||!!helperLive} onRegenerate={connectorOnly&&m.id===lastAnswerId?()=>{const mine=messages.filter(x=>x.role==="user").at(-1);if(!mine)return;setRegenId(m.id);setStarter({id:"regen-"+Date.now(),text:mine.text.slice(0,4000),instruction:false,regenerate:true});}:null}/>}</div>
         </article>{conceptAt.get(m.id)&&<ConceptInChat concepts={conceptAt.get(m.id)!} onOpen={openConcept}/>}{project&&room==="main"&&m.id===refAnchor&&<ReferenceGallery references={project.references??[]} busy={!!busy} canAsk={connectorOnly} onAction={input=>void action(input)} onFindPhotos={text=>{if(!busy)setStarter({id:"refs-"+Date.now(),text,instruction:false});}}/>}</Fragment>;})}
@@ -506,11 +516,13 @@ export default function ProjectWorkspace() {
         {busy&&<div className="thinking-message" role="status"><Avatar agent={activeSpeaker} busy/><div><strong>{busy}</strong><p><span className="loading-dots">…</span></p></div></div>}
         {!helperLive&&conceptAt.get("")&&<ConceptInChat concepts={conceptAt.get("")!} onOpen={openConcept}/>}
         {project&&room==="main"&&!helperLive&&!refAnchor&&(project.references??[]).some(r=>r.mode==="undecided")&&<ReferenceGallery references={project.references??[]} busy={!!busy} canAsk={connectorOnly} onAction={input=>void action(input)} onFindPhotos={text=>{if(!busy)setStarter({id:"refs-"+Date.now(),text,instruction:false});}}/>}
+        {/* 대장의 마지막 답에 선택지가 있으면 누르는 칩으로. 누르면 그 답이 간다 */}
+        {project&&room==="main"&&connectorOnly&&!helperLive&&!busy&&(()=>{const last=messages.at(-1);return last&&last.role==="assistant"&&!last.auto?<ReplyChoices key={last.id} text={last.text} onSend={answer=>{sentIn.current=project.id;setChatPick(true);ask(answer);}}/>:null;})()}
         {loading&&<p className="loading-text">불러오는 중…</p>}<div ref={end}/>
       </div>
       </div>
       {/* 좁은 화면에서 탭 화면을 보는 동안: 대장의 마지막 말 한 줄. 누르면 대화가 열린다 */}
-      {project&&(()=>{const tail=[...messages].reverse().find(m=>m.role==="assistant"&&!m.auto);const line=helperLive||busy?"대장 답하는 중":tail?(tail.text.split("\n").map(x=>x.replace(/[*#`>]/g,"").trim()).filter(Boolean).at(-1)??""):"대장에게 말하기";const fresh=!helperLive&&!busy&&!!tail&&!!chatSeen[project.id]&&chatSeen[project.id]!==tail.id;
+      {project&&(()=>{const tail=[...messages].reverse().find(m=>m.role==="assistant"&&!m.auto);const line=helperLive||busy?"대장 답하는 중":tail?(tail.text.split("\n").map(x=>plainEntities(x).replace(/[*#`]/g,"").replace(/^>\s*/,"").trim()).filter(Boolean).at(-1)??""):"대장에게 말하기";const fresh=!helperLive&&!busy&&!!tail&&!!chatSeen[project.id]&&chatSeen[project.id]!==tail.id;
         return <button type="button" className={"chat-fold"+(fresh?" has-new":"")+(helperLive||busy?" is-live":"")} aria-expanded={false} aria-label={"대장과 대화 열기"+(fresh?" · 새 답":"")} onClick={()=>setChatPick(true)}><IconChat size={18}/><span>{line}</span>{fresh&&<em className="new-dot" aria-hidden="true"/>}<IconChevron/></button>;})()}
       {project&&tab==="imagine"&&<SafetyConfirm project={project} busy={!!busy||!!helperLive} onAction={input=>void action(input)}/>}
       {project&&(()=>{const primary=primaryFor(project,tab);return primary||tab==="try"?<div className="tab-cta">{primary&&<PrimaryButton primary={primary} busy={!!busy||!!helperLive} onClick={()=>runPrimary(primary.act)} cost={primary.act==="confirm"||primary.act==="resume"?turnCostLine(costStatus,"design"):primary.act==="start"&&!project.assembly?turnCostLine(costStatus,"turn"):null} onPlan={()=>setHub("plan")}/>}{tab==="try"&&<TryExits project={project} started={workshop} onProject={putProject} onNext={()=>pickTab("build")} onNewProject={idea=>{switchProject(null);setDraft({id:String(Date.now()),text:idea});}}/>}</div>:null;})()}

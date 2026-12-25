@@ -3,8 +3,10 @@ import { wornConcept } from "../lib/wear-check";
 import { outerSize } from "../lib/shape/record";
 import { chiefDecisions } from "../lib/chief-decisions";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { carriedRefs } from "../lib/carry-over";
+import { ver } from "../lib/josa";
 import type { LocalProject } from "../lib/project-types";
-import { TAB_NAME, buildClosedWhy, TAB_ORDER, imagineState, costLine, costText, kitTools, needsSolder, prepareState, printInfo, productSize, uploadPending, shopGroups, shopsLeft, sizeLike, waitingGroups, PRINT_LABEL, type Primary, type ShopLine, type TabId } from "../lib/forge-tabs";
+import { TAB_NAME, buildClosedWhy, TAB_ORDER, imagineState, costLine, costText, kitTools, needsSolder, prepareState, printInfo, productSize, sizeAssumed, waitingForApproval, waitingForChange, uploadPending, shopGroups, shopsLeft, sizeLike, waitingGroups, PRINT_LABEL, type Primary, type ShopLine, type TabId } from "../lib/forge-tabs";
 import { deliveryLabel, partsList } from "../lib/parts-list";
 import { blockingChecks } from "../lib/build-pipeline";
 import { fabricationBlockers } from "../lib/housing-fit";
@@ -21,7 +23,7 @@ import JoCartCard from "./jo-cart-card";
 import { MockupView } from "./mockup-view";
 import UploadCard from "./upload-card";
 import { bedLine, type ShapeData, type ShapeState } from "./use-shape";
-import { IconAddCircle, IconBuild, IconCalendar, IconCheck, IconClock, IconCube, IconDetail, IconFlag, IconHand, IconImagine, IconNext, IconPlug, IconPrepare, IconPrinter, IconRuler, IconSeed, IconStuck, IconSwap, IconThumb, IconTry, IconUndo, IconWarn, IconWon } from "./icons";
+import { IconAddCircle, IconBuild, IconCalendar, IconChat, IconCheck, IconClock, IconCube, IconDetail, IconFlag, IconHand, IconImagine, IconNext, IconPlug, IconPrepare, IconPrinter, IconRuler, IconSeed, IconStuck, IconSwap, IconThumb, IconTry, IconUndo, IconWarn, IconWon } from "./icons";
 
 // 네 탭의 화면. 탭마다 지금 할 것 하나와 주 버튼 하나만 둔다.
 // 달그락이 만든 문서(회로·설계도·검사·파일)는 여기에 펼치지 않고 자세히 보기(작업대)로 보낸다.
@@ -84,7 +86,7 @@ function MockupSlot({ project, shape, onDetail }: { project: LocalProject; shape
   return <Empty icon={<IconCube size={30} />} text="3D 목업" />;
 }
 
-/** 이미 만든 기기: 달그락이 적어 둔 부품·배선을 사람이 확인하고 v1으로 남긴다. 사람만 누른다 */
+/** 이미 만든 기기: 달그락이 적어 둔 부품·배선을 사람이 확인하고 v1로 남긴다. 사람만 누른다 */
 function DeclareCard({ project }: { project: LocalProject }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -135,7 +137,7 @@ export function ImagineSurface({ project, shape, onDetail, onChange }: { project
   const cost = costLine(project);
   return <div className="tab-surface">
     {state === "declare" && <DeclareCard project={project} />}
-    {size && <div className="size-line" aria-label="크기"><IconRuler size={17} /><b>{size.join("×")}mm</b><small>가로×깊이×높이</small>{sizeLike(size) && <em><IconHand size={15} /> {sizeLike(size)}</em>}</div>}
+    {size && <div className="size-line" aria-label="크기"><IconRuler size={17} /><b>{size.join("×")}mm</b>{sizeAssumed(project) && <span className="guess-tag" title="직접 재지 않은 값이에요">추정</span>}<small>가로×깊이×높이</small>{sizeLike(size) && <em><IconHand size={15} /> {sizeLike(size)}</em>}</div>}
     <MockupSlot project={project} shape={shape} onDetail={onDetail} />
     {/* 몸에 차는 물건: 몸 위에 얹은 그림이 있으면 바로 열 수 있게 한다 */}
     {worn && shape.data?.record && <button type="button" className="worn-link" onClick={() => onDetail(CONCEPT_ITEM_ID)}><IconHand size={17} /> 찬 모습 보기</button>}
@@ -197,6 +199,8 @@ export function PrepareSurface({ project, started, shape, visitDate, onVisitDate
     {state === "empty" && <Empty icon={<IconCheck size={30} />} text="살 것 없음" />}
     {cost && <div className="size-line" aria-label="모두 얼마"><IconWon size={17} /><b>{costText(cost).main}</b>{costText(cost).sub && <small>{costText(cost).sub}</small>}<em>{cost.buying}종</em></div>}
     {state === "ready" && <div className="goal is-done" role="status"><IconCheck size={18} /><small>준비 완료</small><b>{groups.reduce((n, g) => n + g.lines.length, 0)}종</b></div>}
+    {/* 앞 버전에서 쓰던 부품: 사지 않는다는 것이 보이게 '있음'으로 */}
+    {(() => { const owned = partsList(project).rows.filter((r) => r.status === "owned"); return carriedRefs(project).size > 0 && owned.length > 0 ? <details className="tab-card owned-sheet"><summary><IconCheck size={17} /><b>있음</b><span className="count">{owned.length}종</span></summary><ul className="sheet-parts">{owned.map((r) => <li key={r.key}><span>{r.name}</span><em>있음</em></li>)}</ul></details> : null; })()}
     {/* 살 것 목록은 하나다: 가게별 장바구니(app/jo-cart-card.tsx). 확장 프로그램이 없으면 가게별 링크로 보인다 */}
     {left.length > 0 && <div data-call="cart"><JoCartCard projectId={project.id} revision={project.updatedAt} onChange={onReload} /></div>}
     {onsite && <section className="tab-card" aria-label="현장 구매" data-call="visit-date">
@@ -244,19 +248,31 @@ export function PrepareSurface({ project, started, shape, visitDate, onVisitDate
 }
 
 // ── 만들기 ──────────────────────────────────────────────────────────────────
-export function BuildSurface({ project, started, busy, onAsk, onDetail, onProject, onBoard, onJo, onBuilt }: {
+export function BuildSurface({ project, started, busy, onAsk, onDetail, onProject, onBoard, onJo, onBuilt, onTalk }: {
   project: LocalProject; started: boolean; busy: boolean;
   /** 대장에게 말을 보낸다 (막혔어요, 아직이에요). 사진을 붙일 수 있다 */ onAsk: (text: string, photo?: { name: string; dataUrl: string }) => void;
   onDetail: (itemId?: string) => void; onProject: (p: LocalProject) => void;
   onBoard: (body: Record<string, unknown>) => Promise<unknown> | void;
   /** 조에게 묻는다 */ onJo: (entry: JoEntry) => void;
   /** 남은 단계를 건너뛰고 써 보기로 간다 (확인을 거친 뒤) */ onBuilt?: () => void;
+  /** 대장과의 대화를 연다 (다음 버전에서 바꿀 것 말하기) */ onTalk?: () => void;
 }) {
   if (!started) return <div className="tab-surface"><Empty icon={<IconBuild size={30} />} text="조립" /></div>;
   // 부품을 주문하기 전에는 조립 단계를 펼치지 않는다. 왜 닫혀 있는지 한 줄만 보인다 (lib/forge-tabs.ts buildClosedWhy)
   const closed = buildClosedWhy(project);
   if (closed) return <div className="tab-surface" data-build-closed><Empty icon={<IconBuild size={30} />} text={closed} /></div>;
   const release = releaseOf(project);
+  // 수정안이 승인을 기다린다: 할 일은 위의 '수정안 확인' 카드 하나
+  if (waitingForApproval(project)) return <div className="tab-surface" />;
+  // 다음 버전을 막 시작했다: 아직 바뀐 것이 없으니 순서도 없다. 할 일은 바꿀 것을 말하는 것 하나
+  if (waitingForChange(project)) return <div className="tab-surface">
+    <section className="tab-card ask-card" aria-label="바꿀 것 말하기" data-call="primary">
+      <header><IconSwap size={18} /><b>v{release.current} · 바꿀 것 말하기</b></header>
+      <p>무엇을 바꾸고 싶은지 대장에게 말해 주세요.</p>
+      <p className="upload-line">가진 부품은 그대로 쓰고, 바뀌는 것만 사요.</p>
+      <button type="button" className="tab-primary" disabled={!onTalk} onClick={onTalk}><IconChat /> 대장에게 말하기</button>
+    </section>
+  </div>;
   const fixes = release.current > 1 ? qaOf(project).issues.filter((i) => i.status === "open") : [];
   return <div className="tab-surface">
     <AskCard project={project} busy={busy} onBoard={onBoard} />
@@ -342,21 +358,23 @@ function TryItem({ item, project, locked, call, onProject }: { item: QaItem; pro
 export function TrySurface({ project, started, onProject }: { project: LocalProject; started: boolean; onProject: (p: LocalProject) => void }) {
   const qa = qaOf(project);
   const release = releaseOf(project);
-  if (!started || !qa.enabled) return <div className="tab-surface"><Empty icon={<IconTry size={30} />} text="써 보기" /></div>;
   const done = release.status === "complete";
+  // 완성된 프로젝트는 써 보기 확인을 켜지 않았어도(이미 만든 기기로 들여온 것) 완성 카드와 '다음 버전'이 보인다
+  if (!started || (!qa.enabled && !done)) return <div className="tab-surface"><Empty icon={<IconTry size={30} />} text="써 보기" /></div>;
   const first = qa.items.find((i) => !i.result)?.id;
   const progress = qaProgress(qa);
   const changes = qa.issues.filter((i) => i.status === "open" && i.foundInVersion === release.current);
+  const declared = release.history.find((r) => r.version === release.current)?.declared;
   return <div className="tab-surface">
     {/* 완성: 축하 한 장. 무엇을 확인했고 다음에 무엇을 고칠지 */}
     {done && <section className="done-card" role="status" aria-label={closedUnbuilt(project) ? "닫음" : "완성"}>
       <IconFlag size={26} /><b>{completeLabel(project)}</b><p>{project.name}</p>
       {/* 끝낸 순간: 한 줄과 다음에 할 일 하나 */}
-      <p className="done-next">{closedUnbuilt(project) ? "만들지 않고 닫았어요. 만들게 되면 다시 열어요." : changes.length > 0 ? "수고했어요. 고칠 것은 다음 버전에서 이어 가요." : "수고했어요. 더하고 싶은 것이 생기면 다음 버전으로 이어 가요."}</p>
-      <div className="exit-sum"><span><IconThumb /> {progress.pass}</span><span><IconSwap /> {progress.fail}</span>{progress.skipped > 0 && <span><IconClock /> {progress.skipped}</span>}</div>
+      {!declared && <p className="done-next">{closedUnbuilt(project) ? "만들지 않고 닫았어요. 만들게 되면 다시 열어요." : changes.length > 0 ? "수고했어요. 고칠 것은 다음 버전에서 이어 가요." : "수고했어요. 더하고 싶은 것이 생기면 다음 버전으로 이어 가요."}</p>}
+      {declared ? <p className="exit-sum">이미 만든 기기 · 고칠 것은 다음 버전에서</p> : <div className="exit-sum"><span><IconThumb /> {progress.pass}</span><span><IconSwap /> {progress.fail}</span>{progress.skipped > 0 && <span><IconClock /> {progress.skipped}</span>}</div>}
       {changes.length > 0 && <ul className="sheet-parts" aria-label="다음에 고칠 것">{changes.map((i) => <li key={i.id}><span>{issueLine(i).main}{issueLine(i).sub && <small>{issueLine(i).sub}</small>}</span></li>)}</ul>}
     </section>}
-    {qa.items.map((item) => <TryItem key={item.id} item={item} project={project} locked={done} call={item.id === first} onProject={onProject} />)}
+    {qa.enabled && qa.items.map((item) => <TryItem key={item.id} item={item} project={project} locked={done} call={item.id === first} onProject={onProject} />)}
   </div>;
 }
 
@@ -369,8 +387,8 @@ export function TryExits({ project, started, onProject, onNewProject, onNext }: 
   const [error, setError] = useState("");
   const [asking, setAsking] = useState(false);
   useEffect(() => { setError(""); setAsking(false); }, [project.id]);
-  if (!started || !qa.enabled) return null;
   const done = release.status === "complete";
+  if (!started || (!qa.enabled && !done)) return null;
   const ready = progress.unanswered === 0;
   // 다 답했어도 해 본 것이 적으면(대부분 '지금은 못 봐요') 완성이 아니다. 만들지 않고 닫는 길만 남는다
   const tried = triedEnough(progress);
@@ -389,13 +407,13 @@ export function TryExits({ project, started, onProject, onNewProject, onNext }: 
   return <>
     {error && <p className="tab-error" role="alert">{error}</p>}
     {asking && done ? <div className="exit-ask" role="group" aria-label="다음 버전 확인">
-      <p>v{release.current + 1}을 시작할까요?</p>
+      <p>{ver(release.current + 1, "을를")} 시작할까요?</p>
       {fixes.length > 0 ? <ul className="sheet-parts" aria-label="고칠 것">{fixes.slice(0, 5).map((i) => <li key={i.id}><span>{issueLine(i).main}{issueLine(i).sub && <small>{issueLine(i).sub}</small>}</span></li>)}</ul> : <p className="exit-sum">고칠 것은 대장에게 말해 주세요.</p>}
-      <p className="exit-sum">써 보기는 처음부터 다시 해요.</p>
+      <p className="exit-sum">가진 부품은 그대로 쓰고, 바뀌는 곳만 다시 해요.</p>
       <div className="exits"><button type="button" className="tab-primary" disabled={busy} onClick={next}><IconNext /> v{release.current + 1} 시작</button><button type="button" className="wide" disabled={busy} onClick={() => setAsking(false)}>취소</button></div>
     </div> : asking && !done ? <div className="exit-ask" role="group" aria-label="완성 확인">
       <p className="exit-sum"><span><IconThumb /> {progress.pass}</span><span className={change ? "is-warn" : ""}><IconSwap /> {change}</span>{progress.skipped > 0 && <span><IconClock /> {progress.skipped}</span>}</p>
-      <p>{change ? `바꿀 것이 ${change}개 있어요. 다음 버전에서 고칠까요?` : `v${release.current}을 완성할까요?`}</p>
+      <p>{change ? `바꿀 것이 ${change}개 있어요. 다음 버전에서 고칠까요?` : `${ver(release.current, "을를")} 완성할까요?`}</p>
       <div className="exits">
         {change > 0
           ? <><button type="button" className="tab-primary" disabled={busy} onClick={next}><IconNext /> 다음 버전</button><button type="button" disabled={busy} onClick={() => void run(["complete"], () => setAsking(false))}><IconFlag /> 그대로 완성</button><button type="button" disabled={busy} onClick={() => setAsking(false)}>취소</button></>
@@ -407,7 +425,7 @@ export function TryExits({ project, started, onProject, onNewProject, onNext }: 
       {!done && <button type="button" className="tab-primary" data-call="primary" disabled={busy || !ready || !tried} onClick={() => setAsking(true)}><IconFlag /> 완성</button>}
       {!done && ready && !tried && <button type="button" disabled={busy} data-call="close-unbuilt" onClick={() => { if (window.confirm("만들지 않고 닫을까요? 완성으로 세지 않아요.")) void run(["close_unbuilt"]); }}>만들지 않고 닫기</button>}
       {done && closedUnbuilt(project) && <button type="button" className="tab-primary" disabled={busy} onClick={() => void run(["reopen"])}>다시 열기</button>}
-      <button type="button" disabled={busy || (!done && (!ready || !tried)) || (done && closedUnbuilt(project))} onClick={() => setAsking(true)}><IconNext /> 다음 버전</button>
+      <button type="button" className={done && !closedUnbuilt(project) ? "tab-primary" : undefined} {...(done ? { "data-call": "next-version" } : {})} disabled={busy || (!done && (!ready || !tried)) || (done && closedUnbuilt(project))} onClick={() => setAsking(true)}><IconNext /> 다음 버전</button>
       <button type="button" disabled={busy} onClick={() => onNewProject(`${project.name}에 더하고 싶은 것으로 새로 만들고 싶어요.${wishes.length ? ` ${wishes.join(", ")}` : ""}`)}><IconSeed /> 새 프로젝트</button>
     </div>}
   </>;

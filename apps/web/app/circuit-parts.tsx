@@ -44,7 +44,7 @@ export function CircuitPartsView({ blueprint, plain = false }: { blueprint: Buil
   const fallbacks = placed.filter((p) => !p.tag);
   return <div className="circuit-parts">
     <PartsBoard base={{ kind: "canvas", width, height }} placed={placed} wires={wires} plain={plain} label={`실제 부품 배치도 · ${blueprint.board}`} />
-    <ul className="net-legend">{blueprint.nets.map((net, i) => <li key={net.name}><span style={{ background: net.kind === "power" ? RED : net.kind === "ground" ? BLACK : SIGNAL[blueprint.nets.slice(0, i).filter((n) => n.kind === "signal").length % SIGNAL.length] }} /><b>{net.name}</b> {net.members.join(" · ")}</li>)}</ul>
+    <ul className="net-legend">{blueprint.nets.map((net, i) => <li key={net.name}><span style={{ background: net.kind === "power" ? RED : net.kind === "ground" ? BLACK : SIGNAL[blueprint.nets.slice(0, i).filter((n) => n.kind === "signal").length % SIGNAL.length] }} /><b>{net.kind === "power" ? "전원" : net.kind === "ground" ? "접지" : "신호"}</b> {net.members.map((m) => { const [ref, ...pin] = m.split("."); const c = blueprint.components.find((x) => x.ref === ref); return `${c ? c.valueOrModel.replace(/\s*\(.*?\)/g, "").split(" ").slice(0, 2).join(" ") : ref} ${pin.join(".")}`; }).join(" ↔ ")}</li>)}</ul>
     {fallbacks.length > 0 && !plain && <p className="notice">대체 표시: {fallbacks.map((p) => `${p.ref}(${p.card?.model ?? p.label})`).join(", ")}는 실제 모양이 아직 없어 사각형으로 보여요.{approximate.length ? ` ${approximate.join(", ")}의 핀 위치는 대략적인 표시라, 실물의 핀 이름으로 확인하세요.` : ""}</p>}
     <p className="muted">부품은 실제 크기 비율이에요. 실제 기판 위 배치와 단계별 순서는 조립 가이드에서 볼 수 있어요.</p>
   </div>;

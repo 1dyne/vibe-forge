@@ -1,9 +1,10 @@
 import { gateState } from "./analysis";
+import { nothingChangedYet } from "./carry-over";
 import { boardOf } from "./board";
 import { partsList, searchWord, type PartRow, type PartStatus } from "./parts-list";
 import type { LocalProject, Workflow } from "./project-types";
 import { qaOf, qaProgress } from "./qa";
-import { completeLabel, isComplete, releaseOf } from "./release";
+import { UNKNOWN_SIZE, completeLabel, isComplete, releaseOf } from "./release";
 import { pendingSafety } from "./safety";
 import { workflowFor } from "./workflow";
 import { effectiveSteps } from "./build-guide/stuck";
@@ -112,9 +113,17 @@ export const waitingGroups = (groups: ShopGroup[]) => groups.map((g) => ({ ...g,
 // ── 크기 ───────────────────────────────────────────────────────────────────
 /** 완성품의 겉 크기(가로×깊이×높이 mm). 문서(설계도·회로)가 적는 것과 같은 값(회로 기록의 enclosure)을 읽는다. 출력 조각 하나의 크기와 다르다 */
 export function productSize(project: LocalProject): [number, number, number] | null {
+  // 이미 만든 기기인데 크기를 듣지 못했으면 보여 줄 크기가 없다(자리만 채운 값은 보이지 않는다)
   const e = project.build?.blueprint?.enclosure;
+  if (project.existingDevice?.size === "unknown" && e && e.widthMm === UNKNOWN_SIZE.widthMm && e.depthMm === UNKNOWN_SIZE.depthMm && e.heightMm === UNKNOWN_SIZE.heightMm) return null;
   return e && e.widthMm > 0 && e.depthMm > 0 && e.heightMm > 0 ? [e.widthMm, e.depthMm, e.heightMm] : null;
 }
+/** 다음 버전을 시작했는데 아직 바꿀 것을 말하지 않았다(수정안도 없다). 만들기 탭은 '바꿀 것 말하기' 한 장만 보인다 */
+export const waitingForChange = (project: LocalProject): boolean => releaseOf(project).status !== "complete" && nothingChangedYet(project) && !(project.revision?.proposals ?? []).some((x) => x.status === "proposed");
+/** 다음 버전에서 수정안이 승인을 기다린다(아직 바뀐 것이 없다). 만들기 탭에는 위의 '수정안 확인' 카드만 있다 */
+export const waitingForApproval = (project: LocalProject): boolean => releaseOf(project).status !== "complete" && nothingChangedYet(project) && (project.revision?.proposals ?? []).some((x) => x.status === "proposed");
+/** 사람이 말한 크기가 아니라 달그락이 어림한 크기인가. 화면은 '추정'을 붙인다 */
+export const sizeAssumed = (project: LocalProject): boolean => !!project.existingDevice && project.existingDevice.size !== "told";
 /** 크기를 익숙한 물건에 견준 한마디. 바닥 넓이의 긴 변으로 고른다. 견줄 것이 없으면 빈 글 */
 export function sizeLike(size: [number, number, number]): string {
   const long = Math.max(size[0], size[1]);
@@ -247,6 +256,8 @@ export function whereLine(project: LocalProject, tab: TabId): string {
   }
   if (tab === "build") {
     if (!started) return "빌드 시작 뒤";
+    if (waitingForChange(project)) return "바꿀 것 말하기";
+    if (waitingForApproval(project)) return "수정안 확인";
     if (buildClosedWhy(project)) return "주문 뒤";
     const now = buildProgress(project);
     if (!now) return "순서 준비 중";
@@ -280,7 +291,7 @@ export function primaryFor(project: LocalProject, tab: TabId): Primary | null {
   if (!started) return null;
   if (tab === "prepare") { const state = prepareState(project); return state === "order" ? { label: "다 주문했어요", act: "ordered", disabled: false } : state === "waiting" ? { label: "다 받았어요", act: "received", disabled: false } : null; }
   // 다 만들었어요는 마지막 단계까지 끝낸 뒤에만 나온다. 중간에 건너뛰는 길은 만들기 화면 맨 아래에 확인을 거쳐 따로 있다
-  if (tab === "build") { if (qaOf(project).enabled || isComplete(project)) return null; const now = buildProgress(project); if (now && !now.finished) return null; return uploadPending(project) ? { label: "다 만들었어요", act: "built", disabled: true, why: "코드 올리기 남음" } : { label: "다 만들었어요", act: "built", disabled: false, ...(now ? {} : { quiet: true }) }; }
+  if (tab === "build") { if (qaOf(project).enabled || isComplete(project) || waitingForChange(project) || waitingForApproval(project)) return null; const now = buildProgress(project); if (now && !now.finished) return null; return uploadPending(project) ? { label: "다 만들었어요", act: "built", disabled: true, why: "코드 올리기 남음" } : { label: "다 만들었어요", act: "built", disabled: false, ...(now ? {} : { quiet: true }) }; }
   return null;
 }
 /** 빌드 시작 한 번이 차례로 부르는 예전 승인 셋. 이미 지난 것은 빼고 남은 것만 돌려준다 */

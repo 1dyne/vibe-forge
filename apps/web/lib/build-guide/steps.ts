@@ -1,5 +1,7 @@
 import { findCard, type PartCard } from "../parts/catalog";
 import { resolvePin } from "../parts/rules";
+import { josa } from "../josa";
+import { carryDiff, type CarryDiff } from "../carry-over";
 import type { CircuitComponent, CircuitNet, HousingRegion, JoinMethod, LocalProject } from "../project-types";
 import { isWearable } from "../scope";
 import { minutesText } from "./print-estimate";
@@ -16,7 +18,7 @@ import type { GuideConnection, GuidePin, GuideStep, PrintJob, SafetyDomain, Step
 // - 글은 짧게. 제목은 두세 낱말, 할 일은 한 문장.
 // 숫자(정상 전압 범위 등)는 부품 카드에 있을 때만 쓴다. 없으면 숫자 없이 말한다.
 
-type P = Pick<LocalProject, "build" | "assembly" | "housing" | "power" | "scope" | "workflow" | "testPlan" | "productForm"> & Partial<Pick<LocalProject, "buildPlan" | "swInterface">>;
+type P = Pick<LocalProject, "build" | "assembly" | "housing" | "power" | "scope" | "workflow" | "testPlan" | "productForm" | "release"> & Partial<Pick<LocalProject, "buildPlan" | "swInterface">>;
 
 const COLOR_KO: Record<WireColor, string> = { red: "빨간", black: "검은", yellow: "노란", green: "초록", blue: "파란", orange: "주황", white: "흰", purple: "보라" };
 export const colorName = (c: WireColor) => COLOR_KO[c];
@@ -26,16 +28,7 @@ const leadColor = (pin: string): WireColor | null => LEAD_COLOR.find(([re]) => r
 const BATTERY = /lipo|li-po|18650|리튬|전지|배터리|battery/i;
 const isBattery = (c: CircuitComponent) => BATTERY.test(`${c.catalogId ?? ""} ${c.valueOrModel} ${c.type}`) && !/충전|charger|pisugar/i.test(`${c.catalogId ?? ""} ${c.valueOrModel}`);
 
-/** 받침 유무에 따라 을/를, 이/가, 과/와, 은/는을 고른다 */
-export function josa(word: string, pair: "을를" | "이가" | "과와" | "은는"): string {
-  const last = word.trim().replace(/[)\]"'’”]+$/, "").slice(-1);
-  const code = last.charCodeAt(0);
-  let final: boolean;
-  if (code >= 0xac00 && code <= 0xd7a3) final = (code - 0xac00) % 28 !== 0;
-  else if (/[0-9]/.test(last)) final = /[013678]/.test(last);
-  else final = /[lmnrLMNR]/.test(last);
-  return word + (final ? pair[0] : pair[1]);
-}
+export { josa };
 
 export const SAFETY_LINE = {
   solder: "인두는 쓰지 않을 때 받침대에 꽂아요.",
@@ -583,6 +576,41 @@ function tryoutStep(ctx: StepContext, needsPrint: boolean): GuideStep {
   });
 }
 
+/** 다음 버전: 바뀐 부품·바뀐 핀에 닿는 단계와 그것을 지키는 확인만 남긴다. 빠지는 예전 부품은 떼는 단계를 앞에 둔다 */
+function changedOnly(electronics: GuideStep[], carry: CarryDiff): GuideStep[] {
+  const pinOf = (p: GuidePin) => `${p.ref}.${p.pin}`;
+  const touched = (s: GuideStep) => s.parts.some((p) => carry.changedRefs.has(p.ref)) || s.connections.some((c) => carry.changedPins.has(pinOf(c.from)) || carry.changedPins.has(pinOf(c.to)) || carry.changedRefs.has(c.from.ref) || carry.changedRefs.has(c.to.ref));
+  const work = electronics.filter((s) => s.kind !== "check" && s.kind !== "wait" && touched(s));
+  const ids = new Set(work.map((s) => s.id));
+  const out: GuideStep[] = carry.removed.map((c) => step({
+    id: `swap:off:${slug(c.ref)}`, kind: "place", origin: "circuit", title: `${c.valueOrModel.replace(/\s*\(.*$/, "").slice(0, 16)} 떼기`, action: `전원을 빼고 ${josa(c.valueOrModel, "을를")} 떼요.`, minutes: 5,
+    doneLook: "예전 부품이 빠져 있어요.", mistake: "떼기 전에 선 자리를 사진으로 찍어 두세요."
+  }));
+  if (!work.length) return out;
+  for (const s of electronics) {
+    // 부품은 그대로이고 선만 바뀐 단계는 '꽂기'가 아니라 '선 다시 잇기'다
+    if (ids.has(s.id)) { out.push(s.parts.length && !s.parts.some((p) => carry.changedRefs.has(p.ref)) ? { ...s, title: s.title.replace(/ 꽂기$/, " 선 다시 잇기") } : s); continue; }
+    if (s.kind !== "check" || !s.check) continue;
+    const guards = s.check.guards.filter((g) => ids.has(g));
+    // 합선 확인과 전원 넣기는 무엇을 고쳤든 한 번 한다. 그 밖의 확인은 지키는 단계가 남아 있을 때만
+    if (guards.length || s.id === "check:short" || s.id === "check:power-on") out.push({ ...s, check: { ...s.check, guards } });
+  }
+  return out;
+}
+const MEASURING = /로드셀|load ?cell|hx711|nau7802|저울/i;
+/** 재는 부품이 바뀌었으면 코드를 올린 뒤에 다시 보정한다 */
+function recalibrate(project: P, carry: CarryDiff): GuideStep[] {
+  const components = project.build?.blueprint.components ?? [];
+  const hit = [...components.filter((c) => carry.changedRefs.has(c.ref)), ...carry.removed].filter((c) => MEASURING.test(`${c.catalogId ?? ""} ${c.valueOrModel}`));
+  if (!hit.length) return [];
+  return [step({
+    id: "check:recalibrate", kind: "check", origin: "tests", title: "다시 보정하기", action: "빈 상태에서 0을 맞추고, 무게를 아는 물건을 올려 값을 맞춰요.", minutes: 10,
+    lines: ["아무것도 올리지 않고 0을 맞춰요.", "무게를 아는 물건(예: 500g)을 올려요.", "화면의 값이 그 무게와 같아질 때까지 맞춰요."],
+    check: { how: "behavior", meter: null, probes: [], expect: "아는 무게를 올리면 그 값이 나와요.", ifNot: "값이 계속 흔들리면 선이 헐거운지 봐요.", guards: ["flash"] },
+    doneLook: "아는 무게를 올리면 그 값이 나와요.", mistake: "예전 보정값은 맞지 않아요."
+  })];
+}
+
 export type GeneratedSteps = { steps: GuideStep[]; source: "circuit" | "assembly" | "housing_only"; notes: string[] };
 
 /** 단계 전부를 순서대로 만든다. 자리(session) 나누기는 sessions.ts가 한다 */
@@ -610,7 +638,11 @@ export function generateSteps(project: P, jobs: PrintJob[], printWhere: "makersp
     action: "부품과 도구를 이름표가 보이게 늘어놓아요.", parts: uniqueParts(all), tools: [...new Set([...prints, ...all].flatMap((s) => s.tools))], minutes: 5,
     doneLook: "빠진 것이 없어요.", mistake: "비슷한 부품이 섞이기 쉬워요."
   });
-  const steps = [prepare, ...prints, ...electronics, ...software, ...housing, tryoutStep(ctx, housing.some((s) => s.needs === "print"))];
+  // 다음 버전: 앞 버전의 실물을 고치는 것이라, 바뀐 곳의 단계만 남긴다 (lib/carry-over.ts)
+  const carry = fromAssembly ? null : carryDiff(project);
+  const kept = carry ? changedOnly(electronics, carry) : electronics;
+  if (carry) { const refs = new Set(kept.flatMap((s) => s.parts.map((p) => p.ref))); prepare.parts = prepare.parts.filter((p) => refs.has(p.ref)); prepare.tools = [...new Set([...prints, ...kept, ...software, ...housing].flatMap((s) => s.tools))]; if (!prepare.parts.length) prepare.action = "도구를 꺼내 놓고, 기기의 전원을 빼요."; notes.push(`v${carry.version}에서 바뀐 곳만 담았어요.`); }
+  const steps = [prepare, ...prints, ...kept, ...software, ...(carry ? recalibrate(project, carry) : []), ...housing, tryoutStep(ctx, housing.some((s) => s.needs === "print"))];
   // 같은 id가 둘이면 뒤의 것에 번호를 붙인다
   const seen = new Map<string, number>();
   for (const s of steps) { const n = (seen.get(s.id) ?? 0) + 1; seen.set(s.id, n); if (n > 1) s.id = `${s.id}~${n}`; }

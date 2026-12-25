@@ -107,7 +107,7 @@ try {
       await page.screenshot({ path: `${shots}/${label}-1-all.png`, fullPage: true });
 
       // 고르지 않은 채로 컴파일 탭: 컴파일 단추 대신 장치를 고르라는 안내
-      await tab(page, "컴파일·올리기");
+      await tab(page, "코드 확인");
       await page.locator(".code-unit-list").waitFor();
       must(await page.getByRole("button", { name: /^컴파일$/ }).count() === 0, `${label}폭: 장치를 고르기 전에는 컴파일 단추가 없다`);
       must(await overflow(page) <= 0, `${label}폭: 장치 고르기 안내에서 가로 넘침이 없다`);
@@ -131,7 +131,7 @@ try {
 
       // 리눅스 컴퓨터: 컴파일하지 않는 장치
       await chip(page, /리눅스 컴퓨터/).click();
-      await tab(page, "컴파일·올리기");
+      await tab(page, "코드 확인");
       await page.getByRole("heading", { name: "리눅스 컴퓨터: 컴파일하지 않는 장치예요" }).waitFor();
       const piPane = await page.locator(".code-pane").innerText();
       must(piPane.includes("리눅스 컴퓨터라 컴파일하지 않아요") && piPane.includes("units/pi/dalgeurak_app.py"), `${label}폭: 리눅스 장치는 이유와 앱 뼈대가 보인다`);
@@ -160,7 +160,7 @@ try {
       must((await page.locator(".code-units-note").innerText()).includes("코드는 한 벌"), `${label}폭: 같은 것 5대, 코드는 한 벌이라고 알려 준다`);
       const trackerTree = await treeNames(page);
       must((trackerTree.match(/units\//g) ?? []).length === 1, `${label}폭: 트래커의 코드 폴더는 하나다`);
-      await tab(page, "컴파일·올리기");
+      await tab(page, "코드 확인");
       await page.getByRole("heading", { name: "펌웨어 컴파일: 센서 노드" }).waitFor();
       must((await page.locator(".code-facts").innerText()).includes("UNIT_INDEX"), `${label}폭: 한 대마다 번호만 바꿔 올린다고 알려 준다`);
       must(await page.getByRole("button", { name: /^컴파일$/ }).count() === 1, `${label}폭: 장치가 하나라 고르지 않아도 컴파일 단추가 있다`);

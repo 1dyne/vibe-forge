@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
+import { ver } from "../lib/josa";
 import type { LocalProject } from "../lib/project-types";
 import { qaNeeds, qaOf, qaProgress, QA_AREA_LABEL, QA_AREAS, QA_ISSUE_KIND_LABEL, rangeText, type QaArea, type QaIssue, type QaItem } from "../lib/qa";
 import { releaseOf } from "../lib/release";
@@ -134,10 +135,10 @@ function AskAi({ project }: { project: LocalProject }) {
     !qa.enabled ? null : `달그락 대장간의 “${project.name}” 프로젝트 QA 체크리스트를 이 물건에 맞게 채워 줘. 기준 범위는 근거가 있는 값만 써 줘.`,
     qa.enabled ? `“${project.name}” QA 체크리스트에서 다음에 확인할 것 하나를 쉬운 말로 같이 해 보자.` : null,
     qa.issues.some((x) => x.status === "open") ? `“${project.name}”의 열린 문제를 보고, 무엇부터 고치면 좋을지 정리해 줘.` : null,
-    r.current > 1 ? `“${project.name}” v${r.current - 1}을 완성할 때 남긴 기록(설계·조립 결과·QA·문제)을 읽고, v${r.current}에서 고칠 것을 정리해 줘.` : null
+    r.current > 1 ? `“${project.name}” ${ver(r.current - 1, "을를")} 완성할 때 남긴 기록(설계·조립 결과·QA·문제)을 읽고, v${r.current}에서 고칠 것을 정리해 줘.` : null
   ].filter((x): x is string => !!x);
   if (!lines.length) return null;
-  return <section className="qa-ask"><h5>내 AI에게 물어볼 문구</h5><p className="muted">연결한 AI(Claude·ChatGPT)에게 붙여 넣으면 달그락 기록을 읽고 이어서 도와줘요.</p>
+  return <section className="qa-ask"><h5>대장에게 물어볼 말</h5><p className="muted">복사해서 대장과의 대화에 붙여 넣으면 이어서 도와줘요.</p>
     {lines.map((l) => <CopyLine key={l} text={l} />)}</section>;
 }
 function CopyLine({ text }: { text: string }) {
@@ -170,17 +171,17 @@ export default function QaView({ project, onProject, connectorOnly = false }: { 
   if (viewVersion != null) return <div className="vf-wrap qa-wrap"><div className="artifact-title"><span className="pill">v{viewVersion}</span><h3>v{viewVersion}의 기록</h3></div>{picker}<VersionView project={project} version={viewVersion} /></div>;
 
   return <div className="vf-wrap qa-wrap">
-    <div className="artifact-title"><span className="pill">QA</span><h3>다 만든 뒤 확인하기</h3></div>
+    <div className="artifact-title"><span className="pill">써 보기</span><h3>다 만든 뒤 확인하기</h3></div>
     {picker}
     {error && <p className="qa-error" role="alert">{error}</p>}
     {carried.length > 0 && <section className="qa-carried"><h4>v{release.current - 1}에서 나온 문제 {carried.length}개</h4><p className="muted">이번 버전에서 고칠 것이에요. 고친 뒤 실물로 확인하면 ‘고쳤어요’로 닫아 주세요.</p>
       <ul>{carried.map((x) => <li key={x.id}><span className={`vf-pill sev-${x.severity}`}>{SEVERITY_LABEL[x.severity]}</span><a href={`#issue-${x.id}`}>{x.title}</a><small>{agentName(x.owner)}</small></li>)}</ul></section>}
 
     {!qa.enabled ? <section className="qa-off">
-      <p><b>QA는 “책상에서 한 번 켜졌다”와 “써도 된다” 사이를 확인하는 거예요.</b></p>
+      <p><b>써 보기 확인은 “책상에서 한 번 켜졌다”와 “써도 된다” 사이를 확인하는 거예요.</b></p>
       <p>오래 켜 둬도 괜찮은지, 값이 흔들리지 않는지, 선이 빠지면 어떻게 되는지, 처음 보는 사람도 쓸 수 있는지를 하나씩 해 봐요. 무엇을 해 볼지는 달그락이 이 물건에 맞게 골라 드려요.</p>
-      <button className="vf-primary" disabled={busy || locked} onClick={() => void post("qa", { action: "toggle", enabled: true })}>QA 체크리스트 켜기</button>
-      {locked && <p className="muted">완성된 동안에는 켤 수 없어요. v{release.current + 1}을 시작한 뒤에 켜 주세요.</p>}
+      <button className="vf-primary" disabled={busy || locked} onClick={() => void post("qa", { action: "toggle", enabled: true })}>써 보기 확인 켜기</button>
+      {locked && <p className="muted">완성된 동안에는 켤 수 없어요. {ver(release.current + 1, "을를")} 시작한 뒤에 켜 주세요.</p>}
       <p className="muted">켜지 않아도 완성할 수 있어요. 켜면 모든 항목에 답한 뒤에 완성할 수 있어요.</p>
     </section> : <>
       <header className="vf-head">
@@ -188,7 +189,7 @@ export default function QaView({ project, onProject, connectorOnly = false }: { 
         <span className="qa-counts"><i className="c-pass">통과 {p.pass}</i><i className="c-fail">실패 {p.fail}</i><i className="c-skip">건너뜀 {p.skipped}</i><i>남음 {p.unanswered}</i></span>
         <div className="vf-bar qa-bar" aria-hidden="true">{p.total > 0 && <><i className="b-pass" style={{ width: `${(p.pass / p.total) * 100}%` }} /><i className="b-fail" style={{ width: `${(p.fail / p.total) * 100}%` }} /><i className="b-skip" style={{ width: `${(p.skipped / p.total) * 100}%` }} /></>}</div>
       </header>
-      {locked && <p className="vf-note">v{release.current}로 완성해서 결과를 고칠 수 없어요. v{release.current + 1}을 시작하면 결과가 비워지고 다시 확인해요.</p>}
+      {locked && <p className="vf-note">{ver(release.current, "으로")} 완성해서 결과를 고칠 수 없어요. {ver(release.current + 1, "을를")} 시작하면 결과가 비워지고 다시 확인해요.</p>}
       {next && !locked ? <section className="qa-next" aria-label="다음에 확인할 것">
         <p className="qa-next-label">다음에 확인할 것 <small>{QA_AREA_LABEL[next.area]} · <span className={`qa-by by-${next.by}`}>{BY_LABEL[next.by]}</span></small></p>
         <h4>{next.title}</h4>
@@ -222,7 +223,7 @@ export default function QaView({ project, onProject, connectorOnly = false }: { 
     {connectorOnly && <AskAi project={project} />}
     <Issues project={project} busy={busy} post={post} />
     {(project.workflow?.phase === "workshop" || release.history.length > 0) && <ReleasePanel project={project} onProject={onProject} />}
-    {qa.enabled && !locked && <button type="button" className="vf-link qa-off-link" disabled={busy} onClick={() => { if (confirm("QA 체크리스트를 끌까요? 적은 결과는 지우지 않고 남겨 둬요.")) void post("qa", { action: "toggle", enabled: false }); }}>QA 체크리스트 끄기</button>}
+    {qa.enabled && !locked && <button type="button" className="vf-link qa-off-link" disabled={busy} onClick={() => { if (confirm("써 보기 확인을 끌까요? 적은 결과는 지우지 않고 남겨 둬요.")) void post("qa", { action: "toggle", enabled: false }); }}>QA 체크리스트 끄기</button>}
   </div>;
 }
 
@@ -236,7 +237,7 @@ export function QaStatusBlock({ project, onOpen }: { project: LocalProject; onOp
   const line = release.status === "complete" ? `v${release.current} 완성 · 설계가 잠겨 있어요`
     : !qa.enabled ? "다 만들었으면 무엇을 확인할지 알려 드려요"
     : `${p.total}개 중 ${p.total - p.unanswered}개 답함${p.fail ? ` · 실패 ${p.fail}` : ""}`;
-  return <section className="status-block"><h3>QA · 완성{release.current > 1 && <small>v{release.current}</small>}</h3>
+  return <section className="status-block"><h3>써 보기 · 완성{release.current > 1 && <small>v{release.current}</small>}</h3>
     <button className="next-card qa-status-card" onClick={onOpen}><small>{release.status === "complete" ? "완성" : qa.enabled ? "확인하는 중" : "다 만든 뒤 확인하기"}</small><strong>{line}</strong><span>{open ? `열린 문제 ${open}개` : "열린 문제 없음"}</span></button>
   </section>;
 }

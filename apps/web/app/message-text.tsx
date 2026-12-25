@@ -106,22 +106,28 @@ function inline(text: string, keyPrefix: string, files?: FileLink[], terms?: Ter
   return out.length ? out : [text];
 }
 
-type Block = { kind: "p" | "ul" | "ol"; lines: string[] };
+type Block = { kind: "p" | "ul" | "ol"; lines: string[]; /** 번호 목록: 줄마다 글에 적힌 번호. 빈 줄이나 설명 줄로 목록이 끊겨도 번호가 이어진다 */ nums?: number[] };
+
+const ENTITY: Record<string, string> = { "&gt;": ">", "&lt;": "<", "&amp;": "&", "&quot;": "\"", "&#39;": "'", "&apos;": "'", "&nbsp;": " " };
+/** 웹에서 읽어 온 글에 섞여 온 "&gt;" 같은 표시를 글자로 되돌린다. 글자로만 그리므로(HTML을 만들지 않는다) 안전하다 */
+export const plainEntities = (text: string) => text.replace(/&(?:gt|lt|amp|quot|#39|apos|nbsp);/g, (m) => ENTITY[m] ?? m);
 
 export function toBlocks(text: string): Block[] {
   const blocks: Block[] = [];
-  for (const chunk of text.split(/\n{2,}/)) {
+  for (const chunk of plainEntities(text).split(/\n{2,}/)) {
     const lines = chunk.split("\n").map(l => l.trimEnd()).filter(l => l.trim().length > 0);
     if (!lines.length) continue;
-    let current: Block | null = null;
+    // 빈 줄을 사이에 둔 목록 항목은 한 목록이다 (문단은 빈 줄에서 끊는다)
+    const before = blocks.at(-1);
+    let current: Block | null = before && before.kind !== "p" ? before : null;
     for (const line of lines) {
       const bullet = /^\s*[-•*]\s+(.*)$/.exec(line);
-      const numbered = /^\s*\d+[.)]\s+(.*)$/.exec(line);
+      const numbered = /^\s*(\d+)[.)]\s+(.*)$/.exec(line);
       const kind: Block["kind"] = bullet ? "ul" : numbered ? "ol" : "p";
-      const body = bullet?.[1] ?? numbered?.[1] ?? line;
+      const body = bullet?.[1] ?? numbered?.[2] ?? line;
       // 같은 종류가 이어지면 한 덩어리로 묶는다. 문단은 줄바꿈을 살려 이어 붙인다.
-      if (current && current.kind === kind) current.lines.push(body);
-      else { current = { kind, lines: [body] }; blocks.push(current); }
+      if (current && current.kind === kind) { current.lines.push(body); if (numbered) current.nums!.push(Number(numbered[1])); }
+      else { current = { kind, lines: [body], ...(numbered ? { nums: [Number(numbered[1])] } : {}) }; blocks.push(current); }
     }
   }
   return blocks;
@@ -134,6 +140,6 @@ export default function MessageText({ text, files, onTerm }: { text: string; /**
   return <div className="message-text">{blocks.map((block, index) => {
     if (block.kind === "p") return <p key={index}>{block.lines.map((line, i) => <span key={i}>{i > 0 && <br />}{inline(line, `${index}-${i}`, files, terms)}</span>)}</p>;
     const Tag = block.kind === "ul" ? "ul" : "ol";
-    return <Tag key={index}>{block.lines.map((line, i) => <li key={i}>{inline(line, `${index}-${i}`, files, terms)}</li>)}</Tag>;
+    return <Tag key={index}>{block.lines.map((line, i) => <li key={i} {...(block.nums ? { value: block.nums[i] } : {})}>{inline(line, `${index}-${i}`, files, terms)}</li>)}</Tag>;
   })}</div>;
 }

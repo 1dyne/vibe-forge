@@ -88,7 +88,7 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 860 }], ["mo
     await page.waitForTimeout(800);
   };
   const reopen = async () => { await page.goto(`${base}/?p=${user.projectId}`); await page.waitForTimeout(2000); };
-  const click = async (text, opts = {}) => { if (viewport.width < 600 && !["QA 체크리스트 켜기"].includes(text)) await toChat(); const el = page.getByRole(opts.role ?? "button", { name: text, exact: opts.exact ?? false }).first(); await el.scrollIntoViewIfNeeded(); await el.click({ timeout: 8000 }); };
+  const click = async (text, opts = {}) => { if (viewport.width < 600 && !["써 보기 확인 켜기"].includes(text)) await toChat(); const el = page.getByRole(opts.role ?? "button", { name: text, exact: opts.exact ?? false }).first(); await el.scrollIntoViewIfNeeded(); await el.click({ timeout: 8000 }); };
 
   await step("가입", async () => { await page.goto(`${base}/join`); await shot("가입-화면"); });
   // 기본 길(운영자 결정): 가입 뒤 조립 설명서 한 장을 먼저 받고 "이대로 만들게요"로 대장간에 들어간다
@@ -158,7 +158,7 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 860 }], ["mo
   });
   await step("QA", async () => {
     await openItem("QA"); await shot("QA-끔");
-    await click("QA 체크리스트 켜기"); await page.waitForTimeout(1500);
+    await click("써 보기 확인 켜기"); await page.waitForTimeout(1500);
     await shot("QA-켬");
   });
   await step("QA 답하기", async () => {

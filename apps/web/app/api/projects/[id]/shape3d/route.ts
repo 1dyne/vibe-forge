@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ver } from "../../../../../lib/josa";
 import { z } from "zod";
 import { RelayError, activeShape3dJob, cancelShape3dJob, enqueueShape3dJob, helperStatus } from "../../../../../lib/helper-relay";
 import { getProject } from "../../../../../lib/local-project-store";
@@ -51,7 +52,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
   if (found.viewer.kind !== "user") return NextResponse.json({ error: "그림으로 외형 만들기는 참여자 계정에서 쓸 수 있어요." }, { status: 403 });
   const { viewer, project } = found;
   if (!hit("shape3d", viewer.user.id).ok) return NextResponse.json({ error: "너무 자주 시작했어요. 잠시 뒤에 다시 해 주세요." }, { status: 429 });
-  if (isComplete(project)) return NextResponse.json({ error: `이 프로젝트는 v${releaseOf(project).current}로 완성돼 있어요. 다음 버전을 시작한 뒤에 해 주세요.` }, { status: 409 });
+  if (isComplete(project)) return NextResponse.json({ error: `이 프로젝트는 ${ver(releaseOf(project).current, "으로")} 완성돼 있어요. 다음 버전을 시작한 뒤에 해 주세요.` }, { status: 409 });
   const tooBig = () => NextResponse.json({ error: `그림은 ${Math.floor(SHAPE3D_IMAGE.maxBytes / 1_000_000)}MB까지 보낼 수 있어요. 그림을 줄여서 다시 골라 주세요.`, code: "image_too_big" }, { status: 413 });
   if (Number(request.headers.get("content-length") ?? 0) > SHAPE3D_IMAGE.maxBodyChars + 2000) return tooBig();
   const parsed = Body.safeParse(await request.json().catch(() => null));

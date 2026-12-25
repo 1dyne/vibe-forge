@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { LocalProject } from "../lib/project-types";
-import { boardCatalogId, boardFlashFor, hasSketch } from "../lib/firmware-shared";
+import { boardCatalogId, boardFlashFor, hasSketch, usesWifi } from "../lib/firmware-shared";
+import { checkSecret, fillSlots, findSlots, SECRET_SLOTS, type SecretValues } from "../lib/device/secret-slots";
 import { firmwareOf, lastFlash } from "../lib/firmware-notes";
 import { flasher, fromBase64, isMobile, pickPort, serialApi, sha256Hex, type WebSerialPort } from "../lib/esp-flasher";
 import type { JoEntry } from "../lib/jo-chat";
@@ -54,6 +55,11 @@ export default function UploadCard({ project, onProject, onAsk, onDetail, onJo }
     } catch (e) { if ((e as Error)?.name !== "AbortError") { try { await navigator.clipboard.writeText(url); setSent(`주소를 복사했어요. ${PC_NEXT}`); } catch { setSent(`${PC_NEXT} ${url}`); } } }
   };
   const [other, setOther] = useState(false);
+  // 와이파이 이름·비밀번호: 이 브라우저의 메모리에만 있다가 올리는 순간 보드로 간다. 서버로 보내지 않고 저장하지 않는다(lib/device/secret-slots.ts)
+  const wifi = usesWifi(project);
+  const [secrets, setSecrets] = useState<SecretValues>({});
+  const wifiSlots = SECRET_SLOTS.filter((x) => x.id !== "device_key");
+  const wifiProblem = wifiSlots.map((slot) => secrets[slot.id] ? checkSecret(slot, secrets[slot.id]!) : null).find(Boolean) ?? null;
   const why = !env ? "" : !sketch ? "코드 준비 중" : env.mobile ? "" : !env.webSerial ? "크롬·엣지에서 올려요" : !board ? "보드 미정" : !board.browserFlash ? "따로 올리는 보드" : "";
 
   const record = async (body: Record<string, unknown>) => {
@@ -91,11 +97,17 @@ export default function UploadCard({ project, onProject, onAsk, onDetail, onJo }
     }
     if (!images) return fail("시간 초과. 다시 눌러 주세요.");
     setPhase("sending"); setLine("올리는 중");
+    let wifiNote = "";
     try {
-      await flasher()(p, images, { progress: (x) => setPercent(Math.round(((x.part - 1) * 100 + x.percent) / x.parts)), log: () => {} });
+      // 와이파이 값은 여기서, 올리는 사본에만 써 넣는다
+      const slotted = images.some((b) => findSlots(b.data).length > 0);
+      const typed = Object.values(secrets).some((v) => v?.trim());
+      const parts = slotted && typed ? await Promise.all(images.map(async (b) => findSlots(b.data).length ? { ...b, data: (await fillSlots(b.data, secrets)).image } : b)) : images;
+      wifiNote = typed && !slotted ? " 이 코드는 와이파이 값을 받지 않아요. 대장에게 말해 주세요." : slotted && !typed ? " 와이파이 값 없이 올렸어요." : "";
+      await flasher()(p, parts, { progress: (x) => setPercent(Math.round(((x.part - 1) * 100 + x.percent) / x.parts)), log: () => {} });
       const app = images.find((b) => b.offset >= 0x10000) ?? images.at(-1)!;
       await record({ method: "web", ok: true, version, sha256: await sha256Hex(app.data) });
-      setPhase("ask"); setLine("잘 움직이나요?");
+      setPhase("ask"); setLine(`잘 움직이나요?${wifiNote}`);
     } catch (error) {
       const msg = error instanceof Error ? error.message : "알 수 없는 오류";
       await record({ method: "web", ok: false, version, note: msg.slice(0, 280) });
@@ -139,7 +151,14 @@ export default function UploadCard({ project, onProject, onAsk, onDetail, onJo }
   return <section className="tab-card upload-card" aria-label="코드 올리기">
     <header><IconUpload size={18} /><b>코드 올리기</b><span className="count" title="올린 횟수">{count}회</span></header>
     {phone && sketch && phase !== "symptom" && <p className="upload-phone">올리기는 컴퓨터에서 해요.<br />USB 케이블로 보드를 꽂아요.</p>}
-    {here && phase === "idle" && !line && count === 0 && <p className="upload-phone">USB 케이블로 보드를 꽂아요.<br />누르면 창이 떠요. 목록에 뜬 보드를 골라요.</p>}
+    {/* 컴퓨터: 순서 셋. 케이블 → 와이파이(쓰는 기기만) → 올리기 */}
+    {here && (phase === "idle" || phase === "failed") && <ol className="upload-steps">
+      <li><b>케이블 연결</b><span>USB 케이블로 보드를 컴퓨터에 꽂아요.</span></li>
+      {wifi && <li><b>와이파이</b>
+        <div className="upload-wifi">{wifiSlots.map((slot) => <input key={slot.id} type={slot.secret ? "password" : "text"} value={secrets[slot.id] ?? ""} placeholder={slot.id === "wifi_ssid" ? "와이파이 이름" : "비밀번호"} aria-label={slot.id === "wifi_ssid" ? "와이파이 이름" : "와이파이 비밀번호"} autoComplete="off" spellCheck={false} data-slot={slot.id} onChange={(e) => setSecrets((v) => ({ ...v, [slot.id]: e.target.value }))} />)}</div>
+        <span>{wifiProblem ?? "보드로만 가요. 저장하지 않아요."}</span></li>}
+      <li><b>올리기</b><span>누르면 창이 떠요. 목록에 뜬 보드를 골라요.</span></li>
+    </ol>}
     {(line || why) && phase !== "symptom" && <p className="upload-line" role="status">{line || why}{phase === "sending" && percent > 0 ? ` ${percent}%` : ""}</p>}
     {fixed && phase !== "symptom" && <p className="upload-fixed" role="status"><IconCheck /> 고침{onJo && <button type="button" className="ghost" onClick={() => void whyFailed()}>왜 안 됐는지</button>}</p>}
     {phase === "symptom"
@@ -157,11 +176,11 @@ export default function UploadCard({ project, onProject, onAsk, onDetail, onJo }
       </>
       : <>
         <div className="tab-row">
-          {here ? <button type="button" disabled={working} onClick={() => void upload()}><IconUpload /> {working ? "올리는 중" : count ? "다시 올리기" : "올리기"}</button>
+          {here ? <button type="button" className="tab-primary" disabled={working || !!wifiProblem} onClick={() => void upload()}><IconUpload /> {working ? "올리는 중" : count ? "다시 올리기" : "올리기"}</button>
             : sketch && <><button type="button" className="quiet-yes" onClick={() => void record({ method: "ide", ok: true, version: last?.version ?? null }).then(() => { clearPending(); setLine("기록 완료"); })}><IconCheck /> 됐어요</button><button type="button" onClick={() => { void record({ method: "ide", ok: false, version: last?.version ?? null }); setPhase("symptom"); }}>아직이에요</button></>}
           {!!project.codeSpace && count > 0 && !reverted && <button type="button" className="ghost" disabled={working} onClick={() => void revert()} title="앞 것으로 되돌리기"><IconUndo /> 되돌리기</button>}
           {/* 손으로 올리는 길(프로그램 설치)은 뒤에 둔다 */}
-          {sketch && <button type="button" className="ghost" aria-expanded={other} onClick={() => setOther((v) => !v)}>다른 방법</button>}
+          {sketch && <button type="button" className="ghost" aria-expanded={other} onClick={() => setOther((v) => !v)}>자세히</button>}
         </div>
         {other && <div className="tab-row upload-other"><button type="button" onClick={onDetail}>직접 올리는 법</button>{here && <><button type="button" className="quiet-yes" onClick={() => void record({ method: "ide", ok: true, version: last?.version ?? null }).then(() => { clearPending(); setLine("기록 완료"); })}><IconCheck /> 직접 올렸어요</button></>}</div>}
       </>}
