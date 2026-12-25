@@ -82,6 +82,22 @@ export function deltaGate(emit: (text: string) => void): (delta: string) => void
   };
 }
 
+/** 답 없이 끝난 턴에 붙이는 한 줄: 돈을 받지 않았다 */
+export const NO_ANSWER_FREE = "이번 답은 비용을 받지 않았어요.";
+/** 상한에 닿아 도구를 멈추고 답한 턴의 끝에 붙이는 한 줄 */
+export const WRAPPED_NOTE = "여기까지 하고 답했어요. 남은 일은 “이어서 해 주세요”라고 보내면 이어 가요.";
+
+/**
+ * 이 턴이 사람에게 쓸 답을 냈는가. 답이 없으면 사람에게 돈을 받지 않는다.
+ * - 보통 턴: 마지막 호출이 쓴 답 글이 있어야 한다(상한에 닿았으면 도구 없이 쓰게 한 마지막 답). 모델 호출이 실패한 턴은 답이 없는 턴이다.
+ * - 설계 받기 턴: 끝말은 서버가 쓴다. 저장된 것이 하나라도 있거나 답 글이 있으면 답이 있는 턴이다.
+ */
+export function turnAnswered(done: Pick<TurnResult, "finalText" | "toolCalls" | "error" | "stopped">, instruction = false): boolean {
+  if (done.stopped === "refusal") return false;
+  if (instruction) return !done.error && (done.toolCalls.some((call) => call.ok) || !!done.finalText.trim());
+  return !done.error && !!personText(done.finalText).trim();
+}
+
 /** 스스로 정한 한도에 닿았을 때 사람에게 하는 말: 무엇에 닿았는지와 다음에 할 수 있는 것 */
 export const USER_LIMIT_TEXT: Record<"month" | "project", string> = {
   month: "이번 달 한도를 다 썼어요.\n\n- 다음 달 1일에 다시 열려요.\n- 내 계정 → 요금에서 한도를 올릴 수 있어요.\n- 내 AI를 연결하면 한도와 상관없이 이어 가요.",
@@ -341,18 +357,23 @@ export async function startServerTurn(input: {
       result = emptyTurn(error);
     }
     const done = result;
-    // 실제 비용을 뺀다. 실패한 턴도 그때까지 쓴 만큼은 나갔다.
-    // done.usd는 사용자 몫이다: 모든 사용자에게 같은 앞부분을 캐시에 새로 쓴 값(공용 캐시 쓰기, done.sharedUsd)은 운영자가 내고 전체 지출 장부에만 적는다.
+    // 사람에게 쓸 답이 나왔는가. 답이 없는 턴(상한에서 멈춰 마지막 답도 못 썼거나, 모델 호출이 실패했거나)은 사람에게 받지 않고 운영자가 낸다.
+    // 설계 받기 턴은 마지막 말을 서버가 쓰므로(무엇이 됐고 무엇이 남았는지), 저장된 것이 하나라도 있으면 답이 있는 턴이다.
+    const answered = turnAnswered(done, !!situation.instruction);
+    // 사람 몫은 이 턴의 상한을 넘지 않는다(마지막 답을 쓰는 호출이 상한을 조금 넘겼으면 넘긴 만큼은 운영자 몫).
+    const chargeUsd = !answered ? 0 : done.wrapped ? Math.min(done.usd, limits.maxTotalUsd ?? limits.maxUsd) : done.usd;
+    const absorbedUsd = Math.max(0, Math.round((done.usd - chargeUsd) * 1_000_000) / 1_000_000);
     let balanceUsd = credit.balanceUsd;
     try {
-      if (done.usd > 0) {
-        const what = `웹 안의 AI · ${ROOM_LABEL[input.channel] ?? "대화"} · 도구 ${done.toolCalls.length}번${done.web.searches ? ` · 웹 검색 ${done.web.searches}번` : ""}${done.web.fetches ? ` · 링크 읽기 ${done.web.fetches}번` : ""}${done.research ? ` · 사전 조사 ${done.research.briefs}번(검색 ${done.research.searches}번)` : ""}${situation.instruction ? " · 조립 설명서" : ""}${coding ? " · 코딩" : ""}${done.trimmed ? ` · 옛 도구 결과 ${done.trimmed.results}개 덜어 냄` : ""}${done.stopped ? " · 상한에서 멈춤" : ""}${done.error ? " · 중간에 실패" : ""}`;
-        const line = await chargeTurn(input.user.id, done.usd, what, done.use, { model: chosen.priceModel, projectId: job.projectId ?? looseCreatedIn(job), ...(done.research?.use && done.research.usd > 0 ? { research: { usd: done.research.usd, tokens: done.research.use } } : {}) });
+      if (chargeUsd > 0) {
+        const what = `웹 안의 AI · ${ROOM_LABEL[input.channel] ?? "대화"} · 도구 ${done.toolCalls.length}번${done.web.searches ? ` · 웹 검색 ${done.web.searches}번` : ""}${done.web.fetches ? ` · 링크 읽기 ${done.web.fetches}번` : ""}${done.research ? ` · 사전 조사 ${done.research.briefs}번(검색 ${done.research.searches}번)` : ""}${situation.instruction ? " · 조립 설명서" : ""}${coding ? " · 코딩" : ""}${done.trimmed ? ` · 옛 도구 결과 ${done.trimmed.results}개 덜어 냄` : ""}${done.stopped ? " · 상한에서 멈춤" : ""}`;
+        const line = await chargeTurn(input.user.id, chargeUsd, what, done.use, { model: chosen.priceModel, projectId: job.projectId ?? looseCreatedIn(job), ...(done.research?.use && done.research.usd > 0 ? { research: { usd: done.research.usd, tokens: done.research.use } } : {}) });
         balanceUsd = line?.balanceUsd ?? balanceUsd;
       }
     } finally {
-      await settle(ticket, done.usd, new Date(), done.sharedUsd).catch(() => {});
+      await settle(ticket, chargeUsd, new Date(), done.sharedUsd, absorbedUsd).catch(() => {});
     }
+    if (absorbedUsd > 0 && !answered) void recordAlert("no_answer", `${ROOM_LABEL[input.channel] ?? "대화"} · 답 없이 끝난 턴 $${absorbedUsd.toFixed(3)}을 운영자가 냈어요 (${done.error ? "모델 호출 실패" : done.stopped ? `상한: ${done.stopped}` : "빈 답"} · 도구 ${done.toolCalls.length}번 · 사용자 ${input.user.id.slice(0, 8)})`).catch(() => {});
     if (done.error) {
       const message = done.error instanceof Error ? done.error.message : String(done.error);
       console.error("web ai turn failed", message.slice(0, 200));
@@ -362,11 +383,13 @@ export async function startServerTurn(input: {
     const unstarted = done.stopped === "budget" && done.rounds === 0 && !limitBound ? cannotStartText(done.needUsd ?? 0, freshSpendable, ownMaxUsd) : "";
     if (unstarted && freshSpendable >= ownMaxUsd) void recordAlert("model_error", `웹 안의 AI가 턴을 시작하지 못했어요: 첫 호출 어림 ${(done.needUsd ?? 0).toFixed(3)}달러가 한 턴 상한 ${ownMaxUsd.toFixed(3)}달러를 넘어요. WEB_AI_MAX_TURN_USD를 올리거나 대화 길이 설정을 확인해 주세요.`).catch(() => {});
     const note = unstarted ? unstarted : done.stopped === "budget" && limitBound ? `${USER_LIMIT_TEXT[limitBound]}${done.toolCalls.length || done.usd > 0 ? `\n\n여기까지 했어요 (도구 ${done.toolCalls.length}번 · ${krwText(done.usd)}).` : ""}`
-      : done.stopped ? `${STOP_TEXT[done.stopped]}${done.stopped === "refusal" ? "" : `\n\n여기까지 했어요 (도구 ${done.toolCalls.length}번 · ${krwText(done.usd)}). 이어서 할까요? “이어서 해 주세요”라고 보내 주시면 이어 갈게요.`}` : "";
+      : done.stopped === "refusal" ? STOP_TEXT.refusal
+      : done.stopped && answered ? (done.wrapped ? WRAPPED_NOTE : STOP_TEXT[done.stopped])
+      : done.stopped ? `${STOP_TEXT[done.stopped]}\n\n${NO_ANSWER_FREE} 다시 보내 주세요.` : "";
     // 답 끝에 출처(인용했거나 직접 읽은 주소)를 붙인다. 프로젝트 기록에도 같이 남아 다음 턴이 그 주소를 다시 읽을 수 있다.
     const photoNote = droppedPhotos.length ? `사진을 받지 못해서 보지 못했어요.\n${photoProblemText(droppedPhotos)}` : "";
     // 사람에게 가는 글에서 한글 없는 문단(모델의 영어 작업 메모)은 뺀다.
-    const body = personText(done.text);
+    const body = personText(answered || done.stopped === "refusal" || situation.instruction ? done.text : "");
     let text = [body, body ? sourcesText(done.sources) : "", photoNote, note].filter(Boolean).join("\n\n");
     // 설계 받기 턴: 마지막 말은 서버가 쓴다. 무엇이 됐고 무엇이 남았는지 한 줄과 할 일 하나. 도구 사이의 메모는 넣지 않는다.
     // 무엇이 찼고 무엇이 막혔는지를 진행 표시로도 남긴다(모델이 빠뜨려도 서버가 계산한다).
@@ -384,7 +407,7 @@ export async function startServerTurn(input: {
       const end = ended as { state: ReturnType<typeof instructionState>; run: ReturnType<typeof designRunOf> } | null;
       if (end) {
         const limitNote = end.run.state !== "done" && done.stopped === "budget" && limitBound ? USER_LIMIT_TEXT[limitBound] : end.run.state !== "done" && unstarted ? unstarted : "";
-        text = [designEndText({ state: end.state, run: end.run, stopped: done.stopped, finalText: done.finalText, ...(done.usd > 0 ? { costText: krwText(done.usd) } : {}) }), limitNote, photoNote].filter(Boolean).join("\n\n");
+        text = [designEndText({ state: end.state, run: end.run, stopped: done.stopped, finalText: done.finalText, ...(chargeUsd > 0 ? { costText: krwText(chargeUsd) } : {}) }), limitNote, photoNote].filter(Boolean).join("\n\n");
       }
     }
     // 이 턴에 한 일(도구 이름표와 됐는지만). 답 아래 '한 일 n가지'로 접혀 보인다. 도구에 넣은 값은 남기지 않는다.
@@ -399,8 +422,8 @@ export async function startServerTurn(input: {
         putTurnAnswer(p.messages, { id: randomUUID(), role: "assistant", agent, channel: input.channel as ChatChannel, text, createdAt: new Date().toISOString(), ...(steps.length ? { steps } : {}), ...takeDocChanges(p) }, !!madeHere, input.redoOf);
       }).catch((error) => console.error("web ai reply not saved", error instanceof Error ? error.message : "unknown"));
     }
-    pushJobEvent(job.id, input.user.id, { type: "usage", usd: done.usd, balanceUsd, stopped: done.stopped });
-    if (done.error && !done.text.trim()) pushJobEvent(job.id, input.user.id, { type: "error", code: "web_ai_failed", message: "답을 만들다가 멈췄어요. 잠시 후 다시 보내 주세요." });
+    pushJobEvent(job.id, input.user.id, { type: "usage", usd: chargeUsd, balanceUsd, stopped: done.stopped });
+    if (done.error && !answered) pushJobEvent(job.id, input.user.id, { type: "error", code: "web_ai_failed", message: `답을 만들다가 멈췄어요. ${NO_ANSWER_FREE} 잠시 후 다시 보내 주세요.` });
     else pushJobEvent(job.id, input.user.id, { type: "done", text });
   });
   const tracked = run.finally(() => running.delete(job.id));

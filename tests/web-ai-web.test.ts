@@ -291,25 +291,29 @@ describe("비용 (스펙 3)", () => {
     expect(webReserveUsd(WEB, PRICE, { searches: 5, fetches: 2 })).toBeCloseTo(8000 * 2 / 1e6, 6);
   });
 
-  it("턴당 횟수를 다 쓰면 그렇다고 알리고, 그래도 넘겨 쓰면 그 응답까지만 받고 멈춘다", async () => {
+  it("턴당 횟수를 다 쓰면 그렇다고 알리고, 그래도 넘겨 쓰면 도구를 멈추고 마지막 답만 쓰게 한다", async () => {
     const { base } = await loopBase("웹 상한 고리");
     const small = { ...WEB, maxSearches: 1, maxFetches: 1 };
     const call = { name: "list_projects", input: {} };
     const model = scriptedModel([
       { content: fakeWebSearch("a", [{ url: SHEET, title: "t" }]), tools: [call], usage: { input: 100, output: 10, webSearches: 1 } },
       { content: fakeWebSearch("b", [{ url: SHEET, title: "t" }]), tools: [call], usage: { input: 100, output: 10, webSearches: 1 } },
-      { text: "여기는 오지 않아요." }
+      { text: "찾은 것만으로 답해요.", usage: { input: 100, output: 10 } }
     ]);
     const result = await runToolLoop({ ...base, model, web: small });
     expect(result.stopped).toBe("web");
-    expect(model.calls).toHaveLength(2);
+    // 세 번째 호출은 도구를 못 부르는 마지막 답이다
+    expect(model.calls).toHaveLength(3);
+    expect(model.calls[2].noTools).toBe(true);
+    expect(result.wrapped).toBe(true);
+    expect(result.finalText).toBe("찾은 것만으로 답해요.");
     expect(result.web.searches).toBe(2);
     // 첫 응답 뒤에 "다 썼어요" 알림이 도구 결과와 함께 갔다
     const afterFirst = model.calls[1].messages[2].content as any[];
     expect(afterFirst.map((b) => b.type)).toEqual(["tool_result", "text"]);
     expect(afterFirst[1].text).toBe(WEB_LIMIT_NOTE);
     // 넘겨 쓴 검색의 값도 빠짐없이 센다
-    expect(result.usd).toBeCloseTo(costUsd(PRICE, { input: 200, output: 20, cacheRead: 0, cacheWrite: 0, webSearches: 2 }), 6);
+    expect(result.usd).toBeCloseTo(costUsd(PRICE, { input: 300, output: 30, cacheRead: 0, cacheWrite: 0, webSearches: 2 }), 6);
   });
 });
 

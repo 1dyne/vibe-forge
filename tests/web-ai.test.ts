@@ -305,14 +305,15 @@ describe("웹 안의 AI · 도구 고리", () => {
     expect(project.workflow?.phase ?? "brainstorm").toBe("brainstorm");
   });
 
-  it("도구 호출 상한에 닿으면 멈추고 이어서 할지 묻는다", async () => {
+  it("도구 호출 상한에 닿으면 도구를 멈추고 답을 쓴 뒤, 이어서 하는 법을 알린다", async () => {
     vi.stubEnv("WEB_AI_MAX_TOOL_CALLS", "3");
     const web = await person("상한");
     setWebAiModelFactory(() => scriptedModel([{ tools: [{ name: "get_project", input: { projectId: web.projectId } }, { name: "get_checklist", input: { projectId: web.projectId } }] }]));
     const { events } = await say(web.token, { projectId: web.projectId, text: "계속 봐 주세요", channel: "main" });
     vi.stubEnv("WEB_AI_MAX_TOOL_CALLS", "");
     expect(events.find((e) => e.type === "usage").stopped).toBe("tools");
-    expect(events.find((e) => e.type === "done").text).toContain("이어서 할까요");
+    expect(events.find((e) => e.type === "done").text).toContain("이어서 해 주세요");
+    expect(events.find((e) => e.type === "done").text).not.toContain("이어서 할까요");
   });
 
   it("비용 상한과 시간 상한도 사람에게 넘긴다", async () => {
@@ -499,7 +500,7 @@ describe("웹 안의 AI · 도구 고리", () => {
     expect(next.events.find((e) => e.type === "usage").usd).toBeCloseTo(mine, 6);
   });
 
-  it("모델이 중간에 실패해도 그때까지 쓴 비용은 빼고, 사람에게 알린다", async () => {
+  it("모델이 중간에 실패해 답이 없으면 사람에게 받지 않고(운영자가 낸다), 그렇다고 알린다", async () => {
     const web = await person("실패");
     setWebAiModelFactory(() => scriptedModel([{ tools: [{ name: "get_project", input: { projectId: web.projectId } }], usage: { input: 1000, output: 200 } }, { fail: "overloaded" }]));
     await say(web.token, { projectId: web.projectId, text: "처음", channel: "main" }).catch(() => null);
@@ -507,7 +508,9 @@ describe("웹 안의 AI · 도구 고리", () => {
     setWebAiModelFactory(() => scriptedModel([{ tools: [{ name: "get_project", input: { projectId: web.projectId } }], usage: { input: 1000, output: 200 } }, { fail: "overloaded" }]));
     const { events } = await say(web.token, { projectId: web.projectId, text: "다시 해 주세요", channel: "main" });
     expect(events.at(-1)).toMatchObject({ type: "error", code: "web_ai_failed" });
-    expect((await balanceOf(web.userId)).balanceUsd).toBeCloseTo(before - costUsd(PRICE, { input: 1000, output: 200, cacheRead: 0, cacheWrite: 0 }), 6);
+    expect(events.at(-1).message).toContain("비용을 받지 않았어요");
+    expect(events.find((e) => e.type === "usage").usd).toBe(0);
+    expect((await balanceOf(web.userId)).balanceUsd).toBeCloseTo(before, 6);
   });
 });
 

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import { after } from "next/server";
 import { openServerJob, pushJobEvent, type HelperJob } from "../helper-relay";
-import { JO_RULES, finishSentence, joContext, joHistory, joOf, saveJoAnswer, type JoEntry } from "../jo-chat";
+import { JO_RULES, dropUnanswered, finishSentence, joContext, joHistory, joOf, saveJoAnswer, type JoEntry } from "../jo-chat";
 import { mutateProject } from "../local-project-store";
 import type { LocalProject } from "../project-types";
 import type { PublicUser } from "../users";
@@ -13,8 +13,8 @@ import { settleOrphans } from "./recover";
 import { emptyTurn, runToolLoop, type TurnLimits, type TurnResult } from "./loop";
 import { scriptedModel } from "./model";
 import { toolList } from "./prompt";
-import { CREDIT_EXHAUSTED, MIN_BALANCE_USD, USER_LIMIT_TEXT, modelAndPrice, type Denial } from "./server-turn";
-import { SpendDenied, noteSpent, reserve, settle } from "./spend-guard";
+import { CREDIT_EXHAUSTED, MIN_BALANCE_USD, NO_ANSWER_FREE, USER_LIMIT_TEXT, modelAndPrice, type Denial } from "./server-turn";
+import { SpendDenied, noteSpent, recordAlert, reserve, settle } from "./spend-guard";
 
 // 조와의 채팅의 한 턴(웹 안의 AI). 대장의 턴(server-turn.ts)과 같은 잔액·상한·일 흐름을 쓰되 훨씬 작다:
 // - 지침은 조의 규칙과 이 프로젝트의 작은 맥락뿐이다(대장의 안내서 6만 자를 보내지 않는다).
@@ -22,11 +22,16 @@ import { SpendDenied, noteSpent, reserve, settle } from "./spend-guard";
 // - 한 번의 답 길이 상한(WEB_AI_JO_MAX_OUTPUT_TOKENS)은 한글 250자 답과 "배운 것 적기" 도구 입력을 함께 담을 만큼 둔다.
 //   700이던 때는 도구를 같이 부른 답이 문장 가운데서 끊겼다(2026-12 사용자 테스트).
 // - 지난 대화는 조의 최근 몇 개만, 웹 검색은 없다. 한 턴의 상한도 작다.
+// - 한 턴의 금액 상한(WEB_AI_JO_MAX_USD)은 0.15달러다. 0.05이던 때는 조가 "배운 것 적기"를 먼저 부르고 나면 답을 쓸 두 번째 호출의 어림이
+//   상한을 넘어, 답 없이 "답을 만들다가 멈췄어요"로 끝나고 돈만 나갔다(2026-12 사용자 테스트: 5번 중 2번). 보통 턴은 0.02~0.05달러다.
+// - 상한에 닿으면 도구 없이 답만 쓰는 호출을 한 번 한다(loop.ts wrapUp). 그래도 답이 없으면 사람에게 받지 않고, 답 없는 물음은 기록에서 지운다.
 // 운영자의 잔액을 쓰므로 사람이 직접 물을 때만 돈다. 낱말의 첫 설명과 그 뒤 걸음은 AI 없이 만든다(lib/jo-chat.ts).
 
+/** 조에게 한 번 물을 때 보통 드는 금액의 어림(달러). 묻기 전에 화면에 보인다. 2026-12 사용자 테스트의 실제 값(0.021~0.036) */
+export const JO_TYPICAL_USD = { minUsd: 0.02, maxUsd: 0.05 };
 export const JO_TOOLS = ["add_memo", "jo_note_learned", "code_read", "code_search"];
 const num = (name: string, fallback: number) => { const v = Number(process.env[name]); return Number.isFinite(v) && v > 0 ? v : fallback; };
-export const joLimits = (): TurnLimits => ({ maxToolCalls: num("WEB_AI_JO_MAX_TOOL_CALLS", 3), maxUsd: num("WEB_AI_JO_MAX_USD", 0.05), maxMs: num("WEB_AI_JO_MAX_SECONDS", 60) * 1000, maxTokensPerCall: num("WEB_AI_JO_MAX_OUTPUT_TOKENS", 1600) });
+export const joLimits = (): TurnLimits => ({ maxToolCalls: num("WEB_AI_JO_MAX_TOOL_CALLS", 3), maxUsd: num("WEB_AI_JO_MAX_USD", 0.15), maxMs: num("WEB_AI_JO_MAX_SECONDS", 60) * 1000, maxTokensPerCall: num("WEB_AI_JO_MAX_OUTPUT_TOKENS", 1600), wrapTokens: 900 });
 
 export const joSystem = (project: LocalProject, entry: JoEntry | null): Anthropic.TextBlockParam[] => [
   { type: "text", text: JO_RULES },
@@ -82,15 +87,24 @@ export async function startJoTurn(input: { user: PublicUser; vault: Vault; proje
         onStatus: (text, step) => pushJobEvent(job.id, input.user.id, { type: "status", text, ...(step ? { step } : {}) }),
         onSpend: (usd) => { void noteSpent(ticket, usd).catch(() => {}); } });
     } catch (error) { result = emptyTurn(error); }
+    // 길이 상한에 걸린 답은 문장 가운데서 끊긴다: 끝맺은 문장까지만 보이고 남긴다
+    const answer = result.finalText || (result.error || result.stopped ? "" : result.text);
+    const text = result.error ? "" : result.stopped === "max_tokens" ? finishSentence(answer) : answer.trim();
+    // 답이 없는 턴은 사람에게 받지 않는다(운영자가 내고 운영 화면에 남는다)
+    const chargeUsd = !text ? 0 : result.wrapped ? Math.min(result.usd, limits.maxUsd) : result.usd;
+    const absorbedUsd = Math.max(0, Math.round((result.usd - chargeUsd) * 1_000_000) / 1_000_000);
     let balanceUsd = credit.balanceUsd;
     try {
-      if (result.usd > 0) balanceUsd = (await chargeTurn(input.user.id, result.usd, "웹 안의 AI · 조와의 채팅", result.use, { model: priceModel, projectId: input.project.id }))?.balanceUsd ?? balanceUsd;
-    } finally { await settle(ticket, result.usd).catch(() => {}); }
-    // 길이 상한에 걸린 답은 문장 가운데서 끊긴다: 끝맺은 문장까지만 보이고 남긴다
-    const text = result.stopped === "max_tokens" ? finishSentence(result.text) : result.text.trim();
-    if (text && !result.error) await mutateProject(input.project.id, (p) => { if (p.ownerId === input.user.id) p.jo = saveJoAnswer(joOf(p), text, randomUUID(), new Date().toISOString()); }).catch(() => {});
-    pushJobEvent(job.id, input.user.id, { type: "usage", usd: result.usd, balanceUsd, stopped: result.stopped });
-    if (!text) pushJobEvent(job.id, input.user.id, { type: "error", code: "web_ai_failed", message: "답을 만들다가 멈췄어요. 잠시 후 다시 물어봐 주세요." });
+      if (chargeUsd > 0) balanceUsd = (await chargeTurn(input.user.id, chargeUsd, "웹 안의 AI · 조와의 채팅", result.use, { model: priceModel, projectId: input.project.id }))?.balanceUsd ?? balanceUsd;
+    } finally { await settle(ticket, chargeUsd, new Date(), 0, absorbedUsd).catch(() => {}); }
+    if (!text && absorbedUsd > 0) void recordAlert("no_answer", `조와의 채팅 · 답 없이 끝난 턴 $${absorbedUsd.toFixed(3)}을 운영자가 냈어요 (${result.error ? "모델 호출 실패" : result.stopped ? `상한: ${result.stopped}` : "빈 답"} · 사용자 ${input.user.id.slice(0, 8)})`).catch(() => {});
+    await mutateProject(input.project.id, (p) => {
+      if (p.ownerId !== input.user.id) return;
+      // 답이 없으면 방금 적은 물음을 기록에서 지운다: 다음 물음에 밀린 답이 한꺼번에 오지 않게 한다(화면에는 다시 묻기로 남는다)
+      p.jo = text ? saveJoAnswer(joOf(p), text, randomUUID(), new Date().toISOString(), chargeUsd) : dropUnanswered(joOf(p));
+    }).catch(() => {});
+    pushJobEvent(job.id, input.user.id, { type: "usage", usd: chargeUsd, balanceUsd, stopped: result.stopped });
+    if (!text) pushJobEvent(job.id, input.user.id, { type: "error", code: "web_ai_failed", message: `답을 만들다가 멈췄어요. ${NO_ANSWER_FREE}` });
     else pushJobEvent(job.id, input.user.id, { type: "done", text });
   });
   const tracked = run.finally(() => running.delete(job.id));

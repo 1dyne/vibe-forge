@@ -10,7 +10,8 @@ import { hit } from "../../../../../lib/rate-limit";
 import { hasValidOrigin, publicUrl } from "../../../../../lib/request-security";
 import { JoEntryInput } from "../../../../../lib/tools/jo-tools";
 import { canAccess, getViewer, notFound, unauthorized, withViewerVault } from "../../../../../lib/viewer";
-import { startJoTurn } from "../../../../../lib/web-ai/jo-turn";
+import { JO_TYPICAL_USD, startJoTurn } from "../../../../../lib/web-ai/jo-turn";
+import { usdKrwRate } from "../../../../../lib/web-ai/pricing";
 import { pathFor } from "../../../../../lib/web-ai/path";
 
 // 조와의 채팅. 대장과의 대화(/api/helper/chat)와 따로 간다.
@@ -30,14 +31,17 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("forget"), learnedId: z.string().max(60) }).strict()
 ]);
 
-const view = (project: LocalProject) => ({ jo: joOf(project), entries: joEntries(project), myWork: myWork(project) });
+// 요금: 조의 답마다 낸 금액(m.usd)을 원으로 보이게 환율을 함께 주고, 웹 안의 AI가 답할 때는 묻기 전에 한 번의 어림을 보여 준다.
+const view = (project: LocalProject, ask?: { minUsd: number; maxUsd: number } | null) => ({ jo: joOf(project), entries: joEntries(project), myWork: myWork(project), usdKrw: usdKrwRate(), ...(ask ? { ask } : {}) });
+/** 이 사람이 조에게 물으면 잔액에서 빠지는가(웹 안의 AI, 연습 모드가 아닐 때). 그러면 한 번 묻기의 어림 */
+const askCost = (viewer: Awaited<ReturnType<typeof getViewer>>) => viewer?.kind === "user" && process.env.APP_MODE === "live" && pathFor(viewer.user, helperStatus(viewer.user.id).online) === "server" ? JO_TYPICAL_USD : null;
 
 async function handleGET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const viewer = await getViewer(request);
   if (!viewer) return unauthorized();
   const project = await getProject((await context.params).id);
   if (!project || !canAccess(viewer, project)) return notFound();
-  return NextResponse.json(view(project), { headers: { "cache-control": "private, no-store" } });
+  return NextResponse.json(view(project, askCost(viewer)), { headers: { "cache-control": "private, no-store" } });
 }
 
 async function handlePOST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
