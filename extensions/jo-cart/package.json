@@ -1,0 +1,14 @@
+{
+  "name": "jo-cart",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "조 장바구니: 달그락이 고른 부품을 가게 장바구니에 담아 두는 크롬 확장 프로그램",
+  "scripts": {
+    "build": "node build.mjs",
+    "build:dev": "node build.mjs --dev",
+    "zip": "node build.mjs --zip",
+    "typecheck": "tsc --noEmit -p .",
+    "test:e2e": "node build.mjs --dev && node test/e2e.mjs"
+  }
+}

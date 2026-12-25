@@ -1,0 +1,56 @@
+// 조 장바구니가 아는 가게. 화면(가게별로 묶기)과 확장 프로그램(어느 주소를 열어도 되는지)이 같이 읽는다.
+//
+// mode
+//   cart = 조가 상품 페이지에서 장바구니에 담는다 (확장 프로그램의 adapters/<id>.ts 에 그 가게의 순서가 있다)
+//   link = 조가 담지 못한다. 상품 링크만 열어 준다
+// 주소를 읽는 규칙만 여기에 둔다. 페이지 안에서 무엇을 누르는지는 확장 프로그램의 어댑터에만 있다.
+
+export type ShopId = "naver" | "devicemart" | "eleparts" | "dongshin" | "other";
+export type ShopMode = "cart" | "link";
+export type ShopInfo = {
+  id: ShopId;
+  name: string;
+  mode: ShopMode;
+  /** 이 가게의 호스트 이름 (정확히 같은 것만) */
+  hosts: string[];
+  /** 상품 주소인가. 아니면 가게는 알아도 조가 담지 않는다(검색 결과, 가격 비교 등) */
+  product: (url: URL) => boolean;
+  /** 같은 가게 안의 판매자 (네이버의 스토어 이름). 배송이 판매자마다 따로다 */
+  seller?: (url: URL) => string | undefined;
+};
+
+const NAVER_STORE = /^\/([^/]+)\/products\/(\d+)\/?$/;
+
+export const SHOPS: ShopInfo[] = [
+  {
+    id: "naver", name: "네이버", mode: "cart",
+    hosts: ["smartstore.naver.com", "m.smartstore.naver.com", "brand.naver.com", "m.brand.naver.com"],
+    product: (url) => NAVER_STORE.test(url.pathname),
+    seller: (url) => { const m = NAVER_STORE.exec(url.pathname); return m ? decodeURIComponent(m[1]) : undefined; }
+  },
+  { id: "devicemart", name: "디바이스마트", mode: "link", hosts: ["www.devicemart.co.kr", "devicemart.co.kr", "m.devicemart.co.kr"], product: (url) => /^\/goods\/view/.test(url.pathname) },
+  { id: "eleparts", name: "엘레파츠", mode: "link", hosts: ["www.eleparts.co.kr", "eleparts.co.kr", "m.eleparts.co.kr"], product: (url) => /^\/goods\/view/.test(url.pathname) },
+  // 동신전자: 쇼핑몰 주소를 확인하지 못해서 비워 둔다. 주소가 정해지면 hosts 만 채우면 된다.
+  { id: "dongshin", name: "동신전자", mode: "link", hosts: [], product: () => true }
+];
+
+export const shopById = (id: ShopId): ShopInfo | undefined => SHOPS.find((s) => s.id === id);
+
+export type ShopMatch = { shop: ShopId; name: string; mode: ShopMode; seller?: string; host: string };
+
+/** 주소가 어느 가게의 것인지. http(s)가 아니면 null. 모르는 가게는 other(링크만) */
+export function shopOf(raw: string): ShopMatch | null {
+  let url: URL;
+  try { url = new URL(raw); } catch { return null; }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  const host = url.hostname.toLowerCase();
+  const shop = SHOPS.find((s) => s.hosts.includes(host));
+  if (!shop) return { shop: "other", name: host.replace(/^www\./, ""), mode: "link", host };
+  // 아는 가게라도 상품 주소가 아니면(또는 https가 아니면) 담지 않고 링크로만 다룬다
+  const mode: ShopMode = shop.mode === "cart" && url.protocol === "https:" && shop.product(url) ? "cart" : "link";
+  const seller = shop.seller?.(url);
+  return { shop: shop.id, name: shop.name, mode, host, ...(seller ? { seller } : {}) };
+}
+
+/** 확장 프로그램이 이 주소를 열어 담아도 되는가 */
+export const canAutoCart = (raw: string): boolean => shopOf(raw)?.mode === "cart";
