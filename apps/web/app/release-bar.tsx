@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import type { LocalProject } from "../lib/project-types";
 import { qaOf, QA_AREA_LABEL, QA_ISSUE_KIND_LABEL, rangeText, type QaIssue } from "../lib/qa";
-import { releaseOf, releaseSummary, type ReleaseDesign } from "../lib/release";
+import { DECLARED_LINE, releaseOf, releaseSummary, type ReleaseDesign } from "../lib/release";
 import { FAB_LABEL } from "../lib/housing";
 import { agentName } from "../lib/workflow";
 import { openQa, usePersonPost } from "./person-post";
@@ -57,6 +57,7 @@ export function ReleasePanel({ project, onProject }: { project: LocalProject; on
   if (s.status === "complete") return <section className="release-panel done" aria-label="완성">
     <h4><span className="release-badge done">v{s.version} 완성</span>{record && <small>{day(record.completedAt)}</small>}</h4>
     {record?.note && <p className="release-note">“{record.note}”</p>}
+    {record?.declared && <p className="muted">{DECLARED_LINE}</p>}
     {record && (record.qa.openIssues > 0 || record.qa.fail > 0) && <p className="muted">완성할 때 남긴 것: 열린 문제 {record.qa.openIssues}개{record.qa.openMust ? `(고치지 않으면 못 쓰는 것 ${record.qa.openMust}개)` : ""}{record.qa.fail ? ` · QA 기대와 다름 ${record.qa.fail}개` : ""}</p>}
     <p className="release-lock">{LOCK_LINE(s.version)}</p>
     {step === "next" ? <div className="release-confirm">
@@ -86,6 +87,11 @@ export function ReleasePanel({ project, onProject }: { project: LocalProject; on
       <p className="muted">완성하면 설계가 잠겨서 달그락이 설계를 바꾸지 않아요. 문제 적기는 계속 할 수 있어요.</p>
       <div className="qa-actions"><button className="vf-primary" disabled={busy} onClick={async () => { if (await post("release", { action: "complete", note: note.trim() })) { setStep("idle"); setNote(""); } }}>{open.length > 0 || failed > 0 ? `그래도 v${s.version}으로 남기기` : `v${s.version} 완성하기`}</button><button className="vf-link" onClick={() => setStep("idle")}>그만두기</button></div>
     </div> : <div className="qa-actions"><button className="vf-primary" disabled={!s.canComplete} onClick={() => setStep("note")}>완성</button></div>}
+    {s.canDeclareBuilt && <div className="release-confirm">
+      <b>이미 만든 기기</b>
+      <p className="muted">달그락이 적은 부품과 배선을 v{s.version}로 남겨요. 단계와 QA는 건너뛰고, 직접 알려 준 것으로 표시돼요.</p>
+      <div className="qa-actions"><button className="vf-primary" disabled={busy} onClick={() => { if (confirm("지금 적힌 부품과 배선이 가지고 있는 기기와 같나요? v1로 남기면 설계가 잠기고, v2를 시작해서 고쳐요.")) void post("release", { action: "declare_built", note: note.trim() }); }}>이미 만든 기기예요</button></div>
+    </div>}
     {error && <p className="qa-error" role="alert">{error}</p>}
   </section>;
 }
@@ -112,6 +118,7 @@ export function VersionView({ project, version }: { project: LocalProject; versi
   return <div className="version-view">
     <p className="version-ro">읽기 전용 · v{version}을 완성한 그때의 모습이에요{record ? ` (${day(record.completedAt)})` : ""}. 지금 설계는 바뀌었을 수 있어요.</p>
     {record?.note && <p className="release-note">“{record.note}”</p>}
+    {record?.declared && <p className="muted">{DECLARED_LINE}</p>}
     {record && (record.qa.openIssues > 0 || record.qa.fail > 0) && <p className="muted">완성할 때 남긴 것: 열린 문제 {record.qa.openIssues}개{record.qa.openMust ? `(고치지 않으면 못 쓰는 것 ${record.qa.openMust}개)` : ""}{record.qa.fail ? ` · QA 기대와 다름 ${record.qa.fail}개` : ""}</p>}
     {record && <p className="muted">{record.qa.enabled ? `QA ${record.qa.total}개 중 통과 ${record.qa.pass} · 실패 ${record.qa.fail} · 건너뜀 ${record.qa.skipped}` : "QA 체크리스트 없이 완성했어요."}{record.firmwareVersion ? ` · 펌웨어 ${record.firmwareVersion}` : ""}</p>}
     <section><h5>회로</h5>{bp ? <><p><b>{bp.board}</b> · {bp.supplyVoltage}V</p><ul className="version-chips">{bp.components.map((c) => <li key={c.ref}><small>{c.ref}</small> {c.valueOrModel}</li>)}</ul></> : <p className="muted">회로 기록이 없어요.</p>}</section>
