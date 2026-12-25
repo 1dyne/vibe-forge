@@ -7,6 +7,7 @@ import { CHECKLIST, extraQuestionsFor, type ExtraAnswers } from "../lib/checklis
 import { CODING_EXPERIENCE, DEV_INSTALL_OPTIONS, DEV_TOOL_GROUPS, DEV_TOOL_OPTIONS, DEV_TOOLS_MAX, devToolsOf, emptyDevProfile, projectInstructions, withDevTools } from "../lib/dev-handoff";
 import { emptyProfile, personPart, TOOL_OPTIONS } from "../lib/workflow";
 import AccountPanel from "./account-panel";
+import PlanPanel from "./plan-panel";
 import { HELPER_COMMAND, HELPER_REPO_URL } from "./helper-composer";
 import TerminalHelp from "./terminal-help";
 import MakerspaceList from "./makerspace-list";
@@ -21,7 +22,7 @@ import { SuggestSection } from "./suggest-form";
 //
 // 여기 값은 어디서 채워지든 같은 자리다: 처음 들어올 때의 체크리스트, 대장 달그락이
 // 대화하다 물어서 적은 것, 내가 여기서 직접 고친 것.
-export type HubTab = "skill" | "gear" | "place" | "ai" | "account" | "settings";
+export type HubTab = "skill" | "gear" | "place" | "ai" | "plan" | "account" | "settings";
 export type HubSettings = { shortNames: boolean; onToggleShortNames: () => void; onTutorial: () => void; onProjectSettings: (() => void) | null; onDevConnect: (() => void) | null; projectName: string | null };
 // 탭마다 붙던 설명 글은 뺐다. 질문만 봐도 답할 수 있고, 글이 많으면 읽다 지친다(운영자 휴대폰 확인).
 const TABS: Array<{ id: HubTab; label: string }> = [
@@ -29,6 +30,7 @@ const TABS: Array<{ id: HubTab; label: string }> = [
   { id: "gear", label: "장비·부품" },
   { id: "place", label: "만드는 곳" },
   { id: "ai", label: "AI 연결" },
+  { id: "plan", label: "요금" },
   { id: "account", label: "로그인·보안" },
   { id: "settings", label: "설정" }
 ];
@@ -99,7 +101,8 @@ export default function AccountHub({ initialTab = "skill", project, hasAccount, 
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [toolText, setToolText] = useState("");
   const [error, setError] = useState("");
-  const tabs = TABS.filter((t) => hasAccount || t.id !== "account");
+  // 로그인·보안과 요금은 참여자 계정에만 있다(운영자 로그인에는 잔액이 없다)
+  const tabs = TABS.filter((t) => hasAccount || (t.id !== "account" && t.id !== "plan"));
 
   useEffect(() => {
     fetch("/api/me/profile", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((b) => setProfile({ ...emptyProfile(), ...(b?.profile ?? {}) })).catch(() => setProfile(emptyProfile()));
@@ -193,6 +196,7 @@ export default function AccountHub({ initialTab = "skill", project, hasAccount, 
       </>}
 
       {tab === "ai" && <AiTab project={project} />}
+      {tab === "plan" && hasAccount && <PlanPanel onConnect={() => setTab("ai")} />}
       {tab === "account" && hasAccount && <AccountPanel embedded onClose={onClose} />}
       {tab === "settings" && <>
         {settings.projectName && <><h3 className="connect-subtitle">지금 연 프로젝트 · {settings.projectName}</h3>

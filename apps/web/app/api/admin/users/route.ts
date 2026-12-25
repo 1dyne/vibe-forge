@@ -5,12 +5,17 @@ import { dashboardLink, mcpResource } from "../../../../lib/links";
 import { createUser, listUsers } from "../../../../lib/users";
 import { getViewer } from "../../../../lib/viewer";
 import { audit } from "../../../../lib/audit";
+import { planConfig } from "../../../../lib/web-ai/plan-config";
+import { planSummary } from "../../../../lib/web-ai/plan";
 
 const forbidden = () => NextResponse.json({ error: "운영자만 사용할 수 있어요." }, { status: 403 });
 
 export async function GET(request: NextRequest) {
   if ((await getViewer(request))?.kind !== "operator") return forbidden();
-  return NextResponse.json({ users: await listUsers() });
+  // planNow: 요금제, 이번 달에 쓴 금액, 스스로 정한 한도. plans: 고를 수 있는 요금제 목록
+  const config = planConfig();
+  const now = new Date();
+  return NextResponse.json({ users: (await listUsers()).map((user) => ({ ...user, planNow: planSummary(user, now, config) })), plans: { tiers: config.tiers, freeMonthlyUsd: config.freeMonthlyUsd, usdKrw: config.usdKrw } });
 }
 
 export async function POST(request: NextRequest) {

@@ -1,0 +1,91 @@
+/* 내 계정 → 요금. 색은 이 화면 안의 변수로만 쓴다. 밝은 바탕이 기본이고,
+   따로 여는 화면(/plan)은 기기가 어두운 화면이면 어둡게 바뀐다. 내 계정 창 안에서는 창의 밝은 바탕을 따른다. */
+.plan-panel{--pl-bg:#fff;--pl-soft:#f2f5f3;--pl-line:#dde4e0;--pl-ink:#1f1f1f;--pl-sub:#66706c;--pl-mint:#9DD2C8;--pl-on-mint:#14302b;--pl-mint-ink:#1f6558;--pl-mint-soft:#e4f3f0;--pl-warn:#c08a2b;--pl-danger:#b34d4a;
+  display:grid;gap:14px;color:var(--pl-ink);font-size:14px;line-height:1.45}
+.plan-page{--pg-bg:#EDEEF0;--pg-ink:#1f1f1f;min-height:100dvh;background:var(--pg-bg);color:var(--pg-ink);padding:18px 16px 40px}
+.plan-page>header{display:flex;align-items:center;gap:10px;max-width:520px;margin:0 auto 14px}
+.plan-page>header h1{font-size:20px;margin:0;font-weight:700}
+.plan-page>header a{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;color:inherit;text-decoration:none;font-size:20px}
+.plan-page .plan-panel,.plan-page>.plan-empty{max-width:520px;margin:0 auto}
+@media (prefers-color-scheme:dark){
+  .plan-page{color-scheme:dark;--pg-bg:#141716;--pg-ink:#eef2f0}
+  .plan-page .plan-panel{--pl-bg:#1e2221;--pl-soft:#262c2a;--pl-line:#39413e;--pl-ink:#eef2f0;--pl-sub:#a3aeaa;--pl-mint-ink:#9DD2C8;--pl-mint-soft:#213a35;--pl-warn:#e0b25c;--pl-danger:#e58b87}
+}
+:root[data-theme="dark"] .plan-panel{--pl-bg:#1e2221;--pl-soft:#262c2a;--pl-line:#39413e;--pl-ink:#eef2f0;--pl-sub:#a3aeaa;--pl-mint-ink:#9DD2C8;--pl-mint-soft:#213a35;--pl-warn:#e0b25c;--pl-danger:#e58b87}
+
+.plan-panel small{color:var(--pl-sub);font-size:12px}
+.plan-panel button{font:inherit;color:inherit}
+.plan-empty{color:#66706c;font-size:13px}
+
+.account-hub .plan-panel{margin-top:14px}
+.plan-now{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.plan-chip{display:inline-flex;align-items:center;gap:7px;padding:8px 14px 8px 10px;border-radius:999px;background:var(--pl-mint);color:var(--pl-on-mint);font-size:15px}
+.plan-chip small{color:var(--pl-on-mint);opacity:.75}
+.plan-balance{display:grid;justify-items:end;line-height:1.25}
+.plan-balance b{font-size:17px;font-variant-numeric:tabular-nums}
+.plan-next,.plan-note{margin:0;padding:10px 12px;border-radius:12px;background:var(--pl-soft);color:var(--pl-sub);font-size:13px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.plan-next b{color:var(--pl-ink)}
+.plan-next button{margin-left:auto}
+
+.plan-meter{background:var(--pl-bg);border:1px solid var(--pl-line);border-radius:16px;padding:14px 14px 10px}
+.plan-meter-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;color:var(--pl-sub);font-size:13px}
+.plan-meter-num b{font-size:22px;color:var(--pl-ink);font-variant-numeric:tabular-nums;letter-spacing:-.3px}
+.plan-meter-num small{font-size:13px}
+.plan-bar{height:12px;border-radius:999px;background:var(--pl-soft);overflow:hidden;margin:10px 0 8px}
+.plan-bar i{display:block;height:100%;min-width:0;border-radius:999px;background:var(--pl-mint);transition:width .25s}
+.plan-bar.near i{background:var(--pl-warn)}
+.plan-bar.full i{background:var(--pl-danger)}
+.plan-meter-foot{display:flex;justify-content:space-between;gap:8px}
+
+.plan-limits{display:grid;gap:8px}
+.plan-limit{background:var(--pl-bg);border:1px solid var(--pl-line);border-radius:14px;padding:6px 12px}
+.plan-limit-head{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.plan-limit-name{display:inline-flex;align-items:center;gap:7px;color:var(--pl-sub);font-size:13.5px;margin-right:auto}
+.plan-limit.on .plan-limit-name{color:var(--pl-ink)}
+.plan-limit-value{font-variant-numeric:tabular-nums;font-size:14px}
+.plan-limit:not(.on) .plan-limit-value{color:var(--pl-sub);font-weight:500}
+.plan-switch{appearance:none;-webkit-appearance:none;position:relative;flex:none;width:44px;height:26px;margin:0;border-radius:999px;background:var(--pl-line);cursor:pointer;transition:background .15s}
+.plan-switch::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0003;transition:transform .15s}
+.plan-switch:checked{background:var(--pl-mint)}
+.plan-switch:checked::after{transform:translateX(18px)}
+.plan-switch:disabled{opacity:.5;cursor:not-allowed}
+.plan-switch:focus-visible,.plan-range:focus-visible{outline:2px solid var(--pl-mint-ink);outline-offset:2px}
+.plan-panel .plan-limit input.plan-range[type=range]{appearance:none;-webkit-appearance:none;display:block;width:100%;height:32px;margin:0 0 4px;padding:0;border:0;border-radius:0;box-shadow:none;background:none;cursor:pointer}
+.plan-range::-webkit-slider-runnable-track{height:6px;border-radius:999px;background:linear-gradient(to right,var(--pl-mint) var(--fill,100%),var(--pl-soft) var(--fill,100%))}
+.plan-range::-moz-range-track{height:6px;border-radius:999px;background:var(--pl-soft)}
+.plan-range::-moz-range-progress{height:6px;border-radius:999px;background:var(--pl-mint)}
+.plan-range::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:24px;height:24px;margin-top:-9px;border-radius:50%;background:var(--pl-bg);border:2px solid var(--pl-mint-ink);box-shadow:0 1px 4px #0002}
+.plan-range::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:var(--pl-bg);border:2px solid var(--pl-mint-ink)}
+
+.plan-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.plan-panel .plan-card{position:relative;display:grid;justify-items:start;gap:2px;text-align:left;min-height:104px;padding:12px 12px 10px;border-radius:16px;border:1px solid var(--pl-line);background:var(--pl-bg);transition:border-color .15s,background .15s}
+.plan-panel .plan-card:hover{background:var(--pl-bg)}
+@media (hover:hover){.plan-panel .plan-card:hover{background:var(--pl-soft)}}
+.plan-panel .plan-card.open{border-color:var(--pl-mint-ink)}
+.plan-panel .plan-card.active,.plan-panel .plan-card.active:hover{border-color:var(--pl-mint);background:var(--pl-mint-soft);box-shadow:inset 0 0 0 1px var(--pl-mint)}
+.plan-card-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--pl-soft);color:var(--pl-mint-ink);margin-bottom:4px}
+.plan-card.active .plan-card-icon{background:var(--pl-mint);color:var(--pl-on-mint)}
+.plan-card b{font-size:15px}
+.plan-card-value{color:var(--pl-sub);font-size:13px;font-variant-numeric:tabular-nums}
+.plan-badge{position:absolute;top:10px;right:10px;font-style:normal;font-size:11px;padding:3px 8px;border-radius:999px;background:var(--pl-soft);color:var(--pl-sub);white-space:nowrap}
+.plan-badge.on{background:var(--pl-mint);color:var(--pl-on-mint);font-weight:650}
+
+.plan-options{list-style:none;margin:0;padding:4px 12px;border:1px solid var(--pl-line);border-radius:14px;background:var(--pl-bg)}
+.plan-options li{display:flex;align-items:center;gap:10px;min-height:52px;border-bottom:1px solid var(--pl-line)}
+.plan-options li:last-child{border-bottom:0}
+.plan-options li>span:first-child{display:grid;margin-right:auto;line-height:1.3}
+.plan-options li.current b{color:var(--pl-mint-ink)}
+.plan-options .plan-badge{position:static}
+.plan-price{font-variant-numeric:tabular-nums;font-size:13.5px;white-space:nowrap}
+.plan-options-note{min-height:36px!important}
+.plan-panel .plan-star{display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:12px;background:none;color:var(--pl-sub)}
+.plan-panel .plan-star:hover{background:var(--pl-soft)}
+.plan-panel .plan-star.on{color:var(--pl-warn)}
+.plan-panel .plan-text,.plan-panel .plan-next button{min-height:36px;padding:6px 12px;border:1px solid var(--pl-line);border-radius:10px;background:var(--pl-bg);font-size:13px;color:var(--pl-ink)}
+.plan-panel .plan-text:hover,.plan-panel .plan-next button:hover{background:var(--pl-soft)}
+.plan-note .plan-text{margin-left:auto}
+.plan-foot{margin:0;text-align:center}
+.plan-panel .login-error{margin:0;font-size:13px;color:var(--pl-danger)}
+@media (min-width:560px){.plan-cards{grid-template-columns:repeat(4,minmax(0,1fr))}.plan-panel .plan-card{min-height:112px}}
+@media (prefers-reduced-motion:reduce){.plan-bar i,.plan-switch,.plan-switch::after{transition:none}}
+.plan-hit{color:var(--pl-danger);font-weight:650}

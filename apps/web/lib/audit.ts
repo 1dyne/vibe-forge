@@ -6,7 +6,7 @@ import path from "node:path";
 export type AuditEvent =
   | "operator_login" | "operator_login_failed"
   | "user_invited" | "user_signed_up" | "user_revoked" | "user_erased_by_operator" | "user_erased_self"
-  | "web_ai_changed" | "credit_changed" | "link_rotated" | "data_exported"
+  | "web_ai_changed" | "credit_changed" | "plan_changed" | "link_rotated" | "data_exported"
   | "invite_created" | "invite_disabled" | "project_deleted" | "app_connected" | "app_disconnected"
   | "email_verified" | "login" | "login_failed" | "password_reset_requested" | "password_reset" | "password_reset_records_erased"
   | "device_created" | "device_revoked" | "device_notice_sent"

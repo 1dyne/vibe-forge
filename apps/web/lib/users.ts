@@ -4,6 +4,7 @@ import path from "node:path";
 import { timingSafeEqualText } from "./session";
 import { importOnce, readRows, snapshotOf, usingPostgres, writeRows, type Row } from "./row-store";
 import { grantStartCredit, type AiCredit } from "./web-ai/credit-core";
+import type { PlanState } from "./web-ai/plan-core";
 
 // People the operator invites. Each gets one secret token that works both as
 // their Claude connector URL and as their dashboard sign-in link. Only the
@@ -45,6 +46,8 @@ export type ForgeUser = {
   aiPath?: "web" | "own";
   // 웹 안의 AI 잔액과 쓴 줄(lib/web-ai/credit.ts). 가입할 때 시작 한도를 한 번 넣는다.
   credit?: AiCredit;
+  // 요금제: 달마다 넣는 제공분, 이번 달에 쓴 금액, 스스로 정한 한도(lib/web-ai/plan-core.ts). 없으면 무료.
+  plan?: PlanState;
   createdAt: string;
   revokedAt: string | null;
   // How the account was made and what the person agreed to (self sign-up).
