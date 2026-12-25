@@ -1,5 +1,6 @@
 import type { LocalProject, PowerBudget, PowerLoad, PowerRailCheck } from "./project-types";
 import { findCard } from "./parts/catalog";
+import { resolvePin } from "./parts/rules";
 
 // 전원·배터리 수명 (명세서 2차 v0.1 §7). Claude가 보낸 result는 쓰지 않고 서버가 다시 계산한다.
 export type PowerInput = Omit<PowerBudget, "result" | "updatedAt">;
@@ -60,6 +61,34 @@ export function railChecks(input: PowerInput, project: LocalProject): PowerRailC
   });
 }
 
+/**
+ * 보드의 3.3V·5V 핀마다, 회로에서 그 핀에 이어진 부품이 가장 많이 쓸 때의 전류와 카드의 핀 한도.
+ * 전원 갈래(rails)에 든 부품은 그 갈래의 한도와 견주므로(railChecks) 여기서는 세지 않는다. 한도 값이 카드에 없는 핀은 빠진다.
+ */
+export function boardPinLoads(input: PowerInput, project: LocalProject): Array<{ boardRef: string; model: string; label: "3.3V" | "5V"; refs: string[]; peakMa: number; limitMa: number }> {
+  const comps = project.build?.blueprint.components ?? [];
+  const nets = project.build?.blueprint.nets ?? [];
+  const railed = new Set((input.rails ?? []).flatMap((r) => r.refs));
+  const out: ReturnType<typeof boardPinLoads> = [];
+  for (const board of comps) {
+    const card = findCard(board.catalogId);
+    if (card?.type !== "board" || !card.board) continue;
+    for (const [role, label, limit] of [["power_3v3", "3.3V", card.board.rail3v3MaxMa], ["power_5v", "5V", card.board.rail5vMaxMa]] as const) {
+      if (limit == null) continue;
+      const refs = new Set<string>();
+      for (const net of nets) {
+        if (net.kind !== "power") continue;
+        const onPin = net.members.some((m) => { const [ref, ...rest] = m.split("."); return ref === board.ref && !!resolvePin(card, rest.join("."))?.roles.includes(role); });
+        if (onPin) for (const m of net.members) { const ref = m.split(".")[0]; if (ref !== board.ref && !railed.has(ref)) refs.add(ref); }
+      }
+      if (!refs.size) continue;
+      const peakMa = Math.round(Math.max(0, ...input.modes.map((m) => m.loads.filter((l) => refs.has(l.ref)).reduce((a, l) => a + l.currentMa, 0))) * 100) / 100;
+      out.push({ boardRef: board.ref, model: card.model, label, refs: [...refs], peakMa, limitMa: limit });
+    }
+  }
+  return out;
+}
+
 export function computePower(input: PowerInput, project: LocalProject): PowerBudget {
   const eff = Math.min(1, Math.max(0.3, input.regulatorEfficiency || 0.85));
   const derate = Math.min(1, Math.max(0.3, input.derating || 0.8));
@@ -71,9 +100,11 @@ export function computePower(input: PowerInput, project: LocalProject): PowerBud
   const estimated = input.modes.some((m) => m.loads.some((l) => l.basis === "assumed"));
   const warnings: string[] = [];
   const comps = project.build?.blueprint.components ?? [];
-  const board = comps.map((c) => findCard(c.catalogId)).find((c) => c?.type === "board");
-  if (board?.board?.rail5vMaxMa && peak > board.board.rail5vMaxMa) warnings.push(`가장 많이 쓸 때 ${peak}mA로 ${board.model} 5V 핀 한계(${board.board.rail5vMaxMa}mA)를 넘어요. 별도 전원을 쓰세요.`);
-  if (board?.board?.rail3v3MaxMa && peak > board.board.rail3v3MaxMa) warnings.push(`가장 많이 쓸 때 ${peak}mA로 ${board.model} 3.3V 레일(${board.board.rail3v3MaxMa}mA)보다 커요. 3.3V에 물린 부품 전류를 확인하세요.`);
+  // 보드 전원 핀의 한도는 그 핀에 실제로 물린 부품의 전류와만 견준다. 전체 최대 전류를 첫 보드의 핀 한도와 견주면,
+  // 따로 둔 5V 어댑터에 물린 LED 스트립 때문에 "보드 3.3V 한도를 넘어요"라는 틀린 경고가 나온다.
+  for (const pin of boardPinLoads(input, project)) {
+    if (pin.peakMa > pin.limitMa) warnings.push(`${pin.boardRef}(${pin.model})의 ${pin.label} 핀에 물린 부품(${pin.refs.join(", ")})이 가장 많이 쓸 때 ${pin.peakMa}mA로 그 핀 한도 ${pin.limitMa}mA를 넘어요. 이 부품들은 별도 전원으로 옮겨 주세요.`);
+  }
   if (input.rails?.length) {
     const railed = new Set(input.rails.flatMap((r) => r.refs));
     const loose = [...new Set(input.modes.flatMap((m) => m.loads.map((l) => l.ref)).filter((ref) => !railed.has(ref)))];
