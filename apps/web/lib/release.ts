@@ -27,6 +27,8 @@ export type ReleaseRecord = {
   design: string;
   /** 조가 정리한 '내가 한 일': 이 버전에서 사람이 정하고 만들고 확인하고 배운 것. lib/jo-chat.ts */
   myWork?: string;
+  /** 만들지 않고 닫은 버전(써 보기를 해 보지 못했다). 완성으로 세지 않고 '만들지 않음'으로 보인다 */
+  unbuilt?: boolean;
   /** 사람이 "이미 만든 기기"라고 알려 준 버전. 달그락이 단계마다 확인한 것이 아니다 */
   declared?: { by: "person"; at: string };
 };
@@ -67,19 +69,28 @@ function designOf(project: LocalProject) {
 export type ReleaseDesign = ReturnType<typeof designOf>;
 
 /** 완성할 수 있는지와, 안 된다면 무엇이 남았는지 */
-export function completionGate(project: LocalProject): { ok: boolean; reasons: string[]; qa: QaProgress } {
+export function completionGate(project: LocalProject, options: { /** 만들지 않고 닫기: 해 본 확인이 없어도 닫는다(완성으로 세지 않는다) */ unbuilt?: boolean } = {}): { ok: boolean; reasons: string[]; qa: QaProgress } {
   const state = releaseOf(project);
   const qa = qaProgress(qaOf(project));
   const reasons: string[] = [];
   if (state.status === "complete") reasons.push(`v${state.current}은 이미 완성으로 적혀 있어요.`);
   if ((project.workflow?.phase ?? "brainstorm") !== "workshop") reasons.push("아직 대장간 단계가 아니에요. 회로와 목업을 승인하고 대장간에 들어온 뒤에 완성할 수 있어요.");
   if (qa.enabled && qa.unanswered > 0) reasons.push(`QA 항목 ${qa.unanswered}개가 아직 비어 있어요. 통과·실패·건너뜀 가운데 하나로 적어 주세요.`);
+  // 해 보지 않은 것을 완성으로 적지 않는다: 확인의 절반 이상을 실제로 해 봤고, 좋았던 것이 하나는 있어야 한다.
+  if (!options.unbuilt && qa.enabled && qa.unanswered === 0 && !triedEnough(qa)) reasons.push(UNTRIED_LINE);
   return { ok: reasons.length === 0, reasons, qa };
 }
+export const UNTRIED_LINE = "해 본 확인이 적어서 완성으로 적지 않았어요. 만든 뒤에 다시 확인하거나, '만들지 않고 닫기'로 닫을 수 있어요.";
+/** 써 보기를 실제로 했는가: '지금은 못 봐요'가 아닌 답이 절반 이상이고 좋았던 것이 하나는 있다. 확인 항목이 없으면 묻지 않는다 */
+export const triedEnough = (qa: QaProgress) => qa.total === 0 || (qa.pass >= 1 && qa.pass + qa.fail >= Math.ceil(qa.total / 2));
+/** 지금 버전이 만들지 않고 닫은 것인가 */
+export const closedUnbuilt = (project: LocalProject) => { const state = releaseOf(project); return state.status === "complete" && !!state.history.find((r) => r.version === state.current)?.unbuilt; };
+/** "v1 완성" 또는 "v1 닫음" */
+export const completeLabel = (project: LocalProject) => `v${releaseOf(project).current} ${closedUnbuilt(project) ? "닫음" : "완성"}`;
 
 /** 사람이 "완성"을 눌렀다. 지금의 설계를 얼려 기록에 남긴다 */
-export function completeVersion(project: LocalProject, note: string, now: string): ReleaseState {
-  const gate = completionGate(project);
+export function completeVersion(project: LocalProject, note: string, now: string, options: { unbuilt?: boolean } = {}): ReleaseState {
+  const gate = completionGate(project, options);
   if (!gate.ok) throw new ReleaseError(gate.reasons.join(" "));
   const state = releaseOf(project);
   let design = JSON.stringify(designOf(project));
@@ -89,7 +100,7 @@ export function completeVersion(project: LocalProject, note: string, now: string
   if (design.length > MAX_DESIGN_CHARS) throw new ReleaseError("설계 기록이 너무 커서 얼려 둘 수 없어요. 운영자에게 알려 주세요.");
   // 실제로 올라간 것(성공한 마지막 업로드)을 먼저, 없으면 달그락이 적은 버전
   const firmware = project.firmware?.flashes.filter((f) => f.ok).at(-1)?.version ?? project.firmware?.notes?.version ?? null;
-  const record: ReleaseRecord = { version: state.current, completedAt: now, note: `${note.trim()}${trimmed}`.trim(), qa: gate.qa, openIssues: qaOf(project).issues.filter((x) => x.status === "open").map((x) => x.id), firmwareVersion: firmware, design, myWork: myWork(project).text };
+  const record: ReleaseRecord = { version: state.current, completedAt: now, note: `${note.trim()}${trimmed}`.trim(), qa: gate.qa, openIssues: qaOf(project).issues.filter((x) => x.status === "open").map((x) => x.id), firmwareVersion: firmware, design, myWork: myWork(project).text, ...(options.unbuilt ? { unbuilt: true } : {}) };
   return { current: state.current, status: "complete", history: [...state.history.filter((r) => r.version !== state.current), record].slice(-MAX_VERSIONS) };
 }
 

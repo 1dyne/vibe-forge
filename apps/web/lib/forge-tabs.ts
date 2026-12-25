@@ -1,9 +1,9 @@
 import { gateState } from "./analysis";
 import { boardOf } from "./board";
-import { partsList, type PartRow, type PartStatus } from "./parts-list";
+import { partsList, searchWord, type PartRow, type PartStatus } from "./parts-list";
 import type { LocalProject, Workflow } from "./project-types";
 import { qaOf, qaProgress } from "./qa";
-import { isComplete, releaseOf } from "./release";
+import { completeLabel, isComplete, releaseOf } from "./release";
 import { pendingSafety } from "./safety";
 import { workflowFor } from "./workflow";
 import { effectiveSteps } from "./build-guide/stuck";
@@ -42,7 +42,7 @@ export const isTab = (value: string | null | undefined): value is TabId => !!val
 // ── 살 것: 가게별 ───────────────────────────────────────────────────────────
 // 사람은 부품 하나마다 링크를 누르지 않는다. 가게 하나에서 여러 부품을 한 번에 결제한다.
 
-export type ShopLine = { key: string; ref?: string; name: string; /** 이 부품이 하는 일 (몇 낱말) */ use: string; qty: number; unitKRW: number | null; url: string | null; search: string; status: PartStatus; /** 주문했다(문제가 있다고 적은 것은 다시 살 것이라 주문 전이다) */ ordered: boolean; expectedAt: string | null };
+export type ShopLine = { key: string; ref?: string; name: string; /** 이 부품이 하는 일 (몇 낱말) */ use: string; qty: number; unitKRW: number | null; url: string | null; search: string; /** 확인한 상품 페이지가 있다. 없으면 화면이 '상품 못 찾음 — 검색 열기'를 보인다 */ found: boolean; status: PartStatus; /** 주문했다(문제가 있다고 적은 것은 다시 살 것이라 주문 전이다) */ ordered: boolean; expectedAt: string | null };
 export type ShopGroup = {
   id: string; name: string;
   /** 직접 가서 사는 곳이면 날짜를 받는다 */
@@ -84,7 +84,7 @@ export function shopGroups(project: LocalProject): ShopGroup[] {
     if (row.buy <= 0 || row.status === "owned") continue;
     const shop = shopOf(row);
     const group = groups.get(shop.id) ?? { id: shop.id, name: shop.name, onsite: shop.onsite, url: shop.home, lines: [], subtotalKRW: 0, unpriced: 0, ordered: true, expectedAt: null };
-    const line: ShopLine = { key: row.key, ...(row.ref ? { ref: row.ref } : {}), name: row.name, use: row.use, qty: row.buy, unitKRW: unitPrice(row), url: row.sources[0]?.url ?? null, search: row.search || row.name, status: row.status, ordered: row.status !== "needed" && row.status !== "problem", expectedAt: row.expectedAt ?? null };
+    const line: ShopLine = { key: row.key, ...(row.ref ? { ref: row.ref } : {}), name: row.name, use: row.use, qty: row.buy, unitKRW: unitPrice(row), url: row.sources[0]?.url ?? null, search: searchWord(row.search || row.name, row.ref), found: !!row.sources[0]?.url, status: row.status, ordered: row.status !== "needed" && row.status !== "problem", expectedAt: row.expectedAt ?? null };
     group.lines.push(line);
     if (line.unitKRW == null) group.unpriced += 1; else group.subtotalKRW += line.unitKRW * line.qty;
     if (!line.ordered) group.ordered = false;
@@ -95,6 +95,8 @@ export function shopGroups(project: LocalProject): ShopGroup[] {
     .sort((a, b) => Number(a.onsite) - Number(b.onsite) || b.lines.length - a.lines.length);
 }
 export const shopsLeft = (groups: ShopGroup[]) => groups.filter((g) => !g.ordered);
+/** 아직 주문하지 않았고 확인한 상품도 없는 줄의 이름. '다 주문했어요'를 누르기 전에 이 이름들을 보여 주고 한 번 더 묻는다 */
+export const unfoundNames = (groups: ShopGroup[]) => groups.flatMap((g) => g.onsite ? [] : g.lines.filter((l) => !l.ordered && !l.found).map((l) => l.name));
 
 /** 준비하기 안에서의 자리. order = 주문할 것이 남았다, waiting = 다 주문하고 오기를 기다린다, ready = 다 받았다 */
 export type PrepareState = "empty" | "order" | "waiting" | "ready";
@@ -184,8 +186,10 @@ const man = (krw: number) => krw >= 10000 ? `${Math.round(krw / 1000) / 10}만` 
 /** 값 한 줄: 다 알면 합계, 모르는 것이 있으면 어림 범위와 몇 종을 모르는지 */
 export function costText(c: CostLine): { main: string; sub: string } {
   if (!c.unpriced) return { main: `${c.knownKRW.toLocaleString("ko-KR")}원`, sub: "" };
+  // 값을 아는 것이 있으면 그 합을 보인다(장바구니의 합계와 같은 숫자). 아이디어 때의 어림 범위는 아무 값도 모를 때만 쓴다.
+  if (c.knownKRW > 0) return { main: `${c.knownKRW.toLocaleString("ko-KR")}원+`, sub: `값 모름 ${c.unpriced}종` };
   if (c.range) return { main: `약 ${man(c.range[0])}~${man(c.range[1])}원`, sub: `어림 · 값 모름 ${c.unpriced}종` };
-  return c.knownKRW > 0 ? { main: `${c.knownKRW.toLocaleString("ko-KR")}원+`, sub: `값 모름 ${c.unpriced}종` } : { main: "값 모름", sub: `${c.unpriced}종` };
+  return { main: "값 모름", sub: `${c.unpriced}종` };
 }
 
 /** 조립을 한 단계라도 했는가 */
@@ -249,7 +253,7 @@ export function whereLine(project: LocalProject, tab: TabId): string {
     return now.finished ? "조립 완료" : `${Math.min(now.done + 1, now.total)}/${now.total} 단계`;
   }
   const release = releaseOf(project);
-  if (release.status === "complete") return `v${release.current} 완성`;
+  if (release.status === "complete") return completeLabel(project);
   const qa = qaProgress(qaOf(project));
   if (!started || !qa.enabled) return "만든 뒤";
   return qa.unanswered ? `확인 ${qa.unanswered}개 남음` : "확인 완료";

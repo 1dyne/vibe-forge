@@ -154,8 +154,8 @@ export default function JoCartCard({ projectId, onChange, revision }: { projectI
 
       {plan.unlinked.length > 0 && (
         <div className={styles.shop}>
-          <div className={styles.shopHead}><b>찾는 중</b><span className={styles.dim}>{plan.unlinked.length}</span></div>
-          <ul className={styles.items}>{plan.unlinked.map((part) => <li key={part.key}><div className={styles.row}><a className={styles.name} href={`https://search.shopping.naver.com/search/all?query=${encodeURIComponent(part.search || part.name)}`} target="_blank" rel="noreferrer noopener"><IconLink /> {part.name}</a><span className={styles.dim}>{part.qty}개</span></div></li>)}</ul>
+          <div className={styles.shopHead}><b>상품 못 찾음</b><span className={styles.dim}>{plan.unlinked.length}</span></div>
+          <ul className={styles.items}>{plan.unlinked.map((part) => <li key={part.key}><div className={styles.row}><a className={styles.name} href={`https://search.shopping.naver.com/search/all?query=${encodeURIComponent(part.search || part.name)}`} target="_blank" rel="noreferrer noopener" data-unfound title={`'${part.search || part.name}' 검색 열기`}><IconLink /> {part.name}</a><span className={styles.dim}>{part.qty}개 · 검색 열기</span></div></li>)}</ul>
         </div>
       )}
     </section>

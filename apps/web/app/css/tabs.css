@@ -332,6 +332,7 @@
 .done-card{display:flex;flex-direction:column;align-items:center;gap:6px;padding:20px 16px;border-radius:18px;background:color-mix(in srgb,var(--mint) 30%,var(--card));border:1px solid var(--mint);text-align:center}
 .done-card>svg{color:var(--mint-ink)}
 .done-card>b{font-family:var(--font-display,inherit);font-size:22px}
+.done-card .done-next{margin:2px 0 0;font-size:14px;text-align:center;color:var(--ink-soft,#4d5a55)}
 .done-card>p{margin:0;color:var(--muted);font-size:14px}
 .done-card .exit-sum{display:flex;gap:14px;font-size:14px}
 .done-card .exit-sum span{display:inline-flex;align-items:center;gap:4px}

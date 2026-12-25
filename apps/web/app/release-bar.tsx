@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import type { LocalProject } from "../lib/project-types";
 import { qaOf, QA_AREA_LABEL, QA_ISSUE_KIND_LABEL, rangeText, type QaIssue } from "../lib/qa";
-import { DECLARED_LINE, releaseOf, releaseSummary, type ReleaseDesign } from "../lib/release";
+import { DECLARED_LINE, completeLabel, releaseOf, releaseSummary, type ReleaseDesign } from "../lib/release";
 import { FAB_LABEL } from "../lib/housing";
 import { agentName } from "../lib/workflow";
 import { openQa, usePersonPost } from "./person-post";
@@ -23,7 +23,7 @@ export const carriedIssues = (project: LocalProject) => { const v = releaseOf(pr
 
 export function ReleaseBadge({ project, compact = false }: { project: LocalProject; compact?: boolean }) {
   const r = releaseOf(project);
-  if (r.status === "complete") return <span className="release-badge done" title={LOCK_LINE(r.current)}>v{r.current} 완성</span>;
+  if (r.status === "complete") return <span className="release-badge done" title={LOCK_LINE(r.current)}>{completeLabel(project)}</span>;
   if (r.current > 1) return <span className="release-badge" title={`v${r.current - 1}까지 완성했고, 지금은 v${r.current}을 만드는 중이에요.`}>v{r.current}{compact ? "" : " 만드는 중"}</span>;
   return null;
 }

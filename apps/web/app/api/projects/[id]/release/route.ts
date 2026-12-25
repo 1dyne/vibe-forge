@@ -9,7 +9,7 @@ import { canAccess, getViewer, notFound, unauthorized, withViewerVault } from ".
 
 // 완성과 다음 버전 시작. 사람만 한다(달그락에게는 이 동작을 하는 도구가 없다).
 const Body = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("complete"), note: z.string().max(300).default("") }).strict(),
+  z.object({ action: z.literal("complete"), note: z.string().max(300).default(""), unbuilt: z.boolean().optional() }).strict(),
   z.object({ action: z.literal("next_version") }).strict(),
   // 이미 만든 기기: 단계와 QA를 거치지 않고 지금 적힌 설계를 v1으로 남긴다. 사람만 누른다
   z.object({ action: z.literal("declare_built"), note: z.string().max(300).default("") }).strict(),
@@ -41,9 +41,10 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
       const now = new Date().toISOString();
       const say = (text: string) => p.messages.push({ id: randomUUID(), role: "assistant", agent: "chief", channel: "main", text, createdAt: now, shared: true });
       if (input.action === "complete") {
-        p.release = completeVersion(p, input.note, now);
+        p.release = completeVersion(p, input.note, now, { unbuilt: !!input.unbuilt });
         const record = p.release.history.at(-1)!;
-        say(`**v${record.version} 완성**으로 적었어요. 지금의 설계를 그대로 남겨 뒀어요.${record.openIssues.length ? `\n\n열려 있는 문제 ${record.openIssues.length}개는 다음 버전의 할 일로 이어져요.` : ""}\n\n고칠 것이 생기면 '다음 버전'을 눌러 주세요.`);
+        if (record.unbuilt) say(`v${record.version}을 **만들지 않고 닫았어요**. 완성으로 세지 않아요. 설계는 그대로 남겨 뒀어요.\n\n만들게 되면 '다시 열기'로 이어 갈 수 있어요.`);
+        else say(`**v${record.version} 완성**으로 적었어요. 지금의 설계를 그대로 남겨 뒀어요.${record.openIssues.length ? `\n\n열려 있는 문제 ${record.openIssues.length}개는 다음 버전의 할 일로 이어져요.` : ""}\n\n고칠 것이 생기면 '다음 버전'을 눌러 주세요.`);
       } else if (input.action === "declare_built") {
         if (!p.existingDevice) throw new ReleaseError("이미 만든 기기로 들여온 설계가 없어요. 달그락에게 지금 기기의 부품과 배선을 먼저 알려 주세요.");
         p.release = declareBuilt(p, input.note, now);

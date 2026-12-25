@@ -16,7 +16,7 @@ import { DOC_ITEM_ID, chipCarriers, latestChangeMark, latestChanges } from "../l
 import type { DocFocus } from "./design-doc-view";
 import { ASSEMBLY_START_TEXT, BUILD_CONTINUE_TEXT, gateState } from "../lib/analysis";
 import SafetyConfirm from "./safety-confirm";
-import { OPEN_TAB, TAB_NAME, currentTab, imagineState, isTab, primaryFor, shopGroups, startSequence, whereLine, type PrimaryAct, type TabId } from "../lib/forge-tabs";
+import { OPEN_TAB, TAB_NAME, currentTab, imagineState, isTab, primaryFor, shopGroups, startSequence, unfoundNames, whereLine, type PrimaryAct, type TabId } from "../lib/forge-tabs";
 import { AskCard, BuildSurface, ImagineSurface, PrepareSurface, PrimaryButton, TabBar, TabGlyph, TabHead, TryExits, TrySurface } from "./forge-tabs";
 import DocsPanel from "./docs-panel";
 import { deliveryLabel } from "../lib/parts-list";
@@ -268,7 +268,11 @@ export default function ProjectWorkspace() {
   }
   // 다 주문했어요: 살 것을 모두 주문한 것으로 적는다(부품마다 받았다고 적는 일은 없다). 현장 구매는 갈 날짜를 함께 적는다.
   async function markOrdered() {
-    if(!project||busy)return;setBusy("주문을 적고 있어요");
+    if(!project||busy)return;
+    // 확인한 상품이 없는 것이 남아 있으면 이름을 보여 주고 한 번 더 묻는다(못 산 채로 넘어가지 않게)
+    const unfound=unfoundNames(shopGroups(project));
+    if(unfound.length&&!window.confirm(`상품을 못 찾은 것이 ${unfound.length}종 있어요.\n${unfound.slice(0,8).join(", ")}${unfound.length>8?" …":""}\n\n이것까지 다 주문했나요?`))return;
+    setBusy("주문을 적고 있어요");
     try{for(const g of shopGroups(project))for(const l of g.lines.filter(x=>!x.ordered))await personPost("/board",{action:"delivery",label:deliveryLabel(l.name),...(l.ref&&l.ref.length<=16?{ref:l.ref}:{}),status:"ordered",...(g.onsite&&visitDate?{expectedAt:visitDate}:{})});}
     finally{setBusy("");}
   }

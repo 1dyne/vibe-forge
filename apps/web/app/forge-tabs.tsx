@@ -8,7 +8,7 @@ import { fabricationBlockers } from "../lib/housing-fit";
 import { unackedRisks } from "../lib/safety";
 import { boardOf, viewBoard } from "../lib/board";
 import { issueLine, qaNeeds, qaOf, qaProgress, rangeText, type QaItem } from "../lib/qa";
-import { isComplete, releaseOf } from "../lib/release";
+import { closedUnbuilt, completeLabel, isComplete, releaseOf, triedEnough } from "../lib/release";
 import { CONCEPT_ITEM_ID } from "../lib/concept";
 import type { JoEntry } from "../lib/jo-chat";
 import { durationText } from "../lib/shape/print-estimate";
@@ -335,8 +335,10 @@ export function TrySurface({ project, started, onProject }: { project: LocalProj
   const changes = qa.issues.filter((i) => i.status === "open" && i.foundInVersion === release.current);
   return <div className="tab-surface">
     {/* 완성: 축하 한 장. 무엇을 확인했고 다음에 무엇을 고칠지 */}
-    {done && <section className="done-card" role="status" aria-label="완성">
-      <IconFlag size={26} /><b>v{release.current} 완성</b><p>{project.name}</p>
+    {done && <section className="done-card" role="status" aria-label={closedUnbuilt(project) ? "닫음" : "완성"}>
+      <IconFlag size={26} /><b>{completeLabel(project)}</b><p>{project.name}</p>
+      {/* 끝낸 순간: 한 줄과 다음에 할 일 하나 */}
+      <p className="done-next">{closedUnbuilt(project) ? "만들지 않고 닫았어요. 만들게 되면 다시 열어요." : changes.length > 0 ? "수고했어요. 고칠 것은 다음 버전에서 이어 가요." : "수고했어요. 더하고 싶은 것이 생기면 다음 버전으로 이어 가요."}</p>
       <div className="exit-sum"><span><IconThumb /> {progress.pass}</span><span><IconSwap /> {progress.fail}</span>{progress.skipped > 0 && <span><IconClock /> {progress.skipped}</span>}</div>
       {changes.length > 0 && <ul className="sheet-parts" aria-label="다음에 고칠 것">{changes.map((i) => <li key={i.id}><span>{issueLine(i).main}{issueLine(i).sub && <small>{issueLine(i).sub}</small>}</span></li>)}</ul>}
     </section>}
@@ -356,8 +358,10 @@ export function TryExits({ project, started, onProject, onNewProject, onNext }: 
   if (!started || !qa.enabled) return null;
   const done = release.status === "complete";
   const ready = progress.unanswered === 0;
+  // 다 답했어도 해 본 것이 적으면(대부분 '지금은 못 봐요') 완성이 아니다. 만들지 않고 닫는 길만 남는다
+  const tried = triedEnough(progress);
   const post = async (action: string) => {
-    const r = await fetch(`/api/projects/${project.id}/release`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action }) });
+    const r = await fetch(`/api/projects/${project.id}/release`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(action === "close_unbuilt" ? { action: "complete", unbuilt: true } : { action }) });
     const j = await r.json().catch(() => null);
     if (!r.ok || !j?.project) throw new Error(j?.error ?? "반영하지 못했어요.");
     onProject(j.project);
@@ -385,8 +389,11 @@ export function TryExits({ project, started, onProject, onNewProject, onNext }: 
       </div>
     </div> : <div className="exits">
       {!done && !ready && <p className="primary-why wide" role="note">확인 {progress.unanswered}개 남음</p>}
-      {!done && <button type="button" className="tab-primary" data-call="primary" disabled={busy || !ready} onClick={() => setAsking(true)}><IconFlag /> 완성</button>}
-      <button type="button" disabled={busy || (!done && !ready)} onClick={() => setAsking(true)}><IconNext /> 다음 버전</button>
+      {!done && ready && !tried && <p className="primary-why wide" role="note">해 본 확인이 적어요 · 만든 뒤 다시 확인</p>}
+      {!done && <button type="button" className="tab-primary" data-call="primary" disabled={busy || !ready || !tried} onClick={() => setAsking(true)}><IconFlag /> 완성</button>}
+      {!done && ready && !tried && <button type="button" disabled={busy} data-call="close-unbuilt" onClick={() => { if (window.confirm("만들지 않고 닫을까요? 완성으로 세지 않아요.")) void run(["close_unbuilt"]); }}>만들지 않고 닫기</button>}
+      {done && closedUnbuilt(project) && <button type="button" className="tab-primary" disabled={busy} onClick={() => void run(["reopen"])}>다시 열기</button>}
+      <button type="button" disabled={busy || (!done && (!ready || !tried)) || (done && closedUnbuilt(project))} onClick={() => setAsking(true)}><IconNext /> 다음 버전</button>
       <button type="button" disabled={busy} onClick={() => onNewProject(`${project.name}에 더하고 싶은 것으로 새로 만들고 싶어요.${wishes.length ? ` ${wishes.join(", ")}` : ""}`)}><IconSeed /> 새 프로젝트</button>
     </div>}
   </>;

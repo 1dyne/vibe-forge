@@ -50,6 +50,37 @@ export type PartsList = {
 };
 
 const norm = (text: string) => text.toLowerCase().replace(/[^0-9a-z가-힣]/g, "");
+
+/** 모델 이름처럼 보이는 낱말(영문과 숫자가 섞인 4자 이상: WS2812B, 74AHCT125, ESP32S3) */
+const modelWords = (text: string) => (text.toUpperCase().match(/[A-Z0-9][A-Z0-9-]{3,}/g) ?? []).map((w) => w.replace(/-/g, "")).filter((w) => /[A-Z]/.test(w) && /[0-9]/.test(w));
+/**
+ * 회로의 부품과 설계도의 줄이 같은 물건인가. 이름이 꼭 같지 않아도 된다:
+ * 한쪽 이름이 다른 쪽에 들어 있거나(4자 이상), 모델 낱말이 하나라도 같으면 같은 줄로 본다.
+ * 회로는 "WS2812B 60구/m, 24알", 설계도는 "WS2812B LED 스트립 1m"처럼 적기 때문이다.
+ */
+export function samePart(a: string, b: string): boolean {
+  const x = norm(a), y = norm(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  if (Math.min(x.length, y.length) >= 4 && (x.includes(y) || y.includes(x))) return true;
+  const words = new Set(modelWords(a));
+  return modelWords(b).some((w) => words.has(w));
+}
+
+const KIND_WORD: Array<[RegExp, string]> = [[/^C\d/i, "세라믹 콘덴서"], [/^R\d/i, "저항"], [/^D\d/i, "다이오드"], [/^L\d/i, "인덕터"], [/^LED\d/i, "LED"]];
+/**
+ * 가게 검색창에 넣을 깨끗한 낱말. 화면의 이름을 그대로 넣으면 수량·설명이 섞여 찾아지지 않는다
+ * ("WS2812B 60구/m, 24알" → "WS2812B 60구/m", "USB-C 전원 브레이크아웃 (CC 5.1kΩ 포함)" → "USB-C 전원 브레이크아웃").
+ * 괄호 안, 쉼표 뒤, 수량(24알·2개·x2)을 빼고, 값만 적힌 부품(100nF, 330Ω)에는 부품 종류를 붙인다.
+ */
+export function searchWord(name: string, ref?: string): string {
+  let text = name.replace(/\([^)]*\)|\[[^\]]*\]/g, " ").split(/[,;·]/)[0];
+  text = text.replace(/(^|\s)(x|×)?\d+\s?(알|개|장|세트|줄|쌍|ea|pcs)(?=\s|$)/gi, " ").replace(/\s+/g, " ").trim();
+  if (!text) text = name.trim();
+  const kind = ref ? KIND_WORD.find(([re]) => re.test(ref))?.[1] : undefined;
+  if (kind && /^[\d.]+\s?(p|n|u|µ|m)?(F|H|Ω|ohm|R|k|K|M)(?![A-Za-z])/.test(text) && !text.includes(kind)) text = `${kind} ${text}`;
+  return text.slice(0, 60);
+}
 const deliveryStatus = (d: Delivery | undefined): PartStatus | null => !d ? null : d.status === "arrived" ? "received" : d.status === "problem" ? "problem" : "ordered";
 /** 사람이 화면에서 '주문했어요'를 누를 때 배송 기록에 쓰는 이름 (board의 delivery.label은 80자까지) */
 export const deliveryLabel = (name: string) => name.trim().slice(0, 80);
@@ -64,14 +95,19 @@ export function partsList(project: LocalProject): PartsList {
   const used = new Set<string>();
   let rows: PartRow[] = [];
   let stage: PartsList["stage"] = "none";
+  /** 회로의 부품과 이어진 설계도의 줄 */
+  const matched = new Set<(typeof modules)[number]>();
 
   if (components.length) {
     stage = "circuit";
     const lines = sourcingLines(project);
+    // 이름이 꼭 같은 줄은 그 부품의 것이다. 비슷한 이름으로 잇는 것은 남은 줄에서만 한다
+    const exact = new Set(modules.filter((m) => components.some((c) => norm(m.part) === norm(c.valueOrModel))));
     rows = components.map((c, i) => {
       const line = lines[i];
       // 설계도에 같은 이름의 줄이 있으면 살 곳·검색어·한 개 값을 가져온다(이름이 정확히 같을 때만)
-      const plan = modules.find((m) => norm(m.part) === norm(c.valueOrModel));
+      const plan = modules.find((m) => norm(m.part) === norm(c.valueOrModel)) ?? modules.find((m) => !exact.has(m) && samePart(m.part, c.valueOrModel));
+      if (plan) matched.add(plan);
       const d = byLabel(c.valueOrModel, c.ref);
       const bought = workflow.purchases[c.ref];
       const status: PartStatus = line.verdict === "owned" ? "owned" : bought && bought !== "needed" ? bought : deliveryStatus(d) ?? "needed";
@@ -100,6 +136,14 @@ export function partsList(project: LocalProject): PartsList {
     // 이어지지 않은 구매처만 '그 밖에'로 보낸다
     const otherSources = Object.entries(sources).map(([ref, list]) => ({ ref, sources: list.filter((s) => !taken.has(s.url)) })).filter((x) => x.sources.length);
     return { stage, rows, otherSources, summary: summarize(rows) };
+  }
+  // 회로에는 없지만 설계도가 사라고 한 것(전원 어댑터, 케이블, 전선, 기판, 몸체 재료)도 살 것이다. 빠뜨리지 않는다.
+  if (stage === "circuit") {
+    modules.forEach((m, i) => {
+      if (matched.has(m)) return;
+      const d = byLabel(m.part);
+      rows.push({ key: `plan-${i}`, name: m.part, use: m.function, need: m.qty ?? 1, have: 0, buy: m.qty ?? 1, unitKRW: m.estPriceKRW, where: m.whereToBuy, search: m.searchKeyword, sources: [], status: deliveryStatus(d) ?? "needed", ...(d?.expectedAt ? { expectedAt: d.expectedAt } : {}) });
+    });
   }
   const otherSources = Object.entries(sources).filter(([ref]) => !used.has(ref)).map(([ref, list]) => ({ ref, sources: list }));
   return { stage, rows, otherSources, summary: summarize(rows) };

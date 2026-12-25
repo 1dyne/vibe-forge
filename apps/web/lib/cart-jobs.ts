@@ -1,7 +1,7 @@
 import type { CartItem, CartItemResult, CartJob, CartOutcome } from "./cart-protocol";
 import { isKnownShopUrl, shopOf, type ShopId } from "./cart-shops";
 import { recheckOf } from "./housing-fit";
-import { partsList, type PartRow } from "./parts-list";
+import { searchWord, partsList, type PartRow } from "./parts-list";
 import type { LocalProject, PartSource, Recheck } from "./project-types";
 
 // 조 장바구니: 달그락이 고른 부품을 가게별 '담을 목록'으로 바꾼다.
@@ -102,7 +102,7 @@ export function cartPlan(project: LocalProject): CartPlan {
       ? { url: swap.url, title: swap.title, price: null, checkedAt: swap.at, note: swap.note, swapped: true }
       : part.sources.filter((s) => shopOf(s.url)).sort((a, b) => score(b.url) - score(a.url))[0];
     const match = picked ? shopOf(picked.url) : null;
-    if (!picked || !match) { unlinked.push({ key: part.key, name: part.name, qty: part.qty, search: part.search }); continue; }
+    if (!picked || !match) { unlinked.push({ key: part.key, name: part.name, qty: part.qty, search: searchWord(part.search || part.name) }); continue; }
     const id = `${match.shop}${match.shop === "other" ? `:${match.host}` : ""}:${match.mode}`;
     const job = jobs.get(id) ?? { id, projectId: project.id, shop: match.shop as ShopId, shopName: match.name, mode: match.mode, items: [] };
     const result = cart.results[part.key];
