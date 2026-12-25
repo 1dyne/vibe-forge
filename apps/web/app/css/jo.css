@@ -136,3 +136,7 @@
 .concept-chip b{font-size:14px;overflow-wrap:anywhere}
 .concept-chip em{font-style:normal;font-size:12.5px;color:var(--accent,#2f8f7f)}
 @media (max-width:720px){.concept-chat{margin-left:0}.concept-chip img{width:96px;height:96px}}
+.concept-live-frame{display:block;width:100%;height:min(62vh,560px);border:1px solid var(--line);border-radius:14px;background:#fff}
+.concept-live.big .concept-live-frame{height:82vh}
+.concept-keeps{margin-top:10px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;font-size:14px}
+.concept-keeps ul{margin:6px 0 0;padding-left:18px}

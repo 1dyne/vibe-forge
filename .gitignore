@@ -25,3 +25,6 @@ artifacts/demo/edited-frames/
 # Local scratch and incremental build state.
 tmp/
 *.tsbuildinfo
+
+# three.js copied for live mockups at dev/build time (scripts/run-next.mjs).
+apps/web/public/vendor/three/

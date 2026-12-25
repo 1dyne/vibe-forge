@@ -1,0 +1,73 @@
+/* 목업 보기 (mockup-view.tsx). 단추 규칙에 .root를 붙인 것은 전역 button 규칙(ink.css)보다 앞서기 위해서다.
+   휴대폰 먼저, 밝은·어두운 바탕 둘 다. 브랜드 민트 #9DD2C8 */
+.root{--mint:#9DD2C8;--bg:#F4F7F6;--panel:#FFFFFF;--ink:#1F2624;--muted:#6B7774;--line:#DCE3E1;--chip:#FFFFFFD9;--on:#1F2624;--ok:#2E8B74;--warn:#A9741A;--bad:#C2473F;--stage:radial-gradient(120% 90% at 50% 20%,#FFFFFF 0%,#EAF2F0 70%,#DDE9E6 100%);
+  display:flex;flex-direction:column;gap:8px;color:var(--ink);font-size:14px;min-width:0;container-type:inline-size}
+.root[data-theme=dark]{--bg:#141918;--panel:#1C2322;--ink:#ECF2F0;--muted:#9AA8A4;--line:#2E3836;--chip:#1C2322D9;--on:#10201C;--ok:#7FD6C0;--warn:#E6B45A;--bad:#F08A80;--stage:radial-gradient(120% 90% at 50% 20%,#26302E 0%,#1A2120 70%,#121716 100%)}
+.stage{position:relative;height:min(62vh,440px);min-height:300px;border-radius:18px;background:var(--stage);overflow:hidden;border:1px solid var(--line)}
+.canvas{position:absolute;inset:0;touch-action:none}
+.canvas canvas{display:block;width:100%;height:100%;cursor:grab}
+.canvas canvas:active{cursor:grabbing}
+.dims{position:absolute;inset:0;pointer-events:none}
+.dims span{position:absolute;left:0;top:0;padding:1px 6px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;opacity:0;transition:opacity .15s;backdrop-filter:blur(6px)}
+.live{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}
+.nogl,.empty{margin:0;display:grid;place-items:center;height:100%;color:var(--muted);font-size:13px}
+.empty{min-height:200px;border-radius:18px;background:var(--bg,#F4F7F6);border:1px solid var(--line,#DCE3E1)}
+.empty[aria-busy=true]{animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.55}}
+
+.bodies{position:absolute;left:10px;top:10px;right:60px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.bodies::-webkit-scrollbar{display:none}
+.root .chip{flex:none;border:0;border-radius:999px;padding:7px 12px;min-height:34px;--b:var(--chip);background:var(--b);color:var(--muted);font-size:13px;font-weight:600;backdrop-filter:blur(6px);white-space:nowrap}
+.root .chip:hover:not(:disabled){background:var(--b)}
+.root .chip[aria-selected=true]{--b:var(--mint);background:var(--b);color:var(--on)}
+
+.tools{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px}
+.root .tool{width:40px;height:40px;display:grid;place-items:center;padding:0;border:0;border-radius:12px;--b:var(--chip);background:var(--b);color:var(--muted);backdrop-filter:blur(6px)}
+.root .tool:hover:not(:disabled){background:var(--b)}
+.root .tool[aria-pressed=true]{--b:var(--mint);background:var(--b);color:var(--on)}
+.root .tool:focus-visible,.root .chip:focus-visible,.root .status:focus-visible,.root .more:focus-visible{outline:2px solid var(--ok);outline-offset:2px}
+
+.slider{position:absolute;left:16px;right:116px;bottom:12px;width:auto;margin:0;height:28px;accent-color:#5FB3A3;background:transparent}
+.rough{position:absolute;left:12px;bottom:12px;padding:2px 8px;border-radius:999px;background:var(--chip);color:var(--warn);font-size:12px;font-weight:600}
+.slider~.rough{bottom:44px}
+
+.facts{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:6px;align-items:stretch}
+.fact{display:flex;align-items:center;gap:6px;min-width:0;min-height:44px;padding:6px 10px;border-radius:12px;background:var(--panel);border:1px solid var(--line);color:var(--muted)}
+.fact svg{flex:none}
+.fact b{color:var(--ink);font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.fact small{font-size:11px;color:var(--muted)}
+.bed{display:inline-flex;align-items:center;gap:1px;margin-right:4px}
+.bed svg{width:16px;height:16px}
+.bed[data-fit=flat]{color:var(--ok)}.bed[data-fit=turn]{color:var(--warn)}.bed[data-fit=no]{color:var(--bad)}
+.bed b{font-size:13px}
+.corner{position:absolute;right:10px;bottom:10px;display:flex;gap:6px}
+.root .status,.root .more{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:40px;height:40px;padding:0 10px;border-radius:12px;border:0;--b:var(--chip);background:var(--b);color:var(--muted);backdrop-filter:blur(6px)}
+.root .status:hover:not(:disabled),.root .more:hover:not(:disabled){background:var(--b)}
+.root .status b{font-size:13px;font-variant-numeric:tabular-nums}
+.root .more span{font-size:18px;font-weight:600;line-height:1}
+.root .status:disabled{opacity:1;cursor:default}
+.root .status[data-status=ok]{color:var(--ok)}
+.root .status[data-status=warn]{color:var(--warn)}
+.root .status[data-status=fail],.root .status[data-status=impossible]{color:#fff;--b:var(--bad);background:var(--b)}
+.root[data-theme=dark] .status[data-status=fail],.root[data-theme=dark] .status[data-status=impossible]{color:#2a0f0c}
+.root .more[aria-expanded=true],.root .status[data-status=ok][aria-expanded=true],.root .status[data-status=warn][aria-expanded=true]{--b:var(--mint);background:var(--b);color:var(--on)}
+
+.checks,.info ul{list-style:none;margin:0;padding:0}
+.checks,.info{padding:8px 12px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font-size:13px;line-height:1.5}
+.checks li{display:flex;gap:8px;align-items:flex-start;padding:4px 0;color:var(--ink)}
+.checks svg{flex:none;width:18px;height:18px;margin-top:1px;color:var(--warn)}
+.checks li[data-level=fail] svg,.checks li[data-level=impossible] svg{color:var(--bad)}
+.checks li[data-level=need] svg{color:var(--ok)}
+.info p{margin:0;color:var(--muted);line-height:1.6}
+.info ul{margin-top:6px;border-top:1px solid var(--line);padding-top:6px}
+.info li{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1.5fr) auto auto;gap:8px;padding:2px 0;font-variant-numeric:tabular-nums;color:var(--ink)}
+.info li span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.info li span:nth-child(n+2){color:var(--muted)}
+
+@container (min-width:620px){
+  .stage{height:min(66vh,560px)}
+  .facts{grid-template-columns:minmax(0,1.3fr) minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr)}
+  .tools{flex-direction:row}
+  .bodies{right:240px}
+}
+@media (prefers-reduced-motion:reduce){.empty[aria-busy=true]{animation:none}.dims span{transition:none}}

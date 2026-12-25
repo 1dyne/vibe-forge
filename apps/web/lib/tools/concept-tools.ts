@@ -15,8 +15,8 @@ const AGENT = ["chief", "hwlead", "hw", "sw", "me", "id"] as const;
 
 export const tools: ToolDefinition[] = [
   {
-    name: "show_concept", title: "아이디어 스케치 보여 주기 (3D · 그림)",
-    description: `사용자와 아이디어를 이야기하다가 "어떻게 생겼는지", "어디에 다는지", "3D로 보여 줘"처럼 눈으로 보면 빨리 통하는 순간에 부른다. 작업대의 '스케치'가 바로 열려 사용자가 돌려 본다. 설계를 확정하는 것이 아니라 이야기용 그림이라, 아이디어 단계('빌드 시작' 전)에도 쓸 수 있다. 세 가지 가운데 하나만 넣는다. (1) 3D: parts와 assets 가운데 하나나 둘 다. 좌표는 mm이고 [x, y, z] = [왼쪽(+x, 사람이면 그 사람의 왼쪽), 앞(+y), 위(+z)]. parts는 기본 도형(box·sphere·cylinder·cone)이다: size는 [가로 x, 앞뒤 y, 높이 z], position은 바닥 중심, rotation은 도형의 가운데를 축으로 x·y·z 차례로 돌리는 각도(도. 원기둥을 눕히려면 [90, 0, 0]이나 [0, 90, 0]). assets는 기본 제공 에셋을 이름으로 부른다(list_assets로 찾는다): 사람 몸 { asset: "human/female", heightMm: 1620, pose: "arms_down" }, 몸속 구조 { asset: "human/anatomy", layers: ["skin", "skeleton"], opacity: 0.35, highlight: ["first lumbar vertebra"] }, 로봇 부품 { asset: "actuator/servo-sg90", position: [0, 40, 20], rotation: [0, 0, 90] }, 치수를 바꾸는 에셋 { asset: "robot/arm", params: { upperArm: 120 } }. 에셋의 position은 그 에셋의 바닥 가운데가 놓일 자리다. 몸에 붙이는 물건의 자리는 서버가 정해 주지 않는다: get_asset으로 그 몸의 관절 자리와 겉면까지의 거리를 읽고 네가 position을 계산해 parts로 놓는다. 자세를 직접 잡으려면 joints에 뼈 이름과 각도를 넣는다(get_asset의 detail "bones"). (2) image: 네가 만든 그림 파일(PNG·JPEG·WEBP)을 dataUrl(data:image/png;base64,…)로. 글자 수 ${MAX_CONCEPT_IMAGE_CHARS.toLocaleString("en-US")}자까지(넘으면 줄여서). (3) svg: <svg>…</svg> 글(도형과 글자만, 스크립트·바깥 주소 없이). 네 쪽에서 그림 파일을 만들기만 하고 이 도구로 올리지 않으면 사용자 화면에는 보이지 않는다. 올리지 않은 그림을 '위 그림을 보세요'라고 말하지 않는다. 치수는 어림이라고 note에 적는다.`,
+    name: "show_concept", title: "스케치·작동 목업 보여 주기 (3D · 그림 · 움직이는 목업)",
+    description: `사용자와 아이디어를 이야기하다가 "어떻게 생겼는지", "어디에 다는지", "3D로 보여 줘"처럼 눈으로 보면 빨리 통하는 순간에 부른다. 작업대의 '스케치'가 바로 열려 사용자가 돌려 본다. 설계를 확정하는 것이 아니라 이야기용 그림이라, 아이디어 단계('빌드 시작' 전)에도 쓸 수 있다. 네 가지 가운데 하나만 넣는다. 움직임이 있는 물건(여닫는 뚜껑, 돌아가는 판, 켜지는 불, 눌리는 단추)이나 곡면이 있는 물건은 (4) html 작동 목업으로 보여 준다. 기본 도형으로 깎아서 보여 주지 않는다. (1) 3D: parts와 assets 가운데 하나나 둘 다. 좌표는 mm이고 [x, y, z] = [왼쪽(+x, 사람이면 그 사람의 왼쪽), 앞(+y), 위(+z)]. parts는 기본 도형(box·sphere·cylinder·cone)이다: size는 [가로 x, 앞뒤 y, 높이 z], position은 바닥 중심, rotation은 도형의 가운데를 축으로 x·y·z 차례로 돌리는 각도(도. 원기둥을 눕히려면 [90, 0, 0]이나 [0, 90, 0]). assets는 기본 제공 에셋을 이름으로 부른다(list_assets로 찾는다): 사람 몸 { asset: "human/female", heightMm: 1620, pose: "arms_down" }, 몸속 구조 { asset: "human/anatomy", layers: ["skin", "skeleton"], opacity: 0.35, highlight: ["first lumbar vertebra"] }, 로봇 부품 { asset: "actuator/servo-sg90", position: [0, 40, 20], rotation: [0, 0, 90] }, 치수를 바꾸는 에셋 { asset: "robot/arm", params: { upperArm: 120 } }. 에셋의 position은 그 에셋의 바닥 가운데가 놓일 자리다. 몸에 붙이는 물건의 자리는 서버가 정해 주지 않는다: get_asset으로 그 몸의 관절 자리와 겉면까지의 거리를 읽고 네가 position을 계산해 parts로 놓는다. 자세를 직접 잡으려면 joints에 뼈 이름과 각도를 넣는다(get_asset의 detail "bones"). (2) image: 네가 만든 그림 파일(PNG·JPEG·WEBP)을 dataUrl(data:image/png;base64,…)로. 글자 수 ${MAX_CONCEPT_IMAGE_CHARS.toLocaleString("en-US")}자까지(넘으면 줄여서). (3) svg: <svg>…</svg> 글(도형과 글자만, 스크립트·바깥 주소 없이). (4) html: 네가 직접 짠 작동 목업. HTML·CSS·JS를 그대로 넣으면 작업대의 격리된 틀에서 돈다(온전한 문서 <!DOCTYPE html>…도, <body> 안에 들어갈 조각도 된다. 글자 수 300,000자까지. 아티팩트로 만들던 목업 문서를 그대로 넣어도 돈다). three.js를 쓸 수 있다: <script type="module">에서 import * as THREE from 'three'; import { OrbitControls } from 'three/addons/controls/OrbitControls.js'; (후처리 postprocessing·셰이더를 포함한 addons 전부). jsdelivr·unpkg 같은 CDN의 three.js 주소로 불러도 이 사이트의 것으로 바뀌어 돈다. three.js가 아닌 바깥 스크립트와 네트워크 요청은 막혀 있으니 필요한 것은 코드 안에 넣는다(바깥 글꼴은 기본 글꼴로 보인다). 틀의 크기는 화면마다 다르니 window.innerWidth·innerHeight에 맞추고 resize에 따라 다시 맞춘다. 목업에는 ① 사용자가 정한 구조를 그대로(경첩이 어느 쪽인지, 무엇이 어디서 열리는지, 재료) ② 움직임을 직접 해 보는 단추나 끌기(뚜껑 열기, 불 켜기, 분해해 보기) ③ 드래그로 돌려 보기 ④ 실제 치수(mm)와 부품 이름표 ⑤ 쓰는 순서를 처음부터 끝까지 보여 주는 동작 재생(예: 닫힘 → 열림 → 깨어남 → 읽기 → 결과 → 닫힘) ⑥ 화면이 있는 물건이면 화면에 실제로 뜰 내용 ⑦ 옆 칸에 '쓰는 순서'와 '어디에 뭐가 있나'(부품마다 왜 거기 있고 어떻게 만드는지 한두 문장)를 넣는다. 재질(마블, 금속, 반투명)과 빛(불빛 번짐)도 실물처럼 표현한다. 그리고 keeps에 이 목업에 담긴 사용자의 설계 의도를 문장으로 적는다(예: "뚜껑은 오른쪽 경첩으로 열려요", "불꽃은 3D 출력한 틀에 글루건 심을 부어 굳혀요"). keeps는 기록에 남아 뒤의 설계 단계가 읽고 지킨다. 속 부품이 있으면 반투명이나 분해 보기로 자리를 보여 준다. 네 쪽에서 그림 파일을 만들기만 하고 이 도구로 올리지 않으면 사용자 화면에는 보이지 않는다. 올리지 않은 그림을 '위 그림을 보세요'라고 말하지 않는다. 치수는 어림이라고 note에 적는다.`,
     inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "title"], properties: {
       projectId: projectIdSchema,
       by: { type: "string", enum: [...AGENT], description: "보여 주는 달그락. 비우면 대장" },
@@ -46,7 +46,9 @@ export const tools: ToolDefinition[] = [
         color: { type: "string", description: "#RRGGBB" }
       } } },
       image: { type: "object", additionalProperties: false, required: ["dataUrl"], properties: { name: { type: "string" }, dataUrl: { type: "string", description: "data:image/png;base64,… (PNG·JPEG·WEBP·GIF)" } } },
-      svg: { type: "string", description: "<svg …>…</svg>" }
+      svg: { type: "string", description: "<svg …>…</svg>" },
+      html: { type: "string", description: "작동 목업: 온전한 HTML 문서나 <body> 안에 들어갈 HTML·CSS·JS. three.js는 import * as THREE from 'three'" },
+      keeps: { type: "array", maxItems: 16, items: { type: "string" }, description: "html과 함께: 이 목업에 담긴, 사용자가 정한 설계 의도를 한 문장씩 (여는 방식, 경첩 자리, 재료, 만드는 방법)" }
     } },
     run: async (input, context) => {
       const parsed = z.object({ projectId: z.string().uuid(), by: z.enum(AGENT).default("chief") }).passthrough().safeParse(input);
@@ -61,7 +63,7 @@ export const tools: ToolDefinition[] = [
       const updated = await mutateProject(projectId, (p) => { p.concepts = [...(p.concepts ?? []).filter((c) => c.title !== concept.title), concept].slice(-MAX_CONCEPTS); });
       // 몸에 차는 물건인데 어느 스케치에도 사람 몸이 없으면 알려 준다(붙이는 자리를 보여 줄 때 필요하다)
       const noBody = isWearable(updated) && !(updated.concepts ?? []).some((c) => c.assets?.some((x) => x.asset.startsWith("human/")));
-      return kit.stored(updated, context, `스케치 '${concept.title}'를 작업대에 띄웠어요(${concept.kind === "3d" ? `3D 도형 ${concept.parts?.length ?? 0}개${concept.assets?.length ? ` · 에셋 ${concept.assets.map((a) => a.name).join(", ")}` : ""}` : "그림 한 장"}). 사용자 화면의 작업대 '스케치'가 바로 열려요. 대화에서는 "작업대에 3D로 띄웠어요. 돌려 보세요"처럼 한 줄로 알리고, 그림의 내용을 표로 다시 적지 마세요. 확정된 설계가 아니라 어림 그림이라는 것도 한 줄로 말해요.${noBody ? " 이 프로젝트는 몸에 차는 물건인데 아직 사람 몸(더미)을 세운 스케치가 없어요. 몸의 어디에 차는지 보여 줄 때는 assets에 human/male이나 human/female을 넣어 주세요(올릴 필요 없는 기본 제공 에셋이에요)." : ""}`);
+      return kit.stored(updated, context, `스케치 '${concept.title}'를 작업대에 띄웠어요(${concept.kind === "live" ? "작동 목업" : concept.kind === "3d" ? `3D 도형 ${concept.parts?.length ?? 0}개${concept.assets?.length ? ` · 에셋 ${concept.assets.map((a) => a.name).join(", ")}` : ""}` : "그림 한 장"}). 사용자 화면의 작업대 '스케치'가 바로 열려요. 대화에서는 "작업대에 3D로 띄웠어요. 돌려 보세요"처럼 한 줄로 알리고, 그림의 내용을 표로 다시 적지 마세요. 확정된 설계가 아니라 어림 그림이라는 것도 한 줄로 말해요.${noBody ? " 이 프로젝트는 몸에 차는 물건인데 아직 사람 몸(더미)을 세운 스케치가 없어요. 몸의 어디에 차는지 보여 줄 때는 assets에 human/male이나 human/female을 넣어 주세요(올릴 필요 없는 기본 제공 에셋이에요)." : ""}`);
     }
   },
   {
@@ -95,5 +97,8 @@ export const GUIDE_SECTION = `## 대장은 이야기하고, 조가 받아 적는
 - 모양·배치·착용 위치처럼 말보다 그림이 빠른 이야기는 show_concept로 작업대에 바로 띄운다. 아이디어 단계에서도 된다('빌드 시작'을 기다리지 않는다).
 - 책상 위 물건은 기본 도형 몇 개로 충분하다. 몸에 차는 것, 사람이 쓰는 것, 로봇은 기본 제공 에셋을 불러 함께 놓는다(아래 '기본 제공 에셋'). 치수가 어림이면 note에 그렇게 적는다.
 - 직접 그림 파일(PNG 등)이나 SVG를 만들 수 있으면 그것을 image·svg로 올려도 된다. 올리지 않은 그림은 사용자에게 보이지 않으니, 파일 이름만 말하고 넘어가지 않는다.
+- 움직임이 있거나(여닫기, 돌기, 불 켜짐, 누르기) 곡면·특징 있는 겉모양의 물건은 html 작동 목업으로 보여 준다. 네가 코드로 만들 수 있는 만큼 그대로 만든다. 기본 도형 몇 개로 줄여서 보여 주지 않는다. 사용자가 정한 구조(여는 방식, 경첩 자리, 재료)를 목업에 그대로 담고, 사용자가 직접 열어 보고 켜 볼 수 있게 한다.
+- 완성품 형태(set_product_form)나 정밀 목업을 저장했는데 그 도형으로 다 담지 못한 구조나 움직임이 있으면, 같은 턴에 html 작동 목업도 함께 띄워 사용자가 실제 모습을 보게 한다. 치수 검사는 정밀 목업이, 눈으로 보는 것은 작동 목업이 맡는다.
+- get_project의 concepts에 keeps(지킬 설계 의도)가 있으면, 완성품 형태·하우징·정밀 목업·조립 가이드를 만들 때 그대로 지킨다. 지킬 수 없으면 저장 전에 사용자에게 무엇을 왜 바꾸는지 묻는다.
 - 띄운 뒤에는 "작업대에 띄웠어요"라고 한 줄로 알리고, 옮기거나 뺄 곳을 물어 이야기를 이어 간다. 사용자가 고쳐 달라고 하면 같은 title로 다시 부르면 그 자리에서 바뀐다.
 - 확정된 형태(완성품 미리보기 set_product_form, 정밀 목업)는 '빌드 시작' 뒤의 도구다. 스케치는 그것을 대신하지 않는다.`;

@@ -28,6 +28,7 @@ export const TOOL_LABELS: Record<string, string> = {
   update_work_card: "작업 카드 차례 바꾸기",
   record_real_world: "실제로 있었던 일 적기",
   set_precise_mockup: "정밀 목업 저장하기",
+  set_shape_record: "외형 기록 저장하기", get_shape_record: "외형 기록 읽기", get_print_facts: "출력 정보 읽기",
   post_notice: "다른 달그락에게 변경 알리기",
   set_product_form: "완성품 모양 저장하기",
   set_housing_plan: "하우징 제작 계획 저장하기",

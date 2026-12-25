@@ -41,7 +41,9 @@ const config: NextConfig = {
       { source: "/:path*", headers: securityHeaders },
       { source: "/u/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }, { key: "Cache-Control", value: "no-store" }] },
       { source: "/u", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }, { key: "Cache-Control", value: "no-store" }] },
-      { source: "/api/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] }
+      { source: "/api/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] },
+      // 작동 목업의 격리된 틀(출처가 없는 iframe)이 three.js 모듈을 읽을 수 있게 한다. 공개 라이브러리 파일뿐이다.
+      { source: "/vendor/three/:path*", headers: [{ key: "Access-Control-Allow-Origin", value: "*" }, { key: "Cross-Origin-Resource-Policy", value: "cross-origin" }, { key: "Cache-Control", value: "public, max-age=86400" }] }
     ];
   }
 };
