@@ -1,6 +1,6 @@
 import { accountById } from "../users";
 import { creditOf, startCreditUsd } from "./credit-core";
-import { ensureStartCredit } from "./credit";
+import { ensureMonth } from "./plan";
 import { pathFor, prefersWeb, webAiAllowed } from "./path";
 import { usdToKrw } from "./pricing";
 
@@ -8,8 +8,8 @@ import { usdToKrw } from "./pricing";
 export async function webAiStatus(userId: string, helperOnline: boolean) {
   const account = await accountById(userId);
   if (!account) return { path: "own" as const, webAi: null };
-  // 운영자가 나중에 웹 안의 AI를 켜 준 예전 계정도 시작 한도를 한 번 받는다
-  const credit = prefersWeb(account) && !account.credit?.startGrantedAt ? await ensureStartCredit(userId) : creditOf(account);
+  // 운영자가 나중에 웹 안의 AI를 켜 준 예전 계정도 시작 한도를 한 번 받는다. 달이 바뀌었으면 이번 달 제공분도 여기서 들어간다.
+  const credit = prefersWeb(account) ? await ensureMonth(userId) : creditOf(account);
   return {
     path: pathFor(account, helperOnline),
     webAi: {

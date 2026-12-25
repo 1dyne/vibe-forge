@@ -9,7 +9,8 @@ import type { PublicUser } from "../users";
 import { withVault, type Vault } from "../vault";
 import { toolLabel } from "../tool-labels";
 import { keepSteps, type TurnStep } from "../turn-progress";
-import { balanceOf, chargeTurn, ensureStartCredit } from "./credit";
+import { chargeTurn } from "./credit";
+import { turnBudget } from "./plan";
 import { parsePhoto, photoProblemText, type RejectedPhoto } from "../photo-rules";
 import { effortForTurn, turnWeight } from "./effort";
 import { STOP_TEXT, emptyTurn, runToolLoop, turnLimits, type TurnResult } from "./loop";
@@ -38,6 +39,12 @@ export const MIN_BALANCE_USD = () => { const value = Number(process.env.WEB_AI_M
 
 /** 잔액이 모자랄 때 사람에게 하는 말. 충전은 곧 열린다 + 지금 바로 이어 가는 두 길 */
 export const CREDIT_EXHAUSTED = "웹 안의 AI에 쓸 잔액을 다 썼어요. 충전은 곧 열려요.\n\n지금 바로 이어 가려면 내 AI를 연결해 쓰시면 돼요. 내 AI로 쓰면 잔액이 줄지 않아요.\n- 커넥터: Claude나 ChatGPT 채팅에 달그락을 연결해요.\n- 연결 앱: 내 컴퓨터에서 달그락 연결 앱을 켜면 이 화면에서 그대로 대화해요.";
+
+/** 스스로 정한 한도에 닿았을 때 사람에게 하는 말: 무엇에 닿았는지와 다음에 할 수 있는 것 */
+export const USER_LIMIT_TEXT: Record<"month" | "project", string> = {
+  month: "이번 달 한도를 다 썼어요.\n\n- 다음 달 1일에 다시 열려요.\n- 내 계정 → 요금에서 한도를 올릴 수 있어요.\n- 내 AI를 연결하면 한도와 상관없이 이어 가요.",
+  project: "이 프로젝트 한도를 다 썼어요.\n\n- 내 계정 → 요금에서 한도를 올릴 수 있어요.\n- 내 AI를 연결하면 한도와 상관없이 이어 가요."
+};
 
 // 테스트가 모델 자리를 가짜로 세울 수 있게 한다.
 type ModelFactory = (situation: TurnSituation) => WebAiModel;
@@ -176,8 +183,18 @@ export async function startServerTurn(input: {
   const situation: TurnSituation = { projectId: input.project?.id ?? null, projectName: input.project?.name ?? null, channel: input.channel, mode: input.mode, instruction: input.instruction && !!input.project, analysisFirst: !!input.analysisFirst && !!input.project };
   const chosen = modelAndPrice(situation, input.text);
   if ("status" in chosen) return chosen;
-  const credit = input.user.credit?.startGrantedAt ? await balanceOf(input.user.id) : await ensureStartCredit(input.user.id);
-  if (credit.balanceUsd < MIN_BALANCE_USD()) return { status: 402, code: "credit_exhausted", error: CREDIT_EXHAUSTED, balanceUsd: credit.balanceUsd };
+  // 잔액(시작 한도와 이번 달 제공분이 들어간 뒤의)과, 사람이 스스로 정한 한도까지 남은 금액
+  const projectId = input.project?.id ?? null;
+  const budget = await turnBudget(input.user.id, projectId);
+  const credit = budget.credit;
+  const denied = (b: typeof budget): Denial | null =>
+    b.credit.balanceUsd < MIN_BALANCE_USD() ? { status: 402, code: "credit_exhausted", error: CREDIT_EXHAUSTED, balanceUsd: b.credit.balanceUsd }
+      : b.room.leftUsd !== null && b.room.leftUsd < MIN_BALANCE_USD() ? { status: 402, code: "user_limit", error: USER_LIMIT_TEXT[b.room.hit ?? "month"], balanceUsd: b.credit.balanceUsd }
+        : null;
+  const blocked = denied(budget);
+  if (blocked) return blocked;
+  // 이 턴이 쓸 수 있는 가장 큰 금액: 잔액과 한도 가운데 작은 쪽
+  const spendable = Math.min(credit.balanceUsd, budget.room.leftUsd ?? Infinity);
   // 코딩 턴(코드 작업 공간을 쓰는 턴)은 상한 자리가 따로 있다. lib/code-space/coding-turn.ts
   const coding = !situation.instruction && !situation.analysisFirst && isCodingTurn(input.project, input.channel);
   if (coding) situation.coding = true;
@@ -185,17 +202,27 @@ export async function startServerTurn(input: {
   // 웹 몫: 이 턴에서 검색·링크 읽기가 낼 수 있는 가장 큰 값을 턴 상한에 더해 잡아 둔다.
   // 고리는 모델을 부르기 전마다 "아직 안 쓴 웹 몫"을 어림에 넣으므로, 웹을 안 쓰는 턴이 쓸 수 있는 금액은 전과 같다.
   const ownMaxUsd = limits.maxUsd + webReserveUsd(chosen.web, chosen.price);
-  limits.maxUsd = Math.min(ownMaxUsd, credit.balanceUsd);
+  limits.maxUsd = Math.min(ownMaxUsd, spendable);
   // 조수 몫: 사전 조사는 설계를 시작하는 턴(코딩·평가 턴이 아닌 턴)에서만 보낸다. 조수가 쓸 수 있는 가장 큰 값을 턴의 전체 상한에 더해 잡아 둔다.
   // 대장이 쓸 수 있는 금액(maxUsd)은 전과 같고, 조수가 쓴 것까지 합친 금액이 전체 상한(maxTotalUsd)과 잔액을 넘지 않는다.
   const research = !coding && situation.mode !== "evaluate" ? chosen.research : undefined;
-  limits.maxTotalUsd = Math.min(ownMaxUsd + (research ? researchReserveUsd(research.caps) : 0), credit.balanceUsd);
+  limits.maxTotalUsd = Math.min(ownMaxUsd + (research ? researchReserveUsd(research.caps) : 0), spendable);
   let ticket: string;
   try { ticket = await reserve(input.user.id, chosen.price.source === "mock" ? 0 : limits.maxTotalUsd); }
   catch (error) {
     if (error instanceof SpendDenied) return { status: error.code === "spend_cap" ? 503 : 429, code: error.code, error: error.code === "spend_cap" ? `${error.message}\n\n그동안은 내 AI(커넥터·연결 앱)로 이어 갈 수 있어요. 잔액은 줄지 않아요.` : error.message };
     throw error;
   }
+  // 자리를 잡은 뒤 한 번 더 본다. 이 계정의 앞선 턴은 돈을 뺀 뒤에야 자리를 내놓으므로, 지금 읽는 값이 마지막 값이다.
+  // 거의 동시에 온 두 요청이 같은 잔액·한도를 보고 둘 다 지나가는 일을 여기서 막는다.
+  const fresh = await turnBudget(input.user.id, projectId);
+  const late = denied(fresh);
+  if (late) { await settle(ticket, 0).catch(() => {}); return late; }
+  const freshSpendable = Math.min(fresh.credit.balanceUsd, fresh.room.leftUsd ?? Infinity);
+  limits.maxUsd = Math.min(limits.maxUsd, freshSpendable);
+  limits.maxTotalUsd = Math.min(limits.maxTotalUsd, freshSpendable);
+  // 이 턴의 상한을 정한 것이 스스로 정한 한도인가(턴 상한이나 잔액보다 한도까지 남은 금액이 작다). 그러면 상한에서 멈췄을 때 한도 이야기를 한다.
+  const limitBound = fresh.room.leftUsd !== null && fresh.room.leftUsd <= fresh.credit.balanceUsd && fresh.room.leftUsd < ownMaxUsd ? fresh.room.hit ?? "month" : null;
 
   const job = openServerJob({ userId: input.user.id, projectId: input.project?.id ?? null, channel: input.channel, text: input.text });
   const context = { user: input.user, dashboardUrl: input.dashboardUrl };
@@ -227,7 +254,7 @@ export async function startServerTurn(input: {
     try {
       if (done.usd > 0) {
         const what = `웹 안의 AI · ${ROOM_LABEL[input.channel] ?? "대화"} · 도구 ${done.toolCalls.length}번${done.web.searches ? ` · 웹 검색 ${done.web.searches}번` : ""}${done.web.fetches ? ` · 링크 읽기 ${done.web.fetches}번` : ""}${done.research ? ` · 사전 조사 ${done.research.briefs}번(검색 ${done.research.searches}번)` : ""}${situation.instruction ? " · 조립 설명서" : ""}${coding ? " · 코딩" : ""}${done.trimmed ? ` · 옛 도구 결과 ${done.trimmed.results}개 덜어 냄` : ""}${done.stopped ? " · 상한에서 멈춤" : ""}${done.error ? " · 중간에 실패" : ""}`;
-        const line = await chargeTurn(input.user.id, done.usd, what, done.use, { model: chosen.priceModel, ...(done.research?.use && done.research.usd > 0 ? { research: { usd: done.research.usd, tokens: done.research.use } } : {}) });
+        const line = await chargeTurn(input.user.id, done.usd, what, done.use, { model: chosen.priceModel, projectId: job.projectId ?? looseCreatedIn(job), ...(done.research?.use && done.research.usd > 0 ? { research: { usd: done.research.usd, tokens: done.research.use } } : {}) });
         balanceUsd = line?.balanceUsd ?? balanceUsd;
       }
     } finally {
@@ -238,7 +265,8 @@ export async function startServerTurn(input: {
       console.error("web ai turn failed", message.slice(0, 200));
       void recordAlert("model_error", message).catch(() => {});
     }
-    const note = done.stopped ? `${STOP_TEXT[done.stopped]}${done.stopped === "refusal" ? "" : `\n\n여기까지 했어요 (도구 ${done.toolCalls.length}번 · ${krwText(done.usd)}). 이어서 할까요? “이어서 해 주세요”라고 보내 주시면 이어 갈게요.`}` : "";
+    const note = done.stopped === "budget" && limitBound ? `${USER_LIMIT_TEXT[limitBound]}${done.toolCalls.length || done.usd > 0 ? `\n\n여기까지 했어요 (도구 ${done.toolCalls.length}번 · ${krwText(done.usd)}).` : ""}`
+      : done.stopped ? `${STOP_TEXT[done.stopped]}${done.stopped === "refusal" ? "" : `\n\n여기까지 했어요 (도구 ${done.toolCalls.length}번 · ${krwText(done.usd)}). 이어서 할까요? “이어서 해 주세요”라고 보내 주시면 이어 갈게요.`}` : "";
     // 답 끝에 출처(인용했거나 직접 읽은 주소)를 붙인다. 프로젝트 기록에도 같이 남아 다음 턴이 그 주소를 다시 읽을 수 있다.
     const photoNote = droppedPhotos.length ? `사진을 받지 못해서 보지 못했어요.\n${photoProblemText(droppedPhotos)}` : "";
     const text = [done.text.trim(), done.text.trim() ? sourcesText(done.sources) : "", photoNote, note].filter(Boolean).join("\n\n");

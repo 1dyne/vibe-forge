@@ -328,7 +328,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     {failed && <div role="alert" className="send-failed">
       <div className="send-failed-head"><b>전송 실패</b><span className="send-failed-text" title={failed.text}>{failed.text}</span><button type="button" className="retry" disabled={busy} onClick={() => void submit(null, failed)}>↻ 다시 보내기</button><button type="button" className="link-button" onClick={() => setFailed(null)}>지우기</button></div>
       <p className="send-failed-message">{failed.message} {failed.usage && <a href={USAGE_URL} target="_blank" rel="noreferrer noopener">사용량 관리</a>}</p>
-      {(failed.code === "credit_exhausted" || failed.code === "spend_cap" || failed.code === "web_ai_unavailable") && onConnect && <p><button type="button" className="retry" onClick={onConnect}>내 AI 연결하는 방법 보기</button></p>}
+      {(failed.code === "credit_exhausted" || failed.code === "user_limit" || failed.code === "spend_cap" || failed.code === "web_ai_unavailable") && onConnect && <p><button type="button" className="retry" onClick={onConnect}>내 AI 연결하는 방법 보기</button></p>}
       {(failed.code === "claude_signed_out" || failed.code === "claude_missing") && <ol className="fix-steps">
         <li>내 컴퓨터에서 <button type="button" className="term-link" onClick={() => setTerminal(failed.code === "claude_missing" ? CLAUDE_INSTALL : CLAUDE_LOGIN)}>터미널(윈도우는 명령 프롬프트)</button>을 새로 하나 열어요. 달그락 연결 앱이 켜져 있는 창은 그대로 두세요.</li>
         {failed.code === "claude_missing" && <li>아래를 붙여넣고 Enter를 눌러 Claude Code를 설치해요.<CopyRow text={CLAUDE_INSTALL} /></li>}

@@ -4,8 +4,9 @@
 
 export type CreditLine = {
   at: string;
-  /** start: 가입 시작 한도, turn: 웹 안의 AI가 답한 한 턴, topup: 더하기(운영자·결제), adjust: 바로잡기 */
-  kind: "start" | "turn" | "topup" | "adjust";
+  /** start: 가입 시작 한도, turn: 웹 안의 AI가 답한 한 턴, topup: 더하기(운영자·결제), adjust: 바로잡기,
+   *  grant: 요금제의 이번 달 제공분, expire: 지난달 제공분 가운데 남아서 사라진 몫 (plan-core.ts) */
+  kind: "start" | "turn" | "topup" | "adjust" | "grant" | "expire";
   /** 무엇에 — 사람이 읽는 짧은 말. 대화 내용·프로젝트 이름은 넣지 않는다(계정 기록은 봉인되지 않는다) */
   what: string;
   /** 바뀐 금액(달러). 쓰면 음수 */
@@ -17,8 +18,10 @@ export type CreditLine = {
   model?: string;
   /** 이 턴에 조수가 한 사전 조사의 몫. usd와 tokens에 이미 들어 있는 것 가운데 조수가 쓴 만큼이다(조수는 모델이 다를 수 있다) */
   research?: { usd: number; tokens: NonNullable<CreditLine["tokens"]> };
-  /** 누가 더했는지 (topup): operator | payment */
+  /** 누가 더했는지 (topup·grant): operator | payment | plan */
   by?: string;
+  /** 결제 번호처럼 같은 일을 두 번 넣지 않게 하는 표시(있을 때만) */
+  ref?: string;
 };
 
 export type AiCredit = { balanceUsd: number; spentUsd: number; startGrantedAt?: string; lines: CreditLine[] };
@@ -54,4 +57,6 @@ export function grantStartCredit(record: { credit?: AiCredit }): CreditLine | nu
 
 export type SpendExtra = Pick<CreditLine, "model" | "research">;
 export const spendLine = (record: { credit?: AiCredit }, usd: number, what: string, tokens?: CreditLine["tokens"], extra?: SpendExtra) => push(record, { kind: "turn", what, usd: -Math.abs(usd), ...(tokens ? { tokens } : {}), ...(extra?.model ? { model: extra.model } : {}), ...(extra?.research ? { research: extra.research } : {}) });
-export const topupLine = (record: { credit?: AiCredit }, usd: number, what: string, by: string) => push(record, { kind: usd >= 0 ? "topup" : "adjust", what, usd, by });
+export const topupLine = (record: { credit?: AiCredit }, usd: number, what: string, by: string, ref?: string) => push(record, { kind: usd >= 0 ? "topup" : "adjust", what, usd, by, ...(ref ? { ref } : {}) });
+/** 요금제가 넣고 빼는 줄: 이번 달 제공분(grant)과 남아서 사라진 몫(expire). 잔액이 바뀌는 곳은 이 파일의 push 하나다 */
+export const planLine = (record: { credit?: AiCredit }, kind: "grant" | "expire", usd: number, what: string, at?: string) => push(record, { kind, what, usd: kind === "grant" ? Math.abs(usd) : -Math.abs(usd), by: "plan" }, at);
