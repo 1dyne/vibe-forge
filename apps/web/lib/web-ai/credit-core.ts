@@ -30,7 +30,7 @@ const MAX_LINES = 200;
 const round = (usd: number) => Math.round(usd * 1_000_000) / 1_000_000;
 
 export function startCreditUsd(): number {
-  const raw = process.env.WEB_AI_START_CREDIT_USD;
+  const raw = process.env.QA_START_CREDIT_USD ?? process.env.WEB_AI_START_CREDIT_USD;
   const value = raw === undefined || raw.trim() === "" ? 1 : Number(raw);
   return Number.isFinite(value) && value >= 0 ? value : 1;
 }

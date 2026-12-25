@@ -26,8 +26,10 @@ type Memory = { reserved: Map<string, number>; active: Set<string>; recent: Map<
 const memory: Memory = ((globalThis as Record<symbol, unknown>)[globalKey] as Memory | undefined) ?? { reserved: new Map(), active: new Set(), recent: new Map(), queue: Promise.resolve() };
 (globalThis as Record<symbol, unknown>)[globalKey] = memory;
 
-const num = (name: string, fallback: number) => { const raw = process.env[name]; const value = raw === undefined || raw.trim() === "" ? fallback : Number(raw); return Number.isFinite(value) && value >= 0 ? value : fallback; };
-export const caps = () => ({ dayUsd: num("WEB_AI_SPEND_CAP_DAY_USD", 20), monthUsd: num("WEB_AI_SPEND_CAP_MONTH_USD", 500), turnsPer10Min: num("WEB_AI_TURNS_PER_10MIN", 12) });
+const num = (name: string, fallback: number) => { const raw = process.env[name]; const value = raw === undefined || raw.trim() === "" ? fallback : Number(raw); return (Number.isFinite(value) || value === Infinity) && value >= 0 ? value : fallback; };
+// QA_SPEND_CAP_USD: QA 테스트 환경 전용 상한. 있으면 하루·월 상한을 이 값 아래로 묶는다.
+const qaCap = () => num("QA_SPEND_CAP_USD", Infinity);
+export const caps = () => ({ dayUsd: Math.min(num("WEB_AI_SPEND_CAP_DAY_USD", 20), qaCap()), monthUsd: Math.min(num("WEB_AI_SPEND_CAP_MONTH_USD", 500), qaCap()), turnsPer10Min: num("WEB_AI_TURNS_PER_10MIN", 12) });
 const dayKey = (now = new Date()) => now.toISOString().slice(0, 10);
 const monthKey = (now = new Date()) => now.toISOString().slice(0, 7);
 const round = (usd: number) => Math.round(usd * 1_000_000) / 1_000_000;

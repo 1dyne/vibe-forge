@@ -26,7 +26,9 @@ export async function signUpWithEmail(input: { name: string; email: string; pass
   const keys = { password: await sealWithPassword(dataKey, input.password, id), recovery: sealWithRecovery(dataKey, recoveryCode, id) };
   const user = await createAccount({ id, name: input.name, email, auth: "password", emailVerified: false, passwordHash: await hashPassword(input.password), keys, consent: consentNow(), inviteCode: input.inviteCode })
     .catch((error) => { if (error instanceof SignupError) throw new AccountError(error.message, 403); throw error; });
-  await sendVerification(user.id, email, user.name, input.origin);
+  // QA 테스트 환경 전용: 메일 없이 바로 인증한다. 운영에는 이 값을 두지 않는다.
+  if (process.env.QA_AUTO_VERIFY === "on") await changeAccount(user.id, (record) => { record.emailVerifiedAt ??= new Date().toISOString(); });
+  else await sendVerification(user.id, email, user.name, input.origin);
   await audit("user_signed_up", { userId: user.id, note: "email" });
   return { user, recoveryCode };
 }
