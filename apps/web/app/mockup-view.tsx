@@ -81,11 +81,24 @@ function Stage({ record, failed, selected, mode, amount, spin, reference, refKin
   const live = useRef({ selected, mode, amount, spin, reference, dark });
   live.current = { selected, mode, amount, spin, reference, dark };
   const failedKey = [...failed].sort().join("|");
+  // 그리다가 오류가 나면(설계가 바뀌는 사이의 어긋난 데이터, 그래픽 장치 오류) 빈 화면으로 두지 않는다:
+  // 장면을 두 번까지 새로 짓고, 그래도 안 되면 '다시 그리기' 단추를 보인다. 새로 고치지 않아도 된다.
+  const [attempt, setAttempt] = useState(0);
+  const [broken, setBroken] = useState(false);
+  const tries = useRef(0);
+  useEffect(() => { tries.current = 0; setBroken(false); }, [record]);
 
   useEffect(() => {
     let disposed = false;
     let cleanup = () => {};
+    const recover = () => {
+      if (disposed) return;
+      cleanup(); cleanup = () => {};
+      for (const canvas of mount.current?.querySelectorAll("canvas") ?? []) canvas.remove();
+      if (tries.current < 2) { tries.current += 1; window.setTimeout(() => { if (!disposed) setAttempt((n) => n + 1); }, 400); } else setBroken(true);
+    };
     (async () => {
+      try {
       const three = await import("three");
       const { OrbitControls } = await import("three/examples/jsm/controls/OrbitControls.js");
       const el = mount.current;
@@ -182,6 +195,8 @@ function Stage({ record, failed, selected, mode, amount, spin, reference, refKin
 
       // 바닥: 10mm 눈금. 크기를 눈으로 가늠하게 한다
       const all = new three.Box3(); for (const n of nodes) all.union(n.box);
+      // 몸체가 아직 없거나 치수가 숫자가 아니면 바닥 눈금이 NaN이 되어 빈 화면이 된다. 빈 자리로 잡는다
+      if (all.isEmpty() || ![all.min.x, all.min.y, all.min.z, all.max.x, all.max.y, all.max.z].every(Number.isFinite)) all.set(new three.Vector3(-50, 0, -50), new three.Vector3(50, 50, 50));
       const span = Math.max(all.max.x - all.min.x, all.max.z - all.min.z);
       const cell = span > 600 || refKind === "body" ? 100 : 10;
       const cells = Math.min(80, Math.max(cell === 10 ? 44 : 20, Math.ceil((span * 2.2) / cell / 2) * 2));
@@ -347,16 +362,21 @@ function Stage({ record, failed, selected, mode, amount, spin, reference, refKin
       };
 
       let raf = 0;
-      const loop = () => { raf = requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); drawLabels(); };
+      const loop = () => {
+        raf = requestAnimationFrame(loop);
+        try { controls.update(); renderer.render(scene, camera); drawLabels(); } catch { cancelAnimationFrame(raf); recover(); }
+      };
+      cleanup = () => { cancelAnimationFrame(raf); controls.dispose(); for (const d of trash) d.dispose(); renderer.dispose(); renderer.domElement.remove(); delete el.dataset.ready; api.current = null; };
       loop();
       el.dataset.ready = "1";
       const resize = new ResizeObserver(() => { if (!el.clientWidth || !el.clientHeight) return; renderer.setSize(el.clientWidth, el.clientHeight); camera.aspect = el.clientWidth / el.clientHeight; camera.updateProjectionMatrix(); frame(); });
       resize.observe(el);
       cleanup = () => { cancelAnimationFrame(raf); resize.disconnect(); controls.dispose(); for (const d of trash) d.dispose(); renderer.dispose(); renderer.domElement.remove(); delete el.dataset.ready; api.current = null; };
+      } catch { recover(); }
     })();
     return () => { disposed = true; cleanup(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [record, failedKey, refKind]);
+  }, [record, failedKey, refKind, attempt]);
 
   const selectedKey = selected.join("|");
   useEffect(() => { api.current?.select(selected); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [selectedKey]);
@@ -365,7 +385,9 @@ function Stage({ record, failed, selected, mode, amount, spin, reference, refKin
   useEffect(() => { api.current?.setReference(reference); }, [reference]);
   useEffect(() => { api.current?.setTheme(dark); }, [dark]);
 
-  return <div className={css.canvas} ref={mount}><div className={css.dims} ref={labels} aria-hidden="true"><span /><span /><span /></div></div>;
+  return <div className={css.canvas} ref={mount}><div className={css.dims} ref={labels} aria-hidden="true"><span /><span /><span /></div>
+    {broken && <p className={css.nogl} role="status">3D를 그리지 못했어요 <button type="button" className={css.redraw} onClick={() => { tries.current = 0; setBroken(false); setAttempt((n) => n + 1); }}>다시 그리기</button></p>}
+  </div>;
 }
 
 /** 화면은 밝은 것 하나다. 어두운 목업은 theme="dark"로 고를 때만 (기기 설정을 따라 저절로 바뀌지 않는다) */

@@ -89,3 +89,12 @@
 /* 아직 낼 수 없는 길: 고를 수 있는 것처럼 보이지 않게 흐리게, 점선으로 */
 .plan-panel .plan-card.soon{border-style:dashed;background:transparent;color:var(--pl-muted,#6b7a76)}
 .plan-panel .plan-card.soon .plan-card-value{opacity:.6}
+
+/* 잔액 부족: 지금 할 수 있는 것 */
+.plan-low{display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:14px;border:1px solid color-mix(in srgb,var(--warn,#c77700) 45%,var(--edge,#dce3e1));background:color-mix(in srgb,var(--warn,#c77700) 8%,var(--card,#fff))}
+.plan-low>b{font-size:15px}
+.plan-low ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;font-size:13.5px;line-height:1.45}
+.plan-low li span{display:inline-block;min-width:74px;margin-right:6px;font-weight:700}
+.plan-low-acts{display:flex;gap:8px;flex-wrap:wrap}
+.plan-low-acts button{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--edge,#dce3e1);background:var(--card,#fff);font-size:14px;font-weight:600;cursor:pointer}
+.plan-low-acts .plan-low-main{flex:1;border:0;background:var(--mint);color:var(--mint-ink);font-weight:700}

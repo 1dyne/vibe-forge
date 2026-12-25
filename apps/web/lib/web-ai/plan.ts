@@ -4,6 +4,7 @@ import { prefersWeb, webAiAllowed } from "./path";
 import { FREE_TIER, planConfig, tierName, tierOf, type PlanConfig } from "./plan-config";
 import { limitRoom, monthKeyKst, monthSpent, needsRoll, nextResetAt, planOf, rollMonth, setLimit, setTier, toggleWish, type PlanBy } from "./plan-core";
 import { paymentReady } from "./payment";
+import { turnEstimate } from "./turn-estimate";
 
 // 요금제를 계정 기록에 쓰고 읽는 곳. 계산은 plan-core.ts, 숫자는 plan-config.ts, 결제가 붙을 자리는 payment.ts.
 
@@ -112,6 +113,8 @@ export async function planView(userId: string, now = new Date()) {
     paymentReady: ready,
     plan: { tier: plan.tier, name: tierName(config, plan.tier), until: plan.until ?? null, next: plan.next ?? null, nextName: plan.next ? tierName(config, plan.next) : null },
     balance: { usd: credit.balanceUsd, krw: krw(credit.balanceUsd) },
+    // 잔액이 답 한 번(turn)이나 설계 받기(design)를 시작하기에 모자란가. 요금 화면이 '지금 할 수 있는 것'을 보인다
+    low: { turn: credit.balanceUsd < turnEstimate("turn").minUsd, design: credit.balanceUsd < turnEstimate("design").minUsd, designMinKrw: Math.ceil(krw(turnEstimate("design").minUsd) / 100) * 100 },
     month: { usedUsd, usedKrw: krw(usedUsd), resetMonth: reset.getUTCMonth() + 1, resetDay: reset.getUTCDate() },
     limit: { monthKrw: plan.limit?.monthKrw ?? null, projectKrw: plan.limit?.projectKrw ?? null, maxKrw: Math.max(limitMaxKrw(account, now, config), plan.limit?.monthKrw ?? 0), stepKrw: LIMIT_STEP_KRW },
     free: { monthlyUsd: config.freeMonthlyUsd, monthlyKrw: krw(config.freeMonthlyUsd) },

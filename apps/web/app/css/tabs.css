@@ -261,6 +261,10 @@
   .tab-body.chat-open:not(.no-tabs) .tab-side{display:none}
   .tab-body.chat-open:not(.no-tabs) .chat-scroll{border-top:0;margin-top:0}
   .tab-body.chat-open:not(.cta-with-chat) .tab-cta{display:none}
+  /* 좁은 화면에서 탭을 보는 동안 아래에는 띠가 하나다: 대장의 마지막 말 한 줄 + 그 탭의 단추.
+     입력창은 접힌 줄을 눌러 대화를 열면 나온다(겹겹이 쌓여 내용을 가리지 않게). 멈춘 까닭(잔액 부족 등)을 알리는 줄은 그대로 보인다 */
+  .tab-body.chat-closed:not(.no-tabs) .composer-area form.composer,.tab-body.chat-closed:not(.no-tabs) .composer-area .composer-footnote{display:none}
+  .tab-body.chat-closed:not(.no-tabs) .composer-area{padding-top:0;padding-bottom:0;border-top:0;min-height:0}
   .forge-app .tab-body.chat-open .chat-back,.forge-app .tab-body.chat-closed .chat-fold{display:flex;align-items:center;gap:8px;flex:none;min-height:44px;margin:0;padding:0 14px;border:0;border-radius:0;background:var(--card);color:var(--ink);box-shadow:none;cursor:pointer;text-align:left;font-size:14px;min-width:0;width:100%}
   .forge-app .tab-body .chat-back{border-bottom:1px solid var(--tab-line);background:color-mix(in srgb,var(--mint) 22%,var(--paper))}
   .forge-app .tab-body .chat-fold{border-top:1px solid var(--tab-line)}

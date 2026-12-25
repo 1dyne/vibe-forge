@@ -3,7 +3,7 @@ import { creditOf, startCreditUsd } from "./credit-core";
 import { ensureMonth } from "./plan";
 import { pathFor, prefersWeb, webAiAllowed } from "./path";
 import { usdKrwRate, usdToKrw } from "./pricing";
-import { turnEstimate } from "./server-turn";
+import { turnEstimate } from "./turn-estimate";
 
 /** 누르기 전에 보이는 어림 한 벌(원). 100원 단위로 올린다 */
 const estimateKrw = (kind: "design" | "turn") => { const e = turnEstimate(kind); const up = (usd: number) => Math.ceil(usdToKrw(usd) / 100) * 100; return { minKrw: up(e.minUsd), maxKrw: up(e.maxUsd), minUsd: e.minUsd, wait: e.wait }; };

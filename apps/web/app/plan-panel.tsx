@@ -110,6 +110,20 @@ export default function PlanPanel({ onConnect, standalone = false }: { /** "AI �
       <span className="plan-chip">{CARD_ICON[active]()}<b>{active === "own" ? "내 AI" : view.plan.name}</b>{view.plan.until && active === "monthly" && <small>{Number(view.plan.until.slice(5))}월까지</small>}</span>
       <span className="plan-balance"><small>잔액</small><b>약 {won(view.balance.krw)}</b></span>
     </header>
+    {/* 잔액이 모자라고 결제가 아직 열리지 않았을 때: 지금 할 수 있는 것을 그대로 말한다. 주 단추는 하나 */}
+    {view.allowed && active !== "own" && view.low.design && <section className="plan-low" role="status" aria-label="잔액 부족" data-low={view.low.turn ? "turn" : "design"}>
+      <b>{view.low.turn ? "잔액 부족 · 대장이 답할 수 없어요" : `잔액 부족 · 설계 받기는 약 ${won(view.low.designMinKrw)}부터`}</b>
+      <ul>
+        {/* 달마다 들어오는 무료 잔액이 있을 때만 기다리면 된다고 말한다. 없으면 기다려도 잔액은 늘지 않는다 */}
+        {view.free.monthlyKrw > 0 && <li><span>기다리기</span>{view.month.resetMonth}월 {view.month.resetDay}일에 무료 {won(view.free.monthlyKrw)}이 다시 들어와요.</li>}
+        <li><span>내 AI 연결</span>내 컴퓨터에 달그락 연결 앱을 켜면 내 Claude·ChatGPT 구독으로 답해요. 달그락 잔액은 들지 않아요.</li>
+        {soon && view.topups[0] && <li><span>충전 알림</span>충전은 곧 열려요. 열리면 가입한 메일로 알려 드려요.</li>}
+      </ul>
+      <div className="plan-low-acts">
+        {onConnect && <button type="button" className="plan-low-main" onClick={onConnect}>내 AI 연결</button>}
+        {soon && view.topups[0] && <button type="button" disabled={busy || view.topups.some((t) => t.wished)} onClick={() => void send({ action: "wish", id: view.topups[0].id })}>{view.topups.some((t) => t.wished) ? "알림 신청됨" : "알림 받기"}</button>}
+      </div>
+    </section>}
     {view.plan.next && <p className="plan-next">{view.month.resetMonth}월 {view.month.resetDay}일부터 <b>{view.plan.nextName}</b><button type="button" disabled={busy} onClick={() => void send({ action: "cancel", undo: true })}>취소</button></p>}
     {!view.allowed && <p className="plan-note">이 계정은 내 AI로만 써요.</p>}
 
