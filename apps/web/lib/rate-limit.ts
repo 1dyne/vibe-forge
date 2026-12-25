@@ -19,6 +19,8 @@ export const RATE_LIMITS = {
   mailIp: { limit: 20, windowMs: 60 * 60_000 },
   mailEmail: { limit: 4, windowMs: 60 * 60_000 },
   account: { limit: 10, windowMs: 60 * 60_000 },
+  // 요금 화면: 한도 막대를 움직이거나 관심을 누를 때마다 온다. 계정마다 센다(같은 곳에서 여럿이 쓸 수 있다)
+  plan: { limit: 60, windowMs: 10 * 60_000 },
   // 그림으로 외형 만들기 시작(사람당), 건의 보내기(사람당)
   shape3d: { limit: 12, windowMs: 60 * 60_000 },
   suggest: { limit: 6, windowMs: 60 * 60_000 },

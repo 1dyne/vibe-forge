@@ -3,7 +3,9 @@ import { FormEvent, useEffect, useState } from "react";
 import Keyring from "./keyring";
 import AdminSuggestions from "./suggestions";
 
-type User = { id: string; name: string; webAi: boolean; aiPath?: "web" | "own"; credit?: { balanceUsd: number; spentUsd: number }; createdAt: string; revokedAt: string | null; source?: "operator" | "signup"; auth?: "password" | "google" | "link"; email?: string; emailVerifiedAt?: string | null; lock?: "password" | "server" | "link" };
+type User = { id: string; name: string; webAi: boolean; aiPath?: "web" | "own"; credit?: { balanceUsd: number; spentUsd: number }; createdAt: string; revokedAt: string | null; source?: "operator" | "signup"; auth?: "password" | "google" | "link"; email?: string; emailVerifiedAt?: string | null; lock?: "password" | "server" | "link"; planNow?: PlanNow };
+type PlanNow = { tier: string; name: string; until: string | null; next: string | null; monthUsd: number; limit: { monthKrw?: number; projectKrw?: number } | null; wish: string[] };
+type Plans = { tiers: Array<{ id: string; name: string; priceKrw: number; allowanceUsd: number }>; freeMonthlyUsd: number; usdKrw: number };
 type Invite = { id: string; label: string; maxUses: number; used: number; expiresAt: string | null; createdAt: string; disabledAt: string | null };
 type InviteState = { mode: "closed" | "invite" | "open"; joinUrl: string; invites: Invite[] };
 type Issued = { name: string; connectorUrl: string; dashboardUrl: string };
@@ -22,7 +24,7 @@ export default function AdminPage() {
   const [issued, setIssued] = useState<Issued | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const load = () => fetch("/api/admin/users", { cache: "no-store" }).then(async (r) => { const b = await r.json(); if (!r.ok) throw new Error(b.error); setUsers(b.users); }).catch((e) => setError(e instanceof Error ? e.message : "불러오지 못했습니다."));
+  const load = () => fetch("/api/admin/users", { cache: "no-store" }).then(async (r) => { const b = await r.json(); if (!r.ok) throw new Error(b.error); setUsers(b.users); setPlans(b.plans ?? null); }).catch((e) => setError(e instanceof Error ? e.message : "불러오지 못했습니다."));
   const [inviteState, setInviteState] = useState<InviteState | null>(null);
   const [inviteLabel, setInviteLabel] = useState("");
   const [inviteUses, setInviteUses] = useState(50);
@@ -37,6 +39,18 @@ export default function AdminPage() {
     const usd = Number(topup[user.id]); if (!Number.isFinite(usd) || usd === 0) { setError("더할 금액(달러)을 넣어 주세요. 빼려면 음수로 넣어요."); return; }
     setError(""); const r = await fetch(`/api/admin/users/${user.id}/credit`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ usd, note: "운영자가 더함" }) }); const b = await r.json();
     if (!r.ok) setError(b.error); else { setTopup((t) => ({ ...t, [user.id]: "" })); await load(); }
+  }
+  // 요금제: 결제가 붙기 전에는 운영자만 월정액을 줄 수 있다. 올리기는 바로, 낮추기·무료는 다음 달 1일부터.
+  const [plans, setPlans] = useState<Plans | null>(null);
+  const [planPick, setPlanPick] = useState<Record<string, { tier?: string; months?: string }>>({});
+  const tierLabel = (id: string) => (id === "free" ? "무료" : plans?.tiers.find((t) => t.id === id)?.name ?? id);
+  async function assignPlan(user: User) {
+    const pick = planPick[user.id] ?? {};
+    const tier = pick.tier ?? user.planNow?.tier ?? "free";
+    const months = pick.months ? Number(pick.months) : null;
+    if (months !== null && (!Number.isInteger(months) || months < 1 || months > 24)) { setError("기간은 1~24달로 넣어 주세요. 비우면 바꿀 때까지 이어져요."); return; }
+    setError(""); const r = await fetch(`/api/admin/users/${user.id}/plan`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tier, months }) }); const b = await r.json();
+    if (!r.ok) setError(b.error); else { setPlanPick((p) => ({ ...p, [user.id]: {} })); await load(); }
   }
   useEffect(() => { void load(); void loadInvites(); void loadSpend(); }, []);
   async function createCode(e: FormEvent) {
@@ -121,15 +135,19 @@ export default function AdminPage() {
     <section className="admin-card">
       <h2>참여자 {users.filter((u) => !u.revokedAt).length}명</h2>
       <p className="muted">참여자의 프로젝트는 각자의 링크로만 열리게 암호화돼 있어 여기서도, 서버에서도 볼 수 없어요. 링크를 잃어버린 참여자의 기록은 복구할 수 없고, 삭제만 할 수 있어요.</p>
-      <table className="user-table"><thead><tr><th>이름</th><th>웹 AI</th><th>잔액</th><th>만든 날</th><th></th></tr></thead><tbody>
+      {plans && <p className="muted">요금제: 무료(달마다 ${plans.freeMonthlyUsd}){plans.tiers.map((t) => ` · ${t.name} ${t.priceKrw.toLocaleString("ko-KR")}원(달마다 $${t.allowanceUsd})`).join("")}. 결제가 붙기 전에는 여기서만 월정액을 줄 수 있어요. 올리면 바로 바뀌고 이번 달 제공분의 차액이 들어가요. 낮추거나 무료로 돌리면 다음 달 1일부터 바뀌어요. 기간을 비우면 바꿀 때까지 이어져요.</p>}
+      <table className="user-table"><thead><tr><th>이름</th><th>웹 AI</th><th>잔액</th><th>요금제</th><th>만든 날</th><th></th></tr></thead><tbody>
         {users.map((u) => <tr key={u.id}>
           <td className={u.revokedAt ? "revoked" : ""}>{u.name}<br /><small>{u.email ?? "개인 링크"}{u.auth === "google" ? " · 구글" : u.auth === "password" ? " · 이메일" : ""}{u.email && !u.emailVerifiedAt ? " · 인증 대기" : ""}{u.lock === "server" ? " · 서버 보관 잠금" : u.lock === "password" ? " · 비밀번호 잠금" : ""}</small></td>
           <td><label><input type="checkbox" checked={u.webAi} disabled={!!u.revokedAt} onChange={(e) => void patch(u.id, { webAi: e.target.checked })} /> 허용</label>{u.webAi && u.aiPath === "own" && <><br /><small>본인이 내 AI 선택</small></>}</td>
           <td><b>${(u.credit?.balanceUsd ?? 0).toFixed(2)}</b><br /><small>쓴 금액 ${(u.credit?.spentUsd ?? 0).toFixed(2)}</small>{!u.revokedAt && <div className="admin-credit"><input type="number" step="0.5" aria-label={`${u.name} 잔액에 더할 달러`} placeholder="$" value={topup[u.id] ?? ""} onChange={(e) => setTopup((t) => ({ ...t, [u.id]: e.target.value }))} /><button onClick={() => void addCredit(u)}>더하기</button></div>}</td>
+          <td>{u.planNow && <><b>{u.planNow.name}</b>{u.planNow.until && <small> · {u.planNow.until}까지</small>}{u.planNow.next && <small> · 다음 달부터 {tierLabel(u.planNow.next)}</small>}<br />
+            <small>이번 달 ${u.planNow.monthUsd.toFixed(2)}{plans ? ` (약 ${Math.round(u.planNow.monthUsd * plans.usdKrw).toLocaleString("ko-KR")}원)` : ""} · 한도 {u.planNow.limit?.monthKrw != null ? `월 ${u.planNow.limit.monthKrw.toLocaleString("ko-KR")}원` : "없음"}{u.planNow.limit?.projectKrw != null ? ` · 프로젝트 ${u.planNow.limit.projectKrw.toLocaleString("ko-KR")}원` : ""}{u.planNow.wish.length > 0 ? ` · 관심 ${u.planNow.wish.join(", ")}` : ""}</small>
+            {!u.revokedAt && plans && <div className="admin-credit"><select aria-label={`${u.name} 요금제`} value={planPick[u.id]?.tier ?? u.planNow.tier} onChange={(e) => setPlanPick((p) => ({ ...p, [u.id]: { ...p[u.id], tier: e.target.value } }))}><option value="free">무료</option>{plans.tiers.map((t) => <option key={t.id} value={t.id}>{t.name} · ${t.allowanceUsd}/달</option>)}</select><input type="number" min={1} max={24} aria-label={`${u.name} 요금제 기간(달)`} placeholder="달" value={planPick[u.id]?.months ?? ""} onChange={(e) => setPlanPick((p) => ({ ...p, [u.id]: { ...p[u.id], months: e.target.value } }))} /><button onClick={() => void assignPlan(u)}>정하기</button></div>}</>}</td>
           <td>{new Date(u.createdAt).toLocaleDateString("ko-KR")}</td>
           <td>{u.revokedAt ? <small>중지됨</small> : <button onClick={() => { if (confirm(`${u.name}님의 커넥터와 대시보드 링크를 중지할까요? 되돌릴 수 없어요.`)) void patch(u.id, { revoke: true }); }}>링크 중지</button>} <button onClick={() => void erase(u)}>기록 삭제</button></td>
         </tr>)}
-        {!users.length && <tr><td colSpan={5} className="muted">아직 초대한 참여자가 없어요.</td></tr>}
+        {!users.length && <tr><td colSpan={6} className="muted">아직 초대한 참여자가 없어요.</td></tr>}
       </tbody></table>
     </section>
     <AdminSuggestions />
