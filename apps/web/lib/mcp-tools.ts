@@ -370,9 +370,9 @@ ${HOUSING_FLOW_GUIDE}
 - sharedSummary에는 변경 제안, 사용자 관측, 해결, 미검증을 구분해 적는다.
 
 ## 소프트웨어가 필요할 때 (SW 달그락)
-1. set_dev_profile로 개발 경험을 선택지로 확인한다(대시보드 "💻 개발 연결"에서도 가능).
+1. set_dev_profile로 개발 경험을 선택지로 확인한다(대시보드 "개발 연결"에서도 가능).
 2. 어떤 코드가 왜 필요한지, 어떤 도구로 만들지를 경험 수준에 맞게 설명한다.
-3. write_dev_spec으로 SPEC.md·CLAUDE.md·AGENTS.md를 만들고, 대시보드 "💻 개발 연결"의 설치·연결 순서를 따라가게 한다.
+3. write_dev_spec으로 SPEC.md·CLAUDE.md·AGENTS.md를 만들고, 대시보드 "개발 연결"의 설치·연결 순서를 따라가게 한다.
 4. 구현은 Claude Code나 Codex에서 하고, 그쪽 Claude는 log_dev_progress로 진행을 남긴다.
 
 ## 정밀 목업 (set_precise_mockup): 출력 전에 숫자로 맞춰 본다

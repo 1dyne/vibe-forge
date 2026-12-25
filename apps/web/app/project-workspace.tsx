@@ -70,7 +70,7 @@ import { useProjectShape } from "./use-shape";
 import { ConceptInChat } from "./concept-view";
 import { SECTION_ORDER, SECTION_LABEL } from "../lib/design-doc";
 
-type ViewerInfo = { kind: "operator" } | { kind: "user"; name: string; webAi: boolean; projectLimit?: number; credit?: { balanceUsd: number; balanceKrw?: number; usdKrw?: number; web: boolean } | null };
+type ViewerInfo = { kind: "operator" } | { kind: "user"; name: string; webAi: boolean; projectLimit?: number; /** 둘러보기를 이미 본 계정 */ tourSeen?: boolean; credit?: { balanceUsd: number; balanceKrw?: number; usdKrw?: number; web: boolean } | null };
 // 달그락은 팀마다 색이 다르다(대장 민트, 하드웨어 붉은색, 소프트웨어 파란색, 기구설계 노란색, 제품 디자인 보라색).
 const characterSrc=(agent:AgentId,frame:"idle"|"thinking_1"|"thinking_2")=>"/characters/"+(agent==="chief"?"":agent+"/")+frame+".png";
 // 프로젝트 이름 아래의 달그락 점. 참여하는 달그락을 모두 늘어놓고, 지금 일하는 달그락만 자기 색으로 켠다.
@@ -171,7 +171,18 @@ export default function ProjectWorkspace() {
   if(arrivedWithTask.current===null&&typeof window!=="undefined"){const q=new URLSearchParams(window.location.search);const pid=q.get("p");
     const fromInstruction=(()=>{try{if(!pid||!localStorage.getItem(`dalgrak_instruction_started:${pid}`)||localStorage.getItem(`dalgrak_tour_postponed:${pid}`))return false;localStorage.setItem(`dalgrak_tour_postponed:${pid}`,"1");return true;}catch{return false;}})();
     arrivedWithTask.current=q.has("open")||q.get("from")==="instruction"||q.get("from")==="join"||fromInstruction;}
-  useEffect(()=>{if(prefsReady&&!preferences.tutorialSeen&&!arrivedWithTask.current)setShowTutorial(true);},[prefsReady,preferences.tutorialSeen]);
+  // 둘러보기는 한 번만 저절로 뜬다. 떴다는 것은 계정에 적어(다른 기기에서도 다시 뜨지 않는다) 이 브라우저에도 적는다.
+  // 대장의 답이 흘러오는 중이거나 방금(10분 안) 온 답이 있으면 그 위를 덮지 않는다.
+  const [viewerReady,setViewerReady]=useState(false);
+  const tourOffered=useRef(false);
+  useEffect(()=>{
+    if(!prefsReady||!viewerReady||tourOffered.current||preferences.tutorialSeen||arrivedWithTask.current)return;
+    if(viewer.kind==="user"&&viewer.tourSeen){tourOffered.current=true;setTutorialSeen(true);return;}
+    const lastReply=[...(project?.messages??[])].reverse().find(m=>m.role==="assistant");
+    if(helperLive||busy||(lastReply&&Date.now()-Date.parse(lastReply.createdAt)<10*60_000))return;
+    tourOffered.current=true;setShowTutorial(true);setTutorialSeen(true);
+    if(viewer.kind==="user")void fetch("/api/me/tour",{method:"POST"}).catch(()=>{});
+  },[prefsReady,viewerReady,preferences.tutorialSeen,viewer,helperLive,busy,project?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // 투어는 둘러보기까지만 한다. 한 장에 한 가지, 40자 안쪽. 설명서를 모달에 넣으면
   // 아무도 읽지 않는다. 실제로 하게 만드는 것은 아래 체크리스트가 맡는다.
   const tourStations: Station[] = [
@@ -291,7 +302,7 @@ export default function ProjectWorkspace() {
   // 참여자의 대화는 모두 같은 입력칸(HelperComposer)으로 간다. 누가 답할지(연결 앱·웹 안의 AI·내 AI)는 서버가 정한다.
   const connectorOnly=viewer.kind==="user";
   const busyRef=useRef("");busyRef.current=busy;
-  useEffect(()=>{fetch("/api/projects",{cache:"no-store"}).then(async r=>{if(r.status===401){window.location.assign("/login");return;}if(!r.ok)throw new Error("프로젝트를 불러오지 못했습니다. 로그인 상태를 확인해주세요.");const b=await r.json();setProjects(b.projects);if(b.viewer)setViewer(b.viewer);
+  useEffect(()=>{fetch("/api/projects",{cache:"no-store"}).then(async r=>{if(r.status===401){window.location.assign("/login");return;}if(!r.ok)throw new Error("프로젝트를 불러오지 못했습니다. 로그인 상태를 확인해주세요.");const b=await r.json();setProjects(b.projects);if(b.viewer)setViewer(b.viewer);setViewerReady(true);
     // 마을의 내 방이 대장간의 진행만큼 자라게 숫자만 알려 둔다.
     void fetch("/api/me/forge-progress",{method:"POST"}).catch(()=>{});
     // Links from Claude can name a project and a panel (?p=<id>&open=profile|claude|dev).
@@ -468,7 +479,7 @@ export default function ProjectWorkspace() {
       {project&&<button type="button" className="chat-back" aria-label={TAB_NAME[tab]+" 보기"} onClick={()=>{setChatPick(false);toTabTop();}}><TabGlyph tab={tab} size={18}/><b>{TAB_NAME[tab]}</b><span>{whereLine(project,tab)}</span><IconChevron/></button>}
       <div className="tab-scroll" ref={tabScroll}>
         {project&&<div className="tab-side" ref={tabSide}><TabHead tab={tab} line={whereLine(project,tab)}/>
-          {tab==="imagine"&&<><AskCard project={project} busy={!!busy} onBoard={boardAction}/><ImagineSurface project={project} shape={shape} onDetail={openDetail}/></>}
+          {tab==="imagine"&&<><AskCard project={project} busy={!!busy} onBoard={boardAction}/><ImagineSurface project={project} shape={shape} onDetail={openDetail} onChange={text=>{setChatPick(true);setDraft({id:"change-"+Date.now(),text});}}/></>}
           {tab==="prepare"&&<PrepareSurface project={project} started={workshop} shape={shape} visitDate={visitDate} onVisitDate={saveVisitDate} onBoard={boardAction} onReload={reloadProjects} onKit={body=>void personPost("/workflow",{action:"kit",...body})} onDetail={openDetail}/>}
           {tab==="build"&&<BuildSurface project={project} started={workshop} busy={!!busy||!!helperLive} onAsk={ask} onDetail={openDetail} onProject={putProject} onBoard={boardAction} onJo={entry=>openJo(entry)} onBuilt={()=>runPrimary("built")}/>}
           {tab==="try"&&<TrySurface project={project} started={workshop} onProject={putProject}/>}

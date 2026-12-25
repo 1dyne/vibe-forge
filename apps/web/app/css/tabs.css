@@ -323,7 +323,7 @@
 
 /* 코드 올리기: 휴대폰 */
 .upload-phone{margin:0;font-size:14.5px;line-height:1.55;word-break:keep-all}
-.upload-sent{align-self:center;font-size:13px;color:var(--mint-ink);font-weight:600;overflow-wrap:anywhere}
+.upload-sent{align-self:center;font-size:13px;color:var(--mint-ink);font-weight:600;overflow-wrap:anywhere;flex:1 1 100%;line-height:1.45}
 .docs-panel .calls-list button svg{transform:none}
 
 /* 누를 수 없는 주 버튼: 왜인지 한 줄 */
@@ -353,3 +353,14 @@
 .have.wide button{min-width:0;padding:0 4px;font-size:13px;word-break:keep-all}
 /* 화면 전체는 구르지 않는다: 안쪽 칸만 구른다 (scrollIntoView가 바깥까지 밀지 않게) */
 .forge-app{overflow:clip}
+
+/* 상상하기: 대장이 정한 것 (짧은 카드 세 장까지) */
+.decided ul{margin:0;padding:0;list-style:none}
+.decided li{display:flex;align-items:center;gap:10px;padding:8px 0}
+.decided li+li{border-top:1px solid var(--tab-line)}
+.decided li span{flex:1;min-width:0}
+.decided li b{display:block;font-size:14.5px;overflow-wrap:anywhere}
+.decided li small{display:block;margin-top:2px;font-size:12.5px;line-height:1.4;color:var(--muted)}
+.decided li button,.decided .decided-more{flex:none;min-height:44px;padding:0 12px;border:1px solid var(--tab-line);border-radius:12px;background:var(--card,#fff);color:var(--ink);font-size:13px;font-weight:600;cursor:pointer}
+.decided .decided-more{margin-left:auto;border:0;background:none;color:var(--mint-ink);padding:0 4px}
+.worn-link{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:44px;border:1px solid var(--tab-line);border-radius:14px;background:var(--card,#fff);color:var(--ink);font-size:14px;font-weight:600;cursor:pointer}

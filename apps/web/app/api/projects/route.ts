@@ -19,6 +19,8 @@ async function handleGET(request: NextRequest) {
     projects: await listProjects(ownerIdOf(viewer)),
     viewer: viewer.kind === "operator" ? { kind: "operator" } : {
       kind: "user", name: viewer.user.name, webAi: webAiAllowed(viewer.user), projectLimit: limits.projectsPerUser(),
+      // 둘러보기를 이미 본 계정인가(한 번만 보인다)
+      tourSeen: !!account?.tourSeenAt,
       // 웹 안의 AI 잔액. 웹 안의 AI로 대화할 때만 줄어든다(커넥터·연결 앱으로 쓰면 줄지 않는다).
       credit: account ? { balanceUsd: creditOf(account).balanceUsd, balanceKrw: usdToKrw(creditOf(account).balanceUsd), usdKrw: usdKrwRate(), web: prefersWeb(account) } : null
     }

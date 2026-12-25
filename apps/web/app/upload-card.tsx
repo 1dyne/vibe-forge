@@ -22,6 +22,8 @@ const readPending = (id: string): Pending | null => { try { const raw = localSto
 type Phase = "idle" | "port" | "making" | "sending" | "ask" | "symptom" | "failed";
 type Image = { name: string; offset: number; data: Uint8Array };
 
+/** 휴대폰에서 주소를 보낸 뒤 할 일 한 줄 */
+const PC_NEXT = "컴퓨터 크롬에서 이 주소를 열고 '올리기'를 눌러요.";
 export default function UploadCard({ project, onProject, onAsk, onDetail, onJo }: {
   project: LocalProject; onProject: (p: LocalProject) => void;
   /** 대장에게 말을 보낸다 (아직 안 될 때) */ onAsk: (text: string) => void;
@@ -47,9 +49,9 @@ export default function UploadCard({ project, onProject, onAsk, onDetail, onJo }
   const sendToPc = async () => {
     const url = `${location.origin}/?p=${project.id}&tab=build`;
     try {
-      if (navigator.share) { await navigator.share({ title: project.name, url }); setSent("보냄"); }
-      else { await navigator.clipboard.writeText(url); setSent("주소 복사됨"); }
-    } catch (e) { if ((e as Error)?.name !== "AbortError") { try { await navigator.clipboard.writeText(url); setSent("주소 복사됨"); } catch { setSent(url); } } }
+      if (navigator.share) { await navigator.share({ title: project.name, url }); setSent(`보냈어요. ${PC_NEXT}`); }
+      else { await navigator.clipboard.writeText(url); setSent(`주소를 복사했어요. ${PC_NEXT}`); }
+    } catch (e) { if ((e as Error)?.name !== "AbortError") { try { await navigator.clipboard.writeText(url); setSent(`주소를 복사했어요. ${PC_NEXT}`); } catch { setSent(`${PC_NEXT} ${url}`); } } }
   };
   const [other, setOther] = useState(false);
   const why = !env ? "" : !sketch ? "코드 준비 중" : env.mobile ? "" : !env.webSerial ? "크롬·엣지에서 올려요" : !board ? "보드 미정" : !board.browserFlash ? "따로 올리는 보드" : "";

@@ -1,4 +1,7 @@
 "use client";
+import { wornConcept } from "../lib/wear-check";
+import { outerSize } from "../lib/shape/record";
+import { chiefDecisions } from "../lib/chief-decisions";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { LocalProject } from "../lib/project-types";
 import { TAB_NAME, buildClosedWhy, TAB_ORDER, imagineState, costLine, costText, kitTools, needsSolder, prepareState, printInfo, productSize, uploadPending, shopGroups, shopsLeft, sizeLike, waitingGroups, PRINT_LABEL, type Primary, type ShopLine, type TabId } from "../lib/forge-tabs";
@@ -109,7 +112,8 @@ function DeclareCard({ project }: { project: LocalProject }) {
   </section>;
 }
 
-export function ImagineSurface({ project, shape, onDetail }: { project: LocalProject; /** 외형·출력 정보 (app/use-shape.ts) */ shape: ShapeState; onDetail: (itemId?: string) => void }) {
+export function ImagineSurface({ project, shape, onDetail, onChange }: { project: LocalProject; /** 외형·출력 정보 (app/use-shape.ts) */ shape: ShapeState; onDetail: (itemId?: string) => void; /** 대장이 정한 것을 바꾸자고 말한다: 입력창에 그 말을 채워 둔다(보내는 것은 사람이 한다) */ onChange?: (ask: string) => void }) {
+  const decided = imagineState(project) === "started" ? [] : chiefDecisions(project);
   const parts = partsList(project).rows;
   const plan = project.buildPlan;
   const buy = plan ? plan.cost.toBuyKRW ?? plan.cost.totalKRW : null;
@@ -123,13 +127,23 @@ export function ImagineSurface({ project, shape, onDetail }: { project: LocalPro
   const verdict = plan ? { within: "예산 안", tight: "빠듯", over: "초과", unknown: "" }[plan.cost.verdict] : "";
   const print = shape.data?.totals ? shape.data : null;
   const bed = print ? bedLine(print) : null;
-  // 완성품의 겉 크기: 문서와 같은 값. 출력 조각의 크기(아래 표)와 헷갈리지 않게 따로, 익숙한 물건에 견줘 적는다
-  const size = productSize(project);
+  // 완성품의 겉 크기는 한 곳에서만 읽는다: 3D가 있으면 3D가 그리는 몸체의 크기(그림 아래 '크기'와 같은 값), 없으면 문서의 값.
+  // 몸체가 여럿이면 위 줄은 비우고 그림 아래에서 몸체마다 본다. 출력 조각의 크기(아래 표)와는 다르다.
+  const drawn = shape.data?.record?.bodies ?? [];
+  const size = drawn.length === 1 ? (outerSize(drawn[0].shell).map((v) => Math.round(v * 10) / 10) as [number, number, number]) : drawn.length > 1 ? null : productSize(project);
+  const worn = wornConcept(project);
   const cost = costLine(project);
   return <div className="tab-surface">
     {state === "declare" && <DeclareCard project={project} />}
     {size && <div className="size-line" aria-label="크기"><IconRuler size={17} /><b>{size.join("×")}mm</b><small>가로×깊이×높이</small>{sizeLike(size) && <em><IconHand size={15} /> {sizeLike(size)}</em>}</div>}
     <MockupSlot project={project} shape={shape} onDetail={onDetail} />
+    {/* 몸에 차는 물건: 몸 위에 얹은 그림이 있으면 바로 열 수 있게 한다 */}
+    {worn && shape.data?.record && <button type="button" className="worn-link" onClick={() => onDetail(CONCEPT_ITEM_ID)}><IconHand size={17} /> 찬 모습 보기</button>}
+    {/* 대장이 정한 것: 묻지 않고 정해 둔 것 가운데 설계를 가장 크게 가르는 세 가지. 긴 문서는 '자세히' 뒤에 있다 */}
+    {decided.length > 0 && <section className="tab-card decided" aria-label="대장이 정한 것" data-call="decided">
+      <header><IconCheck size={18} /><b>대장이 정한 것</b><button type="button" className="decided-more" onClick={() => onDetail(project.buildPlan ? "document:plan" : undefined)}>자세히</button></header>
+      <ul>{decided.map((d) => <li key={d.id}><span><b>{d.decision}</b><small>{d.why}</small></span>{onChange && <button type="button" onClick={() => onChange(d.ask)}>바꾸기</button>}</li>)}</ul>
+    </section>}
     {(parts.length > 0 || plan) && <details className="tab-card sheet">
       <summary aria-label="부품·예산·일정">
         <span title="부품"><IconPlug size={17} /><small>부품</small><b>{parts.length}종</b></span>

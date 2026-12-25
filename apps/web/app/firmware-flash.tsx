@@ -44,7 +44,7 @@ function Steps({ steps, title, slots = {} }: { steps: EasyStep[]; title: string;
     {steps.map((s, i) => <li key={s.id} className={done[s.id] ? "done" : ""} data-step={s.id}>
       <label className="fw-step-check"><input type="checkbox" checked={!!done[s.id]} onChange={(e) => setDone({ ...done, [s.id]: e.target.checked })} /> <b>{i + 1}.</b></label>
       <div><p className="fw-do">{s.do}</p><p className="fw-see"><span>그러면</span> {s.see}</p>
-        <div className="fw-picture" role="img" aria-label={s.picture}>{s.picture}</div>
+        {/* 그림이 아직 없다. 빈 그림 자리의 설명글("그림 자리: …")은 사람에게 보이지 않는다 */}
         {s.tip && <p className="fw-tip"><IconBulb/> {s.tip}</p>}
         {slots[s.id] && <div className="fw-action">{slots[s.id]}</div>}</div>
     </li>)}
@@ -251,6 +251,8 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
 
   if (!decision) return null;
   return <section className="fw-flash" aria-label="펌웨어 올리기와 시리얼 창">
+    {/* 올릴 코드가 아직 없으면 먼저 그것을 말한다(순서만 읽고 따라 하다 막히지 않게) */}
+    {!hasSketch(project, unitId) && <p className="notice" role="status">올릴 코드가 아직 없어요. 코드가 준비되면 이 순서대로 올려요.</p>}
     <div className={`fw-path ${path}`} role="status">
       <b>{path === "web" ? "이 화면에서 바로 올릴 수 있어요" : forceIde ? "Arduino IDE로 올리는 길을 보여 드려요" : decision.title}</b>
       {!forceIde && decision.reasons.length > 0 && <ul>{decision.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}

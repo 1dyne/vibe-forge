@@ -49,6 +49,8 @@ export type ForgeUser = {
   credit?: AiCredit;
   // 요금제: 달마다 넣는 제공분, 이번 달에 쓴 금액, 스스로 정한 한도(lib/web-ai/plan-core.ts). 없으면 무료.
   plan?: PlanState;
+  // 둘러보기를 본 때. 계정에 적어 두므로 다른 기기에서도 다시 뜨지 않는다.
+  tourSeenAt?: string;
   createdAt: string;
   revokedAt: string | null;
   // How the account was made and what the person agreed to (self sign-up).

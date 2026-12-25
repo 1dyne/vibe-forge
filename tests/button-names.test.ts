@@ -24,6 +24,29 @@ function named(): Map<string, string[]> {
   return found;
 }
 
+// 단추만이 아니다. 대장이 "'설계 정리'에서 볼 수 있어요", "작업대의 '파일'에 있어요"처럼 문서·탭·카드의 이름을 말하면
+// 그 이름도 화면에 그대로 있어야 한다(이름이 다르면 사람은 그곳을 찾지 못한다). 코드의 주석은 사람에게 가는 말이 아니라 뺀다.
+const PLACE = /(?:화면(?:의| 옆의| 위의| 아래의)?|작업대(?:의)?|탭(?:의)?|대시보드(?:의)?|메뉴(?:의)?)\s?['‘"]([^'’"\n:,(){}=]{2,20})['’"]|['‘]([^'’"\n:,(){}=]{2,20})['’]\s?(?:탭|문서|화면|카드|메뉴|칸)(?:에서|에|을|를|으로|로|이|가|은|는)/g;
+const spoken = (file: string) => readFileSync(file, "utf8").split("\n").filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).map((line) => line.replace(/\s\/\/ .*$/, "")).join("\n");
+function places(): Map<string, string[]> {
+  const found = new Map<string, string[]>();
+  for (const file of SPEAKERS) for (const m of spoken(file).matchAll(PLACE)) { const name = (m[1] ?? m[2]).replace(/^[^0-9A-Za-z가-힣]+\s*/, ""); found.set(name, [...(found.get(name) ?? []), file.slice(web.length + 1)]); }
+  return found;
+}
+
+describe("대장이 말하는 문서·탭·카드의 이름", () => {
+  it("화면에 그대로 있다", () => {
+    const all = places();
+    expect(all.size).toBeGreaterThan(20);
+    const missing = [...all].filter(([name]) => !SCREEN.includes(name)).map(([name, files]) => `'${name}' ← ${[...new Set(files)].join(", ")}`);
+    expect(missing).toEqual([]);
+  });
+  it("자주 말하는 이름이 들어 있다", () => {
+    const all = places();
+    for (const name of ["설계 정리", "조립 가이드", "조 장바구니", "외형 파일"]) expect(all.has(name), name).toBe(true);
+  });
+});
+
 describe("대장이 누르라고 하는 단추", () => {
   it("이름이 화면에 그대로 있다", () => {
     const missing = [...named()].filter(([name]) => !OUTSIDE.has(name) && !SCREEN.includes(name)).map(([name, files]) => `'${name}' ← ${[...new Set(files)].join(", ")}`);

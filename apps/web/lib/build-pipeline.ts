@@ -402,7 +402,7 @@ function unitFirmware(blueprint: BuildBlueprint, unit: DesignUnit): string {
 }
 
 const PLATFORM_NOTE: Record<FirmwarePlatform, string> = {
-  linux: "라즈베리파이(리눅스)라 .ino 대신 Python(gpiozero) 시작 코드를 만들었어요. 이 파일은 핀(버튼·LED·부저)을 다루는 시작 코드예요. 운영체제 준비, 원격 접속, 켜지면 자동으로 도는 프로그램(서비스), 카메라·통신 프로그램의 시작 코드는 작업대의 '리눅스 설정 묶음'에 따로 있어요. 호스트 이름·켤 인터페이스·기기에서 돌릴 AI는 set_unit_setup으로 정하고, 프로그램의 나머지는 소프트웨어 명세(write_dev_spec)로 정해요.",
+  linux: "라즈베리파이(리눅스)라 .ino 대신 Python(gpiozero) 시작 코드를 만들었어요. 이 파일은 핀(버튼·LED·부저)을 다루는 시작 코드예요. 운영체제 준비, 원격 접속, 켜지면 자동으로 도는 프로그램(서비스), 카메라·통신 프로그램의 시작 코드는 작업대의 '파일'에 설정 묶음으로 따로 있어요. 호스트 이름·켤 인터페이스·기기에서 돌릴 AI는 set_unit_setup으로 정하고, 프로그램의 나머지는 소프트웨어 명세(write_dev_spec)로 정해요.",
   micropython: "피코용 MicroPython 시작 코드(main.py)를 만들었어요. Arduino로 하려면 platform을 arduino로 다시 제출하세요.",
   arduino: "Arduino 프레임워크 보드라 .ino 코드를 만들었어요."
 };
