@@ -117,6 +117,7 @@
 | 11 | 충전 전용 케이블로 일부러 해 보기 | 화면의 ‘포트 선택 창이 비어 있어요’ 안내로 스스로 풀 수 있는지 |
 | 12 | 엣지 브라우저 | 크롬과 같이 되는지 |
 | 13 | 그림 자리 | 사진·그림을 찍어 넣기(지금은 "그림 자리: …" 글만 있음) |
+| 14 | XIAO ESP32C3, ESP32-C3 SuperMini: 서버 컴파일 뒤 묶음을 받아 Arduino IDE로 올리기 (2026-12-25 추가) | FQBN `esp32:esp32:XIAO_ESP32C3`, `esp32:esp32:nologo_esp32c3_super_mini`가 받아지는지(boards.txt 3.3.13에서 읽은 값), USB 시리얼이 옵션 없이 켜져 있는지. 브라우저 올리기는 실물로 확인한 뒤 `BOARD_FLASH`의 `browserFlash`·`layout`(부트로더 0x0)을 켠다 |
 
 ## 남은 일
 
