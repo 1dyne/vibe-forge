@@ -299,7 +299,7 @@ function fromForm(shape: ShapePart[], units: string[], now: string): ShapeRecord
   return { version: 1, bodies, updatedAt: now };
 }
 
-type ShapeHolder = Pick<LocalProject, "preciseMockup" | "productForm" | "build"> & { shapeRecord?: ShapeRecord };
+type ShapeHolder = Partial<Pick<LocalProject, "preciseMockup" | "productForm" | "build" | "shapeRecord">>;
 
 /** 프로젝트의 외형 기록. 따로 저장한 기록이 없으면 옛 자리(정밀 목업 → 완성품 형태)에서 읽어 오되, 떨어진 덩어리는 몸체를 나눈다 */
 export function shapeRecordOf(project: ShapeHolder, now = new Date().toISOString()): { record: ShapeRecord | null; source: ShapeSource } {

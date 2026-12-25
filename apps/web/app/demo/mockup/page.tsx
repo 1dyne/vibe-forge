@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "목업 보기", robots: { index: fal
 export const dynamic = "force-dynamic";
 
 // 목업 보기(app/mockup-view.tsx)를 따로 띄워 확인하는 자리. 프로젝트 없이 견본 기록으로 그린다.
-// /demo/mockup?case=two|fail|big&theme=light|dark&body=<id>
+// /demo/mockup?case=two|fail|big|tall&theme=light|dark&body=<id>
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const q = await searchParams;
   const key = q.case && q.case in DEMO_RECORDS ? (q.case as keyof typeof DEMO_RECORDS) : "two";

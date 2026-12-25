@@ -13,8 +13,8 @@ import { outerSize, type ShapeBody, type Vec3 } from "./record";
 //         보통 프린터: 바깥벽 30 · 안벽 60 · 속 80mm/s, 효율 0.7, 층마다 6초
 //         빠른 프린터: 바깥벽 120 · 안벽 200mm/s · 속 20mm³/s(녹이는 한계), 효율 0.45, 층마다 3초
 //   오차: 무게 ±20%, 시간 −25% ~ +40%. 슬라이서 설정(속 채움, 벽 수, 받침)과 프린터에 따라 달라진다.
-//   견준 값: 널리 알려진 두 출력물의 흔한 값과 맞춰 봤다(20mm 정육면체 약 4g·30분, 3DBenchy 약 12g·1시간 45분).
-//         이 환경에서 슬라이서를 돌려 맞춘 값은 아니다. tests/print-estimate.test.ts
+//   견준 값: 20mm 정육면체(흔히 약 4g, 보통 프린터 30분 안팎)에서 3.9g · 31분이 나온다(tests/print-estimate.test.ts).
+//         이 환경에는 슬라이서가 없어 슬라이서 결과와 맞춰 본 값이 아니다. 오차 범위는 그만큼 넉넉히 잡았다.
 // 이 파일은 브라우저도 읽는다(node 모듈을 쓰지 않는다).
 
 export const PRINT_MODEL = {
@@ -178,4 +178,4 @@ export function durationText(minutes: number): string {
   const h = minutes / 60;
   return `${h < 10 ? Math.round(h * 2) / 2 : Math.round(h)}시간`;
 }
-export const gramsText = (g: number) => `${g < 10 ? round1(g) : Math.round(g)}g`;
+export const gramsText = (g: number) => (g >= 1000 ? `${round1(g / 1000)}kg` : `${g < 10 ? round1(g) : Math.round(g)}g`);

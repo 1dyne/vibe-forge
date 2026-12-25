@@ -1,6 +1,6 @@
 import { ShapeRecordInput, buildShapeRecord, type ShapeRecord } from "../../../lib/shape/record";
 
-// 견본 외형 기록. two = 따로 떨어진 두 장치, fail = 맞지 않는 설계, big = 판에 안 올라가는 큰 몸체
+// 견본 외형 기록. two = 따로 떨어진 두 장치, fail = 맞지 않는 설계, big = 판에 안 올라가는 큰 몸체, tall = 사람 키와 견주는 큰 물건
 const make = (bodies: unknown[]): ShapeRecord => buildShapeRecord(ShapeRecordInput.parse({ bodies }), "2026-12-25T00:00:00.000Z").record!;
 
 const remote = { id: "remote", name: "리모컨", shell: { kind: "box", size: [62, 38, 18], wall: 2, floor: 2, lid: 2, radius: 4 },
@@ -23,6 +23,8 @@ export const DEMO_RECORDS = {
   two: make([remote, lamp]),
   fail: make([{ ...remote, shell: { ...remote.shell, size: [48, 34, 14] }, openings: [{ ...remote.openings[0], offset: 9 }] }]),
   big: make([{ id: "arm", name: "로봇 받침", shell: { kind: "box", size: [267, 104, 137], wall: 3, floor: 3, lid: 0 }, items: [], openings: [] }, { id: "pod", name: "센서 통", shell: { kind: "cylinder", diameter: 70, height: 90, wall: 2, floor: 2, lid: 2 }, items: [{ id: "cam", name: "카메라", kind: "sensor", size: [25, 24, 9], at: [0, 0, 2], basis: "datasheet" }], openings: [] }])
+,
+  tall: make([{ id: "stand", name: "스탠드", shell: { kind: "box", size: [140, 140, 900], wall: 3, floor: 3, lid: 3 }, items: [{ id: "drv", name: "LED 드라이버", kind: "board", size: [60, 40, 25], at: [0, 0, 3], basis: "datasheet" }], openings: [] }])
 } as const;
 
 /** 작동 목업 견본: 뚜껑이 열리고 불이 켜진다 (three.js) */

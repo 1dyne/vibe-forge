@@ -7,7 +7,7 @@ import { DEFAULT_CLEARANCE, WALL_LABEL, innerSpace, outerSize, type ShapeBody, t
 // 화면과 서버가 같은 함수를 쓴다(node 모듈을 쓰지 않는다). 글은 화면에 그대로 나가므로 짧게 쓴다.
 
 export type FitLevel = "fail" | "warn";
-export type FitCheck = { id: string; level: FitLevel; impossible: boolean; bodyId: string; items: string[]; message: string };
+export type FitCheck = { id: string; level: FitLevel; impossible: boolean; bodyId: string; items: string[]; message: string; /** 고칠 때 쓸 숫자. 화면에는 보이지 않고 달그락에게만 간다 */ hint?: string };
 export type BodyFit = { bodyId: string; status: "ok" | "warn" | "fail" | "impossible"; checks: FitCheck[]; /** 안 들어갈 때: 안쪽이 최소 이만큼은 돼야 한다(어림) */ needInner?: Vec3; /** 빈 자리 가운데 부품이 차지하는 비율(0~1) */ fill: number | null };
 export type FitReport = { status: BodyFit["status"]; bodies: BodyFit[]; checks: FitCheck[]; summary: string };
 
@@ -30,11 +30,11 @@ export function fitsAnyWay(size: Vec3, inner: Vec3, round: boolean): boolean {
   return PERMS.some(([a, b, c]) => (round ? Math.hypot(size[a], size[b]) <= inner[0] + EPS : size[a] <= inner[0] + EPS && size[b] <= inner[1] + EPS) && size[c] <= inner[2] + EPS);
 }
 
-type Add = (id: string, level: FitLevel, message: string, items?: string[], impossible?: boolean) => void;
+type Add = (id: string, level: FitLevel, message: string, items?: string[], impossible?: boolean, hint?: string) => void;
 
 function checkBody(body: ShapeBody): BodyFit {
   const checks: FitCheck[] = [];
-  const add: Add = (id, level, message, items = [], impossible = false) => checks.push({ id: `${body.id}:${id}`, level, impossible, bodyId: body.id, items, message });
+  const add: Add = (id, level, message, items = [], impossible = false, hint) => checks.push({ id: `${body.id}:${id}`, level, impossible, bodyId: body.id, items, message, ...(hint ? { hint } : {}) });
   const shell = body.shell;
   const inner = innerSpace(shell);
   const [ox, oy, oz] = outerSize(shell);
@@ -127,7 +127,7 @@ function portCheck(body: ShapeBody, item: ShapeItem, b: Box, half: Vec3, top: nu
     if (gap > PORT_REACH + EPS) add(`port-far:${item.id}`, "warn", `${item.name}: 뚜껑에서 ${r1(gap)}mm 아래예요.`, [item.id]);
     const [w, d] = [port.width ?? item.size[0], port.height ?? item.size[1]];
     const hit = body.openings.some((o) => o.wall === "top" && o.x - o.width / 2 <= item.at[0] - w / 2 + EPS && o.x + o.width / 2 >= item.at[0] + w / 2 - EPS && o.y - o.depth / 2 <= item.at[1] - d / 2 + EPS && o.y + o.depth / 2 >= item.at[1] + d / 2 - EPS);
-    if (!hit) add(`port-closed:${item.id}`, "fail", `${item.name}: 뚜껑 구멍 ${r1(w)}×${r1(d)}mm 필요.`, [item.id]);
+    if (!hit) add(`port-closed:${item.id}`, "fail", `${item.name}: 뚜껑 구멍이 없어요.`, [item.id], false, `구멍 자리: x ${r1(item.at[0])}, y ${r1(item.at[1])}, ${r1(w)}×${r1(d)}mm 이상`);
     return;
   }
   const along = port.wall === "front" || port.wall === "back" ? 0 : 1;
@@ -137,7 +137,7 @@ function portCheck(body: ShapeBody, item: ShapeItem, b: Box, half: Vec3, top: nu
   const [u0, u1, z0, z1] = [item.at[along] - w / 2, item.at[along] + w / 2, item.at[2] + (item.size[2] - h) / 2, item.at[2] + (item.size[2] + h) / 2];
   const side = body.openings.filter((o): o is Extract<ShapeOpening, { offset: number }> => o.wall === port.wall);
   const hit = side.some((o) => o.offset - o.width / 2 <= u0 + EPS && o.offset + o.width / 2 >= u1 - EPS && o.bottom <= z0 + EPS && o.bottom + o.height >= z1 - EPS);
-  if (!hit) add(`port-closed:${item.id}`, "fail", side.length ? `${item.name}: ${wall} 구멍이 어긋나요. 가운데 ${r1(item.at[along])}, 바닥 ${r1(z0)}mm에 ${r1(w)}×${r1(h)}mm.` : `${item.name}: ${wall} 벽에 구멍이 없어요.`, [item.id]);
+  if (!hit) add(`port-closed:${item.id}`, "fail", side.length ? `${item.name}: ${wall} 구멍이 어긋나요.` : `${item.name}: ${wall} 구멍이 없어요.`, [item.id], false, `구멍 자리: offset ${r1(item.at[along])}, bottom ${r1(z0)}, ${r1(w)}×${r1(h)}mm 이상`);
 }
 
 /** 기록 전체의 검사. units는 회로에 있는 장치들: 어느 몸체에도 없는 장치를 알려 준다 */
@@ -158,7 +158,7 @@ export function fitBrief(record: ShapeRecord, report: FitReport): string {
   const nameOf = (id: string) => record.bodies.find((x) => x.id === id)?.name ?? "";
   const lines = [`맞음새: ${report.summary}`];
   const sorted = [...report.checks].sort((a, b) => Number(b.impossible) - Number(a.impossible) || (a.level === b.level ? 0 : a.level === "fail" ? -1 : 1));
-  for (const c of sorted.slice(0, 24)) lines.push(`- [${c.impossible ? "안 들어감" : c.level === "fail" ? "고칠 것" : "살필 것"}] ${nameOf(c.bodyId) ? `${nameOf(c.bodyId)} · ` : ""}${c.message}`);
+  for (const c of sorted.slice(0, 24)) lines.push(`- [${c.impossible ? "안 들어감" : c.level === "fail" ? "고칠 것" : "살필 것"}] ${nameOf(c.bodyId) ? `${nameOf(c.bodyId)} · ` : ""}${c.message}${c.hint ? ` (${c.hint})` : ""}`);
   for (const b of report.bodies) if (b.needInner) lines.push(`- ${nameOf(b.bodyId)}: 안쪽이 ${b.needInner.join("×")}mm쯤은 돼야 해요(어림).`);
   return lines.join("\n");
 }

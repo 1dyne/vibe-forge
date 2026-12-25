@@ -39,7 +39,7 @@ type Mode = "none" | "cut" | "explode";
 const MINT = "#9DD2C8";
 const ITEM_COLOR: Record<ItemKind, string> = { board: "#3F8E7C", battery: "#5F6F92", connector: "#B4BAC0", display: "#2B3136", sensor: "#C98A4B", actuator: "#7C6FB8", other: "#9A948A" };
 const FAIL = "#D9534F";
-const HUMAN = { url: "/assets/human/male.glb", heightMm: 1730.4, wrist: [486.8, 207.6, 1060.9], tip: [548.4, 355.0, 935.4], thumb: [445.6, 338.2, 1013.7] } as const;
+const HUMAN = { url: "/assets/human/male.glb", heightMm: 1730.4, wrist: [486.8, 207.6, 1060.9], tip: [548.4, 355.0, 935.4], index: [517.0, 312.9, 1020.2], pinky: [544.9, 254.5, 988.1] } as const;
 
 // ── 아이콘 (선으로만) ────────────────────────────────────────────────────────
 const I = ({ d, fill }: { d: string; fill?: boolean }) => <svg viewBox="0 0 24 24" width="20" height="20" fill={fill ? "currentColor" : "none"} stroke={fill ? "none" : "currentColor"} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
@@ -63,7 +63,12 @@ const ICON = {
 } as const;
 
 const sizeLabel = (s: Vec3) => s.map((v) => Math.round(v * 10) / 10).join(" × ");
-const rangeText = (low: string, high: string) => (low === high ? low : `${low}~${high}`);
+/** 범위를 짧게: 단위가 같으면 한 번만 쓴다 (73~110g, 6.5~12시간) */
+const rangeText = (low: string, high: string) => {
+  if (low === high) return low;
+  const unit = /[^\d.]+$/.exec(high)?.[0] ?? "";
+  return unit && low.endsWith(unit) ? `${low.slice(0, -unit.length)}~${high}` : `${low}~${high}`;
+};
 
 type SceneApi = { select: (ids: string[]) => void; setMode: (mode: Mode, amount: number) => void; setSpin: (on: boolean) => void; setReference: (on: boolean) => void; setTheme: (dark: boolean) => void };
 
@@ -178,8 +183,8 @@ function Stage({ record, failed, selected, mode, amount, spin, reference, refKin
       // 바닥: 10mm 눈금. 크기를 눈으로 가늠하게 한다
       const all = new three.Box3(); for (const n of nodes) all.union(n.box);
       const span = Math.max(all.max.x - all.min.x, all.max.z - all.min.z);
-      const cell = span > 600 ? 100 : 10;
-      const cells = Math.min(80, Math.ceil((span * 2.2) / cell / 2) * 2);
+      const cell = span > 600 || refKind === "body" ? 100 : 10;
+      const cells = Math.min(80, Math.max(cell === 10 ? 44 : 20, Math.ceil((span * 2.2) / cell / 2) * 2));
       const grid = new three.GridHelper(cells * cell, cells, "#7fb8ad", "#b9cfca");
       const gridMat = grid.material as T.LineBasicMaterial; gridMat.transparent = true; gridMat.opacity = 0.35;
       grid.position.set((all.min.x + all.max.x) / 2, -0.05, (all.min.z + all.max.z) / 2);
@@ -210,8 +215,9 @@ function Stage({ record, failed, selected, mode, amount, spin, reference, refKin
           // 손만 떼어 낸다: 손목에서 손끝 쪽에 있는 삼각형만 남기고, 바닥에 눕힌다
           const mm = (v: readonly number[]) => new three.Vector3(v[0], v[2], v[1]);
           const wrist = mm(HUMAN.wrist), dir = mm(HUMAN.tip).sub(wrist).normalize();
-          const thumb = mm(HUMAN.thumb).sub(wrist);
-          const normal = new three.Vector3().crossVectors(dir, thumb).normalize();
+          // 손바닥의 가로 방향은 검지·새끼 손가락 뿌리를 잇는 선이다
+          const across = mm(HUMAN.pinky).sub(mm(HUMAN.index));
+          const normal = new three.Vector3().crossVectors(dir, across).normalize();
           const side = new three.Vector3().crossVectors(normal, dir).normalize();
           const out: number[] = [];
           const v = new three.Vector3();
@@ -239,12 +245,14 @@ function Stage({ record, failed, selected, mode, amount, spin, reference, refKin
           refGroup.add(hand);
         } catch { if (!disposed && refKind === "hand") fallbackHand(); }
       };
+      // 견줄 것은 고른 몸체의 오른쪽에, 앞쪽 끝을 맞춰 놓는다(물건을 가리지 않게)
       const placeReference = (target: T.Box3) => {
+        refGroup.position.set(0, 0, 0); refGroup.updateMatrixWorld(true);
         refBox = new three.Box3().setFromObject(refGroup);
         if (refBox.isEmpty()) return;
         const w = refBox.max.x - refBox.min.x;
-        refGroup.position.x += target.max.x + Math.max(12, w * 0.12) - refBox.min.x;
-        refGroup.position.z += (target.min.z + target.max.z) / 2 - (refBox.min.z + refBox.max.z) / 2;
+        refGroup.position.set(target.max.x + Math.max(14, w * 0.15) - refBox.min.x, 0, target.max.z - refBox.max.z);
+        refGroup.updateMatrixWorld(true);
         refBox = new three.Box3().setFromObject(refGroup);
       };
 
@@ -285,7 +293,6 @@ function Stage({ record, failed, selected, mode, amount, spin, reference, refKin
         shown = nodes.filter((n) => !ids.length || ids.includes(n.id));
         if (!shown.length) shown = nodes;
         for (const n of nodes) n.group.visible = shown.includes(n);
-        refGroup.position.set(0, 0, 0);
         placeReference(focusBox());
         applyMode(); frame();
       };
@@ -387,7 +394,7 @@ export function MockupView({ record, source = "record", fit, facts, ownBed, live
 
   const toggle = (m: Mode) => setMode((cur) => (cur === m ? "none" : m));
   const tool = (key: string, label: string, icon: keyof typeof ICON, on: boolean, onClick: () => void) => <button key={key} type="button" className={css.tool} aria-label={label} title={label} aria-pressed={on} onClick={onClick}><I d={ICON[icon]} /></button>;
-  const levelIcon = (c: FitCheck) => (c.impossible ? "no" : c.level === "fail" ? "warn" : "info");
+  const levelIcon = (c: FitCheck) => (c.impossible ? "no" : c.level === "fail" ? "warn" : "info") as keyof typeof ICON;
 
   return <section className={[css.root, className].filter(Boolean).join(" ")} data-theme={dark ? "dark" : "light"} aria-label="목업">
     <div className={css.stage}>
@@ -412,12 +419,18 @@ export function MockupView({ record, source = "record", fit, facts, ownBed, live
         </>}
       </div>
 
+      {!showLive && <div className={css.corner}>
+        <button type="button" className={css.status} data-status={status} aria-expanded={openFit} aria-label="맞음새" title="맞음새" onClick={() => { setOpenFit((v) => !v); setOpenInfo(false); }} disabled={!checks.length}>
+          <I d={ICON[status === "ok" ? "ok" : status === "impossible" ? "no" : "warn"]} />{checks.length > 0 && <b>{checks.length}</b>}
+        </button>
+        {totals && <button type="button" className={css.more} aria-expanded={openInfo} aria-label="어림 기준" title="어림 기준" onClick={() => { setOpenInfo((v) => !v); setOpenFit(false); }}><span aria-hidden="true">±</span></button>}
+      </div>}
       {mode !== "none" && !showLive && webgl && <input className={css.slider} type="range" min="0" max="1" step="0.01" value={amount} aria-label={mode === "cut" ? "단면" : "분해"} onChange={(e) => setAmount(Number(e.target.value))} />}
       {source !== "record" && !showLive && <span className={css.rough}>어림</span>}
     </div>
 
     <div className={css.facts}>
-      <div className={css.fact} title="크기 (mm)"><I d={ICON.ruler} /><b>{body ? sizeLabel(outerSize(body.shell)) : `${record.bodies.length}개`}</b>{body && <small>mm</small>}</div>
+      <div className={css.fact} title={body ? "크기 (mm)" : "몸체"}><I d={body ? ICON.ruler : ICON.cube} /><b>{body ? sizeLabel(outerSize(body.shell)) : `${record.bodies.length}개`}</b>{body && <small>mm</small>}</div>
       {totals && <>
         <div className={css.fact} title="프린터 판">
           <I d={ICON.bed} />
@@ -427,10 +440,6 @@ export function MockupView({ record, source = "record", fit, facts, ownBed, live
         <div className={css.fact} title="필라멘트"><I d={ICON.weight} /><b>{rangeText(gramsText(totals.grams.low), gramsText(totals.grams.high))}</b></div>
         <div className={css.fact} title="출력 시간"><I d={ICON.clock} /><b>{rangeText(durationText(totals.minutes.low), durationText(totals.minutes.high))}</b></div>
       </>}
-      <button type="button" className={css.status} data-status={status} aria-expanded={openFit} aria-label="맞음새" title="맞음새" onClick={() => { setOpenFit((v) => !v); setOpenInfo(false); }} disabled={!checks.length}>
-        <I d={ICON[status === "ok" ? "ok" : status === "warn" ? "info" : status === "fail" ? "warn" : "no"]} />{checks.length > 0 && <b>{checks.length}</b>}
-      </button>
-      {totals && <button type="button" className={css.more} aria-expanded={openInfo} aria-label="어림 기준" title="어림 기준" onClick={() => { setOpenInfo((v) => !v); setOpenFit(false); }}><I d={ICON.info} /></button>}
     </div>
 
     {openFit && checks.length > 0 && <ul className={css.checks}>

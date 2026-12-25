@@ -15,7 +15,7 @@ export function ConceptView({ project }: { project: LocalProject }) {
   const concept = all.find((c) => c.id === pick) ?? all[0];
   if (!concept) return null;
   return <div className="concept-view">
-    <div className="artifact-title"><span className="pill">{concept.kind === "live" ? "작동 목업 · 직접 움직여 보세요" : "스케치 · 어림 그림"}</span><h3>{concept.title}</h3></div>
+    <div className="artifact-title"><span className="pill">{concept.kind === "live" ? "작동 목업" : "스케치 · 어림 그림"}</span><h3>{concept.title}</h3></div>
     {all.length > 1 && <div className="concept-tabs" role="tablist" aria-label="스케치 고르기">{all.map((c) => <button type="button" role="tab" key={c.id} aria-selected={c.id === concept.id} className={c.id === concept.id ? "active" : ""} onClick={() => setPick(c.id)}>{c.title}</button>)}</div>}
     {concept.note && <p className="concept-note">{concept.note}</p>}
     {concept.kind === "live" ? <ConceptLive key={concept.id + concept.createdAt} concept={concept} /> : concept.kind === "3d" ? <Concept3D key={concept.id + concept.createdAt} concept={concept} projectId={project.id} /> : concept.image && <a className="concept-image" href={concept.image.dataUrl} download={concept.image.name}><img src={concept.image.dataUrl} alt={concept.title} /></a>}
@@ -29,9 +29,9 @@ function ConceptLive({ concept }: { concept: ConceptSketch }) {
   const [big, setBig] = useState(false);
   const doc = useMemo(() => liveDocument(concept.html ?? "", typeof window === "undefined" ? "" : window.location.origin), [concept.html]);
   return <div className={big ? "mockup-view concept-live big" : "mockup-view concept-live"}>
-    <div className="view-toolbar"><span>목업 안의 단추를 눌러 움직여 보세요</span><span><button onClick={() => setRun((n) => n + 1)}>처음부터 다시</button> <button onClick={() => setBig((b) => !b)}>{big ? "작게" : "크게 보기"}</button></span></div>
+    <div className="view-toolbar"><span /><span><button onClick={() => setRun((n) => n + 1)}>다시</button> <button onClick={() => setBig((b) => !b)}>{big ? "작게" : "크게"}</button></span></div>
     <iframe key={run} className="concept-live-frame" title={concept.title} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={doc} />
-    {!!concept.keeps?.length && <div className="concept-keeps"><b>이 목업에서 정한 것 (달그락이 바꾸려면 먼저 물어봐요)</b><ul>{concept.keeps.map((k, i) => <li key={i}>{k}</li>)}</ul></div>}
+    {!!concept.keeps?.length && <div className="concept-keeps"><b>정한 것</b><ul>{concept.keeps.map((k, i) => <li key={i}>{k}</li>)}</ul></div>}
   </div>;
 }
 
