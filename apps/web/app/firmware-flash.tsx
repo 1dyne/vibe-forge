@@ -7,6 +7,8 @@ import { classifyLine, firmwareOf, lastFlash, notesOf, type FirmwareNotes } from
 import { hasUnits, unitsOf, UPLOAD_LABEL, type DesignUnit } from "../lib/units";
 import { unitFiles } from "../lib/units-linux";
 import { ideSteps, symptoms, webSteps, type EasyStep } from "../lib/firmware-steps";
+import { fillSlots, findSlots, type SecretSlot, type SecretValues } from "../lib/device/secret-slots";
+import { FirmwareSecrets } from "./firmware-secrets";
 import { flasher, fromBase64, isMobile, pickPort, readLines, serialApi, sha256Hex, type SerialSession, type WebSerialPort } from "../lib/esp-flasher";
 
 // 테스트 탭의 "펌웨어 올리기 + 시리얼 창". 화면이 스스로 길을 고른다:
@@ -75,6 +77,7 @@ function ExpectCard({ c, lines, onAction, busy }: { c: TestCase; lines: string[]
   </article>;
 }
 
+const SECRET_ORDER = (found: SecretSlot[]) => found.filter((slot, i) => found.findIndex((x) => x.id === slot.id) === i);
 const HOW: Record<string, string> = { web: "이 화면에서", ide: "Arduino IDE로", helper: "연결 앱이 내 컴퓨터에서 (연결 앱 창에서 허락)", copy: "파일을 옮겨서" };
 
 /** 장치가 여럿이면 장치를 고르게 하고, 고른 장치에 맞는 올리는 길을 보여 준다 */
@@ -146,6 +149,9 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
 
   const [compile, setCompile] = useState<CompileView>(idleCompile);
   const binary = useRef<Array<{ name: string; offset: number; data: Uint8Array }> | null>(null);
+  // 올릴 때만 넣는 값: 이 화면의 메모리에만 있다. 서버로 보내지 않는다
+  const [slots, setSlots] = useState<SecretSlot[]>([]);
+  const [secrets, setSecrets] = useState<SecretValues>({});
   const port = useRef<WebSerialPort | null>(null);
   const [portReady, setPortReady] = useState(false);
   const [flash, setFlash] = useState<FlashView>({ state: "idle", percent: 0, part: "", error: null });
@@ -188,6 +194,7 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
         const bj = await b.json().catch(() => null);
         if (!b.ok || !bj) { setCompile((c) => ({ ...c, state: "failed", problems: [{ file: null, line: null, raw: "", plain: bj?.error ?? "만든 파일을 받지 못했어요.", next: "다시 눌러 주세요." }] })); return; }
         binary.current = bj.images.map((im: { name: string; offset: number; base64: string }) => ({ name: im.name, offset: im.offset, data: fromBase64(im.base64) }));
+        setSlots(SECRET_ORDER(binary.current!.flatMap((b) => findSlots(b.data))));
         setCompile((c) => ({ ...c, state: "ready", images: s.result.images, version: s.result.version ?? c.version, log: s.result.log }));
         return;
       }
@@ -227,7 +234,9 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
     await stopSerial();
     setFlash({ state: "flashing", percent: 0, part: "", error: null });
     try {
-      await flasher()(port.current, binary.current, { progress: (p) => setFlash((f) => ({ ...f, percent: Math.round(((p.part - 1) * 100 + p.percent) / p.parts), part: `${p.part}/${p.parts}` })), log: () => {} });
+      // 빈자리가 있는 묶음은 사본에 값을 써 넣어 올린다. 받은 묶음(binary.current)은 그대로 둔다
+      const parts = await Promise.all(binary.current.map(async (b) => findSlots(b.data).length ? { ...b, data: (await fillSlots(b.data, secrets)).image } : b));
+      await flasher()(port.current, parts, { progress: (p) => setFlash((f) => ({ ...f, percent: Math.round(((p.part - 1) * 100 + p.percent) / p.parts), part: `${p.part}/${p.parts}` })), log: () => {} });
       setFlash({ state: "done", percent: 100, part: "", error: null });
       const app = binary.current.find((b) => b.offset >= 0x10000) ?? binary.current.at(-1)!;
       await record({ method: "web", ok: true, version: compile.version, sha256: await sha256Hex(app.data) });
@@ -259,7 +268,8 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
               {compile.state === "ready" && <p className="fw-ok" role="status">준비됐어요{compile.version ? ` (v${compile.version})` : ""}. 파일 {compile.images.length}개, 모두 {Math.round(compile.images.reduce((n, i) => n + i.size, 0) / 1024)}KB.</p>}
               {compile.state === "failed" && <div className="fw-problems" role="alert"><b>펌웨어를 만들지 못했어요</b><ul>{compile.problems.map((p, i) => <li key={i}><p>{p.plain}{p.file && <small> ({p.file}{p.line ? ` ${p.line}번째 줄` : ""})</small>}</p><p className="fw-next">할 일: {p.next}</p>{p.raw && <code>{p.raw}</code>}</li>)}</ul>{compile.log && <details><summary>원래 오류 글 보기</summary><pre>{compile.log.slice(-4000)}</pre></details>}</div>}</>,
             port: <><button disabled={flash.state === "flashing"} onClick={connect}>② 보드 연결하기</button>{portReady && <span className="fw-ok" role="status">연결됐어요</span>}</>,
-            flash: <><button className="primary" disabled={!portReady || compile.state !== "ready" || flash.state === "flashing"} onClick={startFlash}>③ 보드에 올리기</button>
+            flash: <><FirmwareSecrets slots={compile.state === "ready" ? slots : []} values={secrets} onChange={setSecrets} disabled={flash.state === "flashing"} />
+              <button className="primary" disabled={!portReady || compile.state !== "ready" || flash.state === "flashing"} onClick={startFlash}>③ 보드에 올리기</button>
               {flash.state === "flashing" && <div className="fw-progress" role="progressbar" aria-valuenow={flash.percent} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${flash.percent}%` }} /><span>{flash.percent}% 올리는 중… 케이블을 건드리지 마세요</span></div>}
               {flash.state === "done" && <p className="fw-ok" role="status">다 올렸어요. 아래 시리얼 창을 봐 주세요.</p>}
               {flash.state === "failed" && <p className="fw-problems" role="alert">올리지 못했어요: {flash.error}<br />‘잘 안 되면’의 ‘연결 중…에서 멈춰요’를 봐 주세요.</p>}</>

@@ -7,6 +7,7 @@ import { compileNote, firmwareMain, pinDefs, pinMismatches, scopesOf, PIN_FIX, t
 import { CodeError } from "./ops";
 import { recordCompile, withCodeSpace } from "./service";
 import type { CodeActor, CodeSpace } from "./types";
+import { MASKED_COMPILE_NOTE, stripSketchSecrets } from "../device/secret-slots";
 
 // 코드 작업 공간의 펌웨어를 컴파일해 "브라우저에서 올리기"로 넘긴다.
 //
@@ -20,7 +21,7 @@ import type { CodeActor, CodeSpace } from "./types";
 
 export type CodeProblem = { path: string | null; line: number | null; column: number | null; message: string; plain: string; next: string; excerpt: string | null };
 export type CompileOutcome =
-  | { status: "done"; ok: boolean; jobId: string; board: string; version: string | null; problems: CodeProblem[]; logTail: string; images: ImageMeta[]; by: "server" | "helper"; isolation: string | null; remaining: { hour: number; day: number }; /** 장치를 따로 적은 설계일 때 컴파일한 장치 */ unit: { id: string; name: string } | null }
+  | { status: "done"; ok: boolean; jobId: string; board: string; version: string | null; problems: CodeProblem[]; logTail: string; images: ImageMeta[]; by: "server" | "helper"; isolation: string | null; remaining: { hour: number; day: number }; /** 값을 가리고 보낸 비밀 파일 이름 */ masked?: string[]; /** 장치를 따로 적은 설계일 때 컴파일한 장치 */ unit: { id: string; name: string } | null }
   | { status: "refused"; code: "no_board" | "no_firmware" | "not_arduino" | "pins" | "rate" | "busy" | "unavailable" | "too_large" | "pick_unit" | "no_unit" | "linux"; reason: string; details?: string[]; /** 고를 수 있는 장치(pick_unit·no_unit일 때) */ units?: Array<{ id: string; name: string; board: string; compilable: boolean }> };
 
 const stateKey = Symbol.for("dalgeurak.codeCompile");
@@ -61,7 +62,7 @@ const SKETCH_EXT = /\.(ino|h|hpp|c|cc|cpp|S)$/i;
 export const MAX_FIRMWARE_BYTES = 400_000;
 
 /** 작업 공간에서 컴파일할 파일 묶음: 중심 .ino가 있는 폴더의 소스(와 그 아래 src/)를 한 스케치로 */
-export function sketchFromSpace(space: Pick<CodeSpace, "files">, unitDir?: string): { sketchName: string; dir: string; main: string; version: string | null; files: Array<{ name: string; content: string }> } | null {
+export function sketchFromSpace(space: Pick<CodeSpace, "files">, unitDir?: string): { sketchName: string; dir: string; main: string; version: string | null; files: Array<{ name: string; content: string }>; masked: string[] } | null {
   // unitDir을 주면 그 장치 폴더 안의 것만 본다(다른 장치의 코드가 섞이면 안 된다)
   const { main, version } = firmwareMain(space, unitDir);
   if (!main || !/\.ino$/i.test(main)) return null;
@@ -76,9 +77,9 @@ export function sketchFromSpace(space: Pick<CodeSpace, "files">, unitDir?: strin
     if (/\.ino$/i.test(rest) && file.path !== main) continue;
     files.push({ name: file.path === main ? `${sketchName}.ino` : rest, content: file.content });
   }
-  const example = files.find((f) => f.name === "secrets.example.h");
-  if (example && !files.some((f) => f.name === "secrets.h") && files.some((f) => /#\s*include\s*"secrets\.h"/.test(f.content))) files.push({ name: "secrets.h", content: example.content });
-  return { sketchName, dir, main, version, files };
+  // 비밀 값은 컴파일하는 곳으로 보내지 않는다(lib/device/secret-slots.ts)
+  const masked = stripSketchSecrets(files);
+  return { sketchName, dir, main, version, files, masked };
 }
 
 /** 컴파일러 글에서 "파일:줄:칸: error: 글"을 모두 뽑는다 */
@@ -227,6 +228,7 @@ export async function compileCodeSpace(input: { userId: string; project: LocalPr
   try { job = enqueueCompile({ userId, projectId: project.id, version: sketch.version, request: { fqbn: board.fqbn, core: board.core, coreUrl: board.coreUrl, coreVersion: board.coreVersion ?? null, chip: board.chip, layout: board.layout, sketchName: sketch.sketchName, files: sketch.files } }); }
   catch (error) { if (error instanceof CompileError) return { status: "refused", code: "busy", reason: error.message }; throw error; }
   input.onJob?.(job.id);
+  if (sketch.masked.length) pushCompileStatus(job.id, userId, MASKED_COMPILE_NOTE(sketch.masked));
   let by: "server" | "helper" = "helper";
   let isolation: string | null = null;
   if (compiler.available) {
@@ -248,7 +250,7 @@ export async function compileCodeSpace(input: { userId: string; project: LocalPr
     : result.problems.map((p) => ({ path: p.file ? space.files.find((f) => f.path.endsWith(p.file!))?.path ?? p.file : null, line: p.line, column: null, message: p.raw, plain: p.plain, next: p.next, excerpt: null }));
   const app = result.images.find((i) => i.name === "app.bin" || i.name.startsWith("firmware.")) ?? result.images[result.images.length - 1];
   await recordCompile(project.id, project.ownerId ?? null, { at: result.finishedAt, ok: result.ok, board: board.boardName, version: result.version, by: input.by, ...(unit ? { unitId: unit.id } : {}), problems: problems.slice(0, 5).map((p) => ({ file: p.path, line: p.line, plain: p.plain })), ...(app ? { size: app.size, sha256: app.sha256 } : {}) }).catch(() => {});
-  return { status: "done", ok: result.ok, jobId: job.id, board: board.boardName, version: result.version, problems, logTail: result.log.slice(-4000), images: result.images, by, isolation, remaining: compileRemaining(userId, input.now), unit };
+  return { status: "done", ok: result.ok, jobId: job.id, board: board.boardName, version: result.version, problems, logTail: result.log.slice(-4000), images: result.images, by, isolation, remaining: compileRemaining(userId, input.now), unit, masked: sketch.masked };
 }
 
 // ─── 올리기 카드의 "펌웨어 만들기" (연결 앱 없이) ─────────────────────
@@ -296,6 +298,7 @@ export async function startFlashCompile(input: { userId: string; project: LocalP
   let job: CompileJob;
   try { job = enqueueCompile({ userId, projectId: project.id, version: sketch.version, request: { fqbn: board.fqbn, core: board.core, coreUrl: board.coreUrl, coreVersion: board.coreVersion ?? null, chip: board.chip, layout: board.layout, sketchName: sketch.sketchName, files: sketch.files } }); }
   catch (error) { if (error instanceof CompileError) return { status: "refused", code: "busy", reason: error.message }; throw error; }
+  if (sketch.masked?.length) pushCompileStatus(job.id, userId, MASKED_COMPILE_NOTE(sketch.masked));
   void runOnServer({ userId, job, board, sketchName: sketch.sketchName, files: sketch.files, remote: compiler.mode === "remote", now: input.now })
     .catch(() => { try { failCompile(job.id, userId, "서버에서 컴파일을 돌리지 못했어요.", "잠시 뒤 다시 눌러 주세요."); } catch { /* 일이 이미 끝났거나 지워졌다 */ } });
   return { status: "started", jobId: job.id, board: board.boardName, version: sketch.version, files: sketch.files.map((f) => f.name) };
@@ -305,7 +308,8 @@ export async function startFlashCompile(input: { userId: string; project: LocalP
 export function outcomeText(outcome: CompileOutcome): string {
   if (outcome.status === "refused") return [outcome.reason, ...(outcome.details ?? []).map((d) => `- ${d}`)].join("\n");
   const left = `남은 컴파일: 이번 시간 ${outcome.remaining.hour}번, 오늘 ${outcome.remaining.day}번.`;
-  if (outcome.ok) return `컴파일이 됐어요(${outcome.unit ? `${outcome.unit.name} · ` : ""}${outcome.board}${outcome.version ? ` · v${outcome.version}` : ""}). 사람이 코드 화면의 '보드에 올리기'를 누르면 브라우저에서 보드로 올릴 수 있어요. 컴파일이 됐다는 것은 문법이 맞다는 뜻이고, 보드에서 기대대로 도는지는 사람이 올려서 확인해야 해요.\n${left}`;
+  const masked = outcome.masked?.length ? `\n${MASKED_COMPILE_NOTE(outcome.masked)} 사용자에게 값을 대화에 적어 달라고 하지 마세요.` : "";
+  if (outcome.ok) return `컴파일이 됐어요(${outcome.unit ? `${outcome.unit.name} · ` : ""}${outcome.board}${outcome.version ? ` · v${outcome.version}` : ""}). 사람이 코드 화면의 '보드에 올리기'를 누르면 브라우저에서 보드로 올릴 수 있어요. 컴파일이 됐다는 것은 문법이 맞다는 뜻이고, 보드에서 기대대로 도는지는 사람이 올려서 확인해야 해요.${masked}\n${left}`;
   const lines = outcome.problems.map((p) => `- ${p.path ?? "(파일 모름)"}${p.line ? `:${p.line}` : ""}${p.column ? `:${p.column}` : ""} ${p.message}${p.excerpt ? `\n    > ${p.excerpt}` : ""}`);
   return `컴파일 오류가 ${outcome.problems.length}개 있어요(${outcome.unit ? `${outcome.unit.name} · ` : ""}${outcome.board}). 그 줄을 code_read로 읽고 code_edit로 고친 뒤 다시 컴파일해 주세요.\n${lines.join("\n") || outcome.logTail.slice(-1500)}\n${left}`;
 }
