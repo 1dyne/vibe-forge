@@ -87,11 +87,6 @@ export function ReleasePanel({ project, onProject }: { project: LocalProject; on
       <p className="muted">완성하면 설계가 잠겨서 달그락이 설계를 바꾸지 않아요. 문제 적기는 계속 할 수 있어요.</p>
       <div className="qa-actions"><button className="vf-primary" disabled={busy} onClick={async () => { if (await post("release", { action: "complete", note: note.trim() })) { setStep("idle"); setNote(""); } }}>{open.length > 0 || failed > 0 ? `그래도 v${s.version}으로 남기기` : `v${s.version} 완성하기`}</button><button className="vf-link" onClick={() => setStep("idle")}>그만두기</button></div>
     </div> : <div className="qa-actions"><button className="vf-primary" disabled={!s.canComplete} onClick={() => setStep("note")}>완성</button></div>}
-    {s.canDeclareBuilt && <div className="release-confirm">
-      <b>이미 만든 기기</b>
-      <p className="muted">달그락이 적은 부품과 배선을 v{s.version}로 남겨요. 단계와 QA는 건너뛰고, 직접 알려 준 것으로 표시돼요.</p>
-      <div className="qa-actions"><button className="vf-primary" disabled={busy} onClick={() => { if (confirm("지금 적힌 부품과 배선이 가지고 있는 기기와 같나요? v1로 남기면 설계가 잠기고, v2를 시작해서 고쳐요.")) void post("release", { action: "declare_built", note: note.trim() }); }}>이미 만든 기기예요</button></div>
-    </div>}
     {error && <p className="qa-error" role="alert">{error}</p>}
   </section>;
 }

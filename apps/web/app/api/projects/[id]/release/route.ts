@@ -48,6 +48,8 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         if (!p.existingDevice) throw new ReleaseError("이미 만든 기기로 들여온 설계가 없어요. 달그락에게 지금 기기의 부품과 배선을 먼저 알려 주세요.");
         p.release = declareBuilt(p, input.note, now);
         p.existingDevice = { ...p.existingDevice, declaredAt: now };
+        // 여기서 처음으로 영역별 도구가 열린다. 적어 두기만 한 동안에는 닫혀 있었다(lib/analysis.ts의 need_declare)
+        p.buildStart = { startedAt: now, by: "person" };
         // 실물이 이미 있으므로 대장간 단계로 둔다. 회로 승인 표시는 하지 않는다(단계마다 확인한 것이 아니다)
         p.workflow = { ...workflowFor(p), phase: "workshop" };
         say(`**v1**로 적었어요. ${DECLARED_LINE}\n\n고칠 것이 있으면 "v2 시작"을 눌러 주세요. 바꾸는 곳만 실물과 맞춰 보면서 고쳐요.`);

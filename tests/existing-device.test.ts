@@ -11,6 +11,9 @@ import { getProject } from "../apps/web/lib/local-project-store";
 import { vaultFor, withVault } from "../apps/web/lib/vault";
 import { declareGate, releaseSummary, versionContext } from "../apps/web/lib/release";
 import { computeImpact } from "../apps/web/lib/revision";
+import { gateOpen, gateState } from "../apps/web/lib/analysis";
+import { callsFor } from "../apps/web/lib/calls";
+import { imagineState, primaryFor } from "../apps/web/lib/forge-tabs";
 import type { BuildResult, LocalProject } from "../apps/web/lib/project-types";
 
 // 이미 만든 기기의 문: 단계마다 걷지 않고 지금 기기의 부품·배선을 적은 뒤, 사람이 "이미 만든 기기예요"를 누르면 v1이 된다.
@@ -59,6 +62,21 @@ describe("이미 만든 기기", () => {
     expect(p.existingDevice).toMatchObject({ working: "올린 물건의 무게를 휴대폰으로 보내요", unknowns: ["로드셀 선 색 순서"] });
     expect(releaseSummary(p)).toMatchObject({ canDeclareBuilt: true, canComplete: false, status: "building" });
 
+    // 적어 두기만 해서는 아무것도 열리지 않는다: 문은 닫혀 있고, 영역별 도구는 거절된다
+    expect(gateState(p)).toBe("need_declare");
+    expect(gateOpen(p)).toBe(false);
+    expect(p.buildStart?.startedAt ?? null).toBeNull();
+    for (const [name, args] of [["set_power_budget", {}], ["set_build_plan", {}], ["submit_circuit", { blueprint, review: {} }], ["set_firmware_notes", {}]] as const) {
+      const refused = await tool(name, { projectId: id, ...args });
+      expect(refused.isError, name).toBe(true);
+      expect(refused.content[0].text, name).toContain("이미 만든 기기예요");
+    }
+    expect((await tool("get_project", { projectId: id })).structuredContent!.buildStart).toMatchObject({ state: "need_declare", open: false });
+    // 사람을 부르는 것은 하나: "기기 확인", 상상하기 탭의 그 단추 자리
+    expect(imagineState(p)).toBe("declare");
+    expect(primaryFor(p, "imagine")).toBeNull();
+    expect(callsFor(p)).toEqual([{ id: "declare", label: "기기 확인", tab: "imagine", target: "declare" }]);
+
     // 로봇 계산 도구도 같은 길로 불린다(결과가 프로젝트에 남는다)
     const statics = await tool("check_robot_statics", { projectId: id, joints: [{ name: "어깨", armMm: 300, payloadG: 400, stallKgCm: 8.5 }], balance: { masses: [{ name: "몸", g: 500, xMm: 0, yMm: 0, zMm: 50 }], support: { xMinMm: -50, xMaxMm: 50, yMinMm: -50, yMaxMm: 50 } } });
     expect(statics.isError, statics.content?.[0]?.text).toBeFalsy();
@@ -76,6 +94,10 @@ describe("이미 만든 기기", () => {
     expect(record.declared).toMatchObject({ by: "person" });
     expect(record.firmwareVersion).toContain("v0.3");
     expect(p.workflow!.phase).toBe("workshop");
+    // 사람이 누른 뒤에야 문이 열린다
+    expect(gateState(p)).toBe("started");
+    expect(p.buildStart).toMatchObject({ by: "person" });
+    expect(callsFor(p).some((c) => c.id === "declare")).toBe(false);
     expect(p.workflow!.circuitApprovedAt ?? null).toBeNull();
     expect(versionContext(p, 1)!.text).toContain("이미 만든 기기");
     expect(p.messages.at(-1)!.text).toContain("사람이 이미 만든 기기라고 알려 준 버전");
