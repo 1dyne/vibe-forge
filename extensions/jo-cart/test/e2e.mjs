@@ -4,58 +4,15 @@
 // 그래서 이 시험이 확인하는 것은 '확장 프로그램의 흐름'과 '어댑터가 우리가 가정한 모양의 페이지에서 맞게 움직이는가'이다.
 // 진짜 네이버 페이지가 그 모양인지는 확인하지 못한다.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { createServer } from "node:https";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-
-const require = createRequire(import.meta.url);
-let chromium;
-try { ({ chromium } = require("playwright")); } catch { ({ chromium } = createRequire("/opt/node-tools/")("playwright")); }
+import { product, startFake, waitFor } from "./fake.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const dist = path.join(here, "..", "dist");
-const productHtml = await readFile(path.join(here, "fixtures", "product.html"), "utf8");
-const appHtml = await readFile(path.join(here, "fixtures", "app.html"), "utf8");
-const KINDS = { 1001: "plain", 1002: "options", 1003: "soldout", 1004: "login", 1005: "select", 1006: "plusonly", 1007: "gone", 1008: "silent", 1009: "captcha", 1010: "options" };
-const product = (id) => `https://smartstore.naver.com/teststore/products/${id}`;
-
-// 가짜 서버: 크로미움이 모든 호스트 이름을 이 서버로 보내게 한다(--host-resolver-rules). 그래서 밖으로는 아무 요청도 나가지 않는다.
-const profile = await mkdtemp(path.join(tmpdir(), "jo-cart-e2e-"));
-execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(profile, "key.pem"), "-out", path.join(profile, "cert.pem"), "-days", "1", "-subj", "/CN=jo-cart-test"], { stdio: "ignore" });
-const seen = { cart: [], buy: [], cartPage: 0, captcha: 0, loggedIn: false };
-const server = createServer({ key: await readFile(path.join(profile, "key.pem")), cert: await readFile(path.join(profile, "cert.pem")) }, (req, res) => {
-  const url = new URL(req.url, `https://${req.headers.host}`);
-  const send = (type, body, status = 200) => { res.writeHead(status, { "content-type": type, "access-control-allow-origin": "*", "cache-control": "no-store" }); res.end(body); };
-  const html = (body) => send("text/html; charset=utf-8", body);
-  const json = (body) => send("application/json", JSON.stringify(body));
-  if (url.hostname === "dalgrak.app" || url.hostname === "evil.example") return html(appHtml);
-  if (url.hostname === "nid.naver.com") return html(`<!doctype html><meta charset="utf-8"><h1>가짜 로그인</h1><input type="password"><button id="login">로그인</button><script>document.querySelector("#login").onclick=async()=>{await fetch("https://smartstore.naver.com/__login");location.href=new URLSearchParams(location.search).get("url")}</script>`);
-  if (url.hostname === "www.devicemart.co.kr") return html("<!doctype html><meta charset=utf-8><title>디바이스마트</title><h1>가짜 디바이스마트 상품</h1>");
-  if (url.hostname === "smartstore.naver.com") {
-    if (url.pathname === "/__cart") { seen.cart.push({ id: url.searchParams.get("id"), qty: url.searchParams.get("qty"), opt: url.searchParams.get("opt") }); return json({}); }
-    if (url.pathname === "/__buy") { seen.buy.push(url.searchParams.get("id")); return json({}); }
-    if (url.pathname === "/__login") { seen.loggedIn = true; return json({}); }
-    if (url.pathname === "/__session") return json({ loggedIn: seen.loggedIn });
-    if (url.pathname === "/__captcha_seen") { seen.captcha++; return json({}); }
-    if (url.pathname === "/cart") { seen.cartPage++; return html("<h1>장바구니</h1>"); }
-    const id = url.pathname.split("/").pop();
-    if (KINDS[id]) return html(productHtml.replace("__KIND__", KINDS[id]));
-  }
-  send("text/plain", "not found", 404);
-});
-await new Promise((done) => server.listen(0, "127.0.0.1", done));
-const context = await chromium.launchPersistentContext(path.join(profile, "chrome"), {
-  headless: false,
-  args: ["--headless=new", `--disable-extensions-except=${dist}`, `--load-extension=${dist}`, "--no-sandbox", "--no-proxy-server", "--ignore-certificate-errors", `--host-resolver-rules=MAP * 127.0.0.1:${server.address().port}`]
-});
+const { context, seen, close } = await startFake();
 
 const item = (id, over = {}) => ({ key: `n:part${id}`, name: `부품 ${id}`, refs: [], url: product(id), title: `상품 ${id}`, qty: 1, options: [], ...over });
 const job = (id, items) => ({ id, projectId: "p1", shop: "naver", shopName: "네이버", mode: "cart", items });
-const waitFor = async (probe, what, timeoutMs = 90_000) => { for (const end = Date.now() + timeoutMs; Date.now() < end; await new Promise((r) => setTimeout(r, 300))) { const got = await probe(); if (got) return got; } throw new Error(`기다리다 끝남: ${what}`); };
 const status = (page) => page.evaluate(() => window.lastStatus());
 const phase = (page, ...want) => waitFor(async () => { const s = await status(page); if (process.env.DEBUG) console.log(JSON.stringify(s?.state), context.pages().map((p) => p.url()).join(" ")); return s && want.includes(s.state.phase) ? s : null; }, `phase ${want.join("/")}`);
 const outcomes = (s) => Object.fromEntries(s.state.results.map((r) => [r.key.replace("n:part", ""), r.reason ? `${r.outcome}: ${r.reason}` : r.outcome]));
@@ -172,7 +129,5 @@ try {
 
   console.log(`\n통과 ${step}개`);
 } finally {
-  await context.close();
-  server.close();
-  await rm(profile, { recursive: true, force: true });
+  await close();
 }

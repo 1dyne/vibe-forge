@@ -18,9 +18,11 @@
 .shopHead b { font-size: 14px; }
 .shopHead .dim { flex: 1; }
 .dim { font-size: 12px; color: #6b7a76; white-space: nowrap; }
-.main, .ghost { display: inline-flex; align-items: center; gap: 4px; min-height: 34px; padding: 0 14px; border-radius: 10px; border: 1px solid #1fa37a; background: #1fa37a; color: #fff; font: inherit; font-weight: 600; font-size: 13px; cursor: pointer; text-decoration: none; white-space: nowrap; }
-.ghost { background: #fff; color: #0f6b4f; font-variant-numeric: tabular-nums; }
-.main:disabled { opacity: .5; cursor: default; }
+.card .main, .card .ghost { display: inline-flex; align-items: center; gap: 4px; min-height: 34px; padding: 0 14px; border-radius: 10px; border: 1px solid #1fa37a; background: #1fa37a; color: #fff; font: inherit; font-weight: 600; font-size: 13px; cursor: pointer; text-decoration: none; white-space: nowrap; }
+.card .ghost { background: #fff; color: #0f6b4f; font-variant-numeric: tabular-nums; }
+.card .main:hover { background: #178a67; }
+.card .ghost:hover { background: #e6f6f0; }
+.card .main:disabled { opacity: .5; cursor: default; background: #1fa37a; }
 .items { list-style: none; margin: 6px 0 0; padding: 0; }
 .items li { padding: 6px 0; }
 .items li + li { border-top: 1px dashed #e7edeb; }
