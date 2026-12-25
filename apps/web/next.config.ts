@@ -16,6 +16,8 @@ const securityHeaders = [
 
 const config: NextConfig = {
   devIndicators: false,
+  // Railway 테스트 환경은 개발 서버로 뜬다. 그 주소에서 온 요청을 막지 않게 한다 (운영 빌드에는 영향 없음).
+  allowedDevOrigins: ["*.up.railway.app"],
   poweredByHeader: false,
   // WASM을 스스로 읽는 패키지라 묶지 않고 그대로 쓴다.
   serverExternalPackages: ["manifold-3d"],
