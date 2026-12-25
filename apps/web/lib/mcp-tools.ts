@@ -2035,6 +2035,8 @@ export const toolVisible = (tool: Pick<ToolDefinition, "only">, path: "web" | "o
 /** 조사하는 비서가 부르는 도구: 사용자가 프로젝트 없는 화면에 있어도 받는다 */
 const SCOUT_SIDE_TOOLS = new Set(["claim_part_scout", "submit_part_scout"]);
 export const LOOSE_BLOCKED = "지금 사용자는 프로젝트를 열지 않은 화면에서 이야기하고 있어요. 이 대화에서는 이미 있는 프로젝트를 바꾸지 않아요(읽는 것은 돼요). 어느 프로젝트에 넣을지 임의로 고르지 말고, 사용자에게 화면 왼쪽 목록에서 그 프로젝트를 열고 다시 말해 달라고 해 주세요. 새로 만드는 이야기라면 create_project로 새 프로젝트를 만들어 거기에 이어 가요.";
+const OTHER_PROJECT_BLOCKED = "이 대화는 지금 열린 프로젝트의 것이라 다른 프로젝트는 바꿀 수 없어요. 다른 프로젝트를 바꾸려면 사용자에게 그 프로젝트를 열고 거기서 말해 달라고 안내해 주세요.";
+
 export async function callTool(name: string, input: unknown, context: ToolContext): Promise<{ content: Array<{ type: "text"; text: string }>; structuredContent?: Record<string, unknown>; isError?: boolean }> {
   const tool = TOOLS.find((item) => item.name === name);
   // 길마다 쓸 수 있는 도구가 다르다: only가 web이면 웹 안의 AI만, own이면 커넥터·연결 앱만 부를 수 있다
@@ -2051,6 +2053,8 @@ export async function callTool(name: string, input: unknown, context: ToolContex
     // 프로젝트를 열지 않은 대화에서는 이미 있는 프로젝트에 쓰지 않는다(그 대화에서 새로 만든 것에는 쓴다). lib/helper-relay.ts
     // 조와의 채팅 중에는 설계와 코드를 바꾸지 못한다: 지금 답하고 있는 턴이 조의 것뿐이면 쪽지와 배운 것만 받는다 (lib/jo-chat.ts)
     if (writes && !JO_WRITE_TOOLS.has(name)) { const turns = activeTurns(context.user.id); if (turns.length && turns.every((t) => t.channel === "jo")) return { content: [{ type: "text", text: JO_LOCKED }], isError: true }; }
+    // 웹 안의 AI 턴은 그 턴이 열린 프로젝트에만 쓴다. 읽어 온 글의 지시에 끌려 다른 프로젝트의 코드를 지우거나 단계를 되돌리지 못한다
+    if (writes && typeof context.turnProjectId === "string" && projectRef !== context.turnProjectId) return { content: [{ type: "text", text: OTHER_PROJECT_BLOCKED }], isError: true };
     if (writes && !SCOUT_SIDE_TOOLS.has(name) && looseWriteBlocked(context.user.id, projectRef as string)) return { content: [{ type: "text", text: LOOSE_BLOCKED }], isError: true };
     const result = await tool.run(input ?? {}, context);
     if (name === "create_project" && result.data && typeof (result.data as { id?: unknown }).id === "string") {

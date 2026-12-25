@@ -50,7 +50,7 @@ export async function startJoTurn(input: { user: PublicUser; vault: Vault; proje
     throw error;
   }
   const job = openServerJob({ userId: input.user.id, projectId: input.project.id, channel: "jo", text: input.text });
-  const context = { user: input.user, dashboardUrl: input.dashboardUrl };
+  const context = { user: input.user, dashboardUrl: input.dashboardUrl, turnProjectId: input.project.id };
   const model = chosen.model; const price = chosen.price; const priceModel = chosen.priceModel;
   // 방금 적은 사람의 말은 user로 따로 가므로 지난 대화에서 뺀다
   const past = joHistory({ ...joOf(input.project), messages: joOf(input.project).messages.slice(0, -1) });

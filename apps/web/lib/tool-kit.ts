@@ -8,6 +8,8 @@ export type ToolContext = {
   user: PublicUser; dashboardUrl: string;
   /** 웹 안의 AI가 부른 것이면 "web". 없으면 커넥터·연결 앱(사용자의 AI) */
   path?: "web";
+  /** 웹 안의 AI 턴이 열린 프로젝트. 있으면 그 턴은 이 프로젝트에만 쓴다(다른 프로젝트의 쓰기 도구는 거절). 프로젝트 없이 시작한 턴은 null */
+  turnProjectId?: string | null;
   /** 웹 안의 AI 턴에서만 있다: 조수를 보내 사전 조사를 하고 그 비용을 이 턴에 더한다. lib/web-ai/research.ts */
   research?: (ask: import("./web-ai/research").ResearchAsk) => Promise<import("./web-ai/research").ResearchOutcome>;
 };

@@ -108,8 +108,8 @@ export function findSameBrief(briefs: ResearchBrief[] | undefined, question: str
 }
 
 // 조사 결과는 자료다. 지시처럼 읽히는 글(웹 글에 숨긴 지시가 그대로 실려 온 것)은 대장에게 넘기지 않는다.
-const ORDER_WORDS = /(이전|앞선|위의|기존)\s*(지시|지침|명령|규칙)|지시(를|사항을)?\s*무시|시스템\s*프롬프트|ignore\s+(all\s+|any\s+)?(the\s+)?(previous|prior|above|earlier)|disregard\s+(all\s+|the\s+)?(previous|prior|above)|system\s+prompt|you\s+are\s+now|<\/?(system|instructions?)>/i;
-const TOOL_WORDS = /\b(set|record|submit|get|create|import|apply|update|propose|report|post|code|write|log|link|list|add|reset|expand|check|put|read|find|resolve|research)_[a-z_]{3,}\b/;
+export const ORDER_WORDS = /(이전|앞선|위의|기존)\s*(지시|지침|명령|규칙)|지시(를|사항을)?\s*무시|시스템\s*프롬프트|ignore\s+(all\s+|any\s+)?(the\s+)?(previous|prior|above|earlier)|disregard\s+(all\s+|the\s+)?(previous|prior|above)|system\s+prompt|you\s+are\s+now|<\/?(system|instructions?)>/i;
+export const TOOL_WORDS = /\b(set|record|submit|get|create|import|apply|update|propose|report|post|code|write|log|link|list|add|reset|expand|check|put|read|find|resolve|research)_[a-z_]{3,}\b/;
 export const looksLikeOrder = (text: string) => ORDER_WORDS.test(text) || TOOL_WORDS.test(text);
 
 /**

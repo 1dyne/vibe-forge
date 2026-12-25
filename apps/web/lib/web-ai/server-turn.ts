@@ -227,7 +227,8 @@ export async function startServerTurn(input: {
   const limitBound = fresh.room.leftUsd !== null && fresh.room.leftUsd <= fresh.credit.balanceUsd && fresh.room.leftUsd < ownMaxUsd ? fresh.room.hit ?? "month" : null;
 
   const job = openServerJob({ userId: input.user.id, projectId: input.project?.id ?? null, channel: input.channel, text: input.text });
-  const context = { user: input.user, dashboardUrl: input.dashboardUrl };
+  // 이 턴이 쓸 수 있는 프로젝트는 지금 열린 것 하나다(프로젝트 없이 시작한 턴은 lib/helper-relay.ts의 규칙을 따른다)
+  const context = { user: input.user, dashboardUrl: input.dashboardUrl, turnProjectId: input.project?.id ?? null };
   const run = withVault(input.vault, async () => {
     let result: TurnResult | null = null;
     let droppedPhotos: RejectedPhoto[] = [];
