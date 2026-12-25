@@ -2,6 +2,7 @@ import type { LocalProject } from "./project-types";
 import { ownedCounts, type OwnedHit } from "./owned-parts";
 import { hasUnits, unitsOf } from "./units";
 import { workflowFor } from "./workflow";
+import { carriedRefs } from "./carry-over";
 
 // 언제 사야 하는가. 부품목록은 지금까지 "구매 예정 / 주문 완료 / 수령 완료"만
 // 물었다. 그런데 처음 만드는 사람이 실제로 막히는 건 그게 아니라 "지금 사도
@@ -48,8 +49,13 @@ export function sourcingLines(project: LocalProject): SourcingLine[] {
   // 가진 수량을 앞 줄부터 나눠 쓴다. LED 하나로 LED 자리 둘을 채울 수 없고, 6개 필요한데 2개 있으면 4개만 사면 된다.
   const counts = ownedCounts(workflow.profile, components.map((c) => ({ ...c, qty: needOf(c.ref) })));
 
+  // 다음 버전: 앞 버전의 실물에 이미 달려 있는 부품은 다시 사지 않는다 (lib/carry-over.ts)
+  const carried = carriedRefs(project);
+
   return components.map((component, index) => {
     const { hit: owned, need, have, buy } = counts[index];
+    const from = carried.get(component.ref);
+    if (from != null) return { ref: component.ref, name: component.valueOrModel, verdict: "owned" as const, reason: `v${from}에서 쓰던 부품이에요. 그대로 써요.`, owned, need, have: need, buy: 0 };
     const mine = checks.filter((check) => (check.affectedRefs ?? []).includes(component.ref));
     const blocked = mine.find((check) => check.severity === "blocked" || check.verdict === "fail");
     const warned = mine.find((check) => check.severity === "warning" || check.verdict === "unknown");

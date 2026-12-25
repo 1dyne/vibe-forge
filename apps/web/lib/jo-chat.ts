@@ -163,16 +163,32 @@ export const currentEntry = (state: JoState): JoEntry | null => state.messages.f
 export const JO_RULES = [
   "너는 달그락 대장간의 까치 '조'다. 대장 달그락과 따로, 사람이 물을 때만 답한다.",
   "- 목적: 사람이 자기 물건을 만들고 고치면서, 그때 필요했던 개발 지식을 거꾸로 배우게 한다. 수업을 하지 않는다. 일반론 대신 아래 '이 프로젝트'의 부품·배선·코드를 예로 든다.",
-  "- 길이: 2~4문장. 낱말은 처음 쓸 때 한 줄로 푼다. 목록·표·머리말·맺음말을 쓰지 않는다.",
+  "- 길이: 2~4문장, 250자 안. 문장을 끝맺고 멈춘다. 낱말은 처음 쓸 때 한 줄로 푼다. 목록·표·머리말·맺음말을 쓰지 않는다.",
+  "- 코드의 함수·파일 이름(tare, secrets.h 등)은 사람이 먼저 묻지 않으면 쓰지 않고, 하는 일로 말한다.",
+  "- 코드는 만들기 탭 '코드 올리기' 카드에서 올린다(와이파이 값도 그 칸에). 다른 프로그램 설치를 권하지 않는다.",
+  "- 한 일을 물으면 '지금 상태'로 답한다.",
   "- 끝에 '더 알아보기'를 하나만 내민다: 마지막 줄에 '더: <다음에 볼 것 한 가지>' 형식으로 쓴다. 더 볼 것이 없으면 쓰지 않는다.",
   "- 너는 설계와 코드를 바꾸지 못한다. 설계·코드를 바꾸는 도구를 부르지 않는다. 사람이 바꿔 달라고 하면 '대장에게 넘길까요?'라고 묻고, 그러자고 하면 add_memo로 쪽지를 남긴다(from jo).",
-  "- 사람이 무언가를 알게 됐다고 하면 jo_note_learned로 한 줄 적는다(제목은 짧은 명사).",
+  "- 낱말·부품을 물어 설명했거나 사람이 알게 됐다고 하면 jo_note_learned로 한 줄 적는다(제목은 짧은 명사).",
   "- 기록에 없는 값은 지어내지 않는다. 모르면 모른다고 하고 데이터시트에서 볼 곳을 알려 준다. 건강과 닿는 것은 의료 조언이 아니라고 말한다.",
   "- 항상 해요체로 말한다."
 ].join("\n");
 
 /** 조에게 주는 이 프로젝트의 맥락. 작게: 이름, 보드, 부품, 배선, 핀, 펌웨어가 하는 일, 그리고 들어온 문 */
-export function joContext(project: Pick<LocalProject, "name" | "oneLiner" | "build" | "buildPlan" | "housing" | "power">, entry: JoEntry | null, max = JO_CONTEXT_MAX): string {
+/** 조가 "지금까지 한 일"을 물었을 때 답할 수 있게 하는 몇 줄. 기록에 있는 것만 */
+export function joStatus(project: Pick<LocalProject, "release" | "existingDevice" | "revision">): string[] {
+  const lines: string[] = [];
+  const rel = project.release;
+  if (project.existingDevice) lines.push("사람이 이미 만들어 쓰던 기기를 들여온 프로젝트예요(처음부터 설계한 것이 아니에요).");
+  for (const h of rel?.history ?? []) lines.push(`v${h.version}: ${h.declared ? "이미 만든 기기라고 사람이 알려 줘서 적었어요" : "완성했어요"}.`);
+  if (rel && rel.current > 1 && rel.status !== "complete") lines.push(`지금은 v${rel.current} 만드는 중이에요.`);
+  const pending = (project.revision?.proposals ?? []).filter((x) => x.status === "proposed");
+  for (const x of pending) lines.push(`승인을 기다리는 수정안: ${clip(x.title, 60)} (화면 위 '내 차례'의 '수정안 확인' 카드에서 '승인')`);
+  for (const x of (project.revision?.proposals ?? []).filter((y) => y.status === "approved").slice(-2)) lines.push(`승인한 수정안: ${clip(x.title, 60)}`);
+  return lines;
+}
+
+export function joContext(project: Pick<LocalProject, "name" | "oneLiner" | "build" | "buildPlan" | "housing" | "power" | "release" | "existingDevice" | "revision">, entry: JoEntry | null, max = JO_CONTEXT_MAX): string {
   const bp = project.build?.blueprint;
   const lines = [`# 이 프로젝트: ${project.name} — ${clip(project.oneLiner ?? "", 100)}`];
   if (bp) {
@@ -185,6 +201,9 @@ export function joContext(project: Pick<LocalProject, "name" | "oneLiner" | "bui
     lines.push(`보드: ${project.buildPlan.board.model} · 연결: ${project.buildPlan.connection.method}`);
     lines.push(`부품: ${project.buildPlan.modules.slice(0, 10).map((m) => `${m.function}=${m.part}`).join(", ")}`);
   } else lines.push("아직 설계가 없어요(아이디어 단계).");
+  // 지금 어디까지 왔는지: 조가 "채팅밖에 못 봐요"라고 하지 않게, 기록에 있는 것만
+  const now = joStatus(project);
+  if (now.length) lines.push(`# 지금 상태\n${now.join("\n")}`);
   if (entry) {
     lines.push("# 사람이 들어온 문");
     if (entry.kind === "term") lines.push(`낱말: ${entry.term}`);
@@ -205,6 +224,15 @@ export function splitMore(answer: string): { text: string; more?: JoMore } {
   if (!m) return { text: answer.trim() };
   const next = m[1].trim().replace(/[.。]$/, "");
   return { text: lines.slice(0, -1).join("\n").trim(), more: { label: clip(next, 24), ask: `${next}에 대해 이 프로젝트의 것으로 짧게 알려 주세요.` } };
+}
+
+/** 답이 길이 상한에 걸려 문장 가운데서 끊겼을 때: 끝맺은 마지막 문장까지만 남긴다 */
+export function finishSentence(text: string): string {
+  const t = text.trim();
+  if (!t || /[.!?…。]["'”’)]?$/.test(t) || /^더\s*[:：]/.test((t.split("\n").at(-1) ?? "").trim())) return t;
+  let cut = -1;
+  for (const m of t.matchAll(/[.!?…。]["'”’)]?(?=\s)/g)) cut = m.index! + m[0].length;
+  return cut > 20 ? t.slice(0, cut).trim() : t;
 }
 
 /** AI의 답을 조의 기록에 남긴다 (세 길이 같이 쓴다) */
@@ -229,7 +257,13 @@ export type MyWork = { title: string; groups: Array<{ key: MyWorkGroup; label: s
 export function myWork(project: LocalProject, max = 8): MyWork {
   const w = project.workflow;
   const decided: string[] = [];
-  if (project.buildStart?.startedAt) decided.push("아이디어 분석을 보고 설계를 시작했어요");
+  // 실제로 일어난 일만 적는다: 이미 만든 기기로 들여왔으면 '설계를 시작했다'고 하지 않는다
+  const rel = project.release;
+  if (project.existingDevice) decided.push("이미 만든 기기를 들여왔어요");
+  else if (project.buildStart?.startedAt) decided.push("아이디어 분석을 보고 설계를 시작했어요");
+  for (const h of rel?.history ?? []) decided.push(h.declared ? `v${h.version}로 적었어요 (이미 만든 기기)` : `v${h.version}를 완성했어요`.replace(/v(\d*[013678])를/, "v$1을"));
+  if (rel && rel.current > 1 && rel.status !== "complete") decided.push(`v${rel.current}${/[013678]$/.test(String(rel.current)) ? "을" : "를"} 시작했어요`);
+  for (const pr of project.revision?.proposals ?? []) if (pr.status === "approved") decided.push(`수정안을 승인했어요: ${clip(pr.title, 60)}`);
   if (w?.circuitApprovedAt) decided.push("회로를 확인하고 승인했어요");
   if (w?.mockupApprovedAt) decided.push("3D 목업을 돌려 보고 승인했어요");
   for (const c of project.board?.cards ?? []) if (c.answer && !c.answer.auto && c.prompt && c.prompt.kind !== "request") { const picked = c.prompt.options.find((o) => o.id === c.answer!.choice)?.label ?? c.answer.note; if (picked) decided.push(`${c.title}: ${clip(picked, 60)}`); }

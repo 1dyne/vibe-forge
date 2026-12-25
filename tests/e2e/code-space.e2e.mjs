@@ -97,13 +97,13 @@ try {
     await page.screenshot({ path: `${shots}/${label}-2-changes.png` });
 
     // 컴파일
-    await tab(page, "컴파일·올리기");
+    await tab(page, "코드 확인");
     const facts = await page.locator(".code-facts").innerText();
     const serverCompile = /쓸 수 있어요/.test(facts);
     log(`서버 컴파일: ${serverCompile ? "켜짐" : "꺼짐"}`);
     await page.screenshot({ path: `${shots}/${label}-3-compile.png` });
     if (serverCompile && label === "1280") {
-      await page.getByRole("button", { name: "컴파일", exact: true }).click();
+      await page.getByRole("button", { name: "확인", exact: true }).click();
       await page.locator(".code-problems li").first().waitFor({ timeout: 180000 });
       const problem = await page.locator(".code-problems li").first().innerText();
       must(problem.includes(ino) && /missingFunction/.test(problem), "컴파일 오류가 파일·줄·그 줄의 내용과 함께 보인다");
@@ -117,7 +117,7 @@ try {
       await editor.fill((await editor.inputValue()).replace("  missingFunction();\n", ""));
       await page.getByRole("button", { name: "저장" }).click();
       await page.locator(".code-lines").waitFor();
-      await tab(page, "컴파일·올리기");
+      await tab(page, "코드 확인");
       await page.getByRole("button", { name: /컴파일/ }).first().click();
       await page.locator(".code-ok").waitFor({ timeout: 300000 });
       must(/컴파일이 됐어요/.test(await page.locator(".code-ok").innerText()), "고친 뒤에는 컴파일이 된다");

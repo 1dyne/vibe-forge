@@ -36,7 +36,8 @@ export default function StartChecklist({ projects, onIdea, onProfile, onConnect,
   ];
   const done = items.filter(item => item.done).length;
   // 아직 모르는 동안에는 띄우지 않는다. 깜빡였다 사라지면 더 거슬린다.
-  if (connected === null || done === items.length) return null;
+  // 이미 만드는 중이거나(대장간) 만든 기기를 들여왔거나 한 번 완성한 사람에게 '시작하기'는 맞지 않는다.
+  if (connected === null || done === items.length || projects.some(p => !!p.existingDevice || (p.release?.history.length ?? 0) > 0 || workflowFor(p).phase === "workshop")) return null;
 
   return <section className="start-checklist" aria-label="시작하기">
     <strong>시작하기 <span>{done}/{items.length}</span></strong>

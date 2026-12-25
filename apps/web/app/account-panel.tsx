@@ -120,12 +120,16 @@ export default function AccountPanel({ onClose, embedded = false }: { onClose: (
           </form>
         </>}
 
-        <h3>Claude 커넥터 주소</h3>
-        <p className="muted"><small>claude.ai → 설정 → 커넥터 → 커스텀 커넥터 추가 → 연결 → 허용. 모두에게 같은 주소라 보여도 괜찮아요.</small></p>
+        <details>
+          <summary>다른 AI 앱에 연결 (쓰는 분만)</summary>
+        <h3>연결 주소</h3>
+        <p className="muted"><small>Claude 앱을 따로 쓰는 분만 필요해요. claude.ai → 설정 → 커넥터 → 커스텀 커넥터 추가 → 연결 → 허용. 모두에게 같은 주소라 보여도 괜찮아요.</small></p>
         <div className="copy-row"><code>{me.connectorUrl}</code><Copy value={me.connectorUrl} /></div>
 
         <h3>연결된 앱</h3>
         {connections.length ? <ul className="connection-list">{connections.map((c) => <li key={c.id}><span><b>{c.clientName}</b> <small>· 연결 {new Date(c.createdAt).toLocaleDateString("ko-KR")} · 마지막 사용 {new Date(c.lastUsedAt).toLocaleString("ko-KR")}</small></span><button disabled={busy} onClick={() => disconnect(c.id)}>연결 끊기</button></li>)}</ul> : <p className="muted">아직 연결한 앱이 없어요.</p>}
+
+        </details>
 
         {me.dashboardUrl && <details>
           <summary>예전 개인 링크</summary>
@@ -144,7 +148,7 @@ export default function AccountPanel({ onClose, embedded = false }: { onClose: (
         <div className="copy-row"><input aria-label="초기화 확인 문구" placeholder="‘초기화’라고 입력" value={resetText} onChange={(e) => setResetText(e.target.value)} /><button className="danger" disabled={busy || resetText !== "초기화"} onClick={resetRecords}>모두 지우기</button></div>
 
         <h3>내 기록 내려받기</h3>
-        <p>모든 프로젝트와 제작 프로필을 JSON 파일 하나로 받아요.</p>
+        <p>모든 프로젝트와 제작 프로필을 파일 하나로 받아요. 보관하거나 다른 곳으로 옮길 때 쓰는 파일(JSON)이라 읽기 편한 글은 아니에요. 읽을 문서는 프로젝트의 ‘문서’에서 하나씩 내려받아요.</p>
         <a className="button-link" href="/api/me/export" download>내 기록 내려받기 ↓</a>
         <h3>탈퇴</h3>
         <p>계정, 모든 프로젝트, 제작 프로필이 바로 지워지고 되돌릴 수 없어요. Claude 대화는 내 Claude 계정에 그대로 남아요.</p>

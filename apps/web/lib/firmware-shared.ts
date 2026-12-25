@@ -166,3 +166,16 @@ export function serialEvidence(matches: SerialMatch[], lines: string[], limit = 
   return `${head}\n\n[시리얼 창 마지막 ${Math.min(limit, lines.length)}줄]\n${tail}`.slice(0, 1000);
 }
 
+
+/**
+ * 와이파이를 쓰는 기기인가. 올리기 카드가 와이파이 이름·비밀번호 칸을 보일지 정한다.
+ * 보드가 와이파이를 할 수 있고(ESP32 계열), 설계가 데이터를 보내거나 와이파이·알림을 말할 때.
+ */
+export function usesWifi(project: Pick<LocalProject, "build" | "dataContract">, unitId?: string | null): boolean {
+  const board = boardFlashFor(boardCatalogId(project, unitId));
+  if (!board || !board.chip.startsWith("esp32")) return false;
+  if (project.dataContract) return true;
+  const bp = project.build?.blueprint;
+  if (!bp) return false;
+  return /wi-?fi|와이파이|무선|알림|휴대폰|스마트폰|인터넷|mqtt|https?|서버로|보내/i.test([bp.title, JSON.stringify(bp.firmware ?? {}), ...bp.components.map((c) => c.reason ?? "")].join(" "));
+}

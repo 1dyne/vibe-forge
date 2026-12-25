@@ -275,7 +275,7 @@ export function docAttention(project: LocalProject | null | undefined): { review
   const review: DocReview[] = [];
   const asks: DocAsk[] = [];
   if (!project) return { review, asks };
-  try { for (const x of pendingProposals(project)) review.push({ key: `proposal:${x.id}`, title: `수정안: ${x.title}`, text: `${x.reason} · 작업대에서 승인하거나 거절해 주세요.` }); } catch { /* 예전 기록 */ }
+  try { for (const x of pendingProposals(project)) review.push({ key: `proposal:${x.id}`, title: `수정안: ${x.title}`, text: `${x.reason} · 위쪽 '내 차례'에서 확인해 주세요.` }); } catch { /* 예전 기록 */ }
   for (const s of designDoc(project)) for (const f of s.facts) if (f.flag === "warn") review.push({ key: `${s.key}:${f.label}:${f.value}`, title: f.label, text: f.value, section: s.key });
   try {
     if (gateState(project) === "need_person") asks.push({ key: "build_start", kind: "build_start", title: "아이디어 분석을 보고 '설계 받기'를 눌러 주세요", text: "누르면 영역별로 나눠 작업을 시작해요. 바꿀 것이 있으면 누르기 전에 대장에게 말해 주세요." });

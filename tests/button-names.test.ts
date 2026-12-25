@@ -35,6 +35,22 @@ describe("대장이 누르라고 하는 단추", () => {
     expect(names.has("빌드 시작")).toBe(true);
     for (const text of ["설계 받기", "빌드 시작", "다 주문했어요", "다 받았어요", "다 만들었어요", "막혔어요"]) expect(SCREEN, text).toContain(text);
   });
+  it("고치는 길의 단추: '다음 버전', '수정안 확인', '승인'이 화면에 있고 대장이 그 이름으로 말한다", () => {
+    const names = named();
+    expect(names.has("다음 버전")).toBe(true);
+    expect(names.has("승인")).toBe(true);
+    expect(readFileSync(join(web, "app", "forge-tabs.tsx"), "utf8")).toContain("다음 버전</button>");
+    const card = readFileSync(join(web, "app", "proposal-card.tsx"), "utf8");
+    for (const name of ["PROPOSAL_CALL", "PROPOSAL_APPROVE", "PROPOSAL_TALK"]) expect(card, name).toContain(`{${name}}`);
+    const revision = readFileSync(join(web, "lib", "revision.ts"), "utf8");
+    expect(revision).toContain('PROPOSAL_APPROVE = "승인"');
+    // '수정안 확인'은 부름의 이름이다(lib/calls.ts가 lib/revision.ts의 PROPOSAL_CALL을 쓴다)
+    expect(readFileSync(join(web, "lib", "calls.ts"), "utf8")).toContain("PROPOSAL_CALL");
+    expect(readFileSync(join(web, "lib", "revision.ts"), "utf8")).toContain('PROPOSAL_CALL = "수정안 확인"');
+    // 없는 자리를 말하지 않는다
+    const gone = /작업대의 ['‘]수정안['’]|['‘]v\d 시작['’](?:을|를)?\s?(?:눌러|누르)/;
+    expect(SPEAKERS.filter((f) => gone.test(readFileSync(f, "utf8"))).map((f) => f.slice(web.length + 1))).toEqual([]);
+  });
   it("없어진 단추를 누르라고 하지 않는다", () => {
     const stale = /['‘](회로 승인|3D 승인|3D 목업 승인|목업 승인|대장간 입장|대장간 들어가기)['’](?:을|를|은|는|만)?\s?(?:눌러|누르|누른|누를|버튼|단추)/;
     const hits = SPEAKERS.filter((f) => stale.test(readFileSync(f, "utf8"))).map((f) => f.slice(web.length + 1));

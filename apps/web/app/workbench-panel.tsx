@@ -1,5 +1,6 @@
 "use client";
 import { docName } from "./docs-panel";
+import { plainChecks } from "../lib/check-plain";
 import { checkMockup } from "../lib/mockup";
 import { housingParts, printNotes } from "../lib/mockup-export";
 import { FINISH_ROUTES } from "../lib/tools/finish-labels";
@@ -50,7 +51,7 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
   const downloadUrl = workbenchDownloadUrl(project.id, item.id);
   function select(id: string) { setSourceItem(null); onSelect(id); }
   return <aside className="artifact-panel" id="workbench-panel" data-tour="workbench" aria-label="문서">
-    <header className="artifact-header"><div><button className="back-to-status" onClick={onClose}>← 문서</button><h2 className="viewer-title">{docName(item)}</h2></div><div className="workbench-header-actions">{onHide && <button className="to-chat" onClick={onHide}>닫기</button>}<span className="revision">r{project.designRevision}</span></div></header>
+    <header className="artifact-header"><div><button className="back-to-status" onClick={onClose}>← 문서</button><h2 className="viewer-title">{docName(item)}</h2></div><div className="workbench-header-actions">{onHide && <button className="to-chat" onClick={onHide}>닫기</button>}<span className="revision" title="설계가 바뀐 횟수">{project.designRevision}번째 고침</span></div></header>
     {/* 파일이 하나뿐이면 탭 줄은 파일명을 한 번 더 보여줄 뿐이라, 아래 도구줄에만 이름을 둔다. */}
     {items.length > 1 && <div ref={tabs} className="artifact-tabs" role="tablist" aria-label="작업물 파일" onKeyDown={e => {
       const index = items.findIndex(i => i.id === item.id);
@@ -64,11 +65,17 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
       (e.currentTarget.querySelectorAll<HTMLButtonElement>("[role=tab]")[next])?.focus();
     }}>{items.map(i => <button key={i.id} id={`workbench-tab-${i.id}`} role="tab" aria-controls="workbench-content" tabIndex={item.id === i.id ? 0 : -1} aria-selected={item.id === i.id} className={(item.id === i.id ? "active" : "") + (newMarks.includes("item:" + i.id) ? " is-new" : "")} title={i.filename} onClick={() => select(i.id)}>{i.label}</button>)}</div>}
     {/* 탭이 보일 때는 그 탭이 곧 파일명이라 여기서는 비운다(자리는 지켜 버튼 정렬을 유지). */}
-    {item.kind !== "code" && <div className="file-toolbar"><span title={item.filename}>{items.length > 1 ? "" : item.label}</span>{hasPreview && <button aria-pressed={source} onClick={() => setSourceItem(source ? null : item.id)}>{source ? "미리보기" : "파일 원문"}</button>}<a href={downloadUrl} download={item.filename}>다운로드 ↓</a></div>}
+    {item.kind !== "code" && <div className="file-toolbar"><span>{items.length > 1 ? "" : item.label}</span>{hasPreview && <button aria-pressed={source} onClick={() => setSourceItem(source ? null : item.id)}>{source ? "보기 좋게" : "글로 보기"}</button>}<a href={downloadUrl} download={item.filename} title="이 문서를 파일로 저장해요">내려받기 ↓</a></div>}
     <div className="artifact-content" id="workbench-content" role="tabpanel" tabIndex={0} aria-labelledby={`workbench-tab-${item.id}`}>
       {["product", "plan", "circuit", "cad", "assembly", "bom"].includes(item.kind) && <ChangeSticker reasons={provisionalReasons(project)} />}
       {source || !hasPreview ? <pre className="file-source">{item.content}</pre> : <>
-        {item.kind === "circuit" && project.build && <><div className="artifact-title"><span className="pill">회로 초안</span><h3>{project.build.blueprint.title}</h3></div><CircuitView blueprint={project.build.blueprint} /><div className="check-list">{project.build.checks.filter(c => !c.id.startsWith("wiring:")).map(c => <div key={c.id} className={c.verdict}><span>{c.verdict === "pass" ? "✓" : c.verdict === "unknown" ? "?" : "!"}</span><p><b>{c.id}</b>{c.message}</p></div>)}</div><details><summary>HW / SW 검토 결과</summary><p>{project.build.evaluator.summary}</p>{[project.build.evaluator.hw, project.build.evaluator.sw].map((v, i) => <p key={i}><span className={`pill ${v.verdict}`}>{i ? "SW" : "HW"} · {v.verdict}</span> {v.findings.join(" ")}</p>)}</details></>}
+        {item.kind === "circuit" && project.build && <><div className="artifact-title"><span className="pill">회로 초안</span><h3>{project.build.blueprint.title}</h3></div><CircuitView blueprint={project.build.blueprint} />{(() => { const { open, passed } = plainChecks(project.build.checks, project.build.blueprint.components.map(c => `${c.type} ${c.valueOrModel}`).join(" ")); const VERDICT = { pass: "문제없음", unknown: "확인 필요", fail: "고칠 것" } as const; return <>
+          {open.length > 0 && <div className="check-list">{open.map(c => <div key={c.id} className={c.verdict}><span>{c.verdict === "unknown" ? "?" : "!"}</span><p>{c.line}</p></div>)}</div>}
+          <p className="check-passed"><span>✓</span> 확인 {passed.length}개 통과{open.length ? ` · 볼 것 ${open.length}개` : ""}</p>
+          <details className="check-raw"><summary>자세히</summary>
+            <ul>{[...open, ...passed].map(c => <li key={c.id}><b>{VERDICT[c.verdict]}</b> {c.raw} <code>{c.id}</code></li>)}</ul>
+            <p>{project.build.evaluator.summary}</p>{[project.build.evaluator.hw, project.build.evaluator.sw].map((v, i) => v.findings.length ? <p key={i}><span className={`pill ${v.verdict}`}>{i ? "코드" : "회로"} · {VERDICT[v.verdict as keyof typeof VERDICT] ?? "확인 필요"}</span> {v.findings.join(" ")}</p> : null)}
+          </details></>; })()}</>}
         {item.kind === "circuit" && project.build && <CircuitReading blueprint={project.build.blueprint} />}
         {item.kind === "circuit" && project.build && <DesignChecksView project={project} which={["wiring"]} />}
         {item.kind === "mockup" && project.preciseMockup && <><div className="artifact-title"><span className="pill">정밀 목업</span><h3>{project.preciseMockup.title}</h3></div><p className="pm-summary">{project.preciseMockup.summary}</p><PreciseMockup spec={project.preciseMockup} /><PrintFiles project={project} /><DesignChecksView project={project} which={["print"]} /></>}
@@ -97,7 +104,7 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
         {(item.kind === "file" || item.kind === "plan") && item.mimeType.startsWith("text/html") && <iframe title={item.filename} className="file-preview" sandbox="" referrerPolicy="no-referrer" srcDoc={`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">${item.content}`} />}
       </>}
     </div>
-    <footer className="artifact-footer"><span>● 저장됨 · {item.filename}</span><button disabled={busy} onClick={() => onAction({ action: "reopen" })}>설계 다시 논의</button></footer>
+    <footer className="artifact-footer"><span>● 저장됨</span><button disabled={busy} onClick={() => onAction({ action: "reopen" })}>설계 다시 논의</button></footer>
   </aside>;
 }
 
