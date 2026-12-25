@@ -1,15 +1,17 @@
 "use client";
 import { FormEvent, useState } from "react";
 
-export default function ParticipantLogin({ next, google, unlock, canJoin, emailOpen, startByEmail = false }: {
+export default function ParticipantLogin({ next, google, unlock, canJoin, emailOpen, startByEmail = false, startEmail = "" }: {
   next: string; google: boolean; unlock: boolean; canJoin: boolean;
   /** 이메일 가입을 받고 있는지(가입 화면과 같은 조건). 닫혀 있으면 큰 버튼 대신 작은 글 링크만 둔다 */
   emailOpen: boolean;
   /** "이 이메일은 이메일·비밀번호로 가입돼 있어요"처럼 이메일 칸을 바로 써야 하는 안내와 함께 열렸을 때 */
   startByEmail?: boolean;
+  /** 인증 메일을 누르고 온 사람: 이메일 칸을 채워 둔다 */
+  startEmail?: string;
 }) {
   const [mode, setMode] = useState<"login" | "forgot">("login");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(startEmail);
   const [byEmail, setByEmail] = useState(startByEmail);
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
@@ -82,7 +84,7 @@ export default function ParticipantLogin({ next, google, unlock, canJoin, emailO
       <input id="login-email" type="email" value={email} required onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
       <label htmlFor="login-password">비밀번호</label>
       <input id="login-password" type="password" value={password} required onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
-      <label className="remember-session"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />로그인 유지 <small>30일 · 내 기기에서만</small></label>
+      <label className="remember-session"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /><span>로그인 유지</span><small>30일 · 내 기기에서만</small></label>
       <button disabled={busy || !email.trim() || !password}>{busy ? "로그인하는 중…" : "로그인"}</button>
       <button type="button" className="link-button" onClick={() => { setMode("forgot"); setError(""); }}>비밀번호를 잊었어요</button>
     </div>}

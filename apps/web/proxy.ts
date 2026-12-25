@@ -23,7 +23,9 @@ export async function proxy(request: NextRequest) {
   // www.<대표 도메인>은 대표 도메인으로 보낸다. 로그인 쿠키와 요청 출처 검사(APP_BASE_URL)가 한 주소여야 해서.
   const base = process.env.APP_BASE_URL ? new URL(process.env.APP_BASE_URL) : null;
   if (base && host === `www.${base.hostname}`) return NextResponse.redirect(new URL(`${pathname}${request.nextUrl.search}`, base.origin), 308);
-  if (pathname === "/" && landingHosts().includes(host)) {
+  // 로그인한 사람에게는 온보딩을 다시 보여 주지 않는다: 첫 화면은 자기 대장간이다.
+  const signedIn = (value: string | undefined) => userTokenFrom(value) !== null || sessionSecretFrom(value) !== null;
+  if (pathname === "/" && landingHosts().includes(host) && !signedIn(request.cookies.get("dalgeurak_session")?.value)) {
     const url = request.nextUrl.clone();
     url.pathname = "/find";
     return NextResponse.rewrite(url);

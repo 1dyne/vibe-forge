@@ -22,7 +22,7 @@ const MESSAGES: Record<string, string> = {
   google_busy: "가입 요청이 너무 많아요. 잠시 뒤에 다시 해 주세요."
 };
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; unlock?: string; next?: string; as?: string }> }) {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; unlock?: string; next?: string; as?: string; email?: string }> }) {
   const params = await searchParams;
   const next = params.next && /^\/(?!\/)/.test(params.next) ? params.next : "/";
   if (await viewerFromCookie((await cookies()).get("dalgeurak_session")?.value)) redirect(next);
@@ -36,7 +36,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <p className="eyebrow">나만의 제작 작업 공간</p>
         <h1>달그락 대장간<em className="beta-badge">베타</em></h1>
         {params.error && MESSAGES[params.error] && <p className="login-error" role="alert">{MESSAGES[params.error]}</p>}
-        <ParticipantLogin next={next} google={googleConfigured()} unlock={params.unlock === "1"} canJoin={signupMode() !== "closed"} emailOpen={emailSignupOpen() && mailConfigured()} startByEmail={params.error === "google_taken"} />
+        <ParticipantLogin next={next} google={googleConfigured()} unlock={params.unlock === "1"} canJoin={signupMode() !== "closed"} emailOpen={emailSignupOpen() && mailConfigured()} startByEmail={params.error === "google_taken" || Boolean(params.email)} startEmail={typeof params.email === "string" ? params.email.slice(0, 254) : ""} />
         {operatorReady && <details className="operator-login" open>
           <summary>운영자 로그인</summary>
           <form method="post" action="/api/session">

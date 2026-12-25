@@ -23,6 +23,8 @@ import { deliveryLabel } from "../lib/parts-list";
 import type { TurnStep } from "../lib/turn-progress";
 import FoldCard from "./fold-card";
 import ProjectSettings from "./project-settings";
+import { takeIdeaDraft } from "./seed-draft";
+import { SEED_REPLY_HEAD } from "../lib/find/seed-reply";
 import StatusPanel from "./status-panel";
 import { autoStatus, boardOf, viewBoard } from "../lib/board";
 import CardPrompt from "./card-prompt";
@@ -163,7 +165,7 @@ export default function ProjectWorkspace() {
   // 표시(dalgrak_instruction_started:<프로젝트>)로 안다. 같은 프로젝트로는 한 번만 미룬다(다음 방문엔 보여 준다).
   if(arrivedWithTask.current===null&&typeof window!=="undefined"){const q=new URLSearchParams(window.location.search);const pid=q.get("p");
     const fromInstruction=(()=>{try{if(!pid||!localStorage.getItem(`dalgrak_instruction_started:${pid}`)||localStorage.getItem(`dalgrak_tour_postponed:${pid}`))return false;localStorage.setItem(`dalgrak_tour_postponed:${pid}`,"1");return true;}catch{return false;}})();
-    arrivedWithTask.current=q.has("open")||q.get("from")==="instruction"||fromInstruction;}
+    arrivedWithTask.current=q.has("open")||q.get("from")==="instruction"||q.get("from")==="join"||fromInstruction;}
   useEffect(()=>{if(prefsReady&&!preferences.tutorialSeen&&!arrivedWithTask.current)setShowTutorial(true);},[prefsReady,preferences.tutorialSeen]);
   // 투어는 둘러보기까지만 한다. 한 장에 한 가지, 40자 안쪽. 설명서를 모달에 넣으면
   // 아무도 읽지 않는다. 실제로 하게 만드는 것은 아래 체크리스트가 맡는다.
@@ -288,6 +290,13 @@ export default function ProjectWorkspace() {
     if(target){setSelectedId(target.id);expand(target.id);const open=query.get("open");const want=query.get("tab");const to=isTab(want)?want:open?OPEN_TAB[open]:undefined;if(to)setTabPick(t=>({...t,[target.id]:to}));if(open==="profile"){setProfile(workflowFor(target).profile);setShowProfile(true);}else if(open==="ai"||open==="claude")setHub("ai");else if(open==="plan")setHub("plan");else if(open==="settings")setHub("settings");else if(open==="jo"){joFor.current=target.id;setJo({entry:null,nonce:Date.now()});}else if(open==="memo"){joFor.current=target.id;setJo({entry:null,tab:"memo",nonce:Date.now()});}else if(open==="dev")setConnectTab("dev");else if(open==="product"&&target.productForm){setWorkbench(target.id,true,"document:product");setPanelHidden(false);}else if(open==="code"){setWorkbench(target.id,true,"document:code");setPanelHidden(false);}/* 내 조립 설명서의 "바꾸고 싶어요": 완성품 3D를 연 채로 */}
     // 주소에 프로젝트가 없으면 하던 프로젝트(목록의 맨 위)로 돌아온다. 다시 온 사람이 빈 '새 아이디어' 화면에서 길을 잃지 않게.
     else if(!query.get("p")&&!query.has("new")&&(b.projects as LocalProject[]).length){const first=(b.projects as LocalProject[])[0];setSelectedId(first.id);expand(first.id);}
+    // 가입할 때 아이디어를 프로젝트로 옮기지 못했으면, 적어 둔 글을 새 아이디어 칸에 미리 채운다(보내지는 않는다).
+    else if(!target){const idea=takeIdeaDraft();if(idea)setDraft({id:"join-"+Date.now(),text:idea});}
+    // 온보딩의 아이디어로 만든 첫 프로젝트를 처음 열 때: 아이디어를 대장에게 보내, 먼저 적어 둔 인사말을 대장의 진짜 답으로 바꾼다.
+    // (가입한 기기가 아니어도, 인증 메일을 누르고 처음 로그인한 곳에서 시작된다. 한 번 답을 받으면 다시 보내지 않는다.)
+    // 첫 방문 둘러보기는 이번에는 미룬다: 대장의 첫 답 위에 겹쳐 뜨지 않게.
+    const opened=target??(!query.get("p")&&!query.has("new")?(b.projects as LocalProject[])[0]:undefined);
+    if(opened&&b.viewer?.kind==="user"&&opened.seedStamp&&opened.messages.length===2&&opened.messages[0].role==="user"&&opened.messages[1].text.startsWith(SEED_REPLY_HEAD)){arrivedWithTask.current=true;setShowTutorial(false);setRegenId(opened.messages[1].id);setStarter({id:"seed-"+opened.id,text:opened.messages[0].text.slice(0,4000),instruction:false,regenerate:true});}
   }).catch(e=>setError(e.message)).finally(()=>{setLoading(false);urlReady.current=true;});},[]);
   // 새로고침하면 보던 프로젝트로 돌아오게 주소에 남긴다(전에는 "/"로 지워져 빈 '새로운 아이디어' 화면이 떴다)
   const urlReady=useRef(false);
@@ -444,7 +453,7 @@ export default function ProjectWorkspace() {
     </aside>
     <div className="sidebar-resizer" aria-hidden="true"/>
     <section className="chat-panel" id="chat-panel" aria-label="대화">
-      <header className="chat-header"><button className="nav-toggle" aria-label="프로젝트 목록 열기" aria-expanded={navOpen} onClick={()=>setNavOpen(o=>!o)}><IconMenu/></button><div><h1 title={project?.name??"새 아이디어"}>{project?.name??"새 아이디어"}</h1><span className="breadcrumb">{project&&<ReleaseBadge project={project}/>}{!project&&"대장 달그락"}</span></div>{project&&<span className="tab-bar-wrap" data-tour="tabs"><TabBar tab={tab} now={nowTab} onTab={pickTab}/></span>}{project&&<div className="header-actions"><span data-tour="jo"><JoButton count={memoCount} onClick={()=>openJo()}/></span><button data-tour="workbench-button" className={"icon-button"+(newMarks.length||docUnseen?" has-new":"")} aria-pressed={showArtifacts} aria-controls="workbench-panel" aria-label="자세히 보기" title="자세히 보기" onClick={()=>{if(showArtifacts)setPanelHidden(true);else openDetail();}}><IconDetail size={20}/>{(newMarks.length>0||docUnseen)&&<em className="new-dot" role="img" aria-label="새로 온 것"/>}</button><button className="icon-button" aria-label="설정" title="설정" onClick={()=>setHub("settings")}><IconCog size={20}/></button></div>}</header>
+      <header className="chat-header"><button className="nav-toggle" aria-label="프로젝트 목록 열기" aria-expanded={navOpen} onClick={()=>setNavOpen(o=>!o)}><IconMenu/></button><div><h1 title={project?.name??"새 아이디어"}>{project?.name??"새 아이디어"}</h1><span className="breadcrumb">{project&&<ReleaseBadge project={project}/>}{!project&&"대장 달그락"}</span></div>{project&&<span className="tab-bar-wrap" data-tour="tabs"><TabBar tab={tab} now={nowTab} onTab={pickTab}/></span>}{project&&<div className="header-actions"><span data-tour="jo"><JoButton count={memoCount} onClick={()=>openJo()}/></span><button data-tour="workbench-button" className={"icon-button"+(newMarks.length||docUnseen?" has-new":"")} aria-pressed={showArtifacts} aria-controls="workbench-panel" aria-label="자세히 보기" title="자세히 보기" onClick={()=>{if(showArtifacts)setPanelHidden(true);else openDetail();}}><IconDetail size={20}/>{(newMarks.length>0||docUnseen)&&<em className="new-dot" role="img" aria-label="새로 온 것"/>}</button><button className="icon-button" aria-label="설정" title="설정" onClick={()=>setHub("settings")}><IconCog size={20}/></button></div>}{/* 프로젝트가 아직 없는 새 아이디어 화면에도 설정(로그아웃)으로 가는 길을 둔다 */}{!project&&<div className="header-actions"><button className="icon-button" aria-label="설정" title="설정" onClick={()=>setHub("settings")}><IconCog size={20}/></button></div>}</header>
       <div className={"tab-body"+(project?(chatOpen?" chat-open":" chat-closed")+(chatFirst?" cta-with-chat":""):" no-tabs")}>
       {/* 좁은 화면에서 대화를 보는 동안: 이 줄을 누르면 하던 탭 화면으로 돌아간다 */}
       {project&&<button type="button" className="chat-back" aria-label={TAB_NAME[tab]+" 보기"} onClick={()=>{setChatPick(false);toTabTop();}}><TabGlyph tab={tab} size={18}/><b>{TAB_NAME[tab]}</b><span>{whereLine(project,tab)}</span><IconChevron/></button>}

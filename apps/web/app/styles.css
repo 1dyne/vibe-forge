@@ -600,3 +600,20 @@ tr.is-new{animation-name:new-flash-row}
   .composer-area .fold-card .intake-card{max-height:38dvh;overflow-y:auto;padding:14px}
   .chat-scroll .fold-card .intake-card{margin:14px 0;padding:14px}
 }
+
+/* 가입·로그인: 체크 줄은 줄 전체가 눌리고 44px보다 낮지 않다(휴대폰에서 16px 네모만 눌리던 것) */
+.login-card label.remember-session{min-height:44px;align-items:center;gap:10px;margin:0;padding:4px 2px;cursor:pointer;font-size:13px;line-height:1.5}
+.login-card label.remember-session input[type=checkbox]{flex:none;width:22px;height:22px;margin:0;accent-color:#2e6b5c}
+.login-card label.remember-session>span{flex:1;min-width:0}
+/* 가입 뒤 한 장(복구 코드 · 메일 인증): 글 한 줄, 큰 단추 둘 */
+.join-issued{gap:10px}.join-issued .join-step{font-size:17px}.join-issued p{margin:0;font-size:13.5px;line-height:1.6}
+.join-issued button{min-height:48px;border-radius:11px;font-size:15px;font-weight:600;padding:0 14px;cursor:pointer}
+.login-card .join-issued .join-copy-button{background:#fff;border:1px solid #cfd8d2;color:var(--ink)}
+.login-card .join-issued .join-next{background:var(--ink-strong,#1f2a24);border:1px solid var(--ink-strong,#1f2a24);color:#fff}
+.join-issued .join-next:disabled{opacity:.5}
+/* 눌린 뒤에도 글자가 읽히게: 공통 hover 바탕(연한 색)이 진한 단추의 흰 글자를 덮지 않게 한다 */
+.login-card .join-issued .join-next:hover:not(:disabled){background:var(--ink-strong,#1f2a24);color:#fff}
+.login-card .join-issued .join-copy-button:hover:not(:disabled){background:#f3f7f5;color:var(--ink)}
+.join-email-fields{scroll-margin:24px}
+/* 설정의 로그아웃: 휴대폰에서 누를 수 있는 크기로 */
+.settings-logout button{min-height:44px;padding:0 16px}

@@ -143,7 +143,12 @@ export default function FindFlow({ couponText, findHost = false, joinBase = "" }
       if (response.ok) seed = (await response.json()).seed ?? "";
     } catch { /* 쪽지가 없어도 가입은 된다 */ }
     const params = new URLSearchParams({ entry });
-    if (seed) params.set("seed", seed);
+    const text = [idea.trim(), ...words].join(" / ").slice(0, 300);
+    // 쪽지를 못 만들었으면 글만이라도 들고 간다: 가입 뒤 새 아이디어 칸에 미리 채워진다.
+    if (seed) params.set("seed", seed); else if (text) params.set("idea", text);
+    // 여기서 지은 이름을 가입 화면의 별명 칸에 미리 넣는다(두 번 묻지 않는다).
+    const who = nickname.trim();
+    if (who && who !== "이름 없는 도깨비") params.set("name", who.slice(0, 30));
     window.location.assign(`${joinBase}/join?${params}`);
   }
 
@@ -425,7 +430,7 @@ function CircuitOffer({ onJoin, where, compact = false }: { onJoin: (where: stri
         </ol>
       </>}
       <button className="btn btn-fire" type="button" onClick={() => onJoin(where)}>내 아이디어의 조립 설명서 받아 보기 →</button>
-      {!compact && <span className="muted tiny">구글 계정으로 가입해요. 처음 쓰는 AI 비용은 달그락이 내요.</span>}
+      {!compact && <span className="muted tiny">가입해요. 처음 쓰는 AI 비용은 달그락이 내요.</span>}
     </div>
   );
 }

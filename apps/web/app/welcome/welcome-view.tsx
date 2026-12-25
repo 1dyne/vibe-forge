@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Reveal, StickyCta } from "../intro-kit";
 import { currentEntry, track } from "../find/track";
 import { SIGNUP_PENDING_KEY } from "../join/join-form";
+import { ideaInSeed, saveIdeaDraft } from "../seed-draft";
 
 export const SEED_KEY = "dalgrak_seed";
 type Claimed = { projectId: string; name: string; created: boolean } | null;
@@ -39,18 +40,23 @@ export default function WelcomeView() {
       try { localStorage.removeItem(SEED_KEY); } catch { /* 다음에 지워진다 */ }
       if (body.created) track("first_project", { entry, kind: String(body.kind ?? "") });
       // 이벤트가 나갈 틈을 조금 준 뒤 그 프로젝트로 간다. 뒤로 가기로 이 화면에 다시 오지 않게 replace.
-      // 가입 직후에는 대장간 전체 화면이 아니라 가벼운 "내 조립 설명서"로 간다(설계가 아직이면 거기서 기다린다).
-      setTimeout(() => window.location.replace(`/instruction?p=${encodeURIComponent(body.projectId)}`), 900);
-    } catch { setState("failed"); }
+      // 대장간의 그 프로젝트가 열린다: 아이디어는 이미 대장에게 가 있다.
+      setTimeout(() => window.location.replace(`/?p=${encodeURIComponent(body.projectId)}&from=join`), 900);
+    } catch {
+      // 프로젝트로 옮기지 못했으면 글만이라도 새 아이디어 칸에 채워지게 적어 둔다.
+      saveIdeaDraft(ideaInSeed(seed));
+      try { localStorage.removeItem(SEED_KEY); } catch { /* 다음에 지워진다 */ }
+      setState("failed");
+    }
   })(); }, []);
 
-  const startUrl = claimed ? `/instruction?p=${claimed.projectId}` : "/";
+  const startUrl = claimed ? `/?p=${claimed.projectId}&from=join` : state === "failed" ? "/?new=1" : "/";
   const startLabel = claimed ? "내 아이디어로 시작하기" : "달그락 대장간으로 가기";
   if (state === "checking" || state === "done") return <main className="intro">
     <section className="hero" aria-live="polite">
       <img src="/characters/thinking_1.png" alt="" width={120} height={120} />
-      <h1 style={{ fontSize: "clamp(26px,5vw,40px)" }}>{state === "done" && claimed ? <>“{claimed.name}”<br />조립 설명서를 만들러 가요</> : "잠깐만요"}</h1>
-      <p>{state === "done" ? "달그락들이 완성품 모습, 조립 순서, 부품 목록을 만들어요." : "가입을 확인하고 있어요."}</p>
+      <h1 style={{ fontSize: "clamp(26px,5vw,40px)" }}>{state === "done" && claimed ? <>“{claimed.name}”<br />내 첫 프로젝트가 됐어요</> : "잠깐만요"}</h1>
+      <p>{state === "done" ? "대장 달그락이 아이디어를 받았어요." : "가입을 확인하고 있어요."}</p>
       {state === "done" && claimed && <a className="btn-main" href={startUrl}>바로 가기</a>}
     </section>
   </main>;
@@ -58,7 +64,7 @@ export default function WelcomeView() {
     <section className="hero">
       <Reveal kind="pop"><img src="/characters/idle.png" alt="" width={120} height={120} /></Reveal>
       <Reveal delay={80}><h1>어서 와요!<br />이제 내 대장간이 생겼어요</h1></Reveal>
-      <Reveal delay={200}><p>{state === "failed" ? "아까의 아이디어를 옮겨 오지 못했어요. 대장간에서 다시 한 번 들려주세요." : "대장 달그락에게 만들고 싶은 것을 들려주면 거기서부터 시작해요."}</p></Reveal>
+      <Reveal delay={200}><p>{state === "failed" ? "아까의 아이디어는 대장간 입력 칸에 적어 뒀어요. 보내기만 누르면 돼요." : "대장 달그락에게 만들고 싶은 것을 들려주면 거기서부터 시작해요."}</p></Reveal>
       <Reveal delay={320}><a className="btn-main" href={startUrl}>{startLabel}</a></Reveal>
       <div className="scroll-hint">대장간을 더 알아봐요 ↓</div>
     </section>
