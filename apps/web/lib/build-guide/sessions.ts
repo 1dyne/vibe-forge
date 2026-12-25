@@ -8,13 +8,13 @@ import type { BuildSession, GuideStep, Outcome, PrintJob, SessionTrack } from ".
 // 위험한 단계와 그 확인 사이에서는 끊지 않는다.
 
 export type SessionOptions = {
-  /** 한 자리에 쓸 수 있는 시간(분). 없으면 메이커스페이스 180, 집 120 */
+  /** 한 자리에 쓸 수 있는 시간(분). 없으면 메이커스페이스 240, 집 120 */
   sessionMinutes?: number;
   /** 출력을 어디서 하는지 */
   printWhere: "makerspace" | "home" | "service" | "none";
 };
 
-const MAKERSPACE_MINUTES = 180, HOME_MINUTES = 120;
+const MAKERSPACE_MINUTES = 240, HOME_MINUTES = 120;
 
 type Draft = { steps: GuideStep[]; clock: number; hands: number; printStartAt: number | null; printWaited: number; breakReason?: string };
 
@@ -29,6 +29,14 @@ export function deriveSessions(steps: GuideStep[], jobs: PrintJob[], options: Se
   const capacity = options.sessionMinutes ?? (anyMakerspace ? MAKERSPACE_MINUTES : HOME_MINUTES);
   const close = (reason: string) => { if (!cur.steps.length) return; cur.breakReason = reason; drafts.push(cur); cur = fresh(); };
   const restNeedingPrint = (from: number) => steps.slice(from).filter((s) => s.needs === "print").reduce((sum, s) => sum + s.minutes, 0);
+
+  // 한 부품의 전원선 납땜부터 그 통전 확인까지는 한 덩어리다: 그 사이에서는 자리를 끊지 않는다
+  const locked = new Set<number>();
+  steps.forEach((s, i) => {
+    if (!s.id.startsWith("check:joint") || !s.check?.guards.length) return;
+    const first = Math.min(...s.check.guards.map((g) => steps.findIndex((x) => x.id === g)).filter((x) => x >= 0));
+    for (let k = first + 1; k <= i; k++) locked.add(k);
+  });
 
   steps.forEach((s, i) => {
     if (s.needs === "print") {
@@ -46,7 +54,7 @@ export function deriveSessions(steps: GuideStep[], jobs: PrintJob[], options: Se
     }
     // 확인 단계는 그것이 지키는 단계와 같은 자리에 둔다
     const guarded = s.kind === "check" && (s.check?.guards.length ?? 0) > 0;
-    if (cur.steps.length && !guarded && cur.clock + s.minutes > capacity) close("시간이 찼어요");
+    if (cur.steps.length && !guarded && !locked.has(i) && cur.clock + s.minutes > capacity) close("시간이 찼어요");
     cur.steps.push(s);
     cur.clock += s.minutes;
     cur.hands += s.minutes;
@@ -63,7 +71,7 @@ export function deriveSessions(steps: GuideStep[], jobs: PrintJob[], options: Se
     const printStart = d.steps.find((s) => s.kind === "print_start");
     let printFinishes: boolean | null = null;
     if (printStart) {
-      printFinishes = printMinutes != null && d.printStartAt! + printMinutes <= Math.max(d.clock, capacity);
+      printFinishes = printMinutes != null && d.printStartAt! + printMinutes <= d.clock;
       tracks.push({ id: "print", label: "출력", minutes: printMinutes, stepIds: [printStart.id], startsAfter: d.steps[d.steps.indexOf(printStart) - 1]?.id ?? null, finishesHere: printFinishes });
     }
     const waits = d.steps.filter((s) => s.kind === "wait");
@@ -71,7 +79,7 @@ export function deriveSessions(steps: GuideStep[], jobs: PrintJob[], options: Se
     return {
       id: `s${index + 1}`, index: index + 1, title: `${index + 1}일차`, where, minutes: Math.round(d.clock),
       outcome: outcomeOf(d.steps, jobs, printFinishes), tracks, stepIds: d.steps.map((s) => s.id),
-      tools: [...new Set(d.steps.flatMap((s) => s.tools))], ...(d.breakReason && index < drafts.length - 1 ? { breakReason: d.breakReason } : {})
+      tools: [...new Set(d.steps.flatMap((s) => s.tools))], ...(d.printWaited > 0 ? { idleMinutes: Math.round(d.printWaited) } : {}), ...(d.breakReason && index < drafts.length - 1 ? { breakReason: d.breakReason } : {})
     };
   });
 }

@@ -1,0 +1,67 @@
+import { randomUUID } from "node:crypto";
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { ensureBuildGuide, GuideError, guideStale, recordStep, reportStuck, resolveStuck, StuckError, viewBuildGuide } from "../../../../../lib/build-guide";
+import { getProject, mutateProject } from "../../../../../lib/local-project-store";
+import { hasValidOrigin } from "../../../../../lib/request-security";
+import { canAccess, getViewer, notFound, unauthorized, withViewerVault } from "../../../../../lib/viewer";
+
+// 만들기 화면이 읽고 쓰는 자리. 사람은 여기로, 달그락은 MCP 도구(lib/tools/build-guide-tools.ts)로 온다.
+//
+// GET은 가이드가 없거나 설계가 바뀌었으면 그 자리에서 다시 만든다. AI(커넥터·연결 앱·웹 안의 AI)를
+// 기다리지 않으므로 만들기 화면이 비어 있는 일이 없다. 그래도 보일 것이 없으면(설계 자체가 없음, 회로가 막힘)
+// state: "blocked"와 사람에게 보일 한 줄만 준다. 빈 목록을 ready로 내보내지 않는다.
+const Body = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("done"), stepId: z.string().min(1).max(120), note: z.string().max(300).optional() }).strict(),
+  z.object({ action: z.literal("skip"), stepId: z.string().min(1).max(120), note: z.string().max(300).optional() }).strict(),
+  z.object({ action: z.literal("redo"), stepId: z.string().min(1).max(120) }).strict(),
+  z.object({ action: z.literal("stuck"), stepId: z.string().min(1).max(120), symptomId: z.string().min(1).max(40), text: z.string().max(600).optional(), hasPhoto: z.boolean().optional() }).strict(),
+  z.object({ action: z.literal("unstuck"), stuckId: z.string().min(1).max(40) }).strict(),
+  z.object({ action: z.literal("session_minutes"), minutes: z.number().int().min(30).max(600) }).strict()
+]);
+
+async function handleGET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const viewer = await getViewer(request);
+  if (!viewer) return unauthorized();
+  const { id } = await context.params;
+  let project = await getProject(id);
+  if (!project || !canAccess(viewer, project)) return notFound();
+  if (guideStale(project)) project = await mutateProject(id, (p) => { ensureBuildGuide(p); });
+  return NextResponse.json({ view: viewBuildGuide(project) }, { headers: { "cache-control": "private, no-store" } });
+}
+
+async function handlePOST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+  if (!hasValidOrigin(request)) return NextResponse.json({ error: "invalid origin" }, { status: 403 });
+  const viewer = await getViewer(request);
+  if (!viewer) return unauthorized();
+  const { id } = await context.params;
+  const project = await getProject(id);
+  if (!project || !canAccess(viewer, project)) return notFound();
+  const parsed = Body.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "입력을 확인해 주세요." }, { status: 400 });
+  const input = parsed.data;
+  try {
+    // 막혔어요: 바로 해 볼 것(firstAid)과 대장에게 보낼 글(chief)을 함께 돌려준다. 화면이 chief를 대화로 보낸다.
+    let stuck: { firstAid: string; chief: string; stuckId: string; urgent: boolean } | null = null;
+    const updated = await mutateProject(id, (p) => {
+      const { readiness } = ensureBuildGuide(p);
+      if (!readiness.ok) throw new GuideError(readiness.personLine);
+      const record = p.buildGuide!;
+      if (input.action === "done" || input.action === "redo") record.state = recordStep(record, input.stepId, input.action, "person", input.action === "done" ? input.note : undefined);
+      else if (input.action === "skip") record.state = recordStep(record, input.stepId, "skipped", "person", input.note);
+      else if (input.action === "stuck") {
+        const result = reportStuck(record.guide, record.state, input, randomUUID().slice(0, 8));
+        record.state = result.state;
+        stuck = { firstAid: result.report.firstAid, chief: result.chief, stuckId: result.report.id, urgent: result.report.adapted === "stopped" };
+      } else if (input.action === "unstuck") record.state = resolveStuck(record.guide, record.state, { stuckId: input.stuckId, resolution: "직접 풀었어요." }, "person");
+      else { record.options = { sessionMinutes: input.minutes }; ensureBuildGuide(p); }
+    });
+    return NextResponse.json({ project: updated, view: viewBuildGuide(updated), stuck });
+  } catch (error) {
+    if (error instanceof GuideError || error instanceof StuckError) return NextResponse.json({ error: error.message }, { status: 409 });
+    throw error;
+  }
+}
+
+export const GET = withViewerVault(handleGET);
+export const POST = withViewerVault(handlePOST);

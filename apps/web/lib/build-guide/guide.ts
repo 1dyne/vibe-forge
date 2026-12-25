@@ -31,13 +31,13 @@ function printWhereOf(project: P, hasJobs: boolean): BuildGuide["print"]["where"
 export function guideBasis(project: P): string {
   const profile = project.workflow?.profile;
   return hash(JSON.stringify({
-    v: 1,
+    v: 1, minutes: project.buildGuide?.options?.sessionMinutes,
     components: project.build?.blueprint.components, nets: project.build?.blueprint.nets, behavior: project.build?.blueprint.firmware?.behavior,
     assembly: project.assembly?.steps, parts: project.assembly?.parts.map((p) => [p.ref, p.catalogId]),
     regions: project.housing?.regions.map((r) => [r.id, r.name, r.method, r.join, r.easy, r.prepared, r.timeHours, r.shapeRefs, r.material.thicknessMm]), order: project.housing?.assemblyOrder, printer: project.housing?.printer?.bedMm,
     shape: project.productForm?.shape, power: project.power?.source, domains: project.scope?.domains, skin: project.housing?.environment.skinContact,
     tools: profile?.tools, confirmed: profile?.toolsConfirmed, skill: profile?.solderingSkill, printer2: profile?.printerAccess, spaces: profile?.makerspaces?.map((m) => m.maxPrintMm),
-    tests: project.testPlan?.cases.filter((c) => !c.id.startsWith("bg-")).map((c) => [c.id, c.stage, c.title, c.do, c.expect])
+    tests: (project.testPlan?.cases ?? []).filter((c) => !c.id.startsWith("bg-")).map((c) => [c.id, c.stage, c.title, c.do, c.expect])
   }));
 }
 
@@ -69,7 +69,7 @@ export function checkReadiness(project: P, guide: BuildGuide | null): Readiness 
   if (emptySession) return { ok: false, code: "empty_session", internal: `${emptySession.title}에 단계가 없거나 없는 단계를 가리킨다.`, agentNext: "get_build_guide를 다시 불러 가이드를 새로 만든다. 그래도 같으면 set_assembly_guide로 조립 가이드를 쓴다.", personLine: wait };
   const noOutcome = guide.sessions.find((s) => !s.outcome.length);
   if (noOutcome) return { ok: false, code: "no_outcome", internal: `${noOutcome.title}의 작업 목표가 비어 있다.`, agentNext: "get_build_guide를 다시 불러 가이드를 새로 만든다.", personLine: wait };
-  const thin = guide.steps.find((s) => !s.action.trim() || !s.doneLook.trim() || !s.mistake.trim() || ((s.kind === "solder" || s.kind === "wire") && !s.connections.length));
+  const thin = (project.buildGuide?.guide === guide ? effectiveSteps(guide, project.buildGuide.state) : guide.steps).find((s) => !s.action.trim() || !s.doneLook.trim() || !s.mistake.trim() || ((s.kind === "solder" || s.kind === "wire") && !s.connections.length));
   if (thin) return { ok: false, code: "step_incomplete", internal: `단계 ${thin.id}에 할 일·된 모습·흔한 실수 가운데 빈 것이 있거나 핀이 없다.`, agentNext: `refine_build_step으로 ${thin.id}의 빈 칸을 채운다.`, personLine: wait };
   if (hasCircuit && !guide.steps.some((s) => s.kind === "check")) return { ok: false, code: "no_tests", internal: "회로가 있는데 중간 테스트(check) 단계가 하나도 없다.", agentNext: "set_test_plan으로 테스트 계획을 저장한 뒤 get_build_guide를 다시 부른다.", personLine: wait };
   return { ok: true };
@@ -90,12 +90,13 @@ export function ensureBuildGuide(project: P, now = new Date().toISOString()): { 
   const basis = guideBasis(project);
   let changed = false;
   if (!project.buildGuide || project.buildGuide.guide.basis !== basis) {
-    const guide = deriveBuildGuide(project, {}, now);
+    const options = project.buildGuide?.options;
+    const guide = deriveBuildGuide(project, options?.sessionMinutes ? { sessionMinutes: options.sessionMinutes } : {}, now);
     const state = project.buildGuide?.state ?? emptyState(now);
     // 사라진 단계 앞에 끼워 둔 고치기 단계는 버린다
     const ids = new Set(guide.steps.map((s) => s.id));
     state.fixes = state.fixes.filter((f) => ids.has(f.beforeId));
-    project.buildGuide = { guide, state };
+    project.buildGuide = { guide, state, ...(options ? { options } : {}) };
     changed = true;
   }
   const readiness = checkReadiness(project, project.buildGuide.guide);

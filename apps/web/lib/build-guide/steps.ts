@@ -77,19 +77,32 @@ export function contextOf(project: P): StepContext {
 
 const slug = (s: string) => s.replace(/[^A-Za-z0-9가-힣+_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "x";
 
+/** 짧은 이름에서 빼는 만든 곳 이름. 보드에는 모델 이름이 인쇄돼 있다 */
+const BRANDS = new Set(["Seeed", "Studio", "M5Stack", "Adafruit", "SparkFun", "TowerPro", "Interlink", "NUCODE"]);
+const TWO_WORD = new Set(["Arduino", "Pi"]);
+
 function namer(components: CircuitComponent[]) {
   const byRef = new Map(components.map((c) => [c.ref, c]));
   const cardOf = (ref: string): PartCard | null => findCard(byRef.get(ref)?.catalogId);
   const isBoard = (ref: string) => cardOf(ref)?.type === "board" || byRef.get(ref)?.type === "board";
-  /** 화면에 쓸 짧은 이름: 괄호와 뒤의 풀이를 뗀다 */
-  const partName = (ref: string) => { const c = byRef.get(ref); return (cardOf(ref)?.model ?? c?.valueOrModel ?? ref).replace(/\s*\(.*?\)/g, "").split(/\s+/).slice(0, 3).join(" ").trim() || ref; };
+  /** 화면에 쓸 짧은 이름: 모델 이름의 첫 영문 낱말(HX711), 없으면 마지막 한글 낱말(로드셀). 같은 이름이 둘이면 ref를 붙인다 */
+  const rawName = (ref: string) => { const c = byRef.get(ref); return (cardOf(ref)?.model ?? c?.valueOrModel ?? ref).replace(/\s*\(.*?\)/g, "").trim(); };
+  const shortOf = (ref: string) => {
+    const words = rawName(ref).replace(/^Raspberry Pi/, "Pi").split(/\s+/).filter((w) => w && !BRANDS.has(w));
+    const i = words.findIndex((w) => /^[A-Za-z][A-Za-z0-9-]+$/.test(w));
+    if (i >= 0) return TWO_WORD.has(words[i]) && words[i + 1] ? `${words[i]} ${words[i + 1]}` : words[i];
+    return [...words].reverse().find((w) => /^[가-힣]+$/.test(w)) ?? words[0] ?? ref;
+  };
+  const counts = new Map<string, number>();
+  for (const c of components) counts.set(shortOf(c.ref), (counts.get(shortOf(c.ref)) ?? 0) + 1);
+  const partName = (ref: string) => { const name = shortOf(ref); return (counts.get(name) ?? 0) > 1 ? `${name} ${ref}` : name; };
   /** 보드에 인쇄된 이름. 번호가 있는 커넥터면 물리 핀 번호를 붙인다 */
   const pinOf = (end: string): GuidePin => {
     const [ref, ...rest] = end.split(".");
     const pin = rest.join(".");
     const cp = resolvePin(cardOf(ref), pin);
     const printed = cp?.name ?? pin;
-    const label = cp?.physical?.length ? `${printed}(${cp.physical[0]}번)` : printed;
+    const label = printed === "+" || printed === "-" ? `${printed}극` : cp?.physical?.length ? `${printed}(${cp.physical[0]}번)` : printed;
     return { ref, pin, label, partName: partName(ref), ...(leadColor(printed) ? { lead: true } : {}) };
   };
   return { byRef, cardOf, isBoard, partName, pinOf };
@@ -149,7 +162,7 @@ function connectionStep(link: Link, ctx: StepContext): GuideStep {
       parts, connections: [link.connection], tools: ["인두", "실납"], joints, minutes: joints * ctx.perJoint + 1,
       where: ctx.hasIron ? "any" : "makerspace",
       doneLook: "납이 반짝이고, 당겨도 안 빠져요.",
-      mistake: netKind === "signal" ? "옆 핀과 납이 붙기 쉬워요." : `${from.label}, ${to.label} 글자를 한 번 더 읽어요.`,
+      mistake: netKind === "signal" ? "옆 핀과 납이 붙기 쉬워요." : `${[...new Set([from.label, to.label])].join(", ")} 글자를 한 번 더 읽어요.`,
       safety: [{ domain: "heat", line: SAFETY_LINE.solder }]
     });
   }
@@ -288,10 +301,17 @@ function electronicsFromCircuit(project: P, ctx: StepContext): GuideStep[] {
 }
 
 const clean = (s: string) => s.replace(/\*\*/g, "").trim();
-/** 제목은 두세 낱말까지 */
-const short = (s: string) => clean(s).replace(/^\d+\s*(단계)?[.:)]?\s*/, "").split(/\s+/).slice(0, 3).join(" ");
+const sentences = (s: string) => clean(s).split(/(?<=[.!?])\s+(?=\S)/).map((x) => x.trim()).filter(Boolean);
+/** 달그락이 쓴 제목은 그대로 두되, 길면 낱말 경계에서 자른다(다듬기는 refine_build_step) */
+const short = (s: string, max = 14) => {
+  const text = clean(s).replace(/^\d+\s*(단계)?[.:)]?\s*/, "");
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max + 1).replace(/\s+\S*$/, "");
+  return `${cut || text.slice(0, max)}…`;
+};
+const POWERING = /(USB|전원|전지|배터리|어댑터)[^.]{0,12}(꽂|넣|켜|연결|잇)/;
 
-/** 달그락이 쓴 조립 가이드가 있으면 그 순서를 따르되, 한 동작씩으로 나누고 서버의 중간 테스트를 끼운다 */
+/** 달그락이 쓴 조립 가이드가 있으면 그 순서를 따르되, 선은 한 가닥씩으로 나누고 서버의 중간 테스트를 끼운다 */
 function electronicsFromAssembly(project: P, ctx: StepContext): GuideStep[] {
   const guide = project.assembly!;
   const components = project.build?.blueprint.components ?? [];
@@ -301,9 +321,18 @@ function electronicsFromAssembly(project: P, ctx: StepContext): GuideStep[] {
   const out: GuideStep[] = [];
   const beforePower: string[] = [];
   let signalIndex = 0;
+  let powered = false;
   guide.steps.forEach((s, i) => {
     const n = i + 1;
-    const mistake = s.cards[0] ? clean(s.cards[0].symptom) : "자리를 한 칸 틀리기 쉬워요.";
+    const powering = !s.prepared && (POWERING.test(`${s.title} ${s.action}`) || (s.ops ?? []).some((o) => o.op === "check" && o.how === "power_on"));
+    // 처음 전원을 넣는 단계 바로 앞에 합선 확인을 끼운다
+    if (powering && !powered) {
+      powered = true;
+      const check = components.length && out.some((x) => x.connections.length) ? shortCheck(nets, components, [...beforePower], ctx) : null;
+      if (check) out.push(check);
+    }
+    const card = s.cards[0];
+    const mistake = card ? `${clean(card.symptom).replace(/[.。]$/, "")}: ${sentences(card.check)[0] ?? ""}`.replace(/: $/, "") : "자리를 한 칸 틀리기 쉬워요.";
     const soldered = new Set([...(s.actions ?? []).filter((a) => a.kind === "solder").map((a) => a.target), ...(s.ops ?? []).flatMap((o) => (o.op === "solder" ? o.joints.map((j) => j.split(".")[0]) : []))]);
     const connections: GuideConnection[] = s.wires.map((w) => {
       const net = netOf(w.from, w.to);
@@ -313,26 +342,32 @@ function electronicsFromAssembly(project: P, ctx: StepContext): GuideStep[] {
       return { from, to, net: net?.name ?? w.label ?? "", netKind: kind, color };
     });
     const made: GuideStep[] = [];
-    const base = { origin: "assembly" as const, mistake, ...(s.prepared ? { prepared: true } : {}) };
+    const base = { origin: "assembly" as const, ...(s.prepared ? { prepared: true } : {}) };
     const placed = s.place.map((r) => part(r, partName(r)));
-    if (s.easy?.length) {
-      s.easy.forEach((line, k) => made.push(step({ ...base, id: `asm:${n}:easy:${k + 1}`, kind: connections.length ? "wire" : "place", title: short(s.title), action: clean(line), parts: placed, connections, minutes: 2, doneLook: k === s.easy!.length - 1 ? clean(s.check) : "이 한 가지가 끝났어요." })));
-    } else {
-      placed.forEach((p) => made.push(step({ ...base, id: `asm:${n}:place:${slug(p.ref)}`, kind: "place", title: `${p.name} 놓기`, action: `${josa(p.name, "을를")} 자리에 놓아요.`, parts: [p], minutes: 2, doneLook: "기울지 않고 앉아 있어요." })));
+    const lines = s.easy?.length ? s.easy.map(clean) : sentences(s.action).length > 1 ? sentences(s.action) : undefined;
+    const whole = () => step({
+      ...base, id: `asm:${n}`, kind: powering ? "check" : connections.length ? "wire" : "place", title: short(s.title), action: sentences(s.action)[0] ?? clean(s.action), ...(lines ? { lines } : {}),
+      parts: placed, connections, minutes: Math.max(3, (lines?.length ?? 1) * 2), doneLook: clean(s.check) || "기울지 않고 앉아 있어요.", mistake,
+      ...(powering ? { check: { how: "power_on" as const, meter: null, probes: [], expect: clean(s.check), ifNot: card ? sentences(card.ifNot)[0] ?? "바로 뽑아요." : "바로 뽑아요.", guards: [...beforePower] } } : {})
+    });
+    // 쉬운 순서가 있거나 선이 없으면 달그락이 쓴 단계를 한 장으로 둔다. 선이 있으면 한 가닥씩 나눈다
+    if (s.easy?.length || !connections.length) made.push(whole());
+    else {
+      placed.forEach((p) => made.push(step({ ...base, id: `asm:${n}:place:${slug(p.ref)}`, kind: "place", title: `${p.name} 놓기`, action: `${josa(p.name, "을를")} 자리에 놓아요.`, parts: [p], minutes: 2, doneLook: "기울지 않고 앉아 있어요.", mistake: "방향을 거꾸로 놓기 쉬워요." })));
       connections.forEach((c) => {
         const method: Method = soldered.has(c.to.ref) || soldered.has(c.from.ref) ? "solder" : methodOf(byRef.get(c.from.ref), byRef.get(c.to.ref));
         const made1 = connectionStep({ connection: c, owner: c.to.ref, hub: c.from.ref, method: method === "socket" || method === "cable" ? "jumper" : method }, ctx);
-        made.push({ ...made1, origin: "assembly", ...(s.prepared ? { prepared: true } : {}), id: `asm:${n}:${made1.id}` });
+        made.push({ ...made1, ...base, id: `asm:${n}:${made1.id}` });
       });
-      if (!made.length) made.push(step({ ...base, id: `asm:${n}`, kind: "place", title: short(s.title), action: clean(s.action), minutes: 3, doneLook: clean(s.check) }));
-      else if (clean(s.check)) made[made.length - 1].doneLook = clean(s.check);
+      if (clean(s.check)) made[made.length - 1].doneLook = clean(s.check);
+      made[made.length - 1].mistake = mistake;
     }
     out.push(...made);
-    beforePower.push(...idsOf(made));
+    if (!powered) beforePower.push(...idsOf(made));
     const risky = made.filter((m) => m.kind === "solder" && m.connections.some((c) => c.netKind !== "signal"));
     if (risky.length && !s.prepared) out.push(jointCheck(`asm${n}`, risky, ctx));
   });
-  if (components.length) {
+  if (components.length && !powered) {
     const check = shortCheck(nets, components, beforePower, ctx);
     if (check && out.some((s) => s.connections.length)) out.push(check);
     out.push(powerOnCheck(project, components, beforePower, ctx));
@@ -357,13 +392,13 @@ function softwareSteps(project: P): GuideStep[] {
     for (const c of cases) {
       const expect = c.expect.observe ?? (c.expect.serial?.length ? `화면에 "${c.expect.serial[0]}" 줄이 찍혀요.` : c.expect.measure ? `${c.expect.measure.what} ${c.expect.measure.min}~${c.expect.measure.max}${c.expect.measure.unit}` : "기대한 대로 움직여요.");
       out.push(step({
-        id: `test:${c.id}`, kind: "check", origin: "tests", title: short(c.title), action: clean(c.do), parts: boardPart, minutes: 3,
+        id: `test:${c.id}`, kind: "check", origin: "tests", title: short(c.title), action: sentences(c.do)[0] ?? clean(c.do), lines: [clean(c.setup), clean(c.do)], parts: boardPart, minutes: 3,
         check: { how: c.expect.serial?.length ? "serial" : c.expect.measure ? "voltage" : "behavior", meter: c.expect.measure ? "DC 전압" : null, probes: [], expect, ifNot: "본 것을 그대로 적어 주세요.", guards: ["flash"] },
-        doneLook: expect, mistake: clean(c.setup)
+        doneLook: expect, mistake: "준비를 빼먹기 쉬워요."
       }));
     }
   } else {
-    const behavior = (blueprint.firmware?.behavior ?? "").split(/(?<=[.요])\s/)[0]?.trim() || "하기로 한 대로 움직여요.";
+    const behavior = sentences(blueprint.firmware?.behavior ?? "")[0]?.slice(0, 60) || "하기로 한 대로 움직여요.";
     out.push(step({
       id: "check:together", kind: "check", origin: "tests", title: "동작 확인",
       action: "전원을 넣고, 하기로 한 일을 한 번 시켜 봐요.", parts: boardPart, minutes: 5,
@@ -402,7 +437,7 @@ function printSteps(jobs: PrintJob[], where: GuideStep["where"]): GuideStep[] {
   ];
 }
 
-function housingSteps(project: P, jobs: PrintJob[], hasElectronics: boolean): GuideStep[] {
+function housingSteps(project: P, jobs: PrintJob[], hasElectronics: boolean, printWhere: GuideStep["where"]): GuideStep[] {
   const plan = project.housing;
   if (!plan?.regions.length) return [];
   const out: GuideStep[] = [];
@@ -412,7 +447,7 @@ function housingSteps(project: P, jobs: PrintJob[], hasElectronics: boolean): Gu
   if (!todo.length) return [];
   const nameOf = (id: string) => (id === "internal" ? "안쪽 부품" : plan.regions.find((r) => r.id === id)?.name ?? id);
   if (jobs.length) out.push(step({
-    id: "print:collect", kind: "print_collect", origin: "housing", needs: "print", title: "출력물 떼기",
+    id: "print:collect", kind: "print_collect", origin: "housing", needs: "print", where: printWhere, title: "출력물 떼기",
     action: "출력물을 떼고, 거친 끝을 니퍼로 다듬어요.", parts: jobs.map((j) => part(j.regionId, j.name)), tools: ["니퍼"], minutes: 10,
     doneLook: `${jobs.length}조각이 다 있어요.`, mistake: "뜨거울 때 떼면 휘어요.",
     safety: [{ domain: "heat", line: SAFETY_LINE.printCollect }]
@@ -421,7 +456,8 @@ function housingSteps(project: P, jobs: PrintJob[], hasElectronics: boolean): Gu
   todo.forEach((region) => {
     const common = { origin: "housing" as const, regionId: region.id, parts: [part(region.id, region.name)], ...(printed.has(region.id) ? { needs: "print" as const } : {}) };
     if (region.easy?.length) {
-      region.easy.forEach((line, k) => out.push(step({ ...common, id: `housing:${slug(region.id)}:easy:${k + 1}`, kind: "housing", title: region.name, action: clean(line), minutes: 2, doneLook: k === region.easy!.length - 1 ? `${josa(region.name, "이가")} 제자리에 있어요.` : "이 한 가지가 끝났어요.", mistake: "붙이기 전에 먼저 대 봐요." })));
+      const lines = region.easy.map(clean);
+      out.push(step({ ...common, id: `housing:${slug(region.id)}`, kind: region === last && todo.length > 1 ? "close" : "housing", title: `${region.name} 달기`, action: lines[0], lines, tools: [...new Set(region.join.flatMap((j) => JOIN_TOOLS[j.method] ?? []))], minutes: lines.length * 2, doneLook: lines[lines.length - 1], mistake: region.join.some((j) => IRREVERSIBLE.has(j.method)) ? "붙이기 전에 먼저 대 봐요." : "힘으로 누르지 마요." }));
       return;
     }
     const sticky = region.join.some((j) => IRREVERSIBLE.has(j.method));
@@ -440,8 +476,9 @@ function housingSteps(project: P, jobs: PrintJob[], hasElectronics: boolean): Gu
       out.push(step({
         ...common, id: `housing:${slug(region.id)}:join:${k + 1}`, kind: closing ? "close" : "housing", title: closing ? `${region.name} 덮기` : `${region.name} 고정`,
         action: `${josa(region.name, "을를")} ${nameOf(join.to)}에 ${JOIN_KO[join.method]}.`,
+        ...(join.detail ? { lines: [`${josa(region.name, "을를")} ${nameOf(join.to)}에 ${JOIN_KO[join.method]}.`, clean(join.detail)] } : {}),
         tools: JOIN_TOOLS[join.method] ?? [], minutes: JOIN_MINUTES[join.method],
-        doneLook: join.detail ? clean(join.detail).split(/(?<=[.요])\s/)[0] : "흔들어도 안 움직여요.",
+        doneLook: "흔들어도 안 움직여요.",
         mistake: join.method === "screw" ? "너무 세게 조이면 갈라져요." : IRREVERSIBLE.has(join.method) ? "한 번 붙이면 못 옮겨요." : "똑바로 눌러요.",
         safety: join.method === "heat_insert" ? [{ domain: "heat", line: SAFETY_LINE.heatJoin }] : []
       }));
@@ -479,7 +516,7 @@ export function generateSteps(project: P, jobs: PrintJob[], printWhere: "makersp
   const software = hasCircuit ? softwareSteps(project) : [];
   const inSession = printWhere === "makerspace" || printWhere === "home";
   const prints = inSession ? printSteps(jobs, printWhere) : [];
-  const housing = housingSteps(project, inSession ? jobs : [], electronics.length > 0);
+  const housing = housingSteps(project, inSession ? jobs : [], electronics.length > 0, inSession ? printWhere : "any");
   if (printWhere === "service" && jobs.length) {
     notes.push("출력은 출력 서비스에 맡겨요. 도착한 뒤에 하우징 단계를 해요.");
     for (const s of housing) if (jobs.some((j) => j.regionId === s.regionId)) s.needs = "print";

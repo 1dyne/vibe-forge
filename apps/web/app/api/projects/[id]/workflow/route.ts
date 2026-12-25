@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { ensureBuildGuide } from "../../../../../lib/build-guide";
 import { ProfileSchema } from "../../../../../lib/profile-schema";
 import { getMakerProfile, getProject, mutateProject, saveMakerProfile } from "../../../../../lib/local-project-store";
 import { hasValidOrigin } from "../../../../../lib/request-security";
@@ -212,7 +213,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
           for (const [kind, texts] of [["measure", build.evaluator.hw.requiredMeasurements], ["run_firmware", build.evaluator.sw.requiredRuns]] as const) {
             texts.forEach((plain, index) => p.tasks.push({ id: randomUUID(), kind, title: `${kind === "measure" ? "멀티미터로 재기" : "펌웨어 확인"} ${index + 1}`, plain, status: "ready" }));
           }
-        } else { p.stage = "workshop"; announce(`대장간에 오신 것을 환영해요.\n\n${p.assembly ? "먼저 작업대의 '조립 가이드'를 열어 1단계부터 따라 해 보세요. 막히면 여기에 그대로 적어 주세요." : "조립 가이드를 만들고 있어요. 준비되면 작업대에 '조립 가이드'가 생겨요."}\n\n팀 전체 또는 개별 대장간에서 대화할 수 있어요. 모든 방의 변경·관측·제안은 공통 기록에 공유돼요.`); }
+        } else { p.stage = "workshop"; ensureBuildGuide(p, now); announce(`대장간에 오신 것을 환영해요.\n\n${p.assembly ? "먼저 작업대의 '조립 가이드'를 열어 1단계부터 따라 해 보세요. 막히면 여기에 그대로 적어 주세요." : "조립 가이드를 만들고 있어요. 준비되면 작업대에 '조립 가이드'가 생겨요."}\n\n팀 전체 또는 개별 대장간에서 대화할 수 있어요. 모든 방의 변경·관측·제안은 공통 기록에 공유돼요.`); }
       }
       p.workflow = w;
     }, project.designRevision);

@@ -30,7 +30,7 @@ const CHECK: StuckSymptom[] = [
   HOT, OTHER
 ];
 const PRINT: StuckSymptom[] = [
-  { id: "nostick", label: "첫 층이 안 붙음", icon: "print", firstAid: "멈추고, 판을 닦은 뒤 다시 걸어요.", adapt: fix("판 닦기", "출력을 멈추고, 판을 닦은 뒤 다시 시작해요.", "첫 층이 납작하게 붙어요.", [], 8) },
+  { id: "nostick", label: "첫 층 들뜸", icon: "print", firstAid: "멈추고, 판을 닦은 뒤 다시 걸어요.", adapt: fix("판 닦기", "출력을 멈추고, 판을 닦은 뒤 다시 시작해요.", "첫 층이 납작하게 붙어요.", [], 8) },
   { id: "stopped", label: "중간에 멈춤", icon: "print", firstAid: "프린터 화면의 글을 사진으로 찍어 보내요.", adapt: { type: "ask" } },
   { id: "toobig", label: "판보다 큼", icon: "fit", firstAid: "시작하지 마요. 나눠 뽑는 파일을 드릴게요.", adapt: { type: "ask" } },
   { id: "nofile", label: "파일이 없음", icon: "find", firstAid: "대장이 파일을 다시 드려요.", adapt: { type: "ask" } },
@@ -70,7 +70,8 @@ export function effectiveSteps(guide: BuildGuide, state: GuideState): GuideStep[
   const out: GuideStep[] = [];
   for (const s of guide.steps) {
     for (const f of state.fixes) if (f.beforeId === s.id) out.push(f);
-    out.push(s);
+    const o = state.overrides?.[s.id];
+    out.push(o ? { ...s, ...o } : s);
   }
   return out;
 }

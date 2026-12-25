@@ -51,6 +51,8 @@ export type GuideStep = {
   title: string;
   /** 지금 할 한 가지. 해요체 한 문장 */
   action: string;
+  /** 이 단계를 더 잘게 나눈 줄. 있으면 화면이 한 줄씩 넘기며 보여 준다(달그락이 쓴 쉬운 순서) */
+  lines?: string[];
   parts: Array<{ ref: string; name: string }>;
   connections: GuideConnection[];
   tools: string[];
@@ -101,6 +103,8 @@ export type BuildSession = {
   where: Exclude<Where, "any">;
   /** 손이 가는 시간의 합(분), 기다림 포함 */
   minutes: number;
+  /** 출력이 끝나기를 기다리는 시간(분). 할 일이 먼저 끝났을 때만 */
+  idleMinutes?: number;
   /** 오늘 끝나면 갖게 될 것 */
   outcome: Outcome[];
   tracks: SessionTrack[];
@@ -171,8 +175,10 @@ export type StuckReport = {
 /** 고치기 단계: beforeId 단계 바로 앞에 끼운다 */
 export type FixStep = GuideStep & { beforeId: string };
 
-export type GuideState = { results: Record<string, StepRecord>; stuck: StuckReport[]; fixes: FixStep[]; startedAt: string | null; updatedAt: string };
-export type BuildGuideRecord = { guide: BuildGuide; state: GuideState };
+/** 달그락이 다듬은 단계의 글. 가이드를 다시 만들어도 같은 단계 id에 남는다 */
+export type StepOverride = { title?: string; action?: string; doneLook?: string; mistake?: string };
+export type GuideState = { results: Record<string, StepRecord>; stuck: StuckReport[]; fixes: FixStep[]; startedAt: string | null; updatedAt: string; overrides?: Record<string, StepOverride> };
+export type BuildGuideRecord = { guide: BuildGuide; state: GuideState; /** 한 자리에 쓸 수 있는 시간(분). 사람이 예약한 시간에 맞춘다 */ options?: { sessionMinutes?: number } };
 
 /** 빈 만들기 화면을 보이지 않으려고 서버가 내는 판정 */
 export type Readiness =
