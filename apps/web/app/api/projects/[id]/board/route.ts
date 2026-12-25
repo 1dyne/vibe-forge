@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { BoardError, answerCard, autoStatus, boardOf, moveCard, postNotice, recordReal, viewBoard } from "../../../../../lib/board";
+import { AUTO_OPTION, applyKnown } from "../../../../../lib/known";
 import { dispatchForUser } from "../../../../../lib/dispatcher";
 import { workflowFor } from "../../../../../lib/workflow";
 import { randomUUID } from "node:crypto";
@@ -45,7 +46,12 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
   try {
     const updated = await mutateProject(id, (p) => {
       const board = boardOf(p);
-      if (input.action === "answer") p.board = answerCard(board, input.cardId, { values: input.values as never, choice: input.choice, note: input.note });
+      if (input.action === "answer") {
+        p.board = answerCard(board, input.cardId, { values: input.values as never, choice: input.choice, note: input.note });
+        // "알아서 정해 주세요"를 골랐으면 그 주제는 맡긴 것으로 적는다. 달그락이 같은 것을 다시 묻지 않는다 (lib/known.ts)
+        const card = board.cards.find((c) => c.id === input.cardId);
+        if (card && input.choice === AUTO_OPTION.id) applyKnown(p, [{ kind: "assume", scope: "choice", topic: card.title, text: "알아서 정해 주세요", via: "card" }], randomUUID, new Date().toISOString());
+      }
       else if (input.action === "auto") p.board = { ...board, auto: { ...(board.auto ?? {}), on: input.on } };
       else if (input.action === "respond") p.board = moveCard(board, input.cardId, { turn: "agent", note: input.note || "사람이 확인했어요" }, "person");
       else if (input.action === "done") p.board = moveCard(board, input.cardId, { turn: "done", note: input.note }, "person");

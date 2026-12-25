@@ -111,6 +111,12 @@ export type LocalProject = {
   id: string;
   /** 아이디어 스케치(3D 도형·그림). 설계가 아니라 이야기용 그림이라 빌드 시작 전에도 생긴다. lib/concept.ts */
   concepts?: import("./concept").ConceptSketch[];
+  /** 되묻지 않기: 사람이 알려 준 것·정한 것·맡긴 것("어림으로", "알아서 정해 주세요"). lib/known.ts */
+  known?: import("./known").KnownEntry[];
+  /** 쪽지: 작업 중에 나온 딴 이야기(개선 아이디어·디자인 피드백·질문)를 분야 꼬리표와 함께 적어 둔 것. lib/memo.ts */
+  memos?: import("./memo").Memo[];
+  /** 조와의 채팅: 대장과의 대화와 따로 남는 대화와 "내가 배운 것". lib/jo-chat.ts */
+  jo?: import("./jo-chat").JoState;
   // 현황판: 작업 카드(누구 차례인지)와 화면 밖 현실의 상태. board.ts
   board?: import("./board").Board;
   // 정밀 목업: 하우징 부위와 실측 부품을 실제 치수로 놓고 서버가 겹침·틈을 잰다. mockup.ts

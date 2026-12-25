@@ -1,5 +1,6 @@
 import type { LocalProject } from "./project-types";
 import { qaOf, qaProgress, resetResults, type QaIssue, type QaProgress } from "./qa";
+import { myWork } from "./jo-chat";
 
 // 완성과 버전.
 //
@@ -24,6 +25,8 @@ export type ReleaseRecord = {
   firmwareVersion: string | null;
   /** 완성 시점의 설계(JSON). 화면과 달그락이 그 버전을 다시 볼 때 푼다 */
   design: string;
+  /** 조가 정리한 '내가 한 일': 이 버전에서 사람이 정하고 만들고 확인하고 배운 것. lib/jo-chat.ts */
+  myWork?: string;
 };
 export type ReleaseState = { current: number; status: "building" | "complete"; history: ReleaseRecord[] };
 export class ReleaseError extends Error {}
@@ -82,7 +85,7 @@ export function completeVersion(project: LocalProject, note: string, now: string
   if (design.length > MAX_DESIGN_CHARS) throw new ReleaseError("설계 기록이 너무 커서 얼려 둘 수 없어요. 운영자에게 알려 주세요.");
   // 실제로 올라간 것(성공한 마지막 업로드)을 먼저, 없으면 달그락이 적은 버전
   const firmware = project.firmware?.flashes.filter((f) => f.ok).at(-1)?.version ?? project.firmware?.notes?.version ?? null;
-  const record: ReleaseRecord = { version: state.current, completedAt: now, note: `${note.trim()}${trimmed}`.trim(), qa: gate.qa, openIssues: qaOf(project).issues.filter((x) => x.status === "open").map((x) => x.id), firmwareVersion: firmware, design };
+  const record: ReleaseRecord = { version: state.current, completedAt: now, note: `${note.trim()}${trimmed}`.trim(), qa: gate.qa, openIssues: qaOf(project).issues.filter((x) => x.status === "open").map((x) => x.id), firmwareVersion: firmware, design, myWork: myWork(project).text };
   return { current: state.current, status: "complete", history: [...state.history.filter((r) => r.version !== state.current), record].slice(-MAX_VERSIONS) };
 }
 

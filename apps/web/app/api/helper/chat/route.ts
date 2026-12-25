@@ -7,6 +7,7 @@ import { MAX_PHOTOS, checkPhotos, photoProblemText } from "../../../../lib/photo
 import { attachText, attachTotalProblem, checkDocs, checkTextFiles, fileProblemText, sentNote } from "../../../../lib/attach-rules";
 import { ideaBuildingDone } from "../../../../lib/analysis";
 import { pushActivity } from "../../../../lib/mcp-tools";
+import { notePersonText } from "../../../../lib/known";
 import { hit } from "../../../../lib/rate-limit";
 import { hasValidOrigin, publicUrl } from "../../../../lib/request-security";
 import { pathFor } from "../../../../lib/web-ai/path";
@@ -73,7 +74,10 @@ async function handlePOST(request: NextRequest) {
     // 다시 보내기: 방금 기록한 같은 말이 끝자락에 있으면 한 번 더 적지 않는다.
     // 맨 끝만 보면 안 된다. 답이 기록된 뒤에 받기만 끊긴 경우에는 그 답이 맨 끝이고, 내 말은 그 앞에 있다.
     const recorded = (text: string) => !!input.retry && project!.messages.filter((m) => (m.channel ?? "main") === input.channel).slice(-4).some((m) => m.role === "user" && m.text === text);
-    if (project && !recorded(saidText)) project = await mutateProject(project.id, (p) => { p.messages.push({ id: randomUUID(), role: "user", channel: input.channel, text: saidText, createdAt: new Date().toISOString(), ...(shown.length ? { attachments: shown } : {}) }); });
+    if (project && !recorded(saidText)) project = await mutateProject(project.id, (p) => { p.messages.push({ id: randomUUID(), role: "user", channel: input.channel, text: saidText, createdAt: new Date().toISOString(), ...(shown.length ? { attachments: shown } : {}) });
+      // 되묻지 않기: 사람의 말에서 맡긴 것("어림으로", "알아서 정해 주세요")과 링크를 읽어 적고, 그걸로 답이 된 질문 카드를 닫는다 (lib/known.ts)
+      notePersonText(p, input.text, randomUUID, new Date().toISOString());
+    });
     // '조립 설명서 받기'도 분석을 먼저 보여 준다. 아직 사람이 '빌드 시작'을 누르지 않았으면 이 턴은 아이디어 분석만 만들고,
     // 사람이 분석을 보고 빌드 시작을 누른 뒤에 다시 눌러야 조립 설명서를 만든다. 이 단추가 빌드 시작을 대신하지 않는다.
     // 화면은 아이디어 정리가 끝난 뒤에만 이 단추를 보인다(lib/suggest.ts wantsInstruction). 서버도 같은 규칙으로 본다:
