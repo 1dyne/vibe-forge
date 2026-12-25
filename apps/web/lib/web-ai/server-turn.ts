@@ -44,6 +44,15 @@ export const MIN_BALANCE_USD = () => { const value = Number(process.env.WEB_AI_M
 /** 잔액이 모자랄 때 사람에게 하는 말. 충전은 곧 열린다 + 지금 바로 이어 가는 두 길 */
 export const CREDIT_EXHAUSTED = "웹 안의 AI에 쓸 잔액을 다 썼어요. 충전은 곧 열려요.\n\n지금 바로 이어 가려면 내 AI를 연결해 쓰시면 돼요. 내 AI로 쓰면 잔액이 줄지 않아요.\n- 커넥터: Claude나 ChatGPT 채팅에 달그락을 연결해요.\n- 연결 앱: 내 컴퓨터에서 달그락 연결 앱을 켜면 이 화면에서 그대로 대화해요.";
 
+/**
+ * 금액 때문에 모델을 한 번도 부르지 못했을 때 사람에게 하는 말: 왜 못 했는지 한 줄과 할 수 있는 것.
+ * 잔액이 모자란 경우와, 잔액은 있는데 한 번의 답 상한(운영 설정)이 첫 호출보다 작은 경우를 가른다.
+ */
+export function cannotStartText(needUsd: number, spendableUsd: number, turnCapUsd: number): string {
+  if (spendableUsd < turnCapUsd) return `남은 잔액(${krwText(spendableUsd)})이 이번 답을 시작하는 데 필요한 금액(${krwText(needUsd)})보다 적어서 시작하지 못했어요. 이번 답에는 비용이 들지 않았어요.\n\n- 충전은 곧 열려요.\n- 내 AI를 연결하면 잔액과 상관없이 이어 가요(커넥터, 또는 내 컴퓨터의 달그락 연결 앱).`;
+  return `이 대화가 길어져서 한 번의 답에 쓸 수 있는 비용(${krwText(turnCapUsd)})으로는 시작하지 못했어요. 이번 답에는 비용이 들지 않았고, 잔액은 그대로예요.\n\n- 다른 방에서 이어서 말해 주세요. 지금까지 정한 설계는 달그락에 남아 있어요.\n- 같은 일이 되풀이되면 달그락 쪽 설정 문제예요. 운영자에게 알림을 남겼어요.`;
+}
+
 /** 스스로 정한 한도에 닿았을 때 사람에게 하는 말: 무엇에 닿았는지와 다음에 할 수 있는 것 */
 export const USER_LIMIT_TEXT: Record<"month" | "project", string> = {
   month: "이번 달 한도를 다 썼어요.\n\n- 다음 달 1일에 다시 열려요.\n- 내 계정 → 요금에서 한도를 올릴 수 있어요.\n- 내 AI를 연결하면 한도와 상관없이 이어 가요.",
@@ -289,7 +298,10 @@ export async function startServerTurn(input: {
       console.error("web ai turn failed", message.slice(0, 200));
       void recordAlert("model_error", message).catch(() => {});
     }
-    const note = done.stopped === "budget" && limitBound ? `${USER_LIMIT_TEXT[limitBound]}${done.toolCalls.length || done.usd > 0 ? `\n\n여기까지 했어요 (도구 ${done.toolCalls.length}번 · ${krwText(done.usd)}).` : ""}`
+    // 모델을 한 번도 부르지 못했으면 "이어서 할까요?"라고 묻지 않는다(다시 보내도 똑같이 멈춘다). 왜 못 했는지와 할 수 있는 것을 말한다.
+    const unstarted = done.stopped === "budget" && done.rounds === 0 && !limitBound ? cannotStartText(done.needUsd ?? 0, freshSpendable, ownMaxUsd) : "";
+    if (unstarted && freshSpendable >= ownMaxUsd) void recordAlert("model_error", `웹 안의 AI가 턴을 시작하지 못했어요: 첫 호출 어림 ${(done.needUsd ?? 0).toFixed(3)}달러가 한 턴 상한 ${ownMaxUsd.toFixed(3)}달러를 넘어요. WEB_AI_MAX_TURN_USD를 올리거나 대화 길이 설정을 확인해 주세요.`).catch(() => {});
+    const note = unstarted ? unstarted : done.stopped === "budget" && limitBound ? `${USER_LIMIT_TEXT[limitBound]}${done.toolCalls.length || done.usd > 0 ? `\n\n여기까지 했어요 (도구 ${done.toolCalls.length}번 · ${krwText(done.usd)}).` : ""}`
       : done.stopped ? `${STOP_TEXT[done.stopped]}${done.stopped === "refusal" ? "" : `\n\n여기까지 했어요 (도구 ${done.toolCalls.length}번 · ${krwText(done.usd)}). 이어서 할까요? “이어서 해 주세요”라고 보내 주시면 이어 갈게요.`}` : "";
     // 답 끝에 출처(인용했거나 직접 읽은 주소)를 붙인다. 프로젝트 기록에도 같이 남아 다음 턴이 그 주소를 다시 읽을 수 있다.
     const photoNote = droppedPhotos.length ? `사진을 받지 못해서 보지 못했어요.\n${photoProblemText(droppedPhotos)}` : "";

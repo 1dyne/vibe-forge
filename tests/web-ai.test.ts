@@ -1,7 +1,7 @@
 import { deferredToolNames } from "../apps/web/lib/web-ai/tool-groups";
 import { pressBuildStart } from "./build-gate";
 import { usageReport } from "../apps/web/lib/web-ai/usage-report";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -18,11 +18,11 @@ import { resetRateLimits } from "../apps/web/lib/rate-limit";
 import { userSessionValue } from "../apps/web/lib/session";
 import { accountById, createAccount, createUser, updateUser } from "../apps/web/lib/users";
 import { addCredit, balanceOf, ensureStartCredit } from "../apps/web/lib/web-ai/credit";
-import { runToolLoop } from "../apps/web/lib/web-ai/loop";
+import { runToolLoop, turnLimits } from "../apps/web/lib/web-ai/loop";
 import { scriptedModel, type ScriptStep } from "../apps/web/lib/web-ai/model";
 import { costUsd } from "../apps/web/lib/web-ai/pricing";
 import { instructionState } from "../apps/web/lib/web-ai/instruction";
-import { systemBlocks, toolList } from "../apps/web/lib/web-ai/prompt";
+import { sharedPrefixEstimate, systemBlocks, toolList } from "../apps/web/lib/web-ai/prompt";
 import { serverTurnDone, setWebAiModelFactory } from "../apps/web/lib/web-ai/server-turn";
 import { SpendDenied, reserve, resetSpendMemory, settle, spendSummary } from "../apps/web/lib/web-ai/spend-guard";
 import type { LocalProject } from "../apps/web/lib/project-types";
@@ -294,6 +294,94 @@ describe("웹 안의 AI · 도구 고리", () => {
     await expect(third).rejects.toBeInstanceOf(SpendDenied);
     await expect(third).rejects.toMatchObject({ code: "rate_limited" });
     vi.stubEnv("WEB_AI_TURNS_PER_10MIN", "");
+  });
+
+  describe("쉬었다 돌아온 턴 (공용 캐시가 식어 있다) — 실제 운영 값표로", () => {
+    // 밖에서 써 본 사람이 겪은 일: 쉬었다 돌아오니 대장의 턴이 매번 "이번 답에 쓸 수 있는 비용만큼 썼어요 (도구 0번 · 약 0원). 이어서 할까요?"로
+    // 바로 끝났다. 잔액은 2,900원쯤 남아 있었다. 첫 호출의 어림에 공용 앞부분을 새로 쓰는 값(1시간 캐시, 입력의 2배)이 들어가
+    // 한 턴 상한(1달러)을 넘었기 때문이다. 공용 앞부분을 쓰는 값은 운영자 몫이라 사용자의 어림·상한·잔액과 견주지 않는다.
+    const OPS = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 };
+    const useOps = () => { vi.stubEnv("WEB_AI_PRICE_INPUT_PER_M", String(OPS.input)); vi.stubEnv("WEB_AI_PRICE_OUTPUT_PER_M", String(OPS.output)); vi.stubEnv("WEB_AI_PRICE_CACHE_READ_PER_M", String(OPS.cacheRead)); vi.stubEnv("WEB_AI_PRICE_CACHE_WRITE_PER_M", String(OPS.cacheWrite)); };
+    afterEach(() => { vi.stubEnv("WEB_AI_PRICE_INPUT_PER_M", String(PRICE.input)); vi.stubEnv("WEB_AI_PRICE_OUTPUT_PER_M", String(PRICE.output)); vi.stubEnv("WEB_AI_PRICE_CACHE_READ_PER_M", String(PRICE.cacheRead)); vi.stubEnv("WEB_AI_PRICE_CACHE_WRITE_PER_M", String(PRICE.cacheWrite)); vi.stubEnv("WEB_AI_MAX_TURN_USD", ""); });
+
+    it("캐시가 식어 있고 잔액이 2달러, 상한은 기본값: 턴이 돈다. 사용자는 자기 몫만 낸다", async () => {
+      useOps();
+      const p = await person("쉬었다 옴");
+      await ensureStartCredit(p.userId);
+      await addCredit(p.userId, 1, "시험", "operator");
+      expect((await balanceOf(p.userId)).balanceUsd).toBe(2);
+      // 이 값표로 공용 앞부분을 새로 쓰는 값만 해도(어림) 한 턴 상한의 절반을 넘는다. 실제 토큰으로는 상한을 넘는다(11만 8천 × 8달러 = 0.94달러, 줄이기 전 1.44달러).
+      const prefix = await sharedPrefixEstimate({ user: { id: p.userId, name: "쉬었다 옴" } as never, dashboardUrl: `${ORIGIN}/` });
+      expect(prefix * OPS.input * 2 / 1e6).toBeGreaterThan(0.5);
+      const cold = { input: 0, output: 1200, cacheRead: 0, cacheWrite: 122_000, cacheWrite1h: 118_000 };
+      const warm = { input: 0, output: 900, cacheRead: 123_000, cacheWrite: 2500 };
+      const model = scriptedModel([{ tools: [{ name: "get_project", input: { projectId: p.projectId } }], usage: cold }, { text: "이어서 할게요. 지금은 아이디어를 정리하는 단계예요.", usage: warm }]);
+      setWebAiModelFactory(() => model);
+      const { status, events } = await say(p.token, { projectId: p.projectId, text: "이어서 해 주세요", channel: "main" });
+      expect(status).toBe(200);
+      expect(model.calls).toHaveLength(2);
+      const done = events.find((e) => e.type === "done").text as string;
+      expect(done).toContain("아이디어를 정리하는 단계");
+      expect(done).not.toContain("이번 답에 쓸 수 있는 비용만큼");
+      expect(done).not.toContain("이어서 할까요");
+      // 사용자 몫: 공용 앞부분은 읽는 값으로, 내 대화와 출력은 그대로
+      const mine = (118_000 * OPS.cacheRead + 4000 * OPS.cacheWrite + 1200 * OPS.output + 123_000 * OPS.cacheRead + 2500 * OPS.cacheWrite + 900 * OPS.output) / 1e6;
+      expect(events.find((e) => e.type === "usage").usd).toBeCloseTo(mine, 6);
+      expect(mine).toBeLessThan(0.13);
+      expect((await balanceOf(p.userId)).balanceUsd).toBeCloseTo(2 - mine, 6);
+      // 운영자 몫은 공용 캐시 쓰기로
+      expect((await spendSummary()).sharedToday).toBeCloseTo(118_000 * (OPS.input * 2 - OPS.cacheRead) / 1e6, 6);
+    });
+
+    it("예전 방식(공용 앞부분을 쓰는 값까지 사용자의 어림에 넣기)이면 같은 턴이 모델을 한 번도 부르지 못한다", async () => {
+      const p = await person("예전 방식");
+      const context = { user: { id: p.userId, name: "예전 방식" } as never, dashboardUrl: `${ORIGIN}/` };
+      // 그때의 모양 그대로: 줄이기 전의 앞부분(묶음 끔), 첫 호출을 1시간 캐시 쓰기 값(입력의 2배)으로 어림, 한 턴 상한은 기본값(1달러)
+      vi.stubEnv("WEB_AI_TOOL_GROUPS", "off");
+      const system = await systemBlocks(context, { projectId: p.projectId, projectName: null, channel: "main", mode: "work" });
+      const tools = toolList();
+      vi.stubEnv("WEB_AI_TOOL_GROUPS", "");
+      expect(turnLimits().maxUsd).toBe(1);
+      const base = { price: { ...OPS, cacheWrite: 8 }, system, tools, history: [], user: "이어서 해 주세요", context, limits: turnLimits(), onDelta: () => {}, onStatus: () => {} };
+      const old = scriptedModel([{ text: "네." }]);
+      const stuck = await runToolLoop({ ...base, model: old, sharedPrefix: false });
+      expect(stuck).toMatchObject({ stopped: "budget", rounds: 0, usd: 0 });
+      expect(stuck.needUsd).toBeGreaterThan(1);
+      expect(old.calls).toHaveLength(0);
+      const now = scriptedModel([{ text: "네." }]);
+      const runs = await runToolLoop({ ...base, model: now, sharedPrefix: true });
+      expect(runs.stopped).toBeNull();
+      expect(now.calls).toHaveLength(1);
+    });
+
+    it("정말 시작할 수 없으면 왜 그런지와 할 수 있는 것을 말한다. '이어서 할까요?'를 되풀이하지 않는다", async () => {
+      useOps();
+      const p = await person("잔액 조금");
+      await ensureStartCredit(p.userId);
+      await addCredit(p.userId, -0.95, "시험", "operator");
+      const model = scriptedModel([{ text: "네." }]);
+      setWebAiModelFactory(() => model);
+      const first = await say(p.token, { projectId: p.projectId, text: "안녕하세요", channel: "main" });
+      expect(first.status).toBe(200);
+      expect(model.calls).toHaveLength(0);
+      const text = first.events.find((e) => e.type === "done").text as string;
+      expect(text).toContain("남은 잔액(약 70원)이 이번 답을 시작하는 데 필요한 금액");
+      expect(text).toContain("내 AI를 연결하면");
+      expect(text).not.toContain("이어서 할까요");
+      expect(text).not.toContain("이번 답에 쓸 수 있는 비용만큼");
+      expect((await balanceOf(p.userId)).balanceUsd).toBeCloseTo(0.05, 6);
+      // 잔액은 넉넉한데 한 번의 답 상한(운영 설정)이 첫 호출보다 작을 때: 사람 탓이 아니라고 말하고 운영자에게 알린다
+      await addCredit(p.userId, 5, "시험", "operator");
+      vi.stubEnv("WEB_AI_MAX_TURN_USD", "0.05");
+      const second = await say(p.token, { projectId: p.projectId, text: "안녕하세요", channel: "main" });
+      const capText = second.events.find((e) => e.type === "done").text as string;
+      expect(capText).toContain("한 번의 답에 쓸 수 있는 비용");
+      expect(capText).toContain("운영자에게 알림을 남겼어요");
+      expect(capText).not.toContain("이어서 할까요");
+      expect(model.calls).toHaveLength(0);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect((await spendSummary()).alerts.some((alert) => alert.detail.includes("턴을 시작하지 못했어요"))).toBe(true);
+    });
   });
 
   it("캐시가 식어 있던 첫 턴: 공용 캐시 쓰기는 운영자가 내고, 시작 한도 1달러인 새 계정도 답을 받는다", async () => {

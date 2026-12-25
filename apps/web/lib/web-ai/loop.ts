@@ -38,6 +38,8 @@ export type TurnResult = {
   usd: number;
   /** 공용 캐시 쓰기 가운데 운영자가 내는 몫(pricing.ts sharedUsd). 실제 비용은 usd + sharedUsd */
   sharedUsd: number; rounds: number;
+  /** 모델을 한 번도 부르지 못하고 금액 때문에 멈췄을 때: 첫 호출에 필요하다고 본 금액(어림). 이때 stopped는 "budget", rounds는 0이다 */
+  needUsd?: number;
   /** 이 턴에 한 웹 검색(값을 낸 것)과 읽은 링크 수 */
   web: { searches: number; fetches: number };
   /** 답이 인용했거나 직접 읽은 주소 */
@@ -209,7 +211,7 @@ export async function runToolLoop(input: {
       : costUsd(input.price, { input: 0, output: expectedOutput, cacheRead: lastInput, cacheWrite: pending });
     // 웹 몫: 아직 안 쓴 검색·읽기가 다음 호출에서 낼 수 있는 가장 큰 값(검색 요금 + 읽어 올 글의 토큰)을 더한다.
     const webReserve = web.tools.length ? webReserveUsd(web, input.price, webUsed()) : 0;
-    if (usd + projected + webReserve > input.limits.maxUsd || usd + researchUsd + projected > maxTotalUsd) return finish("budget");
+    if (usd + projected + webReserve > input.limits.maxUsd || usd + researchUsd + projected > maxTotalUsd) return { ...finish("budget"), ...(rounds === 0 ? { needUsd: round6(projected + webReserve) } : {}) };
 
     // 마지막 메시지에 캐시 표시를 달아, 같은 턴의 다음 호출이 앞부분을 캐시에서 읽게 한다.
     const request: ModelRequest = {
