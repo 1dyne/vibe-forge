@@ -232,3 +232,7 @@
 /* 설정의 지름길 */
 .settings-quick{margin-bottom:6px}
 .settings-quick button{border-color:#9DD2C8}
+.forge-app .helper-composer .composer-tools button.attach{width:44px;height:44px;display:grid;place-items:center}
+.forge-app .msg-actions button{min-height:44px;padding:0 10px}
+.forge-app .turn-steps{border:0;background:transparent;padding:0}
+.forge-app .turn-steps summary{display:inline-flex;align-items:center;min-height:44px;padding:0 14px}

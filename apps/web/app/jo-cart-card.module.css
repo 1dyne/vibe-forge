@@ -37,3 +37,5 @@ a.name:hover { text-decoration: underline; }
 .doing { background: var(--soft, #eef1f0); color: var(--cart-sub); }
 .swap { display: flex; gap: 6px; margin: 0 0 8px; }
 .swap input { flex: 1; min-width: 0; height: 44px; padding: 0 10px; border: 1px solid var(--edge, #cfd9d5); border-radius: 12px; font: inherit; font-size: 16px; }
+.card a.name::after, .card a.main::after { display: none !important; }
+.card .icon, .card .pause button { border: 0; background: transparent; box-shadow: none; }

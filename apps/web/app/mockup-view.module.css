@@ -17,12 +17,12 @@
 
 .bodies{position:absolute;left:10px;top:10px;right:60px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
 .bodies::-webkit-scrollbar{display:none}
-.root .chip{flex:none;border:0;border-radius:999px;padding:7px 12px;min-height:34px;--b:var(--chip);background:var(--b);color:var(--muted);font-size:13px;font-weight:600;backdrop-filter:blur(6px);white-space:nowrap}
+.root .chip{flex:none;border:0;border-radius:999px;padding:7px 14px;min-height:44px;--b:var(--chip);background:var(--b);color:var(--muted);font-size:13px;font-weight:600;backdrop-filter:blur(6px);white-space:nowrap}
 .root .chip:hover:not(:disabled){background:var(--b)}
 .root .chip[aria-selected=true]{--b:var(--mint);background:var(--b);color:var(--on)}
 
 .tools{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px}
-.root .tool{width:40px;height:40px;display:grid;place-items:center;padding:0;border:0;border-radius:12px;--b:var(--chip);background:var(--b);color:var(--muted);backdrop-filter:blur(6px)}
+.root .tool{width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:12px;--b:var(--chip);background:var(--b);color:var(--muted);backdrop-filter:blur(6px)}
 .root .tool:hover:not(:disabled){background:var(--b)}
 .root .tool[aria-pressed=true]{--b:var(--mint);background:var(--b);color:var(--on)}
 .root .tool:focus-visible,.root .chip:focus-visible,.root .status:focus-visible,.root .more:focus-visible{outline:2px solid var(--ok);outline-offset:2px}
@@ -41,7 +41,7 @@
 .bed[data-fit=flat]{color:var(--ok)}.bed[data-fit=turn]{color:var(--warn)}.bed[data-fit=no]{color:var(--bad)}
 .bed b{font-size:13px}
 .corner{position:absolute;right:10px;bottom:10px;display:flex;gap:6px}
-.root .status,.root .more{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:40px;height:40px;padding:0 10px;border-radius:12px;border:0;--b:var(--chip);background:var(--b);color:var(--muted);backdrop-filter:blur(6px)}
+.root .status,.root .more{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:44px;height:44px;padding:0 10px;border-radius:12px;border:0;--b:var(--chip);background:var(--b);color:var(--muted);backdrop-filter:blur(6px)}
 .root .status:hover:not(:disabled),.root .more:hover:not(:disabled){background:var(--b)}
 .root .status b{font-size:13px;font-variant-numeric:tabular-nums}
 .root .more span{font-size:18px;font-weight:600;line-height:1}
