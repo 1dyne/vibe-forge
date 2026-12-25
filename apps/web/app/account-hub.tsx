@@ -10,6 +10,8 @@ import AccountPanel from "./account-panel";
 import PlanPanel from "./plan-panel";
 import { HELPER_COMMAND, HELPER_REPO_URL } from "./helper-composer";
 import TerminalHelp from "./terminal-help";
+import HelperLinkChip from "./helper-link-chip";
+import type { HelperLink } from "../lib/helper-link";
 import MakerspaceList from "./makerspace-list";
 import OwnedPartsField from "./owned-parts-field";
 import { ExtraFields } from "./project-extras";
@@ -43,7 +45,7 @@ function Copy({ value, label = "복사" }: { value: string; label?: string }) {
 }
 
 function AiTab({ project }: { project: LocalProject | null }) {
-  const [helper, setHelper] = useState<{ online: boolean; model: string | null; account: string | null; models?: ListedModel[] } | null>(null);
+  const [helper, setHelper] = useState<{ online: boolean; model: string | null; account: string | null; models?: ListedModel[]; link?: HelperLink } | null>(null);
   const [connectorUrl, setConnectorUrl] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -59,15 +61,16 @@ function AiTab({ project }: { project: LocalProject | null }) {
   const oneOnly = helper ? missingProviderNote(helper.online, helper.models ?? [], helper.model) : null;
   return <>
     <AiPathPanel />
-    <h3 className="connect-subtitle">내 AI로 쓰기 ① 연결 앱 · 이 화면에서 바로 대화해요</h3>
-    <p className={`helper-state ${helper?.online ? "on" : ""}`}>{helper == null ? "확인하는 중…" : helper.online ? `달그락 연결 앱이 켜져 있어요${helper.account ? ` · ${helper.account}` : ""}${have.length ? ` · 쓸 수 있는 AI: ${have.map((p) => PROVIDER_LABEL[p]).join(", ")}` : ""}` : "달그락 연결 앱이 꺼져 있어요"}</p>
-    <p>내 컴퓨터에서 연결 앱을 켜 두면 여기서(휴대폰에서도) 대화해요. 연결 앱은 그 컴퓨터에 로그인돼 있는 내 AI를 써요: <b>Claude 구독</b>(Claude Code)과 <b>ChatGPT 요금제</b>. 둘 다 로그인돼 있으면 입력창의 모델 목록에서 골라 써요. 사용량은 고른 쪽의 내 요금제에서 나가고, 달그락 잔액은 줄지 않아요.</p>
+    <h3 className="connect-subtitle">내 AI로 쓰기 ① 달그락 터미널</h3>
+    <p className="helper-state">{helper == null ? "확인 중" : <HelperLinkChip link={helper.link ?? (helper.online ? "connected" : "none")} onSetup={() => setGuide(true)} />}{helper?.online && have.length > 0 && <small className="muted"> {have.map((p) => PROVIDER_LABEL[p]).join(" · ")}</small>}</p>
+    <p>내 컴퓨터에 한 번 설치하면 컴퓨터를 켤 때 함께 켜져요. 대화는 이 화면에서(휴대폰에서도) 하고, 답은 그 컴퓨터의 <b>Claude 구독</b>이나 <b>ChatGPT 요금제</b>로 만들어요. 달그락 잔액은 줄지 않아요.</p>
     {oneOnly && <p className="helper-note">{oneOnly}</p>}
-    <ol className="connect-steps">
-      <li><strong>처음이라면: 하나씩 따라 하기</strong><p>Node.js 설치부터 로그인까지 순서대로 알려 드려요. 터미널을 써 본 적 없어도 돼요.</p><button type="button" onClick={() => setGuide(true)}>연결 앱 처음 켜기</button></li>
-      <li><strong>해 본 적 있다면: 터미널 한 줄</strong><p>Node.js와 Git이 있는 컴퓨터의 터미널(윈도우는 명령 프롬프트)에 아래를 붙여넣고 Enter를 눌러요.</p><div className="copy-row"><code>{command}</code><Copy value={command} /></div></li>
-      <li><strong>창을 켜 둔 채 대화하기</strong><p>창을 닫으면 대화가 멈추고, 다시 켜면 이어져요.</p></li>
-    </ol>
+    {helper && !helper.online && (helper.link ?? "none") === "none" && <p><button type="button" className="primary" onClick={() => setGuide(true)}>설치</button></p>}
+    <details className="hub-more"><summary>직접 켜기 · 지우기</summary>
+      <p>Node.js와 Git이 있는 컴퓨터라면 터미널에 아래 한 줄로도 켤 수 있어요.</p>
+      <div className="copy-row"><code>{command}</code><Copy value={command} /></div>
+      <p>지우려면 설치 폴더(맥 <code>~/.dalgrak-helper</code>, 윈도우 <code>%LOCALAPPDATA%\dalgrak-helper</code>) 안의 <b>달그락 지우기</b>를 두 번 눌러요. 함께 켜기와 로그인 정보까지 지워요. 만든 프로젝트 파일은 남아요.</p>
+    </details>
     {guide && <TerminalHelp command={command} onClose={() => setGuide(false)} />}
     <p className="muted"><a href={HELPER_REPO_URL} target="_blank" rel="noreferrer noopener">연결 앱이 무엇을 어디로 보내는지 보기 (공개 코드)</a></p>
 

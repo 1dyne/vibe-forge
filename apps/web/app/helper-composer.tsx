@@ -6,6 +6,8 @@ import { ATTACH_PHOTO_EVENT, type AttachPhotoDetail } from "./person-post";
 import { attachTotalProblem, checkDocs, checkTextFiles, fileKind, fileProblemText, MAX_DOC_CHARS, type DocFile, type RejectedFile, type TextFile } from "../lib/attach-rules";
 import { COMMAND_EVENT, matchCommands, type ComposerCommand } from "../lib/composer-commands";
 import TerminalHelp from "./terminal-help";
+import HelperLinkChip from "./helper-link-chip";
+import type { HelperLink } from "../lib/helper-link";
 import { missingProviderNote, PROVIDER_LABEL, providerHint, providerOf, providersIn } from "../lib/ai-providers";
 import type { HelperActivity } from "../lib/helper-activity";
 import { codingLine } from "./helper-work";
@@ -19,7 +21,7 @@ type Model = { slug: string; name: string };
 type WebAi = { allowed: boolean; chosen: boolean; balanceUsd: number; balanceKrw: number; usdKrw?: number; mock: boolean };
 // path: 지금 말하면 누가 답하는가. helper(내 컴퓨터의 연결 앱) · server(웹 안의 AI, 잔액에서 빠짐) · own(내 AI를 연결해야 답함)
 // coding: 연결 앱의 코딩 권한(on·off·ask = 아직 안 물음). 연결 앱이 알려 주지 않으면 null
-type Status = { online: boolean; model: string | null; account: string | null; models?: Model[]; path?: "helper" | "server" | "own"; webAi?: WebAi | null; coding?: "on" | "off" | "ask" | null; /** 켜져 있는 연결 앱이 PDF를 받을 줄 아는가 */ helperDocs?: boolean; /** 일을 맡은 연결 앱(운영체제·칩)과, 켜져 있지만 기다리는 연결 앱 수 */ device?: string | null; standby?: number; /** 연결 앱의 버전과 최신 버전. 옛 버전이면 사진·링크를 못 본다 */ version?: string | null; helperLatest?: string; helperOutdated?: boolean };
+type Status = { online: boolean; model: string | null; account: string | null; models?: Model[]; path?: "helper" | "server" | "own"; webAi?: WebAi | null; coding?: "on" | "off" | "ask" | null; /** 켜져 있는 연결 앱이 PDF를 받을 줄 아는가 */ helperDocs?: boolean; /** 일을 맡은 연결 앱(운영체제·칩)과, 켜져 있지만 기다리는 연결 앱 수 */ device?: string | null; standby?: number; /** 연결 앱의 버전과 최신 버전. 옛 버전이면 사진·링크를 못 본다 */ version?: string | null; helperLatest?: string; helperOutdated?: boolean; /** 연결 앱의 상태 한 가지(lib/helper-link.ts) */ link?: HelperLink };
 type RelayEvent = { type: "delta"; text: string } | { type: "status"; text: string; step?: StepMark; phase?: "think" } | { type: "done"; text: string } | { type: "error"; code: string; message: string } | { type: "usage"; usd: number; balanceUsd: number; stopped: string | null }
   | ({ type: "activity" } & HelperActivity) | { type: "approval"; state: string; kind: string; label: string };
 const APPROVAL_LABEL: Record<string, string> = { coding: "코딩 권한", command: "명령 실행", upload: "보드에 펌웨어 올리기", library: "Arduino 라이브러리 받기", device: "같은 네트워크의 기기에 설치·실행", network: "인터넷 연결", other: "사람 확인이 필요한 일" };
@@ -44,6 +46,8 @@ const newTurnId = () => `turn-${Date.now().toString(36)}-${++turnSeq}`;
 const USAGE_URL = "https://chatgpt.com/settings/usage";
 export const HELPER_REPO_URL = "https://github.com/1dyne/dalgrak-helper";
 export const HELPER_COMMAND = "npx github:1dyne/dalgrak-helper";
+/** 스스로 새 버전으로 바뀌는 연결 앱인가 (0.7.0부터) */
+const selfUpdating = (version: string | null | undefined) => { const m = /^(\d+)\.(\d+)\./.exec(String(version ?? "")); return !!m && (Number(m[1]) > 0 || Number(m[2]) >= 7); };
 const MODEL_KEY = "forge-helper-model";
 type Photo = { name: string; dataUrl: string };
 const CLAUDE_INSTALL = "npm install -g @anthropic-ai/claude-code";
@@ -330,8 +334,11 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   const stopAct = stopped ? (stopped.to === "plan" ? onPlan ?? onConnect : onConnect) : undefined;
   // 대화할 AI가 꺼져 있을 때. 켜는 방법(내 AI 연결)은 설정 안에 있고, 여기서는 그리로 가는 길 하나만 둔다.
   if (!status.online && status.path !== "server" && !offlineOk) return <div className="connector-composer is-quiet">
-    <p>대장이 쉬는 중이에요.</p>
-    {onConnect && <button type="button" className="retry" onClick={onConnect}>설정 열기</button>}
+    {/* 연결 앱을 붙여 둔 사람에게는 그 상태를 그대로 보인다: 다시 연결 중이면 기다리면 되고, 꺼졌으면 할 일 하나 */}
+    {status.link && status.link !== "none"
+      ? <HelperLinkChip link={status.link} onSetup={() => setTerminal(HELPER_COMMAND)} />
+      : <><p>대장이 쉬는 중이에요.</p>{onConnect && <button type="button" className="retry" onClick={onConnect}>설정 열기</button>}</>}
+    {terminal && <TerminalHelp command={terminal} onClose={() => setTerminal(null)} />}
   </div>;
   return <>
     {/* 잔액·한도에 닿았을 때: 한 줄과 할 일 하나. 설명은 그 화면에 있다 */}
@@ -373,8 +380,11 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
         <button type="submit" className="send" aria-label="메시지 보내기" disabled={busy || (!text.trim() && !photos.length && !files.length && !docs.length)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
       </div>
       {(() => { const note = missingProviderNote(status.online, models, status.model); return note ? <details className="helper-providers"><summary>{PROVIDER_LABEL[providersIn(models, status.model)[0]]}만 보여요 · 다른 AI도 쓰려면</summary><p>{note}</p></details> : null; })()}
-      {status.online && status.helperOutdated && <p className="helper-outdated" role="status"><b>컴퓨터의 연결 앱이 옛 버전이에요 ({status.version ?? "알 수 없음"} → {status.helperLatest}).</b> 사진이나 참고 링크를 달그락이 못 볼 수 있어요. 컴퓨터에서 연결 앱 창을 닫고 다시 켜 주세요. 다시 켜도 그대로면 <code>npx github:1dyne/dalgrak-helper#main</code> 으로 켜 주세요.</p>}
-      {status.online && !status.helperOutdated && status.version && <p className="helper-coding" title="내 컴퓨터에서 돌고 있는 연결 앱의 버전이에요.">연결 앱 {status.version}</p>}
+      {status.online && <p className="helper-coding"><HelperLinkChip link={status.link ?? "connected"} hideWhenNone />{status.version && <span title="내 컴퓨터에서 돌고 있는 연결 앱의 버전이에요."> {status.version}</span>}</p>}
+      {/* 0.7.0부터는 연결 앱이 스스로 새 버전으로 바뀐다. 그 전 것만 사람이 다시 설치해야 한다 */}
+      {status.online && status.helperOutdated && (selfUpdating(status.version)
+        ? <p className="helper-coding" role="status">새 버전({status.helperLatest})으로 곧 바뀌어요.</p>
+        : <p className="helper-outdated" role="status"><b>연결 앱이 옛 버전이에요 ({status.version ?? "알 수 없음"} → {status.helperLatest}).</b> 사진이나 참고 링크를 못 볼 수 있어요. <button type="button" className="link-button" onClick={() => setTerminal(HELPER_COMMAND)}>다시 설치</button></p>)}
       {status.online && (status.standby ?? 0) > 0 && <p className="helper-coding" title="가장 나중에 켠 연결 앱이 일을 맡아요. 다른 컴퓨터로 받으려면 그 컴퓨터의 연결 앱을 껐다 켜 주세요.">연결 앱 {(status.standby ?? 0) + 1}대가 켜져 있어요 · 지금은 {status.device ?? "나중에 켠 쪽"}에서 받아요</p>}
       {status.online && project && (() => { const c = codingLine(status.coding); return <p className={`helper-coding coding-${status.coding ?? "unknown"}`} title="코딩 권한은 내 컴퓨터의 연결 앱에서만 켜고 꺼요. 이 화면에서는 바꿀 수 없어요.">코딩 권한: <b>{c.label}</b> <span>· {c.tail}</span></p>; })()}
     </form>

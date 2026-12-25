@@ -10,7 +10,7 @@ import { dispatchForUser } from "../../../../lib/dispatcher";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const Hello = z.object({ model: z.string().max(80).nullish(), version: z.string().max(40).nullish(), account: z.string().max(120).nullish(), models: z.array(z.object({ slug: z.string().min(1).max(80), name: z.string().max(80) }).strict()).max(40).optional(), coding: z.enum(["on", "off", "ask"]).nullish(), shape3d: Shape3dHello.nullish(), wait: z.boolean().default(true), device: z.object({ id: z.string().min(8).max(64), startedAt: z.number().int().nonnegative().nullish(), label: z.string().max(60).nullish() }).strict().nullish() }).strict();
+const Hello = z.object({ model: z.string().max(80).nullish(), version: z.string().max(40).nullish(), account: z.string().max(120).nullish(), models: z.array(z.object({ slug: z.string().min(1).max(80), name: z.string().max(80) }).strict()).max(40).optional(), coding: z.enum(["on", "off", "ask"]).nullish(), shape3d: Shape3dHello.nullish(), state: z.enum(["ok", "login", "updating"]).nullish(), wait: z.boolean().default(true), device: z.object({ id: z.string().min(8).max(64), startedAt: z.number().int().nonnegative().nullish(), label: z.string().max(60).nullish() }).strict().nullish() }).strict();
 const HISTORY = 24;
 
 // 연결 앱이 "나 켜져 있어요, 할 일 있나요?" 하고 묻는 자리. 할 일이 없으면 25초쯤
@@ -25,7 +25,9 @@ export async function POST(request: NextRequest) {
   const device = told ?? { id: "legacy", startedAt: 0, label: null };
   touchHelper(session.user.id, info as Parameters<typeof touchHelper>[1], device);
   if (!isLead(session.user.id, device.id)) {
-    const idle = await claimJob(session.user.id, wait ? undefined : 0, device.id);
+    // 이름표 없는 인사는 붙들지 않고 바로 돌려보낸다. 새 연결 앱의 첫 인사가 그렇다(받는 기능을 알아야 이름표를 싣는다).
+    // 붙들면, 다시 켜진 연결 앱이 방금 꺼진 자기 옛 프로세스를 '맡은 쪽'으로 보고 25초 동안 일을 받지 못한다.
+    const idle = await claimJob(session.user.id, wait && told ? undefined : 0, device.id);
     touchHelper(session.user.id, {}, device);
     if (!idle) return NextResponse.json({ job: null, account: session.user.name, features: HELPER_FEATURES, standby: isLead(session.user.id, device.id) ? null : { lead: leadDevice(session.user.id)?.label ?? null } });
     return jobResponse(idle, session);
