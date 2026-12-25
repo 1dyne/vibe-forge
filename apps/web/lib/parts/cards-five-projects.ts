@@ -34,7 +34,7 @@ const PI_HEADER: Array<[number, string]> = [
 ];
 // 같은 표의 "Typical function": GP2 SDA·GP3 SCL(I2C), GP14 TXD·GP15 RXD(UART), GP10 MOSI·GP9 MISO·GP11 SCLK·GP8 CE0·GP7 CE1(SPI), GP12 PWM0·GP13 PWM1.
 const PI_ROLE: Record<number, PinRole[]> = { 2: ["i2c_sda"], 3: ["i2c_scl"], 14: ["uart"], 15: ["uart"], 10: ["spi"], 9: ["spi"], 11: ["spi"], 8: ["spi"], 7: ["spi"], 12: ["pwm"], 13: ["pwm"] };
-function piHeaderPins(): CardPin[] {
+export function piHeaderPins(): CardPin[] {
   const physicalOf = (name: string) => PI_HEADER.filter(([, n]) => n === name).map(([p]) => p);
   const power = (name: string, role: PinRole, more: string[] = []) => pin(name, [role], { physical: physicalOf(name), aliases: [...physicalOf(name).map((p) => `PIN${p}`), ...more] });
   const gpio = PI_HEADER.filter(([, n]) => n.startsWith("GPIO")).map(([physical, name]) => {
@@ -44,7 +44,7 @@ function piHeaderPins(): CardPin[] {
   }).sort((a, b) => Number(a.name.slice(4)) - Number(b.name.slice(4)));
   return [power("3V3", "power_3v3", ["3.3V"]), power("5V", "power_5v"), power("GND", "ground"), ...gpio];
 }
-const PI_COMMON_WARNINGS = [
+export const PI_COMMON_WARNINGS = [
   "핀 번호는 두 가지예요. 코드와 이 카드는 GPIO 번호(GPIO17)를 쓰고, 보드에서 세는 물리 번호(11번 핀)는 PIN11로 적어요. 숫자만 쓰면 어느 쪽인지 알 수 없어요.",
   "GPIO는 3.3V예요. 5V를 견디지 못해요. GPIO에 5V를 넣으면 칩이 영구히 망가질 수 있어요(공식 문서 경고). 5V 신호는 레벨 시프터나 분압 저항을 거쳐요.",
   "5V 핀은 전원 핀이에요. 주변 부품에 5V를 주거나 보드에 5V를 넣는 데만 쓰고, 신호선을 잇지 않아요.",
