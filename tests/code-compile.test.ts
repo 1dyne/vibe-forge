@@ -353,7 +353,9 @@ describe("스펙 8·9 · 웹 안의 AI의 코딩 턴: 지침, 따로 둔 상한,
     expect(system.at(-1)!.text).toContain("# 코딩 턴");
     for (const phrase of ["작게 고친다", "컴파일 결과를 보고 고친다", "log_dev_progress로 남긴다", "무엇을 볼지 구체적으로", "달그락 서버에서 실행하지 않는다", "도구를 40번까지"]) expect(system.at(-1)!.text, phrase).toContain(phrase);
     expect(system[0].text).not.toContain("# 코딩 턴");
-    expect(system[0].text).toContain("## 달그락 안에서 코드 쓰기");
+    // 코드 규칙 전문도 코딩 턴의 뒤쪽 블록에 붙는다(앞부분에는 싣지 않는다: lib/web-ai/tool-groups.ts)
+    expect(system[0].text).not.toContain("## 달그락 안에서 코드 쓰기");
+    expect(system.at(-1)!.text).toContain("## 달그락 안에서 코드 쓰기");
     // 모델은 컴파일 오류(파일·줄)를 도구 결과로 받고, 고친 뒤에는 성공을 받는다
     expect(seenResults[0]).toContain("컴파일 오류가 1개 있어요");
     expect(seenResults[0]).toContain(`${ino}:`);

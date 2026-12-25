@@ -397,8 +397,8 @@ describe("도구 이름표 (화면에 보이는 '지금 하는 일')", () => {
     expect(toolLabel("some_new_tool")).toBe("달그락 도구 쓰기");
     expect(toolLabel("some_new_tool", "새 도구의 제목")).toBe("새 도구의 제목");
   });
-  it("이름표 표에 지금 없는 도구가 남아 있지 않다(서버 도구 두 개는 뺀다)", () => {
+  it("이름표 표에 지금 없는 도구가 남아 있지 않다(서버 도구 두 개와 웹 안의 AI의 묶음 읽기는 뺀다)", () => {
     const known = new Set(TOOLS.map((t) => t.name));
-    expect(Object.keys(TOOL_LABELS).filter((name) => !known.has(name) && name !== "web_search" && name !== "web_fetch")).toEqual([]);
+    expect(Object.keys(TOOL_LABELS).filter((name) => !known.has(name) && name !== "web_search" && name !== "web_fetch" && name !== "load_tools")).toEqual([]);
   });
 });

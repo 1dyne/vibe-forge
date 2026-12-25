@@ -1,3 +1,4 @@
+import { LOAD_TOOL, USE_TOOL, deferredToolNames } from "../apps/web/lib/web-ai/tool-groups";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -168,8 +169,9 @@ describe("B. 길마다 쓸 수 있는 도구만 보인다", () => {
     const own = ((await mcpRpc(p.token, "tools/list")).tools as Array<{ name: string }>).map((t) => t.name);
     expect(own).toContain("record_research_brief");
     expect(own).not.toContain("research_brief");
-    // 그 둘 말고는 두 길의 도구가 같다
-    expect(own.filter((n) => n !== "record_research_brief" && n !== "dalgeurak_guide")).toEqual(web.filter((n) => n !== "research_brief"));
+    // 그 둘 말고는 두 길의 도구가 같다. 웹 안의 AI는 가끔 쓰는 묶음의 도구를 목록 대신 load_tools·use_tool로 쓴다(lib/web-ai/tool-groups.ts)
+    const deferred = deferredToolNames();
+    expect(own.filter((n) => n !== "record_research_brief" && n !== "dalgeurak_guide").sort()).toEqual([...web.filter((n) => n !== "research_brief" && n !== LOAD_TOOL && n !== USE_TOOL), ...deferred].sort());
     expect(TOOLS.filter((t) => t.only).map((t) => [t.name, t.only])).toEqual([["research_brief", "web"], ["record_research_brief", "own"]]);
     expect(toolVisible({ only: "web" }, "own")).toBe(false);
   });

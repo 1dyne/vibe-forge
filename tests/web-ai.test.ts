@@ -1,3 +1,4 @@
+import { deferredToolNames } from "../apps/web/lib/web-ai/tool-groups";
 import { pressBuildStart } from "./build-gate";
 import { usageReport } from "../apps/web/lib/web-ai/usage-report";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -78,10 +79,12 @@ async function say(token: string, body: Record<string, unknown>) {
 const designOf = (p: LocalProject) => JSON.parse(JSON.stringify({ productForm: p.productForm, buildPlan: p.buildPlan, blueprint: p.build?.blueprint, housing: p.housing, assembly: p.assembly, checks: p.build?.checks.map((c: any) => [c.id ?? c.rule, c.status]) }), (key, value) => ["id", "createdAt", "updatedAt", "at", "submittedAt", "projectId"].includes(key) ? undefined : value);
 
 describe("웹 안의 AI · 도구 고리", () => {
-  it("커넥터와 같은 도구 목록과 안내문을 받는다 (dalgeurak_guide는 지침으로)", async () => {
+  it("커넥터와 같은 도구와 안내문을 받는다 (dalgeurak_guide는 지침으로, 가끔 쓰는 묶음은 읽어서)", async () => {
     const tools = toolList();
     // 길마다 하나만 보이는 도구(사전 조사)만 다르다: 웹 안의 AI에는 research_brief, 커넥터·연결 앱에는 record_research_brief
-    expect(tools.map((t) => t.name)).toEqual(TOOLS.filter((t) => t.name !== "dalgeurak_guide" && t.only !== "own").map((t) => t.name));
+    // 가끔 쓰는 묶음의 도구는 목록에서 빠지고, 읽는 도구와 부르는 도구가 끝에 붙는다(tests/web-ai-tool-groups.test.ts)
+    const deferred = deferredToolNames();
+    expect(tools.map((t) => t.name)).toEqual([...TOOLS.filter((t) => t.name !== "dalgeurak_guide" && t.only !== "own" && !deferred.has(t.name)).map((t) => t.name), "load_tools", "use_tool"]);
     // 앞부분은 기본이 1시간 캐시다(tests/web-ai-cache.test.ts가 수명·순서·끄기를 따로 본다)
     expect(tools.at(-1)!.cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
     const { user } = await createUser("지침", true);

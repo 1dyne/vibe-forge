@@ -1,6 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { approxTokens } from "./estimate";
 import { callTool } from "../mcp-tools";
+import { loadGroups, loadHint, realCall } from "./tool-groups";
 import type { ToolContext } from "../tool-kit";
 import type { Effort, ModelRequest, WebAiModel } from "./model";
 import { addUse, costUsd, noUse, sharedUsd, userUsd, type CostPrice, type TokenUse } from "./pricing";
@@ -259,15 +260,20 @@ export async function runToolLoop(input: {
     for (const call of calls) {
       // 상한을 넘는 호출은 실행하지 않고, 그렇다고 모델에게 알린다(다음 호출은 하지 않는다).
       if (toolCalls.length >= input.limits.maxToolCalls) { results.push({ type: "tool_result", tool_use_id: call.id, content: "이번 턴의 도구 호출 상한에 닿아 실행하지 않았어요.", is_error: true }); continue; }
-      const label = toolLabel(call.name, titles.get(call.name));
+      // 가끔 쓰는 도구 묶음(tool-groups.ts): load_tools는 여기서 답하고, use_tool은 그 안의 진짜 도구로 풀어 커넥터와 똑같이 callTool로 실행한다.
+      const real = realCall(call.name, call.input);
+      const label = real.kind === "load" ? "도구 설명 읽는 중" : toolLabel(real.name, titles.get(real.name));
       const stepId = String(toolCalls.length + 1);
       input.onStatus(label, { id: stepId, state: "run" });
-      const result = await callTool(call.name, call.input, context);
+      const loaded = real.kind === "load" ? loadGroups(real.input) : null;
+      const result: Awaited<ReturnType<typeof callTool>> = loaded ? { content: [{ type: "text", text: loaded.text }], ...(loaded.isError ? { isError: true } : {}) }
+        : real.kind === "bad" ? { content: [{ type: "text", text: real.text }], isError: true }
+        : await callTool(real.name, real.input, context);
       input.onStepEnd?.(label, { id: stepId, state: result.isError ? "fail" : "ok" });
-      const text = toolResultText(result);
-      toolCalls.push({ name: call.name, ok: !result.isError, ...(result.isError ? { error: text.slice(0, 400) } : {}) });
+      const text = toolResultText(result) + (result.isError && real.kind === "tool" && call.name !== real.name ? loadHint(real.name) : "");
+      toolCalls.push({ name: real.name, ok: !result.isError, ...(result.isError ? { error: text.slice(0, 400) } : {}) });
       results.push({ type: "tool_result", tool_use_id: call.id, content: text, ...(result.isError ? { is_error: true } : {}) });
-      resultMeta.set(call.id, metaOf(call.name, call.input, result));
+      resultMeta.set(call.id, metaOf(real.name, real.kind === "tool" ? real.input : call.input, result));
     }
     // 웹 몫을 다 썼으면 그렇다고 알린다(도구 목록은 턴 안에서 바꾸지 않는다). 그래도 더 쓰면 그 응답까지만 받고 멈춘다.
     const spentWeb = web.tools.length > 0 && ((web.maxSearches > 0 && used.searches >= web.maxSearches) || (web.maxFetches > 0 && used.fetches >= web.maxFetches));

@@ -10,6 +10,7 @@ export const TOOL_LABELS: Record<string, string> = {
   record_known: "들은 것 적기",
   add_memo: "쪽지 적기",
   list_memos: "쪽지 보기",
+  load_tools: "도구 설명 읽기",
   close_memo: "쪽지 닫기",
   jo_open: "조 채팅 열기",
   jo_note_learned: "배운 것 적기",

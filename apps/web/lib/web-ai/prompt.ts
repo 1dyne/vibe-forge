@@ -1,5 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { SERVER_INSTRUCTIONS, TOOLS, callTool, toolVisible } from "../mcp-tools";
+import { GUIDE_PARTS, SERVER_INSTRUCTIONS, TOOLS, WEB_SERVER_INSTRUCTIONS, callTool, guideDocument, toolVisible } from "../mcp-tools";
+import { deferredGuideParts, deferredToolNames, groupIndex, groupsOn, loaderTools } from "./tool-groups";
 import type { ToolContext } from "../tool-kit";
 import { codingNote } from "../code-space/coding-turn";
 import { approxTokens } from "./estimate";
@@ -79,22 +80,28 @@ export const rulesText = (web: WebAbility = NO_WEB_ABILITY) => BASE_RULES.flatMa
 
 let guideCache: { url: string; text: string } | null = null;
 
-/** dalgeurak_guide 결과. 커넥터가 받는 것과 같은 글이다(대시보드 주소만 들어 있어 배포마다 같다) */
+/** 사용 규칙(dalgeurak_guide의 글). 대시보드 주소만 들어 있어 배포마다 같다 */
 export async function guideText(context: ToolContext): Promise<string> {
-  if (guideCache?.url === context.dashboardUrl) return guideCache.text;
-  const result = await callTool("dalgeurak_guide", {}, context);
-  const text = result.content.map((part) => part.text).join("\n");
-  guideCache = { url: context.dashboardUrl, text };
+  const key = `${context.dashboardUrl}|${groupsOn() ? "groups" : "all"}`;
+  if (guideCache?.url === key) return guideCache.text;
+  // 묶음을 쓰면 웹 안의 AI용 안내문: 커넥터에만 맞는 덩어리와 가끔 쓰는 묶음의 덩어리를 뺀다(tool-groups.ts). 끄면 커넥터가 받는 글 그대로.
+  const text = groupsOn() ? guideDocument(context, { skip: deferredGuideParts() }) : (await callTool("dalgeurak_guide", {}, context)).content.map((part) => part.text).join("\n");
+  guideCache = { url: key, text };
   return text;
 }
 
-/** 커넥터와 같은 도구 목록(dalgeurak_guide만 뺀다). 마지막 도구에 캐시 표시를 단다 */
+/**
+ * 웹 안의 AI의 도구 목록. 커넥터의 목록에서 dalgeurak_guide(이미 지침에 있다)와 가끔 쓰는 묶음의 도구(tool-groups.ts)를 빼고,
+ * 묶음을 읽고 부르는 도구 둘을 더한다. 턴과 사용자에 상관없이 늘 같은 목록이다. 마지막 도구에 캐시 표시를 단다.
+ */
 export function toolList(ttl: CacheTtl = cacheTtl()): Anthropic.Tool[] {
-  const tools = TOOLS.filter((tool) => tool.name !== "dalgeurak_guide" && toolVisible(tool, "web")).map((tool): Anthropic.Tool => ({
+  const deferred = deferredToolNames();
+  const tools = TOOLS.filter((tool) => tool.name !== "dalgeurak_guide" && toolVisible(tool, "web") && !deferred.has(tool.name)).map((tool): Anthropic.Tool => ({
     name: tool.name,
     description: `${tool.title}. ${tool.description}`.slice(0, 4000),
     input_schema: tool.inputSchema as Anthropic.Tool.InputSchema
   }));
+  tools.push(...loaderTools());
   if (tools.length) tools[tools.length - 1] = { ...tools[tools.length - 1], cache_control: prefixCacheControl(ttl) };
   return tools;
 }
@@ -135,12 +142,14 @@ export function volatileNote(s: TurnSituation): string {
     s.today ? `오늘 날짜는 ${s.today}이다. 웹에서 확인한 값의 확인 날짜(record_part_source)에 이 날짜를 쓴다.` : "",
     s.instruction ? INSTRUCTION_NOTE : "",
     s.analysisFirst ? ANALYSIS_FIRST_NOTE : "",
-    s.coding ? codingNote() : ""
+    s.coding ? codingNote() : "",
+    // 코드 규칙 전문은 코딩 턴에만 붙인다(묶음을 쓸 때. 끄면 앞부분의 안내문에 들어 있다). 같은 대화에서는 이 블록도 대화 캐시로 읽힌다.
+    s.coding && groupsOn() ? GUIDE_PARTS.code : ""
   ].filter(Boolean).join("\n\n");
 }
 
 export async function systemBlocks(context: ToolContext, situation: TurnSituation, web: WebAbility = NO_WEB_ABILITY, ttl: CacheTtl = cacheTtl()): Promise<Anthropic.TextBlockParam[]> {
-  const stable = [rulesText(web), `# 달그락 대장간 서버 안내\n${SERVER_INSTRUCTIONS}`, `# 달그락 대장간 사용 규칙\n${await guideText(context)}`].join("\n\n");
+  const stable = [rulesText(web), `# 달그락 대장간 서버 안내\n${groupsOn() ? WEB_SERVER_INSTRUCTIONS : SERVER_INSTRUCTIONS}`, `# 달그락 대장간 사용 규칙\n${await guideText(context)}`, groupIndex()].filter(Boolean).join("\n\n");
   return [
     { type: "text", text: stable, cache_control: prefixCacheControl(ttl) },
     { type: "text", text: volatileNote(situation) }
