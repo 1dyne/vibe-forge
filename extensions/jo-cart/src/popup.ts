@@ -5,7 +5,7 @@ const $ = (id: string) => document.getElementById(id)!;
 const ui = (message: object): Promise<ExtStatus> => chrome.runtime.sendMessage({ kind: "ui", ...message });
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, children: Array<Node | string> = []) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
 const CHIP: Record<CartOutcome, string> = { added: "chip", opened: "chip", needs_option: "chip ask", sold_out: "chip bad", failed: "chip bad" };
-const PHASE = { idle: "대기", running: "담는 중", paused: "멈춤", done: "완료", stopped: "중단" } as const;
+const PHASE = { idle: "대기", confirm: "확인 대기", running: "담는 중", paused: "멈춤", done: "완료", stopped: "중단" } as const;
 
 let names: Record<string, string> = {};
 
@@ -21,6 +21,15 @@ function render(status: ExtStatus): void {
   }
   const s = status.state;
   if (s.phase === "idle") { body.append(el("p", { className: "mute", textContent: status.enabled ? "달그락에서 담기를 눌러 주세요." : "꺼짐" })); return; }
+  if (s.phase === "confirm") {
+    // 목록은 확인 창에서 보고 누른다
+    const open = el("button", { className: "main", textContent: "목록 보기" });
+    open.addEventListener("click", () => void ui({ type: "show_confirm" }));
+    const no = el("button", { textContent: "취소" });
+    no.addEventListener("click", async () => render(await ui({ type: "reject" })));
+    body.append(el("div", { className: "line" }, [el("span", { textContent: `${s.shopName} · ${PHASE.confirm}` }), el("span", { className: "mute", textContent: `${s.total}` })]), el("div", { className: "acts" }, [no, open]));
+    return;
+  }
   const done = s.results.length;
   const bar = el("i"); bar.style.width = `${s.total ? Math.round((done / s.total) * 100) : 0}%`;
   body.append(

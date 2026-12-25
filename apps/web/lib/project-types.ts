@@ -133,6 +133,10 @@ export type LocalProject = {
   qa?: import("./qa").QaState;
   // 완성과 버전(v1 얼리기, v2 시작). release.ts
   release?: import("./release").ReleaseState;
+  /** 로봇의 관절 힘·무게중심 계산 결과(마지막 것). lib/robot-statics.ts */
+  robotStatics?: import("./tools/robot-tools").RobotStatics;
+  /** 이미 만든 기기를 들여온 프로젝트. 달그락이 적은 것과 사람이 알려 준 때. release.ts */
+  existingDevice?: import("./release").ExistingDevice;
   // 회로 검증 사다리의 진행과 사람이 준 값. verify-ladder.ts
   verify?: import("./verify-ladder").VerifyState;
   // 이 펌웨어가 하는 일(에이전트가 남긴 구조 데이터)과 올린 기록. firmware-notes.ts
@@ -497,8 +501,9 @@ export type TestCase = {
 };
 export type TestPlan = { board: string; cases: TestCase[]; updatedAt: string };
 
-// 안전 검토 (§11). 조건에 맞는 필수 항목은 서버가 넣는다. risk는 사람이 '확인했어요'를 눌러야 대장간에 들어간다.
-export type SafetyItem = { id: string; topic: string; text: string; status: "ok" | "risk" | "unknown"; required: boolean; ackAt?: string };
+// 안전 검토 (§11). 조건에 맞는 필수 항목은 서버가 넣고 글도 서버의 것이 남는다(AI의 글은 note).
+// 필수 항목과 risk 항목은 사람이 '확인했어요'를 눌러야 대장간에 들어간다. ackAt은 사람의 동작만 적는다.
+export type SafetyItem = { id: string; topic: string; text: string; status: "ok" | "risk" | "unknown"; required: boolean; ackAt?: string; /** 필수 항목에 AI가 덧붙인 메모 */ note?: string };
 export type SafetyReview = { items: SafetyItem[]; updatedAt: string };
 
 // 설계 기록 (§10). set_* 도구가 덮어쓰기 전 값을 남긴다.

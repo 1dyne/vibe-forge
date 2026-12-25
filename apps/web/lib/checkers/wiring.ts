@@ -1,7 +1,7 @@
 import { checkWiring, profiles, RULES, type FirmwarePin, type FirmwareUse, type Net, type Part, type Pin, type PinRole, type WiringInput } from "@dalgeurak/wiring-lint";
 import type { BuildBlueprint, PinAssignment, RuleCheck } from "../project-types";
 import { findCard, type CardPin, type PartCard } from "../parts/catalog";
-import { evaluateRules } from "../parts/rules";
+import { evaluateRules, resolvePin } from "../parts/rules";
 import { report } from "./severity";
 import { hasUnits, legacyBoardRef, unitsOf } from "../units";
 import type { CheckerReport, DesignFinding } from "./types";
@@ -172,7 +172,17 @@ export function wiringInput(blueprint: BuildBlueprint, supplyFacts: SupplyFacts 
       firmware.push({ pin: `${board.ref}.${pinName}`, use: FW[a.role], label: multi ? `${unit.name} ${a.symbol}` : a.symbol });
     }
   }
-  const nets: Net[] = blueprint.nets.map((n) => ({ name: n.name, kind: n.kind, members: n.members }));
+  // 핀 이름은 기존 규칙(lib/parts/rules.ts의 resolvePin)과 같은 눈으로 읽는다. 카드의 핀 이름이 GND.1·GND.2인 보드에 "GND"라고 적어도,
+  // 3.3V를 3V3로 적어도 같은 핀이다. 검사기에는 카드에 적힌 이름으로 넘긴다(그러지 않으면 "없는 핀"으로 막혀 에이전트가 한 번 헛돈다).
+  const canonical = (member: string) => {
+    const [ref, ...rest] = member.split(".");
+    const name = rest.join(".");
+    const card = findCard(blueprint.components.find((c) => c.ref === ref)?.catalogId);
+    if (!card?.pins.length || card.pins.some((p) => p.name === name || p.aliases?.includes(name))) return member;
+    const hit = resolvePin(card, name);
+    return hit ? `${ref}.${hit.name}` : member;
+  };
+  const nets: Net[] = blueprint.nets.map((n) => ({ name: n.name, kind: n.kind, members: n.members.map(canonical) }));
   // 전원의 종류·최대 전류는 회로에 없고 전원 계산(power.source)에 있다. 있으면 넣는다.
   const supply: WiringInput["supply"] = { kind: supplyFacts.kind ?? "usb", voltage: blueprint.supplyVoltage };
   if (supplyFacts.maxCurrentMa != null) supply.maxCurrentMa = supplyFacts.maxCurrentMa;

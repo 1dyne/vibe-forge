@@ -7,6 +7,7 @@ import { runUnits } from "./design-link";
 import { runGuide, runGuideText, type RunUnit } from "./run-guide";
 import { codeBrief, type CodeBrief, type Opened } from "./service";
 import { CODE_LIMITS, type CodeActor, type CodeSpace } from "./types";
+import { SECRETS_HEADER, secretsHeader } from "../device/secret-slots";
 import { makeZip, type ZipEntry } from "./zip";
 
 // 코드 화면(app/code-view.tsx)에 보내는 한 덩어리와 내려받기 묶음. 화면 API(app/api/code)가 쓴다.
@@ -51,6 +52,8 @@ export function codeZip(space: Pick<CodeSpace, "files">, projectName: string, un
   const has = (path: string) => entries.some((e) => e.path === path);
   const dirs = new Set(previewEntries(space.files).map((p) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/") + 1) : "")));
   for (const dir of dirs) if (!has(`${dir}${DEVICE_SCRIPT}`)) entries.push({ path: `${dir}${DEVICE_SCRIPT}`, content: DEVICE_SCRIPT_SOURCE });
+  // 올릴 때만 채우는 비밀 값의 헤더: 포함하는 코드가 있으면 그 폴더에 넣어 Arduino IDE에서도 컴파일되게 한다
+  for (const f of space.files) if (/#\s*include\s*[<"]dalgrak_secrets\.h[>"]/.test(f.content)) { const dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/") + 1) : ""; if (!has(`${dir}${SECRETS_HEADER}`)) entries.push({ path: `${dir}${SECRETS_HEADER}`, content: secretsHeader() }); }
   if (!has("실행-안내.txt")) entries.push({ path: "실행-안내.txt", content: runGuideText(space.files.map((f) => f.path), projectName, units) });
   return makeZip(entries);
 }

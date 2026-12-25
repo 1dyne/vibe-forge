@@ -83,6 +83,8 @@ export type DecisionChoice = "keep_original" | "fix";
 export type ReferenceDecision = { id: string; choice: DecisionChoice; note: string; decidedAt: string; /** 사람이 화면에서 골랐나(person), 사람이 대화에서 말한 것을 달그락이 적었나(agent) */ by?: "person" | "agent"; /** 고를 때 보인 글(나중에 검사 결과가 사라져도 기록은 남는다) */ original: string; check: string };
 
 export type ReferenceBuild = {
+  /** 지시처럼 읽혀서 가린 글의 원문(lib/reference-build/shield.ts). 사람이 화면에서만 본다. AI에게 가는 요약과 설계 자리에는 넣지 않는다 */
+  held?: Array<{ where: string; text: string }>;
   /** project.references 안의 참고 링크 id */
   referenceId: string;
   url: string;

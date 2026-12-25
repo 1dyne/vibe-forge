@@ -12,6 +12,7 @@ import { toolLabel } from "../tool-labels";
 import { keepSteps, type TurnStep } from "../turn-progress";
 import { chargeTurn } from "./credit";
 import { turnBudget } from "./plan";
+import { settleOrphans } from "./recover";
 import { parsePhoto, photoProblemText, type RejectedPhoto } from "../photo-rules";
 import { effortForTurn, turnWeight } from "./effort";
 import { STOP_TEXT, emptyTurn, runToolLoop, turnLimits, type TurnResult } from "./loop";
@@ -23,7 +24,7 @@ import { anthropicModel, type WebAiModel } from "./model";
 import { krwText, priceFor, type Price } from "./pricing";
 import { systemBlocks, toolList, type Room, type TurnMode, type TurnSituation } from "./prompt";
 import { mockResearchModel, researchCaps, researchEffort, researchModelId, researchReserveUsd, researchWanted, type ResearchSetup } from "./research";
-import { SpendDenied, recordAlert, reserve, settle } from "./spend-guard";
+import { SpendDenied, noteSpent, recordAlert, reserve, settle } from "./spend-guard";
 import { NO_WEB, clipKeepingSources, sourcesText, webReserveUsd, webToolsFor, webToolsWanted, type WebTools } from "./web-tools";
 import { takeDocChanges } from "../design-doc";
 import { knownNote } from "../known";
@@ -188,6 +189,8 @@ export async function startServerTurn(input: {
   if ("status" in chosen) return chosen;
   // 잔액(시작 한도와 이번 달 제공분이 들어간 뒤의)과, 사람이 스스로 정한 한도까지 남은 금액
   const projectId = input.project?.id ?? null;
+  // 서버가 다시 켜져 끝나지 못한 턴이 있으면 그 비용부터 뺀다(lib/web-ai/recover.ts)
+  await settleOrphans().catch(() => {});
   const budget = await turnBudget(input.user.id, projectId);
   const credit = budget.credit;
   const denied = (b: typeof budget): Denial | null =>
@@ -211,7 +214,7 @@ export async function startServerTurn(input: {
   const research = !coding && situation.mode !== "evaluate" ? chosen.research : undefined;
   limits.maxTotalUsd = Math.min(ownMaxUsd + (research ? researchReserveUsd(research.caps) : 0), spendable);
   let ticket: string;
-  try { ticket = await reserve(input.user.id, chosen.price.source === "mock" ? 0 : limits.maxTotalUsd); }
+  try { ticket = await reserve(input.user.id, chosen.price.source === "mock" ? 0 : limits.maxTotalUsd, new Date(), { maxMs: limits.maxMs, what: `웹 안의 AI · ${ROOM_LABEL[input.channel] ?? "대화"}`, model: chosen.priceModel, projectId }); }
   catch (error) {
     if (error instanceof SpendDenied) return { status: error.code === "spend_cap" ? 503 : 429, code: error.code, error: error.code === "spend_cap" ? `${error.message}\n\n그동안은 내 AI(커넥터·연결 앱)로 이어 갈 수 있어요. 잔액은 줄지 않아요.` : error.message };
     throw error;
@@ -228,7 +231,8 @@ export async function startServerTurn(input: {
   const limitBound = fresh.room.leftUsd !== null && fresh.room.leftUsd <= fresh.credit.balanceUsd && fresh.room.leftUsd < ownMaxUsd ? fresh.room.hit ?? "month" : null;
 
   const job = openServerJob({ userId: input.user.id, projectId: input.project?.id ?? null, channel: input.channel, text: input.text });
-  const context = { user: input.user, dashboardUrl: input.dashboardUrl };
+  // 이 턴이 쓸 수 있는 프로젝트는 지금 열린 것 하나다(프로젝트 없이 시작한 턴은 lib/helper-relay.ts의 규칙을 따른다)
+  const context = { user: input.user, dashboardUrl: input.dashboardUrl, turnProjectId: input.project?.id ?? null };
   const run = withVault(input.vault, async () => {
     let result: TurnResult | null = null;
     let droppedPhotos: RejectedPhoto[] = [];
@@ -246,7 +250,8 @@ export async function startServerTurn(input: {
         onDelta: (text) => pushJobEvent(job.id, input.user.id, { type: "delta", text }),
         onStatus: (text, step) => pushJobEvent(job.id, input.user.id, { type: "status", text, ...(step ? { step } : {}) }),
         onStepEnd: (text, step) => pushJobEvent(job.id, input.user.id, { type: "status", text, step }),
-        onThink: () => pushJobEvent(job.id, input.user.id, { type: "status", text: "생각하는 중", phase: "think" })
+        onThink: () => pushJobEvent(job.id, input.user.id, { type: "status", text: "생각하는 중", phase: "think" }),
+        onSpend: (usd) => { void noteSpent(ticket, usd).catch(() => {}); }
       });
     } catch (error) {
       result = emptyTurn(error);

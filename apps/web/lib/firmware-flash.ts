@@ -16,11 +16,12 @@ import type { LocalProject } from "./project-types";
 export * from "./firmware-shared";
 import type { BoardFlash, ChipFamily } from "./firmware-shared";
 import { hasUnits, unitById } from "./units";
+import { stripSketchSecrets } from "./device/secret-slots";
 
 // ─── 펌웨어 소스 ────────────────────────────────────────────────────
 
 export type SketchFile = { name: string; content: string };
-export type Sketch = { sketchName: string; files: SketchFile[]; version: string | null; source: "workspace" | "build" };
+export type Sketch = { sketchName: string; files: SketchFile[]; version: string | null; source: "workspace" | "build"; /** 값을 가리고 보낸 비밀 파일 이름 */ masked?: string[] };
 const SKETCH_EXT = /\.(ino|h|hpp|c|cpp)$/i;
 export const MAX_SKETCH_BYTES = 400_000;
 
@@ -68,12 +69,10 @@ export function sketchFor(project: Pick<LocalProject, "workspaceFiles" | "build"
   const main = files.find((f) => /\.ino$/i.test(f.name))!;
   const sketchName = main.name.replace(/\.ino$/i, "").replace(/[^A-Za-z0-9_]/g, "_").replace(/^(?=[0-9])/, "s") || "firmware";
   const out = files.map((f) => ({ name: f === main ? `${sketchName}.ino` : f.name, content: f.content }));
-  // 비밀 값을 담는 secrets.h는 저장소에 올리지 않고 secrets.example.h만 두는 것이 관례다. 소스가 secrets.h를
-  // 찾는데 없으면, 예시 파일을 그 이름으로 넣어 컴파일이 되게 한다(값은 예시 그대로다).
-  const example = out.find((f) => f.name === "secrets.example.h");
-  if (example && !out.some((f) => f.name === "secrets.h") && out.some((f) => /#\s*include\s*"secrets\.h"/.test(f.content))) out.push({ name: "secrets.h", content: example.content });
+  // 비밀 값은 컴파일하는 곳으로 보내지 않는다: dalgrak_secrets.h의 빈자리만 넣고, secrets.h의 값은 가린다(lib/device/secret-slots.ts)
+  const masked = stripSketchSecrets(out);
   if (out.reduce((n, f) => n + Buffer.byteLength(f.content), 0) > MAX_SKETCH_BYTES) return null;
-  return { sketchName, files: out, version: detectVersion(main.content), source };
+  return { sketchName, files: out, version: detectVersion(main.content), source, masked };
 }
 
 // ─── 컴파일 오류를 쉬운 말로 ────────────────────────────────────────

@@ -16,6 +16,10 @@ const job = (id, items) => ({ id, projectId: "p1", shop: "naver", shopName: "네
 const status = (page) => page.evaluate(() => window.lastStatus());
 const phase = (page, ...want) => waitFor(async () => { const s = await status(page); if (process.env.DEBUG) console.log(JSON.stringify(s?.state), context.pages().map((p) => p.url()).join(" ")); return s && want.includes(s.state.phase) ? s : null; }, `phase ${want.join("/")}`);
 const outcomes = (s) => Object.fromEntries(s.state.results.map((r) => [r.key.replace("n:part", ""), r.reason ? `${r.outcome}: ${r.reason}` : r.outcome]));
+// 사람이 조의 확인 창에서 누른다. 목록을 보낸 것만으로는 아무것도 열리지 않는다
+const confirmPage = () => waitFor(async () => { const p = context.pages().find((x) => x.url().includes("confirm.html")); if (!p) return null; await p.waitForSelector("body[data-ready]"); return p; }, "확인 창");
+const approve = async () => { const p = await confirmPage(); await p.click("#go"); };
+const send = async (page, j) => { await page.evaluate((x) => window.say("start", { job: x }), j); await phase(page, "confirm"); await approve(); };
 let step = 0;
 const t0 = Date.now();
 const ok = (text) => console.log(`  ok ${++step}. ${text} (${Math.round((Date.now() - t0) / 1000)}초)`);
@@ -58,8 +62,44 @@ try {
   await waitFor(() => app.evaluate(() => window.received.some((m) => m.type === "refused" && m.reason === "invalid")), "잘못된 주소 거절");
   ok("http(s)가 아닌 주소가 든 목록은 거절한다");
 
+  // 모르는 가게의 주소, 아는 가게의 http 주소가 섞여도 통째로 거절한다. 아무 탭도 열리지 않는다
+  const refusals = () => app.evaluate(() => window.received.filter((m) => m.type === "refused" && m.reason === "invalid").length);
+  for (const [n, url] of [["모르는 주소", "https://evil.example/landing"], ["http 주소", "http://smartstore.naver.com/teststore/products/1001"], ["닮은 호스트", "https://smartstore.naver.com.evil.example/a/products/1"]]) {
+    const before = await refusals();
+    await app.evaluate((j) => window.say("start", { job: j }), job(`jother-${n}`, [item(1001), { ...item(1001), key: "n:y", url }]));
+    await waitFor(async () => (await refusals()) > before, `${n} 거절`);
+  }
+  assert.ok(!context.pages().some((p) => p.url().includes("evil.example") || p.url().includes("/products/")));
+  ok("아는 가게의 https 주소가 아닌 것이 든 목록은 거절하고, 아무 탭도 열지 않는다");
+
+  // 목록을 받아도 사람이 조의 창에서 누르기 전에는 아무것도 열지 않는다
+  await app.evaluate((j) => window.say("start", { job: j }), job("jwait", [item(1001, { qty: 2 })]));
+  const waiting = await phase(app, "confirm");
+  assert.equal(waiting.state.results.length, 0);
+  const asked = await confirmPage();
+  const shown = await asked.locator("#rows li").allInnerTexts();
+  assert.equal(shown.length, 1);
+  assert.match(shown[0], /부품 1001/); assert.match(shown[0], /teststore/); assert.match(shown[0], /smartstore\.naver\.com/); assert.match(shown[0], /2개/);
+  await new Promise((r) => setTimeout(r, 2500));
+  assert.equal(seen.cart.length, 0);
+  assert.ok(!context.pages().some((p) => p.url().includes("/products/")));
+  ok("목록을 받으면 판매자·주소·수량을 먼저 보이고, 누르기 전에는 상품을 열지 않는다");
+
+  // 달그락 화면의 스크립트는 스스로 승인할 수 없다(다리는 approve를 넘기지 않고, 일꾼은 조의 화면에서 온 것만 받는다)
+  await app.evaluate(() => { window.say("approve", { jobId: "jwait" }); window.say("resume"); });
+  await new Promise((r) => setTimeout(r, 2000));
+  assert.equal((await status(app)).state.phase, "confirm");
+  assert.equal(seen.cart.length, 0);
+  ok("달그락 화면이 보낸 말로는 시작되지 않는다");
+
+  // 취소하면 목록을 버린다
+  await asked.click("#no");
+  await phase(app, "idle");
+  assert.equal(seen.cart.length, 0);
+  ok("취소하면 아무것도 담지 않는다");
+
   // 한 번에: 그냥 담기, 옵션 고르기, 품절, 옵션 못 찾음, + 단추로 수량, 없는 상품, 확인 안 됨, 옵션 품절, 링크만 여는 가게
-  await app.evaluate((j) => window.say("start", { job: j }), job("j1", [
+  await send(app, job("j1", [
     item(1001, { qty: 3 }),
     item(1002, { qty: 2, options: ["5V", "핀헤더 포함"] }),
     item(1003),
@@ -91,7 +131,7 @@ try {
   ok("담은 탭은 닫고, 사람이 손볼 탭은 열어 둔다");
 
   // 담는 중에는 새 목록을 받지 않고, 로그인 화면이 나오면 멈춘다
-  await app.evaluate((j) => window.say("start", { job: j }), job("j2", [item(1004, { qty: 2 }), item(1001)]));
+  await send(app, job("j2", [item(1004, { qty: 2 }), item(1001)]));
   const paused = await phase(app, "paused");
   assert.equal(paused.state.pause.kind, "login"); assert.equal(paused.state.results.length, 0);
   await app.evaluate((j) => window.say("start", { job: j }), job("j3", [item(1001)]));
@@ -105,7 +145,7 @@ try {
   ok("사람이 로그인하면 이어서 담는다");
 
   // 보안 확인이 나오면 멈추고, 사람이 '그만'을 누르면 끝난다
-  await app.evaluate((j) => window.say("start", { job: j }), job("j4", [item(1009), item(1001)]));
+  await send(app, job("j4", [item(1009), item(1001)]));
   const captcha = await phase(app, "paused");
   assert.equal(captcha.state.pause.kind, "captcha");
   await app.evaluate(() => window.say("stop"));

@@ -59,9 +59,12 @@ describe("safety review", () => {
     const ids = requiredSafety(p).map((i) => i.id);
     expect(ids).toEqual(expect.arrayContaining(["bat-protect", "bat-short", "skin-temp", "child-small", "motor-pinch"]));
     const merged = mergeSafety([{ id: "bat-protect", topic: "리튬 전지", text: "보호형 TP4056 사용", status: "ok" }, { id: "extra", topic: "기타", text: "모서리 날카로움", status: "risk" }], p);
-    expect(merged.items.find((i) => i.id === "bat-protect")).toMatchObject({ status: "ok", required: true });
+    // 필수 항목은 서버의 글이 남고, AI의 글은 메모로 붙는다
+    expect(merged.items.find((i) => i.id === "bat-protect")).toMatchObject({ status: "ok", required: true, text: "보호회로가 있는 전지나 보호형 충전 모듈을 쓴다", note: "보호형 TP4056 사용" });
     expect(merged.items.some((i) => i.id === "bat-short" && i.required)).toBe(true);
-    expect(unackedRisks({ ...p, safety: merged } as LocalProject).map((i) => i.id)).toEqual(["extra"]);
+    // 사람이 확인할 것: 필수 항목 전부(AI가 ok로 적은 것도)와 위험 항목
+    const left = unackedRisks({ ...p, safety: merged } as LocalProject).map((i) => i.id);
+    expect(left).toEqual(expect.arrayContaining(["bat-protect", "bat-short", "skin-temp", "child-small", "motor-pinch", "extra"]));
   });
 });
 

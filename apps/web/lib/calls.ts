@@ -15,7 +15,7 @@ import { workflowFor } from "./workflow";
 // 새 사실을 만들지 않는다. 저장된 상태에서 '사람 차례인 것'만 골라 낸다.
 
 /** 화면의 자리. 프로젝트 화면이 이 이름의 자리(data-call)로 스크롤해 잠깐 비춘다 */
-export type CallTarget = "ask" | "proposal" | "primary" | "mockup" | "cart" | "visit-date" | "print-date" | "try";
+export type CallTarget = "ask" | "proposal" | "primary" | "declare" | "mockup" | "cart" | "visit-date" | "print-date" | "try";
 export type Call = { id: string; label: string; tab: TabId; target: CallTarget; /** target이 ask일 때 그 카드 */ cardId?: string };
 
 export const CALL_LABEL_MAX = 14;
@@ -33,6 +33,7 @@ export function callsFor(project: LocalProject): Call[] {
   if (!started) {
     const state = imagineState(project);
     if (state === "confirm") out.push({ id: "confirm", label: "아이디어 확인", tab: "imagine", target: "primary" });
+    if (state === "declare") out.push({ id: "declare", label: "기기 확인", tab: "imagine", target: "declare" });
     if (state === "ready") out.push({ id: "ready", label: "3D 확인", tab: "imagine", target: "mockup" });
     return out;
   }

@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { approxTokens } from "./estimate";
 import { callTool } from "../mcp-tools";
 import type { ToolContext } from "../tool-kit";
 import type { Effort, ModelRequest, WebAiModel } from "./model";
@@ -72,7 +73,6 @@ export function toolResultText(result: Awaited<ReturnType<typeof callTool>>): st
   return `${result.isError ? "[거절됨] " : ""}${body}`;
 }
 
-const approxTokens = (value: unknown) => Math.ceil(JSON.stringify(value ?? "").length / 2);
 
 export const STOP_TEXT: Record<StopReason, string> = {
   tools: "한 번에 할 수 있는 만큼 도구를 썼어요.",
@@ -109,6 +109,8 @@ export async function runToolLoop(input: {
   onStepEnd?: (text: string, step: StepMark) => void;
   /** 모델을 부르고 답을 기다리기 시작했다 */
   onThink?: () => void;
+  /** 모델 호출 하나가 끝날 때마다 이 턴이 지금까지 쓴 금액(조수 몫 포함). 서버가 꺼져도 남게 예약에 적어 두는 데 쓴다 */
+  onSpend?: (usd: number) => void;
   signal?: AbortSignal;
   now?: () => number;
 }): Promise<TurnResult> {
@@ -207,6 +209,7 @@ export async function runToolLoop(input: {
     rounds += 1;
     use = addUse(use, reply.usage);
     usd = costUsd(input.price, use);
+    input.onSpend?.(round6(usd + researchUsd));
     lastInput = reply.usage.input + reply.usage.cacheRead + reply.usage.cacheWrite + reply.usage.output;
     if (reply.container) container = reply.container;
     if (reply.cleared && reply.cleared.toolUses > 0) trimmed = { times: (trimmed?.times ?? 0) + 1, results: (trimmed?.results ?? 0) + reply.cleared.toolUses, tokens: (trimmed?.tokens ?? 0) + reply.cleared.inputTokens, by: "server" };

@@ -24,13 +24,13 @@ export type CreditLine = {
   ref?: string;
 };
 
-export type AiCredit = { balanceUsd: number; spentUsd: number; startGrantedAt?: string; lines: CreditLine[] };
+export type AiCredit = { balanceUsd: number; spentUsd: number; startGrantedAt?: string; /** 탈퇴했다가 다시 가입한 계정: 시작 한도를 다시 주지 않았다 */ returning?: boolean; lines: CreditLine[] };
 
 const MAX_LINES = 200;
 const round = (usd: number) => Math.round(usd * 1_000_000) / 1_000_000;
 
 export function startCreditUsd(): number {
-  const raw = process.env.WEB_AI_START_CREDIT_USD;
+  const raw = process.env.QA_START_CREDIT_USD ?? process.env.WEB_AI_START_CREDIT_USD;
   const value = raw === undefined || raw.trim() === "" ? 1 : Number(raw);
   return Number.isFinite(value) && value >= 0 ? value : 1;
 }
@@ -53,6 +53,15 @@ export function grantStartCredit(record: { credit?: AiCredit }): CreditLine | nu
   const line = push(record, { kind: "start", what: "가입 시작 한도", usd: amount });
   record.credit = { ...creditOf(record), startGrantedAt: line.at };
   return line;
+}
+
+/**
+ * 다시 가입한 사람: 시작 한도를 넣지 않고 "이미 받음"으로만 적는다. startGrantedAt이 이번 달이라
+ * 가입한 달의 무료 제공분도 들어가지 않는다(plan-core.ts의 rollMonth). 다음 달부터는 다른 계정과 같다.
+ */
+export function denyStartCredit(record: { credit?: AiCredit }, at = new Date().toISOString()): void {
+  if (record.credit?.startGrantedAt) return;
+  record.credit = { ...creditOf(record), startGrantedAt: at, returning: true };
 }
 
 export type SpendExtra = Pick<CreditLine, "model" | "research">;

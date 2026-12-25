@@ -15,6 +15,7 @@ import { TurnSteps } from "./turn-progress";
 import { DOC_ITEM_ID, chipCarriers, latestChangeMark, latestChanges } from "../lib/design-doc";
 import type { DocFocus } from "./design-doc-view";
 import { ASSEMBLY_START_TEXT, BUILD_CONTINUE_TEXT, gateState } from "../lib/analysis";
+import SafetyConfirm from "./safety-confirm";
 import { OPEN_TAB, TAB_NAME, currentTab, imagineState, isTab, primaryFor, shopGroups, startSequence, whereLine, type PrimaryAct, type TabId } from "../lib/forge-tabs";
 import { AskCard, BuildSurface, ImagineSurface, PrepareSurface, PrimaryButton, TabBar, TabGlyph, TabHead, TryExits, TrySurface } from "./forge-tabs";
 import DocsPanel from "./docs-panel";
@@ -480,6 +481,7 @@ export default function ProjectWorkspace() {
       {/* 좁은 화면에서 탭 화면을 보는 동안: 대장의 마지막 말 한 줄. 누르면 대화가 열린다 */}
       {project&&(()=>{const tail=[...messages].reverse().find(m=>m.role==="assistant"&&!m.auto);const line=helperLive||busy?"대장 답하는 중":tail?(tail.text.split("\n").map(x=>x.replace(/[*#`>]/g,"").trim()).filter(Boolean).at(-1)??""):"대장에게 말하기";const fresh=!helperLive&&!busy&&!!tail&&!!chatSeen[project.id]&&chatSeen[project.id]!==tail.id;
         return <button type="button" className={"chat-fold"+(fresh?" has-new":"")+(helperLive||busy?" is-live":"")} aria-expanded={false} aria-label={"대장과 대화 열기"+(fresh?" · 새 답":"")} onClick={()=>setChatPick(true)}><IconChat size={18}/><span>{line}</span>{fresh&&<em className="new-dot" aria-hidden="true"/>}<IconChevron/></button>;})()}
+      {project&&tab==="imagine"&&<SafetyConfirm project={project} busy={!!busy||!!helperLive} onAction={input=>void action(input)}/>}
       {project&&(()=>{const primary=primaryFor(project,tab);return primary||tab==="try"?<div className="tab-cta">{primary&&<PrimaryButton primary={primary} busy={!!busy||!!helperLive} onClick={()=>runPrimary(primary.act)}/>}{tab==="try"&&<TryExits project={project} started={workshop} onProject={putProject} onNext={()=>pickTab("build")} onNewProject={idea=>{switchProject(null);setDraft({id:String(Date.now()),text:idea});}}/>}</div>:null;})()}
       
       <footer className="composer-area" data-tour="composer" id="composer-area">{error&&<div role="alert" className="error-banner">{error}<button onClick={()=>setError("")}>닫기</button></div>}

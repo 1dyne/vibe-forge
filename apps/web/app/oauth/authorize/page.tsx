@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { getClient } from "../../../lib/oauth";
+import { familiarRedirect, getClient } from "../../../lib/oauth";
 import { viewerFromCookie } from "../../../lib/viewer";
 import Consent from "./consent";
 
@@ -33,6 +33,7 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
       loginUrl={`/login?next=${encodeURIComponent(here)}`}
       clientName={client.name}
       redirectHost={new URL(params.redirect_uri).host}
+      familiar={familiarRedirect(params.redirect_uri)}
       request={{ client_id: client.id, redirect_uri: params.redirect_uri, code_challenge: params.code_challenge!, state: params.state ?? "" }}
     />
   </section></main>;

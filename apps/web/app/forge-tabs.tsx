@@ -74,6 +74,34 @@ function MockupSlot({ project, shape, onDetail }: { project: LocalProject; shape
   return <Empty icon={<IconCube size={30} />} text="3D 목업" />;
 }
 
+/** 이미 만든 기기: 달그락이 적어 둔 부품·배선을 사람이 확인하고 v1으로 남긴다. 사람만 누른다 */
+function DeclareCard({ project }: { project: LocalProject }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const parts = project.build?.blueprint.components ?? [];
+  const unknowns = project.existingDevice?.unknowns ?? [];
+  async function declare() {
+    if (busy) return;
+    setBusy(true); setError("");
+    try {
+      const r = await fetch(`/api/projects/${project.id}/release`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "declare_built" }) });
+      if (r.status === 401) { window.location.assign("/login"); return; }
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(b.error ?? "반영하지 못했어요. 잠시 뒤 다시 해 주세요.");
+      // 이 화면은 프로젝트를 위에서 받는다. 바뀐 상태로 다시 읽는다
+      window.location.reload();
+    } catch (e) { setError(e instanceof Error ? e.message : "반영하지 못했어요."); setBusy(false); }
+  }
+  return <section className="tab-card ask-card" aria-label="기기 확인" data-call="declare">
+    <header><IconPlug size={18} /><b>기기 확인</b></header>
+    <p>부품 {parts.length}개{unknowns.length ? ` · 미확인 ${unknowns.length}` : ""}</p>
+    <ul className="sheet-parts">{parts.map((c) => <li key={c.ref}><span>{c.valueOrModel}</span><em>{c.ref}</em></li>)}</ul>
+    {unknowns.length > 0 && <p className="sheet-note">미확인: {unknowns.join(", ")}</p>}
+    <button type="button" className="tab-primary" disabled={busy} onClick={() => void declare()}>이미 만든 기기예요</button>
+    {error && <p className="qa-error" role="alert">{error}</p>}
+  </section>;
+}
+
 export function ImagineSurface({ project, shape, onDetail }: { project: LocalProject; /** 외형·출력 정보 (app/use-shape.ts) */ shape: ShapeState; onDetail: (itemId?: string) => void }) {
   const parts = partsList(project).rows;
   const plan = project.buildPlan;
@@ -92,6 +120,7 @@ export function ImagineSurface({ project, shape, onDetail }: { project: LocalPro
   const size = productSize(project);
   const unpriced = parts.filter((r) => r.buy > 0 && r.unitKRW == null).length;
   return <div className="tab-surface">
+    {state === "declare" && <DeclareCard project={project} />}
     {size && <div className="size-line" aria-label="크기"><IconRuler size={17} /><b>{size.join("×")}mm</b><small>가로×깊이×높이</small>{sizeLike(size) && <em><IconHand size={15} /> {sizeLike(size)}</em>}</div>}
     <MockupSlot project={project} shape={shape} onDetail={onDetail} />
     {(parts.length > 0 || plan) && <details className="tab-card sheet">

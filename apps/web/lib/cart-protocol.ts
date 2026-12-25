@@ -48,7 +48,8 @@ export type CartItemResult = { key: string; url: string; outcome: CartOutcome; r
 
 export type CartPause = { kind: "login" | "captcha"; message: string };
 export type CartRunState = {
-  phase: "idle" | "running" | "paused" | "done" | "stopped";
+  /** confirm: 목록을 받았고, 사람이 확장 프로그램의 창에서 '담기'를 누르기를 기다린다(그 전에는 아무 탭도 열지 않는다) */
+  phase: "idle" | "confirm" | "running" | "paused" | "done" | "stopped";
   jobId: string | null;
   projectId: string | null;
   shop: ShopId | null;

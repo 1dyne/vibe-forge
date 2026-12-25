@@ -1,5 +1,7 @@
 import type { AgentId, AssemblyGuide, BuildResult, CircuitComponent, HousingPlan, LocalProject, ProductForm, ProjectTask } from "./project-types";
 import { flagAfterRevision } from "./housing-fit";
+import { findCard } from "./parts/catalog";
+import { partKinds } from "./parts/part-kind";
 import type { MockupSpec } from "./mockup";
 
 // 제작 후 수정: 승인된 설계를 고치는 길.
@@ -147,6 +149,18 @@ export function computeImpact(project: Project, changes: RevisionChanges): Impac
       if (buy.length) redo({ kind: "confirm_availability", title: "바뀐 부품 구하기", plain: `새로 필요한 부품이에요: ${buy.join(", ")}. 가지고 있는지 먼저 보고, 없으면 같은 모델명으로 가격과 재고를 확인해 주세요.` });
       if (impact.invalidated.purchases.length) redo({ kind: "provide_info", title: "안 쓰게 된 부품 처리", plain: `${impact.invalidated.purchases.map((t) => t.split(" — ")[0]).join(", ")}은(는) 이번 수정으로 쓰지 않게 됐어요. 아직 배송 전이면 취소할 수 있는지, 받았다면 반품하거나 다음에 쓸지 정해 알려주세요.` });
       if (impact.wiring.length) redo({ kind: "provide_info", title: "선 다시 잇기", plain: `전원을 뺀 뒤 아래 순서로 고쳐 주세요.\n${impact.wiring.map((line) => `- ${line}`).join("\n")}\n다 하면 알려주세요. 납땜한 선이면 떼기 전에 사진을 한 장 찍어 두세요.` });
+
+      // 재는 부품(로드셀·측정 칩·센서)이나 그 선, 전원 전압이 바뀌면 예전 보정값은 맞지 않는다
+      const moved = new Set([...touchedRefs, ...[...touchedPins].map((pin) => pin.split(".")[0])]);
+      const scalePart = (c: CircuitComponent) => partKinds(findCard(c.catalogId)).some((k) => k === "loadcell-adc" || k === "loadcell");
+      const measuring = (c: CircuitComponent) => findCard(c.catalogId)?.type === "sensor" || scalePart(c);
+      const all = [...before.components, ...after.components];
+      const hit = [...new Map(all.filter((c) => moved.has(c.ref) && measuring(c)).map((c) => [c.ref, c])).values()];
+      if (hit.length || (all.some(scalePart) && before.supplyVoltage !== after.supplyVoltage)) {
+        const names = hit.length ? hit.map(partName).join(", ") : "전원 전압";
+        impact.changes.push(`재는 값이 달라질 수 있어요(${names}). 다시 보정해야 해요`);
+        redo({ kind: "run_firmware", title: "다시 보정하기", plain: `${names}이(가) 바뀌어서 예전 보정값이 맞지 않아요. 빈 상태에서 영점을 다시 잡고, 무게나 값을 아는 것으로 한 번 더 맞춰 주세요. 새 보정값을 알려주면 코드에 넣어요.` });
+      }
 
       for (const test of project.testPlan?.cases ?? []) if (test.result && test.result.status !== "unknown") impact.invalidated.tests.push(`${test.stage}단계 ${test.title} (${test.result.status === "pass" ? "통과" : "실패"} 기록)`);
       if (impact.invalidated.tests.length) redo({ kind: "run_firmware", title: "테스트 다시 하기", plain: `회로가 바뀌어 예전 테스트 결과는 더 믿을 수 없어요. 다시 확인할 것: ${impact.invalidated.tests.map((t) => t.replace(/ \(.*\)$/, "")).join(", ")}` });

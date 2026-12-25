@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { kit, projectIdSchema, ToolError, type ToolDefinition } from "../tool-kit";
-import { releaseOf, releaseSummary, versionContext } from "../release";
+import { declareGate, releaseOf, releaseSummary, versionContext } from "../release";
+import { buildFromSubmission } from "../build-pipeline";
+import { mutateProject } from "../local-project-store";
+import { workflowFor } from "../workflow";
 
 // 완성과 버전 도구. 완성과 다음 버전 시작은 사람이 대시보드에서 한다. 달그락은 읽기만 한다.
 
@@ -10,9 +13,49 @@ export const GUIDE_SECTION = `## 완성과 버전 (get_version_context)
 - v2를 고칠 때는 먼저 get_version_context로 앞 버전을 읽는다: 무엇을 어떻게 만들었는지, 조립하며 사람이 무엇을 보냈는지, QA에서 무엇이 실패했는지, 어떤 문제가 나왔는지. 앞 버전에서 이미 정한 것을 다시 묻지 않고, 문제가 나온 곳만 고친다.
 - 사람은 v1 실물을 가지고 있다. v2의 변경은 "새로 만들기"가 아니라 "가진 것을 어떻게 고치는지"로 안내한다: 다시 사야 하는 부품, 다시 뽑아야 하는 부위, 그대로 쓰는 것을 나눠 말한다(propose_design_change의 영향 계산을 쓴다).
 - get_project의 release에 지금 버전, 완성 여부, 완성을 막고 있는 것이 있다.
+- 이미 만들어 쓰고 있는 기기를 고치러 왔으면 처음부터 다시 설계하지 않는다. 지금 기기의 부품·배선·올라가 있는 코드를 듣고 register_existing_device로 한 번에 적는다. 분석·형태·설계도·조립 단계를 거치지 않는다. 모르는 것은 지어내지 않고 unknowns에 적는다. 그 뒤 사람이 화면의 상상하기 탭에서 "이미 만든 기기예요"를 누르면 v1으로 남고(사람이 알려 준 것으로 표시된다), "v2 시작" 뒤에 propose_design_change로 바꿀 곳만 고친다. 달그락은 그 단추를 대신 누르지 않는다.
+- 저울·센서 기기에서 로드셀, 측정 칩, 센서, 전원 전압을 바꾸면 보정값이 달라진다. 수정안의 "다시 할 일"에 "다시 보정하기"가 나오면 한 줄로 알려 준다.
 `;
 
+const ExistingInput = z.object({
+  projectId: z.string().uuid(), blueprint: z.unknown(),
+  working: z.string().trim().min(1).max(300), firmware: z.string().trim().max(200).default(""), unknowns: z.array(z.string().trim().min(1).max(120)).max(10).default([])
+}).strict();
+
 export const tools: ToolDefinition[] = [
+  {
+    name: "register_existing_device", title: "이미 만든 기기 들여오기",
+    description: "사람이 이미 만들어 쓰고 있는 기기를 고치러 왔을 때만 쓴다. 지금 기기의 부품과 배선(blueprint: submit_circuit과 같은 모양, components와 nets 필수), 지금 되는 일(working), 올라가 있는 코드의 버전이나 있는 곳(firmware), 실물과 맞는지 모르는 것(unknowns)을 한 번에 적는다. 분석·형태·설계도 단계를 거치지 않는다. 새로 만들 물건에는 쓰지 않는다(그때는 set_project_scope부터). 서버는 달그락의 코드를 만들지 않고 회로 검사만 돌린다. 적어 두기만 해서는 아무것도 열리지 않는다: 사람이 화면에서 '이미 만든 기기예요'를 눌러야 v1이 되고, 그 전에는 영역별 설계 도구가 거절된다.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "blueprint", "working"], properties: {
+      projectId: projectIdSchema, blueprint: { type: "object", description: "submit_circuit의 blueprint와 같은 모양. board, supplyVoltage, components, nets가 꼭 있어야 한다" },
+      working: { type: "string", description: "지금 기기가 하는 일을 한 문장으로" }, firmware: { type: "string", description: "올라가 있는 코드의 버전이나 코드가 있는 곳. 모르면 비운다" },
+      unknowns: { type: "array", maxItems: 10, items: { type: "string" }, description: "실물과 맞는지 확인하지 못한 것(핀 번호, 부품 모델 등)" }
+    } },
+    run: async (input, context) => {
+      const parsed = ExistingInput.parse(input);
+      const project = await kit.ownedProject(parsed.projectId, context);
+      const state = releaseOf(project);
+      if (state.status === "complete" || state.history.length || state.current > 1) throw new ToolError("이미 완성한 버전이 있는 프로젝트예요. 고칠 것은 propose_design_change로 수정안을 내주세요.");
+      if (project.build && !project.existingDevice) throw new ToolError("이미 설계가 진행 중인 프로젝트예요. 이미 만든 기기는 새 프로젝트에서 들여와 주세요.");
+      const seed = parsed.blueprint as { components?: unknown[]; nets?: unknown[] } | null;
+      if (!seed || !Array.isArray(seed.components) || !seed.components.length || !Array.isArray(seed.nets)) throw new ToolError("지금 기기의 부품(components)과 배선(nets)을 함께 적어 주세요. 모르는 선은 사람에게 물어보고, 그래도 모르면 unknowns에 적어요.");
+      const built = buildFromSubmission(parsed.blueprint, { summary: "이미 만든 기기를 사람이 알려 준 대로 적었어요. 실물과 맞는지는 확인하지 않았어요.", hwVerdict: "unknown", hwFinding: "", measurement: "", swVerdict: "unknown", swFinding: "", firmwareRun: "" }, workflowFor(project).profile);
+      // 올라가 있는 코드는 사람의 것이다. 달그락이 만든 코드 파일을 실물의 코드처럼 두지 않는다
+      const build = { ...built, artifacts: built.artifacts.filter((a) => a.kind === "circuit") };
+      const blocked = build.checks.filter((c) => c.verdict === "fail" && c.severity === "blocked").map((c) => c.message);
+      const updated = await mutateProject(parsed.projectId, (p) => {
+        p.build = build;
+        p.existingDevice = { registeredAt: new Date().toISOString(), working: parsed.working, firmware: parsed.firmware, unknowns: parsed.unknowns };
+      });
+      const gate = declareGate(updated);
+      return kit.stored(updated, context, [
+        `이미 만든 기기를 적었어요: 부품 ${build.blueprint.components.length}개, 선 ${build.blueprint.nets.length}줄.`,
+        blocked.length ? `회로 검사가 실물과 다르게 말하는 곳이 있어요. 조용히 고치지 말고 사람에게 "실물은 이렇게 돼 있나요?"를 물어보세요: ${blocked.slice(0, 4).join(" / ")}` : "",
+        parsed.unknowns.length ? `확인하지 못한 것: ${parsed.unknowns.join(", ")}` : "",
+        gate.ok ? "사람에게 화면의 상상하기 탭에서 '이미 만든 기기예요'를 눌러 달라고 한 줄로 안내하세요. 누르면 v1으로 남고, 'v2 시작' 뒤에 propose_design_change로 고칠 수 있어요." : gate.reasons.join(" ")
+      ].filter(Boolean).join("\n"));
+    }
+  },
   {
     name: "get_version_context", title: "앞 버전의 설계와 기록 읽기",
     description: "완성된 버전(v1 등)의 설계, 조립하며 사람이 보낸 결과, QA 결과, 그 버전에서 나온 문제를 읽는다. 다음 버전을 고치기 전에 호출한다. version을 생략하면 가장 최근에 완성된 버전.",

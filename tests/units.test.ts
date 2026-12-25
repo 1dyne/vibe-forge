@@ -1,3 +1,4 @@
+import { pendingSafety } from "../apps/web/lib/safety";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
@@ -504,7 +505,7 @@ describe("끝까지: 회로 → 장치별 코드와 설정 묶음 → 장치별 
     s.failures.splice(0, s.failures.length, ...s.failures.filter((f) => !f.startsWith("write_dev_spec")));
     expect(s.failures).toEqual([]);
     // 사람의 승인 뒤에도 3D 작업대는 보드 둘을 제 이름으로 그린다
-    for (const action of ["approve_circuit", "approve_mockup", "enter_workshop"]) { const r = await s.person(workflowPost, "workflow", projectId, { action }); expect(r.body.error, `${action}: ${r.body.error}`).toBeUndefined(); }
+    for (const action of ["approve_circuit", "approve_mockup", "safety_confirm", "enter_workshop"]) { const r = await s.person(workflowPost, "workflow", projectId, action === "safety_confirm" ? { action, itemIds: pendingSafety(await s.read(projectId)).map((i) => i.id) } : { action }); expect(r.body.error, `${action}: ${r.body.error}`).toBeUndefined(); }
     const kit = guideToKit(await s.read(projectId))!;
     expect(kit.parts.filter((x) => x.kind === "module").map((x) => x.ref).sort()).toEqual(["DRV1", "MCU1", "PI1"]);
   });

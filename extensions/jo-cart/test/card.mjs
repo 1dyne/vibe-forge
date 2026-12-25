@@ -26,6 +26,10 @@ try {
   await go.waitFor();
   await shot(page, "2-ready");
   await go.click();
+  // 조의 확인 창에서 목록을 보고 사람이 누른다
+  const ask = await waitFor(async () => { const p = context.pages().find((x) => x.url().includes("confirm.html")); if (!p) return null; await p.waitForSelector("body[data-ready]"); return p; }, "확인 창");
+  await page.getByText("조 창에서 확인").waitFor();
+  await ask.click("#go");
   await page.getByText("담는 중").first().waitFor();
   await shot(page, "3-running");
   await waitFor(async () => (await page.locator("li", { hasText: "진동 모터" }).getByText("품절").count()) > 0, "담기 끝");

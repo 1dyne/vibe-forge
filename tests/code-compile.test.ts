@@ -164,6 +164,28 @@ describe("스펙 5 · 펌웨어 컴파일: 도구와 화면 (가짜 컴파일러
     expect((await binaryGet(get(`/api/helper/compile/${jobId}/binary`, cookie(a.token)), { params: Promise.resolve({ id: jobId }) })).status).toBe(410);
   });
 
+  it("secrets.h의 값은 AI가 읽을 때도, 컴파일러로 보낼 때도 가려진다", async () => {
+    const seen: RunRequest[] = [];
+    fakeCompiler(seen);
+    const a = await personWithCircuit("비밀값");
+    const ino = await mainIno(a);
+    const dir = ino.slice(0, ino.lastIndexOf("/") + 1);
+    await a.tool("code_write", { path: `${dir}secrets.h`, content: '#pragma once\n#define WIFI_PASS "hunter2-real"\n#define NODE 3\n' });
+    await a.tool("code_edit", { path: ino, edits: [{ old: "void loop() {", new: '#include "secrets.h"\nvoid loop() {' }] });
+    const read = text(await a.tool("code_read", { path: `${dir}secrets.h` }));
+    expect(read).not.toContain("hunter2-real");
+    expect(read).toContain('#define WIFI_PASS ""'); expect(read).toContain("#define NODE 3"); expect(read).toContain("값은 가렸어요");
+    expect(text(await a.tool("code_search", { query: "WIFI_PASS" }))).not.toContain("hunter2-real");
+    const edit = text(await a.tool("code_edit", { path: `${dir}secrets.h`, edits: [{ old: "#define NODE 3", new: "#define NODE 4" }] }));
+    expect(edit).not.toContain("hunter2-real");
+    expect(text(await a.tool("code_history", { path: `${dir}secrets.h` }))).not.toContain("hunter2-real");
+    const r = await a.tool("code_compile");
+    expect(r.isError).toBeFalsy();
+    expect(JSON.stringify(seen.at(-1)!.files)).not.toContain("hunter2-real");
+    expect(seen.at(-1)!.files.find((f) => f.name === "secrets.h")!.content).toContain('#define WIFI_PASS ""');
+    expect(text(r)).toContain("컴파일에 넣지 않았어요");
+  });
+
   it("컴파일 오류는 작업 공간의 파일·줄·그 줄의 내용과 함께 돌아온다", async () => {
     fakeCompiler();
     const a = await personWithCircuit("컴파일오류");

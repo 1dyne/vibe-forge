@@ -703,8 +703,8 @@ describe("로봇 회로: 전원 스위치와 연결 줄 한도", () => {
     expect(ROBOT.nets.find((n) => n.members.includes("SV1.V+"))!.members).not.toContain("PI1.5V");
     expect(evaluateRules(ROBOT.components, ROBOT.nets, ROBOT.supply).map((f) => f.ruleId)).not.toContain("MOTOR_ON_BOARD_POWER");
   });
-  it("서버가 40줄까지 받고 41줄은 거절한다. AI에게 보이는 입력 설명도 같은 값이다", async () => {
-    expect(MAX_NETS).toBe(40);
+  it("서버가 한도(64줄)까지 받고 한 줄 더는 거절한다. AI에게 보이는 입력 설명도 같은 값이다", async () => {
+    expect(MAX_NETS).toBe(64);
     const seed = (nets: CircuitNet[]) => ({
       title: "카메라 로봇", board: "Raspberry Pi 5", supplyVoltage: 7.4, sensor: "카메라", actuator: "모터", camera: "Camera Module 3", platform: "linux",
       enclosure: { widthMm: 160, depthMm: 120, heightMm: 80, wallMm: 2 }, behavior: "카메라로 보고 바퀴로 움직여요.", pinAssignments: [], loopSteps: ["보기", "움직이기"], assumptions: [], humanChecks: [],
@@ -718,7 +718,7 @@ describe("로봇 회로: 전원 스위치와 연결 줄 한도", () => {
     const pad = Array.from({ length: MAX_NETS + 1 - ROBOT.nets.length }, (_, i) => net(`EXTRA_${i}`, "ground", "PI1.GND", "REG1.GND"));
     expect(() => buildFromSubmission(seed([...ROBOT.nets, ...pad]), review)).toThrow();
     const { TOOLS } = await import("../apps/web/lib/mcp-tools");
-    expect(JSON.stringify(TOOLS.find((t: { name: string }) => t.name === "submit_circuit"))).toContain('"maxItems":40');
+    expect(JSON.stringify(TOOLS.find((t: { name: string }) => t.name === "submit_circuit"))).toContain(`"maxItems":${MAX_NETS}`);
   });
 });
 

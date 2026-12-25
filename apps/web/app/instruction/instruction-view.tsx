@@ -1,6 +1,7 @@
 "use client";
 import { IconNext, IconPrev } from "../icons";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { pendingSafety } from "../../lib/safety";
 import type { LocalProject } from "../../lib/project-types";
 import { workflowFor } from "../../lib/workflow";
 import { samePartName } from "../../lib/owned-parts";
@@ -43,7 +44,7 @@ function blockers(p: LocalProject, state: InstructionState): string[] {
   if (told) for (const x of told.slice("막힌 것: ".length).split(" / ")) out.push(x);
   const dc = designChecks(p);
   for (const r of [dc.wiring, dc.print, dc.tolerance]) for (const f of r?.findings ?? []) if (f.severity === "blocked") out.push(f.text ?? f.message);
-  for (const s of (p.safety?.items ?? []).filter((i) => i.status === "risk" && !i.ackAt)) out.push(`안전: ${s.text} (대장간의 '안전'에서 확인해 주세요)`);
+  for (const s of pendingSafety(p)) out.push(`안전: ${s.text} (화면의 안전 목록에서 확인해 주세요)`);
   return [...new Set(out)];
 }
 

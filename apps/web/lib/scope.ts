@@ -167,9 +167,9 @@ export function checkAtFor(domains: RiskDomain[]): ProjectScope["checkAt"] {
 }
 
 /** 급 안내의 위험 영역에서 오는 안전 검토 필수 항목 (lib/safety.ts가 부른다) */
-export function scopeSafety(project: LocalProject): SafetyItem[] {
+export function scopeSafety(project: LocalProject, domains: RiskDomain[] = project.scope?.domains ?? []): SafetyItem[] {
   const items: SafetyItem[] = [];
-  for (const domain of project.scope?.domains ?? []) {
+  for (const domain of domains) {
     for (const line of RISK_DOMAINS[domain]?.safety ?? []) {
       const [id, text] = line.split(": ");
       items.push({ id, topic: RISK_DOMAINS[domain].label, text, status: "unknown", required: true });

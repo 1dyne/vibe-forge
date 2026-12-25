@@ -48,8 +48,9 @@ export function evaluateRules(components: CircuitComponent[], nets: CircuitNet[]
     return { ref, pin, component: byRef.get(ref), card, cardPin: resolvePin(card, pin) };
   });
   const boards = components.filter((c) => findCard(c.catalogId)?.type === "board" || c.type === "controller");
-  const board = boards[0];
-  const boardCard = findCard(board?.catalogId);
+  // 보드가 여럿이면(모터 보드 + 리눅스 컴퓨터) 보드마다 따로 본다. 첫 보드 하나만 보면 둘째 보드를 부품처럼 다뤄 엉뚱한 참고가 나온다.
+  const boardRefs = new Set(boards.map((b) => b.ref));
+  const primary = boards[0];
 
   // Card coverage.
   for (const component of components) {
@@ -105,26 +106,32 @@ export function evaluateRules(components: CircuitComponent[], nets: CircuitNet[]
     }
   }
 
-  // Logic levels between the board and part signal pins.
-  if (boardCard?.logicVoltage != null) {
-    for (const { net, ends } of resolved.filter((r) => r.net.kind === "signal")) {
+  // Logic levels between a board and part signal pins. 그 신호 줄에 닿은 보드와 견준다. 줄에 보드가 없으면(레벨 시프터 뒤 등) 첫 보드와 견준다.
+  // 보드끼리 이은 줄은 장치 사이 검사(lib/units.ts)가 본다.
+  for (const { net, ends } of resolved.filter((r) => r.net.kind === "signal")) {
+    const onNet = boards.filter((b) => ends.some((e) => e.ref === b.ref));
+    for (const board of onNet.length ? onNet : primary ? [primary] : []) {
+      const boardCard = findCard(board.catalogId);
+      if (boardCard?.logicVoltage == null) continue;
       for (const end of ends) {
-        if (end.ref === board?.ref || !end.card?.logicVoltage) continue;
-        if (end.card.logicVoltage > boardCard.logicVoltage && boardCard.board?.ioTolerates5V === false) add("LOGIC_LEVEL", "blocked", [end.ref, board!.ref], `${end.ref}의 ${end.card.logicVoltage}V 신호가 ${boardCard.logicVoltage}V 보드(${boardCard.model}) 핀으로 들어가요. 레벨 시프터나 분압 저항이 필요해요.`, net.name);
-        else if (end.card.logicVoltage < boardCard.logicVoltage) add("LOGIC_LEVEL", "warning", [end.ref, board!.ref], `${boardCard.logicVoltage}V 보드 신호가 ${end.card.logicVoltage}V 부품 ${end.ref}로 가요. 부품이 견디는지 확인하세요.`, net.name);
+        if (boardRefs.has(end.ref) || !end.card?.logicVoltage) continue;
+        if (end.card.logicVoltage > boardCard.logicVoltage && boardCard.board?.ioTolerates5V === false) add("LOGIC_LEVEL", "blocked", [end.ref, board.ref], `${end.ref}의 ${end.card.logicVoltage}V 신호가 ${boardCard.logicVoltage}V 보드(${boardCard.model}) 핀으로 들어가요. 레벨 시프터나 분압 저항이 필요해요.`, net.name);
+        else if (end.card.logicVoltage < boardCard.logicVoltage) add("LOGIC_LEVEL", "warning", [end.ref, board.ref], `${boardCard.logicVoltage}V 보드 신호가 ${end.card.logicVoltage}V 부품 ${end.ref}로 가요. 부품이 견디는지 확인하세요.`, net.name);
       }
     }
   }
 
   // Board pins: duplicates and roles.
-  if (board) {
+  for (const board of boards) {
+    const boardCard = findCard(board.catalogId);
     const used = new Map<string, string[]>();
     for (const { net, ends } of resolved.filter((r) => r.net.kind === "signal")) {
       const boardEnds = ends.filter((e) => e.ref === board.ref);
       for (const be of boardEnds) {
         const key = be.cardPin?.name ?? be.pin;
         used.set(key, [...(used.get(key) ?? []), net.name]);
-        const others = ends.filter((e) => e.ref !== board.ref);
+        // 다른 보드의 핀은 '부품이 요구하는 기능'으로 세지 않는다 (Pi의 UART 핀이 MCU 핀에 PWM을 요구하지 않는다)
+        const others = ends.filter((e) => e.ref !== board.ref && !boardRefs.has(e.ref));
         const needs = [...others.flatMap((e) => e.cardPin?.roles ?? []), ...(others.some((e) => e.card?.interface.some((i) => /아날로그/.test(i))) ? ["analog" as const] : [])];
         const has = be.cardPin?.roles ?? [];
         if (!be.cardPin) continue;
@@ -143,19 +150,21 @@ export function evaluateRules(components: CircuitComponent[], nets: CircuitNet[]
 
   // Motors straight off the board's power pin.
   for (const { net, ends } of resolved.filter((r) => r.net.kind === "power")) {
-    const fromBoard = ends.some((e) => e.ref === board?.ref && e.cardPin?.roles.some((r) => r === "power_5v" || r === "power_3v3"));
+    const fromBoard = ends.some((e) => boardRefs.has(e.ref) && e.card?.type === "board" && e.cardPin?.roles.some((r) => r === "power_5v" || r === "power_3v3"));
     // 핀에 자기 전압 범위가 적힌 것(엔코더 전원 같은 보조 전원)은 모터 전원이 아니다
     for (const end of ends) if (fromBoard && end.card?.isMotor && end.cardPin?.minV == null && end.cardPin?.maxV == null) add("MOTOR_ON_BOARD_POWER", "warning", [end.ref], `${end.ref}(${end.card.model})가 보드의 전원 핀에서 직접 전원을 받아요. 움직일 때 전압이 떨어져 보드가 리셋될 수 있어요. 별도 5V 전원을 쓰고 GND만 공통으로 연결하세요.`, net.name);
   }
 
   // Current on a board rail.
-  if (board && boardCard?.board) {
+  for (const board of boards) {
+    const boardCard = findCard(board.catalogId);
+    if (!boardCard?.board) continue;
     for (const { net, ends } of resolved.filter((r) => r.net.kind === "power")) {
       const rail = ends.find((e) => e.ref === board.ref && e.cardPin?.roles.some((r) => r === "power_3v3" || r === "power_5v"));
       if (!rail) continue;
       const is3v3 = rail.cardPin!.roles.includes("power_3v3");
       const limit = is3v3 ? boardCard.board.rail3v3MaxMa : boardCard.board.rail5vMaxMa;
-      const loads = ends.filter((e) => e.ref !== board.ref && e.card);
+      const loads = ends.filter((e) => e.ref !== board.ref && e.card && !boardRefs.has(e.ref));
       const known = loads.filter((e) => e.card!.typicalCurrentMa != null);
       const total = known.reduce((sum, e) => sum + e.card!.typicalCurrentMa!, 0);
       if (limit != null && total > limit) add("CURRENT_BUDGET", "blocked", loads.map((e) => e.ref), `${board.ref} ${is3v3 ? "3.3V" : "5V"} 핀 부하 합계 ${total}mA가 허용 ${limit}mA를 넘어요.`, net.name);

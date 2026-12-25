@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_UNIT_PARTS, MAX_UNIT_PINS } from "./limits";
 import type { BuildBlueprint, CircuitComponent, CircuitNet, DataContract, FirmwarePlatform, LocalProject, PinAssignment, RuleCheck } from "./project-types";
 import { boardCardByName, findCard } from "./parts/catalog";
 import { ToolError } from "./tool-kit";
@@ -77,9 +78,9 @@ export const UnitInputSchema = z.object({
   platform: z.enum(["arduino", "micropython", "linux"]).optional(),
   count: z.number().int().min(1).max(32).optional(),
   instances: InstancesSchema.optional(),
-  refs: z.array(REF).max(16).optional(),
+  refs: z.array(REF).max(MAX_UNIT_PARTS).optional(),
   behavior: z.string().min(1).max(300),
-  pinAssignments: z.array(PinSchema).max(12),
+  pinAssignments: z.array(PinSchema).max(MAX_UNIT_PINS),
   loopSteps: z.array(z.string().min(1).max(120)).min(1).max(6),
   upload: z.object({ method: z.enum(["usb_web", "usb_ide", "usb_drive", "ssh_copy"]), note: z.string().max(200).optional() }).strict().optional()
 }).strict();

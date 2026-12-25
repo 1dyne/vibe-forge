@@ -10,7 +10,7 @@ function tokenFrom(text: string): string {
   return match?.[1] ?? "";
 }
 
-export default function Consent({ signedInAs, operator, loginUrl, clientName, redirectHost, request }: { signedInAs: string | null; operator: boolean; loginUrl: string; clientName: string; redirectHost: string; request: AuthorizeRequest }) {
+export default function Consent({ signedInAs, operator, loginUrl, clientName, redirectHost, familiar, request }: { familiar: boolean; signedInAs: string | null; operator: boolean; loginUrl: string; clientName: string; redirectHost: string; request: AuthorizeRequest }) {
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -53,6 +53,7 @@ export default function Consent({ signedInAs, operator, loginUrl, clientName, re
     <div className="consent-box">
       <p><b>{clientName}</b> <small>(앱이 스스로 밝힌 이름)</small></p>
       <p>허용하면 <b>{redirectHost}</b>(으)로 돌아가요. 이 주소가 claude.ai나 내 컴퓨터(localhost)가 아니면 허용하지 마세요.</p>
+      {!familiar && <p className="login-error" role="alert">처음 보는 주소예요. 내가 직접 연결을 시작한 앱이 아니면 허용하지 마세요.</p>}
       <ul><li>내 프로젝트를 읽고, 설계·회로·할 일을 기록해요.</li><li>회로·3D 승인과 삭제는 할 수 없어요. 그건 여기 대시보드에서 내가 해요.</li><li>내 계정 → 연결된 앱에서 언제든 끊을 수 있어요.</li></ul>
     </div>
     {error && <p className="login-error" role="alert">{error}</p>}

@@ -234,6 +234,8 @@ export function referenceBrief(project: LocalProject) {
     assembly: ref.assembly, cautions: ref.cautions,
     licenses: licenseTable(ref), attribution: attributionText(ref),
     unverified: unverifiedOf(ref),
+    // 가린 글의 원문은 여기에 싣지 않는다(이 요약은 AI에게 간다). 몇 곳인지만 알린다
+    heldOrders: ref.held?.length ?? 0,
     applied: ref.applied ?? null,
     decisions, openDecisions: decisions.filter((d) => d.status === "open").length,
     pastDecisions: pastDecisions(ref, decisions),

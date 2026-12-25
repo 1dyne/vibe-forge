@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { compileCodeSpace, outcomeText } from "../code-space/compile";
+import { MASKED_NOTE, isSecretsFile, maskSecretLiterals } from "../device/secret-slots";
 import { CodeError, afterOf, deleteFile, diffStat, diffText, editFile, lastAiBatch, listFiles, readFile, revertBatch, revertChange, searchFiles, writeFile } from "../code-space/ops";
 import { previewEntries } from "../code-space/preview";
 import { runUnits } from "../code-space/design-link";
@@ -27,6 +28,9 @@ export const GUIDE_SECTION = `## 달그락 안에서 코드 쓰기 (code_list ·
   - 두 장치 사이의 약속(set_data_contract의 between)을 정하거나 바꾸면 서버가 양쪽 장치 폴더의 약속 코드를 다시 만들고, 바뀐 줄이 기록에 남는다. 양쪽 코드가 바뀐 약속에 맞는지 둘 다 확인한다.
 - 설계가 바뀌면 get_project의 code.designChangedText와 code.recheck에 "설계가 바뀌었어요, 이 파일들을 다시 확인하세요"가 뜬다. 핀 정의와 약속 코드는 서버가 다시 만든다. recheck의 파일을 읽고 바뀐 설계에 맞는지 확인한 뒤 고친다.
 - 펌웨어를 고쳤으면 code_compile로 컴파일하고, 오류가 나면 돌아온 파일·줄을 읽고 고쳐 다시 컴파일한다. 같은 오류를 세 번 고쳐도 안 되면 멈추고 무엇이 막혔는지 그대로 말한다. 컴파일에는 계정당 횟수 제한이 있다. 제한에 걸리면 이유가 돌아오니 그대로 전하고, 오류를 모아 한 번에 고친다. 서버에 설치된 라이브러리만 쓸 수 있다(없는 라이브러리는 오류로 돌아온다. 그때는 그 기능을 직접 짜거나 사람에게 Arduino IDE 길을 안내한다). 컴파일은 여러 사람이 함께 쓰는 컴파일 서버에서 돈다. 컴파일 서버가 바쁘거나 꺼져 있다는 답이 오면 코드의 잘못이 아니니 코드를 고치지 말고 그 말을 그대로 전한다. 바쁘면 1분쯤 뒤에 한 번만 다시 해 보고, 꺼져 있으면 연결 앱이나 Arduino IDE로 내 컴퓨터에서 컴파일하는 길을 안내한다.
+- 비밀 값(Wi-Fi 비밀번호, 기기 열쇠, API 키)은 코드에 적지 않고, 사용자에게 대화에 적어 달라고 하지도 않는다. 대화와 코드는 AI와 컴파일하는 곳이 본다. 사용자가 대화에 비밀 값을 적었으면 코드에 넣지 말고 "그 값은 바꿔 주세요. 값은 보드에 올릴 때 화면의 칸에 넣어요"라고 안내한다.
+  - ESP32 펌웨어는 #include "dalgrak_secrets.h"를 넣고 dgkWifiSsid() · dgkWifiPass() · dgkDeviceKey()(모두 String을 돌려준다)로 읽는다. 이 헤더는 달그락이 컴파일할 때 넣어 주므로 파일로 만들지 않는다. 값은 사람이 '보드에 올리기' 화면의 칸에 넣으면 그 사람의 브라우저에서만 펌웨어에 들어간다. 값이 비어 있으면(Arduino IDE로 올렸거나 칸을 비웠으면) 빈 글이 오니, 비어 있을 때 시리얼 창에 "Wi-Fi 값을 넣지 않았어요"처럼 알리고 연결을 시도하지 않게 쓴다.
+  - secrets.h 같은 파일에 값을 직접 적는 방식은 쓰지 않는다. 그런 파일은 읽을 때 값이 가려져 오고, 컴파일에도 값이 들어가지 않는다.
 - 컴파일이 됐다는 것은 문법이 맞다는 뜻일 뿐이다. 보드에서 도는지는 사람이 '보드에 올리기'로 올려서 봐야 안다. 하드웨어 확인이 필요하면 사람에게 무엇을 볼지 구체적으로 말한다(어느 LED가 어떻게, 시리얼 창에 어떤 줄이). 보지 않은 것을 됐다고 말하지 않는다.
 - 웹 화면(HTML·JS·CSS)은 web/에 쓰면 사람이 '미리보기'로 바로 본다. 미리보기는 가둔 틀이라 바깥 스크립트·CDN·.ts 파일을 불러오지 못한다. 한 폴더 안의 .js·.css로 쓴다. 기기의 값을 받으려면 HTML에 <script src="dalgrak-device.js"></script>를 넣고 dalgrak.serial.onLine(줄 => …)·dalgrak.serial.send("…")를 쓴다(미리보기에서는 달그락 화면이 USB 시리얼을 이어 주고, 내려받은 묶음에서는 그 파일이 같은 일을 한다).
 - 서버 프로그램(파이썬·Node 서버 등)은 달그락 서버에서 실행하지 않는다. 파일로 쓰고, 사람에게 "묶음을 내려받아 내 컴퓨터나 리눅스 기기에서 이 명령으로 돌려요"라고 code_list의 runGuide대로 안내한다. 실행해 보지 않은 것을 돌아간다고 말하지 않는다.
@@ -83,6 +87,8 @@ export const tools: ToolDefinition[] = [
       const parsed = z.object({ projectId: Id, path: z.string().max(200), from: z.number().int().min(1).optional(), to: z.number().int().min(1).optional() }).strict().parse(input);
       const opened = await open(parsed.projectId, context, ({ space }) => readFile(space, parsed.path, parsed.from, parsed.to));
       const r = opened.result;
+      // 비밀 값을 담는 파일은 값을 가리고 돌려준다(AI와 모델 회사로 가지 않게)
+      if (isSecretsFile(r.path)) r.text = `${maskSecretLiterals(r.text)}\n(${MASKED_NOTE})`;
       return done(opened, `${r.path} · ${r.from}~${r.to}번째 줄 (전체 ${r.totalLines}줄)${r.truncated ? ` · 나머지는 from: ${r.to + 1}로 이어서 읽어요` : ""}\n${r.text}`, { path: r.path, from: r.from, to: r.to, totalLines: r.totalLines, truncated: r.truncated });
     }
   },
@@ -105,7 +111,8 @@ export const tools: ToolDefinition[] = [
     run: async (input, context) => {
       const parsed = z.object({ projectId: Id, path: z.string().max(200), edits: z.array(z.object({ old: z.string(), new: z.string(), all: z.boolean().optional() }).strict()).min(1).max(20), note: z.string().max(200).optional() }).strict().parse(input);
       const opened = await open(parsed.projectId, context, ({ space }) => { const r = editFile(space, parsed.path, parsed.edits, "ai", { note: parsed.note }); const after = afterOf(space, r.change); return { ...r, diff: diffText(r.change.before, after, 2, 60), stat: diffStat(r.change.before, after) }; });
-      const { change, replaced, diff, stat } = opened.result;
+      const { change, replaced, stat } = opened.result;
+      const diff = isSecretsFile(change.path) ? maskSecretLiterals(opened.result.diff) : opened.result.diff;
       return done(opened, `${change.path}에서 ${replaced}곳을 바꿨어요 (+${stat.added}줄 −${stat.removed}줄). 되돌리려면 code_revert에 changeId ${change.id}.\n${diff}`, { path: change.path, changeId: change.id, replaced, added: stat.added, removed: stat.removed });
     }
   },
@@ -128,6 +135,7 @@ export const tools: ToolDefinition[] = [
       const parsed = z.object({ projectId: Id, query: z.string().min(1).max(200), regex: z.boolean().optional(), caseSensitive: z.boolean().optional(), under: z.string().max(160).optional() }).strict().parse(input);
       const opened = await open(parsed.projectId, context, ({ space }) => searchFiles(space, parsed.query, parsed));
       const { hits, more, files } = opened.result;
+      for (const h of hits) if (isSecretsFile(h.path)) h.text = maskSecretLiterals(h.text);
       return done(opened, hits.length ? `‘${parsed.query}’: ${files}개 파일에서 ${hits.length}줄${more ? " (더 있어요. 찾을 말을 좁혀 주세요)" : ""}\n${hits.map((h) => `${h.path}:${h.line}: ${h.text}`).join("\n")}` : `‘${parsed.query}’를 찾지 못했어요.`, { hits, more });
     }
   },
@@ -143,7 +151,9 @@ export const tools: ToolDefinition[] = [
         const last = parsed.path ? changes[0] : undefined;
         return { changes: changes.map((c) => { const s = diffStat(c.before, afterOf(space, c)); return { changeId: c.id, batch: c.batch, at: c.at, by: c.by, path: c.path, op: c.op, note: c.note ?? "", added: s.added, removed: s.removed }; }), lastAiBatch: lastAiBatch(space), diff: last ? diffText(last.before, afterOf(space, last), 2, 60) : null };
       });
-      const { changes, diff } = opened.result;
+      const { changes } = opened.result;
+      if (opened.result.diff && parsed.path && isSecretsFile(parsed.path)) opened.result.diff = maskSecretLiterals(opened.result.diff);
+      const diff = opened.result.diff;
       const who = { ai: "달그락", person: "사람", server: "서버(설계에서)" } as const;
       return done(opened, changes.length ? `최근 변경 ${changes.length}개\n${changes.map((c) => `- ${c.changeId} · 묶음 ${c.batch} · ${who[c.by]} · ${c.path} · ${c.op} (+${c.added} −${c.removed})${c.note ? ` · ${c.note}` : ""}`).join("\n")}${diff ? `\n\n마지막 변경의 차이:\n${diff}` : ""}` : "변경 기록이 없어요.", opened.result);
     }

@@ -197,6 +197,8 @@ export const tools: ToolDefinition[] = [
         notes.length ? `확인할 것:\n${notes.map((n) => `- ${n}`).join("\n")}` : "",
         `기능 블록 ${saved.blocks.length}개 중 사람이 아직 안 고른 것 ${unchosen}개 — 작업대의 '첫 대화'에서 고르거나 권고를 받게 안내하세요. 따라 하고 싶은 링크가 있는지도 물어보세요(record_reference). 그다음 설계도(set_build_plan)에서 예산이 모자라면 cost.receipt로 영수증을 넣으세요.`
       ].filter(Boolean);
+      // 움직이는 급이면 서보를 고르기 전에 관절 힘과 무게중심을 계산하게 한다(막지 않는다)
+      if (saved.motion !== "none") lines.push("움직이는 관절이나 세워 두는 몸이 있으면, 서보를 고르기 전에 check_robot_statics로 관절 힘과 무게중심을 계산해 결과를 한 줄로 알려 주세요. 두 발로 걷는 균형은 달그락이 확인하지 못해요. 그렇다고 한 줄로 말하고 진행해요.");
       return kit.stored(updated, context, lines.join("\n"));
     }
   },

@@ -168,8 +168,8 @@ export function buildPreview(files: PreviewFile[], entryPath?: string): PreviewB
 })();</script>` : "";
 
   const head = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}"><script>${BRIDGE_SHIM}</script>`;
-  if (/<head\b[^>]*>/i.test(html)) html = html.replace(/<head\b[^>]*>/i, (m) => `${m}${head}`);
-  else if (/<html\b[^>]*>/i.test(html)) html = html.replace(/<html\b[^>]*>/i, (m) => `${m}<head>${head}</head>`);
+  // 정책은 문서가 무엇이든 맨 앞에 온다. <head>를 찾아 끼워 넣으면 주석 안의 <head>나 <head> 앞의 <script>로 건너뛸 수 있다
+  if (/<html\b[^>]*>/i.test(html)) html = `<!doctype html>${head}${html.replace(/^\s*<!doctype[^>]*>/i, "")}`;
   else html = `<!doctype html><html><head>${head}</head><body>${html}</body></html>`;
   if (loader) html = /<\/body\s*>/i.test(html) ? html.replace(/<\/body\s*>/i, `${loader}</body>`) : `${html}${loader}`;
   for (const path of missing) notes.push(`${path} 파일이 작업 공간에 없어요.`);

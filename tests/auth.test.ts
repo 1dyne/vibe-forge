@@ -13,7 +13,7 @@ import { POST as reset } from "../apps/web/app/api/auth/reset/route";
 import { POST as unlock } from "../apps/web/app/api/auth/unlock/route";
 import { GET as googleStart } from "../apps/web/app/api/auth/google/start/route";
 import { GET as googleCallback } from "../apps/web/app/api/auth/google/callback/route";
-import { GET as me, POST as meAction } from "../apps/web/app/api/me/route";
+import { DELETE as leave, GET as me, POST as meAction } from "../apps/web/app/api/me/route";
 import { GET as listRoute } from "../apps/web/app/api/projects/route";
 import { POST as register } from "../apps/web/app/api/oauth/register/route";
 import { POST as authorize } from "../apps/web/app/api/oauth/authorize/route";
@@ -238,6 +238,78 @@ describe("Google accounts", () => {
     mockGoogle({ sub: "g-3", email: "both@example.com", name: "같은 사람" });
     const { callback } = await googleRound("intent=signup&agree=1");
     expect(callback!.headers.get("location")).toContain("/login?error=google_taken");
+  });
+});
+
+describe("시작 한도는 한 사람에게 한 번", () => {
+  function mockGoogle(profile: { sub: string; email: string; name: string }) {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.startsWith("https://oauth2.googleapis.com/token")) return new Response(JSON.stringify({ access_token: "google-access" }), { status: 200 });
+      if (url.startsWith("https://openidconnect.googleapis.com/v1/userinfo")) return new Response(JSON.stringify({ ...profile, email_verified: true }), { status: 200 });
+      return new Response("unexpected", { status: 500 });
+    }));
+  }
+  async function googleSignup(ip = "203.0.113.9") {
+    const start = googleStart(new NextRequest(`${ORIGIN}/api/auth/google/start?intent=signup&agree=1`));
+    const location = new URL(start.headers.get("location")!);
+    return googleCallback(new NextRequest(`${ORIGIN}/api/auth/google/callback?code=abc&state=${location.searchParams.get("state")}`, { headers: { cookie: cookieOf(start, "dalgeurak_google"), "x-real-ip": ip } }));
+  }
+  const leaveNow = (cookie: string) => leave(new NextRequest(`${ORIGIN}/api/me`, { method: "DELETE", headers: { "content-type": "application/json", origin: ORIGIN, cookie }, body: JSON.stringify({ confirm: "탈퇴" }) }));
+  const creditOfEmail = async (email: string) => (await (await import("../apps/web/lib/users")).accountByEmail(email))?.credit;
+
+  it("가입 → 탈퇴 → 같은 구글 계정으로 다시 가입하면 시작 한도와 그달의 무료 제공분이 다시 들어오지 않는다", async () => {
+    vi.stubEnv("WEB_AI_FREE_MONTHLY_USD", "2");
+    mockGoogle({ sub: "g-return", email: "Re.Turn+a@gmail.com", name: "돌아온 사람" });
+    const first = await googleSignup();
+    expect(await creditOfEmail("re.turn+a@gmail.com")).toMatchObject({ balanceUsd: 1 });
+    expect((await leaveNow(cookieOf(first))).status).toBe(200);
+    expect(await creditOfEmail("re.turn+a@gmail.com")).toBeUndefined();
+    // 남는 것은 해시뿐이다: 구글 식별자도 이메일도 파일에 없다
+    const kept = await readFile(path.join(folder, "users.start-granted.json"), "utf8");
+    expect(kept).not.toContain("g-return");
+    expect(kept.toLowerCase()).not.toContain("turn");
+    expect(await readFile(path.join(folder, "users.json"), "utf8")).not.toContain("g-return");
+
+    const second = await googleSignup();
+    expect(cookieOf(second)).toMatch(/^dalgeurak_session=s\./);
+    const credit = await creditOfEmail("re.turn+a@gmail.com");
+    expect(credit).toMatchObject({ balanceUsd: 0, returning: true, lines: [] });
+    // 잔액을 보는 길(턴 시작, 요금 화면)이 시작 한도나 그달 제공분을 뒤늦게 넣지 않는다
+    const { accountByEmail } = await import("../apps/web/lib/users");
+    const { turnBudget } = await import("../apps/web/lib/web-ai/plan");
+    const id = (await accountByEmail("re.turn+a@gmail.com"))!.id;
+    expect((await turnBudget(id, null)).credit.balanceUsd).toBe(0);
+    // 다음 달부터는 다른 무료 계정과 같다
+    const nextMonth = new Date(Date.now() + 32 * 86_400_000);
+    expect((await turnBudget(id, null, nextMonth)).credit.balanceUsd).toBe(2);
+
+    // 같은 사람이 구글 식별자가 다른(새로 만든) 계정이어도 같은 받은편지함이면 다시 받지 못한다
+    await leaveNow(cookieOf(second));
+    mockGoogle({ sub: "g-return-2", email: "return@googlemail.com", name: "또 온 사람" });
+    await googleSignup();
+    expect(await creditOfEmail("return@googlemail.com")).toMatchObject({ balanceUsd: 0, returning: true });
+    vi.stubEnv("WEB_AI_FREE_MONTHLY_USD", "");
+  });
+
+  it("처음 가입하는 다른 사람은 그대로 시작 한도를 받는다", async () => {
+    mockGoogle({ sub: "g-fresh", email: "fresh@example.com", name: "처음" });
+    await googleSignup();
+    expect(await creditOfEmail("fresh@example.com")).toMatchObject({ balanceUsd: 1 });
+    expect((await creditOfEmail("fresh@example.com"))?.returning).toBeUndefined();
+  });
+
+  it("구글 가입에도 IP당 가입 횟수 제한이 걸린다", async () => {
+    vi.stubEnv("RATE_SIGNUP_PER_IP_HOUR", "");
+    const { RATE_LIMITS } = await import("../apps/web/lib/rate-limit");
+    for (let i = 0; i < RATE_LIMITS.signup.limit; i += 1) {
+      mockGoogle({ sub: `g-many-${i}`, email: `many${i}@example.com`, name: "여럿" });
+      expect((await googleSignup("198.51.100.7")).headers.get("location")).not.toContain("error=");
+    }
+    mockGoogle({ sub: "g-many-last", email: "many-last@example.com", name: "여럿" });
+    expect((await googleSignup("198.51.100.7")).headers.get("location")).toContain("/login?error=google_busy");
+    expect(await creditOfEmail("many-last@example.com")).toBeUndefined();
+    // 다른 곳에서 오는 가입은 막히지 않는다
+    expect((await googleSignup("198.51.100.8")).headers.get("location")).not.toContain("error=");
   });
 });
 

@@ -5,7 +5,7 @@ import type { DataContract } from "../project-types";
 // - TLS 검증을 끄지 않는다. ESP32는 서버의 루트 인증서를 넣어야 돌고, 비어 있으면 연결하지 않는다.
 // 생성 코드라 실제 보드에서 돌려 본 것은 아니다(파일 머리말에 그렇게 적는다).
 
-export const EXAMPLE_FILES = { esp32: "dalgrak_device_esp32.ino", linux: "dalgrak_device_linux.py" } as const;
+export const EXAMPLE_FILES = { esp32: "dalgrak_device_esp32.ino", linux: "dalgrak_device_linux.py", secrets: "dalgrak_secrets.h" } as const;
 
 const cstr = (text: string) => text.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/[\r\n]/g, "");
 const pystr = (text: string) => JSON.stringify(text.replace(/[\r\n]/g, ""));
@@ -22,9 +22,12 @@ export function esp32Example(origin: string, contract?: Pick<DataContract, "mess
 // 하는 일: 30초마다 새 알림을 묻고(없으면 본문 없이 304), 받은 알림을 시리얼로 보여 준 뒤 읽음 처리해요.${sample ? "\n//         10초마다 데이터 약속에 맞는 줄을 보내요." : ""}
 // 달그락이 만든 예제예요. 실제 보드에서 돌려 확인한 코드는 아니니 처음에는 시리얼 창을 보며 확인해 주세요.
 //
-// 채울 곳 네 군데: WIFI_SSID, WIFI_PASS, DEVICE_KEY, ROOT_CA
-// - DEVICE_KEY: 달그락 '기기 데이터' 화면에서 기기를 만들 때 한 번만 보이는 열쇠예요. 이 파일을 남에게 보내거나 공개 저장소에 올리지 마세요.
+// Wi-Fi 이름·비밀번호·기기 열쇠는 이 파일에 적지 않아요.
+// - 달그락의 '보드에 올리기' 화면에서 올릴 때 칸에 넣어요. 그 값은 내 브라우저에서만 펌웨어에 들어가고,
+//   달그락 서버와 AI는 보지 못해요. (dalgrak_secrets.h는 달그락이 컴파일할 때 넣어 줘요.)
+// - 기기 열쇠: 달그락 '기기 데이터' 화면에서 기기를 만들 때 한 번만 보이는 열쇠예요.
 //   기기를 잃어버리면 같은 화면에서 '끊기'를 누르세요. 그 열쇠는 바로 쓸 수 없게 돼요.
+// 채울 곳 한 군데: ROOT_CA (비밀 값이 아니에요)
 // - ROOT_CA: ${host} 의 루트 인증서(PEM)예요. 컴퓨터 브라우저에서 https://${host} 를 열고
 //   주소창의 자물쇠 → 인증서 → 맨 위(루트) 인증서를 PEM으로 내보내 붙여 넣어요.
 //   비워 두면 연결하지 않아요. 인증서 확인을 끄는 코드(setInsecure)는 쓰지 않아요.
@@ -32,9 +35,9 @@ export function esp32Example(origin: string, contract?: Pick<DataContract, "mess
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 
-const char* WIFI_SSID  = "";   // 채워 주세요
-const char* WIFI_PASS  = "";   // 채워 주세요
-const char* DEVICE_KEY = "";   // 채워 주세요 (dgk_ 로 시작)
+#include "dalgrak_secrets.h"   // 올릴 때 화면의 칸에 넣은 값이 들어와요
+
+String WIFI_SSID, WIFI_PASS, DEVICE_KEY;   // setup()에서 읽어요. 코드에 값을 적지 마세요
 const char* ROOT_CA    = "";   // 채워 주세요 (-----BEGIN CERTIFICATE----- 로 시작)
 
 const char* API = "${cstr(origin)}/api/device/v1";
@@ -45,7 +48,7 @@ String etag = "";          // 지난번 응답의 표. 그대로면 서버가 30
 unsigned long lastSeq = 0; // 여기까지 읽었어요
 unsigned long askedAt = 0${sample ? ", sentAt = 0" : ""};
 
-bool ready() { return strlen(DEVICE_KEY) > 0 && strlen(ROOT_CA) > 0; }
+bool ready() { return WIFI_SSID.length() > 0 && DEVICE_KEY.length() > 0 && strlen(ROOT_CA) > 0; }
 
 // 알림 한 줄: 순번, 종류, 중요도, 색(RRGGBB), 아이콘, 시각, 제목, 프로젝트 (탭으로 나눔)
 void showNotice(const String& line) {
@@ -108,9 +111,10 @@ void sendLine(const String& line) {
 ` : ""}
 void setup() {
   Serial.begin(115200);
-  if (!ready()) { Serial.println("DEVICE_KEY와 ROOT_CA를 채워 주세요. 비어 있으면 연결하지 않아요."); return; }
+  WIFI_SSID = dgkWifiSsid(); WIFI_PASS = dgkWifiPass(); DEVICE_KEY = dgkDeviceKey();
+  if (!ready()) { Serial.println("Wi-Fi 값이나 기기 열쇠, ROOT_CA가 비어 있어요. 달그락 화면에서 올릴 때 칸에 넣어 주세요. 비어 있으면 연결하지 않아요."); return; }
   tls.setCACert(ROOT_CA);   // 서버 인증서를 확인해요
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  WiFi.begin(WIFI_SSID.c_str(), WIFI_PASS.c_str());
   while (WiFi.status() != WL_CONNECTED) { delay(500); Serial.print("."); }
   Serial.println("\\nWi-Fi 연결됨");
 }

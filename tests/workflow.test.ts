@@ -15,6 +15,7 @@ const draftBuild=():BuildResult=>({
     checks:[],evaluator:{summary:"실측 필요",hw:{verdict:"unknown",findings:[],requiredMeasurements:["전압을 측정해주세요."]},sw:{verdict:"unknown",findings:[],requiredRuns:["컴파일 결과를 알려주세요."]}},
     artifacts:[{id:"circuit",kind:"circuit",filename:"circuit.md",mimeType:"text/plain",content:"회로",createdAt:new Date().toISOString()}],createdAt:new Date().toISOString()
   });
+import { pendingSafety } from "../apps/web/lib/safety";
 import { POST as workflowPost } from "../apps/web/app/api/projects/[id]/workflow/route";
 import { GET as download } from "../apps/web/app/api/projects/[id]/artifacts/[artifactId]/route";
 import { GET as downloadFile } from "../apps/web/app/api/projects/[id]/files/[fileId]/route";
@@ -45,6 +46,9 @@ describe("persisted approval and team workflow",()=>{
     expect(cad.content).toContain("difference()");
     p=(await act(p,{action:"approve_mockup"})).project;
     expect(p.tasks.some(t=>t.kind==="measure")).toBe(true);
+    // 안전 항목이 남아 있으면 사람이 확인한 뒤에야 들어간다
+    const waiting=pendingSafety(p).map(i=>i.id);
+    if(waiting.length){expect((await act(p,{action:"enter_workshop"})).status).toBe(409);p=(await act(p,{action:"safety_confirm",itemIds:waiting})).project;}
     p=(await act(p,{action:"enter_workshop"})).project;
     expect(p.stage).toBe("workshop");
     expect(workflowFor(p).profile.tools).toEqual([]);

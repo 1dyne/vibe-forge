@@ -34,6 +34,8 @@ export function ReferenceView({ project, onProject, connectorOnly = false }: { p
     <p><a href={brief.url} target="_blank" rel="noopener noreferrer">{brief.title}</a></p>
     <p className="muted">읽은 버전: {brief.commit ?? NOT_READ} · {brief.readFrom === "read" ? "AI가 링크를 직접 읽었어요" : "붙여 준 글에서 옮겼어요"} · 달그락 서버는 원작을 열거나 내려받지 않아요.</p>
     {brief.summary && <p>{brief.summary}</p>}
+    {/* 지시처럼 읽혀서 가린 원작의 글. 원문은 사람만 여기서 본다(AI에게는 가지 않는다) */}
+    {(project.referenceBuild?.held?.length ?? 0) > 0 && <details><summary>가린 글 {project.referenceBuild!.held!.length}개</summary><p className="muted">원작에 AI에게 시키는 말처럼 읽히는 글이 있어 가렸어요. 달그락은 이 글을 따르지 않아요.</p><ul>{project.referenceBuild!.held!.map((h, i) => <li key={i}>{h.text}</li>)}</ul></details>}
     <ul className="ref-marks" aria-label="설계 자리">
       {([["buildPlan", "설계도"], ["circuit", "회로"], ["productForm", "완성품 형태"], ["firmware", "펌웨어"]] as const).map(([k, label]) => <li key={k}><span className={`pill ${marks[k] ? "pass" : "unknown"}`}>{marks[k] ? ORIGIN_MARK : brief.applied?.[k] ? "원작과 달라졌어요" : "아직 안 넣었어요"}</span> {label}</li>)}
     </ul>

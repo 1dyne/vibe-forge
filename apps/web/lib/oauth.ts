@@ -93,6 +93,16 @@ export function acceptableRedirect(uri: string): boolean {
   }
 }
 
+/** 허용 창에서 따로 경고하지 않는 돌아갈 주소: Claude의 사이트와 내 컴퓨터. 그 밖의 주소는 등록은 되지만 허용 창이 경고를 보인다 */
+export function familiarRedirect(uri: string): boolean {
+  try {
+    const url = new URL(uri);
+    const host = url.hostname.toLowerCase();
+    if (host === "localhost" || host === "127.0.0.1" || host === "[::1]") return true;
+    return url.protocol === "https:" && (host === "claude.ai" || host.endsWith(".claude.ai") || host === "claude.com" || host.endsWith(".claude.com"));
+  } catch { return false; }
+}
+
 export function registerClient(name: string, redirectUris: string[]): Promise<OAuthClient> {
   if (!redirectUris.length || redirectUris.length > 10 || !redirectUris.every(acceptableRedirect)) return Promise.reject(new OAuthError("invalid_redirect_uri", "redirect_uris must be https (or http on localhost)."));
   return serialized(async (database) => {

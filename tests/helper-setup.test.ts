@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { GET } from "../apps/web/app/api/helper/setup-file/route";
 import { HELPER_INSTALL, advance, setupBat } from "../apps/web/lib/helper-setup";
 import { WORKING_WINDOW_MS, claimJob, enqueueJob, helperStatus, pushJobEvent, resetHelperRelay, touchHelper } from "../apps/web/lib/helper-relay";
-import { authenticateAccess, createCode, exchangeCode, helperLinkedAt, refreshGrant, registerClient } from "../apps/web/lib/oauth";
+import { authenticateAccess, createCode, exchangeCode, familiarRedirect, helperLinkedAt, refreshGrant, registerClient } from "../apps/web/lib/oauth";
 
 describe("설치 마법사", () => {
   it("연결 앱이 로그인하면 AI 연결로, 켜지면 끝으로 저절로 간다", () => {
@@ -64,5 +64,12 @@ describe("연결이 이유 없이 끊기지 않는다", () => {
     await authenticateAccess(next.access_token);
     await expect(refreshGrant({ refreshToken: tokens.refresh_token, clientId })).rejects.toThrow();
     await expect(refreshGrant({ refreshToken: next.refresh_token, clientId })).resolves.toBeTruthy();
+  });
+});
+
+describe("허용 창: 처음 보는 돌아갈 주소", () => {
+  it("Claude의 사이트와 내 컴퓨터만 아는 주소로 본다", () => {
+    for (const ok of ["https://claude.ai/api/mcp/auth_callback", "https://www.claude.com/cb", "http://localhost:3456/callback", "http://127.0.0.1:8080/cb"]) expect(familiarRedirect(ok), ok).toBe(true);
+    for (const bad of ["https://claude.ai.evil.example/cb", "https://evil.example/claude.ai", "http://claude.ai/cb", "https://notclaude.ai/cb", "https://localhost.evil.example/cb", "not a url"]) expect(familiarRedirect(bad), bad).toBe(false);
   });
 });

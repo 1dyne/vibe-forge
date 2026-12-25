@@ -542,7 +542,8 @@ describe("7. AI가 필기를 볼 수 있게: 쪽을 그림으로 대화에 붙�
 describe("8. 기기 쪽 예제와 AI 도구", () => {
   it("예제에는 열쇠가 비어 있고, TLS 검증을 끄는 코드가 없다", () => {
     const ino = esp32Example("https://dalgrak.app", CONTRACT), py = linuxExample("https://dalgrak.app", CONTRACT);
-    expect(ino).toContain('const char* DEVICE_KEY = "";');
+    expect(ino).toContain("String WIFI_SSID, WIFI_PASS, DEVICE_KEY;");
+    expect(ino).toContain('#include "dalgrak_secrets.h"');
     expect(ino).toContain('const char* ROOT_CA    = "";');
     expect(ino).toContain("tls.setCACert(ROOT_CA)");
     expect(ino.split("\n").filter((line) => !line.trim().startsWith("//")).join("\n")).not.toMatch(/setInsecure/);
@@ -570,7 +571,7 @@ describe("8. 기기 쪽 예제와 AI 도구", () => {
     expect(files[0].content).toContain(`${ORIGIN}/api/device/v1`);
     // 다시 눌러도 같은 이름이 두 벌 생기지 않는다
     const again = await (await examplesPost(web(who.cookie, `/api/projects/${p.id}/device-examples`, "POST"), idOf(p.id))).json();
-    expect(again.project.workspaceFiles).toHaveLength(2);
+    expect(again.project.workspaceFiles).toHaveLength(Object.values(EXAMPLE_FILES).length);
   });
 
   it("AI 도구: 안내·예제·최근 데이터. 어떤 결과에도 열쇠가 없다", async () => {

@@ -52,5 +52,15 @@ export function shopOf(raw: string): ShopMatch | null {
   return { shop: shop.id, name: shop.name, mode, host, ...(seller ? { seller } : {}) };
 }
 
+/**
+ * 확장 프로그램이 열어도 되는 주소: 아는 가게(위 표의 호스트)의 https 주소만.
+ * 모르는 주소는 확장 프로그램에 보내지 않고, 확장 프로그램도 받지 않는다. 화면의 평범한 링크로만 남는다.
+ */
+export function isKnownShopUrl(raw: string): boolean {
+  const match = shopOf(raw);
+  if (!match || match.shop === "other") return false;
+  try { return new URL(raw).protocol === "https:"; } catch { return false; }
+}
+
 /** 확장 프로그램이 이 주소를 열어 담아도 되는가 */
 export const canAutoCart = (raw: string): boolean => shopOf(raw)?.mode === "cart";

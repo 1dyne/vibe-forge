@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { approxTokens } from "./estimate";
 import { DRAFT_JSON_PROPS, DraftSchema, HEALTH_NOTE, urlKey, type BriefDraft } from "../research";
 import { effortOf, fakeWebSearch, scriptedModel, type Effort, type ModelRequest, type WebAiModel } from "./model";
 import { addUse, costUsd, noUse, type CostPrice, type TokenUse } from "./pricing";
@@ -140,7 +141,6 @@ export const RESEARCH_MESSAGES: Record<ResearchFail, string> = {
 };
 
 const NUDGE = `(달그락 서버 알림: 더 찾지 말고, 지금까지 확인한 것만 ${SUBMIT_TOOL_NAME} 도구로 내 주세요. 확인하지 못한 것은 notFound에 적어요.)`;
-const approxTokens = (value: unknown) => Math.ceil(JSON.stringify(value ?? "").length / 2);
 
 /**
  * 조사 한 번. 모델을 따로 부르고(새 대화), 쓴 만큼의 실제 사용량과 비용을 돌려준다.
