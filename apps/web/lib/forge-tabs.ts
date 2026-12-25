@@ -274,7 +274,7 @@ export function primaryFor(project: LocalProject, tab: TabId): Primary | null {
     // 설계 받기가 중간에 멈췄다(비용·시간이 다했거나 고쳐도 저장되지 않았다): 남은 것부터 이어서 만드는 단추 하나
     if (state !== "ready" && (project.designRun?.state === "cut" || project.designRun?.state === "blocked") && project.designRun.left.length) return { label: "이어서 설계", act: "resume", disabled: false, why: `남은 것: ${project.designRun.left.join(", ")}` };
     // 안전 확인이 남아 있으면 누를 수 없다. 버튼 위의 안전 목록(app/safety-confirm.tsx)에서 사람이 확인한다
-    const why = state === "talk" ? "아이디어를 말하면 열려요" : state === "designing" ? "설계가 끝나면 열려요" : pendingSafety(project).length > 0 ? "안전 확인 먼저" : "";
+    const why = state === "talk" ? (project.messages.some((m) => m.role === "user") ? "아이디어 정리 뒤 열려요" : "아이디어를 말하면 열려요") : state === "designing" ? "설계가 끝나면 열려요" : pendingSafety(project).length > 0 ? "안전 확인 먼저" : "";
     return { label: "빌드 시작", act: "start", disabled: state !== "ready" || pendingSafety(project).length > 0, ...(why ? { why } : {}) };
   }
   if (!started) return null;

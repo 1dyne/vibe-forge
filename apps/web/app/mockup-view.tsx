@@ -440,15 +440,15 @@ export function MockupView({ record, source = "record", fit, facts, ownBed, live
     </div>
 
     <div className={css.facts}>
-      <div className={css.fact} title={body ? "크기 (mm)" : "몸체"}><I d={body ? ICON.ruler : ICON.cube} /><b>{body ? sizeLabel(outerSize(body.shell)) : `${record.bodies.length}개`}</b>{body && <small>mm</small>}</div>
+      <div className={css.fact} title={body ? "크기 (mm)" : "몸체"}><I d={body ? ICON.ruler : ICON.cube} /><small className={css.cap}>{body ? "크기" : "몸체"}</small><b>{body ? sizeLabel(outerSize(body.shell)) : `${record.bodies.length}개`}</b>{body && <small>mm</small>}</div>
       {totals && <>
         <div className={css.fact} title="프린터 판">
-          <I d={ICON.bed} />
+          <I d={ICON.bed} /><small className={css.cap}>프린터 판</small>
           {(["220", "256"] as const).map((id) => <span key={id} className={css.bed} data-fit={totals.worstBed[id]} title={`${id}mm 판 ${BED_WORD[totals.worstBed[id]]}`}><b>{id}</b><I d={ICON[BED_ICON[totals.worstBed[id]]]} /></span>)}
           {ownBed && (() => { const rank = { flat: 0, turn: 1, no: 2 }; const worst = shownFacts.map((f) => ownBed.fits[f.id] ?? "flat").reduce<BedFit>((a, b) => (rank[b] > rank[a] ? b : a), "flat"); return <span className={css.bed} data-fit={worst} title={`내 프린터 ${ownBed.size.join("×")}mm ${BED_WORD[worst]}`}><b>내 것</b><I d={ICON[BED_ICON[worst]]} /></span>; })()}
         </div>
-        <div className={css.fact} title="필라멘트"><I d={ICON.weight} /><b>{rangeText(gramsText(totals.grams.low), gramsText(totals.grams.high))}</b></div>
-        <div className={css.fact} title="출력 시간"><I d={ICON.clock} /><b>{rangeText(durationText(totals.minutes.low), durationText(totals.minutes.high))}</b></div>
+        <div className={css.fact} title="필라멘트"><I d={ICON.weight} /><small className={css.cap}>필라멘트</small><b>{rangeText(gramsText(totals.grams.low), gramsText(totals.grams.high))}</b></div>
+        <div className={css.fact} title="출력 시간"><I d={ICON.clock} /><small className={css.cap}>출력</small><b>{rangeText(durationText(totals.minutes.low), durationText(totals.minutes.high))}</b></div>
       </>}
     </div>
 

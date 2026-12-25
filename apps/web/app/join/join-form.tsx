@@ -1,4 +1,5 @@
 "use client";
+import { errorLine, readJson } from "../../lib/read-json";
 import { useInAppBrowser } from "../intro-kit";
 import { useEffect, useLayoutEffect, useRef, FormEvent, useState } from "react";
 import GoogleNotice from "../google-notice";
@@ -73,7 +74,7 @@ export default function JoinForm({ needsCode, google, email: emailOpen, askGoogl
       let seed = seedToken;
       try { seed ??= localStorage.getItem(SEED_KEY); } catch { /* 저장소 없이도 된다 */ }
       const response = await fetch("/api/auth/signup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: name.trim(), email: email.trim(), password, ...(needsCode ? { inviteCode: code.trim() } : {}), ...(seed ? { seed } : {}), agreeTerms: terms, agreePrivacy: privacy, age14 }) });
-      const body = await response.json();
+      const body = await readJson<Record<string, any>>(response); // eslint-disable-line @typescript-eslint/no-explicit-any
       if (!response.ok) throw new Error(body.error);
       track("signup_done", { entry });
       if (body.projectId) { track("first_project", { entry, kind: String(body.kind ?? "") }); try { localStorage.removeItem(SEED_KEY); } catch { /* 다음에 지워진다 */ } }
@@ -81,7 +82,7 @@ export default function JoinForm({ needsCode, google, email: emailOpen, askGoogl
       else saveIdeaDraft(seedIdea);
       setDone(body); setStep("code");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "가입하지 못했어요.");
+      setError(errorLine(err));
     } finally {
       setBusy(false);
     }
@@ -183,6 +184,8 @@ export default function JoinForm({ needsCode, google, email: emailOpen, askGoogl
       <input id="join-password" type="password" value={password} minLength={10} maxLength={200} required={byEmail} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
       <label htmlFor="join-confirm">비밀번호 확인</label>
       <input id="join-confirm" type="password" value={confirm} maxLength={200} required={byEmail} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" />
+        {/* 오류는 누른 단추 바로 위에도 보인다(위쪽의 글은 화면을 올려야 보인다) */}
+        {error && <p className="login-error" role="status">{error}</p>}
         <button type="submit" disabled={busy || !name.trim() || !email.trim() || password.length < 10 || !confirm || !agreedAll || (needsCode && !code.trim())}>{busy ? "가입하는 중…" : "이메일로 가입 마치기"}</button>
       </div>}
     </form>

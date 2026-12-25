@@ -55,7 +55,7 @@ type Photo = { name: string; dataUrl: string };
 const CLAUDE_INSTALL = "npm install -g @anthropic-ai/claude-code";
 const CLAUDE_LOGIN = "claude";
 /** 보내지 못한 말. 다시 보내기를 누르면 그대로 다시 보낸다 */
-type Failed = { turnId: string; message: string; usage: boolean; code: string; text: string; photos: Photo[]; files?: TextFile[]; docs?: DocFile[]; instruction?: boolean };
+type Failed = { turnId: string; message: string; usage: boolean; code: string; text: string; photos: Photo[]; files?: TextFile[]; docs?: DocFile[]; instruction?: boolean; /** 화면의 단추가 대신 물은 것(막혔어요 등)이 거절됐다. 물은 글은 입력창에 남겨 둔다 */ asked?: boolean };
 
 // 휴대폰 사진은 몇 MB씩 된다. 긴 변을 1,568px로 줄여(Claude가 줄이지 않고 그대로 보는 크기) JPEG로 바꿔 보낸다.
 /** 대화에 남길 작은 사진(긴 변 360px). 원본은 달그락이 보는 데만 쓰고 저장하지 않는다 */
@@ -88,11 +88,13 @@ function CopyRow({ text }: { text: string }) {
   return <span className="copy-row"><code>{text}</code><button type="button" className="copy-button" onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }); }}>{done ? "복사됨" : "복사"}</button></span>;
 }
 
-export default function HelperComposer({ project, channel, speaker, placeholder, suggestion, onProject, onLive, onTurnEnd, offlineOk = false, send = null, onConnect, onPlan, onPath, onActive, onCost, draft = null }: {
+export default function HelperComposer({ project, channel, speaker, placeholder, suggestion, onProject, onLive, onTurnEnd, offlineOk = false, send = null, onConnect, onPlan, onPath, onActive, onCost, onJo, draft = null }: {
   /** 입력칸에 미리 적어 둘 말(보내지는 않는다). id가 바뀔 때마다 한 번 적는다 */
   draft?: { id: string; text: string } | null;
   /** 지금 누가 답하는지(연결 앱·웹 안의 AI·내 AI)를 바깥에 알린다 */
   onPath?: (path: "helper" | "server" | "own") => void;
+  /** 대장이 답할 수 없을 때 조(까치 조수)에게 묻는 길. 물은 글을 넘긴다 */
+  onJo?: (question: string) => void;
   /** 누가 답하는지와 잔액·예상 비용(무거운 단추 위의 한 줄이 쓴다. lib/turn-cost.ts) */
   onCost?: (status: import("../lib/turn-cost").CostStatus) => void;
   /** 서버가 알고 있는, 지금 답하고 있는 턴들(다른 대장간·자동 진행 포함). 어느 달그락이 실제로 일하는지 그리는 데 쓴다 */
@@ -278,7 +280,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
           show();
         }
         else if (event.type === "activity") activity = { commands: event.commands, ops: event.ops, denied: event.denied, files: event.files, removed: event.removed };
-        else if (event.type === "usage") { setSpent({ usd: event.usd, balanceUsd: event.balanceUsd }); setStatus((s) => s?.webAi ? { ...s, webAi: { ...s.webAi, balanceUsd: event.balanceUsd, balanceKrw: Math.round(event.balanceUsd * (s.webAi.usdKrw ?? 1400)) } } : s); }
+        else if (event.type === "usage") { setSpent({ usd: event.usd, balanceUsd: event.balanceUsd }); setStatus((s) => { if (!s?.webAi) return s; const next = { ...s, webAi: { ...s.webAi, balanceUsd: event.balanceUsd, balanceKrw: Math.round(event.balanceUsd * (s.webAi.usdKrw ?? 1400)) } }; queueMicrotask(() => onCost?.({ path: next.path, webAi: next.webAi })); return next; }); }
         else if (event.type === "error") throw Object.assign(new Error(event.message), { code: event.code, partial: shown });
         else if (event.type === "done") return { text: event.text || shown, activity, steps: finishedSteps(reduceProgress(progress, { type: "done" })) };
       }
@@ -318,9 +320,11 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       const code = (caught as { code?: string }).code ?? "";
       const message2 = caught instanceof Error ? caught.message : "답변을 받지 못했어요.";
       // 보내지 못한 말은 버리지 않는다. 전송 실패로 남기고 다시 보낼 수 있게 한다.
-      setFailed({ turnId, message: message2, usage: code.includes("usage"), code, text: message, photos: sending, files: sendFiles, docs: sendDocs, instruction });
+      const asked = !!starter && !instruction && !starter.regenerate;
+      setFailed({ turnId, message: message2, usage: code.includes("usage"), code, text: message, photos: sending, files: sendFiles, docs: sendDocs, instruction, asked });
       // 잔액·한도 때문에 시작하지 못한 말: 대화에 남기지 않고(서버도 적지 않았다) 입력창에 초안으로 둔다. 위의 한 줄이 까닭과 할 일을 말한다.
-      if (STOPPED[code]) { if (!again && !starter && text.trim()) keepDraft(text); return; }
+      // 단추가 대신 물은 것(막혔어요)도 버리지 않는다: 물은 글을 입력창에 넣어 둔다.
+      if (STOPPED[code]) { if (asked) { setText(message); keepDraft(message); } else if (!again && !starter && text.trim()) keepDraft(text); return; }
       if (!again && !starter) { setText(""); setPhotos([]); setFiles([]); setDocs([]); }
       await onTurnEnd({ turnId, user: message, assistant: (caught as { partial?: string }).partial || null, error: message2, hadProject });
     } finally {
@@ -352,7 +356,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   </div>;
   return <>
     {/* 잔액·한도에 닿았을 때: 한 줄과 할 일 하나. 설명은 그 화면에 있다 */}
-    {failed && stopped && <div role="alert" className="send-stopped"><b>{stopped.line}{failed.code === "credit_short" && <small>{failed.message}{failed.instruction ? "" : " 쓴 글은 입력창에 그대로 있어요."}</small>}</b>{stopAct && <button type="button" className="strong" onClick={stopAct}>{stopped.action}</button>}<button type="button" className="icon-button" aria-label="닫기" onClick={() => setFailed(null)}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div>}
+    {failed && stopped && <div role="alert" className="send-stopped"><b>{failed.asked ? `${speaker}이 지금 답할 수 없어요 · ${stopped.line}` : stopped.line}{(failed.code === "credit_short" || failed.asked) && <small>{failed.code === "credit_short" ? failed.message : ""}{failed.instruction ? "" : failed.asked ? " 물은 글은 입력창에 그대로 있어요." : " 쓴 글은 입력창에 그대로 있어요."}</small>}</b>{failed.asked && onJo && <button type="button" data-call="ask-jo" onClick={() => { onJo(failed.text); }}>조에게 묻기</button>}{stopAct && <button type="button" className="strong" onClick={stopAct}>{stopped.action}</button>}<button type="button" className="icon-button" aria-label="닫기" onClick={() => setFailed(null)}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div>}
     {failed && !stopped && <div role="alert" className="send-failed">
       <div className="send-failed-head"><b>전송 실패</b><span className="send-failed-text" title={failed.text}>{failed.text}</span><button type="button" className="retry" disabled={busy} onClick={() => void submit(null, failed)}>다시 보내기</button><button type="button" className="link-button" onClick={() => setFailed(null)}>지우기</button></div>
       <p className="send-failed-message">{failed.message} {failed.usage && <a href={USAGE_URL} target="_blank" rel="noreferrer noopener">사용량 관리</a>}</p>

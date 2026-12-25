@@ -47,7 +47,11 @@ export async function projectShape(project: LocalProject): Promise<ProjectShape>
   const fit = record ? checkShape(record, units) : null;
   const facts: PrintFact[] = [];
 
-  for (const body of record?.bodies ?? []) {
+  // 출력 정보는 3D 프린터로 뽑는 설계에만 있다. 몸체를 시트·기성품·천으로 정했으면(출력하는 부위가 없으면) 프린터 값을 보이지 않는다.
+  const regions = project.housing?.regions ?? [];
+  const printed = regions.length ? regions.some((r) => isPrint(r.method)) : project.buildPlan?.fabrication.needs3DPrint !== false;
+
+  for (const body of printed ? record?.bodies ?? [] : []) {
     if (!body.printable) continue;
     if (body.shell.kind === "mesh") {
       try {

@@ -132,10 +132,10 @@ export function ImagineSurface({ project, shape, onDetail }: { project: LocalPro
     <MockupSlot project={project} shape={shape} onDetail={onDetail} />
     {(parts.length > 0 || plan) && <details className="tab-card sheet">
       <summary aria-label="부품·예산·일정">
-        <span title="부품"><IconPlug size={17} /><b>{parts.length}종</b></span>
+        <span title="부품"><IconPlug size={17} /><small>부품</small><b>{parts.length}종</b></span>
         {/* 값은 준비하기·문서와 같은 곳에서 읽는다. 모르는 것이 있으면 어림 범위와 몇 종을 모르는지 적는다 */}
         {cost && <span title="예산" className={plan?.cost.verdict === "over" ? "is-warn" : ""}><IconWon size={17} /><b>{costText(cost).main}</b>{(costText(cost).sub || verdict) && <small>{costText(cost).sub || verdict}</small>}</span>}
-        {weeks != null && <span title="일정"><IconCalendar size={17} /><b>{weeks}주</b></span>}
+        {weeks != null && <span title="전체 일정(주문·배송·출력을 기다리는 날까지)"><IconCalendar size={17} /><small>전체</small><b>{weeks}주</b></span>}
       </summary>
       {print && <PrintFacts data={print} bed={bed} className="sheet-print" />}
       <ul className="sheet-parts">{parts.map((r) => <li key={r.key}><span>{r.name}{r.use && <small>{r.use}</small>}</span><em>{r.buy > 0 ? `${r.buy}개` : "보유"}</em></li>)}</ul>

@@ -36,6 +36,7 @@
 .fact svg{flex:none}
 .fact b{color:var(--ink);font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
 .fact small{font-size:11px;color:var(--muted)}
+.fact .cap{flex:none;font-size:12px}
 .bed{display:inline-flex;align-items:center;gap:1px;margin-right:4px}
 .bed svg{width:16px;height:16px}
 .bed[data-fit=flat]{color:var(--ok)}.bed[data-fit=turn]{color:var(--warn)}.bed[data-fit=no]{color:var(--bad)}

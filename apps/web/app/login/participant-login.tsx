@@ -1,4 +1,5 @@
 "use client";
+import { RETRY_LINE, readJson } from "../../lib/read-json";
 import { FormEvent, useState } from "react";
 
 export default function ParticipantLogin({ next, google, unlock, canJoin, emailOpen, startByEmail = false, startEmail = "" }: {
@@ -21,8 +22,8 @@ export default function ParticipantLogin({ next, google, unlock, canJoin, emailO
   const [info, setInfo] = useState("");
 
   async function post(url: string, body: unknown) {
-    const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    const data = await response.json();
+    const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => { throw new Error(RETRY_LINE); });
+    const data = await readJson<Record<string, any>>(response); // eslint-disable-line @typescript-eslint/no-explicit-any
     if (!response.ok) throw Object.assign(new Error(data.error), { code: data.code });
     return data;
   }

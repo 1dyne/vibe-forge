@@ -23,7 +23,7 @@ export default function SessionList({ sessions, currentStepId }: { sessions: Ses
                 <span className={s.sessionTitle}>{session.title}<Where size={14} /><span className={s.sr}>{session.where === "makerspace" ? "메이커스페이스" : "집"}</span></span>
                 <span className={s.sessionMeta}>
                   <span><IconTarget size={13} />{session.outcome.map((o) => o.text).join(" · ")}</span>
-                  <span><IconClock size={13} />{minutesText(session.minutes)}</span>
+                  <span title="손으로 조립하는 시간이에요. 주문·배송을 기다리는 날은 들어 있지 않아요"><IconClock size={13} />조립 {minutesText(session.minutes)}</span>
                 </span>
               </span>
               <span className={s.sessionSide}>{session.done}/{session.total}<IconChevron open={shown} /></span>
