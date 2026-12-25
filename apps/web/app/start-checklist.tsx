@@ -28,7 +28,7 @@ export default function StartChecklist({ projects, onIdea, onProfile, onConnect,
   const items = [
     { key: "idea", label: "아이디어 적기", done: projects.length > 0, act: onIdea },
     { key: "tools", label: "가진 장비 알려주기", done: projects.some(p => workflowFor(p).profile.toolsConfirmed), act: onProfile },
-    path === "server" && onInstruction
+    (path === "server" || path === null) && onInstruction
       ? (instructionDone || projects.some(ideaBuildingDone)
         ? { key: "instruction", label: "조립 설명서 받기", done: instructionDone, act: onInstruction }
         : { key: "analysis", label: "아이디어 정리하기", done: false, act: onAnalysis ?? onIdea })

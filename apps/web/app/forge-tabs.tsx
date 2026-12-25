@@ -24,6 +24,8 @@ import { IconAddCircle, IconBuild, IconCalendar, IconCheck, IconClock, IconCube,
 // 글은 짧은 명사로, 그림으로 되는 것은 그림으로 둔다.
 
 const TAB_ICON: Record<TabId, (p: { size?: number }) => ReactNode> = { imagine: (p) => <IconImagine {...p} />, prepare: (p) => <IconPrepare {...p} />, build: (p) => <IconBuild {...p} />, try: (p) => <IconTry {...p} /> };
+/** 달그락이 **굵게** 적은 곳만 굵게 보인다 */
+const rich = (text: string) => text.split(/\*\*(.+?)\*\*/g).map((part, i) => i % 2 ? <b key={i}>{part}</b> : part);
 const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
 const dday = (date: string) => { const d = Math.ceil((new Date(`${date}T00:00:00`).getTime() - Date.now()) / 86_400_000); return d > 0 ? `D-${d}` : d === 0 ? "오늘" : `${-d}일 지남`; };
 
@@ -84,7 +86,7 @@ export function ImagineSurface({ project, onDetail }: { project: LocalProject; o
     {(parts.length > 0 || plan) && <details className="tab-card sheet">
       <summary aria-label="부품·예산·일정">
         <span title="부품"><IconPlug size={17} /><b>{parts.length}종</b></span>
-        <span title="예산" className={plan?.cost.verdict === "over" ? "is-warn" : ""}><IconWon size={17} /><b>{buy == null ? "미정" : won(buy)}</b>{verdict && <small>{verdict}</small>}</span>
+        <span title="예산" className={plan?.cost.verdict === "over" ? "is-warn" : ""}><IconWon size={17} /><b>{buy == null || (!buy && parts.some((r) => r.buy > 0 && r.unitKRW == null)) ? "미정" : won(buy)}</b>{verdict && <small>{verdict}</small>}</span>
         <span title="일정"><IconCalendar size={17} /><b>{weeks == null ? "미정" : `${weeks}주`}</b></span>
       </summary>
       <ul className="sheet-parts">{parts.map((r) => <li key={r.key}><span>{r.name}</span><em>{r.buy > 0 ? `${r.buy}개` : "보유"}</em></li>)}</ul>
@@ -158,8 +160,8 @@ export function BuildSurface({ project, started, busy, onStep, onAsk, onDetail, 
     {now && step && <section className="tab-card step-card" aria-label="지금 단계">
       <header><span className="count">{now.index + 1}/{now.total}</span><b>{step.title}</b><button type="button" className="ghost" onClick={() => onDetail("document:assembly")} aria-label="조립 가이드 전체" title="조립 가이드 전체"><IconGoOut /></button></header>
       <div className="step-picture"><StepPicture key={now.index} project={project} step={now.index} /></div>
-      <p className="step-action">{step.action}</p>
-      {step.check && <p className="step-check"><IconCheck /> {step.check}</p>}
+      <p className="step-action">{rich(step.action)}</p>
+      {step.check && <p className="step-check"><IconCheck /> {rich(step.check)}</p>}
       <div className="tab-row"><button type="button" disabled={busy} onClick={() => onAsk(`조립 ${now.index + 1}단계 ‘${step.title}’에서 막혔어요.`)}><IconStuck /> 막혔어요</button><button type="button" className="strong" disabled={busy} onClick={() => onStep(now.index + 1)}>다음 <IconNext /></button></div>
     </section>}
     {(project.build || project.codeSpace) && <UploadCard project={project} onProject={onProject} onAsk={onAsk} onDetail={() => onDetail(project.testPlan ? "document:tests" : "document:code")} />}

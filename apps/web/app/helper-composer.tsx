@@ -315,17 +315,10 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   }, [send?.id, usable]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!status) return <div className="connector-composer"><p>연결 상태를 확인하고 있어요…</p></div>;
-  if (!status.online && status.path !== "server" && !offlineOk) return <div className="connector-composer">
-    <strong>달그락 연결 앱이 꺼져 있어요 · 컴퓨터에서 켜 두면 폰에서도 여기서 바로 대화할 수 있어요</strong>
-    <p>연결 앱은 컴퓨터에서만 켤 수 있어요. 지금 폰으로 보고 있다면, 컴퓨터에서 아래 순서로 켜 두고 이 화면으로 돌아오세요. 연결 앱과 이 화면이 같은 달그락 계정이어야 해요.</p>
-    <p><b>처음이라면</b> <button type="button" className="term-link" onClick={() => setTerminal(HELPER_COMMAND)}>연결 앱 처음 켜기 · 하나씩 따라 하기</button>를 눌러 주세요. 필요한 프로그램(Node.js) 설치부터 로그인까지 순서대로 알려 드려요.</p>
-    <p><b>전에 켜 본 적이 있다면</b> 그때처럼 다시 켜면 돼요(윈도우: “달그락 연결 앱” 파일 두 번 누르기 · 맥: 터미널에 아래 한 줄). 로그인은 다시 묻지 않고, “준비됐어요”가 뜨면 이 화면이 몇 초 안에 입력창으로 바뀌어요.</p>
-    <div className="copy-row"><code>{HELPER_COMMAND}</code><button type="button" className="copy-button" onClick={() => { void navigator.clipboard?.writeText(HELPER_COMMAND).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }); }}>{copied ? "복사됨" : "복사"}</button></div>
-    <p>연결 앱의 창을 닫으면 꺼져요. 대화하는 동안에는 켜 두세요. 꺼져 있어도 기록·설계·파일 보기, 승인, 구매·측정 기록은 여기서 그대로 할 수 있어요. <a href={HELPER_REPO_URL + "/blob/main/SECURITY.md"} target="_blank" rel="noreferrer noopener">이 앱이 하는 일과 하지 않는 일(보안 안내)</a></p>
-    <p>연결 앱은 그 컴퓨터에 로그인돼 있는 내 Claude 구독(Claude Code)이나 ChatGPT 요금제로 답해요. 켜지면 따로 바꿀 것 없이 이 입력창이 열려요.</p>
-    <p>Claude·ChatGPT 앱에 달그락 커넥터를 붙여 쓰고 있다면 이 입력창은 필요 없어요. 대화는 그 앱에서 하고, 결과는 이 화면에 그대로 나타나요.</p>
-    {status.webAi?.allowed && !status.webAi.chosen && <p>연결 앱 없이 바로 쓰고 싶으면 <b>내 계정 → AI 연결</b>에서 “웹에서 바로”를 고르세요. 달그락 AI가 답하고, 쓴 만큼 잔액에서 빠져요.{onConnect && <> <button type="button" className="link-button" onClick={onConnect}>바꾸러 가기</button></>}</p>}
-    {terminal && <TerminalHelp command={terminal} onClose={() => setTerminal(null)} />}
+  // 대화할 AI가 꺼져 있을 때. 켜는 방법(내 AI 연결)은 설정 안에 있고, 여기서는 그리로 가는 길 하나만 둔다.
+  if (!status.online && status.path !== "server" && !offlineOk) return <div className="connector-composer is-quiet">
+    <p>지금은 대장이 쉬고 있어요.</p>
+    {onConnect && <button type="button" className="retry" onClick={onConnect}>설정 열기</button>}
   </div>;
   return <>
     {failed && <div role="alert" className="send-failed">
@@ -358,7 +351,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
           </span>}
         </span>
         {!status.online && status.path === "server"
-          ? <span className="composer-hint web-ai-hint" title="달그락이 AI 비용을 먼저 내고, 실제로 쓴 만큼 잔액에서 빠져요. 내 AI(커넥터·연결 앱)로 쓰면 줄지 않아요.">{status.webAi?.mock ? "달그락 AI · 연습 모드라 비용이 들지 않아요" : `달그락 AI · 남은 잔액 $${(status.webAi?.balanceUsd ?? 0).toFixed(2)} (${krw(status.webAi?.balanceUsd ?? 0)})`}{spent && !status.webAi?.mock && <> · 이번 답 ${spent.usd.toFixed(3)} ({krw(spent.usd)})</>}</span>
+          ? <span className="composer-hint web-ai-hint" title="쓴 만큼 잔액에서 빠져요.">{status.webAi?.mock ? "달그락 AI · 연습 모드라 비용이 들지 않아요" : `달그락 AI · 남은 잔액 $${(status.webAi?.balanceUsd ?? 0).toFixed(2)} (${krw(status.webAi?.balanceUsd ?? 0)})`}{spent && !status.webAi?.mock && <> · 이번 답 ${spent.usd.toFixed(3)} ({krw(spent.usd)})</>}</span>
           : (() => { const hint = providerHint(chosen); return <span className="composer-hint" title={hint.title}>{hint.text}{hint.provider === "chatgpt" && <> · <a href={USAGE_URL} target="_blank" rel="noreferrer noopener">사용량 관리</a></>}</span>; })()}
         {!status.online ? null : models.length > 1
           ? <select className="model-select" aria-label="모델 선택" value={chosen ?? ""} disabled={busy} onChange={(e) => pickModel(e.target.value)}>{providersIn(models).length > 1 ? providersIn(models).map((p) => <optgroup key={p} label={PROVIDER_LABEL[p]}>{models.filter((m) => providerOf(m.slug) === p).map((m) => <option key={m.slug} value={m.slug}>{m.name}</option>)}</optgroup>) : models.map((m) => <option key={m.slug} value={m.slug}>{m.name}</option>)}</select>

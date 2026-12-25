@@ -14,7 +14,7 @@
 .tab-bar button.is-done{color:var(--ink)}
 .tab-bar button.is-on{background:var(--mint);color:var(--mint-ink)}
 .tab-bar button.is-now:not(.is-on)::after{content:"";position:absolute;right:8px;top:7px;width:6px;height:6px;border-radius:50%;background:var(--mint)}
-.icon-button{position:relative;display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;border-radius:12px;background:transparent;color:var(--muted);box-shadow:none;cursor:pointer}
+.forge-app .icon-button{position:relative;display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;border-radius:12px;background:transparent;color:var(--muted);box-shadow:none;cursor:pointer}
 .icon-button:hover,.icon-button[aria-pressed=true]{background:var(--soft);color:var(--ink)}
 .icon-button .new-dot{position:absolute;right:7px;top:7px;margin:0}
 .resizable-workspace .header-actions{gap:2px}
@@ -49,9 +49,9 @@
 .tab-row>button.ghost,.tab-card>header .ghost{flex:0 0 auto;border:0;background:transparent;color:var(--muted);padding:0 8px;min-height:36px;box-shadow:none;cursor:pointer;display:inline-flex;align-items:center;gap:5px;font-size:13px}
 .tab-row>button.quiet-yes{border-color:var(--mint);color:var(--mint-ink)}
 .forge-app .tab-button::after{display:none}
-.tab-primary{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;min-height:50px;border:0;border-radius:14px;background:var(--mint);color:var(--mint-ink);font-size:16px;font-weight:700;letter-spacing:-.01em;box-shadow:none;cursor:pointer}
-.tab-primary:hover:not(:disabled){filter:brightness(.96)}
-.tab-primary:disabled{background:var(--soft);color:var(--muted);cursor:default}
+.forge-app .tab-primary{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;min-height:50px;border:0;border-radius:14px;background:var(--mint);color:var(--mint-ink);font-size:16px;font-weight:700;letter-spacing:-.01em;box-shadow:none;cursor:pointer}
+.forge-app .tab-primary:hover:not(:disabled){background:var(--mint);color:var(--mint-ink);filter:brightness(.96)}
+.forge-app .tab-primary:disabled{background:var(--soft);color:var(--muted);cursor:default}
 .tab-error{margin:0;font-size:13px;color:var(--danger)}
 .tab-empty{display:grid;place-items:center;gap:6px;padding:26px 12px;border:1px dashed var(--edge);border-radius:14px;color:var(--muted)}
 .tab-empty p{margin:0;font-size:13px}
@@ -119,7 +119,7 @@
 .answer-form button{flex:none;min-height:42px;padding:0 16px;border-radius:12px;border:1px solid var(--ink-strong);font-size:14px;font-weight:600;cursor:pointer;box-shadow:none}
 .try-note{color:var(--muted)!important;font-size:13px!important}
 .exits{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.exits .tab-primary{grid-column:1/-1}
+.forge-app .exits .tab-primary{grid-column:1/-1}
 .exits>button:not(.tab-primary){min-width:0;padding:0 8px}
 
 /* 대화: 이름표는 작게, 쌓였을 때 여백을 줄인다 */
@@ -157,9 +157,13 @@
   .forge-app .composer textarea{color:var(--ink)}
   .forge-app .chat-message.assistant .message-body>.message-text{background:#20302d;color:var(--ink)}
   .forge-app .chat-message .message-text,.forge-app .message-meta strong{color:var(--ink)}
-  .forge-app .tab-side input{background:var(--card);color:var(--ink);border-color:var(--edge)}
+  .forge-app .tab-side input{background:var(--card);color:var(--ink);border-color:var(--edge);color-scheme:dark}
+  .forge-app .chat-scroll button:not(.tab-primary),.forge-app .composer .attach,.forge-app .chat-scroll details,.forge-app .chat-scroll summary{background:var(--card);color:var(--ink);border-color:var(--edge)}
+  .forge-app .composer .send:not(:disabled){background:var(--mint);color:var(--mint-ink)}
   .forge-app .tab-row>button.quiet-yes,.forge-app .done-mark,.forge-app .goal small,.forge-app .goal .ink-icon,.forge-app .answers button[aria-pressed=true]{color:var(--mint)}
   .forge-app .tab-row>button.strong,.forge-app .answer-form button.strong,.forge-app .shop .tab-button{color:#141a19}
   .forge-app .active-folder .folder-heading,.forge-app .folder-heading:hover{background:var(--soft)}
   .forge-app .nav-toggle{background:var(--card);border-color:var(--edge);color:var(--ink)}
 }
+.connector-composer.is-quiet{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px}
+.connector-composer.is-quiet p{margin:0;font-size:14px}
