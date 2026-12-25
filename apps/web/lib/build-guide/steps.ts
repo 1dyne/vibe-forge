@@ -16,7 +16,7 @@ import type { GuideConnection, GuidePin, GuideStep, PrintJob, SafetyDomain, Step
 // - 글은 짧게. 제목은 두세 낱말, 할 일은 한 문장.
 // 숫자(정상 전압 범위 등)는 부품 카드에 있을 때만 쓴다. 없으면 숫자 없이 말한다.
 
-type P = Pick<LocalProject, "build" | "assembly" | "housing" | "power" | "scope" | "workflow" | "testPlan" | "productForm"> & Partial<Pick<LocalProject, "buildPlan">>;
+type P = Pick<LocalProject, "build" | "assembly" | "housing" | "power" | "scope" | "workflow" | "testPlan" | "productForm"> & Partial<Pick<LocalProject, "buildPlan" | "swInterface">>;
 
 const COLOR_KO: Record<WireColor, string> = { red: "빨간", black: "검은", yellow: "노란", green: "초록", blue: "파란", orange: "주황", white: "흰", purple: "보라" };
 export const colorName = (c: WireColor) => COLOR_KO[c];
@@ -465,6 +465,20 @@ function softwareSteps(project: P): GuideStep[] {
       }));
     }
   } else {
+    // 테스트 계획이 없어도, 설계에 카메라나 무선이 있으면 그것부터 따로 확인한다(전체 동작에서 한꺼번에 안 되면 어디가 문제인지 모른다)
+    const camera = blueprint.components.find((c) => /카메라|camera|OV\d{4}|ESP32-?S3 Sense/i.test(`${c.type} ${c.valueOrModel}`));
+    if (camera) out.push(step({
+      id: "check:camera", kind: "check", origin: "tests", title: "카메라 첫 사진", action: "카메라를 밝은 곳으로 향하게 하고, 첫 사진이 찍히는지 봐요.", parts: [part(camera.ref, partName(camera.ref))], minutes: 5,
+      check: { how: "behavior", meter: null, probes: [], expect: "사진이 한 장 찍혀요.", ifNot: "본 것을 그대로 적어 주세요.", guards: ["flash"] },
+      doneLook: "사진이 한 장 찍혀요.", mistake: "렌즈의 보호 필름을 떼지 않으면 뿌옇게 찍혀요."
+    }));
+    const links = (blueprint.links ?? []).filter((l) => ["wifi", "ble", "espnow", "wireless"].includes(l.kind));
+    const radio = links.length > 0 || ["ble", "wifi_http", "wifi_mqtt"].includes(project.swInterface?.transport ?? "");
+    if (radio) out.push(step({
+      id: "check:wireless", kind: "check", origin: "tests", title: "무선 잇기", action: "두 장치를 한 뼘 거리에 두고 전원을 넣어, 서로 이어지는지 봐요.", parts: boardPart, minutes: 5,
+      check: { how: "behavior", meter: null, probes: [], expect: "이어졌다는 표시(불빛이나 화면 글)가 나와요.", ifNot: "본 것을 그대로 적어 주세요.", guards: ["flash"] },
+      doneLook: "이어졌다는 표시가 나와요.", mistake: "멀리 두거나 금속 위에 두면 잘 안 이어져요."
+    }));
     const behavior = sentences(blueprint.firmware?.behavior ?? "")[0]?.slice(0, 60) || "하기로 한 대로 움직여요.";
     out.push(step({
       id: "check:together", kind: "check", origin: "tests", title: "동작 확인",

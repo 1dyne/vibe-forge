@@ -169,11 +169,12 @@ function firmwareChecks(firmware: string, blueprint: BuildBlueprint): RuleCheck[
   const structurePass = !invalid && depth === 0 && firmware.includes("void setup()") && firmware.includes("void loop()");
   const checks: RuleCheck[] = [{ id: "FIRMWARE_STRUCTURE", verdict: structurePass ? "pass" : "fail", message: structurePass ? "setup/loop과 중괄호 구조가 완결됐습니다. 실제 Arduino 컴파일은 아직 필요합니다." : "펌웨어 기본 구조가 완결되지 않았습니다." }];
   const hasAnalog = blueprint.firmware.pinAssignments.some((pin) => pin.role === "analog_input");
-  checks.push({ id: "ANALOG_PIN_LABEL", verdict: !hasAnalog || /const int PIN_[A-Z0-9_]+ = A\d+;/.test(firmware) ? "pass" : "fail", message: "Arduino 아날로그 핀을 A0 형식으로 명시했는지 확인했습니다." });
+  // 설계에 없는 것은 검사했다고 표시하지 않는다: 아날로그 핀·카메라 트리거·마주 보는 서보가 있을 때만 그 검사를 넣는다
+  if (hasAnalog) checks.push({ id: "ANALOG_PIN_LABEL", verdict: !hasAnalog || /const int PIN_[A-Z0-9_]+ = A\d+;/.test(firmware) ? "pass" : "fail", message: "Arduino 아날로그 핀을 A0 형식으로 명시했는지 확인했습니다." });
   const hasCameraTrigger = blueprint.firmware.pinAssignments.some((pin) => /CAM/i.test(pin.symbol));
-  checks.push({ id: "CAMERA_PULSE_STATE", verdict: !hasCameraTrigger || (firmware.includes("cameraPulseActive") && firmware.includes("cameraPulseStartedMs")) ? "pass" : "fail", message: "카메라 트리거가 명시적 상태와 시작 시각으로 펄스폭을 제어하는지 확인했습니다." });
+  if (hasCameraTrigger) checks.push({ id: "CAMERA_PULSE_STATE", verdict: !hasCameraTrigger || (firmware.includes("cameraPulseActive") && firmware.includes("cameraPulseStartedMs")) ? "pass" : "fail", message: "카메라 트리거가 명시적 상태와 시작 시각으로 펄스폭을 제어하는지 확인했습니다." });
   const servoCount = blueprint.firmware.pinAssignments.filter((pin) => pin.role === "servo").length;
-  checks.push({ id: "SERVO_PAIR_DIRECTION", verdict: servoCount < 2 || firmware.includes("180 - currentServoAngle") ? "pass" : "fail", message: "마주 보는 좌우 서보의 기본 회전 방향을 반대로 지정했는지 확인했습니다. 실물 조립 후 각도 보정은 필요합니다." });
+  if (servoCount >= 2) checks.push({ id: "SERVO_PAIR_DIRECTION", verdict: servoCount < 2 || firmware.includes("180 - currentServoAngle") ? "pass" : "fail", message: "마주 보는 좌우 서보의 기본 회전 방향을 반대로 지정했는지 확인했습니다. 실물 조립 후 각도 보정은 필요합니다." });
   return checks;
 }
 

@@ -7,6 +7,18 @@ import { findCard, splitUnknowns } from "./parts/catalog";
 export type Provisional = { key: "housing" | "parts" | "dimensions" | "power" | "tests"; label: string; detail: string; level?: "low" };
 
 const BATTERY = /BAT|배터리|전지|LiPo|리튬|18650|cell/i;
+const BATTERY_CARD = /배터리|전지|LiPo|리튬|18650|충전|PiSugar/i;
+/**
+ * 설계에 전지가 있는가. 전원 종류의 부품이 다 전지는 아니다: USB 어댑터, USB-C 전원 단자, 강압·승압 모듈은 콘센트로 쓰는 물건에도 있다.
+ * 전지·충전 모듈일 때만 전지가 있다고 본다(전지가 없는 물건에 배터리 수명·충전 확인을 보이지 않게).
+ */
+export function hasBatteryPart(components: Array<{ ref: string; type: string; valueOrModel: string; catalogId?: string | null }>): boolean {
+  return components.some((c) => {
+    if (BATTERY.test(c.ref) || BATTERY.test(c.type) || BATTERY.test(c.valueOrModel)) return true;
+    const card = findCard(c.catalogId);
+    return card?.type === "power" && BATTERY_CARD.test(`${card.model} ${(card.aliases ?? []).join(" ")}`);
+  });
+}
 
 export function provisionalReasons(project: LocalProject | null | undefined): Provisional[] {
   if (!project) return [];
@@ -36,7 +48,7 @@ export function provisionalReasons(project: LocalProject | null | undefined): Pr
   }
   if (measure.length)
     out.push({ key: "dimensions", level: "low", label: "치수는 직접 재 주세요", detail: `치수만 문서에서 읽지 못한 것이 있어요: ${measure.slice(0, 6).join(" / ")}${measure.length > 6 ? ` 외 ${measure.length - 6}개` : ""}. 회로가 맞는지 판단하는 데는 영향이 없어요. 케이스를 만들기 전에 실물을 자로 재서 넣어 주세요.` });
-  const hasBattery = comps.some((c) => BATTERY.test(c.ref) || BATTERY.test(c.type) || BATTERY.test(c.valueOrModel) || findCard(c.catalogId)?.type === "power");
+  const hasBattery = hasBatteryPart(comps);
   if (hasBattery && !project.power)
     out.push({ key: "power", label: "전원 미계산", detail: "배터리로 몇 시간 가는지 아직 계산하지 않았어요. 전지 용량이 바뀔 수 있어요." });
   return out;

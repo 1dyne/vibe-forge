@@ -1,6 +1,7 @@
 import type { AgentId, LocalProject } from "./project-types";
 import { hasUnits, linksOf, LINK_LABEL, unitsOf, WIRED } from "./units";
 import { findCard } from "./parts/catalog";
+import { hasBatteryPart } from "./provisional";
 
 // 제작 후 QA: 만든 물건이 "책상에서 한 번 켜졌다"를 넘어 "써도 된다"인지 확인하는 체크리스트와,
 // 확인하다 나온 문제의 기록.
@@ -81,10 +82,12 @@ function facts(project: LocalProject): Facts {
   const cards = components.map((c) => ({ c, card: findCard(c.catalogId) }));
   return {
     hasBoard: cards.some((x) => x.card?.type === "board") || !!project.build?.blueprint.board,
-    battery: project.power?.source.kind === "battery" || cards.some((x) => x.card?.type === "power") || components.some((c) => /배터리|전지|battery|li-?po|18650/i.test(`${c.type} ${c.valueOrModel}`)),
+    // 전지가 실제로 있을 때만(USB 어댑터나 전원 단자는 전지가 아니다)
+    battery: project.power?.source.kind === "battery" || (project.power?.source.kind == null && hasBatteryPart(components)),
     sensors: cards.filter((x) => x.card?.type === "sensor" || /sensor|센서|로드셀|load ?cell|hx711/i.test(`${x.c.type} ${x.c.valueOrModel}`)).map((x) => x.c.ref),
     housing: !!project.housing?.regions.length || !!project.productForm,
-    app: !!project.swInterface && project.swInterface.transport !== "none" || !!project.workflow?.activeAgents.includes("sw"),
+    // 앱이나 화면이 실제로 있을 때만(펌웨어만 있는 물건에 '앱을 처음부터 끝까지'를 묻지 않는다)
+    app: !!project.swInterface && project.swInterface.transport !== "none",
     firmware: !!project.build?.blueprint.firmware,
     core: project.workflow?.profile?.coreBehavior?.trim() ?? ""
   };

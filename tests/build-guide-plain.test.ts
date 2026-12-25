@@ -39,6 +39,16 @@ describe("만들기 가이드: 쉬운 제목과 할 수 있는 단계", () => {
     expect(titles.some((t) => /^진동 모터 .*납땜$/.test(t))).toBe(true);
   });
 
+  it("카메라나 무선이 있는 설계에만 그 확인 단계가 들어간다", () => {
+    expect(guide.steps.map((s) => s.id)).not.toContain("check:camera");
+    expect(guide.steps.map((s) => s.id)).not.toContain("check:wireless");
+    const cam = deriveBuildGuide(rehabBand({ swInterface: { transport: "ble", format: "json", at: "2026-12-25T00:00:00Z" }, build: demoBuild("xiao-nrf52840-sense", [...components, { ref: "CAM1", type: "camera", valueOrModel: "OV2640 카메라 모듈", reason: "사진", quantity: 1 }], nets, "사진을 찍어요") }));
+    const ids = cam.steps.map((s) => s.id);
+    expect(ids).toEqual(expect.arrayContaining(["flash", "check:camera", "check:wireless", "check:together"]));
+    expect(ids.indexOf("check:camera")).toBeGreaterThan(ids.indexOf("flash"));
+    expect(cam.steps.find((s) => s.id === "check:camera")!.title).toBe("카메라 첫 사진");
+  });
+
   it("같은 부품의 두 핀을 잇는 단계는 없다 (보드의 BAT-와 GND는 보드 안에서 이어져 있다)", () => {
     for (const s of guide.steps) for (const c of s.connections) if (s.kind !== "check") expect(c.from.ref, `${s.id}: ${s.action}`).not.toBe(c.to.ref);
     expect(guide.steps.some((s) => /BAT-.*GND|GND.*BAT-/.test(s.action) && s.kind === "wire")).toBe(false);
