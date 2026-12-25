@@ -33,10 +33,10 @@ export function LiveProgress({ progress, startedAt, hasText }: { progress: TurnP
 }
 
 /** 끝난 답 아래에 접어 두는 '한 일 n가지' */
-export function TurnSteps({ steps }: { steps: TurnStep[] }) {
+export function TurnSteps({ steps, onAsk }: { steps: TurnStep[]; /** 주면 한 일 한 줄을 눌러 조에게 "왜 이렇게 했어요?"를 물을 수 있다 */ onAsk?: (line: string) => void }) {
   if (!steps.length) return null;
   return <details className="turn-steps">
     <summary>{stepsSummary(steps)}</summary>
-    <ol>{steps.map((s, i) => <li key={i} className={s.ok ? "tp-ok" : "tp-fail"}><i aria-hidden="true">{s.ok ? "✓" : "✕"}</i><span>{s.label}</span>{!s.ok && <em>안 됨 · 서버가 받지 않았어요</em>}</li>)}</ol>
+    <ol>{steps.map((s, i) => <li key={i} className={s.ok ? "tp-ok" : "tp-fail"}><i aria-hidden="true">{s.ok ? "✓" : "✕"}</i>{onAsk ? <button type="button" className="tp-ask" title="왜 이렇게 했는지 조에게 묻기" onClick={() => onAsk(s.label)}>{s.label}</button> : <span>{s.label}</span>}{!s.ok && <em>안 됨</em>}</li>)}</ol>
   </details>;
 }

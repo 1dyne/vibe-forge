@@ -205,7 +205,7 @@ async function reviewAndStart(s: Awaited<ReturnType<typeof session>>, projectId:
   for (const a of analysis.areas) expect(shown).toContain(`${AREAS[a.area].short} ${AREAS[a.area].label}: ${a.percent}%`);
   expect(shown.slice(0, shown.indexOf("## 이건"))).not.toMatch(/추정|어림/);
   // 사람이 누르기 전: 영역별 설계 도구는 거절된다
-  for (const tool of ["set_product_form", "set_build_plan", "submit_circuit"]) expect(await s.rejected(tool, { projectId })).toContain("아이디어 정리를 보고 빌드 시작을 눌러 주세요");
+  for (const tool of ["set_product_form", "set_build_plan", "submit_circuit"]) expect(await s.rejected(tool, { projectId })).toContain("아이디어 정리를 보고 설계 받기를 눌러 주세요");
   const pressed = await s.person(workflowPost, "workflow", projectId, { action: "build_start" });
   expect(pressed.status, String(pressed.body.error)).toBe(200);
   const after = pressed.body.project as LocalProject;

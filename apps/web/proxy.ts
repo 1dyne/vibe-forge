@@ -12,7 +12,7 @@ const publicPaths = new Set(["/login", "/landing", "/hi", "/find", "/join", "/te
 // /api/device/v1/ 는 만든 기기가 기기 열쇠(Bearer dgk_…)로 오는 자리다. 각 라우트가 직접 확인한다(lib/device/http.ts).
 // 달그락 그림은 가입 전 소개 화면에서도 보여야 한다.
 // /vendor/three/ 는 작동 목업의 격리된 틀이 읽는 three.js다. 틀은 출처가 없어 로그인 쿠키를 보내지 못한다(공개 라이브러리 파일뿐이다).
-const publicPrefixes = ["/vendor/three/", "/hi/", "/api/hi/", "/characters/", "/landing/", "/api/helper/", "/api/device/v1/", "/icons/", "/demo/", "/api/mcp/", "/u/", "/.well-known/", "/api/oauth/", "/api/auth/", "/find/", "/f/", "/api/find/"];
+const publicPrefixes = ["/vendor/three/", "/assets/human/", "/hi/", "/api/hi/", "/characters/", "/landing/", "/api/helper/", "/api/device/v1/", "/icons/", "/demo/", "/api/mcp/", "/u/", "/.well-known/", "/api/oauth/", "/api/auth/", "/find/", "/f/", "/api/find/"];
 // 온보딩 전용 도메인(쉼표로 여러 개). 이 도메인의 첫 화면은 바로 도깨비불 찾기(/find)다.
 const landingHosts = () => (process.env.FIND_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
 

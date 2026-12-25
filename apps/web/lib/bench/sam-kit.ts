@@ -3,7 +3,7 @@ import { guideToKit } from "./from-guide";
 import type { LocalProject } from "../project-types";
 import type { BenchKit } from "./types";
 
-// 셈(SAM) 재고 저울 '사만다'의 조립을 로그인 없이 3D로 따라 해 보는 키트.
+// 예시 '재고 저울'의 조립을 로그인 없이 3D로 따라 해 보는 키트.
 // 달그락 프로젝트에 넣는 시드(sam-seed.json)와 같은 조립 가이드를 그대로 쓴다. 값을 따로 적지 않는다.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const args = (tool: string) => (seed.calls as Array<{ tool: string; args: any }>).find((c) => c.tool === tool)!.args;
@@ -12,7 +12,7 @@ export function samKit(): BenchKit {
   const guide = args("set_assembly_guide").guide as { steps: Array<{ cards: Array<Record<string, string>> }> };
   const circuit = args("submit_circuit").blueprint;
   const project = {
-    id: "sam-scale", name: "사만다 저울 조립",
+    id: "sam-scale", name: "재고 저울 조립",
     assembly: { ...guide, steps: guide.steps.map((s, i) => ({ ...s, cards: s.cards.map((c, j) => ({ ...c, id: `s${i + 1}-c${j + 1}` })) })), updatedAt: "" },
     build: { blueprint: { components: circuit.components, nets: circuit.nets } },
     buildPlan: { connection: args("set_build_plan").plan.connection },
@@ -23,7 +23,7 @@ export function samKit(): BenchKit {
   return {
     ...kit,
     id: "sam-scale",
-    title: "사만다 저울 조립",
+    title: "재고 저울 조립",
     subtitle: "로드셀·HX711·ATOMS3 Lite를 핀에 맞춰 끼워요",
     level: "처음",
     minutes: 10,

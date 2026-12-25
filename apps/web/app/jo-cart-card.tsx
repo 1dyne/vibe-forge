@@ -17,7 +17,7 @@ const INSTALL_URL = process.env.NEXT_PUBLIC_JO_CART_INSTALL_URL ?? "";
 const TONE: Record<CartOutcome, string> = { added: styles.good, opened: styles.good, needs_option: styles.ask, sold_out: styles.bad, failed: styles.bad };
 const say = (message: PageMessage) => window.postMessage(message, window.location.origin);
 
-export default function JoCartCard({ projectId, onChange }: { projectId: string; /** 바꾼 상품을 적은 뒤 (프로젝트를 다시 읽게) */ onChange?: () => void }) {
+export default function JoCartCard({ projectId, onChange, revision }: { projectId: string; /** 바꾼 상품을 적은 뒤 (프로젝트를 다시 읽게) */ onChange?: () => void; /** 바뀌면 목록을 다시 읽는다 (프로젝트의 updatedAt) */ revision?: string | number }) {
   const [plan, setPlan] = useState<CartPlan | null>(null);
   // undefined = 찾는 중, null = 없음
   const [ext, setExt] = useState<ExtStatus | null | undefined>(undefined);
@@ -33,7 +33,7 @@ export default function JoCartCard({ projectId, onChange }: { projectId: string;
     return true;
   }, [projectId]);
 
-  useEffect(() => { void call(); }, [call]);
+  useEffect(() => { void call(); }, [call, revision]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -84,10 +84,11 @@ export default function JoCartCard({ projectId, onChange }: { projectId: string;
         <span className={styles.count}>{plan.summary.added}/{plan.summary.parts}</span>
       </header>
 
-      {ext === null && (
+      {/* 설치할 곳이 아직 없으면 아무 말도 하지 않는다(할 수 있는 일이 없는 안내는 두지 않는다). 목록은 가게별 링크로 그대로 쓸 수 있다 */}
+      {ext === null && INSTALL_URL && (
         <div className={styles.install}>
           <p>조가 대신 담아 둬요. 결제는 안 해요.</p>
-          {INSTALL_URL ? <a className={styles.main} href={INSTALL_URL} target="_blank" rel="noreferrer noopener">설치</a> : <span className={styles.soon}>설치 준비 중</span>}
+          <a className={styles.main} href={INSTALL_URL} target="_blank" rel="noreferrer noopener">설치</a>
         </div>
       )}
       {ext && !ext.consent && <div className={styles.install}><p>처음 한 번 동의가 필요해요.</p><button className={styles.main} onClick={() => say({ from: PAGE, type: "consent" })}>동의</button></div>}
@@ -107,14 +108,18 @@ export default function JoCartCard({ projectId, onChange }: { projectId: string;
         return (
           <div key={job.id} className={styles.shop}>
             <div className={styles.shopHead}>
-              <b>{job.shopName}</b><span className={styles.dim}>{job.items.length}</span>
+              <b>{job.shopName}</b><span className={styles.dim}>{job.items.length}종</span>
               {job.mode === "cart" && ready && (running
                 ? <button className={styles.ghost} onClick={() => say({ from: PAGE, type: "stop" })} aria-label="그만"><IconPause /> {live!.results.length}/{live!.total}</button>
                 : asking === job.id ? <span className={styles.dim} role="status">조 창에서 확인</span>
                 : <button className={styles.main} disabled={busy} onClick={() => start(job)}>담기</button>)}
             </div>
-            <ul className={styles.items}>
-              {job.items.map((item) => {
+            {sellerGroups(job.items).map((group) => (
+              <div key={group.seller ?? ""}>
+                {/* 네이버는 판매자마다 배송이 따로라 판매자별로 묶어 보인다 */}
+                {group.seller && <p className={styles.seller}>{group.seller}<span className={styles.dim}>{group.items.length}</span></p>}
+                <ul className={styles.items}>
+                  {group.items.map((item) => {
                 const result = resultOf(item);
                 const doing = running && live?.current === item.name && !live.pause;
                 return (
@@ -124,7 +129,7 @@ export default function JoCartCard({ projectId, onChange }: { projectId: string;
                       <span className={styles.dim}>{item.qty}개</span>
                       {doing ? <span className={`${styles.chip} ${styles.doing}`}>담는 중</span>
                         : result ? <span className={`${styles.chip} ${TONE[result.outcome]}`} title={result.reason}>{result.outcome === "added" && <IconCheck />}{result.outcome === "failed" && result.reason ? result.reason : CART_OUTCOME_LABEL[result.outcome]}</span> : null}
-                      <button className={styles.icon} onClick={() => setEditing(editing === item.key ? null : item.key)} aria-label="상품 바꿈" aria-expanded={editing === item.key}><IconPencil /></button>
+                      <button className={styles.icon} onClick={() => setEditing(editing === item.key ? null : item.key)} aria-label={`${item.name} 다른 상품으로`} title="다른 상품으로" aria-expanded={editing === item.key}><IconPencil /></button>
                     </div>
                     {item.options.length > 0 && <p className={styles.sub}>{item.options.join(" · ")}</p>}
                     {item.swap && (
@@ -137,19 +142,28 @@ export default function JoCartCard({ projectId, onChange }: { projectId: string;
                   </li>
                 );
               })}
-            </ul>
+                </ul>
+              </div>
+            ))}
           </div>
         );
       })}
 
       {plan.unlinked.length > 0 && (
         <div className={styles.shop}>
-          <div className={styles.shopHead}><b>링크 없음</b><span className={styles.dim}>{plan.unlinked.length}</span></div>
-          <ul className={styles.items}>{plan.unlinked.map((part) => <li key={part.key}><div className={styles.row}><span className={styles.name}>{part.name}</span><span className={styles.dim}>{part.qty}개</span></div></li>)}</ul>
+          <div className={styles.shopHead}><b>찾는 중</b><span className={styles.dim}>{plan.unlinked.length}</span></div>
+          <ul className={styles.items}>{plan.unlinked.map((part) => <li key={part.key}><div className={styles.row}><a className={styles.name} href={`https://search.shopping.naver.com/search/all?query=${encodeURIComponent(part.search || part.name)}`} target="_blank" rel="noreferrer noopener"><IconLink /> {part.name}</a><span className={styles.dim}>{part.qty}개</span></div></li>)}</ul>
         </div>
       )}
     </section>
   );
+}
+
+/** 한 가게 안에서 판매자별로 묶는다. 판매자가 없는 가게는 한 묶음이다 */
+function sellerGroups(items: CartPlanItem[]): Array<{ seller: string | null; items: CartPlanItem[] }> {
+  const groups: Array<{ seller: string | null; items: CartPlanItem[] }> = [];
+  for (const item of items) { const seller = item.seller ?? null; const group = groups.find((g) => g.seller === seller); if (group) group.items.push(item); else groups.push({ seller, items: [item] }); }
+  return groups.length > 1 || groups[0]?.seller ? groups : [{ seller: null, items }];
 }
 
 function SwapForm({ onSave }: { onSave: (url: string) => Promise<void> }) {

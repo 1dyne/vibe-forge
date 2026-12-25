@@ -1,3 +1,4 @@
+import { gateState } from "../analysis";
 import { randomUUID } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import { parsePdf, type DocFile } from "../attach-rules";
@@ -183,7 +184,7 @@ export async function startServerTurn(input: {
   redoOf?: string | null;
   mode: TurnMode; instruction: boolean; analysisFirst?: boolean; dashboardUrl: string;
 }): Promise<{ job: HelperJob } | Denial> {
-  const situation: TurnSituation = { projectId: input.project?.id ?? null, projectName: input.project?.name ?? null, channel: input.channel, mode: input.mode, instruction: input.instruction && !!input.project, analysisFirst: !!input.analysisFirst && !!input.project };
+  const situation: TurnSituation = { projectId: input.project?.id ?? null, projectName: input.project?.name ?? null, channel: input.channel, mode: input.mode, instruction: input.instruction && !!input.project, analysisFirst: !!input.analysisFirst && !!input.project, needsAnalysis: !!input.project && gateState(input.project) === "need_analysis" };
   const chosen = modelAndPrice(situation, input.text);
   if ("status" in chosen) return chosen;
   // 잔액(시작 한도와 이번 달 제공분이 들어간 뒤의)과, 사람이 스스로 정한 한도까지 남은 금액

@@ -11,8 +11,8 @@ type Answer = { project?: LocalProject; view?: BuildView; stuck?: { firstAid: st
 // - 읽기·기록: /api/projects/[id]/build-guide (가이드는 서버가 그 자리에서 만든다. AI를 기다리지 않는다)
 // - 막혔어요: 기록을 남긴 뒤, 서버가 지어 준 글(단계 맥락 포함)을 채팅과 같은 길(/api/helper/chat)로 대장에게 보낸다.
 //   누가 답할지(커넥터·연결 앱·웹 안의 AI)는 서버가 정하므로 세 길에서 똑같이 움직인다.
-export function useBuildGuide(projectId: string, options: { onProject?: (project: LocalProject) => void; channel?: "main" | "chief" } = {}) {
-  const { onProject, channel = "main" } = options;
+export function useBuildGuide(projectId: string, options: { onProject?: (project: LocalProject) => void; channel?: "main" | "chief"; /** 바뀌면 다시 읽는다 (달그락이 가이드를 고쳤을 때) */ revision?: string | number; /** 주면 '막혔어요'의 글을 직접 보내지 않고 이 길(화면의 대화 입력칸)로 넘긴다 */ onAsk?: (text: string, photo?: { name: string; dataUrl: string }) => void } = {}) {
+  const { onProject, channel = "main", revision, onAsk } = options;
   const [view, setView] = useState<BuildView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +23,7 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
     const data = r ? ((await r.json().catch(() => ({}))) as Answer) : {};
     if (data.view) setView(data.view); else setError("불러오지 못했어요.");
   }, [url]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); }, [load, revision]);
 
   const post = useCallback(async (body: Record<string, unknown>): Promise<Answer> => {
     setBusy(true); setError(null);
@@ -42,10 +42,11 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
   const stuck = useCallback(async (input: StuckInput) => {
     const data = await post({ action: "stuck", stepId: input.stepId, symptomId: input.symptomId, ...(input.text ? { text: input.text } : {}), hasPhoto: !!input.photo });
     if (!data.stuck) return;
+    if (onAsk) { onAsk(data.stuck.chief, input.photo); return; }
     // 대장에게: 실패해도 기록과 '먼저 해 보기'는 이미 화면에 있다
     const sent = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId, text: data.stuck.chief, channel, ...(input.photo ? { images: [input.photo] } : {}) }) }).catch(() => null);
     if (!sent?.ok) setError("대장에게 못 보냈어요. 채팅으로 물어봐 주세요.");
-  }, [post, projectId, channel]);
+  }, [post, projectId, channel, onAsk]);
 
   return { view, busy, error, reload: load, next, stuck, unstuck };
 }

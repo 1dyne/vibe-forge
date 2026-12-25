@@ -46,7 +46,7 @@ describe("SAM 시드", () => {
       expect(result.isError, `${call.tool}: ${result.content?.[0]?.text}`).toBeFalsy();
       notes.push(`${call.tool}: ${result.content[0].text.slice(0, 400)}`);
       if (call.tool === "create_project") id = result.structuredContent!.id as string;
-      // 사람이 아이디어 정리를 보고 '빌드 시작'을 누른다 (그 전에는 설계 도구가 거절된다)
+      // 사람이 아이디어 정리를 보고 '설계 받기'를 누른다 (그 전에는 설계 도구가 거절된다)
       if (call.tool === "set_project_scope") expect((await pressBuildStart(token, id)).status).toBe(200);
       if (call.tool === "submit_circuit") expect(result.structuredContent!.blockedChecks).toEqual([]);
     }

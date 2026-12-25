@@ -68,10 +68,10 @@ export function DesignDocView({ project, items, changed, focus, busy, onOpenItem
   </div>;
 }
 
-/** 사람이 답해 줘야 하는 것 하나. 빌드 시작은 단추, 할 일은 답을 적는 칸 */
+/** 사람이 답해 줘야 하는 것 하나. 설계 받기는 단추, 할 일은 답을 적는 칸 */
 function AskRow({ ask, busy, onAction }: { ask: DocAsk; busy: boolean; onAction: (input: Record<string, unknown>) => void }) {
   const [text, setText] = useState("");
-  if (ask.kind === "build_start") return <><b>{ask.title}</b><p>{ask.text}</p><div className="dd-ask-actions"><button type="button" className="primary" disabled={busy} onClick={() => onAction({ action: "build_start" })}>빌드 시작</button></div></>;
+  if (ask.kind === "build_start") return <><b>{ask.title}</b><p>{ask.text}</p><div className="dd-ask-actions"><button type="button" className="primary" disabled={busy} onClick={() => onAction({ action: "build_start" })}>설계 받기</button></div></>;
   if (ask.kind === "card") return <><b>{ask.title}</b><p>{ask.text}</p><p className="dd-hint">대화 위쪽의 '내 차례' 카드에서 답할 수 있어요.</p></>;
   return <><b>{ask.title}</b><p>{ask.text}</p>
     <div className="dd-ask-input"><textarea rows={1} aria-label={`${ask.title} 답`} placeholder="여기에 답을 적어요" value={text} maxLength={3000} onChange={(e) => setText(e.target.value)} />

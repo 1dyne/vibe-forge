@@ -2,11 +2,11 @@ import { NextRequest } from "next/server";
 import { POST as workflowPost } from "../apps/web/app/api/projects/[id]/workflow/route";
 import { userSessionValue } from "../apps/web/lib/session";
 
-// 테스트에서 "사람이 빌드 시작을 눌렀다"를 재현한다. 화면의 단추(workflow 경로의 build_start, 조립 설명서 받기)와 같은 함수를 부른다.
+// 테스트에서 "사람이 설계 받기를 눌렀다"를 재현한다. 화면의 단추(workflow 경로의 build_start, 조립 설명서 받기)와 같은 함수를 부른다.
 const ORIGIN = "http://localhost:3000";
 const headers = (token: string) => ({ "content-type": "application/json", origin: ORIGIN, cookie: "dalgeurak_session=" + userSessionValue(token) });
 
-/** 화면의 '빌드 시작' 단추를 누른다(사람의 로그인으로 workflow 경로를 부른다). token은 createUser가 준 링크 토큰 */
+/** 화면의 '설계 받기' 단추를 누른다(사람의 로그인으로 workflow 경로를 부른다). token은 createUser가 준 링크 토큰 */
 export async function pressBuildStart(token: string, projectId: string): Promise<{ status: number; body: Record<string, any> }> {
   const res = await workflowPost(new NextRequest(`${ORIGIN}/api/projects/${projectId}/workflow`, { method: "POST", headers: headers(token), body: JSON.stringify({ action: "build_start" }) }), { params: Promise.resolve({ id: projectId }) });
   return { status: res.status, body: await res.json() };
@@ -38,7 +38,7 @@ export const sampleScope = (over: Record<string, unknown> = {}) => ({
 });
 
 /**
- * 분석과 상관없는 테스트에서 문을 연다: 달그락이 분석을 저장하고(set_project_scope), 사람이 '빌드 시작'을 누른다.
+ * 분석과 상관없는 테스트에서 문을 연다: 달그락이 분석을 저장하고(set_project_scope), 사람이 '설계 받기'를 누른다.
  * call은 그 테스트가 도구를 부르는 방법(이름, 인자)이다.
  */
 export async function analyzeAndStart(token: string, projectId: string, call: (name: string, args: Record<string, unknown>) => Promise<any>) {

@@ -355,7 +355,7 @@ describe("find_part_cards: 한글 이름과 흔한 표기", () => {
     expect(none.content[0].text).toMatch(/맞는 부품 카드가 없어요/);
   });
 
-  // 실제 도구로 리눅스 보드 회로를 제출해 본다. 새 프로젝트는 사람이 빌드 시작을 눌러야 설계 도구가 열린다.
+  // 실제 도구로 리눅스 보드 회로를 제출해 본다. 새 프로젝트는 사람이 설계 받기를 눌러야 설계 도구가 열린다.
   it("submit_circuit: 카드가 있는 라즈베리파이 회로가 막힘 없이 들어가고, GPIO에 5V를 넣은 회로는 막힌다", async () => {
     const created = await call("create_project", { idea: "캐릭터 열쇠고리 안에 작은 리눅스 컴퓨터를 넣고 알림을 화면에 띄우고 싶어요.", plan: { projectName: "카드 확인용 열쇠고리", oneLiner: "작은 리눅스 컴퓨터가 알림을 화면에 보여 줘요.", reply: "어떤 물건인지 먼저 자리를 잡아 볼게요.", slotUpdates: [], tasks: [] } });
     expect(created.isError, created.content?.[0]?.text).toBeFalsy();

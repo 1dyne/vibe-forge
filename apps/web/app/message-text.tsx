@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { splitLearnText } from "../lib/learn";
 
 // 커넥터로 들어온 Claude 대화가 통짜 줄글로 쌓여서, 길어지면 눈이 어디에 머물 데가
 // 없었다. 저장된 글은 그대로 두고 보여줄 때만 나눈다. 이미 쌓인 기록에도 바로 적용되고,
@@ -63,15 +64,28 @@ export function splitLinks(text: string): LinkPiece[] {
   return out.length ? out : [{ kind: "text", text }];
 }
 
-function withLinks(text: string, keyPrefix: string): ReactNode[] {
-  return splitLinks(text).map((piece, index) => piece.kind === "text"
-    ? piece.text
-    : <a key={`${keyPrefix}-l${index}`} className="text-link" href={piece.url} target="_blank" rel="noopener noreferrer nofollow">{piece.url}</a>);
+/** 글 한 덩어리를 그리는 동안의 낱말 사전: 같은 낱말은 한 답에서 처음 한 번만 누를 수 있게 한다 */
+type Terms = { onTerm: (term: string) => void; seen: Set<string> } | undefined;
+
+function withTerms(text: string, terms: Terms, keyPrefix: string): ReactNode[] {
+  if (!terms) return [text];
+  return splitLearnText(text).map((segment, index): ReactNode => {
+    if (!segment.note || terms.seen.has(segment.note.term)) return segment.text;
+    terms.seen.add(segment.note.term);
+    const term = segment.note.term;
+    return <button type="button" key={`${keyPrefix}-w${index}`} className="term-button" title={`${term} · 조에게 묻기`} aria-label={`${segment.text} 뜻 묻기`} onClick={() => terms.onTerm(term)}>{segment.text}</button>;
+  });
 }
 
-function withFiles(text: string, files: FileLink[] | undefined, keyPrefix: string): ReactNode[] {
+function withLinks(text: string, keyPrefix: string, terms?: Terms): ReactNode[] {
+  return splitLinks(text).flatMap((piece, index): ReactNode[] => piece.kind === "text"
+    ? withTerms(piece.text, terms, `${keyPrefix}-k${index}`)
+    : [ <a key={`${keyPrefix}-l${index}`} className="text-link" href={piece.url} target="_blank" rel="noopener noreferrer nofollow">{piece.url}</a>]);
+}
+
+function withFiles(text: string, files: FileLink[] | undefined, keyPrefix: string, terms?: Terms): ReactNode[] {
   return splitFileNames(text, files).flatMap((segment, index): ReactNode[] => segment.kind === "text"
-    ? withLinks(segment.text, `${keyPrefix}-s${index}`)
+    ? withLinks(segment.text, `${keyPrefix}-s${index}`, terms)
     : [<a key={`${keyPrefix}-f${index}`} className="file-chip" href={segment.url} download={segment.name} title={`${segment.name} 내려받기`}>
         <svg aria-hidden="true" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"><path d="M4 1.8h5l3 3v9.4H4z" /><path d="M9 1.8v3h3" /></svg>
         <span>{segment.name}</span>
@@ -79,16 +93,16 @@ function withFiles(text: string, files: FileLink[] | undefined, keyPrefix: strin
 }
 
 // **굵게**와 파일 이름만 살리고 나머지는 글자 그대로 둔다. HTML을 만들지 않으므로 끼워넣기 위험이 없다.
-function inline(text: string, keyPrefix: string, files?: FileLink[]): ReactNode[] {
+function inline(text: string, keyPrefix: string, files?: FileLink[], terms?: Terms): ReactNode[] {
   const out: ReactNode[] = [];
   let last = 0;
   for (const match of text.matchAll(BOLD)) {
     const at = match.index ?? 0;
-    if (at > last) out.push(...withFiles(text.slice(last, at), files, `${keyPrefix}-t${last}`));
-    out.push(<b key={`${keyPrefix}-b${at}`}>{withFiles(match[1], files, `${keyPrefix}-bf${at}`)}</b>);
+    if (at > last) out.push(...withFiles(text.slice(last, at), files, `${keyPrefix}-t${last}`, terms));
+    out.push(<b key={`${keyPrefix}-b${at}`}>{withFiles(match[1], files, `${keyPrefix}-bf${at}`, terms)}</b>);
     last = at + match[0].length;
   }
-  if (last < text.length) out.push(...withFiles(text.slice(last), files, `${keyPrefix}-t${last}`));
+  if (last < text.length) out.push(...withFiles(text.slice(last), files, `${keyPrefix}-t${last}`, terms));
   return out.length ? out : [text];
 }
 
@@ -113,12 +127,13 @@ export function toBlocks(text: string): Block[] {
   return blocks;
 }
 
-export default function MessageText({ text, files }: { text: string; /** 이 프로젝트의 파일 이름과 내려받기 주소. 주면 글 속의 파일 이름이 누를 수 있는 칩이 된다 */ files?: FileLink[] }) {
+export default function MessageText({ text, files, onTerm }: { text: string; /** 이 프로젝트의 파일 이름과 내려받기 주소. 주면 글 속의 파일 이름이 누를 수 있는 칩이 된다 */ files?: FileLink[]; /** 주면 글 속의 낱말(GND, 풀업 …)을 눌러 조에게 물을 수 있다. 한 답에서 낱말마다 처음 한 번만 */ onTerm?: (term: string) => void }) {
   const blocks = toBlocks(text);
   if (!blocks.length) return null;
+  const terms: Terms = onTerm ? { onTerm, seen: new Set() } : undefined;
   return <div className="message-text">{blocks.map((block, index) => {
-    if (block.kind === "p") return <p key={index}>{block.lines.map((line, i) => <span key={i}>{i > 0 && <br />}{inline(line, `${index}-${i}`, files)}</span>)}</p>;
+    if (block.kind === "p") return <p key={index}>{block.lines.map((line, i) => <span key={i}>{i > 0 && <br />}{inline(line, `${index}-${i}`, files, terms)}</span>)}</p>;
     const Tag = block.kind === "ul" ? "ul" : "ol";
-    return <Tag key={index}>{block.lines.map((line, i) => <li key={i}>{inline(line, `${index}-${i}`, files)}</li>)}</Tag>;
+    return <Tag key={index}>{block.lines.map((line, i) => <li key={i}>{inline(line, `${index}-${i}`, files, terms)}</li>)}</Tag>;
   })}</div>;
 }

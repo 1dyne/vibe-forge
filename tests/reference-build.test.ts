@@ -183,16 +183,16 @@ describe("들여온 글의 지시와 다른 프로젝트", () => {
 });
 
 describe("그대로 만들기 흐름", () => {
-  it("'그대로'로 정한 링크만 들여오고, 빌드 시작 문은 그대로 거친다", async () => {
+  it("'그대로'로 정한 링크만 들여오고, 설계 받기 문은 그대로 거친다", async () => {
     const s = await session("문");
     const modify = await project(s, "modify");
     expect(await s.rejected("import_reference_build", { projectId: modify, ...original() })).toContain("그대로 따라 하기");
     const projectId = await project(s);
-    // 들여오기는 기록이라 문 앞에서도 되지만, 다음 할 일이 빌드 시작을 기다린다고 말한다
+    // 들여오기는 기록이라 문 앞에서도 되지만, 다음 할 일이 설계 받기를 기다린다고 말한다
     await s.ok("import_reference_build", { projectId, ...original() });
-    expect((await s.brief(projectId)).next).toContain("빌드 시작");
+    expect((await s.brief(projectId)).next).toContain("설계 받기");
     // 설계 자리에 넣는 것은 문 뒤에서만
-    expect(await s.rejected("apply_reference_build", { projectId })).toMatch(/빌드 시작|분석/);
+    expect(await s.rejected("apply_reference_build", { projectId })).toMatch(/설계 받기|분석/);
     expect((await s.read(projectId)).build).toBeFalsy();
   });
 

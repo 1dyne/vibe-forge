@@ -11,18 +11,18 @@ import { BLOCK_KEYS, BRAIN, MOTION, RECEIPT_KINDS, RISK_DOMAINS, TIER_NAME, VERI
 // 첫 대화 구간의 도구: 급 안내 + 기능 블록(set_project_scope), 참고 링크(record_reference).
 // 영수증은 설계도(set_build_plan)의 cost.receipt로 받는다(mcp-tools.ts).
 
-export const GUIDE_SECTION = `## 아이디어 분석 → 사람이 빌드 시작 → 영역별 작업
+export const GUIDE_SECTION = `## 아이디어 분석 → 사람이 설계 받기 → 영역별 작업
 아이디어를 받으면 설계에 들어가기 전에 "어떤 개발이 얼마나 들어가는 프로젝트인지"를 먼저 분석해 보여 준다. 순서는 셋이다.
 1. **분석 (set_project_scope의 analysis)**: 위 '분석 전에'의 두 가지(먼저 물을 것, 사전 조사)를 살핀 뒤 분석을 보여 준다. 설계 자체를 바꾸는 것만 한 번 묻고, 나머지 모르는 것은 묻지 말고 가정으로 두며 무엇을 가정했는지 말한다.
    - **영역별 비율 (areas)**: 전체 개발을 100으로 놓고 네 영역에 나눈다. ee=전자 회로(HW-EE: 보드·센서·전원·배선), me=기구·하우징(HW-ME: 몸체·고정·움직이는 구조), sw=소프트웨어(SW: 펌웨어·앱·웹·서버·알고리즘), id=디자인(ID: 모양·사용 경험). 비율은 정수이고 합이 100이어야 저장된다. 해당 없는 영역은 0으로 두거나 뺀다.
    - **들어가는 항목 (areas[].items)**: 영역마다 실제로 만들어야 하는 것을 적는다. 항목마다 이름(name), 한 줄 설명(desc), 불꽃(flames 1~5, 어려울수록 많다)을 넣는다. 소프트웨어 항목은 kind로 펌웨어(firmware)·앱·웹(app)·서버(server)·알고리즘(algorithm)을 가른다. 어려운 항목에는 왜 어려운지(whyHard)와 "이게 채워지면 쉬워져요"(easierIf: 공개된 코드를 가져오면, 완성된 모듈을 쓰면, 이 센서로 바꾸면)를 적는다.
    - **대장 총평 (chief)**: 프로젝트 전체 난이도(flames 1~5)와 코멘트(comment), 그리고 "무엇이 채워지면 더 쉬워지는지"(easierIf, 하나 이상)를 먼저 말한다. **"할 수 없다", "불가능하다"로 쓰지 않는다.** 난이도가 5여도 길을 막지 않는다. 어떤 부분이 채워지면 더 쉽게 할 수 있는지를 알려 준다. 사용자가 겨냥하는 것은 여러 노드의 동작 추적기, 필기 캡처, 리눅스 미니컴퓨터, 카메라와 로컬 AI 로봇 같은 수준이다. 초보용 장난감으로 줄이자고 먼저 권하지 않는다.
    - 화면에는 비율이 영역 색으로 나뉜 그래프로, 그 아래에 영역별 항목과 불꽃이 보인다. 비율과 불꽃에 "추정", "어림" 같은 말을 붙이지 않는다.
-2. **빌드 시작 (사람만)**: 사용자가 작업대의 '첫 대화'에서 정리된 내용을 보고 '빌드 시작'을 누른다. 너는 대신 누를 수 없고, 눌렀다고 말하지도 않는다. 누르기 전에는 영역별 설계 도구(set_product_form, set_build_plan, submit_circuit, set_housing_plan, set_assembly_guide, set_work_board 등)가 거절된다. 거절되면 사용자에게 "아이디어 정리를 보고 빌드 시작을 눌러 주세요"라고 안내한다. 기다리는 동안 분석을 고치거나 참고 링크, 체크리스트를 받는 것은 된다.
+2. **설계 받기 (사람만)**: 사용자가 작업대의 '첫 대화'에서 정리된 내용을 보고 '설계 받기'를 누른다. 너는 대신 누를 수 없고, 눌렀다고 말하지도 않는다. 누르기 전에는 영역별 설계 도구(set_product_form, set_build_plan, submit_circuit, set_housing_plan, set_assembly_guide, set_work_board 등)가 거절된다. 거절되면 사용자에게 "아이디어 정리를 보고 설계 받기를 눌러 주세요"라고 안내한다. 기다리는 동안 분석을 고치거나 참고 링크, 체크리스트를 받는 것은 된다.
    - 사용자가 아이디어를 바꾸면 set_project_scope를 다시 부른다. 이전 분석은 기록에 남는다.
-   - '조립 설명서 받기' 단추도 빌드 시작을 대신하지 않는다. 빌드 시작 전에 누르면 그 턴은 아이디어 분석만 만들어 보여 주고, 사람이 분석을 보고 '빌드 시작'을 누른 뒤 다시 눌러야 조립 설명서를 만든다.
+   - '조립 설명서 받기' 단추도 설계 받기를 대신하지 않는다. 설계 받기 전에 누르면 그 턴은 아이디어 분석만 만들어 보여 주고, 사람이 분석을 보고 '설계 받기'를 누른 뒤 다시 눌러야 조립 설명서를 만든다.
    - 이 문이 생기기 전에 만든 프로젝트나 이미 형태·설계도·회로가 있는 프로젝트는 이미 시작한 것으로 본다. get_project의 buildStart.state로 확인한다(need_analysis 분석 필요 / need_person 사람이 누를 차례 / started·legacy 열림).
-3. **영역별 작업**: 빌드를 시작하면 분석의 항목이 영역별 방(전자회로·기구설계·소프트웨어·제품 디자인)의 작업 카드로 나뉘어 들어간다(get_project의 board.cards, id가 an-으로 시작). 그 카드를 따라 체크리스트 → 형태 → 설계도 → 회로로 간다.
+3. **영역별 작업**: 설계를 시작하면 분석의 항목이 영역별 방(전자회로·기구설계·소프트웨어·제품 디자인)의 작업 카드로 나뉘어 들어간다(get_project의 board.cards, id가 an-으로 시작). 그 카드를 따라 체크리스트 → 형태 → 설계도 → 회로로 간다.
 
 ## 첫 대화: 급 → 기능 블록 → 참고 링크 → 영수증 (설계도 전에)
 "로봇"도 "하드웨어"도 너무 넓다. 분석과 같은 호출(set_project_scope)에서 아래도 함께 자리를 잡아 준다. 사용자는 하드웨어도 AI도 처음인 비개발자다.
@@ -133,7 +133,7 @@ const analysisSchema = {
 export const tools: ToolDefinition[] = [
   {
     name: "set_project_scope", title: "아이디어 분석·급 안내·기능 블록 저장",
-    description: "아이디어를 받으면, 설계 자체를 바꾸는 것을 먼저 묻고(한 번) 전문 분야면 사전 조사를 한 뒤 부른다. 아이디어가 구체적이거나 사용자가 그냥 진행하라고 하면 바로 부르고 가정한 것을 말한다. 아이디어 분석(analysis: 전체를 100으로 놓은 영역별 비율 HW-EE·HW-ME·SW·ID, 영역마다 들어가는 항목과 불꽃 난이도 1~5, 대장 총평과 '무엇이 채워지면 더 쉬워지는지')을 저장한다. 비율의 합이 100이 아니거나 총평의 easierIf가 비면 거절된다. 저장한 뒤 사람이 화면에서 '빌드 시작'을 눌러야 영역별 설계 도구를 쓸 수 있다(네가 대신 누를 수 없다). 다시 부르면 이전 것은 기록에 남는다. 함께 저장하는 것: 설계에 들어가기 전에 '이건 어떤 급의 물건인가'(움직이는가 × 두뇌가 어디 있는가, 대략의 비용·기간·난이도·위험, 한 칸 더 가면 필요한 것)와 '무엇으로 이루어지는가'(보기·듣기·말하기·보여 주기·움직이기·느끼기·두뇌·연결·전원·몸 블록마다 고를 수 있는 기술과 권고)를 저장한다. 서버가 달그락이 실물로 확인한 영역인지 정하고, 위험 영역(드론·리튬·220V 등)의 안전 항목과 공식 기준을 확인할 곳을 붙인다. 다시 부르면 덮어쓰되 사람이 고른 블록은 유지한다.",
+    description: "아이디어를 받으면, 설계 자체를 바꾸는 것을 먼저 묻고(한 번) 전문 분야면 사전 조사를 한 뒤 부른다. 아이디어가 구체적이거나 사용자가 그냥 진행하라고 하면 바로 부르고 가정한 것을 말한다. 아이디어 분석(analysis: 전체를 100으로 놓은 영역별 비율 HW-EE·HW-ME·SW·ID, 영역마다 들어가는 항목과 불꽃 난이도 1~5, 대장 총평과 '무엇이 채워지면 더 쉬워지는지')을 저장한다. 비율의 합이 100이 아니거나 총평의 easierIf가 비면 거절된다. 저장한 뒤 사람이 화면에서 '설계 받기'를 눌러야 영역별 설계 도구를 쓸 수 있다(네가 대신 누를 수 없다). 다시 부르면 이전 것은 기록에 남는다. 함께 저장하는 것: 설계에 들어가기 전에 '이건 어떤 급의 물건인가'(움직이는가 × 두뇌가 어디 있는가, 대략의 비용·기간·난이도·위험, 한 칸 더 가면 필요한 것)와 '무엇으로 이루어지는가'(보기·듣기·말하기·보여 주기·움직이기·느끼기·두뇌·연결·전원·몸 블록마다 고를 수 있는 기술과 권고)를 저장한다. 서버가 달그락이 실물로 확인한 영역인지 정하고, 위험 영역(드론·리튬·220V 등)의 안전 항목과 공식 기준을 확인할 곳을 붙인다. 다시 부르면 덮어쓰되 사람이 고른 블록은 유지한다.",
     inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "scope"], properties: { projectId: projectIdSchema, scope: { type: "object", additionalProperties: false, required: ["motion", "brain", "why", "estimate", "nextTier", "blocks", "analysis"], properties: {
       analysis: analysisSchema,
       motion: { type: "string", enum: Object.keys(MOTION), description: Object.entries(MOTION).map(([k, v]) => `${k}=${v}`).join(" / ") },
@@ -178,19 +178,19 @@ export const tools: ToolDefinition[] = [
         const revised = !!p.scope;
         if (p.scope) snapshot(p, "scope", "set_project_scope", `${p.scope.label}${p.scope.analysis ? ` · ${analysisLine(p.scope.analysis)}` : ""}`);
         p.scope = saved;
-        // 사람이 이미 빌드를 시작했으면(조립 설명서 단추 포함) 새 항목을 바로 영역별 방에 나눈다
+        // 사람이 이미 설계를 시작했으면(조립 설명서 단추 포함) 새 항목을 바로 영역별 방에 나눈다
         if (p.buildStart?.startedAt) seeded = seedAnalysisCards(p, saved.updatedAt);
         // 이 말에 분석의 사본을 붙인다. 화면은 이 말 아래에 '설계 정리가 바뀌었어요' 칩을 두고, 비율 그래프와 불꽃은 '설계 정리' 문서에 그린다(lib/design-doc.ts). 그래서 비율과 항목을 글로 적지 않는다.
         // 조(대장의 조수)가 받아 적은 기록으로 남긴다. 대화에는 말풍선이 아니라 조의 한 줄로 접혀 보이고, 내용은 '설계 정리'가 보여 준다(lib/jo.ts).
         // 전에는 저장할 때마다 대장의 긴 요약("이건 ○○ 급의 물건이에요…")이 대화에 끼어들어, 아이디어를 고칠 때마다 같은 정리가 되풀이됐다.
-        p.messages.push({ id: randomUUID(), role: "assistant", agent: "chief", by: "jo", channel: "main", shared: true, createdAt: saved.updatedAt, analysis, text: `${revised ? "설계 정리를 고쳤어요" : "아이디어 분석을 설계 정리에 적었어요"}: '${saved.label}' · 난이도 5 중 ${analysis.chief.flames}\n\n${oneLine(analysis.chief.comment)}${gateState(p) === "need_person" && !revised ? "\n\n'설계 정리'를 보고 괜찮으면 '빌드 시작'을 눌러 주세요." : ""}` });
+        p.messages.push({ id: randomUUID(), role: "assistant", agent: "chief", by: "jo", channel: "main", shared: true, createdAt: saved.updatedAt, analysis, text: `${revised ? "설계 정리를 고쳤어요" : "아이디어 분석을 설계 정리에 적었어요"}: '${saved.label}' · 난이도 5 중 ${analysis.chief.flames}\n\n${oneLine(analysis.chief.comment)}${gateState(p) === "need_person" && !revised ? "\n\n'설계 정리'를 보고 괜찮으면 '설계 받기'를 눌러 주세요." : ""}` });
       });
       const gate = gateState(updated);
       const unchosen = saved.blocks.filter((b) => b.chosen == null).length;
       const lines = [
         `아이디어 분석을 저장했어요: ${analysisLine(analysis)} · 전체 난이도 5 중 ${analysis.chief.flames}.`,
         "달그락 화면의 '설계 정리'가 방금 저장한 분석(비율 그래프·불꽃·항목)을 보여 줘요. 대화에는 비율·항목을 다시 적지 말고 총평만 한두 줄로 말해요.",
-        gate === "need_person" ? "이제 사용자에게 '설계 정리'를 보고 괜찮으면 '빌드 시작'을 눌러 달라고 안내하세요. 사람만 누를 수 있어요. 누르기 전에는 영역별 설계 도구가 거절돼요." : seeded ? `빌드가 시작된 프로젝트라 새 항목 ${seeded}개를 영역별 방의 작업 카드로 나눠 넣었어요.` : "",
+        gate === "need_person" ? "이제 사용자에게 '설계 정리'를 보고 괜찮으면 '설계 받기'를 눌러 달라고 안내하세요. 사람만 누를 수 있어요. 누르기 전에는 영역별 설계 도구가 거절돼요." : seeded ? `빌드가 시작된 프로젝트라 새 항목 ${seeded}개를 영역별 방의 작업 카드로 나눠 넣었어요.` : "",
         `급 안내를 저장했어요: ${saved.label} (${MOTION[saved.motion]} · ${BRAIN[saved.brain]}).`,
         territory.verified ? territory.note : "서버 판정: 아직 달그락에서 실물로 확인되지 않은 영역이에요. 사용자에게 그대로 알리되 길을 막지는 마세요.",
         saved.checkAt.length ? `위험·법규 영역: ${saved.checkAt.map((c) => c.label).join(", ")} — 안전 검토에 필수 항목이 붙었어요. 법규는 단정하지 말고 확인할 곳을 안내하세요: ${saved.checkAt.flatMap((c) => c.where).slice(0, 4).join(" / ")}` : "",

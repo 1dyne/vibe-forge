@@ -47,10 +47,12 @@ export type TurnResult = {
 export const emptyTurn = (error?: unknown): TurnResult => ({ text: "", stopped: null, toolCalls: [], use: noUse(), usd: 0, rounds: 0, web: { searches: 0, fetches: 0 }, sources: [], ...(error === undefined ? {} : { error }) });
 
 const num = (name: string, fallback: number) => { const raw = process.env[name]; const value = raw === undefined || raw.trim() === "" ? fallback : Number(raw); return Number.isFinite(value) && value > 0 ? value : fallback; };
+// 한 턴의 금액 상한 기본값은 1달러다. 지침과 도구 목록이 길어(어림 11만 토큰) 캐시가 식은 첫 호출만으로 0.5달러 가까이 들기 때문에,
+// 예전 기본값 0.5달러로는 모델을 한 번도 부르지 못하고 멈췄다. 상한은 도는 고리를 막는 것이지 첫 호출을 막는 것이 아니다.
 export function turnLimits(instruction = false): TurnLimits {
   return {
     maxToolCalls: num(instruction ? "WEB_AI_INSTRUCTION_MAX_TOOL_CALLS" : "WEB_AI_MAX_TOOL_CALLS", instruction ? 32 : 16),
-    maxUsd: num(instruction ? "WEB_AI_INSTRUCTION_MAX_USD" : "WEB_AI_MAX_TURN_USD", instruction ? 2 : 0.5),
+    maxUsd: num(instruction ? "WEB_AI_INSTRUCTION_MAX_USD" : "WEB_AI_MAX_TURN_USD", instruction ? 2 : 1),
     maxMs: num(instruction ? "WEB_AI_INSTRUCTION_MAX_SECONDS" : "WEB_AI_MAX_TURN_SECONDS", instruction ? 480 : 180) * 1000,
     maxTokensPerCall: num("WEB_AI_MAX_OUTPUT_TOKENS", 8000)
   };

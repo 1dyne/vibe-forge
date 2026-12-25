@@ -6,6 +6,7 @@ import { qaOf, qaProgress } from "./qa";
 import { isComplete, releaseOf } from "./release";
 import { pendingSafety } from "./safety";
 import { workflowFor } from "./workflow";
+import { effectiveSteps } from "./build-guide/stuck";
 
 // 프로젝트 화면의 뼈대: 사람이 하는 일로 나눈 네 탭.
 //   상상하기(Imagine) → 준비하기(Prepare) → 만들기(Build) → 써 보기(Try)
@@ -96,45 +97,25 @@ export const shopsLeft = (groups: ShopGroup[]) => groups.filter((g) => !g.ordere
 // ── 3D 출력 ─────────────────────────────────────────────────────────────────
 /** 출력 날을 적어 두는 자리. 작업대의 '기다리는 것'과 같은 기록(board의 delivery)을 쓴다 */
 export const PRINT_LABEL = "3D 출력";
-export type PrintInfo = { needed: boolean; hours: number | null; sizeMm: [number, number, number] | null; date: string | null; done: boolean };
+/** 출력이 필요한지와 출력일. 크기·시간은 여기서 어림하지 않는다: 서버가 제작 파일에서 잰 값(/api/projects/[id]/shape)을 화면이 읽는다 */
+export type PrintInfo = { needed: boolean; date: string | null; done: boolean };
 
 export function printInfo(project: LocalProject): PrintInfo {
   const regions = project.housing?.regions ?? [];
   const needed = regions.some((r) => r.method.startsWith("print_")) || (!regions.length && !!project.buildPlan?.fabrication.needs3DPrint);
-  const shape = project.productForm?.partsOnly ? [] : project.productForm?.shape ?? [];
-  let sizeMm: PrintInfo["sizeMm"] = null;
-  if (shape.length) {
-    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-    for (const s of shape) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], s.position[i] - s.size[i] / 2); hi[i] = Math.max(hi[i], s.position[i] + s.size[i] / 2); }
-    sizeMm = [0, 1, 2].map((i) => Math.round(hi[i] - lo[i])) as [number, number, number];
-  } else if (project.build) { const e = project.build.blueprint.enclosure; sizeMm = [e.widthMm, e.depthMm, e.heightMm]; }
   const record = boardOf(project).real.deliveries.find((d) => d.label === PRINT_LABEL);
-  return { needed, hours: project.housing?.totals.timeHours ?? null, sizeMm, date: record?.expectedAt ?? null, done: record?.status === "arrived" };
-}
-export const hoursText = (hours: number | null) => hours == null ? "시간 미정" : hours < 1 ? `약 ${Math.round(hours * 60)}분` : `약 ${Math.round(hours * 10) / 10}시간`;
-export const sizeText = (size: [number, number, number] | null) => size ? `${size[0]}×${size[1]}×${size[2]}mm` : "크기 미정";
-
-// ── 조립: 지금 한 단계 ─────────────────────────────────────────────────────
-export type StepNow = { index: number; total: number; done: number };
-/** 지금 할 조립 단계(0부터). 미리 해 둔 단계와 이미 했다고 적은 단계는 건너뛴다. 다 했으면 index는 total */
-export function stepNow(project: LocalProject): StepNow | null {
-  const steps = project.assembly?.steps ?? [];
-  if (!steps.length) return null;
-  const reported = new Set((project.assemblyReports ?? []).filter((r) => !r.cardId).map((r) => r.step));
-  const isDone = (i: number) => !!steps[i].prepared || reported.has(i + 1);
-  const index = steps.findIndex((_, i) => !isDone(i));
-  return { index: index < 0 ? steps.length : index, total: steps.length, done: steps.filter((_, i) => isDone(i)).length };
+  return { needed, date: record?.expectedAt ?? null, done: record?.status === "arrived" };
 }
 
-/** 작업 목표: 오늘 끝나면 손에 쥐게 될 것 한 줄 */
-export function todayGoal(project: LocalProject): string {
-  const now = stepNow(project);
-  const release = releaseOf(project);
-  if (release.current > 1) { const open = qaOf(project).issues.filter((i) => i.status === "open").length; return open ? `v${release.current} · 고칠 것 ${open}개` : `v${release.current} 다시 확인`; }
-  if (!now) return "조립 순서";
-  if (now.index >= now.total) return "조립 완료";
-  const stage = project.assembly!.stage.trim();
-  return stage ? `${stage}` : project.assembly!.steps[now.total - 1].title;
+// ── 만들기: 어디까지 했나 ───────────────────────────────────────────────────
+export type BuildProgress = { done: number; total: number; finished: boolean };
+/** 만들기 가이드(lib/build-guide)의 단계 가운데 끝낸 수. 가이드가 아직 없으면 null */
+export function buildProgress(project: LocalProject): BuildProgress | null {
+  const record = project.buildGuide;
+  if (!record?.guide.steps.length) return null;
+  const steps = effectiveSteps(record.guide, record.state);
+  const done = steps.filter((s) => { const status = record.state.results[s.id]?.status; return status === "done" || status === "skipped"; }).length;
+  return { done, total: steps.length, finished: done >= steps.length };
 }
 
 // ── 지금 어느 탭인가 ───────────────────────────────────────────────────────
@@ -165,30 +146,30 @@ export const tabLocked = (project: LocalProject, tab: TabId) => TAB_ORDER.indexO
 /** 지금 어디까지 왔는지 한 줄. 짧은 명사로 쓴다(풀어 쓴 문장은 화면을 글로 채운다) */
 export function whereLine(project: LocalProject, tab: TabId): string {
   const started = workflowFor(project).phase === "workshop";
-  if (tab === "imagine") return { talk: "아이디어 정리 중", confirm: "설계 받을 차례", designing: "설계 중", ready: "빌드 준비 끝", started: "설계 완료" }[imagineState(project)];
+  if (tab === "imagine") return { talk: "아이디어 정리", confirm: "아이디어 확인", designing: "설계 중", ready: "설계 확인", started: "설계 완료" }[imagineState(project)];
   if (tab === "prepare") {
-    if (!started) return "빌드 시작 뒤 열려요";
+    if (!started) return "빌드 시작 뒤";
     const groups = shopGroups(project);
     const left = shopsLeft(groups);
     if (!groups.length) return "살 것 없음";
-    return left.length ? `결제 남은 가게 ${left.length}곳` : "주문 완료";
+    return left.length ? `주문 전 ${left.length}곳` : "주문 완료";
   }
   if (tab === "build") {
-    if (!started) return "준비 뒤 열려요";
-    const now = stepNow(project);
-    if (!now) return "조립 순서 준비 중";
-    return now.index >= now.total ? "조립 완료" : `조립 ${now.index + 1}/${now.total}`;
+    if (!started) return "빌드 시작 뒤";
+    const now = buildProgress(project);
+    if (!now) return "순서 준비 중";
+    return now.finished ? "조립 완료" : `${Math.min(now.done + 1, now.total)}/${now.total} 단계`;
   }
   const release = releaseOf(project);
   if (release.status === "complete") return `v${release.current} 완성`;
   const qa = qaProgress(qaOf(project));
-  if (!started || !qa.enabled) return "제작 뒤 열려요";
-  return qa.unanswered ? `확인 남은 것 ${qa.unanswered}개` : "확인 완료";
+  if (!started || !qa.enabled) return "만든 뒤";
+  return qa.unanswered ? `확인 ${qa.unanswered}개 남음` : "확인 완료";
 }
 
 // ── 탭마다 주 버튼 하나 ─────────────────────────────────────────────────────
 export type PrimaryAct = "confirm" | "start" | "ordered" | "built";
-export type Primary = { label: string; act: PrimaryAct; disabled: boolean };
+export type Primary = { label: string; act: PrimaryAct; disabled: boolean; /** 아직 앞의 일이 남았을 때: 누를 수는 있지만 눈에 띄지 않게 둔다 */ quiet?: boolean };
 /** 그 탭의 주 버튼. 써 보기는 나가는 길이 셋이라 여기에 없다 */
 export function primaryFor(project: LocalProject, tab: TabId): Primary | null {
   const started = workflowFor(project).phase === "workshop";
@@ -202,7 +183,7 @@ export function primaryFor(project: LocalProject, tab: TabId): Primary | null {
   }
   if (!started) return null;
   if (tab === "prepare") return shopsLeft(shopGroups(project)).length ? { label: "다 주문했어요", act: "ordered", disabled: false } : null;
-  if (tab === "build") return qaOf(project).enabled || isComplete(project) ? null : { label: "다 만들었어요", act: "built", disabled: false };
+  if (tab === "build") { if (qaOf(project).enabled || isComplete(project)) return null; const now = buildProgress(project); return { label: "다 만들었어요", act: "built", disabled: false, ...(now && !now.finished ? { quiet: true } : {}) }; }
   return null;
 }
 /** 빌드 시작 한 번이 차례로 부르는 예전 승인 셋. 이미 지난 것은 빼고 남은 것만 돌려준다 */

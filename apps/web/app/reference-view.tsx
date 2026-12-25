@@ -39,7 +39,7 @@ export function ReferenceView({ project, onProject, connectorOnly = false }: { p
     <ul className="ref-marks" aria-label="설계 자리">
       {([["buildPlan", "설계도"], ["circuit", "회로"], ["productForm", "완성품 형태"], ["firmware", "펌웨어"]] as const).map(([k, label]) => <li key={k}><span className={`pill ${marks[k] ? "pass" : "unknown"}`}>{marks[k] ? ORIGIN_MARK : brief.applied?.[k] ? "원작과 달라졌어요" : "아직 안 넣었어요"}</span> {label}</li>)}
     </ul>
-    {!brief.applied && <p className="notice">아직 설계 자리에 넣지 않았어요. '빌드 시작'을 누른 뒤 {talk}에 "원작을 설계에 넣어 줘"라고 말해 주세요.</p>}
+    {!brief.applied && <p className="notice">아직 설계 자리에 넣지 않았어요. '설계 받기'를 누른 뒤 {talk}에 "원작을 설계에 넣어 줘"라고 말해 주세요.</p>}
     {brief.applied && brief.applied.skipped.length > 0 && <details><summary>넣지 못한 것 {brief.applied.skipped.length}개</summary><ul>{brief.applied.skipped.map((s, i) => <li key={i}>{s}</li>)}</ul></details>}
 
     <section aria-labelledby="ref-decide-title">

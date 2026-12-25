@@ -14,7 +14,7 @@ import { isJoRecord, recordTitle } from "./jo";
 //   커넥터·연결 앱·웹 안의 AI 세 경로가 똑같이 된다. 말이 아직 없으면 프로젝트에 잠깐 두었다가(docPending) 다음 말에 붙인다.
 // - 간단히 보기가 기본이다: 구역마다 한 줄 요약(brief)과 꼭 볼 값만 보이고, 긴 설명·항목·출처·확인하지 못한 것(unknowns)은
 //   '자세히 보기'를 켜야 나온다(DocFact.detail, DocSection.lines·unknowns). 문서 맨 위에는 docAttention이 고른 것만 둔다:
-//   사람이 꼭 검토할 것(고칠 것·승인을 기다리는 수정안)과 사람이 답해 줘야 하는 것(빌드 시작·내 차례 카드·할 일).
+//   사람이 꼭 검토할 것(고칠 것·승인을 기다리는 수정안)과 사람이 답해 줘야 하는 것(설계 받기·내 차례 카드·할 일).
 // 화면은 app/design-doc-view.tsx. 여기는 계산만 한다(브라우저와 테스트가 같이 읽는다).
 
 export const DOC_ITEM_ID = "document:design";
@@ -248,7 +248,7 @@ export function designDoc(project: LocalProject | null | undefined): DocSection[
   try {
     {
       const lines: DocLine[] = [];
-      if (gateState(p) === "need_person") lines.push({ title: "아이디어 분석을 보고 '빌드 시작'을 눌러 주세요", text: "누르면 영역별로 나눠 작업을 시작해요." });
+      if (gateState(p) === "need_person") lines.push({ title: "아이디어 분석을 보고 '설계 받기'를 눌러 주세요", text: "누르면 영역별로 나눠 작업을 시작해요." });
       const next = viewBoard(boardOf(p)).nextForPerson;
       if (next) lines.push({ title: next.title, text: next.ask });
       for (const task of (p.tasks ?? []).filter((t) => t.status === "ready").slice(0, 3)) lines.push({ title: task.title, text: task.plain });
@@ -278,7 +278,7 @@ export function docAttention(project: LocalProject | null | undefined): { review
   try { for (const x of pendingProposals(project)) review.push({ key: `proposal:${x.id}`, title: `수정안: ${x.title}`, text: `${x.reason} · 작업대에서 승인하거나 거절해 주세요.` }); } catch { /* 예전 기록 */ }
   for (const s of designDoc(project)) for (const f of s.facts) if (f.flag === "warn") review.push({ key: `${s.key}:${f.label}:${f.value}`, title: f.label, text: f.value, section: s.key });
   try {
-    if (gateState(project) === "need_person") asks.push({ key: "build_start", kind: "build_start", title: "아이디어 분석을 보고 '빌드 시작'을 눌러 주세요", text: "누르면 영역별로 나눠 작업을 시작해요. 바꿀 것이 있으면 누르기 전에 대장에게 말해 주세요." });
+    if (gateState(project) === "need_person") asks.push({ key: "build_start", kind: "build_start", title: "아이디어 분석을 보고 '설계 받기'를 눌러 주세요", text: "누르면 영역별로 나눠 작업을 시작해요. 바꿀 것이 있으면 누르기 전에 대장에게 말해 주세요." });
     const next = viewBoard(boardOf(project)).nextForPerson;
     if (next) asks.push({ key: `card:${next.cardId}`, kind: "card", title: next.title, text: next.ask });
     for (const task of (project.tasks ?? []).filter((t) => t.status === "ready")) asks.push({ key: `task:${task.id}`, kind: "task", title: task.title, text: task.plain, taskId: task.id });
