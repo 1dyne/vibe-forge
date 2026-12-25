@@ -105,7 +105,7 @@ describe("설계 정리 문서: 저장된 데이터로만, 있는 구역만", ()
 
   it("'다음에 할 일'은 사람 차례가 있을 때만 나온다. 예전 기록(새 칸 없음, 모양이 다른 값)에도 깨지지 않는다", () => {
     const p: LocalProject = { ...base(), scope: scope(), buildStart: { startedAt: null } };
-    expect(designDoc(p).find((s) => s.key === "next")!.lines[0].title).toContain("빌드 시작");
+    expect(designDoc(p).find((s) => s.key === "next")!.lines[0].title).toContain("설계 받기");
     expect(keys({ ...p, buildStart: { startedAt: "2026-12-08T06:00:00.000Z", by: "person" } })).not.toContain("next");
     const broken = { ...base(), build: { blueprint: {} }, tasks: undefined } as unknown as LocalProject;
     expect(() => designDoc(broken)).not.toThrow();

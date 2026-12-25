@@ -138,7 +138,7 @@ describe("영수증과 가격대 (set_build_plan의 cost.receipt)", () => {
     const { context, vault, token } = await setup("예산 있는 사람");
     await withVault(vault, async () => {
       const id = ((await callTool("create_project", { idea: "책상 로봇", plan }, context)).structuredContent as { id: string }).id;
-      // 분석을 저장하고 사람이 '빌드 시작'을 누른 뒤의 일이다 (그 전에는 설계 도구가 거절된다)
+      // 분석을 저장하고 사람이 '설계 받기'를 누른 뒤의 일이다 (그 전에는 설계 도구가 거절된다)
       await callTool("set_project_scope", { projectId: id, scope: scope() }, context);
       expect((await pressBuildStart(token, id)).status).toBe(200);
       // 예산 1억을 넘는 값도 받는다(상한 100억)
@@ -164,7 +164,7 @@ describe("영수증과 가격대 (set_build_plan의 cost.receipt)", () => {
     const { context, vault, token } = await setup("서보를 가진 사람");
     await withVault(vault, async () => {
       const id = ((await callTool("create_project", { idea: "책상 로봇", plan }, context)).structuredContent as { id: string }).id;
-      // 분석을 저장하고 사람이 '빌드 시작'을 누른 뒤의 일이다 (그 전에는 설계 도구가 거절된다)
+      // 분석을 저장하고 사람이 '설계 받기'를 누른 뒤의 일이다 (그 전에는 설계 도구가 거절된다)
       await callTool("set_project_scope", { projectId: id, scope: scope() }, context);
       expect((await pressBuildStart(token, id)).status).toBe(200);
       const profile = { projectId: id, coreBehavior: "고개를 돌린다", tools: [], toolsConfirmed: true, firmwareExperience: "none", budgetKRW: 21000 };

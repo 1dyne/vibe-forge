@@ -80,7 +80,7 @@ export default function InstructionView({ projectId }: { projectId: string | nul
   useEffect(() => { if (!projectId) return; try { const v = Number(localStorage.getItem(STARTED_KEY(projectId))); if (v && Date.now() - v < RUN_LIMIT_MS) setStartedAt(v); } catch { /* 없어도 된다 */ } }, [projectId]);
 
   const state = project ? instructionState(project) : null;
-  // 분석 먼저: 빌드 시작 전에는 이 단추가 아이디어 분석만 만든다. 사람이 분석을 보고 빌드 시작을 눌러야 조립 설명서로 간다
+  // 분석 먼저: 설계 받기 전에는 이 단추가 아이디어 분석만 만든다. 사람이 분석을 보고 설계 받기를 눌러야 조립 설명서로 간다
   const gate = project ? gateState(project) : null;
   const analyzing = !!analysisAt && gate === "need_analysis" && Date.now() - analysisAt < 6 * 60_000;
   useEffect(() => { if (!analyzing) return; const t = setInterval(() => void load(), 4000); return () => clearInterval(t); }, [analyzing, load]);
@@ -93,10 +93,10 @@ export default function InstructionView({ projectId }: { projectId: string | nul
   useEffect(() => { if (project && viewable(project) && !running) track("instruction_view", { entry: currentEntry("main"), complete: !!state?.complete }); }, [project?.id, project && viewable(project), running]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 시작: 대장간의 "내 조립 설명서 받기" 카드와 같은 요청(instruction:true). 사람이 눌러야만 시작한다(저절로 돈을 쓰지 않는다).
-  // 사람이 분석을 보고 누르는 '빌드 시작'. 작업대의 같은 단추와 같은 요청이다
+  // 사람이 분석을 보고 누르는 '설계 받기'. 작업대의 같은 단추와 같은 요청이다
   async function pressBuildStart(input: Record<string, unknown>) {
     if (!project || busy) return;
-    setBusy("빌드를 시작하는 중이에요"); setStartError("");
+    setBusy("설계를 시작하는 중이에요"); setStartError("");
     try {
       const r = await fetch(`/api/projects/${project.id}/workflow`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
       const b = await r.json().catch(() => ({}));
@@ -128,7 +128,7 @@ export default function InstructionView({ projectId }: { projectId: string | nul
   if (gate === "need_person" && project.scope?.analysis) return <main className="instruction"><section className="ins-analysis scope-view">
     <p className="ins-eyebrow">내 조립 설명서</p>
     <h1>“{project.name}” 아이디어 정리</h1>
-    <p className="ins-muted">조립 설명서를 만들기 전에 먼저 봐 주세요. 이대로 좋으면 아래 <b>빌드 시작</b>을 누르고, 이어서 조립 설명서를 받으면 돼요.</p>
+    <p className="ins-muted">조립 설명서를 만들기 전에 먼저 봐 주세요. 이대로 좋으면 아래 <b>설계 받기</b>를 누르고, 이어서 조립 설명서를 받으면 돼요.</p>
     {startError && <p className="ins-error" role="alert">{startError}</p>}
     <AnalysisView project={project} analysis={project.scope.analysis} busy={!!busy} talk="" onAction={(input) => void pressBuildStart(input)} />
   </section></main>;
@@ -156,7 +156,7 @@ function Start({ project, ai, busy, error, onStart, analysisFirst }: { analysisF
     <img src="/characters/idle.png" alt="" width={110} height={110} />
     <p className="ins-eyebrow">내 조립 설명서</p>
     <h1>“{project.name}”<br />조립 설명서를 받아 볼까요?</h1>
-    {analysisFirst && <p className="ins-muted"><b>먼저 아이디어 정리부터 보여 드려요.</b> 어떤 개발이 얼마나 들어가는지와 어려운 곳을 보고, 이대로 좋으면 빌드 시작을 누른 뒤 조립 설명서를 받아요.</p>}
+    {analysisFirst && <p className="ins-muted"><b>먼저 아이디어 정리부터 보여 드려요.</b> 어떤 개발이 얼마나 들어가는지와 어려운 곳을 보고, 이대로 좋으면 설계 받기를 누른 뒤 조립 설명서를 받아요.</p>}
     <p className="ins-muted">한 번 누르면 달그락이 묻지 않고 <b>완성품 모양 → 설계도와 어림 비용 → 회로 → 하우징 → 조립 순서</b>까지 만들어요. 모르는 것은 처음 만드는 사람 기준으로 정하고 “가정했어요”라고 표시해요. 몇 분 걸려요.</p>
     <p className="ins-muted small">{path === "server" ? <>달그락 AI가 만들고, 쓴 만큼 잔액에서 빠져요. 보통 0.5달러(약 700원) 안팎이에요(어림값).{ai?.webAi ? ` 지금 잔액 약 ${ai.webAi.balanceKrw.toLocaleString("ko-KR")}원.` : ""}</> : path === "helper" ? "내 컴퓨터의 연결 앱이 만들어요. 잔액은 줄지 않아요." : path === "own" ? "지금은 웹 안의 AI를 쓸 수 없어요. 아래 방법으로 내 AI를 연결하면 바로 시작할 수 있어요." : "누가 만들지 확인하는 중이에요."}</p>
     <button className="ins-btn primary" disabled={!!busy || path === "own" || path === null} onClick={onStart}>{busy || (analysisFirst ? "아이디어 정리 먼저 보기" : "내 조립 설명서 받기")}</button>

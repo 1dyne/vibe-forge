@@ -1,5 +1,5 @@
 // 대화 화면의 규칙 네 가지:
-//   1. '조립 설명서 받기'는 아이디어 정리가 끝난 뒤(분석이 있고 사람이 빌드 시작을 누른 뒤)에만 권한다
+//   1. '조립 설명서 받기'는 아이디어 정리가 끝난 뒤(분석이 있고 사람이 설계 받기를 누른 뒤)에만 권한다
 //   2. 대화 안의 분석 카드는 저장된 분석으로만 그린다(어느 말에 붙는지 포함)
 //   3. 답을 기다리는 동안의 진행 목록은 실제로 온 사건으로만 만든다
 //   4. 모든 도구에 화면용 이름표가 있다
@@ -83,7 +83,7 @@ describe("조립 설명서를 권하는 때 (아이디어 정리가 끝난 뒤)"
     expect(suggestNext(fresh)).toBeNull();
   });
 
-  it("분석이 저장돼도 사람이 빌드 시작을 누르기 전에는 권하지 않는다", async () => {
+  it("분석이 저장돼도 사람이 설계 받기를 누르기 전에는 권하지 않는다", async () => {
     const p = await setup("분석만 본 사람");
     expect((await p.call("set_project_scope", { projectId: p.id, scope: sampleScope() })).isError).toBeFalsy();
     const mid = await p.read(p.id);
@@ -95,8 +95,8 @@ describe("조립 설명서를 권하는 때 (아이디어 정리가 끝난 뒤)"
     expect(suggestNext(mid)).toBeNull();
   });
 
-  it("분석이 있고 사람이 빌드 시작을 누르면 그때부터 권한다. 형태가 생기거나 '하나씩 정하며'를 고르면 다시 거둔다", async () => {
-    const p = await setup("빌드 시작한 사람");
+  it("분석이 있고 사람이 설계 받기를 누르면 그때부터 권한다. 형태가 생기거나 '하나씩 정하며'를 고르면 다시 거둔다", async () => {
+    const p = await setup("설계 받기한 사람");
     await p.call("set_project_scope", { projectId: p.id, scope: sampleScope() });
     expect((await pressBuildStart(p.token, p.id)).status).toBe(200);
     const started = await p.read(p.id);
@@ -109,7 +109,7 @@ describe("조립 설명서를 권하는 때 (아이디어 정리가 끝난 뒤)"
     expect(wantsInstruction({ ...started, productForm: {} as LocalProject["productForm"] })).toBe(false);
   });
 
-  it("빌드 시작 문이 생기기 전의 프로젝트(누를 단추가 없다)는 분석이 있을 때만 권한다. 앱·게임에는 권하지 않는다", async () => {
+  it("설계 받기 문이 생기기 전의 프로젝트(누를 단추가 없다)는 분석이 있을 때만 권한다. 앱·게임에는 권하지 않는다", async () => {
     const p = await setup("예전 프로젝트");
     await p.edit(p.id, (x) => { delete x.buildStart; });
     const legacy = await p.read(p.id);
@@ -194,7 +194,7 @@ describe("분석은 설계 정리에 그리고, 대화에는 칩만 둔다 (저�
     expect(open).toContain('aria-label="난이도 5 중 5"');
     expect((open.match(/<svg class="on"/g) ?? []).length).toBe(4 + 3 + 2 + 5); // 전체 + 세 영역
     expect(open).toContain("걸음 순간 찾기 · 잘못된 걸음 판단 · 휴대폰 앱 외 2개");
-    // 문서: 분석 구역에 그래프와 총평, 그리고 사람이 누르는 '빌드 시작'
+    // 문서: 분석 구역에 그래프와 총평, 그리고 사람이 누르는 '설계 받기'
     const p = await setup("설계 정리를 보는 사람");
     await p.call("set_project_scope", { projectId: p.id, scope: sampleScope() });
     const project = await p.read(p.id);
@@ -205,7 +205,7 @@ describe("분석은 설계 정리에 그리고, 대화에는 칩만 둔다 (저�
     expect(doc).toContain('data-section="analysis"');
     expect(doc).toContain("방금 바뀜");
     expect(doc).toContain('role="img" aria-label="개발 비율:');
-    expect(doc).toContain(">빌드 시작</button>");
+    expect(doc).toContain(">설계 받기</button>");
     expect(doc).toContain("항목 전체 보기");
     // 대화 화면은 분석 카드를 그리지 않고 칩 한 줄만 둔다
     const source = await readFile(path.join(__dirname, "..", "apps", "web", "app", "project-workspace.tsx"), "utf8");

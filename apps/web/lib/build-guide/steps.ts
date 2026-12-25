@@ -420,7 +420,8 @@ const IRREVERSIBLE = new Set<JoinMethod>(["tape", "glue", "heat_insert"]);
 function printSteps(jobs: PrintJob[], where: GuideStep["where"]): GuideStep[] {
   if (!jobs.length) return [];
   const total = jobs.every((j) => j.minutes != null) ? jobs.reduce((sum, j) => sum + j.minutes!, 0) : null;
-  const rough = jobs.some((j) => j.basis === "rough");
+  // 하우징 계획에 적힌 시간이 아니면 계산으로 낸 값이다. 실제 프린터와 다를 수 있어 어림이라고 적는다
+  const rough = jobs.some((j) => j.basis === "rough" || j.basis === "estimator");
   const big = jobs.filter((j) => j.fitsBed === false).map((j) => j.name);
   const parts = jobs.map((j) => part(j.regionId, j.name));
   return [

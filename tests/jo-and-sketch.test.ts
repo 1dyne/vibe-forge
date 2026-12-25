@@ -1,6 +1,6 @@
 // 알파 피드백으로 바꾼 규칙:
 //   1. 대장은 이야기하고 조가 받아 적는다: 사람이 입력칸에 쓴 말이 아닌 기록은 대화에 말풍선으로 끼지 않고 조의 한 줄로 접힌다
-//   2. 아이디어 단계('빌드 시작' 전)에도 3D·그림을 작업대에 띄울 수 있다 (show_concept)
+//   2. 아이디어 단계('설계 받기' 전)에도 3D·그림을 작업대에 띄울 수 있다 (show_concept)
 //   3. 설계가 바뀌어 필요 없어진 할 일은 닫는다 (close_tasks)
 //   4. 설계 정리의 맨 위에는 확인할 것과 답할 것만 올린다
 //   5. 대화에 사진 말고 파일도 붙일 수 있다. 못 받는 파일은 이유와 함께 거절한다
@@ -72,7 +72,7 @@ describe("대장은 이야기하고, 조가 받아 적는다", () => {
     expect(isJoRecord({ role: "user", text: "체크리스트가 뭐예요?" })).toBe(false);
     expect(isJoRecord({ role: "assistant", text: "안내", shared: true, auto: true })).toBe(false);
   });
-  it("분석을 저장한 기록과 체크리스트 기록은 조의 것으로 남는다. 두 번째 저장부터는 빌드 시작을 다시 권하지 않는다", async () => {
+  it("분석을 저장한 기록과 체크리스트 기록은 조의 것으로 남는다. 두 번째 저장부터는 설계 받기를 다시 권하지 않는다", async () => {
     const p = await setup("조 기록");
     await p.call("set_project_scope", { projectId: p.id, scope: sampleScope() });
     const scope2 = sampleScope(); scope2.label = `${scope2.label} 2`;
@@ -81,9 +81,9 @@ describe("대장은 이야기하고, 조가 받아 적는다", () => {
     const saves = after.messages.filter((m) => m.analysis);
     expect(saves).toHaveLength(2);
     expect(saves.every((m) => m.by === "jo" && isJoRecord(m))).toBe(true);
-    expect(saves[0].text).toContain("빌드 시작");
+    expect(saves[0].text).toContain("설계 받기");
     expect(saves[1].text).toContain("설계 정리를 고쳤어요");
-    expect(saves[1].text).not.toContain("빌드 시작");
+    expect(saves[1].text).not.toContain("설계 받기");
   });
   it("웹 AI 규칙과 도구 안내에 역할 나눔이 들어 있다", () => {
     expect(rulesText("work")).toMatch(/조/);
@@ -93,7 +93,7 @@ describe("대장은 이야기하고, 조가 받아 적는다", () => {
 });
 
 describe("아이디어 단계에서 3D·그림을 작업대에 띄운다 (show_concept)", () => {
-  it("빌드 시작 전에도 된다. 작업대에 '스케치'가 생기고, 사람 몸 에셋 옆에 도형이 놓인다", async () => {
+  it("설계 받기 전에도 된다. 작업대에 '스케치'가 생기고, 사람 몸 에셋 옆에 도형이 놓인다", async () => {
     const p = await setup("스케치");
     expect(gateState(await p.read(p.id))).toBe("need_analysis");
     const shown = await p.call("show_concept", { projectId: p.id, title: "트래커 부착 위치 초안", note: "어림이에요",
@@ -161,7 +161,7 @@ describe("필요 없어진 할 일 닫기와 설계 정리의 '확인·답'", ()
     expect(asks.some((a) => a.title.includes("휴대폰"))).toBe(true);
     expect((await p.call("close_tasks", { projectId: p.id, taskIds: [old.id], reason: "다시" })).isError).toBe(true);
   });
-  it("분석을 저장하면 '빌드 시작'이 답할 것에 오른다. 조사에서 확인하지 못한 것은 본문이 아니라 따로 모인다", async () => {
+  it("분석을 저장하면 '설계 받기'가 답할 것에 오른다. 조사에서 확인하지 못한 것은 본문이 아니라 따로 모인다", async () => {
     const p = await setup("확인");
     await p.call("set_project_scope", { projectId: p.id, scope: sampleScope() });
     const after = await p.read(p.id);

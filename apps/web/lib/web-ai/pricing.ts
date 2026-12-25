@@ -93,7 +93,8 @@ export function tokensText(use: TokenUse | undefined | null): string {
 export const noUse = (): TokenUse => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 
 /** 화면에 보일 원 단위 어림. 환율은 USD_KRW(기본 1,400원, 어림값) */
-export const usdToKrw = (usd: number) => Math.round(usd * (envNumber("USD_KRW") ?? 1400));
+export const usdKrwRate = () => { const rate = envNumber("USD_KRW"); return rate && rate > 0 ? rate : 1400; };
+export const usdToKrw = (usd: number) => Math.round(usd * usdKrwRate());
 export const krwText = (usd: number) => {
   const krw = usdToKrw(usd);
   return krw < 10 && usd > 0 ? "10원 미만" : `약 ${krw.toLocaleString("ko-KR")}원`;

@@ -5,7 +5,7 @@ import type { AgentId } from "./project-types";
 import { MAX_CONCEPT_HTML_CHARS, liveHtmlProblems } from "./live-concept";
 
 // 아이디어 스케치: 아직 설계가 정해지지 않은 단계에서도 달그락이 "이렇게 생겼어요 / 여기에 달아요"를
-// 3D 도형이나 그림 한 장으로 작업대에 바로 보여 주는 것. 설계가 아니라 이야기용 그림이라 '빌드 시작' 전에도 된다.
+// 3D 도형이나 그림 한 장으로 작업대에 바로 보여 주는 것. 설계가 아니라 이야기용 그림이라 '설계 받기' 전에도 된다.
 // - 3D: 기본 도형(상자·공·원기둥·원뿔)을 mm로 놓고, 기본 제공 에셋(사람 몸·몸속 구조·로봇 부품, lib/assets)을 이름으로 불러 함께 놓는다.
 // - 그림: PNG·JPEG·WEBP 한 장(dataUrl) 또는 SVG 글. SVG는 <img>로만 그리므로 스크립트가 돌지 않는다. 그래도 위험한 태그는 받지 않는다.
 // 화면은 app/concept-view.tsx, 도구는 lib/tools/concept-tools.ts. 이 파일은 브라우저도 읽는다(node 모듈을 쓰지 않는다).

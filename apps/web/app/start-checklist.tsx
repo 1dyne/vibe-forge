@@ -9,7 +9,7 @@ import { ideaBuildingDone } from "../lib/analysis";
 // 실제로 하게 만드는 일은 이 세 줄이 맡는다. 셋 다 끝나면 조용히 사라진다.
 // 세 번째 줄은 쓰는 길에 따라 다르다: 웹에서 바로 쓰는 사람(path "server")에게는 다음 행동인 "조립 설명서 받기",
 // 내 AI(커넥터·연결 앱)를 고른 사람에게만 "내 AI에 연결하기". 길을 아직 모르면(null) 연결 안내를 둔다.
-// 조립 설명서는 아이디어 정리가 끝난 뒤(분석이 있고 사람이 빌드 시작을 누른 뒤)에만 권한다. 그 전에는 같은 자리에 "아이디어 정리하기"를 둔다.
+// 조립 설명서는 아이디어 정리가 끝난 뒤(분석이 있고 사람이 설계 받기를 누른 뒤)에만 권한다. 그 전에는 같은 자리에 "아이디어 정리하기"를 둔다.
 export default function StartChecklist({ projects, onIdea, onProfile, onConnect, path = null, onInstruction, onAnalysis }: {
   projects: LocalProject[];
   onIdea: () => void; onProfile: () => void; onConnect: () => void;

@@ -366,7 +366,7 @@ async function session(name: string) {
 }
 type S = Awaited<ReturnType<typeof session>>;
 
-/** 회로 앞의 일들(분석 → 사람의 빌드 시작 → 프로필 → 형태 → 설계도)을 짧게 채운다 */
+/** 회로 앞의 일들(분석 → 사람의 설계 받기 → 프로필 → 형태 → 설계도)을 짧게 채운다 */
 async function prepare(s: S, name: string, idea: string, board: { choice: string; model: string }, internals: Array<{ ref: string; label: string }>) {
   const created = await s.ok("create_project", { idea, plan: { projectName: name, oneLiner: idea.slice(0, 60), reply: "어떤 물건인지 먼저 자리를 잡아 볼게요.", slotUpdates: [], tasks: [] } });
   const projectId = created.structuredContent!.id as string;

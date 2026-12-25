@@ -9,9 +9,11 @@ import { USAGE_KEYS, USAGE_LABEL, USAGE_NONE_LABEL, type UsageKey, type UsageRep
 // 그래서 고르는 단추는 "연결 앱이 꺼져 있을 때"에만 뜻이 있고, 화면도 그렇게 말한다.
 
 type Line = { at: string; kind: "start" | "turn" | "topup" | "adjust"; what: string; usd: number; balanceUsd: number; tokens?: TokenUse };
-type View = { path: "helper" | "server" | "own"; model?: string | null; webAi: { allowed: boolean; chosen: boolean; balanceUsd: number; balanceKrw: number; spentUsd: number; startUsd: number; mock: boolean } | null; lines: Line[]; usage?: UsageReport };
+type View = { path: "helper" | "server" | "own"; model?: string | null; webAi: { allowed: boolean; chosen: boolean; balanceUsd: number; balanceKrw: number; usdKrw?: number; spentUsd: number; startUsd: number; mock: boolean } | null; lines: Line[]; usage?: UsageReport };
 
-const won = (usd: number) => { const krw = Math.round(Math.abs(usd) * 1400); return usd !== 0 && krw < 10 ? "10원 미만" : `약 ${krw.toLocaleString("ko-KR")}원`; };
+// 환율은 서버가 준다(요금 화면과 같은 값. lib/web-ai/pricing.ts의 usdKrwRate). 받기 전에는 어림 기본값.
+let RATE = 1400;
+const won = (usd: number) => { const krw = Math.round(Math.abs(usd) * RATE); return usd !== 0 && krw < 10 ? "10원 미만" : `약 ${krw.toLocaleString("ko-KR")}원`; };
 const usdText = (usd: number) => `${usd < 0 ? "−" : ""}$${Math.abs(usd).toFixed(usd !== 0 && Math.abs(usd) < 0.01 ? 4 : 2)}`;
 const USAGE_COLOR: Record<UsageKey | "none", string> = { cacheWrite: "#c2553d", cacheRead: "#e0a458", input: "#4f86c6", output: "#2e6b5c", web: "#8a63b8", research: "#3aa6a0", other: "#9aa5a0", none: "#d5dbd8" };
 const dateText = (at: string) => new Date(at).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -74,6 +76,7 @@ export default function AiPathPanel() {
   if (hidden) return null;
   if (!view) return error ? <p className="login-error" role="alert">{error}</p> : <p className="muted">쓰는 길을 확인하고 있어요…</p>;
   const ai = view.webAi;
+  if (ai?.usdKrw) RATE = ai.usdKrw;
   const who = whoAnswers(view.path, { webAllowed: !!ai?.allowed, webChosen: !!ai?.chosen, model: view.model });
   return <section className="ai-path" aria-label="누가 답하나요">
     <h3 className="connect-subtitle">지금 누가 답하나요</h3>
@@ -94,7 +97,7 @@ export default function AiPathPanel() {
     {error && <p className="login-error" role="alert">{error}</p>}
     {ai?.allowed && <div className="ai-balance">
       <p><b>남은 잔액 {usdText(ai.balanceUsd)}</b> <span className="muted">({won(ai.balanceUsd)})</span>{ai.mock && <small className="muted"> · 지금은 연습 모드라 비용이 들지 않아요</small>}</p>
-      <p className="muted"><small>가입할 때 시작 한도 ${ai.startUsd.toFixed(2)}를 한 번 넣어 드려요. 첫 설계와 몇 번의 대화에 쓸 수 있는 만큼이에요. 충전은 곧 열려요. 원 금액은 1달러 1,400원으로 어림한 값이에요.</small></p>
+      <p className="muted"><small>가입할 때 시작 한도 ${ai.startUsd.toFixed(2)}를 한 번 넣어 드려요. 첫 설계와 몇 번의 대화에 쓸 수 있는 만큼이에요. 충전은 요금에서 봐요. 원 금액은 1달러 {RATE.toLocaleString("ko-KR")}원으로 어림한 값이에요.</small></p>
       {view.usage && <UsageBreakdown usage={view.usage} />}
       {view.lines.length > 0 && <details className="ai-lines"><summary>쓴 기록 보기</summary>
         <table><thead><tr><th>언제</th><th>무엇에</th><th>얼마</th><th>남은 잔액</th></tr></thead><tbody>

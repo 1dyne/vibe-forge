@@ -2,7 +2,7 @@
 import type { LocalProject } from "../lib/project-types";
 import { AREAS, ITEM_KINDS, gateState, type IdeaAnalysis } from "../lib/analysis";
 
-// 아이디어 분석: 대장 총평 → 영역별 비율 그래프 → 영역별 항목(불꽃 난이도) → 빌드 시작.
+// 아이디어 분석: 대장 총평 → 영역별 비율 그래프 → 영역별 항목(불꽃 난이도) → 설계 받기.
 // '첫 대화' 화면 맨 위에 놓인다(app/scope-view.tsx). 데이터는 달그락이 set_project_scope의 analysis로 넣는다.
 type Act = (input: Record<string, unknown>) => void;
 
@@ -63,8 +63,8 @@ export function AnalysisView({ project, analysis, onAction, busy, talk }: { proj
       <h4 id="an-start-title">이대로 만들기 시작할까요?</h4>
       <p>누르면 위 항목들이 영역별 방(전자회로 · 기구설계 · 소프트웨어 · 제품 디자인)에 작업 카드로 나뉘어 들어가고, 그때부터 달그락이 영역별로 작업해요.</p>
       <p className="muted">바꾸고 싶은 것이 있으면 누르기 전에 {talk} 말해 주세요. 정리를 다시 해 드려요.</p>
-      <button className="primary" type="button" disabled={busy} onClick={() => onAction({ action: "build_start" })}>빌드 시작</button>
+      <button className="primary" type="button" disabled={busy} onClick={() => onAction({ action: "build_start" })}>설계 받기</button>
     </section>}
-    {gate === "started" && <p className="an-started">✓ 빌드를 시작했어요. 위 항목들은 영역별 방의 작업 카드로 들어가 있어요.</p>}
+    {gate === "started" && <p className="an-started">✓ 설계를 시작했어요. 위 항목들은 영역별 방의 작업 카드로 들어가 있어요.</p>}
   </div>;
 }

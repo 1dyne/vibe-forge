@@ -224,12 +224,12 @@ export type MyWork = { title: string; groups: Array<{ key: MyWorkGroup; label: s
 
 /**
  * 프로젝트에서 '사람이' 한 일을 기록에서 모은다. 달그락이 한 일은 넣지 않는다.
- * 정한 것(빌드 시작·승인·고른 것), 만든 것(주문·조립·올리기), 확인한 것(잰 값·QA), 배운 것(조와의 채팅).
+ * 정한 것(설계 받기·승인·고른 것), 만든 것(주문·조립·올리기), 확인한 것(잰 값·QA), 배운 것(조와의 채팅).
  */
 export function myWork(project: LocalProject, max = 8): MyWork {
   const w = project.workflow;
   const decided: string[] = [];
-  if (project.buildStart?.startedAt) decided.push("아이디어 분석을 보고 빌드를 시작했어요");
+  if (project.buildStart?.startedAt) decided.push("아이디어 분석을 보고 설계를 시작했어요");
   if (w?.circuitApprovedAt) decided.push("회로를 확인하고 승인했어요");
   if (w?.mockupApprovedAt) decided.push("3D 목업을 돌려 보고 승인했어요");
   for (const c of project.board?.cards ?? []) if (c.answer && !c.answer.auto && c.prompt && c.prompt.kind !== "request") { const picked = c.prompt.options.find((o) => o.id === c.answer!.choice)?.label ?? c.answer.note; if (picked) decided.push(`${c.title}: ${clip(picked, 60)}`); }
