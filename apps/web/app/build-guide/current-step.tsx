@@ -1,0 +1,109 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { CurrentView } from "../../lib/build-guide/guide";
+import type { StuckSymptom } from "../../lib/build-guide/types";
+import { IconClose, IconNext } from "../icons";
+import { IconBox, IconCamera, IconCheck, IconChip, IconCode, IconDot, IconFlame, IconHand, IconIron, IconMeter, IconPower, IconPrinter, IconQuestion, IconRedo, IconSend, IconWarn, IconWire, IconWrench, KindIcon, SafetyIcon } from "./icons";
+import s from "./build-guide.module.css";
+
+export type StuckInput = { stepId: string; symptomId: string; text?: string; photo?: { name: string; dataUrl: string } };
+
+const SYMPTOM_ICON: Record<StuckSymptom["icon"], typeof IconDot> = {
+  heat: IconFlame, bridge: IconIron, loose: IconWire, find: IconChip, meter: IconMeter, dead: IconPower, fit: IconBox, print: IconPrinter, code: IconCode, other: IconQuestion
+};
+
+/** 사진을 긴 변 1280px JPEG으로 줄여 대화에 실을 수 있게 한다 */
+async function shrink(file: File): Promise<{ name: string; dataUrl: string }> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = url; });
+    const scale = Math.min(1, 1280 / Math.max(img.width, img.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(img.width * scale); canvas.height = Math.round(img.height * scale);
+    canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return { name: file.name || "사진.jpg", dataUrl: canvas.toDataURL("image/jpeg", 0.82) };
+  } finally { URL.revokeObjectURL(url); }
+}
+
+// 지금 단계: 한 번에 하나. 그림, 할 일 한 문장, 다 된 모습, 흔한 실수, 그리고 단추 둘(막혔어요 · 다음).
+export default function CurrentStep({ current, busy = false, error = null, onNext, onStuck, onUnstuck }: {
+  current: CurrentView;
+  busy?: boolean;
+  error?: string | null;
+  /** 이 단계를 끝냈다 */
+  onNext: (stepId: string) => void;
+  /** 막혔어요를 보낸다. 바로 해 볼 것은 다음 view의 current.stuck에 실려 온다 */
+  onStuck: (input: StuckInput) => void;
+  /** 스스로 풀었다 */
+  onUnstuck?: (stuckId: string) => void;
+}) {
+  const { step, stuck } = current;
+  const lines = step.lines?.length ? step.lines : null;
+  const [line, setLine] = useState(0);
+  const [sheet, setSheet] = useState(false);
+  const [symptom, setSymptom] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [photo, setPhoto] = useState<{ name: string; dataUrl: string } | null>(null);
+  useEffect(() => { setLine(0); setSheet(false); setSymptom(null); setText(""); setPhoto(null); }, [step.id, stuck?.id]);
+
+  const lastLine = !lines || line >= lines.length - 1;
+  const stopped = stuck?.adapted === "stopped";
+  const next = () => (lastLine ? onNext(step.id) : setLine(line + 1));
+  const send = () => { if (symptom) onStuck({ stepId: step.id, symptomId: symptom, ...(text.trim() ? { text: text.trim() } : {}), ...(photo ? { photo } : {}) }); };
+
+  return (
+    <section className={s.step} aria-label="지금 단계">
+      <header className={s.stepHead}>
+        <span className={s.kind}><KindIcon kind={step.kind} size={20} /></span>
+        <h2>{step.title}</h2>
+        {step.status === "redo" && <span className={s.badge}><IconRedo size={12} />다시</span>}
+        {step.kind === "fix" && <span className={s.badge}><IconWrench size={12} />고치기</span>}
+        <span className={s.count}>{step.number}/{current.total}</span>
+      </header>
+      {/* 그림은 서버가 회로 기록에서 만든 SVG다(글자는 모두 이스케이프됨, 바깥 그림 없음) */}
+      <div className={s.picture} dangerouslySetInnerHTML={{ __html: current.picture }} />
+      <div className={s.body}>
+        <p className={s.action}>{lines ? lines[line] : step.action}</p>
+        {lines && lines.length > 1 && <div className={s.dots} aria-label={`${line + 1}/${lines.length}`}>{lines.map((_, i) => <i key={i} data-on={i === line} />)}</div>}
+        {/* 부품은 그림에 있으니 글로 다시 적지 않는다. 도구만 적는다 */}
+        {step.tools.length > 0 && <div className={s.chips}>{step.tools.map((t) => <span key={t} className={s.chip}><IconWrench size={13} />{t}</span>)}</div>}
+        {stuck && (
+          <div className={s.first} data-urgent={stopped} role="status">
+            <div className={s.firstTop}><IconHand size={14} />{stopped ? "멈춤" : "먼저 해 보기"}<span className={s.sent}><IconSend size={13} />대장에게 보냄</span></div>
+            <p>{stuck.firstAid}</p>
+          </div>
+        )}
+        <ul className={s.notes}>
+          {step.safety.map((x) => <li key={x.domain} className={`${s.note} ${s.safe}`}><span><SafetyIcon domain={x.domain} size={16} /></span><span>{x.line}</span></li>)}
+          {lastLine && <li className={`${s.note} ${s.ok}`}><span><IconCheck size={16} /></span><span><span className={s.sr}>다 된 모습: </span>{step.doneLook}</span></li>}
+          <li className={`${s.note} ${s.slip}`}><span><IconWarn size={16} /></span><span><span className={s.sr}>흔한 실수: </span>{step.mistake}</span></li>
+        </ul>
+        {error && <p className={s.error} role="alert">{error}</p>}
+      </div>
+      {sheet ? (
+        <div className={s.sheet}>
+          <div className={s.sheetTop}><IconHand size={16} />막혔어요<button type="button" aria-label="닫기" onClick={() => setSheet(false)}><IconClose /></button></div>
+          <div className={s.symptoms} role="group" aria-label="증상">
+            {current.symptoms.map((x) => { const Icon = SYMPTOM_ICON[x.icon] ?? IconDot; return <button key={x.id} type="button" className={s.chipBtn} aria-pressed={symptom === x.id} onClick={() => setSymptom(x.id)}><Icon size={15} />{x.label}</button>; })}
+          </div>
+          <div className={s.more}>
+            <label className={s.photo} aria-label="사진">
+              {photo ? <img src={photo.dataUrl} alt="" /> : <IconCamera size={20} />}
+              <input type="file" accept="image/*" capture="environment" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setPhoto(await shrink(f).catch(() => null)); }} />
+            </label>
+            <textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={600} rows={1} placeholder="한마디 (선택)" aria-label="한마디" />
+          </div>
+          <button type="button" className={`${s.btn} ${s.primary}`} disabled={!symptom || busy} onClick={send}><IconSend size={16} />보내기</button>
+        </div>
+      ) : (
+        <div className={s.actions}>
+          {stuck && onUnstuck
+            ? <button type="button" className={`${s.btn} ${s.ghost}`} disabled={busy} onClick={() => onUnstuck(stuck.id)}><IconCheck size={16} />풀렸어요</button>
+            : <button type="button" className={`${s.btn} ${s.ghost}`} disabled={busy} onClick={() => setSheet(true)}><IconHand size={16} />막혔어요</button>}
+          <button type="button" className={`${s.btn} ${s.primary}`} disabled={busy || stopped} onClick={next}>다음<IconNext /></button>
+        </div>
+      )}
+    </section>
+  );
+}

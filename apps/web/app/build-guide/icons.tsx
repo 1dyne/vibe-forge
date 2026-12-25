@@ -1,0 +1,46 @@
+import type { ReactNode, SVGProps } from "react";
+import type { OutcomeIcon, SafetyDomain, StepKind } from "../../lib/build-guide/types";
+import * as base from "../icons";
+
+// 만들기 화면의 선 그림. app/icons.tsx와 같은 선(굵기 1.7, 둥근 끝, 면은 비움)으로 그린다.
+type P = SVGProps<SVGSVGElement> & { size?: number };
+function Ink({ children, size = 16, ...rest }: P & { children: ReactNode }) {
+  return <svg viewBox="0 0 20 20" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" {...rest}>{children}</svg>;
+}
+
+// app/icons.tsx의 그림을 같은 크기 약속(size)으로 쓴다
+const sized = (Icon: (p: SVGProps<SVGSVGElement>) => ReactNode) => function Sized({ size = 16, ...p }: P) { return <Icon width={size} height={size} {...p} />; };
+export const IconCamera = sized(base.IconCamera), IconCheck = sized(base.IconCheck), IconFlame = sized(base.IconFlame), IconHand = sized(base.IconHand);
+export const IconPrinter = sized(base.IconPrinter), IconWarn = sized(base.IconWarn), IconWrench = sized(base.IconWrench), IconQuestion = sized(base.IconQuestion);
+
+export const IconTarget = (p: P) => <Ink {...p}><circle cx="10" cy="10" r="6.6" /><circle cx="10" cy="10" r="2.6" /></Ink>;
+export const IconClock = (p: P) => <Ink {...p}><circle cx="10" cy="10" r="6.6" /><path d="M10 6.2V10l2.6 1.8" /></Ink>;
+export const IconHome = (p: P) => <Ink {...p}><path d="M3.4 9.4 10 3.8l6.6 5.6" /><path d="M5.2 8.4v7.8h9.6V8.4" /><path d="M8.6 16.2v-4h2.8v4" /></Ink>;
+export const IconSpace = (p: P) => <Ink {...p}><path d="M3.4 16.4V7.2L10 3.6l6.6 3.6v9.2" /><path d="M3.4 16.4h13.2" /><path d="M7 16.4v-5h6v5" /><path d="M7 8.6h6" /></Ink>;
+export const IconIron = (p: P) => <Ink {...p}><path d="m3.4 16.6 2.2-2.2" /><path d="m5 13.4 1.6 1.6 6.2-6.2-1.6-1.6z" /><path d="m12 8 3.2-3.2 1.4 1.4L13.4 9.4" /><path d="M14.6 12.6c.8.6.8 1.4 0 2s-.8 1.4 0 2" /></Ink>;
+export const IconWire = (p: P) => <Ink {...p}><circle cx="4.6" cy="14.4" r="1.6" /><circle cx="15.4" cy="5.6" r="1.6" /><path d="M6.2 14.4h2.4c2.6 0 .2-8.8 2.8-8.8h2.4" /></Ink>;
+export const IconChip = (p: P) => <Ink {...p}><path d="M6 6h8v8H6z" /><path d="M8 3.4V6M12 3.4V6M8 14v2.6M12 14v2.6M3.4 8H6M3.4 12H6M14 8h2.6M14 12h2.6" /></Ink>;
+export const IconMeter = (p: P) => <Ink {...p}><path d="M5 3.4h10v13.2H5z" /><path d="M7.2 5.8h5.6v3H7.2z" /><circle cx="10" cy="12.8" r="1.8" /></Ink>;
+export const IconCode = (p: P) => <Ink {...p}><path d="m7.4 6.4-3.8 3.6 3.8 3.6M12.6 6.4l3.8 3.6-3.8 3.6" /></Ink>;
+export const IconBox = (p: P) => <Ink {...p}><path d="M10 3.4 16.4 6.6v6.8L10 16.6 3.6 13.4V6.6z" /><path d="M3.6 6.6 10 9.8l6.4-3.2M10 9.8v6.8" /></Ink>;
+export const IconPower = (p: P) => <Ink {...p}><path d="M10 3.4v6" /><path d="M6.2 5.8a6 6 0 1 0 7.6 0" /></Ink>;
+export const IconDevice = (p: P) => <Ink {...p}><path d="M5.4 3.6h9.2c.6 0 1 .4 1 1v10.8c0 .6-.4 1-1 1H5.4c-.6 0-1-.4-1-1V4.6c0-.6.4-1 1-1Z" /><path d="m7.6 10.2 1.8 1.8 3.2-3.6" /></Ink>;
+export const IconBattery = (p: P) => <Ink {...p}><path d="M3.4 6.6h11.6v6.8H3.4z" /><path d="M17 8.8v2.4" /><path d="m9.6 7.8-1.8 2.4h2.6l-1.8 2.2" /></Ink>;
+export const IconWear = (p: P) => <Ink {...p}><circle cx="10" cy="10" r="3.4" /><path d="M7.8 7.4 8.4 3.6h3.2l.6 3.8M7.8 12.6l.6 3.8h3.2l.6-3.8" /></Ink>;
+export const IconBolt = (p: P) => <Ink {...p}><path d="M11 3.2 5.4 11h4l-.6 5.8L14.6 9h-4z" /></Ink>;
+export const IconList = (p: P) => <Ink {...p}><path d="M7.4 5.6h9M7.4 10h9M7.4 14.4h9" /><path d="M3.6 5.6h.1M3.6 10h.1M3.6 14.4h.1" /></Ink>;
+export const IconSend = (p: P) => <Ink {...p}><path d="M16.6 3.4 3.4 8.8l5.2 2.6 2.6 5.2z" /><path d="m8.6 11.4 3.4-3.4" /></Ink>;
+export const IconRedo = (p: P) => <Ink {...p}><path d="M15.8 9.2a6 6 0 1 0-1.4 5" /><path d="M16.6 4.8v4.4h-4.4" /></Ink>;
+export const IconDot = (p: P) => <Ink {...p}><circle cx="10" cy="10" r="3" /></Ink>;
+
+const KIND: Record<StepKind, (p: P) => ReactNode> = {
+  prepare: IconList, place: IconChip, wire: IconWire, solder: IconIron, check: IconMeter, flash: IconCode,
+  print_start: IconPrinter, print_watch: IconPrinter, print_collect: IconPrinter, housing: IconBox, close: IconBox,
+  wait: IconClock, tryout: IconHand, fix: IconWrench
+};
+const OUTCOME: Record<OutcomeIcon, (p: P) => ReactNode> = { circuit: IconWire, power: IconPower, code: IconCode, print: IconPrinter, housing: IconBox, device: IconDevice };
+const SAFETY: Record<SafetyDomain, (p: P) => ReactNode> = { heat: IconFlame, lithium: IconBattery, mains: IconBolt, wearable: IconWear };
+
+export const KindIcon = ({ kind, ...p }: P & { kind: StepKind }) => (KIND[kind] ?? IconDot)(p);
+export const OutcomeGlyph = ({ icon, ...p }: P & { icon: OutcomeIcon }) => (OUTCOME[icon] ?? IconDevice)(p);
+export const SafetyIcon = ({ domain, ...p }: P & { domain: SafetyDomain }) => (SAFETY[domain] ?? IconWarn)(p);

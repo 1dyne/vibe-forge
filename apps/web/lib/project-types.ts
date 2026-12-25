@@ -188,6 +188,8 @@ export type LocalProject = {
   penPages?: import("./device/data").PenPage[];
   /** SW 명세서(write_dev_spec)가 적은 통신 방식·형식 — 데이터 약속과 대조한다 */
   swInterface?: { transport: "serial" | "ble" | "wifi_http" | "wifi_mqtt" | "none"; format: string; at: string };
+  /** 만들기 가이드: 자리(하루)·단계·중간 테스트와 사람의 진행 기록. 회로·하우징에서 서버가 만든다. lib/build-guide */
+  buildGuide?: import("./build-guide/types").BuildGuideRecord;
   assemblyReports?: AssemblyReport[];
   assemblyDetails?: AssemblyDetail[];
   assemblyRequests?: AssemblyRequest[];

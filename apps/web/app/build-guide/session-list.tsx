@@ -1,0 +1,52 @@
+"use client";
+
+import { useState } from "react";
+import type { SessionView } from "../../lib/build-guide/guide";
+import { minutesText } from "../../lib/build-guide/print-estimate";
+import { IconChevron } from "../icons";
+import { IconCheck, IconClock, IconDot, IconHome, IconRedo, IconSpace, IconTarget, KindIcon } from "./icons";
+import s from "./build-guide.module.css";
+
+// 자리 목록: 자리마다 손에 드는 것과 단계. 지금 자리만 펼쳐 둔다.
+export default function SessionList({ sessions, currentStepId }: { sessions: SessionView[]; currentStepId?: string | null }) {
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  return (
+    <section className={s.sessions} aria-label="자리 목록">
+      {sessions.map((session) => {
+        const shown = open[session.id] ?? session.status === "now";
+        const Where = session.where === "makerspace" ? IconSpace : IconHome;
+        return (
+          <article key={session.id} className={s.session} data-status={session.status}>
+            <button type="button" className={s.sessionHead} aria-expanded={shown} onClick={() => setOpen((o) => ({ ...o, [session.id]: !shown }))}>
+              <span className={s.mark} data-status={session.status}>{session.status === "done" ? <IconCheck size={14} /> : session.status === "now" ? <IconDot size={14} /> : null}</span>
+              <span>
+                <span className={s.sessionTitle}>{session.title}<Where size={14} /><span className={s.sr}>{session.where === "makerspace" ? "메이커스페이스" : "집"}</span></span>
+                <span className={s.sessionMeta}>
+                  <span><IconTarget size={13} />{session.outcome.map((o) => o.text).join(" · ")}</span>
+                  <span><IconClock size={13} />{minutesText(session.minutes)}</span>
+                </span>
+              </span>
+              <span className={s.sessionSide}>{session.done}/{session.total}<IconChevron open={shown} /></span>
+            </button>
+            {shown && (
+              <>
+                <ol className={s.stepList}>
+                  {session.steps.map((step) => (
+                    <li key={step.id} className={s.row} data-status={step.status} data-now={step.id === currentStepId} data-track={step.track}>
+                      <span><KindIcon kind={step.kind} size={16} /></span>
+                      <span className={s.rowTitle}>{step.title}</span>
+                      <span className={s.rowSide}>
+                        {step.status === "done" ? <IconCheck size={14} /> : step.status === "redo" ? <IconRedo size={14} /> : step.status === "skipped" ? "–" : step.waitMinutes ? minutesText(step.waitMinutes) : `${step.minutes}분`}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+                {session.breakReason && session.status !== "done" && <p className={s.breakLine}><IconClock size={13} />{session.breakReason}</p>}
+              </>
+            )}
+          </article>
+        );
+      })}
+    </section>
+  );
+}
