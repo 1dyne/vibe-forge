@@ -3,6 +3,7 @@ import { MAX_DOCS } from "./attach-rules";
 import { randomUUID } from "node:crypto";
 import { clipActivity, type ApprovalKind, type ApprovalState, type HelperActivity } from "./helper-activity";
 import type { Shape3dEvent, Shape3dMime, Shape3dStatus, Shape3dStep } from "./shape3d";
+import type { HelperState } from "./helper-link";
 
 // 달그락 연결 앱(사용자 컴퓨터에서 도는 오픈소스 앱)와 이 서버 사이의 우체통.
 //
@@ -66,7 +67,7 @@ export const MAX_IMAGE_CHARS = MAX_PHOTO_CHARS;
 export type HelperModel = { slug: string; name: string };
 /** 연결 앱의 코딩 권한. on = 켜짐, off = 꺼짐, ask = 아직 묻지 않음(처음 코드 작업 때 연결 앱 창에서 묻는다), null = 연결 앱이 알려 주지 않음 */
 export type CodingState = "on" | "off" | "ask";
-type Presence = { lastSeen: number; model: string | null; version: string | null; account: string | null; models: HelperModel[]; coding: CodingState | null; shape3d: Shape3dStatus | null };
+type Presence = { lastSeen: number; model: string | null; version: string | null; account: string | null; models: HelperModel[]; coding: CodingState | null; shape3d: Shape3dStatus | null; /** 연결 앱이 알린 상태(ok·login·updating). 알리지 않는 옛 연결 앱은 null */ state?: HelperState | null };
 /** 한 사람이 켜 둔 연결 앱 한 대(노트북, 키링 등). startedAt은 그 연결 앱이 켜진 때 */
 type Device = { startedAt: number; lastSeen: number; label: string | null };
 export type HelperDevice = { id: string; startedAt?: number | null; label?: string | null };
@@ -81,10 +82,13 @@ const state: State = ((globalThis as Record<symbol, unknown>)[globalKey] as Stat
  * 이 서버가 연결 앱에게서 받을 수 있는 것. 연결 앱은 여기 있는 것만 보낸다(옛 서버는 모르는 사건을 거절한다).
  *   activity = 코드 작업에서 한 일 목록, approval = 사람 확인을 기다리는 상태, coding = 인사(hello)의 코딩 권한 상태,
  *   shape3d = 인사의 shape3d 상태와 shape3d 사건, kind가 "shape3d"인 일 (docs/SHAPE3D.md)
+ *   state = 인사의 상태 한 가지(ok·login·updating). 화면의 작은 표시가 읽는다 (lib/helper-link.ts)
  */
-export const HELPER_FEATURES = ["activity", "approval", "coding", "shape3d", "device"] as const;
+export const HELPER_FEATURES = ["activity", "approval", "coding", "shape3d", "device", "state"] as const;
 
 export const ONLINE_WINDOW_MS = 45_000;
+/** 일을 맡은 연결 앱은 이만큼 조용해도 켜져 있는 것으로 본다(연결 앱이 조용한 동안 보내는 소식의 간격 4분 + 여유) */
+export const WORKING_WINDOW_MS = 5 * 60_000;
 export const POLL_WAIT_MS = 25_000;
 /** 소식(사건)이 이만큼 끊기면 멈춘 것으로 본다. 소식이 올 때마다 다시 센다 */
 export const JOB_IDLE_MS = 15 * 60_000;
@@ -158,13 +162,24 @@ export function touchHelper(userId: string, info: Partial<Omit<Presence, "lastSe
   // 기다리는 쪽(맡지 않은 연결 앱)의 인사는 그 기기가 살아 있다는 것만 적는다. 화면에 보이는 모델·버전은 맡은 쪽의 것이다.
   if (device) { seeDevice(userId, device); if (!isLead(userId, device.id)) return; }
   const before = state.presence.get(userId);
-  state.presence.set(userId, { lastSeen: Date.now(), model: info.model ?? before?.model ?? null, version: info.version ?? before?.version ?? null, account: info.account ?? before?.account ?? null, models: info.models ?? before?.models ?? [], coding: info.coding ?? before?.coding ?? null, shape3d: info.shape3d ?? before?.shape3d ?? null });
+  state.presence.set(userId, { lastSeen: Date.now(), model: info.model ?? before?.model ?? null, version: info.version ?? before?.version ?? null, account: info.account ?? before?.account ?? null, models: info.models ?? before?.models ?? [], coding: info.coding ?? before?.coding ?? null, shape3d: info.shape3d ?? before?.shape3d ?? null, state: info.state ?? before?.state ?? null });
+}
+
+/** 화면의 상태 표시가 쓰는 것: 연결 앱이 알린 상태와 마지막으로 소식이 온 때. 한 번도 못 봤으면(서버가 막 켜짐) seenAt은 null */
+export function helperSeen(userId: string): { state: HelperState | null; seenAt: number | null } {
+  const p = state.presence.get(userId);
+  const devices = [...(state.devices?.get(userId)?.values() ?? [])].map((d) => d.lastSeen);
+  const seenAt = Math.max(p?.lastSeen ?? 0, ...devices);
+  return { state: p?.state ?? null, seenAt: seenAt > 0 ? seenAt : null };
 }
 
 export function helperStatus(userId: string, now = Date.now()): { online: boolean; model: string | null; version: string | null; account: string | null; models: HelperModel[]; coding: CodingState | null; shape3d: Shape3dStatus | null; device: string | null; standby: number } {
   const p = state.presence.get(userId);
   const lead = leadDevice(userId, now);
-  return { online: (!!p && now - p.lastSeen < ONLINE_WINDOW_MS) || (!!p && !!lead), model: p?.model ?? null, version: p?.version ?? null, account: p?.account ?? null, models: p?.models ?? [], coding: p?.coding ?? null, shape3d: p?.shape3d ?? null, device: lead?.label ?? null, standby: lead?.standby ?? 0 };
+  // 답을 만드는 동안 연결 앱은 인사를 하지 않고, 오래 걸리는 일에서는 몇 분씩 조용하다.
+  // 45초만 세면 일하는 중에 '꺼져 있어요'로 바뀌고 입력창이 사라진다. 맡은 일이 있는 동안은 더 기다린다.
+  const working = !!p && [...state.jobs.values()].some((job) => job.userId === userId && !!job.deviceId && !job.finished && now - job.lastEventAt < WORKING_WINDOW_MS);
+  return { online: (!!p && now - p.lastSeen < ONLINE_WINDOW_MS) || (!!p && !!lead) || working, model: p?.model ?? null, version: p?.version ?? null, account: p?.account ?? null, models: p?.models ?? [], coding: p?.coding ?? null, shape3d: p?.shape3d ?? null, device: lead?.label ?? null, standby: lead?.standby ?? 0 };
 }
 
 export class RelayError extends Error {
