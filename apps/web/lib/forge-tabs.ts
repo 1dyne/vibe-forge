@@ -217,6 +217,16 @@ export function currentTab(project: LocalProject): TabId {
   const mustFix = releaseOf(project).current > 1 && qa.issues.some((i) => i.status === "open" && i.severity === "must");
   return qa.enabled && !mustFix ? "try" : "build";
 }
+/**
+ * 만들기가 아직 닫혀 있는 까닭 한 줄(열려 있으면 빈 글). 부품을 주문하기 전에는 조립 단계를 펼치지 않는다:
+ * 살 것이 남아 있고 조립을 시작한 적이 없으면 닫아 둔다. 다 주문했거나(기다리는 중) 받았으면 연다.
+ */
+export function buildClosedWhy(project: LocalProject): string {
+  if (workflowFor(project).phase !== "workshop") return "빌드 시작 뒤 열려요";
+  if (isComplete(project) || qaOf(project).enabled || buildBegun(project)) return "";
+  return prepareState(project) === "order" ? "부품 주문 뒤 열려요" : "";
+}
+
 /** 그 탭에 아직 볼 것이 없는가 (앞 단계가 끝나야 열린다) */
 export const tabLocked = (project: LocalProject, tab: TabId) => TAB_ORDER.indexOf(tab) > TAB_ORDER.indexOf(currentTab(project));
 
@@ -233,6 +243,7 @@ export function whereLine(project: LocalProject, tab: TabId): string {
   }
   if (tab === "build") {
     if (!started) return "빌드 시작 뒤";
+    if (buildClosedWhy(project)) return "주문 뒤";
     const now = buildProgress(project);
     if (!now) return "순서 준비 중";
     return now.finished ? "조립 완료" : `${Math.min(now.done + 1, now.total)}/${now.total} 단계`;
@@ -245,7 +256,7 @@ export function whereLine(project: LocalProject, tab: TabId): string {
 }
 
 // ── 탭마다 주 버튼 하나 ─────────────────────────────────────────────────────
-export type PrimaryAct = "confirm" | "start" | "ordered" | "received" | "built";
+export type PrimaryAct = "confirm" | "resume" | "start" | "ordered" | "received" | "built";
 export type Primary = { label: string; act: PrimaryAct; disabled: boolean; /** 아직 앞의 일이 남았을 때: 누를 수는 있지만 눈에 띄지 않게 둔다 */ quiet?: boolean; /** 누를 수 없을 때: 왜인지, 무엇을 하면 열리는지 몇 낱말 */ why?: string };
 /** 그 탭의 주 버튼. 써 보기는 나가는 길이 셋이라 여기에 없다 */
 export function primaryFor(project: LocalProject, tab: TabId): Primary | null {
@@ -256,6 +267,8 @@ export function primaryFor(project: LocalProject, tab: TabId): Primary | null {
     if (state === "started" || state === "declare") return null;
     // 분석 확인은 서버의 문(사람만 여는 빌드 시작 문)이라 건너뛸 수 없다. 설계를 받는 단추로 따로 둔다
     if (state === "confirm") return { label: "설계 받기", act: "confirm", disabled: false };
+    // 설계 받기가 중간에 멈췄다(비용·시간이 다했거나 고쳐도 저장되지 않았다): 남은 것부터 이어서 만드는 단추 하나
+    if (state !== "ready" && (project.designRun?.state === "cut" || project.designRun?.state === "blocked") && project.designRun.left.length) return { label: "이어서 설계", act: "resume", disabled: false, why: `남은 것: ${project.designRun.left.join(", ")}` };
     // 안전 확인이 남아 있으면 누를 수 없다. 버튼 위의 안전 목록(app/safety-confirm.tsx)에서 사람이 확인한다
     const why = state === "talk" ? "아이디어를 말하면 열려요" : state === "designing" ? "설계가 끝나면 열려요" : pendingSafety(project).length > 0 ? "안전 확인 먼저" : "";
     return { label: "빌드 시작", act: "start", disabled: state !== "ready" || pendingSafety(project).length > 0, ...(why ? { why } : {}) };

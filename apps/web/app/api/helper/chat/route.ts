@@ -20,6 +20,8 @@ export const maxDuration = 600;
 
 const Body = z.object({ projectId: z.string().uuid().nullish(), text: z.string().trim().min(1).max(4000), channel: z.enum(["main", "chief", "hwlead", "hw", "sw", "me", "id"]).default("main"), model: z.string().min(1).max(80).nullish(), thumbs: z.array(z.object({ name: z.string().max(300).default("사진"), dataUrl: z.string().max(90_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/) }).strict()).max(24).optional().catch(undefined), images: z.array(z.object({ name: z.string().max(300).default("사진"), dataUrl: z.string().max(12_000_000) }).strict()).max(24).optional(), files: z.array(z.object({ name: z.string().max(300).default("파일"), text: z.string().max(200_000) }).strict()).max(16).optional(), docs: z.array(z.object({ name: z.string().max(300).default("문서"), dataUrl: z.string().max(15_000_000) }).strict()).max(8).optional(), retry: z.boolean().optional(), regenerate: z.boolean().optional(), mode: z.enum(["work", "evaluate"]).default("work"), instruction: z.boolean().optional() }).strict();
 
+const REFUSED_KEEPS_DRAFT = new Set(["credit_short", "credit_exhausted", "user_limit", "spend_cap", "web_ai_unavailable"]);
+
 // 화면(휴대폰이든 PC든)에서 한 말을 그 사람 컴퓨터의 연결 앱에게 넘긴다.
 // AI 호출은 연결 앱이 그 사람의 ChatGPT 요금제로 하므로 여기서는 비용을 세지 않는다.
 async function handlePOST(request: NextRequest) {
@@ -74,7 +76,9 @@ async function handlePOST(request: NextRequest) {
     // 다시 보내기: 방금 기록한 같은 말이 끝자락에 있으면 한 번 더 적지 않는다.
     // 맨 끝만 보면 안 된다. 답이 기록된 뒤에 받기만 끊긴 경우에는 그 답이 맨 끝이고, 내 말은 그 앞에 있다.
     const recorded = (text: string) => !!input.retry && project!.messages.filter((m) => (m.channel ?? "main") === input.channel).slice(-4).some((m) => m.role === "user" && m.text === text);
-    if (project && !recorded(saidText)) project = await mutateProject(project.id, (p) => { p.messages.push({ id: randomUUID(), role: "user", channel: input.channel, text: saidText, createdAt: new Date().toISOString(), ...(shown.length ? { attachments: shown } : {}) });
+    const saidId = randomUUID();
+    const wrote = !!project && !recorded(saidText);
+    if (project && wrote) project = await mutateProject(project.id, (p) => { p.messages.push({ id: saidId, role: "user", channel: input.channel, text: saidText, createdAt: new Date().toISOString(), ...(shown.length ? { attachments: shown } : {}) });
       // 되묻지 않기: 사람의 말에서 맡긴 것("어림으로", "알아서 정해 주세요")과 링크를 읽어 적고, 그걸로 답이 된 질문 카드를 닫는다 (lib/known.ts)
       notePersonText(p, input.text, randomUUID, new Date().toISOString());
     });
@@ -86,7 +90,11 @@ async function handlePOST(request: NextRequest) {
     const instruction = !!input.instruction && !analysisFirst;
     if (path === "server") {
       const started = await startServerTurn({ user: viewer.user, vault: viewer.vault, project, channel: input.channel, text: input.text, attach: `${attachText(files.ok)}${again}`, docs: docs.ok, images, redoOf: input.retry ? saidText : null, mode: input.mode ?? "work", instruction, analysisFirst, dashboardUrl: publicUrl(request, "/").toString() });
-      if ("status" in started) return NextResponse.json({ error: started.error, code: started.code, balanceUsd: started.balanceUsd, project }, { status: started.status });
+      if ("status" in started) {
+        // 잔액·한도 때문에 시작하지 못한 말은 대화에 남기지 않는다. 화면이 입력창에 초안으로 돌려 둔다(같은 말이 답 없이 쌓이지 않게).
+        if (project && wrote && REFUSED_KEEPS_DRAFT.has(started.code)) project = await mutateProject(project.id, (p) => { p.messages = p.messages.filter((m) => m.id !== saidId); });
+        return NextResponse.json({ error: started.error, code: started.code, balanceUsd: started.balanceUsd, project }, { status: started.status });
+      }
       return NextResponse.json({ jobId: started.job.id, project, path, analysisFirst });
     }
     const job = enqueueJob({ userId: viewer.user.id, projectId: project?.id ?? null, channel: input.channel, text: `${input.text}${attachText(files.ok)}${again}`, model: input.model ?? null, images, docs: docs.ok, redoOf: input.retry ? saidText : null });

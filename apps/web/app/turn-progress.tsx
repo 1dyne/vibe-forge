@@ -24,8 +24,10 @@ export function LiveProgress({ progress, startedAt, hasText }: { progress: TurnP
     </ol>}
     <p className="tp-now">
       <span className="tp-pulse" aria-hidden="true" />
-      <b>{idle ?? "하는 중"}</b>
+      {/* 긴 턴(설계 받기)은 걸음을 보인다: "부품 고르는 중 2/7". 보통 걸리는 시간도 한 줄 */}
+      <b>{progress.stage ?? idle ?? "하는 중"}</b>
       {startedAt ? <time aria-hidden="true">{elapsedText(now - startedAt)}</time> : null}
+      {progress.eta ? <small className="tp-eta">{progress.eta}</small> : null}
       {steps.length > 0 && <small>{steps.filter((s) => s.state !== "run").length}가지 끝냄</small>}
       {hasText && idle !== "답을 쓰는 중" ? <small>답은 위에 이어져요</small> : null}
     </p>

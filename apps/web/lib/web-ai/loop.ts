@@ -9,7 +9,7 @@ import { RESEARCH_MESSAGES, runResearch, type ResearchAsk, type ResearchOutcome,
 import { toolLabel } from "../tool-labels";
 import type { StepMark } from "../turn-progress";
 import { sends1hCache } from "./model";
-import { applyTrim, metaOf, planTrim, remainingCallsGuess, serverClearConfig, trimSettings, trimWorthIt, type ResultMeta, type TrimSettings } from "./context-trim";
+import { applyTrim, isReadOnlyTool, metaOf, planTrim, remainingCallsGuess, serverClearConfig, trimSettings, trimWorthIt, type ResultMeta, type TrimSettings } from "./context-trim";
 import { NO_WEB, mergeSources, sourcesOf, webReserveUsd, webStatus, type Source, type WebTools } from "./web-tools";
 
 // 서버에서 도는 도구 사용 고리. 모델이 도구를 부르면 커넥터와 똑같이 callTool로 실행하고,
@@ -33,7 +33,10 @@ import { NO_WEB, mergeSources, sourcesOf, webReserveUsd, webStatus, type Source,
 export type TurnLimits = { maxToolCalls: number; maxUsd: number; maxMs: number; maxTokensPerCall: number; /** 서버 도구가 쉬었다 이어 가는(pause_turn) 횟수의 상한. 기본 5 */ maxPauses?: number; /** 조수의 조사까지 합친 턴 전체의 비용 상한. 없으면 maxUsd와 같다(조수는 대장의 남은 몫 안에서만 쓴다) */ maxTotalUsd?: number };
 export type StopReason = "tools" | "budget" | "time" | "refusal" | "max_tokens" | "web";
 export type TurnResult = {
-  text: string; stopped: StopReason | null; toolCalls: Array<{ name: string; ok: boolean; error?: string }>; use: TokenUse;
+  text: string;
+  /** 마지막 호출이 도구 없이 끝낸 답 글(사람에게 하는 마지막 말). 상한에서 멈췄거나 도구를 부르다 끝났으면 빈 글이다. text에는 도구 사이사이에 한 말까지 다 들어 있다 */
+  finalText: string;
+  stopped: StopReason | null; toolCalls: Array<{ name: string; ok: boolean; error?: string }>; use: TokenUse;
   /** 사용자의 잔액에서 뺄 금액(조수 몫 포함). 공용 캐시 쓰기의 운영자 몫은 들어 있지 않다 */
   usd: number;
   /** 공용 캐시 쓰기 가운데 운영자가 내는 몫(pricing.ts sharedUsd). 실제 비용은 usd + sharedUsd */
@@ -51,7 +54,7 @@ export type TurnResult = {
   /** 이 턴에 오래된 도구 결과를 덜어 낸 횟수와 줄어든 토큰(우리 쪽은 어림, 서버 쪽은 서버가 알려 준 값). 덜어 내지 않았으면 없다 */
   trimmed?: { times: number; results: number; tokens: number; by: "client" | "server" };
 };
-export const emptyTurn = (error?: unknown): TurnResult => ({ text: "", stopped: null, toolCalls: [], use: noUse(), usd: 0, sharedUsd: 0, rounds: 0, web: { searches: 0, fetches: 0 }, sources: [], ...(error === undefined ? {} : { error }) });
+export const emptyTurn = (error?: unknown): TurnResult => ({ text: "", finalText: "", stopped: null, toolCalls: [], use: noUse(), usd: 0, sharedUsd: 0, rounds: 0, web: { searches: 0, fetches: 0 }, sources: [], ...(error === undefined ? {} : { error }) });
 
 const num = (name: string, fallback: number) => { const raw = process.env[name]; const value = raw === undefined || raw.trim() === "" ? fallback : Number(raw); return Number.isFinite(value) && value > 0 ? value : fallback; };
 // 한 턴의 금액 상한 기본값은 1달러다. 지침과 도구 목록이 길어(어림 11만 토큰) 캐시가 식은 첫 호출만으로 0.5달러 가까이 들기 때문에,
@@ -66,20 +69,43 @@ export function turnLimits(instruction = false): TurnLimits {
 }
 
 const MAX_RESULT_CHARS = 60_000;
-/** 도구 결과의 데이터 부분은 들여쓰기 없이 보낸다(같은 내용, 토큰은 덜 든다) */
-export function toolResultText(result: Awaited<ReturnType<typeof callTool>>): string {
+/** 줄여 보내기(compact)에서 거절 하나의 글자 상한. 거절은 고칠 것의 목록이라 이 안에 다 들어온다 */
+const COMPACT_REJECT_CHARS = 6000;
+/** 줄여 보내기에서 저장 도구가 성공했을 때의 글자 상한(그 도구의 말과 검사 결과) */
+const COMPACT_OK_CHARS = 4000;
+/**
+ * 도구 결과의 데이터 부분은 들여쓰기 없이 보낸다(같은 내용, 토큰은 덜 든다).
+ * compact(설계 받기 턴): 저장하는 도구가 성공할 때마다 따라오는 것 가운데 턴 안에서 바뀌지 않는 것을 뺀다.
+ * - 프로젝트 요약(structuredContent)과 "다음: …" 순서 안내, [작업대] 덩어리. 프로젝트 상태는 턴을 시작할 때 서버가 한 번 붙여 주고, 순서는 지침에 있다.
+ * - 남는 것: 그 도구가 한 말과 검사 결과(고쳐야 저장돼요 · 한 번 봐 주세요). 읽는 도구(get_project, find_part_cards …)의 결과는 줄이지 않는다.
+ * 호출마다 앞선 대화를 다시 읽으므로, 결과 하나가 5천~1만 5천 자씩 붙으면 그만큼이 남은 모든 호출에 얹힌다.
+ */
+export function toolResultText(result: Awaited<ReturnType<typeof callTool>>, options: { compact?: boolean; readOnly?: boolean } = {}): string {
   let text = result.content.map((part) => part.text).join("\n");
+  const squeeze = !!options.compact && !options.readOnly;
   if (result.structuredContent) {
     const pretty = JSON.stringify(result.structuredContent, null, 2);
-    if (text.includes(pretty)) text = text.replace(pretty, JSON.stringify(result.structuredContent));
+    if (text.includes(pretty)) text = text.replace(pretty, squeeze && !result.isError ? "" : JSON.stringify(result.structuredContent));
+  }
+  if (squeeze && !result.isError) {
+    const cut = text.indexOf("\n[작업대]");
+    if (cut >= 0) text = text.slice(0, cut);
+    text = text.split("\n").filter((line) => !line.startsWith("다음: ")).join("\n").replace(/\n{3,}/g, "\n\n").trim();
   }
   // WEB_AI_TOOL_RESULT_MAX_CHARS: 성공한 도구 결과를 이만큼만 돌려준다(비용 줄이기 선택지, 기본은 줄이지 않음).
-  // 거절은 언제나 다 돌려준다(고치려면 이유를 다 읽어야 한다). 줄이면 모델이 프로젝트 요약을 덜 보고, 필요하면 get_project를 다시 부른다.
-  const cap = result.isError ? MAX_RESULT_CHARS : Math.min(MAX_RESULT_CHARS, Number(process.env.WEB_AI_TOOL_RESULT_MAX_CHARS) || MAX_RESULT_CHARS);
+  // 거절은 고치려면 이유를 다 읽어야 하므로 넉넉히 돌려준다. 줄이면 모델이 프로젝트 요약을 덜 보고, 필요하면 get_project를 다시 부른다.
+  const cap = result.isError ? (options.compact ? COMPACT_REJECT_CHARS : MAX_RESULT_CHARS) : Math.min(squeeze ? COMPACT_OK_CHARS : MAX_RESULT_CHARS, Number(process.env.WEB_AI_TOOL_RESULT_MAX_CHARS) || MAX_RESULT_CHARS);
   const body = text.length > cap ? `${text.slice(0, cap)}\n…(길어서 줄였어요. 전체는 get_project로 볼 수 있어요)` : text;
   return `${result.isError ? "[거절됨] " : ""}${body}`;
 }
 
+/**
+ * 모델을 처음 부르는 데 드는 금액의 어림(사용자 몫). 공용 앞부분은 캐시에서 읽는 값으로 세고(쓰는 값은 운영자 몫),
+ * 나머지 입력은 캐시에 쓰는 값으로, 출력은 상한의 절반으로 센다. 턴을 열기 전에 잔액으로 시작할 수 있는지 볼 때도 쓴다.
+ */
+export function firstCallUsd(price: CostPrice, input: { sharedTokens: number; inputTokens: number; maxTokensPerCall: number }): number {
+  return costUsd(price, { input: 0, output: Math.ceil(input.maxTokensPerCall / 2), cacheRead: Math.min(input.sharedTokens, input.inputTokens), cacheWrite: Math.max(0, input.inputTokens - input.sharedTokens) });
+}
 
 export const STOP_TEXT: Record<StopReason, string> = {
   tools: "한 번에 할 수 있는 만큼 도구를 썼어요.",
@@ -109,11 +135,13 @@ export async function runToolLoop(input: {
   research?: ResearchSetup;
   /** 오래된 도구 결과 덜어 내기 설정(없으면 환경 변수에서 읽는다) */
   trim?: TrimSettings;
+  /** 저장 도구의 결과에서 프로젝트 요약과 순서 안내를 빼고 보낸다(설계 받기 턴. toolResultText의 compact) */
+  compactResults?: boolean;
   onDelta: (text: string) => void;
   /** 진행 글. 달그락 도구를 부르기 직전에는 step(이 호출의 번호, 하는 중)이 함께 온다 */
-  onStatus: (text: string, step?: StepMark) => void;
+  onStatus: (text: string, step?: StepMark, /** 부르는 달그락 도구의 이름 */ tool?: string) => void;
   /** 달그락 도구 하나가 끝났다(됐는지 거절됐는지). 화면의 진행 목록에 체크 표시를 한다 */
-  onStepEnd?: (text: string, step: StepMark) => void;
+  onStepEnd?: (text: string, step: StepMark, tool?: string) => void;
   /** 모델을 부르고 답을 기다리기 시작했다 */
   onThink?: () => void;
   /** 앞부분(도구 + 캐시 표시가 달린 지침)이 모든 사용자에게 같은 공용 앞부분인가. 없으면 1시간 캐시 표시가 달렸는지로 본다(1시간 표시는 공용 앞부분에만 단다) */
@@ -133,6 +161,7 @@ export async function runToolLoop(input: {
   let usd = 0;
   let shared = 0;
   let full = "";
+  let finalText = "";
   let rounds = 0;
   let stopped: StopReason | null = null;
   let lastInput = approxTokens(input.system) + approxTokens(input.tools) + approxTokens(messages);
@@ -196,7 +225,7 @@ export async function runToolLoop(input: {
   const finish = (reason: StopReason | null): TurnResult => {
     stopped = reason;
     return {
-      text: full, stopped, toolCalls, use: briefs ? addUse(use, researchUse) : use, usd: round6(usd + researchUsd), sharedUsd: shared, rounds, web: webUsed(), sources,
+      text: full, finalText: reason === null || reason === "max_tokens" ? finalText : "", stopped, toolCalls, use: briefs ? addUse(use, researchUse) : use, usd: round6(usd + researchUsd), sharedUsd: shared, rounds, web: webUsed(), sources,
       ...(briefs ? { research: { briefs, usd: researchUsd, searches: researchUse.webSearches ?? 0, fetches: researchUse.webFetches ?? 0, use: researchUse } } : {}),
       ...(trimmed ? { trimmed } : {})
     };
@@ -207,7 +236,7 @@ export async function runToolLoop(input: {
     // 다음 호출의 어림: 앞서 읽은 것은 캐시로, 새로 붙은 것은 캐시 쓰기로, 출력은 상한의 절반을 쓴다고 본다.
     // 첫 호출은 캐시가 비어 있다고 보고 캐시 쓰기로 센다. 공용 앞부분만은 읽는 값으로 센다(쓰는 값은 운영자 몫). 어림이 남은 몫을 넘으면 부르지 않는다.
     const projected = rounds === 0
-      ? costUsd(input.price, { input: 0, output: expectedOutput, cacheRead: Math.min(sharedEst, lastInput), cacheWrite: Math.max(0, lastInput - sharedEst) })
+      ? firstCallUsd(input.price, { sharedTokens: sharedEst, inputTokens: lastInput, maxTokensPerCall: input.limits.maxTokensPerCall })
       : costUsd(input.price, { input: 0, output: expectedOutput, cacheRead: lastInput, cacheWrite: pending });
     // 웹 몫: 아직 안 쓴 검색·읽기가 다음 호출에서 낼 수 있는 가장 큰 값(검색 요금 + 읽어 올 글의 토큰)을 더한다.
     const webReserve = web.tools.length ? webReserveUsd(web, input.price, webUsed()) : 0;
@@ -246,6 +275,7 @@ export async function runToolLoop(input: {
     const used = webUsed();
     const overWeb = web.tools.length > 0 && (used.searches > web.maxSearches || used.fetches > web.maxFetches);
     const calls = reply.content.filter((block): block is Anthropic.ToolUseBlock => block.type === "tool_use");
+    finalText = calls.length ? "" : text;
     if (!calls.length) {
       if (reply.stopReason !== "pause_turn") return finish(reply.stopReason === "max_tokens" ? "max_tokens" : null);
       // 서버 도구가 중간에 쉬었다: 응답을 고치지 않고 그대로 붙여 다시 부르면 서버가 이어서 한다. 사용자 말은 붙이지 않는다.
@@ -266,13 +296,13 @@ export async function runToolLoop(input: {
       const real = realCall(call.name, call.input);
       const label = real.kind === "load" ? "도구 설명 읽는 중" : toolLabel(real.name, titles.get(real.name));
       const stepId = String(toolCalls.length + 1);
-      input.onStatus(label, { id: stepId, state: "run" });
+      input.onStatus(label, { id: stepId, state: "run" }, real.kind === "tool" ? real.name : undefined);
       const loaded = real.kind === "load" ? loadGroups(real.input) : null;
       const result: Awaited<ReturnType<typeof callTool>> = loaded ? { content: [{ type: "text", text: loaded.text }], ...(loaded.isError ? { isError: true } : {}) }
         : real.kind === "bad" ? { content: [{ type: "text", text: real.text }], isError: true }
         : await callTool(real.name, real.input, context);
-      input.onStepEnd?.(label, { id: stepId, state: result.isError ? "fail" : "ok" });
-      const text = toolResultText(result) + (result.isError && real.kind === "tool" && call.name !== real.name ? loadHint(real.name) : "");
+      input.onStepEnd?.(label, { id: stepId, state: result.isError ? "fail" : "ok" }, real.kind === "tool" ? real.name : undefined);
+      const text = toolResultText(result, { compact: !!input.compactResults, readOnly: real.kind !== "tool" || isReadOnlyTool(real.name) }) + (result.isError && real.kind === "tool" && call.name !== real.name ? loadHint(real.name) : "");
       toolCalls.push({ name: real.name, ok: !result.isError, ...(result.isError ? { error: text.slice(0, 400) } : {}) });
       results.push({ type: "tool_result", tool_use_id: call.id, content: text, ...(result.isError ? { is_error: true } : {}) });
       resultMeta.set(call.id, metaOf(real.name, real.kind === "tool" ? real.input : call.input, result));

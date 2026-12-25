@@ -28,7 +28,7 @@ export function LiveStatus({ live }: { live: { text: string; step: string; waiti
     {live.waiting && <div className="helper-waiting" role="status"><b>연결 앱 창에서 확인을 기다리고 있어요</b><span>{live.waiting}</span><small>허락은 내 컴퓨터의 연결 앱 창에서만 할 수 있어요. 5분 동안 대답이 없으면 그 일은 하지 않고 넘어가요.</small></div>}
     {live.progress ? <LiveProgress progress={live.progress} startedAt={live.startedAt} hasText={!!live.text} />
       : <p className="helper-live-step">{live.step || (live.text ? "이어서 쓰는 중" : "기다리는 중")}<span className="loading-dots">…</span></p>}
-    {(silent >= 30_000 || running >= 120_000) && <p className="helper-live-age">{running >= 60_000 && <>{Math.floor(running / 60_000)}분째 하고 있어요 · </>}마지막 소식 {ago(silent)}{silent >= 5 * 60_000 ? " · 오래 조용해요. 컴퓨터의 연결 앱 창을 확인해 주세요. 15분 동안 소식이 없으면 멈춘 것으로 보고 알려 드려요." : running >= 120_000 ? " · 코드 작업은 길게는 한 시간쯤 걸려요." : ""}</p>}
+    {(silent >= 30_000 || running >= 120_000) && <p className="helper-live-age">{running >= 60_000 && <>{Math.floor(running / 60_000)}분째 하고 있어요 · </>}마지막 소식 {ago(silent)}{silent >= 5 * 60_000 ? " · 오래 조용해요. 컴퓨터의 연결 앱 창을 확인해 주세요. 15분 동안 소식이 없으면 멈춘 것으로 보고 알려 드려요." : running >= 120_000 && !live.progress?.eta ? " · 코드 작업은 길게는 한 시간쯤 걸려요." : ""}</p>}
   </>;
 }
 

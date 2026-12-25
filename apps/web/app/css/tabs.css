@@ -208,6 +208,7 @@
 /* 잔액·한도: 한 줄과 할 일 하나 */
 .send-stopped{display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:6px 6px 6px 14px;border:1px solid var(--edge);border-radius:14px;background:var(--card,#fff)}
 .send-stopped b{flex:1;min-width:0;font-size:14.5px;font-weight:600}
+.send-stopped b small{display:block;margin-top:2px;font-size:12.5px;font-weight:400;line-height:1.4;color:var(--ink-soft,#5d6b66)}
 .send-stopped .strong{min-height:44px;padding:0 16px;border:0;border-radius:12px;background:var(--mint);color:var(--mint-ink);font-size:14px;font-weight:700;box-shadow:none;cursor:pointer}
 
 /* 상상하기: 3D 목업 자리 */
@@ -324,6 +325,8 @@
 /* 누를 수 없는 주 버튼: 왜인지 한 줄 */
 .primary-why{margin:0 0 6px;text-align:center;font-size:13px;color:var(--muted)}
 .primary-why.wide{grid-column:1/-1;margin:0}
+.primary-cost{font-size:12.5px}
+.primary-cost.is-short{color:var(--warn-ink,#9a4a00);font-weight:600}
 
 /* 완성 한 장 */
 .done-card{display:flex;flex-direction:column;align-items:center;gap:6px;padding:20px 16px;border-radius:18px;background:color-mix(in srgb,var(--mint) 30%,var(--card));border:1px solid var(--mint);text-align:center}

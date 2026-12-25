@@ -22,7 +22,7 @@ type WebAi = { allowed: boolean; chosen: boolean; balanceUsd: number; balanceKrw
 // path: 지금 말하면 누가 답하는가. helper(내 컴퓨터의 연결 앱) · server(웹 안의 AI, 잔액에서 빠짐) · own(내 AI를 연결해야 답함)
 // coding: 연결 앱의 코딩 권한(on·off·ask = 아직 안 물음). 연결 앱이 알려 주지 않으면 null
 type Status = { online: boolean; model: string | null; account: string | null; models?: Model[]; path?: "helper" | "server" | "own"; webAi?: WebAi | null; coding?: "on" | "off" | "ask" | null; /** 켜져 있는 연결 앱이 PDF를 받을 줄 아는가 */ helperDocs?: boolean; /** 일을 맡은 연결 앱(운영체제·칩)과, 켜져 있지만 기다리는 연결 앱 수 */ device?: string | null; standby?: number; /** 연결 앱의 버전과 최신 버전. 옛 버전이면 사진·링크를 못 본다 */ version?: string | null; helperLatest?: string; helperOutdated?: boolean; /** 연결 앱의 상태 한 가지(lib/helper-link.ts) */ link?: HelperLink };
-type RelayEvent = { type: "delta"; text: string } | { type: "status"; text: string; step?: StepMark; phase?: "think" } | { type: "done"; text: string } | { type: "error"; code: string; message: string } | { type: "usage"; usd: number; balanceUsd: number; stopped: string | null }
+type RelayEvent = { type: "delta"; text: string } | { type: "status"; text: string; step?: StepMark; phase?: "think"; stage?: string; eta?: string } | { type: "done"; text: string } | { type: "error"; code: string; message: string } | { type: "usage"; usd: number; balanceUsd: number; stopped: string | null }
   | ({ type: "activity" } & HelperActivity) | { type: "approval"; state: string; kind: string; label: string };
 const APPROVAL_LABEL: Record<string, string> = { coding: "코딩 권한", command: "명령 실행", upload: "보드에 펌웨어 올리기", library: "Arduino 라이브러리 받기", device: "같은 네트워크의 기기에 설치·실행", network: "인터넷 연결", other: "사람 확인이 필요한 일" };
 // 환율은 서버가 상태와 함께 준다(요금 화면과 같은 값). 받기 전에는 어림 기본값.
@@ -30,6 +30,8 @@ const krwAt = (rate: number) => (usd: number) => { const won = Math.round(usd * 
 /** 대화가 멈춘 까닭 한 줄과 할 일 하나. 긴 안내는 그 화면(요금, AI 연결)에 있다 */
 const STOPPED: Record<string, { line: string; action: string; to: "plan" | "connect" }> = {
   credit_exhausted: { line: "잔액 없음", action: "요금 보기", to: "plan" },
+  // 잔액이 남아 있지만 이번 답(또는 설계 받기)을 시작하기에는 모자란다. 모델을 부르지 않았고 비용도 없다
+  credit_short: { line: "잔액 부족", action: "요금 보기", to: "plan" },
   user_limit: { line: "한도 도달", action: "한도 올리기", to: "plan" },
   spend_cap: { line: "잠시 쉬는 중", action: "내 AI 연결", to: "connect" },
   web_ai_unavailable: { line: "달그락 AI 꺼짐", action: "내 AI 연결", to: "connect" }
@@ -86,11 +88,13 @@ function CopyRow({ text }: { text: string }) {
   return <span className="copy-row"><code>{text}</code><button type="button" className="copy-button" onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }); }}>{done ? "복사됨" : "복사"}</button></span>;
 }
 
-export default function HelperComposer({ project, channel, speaker, placeholder, suggestion, onProject, onLive, onTurnEnd, offlineOk = false, send = null, onConnect, onPlan, onPath, onActive, draft = null }: {
+export default function HelperComposer({ project, channel, speaker, placeholder, suggestion, onProject, onLive, onTurnEnd, offlineOk = false, send = null, onConnect, onPlan, onPath, onActive, onCost, draft = null }: {
   /** 입력칸에 미리 적어 둘 말(보내지는 않는다). id가 바뀔 때마다 한 번 적는다 */
   draft?: { id: string; text: string } | null;
   /** 지금 누가 답하는지(연결 앱·웹 안의 AI·내 AI)를 바깥에 알린다 */
   onPath?: (path: "helper" | "server" | "own") => void;
+  /** 누가 답하는지와 잔액·예상 비용(무거운 단추 위의 한 줄이 쓴다. lib/turn-cost.ts) */
+  onCost?: (status: import("../lib/turn-cost").CostStatus) => void;
   /** 서버가 알고 있는, 지금 답하고 있는 턴들(다른 대장간·자동 진행 포함). 어느 달그락이 실제로 일하는지 그리는 데 쓴다 */
   onActive?: (turns: Array<{ projectId: string | null; channel: string }>) => void;
   /** 화면의 버튼이 대신 보내는 말 (예: 조립 설명서). id가 바뀔 때 한 번 보낸다 */
@@ -118,6 +122,10 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   const [status, setStatus] = useState<Status | null>(null);
   const [text, setText] = useState("");
   useEffect(() => { if (draft) setText(draft.text); }, [draft?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 거절된 말(잔액 부족 등)은 초안으로 남긴다. 화면을 다시 열어도 입력창에 그대로 있다. 보내지면 지운다.
+  const draftKey = `forge-draft-${project?.id ?? "new"}-${channel}`;
+  useEffect(() => { try { const kept = window.localStorage.getItem(draftKey); if (kept) setText((now) => now || kept); } catch { /* 저장소를 못 쓰면 초안 없이 간다 */ } }, [draftKey]);
+  const keepDraft = (value: string | null) => { try { if (value) window.localStorage.setItem(draftKey, value); else window.localStorage.removeItem(draftKey); } catch { /* 무시 */ } };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; usage: boolean } | null>(null);
   const [failed, setFailed] = useState<Failed | null>(null);
@@ -139,7 +147,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     alive.current = true;
     try { setModel(localStorage.getItem(MODEL_KEY)); } catch { /* 저장소 없이도 된다 */ }
     let timer: ReturnType<typeof setTimeout>;
-    const check = () => fetch("/api/helper/status", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((s) => { if (alive.current && s) { setStatus(s); if (s.path) onPath?.(s.path); if (Array.isArray(s.active)) onActive?.(s.active); } }).catch(() => {}).finally(() => { if (alive.current) timer = setTimeout(check, document.hidden ? 20_000 : 8_000); });
+    const check = () => fetch("/api/helper/status", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((s) => { if (alive.current && s) { setStatus(s); if (s.path) onPath?.(s.path); onCost?.({ path: s.path, webAi: s.webAi }); if (Array.isArray(s.active)) onActive?.(s.active); } }).catch(() => {}).finally(() => { if (alive.current) timer = setTimeout(check, document.hidden ? 20_000 : 8_000); });
     void check();
     return () => { alive.current = false; clearTimeout(timer); };
   }, []);
@@ -301,7 +309,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       if (response.status === 401) { window.location.assign("/login"); return; }
       const body = await response.json();
       if (!response.ok) { if (body.code === "offline") setStatus((s) => ({ ...(s ?? { model: null, account: null }), online: false })); throw Object.assign(new Error(body.error ?? "보내지 못했어요."), { code: body.code ?? "" }); }
-      if (!again && !starter) { setText(""); setPhotos([]); setFiles([]); setDocs([]); }
+      if (!again && !starter) { setText(""); setPhotos([]); setFiles([]); setDocs([]); keepDraft(null); }
       if (body.project) onProject(body.project);
       if (!body.jobId) return; // 서버가 바로 처리한 말 (AI 호출 없음)
       const answer = await follow(body.jobId, turnId, message, startedAt);
@@ -311,6 +319,8 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       const message2 = caught instanceof Error ? caught.message : "답변을 받지 못했어요.";
       // 보내지 못한 말은 버리지 않는다. 전송 실패로 남기고 다시 보낼 수 있게 한다.
       setFailed({ turnId, message: message2, usage: code.includes("usage"), code, text: message, photos: sending, files: sendFiles, docs: sendDocs, instruction });
+      // 잔액·한도 때문에 시작하지 못한 말: 대화에 남기지 않고(서버도 적지 않았다) 입력창에 초안으로 둔다. 위의 한 줄이 까닭과 할 일을 말한다.
+      if (STOPPED[code]) { if (!again && !starter && text.trim()) keepDraft(text); return; }
       if (!again && !starter) { setText(""); setPhotos([]); setFiles([]); setDocs([]); }
       await onTurnEnd({ turnId, user: message, assistant: (caught as { partial?: string }).partial || null, error: message2, hadProject });
     } finally {
@@ -342,7 +352,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   </div>;
   return <>
     {/* 잔액·한도에 닿았을 때: 한 줄과 할 일 하나. 설명은 그 화면에 있다 */}
-    {failed && stopped && <div role="alert" className="send-stopped"><b>{stopped.line}</b>{stopAct && <button type="button" className="strong" onClick={stopAct}>{stopped.action}</button>}<button type="button" className="icon-button" aria-label="닫기" onClick={() => setFailed(null)}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div>}
+    {failed && stopped && <div role="alert" className="send-stopped"><b>{stopped.line}{failed.code === "credit_short" && <small>{failed.message}{failed.instruction ? "" : " 쓴 글은 입력창에 그대로 있어요."}</small>}</b>{stopAct && <button type="button" className="strong" onClick={stopAct}>{stopped.action}</button>}<button type="button" className="icon-button" aria-label="닫기" onClick={() => setFailed(null)}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div>}
     {failed && !stopped && <div role="alert" className="send-failed">
       <div className="send-failed-head"><b>전송 실패</b><span className="send-failed-text" title={failed.text}>{failed.text}</span><button type="button" className="retry" disabled={busy} onClick={() => void submit(null, failed)}>다시 보내기</button><button type="button" className="link-button" onClick={() => setFailed(null)}>지우기</button></div>
       <p className="send-failed-message">{failed.message} {failed.usage && <a href={USAGE_URL} target="_blank" rel="noreferrer noopener">사용량 관리</a>}</p>

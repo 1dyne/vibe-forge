@@ -142,7 +142,7 @@ describe("웹 안의 AI · 도구 고리", () => {
     expect(early.status).toBe(200);
     const note = first.calls[0].system.map((b) => b.text).join("\n");
     expect(note).toContain("조립 설명서 전에 아이디어 분석부터");
-    expect(note).not.toContain("# 조립 설명서 만들기");
+    expect(note).not.toContain("# 설계 만들기");
     const mid = (await getProjectAs(web))!;
     expect(mid.scope?.analysis).toBeTruthy();
     expect(mid.buildStart?.startedAt ?? null).toBeNull();
@@ -209,6 +209,84 @@ describe("웹 안의 AI · 도구 고리", () => {
     expect(state.ready).toBe(false);
     expect(project.liveStatus!.title).toBe("조립 설명서를 다 만들지 못했어요");
     expect(project.liveStatus!.thinking).toContain("하우징: 고쳐야 저장돼요");
+    // 막힌 채 끝났다: 이어서 설계(비용이 다해 멈춘 것)와는 다르게 남는다. 마지막 말에 된 것과 남은 것이 한 줄로 있다
+    expect(project.designRun).toMatchObject({ state: "blocked", left: ["하우징", "조립 가이드"] });
+    const last = project.messages.at(-1)!.text;
+    expect(last).toContain("된 것: 완성품 모양, 설계도와 어림 비용, 회로 · 남은 것: 하우징, 조립 가이드");
+    expect(last).toContain("막힌 곳");
+  });
+
+  it("설계 받기: 중간에 멈추면 영어 작업 메모 없이 된 것·남은 것을 한 줄로 말하고, '이어서 설계'는 남은 것부터 한다", async () => {
+    const s = await seed();
+    const web = await person("이어서 설계");
+    const args = (tool: string) => JSON.parse(JSON.stringify(s.calls.find((c) => c.tool === tool)!.args).replaceAll("$PROJECT", web.projectId));
+    expect((await mcp(web.token, "set_project_scope", args("set_project_scope"))).isError).toBeFalsy();
+    expect((await pressBuildStart(web.token, web.projectId)).status).toBe(200);
+    vi.stubEnv("WEB_AI_INSTRUCTION_MAX_TOOL_CALLS", "4");
+    const first = scriptedModel([
+      { text: "I'll save the profile and the form first.", tools: ["set_maker_profile", "set_product_form"].map((name) => ({ name, input: args(name) })) },
+      { text: "Now resubmit the circuit.", tools: ["set_build_plan", "submit_circuit"].map((name) => ({ name, input: args(name) })) },
+      { text: "Next, the housing.", tools: [{ name: "set_housing_plan", input: args("set_housing_plan") }] }
+    ]);
+    setWebAiModelFactory(() => first);
+    const cut = await say(web.token, { projectId: web.projectId, text: "설계를 만들어 주세요", channel: "main", instruction: true });
+    vi.stubEnv("WEB_AI_INSTRUCTION_MAX_TOOL_CALLS", "32");
+    const text = cut.events.find((e) => e.type === "done").text as string;
+    expect(text).not.toMatch(/resubmit|Now |I'll|Next,/);
+    expect(text).toContain("설계를 5가지 중 3가지까지 만들었어요.");
+    expect(text).toContain("된 것: 완성품 모양, 설계도와 어림 비용, 회로 · 남은 것: 하우징, 조립 가이드");
+    expect(text).toContain("'이어서 설계'를 누르면 남은 것부터 이어 가요");
+    expect(text).not.toContain("이어서 해 주세요");
+    // 흘러온 글에도 작업 메모가 없다. 걸음과 보통 걸리는 시간이 진행 글에 붙는다
+    expect(cut.events.filter((e) => e.type === "delta").map((e) => e.text).join("")).not.toMatch(/[A-Za-z]{3,}/);
+    const staged = cut.events.filter((e) => e.type === "status" && e.stage).map((e) => e.stage as string);
+    expect(staged).toEqual(expect.arrayContaining(["부품 고르는 중 2/7", "모양 잡는 중 3/7", "설계도 쓰는 중 4/7", "회로 그리는 중 5/7"]));
+    expect(cut.events.find((e) => e.type === "status" && e.eta).eta).toBe("보통 3~6분");
+    // 지금 프로젝트 상태는 서버가 붙여 줬고(모델이 get_project를 부르지 않아도 된다), 저장 도구의 결과에는 프로젝트 요약이 없다
+    const sent = JSON.stringify(first.calls[0].messages.at(-1));
+    expect(sent).toContain("달그락 서버가 붙인 지금 프로젝트 상태");
+    const results = JSON.stringify(first.calls[1].messages.at(-1));
+    expect(results).not.toContain("[작업대]");
+    expect(results).not.toContain("다음: ");
+    expect(results.length).toBeLessThan(9000);
+    const project = (await getProjectAs(web))!;
+    expect(project.designRun).toMatchObject({ state: "cut", left: ["하우징", "조립 가이드"] });
+    expect(project.messages.at(-1)!.text).toBe(text);
+
+    // 이어서 설계: 이미 저장된 것은 다시 만들지 않는다고 지침에 적혀 가고, 끝나면 상태가 done이 된다
+    const second = scriptedModel([
+      { tools: [{ name: "set_housing_plan", input: args("set_housing_plan") }] },
+      { tools: [{ name: "set_assembly_guide", input: args("set_assembly_guide") }] },
+      { text: "Done.\n\n설계가 준비됐어요. 3D를 확인하고 '빌드 시작'을 눌러 주세요." }
+    ]);
+    setWebAiModelFactory(() => second);
+    const resumed = await say(web.token, { projectId: web.projectId, text: "설계를 이어서 만들어 주세요.", channel: "main", instruction: true });
+    const note = second.calls[0].system.map((b) => b.text).join("\n");
+    expect(note).toContain("# 이어서 하기");
+    expect(note).toContain("앞선 턴에서 이미 저장된 것: 완성품 모양, 설계도와 어림 비용, 회로");
+    expect(note).toContain("하우징(set_housing_plan) → 조립 가이드(set_assembly_guide)");
+    const end = resumed.events.find((e) => e.type === "done").text as string;
+    expect(end).toBe("설계가 준비됐어요. 3D를 확인하고 '빌드 시작'을 눌러 주세요.");
+    expect((await getProjectAs(web))!.designRun).toMatchObject({ state: "done", left: [] });
+  });
+
+  it("설계 받기: 잔액이 최소 비용에 못 미치면 시작하지 않고 한 줄로 알린다", async () => {
+    const s = await seed();
+    const web = await person("설계 잔액");
+    const args = (tool: string) => JSON.parse(JSON.stringify(s.calls.find((c) => c.tool === tool)!.args).replaceAll("$PROJECT", web.projectId));
+    expect((await mcp(web.token, "set_project_scope", args("set_project_scope"))).isError).toBeFalsy();
+    expect((await pressBuildStart(web.token, web.projectId)).status).toBe(200);
+    await ensureStartCredit(web.userId);
+    await addCredit(web.userId, -0.7, "시험", "operator");
+    const model = scriptedModel([{ text: "네." }]);
+    setWebAiModelFactory(() => model);
+    const refused = await say(web.token, { projectId: web.projectId, text: "설계를 만들어 주세요", channel: "main", instruction: true });
+    expect(refused.status).toBe(402);
+    expect(refused.sent.code).toBe("credit_short");
+    expect(refused.sent.error).toContain("설계 받기에 드는 최소 비용");
+    expect(refused.sent.error).toContain("비용은 들지 않았어요");
+    expect(model.calls).toHaveLength(0);
+    expect((await balanceOf(web.userId)).balanceUsd).toBeCloseTo(0.3, 6);
   });
 
   it("사람만 하는 일을 모델이 부르려 해도 실행되지 않는다", async () => {
@@ -361,10 +439,12 @@ describe("웹 안의 AI · 도구 고리", () => {
       await addCredit(p.userId, -0.95, "시험", "operator");
       const model = scriptedModel([{ text: "네." }]);
       setWebAiModelFactory(() => model);
+      // 잔액이 모자라면 턴을 열지 않고 바로 알린다(답 글로 흘려보내지 않는다). 화면은 '잔액 부족'과 할 일 하나를 보인다.
       const first = await say(p.token, { projectId: p.projectId, text: "안녕하세요", channel: "main" });
-      expect(first.status).toBe(200);
+      expect(first.status).toBe(402);
+      expect(first.sent.code).toBe("credit_short");
       expect(model.calls).toHaveLength(0);
-      const text = first.events.find((e) => e.type === "done").text as string;
+      const text = first.sent.error as string;
       expect(text).toContain("남은 잔액(약 70원)이 이번 답을 시작하는 데 필요한 금액");
       expect(text).toContain("내 AI를 연결하면");
       expect(text).not.toContain("이어서 할까요");

@@ -200,6 +200,8 @@ export type LocalProject = {
   assemblyDetails?: AssemblyDetail[];
   assemblyRequests?: AssemblyRequest[];
   liveStatus?: LiveStatus;
+  /** 웹 안의 AI가 '설계 받기'로 설계를 만들던 턴의 끝 상태. cut이면 비용·시간이 다해 중간에 멈춘 것이고, 화면이 '이어서 설계' 단추를 보인다. lib/web-ai/instruction.ts */
+  designRun?: import("./web-ai/instruction").DesignRun;
   activity?: ActivityEntry[];
   workspaceFiles?: Array<{ id: string; agent: AgentId; filename: string; content: string; createdAt: string }>;
   /** 도구가 설계를 바꿨지만 아직 어느 말에도 붙지 않은 '설계 정리'의 바뀐 구역. 다음 달그락의 말에 붙으며 비워진다. lib/design-doc.ts */

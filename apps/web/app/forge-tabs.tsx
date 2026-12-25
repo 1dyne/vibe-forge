@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { LocalProject } from "../lib/project-types";
-import { TAB_NAME, TAB_ORDER, imagineState, costLine, costText, kitTools, needsSolder, prepareState, printInfo, productSize, uploadPending, shopGroups, shopsLeft, sizeLike, waitingGroups, PRINT_LABEL, type Primary, type ShopLine, type TabId } from "../lib/forge-tabs";
+import { TAB_NAME, buildClosedWhy, TAB_ORDER, imagineState, costLine, costText, kitTools, needsSolder, prepareState, printInfo, productSize, uploadPending, shopGroups, shopsLeft, sizeLike, waitingGroups, PRINT_LABEL, type Primary, type ShopLine, type TabId } from "../lib/forge-tabs";
 import { deliveryLabel, partsList } from "../lib/parts-list";
 import { blockingChecks } from "../lib/build-pipeline";
 import { fabricationBlockers } from "../lib/housing-fit";
@@ -44,10 +44,14 @@ export function TabHead({ tab, line }: { tab: TabId; line: string }) {
 }
 
 /** 탭 아래의 주 버튼 한 개 */
-export function PrimaryButton({ primary, busy, onClick }: { primary: Primary; busy: boolean; onClick: () => void }) {
+export function PrimaryButton({ primary, busy, onClick, cost, onPlan }: { primary: Primary; busy: boolean; onClick: () => void; /** 누르기 전에 보이는 예상 비용 한 줄(lib/turn-cost.ts). 잔액이 모자라면 short */ cost?: { line: string; short: boolean } | null; /** 잔액이 모자랄 때 갈 곳(요금) */ onPlan?: () => void }) {
+  const short = !primary.disabled && !!cost?.short;
   return <>
-    {primary.disabled && primary.why && <p className="primary-why" role="note">{primary.why}</p>}
-    <button type="button" className={"tab-primary" + (primary.quiet ? " is-quiet" : "")} data-call="primary" disabled={busy || primary.disabled} onClick={onClick}>{primary.label}</button>
+    {(primary.disabled || primary.act === "resume") && primary.why && <p className="primary-why" role="note">{primary.why}</p>}
+    {!primary.disabled && cost && <p className={"primary-why primary-cost" + (short ? " is-short" : "")} role="note" data-cost={short ? "short" : "ok"}>{cost.line}</p>}
+    {short && onPlan
+      ? <button type="button" className="tab-primary" data-call="primary" onClick={onPlan}>요금 보기</button>
+      : <button type="button" className={"tab-primary" + (primary.quiet ? " is-quiet" : "")} data-call="primary" disabled={busy || primary.disabled || short} onClick={onClick}>{primary.label}</button>}
   </>;
 }
 
@@ -235,6 +239,9 @@ export function BuildSurface({ project, started, busy, onAsk, onDetail, onProjec
   /** 남은 단계를 건너뛰고 써 보기로 간다 (확인을 거친 뒤) */ onBuilt?: () => void;
 }) {
   if (!started) return <div className="tab-surface"><Empty icon={<IconBuild size={30} />} text="조립" /></div>;
+  // 부품을 주문하기 전에는 조립 단계를 펼치지 않는다. 왜 닫혀 있는지 한 줄만 보인다 (lib/forge-tabs.ts buildClosedWhy)
+  const closed = buildClosedWhy(project);
+  if (closed) return <div className="tab-surface" data-build-closed><Empty icon={<IconBuild size={30} />} text={closed} /></div>;
   const release = releaseOf(project);
   const fixes = release.current > 1 ? qaOf(project).issues.filter((i) => i.status === "open") : [];
   return <div className="tab-surface">

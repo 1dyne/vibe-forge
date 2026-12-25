@@ -95,12 +95,13 @@ async function fresh(started = false) {
 }
 
 // 기존 표(A~D)는 5분 캐시·덜어 내기 없음으로 잰 값이라 그대로 둔다. 전·후 비교는 아래 "캐시전후"가 ttl과 trim을 바꿔 가며 돈다.
-async function run(label: string, build: (f: Awaited<ReturnType<typeof fresh>>) => Step[], options: { warm?: boolean; retries?: Array<{ before: string }>; ttl?: Ttl; trim?: Trim; thinking?: boolean; coding?: boolean; user?: string; started?: boolean } = {}) {
+async function run(label: string, build: (f: Awaited<ReturnType<typeof fresh>>) => Step[], options: { warm?: boolean; retries?: Array<{ before: string }>; ttl?: Ttl; trim?: Trim; thinking?: boolean; coding?: boolean; user?: string; started?: boolean; /** 저장 도구의 결과를 줄여 보낸다(설계 받기 턴의 지금 동작) */ compact?: boolean; /** 프로젝트 상태를 첫 말에 붙여 보낸다(설계 받기 턴의 지금 동작) */ attachState?: boolean } = {}) {
   const f = await fresh(!!options.started);
   const situation = options.coding ? { projectId: f.id, projectName: "재고 저울", channel: "sw" as const, mode: "work" as const, coding: true } : { projectId: f.id, projectName: "재고 저울", channel: "main" as const, mode: "work" as const, instruction: true };
   const steps = build(f);
   const ttl = options.ttl ?? "5m";
-  const result = await runToolLoop({ model: sizingModel(steps, !!options.warm, !!options.thinking), price: PRICES["Opus 5.5"], system: await systemBlocks(context, situation, undefined, ttl), tools: toolList(ttl), trim: options.trim ?? TRIM_OFF, history: [], user: options.user ?? "내 조립 설명서를 만들어 주세요.", context, limits: { maxToolCalls: options.coding ? 40 : 100, maxUsd: 100, maxMs: 600_000, maxTokensPerCall: 8000 }, onDelta: () => {}, onStatus: () => {} });
+  const attached = options.attachState ? `\n\n— 달그락 서버가 붙인 지금 프로젝트 상태 —\n${(await callTool("get_project", { projectId: f.id }, context)).content.map((part: { text: string }) => part.text).join("\n")}` : "";
+  const result = await runToolLoop({ compactResults: !!options.compact, model: sizingModel(steps, !!options.warm, !!options.thinking), price: PRICES["Opus 5.5"], system: await systemBlocks(context, situation, undefined, ttl), tools: toolList(ttl), trim: options.trim ?? TRIM_OFF, history: [], user: `${options.user ?? "내 조립 설명서를 만들어 주세요."}${attached}`, context, limits: { maxToolCalls: options.coding ? 40 : 100, maxUsd: 100, maxMs: 600_000, maxTokensPerCall: 8000 }, onDelta: () => {}, onStatus: () => {} });
   const rejected = result.toolCalls.filter((c: { ok: boolean }) => !c.ok).map((c: { name: string }) => c.name);
   const use: Use = result.use;
   const withThink = { ...use, output: Math.round(use.output * THINK) };
@@ -149,6 +150,37 @@ await withVault(vaultFor(token, user.id), async () => {
     await run("나-참고 코딩 40번 · 데워짐 · 읽기 전용 결과까지(readonly) 문턱 2만 · 생각 블록 없는 모델", codingSteps, { ...coding, ttl: "1h", warm: true, trim: { ...lowTrigger, mode: "readonly" } })
   ];
   const 앞부분 = { 도구: tokens(JSON.stringify(toolList("5m"))), 지침: tokens((await systemBlocks(context, { projectId: "x", projectName: null, channel: "main", mode: "work", instruction: true }, undefined, "5m"))[0].text) };
+  // 바깥 테스트(2026-12-25, 아래팔 재활 밴드·하늘 무드등)에서 '설계 받기' 한 번이 도구 22~30번, 9분, 4천~5천 원이었다.
+  // 그때의 흐름(도구 하나에 호출 한 번, 단계마다 진행 알림, get_project, 거절 네 번)과 고친 흐름을 같은 가짜 모델로 견준다.
+  //   NODE_ENV=test ONLY=turn npx tsx scripts/estimate-instruction.mts
+  if (process.env.ONLY === "turn") {
+    const one = (name: string, input: unknown): Step => ({ tools: [{ name, input }] });
+    const broken = (f: { id: string }, tool: string): Step => one(tool, { projectId: f.id });
+    const before = (f: Awaited<ReturnType<typeof fresh>>): Step[] => [
+      { tools: [f.progress(0)] }, one("get_project", { projectId: f.id }), one("set_project_scope", f.arg("set_project_scope")),
+      one("find_part_cards", { query: "HX711" }), one("find_part_cards", { query: "ATOMS3" }), one("set_maker_profile", f.arg("set_maker_profile")),
+      one("set_product_form", f.arg("set_product_form")), { tools: [f.progress(1)] }, one("set_build_plan", f.arg("set_build_plan")), { tools: [f.progress(2)] },
+      broken(f, "submit_circuit"), { text: "Now resubmit the circuit." , tools: [{ name: "submit_circuit", input: f.arg("submit_circuit") }] }, { tools: [f.progress(3)] },
+      broken(f, "set_housing_plan"), broken(f, "set_housing_plan"), broken(f, "set_housing_plan"), one("set_housing_plan", f.arg("set_housing_plan")), { tools: [f.progress(4)] },
+      one("get_project", { projectId: f.id }), one("set_assembly_guide", f.arg("set_assembly_guide")), { tools: [f.progress(5)] }, finish
+    ];
+    // 고친 흐름: 프로젝트 상태는 서버가 첫 말에 붙여 준다(get_project 없음), 진행 알림은 서버가 도구에서 읽는다(report_progress 없음),
+    // 서로 기대지 않는 저장은 한 번에 묶고, 거절은 한 번에 고친다.
+    const after = (f: Awaited<ReturnType<typeof fresh>>): Step[] => [
+      { tools: [{ name: "find_part_cards", input: { query: "HX711" } }, { name: "find_part_cards", input: { query: "ATOMS3" } }, { name: "set_maker_profile", input: f.arg("set_maker_profile") }, { name: "set_product_form", input: f.arg("set_product_form") }] },
+      one("set_build_plan", f.arg("set_build_plan")),
+      broken(f, "submit_circuit"), one("submit_circuit", f.arg("submit_circuit")),
+      broken(f, "set_housing_plan"), one("set_housing_plan", f.arg("set_housing_plan")),
+      one("set_assembly_guide", f.arg("set_assembly_guide")), finish
+    ];
+    const opt = { started: true, ttl: "1h" as const, warm: true, trim: TRIM_DEFAULT };
+    const b = await run("전: 바깥 테스트의 흐름(도구 하나에 호출 한 번, 진행 알림, get_project 두 번, 거절 네 번)", before, opt);
+    // 모델이 예전과 똑같이 굴어도(지침을 따르지 않아도) 서버 쪽 변화만으로 줄어드는 몫
+    const m = await run("중: 같은 흐름 · 저장 도구 결과만 줄여 보냄", before, { ...opt, compact: true });
+    const a = await run("후: 고친 흐름(상태를 붙여 줌 · 결과 줄임 · 묶어 부르기 · 진행 알림 없음 · 거절은 한 번에 고침)", after, { ...opt, compact: true, attachState: true });
+    console.log(JSON.stringify({ 토큰어림: "한글 1자=1, 그 밖 3.5자=1", 전: b, 중: m, 후: a }, null, 2));
+    return;
+  }
   if (process.env.ONLY === "cache") { console.log(JSON.stringify({ 토큰어림: "한글 1자=1, 그 밖 3.5자=1", 앞부분토큰: 앞부분, 캐시전후 }, null, 2)); return; }
   const results = [];
   // A. 품질 구성: 한 단계씩, 단계마다 진행 알림, 부품 카드 확인. 실제 모델이 할 법한 순서.

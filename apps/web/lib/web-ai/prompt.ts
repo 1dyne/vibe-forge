@@ -106,20 +106,23 @@ export function toolList(ttl: CacheTtl = cacheTtl()): Anthropic.Tool[] {
   return tools;
 }
 
-export type TurnSituation = { projectId: string | null; projectName: string | null; channel: Room; mode: TurnMode; instruction?: boolean; /** 조립 설명서를 눌렀지만 아직 설계 받기 전: 이 턴은 아이디어 분석만 만든다 */ analysisFirst?: boolean; /** 아이디어 분석이 아직 없다(연습 모드가 실제 대장처럼 분석부터 내게 한다) */ needsAnalysis?: boolean; /** 코딩 턴(코드 작업 공간을 쓰는 턴): 코딩 지침을 덧붙인다. lib/code-space/coding-turn.ts */ coding?: boolean; /** 오늘 날짜(YYYY-MM-DD). 웹에서 확인한 값의 확인 날짜에 쓴다 */ today?: string; /** 이 방의 지난 대화 가운데 길어서 보내지 않은 메시지 수 */ droppedHistory?: number; /** 사람이 이미 알려 준 것·정한 것·맡긴 것(lib/known.ts knownNote). 매 턴 지침의 바뀌는 부분에 넣는다 */ known?: string };
+export type TurnSituation = { projectId: string | null; projectName: string | null; channel: Room; mode: TurnMode; instruction?: boolean; /** 조립 설명서를 눌렀지만 아직 설계 받기 전: 이 턴은 아이디어 분석만 만든다 */ analysisFirst?: boolean; /** 아이디어 분석이 아직 없다(연습 모드가 실제 대장처럼 분석부터 내게 한다) */ needsAnalysis?: boolean; /** 코딩 턴(코드 작업 공간을 쓰는 턴): 코딩 지침을 덧붙인다. lib/code-space/coding-turn.ts */ coding?: boolean; /** 오늘 날짜(YYYY-MM-DD). 웹에서 확인한 값의 확인 날짜에 쓴다 */ today?: string; /** 이 방의 지난 대화 가운데 길어서 보내지 않은 메시지 수 */ droppedHistory?: number; /** 사람이 이미 알려 준 것·정한 것·맡긴 것(lib/known.ts knownNote). 매 턴 지침의 바뀌는 부분에 넣는다 */ known?: string; /** 이어서 설계: 이미 저장된 것과 남은 것(lib/web-ai/instruction.ts resumeNote) */ resume?: string };
 
 /** 지난 대화의 앞쪽을 보내지 않았을 때 모델에게 알리는 말 */
 export const droppedHistoryNote = (count: number) => `이 방의 앞선 대화 ${count}개는 길어서 보내지 않았다. 거기서 정한 설계는 달그락에 기록돼 있으니 get_project로 읽는다. 사용자가 앞에서 말한 결정은 known, 공통 기록(sharedUpdates), 알림(notices)에도 남아 있으니 거기서 먼저 찾는다. 기록에 없는 앞선 이야기를 기억하는 것처럼 말하지 않는다. 기록 어디에도 없고 그 답 없이는 진행할 수 없을 때만 한 번 묻는다.`;
 
 export const INSTRUCTION_NOTE = [
-  "# 조립 설명서 만들기 (사람이 '조립 설명서 받기' 버튼을 눌렀다)",
-  "목표: 이 턴 안에 조립 설명서의 데이터를 다 채운다 — 완성품 형태, 설계도와 어림 비용, 회로, 하우징, 조립 가이드. 처음 온 사람이 긴 문답에 갇히지 않게 묻지 않고 간다.",
+  "# 설계 만들기 (사람이 '설계 받기' 버튼을 눌렀다)",
+  "목표: 이 턴 안에 설계의 데이터를 다 채운다 — 완성품 형태, 설계도와 어림 비용, 회로, 하우징, 조립 가이드. 처음 온 사람이 긴 문답에 갇히지 않게 묻지 않고 간다.",
   "- 핵심 동작은 아이디어에서 읽는다. 모르는 것(가진 도구, 펌웨어 경험, 크기, 전원 등)은 묻지 말고 처음 만드는 사람 기준의 기본값으로 정하고, 반드시 가정으로 표시한다: 슬롯은 assumed, 회로는 assumptions, 치수는 basis assumed, 사기 전에 볼 것은 preBuyChecks의 unknown. 예산이 없으면 묻지 않고 어림 비용만 계산한다.",
-  "- 사람은 아이디어 분석을 보고 '설계 받기'를 이미 눌렀다. 분석(set_project_scope의 analysis)은 저장돼 있으니 다시 만들지 말고, get_project로 읽어 그 영역과 항목에 맞춰 만든다. 아이디어가 분석과 달라졌을 때만 분석을 고쳐 저장한다.",
-  "- 급 안내는 한 줄로: 시작할 때 '이건 ○○ 급의 물건이에요(움직임·두뇌 위치)'를 답의 첫 줄에 쓰고, set_project_scope로 급과 기능 블록을 저장한다. 블록은 묻지 않고 권고대로 고른 것으로 가정한다. get_project의 references에 참고 링크가 있으면 그 부품·연결을 출발점으로 쓰고, 없으면 묻지 않는다. 예산이 모자라거나 빠듯하면 set_build_plan의 cost.receipt에 어림 영수증을 넣는다. 달그락이 실물로 확인해 공개한 기준 설계는 아직 없으니 '아직 실물로 확인되지 않은 영역'이라고 한 줄 덧붙인다.",
-  "- 순서: report_progress(아래 다섯 단계를 계획으로) → get_project → set_project_scope → find_part_cards → set_maker_profile(가정 값) → set_product_form → set_build_plan → submit_circuit → set_housing_plan → set_assembly_guide(단계마다 actions와 requires를 넣는다). 단계가 바뀔 때마다 report_progress로 알린다. 다섯 단계 이름: 완성품 모양, 설계도와 어림 비용, 회로, 하우징, 조립 가이드.",
-  "- 도구가 거절하면([거절됨], '고쳐야 저장돼요') 이유를 읽고 고쳐 다시 낸다. 같은 도구를 세 번 고쳐도 안 되면 멈추고, 무엇이 막혔는지 답에 그대로 적는다. 막힌 채로 된 것처럼 말하지 않는다.",
-  "- 끝나면 세 문장 안으로 말한다: 조립 설명서가 준비됐는지, 가정한 것 세 가지 이내, 3D를 확인하고 '빌드 시작'은 사람이 화면에서 누른다는 것."
+  "- 사람은 아이디어 분석을 보고 '설계 받기'를 이미 눌렀다. 분석(set_project_scope의 analysis)은 저장돼 있으니 다시 만들지 않는다. 아이디어가 분석과 달라졌을 때만 분석을 고쳐 저장한다.",
+  "- 지금 프로젝트 상태는 서버가 사용자 말 끝에 붙여 줬다(get_project와 같은 내용). 이 턴에서는 get_project를 부르지 않는다. 저장 도구의 결과에는 그 도구의 말과 검사 결과만 돌아온다(프로젝트 요약은 빠져 있다).",
+  "- 비용: 모델을 한 번 부를 때마다 앞선 대화를 전부 다시 읽는 값이 사용자의 잔액에서 나간다. 그래서 호출 횟수를 줄인다. ① report_progress는 부르지 않는다(진행 표시는 서버가 도구에서 읽어 화면에 보인다). ② 서로의 결과를 기다릴 필요가 없는 도구는 한 번의 답에 함께 부른다(예: find_part_cards 여러 개 + set_maker_profile + set_product_form). ③ 도구 사이에 글을 쓰지 않는다. 사람에게 하는 말은 맨 끝에 한 번만 쓴다. ④ 같은 것을 두 번 읽거나 저장하지 않는다.",
+  "- 순서: (find_part_cards 필요한 만큼 + set_maker_profile(가정 값) + set_product_form) → set_build_plan → submit_circuit → set_housing_plan → set_assembly_guide(단계마다 actions와 requires를 넣는다). 급 안내는 한 줄로: 급과 기능 블록이 아직 없을 때만 맨 앞에서 set_project_scope를 한 번 불러 저장한다(블록은 묻지 않고 권고대로 고른 것으로 가정). get_project의 references에 참고 링크가 있으면 그 부품·연결을 출발점으로 쓴다. 예산이 모자라거나 빠듯하면 set_build_plan의 cost.receipt에 어림 영수증을 넣는다.",
+  "- 살 곳: 설계도(set_build_plan)의 부품마다 searchKeyword에 가게 검색창에 그대로 넣을 깨끗한 상품 낱말(모델 이름이나 규격. 수량·설명·괄호는 빼요)을 적는다. 웹 검색을 쓸 수 있으면 값이 큰 부품부터 실제 상품 페이지를 확인해 record_part_source로 남긴다(한 번의 답에 여러 개를 함께). 찾지 못한 부품은 지어내지 않고 비워 둔다. 화면이 '상품 못 찾음'으로 보인다. 전원 어댑터, 케이블, 전선, 기판, 몸체 재료처럼 조립 단계가 쓰는 것도 빠짐없이 부품 목록에 넣는다.",
+  "- 몸에 차거나 붙이는 물건이면 완성품 모양을 저장한 뒤 show_concept로 사람 몸 에셋(가끔 쓰는 묶음 'assets'를 load_tools로 읽어, 에셋의 관절 자리를 본다) 위의 착용 위치에 기기를 얹어 보인다. 바닥에 따로 놓지 않는다(서버가 거절한다). 크기는 완성품 모양에 적은 값 하나만 쓴다.",
+  "- 도구가 거절하면([거절됨], '고쳐야 저장돼요') 거절 글의 목록을 전부 읽고 한 번에 다 고쳐 다시 낸다. 하나 고치고 다시 내기를 되풀이하지 않는다. 같은 도구를 세 번 고쳐도 안 되면 멈추고, 무엇이 막혔는지 답에 그대로 적는다. 막힌 채로 된 것처럼 말하지 않는다.",
+  "- 사람에게 하는 말은 한국어 해요체로만 쓴다. 영어 메모나 혼잣말을 쓰지 않는다. 끝나면 세 문장 안으로 말한다: 설계가 준비됐는지, 가정한 것 세 가지 이내, 3D를 확인하고 '빌드 시작'은 사람이 화면에서 누른다는 것. 달그락이 실물로 확인해 공개한 기준 설계는 아직 없으니 '아직 실물로 확인되지 않은 영역'이라고 한 줄 덧붙인다."
 ].join("\n");
 
 export const ANALYSIS_FIRST_NOTE = [
@@ -133,7 +136,7 @@ export const ANALYSIS_FIRST_NOTE = [
 export function volatileNote(s: TurnSituation): string {
   return [
     s.projectId
-      ? `지금 열려 있는 달그락 프로젝트 ID: ${s.projectId}${s.projectName ? ` (${s.projectName})` : ""}. 모든 도구 호출에 이 ID를 쓴다. 이 턴의 첫 도구 호출 전에 get_project로 현재 단계와 다음 할 일을 확인한다.`
+      ? `지금 열려 있는 달그락 프로젝트 ID: ${s.projectId}${s.projectName ? ` (${s.projectName})` : ""}. 모든 도구 호출에 이 ID를 쓴다.${s.instruction ? "" : " 이 턴의 첫 도구 호출 전에 get_project로 현재 단계와 다음 할 일을 확인한다."}`
       : "지금은 열린 프로젝트가 없다. 사용자가 만들고 싶은 것을 말하면 create_project로 새 프로젝트를 만들고 이어간다. 인사나 질문뿐이면 프로젝트를 만들지 않는다. 이미 있는 프로젝트를 임의로 골라 쓰지 않는다(서버가 거절한다). 사용자가 있던 프로젝트 이야기를 하면 화면 왼쪽 목록에서 그 프로젝트를 열고 다시 말해 달라고 한다.",
     s.channel !== "main" && s.channel !== "chief" ? `이 대화는 ${ROOM_NAMES[s.channel] ?? s.channel} 달그락의 대장간이다(도구에 쓰는 id는 "${s.channel}"). 그 역할로만 답한다.` : "이 대화는 메인 방이다. 대장 달그락으로서 전체 흐름을 이끈다.",
     s.mode === "evaluate" ? "평가 모드: 파일을 만들거나 설계를 바꾸지 않는다. 검사·관측 요청과 사람이 확인할 것만 말하고 기록한다." : "",
@@ -141,6 +144,7 @@ export function volatileNote(s: TurnSituation): string {
     s.known ?? "",
     s.today ? `오늘 날짜는 ${s.today}이다. 웹에서 확인한 값의 확인 날짜(record_part_source)에 이 날짜를 쓴다.` : "",
     s.instruction ? INSTRUCTION_NOTE : "",
+    s.instruction && s.resume ? s.resume : "",
     s.analysisFirst ? ANALYSIS_FIRST_NOTE : "",
     s.coding ? codingNote() : "",
     // 코드 규칙 전문은 코딩 턴에만 붙인다(묶음을 쓸 때. 끄면 앞부분의 안내문에 들어 있다). 같은 대화에서는 이 블록도 대화 캐시로 읽힌다.

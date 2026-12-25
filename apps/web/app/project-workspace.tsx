@@ -1,6 +1,6 @@
 "use client";
 import { VILLAGE_OPEN } from "../lib/find/village-open";
-import {Fragment, useMemo, useEffect, useRef, useState } from "react";
+import {Fragment, useCallback, useMemo, useEffect, useRef, useState } from "react";
 import type { AgentId, ChatChannel, LocalProject, MakerProfile } from "../lib/project-types";
 import { TEAM_ORDER, withHardwareLead, AGENTS, agentName, emptyProfile, personPart, TOOL_OPTIONS, workflowFor } from "../lib/workflow";
 import { CODING_EXPERIENCE, DEV_TOOLS, emptyDevProfile } from "../lib/dev-handoff";
@@ -50,6 +50,8 @@ import { IconChat, IconChevron, IconClose, IconCog, IconDetail, IconMenu, IconPl
 import MessageText from "./message-text";
 import HelperComposer, { type HelperLive, type HelperTurn } from "./helper-composer";
 import { HelperWorkPanel, LiveStatus } from "./helper-work";
+import { turnCostLine, type CostStatus } from "../lib/turn-cost";
+import { DESIGN_RESUME_TEXT } from "../lib/web-ai/design-text";
 import type { HelperActivity } from "../lib/helper-activity";
 import { ideaBuilding, suggestNext } from "../lib/suggest";
 import IssueDialog from "./issue-dialog";
@@ -112,6 +114,9 @@ export default function ProjectWorkspace() {
   // 다시 응답 받기를 누른 답. 새 답이 오는 동안에는 옛 답을 가려 둔다(끝나면 서버가 그 자리를 새 답으로 바꾼다)
   const [regenId,setRegenId]=useState<string|null>(null);
   const [aiPath,setAiPath]=useState<"helper"|"server"|"own"|null>(null);
+  // 무거운 단추(설계 받기·이어서 설계·빌드 시작) 위에 보일 예상 비용과 잔액. 입력창이 읽어 온 상태를 그대로 받는다
+  const [costStatus,setCostStatus]=useState<CostStatus|null>(null);
+  const noteCost=useCallback((next:CostStatus)=>setCostStatus(cur=>JSON.stringify(cur)===JSON.stringify(next)?cur:next),[]);
   // 연결 앱이 답을 흘려보내는 동안의 말풍선과, 아직 프로젝트가 없는 대화(저장할 곳이 없어 화면에만 둔다).
   const [helperLive,setHelperLive]=useState<HelperLive|null>(null);
   // 서버가 알고 있는, 지금 답하고 있는 턴들(다른 대장간·자동 진행 포함)
@@ -273,7 +278,7 @@ export default function ProjectWorkspace() {
     try{for(const g of shopGroups(project))for(const l of g.lines.filter(x=>x.status==="ordered"))await personPost("/board",{action:"delivery",label:deliveryLabel(l.name),...(l.ref&&l.ref.length<=16?{ref:l.ref}:{}),status:"arrived"});}
     finally{setBusy("");}
   }
-  const runPrimary=(act:PrimaryAct)=>{if(act!=="confirm"){setChatPick(false);toTabTop();}if(act==="confirm")void action({action:"build_start"});else if(act==="start")void startBuild();else if(act==="ordered")void markOrdered();else if(act==="received")void markReceived();else void personPost("/qa",{action:"toggle",enabled:true});};
+  const runPrimary=(act:PrimaryAct)=>{if(act!=="confirm"){setChatPick(false);toTabTop();}if(act==="confirm")void action({action:"build_start"});else if(act==="resume"){setChannel("main");const sid="resume-"+Date.now();setStarter({id:sid,text:DESIGN_RESUME_TEXT,instruction:true});setTimeout(()=>setStarter(cur=>cur?.id===sid?null:cur),20000);}else if(act==="start")void startBuild();else if(act==="ordered")void markOrdered();else if(act==="received")void markReceived();else void personPost("/qa",{action:"toggle",enabled:true});};
   // 새 프로젝트로: 더하고 싶은 것을 새 아이디어 입력칸에 적어 둔 채로 넘어간다(보내는 것은 사람이 한다)
   const [draft,setDraft]=useState<{id:string;text:string}|null>(null);
   // 입력창의 '/' 명령어 가운데 화면을 여는 것(lib/composer-commands.ts)
@@ -493,10 +498,10 @@ export default function ProjectWorkspace() {
       {project&&(()=>{const tail=[...messages].reverse().find(m=>m.role==="assistant"&&!m.auto);const line=helperLive||busy?"대장 답하는 중":tail?(tail.text.split("\n").map(x=>x.replace(/[*#`>]/g,"").trim()).filter(Boolean).at(-1)??""):"대장에게 말하기";const fresh=!helperLive&&!busy&&!!tail&&!!chatSeen[project.id]&&chatSeen[project.id]!==tail.id;
         return <button type="button" className={"chat-fold"+(fresh?" has-new":"")+(helperLive||busy?" is-live":"")} aria-expanded={false} aria-label={"대장과 대화 열기"+(fresh?" · 새 답":"")} onClick={()=>setChatPick(true)}><IconChat size={18}/><span>{line}</span>{fresh&&<em className="new-dot" aria-hidden="true"/>}<IconChevron/></button>;})()}
       {project&&tab==="imagine"&&<SafetyConfirm project={project} busy={!!busy||!!helperLive} onAction={input=>void action(input)}/>}
-      {project&&(()=>{const primary=primaryFor(project,tab);return primary||tab==="try"?<div className="tab-cta">{primary&&<PrimaryButton primary={primary} busy={!!busy||!!helperLive} onClick={()=>runPrimary(primary.act)}/>}{tab==="try"&&<TryExits project={project} started={workshop} onProject={putProject} onNext={()=>pickTab("build")} onNewProject={idea=>{switchProject(null);setDraft({id:String(Date.now()),text:idea});}}/>}</div>:null;})()}
+      {project&&(()=>{const primary=primaryFor(project,tab);return primary||tab==="try"?<div className="tab-cta">{primary&&<PrimaryButton primary={primary} busy={!!busy||!!helperLive} onClick={()=>runPrimary(primary.act)} cost={primary.act==="confirm"||primary.act==="resume"?turnCostLine(costStatus,"design"):primary.act==="start"&&!project.assembly?turnCostLine(costStatus,"turn"):null} onPlan={()=>setHub("plan")}/>}{tab==="try"&&<TryExits project={project} started={workshop} onProject={putProject} onNext={()=>pickTab("build")} onNewProject={idea=>{switchProject(null);setDraft({id:String(Date.now()),text:idea});}}/>}</div>:null;})()}
       
       <footer className="composer-area" data-tour="composer" id="composer-area">{error&&<div role="alert" className="error-banner">{error}<button onClick={()=>setError("")}>닫기</button></div>}
-        {connectorOnly?<HelperComposer send={starter} onConnect={()=>setHub("ai")} onPlan={()=>setHub("plan")} onPath={setAiPath} onActive={turns=>setServerActive(cur=>JSON.stringify(cur)===JSON.stringify(turns)?cur:turns)} speaker={agentName(room!=="main"?room as AgentId:"chief",false)} project={project} channel={room} placeholder={project?"대장에게 말하기":"머릿속 아이디어를 들려주세요."} draft={draft} suggestion={room!=="main"?null:suggestNext(project)} onProject={accept} onLive={setHelperLive} onTurnEnd={helperTurnEnd}/>:<div className="connector-composer"><strong>운영자 계정은 보기 전용</strong><p>대화는 <a href="/admin">참여자 관리</a>에서 만든 참여자 계정으로 해요.</p></div>}{/* 'AI가 만들었으니 확인해 주세요' 알림은 화면 곳곳에 두지 않는다. 처음 들어온 화면(아직 프로젝트가 없는 새 아이디어 화면) 아래 이 한 줄만 둔다. 실제 위험(전원·배터리·열)과 실물로 확인하지 않은 파일의 알림은 그 자리에 그대로 있다. */}
+        {connectorOnly?<HelperComposer send={starter} onConnect={()=>setHub("ai")} onPlan={()=>setHub("plan")} onPath={setAiPath} onCost={noteCost} onActive={turns=>setServerActive(cur=>JSON.stringify(cur)===JSON.stringify(turns)?cur:turns)} speaker={agentName(room!=="main"?room as AgentId:"chief",false)} project={project} channel={room} placeholder={project?"대장에게 말하기":"머릿속 아이디어를 들려주세요."} draft={draft} suggestion={room!=="main"?null:suggestNext(project)} onProject={accept} onLive={setHelperLive} onTurnEnd={helperTurnEnd}/>:<div className="connector-composer"><strong>운영자 계정은 보기 전용</strong><p>대화는 <a href="/admin">참여자 관리</a>에서 만든 참여자 계정으로 해요.</p></div>}{/* 'AI가 만들었으니 확인해 주세요' 알림은 화면 곳곳에 두지 않는다. 처음 들어온 화면(아직 프로젝트가 없는 새 아이디어 화면) 아래 이 한 줄만 둔다. 실제 위험(전원·배터리·열)과 실물로 확인하지 않은 파일의 알림은 그 자리에 그대로 있다. */}
         {!project?<p className="composer-footnote quiet-notice">AI 설계는 틀릴 수 있어요. 사기 전에 한 번 확인해 주세요.</p>:project.lastAgentMode==="mock"?<p className="composer-footnote">연습 모드</p>:null}
       </footer>
       </div>

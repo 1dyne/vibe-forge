@@ -9,14 +9,14 @@
 /** 진행 글에 붙는 표식. 웹 안의 AI만 붙인다 */
 export type StepMark = { id: string; state: "run" | "ok" | "fail" };
 export type ProgressEvent =
-  | { type: "status"; text: string; step?: StepMark; phase?: "think" }
+  | { type: "status"; text: string; step?: StepMark; phase?: "think"; /** 긴 턴의 걸음("부품 고르는 중 2/7")과 보통 걸리는 시간 한 줄. 웹 안의 AI의 설계 받기 턴이 붙인다 */ stage?: string; eta?: string }
   | { type: "delta" }
   | { type: "done" };
 
 export type LiveStep = { key: string; label: string; state: "run" | "ok" | "fail" };
 /** send: 내 말을 보내는 중 · wait: 보냈고 첫 소식을 기다리는 중 · think: 모델의 답을 기다리는 중 · write: 글이 흘러오는 중 · tool: 도구가 도는 중 */
 export type TurnPhase = "send" | "wait" | "think" | "write" | "tool";
-export type TurnProgress = { steps: LiveStep[]; phase: TurnPhase; /** 표식 없는 줄에 붙이는 번호 */ seq: number };
+export type TurnProgress = { steps: LiveStep[]; phase: TurnPhase; /** 표식 없는 줄에 붙이는 번호 */ seq: number; /** 긴 턴의 걸음("부품 고르는 중 2/7") */ stage?: string; /** 보통 걸리는 시간 한 줄("보통 3~6분") */ eta?: string };
 
 /** 끝난 턴의 답에 남기는 한 줄(프로젝트 기록에 저장된다). 도구에 넣은 값이나 결과는 남기지 않는다 */
 export type TurnStep = { label: string; ok: boolean };
@@ -30,7 +30,9 @@ const isWaitingText = (text: string) => /^컴퓨터의 연결 앱 창에서/.tes
 const isLoose = (step: LiveStep) => step.key.startsWith("s");
 const closeLoose = (steps: LiveStep[]): LiveStep[] => steps.some((s) => isLoose(s) && s.state === "run") ? steps.map((s) => isLoose(s) && s.state === "run" ? { ...s, state: "ok" } : s) : steps;
 
-export function reduceProgress(before: TurnProgress, event: ProgressEvent): TurnProgress {
+export function reduceProgress(start: TurnProgress, event: ProgressEvent): TurnProgress {
+  // 걸음과 걸리는 시간은 온 대로 적어 둔다(뒤의 소식이 지우지 않는다)
+  const before = event.type === "status" && (event.stage || event.eta) ? { ...start, ...(event.stage ? { stage: event.stage } : {}), ...(event.eta ? { eta: event.eta } : {}) } : start;
   if (event.type === "delta") return { ...before, steps: closeLoose(before.steps), phase: "write" };
   if (event.type === "done") return { ...before, steps: before.steps.map((s) => s.state === "run" ? { ...s, state: "ok" } : s) };
   if (event.phase === "think") return { ...before, steps: closeLoose(before.steps), phase: "think" };
@@ -50,7 +52,7 @@ export function reduceProgress(before: TurnProgress, event: ProgressEvent): Turn
   if (!label || isWaitingText(label)) return before;
   const last = before.steps[before.steps.length - 1];
   if (last && isLoose(last) && last.state === "run" && last.label === label) return before;
-  return { steps: [...closeLoose(before.steps), { key: `s${before.seq + 1}`, label, state: "run" as const }].slice(-MAX_LIVE_STEPS), phase: "tool", seq: before.seq + 1 };
+  return { ...before, steps: [...closeLoose(before.steps), { key: `s${before.seq + 1}`, label, state: "run" as const }].slice(-MAX_LIVE_STEPS), phase: "tool", seq: before.seq + 1 };
 }
 
 /** 지금 도구가 돌고 있지 않을 때 보일 말. 도구가 도는 중이면 null(그 줄이 스스로 말한다) */

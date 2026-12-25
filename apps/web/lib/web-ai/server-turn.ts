@@ -15,11 +15,13 @@ import { turnBudget } from "./plan";
 import { settleOrphans } from "./recover";
 import { parsePhoto, photoProblemText, type RejectedPhoto } from "../photo-rules";
 import { effortForTurn, turnWeight } from "./effort";
-import { STOP_TEXT, emptyTurn, runToolLoop, turnLimits, type TurnResult } from "./loop";
+import { STOP_TEXT, emptyTurn, firstCallUsd, runToolLoop, turnLimits, type TurnResult } from "./loop";
+import { approxTokens } from "./estimate";
+import { callTool } from "../mcp-tools";
 import { codingLimits } from "../code-space/coding-turn";
 import { isCodingTurn } from "../code-space/service";
 import { mockModelFor } from "./mock";
-import { instructionLiveStatus, instructionState } from "./instruction";
+import { DESIGN_WAIT_LINE, designEndText, designRunOf, designStepText, instructionLiveStatus, instructionState, personText, resumeNote } from "./instruction";
 import { anthropicModel, warmPrefix, type WebAiModel } from "./model";
 import { touchKeepWarm } from "./keep-warm";
 import { cacheWrite1hPrice, krwText, priceFor, type Price } from "./pricing";
@@ -51,6 +53,45 @@ export const CREDIT_EXHAUSTED = "웹 안의 AI에 쓸 잔액을 다 썼어요. �
 export function cannotStartText(needUsd: number, spendableUsd: number, turnCapUsd: number): string {
   if (spendableUsd < turnCapUsd) return `남은 잔액(${krwText(spendableUsd)})이 이번 답을 시작하는 데 필요한 금액(${krwText(needUsd)})보다 적어서 시작하지 못했어요. 이번 답에는 비용이 들지 않았어요.\n\n- 충전은 곧 열려요.\n- 내 AI를 연결하면 잔액과 상관없이 이어 가요(커넥터, 또는 내 컴퓨터의 달그락 연결 앱).`;
   return `이 대화가 길어져서 한 번의 답에 쓸 수 있는 비용(${krwText(turnCapUsd)})으로는 시작하지 못했어요. 이번 답에는 비용이 들지 않았고, 잔액은 그대로예요.\n\n- 다른 방에서 이어서 말해 주세요. 지금까지 정한 설계는 달그락에 남아 있어요.\n- 같은 일이 되풀이되면 달그락 쪽 설정 문제예요. 운영자에게 알림을 남겼어요.`;
+}
+
+/** 잔액이 설계 받기의 최소 비용에 못 미칠 때 사람에게 하는 한 줄 */
+export const designShortText = (spendableUsd: number, minUsd: number) => `남은 잔액(${krwText(spendableUsd)})이 설계 받기에 드는 최소 비용(${krwText(minUsd)})보다 적어서 시작하지 않았어요. 비용은 들지 않았어요.`;
+
+/**
+ * 누르기 전에 보이는 어림: 무거운 턴 하나가 쓸 수 있는 금액의 범위(달러).
+ * 위쪽은 서버가 그 턴에 허락하는 가장 큰 금액(턴 상한 + 조수 몫)이라 넘지 않는다. 아래쪽은 그 가운데 보통 드는 만큼의 어림이다
+ * (WEB_AI_INSTRUCTION_TYPICAL_MIN_RATIO, 기본 0.3. 고친 흐름을 가짜 모델로 잰 값: scripts/estimate-instruction.mts ONLY=turn).
+ * design = 설계 받기·이어서 설계, turn = 보통의 답 한 번(빌드 시작 뒤 조립 가이드 등).
+ */
+export function turnEstimate(kind: "design" | "turn"): { minUsd: number; maxUsd: number; wait: string } {
+  const limits = turnLimits(kind === "design");
+  const research = researchWanted() ? researchReserveUsd(researchCaps()) : 0;
+  const ratio = Number(process.env.WEB_AI_INSTRUCTION_TYPICAL_MIN_RATIO);
+  const low = kind === "design" ? (Number.isFinite(ratio) && ratio > 0 && ratio <= 1 ? ratio : 0.3) : 0.1;
+  const round = (usd: number) => Math.round(usd * 1000) / 1000;
+  return { minUsd: round(limits.maxUsd * low), maxUsd: round(limits.maxUsd + research), wait: kind === "design" ? DESIGN_WAIT_LINE : "보통 1~3분" };
+}
+
+/** 설계 받기 턴에서 저장 도구의 결과를 줄여 보낼지(기본 켬). WEB_AI_INSTRUCTION_COMPACT=0이면 끈다 */
+const compactOn = () => !/^(0|off|false|no)$/i.test((process.env.WEB_AI_INSTRUCTION_COMPACT ?? "").trim());
+
+/**
+ * 답이 흘러오는 동안 사람에게 보이는 글에서 한글 없는 문단(모델의 영어 작업 메모)을 걸러 낸다.
+ * 문단이 한글을 만나기 전까지는 붙잡아 두고, 한글이 나오면 그 문단을 흘려보낸다. 끝난 답은 personText가 한 번 더 거른다.
+ */
+export function deltaGate(emit: (text: string) => void): (delta: string) => void {
+  let held = "";
+  let open = false;
+  return (delta) => {
+    for (const piece of delta.split(/(\n{2,})/)) {
+      if (!piece) continue;
+      if (/^\n{2,}$/.test(piece)) { if (open) emit(piece); held = ""; open = false; continue; }
+      if (open) { emit(piece); continue; }
+      held += piece;
+      if (/[가-힣]/.test(held) || /^\s*```/.test(held) || (!/[A-Za-z]{2,}/.test(held) && /\S/.test(held) && held.length > 12)) { emit(held); held = ""; open = true; }
+    }
+  };
 }
 
 /** 스스로 정한 한도에 닿았을 때 사람에게 하는 말: 무엇에 닿았는지와 다음에 할 수 있는 것 */
@@ -217,6 +258,12 @@ export async function startServerTurn(input: {
   if (blocked) return blocked;
   // 이 턴이 쓸 수 있는 가장 큰 금액: 잔액과 한도 가운데 작은 쪽
   const spendable = Math.min(credit.balanceUsd, budget.room.leftUsd ?? Infinity);
+  // 설계 받기: 잔액이 최소 비용에 못 미치면 시작하지 않는다(조금 하다 끊기고 돈만 나가는 일을 막는다). 남은 것은 '이어서 설계'로 남긴다.
+  const designMin = situation.instruction && chosen.price.source !== "mock" ? turnEstimate("design").minUsd : 0;
+  if (situation.instruction && input.project && spendable < designMin) {
+    await mutateProject(input.project.id, (p) => { if (p.ownerId === input.user.id && p.designRun?.state !== "done") p.designRun = designRunOf(instructionState(p), true); }).catch(() => {});
+    return { status: 402, code: "credit_short", error: designShortText(spendable, designMin), balanceUsd: credit.balanceUsd };
+  }
   // 코딩 턴(코드 작업 공간을 쓰는 턴)은 상한 자리가 따로 있다. lib/code-space/coding-turn.ts
   const coding = !situation.instruction && !situation.analysisFirst && isCodingTurn(input.project, input.channel);
   if (coding) situation.coding = true;
@@ -250,25 +297,50 @@ export async function startServerTurn(input: {
   // 이 턴의 상한을 정한 것이 스스로 정한 한도인가(턴 상한이나 잔액보다 한도까지 남은 금액이 작다). 그러면 상한에서 멈췄을 때 한도 이야기를 한다.
   const limitBound = fresh.room.leftUsd !== null && fresh.room.leftUsd <= fresh.credit.balanceUsd && fresh.room.leftUsd < ownMaxUsd ? fresh.room.hit ?? "month" : null;
 
+  // 모델에게 보낼 것을 먼저 다 만든다. 첫 호출에 드는 금액을 알아야, 잔액이 모자랄 때 턴을 열지 않고 바로 알릴 수 있다.
+  const turnProject = input.project ? await getProject(input.project.id) : null;
+  const designBefore = situation.instruction && turnProject ? instructionState(turnProject) : null;
+  // 설계 받기: 지금 프로젝트 상태를 서버가 한 번 붙여 준다(모델이 get_project를 부르는 호출 한 번을 아낀다).
+  let stateNote = "";
+  if (situation.instruction && turnProject) {
+    const state = await withVault(input.vault, () => callTool("get_project", { projectId: turnProject.id }, { ...context, path: "web" })).catch(() => null);
+    if (state && !state.isError) stateNote = `\n\n— 달그락 서버가 붙인 지금 프로젝트 상태 (get_project와 같은 내용이에요. 이 턴에서 get_project를 다시 부르지 않아요) —\n${state.content.map((part) => part.text).join("\n").slice(0, 40_000)}`;
+  }
+  const said = userContent(`${input.text}${input.attach ?? ""}${stateNote}`, input.images, input.docs ?? []);
+  const history = historyOf(turnProject, input.channel, input.text);
+  const turnEffort = effortForTurn(turnWeight({ instruction: situation.instruction, mode: situation.mode, phase: turnProject?.workflow?.phase }));
+  const resume = designBefore ? resumeNote(designBefore) : "";
+  const system = await systemBlocks(context, { ...situation, ...(resume ? { resume } : {}), ...(history.dropped ? { droppedHistory: history.dropped } : {}), ...(turnProject && knownNote(turnProject) ? { known: knownNote(turnProject) } : {}), ...(ability.search || ability.fetch ? { today: new Date().toISOString().slice(0, 10) } : {}) }, ability);
+  const tools = toolList();
+  // 첫 호출의 어림이 쓸 수 있는 금액을 넘으면(잔액이 모자라면) 시작하지 않는다. 모델을 부르지 않으니 비용도 없다.
+  // 잔액은 넉넉한데 한 번의 답 상한이 첫 호출보다 작은 경우(운영 설정 문제)는 예전처럼 고리가 알아서 멈추고 운영자에게 알린다.
+  if (chosen.price.source !== "mock" && !limitBound) {
+    const need = firstCallUsd(chosen.price, { sharedTokens: approxTokens(tools) + approxTokens(system.filter((block) => block.cache_control)), inputTokens: approxTokens(system) + approxTokens(tools) + approxTokens([...history.messages, { role: "user", content: said.content }]), maxTokensPerCall: limits.maxTokensPerCall }) + (chosen.web.tools.length ? webReserveUsd(chosen.web, chosen.price) : 0);
+    if (need > limits.maxUsd && freshSpendable < ownMaxUsd) {
+      await settle(ticket, 0).catch(() => {});
+      return { status: 402, code: "credit_short", error: cannotStartText(need, freshSpendable, ownMaxUsd), balanceUsd: fresh.credit.balanceUsd };
+    }
+  }
+  if (situation.instruction && turnProject) await mutateProject(turnProject.id, (p) => { if (p.ownerId === input.user.id) p.designRun = { state: "running", left: instructionState(p).pieces.filter((x) => !x.done).map((x) => x.label), at: new Date().toISOString() }; }).catch(() => {});
+
   const job = openServerJob({ userId: input.user.id, projectId: input.project?.id ?? null, channel: input.channel, text: input.text });
   // 이 턴이 쓸 수 있는 프로젝트는 지금 열린 것 하나다(프로젝트 없이 시작한 턴은 lib/helper-relay.ts의 규칙을 따른다): 위의 context
   const run = withVault(input.vault, async () => {
     let result: TurnResult | null = null;
     let droppedPhotos: RejectedPhoto[] = [];
     try {
-      const project = input.project ? await getProject(input.project.id) : null;
-      const said = userContent(`${input.text}${input.attach ?? ""}`, input.images, input.docs ?? []);
       droppedPhotos = said.dropped;
-      const history = historyOf(project, input.channel, input.text);
-      const turnEffort = effortForTurn(turnWeight({ instruction: situation.instruction, mode: situation.mode, phase: project?.workflow?.phase }));
-      const system = await systemBlocks(context, { ...situation, ...(history.dropped ? { droppedHistory: history.dropped } : {}), ...(project && knownNote(project) ? { known: knownNote(project) } : {}), ...(ability.search || ability.fetch ? { today: new Date().toISOString().slice(0, 10) } : {}) }, ability);
-      const tools = toolList();
+      // 설계 받기 턴: 걸음("부품 고르는 중 2/7")과 보통 걸리는 시간을 진행 글에 붙인다. 도구 사이의 글(작업 메모)은 흘려보내지 않는다.
+      let reached = 0;
+      const staged = (tool?: string) => { if (!situation.instruction || !tool) return {}; const at = designStepText(tool, reached); if (!at) return {}; reached = at.at; return { stage: at.text, eta: DESIGN_WAIT_LINE }; };
+      const stream = deltaGate((text) => pushJobEvent(job.id, input.user.id, { type: "delta", text }));
+      if (situation.instruction) pushJobEvent(job.id, input.user.id, { type: "status", text: "설계 시작", stage: "설계 시작", eta: DESIGN_WAIT_LINE });
       result = await runToolLoop({
         model: chosen.model, price: chosen.price, context, limits, web: chosen.web, sharedPrefix: true, ...(research ? { research } : {}),
-        effort: turnEffort, system, tools,
+        effort: turnEffort, system, tools, compactResults: !!situation.instruction && compactOn(),
         history: history.messages, user: said.content,
-        onDelta: (text) => pushJobEvent(job.id, input.user.id, { type: "delta", text }),
-        onStatus: (text, step) => pushJobEvent(job.id, input.user.id, { type: "status", text, ...(step ? { step } : {}) }),
+        onDelta: (text) => { if (!situation.instruction) stream(text); },
+        onStatus: (text, step, tool) => pushJobEvent(job.id, input.user.id, { type: "status", text, ...(step ? { step } : {}), ...staged(tool) }),
         onStepEnd: (text, step) => pushJobEvent(job.id, input.user.id, { type: "status", text, step }),
         onThink: () => pushJobEvent(job.id, input.user.id, { type: "status", text: "생각하는 중", phase: "think" }),
         onSpend: (usd, sharedUsd) => { void noteSpent(ticket, usd, sharedUsd).catch(() => {}); }
@@ -305,7 +377,28 @@ export async function startServerTurn(input: {
       : done.stopped ? `${STOP_TEXT[done.stopped]}${done.stopped === "refusal" ? "" : `\n\n여기까지 했어요 (도구 ${done.toolCalls.length}번 · ${krwText(done.usd)}). 이어서 할까요? “이어서 해 주세요”라고 보내 주시면 이어 갈게요.`}` : "";
     // 답 끝에 출처(인용했거나 직접 읽은 주소)를 붙인다. 프로젝트 기록에도 같이 남아 다음 턴이 그 주소를 다시 읽을 수 있다.
     const photoNote = droppedPhotos.length ? `사진을 받지 못해서 보지 못했어요.\n${photoProblemText(droppedPhotos)}` : "";
-    const text = [done.text.trim(), done.text.trim() ? sourcesText(done.sources) : "", photoNote, note].filter(Boolean).join("\n\n");
+    // 사람에게 가는 글에서 한글 없는 문단(모델의 영어 작업 메모)은 뺀다.
+    const body = personText(done.text);
+    let text = [body, body ? sourcesText(done.sources) : "", photoNote, note].filter(Boolean).join("\n\n");
+    // 설계 받기 턴: 마지막 말은 서버가 쓴다. 무엇이 됐고 무엇이 남았는지 한 줄과 할 일 하나. 도구 사이의 메모는 넣지 않는다.
+    // 무엇이 찼고 무엇이 막혔는지를 진행 표시로도 남긴다(모델이 빠뜨려도 서버가 계산한다).
+    if (situation.instruction && job.projectId && !done.error && !(done.stopped === "refusal")) {
+      const rejected = done.toolCalls.filter((c) => !c.ok && c.error).map((c) => ({ name: c.name, error: c.error! }));
+      const limited = !!done.stopped || !!unstarted;
+      let ended: { state: ReturnType<typeof instructionState>; run: ReturnType<typeof designRunOf> } | null = null;
+      await mutateProject(job.projectId, (p) => {
+        if (p.ownerId !== input.user.id) return;
+        const state = instructionState(p, rejected);
+        p.liveStatus = instructionLiveStatus(state);
+        p.designRun = designRunOf(state, limited);
+        ended = { state, run: p.designRun };
+      }).catch(() => {});
+      const end = ended as { state: ReturnType<typeof instructionState>; run: ReturnType<typeof designRunOf> } | null;
+      if (end) {
+        const limitNote = end.run.state !== "done" && done.stopped === "budget" && limitBound ? USER_LIMIT_TEXT[limitBound] : end.run.state !== "done" && unstarted ? unstarted : "";
+        text = [designEndText({ state: end.state, run: end.run, stopped: done.stopped, finalText: done.finalText, ...(done.usd > 0 ? { costText: krwText(done.usd) } : {}) }), limitNote, photoNote].filter(Boolean).join("\n\n");
+      }
+    }
     // 이 턴에 한 일(도구 이름표와 됐는지만). 답 아래 '한 일 n가지'로 접혀 보인다. 도구에 넣은 값은 남기지 않는다.
     const steps = keepSteps(turnSteps(done));
     // 프로젝트 없이 시작한 대화가 이 턴에 프로젝트를 만들었으면, 답을 그 프로젝트에 남긴다
@@ -317,11 +410,6 @@ export async function startServerTurn(input: {
         const agent: AgentId = input.channel === "main" || input.channel === "chief" ? "chief" : input.channel as AgentId;
         putTurnAnswer(p.messages, { id: randomUUID(), role: "assistant", agent, channel: input.channel as ChatChannel, text, createdAt: new Date().toISOString(), ...(steps.length ? { steps } : {}), ...takeDocChanges(p) }, !!madeHere, input.redoOf);
       }).catch((error) => console.error("web ai reply not saved", error instanceof Error ? error.message : "unknown"));
-    }
-    // 조립 설명서: 무엇이 찼고 무엇이 막혔는지를 진행 표시로 남긴다(모델이 빠뜨려도 서버가 계산한다)
-    if (situation.instruction && job.projectId) {
-      const rejected = done.toolCalls.filter((c) => !c.ok && c.error).map((c) => ({ name: c.name, error: c.error! }));
-      await mutateProject(job.projectId, (p) => { if (p.ownerId === input.user.id) p.liveStatus = instructionLiveStatus(instructionState(p, rejected)); }).catch(() => {});
     }
     pushJobEvent(job.id, input.user.id, { type: "usage", usd: done.usd, balanceUsd, stopped: done.stopped });
     if (done.error && !done.text.trim()) pushJobEvent(job.id, input.user.id, { type: "error", code: "web_ai_failed", message: "답을 만들다가 멈췄어요. 잠시 후 다시 보내 주세요." });
