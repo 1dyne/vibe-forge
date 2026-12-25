@@ -25,7 +25,7 @@ export type SafetyDomain = "lithium" | "mains" | "heat" | "wearable";
 export type WireColor = "red" | "black" | "yellow" | "green" | "blue" | "orange" | "white" | "purple";
 
 /** 선의 한쪽 끝. label은 보드에 인쇄된 이름 그대로다(부품 카드의 핀 이름) */
-export type GuidePin = { ref: string; pin: string; label: string; partName: string; /** 부품에서 나온 선 자체가 이 끝이다(로드셀의 빨간 선처럼) */ lead?: boolean };
+export type GuidePin = { ref: string; pin: string; label: string; partName: string; /** 부품에서 나온 선 자체가 이 끝이다(로드셀의 빨간 선처럼) */ lead?: boolean; /** 무슨 부품인지 쉬운 말(진동 모터, 보드). 단계 제목에 쓴다 */ plain?: string; /** 헤더로 나오지 않은 납땜 자리(보드 뒷면의 전지 패드처럼): 점퍼선·브레드보드로는 닿지 않는다 */ pad?: boolean };
 export type GuideConnection = { from: GuidePin; to: GuidePin; net: string; netKind: "power" | "ground" | "signal"; color: WireColor };
 
 export type StepCheck = {

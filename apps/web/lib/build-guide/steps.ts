@@ -16,7 +16,7 @@ import type { GuideConnection, GuidePin, GuideStep, PrintJob, SafetyDomain, Step
 // - 글은 짧게. 제목은 두세 낱말, 할 일은 한 문장.
 // 숫자(정상 전압 범위 등)는 부품 카드에 있을 때만 쓴다. 없으면 숫자 없이 말한다.
 
-type P = Pick<LocalProject, "build" | "assembly" | "housing" | "power" | "scope" | "workflow" | "testPlan" | "productForm">;
+type P = Pick<LocalProject, "build" | "assembly" | "housing" | "power" | "scope" | "workflow" | "testPlan" | "productForm"> & Partial<Pick<LocalProject, "buildPlan">>;
 
 const COLOR_KO: Record<WireColor, string> = { red: "빨간", black: "검은", yellow: "노란", green: "초록", blue: "파란", orange: "주황", white: "흰", purple: "보라" };
 export const colorName = (c: WireColor) => COLOR_KO[c];
@@ -81,6 +81,29 @@ const slug = (s: string) => s.replace(/[^A-Za-z0-9가-힣+_-]+/g, "_").replace(/
 const BRANDS = new Set(["Seeed", "Studio", "M5Stack", "Adafruit", "SparkFun", "TowerPro", "Interlink", "NUCODE"]);
 const TWO_WORD = new Set(["Arduino", "Pi"]);
 
+/** 무슨 부품인지 쉬운 말. 단계 제목은 핀·갈래 이름(BAT-, VDD, 2)이 아니라 이 이름으로 쓴다 */
+const PLAIN: Array<[RegExp, string]> = [
+  [/drv2605|da7280|haptic|햅틱|진동 ?드라이버/i, "진동 드라이버"], [/진동|vibrat|\bERM\b|\bLRA\b/i, "진동 모터"],
+  [/충전|charger|tp4056|mcp73831/i, "충전 모듈"], [/lipo|li-?po|li-?ion|18650|리튬|전지|배터리|battery/i, "전지"],
+  [/hx711|nau7802|로드셀 앰프/i, "저울 증폭기"], [/load ?cell|로드셀/i, "로드셀"],
+  [/\bimu\b|mpu-?6050|bno0\d|icm-?20948|lsm6|자이로|가속도/i, "움직임 센서"], [/servo|서보/i, "서보"], [/stepper|스텝/i, "스텝 모터"],
+  [/tb6612|drv8833|l298|l9110|모터 ?드라이버/i, "모터 드라이버"], [/motor|모터/i, "모터"], [/pump|펌프/i, "펌프"],
+  [/oled|lcd|tft|display|디스플레이|화면/i, "화면"], [/ws2812|sk6812|neopixel|네오픽셀/i, "LED 줄"], [/\bled\b|엘이디/i, "LED"],
+  [/buzzer|부저|버저|피에조/i, "부저"], [/speaker|스피커/i, "스피커"], [/mic|마이크/i, "마이크"],
+  [/button|버튼|택트|스위치|switch/i, "버튼"], [/resistor|저항/i, "저항"], [/capacitor|콘덴서|커패시터/i, "콘덴서"],
+  [/camera|카메라/i, "카메라"], [/buck|boost|강압|승압|regulator|레귤레이터/i, "전압 모듈"], [/relay|릴레이/i, "릴레이"],
+  [/sensor|센서/i, "센서"]
+];
+export function plainPartName(c: Pick<CircuitComponent, "type" | "valueOrModel" | "catalogId"> | undefined, card: PartCard | null): string | null {
+  if (!c) return null;
+  if (card?.type === "board" || c.type === "board" || /^(mcu|보드|board)$/i.test(c.type)) return "보드";
+  const text = `${c.catalogId ?? ""} ${card?.model ?? ""} ${c.valueOrModel} ${c.type}`;
+  return PLAIN.find(([re]) => re.test(text))?.[1] ?? null;
+}
+/** 헤더로 나오지 않은 납땜 자리인가: 부품 카드에 자리가 없는 전지 패드(BAT, BAT-)처럼 납땜으로만 닿는 곳 */
+const PAD_NAME = /^(V?BAT[+-]?|BAT_GND|PAD.*|.*패드)$/i;
+const isPad = (card: PartCard | null, pin: string) => card?.type === "board" && PAD_NAME.test(resolvePin(card, pin)?.name ?? pin) && resolvePin(card, pin)?.xMm == null;
+
 function namer(components: CircuitComponent[]) {
   const byRef = new Map(components.map((c) => [c.ref, c]));
   const cardOf = (ref: string): PartCard | null => findCard(byRef.get(ref)?.catalogId);
@@ -103,7 +126,8 @@ function namer(components: CircuitComponent[]) {
     const cp = resolvePin(cardOf(ref), pin);
     const printed = cp?.name ?? pin;
     const label = printed === "+" || printed === "-" ? `${printed}극` : cp?.physical?.length ? `${printed}(${cp.physical[0]}번)` : printed;
-    return { ref, pin, label, partName: partName(ref), ...(leadColor(printed) ? { lead: true } : {}) };
+    const plain = plainPartName(byRef.get(ref), cardOf(ref));
+    return { ref, pin, label, partName: partName(ref), ...(leadColor(printed) ? { lead: true } : {}), ...(plain ? { plain } : {}), ...(isPad(cardOf(ref), pin) ? { pad: true } : {}) };
   };
   return { byRef, cardOf, isBoard, partName, pinOf };
 }
@@ -136,13 +160,50 @@ function linksOf(components: CircuitComponent[], nets: CircuitNet[]): Link[] {
     const base: WireColor = net.kind === "power" ? "red" : net.kind === "ground" ? "black" : SIGNAL_COLORS[signalIndex++ % SIGNAL_COLORS.length];
     for (const member of members) {
       if (member === hub) continue;
-      const from = pinOf(hub), to = pinOf(member);
+      // 전지는 보드의 전지 자리(패드)가 같은 갈래에 있으면 거기에 잇는다(GND 헤더 핀이 아니라 BAT-)
+      const padEnd = isBattery(byRef.get(member.split(".")[0])!) ? members.find((m) => m !== hub && m.split(".")[0] === hub.split(".")[0] && pinOf(m).pad) : undefined;
+      const from = pinOf(padEnd ?? hub), to = pinOf(member);
       if (byRef.get(from.ref)?.connection === "builtin" && byRef.get(to.ref)?.connection === "builtin") continue;
       const color = leadColor(to.label) ?? leadColor(from.label) ?? base;
-      links.push({ connection: { from, to, net: net.name, netKind: net.kind, color }, owner: to.ref, hub: from.ref, method: methodOf(byRef.get(from.ref), byRef.get(to.ref)) });
+      const link = reachable({ connection: { from, to, net: net.name, netKind: net.kind, color }, owner: to.ref, hub: from.ref, method: methodOf(byRef.get(from.ref), byRef.get(to.ref)) });
+      if (link) links.push(link);
     }
   }
   return links;
+}
+
+/**
+ * 사람이 실제로 할 수 있는 연결만 남긴다.
+ * - 같은 부품의 두 핀을 잇는 연결은 뺀다: 한 부품 안에서 이미 이어져 있다(보드의 BAT-와 GND처럼). 선으로 이을 일이 아니다.
+ * - 납땜 자리(패드)가 낀 연결은 꽂거나 점퍼선으로는 닿지 않으므로 납땜 단계로 바꾼다.
+ */
+export function reachable(link: Link): Link | null {
+  const { from, to } = link.connection;
+  if (from.ref === to.ref) return null;
+  if ((from.pad || to.pad) && link.method !== "solder") return { ...link, method: "solder" };
+  return link;
+}
+
+/** 단계 제목: 핀 이름이 아니라 "무엇을(어느 선을) 어떻게"로 쓴다. 예: 진동 드라이버 빨간선 잇기, 전지 빨간선 납땜 */
+function wireTitle(c: GuideConnection, verb: "잇기" | "납땜"): string {
+  const lead = c.to.lead ? c.to : c.from.lead ? c.from : null;
+  const who = lead ?? (c.to.plain === "보드" && c.from.plain !== "보드" ? c.from : c.to);
+  return `${who.plain ?? who.partName.split(" ")[0].slice(0, 8)} ${colorName(lead ? leadColor(lead.label)! : c.color)}선 ${verb}`;
+}
+
+/** 제목이 핀·갈래 이름 그대로인가(BAT- 잇기, 2 잇기, A 납땜, VDD 연결). 사람이 읽는 제목이 아니다 */
+export const rawPinTitle = (title: string) => /^[A-Za-z0-9+\-_.#/()]{1,12}(극)?(\s*(↔|-|→)\s*[A-Za-z0-9+\-_.#/()]{1,12})?\s*(잇기|납땜|꽂기|연결|연결하기|배선)?$/.test(title.trim());
+
+/** 만든 단계에 남아 있으면 안 되는 것. 가이드를 내기 전에 서버가 한 번 더 본다(tests/build-guide-plain.test.ts) */
+export function stepProblems(steps: GuideStep[]): Array<{ id: string; problem: "same_part" | "pad_unreachable" | "raw_title" }> {
+  const out: Array<{ id: string; problem: "same_part" | "pad_unreachable" | "raw_title" }> = [];
+  for (const s of steps) {
+    const wiring = s.kind === "wire" || s.kind === "solder" || (s.kind === "place" && s.connections.length > 0);
+    if (wiring && s.connections.some((c) => c.from.ref === c.to.ref)) out.push({ id: s.id, problem: "same_part" });
+    if (s.kind !== "solder" && s.kind !== "check" && s.connections.some((c) => c.from.pad || c.to.pad)) out.push({ id: s.id, problem: "pad_unreachable" });
+    if (wiring && rawPinTitle(s.title)) out.push({ id: s.id, problem: "raw_title" });
+  }
+  return out;
 }
 
 const step = (s: Partial<GuideStep> & Pick<GuideStep, "id" | "kind" | "title" | "action" | "doneLook" | "mistake" | "minutes" | "origin">): GuideStep => ({ track: "hands", parts: [], connections: [], tools: [], safety: [], where: "any", joints: 0, ...s });
@@ -157,7 +218,7 @@ function connectionStep(link: Link, ctx: StepContext): GuideStep {
   if (solder) {
     const joints = lead ? 1 : 2;
     return step({
-      id, kind: "solder", origin: "circuit", title: `${to.label} 납땜`,
+      id, kind: "solder", origin: "circuit", title: wireTitle(link.connection, "납땜"),
       action: lead ? `${josa(pinText(lead), "을를")} ${pinText(other)}에 납땜해요.` : `${colorName(color)} 선으로 ${josa(pinText(to), "과와")} ${josa(pinText(from), "을를")} 납땜해요.`,
       parts, connections: [link.connection], tools: ["인두", "실납"], joints, minutes: joints * ctx.perJoint + 1,
       where: ctx.hasIron ? "any" : "makerspace",
@@ -167,7 +228,7 @@ function connectionStep(link: Link, ctx: StepContext): GuideStep {
     });
   }
   return step({
-    id, kind: "wire", origin: "circuit", title: `${to.label} 잇기`,
+    id, kind: "wire", origin: "circuit", title: wireTitle(link.connection, "잇기"),
     action: lead ? `${josa(pinText(lead), "을를")} ${pinText(other)}에 꽂아요.` : `${colorName(color)} 선으로 ${josa(pinText(to), "과와")} ${josa(pinText(from), "을를")} 이어요.`,
     parts, connections: [link.connection], tools: link.method === "breadboard" ? ["브레드보드", "점퍼선"] : ["점퍼선"], minutes: 2,
     doneLook: "끝까지 들어가고, 흔들어도 안 빠져요.",
@@ -179,7 +240,7 @@ function plugStep(owner: string, hub: string, links: Link[], method: "socket" | 
   const a = links[0].connection.to, b = links[0].connection.from;
   const first = `${a.label}↔${b.label}`;
   return step({
-    id: `plug:${slug(owner)}-${slug(hub)}`, kind: "place", origin: "circuit", title: `${a.partName} 꽂기`,
+    id: `plug:${slug(owner)}-${slug(hub)}`, kind: "place", origin: "circuit", title: method === "cable" ? `${a.plain ?? a.partName} 케이블 잇기` : `${a.plain ?? a.partName} 꽂기`,
     action: method === "cable" ? `${josa(a.partName, "과와")} ${josa(b.partName, "을를")} 케이블로 이어요.` : `${josa(a.partName, "을를")} ${b.partName}에 꽂아요.`,
     parts: [part(b.ref, b.partName), part(a.ref, a.partName)], connections: links.map((l) => l.connection), minutes: 2,
     doneLook: method === "cable" ? "딸깍 하고 끝까지 들어가요." : "핀이 다 들어가고, 두 부품이 나란해요.",
@@ -258,7 +319,9 @@ function polarityCheck(battery: CircuitComponent, components: CircuitComponent[]
 
 function electronicsFromCircuit(project: P, ctx: StepContext): GuideStep[] {
   const { components, nets } = project.build!.blueprint;
-  const links = linksOf(components, nets);
+  // 설계도가 "브레드보드로 먼저"라고 정했으면 납땜으로 적힌 연결도 꽂아서 잇는다. 납땜 자리(패드)와 부품에서 나온 선은 납땜 그대로다.
+  const breadboardFirst = project.buildPlan?.connection.method === "breadboard";
+  const links = linksOf(components, nets).map((l) => breadboardFirst && l.method === "solder" && !l.connection.from.pad && !l.connection.to.pad && !l.connection.from.lead && !l.connection.to.lead ? { ...l, method: "breadboard" as const } : l);
   const out: GuideStep[] = [];
   const order = [...components.filter((c) => !isBattery(c)), ...components.filter(isBattery)];
   const beforePower: string[] = [];
@@ -336,7 +399,8 @@ function electronicsFromAssembly(project: P, ctx: StepContext): GuideStep[] {
     const card = s.cards[0];
     const mistake = card ? `${clean(card.symptom).replace(/[.。]$/, "")}: ${sentences(card.check)[0] ?? ""}`.replace(/: $/, "") : "자리를 한 칸 틀리기 쉬워요.";
     const soldered = new Set([...(s.actions ?? []).filter((a) => a.kind === "solder").map((a) => a.target), ...(s.ops ?? []).flatMap((o) => (o.op === "solder" ? o.joints.map((j) => j.split(".")[0]) : []))]);
-    const connections: GuideConnection[] = s.wires.map((w) => {
+    // 같은 부품의 두 핀을 잇는 선은 뺀다(한 부품 안에서 이미 이어져 있다)
+    const connections: GuideConnection[] = s.wires.filter((w) => w.from.split(".")[0] !== w.to.split(".")[0]).map((w) => {
       const net = netOf(w.from, w.to);
       const kind = net?.kind ?? "signal";
       const to = pinOf(w.to), from = pinOf(w.from);
@@ -348,8 +412,9 @@ function electronicsFromAssembly(project: P, ctx: StepContext): GuideStep[] {
     const placed = s.place.map((r) => part(r, partName(r)));
     const lines = s.easy?.length ? s.easy.map(clean) : sentences(s.action).length > 1 ? sentences(s.action) : undefined;
     const whole = () => step({
-      ...base, id: `asm:${n}`, kind: powering ? "check" : connections.length ? "wire" : "place", title: short(s.title), action: sentences(s.action)[0] ?? clean(s.action), ...(lines ? { lines } : {}),
+      ...base, id: `asm:${n}`, kind: powering ? "check" : connections.length ? (connections.some((c) => c.from.pad || c.to.pad) ? "solder" : "wire") : "place", title: rawPinTitle(clean(s.title)) && connections.length ? wireTitle(connections[0], connections.some((c) => c.from.pad || c.to.pad) ? "납땜" : "잇기") : short(s.title), action: sentences(s.action)[0] ?? clean(s.action), ...(lines ? { lines } : {}),
       parts: placed, connections, minutes: Math.max(3, (lines?.length ?? 1) * 2), doneLook: clean(s.check) || "기울지 않고 앉아 있어요.", mistake,
+      ...(!powering && connections.some((c) => c.from.pad || c.to.pad) ? { tools: ["인두", "실납"], joints: connections.length, where: ctx.hasIron ? "any" as const : "makerspace" as const, safety: [{ domain: "heat" as const, line: SAFETY_LINE.solder }] } : {}),
       ...(powering ? { check: { how: "power_on" as const, meter: null, probes: [], expect: clean(s.check), ifNot: card ? sentences(card.ifNot)[0] ?? "바로 뽑아요." : "바로 뽑아요.", guards: [...beforePower] } } : {})
     });
     // 쉬운 순서가 있거나 선이 없으면 달그락이 쓴 단계를 한 장으로 둔다. 선이 있으면 한 가닥씩 나눈다
@@ -357,7 +422,7 @@ function electronicsFromAssembly(project: P, ctx: StepContext): GuideStep[] {
     else {
       placed.forEach((p) => made.push(step({ ...base, id: `asm:${n}:place:${slug(p.ref)}`, kind: "place", title: `${p.name} 놓기`, action: `${josa(p.name, "을를")} 자리에 놓아요.`, parts: [p], minutes: 2, doneLook: "기울지 않고 앉아 있어요.", mistake: "방향을 거꾸로 놓기 쉬워요." })));
       connections.forEach((c) => {
-        const method: Method = soldered.has(c.to.ref) || soldered.has(c.from.ref) ? "solder" : methodOf(byRef.get(c.from.ref), byRef.get(c.to.ref));
+        const method: Method = soldered.has(c.to.ref) || soldered.has(c.from.ref) || c.from.pad || c.to.pad ? "solder" : methodOf(byRef.get(c.from.ref), byRef.get(c.to.ref));
         const made1 = connectionStep({ connection: c, owner: c.to.ref, hub: c.from.ref, method: method === "socket" || method === "cable" ? "jumper" : method }, ctx);
         made.push({ ...made1, ...base, id: `asm:${n}:${made1.id}` });
       });

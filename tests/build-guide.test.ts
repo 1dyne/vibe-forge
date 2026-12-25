@@ -123,7 +123,8 @@ describe("만들기 가이드: 단계", () => {
     for (const project of [samProject(), bandProject()]) {
       const guide = deriveBuildGuide(project);
       for (const s of guide.steps) {
-        expect(s.title.split(/\s+/).length, `${s.id} 제목: ${s.title}`).toBeLessThanOrEqual(3);
+        // 선 잇기 제목은 "무슨 부품 · 어느 선 · 어떻게"라 네 낱말까지 간다(진동 드라이버 빨간선 잇기)
+        expect(s.title.split(/\s+/).length, `${s.id} 제목: ${s.title}`).toBeLessThanOrEqual(4);
         expect(s.title.length, s.title).toBeLessThanOrEqual(14);
         if (!s.lines) expect(s.action.split(/(?<=[.!?])\s+/).length, `${s.id}: ${s.action}`).toBe(1);
         expect(s.action.length, s.action).toBeLessThanOrEqual(60);
@@ -287,7 +288,7 @@ describe("만들기 가이드: 막혔어요", () => {
     done(project, "prepare", "print:start", "print:watch");
     const { chief } = reportStuck(project.buildGuide!.guide, project.buildGuide!.state, { stepId: "solder:U1.3V3-IMU1.VCC", symptomId: "bridge", text: "VCC랑 GND가 붙은 것 같아요", hasPhoto: true }, "s1");
     expect(chief.split("\n")[0]).toBe("막혔어요: 옆 핀과 붙음");
-    for (const must of ["내 말: VCC랑 GND가 붙은 것 같아요", "(사진을 함께 보냈어요)", "1일차", "VCC 납땜 [solder:U1.3V3-IMU1.VCC]", "할 일: 빨간 선으로 MPU-6050 VCC와 XIAO 3V3을 납땜해요.", "IMU1.VCC(VCC) ↔ U1.3V3(3V3), red 선, 3V3", "앞 단계: 꺼내 놓기(done) → 출력 걸기(done) → 첫 층 보기(done)", "바로 안내한 것:", "고치기 단계를 앞에 끼웠어요", "막힘 id: s1"]) expect(chief, must).toContain(must);
+    for (const must of ["내 말: VCC랑 GND가 붙은 것 같아요", "(사진을 함께 보냈어요)", "1일차", "움직임 센서 빨간선 납땜 [solder:U1.3V3-IMU1.VCC]", "할 일: 빨간 선으로 MPU-6050 VCC와 XIAO 3V3을 납땜해요.", "IMU1.VCC(VCC) ↔ U1.3V3(3V3), red 선, 3V3", "앞 단계: 꺼내 놓기(done) → 출력 걸기(done) → 첫 층 보기(done)", "바로 안내한 것:", "고치기 단계를 앞에 끼웠어요", "막힘 id: s1"]) expect(chief, must).toContain(must);
   });
 
   it("확인 결과가 다르면 그 확인이 지키는 납땜을 다시 하기로 표시한다", () => {
@@ -466,7 +467,7 @@ describe("만들기 가이드: 도구와 화면 (세 길 공통)", () => {
     expect((await post({ action: "done", stepId: "prepare" })).body.view.current.step.id).toBe(entered.buildGuide!.guide.steps[1].id);
     const stuck = await post({ action: "stuck", stepId: "plug:HX1-U1", symptomId: "nofit", text: "핀이 휘었어요" });
     expect(stuck.body.stuck).toMatchObject({ firstAid: "힘주지 말고 방향을 뒤집어 봐요.", urgent: false });
-    expect(stuck.body.stuck.chief).toContain("HX711 꽂기 [plug:HX1-U1]");
+    expect(stuck.body.stuck.chief).toContain("저울 증폭기 꽂기 [plug:HX1-U1]");
     expect((await post({ action: "stuck", stepId: "plug:HX1-U1", symptomId: "bridge" })).status).toBe(409);
     expect((await post({ action: "nope" })).status).toBe(400);
 

@@ -81,6 +81,34 @@ export function motorRefs(project: LocalProject): string[] {
   return [...refs];
 }
 
+/** 진동 모터(동전형·LRA)와 그 드라이버: 떨기만 하고 손가락·머리카락이 끼일 만큼 움직이는 곳이 없다 */
+const VIBRATION = /진동|vibrat|haptic|햅틱|\bERM\b|\bLRA\b|coin ?(type )?motor/i;
+const VIBRATION_CARDS = ["vibration-motor-coin-10mm", "drv2605l-haptic"];
+const isVibration = (c: Comp) => VIBRATION_CARDS.includes(c.catalogId ?? "") || VIBRATION.test(`${c.type} ${c.valueOrModel}`);
+
+/**
+ * 끼임 주의가 필요한 것: 돌거나 밀고 당기는 구동기(모터·서보·펌프·솔레노이드…). 진동 모터는 뺀다.
+ * 진동 드라이버에만 물려 있어 구동기로 잡힌 부품(진동자)도 뺀다.
+ */
+export function pinchRefs(project: LocalProject): string[] {
+  const blueprint = project.build?.blueprint;
+  const comps = blueprint?.components ?? [];
+  const haptic = new Set(comps.filter((c) => c.catalogId === "drv2605l-haptic" || /DRV2605|haptic|햅틱|진동 ?드라이버/i.test(`${c.type} ${c.valueOrModel}`)).map((c) => c.ref));
+  const movers = new Set(comps.filter((c) => !isVibration(c) && !haptic.has(c.ref) && (findCard(c.catalogId)?.isMotor || MOTOR_KIND.test(c.type) || MOTOR_NAME.test(c.valueOrModel))).map((c) => c.ref));
+  return motorRefs(project).filter((ref) => {
+    const c = comps.find((x) => x.ref === ref);
+    if (!c) return true;
+    if (isVibration(c) || haptic.has(ref)) return false;
+    if (movers.has(ref)) return true;
+    // 드라이버 출력에 물려서만 구동기로 잡힌 부품: 진동 드라이버에만 물려 있으면 진동자다
+    const drivenBy = (blueprint?.nets ?? []).filter((n) => n.members.some((m) => refOf(m) === ref)).flatMap((n) => n.members.map(refOf)).filter((r) => r !== ref);
+    return !(drivenBy.some((r) => haptic.has(r)) && !drivenBy.some((r) => { const d = comps.find((x) => x.ref === r); return !!d && !haptic.has(r) && DRIVER_NAME.test(`${d.type} ${d.valueOrModel}`); }));
+  });
+}
+
+/** 사람이 읽는 부품 이름: 모델 이름이 있으면 그것, 없으면 기호 */
+const partName = (project: LocalProject, ref: string) => { const c = project.build?.blueprint.components.find((x) => x.ref === ref); return (c?.valueOrModel || ref).slice(0, 30); };
+
 /** 부품과 회로에서 서버가 알아낸 위험 영역. AI가 급 안내(domains)에 적은 것과 합쳐 쓴다 */
 export function derivedDomains(project: LocalProject): RiskDomain[] {
   const blueprint = project.build?.blueprint;
@@ -133,8 +161,9 @@ export function requiredSafety(project: LocalProject): SafetyItem[] {
   }
   const hot = comps.filter((c) => HOT.includes(c.catalogId ?? "")).map((c) => c.ref);
   if (hot.length || env?.heatSources.length) add("heat-vent", "발열", `열이 나는 부품(${[...hot, ...(env?.heatSources ?? [])].join(", ")}) 근처에 통풍 구멍을 두고 손이 닿지 않게 한다`);
-  const motors = motorRefs(project);
-  if (motors.length) add("motor-pinch", "모터", `${motors.join(", ")}이(가) 움직이는 곳에 손가락·머리카락이 끼지 않게 막는다`);
+  // 끼임 주의는 돌거나 밀고 당기는 것에만 붙인다. 진동 모터는 떨기만 하므로 붙이지 않는다. 부품은 기호(M1)가 아니라 이름으로 적는다
+  const motors = pinchRefs(project);
+  if (motors.length) add("motor-pinch", "모터", `${[...new Set(motors.map((ref) => partName(project, ref)))].join(", ")}: 움직이는 곳에 손가락·머리카락이 끼지 않게 막는다`);
   // 급 안내에서 고른 위험 영역(드론·리튬·220V·힘센 기구). 같은 id가 이미 있으면 넣지 않는다
   const domains = [...new Set([...(project.scope?.domains ?? []), ...derivedDomains(project)])];
   for (const item of scopeSafety(project, domains)) if (!items.some((i) => i.id === item.id)) items.push(item);
@@ -188,4 +217,14 @@ export function confirmSafety(project: LocalProject, ids: string[], at = new Dat
   for (const item of done) item.ackAt = at;
   project.safety = { items: review.items, updatedAt: review.updatedAt || at };
   return done;
+}
+
+/** 화면이 한 번에 보이는 묶음: 같은 주제끼리, 한 묶음에 세 개까지. 사람이 묶음 안의 항목을 하나씩 표시하고 확인한다 */
+export const SAFETY_GROUP_MAX = 3;
+export function safetyGroups(items: SafetyItem[]): Array<{ topic: string; items: SafetyItem[] }> {
+  const byTopic = new Map<string, SafetyItem[]>();
+  for (const item of items) byTopic.set(item.topic, [...(byTopic.get(item.topic) ?? []), item]);
+  const groups: Array<{ topic: string; items: SafetyItem[] }> = [];
+  for (const [topic, list] of byTopic) for (let at = 0; at < list.length; at += SAFETY_GROUP_MAX) groups.push({ topic, items: list.slice(at, at + SAFETY_GROUP_MAX) });
+  return groups;
 }
