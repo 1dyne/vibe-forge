@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>가짜 달그락 화면</title></head>
+<body><h1>가짜 달그락 화면</h1>
+<script>
+// 달그락 화면이 하는 것과 같은 방법으로 확장 프로그램과 말한다 (lib/cart-protocol.ts)
+window.received = [];
+window.addEventListener("message", (e) => { if (e.source === window && e.data && e.data.from === "jo-cart") window.received.push(e.data); });
+window.say = (type, extra) => window.postMessage({ from: "dalgrak-page", type, ...(extra || {}) }, location.origin);
+window.lastStatus = () => [...window.received].reverse().find((m) => m.type === "status")?.status ?? null;
+</script></body></html>

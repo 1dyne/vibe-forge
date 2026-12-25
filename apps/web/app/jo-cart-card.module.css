@@ -1,0 +1,39 @@
+/* 조 장바구니 카드. 휴대폰 폭이 먼저다. */
+.card { margin: 14px 0; padding: 12px; border: 1px solid #dfe7e4; border-radius: 14px; background: #fff; font-size: 14px; color: #1f2a27; }
+.head { display: flex; align-items: center; gap: 8px; }
+.head h3 { margin: 0; font-size: 15px; flex: 1; }
+.head img { width: 36px; height: 36px; object-fit: contain; }
+.count { font-size: 13px; color: #6b7a76; font-variant-numeric: tabular-nums; }
+.install { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #e6f6f0; }
+.install p { margin: 0; flex: 1; font-size: 13px; }
+.soon { font-size: 12px; color: #6b7a76; white-space: nowrap; }
+.note { margin: 8px 0 0; font-size: 13px; color: #c0392b; }
+.pause { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: #fdecea; color: #c0392b; }
+.pause b { flex: 1; font-size: 13px; }
+.pause button, .icon { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+.icon { color: #6b7a76; flex: none; }
+.pause button:hover, .icon:hover { background: rgba(0, 0, 0, .06); }
+.shop { margin-top: 12px; border-top: 1px solid #dfe7e4; padding-top: 10px; }
+.shopHead { display: flex; align-items: center; gap: 6px; min-height: 34px; }
+.shopHead b { font-size: 14px; }
+.shopHead .dim { flex: 1; }
+.dim { font-size: 12px; color: #6b7a76; white-space: nowrap; }
+.card .main, .card .ghost { display: inline-flex; align-items: center; gap: 4px; min-height: 34px; padding: 0 14px; border-radius: 10px; border: 1px solid #1fa37a; background: #1fa37a; color: #fff; font: inherit; font-weight: 600; font-size: 13px; cursor: pointer; text-decoration: none; white-space: nowrap; }
+.card .ghost { background: #fff; color: #0f6b4f; font-variant-numeric: tabular-nums; }
+.card .main:hover { background: #178a67; }
+.card .ghost:hover { background: #e6f6f0; }
+.card .main:disabled { opacity: .5; cursor: default; background: #1fa37a; }
+.items { list-style: none; margin: 6px 0 0; padding: 0; }
+.items li { padding: 6px 0; }
+.items li + li { border-top: 1px dashed #e7edeb; }
+.row { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-decoration: none; }
+a.name:hover { text-decoration: underline; }
+.sub { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; font-size: 12px; color: #6b7a76; }
+.chip { display: inline-flex; align-items: center; gap: 3px; flex: none; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 8px; border-radius: 999px; font-size: 12px; }
+.good { background: #e6f6f0; color: #0f6b4f; }
+.ask { background: #fff4d6; color: #8a5a00; }
+.bad { background: #fdecea; color: #c0392b; }
+.doing { background: #eef1f0; color: #4d5a57; }
+.swap { display: flex; gap: 6px; margin-top: 6px; }
+.swap input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border: 1px solid #cfd9d5; border-radius: 10px; font: inherit; font-size: 13px; }

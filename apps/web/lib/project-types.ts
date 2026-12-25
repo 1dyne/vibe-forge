@@ -119,6 +119,8 @@ export type LocalProject = {
   jo?: import("./jo-chat").JoState;
   // 현황판: 작업 카드(누구 차례인지)와 화면 밖 현실의 상태. board.ts
   board?: import("./board").Board;
+  /** 조 장바구니: 가게 장바구니에 담아 본 결과와 사람이 바꾼 상품 (lib/cart-jobs.ts) */
+  cart?: import("./cart-jobs").CartBook;
   // 정밀 목업: 하우징 부위와 실측 부품을 실제 치수로 놓고 서버가 겹침·틈을 잰다. mockup.ts
   preciseMockup?: import("./mockup").MockupSpec;
   /** 외형 기록: 몸체마다 실제 치수와 안 부품 자리. 목업·정밀 목업·출력 정보·조립 가이드가 이것을 읽는다. lib/shape/record.ts */
@@ -370,7 +372,7 @@ export type BuildPlan = {
   risks: string[];
   updatedAt: string;
 };
-export type PartSource = { url: string; title: string; price: string | null; checkedAt: string; note: string };
+export type PartSource = { url: string; title: string; price: string | null; checkedAt: string; note: string; /** 장바구니에 담을 때 고를 옵션 값(페이지의 옵션 칸 순서대로) */ options?: string[]; /** 이 상품 하나에 든 개수(10개입이면 10). 없으면 1 */ packQty?: number };
 export type DevProfile = {
   codingExperience: "unanswered" | "none" | "guided" | "independent";
   tool: "undecided" | "claude_code" | "codex";

@@ -62,6 +62,8 @@ import { tools as conceptTools, GUIDE_SECTION as CONCEPT_GUIDE } from "./tools/c
 import { tools as shapeTools } from "./tools/shape-tools";
 import { tools as researchTools, GUIDE_SECTION as RESEARCH_GUIDE } from "./tools/research-tools";
 import { tools as scoutTools, GUIDE_SECTION as SCOUT_GUIDE } from "./tools/part-scout-tools";
+import { tools as cartTools, GUIDE_SECTION as CART_GUIDE } from "./tools/cart-tools";
+import { cartOf } from "./cart-jobs";
 import { scoutSummary } from "./part-scout";
 import { researchSummary } from "./research";
 import { tools as unitTools, GUIDE_SECTION as UNIT_GUIDE } from "./tools/unit-tools";
@@ -177,6 +179,7 @@ ${CONCEPT_GUIDE}
 ${ASSET_GUIDE}
 ${RESEARCH_GUIDE}
 ${SCOUT_GUIDE}
+${CART_GUIDE}
 ${SCOPE_GUIDE}
 ${REFERENCE_GUIDE}
 ## 대장 달그락의 첫 임무: 전체 설계도 (set_build_plan)
@@ -621,6 +624,8 @@ function summarize(project: LocalProject, context: ToolContext) {
     } : null,
     files: workbenchItems(project).map(({ filename, kind }) => ({ filename, kind })),
     partSources: workflow.partSources ?? {},
+    // 사람이 바꿔 담아서 설계와 다시 견줘야 하는 상품 (조 장바구니)
+    cartSwaps: cartOf(project).swaps.filter((swap) => swap.recheck).map(({ id, name, refs, url, title, note, recheck }) => ({ swapId: id, name, refs, url, title, note, why: recheck!.reasons.map((r) => r.message) })),
     devProfile: workflow.devProfile ?? emptyDevProfile(), devProfileMissing: devProfileMissing(workflow.devProfile),
     projectInstructions: projectInstructions(project),
     evidence: workflow.evidence.slice(-10),
@@ -708,6 +713,7 @@ const FOCUS: Record<string, Pick1[]> = {
   // 되돌린 뒤 무엇이 비었고 무엇이 남았는지 (드문 일이라 그대로 둔다)
   reset_project_stage: ["productForm", "assembly", "circuit", "buildPlan"],
   record_part_source: ["partSources"],
+  get_cart_plan: [], review_part_swap: ["cartSwaps", "partSources"],
   set_dev_profile: ["devProfile", "devProfileMissing"], write_dev_spec: ["files", "team", "devProfile"], log_dev_progress: [],
   set_design_finish: ["designFinish"],
   propose_design_change: ["designChanges"],
@@ -1893,15 +1899,15 @@ TOOLS.push(
   {
     name: "record_part_source", title: "부품 출처 기록",
     description: "웹 검색이나 사용자가 준 링크로 찾은 부품 정보(판매처·데이터시트)를 회로 부품(ref)에 기록한다. 가격은 검색 시점 기준이다. 실제로 확인한 링크만 기록한다.",
-    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "ref", "url", "title"], properties: { projectId, ref: { type: "string", description: "회로 부품 ref (예: U1, S1). 회로 제출 전이면 임시 이름도 가능" }, url: { type: "string", description: "출처 링크 (http/https)" }, title: { type: "string", description: "상품명 또는 문서 제목" }, price: { type: "string", description: "보인 가격과 통화 (예: 3,900원). 모르면 생략" }, note: { type: "string", description: "전압·핀 호환성, 대체품 등 메모" } } },
+    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "ref", "url", "title"], properties: { projectId, ref: { type: "string", description: "회로 부품 ref (예: U1, S1). 회로 제출 전이면 임시 이름도 가능" }, url: { type: "string", description: "출처 링크 (http/https)" }, title: { type: "string", description: "상품명 또는 문서 제목" }, price: { type: "string", description: "보인 가격과 통화 (예: 3,900원). 모르면 생략" }, options: { type: "array", maxItems: 4, items: { type: "string" }, description: "장바구니에 담을 때 골라야 하는 옵션 값. 상품 페이지의 옵션 칸 순서대로, 페이지에 적힌 말 그대로 (예: [\"3.3V\", \"핀헤더 포함\"]). 옵션이 없는 상품이면 생략" }, packQty: { type: "number", description: "이 상품 하나에 든 개수 (10개입이면 10). 한 개씩 파는 상품이면 생략" }, note: { type: "string", description: "전압·핀 호환성, 대체품 등 메모" } } },
     run: async (input, context) => {
-      const { projectId: id, ref, url, title, price, note } = z.object({ projectId: z.string().uuid(), ref: z.string().min(1).max(40), url: z.string().url().max(600).refine((value) => /^https?:\/\//.test(value), "http/https 링크만 기록해요"), title: z.string().min(1).max(200), price: z.string().max(60).optional(), note: z.string().max(500).default("") }).strict().parse(input);
+      const { projectId: id, ref, url, title, price, note, options, packQty } = z.object({ projectId: z.string().uuid(), ref: z.string().min(1).max(40), url: z.string().url().max(600).refine((value) => /^https?:\/\//.test(value), "http/https 링크만 기록해요"), title: z.string().min(1).max(200), price: z.string().max(60).optional(), note: z.string().max(500).default(""), options: z.array(z.string().trim().min(1).max(80)).max(4).optional(), packQty: z.number().int().min(1).max(10000).optional() }).strict().parse(input);
       await ownedProject(id, context);
       const updated = await mutateProject(id, (p) => {
         const w = workflowFor(p);
         const now = new Date().toISOString();
         const sources = (w.partSources ??= {});
-        sources[ref] = [{ url, title, price: price ?? null, checkedAt: now, note }, ...(sources[ref] ?? []).filter((item) => item.url !== url)].slice(0, 5);
+        sources[ref] = [{ url, title, price: price ?? null, checkedAt: now, note, ...(options?.length ? { options } : {}), ...(packQty && packQty > 1 ? { packQty } : {}) }, ...(sources[ref] ?? []).filter((item) => item.url !== url)].slice(0, 5);
         w.sharedUpdates.push({ id: randomUUID(), agent: "hw", text: `${ref} 출처: ${title}${price ? ` · ${price} (검색 시점)` : ""} · ${url}${note ? ` · ${note}` : ""}`, createdAt: now });
         p.workflow = w;
       });
@@ -2070,4 +2076,4 @@ export async function callTool(name: string, input: unknown, context: ToolContex
 // lib/tools/ 아래의 도구 묶음이 쓰는 공용 함수를 채운다.
 kit.ownedProject = ownedProject;
 kit.stored = stored;
-TOOLS.push(...knownTools, ...joTools, ...scopeTools, ...conceptTools, ...shapeTools, ...assetTools, ...researchTools, ...scoutTools, ...referenceTools, ...housingTools, ...revisionTools, ...verifyTools, ...buildGuideTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools, ...unitTools, ...deviceTools, ...codeTools);
+TOOLS.push(...knownTools, ...joTools, ...scopeTools, ...conceptTools, ...shapeTools, ...assetTools, ...researchTools, ...scoutTools, ...cartTools, ...referenceTools, ...housingTools, ...revisionTools, ...verifyTools, ...buildGuideTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools, ...unitTools, ...deviceTools, ...codeTools);

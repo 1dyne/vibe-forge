@@ -51,6 +51,8 @@ export const TOOL_LABELS: Record<string, string> = {
   expand_assembly_step: "조립 단계 더 잘게 나누기",
   reset_project_stage: "단계 되돌리기",
   record_part_source: "부품 출처 적기",
+  get_cart_plan: "장바구니 목록 보기",
+  review_part_swap: "바꾼 상품 견주기",
   set_dev_profile: "개발 경험 저장하기",
   write_dev_spec: "소프트웨어 명세서 만들기",
   log_dev_progress: "개발 진행 적기",

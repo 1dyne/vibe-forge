@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>가짜 스마트스토어 상품</title>
+<style>[hidden]{display:none!important} ul[role=listbox]{border:1px solid #ccc;padding:0;list-style:none} .layer{position:fixed;top:40%;left:30%;background:#fff;border:1px solid #333;padding:20px}</style></head>
+<body>
+<header><a href="/cart">장바구니</a> <a href="/my">마이</a></header>
+<h1 id="title"></h1>
+<div id="buy">
+  <div id="opts"></div>
+  <div id="lines"></div>
+  <div id="state"></div>
+  <div class="btns"><a href="#" role="button" id="buynow">구매하기</a> <a href="#" role="button" id="cart">장바구니</a></div>
+</div>
+<section><h2>후기</h2><p>배송이 빨라요. 지난번엔 품절이라 못 샀는데 이번에는 샀어요. 옵션 선택이 편해요. 정말 만족스럽고 다음에도 여기서 살 생각입니다 추천해요.</p></section>
+<script>
+// 실제 스마트스토어를 흉내 낸 가짜 페이지. class 이름 대신 role 과 글자로만 찾을 수 있게 만들었다.
+const kind = new URLSearchParams(location.search).get("kind") || document.documentElement.dataset.kind || "__KIND__";
+const id = location.pathname.split("/").pop();
+const $ = (s) => document.querySelector(s);
+$("#title").textContent = "가짜 상품 " + id + " (" + kind + ")";
+const picked = [];
+const layer = (text) => { const d = document.createElement("div"); d.className = "layer"; d.setAttribute("role", "dialog"); d.innerHTML = "<p></p><button>쇼핑 계속하기</button> <a href='/cart'>장바구니 바로가기</a>"; d.querySelector("p").textContent = text; d.querySelector("button").onclick = () => d.remove(); document.body.append(d); };
+const qtyLine = (plusOnly) => { const w = document.createElement("div"); w.innerHTML = "<button aria-label='수량 빼기'>-</button><input type='number' value='1' " + (plusOnly ? "readonly" : "") + "><button aria-label='수량 추가'>+</button>"; const input = w.querySelector("input"); w.children[2].onclick = () => { input.value = String(Number(input.value) + 1); }; w.children[0].onclick = () => { input.value = String(Math.max(1, Number(input.value) - 1)); }; $("#lines").append(w); };
+const combo = (label, values, onPick) => {
+  const w = document.createElement("div");
+  w.innerHTML = "<a href='#' role='button' aria-haspopup='listbox' aria-expanded='false'></a><ul role='listbox' hidden></ul>";
+  const t = w.querySelector("a"), ul = w.querySelector("ul"); t.textContent = label;
+  t.onclick = (e) => { e.preventDefault(); ul.hidden = !ul.hidden; };
+  for (const v of values) { const li = document.createElement("li"); li.innerHTML = "<a href='#' role='option'></a>"; li.firstChild.textContent = v; li.firstChild.onclick = (e) => { e.preventDefault(); if (/품절/.test(v)) return; t.textContent = v; ul.hidden = true; onPick(v); }; ul.append(li); }
+  $("#opts").append(w);
+};
+if (["plain", "login", "captcha", "silent"].includes(kind)) qtyLine(false);
+if (kind === "plusonly") qtyLine(true);
+if (kind === "soldout") { $("#state").textContent = "품절"; $("#cart").setAttribute("aria-disabled", "true"); }
+if (kind === "options") {
+  combo("전압 선택", ["3.3V", "5V (+500원)", "12V (품절)"], (v) => { picked[0] = v; });
+  combo("핀헤더 선택", ["핀헤더 포함", "핀헤더 미포함"], (v) => { picked[1] = v; if (!$("#lines").children.length) qtyLine(false); });
+}
+if (kind === "select") { const s = document.createElement("select"); s.innerHTML = "<option>색상 선택</option><option>빨강</option><option>파랑</option>"; s.onchange = () => { picked[0] = s.value; }; $("#opts").append(s); qtyLine(false); }
+if (kind === "gone") { $("#buy").remove(); const p = document.createElement("p"); p.textContent = "현재 판매중인 상품이 아닙니다."; document.body.append(p); }
+$("#buynow").onclick = (e) => { e.preventDefault(); fetch("/__buy?id=" + id); };
+$("#cart").onclick = async (e) => {
+  e.preventDefault();
+  if ($("#cart").getAttribute("aria-disabled") === "true") return;
+  if (kind === "login" && !(await (await fetch("/__session")).json()).loggedIn) { location.href = "https://nid.naver.com/nidlogin.login?url=" + encodeURIComponent(location.href); return; }
+  if (kind === "captcha" && !window.__passed) { document.body.innerHTML = "<h1>자동입력 방지 문자를 입력해 주세요</h1><img id='captchaimg' src='' alt='captcha' width='100' height='40'><button id='pass'>확인</button>"; document.querySelector("#pass").onclick = () => location.reload(); await fetch("/__captcha_seen"); return; }
+  if (kind === "silent") return;
+  if ((kind === "options" && picked.filter(Boolean).length < 2) || (kind === "select" && !picked[0])) { layer("옵션을 선택해 주세요."); return; }
+  const qty = [...document.querySelectorAll("#lines input")].pop()?.value ?? "1";
+  await fetch("/__cart?id=" + id + "&qty=" + qty + "&opt=" + encodeURIComponent(picked.join("|")));
+  setTimeout(() => layer("장바구니에 상품이 담겼습니다."), 400);
+};
+</script>
+</body></html>
