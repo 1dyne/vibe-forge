@@ -74,7 +74,9 @@ function CopyRow({ text }: { text: string }) {
   return <span className="copy-row"><code>{text}</code><button type="button" className="copy-button" onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }); }}>{done ? "복사됨" : "복사"}</button></span>;
 }
 
-export default function HelperComposer({ project, channel, speaker, placeholder, suggestion, onProject, onLive, onTurnEnd, offlineOk = false, send = null, onConnect, onPath, onActive }: {
+export default function HelperComposer({ project, channel, speaker, placeholder, suggestion, onProject, onLive, onTurnEnd, offlineOk = false, send = null, onConnect, onPath, onActive, draft = null }: {
+  /** 입력칸에 미리 적어 둘 말(보내지는 않는다). id가 바뀔 때마다 한 번 적는다 */
+  draft?: { id: string; text: string } | null;
   /** 지금 누가 답하는지(연결 앱·웹 안의 AI·내 AI)를 바깥에 알린다 */
   onPath?: (path: "helper" | "server" | "own") => void;
   /** 서버가 알고 있는, 지금 답하고 있는 턴들(다른 대장간·자동 진행 포함). 어느 달그락이 실제로 일하는지 그리는 데 쓴다 */
@@ -101,6 +103,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
 }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [text, setText] = useState("");
+  useEffect(() => { if (draft) setText(draft.text); }, [draft?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; usage: boolean } | null>(null);
   const [failed, setFailed] = useState<Failed | null>(null);

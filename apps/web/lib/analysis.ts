@@ -177,3 +177,5 @@ export function startBuild(p: LocalProject, by: "person" | "instruction", now = 
 
 /** 사람이 '빌드 시작'을 누르면 화면이 대신 보내는 말. 따로 입력하지 않아도 달그락이 바로 이어서 진행한다 */
 export const BUILD_CONTINUE_TEXT = "이어서 진행해 주세요";
+/** 대장간에 들어왔는데 조립 가이드가 아직 없을 때 화면이 대신 보내는 말. 안내만 하고 아무 일도 안 일어나는 일이 없게 한다 */
+export const ASSEMBLY_START_TEXT = "조립 가이드를 만들어 주세요";

@@ -22,7 +22,7 @@ type Line = { at: number; text: string };
 const MAX_LINES = 500;
 const idleCompile: CompileView = { state: "idle", status: [], problems: [], log: "", version: null, images: [] };
 
-function useHelperOnline() {
+export function useHelperOnline() {
   const [online, setOnline] = useState(false);
   useEffect(() => {
     let stop = false;

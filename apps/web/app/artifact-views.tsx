@@ -49,7 +49,7 @@ function NetDiagram({ blueprint }: { blueprint: BuildBlueprint }) {
 
 type Point = [number, number, number];
 // 완성품 미리보기에 들어갈 도형 목록 (3D와 SVG가 같은 치수를 쓴다)
-function mockSolids(blueprint: BuildBlueprint, form?: ProductForm): MockSolid[] {
+export function mockSolids(blueprint: BuildBlueprint, form?: ProductForm): MockSolid[] {
   const out: MockSolid[] = [];
   const palette = ["#94D2C9", "#b7d7cf", "#e9e3cf", "#d9b8c4", "#a9b7d9", "#424b48"];
   const shape = form?.shape ?? blueprint.shape ?? [];
