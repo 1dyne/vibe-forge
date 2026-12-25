@@ -68,9 +68,9 @@
 /* 막혔어요 */
 .sheet { border-top: 1px solid var(--line); padding: 12px 14px 14px; display: grid; gap: 10px; background: var(--card); }
 .sheetTop { display: flex; align-items: center; gap: 6px; font-weight: 700; }
-.root .sheetTop button { margin-left: auto; border: 0; background: transparent; width: 36px; height: 36px; display: grid; place-items: center; color: var(--muted) !important; }
+.root .sheetTop button { margin-left: auto; border: 0; background: transparent; width: 44px; height: 44px; display: grid; place-items: center; color: var(--muted) !important; }
 .symptoms { display: flex; flex-wrap: wrap; gap: 6px; }
-.root .chipBtn { min-height: 40px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); padding: 0 13px; font-size: 14px; display: inline-flex; align-items: center; gap: 6px; }
+.root .chipBtn { min-height: 44px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); padding: 0 13px; font-size: 14px; display: inline-flex; align-items: center; gap: 6px; }
 .root .chipBtn[aria-pressed="true"] { background: var(--mint); border-color: var(--mint); color: var(--mint-ink) !important; font-weight: 700; }
 .more { display: grid; grid-template-columns: 48px 1fr; gap: 8px; }
 .more textarea { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-height: 48px; resize: vertical; }
