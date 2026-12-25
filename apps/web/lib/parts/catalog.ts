@@ -132,7 +132,7 @@ export const PART_CARDS: PartCard[] = [
     sourceUrls: ["https://documentation.espressif.com/esp32_datasheet_en.pdf", "https://www.espressif.com/sites/default/files/documentation/esp32-wroom-32_datasheet_en.pdf"], verifiedAt: VERIFIED
   },
   {
-    id: "xiao-esp32s3-sense", model: "Seeed Studio XIAO ESP32S3 Sense", aliases: ["XIAO ESP32S3", "XIAO Sense"], type: "board", boardCompatibility: "Arduino IDE(ESP32 보드 패키지) · 카메라·마이크·microSD",
+    id: "xiao-esp32s3-sense", model: "Seeed Studio XIAO ESP32S3 Sense", aliases: ["XIAO ESP32S3", "XIAO Sense", "XIAO 카메라 보드"], type: "board", boardCompatibility: "Arduino IDE(ESP32 보드 패키지) · 카메라·마이크·microSD",
     voltageMin: 5, voltageMax: 5, logicVoltage: 3.3, typicalCurrentMa: null, maxCurrentMa: null, interface: ["GPIO", "I2C", "SPI", "UART", "Wi-Fi", "Bluetooth", "카메라", "USB-C"], i2cAddresses: [],
     pins: headerRows(["D0", "D1", "D2", "D3", "D4", "D5", "D6"], ["5V", "GND", "3V3", "D10", "D9", "D8", "D7"], 17.8, 3.3, xiaoRoles), dimensionsMm: [21, 17.8, 15],
     renderer: { type: "fallback", ref: null },

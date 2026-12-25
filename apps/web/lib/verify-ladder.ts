@@ -1,6 +1,8 @@
 import type { CircuitComponent, LocalProject, MakerProfile } from "./project-types";
 import { findCard, type PartCard } from "./parts/catalog";
 import { TROUBLE_CARDS, parseOhms, type LadderStage, type LibraryCard } from "./parts/trouble-cards";
+import { GENERIC_PART_CARD, KIND_CARDS, LINUX_BOARD_CARDS, LINUX_I2C_CARD, MCU_ONLY_CARD_IDS } from "./parts/kind-cards";
+import { partKinds } from "./parts/part-kind";
 
 // 회로 검증 사다리: 만든 회로를 "아래 칸부터 한 칸씩" 확인하는 순서.
 //
@@ -160,39 +162,109 @@ export function buildLadder(project: Pick<LocalProject, "build" | "workflow">): 
   if (!components.length) return { rungs: [], notes: ["회로를 제출하면, 그 회로에 맞춘 확인 순서가 여기에 만들어져요."], hasMultimeter: meter, cannotVerify: [] };
 
   const cardOf = (c: CircuitComponent): PartCard | null => findCard(c.catalogId);
-  const board = components.find((c) => cardOf(c)?.type === "board") ?? null;
-  const boardCard = board ? cardOf(board) : null;
+  const nets = project.build?.blueprint.nets ?? [];
+  // 보드는 여러 개일 수 있다(예: 리눅스 보드 + 모터용 작은 보드). 보드마다 켜기·업로드 칸을 따로 만든다.
+  const boards = components.filter((c) => cardOf(c)?.type === "board");
+  const board = boards[0] ?? null;
   const boardRef = board?.ref ?? "보드";
+  const isLinux = (c: CircuitComponent | null) => !!c && cardOf(c)?.board?.platform === "linux";
+  const mcuBoards = boards.filter((c) => !isLinux(c));
+  const linuxBoards = boards.filter(isLinux);
+  // 첫 보드의 칸은 예전 id를 그대로 쓰고(적어 둔 결과가 이어지게), 둘째 보드부터 id와 제목에 보드 이름을 붙인다.
+  const perBoard = (card: LibraryCard, target: CircuitComponent, first: boolean, plainId: boolean): Rung => {
+    const rung = toRung(card, { component: null, boardRef: target.ref, meter, idSuffix: first ? (plainId ? "" : undefined) : `:${target.ref}` });
+    return first || boards.length < 2 ? rung : { ...rung, title: `${target.ref}: ${rung.title}` };
+  };
+  /** 이 부품이 이어진 보드. 같은 신호 줄에 있는 보드가 먼저고, 없으면 같은 줄에 있는 아무 보드, 그것도 없으면 첫 보드 */
+  const boardFor = (component: CircuitComponent): CircuitComponent | null => {
+    const shares = (net: { members: string[] }, ref: string) => net.members.some((m) => m.split(".")[0] === ref);
+    const mine = nets.filter((net) => shares(net, component.ref));
+    const pick = (list: typeof nets) => boards.find((b) => b.ref !== component.ref && list.some((net) => shares(net, b.ref)));
+    return pick(mine.filter((net) => net.kind !== "power" && net.kind !== "ground")) ?? pick(mine) ?? board;
+  };
   const ids = new Set(components.map((c) => c.catalogId).filter(Boolean) as string[]);
   const rungs: Rung[] = [];
   const notes: string[] = [];
+  // 카드 id로 묶인 예전 칸이 있는 부품. 이 부품에는 종류에서 나오는 칸을 겹쳐 만들지 않는다.
+  const hasOwnCards = new Set(TROUBLE_CARDS.flatMap((card) => card.appliesWhen.catalogIds ?? []));
+  const hasOwnSupply = new Set(TROUBLE_CARDS.filter((card) => card.meterMode === "DC 전압").flatMap((card) => card.appliesWhen.catalogIds ?? []));
 
   for (const card of TROUBLE_CARDS) {
     const w = card.appliesWhen;
     if (w.catalogIds) {
-      for (const component of components.filter((c) => w.catalogIds!.includes(c.catalogId ?? ""))) rungs.push(toRung(card, { component, boardRef, meter }));
+      for (const component of components.filter((c) => w.catalogIds!.includes(c.catalogId ?? ""))) rungs.push(toRung(card, { component, boardRef: boardFor(component)?.ref ?? boardRef, meter }));
     } else if (w.interface) {
       // I2C: 부품마다 한 칸. 기대하는 주소는 그 부품 카드에 적힌 것만 쓴다.
       for (const component of components.filter((c) => cardOf(c)?.interface.some((name) => name.toUpperCase().startsWith(w.interface!.toUpperCase())) && cardOf(c)?.type !== "board")) {
         const part = cardOf(component)!;
+        const host = boardFor(component);
         const range: RungRange | null = part.i2cAddresses.length
-          ? { kind: "contains", anyOf: part.i2cAddresses, expect: `${part.i2cAddresses.join(" 또는 ")}${part.i2cAddresses.length > 1 ? " 중 하나가" : "이(가)"} 찍혀요`, sourceUrl: part.sourceUrls[0] ?? null, sourceNote: `부품 카드(${part.model})의 I2C 주소` }
+          ? { kind: "contains", anyOf: part.i2cAddresses, expect: `${part.i2cAddresses.join(" 또는 ")}${part.i2cAddresses.length > 1 ? " 중 하나가" : "이(가)"} 찍혀요`, sourceUrl: part.sourceUrls[0] ?? null, sourceNote: `부품 카드(${part.model})에 적힌 I2C 주소` }
           : null;
-        const rung = toRung(card, { component, boardRef, meter, range });
+        // 리눅스 보드에 이은 부품은 Arduino 스캐너가 아니라 i2cdetect로 본다
+        const rung = toRung(isLinux(host) ? LINUX_I2C_CARD : card, { component, boardRef: host?.ref ?? boardRef, meter, range });
         rungs.push({ ...rung, title: `${part.model}이(가) 보드에 보이는지 확인해요` });
       }
     } else if (w.needsAny) {
       if (w.needsAny.some((id) => ids.has(id))) rungs.push(toRung(card, { component: null, boardRef, meter }));
     } else if (w.always) {
-      rungs.push(toRung(card, { component: null, boardRef, meter }));
+      if (!MCU_ONLY_CARD_IDS.has(card.id)) rungs.push(toRung(card, { component: null, boardRef, meter }));
+      // Arduino IDE로 올리는 칸은 그런 보드에만. 보드 카드가 없는 회로는 예전처럼 한 번 만든다.
+      else if (!boards.length) rungs.push(toRung(card, { component: null, boardRef, meter }));
+      else mcuBoards.forEach((target, index) => rungs.push(perBoard(card, target, index === 0, false)));
     } else if (w.partTypes?.includes("board")) {
-      if (boardCard) rungs.push(toRung(card, { component: null, boardRef, meter, idSuffix: "" }));
+      (MCU_ONLY_CARD_IDS.has(card.id) ? mcuBoards : boards).forEach((target, index) => rungs.push(perBoard(card, target, index === 0, true)));
     } else if (w.boardHasPin) {
-      if (boardCard?.pins.some((pin) => pin.roles.includes(w.boardHasPin!))) rungs.push(toRung(card, { component: null, boardRef, meter, idSuffix: "" }));
+      boards.filter((target) => cardOf(target)?.pins.some((pin) => pin.roles.includes(w.boardHasPin!))).forEach((target) => rungs.push(perBoard(card, target, target === board, true)));
     } else if (w.boardLogic != null) {
       // 3.3V 보드에 5V 신호를 내는 부품이 있을 때만: 그 부품마다 한 칸.
-      if (boardCard?.logicVoltage === w.boardLogic) for (const component of components.filter((c) => c.ref !== board?.ref && (cardOf(c)?.logicVoltage ?? 0) > w.boardLogic!)) rungs.push({ ...toRung(card, { component, boardRef, meter }), stage: "parts", group: label(component) });
+      for (const component of components.filter((c) => cardOf(c)?.type !== "board" && (cardOf(c)?.logicVoltage ?? 0) > w.boardLogic!)) {
+        const host = boardFor(component);
+        if (host && cardOf(host)?.logicVoltage === w.boardLogic) rungs.push({ ...toRung(card, { component, boardRef: host.ref, meter }), stage: "parts", group: label(component) });
+      }
     }
+  }
+
+  // 리눅스 보드: 저장 카드로 켜기 → 터미널 → 핀 하나. Arduino IDE 칸은 만들지 않는다.
+  linuxBoards.forEach((target, index) => {
+    for (const card of LINUX_BOARD_CARDS) {
+      const rung = toRung(card, { component: null, boardRef: target.ref, meter, idSuffix: index === 0 ? "" : `:${target.ref}` });
+      rungs.push(rung);
+    }
+  });
+
+  // 부품의 종류·전원 역할에서 나오는 칸. 카드 id에 묶이지 않아 새 카드에도 붙는다.
+  for (const component of components) {
+    const part = cardOf(component);
+    if (!part) continue;
+    const host = boardFor(component)?.ref ?? boardRef;
+    // ① 전원 핀 전압: 부품 카드에 범위와 출처가 있을 때만 숫자 기준이 된다
+    if (part.type !== "board" && !hasOwnSupply.has(part.id) && !part.poweredByConnector) {
+      const powerPins = part.pins.filter((pin) => pin.roles.includes("power_in"));
+      const source = part.sourceUrls[0] ?? null;
+      for (const pin of powerPins) {
+        const min = pin.minV ?? (powerPins.length === 1 ? part.voltageMin : null);
+        const max = pin.maxV ?? (powerPins.length === 1 ? part.voltageMax : null);
+        if (min == null || max == null || !source) continue;
+        const ground = part.pins.find((p) => p.roles.includes("ground"))?.name ?? "GND";
+        const supply: LibraryCard = {
+          id: "part-supply", appliesWhen: {}, stage: "sensor", input: "number",
+          why: "전원이 맞게 들어와야 그 뒤의 확인이 뜻이 있어요. 전압이 범위를 넘으면 부품이 망가져요.",
+          symptom: `${part.model}의 ${pin.name} 핀에 전압이 맞게 들어오는지 재요`, cause: "전원 줄을 다른 핀에 이음, GND 누락, 전압이 다른 전원에 이음",
+          checkMethod: `멀티미터를 DC 전압(20V 범위)에 두고 빨간 리드를 ${component.ref}의 ${pin.name}, 검은 리드를 ${component.ref}의 ${ground}에 대요.`, meterMode: "DC 전압", probePoints: `${component.ref}.${pin.name} ↔ ${component.ref}.${ground}`,
+          expectedRange: { kind: "number", min, max, unit: "V" },
+          ifNormal: "전원은 맞게 들어와요.", ifAbnormal: "0V면 전원 줄과 GND 줄을 다시 따라가요. 범위보다 높으면 바로 전원을 빼고 어느 전원에 이었는지 알려주세요.",
+          severity: "warning", sourceUrl: source, verifiedAt: part.verifiedAt, sourceNote: `부품 카드(${part.model})의 ${pin.name} 전압 범위`
+        };
+        rungs.push(toRung(supply, { component, boardRef: host, meter, idSuffix: `:${component.ref}${powerPins.length > 1 ? `:${pin.name}` : ""}` }));
+      }
+    }
+    // ② 하는 일에 맞는 확인
+    if (hasOwnCards.has(part.id)) continue;
+    const kinds = partKinds(part);
+    for (const card of KIND_CARDS) if (card.kinds.some((kind) => kinds.includes(kind))) rungs.push(toRung(card, { component, boardRef: host, meter }));
+    // ③ 위에서 아무 칸도 얻지 못한 센서·구동기·화면: 하는 일 하나를 시켜 보는 칸을 둔다(빈 채로 넘어가지 않게)
+    if (["sensor", "actuator", "display", "indicator", "audio"].includes(part.type) && !rungs.some((rung) => rung.partRef === component.ref)) rungs.push(toRung(GENERIC_PART_CARD, { component, boardRef: host, meter }));
   }
 
   // 정해진 단계 순서로 세운다. ④ 안에서는 회로에 적힌 부품 순서를 따른다.
