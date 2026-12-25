@@ -1,0 +1,72 @@
+// 프로젝트의 출력 정보를 모은다(서버 전용). 실제 제작 파일(메시)이 있으면 그것을 재고, 없으면 치수에서 어림한다.
+//  1. 외형 기록의 몸체: 껍데기·뚜껑을 실제로 깎아(manifold) 그 메시를 잰다. 구멍과 둥근 모서리가 반영된다.
+//  2. 몸체가 사람이 올린 외형 파일이면 그 파일을 잰다.
+//  3. 하우징 계획이 따로 만든 조각(두 쪽 껍데기)이 있고 외형 기록이 옛 자리에서 읽어 온 어림이면, 그 조각을 잰다.
+import { parseStl } from "@dalgeurak/print-check";
+import { printerFacts } from "../checkers/print";
+import { buildRegion } from "../housing-solid";
+import { isPrint } from "../housing-make";
+import { partStl } from "../mockup-stl";
+import type { LocalProject } from "../project-types";
+import { analyzeUpload } from "../uploads/analyze";
+import { readUpload } from "../uploads/service";
+import { checkShape, type FitReport } from "./fit";
+import { bedFit, measureMesh, measureShellPieces, printFact, printTotals, readBinaryStl, type BedFit, type PrintFact, type PrintMeasure, type PrintTotals } from "./print-estimate";
+import { bodyHousingParts, lidPartId, shapeRecordOf, type ShapeRecord, type ShapeSource, type Vec3 } from "./record";
+
+export type ProjectShape = {
+  record: ShapeRecord | null; source: ShapeSource; fit: FitReport | null;
+  facts: PrintFact[]; totals: PrintTotals | null;
+  /** 이 프로젝트에 적힌 프린터 판(하우징 계획이나 메이커스페이스). 있으면 조각마다 올라가는지도 준다 */
+  ownBed: { size: Vec3; fits: Record<string, BedFit> } | null;
+};
+
+function measureStl(bytes: Uint8Array): PrintMeasure | null {
+  const fast = readBinaryStl(bytes);
+  if (fast) return measureMesh(fast);
+  const parsed = parseStl(bytes);
+  return parsed.ok ? measureMesh(parsed.mesh) : null;
+}
+
+export async function projectShape(project: LocalProject): Promise<ProjectShape> {
+  const { record, source } = shapeRecordOf(project);
+  const units = (project.build?.blueprint?.units ?? []).map((u) => ({ id: u.id, name: u.name }));
+  const fit = record ? checkShape(record, units) : null;
+  const facts: PrintFact[] = [];
+
+  for (const body of record?.bodies ?? []) {
+    if (!body.printable) continue;
+    if (body.shell.kind === "mesh") {
+      try {
+        const { upload, bytes } = await readUpload(project, body.shell.uploadId);
+        const mesh = analyzeUpload(upload.name, new Uint8Array(bytes)).mesh;
+        if (mesh) facts.push(printFact({ id: `${body.id}:upload`, bodyId: body.id, name: body.name, source: "mesh", measure: measureMesh(mesh), count: body.count }));
+      } catch { /* 파일을 열지 못하면 이 몸체의 출력 정보는 없다 */ }
+      continue;
+    }
+    const pieces = measureShellPieces(body);
+    const parts = bodyHousingParts(body);
+    for (const { piece, measure } of pieces) {
+      const part = parts.find((p) => (piece === "lid") === (p.id === lidPartId(body.id)));
+      let real: PrintMeasure | null = null;
+      try { if (part) real = measureStl((await partStl(part)).stl); } catch { /* 깎지 못하면 치수에서 어림한 값을 쓴다 */ }
+      facts.push(printFact({ id: `${body.id}:${piece}`, bodyId: body.id, name: `${body.name} ${piece === "lid" ? "뚜껑" : "몸통"}`, source: real ? "mesh" : "shape", measure: real ?? measure, count: body.count }));
+    }
+  }
+
+  // 하우징 계획이 낸 두 쪽 껍데기: 외형 기록을 따로 저장하지 않은 프로젝트에서는 이것이 실제로 뽑을 파일이다
+  if (source !== "record" && project.housing && project.productForm) {
+    const regionFacts: PrintFact[] = [];
+    for (const region of project.housing.regions) {
+      if (!isPrint(region.method)) continue;
+      try {
+        const built = await buildRegion(project, region.id);
+        for (const piece of built?.pieces ?? []) { const m = measureStl(piece.stl); if (m) regionFacts.push(printFact({ id: `housing:${region.id}:${piece.piece}`, bodyId: record?.bodies[0]?.id ?? region.id, name: `${region.name} ${piece.label}`, source: "mesh", measure: m })); }
+      } catch { /* 값이 모자라 만들지 못한 부위는 건너뛴다 */ }
+    }
+    if (regionFacts.length) facts.splice(0, facts.length, ...regionFacts);
+  }
+
+  const bed = printerFacts(project).bed ?? null;
+  return { record, source, fit, facts, totals: facts.length ? printTotals(facts) : null, ownBed: bed ? { size: bed as Vec3, fits: Object.fromEntries(facts.map((f) => [f.id, bedFit(f.sizeMm, bed as Vec3)])) } : null };
+}

@@ -55,6 +55,8 @@ export type MockupSpec = {
   mates?: Array<[string, string]>;
   rules?: MockupRule[];
   updatedAt?: string;
+  /** 외형 기록(lib/shape/record.ts)에서 만든 목업이면 표시한다. 기록을 다시 저장하면 이 목업도 다시 만든다 */
+  source?: "shape_record";
 };
 
 export type MockupCheck = { id: string; kind: "overlap" | "gap" | "inside" | "touch"; title: string; pass: boolean; detail: string; parts: string[] };

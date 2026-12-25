@@ -58,6 +58,7 @@ import { codeBrief } from "./code-space/service";
 import { tools as scopeTools, GUIDE_SECTION as SCOPE_GUIDE } from "./tools/scope-tools";
 import { tools as assetTools, GUIDE_SECTION as ASSET_GUIDE } from "./tools/asset-tools";
 import { tools as conceptTools, GUIDE_SECTION as CONCEPT_GUIDE } from "./tools/concept-tools";
+import { tools as shapeTools } from "./tools/shape-tools";
 import { tools as researchTools, GUIDE_SECTION as RESEARCH_GUIDE } from "./tools/research-tools";
 import { tools as scoutTools, GUIDE_SECTION as SCOUT_GUIDE } from "./tools/part-scout-tools";
 import { scoutSummary } from "./part-scout";
@@ -2012,4 +2013,4 @@ export async function callTool(name: string, input: unknown, context: ToolContex
 // lib/tools/ 아래의 도구 묶음이 쓰는 공용 함수를 채운다.
 kit.ownedProject = ownedProject;
 kit.stored = stored;
-TOOLS.push(...scopeTools, ...conceptTools, ...assetTools, ...researchTools, ...scoutTools, ...referenceTools, ...housingTools, ...revisionTools, ...verifyTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools, ...unitTools, ...deviceTools, ...codeTools);
+TOOLS.push(...scopeTools, ...conceptTools, ...shapeTools, ...assetTools, ...researchTools, ...scoutTools, ...referenceTools, ...housingTools, ...revisionTools, ...verifyTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools, ...unitTools, ...deviceTools, ...codeTools);
