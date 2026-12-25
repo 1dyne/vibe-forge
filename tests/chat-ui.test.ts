@@ -144,7 +144,9 @@ describe("조립 설명서를 권하는 때 (아이디어 정리가 끝난 뒤)"
   it("화면은 그 규칙을 쓴다: 아이디어를 정리하는 동안에는 체크리스트 카드도 조립 설명서 카드도 그리지 않는다", async () => {
     const source = await readFile(path.join(__dirname, "..", "apps", "web", "app", "project-workspace.tsx"), "utf8");
     expect(source).toContain("!(connectorOnly&&(wantsInstruction(project)||ideaBuilding(project)))");
-    expect(source).toContain("connectorOnly&&room===\"main\"&&project&&wantsInstruction(project)&&<FoldCard");
+    // 조립 설명서 카드는 대화 화면에 따로 없다. 분석 뒤의 '설계 받기' 단추 하나가 설계 턴(instruction)을 보낸다
+    expect(source).not.toContain("<InstructionCard");
+    expect(source).toContain("text:BUILD_CONTINUE_TEXT,instruction:true");
     const card = await readFile(path.join(__dirname, "..", "apps", "web", "app", "instruction-card.tsx"), "utf8");
     expect(card).toContain('export { wantsInstruction } from "../lib/suggest"');
     // 옆줄의 '시작하기'도 같다: 정리가 끝나기 전에는 '조립 설명서 받기' 대신 '아이디어 정리하기'를 둔다

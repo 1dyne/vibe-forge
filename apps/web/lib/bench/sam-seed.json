@@ -1,14 +1,14 @@
 {
-  "about": "셈(SAM) 재고 저울 '사만다'를 달그락 대장간 프로젝트로 넣는 시드. 값의 출처: 1dyne/sam-stock-audit-mate 의 SAM_SPEC.md §2 (배선·핀), firmware/README.md (확인 절차), sam_housing.scad + sam_body.stl (치수, 깊이 58mm 판), 2026-11-27 실물 사진. 가격은 확인하지 않아 비워 뒀다. 각 호출의 projectId 자리 $PROJECT 는 create_project 결과로 바꾼다. tests/sam-seed.test.ts 가 이 순서 그대로 돌려 본다. 같은 조립 가이드가 로그인 없이 열리는 연습 키트(/find/practice/sam-scale)로도 쓰인다.",
+  "about": "예시 '재고 저울'을 달그락 대장간 프로젝트로 넣는 시드. 값의 출처: 1dyne/sam-stock-audit-mate 의 SAM_SPEC.md §2 (배선·핀), firmware/README.md (확인 절차), sam_housing.scad + sam_body.stl (치수, 깊이 58mm 판), 2026-11-27 실물 사진. 가격은 확인하지 않아 비워 뒀다. 각 호출의 projectId 자리 $PROJECT 는 create_project 결과로 바꾼다. tests/sam-seed.test.ts 가 이 순서 그대로 돌려 본다. 같은 조립 가이드가 로그인 없이 열리는 연습 키트(/find/practice/sam-scale)로도 쓰인다.",
   "calls": [
     {
       "tool": "create_project",
       "args": {
         "idea": "나사·너트·비즈처럼 작고 많은 재고는 하나하나 세기가 너무 힘들어요. 통째로 올리면 무게로 개수를 알려 주는 작은 저울을 만들고 싶어요. 휴대폰이랑 블루투스로 이어서 쓰고, 화면은 휴대폰이 대신하면 좋겠어요.",
         "plan": {
-          "projectName": "사만다 재고 저울",
-          "oneLiner": "작은 부품을 통째로 올리면 무게를 재서 휴대폰으로 보내고, 셈 앱이 개수로 바꿔 주는 책상 위 저울이에요.",
-          "reply": "세기 힘든 재고를 무게로 세는 저울이군요.\n\n제가 이해한 건 이래요.\n\n- 5kg 로드셀로 무게를 재요.\n- 화면 없이 휴대폰 앱(셈)이 숫자를 보여 줘요.\n- 블루투스로 바로 이어요.\n\n개수는 (올린 무게 − 통 무게) ÷ 개당 무게로 구해요. 그래서 저울은 무게만 정확히 재면 돼요.",
+          "projectName": "재고 저울",
+          "oneLiner": "작은 부품을 통째로 올리면 무게를 재서 휴대폰으로 보내고, 휴대폰 앱이 개수로 바꿔 주는 책상 위 저울이에요.",
+          "reply": "세기 힘든 재고를 무게로 세는 저울이군요.\n\n제가 이해한 건 이래요.\n\n- 5kg 로드셀로 무게를 재요.\n- 화면 없이 휴대폰 앱이 숫자를 보여 줘요.\n- 블루투스로 바로 이어요.\n\n개수는 (올린 무게 − 통 무게) ÷ 개당 무게로 구해요. 그래서 저울은 무게만 정확히 재면 돼요.",
           "slotUpdates": [
             {
               "key": "sensing",
@@ -34,7 +34,7 @@
             {
               "key": "data_sink",
               "status": "filled",
-              "valueText": "휴대폰의 셈 앱(PWA)",
+              "valueText": "휴대폰 앱(PWA)",
               "assumption": null,
               "acknowledged": true
             },
@@ -140,7 +140,7 @@
               "need": "무게와 개수를 보여 준다",
               "options": [
                 {
-                  "name": "휴대폰 앱(셈)",
+                  "name": "휴대폰 앱",
                   "costKRW": 0,
                   "difficulty": 2,
                   "good": "화면을 따로 살 필요가 없어요",
@@ -496,7 +496,7 @@
         "projectId": "$PROJECT",
         "plan": {
           "track": "both",
-          "summary": "로드셀이 눌리면 아주 작은 전압 차이가 생겨요. HX711이 그걸 숫자로 바꾸고, ATOMS3 Lite가 읽어서 g 단위로 계산해 블루투스로 보내요. 휴대폰의 셈 앱이 그 무게를 개수로 바꿔요. 납땜은 두 군데뿐이고, 보드는 HX711의 헤더에 그대로 꽂아요.",
+          "summary": "로드셀이 눌리면 아주 작은 전압 차이가 생겨요. HX711이 그걸 숫자로 바꾸고, ATOMS3 Lite가 읽어서 g 단위로 계산해 블루투스로 보내요. 휴대폰 앱이 그 무게를 개수로 바꿔요. 납땜은 두 군데뿐이고, 보드는 HX711의 헤더에 그대로 꽂아요.",
           "board": {
             "choice": "esp32",
             "model": "M5Stack ATOMS3 Lite (ESP32-S3FN8)",
@@ -597,11 +597,11 @@
             {
               "name": "계산·통신",
               "role": "ATOMS3 Lite가 영점·보정·안정 판정을 하고 블루투스로 보내요",
-              "connectsTo": "휴대폰의 셈 앱"
+              "connectsTo": "휴대폰 앱"
             },
             {
               "name": "개수 세기",
-              "role": "셈 앱이 (무게 − 통 무게) ÷ 개당 무게로 개수를 구해요",
+              "role": "휴대폰 앱이 (무게 − 통 무게) ÷ 개당 무게로 개수를 구해요",
               "connectsTo": "사람"
             }
           ],
@@ -630,9 +630,9 @@
             },
             {
               "title": "3. 휴대폰 연결",
-              "goal": "셈 앱에서 무게가 흐르게 해요",
+              "goal": "휴대폰 앱에서 무게가 흐르게 해요",
               "learn": "블루투스 GATT와 키보드 모드",
-              "practice": "앱에서 사만다 찾기",
+              "practice": "앱에서 저울 찾기",
               "doneWhen": "앱 화면의 무게가 저울과 같이 움직인다",
               "parts": [
                 "휴대폰"
@@ -682,7 +682,7 @@
       "args": {
         "projectId": "$PROJECT",
         "blueprint": {
-          "title": "사만다 재고 저울",
+          "title": "재고 저울",
           "board": "M5Stack ATOMS3 Lite",
           "supplyVoltage": 5,
           "sensor": "5kg 로드셀 + HX711",
@@ -1024,7 +1024,7 @@
       "args": {
         "projectId": "$PROJECT",
         "guide": {
-          "stage": "사만다 조립: 꽂기 1번, 케이스에 넣기, 판 2장",
+          "stage": "저울 조립: 꽂기 1번, 케이스에 넣기, 판 2장",
           "base": {
             "name": "몸통 바닥 (88×58mm)",
             "kind": "board",
@@ -1460,10 +1460,10 @@
             "id": "t4-ble",
             "stage": 3,
             "title": "휴대폰에서 무게가 흐른다",
-            "setup": "안드로이드 크롬으로 셈 앱을 열어요",
-            "do": "사만다 찾기를 눌러 dalgrak-scale-번호를 골라요",
+            "setup": "안드로이드 크롬으로 휴대폰 앱을 열어요",
+            "do": "저울 찾기를 눌러 dalgrak-scale-번호를 골라요",
             "expect": {
-              "observe": "앱의 무게가 저울과 같이 움직이고, 화면 속 사만다 눈 색이 LED와 같다"
+              "observe": "앱의 무게가 저울과 같이 움직이고, 화면 속 눈 색이 LED와 같다"
             }
           },
           {

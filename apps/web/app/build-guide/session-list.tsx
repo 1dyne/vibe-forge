@@ -36,7 +36,7 @@ export default function SessionList({ sessions, currentStepId }: { sessions: Ses
                       <span><KindIcon kind={step.kind} size={16} /></span>
                       <span className={s.rowTitle}>{step.title}</span>
                       <span className={s.rowSide}>
-                        {step.status === "done" ? <IconCheck size={14} /> : step.status === "redo" ? <IconRedo size={14} /> : step.status === "skipped" ? "–" : step.waitMinutes ? minutesText(step.waitMinutes) : `${step.minutes}분`}
+                        {step.status === "done" ? <IconCheck size={14} /> : step.status === "redo" ? <IconRedo size={14} /> : step.status === "skipped" ? "–" : step.waitMinutes ? minutesText(step.waitMinutes) : step.kind === "wait" ? "대기" : `${step.minutes}분`}
                       </span>
                     </li>
                   ))}

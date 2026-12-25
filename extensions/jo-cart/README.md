@@ -25,7 +25,7 @@ node build.mjs --zip   # jo-cart-<버전>.zip : 크롬 웹 스토어에 올리�
 2. 크롬 주소창에 `chrome://extensions` → 오른쪽 위 **개발자 모드** 켜기 → **압축해제된 확장 프로그램을 로드합니다** → `extensions/jo-cart/dist` 고르기
 3. 안내 화면이 열리면 **동의**
 4. 달그락 화면(`http://localhost:3000` 또는 `https://dalgrak.app`)을 새로 고침
-5. 프로젝트의 `/cart/<프로젝트 ID>` 화면에서 **담기**. 부품에 네이버 상품 링크(`record_part_source`)가 있어야 해요.
+5. 프로젝트의 `준비하기 탭(`/?p=<프로젝트 ID>&tab=prepare`)에서 **담기**. 부품에 네이버 상품 링크(`record_part_source`)가 있어야 해요.
 
 프로젝트 없이 상품 하나만 바로 시험하려면, 달그락 화면에서 개발자 도구 콘솔에 붙여 넣어요(주소만 바꿔서):
 
