@@ -1,4 +1,5 @@
 import type { LocalProject } from "./project-types";
+import { ver } from "./josa";
 import { qaOf, qaProgress, resetResults, type QaIssue, type QaProgress } from "./qa";
 import { myWork } from "./jo-chat";
 
@@ -31,7 +32,11 @@ export type ReleaseRecord = {
   declared?: { by: "person"; at: string };
 };
 /** 이미 만든 기기를 들여올 때 달그락이 적어 둔 것. 사람이 화면에서 "이미 만든 기기"를 누르기 전까지는 설계 초안일 뿐이다 */
-export type ExistingDevice = { registeredAt: string; working: string; firmware: string; unknowns: string[]; declaredAt?: string };
+export type ExistingDevice = { registeredAt: string; working: string; firmware: string; unknowns: string[]; declaredAt?: string;
+  /** 겉 크기를 어떻게 알았나. told = 사람이 말했다 / assumed = 달그락이 어림했다 / unknown = 모른다(서버가 자리만 채웠다). 없으면(예전 기록) 어림으로 본다 */
+  size?: "told" | "assumed" | "unknown" };
+/** 크기를 모르는 기기의 회로 기록에 넣는 자리 채움. 화면에는 보이지 않는다 */
+export const UNKNOWN_SIZE = { widthMm: 100, depthMm: 100, heightMm: 40, wallMm: 2 } as const;
 export type ReleaseState = { current: number; status: "building" | "complete"; history: ReleaseRecord[] };
 export class ReleaseError extends Error {}
 
@@ -71,7 +76,7 @@ export function completionGate(project: LocalProject): { ok: boolean; reasons: s
   const state = releaseOf(project);
   const qa = qaProgress(qaOf(project));
   const reasons: string[] = [];
-  if (state.status === "complete") reasons.push(`v${state.current}은 이미 완성으로 적혀 있어요.`);
+  if (state.status === "complete") reasons.push(`${ver(state.current, "은는")} 이미 완성으로 적혀 있어요.`);
   if ((project.workflow?.phase ?? "brainstorm") !== "workshop") reasons.push("아직 대장간 단계가 아니에요. 회로와 목업을 승인하고 대장간에 들어온 뒤에 완성할 수 있어요.");
   if (qa.enabled && qa.unanswered > 0) reasons.push(`QA 항목 ${qa.unanswered}개가 아직 비어 있어요. 통과·실패·건너뜀 가운데 하나로 적어 주세요.`);
   return { ok: reasons.length === 0, reasons, qa };
@@ -103,7 +108,7 @@ export function declareGate(project: LocalProject): { ok: boolean; reasons: stri
 }
 
 /**
- * 사람이 "이미 만든 기기"라고 알려 줬다. 지금 적힌 설계를 v1으로 얼린다.
+ * 사람이 "이미 만든 기기"라고 알려 줬다. 지금 적힌 설계를 v1로 얼린다.
  * 대장간 단계나 QA를 거치지 않으므로 기록에 declared를 남긴다. 화면과 달그락은 이 버전을 "사람이 알려 준 것"으로 읽는다.
  */
 export function declareBuilt(project: LocalProject, note: string, now: string): ReleaseState {
@@ -117,12 +122,14 @@ export function declareBuilt(project: LocalProject, note: string, now: string): 
   const record: ReleaseRecord = { version: state.current, completedAt: now, note: note.trim(), qa: qaProgress(qaOf(project)), openIssues: qaOf(project).issues.filter((x) => x.status === "open").map((x) => x.id), firmwareVersion: firmware ? firmware.slice(0, 80) : null, design, declared: { by: "person", at: now } };
   return { current: state.current, status: "complete", history: [record] };
 }
+/** '다음 버전' 단추가 있는 곳. 화면이 적는 말과 달그락에게 주는 지시문이 같은 문장을 쓴다 */
+export const NEXT_VERSION_WHERE = "고칠 것이 있으면 써 보기 탭 맨 아래의 '다음 버전'을 눌러 주세요.";
 export const DECLARED_LINE = "사람이 이미 만든 기기라고 알려 준 버전이에요. 달그락이 단계마다 확인한 것은 아니에요.";
 
 /** 사람이 다음 버전을 시작했다. 설계 잠금이 풀리고, QA 결과는 비워진다(고친 뒤 다시 확인) */
 export function startNextVersion(project: LocalProject, now: string): { release: ReleaseState; qa: ReturnType<typeof qaOf> } {
   const state = releaseOf(project);
-  if (state.status !== "complete") throw new ReleaseError(`v${state.current}이 아직 완성되지 않았어요. 완성한 뒤에 다음 버전을 시작할 수 있어요.`);
+  if (state.status !== "complete") throw new ReleaseError(`${ver(state.current, "이가")} 아직 완성되지 않았어요. 완성한 뒤에 다음 버전을 시작할 수 있어요.`);
   return { release: { ...state, current: state.current + 1, status: "building" }, qa: resetResults(qaOf(project), now) };
 }
 
@@ -183,4 +190,4 @@ export const RELEASE_LOCKED_TOOLS = new Set([
   "set_test_plan", "set_safety_review", "set_data_contract", "set_assembly_guide", "expand_assembly_step", "reset_project_stage",
   "write_dev_spec", "set_design_finish", "propose_design_change", "set_qa_checklist", "set_firmware_notes", "set_unit_setup", "register_existing_device"
 ]);
-export const releaseLockMessage = (version: number) => `이 프로젝트는 v${version}로 완성돼 있어서 설계를 바꿀 수 없어요. 고칠 것이 있으면 report_qa_issue로 문제를 적어 두고, 사람에게 대시보드에서 '다음 버전'을 눌러 달라고 안내해 주세요. 그러면 v${version}의 기록을 보면서(get_version_context) 고칠 수 있어요.`;
+export const releaseLockMessage = (version: number) => `이 프로젝트는 ${ver(version, "으로")} 완성돼 있어서 설계를 바꿀 수 없어요. 고칠 것이 있으면 report_qa_issue로 문제를 적어 두고, 사람에게 이렇게 안내해 주세요: "${NEXT_VERSION_WHERE}" 그러면 v${version}의 기록을 보면서(get_version_context) 고칠 수 있어요.`;

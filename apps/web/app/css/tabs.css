@@ -345,3 +345,50 @@
 .have.wide button{min-width:0;padding:0 4px;font-size:13px;word-break:keep-all}
 /* 화면 전체는 구르지 않는다: 안쪽 칸만 구른다 (scrollIntoView가 바깥까지 밀지 않게) */
 .forge-app{overflow:clip}
+/* 수정안 확인 카드 */
+.proposal-card .proposal-title{font-size:15px;font-weight:600}
+.proposal-rows{margin:0;display:flex;flex-direction:column;gap:8px}
+.proposal-rows>div{display:grid;grid-template-columns:92px 1fr;gap:8px;align-items:start;font-size:13.5px;line-height:1.5}
+.proposal-rows dt{display:inline-flex;align-items:center;gap:5px;color:var(--muted);font-weight:500;white-space:nowrap}
+.proposal-rows dd{margin:0;color:var(--ink);min-width:0;overflow-wrap:anywhere}
+.proposal-rows ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:2px}
+.proposal-rows li.is-note{color:var(--muted);font-size:12.5px}
+.proposal-actions{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:stretch}
+.proposal-actions .tab-button{min-height:50px}
+/* 완성된 프로젝트의 머리말: 누르면 써 보기의 '다음 버전'으로 */
+.forge-app .release-go{display:inline-flex;align-items:center;gap:5px;border:0;background:transparent;padding:0;min-height:24px;font-size:12.5px;color:var(--muted);box-shadow:none;cursor:pointer}
+.forge-app .release-go::after{display:none}
+/* 회로 문서의 검사: 볼 것만 한 줄씩, 통과는 수만. 검사 이름은 '자세히' 안에 */
+.check-passed{margin:10px 0;font-size:13px;color:#5d7655;display:flex;gap:7px;align-items:center}
+.check-passed>span{font-weight:800;color:#589567}
+.check-list p{font-size:13px}
+.check-raw ul{margin:8px 0;padding-left:16px;display:flex;flex-direction:column;gap:5px}
+.check-raw li{font-size:12px;line-height:1.5;color:#667}
+.check-raw li b{font-weight:600;color:#445}
+.check-raw code{font-size:10.5px;color:#99a;word-break:break-all}
+/* 코드 올리기: 컴퓨터의 순서 셋 */
+.upload-steps{margin:0;padding:0;list-style:none;counter-reset:up;display:flex;flex-direction:column;gap:10px}
+.upload-steps>li{counter-increment:up;display:grid;grid-template-columns:26px 1fr;column-gap:8px;row-gap:3px;align-items:center}
+.upload-steps>li::before{content:counter(up);grid-row:1;width:22px;height:22px;border-radius:50%;background:var(--soft);display:grid;place-items:center;font-size:12px;font-weight:600}
+.upload-steps>li>b{font-size:14.5px;font-weight:600}
+.upload-steps>li>span,.upload-steps>li>.upload-wifi{grid-column:2;font-size:13px;color:var(--muted)}
+.upload-wifi{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.upload-wifi input{min-width:0;min-height:42px;padding:0 10px;border:1px solid var(--edge);border-radius:10px;background:var(--card);color:var(--ink);font-size:14px}
+/* 대장의 답에 든 선택지: 누르는 칩 */
+.reply-choices{display:flex;flex-direction:column;gap:10px;margin:2px 0 12px 44px}
+.reply-choice{display:flex;flex-direction:column;gap:5px}
+.reply-choice>small{font-size:12.5px;color:var(--muted)}
+.reply-choices .chips{display:flex;flex-wrap:wrap;gap:6px}
+.forge-app .reply-choices .chips>button{min-height:40px;padding:0 14px;border:1px solid var(--mint);border-radius:999px;background:var(--card);color:var(--ink);font-size:14px;font-weight:500;box-shadow:none;cursor:pointer;white-space:normal;text-align:left}
+.forge-app .reply-choices .chips>button.is-picked{background:var(--mint);border-color:var(--mint)}
+.forge-app .reply-choices .chips>button:disabled{opacity:.5}
+.reply-choices>.tab-primary{align-self:flex-start;min-height:44px;padding:0 22px}
+@media (max-width:700px){.reply-choices{margin-left:0}}
+.guess-tag{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;background:#fbf2d9;color:#8a6a1f;font-size:11.5px;font-weight:600}
+/* 준비하기: 앞 버전에서 쓰던 부품은 '있음' */
+.owned-sheet>summary{display:flex;align-items:center;gap:8px;list-style:none;cursor:pointer;font-size:14.5px}
+.owned-sheet>summary::-webkit-details-marker{display:none}
+.owned-sheet>summary b{font-weight:600}
+.owned-sheet>summary .count{margin-left:auto;color:var(--muted);font-size:13px}
+.owned-sheet .sheet-parts{margin-top:8px;border-top:1px solid var(--tab-line);padding-top:6px}
+.owned-sheet .sheet-parts em{font-style:normal;color:var(--mint-ink);font-size:12.5px;font-weight:600;white-space:nowrap}

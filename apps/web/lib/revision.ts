@@ -279,6 +279,37 @@ export function costText(impact: Impact): string {
   return [known, more].filter(Boolean).join(" · ");
 }
 
+// ── 사람이 보는 카드 ─────────────────────────────────────────────────────────
+// 수정안 하나는 부름 하나("수정안 확인")이고, 누르면 이 카드에 닿는다.
+// 네 가지만 짧게: 바뀌는 것 / 살 것 / 다시 할 것 / 시험할 것. 그리고 '승인'과 '다시 얘기하기'.
+
+/** 화면의 단추 이름. 달그락에게 주는 지시문도 이 이름을 그대로 쓴다 (tests/button-names.test.ts) */
+export const PROPOSAL_CALL = "수정안 확인";
+export const PROPOSAL_APPROVE = "승인";
+export const PROPOSAL_TALK = "다시 얘기하기";
+/** 달그락이 사람에게 승인을 부탁할 때 하는 말 */
+// 글자 그대로 둔다: tests/button-names.test.ts가 이 문장에서 단추 이름을 읽어 화면과 맞춰 본다
+export const PROPOSAL_WHERE = "화면 위쪽의 '내 차례'를 누르면 '수정안 확인' 카드가 열려요. 거기서 '승인'을 눌러 주세요.";
+
+export type ProposalCard = { id: string; title: string; reason: string; changes: string[]; buy: string[]; cost: string; redo: string[]; test: string[] };
+const bare = (text: string) => text.replace(/^\S+:? /, "");
+export function proposalCard(proposal: Pick<RevisionProposal, "id" | "title" | "reason" | "impact">): ProposalCard {
+  const i = proposal.impact;
+  const parts = [...i.parts.swapped.map(bare), ...i.parts.added.map((t) => `새 부품: ${bare(t)}`), ...i.parts.removed.map((t) => `빼는 부품: ${bare(t)}`)];
+  const rest = i.changes.filter((t) => !/^부품 (추가|빼기|교체):|^선 \d+곳|^재는 값|조립 가이드/.test(t));
+  const changes = [...parts, ...(i.wiring.length ? [`선 ${i.wiring.length}곳 옮기기`] : []), ...rest];
+  const buy = [...i.parts.swapped.map((t) => bare(t).split(" → ")[1] ?? bare(t)), ...i.parts.added.map(bare)];
+  const redo = i.redo.map((t) => t.title).filter((t) => t !== "바뀐 부품 구하기");
+  const test = [
+    ...(i.wiring.length || buy.length ? ["전원 넣기 전 선 확인"] : []),
+    ...(i.invalidated.firmware ? ["새 코드로 켜지는지"] : []),
+    ...(i.redo.some((t) => t.title === "다시 보정하기") ? ["아는 무게로 값 확인"] : []),
+    ...(i.invalidated.reprint.length ? ["부품이 맞게 들어가는지"] : []),
+    ...i.invalidated.tests.map((t) => t.replace(/^\d+단계 /, "").replace(/ \(.*\)$/, ""))
+  ];
+  return { id: proposal.id, title: proposal.title, reason: proposal.reason, changes: changes.slice(0, 6), buy, cost: !buy.length ? "" : i.cost.addKRW > 0 ? `약 ${won(i.cost.addKRW)}${i.cost.unknown.length ? " · 일부 값 모름" : ""}` : "값은 사기 전에 확인", redo, test: [...new Set(test)].slice(0, 6) };
+}
+
 // ── 수정안 올리기 · 승인 · 거절 ───────────────────────────────────────────────
 
 const MAX_PROPOSALS = 20;

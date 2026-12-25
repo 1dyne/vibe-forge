@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ver } from "../../../../../lib/josa";
 import { getProject } from "../../../../../lib/local-project-store";
 import { hasValidOrigin } from "../../../../../lib/request-security";
 import { canAccess, getViewer, notFound, SESSION_COOKIE, unauthorized, withViewerVault } from "../../../../../lib/viewer";
@@ -34,7 +35,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
   const { id } = await context.params;
   const project = await getProject(id);
   if (!project || !canAccess(viewer, project)) return notFound();
-  if (isComplete(project)) return NextResponse.json({ error: `이 프로젝트는 v${releaseOf(project).current}로 완성돼 있어요. 다음 버전을 시작한 뒤에 올려 주세요.` }, { status: 409 });
+  if (isComplete(project)) return NextResponse.json({ error: `이 프로젝트는 ${ver(releaseOf(project).current, "으로")} 완성돼 있어요. 다음 버전을 시작한 뒤에 올려 주세요.` }, { status: 409 });
   const limit = UPLOAD_LIMITS.fileBytes();
   const tooBig = NextResponse.json({ error: `파일 하나는 ${Math.floor(limit / 1_000_000)}MB까지 올릴 수 있어요. 슬라이서나 CAD에서 삼각형 수를 줄여(단순화) 다시 올려 주세요.` }, { status: 413 });
   if (Number(request.headers.get("content-length") ?? 0) > limit) return tooBig;
@@ -74,7 +75,7 @@ async function handleHelperPOST(request: NextRequest, context: { params: Promise
     if (!job?.shape3d) return NextResponse.json({ error: "이 프로젝트에 진행 중인 '그림으로 외형 만들기' 일이 없어요. 연결 앱은 사람이 화면에서 시작한 일의 결과만 올릴 수 있어요.", code: "no_job" }, { status: 409 });
     if (job.shape3d.cancel) return NextResponse.json({ error: "사람이 이 일을 취소했어요.", code: "cancelled" }, { status: 409 });
     if (job.shape3d.uploadId) return NextResponse.json({ error: "이 일의 결과는 이미 올라왔어요.", code: "already_uploaded", uploadId: job.shape3d.uploadId }, { status: 409 });
-    if (isComplete(project)) return NextResponse.json({ error: `이 프로젝트는 v${releaseOf(project).current}로 완성돼 있어요.` }, { status: 409 });
+    if (isComplete(project)) return NextResponse.json({ error: `이 프로젝트는 ${ver(releaseOf(project).current, "으로")} 완성돼 있어요.` }, { status: 409 });
     const limit = UPLOAD_LIMITS.fileBytes();
     const tooBig = () => NextResponse.json({ error: `파일 하나는 ${Math.floor(limit / 1_000_000)}MB까지 올릴 수 있어요. 면 수를 줄여 다시 만들어 주세요.` }, { status: 413 });
     if (Number(request.headers.get("content-length") ?? 0) > limit) return tooBig();

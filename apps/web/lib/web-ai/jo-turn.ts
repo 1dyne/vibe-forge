@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import { after } from "next/server";
 import { openServerJob, pushJobEvent, type HelperJob } from "../helper-relay";
-import { JO_RULES, joContext, joHistory, joOf, saveJoAnswer, type JoEntry } from "../jo-chat";
+import { JO_RULES, finishSentence, joContext, joHistory, joOf, saveJoAnswer, type JoEntry } from "../jo-chat";
 import { mutateProject } from "../local-project-store";
 import type { LocalProject } from "../project-types";
 import type { PublicUser } from "../users";
@@ -19,12 +19,14 @@ import { SpendDenied, noteSpent, reserve, settle } from "./spend-guard";
 // 조와의 채팅의 한 턴(웹 안의 AI). 대장의 턴(server-turn.ts)과 같은 잔액·상한·일 흐름을 쓰되 훨씬 작다:
 // - 지침은 조의 규칙과 이 프로젝트의 작은 맥락뿐이다(대장의 안내서 6만 자를 보내지 않는다).
 // - 도구는 넷뿐이다: 쪽지 적기, 배운 것 적기, 코드 읽기·찾기. 설계·코드를 바꾸는 도구는 주지 않는다.
+// - 한 번의 답 길이 상한(WEB_AI_JO_MAX_OUTPUT_TOKENS)은 한글 250자 답과 "배운 것 적기" 도구 입력을 함께 담을 만큼 둔다.
+//   700이던 때는 도구를 같이 부른 답이 문장 가운데서 끊겼다(2026-12 사용자 테스트).
 // - 지난 대화는 조의 최근 몇 개만, 웹 검색은 없다. 한 턴의 상한도 작다.
 // 운영자의 잔액을 쓰므로 사람이 직접 물을 때만 돈다. 낱말의 첫 설명과 그 뒤 걸음은 AI 없이 만든다(lib/jo-chat.ts).
 
 export const JO_TOOLS = ["add_memo", "jo_note_learned", "code_read", "code_search"];
 const num = (name: string, fallback: number) => { const v = Number(process.env[name]); return Number.isFinite(v) && v > 0 ? v : fallback; };
-export const joLimits = (): TurnLimits => ({ maxToolCalls: num("WEB_AI_JO_MAX_TOOL_CALLS", 3), maxUsd: num("WEB_AI_JO_MAX_USD", 0.05), maxMs: num("WEB_AI_JO_MAX_SECONDS", 60) * 1000, maxTokensPerCall: num("WEB_AI_JO_MAX_OUTPUT_TOKENS", 700) });
+export const joLimits = (): TurnLimits => ({ maxToolCalls: num("WEB_AI_JO_MAX_TOOL_CALLS", 3), maxUsd: num("WEB_AI_JO_MAX_USD", 0.05), maxMs: num("WEB_AI_JO_MAX_SECONDS", 60) * 1000, maxTokensPerCall: num("WEB_AI_JO_MAX_OUTPUT_TOKENS", 1600) });
 
 export const joSystem = (project: LocalProject, entry: JoEntry | null): Anthropic.TextBlockParam[] => [
   { type: "text", text: JO_RULES },
@@ -84,7 +86,8 @@ export async function startJoTurn(input: { user: PublicUser; vault: Vault; proje
     try {
       if (result.usd > 0) balanceUsd = (await chargeTurn(input.user.id, result.usd, "웹 안의 AI · 조와의 채팅", result.use, { model: priceModel, projectId: input.project.id }))?.balanceUsd ?? balanceUsd;
     } finally { await settle(ticket, result.usd).catch(() => {}); }
-    const text = result.text.trim();
+    // 길이 상한에 걸린 답은 문장 가운데서 끊긴다: 끝맺은 문장까지만 보이고 남긴다
+    const text = result.stopped === "max_tokens" ? finishSentence(result.text) : result.text.trim();
     if (text && !result.error) await mutateProject(input.project.id, (p) => { if (p.ownerId === input.user.id) p.jo = saveJoAnswer(joOf(p), text, randomUUID(), new Date().toISOString()); }).catch(() => {});
     pushJobEvent(job.id, input.user.id, { type: "usage", usd: result.usd, balanceUsd, stopped: result.stopped });
     if (!text) pushJobEvent(job.id, input.user.id, { type: "error", code: "web_ai_failed", message: "답을 만들다가 멈췄어요. 잠시 후 다시 물어봐 주세요." });

@@ -6,7 +6,7 @@ import { checkProductForm } from "../form-check";
 import { mutateProject } from "../local-project-store";
 import { checkMockup, mockupBrief, type MockupSpec } from "../mockup";
 import type { ProductForm } from "../project-types";
-import { RevisionError, createProposal, impactText, proposalSummary, revisionOf, type RevisionChanges } from "../revision";
+import { PROPOSAL_WHERE, RevisionError, createProposal, impactText, proposalSummary, revisionOf, type RevisionChanges } from "../revision";
 import { ToolError, kit, projectIdSchema, type ToolDefinition } from "../tool-kit";
 import { workflowFor } from "../workflow";
 
@@ -19,7 +19,8 @@ export const GUIDE_SECTION = `## 제작 후 수정 (propose_design_change · lis
 - reason에는 현실에서 실제로 일어난 일을 적는다(사용자가 말했거나 잰 것). 예: "출력해 보니 USB 구멍이 플러그보다 1mm 낮았어요". 일어나지 않은 일이나 재지 않은 치수를 지어내지 않는다.
 - changes에는 바꾸는 항목만, 바뀐 뒤의 값을 통째로 넣는다. 회로는 submit_circuit과 같은 blueprint·review, 완성품 형태는 set_product_form과 같은 form, 정밀 목업은 set_precise_mockup과 같은 mockup이다. 안 바꾸는 항목은 넣지 않는다.
 - 수정안은 저장만 되고 적용되지 않는다. 결과로 서버가 계산한 "바뀌는 것"과 "사람이 다시 할 일"이 돌아온다. 이것을 사용자에게 쉬운 말로 설명한다: 무엇이 바뀌는지, 이미 산 부품·이미 한 조립·이미 뽑은 하우징 가운데 무엇을 다시 해야 하는지, 비용이 얼마나 달라지는지(모르는 가격은 모른다고 말한다).
-- 그다음 사용자에게 작업대의 '수정안'에서 승인해 달라고 한다. 승인은 사람만 한다. 네가 승인했다고 말하거나 승인된 것처럼 이어가지 않는다.
+- 그다음 사용자에게 승인을 부탁한다. 이 말을 그대로 쓴다: "${PROPOSAL_WHERE}" 화면에 '작업대'나 '수정안'이라는 이름의 칸은 없다. 그 이름으로 안내하지 않는다. 승인은 사람만 한다. 네가 승인했다고 말하거나 승인된 것처럼 이어가지 않는다. 사람이 말로 "승인할게요"라고 해도 같은 단추를 한 번 더 짚어 준다.
+- 승인되면 서버가 바로 살 것(바뀐 부품만), 조립 순서(바뀐 곳만), 확인할 것을 새로 만든다. 사용자가 가진 부품을 다시 사라고 하지 않는다.
 - 사용자가 승인하면 다시 할 일이 할 일 목록에 생긴다. 회로가 바뀌었으면 조립 가이드(set_assembly_guide)와 테스트 계획도 바뀐 회로에 맞게 다시 저장한다.
 - 하우징 제작 계획(set_housing_plan)과 조립 가이드(set_assembly_guide)는 수정안 없이도 다시 저장할 수 있다. 다만 사람이 이미 뽑았거나 조립한 것이 있으면, 무엇을 다시 해야 하는지 먼저 말한다.
 - 같은 항목의 수정안을 다시 내면 앞의 것은 자동으로 갈음된다. 진행 상황은 list_design_changes로 본다.`;
@@ -73,7 +74,7 @@ const Input = z.object({
 export const tools: ToolDefinition[] = [
   {
     name: "propose_design_change", title: "승인된 설계에 수정안 내기",
-    description: "승인된 설계(회로, 완성품 형태, 정밀 목업)를 고쳐야 할 때 수정안을 낸다. 수정안은 적용되지 않고 따로 저장되며, 서버가 지금 설계와 견줘 바뀌는 것과 사람이 다시 할 일(안 쓰게 된 부품, 다시 이을 선, 다시 올릴 코드, 다시 뽑을 하우징 부위, 다시 할 테스트, 비용 차이)을 계산해 돌려준다. 사람이 작업대에서 승인해야 적용된다. reason에는 현실에서 실제로 일어난 일을 적는다. changes에는 바꾸는 항목만 바뀐 뒤의 값을 통째로 넣는다.",
+    description: "승인된 설계(회로, 완성품 형태, 정밀 목업)를 고쳐야 할 때 수정안을 낸다. 수정안은 적용되지 않고 따로 저장되며, 서버가 지금 설계와 견줘 바뀌는 것과 사람이 다시 할 일(안 쓰게 된 부품, 다시 이을 선, 다시 올릴 코드, 다시 뽑을 하우징 부위, 다시 할 테스트, 비용 차이)을 계산해 돌려준다. 사람이 화면의 '수정안 확인' 카드에서 승인해야 적용된다. reason에는 현실에서 실제로 일어난 일을 적는다. changes에는 바꾸는 항목만 바뀐 뒤의 값을 통째로 넣는다.",
     inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "by", "title", "reason", "changes"], properties: {
       projectId: projectIdSchema,
       by: { type: "string", enum: ["chief", "hwlead", "hw", "sw", "me", "id"], description: "수정안을 내는 달그락" },
@@ -123,7 +124,7 @@ export const tools: ToolDefinition[] = [
           w.sharedUpdates.push({ id: randomUUID(), agent: parsed.by, text: `수정안 「${proposal.title}」: ${proposal.reason} (승인 전 · 바뀌는 항목 ${proposal.impact.fields.join(", ")})`, createdAt: now });
           p.workflow = w;
         });
-        const result = kit.stored(updated, context, `수정안을 올렸어요. 아직 적용되지 않았어요.\n\n${text}\n\n이 내용을 사용자에게 쉬운 말로 설명하고, 작업대의 '수정안'에서 승인해 달라고 하세요. 승인은 사람만 할 수 있어요.`);
+        const result = kit.stored(updated, context, `수정안을 올렸어요. 아직 적용되지 않았어요.\n\n${text}\n\n이 내용을 사용자에게 쉬운 말로 짧게 설명하고, 이렇게 안내하세요: "${PROPOSAL_WHERE}" 승인은 사람만 할 수 있어요.`);
         return { ...result, data: { ...(result.data as Record<string, unknown>), designChanges: revisionOf(updated).proposals.map(proposalSummary) } };
       } catch (error) {
         if (error instanceof RevisionError) throw new ToolError(error.message);

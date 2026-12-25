@@ -33,7 +33,7 @@ const TABS: Array<{ id: HubTab; label: string }> = [
   { id: "place", label: "만드는 곳" },
   { id: "ai", label: "AI 연결" },
   { id: "plan", label: "요금" },
-  { id: "account", label: "로그인·보안" },
+  { id: "account", label: "계정·내 기록" },
   { id: "settings", label: "설정" }
 ];
 const option = (key: "solderingSkill" | "printerAccess" | "travelRange") => CHECKLIST.find((q) => q.key === key)!;

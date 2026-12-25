@@ -173,7 +173,7 @@ export default function CodeView({ project, onProject, connectorOnly = false }: 
   if (!screen) return <section className="code-view"><p className="muted" role="status">코드 작업 공간을 여는 중이에요…</p></section>;
 
   const brief = screen.brief;
-  const tabs: Array<[Tab, string]> = [["file", "파일"], ["changes", `바뀐 내용${aiFiles.length ? ` ${aiFiles.length}` : ""}`], ["compile", "컴파일·올리기"], ["preview", "미리보기"], ["run", "실행 안내"]];
+  const tabs: Array<[Tab, string]> = [["file", "파일"], ["changes", `바뀐 내용${aiFiles.length ? ` ${aiFiles.length}` : ""}`], ["compile", "코드 확인"], ["preview", "미리보기"], ["run", "실행 안내"]];
   return <section className="code-view" aria-label="코드">
     <header className="code-top">
       <div><span className="pill">코드</span> <b>{project.name}</b> <small className="muted">파일 {allFiles.length}개 · {kb(brief.bytes)} / {kb(screen.limits.maxTotalBytes)}</small></div>
@@ -273,10 +273,10 @@ export default function CodeView({ project, onProject, connectorOnly = false }: 
       <p className="muted">그래서 달그락은 서버 프로그램을 “돌려 봤다”고 말하지 않아요. 아래 순서대로 직접 돌려 보고, 나온 글이나 오류를 달그락에게 붙여 주면 이어서 고쳐요.</p>
       <ol className="code-run">
         <li><b>묶음 내려받기</b> <a href={`${base}/zip`} download>zip 받기</a>를 누르고 압축을 풀어요. 안에 ‘실행-안내.txt’가 함께 들어 있어요.</li>
-        <li><b>리눅스 기기로 옮기기</b> 같은 와이파이에서 <code>scp -r 폴더이름 사용자@기기주소:~/</code> 를 쓰거나 USB로 옮겨요.</li>
+        {screen.runGuide.steps.length > 0 && <li><b>다른 기기로 옮기기</b> USB로 옮기거나, 같은 와이파이에서 <code>scp -r 폴더이름 사용자@기기주소:~/</code> 를 써요.</li>}
       </ol>
       {screen.runGuide.steps.length ? screen.runGuide.steps.map((step) => <article key={step.title} className="code-run-step"><h5>{step.title}</h5><p className="muted">어디서: {step.where}</p><pre>{step.commands.join("\n")}</pre>{step.note && <p className="muted">{step.note}</p>}</article>)
-        : <p className="muted">아직 서버 프로그램(파이썬·Node)이 작업 공간에 없어요. 만들면 여기에 실행 순서가 생겨요.</p>}
+        : <p className="muted">이 기기는 따로 돌릴 프로그램이 없어요. 보드에 코드만 올리면 돼요.</p>}
     </div>}
   </section>;
 }
@@ -379,19 +379,22 @@ function CompilePane({ project, screen, unit, base, connectorOnly, onOpen, onPro
   }
 
   return <div className="code-pane">
-    <h4>펌웨어 컴파일{unit ? `: ${unit.name}` : ""}</h4>
-    <p className="muted">컴파일은 코드를 보드가 알아듣는 형태로 바꾸는 일이에요. 달그락 서버가 대신 해 줘서 내 컴퓨터에 아무것도 설치하지 않아도 돼요.</p>
+    <h4>코드 확인{unit ? `: ${unit.name}` : ""}</h4>
+    <p className="muted">코드를 보드가 알아듣는 형태로 바꿔 봐요. 설치할 것은 없어요. 보드에 올리는 것은 만들기 탭의 ‘코드 올리기’에서 해요.</p>
+    <ol className="code-plain-steps"><li>아래 ‘확인’을 눌러요.</li><li>고칠 곳이 나오면 대장에게 그대로 말해요.</li><li>통과하면 만들기 탭에서 ‘올리기’를 눌러요.</li></ol>
+    <details className="code-more"><summary>자세히</summary>
     <dl className="code-facts">
       {unit && <><dt>장치</dt><dd>{unit.name}{unit.count > 1 ? ` · 같은 것 ${unit.count}대 (코드는 한 벌이고, 올리기 전에 unit_config.h의 UNIT_INDEX만 그 한 대의 번호로 바꿔요)` : ""}</dd></>}
       <dt>보드</dt><dd>{board ? board.boardName : unit ? `${unit.board} (달그락이 컴파일할 줄 아는 보드 목록에 없어요. 회로의 보드를 부품 카드에 있는 보드로 맞춰 주세요.)` : "아직 몰라요. 회로에 보드가 정해지면 컴파일할 수 있어요."}</dd>
-      <dt>펌웨어</dt><dd>{firmware ? <button type="button" className="link-btn" onClick={() => onOpen(firmware)}>{firmware}</button> : `아직 없어요 (${folder} 폴더의 .ino 파일)`}{version ? ` · v${version}` : ""}</dd>
-      <dt>서버 컴파일</dt><dd>{compiler.available ? `쓸 수 있어요${compiler.cores.length && compiler.isolation !== "test" ? ` (보드 종류: ${compiler.cores.join(", ")})` : ""}` : `${compiler.reason ?? "지금은 쓸 수 없어요."} 내 컴퓨터에서 달그락 연결 앱을 켜면 그쪽에서 컴파일해요.`}</dd>
-      {compiler.available && compiler.libraries.length > 0 && <><dt>쓸 수 있는 라이브러리</dt><dd>{compiler.libraries.join(", ")}</dd></>}
+      <dt>코드 파일</dt><dd>{firmware ? <button type="button" className="link-btn" onClick={() => onOpen(firmware)}>{firmware}</button> : "아직 없어요"}{version ? ` · v${version}` : ""}</dd>
+      <dt>바꾸는 곳</dt><dd>{compiler.available ? `쓸 수 있어요${compiler.cores.length && compiler.isolation !== "test" ? ` (보드 종류: ${compiler.cores.join(", ")})` : ""}` : `${compiler.reason ?? "지금은 쓸 수 없어요."} 내 컴퓨터에서 달그락 연결 앱을 켜면 그쪽에서 컴파일해요.`}</dd>
+      {compiler.available && compiler.libraries.length > 0 && <><dt>쓸 수 있는 부품 코드</dt><dd>{compiler.libraries.join(", ")}</dd></>}
       <dt>횟수</dt><dd>{compiler.remaining ? `이번 시간 ${compiler.remaining.hour}번, 오늘 ${compiler.remaining.day}번 남았어요 ` : ""}<small className="muted">(한 시간 {compiler.perHour}번 · 하루 {compiler.perDay}번, 한 번에 하나씩. 서버의 컴파일 자리를 여러 사람이 나눠 써서 정해 둔 횟수예요.)</small></dd>
     </dl>
     {compiler.detail && <details><summary>운영자용: 컴파일 자리의 사정</summary><ul>{compiler.detail.map((d) => <li key={d}>{d}</li>)}<li>가두는 수준: {compiler.isolation ?? "없음"}</li></ul></details>}
+    </details>
     {connectorOnly && <p className="muted">달그락(AI)에게 “컴파일해 주세요”라고 해도 같은 일을 해요.</p>}
-    <button type="button" className="primary" disabled={view.state === "running" || !firmware} onClick={() => void start()}>{view.state === "running" ? "컴파일하는 중…" : outcome ? "다시 컴파일" : "컴파일"}</button>
+    <button type="button" className="primary" disabled={view.state === "running" || !firmware} onClick={() => void start()}>{view.state === "running" ? "확인하는 중…" : outcome ? "다시 확인" : "확인"}</button>
     {view.state === "running" && <ul className="code-status" aria-live="polite">{view.status.map((s, i) => <li key={i}>{s}</li>)}</ul>}
 
     {outcome?.status === "refused" && <div className={`code-alert ${outcome.code === "pins" ? "blocked" : "changed"}`} role="alert">

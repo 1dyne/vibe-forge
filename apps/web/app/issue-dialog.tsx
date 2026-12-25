@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { ver } from "../lib/josa";
 import type { LocalProject } from "../lib/project-types";
 import { qaOf, QA_ISSUE_KIND_LABEL, type QaIssue, type QaIssueKind } from "../lib/qa";
 import { releaseOf } from "../lib/release";
@@ -62,7 +63,7 @@ function IssueForm({ project, context, onProject, onClose }: { project: LocalPro
     <header><h2 id="issue-title">문제 적기</h2><button aria-label="닫기" onClick={onClose}>×</button></header>
     {done ? <div className="issue-done">
       <p><b>적었어요.</b> 이 문제는 v{version}에서 나온 것으로 남고, 고칠 때까지 열린 문제 목록에 있어요.</p>
-      <p className="muted">지금 고치지 않아도 괜찮아요. 완성한 뒤 v{version + 1}을 시작하면 달그락들이 이 목록부터 봐요.</p>
+      <p className="muted">지금 고치지 않아도 괜찮아요. 완성한 뒤 {ver(version + 1, "을를")} 시작하면 달그락들이 이 목록부터 봐요.</p>
       <div className="qa-actions"><button className="vf-primary" onClick={onClose}>닫기</button><button className="vf-link" onClick={() => { onClose(); openQa(); }}>문제 목록 보기</button></div>
     </div> : <>
       <p className="issue-lead">통과·실패로 적기 어려운 것도 괜찮아요. “되긴 하는데 불편해요”, “값이 조금 흔들려요” 같은 것을 적어 두면 다음 버전의 할 일이 돼요.</p>

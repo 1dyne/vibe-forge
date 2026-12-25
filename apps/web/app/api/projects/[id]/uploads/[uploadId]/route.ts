@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ver } from "../../../../../../lib/josa";
 import { z } from "zod";
 import { getProject, mutateProject } from "../../../../../../lib/local-project-store";
 import { hasValidOrigin } from "../../../../../../lib/request-security";
@@ -116,7 +117,7 @@ async function handlePOST(request: NextRequest, context: Ctx) {
   if (!hasValidOrigin(request)) return NextResponse.json({ error: "invalid origin" }, { status: 403 });
   const found = await owned(request, context);
   if ("error" in found) return found.error;
-  if (isComplete(found.project)) return NextResponse.json({ error: `이 프로젝트는 v${releaseOf(found.project).current}로 완성돼 있어요. 다음 버전을 시작한 뒤에 해 주세요.` }, { status: 409 });
+  if (isComplete(found.project)) return NextResponse.json({ error: `이 프로젝트는 ${ver(releaseOf(found.project).current, "으로")} 완성돼 있어요. 다음 버전을 시작한 뒤에 해 주세요.` }, { status: 409 });
   const parsed = Hollow.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "입력을 확인해 주세요. 벽 두께는 숫자(mm), 물 빼는 구멍의 지름은 0.75mm 이상이어야 해요." }, { status: 400 });
   try {
