@@ -479,7 +479,7 @@ export default function ProjectWorkspace() {
       {project&&<button type="button" className="chat-back" aria-label={TAB_NAME[tab]+" 보기"} onClick={()=>{setChatPick(false);toTabTop();}}><TabGlyph tab={tab} size={18}/><b>{TAB_NAME[tab]}</b><span>{whereLine(project,tab)}</span><IconChevron/></button>}
       <div className="tab-scroll" ref={tabScroll}>
         {project&&<div className="tab-side" ref={tabSide}><TabHead tab={tab} line={whereLine(project,tab)}/>
-          {tab==="imagine"&&<><AskCard project={project} busy={!!busy} onBoard={boardAction}/><ImagineSurface project={project} shape={shape} onDetail={openDetail} onChange={text=>{setChatPick(true);setDraft({id:"change-"+Date.now(),text});}}/></>}
+          {tab==="imagine"&&<>{/* 대장이 일하는 동안에는 '사람이 할 일' 카드를 띄우지 않는다: 그 턴이 스스로 풀 수 있고, 끝난 뒤 남은 것만 보인다 */}{!helperLive&&<AskCard project={project} busy={!!busy} onBoard={boardAction}/>}<ImagineSurface project={project} shape={shape} onDetail={openDetail} onChange={text=>{setChatPick(true);setDraft({id:"change-"+Date.now(),text});}}/></>}
           {tab==="prepare"&&<PrepareSurface project={project} started={workshop} shape={shape} visitDate={visitDate} onVisitDate={saveVisitDate} onBoard={boardAction} onReload={reloadProjects} onKit={body=>void personPost("/workflow",{action:"kit",...body})} onDetail={openDetail}/>}
           {tab==="build"&&<BuildSurface project={project} started={workshop} busy={!!busy||!!helperLive} onAsk={ask} onDetail={openDetail} onProject={putProject} onBoard={boardAction} onJo={entry=>openJo(entry)} onBuilt={()=>runPrimary("built")}/>}
           {tab==="try"&&<TrySurface project={project} started={workshop} onProject={putProject}/>}

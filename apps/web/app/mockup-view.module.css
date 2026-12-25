@@ -42,6 +42,8 @@
 .bed svg{width:16px;height:16px}
 .bed[data-fit=flat]{color:var(--ok)}.bed[data-fit=turn]{color:var(--warn)}.bed[data-fit=no]{color:var(--bad)}
 .bed b{font-size:13px}
+/* 좁은 화면: 프린터 판이 여럿이면 잘리지 않게 칸 안에서 줄을 바꾼다 */
+.fact:has(.bed){flex-wrap:wrap;row-gap:0}
 .corner{position:absolute;right:10px;bottom:10px;display:flex;gap:6px}
 .root .status,.root .more{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:44px;height:44px;padding:0 10px;border-radius:12px;border:0;--b:var(--chip);background:var(--b);color:var(--muted);backdrop-filter:blur(6px)}
 .root .status:hover:not(:disabled),.root .more:hover:not(:disabled){background:var(--b)}

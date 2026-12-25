@@ -17,6 +17,8 @@ export type ChiefDecision = {
 
 /** 설계를 크게 가르는 순서: 두뇌 → 전원 → 연결 → 보기·듣기·움직이기 … */
 const ORDER: BlockKey[] = ["brain", "power", "connect", "see", "sense", "move", "show", "hear", "speak", "body"];
+/** 받침에 맞는 '을/를' */
+const eul = (word: string) => { const c = word.charCodeAt(word.length - 1); return c >= 0xac00 && c <= 0xd7a3 ? `${word}${(c - 0xac00) % 28 ? "을" : "를"}` : `${word}을(를)`; };
 const one = (text: string, max: number) => { const first = text.replace(/\s+/g, " ").trim().split(/(?<=[.!?。])\s|(?<=요\.)\s/)[0] ?? ""; return first.length > max ? `${first.slice(0, max - 1)}…` : first; };
 
 export function chiefDecisions(project: LocalProject, max = 3): ChiefDecision[] {
@@ -27,13 +29,14 @@ export function chiefDecisions(project: LocalProject, max = 3): ChiefDecision[] 
     if (block.chosen != null || block.options.length < 2) continue;
     const option = chosenOption(block);
     if (!option) continue;
-    const name = BLOCK_KEYS[block.key].replace(/\s*\(.*\)$/, "");
-    out.push({ id: `block:${block.key}`, decision: `${name}: ${one(option.name, 28)}`, why: one(block.why || option.good, 70), ask: `${name}을(를) '${option.name}' 말고 다른 것으로 바꾸고 싶어요.` });
+    // "생각하기 (두뇌)"는 '두뇌', "느끼기 (센서)"는 '센서'로 줄여 부른다
+    const name = /\(([^)]+)\)/.exec(BLOCK_KEYS[block.key])?.[1] ?? BLOCK_KEYS[block.key];
+    out.push({ id: `block:${block.key}`, decision: `${name}: ${one(option.name, 28)}`, why: one(block.why || option.good, 70), ask: `${eul(name)} '${option.name}' 말고 다른 것으로 바꾸고 싶어요.` });
   }
   for (const slot of project.slots ?? []) {
     if (slot.status !== "assumed" || !slot.assumption) continue;
-    out.push({ id: `slot:${slot.key}`, decision: `${slot.label}: ${one(slot.assumption, 28)}`, why: "말씀이 없어서 처음 만드는 분 기준으로 정했어요.", ask: `${slot.label}을(를) 바꾸고 싶어요. ` });
+    out.push({ id: `slot:${slot.key}`, decision: `${slot.label}: ${one(slot.assumption, 28)}`, why: "말씀이 없어서 처음 만드는 분 기준으로 정했어요.", ask: `${eul(slot.label)} 바꾸고 싶어요. ` });
   }
-  (project.build?.blueprint.assumptions ?? []).forEach((text, i) => out.push({ id: `circuit:${i}`, decision: one(text, 40), why: "회로를 그리면서 가정했어요.", ask: `'${one(text, 40)}'을(를) 바꾸고 싶어요. ` }));
+  (project.build?.blueprint.assumptions ?? []).forEach((text, i) => out.push({ id: `circuit:${i}`, decision: one(text, 40), why: "회로를 그리면서 가정했어요.", ask: `'${one(text, 40)}' 부분을 바꾸고 싶어요. ` }));
   return out.slice(0, max);
 }

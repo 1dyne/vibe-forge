@@ -130,7 +130,7 @@ describe("조립 설명서를 권하는 때 (아이디어 정리가 끝난 뒤)"
     expect(early.status).toBe(200);
     expect(early.sent.analysisFirst).toBe(true);
     expect(notes[0]).toContain("조립 설명서 전에 아이디어 분석부터");
-    expect(notes[0]).not.toContain("# 조립 설명서 만들기");
+    expect(notes[0]).not.toContain("# 설계 만들기");
     await p.call("set_project_scope", { projectId: p.id, scope: sampleScope() });
     // 분석은 있지만 아직 누르지 않았다
     const waiting = await say(p.token, { projectId: p.id, text: "내 조립 설명서를 만들어 주세요", channel: "main", instruction: true });
@@ -138,7 +138,7 @@ describe("조립 설명서를 권하는 때 (아이디어 정리가 끝난 뒤)"
     await pressBuildStart(p.token, p.id);
     const ready = await say(p.token, { projectId: p.id, text: "내 조립 설명서를 만들어 주세요", channel: "main", instruction: true });
     expect(ready.sent.analysisFirst).toBe(false);
-    expect(notes[notes.length - 1]).toContain("# 조립 설명서 만들기");
+    expect(notes[notes.length - 1]).toContain("# 설계 만들기");
   });
 
   it("화면은 그 규칙을 쓴다: 아이디어를 정리하는 동안에는 체크리스트 카드도 조립 설명서 카드도 그리지 않는다", async () => {

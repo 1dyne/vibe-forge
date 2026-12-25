@@ -26,8 +26,12 @@ function findTarget(name: string): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[data-tour="${name}"]`);
 }
 
-export default function Tour({ stations, onClose }: { stations: Station[]; onClose: () => void }) {
+export default function Tour({ stations: all, onClose }: { stations: Station[]; onClose: () => void }) {
+  // 이 화면에 없는 영역(건너뛰어도 되는 정거장)은 처음부터 뺀다. 그래야 번호가 1/6 → 2/6 → 5/6처럼 건너뛰지 않는다.
+  const [stations] = useState(() => { const here = all.filter((s) => !s.optional || !s.target || !!s.before || !!findTarget(s.target)); return here.length ? here : all; });
   const [at, setAt] = useState(0);
+  // 열고 보니 없어서 넘긴 정거장. 번호와 전체 수에서 뺀다.
+  const [skipped, setSkipped] = useState<number[]>([]);
   const [box, setBox] = useState<Box | null>(null);
   const bubble = useRef<HTMLDivElement>(null);
   const station = stations[Math.min(at, stations.length - 1)];
@@ -54,7 +58,7 @@ export default function Tour({ stations, onClose }: { stations: Station[]; onClo
       // 아직 그려지지 않았을 수 있어 잠깐 기다린다. 그래도 없으면, 그 화면에 아직
       // 없는 영역이라는 뜻이다(프로젝트가 없으면 작업대도 없다). 가리킬 것이 없는데
       // 말풍선만 띄우면 더 헷갈리므로, 건너뛰어도 되는 정거장은 조용히 넘긴다.
-      if (tries++ > 40) { if (station.optional) setAt(index => (index === at ? at + 1 : index)); return; }
+      if (tries++ > 40) { if (station.optional) { setSkipped((list) => (list.includes(at) ? list : [...list, at])); setAt(index => (index === at ? at + 1 : index)); } return; }
       raf = requestAnimationFrame(tick);
     };
     tick();
@@ -104,7 +108,7 @@ export default function Tour({ stations, onClose }: { stations: Station[]; onClo
       ? <div className="tour-ring" style={{ top: box.top, left: box.left, width: box.width, height: box.height }} />
       : <div className="tour-dim" />}
     <div ref={bubble} tabIndex={-1} className={"tour-bubble" + (station.target ? "" : " tour-bubble-wide")} style={bubbleStyle()}>
-      <div className="tour-count">{at + 1} / {stations.length}</div>
+      <div className="tour-count">{at + 1 - skipped.filter((i) => i < at).length} / {stations.length - skipped.length}</div>
       {station.title && <strong>{station.title}</strong>}
       <div className="tour-body">{station.body}</div>
       <div className="tour-nav">

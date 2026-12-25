@@ -42,7 +42,7 @@ describe("만들기 가이드: 쉬운 제목과 할 수 있는 단계", () => {
   it("카메라나 무선이 있는 설계에만 그 확인 단계가 들어간다", () => {
     expect(guide.steps.map((s) => s.id)).not.toContain("check:camera");
     expect(guide.steps.map((s) => s.id)).not.toContain("check:wireless");
-    const cam = deriveBuildGuide(rehabBand({ swInterface: { transport: "ble", format: "json", at: "2026-12-25T00:00:00Z" }, build: demoBuild("xiao-nrf52840-sense", [...components, { ref: "CAM1", type: "camera", valueOrModel: "OV2640 카메라 모듈", reason: "사진", quantity: 1 }], nets, "사진을 찍어요") }));
+    const cam = deriveBuildGuide(rehabBand({ swInterface: { transport: "ble", format: "json", at: "2026-12-25T00:00:00Z" }, build: demoBuild("xiao-nrf52840-sense", [...components, { ref: "CAM1", type: "camera", valueOrModel: "OV2640 카메라 모듈", reason: "사진" }], nets, "사진을 찍어요") }));
     const ids = cam.steps.map((s) => s.id);
     expect(ids).toEqual(expect.arrayContaining(["flash", "check:camera", "check:wireless", "check:together"]));
     expect(ids.indexOf("check:camera")).toBeGreaterThan(ids.indexOf("flash"));
