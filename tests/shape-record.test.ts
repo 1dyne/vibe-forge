@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 // mcp-tools를 먼저 불러야 tool-kit의 공용 함수가 채워진다.
 import { callTool, TOOLS } from "../apps/web/lib/mcp-tools";
+import { NextRequest } from "next/server";
+import { GET as shapeGet } from "../apps/web/app/api/projects/[id]/shape/route";
+import { userSessionValue } from "../apps/web/lib/session";
 import { getProject } from "../apps/web/lib/local-project-store";
 import { createUser } from "../apps/web/lib/users";
 import { vaultFor, withVault } from "../apps/web/lib/vault";
@@ -177,5 +180,14 @@ describe("외형 기록 도구", () => {
     expect(data.facts[0].sizeMm).toEqual([60, 40, 18]);
     expect(data.facts.every((f) => f.beds.every((b) => b.fit === "flat"))).toBe(true);
     expect(data.totals.pieces).toBe(4);
+
+    // 화면이 읽는 길: 주인만 읽고, 같은 기록·맞음새·출력 정보가 온다
+    const url = `http://localhost:3000/api/projects/${projectId}/shape`;
+    const mine = await shapeGet(new NextRequest(url, { headers: { cookie: "dalgeurak_session=" + userSessionValue(token) } }), { params: Promise.resolve({ id: projectId }) });
+    expect(mine.status).toBe(200);
+    const body = await mine.json() as { source: string; record: { bodies: unknown[] }; fit: { status: string }; facts: unknown[] };
+    expect([body.source, body.record.bodies.length, body.fit.status, body.facts.length]).toEqual(["record", 2, "ok", 4]);
+    const anon = await shapeGet(new NextRequest(url), { params: Promise.resolve({ id: projectId }) });
+    expect(anon.status).toBe(401);
   }, 60_000);
 });
