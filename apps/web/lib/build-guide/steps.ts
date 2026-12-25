@@ -218,6 +218,8 @@ function shortCheck(nets: CircuitNet[], components: CircuitComponent[], guards: 
   return step({
     id: "check:short", kind: "check", origin: "tests", title: "합선 확인",
     action: ctx.hasMeter ? `전원을 다 빼고, 삐 소리 모드로 ${josa(probes[0].a.label, "과와")} ${josa(probes[0].b.label, "을를")} 짚어요.` : "전원을 다 빼고, 전원 핀과 GND 핀 둘레를 가까이 봐요.",
+    // 전원 줄이 여럿이면 한 줄에 한 쌍씩 짚는다
+    ...(ctx.hasMeter && probes.length > 1 ? { lines: probes.map((x, i) => (i === 0 ? `전원을 다 빼고, 삐 소리 모드로 ${josa(x.a.label, "과와")} ${josa(x.b.label, "을를")} 짚어요.` : `${josa(x.a.label, "과와")} ${x.b.label}도 짚어요.`)) } : {}),
     parts: [part(probes[0].a.ref, probes[0].a.partName)], tools: ctx.hasMeter ? ["멀티미터"] : [], minutes: 3, check, doneLook: check.expect,
     mistake: "전원을 꽂은 채로 재면 안 돼요."
   });

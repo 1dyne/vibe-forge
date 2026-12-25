@@ -48,7 +48,7 @@ describe("만들기 가이드: 자리 나누기", () => {
 
   it("한 자리의 시간을 줄이면 자리가 늘고, 확인은 그것이 지키는 단계와 같은 자리에 남는다", () => {
     const guide = deriveBuildGuide(bandProject(), { sessionMinutes: 60 });
-    expect(guide.sessions.length).toBeGreaterThan(2);
+    expect(guide.sessions.length).toBe(2);
     for (const step of guide.steps.filter((s) => s.kind === "check" && s.check!.guards.length)) {
       const session = guide.sessions.find((s) => s.stepIds.includes(step.id))!;
       const guardedHere = step.check!.guards.filter((g) => session.stepIds.includes(g));
@@ -58,6 +58,10 @@ describe("만들기 가이드: 자리 나누기", () => {
       if (step.id.startsWith("check:joint")) expect(guardedHere.length).toBe(step.check!.guards.length);
     }
     expect(guide.sessions.every((s) => s.outcome.length > 0 && s.stepIds.length > 0)).toBe(true);
+    // 끝에 조금 남은 일로 자리를 새로 열지 않는다: 마지막 자리가 '써 보기' 하나뿐이지 않다
+    expect(guide.sessions.at(-1)!.stepIds.length).toBeGreaterThan(1);
+    // 전원 줄이 둘이면 합선 확인은 한 줄에 한 쌍씩 짚는다
+    expect(guide.steps.find((s) => s.id === "check:short")!.lines).toEqual(["전원을 다 빼고, 삐 소리 모드로 3V3과 GND를 짚어요.", "BAT와 GND도 짚어요."]);
   });
 
   it("납땜 도구가 없으면 납땜은 메이커스페이스에서, 집에 프린터가 있고 도구도 있으면 집에서 한다", () => {
@@ -485,7 +489,7 @@ describe("만들기 가이드: 도구와 화면 (세 길 공통)", () => {
     expect(two.isError).toBe(true);
     expect((await tool("refine_build_step", { projectId: id, stepId: "flash", title: "코드 넣기" })).isError).toBeFalsy();
     const planned = await tool("plan_build_sessions", { projectId: id, sessionMinutes: 45 });
-    expect(planned.content[0].text).toMatch(/자리 [3-9]개/);
+    expect(planned.content[0].text).toMatch(/자리 [2-9]개/);
     expect((await tool("record_build_step", { projectId: id, stepId: "check:short", status: "skipped" })).isError).toBe(true);
   });
 });

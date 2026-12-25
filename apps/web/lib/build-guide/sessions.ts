@@ -54,7 +54,10 @@ export function deriveSessions(steps: GuideStep[], jobs: PrintJob[], options: Se
     }
     // 확인 단계는 그것이 지키는 단계와 같은 자리에 둔다
     const guarded = s.kind === "check" && (s.check?.guards.length ?? 0) > 0;
-    if (cur.steps.length && !guarded && !locked.has(i) && cur.clock + s.minutes > capacity) close("시간이 찼어요");
+    // 남은 일이 조금이면(15분, 또는 한 자리의 5분의 1) 자리를 새로 열지 않고 마저 한다
+    const rest = steps.slice(i).filter((x) => x.track === "hands").reduce((sum, x) => sum + x.minutes, 0);
+    const tail = rest <= Math.max(15, capacity * 0.2);
+    if (cur.steps.length && !guarded && !tail && !locked.has(i) && cur.clock + s.minutes > capacity) close("시간이 찼어요");
     cur.steps.push(s);
     cur.clock += s.minutes;
     cur.hands += s.minutes;
