@@ -5,6 +5,7 @@ const $ = (id: string) => document.getElementById(id)!;
 const ui = (message: object): Promise<ExtStatus> => chrome.runtime.sendMessage({ kind: "ui", ...message });
 
 function show(status: ExtStatus): void {
+  document.body.dataset.ready = "1";
   $("done").hidden = !status.consent;
   ($("agree") as HTMLButtonElement).textContent = status.consent ? "동의함" : "동의";
   ($("agree") as HTMLButtonElement).disabled = status.consent;

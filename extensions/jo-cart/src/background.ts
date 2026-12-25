@@ -134,7 +134,11 @@ async function runItem(run: RunRecord, item: CartItem): Promise<Step> {
     if (!pong) { await showTab(tabId); return { pause: "login" }; }
     // 로그인 뒤에 다른 페이지로 돌아왔으면 상품으로 다시 간다
     if (!samePage(pong.url, item.url)) { try { await chrome.tabs.update(tabId, { url: item.url }); } catch { return { outcome: "failed", reason: "탭 닫힘" }; } await sleep(1500); continue; }
-    const result = await ask<StepResult>(tabId, { kind: "add", item }, 60_000);
+    // 담는 동안 페이지가 살아 있는지 같이 본다: 페이지가 넘어가면(로그인 등) 답이 오지 않는다
+    let finished = false;
+    const lost = (async () => { for (let misses = 0; !finished && misses < 2; ) { await sleep(1500); if (finished) break; misses = (await ask(tabId!, { kind: "ping" }, 2500)) ? 0 : misses + 1; } return null; })();
+    const result = await Promise.race([ask<StepResult>(tabId, { kind: "add", item }, 60_000), lost]);
+    finished = true;
     // 답이 없다: 담는 도중에 페이지가 넘어갔다(로그인 등). 다시 살핀다
     if (!result) { await sleep(1500); continue; }
     if ("wall" in result) { await showTab(tabId); return { pause: result.wall }; }
