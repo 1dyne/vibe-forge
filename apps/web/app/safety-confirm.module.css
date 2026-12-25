@@ -1,0 +1,9 @@
+/* 빌드 시작 앞의 안전 확인. 휴대폰 폭이 먼저다. */
+.box { margin: 10px 12px; padding: 12px; border: 1px solid #f0d9a8; border-radius: 14px; background: #fffaf0; font-size: 14px; color: #1f2a27; }
+.box h3 { margin: 0 0 6px; font-size: 15px; }
+.list { margin: 0; padding: 0; list-style: none; max-height: 38vh; overflow-y: auto; }
+.list li { padding: 6px 0; line-height: 1.45; }
+.list li + li { border-top: 1px dashed #ecdcb9; }
+.list b { margin-right: 6px; font-size: 12px; color: #8a5a00; white-space: nowrap; }
+.box button { margin-top: 10px; width: 100%; min-height: 44px; border: 1px solid #1fa37a; border-radius: 10px; background: #1fa37a; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.box button:disabled { opacity: .5; cursor: default; }

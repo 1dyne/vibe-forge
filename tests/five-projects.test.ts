@@ -20,7 +20,7 @@ import { housingFiles, housingMarkdown, FAB_LABEL, FAB_ICON, SOFT_METHODS, check
 import { moduleLineKRW } from "../apps/web/lib/plan-cost";
 import { findCard } from "../apps/web/lib/parts/catalog";
 import { checkPower, computePower } from "../apps/web/lib/power";
-import { requiredSafety } from "../apps/web/lib/safety";
+import { pendingSafety, requiredSafety } from "../apps/web/lib/safety";
 const s5text = (r: { content?: Array<{ text: string }> }) => r.content?.[0]?.text ?? "";
 import { provisionalReasons } from "../apps/web/lib/provisional";
 import { RISK_DOMAINS } from "../apps/web/lib/scope";
@@ -107,7 +107,16 @@ async function answerSafety(s: Awaited<ReturnType<typeof session>>, projectId: s
 /** 사람의 승인 세 번: 회로 → 3D → 대장간 입장 */
 async function approve(s: Awaited<ReturnType<typeof session>>, projectId: string): Promise<LocalProject> {
   let last: J = {};
-  for (const action of ["approve_circuit", "approve_mockup", "enter_workshop"]) { last = (await s.person(workflowPost, "workflow", projectId, { action })).body; expect(last.error, `${action}: ${last.error}`).toBeUndefined(); }
+  for (const action of ["approve_circuit", "approve_mockup", "enter_workshop"]) {
+    // 대장간 문 앞: 사람이 안전 목록을 읽고 확인한다(필수 항목은 AI가 답했어도 사람의 확인이 있어야 열린다)
+    const pending = action === "enter_workshop" && last.project ? pendingSafety(last.project as LocalProject) : [];
+    if (pending.length) {
+      const blocked = (await s.person(workflowPost, "workflow", projectId, { action })).body;
+      expect(blocked.error).toContain("안전 확인");
+      expect((await s.person(workflowPost, "workflow", projectId, { action: "safety_confirm", itemIds: pending.map((i) => i.id) })).body.error).toBeUndefined();
+    }
+    last = (await s.person(workflowPost, "workflow", projectId, { action })).body; expect(last.error, `${action}: ${last.error}`).toBeUndefined();
+  }
   return last.project as LocalProject;
 }
 

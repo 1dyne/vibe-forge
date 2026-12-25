@@ -24,7 +24,7 @@ import { withHardwareLead, AGENTS as AGENT_DEFS, TOOL_OPTIONS, emptyProfile, int
 import { workbenchItems } from "./workbench";
 import { checkHousing, finalizeHousing, FAB_LABEL } from "./housing";
 import { checkPower, computePower, suggestedLoads, type PowerInput } from "./power";
-import { mergeSafety, requiredSafety, unackedRisks } from "./safety";
+import { currentSafety, mergeSafety, pendingSafety, requiredSafety } from "./safety";
 import { snapshot, FIELD_LABEL } from "./history";
 import { provisionalReasons } from "./provisional";
 import { sourcingLines } from "./sourcing";
@@ -598,7 +598,9 @@ function summarize(project: LocalProject, context: ToolContext) {
     unitContracts: (project.unitContracts ?? []).map((c) => ({ ...c, runs: c.runs.slice(-3) })),
     ideSetupPath: "/find/setup",
     uploadGuide: uploadGuideFor((project.build?.blueprint.components ?? []).find((c) => findCard(c.catalogId)?.type === "board")?.catalogId),
-    safety: project.safety ?? null,
+    safety: project.safety ? currentSafety(project) : null,
+    // 사람이 화면에서 아직 확인하지 않은 안전 항목(필수 항목은 검토 기록이 없어도 여기에 든다)
+    safetyPending: pendingSafety(project).map((i) => i.text),
     safetyRequired: requiredSafety(project).map((i) => ({ id: i.id, topic: i.topic, text: i.text })),
     dataContract: project.dataContract ? { ...project.dataContract, runs: project.dataContract.runs.slice(-3) } : null,
     dataContractFindings: crossCheck(project),
@@ -674,7 +676,7 @@ function coreOf(s: Summary) {
     personTurn,
     openTasks: s.openTasks.slice(0, 6),
     pendingRequests: s.pendingRequests,
-    safetyToAck: (s.safety?.items ?? []).filter((i) => i.status === "risk" && !i.ackAt).map((i) => i.text).slice(0, 5),
+    safetyToAck: s.safetyPending.slice(0, 5),
     housingTodo: { state: s.housingStatus.stateLabel, blockers: s.housingStatus.blockers, next: s.housingStatus.next.slice(0, 4) },
     firstTalk: { scope: s.scope ? `${s.scope.label}${s.scope.territory.verified ? " (달그락이 실물로 확인)" : " (아직 실물로 확인되지 않은 영역)"}` : null, blocksNotChosen: unchosen, references: s.references.length, receiptCheck: s.buildPlan?.cost.receiptCheck ?? [] },
     release: { version: s.release.version, status: s.release.status },
@@ -1603,20 +1605,20 @@ TOOLS.push(
   },
   {
     name: "set_safety_review", title: "안전 검토",
-    description: "ID 달그락이 만든 물건의 안전을 검토한다. get_project의 safetyRequired(리튬 전지, 피부 접촉, 아이 사용, 발열, 모터, 판매 목적이면 서버가 넣는 필수 항목)를 같은 id로 판단해 status(ok·risk·unknown)와 text를 채우고, 그 밖의 항목을 더한다. 필수 항목은 빠뜨려도 지워지지 않는다. risk 항목은 사람이 대시보드에서 '확인했어요'를 눌러야 대장간에 들어갈 수 있다. 가정용 220V는 다루지 않는다.",
+    description: "ID 달그락이 만든 물건의 안전을 검토한다. get_project의 safetyRequired(리튬 전지, 피부 접촉, 아이 사용, 발열, 모터, 220V·드론·몸에 차는 것, 판매 목적이면 서버가 넣는 필수 항목)를 같은 id로 판단해 status(ok·risk·unknown)를 채우고, 덧붙일 말은 text에 적는다(필수 항목은 서버의 글이 그대로 남고 네 글은 메모로 붙는다). 그 밖의 항목을 더한다. 필수 항목은 빠뜨려도 지워지지 않는다. 필수 항목은 네가 ok로 적어도 사람이 화면에서 '확인했어요'를 눌러야 하고, risk 항목도 마찬가지다. 확인은 사람만 한다. 가정용 220V는 다루지 않는다.",
     inputSchema: { type: "object", required: ["projectId", "items"], properties: { projectId, items: { type: "array", items: { type: "object", required: ["id", "topic", "text", "status"], properties: { id: { type: "string" }, topic: { type: "string" }, text: { type: "string" }, status: { type: "string", enum: ["ok", "risk", "unknown"] } } } } } },
     run: async (input, context) => {
-      const { projectId: id, items } = z.object({ projectId: z.string().uuid(), items: z.array(z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/), topic: z.string().min(1).max(30), text: z.string().min(1).max(300), status: z.enum(["ok", "risk", "unknown"]) }).strict()).max(20) }).strict().parse(input) as { projectId: string; items: Array<Omit<SafetyItem, "required" | "ackAt">> };
+      const { projectId: id, items } = z.object({ projectId: z.string().uuid(), items: z.array(z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/), topic: z.string().min(1).max(30), text: z.string().min(1).max(300), status: z.enum(["ok", "risk", "unknown"]) }).strict()).max(40) }).strict().parse(input) as { projectId: string; items: Array<Omit<SafetyItem, "required" | "ackAt" | "note">> };
       const project = await ownedProject(id, context);
       const saved = mergeSafety(items, project);
       const updated = await mutateProject(id, (p) => {
         snapshot(p, "safety", "set_safety_review", "안전 검토 바꾸기 전");
         p.safety = saved;
-        const risks = saved.items.filter((i) => i.status === "risk");
-        p.messages.push({ id: randomUUID(), role: "assistant", agent: "id", channel: "main", text: `안전 검토를 했어요. 확인할 위험 ${risks.length}개${risks.length ? `: ${risks.map((r) => r.text).join(" / ")}` : ""}. 작업대의 '안전'에서 하나씩 '확인했어요'를 눌러 주세요.`, createdAt: saved.updatedAt, shared: true });
+        const left = saved.items.filter((i) => !i.ackAt && (i.required || i.status === "risk"));
+        p.messages.push({ id: randomUUID(), role: "assistant", agent: "id", channel: "main", text: left.length ? `안전 검토를 했어요. 확인할 것 ${left.length}개가 있어요. 빌드 시작 전에 안전 목록을 읽고 '확인했어요'를 눌러 주세요.` : "안전 검토를 했어요. 따로 확인할 것은 없어요.", createdAt: saved.updatedAt, shared: true });
       });
-      const left = unackedRisks(updated).length;
-      return stored(updated, context, `안전 검토를 저장했어요. 사람이 확인해야 할 위험 ${left}개.`);
+      const left = pendingSafety(updated).length;
+      return stored(updated, context, `안전 검토를 저장했어요. 사람이 화면에서 확인해야 할 것 ${left}개(필수 항목은 네가 ok로 적어도 사람의 확인이 필요해요).`);
     }
   },
   {

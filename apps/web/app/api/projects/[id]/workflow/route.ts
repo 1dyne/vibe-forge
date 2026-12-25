@@ -11,7 +11,7 @@ import { approvedCad, blockingChecks } from "../../../../../lib/build-pipeline";
 import { pushActivity, recordAssembly, resetStage } from "../../../../../lib/mcp-tools";
 import type { DevProfile, MakerProfile } from "../../../../../lib/project-types";
 import { normalizeDevProfile } from "../../../../../lib/dev-handoff";
-import { unackedRisks } from "../../../../../lib/safety";
+import { confirmSafety, pendingSafety } from "../../../../../lib/safety";
 import { validateLog } from "../../../../../lib/contract";
 import { snapshot, RESTORABLE, FIELD_LABEL } from "../../../../../lib/history";
 import { addReferenceByPerson, chooseBlock } from "../../../../../lib/tools/scope-tools";
@@ -44,6 +44,8 @@ const Input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("choose_finish"), route: z.enum(["own_tool", "easy_tool", "learn", "outsource", "hand_finish", "makerspace", "simplify"]) }),
   z.object({ action: z.literal("reset_stage"), stage: z.enum(["product_form", "plan"]) }),
   z.object({ action: z.literal("safety_ack"), itemId: z.string().max(32) }),
+  // 빌드 시작 앞에서 보여 준 안전 목록을 사람이 한 번에 확인한다. 화면에 보인 항목만 보낸다
+  z.object({ action: z.literal("safety_confirm"), itemIds: z.array(z.string().max(32)).min(1).max(60) }),
   // 하우징 흐름: 서버가 붙인 '다시 확인 필요'를 사람이 확인하고 푼다
   z.object({ action: z.literal("recheck_confirm"), target: z.enum(["form", "housing"]) }),
   z.object({ action: z.literal("test_result"), caseId: z.string().max(32), status: z.enum(["pass", "fail", "unknown"]), evidence: z.string().trim().min(1).max(2000) }),
@@ -71,8 +73,10 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
     if (input.action === "approve_mockup" && fabricationBlockers(project).length) {
       return NextResponse.json({ error: `3D 승인을 아직 할 수 없어요. ${fabricationBlockers(project).join(" ")} ${fabricationNext(project)}` }, { status: 409 });
     }
-    if (input.action === "enter_workshop" && unackedRisks(project).length) {
-      return NextResponse.json({ error: `안전 검토에서 확인할 위험이 ${unackedRisks(project).length}개 있어요. 작업대의 '안전'에서 하나씩 '확인했어요'를 눌러 주세요.` }, { status: 409 });
+    // 대장간 문: 필수 안전 항목(리튬·220V·드론·몸에 차는 것 등)과 위험 항목을 사람이 확인해야 열린다.
+    // 안전 검토 기록이 없어도, AI가 '괜찮음'으로 적었어도 필수 항목은 사람의 확인이 있어야 한다.
+    if (input.action === "enter_workshop" && pendingSafety(project).length) {
+      return NextResponse.json({ error: `안전 확인이 ${pendingSafety(project).length}개 남았어요. 빌드 시작 위의 안전 목록을 읽고 '확인했어요'를 눌러 주세요.`, code: "safety_pending" }, { status: 409 });
     }
     const updated = await mutateProject(id, (p) => {
       const w = workflowFor(p);
@@ -140,10 +144,13 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: now, text: `${what}의 '다시 확인 필요'를 확인했어요.\n${reasons.map((r) => `- ${r}`).join("\n")}` });
         pushActivity(p, { source: "person", title: `${what} 다시 확인함` });
       } else if (input.action === "safety_ack") {
-        const item = p.safety?.items.find((i) => i.id === input.itemId);
+        const [item] = confirmSafety(p, [input.itemId], now);
         if (!item) throw new Error("안전 항목을 찾을 수 없어요.");
-        item.ackAt = now;
         pushActivity(p, { source: "person", title: `안전 확인: ${item.text.slice(0, 40)}` });
+      } else if (input.action === "safety_confirm") {
+        const done = confirmSafety(p, input.itemIds, now);
+        if (!done.length) throw new Error("확인할 안전 항목을 찾을 수 없어요.");
+        pushActivity(p, { source: "person", title: `안전 확인 ${done.length}개` });
       } else if (input.action === "test_result") {
         const c = p.testPlan?.cases.find((x) => x.id === input.caseId);
         if (!c) throw new Error("테스트를 찾을 수 없어요.");

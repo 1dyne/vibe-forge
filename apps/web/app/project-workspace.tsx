@@ -15,6 +15,7 @@ import { TurnSteps } from "./turn-progress";
 import { DOC_ITEM_ID, chipCarriers, latestChangeMark, latestChanges } from "../lib/design-doc";
 import type { DocFocus } from "./design-doc-view";
 import { ASSEMBLY_START_TEXT, BUILD_CONTINUE_TEXT, gateState } from "../lib/analysis";
+import SafetyConfirm from "./safety-confirm";
 import { ITEM_TAB, OPEN_TAB, TAB_NAME, currentTab, isTab, primaryFor, shopGroups, startSequence, whereLine, type PrimaryAct, type TabId } from "../lib/forge-tabs";
 import { AskCard, BuildSurface, ImagineSurface, PrepareSurface, PrimaryButton, TabBar, TabHead, TryExits, TrySurface } from "./forge-tabs";
 import { deliveryLabel } from "../lib/parts-list";
@@ -410,6 +411,7 @@ export default function ProjectWorkspace() {
         {loading&&<p className="loading-text">저장한 프로젝트를 불러오고 있어요…</p>}<div ref={end}/>
       </div>
       </div>
+      {project&&tab==="imagine"&&<SafetyConfirm project={project} busy={!!busy||!!helperLive} onAction={input=>void action(input)}/>}
       {project&&(()=>{const primary=primaryFor(project,tab);return primary||tab==="try"?<div className="tab-cta">{primary&&<PrimaryButton primary={primary} busy={!!busy||!!helperLive} onClick={()=>runPrimary(primary.act)}/>}{tab==="try"&&<TryExits project={project} started={workshop} onProject={putProject} onNext={()=>pickTab("build")} onNewProject={idea=>{switchProject(null);setDraft({id:String(Date.now()),text:idea});}}/>}</div>:null;})()}
       
       <footer className="composer-area" data-tour="composer" id="composer-area">{error&&<div role="alert" className="error-banner">{error}<button onClick={()=>setError("")}>닫기</button></div>}

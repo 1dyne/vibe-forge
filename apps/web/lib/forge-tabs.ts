@@ -4,6 +4,7 @@ import { partsList, type PartRow } from "./parts-list";
 import type { LocalProject, Workflow } from "./project-types";
 import { qaOf, qaProgress } from "./qa";
 import { isComplete, releaseOf } from "./release";
+import { pendingSafety } from "./safety";
 import { workflowFor } from "./workflow";
 
 // 프로젝트 화면의 뼈대: 사람이 하는 일로 나눈 네 탭.
@@ -196,7 +197,8 @@ export function primaryFor(project: LocalProject, tab: TabId): Primary | null {
     if (state === "started") return null;
     // 분석 확인은 서버의 문(사람만 여는 빌드 시작 문)이라 건너뛸 수 없다. 설계를 받는 단추로 따로 둔다
     if (state === "confirm") return { label: "설계 받기", act: "confirm", disabled: false };
-    return { label: "빌드 시작", act: "start", disabled: state !== "ready" };
+    // 안전 확인이 남아 있으면 누를 수 없다. 버튼 위의 안전 목록(app/safety-confirm.tsx)에서 사람이 확인한다
+    return { label: "빌드 시작", act: "start", disabled: state !== "ready" || pendingSafety(project).length > 0 };
   }
   if (!started) return null;
   if (tab === "prepare") return shopsLeft(shopGroups(project)).length ? { label: "다 주문했어요", act: "ordered", disabled: false } : null;
