@@ -133,6 +133,10 @@ export type LocalProject = {
   qa?: import("./qa").QaState;
   // 완성과 버전(v1 얼리기, v2 시작). release.ts
   release?: import("./release").ReleaseState;
+  /** 로봇의 관절 힘·무게중심 계산 결과(마지막 것). lib/robot-statics.ts */
+  robotStatics?: import("./tools/robot-tools").RobotStatics;
+  /** 이미 만든 기기를 들여온 프로젝트. 달그락이 적은 것과 사람이 알려 준 때. release.ts */
+  existingDevice?: import("./release").ExistingDevice;
   // 회로 검증 사다리의 진행과 사람이 준 값. verify-ladder.ts
   verify?: import("./verify-ladder").VerifyState;
   // 이 펌웨어가 하는 일(에이전트가 남긴 구조 데이터)과 올린 기록. firmware-notes.ts

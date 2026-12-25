@@ -3,6 +3,8 @@
 esp32:esp32:esp32
 esp32:esp32:XIAO_ESP32S3
 esp32:esp32:m5stack_atoms3:CDCOnBoot=cdc,PartitionScheme=default_8MB
+esp32:esp32:XIAO_ESP32C3
+esp32:esp32:nologo_esp32c3_super_mini
 arduino:avr:uno
 arduino:avr:nano:cpu=atmega328
 rp2040:rp2040:rpipico

@@ -1,5 +1,6 @@
 // 회로 제출(submit_circuit)을 받아 결정론적으로 회로·펌웨어·CAD와 규칙 검사를 만든다. 모델 호출은 없다.
 import { randomUUID } from "node:crypto";
+import { MAX_COMPONENTS, MAX_NETS, MAX_NET_MEMBERS, MAX_SHAPES } from "./limits";
 import { z } from "zod";
 import { circuitRuleChecks } from "./checkers/wiring";
 import type { BuildBlueprint, BuildResult, EvaluatorReport, FirmwarePlatform, MakerProfile, ProductFeature, PinAssignment, ProjectArtifact, RuleCheck, ShapePart } from "./project-types";
@@ -306,19 +307,19 @@ const ShapePartSchema = z.object({
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional()
 }).strict();
 // 회로 한 장에 받는 연결 줄(net) 수의 한도. 입력 크기를 묶어 두는 값이고 전기적인 뜻은 없다.
-// 24줄이던 것을 40줄로 올렸다(2026-12-07): 라즈베리파이 5 로봇(전원 스위치·모터 드라이버·엔코더 모터 둘·I2S 앰프·서보 드라이버·카메라·USB 마이크)이
+// 한도 값은 lib/limits.ts에 있다(2026-12-25에 40줄 → 64줄). 24줄이던 것을 40줄로 올렸다(2026-12-07): 라즈베리파이 5 로봇(전원 스위치·모터 드라이버·엔코더 모터 둘·I2S 앰프·서보 드라이버·카메라·USB 마이크)이
 // 30줄이라서, 24줄 한도가 이런 설계를 통째로 넣지 못하게 막고 있었다. 40핀 헤더(GPIO 26개 + 전원 줄)를 다 써도 40줄 안이다.
 // 회로 그림은 줄 수에 맞춰 높이가 늘고 색은 돌려 쓰므로(app/artifact-views.tsx, app/circuit-parts.tsx) 그리는 쪽에 고정 한도가 없다.
 // mcp-tools.ts의 submit_circuit 입력 설명(maxItems)도 같은 값이어야 한다.
-export const MAX_NETS = 40;
+export { MAX_NETS };
 const ExplicitCircuitSchema = z.object({
-  components: z.array(z.object({ ref: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}$/), type: z.string().min(1).max(40), valueOrModel: z.string().min(1).max(120), reason: z.string().min(1).max(200), connection: z.enum(["builtin", "socket", "qwiic", "grove", "breadboard", "solder"]), catalogId: z.string().max(60).optional() }).strict()).min(1).max(24),
-  nets: z.array(z.object({ name: z.string().min(1).max(40), kind: z.enum(["power", "ground", "signal"]), members: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}\.[A-Za-z0-9_+\-/.()]{1,20}$/)).min(2).max(16) }).strict()).min(1).max(MAX_NETS)
+  components: z.array(z.object({ ref: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}$/), type: z.string().min(1).max(40), valueOrModel: z.string().min(1).max(120), reason: z.string().min(1).max(200), connection: z.enum(["builtin", "socket", "qwiic", "grove", "breadboard", "solder"]), catalogId: z.string().max(60).optional() }).strict()).min(1).max(MAX_COMPONENTS),
+  nets: z.array(z.object({ name: z.string().min(1).max(40), kind: z.enum(["power", "ground", "signal"]), members: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}\.[A-Za-z0-9_+\-/.()]{1,20}$/)).min(2).max(MAX_NET_MEMBERS) }).strict()).min(1).max(MAX_NETS)
 }).strict();
 const ConnectorBlueprintSchema = BlueprintSeedSchema.extend({
   components: ExplicitCircuitSchema.shape.components.optional(),
   nets: ExplicitCircuitSchema.shape.nets.optional(),
-  shape: z.array(ShapePartSchema).max(16).optional(),
+  shape: z.array(ShapePartSchema).max(MAX_SHAPES).optional(),
   platform: z.enum(["arduino", "micropython", "linux"]).optional(),
   // 코드가 올라가는 장치가 여럿일 때(보드 여러 개, 같은 장치 여러 대)와 장치 사이 연결. lib/units.ts
   units: z.array(UnitInputSchema).min(1).max(8).optional(),

@@ -27,7 +27,11 @@ export type ReleaseRecord = {
   design: string;
   /** 조가 정리한 '내가 한 일': 이 버전에서 사람이 정하고 만들고 확인하고 배운 것. lib/jo-chat.ts */
   myWork?: string;
+  /** 사람이 "이미 만든 기기"라고 알려 준 버전. 달그락이 단계마다 확인한 것이 아니다 */
+  declared?: { by: "person"; at: string };
 };
+/** 이미 만든 기기를 들여올 때 달그락이 적어 둔 것. 사람이 화면에서 "이미 만든 기기"를 누르기 전까지는 설계 초안일 뿐이다 */
+export type ExistingDevice = { registeredAt: string; working: string; firmware: string; unknowns: string[]; declaredAt?: string };
 export type ReleaseState = { current: number; status: "building" | "complete"; history: ReleaseRecord[] };
 export class ReleaseError extends Error {}
 
@@ -89,6 +93,32 @@ export function completeVersion(project: LocalProject, note: string, now: string
   return { current: state.current, status: "complete", history: [...state.history.filter((r) => r.version !== state.current), record].slice(-MAX_VERSIONS) };
 }
 
+/** "이미 만든 기기"로 v1을 남길 수 있는지. 단계와 QA는 보지 않는다(사람이 실물을 가지고 있다) */
+export function declareGate(project: LocalProject): { ok: boolean; reasons: string[] } {
+  const state = releaseOf(project);
+  const reasons: string[] = [];
+  if (state.status === "complete" || state.history.length > 0 || state.current > 1) reasons.push("이미 완성한 버전이 있어요. 고칠 것은 다음 버전으로 이어 가요.");
+  if (!project.build?.blueprint.components.length) reasons.push("기기의 부품과 배선이 아직 적혀 있지 않아요. 달그락에게 지금 기기의 부품, 배선, 올라가 있는 코드를 알려 주세요.");
+  return { ok: reasons.length === 0, reasons };
+}
+
+/**
+ * 사람이 "이미 만든 기기"라고 알려 줬다. 지금 적힌 설계를 v1으로 얼린다.
+ * 대장간 단계나 QA를 거치지 않으므로 기록에 declared를 남긴다. 화면과 달그락은 이 버전을 "사람이 알려 준 것"으로 읽는다.
+ */
+export function declareBuilt(project: LocalProject, note: string, now: string): ReleaseState {
+  const gate = declareGate(project);
+  if (!gate.ok) throw new ReleaseError(gate.reasons.join(" "));
+  const state = releaseOf(project);
+  let design = JSON.stringify(designOf(project));
+  if (design.length > MAX_DESIGN_CHARS) design = JSON.stringify({ ...designOf(project), preciseMockup: null });
+  if (design.length > MAX_DESIGN_CHARS) throw new ReleaseError("설계 기록이 너무 커서 얼려 둘 수 없어요. 운영자에게 알려 주세요.");
+  const firmware = project.firmware?.flashes.filter((f) => f.ok).at(-1)?.version ?? project.firmware?.notes?.version ?? (project.existingDevice?.firmware.trim() || null);
+  const record: ReleaseRecord = { version: state.current, completedAt: now, note: note.trim(), qa: qaProgress(qaOf(project)), openIssues: qaOf(project).issues.filter((x) => x.status === "open").map((x) => x.id), firmwareVersion: firmware ? firmware.slice(0, 80) : null, design, declared: { by: "person", at: now } };
+  return { current: state.current, status: "complete", history: [record] };
+}
+export const DECLARED_LINE = "사람이 이미 만든 기기라고 알려 준 버전이에요. 달그락이 단계마다 확인한 것은 아니에요.";
+
 /** 사람이 다음 버전을 시작했다. 설계 잠금이 풀리고, QA 결과는 비워진다(고친 뒤 다시 확인) */
 export function startNextVersion(project: LocalProject, now: string): { release: ReleaseState; qa: ReturnType<typeof qaOf> } {
   const state = releaseOf(project);
@@ -120,7 +150,8 @@ export function versionContext(project: LocalProject, version: number): { record
   const reports = design.assemblyReports.slice(-20).map((r) => `- ${r.step}단계${r.cardId ? ` 카드 ${r.cardId}` : ""}: ${r.text}`);
   const failed = design.qa.items.filter((i) => i.result?.status === "fail").map((i) => `- ${i.title}: ${i.result!.note || "기대와 달랐어요"}`);
   const text = [
-    `v${version} — ${record.completedAt.slice(0, 10)} 완성${record.note ? ` · "${record.note}"` : ""}`,
+    `v${version} — ${record.completedAt.slice(0, 10)} ${record.declared ? "이미 만든 기기로 등록" : "완성"}${record.note ? ` · "${record.note}"` : ""}`,
+    record.declared ? `${DECLARED_LINE} 적힌 부품·배선이 실물과 다를 수 있으니, 고치기 전에 바꿀 곳만 실물과 맞춰 봐요. 조립 기록과 QA 결과는 없어요.` : "",
     record.qa.enabled ? `QA: ${record.qa.total}개 중 통과 ${record.qa.pass} · 실패 ${record.qa.fail} · 건너뜀 ${record.qa.skipped}` : "QA 체크리스트 없이 완성했어요.",
     record.firmwareVersion ? `펌웨어: ${record.firmwareVersion}` : "",
     design.blueprint ? `회로: ${design.blueprint.board} · ${design.blueprint.components.map((c) => `${c.ref} ${c.valueOrModel}`).join(", ")}` : "",
@@ -140,6 +171,8 @@ export function releaseSummary(project: LocalProject) {
   return {
     version: state.current, status: state.status,
     canComplete: gate.ok, completeBlockedBy: state.status === "complete" ? [] : gate.reasons,
+    // 이미 만든 기기로 들여온 설계가 있을 때만 "이미 만든 기기" 문이 열린다
+    canDeclareBuilt: !!project.existingDevice && declareGate(project).ok,
     history: state.history.map(({ design: _design, ...r }) => r)
   };
 }
@@ -148,6 +181,6 @@ export function releaseSummary(project: LocalProject) {
 export const RELEASE_LOCKED_TOOLS = new Set([
   "record_brainstorm", "set_build_plan", "submit_circuit", "set_precise_mockup", "set_product_form", "set_housing_plan", "set_housing_options", "record_ready_made", "set_power_budget",
   "set_test_plan", "set_safety_review", "set_data_contract", "set_assembly_guide", "expand_assembly_step", "reset_project_stage",
-  "write_dev_spec", "set_design_finish", "propose_design_change", "set_qa_checklist", "set_firmware_notes", "set_unit_setup"
+  "write_dev_spec", "set_design_finish", "propose_design_change", "set_qa_checklist", "set_firmware_notes", "set_unit_setup", "register_existing_device"
 ]);
 export const releaseLockMessage = (version: number) => `이 프로젝트는 v${version}로 완성돼 있어서 설계를 바꿀 수 없어요. 고칠 것이 있으면 report_qa_issue로 문제를 적어 두고, 사람에게 대시보드에서 "v${version + 1} 시작"을 눌러 달라고 안내해 주세요. 그러면 v${version}의 기록을 보면서(get_version_context) 고칠 수 있어요.`;

@@ -119,13 +119,15 @@ export function buildProgress(project: LocalProject): BuildProgress | null {
 }
 
 // ── 지금 어느 탭인가 ───────────────────────────────────────────────────────
-export type ImagineState = "talk" | "confirm" | "designing" | "ready" | "started";
+export type ImagineState = "talk" | "confirm" | "declare" | "designing" | "ready" | "started";
 /** 상상하기 안에서의 자리. confirm = 정리된 분석을 보고 설계를 받을 차례, ready = 빌드 시작을 누를 수 있다 */
 export function imagineState(project: LocalProject): ImagineState {
   const w = workflowFor(project);
   if (w.phase === "workshop") return "started";
   const gate = gateState(project);
   if (gate === "need_person") return "confirm";
+  // 이미 만든 기기를 적어 둔 상태: 사람이 "이미 만든 기기예요"를 누를 차례
+  if (gate === "need_declare") return "declare";
   if (w.phase !== "brainstorm" && project.build) return "ready";
   if (w.phase === "mockup" || w.phase === "handoff") return "ready";
   return gate === "need_analysis" ? "talk" : project.scope || project.buildPlan || project.productForm ? "designing" : "talk";
@@ -146,7 +148,7 @@ export const tabLocked = (project: LocalProject, tab: TabId) => TAB_ORDER.indexO
 /** 지금 어디까지 왔는지 한 줄. 짧은 명사로 쓴다(풀어 쓴 문장은 화면을 글로 채운다) */
 export function whereLine(project: LocalProject, tab: TabId): string {
   const started = workflowFor(project).phase === "workshop";
-  if (tab === "imagine") return { talk: "아이디어 정리", confirm: "아이디어 확인", designing: "설계 중", ready: "설계 확인", started: "설계 완료" }[imagineState(project)];
+  if (tab === "imagine") return { talk: "아이디어 정리", confirm: "아이디어 확인", declare: "기기 확인", designing: "설계 중", ready: "설계 확인", started: "설계 완료" }[imagineState(project)];
   if (tab === "prepare") {
     if (!started) return "빌드 시작 뒤";
     const groups = shopGroups(project);
@@ -175,7 +177,8 @@ export function primaryFor(project: LocalProject, tab: TabId): Primary | null {
   const started = workflowFor(project).phase === "workshop";
   if (tab === "imagine") {
     const state = imagineState(project);
-    if (state === "started") return null;
+    // 이미 만든 기기 확인은 그 카드 안의 단추로 한다(ImagineSurface). 빌드 시작 단추는 두지 않는다
+    if (state === "started" || state === "declare") return null;
     // 분석 확인은 서버의 문(사람만 여는 빌드 시작 문)이라 건너뛸 수 없다. 설계를 받는 단추로 따로 둔다
     if (state === "confirm") return { label: "설계 받기", act: "confirm", disabled: false };
     // 안전 확인이 남아 있으면 누를 수 없다. 버튼 위의 안전 목록(app/safety-confirm.tsx)에서 사람이 확인한다

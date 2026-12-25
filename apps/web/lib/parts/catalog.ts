@@ -1,5 +1,6 @@
 import wokwi from "./wokwi-pins.json";
 import { FIVE_PROJECT_CARDS } from "./cards-five-projects";
+import { BASIC_SHAPE_CARDS } from "./cards-basic-shapes";
 
 // Part cards: facts the rule engine and the assembly view rely on. A value we
 // could not confirm against a source is null (shown as "확인 필요"), never a
@@ -131,7 +132,7 @@ export const PART_CARDS: PartCard[] = [
     sourceUrls: ["https://documentation.espressif.com/esp32_datasheet_en.pdf", "https://www.espressif.com/sites/default/files/documentation/esp32-wroom-32_datasheet_en.pdf"], verifiedAt: VERIFIED
   },
   {
-    id: "xiao-esp32s3-sense", model: "Seeed Studio XIAO ESP32S3 Sense", aliases: ["XIAO ESP32S3", "XIAO Sense"], type: "board", boardCompatibility: "Arduino IDE(ESP32 보드 패키지) · 카메라·마이크·microSD",
+    id: "xiao-esp32s3-sense", model: "Seeed Studio XIAO ESP32S3 Sense", aliases: ["XIAO ESP32S3", "XIAO Sense", "XIAO 카메라 보드"], type: "board", boardCompatibility: "Arduino IDE(ESP32 보드 패키지) · 카메라·마이크·microSD",
     voltageMin: 5, voltageMax: 5, logicVoltage: 3.3, typicalCurrentMa: null, maxCurrentMa: null, interface: ["GPIO", "I2C", "SPI", "UART", "Wi-Fi", "Bluetooth", "카메라", "USB-C"], i2cAddresses: [],
     pins: headerRows(["D0", "D1", "D2", "D3", "D4", "D5", "D6"], ["5V", "GND", "3V3", "D10", "D9", "D8", "D7"], 17.8, 3.3, xiaoRoles), dimensionsMm: [21, 17.8, 15],
     renderer: { type: "fallback", ref: null },
@@ -378,6 +379,7 @@ const NEW_CARDS: PartCard[] = [
 PART_CARDS.push(...NEW_CARDS);
 // 다섯 가지 수준의 프로젝트(동작 추적기·필기 캡처·리눅스 키링·카메라 로봇·저울 다음 버전)에 쓰는 카드. 만드는 규칙은 docs/부품-카드.md
 PART_CARDS.push(...FIVE_PROJECT_CARDS);
+PART_CARDS.push(...BASIC_SHAPE_CARDS);
 
 /**
  * 카드에서 확인하지 못한 칸의 이름. 비어 있으면 이 카드는 '값 미검증'이 아니다.
