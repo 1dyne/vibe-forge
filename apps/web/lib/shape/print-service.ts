@@ -12,7 +12,7 @@ import { analyzeUpload } from "../uploads/analyze";
 import { readUpload } from "../uploads/service";
 import { checkShape, type FitReport } from "./fit";
 import { bedFit, measureMesh, measureShellPieces, printFact, printTotals, readBinaryStl, type BedFit, type PrintFact, type PrintMeasure, type PrintTotals } from "./print-estimate";
-import { bodyHousingParts, lidPartId, shapeRecordOf, type ShapeRecord, type ShapeSource, type Vec3 } from "./record";
+import { bodyHousingParts, lidPartId, shapeRecordOf, type ShapeBody, type ShapeRecord, type ShapeSource, type Vec3 } from "./record";
 
 export type ProjectShape = {
   record: ShapeRecord | null; source: ShapeSource; fit: FitReport | null;
@@ -26,6 +26,19 @@ function measureStl(bytes: Uint8Array): PrintMeasure | null {
   if (fast) return measureMesh(fast);
   const parsed = parseStl(bytes);
   return parsed.ok ? measureMesh(parsed.mesh) : null;
+}
+
+/** 몸체 하나의 껍데기·뚜껑을 실제로 깎아 잰 출력 정보. 깎지 못하면 치수에서 어림한 값을 쓴다 */
+export async function bodyPrintFacts(body: ShapeBody): Promise<PrintFact[]> {
+  const parts = bodyHousingParts(body);
+  const out: PrintFact[] = [];
+  for (const { piece, measure } of measureShellPieces(body)) {
+    const part = parts.find((p) => (piece === "lid") === (p.id === lidPartId(body.id)));
+    let real: PrintMeasure | null = null;
+    try { if (part) real = measureStl((await partStl(part)).stl); } catch { /* 치수에서 어림한 값을 쓴다 */ }
+    out.push(printFact({ id: `${body.id}:${piece}`, bodyId: body.id, name: `${body.name} ${piece === "lid" ? "뚜껑" : "몸통"}`, source: real ? "mesh" : "shape", measure: real ?? measure, count: body.count }));
+  }
+  return out;
 }
 
 export async function projectShape(project: LocalProject): Promise<ProjectShape> {
@@ -44,14 +57,7 @@ export async function projectShape(project: LocalProject): Promise<ProjectShape>
       } catch { /* 파일을 열지 못하면 이 몸체의 출력 정보는 없다 */ }
       continue;
     }
-    const pieces = measureShellPieces(body);
-    const parts = bodyHousingParts(body);
-    for (const { piece, measure } of pieces) {
-      const part = parts.find((p) => (piece === "lid") === (p.id === lidPartId(body.id)));
-      let real: PrintMeasure | null = null;
-      try { if (part) real = measureStl((await partStl(part)).stl); } catch { /* 깎지 못하면 치수에서 어림한 값을 쓴다 */ }
-      facts.push(printFact({ id: `${body.id}:${piece}`, bodyId: body.id, name: `${body.name} ${piece === "lid" ? "뚜껑" : "몸통"}`, source: real ? "mesh" : "shape", measure: real ?? measure, count: body.count }));
-    }
+    facts.push(...await bodyPrintFacts(body));
   }
 
   // 하우징 계획이 낸 두 쪽 껍데기: 외형 기록을 따로 저장하지 않은 프로젝트에서는 이것이 실제로 뽑을 파일이다
