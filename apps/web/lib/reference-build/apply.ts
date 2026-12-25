@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { MAX_COMPONENTS, MAX_NETS } from "../limits";
 import { buildFromSubmission } from "../build-pipeline";
 import { findCard } from "../parts/catalog";
 import { flagAfterCircuitChange } from "../housing-fit";
@@ -115,8 +116,8 @@ export function circuitSeedFromReference(ref: ReferenceBuild, platform?: Firmwar
   const parts = electricalParts(ref);
   if (ref.board.supplyVoltage == null) return { why: `공급 전압을 ${NOT_READ}이라 회로 자리에 넣지 못했어요. 원작에서 전압을 확인해 다시 들여와 주세요.` };
   if (!parts.length || !ref.wiring.length) return { why: `부품이나 배선을 ${NOT_READ}이라 회로 자리에 넣지 못했어요. 배선이 없으면 배선 검사를 할 수 없어요.` };
-  if (parts.length > 16) return { why: `회로 자리에는 부품을 16개까지 넣을 수 있어요(원작은 ${parts.length}개). 같은 것이 여러 개면 한 개만 들여오고 수량(qty)으로 적어 주세요.` };
-  if (ref.wiring.length > 24) return { why: `회로 자리에는 배선을 24묶음까지 넣을 수 있어요(원작은 ${ref.wiring.length}묶음). 같은 노드가 되풀이되면 한 노드만 들여와 주세요.` };
+  if (parts.length > MAX_COMPONENTS) return { why: `회로 자리에는 부품을 ${MAX_COMPONENTS}개까지 넣을 수 있어요(원작은 ${parts.length}개). 같은 것이 여러 개면 한 개만 들여오고 수량(qty)으로 적어 주세요.` };
+  if (ref.wiring.length > MAX_NETS) return { why: `회로 자리에는 배선을 ${MAX_NETS}묶음까지 넣을 수 있어요(원작은 ${ref.wiring.length}묶음). 같은 노드가 되풀이되면 한 노드만 들여와 주세요.` };
   const badRef = parts.find((p) => !REF.test(p.ref));
   if (badRef) return { why: `부품 이름표(ref) '${badRef.ref}'를 회로에서 쓸 수 없어요. 영문자로 시작하는 16자 이내의 영문·숫자로 다시 들여와 주세요.` };
   const refs = new Set(parts.map((p) => p.ref));

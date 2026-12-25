@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { MAX_COMPONENTS, MAX_FEATURES, MAX_INTERNALS, MAX_NETS, MAX_SHAPES } from "./limits";
 import { DUMMY_NOTE } from "./assets/types";
 import { z } from "zod";
 import { buildFromSubmission } from "./build-pipeline";
@@ -436,10 +437,10 @@ const blueprintJsonSchema = {
     humanChecks: { type: "array", maxItems: 4, items: { type: "string" } },
     units: unitJsonSchema,
     links: linkJsonSchema,
-    components: { type: "array", maxItems: 24, description: "실제 부품 목록. 쓰면 기본 템플릿 대신 이대로 회로를 만든다 (nets와 함께). 보드 내장 기능은 builtin, 끼우는 보드·화면은 socket.", items: { type: "object", additionalProperties: false, required: ["ref", "type", "valueOrModel", "reason", "connection"], properties: { ref: { type: "string", description: "U1, MIC1, CAM1, DISP1, SPK1, AMP1, BAT1 등" }, type: { type: "string" }, valueOrModel: { type: "string", description: "구체적인 모델명 (저항은 값 포함, 예: 220Ω)" }, reason: { type: "string" }, connection: { type: "string", enum: ["builtin", "socket", "qwiic", "grove", "breadboard", "solder"] }, catalogId: { type: "string", description: "find_part_cards로 찾은 부품 카드 id. 카드가 있으면 꼭 넣는다 (전압·핀 규칙 검사와 실제 모양 조립도에 쓰임)" } } } },
-    nets: { type: "array", maxItems: 40, description: "배선. 전원·GND·신호 net마다 연결되는 단자 'REF.PIN' 목록 (예: VBUS: [U1.5V, AMP1.VIN])", items: { type: "object", additionalProperties: false, required: ["name", "kind", "members"], properties: { name: { type: "string" }, kind: { type: "string", enum: ["power", "ground", "signal"] }, members: { type: "array", minItems: 2, items: { type: "string" } } } } },
+    components: { type: "array", maxItems: MAX_COMPONENTS, description: "실제 부품 목록. 쓰면 기본 템플릿 대신 이대로 회로를 만든다 (nets와 함께). 보드 내장 기능은 builtin, 끼우는 보드·화면은 socket.", items: { type: "object", additionalProperties: false, required: ["ref", "type", "valueOrModel", "reason", "connection"], properties: { ref: { type: "string", description: "U1, MIC1, CAM1, DISP1, SPK1, AMP1, BAT1 등" }, type: { type: "string" }, valueOrModel: { type: "string", description: "구체적인 모델명 (저항은 값 포함, 예: 220Ω)" }, reason: { type: "string" }, connection: { type: "string", enum: ["builtin", "socket", "qwiic", "grove", "breadboard", "solder"] }, catalogId: { type: "string", description: "find_part_cards로 찾은 부품 카드 id. 카드가 있으면 꼭 넣는다 (전압·핀 규칙 검사와 실제 모양 조립도에 쓰임)" } } } },
+    nets: { type: "array", maxItems: MAX_NETS, description: "배선. 전원·GND·신호 net마다 연결되는 단자 'REF.PIN' 목록 (예: VBUS: [U1.5V, AMP1.VIN])", items: { type: "object", additionalProperties: false, required: ["name", "kind", "members"], properties: { name: { type: "string" }, kind: { type: "string", enum: ["power", "ground", "signal"] }, members: { type: "array", minItems: 2, items: { type: "string" } } } } },
     platform: { type: "string", enum: ["arduino", "micropython", "linux"], description: "코드 종류. 생략하면 보드 이름으로 정한다: 라즈베리파이(리눅스)=linux(Python), 피코=micropython, 나머지=arduino(.ino)" },
-    shape: { type: "array", maxItems: 16, description: "3D 목업 외형. 이미지·설명의 구조를 기본 도형으로 (mm, 바닥 중심 원점, position은 도형 바닥 중심)", items: { type: "object", additionalProperties: false, required: ["name", "primitive", "size", "position"], properties: { name: { type: "string", description: "예: 머리, 왼쪽 귀, 몸통, 눈(카메라)" }, primitive: { type: "string", enum: ["box", "sphere", "cylinder", "cone"] }, size: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "[폭 x, 깊이 y, 높이 z]" }, position: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "[x, y, z] z는 바닥에서 높이" }, color: { type: "string", description: "#RRGGBB" } } } }
+    shape: { type: "array", maxItems: MAX_SHAPES, description: "3D 목업 외형. 이미지·설명의 구조를 기본 도형으로 (mm, 바닥 중심 원점, position은 도형 바닥 중심)", items: { type: "object", additionalProperties: false, required: ["name", "primitive", "size", "position"], properties: { name: { type: "string", description: "예: 머리, 왼쪽 귀, 몸통, 눈(카메라)" }, primitive: { type: "string", enum: ["box", "sphere", "cylinder", "cone"] }, size: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "[폭 x, 깊이 y, 높이 z]" }, position: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "[x, y, z] z는 바닥에서 높이" }, color: { type: "string", description: "#RRGGBB" } } } }
   }
 };
 
@@ -802,9 +803,9 @@ const ProductFormSchema = z.object({
   partsOnly: z.boolean().optional(),
   summary: z.string().min(1).max(800),
   answers: z.array(z.object({ question: z.string().min(1).max(200), answer: z.string().min(1).max(400) }).strict()).min(1).max(12),
-  shape: z.array(z.object({ name: z.string().min(1).max(60), primitive: z.enum(["box", "sphere", "cylinder", "cone"]), size: Size3, position: z.tuple([z.number().min(-400).max(400), z.number().min(-400).max(400), z.number().min(0).max(400)]), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional() }).strict()).max(16),
-  features: z.array(z.object({ name: z.string().min(1).max(60), kind: z.enum(["screen", "camera", "button", "speaker", "mic", "port", "light", "other"]), facing: z.enum(["front", "back", "top", "bottom", "left", "right"]), position: Vec3, size: z.tuple([z.number().min(0.5).max(300), z.number().min(0.5).max(300)]), linkedRef: z.string().max(16).optional() }).strict()).max(16),
-  internals: z.array(z.object({ ref: z.string().min(1).max(16), label: z.string().min(1).max(80), size: Size3, position: Vec3, catalogId: z.string().max(60).optional(), rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(), sizeBasis: z.enum(["card", "datasheet", "measured", "assumed"]).optional(), stackedWith: z.array(z.string().max(16)).max(4).optional() }).strict()).max(16),
+  shape: z.array(z.object({ name: z.string().min(1).max(60), primitive: z.enum(["box", "sphere", "cylinder", "cone"]), size: Size3, position: z.tuple([z.number().min(-400).max(400), z.number().min(-400).max(400), z.number().min(0).max(400)]), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional() }).strict()).max(MAX_SHAPES),
+  features: z.array(z.object({ name: z.string().min(1).max(60), kind: z.enum(["screen", "camera", "button", "speaker", "mic", "port", "light", "other"]), facing: z.enum(["front", "back", "top", "bottom", "left", "right"]), position: Vec3, size: z.tuple([z.number().min(0.5).max(300), z.number().min(0.5).max(300)]), linkedRef: z.string().max(16).optional() }).strict()).max(MAX_FEATURES),
+  internals: z.array(z.object({ ref: z.string().min(1).max(16), label: z.string().min(1).max(80), size: Size3, position: Vec3, catalogId: z.string().max(60).optional(), rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(), sizeBasis: z.enum(["card", "datasheet", "measured", "assumed"]).optional(), stackedWith: z.array(z.string().max(16)).max(4).optional() }).strict()).max(MAX_INTERNALS),
   material: z.string().min(1).max(200)
 }).strict().superRefine((form, ctx) => {
   // 외형은 임시(부품만)일 때만 비울 수 있다. 부품만 볼 때는 안 부품이 하나는 있어야 한다
@@ -817,7 +818,7 @@ const HousingSchema = z.object({
   summary: z.string().min(1).max(800),
   regions: z.array(z.object({
     id: z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/), name: z.string().min(1).max(40), role: z.string().min(1).max(200),
-    shapeRefs: z.array(z.number().int().min(0).max(15)).max(16), method: FAB, why: z.string().min(1).max(400),
+    shapeRefs: z.array(z.number().int().min(0).max(MAX_SHAPES - 1)).max(MAX_SHAPES), method: FAB, why: z.string().min(1).max(400),
     material: z.object({ name: z.string().max(80), thicknessMm: z.number().min(0.1).max(30).nullable(), color: z.string().max(40).optional(), finish: z.string().max(80).optional() }).strict(),
     join: z.array(z.object({ to: z.string().min(1).max(24), method: z.enum(["screw", "heat_insert", "snap", "magnet", "tape", "glue", "slot", "sew", "velcro"]), detail: z.string().min(1).max(200) }).strict()).max(8),
     toleranceMm: z.number().min(0).max(3).nullable(),
