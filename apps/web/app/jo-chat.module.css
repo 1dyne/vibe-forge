@@ -1,0 +1,26 @@
+.wrap { display: flex; flex-direction: column; gap: 10px; min-height: 0; height: 100%; font-size: 14px; }
+.head { display: flex; align-items: center; gap: 8px; }
+.head strong { font-size: 15px; }
+.tabs { display: flex; gap: 4px; margin-left: auto; }
+.tab { border: 1px solid var(--line, #d9d4c8); background: transparent; border-radius: 999px; padding: 4px 10px; font-size: 13px; cursor: pointer; color: inherit; }
+.tab[aria-selected="true"] { background: var(--ink, #23201a); color: var(--paper, #fff); border-color: transparent; }
+.close { border: 0; background: transparent; font-size: 18px; line-height: 1; cursor: pointer; color: inherit; padding: 4px; }
+.list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.msg { max-width: 88%; padding: 8px 12px; border-radius: 12px; white-space: pre-wrap; line-height: 1.5; background: var(--soft, #f3efe6); align-self: flex-start; }
+.mine { align-self: flex-end; background: var(--ink, #23201a); color: var(--paper, #fff); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 1px solid var(--line, #d9d4c8); background: transparent; border-radius: 999px; padding: 5px 11px; font-size: 13px; cursor: pointer; color: inherit; text-align: left; }
+.chip:hover { background: var(--soft, #f3efe6); }
+.chip:disabled { opacity: .5; cursor: default; }
+.kind { opacity: .6; margin-right: 4px; }
+.form { display: flex; gap: 6px; }
+.form input { flex: 1; min-width: 0; border: 1px solid var(--line, #d9d4c8); border-radius: 10px; padding: 8px 10px; font: inherit; background: transparent; color: inherit; }
+.send { border: 0; border-radius: 10px; padding: 8px 14px; background: var(--ink, #23201a); color: var(--paper, #fff); cursor: pointer; font: inherit; }
+.send:disabled { opacity: .5; cursor: default; }
+.error { color: #b3261e; font-size: 13px; }
+.note { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line, #e6e1d6); }
+.note b { white-space: nowrap; }
+.note button { margin-left: auto; border: 0; background: transparent; cursor: pointer; opacity: .5; color: inherit; }
+.group h4 { margin: 10px 0 4px; font-size: 13px; opacity: .7; }
+.group ul { margin: 0; padding-left: 18px; }
+.empty { opacity: .6; }

@@ -26,7 +26,7 @@ export type CardPrompt =
   | { kind: "request"; fields: PromptField[] }
   | { kind: "question"; options: PromptOption[]; allowOther?: boolean }
   | { kind: "proposal"; options: PromptOption[]; /** 달그락이 권하는 보기의 id와 이유 */ recommend?: { id: string; why: string } };
-export type CardAnswer = { at: string; values?: Record<string, string | number | boolean | string[]>; choice?: string; note?: string };
+export type CardAnswer = { at: string; values?: Record<string, string | number | boolean | string[]>; choice?: string; note?: string; /** 사람이 직접 답한 것이 아니라, 뒤에 생긴 기록으로 서버가 닫은 답 (lib/known.ts) */ auto?: boolean };
 
 /** 한 달그락의 결정이나 현실의 변화가 다른 달그락의 일에 영향을 줄 때 남기는 알림 */
 export type Notice = { id: string; from: AgentId | "person" | "system"; text: string; affects: AgentId[]; at: string; seenBy: AgentId[] };

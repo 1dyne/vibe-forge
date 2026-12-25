@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { helperSession, helperUnauthorized } from "../../../../../lib/helper-auth";
 import { ActivityEvent, ApprovalEvent, activityEmpty, stripActivityReport, workSummary } from "../../../../../lib/helper-activity";
+import { joOf, saveJoAnswer } from "../../../../../lib/jo-chat";
 import { DONE_MAX_CHARS, RelayError, jobFor, looseCreatedIn, pushJobEvent, putTurnAnswer, readJobEvents, touchHelper, type HelperEvent } from "../../../../../lib/helper-relay";
 import { getProject, mutateProject } from "../../../../../lib/local-project-store";
 import type { AgentId, ChatChannel } from "../../../../../lib/project-types";
@@ -55,8 +56,12 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         await withVault(session.vault, async () => {
           const project = await getProject(target);
           if (!project || project.ownerId !== session.user.id) return;
+          // 조와의 채팅의 답은 대장 방의 기록이 아니라 조의 기록에 남긴다 (lib/jo-chat.ts)
+          if (job.channel === "jo") await mutateProject(project.id, (p) => { p.jo = saveJoAnswer(joOf(p), event.text, randomUUID(), new Date().toISOString()); });
+          else {
           const agent: AgentId = job.channel === "main" || job.channel === "chief" ? "chief" : job.channel as AgentId;
           await mutateProject(project.id, (p) => { putTurnAnswer(p.messages, { id: randomUUID(), role: "assistant", agent, channel: job.channel as ChatChannel, text: event.text.trim(), createdAt: new Date().toISOString(), ...(work ? { work: workSummary(work, job.id) } : {}), ...takeDocChanges(p) }, !!madeHere, job.redoOf); });
+          }
         });
       }
     }

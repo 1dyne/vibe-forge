@@ -24,6 +24,7 @@ import { mockResearchModel, researchCaps, researchEffort, researchModelId, resea
 import { SpendDenied, recordAlert, reserve, settle } from "./spend-guard";
 import { NO_WEB, clipKeepingSources, sourcesText, webReserveUsd, webToolsFor, webToolsWanted, type WebTools } from "./web-tools";
 import { takeDocChanges } from "../design-doc";
+import { knownNote } from "../known";
 
 // 연결 앱 대신 서버가 답하는 한 턴. 화면은 연결 앱 경로와 똑같이 /api/helper/jobs/<id>로 답을 흘려 받는다.
 // 1. 턴을 시작하기 전에: 모델·값표가 있는지, 잔액이 있는지, 운영자 전체 상한과 계정당 속도를 넘지 않는지 본다.
@@ -80,7 +81,8 @@ function researchSetup(chiefId: string, chiefPrice: Price, isLive: boolean): Res
   return { model: custom ? custom() : anthropicModel(id), price, caps, ...(effort ? { effort } : {}) };
 }
 
-function modelAndPrice(situation: TurnSituation, text: string): Chosen | Denial {
+/** 조의 턴(lib/web-ai/jo-turn.ts)도 같은 모델·값표를 쓴다 */
+export function modelAndPrice(situation: TurnSituation, text: string): Chosen | Denial {
   const custom = injected();
   if (custom) {
     // 가짜 모델에도 값표를 붙여 차감을 시험할 수 있게 한다 (WEB_AI_PRICE_* 또는 모델 이름)
@@ -211,7 +213,7 @@ export async function startServerTurn(input: {
       result = await runToolLoop({
         model: chosen.model, price: chosen.price, context, limits, web: chosen.web, ...(research ? { research } : {}),
         effort: effortForTurn(turnWeight({ instruction: situation.instruction, mode: situation.mode, phase: project?.workflow?.phase })),
-        system: await systemBlocks(context, { ...situation, ...(history.dropped ? { droppedHistory: history.dropped } : {}), ...(ability.search || ability.fetch ? { today: new Date().toISOString().slice(0, 10) } : {}) }, ability), tools: toolList(),
+        system: await systemBlocks(context, { ...situation, ...(history.dropped ? { droppedHistory: history.dropped } : {}), ...(project && knownNote(project) ? { known: knownNote(project) } : {}), ...(ability.search || ability.fetch ? { today: new Date().toISOString().slice(0, 10) } : {}) }, ability), tools: toolList(),
         history: history.messages, user: said.content,
         onDelta: (text) => pushJobEvent(job.id, input.user.id, { type: "delta", text }),
         onStatus: (text, step) => pushJobEvent(job.id, input.user.id, { type: "status", text, ...(step ? { step } : {}) }),

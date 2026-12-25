@@ -105,7 +105,7 @@ const resultText = (model: ReturnType<typeof scriptedModel>, call: number) => JS
 describe("A. 먼저 물을 것: 지침이 세 길에서 같은 말을 한다", () => {
   it("서버 안내: 설계를 바꾸는 것은 분석 전에 한 번 묻고, 구체적이거나 그냥 진행하라고 하면 바로 분석하며 가정을 말한다", () => {
     expect(SERVER_INSTRUCTIONS).not.toContain("질문을 줄이고 먼저 분석을 보여 준다");
-    for (const words of ["분석 → 사람이 빌드 시작 → 영역별 작업", "분석 전에 ① 먼저 물을 것", "답에 따라 설계 자체가 달라지는데 아직 모르는 것", "누가 몸의 어느 부위에 쓰는지", "꼭 해내야 하는 한 가지", "어디서 얼마나 오래 쓰는지", "안전과 닿는 것", "이미 가진 것", "짧은 질문 3~5개까지", "잘 모르겠어요/알아서 정해 주세요", "묻는 것은 한 번이고 캐묻지 않아요", "그냥 진행하라고 하면 묻지 않고 바로 분석하고, 가정한 것을 말해요", "빌드 시작은 사람만 누르고"]) expect(SERVER_INSTRUCTIONS, words).toContain(words);
+    for (const words of ["분석 → 사람이 빌드 시작 → 영역별 작업", "분석 전에 ① 먼저 물을 것", "답에 따라 설계 자체가 달라지는데 아직 모르는 것", "누가 몸의 어느 부위에 쓰는지", "꼭 해내야 하는 한 가지", "어디서 얼마나 오래 쓰는지", "안전과 닿는 것", "이미 가진 것", "짧은 질문 3개까지", "잘 모르겠어요/알아서 정해 주세요", "묻는 것은 한 번이고 캐묻지 않아요", "그냥 진행하라고 하면 묻지 않고 바로 분석하고, 가정한 것을 말해요", "빌드 시작은 사람만 누르고"]) expect(SERVER_INSTRUCTIONS, words).toContain(words);
   });
 
   it("사용 규칙(dalgeurak_guide)과 도구 설명, 다음 할 일도 같은 규칙이다", async () => {
@@ -113,7 +113,7 @@ describe("A. 먼저 물을 것: 지침이 세 길에서 같은 말을 한다", (
     const guide = (await callTool("dalgeurak_guide", {}, p.context)).content[0].text;
     expect(guide).toContain(RESEARCH_GUIDE);
     expect(guide.indexOf("## 분석 전에: 먼저 물을 것과 사전 조사")).toBeLessThan(guide.indexOf("## 아이디어 분석 → 사람이 빌드 시작 → 영역별 작업"));
-    for (const words of ["답에 따라 설계 자체가 달라지는데 아직 모르는 것", "짧은 질문 3~5개까지", "잘 모르겠어요/알아서 정해 주세요", "묻는 것은 한 번이에요", "더 캐묻지 않고 분석으로 가요", "그냥 진행해 주세요", "가정한 것을 말해요", "순서는 먼저 물을 것 → 사전 조사 → 분석이에요"]) expect(RESEARCH_GUIDE, words).toContain(words);
+    for (const words of ["답에 따라 설계 자체가 달라지는데 아직 모르는 것", "짧은 질문 3개까지", "잘 모르겠어요/알아서 정해 주세요", "묻는 것은 한 번이에요", "더 캐묻지 않고 분석으로 가요", "그냥 진행해 주세요", "가정한 것을 말해요", "순서는 먼저 물을 것 → 사전 조사 → 분석이에요"]) expect(RESEARCH_GUIDE, words).toContain(words);
     expect(SCOPE_GUIDE).not.toContain("질문을 줄이고 분석부터 보여 준다");
     expect(SCOPE_GUIDE).toContain("설계 자체를 바꾸는 것만 한 번 묻고, 나머지 모르는 것은 묻지 말고 가정으로 두며 무엇을 가정했는지 말한다");
     const scope = TOOLS.find((t) => t.name === "set_project_scope")!;
@@ -121,12 +121,12 @@ describe("A. 먼저 물을 것: 지침이 세 길에서 같은 말을 한다", (
     expect(scope.description).toContain("설계 자체를 바꾸는 것을 먼저 묻고(한 번) 전문 분야면 사전 조사를 한 뒤 부른다");
     const next = gateNext(await load(p))!;
     expect(next).not.toContain("질문을 길게 하지 말고");
-    expect(next).toContain("한 번만(질문 3~5개, 선택지와 '알아서 정해 주세요' 포함) 묻고, 전문 분야면 사전 조사를 한 뒤");
+    expect(next).toContain("한 번만(질문 3개까지, 선택지와 '알아서 정해 주세요' 포함) 묻고, 전문 분야면 사전 조사를 한 뒤");
   });
 
-  it("웹 안의 AI: '한 번에 질문 두 개' 규칙에 분석 전 한 번의 예외가 있고, 단추로 온 턴은 묻지 않되 가정을 적는다", () => {
+  it("웹 안의 AI: 분석 전에 한 번, 질문 3개까지 묻고, 단추로 온 턴은 묻지 않되 가정을 적는다", () => {
     const rules = rulesText({ search: true, fetch: true });
-    expect(rules).toContain("분석 전에 설계 자체를 바꾸는 것을 먼저 묻는 한 번은 짧은 질문 3~5개까지 한 번에 물어요");
+    expect(rules).toContain("분석 전에 설계 자체를 바꾸는 것을 먼저 묻는 한 번은 짧은 질문 3개까지 한 번에 물어요");
     expect(ANALYSIS_FIRST_NOTE).toContain("무엇을 가정했는지 답에 적는다");
     // 나머지 흐름은 그대로다
     expect(ANALYSIS_FIRST_NOTE).toContain("이 턴에서는 아이디어 분석만 만든다");
