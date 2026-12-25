@@ -80,7 +80,7 @@ export default function JoinForm({ needsCode, google, email: emailOpen, askGoogl
       if (body.projectId) { track("first_project", { entry, kind: String(body.kind ?? "") }); try { localStorage.removeItem(SEED_KEY); } catch { /* 다음에 지워진다 */ } }
       // 프로젝트로 옮기지 못했으면 글만이라도 새 아이디어 칸에 채워지게 적어 둔다.
       else saveIdeaDraft(seedIdea);
-      setDone(body); setStep("code");
+      setDone(body as Done); setStep("code");
     } catch (err) {
       setError(errorLine(err));
     } finally {
