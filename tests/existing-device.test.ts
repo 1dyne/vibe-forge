@@ -59,6 +59,14 @@ describe("이미 만든 기기", () => {
     expect(p.existingDevice).toMatchObject({ working: "올린 물건의 무게를 휴대폰으로 보내요", unknowns: ["로드셀 선 색 순서"] });
     expect(releaseSummary(p)).toMatchObject({ canDeclareBuilt: true, canComplete: false, status: "building" });
 
+    // 로봇 계산 도구도 같은 길로 불린다(결과가 프로젝트에 남는다)
+    const statics = await tool("check_robot_statics", { projectId: id, joints: [{ name: "어깨", armMm: 300, payloadG: 400, stallKgCm: 8.5 }], balance: { masses: [{ name: "몸", g: 500, xMm: 0, yMm: 0, zMm: 50 }], support: { xMinMm: -50, xMaxMm: 50, yMinMm: -50, yMaxMm: 50 } } });
+    expect(statics.isError, statics.content?.[0]?.text).toBeFalsy();
+    expect(statics.content[0].text).toContain("들지 못해요");
+    expect(statics.content[0].text).toContain("두 발로 걷는");
+    expect((await read()).robotStatics).toMatchObject({ joints: [{ name: "어깨", verdict: "fail", requiredKgCm: 12 }], balance: { verdict: "pass" } });
+    expect((await tool("check_robot_statics", { projectId: id })).isError).toBe(true);
+
     // 사람이 누른다 → v1, 사람이 알려 준 것으로 표시
     const declared = await release({ action: "declare_built", note: "작년에 만든 저울" });
     expect(declared.status, JSON.stringify(declared.body)).toBe(200);

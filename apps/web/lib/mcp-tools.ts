@@ -58,6 +58,7 @@ import { tools as firmwareTools, GUIDE_SECTION as FIRMWARE_GUIDE } from "./tools
 import { tools as codeTools, GUIDE_SECTION as CODE_GUIDE } from "./tools/code-tools";
 import { codeBrief } from "./code-space/service";
 import { tools as scopeTools, GUIDE_SECTION as SCOPE_GUIDE } from "./tools/scope-tools";
+import { tools as robotTools, GUIDE_SECTION as ROBOT_GUIDE } from "./tools/robot-tools";
 import { tools as assetTools, GUIDE_SECTION as ASSET_GUIDE } from "./tools/asset-tools";
 import { tools as conceptTools, GUIDE_SECTION as CONCEPT_GUIDE } from "./tools/concept-tools";
 import { tools as shapeTools } from "./tools/shape-tools";
@@ -124,6 +125,8 @@ export const TALK_RULES = [
   "- 사람이 '어림으로', '알아서 정해 주세요', '그냥 진행'이라고 하면 record_known(assume)으로 적고 진행한다. 가정은 한 줄로만 말하고, 그 뒤로는 도구 결과에 '재야 해요'가 있어도 다시 부탁하지 않는다. 맡긴 것은 치수와 고르는 것까지다. 사람이 정한 구조·재료·여는 방식·겉모양은 바꾸거나 빼지 않는다(꼭 바꿔야 하면 저장 전에 '원래는 이렇게, 이렇게 바꾸려 해요'를 보여 주고 답을 받는다. 못 그린 것은 못 그렸다고 말한다).",
   "- 물어야 하면 모아서 한 번에 3개까지. 질문마다 선택지와 '알아서 정해 주세요'를 붙인다.",
   "- 사람이 생각하지 못했을 결정은 질문으로 막지 않는다. 기본값으로 진행하고 추천 하나를 한 줄로 말한다(예: '사진 색을 그대로 옮기면 분위기가 안 살아서 위아래 두 색으로 했어요. 바꾸려면 말해 주세요').",
+  "- 만드는 것의 종류마다 사람이 놓치기 쉬운 결정이 있다. 묻지 않고 기본값으로 정해 한 줄로 알린다. 조명·LED: LED 간격과 덮개 거리, 최대 전류와 전원(예: '1m에 60구, 덮개는 LED 간격만큼 띄우고, 5V 4A 어댑터로 갈게요'). 몸에 차는 센서: 읽는 빠르기, 값이 흐르는 것, 찰 때마다 보정(예: '1초에 100번 읽고, 찰 때마다 3초 가만히 있는 보정을 넣을게요'). 리눅스 보드: 열과 입력 방법, 끄는 방법(예: '방열판과 바람 구멍을 넣고, 터치 화면으로 쓰게 할게요'). 이미 만든 기기 고치기: 재는 부품을 바꾸면 다시 보정(예: '측정 칩을 바꾸니 보정을 한 번 다시 해요'). 로봇: 관절 힘과 무게중심을 check_robot_statics로 계산해 한 줄로(예: '어깨 서보가 빠듯해서 한 단계 큰 것으로 갈게요').",
+  "- 두 발로 걷는 로봇은 달그락이 균형을 확인해 주지 못한다. 막지 않고 한 줄로 솔직히 말한 뒤 진행한다. 바퀴 로봇, 로봇 팔, 책상 위 로봇, 상체형은 확인할 수 있다.",
   "- 답은 바뀐 것만, 1~3문장. 화면에 보이는 것(설계 정리, 부품 목록, 작업 카드, 분석)을 다시 적지 않는다. 사람이 지금 할 일이 있으면 그 하나를 맨 앞에, 없으면 '지금 하실 일은 없어요'와 무엇이 어디에 생기는지 한 줄만 쓴다.",
   "- 화면에 남는 글은 짧은 한국어로 쓴다. 이름·제목은 명사 2~3낱말(예: '오늘 끝나면 갖게 될 것' → '작업 목표'), 부탁은 한 문장. 풀어 쓴 말, 되풀이, 머리말·맺음말을 쓰지 않는다.",
   "- 설계를 시작했으면 카드만 나눠 놓고 멈추지 않는다. 달그락 차례인 카드는 그 턴에 맨 앞부터 작업하고 update_work_card로 넘긴다.",
@@ -185,6 +188,7 @@ ${RESEARCH_GUIDE}
 ${SCOUT_GUIDE}
 ${CART_GUIDE}
 ${SCOPE_GUIDE}
+${ROBOT_GUIDE}
 ${REFERENCE_GUIDE}
 ## 대장 달그락의 첫 임무: 전체 설계도 (set_build_plan)
 회로를 그리기 전에, 대장은 전체 프로젝트를 듣고 필요한 구조와 연결 단계를 먼저 정의한다. 브레인스토밍 1~3턴 안에 사용자가 묻지 않아도 설계도를 제안하고 set_build_plan으로 저장한다. 설계도가 없으면 submit_circuit은 거절된다. 결정이 바뀌면 설계도를 다시 저장한다.
@@ -2082,4 +2086,4 @@ export async function callTool(name: string, input: unknown, context: ToolContex
 // lib/tools/ 아래의 도구 묶음이 쓰는 공용 함수를 채운다.
 kit.ownedProject = ownedProject;
 kit.stored = stored;
-TOOLS.push(...knownTools, ...joTools, ...scopeTools, ...conceptTools, ...shapeTools, ...assetTools, ...researchTools, ...scoutTools, ...cartTools, ...referenceTools, ...housingTools, ...revisionTools, ...verifyTools, ...buildGuideTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools, ...unitTools, ...deviceTools, ...codeTools);
+TOOLS.push(...knownTools, ...joTools, ...scopeTools, ...robotTools, ...conceptTools, ...shapeTools, ...assetTools, ...researchTools, ...scoutTools, ...cartTools, ...referenceTools, ...housingTools, ...revisionTools, ...verifyTools, ...buildGuideTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools, ...unitTools, ...deviceTools, ...codeTools);
