@@ -483,6 +483,11 @@ describe("스펙 6 · 웹 화면 미리보기: 가둔 틀", () => {
     expect(BRIDGE_SHIM).not.toContain("navigator.serial");
     expect(buildPreview(files, "docs/other.html")!.html).toContain("다른 화면");
     expect(buildPreview([{ path: "a.js", content: "" }])).toBeNull();
+    // 정책은 문서가 무엇이든 맨 앞에 온다(주석 안의 <head>, <head> 앞의 스크립트로 건너뛸 수 없다)
+    for (const bad of ['<html><!-- <head> --><body><script>1</script></body></html>', '<html><script>1</script><head></head></html>', '<!doctype html><html><body><script>1</script></body></html>']) {
+      const doc = buildPreview([{ path: "index.html", content: bad }])!.html;
+      expect(doc.slice(0, doc.indexOf("Content-Security-Policy"))).toBe('<!doctype html><meta charset="utf-8"><meta http-equiv="');
+    }
     const missing = buildPreview([{ path: "index.html", content: '<script src="nope.js"></script><script type="module" src="x.ts"></script>' }])!;
     expect(missing.missing).toEqual(["nope.js"]);
     expect(missing.notes.join(" ")).toContain(".ts 파일을 그대로 돌리지 못해요");

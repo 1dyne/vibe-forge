@@ -5,7 +5,7 @@
 // - three.js를 CDN 주소로 불러도 이 사이트의 /vendor/three/ 로 바꿔 읽는다(바깥으로 나가지 않는다).
 // 코드는 격리된 틀에서만 돈다:
 // - iframe sandbox="allow-scripts"만 준다(allow-same-origin 없음). 틀 안의 코드는 출처가 없어 쿠키·저장소·달그락 화면에 닿지 못한다.
-// - 틀 안의 CSP로 바깥 주소를 모두 막는다. 읽을 수 있는 것은 이 사이트의 /vendor/three/ (three.js)뿐이다.
+// - 틀 안의 CSP로 바깥 주소를 모두 막는다. 정책은 받은 문서와 상관없이 언제나 문서의 맨 앞에 온다. 읽을 수 있는 것은 이 사이트의 /vendor/three/ (three.js)뿐이다.
 // 이 파일은 브라우저도 읽는다(node 모듈을 쓰지 않는다).
 
 export const MAX_CONCEPT_HTML_CHARS = 300_000;
@@ -42,11 +42,10 @@ export function liveDocument(input: string, origin: string): string {
   const html = localizeThree(input, origin);
   const csp = `default-src 'none'; script-src 'unsafe-inline' ${kit}; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'`;
   const importMap = /<script[^>]+type\s*=\s*["']importmap["']/i.test(html) ? "" : `<script type="importmap">${JSON.stringify({ imports: { three: `${kit}three.module.min.js`, "three/addons/": `${kit}addons/`, "three/examples/jsm/": `${kit}addons/` } })}</script>`;
-  // 정책은 달그락의 코드보다 먼저 와야 한다
+  // 정책은 달그락의 코드보다 먼저 와야 한다. 받은 문서에서 <head>를 찾아 끼워 넣지 않는다:
+  // 주석 안의 <head>나 <head> 앞의 <script>로 정책을 건너뛸 수 있었다. 문서가 무엇이든 맨 앞에 붙인다.
+  // 맨 앞의 <meta>는 브라우저가 스스로 만든 <head>에 들어가고, 뒤에 오는 <html>·<head> 태그는 그 위에 합쳐진다.
   const head = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}">${importMap}${ERROR_CATCHER}`;
-  if (/^\s*(<!doctype[^>]*>\s*)?<html[\s>]/i.test(html)) {
-    if (/<head[\s>]/i.test(html)) return html.replace(/<head([^>]*)>/i, (m) => `${m}${head}`);
-    return html.replace(/<html([^>]*)>/i, (m) => `${m}<head>${head}</head>`);
-  }
+  if (/^\s*(<!doctype[^>]*>\s*)?<html[\s>]/i.test(html)) return `<!doctype html>${head}${html.replace(/^\s*<!doctype[^>]*>/i, "")}`;
   return `<!doctype html><html lang="ko"><head>${head}<meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;height:100%;font-family:system-ui,sans-serif}canvas{display:block}</style></head><body>${html}</body></html>`;
 }
