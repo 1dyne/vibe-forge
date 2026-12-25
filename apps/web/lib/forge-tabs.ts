@@ -1,6 +1,6 @@
 import { gateState } from "./analysis";
 import { boardOf } from "./board";
-import { partsList, type PartRow } from "./parts-list";
+import { partsList, type PartRow, type PartStatus } from "./parts-list";
 import type { LocalProject, Workflow } from "./project-types";
 import { qaOf, qaProgress } from "./qa";
 import { isComplete, releaseOf } from "./release";
@@ -39,7 +39,7 @@ export const isTab = (value: string | null | undefined): value is TabId => !!val
 // ── 살 것: 가게별 ───────────────────────────────────────────────────────────
 // 사람은 부품 하나마다 링크를 누르지 않는다. 가게 하나에서 여러 부품을 한 번에 결제한다.
 
-export type ShopLine = { key: string; ref?: string; name: string; qty: number; unitKRW: number | null; url: string | null; search: string; ordered: boolean; expectedAt: string | null };
+export type ShopLine = { key: string; ref?: string; name: string; /** 이 부품이 하는 일 (몇 낱말) */ use: string; qty: number; unitKRW: number | null; url: string | null; search: string; status: PartStatus; /** 주문했다(문제가 있다고 적은 것은 다시 살 것이라 주문 전이다) */ ordered: boolean; expectedAt: string | null };
 export type ShopGroup = {
   id: string; name: string;
   /** 직접 가서 사는 곳이면 날짜를 받는다 */
@@ -81,7 +81,7 @@ export function shopGroups(project: LocalProject): ShopGroup[] {
     if (row.buy <= 0 || row.status === "owned") continue;
     const shop = shopOf(row);
     const group = groups.get(shop.id) ?? { id: shop.id, name: shop.name, onsite: shop.onsite, url: shop.home, lines: [], subtotalKRW: 0, unpriced: 0, ordered: true, expectedAt: null };
-    const line: ShopLine = { key: row.key, ...(row.ref ? { ref: row.ref } : {}), name: row.name, qty: row.buy, unitKRW: row.unitKRW, url: row.sources[0]?.url ?? null, search: row.search || row.name, ordered: row.status !== "needed", expectedAt: row.expectedAt ?? null };
+    const line: ShopLine = { key: row.key, ...(row.ref ? { ref: row.ref } : {}), name: row.name, use: row.use, qty: row.buy, unitKRW: row.unitKRW, url: row.sources[0]?.url ?? null, search: row.search || row.name, status: row.status, ordered: row.status !== "needed" && row.status !== "problem", expectedAt: row.expectedAt ?? null };
     group.lines.push(line);
     if (line.unitKRW == null) group.unpriced += 1; else group.subtotalKRW += line.unitKRW * line.qty;
     if (!line.ordered) group.ordered = false;
@@ -92,6 +92,29 @@ export function shopGroups(project: LocalProject): ShopGroup[] {
     .sort((a, b) => Number(a.onsite) - Number(b.onsite) || b.lines.length - a.lines.length);
 }
 export const shopsLeft = (groups: ShopGroup[]) => groups.filter((g) => !g.ordered);
+
+/** 준비하기 안에서의 자리. order = 주문할 것이 남았다, waiting = 다 주문하고 오기를 기다린다, ready = 다 받았다 */
+export type PrepareState = "empty" | "order" | "waiting" | "ready";
+export function prepareState(project: LocalProject): PrepareState {
+  const groups = shopGroups(project);
+  if (!groups.length) return "empty";
+  if (shopsLeft(groups).length) return "order";
+  return groups.some((g) => g.lines.some((l) => l.status === "ordered")) ? "waiting" : "ready";
+}
+/** 주문해 두고 아직 받지 않은 줄 (가게별) */
+export const waitingGroups = (groups: ShopGroup[]) => groups.map((g) => ({ ...g, lines: g.lines.filter((l) => l.status === "ordered") })).filter((g) => g.lines.length);
+
+// ── 크기 ───────────────────────────────────────────────────────────────────
+/** 완성품의 겉 크기(가로×깊이×높이 mm). 문서(설계도·회로)가 적는 것과 같은 값(회로 기록의 enclosure)을 읽는다. 출력 조각 하나의 크기와 다르다 */
+export function productSize(project: LocalProject): [number, number, number] | null {
+  const e = project.build?.blueprint?.enclosure;
+  return e && e.widthMm > 0 && e.depthMm > 0 && e.heightMm > 0 ? [e.widthMm, e.depthMm, e.heightMm] : null;
+}
+/** 크기를 익숙한 물건에 견준 한마디. 바닥 넓이의 긴 변으로 고른다. 견줄 것이 없으면 빈 글 */
+export function sizeLike(size: [number, number, number]): string {
+  const long = Math.max(size[0], size[1]);
+  return long <= 95 ? "카드 크기" : long <= 170 ? "휴대폰 크기" : long <= 300 ? "공책 크기" : "";
+}
 
 // ── 3D 출력 ─────────────────────────────────────────────────────────────────
 /** 출력 날을 적어 두는 자리. 작업대의 '기다리는 것'과 같은 기록(board의 delivery)을 쓴다 */
@@ -117,6 +140,9 @@ export function buildProgress(project: LocalProject): BuildProgress | null {
   return { done, total: steps.length, finished: done >= steps.length };
 }
 
+/** 조립을 한 단계라도 했는가 */
+export const buildBegun = (project: LocalProject) => Object.keys(project.buildGuide?.state.results ?? {}).length > 0;
+
 // ── 지금 어느 탭인가 ───────────────────────────────────────────────────────
 export type ImagineState = "talk" | "confirm" | "designing" | "ready" | "started";
 /** 상상하기 안에서의 자리. confirm = 정리된 분석을 보고 설계를 받을 차례, ready = 빌드 시작을 누를 수 있다 */
@@ -134,8 +160,10 @@ export function imagineState(project: LocalProject): ImagineState {
 export function currentTab(project: LocalProject): TabId {
   if (workflowFor(project).phase !== "workshop") return "imagine";
   if (isComplete(project)) return "try";
-  if (shopsLeft(shopGroups(project)).length) return "prepare";
   const qa = qaOf(project);
+  const prepare = prepareState(project);
+  // 주문할 것이 남았으면 준비하기. 다 주문했어도 부품이 올 때까지는 준비하기에서 기다린다(이미 조립을 시작한 프로젝트는 그대로 만들기)
+  if (prepare === "order" || (prepare === "waiting" && !qa.enabled && !buildBegun(project))) return "prepare";
   const mustFix = releaseOf(project).current > 1 && qa.issues.some((i) => i.status === "open" && i.severity === "must");
   return qa.enabled && !mustFix ? "try" : "build";
 }
@@ -151,7 +179,7 @@ export function whereLine(project: LocalProject, tab: TabId): string {
     const groups = shopGroups(project);
     const left = shopsLeft(groups);
     if (!groups.length) return "살 것 없음";
-    return left.length ? `주문 전 ${left.length}곳` : "주문 완료";
+    return left.length ? `주문 전 ${left.length}곳` : prepareState(project) === "waiting" ? "배송 대기" : "준비 완료";
   }
   if (tab === "build") {
     if (!started) return "빌드 시작 뒤";
@@ -167,7 +195,7 @@ export function whereLine(project: LocalProject, tab: TabId): string {
 }
 
 // ── 탭마다 주 버튼 하나 ─────────────────────────────────────────────────────
-export type PrimaryAct = "confirm" | "start" | "ordered" | "built";
+export type PrimaryAct = "confirm" | "start" | "ordered" | "received" | "built";
 export type Primary = { label: string; act: PrimaryAct; disabled: boolean; /** 아직 앞의 일이 남았을 때: 누를 수는 있지만 눈에 띄지 않게 둔다 */ quiet?: boolean };
 /** 그 탭의 주 버튼. 써 보기는 나가는 길이 셋이라 여기에 없다 */
 export function primaryFor(project: LocalProject, tab: TabId): Primary | null {
@@ -180,8 +208,9 @@ export function primaryFor(project: LocalProject, tab: TabId): Primary | null {
     return { label: "빌드 시작", act: "start", disabled: state !== "ready" };
   }
   if (!started) return null;
-  if (tab === "prepare") return shopsLeft(shopGroups(project)).length ? { label: "다 주문했어요", act: "ordered", disabled: false } : null;
-  if (tab === "build") { if (qaOf(project).enabled || isComplete(project)) return null; const now = buildProgress(project); return { label: "다 만들었어요", act: "built", disabled: false, ...(now && !now.finished ? { quiet: true } : {}) }; }
+  if (tab === "prepare") { const state = prepareState(project); return state === "order" ? { label: "다 주문했어요", act: "ordered", disabled: false } : state === "waiting" ? { label: "다 받았어요", act: "received", disabled: false } : null; }
+  // 다 만들었어요는 마지막 단계까지 끝낸 뒤에만 나온다. 중간에 건너뛰는 길은 만들기 화면 맨 아래에 확인을 거쳐 따로 있다
+  if (tab === "build") { if (qaOf(project).enabled || isComplete(project)) return null; const now = buildProgress(project); return now && !now.finished ? null : { label: "다 만들었어요", act: "built", disabled: false, ...(now ? {} : { quiet: true }) }; }
   return null;
 }
 /** 빌드 시작 한 번이 차례로 부르는 예전 승인 셋. 이미 지난 것은 빼고 남은 것만 돌려준다 */

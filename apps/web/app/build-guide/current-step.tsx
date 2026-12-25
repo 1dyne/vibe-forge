@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CurrentView } from "../../lib/build-guide/guide";
 import type { StuckSymptom } from "../../lib/build-guide/types";
 import { IconClose, IconNext } from "../icons";
@@ -46,6 +46,10 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
   const [text, setText] = useState("");
   const [photo, setPhoto] = useState<{ name: string; dataUrl: string } | null>(null);
   useEffect(() => { setLine(0); setSheet(false); setSymptom(null); setText(""); setPhoto(null); }, [step.id, stuck?.id]);
+  // 단계가 넘어가거나 막힘을 보낸 뒤에는 이 카드의 머리가 보이는 자리로 온다 (처음 열 때는 화면 맨 위 그대로)
+  const card = useRef<HTMLElement>(null);
+  const shown = useRef<string | null>(null);
+  useEffect(() => { const mark = `${step.id}/${stuck?.id ?? ""}`; if (shown.current !== null && shown.current !== mark) card.current?.scrollIntoView({ block: "start", behavior: "smooth" }); shown.current = mark; }, [step.id, stuck?.id]);
 
   const lastLine = !lines || line >= lines.length - 1;
   const stopped = stuck?.adapted === "stopped";
@@ -53,7 +57,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
   const send = () => { if (symptom) onStuck({ stepId: step.id, symptomId: symptom, ...(text.trim() ? { text: text.trim() } : {}), ...(photo ? { photo } : {}) }); };
 
   return (
-    <section className={s.step} aria-label="지금 단계">
+    <section className={s.step} aria-label="지금 단계" ref={card}>
       <header className={s.stepHead}>
         <span className={s.kind}><KindIcon kind={step.kind} size={20} /></span>
         <h2>{step.title}</h2>
@@ -87,6 +91,8 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
           <div className={s.symptoms} role="group" aria-label="증상">
             {current.symptoms.map((x) => { const Icon = SYMPTOM_ICON[x.icon] ?? IconDot; return <button key={x.id} type="button" className={s.chipBtn} aria-pressed={symptom === x.id} onClick={() => setSymptom(x.id)}><Icon size={15} />{x.label}</button>; })}
           </div>
+          {/* 문제가 생기면: 증상을 고르면 바로 해 볼 것이 그 자리에 나온다. 보내면 대장이 이어서 본다 */}
+          {(() => { const picked = current.symptoms.find((x) => x.id === symptom); return picked ? <p className={s.aid} data-urgent={!!picked.urgent} role="status"><IconHand size={16} /><span><span className={s.sr}>먼저 해 보기: </span>{picked.firstAid}</span></p> : step.check?.ifNot ? <p className={s.aid} role="status"><IconHand size={16} /><span>{step.check.ifNot}</span></p> : null; })()}
           <div className={s.more}>
             <label className={s.photo} aria-label="사진">
               {photo ? <img src={photo.dataUrl} alt="" /> : <IconCamera size={20} />}

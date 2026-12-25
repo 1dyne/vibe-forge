@@ -17,6 +17,7 @@ import { snapshot, RESTORABLE, FIELD_LABEL } from "../../../../../lib/history";
 import { addReferenceByPerson, chooseBlock } from "../../../../../lib/tools/scope-tools";
 import { BLOCK_KEYS } from "../../../../../lib/scope";
 import { AREAS, analysisLine, startBuild } from "../../../../../lib/analysis";
+import { shopGroups, shopsLeft } from "../../../../../lib/forge-tabs";
 import { recostPlan } from "../../../../../lib/plan-cost";
 import { fabricationBlockers, fabricationNext } from "../../../../../lib/housing-fit";
 
@@ -110,7 +111,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         if (!started.already) {
           const analysis = p.scope!.analysis!;
           p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: now, text: "아이디어 정리를 확인했어요. 설계를 시작할게요." });
-          announce(`설계를 시작해요.\n\n분석의 항목 ${started.cards}개를 영역별 방에 작업 카드로 나눠 넣었어요.\n${analysis.areas.filter((a) => a.items.length).map((a) => `- ${AREAS[a.area].short} ${AREAS[a.area].label} ${a.percent}%: ${a.items.map((i) => i.name).join(", ")}`).join("\n")}\n\n이어서 체크리스트와 형태부터 차례로 잡아 드려요. 달그락이 바로 답하지 않으면 대화창에 "이어서 진행해 주세요"라고 말해 주세요.`);
+          announce(`설계를 시작해요.\n\n${analysis.areas.filter((a) => a.items.length).map((a) => `- ${AREAS[a.area].label} ${a.percent}%: ${a.items.map((i) => i.name).join(", ")}`).join("\n")}\n\n형태부터 차례로 잡아 드려요. 다 되면 상상하기에 3D가 떠요.`);
           pushActivity(p, { source: "person", title: "설계 받기", detail: analysisLine(analysis) });
         }
       } else if (input.action === "reference_add") {
@@ -205,15 +206,15 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         p.messages.push({ id: randomUUID(), role: "user", channel: "main", text: decisions[input.action], createdAt: now, shared: true });
         if (input.action === "approve_circuit") {
           p.build = approvedCad(p.build!, p.productForm);
-          announce("회로 방향을 승인했어요. 승인된 부품과 치수로 3D 목업을 만들었어요.\n\n드래그해서 돌려보고 형태를 검토해주세요.\n\n이 승인은 실물 전기 검증의 합격과는 별개예요.");
+          announce("회로를 확정했어요.\n\n실물로 전기를 확인한 것은 아니에요. 만들기에서 단계마다 확인해요.");
         } else if (input.action === "approve_mockup") {
-          announce("3D 목업 방향을 승인했어요.\n\n작업대의 '작업목록'에서 내가 할 일을, '부품목록'에서 무엇을 언제 살지 확인해 주세요. 다음은 함께할 달그락을 고르고 대장간에 들어가는 거예요.");
+          announce("3D 모양을 확정했어요.");
           p.tasks = p.tasks.filter((t) => !["measure", "run_firmware"].includes(t.kind));
           const build = p.build!;
           for (const [kind, texts] of [["measure", build.evaluator.hw.requiredMeasurements], ["run_firmware", build.evaluator.sw.requiredRuns]] as const) {
             texts.forEach((plain, index) => p.tasks.push({ id: randomUUID(), kind, title: `${kind === "measure" ? "멀티미터로 재기" : "펌웨어 확인"} ${index + 1}`, plain, status: "ready" }));
           }
-        } else { p.stage = "workshop"; ensureBuildGuide(p, now); announce(`대장간에 오신 것을 환영해요.\n\n${p.assembly ? "먼저 작업대의 '조립 가이드'를 열어 1단계부터 따라 해 보세요. 막히면 여기에 그대로 적어 주세요." : "조립 가이드는 아직 없어요. 대장 달그락이 지금부터 만들어요. 다 되면 작업대에 '조립 가이드'가 생겨요. 그때까지 하실 일은 없어요."}\n\n팀 전체 또는 개별 대장간에서 대화할 수 있어요. 모든 방의 변경·관측·제안은 공통 기록에 공유돼요.`); }
+        } else { p.stage = "workshop"; ensureBuildGuide(p, now); announce(shopsLeft(shopGroups(p)).length ? "빌드를 시작해요.\n\n준비하기에서 살 것을 확인해 주세요. 다 주문하면 '다 주문했어요'를 눌러 주세요." : "빌드를 시작해요.\n\n만들기에서 한 단계씩 따라 해 주세요. 막히면 그 단계의 '막혔어요'를 눌러 주세요."); }
       }
       p.workflow = w;
     }, project.designRevision);

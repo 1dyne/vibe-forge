@@ -246,3 +246,77 @@
 @media(pointer:coarse){.start-checklist button{min-height:44px}}
 @media(pointer:coarse){.back-to-status,.workbench-head button,.doc-actions button,.doc-actions a,.doc-foot button{min-height:44px;display:inline-flex;align-items:center}}
 .setup-wizard .copy-button{min-height:44px}
+
+/* ── 지금 탭의 이름 ── 그림 넷 가운데 지금 보고 있는 것만 이름을 함께 보인다 */
+.tab-bar button span{font-size:13.5px;font-weight:700;white-space:nowrap;letter-spacing:-.01em}
+.tab-bar button.is-on{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:auto;min-width:44px;padding:0 12px}
+@media(max-width:600px){.tab-bar button.is-on{flex:1.9;padding:0 6px}}
+
+/* ── 좁은 화면: 탭 화면과 대화를 한 번에 하나만 ──
+   대화는 한 줄기 그대로다. 접힌 줄(.chat-fold)을 누르면 열리고, 열린 대화 위의 줄(.chat-back)을 누르면 하던 자리로 돌아온다. */
+.chat-back,.chat-fold{display:none}
+@container chat (max-width:859.98px){
+  .tab-body.chat-closed:not(.no-tabs) .chat-scroll{display:none}
+  .tab-body.chat-open:not(.no-tabs) .tab-side{display:none}
+  .tab-body.chat-open:not(.no-tabs) .chat-scroll{border-top:0;margin-top:0}
+  .tab-body.chat-open:not(.cta-with-chat) .tab-cta{display:none}
+  .forge-app .tab-body.chat-open .chat-back,.forge-app .tab-body.chat-closed .chat-fold{display:flex;align-items:center;gap:8px;flex:none;min-height:44px;margin:0;padding:0 14px;border:0;border-radius:0;background:var(--card);color:var(--ink);box-shadow:none;cursor:pointer;text-align:left;font-size:14px;min-width:0;width:100%}
+  .forge-app .tab-body .chat-back{border-bottom:1px solid var(--tab-line);background:color-mix(in srgb,var(--mint) 22%,var(--paper))}
+  .forge-app .tab-body .chat-fold{border-top:1px solid var(--tab-line)}
+  .chat-back b{font-weight:700;flex:none}
+  .chat-back span,.chat-fold span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:13.5px}
+  .chat-back>svg:first-child,.chat-fold>svg:first-child{flex:none;color:var(--mint-ink)}
+  .chat-back>svg:last-child{flex:none;transform:rotate(90deg);color:var(--muted)}
+  .chat-fold>svg:last-child{flex:none;transform:rotate(-90deg);color:var(--muted)}
+  .chat-fold .new-dot{position:static;flex:none;margin:0}
+  .chat-fold.has-new span{color:var(--ink);font-weight:600}
+  .chat-fold.is-live span::after{content:"…";animation:tab-pulse 1.2s ease-in-out infinite}
+}
+
+/* 문서 목록 */
+.docs-panel .docs-group{padding:4px 14px 10px}
+.docs-panel .docs-group h3{margin:10px 0 6px;font-size:13px;font-weight:700;color:var(--muted)}
+.docs-panel .docs-empty{padding:24px 14px;text-align:center}
+.docs-panel .calls-list .new-dot{position:static;flex:none;margin:0}
+
+/* 준비하기: 기다리는 중 */
+.wait-shop{display:flex;flex-direction:column;gap:6px;padding-top:9px;border-top:1px solid var(--tab-line)}
+.wait-head{display:flex;align-items:center;gap:8px;font-size:14px}
+.wait-head b{flex:1;font-weight:700}
+.wait-head .count{font-size:12.5px;color:var(--mint-ink);font-weight:700}
+.wait-lines{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.wait-lines li{display:flex;align-items:center;gap:8px;min-height:44px;font-size:14px}
+.wait-lines li>span{flex:1;min-width:0;display:flex;flex-direction:column}
+.wait-lines li b{font-weight:500;overflow-wrap:anywhere}
+.wait-lines li small{font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wait-lines li em{flex:none;font-style:normal;color:var(--muted);font-size:13px}
+.forge-app .wait-lines .flag{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:12px;background:transparent;color:var(--muted);box-shadow:none;cursor:pointer}
+.forge-app .wait-lines .flag:hover{background:var(--soft);color:var(--danger)}
+.forge-app .wait-lines .flag.is-on{color:var(--danger)}
+
+/* 상상하기: 완성품 크기 한 줄 */
+.size-line{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;padding:9px 12px;border:1px solid var(--tab-line);border-radius:14px;background:var(--card);font-size:14px}
+.size-line>svg{flex:none;color:var(--mint-ink)}
+.size-line b{font-weight:700}
+.size-line small{color:var(--muted);font-size:12.5px}
+.size-line em{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-style:normal;font-size:13px;color:var(--mint-ink);font-weight:600}
+.sheet-parts li span small{display:block;color:var(--muted);font-size:12.5px}
+
+/* 써 보기: 하는 법, 지금은 확인할 수 없어요, 완성 확인 */
+.try-how{display:flex;gap:6px;align-items:flex-start;font-size:14px!important}
+.try-how .ink-icon{flex:none;margin-top:3px;color:var(--mint-ink)}
+.forge-app .try-later{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;width:100%;padding:0 10px;border:0;border-radius:12px;background:transparent;color:var(--muted);box-shadow:none;font-size:13.5px;cursor:pointer}
+.forge-app .try-later:hover:not(:disabled){background:var(--soft)}
+.forge-app .try-later[aria-pressed="true"]{color:var(--ink);font-weight:600;background:var(--soft);opacity:1}
+.try-item.is-later{opacity:.85}
+.exit-ask{display:flex;flex-direction:column;gap:9px;padding:12px;border:1px solid var(--tab-line);border-radius:16px;background:var(--card)}
+.exit-ask p{margin:0;font-size:14.5px;font-weight:600;word-break:keep-all}
+.exit-ask .exit-sum{display:flex;gap:14px;font-weight:500;color:var(--muted);font-size:13.5px}
+.exit-ask .exit-sum span{display:inline-flex;align-items:center;gap:4px}
+.exit-ask .exit-sum .is-warn{color:var(--danger);font-weight:700}
+.exits>.wide{grid-column:1/-1}
+
+/* 코드 올리기: 휴대폰 */
+.upload-phone{margin:0;font-size:14.5px;line-height:1.55;word-break:keep-all}
+.upload-sent{align-self:center;font-size:13px;color:var(--mint-ink);font-weight:600;overflow-wrap:anywhere}
+.docs-panel .calls-list button svg{transform:none}

@@ -1,4 +1,5 @@
 "use client";
+import { docName } from "./docs-panel";
 import { checkMockup } from "../lib/mockup";
 import { housingParts, printNotes } from "../lib/mockup-export";
 import { FINISH_ROUTES } from "../lib/tools/finish-labels";
@@ -48,8 +49,8 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
   const hasPreview = ["design", "concept", "scope", "reference", "uploads", "mockup", "finish", "product", "assembly", "housing", "power", "tests", "qa", "safety", "contract", "device", "circuit", "cad", "bom", "tasks", "record", "code"].includes(item.kind) || item.mimeType.startsWith("text/html");
   const downloadUrl = workbenchDownloadUrl(project.id, item.id);
   function select(id: string) { setSourceItem(null); onSelect(id); }
-  return <aside className="artifact-panel" id="workbench-panel" data-tour="workbench" aria-label="작업대">
-    <header className="artifact-header"><div><button className="back-to-status" onClick={onClose}>← 작업대</button><h2 className="viewer-title">{item.label}</h2></div><div className="workbench-header-actions">{onHide && <button className="to-chat" onClick={onHide}>대화로</button>}<span className="revision">r{project.designRevision}</span></div></header>
+  return <aside className="artifact-panel" id="workbench-panel" data-tour="workbench" aria-label="문서">
+    <header className="artifact-header"><div><button className="back-to-status" onClick={onClose}>← 문서</button><h2 className="viewer-title">{docName(item)}</h2></div><div className="workbench-header-actions">{onHide && <button className="to-chat" onClick={onHide}>닫기</button>}<span className="revision">r{project.designRevision}</span></div></header>
     {/* 파일이 하나뿐이면 탭 줄은 파일명을 한 번 더 보여줄 뿐이라, 아래 도구줄에만 이름을 둔다. */}
     {items.length > 1 && <div ref={tabs} className="artifact-tabs" role="tablist" aria-label="작업물 파일" onKeyDown={e => {
       const index = items.findIndex(i => i.id === item.id);

@@ -78,7 +78,8 @@ export default function JoCartCard({ projectId, onChange, revision }: { projectI
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/characters/jo/front.webp" alt="" width={36} height={36} />
         <h3>조 장바구니</h3>
-        <span className={styles.count}>{plan.summary.added}/{plan.summary.parts}</span>
+        {/* 조가 담을 수 있을 때만 '담은 수/전체'를 센다. 링크로만 살 때는 살 것의 수만 보인다 */}
+        <span className={styles.count}>{ready ? `${plan.summary.added}/${plan.summary.parts}` : `${plan.summary.parts}종`}</span>
       </header>
 
       {/* 설치할 곳이 아직 없으면 아무 말도 하지 않는다(할 수 있는 일이 없는 안내는 두지 않는다). 목록은 가게별 링크로 그대로 쓸 수 있다 */}
@@ -127,6 +128,8 @@ export default function JoCartCard({ projectId, onChange, revision }: { projectI
                         : result ? <span className={`${styles.chip} ${TONE[result.outcome]}`} title={result.reason}>{result.outcome === "added" && <IconCheck />}{result.outcome === "failed" && result.reason ? result.reason : CART_OUTCOME_LABEL[result.outcome]}</span> : null}
                       <button className={styles.icon} onClick={() => setEditing(editing === item.key ? null : item.key)} aria-label={`${item.name} 다른 상품으로`} title="다른 상품으로" aria-expanded={editing === item.key}><IconPencil /></button>
                     </div>
+                    {/* 이 부품이 하는 일 (몇 낱말) */}
+                    {item.use && <p className={`${styles.sub} ${styles.use}`}>{item.use}</p>}
                     {item.options.length > 0 && <p className={styles.sub}>{item.options.join(" · ")}</p>}
                     {item.swap && (
                       <p className={styles.sub}>

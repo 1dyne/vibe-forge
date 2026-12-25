@@ -496,9 +496,9 @@ async function ownedProject(id: string, context: ToolContext): Promise<LocalProj
 
 const PHASE_NEXT: Record<string, string> = {
   brainstorm: "① 아이디어 분석·급 안내·기능 블록(set_project_scope) → ② 참고 링크가 있으면 record_reference(사람이 '그대로'를 골랐으면 설계하지 않고 import_reference_build → apply_reference_build) → ③ get_checklist의 선택지로 체크리스트 → ④ 형태 질문(몸의 느낌 먼저) 후 완성품 미리보기(set_product_form. 하우징을 나중에 정하면 확인받고 partsOnly로 부품 배치만) → ⑤ 대장의 전체 설계도(set_build_plan, 예산이 모자라면 cost.receipt 영수증) → ⑥ 1단계 회로(submit_circuit) 순서예요. 빠진 것부터 하세요.",
-  circuit: "사용자에게 대시보드에서 회로를 확인하고 '회로 승인'을 눌러 달라고 안내하세요. 수정이 필요하면 submit_circuit으로 다시 제출할 수 있어요.",
-  mockup: "사용자에게 대시보드에서 3D 목업을 돌려보고 '3D 승인'을 눌러 달라고 안내하세요.",
-  handoff: "설계도 1단계의 조립 가이드(set_assembly_guide: 실제 기판 치수 위 부품 배치·배선 단계·문제 카드. 장치가 여럿이면 단계마다 unit을 적어 '장치마다 혼자 확인 → 서로 잇기' 순서로)를 만들고, set_team으로 팀을 정한 뒤 대시보드에서 '대장간 입장'을 눌러 달라고 안내하세요.",
+  circuit: "설계가 다 됐으면 사용자에게 화면의 상상하기에서 3D를 확인하고 '빌드 시작'을 눌러 달라고 안내하세요. 수정이 필요하면 submit_circuit으로 다시 제출할 수 있어요.",
+  mockup: "사용자에게 화면의 상상하기에서 3D를 돌려 보고 '빌드 시작'을 눌러 달라고 안내하세요.",
+  handoff: "설계도 1단계의 조립 가이드(set_assembly_guide: 실제 기판 치수 위 부품 배치·배선 단계·문제 카드. 장치가 여럿이면 단계마다 unit을 적어 '장치마다 혼자 확인 → 서로 잇기' 순서로)를 만들고, 사용자에게 화면의 상상하기에서 '빌드 시작'을 눌러 달라고 안내하세요.",
   workshop: "사용자는 대시보드의 조립 가이드를 단계별로 따라 해요. assemblyReports(문제 카드 확인 결과)를 읽고 원인을 좁혀 답하고, 다음 단계 가이드가 필요하면 set_assembly_guide로 갱신하세요. 매 턴을 log_team_turn으로 기록하세요."
 };
 
@@ -1096,7 +1096,7 @@ export const TOOLS: ToolDefinition[] = [
         ];
         for (const task of evaluatorTasks) p.tasks.push({ ...task, id: randomUUID(), status: "ready" });
         const multiNote = hasUnits(build.blueprint) ? ` 장치는 ${unitsOf(build.blueprint).map((u) => `${u.name}${u.count > 1 ? ` ${u.count}대` : ""}`).join(", ")}이고, 장치마다 코드 파일이 따로 있어요.` : "";
-        const text = `회로 초안과 펌웨어를 준비했어요.${multiNote} ${build.evaluator.summary} 오른쪽 작업대에서 연결과 미확정 사항을 확인하고, 괜찮으면 회로 방향을 승인해주세요. 승인하면 3D 목업을 만듭니다.`;
+        const text = `회로 초안과 펌웨어를 준비했어요.${multiNote} ${build.evaluator.summary} 설계가 다 되면 상상하기에서 3D를 확인하고 '빌드 시작'을 눌러 주세요.`;
         p.messages.push({ id: randomUUID(), role: "assistant", agent: "chief", channel: "main", text, createdAt: now, shared: true });
         w.sharedUpdates.push({ id: randomUUID(), agent: "hw", text: `회로 제출: ${build.blueprint.board}, ${build.blueprint.supplyVoltage}V, 부품 ${build.blueprint.components.map((c) => c.ref).join("·")}. 규칙 검사 fail ${build.checks.filter((c) => c.verdict === "fail").length}건, unknown ${build.checks.filter((c) => c.verdict === "unknown").length}건.`, createdAt: now });
         p.workflow = w;
@@ -1589,7 +1589,7 @@ TOOLS.push(
         snapshot(p, "testPlan", "set_test_plan", "테스트 계획 바꾸기 전");
         const prev = new Map((p.testPlan?.cases ?? []).map((c) => [c.id, c]));
         p.testPlan = { board: board?.model ?? project.build?.blueprint.board ?? "보드 미정", cases: cases.map((c) => ({ ...c, ...(prev.get(c.id)?.result ? { result: prev.get(c.id)!.result } : {}) })), updatedAt: new Date().toISOString() };
-        p.messages.push({ id: randomUUID(), role: "assistant", agent: "hw", channel: "main", text: `업로드 후 확인할 테스트 ${cases.length}개를 만들었어요. 작업대의 '테스트'에서 업로드 방법을 보고 하나씩 해 본 결과를 보내 주세요.`, createdAt: p.testPlan.updatedAt, shared: true });
+        p.messages.push({ id: randomUUID(), role: "assistant", agent: "hw", channel: "main", text: `업로드 후 확인할 테스트 ${cases.length}개를 만들었어요. 만들기의 '코드 올리기'로 올린 뒤 하나씩 해 보고 결과를 알려 주세요.`, createdAt: p.testPlan.updatedAt, shared: true });
       });
       return stored(updated, context, `테스트 계획 ${cases.length}개를 저장했어요.`);
     }
@@ -1794,7 +1794,7 @@ TOOLS.push(
         snapshot(p, "assembly", "set_assembly_guide", "조립 가이드 바꾸기 전");
         p.assembly = saved;
         const cards = saved.steps.reduce((sum, step) => sum + step.cards.length, 0);
-        const text = `조립 가이드를 준비했어요: ${saved.stage}. ${saved.base.name} 위에 ${saved.parts.length}개 부품을 ${saved.steps.length}단계로 배치해요. 작업대의 '조립 가이드'에서 단계별로 재생하며 따라 하고, 문제가 생기면 카드의 확인 방법대로 재서 결과를 보내주세요. (문제 카드 ${cards}개)`;
+        const text = `조립 가이드를 준비했어요: ${saved.stage}. ${saved.base.name} 위에 ${saved.parts.length}개 부품을 ${saved.steps.length}단계로 배치해요. 만들기에서 한 단계씩 따라 하고, 문제가 생기면 그 단계의 '막혔어요'를 눌러 주세요. (문제 카드 ${cards}개)`;
         p.messages.push({ id: randomUUID(), role: "assistant", agent: "hw", channel: w.phase === "workshop" && w.activeAgents.includes("hw") ? "hw" : "main", text, createdAt: now, shared: true });
         w.sharedUpdates.push({ id: randomUUID(), agent: "hw", text: `조립 가이드: ${saved.stage} · ${saved.steps.map((s) => s.title).join(" → ")}`, createdAt: now });
         p.workflow = w;

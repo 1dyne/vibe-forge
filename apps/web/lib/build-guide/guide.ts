@@ -140,7 +140,20 @@ export type SessionView = Omit<BuildSession, "stepIds"> & { steps: StepView[]; d
 export type CurrentView = { step: StepView; total: number; sessionId: string; picture: string; symptoms: StuckSymptom[]; stuck: StuckReport | null; next: { title: string; kind: GuideStep["kind"] } | null };
 export type BuildView =
   | { state: "blocked"; code: Exclude<Readiness, { ok: true }>["code"]; personLine: string }
-  | { state: "ready"; sessions: SessionView[]; today: { sessionId: string; title: string; where: BuildSession["where"]; outcome: Outcome[]; done: number; total: number; minutesLeft: number; print: { minutes: number | null; finishesHere: boolean; started: boolean } | null } | null; current: CurrentView | null; finished: boolean; openStuck: StuckReport[] };
+  | { state: "ready"; sessions: SessionView[]; today: { sessionId: string; title: string; where: BuildSession["where"]; outcome: Outcome[]; done: number; total: number; minutesLeft: number; /** 이 자리에 챙길 도구 */ tools: string[]; /** 그 가운데 가지고 있다고 답하지 않은 것 (도구를 아직 확인하지 않았으면 비어 있다) */ missingTools: string[]; print: { minutes: number | null; finishesHere: boolean; started: boolean } | null } | null; current: CurrentView | null; finished: boolean; openStuck: StuckReport[] };
+
+// 도구 이름은 가이드와 제작 프로필이 다르게 적는다(인두·실납 ↔ 납땜 도구). 같은 것으로 본다
+const TOOL_GROUP: Array<[RegExp, RegExp]> = [[/인두|실납|납땜/, /납땜|인두|solder/i], [/멀티미터|테스터/, /멀티미터|테스터|multimeter/i], [/3D ?프린터/, /3D ?프린터|printer/i]];
+// 쓰고 없어지는 것·흔한 것은 '없는 도구'로 세지 않는다
+const NOT_A_TOOL = /필라멘트|테이프|케이블|접착제|본드|나사|헤더|전선|점퍼/;
+/** 이 자리에 필요한 도구 가운데 사람이 가지고 있다고 답하지 않은 것. 도구를 아직 확인하지 않았으면 모른다(빈 목록) */
+export function missingTools(tools: string[], profile: { tools: string[]; toolsConfirmed: boolean } | undefined | null, where: BuildSession["where"] = "home"): string[] {
+  if (!profile?.toolsConfirmed) return [];
+  const norm = (t: string) => t.toLowerCase().replace(/\s+/g, "");
+  const owns = (tool: string) => profile.tools.some((o) => { const group = TOOL_GROUP.find(([need]) => need.test(tool)); return group ? group[1].test(o) : norm(o).includes(norm(tool)) || norm(tool).includes(norm(o)); });
+  // 메이커스페이스에서 하는 자리의 프린터는 거기 것을 쓴다
+  return tools.filter((t) => t.trim() && !NOT_A_TOOL.test(t) && !(where === "makerspace" && /3D ?프린터/.test(t)) && !owns(t));
+}
 
 /** 화면에 줄 모양. 비어 있으면 blocked로만 나간다(빈 ready는 없다) */
 export function viewBuildGuide(project: P): BuildView {
@@ -167,7 +180,7 @@ export function viewBuildGuide(project: P): BuildView {
   const after = current ? pending[1] ?? null : null;
   return {
     state: "ready", sessions, finished: !current, openStuck,
-    today: now ? { sessionId: now.id, title: now.title, where: now.where, outcome: now.outcome, done: now.done, total: now.total, minutesLeft: now.steps.filter((s) => !FINISHED.has(s.status)).reduce((sum, s) => sum + s.minutes, 0), print: printTrack ? { minutes: printTrack.minutes, finishesHere: !!printTrack.finishesHere, started: FINISHED.has(state.results[printTrack.stepIds[0]]?.status ?? "todo") } : null } : null,
+    today: now ? { sessionId: now.id, title: now.title, where: now.where, outcome: now.outcome, done: now.done, total: now.total, minutesLeft: now.steps.filter((s) => !FINISHED.has(s.status)).reduce((sum, s) => sum + s.minutes, 0), tools: now.tools, missingTools: missingTools(now.tools, project.workflow?.profile, now.where), print: printTrack ? { minutes: printTrack.minutes, finishesHere: !!printTrack.finishesHere, started: FINISHED.has(state.results[printTrack.stepIds[0]]?.status ?? "todo") } : null } : null,
     current: current ? { step: current, total: views.length, sessionId: sessionOf(current).id, picture: stepDiagram(current, guide.print.jobs), symptoms: symptomsFor(current), stuck: openStuck.filter((s) => s.stepId === current.id).at(-1) ?? null, next: after ? { title: after.title, kind: after.kind } : null } : null
   };
 }

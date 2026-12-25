@@ -1,6 +1,6 @@
 import type { BuildView } from "../../lib/build-guide/guide";
 import { minutesText } from "../../lib/build-guide/print-estimate";
-import { IconClock, IconHome, IconPrinter, IconSpace, IconTarget, IconCheck, OutcomeGlyph } from "./icons";
+import { IconClock, IconHome, IconPrinter, IconSpace, IconTarget, IconCheck, IconWarn, OutcomeGlyph } from "./icons";
 import s from "./build-guide.module.css";
 
 export type Today = NonNullable<Extract<BuildView, { state: "ready" }>["today"]>;
@@ -20,6 +20,8 @@ export default function TodayOutcome({ today }: { today: Today }) {
         <span className={s.goalLabel}><IconTarget size={15} />작업 목표</span>
         {today.outcome.map((o) => <span key={o.text} className={s.goalChip}><OutcomeGlyph icon={o.icon} size={16} />{o.text}</span>)}
       </div>
+      {/* 준비물은 첫 단계(꺼내 놓기)가 늘어놓는다. 여기서는 없는 도구만 먼저 알린다 */}
+      {today.missingTools.length > 0 && <p className={s.missing} role="status"><IconWarn size={15} /><span>없는 도구 {today.missingTools.join(", ")}</span></p>}
       <div className={s.bars}>
         <div className={s.bar} aria-label={`단계 ${today.done}/${today.total}`}>
           <IconCheck size={15} />

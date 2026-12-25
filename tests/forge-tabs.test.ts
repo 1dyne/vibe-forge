@@ -1,6 +1,6 @@
 // 네 탭: 예전 단계가 탭 하나에 대응하는지, 지금 탭과 주 버튼, 빌드 시작이 부르는 순서.
 import { describe, expect, it } from "vitest";
-import { ITEM_TAB, OPEN_TAB, PHASE_TAB, STAGE_TAB, TAB_ORDER, currentTab, isTab, primaryFor, shopGroups, startSequence, whereLine } from "../apps/web/lib/forge-tabs";
+import { ITEM_TAB, OPEN_TAB, PHASE_TAB, STAGE_TAB, TAB_ORDER, currentTab, isTab, primaryFor, prepareState, productSize, shopGroups, sizeLike, startSequence, whereLine } from "../apps/web/lib/forge-tabs";
 import { projectStages } from "../apps/web/lib/progress";
 import { workflowFor } from "../apps/web/lib/workflow";
 import type { LocalProject } from "../apps/web/lib/project-types";
@@ -45,5 +45,33 @@ describe("네 탭", () => {
     expect(groups.some((g) => g.onsite)).toBe(true);
     expect(currentTab(p)).toBe("prepare");
     expect(primaryFor(p, "prepare")).toMatchObject({ label: "다 주문했어요", act: "ordered" });
+  });
+  it("다 주문한 뒤에는 기다리는 중이고, 다 받았다고 해야 만들기로 간다", () => {
+    const plan = { modules: [
+      { part: "5kg 로드셀", function: "무게", estPriceKRW: 3000, whereToBuy: "디바이스마트", searchKeyword: "5kg 로드셀", qty: 1 },
+      { part: "HX711 앰프", function: "증폭", estPriceKRW: 2000, whereToBuy: "디바이스마트", searchKeyword: "HX711", qty: 1 }
+    ], board: { model: "ESP32", catalogId: null }, cost: { totalKRW: 5000, verdict: "unknown" } };
+    const at = "2026-01-01T00:00:00.000Z";
+    const deliveries = (status: string[]) => ({ cards: [], real: { deliveries: ["5kg 로드셀", "HX711 앰프"].map((label, i) => ({ label, status: status[i], updatedAt: at })), notes: [] } });
+    const waiting = base("workshop", { buildPlan: plan, board: deliveries(["ordered", "ordered"]) });
+    expect(prepareState(waiting)).toBe("waiting");
+    expect(currentTab(waiting)).toBe("prepare");
+    expect(whereLine(waiting, "prepare")).toBe("배송 대기");
+    expect(primaryFor(waiting, "prepare")).toMatchObject({ label: "다 받았어요", act: "received" });
+    // 하나에 문제가 있다고 적으면 그것만 다시 살 것이 된다
+    const problem = base("workshop", { buildPlan: plan, board: deliveries(["problem", "ordered"]) });
+    expect(prepareState(problem)).toBe("order");
+    expect(primaryFor(problem, "prepare")).toMatchObject({ act: "ordered" });
+    // 다 받으면 만들기
+    const ready = base("workshop", { buildPlan: plan, board: deliveries(["arrived", "arrived"]) });
+    expect(prepareState(ready)).toBe("ready");
+    expect(currentTab(ready)).toBe("build");
+    expect(primaryFor(ready, "prepare")).toBeNull();
+  });
+  it("익숙한 물건에 크기를 견준다", () => {
+    expect(productSize(base("mockup"))).toBeNull();
+    expect(sizeLike([88, 58, 26])).toBe("카드 크기");
+    expect(sizeLike([150, 70, 10])).toBe("휴대폰 크기");
+    expect(sizeLike([600, 400, 300])).toBeFalsy();
   });
 });

@@ -41,7 +41,18 @@ export default function UploadCard({ project, onProject, onAsk, onDetail, onJo }
   const sketch = hasSketch(project);
   // 이 화면에서 바로 올릴 수 있는 조건: PC의 크롬·엣지, 브라우저 올리기를 지원하는 보드, 올릴 코드
   const here = !!env && env.webSerial && !env.mobile && !!board?.browserFlash && sketch;
-  const why = !env ? "" : !sketch ? "코드 준비 중" : env.mobile ? "컴퓨터에서 올려요" : !env.webSerial ? "크롬·엣지에서 올려요" : !board ? "보드 미정" : !board.browserFlash ? "따로 올리는 보드" : "";
+  // 휴대폰: 올리기는 컴퓨터에서 한다. 긴 안내 대신 두 줄과, 같은 프로젝트를 컴퓨터에서 여는 길 하나만 보인다
+  const phone = !!env && env.mobile;
+  const [sent, setSent] = useState("");
+  const sendToPc = async () => {
+    const url = `${location.origin}/?p=${project.id}&tab=build`;
+    try {
+      if (navigator.share) { await navigator.share({ title: project.name, url }); setSent("보냄"); }
+      else { await navigator.clipboard.writeText(url); setSent("주소 복사됨"); }
+    } catch (e) { if ((e as Error)?.name !== "AbortError") { try { await navigator.clipboard.writeText(url); setSent("주소 복사됨"); } catch { setSent(url); } } }
+  };
+  const [other, setOther] = useState(false);
+  const why = !env ? "" : !sketch ? "코드 준비 중" : env.mobile ? "" : !env.webSerial ? "크롬·엣지에서 올려요" : !board ? "보드 미정" : !board.browserFlash ? "따로 올리는 보드" : "";
 
   const record = async (body: Record<string, unknown>) => {
     const r = await fetch(`/api/projects/${project.id}/firmware`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "flash", ...body }) }).catch(() => null);
@@ -125,6 +136,7 @@ export default function UploadCard({ project, onProject, onAsk, onDetail, onJo }
   const ok = () => { clearPending(); setPhase("idle"); setLine(""); };
   return <section className="tab-card upload-card" aria-label="코드 올리기">
     <header><IconUpload size={18} /><b>코드 올리기</b><span className="count" title="올린 횟수">{count}회</span></header>
+    {phone && sketch && phase !== "symptom" && <p className="upload-phone">올리기는 컴퓨터에서 해요.<br />USB 케이블로 보드를 꽂아요.</p>}
     {(line || why) && phase !== "symptom" && <p className="upload-line" role="status">{line || why}{phase === "sending" && percent > 0 ? ` ${percent}%` : ""}</p>}
     {fixed && phase !== "symptom" && <p className="upload-fixed" role="status"><IconCheck /> 고침{onJo && <button type="button" className="ghost" onClick={() => void whyFailed()}>왜 안 됐는지</button>}</p>}
     {phase === "symptom"
@@ -134,11 +146,21 @@ export default function UploadCard({ project, onProject, onAsk, onDetail, onJo }
       </div>
       : phase === "ask"
       ? <div className="tab-row"><button type="button" className="quiet-yes" onClick={ok}><IconCheck /> 됐어요</button><button type="button" onClick={() => setPhase("symptom")}>아직이에요</button></div>
-      : <div className="tab-row">
-        {here ? <button type="button" disabled={working} onClick={() => void upload()}><IconUpload /> {working ? "올리는 중" : count ? "다시 올리기" : "올리기"}</button>
-          : <button type="button" onClick={onDetail}>올리는 법</button>}
-        {!here && sketch && <><button type="button" className="quiet-yes" onClick={() => void record({ method: "ide", ok: true, version: last?.version ?? null }).then(() => { clearPending(); setLine("기록 완료"); })}><IconCheck /> 됐어요</button><button type="button" onClick={() => { void record({ method: "ide", ok: false, version: last?.version ?? null }); setPhase("symptom"); }}>아직이에요</button></>}
-        {!!project.codeSpace && count > 0 && !reverted && <button type="button" className="ghost" disabled={working} onClick={() => void revert()} title="앞 것으로 되돌리기"><IconUndo /> 되돌리기</button>}
-      </div>}
+      : phone
+      ? <>
+        <div className="tab-row"><button type="button" disabled={!sketch} onClick={() => void sendToPc()}><IconUpload /> 컴퓨터로 보내기</button>{sent && <span className="upload-sent" role="status">{sent}</span>}</div>
+        {/* 컴퓨터에서 이미 올렸으면 여기서 결과만 적는다 */}
+        {sketch && count > 0 && <div className="tab-row"><button type="button" className="quiet-yes" onClick={() => { clearPending(); setLine("기록 완료"); }}><IconCheck /> 됐어요</button><button type="button" onClick={() => setPhase("symptom")}>아직이에요</button></div>}
+      </>
+      : <>
+        <div className="tab-row">
+          {here ? <button type="button" disabled={working} onClick={() => void upload()}><IconUpload /> {working ? "올리는 중" : count ? "다시 올리기" : "올리기"}</button>
+            : sketch && <><button type="button" className="quiet-yes" onClick={() => void record({ method: "ide", ok: true, version: last?.version ?? null }).then(() => { clearPending(); setLine("기록 완료"); })}><IconCheck /> 됐어요</button><button type="button" onClick={() => { void record({ method: "ide", ok: false, version: last?.version ?? null }); setPhase("symptom"); }}>아직이에요</button></>}
+          {!!project.codeSpace && count > 0 && !reverted && <button type="button" className="ghost" disabled={working} onClick={() => void revert()} title="앞 것으로 되돌리기"><IconUndo /> 되돌리기</button>}
+          {/* 손으로 올리는 길(프로그램 설치)은 뒤에 둔다 */}
+          {sketch && <button type="button" className="ghost" aria-expanded={other} onClick={() => setOther((v) => !v)}>다른 방법</button>}
+        </div>
+        {other && <div className="tab-row upload-other"><button type="button" onClick={onDetail}>직접 올리는 법</button>{here && <><button type="button" className="quiet-yes" onClick={() => void record({ method: "ide", ok: true, version: last?.version ?? null }).then(() => { clearPending(); setLine("기록 완료"); })}><IconCheck /> 직접 올렸어요</button></>}</div>}
+      </>}
   </section>;
 }

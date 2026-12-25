@@ -278,7 +278,7 @@ describe("분석은 설계 정리에 그리고, 대화에는 칩만 둔다 (저�
     expect(rulesText()).not.toContain("이미 한 말을 되풀이하지 않는다");
     expect(rulesText()).toContain("그 물음에만 짧게 답한다");
     // 사람만 하는 일은 그대로다
-    expect(rulesText()).toContain("회로 승인, 3D 목업 승인, 대장간 입장, 완성, 다음 버전 시작은 사람만");
+    expect(rulesText()).toContain("'설계 받기', 설계를 확정하는 '빌드 시작', '완성', '다음 버전'은 사람만 화면의 버튼으로 한다");
     expect(SERVER_INSTRUCTIONS).toContain("회로 승인, 3D 목업 승인, 대장간 입장은 사람만");
     const p = await setup("도구 결과를 읽는 AI");
     const result = await p.call("set_project_scope", { projectId: p.id, scope: sampleScope() });
