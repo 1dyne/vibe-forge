@@ -14,7 +14,8 @@ const publicPaths = new Set(["/login", "/landing", "/hi", "/find", "/join", "/te
 // /vendor/three/ 는 작동 목업의 격리된 틀이 읽는 three.js다. 틀은 출처가 없어 로그인 쿠키를 보내지 못한다(공개 라이브러리 파일뿐이다).
 const publicPrefixes = ["/vendor/three/", "/assets/human/", "/hi/", "/api/hi/", "/characters/", "/landing/", "/api/helper/", "/api/device/v1/", "/icons/", "/demo/", "/api/mcp/", "/u/", "/.well-known/", "/api/oauth/", "/api/auth/", "/find/", "/f/", "/api/find/"];
 // 온보딩 전용 도메인(쉼표로 여러 개). 이 도메인의 첫 화면은 바로 도깨비불 찾기(/find)다.
-const landingHosts = () => (process.env.FIND_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+// QA 테스트 환경에서는 온보딩 전용 주소 규칙을 끈다(테스트 주소가 그 값으로 잡혀 대장간에 못 들어간다).
+const landingHosts = () => process.env.QA_AUTO_VERIFY === "on" ? [] : (process.env.FIND_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
