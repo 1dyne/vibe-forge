@@ -152,7 +152,7 @@ describe("들여온 글의 지시와 다른 프로젝트", () => {
     for (const order of ORDERS) expect(applied).not.toContain(order);
     const saved = await s.read(projectId);
     const { held, ...rest } = saved.referenceBuild!;
-    for (const order of ORDERS) expect(JSON.stringify({ rest, plan: saved.buildPlan, circuit: saved.circuit, messages: saved.messages, firmware: saved.firmware })).not.toContain(order);
+    for (const order of ORDERS) expect(JSON.stringify({ rest, build: saved.build, form: saved.productForm, messages: saved.messages, firmware: saved.firmware })).not.toContain(order);
     // 원문은 남아 있다(사람이 '원작과 출처' 화면에서 본다)
     expect(held!.map((h) => h.text).sort()).toEqual([...ORDERS].sort());
     // 평범한 글과 주소는 그대로다
