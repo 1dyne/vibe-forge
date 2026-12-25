@@ -1,12 +1,13 @@
 import { regionBox } from "../housing-geom";
+import { estimatePrint } from "../shape/print-estimate";
 import type { HousingRegion, LocalProject } from "../project-types";
 import type { PrintJob } from "./types";
 
-// 출력 시간·크기 추정이 들어올 자리.
+// 출력 시간·크기 추정.
 //
-// 출력 추정기는 따로 만들어지고 있다. 여기는 그 추정기가 지켜야 할 작은 약속(PrintEstimator)과,
-// 합쳐지기 전까지 쓰는 임시 계산(stubEstimator)만 둔다. 추정기가 들어오면 setPrintEstimator로 바꿔 끼운다.
-// 임시 계산의 값은 '어림'이라고 표시된다(basis: rough). 사람에게 정확한 시간처럼 보이지 않게 한다.
+// 기본은 목업 화면과 같은 계산(lib/shape/print-estimate.ts의 estimatePrint)이다: 부위의 감싸는 크기와 벽 두께로
+// 속 빈 상자를 재고, 같은 층 높이·속 채움·속도로 시간을 낸다(shapeEstimator). 그래서 목업·준비하기·만들기가 같은 숫자를 말한다.
+// 크기를 모르면 임시 계산(stubEstimator)으로 내려간다. 다른 추정기를 쓰려면 setPrintEstimator로 바꿔 끼운다.
 
 export type PrintEstimate = { minutes: number | null; sizeMm: [number, number, number] | null; basis: PrintJob["basis"] };
 export type PrintEstimator = (region: HousingRegion, project: Pick<LocalProject, "productForm" | "housing" | "workflow">) => PrintEstimate | null;
@@ -26,10 +27,26 @@ export const stubEstimator: PrintEstimator = (region, project) => {
   return { minutes: Math.max(20, Math.round(((cm3 / 15) * 60 + 10) / 5) * 5), sizeMm, basis: "rough" };
 };
 
+/** 목업과 같은 계산으로 내는 출력 시간. 하우징 계획에 시간이 적혀 있으면 그 값을 따른다 */
+export const shapeEstimator: PrintEstimator = (region, project) => {
+  const box = regionBox(region, project.productForm);
+  if (!box) return null;
+  const size = [0, 1, 2].map((k) => box.max[k] - box.min[k]) as [number, number, number];
+  const sizeMm = size.map((v) => Math.round(v)) as [number, number, number];
+  if (region.timeHours != null && region.timeHours > 0) return { minutes: Math.round(region.timeHours * 60), sizeMm, basis: "housing_time" };
+  const [x, y, z] = size;
+  if (!(x > 0 && y > 0 && z > 0)) return null;
+  const wall = Math.max(0.8, region.material.thicknessMm ?? 2);
+  const [ix, iy, iz] = [x - 2 * wall, y - 2 * wall, z - wall];
+  const hollow = ix > 0 && iy > 0 && iz > 0;
+  const estimate = estimatePrint({ sizeMm: size, volumeMm3: x * y * z - (hollow ? ix * iy * iz : 0), areaMm2: 2 * x * y + 2 * (x + y) * z + (hollow ? 2 * (ix + iy) * iz : 0), overhangMm3: 0 });
+  return { minutes: Math.max(5, Math.round(estimate.minutes.mid / 5) * 5), sizeMm, basis: "estimator" };
+};
+
 const key = Symbol.for("dalgeurak.printEstimator");
-/** 출력 추정기를 끼운다. null이면 임시 계산으로 돌아간다 */
+/** 출력 추정기를 바꿔 끼운다. null이면 기본(shapeEstimator)으로 돌아간다 */
 export function setPrintEstimator(estimator: PrintEstimator | null) { (globalThis as Record<symbol, unknown>)[key] = estimator; }
-const current = (): PrintEstimator => ((globalThis as Record<symbol, unknown>)[key] as PrintEstimator | null | undefined) ?? stubEstimator;
+const current = (): PrintEstimator => ((globalThis as Record<symbol, unknown>)[key] as PrintEstimator | null | undefined) ?? shapeEstimator;
 
 /** 프린터 판 크기: 하우징 계획에 적힌 프린터 → 다니는 메이커스페이스 */
 function bedOf(project: Pick<LocalProject, "housing" | "workflow">): [number, number, number] | null {

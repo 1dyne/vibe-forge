@@ -330,7 +330,7 @@ describe("도구에 걸린 자리 (사만다 시드를 실제 도구로)", () =>
       const r = await tool(call.tool, JSON.parse(JSON.stringify(call.args).replaceAll("$PROJECT", id)));
       expect(r.isError, `${call.tool}: ${r.content?.[0]?.text}`).toBeFalsy();
       if (call.tool === "create_project") id = r.structuredContent!.id as string;
-      // 사람이 아이디어 정리를 보고 '빌드 시작'을 누른다 (그 전에는 설계 도구가 거절된다)
+      // 사람이 아이디어 정리를 보고 '설계 받기'를 누른다 (그 전에는 설계 도구가 거절된다)
       if (call.tool === "set_project_scope") expect((await pressBuildStart(token, id)).status).toBe(200);
       texts[call.tool] = r.content[0].text;
     }

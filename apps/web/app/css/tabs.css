@@ -145,25 +145,104 @@
   .chat-header h1{font-size:16px}
 }
 
-/* ── 어두운 화면 ─────────────────────────────────────────────────────────────
-   뼈대(위 띠·목록·탭 화면·대화·입력칸)만 어둡게 한다. 자세히 보기의 문서와 설정 창은 밝은 종이 그대로 둔다. */
-@media(prefers-color-scheme:dark){
-  .forge-app{color-scheme:dark;--bg:#141a19;--paper:#181f1e;--card:#1e2726;--ink:#e6eeeb;--ink-strong:#dfe9e6;--muted:#93a5a0;--line:#2a3533;--edge:#34413e;--soft:#232e2c;--wash:#22302d;--user-bubble:#2a3331;--tab-line:#2a3533;--mint-ink:#123b34;--danger:#f0928c;color:var(--ink)}
-  .forge-app .modal-backdrop,.forge-app .artifact-panel,.forge-app .tour-layer,.forge-app dialog{color-scheme:light;--bg:#f3f8f6;--paper:#fcfefd;--card:#fff;--ink:#182321;--ink-strong:#1f2e2b;--muted:#5a6c68;--line:#e2ece8;--edge:#d5e3de;--soft:#ebf4f1;--wash:#e6f2ef;--user-bubble:#eceeed;--danger:#b34d4a;color:var(--ink)}
-  .forge-app .top-bar,.forge-app .sidebar,.forge-app.resizable-workspace{background:var(--bg);color:var(--ink)}
-  .forge-app .chat-panel,.forge-app .composer-area{background:var(--paper)}
-  .forge-app .top-bar .brand,.forge-app .chat-header h1,.forge-app .folder-name,.forge-app .new-project,.forge-app .top-nav a,.forge-app .top-nav button,.forge-app .sidebar-bottom,.forge-app .sidebar-bottom button,.forge-app .nav-caption{color:var(--ink)}
-  .forge-app .composer{background:var(--card);border-color:var(--edge);box-shadow:none}
-  .forge-app .composer textarea{color:var(--ink)}
-  .forge-app .chat-message.assistant .message-body>.message-text{background:#20302d;color:var(--ink)}
-  .forge-app .chat-message .message-text,.forge-app .message-meta strong{color:var(--ink)}
-  .forge-app .tab-side input{background:var(--card);color:var(--ink);border-color:var(--edge);color-scheme:dark}
-  .forge-app .chat-scroll button:not(.tab-primary),.forge-app .composer .attach,.forge-app .chat-scroll details,.forge-app .chat-scroll summary{background:var(--card);color:var(--ink);border-color:var(--edge)}
-  .forge-app .composer .send:not(:disabled){background:var(--mint);color:var(--mint-ink)}
-  .forge-app .tab-row>button.quiet-yes,.forge-app .done-mark,.forge-app .goal small,.forge-app .goal .ink-icon,.forge-app .answers button[aria-pressed=true]{color:var(--mint)}
-  .forge-app .tab-row>button.strong,.forge-app .answer-form button.strong,.forge-app .shop .tab-button{color:#141a19}
-  .forge-app .active-folder .folder-heading,.forge-app .folder-heading:hover{background:var(--soft)}
-  .forge-app .nav-toggle{background:var(--card);border-color:var(--edge);color:var(--ink)}
-}
+/* 화면은 밝은 것 하나다. 기기의 어두운 설정을 따라 뼈대만 어두워지면 문서·설정·목업과 섞여 보여서, 저절로 바뀌는 규칙을 두지 않는다. */
 .connector-composer.is-quiet{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px}
 .connector-composer.is-quiet p{margin:0;font-size:14px}
+
+/* ── 누르는 자리는 44px 이상 ── */
+.forge-app .icon-button{width:44px;height:44px}
+.tab-bar button{height:44px}
+.tab-row>button,.tab-button,.exits>button:not(.tab-primary){min-height:44px}
+.tab-row>button.ghost,.tab-card>header .ghost{min-height:44px}
+.warn-chips>button{min-height:44px}
+.date-field input{min-height:44px}
+.answer-form input,.answer-form button{min-height:44px}
+.forge-app .top-bar .brand{min-height:44px}
+.forge-app .my-workshop{min-height:44px;display:inline-flex;align-items:center;gap:6px;padding:0 12px}
+.forge-app .nav-toggle{width:44px;height:44px}
+.forge-app .composer .attach,.forge-app .composer .send{width:44px;height:44px;min-width:44px;display:grid;place-items:center;padding:0;border-radius:12px}
+.forge-app .message-actions button{min-height:44px;padding:0 10px}
+.forge-app .folder-rename-button,.forge-app .folder-delete,.forge-app .nav-close{min-width:44px;min-height:44px}
+.forge-app .new-project,.forge-app .me-button,.forge-app .credit-line,.forge-app .projects-toggle,.forge-app .folder-name{min-height:44px}
+.forge-app .doc-chips button,.forge-app .turn-steps summary{min-height:44px}
+.forge-app .turn-steps summary{display:flex;align-items:center}
+.forge-app .fold-card>summary,.forge-app .fold-toggle{min-height:44px}
+.tab-bar-wrap{display:contents}
+@media(max-width:600px){.tab-bar button{height:44px}}
+
+/* 조 단추와 서랍 */
+.jo-button img{display:block;object-fit:contain}
+.jo-button em{position:absolute;right:2px;top:2px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:var(--mint);color:var(--mint-ink);font-style:normal;font-size:11px;font-weight:700;line-height:17px;text-align:center}
+.jo-sheet-layer{position:fixed;inset:0;z-index:60;background:#1f2e2b40;display:flex;align-items:flex-end;justify-content:center}
+.jo-sheet{position:relative;width:100%;height:min(82dvh,680px);background:var(--paper,#fcfefd);border-radius:20px 20px 0 0;padding:18px 16px calc(14px + env(safe-area-inset-bottom));box-shadow:0 -12px 40px #0000001f;display:flex;flex-direction:column;min-height:0;outline:0;animation:jo-up .2s ease-out}
+.jo-sheet-grip{position:absolute;left:50%;top:7px;width:38px;height:4px;margin-left:-19px;border-radius:2px;background:var(--edge,#d5e3de)}
+@keyframes jo-up{from{transform:translateY(24px);opacity:.6}to{transform:none;opacity:1}}
+@media(min-width:760px){
+  .jo-sheet-layer{align-items:stretch;justify-content:flex-end;background:#1f2e2b26}
+  .jo-sheet{width:400px;height:auto;border-radius:0;padding:18px 18px 16px;box-shadow:-12px 0 40px #0000001a;animation:jo-in .2s ease-out}
+  .jo-sheet-grip{display:none}
+}
+@keyframes jo-in{from{transform:translateX(24px);opacity:.6}to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:reduce){.jo-sheet{animation:none}}
+
+/* 글 속의 낱말, 한 일 한 줄: 누르면 조에게 묻는다 */
+.forge-app .term-button{display:inline;padding:0;margin:0;border:0;border-radius:0;background:transparent;box-shadow:none;font:inherit;color:inherit;cursor:pointer;text-decoration:underline dotted var(--mint-ink);text-decoration-thickness:1.5px;text-underline-offset:3px}
+.forge-app .term-button:hover{background:color-mix(in srgb,var(--mint) 30%,transparent)}
+.forge-app .turn-steps li{align-items:center}
+.forge-app .tp-ask{flex:1;min-width:0;min-height:44px;padding:0;border:0;background:transparent;box-shadow:none;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.forge-app .tp-ask:hover{text-decoration:underline;text-underline-offset:3px}
+
+/* 내 차례: 한 줄에 확인할 것 하나 */
+.calls-modal header h2{display:flex;align-items:center;gap:8px}
+.calls-modal header h2 .turn-badge{position:static}
+.calls-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.calls-list button{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:0 12px 0 14px;border:1px solid var(--edge);border-radius:12px;background:var(--card,#fff);color:var(--ink);box-shadow:none;cursor:pointer;text-align:left}
+.calls-list button:hover{background:var(--soft)}
+.calls-list button span{flex:1;min-width:0}
+.calls-list button b{font-size:15px;font-weight:600}
+.calls-list button em{flex:none;font-style:normal;font-size:12.5px;color:var(--muted)}
+.calls-list button svg{flex:none;transform:rotate(-90deg);color:var(--muted)}
+.calls-empty{padding:18px 0;text-align:center}
+[data-call].call-here,.call-here>.tab-card,.call-here>section{outline:2px solid var(--mint);outline-offset:3px;border-radius:14px;transition:outline-color .3s}
+
+/* 잔액·한도: 한 줄과 할 일 하나 */
+.send-stopped{display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:6px 6px 6px 14px;border:1px solid var(--edge);border-radius:14px;background:var(--card,#fff)}
+.send-stopped b{flex:1;min-width:0;font-size:14.5px;font-weight:600}
+.send-stopped .strong{min-height:44px;padding:0 16px;border:0;border-radius:12px;background:var(--mint);color:var(--mint-ink);font-size:14px;font-weight:700;box-shadow:none;cursor:pointer}
+
+/* 상상하기: 3D 목업 자리 */
+.tab-mock{border:1px solid var(--tab-line);border-radius:14px;overflow:hidden}
+.tab-empty.is-link{width:100%;cursor:pointer;background:transparent;box-shadow:none;font:inherit}
+.tab-empty.is-loading{min-height:210px;animation:tab-pulse 1.4s ease-in-out infinite}
+@keyframes tab-pulse{50%{opacity:.5}}
+.sheet .stats{border-top:1px solid var(--tab-line);padding:10px 14px}
+.stats .is-warn{color:var(--danger)}
+.forge-app .tab-primary.is-quiet{background:transparent;border:1px solid var(--edge);color:var(--muted);font-weight:500;min-height:46px;font-size:14.5px}
+.forge-app .tab-primary.is-quiet:hover:not(:disabled){background:var(--soft);color:var(--ink);filter:none}
+
+/* 만들기: 올리기 카드의 증상 고르기 */
+.upload-symptom{display:flex;flex-direction:column;gap:8px}
+.symptoms{display:flex;flex-wrap:wrap;gap:6px}
+.symptoms button{min-height:44px;padding:0 13px;border:1px solid var(--edge);border-radius:12px;background:var(--card,#fff);color:var(--ink);font-size:13.5px;box-shadow:none;cursor:pointer}
+.symptoms button:hover{background:var(--soft)}
+.upload-fixed{display:flex;align-items:center;gap:6px;color:var(--mint-ink)!important;font-weight:600}
+.upload-fixed .ghost{margin-left:auto;min-height:44px;padding:0 10px;border:0;background:transparent;box-shadow:none;color:var(--ink);font-size:13.5px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.forge-app .tab-side .bg-root,.forge-app .tab-side [data-theme]{max-width:none;padding:0;background:transparent}
+
+/* 설정의 지름길 */
+.settings-quick{margin-bottom:6px}
+.settings-quick button{border-color:#9DD2C8}
+.forge-app .helper-composer .composer-tools button.attach{width:44px;height:44px;display:grid;place-items:center}
+.forge-app .msg-actions button{min-height:44px;padding:0 10px}
+.forge-app .turn-steps{border:0;background:transparent;padding:0}
+.forge-app .turn-steps summary{display:inline-flex;align-items:center;min-height:44px;padding:0 14px}
+.account-hub .hub-tabs button{min-height:44px}
+.account-hub .hub-save button,.account-hub button.primary{min-height:44px}
+.link-chip button{min-height:44px;padding:0 14px}
+.account-hub summary,.helper-composer summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+.setup-wizard .term-link,.account-hub .term-link{display:inline-flex;align-items:center;min-height:44px}
+.setup-wizard header button,.account-hub>header button,.profile-modal>header button{min-width:44px;min-height:44px}
+.term-button{padding-block:10px;margin-block:-10px;min-width:44px;text-align:center}
+@media(pointer:coarse){.start-checklist button{min-height:44px}}
+@media(pointer:coarse){.back-to-status,.workbench-head button,.doc-actions button,.doc-actions a,.doc-foot button{min-height:44px;display:inline-flex;align-items:center}}
+.setup-wizard .copy-button{min-height:44px}

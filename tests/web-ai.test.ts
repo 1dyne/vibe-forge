@@ -104,7 +104,7 @@ describe("웹 안의 AI · 도구 고리", () => {
     const byTool = (tool: string) => s.calls.find((c) => c.tool === tool)!;
     // 커넥터 경로: 시드를 그대로 부른다
     const connector = await person("커넥터");
-    // 커넥터에서는 분석을 저장한 뒤 사람이 화면에서 '빌드 시작'을 누른다
+    // 커넥터에서는 분석을 저장한 뒤 사람이 화면에서 '설계 받기'를 누른다
     expect((await mcp(connector.token, "set_project_scope", JSON.parse(JSON.stringify(byTool("set_project_scope").args).replaceAll("$PROJECT", connector.projectId)))).isError).toBeFalsy();
     expect((await pressBuildStart(connector.token, connector.projectId)).status).toBe(200);
     for (const tool of ["set_maker_profile", "set_product_form", "set_build_plan", "submit_circuit", "set_housing_plan", "set_assembly_guide"]) {
@@ -131,8 +131,8 @@ describe("웹 안의 AI · 도구 고리", () => {
     ];
     const fake = scriptedModel(steps);
     setWebAiModelFactory(() => fake);
-    // 분석 먼저: 빌드 시작 전에 '조립 설명서 받기'를 누르면 이 턴은 아이디어 분석만 만든다(빌드 시작으로 인정하지 않는다)
-    const first = scriptedModel([{ tools: [{ name: "set_project_scope", input: args("set_project_scope") }] }, { text: "아이디어를 정리했어요. 화면에서 보고 빌드 시작을 눌러 주세요." }]);
+    // 분석 먼저: 설계 받기 전에 '조립 설명서 받기'를 누르면 이 턴은 아이디어 분석만 만든다(설계 받기으로 인정하지 않는다)
+    const first = scriptedModel([{ tools: [{ name: "set_project_scope", input: args("set_project_scope") }] }, { text: "아이디어를 정리했어요. 화면에서 보고 설계 받기를 눌러 주세요." }]);
     setWebAiModelFactory(() => first);
     const early = await say(web.token, { projectId: web.projectId, text: "내 조립 설명서를 만들어 주세요", channel: "main", instruction: true });
     expect(early.status).toBe(200);
@@ -143,7 +143,7 @@ describe("웹 안의 AI · 도구 고리", () => {
     expect(mid.scope?.analysis).toBeTruthy();
     expect(mid.buildStart?.startedAt ?? null).toBeNull();
     expect(mid.productForm).toBeFalsy();
-    // 사람이 분석을 보고 '빌드 시작'을 누른 뒤에야 조립 설명서 턴이 된다
+    // 사람이 분석을 보고 '설계 받기'를 누른 뒤에야 조립 설명서 턴이 된다
     expect((await pressBuildStart(web.token, web.projectId)).status).toBe(200);
     setWebAiModelFactory(() => fake);
     const before = (await ensureStartCredit(web.userId)).balanceUsd;
@@ -159,7 +159,7 @@ describe("웹 안의 AI · 도구 고리", () => {
     const a = (await getProjectAs(connector))!;
     const b = (await getProjectAs(web))!;
     expect(designOf(b)).toEqual(designOf(a));
-    // 빌드 시작 문: 커넥터 쪽은 사람이 '빌드 시작'을 눌렀고, 웹 쪽도 분석을 본 뒤 사람이 '빌드 시작'을 눌렀다
+    // 설계 받기 문: 커넥터 쪽은 사람이 '설계 받기'를 눌렀고, 웹 쪽도 분석을 본 뒤 사람이 '설계 받기'를 눌렀다
     expect(a.buildStart).toMatchObject({ by: "person" });
     expect(b.buildStart).toMatchObject({ by: "person" });
     expect(b.buildStart!.startedAt).toBeTruthy();
@@ -188,7 +188,7 @@ describe("웹 안의 AI · 도구 고리", () => {
     const web = await person("막힘 남기기");
     const args = (tool: string) => JSON.parse(JSON.stringify(s.calls.find((c) => c.tool === tool)!.args).replaceAll("$PROJECT", web.projectId));
     const broken = { ...args("set_housing_plan"), regions: [] };
-    // 분석을 저장하고 사람이 '빌드 시작'을 누른 뒤의 조립 설명서 턴이다
+    // 분석을 저장하고 사람이 '설계 받기'를 누른 뒤의 조립 설명서 턴이다
     expect((await mcp(web.token, "set_project_scope", args("set_project_scope"))).isError).toBeFalsy();
     expect((await pressBuildStart(web.token, web.projectId)).status).toBe(200);
     setWebAiModelFactory(() => scriptedModel([

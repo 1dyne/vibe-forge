@@ -102,7 +102,7 @@ async function session(name: string) {
 }
 type S = Awaited<ReturnType<typeof session>>;
 
-/** 회로 앞의 일들(분석 → 사람의 빌드 시작 → 프로필 → 형태 → 설계도)을 짧게 채우고 회로를 낸다 */
+/** 회로 앞의 일들(분석 → 사람의 설계 받기 → 프로필 → 형태 → 설계도)을 짧게 채우고 회로를 낸다 */
 async function projectWith(s: S, name: string, board: { choice: string; model: string }, blueprint: J) {
   const idea = `${name}을 만들어요. 장치마다 코드를 따로 써요.`;
   const created = await s.ok("create_project", { idea, plan: { projectName: name, oneLiner: idea.slice(0, 60), reply: "어떤 물건인지 먼저 자리를 잡아 볼게요.", slotUpdates: [], tasks: [] } });

@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { NextRequest } from "next/server";
-import { checkReadiness, deriveBuildGuide, effectiveSteps, emptyState, ensureBuildGuide, guideBrief, josa, recordStep, reportStuck, resolveStuck, setPrintEstimator, stepDiagram, symptomsFor, viewBuildGuide, GuideError, StuckError, type BuildGuide, type GuideStep } from "../apps/web/lib/build-guide";
+import { checkReadiness, deriveBuildGuide, effectiveSteps, emptyState, ensureBuildGuide, guideBrief, josa, recordStep, reportStuck, resolveStuck, setPrintEstimator, stubEstimator, stepDiagram, symptomsFor, viewBuildGuide, GuideError, StuckError, type BuildGuide, type GuideStep } from "../apps/web/lib/build-guide";
 import type { LocalProject } from "../apps/web/lib/project-types";
 import { bandProject, samProject } from "./build-guide-fixtures";
 import { pressBuildStart } from "./build-gate";
@@ -30,7 +30,10 @@ describe("만들기 가이드: 자리 나누기", () => {
   });
 
   it("출력이 하루에 안 끝나면 맡겨 두고, 다음 자리에서 하우징을 한다 (사만다)", () => {
-    const guide = deriveBuildGuide(samProject());
+    // 기본 추정기는 목업과 같은 계산이다(basis: estimator). 여기서는 하루에 안 끝나는 긴 출력을 보려고 임시 계산을 끼운다
+    expect(deriveBuildGuide(samProject()).print.jobs.every((j) => j.basis === "estimator" && j.minutes! > 0)).toBe(true);
+    setPrintEstimator(stubEstimator);
+    const guide = (() => { try { return deriveBuildGuide(samProject()); } finally { setPrintEstimator(null); } })();
     expect(guide.print).toMatchObject({ where: "makerspace", totalMinutes: 225 });
     expect(guide.print.jobs.every((j) => j.basis === "rough")).toBe(true);
     expect(guide.sessions.map((s) => s.title)).toEqual(["1일차", "2일차"]);

@@ -4,20 +4,29 @@ import type { LocalProject } from "../lib/project-types";
 import { boardCatalogId, boardFlashFor, hasSketch } from "../lib/firmware-shared";
 import { firmwareOf, lastFlash } from "../lib/firmware-notes";
 import { flasher, fromBase64, isMobile, pickPort, serialApi, sha256Hex, type WebSerialPort } from "../lib/esp-flasher";
+import type { JoEntry } from "../lib/jo-chat";
 import { IconCheck, IconUndo, IconUpload } from "./icons";
 
 // 만들기 탭의 "코드 올리기" 카드. 코드는 한 번에 끝나지 않는다: 올려 보고, 안 되면 고쳐서 다시 올린다.
 //   다시 올리기 → (보드에 올라감) → 됐어요 / 아직이에요 → 아직이면 대장에게 넘어가 고친 뒤 다시 올리기
 // 컴파일과 올리기는 이미 있는 길을 그대로 부른다(app/firmware-flash.tsx와 같은 주소·같은 기록).
 // 긴 설명·시리얼 창·Arduino IDE 안내는 자세히 보기의 테스트 화면에 그대로 있다.
+// 아직이에요: 증상 하나를 고르면 그 증상과 함께 대장에게 넘어간다. 대장이 코드를 고치면 "왜 안 됐는지"로 조에게 물을 수 있다.
 
-type Phase = "idle" | "port" | "making" | "sending" | "ask" | "failed";
+/** 올렸는데 안 될 때 고르는 증상. 대장에게 그대로 간다 */
+const SYMPTOMS = ["안 켜져요", "반응 없어요", "값이 이상해요", "멈춰요", "다르게 움직여요"] as const;
+type Pending = { symptom: string; codeAt: string | null; at: string };
+const pendingKey = (id: string) => `forge-upload-pending-${id}`;
+const readPending = (id: string): Pending | null => { try { const raw = localStorage.getItem(pendingKey(id)); return raw ? JSON.parse(raw) as Pending : null; } catch { return null; } };
+
+type Phase = "idle" | "port" | "making" | "sending" | "ask" | "symptom" | "failed";
 type Image = { name: string; offset: number; data: Uint8Array };
 
-export default function UploadCard({ project, onProject, onAsk, onDetail }: {
+export default function UploadCard({ project, onProject, onAsk, onDetail, onJo }: {
   project: LocalProject; onProject: (p: LocalProject) => void;
   /** 대장에게 말을 보낸다 (아직 안 될 때) */ onAsk: (text: string) => void;
   /** 긴 안내가 있는 화면을 연다 */ onDetail: () => void;
+  /** 조에게 묻는다 (고쳐진 코드가 왜 안 됐는지) */ onJo?: (entry: JoEntry) => void;
 }) {
   const count = firmwareOf(project).flashes.length;
   const last = lastFlash(project);
@@ -93,16 +102,42 @@ export default function UploadCard({ project, onProject, onAsk, onDetail }: {
   }
 
   const working = phase === "port" || phase === "making" || phase === "sending";
-  const notYet = (text: string) => { setPhase("idle"); setLine("대장에게 전달"); onAsk(text); };
+  // 아직이에요 → 증상 고르기 → 대장에게. 그때의 코드 시각을 적어 두고, 달라지면 고쳐진 것으로 본다
+  const codeAt = project.codeSpace?.updatedAt ?? null;
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [note, setNote] = useState("");
+  useEffect(() => { setPending(readPending(project.id)); setPhase("idle"); setLine(""); }, [project.id]);
+  const fixed = !!pending && pending.codeAt !== codeAt;
+  const clearPending = () => { setPending(null); try { localStorage.removeItem(pendingKey(project.id)); } catch { /* 저장소는 없어도 된다 */ } };
+  const notYet = (symptom: string) => {
+    const said = [symptom, note.trim()].filter(Boolean).join(" · ");
+    const next: Pending = { symptom: said, codeAt, at: new Date().toISOString() };
+    setPending(next); try { localStorage.setItem(pendingKey(project.id), JSON.stringify(next)); } catch { /* 저장소는 없어도 된다 */ }
+    setPhase("idle"); setLine("대장에게 보냄"); setNote("");
+    onAsk(`코드를 ${count ? `${count}번째 ` : ""}올렸는데 아직 안 돼요.\n증상: ${said}${board ? `\n보드: ${board.boardName}` : ""}${last?.version ? `\n올린 버전: ${last.version}` : ""}\n코드에서 고칠 곳을 찾아 고쳐 주세요.`);
+  };
+  const whyFailed = async () => {
+    if (!onJo || !pending) return;
+    const screen = await fetch(`/api/code/${project.id}`, { cache: "no-store" }).then((r) => r.ok ? r.json() : null).catch(() => null);
+    const file = screen?.aiBatch?.files?.[0] as { path: string; before: string | null; after: string | null } | undefined;
+    onJo({ kind: "fix", summary: pending.symptom.slice(0, 200), ...(file ? { file: file.path.slice(0, 120), ...(file.before ? { before: file.before.slice(0, 1200) } : {}), ...(file.after ? { after: file.after.slice(0, 1200) } : {}) } : {}) });
+  };
+  const ok = () => { clearPending(); setPhase("idle"); setLine(""); };
   return <section className="tab-card upload-card" aria-label="코드 올리기">
     <header><IconUpload size={18} /><b>코드 올리기</b><span className="count" title="올린 횟수">{count}회</span></header>
-    {(line || why) && <p className="upload-line" role="status">{line || why}{phase === "sending" && percent > 0 ? ` ${percent}%` : ""}</p>}
-    {phase === "ask"
-      ? <div className="tab-row"><button type="button" className="quiet-yes" onClick={() => { setPhase("idle"); setLine(""); }}><IconCheck /> 됐어요</button><button type="button" onClick={() => notYet(`코드를 ${count}번째 올렸는데 아직 안 돼요.`)}>아직이에요</button></div>
+    {(line || why) && phase !== "symptom" && <p className="upload-line" role="status">{line || why}{phase === "sending" && percent > 0 ? ` ${percent}%` : ""}</p>}
+    {fixed && phase !== "symptom" && <p className="upload-fixed" role="status"><IconCheck /> 고침{onJo && <button type="button" className="ghost" onClick={() => void whyFailed()}>왜 안 됐는지</button>}</p>}
+    {phase === "symptom"
+      ? <div className="upload-symptom">
+        <div className="symptoms" role="group" aria-label="증상">{SYMPTOMS.map((x) => <button key={x} type="button" onClick={() => notYet(x)}>{x}</button>)}</div>
+        <div className="answer-form"><input value={note} maxLength={120} placeholder="다른 증상" aria-label="다른 증상" onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && note.trim()) notYet(""); }} /><button type="button" className="strong" disabled={!note.trim()} onClick={() => notYet("")}>보내기</button></div>
+      </div>
+      : phase === "ask"
+      ? <div className="tab-row"><button type="button" className="quiet-yes" onClick={ok}><IconCheck /> 됐어요</button><button type="button" onClick={() => setPhase("symptom")}>아직이에요</button></div>
       : <div className="tab-row">
         {here ? <button type="button" disabled={working} onClick={() => void upload()}><IconUpload /> {working ? "올리는 중" : count ? "다시 올리기" : "올리기"}</button>
-          : <button type="button" onClick={onDetail}>방법 보기</button>}
-        {!here && sketch && <><button type="button" className="quiet-yes" onClick={() => void record({ method: "ide", ok: true, version: last?.version ?? null }).then(() => setLine("기록 완료"))}><IconCheck /> 됐어요</button><button type="button" onClick={() => { void record({ method: "ide", ok: false, version: last?.version ?? null }); notYet("코드를 올렸는데 아직 안 돼요."); }}>아직이에요</button></>}
+          : <button type="button" onClick={onDetail}>올리는 법</button>}
+        {!here && sketch && <><button type="button" className="quiet-yes" onClick={() => void record({ method: "ide", ok: true, version: last?.version ?? null }).then(() => { clearPending(); setLine("기록 완료"); })}><IconCheck /> 됐어요</button><button type="button" onClick={() => { void record({ method: "ide", ok: false, version: last?.version ?? null }); setPhase("symptom"); }}>아직이에요</button></>}
         {!!project.codeSpace && count > 0 && !reverted && <button type="button" className="ghost" disabled={working} onClick={() => void revert()} title="앞 것으로 되돌리기"><IconUndo /> 되돌리기</button>}
       </div>}
   </section>;

@@ -78,10 +78,10 @@ async function handlePOST(request: NextRequest) {
       // 되묻지 않기: 사람의 말에서 맡긴 것("어림으로", "알아서 정해 주세요")과 링크를 읽어 적고, 그걸로 답이 된 질문 카드를 닫는다 (lib/known.ts)
       notePersonText(p, input.text, randomUUID, new Date().toISOString());
     });
-    // '조립 설명서 받기'도 분석을 먼저 보여 준다. 아직 사람이 '빌드 시작'을 누르지 않았으면 이 턴은 아이디어 분석만 만들고,
-    // 사람이 분석을 보고 빌드 시작을 누른 뒤에 다시 눌러야 조립 설명서를 만든다. 이 단추가 빌드 시작을 대신하지 않는다.
+    // '조립 설명서 받기'도 분석을 먼저 보여 준다. 아직 사람이 '설계 받기'를 누르지 않았으면 이 턴은 아이디어 분석만 만들고,
+    // 사람이 분석을 보고 설계 받기를 누른 뒤에 다시 눌러야 조립 설명서를 만든다. 이 단추가 설계 받기를 대신하지 않는다.
     // 화면은 아이디어 정리가 끝난 뒤에만 이 단추를 보인다(lib/suggest.ts wantsInstruction). 서버도 같은 규칙으로 본다:
-    // 분석이 없거나 빌드 시작 전이면, 단추로 온 요청이라도 조립 설명서를 만들지 않는다.
+    // 분석이 없거나 설계 받기 전이면, 단추로 온 요청이라도 조립 설명서를 만들지 않는다.
     const analysisFirst = !!(project && input.instruction && !ideaBuildingDone(project));
     const instruction = !!input.instruction && !analysisFirst;
     if (path === "server") {

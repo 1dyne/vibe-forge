@@ -96,7 +96,7 @@ const wireStep = { title: "표시등 잇기", action: "보드의 D2를 표시등
 async function start(s: S, name: string, profile: J = {}) {
   const created = await s.ok("create_project", { idea: "USB로 켜면 깜빡이는 작은 표시등 상자를 만들고 싶어요.", plan: { projectName: name, oneLiner: "USB로 켜는 표시등 상자", reply: "같이 정해 봐요.", slotUpdates: [], tasks: [] } });
   const projectId = created.structuredContent!.id as string;
-  // 빌드 시작 문: 달그락이 분석을 저장하고 사람이 '빌드 시작'을 눌러야 설계 도구가 열린다
+  // 설계 받기 문: 달그락이 분석을 저장하고 사람이 '설계 받기'를 눌러야 설계 도구가 열린다
   await analyzeAndStart(s.token, projectId, s.call);
   await s.ok("set_maker_profile", { projectId, coreBehavior: "USB를 꽂으면 표시등이 1초마다 깜빡인다", tools: ["칼", "자"], toolsConfirmed: true, firmwareExperience: "guided", printerAccess: "none", ...profile });
   return projectId;

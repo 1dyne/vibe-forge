@@ -6,7 +6,7 @@
 
 export const INSTRUCTION_TEXT = "내 조립 설명서를 만들어 주세요. 모르는 건 묻지 말고 처음 만드는 사람 기준으로 정해 주시고, 가정한 건 표시해 주세요.";
 
-// 언제 보이나: 아이디어 정리가 끝난 뒤(분석이 있고 사람이 '빌드 시작'을 누른 뒤)에만. 규칙은 lib/suggest.ts의 wantsInstruction.
+// 언제 보이나: 아이디어 정리가 끝난 뒤(분석이 있고 사람이 '설계 받기'를 누른 뒤)에만. 규칙은 lib/suggest.ts의 wantsInstruction.
 export { wantsInstruction } from "../lib/suggest";
 
 export default function InstructionCard({ path, busy, onStart, onStep }: { path: "helper" | "server" | "own" | null; busy: boolean; onStart: () => void; onStep?: () => void }) {

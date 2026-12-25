@@ -2,7 +2,7 @@ import { accountById } from "../users";
 import { creditOf, startCreditUsd } from "./credit-core";
 import { ensureMonth } from "./plan";
 import { pathFor, prefersWeb, webAiAllowed } from "./path";
-import { usdToKrw } from "./pricing";
+import { usdKrwRate, usdToKrw } from "./pricing";
 
 /** 화면에 보일 웹 안의 AI 상태. 잔액은 달러와 원 단위 어림을 함께 준다 */
 export async function webAiStatus(userId: string, helperOnline: boolean) {
@@ -17,6 +17,7 @@ export async function webAiStatus(userId: string, helperOnline: boolean) {
       chosen: prefersWeb(account),
       balanceUsd: credit.balanceUsd,
       balanceKrw: usdToKrw(credit.balanceUsd),
+      usdKrw: usdKrwRate(),
       spentUsd: credit.spentUsd,
       startUsd: startCreditUsd(),
       started: !!credit.startGrantedAt,

@@ -67,7 +67,7 @@
 .receipt-line.owned b{color:#356e62}.receipt-line .pill{margin-left:5px}.receipt .amount s{color:#9aa39e;font-weight:400}
 .scope-total .muted{font-size:12px}
 
-/* 아이디어 분석(대장 총평 · 영역별 비율 그래프 · 항목과 불꽃 · 빌드 시작). app/analysis-view.tsx
+/* 아이디어 분석(대장 총평 · 영역별 비율 그래프 · 항목과 불꽃 · 설계 받기). app/analysis-view.tsx
    영역 색은 방 색(전자회로 남색 · 기구 분홍 · 소프트웨어 파랑 · 디자인 노랑)과 같은 계열에서, 색각이 달라도 이웃끼리 구분되는 값으로 골랐다 */
 .scope-view{--an-ee:#4a51a8;--an-me:#9ea4e6;--an-sw:#1f8a70;--an-id:#c9a227;--an-flame:#e2622b;--an-flame-off:#d9ddd6}
 .scope-view .analysis>section:first-child{border-top:0;margin-top:14px;padding-top:0}

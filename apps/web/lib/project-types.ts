@@ -109,7 +109,7 @@ export type BuildResult = {
 
 export type LocalProject = {
   id: string;
-  /** 아이디어 스케치(3D 도형·그림). 설계가 아니라 이야기용 그림이라 빌드 시작 전에도 생긴다. lib/concept.ts */
+  /** 아이디어 스케치(3D 도형·그림). 설계가 아니라 이야기용 그림이라 설계 받기 전에도 생긴다. lib/concept.ts */
   concepts?: import("./concept").ConceptSketch[];
   /** 되묻지 않기: 사람이 알려 준 것·정한 것·맡긴 것("어림으로", "알아서 정해 주세요"). lib/known.ts */
   known?: import("./known").KnownEntry[];
@@ -171,7 +171,7 @@ export type LocalProject = {
   referenceBuild?: import("./reference-build/types").ReferenceBuild;
   /** 사람이 올린 외형 파일(STL·3MF·STEP)의 요약. 내용은 따로 저장한다. lib/uploads */
   uploads?: import("./uploads/types").ShapeUpload[];
-  /** 빌드 시작 문. 새 프로젝트는 startedAt null로 태어나고 사람이 '빌드 시작'을 눌러야 찬다. 이 필드가 없으면 문이 생기기 전 프로젝트라 이미 시작한 것으로 본다. analysis.ts */
+  /** 설계 받기 문. 새 프로젝트는 startedAt null로 태어나고 사람이 '설계 받기'를 눌러야 찬다. 이 필드가 없으면 문이 생기기 전 프로젝트라 이미 시작한 것으로 본다. analysis.ts */
   buildStart?: import("./analysis").BuildStart;
   buildPlan?: BuildPlan;
   productForm?: ProductForm;

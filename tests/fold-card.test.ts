@@ -42,10 +42,11 @@ describe("안내 카드 접기", () => {
     expect(readFold("k", { getItem: () => "1", setItem: () => {} })).toBeNull();
   });
 
-  it("대화 화면의 두 안내 카드가 모두 접는 틀 안에 있고, 접는 버튼과 다시 펴는 줄이 있다", () => {
+  it("대화 화면의 안내 카드가 접는 틀 안에 있고, 접는 버튼과 다시 펴는 줄이 있다", () => {
     const workspace = readFileSync(new URL("../apps/web/app/project-workspace.tsx", import.meta.url), "utf8");
     expect(workspace).toMatch(/<FoldCard projectId=\{project\.id\} kind="checklist"[^<]*<div className="intake-card">/);
-    expect(workspace).toMatch(/<FoldCard projectId=\{project\.id\} kind="instruction"[^<]*<InstructionCard/);
+    // 조립 설명서 카드는 '설계 받기' 단추 하나로 합쳐져 대화 화면에 없다
+    expect(workspace).not.toContain("<InstructionCard");
     const card = readFileSync(new URL("../apps/web/app/fold-card.tsx", import.meta.url), "utf8");
     expect(card).toContain("fold-close");
     expect(card).toContain("fold-chip");

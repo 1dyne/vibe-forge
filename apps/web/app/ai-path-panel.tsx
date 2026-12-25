@@ -9,9 +9,11 @@ import { USAGE_KEYS, USAGE_LABEL, USAGE_NONE_LABEL, type UsageKey, type UsageRep
 // 그래서 고르는 단추는 "연결 앱이 꺼져 있을 때"에만 뜻이 있고, 화면도 그렇게 말한다.
 
 type Line = { at: string; kind: "start" | "turn" | "topup" | "adjust"; what: string; usd: number; balanceUsd: number; tokens?: TokenUse };
-type View = { path: "helper" | "server" | "own"; model?: string | null; webAi: { allowed: boolean; chosen: boolean; balanceUsd: number; balanceKrw: number; spentUsd: number; startUsd: number; mock: boolean } | null; lines: Line[]; usage?: UsageReport };
+type View = { path: "helper" | "server" | "own"; model?: string | null; webAi: { allowed: boolean; chosen: boolean; balanceUsd: number; balanceKrw: number; usdKrw?: number; spentUsd: number; startUsd: number; mock: boolean } | null; lines: Line[]; usage?: UsageReport };
 
-const won = (usd: number) => { const krw = Math.round(Math.abs(usd) * 1400); return usd !== 0 && krw < 10 ? "10원 미만" : `약 ${krw.toLocaleString("ko-KR")}원`; };
+// 환율은 서버가 준다(요금 화면과 같은 값. lib/web-ai/pricing.ts의 usdKrwRate). 받기 전에는 어림 기본값.
+let RATE = 1400;
+const won = (usd: number) => { const krw = Math.round(Math.abs(usd) * RATE); return usd !== 0 && krw < 10 ? "10원 미만" : `약 ${krw.toLocaleString("ko-KR")}원`; };
 const usdText = (usd: number) => `${usd < 0 ? "−" : ""}$${Math.abs(usd).toFixed(usd !== 0 && Math.abs(usd) < 0.01 ? 4 : 2)}`;
 const USAGE_COLOR: Record<UsageKey | "none", string> = { cacheWrite: "#c2553d", cacheRead: "#e0a458", input: "#4f86c6", output: "#2e6b5c", web: "#8a63b8", research: "#3aa6a0", other: "#9aa5a0", none: "#d5dbd8" };
 const dateText = (at: string) => new Date(at).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -72,29 +74,27 @@ export default function AiPathPanel() {
     finally { setBusy(false); }
   }
   if (hidden) return null;
-  if (!view) return error ? <p className="login-error" role="alert">{error}</p> : <p className="muted">쓰는 길을 확인하고 있어요…</p>;
+  if (!view) return error ? <p className="login-error" role="alert">{error}</p> : <p className="muted">확인 중</p>;
   const ai = view.webAi;
+  if (ai?.usdKrw) RATE = ai.usdKrw;
   const who = whoAnswers(view.path, { webAllowed: !!ai?.allowed, webChosen: !!ai?.chosen, model: view.model });
   return <section className="ai-path" aria-label="누가 답하나요">
-    <h3 className="connect-subtitle">지금 누가 답하나요</h3>
-    <p className="ai-path-now" aria-live="polite"><b>{who.now}</b><small>{who.why}</small></p>
-    <ol className="ai-path-rule">
-      <li><b>연결 앱이 켜져 있으면</b> 언제나 연결 앱이 답해요. 켜기만 하면 되고, 여기서 바꿀 것은 없어요.</li>
-      <li><b>연결 앱이 꺼져 있으면</b> {ai?.allowed ? "아래에서 고른 쪽이 답해요." : "이 화면에서는 답이 오지 않아요. 이 계정은 운영자가 “웹에서 바로”를 꺼 두었어요. 커넥터를 붙인 AI 앱에서 대화할 수 있어요."}</li>
-    </ol>
+    <h3 className="connect-subtitle">답하는 AI</h3>
+    <p className="ai-path-now" aria-live="polite" title={who.why}><b>{who.now}</b></p>
+    {!ai?.allowed && <p className="muted">이 계정은 달그락 AI가 꺼져 있어요. 내 AI를 연결해 주세요.</p>}
     {ai?.allowed && <>
-      <p className="ai-path-ask">연결 앱이 꺼져 있을 때는{view.path === "helper" && <small> · 지금은 연결 앱이 켜져 있어서, 고른 것은 연결 앱을 끈 뒤부터 쓰여요</small>}</p>
-      <div className="ai-path-options" role="radiogroup" aria-label="연결 앱이 꺼져 있을 때 누가 답할지 고르기">
+      <p className="ai-path-ask">내 AI가 꺼져 있을 때</p>
+      <div className="ai-path-options" role="radiogroup" aria-label="내 AI가 꺼져 있을 때 누가 답할지">
         <label className={ai.chosen ? "on" : ""}><input type="radio" name="ai-path" checked={ai.chosen} disabled={busy} onChange={() => void choose("web")} />
-          <span><b>웹에서 바로 (달그락 AI)</b><small>따로 준비할 것이 없어요. 달그락이 AI 비용을 먼저 내고, 실제로 쓴 만큼 잔액에서 빠져요.</small></span></label>
+          <span><b>달그락 AI</b><small>설치 없음. 쓴 만큼 잔액에서 빠져요.</small></span></label>
         <label className={!ai.chosen ? "on" : ""}><input type="radio" name="ai-path" checked={!ai.chosen} disabled={busy} onChange={() => void choose("own")} />
-          <span><b>내 AI만 쓸게요 (잔액을 쓰지 않기)</b><small>연결 앱이 꺼져 있으면 이 화면의 입력창이 닫혀요. 잔액이 모르는 새 줄어드는 일이 없어요. 대화는 연결 앱을 켜거나, 커넥터를 붙인 Claude·ChatGPT 앱에서 해요.</small></span></label>
+          <span><b>내 AI만</b><small>잔액을 쓰지 않아요. 내 AI가 꺼지면 입력창이 닫혀요.</small></span></label>
       </div>
     </>}
     {error && <p className="login-error" role="alert">{error}</p>}
     {ai?.allowed && <div className="ai-balance">
-      <p><b>남은 잔액 {usdText(ai.balanceUsd)}</b> <span className="muted">({won(ai.balanceUsd)})</span>{ai.mock && <small className="muted"> · 지금은 연습 모드라 비용이 들지 않아요</small>}</p>
-      <p className="muted"><small>가입할 때 시작 한도 ${ai.startUsd.toFixed(2)}를 한 번 넣어 드려요. 첫 설계와 몇 번의 대화에 쓸 수 있는 만큼이에요. 충전은 곧 열려요. 원 금액은 1달러 1,400원으로 어림한 값이에요.</small></p>
+      <p><b>잔액 {usdText(ai.balanceUsd)}</b> <span className="muted">({won(ai.balanceUsd)})</span>{ai.mock && <small className="muted"> · 연습 모드</small>}</p>
+      <p className="muted"><small>시작 한도 ${ai.startUsd.toFixed(2)} · 1달러 {RATE.toLocaleString("ko-KR")}원 어림</small></p>
       {view.usage && <UsageBreakdown usage={view.usage} />}
       {view.lines.length > 0 && <details className="ai-lines"><summary>쓴 기록 보기</summary>
         <table><thead><tr><th>언제</th><th>무엇에</th><th>얼마</th><th>남은 잔액</th></tr></thead><tbody>

@@ -9,7 +9,7 @@ import { workflowFor } from "./workflow";
 // 사람이 지금 할 일을 한 줄로 모은다.
 //
 // 사람에게 넘어온 일은 여러 자리에 흩어져 있었다: 작업 카드의 '내 차례'(대장간마다), 대장 방에만
-// 보이는 승인 단추(빌드 시작·회로·목업), 작업대 아래쪽의 수정안, '작업목록' 파일 안의 확인할 일,
+// 보이는 승인 단추(설계 받기·회로·목업), 작업대 아래쪽의 수정안, '작업목록' 파일 안의 확인할 일,
 // 부품목록의 살 것, '기다리는 것'의 도착 확인. 어느 방에 있느냐에 따라 보이는 것이 달라서
 // "내가 뭘 해야 하지?"에 한 번에 답하는 자리가 없었다. 여기서 한 목록으로 만든다.
 // 새 사실을 만들지 않는다: 이미 저장된 상태에서 세기만 한다.
@@ -30,7 +30,7 @@ export function myTodos(project: LocalProject, now = Date.now()): MyTodo[] {
   const board = viewBoard(boardOf(project), now);
 
   // 1) 승인: 사람만 누를 수 있고, 누르기 전에는 다음 일이 열리지 않는다
-  if (gateState(project) === "need_person") out.push({ id: "approve:build", kind: "approve", title: "아이디어 분석을 보고 빌드 시작 누르기", detail: "누르기 전에는 달그락들이 설계를 시작하지 않아요.", go: { kind: "room", room: "chief" }, from: "chief" });
+  if (gateState(project) === "need_person") out.push({ id: "approve:build", kind: "approve", title: "아이디어 분석을 보고 설계 받기 누르기", detail: "누르기 전에는 달그락들이 설계를 시작하지 않아요.", go: { kind: "room", room: "chief" }, from: "chief" });
   else if (workflow.phase === "circuit" && project.build) out.push({ id: "approve:circuit", kind: "approve", title: "회로 확인하고 승인하기", detail: "승인하면 부품이 확정되고 3D 목업으로 넘어가요.", go: { kind: "room", room: "chief" }, from: "chief" });
   else if (workflow.phase === "mockup") out.push({ id: "approve:mockup", kind: "approve", title: "3D 목업 확인하고 승인하기", detail: "승인하면 달그락들에게 작업을 나눠요.", go: { kind: "room", room: "chief" }, from: "chief" });
 

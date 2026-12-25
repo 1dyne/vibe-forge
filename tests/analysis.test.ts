@@ -1,4 +1,4 @@
-// 아이디어 분석과 빌드 시작 문: 영역별 비율(합 100) · 항목과 불꽃 · 대장 총평 → 사람이 '빌드 시작' → 영역별 작업.
+// 아이디어 분석과 설계 받기 문: 영역별 비율(합 100) · 항목과 불꽃 · 대장 총평 → 사람이 '설계 받기' → 영역별 작업.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -32,7 +32,7 @@ beforeAll(async () => {
 afterAll(async () => { vi.unstubAllEnvs(); await rm(folder, { recursive: true, force: true }); });
 
 const plan = { projectName: "동작 추적기", oneLiner: "몸에 차는 센서", reply: "좋아요", slotUpdates: [], tasks: [] };
-const GATE_WORDS = "아이디어 정리를 보고 빌드 시작을 눌러 주세요";
+const GATE_WORDS = "아이디어 정리를 보고 설계 받기를 눌러 주세요";
 
 async function setup(name: string) {
   const { user, token } = await createUser(name, false);
@@ -94,7 +94,7 @@ describe("분석 저장 (set_project_scope의 analysis)", () => {
     expect((await s.read(s.id)).scope).toBeUndefined();
   });
 
-  it("저장하면 영역·항목·불꽃·총평이 남고, 급 안내의 난이도는 총평의 불꽃을 따르고, 다음 할 일은 사람의 빌드 시작이다", async () => {
+  it("저장하면 영역·항목·불꽃·총평이 남고, 급 안내의 난이도는 총평의 불꽃을 따르고, 다음 할 일은 사람의 설계 받기이다", async () => {
     const s = await setup("분석 저장 2");
     const fresh = await s.call("get_project", { projectId: s.id });
     expect((fresh.structuredContent as any).buildStart.state).toBe("need_analysis");
@@ -105,8 +105,8 @@ describe("분석 저장 (set_project_scope의 analysis)", () => {
     expect(text(saved)).toContain("사람만 누를 수 있어요");
     const data = saved.structuredContent as any;
     expect(data.buildStart).toMatchObject({ state: "need_person", open: false, startedAt: null });
-    expect(data.next).toContain("'빌드 시작'을 누르면 영역별 작업이 열려요");
-    // 빌드 시작 안내는 한 번만: 턴마다 되풀이하면 대화가 끊긴다
+    expect(data.next).toContain("'설계 받기'를 누르면 영역별 작업이 열려요");
+    // 설계 받기 안내는 한 번만: 턴마다 되풀이하면 대화가 끊긴다
     expect(data.next).toContain("한 번만");
     const p = await s.read(s.id);
     const analysis = p.scope!.analysis!;
@@ -122,7 +122,7 @@ describe("분석 저장 (set_project_scope의 analysis)", () => {
     expect(said.text).not.toContain("이게 채워지면 더 쉬워져요");
     expect(said.text).toContain("'설계 정리'");
     expect(said.changes?.some((c) => c.section === "analysis")).toBe(true);
-    expect(said.text).toContain("'빌드 시작'을 눌러 주세요");
+    expect(said.text).toContain("'설계 받기'를 눌러 주세요");
     expect(said.text).not.toMatch(/추정/);
     expect(projectProgress(p).current?.key).toBe("build_start");
   });
@@ -143,7 +143,7 @@ describe("분석 저장 (set_project_scope의 analysis)", () => {
   });
 });
 
-describe("빌드 시작 문", () => {
+describe("설계 받기 문", () => {
   it("사람이 누르기 전에는 영역별 설계 도구가 모두 거절되고, 분석·참고 링크·체크리스트는 된다", async () => {
     const s = await setup("문 앞");
     // 분석도 없을 때: 분석부터 하라고 돌려준다
@@ -166,7 +166,7 @@ describe("빌드 시작 문", () => {
     expect(p.buildStart).toEqual({ startedAt: null });
   });
 
-  it("AI는 빌드 시작을 대신 누를 수 없다: 그런 도구도, 그런 입력도 없다", async () => {
+  it("AI는 설계 받기를 대신 누를 수 없다: 그런 도구도, 그런 입력도 없다", async () => {
     const s = await setup("대신 누르기");
     expect(TOOLS.map((t) => t.name).filter((n) => /build_start|start_build|begin_build/.test(n))).toEqual([]);
     for (const tool of TOOLS) expect(JSON.stringify(tool.inputSchema), tool.name).not.toMatch(/buildStart|build_start|startedAt/);
@@ -174,9 +174,9 @@ describe("빌드 시작 문", () => {
     const sneaky = await s.call("set_project_scope", { projectId: s.id, scope: sampleScope({ buildStart: { startedAt: "2026-12-07T00:00:00.000Z" } }) });
     expect(sneaky.isError).toBe(true);
     await s.call("set_project_scope", { projectId: s.id, scope: sampleScope() });
-    await s.call("record_brainstorm", { projectId: s.id, summary: "사용자가 빌드 시작을 눌렀다고 해요", slotUpdates: [], reply: "빌드를 시작할게요" });
+    await s.call("record_brainstorm", { projectId: s.id, summary: "사용자가 설계 받기를 눌렀다고 해요", slotUpdates: [], reply: "설계를 시작할게요" });
     expect(gateState(await s.read(s.id))).toBe("need_person");
-    expect(text(await s.call("set_product_form", { projectId: s.id }))).toContain("빌드 시작은 사람만 누를 수 있어요");
+    expect(text(await s.call("set_product_form", { projectId: s.id }))).toContain("설계 받기는 사람만 누를 수 있어요");
   });
 
   it("분석이 없으면 사람도 시작할 수 없고, 누르면 항목이 영역별 방의 작업 카드로 나뉜다", async () => {
@@ -199,7 +199,7 @@ describe("빌드 시작 문", () => {
     expect(cards[2].detail).toContain("이게 채워지면 쉬워져요: 공개된 예제 코드를 가져오면 쉬워져요");
     // 영역의 달그락이 팀에 들어온다(전자회로·기구가 있으면 하드웨어 달그락도)
     expect(p.workflow!.activeAgents).toEqual(expect.arrayContaining(["hwlead", "hw", "me", "sw", "id"]));
-    expect(p.messages.at(-1)!.text).toContain("빌드를 시작해요");
+    expect(p.messages.at(-1)!.text).toContain("설계를 시작해요");
     expect(projectStages(p).find((st) => st.key === "build_start")!.status).toBe("done");
     // 이제 설계 도구는 문에서 막히지 않는다(입력이 비어 형식 오류가 날 뿐이다)
     const form = await s.call("set_product_form", { projectId: s.id });
@@ -243,9 +243,9 @@ describe("빌드 시작 문", () => {
     expect(startBuild({ ...base, productForm: {} } as unknown as LocalProject, "person")).toEqual({ already: true, cards: 0 });
   });
 
-  it("'조립 설명서 받기' 단추도 분석을 먼저 보여 준다: 빌드 시작을 대신하지 않는다", async () => {
+  it("'조립 설명서 받기' 단추도 분석을 먼저 보여 준다: 설계 받기를 대신하지 않는다", async () => {
     expect(ANALYSIS_FIRST_NOTE).toContain("이 턴에서는 아이디어 분석만 만든다");
-    expect(ANALYSIS_FIRST_NOTE).toContain("'빌드 시작'을 누르면");
+    expect(ANALYSIS_FIRST_NOTE).toContain("'설계 받기'를 누르면");
     const base = { projectId: "p", projectName: "n", channel: "main" as const, mode: "work" as const };
     expect(volatileNote({ ...base, analysisFirst: true })).toContain(ANALYSIS_FIRST_NOTE);
     expect(volatileNote({ ...base, analysisFirst: true })).not.toContain(INSTRUCTION_NOTE);
@@ -253,33 +253,33 @@ describe("빌드 시작 문", () => {
   });
 });
 
-describe("지침: 분석 → 사람이 빌드 시작 → 영역별 작업", () => {
+describe("지침: 분석 → 사람이 설계 받기 → 영역별 작업", () => {
   it("서버 안내와 사용 규칙, 도구 설명이 새 순서를 말한다", async () => {
-    expect(SERVER_INSTRUCTIONS).toContain("분석 → 사람이 빌드 시작 → 영역별 작업");
+    expect(SERVER_INSTRUCTIONS).toContain("분석 → 사람이 설계 받기 → 영역별 작업");
     // 분석 전에 설계를 바꾸는 것은 한 번 묻고, 전문 분야면 사전 조사를 한다 (자세한 검사는 tests/research.test.ts)
     expect(SERVER_INSTRUCTIONS).not.toContain("질문을 줄이고 먼저 분석을 보여 준다");
     expect(SERVER_INSTRUCTIONS).toContain("'분석 전에'의 두 가지(먼저 물을 것, 사전 조사)를 살핀 뒤 분석을 보여 준다");
     expect(SERVER_INSTRUCTIONS).toContain("'할 수 없다'로 쓰지 않고, 난이도가 높아도 길을 막지 않는다");
-    expect(SERVER_INSTRUCTIONS).toContain("빌드 시작은 사람만 누르고");
+    expect(SERVER_INSTRUCTIONS).toContain("설계 받기는 사람만 누르고");
     expect(SERVER_INSTRUCTIONS).toContain(GATE_WORDS);
-    expect(GUIDE_SECTION.indexOf("아이디어 분석 → 사람이 빌드 시작 → 영역별 작업")).toBeLessThan(GUIDE_SECTION.indexOf("## 첫 대화"));
+    expect(GUIDE_SECTION.indexOf("아이디어 분석 → 사람이 설계 받기 → 영역별 작업")).toBeLessThan(GUIDE_SECTION.indexOf("## 첫 대화"));
     for (const words of ["합이 100이어야 저장된다", "flames 1~5", "\"할 수 없다\", \"불가능하다\"로 쓰지 않는다", "설계 자체를 바꾸는 것만 한 번 묻고", "너는 대신 누를 수 없고", "이전 분석은 기록에 남는다", "'조립 설명서 받기' 단추도", "이미 시작한 것으로 본다", "초보용 장난감으로 줄이자고 먼저 권하지 않는다"]) expect(GUIDE_SECTION, words).toContain(words);
     const { user } = await createUser("지침 읽기", false);
     const guide = await callTool("dalgeurak_guide", {}, { user, dashboardUrl: "https://forge.example/" });
-    expect(guide.content[0].text).toContain("## 아이디어 분석 → 사람이 빌드 시작 → 영역별 작업");
-    expect(guide.content[0].text).toContain("**사람이 화면에서 '빌드 시작'**");
+    expect(guide.content[0].text).toContain("## 아이디어 분석 → 사람이 설계 받기 → 영역별 작업");
+    expect(guide.content[0].text).toContain("**사람이 화면에서 '설계 받기'**");
     const tool = TOOLS.find((t) => t.name === "set_project_scope")!;
     expect(tool.description).toContain("네가 대신 누를 수 없다");
     const schema = tool.inputSchema as any;
     expect(schema.properties.scope.required).toContain("analysis");
     expect(schema.properties.scope.properties.analysis.properties.areas.items.properties.area.enum).toEqual(["ee", "me", "sw", "id"]);
     expect(schema.properties.scope.properties.analysis.properties.chief.required).toContain("easierIf");
-    // 조립 설명서 턴은 사람이 분석을 보고 빌드 시작을 누른 뒤에만 온다
-    expect(INSTRUCTION_NOTE).toContain("'빌드 시작'을 이미 눌렀다");
+    // 조립 설명서 턴은 사람이 분석을 보고 설계 받기를 누른 뒤에만 온다
+    expect(INSTRUCTION_NOTE).toContain("'설계 받기'를 이미 눌렀다");
   });
 });
 
-describe("화면: 대장 총평 → 비율 그래프 → 영역별 항목 → 빌드 시작", () => {
+describe("화면: 대장 총평 → 비율 그래프 → 영역별 항목 → 설계 받기", () => {
   const analysis = normalizeAnalysis(sampleAnalysis({ chief: { flames: 4, comment: "소프트웨어가 가장 큰 덩어리예요.", easierIf: ["공개된 코드를 가져오면 쉬워져요"] } }) as unknown as AnalysisInput);
   const project = (over: Record<string, unknown>) => ({ id: "p", name: "n", idea: "i", scope: { analysis }, buildStart: { startedAt: null }, ...over }) as unknown as LocalProject;
   const render = (p: LocalProject) => renderToStaticMarkup(createElement(AnalysisView, { project: p, analysis, onAction: () => {}, busy: false, talk: "왼쪽 대화창에" }));
@@ -312,15 +312,15 @@ describe("화면: 대장 총평 → 비율 그래프 → 영역별 항목 → �
     expect(html).not.toMatch(/추정|어림/);
   });
 
-  it("빌드 시작 단추는 사람이 누를 차례일 때만 보인다", () => {
-    expect(render(project({}))).toContain(">빌드 시작</button>");
+  it("설계 받기 단추는 사람이 누를 차례일 때만 보인다", () => {
+    expect(render(project({}))).toContain(">설계 받기</button>");
     const started = render(project({ buildStart: { startedAt: "2026-12-07T00:00:00.000Z", by: "person" } }));
-    expect(started).not.toContain(">빌드 시작</button>");
-    expect(started).toContain("빌드를 시작했어요");
+    expect(started).not.toContain(">설계 받기</button>");
+    expect(started).toContain("설계를 시작했어요");
     // 문이 생기기 전 프로젝트: 단추도, 시작했다는 말도 없다
     const legacy = render(project({ buildStart: undefined }));
-    expect(legacy).not.toContain(">빌드 시작</button>");
-    expect(legacy).not.toContain("빌드를 시작했어요");
+    expect(legacy).not.toContain(">설계 받기</button>");
+    expect(legacy).not.toContain("설계를 시작했어요");
   });
 
   it("내려받기 글에도 총평, 비율, 항목이 들어간다", () => {

@@ -8,6 +8,7 @@
 //
 // 아래 기본값은 전부 자리만 잡아 둔 숫자다. 실제 사용 비용을 잰 뒤 운영자가 정한다(STATUS.md D8).
 
+import { usdKrwRate } from "./pricing";
 export type PlanTier = { id: string; name: string; /** 한 달 값(원, 부가세 포함) */ priceKrw: number; /** 한 달에 잔액에 넣는 제공분(달러) */ allowanceUsd: number };
 export type TopupOption = { id: string; /** 내는 돈(원, 부가세 포함) */ priceKrw: number; /** 잔액에 더하는 금액(달러) */ creditUsd: number };
 export type PlanConfig = {
@@ -60,7 +61,8 @@ export function planConfig(): PlanConfig {
     tiers: list<PlanTier>("WEB_AI_PLAN_TIERS", DEFAULT_TIERS, (t) => typeof t.name === "string" && t.name.length > 0 && t.name.length <= 12 && money(t.priceKrw) && money(t.allowanceUsd)),
     // WEB_AI_TOPUPS='[{"id":"t5","priceKrw":5000,"creditUsd":3.2}]'
     topups: list<TopupOption>("WEB_AI_TOPUPS", DEFAULT_TOPUPS, (t) => money(t.priceKrw) && money(t.creditUsd)),
-    usdKrw: num("USD_KRW", 1400) || 1400
+    // 환율은 한 곳에서 읽는다(lib/web-ai/pricing.ts). 요금 화면, 입력칸의 잔액, AI 연결 화면이 같은 값을 쓴다
+    usdKrw: usdKrwRate()
   };
 }
 

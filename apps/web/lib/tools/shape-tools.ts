@@ -38,7 +38,7 @@ const factLine = (f: PrintFact) => `- ${f.name}${f.count > 1 ? ` ×${f.count}` :
 export const tools: ToolDefinition[] = [
   {
     name: "set_shape_record", title: "외형 기록 저장 (몸체 · 안 부품 · 구멍)",
-    description: "물건의 모양을 한 군데에 적는다. 손에 따로 잡히는 물건 하나가 몸체 하나다: 장치가 둘(리모컨과 본체)이면 몸체도 둘로 넣는다. 한 상자로 합치지 않는다. 몸체마다 실제 치수(mm)의 껍데기와, 안에 놓을 부품(보드·전지·단자)의 크기와 자리, 벽과 뚜껑의 구멍을 넣는다. 서버가 맞음새를 잰다: 어느 방향으로도 안 들어가는 부품, 벽에 박히거나 서로 겹치는 부품, 단자 구멍이 없거나 어긋난 곳, 모자란 틈. '안 들어감'이 있으면 껍데기를 키우거나 부품을 바꿔 다시 저장한다. 사용자 화면의 목업(3D)과 출력 정보가 이 기록에서 바로 나온다. 아이디어 단계('빌드 시작' 전)에도 쓸 수 있고, 치수가 어림이면 basis를 sketch로 둔다. 부품 치수를 지어내지 않는다: 부품 카드나 사용자가 잰 값을 쓰고, 추정이면 basis를 assumed로 둔다.",
+    description: "물건의 모양을 한 군데에 적는다. 손에 따로 잡히는 물건 하나가 몸체 하나다: 장치가 둘(리모컨과 본체)이면 몸체도 둘로 넣는다. 한 상자로 합치지 않는다. 몸체마다 실제 치수(mm)의 껍데기와, 안에 놓을 부품(보드·전지·단자)의 크기와 자리, 벽과 뚜껑의 구멍을 넣는다. 서버가 맞음새를 잰다: 어느 방향으로도 안 들어가는 부품, 벽에 박히거나 서로 겹치는 부품, 단자 구멍이 없거나 어긋난 곳, 모자란 틈. '안 들어감'이 있으면 껍데기를 키우거나 부품을 바꿔 다시 저장한다. 사용자 화면의 목업(3D)과 출력 정보가 이 기록에서 바로 나온다. 아이디어 단계('설계 받기' 전)에도 쓸 수 있고, 치수가 어림이면 basis를 sketch로 둔다. 부품 치수를 지어내지 않는다: 부품 카드나 사용자가 잰 값을 쓰고, 추정이면 basis를 assumed로 둔다.",
     inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "bodies"], properties: { projectId: projectIdSchema, bodies: { type: "array", minItems: 1, maxItems: 12, items: bodySchema } } },
     run: async (input, context) => {
       const parsed = z.object({ projectId: z.string().uuid() }).passthrough().safeParse(input);

@@ -318,6 +318,8 @@ function Stage({ record, failed, selected, mode, amount, spin, reference, refKin
       const drawLabels = () => {
         const only = shown.length === 1 ? shown[0] : null;
         const lifted = only && live.current.mode === "explode" && live.current.amount > 0.05;
+        // 키가 큰 몸체를 옆에서 보면 세 글자가 한 점에 몰린다. 자리를 먼저 다 구한 뒤, 겹치는 글자는 서로 밀어낸다.
+        const placed: Array<{ x: number; y: number; w: number }> = [];
         tags.forEach((tag, i) => {
           if (!only || lifted) { tag.style.opacity = "0"; return; }
           const b = only.box;
@@ -325,9 +327,22 @@ function Stage({ record, failed, selected, mode, amount, spin, reference, refKin
           else if (i === 1) p.set(b.max.x, b.min.y, (b.min.z + b.max.z) / 2);
           else p.set(b.min.x, (b.min.y + b.max.y) / 2, b.max.z);
           p.project(camera);
-          tag.textContent = String(Math.round(only.size[i] * 10) / 10);
+          const text = String(Math.round(only.size[i] * 10) / 10);
+          if (tag.textContent !== text) tag.textContent = text;
+          const w = text.length * 7.5 + 16;
+          let x = ((p.x + 1) / 2) * el.clientWidth;
+          let y = ((1 - p.y) / 2) * el.clientHeight + (i === 2 ? 0 : 14);
+          for (let tries = 0; tries < 4; tries++) {
+            const hit = placed.find((q) => Math.abs(q.x - x) < (q.w + w) / 2 + 4 && Math.abs(q.y - y) < 24);
+            if (!hit) break;
+            // 높이 글자는 왼쪽으로, 바닥의 글자는 아래로 비킨다
+            if (i === 2) x = hit.x - (hit.w + w) / 2 - 6; else y = hit.y + 26;
+          }
+          x = Math.min(el.clientWidth - w / 2 - 4, Math.max(w / 2 + 4, x));
+          y = Math.min(el.clientHeight - 14, Math.max(14, y));
+          placed.push({ x, y, w });
           tag.style.opacity = p.z < 1 ? "1" : "0";
-          tag.style.transform = `translate(-50%,-50%) translate(${((p.x + 1) / 2) * el.clientWidth}px,${((1 - p.y) / 2) * el.clientHeight + (i === 2 ? 0 : 14)}px)`;
+          tag.style.transform = `translate(-50%,-50%) translate(${x}px,${y}px)`;
         });
       };
 
@@ -353,15 +368,9 @@ function Stage({ record, failed, selected, mode, amount, spin, reference, refKin
   return <div className={css.canvas} ref={mount}><div className={css.dims} ref={labels} aria-hidden="true"><span /><span /><span /></div></div>;
 }
 
+/** 화면은 밝은 것 하나다. 어두운 목업은 theme="dark"로 고를 때만 (기기 설정을 따라 저절로 바뀌지 않는다) */
 function useDark(theme: MockupViewProps["theme"]) {
-  const [system, setSystem] = useState(false);
-  useEffect(() => {
-    const q = window.matchMedia("(prefers-color-scheme: dark)");
-    const on = () => setSystem(q.matches);
-    on(); q.addEventListener("change", on);
-    return () => q.removeEventListener("change", on);
-  }, []);
-  return theme === "dark" || (theme !== "light" && system);
+  return theme === "dark";
 }
 
 const BED_ICON: Record<BedFit, keyof typeof ICON> = { flat: "ok", turn: "turn", no: "no" };

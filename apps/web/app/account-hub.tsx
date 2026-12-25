@@ -202,6 +202,11 @@ export default function AccountHub({ initialTab = "skill", project, hasAccount, 
       {tab === "plan" && hasAccount && <PlanPanel onConnect={() => setTab("ai")} />}
       {tab === "account" && hasAccount && <AccountPanel embedded onClose={onClose} />}
       {tab === "settings" && <>
+        {/* 요금과 내 AI 연결은 설정에서 한 번에 간다 */}
+        <div className="settings-rows settings-quick">
+          {hasAccount && <button onClick={() => setTab("plan")}><b>요금</b><small>잔액, 한도, 충전</small></button>}
+          <button onClick={() => setTab("ai")}><b>내 AI 연결</b><small>내 구독으로 쓰기</small></button>
+        </div>
         {settings.projectName && <><h3 className="connect-subtitle">지금 연 프로젝트 · {settings.projectName}</h3>
           <div className="settings-rows">
             <button onClick={() => settings.onProjectSettings?.()}><b>프로젝트 설정</b><small>무엇을 만드는지, 목적, 기한, 예산</small></button>

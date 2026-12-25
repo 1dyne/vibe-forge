@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ENTRY_ASK, entryLabel, type JoEntry, type JoMessage, type JoState, type MyWork } from "../lib/jo-chat";
 import styles from "./jo-chat.module.css";
 
-// 조와의 채팅. 대장과의 대화와 따로 뜨는 독립 부품이다(프로젝트 화면에 아직 끼우지 않았다).
+// 조와의 채팅. 대장과의 대화와 따로 뜨는 독립 부품이다. 프로젝트 화면에서는 app/jo-sheet.tsx가 서랍으로 띄운다.
 //
 // 끼우는 법:
 //   <JoChat projectId={project.id} entry={entry} onClose={...} onHandOff={...} />
@@ -26,16 +26,22 @@ export type JoChatProps = {
   onHandOff?: () => void;
   /** 조의 기록이 바뀔 때마다 (배운 것 수를 밖에서 보일 때) */
   onChange?: (jo: JoState) => void;
+  /** 쪽지 탭에 넣을 것(app/jo-memos.tsx)과 열린 쪽지 수. 주지 않으면 쪽지 탭이 없다 */
+  memos?: ReactNode;
+  memoCount?: number;
+  /** 처음에 열 탭 */
+  initialTab?: JoTab;
 };
 
 type View = { jo: JoState; entries: JoEntry[]; myWork: MyWork };
-type Tab = "chat" | "learned" | "work";
+export type JoTab = "chat" | "memo" | "learned" | "work";
+type Tab = JoTab;
 const KIND: Record<JoEntry["kind"], string> = { term: "낱말", activity: "한 일", fix: "고침" };
-const TABS: Array<[Tab, string]> = [["chat", "채팅"], ["learned", "배운 것"], ["work", "한 일"]];
+const TABS: Array<[Tab, string]> = [["chat", "채팅"], ["memo", "쪽지"], ["learned", "배운 것"], ["work", "한 일"]];
 
-export function JoChat({ projectId, entry, onClose, onHandOff, onChange }: JoChatProps) {
+export function JoChat({ projectId, entry, onClose, onHandOff, onChange, memos, memoCount = 0, initialTab = "chat" }: JoChatProps) {
   const [view, setView] = useState<View | null>(null);
-  const [tab, setTab] = useState<Tab>("chat");
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [live, setLive] = useState("");
@@ -97,20 +103,23 @@ export function JoChat({ projectId, entry, onClose, onHandOff, onChange }: JoCha
     : m.more ? <button className={styles.chip} disabled={busy} onClick={() => void post({ action: "more", messageId: m.id })}>{m.more.label}</button> : null;
 
   return (
-    <section className={styles.wrap} aria-label="조와의 채팅">
+    <section className={styles.wrap} aria-label="조">
       <div className={styles.head}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/characters/jo/side.webp" alt="" width={30} height={30} />
         <strong>조</strong>
-        <div className={styles.tabs} role="tablist">
-          {TABS.map(([key, label]) => <button key={key} role="tab" aria-selected={tab === key} className={styles.tab} onClick={() => setTab(key)}>{label}{key === "learned" && view?.jo.learned.length ? ` ${view.jo.learned.length}` : ""}</button>)}
-        </div>
-        {onClose && <button className={styles.close} aria-label="닫기" onClick={onClose}>×</button>}
+        {onClose && <button className={styles.close} aria-label="닫기" onClick={onClose}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>}
+      </div>
+      <div className={styles.tabs} role="tablist" aria-label="조">
+        {TABS.filter(([key]) => key !== "memo" || memos).map(([key, label]) => { const n = key === "learned" ? view?.jo.learned.length ?? 0 : key === "memo" ? memoCount : 0; return <button key={key} role="tab" aria-selected={tab === key} className={styles.tab} onClick={() => setTab(key)}>{label}{n > 0 && <em>{n}</em>}</button>; })}
       </div>
 
       {tab === "chat" && <>
         <div className={styles.list}>
+          {!messages.length && !busy && !live && <p className={styles.hello}>모르는 말, 궁금한 까닭을 물어보세요.</p>}
           {messages.map((m) => <div key={m.id} className={`${styles.msg} ${m.role === "user" ? styles.mine : ""}`}>{m.text}</div>)}
           {live && <div className={styles.msg}>{live}</div>}
-          {busy && !live && <div className={`${styles.msg} ${styles.empty}`}>…</div>}
+          {busy && !live && <div className={`${styles.msg} ${styles.empty}`} aria-label="답하는 중">…</div>}
           <div ref={end} />
         </div>
         <div className={styles.chips}>
@@ -127,9 +136,11 @@ export function JoChat({ projectId, entry, onClose, onHandOff, onChange }: JoCha
         </form>
       </>}
 
+      {tab === "memo" && memos}
+
       {tab === "learned" && <div className={styles.list}>
         {view?.jo.learned.length ? view.jo.learned.map((n) => (
-          <div key={n.id} className={styles.note}><b>{n.title}</b><span>{n.text}</span><button aria-label="지우기" onClick={() => void post({ action: "forget", learnedId: n.id })}>×</button></div>
+          <div key={n.id} className={styles.note}><b>{n.title}</b><span>{n.text}</span><button aria-label={`${n.title} 지우기`} onClick={() => void post({ action: "forget", learnedId: n.id })}>×</button></div>
         )) : <div className={styles.empty}>아직 없어요.</div>}
       </div>}
 

@@ -103,7 +103,7 @@ describe("완성과 버전 (사만다 시드)", () => {
       const result = await tool(call.tool, JSON.parse(JSON.stringify(call.args).replaceAll("$PROJECT", id)));
       expect(result.isError, `${call.tool}: ${result.content?.[0]?.text}`).toBeFalsy();
       if (call.tool === "create_project") id = result.structuredContent!.id as string;
-      // 사람이 아이디어 정리를 보고 '빌드 시작'을 누른다 (그 전에는 설계 도구가 거절된다)
+      // 사람이 아이디어 정리를 보고 '설계 받기'를 누른다 (그 전에는 설계 도구가 거절된다)
       if (call.tool === "set_project_scope") expect((await pressBuildStart(token, id)).status).toBe(200);
     }
     const cookie = "dalgeurak_session=" + userSessionValue(token);
@@ -182,7 +182,7 @@ describe("완성과 버전 (사만다 시드)", () => {
       const result = await tool(call.tool, args);
       expect(result.isError, `${call.tool}: ${result.content?.[0]?.text}`).toBeFalsy();
       if (call.tool === "create_project") id = result.structuredContent!.id as string;
-      // 사람이 아이디어 정리를 보고 '빌드 시작'을 누른다 (그 전에는 설계 도구가 거절된다)
+      // 사람이 아이디어 정리를 보고 '설계 받기'를 누른다 (그 전에는 설계 도구가 거절된다)
       if (call.tool === "set_project_scope") expect((await pressBuildStart(token, id)).status).toBe(200);
     }
     const withLast = (actions: unknown[]) => ({ ...guide, steps: guide.steps.map((s: Record<string, unknown>, i: number) => (i === guide.steps.length - 1 ? { ...s, actions } : s)) });

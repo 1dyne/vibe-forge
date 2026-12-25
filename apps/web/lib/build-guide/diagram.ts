@@ -15,7 +15,6 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 
 const STYLE = `<style>
 .bgd{--i:var(--bgd-ink,#1f2e2b);--m:var(--bgd-muted,#5a6c68);--c:var(--bgd-card,#ffffff);--l:var(--bgd-line,#cfe0db);--b:var(--bgd-bg,#f1f8f6);--k:var(--bgd-mint,#9DD2C8);font-family:inherit}
-@media (prefers-color-scheme:dark){.bgd{--i:var(--bgd-ink,#e8f1ef);--m:var(--bgd-muted,#9db0ab);--c:var(--bgd-card,#1d2725);--l:var(--bgd-line,#35433f);--b:var(--bgd-bg,#131a19)}}
 .bgd .bg{fill:var(--b)}.bgd .card{fill:var(--c);stroke:var(--l);stroke-width:1.5}.bgd .name{fill:var(--i);font-size:12px;font-weight:600}
 .bgd .pin{fill:var(--i);font-size:11px;font-weight:600}.bgd .dim{fill:var(--m);font-size:10px}.bgd .dot{fill:var(--c);stroke:var(--i);stroke-width:1.6}
 .bgd .halo{fill:none;stroke:var(--k);stroke-width:3}.bgd .under{fill:none;stroke:var(--i);stroke-opacity:.55;stroke-linecap:round}.bgd .wire{fill:none;stroke-linecap:round}
