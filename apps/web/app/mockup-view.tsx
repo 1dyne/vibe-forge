@@ -301,7 +301,8 @@ function Stage({ record, failed, selected, mode, amount, spin, reference, refKin
       api.current = {
         select,
         setMode: () => { applyMode(); frame(); },
-        setSpin: (on) => { controls.autoRotate = on; },
+        // 멈출 때는 남은 돌림(감쇠)을 한 번에 털어 바로 선다
+        setSpin: (on) => { controls.autoRotate = on; if (!on) { controls.enableDamping = false; controls.update(); controls.enableDamping = true; } },
         setReference: (on) => { refGroup.visible = on; frame(); },
         setTheme: applyTheme
       };
