@@ -7,6 +7,8 @@ import { isComplete, releaseOf } from "./release";
 import { pendingSafety } from "./safety";
 import { workflowFor } from "./workflow";
 import { effectiveSteps } from "./build-guide/stuck";
+import { firmwareOf } from "./firmware-notes";
+import { hasSketch } from "./firmware-shared";
 
 // 프로젝트 화면의 뼈대: 사람이 하는 일로 나눈 네 탭.
 //   상상하기(Imagine) → 준비하기(Prepare) → 만들기(Build) → 써 보기(Try)
@@ -82,7 +84,7 @@ export function shopGroups(project: LocalProject): ShopGroup[] {
     if (row.buy <= 0 || row.status === "owned") continue;
     const shop = shopOf(row);
     const group = groups.get(shop.id) ?? { id: shop.id, name: shop.name, onsite: shop.onsite, url: shop.home, lines: [], subtotalKRW: 0, unpriced: 0, ordered: true, expectedAt: null };
-    const line: ShopLine = { key: row.key, ...(row.ref ? { ref: row.ref } : {}), name: row.name, use: row.use, qty: row.buy, unitKRW: row.unitKRW, url: row.sources[0]?.url ?? null, search: row.search || row.name, status: row.status, ordered: row.status !== "needed" && row.status !== "problem", expectedAt: row.expectedAt ?? null };
+    const line: ShopLine = { key: row.key, ...(row.ref ? { ref: row.ref } : {}), name: row.name, use: row.use, qty: row.buy, unitKRW: unitPrice(row), url: row.sources[0]?.url ?? null, search: row.search || row.name, status: row.status, ordered: row.status !== "needed" && row.status !== "problem", expectedAt: row.expectedAt ?? null };
     group.lines.push(line);
     if (line.unitKRW == null) group.unpriced += 1; else group.subtotalKRW += line.unitKRW * line.qty;
     if (!line.ordered) group.ordered = false;
@@ -139,6 +141,51 @@ export function buildProgress(project: LocalProject): BuildProgress | null {
   const steps = effectiveSteps(record.guide, record.state);
   const done = steps.filter((s) => { const status = record.state.results[s.id]?.status; return status === "done" || status === "skipped"; }).length;
   return { done, total: steps.length, finished: done >= steps.length };
+}
+
+/** 올릴 코드가 있는데 한 번도 올린 적이 없는가. 조립을 다 했어도 이것이 남아 있으면 다 만든 것으로 세지 않는다 */
+export function uploadPending(project: LocalProject): boolean {
+  const record = project.buildGuide;
+  if (!record?.guide.steps.some((s) => s.kind === "flash") || !hasSketch(project)) return false;
+  return !firmwareOf(project).flashes.some((f) => f.ok);
+}
+
+// ── 도구: 사기 전에 무엇이 필요한지 ─────────────────────────────────────────
+export type KitTool = { /** 제작 프로필에 적는 이름 */ name: string; have: boolean; /** 없을 때 어디서 구하는지 몇 낱말 */ where: string };
+const KIT_NAME: Array<[RegExp, string]> = [[/인두|실납|납땜/, "납땜 도구"], [/멀티미터|테스터/, "멀티미터"], [/3D ?프린터|필라멘트/, "3D 프린터"]];
+const KIT_WHERE = (name: string) => name === "3D 프린터" ? "메이커스페이스 · 출력 대행" : /케이블|테이프|본드|접착/.test(name) ? "문구점 · 온라인" : "메이커스페이스에서 빌려요";
+/** 만들기에 드는 도구. 설계가 끝나 조립 순서가 생긴 뒤에 나온다 */
+export function kitTools(project: LocalProject): KitTool[] {
+  const steps = project.buildGuide?.guide.steps ?? [];
+  const names = [...new Set(steps.flatMap((s) => s.tools).map((t) => KIT_NAME.find(([re]) => re.test(t))?.[1] ?? t))];
+  const own = workflowFor(project).profile.tools;
+  return names.map((name) => ({ name, have: own.includes(name), where: KIT_WHERE(name) }));
+}
+/** 납땜하는 단계가 있는가 */
+export const needsSolder = (project: LocalProject) => (project.buildGuide?.guide.steps ?? []).some((s) => s.tools.some((t) => /인두|납땜/.test(t)));
+
+// ── 값: 상상하기·준비하기·문서가 같은 곳(부품목록)에서 읽는다 ────────────────
+export type CostLine = { /** 값을 아는 부품의 합 */ knownKRW: number; /** 값을 모르는 살 것의 수 */ unpriced: number; /** 살 것의 수 */ buying: number; /** 값을 모르는 것이 있을 때 견줄 어림 범위(아이디어 정리의 어림) */ range: [number, number] | null };
+/** 한 개 값: 설계도의 어림값이 없으면 찾아 둔 상품의 값(장바구니에 보이는 그 값)을 쓴다 */
+export function unitPrice(row: Pick<PartRow, "unitKRW" | "sources">): number | null {
+  if (row.unitKRW != null) return row.unitKRW;
+  const text = row.sources.find((s) => s.price)?.price;
+  const n = text ? Number(text.replace(/[^0-9]/g, "")) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+export function costLine(project: LocalProject): CostLine | null {
+  const list = partsList(project);
+  const buying = list.rows.filter((r) => r.buy > 0);
+  if (!buying.length) return null;
+  const e = project.scope?.estimate;
+  return { knownKRW: buying.reduce((sum, r) => sum + (unitPrice(r) ?? 0) * r.buy, 0), unpriced: buying.filter((r) => unitPrice(r) == null).length, buying: buying.length, range: e?.minKRW != null && e?.maxKRW != null ? [e.minKRW, e.maxKRW] : null };
+}
+const man = (krw: number) => krw >= 10000 ? `${Math.round(krw / 1000) / 10}만` : krw.toLocaleString("ko-KR");
+/** 값 한 줄: 다 알면 합계, 모르는 것이 있으면 어림 범위와 몇 종을 모르는지 */
+export function costText(c: CostLine): { main: string; sub: string } {
+  if (!c.unpriced) return { main: `${c.knownKRW.toLocaleString("ko-KR")}원`, sub: "" };
+  if (c.range) return { main: `약 ${man(c.range[0])}~${man(c.range[1])}원`, sub: `어림 · 값 모름 ${c.unpriced}종` };
+  return c.knownKRW > 0 ? { main: `${c.knownKRW.toLocaleString("ko-KR")}원+`, sub: `값 모름 ${c.unpriced}종` } : { main: "값 모름", sub: `${c.unpriced}종` };
 }
 
 /** 조립을 한 단계라도 했는가 */
@@ -199,7 +246,7 @@ export function whereLine(project: LocalProject, tab: TabId): string {
 
 // ── 탭마다 주 버튼 하나 ─────────────────────────────────────────────────────
 export type PrimaryAct = "confirm" | "start" | "ordered" | "received" | "built";
-export type Primary = { label: string; act: PrimaryAct; disabled: boolean; /** 아직 앞의 일이 남았을 때: 누를 수는 있지만 눈에 띄지 않게 둔다 */ quiet?: boolean };
+export type Primary = { label: string; act: PrimaryAct; disabled: boolean; /** 아직 앞의 일이 남았을 때: 누를 수는 있지만 눈에 띄지 않게 둔다 */ quiet?: boolean; /** 누를 수 없을 때: 왜인지, 무엇을 하면 열리는지 몇 낱말 */ why?: string };
 /** 그 탭의 주 버튼. 써 보기는 나가는 길이 셋이라 여기에 없다 */
 export function primaryFor(project: LocalProject, tab: TabId): Primary | null {
   const started = workflowFor(project).phase === "workshop";
@@ -210,12 +257,13 @@ export function primaryFor(project: LocalProject, tab: TabId): Primary | null {
     // 분석 확인은 서버의 문(사람만 여는 빌드 시작 문)이라 건너뛸 수 없다. 설계를 받는 단추로 따로 둔다
     if (state === "confirm") return { label: "설계 받기", act: "confirm", disabled: false };
     // 안전 확인이 남아 있으면 누를 수 없다. 버튼 위의 안전 목록(app/safety-confirm.tsx)에서 사람이 확인한다
-    return { label: "빌드 시작", act: "start", disabled: state !== "ready" || pendingSafety(project).length > 0 };
+    const why = state === "talk" ? "아이디어를 말하면 열려요" : state === "designing" ? "설계가 끝나면 열려요" : pendingSafety(project).length > 0 ? "안전 확인 먼저" : "";
+    return { label: "빌드 시작", act: "start", disabled: state !== "ready" || pendingSafety(project).length > 0, ...(why ? { why } : {}) };
   }
   if (!started) return null;
   if (tab === "prepare") { const state = prepareState(project); return state === "order" ? { label: "다 주문했어요", act: "ordered", disabled: false } : state === "waiting" ? { label: "다 받았어요", act: "received", disabled: false } : null; }
   // 다 만들었어요는 마지막 단계까지 끝낸 뒤에만 나온다. 중간에 건너뛰는 길은 만들기 화면 맨 아래에 확인을 거쳐 따로 있다
-  if (tab === "build") { if (qaOf(project).enabled || isComplete(project)) return null; const now = buildProgress(project); return now && !now.finished ? null : { label: "다 만들었어요", act: "built", disabled: false, ...(now ? {} : { quiet: true }) }; }
+  if (tab === "build") { if (qaOf(project).enabled || isComplete(project)) return null; const now = buildProgress(project); if (now && !now.finished) return null; return uploadPending(project) ? { label: "다 만들었어요", act: "built", disabled: true, why: "코드 올리기 남음" } : { label: "다 만들었어요", act: "built", disabled: false, ...(now ? {} : { quiet: true }) }; }
   return null;
 }
 /** 빌드 시작 한 번이 차례로 부르는 예전 승인 셋. 이미 지난 것은 빼고 남은 것만 돌려준다 */

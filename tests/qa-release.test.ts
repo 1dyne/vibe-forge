@@ -145,7 +145,7 @@ describe("완성과 버전 (사만다 시드)", () => {
     // 완성된 동안: 설계는 잠기고, 문제 적기와 읽기는 된다
     const locked = await tool("set_test_plan", plan());
     expect(locked.isError).toBe(true);
-    expect(locked.content[0].text).toContain("v2 시작");
+    expect(locked.content[0].text).toContain("다음 버전");
     expect((await tool("report_qa_issue", { projectId: id, kind: "design", severity: "nice", title: "USB 구멍이 조금 빡빡", detail: "케이블에 따라 끝까지 안 들어가요." })).isError).toBeFalsy();
     const project = (await tool("get_project", { projectId: id })).structuredContent!;
     expect(project.release).toMatchObject({ version: 1, status: "complete" });

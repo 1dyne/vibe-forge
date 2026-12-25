@@ -10,7 +10,6 @@ import "./css/plan.css";
 type CardId = "free" | "monthly" | "topup" | "own";
 
 const won = (krw: number) => `${Math.round(krw).toLocaleString("ko-KR")}원`;
-const usd = (value: number) => `$${value.toFixed(2)}`;
 
 function Ink({ children, size = 20 }: { children: ReactNode; size?: number }) {
   return <svg viewBox="0 0 20 20" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{children}</svg>;
@@ -109,7 +108,7 @@ export default function PlanPanel({ onConnect, standalone = false }: { /** "AI �
   return <section className="plan-panel" aria-label="요금">
     <header className="plan-now">
       <span className="plan-chip">{CARD_ICON[active]()}<b>{active === "own" ? "내 AI" : view.plan.name}</b>{view.plan.until && active === "monthly" && <small>{Number(view.plan.until.slice(5))}월까지</small>}</span>
-      <span className="plan-balance"><small>잔액</small><b title={usd(view.balance.usd)}>약 {won(view.balance.krw)}</b></span>
+      <span className="plan-balance"><small>잔액</small><b>약 {won(view.balance.krw)}</b></span>
     </header>
     {view.plan.next && <p className="plan-next">{view.month.resetMonth}월 {view.month.resetDay}일부터 <b>{view.plan.nextName}</b><button type="button" disabled={busy} onClick={() => void send({ action: "cancel", undo: true })}>취소</button></p>}
     {!view.allowed && <p className="plan-note">이 계정은 내 AI로만 써요.</p>}
@@ -117,7 +116,7 @@ export default function PlanPanel({ onConnect, standalone = false }: { /** "AI �
     <div className="plan-meter">
       <div className="plan-meter-head"><span>이번 달</span><span className="plan-meter-num"><b>{won(view.month.usedKrw)}</b>{capKrw > 0 && <small> / {won(capKrw)}</small>}</span></div>
       <div className={`plan-bar ${level}`} role="progressbar" aria-label="이번 달 사용" aria-valuemin={0} aria-valuemax={capKrw} aria-valuenow={Math.min(view.month.usedKrw, capKrw)} aria-valuetext={`${won(view.month.usedKrw)} / ${won(capKrw)}`}><i style={{ width: `${ratio * 100}%` }} /></div>
-      <div className="plan-meter-foot"><small>{level === "full" && view.limit.monthKrw !== null && <b className="plan-hit">한도 도달 · </b>}{view.month.resetMonth}월 {view.month.resetDay}일 초기화</small><small>{usd(view.month.usedUsd)}{view.mock ? " · 연습 모드" : ""}</small></div>
+      <div className="plan-meter-foot"><small>{level === "full" && view.limit.monthKrw !== null && <b className="plan-hit">한도 도달 · </b>}{view.month.resetMonth}월 {view.month.resetDay}일 초기화</small><small>{view.mock ? "연습 모드" : ""}</small></div>
     </div>
 
     {view.allowed && <div className="plan-limits" role="group" aria-label="한도">
@@ -127,7 +126,7 @@ export default function PlanPanel({ onConnect, standalone = false }: { /** "AI �
     {error && <p className="login-error" role="alert">{error}</p>}
 
     <div className="plan-cards">
-      {cards.map((id) => { const isSoon = soon && (id === "monthly" || id === "topup") && active !== id; return <button key={id} type="button" className={`plan-card ${active === id ? "active" : ""} ${open === id ? "open" : ""}`} aria-pressed={active === id} aria-expanded={id === "monthly" || id === "topup" ? open === id : undefined} onClick={() => pick(id)}>
+      {cards.map((id) => { const isSoon = soon && (id === "monthly" || id === "topup") && active !== id; return <button key={id} type="button" className={`plan-card ${active === id ? "active" : ""} ${open === id ? "open" : ""} ${isSoon ? "soon" : ""}`} aria-pressed={active === id} aria-expanded={id === "monthly" || id === "topup" ? open === id : undefined} onClick={() => pick(id)}>
         <span className="plan-card-icon">{CARD_ICON[id]()}</span>
         <b>{CARD_NAME[id]}</b>
         <span className="plan-card-value">{cardValue[id]}</span>
@@ -155,6 +154,7 @@ export default function PlanPanel({ onConnect, standalone = false }: { /** "AI �
     {open === "free" && view.allowed && <p className="plan-note">{view.free.monthlyKrw > 0 ? `매달 1일에 약 ${won(view.free.monthlyKrw)}이 들어와요. 안 쓴 만큼은 다음 달로 넘어가지 않아요.` : "가입할 때 받은 잔액으로 써요."}</p>}
     {open === "own" && <p className="plan-note">내 AI 앱으로 대화해요. 달그락 잔액은 줄지 않아요.{onConnect && <button type="button" className="plan-text" onClick={onConnect}>연결 방법</button>}</p>}
 
-    <p className="plan-foot"><small>원 금액은 1달러 {won(view.usdKrw)}으로 어림한 값이에요.</small></p>
+    {view.allowed && active !== "own" && <p className="plan-note">잔액은 대장과 대화할 때 조금씩 줄어요. 다 쓰면 대장의 답이 멈추고, 만든 것은 그대로 남아요.</p>}
+    <p className="plan-foot"><small>금액은 어림한 값이에요.</small></p>
   </section>;
 }

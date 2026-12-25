@@ -66,7 +66,7 @@ export default function UploadCard({ project, onProject, onAsk, onDetail, onJo }
     // 포트 고르기는 사람이 누른 그 순간에만 열 수 있어서 맨 먼저 한다
     setPhase("port"); setLine("보드 선택");
     const p = port.current ?? await pickPort().catch(() => null);
-    if (!p) return fail("보드를 고르지 않았어요.");
+    if (!p) return fail("보드가 안 잡혔어요. USB 케이블로 보드를 꽂고, 뜨는 창에서 보드를 골라요.");
     port.current = p;
     setPhase("making"); setLine("코드 변환 중");
     const r = await fetch("/api/helper/compile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project.id }) }).catch(() => null);
@@ -137,6 +137,7 @@ export default function UploadCard({ project, onProject, onAsk, onDetail, onJo }
   return <section className="tab-card upload-card" aria-label="코드 올리기">
     <header><IconUpload size={18} /><b>코드 올리기</b><span className="count" title="올린 횟수">{count}회</span></header>
     {phone && sketch && phase !== "symptom" && <p className="upload-phone">올리기는 컴퓨터에서 해요.<br />USB 케이블로 보드를 꽂아요.</p>}
+    {here && phase === "idle" && !line && count === 0 && <p className="upload-phone">USB 케이블로 보드를 꽂아요.<br />누르면 창이 떠요. 목록에 뜬 보드를 골라요.</p>}
     {(line || why) && phase !== "symptom" && <p className="upload-line" role="status">{line || why}{phase === "sending" && percent > 0 ? ` ${percent}%` : ""}</p>}
     {fixed && phase !== "symptom" && <p className="upload-fixed" role="status"><IconCheck /> 고침{onJo && <button type="button" className="ghost" onClick={() => void whyFailed()}>왜 안 됐는지</button>}</p>}
     {phase === "symptom"

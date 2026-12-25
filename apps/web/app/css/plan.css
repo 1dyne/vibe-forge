@@ -85,3 +85,7 @@
 @media (min-width:560px){.plan-cards{grid-template-columns:repeat(4,minmax(0,1fr))}.plan-panel .plan-card{min-height:112px}}
 @media (prefers-reduced-motion:reduce){.plan-bar i,.plan-switch,.plan-switch::after{transition:none}}
 .plan-hit{color:var(--pl-danger);font-weight:650}
+
+/* 아직 낼 수 없는 길: 고를 수 있는 것처럼 보이지 않게 흐리게, 점선으로 */
+.plan-panel .plan-card.soon{border-style:dashed;background:transparent;color:var(--pl-muted,#6b7a76)}
+.plan-panel .plan-card.soon .plan-card-value{opacity:.6}

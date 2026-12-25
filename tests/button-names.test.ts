@@ -16,7 +16,7 @@ const SPEAKERS = [...walk(join(web, "lib"), /\.ts$/), ...walk(join(web, "app", "
 const SCREEN = [...walk(join(web, "app"), /\.tsx$/), join(web, "lib", "forge-tabs.ts"), join(web, "lib", "calls.ts")].map((f) => readFileSync(f, "utf8")).join("\n");
 // 달그락 화면의 단추가 아닌 것: 브라우저·운영체제·다른 프로그램의 단추
 const OUTSIDE = new Set(["허용", "설치", "연결", "열기", "지도"]);
-const PRESS = /['‘]([^'’\n]{1,20})['’](?:을|를|만)?\s?(?:눌러|누르|누른|누를)/g;
+const PRESS = /['‘"]([^'’"\n:,(){}=]{1,20})['’"](?:을|를|만)?\s?(?:눌러|누르|누른|누를)/g;
 
 function named(): Map<string, string[]> {
   const found = new Map<string, string[]>();

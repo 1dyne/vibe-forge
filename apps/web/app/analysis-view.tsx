@@ -18,7 +18,7 @@ export function Flames({ n }: { n: number }) {
 export function AnalysisView({ project, analysis, onAction, busy, talk }: { project: LocalProject; analysis: IdeaAnalysis; onAction: Act; busy: boolean; talk: string }) {
   const gate = gateState(project);
   const shown = analysis.areas.filter((a) => a.percent > 0);
-  const summary = analysis.areas.map((a) => `${AREAS[a.area].short} ${AREAS[a.area].label} ${a.percent}%`).join(", ");
+  const summary = analysis.areas.map((a) => `${AREAS[a.area].label} ${a.percent}%`).join(", ");
   return <div className="analysis">
     <section className="an-chief" aria-labelledby="an-chief-title">
       <h4 id="an-chief-title">대장 달그락의 총평</h4>
@@ -32,12 +32,12 @@ export function AnalysisView({ project, analysis, onAction, busy, talk }: { proj
       <h4 id="an-ratio-title">어떤 개발이 얼마나 들어가나요</h4>
       <p className="muted">전체 개발을 100%로 놓고 영역별로 나눴어요.</p>
       <div className="an-bar" role="img" aria-label={`개발 비율: ${summary}`}>
-        {shown.map((a) => <span key={a.area} className={`an-seg an-${a.area}`} style={{ flexGrow: a.percent }} title={`${AREAS[a.area].short} ${AREAS[a.area].label} ${a.percent}%`} />)}
+        {shown.map((a) => <span key={a.area} className={`an-seg an-${a.area}`} style={{ flexGrow: a.percent }} title={`${AREAS[a.area].label} ${a.percent}%`} />)}
       </div>
       <ul className="an-legend" aria-label="영역별 비율">
         {analysis.areas.map((a) => <li key={a.area} className={a.percent ? "" : "zero"}>
           <i className={`an-dot an-${a.area}`} aria-hidden="true" />
-          <span><b>{AREAS[a.area].short}</b> {AREAS[a.area].label}</span>
+          <span><b>{AREAS[a.area].label}</b></span>
           <strong>{a.percent}%</strong>
         </li>)}
       </ul>
@@ -47,7 +47,7 @@ export function AnalysisView({ project, analysis, onAction, busy, talk }: { proj
       <h4 id="an-items-title">영역마다 들어가는 것</h4>
       <p className="muted">불꽃이 많을수록 어려운 항목이에요.</p>
       {shown.map((a) => <div className="an-area" key={a.area}>
-        <h5><i className={`an-dot an-${a.area}`} aria-hidden="true" /><span><b>{AREAS[a.area].short}</b> {AREAS[a.area].label}</span><strong>{a.percent}%</strong></h5>
+        <h5><i className={`an-dot an-${a.area}`} aria-hidden="true" /><span><b>{AREAS[a.area].label}</b></span><strong>{a.percent}%</strong></h5>
         <ul className="an-items">
           {a.items.map((item, i) => <li key={i}>
             <div className="an-item-head"><b>{item.name}</b>{item.kind && <span className="pill">{ITEM_KINDS[item.kind]}</span>}<Flames n={item.flames} /></div>

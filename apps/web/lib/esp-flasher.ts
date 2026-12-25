@@ -35,6 +35,8 @@ export function isMobile(): boolean {
 export async function pickPort(): Promise<WebSerialPort | null> {
   const api = serialApi();
   if (!api) return null;
+  // 앞서 허락해 둔 보드가 하나뿐이면 묻지 않고 그 보드를 쓴다
+  try { const known = await (api as unknown as { getPorts?: () => Promise<WebSerialPort[]> }).getPorts?.(); if (known?.length === 1) return known[0]; } catch { /* 고르는 창으로 간다 */ }
   try { return await api.requestPort(); } catch { return null; }
 }
 

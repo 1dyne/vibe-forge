@@ -1,3 +1,4 @@
+import { OPERATOR_CONTACT } from "../../lib/policies";
 import { headers } from "next/headers";
 import { SeedKeeper } from "../intro-kit";
 import { googleConfigured } from "../../lib/google";
@@ -27,7 +28,7 @@ export default async function JoinPage({ searchParams }: { searchParams: Promise
         <p className="eyebrow">달그락 대장간 가입</p>
         <h1>{seed ? "내 조립 설명서 받기" : "달그락 대장간"}</h1>
         {mode === "closed"
-          ? <p>지금은 가입을 받지 않아요. 운영자에게 문의해주세요.</p>
+          ? <p>지금은 가입을 받지 않아요.<br />열리면 알려 드릴게요. <a href={`mailto:${OPERATOR_CONTACT()}?subject=${encodeURIComponent("달그락 대장간 가입 문의")}`}>{OPERATOR_CONTACT()}</a>로 메일을 보내 주세요.</p>
           : <JoinForm needsCode={mode === "invite"} google={googleConfigured()} email={emailOpen} askGoogleConsent={params.google === "consent"} seedIdea={seed?.idea ?? null} serverInApp={inApp} entryParam={entry} />}
         <p className="login-links"><a href="/terms">이용약관</a> · <a href="/privacy">개인정보 처리방침</a> · 이미 계정이 있나요? <a href="/login">로그인</a>{!seed && <> · <a href="/landing">달그락이 뭔가요?</a></>}</p>
       </section>

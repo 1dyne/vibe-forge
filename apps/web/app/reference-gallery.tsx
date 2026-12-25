@@ -35,11 +35,12 @@ export default function ReferenceGallery({ references, busy, canAsk, onAction, o
   onAction: (input: Record<string, unknown>) => void;
   onFindPhotos: (text: string) => void;
 }) {
-  const open = references.filter((r) => r.mode === "undecided");
+  // 사진이 없는 참고는 대화에 빈 카드로 늘어놓지 않는다(고를 근거가 없다). 문서의 참고 목록에는 그대로 있다
+  const open = references.filter((r) => r.mode === "undecided" && (r.images ?? []).some((image) => okImageUrl(image.url)));
   if (!open.length) return null;
   const missing = open.filter((r) => !(r.images ?? []).length);
   return <section className="ref-gallery" aria-label="참고할 것 고르기">
-    <header><div><b>참고할 것을 골라 주세요</b><small>조가 정리했어요 · {open.length}개</small></div>
+    <header><div><b>참고할 것</b><small>안 골라도 돼요 · {open.length}개</small></div>
       {missing.length > 0 && canAsk && <button type="button" className="go-room" disabled={busy} onClick={() => onFindPhotos(findPhotosText(open))} title="달그락이 원문을 읽고 사진 주소를 남겨요">사진이 없는 {missing.length}개, 사진 찾아 달라고 하기</button>}</header>
     <div className="ref-cards">{open.map((r) => <article key={r.id} className="ref-card">
       <ReferenceImages reference={r} large empty={<div className="ref-nophoto">{(r.images ?? []).length ? "사진을 불러오지 못했어요 · 제목을 눌러 원문에서 봐 주세요" : `아직 사진이 없어요${r.readStatus === "not_read" ? " · 원문을 아직 안 읽었어요" : ""}`}</div>} />

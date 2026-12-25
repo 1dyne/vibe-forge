@@ -281,7 +281,9 @@ export function docAttention(project: LocalProject | null | undefined): { review
     if (gateState(project) === "need_person") asks.push({ key: "build_start", kind: "build_start", title: "아이디어 분석을 보고 '설계 받기'를 눌러 주세요", text: "누르면 영역별로 나눠 작업을 시작해요. 바꿀 것이 있으면 누르기 전에 대장에게 말해 주세요." });
     const next = viewBoard(boardOf(project)).nextForPerson;
     if (next) asks.push({ key: `card:${next.cardId}`, kind: "card", title: next.title, text: next.ask });
-    for (const task of (project.tasks ?? []).filter((t) => t.status === "ready")) asks.push({ key: `task:${task.id}`, kind: "task", title: task.title, text: task.plain, taskId: task.id });
+    // 재 보기·돌려 보기는 조립을 시작한 뒤에만 묻는다. 부품을 사기도 전에는 답할 수 없다
+    const building = Object.keys(project.buildGuide?.state.results ?? {}).length > 0;
+    for (const task of (project.tasks ?? []).filter((t) => t.status === "ready" && (building || !["measure", "run_firmware"].includes(t.kind)))) asks.push({ key: `task:${task.id}`, kind: "task", title: task.title, text: task.plain, taskId: task.id });
   } catch { /* 예전 기록 */ }
   return { review, asks };
 }

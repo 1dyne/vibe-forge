@@ -25,6 +25,8 @@ import { fabricationBlockers, fabricationNext } from "../../../../../lib/housing
 // 모양을 받으면 사람 쪽 값이 한쪽에서만 저장되는 일이 생긴다.
 const Input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("profile"), profile: ProfileSchema }),
+  // 준비하기의 도구 줄: 도구 하나를 가졌는지, 납땜을 해 봤는지, 3D 출력을 어디서 할지. 대화에 말을 남기지 않고 조용히 적는다
+  z.object({ action: z.literal("kit"), tool: z.string().trim().min(1).max(80).optional(), have: z.boolean().optional(), solderingSkill: z.enum(["none", "tried", "comfortable"]).optional(), printerAccess: z.enum(["own", "makerspace", "service"]).optional() }),
   z.object({ action: z.literal("agents"), agents: z.array(z.enum(["hw", "sw", "me", "id"])).min(1).max(4) }),
   z.object({ action: z.literal("approve_circuit") }),
   z.object({ action: z.literal("approve_mockup") }), z.object({ action: z.literal("enter_workshop") }),
@@ -79,6 +81,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
     if (input.action === "enter_workshop" && pendingSafety(project).length) {
       return NextResponse.json({ error: `안전 확인이 ${pendingSafety(project).length}개 남았어요. 빌드 시작 위의 안전 목록을 읽고 '확인했어요'를 눌러 주세요.`, code: "safety_pending" }, { status: 409 });
     }
+    let kit: MakerProfile | null = null;
     const updated = await mutateProject(id, (p) => {
       const w = workflowFor(p);
       const now = new Date().toISOString();
@@ -86,7 +89,12 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         p.messages.push({ id: randomUUID(), role: "assistant", agent: "chief", channel: "main", text, createdAt: now, shared: true });
         w.sharedUpdates.push({ id: randomUUID(), agent: "chief", text, createdAt: now });
       };
-      if (input.action === "profile") {
+      if (input.action === "kit") {
+        const tools = new Set(w.profile.tools);
+        if (input.tool) { if (input.have) tools.add(input.tool); else tools.delete(input.tool); }
+        w.profile = { ...w.profile, tools: [...tools], ...(input.tool ? { toolsConfirmed: true } : {}), ...(input.solderingSkill ? { solderingSkill: input.solderingSkill } : {}), ...(input.printerAccess ? { printerAccess: input.printerAccess } : {}) };
+        kit = w.profile;
+      } else if (input.action === "profile") {
         w.profile = input.profile as MakerProfile;
         // 화면에서 가진 부품·예산을 바꿔도 설계도의 "살 것" 합계와 판정을 다시 나눈다
         if (p.buildPlan) p.buildPlan = { ...p.buildPlan, cost: recostPlan(p.buildPlan, w.profile) };
@@ -209,13 +217,11 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
       } else {
         Object.assign(w, transition(w, input.action, !!p.build));
         pushActivity(p, { source: "person", title: { approve_circuit: "회로 승인", approve_mockup: "3D 승인", enter_workshop: "대장간 입장" }[input.action] });
-        const decisions = { approve_circuit: "회로 방향을 승인합니다. 3D 목업을 만들어주세요.", approve_mockup: "3D 목업 방향을 승인합니다. 다음 작업을 나눠주세요.", enter_workshop: "선택한 달그락 팀과 대장간에서 작업을 시작할게요." };
-        p.messages.push({ id: randomUUID(), role: "user", channel: "main", text: decisions[input.action], createdAt: now, shared: true });
+        // 사람이 누른 것은 '빌드 시작' 하나다. 본 적 없는 승인 문장을 사람의 말로 적지 않는다
+        if (input.action === "enter_workshop") p.messages.push({ id: randomUUID(), role: "user", channel: "main", text: "빌드를 시작할게요.", createdAt: now, shared: true });
         if (input.action === "approve_circuit") {
           p.build = approvedCad(p.build!, p.productForm);
-          announce("회로를 확정했어요.\n\n실물로 전기를 확인한 것은 아니에요. 만들기에서 단계마다 확인해요.");
         } else if (input.action === "approve_mockup") {
-          announce("3D 모양을 확정했어요.");
           p.tasks = p.tasks.filter((t) => !["measure", "run_firmware"].includes(t.kind));
           const build = p.build!;
           for (const [kind, texts] of [["measure", build.evaluator.hw.requiredMeasurements], ["run_firmware", build.evaluator.sw.requiredRuns]] as const) {
@@ -226,6 +232,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
       p.workflow = w;
     }, project.designRevision);
     if (input.action === "profile") await saveMakerProfile(input.profile as MakerProfile, ownerIdOf(viewer));
+    if (kit) await saveMakerProfile(kit, ownerIdOf(viewer));
     // 코딩 경험과 즐겨 쓰는 도구도 계정에 올린다. 프로젝트마다 같은 걸 다시 묻지 않도록.
     // 이미 저장된 사람 쪽 값 위에 얹어야 장비·지역이 지워지지 않는다.
     if (input.action === "dev_profile") {

@@ -98,10 +98,10 @@ export function baselineItems(project: LocalProject): QaItem[] {
   if (f.hasBoard) add("power-soak", "power", "10분 동안 켜 두기", "전원을 넣고 아무것도 건드리지 않은 채 10분 동안 둬요. 그 사이 부품을 손등으로 살짝 대 봐요.", "꺼지거나 저절로 다시 켜지지 않고, 손을 댈 수 없을 만큼 뜨거운 부품이 없어요.");
   if (f.hasBoard) add("power-cycle", "power", "껐다 켜기 다섯 번", "전원을 뺐다가 다시 넣기를 다섯 번 해요.", "다섯 번 모두 같은 모습으로 켜져요.");
   add("core-3x", "function", "핵심 동작을 처음부터 끝까지 세 번", f.core ? `"${f.core}"을(를) 처음부터 끝까지 세 번 해 봐요.` : "이 물건이 해야 하는 가장 중요한 일을 처음부터 끝까지 세 번 해 봐요.", "세 번 모두 기대한 대로 돼요.");
-  if (f.sensors.length) add("stable-30s", "stability", "가만히 둔 값 30초 보기", "아무것도 건드리지 않고 화면(또는 시리얼 창)의 값을 30초 동안 봐요. 가장 작은 값과 가장 큰 값을 적어요.", "값이 좁은 범위 안에 머물러요. 얼마나 좁아야 하는지는 달그락이 이 물건에 맞게 정해 줘요.");
+  if (f.sensors.length) add("stable-30s", "stability", "가만히 둔 값 30초 보기", "아무것도 건드리지 않고 화면에 나오는 값을 30초 동안 봐요.", "값이 좁은 범위 안에 머물러요. 얼마나 좁아야 하는지는 달그락이 이 물건에 맞게 정해 줘요.");
   if (f.sensors.length) add("calibration-keeps", "calibration", "보정이 남아 있는지", "보정(또는 영점)을 한 뒤 전원을 껐다 켜고, 같은 것을 다시 재요.", "껐다 켜기 전과 같은 값이 나와요.");
-  if (f.sensors.length) add("fault-unplug", "fault", "센서 선이 빠졌을 때", "전원을 뺀 상태에서 센서 선 하나를 빼고, 다시 전원을 넣어요. 확인한 뒤에는 전원을 빼고 선을 다시 꽂아요.", "엉뚱한 값을 보여 주는 대신, 고장이라는 표시(불빛 색, 화면 글, 시리얼 줄)가 나와요.");
-  if (f.firmware) add("firmware-version", "firmware", "올라가 있는 펌웨어 확인", "기기에 지금 올라가 있는 펌웨어가 어떤 것인지 확인해요(업로드 화면의 기록이나 시리얼 창의 첫 줄).", "달그락에 기록된 것과 같은 버전이에요.");
+  if (f.sensors.length) add("fault-unplug", "fault", "센서 선이 빠졌을 때", "전원을 뺀 상태에서 센서 선 하나를 빼고, 다시 전원을 넣어요. 확인한 뒤에는 전원을 빼고 선을 다시 꽂아요.", "엉뚱한 값을 보여 주는 대신, 고장이라는 표시(불빛 색이나 화면 글)가 나와요.");
+  if (f.firmware) add("firmware-version", "firmware", "마지막 코드인지", "만들기의 '코드 올리기'에서 마지막으로 올린 때를 봐요.", "코드를 고친 뒤에 다시 올렸어요.");
   // 장치가 여럿이면: 장치마다 혼자 확인 → 올라가 있는 코드 → 서로 이은 뒤 (lib/units.ts)
   const blueprint = project.build?.blueprint;
   const units = hasUnits(blueprint) ? unitsOf(blueprint) : [];
@@ -211,12 +211,18 @@ export function recordQaResult(state: QaState, itemId: string, input: ResultInpu
   let issues = state.issues;
   let opened: QaIssue | null = null;
   if (status === "fail" && !issues.some((x) => x.itemId === itemId && x.status === "open")) {
-    opened = { id: ids.issue, itemId, kind: AREA_KIND[item.area], severity: "must", owner: AREA_OWNER[item.area], title: `${item.title}: 기대와 달랐어요`, detail: bounded ? `${m!.what} ${input.value}${m!.unit} (기준 ${rangeText(m!)})${note ? ` · ${note}` : ""}` : note, foundInVersion: version, status: "open", at: now, by };
+    opened = { id: ids.issue, itemId, kind: AREA_KIND[item.area], severity: "must", owner: AREA_OWNER[item.area], title: `${item.title}${AUTO_ISSUE}`, detail: bounded ? `${m!.what} ${input.value}${m!.unit} (기준 ${rangeText(m!)})${note ? ` · ${note}` : ""}` : note, foundInVersion: version, status: "open", at: now, by };
     issues = [...issues, opened];
   }
+  // 사람이 바꿔요로 적었다가 답을 바꿨으면, 그때 저절로 생긴 고칠 것은 닫는다. 달그락이 따로 적은 문제는 건드리지 않는다
+  if (status !== "fail" && by === "person") issues = issues.map((x) => x.itemId === itemId && x.status === "open" && x.by === "person" && x.title.endsWith(AUTO_ISSUE) ? { ...x, status: "wontfix" as const, resolution: "답을 바꿨어요." } : x);
   return { state: { ...state, items: state.items.map((i) => (i.id === itemId ? updated : i)), issues, updatedAt: now }, item: updated, opened };
 }
 
+/** 바꿔요로 적으면 저절로 생기는 고칠 것의 제목 꼬리 */
+export const AUTO_ISSUE = ": 기대와 달랐어요";
+/** 고칠 것 한 줄: 사람이 적은 말이 있으면 그 말, 없으면 항목 이름 */
+export const issueLine = (i: Pick<QaIssue, "title" | "detail">) => { const name = i.title.endsWith(AUTO_ISSUE) ? i.title.slice(0, -AUTO_ISSUE.length) : i.title; const said = i.detail.trim(); return said && said !== "바꿔요" ? { main: said, sub: name } : { main: name, sub: "" }; };
 export const rangeText = (m: QaMeasure) => `${m.min != null && m.max != null ? `${m.min}~${m.max}` : m.min != null ? `${m.min} 이상` : m.max != null ? `${m.max} 이하` : "기준 없음"}${m.unit}${m.holdSec ? `, ${m.holdSec}초 동안` : ""}`;
 
 export type IssueInput = { itemId?: string | null; step?: number | null; kind: QaIssueKind; severity: QaIssue["severity"]; owner?: AgentId; title: string; detail: string };

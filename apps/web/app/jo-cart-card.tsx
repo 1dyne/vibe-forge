@@ -127,7 +127,7 @@ export default function JoCartCard({ projectId, onChange, revision }: { projectI
                   <li key={item.key}>
                     <div className={styles.row}>
                       <a href={item.url} target="_blank" rel="noreferrer noopener" className={styles.name} title={item.title}><IconLink /> {item.name}</a>
-                      <span className={styles.dim}>{item.qty}개</span>
+                      <span className={styles.dim}>{item.qty}개{item.price ? ` · ${item.price}` : ""}</span>
                       {doing ? <span className={`${styles.chip} ${styles.doing}`}>담는 중</span>
                         : result ? <span className={`${styles.chip} ${TONE[result.outcome]}`} title={result.reason}>{result.outcome === "added" && <IconCheck />}{result.outcome === "failed" && result.reason ? result.reason : CART_OUTCOME_LABEL[result.outcome]}</span> : null}
                       <button className={styles.icon} onClick={() => setEditing(editing === item.key ? null : item.key)} aria-label={`${item.name} 다른 상품으로`} title="다른 상품으로" aria-expanded={editing === item.key}><IconPencil /></button>
@@ -174,7 +174,7 @@ function SwapForm({ onSave }: { onSave: (url: string) => Promise<void> }) {
   const [saving, setSaving] = useState(false);
   return (
     <form className={styles.swap} onSubmit={async (event) => { event.preventDefault(); setSaving(true); await onSave(url.trim()); setSaving(false); }}>
-      <input type="url" required inputMode="url" placeholder="바꾼 상품 주소" value={url} onChange={(event) => setUrl(event.target.value)} aria-label="바꾼 상품 주소" />
+      <input type="url" required inputMode="url" placeholder="다른 상품 주소 붙여 넣기" value={url} onChange={(event) => setUrl(event.target.value)} aria-label="다른 상품 주소 붙여 넣기" />
       <button className={styles.main} disabled={saving || !url.trim()}>저장</button>
     </form>
   );

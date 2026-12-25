@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { CurrentView } from "../../lib/build-guide/guide";
 import type { StuckSymptom } from "../../lib/build-guide/types";
 import { IconClose, IconNext } from "../icons";
@@ -27,12 +27,22 @@ async function shrink(file: File): Promise<{ name: string; dataUrl: string }> {
 }
 
 // 지금 단계: 한 번에 하나. 그림, 할 일 한 문장, 다 된 모습, 흔한 실수, 그리고 단추 둘(막혔어요 · 다음).
-export default function CurrentStep({ current, busy = false, error = null, onNext, onStuck, onUnstuck }: {
+/** 카드의 머리가 보이게: 카드를 담은 구르는 칸만 움직인다 (scrollIntoView는 화면 전체까지 밀어 올린다) */
+function toTop(el: HTMLElement) {
+  let box = el.parentElement;
+  while (box && !(/(auto|scroll)/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight + 1)) box = box.parentElement;
+  if (!box) return;
+  box.scrollTo({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 8, behavior: "smooth" });
+}
+
+export default function CurrentStep({ current, busy = false, error = null, onNext, onStuck, onUnstuck, slot, nextLabel }: {
   current: CurrentView;
   busy?: boolean;
   error?: string | null;
   /** 이 단계를 끝냈다 */
   onNext: (stepId: string) => void;
+  /** 이 단계에서 바로 하는 것(코드 올리기 카드)을 단추 줄 위에 놓는다 */ slot?: ReactNode;
+  /** 다음 단추의 다른 이름 (올리지 않고 넘어갈 때: 나중에 올릴게요) */ nextLabel?: string;
   /** 막혔어요를 보낸다. 바로 해 볼 것은 다음 view의 current.stuck에 실려 온다 */
   onStuck: (input: StuckInput) => void;
   /** 스스로 풀었다 */
@@ -49,7 +59,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
   // 단계가 넘어가거나 막힘을 보낸 뒤에는 이 카드의 머리가 보이는 자리로 온다 (처음 열 때는 화면 맨 위 그대로)
   const card = useRef<HTMLElement>(null);
   const shown = useRef<string | null>(null);
-  useEffect(() => { const mark = `${step.id}/${stuck?.id ?? ""}`; if (shown.current !== null && shown.current !== mark) card.current?.scrollIntoView({ block: "start", behavior: "smooth" }); shown.current = mark; }, [step.id, stuck?.id]);
+  useEffect(() => { const mark = `${step.id}/${stuck?.id ?? ""}`; if (shown.current !== null && shown.current !== mark && card.current) toTop(card.current); shown.current = mark; }, [step.id, stuck?.id]);
 
   const lastLine = !lines || line >= lines.length - 1;
   const stopped = stuck?.adapted === "stopped";
@@ -102,14 +112,15 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
           </div>
           <button type="button" className={`${s.btn} ${s.primary}`} disabled={!symptom || busy} onClick={send}><IconSend size={16} />보내기</button>
         </div>
-      ) : (
+      ) : (<>
+        {slot && <div className={s.slot}>{slot}</div>}
         <div className={s.actions}>
           {stuck && onUnstuck
             ? <button type="button" className={`${s.btn} ${s.ghost}`} disabled={busy} onClick={() => onUnstuck(stuck.id)}><IconCheck size={16} />풀렸어요</button>
             : <button type="button" className={`${s.btn} ${s.ghost}`} disabled={busy} onClick={() => setSheet(true)}><IconHand size={16} />막혔어요</button>}
-          <button type="button" className={`${s.btn} ${s.primary}`} disabled={busy || stopped} onClick={next}>다음<IconNext /></button>
+          <button type="button" className={`${s.btn} ${s.primary}`} disabled={busy || stopped} onClick={next}>{lastLine && nextLabel ? nextLabel : "다음"}<IconNext /></button>
         </div>
-      )}
+      </>)}
     </section>
   );
 }

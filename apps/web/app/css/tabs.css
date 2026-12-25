@@ -286,7 +286,7 @@
 .wait-head .count{font-size:12.5px;color:var(--mint-ink);font-weight:700}
 .wait-lines{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .wait-lines li{display:flex;align-items:center;gap:8px;min-height:44px;font-size:14px}
-.wait-lines li>span{flex:1;min-width:0;display:flex;flex-direction:column}
+.wait-lines li>span:not(.have){flex:1;min-width:0;display:flex;flex-direction:column}
 .wait-lines li b{font-weight:500;overflow-wrap:anywhere}
 .wait-lines li small{font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wait-lines li em{flex:none;font-style:normal;color:var(--muted);font-size:13px}
@@ -320,3 +320,28 @@
 .upload-phone{margin:0;font-size:14.5px;line-height:1.55;word-break:keep-all}
 .upload-sent{align-self:center;font-size:13px;color:var(--mint-ink);font-weight:600;overflow-wrap:anywhere}
 .docs-panel .calls-list button svg{transform:none}
+
+/* 누를 수 없는 주 버튼: 왜인지 한 줄 */
+.primary-why{margin:0 0 6px;text-align:center;font-size:13px;color:var(--muted)}
+.primary-why.wide{grid-column:1/-1;margin:0}
+
+/* 완성 한 장 */
+.done-card{display:flex;flex-direction:column;align-items:center;gap:6px;padding:20px 16px;border-radius:18px;background:color-mix(in srgb,var(--mint) 30%,var(--card));border:1px solid var(--mint);text-align:center}
+.done-card>svg{color:var(--mint-ink)}
+.done-card>b{font-family:var(--font-display,inherit);font-size:22px}
+.done-card>p{margin:0;color:var(--muted);font-size:14px}
+.done-card .exit-sum{display:flex;gap:14px;font-size:14px}
+.done-card .exit-sum span{display:inline-flex;align-items:center;gap:4px}
+.done-card .sheet-parts{width:100%;text-align:left;border-top:1px solid var(--tab-line);margin-top:6px;padding-top:4px}
+
+/* 준비하기: 도구 줄의 있어요/없어요, 출력할 곳 */
+.have{display:flex;gap:6px;flex:none}
+.have.wide{display:grid;grid-template-columns:repeat(3,1fr)}
+.forge-app .have button{min-height:44px;min-width:58px;padding:0 10px;border:1px solid var(--edge);border-radius:12px;background:var(--card);color:var(--ink);box-shadow:none;font-size:13.5px;cursor:pointer}
+.forge-app .have button[aria-pressed="true"]{background:var(--mint);border-color:var(--mint);font-weight:700}
+.kit-ask{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:9px;border-top:1px solid var(--tab-line)}
+.kit-ask p{margin:0;font-size:14.5px;font-weight:600}
+.wait-head em{font-style:normal;font-size:13px;color:var(--muted)}
+.have.wide button{min-width:0;padding:0 4px;font-size:13px;word-break:keep-all}
+/* 화면 전체는 구르지 않는다: 안쪽 칸만 구른다 (scrollIntoView가 바깥까지 밀지 않게) */
+.forge-app{overflow:clip}

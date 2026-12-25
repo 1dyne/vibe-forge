@@ -291,11 +291,13 @@ describe("화면: 대장 총평 → 비율 그래프 → 영역별 항목 → �
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(html).toContain("이게 채워지면 더 쉬워져요");
     // 그래프: 영역마다 다른 색 조각 + 읽는 프로그램용 설명
-    expect(html).toContain('role="img" aria-label="개발 비율: HW-EE 전자 회로 30%, HW-ME 기구·하우징 20%, SW 소프트웨어 40%, ID 디자인 10%"');
+    expect(html).toContain('role="img" aria-label="개발 비율: 전자 회로 30%, 기구·하우징 20%, 소프트웨어 40%, 디자인 10%"');
     for (const area of ["ee", "me", "sw", "id"] as const) {
       expect(html).toContain(`an-seg an-${area}`);
       // 색만으로 구분하지 않는다: 범례와 영역 제목에 글자 라벨과 숫자
-      expect(html.split(`<b>${AREAS[area].short}</b> ${AREAS[area].label}`).length - 1).toBe(2);
+      expect(html.split(`<b>${AREAS[area].label}</b>`).length - 1).toBe(2);
+      // 영역의 줄임말(HW-EE 같은 것)은 화면에 내보내지 않는다
+      expect(html).not.toContain(AREAS[area].short + " ");
     }
     expect(html).toContain("<strong>40%</strong>");
     // 불꽃: 총평 4개, 항목마다 개수만큼, 접근성 라벨

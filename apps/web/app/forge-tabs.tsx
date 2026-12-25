@@ -1,13 +1,13 @@
 "use client";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { LocalProject } from "../lib/project-types";
-import { TAB_NAME, TAB_ORDER, imagineState, prepareState, printInfo, productSize, shopGroups, shopsLeft, sizeLike, waitingGroups, PRINT_LABEL, type Primary, type ShopLine, type TabId } from "../lib/forge-tabs";
+import { TAB_NAME, TAB_ORDER, imagineState, costLine, costText, kitTools, needsSolder, prepareState, printInfo, productSize, uploadPending, shopGroups, shopsLeft, sizeLike, waitingGroups, PRINT_LABEL, type Primary, type ShopLine, type TabId } from "../lib/forge-tabs";
 import { deliveryLabel, partsList } from "../lib/parts-list";
 import { blockingChecks } from "../lib/build-pipeline";
 import { fabricationBlockers } from "../lib/housing-fit";
 import { unackedRisks } from "../lib/safety";
 import { boardOf, viewBoard } from "../lib/board";
-import { qaNeeds, qaOf, qaProgress, rangeText, type QaItem } from "../lib/qa";
+import { issueLine, qaNeeds, qaOf, qaProgress, rangeText, type QaItem } from "../lib/qa";
 import { isComplete, releaseOf } from "../lib/release";
 import { CONCEPT_ITEM_ID } from "../lib/concept";
 import type { JoEntry } from "../lib/jo-chat";
@@ -18,7 +18,7 @@ import JoCartCard from "./jo-cart-card";
 import { MockupView } from "./mockup-view";
 import UploadCard from "./upload-card";
 import { bedLine, type ShapeData, type ShapeState } from "./use-shape";
-import { IconAddCircle, IconBuild, IconCalendar, IconCheck, IconClock, IconCube, IconFlag, IconHand, IconImagine, IconNext, IconPlug, IconPrepare, IconPrinter, IconRuler, IconSeed, IconStuck, IconSwap, IconThumb, IconTry, IconUndo, IconWarn, IconWon } from "./icons";
+import { IconAddCircle, IconBuild, IconCalendar, IconCheck, IconClock, IconCube, IconDetail, IconFlag, IconHand, IconImagine, IconNext, IconPlug, IconPrepare, IconPrinter, IconRuler, IconSeed, IconStuck, IconSwap, IconThumb, IconTry, IconUndo, IconWarn, IconWon } from "./icons";
 
 // 네 탭의 화면. 탭마다 지금 할 것 하나와 주 버튼 하나만 둔다.
 // 달그락이 만든 문서(회로·설계도·검사·파일)는 여기에 펼치지 않고 자세히 보기(작업대)로 보낸다.
@@ -45,7 +45,10 @@ export function TabHead({ tab, line }: { tab: TabId; line: string }) {
 
 /** 탭 아래의 주 버튼 한 개 */
 export function PrimaryButton({ primary, busy, onClick }: { primary: Primary; busy: boolean; onClick: () => void }) {
-  return <button type="button" className={"tab-primary" + (primary.quiet ? " is-quiet" : "")} data-call="primary" disabled={busy || primary.disabled} onClick={onClick}>{primary.label}</button>;
+  return <>
+    {primary.disabled && primary.why && <p className="primary-why" role="note">{primary.why}</p>}
+    <button type="button" className={"tab-primary" + (primary.quiet ? " is-quiet" : "")} data-call="primary" disabled={busy || primary.disabled} onClick={onClick}>{primary.label}</button>
+  </>;
 }
 
 function Empty({ icon, text }: { icon: ReactNode; text: string }) {
@@ -118,7 +121,7 @@ export function ImagineSurface({ project, shape, onDetail }: { project: LocalPro
   const bed = print ? bedLine(print) : null;
   // 완성품의 겉 크기: 문서와 같은 값. 출력 조각의 크기(아래 표)와 헷갈리지 않게 따로, 익숙한 물건에 견줘 적는다
   const size = productSize(project);
-  const unpriced = parts.filter((r) => r.buy > 0 && r.unitKRW == null).length;
+  const cost = costLine(project);
   return <div className="tab-surface">
     {state === "declare" && <DeclareCard project={project} />}
     {size && <div className="size-line" aria-label="크기"><IconRuler size={17} /><b>{size.join("×")}mm</b><small>가로×깊이×높이</small>{sizeLike(size) && <em><IconHand size={15} /> {sizeLike(size)}</em>}</div>}
@@ -126,10 +129,8 @@ export function ImagineSurface({ project, shape, onDetail }: { project: LocalPro
     {(parts.length > 0 || plan) && <details className="tab-card sheet">
       <summary aria-label="부품·예산·일정">
         <span title="부품"><IconPlug size={17} /><b>{parts.length}종</b></span>
-        {/* 비용·일정은 아는 것만 적는다. 값을 모르는 부품이 있으면 몇 종인지 적는다 */}
-        {buy != null && (buy > 0 || !unpriced)
-          ? <span title="예산" className={plan?.cost.verdict === "over" ? "is-warn" : ""}><IconWon size={17} /><b>{won(buy)}</b>{unpriced > 0 ? <small>값 모름 {unpriced}종 빼고</small> : verdict && <small>{verdict}</small>}</span>
-          : unpriced > 0 && <span title="예산"><IconWon size={17} /><b>값 모름</b><small>{unpriced}종</small></span>}
+        {/* 값은 준비하기·문서와 같은 곳에서 읽는다. 모르는 것이 있으면 어림 범위와 몇 종을 모르는지 적는다 */}
+        {cost && <span title="예산" className={plan?.cost.verdict === "over" ? "is-warn" : ""}><IconWon size={17} /><b>{costText(cost).main}</b>{(costText(cost).sub || verdict) && <small>{costText(cost).sub || verdict}</small>}</span>}
         {weeks != null && <span title="일정"><IconCalendar size={17} /><b>{weeks}주</b></span>}
       </summary>
       {print && <PrintFacts data={print} bed={bed} className="sheet-print" />}
@@ -152,15 +153,22 @@ function PrintFacts({ data, bed, className }: { data: ShapeData; bed: ReturnType
 }
 
 // ── 준비하기 ────────────────────────────────────────────────────────────────
-export function PrepareSurface({ project, started, shape, visitDate, onVisitDate, onBoard, onReload }: {
+export function PrepareSurface({ project, started, shape, visitDate, onVisitDate, onBoard, onReload, onKit, onDetail }: {
   project: LocalProject; started: boolean; shape: ShapeState;
   /** 현장 구매하러 갈 날짜 (다 주문했어요를 누를 때 함께 적는다) */ visitDate: string; onVisitDate: (date: string) => void;
   onBoard: (body: Record<string, unknown>) => Promise<unknown> | void;
   /** 장바구니에서 상품을 바꾼 뒤 프로젝트를 다시 읽는다 */ onReload: () => void;
+  /** 도구가 있는지, 납땜을 해 봤는지, 출력을 어디서 할지 적는다 */ onKit: (body: Record<string, unknown>) => void;
+  onDetail: (itemId?: string) => void;
 }) {
+  const kit = kitTools(project);
+  const profile = project.workflow?.profile;
+  const solder = needsSolder(project);
+  const access = profile?.printerAccess === "own" ? "own" : profile?.printerAccess === "makerspace" || profile?.printerAccess === "makerspace_have" ? "makerspace" : profile?.printerAccess === "service" ? "service" : null;
   const groups = shopGroups(project);
   const left = shopsLeft(groups);
   const waiting = waitingGroups(groups);
+  const cost = costLine(project);
   const onsite = groups.find((g) => g.onsite);
   const print = printInfo(project);
   const facts = shape.data?.totals ? shape.data : null;
@@ -169,6 +177,7 @@ export function PrepareSurface({ project, started, shape, visitDate, onVisitDate
   if (!started) return <div className="tab-surface"><Empty icon={<IconPrepare size={30} />} text="살 것" /></div>;
   return <div className="tab-surface">
     {state === "empty" && <Empty icon={<IconCheck size={30} />} text="살 것 없음" />}
+    {cost && <div className="size-line" aria-label="모두 얼마"><IconWon size={17} /><b>{costText(cost).main}</b>{costText(cost).sub && <small>{costText(cost).sub}</small>}<em>{cost.buying}종</em></div>}
     {state === "ready" && <div className="goal is-done" role="status"><IconCheck size={18} /><small>준비 완료</small><b>{groups.reduce((n, g) => n + g.lines.length, 0)}종</b></div>}
     {/* 살 것 목록은 하나다: 가게별 장바구니(app/jo-cart-card.tsx). 확장 프로그램이 없으면 가게별 링크로 보인다 */}
     {left.length > 0 && <div data-call="cart"><JoCartCard projectId={project.id} revision={project.updatedAt} onChange={onReload} /></div>}
@@ -180,19 +189,37 @@ export function PrepareSurface({ project, started, shape, visitDate, onVisitDate
     {waiting.length > 0 && <section className="tab-card waiting" aria-label="기다리는 중" data-call="waiting">
       <header><IconClock size={18} /><b>기다리는 중</b><span className="count">{waiting.reduce((n, g) => n + g.lines.length, 0)}종</span></header>
       {waiting.map((g) => <div key={g.id} className="wait-shop">
-        <div className="wait-head"><b>{g.name}</b>{g.expectedAt && <span className="count">{dday(g.expectedAt)}</span>}</div>
-        <ul className="wait-lines">{g.lines.map((l) => <li key={l.key}><span><b>{l.name}</b>{l.use && <small>{l.use}</small>}</span><em>{l.qty}개</em><button type="button" className="flag" aria-label={`${l.name} 문제 있음`} title="문제 있음" onClick={() => void mark(l, { status: "problem" })}><IconWarn /></button></li>)}</ul>
+        <div className="wait-head"><b>{g.name}</b>{g.subtotalKRW > 0 && <em>{g.subtotalKRW.toLocaleString("ko-KR")}원{g.unpriced > 0 ? "+" : ""}</em>}{g.expectedAt && <span className="count">{dday(g.expectedAt)}</span>}</div>
+        <ul className="wait-lines">{g.lines.map((l) => <li key={l.key}><span><b>{l.name}</b>{l.use && <small>{l.use}</small>}</span><em>{l.qty}개{l.unitKRW != null ? ` · ${(l.unitKRW * l.qty).toLocaleString("ko-KR")}원` : ""}</em><button type="button" className="flag" aria-label={`${l.name} 문제 있음`} title="문제 있음" onClick={() => void mark(l, { status: "problem" })}><IconWarn /></button></li>)}</ul>
         {!g.onsite && <label className="date-field"><IconCalendar size={17} /><span>도착일</span><input type="date" value={g.expectedAt ?? ""} aria-label={`${g.name} 도착일`} onChange={(e) => { for (const l of g.lines) void mark(l, { status: "ordered", expectedAt: e.target.value || null }); }} /></label>}
       </div>)}
+    </section>}
+    {/* 다 받은 뒤에도 무엇을 어디서 샀는지는 남는다 (읽기만, 문제가 있으면 깃발) */}
+    {state === "ready" && groups.some((g) => g.lines.some((l) => l.status === "received")) && <section className="tab-card" aria-label="받은 것">
+      <header><IconCheck size={18} /><b>받은 것</b></header>
+      {groups.map((g) => { const got = g.lines.filter((l) => l.status === "received"); return got.length ? <div key={g.id} className="wait-shop"><div className="wait-head"><b>{g.name}</b></div>
+        <ul className="wait-lines">{got.map((l) => <li key={l.key}><span><b>{l.name}</b>{l.use && <small>{l.use}</small>}</span><em>{l.qty}개</em><button type="button" className="flag" aria-label={`${l.name} 문제 있음`} title="문제 있음" onClick={() => void mark(l, { status: "problem" })}><IconWarn /></button></li>)}</ul></div> : null; })}
     </section>}
     {/* 문제 있음으로 적은 것: 다시 살 것으로 장바구니에 돌아와 있다. 잘못 눌렀으면 되돌린다 */}
     {groups.some((g) => g.lines.some((l) => l.status === "problem")) && <section className="tab-card" aria-label="문제 있음">
       <header><IconWarn size={18} /><b>문제 있음</b></header>
       <ul className="wait-lines">{groups.flatMap((g) => g.lines.filter((l) => l.status === "problem")).map((l) => <li key={l.key}><span><b>{l.name}</b><small>다시 살 것에 넣었어요</small></span><button type="button" className="flag is-on" aria-label={`${l.name} 문제 없음`} title="되돌리기" onClick={() => void mark(l, { status: "ordered" })}><IconUndo /></button></li>)}</ul>
     </section>}
+    {/* 도구: 사기 전에 무엇이 필요한지. 있는 것만 누른다. 없는 것은 어디서 구하는지 한 줄 */}
+    {kit.length > 0 && <section className="tab-card kit" aria-label="도구" data-call="kit">
+      <header><IconBuild size={18} /><b>도구</b><span className="count">{kit.filter((t) => t.have).length}/{kit.length}</span></header>
+      <ul className="wait-lines">{kit.map((t) => <li key={t.name}><span><b>{t.name}</b>{!t.have && <small>{t.where}</small>}</span>
+        <span className="have" role="group" aria-label={t.name}><button type="button" aria-pressed={t.have} onClick={() => onKit({ tool: t.name, have: true })}>있어요</button><button type="button" aria-pressed={!t.have && !!profile?.toolsConfirmed} onClick={() => onKit({ tool: t.name, have: false })}>없어요</button></span></li>)}</ul>
+      {solder && (profile?.solderingSkill ?? "unanswered") === "unanswered" && <div className="kit-ask" role="group" aria-label="납땜 경험"><p>납땜을 해 봤나요?</p><div className="have"><button type="button" onClick={() => onKit({ solderingSkill: "none" })}>처음이에요</button><button type="button" onClick={() => onKit({ solderingSkill: "tried" })}>해 봤어요</button></div></div>}
+      {solder && profile?.solderingSkill === "none" && <p className="upload-line">첫 납땜은 메이커스페이스에서 배우면 쉬워요.</p>}
+    </section>}
     {print.needed && <section className={"tab-card print" + (print.done ? " is-done" : "")} aria-label="3D 출력" data-call="print-date">
       <header><IconPrinter size={18} /><b>3D 출력</b>{print.date && <span className="count">{dday(print.date)}</span>}</header>
       {facts ? <PrintFacts data={facts} bed={bedLine(facts)} /> : <p className="upload-line">{shape.data || shape.failed ? "크기 미정" : "재는 중"}</p>}
+      {/* 어디서 뽑을지: 고르면 그 길에 필요한 것 한 줄 */}
+      <div className="have wide" role="group" aria-label="출력할 곳">{([["own", "집에서"], ["makerspace", "메이커스페이스"], ["service", "출력 대행"]] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={access === id} onClick={() => onKit({ printerAccess: id })}>{label}</button>)}</div>
+      {access && <p className="upload-line">{{ own: "파일을 받아 프린터에 올려요.", makerspace: "파일을 USB에 담아 가요. 예약이 필요해요.", service: "파일을 보내면 택배로 와요. 값은 업체마다 달라요." }[access]}</p>}
+      <button type="button" className="tab-button" onClick={() => onDetail("document:housing")}><IconDetail /> 출력 파일</button>
       <label className="date-field"><IconCalendar size={17} /><span>출력일</span><input type="date" value={print.date ?? ""} onChange={(e) => void onBoard({ action: "delivery", label: PRINT_LABEL, status: "ordered", expectedAt: e.target.value || null })} /></label>
     </section>}
   </div>;
@@ -212,26 +239,30 @@ export function BuildSurface({ project, started, busy, onAsk, onDetail, onProjec
   const fixes = release.current > 1 ? qaOf(project).issues.filter((i) => i.status === "open") : [];
   return <div className="tab-surface">
     <AskCard project={project} busy={busy} onBoard={onBoard} />
-    {fixes.length > 0 && <section className="tab-card" aria-label="고칠 것"><header><IconSwap size={18} /><b>v{release.current} 고칠 것</b><span className="count">{fixes.length}</span></header><ul className="sheet-parts">{fixes.map((i) => <li key={i.id}><span>{i.title}</span></li>)}</ul></section>}
+    {fixes.length > 0 && <section className="tab-card" aria-label="고칠 것"><header><IconSwap size={18} /><b>v{release.current} 고칠 것</b><span className="count">{fixes.length}</span></header><ul className="sheet-parts">{fixes.map((i) => <li key={i.id}><span>{issueLine(i).main}{issueLine(i).sub && <small>{issueLine(i).sub}</small>}</span></li>)}</ul></section>}
     {/* 작업 목표 · 지금 단계 · 자리 목록 (app/build-guide). 가이드는 서버가 설계에서 바로 만든다 */}
-    <BuildTab projectId={project.id} revision={project.updatedAt} theme="light" onProject={onProject} onAsk={onAsk} onSkipAll={!qaOf(project).enabled && !isComplete(project) ? onBuilt : undefined} />
-    {(project.build || project.codeSpace) && <UploadCard project={project} onProject={onProject} onAsk={onAsk} onJo={onJo} onDetail={() => onDetail(project.testPlan ? "document:tests" : "document:code")} />}
+    {/* 코드 올리기는 그 단계의 카드 안에 들어간다. 그 단계가 아닐 때는 목록 아래에 있다 */}
+    <BuildTab projectId={project.id} revision={project.updatedAt} theme="light" onProject={onProject} onAsk={onAsk} onSkipAll={!qaOf(project).enabled && !isComplete(project) ? onBuilt : undefined}
+      uploadPending={uploadPending(project)}
+      flash={(project.build || project.codeSpace) ? <UploadCard project={project} onProject={onProject} onAsk={onAsk} onJo={onJo} onDetail={() => onDetail(project.testPlan ? "document:tests" : "document:code")} /> : null} />
   </div>;
 }
 
 // ── 써 보기 ─────────────────────────────────────────────────────────────────
 type Answer = "good" | "change" | "more";
-/** 지금은 확인할 수 없어요: 못 해 본 것을 좋아요로 적지 않게, 건너뛴 것으로 적는다 (qa의 skipped) */
-const LATER = "지금은 확인할 수 없어요";
+/** 지금은 못 봐요: 못 해 본 것을 좋아요로 적지 않게, 건너뛴 것으로 적는다 (qa의 skipped) */
+const LATER = "지금은 못 봐요";
+/** 한 번 눌러 적은 답에 붙는 말 (글은 바꿔요에서만, 그것도 원할 때만 받는다) */
+const GOOD = "좋아요", CHANGE = "바꿔요";
 const MORE = "더하고 싶어요: ";
 const ANSWERS: Array<{ id: Answer; label: string; icon: ReactNode; ask: string }> = [
-  { id: "good", label: "좋아요", icon: <IconThumb />, ask: "본 것" },
-  { id: "change", label: "바꿔요", icon: <IconSwap />, ask: "바꿀 점" },
-  { id: "more", label: "더해요", icon: <IconAddCircle />, ask: "더할 것" }
+  { id: "good", label: GOOD, icon: <IconThumb />, ask: "본 것 (선택)" },
+  { id: "change", label: CHANGE, icon: <IconSwap />, ask: "바꿀 점 (선택)" },
+  { id: "more", label: "더할 것", icon: <IconAddCircle />, ask: "더하고 싶은 것" }
 ];
 const answerOf = (item: QaItem): Answer | null => !item.result || item.result.status === "skipped" ? null : item.result.status === "fail" ? "change" : item.result.note.startsWith(MORE) ? "more" : "good";
 
-function TryItem({ item, project, locked, onProject }: { item: QaItem; project: LocalProject; locked: boolean; onProject: (p: LocalProject) => void }) {
+function TryItem({ item, project, locked, call, onProject }: { item: QaItem; project: LocalProject; locked: boolean; /** 부름이 닿는 자리: 아직 안 본 첫 항목 하나 */ call?: boolean; onProject: (p: LocalProject) => void }) {
   const saved = answerOf(item);
   const [pick, setPick] = useState<Answer | null>(null);
   const [note, setNote] = useState("");
@@ -252,32 +283,38 @@ function TryItem({ item, project, locked, onProject }: { item: QaItem; project: 
     catch (e) { setError(e instanceof Error ? e.message : "적지 못했어요."); }
     finally { setBusy(false); }
   }
-  async function save() {
-    if (!pick) return;
+  async function save(answer: Answer | null = pick) {
+    if (!answer) return;
+    if (answer === "more" && !note.trim()) { setError("더하고 싶은 것을 적어 주세요."); return; }
     setBusy(true); setError("");
     try {
+      const pick = answer;
       const text = note.trim();
-      let p = await post({ action: "result", itemId: item.id, status: pick === "change" ? "fail" : "pass", ...(needsValue && value !== "" ? { value: Number(value) } : {}), note: pick === "more" ? MORE + text : text });
+      let p = await post({ action: "result", itemId: item.id, status: pick === "change" ? "fail" : "pass", ...(needsValue && value !== "" ? { value: Number(value) } : {}), note: pick === "more" ? MORE + text : text || (pick === "change" ? CHANGE : GOOD) });
       // 더하고 싶은 것은 고칠 문제가 아니라 다음에 넣을 것으로 따로 적어 둔다
       if (pick === "more" && text) p = await post({ action: "issue", itemId: item.id, kind: "usability", severity: "nice", title: `더하기: ${text}`.slice(0, 60), detail: text });
       onProject(p); setPick(null); setNote(""); setValue("");
     } catch (e) { setError(e instanceof Error ? e.message : "적지 못했어요."); }
     finally { setBusy(false); }
   }
-  return <article className={"tab-card try-item" + (saved ? " is-" + saved : later ? " is-later" : "")}>
+  return <article className={"tab-card try-item" + (saved ? " is-" + saved : later ? " is-later" : "")} {...(call ? { "data-call": "try" } : {})}>
     <header><b>{item.title}</b>{item.measure && <span className="count">{rangeText(item.measure)}</span>}</header>
     {/* 하는 법 한 줄, 그리고 맞게 됐을 때의 모습 */}
     {item.how && <p className="try-how"><IconHand size={15} /><span><span className="sr-only">하는 법: </span>{item.how}</span></p>}
     <p className="step-check"><IconCheck size={15} /><span><span className="sr-only">기대: </span>{item.expect}</span></p>
-    <div className="answers" role="group" aria-label={item.title}>{ANSWERS.map((a) => <button key={a.id} type="button" aria-pressed={(pick ?? saved) === a.id} disabled={locked || busy} onClick={() => setPick(pick === a.id ? null : a.id)}>{a.icon}<span>{a.label}</span></button>)}</div>
+    {/* 한 번 누르면 적힌다. 좋아요는 바로, 바꿔요는 바꿀 점을 적을 수 있게 한 줄이 열린다(안 적어도 된다). 잰 값이 필요한 항목만 값을 묻는다 */}
+    <div className="answers" role="group" aria-label={item.title}>
+      {ANSWERS.filter((a) => a.id !== "more").map((a) => <button key={a.id} type="button" aria-pressed={(pick ?? saved) === a.id} disabled={locked || busy} onClick={() => { if (a.id === "good" && !needsValue) { setPick(null); void save("good"); } else setPick(pick === a.id ? null : a.id); }}>{a.icon}<span>{a.label}</span></button>)}
+      <button type="button" aria-pressed={!pick && later} disabled={locked || busy} onClick={() => { setPick(null); if (!later) void skip(); }}><IconClock /><span>{LATER}</span></button>
+    </div>
     {pick && <div className="answer-form">
       {needsValue && <input type="number" inputMode="decimal" value={value} placeholder={item.measure ? `${item.measure.what} (${item.measure.unit})` : "값"} aria-label="잰 값" onChange={(e) => setValue(e.target.value)} />}
-      <input value={note} placeholder={ANSWERS.find((a) => a.id === pick)!.ask} aria-label={ANSWERS.find((a) => a.id === pick)!.ask} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void save(); }} />
+      {!(pick === "good" && needsValue) && <input value={note} placeholder={ANSWERS.find((a) => a.id === pick)!.ask} aria-label={ANSWERS.find((a) => a.id === pick)!.ask} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void save(); }} />}
       <button type="button" className="strong" disabled={busy} onClick={() => void save()}>적기</button>
     </div>}
-    {!pick && <button type="button" className="try-later" aria-pressed={later} disabled={locked || busy || later} onClick={() => void skip()}><IconClock size={15} /> {LATER}</button>}
+    {!pick && !locked && <button type="button" className="try-later" aria-pressed={saved === "more"} disabled={busy} onClick={() => setPick("more")}><IconAddCircle size={15} /> 더할 것</button>}
     {error && <p className="tab-error" role="alert">{error}</p>}
-    {!pick && item.result?.note && !later && <p className="try-note">{item.result.note}</p>}
+    {!pick && item.result?.note && !later && ![GOOD, CHANGE].includes(item.result.note) && <p className="try-note">{item.result.note}</p>}
   </article>;
 }
 
@@ -286,9 +323,17 @@ export function TrySurface({ project, started, onProject }: { project: LocalProj
   const release = releaseOf(project);
   if (!started || !qa.enabled) return <div className="tab-surface"><Empty icon={<IconTry size={30} />} text="써 보기" /></div>;
   const done = release.status === "complete";
-  return <div className="tab-surface" data-call="try">
-    {done && <div className="goal is-done" role="status"><IconFlag size={18} /><small>완성</small><b>v{release.current}</b></div>}
-    {qa.items.map((item) => <TryItem key={item.id} item={item} project={project} locked={done} onProject={onProject} />)}
+  const first = qa.items.find((i) => !i.result)?.id;
+  const progress = qaProgress(qa);
+  const changes = qa.issues.filter((i) => i.status === "open" && i.foundInVersion === release.current);
+  return <div className="tab-surface">
+    {/* 완성: 축하 한 장. 무엇을 확인했고 다음에 무엇을 고칠지 */}
+    {done && <section className="done-card" role="status" aria-label="완성">
+      <IconFlag size={26} /><b>v{release.current} 완성</b><p>{project.name}</p>
+      <div className="exit-sum"><span><IconThumb /> {progress.pass}</span><span><IconSwap /> {progress.fail}</span>{progress.skipped > 0 && <span><IconClock /> {progress.skipped}</span>}</div>
+      {changes.length > 0 && <ul className="sheet-parts" aria-label="다음에 고칠 것">{changes.map((i) => <li key={i.id}><span>{issueLine(i).main}{issueLine(i).sub && <small>{issueLine(i).sub}</small>}</span></li>)}</ul>}
+    </section>}
+    {qa.items.map((item) => <TryItem key={item.id} item={item} project={project} locked={done} call={item.id === first} onProject={onProject} />)}
   </div>;
 }
 
@@ -314,10 +359,16 @@ export function TryExits({ project, started, onProject, onNewProject, onNext }: 
   const wishes = qa.items.filter((i) => i.result?.note.startsWith(MORE)).map((i) => i.result!.note.slice(MORE.length)).filter(Boolean);
   // 완성은 한 번 묻는다. 바꿔요로 적은 것이 있으면 그대로 끝내는 대신 다음 버전을 먼저 권한다
   const change = progress.fail;
+  const fixes = qa.issues.filter((i) => i.status === "open");
   const next = () => void run(done ? ["next_version"] : ["complete", "next_version"], () => { setAsking(false); onNext(); });
   return <>
     {error && <p className="tab-error" role="alert">{error}</p>}
-    {asking && !done ? <div className="exit-ask" role="group" aria-label="완성 확인">
+    {asking && done ? <div className="exit-ask" role="group" aria-label="다음 버전 확인">
+      <p>v{release.current + 1}을 시작할까요?</p>
+      {fixes.length > 0 ? <ul className="sheet-parts" aria-label="고칠 것">{fixes.slice(0, 5).map((i) => <li key={i.id}><span>{issueLine(i).main}{issueLine(i).sub && <small>{issueLine(i).sub}</small>}</span></li>)}</ul> : <p className="exit-sum">고칠 것은 대장에게 말해 주세요.</p>}
+      <p className="exit-sum">써 보기는 처음부터 다시 해요.</p>
+      <div className="exits"><button type="button" className="tab-primary" disabled={busy} onClick={next}><IconNext /> v{release.current + 1} 시작</button><button type="button" className="wide" disabled={busy} onClick={() => setAsking(false)}>취소</button></div>
+    </div> : asking && !done ? <div className="exit-ask" role="group" aria-label="완성 확인">
       <p className="exit-sum"><span><IconThumb /> {progress.pass}</span><span className={change ? "is-warn" : ""}><IconSwap /> {change}</span>{progress.skipped > 0 && <span><IconClock /> {progress.skipped}</span>}</p>
       <p>{change ? `바꿀 것이 ${change}개 있어요. 다음 버전에서 고칠까요?` : `v${release.current}을 완성할까요?`}</p>
       <div className="exits">
@@ -326,8 +377,9 @@ export function TryExits({ project, started, onProject, onNewProject, onNext }: 
           : <><button type="button" className="tab-primary" disabled={busy} onClick={() => void run(["complete"], () => setAsking(false))}><IconFlag /> 완성</button><button type="button" className="wide" disabled={busy} onClick={() => setAsking(false)}>취소</button></>}
       </div>
     </div> : <div className="exits">
+      {!done && !ready && <p className="primary-why wide" role="note">확인 {progress.unanswered}개 남음</p>}
       {!done && <button type="button" className="tab-primary" data-call="primary" disabled={busy || !ready} onClick={() => setAsking(true)}><IconFlag /> 완성</button>}
-      <button type="button" disabled={busy || (!done && !ready)} onClick={() => (done ? next() : setAsking(true))}><IconNext /> 다음 버전</button>
+      <button type="button" disabled={busy || (!done && !ready)} onClick={() => setAsking(true)}><IconNext /> 다음 버전</button>
       <button type="button" disabled={busy} onClick={() => onNewProject(`${project.name}에 더하고 싶은 것으로 새로 만들고 싶어요.${wishes.length ? ` ${wishes.join(", ")}` : ""}`)}><IconSeed /> 새 프로젝트</button>
     </div>}
   </>;
