@@ -13,7 +13,7 @@ export type CreditLine = {
   usd: number;
   /** 이 줄 뒤에 남은 잔액 */
   balanceUsd: number;
-  tokens?: { input: number; output: number; cacheRead: number; cacheWrite: number; /** 캐시 쓰기 가운데 1시간 캐시로 쓴 몫(없으면 전부 5분 캐시) */ cacheWrite1h?: number; /** 값을 낸 웹 검색 횟수 */ webSearches?: number; /** 읽은 링크 수 */ webFetches?: number };
+  tokens?: { input: number; output: number; cacheRead: number; cacheWrite: number; /** 캐시 쓰기 가운데 1시간 캐시로 쓴 몫(없으면 전부 5분 캐시) */ cacheWrite1h?: number; /** 캐시 쓰기 가운데 모든 사용자에게 같은 앞부분을 쓴 몫과 그 가운데 1시간 몫. 이 몫의 쓰기 값은 운영자가 냈고 이 줄의 금액에는 읽기 값만 들어 있다(pricing.ts sharedUsd) */ sharedWrite?: number; sharedWrite1h?: number; /** 값을 낸 웹 검색 횟수 */ webSearches?: number; /** 읽은 링크 수 */ webFetches?: number };
   /** 이 턴을 답한 모델 이름. 쓴 돈을 나눠 볼 때 값표를 찾는 데 쓴다(예전 줄에는 없다) */
   model?: string;
   /** 이 턴에 조수가 한 사전 조사의 몫. usd와 tokens에 이미 들어 있는 것 가운데 조수가 쓴 만큼이다(조수는 모델이 다를 수 있다) */

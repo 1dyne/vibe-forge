@@ -13,11 +13,14 @@ import { db, usingPostgres } from "../row-store";
 // 예약은 장부에도 적는다(holds). 턴이 도는 중에 서버가 다시 켜져도 예약이 남아 있어서,
 // 그 턴이 그때까지 쓴 금액(모델을 부를 때마다 적어 둔 값)을 나중에 장부와 그 사람의 잔액에서 뺄 수 있다(takeOrphans, lib/web-ai/recover.ts).
 // "한 번에 한 턴"과 10분 창은 메모리에만 있다(서버 한 대 구조, helper-relay와 같다).
+//
+// 공용 캐시 쓰기: 모든 사용자에게 같은 앞부분(도구 목록 + 바뀌지 않는 지침)을 캐시에 새로 쓰는 값은 사용자가 아니라 운영자가 낸다(pricing.ts sharedUsd).
+// 이 장부의 하루·한 달 지출은 사용자 몫과 운영자 몫을 합친 실제 금액이고, 그 가운데 운영자 몫은 shared·sharedMonths에 따로 적는다(캐시를 데워 두는 호출도 여기 든다).
 
 export type SpendAlert = { at: string; kind: "day_cap" | "month_cap" | "price_unknown" | "model_error"; detail: string };
 /** 진행 중인 턴의 예약. usd는 이 턴이 쓸 수 있는 최대, spentUsd는 지금까지 실제로 쓴 금액, until이 지나면 끊긴 턴으로 본다 */
-export type SpendHold = { userId: string; usd: number; spentUsd: number; at: string; until: string; what?: string; model?: string; projectId?: string | null };
-type Ledger = { version: 1; days: Record<string, number>; months: Record<string, number>; turns: Record<string, number>; alerts: SpendAlert[]; holds?: Record<string, SpendHold> };
+export type SpendHold = { userId: string; usd: number; spentUsd: number; /** 그때까지 든 공용 캐시 쓰기의 운영자 몫(사용자의 잔액에서 빼지 않는다) */ sharedUsd?: number; /** usd 가운데 공용 캐시 쓰기 몫으로 잡아 둔 금액 */ sharedMaxUsd?: number; at: string; until: string; what?: string; model?: string; projectId?: string | null };
+type Ledger = { version: 1; days: Record<string, number>; months: Record<string, number>; turns: Record<string, number>; alerts: SpendAlert[]; holds?: Record<string, SpendHold>; /** 날짜·달마다의 공용 캐시 쓰기(운영자 몫). days·months에 이미 들어 있는 금액이다 */ shared?: Record<string, number>; sharedMonths?: Record<string, number> };
 const ROW_ID = "web-ai-spend";
 const MAX_ALERTS = 100;
 
@@ -72,7 +75,7 @@ function serialized<T>(operation: () => Promise<T>): Promise<T> {
 const heldTotal = (ledger: Ledger) => Object.values(ledger.holds ?? {}).reduce((a, hold) => a + hold.usd, 0);
 const HOLD_GRACE_MS = 60_000;
 const DEFAULT_TURN_MS = 15 * 60_000;
-export type HoldInfo = { /** 이 턴의 시간 상한. 이 시간의 1.5배 + 1분이 지나도 끝나지 않으면 끊긴 턴으로 본다 */ maxMs?: number; what?: string; model?: string; projectId?: string | null };
+export type HoldInfo = { /** 이 턴의 시간 상한. 이 시간의 1.5배 + 1분이 지나도 끝나지 않으면 끊긴 턴으로 본다 */ maxMs?: number; what?: string; model?: string; projectId?: string | null; /** maxUsd 가운데 공용 캐시 쓰기(운영자 몫)로 잡아 둔 금액 */ sharedMaxUsd?: number };
 const alert = (ledger: Ledger, entry: Omit<SpendAlert, "at">) => { ledger.alerts = [...ledger.alerts, { at: new Date().toISOString(), ...entry }].slice(-MAX_ALERTS); };
 
 export class SpendDenied extends Error {
@@ -108,7 +111,7 @@ export function reserve(userId: string, maxUsd: number, now = new Date(), info: 
     const ticket = `${userId}|${now.getTime()}|${Math.random().toString(36).slice(2, 8)}`;
     // 돈이 걸린 예약은 장부에 적어 둔다(서버가 다시 켜져도 남는다)
     if (maxUsd > 0) {
-      ledger.holds = { ...(ledger.holds ?? {}), [ticket]: { userId, usd: round(maxUsd), spentUsd: 0, at: now.toISOString(), until: new Date(now.getTime() + (info.maxMs ?? DEFAULT_TURN_MS) * 1.5 + HOLD_GRACE_MS).toISOString(), ...(info.what ? { what: info.what } : {}), ...(info.model ? { model: info.model } : {}), ...(info.projectId ? { projectId: info.projectId } : {}) } };
+      ledger.holds = { ...(ledger.holds ?? {}), [ticket]: { userId, usd: round(maxUsd), spentUsd: 0, at: now.toISOString(), until: new Date(now.getTime() + (info.maxMs ?? DEFAULT_TURN_MS) * 1.5 + HOLD_GRACE_MS).toISOString(), ...(info.sharedMaxUsd ? { sharedMaxUsd: round(info.sharedMaxUsd) } : {}), ...(info.what ? { what: info.what } : {}), ...(info.model ? { model: info.model } : {}), ...(info.projectId ? { projectId: info.projectId } : {}) } };
       await write(ledger);
     }
     memory.reserved.set(ticket, maxUsd);
@@ -119,26 +122,51 @@ export function reserve(userId: string, maxUsd: number, now = new Date(), info: 
 }
 
 /** 턴이 도는 중에 지금까지 쓴 금액을 예약에 적어 둔다(모델을 부를 때마다). 서버가 꺼져도 이 값은 남는다 */
-export function noteSpent(ticket: string, spentUsd: number): Promise<void> {
+export function noteSpent(ticket: string, spentUsd: number, sharedUsd = 0): Promise<void> {
   return serialized(async () => {
-    if (!memory.reserved.has(ticket) || !(spentUsd > 0)) return;
+    if (!memory.reserved.has(ticket) || !(spentUsd > 0 || sharedUsd > 0)) return;
     const ledger = await read();
     const hold = ledger.holds?.[ticket];
-    if (!hold || hold.spentUsd >= spentUsd) return;
-    hold.spentUsd = round(spentUsd);
+    if (!hold || (hold.spentUsd >= spentUsd && (hold.sharedUsd ?? 0) >= sharedUsd)) return;
+    hold.spentUsd = round(Math.max(hold.spentUsd, spentUsd));
+    if (sharedUsd > 0) hold.sharedUsd = round(Math.max(hold.sharedUsd ?? 0, sharedUsd));
     await write(ledger);
   });
 }
 
-function addSpend(ledger: Ledger, usd: number, now: Date) {
-  ledger.days[dayKey(now)] = round((ledger.days[dayKey(now)] ?? 0) + usd);
-  ledger.months[monthKey(now)] = round((ledger.months[monthKey(now)] ?? 0) + usd);
-  ledger.turns[dayKey(now)] = (ledger.turns[dayKey(now)] ?? 0) + 1;
+/** usd: 사용자 몫. sharedUsd: 공용 캐시 쓰기의 운영자 몫. 하루·한 달 지출에는 둘을 합친 실제 금액이 들어간다 */
+function addSpend(ledger: Ledger, usd: number, now: Date, sharedUsd = 0, turn = true) {
+  const total = usd + Math.max(0, sharedUsd);
+  ledger.days[dayKey(now)] = round((ledger.days[dayKey(now)] ?? 0) + total);
+  ledger.months[monthKey(now)] = round((ledger.months[monthKey(now)] ?? 0) + total);
+  if (turn) ledger.turns[dayKey(now)] = (ledger.turns[dayKey(now)] ?? 0) + 1;
+  if (sharedUsd > 0) {
+    ledger.shared = { ...(ledger.shared ?? {}), [dayKey(now)]: round((ledger.shared?.[dayKey(now)] ?? 0) + sharedUsd) };
+    ledger.sharedMonths = { ...(ledger.sharedMonths ?? {}), [monthKey(now)]: round((ledger.sharedMonths?.[monthKey(now)] ?? 0) + sharedUsd) };
+  }
   // 날짜별 기록은 90일만 남긴다
-  for (const key of Object.keys(ledger.days).sort().slice(0, -90)) { delete ledger.days[key]; delete ledger.turns[key]; }
+  for (const key of Object.keys(ledger.days).sort().slice(0, -90)) { delete ledger.days[key]; delete ledger.turns[key]; if (ledger.shared) delete ledger.shared[key]; }
 }
 
-export function settle(ticket: string, actualUsd: number, now = new Date()): Promise<void> {
+/**
+ * 턴 없이 든 운영자 비용(공용 캐시를 데워 두는 호출)을 장부에 적는다. 하루·한 달 지출과 공용 캐시 쓰기에 들어가고 턴 수는 늘지 않는다.
+ * 상한에 닿아 있으면 적지 않고 false를 돌려준다(부르는 쪽이 호출을 하지 않는다): ask가 true면 묻기만 한다.
+ */
+export function recordShared(usd: number, now = new Date(), ask = false): Promise<boolean> {
+  return serialized(async () => {
+    const ledger = await read();
+    const limit = caps();
+    const held = heldTotal(ledger);
+    if ((ledger.days[dayKey(now)] ?? 0) + held + usd > limit.dayUsd || (ledger.months[monthKey(now)] ?? 0) + held + usd > limit.monthUsd) return false;
+    if (ask || !(usd > 0)) return true;
+    addSpend(ledger, 0, now, usd, false);
+    await write(ledger);
+    return true;
+  });
+}
+
+/** actualUsd: 사용자의 잔액에서 뺀 금액. sharedUsd: 이 턴에 든 공용 캐시 쓰기의 운영자 몫 */
+export function settle(ticket: string, actualUsd: number, now = new Date(), sharedUsd = 0): Promise<void> {
   return serialized(async () => {
     if (!memory.reserved.has(ticket)) return;
     const held = memory.reserved.get(ticket) ?? 0;
@@ -147,7 +175,7 @@ export function settle(ticket: string, actualUsd: number, now = new Date()): Pro
     if (!(actualUsd > 0) && !(held > 0)) return;
     const ledger = await read();
     if (ledger.holds?.[ticket]) delete ledger.holds[ticket];
-    if (actualUsd > 0) addSpend(ledger, actualUsd, now);
+    if (actualUsd > 0 || sharedUsd > 0) addSpend(ledger, Math.max(0, actualUsd), now, sharedUsd);
     await write(ledger);
   });
 }
@@ -164,7 +192,7 @@ export function takeOrphans(now = new Date()): Promise<Array<SpendHold & { ticke
     if (!gone.length) return [];
     for (const [ticket, hold] of gone) {
       delete ledger.holds![ticket];
-      if (hold.spentUsd > 0) addSpend(ledger, hold.spentUsd, now);
+      if (hold.spentUsd > 0 || (hold.sharedUsd ?? 0) > 0) addSpend(ledger, hold.spentUsd, now, hold.sharedUsd ?? 0);
     }
     await write(ledger);
     return gone.map(([ticket, hold]) => ({ ticket, ...hold }));
@@ -178,7 +206,9 @@ export function recordAlert(kind: SpendAlert["kind"], detail: string): Promise<v
 /** 운영자 화면용 */
 export async function spendSummary(now = new Date()) {
   const ledger = await serialized(read);
-  return { today: round(ledger.days[dayKey(now)] ?? 0), month: round(ledger.months[monthKey(now)] ?? 0), turnsToday: ledger.turns[dayKey(now)] ?? 0, reserved: round(heldTotal(ledger)), activeTurns: memory.active.size, caps: caps(), alerts: ledger.alerts.slice(-20).reverse(), days: Object.entries(ledger.days).sort().slice(-14).map(([day, usd]) => ({ day, usd, turns: ledger.turns[day] ?? 0 })) };
+  return { today: round(ledger.days[dayKey(now)] ?? 0), month: round(ledger.months[monthKey(now)] ?? 0),
+    /** 그 가운데 공용 캐시 쓰기(운영자 몫): 오늘과 이번 달 */
+    sharedToday: round(ledger.shared?.[dayKey(now)] ?? 0), sharedMonth: round(ledger.sharedMonths?.[monthKey(now)] ?? 0), turnsToday: ledger.turns[dayKey(now)] ?? 0, reserved: round(heldTotal(ledger)), /** 잡아 둔 금액 가운데 공용 캐시 쓰기 몫 */ reservedShared: round(Object.values(ledger.holds ?? {}).reduce((a, hold) => a + (hold.sharedMaxUsd ?? 0), 0)), activeTurns: memory.active.size, caps: caps(), alerts: ledger.alerts.slice(-20).reverse(), days: Object.entries(ledger.days).sort().slice(-14).map(([day, usd]) => ({ day, usd, turns: ledger.turns[day] ?? 0, sharedUsd: ledger.shared?.[day] ?? 0 })) };
 }
 
 export function resetSpendMemory() { memory.reserved.clear(); memory.active.clear(); memory.recent.clear(); }

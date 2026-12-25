@@ -380,7 +380,7 @@ describe("B. 비용: 조수의 상한과 턴의 상한", () => {
   it("서버가 답하는 턴: 조수의 비용이 잔액 차감과 사용 내역에 들어가고, 잡아 두는 금액에 조수 몫이 들어간다", async () => {
     const p = await person("장부");
     const before = (await ensureStartCredit(p.user.id)).balanceUsd;
-    let held: Promise<{ reserved: number }> | null = null;
+    let held: Promise<{ reserved: number; reservedShared: number }> | null = null;
     setWebAiModelFactory(() => scriptedModel([
       () => { held = spendSummary(); return { text: "조수에게 찾아보게 할게요.", tools: [askTool(p)], usage: { input: 5000, output: 200 } }; },
       { text: "조수가 찾아 온 것을 바탕으로 정리할게요.", usage: { input: 7000, output: 300 } }
@@ -396,7 +396,10 @@ describe("B. 비용: 조수의 상한과 턴의 상한", () => {
     expect(line.what).toContain("사전 조사 1번(검색 2번)");
     expect(line.tokens).toMatchObject({ input: 32_000, output: 2000, webSearches: 2 });
     // 잡아 두는 금액 = 대장의 상한 0.5달러 + 웹 몫 + 조수 몫(2번 × 0.5달러). 잔액이 그보다 적으면 잔액까지만
-    expect((await held!).reserved).toBeCloseTo(Math.min(before, 0.5 + webReserveUsd(webToolsFor("test", PRICE), PRICE) + 1), 6);
+    // 공용 캐시 쓰기(운영자 몫)로 잡아 둔 금액은 따로 센다
+    const holding = await held!;
+    expect(holding.reservedShared).toBeGreaterThan(0);
+    expect(holding.reserved - holding.reservedShared).toBeCloseTo(Math.min(before, 0.5 + webReserveUsd(webToolsFor("test", PRICE), PRICE) + 1), 6);
     expect((await spendSummary()).reserved).toBe(0);
     const brief = (await load(p)).researchBriefs![0];
     expect(brief.cost).toMatchObject({ usd: costUsd(PRICE, { input: 20_000, output: 1500, cacheRead: 0, cacheWrite: 0, webSearches: 2 }), searches: 2, fetches: 1 });

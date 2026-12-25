@@ -35,6 +35,8 @@ export type UsageTurn = {
   biggest: UsageKey | null;
   /** 지침·도구를 새로 읽는 데 든 금액을 5분 캐시와 1시간 캐시로 나눈 것 */
   write5mUsd: number; write1hUsd: number;
+  /** 이 턴에 든 공용 캐시 쓰기 가운데 운영자가 낸 몫. usd에 들어 있지 않다 */
+  sharedUsd: number;
 };
 export type UsageReport = {
   /** 웹 안의 AI가 답한 턴 수와 뺀 금액의 합 */
@@ -50,6 +52,8 @@ export type UsageReport = {
   /** 그 가운데 새로 읽기가 가장 큰 조각이었던 턴 수(쉬었다 돌아와 앞부분을 통째로 다시 읽은 턴이 여기 든다) */
   writeBiggestTurns: number;
   write5mUsd: number; write1hUsd: number;
+  /** 공용 캐시 쓰기: 모든 사용자에게 같은 앞부분을 새로 쓴 값 가운데 운영자가 낸 금액과 그런 턴 수. 사용자에게서 뺀 금액(totalUsd)에는 들어 있지 않다 */
+  sharedUsd: number; sharedTurns: number;
   /** 최근 턴부터 */
   recent: UsageTurn[];
 };
@@ -62,19 +66,23 @@ const n = (value: unknown) => (typeof value === "number" && Number.isFinite(valu
 export function usageOfLine(line: CreditLine, priceOf: (model?: string) => CostPrice | null): UsageTurn | null {
   if (line.kind !== "turn") return null;
   const usd = round6(Math.abs(line.usd));
-  const none: UsageTurn = { at: line.at, what: line.what, usd, parts: null, biggest: null, write5mUsd: 0, write1hUsd: 0 };
+  const none: UsageTurn = { at: line.at, what: line.what, usd, parts: null, biggest: null, write5mUsd: 0, write1hUsd: 0, sharedUsd: 0 };
   const price = line.tokens ? priceOf(line.model) : null;
   if (!line.tokens || !price) return none;
   // 조수의 몫이 따로 남아 있으면 그만큼을 빼고 대장의 토큰만 대장의 값표로 나눈다.
   const helper = line.research;
-  const left = (key: "input" | "output" | "cacheRead" | "cacheWrite" | "cacheWrite1h" | "webSearches") => Math.max(0, n(line.tokens![key]) - n(helper?.tokens?.[key]));
+  const left = (key: "input" | "output" | "cacheRead" | "cacheWrite" | "cacheWrite1h" | "sharedWrite" | "sharedWrite1h" | "webSearches") => Math.max(0, n(line.tokens![key]) - n(helper?.tokens?.[key]));
   const write = left("cacheWrite");
   const write1h = Math.min(left("cacheWrite1h"), write);
-  const write5mUsd = round6((write - write1h) * price.cacheWrite / 1_000_000);
-  const write1hUsd = round6(write1h * cacheWrite1hPrice(price) / 1_000_000);
+  // 공용 앞부분을 새로 쓴 몫: 사용자는 읽는 값만 냈고(다시 읽기에 넣는다), 쓰는 값과의 차이는 운영자가 냈다.
+  const shared = Math.min(left("sharedWrite"), write);
+  const shared1h = Math.min(left("sharedWrite1h"), shared, write1h);
+  const write5mUsd = round6((write - write1h - (shared - shared1h)) * price.cacheWrite / 1_000_000);
+  const write1hUsd = round6((write1h - shared1h) * cacheWrite1hPrice(price) / 1_000_000);
+  const sharedUsd = round6(((shared - shared1h) * Math.max(0, price.cacheWrite - price.cacheRead) + shared1h * Math.max(0, cacheWrite1hPrice(price) - price.cacheRead)) / 1_000_000);
   const parts = zeroParts();
   parts.cacheWrite = round6(write5mUsd + write1hUsd);
-  parts.cacheRead = round6(left("cacheRead") * price.cacheRead / 1_000_000);
+  parts.cacheRead = round6((left("cacheRead") + shared) * price.cacheRead / 1_000_000);
   parts.input = round6(left("input") * price.input / 1_000_000);
   parts.output = round6(left("output") * price.output / 1_000_000);
   parts.web = round6(left("webSearches") * (price.webSearchPer1k ?? 0) / 1000);
@@ -82,7 +90,7 @@ export function usageOfLine(line: CreditLine, priceOf: (model?: string) => CostP
   parts.other = round6(usd - (parts.cacheWrite + parts.cacheRead + parts.input + parts.output + parts.web + parts.research));
   let biggest: UsageKey = "output";
   for (const key of USAGE_KEYS) if (parts[key] > parts[biggest]) biggest = key;
-  return { at: line.at, what: line.what, usd, parts, biggest, write5mUsd, write1hUsd };
+  return { at: line.at, what: line.what, usd, parts, biggest, write5mUsd, write1hUsd, sharedUsd };
 }
 
 /**
@@ -92,7 +100,7 @@ export function usageOfLine(line: CreditLine, priceOf: (model?: string) => CostP
 export function usageReport(lines: CreditLine[], priceOf: (model?: string) => CostPrice | null, recentCount = 20): UsageReport {
   const turns = lines.map((line) => usageOfLine(line, priceOf)).filter((turn): turn is UsageTurn => turn !== null);
   const parts = zeroParts();
-  let totalUsd = 0, noneUsd = 0, noneTurns = 0, writeTurns = 0, writeBiggestTurns = 0, write5mUsd = 0, write1hUsd = 0;
+  let totalUsd = 0, noneUsd = 0, noneTurns = 0, writeTurns = 0, writeBiggestTurns = 0, write5mUsd = 0, write1hUsd = 0, sharedUsd = 0, sharedTurns = 0;
   for (const turn of turns) {
     totalUsd += turn.usd;
     if (!turn.parts) { noneTurns += 1; noneUsd += turn.usd; continue; }
@@ -101,6 +109,8 @@ export function usageReport(lines: CreditLine[], priceOf: (model?: string) => Co
     if (turn.biggest === "cacheWrite") writeBiggestTurns += 1;
     write5mUsd += turn.write5mUsd;
     write1hUsd += turn.write1hUsd;
+    sharedUsd += turn.sharedUsd;
+    if (turn.sharedUsd > 0) sharedTurns += 1;
   }
   totalUsd = round6(totalUsd);
   noneUsd = round6(noneUsd);
@@ -110,7 +120,7 @@ export function usageReport(lines: CreditLine[], priceOf: (model?: string) => Co
   parts.other = round6(totalUsd - noneUsd - named);
   return {
     turns: turns.length, totalUsd, avgUsd: turns.length ? round6(totalUsd / turns.length) : 0, parts, noneTurns, noneUsd,
-    writeTurns, writeBiggestTurns, write5mUsd: round6(write5mUsd), write1hUsd: round6(write1hUsd),
+    writeTurns, writeBiggestTurns, write5mUsd: round6(write5mUsd), write1hUsd: round6(write1hUsd), sharedUsd: round6(sharedUsd), sharedTurns,
     recent: turns.slice(-recentCount).reverse()
   };
 }

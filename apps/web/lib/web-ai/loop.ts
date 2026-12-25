@@ -3,7 +3,7 @@ import { approxTokens } from "./estimate";
 import { callTool } from "../mcp-tools";
 import type { ToolContext } from "../tool-kit";
 import type { Effort, ModelRequest, WebAiModel } from "./model";
-import { addUse, costUsd, noUse, type CostPrice, type TokenUse } from "./pricing";
+import { addUse, costUsd, noUse, sharedUsd, userUsd, type CostPrice, type TokenUse } from "./pricing";
 import { RESEARCH_MESSAGES, runResearch, type ResearchAsk, type ResearchOutcome, type ResearchSetup } from "./research";
 import { toolLabel } from "../tool-labels";
 import type { StepMark } from "../turn-progress";
@@ -32,7 +32,11 @@ import { NO_WEB, mergeSources, sourcesOf, webReserveUsd, webStatus, type Source,
 export type TurnLimits = { maxToolCalls: number; maxUsd: number; maxMs: number; maxTokensPerCall: number; /** 서버 도구가 쉬었다 이어 가는(pause_turn) 횟수의 상한. 기본 5 */ maxPauses?: number; /** 조수의 조사까지 합친 턴 전체의 비용 상한. 없으면 maxUsd와 같다(조수는 대장의 남은 몫 안에서만 쓴다) */ maxTotalUsd?: number };
 export type StopReason = "tools" | "budget" | "time" | "refusal" | "max_tokens" | "web";
 export type TurnResult = {
-  text: string; stopped: StopReason | null; toolCalls: Array<{ name: string; ok: boolean; error?: string }>; use: TokenUse; usd: number; rounds: number;
+  text: string; stopped: StopReason | null; toolCalls: Array<{ name: string; ok: boolean; error?: string }>; use: TokenUse;
+  /** 사용자의 잔액에서 뺄 금액(조수 몫 포함). 공용 캐시 쓰기의 운영자 몫은 들어 있지 않다 */
+  usd: number;
+  /** 공용 캐시 쓰기 가운데 운영자가 내는 몫(pricing.ts sharedUsd). 실제 비용은 usd + sharedUsd */
+  sharedUsd: number; rounds: number;
   /** 이 턴에 한 웹 검색(값을 낸 것)과 읽은 링크 수 */
   web: { searches: number; fetches: number };
   /** 답이 인용했거나 직접 읽은 주소 */
@@ -44,7 +48,7 @@ export type TurnResult = {
   /** 이 턴에 오래된 도구 결과를 덜어 낸 횟수와 줄어든 토큰(우리 쪽은 어림, 서버 쪽은 서버가 알려 준 값). 덜어 내지 않았으면 없다 */
   trimmed?: { times: number; results: number; tokens: number; by: "client" | "server" };
 };
-export const emptyTurn = (error?: unknown): TurnResult => ({ text: "", stopped: null, toolCalls: [], use: noUse(), usd: 0, rounds: 0, web: { searches: 0, fetches: 0 }, sources: [], ...(error === undefined ? {} : { error }) });
+export const emptyTurn = (error?: unknown): TurnResult => ({ text: "", stopped: null, toolCalls: [], use: noUse(), usd: 0, sharedUsd: 0, rounds: 0, web: { searches: 0, fetches: 0 }, sources: [], ...(error === undefined ? {} : { error }) });
 
 const num = (name: string, fallback: number) => { const raw = process.env[name]; const value = raw === undefined || raw.trim() === "" ? fallback : Number(raw); return Number.isFinite(value) && value > 0 ? value : fallback; };
 // 한 턴의 금액 상한 기본값은 1달러다. 지침과 도구 목록이 길어(어림 11만 토큰) 캐시가 식은 첫 호출만으로 0.5달러 가까이 들기 때문에,
@@ -109,8 +113,10 @@ export async function runToolLoop(input: {
   onStepEnd?: (text: string, step: StepMark) => void;
   /** 모델을 부르고 답을 기다리기 시작했다 */
   onThink?: () => void;
-  /** 모델 호출 하나가 끝날 때마다 이 턴이 지금까지 쓴 금액(조수 몫 포함). 서버가 꺼져도 남게 예약에 적어 두는 데 쓴다 */
-  onSpend?: (usd: number) => void;
+  /** 앞부분(도구 + 캐시 표시가 달린 지침)이 모든 사용자에게 같은 공용 앞부분인가. 없으면 1시간 캐시 표시가 달렸는지로 본다(1시간 표시는 공용 앞부분에만 단다) */
+  sharedPrefix?: boolean;
+  /** 모델 호출 하나가 끝날 때마다 이 턴이 지금까지 쓴 금액: 사용자 몫(조수 몫 포함)과 공용 캐시 쓰기의 운영자 몫. 서버가 꺼져도 남게 예약에 적어 두는 데 쓴다 */
+  onSpend?: (usd: number, sharedUsd: number) => void;
   signal?: AbortSignal;
   now?: () => number;
 }): Promise<TurnResult> {
@@ -120,7 +126,9 @@ export async function runToolLoop(input: {
   const messages: Anthropic.MessageParam[] = [...input.history, { role: "user", content: input.user }];
   const toolCalls: TurnResult["toolCalls"] = [];
   let use = noUse();
+  // usd는 사용자 몫이다. 공용 앞부분을 캐시에 새로 쓴 값의 운영자 몫(shared)은 턴 상한·잔액과 견주지 않는다.
   let usd = 0;
+  let shared = 0;
   let full = "";
   let rounds = 0;
   let stopped: StopReason | null = null;
@@ -137,8 +145,22 @@ export async function runToolLoop(input: {
   const serverClear = serverClearConfig(trim);
   const resultMeta = new Map<string, ResultMeta>();
   let trimmed: TurnResult["trimmed"];
-  // 앞부분을 1시간 캐시로 쓰면 첫 호출의 어림에서 그 몫을 1시간 쓰기 값으로 센다.
-  const prefix1h = sends1hCache({ system: input.system, tools: input.tools }) ? approxTokens(input.tools) + approxTokens(input.system.filter((block) => block.cache_control)) : 0;
+  // 공용 앞부분(모든 사용자에게 같은 도구 목록 + 바뀌지 않는 지침)의 크기 어림. 이 몫을 캐시에 새로 쓰는 값은 운영자가 내므로,
+  // 첫 호출의 어림에서는 캐시에서 읽는 값으로 센다(첫 턴이 "비용 상한"으로 막히거나 잘리지 않는다).
+  const prefixIs1h = sends1hCache({ system: input.system, tools: input.tools });
+  const sharedPrefix = input.sharedPrefix ?? prefixIs1h;
+  const sharedEst = sharedPrefix ? approxTokens(input.tools) + approxTokens(input.system.filter((block) => block.cache_control)) : 0;
+  const firstEst = lastInput;
+  /** 이 응답의 캐시 쓰기 가운데 공용 앞부분의 몫 */
+  const sharedOf = (usage: TokenUse, first: boolean): Pick<TokenUse, "sharedWrite" | "sharedWrite1h"> => {
+    if (!sharedPrefix || !usage.cacheWrite) return {};
+    // 1시간 표시는 공용 앞부분에만 달리므로 1시간으로 쓴 몫이 곧 공용 몫이다. 응답이 5분·1시간을 나눠 주지 않아 전부 1시간으로 센 경우를 생각해 어림의 2.5배에서 자른다.
+    if (prefixIs1h) { const write = Math.min(usage.cacheWrite1h ?? 0, usage.cacheWrite, Math.ceil(sharedEst * 2.5)); return write > 0 ? { sharedWrite: write, sharedWrite1h: write } : {}; }
+    // 5분 캐시: 첫 호출에서 캐시를 하나도 읽지 못했으면 앞부분까지 새로 쓴 것이다. 쓴 것을 어림의 비율로 나눈다.
+    if (!first || usage.cacheRead > 0 || !firstEst) return {};
+    const write = Math.min(usage.cacheWrite, Math.round(usage.cacheWrite * Math.min(1, sharedEst / firstEst)));
+    return write > 0 ? { sharedWrite: write } : {};
+  };
 
   // 조수가 쓴 것은 따로 센다: 값표가 대장과 다를 수 있고, 대장의 웹 횟수 상한과 섞이면 안 된다.
   let researchUse = noUse();
@@ -171,7 +193,7 @@ export async function runToolLoop(input: {
   const finish = (reason: StopReason | null): TurnResult => {
     stopped = reason;
     return {
-      text: full, stopped, toolCalls, use: briefs ? addUse(use, researchUse) : use, usd: round6(usd + researchUsd), rounds, web: webUsed(), sources,
+      text: full, stopped, toolCalls, use: briefs ? addUse(use, researchUse) : use, usd: round6(usd + researchUsd), sharedUsd: shared, rounds, web: webUsed(), sources,
       ...(briefs ? { research: { briefs, usd: researchUsd, searches: researchUse.webSearches ?? 0, fetches: researchUse.webFetches ?? 0, use: researchUse } } : {}),
       ...(trimmed ? { trimmed } : {})
     };
@@ -180,9 +202,9 @@ export async function runToolLoop(input: {
   for (;;) {
     if (now() - started - researchMs > input.limits.maxMs) return finish("time");
     // 다음 호출의 어림: 앞서 읽은 것은 캐시로, 새로 붙은 것은 캐시 쓰기로, 출력은 상한의 절반을 쓴다고 본다.
-    // 첫 호출은 캐시가 비어 있다고 보고 전부 캐시 쓰기로 센다. 어림이 남은 몫을 넘으면 부르지 않는다.
+    // 첫 호출은 캐시가 비어 있다고 보고 캐시 쓰기로 센다. 공용 앞부분만은 읽는 값으로 센다(쓰는 값은 운영자 몫). 어림이 남은 몫을 넘으면 부르지 않는다.
     const projected = rounds === 0
-      ? costUsd(input.price, { input: 0, output: expectedOutput, cacheRead: 0, cacheWrite: lastInput, ...(prefix1h ? { cacheWrite1h: Math.min(prefix1h, lastInput) } : {}) })
+      ? costUsd(input.price, { input: 0, output: expectedOutput, cacheRead: Math.min(sharedEst, lastInput), cacheWrite: Math.max(0, lastInput - sharedEst) })
       : costUsd(input.price, { input: 0, output: expectedOutput, cacheRead: lastInput, cacheWrite: pending });
     // 웹 몫: 아직 안 쓴 검색·읽기가 다음 호출에서 낼 수 있는 가장 큰 값(검색 요금 + 읽어 올 글의 토큰)을 더한다.
     const webReserve = web.tools.length ? webReserveUsd(web, input.price, webUsed()) : 0;
@@ -207,9 +229,10 @@ export async function runToolLoop(input: {
       return { ...finish(null), error };
     }
     rounds += 1;
-    use = addUse(use, reply.usage);
-    usd = costUsd(input.price, use);
-    input.onSpend?.(round6(usd + researchUsd));
+    use = addUse(use, { ...reply.usage, ...sharedOf(reply.usage, rounds === 1) });
+    shared = sharedUsd(input.price, use);
+    usd = userUsd(input.price, use);
+    input.onSpend?.(round6(usd + researchUsd), shared);
     lastInput = reply.usage.input + reply.usage.cacheRead + reply.usage.cacheWrite + reply.usage.output;
     if (reply.container) container = reply.container;
     if (reply.cleared && reply.cleared.toolUses > 0) trimmed = { times: (trimmed?.times ?? 0) + 1, results: (trimmed?.results ?? 0) + reply.cleared.toolUses, tokens: (trimmed?.tokens ?? 0) + reply.cleared.inputTokens, by: "server" };

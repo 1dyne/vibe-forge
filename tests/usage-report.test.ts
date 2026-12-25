@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { spendLine, type AiCredit, type CreditLine } from "../apps/web/lib/web-ai/credit-core";
-import { costUsd, priceFor, type CostPrice, type TokenUse } from "../apps/web/lib/web-ai/pricing";
+import { costUsd, userUsd, priceFor, type CostPrice, type TokenUse } from "../apps/web/lib/web-ai/pricing";
 import { USAGE_KEYS, usageOfLine, usageReport } from "../apps/web/lib/web-ai/usage-report";
 
 // 쓴 돈을 어디에 썼는지 나누는 계산. 값표는 pricing.ts의 것을 그대로 쓴다.
@@ -40,6 +40,20 @@ describe("쓴 돈 나눠 보기", () => {
     expect(mixed).toMatchObject({ write5mUsd: 0.01, write1hUsd: 0.728 });
     expect(mixed.parts!.cacheWrite).toBe(0.738);
     for (const got of [m5, h1, mixed]) { expect(got.parts!.other).toBe(0); expect(got.biggest).toBe("cacheWrite"); }
+  });
+
+  it("공용 캐시 쓰기: 사용자에게서 뺀 금액은 읽는 값이고, 운영자 몫은 따로 센다", () => {
+    const use: TokenUse = { input: 0, output: 1850, cacheRead: 0, cacheWrite: 184_800, cacheWrite1h: 180_000, sharedWrite: 180_000, sharedWrite1h: 180_000 };
+    const got = usageOfLine(turn(use, { usd: userUsd(opus, use) }), priceOf)!;
+    // 사용자: 앞부분 180,000을 읽는 값(0.2) + 자기 대화 4,800을 5분 쓰기 값(5) + 출력
+    expect(got.parts).toEqual({ cacheWrite: 0.024, cacheRead: 0.036, input: 0, output: 0.037, web: 0, research: 0, other: 0 });
+    expect(sum(got.parts!)).toBeCloseTo(got.usd, 9);
+    expect(got).toMatchObject({ write5mUsd: 0.024, write1hUsd: 0, sharedUsd: 1.404 });
+    expect(got.usd + got.sharedUsd).toBeCloseTo(costUsd(opus, use), 6);
+    const report = usageReport([turn(use, { usd: userUsd(opus, use) }), turn({ input: 0, output: 1850, cacheRead: 180_000, cacheWrite: 4800 })], priceOf);
+    expect(report).toMatchObject({ turns: 2, sharedUsd: 1.404, sharedTurns: 1 });
+    // 식어 있던 턴과 데워져 있던 턴에서 사용자가 낸 금액이 같다
+    expect(report.recent[0].usd).toBe(report.recent[1].usd);
   });
 
   it("토큰 기록이 없는 줄은 어림하지 않고 내역 없음으로 센다", () => {

@@ -10,7 +10,7 @@ import { runToolLoop } from "../apps/web/lib/web-ai/loop";
 import { scriptedModel } from "../apps/web/lib/web-ai/model";
 import { turnBudget } from "../apps/web/lib/web-ai/plan";
 import { settleOrphans } from "../apps/web/lib/web-ai/recover";
-import { noteSpent, reserve, resetSpendMemory, settle, spendSummary, takeOrphans } from "../apps/web/lib/web-ai/spend-guard";
+import { noteSpent, recordShared, reserve, resetSpendMemory, settle, spendSummary, takeOrphans } from "../apps/web/lib/web-ai/spend-guard";
 
 let folder = "";
 beforeAll(async () => {
@@ -26,6 +26,48 @@ afterAll(async () => { vi.unstubAllEnvs(); await rm(folder, { recursive: true, f
 beforeEach(() => resetSpendMemory());
 
 const ledger = async () => JSON.parse(await readFile(path.join(folder, "spend.json"), "utf8")) as { holds?: Record<string, { usd: number; spentUsd: number }>; days: Record<string, number> };
+
+describe("공용 캐시 쓰기는 운영자 장부에만 적힌다", () => {
+  it("끝난 턴: 하루·한 달 지출에는 사용자 몫 + 운영자 몫이, 공용 캐시 쓰기에는 운영자 몫만 들어간다", async () => {
+    const at = new Date("2026-11-03T03:00:00Z");
+    const before = await spendSummary(at);
+    const ticket = await reserve("u-shared", 2.5, at, { sharedMaxUsd: 1.5 });
+    expect(await spendSummary(at)).toMatchObject({ reserved: before.reserved + 2.5, reservedShared: 1.5 });
+    await settle(ticket, 0.097, at, 1.404);
+    const after = await spendSummary(at);
+    expect(after.today).toBeCloseTo(before.today + 1.501, 6);
+    expect(after.month).toBeCloseTo(before.month + 1.501, 6);
+    expect(after.sharedToday).toBeCloseTo(before.sharedToday + 1.404, 6);
+    expect(after.sharedMonth).toBeCloseTo(before.sharedMonth + 1.404, 6);
+    expect(after.turnsToday).toBe(before.turnsToday + 1);
+    expect(after).toMatchObject({ reserved: before.reserved, reservedShared: 0 });
+    expect(after.days.find((d) => d.day === "2026-11-03")).toMatchObject({ sharedUsd: after.sharedToday });
+  });
+
+  it("끊긴 턴: 사용자의 잔액에서는 사용자 몫만 빼고, 운영자 몫은 장부에만 더한다", async () => {
+    const { user } = await createUser("끊긴 공용", true);
+    await turnBudget(user.id, null);
+    const at = new Date("2026-11-04T03:00:00Z");
+    const ticket = await reserve(user.id, 2.5, at, { maxMs: 60_000 });
+    await noteSpent(ticket, 0.1, 1.4);
+    resetSpendMemory();
+    const later = new Date(at.getTime() + 60_000 * 1.5 + 61_000);
+    expect(await settleOrphans(later)).toBe(1);
+    expect((await balanceOf(user.id)).balanceUsd).toBe(0.9);
+    expect(await spendSummary(later)).toMatchObject({ today: 1.5, sharedToday: 1.4 });
+  });
+
+  it("턴 없이 든 운영자 비용(캐시 데워 두기)은 턴 수를 올리지 않고, 상한에 닿아 있으면 적지 않는다", async () => {
+    const at = new Date("2026-11-05T03:00:00Z");
+    expect(await recordShared(0.009, at)).toBe(true);
+    expect(await spendSummary(at)).toMatchObject({ today: 0.009, sharedToday: 0.009, turnsToday: 0 });
+    vi.stubEnv("WEB_AI_SPEND_CAP_DAY_USD", "0.01");
+    expect(await recordShared(0.009, at, true)).toBe(false);
+    expect(await recordShared(0.009, at)).toBe(false);
+    expect((await spendSummary(at)).today).toBe(0.009);
+    vi.stubEnv("WEB_AI_SPEND_CAP_DAY_USD", "");
+  });
+});
 
 describe("예약은 서버가 다시 켜져도 남는다", () => {
   it("턴이 도는 중에 서버가 다시 켜지면, 그때까지 쓴 금액을 장부와 그 사람의 잔액에서 뺀다", async () => {

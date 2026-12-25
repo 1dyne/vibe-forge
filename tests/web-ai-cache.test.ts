@@ -9,7 +9,7 @@ import { vaultFor, withVault } from "../apps/web/lib/vault";
 import { TRIMMED_MARK, applyTrim, estimateTokens, isReadOnlyTool, metaOf, planTrim, remainingCallsGuess, serverClearConfig, trimSettings, trimWorthIt, trimmedText, type ResultMeta } from "../apps/web/lib/web-ai/context-trim";
 import { runToolLoop } from "../apps/web/lib/web-ai/loop";
 import { CONTEXT_MANAGEMENT_BETA, fakeWebSearch, scriptedModel, sends1hCache, useOf, type ModelRequest } from "../apps/web/lib/web-ai/model";
-import { addUse, costUsd, priceFor, tokensText } from "../apps/web/lib/web-ai/pricing";
+import { addUse, costUsd, priceFor, sharedUsd, tokensText, userUsd } from "../apps/web/lib/web-ai/pricing";
 import { cacheTtl, droppedHistoryNote, systemBlocks, toolList, volatileNote } from "../apps/web/lib/web-ai/prompt";
 import { HISTORY_MAX_CHARS, HISTORY_MAX_MESSAGES, historyOf } from "../apps/web/lib/web-ai/server-turn";
 import { CLIPPED_NOTE, clipKeepingSources } from "../apps/web/lib/web-ai/web-tools";
@@ -133,7 +133,7 @@ describe("A. 1시간 캐시 요금", () => {
     expect(useOf({ cache_creation_input_tokens: 300 })).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 300 });
   });
 
-  it("턴을 시작하기 전 어림: 첫 호출의 앞부분을 1시간 쓰기 값으로 센다", async () => {
+  it("턴을 시작하기 전 어림: 공용 앞부분은 읽는 값으로 센다(쓰는 값은 운영자 몫이라 첫 턴이 막히지 않는다)", async () => {
     const p = await person("어림");
     const price = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8 };
     const system = (ttl: "1h" | "5m") => systemBlocks(p.context, { projectId: p.projectId, projectName: null, channel: "main", mode: "work" }, undefined, ttl);
@@ -142,18 +142,59 @@ describe("A. 1시간 캐시 요금", () => {
     const prefix = half(toolList("1h")) + half([sys1h[0]]);
     const total = half(sys1h) + half(toolList("1h")) + half([{ role: "user", content: "안녕하세요" }]);
     const output = 2000 * 20 / 1_000_000;
-    const at5m = total * 5 / 1_000_000 + output;
-    const at1h = (prefix * 8 + (total - prefix) * 5) / 1_000_000 + output;
-    expect(at1h).toBeGreaterThan(at5m);
-    const limits = { maxToolCalls: 16, maxUsd: (at5m + at1h) / 2, maxMs: 60_000, maxTokensPerCall: 4000 };
-    const run = async (ttl: "1h" | "5m") => {
+    // 사용자 몫의 어림: 공용 앞부분은 읽는 값, 나머지(이 사람의 대화)는 5분 쓰기 값
+    const mine = (prefix * 0.2 + (total - prefix) * 5) / 1_000_000 + output;
+    // 예전 어림: 앞부분까지 1시간 쓰기 값으로 셌다
+    const old = (prefix * 8 + (total - prefix) * 5) / 1_000_000 + output;
+    expect(old).toBeGreaterThan(mine * 5);
+    const run = async (ttl: "1h" | "5m", maxUsd: number, sharedPrefix?: boolean) => {
       const model = scriptedModel([{ text: "안녕하세요." }]);
-      const result = await runToolLoop({ model, price, system: await system(ttl), tools: toolList(ttl), history: [], user: "안녕하세요", context: p.context, limits, onDelta: () => {}, onStatus: () => {} });
+      const result = await runToolLoop({ model, price, system: await system(ttl), tools: toolList(ttl), history: [], user: "안녕하세요", context: p.context, limits: { maxToolCalls: 16, maxUsd, maxMs: 60_000, maxTokensPerCall: 4000 }, ...(sharedPrefix === undefined ? {} : { sharedPrefix }), onDelta: () => {}, onStatus: () => {} });
       return { stopped: result.stopped, calls: model.calls.length };
     };
-    // 같은 상한에서 5분 캐시는 지나가고, 1시간 캐시는 첫 호출 어림이 더 커서 부르지 않는다
-    expect(await run("5m")).toEqual({ stopped: null, calls: 1 });
-    expect(await run("1h")).toEqual({ stopped: "budget", calls: 0 });
+    // 사용자 몫의 어림보다 조금 큰 상한이면 첫 호출이 나간다(1시간이든, 공용 앞부분이라고 알려 준 5분이든)
+    expect(await run("1h", mine * 1.05)).toEqual({ stopped: null, calls: 1 });
+    expect(await run("5m", mine * 1.05, true)).toEqual({ stopped: null, calls: 1 });
+    // 그보다 작으면 부르지 않는다
+    expect(await run("1h", mine * 0.95)).toEqual({ stopped: "budget", calls: 0 });
+    // 공용 앞부분이 아닌 5분 캐시(조의 채팅 같은 자기 지침)는 예전처럼 전부 쓰기 값으로 센다
+    expect(await run("5m", mine * 1.05)).toEqual({ stopped: "budget", calls: 0 });
+  });
+
+  it("공용 캐시 쓰기는 운영자 몫: 사용자에게는 읽는 값만 빼고, 쓰는 값과의 차이는 sharedUsd로 따로 나온다", async () => {
+    const p = await person("공용");
+    const price = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8 };
+    const system = (ttl: "1h" | "5m") => systemBlocks(p.context, { projectId: p.projectId, projectName: null, channel: "main", mode: "work" }, undefined, ttl);
+    const limits = { maxToolCalls: 16, maxUsd: 1, maxMs: 60_000, maxTokensPerCall: 4000 };
+    // 식어 있던 첫 턴(실제로 잰 모양): 1시간 쓰기 180,000 + 이 사람의 대화 5분 쓰기 4,800, 출력 1,850
+    const cold = { input: 0, output: 1850, cacheRead: 0, cacheWrite: 184_800, cacheWrite1h: 180_000 };
+    const spent: Array<[number, number]> = [];
+    const first = await runToolLoop({ model: scriptedModel([{ text: "네.", usage: cold }]), price, system: await system("1h"), tools: toolList("1h"), history: [], user: "안녕하세요", context: p.context, limits, onDelta: () => {}, onStatus: () => {}, onSpend: (usd, shared) => spent.push([usd, shared]) });
+    expect(first.use).toMatchObject({ cacheWrite: 184_800, cacheWrite1h: 180_000, sharedWrite: 180_000, sharedWrite1h: 180_000 });
+    // 운영자 몫 = 180,000 × (8 − 0.2), 사용자 몫 = 180,000 × 0.2 + 4,800 × 5 + 1,850 × 20
+    expect(first.sharedUsd).toBeCloseTo(180_000 * 7.8 / 1e6, 6);
+    expect(first.usd).toBeCloseTo((180_000 * 0.2 + 4800 * 5 + 1850 * 20) / 1e6, 6);
+    expect(first.usd + first.sharedUsd).toBeCloseTo(costUsd(price, cold), 6);
+    expect(first.stopped).toBeNull();
+    expect(spent).toEqual([[first.usd, first.sharedUsd]]);
+    // 데워져 있던 턴: 같은 앞부분을 읽기만 했다. 사용자 몫이 식어 있던 턴과 같고 운영자 몫은 0
+    const warm = await runToolLoop({ model: scriptedModel([{ text: "네.", usage: { input: 0, output: 1850, cacheRead: 180_000, cacheWrite: 4800 } }]), price, system: await system("1h"), tools: toolList("1h"), history: [], user: "안녕하세요", context: p.context, limits, onDelta: () => {}, onStatus: () => {} });
+    expect(warm.sharedUsd).toBe(0);
+    expect(warm.usd).toBeCloseTo(first.usd, 6);
+    // 5분 캐시: 첫 호출이 캐시를 하나도 읽지 못했으면 쓴 것을 어림의 비율로 나눠 앞부분 몫을 운영자가 낸다
+    const five = await runToolLoop({ model: scriptedModel([{ text: "네.", usage: { input: 0, output: 1850, cacheRead: 0, cacheWrite: 184_800 } }]), price, system: await system("5m"), tools: toolList("5m"), history: [], user: "안녕하세요", context: p.context, limits, sharedPrefix: true, onDelta: () => {}, onStatus: () => {} });
+    expect(five.use.sharedWrite).toBeGreaterThan(184_800 * 0.9);
+    expect(five.use.sharedWrite1h).toBeUndefined();
+    expect(five.sharedUsd).toBeCloseTo(five.use.sharedWrite! * 4.8 / 1e6, 6);
+    expect(five.usd + five.sharedUsd).toBeCloseTo(costUsd(price, { input: 0, output: 1850, cacheRead: 0, cacheWrite: 184_800 }), 6);
+    // 공용 앞부분이 아닌 요청(자기 지침, 5분 캐시)은 전부 사용자 몫이다
+    const own = await runToolLoop({ model: scriptedModel([{ text: "네.", usage: { input: 0, output: 100, cacheRead: 0, cacheWrite: 3000 } }]), price, system: [{ type: "text", text: "조의 지침" }], tools: [], history: [], user: "안녕하세요", context: p.context, limits, onDelta: () => {}, onStatus: () => {} });
+    expect(own.sharedUsd).toBe(0);
+    expect(own.usd).toBeCloseTo(costUsd(price, { input: 0, output: 100, cacheRead: 0, cacheWrite: 3000 }), 6);
+    // 나눠 보기: 조각의 합이 사용자에게서 뺀 금액이고, 운영자 몫은 따로 보인다
+    expect(sharedUsd(price, first.use)).toBe(first.sharedUsd);
+    expect(userUsd(price, first.use)).toBe(first.usd);
+    expect(tokensText(first.use)).toContain("공용 캐시 쓰기 180,000 (달그락 몫)");
   });
 
   it("장부 표시: 캐시 읽기·쓰기 토큰과 1시간 몫을 글로 보여 준다", () => {

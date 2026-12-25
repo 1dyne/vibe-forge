@@ -243,7 +243,7 @@ describe("비용 (스펙 3)", () => {
     const web = await person("웹 비용");
     const before = (await ensureStartCredit(web.userId)).balanceUsd;
     const spentBefore = (await spendSummary()).today;
-    let held: Promise<{ reserved: number }> | null = null;
+    let held: Promise<{ reserved: number; reservedShared: number }> | null = null;
     setWebAiModelFactory(() => scriptedModel([
       () => { held = spendSummary(); return { content: [...fakeWebSearch("HX711 datasheet", [{ url: SHEET, title: "HX711 datasheet" }]), ...fakeWebSearch("HX711 price", [])], stopReason: "pause_turn", usage: { input: 6000, output: 100, webSearches: 2 } }; },
       { content: [...fakeWebFetch(SHEET, "HX711 datasheet", "VDD 2.6~5.5V"), fakeCitedText("공급 전압은 2.6~5.5V예요.", SHEET, "HX711 datasheet")], usage: { input: 9000, output: 200, cacheRead: 6000, webFetches: 1 } }
@@ -266,7 +266,9 @@ describe("비용 (스펙 3)", () => {
     expect(allowance).toBeCloseTo(5 * (0.01 + 2000 * 2 / 1e6) + 3 * 8000 * 2 / 1e6, 6);
     // 조수 몫(사전 조사 2번 × 0.5달러, 기본값)도 턴의 전체 상한에 더해 잡아 둔다.
     // 잔액이 그보다 적으면 잔액까지만 잡는다
-    expect((await held!).reserved).toBeCloseTo(Math.min(before, 0.5 + allowance + 2 * 0.5), 6);
+    // 공용 캐시 쓰기(운영자 몫)로 잡아 둔 금액은 따로 센다
+    const holding = await held!;
+    expect(holding.reserved - holding.reservedShared).toBeCloseTo(Math.min(before, 0.5 + allowance + 2 * 0.5), 6);
     expect((await spendSummary()).reserved).toBe(0);
   });
 

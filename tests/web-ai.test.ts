@@ -1,4 +1,5 @@
 import { pressBuildStart } from "./build-gate";
+import { usageReport } from "../apps/web/lib/web-ai/usage-report";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -290,6 +291,41 @@ describe("웹 안의 AI · 도구 고리", () => {
     await expect(third).rejects.toBeInstanceOf(SpendDenied);
     await expect(third).rejects.toMatchObject({ code: "rate_limited" });
     vi.stubEnv("WEB_AI_TURNS_PER_10MIN", "");
+  });
+
+  it("캐시가 식어 있던 첫 턴: 공용 캐시 쓰기는 운영자가 내고, 시작 한도 1달러인 새 계정도 답을 받는다", async () => {
+    const p = await person("첫 턴");
+    expect((await ensureStartCredit(p.userId)).balanceUsd).toBe(1);
+    // 실제로 잰 첫 턴의 모양: 앞부분 1시간 쓰기 180,000 + 이 사람의 대화 5분 쓰기 4,800 + 출력 1,850.
+    // 예전에는 이 값 전부(이 값표로 0.75달러쯤, 운영 값표로 1.5달러)가 이 사람의 잔액에서 빠졌다.
+    const cold = { input: 0, output: 1850, cacheRead: 0, cacheWrite: 184_800, cacheWrite1h: 180_000 };
+    setWebAiModelFactory(() => scriptedModel([{ text: "안녕하세요, 무엇을 만들어 볼까요?", usage: cold }]));
+    const spentBefore = await spendSummary();
+    const { status, events } = await say(p.token, { projectId: p.projectId, text: "안녕하세요", channel: "main" });
+    expect(status).toBe(200);
+    expect(events.find((e) => e.type === "done").text).toContain("무엇을 만들어 볼까요");
+    const mine = (180_000 * PRICE.cacheRead + 4800 * PRICE.cacheWrite + 1850 * PRICE.output) / 1e6;
+    const operator = 180_000 * (PRICE.input * 2 - PRICE.cacheRead) / 1e6;
+    expect(mine + operator).toBeCloseTo(costUsd(PRICE, cold), 6);
+    // 화면의 "이번 답"과 잔액에서 빠진 금액은 사용자 몫이다
+    expect(events.find((e) => e.type === "usage").usd).toBeCloseTo(mine, 6);
+    const after = await balanceOf(p.userId);
+    expect(after.balanceUsd).toBeCloseTo(1 - mine, 6);
+    expect(after.lines.at(-1)).toMatchObject({ kind: "turn", tokens: { cacheWrite: 184_800, cacheWrite1h: 180_000, sharedWrite: 180_000, sharedWrite1h: 180_000 } });
+    expect(after.lines.at(-1)!.usd).toBeCloseTo(-mine, 6);
+    // 운영자 장부에는 실제 금액 전부가, 그 가운데 운영자 몫은 공용 캐시 쓰기로 보인다
+    const spent = await spendSummary();
+    expect(spent.today - spentBefore.today).toBeCloseTo(mine + operator, 6);
+    expect(spent.sharedToday - spentBefore.sharedToday).toBeCloseTo(operator, 6);
+    expect(spent.sharedMonth - spentBefore.sharedMonth).toBeCloseTo(operator, 6);
+    // 나눠 보기(내 계정·운영자): 조각의 합이 뺀 금액, 운영자 몫은 따로
+    const report = usageReport(after.lines, () => PRICE);
+    expect(report.totalUsd).toBeCloseTo(mine, 6);
+    expect(report.sharedUsd).toBeCloseTo(operator, 6);
+    // 데워진 다음 턴은 같은 금액이다
+    setWebAiModelFactory(() => scriptedModel([{ text: "네.", usage: { input: 0, output: 1850, cacheRead: 180_000, cacheWrite: 4800 } }]));
+    const next = await say(p.token, { projectId: p.projectId, text: "좋아요", channel: "main" });
+    expect(next.events.find((e) => e.type === "usage").usd).toBeCloseTo(mine, 6);
   });
 
   it("모델이 중간에 실패해도 그때까지 쓴 비용은 빼고, 사람에게 알린다", async () => {

@@ -2,6 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { SERVER_INSTRUCTIONS, TOOLS, callTool, toolVisible } from "../mcp-tools";
 import type { ToolContext } from "../tool-kit";
 import { codingNote } from "../code-space/coding-turn";
+import { approxTokens } from "./estimate";
 
 // 웹 안의 AI가 받는 지침과 도구. 커넥터·연결 앱과 똑같은 도구 목록과 안내문(dalgeurak_guide)을 쓴다.
 // 연결 앱(1dyne/dalgrak-helper의 src/agent.mjs buildInstructions)이 하는 방식과 같게:
@@ -144,4 +145,10 @@ export async function systemBlocks(context: ToolContext, situation: TurnSituatio
     { type: "text", text: stable, cache_control: prefixCacheControl(ttl) },
     { type: "text", text: volatileNote(situation) }
   ];
+}
+
+/** 공용 앞부분(도구 목록 + 바뀌지 않는 지침)의 토큰 어림. 모든 사용자에게 같다 */
+export async function sharedPrefixEstimate(context: ToolContext, web: WebAbility = NO_WEB_ABILITY): Promise<number> {
+  const [stable] = await systemBlocks(context, { projectId: null, projectName: null, channel: "main", mode: "work" }, web);
+  return approxTokens(toolList()) + approxTokens([stable]);
 }

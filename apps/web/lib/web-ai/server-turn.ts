@@ -21,8 +21,8 @@ import { isCodingTurn } from "../code-space/service";
 import { mockModelFor } from "./mock";
 import { instructionLiveStatus, instructionState } from "./instruction";
 import { anthropicModel, type WebAiModel } from "./model";
-import { krwText, priceFor, type Price } from "./pricing";
-import { systemBlocks, toolList, type Room, type TurnMode, type TurnSituation } from "./prompt";
+import { cacheWrite1hPrice, krwText, priceFor, type Price } from "./pricing";
+import { cacheTtl, sharedPrefixEstimate, systemBlocks, toolList, type Room, type TurnMode, type TurnSituation } from "./prompt";
 import { mockResearchModel, researchCaps, researchEffort, researchModelId, researchReserveUsd, researchWanted, type ResearchSetup } from "./research";
 import { SpendDenied, noteSpent, recordAlert, reserve, settle } from "./spend-guard";
 import { NO_WEB, clipKeepingSources, sourcesText, webReserveUsd, webToolsFor, webToolsWanted, type WebTools } from "./web-tools";
@@ -112,6 +112,12 @@ export function modelAndPrice(situation: TurnSituation, text: string): Chosen | 
   }
   return { model: anthropicModel(id), priceModel: id, price, web: webToolsFor(id, price), research: researchSetup(id, price, true) };
 }
+
+/**
+ * 공용 앞부분을 캐시에 새로 쓸 때 운영자가 낼 수 있는 가장 큰 몫의 어림. 전체 상한의 예약에만 쓴다.
+ * 토큰 어림(글자 수 ÷ 2)은 실제보다 작게 나올 수 있어(한글) 2배로 넉넉히 잡는다.
+ */
+export const sharedWriteReserveUsd = (price: Price, prefixTokens: number) => Math.round(prefixTokens * 2 * Math.max(0, (cacheTtl() === "1h" ? cacheWrite1hPrice(price) : price.cacheWrite) - price.cacheRead)) / 1_000_000;
 
 const ROOM_LABEL: Record<string, string> = { main: "대장 방", chief: "대장 방", hwlead: "하드웨어 방", hw: "전자회로 방", sw: "소프트웨어 방", me: "기구설계 방", id: "제품 디자인 방" };
 
@@ -213,8 +219,12 @@ export async function startServerTurn(input: {
   // 대장이 쓸 수 있는 금액(maxUsd)은 전과 같고, 조수가 쓴 것까지 합친 금액이 전체 상한(maxTotalUsd)과 잔액을 넘지 않는다.
   const research = !coding && situation.mode !== "evaluate" ? chosen.research : undefined;
   limits.maxTotalUsd = Math.min(ownMaxUsd + (research ? researchReserveUsd(research.caps) : 0), spendable);
+  // 운영자 전체 상한에는 사용자 몫의 최대에 더해, 공용 앞부분을 캐시에 새로 쓸 때 운영자가 낼 몫도 잡아 둔다(사용자의 잔액·턴 상한과는 견주지 않는다).
+  const context = { user: input.user, dashboardUrl: input.dashboardUrl, turnProjectId: input.project?.id ?? null };
+  const ability = { search: chosen.web.maxSearches > 0, fetch: chosen.web.maxFetches > 0 };
+  const sharedReserve = chosen.price.source === "mock" ? 0 : sharedWriteReserveUsd(chosen.price, await sharedPrefixEstimate(context, ability));
   let ticket: string;
-  try { ticket = await reserve(input.user.id, chosen.price.source === "mock" ? 0 : limits.maxTotalUsd, new Date(), { maxMs: limits.maxMs, what: `웹 안의 AI · ${ROOM_LABEL[input.channel] ?? "대화"}`, model: chosen.priceModel, projectId }); }
+  try { ticket = await reserve(input.user.id, chosen.price.source === "mock" ? 0 : limits.maxTotalUsd + sharedReserve, new Date(), { maxMs: limits.maxMs, what: `웹 안의 AI · ${ROOM_LABEL[input.channel] ?? "대화"}`, model: chosen.priceModel, projectId, ...(sharedReserve ? { sharedMaxUsd: sharedReserve } : {}) }); }
   catch (error) {
     if (error instanceof SpendDenied) return { status: error.code === "spend_cap" ? 503 : 429, code: error.code, error: error.code === "spend_cap" ? `${error.message}\n\n그동안은 내 AI(커넥터·연결 앱)로 이어 갈 수 있어요. 잔액은 줄지 않아요.` : error.message };
     throw error;
@@ -231,19 +241,17 @@ export async function startServerTurn(input: {
   const limitBound = fresh.room.leftUsd !== null && fresh.room.leftUsd <= fresh.credit.balanceUsd && fresh.room.leftUsd < ownMaxUsd ? fresh.room.hit ?? "month" : null;
 
   const job = openServerJob({ userId: input.user.id, projectId: input.project?.id ?? null, channel: input.channel, text: input.text });
-  // 이 턴이 쓸 수 있는 프로젝트는 지금 열린 것 하나다(프로젝트 없이 시작한 턴은 lib/helper-relay.ts의 규칙을 따른다)
-  const context = { user: input.user, dashboardUrl: input.dashboardUrl, turnProjectId: input.project?.id ?? null };
+  // 이 턴이 쓸 수 있는 프로젝트는 지금 열린 것 하나다(프로젝트 없이 시작한 턴은 lib/helper-relay.ts의 규칙을 따른다): 위의 context
   const run = withVault(input.vault, async () => {
     let result: TurnResult | null = null;
     let droppedPhotos: RejectedPhoto[] = [];
     try {
       const project = input.project ? await getProject(input.project.id) : null;
-      const ability = { search: chosen.web.maxSearches > 0, fetch: chosen.web.maxFetches > 0 };
       const said = userContent(`${input.text}${input.attach ?? ""}`, input.images, input.docs ?? []);
       droppedPhotos = said.dropped;
       const history = historyOf(project, input.channel, input.text);
       result = await runToolLoop({
-        model: chosen.model, price: chosen.price, context, limits, web: chosen.web, ...(research ? { research } : {}),
+        model: chosen.model, price: chosen.price, context, limits, web: chosen.web, sharedPrefix: true, ...(research ? { research } : {}),
         effort: effortForTurn(turnWeight({ instruction: situation.instruction, mode: situation.mode, phase: project?.workflow?.phase })),
         system: await systemBlocks(context, { ...situation, ...(history.dropped ? { droppedHistory: history.dropped } : {}), ...(project && knownNote(project) ? { known: knownNote(project) } : {}), ...(ability.search || ability.fetch ? { today: new Date().toISOString().slice(0, 10) } : {}) }, ability), tools: toolList(),
         history: history.messages, user: said.content,
@@ -251,13 +259,14 @@ export async function startServerTurn(input: {
         onStatus: (text, step) => pushJobEvent(job.id, input.user.id, { type: "status", text, ...(step ? { step } : {}) }),
         onStepEnd: (text, step) => pushJobEvent(job.id, input.user.id, { type: "status", text, step }),
         onThink: () => pushJobEvent(job.id, input.user.id, { type: "status", text: "생각하는 중", phase: "think" }),
-        onSpend: (usd) => { void noteSpent(ticket, usd).catch(() => {}); }
+        onSpend: (usd, sharedUsd) => { void noteSpent(ticket, usd, sharedUsd).catch(() => {}); }
       });
     } catch (error) {
       result = emptyTurn(error);
     }
     const done = result;
     // 실제 비용을 뺀다. 실패한 턴도 그때까지 쓴 만큼은 나갔다.
+    // done.usd는 사용자 몫이다: 모든 사용자에게 같은 앞부분을 캐시에 새로 쓴 값(공용 캐시 쓰기, done.sharedUsd)은 운영자가 내고 전체 지출 장부에만 적는다.
     let balanceUsd = credit.balanceUsd;
     try {
       if (done.usd > 0) {
@@ -266,7 +275,7 @@ export async function startServerTurn(input: {
         balanceUsd = line?.balanceUsd ?? balanceUsd;
       }
     } finally {
-      await settle(ticket, done.usd).catch(() => {});
+      await settle(ticket, done.usd, new Date(), done.sharedUsd).catch(() => {});
     }
     if (done.error) {
       const message = done.error instanceof Error ? done.error.message : String(done.error);
