@@ -56,6 +56,10 @@ export function boardCatalogId(project: Pick<LocalProject, "build">, unitId?: st
   if (hasUnits(blueprint)) return unitCatalogId(blueprint, unitById(blueprint, unitId));
   return (project.build?.blueprint.components ?? []).find((c) => findCard(c.catalogId)?.type === "board")?.catalogId;
 }
+/** /api/helper/status의 serverCompile을 보고, 서버가 이 보드를 컴파일해 줄 수 있는지 */
+export function serverCompiles(status: { available?: boolean; cores?: string[] } | null | undefined, board: Pick<BoardFlash, "core"> | null): boolean {
+  return !!status?.available && !!board && Array.isArray(status.cores) && (status.cores.includes("*") || status.cores.includes(board.core));
+}
 export function boardFlashFor(catalogId: string | undefined): BoardFlash | null {
   return catalogId ? BOARD_FLASH[catalogId] ?? null : null;
 }
@@ -69,6 +73,8 @@ export type FlashEnv = {
   mobile: boolean;
   /** 이 사람의 연결 앱이 켜져 있는가 */
   helperOnline: boolean;
+  /** 연결 앱 없이도 서버가 이 보드를 컴파일해 줄 수 있는가 (/api/helper/status의 serverCompile로 정한다) */
+  serverCompile?: boolean;
   /** 이 프로젝트의 보드 */
   board: BoardFlash | null;
   /** 컴파일할 Arduino 펌웨어(.ino)가 있는가 */
@@ -89,7 +95,8 @@ export function decideFlashPath(env: FlashEnv): FlashPath {
   if (!env.board) add("이 프로젝트의 보드를 아직 몰라요.", "회로에 보드를 넣으면 알맞은 길을 알려 드려요.");
   else if (!env.board.browserFlash) add(`${env.board.boardName}는 아직 브라우저에서 올리기를 지원하지 않아요. 지금은 ESP32 계열 보드만 돼요.`, null);
   if (!env.hasSketch) add("올릴 Arduino 펌웨어(.ino)가 아직 없어요.", "달그락에게 펌웨어를 만들어 달라고 말해 주세요.");
-  if (!env.helperOnline) add("컴퓨터의 달그락 연결 앱이 꺼져 있어요. 코드를 보드가 알아듣는 형태로 바꾸는 일(컴파일)은 연결 앱이 해요.", "연결 앱을 켜면 이 화면이 알아서 바뀌어요.");
+  // 컴파일은 연결 앱이 켜져 있으면 연결 앱이, 아니면 서버가 한다. 둘 다 안 될 때만 막힌다
+  if (!env.helperOnline && !env.serverCompile) add("지금은 서버에서 이 보드의 펌웨어를 만들 수 없고, 컴퓨터의 달그락 연결 앱도 꺼져 있어요. 코드를 보드가 알아듣는 형태로 바꾸는 일(컴파일)을 맡을 곳이 없어요.", "연결 앱을 켜면 이 화면이 알아서 바뀌어요.");
   if (!reasons.length) return { path: "web", title: "이 화면에서 바로 올릴 수 있어요", reasons: [], fix: null };
   return { path: "ide", title: "지금은 Arduino IDE로 올리는 길을 안내할게요", reasons, fix };
 }

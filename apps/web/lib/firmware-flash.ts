@@ -85,6 +85,7 @@ const RULES: Array<{ re: RegExp; plain: (m: RegExpMatchArray) => string; next: (
   { re: /multiple definition of [`']([^'`]+)'/, plain: (m) => `‘${m[1]}’가 두 번 만들어져 있어요. 같은 파일이 두 개 들어간 경우가 많아요.`, next: () => "달그락에게 펌웨어 파일을 하나로 정리해 달라고 말해 주세요." },
   { re: /Sketch too big|text section exceeds available space|region `[^`]+' overflowed/, plain: () => "펌웨어가 보드 저장 공간보다 커요.", next: () => "달그락에게 “펌웨어가 너무 크대요”라고 알려 주세요. 파티션 설정이나 코드를 줄여 드려요." },
   { re: /Platform '([^']+)' not found|platform not installed/i, plain: (m) => `보드 지원 파일(${m[1] ?? "코어"})이 아직 설치되지 않았어요.`, next: () => "연결 앱이 설치를 다시 시도하도록 ‘다시 컴파일’을 눌러 주세요." },
+  { re: /undefined reference to [`']([^'`]+)'/, plain: (m) => `‘${m[1]}’를 부르는데, 그것을 만든 코드를 찾지 못했어요. 함수 이름만 적고 내용을 안 썼거나 라이브러리 파일이 빠졌을 때 나요.`, next: () => "이 오류를 그대로 달그락에게 보내 주세요. 코드를 고쳐 드려요." },
   { re: /does not name a type/, plain: () => "코드가 모르는 종류(타입)를 썼어요. 라이브러리가 빠졌거나 순서가 틀렸을 때 나요.", next: () => "이 오류를 그대로 달그락에게 보내 주세요." },
   { re: /error:/, plain: () => "코드에 고칠 곳이 있어요.", next: () => "이 오류를 그대로 달그락에게 보내 주세요. 코드를 고쳐 드려요." }
 ];
@@ -94,7 +95,7 @@ export function explainCompileLog(log: string): CompileProblem[] {
   const out: CompileProblem[] = [];
   const seen = new Set<string>();
   for (const raw of log.split(/\r?\n/)) {
-    if (!/error|not found|too big|overflowed/i.test(raw) || /^\s*(warning|note):/i.test(raw) || /exit status/i.test(raw)) continue;
+    if (!/error|not found|too big|overflowed|undefined reference/i.test(raw) || /^\s*(warning|note):/i.test(raw) || /exit status/i.test(raw)) continue;
     const rule = RULES.find((r) => r.re.test(raw));
     if (!rule) continue;
     const m = raw.match(rule.re)!;
@@ -208,6 +209,14 @@ export function pushCompileStatus(id: string, userId: string, text: string) {
   return job;
 }
 
+/** 컴파일을 해 보지도 못하고 끝낼 때(서버가 바쁘거나 꺼짐). 코드의 잘못이 아니므로 이유와 다음 할 일을 그대로 보여 준다 */
+export function failCompile(id: string, userId: string, plain: string, next: string, log = ""): CompileJob {
+  const job = compileJobFor(id, userId);
+  if (job.finishedAt) return job;
+  finishWith(job, { ok: false, problems: [{ file: null, line: null, raw: "", plain: plain.slice(0, 400), next: next.slice(0, 300) }], log: log.slice(-MAX_LOG_CHARS), images: [], version: job.version });
+  return job;
+}
+
 export type IncomingImage = { name: string; offset: number; base64: string };
 const IMAGE_NAME = /^[A-Za-z0-9_.-]{1,80}\.(bin|hex|uf2)$/;
 
@@ -216,7 +225,12 @@ export function finishCompile(id: string, userId: string, input: { ok: boolean; 
   const job = compileJobFor(id, userId);
   if (job.finishedAt) return job;
   const log = input.log.slice(-MAX_LOG_CHARS);
-  if (!input.ok) { finishWith(job, { ok: false, problems: explainCompileLog(log), log, images: [], version: job.version }); return job; }
+  if (!input.ok) {
+    // 아는 모양의 오류 줄이 하나도 없어도 빈손으로 끝내지 않는다: 화면이 무엇을 할지 한 줄은 보여 줘야 한다
+    const problems = explainCompileLog(log);
+    finishWith(job, { ok: false, problems: problems.length ? problems : [{ file: null, line: null, raw: "", plain: "펌웨어를 만들지 못했는데, 이유를 쉬운 말로 바꾸지 못했어요.", next: "‘원래 오류 글 보기’를 열어 그 글을 달그락에게 그대로 보내 주세요." }], log, images: [], version: job.version });
+    return job;
+  }
   if (!input.images.length || input.images.length > MAX_IMAGES) throw new CompileError("invalid", `결과 파일은 1~${MAX_IMAGES}개여야 해요.`);
   const binary: FlashImage[] = [];
   let total = 0;

@@ -2,7 +2,7 @@
 import { IconBulb, IconCheck, IconWarn } from "./icons";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { LocalProject, TestCase } from "../lib/project-types";
-import { boardCatalogId, boardFlashFor, decideFlashPath, expectPattern, hasSketch, matchSerial, serialEvidence, type BoardFlash } from "../lib/firmware-shared";
+import { boardCatalogId, boardFlashFor, decideFlashPath, expectPattern, hasSketch, matchSerial, serialEvidence, serverCompiles, type BoardFlash } from "../lib/firmware-shared";
 import { classifyLine, firmwareOf, lastFlash, notesOf, type FirmwareNotes } from "../lib/firmware-notes";
 import { hasUnits, unitsOf, UPLOAD_LABEL, type DesignUnit } from "../lib/units";
 import { unitFiles } from "../lib/units-linux";
@@ -22,16 +22,18 @@ type Line = { at: number; text: string };
 const MAX_LINES = 500;
 const idleCompile: CompileView = { state: "idle", status: [], problems: [], log: "", version: null, images: [] };
 
-function useHelperOnline() {
-  const [online, setOnline] = useState(false);
+type CompilePlace = { online: boolean; serverCompile: { available?: boolean; cores?: string[] } | null };
+/** 컴파일을 맡을 곳: 연결 앱이 켜져 있는지, 서버가 컴파일해 줄 수 있는지 */
+function useCompilePlace(): CompilePlace {
+  const [place, setPlace] = useState<CompilePlace>({ online: false, serverCompile: null });
   useEffect(() => {
     let stop = false;
-    const check = () => fetch("/api/helper/status", { cache: "no-store" }).then((r) => r.ok ? r.json() : { online: false }).then((s) => { if (!stop) setOnline(!!s.online); }).catch(() => {});
+    const check = () => fetch("/api/helper/status", { cache: "no-store" }).then((r) => r.ok ? r.json() : { online: false }).then((s) => { if (!stop) setPlace({ online: !!s.online, serverCompile: s.serverCompile ?? null }); }).catch(() => {});
     check();
     const t = setInterval(check, 10_000);
     return () => { stop = true; clearInterval(t); };
   }, []);
-  return online;
+  return place;
 }
 
 function Steps({ steps, title, slots = {} }: { steps: EasyStep[]; title: string; slots?: Record<string, ReactNode> }) {
@@ -134,10 +136,11 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
   const unitId = unit?.id ?? null;
   const catalogId = boardCatalogId(project, unitId);
   const board: BoardFlash | null = boardFlashFor(catalogId);
-  const helperOnline = useHelperOnline();
+  const place = useCompilePlace();
+  const helperOnline = place.online;
   const [env, setEnv] = useState<{ webSerial: boolean; mobile: boolean } | null>(null);
   useEffect(() => { setEnv({ webSerial: !!serialApi(), mobile: isMobile() }); }, []);
-  const decision = env ? decideFlashPath({ ...env, helperOnline, board, hasSketch: hasSketch(project, unitId) }) : null;
+  const decision = env ? decideFlashPath({ ...env, helperOnline, serverCompile: serverCompiles(place.serverCompile, board), board, hasSketch: hasSketch(project, unitId) }) : null;
   const notes = notesOf(project, unitId);
   const [recorded, setRecorded] = useState(lastFlash(project, unitId));
 
@@ -171,7 +174,7 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
     const r = await fetch("/api/helper/compile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project.id, ...(unitId ? { unitId } : {}) }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { setCompile({ ...idleCompile, state: "failed", problems: [{ file: null, line: null, raw: "", plain: j.error ?? "펌웨어 만들기를 시작하지 못했어요.", next: "잠시 뒤 다시 눌러 주세요." }] }); return; }
-    setCompile({ ...idleCompile, state: "compiling", version: j.version ?? null, status: ["연결 앱에게 맡겼어요. 기다려 주세요."] });
+    setCompile({ ...idleCompile, state: "compiling", version: j.version ?? null, status: [j.by === "server" ? "서버에서 펌웨어를 만들고 있어요. 기다려 주세요." : "연결 앱에게 맡겼어요. 기다려 주세요."] });
     let from = 0;
     for (let i = 0; i < 80; i++) {
       const res = await fetch(`/api/helper/compile/${j.jobId}?from=${from}`, { cache: "no-store" });
@@ -189,7 +192,7 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
         return;
       }
     }
-    setCompile((c) => ({ ...c, state: "failed", problems: [{ file: null, line: null, raw: "", plain: "너무 오래 걸려요.", next: "연결 앱 창을 확인하고 다시 눌러 주세요." }] }));
+    setCompile((c) => ({ ...c, state: "failed", problems: [{ file: null, line: null, raw: "", plain: "너무 오래 걸려요.", next: j.by === "server" ? "잠시 뒤 다시 눌러 주세요." : "연결 앱 창을 확인하고 다시 눌러 주세요." }] }));
   }
 
   async function connect() {

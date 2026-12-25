@@ -1,10 +1,11 @@
-import { CompileError, boardCatalogId, boardFlashFor, claimCompile, enqueueCompile, finishCompile, pushCompileStatus, readCompile, type BoardFlash, type CompileProblem, type ImageMeta } from "../firmware-flash";
+import { CompileError, boardCatalogId, boardFlashFor, claimCompile, enqueueCompile, failCompile, finishCompile, pushCompileStatus, readCompile, sketchFor, type BoardFlash, type CompileJob, type CompileProblem, type ImageMeta } from "../firmware-flash";
 import { helperStatus } from "../helper-relay";
 import type { LocalProject } from "../project-types";
 import { compilerErrorLines } from "../../../../services/compile-worker/src/sandbox";
-import { compileLimits, compileRunner, probeCompiler, type RunResult } from "./compiler";
+import { compileLimits, compileRunner, probeCompiler, type CompilerStatus, type RunResult } from "./compiler";
 import { compileNote, firmwareMain, pinDefs, pinMismatches, scopesOf, PIN_FIX, type CodeScope } from "./design-link";
-import { recordCompile } from "./service";
+import { CodeError } from "./ops";
+import { recordCompile, withCodeSpace } from "./service";
 import type { CodeActor, CodeSpace } from "./types";
 
 // 코드 작업 공간의 펌웨어를 컴파일해 "브라우저에서 올리기"로 넘긴다.
@@ -110,6 +111,51 @@ function imagesFor(run: RunResult, board: BoardFlash, sketchName: string): Array
   return main ? [{ name: `firmware.${main.name.split(".").pop()}`, offset: 0, base64: b64(main.data) }] : [];
 }
 
+type Refused = Extract<CompileOutcome, { status: "refused" }>;
+
+/** 서버가 이 보드를 컴파일할 수 있는가(보드 지원 파일이 설치돼 있는가) */
+export const serverHasCore = (compiler: Pick<CompilerStatus, "available" | "isolation" | "cores">, board: Pick<BoardFlash, "core">) => compiler.available && (compiler.isolation === "test" || compiler.cores.includes(board.core));
+
+/** 서버에서 컴파일하기 전에 보는 것: 그 보드의 지원 파일이 있는지, 이 사람의 횟수가 남았는지 */
+function serverRefusal(compiler: CompilerStatus, board: BoardFlash, userId: string, now?: number): Refused | null {
+  if (!serverHasCore(compiler, board)) return { status: "refused", code: "unavailable", reason: `${board.boardName}용 보드 지원 파일(${board.core})이 서버에 설치돼 있지 않아요. 지금 서버에서 컴파일할 수 있는 보드 종류: ${compiler.cores.join(", ")}. 이 보드는 연결 앱이나 Arduino IDE로 컴파일해 주세요.` };
+  const limited = rateReason(userId, now);
+  return limited ? { status: "refused", code: "rate", reason: limited } : null;
+}
+
+/**
+ * 우체통에 넣은 일을 서버가 컴파일해 결과를 우체통에 둔다(화면은 연결 앱이 했을 때와 같은 주소로 받는다).
+ * 컴파일을 해 보지도 못했으면(컴파일 서버가 바쁘거나 꺼짐) 횟수에서 빼고 그 이유를 돌려준다.
+ */
+async function runOnServer(input: { userId: string; job: CompileJob; board: BoardFlash; sketchName: string; files: Array<{ name: string; content: string }>; remote: boolean; now?: number }): Promise<{ isolation: string | null; unavailable?: { code: "busy" | "unavailable"; reason: string } }> {
+  const { userId, job, board } = input;
+  // 우리 일을 우체통에서 꺼낸다(연결 앱이 같은 일을 또 가져가지 않게).
+  await claimCompile(userId, 0);
+  const counted = input.now ?? Date.now();
+  state.runs.set(userId, [...(state.runs.get(userId) ?? []), counted]);
+  const call = () => compileRunner()({ fqbn: board.fqbn, sketchName: input.sketchName, files: input.files, onStatus: (text) => { try { pushCompileStatus(job.id, userId, text); } catch { /* 일이 이미 끝났으면 넘어간다 */ } } });
+  // 컴파일 서버에 맡길 때는 그쪽이 줄을 세운다. 이 서버에서 직접 할 때만 여기서 줄을 세운다
+  const run = await (input.remote ? call() : slot(() => pushCompileStatus(job.id, userId, "앞선 컴파일이 끝나기를 기다리고 있어요."), call))
+    .catch((error): RunResult => ({ ok: false, log: `컴파일러를 돌리지 못했어요: ${error instanceof Error ? error.message : "알 수 없는 오류"}`, files: [], isolation: "none" }));
+  if (run.unavailable) {
+    // 컴파일을 해 보지도 못했다(컴파일 서버가 바쁘거나 꺼짐). 코드의 잘못이 아니니 횟수에서 빼고, 이유와 다른 길을 알려 준다
+    const runs = state.runs.get(userId) ?? [];
+    const at = runs.lastIndexOf(counted);
+    if (at >= 0) { runs.splice(at, 1); state.runs.set(userId, runs); }
+    try { failCompile(job.id, userId, run.log, run.unavailable === "busy" ? "1분쯤 뒤에 다시 눌러 주세요." : OTHER_WAYS); } catch (error) { if (!(error instanceof CompileError)) throw error; }
+    return { isolation: run.isolation, unavailable: { code: run.unavailable === "busy" ? "busy" : "unavailable", reason: `${run.log} ${OTHER_WAYS}` } };
+  }
+  if (run.timedOut) {
+    // 시간 상한을 넘겼다. 오류 줄이 없으니 이유를 직접 적는다(횟수에는 넣는다: 서버의 자리를 썼다)
+    try { failCompile(job.id, userId, `컴파일이 시간 상한(${Math.round(compileLimits().timeoutMs / 1000)}초)을 넘어 멈췄어요.`, "코드가 아주 크거나 서버가 바쁠 때 그래요. 잠시 뒤 다시 눌러 주세요. 계속 그러면 달그락에게 알려 주세요.", run.log); } catch (error) { if (!(error instanceof CompileError)) throw error; }
+    return { isolation: run.isolation };
+  }
+  const images = run.ok ? imagesFor(run, board, input.sketchName) : [];
+  try { finishCompile(job.id, userId, images.length ? { ok: true, log: run.log, images } : { ok: false, log: run.ok ? `${run.log}\nerror: 결과 파일을 찾지 못했어요.` : run.log || "error: 컴파일이 실패했어요.", images: [] }); }
+  catch (error) { if (!(error instanceof CompileError)) throw error; finishCompile(job.id, userId, { ok: false, log: `${run.log}\nerror: ${error.message}`, images: [] }); }
+  return { isolation: run.isolation };
+}
+
 const plainFor = (problems: CompileProblem[], index: number, message: string) => problems[index] ?? problems.find((p) => p.raw.includes(message.slice(0, 40))) ?? null;
 
 const unitChoices = (scopes: CodeScope[]) => scopes.map((s) => ({ id: s.unit.id, name: s.unit.name, board: s.unit.board, compilable: compileNote(s).compilable }));
@@ -168,10 +214,8 @@ export async function compileCodeSpace(input: { userId: string; project: LocalPr
   const helperOnline = helperStatus(userId).online;
   if (!compiler.available && !helperOnline) return { status: "refused", code: "unavailable", reason: `${compiler.reason ?? "지금은 서버에서 컴파일할 수 없어요."} 내 컴퓨터에서 달그락 연결 앱을 켜면 그쪽에서 컴파일해요. 또는 묶음을 내려받아 Arduino IDE로 올릴 수 있어요.` };
   if (compiler.available) {
-    const core = board.core;
-    if (compiler.isolation !== "test" && !compiler.cores.includes(core)) return { status: "refused", code: "unavailable", reason: `${board.boardName}용 보드 지원 파일(${core})이 서버에 설치돼 있지 않아요. 지금 서버에서 컴파일할 수 있는 보드 종류: ${compiler.cores.join(", ")}. 이 보드는 연결 앱이나 Arduino IDE로 컴파일해 주세요.` };
-    const limited = rateReason(userId, input.now);
-    if (limited) return { status: "refused", code: "rate", reason: limited };
+    const refused = serverRefusal(compiler, board, userId, input.now);
+    if (refused) return refused;
   }
   let job;
   try { job = enqueueCompile({ userId, projectId: project.id, version: sketch.version, request: { fqbn: board.fqbn, core: board.core, coreUrl: board.coreUrl, coreVersion: board.coreVersion ?? null, chip: board.chip, layout: board.layout, sketchName: sketch.sketchName, files: sketch.files } }); }
@@ -181,26 +225,9 @@ export async function compileCodeSpace(input: { userId: string; project: LocalPr
   let isolation: string | null = null;
   if (compiler.available) {
     by = "server";
-    // 우리 일을 우체통에서 꺼낸다(연결 앱이 같은 일을 또 가져가지 않게).
-    await claimCompile(userId, 0);
-    const counted = input.now ?? Date.now();
-    state.runs.set(userId, [...(state.runs.get(userId) ?? []), counted]);
-    const call = () => compileRunner()({ fqbn: board.fqbn, sketchName: sketch.sketchName, files: sketch.files, onStatus: (text) => { try { pushCompileStatus(job.id, userId, text); } catch { /* 일이 이미 끝났으면 넘어간다 */ } } });
-    // 컴파일 서버에 맡길 때는 그쪽이 줄을 세운다. 이 서버에서 직접 할 때만 여기서 줄을 세운다
-    const run = await (compiler.mode === "remote" ? call() : slot(() => pushCompileStatus(job.id, userId, "앞선 컴파일이 끝나기를 기다리고 있어요."), call))
-      .catch((error): RunResult => ({ ok: false, log: `컴파일러를 돌리지 못했어요: ${error instanceof Error ? error.message : "알 수 없는 오류"}`, files: [], isolation: "none" }));
-    isolation = run.isolation;
-    if (run.unavailable) {
-      // 컴파일을 해 보지도 못했다(컴파일 서버가 바쁘거나 꺼짐). 코드의 잘못이 아니니 횟수에서 빼고, 이유와 다른 길을 알려 준다
-      const runs = state.runs.get(userId) ?? [];
-      const at = runs.lastIndexOf(counted);
-      if (at >= 0) { runs.splice(at, 1); state.runs.set(userId, runs); }
-      try { finishCompile(job.id, userId, { ok: false, log: run.log, images: [] }); } catch (error) { if (!(error instanceof CompileError)) throw error; }
-      return { status: "refused", code: run.unavailable === "busy" ? "busy" : "unavailable", reason: `${run.log} ${OTHER_WAYS}` };
-    }
-    const images = run.ok ? imagesFor(run, board, sketch.sketchName) : [];
-    try { finishCompile(job.id, userId, images.length ? { ok: true, log: run.log, images } : { ok: false, log: run.ok ? `${run.log}\nerror: 결과 파일을 찾지 못했어요.` : run.log || "error: 컴파일이 실패했어요.", images: [] }); }
-    catch (error) { if (!(error instanceof CompileError)) throw error; finishCompile(job.id, userId, { ok: false, log: `${run.log}\nerror: ${error.message}`, images: [] }); }
+    const ran = await runOnServer({ userId, job, board, sketchName: sketch.sketchName, files: sketch.files, remote: compiler.mode === "remote", now: input.now });
+    isolation = ran.isolation;
+    if (ran.unavailable) return { status: "refused", code: ran.unavailable.code, reason: ran.unavailable.reason };
   } else {
     pushCompileStatus(job.id, userId, "서버에는 컴파일 도구가 없어서 내 컴퓨터의 연결 앱에게 맡겼어요.");
   }
@@ -216,6 +243,56 @@ export async function compileCodeSpace(input: { userId: string; project: LocalPr
   const app = result.images.find((i) => i.name === "app.bin" || i.name.startsWith("firmware.")) ?? result.images[result.images.length - 1];
   await recordCompile(project.id, project.ownerId ?? null, { at: result.finishedAt, ok: result.ok, board: board.boardName, version: result.version, by: input.by, ...(unit ? { unitId: unit.id } : {}), problems: problems.slice(0, 5).map((p) => ({ file: p.path, line: p.line, plain: p.plain })), ...(app ? { size: app.size, sha256: app.sha256 } : {}) }).catch(() => {});
   return { status: "done", ok: result.ok, jobId: job.id, board: board.boardName, version: result.version, problems, logTail: result.log.slice(-4000), images: result.images, by, isolation, remaining: compileRemaining(userId, input.now), unit };
+}
+
+// ─── 올리기 카드의 "펌웨어 만들기" (연결 앱 없이) ─────────────────────
+
+export type FlashStart = { status: "started"; jobId: string; board: string; version: string | null; files: string[] } | Refused;
+
+/**
+ * 올리기 카드의 "펌웨어 만들기"를 서버에서 컴파일한다. 일을 우체통에 넣으면 바로 jobId를 돌려주고 컴파일은 뒤에서 이어진다.
+ * 화면은 연결 앱이 컴파일했을 때와 똑같이 /api/helper/compile/<id>와 /binary로 진행·오류·바이너리를 받는다.
+ *
+ * 무엇을 컴파일하나: 코드 작업 공간에 그 장치의 .ino가 있으면 그것(사람과 AI가 고치는 최신 코드. 핀 검사와 컴파일 기록도 그대로),
+ * 없으면 연결 앱에 건네던 것과 같은 묶음(sketchFor: 작업 파일의 가장 새 .ino, 없으면 회로에서 만든 시작 코드).
+ */
+export async function startFlashCompile(input: { userId: string; project: LocalProject; unitId?: string | null; now?: number }): Promise<FlashStart> {
+  const { userId, project } = input;
+  const picked = pickScope(project, input.unitId);
+  if ("status" in picked) return picked;
+  const scope = picked.scope;
+  const unitId = scope?.multi ? scope.unit.id : null;
+  if (scope && scope.platform === "linux") return { status: "refused", code: "linux", reason: compileNote(scope).why! };
+  const board = boardFlashFor(boardCatalogId(project, unitId));
+  if (!board) return { status: "refused", code: "no_board", reason: "이 프로젝트의 보드를 아직 몰라요. 회로에 보드(부품 카드에 있는 보드)를 넣으면 컴파일할 수 있어요." };
+  const compiler = await probeCompiler();
+  if (!compiler.available) return { status: "refused", code: "unavailable", reason: `${compiler.reason ?? "지금은 서버에서 컴파일할 수 없어요."} ${OTHER_WAYS}` };
+
+  // 코드 작업 공간이 있고 거기에 이 장치의 .ino가 있으면 그쪽을 컴파일한다
+  let opened: { project: LocalProject; space: CodeSpace } | null = null;
+  try { const o = await withCodeSpace(project.id, userId, { create: false }, ({ space }) => structuredClone(space)); opened = { project: o.project, space: o.result }; }
+  catch (error) { if (!(error instanceof CodeError)) throw error; }
+  const fromSpace = opened ? sketchFromSpace(opened.space, scope?.multi ? scope.dir : undefined) : null;
+  if (opened && fromSpace) {
+    const source = opened;
+    return new Promise<FlashStart>((resolve) => {
+      const started = (jobId: string) => resolve({ status: "started", jobId, board: board.boardName, version: fromSpace.version, files: fromSpace.files.map((f) => f.name) });
+      compileCodeSpace({ userId, project: source.project, space: source.space, by: "person", unitId, onJob: started, now: input.now })
+        .then((outcome) => resolve(outcome.status === "refused" ? outcome : { status: "started", jobId: outcome.jobId, board: outcome.board, version: outcome.version, files: fromSpace.files.map((f) => f.name) }),
+          () => resolve({ status: "refused", code: "unavailable", reason: "컴파일을 시작하지 못했어요. 잠시 후 다시 해 주세요." }));
+    });
+  }
+
+  const sketch = sketchFor(project, unitId);
+  if (!sketch) return { status: "refused", code: "no_firmware", reason: "올릴 Arduino 펌웨어(.ino)가 아직 없어요. 달그락에게 펌웨어를 만들어 달라고 말해 주세요." };
+  const refused = serverRefusal(compiler, board, userId, input.now);
+  if (refused) return refused;
+  let job: CompileJob;
+  try { job = enqueueCompile({ userId, projectId: project.id, version: sketch.version, request: { fqbn: board.fqbn, core: board.core, coreUrl: board.coreUrl, coreVersion: board.coreVersion ?? null, chip: board.chip, layout: board.layout, sketchName: sketch.sketchName, files: sketch.files } }); }
+  catch (error) { if (error instanceof CompileError) return { status: "refused", code: "busy", reason: error.message }; throw error; }
+  void runOnServer({ userId, job, board, sketchName: sketch.sketchName, files: sketch.files, remote: compiler.mode === "remote", now: input.now })
+    .catch(() => { try { failCompile(job.id, userId, "서버에서 컴파일을 돌리지 못했어요.", "잠시 뒤 다시 눌러 주세요."); } catch { /* 일이 이미 끝났거나 지워졌다 */ } });
+  return { status: "started", jobId: job.id, board: board.boardName, version: sketch.version, files: sketch.files.map((f) => f.name) };
 }
 
 /** AI와 화면에 돌려줄 글 */
