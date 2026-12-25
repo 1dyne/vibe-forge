@@ -1,4 +1,4 @@
-import { CompileError, boardCatalogId, boardFlashFor, claimCompile, enqueueCompile, failCompile, finishCompile, pushCompileStatus, readCompile, sketchFor, type BoardFlash, type CompileJob, type CompileProblem, type ImageMeta } from "../firmware-flash";
+import { CompileError, boardCatalogId, boardFlashFor, unsupportedBoardName, unsupportedBoardText, claimCompile, enqueueCompile, failCompile, finishCompile, pushCompileStatus, readCompile, sketchFor, type BoardFlash, type CompileJob, type CompileProblem, type ImageMeta } from "../firmware-flash";
 import { helperStatus } from "../helper-relay";
 import type { LocalProject } from "../project-types";
 import { compilerErrorLines } from "../../../../services/compile-worker/src/sandbox";
@@ -111,6 +111,12 @@ function imagesFor(run: RunResult, board: BoardFlash, sketchName: string): Array
   return main ? [{ name: `firmware.${main.name.split(".").pop()}`, offset: 0, base64: b64(main.data) }] : [];
 }
 
+/** 보드를 못 정했을 때의 말: 회로에 보드가 없는 것과, 있는데 아직 지원하지 않는 보드인 것을 가른다 */
+function noBoardText(project: LocalProject, unitId?: string | null): string {
+  const name = unsupportedBoardName(project, unitId);
+  return name ? unsupportedBoardText(name) : "이 프로젝트의 보드를 아직 몰라요. 회로에 보드(부품 카드에 있는 보드)를 넣으면 컴파일할 수 있어요.";
+}
+
 type Refused = Extract<CompileOutcome, { status: "refused" }>;
 
 /** 서버가 이 보드를 컴파일할 수 있는가(보드 지원 파일이 설치돼 있는가) */
@@ -198,7 +204,7 @@ export async function compileCodeSpace(input: { userId: string; project: LocalPr
   if (scope && scope.platform === "linux") return { status: "refused", code: "linux", reason: compileNote(scope).why! };
   if (scope?.multi && scope.platform === "micropython") return { status: "refused", code: "not_arduino", reason: compileNote(scope).why! };
   const board = boardFlashFor(boardCatalogId(project, unit?.id));
-  if (!board) return { status: "refused", code: "no_board", reason: unit ? `${unit.name}의 보드(${scope!.unit.board})는 달그락이 컴파일할 줄 아는 보드 목록에 없어요. 회로의 그 보드 부품을 부품 카드에 있는 보드로 맞추면 컴파일할 수 있어요. 그 전에는 묶음을 내려받아 Arduino IDE로 컴파일해 주세요.` : "이 프로젝트의 보드를 아직 몰라요. 회로에 보드(부품 카드에 있는 보드)를 넣으면 컴파일할 수 있어요." };
+  if (!board) return { status: "refused", code: "no_board", reason: unit ? `${unit.name}의 보드(${scope!.unit.board})는 달그락이 컴파일할 줄 아는 보드 목록에 없어요. 회로의 그 보드 부품을 부품 카드에 있는 보드로 맞추면 컴파일할 수 있어요. 그 전에는 묶음을 내려받아 Arduino IDE로 컴파일해 주세요.` : noBoardText(project) };
   const sketch = sketchFromSpace(space, scope?.multi ? scope.dir : undefined);
   if (!sketch) {
     const python = space.files.some((f) => /(^|\/)main\.py$/.test(f.path) && (!scope?.multi || f.path.startsWith(scope.dir)));
@@ -264,7 +270,7 @@ export async function startFlashCompile(input: { userId: string; project: LocalP
   const unitId = scope?.multi ? scope.unit.id : null;
   if (scope && scope.platform === "linux") return { status: "refused", code: "linux", reason: compileNote(scope).why! };
   const board = boardFlashFor(boardCatalogId(project, unitId));
-  if (!board) return { status: "refused", code: "no_board", reason: "이 프로젝트의 보드를 아직 몰라요. 회로에 보드(부품 카드에 있는 보드)를 넣으면 컴파일할 수 있어요." };
+  if (!board) return { status: "refused", code: "no_board", reason: noBoardText(project, unitId) };
   const compiler = await probeCompiler();
   if (!compiler.available) return { status: "refused", code: "unavailable", reason: `${compiler.reason ?? "지금은 서버에서 컴파일할 수 없어요."} ${OTHER_WAYS}` };
 

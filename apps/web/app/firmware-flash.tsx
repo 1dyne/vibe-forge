@@ -2,7 +2,7 @@
 import { IconBulb, IconCheck, IconWarn } from "./icons";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { LocalProject, TestCase } from "../lib/project-types";
-import { boardCatalogId, boardFlashFor, decideFlashPath, expectPattern, hasSketch, matchSerial, serialEvidence, serverCompiles, type BoardFlash } from "../lib/firmware-shared";
+import { boardCatalogId, boardFlashFor, decideFlashPath, expectPattern, hasSketch, matchSerial, serialEvidence, serverCompiles, unsupportedBoardName, type BoardFlash } from "../lib/firmware-shared";
 import { classifyLine, firmwareOf, lastFlash, notesOf, type FirmwareNotes } from "../lib/firmware-notes";
 import { hasUnits, unitsOf, UPLOAD_LABEL, type DesignUnit } from "../lib/units";
 import { unitFiles } from "../lib/units-linux";
@@ -10,7 +10,7 @@ import { ideSteps, symptoms, webSteps, type EasyStep } from "../lib/firmware-ste
 import { flasher, fromBase64, isMobile, pickPort, readLines, serialApi, sha256Hex, type SerialSession, type WebSerialPort } from "../lib/esp-flasher";
 
 // 테스트 탭의 "펌웨어 올리기 + 시리얼 창". 화면이 스스로 길을 고른다:
-//   이 화면에서(크롬·엣지 PC + 연결 앱 + ESP32 계열 + .ino) 또는 Arduino IDE를 따라 하는 길.
+//   이 화면에서(크롬·엣지 PC + ESP32 계열 + .ino. 컴파일은 연결 앱이 켜져 있으면 연결 앱이, 아니면 서버가) 또는 Arduino IDE를 따라 하는 길.
 // 시리얼 창은 기대 줄이 나왔는지 표시만 한다. 통과는 사람이 버튼으로 정한다.
 
 type Act = (input: Record<string, unknown>) => void;
@@ -140,7 +140,7 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
   const helperOnline = place.online;
   const [env, setEnv] = useState<{ webSerial: boolean; mobile: boolean } | null>(null);
   useEffect(() => { setEnv({ webSerial: !!serialApi(), mobile: isMobile() }); }, []);
-  const decision = env ? decideFlashPath({ ...env, helperOnline, serverCompile: serverCompiles(place.serverCompile, board), board, hasSketch: hasSketch(project, unitId) }) : null;
+  const decision = env ? decideFlashPath({ ...env, helperOnline, serverCompile: serverCompiles(place.serverCompile, board), unsupportedBoard: unsupportedBoardName(project, unitId), board, hasSketch: hasSketch(project, unitId) }) : null;
   const notes = notesOf(project, unitId);
   const [recorded, setRecorded] = useState(lastFlash(project, unitId));
 

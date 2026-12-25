@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { BOARD_FLASH, CompileError, MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, claimCompile, decideFlashPath, detectVersion, enqueueCompile, explainCompileLog, failCompile, finishCompile, matchSerial, pushCompileStatus, readCompile, resetCompileRelay, serialEvidence, serverCompiles, sketchFor, takeBinary, type CompileRequest } from "../apps/web/lib/firmware-flash";
+import { BOARD_FLASH, CompileError, MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, claimCompile, decideFlashPath, detectVersion, enqueueCompile, explainCompileLog, failCompile, finishCompile, matchSerial, pushCompileStatus, readCompile, resetCompileRelay, serialEvidence, serverCompiles, sketchFor, takeBinary, unsupportedBoardName, type CompileRequest } from "../apps/web/lib/firmware-flash";
 import { addFlash, classifyLine, lastFlash, NotesError, toNotes, MAX_FLASH_RECORDS } from "../apps/web/lib/firmware-notes";
 import { expectPattern } from "../apps/web/lib/firmware-flash";
 import { ideSteps, symptoms, webSteps } from "../apps/web/lib/firmware-steps";
@@ -133,6 +133,16 @@ describe("어느 길로 갈지", () => {
     expect(serverCompiles({ available: true, cores: ["*"] }, esp)).toBe(true);
     expect(serverCompiles(null, esp)).toBe(false);
     expect(serverCompiles({ available: true, cores: ["esp32:esp32"] }, null)).toBe(false);
+    // 회로에 보드는 있는데 아직 지원하지 않는 보드(예: NU40)면 "보드를 모른다"가 아니라 그 보드가 아직 안 된다고 말한다
+    const nu40 = { build: { blueprint: { components: [{ catalogId: "nucode-nu40-dk" }] } } } as never;
+    expect(unsupportedBoardName(nu40)).toContain("NU40");
+    expect(unsupportedBoardName({ build: { blueprint: { components: [{ catalogId: "esp32-devkit-v1" }] } } } as never)).toBeNull();
+    expect(unsupportedBoardName({ build: { blueprint: { components: [] } } } as never)).toBeNull();
+    const unsupported = decideFlashPath({ ...base, board: null, unsupportedBoard: unsupportedBoardName(nu40) });
+    expect(unsupported.path).toBe("ide");
+    expect(unsupported.reasons[0]).toContain("아직 서버에서 컴파일해 올리지 못해요");
+    expect(unsupported.reasons[0]).toContain("ESP32 DevKit V1");
+    expect(decideFlashPath({ ...base, board: null }).reasons[0]).toContain("보드를 아직 몰라요");
     const uno = decideFlashPath({ ...base, board: BOARD_FLASH["arduino-uno-r3"] });
     expect(uno.path).toBe("ide");
     expect(uno.reasons[0]).toContain("ESP32 계열");
