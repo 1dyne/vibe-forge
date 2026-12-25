@@ -20,7 +20,8 @@ import { codingLimits } from "../code-space/coding-turn";
 import { isCodingTurn } from "../code-space/service";
 import { mockModelFor } from "./mock";
 import { instructionLiveStatus, instructionState } from "./instruction";
-import { anthropicModel, type WebAiModel } from "./model";
+import { anthropicModel, warmPrefix, type WebAiModel } from "./model";
+import { touchKeepWarm } from "./keep-warm";
 import { cacheWrite1hPrice, krwText, priceFor, type Price } from "./pricing";
 import { cacheTtl, sharedPrefixEstimate, systemBlocks, toolList, type Room, type TurnMode, type TurnSituation } from "./prompt";
 import { mockResearchModel, researchCaps, researchEffort, researchModelId, researchReserveUsd, researchWanted, type ResearchSetup } from "./research";
@@ -250,10 +251,12 @@ export async function startServerTurn(input: {
       const said = userContent(`${input.text}${input.attach ?? ""}`, input.images, input.docs ?? []);
       droppedPhotos = said.dropped;
       const history = historyOf(project, input.channel, input.text);
+      const turnEffort = effortForTurn(turnWeight({ instruction: situation.instruction, mode: situation.mode, phase: project?.workflow?.phase }));
+      const system = await systemBlocks(context, { ...situation, ...(history.dropped ? { droppedHistory: history.dropped } : {}), ...(project && knownNote(project) ? { known: knownNote(project) } : {}), ...(ability.search || ability.fetch ? { today: new Date().toISOString().slice(0, 10) } : {}) }, ability);
+      const tools = toolList();
       result = await runToolLoop({
         model: chosen.model, price: chosen.price, context, limits, web: chosen.web, sharedPrefix: true, ...(research ? { research } : {}),
-        effort: effortForTurn(turnWeight({ instruction: situation.instruction, mode: situation.mode, phase: project?.workflow?.phase })),
-        system: await systemBlocks(context, { ...situation, ...(history.dropped ? { droppedHistory: history.dropped } : {}), ...(project && knownNote(project) ? { known: knownNote(project) } : {}), ...(ability.search || ability.fetch ? { today: new Date().toISOString().slice(0, 10) } : {}) }, ability), tools: toolList(),
+        effort: turnEffort, system, tools,
         history: history.messages, user: said.content,
         onDelta: (text) => pushJobEvent(job.id, input.user.id, { type: "delta", text }),
         onStatus: (text, step) => pushJobEvent(job.id, input.user.id, { type: "status", text, ...(step ? { step } : {}) }),
@@ -261,6 +264,10 @@ export async function startServerTurn(input: {
         onThink: () => pushJobEvent(job.id, input.user.id, { type: "status", text: "생각하는 중", phase: "think" }),
         onSpend: (usd, sharedUsd) => { void noteSpent(ticket, usd, sharedUsd).catch(() => {}); }
       });
+      // 실제 호출이 한 번이라도 나갔으면 공용 앞부분이 방금 읽혔다. 턴이 없는 동안 그 캐시를 싸게 데워 둔다(keep-warm.ts).
+      if (live() && !injected() && result.rounds > 0 && !result.error) {
+        touchKeepWarm({ key: `${chosen.priceModel}|${cacheTtl()}`, price: chosen.price, ttl: cacheTtl(), ping: () => warmPrefix(chosen.priceModel, { system, tools, serverTools: chosen.web.tools, ...(turnEffort ? { effort: turnEffort } : {}) }) });
+      }
     } catch (error) {
       result = emptyTurn(error);
     }

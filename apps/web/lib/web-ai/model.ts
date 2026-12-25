@@ -107,6 +107,29 @@ export function anthropicModel(modelId: string, apiKey = process.env.ANTHROPIC_A
 }
 
 /**
+ * 앞부분(도구 + 캐시 표시가 달린 지침)만 읽는 호출. 답은 쓰지 않는다(max_tokens 0: 출력 값이 없다).
+ * 캐시는 읽기만 해도 수명이 다시 시작되므로, 턴이 없는 동안 이 호출로 공용 캐시를 데워 둔다(keep-warm.ts).
+ * 실제 턴과 같은 도구 목록(서버 도구 포함)·같은 지침·같은 깊이로 보내야 같은 캐시를 읽는다.
+ * max_tokens 0을 받지 않는 곳이면(400) 한 토큰만 쓰게 해서 다시 보낸다.
+ */
+export async function warmPrefix(modelId: string, request: Pick<ModelRequest, "system" | "tools" | "serverTools" | "effort">, apiKey = process.env.ANTHROPIC_API_KEY): Promise<TokenUse> {
+  if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not configured");
+  const client = new Anthropic({ apiKey, maxRetries: 1 });
+  const effort = request.effort ?? process.env.WEB_AI_EFFORT?.trim();
+  const body = (maxTokens: number) => ({
+    model: modelId, max_tokens: maxTokens,
+    system: request.system.filter((block) => block.cache_control),
+    tools: [...(request.serverTools ?? []), ...request.tools],
+    messages: [{ role: "user", content: "." }],
+    ...(effort ? { output_config: { effort } } : {})
+  }) as unknown as Anthropic.MessageCreateParamsNonStreaming;
+  let message: Anthropic.Message;
+  try { message = await client.messages.create(body(0)); }
+  catch (error) { if (!(error instanceof Anthropic.BadRequestError)) throw error; message = await client.messages.create(body(1)); }
+  return useOf(message.usage as RawUsage, sends1hCache(request));
+}
+
+/**
  * 정해진 차례대로 답하는 가짜 모델. 차례마다 글과 도구 호출을 줄 수 있다.
  * content를 주면 그 블록들을 그대로 낸다(서버 도구 호출·결과, 인용 달린 글, 생각 블록을 흉내 낼 때).
  */

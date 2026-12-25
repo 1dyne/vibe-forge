@@ -157,7 +157,9 @@ export function recordShared(usd: number, now = new Date(), ask = false): Promis
     const ledger = await read();
     const limit = caps();
     const held = heldTotal(ledger);
-    if ((ledger.days[dayKey(now)] ?? 0) + held + usd > limit.dayUsd || (ledger.months[monthKey(now)] ?? 0) + held + usd > limit.monthUsd) return false;
+    // 묻기만 할 때는 이미 상한에 닿아 있는지를 본다(같으면 닿은 것)
+    const over = (spent: number, cap: number) => ask && !(usd > 0) ? spent + held >= cap : spent + held + usd > cap;
+    if (over(ledger.days[dayKey(now)] ?? 0, limit.dayUsd) || over(ledger.months[monthKey(now)] ?? 0, limit.monthUsd)) return false;
     if (ask || !(usd > 0)) return true;
     addSpend(ledger, 0, now, usd, false);
     await write(ledger);
