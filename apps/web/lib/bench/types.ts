@@ -2,7 +2,7 @@
 // 연습 키트와 프로젝트 조립 가이드가 같은 형식을 쓴다.
 // 좌표 단위는 mm, 책상 위 원점 = 커팅매트 가운데, x = 오른쪽, z = 앞(사용자 쪽).
 
-export type BenchView = "34" | "top" | "bottom" | "front";
+export type BenchView = "34" | "top" | "bottom" | "front" | "tilt";
 
 export type BenchPartKind =
   | "perfboard" | "breadboard" | "resistor" | "led" | "battery_holder_2aa" | "aa_battery"

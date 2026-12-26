@@ -24,7 +24,7 @@ export type MockBody = { url: string; modelHeightM: number; heightMm: number; fa
 export type MockModel = { urls: string[]; label: string; position: [number, number, number]; rotation: [number, number, number]; unitMm: number; sizeMm: [number, number, number]; opacity: number; keepColors: boolean; color?: string; pose?: Record<string, [number, number, number]>; highlight?: string[] };
 /** 사람이 올린 외형 파일(미리보기용 이진 STL, 파일 좌표 mm·z 위). origin(파일 좌표)을 바닥 가운데로, 파일의 −y를 앞으로 보고 position에 세운다 */
 export type MockMesh = { url: string; label: string; position: [number, number, number]; rotation: [number, number, number]; origin: [number, number, number]; scale: number; sizeMm: [number, number, number]; opacity: number; color: string };
-export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body, models, meshes }: { solids: MockSolid[]; inside: boolean; zoom: number; resetKey: number; onFail: () => void; body?: MockBody; models?: MockModel[]; meshes?: MockMesh[] }) {
+export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body, models, meshes, closeUp }: { solids: MockSolid[]; inside: boolean; zoom: number; resetKey: number; onFail: () => void; body?: MockBody; models?: MockModel[]; meshes?: MockMesh[]; /** 몸 전체가 아니라 물건(도형)에 가까이 다가가 본다: 몸에 찬 자리를 보일 때 */ closeUp?: boolean }) {
   const mount = useRef<HTMLDivElement>(null);
   const api = useRef<{ setInside: (v: boolean) => void; setZoom: (z: number) => void; reset: () => void } | null>(null);
   const insideRef = useRef(inside); insideRef.current = inside;
@@ -78,6 +78,8 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
         const [sx, sy, sz] = s.size; const [bx, by, bz] = s.base;
         box3.expandByPoint(toV(bx - sx / 2, by - sy / 2, bz)); box3.expandByPoint(toV(bx + sx / 2, by + sy / 2, bz + sz));
       }
+      // 가까이 보기: 물건 둘레로 넉넉히 잡아, 찬 자리의 몸이 함께 보이게 한다
+      const near = closeUp && solids.length && !box3.isEmpty() ? box3.clone().expandByScalar(box3.getSize(new three.Vector3()).length() * 1.1) : null;
       for (const m of [...(models ?? []), ...(meshes ?? [])]) {
         const [px, py, pz] = m.position; const [w, d, h] = m.sizeMm; const r = Math.max(w, d) / 2;
         box3.expandByPoint(toV(px - r, py - r, pz)); box3.expandByPoint(toV(px + r, py + r, pz + h));
@@ -85,8 +87,8 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
       // 몸 에셋(선 자세, 팔 벌림)이 다 들어오게: 키와 팔 너비
       if (body) { const H = body.heightMm; box3.expandByPoint(toV(-0.3 * H, -0.08 * H, 0)); box3.expandByPoint(toV(0.3 * H, 0.12 * H, H)); }
       if (box3.isEmpty()) box3.set(new three.Vector3(-20, 0, -20), new three.Vector3(20, 40, 20));
-      const center = box3.getCenter(new three.Vector3());
-      const radius = Math.max(20, box3.getSize(new three.Vector3()).length() / 2);
+      const center = (near ?? box3).getCenter(new three.Vector3());
+      const radius = Math.max(20, (near ?? box3).getSize(new three.Vector3()).length() / 2);
 
       const camera = new three.PerspectiveCamera(35, el.clientWidth / el.clientHeight, radius / 50, radius * 40);
       const home = () => {
@@ -97,7 +99,7 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.enableDamping = true; controls.dampingFactor = 0.08;
       controls.enablePan = false;
-      controls.minDistance = radius * 1.2; controls.maxDistance = radius * 8;
+      controls.minDistance = radius * 1.2; controls.maxDistance = radius * (near ? 24 : 8);
       controls.autoRotate = true; controls.autoRotateSpeed = 0.9;
       controls.addEventListener("start", () => { controls.autoRotate = false; });
       home();

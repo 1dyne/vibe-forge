@@ -40,8 +40,29 @@
 .stepHead h2 { margin: 0; font-size: 19px; line-height: 1.25; font-weight: 700; letter-spacing: -0.01em; }
 .count { margin-left: auto; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .badge { font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 2px 8px; background: var(--warn-bg); color: var(--warn); display: inline-flex; gap: 4px; align-items: center; }
-.picture { background: var(--bgd-bg); border-block: 1px solid var(--line); }
-.picture svg { display: block; width: 100%; height: auto; max-height: 46vh; }
+.picture { background: var(--bgd-bg); border-block: 1px solid var(--line); position: relative; }
+.svg svg { display: block; width: 100%; height: auto; max-height: 46vh; }
+/* 단계 그림(3D): 전화기에서는 카드 너비 그대로, 높이는 화면의 절반을 넘지 않는다 */
+.scene3d, .sceneBody { position: relative; width: 100%; height: min(40vh, 340px); min-height: 230px; overflow: hidden; touch-action: none; --paper: #fff; background: #e9e5dd; }
+.sceneBody { background: radial-gradient(120% 90% at 50% 20%, #fff 0%, #eaf2f0 70%, #dde9e6 100%); }
+.scene3d canvas, .sceneBody canvas { display: block; width: 100% !important; height: 100% !important; }
+.sceneBody > div:not(.sceneSwitch) { position: absolute; inset: 0; }
+.sceneWait { position: absolute; inset: 0; background: linear-gradient(100deg, #e9e5dd 40%, #f3f0ea 50%, #e9e5dd 60%); background-size: 200% 100%; animation: sceneWait 1.2s linear infinite; }
+@keyframes sceneWait { to { background-position: -200% 0; } }
+.sceneFlat { padding: 6px 8px 8px; background: #fff; }
+.sceneTools { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 6px; z-index: 3; }
+.root .sceneTools button, .root .sceneBig, .root .sceneClose, .root .sceneSwitch button { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 11px; border-radius: 999px; border: 1px solid #00000014; background: #ffffffe6; color: #182321; font-size: 13px; font-weight: 600; backdrop-filter: blur(6px); }
+.root .sceneBig { position: absolute; right: 8px; bottom: 8px; z-index: 3; }
+.root .sceneClose { position: absolute; right: 12px; top: calc(12px + env(safe-area-inset-top)); z-index: 3; width: 44px; height: 44px; padding: 0; justify-content: center; }
+.sceneSwitch { position: absolute; left: 8px; bottom: 8px; z-index: 3; display: flex; gap: 4px; }
+.root .sceneSwitch button[aria-pressed="true"] { background: var(--mint); color: var(--mint-ink); border-color: transparent; }
+/* 크게 보기: 화면을 다 덮는다. 같은 장면을 그대로 키운다(다시 만들지 않는다) */
+.picture[data-big="true"] { position: fixed; inset: 0; z-index: 1200; border: 0; background: #e9e5dd; }
+.picture[data-big="true"] .scene3d, .picture[data-big="true"] .sceneBody { height: 100dvh; min-height: 0; }
+.picture[data-big="true"] .sceneTools, .picture[data-big="true"] .sceneSwitch { bottom: calc(14px + env(safe-area-inset-bottom)); left: 12px; }
+.badge[data-done="true"] { background: var(--soft); color: var(--mint-deep); }
+@media (min-width: 700px) { .scene3d, .sceneBody { height: min(52vh, 420px); } }
+@media (prefers-reduced-motion: reduce) { .sceneWait { animation: none; } }
 .body { padding: 12px 14px 4px; display: grid; gap: 10px; }
 .action { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.45; word-break: keep-all; }
 .dots { display: flex; gap: 5px; align-items: center; }
@@ -107,6 +128,12 @@
 .row { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
 .row[data-status="done"], .row[data-status="skipped"] { opacity: .55; }
 .row[data-now="true"] { color: var(--ink); font-weight: 700; }
+/* 끝낸 단계는 눌러서 다시 본다 */
+.root .rowBtn { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; gap: 8px; padding: 7px 0; margin: -7px 0; min-height: 40px; border: 0; background: none; text-align: left; font-weight: inherit; border-radius: 8px; }
+.root .rowBtn:focus-visible { outline: 2px solid var(--mint-deep); outline-offset: 2px; }
+.row:has(.rowBtn):hover { opacity: 1; }
+.row[data-open="true"] { opacity: 1; color: var(--ink); font-weight: 700; }
+.row[data-open="true"] > .rowBtn > span:first-child { color: var(--mint-deep); }
 .row[data-now="true"] > span:first-child { color: var(--mint-deep); }
 .row[data-track="machine"] .rowTitle::after { content: ""; display: inline-block; width: 14px; height: 2px; margin-left: 6px; vertical-align: middle; background: repeating-linear-gradient(90deg, currentColor 0 3px, transparent 3px 5px); }
 .rowSide { font-size: 12px; font-variant-numeric: tabular-nums; display: inline-flex; gap: 4px; align-items: center; }

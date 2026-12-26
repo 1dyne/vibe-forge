@@ -5,7 +5,13 @@ import type { CurrentView } from "../../lib/build-guide/guide";
 import type { StuckSymptom } from "../../lib/build-guide/types";
 import { IconClose, IconNext } from "../icons";
 import { IconBox, IconCamera, IconCheck, IconChip, IconCode, IconDot, IconFlame, IconHand, IconIron, IconMeter, IconPower, IconPrinter, IconQuestion, IconRedo, IconSend, IconWarn, IconWire, IconWrench, KindIcon, SafetyIcon } from "./icons";
+import StepPicture from "./step-scene";
+import type { BuildScene } from "../../lib/build-guide/scene";
+import type { ConceptSketch } from "../../lib/concept";
 import s from "./build-guide.module.css";
+
+/** 단계 그림(3D)에 필요한 것. 없으면 서버가 그린 그림 한 장만 보인다 */
+export type StepVisual = { scene: BuildScene | null; projectId: string; concepts?: ConceptSketch[]; regions?: Array<{ id: string; name: string }>; revision?: string | number };
 
 export type StuckInput = { stepId: string; symptomId: string; text?: string; photo?: { name: string; dataUrl: string } };
 
@@ -35,7 +41,7 @@ function toTop(el: HTMLElement) {
   box.scrollTo({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 8, behavior: "smooth" });
 }
 
-export default function CurrentStep({ current, busy = false, error = null, onNext, onStuck, onUnstuck, slot, nextLabel }: {
+export default function CurrentStep({ current, busy = false, error = null, onNext, onStuck, onUnstuck, slot, nextLabel, visual, review }: {
   current: CurrentView;
   busy?: boolean;
   error?: string | null;
@@ -47,6 +53,9 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
   onStuck: (input: StuckInput) => void;
   /** 스스로 풀었다 */
   onUnstuck?: (stuckId: string) => void;
+  visual?: StepVisual | null;
+  /** 끝낸 단계를 다시 본다: 단추 없이 보기만 하고, 닫으면 지금 단계로 돌아간다 */
+  review?: { onClose: () => void } | null;
 }) {
   const { step, stuck } = current;
   const lines = step.lines?.length ? step.lines : null;
@@ -60,6 +69,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
   const card = useRef<HTMLElement>(null);
   const shown = useRef<string | null>(null);
   useEffect(() => { const mark = `${step.id}/${stuck?.id ?? ""}`; if (shown.current !== null && shown.current !== mark && card.current) toTop(card.current); shown.current = mark; }, [step.id, stuck?.id]);
+  // 한 단계를 여러 줄로 넘길 때는 마지막 줄에서만 끝낸다. 다시 볼 때는 줄만 넘긴다
 
   const lastLine = !lines || line >= lines.length - 1;
   const stopped = stuck?.adapted === "stopped";
@@ -67,16 +77,16 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
   const send = () => { if (symptom) onStuck({ stepId: step.id, symptomId: symptom, ...(text.trim() ? { text: text.trim() } : {}), ...(photo ? { photo } : {}) }); };
 
   return (
-    <section className={s.step} aria-label="지금 단계" ref={card}>
+    <section className={s.step} aria-label={review ? "끝낸 단계" : "지금 단계"} data-review={!!review} ref={card}>
       <header className={s.stepHead}>
         <span className={s.kind}><KindIcon kind={step.kind} size={20} /></span>
         <h2>{step.title}</h2>
+        {review && <span className={s.badge} data-done="true"><IconCheck size={12} />끝냄</span>}
         {step.status === "redo" && <span className={s.badge}><IconRedo size={12} />다시</span>}
         {step.kind === "fix" && <span className={s.badge}><IconWrench size={12} />고치기</span>}
         <span className={s.count}>{step.number}/{current.total}</span>
       </header>
-      {/* 그림은 서버가 회로 기록에서 만든 SVG다(글자는 모두 이스케이프됨, 바깥 그림 없음) */}
-      <div className={s.picture} dangerouslySetInnerHTML={{ __html: current.picture }} />
+      <StepPicture scene={visual?.scene ?? null} step={visual?.scene?.steps[step.id] ?? null} picture={current.picture} projectId={visual?.projectId} concepts={visual?.concepts} regions={visual?.regions} revision={visual?.revision} />
       <div className={s.body}>
         <p className={s.action}>{lines ? lines[line] : step.action}</p>
         {lines && lines.length > 1 && <div className={s.dots} aria-label={`${line + 1}/${lines.length}`}>{lines.map((_, i) => <i key={i} data-on={i === line} />)}</div>}
@@ -95,7 +105,12 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
         </ul>
         {error && <p className={s.error} role="alert">{error}</p>}
       </div>
-      {sheet ? (
+      {review ? (
+        <div className={s.actions}>
+          {lines && lines.length > 1 && <button type="button" className={`${s.btn} ${s.ghost}`} onClick={() => setLine((line + 1) % lines.length)}>다음 줄<IconNext /></button>}
+          <button type="button" className={`${s.btn} ${s.primary}`} onClick={review.onClose}>지금 단계로<IconNext /></button>
+        </div>
+      ) : sheet ? (
         <div className={s.sheet}>
           <div className={s.sheetTop}><IconHand size={16} />막혔어요<button type="button" aria-label="닫기" onClick={() => setSheet(false)}><IconClose /></button></div>
           <div className={s.symptoms} role="group" aria-label="증상">

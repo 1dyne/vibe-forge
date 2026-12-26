@@ -8,7 +8,7 @@ import { IconCheck, IconClock, IconDot, IconHome, IconRedo, IconSpace, IconTarge
 import s from "./build-guide.module.css";
 
 // 자리 목록: 자리마다 손에 드는 것과 단계. 지금 자리만 펼쳐 둔다.
-export default function SessionList({ sessions, currentStepId }: { sessions: SessionView[]; currentStepId?: string | null }) {
+export default function SessionList({ sessions, currentStepId, reviewStepId, onPick }: { sessions: SessionView[]; currentStepId?: string | null; /** 다시 보고 있는 단계 */ reviewStepId?: string | null; /** 끝낸 단계를 누르면 그 단계를 다시 연다 */ onPick?: (stepId: string) => void }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   return (
     <section className={s.sessions} aria-label="자리 목록">
@@ -31,15 +31,22 @@ export default function SessionList({ sessions, currentStepId }: { sessions: Ses
             {shown && (
               <>
                 <ol className={s.stepList}>
-                  {session.steps.map((step) => (
-                    <li key={step.id} className={s.row} data-status={step.status} data-now={step.id === currentStepId} data-track={step.track}>
+                  {session.steps.map((step) => {
+                    const inner = <>
                       <span><KindIcon kind={step.kind} size={16} /></span>
                       <span className={s.rowTitle}>{step.title}</span>
                       <span className={s.rowSide}>
                         {step.status === "done" ? <IconCheck size={14} /> : step.status === "redo" ? <IconRedo size={14} /> : step.status === "skipped" ? "–" : step.waitMinutes ? minutesText(step.waitMinutes) : step.kind === "wait" ? "대기" : `${step.minutes}분`}
                       </span>
-                    </li>
-                  ))}
+                    </>;
+                    // 끝낸 단계와 지금 단계는 눌러서 다시 볼 수 있다. 아직 안 한 단계는 순서대로 온다
+                    const pickable = !!onPick && (step.status === "done" || step.status === "skipped" || step.id === currentStepId);
+                    return (
+                      <li key={step.id} className={s.row} data-status={step.status} data-now={step.id === currentStepId} data-track={step.track} data-open={step.id === reviewStepId}>
+                        {pickable ? <button type="button" className={s.rowBtn} aria-current={step.id === (reviewStepId ?? currentStepId) ? "step" : undefined} onClick={() => onPick!(step.id)}>{inner}</button> : inner}
+                      </li>
+                    );
+                  })}
                 </ol>
                 {session.breakReason && session.status !== "done" && <p className={s.breakLine}><IconClock size={13} />{session.breakReason}</p>}
               </>

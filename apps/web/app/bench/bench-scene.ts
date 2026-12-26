@@ -108,7 +108,7 @@ function opSeconds(op: BenchOp) {
 
 const BOARD_LIFT = 30; // 만능기판은 받침 위에 올려 아래(납땜 면)를 볼 수 있게 한다
 
-export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: number; light: boolean; cb: BenchCallbacks }): Promise<BenchApi> {
+export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: number; light: boolean; cb: BenchCallbacks; /** 지금 단계가 손대지 않는 부품·전선을 흐리게 한다 (만들기 화면의 단계 그림) */ dim?: boolean }): Promise<BenchApi> {
   const three = await import("three");
   const { OrbitControls } = await import("three/examples/jsm/controls/OrbitControls.js");
   const { RoomEnvironment } = await import("three/examples/jsm/environments/RoomEnvironment.js");
@@ -116,7 +116,8 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
 
   let light = opts.light;
   const renderer = new three.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
-  renderer.setPixelRatio(light ? 1 : Math.min(2, window.devicePixelRatio));
+  // 만들기 화면의 단계 그림(dim)은 작은 칸이라 가벼운 장면에서도 또렷하게 그린다 (핀 글자를 읽어야 한다)
+  renderer.setPixelRatio(light && !opts.dim ? 1 : Math.min(2, window.devicePixelRatio));
   renderer.setSize(el.clientWidth, el.clientHeight);
   renderer.outputColorSpace = three.SRGBColorSpace;
   renderer.toneMapping = three.ACESFilmicToneMapping;
@@ -522,6 +523,8 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
   for (const o of allOps) if (o.op === "jumper") {
     const a = anchorWorld(o.from), b = anchorWorld(o.to);
     let mat = jumperMats.get(o.color); if (!mat) { mat = k.std(o.color, { rough: 0.45 }); jumperMats.set(o.color, mat); }
+    // 흐리게 볼 때는 선마다 재질을 따로 둔다 (이번 단계의 선만 또렷하게)
+    if (opts.dim) mat = mat.clone();
     const rec: JumperRec = { op: o, curve: null, mesh: null, ends: [], t: 0, built: -1, mat };
     if (a && b) {
       const lift = onBreadboard ? 13 : 1.5;
@@ -993,10 +996,39 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
     for (const [key, l] of toolLabels) if (!seen.has(key)) l.visible = false;
   };
 
+  // ── 흐리게: 지금 단계가 손대지 않는 부품·전선은 물러나 보이게 한다 ──
+  type DimMat = T.Material & { opacity: number; transparent: boolean; depthWrite: boolean };
+  const dimOwned = new Map<string, Array<{ m: DimMat; opacity: number; transparent: boolean; depthWrite: boolean }>>();
+  const ownMats = (p: PartRec) => {
+    let list = dimOwned.get(p.def.ref);
+    if (list) return list;
+    list = [];
+    const seen = new Map<T.Material, T.Material>();
+    const own = (m: T.Material) => { let c = seen.get(m); if (!c) { c = m.clone(); seen.set(m, c); const d = c as DimMat; list!.push({ m: d, opacity: d.opacity, transparent: d.transparent, depthWrite: d.depthWrite }); } return c; };
+    p.obj.traverse((o) => { const me = o as T.Mesh; if (!me.isMesh || (o as unknown as T.Sprite).isSprite) return; me.material = Array.isArray(me.material) ? me.material.map(own) : own(me.material); });
+    dimOwned.set(p.def.ref, list);
+    return list;
+  };
+  const applyDim = () => {
+    if (!opts.dim) return;
+    const s = kit.steps[current];
+    const f = stepFocus(kit, current);
+    const keep = new Set<string>([...f.parts, ...f.here, ...f.tails, ...f.anchors.map((a) => a.anchor.split(".")[0])]);
+    for (const p of parts.values()) {
+      if (p.board || p.baseMap || p.def.kind === "housing_shape") continue;
+      const dim = keep.size > 0 && !keep.has(p.def.ref);
+      if (!dim && !dimOwned.has(p.def.ref)) continue;
+      for (const r of ownMats(p)) { r.m.transparent = dim || r.transparent; r.m.opacity = dim ? r.opacity * 0.22 : r.opacity; r.m.depthWrite = dim ? false : r.depthWrite; r.m.needsUpdate = true; }
+    }
+    for (const j of jumpers.values()) { const mine = !!s?.ops.includes(j.op); const clear = mine || keep.size === 0; const m = j.mat as DimMat; if (m.transparent === clear) { m.transparent = !clear; m.needsUpdate = true; } m.opacity = clear ? 1 : 0.22; m.depthWrite = clear; }
+  };
+
   // ── 카메라 ──
   const DIR: Record<BenchView, T.Vector3> = {
     "34": new three.Vector3(0.42, 0.78, 0.86).normalize(),
     top: new three.Vector3(0.0, 1, 0.16).normalize(),
+    // 위에서 조금 기울여 본다: 핀 이름이 보이면서 부품의 높이도 느껴진다 (만들기 화면의 배선 단계)
+    tilt: new three.Vector3(0.14, 1, 0.52).normalize(),
     bottom: new three.Vector3(0.05, -1, 0.3).normalize(),
     front: new three.Vector3(0.0, 0.34, 1).normalize()
   };
@@ -1193,7 +1225,7 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
     const s = kit.steps[current];
     if (!s || !s.ops.some((o) => o.op === "solder" || o.op === "bridge")) { handsReady = false; handsT = 0; }
     if (flipped && !(s && stepNeedsFlip(s, canFlip))) void flipTo(false);
-    applyAll(); buildMarkers();
+    applyAll(); applyDim(); buildMarkers();
     setView(viewFor(current));
   };
   const play = async () => {
@@ -1348,7 +1380,8 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
       window.removeEventListener("pointerup", onHoldUp); window.removeEventListener("pointercancel", onHoldUp);
       controls.dispose();
       scene.traverse((o) => { const m = o as T.Mesh; if (m.isMesh) { m.geometry.dispose(); } });
-      pmrem.dispose(); renderer.dispose(); renderer.domElement.remove();
+      for (const list of dimOwned.values()) for (const r of list) r.m.dispose();
+      pmrem.dispose(); renderer.dispose(); if (opts.dim) renderer.forceContextLoss(); renderer.domElement.remove();
     }
   };
 }

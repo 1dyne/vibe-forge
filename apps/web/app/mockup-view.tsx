@@ -35,7 +35,7 @@ export type MockupViewProps = {
   className?: string;
 };
 
-type Mode = "none" | "cut" | "explode";
+export type Mode = "none" | "cut" | "explode";
 const MINT = "#9DD2C8";
 const ITEM_COLOR: Record<ItemKind, string> = { board: "#3F8E7C", battery: "#5F6F92", connector: "#B4BAC0", display: "#2B3136", sensor: "#C98A4B", actuator: "#7C6FB8", other: "#9A948A" };
 const FAIL = "#D9534F";
@@ -72,7 +72,7 @@ const rangeText = (low: string, high: string) => {
 
 type SceneApi = { select: (ids: string[]) => void; setMode: (mode: Mode, amount: number) => void; setSpin: (on: boolean) => void; setReference: (on: boolean) => void; setTheme: (dark: boolean) => void };
 
-function Stage({ record, failed, selected, mode, amount, spin, reference, refKind, dark, onFail }: {
+export function Stage({ record, failed, selected, mode, amount, spin, reference, refKind, dark, onFail }: {
   record: ShapeRecord; failed: Set<string>; selected: string[]; mode: Mode; amount: number; spin: boolean; reference: boolean; refKind: "hand" | "body"; dark: boolean; onFail: () => void;
 }) {
   const mount = useRef<HTMLDivElement>(null);
