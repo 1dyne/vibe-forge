@@ -15,7 +15,7 @@ import s from "./build-guide.module.css";
 // 세 조각을 한 화면에 세운 것. 자료를 어디서 받고 어디로 보내는지는 모른다(use-build-guide.ts가 맡는다).
 /** 코드 올리기의 글은 지금 카드에 있는 단추를 말한다: 코드가 없으면 '코드 만들기', 있으면 올리는 법. 글의 차례는 lib/build-guide/steps.ts flashText */
 /** 어댑터를 먼저 뽑으라는 줄이 앞에 있으면(전원이 둘인 회로) 언제나 남긴다 */
-const forNow = <T extends { action: string; lines?: string[]; views?: unknown[]; doneLook: string; mistake: string; tools: string[] }>(step: T, ready: boolean, back = false): T => { const early = (step.lines?.length ?? 0) > 2 ? step.lines![0] : null; const line = (early && !ready ? step.lines![1] : step.lines?.length ? (ready ? step.lines.at(-1)! : step.lines[0]) : step.action).replace("같은 카드", "아래 카드"); return { ...step, action: early ?? line, lines: early ? [early, line] : undefined, ...(step.views?.length ? { views: step.views.slice(0, 2) } : {}), ...(ready ? {} : { tools: [], mistake: back ? "지금 컴퓨터가 없으면 여기까지 해 두고, 컴퓨터가 생기면 이 화면에서 이어서 해요." : "", doneLook: "이 카드에 코드를 올리는 법이 나와요." }) }; };
+const forNow = <T extends { action: string; lines?: string[]; views?: unknown[]; doneLook: string; mistake: string; tools: string[]; usbFeed?: { way: string } }>(step: T, ready: boolean, back = false): T => { const keep = step.usbFeed?.way === "apart" && (step.lines?.length ?? 0) > 3 ? 2 : 1, early = (step.lines?.length ?? 0) > 2 ? step.lines!.slice(0, keep) : null; const line = (early && !ready ? step.lines![keep] : step.lines?.length ? (ready ? step.lines.at(-1)! : step.lines[0]) : step.action).replace("같은 카드", "아래 카드"); return { ...step, action: early?.[0] ?? line, lines: early ? [...early, line] : undefined, ...(step.views?.length ? { views: step.views.slice(0, keep + 1) } : {}), ...(ready ? {} : { tools: [], mistake: back ? "지금 컴퓨터가 없으면 여기까지 해 두고, 컴퓨터가 생기면 이 화면에서 이어서 해요." : "", doneLook: "이 카드에 코드를 올리는 법이 나와요." }) }; };
 
 export default function BuildPanel({ view, busy, error, theme, onNext, onLater, onStuck, onUnstuck, onSkipAll, flash, calibrate, uploadPending, uploaded, codeReady, project }: {
   view: BuildView;
@@ -64,7 +64,8 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
   // 몸체를 닫기 전에 미루면 회로가 되는지 모른 채 닫게 된다: 한 번 더 묻는다
   const [later, setLater] = useState<string | null>(null);
   useEffect(() => { setLater(null); }, [currentId]);
-  const asks = postponeAsk(steps.filter((x) => x.status === "todo"));
+  // 빼 둔 전원 선이 있으면 다시 꽂고 넘어간다: 그대로 두면 다음에 켤 때 보드가 안 켜진다
+  const asks = [postponeAsk(steps.filter((x) => x.status === "todo")), atFlash && view.current!.step.usbFeed?.way === "apart" ? `미루면 빼 둔 빨간 선을 '${view.current!.step.lines?.map((l) => /'([^']+)'에 꽂은 빨간 선/.exec(l)?.[1]).find(Boolean) ?? "VIN"}'에 다시 꽂아요.` : null].filter(Boolean).join(" ") || null;
   const uploading = atFlash && !linux && !uploaded, resumed = view.state === "ready" && !!view.postponed && uploading;
   if (view.state === "blocked") return <div className={s.root} data-theme={theme} data-build-guide=""><div className={s.blocked} data-code={view.code}><IconWrench size={22} /><span>{view.personLine}</span></div></div>;
   return (

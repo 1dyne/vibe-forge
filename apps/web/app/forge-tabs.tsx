@@ -164,7 +164,6 @@ function FixCard({ project, busy, onAsk }: { project: LocalProject; busy?: boole
     <header><IconWarn size={18} /><b>고칠 곳</b><span className="count">{fixes.list.length}</span></header>
     <ul>{(all ? fixes.list : fixes.list.slice(0, 2)).map(line)}</ul>
     {fixes.list.length > 2 && <button type="button" className="fixes-more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "접기" : `${fixes.list.length - 2}개 더 보기`}<IconChevron open={all} /></button>}
-    {fixes.taped.length > 0 && <p>그대로 만들면 {fixes.taped.join("·")}는 나사 대신 양면테이프로 붙여요.</p>}
     {onAsk && <button type="button" className="tab-button" disabled={busy} onClick={() => onAsk(fixText(fixes))}><IconSwap size={17} /> 대장에게 고쳐 달라기</button>}
   </section>;
 }

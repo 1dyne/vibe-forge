@@ -2,6 +2,7 @@ import { buildProgress } from "./forge-tabs";
 import { breadCapacity, breadFit } from "./build-guide/breadboard";
 import { bodyProblems, bodyShape } from "./housing-body";
 import { josa } from "./josa";
+import { usbBackfeed } from "./build-guide/steps";
 import type { LocalProject } from "./project-types";
 
 // 만들기 전에 고칠 곳 한 곳. 몸체 검사와 브레드보드 검사는 작업대 안쪽 문서에서만 보여서, 사람은 부품이 안 들어가는 줄 모르고 출력했다.
@@ -25,14 +26,21 @@ export function plainFix(code: string, text: string): Pick<DesignFix, "plain" | 
     case "body-servo-size": return { plain: `${text.split("의 크기가")[0]}가 들어갈 자리가 실제 서보보다 작아요.`, then: "그대로 뽑으면 서보가 안 들어가요." };
     case "body-screw-blocked": return { plain: first(text).replace("날개 나사를 넣을 길을", "나사를 조일 드라이버의 길을"), then: "그대로 만들면 그 나사를 조일 수 없어서 팔이 헛돌 수 있어요." };
     case "body-feature-missing": return /선/.test(text) && !/나사/.test(text) ? { plain: `${text.split(":")[0]}에 선이 지나갈 구멍을 낼 수 없어요.`, then: "그대로 만들면 구멍을 손으로 뚫거나 선을 밖으로 빼야 해요." } : { plain: `${text.split(":")[0]}에 나사 구멍을 낼 자리가 모자라요.`, then: "그대로 만들면 그 자리는 나사 대신 양면테이프로 붙여요. 흔들리면 떨어질 수 있어요." };
+    case "usb-feed": return { plain: "코드를 넣는 USB와 어댑터의 전기가 한 줄에서 만나요.", then: "그대로 만들면 USB를 꽂기 전에 언제나 어댑터부터 뽑아야 해요. 둘을 함께 꽂으면 보드나 컴퓨터가 상할 수 있어요." };
     case "bread-fit": return { plain: "보드가 넓어서 이 브레드보드에 바로 꽂을 수 없어요.", then: "그대로 만들면 보드를 옆에 두고 선을 하나씩 이어요. 이을 선이 늘어요." };
     case "bread-room": return { plain: "브레드보드에 선을 꽂을 구멍이 모자라요.", then: "그대로 만들면 구멍 몇 줄을 짧은 선으로 이어 써요. 할 일이 늘어요." };
     default: return { plain: first(text), then: "그대로 만들면 그 자리에서 다시 손봐야 할 수 있어요." };
   }
 }
 
+/** 얼마나 위험한가: 뜨거워지거나 합선되는 것 → 전기 부품이 상하는 것 → 부품이 눌리는 것 → 다시 만들 것 → 할 일이 느는 것. 급한 것을 먼저 보인다 */
+const RANK: Array<[RegExp, number]> = [[/뜨거워|뜨겁|합선|불이 나|끼일|끼여|다칠/, 0], [/상할|고장/, 1], [/눌려|눌리/, 2]];
+const rankOf = (f: DesignFix): number => RANK.find(([re]) => re.test(f.then))?.[1] ?? (f.id.startsWith("bread-") ? 9 : 5);
+
 /** 빌드 시작 바로 위에 보이는 한 줄: 고치지 않고 시작하면 어떻게 되는지 */
 export function startAsIs(fixes: DesignFixes): string {
+  const worst = fixes.list[0];
+  if (worst && rankOf(worst) <= 1) return worst.then.split(/(?<=요\.)\s+/).at(-1)!.replace(/^(그대로 만들면 )?/, "그대로 시작하면 ");
   const some = (...codes: string[]) => fixes.list.some((f) => codes.some((c) => f.id.startsWith(c)));
   if (some("body-part-fit", "body-parts-touch", "body-servo-size")) return "그대로 시작하면 안 들어가는 부품이 있어서 조각을 다시 뽑아야 해요.";
   if (some("body-")) return "그대로 시작하면 몇 곳은 테이프로 붙이거나 다시 손봐야 해요.";
@@ -46,7 +54,11 @@ export function designFixes(project: LocalProject): DesignFixes {
     const body = bodyProblems(project).map((p): DesignFix => ({ id: `${p.code}:${p.refs.join("+")}:${p.text}`, text: p.text, fix: p.fix, ...plainFix(p.code, p.text) }));
     const shape = bodyShape(project), eared = new Set([...(shape?.regions.values() ?? [])].flatMap((r) => [...r.ears]));
     const taped = shape ? [...shape.layout.parts.values()].filter((p) => p.shaft && !eared.has(p.ref)).map((p) => p.name) : [];
-    return { list: [...body, ...bread], taped };
+    // 테이프로 붙이게 되는 서보는 그 까닭을 말하는 줄에 함께 적는다. 따로 떨어진 줄은 무엇 때문인지 알 수 없다
+    const why = body.find((f) => f.id.startsWith("body-feature-missing") && /나사 대신 양면테이프/.test(f.then)) ?? body.find((f) => /^body-(servo-size|part-fit)/.test(f.id) && taped.some((n) => f.text.includes(n)));
+    if (why && taped.length) why.then = /나사 대신/.test(why.then) ? `그대로 만들면 ${josa(taped.join("·"), "은는")} 나사 대신 양면테이프로 붙여요. 흔들리면 떨어질 수 있어요.` : `${why.then} ${josa(taped.join("·"), "은는")} 나사 대신 양면테이프로 붙여요.`;
+    const feed = usbBackfeed(project), power: DesignFix[] = feed ? [{ id: "usb-feed", text: `USB의 5V와 어댑터의 5V가 ${feed.net} 줄에서 바로 만나요(${feed.pin}).`, fix: `${feed.net} 줄과 ${feed.pin} 사이에 쇼트키 다이오드(1N5819 등)를 넣어 USB의 전기가 서보로 거꾸로 가지 않게 해요.`, ...plainFix("usb-feed", "") }] : [];
+    return { list: [...body, ...power, ...bread].map((f, i) => ({ f, i })).sort((a, b) => rankOf(a.f) - rankOf(b.f) || a.i - b.i).map(({ f }) => f), taped };
   } catch { return none; }
 }
 

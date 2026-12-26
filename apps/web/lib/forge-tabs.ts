@@ -306,7 +306,7 @@ export function whereLine(project: LocalProject, tab: TabId): string {
     if (buildClosedWhy(project)) return "주문 뒤";
     const now = buildProgress(project);
     if (!now) return "순서 준비 중";
-    return now.finished ? "조립 완료" : `${now.at ?? Math.min(now.done + 1, now.total)}/${now.total} 단계`;
+    return now.finished ? "조립 완료" : `${Math.min(now.done + 1, now.total)}/${now.total} 단계`;
   }
   const release = releaseOf(project);
   if (release.status === "complete") return completeLabel(project);

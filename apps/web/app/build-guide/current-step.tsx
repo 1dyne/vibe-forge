@@ -94,6 +94,8 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
   const notes = useRef<HTMLUListElement>(null), [below, setBelow] = useState(false);
   useEffect(() => { const el = notes.current?.lastElementChild; if (!el || typeof IntersectionObserver === "undefined") { setBelow(false); return; } const io = new IntersectionObserver(([e]) => setBelow(!e.isIntersecting && e.boundingClientRect.top > 0), { rootMargin: "0px 0px -84px 0px", threshold: 0.6 }); io.observe(el); return () => io.disconnect(); }, [step.id, line, stuck?.id, sheet]);
 
+  // 누르면 바로 그 줄로 가고 잠깐 빛난다: 부드럽게 미는 움직임은 3D가 도는 동안 멈춰 아무 일도 없는 것처럼 보였다
+  const showMistake = () => { const el = notes.current?.lastElementChild; el?.scrollIntoView({ block: "center" }); el?.animate?.([{ backgroundColor: "#f6c56b" }, { backgroundColor: "#f6c56b", offset: 0.5 }, { backgroundColor: "transparent" }], 1600); };
   const lastLine = !lines || line >= lines.length - 1;
   const stopped = stuck?.adapted === "stopped";
   const said = lines ? lines[line] ?? lines[0] : step.action, waits = waitOf(said);
@@ -175,7 +177,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
       ) : (<>
         {slot && !slotFirst && <div className={s.slot}>{slot}</div>}
         {unlinked ? <div className={s.actions} data-ask="true"><div className={s.skipAsk} role="alertdialog" ref={(el) => el?.scrollIntoView({ block: "nearest" })} aria-label="연결 확인"><p>{link == null ? "연결 상태를 아직 못 봤어요." : "연결이 안 됐어요."} 그래도 {current.next ? "넘어갈까요" : "마칠까요"}?</p><div><button type="button" className={`${s.btn} ${s.primary}`} onClick={() => setUnlinked(false)}>연결 다시 보기</button><button type="button" className={s.btn} disabled={busy} onClick={() => { setUnlinked(false); next(); }}>{current.next ? "그래도 넘어가기" : "그래도 마치기"}</button></div></div></div> : ask ? <div className={s.actions} data-ask="true">{ask}</div> : <div className={s.actions}>
-          {below && !slot && <button type="button" className={s.below} onClick={() => notes.current?.lastElementChild?.scrollIntoView({ block: "center", behavior: "smooth" })}><IconWarn size={13} />주의할 점</button>}
+          {below && !slot && <button type="button" className={s.below} onClick={showMistake}><IconWarn size={13} />주의할 점</button>}
           {stuck && onUnstuck
             ? <button type="button" className={`${s.btn} ${s.ghost}`} disabled={busy} onClick={() => onUnstuck(stuck.id)}><IconCheck size={16} />풀렸어요</button>
             : <button type="button" className={`${s.btn} ${s.ghost}`} disabled={busy} onClick={() => setSheet(true)}><IconHand size={16} />막혔어요</button>}
