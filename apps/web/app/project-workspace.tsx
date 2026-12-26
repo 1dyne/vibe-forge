@@ -64,7 +64,7 @@ import { COMMAND_EVENT, type CommandRun } from "../lib/composer-commands";
 import JoRecords, { JoMark } from "./jo-records";
 import { chatRows } from "../lib/jo";
 import { CONCEPT_ITEM_ID, conceptAnchors } from "../lib/concept";
-import { callsFor, type Call } from "../lib/calls";
+import { callsFor, previewLine, type Call } from "../lib/calls";
 import { actionLine } from "../lib/action-line";
 import type { JoEntry } from "../lib/jo-chat";
 import { joActivityEntry, joTermEntry } from "./jo-chat";
@@ -252,7 +252,7 @@ export default function ProjectWorkspace() {
   // 다른 프로젝트로 가면 조 서랍을 닫는다. 주소(?open=jo|memo)로 그 프로젝트의 서랍을 연 것은 닫지 않는다.
   useEffect(()=>{if(joFor.current&&joFor.current===project?.id){joFor.current=null;return;}setJo(null);},[project?.id]);
   // 부름을 누르면 그 자리로 간다: 탭을 바꾸고, 그 자리(data-call)를 화면에 올려 잠깐 비춘다
-  const goCall=(p:LocalProject,call:Call)=>{setShowWorkshop(false);setChatPick(call.tab==="imagine"&&call.target==="primary"?null:false);if(p.id!==selectedId)switchProject(p.id);setTabPick(all=>({...all,[p.id]:call.tab}));setCallAt({call,nonce:Date.now()});};
+  const goCall=(p:LocalProject,call:Call)=>{setShowWorkshop(false);if(call.target==="reply"){if(p.id!==selectedId)switchProject(p.id);setChatPick(true);return;}setChatPick(call.tab==="imagine"&&call.target==="primary"?null:false);if(p.id!==selectedId)switchProject(p.id);setTabPick(all=>({...all,[p.id]:call.tab}));setCallAt({call,nonce:Date.now()});};
   useEffect(()=>{if(!callAt||!project)return;const name=callAt.call.target==="ask"?`ask:${callAt.call.cardId}`:callAt.call.target;let tries=0;let timer:ReturnType<typeof setTimeout>;const find=()=>{const el=document.querySelector<HTMLElement>(`[data-call="${name}"]`);if(!el){if(tries++<20)timer=setTimeout(find,120);return;}el.scrollIntoView({behavior:"smooth",block:"center"});el.classList.add("call-here");const focus=el.matches("button,input")?el:el.querySelector<HTMLElement>("button:not([disabled]),input:not([disabled])");focus?.focus({preventScroll:true});timer=setTimeout(()=>el.classList.remove("call-here"),2400);};timer=setTimeout(find,60);return()=>clearTimeout(timer);},[callAt?.nonce,project?.id]);// eslint-disable-line react-hooks/exhaustive-deps
   // 현장 구매하러 갈 날짜. 주문했다고 누를 때 함께 적는다
   const [visitDate,setVisitDate]=useState("");
@@ -301,7 +301,7 @@ export default function ProjectWorkspace() {
     try{for(const g of shopGroups(project))for(const l of g.lines.filter(x=>x.status==="ordered"))await personPost("/board",{action:"delivery",label:deliveryLabel(l.name),...(l.ref&&l.ref.length<=16?{ref:l.ref}:{}),status:"arrived"});}
     finally{setBusy("");}
   }
-  const runPrimary=(act:PrimaryAct)=>{if(act!=="confirm"){setChatPick(false);toTabTop();}if(act==="confirm")void action({action:"build_start"});else if(act==="resume"){setChannel("main");const sid="resume-"+Date.now();setStarter({id:sid,text:DESIGN_RESUME_TEXT,instruction:true});setTimeout(()=>setStarter(cur=>cur?.id===sid?null:cur),20000);}else if(act==="start")void startBuild();else if(act==="ordered")void markOrdered();else if(act==="received")void markReceived();else void personPost("/qa",{action:"toggle",enabled:true});};
+  const runPrimary=(act:PrimaryAct)=>{if(act!=="confirm"){setChatPick(false);toTabTop();}if(act==="confirm")void action({action:"build_start"});else if(act==="resume"){setChannel("main");const sid="resume-"+Date.now();setStarter({id:sid,text:DESIGN_RESUME_TEXT,instruction:true});setTimeout(()=>setStarter(cur=>cur?.id===sid?null:cur),20000);}else if(act==="start")void startBuild();else if(act==="ordered")void markOrdered();else if(act==="received")void markReceived();else void personPost("/qa",{action:"toggle",enabled:true}).then(b=>{if(b)pickTab("try");});};
   // 새 프로젝트로: 더하고 싶은 것을 새 아이디어 입력칸에 적어 둔 채로 넘어간다(보내는 것은 사람이 한다)
   const [draft,setDraft]=useState<{id:string;text:string}|null>(null);
   // 입력창의 '/' 명령어 가운데 화면을 여는 것(lib/composer-commands.ts)
@@ -522,7 +522,7 @@ export default function ProjectWorkspace() {
       </div>
       </div>
       {/* 좁은 화면에서 탭 화면을 보는 동안: 대장의 마지막 말 한 줄. 누르면 대화가 열린다 */}
-      {project&&(()=>{const tail=[...messages].reverse().find(m=>m.role==="assistant"&&!m.auto);const line=helperLive||busy?"대장 답하는 중":tail?(tail.text.split("\n").map(x=>plainEntities(x).replace(/[*#`]/g,"").replace(/^>\s*/,"").trim()).filter(Boolean).at(-1)??""):"대장에게 말하기";const fresh=!helperLive&&!busy&&!!tail&&!!chatSeen[project.id]&&chatSeen[project.id]!==tail.id;
+      {project&&(()=>{const tail=[...messages].reverse().find(m=>m.role==="assistant"&&!m.auto);const line=helperLive||busy?"대장 답하는 중":tail?previewLine(plainEntities(tail.text)):"대장에게 말하기";const fresh=!helperLive&&!busy&&!!tail&&!!chatSeen[project.id]&&chatSeen[project.id]!==tail.id;
         return <button type="button" className={"chat-fold"+(fresh?" has-new":"")+(helperLive||busy?" is-live":"")} aria-expanded={false} aria-label={"대장과 대화 열기"+(fresh?" · 새 답":"")} onClick={()=>setChatPick(true)}><IconChat size={18}/><span>{line}</span>{fresh&&<em className="new-dot" aria-hidden="true"/>}<IconChevron/></button>;})()}
       {project&&tab==="imagine"&&<SafetyConfirm project={project} busy={!!busy||!!helperLive} onAction={input=>void action(input)}/>}
       {project&&(()=>{const primary=primaryFor(project,tab);return primary||tab==="try"?<div className="tab-cta">{primary&&<PrimaryButton primary={primary} busy={!!busy||!!helperLive} onClick={()=>runPrimary(primary.act)} cost={primary.act==="confirm"||primary.act==="resume"?turnCostLine(costStatus,"design"):primary.act==="start"&&!project.assembly?turnCostLine(costStatus,"turn"):null} onPlan={()=>setHub("plan")}/>}{tab==="try"&&<TryExits project={project} started={workshop} onProject={putProject} onNext={()=>pickTab("build")} onNewProject={idea=>{switchProject(null);setDraft({id:String(Date.now()),text:idea});}}/>}</div>:null;})()}

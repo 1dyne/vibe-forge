@@ -190,3 +190,52 @@ describe("준비하기의 값과 가게", () => {
     expect(costText({ knownKRW: 0, unpriced: 1, buying: 1, range: null }).main).toBe("값 모름");
   });
 });
+
+// ── 보정은 단추로, 대장의 물음은 부름으로 ──
+import { CAL_CONTRACT, calSet, gramsOf, hasScale, readCalLine } from "../apps/web/lib/device/calibrate";
+import { codingNote } from "../apps/web/lib/code-space/coding-turn";
+import { openQuestion, previewLine, questionLines, REPLY_CALL } from "../apps/web/lib/calls";
+
+describe("보정 카드의 약속", () => {
+  it("보드가 찍은 줄을 읽는다", () => {
+    expect(readCalLine("W: 512.4")).toEqual({ kind: "weight", grams: 512.4 });
+    expect(readCalLine("W: -3 g")).toEqual({ kind: "weight", grams: -3 });
+    expect(readCalLine("OK: zero")).toEqual({ kind: "ok", text: "zero" });
+    expect(readCalLine("ERR: no load")).toEqual({ kind: "err", text: "no load" });
+    expect(readCalLine("ADDR: ntfy.sh/sem-9f2k1x")).toEqual({ kind: "addr", value: "ntfy.sh/sem-9f2k1x" });
+    expect(readCalLine("boot ok").kind).toBe("other");
+  });
+  it("사람이 적은 무게를 그램으로 바꿔 보낸다", () => {
+    expect(gramsOf("500")).toBe(500);
+    expect(gramsOf("500g")).toBe(500);
+    expect(gramsOf("1.5kg")).toBe(1500);
+    expect(gramsOf("0")).toBeNull();
+    expect(gramsOf("생수")).toBeNull();
+    expect(calSet(1500)).toBe("c 1500");
+  });
+  it("저울 프로젝트에만 보이고, 대장의 코딩 지침에 같은 약속이 들어 있다", () => {
+    expect(hasScale({ build: built(scaleV1) })).toBe(true);
+    expect(hasScale({ build: null })).toBe(false);
+    expect(codingNote()).toContain(CAL_CONTRACT);
+    expect(CAL_CONTRACT).toContain("ADDR:");
+    expect(CAL_CONTRACT).toContain("몇 초만 보였다 지우지 않는다");
+  });
+});
+
+describe("대장이 물으면 부른다", () => {
+  const asked = "두 가지 다 할 수 있어요.\n\n세 가지만 알려 주세요.\n1. HX711 선이 보드의 어느 글자 자리에 꽂혀 있나요?\n2. 20kg 로드셀은 이미 가지고 계신가요?\n- 이미 있어요\n- 사야 해요\n- 알아서 정해 주세요";
+  const msg = (role: "user" | "assistant", text: string, at = new Date().toISOString()) => ({ id: `${role}-${text.length}`, role, text, createdAt: at, channel: "main" as const });
+  it("접힌 대화의 미리보기는 선택지의 마지막 줄이 아니라 물음이다", () => {
+    expect(previewLine(asked)).toBe("HX711 선이 보드의 어느 글자 자리에 꽂혀 있나요? 외 1개");
+    expect(previewLine(asked)).not.toContain("알아서 정해 주세요");
+    expect(previewLine("순서를 새로 만들었어요.\n- 로드셀 떼기\n- 로드셀 달기")).toBe("순서를 새로 만들었어요.");
+    expect(questionLines("**어디에 둘까요?**\n- 선반")).toEqual(["어디에 둘까요?"]);
+  });
+  it("답하지 않은 물음은 부름이고, 사람이 답하면 사라진다", () => {
+    expect(openQuestion({ messages: [msg("user", "바꾸고 싶어요"), msg("assistant", asked)] } as never)).toMatchObject({ count: 2 });
+    expect(openQuestion({ messages: [msg("assistant", asked), msg("user", "사야 해요")] } as never)).toBeNull();
+    expect(openQuestion({ messages: [msg("assistant", "순서를 만들었어요.")] } as never)).toBeNull();
+    expect(openQuestion({ messages: [msg("assistant", asked, "2026-01-01T00:00:00Z")] } as never, Date.parse("2026-12-26T00:00:00Z"))).toBeNull();
+    expect(REPLY_CALL).toBe("답하기");
+  });
+});

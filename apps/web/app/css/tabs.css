@@ -417,3 +417,18 @@
 .action-line span{min-width:0;overflow-wrap:anywhere;font-weight:600}
 .action-line time{flex:none;font-size:11px;opacity:.8}
 .action-line svg{flex:none}
+
+.upload-wait{margin:0;padding:10px 12px;border-radius:10px;background:#fbf3e2;color:var(--ink);font-size:13.5px;line-height:1.5;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.upload-wait button{margin-left:auto;min-height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:#fff;font-weight:600}
+
+.calibrate-card .cal-weight{margin:0;display:flex;align-items:baseline;gap:10px;padding:4px 2px}
+.calibrate-card .cal-weight small{color:var(--muted);font-size:12.5px}
+.calibrate-card .cal-weight b{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+.calibrate-card .upload-steps li>button{justify-self:start;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:#fff;font-weight:600;display:inline-flex;align-items:center;gap:6px;margin-top:6px}
+.cal-addr{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:10px 12px;border-radius:10px;background:rgba(148,210,201,.18)}
+.cal-addr small{color:var(--muted);font-size:12.5px}
+.cal-addr code{font-size:14px;font-weight:600;overflow-wrap:anywhere;min-width:0;flex:1}
+.cal-addr button{min-height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:#fff;display:inline-flex;align-items:center;gap:5px}
+.sheet-how{padding:0 14px 10px;font-size:13px;color:var(--ink)}
+.sheet-how summary{cursor:pointer;color:var(--warn);min-height:36px;display:flex;align-items:center}
+.sheet-how p{margin:4px 0 0;color:var(--muted)!important;font-size:12.5px!important;line-height:1.5}

@@ -232,7 +232,8 @@ export function currentTab(project: LocalProject): TabId {
   // 주문할 것이 남았으면 준비하기. 다 주문했어도 부품이 올 때까지는 준비하기에서 기다린다(이미 조립을 시작한 프로젝트는 그대로 만들기)
   if (prepare === "order" || (prepare === "waiting" && !qa.enabled && !buildBegun(project))) return "prepare";
   const mustFix = releaseOf(project).current > 1 && qa.issues.some((i) => i.status === "open" && i.severity === "must");
-  return qa.enabled && !mustFix ? "try" : "build";
+  // 코드를 한 번도 올리지 않고 넘어온 기기는 아직 만들기에 할 일(코드 올리기)이 남아 있다: 다시 들어오면 그 자리로 온다
+  return qa.enabled && !mustFix && !uploadPending(project) ? "try" : "build";
 }
 /**
  * 만들기가 아직 닫혀 있는 까닭 한 줄(열려 있으면 빈 글). 부품을 주문하기 전에는 조립 단계를 펼치지 않는다:
@@ -245,7 +246,8 @@ export function buildClosedWhy(project: LocalProject): string {
 }
 
 /** 그 탭에 아직 볼 것이 없는가 (앞 단계가 끝나야 열린다) */
-export const tabLocked = (project: LocalProject, tab: TabId) => TAB_ORDER.indexOf(tab) > TAB_ORDER.indexOf(currentTab(project));
+// 사람이 '다 만들었어요/나중에 올릴게요'로 써 보기를 연 뒤에는, 살 것이 남아 있어도 써 보기가 잠기지 않는다
+export const tabLocked = (project: LocalProject, tab: TabId) => TAB_ORDER.indexOf(tab) > TAB_ORDER.indexOf(currentTab(project)) && !(tab === "try" && qaOf(project).enabled) && !(tab === "build" && qaOf(project).enabled);
 
 /** 지금 어디까지 왔는지 한 줄. 짧은 명사로 쓴다(풀어 쓴 문장은 화면을 글로 채운다) */
 export function whereLine(project: LocalProject, tab: TabId): string {

@@ -623,8 +623,8 @@ function recalibrate(project: P, carry: CarryDiff): GuideStep[] {
   const hit = [...components.filter((c) => carry.changedRefs.has(c.ref)), ...carry.removed].filter((c) => MEASURING.test(`${c.catalogId ?? ""} ${c.valueOrModel}`));
   if (!hit.length) return [];
   return [step({
-    id: "check:recalibrate", kind: "check", origin: "tests", title: "다시 보정하기", action: "빈 상태에서 0을 맞추고, 무게를 아는 물건을 올려 값을 맞춰요.", minutes: 10,
-    lines: ["아무것도 올리지 않고 0을 맞춰요.", "무게를 아는 물건(예: 500g)을 올려요.", "화면의 값이 그 무게와 같아질 때까지 맞춰요."],
+    id: "check:recalibrate", kind: "check", origin: "tests", title: "다시 보정하기", action: "아래 '보정' 카드에서 [영점]을 누르고, 아는 무게를 올려 [맞추기]를 눌러요.", minutes: 10,
+    lines: ["저울을 USB로 꽂고 아래 '보정' 카드에서 [저울 연결]을 눌러요.", "아무것도 올리지 않고 [영점]을 눌러요.", "무게를 아는 물건(예: 500ml 생수 약 500g)을 올리고, 그 무게를 적어 [맞추기]를 눌러요."],
     check: { how: "behavior", meter: null, probes: [], expect: "아는 무게를 올리면 그 값이 나와요.", ifNot: "값이 계속 흔들리면 선이 헐거운지 봐요.", guards: ["flash"] },
     doneLook: "아는 무게를 올리면 그 값이 나와요.", mistake: "예전 보정값은 맞지 않아요."
   })];

@@ -9,7 +9,7 @@ import TodayOutcome from "./today-outcome";
 import s from "./build-guide.module.css";
 
 // 세 조각을 한 화면에 세운 것. 자료를 어디서 받고 어디로 보내는지는 모른다(use-build-guide.ts가 맡는다).
-export default function BuildPanel({ view, busy, error, theme, onNext, onStuck, onUnstuck, onSkipAll, flash, uploadPending }: {
+export default function BuildPanel({ view, busy, error, theme, onNext, onStuck, onUnstuck, onSkipAll, flash, calibrate, uploadPending }: {
   view: BuildView;
   busy?: boolean;
   error?: string | null;
@@ -22,6 +22,8 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onStuck, 
   onSkipAll?: () => void;
   /** 코드 올리기 카드. 올리는 단계에서는 그 단계 안에, 아니면 목록 아래에 놓는다 */
   flash?: ReactNode;
+  /** 보정 카드. 보정 단계에서 그 단계 안에 놓는다 (저울만) */
+  calibrate?: ReactNode;
   /** 올릴 코드를 아직 한 번도 안 올렸다: 올리는 단계의 '다음'이 '나중에 올릴게요'가 되고, 다 끝나도 조립 완료로 적지 않는다 */
   uploadPending?: boolean;
 }) {
@@ -31,7 +33,7 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onStuck, 
   return (
     <div className={s.root} data-theme={theme}>
       {view.today && <TodayOutcome today={view.today} />}
-      {view.current && <CurrentStep current={view.current} busy={busy} error={error} onNext={onNext} onStuck={onStuck} onUnstuck={onUnstuck} slot={atFlash ? flash : null} nextLabel={atFlash && uploadPending ? "나중에 올릴게요" : undefined} />}
+      {view.current && <CurrentStep current={view.current} busy={busy} error={error} onNext={onNext} onStuck={onStuck} onUnstuck={onUnstuck} slot={atFlash ? flash : view.current.step.id === "check:recalibrate" ? calibrate ?? null : null} nextLabel={atFlash && uploadPending ? "나중에 올릴게요" : undefined} />}
       {view.finished && (uploadPending
         ? <><div className={s.done} data-pending="true" role="status"><IconWrench size={20} />코드 올리기 남음</div>{flash}</>
         : <div className={s.done} role="status"><IconCheck size={20} />조립 완료</div>)}

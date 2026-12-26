@@ -19,6 +19,8 @@ import type { JoEntry } from "../lib/jo-chat";
 import { durationText } from "../lib/shape/print-estimate";
 import { WIRING_HOW } from "../lib/carry-over";
 import BuildTab from "./build-guide/build-tab";
+import CalibrateCard from "./calibrate-card";
+import { hasScale } from "../lib/device/calibrate";
 import CardPrompt from "./card-prompt";
 import JoCartCard from "./jo-cart-card";
 import { MockupView } from "./mockup-view";
@@ -283,7 +285,7 @@ export function BuildSurface({ project, started, busy, onAsk, onDetail, onProjec
     {/* 작업 목표 · 지금 단계 · 자리 목록 (app/build-guide). 가이드는 서버가 설계에서 바로 만든다 */}
     {/* 코드 올리기는 그 단계의 카드 안에 들어간다. 그 단계가 아닐 때는 목록 아래에 있다 */}
     <BuildTab projectId={project.id} revision={project.updatedAt} theme="light" onProject={onProject} onAsk={onAsk} onSkipAll={!qaOf(project).enabled && !isComplete(project) ? onBuilt : undefined}
-      uploadPending={uploadPending(project)}
+      uploadPending={uploadPending(project)} calibrate={hasScale(project) ? <CalibrateCard projectId={project.id} /> : null}
       flash={(project.build || project.codeSpace) ? <UploadCard project={project} onProject={onProject} onAsk={onAsk} onJo={onJo} onDetail={() => onDetail(project.testPlan ? "document:tests" : "document:code")} /> : null} />
   </div>;
 }
