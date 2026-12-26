@@ -432,3 +432,9 @@
 .sheet-how{padding:0 14px 10px;font-size:13px;color:var(--ink)}
 .sheet-how summary{cursor:pointer;color:var(--warn);min-height:36px;display:flex;align-items:center}
 .sheet-how p{margin:4px 0 0;color:var(--muted)!important;font-size:12.5px!important;line-height:1.5}
+
+.tab-loading{display:flex;align-items:center;gap:10px;min-height:72px;color:var(--muted)}
+.tab-loading p{margin:0;font-size:14px}
+.tab-loading .spin{width:18px;height:18px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--mint);animation:tab-spin .8s linear infinite}
+@keyframes tab-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.tab-loading .spin{animation:none}}

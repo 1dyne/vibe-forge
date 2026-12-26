@@ -123,14 +123,17 @@ function namer(components: CircuitComponent[]) {
     // 사람이 부른 글자가 먼저다: "D16"이라고 적혔으면 카드의 다른 이름(RX2)으로 바꿔 부르지 않는다. 숫자만 적힌 것(32)은 카드의 인쇄 이름(D32)을 쓴다
     const own = !!cp && /^(D|G|GPIO|IO|A)\d+$/i.test(pin) && cp.name.toUpperCase() !== pin.toUpperCase();
     const printed = own ? pin : cp?.name ?? pin;
-    const label = printed === "+" || printed === "-" ? `${printed}극` : cp?.physical?.length ? `${printed}(${cp.physical[0]}번)` : printed;
+    // 같은 이름이 여럿인 핀의 구분 번호(GND.1, GND.2)는 보드에 적힌 글자가 아니다
+    const marking = printed.replace(/^(GND|VCC|VIN|3V3|5V)\.\d+$/i, "$1");
+    const label = printed === "+" || printed === "-" ? `${printed}극` : cp?.physical?.length ? `${marking}(${cp.physical[0]}번)` : marking;
     const plain = plainPartName(byRef.get(ref), cardOf(ref));
     return { ref, pin, label, partName: partName(ref), ...(leadColor(printed) ? { lead: true } : {}), ...(plain ? { plain } : {}), ...(isPad(cardOf(ref), pin) ? { pad: true } : {}) };
   };
   return { byRef, cardOf, isBoard, partName, pinOf };
 }
 
-const pinText = (p: GuidePin) => (p.lead ? `${p.partName} ${colorName(leadColor(p.label)!)} 선` : `${p.partName} ${p.label}`);
+// 보드의 글자는 사람이 실물과 맞춰 볼 때만 필요하다: "HX711의 'E+' 자리"처럼 인쇄된 글자임을 밝혀 쓴다
+const pinText = (p: GuidePin) => (p.lead ? `${p.partName} ${colorName(leadColor(p.label)!)} 선` : /극$/.test(p.label) ? `${p.partName} ${p.label}` : `${p.partName}의 '${p.label}' 자리`);
 const part = (ref: string, name: string) => ({ ref, name });
 
 type Method = "solder" | "socket" | "cable" | "breadboard" | "jumper";
@@ -445,6 +448,8 @@ function electronicsFromAssembly(project: P, ctx: StepContext): GuideStep[] {
 }
 
 /** 코드 올리기와 함께 돌려 보기. 테스트 계획이 있으면 그 테스트를 한 단계씩 쓴다 */
+/** 동작 설명에서 괄호 안의 핀·주소 메모를 뗀다 */
+export const plainBehavior = (text: string) => text.replace(/\s*\([^()]*(?:GPIO|=|0x[0-9a-f]+|\b(?:DT|SCK|SDA|SCL|I2C|SPI|UART)\b)[^()]*\)/gi, "").replace(/\s{2,}/g, " ").trim();
 function softwareSteps(project: P): GuideStep[] {
   const blueprint = project.build?.blueprint;
   if (!blueprint) return [];
@@ -481,7 +486,8 @@ function softwareSteps(project: P): GuideStep[] {
       check: { how: "behavior", meter: null, probes: [], expect: "이어졌다는 표시(불빛이나 화면 글)가 나와요.", ifNot: "본 것을 그대로 적어 주세요.", guards: ["flash"] },
       doneLook: "이어졌다는 표시가 나와요.", mistake: "멀리 두거나 금속 위에 두면 잘 안 이어져요."
     }));
-    const behavior = sentences(blueprint.firmware?.behavior ?? "")[0]?.slice(0, 60) || "하기로 한 대로 움직여요.";
+    // 동작 설명에 섞인 개발 메모(핀 번호, 주소)는 뗀다: "HX711(DT=GPIO16, SCK=GPIO4)로 …" → "HX711로 …"
+    const behavior = sentences(plainBehavior(blueprint.firmware?.behavior ?? ""))[0]?.slice(0, 60) || "하기로 한 대로 움직여요.";
     out.push(step({
       id: "check:together", kind: "check", origin: "tests", title: "동작 확인",
       action: "전원을 넣고, 하기로 한 일을 한 번 시켜 봐요.", parts: boardPart, minutes: 5,

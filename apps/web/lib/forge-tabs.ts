@@ -5,7 +5,7 @@ import { boardOf } from "./board";
 import { partsList, searchWord, type PartRow, type PartStatus } from "./parts-list";
 import type { LocalProject, Workflow } from "./project-types";
 import { qaOf, qaProgress } from "./qa";
-import { UNKNOWN_SIZE, completeLabel, isComplete, releaseOf } from "./release";
+import { UNKNOWN_SIZE, completeLabel, isComplete, releaseOf, triedEnough } from "./release";
 import { pendingSafety } from "./safety";
 import { workflowFor } from "./workflow";
 import { effectiveSteps } from "./build-guide/stuck";
@@ -273,7 +273,8 @@ export function whereLine(project: LocalProject, tab: TabId): string {
   if (release.status === "complete") return completeLabel(project);
   const qa = qaProgress(qaOf(project));
   if (!started || !qa.enabled) return "만든 뒤";
-  return qa.unanswered ? `확인 ${qa.unanswered}개 남음` : "확인 완료";
+  // 다 답했어도 해 본 것이 적으면(대부분 '지금은 못 봐요') 완료가 아니다: 아래의 안내와 같은 말을 쓴다
+  return qa.unanswered ? `확인 ${qa.unanswered}개 남음` : triedEnough(qa) ? "확인 완료" : "해 본 확인 적음";
 }
 
 // ── 탭마다 주 버튼 하나 ─────────────────────────────────────────────────────

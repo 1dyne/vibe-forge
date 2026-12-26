@@ -112,8 +112,9 @@ function DeclareCard({ project }: { project: LocalProject }) {
     <p>부품 {parts.length}개{unknowns.length ? ` · 미확인 ${unknowns.length}` : ""}</p>
     {/* 선 자리를 모르는 부품: 고칠 때 꼭 필요한 것이라 처음에 알린다. 몰라도 막지 않는다 */}
     {(project.existingDevice?.unknownWiring?.length ?? 0) > 0 && <details className="sheet-how"><summary>선 자리 모름 {project.existingDevice!.unknownWiring!.length}개 · 확인 방법</summary><p>{WIRING_HOW}. 몰라도 넘어갈 수 있어요.</p></details>}
-    <ul className="sheet-parts">{parts.map((c) => <li key={c.ref}><span>{c.valueOrModel}</span><em>{c.ref}</em></li>)}</ul>
-    {unknowns.length > 0 && <p className="sheet-note">미확인: {unknowns.join(", ")}</p>}
+    {/* 부품 이름만 보인다. 회로 기록의 번호(U1, AMP1)와 달그락의 긴 메모는 화면에 올리지 않는다 */}
+    <ul className="sheet-parts">{parts.map((c) => <li key={c.ref}><span>{c.valueOrModel.replace(/\s*\((추정|가정)\)\s*$/, "")}</span>{/(추정|가정)\)\s*$/.test(c.valueOrModel) && <em>추정</em>}</li>)}</ul>
+    {unknowns.length > 0 && <details className="sheet-how"><summary>미확인 {unknowns.length}개 보기</summary><p>{unknowns.join(" · ")}</p></details>}
     <button type="button" className="tab-primary" disabled={busy} onClick={() => void declare()}>이미 만든 기기예요</button>
     {error && <p className="qa-error" role="alert">{error}</p>}
   </section>;

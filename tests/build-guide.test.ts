@@ -114,7 +114,7 @@ describe("만들기 가이드: 단계", () => {
     expect(plug.mistake).toContain("VCC↔3V3");
     // 로드셀은 제 선의 색으로 부른다
     const red = byId(guide, "solder:HX1.E+-LC1.RED");
-    expect(red.action).toBe("로드셀 빨간 선을 HX711 E+에 납땜해요.");
+    expect(red.action).toBe("로드셀 빨간 선을 HX711의 'E+' 자리에 납땜해요.");
     expect(red.connections[0].color).toBe("red");
     expect(red.joints).toBe(1);
   });
@@ -288,7 +288,7 @@ describe("만들기 가이드: 막혔어요", () => {
     done(project, "prepare", "print:start", "print:watch");
     const { chief } = reportStuck(project.buildGuide!.guide, project.buildGuide!.state, { stepId: "solder:U1.3V3-IMU1.VCC", symptomId: "bridge", text: "VCC랑 GND가 붙은 것 같아요", hasPhoto: true }, "s1");
     expect(chief.split("\n")[0]).toBe("막혔어요: 옆 핀과 붙음");
-    for (const must of ["내 말: VCC랑 GND가 붙은 것 같아요", "(사진을 함께 보냈어요)", "1일차", "움직임 센서 빨간선 납땜 [solder:U1.3V3-IMU1.VCC]", "할 일: 빨간 선으로 MPU-6050 VCC와 XIAO 3V3을 납땜해요.", "IMU1.VCC(VCC) ↔ U1.3V3(3V3), red 선, 3V3", "앞 단계: 꺼내 놓기(done) → 출력 걸기(done) → 첫 층 보기(done)", "바로 안내한 것:", "고치기 단계를 앞에 끼웠어요", "막힘 id: s1"]) expect(chief, must).toContain(must);
+    for (const must of ["내 말: VCC랑 GND가 붙은 것 같아요", "(사진을 함께 보냈어요)", "1일차", "움직임 센서 빨간선 납땜 [solder:U1.3V3-IMU1.VCC]", "할 일: 빨간 선으로 MPU-6050의 'VCC' 자리와 XIAO의 '3V3' 자리를 납땜해요.", "IMU1.VCC(VCC) ↔ U1.3V3(3V3), red 선, 3V3", "앞 단계: 꺼내 놓기(done) → 출력 걸기(done) → 첫 층 보기(done)", "바로 안내한 것:", "고치기 단계를 앞에 끼웠어요", "막힘 id: s1"]) expect(chief, must).toContain(must);
   });
 
   it("확인 결과가 다르면 그 확인이 지키는 납땜을 다시 하기로 표시한다", () => {

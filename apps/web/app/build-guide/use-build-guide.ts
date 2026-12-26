@@ -5,6 +5,7 @@ import type { BuildView } from "../../lib/build-guide/guide";
 import type { LocalProject } from "../../lib/project-types";
 import type { StuckInput } from "./current-step";
 
+const LOAD_TIMEOUT_MS = 15_000;
 type Answer = { project?: LocalProject; view?: BuildView; stuck?: { firstAid: string; chief: string; stuckId: string; urgent: boolean } | null; error?: string };
 
 // 만들기 화면이 서버와 말하는 자리.
@@ -18,10 +19,15 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
   const [error, setError] = useState<string | null>(null);
   const url = `/api/projects/${projectId}/build-guide`;
 
+  // 읽기가 오래 걸리면(15초) 빈 화면으로 두지 않고 멈춘 뒤 '다시 시도'를 보인다
   const load = useCallback(async () => {
-    const r = await fetch(url, { cache: "no-store" }).catch(() => null);
+    setError(null);
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), LOAD_TIMEOUT_MS);
+    const r = await fetch(url, { cache: "no-store", signal: stop.signal }).catch(() => null);
+    clearTimeout(timer);
     const data = r ? ((await r.json().catch(() => ({}))) as Answer) : {};
-    if (data.view) setView(data.view); else setError("불러오지 못했어요.");
+    if (data.view) setView(data.view); else setError(stop.signal.aborted ? "오래 걸려서 멈췄어요." : "불러오지 못했어요.");
   }, [url]);
   useEffect(() => { void load(); }, [load, revision]);
 

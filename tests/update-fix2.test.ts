@@ -239,3 +239,37 @@ describe("대장이 물으면 부른다", () => {
     expect(REPLY_CALL).toBe("답하기");
   });
 });
+
+// ── 작은 것들 ──
+import { projectProgress } from "../apps/web/lib/progress";
+import { plainBehavior } from "../apps/web/lib/build-guide/steps";
+import { rulesText } from "../apps/web/lib/web-ai/prompt";
+import { decideFlashPath } from "../apps/web/lib/firmware-shared";
+import { triedEnough } from "../apps/web/lib/release";
+
+describe("작은 어긋남", () => {
+  it("'지금은 못 봐요'만 누른 확인은 진행률에 들지 않는다 (통과 0인데 99%가 아니다)", () => {
+    const item = (id: string, status?: "pass" | "skipped") => ({ id, area: "function", title: id, how: "h", expect: "e", by: "server", ...(status ? { result: { status, at: "2026-12-25T00:00:00Z", by: "person", version: 2 } } : {}) });
+    const project = { slots: [], tasks: [], messages: [], release: { current: 2, status: "building", history: [] }, qa: { enabled: true, items: Array.from({ length: 9 }, (_, i) => item(`q${i}`, "skipped")), issues: [], updatedAt: "" } } as unknown as LocalProject;
+    expect(projectProgress(project).percent).toBe(0);
+    (project.qa!.items[0] as { result: { status: string } }).result.status = "pass";
+    expect(projectProgress(project).percent).toBe(11);
+    expect(triedEnough({ enabled: true, total: 9, pass: 0, fail: 0, skipped: 9, unanswered: 0, openIssues: 0, openMust: 0 })).toBe(false);
+  });
+  it("동작 설명의 개발 메모(핀 번호)는 단계에 나오지 않는다", () => {
+    expect(plainBehavior("HX711(DT=GPIO16, SCK=GPIO4)로 통 무게를 읽어 개수를 화면에 보여 줘요.")).toBe("HX711로 통 무게를 읽어 개수를 화면에 보여 줘요.");
+    expect(plainBehavior("화면(0x3C)에 개수를 보여 줘요 (약 1초마다).")).toBe("화면에 개수를 보여 줘요 (약 1초마다).");
+  });
+  it("지침: 개발자 말은 쉬운 말 먼저, 보드의 글자는 맞춰 볼 때만", () => {
+    const rules = rulesText();
+    expect(rules).toContain("개발자 말을 사람에게 그대로 쓰지 않는다");
+    expect(rules).toContain("보드에 'D16'이라고 적힌 자리");
+    expect(TALK_RULES.join("\n")).toContain("'지금 하실 일은 없어요'로 끝내지 않고");
+  });
+  it("서버가 쉬는 중이면 IDE 길이 아니라 기다렸다 다시 시도", () => {
+    const board = { boardName: "ESP32 DevKit V1", browserFlash: true, core: "esp32:esp32" } as never;
+    const r = decideFlashPath({ webSerial: true, mobile: false, helperOnline: false, serverCompile: false, board, hasSketch: true });
+    expect(r.path).toBe("wait");
+    expect(`${r.title} ${r.reasons.join(" ")}`).not.toMatch(/Arduino|IDE|컴파일|\.ino/);
+  });
+});
