@@ -25,10 +25,12 @@ export type BodyPart = Inner & {
   /** 핀이 있는 쪽 */ pins?: Dir;
 };
 /** 선이 지나는 구멍: 두 부위가 맞닿는 면 */
-export type Opening = { name: string; at: [number, number, number]; from: string; to: string };
+export type Opening = { name: string; at: [number, number, number]; from: string; to: string; /** 뚫는 방향 */ axis: Axis; /** 구멍의 크기(뚫는 방향은 0) */ size: [number, number, number]; /** 구멍을 내는 부위. 다른 부품과 겹치지 않는 자리가 없으면 빈다 */ in: string[] };
 export type BodyLayout = {
   front: 1 | -1; parts: Map<string, BodyPart>;
   split: (region: HousingRegion) => [HalfId, HalfId] | null;
+  /** 두 쪽이 맞닿는 자리(가르는 축의 좌표). 서보나 날개를 다는 자리가 가운데에 걸리면 그것을 비켜 간다 */ seam: (region: HousingRegion) => number;
+  /** 서보의 날개에 다는 것: 부위와 그 도형들 */ carries: Map<string, { region: string; shapes: number[]; box: Box3 }>;
   box: (regionId: string) => Box3 | null;
   /** 이 부위에서 회로가 모인 부위까지 선이 지나는 구멍들 */ way: (regionId: string, part?: BodyPart) => Opening[];
   hub: string | null;
@@ -43,6 +45,13 @@ const AXES: Axis[] = [0, 1, 2];
 export const HALF_WORD: Record<HalfId, string> = { front: "앞쪽 조각", back: "뒤쪽 조각", top: "위쪽 조각", bottom: "아래쪽 조각" };
 /** 벽 두께: 재료에 적힌 값, 없으면 2mm */
 export const wallOf = (r: HousingRegion) => Math.max(1.6, r.material?.thicknessMm ?? 2);
+/** 서보의 치수를 자리에 놓은 것. 귀의 끝에서 끝까지는 몸통보다 9mm 길다(크기에 이미 귀가 들어 있으면 그대로) */
+export function servoSpots(p: BodyPart, room: Box3) {
+  const k = p.shaft!.axis, up = p.shaft!.sign, l = p.lead!.axis, w = AXES.find((x) => x !== k && x !== l)!, h = size(p.box, k), base = up > 0 ? p.box.min[k] : p.box.max[k], L = size(p.box, l), W = size(p.box, w), span = L >= 30 ? L : L + 9;
+  const at = (t: number, dl = 0, dw = 0): [number, number, number] => { const v = AXES.map((x) => mid(p.box, x)) as [number, number, number]; v[k] = base + up * t; v[l] += dl; v[w] += dw; return v; };
+  const ear = Math.min(span, size(room, l) - 4.4), ex = Math.max(L / 2 - 1, ear / 2 - 2.2);
+  return { k, up, l, w, h, L, W, span, ear, at, /** 나사 머리가 닿는 귀의 안쪽 면 */ ears: [at(h - 10, -ex), at(h - 10, ex)] as Array<[number, number, number]>, horn: at(h), roomy: size(room, l) - 4.4 >= span };
+}
 const SMALL = new Set(["cap", "diode", "resistor", "led", "adapter"]);
 
 export function bodyLayout(project: P): BodyLayout | null {
@@ -57,13 +66,13 @@ export function bodyLayout(project: P): BodyLayout | null {
   for (const [id, list] of leftoverMounts(project, regions)) for (const n of list) if (!home.has(n.ref)) home.set(n.ref, id);
   // 서보의 날개에 다는 것: 끝 조각(아래팔), 떨어진 조각(왼팔·오른팔), 부위 전체(머리)
   const bounds = (list: number[]): Box3 => { const bs = list.map((i) => shapeBox(form.shape[i])); return { min: AXES.map((k) => Math.min(...bs.map((b) => b.min[k]))) as Box3["min"], max: AXES.map((k) => Math.max(...bs.map((b) => b.max[k]))) as Box3["max"] }; };
-  const carries = new Map<string, { region: string; box: Box3 }>();
+  const carries: BodyLayout["carries"] = new Map();
   for (const r of regions) {
     const ps = pieces.get(r.id)!, horns = r.join.filter((j) => j.to === "internal").map((j) => joinTargets(project, r, j)).filter((t) => t.horn), many = ps.length > 1 && ps.every((p) => p.horn);
-    for (const p of ps) if (p.joint) carries.set(p.joint.servo.ref, { region: r.id, box: shapeBox(form.shape[p.joint.shape]) });
+    for (const p of ps) if (p.joint) carries.set(p.joint.servo.ref, { region: r.id, shapes: [p.joint.shape], box: shapeBox(form.shape[p.joint.shape]) });
     if (!horns.length) continue;
-    if (many) for (const p of ps) carries.set(p.horn!.ref, { region: r.id, box: bounds(p.shapes) });
-    else for (const x of horns.flatMap((t) => t.refs)) if (!carries.has(x.ref) && boxes.has(r.id)) carries.set(x.ref, { region: r.id, box: boxes.get(r.id)! });
+    if (many) for (const p of ps) carries.set(p.horn!.ref, { region: r.id, shapes: p.shapes.filter((i) => i !== p.joint?.shape), box: bounds(p.shapes) });
+    else for (const x of horns.flatMap((t) => t.refs)) if (!carries.has(x.ref) && boxes.has(r.id)) carries.set(x.ref, { region: r.id, shapes: r.shapeRefs, box: boxes.get(r.id)! });
   }
   const hubRef = inners.find((n) => n.kind === "breadboard" && home.has(n.ref)) ?? inners.find((n) => ["board", "stick"].includes(n.kind) && home.has(n.ref)), hub = hubRef ? home.get(hubRef.ref)! : null;
   const parts = new Map<string, BodyPart>();
@@ -96,9 +105,21 @@ export function bodyLayout(project: P): BodyLayout | null {
       else at = s >= hi - lo ? (lo + hi - s) / 2 : Math.min(Math.max(at, lo), hi - s);
       part.box.min[k] = at; part.box.max[k] = at + s;
     }
-    const halves = split(region);
-    if (halves) { const k: Axis = halves[0] === "back" ? 1 : 2, up = k === 1 ? front : 1, off = ((mid(part.box, k) - mid(shape.b, k)) * up) / size(shape.b, k); part.half = off > 0.2 || (part.window && part.window.dir.sign === up && k === 1) ? halves[1] : halves[0]; }
     parts.set(n.ref, part);
+  }
+  // 두 쪽이 맞닿는 자리: 가운데. 서보나 날개를 다는 자리를 가로지르면 앞(위)으로 옮겨 그것이 한쪽 조각에 온전히 들게 한다
+  const seams = new Map<string, number>();
+  for (const r of regions) {
+    const halves = split(r), b = boxes.get(r.id); if (!halves || !b) continue;
+    const k: Axis = halves[0] === "back" ? 1 : 2, up = k === 1 ? front : 1, wall = wallOf(r), m = mid(b, k), keep: Array<[number, number]> = [];
+    for (const p of parts.values()) if (p.shaft) {
+      const s = servoSpots(p, shapeBox(form.shape[p.shape])), grow = p.lead!.axis === k ? 5 : 0;
+      if (p.region === r.id) keep.push([p.box.min[k] - grow, p.box.max[k] + grow]);
+      if (carries.get(p.ref)?.region === r.id && s.k !== k) keep.push([s.horn[k] - 10, s.horn[k] + 10]);
+    }
+    const hit = keep.filter(([lo, hi]) => lo < m + wall * 2 + 1 && hi > m - wall * 2 - 1), far = hit.length ? Math.max(...hit.map(([lo, hi]) => (up > 0 ? hi : -lo))) + wall * 2 + 1 : null, edge = up > 0 ? b.max[k] : -b.min[k];
+    seams.set(r.id, far != null && far <= edge - wall - 6 ? far * up : m);
+    for (const p of parts.values()) if (p.region === r.id) { const c = mid(p.box, k), moved = seams.get(r.id) !== m, off = moved ? (c - seams.get(r.id)!) * up : ((c - mid(shapeBox(form.shape[p.shape]), k)) * up) / size(shapeBox(form.shape[p.shape]), k) - 0.2; p.half = off > 0 || (p.window && p.window.dir.sign === up && k === 1) ? halves[1] : halves[0]; }
   }
   for (const p of parts.values()) if (p.shaft && p.lead) {
     const k = p.lead.axis, tip = (s: 1 | -1): Box3 => { const b: Box3 = { min: [...p.box.min], max: [...p.box.max] }, h = p.shaft!.axis; b.min[k] = s > 0 ? p.box.max[k] : p.box.min[k] - 5; b.max[k] = b.min[k] + 5; if (p.shaft!.sign > 0) b.max[h] = b.min[h] + 7; else b.min[h] = b.max[h] - 7; return b; };
@@ -107,6 +128,29 @@ export function bodyLayout(project: P): BodyLayout | null {
   }
   // 선이 지나는 길: 맞닿거나 서로 다는 부위를 따라 회로가 모인 부위까지
   const linked = (a: HousingRegion, b: HousingRegion) => { const x = boxes.get(a.id), y = boxes.get(b.id); if (!x || !y) return false; const horned = (r: HousingRegion, o: HousingRegion) => [...carries].some(([ref, c]) => c.region === r.id && home.get(ref) === o.id); return a.join.some((j) => j.to === b.id) || b.join.some((j) => j.to === a.id) || horned(a, b) || horned(b, a); };
+  /** 선 구멍의 자리: 그 면의 바라는 곳에서 가장 가까운, 서보·날개·다른 부품과 겹치지 않는 곳 */
+  const PLUGS: Array<readonly [number, number]> = [[14, 10], [10, 8], [9, 6], [6, 9]];
+  const free = (ids: string[], k: Axis, at: Opening["at"], lim: Box3) => PLUGS.reduce<ReturnType<typeof seek>>((got, plug) => got ?? seek(ids, k, at, lim, plug), null);
+  const seek = (ids: string[], k: Axis, at: Opening["at"], lim: Box3, PLUG: readonly [number, number]): { at: Opening["at"]; size: Opening["size"] } | null => {
+    const [u, v] = AXES.filter((x) => x !== k), long: Axis = k === 2 ? 0 : v, sz: Opening["size"] = [0, 0, 0]; sz[u] = long === u ? PLUG[0] : PLUG[1]; sz[v] = long === v ? PLUG[0] : PLUG[1];
+    const no: Box3[] = [...parts.values()].flatMap((p) => {
+      const out: Box3[] = [], grow = (b: Box3, n: number): Box3 => ({ min: b.min.map((x) => x - n) as Box3["min"], max: b.max.map((x) => x + n) as Box3["max"] });
+      if (ids.includes(p.region)) out.push(grow(p.box, 1));
+      if (p.shaft && (ids.includes(p.region) || ids.includes(carries.get(p.ref)?.region ?? ""))) { const s = servoSpots(p, shapeBox(form.shape[p.shape])), c = s.horn, h: Box3 = { min: [...c], max: [...c] }; for (const x of AXES) { const n = x === s.k ? 12 : 10; h.min[x] -= n; h.max[x] += n; } out.push(h, ...s.ears.map((e): Box3 => { const b: Box3 = { min: [...e], max: [...e] }; for (const x of AXES) { const n = x === s.k ? 12 : 4; b.min[x] -= n; b.max[x] += n; } return b; })); }
+      return out;
+    });
+    let best: { d: number; at: Opening["at"] } | null = null;
+    for (let a = lim.min[u] + sz[u] / 2; a <= lim.max[u] - sz[u] / 2 + 0.01; a += 1) for (let b = lim.min[v] + sz[v] / 2; b <= lim.max[v] - sz[v] / 2 + 0.01; b += 1) {
+      const c = [...at] as Opening["at"]; c[u] = Math.round(a * 10) / 10; c[v] = Math.round(b * 10) / 10;
+      if (no.some((n) => AXES.every((x) => c[x] - (x === k ? 4 : sz[x] / 2) < n.max[x] && c[x] + (x === k ? 4 : sz[x] / 2) > n.min[x]))) continue;
+      // 같은 거리면 뒤쪽(먼저 놓는 조각)
+      const d = Math.hypot(c[u] - at[u], c[v] - at[v]) + c[1] * front * 0.001;
+      if (!best || d < best.d - 1e-6) best = { d, at: c };
+    }
+    return best ? { at: best.at, size: sz } : null;
+  };
+  const inset = (id: string, k: Axis): Box3 => { const b = boxes.get(id)!, r = regions.find((x) => x.id === id)!, w = wallOf(r) + 1; return { min: AXES.map((x) => (x === k ? b.min[x] : b.min[x] + w)) as Box3["min"], max: AXES.map((x) => (x === k ? b.max[x] : b.max[x] - w)) as Box3["max"] }; };
+  const both = (a: Box3, b: Box3): Box3 => ({ min: AXES.map((k) => Math.max(a.min[k], b.min[k])) as Box3["min"], max: AXES.map((k) => Math.min(a.max[k], b.max[k])) as Box3["max"] });
   const way = (id: string, part?: BodyPart): Opening[] => {
     if (!hub || id === hub) return [];
     const seen = new Map<string, string | null>([[id, null]]), queue = [id];
@@ -117,7 +161,10 @@ export function bodyLayout(project: P): BodyLayout | null {
       const from = path[i], a = part && from === part.region ? shapeBox(form.shape[part.shape]) : boxes.get(from)!, b = boxes.get(to)!, k = [...AXES].sort((x, y) => gap(a, b, y) - gap(a, b, x))[0], down = mid(b, k) < mid(a, k);
       const at = AXES.map((x) => (x === k ? (down ? (a.min[k] + b.max[k]) / 2 : (a.max[k] + b.min[k]) / 2) : (Math.max(a.min[x], b.min[x]) + Math.min(a.max[x], b.max[x])) / 2)) as Opening["at"];
       const nameOf = (r: string) => regions.find((x) => x.id === r)!.name;
-      return { from, to, at, name: k === 2 ? `${nameOf(from)} ${down ? "바닥" : "윗면"} 구멍` : `${nameOf(size(a, 0) * size(a, 1) > size(b, 0) * size(b, 1) && regions.find((x) => x.id === from)!.shapeRefs.length < 2 ? from : to)} 옆 구멍` };
+      // 팔처럼 작은 조각에서 몸통으로 가는 선은 몸통의 벽만 뚫는다. 위아래로 놓인 부위는 두 벽의 같은 자리를 뚫는다
+      const small = k !== 2 && pieces.get(from)!.length > 1, ids = small ? [to] : [from, to], face = small ? (down ? b.max[k] : b.min[k]) : at[k], spot = free(ids, k, at.map((x, j) => (j === k ? face : x)) as Opening["at"], small ? inset(to, k) : both(inset(from, k), inset(to, k)));
+      const cut = spot ? { at: spot.at, size: spot.size, in: ids } : { at, size: [0, 0, 0] as Opening["size"], in: [] };
+      return { from, to, axis: k, ...cut, name: k === 2 ? `${nameOf(down ? from : to)} 바닥 구멍` : `${nameOf(size(a, 0) * size(a, 1) > size(b, 0) * size(b, 1) && regions.find((x) => x.id === from)!.shapeRefs.length < 2 ? from : to)} 옆 구멍` };
     });
   };
   const named = (sign: number) => { const x = regions.flatMap((r) => (pieces.get(r.id)!.length > 1 ? pieces.get(r.id)! : [])).filter((p) => /^(왼|오른)/.test(p.name)).find((p) => { const b = shapeBox(form.shape[p.shapes[0]]); return Math.sign(mid(b, 0)) === sign && /^왼/.test(p.name) === sign * front > 0; }); return x?.name; };
@@ -127,7 +174,7 @@ export function bodyLayout(project: P): BodyLayout | null {
     const side = x > 0.35 ? "왼쪽" : x < -0.35 ? "오른쪽" : "", deep = y > 0.25 ? "앞" : y < -0.25 ? "뒤" : "";
     return side && deep ? `${side} ${deep}` : side || (deep ? `${deep}쪽 가운데` : "가운데");
   };
-  return { front, parts, split, box: (id) => boxes.get(id) ?? null, way, hub, sideWord, placeWord };
+  return { front, parts, split, carries, seam: (r) => seams.get(r.id) ?? 0, box: (id) => boxes.get(id) ?? null, way, hub, sideWord, placeWord };
 }
 
 /** 이 부위에서 바깥 사람이 알아볼 앞쪽의 표시: 앞면의 창, 없으면 앞으로 튀어나온 도형("다리") */

@@ -53,7 +53,7 @@ export type StepBread = { seats?: BreadSeat[]; wires?: BreadWire[]; /** 이 단�
 /** 플러그째 꽂는 일: 서보를 드라이버의 번호 자리에, 어댑터를 전원 잭에 */
 export type StepPlug = { kind: "servo"; servo: string; driver: string; channel: number } | { kind: "dc"; jack: string; adapter: string; /** 회로에 잇기 전에 어댑터만 꽂아 전압을 잰다 */ measure?: true };
 /** 몸체 단계의 한 줄이 하는 일 하나. 그림(body-stage.ts)이 줄마다 이것을 그린다: 대 보기 · 넣기 · 나사 · 테이프 · 날개에 끼우기 · 날개 나사 · 닫기 · 올리기 · 부위 나사 · 선 꽂기 · 켜 보기 */
-export type BodyView = { do: "fit" | "mount" | "screw" | "tape" | "attach" | "fix" | "close" | "join" | "bolt" | "wire" | "power"; refs?: string[]; /** 무게추(와셔) */ weight?: true; /** power: 다시 뺀다 */ off?: true; /** 나사 수. 설계에 적힌 것만 */ screws?: number; /** wire: 꽂을 드라이버 자리 */ channel?: number; /** wire: 꽂을 핀과 선의 색 */ leads?: LooseLead[] };
+export type BodyView = { do: "fit" | "mount" | "screw" | "tape" | "attach" | "fix" | "close" | "join" | "bolt" | "wire" | "power"; refs?: string[]; /** 무게추(와셔) */ weight?: true; /** power: 다시 뺀다 */ off?: true; /** 나사 수. 설계에 적힌 것만 */ screws?: number; /** 나사 구멍이 없어 양면테이프로 붙인다 */ tape?: true; /** wire: 꽂을 드라이버 자리 */ channel?: number; /** wire: 꽂을 핀과 선의 색 */ leads?: LooseLead[] };
 /** 부품 하나에 꽂혀 있던 선: 부품에 적힌 핀 이름과 선의 색 */
 export type LooseLead = { pin: string; color: WireColor };
 
@@ -165,6 +165,8 @@ export type BuildSession = {
 
 export type PrintJob = {
   regionId: string;
+  /** 파일(조각)이 둘 이상으로 나뉘어 나오면 그 수 */
+  files?: number;
   name: string;
   /** 출력에 걸리는 시간(분). 모르면 null */
   minutes: number | null;

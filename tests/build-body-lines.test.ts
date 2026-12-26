@@ -65,10 +65,10 @@ describe("몸체 조립의 글과 그림", () => {
   it("넣는 화살표는 넣는 방향을 따라 부품을 향한다", () => {
     for (const s of body) s.views!.forEach((v, i) => { if (v.do !== "mount" || v.weight) return; const st = stage(s.id, i), item = st.items.find((x) => x.id === `part:${v.refs![0]}`)!, a = st.arrows[0]; const way = [0, 1, 2].map((k) => a.to[k] - a.from[k]), from = [0, 1, 2].map((k) => item.at[k] - item.from![k]); expect(way.reduce((n, x, k) => n + x * from[k], 0) / Math.hypot(...way) / Math.hypot(...from), s.id).toBeGreaterThan(0.99); });
   });
-  it("서보의 나사는 귀마다 하나, 자리를 모르는 나사는 옆에 수만큼 놓는다", () => {
+  it("서보의 나사는 귀마다 하나, 부위를 잇는 나사는 파일의 구멍마다 하나", () => {
     expect(stage("housing:body:join:1", 2).items.filter((i) => i.id.startsWith("screw-"))).toHaveLength(4);
-    expect(stage("housing:body:join:2", 1).items.filter((i) => i.id.startsWith("loose-"))).toHaveLength(4);
-    expect(get("housing:body:join:2").mistake).toContain("막혔어요");
+    expect(stage("housing:body:join:2", 1).items.filter((i) => i.id.startsWith("bolt-"))).toHaveLength(4);
+    expect(get("housing:body:join:2").mistake).not.toContain("막혔어요");
   });
   it("그린 부품은 제 조각의 벽 안에 있다 (서보의 축만 5mm 나온다)", () => {
     const l = bodyLayout(project)!;

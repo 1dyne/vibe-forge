@@ -1,3 +1,4 @@
+import { pieceCount } from "./print-estimate";
 import type { BuildSession, GuideStep, Outcome, PrintJob, SessionTrack } from "./types";
 
 // 단계를 '자리'(하루, 한 번 앉는 자리)로 나눈다.
@@ -106,8 +107,8 @@ export function outcomeOf(steps: GuideStep[], jobs: PrintJob[], printFinishes: b
   else if (powered) out.push({ icon: "power", text: "켜지는 회로" });
   else if (wired) out.push({ icon: "circuit", text: "배선한 회로" });
   const housed = has((s) => s.kind === "close" || (s.kind === "housing" && s.origin === "housing"));
-  if (has((s) => s.kind === "print_start") && !housed) out.push({ icon: "print", text: printFinishes ? `출력물 ${jobs.length}조각` : "출력 맡김" });
-  else if (has((s) => s.kind === "print_collect") && !housed) out.push({ icon: "print", text: `출력물 ${jobs.length}조각` });
+  if (has((s) => s.kind === "print_start") && !housed) out.push({ icon: "print", text: printFinishes ? `출력물 ${pieceCount(jobs)}조각` : "출력 맡김" });
+  else if (has((s) => s.kind === "print_collect") && !housed) out.push({ icon: "print", text: `출력물 ${pieceCount(jobs)}조각` });
   if (has((s) => s.kind === "tryout")) { if (housed) return [{ icon: "device", text: "완성품" }]; out.push({ icon: "device", text: "써 본 시제품" }); }
   else if (housed) out.push({ icon: "housing", text: "조립한 하우징" });
   if (!out.length) out.push({ icon: "device", text: steps[steps.length - 1]?.title ?? "준비" });

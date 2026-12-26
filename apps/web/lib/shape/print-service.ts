@@ -7,6 +7,8 @@ import { parseStl } from "@dalgeurak/print-check";
 import { printerFacts } from "../checkers/print";
 import { buildRegion } from "../housing-solid";
 import { isPrint } from "../housing-make";
+import { regionStl } from "../housing";
+import { hasLinkedUpload } from "../uploads/link";
 import { partStl } from "../mockup-stl";
 import type { LocalProject } from "../project-types";
 import { analyzeUpload } from "../uploads/analyze";
@@ -67,15 +69,16 @@ export async function projectShape(project: LocalProject): Promise<ProjectShape>
 
   // 하우징 계획이 낸 두 쪽 껍데기: 외형 기록을 따로 저장하지 않은 프로젝트에서는 이것이 실제로 뽑을 파일이다
   if (source !== "record" && project.housing && project.productForm) {
-    const regionFacts: PrintFact[] = [];
+    const regionFacts: PrintFact[] = []; let some = false;
     for (const region of project.housing.regions) {
       if (!isPrint(region.method)) continue;
       try {
         const built = await buildRegion(project, region.id);
-        for (const piece of built?.pieces ?? []) { const m = measureStl(piece.stl); if (m) regionFacts.push(printFact({ id: `housing:${region.id}:${piece.piece}`, bodyId: record?.bodies[0]?.id ?? region.id, name: `${region.name} ${piece.label}`, source: "mesh", measure: m })); }
+        const pieces = built?.pieces ?? (hasLinkedUpload(region.id, project.uploads) ? [] : [{ piece: "body", label: "", stl: new TextEncoder().encode(regionStl(region, project.productForm)) }]); some ||= !!built;
+        for (const piece of pieces) { const m = measureStl(piece.stl); if (m) regionFacts.push(printFact({ id: `housing:${region.id}:${piece.piece}`, bodyId: record?.bodies[0]?.id ?? region.id, name: `${region.name} ${piece.label}`.trim(), source: "mesh", measure: m })); }
       } catch { /* 값이 모자라 만들지 못한 부위는 건너뛴다 */ }
     }
-    if (regionFacts.length) facts.splice(0, facts.length, ...regionFacts);
+    if (some && regionFacts.length) facts.splice(0, facts.length, ...regionFacts);
   }
 
   // 하우징 계획에 출력 시간이 있으면 그것이 한 가지 답이다(준비하기·상상하기·만들기가 같은 숫자를 말한다). 조각마다의 시간은 어림의 비율로 나눈다

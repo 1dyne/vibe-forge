@@ -1,7 +1,11 @@
 import { regionBox } from "../housing-geom";
 import { estimatePrint } from "../shape/print-estimate";
 import type { HousingRegion, LocalProject } from "../project-types";
+import { bodyFiles } from "../housing-body";
 import type { PrintJob } from "./types";
+
+/** 뽑을 조각의 수: 두 쪽으로 나뉜 부위는 둘로 센다 */
+export const pieceCount = (jobs: PrintJob[]): number => jobs.reduce((n, j) => n + (j.files ?? 1), 0);
 
 // 출력 시간·크기 추정.
 //
@@ -62,7 +66,8 @@ export function printJobs(project: Pick<LocalProject, "productForm" | "housing" 
   const bed = bedOf(project);
   return (project.housing?.regions ?? []).filter((r) => PRINT_METHODS.has(r.method) && !r.prepared).map((region) => {
     const estimate = current()(region, project) ?? stubEstimator(region, project) ?? { minutes: null, sizeMm: null, basis: "unknown" as const };
-    return { regionId: region.id, name: region.name, minutes: estimate.minutes, sizeMm: estimate.sizeMm, fitsBed: estimate.sizeMm && bed ? fits(estimate.sizeMm, bed) : null, basis: estimate.basis };
+    const files = bodyFiles(project as LocalProject, region.id)?.length ?? 1;
+    return { regionId: region.id, ...(files > 1 ? { files } : {}), name: region.name, minutes: estimate.minutes, sizeMm: estimate.sizeMm, fitsBed: estimate.sizeMm && bed ? fits(estimate.sizeMm, bed) : null, basis: estimate.basis };
   });
 }
 

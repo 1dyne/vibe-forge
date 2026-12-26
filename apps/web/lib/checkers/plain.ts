@@ -67,6 +67,7 @@ const RULE_KO: Record<string, string> = {
   "screw-clearance-hole": "나사 구멍", "screw-self-tap": "나사가 박히는 구멍", "heat-insert-hole": "인서트 구멍", "nut-trap": "너트 자리", "living-hinge": "접히는 부분",
   "clamped-plastic-creep": "나사로 조인 플라스틱 처짐", "resin-drain-hole": "레진 빠지는 구멍",
   "gpio-overcurrent": "핀 하나에 흐르는 전류", "rail-overcurrent": "전원 핀에 흐르는 전류", "supply-overcurrent": "전체 전류", "bridge-amp-headroom": "HX711 전원 여유",
+  "body-part-fit": "부품이 부위에 들어가는지", "body-parts-touch": "부품끼리 떨어진 틈", "body-servo-size": "서보의 크기", "body-screw-blocked": "나사를 넣을 길", "body-feature-missing": "파일에 난 구멍",
   "fit-fails": "들어가는지", "fit-fails-sometimes": "가끔 안 들어가는지", "suggested-fix": "고치는 방법", "top-contributor": "가장 큰 원인", "assumed-tolerance": "가정한 오차"
 };
 export const ruleName = (id: string) => RULE_KO[id] ?? id;

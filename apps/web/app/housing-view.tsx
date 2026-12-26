@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import type { HousingRegion, LocalProject, ProductForm } from "../lib/project-types";
 import { printToleranceOf, solidFiles } from "../lib/housing-make";
+import { bodyFiles } from "../lib/housing-body";
 import type { RegionMakeSummary } from "../lib/housing-solid";
 import { unfoldNet, UNFOLD_STYLE_LABEL } from "../lib/housing-unfold";
 import { FAB_ICON, FAB_LABEL, housingFiles } from "../lib/housing";
@@ -84,7 +85,7 @@ export function HousingView({ project }: { project: LocalProject }) {
 /** 부위마다: 전개도의 모양과 안내, 틀·껍데기의 정할 값과 서버가 만들어 본 결과 */
 function MakeNotes({ project, region: r, form, made, wants }: { project: LocalProject; region: HousingRegion; form: ProductForm; made: { regions: RegionMakeSummary[] } | { error: string } | null; wants: boolean }) {
   const unfold = r.method === "pp_sheet" || r.method === "plastic_form" ? unfoldNet(r, form) : null;
-  const plan = solidFiles(r, form, printToleranceOf(project));
+  const plan = bodyFiles(project, r.id) ? { blocked: null, questions: [], notes: [], files: [] } : solidFiles(r, form, printToleranceOf(project));
   const cast = r.method === "resin_cast" || r.method === "soft_cast";
   if (!unfold && !wants && !plan.blocked && !(cast && plan.questions.length)) return null;
   const sum = made && "regions" in made ? made.regions.find((x) => x.regionId === r.id) : undefined;

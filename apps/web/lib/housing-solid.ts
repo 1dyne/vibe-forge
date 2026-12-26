@@ -7,6 +7,7 @@ import { printerFacts } from "./checkers/print";
 import { footprint } from "./form-check";
 import { regionBox } from "./housing-geom";
 import { AXIS_INDEX, CAST_SPARE, isCast, moldSpec, shellSpec, solidFiles, type MoldSpec, type ShellSpec, type SolidFile } from "./housing-make";
+import { bodyShape, type BodyRegion, type Solid } from "./housing-body";
 import { loadKernel } from "./mockup-stl";
 import type { HousingRegion, LocalProject, ProductForm, ProductInternal, ShapePart } from "./project-types";
 
@@ -239,12 +240,57 @@ function buildShell(M: K, region: HousingRegion, form: ProductForm, project: Loc
   return { kind: "shell", spec, pieces, shellMm3: shell.volume(), cavityMm3: inner.volume(), lip, solidShapes, openings: cuts.length };
 }
 
-export type RegionBuild = MoldBuild | ShellBuild;
+// ───────────── 조립하는 몸체: 두 쪽 · 나사 구멍 · 서보와 선이 지나는 구멍 ─────────────
+
+export type BodyBuild = { kind: "body"; pieces: BuiltPiece[]; missing: string[]; openings: number };
+
+const solidOf = (M: K, s: Solid): Body => {
+  if (s.kind === "box") return cube(M, ...s.box.min, ...s.box.max);
+  const [x, y, z] = s.at, rod = M.cylinder(s.to - s.from, s.r, s.r, 48);
+  return s.axis === 2 ? rod.translate([x, y, s.from]) : s.axis === 0 ? rod.rotate([0, 90, 0]).translate([s.from, y, z]) : rod.rotate([-90, 0, 0]).translate([x, s.from, z]);
+};
+
+/** 무엇을 어디에 낼지는 lib/housing-body.ts가 정한다. 여기서는 그대로 깎는다 */
+function buildBody(M: K, region: HousingRegion, form: ProductForm, project: LocalProject, plan: BodyRegion): BodyBuild {
+  const t = plan.wall, all = (list: Solid[]) => list.map((s) => solidOf(M, s)), minus = (a: Body, list: Body[]) => (list.length ? a.subtract(union(list)) : a), plus = (a: Body, list: Body[]) => (list.length ? a.add(union(list)) : a);
+  const windows = form.features.map((f): Solid => { const [x, y, z] = f.position, [w, h] = f.size, d = t + 1; return { kind: "box", box: ["front", "back"].includes(f.facing) ? { min: [x - w / 2, y - d, z - h / 2], max: [x + w / 2, y + d, z + h / 2] } : ["left", "right"].includes(f.facing) ? { min: [x - d, y - w / 2, z - h / 2], max: [x + d, y + w / 2, z + h / 2] } : { min: [x - w / 2, y - h / 2, z - d], max: [x + w / 2, y + h / 2, z + d] } }; });
+  const bodies: Body[] = [];
+  if (plan.kind === "blocks") for (const p of plan.pieces) {
+    const own = (list: Solid[]) => list.filter((s) => !s.shapes || s.shapes.some((i) => p.shapes.includes(i))), trim = (s: Solid) => s.kind === "box";
+    // 날개 자리까지 깎은 다음 날개를 받는 턱을 붙이고, 홈과 구멍을 낸다
+    const solid = union(p.shapes.map((i) => outerOf(M, form.shape[i])));
+    bodies.push(minus(plus(minus(solid, all(own(plan.cut).filter(trim))), all(own(plan.add))), all(own(plan.cut))));
+  } else {
+    const outer = union(region.shapeRefs.filter((i) => form.shape[i]).map((i) => outerOf(M, form.shape[i])));
+    const room = (inset: number) => union(plan.hollow.map((i) => { const s = form.shape[i], [sx, sy, sz] = s.size, [x, y, z] = s.position; return cube(M, x - sx / 2 + inset, y - sy / 2 + inset, z + inset, x + sx / 2 - inset, y + sy / 2 - inset, plan.kind === "tray" ? z + sz + 1 : z + sz - inset); }));
+    const cuts = all([...plan.cut, ...windows]), shell = minus(plus(outer.subtract(room(t)), all(plan.add)), cuts);
+    if (!plan.seam) bodies.push(shell);
+    else {
+      const { axis: k, at, halves } = plan.seam, face = plan.pieces[1], up = halves[1] === "front" ? plan.front : 1, normal = [0, 0, 0]; normal[k] = up; void face;
+      const [front, back] = shell.splitByPlane(normal, at * up), c = plan.clearanceMm, box = regionBox(region, form)!;
+      const band = (from: number, to: number) => { const lo = box.min.map((x) => x - 1) as [number, number, number], hi = box.max.map((x) => x + 1) as [number, number, number]; lo[k] = Math.min(from, to); hi[k] = Math.max(from, to); return cube(M, ...lo, ...hi); };
+      const j = plan.joint ?? { back: [], face: [], cut: [] }, clear = [...plan.keep.map((b) => cube(M, ...b.min, ...b.max)), ...all(j.face.map((s) => (s.kind === "rod" ? { ...s, r: s.r + c, from: s.from - 1, to: s.to + 1 } : s)))];
+      const deep = room(t * 2 + c), lip = minus(room(t - 0.01).subtract(deep).intersect(band(at - up * 2 * t, at + up * 0.01)).add(room(t + c).subtract(deep).intersect(band(at, at + up * 2 * t))), [...clear, ...cuts]);
+      bodies.push(minus(plus(back.add(lip), all(j.back)), all(j.cut)), minus(plus(front, all(j.face)), all(j.cut)));
+      if (k === 2 || k === 1) for (const i of [0, 1]) { const open = i ? -up : up; bodies[i] = k === 1 ? bodies[i].rotate([open > 0 ? 90 : -90, 0, 0]) : i ? bodies[i].rotate([180, 0, 0]) : bodies[i]; }
+    }
+  }
+  bodies.forEach((b, i) => { if (b.isEmpty() || b.decompose().filter((x: Body) => x.volume() > 1).length !== 1) throw new SolidError(`${region.name} ${plan.pieces[i].label}: 한 덩어리로 나오지 않았어요. 벽 두께와 부품 자리를 확인해 주세요.`); });
+  return { kind: "body", pieces: plan.pieces.map((f, i) => finish(f, bodies[i], project)), missing: plan.missing, openings: plan.cut.length };
+}
+
+export type RegionBuild = MoldBuild | ShellBuild | BodyBuild;
 
 /** 부위 하나의 입체 파일을 만든다. 만들 것이 없으면 null, 값이 모자라 만들 수 없으면 SolidError */
 export async function buildRegion(project: LocalProject, regionId: string): Promise<RegionBuild | null> {
   const form = project.productForm, region = project.housing?.regions.find((r) => r.id === regionId);
   if (!form || !region) return null;
+  const body = bodyShape(project)?.regions.get(region.id);
+  if (body) {
+    const { Manifold: M } = await loadKernel();
+    try { return buildBody(M, region, form, project, body); }
+    catch (error) { if (error instanceof SolidError) throw error; throw new SolidError(`${region.name}: 도형을 깎다가 실패했어요. 도형의 크기와 벽 두께를 확인해 주세요.`); }
+  }
   const tol = printerFacts(project).printToleranceMm ?? null;
   const plan = solidFiles(region, form, tol);
   if (plan.blocked) throw new SolidError(plan.blocked);
@@ -274,6 +320,7 @@ export type RegionMakeSummary = {
   shell?: { shellMm3: number; cavityMm3: number; axis: string; atMm: number; wallMm: number; lip: boolean; openings: number; solidShapes: string[] };
 };
 
+const BODY_NOTES = ["나사 구멍은 M2 태핑 나사 기준이에요. 물리는 구멍은 1.7mm, 지나가는 구멍은 2.4mm예요.", "파일은 뽑는 방향으로 놓여 있어요. 벽 밖으로 나온 기둥과 턱의 아래에는 서포트가 필요할 수 있어요."];
 /** 프로젝트의 주형 틀·속 빈 껍데기를 모두 만들어 보고 크기·부피·메시 검사 결과를 모은다. 파일 내용은 넣지 않는다 */
 export async function housingMakeSummary(project: LocalProject): Promise<RegionMakeSummary[]> {
   const form = project.productForm, plan = project.housing;
@@ -282,15 +329,16 @@ export async function housingMakeSummary(project: LocalProject): Promise<RegionM
   const out: RegionMakeSummary[] = [];
   for (const region of plan.regions) {
     const cast = isCast(region.method);
-    const files = solidFiles(region, form, tol);
-    if (!cast && !files.files.length) continue;
+    const files = solidFiles(region, form, tol), body = bodyShape(project)?.regions.get(region.id);
+    if (!cast && !files.files.length && !body) continue;
     if (!cast && (project.uploads ?? []).some((u) => u.regionId === region.id)) continue;
-    const base = { regionId: region.id, name: region.name, kind: cast ? "mold" as const : "shell" as const, questions: files.questions, notes: files.notes };
+    const base = { regionId: region.id, name: region.name, kind: cast ? "mold" as const : "shell" as const, questions: body ? [] : files.questions, notes: body ? [...body.missing.map((m) => `${m}.`), ...BODY_NOTES] : files.notes };
     try {
       const built = await buildRegion(project, region.id);
       if (!built) continue;
       const pieces = built.pieces.map(({ stl: _stl, suffix: _suffix, ...p }) => ({ ...p, id: `housing:${region.id}:${p.piece}`, volumeMm3: Math.round(p.volumeMm3) }));
       if (built.kind === "mold") out.push({ ...base, blocked: null, pieces, cast: { mm3: Math.round(built.castMm3), ml: built.castMl, hollow: built.hollow, moldMm3: Math.round(built.moldMm3), draftDeg: built.spec.draftDeg, marginMm: built.spec.marginMm, pourMm: built.spec.pourMm, ventMm: built.spec.ventMm, pinMm: built.spec.pinClearanceMm != null ? built.spec.pinMm : null } });
+      else if (built.kind === "body") out.push({ ...base, blocked: null, pieces });
       else out.push({ ...base, notes: [...base.notes, ...(built.lip ? [`맞춤 턱은 ${built.pieces[0].label}에 붙어 있어요.`] : built.spec.clearanceMm != null ? ["도형이 작아서 맞춤 턱을 넣지 못했어요. 테이프나 접착제로 맞춰 붙여야 해요."] : [])], blocked: null, pieces, shell: { shellMm3: Math.round(built.shellMm3), cavityMm3: Math.round(built.cavityMm3), axis: built.spec.axis, atMm: built.spec.atMm, wallMm: built.spec.wallMm, lip: built.lip, openings: built.openings, solidShapes: built.solidShapes } });
     } catch (error) {
       out.push({ ...base, blocked: error instanceof SolidError ? error.message : "이 부위는 파일로 만들지 못했어요.", pieces: [] });

@@ -4,6 +4,7 @@ import { regionBox, shapeVolumeMm3, type Box3 } from "./housing-geom";
 import { castVolumeMm3, isCast, isPrint, moldSpec, printToleranceOf, shellSpec, solidFiles, CAST_SPARE, type SolidFile } from "./housing-make";
 import { netSvg, pdfPages, unfoldNet } from "./housing-unfold";
 import { hasLinkedUpload, uploadOutputsFor } from "./uploads/link";
+import { bodyFiles, bodyShape } from "./housing-body";
 
 // 하우징 부위별 제작 방식 (명세서 2차 v0.1 §6): 서버 검증·계산과 산출물 생성.
 // 산출물은 ProductForm 도형에서 그대로 만든다(값을 지어내지 않음). 단위 mm.
@@ -95,11 +96,13 @@ export function checkHousing(plan: Omit<HousingPlan, "totals" | "updatedAt" | "r
   // 몸의 느낌(형태 질문에서 받은 값)과 고른 방식이 어긋나면 알린다
   warnings.push(...feelMismatch(form?.bodyFeel, plan.regions.map((r) => r.method)));
   if (form?.partsOnly) warnings.push("완성품 형태가 아직 임시(부품만)예요. 외형을 넣어 set_product_form으로 형태를 확정해야 제작 파일과 목업 승인이 열려요.");
+  const shape = form ? bodyShape({ ...project, housing: plan as HousingPlan }) : null;
   // 내부 부품이 들어가는 부위 안에 공차까지 포함해 들어가는지
   for (const part of form?.internals ?? []) {
     const [px, py, pz] = part.position, [sx, sy, sz] = part.size;
-    const holder = plan.regions.find((r) => { const b = regionBox(r, form); return b && px >= b.min[0] && px <= b.max[0] && py >= b.min[1] && py <= b.max[1]; });
-    if (!holder) continue;
+    const holder = plan.regions.find((r) => { const b = regionBox(r, form); return b && px >= b.min[0] && px <= b.max[0] && py >= b.min[1] && py <= b.max[1] && pz + sz / 2 >= b.min[2] && pz + sz / 2 <= b.max[2]; });
+    // 조립하는 몸체는 설계 검사(checkers/body)가 서보의 축과 창까지 헤아려 따로 본다
+    if (!holder || shape?.regions.has(holder.id)) continue;
     const b = regionBox(holder, form)!, wall = holder.material.thicknessMm ?? 0, tol = holder.toleranceMm ?? 0;
     const fits = px - sx / 2 >= b.min[0] + wall + tol && px + sx / 2 <= b.max[0] - wall - tol && py - sy / 2 >= b.min[1] + wall + tol && py + sy / 2 <= b.max[1] - wall - tol && pz >= b.min[2] + wall && pz + sz <= b.max[2] - (holder.method === "none" ? 0 : wall);
     if (!fits) warnings.push(`${part.ref}(${part.label})가 ${holder.name} 안에 벽 ${wall}mm·공차 ${tol}mm를 빼면 들어가지 않을 수 있어요`);
@@ -118,7 +121,7 @@ export function checkHousing(plan: Omit<HousingPlan, "totals" | "updatedAt" | "r
 export function finalizeHousing(plan: Omit<HousingPlan, "totals" | "updatedAt" | "risks"> & { risks?: string[] }, project: LocalProject, warnings: string[]): HousingPlan {
   const profile = project.workflow?.profile;
   const regions = plan.regions.map((r) => {
-    return { ...r, outputs: regionOutputs(r, project), feasible: feasibility(r.method, profile) };
+    return { ...r, outputs: regionOutputs(r, { ...project, housing: plan as HousingPlan }), feasible: feasibility(r.method, profile) };
   });
   const costs = regions.map((r) => r.costKRW), times = regions.map((r) => r.timeHours);
   const sum = (xs: Array<number | null>) => xs.reduce<number>((a, x) => a + (x ?? 0), 0);
@@ -135,7 +138,7 @@ export function finalizeHousing(plan: Omit<HousingPlan, "totals" | "updatedAt" |
  * 올린 파일이 연결된 부위는 달그락이 만든 STL을 내놓지 않는다(올린 파일이 그 부위의 제작 파일이다).
  */
 export function regionOutputs(r: HousingRegion, project: Pick<LocalProject, "id" | "uploads"> & Partial<Pick<LocalProject, "productForm" | "housing" | "workflow">>): HousingRegion["outputs"] {
-  const generated = generatedKinds(r.method);
+  const body = project.housing && project.productForm ? bodyFiles(project as LocalProject, r.id) : null, generated = body ? [] : generatedKinds(r.method);
   const linked = uploadOutputsFor(r.id, project.uploads, project.id, r.method);
   const form = project.productForm;
   const made: HousingRegion["outputs"] = generated.filter((kind) => !(kind === "stl" && linked.length)).map((kind) => {
@@ -149,11 +152,12 @@ export function regionOutputs(r: HousingRegion, project: Pick<LocalProject, "id"
     return { kind, status: "ready" as const, note: outputNote(r.method, kind) };
   });
   // 공·원뿔이 있거나 가르는 면(split)을 정한 프린트 부위: 속 빈 두 쪽 껍데기
-  if (form && isPrint(r.method) && !linked.length) {
+  if (body && !linked.length) made.push({ kind: "shell_stl", status: "ready", note: `작업대에서 내려받기 · ${body.length > 1 ? `${body.length}조각 (${body.map((f) => f.label).join(", ")})` : "나사 구멍까지 낸 통"}` });
+  else if (form && isPrint(r.method) && !linked.length) {
     const shell = shellSpec(r, form, printToleranceOf(project));
     if (shell.applies) made.push({ kind: "shell_stl", status: "ready", note: `작업대에서 내려받기 · 속 빈 두 쪽 껍데기 (${shell.reason})${shell.questions.length ? ` · ${shell.questions.join(" ")}` : ""}` });
   }
-  const own = new Set<string>([...generated, "shell_stl", ...honestTodo(r.method).map((h) => h.kind)]);
+  const own = new Set<string>([...generatedKinds(r.method), "shell_stl", ...honestTodo(r.method).map((h) => h.kind)]);
   return [
     ...r.outputs.filter((o) => o.kind !== "upload" && !own.has(o.kind)),
     ...made,
@@ -436,6 +440,9 @@ export function housingFiles(project: LocalProject): HousingFile[] {
   for (const r of plan.regions) {
     const kinds = generatedKinds(r.method);
     const linked = hasLinkedUpload(r.id, project.uploads);
+    // 조립하는 몸체는 두 쪽·나사 구멍까지 낸 조각을 준다. 구멍이 없는 한 덩어리 STL과 함께 두면 잘못 뽑는다
+    const body = linked ? null : bodyFiles(project, r.id);
+    if (body) { const plan = bodyShape(project)!.regions.get(r.id)!, source = JSON.stringify({ ...plan, joins: [...plan.joins], ears: [...plan.ears], horns: [...plan.horns], shapes: r.shapeRefs.map((i) => form.shape[i]), features: form.features }); for (const f of body) out.push({ id: `housing:${r.id}:${f.piece}`, filename: `${stem}-${r.name}${body.length > 1 ? `-${f.suffix}` : ""}.stl`, mimeType: "model/stl", content: source, regionId: r.id, kind: "shell_stl", label: f.label, generate: { kind: "housing-solid", regionId: r.id, piece: f.piece } }); continue; }
     if (kinds.includes("stl") && !linked) out.push({ id: `housing:${r.id}:stl`, filename: `${stem}-${r.name}.stl`, mimeType: "model/stl", content: regionStl(r, form), regionId: r.id, kind: "stl" });
     if (kinds.includes("dxf_unfold")) {
       // 전개도: 내려받을 때 서버가 글꼴을 넣어 만든다(lib/housing-unfold-pdf.ts). 여기 content는 화면에서 보는 SVG(글꼴을 넣지 않은 것)와 PDF의 바뀜을 알아보는 원본이다

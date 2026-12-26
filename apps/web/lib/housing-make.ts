@@ -205,7 +205,7 @@ export function shellSpec(region: HousingRegion, form: ProductForm, printToleran
 }
 
 /** 이 부위에서 서버가 만들어 내는 입체 파일 (STL). 작업대 목록과 내려받기 경로가 같은 목록을 쓴다 */
-export type SolidFile = { piece: "mold-a" | "mold-b" | "mold-core" | "shell-a" | "shell-b"; label: string; suffix: string };
+export type SolidFile = { piece: "mold-a" | "mold-b" | "mold-core" | "shell-a" | "shell-b" | "body-a" | "body-b" | `body-${number}`; label: string; suffix: string };
 export function solidFiles(region: HousingRegion, form: ProductForm, printToleranceMm?: number | null): { files: SolidFile[]; questions: string[]; blocked: string | null; notes: string[] } {
   if (isCast(region.method)) {
     const spec = moldSpec(region, form, printToleranceMm);
