@@ -60,6 +60,8 @@ export type StepScene = {
   computer?: StageInput;
   /** 도형 장면: 몸체 조립(body-stage.ts), 빵판·케이블·전원·코드·확인·착용(wire-stage.ts) */
   stage?: Stage;
+  /** 줄마다 다른 그림(글의 줄과 같은 차례). 없으면 stage 한 장 */
+  stages?: Stage[];
 };
 
 export type BuildScene = {
@@ -140,6 +142,7 @@ export function caseSizeOf(project: Pick<LocalProject, "productForm">): CaseSize
 export function sceneKindOf(step: Pick<GuideStep, "kind"> & Partial<Pick<GuideStep, "connections" | "parts" | "check" | "phase" | "title" | "action">>, o: { wearable?: boolean; /** 몸 위에 올려 본 스케치가 있다 */ worn?: boolean; known?: (ref: string) => boolean } = {}): SceneKind {
   const known = o.known ?? (() => true);
   const role = (step as { role?: ComputerRole }).role;
+  if (!role && (step as { howto?: unknown }).howto) return "howto";
   if (role) return ROLE_VIEW[role] ? "computer" : (step as { howto?: unknown }).howto ? "howto" : "picture";
   const connections = (step.connections ?? []).filter((c) => known(c.from.ref) && known(c.to.ref));
   const parts = (step.parts ?? []).filter((p) => known(p.ref));
@@ -313,6 +316,11 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
         const name = (k: string) => plan.parts.find((p) => p.kind === k)?.name;
         scene.computer = { view, ...done, hasCase: plan.hasCase, hasFan: plan.hasFan, hasReader: plan.hasReader, hasLan: plan.parts.some((p) => p.kind === "lan"), caseSize: caseSizeOf(project), names: { board: plan.parts[0].name, case: name("case")?.replace(/\(.*\)$/, ""), card: name("storage"), adapter: name("power_adapter"), reader: name("card_reader"), fan: name("fan"), lan: name("lan") } };
         scene.focus = (step.parts ?? []).map((p) => p.ref);
+        // 랜선과 전원을 줄마다 꽂는 단계: 지금 꽂는 단자를 크게 보인다
+        if (view === "power" && step.lines && step.lines.length > 1) {
+          const all = computerStage(scene.computer), near = (re: RegExp): Stage => { const at = all.labels.find((l) => re.test(l.text) && l.tone === "do")?.at; return at ? { ...all, labels: all.labels.filter((l) => Math.hypot(l.at[0] - at[0], l.at[1] - at[1]) < 46 && (l.tone !== "do" || re.test(l.text))), near: [[at[0] - 34, at[1] - 34, 0], [at[0] + 34, at[1] + 30, at[2] + 26]] } : all; };
+          scene.stages = step.lines.map((l) => (/^랜선|랜 단자/.test(l) ? near(/랜 단자/) : /어댑터|전원 단자/.test(l) ? near(/전원 단자/) : all));
+        }
       } else if (kind === "computer") scene.kind = "picture";
       if (step.role === "seat_board") done.seated = true;
       if (step.role === "close_lid") done.closed = true;
@@ -390,11 +398,11 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
   }
 
   // 도형 장면이 있는 단계는 그것으로 보인다. 책상 장면(bench)과 평면 그림은 3D를 못 쓸 때와 납땜 설계를 위해 그대로 둔다
-  let drawn: Record<string, Stage> = {};
-  try { drawn = wireStages(project as LocalProject, steps, { wearable }); } catch (e) { console.error(e); }
-  for (const [id, stage] of Object.entries(drawn)) if (out[id]) out[id].stage = stage;
+  let drawn: Record<string, Stage> = {}; const lined: Record<string, Stage[]> = {};
+  try { drawn = wireStages(project as LocalProject, steps, { wearable }, lined); } catch (e) { console.error(e); }
+  for (const [id, stage] of Object.entries(drawn)) if (out[id]) { out[id].stage = stage; if (lined[id]) out[id].stages = lined[id]; }
   // 컴퓨터의 써 보기: 뚜껑을 닫고 전원을 꽂은 모습 그대로
-  const lit = steps.map((s) => out[s.id]?.computer).find((c) => c?.view === "power"), last = steps.find((s) => s.kind === "tryout" && out[s.id]);
+  const lit = steps.map((s) => out[s.id]?.computer).find((c) => c?.view === "power"), last = steps.find((s) => s.kind === "tryout" && !s.howto && out[s.id]);
   if (lit && last) { const st = computerStage(lit); out[last.id].stage = { ...st, view: "tryout", fit: true, items: st.items.map(({ from: _from, ...i }) => i), arrows: [], marks: [], labels: [{ at: [st.look.center[0], st.look.center[1], st.look.center[2] + 34], text: "쓸 자리에 두고 써 봐요", tone: "part" }] }; }
 
   const kit: BenchKit | null = parts && kitSteps.length ? {

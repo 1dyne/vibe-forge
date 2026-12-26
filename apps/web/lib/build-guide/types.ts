@@ -69,7 +69,7 @@ export type GuideStep = {
   tools: string[];
   /** 제대로 됐을 때의 모습 */
   doneLook: string;
-  /** 가장 흔한 실수 */
+  /** 이 단계에서 가장 흔한 실수. 이 단계에 맞는 것이 없으면 빈 글이다(화면은 줄을 빼고, 상관없는 말을 채우지 않는다) */
   mistake: string;
   /** 이 단계에 걸리는 안전 한 줄씩 */
   safety: Array<{ domain: SafetyDomain; line: string }>;
@@ -87,8 +87,14 @@ export type GuideStep = {
   regionId?: string;
   /** 어디서 나온 단계인지: 회로 기록에서 서버가 만듦 / 달그락이 쓴 조립 가이드 / 막혔을 때 끼움 */
   origin: "circuit" | "assembly" | "housing" | "tests" | "fix";
-  /** 조립의 두 걸음: bench = 책상 위에서 잇고 켜 보기(몸체에 넣기 전), body = 몸체를 만들고 그 안에 넣기 */
-  phase?: "bench" | "body";
+  /** 조립의 걸음: bench = 책상 위에서 잇고 켜 보기(몸체에 넣기 전), body = 몸체를 만들고 그 안에 넣기, try = 다 만든 것을 써 보기. 목록에서 한 걸음은 한 번만 나온다 */
+  phase?: "bench" | "body" | "try";
+  /** 코드가 올라가 있어야 할 수 있는 단계. 코드를 나중으로 미루면 끝난 것으로 치지 않고 "코드 올린 뒤에"로 남긴다 */
+  needsCode?: boolean;
+  /** 이 단계가 끝났는지를 달그락 화면의 연결 상태로 안다. 카드에 그 상태를 그대로 보인다 */
+  live?: "helper";
+  /** 기기에 단추를 누르는 일: 어느 단추인지와 언제 먹는지 */
+  button?: { name: string; note: string };
   /** 리눅스 컴퓨터 조립에서 이 단계가 하는 일 (그림과 순서 검사가 읽는다) */
   role?: ComputerRole;
   /** 노트북에서 하는 단계: 번호 붙은 따라 하기 카드 */
@@ -110,8 +116,10 @@ export type GuideStep = {
 /** 리눅스 컴퓨터(보드를 케이스에 넣는 기기) 조립에서 단계가 하는 일. 선을 잇는 회로의 단계에는 없다 */
 export type ComputerRole = "layout" | "os_image" | "insert_card" | "seat_board" | "fan_cable" | "close_lid" | "power" | "login" | "setup" | "verify";
 /** 노트북에서 하는 단계의 따라 하기 카드: 무엇을 열고, 무엇을 고르고, 무엇을 치는지 */
-export type HowToItem = { text: string; /** 그대로 복사해 쓰는 글자(명령·기기 이름) */ copy?: string; /** 공식 내려받기·문서 */ link?: { url: string; label: string }; /** 작업대의 파일(내려받기) */ file?: { itemId: string; name: string } };
-export type HowTo = { /** 이 일이 무엇인지 쉬운 말 세 줄까지 */ intro?: string[]; /** 그림에 보일 잇는 방법 */ net?: "lan" | "wifi"; items: HowToItem[] };
+export type HowToItem = { text: string; /** 그대로 복사해 쓰는 글자(명령·기기 이름) */ copy?: string; /** 공식 내려받기·문서 */ link?: { url: string; label: string }; /** 작업대의 파일(내려받기) */ file?: { itemId: string; name: string }; /** 노트북 화면의 이 자리를 본뜬 그림 */ pic?: "imager_device" | "imager_os" | "imager_storage"; /** 그림에 적을 고를 것 */ pick?: string };
+export type HowTo = { /** 이 일이 무엇인지 쉬운 말 세 줄까지 */ intro?: string[]; /** 그림에 보일 잇는 방법 */ net?: "lan" | "wifi"; items: HowToItem[]; /** 먼저 갖춰야 하는 계정과 쓰는 까닭 */ needs?: NeedRow[]; /** 위의 길이 막혔을 때의 다른 길 */ fallback?: { title: string; items: HowToItem[] } };
+/** 미리 갖출 것 한 줄: 이름, 무엇에 쓰는지, 값이나 없을 때의 길 */
+export type NeedRow = { name: string; why: string; note?: string };
 
 export type OutcomeIcon = "circuit" | "power" | "code" | "print" | "housing" | "device";
 export type Outcome = { icon: OutcomeIcon; text: string };

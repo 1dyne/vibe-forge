@@ -79,8 +79,15 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
         const [sx, sy, sz] = s.size; const [bx, by, bz] = s.base;
         box3.expandByPoint(toV(bx - sx / 2, by - sy / 2, bz)); box3.expandByPoint(toV(bx + sx / 2, by + sy / 2, bz + sz));
       }
-      // 가까이 보기: 물건 둘레로 넉넉히 잡아, 찬 자리의 몸이 함께 보이게 한다
-      const near = closeUp && solids.length && !box3.isEmpty() ? box3.clone().expandByScalar(box3.getSize(new three.Vector3()).length() * 1.1) : null;
+      // 가까이 보기: 물건이 화면의 반쯤 차고, 찬 자리의 몸이 둘레에 조금 보이게 한다
+      const near = closeUp && solids.length && !box3.isEmpty() ? box3.clone().expandByScalar(box3.getSize(new three.Vector3()).length() * 0.18) : null;
+      // 보는 방향: 가장 큰 도형(밴드)에서 나머지 도형(보드)이 놓인 쪽. 보드가 밴드 뒤에 숨지 않는다
+      const look = new three.Vector3(0.62, 0.5, 0.62);
+      if (near && solids.length > 1) {
+        const all = solids.map((s) => ({ c: poseOf(s).center, v: s.size[0] * s.size[1] * s.size[2] })).sort((a, b) => b.v - a.v);
+        const side = all.slice(1).reduce((sum, x) => sum.add(x.c), new three.Vector3()).divideScalar(all.length - 1).sub(all[0].c);
+        if (side.length() > 1) look.copy(side.normalize().multiplyScalar(1.1).add(new three.Vector3(0.45, 0.35, 0.45))).normalize();
+      }
       for (const m of [...(models ?? []), ...(meshes ?? [])]) {
         const [px, py, pz] = m.position; const [w, d, h] = m.sizeMm; const r = Math.max(w, d) / 2;
         box3.expandByPoint(toV(px - r, py - r, pz)); box3.expandByPoint(toV(px + r, py + r, pz + h));
@@ -94,7 +101,7 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
       const camera = new three.PerspectiveCamera(35, el.clientWidth / el.clientHeight, radius / 50, radius * 40);
       const home = () => {
         const d = radius * 3.1 / zoomRef.current;
-        camera.position.set(center.x + d * 0.62, center.y + d * 0.5, center.z + d * 0.62);
+        camera.position.set(center.x + d * look.x, center.y + d * look.y, center.z + d * look.z);
         controls.target.copy(center); controls.update();
       };
       const controls = new OrbitControls(camera, renderer.domElement);
@@ -102,7 +109,7 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
       controls.enableDamping = true; controls.dampingFactor = 0.08;
       controls.enablePan = false;
       controls.minDistance = radius * 1.2; controls.maxDistance = radius * (near ? 24 : 8);
-      controls.autoRotate = true; controls.autoRotateSpeed = 0.9;
+      controls.autoRotate = !near; controls.autoRotateSpeed = 0.9;
       controls.addEventListener("start", () => { controls.autoRotate = false; });
       home();
 
@@ -237,6 +244,24 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
         }
       }
 
+      // 가까이 보기: 몸까지 다 불러온 뒤, 보드 같은 작은 부품이 몸이나 밴드에 가리지 않고 가장 넓게 보이는 쪽에서 연다
+      if (near && solids.length > 1) {
+        const volume = (m: T.Mesh) => m.scale.x * m.scale.y * m.scale.z, own = (pickables as T.Mesh[]).slice(0, solids.length), big = Math.max(...own.map(volume));
+        const small = own.filter((m) => volume(m) < big), eye = new three.Raycaster(), all = pickables.filter((m) => m.visible);
+        scene.updateMatrixWorld(true);
+        let best = 0;
+        for (let k = 0; k < 24 && small.length; k++) {
+          const turn = Math.PI / 4 + (k % 12) * (Math.PI / 6), up = k < 12 ? 0.55 : 0.15, dir = new three.Vector3(Math.cos(turn), up, Math.sin(turn)).normalize(), from = center.clone().addScaledVector(dir, radius * 3.1);
+          const seen = small.reduce((sum, m) => {
+            const face = [0, 1, 2].reduce((area, i) => { const axis = new three.Vector3().setComponent(i, 1).applyQuaternion(m.quaternion), [a, b] = [0, 1, 2].filter((x) => x !== i).map((x) => m.scale.getComponent(x)); return area + Math.abs(axis.dot(dir)) * a * b; }, 0);
+            const points = [[0, 0, 0], [0.4, 0.4, 0.4], [-0.4, 0.4, 0.4], [0.4, -0.4, -0.4], [-0.4, -0.4, 0.4], [0.4, 0.4, -0.4]].map((p) => m.localToWorld(new three.Vector3(...p)));
+            return sum + face * points.filter((p) => { eye.set(from, p.clone().sub(from).normalize()); return eye.intersectObjects(all, false)[0]?.object === m; }).length;
+          }, 0);
+          if (seen > best * 1.02) { best = seen; look.copy(dir); }
+        }
+        if (best) home();
+      }
+
       const applyInside = (v: boolean) => {
         for (const m of shellMats) { m.opacity = v ? 0.16 : 1; m.depthWrite = !v; m.needsUpdate = true; }
         for (const m of edgeMats) m.opacity = v ? 0.3 : 0.55;
@@ -279,7 +304,7 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
       api.current = {
         setInside: applyInside,
         setZoom: (z) => { const dir = camera.position.clone().sub(controls.target).normalize(); camera.position.copy(controls.target).addScaledVector(dir, radius * 3.1 / z); },
-        reset: () => { controls.autoRotate = true; home(); },
+        reset: () => { controls.autoRotate = !near; home(); },
       };
       cleanup = () => {
         cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); controls.dispose(); dropWheel();

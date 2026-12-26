@@ -59,6 +59,8 @@ export type CodeSpaceMeta = {
   openedAt?: string;
   files: number;
   bytes: number;
+  /** 프로그램 파일이 모두 비어 있다. 비어 있으면 아직 코드가 없는 것으로 본다(빈 파일을 내려받게 하지 않는다) */
+  blank?: boolean;
   basis: DesignBasis;
   pins: PinDef[];
   /** 설계 조각을 쓰는 파일들 */

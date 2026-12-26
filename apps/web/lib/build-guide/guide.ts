@@ -7,6 +7,7 @@ import { stepDiagram } from "./diagram";
 import { printJobs } from "./print-estimate";
 import { deriveSessions, type SessionOptions } from "./sessions";
 import { generateSteps } from "./steps";
+import { codePostponed, stepFinished } from "./postpone";
 import { effectiveSteps, symptomsFor } from "./stuck";
 import type { BuildGuide, BuildGuideRecord, BuildSession, GuideState, GuideStep, Outcome, Readiness, StepRecord, StepStatus, StuckReport, StuckSymptom } from "./types";
 
@@ -42,7 +43,7 @@ function linuxBasis(project: P) {
 export function guideBasis(project: P): string {
   const profile = project.workflow?.profile;
   return hash(JSON.stringify({
-    v: 4, linux: linuxBasis(project), minutes: project.buildGuide?.options?.sessionMinutes, method: project.buildPlan?.connection.method, carry: previousBlueprint(project)?.version,
+    v: 5, linux: linuxBasis(project), minutes: project.buildGuide?.options?.sessionMinutes, method: project.buildPlan?.connection.method, carry: previousBlueprint(project)?.version,
     plan: project.buildPlan?.modules?.map((m) => m.part), components: project.build?.blueprint.components, nets: project.build?.blueprint.nets, behavior: project.build?.blueprint.firmware?.behavior,
     assembly: project.assembly?.steps, parts: project.assembly?.parts.map((p) => [p.ref, p.catalogId]),
     regions: project.housing?.regions.map((r) => [r.id, r.name, r.method, r.join, r.easy, r.prepared, r.timeHours, r.shapeRefs, r.material.thicknessMm]), order: project.housing?.assemblyOrder, printer: project.housing?.printer?.bedMm,
@@ -80,8 +81,8 @@ export function checkReadiness(project: P, guide: BuildGuide | null): Readiness 
   if (emptySession) return { ok: false, code: "empty_session", internal: `${emptySession.title}에 단계가 없거나 없는 단계를 가리킨다.`, agentNext: "get_build_guide를 다시 불러 가이드를 새로 만든다. 그래도 같으면 set_assembly_guide로 조립 가이드를 쓴다.", personLine: wait };
   const noOutcome = guide.sessions.find((s) => !s.outcome.length);
   if (noOutcome) return { ok: false, code: "no_outcome", internal: `${noOutcome.title}의 작업 목표가 비어 있다.`, agentNext: "get_build_guide를 다시 불러 가이드를 새로 만든다.", personLine: wait };
-  const thin = (project.buildGuide?.guide === guide ? effectiveSteps(guide, project.buildGuide.state) : guide.steps).find((s) => !s.action.trim() || !s.doneLook.trim() || !s.mistake.trim() || ((s.kind === "solder" || s.kind === "wire") && !s.connections.length));
-  if (thin) return { ok: false, code: "step_incomplete", internal: `단계 ${thin.id}에 할 일·된 모습·흔한 실수 가운데 빈 것이 있거나 핀이 없다.`, agentNext: `refine_build_step으로 ${thin.id}의 빈 칸을 채운다.`, personLine: wait };
+  const thin = (project.buildGuide?.guide === guide ? effectiveSteps(guide, project.buildGuide.state) : guide.steps).find((s) => !s.action.trim() || !s.doneLook.trim() || ((s.kind === "solder" || s.kind === "wire") && !s.connections.length));
+  if (thin) return { ok: false, code: "step_incomplete", internal: `단계 ${thin.id}에 할 일·된 모습 가운데 빈 것이 있거나 핀이 없다.`, agentNext: `refine_build_step으로 ${thin.id}의 빈 칸을 채운다.`, personLine: wait };
   if (hasCircuit && !guide.steps.some((s) => s.kind === "check")) return { ok: false, code: "no_tests", internal: "회로가 있는데 중간 테스트(check) 단계가 하나도 없다.", agentNext: "set_test_plan으로 테스트 계획을 저장한 뒤 get_build_guide를 다시 부른다.", personLine: wait };
   return { ok: true };
 }
@@ -127,8 +128,6 @@ export const guideStale = (project: P) => !project.buildGuide || project.buildGu
 
 export class GuideError extends Error {}
 
-const FINISHED: ReadonlySet<StepStatus> = new Set(["done", "skipped"]);
-
 /** 단계의 결과를 적는다: 끝남 / 건너뜀 / 다시 */
 export function recordStep(record: BuildGuideRecord, stepId: string, status: "done" | "skipped" | "redo", by: "person" | "agent", note?: string, now = new Date().toISOString()): GuideState {
   const steps = effectiveSteps(record.guide, record.state);
@@ -146,18 +145,18 @@ export function recordStep(record: BuildGuideRecord, stepId: string, status: "do
   return next;
 }
 
-export type StepView = GuideStep & { status: StepStatus; record: StepRecord | null; number: number };
+export type StepView = GuideStep & { status: StepStatus; record: StepRecord | null; number: number; /** 코드 올리기를 미뤄서 기다리는 단계 */ waiting?: boolean };
 export type SessionView = Omit<BuildSession, "stepIds"> & { steps: StepView[]; done: number; total: number; status: "done" | "now" | "later" };
 export type CurrentView = { step: StepView; total: number; sessionId: string; picture: string; symptoms: StuckSymptom[]; stuck: StuckReport | null; next: { title: string; kind: GuideStep["kind"] } | null };
 export type BuildView =
   | { state: "blocked"; code: Exclude<Readiness, { ok: true }>["code"]; personLine: string }
-  | { state: "ready"; sessions: SessionView[]; today: { sessionId: string; title: string; where: BuildSession["where"]; outcome: Outcome[]; done: number; total: number; minutesLeft: number; /** 이 자리에 챙길 도구 */ tools: string[]; /** 그 가운데 가지고 있다고 답하지 않은 것 (도구를 아직 확인하지 않았으면 비어 있다) */ missingTools: string[]; print: { minutes: number | null; finishesHere: boolean; started: boolean } | null } | null; current: CurrentView | null; finished: boolean; openStuck: StuckReport[] };
+  | { state: "ready"; /** 코드 올리기를 미뤄 두었다 */ postponed?: boolean; sessions: SessionView[]; today: { sessionId: string; title: string; where: BuildSession["where"]; outcome: Outcome[]; done: number; total: number; minutesLeft: number; /** 손을 놓고 기다리는 시간(분). 조립 시간에 넣지 않는다 */ waitLeft?: number; /** 이 자리에 챙길 도구 */ tools: string[]; /** 그 가운데 가지고 있다고 답하지 않은 것 (도구를 아직 확인하지 않았으면 비어 있다) */ missingTools: string[]; print: { minutes: number | null; finishesHere: boolean; started: boolean } | null } | null; current: CurrentView | null; finished: boolean; openStuck: StuckReport[] };
 
 // 도구 이름은 가이드와 제작 프로필이 다르게 적는다(인두·실납 ↔ 납땜 도구). 같은 것으로 본다
 const TOOL_GROUP: Array<[RegExp, RegExp]> = [[/인두|실납|납땜/, /납땜|인두|solder/i], [/멀티미터|테스터/, /멀티미터|테스터|multimeter/i], [/3D ?프린터/, /3D ?프린터|printer/i]];
 // 쓰고 없어지는 것·흔한 것은 '없는 도구'로 세지 않는다
 // 도구가 아니라 사서 쓰는 것(부품·소모품): 브레드보드는 살 것 목록의 부품이다
-const NOT_A_TOOL = /필라멘트|테이프|케이블|접착제|본드|나사|헤더|전선|점퍼|브레드보드|빵판|벨크로|밴드/;
+const NOT_A_TOOL = /필라멘트|테이프|케이블|접착제|본드|나사|헤더|전선|점퍼|브레드보드|빵판|벨크로|밴드|컴퓨터|노트북|충전기|천$|가위|펜/;
 /** 이 자리에 필요한 도구 가운데 사람이 가지고 있다고 답하지 않은 것. 도구를 아직 확인하지 않았으면 모른다(빈 목록) */
 export function missingTools(tools: string[], profile: { tools: string[]; toolsConfirmed: boolean } | undefined | null, where: BuildSession["where"] = "home"): string[] {
   if (!profile?.toolsConfirmed) return [];
@@ -176,14 +175,18 @@ export function viewBuildGuide(project: P): BuildView {
   const all = effectiveSteps(guide, state);
   const sessionOf = (step: GuideStep) => guide.sessions.find((s) => s.stepIds.includes("beforeId" in step ? (step as { beforeId: string }).beforeId : step.id))!;
   let n = 0;
-  const views: StepView[] = all.map((s) => ({ ...s, status: state.results[s.id]?.status ?? "todo", record: state.results[s.id] ?? null, number: ++n }));
-  const pending = views.filter((s) => !FINISHED.has(s.status));
+  const postponed = codePostponed(project);
+  const views: StepView[] = all.map((s) => { const status = state.results[s.id]?.status ?? "todo"; return { ...s, status, record: state.results[s.id] ?? null, number: ++n, ...(postponed && s.needsCode && status === "todo" ? { waiting: true } : {}) }; });
+  const isDone = (s: StepView) => stepFinished(s, s.status, postponed);
+  // 코드를 미뤘으면 코드가 필요 없는 단계를 먼저 한다. 그것이 없으면 코드 올리기로 돌아온다
+  const left = views.filter((s) => !isDone(s)), free = left.filter((s) => !s.waiting && s.id !== "flash");
+  const pending = postponed ? (free.length ? free : left) : left;
   // 기계 줄(출력 걸기, 충전)은 걸어 두면 끝이라 순서대로 지나가고, 지금 할 일은 맨 앞의 안 끝난 단계다
   const current = pending[0] ?? null;
   const sessions: SessionView[] = guide.sessions.map((session) => {
     const { stepIds: _ids, ...rest } = session;
     const steps = views.filter((v) => sessionOf(v)?.id === session.id);
-    const done = steps.filter((s) => FINISHED.has(s.status)).length;
+    const done = steps.filter(isDone).length;
     return { ...rest, steps, done, total: steps.length, status: done === steps.length ? "done" : current && sessionOf(current).id === session.id ? "now" : "later" };
   });
   const now = sessions.find((s) => s.status === "now") ?? null;
@@ -193,8 +196,8 @@ export function viewBuildGuide(project: P): BuildView {
   // 살 것으로 적힌 것(회로의 부품, 설계도의 부품 줄)은 '없는 도구'로 알리지 않는다
   const bought = [...(project.build?.blueprint.components ?? []).map((c) => c.valueOrModel), ...(project.buildPlan?.modules ?? []).map((m) => m.part)].map((n) => n.replace(/\s+/g, ""));
   return {
-    state: "ready", sessions, finished: !current, openStuck,
-    today: now ? { sessionId: now.id, title: now.title, where: now.where, outcome: now.outcome, done: now.done, total: now.total, minutesLeft: now.steps.filter((s) => !FINISHED.has(s.status)).reduce((sum, s) => sum + s.minutes, 0), tools: now.tools, missingTools: missingTools(now.tools, project.workflow?.profile, now.where).filter((t) => !bought.some((name) => name.includes(t.replace(/\s+/g, "")))), print: printTrack ? { minutes: printTrack.minutes, finishesHere: !!printTrack.finishesHere, started: FINISHED.has(state.results[printTrack.stepIds[0]]?.status ?? "todo") } : null } : null,
+    state: "ready", ...(postponed ? { postponed } : {}), sessions, finished: !current, openStuck,
+    today: now ? { sessionId: now.id, title: now.title, where: now.where, outcome: now.outcome, done: now.done, total: now.total, minutesLeft: now.steps.filter((s) => !isDone(s)).reduce((sum, s) => sum + s.minutes, 0), waitLeft: now.steps.filter((s) => !isDone(s) && s.track === "hands").reduce((sum, s) => sum + (s.waitMinutes ?? 0), 0), tools: now.tools, missingTools: missingTools(now.tools, project.workflow?.profile, now.where).filter((t) => !bought.some((name) => name.includes(t.replace(/\s+/g, "")))), print: printTrack ? { minutes: printTrack.minutes, finishesHere: !!printTrack.finishesHere, started: ["done", "skipped"].includes(state.results[printTrack.stepIds[0]]?.status ?? "todo") } : null } : null,
     current: current ? { step: current, total: views.length, sessionId: sessionOf(current).id, picture: stepDiagram(current, guide.print.jobs), symptoms: symptomsFor(current), stuck: openStuck.filter((s) => s.stepId === current.id).at(-1) ?? null, next: after ? { title: after.title, kind: after.kind } : null } : null
   };
 }
@@ -210,6 +213,7 @@ export function guideBrief(project: P): string {
   for (const s of view.sessions) lines.push(`- ${s.title} · ${s.where === "makerspace" ? "메이커스페이스" : "집"} · ${s.minutes}분 · 작업 목표: ${s.outcome.map((o) => o.text).join(", ")} · ${s.done}/${s.total}${s.breakReason ? ` · 끊은 까닭: ${s.breakReason}` : ""}`);
   if (view.current) lines.push(`지금 단계 ${view.current.step.number}/${view.current.total}: ${view.current.step.title} [${view.current.step.id}] — ${view.current.step.action}`);
   else lines.push("모든 단계가 끝났어요.");
+  if (view.postponed) lines.push("코드 올리기를 나중으로 미뤘어요. 코드가 필요한 단계는 아직 하지 않았어요.");
   for (const s of view.openStuck) lines.push(`열린 막힘 [${s.id}] 단계 ${s.stepId}: ${s.symptomLabel}${s.text ? ` — "${s.text}"` : ""}${s.hasPhoto ? " (사진 있음)" : ""} · 바로 안내: ${s.firstAid} · resolve_stuck으로 답한다.`);
   if (record!.guide.notes.length) lines.push(`알아 둘 것: ${record!.guide.notes.join(" ")}`);
   return lines.join("\n");

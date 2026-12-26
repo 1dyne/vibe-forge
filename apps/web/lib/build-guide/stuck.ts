@@ -26,7 +26,7 @@ const WIRE: StuckSymptom[] = [
 const CHECK: StuckSymptom[] = [
   { id: "unexpected", label: "결과가 다름", icon: "meter", firstAid: "전원을 뺀 채로 둬요. 앞 단계를 다시 볼게요.", adapt: { type: "redo" } },
   { id: "meter", label: "멀티미터를 모름", icon: "meter", firstAid: "다이얼을 소리 그림에 놓고, 리드 두 개를 맞대 삐 소리를 들어요.", adapt: fix("멀티미터 켜기", "다이얼을 소리 그림에 놓고, 리드 두 개를 맞대요.", "삐 소리가 나요.", ["멀티미터"], 2) },
-  { id: "dead", label: "안 켜짐", icon: "dead", firstAid: "케이블을 바꿔 꽂아 봐요.", adapt: fix("케이블 바꾸기", "다른 USB 케이블로 다시 꽂아요.", "보드 불이 켜져요.", ["USB 케이블"], 2) },
+  { id: "dead", label: "안 켜짐", icon: "dead", firstAid: "케이블을 바꿔 꽂아 봐요.", adapt: fix("케이블 바꾸기", "다른 USB 데이터 케이블로 다시 꽂아요.", "보드 불이 켜져요.", ["USB 데이터 케이블"], 2) },
   HOT, OTHER
 ];
 const PRINT: StuckSymptom[] = [
@@ -37,7 +37,7 @@ const PRINT: StuckSymptom[] = [
   OTHER
 ];
 const FLASH: StuckSymptom[] = [
-  { id: "noport", label: "보드가 안 잡힘", icon: "code", firstAid: "다른 USB 케이블로 바꿔 꽂아요.", adapt: fix("케이블 바꾸기", "데이터가 되는 USB 케이블로 바꿔 꽂아요.", "화면에 보드 이름이 떠요.", ["USB 케이블"], 3) },
+  { id: "noport", label: "보드가 안 잡힘", icon: "code", firstAid: "다른 USB 데이터 케이블로 바꿔 꽂아요.", adapt: fix("케이블 바꾸기", "다른 USB 데이터 케이블로 바꿔 꽂아요.", "화면에 보드 이름이 떠요.", ["USB 데이터 케이블"], 3) },
   { id: "error", label: "오류가 뜸", icon: "code", firstAid: "오류 글을 그대로 보내요.", adapt: { type: "ask" } },
   { id: "nothing", label: "아무 일도 없음", icon: "dead", firstAid: "보드의 리셋 단추를 한 번 눌러요.", adapt: fix("다시 켜기", "보드의 리셋 단추를 한 번 눌러요.", "보드가 다시 켜져요.", [], 1) },
   OTHER

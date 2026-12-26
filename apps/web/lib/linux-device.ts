@@ -25,7 +25,15 @@ export function wantsHelper(project: P): boolean {
 }
 
 /** 기기에서 돌릴 프로그램을 만들었는가(시작 뼈대는 아니다) */
-export const deviceCodeMade = (project: P): boolean => !!project.codeSpace || (project.workspaceFiles ?? []).some((f) => /\.py$/i.test(f.filename));
+export const deviceCodeMade = (project: P): boolean => spaceHasCode(project) || (project.workspaceFiles ?? []).some((f) => /\.py$/i.test(f.filename) && !!f.content?.trim());
+/** 코드 작업 공간에 글자가 있는 코드가 있는가. 빈 main.py 하나만 있는 공간은 코드가 없는 것이다 */
+export const spaceHasCode = (project: Pick<P, "codeSpace">): boolean => !!project.codeSpace && !(project.codeSpace.blank ?? (project.codeSpace.files > 0 && project.codeSpace.bytes < 8));
+
+/** 제품의 이름 하나. 카드와 바탕화면 아이콘이 같은 이름을 쓴다(1dyne/dalgrak-helper README의 이름) */
+export const HELPER_NAME = "달그락 연결 앱";
+/** 만들기에서 기기에 넣는 단계의 이름. 글이 이 단계를 가리킬 때는 이 이름만 쓴다 */
+export const HELPER_STEP = "달그락 연결 앱 깔기", SETUP_STEP = "설정 넣기";
+export const setupStepName = (project: P): string => (wantsHelper(project) ? HELPER_STEP : SETUP_STEP);
 
 /** 만든 프로그램과 설정을 담은 파일 하나. 내려받는 이름과 명령에 적는 이름이 이 값 하나다 */
 export const SETUP_FILE = "dalgeurak-setup.sh";
@@ -42,6 +50,13 @@ export const HELPER_LINUX_INSTALL = "curl -fsSL https://raw.githubusercontent.co
 const HELPER_RUN = 'PATH="$HOME/.dalgrak-helper/node/bin:$PATH" node ~/.dalgrak-helper/app/bin/dalgrak-helper.mjs';
 export const HELPER_LINUX_AUTOSTART = `${HELPER_RUN} autostart on`;
 export const HELPER_LINUX_START = HELPER_RUN;
+export const HELPER_LINUX_STATUS = `${HELPER_RUN} status`;
+/** 연결 앱을 쓰는 데 필요한 계정과 까닭. 필요한 것 목록과 단계 카드가 같은 글을 쓴다. 로그인 차례 그대로 (1dyne/dalgrak-helper README) */
+export const HELPER_ACCOUNTS = [
+  { name: "Raspberry Pi 계정", why: "모니터 없이 노트북에서 기기의 바탕 화면을 봐요.", note: "무료예요. 단계 안에서 만들어요. 모니터를 한 번 꽂아 쓰면 없어도 돼요." },
+  { name: "달그락 계정", why: "지금 쓰는 이 계정에 기기를 이어요.", note: "이미 있어요." },
+  { name: "ChatGPT 계정", why: "기기의 달그락 연결 앱이 내 ChatGPT 요금제로 답해요.", note: "Plus·Pro 같은 유료 요금제가 있어야 해요. 없으면 이 기기는 답하지 못해요. 기기 없이 달그락 화면에서 달그락 잔액으로는 계속 쓸 수 있어요." }
+];
 
 /** 설계·코드 턴에 붙이는 사실: 달그락 연결 앱을 돌리는 기기 */
 export const HELPER_DEVICE_NOTE = [
@@ -51,7 +66,9 @@ export const HELPER_DEVICE_NOTE = [
   `- 다시 켜기: ${HELPER_LINUX_START} · 저절로 켜기: ${HELPER_LINUX_AUTOSTART}`,
   "- 운영체제는 바탕 화면이 있는 Raspberry Pi OS (64-bit)로 정한다. Lite는 안 된다: 로그인을 그 기기의 브라우저로 하고, 저절로 켜기도 바탕 화면에 로그인할 때 켜지는 방식이다. systemd 서비스로 띄우지 않는다.",
   "- 화면을 달지 않아도 된다: 노트북에서 Raspberry Pi Connect의 화면 공유로 그 바탕 화면에 들어가 '달그락 연결 앱' 아이콘을 누르고 달그락과 AI에 로그인한다.",
-  "- 설치 순서는 만들기 탭의 '설정 넣기' 단계에 이미 있다. 이 일에는 따로 만들 코드가 없으니, 코드가 필요하다고 하거나 다른 문서의 순서로 보내지 않는다. 사람이 다른 기능도 원했을 때만 그 기능의 코드를 만든다.",
+  "- 설치 순서는 만들기 탭의 '달그락 연결 앱 깔기' 단계에 이미 있다. 이 일에는 따로 만들 코드가 없으니, 코드가 필요하다고 하거나 다른 문서의 순서로 보내지 않는다. 사람이 다른 기능도 원했을 때만 그 기능의 코드를 만든다.",
+  "- 사람에게는 '달그락 연결 앱'이라고만 부른다('도우미'·'터미널 도우미'로 부르지 않는다).",
+  "- 필요한 계정은 셋이다: Raspberry Pi(무료), 달그락, ChatGPT 유료 요금제(Plus·Pro). 설계에서 미리 말한다. ChatGPT 유료 요금제가 없으면 이 기기는 답하지 못한다.",
   "- 라즈베리 파이 실물에서 달그락이 확인한 길은 아직 아니라고 한 번 말한다."
 ].join("\n");
 

@@ -380,8 +380,8 @@ function CompilePane({ project, screen, unit, base, connectorOnly, onOpen, onPro
 
   return <div className="code-pane">
     <h4>코드 확인{unit ? `: ${unit.name}` : ""}</h4>
-    <p className="muted">코드를 보드가 알아듣는 형태로 바꿔 봐요. 설치할 것은 없어요. 보드에 올리는 것은 만들기 탭의 ‘코드 올리기’에서 해요.</p>
-    <ol className="code-plain-steps"><li>아래 ‘확인’을 눌러요.</li><li>고칠 곳이 나오면 대장에게 그대로 말해요.</li><li>통과하면 만들기 탭에서 ‘올리기’를 눌러요.</li></ol>
+    <p className="muted">코드를 보드가 알아듣는 형태로 바꿔 봐요. 설치할 것은 없어요. 보드에 올리는 것은 만들기 탭의 ‘코드 올리기’ 단계에서 해요.</p>
+    <ol className="code-plain-steps"><li>아래 ‘확인’을 눌러요.</li><li>고칠 곳이 나오면 대장에게 그대로 말해요.</li><li>통과하면 만들기 탭의 ‘코드 올리기’ 단계를 따라 해요.</li></ol>
     <details className="code-more"><summary>자세히</summary>
     <dl className="code-facts">
       {unit && <><dt>장치</dt><dd>{unit.name}{unit.count > 1 ? ` · 같은 것 ${unit.count}대 (코드는 한 벌이고, 올리기 전에 unit_config.h의 UNIT_INDEX만 그 한 대의 번호로 바꿔요)` : ""}</dd></>}

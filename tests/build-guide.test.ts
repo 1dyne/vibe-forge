@@ -365,7 +365,7 @@ describe("만들기 가이드: 비어 있지 않게", () => {
     expect(checkReadiness(project, { ...guide, sessions: [] })).toMatchObject({ ok: false, code: "no_sessions" });
     const noChecks = guide.steps.filter((s) => s.kind !== "check");
     expect(checkReadiness(project, { ...guide, steps: noChecks, sessions: guide.sessions.map((x) => ({ ...x, stepIds: x.stepIds.filter((id) => noChecks.some((s) => s.id === id)) })) })).toMatchObject({ ok: false, code: "no_tests" });
-    expect(checkReadiness(project, { ...guide, steps: guide.steps.map((s, i) => (i === 1 ? { ...s, mistake: " " } : s)) })).toMatchObject({ ok: false, code: "step_incomplete" });
+    expect(checkReadiness(project, { ...guide, steps: guide.steps.map((s, i) => (i === 1 ? { ...s, doneLook: " " } : s)) })).toMatchObject({ ok: false, code: "step_incomplete" });
   });
 
   it("가이드를 만들면 비어 있던 테스트 계획과 안전 검토도 찬다. 이미 있는 것은 건드리지 않는다", () => {

@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { currentSafety } from "../lib/safety";
 import type { LocalProject, SafetyItem } from "../lib/project-types";
-import { uploadGuideFor } from "../lib/firmware-guide";
+import { guideIdByName, uploadGuideFor } from "../lib/firmware-guide";
 import { findCard } from "../lib/parts/catalog";
 import { FIELD_LABEL, RESTORABLE } from "../lib/history";
 import { FirmwareFlash } from "./firmware-flash";
@@ -34,7 +34,7 @@ export function PowerView({ project }: { project: LocalProject }) {
 export function TestView({ project, onAction, busy }: { project: LocalProject; onAction: Act; busy: boolean }) {
   const plan = project.testPlan!;
   const boardId = (project.build?.blueprint.components ?? []).find((c) => findCard(c.catalogId)?.type === "board")?.catalogId;
-  const guide = uploadGuideFor(boardId);
+  const guide = uploadGuideFor(boardId ?? guideIdByName(project.build?.blueprint.components.find((c) => c.type === "board")?.valueOrModel));
   const [text, setText] = useState<Record<string, string>>({});
   return <div className="plan-view">
     <div className="artifact-title"><span className="pill">테스트</span><h3>업로드하고 확인하기</h3></div>

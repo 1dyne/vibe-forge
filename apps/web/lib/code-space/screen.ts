@@ -48,7 +48,7 @@ export async function codeScreen(opened: Opened, project: LocalProject, userId: 
 
 /** 내려받기 묶음: 작업 공간의 파일 그대로 + 실행 안내 + (웹 화면이 있으면) 기기 연결 스크립트 */
 export function codeZip(space: Pick<CodeSpace, "files">, projectName: string, units: RunUnit[] = []): Buffer {
-  const entries: ZipEntry[] = space.files.map((f) => ({ path: f.path, content: f.content, at: new Date(f.updatedAt) }));
+  const entries: ZipEntry[] = space.files.filter((f) => !!f.content.trim() || /__init__\.py$/.test(f.path)).map((f) => ({ path: f.path, content: f.content, at: new Date(f.updatedAt) }));
   const has = (path: string) => entries.some((e) => e.path === path);
   const dirs = new Set(previewEntries(space.files).map((p) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/") + 1) : "")));
   for (const dir of dirs) if (!has(`${dir}${DEVICE_SCRIPT}`)) entries.push({ path: `${dir}${DEVICE_SCRIPT}`, content: DEVICE_SCRIPT_SOURCE });

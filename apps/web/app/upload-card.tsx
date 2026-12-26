@@ -25,15 +25,15 @@ type Phase = "idle" | "port" | "making" | "sending" | "ask" | "symptom" | "faile
 type Image = { name: string; offset: number; data: Uint8Array };
 
 /** 휴대폰에서 주소를 보낸 뒤 할 일 한 줄 */
-const PC_NEXT = "컴퓨터 크롬에서 이 주소를 열고 '올리기'를 눌러요.";
+const PC_NEXT = "컴퓨터 크롬에서 이 주소를 열어요.";
 /**
  * 코드 만들기: 설계는 끝났는데 보드에 올릴 코드가 아직 없을 때, '코드 올리기' 앞에 오는 한 걸음.
  * 단추 하나와 예상 비용·시간. 누르면 대장이 코드를 만든다(문서 안에서 "코드를 써 주세요"라고 말하라고 하지 않는다).
  */
-export function CodeMakeCard({ busy, cost, onMake, linux = false }: { busy: boolean; /** 누르기 전에 보이는 예상 비용 한 줄(웹 안의 AI일 때만) */ cost: { line: string; short: boolean } | null; onMake: () => void; /** 리눅스 컴퓨터: USB로 올리지 않는다 */ linux?: boolean }) {
+export function CodeMakeCard({ busy, cost, onMake, linux = false, here = true, step = "설정 넣기" }: { /** 이 화면에서 바로 올릴 수 있는 보드인가 */ here?: boolean; /** 기기에 넣는 단계의 이름 */ step?: string; busy: boolean; /** 누르기 전에 보이는 예상 비용 한 줄(웹 안의 AI일 때만) */ cost: { line: string; short: boolean } | null; onMake: () => void; /** 리눅스 컴퓨터: USB로 올리지 않는다 */ linux?: boolean }) {
   return <section className="tab-card upload-card" aria-label="코드 만들기" data-code-make>
     <header><IconUpload size={18} /><b>코드 만들기</b></header>
-    <p className="upload-line">{linux ? "이 기기에서 돌릴 프로그램을 대장이 만들어요. 다 되면 '설정 넣기' 단계에 기기에 넣을 파일 하나와 순서가 나와요." : "보드에 올릴 코드를 대장이 만들어요. 다 되면 여기서 바로 올려요."}</p>
+    <p className="upload-line">{linux ? `이 기기에서 돌릴 프로그램을 대장이 만들어요. 다 되면 '${step}' 단계에 기기에 넣을 파일 하나와 순서가 나와요.` : here ? "보드에 올릴 코드를 대장이 만들어요. 다 되면 여기서 바로 올려요." : "보드에 올릴 코드를 대장이 만들어요. 이 보드는 아직 여기서 바로 올리지 못해요. 다 되면 컴퓨터의 Arduino IDE(무료 프로그램)로 올리는 순서를 보여 드려요."}</p>
     {cost && <p className="upload-line" data-cost-note>{cost.line}</p>}
     <div className="tab-row"><button type="button" className="tab-primary" disabled={busy || !!cost?.short} onClick={onMake}>{busy ? "만드는 중" : "코드 만들기"}</button></div>
   </section>;
@@ -53,7 +53,7 @@ export function LinuxCodeCard({ project, onProject, onDetail }: { project: Local
   };
   return <section className="tab-card upload-card" aria-label="설정 넣기" data-code-ready>
     <header><IconCheck size={18} /><b>코드 만들었어요</b>{count > 0 && <span className="count" title="기기에 넣은 횟수">넣음 {count}회</span>}</header>
-    <p className="upload-line">기기에 넣는 순서는 '설정 넣기' 단계에 있어요.</p>
+    <p className="upload-line">기기에 넣는 순서는 위에 있어요. 다 넣었으면 눌러 주세요.</p>
     {line && <p className="upload-line" role="status">{line}</p>}
     <div className="tab-row"><button type="button" className="tab-primary" onClick={() => void record()}><IconCheck /> 기기에 넣었어요</button><button type="button" className="quiet-yes" onClick={onDetail}>코드 보기</button></div>
   </section>;
@@ -100,7 +100,7 @@ export default function UploadCard({ project, onProject, onAsk, onDetail, onCode
   const [secrets, setSecrets] = useState<SecretValues>({});
   const wifiSlots = SECRET_SLOTS.filter((x) => x.id !== "device_key");
   const wifiProblem = wifiSlots.map((slot) => secrets[slot.id] ? checkSecret(slot, secrets[slot.id]!) : null).find(Boolean) ?? null;
-  const why = !env ? "" : !sketch ? "코드 준비 중" : env.mobile ? "" : !env.webSerial ? "크롬·엣지에서 올려요" : !board ? (designBoard ? `${designBoard}: 이 화면에서 바로 올리지 못하는 보드예요` : "보드 미정") : !board.browserFlash ? "따로 올리는 보드" : "";
+  const why = !env ? "" : !sketch ? "코드 준비 중" : env.mobile ? "" : !env.webSerial ? "크롬·엣지에서 올려요" : !board ? (designBoard ? `${designBoard}: 아직 이 화면에서 바로 올리지 못해요. 컴퓨터의 Arduino IDE(무료 프로그램)로 올려요.` : "보드 미정") : !board.browserFlash ? `${board.boardName}: 아직 이 화면에서 바로 올리지 못해요. 컴퓨터의 Arduino IDE(무료 프로그램)로 올려요.` : "";
 
   const record = async (body: Record<string, unknown>) => {
     const r = await fetch(`/api/projects/${project.id}/firmware`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "flash", ...body }) }).catch(() => null);
@@ -114,7 +114,7 @@ export default function UploadCard({ project, onProject, onAsk, onDetail, onCode
     // 포트 고르기는 사람이 누른 그 순간에만 열 수 있어서 맨 먼저 한다
     setPhase("port"); setLine("보드 선택");
     const p = port.current ?? await pickPort().catch(() => null);
-    if (!p) return fail("보드가 안 잡혔어요. USB 케이블로 보드를 꽂고, 뜨는 창에서 보드를 골라요.");
+    if (!p) return fail("보드가 안 잡혔어요. USB 데이터 케이블로 보드를 꽂고, 뜨는 창에서 보드를 골라요.");
     port.current = p;
     setPhase("making"); setLine("코드 변환 중");
     const r = await fetch("/api/helper/compile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project.id }) }).catch(() => null);
@@ -190,10 +190,10 @@ export default function UploadCard({ project, onProject, onAsk, onDetail, onCode
   const ok = () => { clearPending(); setPhase("idle"); setLine(""); };
   return <section className="tab-card upload-card" aria-label="코드 올리기">
     <header><IconUpload size={18} /><b>코드 올리기</b><span className="count" title="올린 횟수">{count}회</span></header>
-    {phone && sketch && phase !== "symptom" && <p className="upload-phone">올리기는 컴퓨터에서 해요.<br />USB 케이블로 보드를 꽂아요.</p>}
+    {phone && sketch && phase !== "symptom" && <p className="upload-phone">올리기는 컴퓨터에서 해요.<br />USB 데이터 케이블로 보드를 꽂아요.</p>}
     {/* 컴퓨터: 순서 셋. 케이블 → 와이파이(쓰는 기기만) → 올리기 */}
     {here && (phase === "idle" || phase === "failed") && <ol className="upload-steps">
-      <li><b>케이블 연결</b><span>USB 케이블로 보드를 컴퓨터에 꽂아요.</span></li>
+      <li><b>케이블 연결</b><span>USB 데이터 케이블로 보드를 컴퓨터에 꽂아요.</span></li>
       {wifi && <li><b>와이파이</b>
         <div className="upload-wifi">{wifiSlots.map((slot) => <input key={slot.id} type={slot.secret ? "password" : "text"} value={secrets[slot.id] ?? ""} placeholder={slot.id === "wifi_ssid" ? "와이파이 이름" : "비밀번호"} aria-label={slot.id === "wifi_ssid" ? "와이파이 이름" : "와이파이 비밀번호"} autoComplete="off" spellCheck={false} data-slot={slot.id} onChange={(e) => setSecrets((v) => ({ ...v, [slot.id]: e.target.value }))} />)}</div>
         <span>{wifiProblem ?? "보드로만 가요. 저장하지 않아요."}</span></li>}
@@ -213,20 +213,23 @@ export default function UploadCard({ project, onProject, onAsk, onDetail, onCode
       : phone
       ? <>
         <div className="tab-row"><button type="button" disabled={!sketch} onClick={() => void sendToPc()}><IconUpload /> 컴퓨터로 보내기</button>{(sketch || !!project.codeSpace) && <button type="button" className="ghost" onClick={onCode}>코드 보기</button>}{sent && <span className="upload-sent" role="status">{sent}</span>}</div>
+        {sketch && !board?.browserFlash && <div className="tab-row"><button type="button" onClick={onDetail}>직접 올리는 법</button></div>}
+        {sketch && count === 0 && <div className="tab-row"><button type="button" className="quiet-yes" onClick={() => void record({ method: "ide", ok: true, version: last?.version ?? null }).then(() => { clearPending(); setLine("기록 완료"); })}><IconCheck /> 컴퓨터에서 올렸어요</button></div>}
         {/* 컴퓨터에서 이미 올렸으면 여기서 결과만 적는다 */}
         {sketch && count > 0 && <div className="tab-row"><button type="button" className="quiet-yes" onClick={() => { clearPending(); setLine("기록 완료"); }}><IconCheck /> 됐어요</button><button type="button" onClick={() => setPhase("symptom")}>아직이에요</button></div>}
       </>
       : <>
+        {sketch && !!env && !board?.browserFlash && <div className="tab-row"><button type="button" className="tab-primary" onClick={onDetail}>직접 올리는 법</button></div>}
         <div className="tab-row">
           {here ? <button type="button" className="tab-primary" disabled={working || !!wifiProblem || waitServer} onClick={() => void upload()}><IconUpload /> {working ? "올리는 중" : count ? "다시 올리기" : "올리기"}</button>
-            : sketch && <><button type="button" className="quiet-yes" onClick={() => void record({ method: "ide", ok: true, version: last?.version ?? null }).then(() => { clearPending(); setLine("기록 완료"); })}><IconCheck /> 됐어요</button><button type="button" onClick={() => { void record({ method: "ide", ok: false, version: last?.version ?? null }); setPhase("symptom"); }}>아직이에요</button></>}
+            : sketch && <><button type="button" className="quiet-yes" onClick={() => void record({ method: "ide", ok: true, version: last?.version ?? null }).then(() => { clearPending(); setLine("기록 완료"); })}><IconCheck /> 올렸어요</button><button type="button" onClick={() => { void record({ method: "ide", ok: false, version: last?.version ?? null }); setPhase("symptom"); }}>아직이에요</button></>}
           {(sketch || !!project.codeSpace) && <button type="button" className="ghost" onClick={onCode}>코드 보기</button>}
           {!!project.codeSpace && count > 0 && !reverted && <button type="button" className="ghost" disabled={working} onClick={() => void revert()} title="앞 것으로 되돌리기"><IconUndo /> 되돌리기</button>}
           {/* 손으로 올리는 길(프로그램 설치)은 뒤에 둔다 */}
-          {sketch && <button type="button" className="ghost" aria-expanded={other} onClick={() => setOther((v) => !v)}>자세히</button>}
+          {here && <button type="button" className="ghost" aria-expanded={other} onClick={() => setOther((v) => !v)}>자세히</button>}
         </div>
         {/* 이 화면에서 올릴 수 있는 보드에는 프로그램을 깔아 올리는 길(Arduino IDE)을 내밀지 않는다 */}
-        {other && <div className="tab-row upload-other">{!board?.browserFlash && <button type="button" onClick={onDetail}>직접 올리는 법</button>}{here && <><button type="button" className="quiet-yes" onClick={() => void record({ method: "ide", ok: true, version: last?.version ?? null }).then(() => { clearPending(); setLine("기록 완료"); })}><IconCheck /> 직접 올렸어요</button></>}</div>}
+        {other && <div className="tab-row upload-other">{here && <><button type="button" className="quiet-yes" onClick={() => void record({ method: "ide", ok: true, version: last?.version ?? null }).then(() => { clearPending(); setLine("기록 완료"); })}><IconCheck /> 직접 올렸어요</button></>}</div>}
       </>}
   </section>;
 }

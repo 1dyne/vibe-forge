@@ -38,7 +38,7 @@ export function kindOfPart(name: string, type = ""): ModelKind {
   if (/^(board|mcu|controller|보드)$/i.test(type)) return /m5stick/i.test(name) ? "stick" : "board";
   return KINDS.find(([re]) => re.test(name))?.[1] ?? KINDS.find(([re]) => re.test(type))?.[1] ?? "module";
 }
-export const KIND_NAME: Partial<Record<ModelKind, string>> = { breadboard: "브레드보드", display: "화면", distance: "거리 센서", touch: "터치 센서", sensor: "센서", servo: "서보", driver: "서보 드라이버", meter: "멀티미터", screwdriver: "십자드라이버", motor: "모터", vibration: "진동 모터", jack: "DC 전원 잭", cap: "콘덴서", diode: "다이오드", resistor: "저항", led: "LED", button: "버튼", speaker: "스피커", battery: "전지", adapter: "전원 어댑터", usb: "USB 케이블", jumpers: "점퍼선", grove: "연결 케이블", band: "벨크로 밴드", pad: "벨크로 패드", tape: "양면테이프", screws: "나사", washers: "와셔(무게추)", laptop: "노트북" };
+export const KIND_NAME: Partial<Record<ModelKind, string>> = { breadboard: "브레드보드", display: "화면", distance: "거리 센서", touch: "터치 센서", sensor: "센서", servo: "서보", driver: "서보 드라이버", meter: "멀티미터", screwdriver: "십자드라이버", motor: "모터", vibration: "진동 모터", jack: "DC 전원 잭", cap: "콘덴서", diode: "다이오드", resistor: "저항", led: "LED", button: "버튼", speaker: "스피커", battery: "전지", adapter: "전원 어댑터", usb: "USB 데이터 케이블", jumpers: "점퍼선", grove: "연결 케이블", band: "벨크로 밴드", pad: "벨크로 패드", tape: "양면테이프", screws: "나사", washers: "와셔(무게추)", laptop: "노트북" };
 
 /** 서보 드라이버(PCA9685)의 핀: 'V+'(서보 전원)와 'VCC'(칩 전원)는 다른 자리다. 서보 자리는 CH0~CH15 */
 export function servoDriverPin(pin: string): string {

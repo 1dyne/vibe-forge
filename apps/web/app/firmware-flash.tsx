@@ -6,6 +6,8 @@ import { boardCatalogId, boardFlashFor, decideFlashPath, expectPattern, FLASH_WA
 import { classifyLine, firmwareOf, lastFlash, notesOf, type FirmwareNotes } from "../lib/firmware-notes";
 import { hasUnits, unitsOf, UPLOAD_LABEL, type DesignUnit } from "../lib/units";
 import { unitFiles } from "../lib/units-linux";
+import { guideIdByName } from "../lib/firmware-guide";
+import { spaceHasCode } from "../lib/linux-device";
 import { ideSteps, symptoms, webSteps, type EasyStep } from "../lib/firmware-steps";
 import { fillSlots, findSlots, type SecretSlot, type SecretValues } from "../lib/device/secret-slots";
 import { FirmwareSecrets } from "./firmware-secrets";
@@ -141,11 +143,14 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
   const unitId = unit?.id ?? null;
   const catalogId = boardCatalogId(project, unitId);
   const board: BoardFlash | null = boardFlashFor(catalogId);
+  // 이름만 적힌 보드도 설계에 있는 보드다: '보드를 모른다'고 하지 않고, 아는 안내표가 있으면 그것으로 안내한다
+  const named = catalogId ? null : (project.build?.blueprint.components.find((c) => c.ref === unit?.boardRef || (!unit?.boardRef && c.type === "board"))?.valueOrModel ?? null);
+  const guideId = catalogId ?? guideIdByName(named);
   const place = useCompilePlace();
   const helperOnline = place.online;
   const [env, setEnv] = useState<{ webSerial: boolean; mobile: boolean } | null>(null);
   useEffect(() => { setEnv({ webSerial: !!serialApi(), mobile: isMobile() }); }, []);
-  const decision = env ? decideFlashPath({ ...env, helperOnline, serverCompile: !place.loaded || serverCompiles(place.serverCompile, board), unsupportedBoard: unsupportedBoardName(project, unitId), board, hasSketch: hasSketch(project, unitId) }) : null;
+  const decision = env ? decideFlashPath({ ...env, helperOnline, serverCompile: !place.loaded || serverCompiles(place.serverCompile, board), unsupportedBoard: unsupportedBoardName(project, unitId) ?? named, board, hasSketch: hasSketch(project, unitId) }) : null;
   const notes = notesOf(project, unitId);
   const [recorded, setRecorded] = useState(lastFlash(project, unitId));
 
@@ -283,11 +288,11 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
               {flash.state === "failed" && <p className="fw-problems" role="alert">올리지 못했어요: {flash.error}<br />‘잘 안 되면’의 ‘연결 중…에서 멈춰요’를 봐 주세요.</p>}</>
           }} />
         </> : path === "wait" ? null : <>
-          <Steps steps={ideSteps(catalogId, board)} title="Arduino IDE로 올리는 순서" />
+          <Steps steps={ideSteps(guideId, board, { folder: spaceHasCode(project) })} title="Arduino IDE로 올리는 순서" />
           <div className="fw-action fw-ide-done"><label>올린 펌웨어 버전 <input value={ideVersion} placeholder="모르면 비워 두세요" onChange={(e) => setIdeVersion(e.target.value)} /></label>
             <button onClick={() => record({ method: "ide", ok: true, version: ideVersion.trim() || null })}>IDE로 올렸어요</button></div>
         </>}
-        <details className="fw-symptoms"><summary>잘 안 되면 (증상별로 할 일)</summary><ul>{symptoms(catalogId, board).map((s) => <li key={s.id}><b>{s.symptom}</b><ol>{s.next.map((n, i) => <li key={i}>{n}</li>)}</ol></li>)}</ul></details>
+        <details className="fw-symptoms"><summary>잘 안 되면 (증상별로 할 일)</summary><ul>{symptoms(guideId, board).map((s) => <li key={s.id}><b>{s.symptom}</b><ol>{s.next.map((n, i) => <li key={i}>{n}</li>)}</ol></li>)}</ul></details>
       </div>
       <NotesPanel notes={notes} />
     </div>

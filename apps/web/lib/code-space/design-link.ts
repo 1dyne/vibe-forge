@@ -1,3 +1,4 @@
+import { setupStepName } from "../linux-device";
 import { createHash } from "node:crypto";
 import { contractHeader, contractTs } from "../contract";
 import { boardCatalogId, boardFlashFor, detectVersion, sketchFor } from "../firmware-flash";
@@ -36,20 +37,20 @@ export const pinsFileFor = (project: Pick<LocalProject, "build">) => (platformOf
  * 코드가 놓이는 자리 하나. 장치를 따로 적은 설계면 장치마다 하나(units/<id>/),
  * 예전 프로젝트면 하나뿐이고(firmware/) 작업 공간 전체가 그 자리다.
  */
-export type CodeScope = { unit: DesignUnit; dir: string; multi: boolean; pins: PinAssignment[]; platform: FirmwarePlatform; pinsFile: string | null };
+export type CodeScope = { unit: DesignUnit; dir: string; multi: boolean; pins: PinAssignment[]; platform: FirmwarePlatform; pinsFile: string | null; /** 기기에 넣는 만들기 단계의 이름(리눅스) */ step?: string };
 
 export function scopesOf(project: Pick<LocalProject, "build">): CodeScope[] {
   const blueprint = project.build?.blueprint;
   if (!blueprint) return [];
   if (!hasUnits(blueprint)) {
     const unit = unitsOf(blueprint)[0];
-    return [{ unit, dir: "firmware/", multi: false, pins: pinsOf(project), platform: platformOf(project), pinsFile: pinsFileFor(project) }];
+    return [{ unit, dir: "firmware/", multi: false, pins: pinsOf(project), platform: platformOf(project), pinsFile: pinsFileFor(project), step: setupStepName(project) }];
   }
   return unitsOf(blueprint).map((unit) => {
     const dir = `units/${unit.id}/`;
     // 리눅스 장치는 핀을 쓸 때만 핀 파일을 둔다(카메라·USB만 쓰는 컴퓨터가 많다)
     const pinsFile = unit.platform === "arduino" ? `${dir}dalgrak_pins.h` : unit.platform === "linux" && !unit.firmware.pinAssignments.length ? null : `${dir}dalgrak_pins.py`;
-    return { unit, dir, multi: true, pins: unit.firmware.pinAssignments, platform: unit.platform, pinsFile };
+    return { unit, dir, multi: true, pins: unit.firmware.pinAssignments, platform: unit.platform, pinsFile, step: setupStepName(project) };
   });
 }
 export const isUnitLayout = (project: Pick<LocalProject, "build">) => hasUnits(project.build?.blueprint);
@@ -59,7 +60,7 @@ export const inScope = (scope: CodeScope, path: string) => !scope.multi || path.
 /** 이 장치를 달그락 안에서 컴파일할 수 있나. 못 하면 이유(사람과 AI에게 그대로 보인다) */
 export function compileNote(scope: CodeScope): { compilable: boolean; code: "linux" | "not_arduino" | null; why: string | null } {
   const { unit } = scope;
-  if (scope.platform === "linux") return { compilable: false, code: "linux", why: `${unit.name}(${unit.board})는 리눅스 컴퓨터라 컴파일하지 않아요. 보드에 구워 넣는 펌웨어가 아니라, 리눅스 위에서 파이썬 프로그램을 그대로 돌리기 때문이에요. ${scope.multi ? `만들기 탭의 '설정 넣기' 단계에서 파일 하나를 받아 기기로 옮겨 돌려요(${UPLOAD_LABEL[unit.upload.method]}).` : "만들기 탭의 '설정 넣기' 단계에서 파일 하나를 받아 기기로 옮겨 돌려요."} 달그락 서버는 이 프로그램을 실행하지 않아요.` };
+  if (scope.platform === "linux") return { compilable: false, code: "linux", why: `${unit.name}(${unit.board})는 리눅스 컴퓨터라 컴파일하지 않아요. 보드에 구워 넣는 펌웨어가 아니라, 리눅스 위에서 파이썬 프로그램을 그대로 돌리기 때문이에요. ${scope.multi ? `만들기 탭의 '${scope.step ?? "설정 넣기"}' 단계에서 파일 하나를 받아 기기로 옮겨 돌려요(${UPLOAD_LABEL[unit.upload.method]}).` : `만들기 탭의 '${scope.step ?? "설정 넣기"}' 단계에서 파일 하나를 받아 기기로 옮겨 돌려요.`} 달그락 서버는 이 프로그램을 실행하지 않아요.` };
   if (scope.platform === "micropython") return { compilable: false, code: "not_arduino", why: `${scope.multi ? `${unit.name}의 ` : "이 "}펌웨어는 파이썬(MicroPython)이라 컴파일하지 않아요. 묶음을 내려받아 보드에 그대로 복사해 올려요.` };
   return { compilable: true, code: null, why: null };
 }
@@ -173,7 +174,7 @@ export function generatedFiles(project: LocalProject, scope: CodeScope): Generat
 
 /** 실행 안내(run-guide)에 넘기는 장치 목록. 장치를 따로 적지 않은 프로젝트는 빈 배열 */
 export function runUnits(project: Pick<LocalProject, "build">): RunUnit[] {
-  return scopesOf(project).filter((s) => s.multi).map((s) => ({ id: s.unit.id, name: s.unit.name, dir: s.dir, platform: s.platform, how: UPLOAD_LABEL[s.unit.upload.method] }));
+  return scopesOf(project).filter((s) => s.multi).map((s) => ({ id: s.unit.id, name: s.unit.name, dir: s.dir, platform: s.platform, how: UPLOAD_LABEL[s.unit.upload.method], step: s.step }));
 }
 
 function readme(project: LocalProject, space: CodeSpace): string {

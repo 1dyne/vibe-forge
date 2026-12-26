@@ -1,10 +1,12 @@
 // 보드별 업로드 안내 (명세서 2차 v0.1 §8). 정해진 데이터. 보드 매니저 주소는 각 공식 문서 기준.
-export type UploadGuide = { boardName: string; package: string; managerUrl: string | null; select: string; port: string; errors: Array<{ symptom: string; fix: string }> };
+export type UploadGuide = { boardName: string; package: string; managerUrl: string | null; select: string; port: string; errors: Array<{ symptom: string; fix: string }>; /** 이 보드의 화면·센서·전원을 쓰는 데 드는 라이브러리 (IDE의 라이브러리 관리자에서 찾는 이름) */ library?: string };
 const COMMON = [
   { symptom: "포트가 안 보여요", fix: "데이터용 USB 케이블인지 확인하고(충전 전용 케이블이 많아요) 다른 USB 포트에 꽂아요." },
   { symptom: "업로드가 시간 초과로 실패해요", fix: "시리얼 모니터를 닫고, 보드·포트 선택을 다시 확인한 뒤 재시도해요." }
 ];
 export const UPLOAD_GUIDES: Record<string, UploadGuide> = {
+  // 값의 출처: docs.m5stack.com/en/arduino/arduino_board · /en/arduino/m5stickc_plus2/program, 보드 이름은 그 보드 매니저 목록(package_m5stack_index.json)에서 읽었다(2026-12-26). 실물로 올려 보지는 않았다
+  "m5stickc-plus2": { boardName: "M5Stack M5StickC Plus2", package: "M5Stack by M5Stack", managerUrl: "https://static-cdn.m5stack.com/resource/arduino/package_m5stack_index.json", select: "도구 → 보드 → M5Stack → M5StickCPlus2", port: "맥: 이름에 wchusbserial이나 wchmodem이 든 것 · 윈도: COM 번호", library: "M5StickCPlus2", errors: [...COMMON, { symptom: "포트가 없어요", fix: "보드의 USB 칩(CH9102) 드라이버를 M5Stack 문서(docs.m5stack.com)의 M5StickC Plus2 쪽에서 내려받아 설치해요." }, { symptom: "화면이 꺼져 있어요", fix: "보드 옆의 작은 전원 단추를 2초 누르고, 그래도 꺼져 있으면 USB를 꽂은 채 10분 둬요." }] },
   "arduino-uno-r3": { boardName: "Arduino UNO R3", package: "Arduino AVR Boards (기본 설치)", managerUrl: null, select: "도구 → 보드 → Arduino AVR Boards → Arduino Uno", port: "맥: /dev/cu.usbmodem… · 윈도: COM 번호", errors: [...COMMON, { symptom: "호환 보드에서 포트가 없어요", fix: "CH340 칩 호환 보드면 CH340 드라이버를 설치해요." }] },
   "arduino-nano": { boardName: "Arduino Nano", package: "Arduino AVR Boards (기본 설치)", managerUrl: null, select: "도구 → 보드 → Arduino Nano · 프로세서: ATmega328P (안 되면 Old Bootloader)", port: "맥: /dev/cu.usbserial… · 윈도: COM 번호", errors: [...COMMON, { symptom: "not in sync 오류", fix: "프로세서를 'ATmega328P (Old Bootloader)'로 바꿔요. 호환 보드는 CH340 드라이버도 확인해요." }] },
   "esp32-devkit-v1": { boardName: "ESP32 DevKit V1", package: "esp32 by Espressif Systems", managerUrl: "https://espressif.github.io/arduino-esp32/package_esp32_index.json", select: "도구 → 보드 → esp32 → ESP32 Dev Module", port: "맥: /dev/cu.usbserial… 또는 /dev/cu.SLAB… · 윈도: COM 번호", errors: [...COMMON, { symptom: "Connecting…… 에서 멈춰요", fix: "업로드가 시작될 때 보드의 BOOT 버튼을 누르고 있다가 'Writing'이 보이면 떼요." }, { symptom: "포트가 없어요", fix: "보드의 USB 칩(CP210x 또는 CH340)에 맞는 드라이버를 설치해요." }] },
@@ -13,4 +15,6 @@ export const UPLOAD_GUIDES: Record<string, UploadGuide> = {
   // 값의 출처: sam-stock-audit-mate/firmware/README.md (다인 PC에서 컴파일·업로드 확인한 설정)
   "m5stack-atoms3-lite": { boardName: "M5Stack ATOMS3 Lite", package: "esp32 by Espressif Systems (3.3.x)", managerUrl: "https://espressif.github.io/arduino-esp32/package_esp32_index.json", select: "도구 → 보드 → esp32 → M5AtomS3 (M5Atom은 다른 보드예요) · USB CDC On Boot: Enabled · Partition Scheme: 8M with spiffs (3MB APP/1.5MB SPIFFS)", port: "맥: /dev/cu.usbmodem… · 윈도: COM 번호", errors: [...COMMON, { symptom: "업로드가 시작되지 않아요", fix: "옆면 리셋 버튼을 LED가 초록이 될 때까지 2초쯤 누르면 다운로드 모드가 돼요. 올린 뒤 리셋을 짧게 한 번 눌러요." }, { symptom: "시리얼 모니터에 아무것도 안 나와요", fix: "도구 메뉴의 USB CDC On Boot이 Enabled인지 확인해요." }, { symptom: "내장 LED가 안 켜져요", fix: "PSRAM을 켰다면 꺼요. ATOMS3 Lite에는 PSRAM이 없고, 켜면 LED 핀(G35)을 가져가요." }] }
 };
+/** 부품 카드 없이 이름만 적힌 보드의 안내표 id */
+export const guideIdByName = (name: string | null | undefined): string | undefined => (name && /m5\s?stick\s?c?[\s-]*plus\s*2/i.test(name) ? "m5stickc-plus2" : undefined);
 export function uploadGuideFor(catalogId: string | undefined): UploadGuide | null { return catalogId ? UPLOAD_GUIDES[catalogId] ?? null : null; }
