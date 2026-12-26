@@ -16,6 +16,8 @@ export type ModelRequest = {
   effort?: Effort;
   /** 서버 쪽 맥락 덜어 내기(context editing, 베타). 있으면 베타 길(client.beta.messages)로 보낸다. context-trim.ts의 serverClearConfig */
   contextManagement?: ContextManagement;
+  /** 도구를 부르지 못하게 하고 글로만 답하게 한다(상한에 닿아 마지막 답을 쓰는 호출. loop.ts wrapUp). 도구 목록은 그대로 보낸다 */
+  noTools?: boolean;
 };
 /** Anthropic context editing의 요청 모양(문서의 clear_tool_uses_20250919 설정 그대로) */
 export type ContextManagement = { edits: Array<{ type: "clear_tool_uses_20250919"; trigger?: { type: "input_tokens"; value: number }; keep?: { type: "tool_uses"; value: number }; clear_at_least?: { type: "input_tokens"; value: number }; exclude_tools?: string[] }> };
@@ -86,6 +88,7 @@ export function anthropicModel(modelId: string, apiKey = process.env.ANTHROPIC_A
         tools: [...(request.serverTools ?? []), ...request.tools],
         messages: request.messages,
         ...(request.container ? { container: request.container } : {}),
+        ...(request.noTools ? { tool_choice: { type: "none" } } : {}),
         ...(effort ? { output_config: { effort } } : {}),
         ...(request.contextManagement ? { context_management: request.contextManagement, betas: [CONTEXT_MANAGEMENT_BETA] } : {})
       } as unknown as Anthropic.MessageStreamParams;
@@ -166,8 +169,11 @@ export function scriptedModel(steps: ScriptStep[], id = "scripted"): WebAiModel 
     async call(request, onText, onEvent) {
       calls.push({ ...request, messages: structuredClone(request.messages) });
       const raw = steps[Math.min(index++, steps.length - 1)];
-      const step = typeof raw === "function" ? raw(request) : raw;
+      let step = typeof raw === "function" ? raw(request) : raw;
       if (step.fail) throw new Error(step.fail);
+      // 도구를 못 부르는 호출(상한에 닿아 마지막 답을 쓰는 호출)에서는 실제 모델처럼 글로만 답한다.
+      // 정해진 응답이 도구만 부르는 것이면 한 줄 답으로 바꾼다. 함수로 준 응답은 요청을 보고 스스로 정했으므로 도구만 뗀다.
+      if (request.noTools && step.tools?.length) step = { ...step, tools: [], ...(typeof raw === "function" || step.text ? {} : { text: "여기까지 한 것을 정리했어요." }) };
       // 연습 모드에서 진행 표시(생각하는 중 → 도구 → 답을 쓰는 중)를 눈으로 볼 수 있게, 응답마다 잠깐 기다릴 수 있다. 기본은 기다리지 않는다.
       const pause = Number(process.env.WEB_AI_MOCK_STEP_MS) || 0;
       if (pause > 0 && id === "mock") await new Promise((resolve) => setTimeout(resolve, Math.min(pause, 5000)));

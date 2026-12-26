@@ -2,7 +2,7 @@
 import { IconBulb, IconCheck, IconWarn } from "./icons";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { LocalProject, TestCase } from "../lib/project-types";
-import { boardCatalogId, boardFlashFor, decideFlashPath, expectPattern, hasSketch, matchSerial, serialEvidence, serverCompiles, unsupportedBoardName, type BoardFlash } from "../lib/firmware-shared";
+import { boardCatalogId, boardFlashFor, decideFlashPath, expectPattern, FLASH_WAIT, hasSketch, matchSerial, serialEvidence, serverCompiles, unsupportedBoardName, type BoardFlash } from "../lib/firmware-shared";
 import { classifyLine, firmwareOf, lastFlash, notesOf, type FirmwareNotes } from "../lib/firmware-notes";
 import { hasUnits, unitsOf, UPLOAD_LABEL, type DesignUnit } from "../lib/units";
 import { unitFiles } from "../lib/units-linux";
@@ -24,18 +24,20 @@ type Line = { at: number; text: string };
 const MAX_LINES = 500;
 const idleCompile: CompileView = { state: "idle", status: [], problems: [], log: "", version: null, images: [] };
 
-type CompilePlace = { online: boolean; serverCompile: { available?: boolean; cores?: string[] } | null };
+type CompilePlace = { online: boolean; serverCompile: { available?: boolean; cores?: string[] } | null; /** 지금 다시 확인한다 */ recheck?: () => void; /** 한 번이라도 확인했는가. 확인 전에는 '못 올려요'라고 말하지 않는다 */ loaded?: boolean };
 /** 컴파일을 맡을 곳: 연결 앱이 켜져 있는지, 서버가 컴파일해 줄 수 있는지 */
 export function useCompilePlace(): CompilePlace {
   const [place, setPlace] = useState<CompilePlace>({ online: false, serverCompile: null });
+  const again = useRef<() => void>(() => {});
   useEffect(() => {
     let stop = false;
-    const check = () => fetch("/api/helper/status", { cache: "no-store" }).then((r) => r.ok ? r.json() : { online: false }).then((s) => { if (!stop) setPlace({ online: !!s.online, serverCompile: s.serverCompile ?? null }); }).catch(() => {});
+    const check = () => fetch("/api/helper/status", { cache: "no-store" }).then((r) => r.ok ? r.json() : { online: false }).then((s) => { if (!stop) setPlace({ online: !!s.online, serverCompile: s.serverCompile ?? null, loaded: true }); }).catch(() => {});
+    again.current = check;
     check();
     const t = setInterval(check, 10_000);
     return () => { stop = true; clearInterval(t); };
   }, []);
-  return place;
+  return { ...place, recheck: () => again.current() };
 }
 
 function Steps({ steps, title, slots = {} }: { steps: EasyStep[]; title: string; slots?: Record<string, ReactNode> }) {
@@ -143,7 +145,7 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
   const helperOnline = place.online;
   const [env, setEnv] = useState<{ webSerial: boolean; mobile: boolean } | null>(null);
   useEffect(() => { setEnv({ webSerial: !!serialApi(), mobile: isMobile() }); }, []);
-  const decision = env ? decideFlashPath({ ...env, helperOnline, serverCompile: serverCompiles(place.serverCompile, board), unsupportedBoard: unsupportedBoardName(project, unitId), board, hasSketch: hasSketch(project, unitId) }) : null;
+  const decision = env ? decideFlashPath({ ...env, helperOnline, serverCompile: !place.loaded || serverCompiles(place.serverCompile, board), unsupportedBoard: unsupportedBoardName(project, unitId), board, hasSketch: hasSketch(project, unitId) }) : null;
   const notes = notesOf(project, unitId);
   const [recorded, setRecorded] = useState(lastFlash(project, unitId));
 
@@ -253,12 +255,16 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
   return <section className="fw-flash" aria-label="펌웨어 올리기와 시리얼 창">
     {/* 올릴 코드가 아직 없으면 먼저 그것을 말한다(순서만 읽고 따라 하다 막히지 않게) */}
     {!hasSketch(project, unitId) && <p className="notice" role="status">올릴 코드가 아직 없어요. 코드가 준비되면 이 순서대로 올려요.</p>}
-    <div className={`fw-path ${path}`} role="status">
+    {path === "wait" ? <div className="fw-path wait" role="status">
+      <b>{FLASH_WAIT.title}</b>
+      <p>{FLASH_WAIT.reason}</p>
+      <button type="button" className="primary" onClick={() => place.recheck?.()}>{FLASH_WAIT.retry}</button>
+    </div> : <div className={`fw-path ${path}`} role="status">
       <b>{path === "web" ? "이 화면에서 바로 올릴 수 있어요" : forceIde ? "Arduino IDE로 올리는 길을 보여 드려요" : decision.title}</b>
       {!forceIde && decision.reasons.length > 0 && <ul>{decision.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
       {!forceIde && decision.fix && <p>{decision.fix}</p>}
       {decision.path === "web" && <button className="link-btn" onClick={() => setForceIde(!forceIde)}>{forceIde ? "이 화면에서 올리기로 돌아가기" : "Arduino IDE로 올릴래요"}</button>}
-    </div>
+    </div>}
     {recorded && <p className="muted fw-last">마지막으로 올린 것: {recorded.version ? `v${recorded.version} · ` : ""}{new Date(recorded.at).toLocaleString("ko-KR")} · {HOW[recorded.method] ?? recorded.method}</p>}
 
     <div className="fw-grid">
@@ -276,7 +282,7 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
               {flash.state === "done" && <p className="fw-ok" role="status">다 올렸어요. 아래 시리얼 창을 봐 주세요.</p>}
               {flash.state === "failed" && <p className="fw-problems" role="alert">올리지 못했어요: {flash.error}<br />‘잘 안 되면’의 ‘연결 중…에서 멈춰요’를 봐 주세요.</p>}</>
           }} />
-        </> : <>
+        </> : path === "wait" ? null : <>
           <Steps steps={ideSteps(catalogId, board)} title="Arduino IDE로 올리는 순서" />
           <div className="fw-action fw-ide-done"><label>올린 펌웨어 버전 <input value={ideVersion} placeholder="모르면 비워 두세요" onChange={(e) => setIdeVersion(e.target.value)} /></label>
             <button onClick={() => record({ method: "ide", ok: true, version: ideVersion.trim() || null })}>IDE로 올렸어요</button></div>

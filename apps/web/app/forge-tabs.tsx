@@ -17,11 +17,18 @@ import { closedUnbuilt, completeLabel, isComplete, releaseOf, triedEnough } from
 import { CONCEPT_ITEM_ID } from "../lib/concept";
 import type { JoEntry } from "../lib/jo-chat";
 import { durationText } from "../lib/shape/print-estimate";
+import { WIRING_HOW } from "../lib/carry-over";
 import BuildTab from "./build-guide/build-tab";
+import CalibrateCard from "./calibrate-card";
+import { hasScale } from "../lib/device/calibrate";
 import CardPrompt from "./card-prompt";
 import JoCartCard from "./jo-cart-card";
 import { MockupView } from "./mockup-view";
-import UploadCard from "./upload-card";
+import UploadCard, { CodeMakeCard } from "./upload-card";
+import { ConceptStage } from "./concept-view";
+import { productConcept } from "../lib/concept";
+import { CODE_MAKE_TEXT, needsCodeMake } from "../lib/turn-cost";
+import { hasSketch } from "../lib/firmware-shared";
 import { bedLine, type ShapeData, type ShapeState } from "./use-shape";
 import { IconAddCircle, IconBuild, IconCalendar, IconChat, IconCheck, IconClock, IconCube, IconDetail, IconFlag, IconHand, IconImagine, IconNext, IconPlug, IconPrepare, IconPrinter, IconRuler, IconSeed, IconStuck, IconSwap, IconThumb, IconTry, IconUndo, IconWarn, IconWon } from "./icons";
 
@@ -79,6 +86,14 @@ function MockupSlot({ project, shape, onDetail }: { project: LocalProject; shape
   const live = useMemo(() => liveConcept?.html ? { title: liveConcept.title, html: liveConcept.html } : null, [liveConcept?.id, liveConcept?.html]); // eslint-disable-line react-hooks/exhaustive-deps
   const sketch = [...concepts].reverse().find((c) => c.kind === "image" && c.image);
   const data = shape.data;
+  // 물건의 생김새를 그린 스케치가 설계 3D(겉 상자)보다 자세하면 그것을 먼저 보인다. 둘 다 있으면 '모양 | 치수'로 바꿔 본다
+  const product = productConcept(concepts, data?.record ? data.record.bodies.length : shape.failed || !(project.productForm || project.shapeRecord || project.preciseMockup) ? null : 0);
+  const [pick, setPick] = useState<"shape" | "size" | null>(null);
+  const showShape = !!product && (pick ?? "shape") === "shape";
+  if (product && (data?.record || showShape)) return <div data-call="mockup" data-main-3d={showShape ? "concept" : "mockup"}>
+    {data?.record && <div className="mock-switch" role="tablist" aria-label="3D 보기"><button type="button" role="tab" aria-selected={showShape} onClick={() => setPick("shape")}>모양</button><button type="button" role="tab" aria-selected={!showShape} onClick={() => setPick("size")}>치수</button></div>}
+    {showShape || !data?.record ? <ConceptStage concept={product} projectId={project.id} /> : <MockupView className="tab-mock" record={data.record} source={data.source} fit={data.fit ?? undefined} facts={data.facts.length ? data.facts : undefined} ownBed={data.ownBed} live={live} theme="light" />}
+  </div>;
   if (data?.record) return <div data-call="mockup"><MockupView className="tab-mock" record={data.record} source={data.source} fit={data.fit ?? undefined} facts={data.facts.length ? data.facts : undefined} ownBed={data.ownBed} live={live} theme="light" /></div>;
   if (!data && !shape.failed && (project.productForm || project.shapeRecord || project.preciseMockup)) return <div className="tab-empty is-loading" aria-busy="true" aria-label="목업 불러오는 중"><IconCube size={30} /></div>;
   if (sketch?.image) return <button type="button" className="mini-mock is-image" aria-label={`${sketch.title} 크게 보기`} onClick={() => onDetail(CONCEPT_ITEM_ID)}><img src={sketch.image.dataUrl} alt={sketch.title} /></button>;
@@ -107,8 +122,11 @@ function DeclareCard({ project }: { project: LocalProject }) {
   return <section className="tab-card ask-card" aria-label="기기 확인" data-call="declare">
     <header><IconPlug size={18} /><b>기기 확인</b></header>
     <p>부품 {parts.length}개{unknowns.length ? ` · 미확인 ${unknowns.length}` : ""}</p>
-    <ul className="sheet-parts">{parts.map((c) => <li key={c.ref}><span>{c.valueOrModel}</span><em>{c.ref}</em></li>)}</ul>
-    {unknowns.length > 0 && <p className="sheet-note">미확인: {unknowns.join(", ")}</p>}
+    {/* 선 자리를 모르는 부품: 고칠 때 꼭 필요한 것이라 처음에 알린다. 몰라도 막지 않는다 */}
+    {(project.existingDevice?.unknownWiring?.length ?? 0) > 0 && <details className="sheet-how"><summary>선 자리 모름 {project.existingDevice!.unknownWiring!.length}개 · 확인 방법</summary><p>{WIRING_HOW}. 몰라도 넘어갈 수 있어요.</p></details>}
+    {/* 부품 이름만 보인다. 회로 기록의 번호(U1, AMP1)와 달그락의 긴 메모는 화면에 올리지 않는다 */}
+    <ul className="sheet-parts">{parts.map((c) => <li key={c.ref}><span>{c.valueOrModel.replace(/\s*\((추정|가정)\)\s*$/, "")}</span>{/(추정|가정)\)\s*$/.test(c.valueOrModel) && <em>추정</em>}</li>)}</ul>
+    {unknowns.length > 0 && <details className="sheet-how"><summary>미확인 {unknowns.length}개 보기</summary><p>{unknowns.join(" · ")}</p></details>}
     <button type="button" className="tab-primary" disabled={busy} onClick={() => void declare()}>이미 만든 기기예요</button>
     {error && <p className="qa-error" role="alert">{error}</p>}
   </section>;
@@ -248,8 +266,9 @@ export function PrepareSurface({ project, started, shape, visitDate, onVisitDate
 }
 
 // ── 만들기 ──────────────────────────────────────────────────────────────────
-export function BuildSurface({ project, started, busy, onAsk, onDetail, onProject, onBoard, onJo, onBuilt, onTalk }: {
+export function BuildSurface({ project, started, busy, codeCost = null, onAsk, onDetail, onProject, onBoard, onJo, onBuilt, onTalk }: {
   project: LocalProject; started: boolean; busy: boolean;
+  /** '코드 만들기' 단추 위의 예상 비용 한 줄 */ codeCost?: { line: string; short: boolean } | null;
   /** 대장에게 말을 보낸다 (막혔어요, 아직이에요). 사진을 붙일 수 있다 */ onAsk: (text: string, photo?: { name: string; dataUrl: string }) => void;
   onDetail: (itemId?: string) => void; onProject: (p: LocalProject) => void;
   onBoard: (body: Record<string, unknown>) => Promise<unknown> | void;
@@ -280,8 +299,8 @@ export function BuildSurface({ project, started, busy, onAsk, onDetail, onProjec
     {/* 작업 목표 · 지금 단계 · 자리 목록 (app/build-guide). 가이드는 서버가 설계에서 바로 만든다 */}
     {/* 코드 올리기는 그 단계의 카드 안에 들어간다. 그 단계가 아닐 때는 목록 아래에 있다 */}
     <BuildTab project={project} projectId={project.id} revision={project.updatedAt} theme="light" onProject={onProject} onAsk={onAsk} onSkipAll={!qaOf(project).enabled && !isComplete(project) ? onBuilt : undefined}
-      uploadPending={uploadPending(project)}
-      flash={(project.build || project.codeSpace) ? <UploadCard project={project} onProject={onProject} onAsk={onAsk} onJo={onJo} onDetail={() => onDetail(project.testPlan ? "document:tests" : "document:code")} /> : null} />
+      uploadPending={uploadPending(project)} calibrate={hasScale(project) ? <CalibrateCard projectId={project.id} /> : null}
+      flash={needsCodeMake(!!project.build, hasSketch(project) || !!project.codeSpace) ? <CodeMakeCard busy={busy} cost={codeCost} onMake={() => onAsk(CODE_MAKE_TEXT)} /> : (project.build || project.codeSpace) ? <UploadCard project={project} onProject={onProject} onAsk={onAsk} onJo={onJo} onDetail={() => onDetail(project.testPlan ? "document:tests" : "document:code")} /> : null} />
   </div>;
 }
 

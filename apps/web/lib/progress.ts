@@ -69,7 +69,8 @@ export function projectProgress(project: LocalProject) {
     const issues = (qa?.issues ?? []).filter((i) => i.status === "open" || (i.fixedInVersion ?? 0) >= release.current);
     const resolved = issues.filter((i) => i.status !== "open").length;
     const items = qa?.enabled ? qa.items : [];
-    const answered = items.filter((i) => i.result).length;
+    // 실제로 해 본 확인만 센다. '지금은 못 봐요'(건너뜀)는 한 일이 아니다(통과 0인데 99%가 되지 않게)
+    const answered = items.filter((i) => i.result && i.result.status !== "skipped").length;
     const work = issues.length + items.length;
     const current: Stage = { key: "version", label: `v${release.current} 고치고 다시 확인`, status: "current", note: `문제 ${resolved}/${issues.length} 해결 · QA ${answered}/${items.length} 확인` };
     return { percent: work ? Math.min(99, Math.round(((resolved + answered) / work) * 100)) : 0, current, blocked: stages.some((s) => s.status === "blocked"), done: resolved + answered, total: work, version: release.current };

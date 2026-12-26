@@ -35,6 +35,11 @@ function ConceptLive({ concept }: { concept: ConceptSketch }) {
   </div>;
 }
 
+/** 상상하기의 큰 3D 자리에 쓰는 스케치 그림 (app/forge-tabs.tsx MockupSlot) */
+export function ConceptStage({ concept, projectId }: { concept: ConceptSketch; projectId: string }) {
+  return <Concept3D key={concept.id + concept.createdAt} concept={concept} projectId={projectId} />;
+}
+
 function Concept3D({ concept, projectId }: { concept: ConceptSketch; projectId: string }) {
   const [webgl, setWebgl] = useState(true);
   const [zoom, setZoom] = useState(1);

@@ -56,7 +56,10 @@ async function slot<T>(onWait: () => void, work: () => Promise<T>): Promise<T> {
 }
 
 /** 서버에서 컴파일하지 못할 때 알려 줄 다른 길 */
-const OTHER_WAYS = "내 컴퓨터에서 달그락 연결 앱을 켜면 그쪽에서도 컴파일할 수 있어요. 또는 묶음을 내려받아 Arduino IDE로 올릴 수 있어요.";
+/** 화면에 보이는 '할 일' 한 줄 (서버가 코드를 바꿔 주지 못할 때) */
+export const COMPILE_RETRY = "잠시 뒤 만들기 탭의 '코드 올리기'에서 '다시 시도'를 눌러 주세요.";
+// 대장에게: 사람에게 무엇을 어떻게 말할지. 브라우저로 올릴 수 있는 보드에 Arduino IDE 길을 권하지 않는다(비개발자는 거기서 멈춘다)
+const OTHER_WAYS = `사람에게는 한 줄로만 말해요: "지금은 코드를 올릴 수 없어요. 달그락 서버가 잠시 쉬고 있어요. ${COMPILE_RETRY}" 코드의 잘못이 아니에요. "지금 하실 일은 없어요"로 끝내지 않고, Arduino IDE로 올리는 길이나 연결 앱 설치는 사람이 먼저 물었을 때만 말해요.`;
 
 const SKETCH_EXT = /\.(ino|h|hpp|c|cc|cpp|S)$/i;
 export const MAX_FIRMWARE_BYTES = 400_000;
@@ -125,7 +128,7 @@ export const serverHasCore = (compiler: Pick<CompilerStatus, "available" | "isol
 
 /** 서버에서 컴파일하기 전에 보는 것: 그 보드의 지원 파일이 있는지, 이 사람의 횟수가 남았는지 */
 function serverRefusal(compiler: CompilerStatus, board: BoardFlash, userId: string, now?: number): Refused | null {
-  if (!serverHasCore(compiler, board)) return { status: "refused", code: "unavailable", reason: `${board.boardName}용 보드 지원 파일(${board.core})이 서버에 설치돼 있지 않아요. 지금 서버에서 컴파일할 수 있는 보드 종류: ${compiler.cores.join(", ")}. 이 보드는 연결 앱이나 Arduino IDE로 컴파일해 주세요.` };
+  if (!serverHasCore(compiler, board)) return { status: "refused", code: "unavailable", reason: `${board.boardName}용 보드 지원 파일(${board.core})이 서버에 설치돼 있지 않아요. 지금 서버에서 컴파일할 수 있는 보드 종류: ${compiler.cores.join(", ")}. ${OTHER_WAYS}` };
   const limited = rateReason(userId, now);
   return limited ? { status: "refused", code: "rate", reason: limited } : null;
 }
@@ -149,7 +152,7 @@ async function runOnServer(input: { userId: string; job: CompileJob; board: Boar
     const runs = state.runs.get(userId) ?? [];
     const at = runs.lastIndexOf(counted);
     if (at >= 0) { runs.splice(at, 1); state.runs.set(userId, runs); }
-    try { failCompile(job.id, userId, run.log, run.unavailable === "busy" ? "1분쯤 뒤에 다시 눌러 주세요." : OTHER_WAYS); } catch (error) { if (!(error instanceof CompileError)) throw error; }
+    try { failCompile(job.id, userId, run.log, run.unavailable === "busy" ? "1분쯤 뒤에 다시 눌러 주세요." : COMPILE_RETRY); } catch (error) { if (!(error instanceof CompileError)) throw error; }
     return { isolation: run.isolation, unavailable: { code: run.unavailable === "busy" ? "busy" : "unavailable", reason: `${run.log} ${OTHER_WAYS}` } };
   }
   if (run.timedOut) {
@@ -219,7 +222,7 @@ export async function compileCodeSpace(input: { userId: string; project: LocalPr
   if (pins.approved && pins.mismatches.length) return { status: "refused", code: "pins", reason: `${who}코드의 핀 번호가 사람이 승인한 회로와 달라서 컴파일하지 않았어요. 꼭 고쳐야 해요.\n${PIN_FIX}`, details: pins.mismatches.map((m) => m.text) };
   const compiler = await probeCompiler();
   const helperOnline = helperStatus(userId).online;
-  if (!compiler.available && !helperOnline) return { status: "refused", code: "unavailable", reason: `${compiler.reason ?? "지금은 서버에서 컴파일할 수 없어요."} 내 컴퓨터에서 달그락 연결 앱을 켜면 그쪽에서 컴파일해요. 또는 묶음을 내려받아 Arduino IDE로 올릴 수 있어요.` };
+  if (!compiler.available && !helperOnline) return { status: "refused", code: "unavailable", reason: `${compiler.reason ?? "지금은 서버에서 컴파일할 수 없어요."} ${OTHER_WAYS}` };
   if (compiler.available) {
     const refused = serverRefusal(compiler, board, userId, input.now);
     if (refused) return refused;

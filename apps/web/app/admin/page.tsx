@@ -9,8 +9,8 @@ type Plans = { tiers: Array<{ id: string; name: string; priceKrw: number; allowa
 type Invite = { id: string; label: string; maxUses: number; used: number; expiresAt: string | null; createdAt: string; disabledAt: string | null };
 type InviteState = { mode: "closed" | "invite" | "open"; joinUrl: string; invites: Invite[] };
 type Issued = { name: string; connectorUrl: string; dashboardUrl: string };
-type Spend = { today: number; month: number; sharedToday?: number; sharedMonth?: number; turnsToday: number; reserved: number; activeTurns: number; caps: { dayUsd: number; monthUsd: number; turnsPer10Min: number }; alerts: Array<{ at: string; kind: string; detail: string }>; model: string | null; live: boolean };
-const KIND: Record<string, string> = { day_cap: "하루 상한", month_cap: "한 달 상한", price_unknown: "모델·값 설정 없음", model_error: "모델 호출 실패" };
+type Spend = { today: number; month: number; sharedToday?: number; sharedMonth?: number; absorbedToday?: number; absorbedMonth?: number; turnsToday: number; reserved: number; activeTurns: number; caps: { dayUsd: number; monthUsd: number; turnsPer10Min: number }; alerts: Array<{ at: string; kind: string; detail: string }>; model: string | null; live: boolean };
+const KIND: Record<string, string> = { day_cap: "하루 상한", month_cap: "한 달 상한", price_unknown: "모델·값 설정 없음", model_error: "모델 호출 실패", no_answer: "답 없는 턴" };
 
 function CopyRow({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
@@ -91,8 +91,9 @@ export default function AdminPage() {
     <section className="admin-card">
       <h2>웹 안의 AI 지출</h2>
       {spend ? <>
-        <div className="admin-spend"><div><small>오늘</small><b>${spend.today.toFixed(2)}</b><small>상한 ${spend.caps.dayUsd} · {spend.turnsToday}턴</small></div><div><small>이번 달</small><b>${spend.month.toFixed(2)}</b><small>상한 ${spend.caps.monthUsd}</small></div><div><small>공용 캐시 쓰기</small><b>${(spend.sharedMonth ?? 0).toFixed(2)}</b><small>이번 달 · 오늘 ${(spend.sharedToday ?? 0).toFixed(2)}</small></div><div><small>진행 중</small><b>{spend.activeTurns}턴</b><small>잡아 둔 금액 ${spend.reserved.toFixed(2)}</small></div><div><small>모델</small><b style={{ fontSize: 13 }}>{spend.live ? spend.model ?? "설정 없음" : "연습 모드(mock)"}</b><small>계정당 10분에 {spend.caps.turnsPer10Min}턴</small></div></div>
+        <div className="admin-spend"><div><small>오늘</small><b>${spend.today.toFixed(2)}</b><small>상한 ${spend.caps.dayUsd} · {spend.turnsToday}턴</small></div><div><small>이번 달</small><b>${spend.month.toFixed(2)}</b><small>상한 ${spend.caps.monthUsd}</small></div><div><small>공용 캐시 쓰기</small><b>${(spend.sharedMonth ?? 0).toFixed(2)}</b><small>이번 달 · 오늘 ${(spend.sharedToday ?? 0).toFixed(2)}</small></div><div><small>답 없는 턴</small><b>${(spend.absorbedMonth ?? 0).toFixed(2)}</b><small>이번 달 · 오늘 ${(spend.absorbedToday ?? 0).toFixed(2)}</small></div><div><small>진행 중</small><b>{spend.activeTurns}턴</b><small>잡아 둔 금액 ${spend.reserved.toFixed(2)}</small></div><div><small>모델</small><b style={{ fontSize: 13 }}>{spend.live ? spend.model ?? "설정 없음" : "연습 모드(mock)"}</b><small>계정당 10분에 {spend.caps.turnsPer10Min}턴</small></div></div>
         <p className="muted">공용 캐시 쓰기는 모든 사용자에게 같은 도구 목록·지침을 캐시에 새로 쓴 값이에요. 사용자 잔액에서 빼지 않고 운영자가 내며, 위의 오늘·이번 달 지출에 들어 있어요.</p>
+        <p className="muted">답 없는 턴은 사람에게 쓸 답을 내지 못하고 끝난 턴이에요. 그 비용은 사용자 잔액에서 빼지 않고 운영자가 내며, 아래 기록에 남아요.</p>
         <p className="muted">상한은 Railway 변수 <code>WEB_AI_SPEND_CAP_DAY_USD</code>, <code>WEB_AI_SPEND_CAP_MONTH_USD</code>로 바꿔요. 상한에 닿으면 새 턴을 막고 아래에 남아요.</p>
         {spend.alerts.length > 0 ? <table className="user-table"><thead><tr><th>언제</th><th>무엇</th><th>내용</th></tr></thead><tbody>{spend.alerts.map((a, i) => <tr key={i}><td>{new Date(a.at).toLocaleString("ko-KR")}</td><td>{KIND[a.kind] ?? a.kind}</td><td><small>{a.detail}</small></td></tr>)}</tbody></table> : <p className="muted">상한에 닿은 기록이 없어요.</p>}
       </> : <p className="muted">불러오는 중…</p>}

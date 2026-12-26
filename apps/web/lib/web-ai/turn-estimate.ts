@@ -1,5 +1,6 @@
 import { turnLimits } from "./loop";
 import { cachedTurnStats, type TurnKind, type TurnSample } from "./spend-guard";
+import { codingLimits } from "../code-space/coding-turn";
 
 /**
  * 누르기 전에 보이는 어림: 무거운 턴 하나에 보통 드는 금액의 범위(달러, 사용자 몫)와 보통 걸리는 시간.
@@ -27,6 +28,17 @@ export function waitLine(sec: number): string {
   if (sec < 50) return "보통 1분 안";
   const low = Math.max(1, Math.floor(sec / 60)), high = Math.max(low + 1, Math.ceil(sec * 1.15 / 60));
   return `보통 ${low}~${high}분`;
+}
+
+/**
+ * 수정안을 승인한 뒤 대장이 새 코드를 쓰는 턴의 어림(달러). 승인 카드에 "예상 약 N원"으로 보인다.
+ * 보통 값은 WEB_AI_APPROVE_TYPICAL_USD(기본 0.8: 2026-12 사용자 테스트의 실제 값 0.815), 코딩 턴의 상한을 넘지 않는다.
+ */
+export function approveEstimate(): { usd: number; minUsd: number } {
+  const cap = codingLimits(turnLimits(false)).maxUsd;
+  const raw = Number(process.env.WEB_AI_APPROVE_TYPICAL_USD);
+  const usd = Math.min(cap, Number.isFinite(raw) && raw > 0 ? raw : 0.8);
+  return { usd, minUsd: turnEstimate("turn").minUsd };
 }
 
 export function turnEstimate(kind: TurnKind, samples: TurnSample[] = cachedTurnStats()[kind] ?? []): { minUsd: number; maxUsd: number; wait: string; /** 잰 표본에서 나왔는가(아니면 기본값) */ measured: boolean; samples: number } {

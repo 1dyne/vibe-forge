@@ -90,7 +90,7 @@ describe("이미 만든 기기를 고친다", () => {
     expect(partsList(p).rows.filter((r) => r.status !== "owned").map((r) => r.name)).toEqual([]);
     expect(shopGroups(p).flatMap((g) => g.lines)).toEqual([]);
 
-    const proposed = await tool("propose_design_change", { projectId: id, by: "chief", title: "20kg 로드셀과 휴대폰 알림", reason: "통이 무거워져서 20kg 로드셀로 바꾸고, 적으면 알림을 받고 싶다고 하셨어요.", changes: { circuit: { blueprint: v2(), review } } });
+    const proposed = await tool("propose_design_change", { projectId: id, by: "chief", title: "20kg 로드셀과 휴대폰 알림", reason: "통이 무거워져서 20kg 로드셀로 바꾸고, 적으면 알림을 받고 싶다고 하셨어요.", changes: { circuit: { blueprint: v2(), review, alreadyWired: ["U1.D32", "AMP1.DT", "U1.D33", "AMP1.SCK", "U1.D21", "DISP1.DATA", "U1.D22", "DISP1.CLK"] } } });
     expect(proposed.isError, proposed.content?.[0]?.text).toBeFalsy();
     // 대장이 받는 답은 진짜 단추를 말한다
     expect(proposed.content[0].text).toContain(PROPOSAL_WHERE);
@@ -120,7 +120,7 @@ describe("이미 만든 기기를 고친다", () => {
     expect([...carryDiff(p)!.changedRefs]).toEqual(["LC1"]);
     const steps = p.buildGuide!.guide.steps;
     expect(steps.map((s) => s.title).join(" | ")).toContain("다시 보정하기");
-    expect(steps.map((s) => s.title)).toEqual(["꺼내 놓기", "5kg 바형 로드셀 떼기", "저울 증폭기 선 다시 잇기", "로드셀 꽂기", "화면 선 다시 잇기", "합선 확인", "전원 넣기", "코드 올리기", "동작 확인", "다시 보정하기", "써 보기"]);
+    expect(steps.map((s) => s.title)).toEqual(["꺼내 놓기", "5kg 바형 로드셀 떼기", "로드셀 꽂기", "로드셀 달기", "합선 확인", "전원 넣기", "코드 올리기", "동작 확인", "다시 보정하기", "써 보기"]);
     // 확인할 것도 생긴다
     expect(p.testPlan?.cases.length ?? 0).toBeGreaterThan(0);
     // 와이파이를 쓰는 기기다: 올리기 카드에 와이파이 칸이 보인다

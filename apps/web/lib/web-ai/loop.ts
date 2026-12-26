@@ -31,12 +31,14 @@ import { NO_WEB, mergeSources, sourcesOf, webReserveUsd, webStatus, type Source,
 // 캐시: 앞부분(도구 + 바뀌지 않는 지침)은 prompt.ts가 단 표시(기본 1시간)를 그대로 쓰고, 턴 안에서는 마지막 사용자 메시지에
 // 5분 표시를 단다. 긴 턴에서 오래된 도구 결과를 덜어 내는 규칙은 context-trim.ts에 있다(생각 블록은 지우지 않는다).
 
-export type TurnLimits = { maxToolCalls: number; maxUsd: number; maxMs: number; maxTokensPerCall: number; /** 서버 도구가 쉬었다 이어 가는(pause_turn) 횟수의 상한. 기본 5 */ maxPauses?: number; /** 조수의 조사까지 합친 턴 전체의 비용 상한. 없으면 maxUsd와 같다(조수는 대장의 남은 몫 안에서만 쓴다) */ maxTotalUsd?: number };
+export type TurnLimits = { maxToolCalls: number; maxUsd: number; maxMs: number; maxTokensPerCall: number; /** 서버 도구가 쉬었다 이어 가는(pause_turn) 횟수의 상한. 기본 5 */ maxPauses?: number; /** 조수의 조사까지 합친 턴 전체의 비용 상한. 없으면 maxUsd와 같다(조수는 대장의 남은 몫 안에서만 쓴다) */ maxTotalUsd?: number; /** 상한에 닿았을 때 마지막 답을 쓰는 호출의 길이 상한. 기본은 maxTokensPerCall과 1,500 가운데 작은 쪽 */ wrapTokens?: number };
 export type StopReason = "tools" | "budget" | "time" | "refusal" | "max_tokens" | "web";
 export type TurnResult = {
   text: string;
-  /** 마지막 호출이 도구 없이 끝낸 답 글(사람에게 하는 마지막 말). 상한에서 멈췄거나 도구를 부르다 끝났으면 빈 글이다. text에는 도구 사이사이에 한 말까지 다 들어 있다 */
+  /** 마지막 호출이 도구 없이 끝낸 답 글(사람에게 하는 마지막 말). 상한에 닿으면 도구 없이 답만 쓰는 호출을 한 번 더 해서 채운다(wrapped). 그것도 못 했으면 빈 글이다. text에는 도구 사이사이에 한 말까지 다 들어 있다 */
   finalText: string;
+  /** 상한(도구 수·비용·시간·웹)에 닿아, 도구를 멈추고 마지막 답을 쓰게 한 턴 */
+  wrapped?: boolean;
   stopped: StopReason | null; toolCalls: Array<{ name: string; ok: boolean; error?: string }>; use: TokenUse;
   /** 사용자의 잔액에서 뺄 금액(조수 몫 포함). 공용 캐시 쓰기의 운영자 몫은 들어 있지 않다 */
   usd: number;
@@ -117,6 +119,9 @@ export const STOP_TEXT: Record<StopReason, string> = {
   max_tokens: "답이 길어져 중간에 멈췄어요.",
   web: "이번 답에서 웹을 찾아볼 수 있는 만큼 찾아봤어요."
 };
+
+/** 상한에 닿았을 때 마지막 답을 쓰게 하는 서버의 말. 이 호출은 도구를 부르지 못한다 */
+export const WRAP_NOTE = "(달그락 서버 알림: 이번 답에서 쓸 수 있는 도구·비용·시간이 거의 찼어요. 도구를 더 부르지 말고, 지금까지 한 것만으로 사람의 물음에 바로 답해요. 물은 것의 답을 먼저 쓰고, 된 것과 아직 안 된 것, 사람이 지금 할 일 하나를 짧게 말해요. 확인하지 못한 것은 지어내지 말고 확인하지 못했다고 말해요.)";
 
 export const WEB_LIMIT_NOTE = "(달그락 서버 알림: 이번 답에서 쓸 수 있는 웹 검색·링크 읽기 횟수를 다 썼어요. 더 찾지 말고 지금까지 확인한 것만으로 기록하고 답해요. 확인하지 못한 값은 지어내지 말고 확인하지 못했다고 적어요.)";
 
@@ -243,17 +248,51 @@ export async function runToolLoop(input: {
   };
   const context: ToolContext = { ...input.context, path: "web", research };
 
+  let wrapped = false;
   const finish = (reason: StopReason | null): TurnResult => {
     stopped = reason;
     return {
-      text: full, finalText: reason === null || reason === "max_tokens" ? finalText : "", stopped, toolCalls, use: briefs ? addUse(use, researchUse) : use, usd: round6(usd + researchUsd), sharedUsd: round6(shared + researchOperatorUsd), rounds, web: webUsed(), sources,
+      text: full, finalText: reason === null || reason === "max_tokens" || wrapped ? finalText : "", ...(wrapped ? { wrapped } : {}), stopped, toolCalls, use: briefs ? addUse(use, researchUse) : use, usd: round6(usd + researchUsd), sharedUsd: round6(shared + researchOperatorUsd), rounds, web: webUsed(), sources,
       ...(briefs ? { research: { briefs, usd: researchUsd, searches: researchUse.webSearches ?? 0, fetches: researchUse.webFetches ?? 0, use: researchUse } } : {}),
       ...(trimmed ? { trimmed } : {})
     };
   };
 
+  // 상한에 닿았을 때: 도구를 부르지 못하게 하고 마지막 답만 쓰게 하는 호출을 한 번 한다(돈을 내고 답이 없는 턴을 만들지 않는다).
+  // 이 호출의 몫은 도구를 쓰는 동안 미리 남겨 둔다(wrapReserve). 대화가 사용자 쪽 말(도구 결과)로 끝나 있을 때만 할 수 있다.
+  const wrapTokens = Math.min(input.limits.maxTokensPerCall, input.limits.wrapTokens ?? 1500);
+  const promptTokens = approxTokens(input.system) + approxTokens(input.tools);
+  /** 마지막 답 호출의 어림: tool_choice를 바꾸면 대화 부분은 캐시에서 읽지 못하므로 대화는 새로 쓰는 값으로 센다 */
+  const wrapCost = (extraTokens = 0) => costUsd(input.price, { input: 0, output: wrapTokens, cacheRead: Math.min(promptTokens, lastInput), cacheWrite: Math.max(0, lastInput - promptTokens) + pending + extraTokens });
+  const wrapUp = async (reason: StopReason): Promise<TurnResult> => {
+    const last = messages[messages.length - 1];
+    if (!last || last.role !== "user" || rounds === 0) return finish(reason);
+    const blocks: Anthropic.ContentBlockParam[] = typeof last.content === "string" ? [{ type: "text", text: last.content }] : [...last.content];
+    messages[messages.length - 1] = { role: "user", content: [...blocks, { type: "text", text: WRAP_NOTE }] };
+    let streamed = "";
+    input.onStatus("답을 쓰는 중");
+    input.onThink?.();
+    let reply: Awaited<ReturnType<WebAiModel["call"]>>;
+    try {
+      reply = await input.model.call({ system: input.system, tools: input.tools, messages: withCacheMark(messages), maxTokens: wrapTokens, signal: input.signal, noTools: true,
+        ...(web.tools.length ? { serverTools: web.tools } : {}), ...(container ? { container } : {}), ...(input.effort ? { effort: input.effort } : {}) },
+        (delta) => { if (!streamed && full) input.onDelta("\n\n"); streamed += delta; input.onDelta(delta); });
+    } catch (error) {
+      return { ...finish(reason), error };
+    }
+    rounds += 1;
+    use = addUse(use, { ...reply.usage, ...sharedOf(reply.usage, false) });
+    shared = sharedUsd(input.price, use);
+    usd = userUsd(input.price, use);
+    input.onSpend?.(round6(usd + researchUsd), shared);
+    const text = reply.content.some((block) => block.type === "tool_use") ? "" : textOf(reply.content);
+    if (text) { full += (full ? "\n\n" : "") + text; finalText = text; wrapped = true; }
+    sources = mergeSources(sources, sourcesOf(reply.content));
+    return finish(reason);
+  };
+
   for (;;) {
-    if (now() - started - researchMs > input.limits.maxMs) return finish("time");
+    if (now() - started - researchMs > input.limits.maxMs) return wrapUp("time");
     // 다음 호출의 어림: 앞서 읽은 것은 캐시로, 새로 붙은 것은 캐시 쓰기로, 출력은 상한의 절반을 쓴다고 본다.
     // 첫 호출은 캐시가 비어 있다고 보고 캐시 쓰기로 센다. 공용 앞부분만은 읽는 값으로 센다(쓰는 값은 운영자 몫). 어림이 남은 몫을 넘으면 부르지 않는다.
     const projected = rounds === 0
@@ -261,7 +300,13 @@ export async function runToolLoop(input: {
       : costUsd(input.price, { input: 0, output: expectedOutput, cacheRead: Math.max(0, lastInput - (readsFree ? prefixTokens : 0)), cacheWrite: pending });
     // 웹 몫: 아직 안 쓴 검색·읽기가 다음 호출에서 낼 수 있는 가장 큰 값(검색 요금 + 읽어 올 글의 토큰)을 더한다.
     const webReserve = web.tools.length ? webReserveUsd(web, input.price, webUsed()) : 0;
-    if (usd + projected + webReserve > input.limits.maxUsd || usd + researchUsd + projected > maxTotalUsd) return { ...finish("budget"), ...(rounds === 0 ? { needUsd: round6(projected + webReserve) } : {}) };
+    if (rounds === 0) {
+      if (usd + projected + webReserve > input.limits.maxUsd || usd + researchUsd + projected > maxTotalUsd) return { ...finish("budget"), needUsd: round6(projected + webReserve) };
+    } else {
+      // 도구를 더 쓰는 호출은, 그 뒤에 마지막 답을 쓸 몫까지 남을 때만 한다. 남지 않으면 지금 답을 쓰게 한다.
+      const after = wrapCost(expectedOutput + 2000);
+      if (usd + projected + webReserve + after > input.limits.maxUsd || usd + researchUsd + projected + after > maxTotalUsd) return wrapUp("budget");
+    }
 
     // 마지막 메시지에 캐시 표시를 달아, 같은 턴의 다음 호출이 앞부분을 캐시에서 읽게 한다.
     const request: ModelRequest = {
@@ -335,8 +380,8 @@ export async function runToolLoop(input: {
     if (note.length) limitNoted = true;
     messages.push({ role: "user", content: [...results, ...note] });
     pending = approxTokens(reply.content) + approxTokens(results);
-    if (overWeb) return finish("web");
-    if (toolCalls.length >= input.limits.maxToolCalls) return finish("tools");
+    if (overWeb) return wrapUp("web");
+    if (toolCalls.length >= input.limits.maxToolCalls) return wrapUp("tools");
     // 오래된 도구 결과 덜어 내기(우리 쪽): 다음 요청이 문턱을 넘을 때만 살펴보고, 한 번에 묶어서, 아끼는 값이 캐시를 다시 쓰는 값보다 클 때만 한다.
     if ((trim.mode === "dedupe" || trim.mode === "readonly") && lastInput + pending >= trim.triggerTokens) {
       const plan = planTrim(messages, resultMeta, trim);

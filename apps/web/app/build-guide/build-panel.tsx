@@ -12,7 +12,7 @@ import TodayOutcome from "./today-outcome";
 import s from "./build-guide.module.css";
 
 // 세 조각을 한 화면에 세운 것. 자료를 어디서 받고 어디로 보내는지는 모른다(use-build-guide.ts가 맡는다).
-export default function BuildPanel({ view, busy, error, theme, onNext, onStuck, onUnstuck, onSkipAll, flash, uploadPending, project }: {
+export default function BuildPanel({ view, busy, error, theme, onNext, onStuck, onUnstuck, onSkipAll, flash, calibrate, uploadPending, project }: {
   view: BuildView;
   busy?: boolean;
   error?: string | null;
@@ -25,6 +25,8 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onStuck, 
   onSkipAll?: () => void;
   /** 코드 올리기 카드. 올리는 단계에서는 그 단계 안에, 아니면 목록 아래에 놓는다 */
   flash?: ReactNode;
+  /** 보정 카드. 보정 단계에서 그 단계 안에 놓는다 (저울만) */
+  calibrate?: ReactNode;
   /** 올릴 코드를 아직 한 번도 안 올렸다: 올리는 단계의 '다음'이 '나중에 올릴게요'가 되고, 다 끝나도 조립 완료로 적지 않는다 */
   uploadPending?: boolean;
   /** 단계 그림(3D)을 지을 설계. 없으면 그림 한 장만 보인다 */
@@ -51,7 +53,7 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onStuck, 
       {view.today && <TodayOutcome today={view.today} />}
       {reviewView
         ? <CurrentStep current={reviewView} onNext={() => {}} onStuck={() => {}} visual={visual} review={{ onClose: () => setReviewId(null) }} />
-        : view.current && <CurrentStep current={view.current} busy={busy} error={error} onNext={onNext} onStuck={onStuck} onUnstuck={onUnstuck} slot={atFlash ? flash : null} nextLabel={atFlash && uploadPending ? "나중에 올릴게요" : undefined} visual={visual} />}
+        : view.current && <CurrentStep current={view.current} busy={busy} error={error} onNext={onNext} onStuck={onStuck} onUnstuck={onUnstuck} slot={atFlash ? flash : view.current.step.id === "check:recalibrate" ? calibrate ?? null : null} nextLabel={atFlash && uploadPending ? "나중에 올릴게요" : undefined} visual={visual} />}
       {view.finished && (uploadPending
         ? <><div className={s.done} data-pending="true" role="status"><IconWrench size={20} />코드 올리기 남음</div>{flash}</>
         : <div className={s.done} role="status"><IconCheck size={20} />조립 완료</div>)}

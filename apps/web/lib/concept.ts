@@ -40,6 +40,17 @@ export type ConceptPart = {
   color?: string;
   note?: string;
 };
+/**
+ * 상상하기의 큰 3D 자리에 먼저 보일 것: 물건의 생김새를 그린 가장 최근의 3D 스케치.
+ * 설계에서 나온 3D(겉 상자와 안의 부품)는 치수를 보는 그림이라, 로봇처럼 생김새가 있는 물건은 빈 유리 상자로만 보인다.
+ * 스케치의 도형 수가 설계 3D의 몸체 수보다 많으면 스케치가 물건을 더 잘 보여 준다고 보고 그것을 먼저 보인다. 설계 3D가 없으면 스케치를 보인다.
+ */
+export function productConcept(concepts: ConceptSketch[] | undefined, mockupBodies: number | null): ConceptSketch | null {
+  const sketch = [...(concepts ?? [])].reverse().find((c) => c.kind === "3d" && (c.parts?.length ?? 0) > 0) ?? null;
+  if (!sketch) return null;
+  return mockupBodies == null || (sketch.parts?.length ?? 0) > mockupBodies ? sketch : null;
+}
+
 export type ConceptSketch = {
   id: string;
   title: string;

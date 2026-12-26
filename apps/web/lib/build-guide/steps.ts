@@ -1,6 +1,7 @@
 import { findCard, type PartCard } from "../parts/catalog";
 import { resolvePin } from "../parts/rules";
 import { josa } from "../josa";
+import { isLoadCell, mountLines } from "../parts/loadcell";
 import { carryDiff, type CarryDiff } from "../carry-over";
 import type { CircuitComponent, CircuitNet, HousingRegion, JoinMethod, LocalProject } from "../project-types";
 import { isWearable } from "../scope";
@@ -47,6 +48,8 @@ export type StepContext = {
   /** 납땜 한 자리에 드는 시간(분) */
   perJoint: number;
   domains: Set<SafetyDomain>;
+  /** 이미 만든 기기를 고치는 중: 실물의 선 색을 모르므로 색을 지어내지 않는다("선 하나") */
+  updating?: boolean;
 };
 
 export function contextOf(project: P): StepContext {
@@ -117,15 +120,20 @@ function namer(components: CircuitComponent[]) {
     const [ref, ...rest] = end.split(".");
     const pin = rest.join(".");
     const cp = resolvePin(cardOf(ref), pin);
-    const printed = cp?.name ?? pin;
-    const label = printed === "+" || printed === "-" ? `${printed}극` : cp?.physical?.length ? `${printed}(${cp.physical[0]}번)` : printed;
+    // 사람이 부른 글자가 먼저다: "D16"이라고 적혔으면 카드의 다른 이름(RX2)으로 바꿔 부르지 않는다. 숫자만 적힌 것(32)은 카드의 인쇄 이름(D32)을 쓴다
+    const own = !!cp && /^(D|G|GPIO|IO|A)\d+$/i.test(pin) && cp.name.toUpperCase() !== pin.toUpperCase();
+    const printed = own ? pin : cp?.name ?? pin;
+    // 같은 이름이 여럿인 핀의 구분 번호(GND.1, GND.2)는 보드에 적힌 글자가 아니다
+    const marking = printed.replace(/^(GND|VCC|VIN|3V3|5V)\.\d+$/i, "$1");
+    const label = printed === "+" || printed === "-" ? `${printed}극` : cp?.physical?.length ? `${marking}(${cp.physical[0]}번)` : marking;
     const plain = plainPartName(byRef.get(ref), cardOf(ref));
     return { ref, pin, label, partName: partName(ref), ...(leadColor(printed) ? { lead: true } : {}), ...(plain ? { plain } : {}), ...(isPad(cardOf(ref), pin) ? { pad: true } : {}) };
   };
   return { byRef, cardOf, isBoard, partName, pinOf };
 }
 
-const pinText = (p: GuidePin) => (p.lead ? `${p.partName} ${colorName(leadColor(p.label)!)} 선` : `${p.partName} ${p.label}`);
+// 보드의 글자는 사람이 실물과 맞춰 볼 때만 필요하다: "HX711의 'E+' 자리"처럼 인쇄된 글자임을 밝혀 쓴다
+const pinText = (p: GuidePin) => (p.lead ? `${p.partName} ${colorName(leadColor(p.label)!)} 선` : /극$/.test(p.label) ? `${p.partName} ${p.label}` : `${p.partName}의 '${p.label}' 자리`);
 const part = (ref: string, name: string) => ({ ref, name });
 
 type Method = "solder" | "socket" | "cable" | "breadboard" | "jumper";
@@ -178,10 +186,13 @@ export function reachable(link: Link): Link | null {
 }
 
 /** 단계 제목: 핀 이름이 아니라 "무엇을(어느 선을) 어떻게"로 쓴다. 예: 진동 드라이버 빨간선 잇기, 전지 빨간선 납땜 */
-function wireTitle(c: GuideConnection, verb: "잇기" | "납땜"): string {
+function wireTitle(c: GuideConnection, verb: "잇기" | "납땜", plainWire = false): string {
   const lead = c.to.lead ? c.to : c.from.lead ? c.from : null;
   const who = lead ?? (c.to.plain === "보드" && c.from.plain !== "보드" ? c.from : c.to);
-  return `${who.plain ?? who.partName.split(" ")[0].slice(0, 8)} ${colorName(lead ? leadColor(lead.label)! : c.color)}선 ${verb}`;
+  const name = who.plain ?? who.partName.split(" ")[0].slice(0, 8);
+  // 고치는 중이고 부품에서 나온 선이 아니면 색을 모른다: 어느 자리의 선인지로 부른다
+  if (!lead && plainWire) return `${name} ${who.label} 선 ${verb}`;
+  return `${name} ${colorName(lead ? leadColor(lead.label)! : c.color)}선 ${verb}`;
 }
 
 /** 제목이 핀·갈래 이름 그대로인가(BAT- 잇기, 2 잇기, A 납땜, VDD 연결). 사람이 읽는 제목이 아니다 */
@@ -208,11 +219,12 @@ function connectionStep(link: Link, ctx: StepContext): GuideStep {
   const parts = [part(from.ref, from.partName), part(to.ref, to.partName)];
   const lead = to.lead ? to : from.lead ? from : null;
   const other = lead === to ? from : to;
+  const wire = ctx.updating ? "선 하나로" : `${colorName(color)} 선으로`;
   if (solder) {
     const joints = lead ? 1 : 2;
     return step({
-      id, kind: "solder", origin: "circuit", title: wireTitle(link.connection, "납땜"),
-      action: lead ? `${josa(pinText(lead), "을를")} ${pinText(other)}에 납땜해요.` : `${colorName(color)} 선으로 ${josa(pinText(to), "과와")} ${josa(pinText(from), "을를")} 납땜해요.`,
+      id, kind: "solder", origin: "circuit", title: wireTitle(link.connection, "납땜", ctx.updating),
+      action: lead ? `${josa(pinText(lead), "을를")} ${pinText(other)}에 납땜해요.` : `${wire} ${josa(pinText(to), "과와")} ${josa(pinText(from), "을를")} 납땜해요.`,
       parts, connections: [link.connection], tools: ["인두", "실납"], joints, minutes: joints * ctx.perJoint + 1,
       where: ctx.hasIron ? "any" : "makerspace",
       doneLook: "납이 반짝이고, 당겨도 안 빠져요.",
@@ -221,8 +233,8 @@ function connectionStep(link: Link, ctx: StepContext): GuideStep {
     });
   }
   return step({
-    id, kind: "wire", origin: "circuit", title: wireTitle(link.connection, "잇기"),
-    action: lead ? `${josa(pinText(lead), "을를")} ${pinText(other)}에 꽂아요.` : `${colorName(color)} 선으로 ${josa(pinText(to), "과와")} ${josa(pinText(from), "을를")} 이어요.`,
+    id, kind: "wire", origin: "circuit", title: wireTitle(link.connection, "잇기", ctx.updating),
+    action: lead ? `${josa(pinText(lead), "을를")} ${pinText(other)}에 꽂아요.` : `${wire} ${josa(pinText(to), "과와")} ${josa(pinText(from), "을를")} 이어요.`,
     parts, connections: [link.connection], tools: link.method === "breadboard" ? ["브레드보드", "점퍼선"] : ["점퍼선"], minutes: 2,
     doneLook: "끝까지 들어가고, 흔들어도 안 빠져요.",
     mistake: "옆 칸에 꽂기 쉬워요."
@@ -231,7 +243,9 @@ function connectionStep(link: Link, ctx: StepContext): GuideStep {
 
 function plugStep(owner: string, hub: string, links: Link[], method: "socket" | "cable"): GuideStep {
   const a = links[0].connection.to, b = links[0].connection.from;
-  const first = `${a.label}↔${b.label}`;
+  // 선 색은 우리말로, 보드 글자는 따옴표로: "빨간 선을 'E+' 자리"
+  const side = (p: GuidePin) => (leadColor(p.label) ? `${colorName(leadColor(p.label)!)} 선` : `'${p.label}'`);
+  const first = leadColor(a.label) || leadColor(b.label) ? `${josa(side(leadColor(a.label) ? a : b), "을를")} ${side(leadColor(a.label) ? b : a)} 자리` : `${a.label}↔${b.label}`;
   return step({
     id: `plug:${slug(owner)}-${slug(hub)}`, kind: "place", origin: "circuit", title: method === "cable" ? `${a.plain ?? a.partName} 케이블 잇기` : `${a.plain ?? a.partName} 꽂기`,
     action: method === "cable" ? `${josa(a.partName, "과와")} ${josa(b.partName, "을를")} 케이블로 이어요.` : `${josa(a.partName, "을를")} ${b.partName}에 꽂아요.`,
@@ -467,6 +481,8 @@ function electronicsFromAssembly(project: P, ctx: StepContext): GuideStep[] {
 }
 
 /** 코드 올리기와 함께 돌려 보기. 테스트 계획이 있으면 그 테스트를 한 단계씩 쓴다 */
+/** 동작 설명에서 괄호 안의 핀·주소 메모를 뗀다 */
+export const plainBehavior = (text: string) => text.replace(/\s*\([^()]*(?:GPIO|=|0x[0-9a-f]+|\b(?:DT|SCK|SDA|SCL|I2C|SPI|UART)\b)[^()]*\)/gi, "").replace(/\s{2,}/g, " ").trim();
 function softwareSteps(project: P): GuideStep[] {
   const blueprint = project.build?.blueprint;
   if (!blueprint) return [];
@@ -503,7 +519,8 @@ function softwareSteps(project: P): GuideStep[] {
       check: { how: "behavior", meter: null, probes: [], expect: "이어졌다는 표시(불빛이나 화면 글)가 나와요.", ifNot: "본 것을 그대로 적어 주세요.", guards: ["flash"] },
       doneLook: "이어졌다는 표시가 나와요.", mistake: "멀리 두거나 금속 위에 두면 잘 안 이어져요."
     }));
-    const behavior = sentences(blueprint.firmware?.behavior ?? "")[0]?.slice(0, 60) || "하기로 한 대로 움직여요.";
+    // 동작 설명에 섞인 개발 메모(핀 번호, 주소)는 뗀다: "HX711(DT=GPIO16, SCK=GPIO4)로 …" → "HX711로 …"
+    const behavior = sentences(plainBehavior(blueprint.firmware?.behavior ?? ""))[0]?.slice(0, 60) || "하기로 한 대로 움직여요.";
     out.push(step({
       id: "check:together", kind: "check", origin: "tests", title: "동작 확인",
       action: "전원을 넣고, 하기로 한 일을 한 번 시켜 봐요.", parts: boardPart, minutes: 5,
@@ -602,8 +619,9 @@ function housingSteps(project: P, jobs: PrintJob[], hasElectronics: boolean, pri
 function tryoutStep(ctx: StepContext, needsPrint: boolean): GuideStep {
   return step({
     id: "tryout", kind: "tryout", origin: "tests", title: "써 보기",
+    // 손에 드는 물건인지는 모른다. 몸에 차는 것만 따로 말하고, 나머지는 쓰는 자리에서 써 본다(저울을 손에 들라고 하지 않는다)
     action: ctx.domains.has("wearable") ? "몸에 차고 5분 써 봐요." : "쓸 자리에 두고 5분 써 봐요.", minutes: 10,
-    doneLook: "좋은 점 하나, 불편한 점 하나를 말할 수 있어요.", mistake: ctx.domains.has("wearable") ? "무게와 조이는 느낌도 봐요." : "손이 닿는 곳과 선이 걸리는 곳도 봐요.",
+    doneLook: "좋은 점 하나, 불편한 점 하나를 말할 수 있어요.", mistake: ctx.domains.has("wearable") ? "무게와 닿는 느낌도 봐요." : "평소 쓰는 대로 해 봐요.",
     safety: ctx.domains.has("wearable") ? [{ domain: "wearable", line: SAFETY_LINE.wearable }] : [], ...(needsPrint ? { needs: "print" as const } : {})
   });
 }
@@ -629,6 +647,15 @@ function changedOnly(electronics: GuideStep[], carry: CarryDiff): GuideStep[] {
   }
   return out;
 }
+/** 로드셀을 새로 달 때: 방향과 고정하는 곳, 넘기면 안 되는 무게 (lib/parts/loadcell.ts) */
+function mountLoadCell(project: P, carry: CarryDiff): GuideStep[] {
+  const cells = (project.build?.blueprint.components ?? []).filter((c) => carry.changedRefs.has(c.ref) && isLoadCell(c));
+  return cells.map((c) => step({
+    id: `mount:${slug(c.ref)}`, kind: "place", origin: "circuit", title: "로드셀 달기", action: "새 로드셀을 화살표가 아래를 보게, 양 끝만 고정해요.", minutes: 10,
+    lines: mountLines(c), parts: [part(c.ref, c.valueOrModel.replace(/\s*\(.*$/, ""))], tools: ["드라이버"],
+    doneLook: "가운데가 떠 있고, 눌렀다 놓으면 제자리로 와요.", mistake: "가운데가 바닥에 닿으면 무게가 틀려요."
+  }));
+}
 const MEASURING = /로드셀|load ?cell|hx711|nau7802|저울/i;
 /** 재는 부품이 바뀌었으면 코드를 올린 뒤에 다시 보정한다 */
 function recalibrate(project: P, carry: CarryDiff): GuideStep[] {
@@ -636,8 +663,8 @@ function recalibrate(project: P, carry: CarryDiff): GuideStep[] {
   const hit = [...components.filter((c) => carry.changedRefs.has(c.ref)), ...carry.removed].filter((c) => MEASURING.test(`${c.catalogId ?? ""} ${c.valueOrModel}`));
   if (!hit.length) return [];
   return [step({
-    id: "check:recalibrate", kind: "check", origin: "tests", title: "다시 보정하기", action: "빈 상태에서 0을 맞추고, 무게를 아는 물건을 올려 값을 맞춰요.", minutes: 10,
-    lines: ["아무것도 올리지 않고 0을 맞춰요.", "무게를 아는 물건(예: 500g)을 올려요.", "화면의 값이 그 무게와 같아질 때까지 맞춰요."],
+    id: "check:recalibrate", kind: "check", origin: "tests", title: "다시 보정하기", action: "아래 '보정' 카드에서 [영점]을 누르고, 아는 무게를 올려 [맞추기]를 눌러요.", minutes: 10,
+    lines: ["저울을 USB로 꽂고 아래 '보정' 카드에서 [저울 연결]을 눌러요.", "아무것도 올리지 않고 [영점]을 눌러요.", "무게를 아는 물건(예: 500ml 생수 약 500g)을 올리고, 그 무게를 적어 [맞추기]를 눌러요."],
     check: { how: "behavior", meter: null, probes: [], expect: "아는 무게를 올리면 그 값이 나와요.", ifNot: "값이 계속 흔들리면 선이 헐거운지 봐요.", guards: ["flash"] },
     doneLook: "아는 무게를 올리면 그 값이 나와요.", mistake: "예전 보정값은 맞지 않아요."
   })];
@@ -664,6 +691,8 @@ export function generateSteps(project: P, jobs: PrintJob[], printWhere: "makersp
   const hasCircuit = !!blueprint?.components.length;
   const fromAssembly = !!project.assembly?.steps.length;
   const source = fromAssembly ? "assembly" : hasCircuit ? "circuit" : "housing_only";
+  // 다음 버전(앞 버전의 실물을 고친다)이면 실물의 선 색을 모른다
+  if (!fromAssembly && carryDiff(project)) ctx.updating = true;
   const electronics = fromAssembly ? electronicsFromAssembly(project, ctx) : hasCircuit ? electronicsFromCircuit(project, ctx) : [];
   if (hasCircuit && !fromAssembly && !blueprint!.nets.length) notes.push("회로에 연결(nets)이 없어 배선 단계를 만들지 못했어요.");
   const software = hasCircuit ? softwareSteps(project) : [];
@@ -696,6 +725,8 @@ export function generateSteps(project: P, jobs: PrintJob[], printWhere: "makersp
   const carry = fromAssembly ? null : carryDiff(project);
   const kept = carry ? changedOnly(bench, carry) : bench;
   if (carry) { const refs = new Set(kept.flatMap((s) => s.parts.map((p) => p.ref))); prepare.parts = prepare.parts.filter((p) => refs.has(p.ref)); prepare.tools = [...new Set([...prints, ...kept, ...software, ...bodyFromGuide, ...housingLeft].flatMap((s) => s.tools))]; if (!prepare.parts.length) prepare.action = "도구를 꺼내 놓고, 기기의 전원을 빼요."; notes.push(`v${carry.version}에서 바뀐 곳만 담았어요.`); }
+  // 로드셀 달기는 선을 이은 바로 뒤, 전원을 넣는 확인 앞에 둔다
+  if (carry) { const mount = mountLoadCell(project, carry); const at = kept.findIndex((s) => s.kind === "check"); kept.splice(at < 0 ? kept.length : at, 0, ...mount); }
   const steps = [prepare, ...prints, ...kept, ...software, ...(carry ? recalibrate(project, carry) : []), ...body, tryoutStep(ctx, housingLeft.some((s) => s.needs === "print"))];
   // 같은 id가 둘이면 뒤의 것에 번호를 붙인다
   const seen = new Map<string, number>();

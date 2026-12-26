@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ENTRY_ASK, entryLabel, type JoEntry, type JoMessage, type JoState, type MyWork } from "../lib/jo-chat";
+import MessageText from "./message-text";
 import styles from "./jo-chat.module.css";
 
 // 조와의 채팅. 대장과의 대화와 따로 뜨는 독립 부품이다. 프로젝트 화면에서는 app/jo-sheet.tsx가 서랍으로 띄운다.
@@ -33,7 +34,8 @@ export type JoChatProps = {
   initialTab?: JoTab;
 };
 
-type View = { jo: JoState; entries: JoEntry[]; myWork: MyWork };
+type View = { jo: JoState; entries: JoEntry[]; myWork: MyWork; /** 달러 → 원 */ usdKrw?: number; /** 물으면 잔액에서 빠질 때: 한 번 묻기의 어림(달러) */ ask?: { minUsd: number; maxUsd: number } };
+const won = (usd: number, rate = 1400) => { const w = Math.round(usd * rate); return w < 10 ? "10원 미만" : `약 ${w.toLocaleString("ko-KR")}원`; };
 export type JoTab = "chat" | "memo" | "learned" | "work";
 type Tab = JoTab;
 const KIND: Record<JoEntry["kind"], string> = { term: "낱말", activity: "한 일", fix: "고침" };
@@ -80,7 +82,8 @@ export function JoChat({ projectId, entry, onClose, onHandOff, onChange, memos, 
       if (!r.ok) throw new Error(b.error ?? "지금은 안 돼요. 잠시 뒤 다시 해 주세요.");
       if (b.jobId) { await follow(b.jobId); await refresh(); }
       if (body.action === "handoff") onHandOff?.();
-    } catch (e) { setError(e instanceof Error ? e.message : "지금은 안 돼요."); }
+      return true;
+    } catch (e) { setError(e instanceof Error ? e.message : "지금은 안 돼요."); await refresh(); return false; }
     finally { setLive(""); setBusy(false); }
   }, [url, take, follow, refresh, onHandOff]);
 
@@ -97,7 +100,8 @@ export function JoChat({ projectId, entry, onClose, onHandOff, onChange, memos, 
 
   const messages = view?.jo.messages ?? [];
   const last = messages.at(-1);
-  const send = () => { const said = text.trim(); if (!said || busy) return; setText(""); void post({ action: "ask", text: said }); };
+  // 답을 못 받으면 물음을 입력칸에 되돌려 놓는다(서버는 답 없는 물음을 기록에서 지운다). 다시 누르면 다시 묻는다.
+  const send = () => { const said = text.trim(); if (!said || busy) return; setText(""); void post({ action: "ask", text: said }).then((ok) => { if (!ok) setText((now) => now || said); }); };
   const chip = (m: JoMessage) => m.handoff
     ? <button className={styles.chip} disabled={busy} onClick={() => void post({ action: "handoff", messageId: m.id })}>대장에게 넘기기</button>
     : m.more ? <button className={styles.chip} disabled={busy} onClick={() => void post({ action: "more", messageId: m.id })}>{m.more.label}</button> : null;
@@ -117,8 +121,8 @@ export function JoChat({ projectId, entry, onClose, onHandOff, onChange, memos, 
       {tab === "chat" && <>
         <div className={styles.list}>
           {!messages.length && !busy && !live && <p className={styles.hello}>모르는 말, 궁금한 까닭을 물어보세요.</p>}
-          {messages.map((m) => <div key={m.id} className={`${styles.msg} ${m.role === "user" ? styles.mine : ""}`}>{m.text}</div>)}
-          {live && <div className={styles.msg}>{live}</div>}
+          {messages.map((m) => <div key={m.id} className={`${styles.msg} ${m.role === "user" ? styles.mine : ""}`}>{m.role === "jo" ? <MessageText text={m.text} /> : m.text}{m.role === "jo" && m.usd ? <small className={styles.cost}>이번 답 {won(m.usd, view?.usdKrw)}</small> : null}</div>)}
+          {live && <div className={styles.msg}><MessageText text={live} /></div>}
           {busy && !live && <div className={`${styles.msg} ${styles.empty}`} aria-label="답하는 중">…</div>}
           <div ref={end} />
         </div>
@@ -130,6 +134,7 @@ export function JoChat({ projectId, entry, onClose, onHandOff, onChange, memos, 
           ))}
         </div>
         {error && <div className={styles.error} role="alert">{error}</div>}
+        {view?.ask && <p className={styles.fee}>한 번 묻기 약 {Math.round(view.ask.minUsd * (view.usdKrw ?? 1400))}~{Math.round(view.ask.maxUsd * (view.usdKrw ?? 1400))}원</p>}
         <form className={styles.form} onSubmit={(e) => { e.preventDefault(); send(); }}>
           <input value={text} onChange={(e) => setText(e.target.value)} maxLength={600} placeholder="조에게 묻기" aria-label="조에게 묻기" />
           <button className={styles.send} disabled={busy || !text.trim()}>묻기</button>

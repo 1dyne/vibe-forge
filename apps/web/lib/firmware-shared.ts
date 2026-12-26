@@ -96,7 +96,9 @@ export type FlashEnv = {
   /** 컴파일할 Arduino 펌웨어(.ino)가 있는가 */
   hasSketch: boolean;
 };
-export type FlashPath = { path: "web" | "ide"; title: string; reasons: string[]; fix: string | null };
+/** wait = 이 화면에서 올릴 수 있는 보드인데 지금은 코드를 바꿔 줄 곳이 없다. IDE 길로 떨어뜨리지 않고 '다시 시도'로 기다린다 */
+export type FlashPath = { path: "web" | "ide" | "wait"; title: string; reasons: string[]; fix: string | null };
+export const FLASH_WAIT = { title: "지금은 올릴 수 없어요", reason: "달그락 서버가 잠시 쉬고 있어요. 코드 문제가 아니에요.", retry: "다시 시도" } as const;
 
 /**
  * 화면이 스스로 고르는 길. web = 이 화면에서 컴파일·올리기·시리얼까지, ide = Arduino IDE를 따라 하는 길.
@@ -113,6 +115,8 @@ export function decideFlashPath(env: FlashEnv): FlashPath {
   else if (!env.board.browserFlash) add(`${env.board.boardName}는 아직 브라우저에서 올리기를 지원하지 않아요. 지금은 ESP32 계열 보드만 돼요.`, null);
   if (!env.hasSketch) add("올릴 Arduino 펌웨어(.ino)가 아직 없어요.", "달그락에게 펌웨어를 만들어 달라고 말해 주세요.");
   // 컴파일은 연결 앱이 켜져 있으면 연결 앱이, 아니면 서버가 한다. 둘 다 안 될 때만 막힌다
+  // 올릴 수 있는 보드·브라우저·코드가 다 있는데 바꿔 줄 곳만 없으면: 기다렸다 다시 시도한다(Arduino IDE 12단계를 내밀지 않는다)
+  if (!reasons.length && !env.helperOnline && !env.serverCompile) return { path: "wait", title: FLASH_WAIT.title, reasons: [FLASH_WAIT.reason], fix: null };
   if (!env.helperOnline && !env.serverCompile) add("지금은 서버에서 이 보드의 펌웨어를 만들 수 없는데, 컴퓨터의 달그락 연결 앱이 꺼져 있어요. 코드를 보드가 알아듣는 형태로 바꾸는 일(컴파일)을 맡을 곳이 없어요.", "연결 앱을 켜면 이 화면이 알아서 바뀌어요.");
   if (!reasons.length) return { path: "web", title: "이 화면에서 바로 올릴 수 있어요", reasons: [], fix: null };
   return { path: "ide", title: "지금은 Arduino IDE로 올리는 길을 안내할게요", reasons, fix };

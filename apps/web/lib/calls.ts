@@ -15,11 +15,42 @@ import { workflowFor } from "./workflow";
 // 새 사실을 만들지 않는다. 저장된 상태에서 '사람 차례인 것'만 골라 낸다.
 
 /** 화면의 자리. 프로젝트 화면이 이 이름의 자리(data-call)로 스크롤해 잠깐 비춘다 */
-export type CallTarget = "ask" | "proposal" | "primary" | "declare" | "mockup" | "cart" | "visit-date" | "print-date" | "try";
+export type CallTarget = "ask" | "proposal" | "primary" | "declare" | "mockup" | "cart" | "visit-date" | "print-date" | "try" | /** 대장이 물어본 것에 답하기: 대화가 열린다 */ "reply";
 export type Call = { id: string; label: string; tab: TabId; target: CallTarget; /** target이 ask일 때 그 카드 */ cardId?: string };
 
 export const CALL_LABEL_MAX = 14;
+/** 대장이 물은 것에 답하라는 부름의 이름 */
+export const REPLY_CALL = "답하기";
 const short = (text: string) => { const t = text.trim().replace(/[.!?。]+$/, ""); return t.length > CALL_LABEL_MAX ? `${t.slice(0, CALL_LABEL_MAX - 1)}…` : t; };
+
+/** 대화에서 줄의 꾸밈(굵게, 목록 표시, 번호)을 뗀다 */
+const bare = (line: string) => line.replace(/[*#`]/g, "").replace(/^\s*>\s*/, "").replace(/^\s*(?:[-•·]|\d{1,2}[.)])\s+/, "").trim();
+const LIST = /^\s*(?:[-•·*]|\d{1,2}[.)]|[①-⑳])\s+/;
+/** 답에서 사람에게 묻는 줄들(물음표로 끝나는 줄). 선택지 줄은 묻는 줄이 아니다 */
+export function questionLines(text: string): string[] {
+  return text.split("\n").map((raw) => ({ raw, line: bare(raw) })).filter(({ line }) => /[?？]$/.test(line) && line.length >= 4).map(({ line }) => line);
+}
+/**
+ * 접힌 대화에 보일 한 줄. 대장이 물은 것이 있으면 그 물음(여럿이면 첫 물음과 수)을, 없으면 마지막 글 줄을 보인다.
+ * 선택지의 마지막 줄("- 알아서 정해 주세요")이 미리보기가 되지 않게 한다.
+ */
+export function previewLine(text: string): string {
+  const asked = questionLines(text);
+  if (asked.length) return asked.length > 1 ? `${asked[0]} 외 ${asked.length - 1}개` : asked[0];
+  const lines = text.split("\n").filter((l) => l.trim());
+  const prose = lines.filter((l) => !LIST.test(l));
+  return bare((prose.length ? prose : lines).at(-1) ?? "");
+}
+const REPLY_DAYS = 30;
+/** 대장이 물어 놓고 사람의 답을 기다리는 말. 사람이 답했거나(뒤에 사람의 말이 있다) 묻지 않았으면 null */
+export function openQuestion(project: Pick<LocalProject, "messages">, now = Date.now()): { id: string; question: string; count: number } | null {
+  const main = (project.messages ?? []).filter((m) => (m.channel ?? "main") === "main" && !m.auto);
+  const last = main.at(-1);
+  if (!last || last.role !== "assistant") return null;
+  if (now - Date.parse(last.createdAt) > REPLY_DAYS * 86_400_000) return null;
+  const asked = questionLines(last.text);
+  return asked.length ? { id: last.id, question: asked[0], count: asked.length } : null;
+}
 
 /** 이 프로젝트에서 사람을 기다리는 것. 막는 것부터 */
 export function callsFor(project: LocalProject): Call[] {
@@ -31,6 +62,10 @@ export function callsFor(project: LocalProject): Call[] {
   // 2) 승인을 기다리는 수정안
   // 부르는 이름은 할 일("수정안 확인")이고, 닿는 곳은 지금 탭 맨 위의 그 카드다
   for (const p of pendingProposals(project)) out.push({ id: `proposal:${p.id}`, label: PROPOSAL_CALL, tab: here, target: "proposal" });
+  // 2-1) 대장이 대화에서 물은 것: 답이 있어야 대장이 다음으로 간다. 누르면 대화가 열린다
+  // (아직 설계 전의 상상하기는 대화가 곧 화면이라 따로 부르지 않는다)
+  const asked = openQuestion(project);
+  if (asked && (started || imagineState(project) === "declare") && !pendingProposals(project).length) out.push({ id: `reply:${asked.id}`, label: REPLY_CALL, tab: here, target: "reply" });
   if (!started) {
     const state = imagineState(project);
     if (state === "confirm") out.push({ id: "confirm", label: "아이디어 확인", tab: "imagine", target: "primary" });

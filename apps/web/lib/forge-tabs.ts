@@ -1,11 +1,11 @@
+import { isShopSource, priceKRW } from "./cart-shops";
 import { gateState } from "./analysis";
-import { isShopSource } from "./cart-shops";
 import { nothingChangedYet } from "./carry-over";
 import { boardOf } from "./board";
 import { partsList, searchWord, type PartRow, type PartStatus } from "./parts-list";
 import type { LocalProject, Workflow } from "./project-types";
 import { qaOf, qaProgress } from "./qa";
-import { UNKNOWN_SIZE, completeLabel, isComplete, releaseOf } from "./release";
+import { UNKNOWN_SIZE, completeLabel, isComplete, releaseOf, triedEnough } from "./release";
 import { pendingSafety } from "./safety";
 import { workflowFor } from "./workflow";
 import { effectiveSteps } from "./build-guide/stuck";
@@ -70,8 +70,11 @@ const ONSITE = /현장|오프라인|매장|상가|직접 (가|방문)|다이소|
 const hostOf = (url: string) => { try { return new URL(url).hostname.toLowerCase(); } catch { return ""; } };
 const searchUrl = (keyword: string) => `https://search.shopping.naver.com/search/all?query=${encodeURIComponent(keyword)}`;
 
+/** 이 부품을 살 곳으로 보일 자료: 국내 가게의 주소만. 해외 판매 페이지나 데이터시트는 치수를 확인한 자료일 뿐, 사람이 고른 가게가 아니다 */
+export const shopSource = (row: Pick<PartRow, "sources">) => row.sources.find(isShopSource) ?? null;
 function shopOf(row: PartRow): { id: string; name: string; onsite: boolean; home: string | null } {
-  const host = row.sources[0] ? hostOf(row.sources[0].url) : "";
+  const source = shopSource(row);
+  const host = source ? hostOf(source.url) : "";
   const known = SHOPS.find((s) => (host && s.host.test(host)) || (!host && s.text.test(row.where)));
   if (known) return { id: known.id, name: known.name, onsite: false, home: known.home };
   if (host) return { id: `h:${host}`, name: host.replace(/^www\./, ""), onsite: false, home: null };
@@ -86,7 +89,7 @@ export function shopGroups(project: LocalProject): ShopGroup[] {
     if (row.buy <= 0 || row.status === "owned") continue;
     const shop = shopOf(row);
     const group = groups.get(shop.id) ?? { id: shop.id, name: shop.name, onsite: shop.onsite, url: shop.home, lines: [], subtotalKRW: 0, unpriced: 0, ordered: true, expectedAt: null };
-    const line: ShopLine = { key: row.key, ...(row.ref ? { ref: row.ref } : {}), name: row.name, use: row.use, qty: row.buy, unitKRW: unitPrice(row), url: row.sources.find(isShopSource)?.url ?? null, search: searchWord(row.search || row.name, row.ref), found: row.sources.some(isShopSource), status: row.status, ordered: row.status !== "needed" && row.status !== "problem", expectedAt: row.expectedAt ?? null };
+    const line: ShopLine = { key: row.key, ...(row.ref ? { ref: row.ref } : {}), name: row.name, use: row.use, qty: row.buy, unitKRW: unitPrice(row), url: shopSource(row)?.url ?? null, search: searchWord(row.search || row.name, row.ref), found: !!shopSource(row), status: row.status, ordered: row.status !== "needed" && row.status !== "problem", expectedAt: row.expectedAt ?? null };
     group.lines.push(line);
     if (line.unitKRW == null) group.unpriced += 1; else group.subtotalKRW += line.unitKRW * line.qty;
     if (!line.ordered) group.ordered = false;
@@ -181,9 +184,9 @@ export type CostLine = { /** 값을 아는 부품의 합 */ knownKRW: number; /*
 /** 한 개 값: 설계도의 어림값이 없으면 찾아 둔 상품의 값(장바구니에 보이는 그 값)을 쓴다 */
 export function unitPrice(row: Pick<PartRow, "unitKRW" | "sources">): number | null {
   if (row.unitKRW != null) return row.unitKRW;
-  const text = row.sources.find((s) => s.price)?.price;
-  const n = text ? Number(text.replace(/[^0-9]/g, "")) : NaN;
-  return Number.isFinite(n) && n > 0 ? n : null;
+  // 국내 가게에서 확인한 원화 값만 쓴다. 숫자만 읽고(날짜·다른 나라 돈은 값이 아니다), 읽지 못하면 '값 모름'
+  for (const s of row.sources) { if (!isShopSource(s)) continue; const n = priceKRW(s.price); if (n != null) return n; }
+  return null;
 }
 export function costLine(project: LocalProject): CostLine | null {
   const list = partsList(project);
@@ -238,7 +241,8 @@ export function currentTab(project: LocalProject): TabId {
   // 주문할 것이 남았으면 준비하기. 다 주문했어도 부품이 올 때까지는 준비하기에서 기다린다(이미 조립을 시작한 프로젝트는 그대로 만들기)
   if (prepare === "order" || (prepare === "waiting" && !qa.enabled && !buildBegun(project))) return "prepare";
   const mustFix = releaseOf(project).current > 1 && qa.issues.some((i) => i.status === "open" && i.severity === "must");
-  return qa.enabled && !mustFix ? "try" : "build";
+  // 코드를 한 번도 올리지 않고 넘어온 기기는 아직 만들기에 할 일(코드 올리기)이 남아 있다: 다시 들어오면 그 자리로 온다
+  return qa.enabled && !mustFix && !uploadPending(project) ? "try" : "build";
 }
 /**
  * 만들기가 아직 닫혀 있는 까닭 한 줄(열려 있으면 빈 글). 부품을 주문하기 전에는 조립 단계를 펼치지 않는다:
@@ -251,7 +255,8 @@ export function buildClosedWhy(project: LocalProject): string {
 }
 
 /** 그 탭에 아직 볼 것이 없는가 (앞 단계가 끝나야 열린다) */
-export const tabLocked = (project: LocalProject, tab: TabId) => TAB_ORDER.indexOf(tab) > TAB_ORDER.indexOf(currentTab(project));
+// 사람이 '다 만들었어요/나중에 올릴게요'로 써 보기를 연 뒤에는, 살 것이 남아 있어도 써 보기가 잠기지 않는다
+export const tabLocked = (project: LocalProject, tab: TabId) => TAB_ORDER.indexOf(tab) > TAB_ORDER.indexOf(currentTab(project)) && !(tab === "try" && qaOf(project).enabled) && !(tab === "build" && qaOf(project).enabled);
 
 /** 지금 어디까지 왔는지 한 줄. 짧은 명사로 쓴다(풀어 쓴 문장은 화면을 글로 채운다) */
 export function whereLine(project: LocalProject, tab: TabId): string {
@@ -277,7 +282,8 @@ export function whereLine(project: LocalProject, tab: TabId): string {
   if (release.status === "complete") return completeLabel(project);
   const qa = qaProgress(qaOf(project));
   if (!started || !qa.enabled) return "만든 뒤";
-  return qa.unanswered ? `확인 ${qa.unanswered}개 남음` : "확인 완료";
+  // 다 답했어도 해 본 것이 적으면(대부분 '지금은 못 봐요') 완료가 아니다: 아래의 안내와 같은 말을 쓴다
+  return qa.unanswered ? `확인 ${qa.unanswered}개 남음` : triedEnough(qa) ? "확인 완료" : "해 본 확인 적음";
 }
 
 // ── 탭마다 주 버튼 하나 ─────────────────────────────────────────────────────

@@ -9,6 +9,15 @@ import type { BenchKit, BenchOp, BenchStep } from "./types";
 // 부품의 자리는 달그락이 쓴 조립 가이드의 좌표를 쓰고, 가이드가 없으면 부품 카드의 크기로 나란히 놓는다.
 // 회로 기록과 하우징 계획에 없는 것은 그리지 않는다. 그릴 것이 하나도 없으면 null(화면이 2D 그림으로 돌아간다).
 
+// ── 바깥에서 쓰는 것(이 이름과 모양은 바꾸지 않는다. 만들기 화면 app/build-guide/build-tab.tsx · current-step.tsx가 쓴다) ──
+//   buildKit(project, steps) → { kit, index } | null
+//     steps: 만들기 화면의 단계를 번호 순으로(viewBuildGuide의 sessions[].steps). kit.steps[i]가 steps[i]와 같은 단계다.
+//     index[step.id]: 그 단계의 3D 단계 번호. 없으면(꺼내 놓기·출력 걸기처럼 책상이 빈 단계) 화면이 2D 그림을 쓴다.
+//     null: 그릴 부품도 몸체도 없다.
+//   highlightOf(step) → 이번 단계에서 빛나게 할 부품 ref 목록 (GuideBench의 highlight로 넘긴다)
+//   spreadOut(layout) · autoLayout(project): 자리표 도우미. 겹친 자리표를 책상 위에 나란히 펴거나, 가이드가 없을 때 자리표를 만든다.
+//   BenchStep.focus(lib/bench/types.ts): 카메라가 통째로 볼 부품. 단계마다 여기서 채운다.
+
 type P = Pick<LocalProject, "id" | "name" | "build" | "assembly" | "housing" | "productForm" | "buildPlan"> & Partial<LocalProject>;
 
 const WIRE_HEX: Record<WireColor, string> = { red: "#d8322a", black: "#1c1c1e", yellow: "#e2b521", green: "#3d9a55", blue: "#2f6fd0", orange: "#e6832a", white: "#e9e9e4", purple: "#8a56c9" };

@@ -3,7 +3,7 @@
 
 export type TurnCostKind = "analysis" | "design" | "code" | "turn";
 export type TurnEstimate = { minKrw: number; maxKrw: number; minUsd: number; wait: string };
-export type CostStatus = { path?: string | null; webAi?: { balanceUsd: number; balanceKrw: number; /** 사전 조사 한 번의 값(원). 조사 카드에 보인다 */ researchKrw?: number; estimate?: Partial<Record<TurnCostKind, TurnEstimate>> } | null };
+export type CostStatus = { path?: string | null; webAi?: { balanceUsd: number; balanceKrw: number; /** 사전 조사 한 번의 값(원). 조사 카드에 보인다 */ researchKrw?: number; estimate?: Partial<Record<TurnCostKind, TurnEstimate>>; /** 수정안 승인 뒤 새 코드를 쓰는 턴의 어림 */ approve?: { krw: number; minUsd: number }; mock?: boolean } | null };
 
 const won = (krw: number) => `${Math.max(0, Math.round(krw)).toLocaleString("ko-KR")}원`;
 
@@ -18,3 +18,29 @@ export function turnCostLine(status: CostStatus | null, kind: TurnCostKind): { l
   if (short) return { line: `잔액 부족 · 최소 약 ${won(e.minKrw)} 필요 (잔액 약 ${won(status.webAi.balanceKrw)})`, short };
   return { line: `예상 약 ${won(e.minKrw)}~${won(e.maxKrw)} · 잔액 약 ${won(status.webAi.balanceKrw)} · ${e.wait}`, short };
 }
+
+/**
+ * 수정안 확인 카드의 '승인하면' 한 줄: 승인 뒤에 무엇이 일어나는지와 예상 비용.
+ * - needsCode: 이 수정안이 코드를 바꾸는가. 바꾸면 승인 뒤 대장이 새 코드를 쓴다(AI 턴 하나). 아니면 순서만 바뀌고 비용이 없다.
+ * - follow: 승인 뒤 대장의 턴을 이어서 돌릴지. 잔액이 모자라면 돌리지 않고 그렇다고 말한다.
+ * 사람이 누르기 전에 알아야 하는 것이라, 승인 단추 바로 위에 둔다.
+ */
+export function approveNextLine(status: CostStatus | null, needsCode: boolean): { line: string; follow: boolean } {
+  if (!needsCode) return { line: "승인하면 순서가 바로 바뀌어요 · 비용 없음", follow: false };
+  const head = "승인하면 대장이 새 코드와 순서를 만들어요";
+  const ai = status?.path === "server" ? status.webAi : null;
+  // 내 AI(연결 앱·커넥터)로 답하면 달그락 잔액이 들지 않는다
+  if (!ai) return { line: head, follow: true };
+  if (ai.mock || !ai.approve) return { line: `${head} · 연습 모드라 비용 없음`, follow: true };
+  if (ai.balanceUsd < ai.approve.minUsd) return { line: `승인하면 순서가 바로 바뀌어요 · 새 코드는 잔액이 모자라 아직 못 만들어요 (잔액 약 ${won(ai.balanceKrw)})`, follow: false };
+  return { line: `${head} · 예상 약 ${won(ai.approve.krw)}`, follow: true };
+}
+/** '코드 만들기'를 누르면 대장에게 가는 말. 첫 줄은 대화에 '누른 것 한 줄'로 보인다 */
+export const CODE_MAKE_TEXT = "코드 만들기\n\n(사람이 만들기 화면에서 '코드 만들기'를 눌렀어요. 승인된 설계대로 보드에 올릴 코드를 만들고, 다 되면 '코드 올리기'를 누르라고 한 줄로 알려 주세요.)";
+/**
+ * 만들기의 '코드 만들기' 카드가 보일 때인가: 회로는 있는데 보드에 올릴 코드가 아직 없다.
+ * 코드가 생기면 같은 자리에 '코드 올리기' 카드가 온다(코드 만들기 → 코드 올리기 순서가 화면에 보인다).
+ */
+export const needsCodeMake = (hasCircuit: boolean, hasCode: boolean): boolean => hasCircuit && !hasCode;
+/** 승인 뒤 대장에게 가는 말. 첫 줄은 대화에 '누른 것 한 줄'로 보인다(사람의 말풍선이 아니다. lib/action-line.ts) */
+export const APPROVED_TEXT = "수정안 승인 · 새 코드와 순서 만들기\n\n(사람이 화면에서 수정안의 '승인'을 눌렀어요. 승인된 설계대로 새 코드를 만들고, 다 되면 사람이 지금 할 일 하나를 알려 주세요.)";

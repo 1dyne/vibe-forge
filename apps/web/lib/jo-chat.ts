@@ -23,7 +23,7 @@ export type JoEntry =
   | { kind: "fix"; file?: string; summary: string; before?: string; after?: string; error?: string };
 /** 조가 내미는 다음 걸음 하나. step이 있으면 AI 없이 이어진다 */
 export type JoMore = { label: string; step?: "why" | "decide" | "learn"; ask?: string };
-export type JoMessage = { id: string; role: "user" | "jo"; text: string; at: string; entry?: JoEntry; more?: JoMore; /** 대장에게 넘길지 묻는 말이면, 넘길 내용 */ handoff?: string };
+export type JoMessage = { id: string; role: "user" | "jo"; text: string; at: string; entry?: JoEntry; more?: JoMore; /** 대장에게 넘길지 묻는 말이면, 넘길 내용 */ handoff?: string; /** 이 답에 사람이 낸 금액(달러). 웹 안의 AI가 답했을 때만 */ usd?: number };
 export type LearnedNote = { id: string; title: string; text: string; at: string };
 export type JoState = { messages: JoMessage[]; learned: LearnedNote[] };
 
@@ -171,6 +171,9 @@ export const JO_RULES = [
   "- 너는 설계와 코드를 바꾸지 못한다. 설계·코드를 바꾸는 도구를 부르지 않는다. 사람이 바꿔 달라고 하면 '대장에게 넘길까요?'라고 묻고, 그러자고 하면 add_memo로 쪽지를 남긴다(from jo).",
   "- 낱말·부품을 물어 설명했거나 사람이 알게 됐다고 하면 jo_note_learned로 한 줄 적는다(제목은 짧은 명사).",
   "- 기록에 없는 값은 지어내지 않는다. 모르면 모른다고 하고 데이터시트에서 볼 곳을 알려 준다. 건강과 닿는 것은 의료 조언이 아니라고 말한다.",
+  "- 답 글을 먼저 쓴다. 도구(jo_note_learned, add_memo)는 답 글을 쓴 같은 응답에서 함께 부른다. 도구만 부르고 답 글을 비워 두지 않는다.",
+  "- 사람이 가장 최근에 물은 것 하나에만 답한다. 지난 물음을 모아서 다시 답하지 않는다.",
+  "- 별표(**)나 #, 백틱 같은 꾸밈 기호를 쓰지 않는다. 개발자 말(GPIO, DT·SCK, I2C, 컴파일, 시리얼 등)은 쉬운 말로 먼저 말하고, 보드에 인쇄된 글자와 맞춰 봐야 할 때만 그 글자를 덧붙인다(예: 보드에 'D16'이라고 적힌 자리).",
   "- 항상 해요체로 말한다."
 ].join("\n");
 
@@ -236,13 +239,19 @@ export function finishSentence(text: string): string {
 }
 
 /** AI의 답을 조의 기록에 남긴다 (세 길이 같이 쓴다) */
-export function saveJoAnswer(state: JoState, answer: string, id: string, at: string): JoState {
+export function saveJoAnswer(state: JoState, answer: string, id: string, at: string, usd = 0): JoState {
   const { text, more } = splitMore(answer);
   if (!text) return state;
-  return pushJo(state, { id, role: "jo", text, at, ...(more ? { more } : {}) });
+  return pushJo(state, { id, role: "jo", text, at, ...(more ? { more } : {}), ...(usd > 0 ? { usd } : {}) });
 }
-/** AI에게 보내는 조의 지난 대화 (최근 몇 개, 짧게) */
-export const joHistory = (state: JoState, max = JO_HISTORY) => state.messages.slice(-max).map((m) => ({ role: m.role === "jo" ? "assistant" as const : "user" as const, text: clip(m.text, 500) }));
+/** 답을 받지 못한 끝의 물음을 기록에서 지운다. 남겨 두면 다음 물음에 밀린 답이 한꺼번에 온다 */
+export function dropUnanswered(state: JoState): JoState {
+  let end = state.messages.length;
+  while (end > 0 && state.messages[end - 1].role === "user") end -= 1;
+  return end === state.messages.length ? state : { ...state, messages: state.messages.slice(0, end) };
+}
+/** AI에게 보내는 조의 지난 대화 (최근 몇 개, 짧게). 답을 받지 못한 물음(바로 뒤에 조의 답이 없는 것)은 보내지 않는다 */
+export const joHistory = (state: JoState, max = JO_HISTORY) => state.messages.filter((m, i, all) => m.role === "jo" || all[i + 1]?.role === "jo").slice(-max).map((m) => ({ role: m.role === "jo" ? "assistant" as const : "user" as const, text: clip(m.text, 500) }));
 
 // ── 내가 한 일 ───────────────────────────────────────────────────────────────
 
@@ -286,7 +295,7 @@ export function myWork(project: LocalProject, max = 8): MyWork {
   if (measured) checked.push(`재거나 세어서 알려 준 것 ${measured}건`);
   if (w?.evidence.length) checked.push(`측정·실행 결과 ${w.evidence.length}건을 남겼어요`);
   const qa = qaOf(project).items.filter((i) => i.result?.by === "person");
-  if (qa.length) checked.push(`QA ${qa.length}항목을 직접 확인했어요 (통과 ${qa.filter((i) => i.result!.status === "pass").length})`);
+  if (qa.length) checked.push(`써 보기 확인 ${qa.length}가지를 직접 해 봤어요 (통과 ${qa.filter((i) => i.result!.status === "pass").length})`);
   const found = qaOf(project).issues.length;
   if (found) checked.push(`쓰면서 문제 ${found}건을 찾아 적었어요`);
 
