@@ -156,6 +156,7 @@ export type StageInput = {
   view: ComputerView;
   /** 이 단계 전에 끝난 일 */
   seated: boolean; closed: boolean; cardIn: boolean;
+  /** 케이스 상자에 방열판과 고무 발이 함께 든다 */ kit?: boolean;
   hasCase: boolean; hasFan: boolean; hasReader: boolean; /** 랜선으로 잇는다 */ hasLan?: boolean;
   caseSize?: CaseSize;
   /** 이름표에 쓸 이름 */
@@ -163,6 +164,8 @@ export type StageInput = {
 };
 
 const add = (a: Vec, b: Vec): Vec => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+/** 방열판: 날이 선 은색 판 */
+const heatsinkPrims = (): Prim[] => [{ id: "plate", at: [8.5, 6, 0.6], size: [17, 12, 1.2], color: METAL }, ...Array.from({ length: 6 }, (_, i): Prim => ({ id: `fin-${i}`, at: [1.5 + i * 2.8, 6, 2.6], size: [1, 12, 2.8], color: "#dfe3e6" }))];
 /** 뒤집기: 긴 변을 축으로 돌려 밑면이 위로 오게 한다 (부품의 깊이 d, 높이 h 기준) */
 export const flipPrims = (prims: Prim[], d: number, h: number): Prim[] => prims.map((p) => ({ ...p, at: [p.at[0], d - p.at[1], h - p.at[2]] as Vec }));
 const flipPoint = (p: Vec, d: number, h: number): Vec => [p[0], d - p[1], h - p[2]];
@@ -189,6 +192,11 @@ export function computerStage(input: StageInput): Stage {
     }
     put("card", grow(cardPrims(), 1.9), [14, -gap - CARD.depth * 1.9, 0], CARD.width * 1.9, CARD.depth * 1.9, 2, n.card ?? "microSD 카드");
     if (input.hasReader) put("reader", grow(readerPrims(), 1.2), [84, -gap - 22, 0], 58, 22, 9, n.reader ?? "카드 리더");
+    if (input.kit) {
+      // 케이스 상자의 작은 것들: 방열판(12×17×4mm)과 고무 발 네 개. 알아볼 수 있게 키워 놓는다
+      items.push({ id: "heatsink", prims: grow(heatsinkPrims(), 1.5), at: [PI5.width + 14, 30, 0] }, { id: "feet", at: [PI5.width + 14, 4, 0], prims: [0, 1, 2, 3].map((i): Prim => ({ id: `foot-${i}`, at: [4 + (i % 2) * 12, 4 + Math.floor(i / 2) * 12, 1.5], size: [8, 8, 3], color: "#d8dadd", shape: "cyl" })) });
+      labels.push({ at: [PI5.width + 24, -6, 0], text: "방열판·고무 발", tone: "part" });
+    }
     put("adapter", adapterPrims(), [PI5.width + gap + 30, 8, 0], 44, 40, 28, n.adapter ?? "전원 어댑터");
     const ropes: Rope[] = [];
     if (input.hasLan) {
@@ -229,6 +237,13 @@ export function computerStage(input: StageInput): Stage {
   }
   if (input.view === "seat") {
     const up: Vec = [0, 0, 34];
+    // 방열판 줄: 보드의 칩에 붙인다. 그 뒤로는 보드에 붙은 채 얹는다
+    if (input.kit) {
+      const { kit: _k, ...bare } = input, whole = computerStage(bare), hs = add(f.soc.at, [-8.5, -6, f.soc.size[2] / 2]), on = (at: Vec, from: Vec): StageItem => ({ id: "heatsink", prims: heatsinkPrims(), at: add(at, hs), from: add(from, hs) });
+      const stick: Stage = { view: "seat", items: [{ id: "board", prims: boardPrims(), at: [0, 0, 0] }, on([0, 0, 0], [0, 0, 26])], marks: [{ at: f.soc.at, size: add(f.soc.size, [2, 2, 2]) }], arrows: [{ from: add(f.soc.at, [0, 0, 34]), to: add(f.soc.at, [0, 0, 12]) }], labels: [{ at: add(f.soc.at, [26, 0, 26]), text: "방열판", tone: "do" }, { at: add(f.soc.at, [-22, -16, 6]), text: "가장 큰 은색 칩", tone: "do" }, { at: [60, -8, 2], text: n.board, tone: "part" }], look: { center: [PI5.width / 2, PI5.depth / 2, 6], radius: 58, dir: [0.1, -0.8, 1] } };
+      const laid = { ...whole, items: [...whole.items, on(seat, add(seat, up))] };
+      return { ...laid, lines: [stick, laid, { ...laid, items: laid.items.map(({ from: _f, ...it }) => it), arrows: [] }] };
+    }
     return {
       view: "seat", items: [{ id: "case-base", prims: caseBasePrims(c), at: [0, 0, 0] }, { id: "board", prims: boardPrims(), at: seat, from: add(seat, up) }],
       marks: [{ at: add(seat, f.usbc.at), size: add(f.usbc.size, [1.5, 1.5, 1.5]) }],
@@ -245,7 +260,7 @@ export function computerStage(input: StageInput): Stage {
     const plugAt: Vec = [fanAt[0] - 3, fanAt[1] - 2, fanAt[2] + 1.8];
     const reach = lidAt[1] + c.depth / 2 - (plugAt[1] + 4);
     const plug: Prim[] = [{ id: "fan-plug", at: [3, 2, 1.2], size: [6, 4, 2.4], color: WHITE }, { id: "fan-wire-a", at: [2.2, 4 + reach / 2, 2], size: [1, reach, 1], color: "#d94a3d" }, { id: "fan-wire-b", at: [3.8, 4 + reach / 2, 2], size: [1, reach, 1], color: "#2a2c30" }];
-    return {
+    const close: Stage = {
       view: "fan", items: [
         ...(input.hasCase ? [{ id: "case-base", prims: caseBasePrims(c), at: [0, 0, 0] as Vec }] : []), { id: "board", prims: boardPrims(), at: b },
         ...(input.hasCase ? [{ id: "case-lid", prims: flipPrims(caseLidPrims(c, true), c.depth, lidH), at: lidAt }] : [{ id: "fan-only", prims: [{ id: "fan-frame", at: [15, 15, 3.5] as Vec, size: [30, 30, 7] as Vec, color: "#2c2e33" }], at: add(b, [28, 70, 0]) }]),
@@ -254,11 +269,19 @@ export function computerStage(input: StageInput): Stage {
         { id: "fan-plug", prims: plug, at: plugAt, from: add(plugAt, [0, 0, 14]) }
       ],
       marks: [{ at: fanAt, size: add(f.fan.size, [2, 2, 2]) }], arrows: [{ from: add(fanAt, [0, -3, 26]), to: add(fanAt, [0, -3, 9]) }],
-      labels: [{ at: add(fanAt, [14, -10, 14]), text: f.fan.label, tone: "do" }, { at: add(fanAt, [-20, 2, 22]), text: "팬 선의 흰 커넥터", tone: "part" }, { at: add(fanAt, [14, -20, 2]), text: "빼 둔 보호 덮개", tone: "part" }],
+      labels: [{ at: add(fanAt, [14, -10, 14]), text: f.fan.label, tone: "do" }, { at: add(fanAt, [-20, 2, 22]), text: "팬 선의 흰 커넥터", tone: "part" }, { at: add(fanAt, [12, -19, 0]), text: "빼 둔 보호 덮개", tone: "part" }],
       // 작은 커넥터라 단자 둘레만 크게 본다
       near: [add(fanAt, [-24, -26, -4]), add(fanAt, [26, 16, 28])],
       look: { center: [c.width / 2 + 4, c.depth * 0.95, 6], radius: 92, dir: [0.35, -1, 1.1] }
     };
+    // 먼저 보드 전체에서 그 자리를 찾는다: 크게만 보이면 보드의 어디인지 알 수 없다
+    const whole: Stage = {
+      view: "fan", items: [...close.items.filter((it) => it.id === "case-base" || it.id === "board"), { id: "fan-cap-on", prims: [{ id: "cap", at: [0, 0, 0], size: [6.4, 4, 1.4], color: "#2c2e33" }], at: add(fanAt, [0, 0, 2.2]) }],
+      marks: [{ at: fanAt, size: add(f.fan.size, [4, 4, 4]) }], arrows: [{ from: add(fanAt, [0, 0, 30]), to: add(fanAt, [0, 0, 9]) }],
+      labels: [{ at: add(fanAt, [0, 6, 34]), text: f.fan.label, tone: "do" }, { at: add(b, [f.gpio.at[0], 74, 6]), text: "핀이 두 줄로 선 곳", tone: "part" }, { at: add(b, [f.usb.at[0] + 12, 24, 34]), text: "USB 단자", tone: "part" }],
+      look: { center: add(b, [PI5.width / 2, PI5.depth / 2, 8]), radius: 66, dir: [0.15, -0.75, 1] }
+    };
+    return { ...close, lines: [whole, close] };
   }
   if (input.view === "lid") {
     const lidAt: Vec = [0, 0, BASE_H], up: Vec = [0, 0, 36];

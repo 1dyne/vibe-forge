@@ -57,9 +57,9 @@ describe("팔뚝 밴드", () => {
     const s = by(/기준 잡고/); expect(s.button!.note).toContain("코드를 올린 뒤에만"); expect(s.needsCode).toBe(true);
     const scene = buildScene(wear(), steps).steps[s.id]; expect(all([scene.stage, scene.stages])).toContain("단추 A");
   });
-  it("차고 붙이기: 첫 줄에는 아직 진동 모터가 없고, 둘째 줄에는 연결 케이블까지 있다", () => {
+  it("차고 붙이기: 첫 줄에는 진동 모터가 케이블에 매달려 있고(아직 안 붙임), 둘째 줄에는 붙이는 자리와 연결 케이블까지 있다", () => {
     const scene = buildScene(wear(), steps).steps[by(/밴드 차고 붙이기/).id], [a, b] = scene.stages!;
-    expect(a.items.some((i) => i.id === "unit")).toBe(false); expect(b.items.some((i) => i.id === "unit")).toBe(true);
+    expect(a.labels.some((l) => /아직 안 붙여요/.test(l.text))).toBe(true); expect(a.items.some((i) => i.id === "unit")).toBe(true); expect((a.ropes ?? []).some((r) => r.id.startsWith("worn-cable"))).toBe(true); expect(b.items.some((i) => i.id === "unit")).toBe(true);
     expect((b.ropes ?? []).some((r) => r.id.startsWith("worn-cable"))).toBe(true); expect(b.labels.map((l) => l.text)).toContain("연결 케이블");
   });
   it("필요한 것: 컴퓨터와 돈이 드는 코드 만들기를 미리 말한다", () => {
@@ -92,12 +92,12 @@ describe("라즈베리 파이", () => {
   const steps = generateSteps(pi(), [], "none").steps, role = (r: string) => steps.find((s) => s.role === r)!;
   it("이름은 '달그락 연결 앱' 하나다", () => { const { name: _n, ...rest } = { name: "", steps }; expect(all(rest).replace(/dalgrak-helper/g, "")).not.toMatch(/도우미/); });
   it("계정 셋과 까닭, 없을 때를 맨 위에서 말한다", () => {
-    const needs = role("setup").howto!.needs!; expect(needs.map((n) => n.name)).toEqual(["Raspberry Pi 계정", "달그락 계정", "ChatGPT 계정"]); expect(needs[2].note).toMatch(/없으면/);
-    expect(projectNeeds(pi()).map((n) => n.name)).toEqual(["노트북이나 컴퓨터", ...needs.map((n) => n.name)]);
+    const needs = [...role("desktop").howto!.needs!, ...role("signin").howto!.needs!]; expect(needs.map((n) => n.name)).toEqual(["Raspberry Pi 계정", "달그락 계정", "ChatGPT 계정"]); expect(needs[2].note).toMatch(/없으면/);
+    expect(projectNeeds(pi()).map((n) => n.name)).toEqual(["노트북이나 컴퓨터", ...needs.map((n) => n.name), "만일을 위해: 모니터·키보드·마우스"]);
   });
   it("'연결됨'을 말하는 단계에는 그 표시가 카드에 있다", () => { for (const s of steps) if (/연결됨/.test(all([s.doneLook, s.howto]))) expect(s.live, s.title).toBe("helper"); });
   it("막힐 수 있는 길마다 다른 길이 있다: 이름을 못 찾을 때, 바탕 화면이 안 보일 때, 저절로 안 켜질 때", () => {
-    expect(all(role("login").howto!.fallback)).toMatch(/공유기/); expect(all(role("setup").howto!.fallback)).toMatch(/모니터/); expect(all(role("verify").howto!.fallback)).toContain("do_boot_behaviour B4");
+    expect(all(role("login").howto!.fallback)).toMatch(/공유기/); expect(all(role("desktop").howto!.fallback)).toMatch(/모니터/); expect(all(role("verify").howto!.fallback)).toContain("do_boot_behaviour B4");
   });
   it("글과 그림이 같은 자리를 말한다: 뒤쪽·왼쪽이라고 하지 않고, 카드의 금색 면은 보드 쪽", () => {
     expect(all(["seat_board", "insert_card", "fan_cable", "power"].map((r) => [role(r).action, role(r).lines]))).not.toMatch(/뒤쪽|왼쪽|오른쪽|\(아래\)/);

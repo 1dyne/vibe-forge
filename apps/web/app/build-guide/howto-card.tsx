@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import type { ComputerRole, HowTo, HowToItem } from "../../lib/build-guide/types";
+import { useEffect, useState } from "react";
+import type { ComputerRole, HowTo, HowToItem, OsCopy } from "../../lib/build-guide/types";
 import { IconCheck } from "./icons";
 import s from "./build-guide.module.css";
 
@@ -20,12 +20,14 @@ const Lan = ({ x }: { x: number }) => <g transform={`translate(${x} 0)`} {...INK
 
 /** 한눈에: 무엇에서 무엇으로 가는 일인지 */
 function Art({ role, lan }: { role?: ComputerRole; lan?: boolean }) {
-  const label = role === "os_image" ? "노트북에서 microSD 카드로" : role === "login" ? (lan ? "노트북에서 랜선으로 이은 기기에" : "노트북에서 와이파이로 기기에") : role === "setup" ? "노트북에서 기기로" : "기기를 다시 켜서 확인";
+  const label = role === "os_image" ? "노트북에서 microSD 카드로" : role === "login" ? (lan ? "노트북에서 랜선으로 이은 기기에" : "노트북에서 와이파이로 기기에") : role === "setup" ? "노트북에서 기기로" : role === "desktop" ? "기기의 바탕 화면을 노트북에" : role === "signin" ? "기기에서 로그인" : "기기를 다시 켜서 확인";
   return (
     <svg className={s.howArt} viewBox="0 0 220 58" role="img" aria-label={label}>
       {role === "os_image" && <><Laptop x={20} /><Arrow x={92} /><Card x={130} /></>}
       {role === "login" && <><Laptop x={8} />{lan ? <Lan x={78} /> : <Wifi x={78} />}<Arrow x={116} /><Box x={150} /></>}
       {role === "setup" && <><Laptop x={4} /><Arrow x={66} /><Files x={90} /><Arrow x={134} /><Box x={160} /></>}
+      {role === "desktop" && <><Box x={8} /><Arrow x={78} /><Laptop x={116} /></>}
+      {role === "signin" && <><Laptop x={40} /><g transform="translate(120 0)" {...INK}><circle cx="14" cy="22" r="8" /><path d="M2 46c2 -12 22 -12 24 0M34 32l6 6l12 -14" /></g></>}
       {(role === "verify" || !role) && <><Box x={60} /><g transform="translate(126 0)" {...INK}><path d="M0 30l8 8l16 -18" /></g></>}
     </svg>
   );
@@ -46,6 +48,15 @@ function Copy({ text }: { text: string }) {
       <button type="button" onClick={() => void copy()} aria-label={`복사: ${text}`}>{done ? <><IconCheck size={13} />복사됨</> : "복사"}</button>
     </span>
   );
+}
+
+const OS_KEY = "dalgeurak:laptop-os";
+/** 윈도우와 맥에서 명령이 다른 줄. 고른 쪽을 기억한다. 처음에는 지금 이 화면을 보는 컴퓨터를 따른다 */
+function OsTabs({ os }: { os: OsCopy }) {
+  const [mac, setMac] = useState(false);
+  useEffect(() => { let kept: string | null = null; try { kept = localStorage.getItem(OS_KEY); } catch { /* 저장소를 못 쓰면 기억하지 않는다 */ } setMac(kept ? kept === "mac" : /Mac/i.test(navigator.userAgent) && !/iPhone|iPad/i.test(navigator.userAgent)); }, []);
+  const pick = (v: boolean) => { setMac(v); try { localStorage.setItem(OS_KEY, v ? "mac" : "win"); } catch { /* 위와 같다 */ } };
+  return <div className={s.howOs}><div role="tablist" aria-label="노트북 종류"><button type="button" role="tab" aria-selected={!mac} onClick={() => pick(false)}>윈도우</button><button type="button" role="tab" aria-selected={mac} onClick={() => pick(true)}>맥</button></div><Copy text={mac ? os.mac : os.win} /></div>;
 }
 
 /** Imager에서 고르는 화면 셋을 본뜬 그림. 실제 화면을 찍은 것이 아니라서 '그림'이라고 적는다 */
@@ -87,6 +98,7 @@ function Items({ items, projectId }: { items: HowToItem[]; projectId?: string })
             <div>
               <p>{item.text}</p>
               {item.pic && <ImagerPic pic={item.pic} pick={item.pick} />}
+              {item.os && <OsTabs os={item.os} />}
               {item.copy && <Copy text={item.copy} />}
               {item.link && <a className={s.howLink} href={item.link.url} target="_blank" rel="noreferrer noopener">{item.link.label}</a>}
               {item.file && href && <a className={s.howLink} href={href} download={item.file.name}>{item.file.name} 내려받기</a>}

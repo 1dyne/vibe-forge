@@ -35,6 +35,12 @@ export function accessoryKind(c: Pick<CircuitComponent, "type" | "valueOrModel">
 /** 케이스에 팬이 들어 있는지 (이름에 적혀 있을 때만) */
 export const caseHasFan = (name: string) => /팬|fan|쿨러|cooler/i.test(name);
 
+/**
+ * 라즈베리 파이 5 공식 케이스. 2026-12-26에 raspberrypi.com/products/raspberry-pi-5-case 에서 확인한 것: 네 조각을 끼워 맞추는 케이스, 팬,
+ * 접착 면이 있는 방열판(12×17×4mm), 실리콘 발 네 개. 상자에 어떻게 담겨 오는지는 그 쪽에 없어 '상자에 든 것을 모두 꺼내요'라고 말한다.
+ */
+const OFFICIAL_CASE = /공식|official|SC1159|SC1160/i;
+
 const ACCESSORY_NAME: Record<AccessoryKind, string> = { power_adapter: "전원 어댑터", case: "케이스", fan: "팬", storage: "microSD 카드", card_reader: "카드 리더", heatsink: "방열판", lan: "랜선", cable: "케이블" };
 
 /** 부품목록의 이름과 같은 말로 부른다: 목록에 "microSD 카드"라고 적힌 것을 다른 이름으로 부르지 않는다 */
@@ -59,11 +65,12 @@ export type ComputerPlan = {
   hostname: string;
   /** 와이파이로 잇는다. 랜선이 있는 설계면 false */ wifi: boolean;
   /** 켤 통신 자리(I2C 등) */ interfaces: string[];
-  /** 사람이 채울 비밀 값이 있다 */ secrets: boolean;
+  /** 사람이 채울 비밀 값이 있다 */ secrets: boolean; /** 그 칸의 이름과 쓰는 곳 */ slots: Array<{ name: string; purpose: string; how: string }>;
   /** 달그락 연결 앱(터미널 도우미)을 돌리는 기기 */ helper: boolean;
   /** 바탕 화면이 있는 운영체제를 쓴다 */ desktop: boolean;
   /** 기기에서 돌릴 프로그램이 만들어졌다 */ codeMade: boolean;
   /** 설정 파일(파일 하나)의 작업대 id */ setupItem: string;
+  /** 방열판과 고무 발이 함께 드는 라즈베리 파이 5 공식 케이스 */ officialCase: boolean;
   hasCase: boolean; hasFan: boolean; hasStorage: boolean; hasReader: boolean;
 };
 
@@ -98,13 +105,14 @@ export function computerPlan(project: P): ComputerPlan | null {
   const seen = new Map<string, number>();
   for (const p of parts) if ((dupes.get(p.name) ?? 0) > 1) { const n = (seen.get(p.name) ?? 0) + 1; seen.set(p.name, n); p.name = `${p.name} ${n}`; }
   const byRef = new Map(parts.map((p) => [p.ref, p.name]));
-  let linux = { hostname: `dalgeurak-${unit.id.replace(/_/g, "-")}`, wifi: !usesLan(project), interfaces: [] as string[], secrets: false };
-  try { const l = linuxOf(project as LocalProject, unit); linux = { hostname: l.hostname, wifi: l.wifi, interfaces: l.interfaces.filter((i) => i !== "camera").map((i) => INTERFACE_LABEL[i]), secrets: l.secrets.length > 0 }; } catch { /* 설정을 읽을 수 없는 설계: 기본 이름만 쓴다 */ }
+  let linux = { hostname: `dalgeurak-${unit.id.replace(/_/g, "-")}`, wifi: !usesLan(project), interfaces: [] as string[], secrets: false, slots: [] as ComputerPlan["slots"] };
+  try { const l = linuxOf(project as LocalProject, unit); linux = { hostname: l.hostname, wifi: l.wifi, interfaces: l.interfaces.filter((i) => i !== "camera").map((i) => INTERFACE_LABEL[i]), secrets: l.secrets.length > 0, slots: l.secrets.map(({ name, purpose, how }) => ({ name, purpose, how })) }; } catch { /* 설정을 읽을 수 없는 설계: 기본 이름만 쓴다 */ }
   const helper = wantsHelper(project);
   const screen = [...blueprint.components.map((c) => c.valueOrModel), ...(project.buildPlan?.modules ?? []).map((m) => m.part)].some((t) => /터치\s*(스크린|디스플레이|화면)|hdmi|모니터|dsi/i.test(t));
   const caseParts = parts.filter((p) => p.kind === "case");
   return {
     unit, parts, wiredRefs, nameOf: (ref) => byRef.get(ref) ?? null, ...linux, helper, desktop: helper || screen, codeMade: deviceCodeMade(project), setupItem: setupItemId(unit.id),
+    officialCase: caseParts.some((p) => OFFICIAL_CASE.test(p.model)) && /5$/.test(parts[0].name),
     hasCase: caseParts.length > 0, hasFan: has("fan") || caseParts.some((p) => caseHasFan(p.model)), hasStorage: true, hasReader: has("card_reader")
   };
 }
@@ -169,7 +177,7 @@ export function roleOfGuideStep(s: Pick<AssemblyStep, "title" | "action" | "plac
 // ── 순서 ────────────────────────────────────────────────────────────────
 
 /** 컴퓨터 조립의 순서. 선을 잇는 단계(role 없음)는 뚜껑을 닫기 전, 전원을 넣기 전에 온다 */
-export const ROLE_RANK: Record<ComputerRole, number> = { layout: 0, os_image: 1, insert_card: 2, seat_board: 3, fan_cable: 4, close_lid: 6, power: 7, login: 8, setup: 9, verify: 10 };
+export const ROLE_RANK: Record<ComputerRole, number> = { layout: 0, os_image: 1, insert_card: 2, seat_board: 3, fan_cable: 4, close_lid: 6, power: 7, login: 8, setup: 9, desktop: 9.2, signin: 9.4, verify: 10 };
 const WIRING_RANK = 5;
 
 export type OrderProblem = { code: "power_before_storage" | "card_before_os" | "use_before_power" | "cable_before_part" | "lid_before_inside" | "wiring_after_power"; stepId: string; message: string };
@@ -189,7 +197,7 @@ export function computerOrderProblems(steps: Array<Pick<GuideStep, "id" | "role"
   const power = at("power"), card = at("insert_card"), os = at("os_image"), seat = at("seat_board"), fan = at("fan_cable"), lid = at("close_lid");
   if (power >= 0 && card >= 0 && power < card) add("power_before_storage", power, "메모리 카드를 꽂기 전에 전원을 넣으면 켜지지 않아요.");
   if (card >= 0 && os >= 0 && card < os) add("card_before_os", card, "운영체제를 넣기 전의 카드를 보드에 꽂으면 켜지지 않아요.");
-  for (const role of ["login", "setup", "verify"] as const) { const i = at(role); if (i >= 0 && power >= 0 && i < power) add("use_before_power", i, "전원을 넣기 전에는 기기에 들어갈 수 없어요."); }
+  for (const role of ["login", "setup", "desktop", "signin", "verify"] as const) { const i = at(role); if (i >= 0 && power >= 0 && i < power) add("use_before_power", i, "전원을 넣기 전에는 기기에 들어갈 수 없어요."); }
   if (fan >= 0 && seat >= 0 && fan < seat) add("cable_before_part", fan, "팬 선은 보드를 케이스에 얹은 뒤에 꽂아요.");
   if (lid >= 0 && [seat, fan].some((i) => i > lid)) add("lid_before_inside", lid, "뚜껑은 안쪽 일이 끝난 뒤에 닫아요.");
   steps.forEach((s, i) => { if (!s.role && power >= 0 && i > power && (s.kind === "wire" || s.kind === "solder" || (s.kind === "place" && s.connections.length))) add("wiring_after_power", i, "선은 전원을 넣기 전에 이어요."); });
@@ -233,7 +241,7 @@ export function osImageHowTo(plan: ComputerPlan): HowTo {
       { text: "지역(Localisation)에서 Seoul을 고르고 Next를 눌러요." },
       { text: "사용자 이름(영문 소문자)과 비밀번호를 정해 넣고 Next를 눌러요. 나중에 두 번 더 쓰니 종이에 적어 둬요. 달그락 대화에는 적지 않아요." },
       { text: plan.wifi ? "와이파이(Wi-Fi) 칸에 집 와이파이 이름과 비밀번호를 넣고 Next를 눌러요." : "와이파이(Wi-Fi) 칸은 비워 두고 Next를 눌러요. 이 기기는 랜선으로 이어요." },
-      { text: "원격 접속(SSH)을 켜고 '비밀번호로 접속'(Use password authentication)을 고른 뒤 Next를 눌러요. 다른 것을 더 물으면 그대로 두고 Next를 눌러요." },
+      { text: "원격 접속(SSH)을 켜고 '비밀번호로 접속'(Use password authentication)을 고른 뒤 Next를 눌러요. 다른 것을 더 물으면 그대로 두고 Next를 눌러요. 단추 이름이 한글로 나오면 같은 자리의 단추예요." },
       { text: "Write를 누르고, 지워도 되는지 물으면 'I understand, erase and write'를 눌러요. 다 됐다는 화면이 나오면 카드를 빼요." }
     ]
   };
@@ -264,31 +272,53 @@ export function loginHowTo(plan: ComputerPlan): HowTo {
 /** 달그락 연결 앱을 까는 순서. 설치는 글자 창에서, 로그인은 이 기기의 바탕 화면을 노트북에 띄워 놓고 한다. 앱 말고 기기에 넣을 코드가 따로 있으면(드물다) 같은 카드의 맨 뒤에 잇는다 */
 export function helperSetupHowTo(plan: ComputerPlan): HowTo {
   return {
-    intro: [`${HELPER_NAME}을 깔고 로그인해요.`, "로그인은 이 기기의 바탕 화면에서 해요. 모니터 없이, 노트북 브라우저에 그 바탕 화면을 띄워요."],
-    needs: HELPER_ACCOUNTS,
+    intro: ["이 단계는 앞에서 기기에 들어간 글자 창에서 해요. 로그인은 다음 두 단계에서 해요."],
     items: [
       { text: "기기에 들어간 글자 창에 아래를 붙여 넣어요. '설치만 하고 마쳤어요'가 보이면 돼요.", copy: HELPER_LINUX_INSTALL },
       { text: `켜질 때마다 ${HELPER_NAME}이 함께 켜지게 해요.`, copy: HELPER_LINUX_AUTOSTART },
-      { text: "바탕 화면 나눠 보기를 켜요.", copy: "rpi-connect on" },
-      { text: "아래를 치면 주소가 하나 나와요. 그 주소를 노트북 브라우저에서 열고 Raspberry Pi 계정으로 로그인해요. 계정이 없으면 거기서 무료로 만들어요.", copy: "rpi-connect signin" },
-      { text: `노트북 브라우저에서 Raspberry Pi Connect를 열어요. '${plan.hostname}' 옆의 Connect via에서 Screen sharing을 누르면 기기의 바탕 화면이 보여요.`, link: { url: "https://connect.raspberrypi.com/", label: "Raspberry Pi Connect 열기 (공식)" } },
-      { text: `그 바탕 화면에서 '${HELPER_NAME}'을 두 번 눌러요. 실행할지 물으면 실행(Execute)을 눌러요.` },
-      { text: "브라우저가 열리면 달그락에 로그인하고 허용을 눌러요." },
-      { text: "이어서 ChatGPT 화면이 나와요. ChatGPT 계정으로 로그인하고 허용을 눌러요. '준비됐어요'가 보이면 돼요." },
       ...(plan.codeMade ? codeItems(plan) : [])
+    ]
+  };
+}
+/** 모니터 없이 기기의 바탕 화면을 노트북 브라우저에 띄운다 */
+export function desktopHowTo(plan: ComputerPlan): HowTo {
+  return {
+    intro: ["로그인 창은 기기의 바탕 화면에서 열려요. 모니터 없이, 노트북 브라우저에 그 바탕 화면을 띄워요."],
+    needs: HELPER_ACCOUNTS.slice(0, 1),
+    items: [
+      { text: "기기에 들어간 글자 창에서 바탕 화면 나눠 보기를 켜요.", copy: "rpi-connect on" },
+      { text: "아래를 치면 주소가 하나 나와요. 그 주소를 노트북 브라우저에서 열고 Raspberry Pi 계정으로 로그인해요. 계정이 없으면 거기서 무료로 만들어요.", copy: "rpi-connect signin" },
+      { text: `노트북 브라우저에서 Raspberry Pi Connect를 열어요. '${plan.hostname}' 옆의 Connect via에서 Screen sharing을 누르면 기기의 바탕 화면이 보여요.`, link: { url: "https://connect.raspberrypi.com/", label: "Raspberry Pi Connect 열기 (공식)" } }
     ],
     fallback: { title: "바탕 화면이 안 보이면", items: [
-      { text: "모니터와 키보드·마우스를 한 번만 이 기기에 꽂아요. 모니터는 micro HDMI 단자에, 키보드와 마우스는 USB 단자에 꽂아요." },
-      { text: `모니터에 나온 바탕 화면에서 '${HELPER_NAME}'을 두 번 누르고 로그인을 끝내요. 다음부터는 모니터 없이 켜져요.` },
+      { text: "모니터와 키보드·마우스를 한 번만 이 기기에 꽂아요. 모니터 선은 기기 쪽이 micro HDMI인 것을 써요. 모니터가 없으면 HDMI 구멍이 있는 TV도 돼요." },
+      { text: `그 화면에서 다음 단계의 로그인을 해요. 다음부터는 모니터 없이 켜져요.` },
       { text: "모니터에도 글자만 나오면 카드에 Lite가 들어간 거예요. '운영체제 카드 만들기'에서 이름에 Lite가 없는 것으로 다시 넣어요." }
+    ] }
+  };
+}
+/** 기기의 바탕 화면에서 연결 앱에 로그인한다 */
+export function signinHowTo(): HowTo {
+  return {
+    intro: ["노트북 브라우저에 띄운 기기의 바탕 화면 안에서 해요."],
+    needs: HELPER_ACCOUNTS.slice(1),
+    items: [
+      { text: `그 바탕 화면에서 '${HELPER_NAME}'을 두 번 눌러요. 실행할지 물으면 실행(Execute)을 눌러요.` },
+      { text: "기기의 브라우저가 열려요. 지금 이 화면에 들어올 때와 같은 방법으로 달그락에 로그인하고 허용을 눌러요." },
+      { text: "이어서 ChatGPT 화면이 나와요. ChatGPT 계정으로 로그인하고 허용을 눌러요. '준비됐어요'가 보이면 돼요." }
+    ],
+    fallback: { title: "'연결됨'으로 안 바뀌면", items: [
+      { text: `바탕 화면에서 '${HELPER_NAME}'을 다시 두 번 눌러요. 로그인을 다 못 끝냈으면 그 자리부터 이어져요.` },
+      { text: "그래도 아니면 글자 창에서 아래를 쳐요. 무엇이 안 됐는지 글로 나와요. 그 글을 대장에게 그대로 말해요.", copy: HELPER_LINUX_STATUS }
     ] }
   };
 }
 /** 만든 코드를 파일 하나로 옮겨 돌리는 줄 */
 const codeItems = (plan: ComputerPlan): HowTo["items"] => [
-  { text: "만든 코드도 넣어요. 노트북에 파일을 내려받아요.", file: { itemId: plan.setupItem, name: SETUP_FILE } },
-  { text: `노트북에서 터미널을 새로 열고 아래를 쳐요. ${USER} 자리는 내 사용자 이름으로 바꿔요.`, copy: `scp ~/Downloads/${SETUP_FILE} ${USER}@${plan.hostname}.local:` },
-  { text: "기기에 들어간 글자 창에서 아래를 쳐요. 맨 끝에 '다 됐어요'가 보이면 돼요.", copy: `bash ${SETUP_FILE}` }
+  { text: `대장이 만든 프로그램도 깔아요. 이 기기가 스스로 할 일이 들어 있어요. 안 깔아도 ${HELPER_NAME}은 돌아요. 노트북에 파일을 내려받아요.`, file: { itemId: plan.setupItem, name: SETUP_FILE } },
+  { text: `노트북에서 글자 창을 하나 더 열고 아래를 쳐서 파일을 기기로 옮겨요. 파일은 노트북의 '다운로드' 폴더에 있어요. ${USER} 자리는 내 사용자 이름으로 바꿔요.`, os: { win: `scp "$HOME\\Downloads\\${SETUP_FILE}" ${USER}@${plan.hostname}.local:`, mac: `scp ~/Downloads/${SETUP_FILE} ${USER}@${plan.hostname}.local:` } },
+  { text: "앞에서 기기에 들어간 글자 창으로 돌아가 아래를 쳐요. 몇 분 걸리고, 맨 끝에 '다 됐어요'가 보이면 돼요.", copy: `bash ${SETUP_FILE}` },
+  ...(plan.slots.length ? [{ text: `비밀 값 칸을 채워요. ${plan.slots.map((x) => `${x.name}: ${x.purpose}`).join(" · ")}. 아래를 쳐서 = 뒤에 값을 넣고 Ctrl+O, Enter, Ctrl+X로 저장해요. 비워 두면 그 값을 쓰는 일은 하지 않아요.`, copy: "nano ~/dalgeurak/secrets.env" }] : [])
 ];
 
 export function setupHowTo(plan: ComputerPlan): HowTo {
@@ -319,6 +349,9 @@ export function assemblyDocSteps(project: Parameters<typeof computerPlan>[0] & P
 
 // ── 단계 글 ─────────────────────────────────────────────────────────────
 
+/** 방열판을 붙이는 줄. 케이스에 든 것을 알 때는 붙이라고, 모를 때는 들어 있으면 붙이라고 한다. 방열판이 부품 줄에 따로 있으면 그것을 */
+export const heatsinkLine = (plan: ComputerPlan): string[] => plan.officialCase || plan.parts.some((p) => p.kind === "heatsink") ? ["방열판 뒤의 얇은 종이를 떼고, 보드 가운데의 가장 큰 은색 칩에 눌러 붙여요."] : [];
+
 type Text = Pick<GuideStep, "title" | "action" | "doneLook" | "mistake" | "minutes"> & { lines?: string[] };
 /** 조립 가이드가 없을 때(또는 빠진 일)의 기본 글 */
 export function roleText(role: ComputerRole, plan: ComputerPlan): Text {
@@ -326,28 +359,30 @@ export function roleText(role: ComputerRole, plan: ComputerPlan): Text {
   const lan = plan.parts.some((p) => p.kind === "lan");
   const adapter = `전원 어댑터의 USB-C 선을 ${board}의 전원 단자(USB-C)에 꽂고, 어댑터를 콘센트에 꽂아요.`;
   switch (role) {
-    case "layout": return { title: "꺼내 놓기", action: "상자에서 꺼내 이름표와 맞춰 봐요.", doneLook: "빠진 것이 없어요.", mistake: "보드는 가장자리를 잡아요. 금속 핀과 칩을 손으로 누르지 않아요.", minutes: 5 };
+    case "layout": return { title: "꺼내 놓기", action: "상자에 든 것을 모두 꺼내 이름표와 맞춰 봐요.", ...(plan.officialCase ? { lines: ["상자에 든 것을 모두 꺼내 이름표와 맞춰 봐요.", "케이스는 조각 여러 개가 끼워져 있어요. 뚜껑과 팬을 바닥 틀에서 떼어 놓아요.", "케이스 상자의 작은 방열판과 고무 발도 버리지 않고 옆에 둬요. 방열판은 보드에, 고무 발은 바닥 밑에 붙여요."] } : plan.hasCase ? { lines: ["상자에 든 것을 모두 꺼내 이름표와 맞춰 봐요.", "케이스는 조각 수가 상품마다 달라요. 이름표에 없는 조각도 버리지 않고 옆에 둬요. 작은 은색 방열판이 있으면 보드를 얹을 때 써요."] } : {}), doneLook: "빠진 것이 없어요.", mistake: "보드는 가장자리를 잡아요. 금속 핀과 칩을 손으로 누르지 않아요.", minutes: 5 };
     case "os_image": return { title: "카드에 운영체제 넣기", action: "노트북에서 microSD 카드에 운영체제를 넣어요.", doneLook: "쓰기가 끝났다는 창이 떠요.", mistake: "쓰다가 오류가 나면 카드를 뺐다가 끝까지 다시 꽂고, 다른 USB 구멍에 꽂아 봐요.", minutes: 20 };
     case "insert_card": return { title: "카드 꽂기", action: `${board}를 뒤집어, 밑면 가장자리의 카드 자리에 microSD 카드를 끝까지 밀어 넣어요.`, lines: [`${board}를 뒤집어요. 밑면 한쪽 끝에 얇은 금속 카드 자리가 있어요.`, "카드의 금색 면이 보드를 보게 해서 끝까지 밀어 넣어요."], doneLook: "카드가 보드 밖으로 조금만 나와 있어요.", mistake: "카드가 안 들어가면 뒤집혔어요. 억지로 밀지 않아요.", minutes: 2 };
-    case "seat_board": return { title: "보드 얹기", action: `케이스 바닥 틀에 ${board}를 얹어요.`, lines: [`케이스 바닥 틀에 ${board}를 얹어요.`, "주황으로 표시한 단자들이 케이스의 구멍에 오게 맞춰요."], doneLook: "보드가 흔들리지 않고 단자들이 구멍에 맞아요.", mistake: "보드가 뜨면 방향이 틀렸어요. 단자가 구멍 쪽을 향하는지 봐요.", minutes: 3 };
-    case "fan_cable": return { title: "팬 선 꽂기", action: "팬 선의 작은 커넥터를 보드의 FAN 단자에 끝까지 꽂아요.", lines: ["보드에서 FAN 글자 옆의 작은 단자를 찾아요. 작은 보호 덮개가 끼워져 있으면 손톱으로 위로 뽑아요.", "팬 선의 작은 커넥터를 그 단자에 끝까지 꽂아요."], doneLook: "커넥터가 비스듬하지 않게 끝까지 들어갔어요.", mistake: "안 들어가면 커넥터를 뒤집어 봐요. 한 방향으로만 들어가요.", minutes: 2 };
+    case "seat_board": return { title: "보드 얹기", action: `케이스 바닥 틀에 ${board}를 얹어요.`, lines: [...heatsinkLine(plan), `케이스 바닥 틀에 ${board}를 얹어요.`, "주황으로 표시한 단자들이 케이스의 구멍에 오게 맞춰요."], doneLook: "보드가 흔들리지 않고 단자들이 구멍에 맞아요.", mistake: "보드가 뜨면 방향이 틀렸어요. 단자가 구멍 쪽을 향하는지 봐요.", minutes: 3 };
+    case "fan_cable": return { title: "팬 선 꽂기", action: "팬 선의 작은 커넥터를 보드의 FAN 단자에 끝까지 꽂아요.", lines: ["보드에서 FAN 단자를 찾아요. 핀이 두 줄로 선 곳과 USB 단자 사이의 작은 단자예요. 작은 보호 덮개가 끼워져 있으면 손톱으로 위로 뽑아요.", "팬 선의 작은 커넥터를 그 단자에 끝까지 꽂아요."], doneLook: "커넥터가 비스듬하지 않게 끝까지 들어갔어요.", mistake: "안 들어가면 커넥터를 뒤집어 봐요. 한 방향으로만 들어가요.", minutes: 2 };
     case "close_lid": return { title: "뚜껑 닫기", action: "뚜껑을 위에 맞추고 네 모서리를 눌러 끼워요.", doneLook: "뚜껑이 뜨지 않아요.", mistake: "안 닫히면 팬 선이 틈에 끼었는지 봐요.", minutes: 2 };
     case "power": return { title: lan ? "랜선·전원 꽂기" : "전원 꽂기", action: lan ? "랜선을 기기의 랜 단자와 공유기의 빈 구멍에 꽂아요." : adapter, ...(lan ? { lines: ["랜선을 기기의 랜 단자와 공유기의 빈 구멍에 꽂아요.", adapter] } : {}), doneLook: "보드의 초록 불이 깜빡여요.", mistake: "빨간 불만 켜지면 전원을 뽑고 microSD 카드가 끝까지 꽂혔는지 봐요.", minutes: lan ? 4 : 2 };
     case "login": return { title: "노트북에서 들어가 보기", action: "노트북의 글자 창에서 이 기기로 들어가요.", doneLook: `글자 창의 맨 앞에 ${plan.hostname}이 보여요.`, mistake: `기기를 찾을 수 없다고 나오면 ${plan.wifi ? "노트북이 같은 집 와이파이에 붙어 있는지" : "노트북이 같은 공유기에 붙어 있는지, 랜 단자 옆 불이 켜졌는지"} 봐요.`, minutes: 10 };
     case "setup": return plan.helper
-      ? { title: HELPER_STEP, action: `${HELPER_NAME}을 이 기기에 깔고 로그인해요.`, doneLook: "이 카드의 연결이 '연결됨'으로 바뀌어요.", mistake: "로그인 창을 노트북 브라우저에서 찾지 않아요. 기기의 바탕 화면 안에서 열려요.", minutes: 20 }
+      ? { title: HELPER_STEP, action: plan.codeMade ? `${HELPER_NAME}과 대장이 만든 프로그램을 이 기기에 깔아요.` : `${HELPER_NAME}을 이 기기에 깔아요.`, doneLook: plan.codeMade ? "글자 창의 맨 끝에 '다 됐어요'가 보여요." : "글자 창에 '설치만 하고 마쳤어요'가 보여요.", mistake: "글자 창이 두 개예요. 맨 앞에 기기 이름이 보이는 것이 기기에 들어간 창이에요.", minutes: plan.codeMade ? 15 : 6 }
       : plan.codeMade ? { title: "설정 넣기", action: "달그락이 만든 파일 하나를 기기로 옮겨 한 번 돌려요.", doneLook: "글자 창의 맨 끝에 '다 됐어요'가 보여요.", mistake: "명령의 사용자 이름 자리를 내 이름으로 바꾸지 않으면 들어가지 않아요.", minutes: 15 }
       : { title: "설정 넣기", action: "기기에서 돌릴 프로그램을 먼저 만들어요.", doneLook: "이 단계에 내려받을 파일과 순서가 나와요.", mistake: "프로그램을 만들기 전에는 기기에 넣을 것이 없어요.", minutes: 15 };
-    case "verify": return { title: "동작 확인", action: "기기를 껐다 켜고, 저절로 다시 도는지 봐요.", doneLook: plan.helper ? "껐다 켜도 이 카드의 연결이 다시 '연결됨'이 돼요." : "껐다 켜도 프로그램이 저절로 돌고 있어요.", mistake: "전원을 뽑기 전에 글자 창에서 sudo poweroff로 꺼요. 그냥 뽑으면 카드가 상할 수 있어요.", minutes: 5 };
+    case "desktop": return { title: "기기 바탕 화면 띄우기", action: "노트북 브라우저에 이 기기의 바탕 화면을 띄워요.", doneLook: "노트북 브라우저 안에 기기의 바탕 화면이 보여요.", mistake: "주소를 열 때와 Raspberry Pi Connect를 열 때 같은 계정으로 로그인해요. 다르면 기기가 안 보여요.", minutes: 8 };
+    case "signin": return { title: "달그락 연결 앱 로그인", action: "기기의 바탕 화면에서 달그락 연결 앱에 로그인해요.", doneLook: "이 단계의 연결 표시가 '연결됨'으로 바뀌어요.", mistake: "로그인 창을 노트북 브라우저의 다른 탭에서 찾지 않아요. 띄워 둔 기기의 바탕 화면 안에서 열려요.", minutes: 6 };
+    case "verify": return { title: "동작 확인", action: "기기를 껐다 켜고, 저절로 다시 도는지 봐요.", doneLook: plan.helper ? "껐다 켜도 이 단계의 연결 표시가 다시 '연결됨'이 돼요." : "껐다 켜도 프로그램이 저절로 돌고 있어요.", mistake: "전원을 뽑기 전에 글자 창에서 sudo poweroff로 꺼요. 그냥 뽑으면 카드가 상할 수 있어요.", minutes: 5 };
   }
 }
 
 export function verifyHowTo(plan: ComputerPlan): HowTo {
   return { items: [
-    { text: "기기에 들어간 글자 창에서 아래를 쳐서 꺼요. 초록 불이 꺼지고 빨간 불만 남으면 전원 선을 뽑아요.", copy: "sudo poweroff" },
+    { text: "기기에 들어간 글자 창에서 아래를 쳐서 꺼요. 비밀번호를 물으면 쳐요. 초록 불이 꺼지고 빨간 불만 남으면 전원 선을 뽑아요.", copy: "sudo poweroff" },
     ...(plan.helper ? [
       { text: "전원 선을 다시 꽂고 3분 기다려요." },
-      { text: "이 카드의 연결이 다시 '연결됨'이 되면 저절로 켜진 거예요. 여기서 끝이에요." }
+      { text: "이 단계의 연결 표시가 다시 '연결됨'이 되면 저절로 켜진 거예요. 여기서 끝이에요." }
     ] : !plan.codeMade ? [{ text: "전원 선을 다시 꽂고 2~3분 기다린 뒤, 노트북에서 다시 들어가지면 돼요.", copy: `ssh ${USER}@${plan.hostname}.local` }] : [
       { text: "전원 선을 다시 꽂고 2~3분 기다린 뒤, 노트북에서 다시 들어가요.", copy: `ssh ${USER}@${plan.hostname}.local` },
       { text: "아래를 쳐요. '돌고 있어요'가 보이면 껐다 켜도 저절로 도는 거예요.", copy: `bash ${SETUP_FILE} status` }
@@ -364,16 +399,16 @@ export function verifyHowTo(plan: ComputerPlan): HowTo {
 export function helperTryHowTo(plan: ComputerPlan): HowTo {
   return { items: [
     { text: `노트북이나 다른 컴퓨터에서 켜 둔 ${HELPER_NAME}이 있으면 꺼요. 그래야 이 기기만 남아요.` },
-    { text: "이 카드의 연결이 '연결됨'인지 봐요. 지금 이어진 것은 이 기기뿐이에요." },
-    { text: "대장에게 짧게 말을 걸어요. 답이 오면 이 기기가 한 거예요." },
-    { text: "더 확실히 보려면 기기의 전원을 끄고(sudo poweroff) 연결을 봐요. '연결됨'이 사라지면 이 기기였던 거예요. 꺼져 있을 때 오는 답은 달그락 잔액으로 한 답이에요.", copy: "sudo poweroff" },
-    { text: "전원 선을 뽑았다 다시 꽂고 '연결됨'이 돌아오면 끝이에요." }
+    { text: "이 단계의 연결 표시가 '연결됨'인지 봐요." },
+    { text: "대장에게 짧게 말을 걸어 답이 오는지 봐요. 답만 보고는 어느 기기가 했는지 알 수 없어요. 다음 줄에서 확인해요." },
+    { text: "글자 창에서 아래를 쳐서 기기를 꺼요. 1~2분 뒤 '연결됨'이 사라지면, 이어져 있던 것은 이 기기예요. 꺼져 있을 때 오는 답은 달그락 잔액으로 한 답이에요.", copy: "sudo poweroff" },
+    { text: "전원 선을 뽑았다 다시 꽂아요. 3분쯤 뒤 '연결됨'이 돌아오면 끝이에요." }
   ] };
 }
 
 /** 이 역할의 단계에 붙이는 따라 하기 카드 */
 export function howToFor(role: ComputerRole, plan: ComputerPlan): HowTo | undefined {
-  return role === "os_image" ? osImageHowTo(plan) : role === "login" ? loginHowTo(plan) : role === "setup" ? setupHowTo(plan) : role === "verify" ? verifyHowTo(plan) : undefined;
+  return role === "os_image" ? osImageHowTo(plan) : role === "login" ? loginHowTo(plan) : role === "setup" ? setupHowTo(plan) : role === "desktop" ? desktopHowTo(plan) : role === "signin" ? signinHowTo() : role === "verify" ? verifyHowTo(plan) : undefined;
 }
 
 /** 그림에 보일 부품: 이 일이 손대는 것 */
