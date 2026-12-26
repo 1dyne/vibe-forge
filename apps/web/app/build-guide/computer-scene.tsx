@@ -17,14 +17,14 @@ const AROUND: Array<[number, number]> = [[0, -1], [0, 1], [1, 0], [-1, 0], [1, -
 const TONE_ORDER = ["do", "part", "tick"];
 const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 
-export default function ComputerStage({ input, stage: given, stepId, big, onFail }: { /** 컴퓨터 조립 단계의 입력 */ input?: StageInput; /** 이미 지은 장면(몸체 조립 단계) */ stage?: Stage; stepId: string; big: boolean; onFail: () => void }) {
+export default function ComputerStage({ input, stage: given, line = 0, stepId, big, onFail }: { /** 지금 보는 줄. 줄마다 그림이 다른 단계가 쓴다 */ line?: number; /** 컴퓨터 조립 단계의 입력 */ input?: StageInput; /** 이미 지은 장면(몸체 조립 단계) */ stage?: Stage; stepId: string; big: boolean; onFail: () => void }) {
   const mount = useRef<HTMLDivElement>(null);
   const labelBox = useRef<HTMLDivElement>(null);
   const lineBox = useRef<SVGSVGElement>(null);
   const [ready, setReady] = useState(false);
   const [replay, setReplay] = useState(0);
-  const stage = useMemo(() => given ?? computerStage(input!), [given, input]);
-  const key = useMemo(() => JSON.stringify(given ?? input), [given, input]);
+  const stage = useMemo(() => { if (given) return given; const all = computerStage(input!); return all.lines?.[line] ?? all; }, [given, input, line]);
+  const key = useMemo(() => JSON.stringify(stage), [stage]);
   const failRef = useRef(onFail); failRef.current = onFail;
 
   useEffect(() => {
@@ -132,13 +132,15 @@ export default function ComputerStage({ input, stage: given, stepId, big, onFail
         };
         /** 크게 보기인데 칸이 세로로 길면 가로에 맞춰서는 커지지 않는다: 이번에 짚는 곳들이 둘레 여백과 함께 다 들어오게 맞춘다 */
         const closer = (all: { dist: number; target: T.Vector3 }, h: number) => {
-          if (!big || camera.aspect >= 0.8 || !stage.marks.length) return all;
+          if (!big || camera.aspect >= 0.8 || !(stage.marks.length || stage.arrows.length)) return all;
           const hot: T.Vector3[] = [], pad = Math.max(5, stage.look.radius * 0.1);
           for (const m of stage.marks) for (let k = 0; k < 8; k++) hot.push(v3(three, [0, 1, 2].map((j) => m.at[j] + ((k >> j) & 1 ? 1 : -1) * (m.size[j] / 2 + pad)) as Vec));
           for (const r of stage.ropes ?? []) if (r.fresh) for (const p of r.pts) hot.push(v3(three, p));
+          // 몸체에 넣는 그림: 들어가는 물건이 처음부터 끝까지 보여야 한다
+          if (stage.view === "body") for (const a of stage.arrows) hot.push(v3(three, a.from), v3(three, a.to));
           for (const l of stage.labels) if (l.tone === "do") hot.push(v3(three, l.at));
           const near = fitAll(h, hot);
-          return near.dist >= all.dist ? all : { dist: Math.max(near.dist, all.dist * 0.45), target: near.target };
+          return near.dist >= all.dist ? all : { dist: Math.max(near.dist, all.dist * (stage.view === "body" ? 0.6 : 0.42)), target: near.target };
         };
         const frame = () => {
           const w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight);
@@ -146,7 +148,7 @@ export default function ComputerStage({ input, stage: given, stepId, big, onFail
           camera.aspect = w / h; camera.updateProjectionMatrix();
           const half = (camera.fov * Math.PI) / 360;
           // 세로·가로 가운데 좁은 쪽에 맞춘다(휴대폰의 좁은 칸에서도 잘리지 않게)
-          const all = stage.fit || big || stage.view !== "card" ? (stage.view === "body" ? /* 끼우는 두 조각이 함께 보여야 뜻이 있다: 이음매에 바짝 다가가지 않는다 */ fitAll(h) : closer(fitAll(h), h)) : null;
+          const all = stage.fit || big || stage.view !== "card" ? closer(fitAll(h), h) : null;
           const dist = all?.dist ?? (stage.look.radius / Math.sin(Math.min(half, Math.atan(Math.tan(half) * camera.aspect)))) * 0.9;
           const aim = all?.target ?? center;
           camera.position.copy(aim).add(dir.clone().multiplyScalar(dist));

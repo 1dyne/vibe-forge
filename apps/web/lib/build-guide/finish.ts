@@ -33,6 +33,8 @@ export function oneName(project: P, names: { board?: string }): (text: string) =
     }
     if (board && head && board !== head) t = rename(t, new RegExp(`(?<![A-Za-z0-9])${head}(?!\\s*(?:Plus|Pro|Mini|Max|Lite)|[A-Za-z0-9-])`, "g"), board);
     if (plugged) t = rename(t, /(?:(?:Grove|그로브|Qwiic|전용)\s*케이블(?:\s*하나)?)/g, LINK_CABLE);
+    // 충전하는 구멍과 컴퓨터에 잇는 구멍은 같은 단자다
+    if (/m5stick|xiao|atoms3/i.test(board ?? "")) t = rename(t, /(?:USB(?:-C|\s*C타입)?\s*)?충전\s*(?:단자|구멍)/g, "USB-C 단자");
     return rename(t, /USB(?:-C|\s*C타입|\s*타입\s*C)?\s*(?:데이터\s*)?케이블/g, DATA_CABLE);
   };
 }
@@ -46,7 +48,7 @@ export function waitOf(line: string): { minutes: number; label: string } | null 
   return n < 10 ? null : { minutes: n, label: `${num[2] ? `${num[1]}~${num[2]}` : num[1]}${num[3]}` };
 }
 
-const TEXT_TOOLS: Array<[RegExp, string]> = [[/가위/, "가위"], [/마른\s*(천|수건)/, "마른 천"], [/칼로|커터/, "칼"], [/USB\s*충전기/, "USB 충전기"], [/송곳/, "송곳"], [/줄자/, "줄자"]];
+const TEXT_TOOLS: Array<[RegExp, string]> = [[/가위/, "가위"], [/마른\s*(천|수건)/, "마른 천"], [/칼로|커터/, "칼"], [/USB\s*충전기/, "USB 충전기"], [/송곳/, "송곳"], [/줄자/, "줄자"], [/니퍼/, "니퍼"]];
 /** 단계의 글에 나오는 도구. 도구 칸에 없으면 꺼내 놓을 것에서 빠진다 */
 export const toolsIn = (text: string): string[] => TEXT_TOOLS.filter(([re]) => re.test(text)).map(([, name]) => name);
 
@@ -79,6 +81,19 @@ export function benchTry(project: P, partName: (ref: string) => string): { lines
 /** 몸에 차는 글에 "단추 A"가 나오면 그 단추를 그림에 표시하고, 코드가 없으면 먹지 않는다고 적는다 */
 export const buttonIn = (text: string): GuideStep["button"] | undefined => { const m = /(?:단추|버튼)\s*([A-Z])(?![A-Za-z])/.exec(text); return m ? { name: `단추 ${m[1]}`, note: `단추 ${m[1]}는 코드를 올린 뒤에만 먹어요. 올리기 전에는 눌러도 아무 일이 없어요.` } : undefined; };
 
+/** 처음 나오는 말은 그 자리에서 뜻을 말한다: 단추 A가 어느 것인지, 0°와 목표가 무엇인지. 설계에 적힌 숫자가 있으면 그 숫자로 */
+export function explainFirst(project: P, steps: GuideStep[], board = ""): GuideStep[] {
+  const said = `${project.build?.blueprint.firmware?.behavior ?? ""} ${(project.assembly?.steps ?? []).map((s) => `${s.action} ${s.check}`).join(" ")}`;
+  const deg = /목표(?:\s*각도)?(?:는|가|인|\()?\s*(\d{1,3})\s*(?:°|도)/.exec(said)?.[1] ?? /(\d{1,3})\s*(?:°|도)(?:에서|가 되면|에 닿으면)\s*(?:떨|소리|불)/.exec(said)?.[1];
+  const words: Array<[RegExp, (m: string) => string]> = [
+    ...(/m5stick/i.test(board) ? [[/단추 A(?=[를을가이는은])/, (m: string) => `${m}(화면 바로 옆, 앞면의 큰 단추)`] as [RegExp, (m: string) => string]] : []),
+    [/0°(?=로 맞)/, (m) => `${m}(재기 시작하는 자리)`],
+    [/목표(?: 각도)?(?=에서|에 닿|가 되)/, (m) => `${m}(${deg ? `${deg}°` : "떨리기 시작하게 코드에 정해 둔 각도"})`]
+  ];
+  const done = new Set<number>(), say = (text: string) => words.reduce((t, [re, to], i) => { if (done.has(i) || !re.test(t)) return t; done.add(i); return t.replace(re, to); }, text);
+  return steps.map((s) => { if (s.id === "flash" || s.howto) return s; const before = new Set(done), lines = s.lines?.map(say); if (lines) { const after = new Set(done); done.clear(); before.forEach((x) => done.add(x)); const action = say(s.action); after.forEach((x) => done.add(x)); return { ...s, lines, action, doneLook: say(s.doneLook), ...(s.check ? { check: { ...s.check } } : {}) }; } return { ...s, action: say(s.action), doneLook: say(s.doneLook) }; });
+}
+
 /** 이 화면에서 바로 올릴 수 있는 보드인가(크롬·엣지 PC 기준) */
 export const uploadsHere = (project: P): boolean => !!boardFlashFor(boardCatalogId(project))?.browserFlash;
 
@@ -93,9 +108,10 @@ export function finishSteps(project: P, steps: GuideStep[], names: { board?: str
     const needsCode = !linux && flashAt >= 0 && i > flashAt && (!!s.check?.guards.includes("flash") || s.needsCode || s.kind === "tryout" || (s.origin === "assembly" && !s.phase?.startsWith("body") && !s.parts.length && !s.connections.length));
     const { needsCode: _n, ...rest } = s;
     return { ...rest, title: call(s.title), action: say(s.action), ...(lines ? { lines } : {}), doneLook: say(s.doneLook), mistake: say(s.mistake), tools: [...new Set([...s.tools.map(call), ...(linux || s.id === "prepare" ? [] : toolsIn(call(all)))])],
+      ...(s.later ? { later: { ...(s.later.lines ? { lines: s.later.lines.map(say) } : {}), ...(s.later.mistake ? { mistake: say(s.later.mistake) } : {}), ...(s.later.doneLook ? { doneLook: say(s.later.doneLook) } : {}) } } : {}),
       ...(s.check ? { check: { ...s.check, expect: say(s.check.expect), ifNot: say(s.check.ifNot) } } : {}),
       ...(waits ? { waitMinutes: waits.minutes } : {}), ...(button ? { button } : {}), ...(needsCode ? { needsCode: true } : {}) };
   });
   const prepare = out.find((s) => s.id === "prepare"); if (prepare) prepare.tools = [...new Set([...prepare.tools, ...out.flatMap((s) => s.tools)])];
-  return out;
+  return linux ? out : explainFirst(project, out, names.board);
 }

@@ -7,7 +7,7 @@ import { stepDiagram } from "./diagram";
 import { printJobs } from "./print-estimate";
 import { deriveSessions, type SessionOptions } from "./sessions";
 import { generateSteps } from "./steps";
-import { codePostponed, stepFinished } from "./postpone";
+import { codePostponed, codeUploaded, stepFinished } from "./postpone";
 import { effectiveSteps, symptomsFor } from "./stuck";
 import type { BuildGuide, BuildGuideRecord, BuildSession, GuideState, GuideStep, Outcome, Readiness, StepRecord, StepStatus, StuckReport, StuckSymptom } from "./types";
 
@@ -43,7 +43,7 @@ function linuxBasis(project: P) {
 export function guideBasis(project: P): string {
   const profile = project.workflow?.profile;
   return hash(JSON.stringify({
-    v: 7, files: (project.uploads ?? []).map((u) => u.regionId ?? "").filter(Boolean).sort(), linux: linuxBasis(project), minutes: project.buildGuide?.options?.sessionMinutes, method: project.buildPlan?.connection.method, carry: previousBlueprint(project)?.version,
+    v: 9, files: (project.uploads ?? []).map((u) => u.regionId ?? "").filter(Boolean).sort(), linux: linuxBasis(project), minutes: project.buildGuide?.options?.sessionMinutes, method: project.buildPlan?.connection.method, carry: previousBlueprint(project)?.version,
     plan: project.buildPlan?.modules?.map((m) => m.part), components: project.build?.blueprint.components, nets: project.build?.blueprint.nets, behavior: project.build?.blueprint.firmware?.behavior,
     assembly: project.assembly?.steps, parts: project.assembly?.parts.map((p) => [p.ref, p.catalogId]),
     regions: project.housing?.regions.map((r) => [r.id, r.name, r.method, r.join, r.easy, r.prepared, r.timeHours, r.shapeRefs, r.material.thicknessMm]), order: project.housing?.assemblyOrder, printer: project.housing?.printer?.bedMm,
@@ -150,7 +150,7 @@ export type SessionView = Omit<BuildSession, "stepIds"> & { steps: StepView[]; d
 export type CurrentView = { step: StepView; total: number; sessionId: string; picture: string; symptoms: StuckSymptom[]; stuck: StuckReport | null; next: { title: string; kind: GuideStep["kind"] } | null };
 export type BuildView =
   | { state: "blocked"; code: Exclude<Readiness, { ok: true }>["code"]; personLine: string }
-  | { state: "ready"; /** 코드 올리기를 미뤄 두었다 */ postponed?: boolean; sessions: SessionView[]; today: { sessionId: string; title: string; where: BuildSession["where"]; outcome: Outcome[]; done: number; total: number; minutesLeft: number; /** 손을 놓고 기다리는 시간(분). 조립 시간에 넣지 않는다 */ waitLeft?: number; /** 이 자리에 챙길 도구 */ tools: string[]; /** 그 가운데 가지고 있다고 답하지 않은 것 (도구를 아직 확인하지 않았으면 비어 있다) */ missingTools: string[]; print: { minutes: number | null; finishesHere: boolean; started: boolean } | null } | null; current: CurrentView | null; finished: boolean; openStuck: StuckReport[] };
+  | { state: "ready"; /** 코드 올리기를 미뤄 두었다 */ postponed?: boolean; sessions: SessionView[]; today: { sessionId: string; title: string; where: BuildSession["where"]; outcome: Outcome[]; done: number; total: number; minutes: number; /** 손을 놓고 기다리는 시간(분). 조립 시간에 넣지 않는다 */ waitLeft?: number; /** 이 자리에 챙길 도구 */ tools: string[]; /** 그 가운데 가지고 있다고 답하지 않은 것 (도구를 아직 확인하지 않았으면 비어 있다) */ missingTools: string[]; print: { minutes: number | null; finishesHere: boolean; started: boolean } | null } | null; current: CurrentView | null; finished: boolean; openStuck: StuckReport[] };
 
 // 도구 이름은 가이드와 제작 프로필이 다르게 적는다(인두·실납 ↔ 납땜 도구). 같은 것으로 본다
 const TOOL_GROUP: Array<[RegExp, RegExp]> = [[/인두|실납|납땜/, /납땜|인두|solder/i], [/멀티미터|테스터/, /멀티미터|테스터|multimeter/i], [/3D ?프린터/, /3D ?프린터|printer/i]];
@@ -167,6 +167,12 @@ export function missingTools(tools: string[], profile: { tools: string[]; toolsC
 }
 
 /** 화면에 줄 모양. 비어 있으면 blocked로만 나간다(빈 ready는 없다) */
+/** 지금 사정에 맞는 글: 코드를 미뤘으면 미룬 사람의 글로, 몸체에 넣은 뒤에 올리면 그 자리의 글과 그림으로 */
+export function nowText(s: GuideStep, now: { postponed: boolean; inBody: boolean }): GuideStep {
+  if (!now.postponed) return s;
+  if (s.id === "flash" && s.closed && now.inBody) return { ...s, action: s.closed.lines[0], lines: s.closed.lines, views: s.closed.lines.map(() => s.closed!.view) };
+  return s.later ? { ...s, ...s.later, ...(s.later.lines ? { action: s.later.lines[0] } : {}) } : s;
+}
 export function viewBuildGuide(project: P): BuildView {
   const record = project.buildGuide ?? null;
   const readiness = checkReadiness(project, record?.guide ?? null);
@@ -175,8 +181,10 @@ export function viewBuildGuide(project: P): BuildView {
   const all = effectiveSteps(guide, state);
   const sessionOf = (step: GuideStep) => guide.sessions.find((s) => s.stepIds.includes("beforeId" in step ? (step as { beforeId: string }).beforeId : step.id))!;
   let n = 0;
-  const postponed = codePostponed(project);
-  const views: StepView[] = all.map((s) => { const status = state.results[s.id]?.status ?? "todo"; return { ...s, status, record: state.results[s.id] ?? null, number: ++n, ...(postponed && s.needsCode && status === "todo" ? { waiting: true } : {}) }; });
+  const postponed = codePostponed(project), uploaded = codeUploaded(project);
+  // 몸체를 하나라도 맞추기 시작했으면 보드는 몸 안에 있다: 늦은 코드 올리기는 그 자리에서 한다
+  const inBody = all.some((s) => (s.kind === "housing" || s.kind === "close") && state.results[s.id]?.status === "done");
+  const views: StepView[] = all.map((raw) => { const s = nowText(raw, { postponed: postponed && !uploaded, inBody }); const status = state.results[s.id]?.status ?? "todo"; return { ...s, status, record: state.results[s.id] ?? null, number: ++n, ...(postponed && s.needsCode && status === "todo" ? { waiting: true } : {}) }; });
   const isDone = (s: StepView) => stepFinished(s, s.status, postponed);
   // 코드를 미뤘으면 코드가 필요 없는 단계를 먼저 한다. 그것이 없으면 코드 올리기로 돌아온다
   const left = views.filter((s) => !isDone(s)), free = left.filter((s) => !s.waiting && s.id !== "flash");
@@ -197,7 +205,7 @@ export function viewBuildGuide(project: P): BuildView {
   const bought = [...(project.build?.blueprint.components ?? []).map((c) => c.valueOrModel), ...(project.buildPlan?.modules ?? []).map((m) => m.part)].map((n) => n.replace(/\s+/g, ""));
   return {
     state: "ready", ...(postponed ? { postponed } : {}), sessions, finished: !current, openStuck,
-    today: now ? { sessionId: now.id, title: now.title, where: now.where, outcome: now.outcome, done: now.done, total: now.total, minutesLeft: now.steps.filter((s) => !isDone(s)).reduce((sum, s) => sum + s.minutes, 0), waitLeft: now.steps.filter((s) => !isDone(s) && s.track === "hands").reduce((sum, s) => sum + (s.waitMinutes ?? 0), 0), tools: now.tools, missingTools: missingTools(now.tools.filter((t) => !now.steps.filter((s) => s.tools.includes(t)).every((s) => s.optionalTools?.includes(t))), project.workflow?.profile, now.where).filter((t) => !bought.some((name) => name.includes(t.replace(/\s+/g, "")))), print: printTrack ? { minutes: printTrack.minutes, finishesHere: !!printTrack.finishesHere, started: ["done", "skipped"].includes(state.results[printTrack.stepIds[0]]?.status ?? "todo") } : null } : null,
+    today: now ? { sessionId: now.id, title: now.title, where: now.where, outcome: now.outcome, done: now.done, total: now.total, /* 상상하기·자리 목록과 같은 숫자. 얼마나 했는지는 막대가 말한다 */ minutes: now.minutes, waitLeft: now.steps.filter((s) => s.track === "hands").reduce((sum, s) => sum + (s.waitMinutes ?? 0), 0), tools: now.tools, missingTools: missingTools(now.tools.filter((t) => !now.steps.filter((s) => s.tools.includes(t)).every((s) => s.optionalTools?.includes(t))), project.workflow?.profile, now.where).filter((t) => !bought.some((name) => name.includes(t.replace(/\s+/g, "")))), print: printTrack ? { minutes: printTrack.minutes, finishesHere: !!printTrack.finishesHere, started: ["done", "skipped"].includes(state.results[printTrack.stepIds[0]]?.status ?? "todo") } : null } : null,
     current: current ? { step: current, total: views.length, sessionId: sessionOf(current).id, picture: stepDiagram(current, guide.print.jobs), symptoms: symptomsFor(current), stuck: openStuck.filter((s) => s.stepId === current.id).at(-1) ?? null, next: after ? { title: after.title, kind: after.kind } : null } : null
   };
 }

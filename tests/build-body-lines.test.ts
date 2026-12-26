@@ -36,7 +36,7 @@ describe("몸체 조립의 차례", () => {
   it("다시 꽂는 줄은 지나갈 구멍과 꽂을 자리·핀을 말한다", () => {
     const lines = get("move:in").lines!;
     expect(lines.find((l) => l.startsWith("오른 팔꿈치 서보"))).toMatch(/몸통 옆 구멍과 몸통 바닥 구멍으로 빼서 서보 드라이버 3번 자리/);
-    expect(lines.find((l) => l.startsWith("얼굴 화면"))).toMatch(/머리 바닥 구멍과 몸통 바닥 구멍.*빨간 선은 'VCC'.*초록 선은 'SCL'/);
+    expect(lines.find((l) => l.startsWith("얼굴 화면"))).toMatch(/몸통 바닥 구멍, 몸통 위 구멍, 머리 바닥 구멍 차례로.*빨간 선은 'VCC'.*초록 선은 'SCL'/);
     expect(lines).toHaveLength(get("move:in").views!.length);
   });
 });

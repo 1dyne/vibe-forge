@@ -44,7 +44,11 @@ function toTop(el: HTMLElement) {
   box.scrollTo({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 8, behavior: "smooth" });
 }
 
-export default function CurrentStep({ current, busy = false, error = null, onNext, onStuck, onUnstuck, slot, nextLabel, noNext = false, visual, review }: {
+/** 단계마다 마지막으로 본 줄. 새로 고치거나 다른 화면에 다녀와도 그 줄에서 이어진다 */
+const lineKey = (project: string | undefined, step: string, review: boolean) => `build-line:${project ?? ""}:${review ? "review:" : ""}${step}`;
+const lastLineOf = (key: string, count: number): number => { try { const n = Number(sessionStorage.getItem(key)); return Number.isInteger(n) && n > 0 && n < count ? n : 0; } catch { return 0; } };
+
+export default function CurrentStep({ current, busy = false, error = null, onNext, onStuck, onUnstuck, slot, ask, nextLabel, noNext = false, visual, review }: {
   current: CurrentView;
   busy?: boolean;
   error?: string | null;
@@ -58,6 +62,8 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
   /** 스스로 풀었다 */
   onUnstuck?: (stuckId: string) => void;
   visual?: StepVisual | null;
+  /** 단추를 누른 바로 그 자리에서 되묻는 것. 있으면 단추 줄 대신 보인다(카드 안쪽에 두면 화면 밖이라 못 본다) */
+  ask?: ReactNode;
   /** 끝낸 단계를 다시 본다: 단추 없이 보기만 하고, 닫으면 지금 단계로 돌아간다 */
   review?: { onClose: () => void } | null;
 }) {
@@ -68,7 +74,11 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
   const [symptom, setSymptom] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [photo, setPhoto] = useState<{ name: string; dataUrl: string } | null>(null);
-  useEffect(() => { setLine(0); setSheet(false); setSymptom(null); setText(""); setPhoto(null); }, [step.id, stuck?.id]);
+  const memory = lineKey(visual?.projectId, step.id, !!review), count = lines?.length ?? 0;
+  // 앞줄로 돌아갈 수도 있다
+  const go = (n: number) => { setLine(n); try { sessionStorage.setItem(memory, String(n)); } catch { /* 저장이 막힌 창 */ } };
+  useEffect(() => { setLine(lastLineOf(memory, count)); setSheet(false); setSymptom(null); setText(""); setPhoto(null); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step.id, stuck?.id]);
   // 단계가 넘어가거나 막힘을 보낸 뒤에는 이 카드의 머리가 보이는 자리로 온다 (처음 열 때는 화면 맨 위 그대로)
   const card = useRef<HTMLElement>(null);
   const shown = useRef<string | null>(null);
@@ -78,10 +88,14 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
   }, [step.id, stuck?.id]);
   // 한 단계를 여러 줄로 넘길 때는 마지막 줄에서만 끝낸다. 다시 볼 때는 줄만 넘긴다
 
+  // 붙어 있는 단추 줄에 주의할 점이 가렸으면 아래에 더 있다고 알린다
+  const notes = useRef<HTMLUListElement>(null), [below, setBelow] = useState(false);
+  useEffect(() => { const el = notes.current?.lastElementChild; if (!el || typeof IntersectionObserver === "undefined") { setBelow(false); return; } const io = new IntersectionObserver(([e]) => setBelow(!e.isIntersecting && e.boundingClientRect.top > 0), { rootMargin: "0px 0px -84px 0px", threshold: 0.6 }); io.observe(el); return () => io.disconnect(); }, [step.id, line, stuck?.id, sheet]);
+
   const lastLine = !lines || line >= lines.length - 1;
   const stopped = stuck?.adapted === "stopped";
   const said = lines ? lines[line] ?? lines[0] : step.action, waits = waitOf(said);
-  const next = () => (lastLine ? onNext(step.id) : setLine(line + 1));
+  const next = () => (lastLine ? onNext(step.id) : go(line + 1));
   // 줄마다 하는 일이 다르면 그림도 다르다
   const base = visual?.scene?.steps[step.id] ?? null, own = base?.stages?.[line];
   const shownScene = useMemo(() => (base && own ? { ...base, stage: own } : base), [base, own]);
@@ -102,19 +116,20 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
       </header>
       <div className={s.lead}>
         <p className={s.action}>{said}</p>
-        {lines && lines.length > 1 && <div className={s.dots} aria-label={`${line + 1}/${lines.length}`}>{lines.map((_, i) => <i key={i} data-on={i === line} />)}</div>}
+        {lines && lines.length > 1 && <div className={s.dots} aria-label={`${line + 1}/${lines.length}`}>{lines.map((_, i) => <i key={i} data-on={i === line} />)}{!review && line > 0 && <button type="button" className={s.lineBack} onClick={() => go(line - 1)}><IconRedo size={13} />앞줄</button>}</div>}
       </div>
       <StepPicture line={line} caption={said} scene={visual?.scene ?? null} step={shownScene} picture={current.picture} howto={step.howto} role={step.role} projectId={visual?.projectId} concepts={visual?.concepts} regions={visual?.regions} revision={visual?.revision} />
       <div className={s.body}>
         {/* 부품은 그림에 있으니 글로 다시 적지 않는다. 도구만 적는다 */}
-        {step.tools.length > 0 && <div className={s.chips}>{step.tools.map((t) => <span key={t} className={s.chip}><IconWrench size={13} />{t}{step.optionalTools?.includes(t) && " (있으면 좋아요)"}</span>)}</div>}
+        {/* 꺼내 놓기는 도구를 꺼내는 줄에서만 적는다: 다른 줄에서는 주의할 점을 밀어낸다 */}
+        {step.tools.length > 0 && (!step.groups || step.groups[line] === "tools") && <div className={s.chips}>{step.tools.map((t) => <span key={t} className={s.chip}><IconWrench size={13} />{t}{step.optionalTools?.includes(t) && " (있으면 좋아요)"}</span>)}</div>}
         {stuck && (
           <div className={s.first} data-urgent={stopped} role="status">
             <div className={s.firstTop}><IconHand size={14} />{stopped ? "멈춤" : "먼저 해 보기"}<span className={s.sent}><IconSend size={13} />대장에게 보냄</span></div>
             <p>{stuck.firstAid}</p>
           </div>
         )}
-        <ul className={s.notes}>
+        <ul className={s.notes} ref={notes}>
           {step.safety.map((x) => <li key={x.domain} className={`${s.note} ${s.safe}`}><span><SafetyIcon domain={x.domain} size={16} /></span><span>{x.line}</span></li>)}
           {step.button && said.includes(step.button.name) && <li className={`${s.note} ${s.tip}`}><span><IconHand size={16} /></span><span>{step.button.note}</span></li>}
           {waits && <li className={`${s.note} ${s.tip}`}><span><IconClock size={16} /></span><span>{josa(waits.label, "은는")} 손을 놓고 기다려요. 조립 시간에는 들어 있지 않아요.</span></li>}
@@ -126,7 +141,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
       </div>
       {review ? (
         <div className={s.actions}>
-          {lines && lines.length > 1 && <button type="button" className={`${s.btn} ${s.ghost}`} onClick={() => setLine((line + 1) % lines.length)}>다음 줄<IconNext /></button>}
+          {lines && lines.length > 1 && <button type="button" className={`${s.btn} ${s.ghost}`} onClick={() => go((line + 1) % lines.length)}>다음 줄<IconNext /></button>}
           <button type="button" className={`${s.btn} ${s.primary}`} onClick={review.onClose}>지금 단계로<IconNext /></button>
         </div>
       ) : sheet ? (
@@ -148,12 +163,13 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
         </div>
       ) : (<>
         {slot && <div className={s.slot}>{slot}</div>}
-        <div className={s.actions}>
+        {ask ? <div className={s.actions} data-ask="true">{ask}</div> : <div className={s.actions}>
+          {below && !slot && <button type="button" className={s.below} onClick={() => notes.current?.lastElementChild?.scrollIntoView({ block: "center", behavior: "smooth" })}><IconWarn size={13} />주의할 점</button>}
           {stuck && onUnstuck
             ? <button type="button" className={`${s.btn} ${s.ghost}`} disabled={busy} onClick={() => onUnstuck(stuck.id)}><IconCheck size={16} />풀렸어요</button>
             : <button type="button" className={`${s.btn} ${s.ghost}`} disabled={busy} onClick={() => setSheet(true)}><IconHand size={16} />막혔어요</button>}
           {!(noNext && lastLine) && <button type="button" className={`${s.btn} ${s.primary}`} disabled={busy || stopped} onClick={next}>{lastLine && nextLabel ? nextLabel : waits ? "다 기다렸어요" : "다음"}<IconNext /></button>}
-        </div>
+        </div>}
       </>)}
     </section>
   );

@@ -14,7 +14,7 @@ import s from "./build-guide.module.css";
 // 세 조각을 한 화면에 세운 것. 자료를 어디서 받고 어디로 보내는지는 모른다(use-build-guide.ts가 맡는다).
 /** 코드 올리기의 글은 지금 카드에 있는 단추를 말한다: 코드가 없으면 '코드 만들기', 있으면 올리는 법. 글의 차례는 lib/build-guide/steps.ts flashText */
 /** 어댑터를 먼저 뽑으라는 줄이 앞에 있으면(전원이 둘인 회로) 언제나 남긴다 */
-const forNow = <T extends { action: string; lines?: string[]; doneLook: string; mistake: string; tools: string[] }>(step: T, ready: boolean): T => { const early = (step.lines?.length ?? 0) > 2 ? step.lines![0] : null; const line = early && !ready ? step.lines![1] : step.lines?.length ? (ready ? step.lines.at(-1)! : step.lines[0]) : step.action; return { ...step, action: early ?? line, lines: early ? [early, line] : undefined, ...(ready ? {} : { tools: [], mistake: "", doneLook: "이 카드에 코드를 올리는 법이 나와요." }) }; };
+const forNow = <T extends { action: string; lines?: string[]; views?: unknown[]; doneLook: string; mistake: string; tools: string[] }>(step: T, ready: boolean): T => { const early = (step.lines?.length ?? 0) > 2 ? step.lines![0] : null; const line = early && !ready ? step.lines![1] : step.lines?.length ? (ready ? step.lines.at(-1)! : step.lines[0]) : step.action; return { ...step, action: early ?? line, lines: early ? [early, line] : undefined, ...(step.views?.length ? { views: step.views.slice(0, 2) } : {}), ...(ready ? {} : { tools: [], mistake: "", doneLook: "이 카드에 코드를 올리는 법이 나와요." }) }; };
 
 export default function BuildPanel({ view, busy, error, theme, onNext, onLater, onStuck, onUnstuck, onSkipAll, flash, calibrate, uploadPending, uploaded, codeReady, project }: {
   view: BuildView;
@@ -52,7 +52,7 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
   const currentId = view.state === "ready" ? view.current?.step.id ?? null : null;
   useEffect(() => { setReviewId(null); }, [currentId]);
   // 장면은 설계와 단계가 같으면 다시 짓지 않는다(단계를 끝낼 때마다 3D를 새로 만들지 않게)
-  const stepsKey = useMemo(() => JSON.stringify(steps.map((x) => [x.id, x.kind, x.connections, x.parts, x.check?.probes, x.check?.how, x.regionId, x.role, x.bread, x.title, x.action, x.lines, x.plug, x.move, x.shapes, x.views])), [steps]);
+  const stepsKey = useMemo(() => JSON.stringify(steps.map((x) => [x.id, x.kind, x.connections, x.parts, x.check?.probes, x.check?.how, x.regionId, x.role, x.bread, x.title, x.action, x.lines, x.plug, x.move, x.shapes, x.views, x.horn, x.groups, x.tools])), [steps]);
   const designKey = project ? JSON.stringify([project.id, project.build?.blueprint.components, project.build?.blueprint.nets, project.assembly?.parts, project.assembly?.base, project.scope?.domains, project.housing?.environment.skinContact, project.productForm?.shape, project.productForm?.internals, project.productForm?.features, project.housing?.regions, project.housing?.assemblyOrder, project.buildPlan?.modules.map((m) => m.part), project.unitSetup]) : "";
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const scene = useMemo(() => { try { return project && steps.length ? buildScene(project, steps) : null; } catch { return null; } }, [designKey, stepsKey]);
@@ -60,6 +60,10 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
   const reviewing = reviewId ? steps.find((x) => x.id === reviewId) ?? null : null;
   const reviewView: CurrentView | null = reviewing && view.state === "ready" ? { step: reviewing, total: steps.length, sessionId: view.sessions.find((x) => x.steps.some((y) => y.id === reviewing.id))?.id ?? "", picture: stepDiagram(reviewing), symptoms: [], stuck: null, next: null } : null;
   // 코드 올리기 단계의 단추: 올렸으면 '다음', 처음이면 '나중에 올릴게요'(미루기), 미룬 뒤 돌아왔으면 단추가 없다(카드의 '올리기'·'올렸어요'가 올린 기록을 남기고, 그러면 다음 단계로 간다)
+  // 몸체를 닫기 전에 미루면 회로가 되는지 모른 채 닫게 된다: 한 번 더 묻는다
+  const [later, setLater] = useState<string | null>(null);
+  useEffect(() => { setLater(null); }, [currentId]);
+  const body = steps.some((x) => (x.kind === "housing" || x.kind === "close") && x.status === "todo");
   const uploading = atFlash && !linux && !uploaded, resumed = view.state === "ready" && !!view.postponed && uploading;
   if (view.state === "blocked") return <div className={s.root} data-theme={theme} data-build-guide=""><div className={s.blocked} data-code={view.code}><IconWrench size={22} /><span>{view.personLine}</span></div></div>;
   return (
@@ -67,7 +71,7 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
       {view.today && <TodayOutcome today={view.today} />}
       {reviewView
         ? <CurrentStep current={reviewView} onNext={() => {}} onStuck={() => {}} visual={visual} review={{ onClose: () => setReviewId(null) }} />
-        : view.current && <CurrentStep current={uploading && flash ? { ...view.current, step: forNow(view.current.step, !!codeReady) } : view.current} busy={busy} error={error} onNext={uploading && !resumed && onLater ? onLater : onNext} noNext={resumed} onStuck={onStuck} onUnstuck={onUnstuck} slot={atFlash ? flash : view.current.step.id === "check:recalibrate" ? calibrate ?? null : null} nextLabel={uploading && (onLater || uploadPending) ? "나중에 올릴게요" : undefined} visual={visual} />}
+        : view.current && <CurrentStep current={uploading && flash ? { ...view.current, step: forNow(view.current.step, !!codeReady) } : view.current} busy={busy} error={error} onNext={uploading && !resumed && onLater ? (id) => (body ? setLater(id) : onLater(id)) : onNext} noNext={resumed} onStuck={onStuck} onUnstuck={onUnstuck} ask={later && onLater ? <div className={s.skipAsk} role="alertdialog" aria-label="나중에 올리기 확인"><p>지금 미루면 회로가 되는지 못 본 채 몸을 닫게 돼요. 안 되면 다시 열어야 해요.</p><div><button type="button" className={`${s.btn} ${s.primary}`} onClick={() => setLater(null)}>지금 올릴게요</button><button type="button" className={s.btn} disabled={busy} onClick={() => { const id = later; setLater(null); onLater(id); }}>그래도 미루기</button></div></div> : null} slot={atFlash ? flash : view.current.step.id === "check:recalibrate" ? calibrate ?? null : null} nextLabel={uploading && (onLater || uploadPending) ? "나중에 올릴게요" : undefined} visual={visual} />}
       {view.finished && (uploadPending
         ? <><div className={s.done} data-pending="true" role="status"><IconWrench size={20} />코드 올리기 남음</div>{flash}</>
         : <div className={s.done} role="status"><IconCheck size={20} />조립 완료</div>)}

@@ -23,9 +23,11 @@ export type BodyPart = Inner & {
   /** 옆에 다른 부품이 붙어 있어 선을 옆으로 뺄 틈이 없다: 축의 반대쪽으로 꺾어 뺀다 */ drop?: true;
   /** 겉의 창으로 앞면이 보이는 부품 */ window?: { name: string; dir: Dir; at: [number, number, number] };
   /** 핀이 있는 쪽 */ pins?: Dir;
+  /** 핀이 아래로 나온 보드: 벽에 세운다 / 핀이 위로 오게 뒤집는다 (settle.ts) */ pose?: "wall" | "up";
+  /** 덮은 무게추 위에 놓는다 */ over?: true;
 };
 /** 선이 지나는 구멍: 두 부위가 맞닿는 면 */
-export type Opening = { name: string; at: [number, number, number]; from: string; to: string; /** 뚫는 방향 */ axis: Axis; /** 구멍의 크기(뚫는 방향은 0) */ size: [number, number, number]; /** 구멍을 내는 부위. 다른 부품과 겹치지 않는 자리가 없으면 빈다 */ in: string[] };
+export type Opening = { name: string; /** 같은 자리에서 아래 부위의 지붕을 지나는 구멍 */ roof?: string; at: [number, number, number]; from: string; to: string; /** 뚫는 방향 */ axis: Axis; /** 구멍의 크기(뚫는 방향은 0) */ size: [number, number, number]; /** 구멍을 내는 부위. 다른 부품과 겹치지 않는 자리가 없으면 빈다 */ in: string[] };
 export type BodyLayout = {
   front: 1 | -1; parts: Map<string, BodyPart>;
   split: (region: HousingRegion) => [HalfId, HalfId] | null;
@@ -34,6 +36,7 @@ export type BodyLayout = {
   box: (regionId: string) => Box3 | null;
   /** 이 부위에서 회로가 모인 부위까지 선이 지나는 구멍들 */ way: (regionId: string, part?: BodyPart) => Opening[];
   hub: string | null;
+  /** 부위의 바닥에 놓는 쇠 무게추 (settle.ts가 채운다) */ weights: Map<string, Box3>;
   /** 쪽의 이름. 가운데에서 벗어난 조각(팔)에 든 부품이면 몸 안쪽·바깥쪽으로 부른다 */ sideWord: (d: Dir, part?: BodyPart) => string;
   /** 부위 안의 어디쯤인가: "왼쪽 앞", "가운데" */ placeWord: (part: BodyPart) => string;
 };
@@ -164,7 +167,8 @@ export function bodyLayout(project: P): BodyLayout | null {
       // 팔처럼 작은 조각에서 몸통으로 가는 선은 몸통의 벽만 뚫는다. 위아래로 놓인 부위는 두 벽의 같은 자리를 뚫는다
       const small = k !== 2 && pieces.get(from)!.length > 1, ids = small ? [to] : [from, to], face = small ? (down ? b.max[k] : b.min[k]) : at[k], spot = free(ids, k, at.map((x, j) => (j === k ? face : x)) as Opening["at"], small ? inset(to, k) : both(inset(from, k), inset(to, k)));
       const cut = spot ? { at: spot.at, size: spot.size, in: ids } : { at, size: [0, 0, 0] as Opening["size"], in: [] };
-      return { from, to, axis: k, ...cut, name: k === 2 ? `${nameOf(down ? from : to)} 바닥 구멍` : `${nameOf(size(a, 0) * size(a, 1) > size(b, 0) * size(b, 1) && regions.find((x) => x.id === from)!.shapeRefs.length < 2 ? from : to)} 옆 구멍` };
+      const low = down ? to : from, roof = k === 2 && ids.length > 1 && split(regions.find((x) => x.id === low)!) ? { roof: `${nameOf(low)} 위 구멍` } : {};
+      return { from, to, axis: k, ...cut, ...roof, name: k === 2 ? `${nameOf(down ? from : to)} 바닥 구멍` : `${nameOf(size(a, 0) * size(a, 1) > size(b, 0) * size(b, 1) && regions.find((x) => x.id === from)!.shapeRefs.length < 2 ? from : to)} 옆 구멍` };
     });
   };
   const named = (sign: number) => { const x = regions.flatMap((r) => (pieces.get(r.id)!.length > 1 ? pieces.get(r.id)! : [])).filter((p) => /^(왼|오른)/.test(p.name)).find((p) => { const b = shapeBox(form.shape[p.shapes[0]]); return Math.sign(mid(b, 0)) === sign && /^왼/.test(p.name) === sign * front > 0; }); return x?.name; };
@@ -174,7 +178,7 @@ export function bodyLayout(project: P): BodyLayout | null {
     const side = x > 0.35 ? "왼쪽" : x < -0.35 ? "오른쪽" : "", deep = y > 0.25 ? "앞" : y < -0.25 ? "뒤" : "";
     return side && deep ? `${side} ${deep}` : side || (deep ? `${deep}쪽 가운데` : "가운데");
   };
-  return { front, parts, split, carries, seam: (r) => seams.get(r.id) ?? 0, box: (id) => boxes.get(id) ?? null, way, hub, sideWord, placeWord };
+  return { front, parts, split, carries, seam: (r) => seams.get(r.id) ?? 0, box: (id) => boxes.get(id) ?? null, way, hub, weights: new Map(), sideWord, placeWord };
 }
 
 /** 이 부위에서 바깥 사람이 알아볼 앞쪽의 표시: 앞면의 창, 없으면 앞으로 튀어나온 도형("다리") */

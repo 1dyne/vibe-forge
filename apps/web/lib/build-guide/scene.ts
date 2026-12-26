@@ -308,6 +308,7 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
   let bodyCount = 0;
   const hasWorn = (project.concepts ?? []).some((c) => c.kind === "3d" && (!!c.mannequinMm || (c.assets ?? []).some((a) => /^human\//.test((a as { asset?: string }).asset ?? "") || /사람|몸|human|body/i.test(a.name))));
   const mounted = new Set<string>(), ownStage = new Set<string>();
+  const benchWires = steps.flatMap((s) => (s.bread?.bus ? [] : s.bread?.wires ?? []));
   for (const step of steps) {
     const kind = sceneKindOf(step, { wearable, worn: hasWorn, known });
     const scene: StepScene = { stepId: step.id, kind, bench: null, focus: [], pins: [], labels: [], flat: null, ...(kind === "body" && regionOf(project, step) ? { regionId: regionOf(project, step)! } : {}) };
@@ -316,7 +317,7 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
       const view = step.role ? ROLE_VIEW[step.role] : undefined;
       if (view && plan) {
         const name = (k: string) => plan.parts.find((p) => p.kind === k)?.name;
-        scene.computer = { view, ...done, hasCase: plan.hasCase, hasFan: plan.hasFan, hasReader: plan.hasReader, hasLan: plan.parts.some((p) => p.kind === "lan"), caseSize: caseSizeOf(project), names: { board: plan.parts[0].name, case: name("case")?.replace(/\(.*\)$/, ""), card: name("storage"), adapter: name("power_adapter"), reader: name("card_reader"), fan: name("fan"), lan: name("lan") } };
+        scene.computer = { view, ...done, ...(plan.officialCase ? { kit: true } : {}), hasCase: plan.hasCase, hasFan: plan.hasFan, hasReader: plan.hasReader, hasLan: plan.parts.some((p) => p.kind === "lan"), caseSize: caseSizeOf(project), names: { board: plan.parts[0].name, case: name("case")?.replace(/\(.*\)$/, ""), card: name("storage"), adapter: name("power_adapter"), reader: name("card_reader"), fan: name("fan"), lan: name("lan") } };
         scene.focus = (step.parts ?? []).map((p) => p.ref);
         // 랜선과 전원을 줄마다 꽂는 단계: 지금 꽂는 단자를 크게 보인다
         if (view === "power" && step.lines && step.lines.length > 1) {
@@ -394,7 +395,7 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
       scene.flat = { placed: [...seated], fresh: wanted, wires: [...wiresSoFar], activePins: [] };
     }
     // 부품 자리를 못 잡았으면(회로가 비었다) 그림 한 장으로
-    const lined = step.views?.length ? bodyLines(project, step, mounted) : null;
+    const lined = step.views?.length ? bodyLines(project, step, mounted, benchWires) : null;
     if (lined) { scene.stage = lined; ownStage.add(step.id); bodyCount++; }
     else if (kind === "body") { const stage = bodyStage({ project, step, ordinal: bodyCount++, mounted }); if (stage) scene.stage = stage; }
     for (const v of step.views ?? []) for (const r of mountedBy(v, step.regionId)) mounted.add(r);

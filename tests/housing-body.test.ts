@@ -6,7 +6,7 @@ import { deriveBuildGuide } from "../apps/web/lib/build-guide/guide";
 import { designChecks, designChecksBrief } from "../apps/web/lib/checkers";
 import { designNote } from "../apps/web/lib/checkers/tool-hooks";
 import { checkHousing, housingFiles } from "../apps/web/lib/housing";
-import { bodyProblems, bodyShape } from "../apps/web/lib/housing-body";
+import { bodyProblems, bodyShape, printPieces } from "../apps/web/lib/housing-body";
 import { buildRegion, housingMakeSummary } from "../apps/web/lib/housing-solid";
 import type { LocalProject } from "../apps/web/lib/project-types";
 
@@ -20,6 +20,13 @@ function fixed(): LocalProject {
   shape(5, [18, 18, 36], [59, 0, 72]); shape(6, [16, 16, 32], [59, 0, 42]); shape(7, [40, 18, 46], [-70, 0, 60]); shape(8, [16, 16, 30], [-70, 0, 28]);
   inner("SRV2", [35.5, 0, 78]); inner("SRV3", [-35.5, 0, 78]); inner("SRV1", [0, 0, 90]); inner("SRV4", [-70, 0, 55], [23, 12, 29]); inner("DISP1", [0, 24, 146]);
   f.features.find((x) => x.linkedRef === "DISP1")!.position[2] = 152;
+  return p;
+}
+/** 무게추를 띄우고, 보드를 벽에 세우고, USB 구멍까지 낸 로봇 */
+function sound(): LocalProject {
+  const p = fixed(), f = p.productForm!, at = (ref: string) => f.internals.find((n) => n.ref === ref)!;
+  Object.assign(at("U1"), { size: [14, 52, 28], position: [-45, -20, 8] }); at("BB1").position = [12, 14, 15]; at("C1").position = [12, 14, 26];
+  f.features.push({ name: "USB 구멍", kind: "port", facing: "back", position: [-45, -50, 22], size: [14, 10], linkedRef: "U1" });
   return p;
 }
 const meshOf = (stl: Uint8Array) => { const r = parseStl(stl); if (!r.ok) throw new Error(r.error); return r.mesh; };
@@ -64,7 +71,17 @@ describe("만들기 전에 고칠 것을 알린다", () => {
     expect(designNote(robot, ["print", "tolerance"])).toMatch(/한 번 봐 주세요.*[\s\S]*이렇게 고쳐요/); expect(designChecksBrief(dc).tolerance!.findings.some((f) => f.text.includes("고개 서보와 왼 어깨 서보가 맞닿아요"))).toBe(true);
     for (const f of bodyProblems(robot)) expect(`${f.text} ${f.fix}`).not.toMatch(/undefined|[a-z]{3,}|\(으\)로/);
   });
-  it("고친 설계에는 할 말이 없다", () => { expect(bodyProblems(fixed())).toEqual([]); });
+  it("쇠 무게추가 보드에 닿을 자리, 핀이 아래인 보드를 눕힌 자리, 막힌 USB 단자를 짚는다", () => {
+    expect(codes(fixed())).toEqual(["body-weight-touch:WT1+BB1", "body-board-flat:U1", "body-usb-closed:U1"]);
+  });
+  it("셋까지 고친 설계에는 할 말이 없다", () => { expect(bodyProblems(sound())).toEqual([]); });
+  it("상상하기·준비하기·만들기가 함께 쓰는 조각 이름은 파일과 수가 같다", () => {
+    for (const p of [robot, fixed()]) { const names = printPieces(p).map((x) => x.name); expect(names).toEqual(["엉덩이 받침", "몸통 뒤쪽 조각", "몸통 앞쪽 조각", "머리 뒤쪽 조각", "머리 앞쪽 조각", ...names.slice(5)]); expect(names).toHaveLength(8); const first = deriveBuildGuide(p).steps[0]; for (const n of names) expect([first.action, ...(first.lines ?? [])].join(" ")).toContain(n); }
+  });
+  it("USB 구멍이 있으면 몸을 닫은 뒤의 코드 올리기가 그 구멍을 말한다", () => {
+    const flash = (p: LocalProject) => deriveBuildGuide(p).steps.find((s) => s.closed)!.closed!.lines.join(" ");
+    expect(flash(sound())).toMatch(/USB 구멍/); expect(flash(fixed())).toMatch(/나사 4개를 풀고 .*떼요/);
+  });
   it("몸통에 든 부품을 받침에 안 들어간다고 하지 않는다", () => { expect(checkHousing(robot.housing!, robot).warnings.filter((w) => /엉덩이 받침 안에/.test(w))).toEqual([]); });
 });
 

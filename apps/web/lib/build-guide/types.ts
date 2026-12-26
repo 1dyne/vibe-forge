@@ -53,7 +53,7 @@ export type StepBread = { seats?: BreadSeat[]; wires?: BreadWire[]; /** 이 단�
 /** 플러그째 꽂는 일: 서보를 드라이버의 번호 자리에, 어댑터를 전원 잭에 */
 export type StepPlug = { kind: "servo"; servo: string; driver: string; channel: number } | { kind: "dc"; jack: string; adapter: string; /** 회로에 잇기 전에 어댑터만 꽂아 전압을 잰다 */ measure?: true };
 /** 몸체 단계의 한 줄이 하는 일 하나. 그림(body-stage.ts)이 줄마다 이것을 그린다: 대 보기 · 넣기 · 나사 · 테이프 · 날개에 끼우기 · 날개 나사 · 닫기 · 올리기 · 부위 나사 · 선 꽂기 · 켜 보기 */
-export type BodyView = { do: "fit" | "mount" | "screw" | "tape" | "attach" | "fix" | "close" | "join" | "bolt" | "wire" | "power"; refs?: string[]; /** 무게추(와셔) */ weight?: true; /** power: 다시 뺀다 */ off?: true; /** 나사 수. 설계에 적힌 것만 */ screws?: number; /** 나사 구멍이 없어 양면테이프로 붙인다 */ tape?: true; /** wire: 꽂을 드라이버 자리 */ channel?: number; /** wire: 꽂을 핀과 선의 색 */ leads?: LooseLead[] };
+export type BodyView = { do: "fit" | "mount" | "screw" | "tape" | "attach" | "fix" | "close" | "join" | "bolt" | "wire" | "power" | "loose" | "usb" | "whole"; refs?: string[]; /** fit: 앞 줄에서 이미 놓아 본 것 */ seen?: string[]; /** whole: 다 만든 몸체. 전원을 꽂는 그림, 날개 자리를 짚는 그림 */ plug?: true; horns?: true; /** usb: 구멍이 없어 이 부위를 들어 올려야 닿는다 */ lift?: string; /** 무게추(와셔) */ weight?: true; /** power: 다시 뺀다 */ off?: true; /** 나사 수. 설계에 적힌 것만 */ screws?: number; /** 나사 구멍이 없어 양면테이프로 붙인다 */ tape?: true; /** wire: 꽂을 드라이버 자리 */ channel?: number; /** wire: 꽂을 핀과 선의 색 */ leads?: LooseLead[] };
 /** 부품 하나에 꽂혀 있던 선: 부품에 적힌 핀 이름과 선의 색 */
 export type LooseLead = { pin: string; color: WireColor };
 
@@ -111,6 +111,14 @@ export type GuideStep = {
   move?: "out" | "in";
   /** 하우징 부위가 떨어진 조각 여럿일 때(왼팔·오른팔) 이 단계가 다루는 도형들(productForm.shape의 차례) */
   shapes?: number[];
+  /** 서보의 흰 날개: 골라 끼운다(fit), 가운데를 맞춘다(center), 다 만든 뒤 각도를 본다(align) */
+  horn?: "fit" | "center" | "align";
+  /** 코드 올리기를 미뤘을 때의 글. 줄 수는 lines와 같다(그림을 함께 쓴다) */
+  later?: Partial<Pick<GuideStep, "action" | "lines" | "doneLook" | "mistake">>;
+  /** 코드 올리기: 몸체를 다 닫은 뒤에 돌아왔을 때의 글과 그림(그림은 만든 몸체에 USB를 꽂는 자리) */
+  closed?: { lines: string[]; view: BodyView };
+  /** 꺼내 놓기: 줄마다 늘어놓는 무리 */
+  groups?: Array<"parts" | "power" | "body" | "tools">;
   /** 몸체 단계의 줄마다 하는 일 (lines와 같은 차례) */
   views?: BodyView[];
   /** 있으면 좋은 도구: 없어도 할 수 있는 방법을 단계가 말한다 */
@@ -122,9 +130,11 @@ export type GuideStep = {
 };
 
 /** 리눅스 컴퓨터(보드를 케이스에 넣는 기기) 조립에서 단계가 하는 일. 선을 잇는 회로의 단계에는 없다 */
-export type ComputerRole = "layout" | "os_image" | "insert_card" | "seat_board" | "fan_cable" | "close_lid" | "power" | "login" | "setup" | "verify";
+export type ComputerRole = "layout" | "os_image" | "insert_card" | "seat_board" | "fan_cable" | "close_lid" | "power" | "login" | "setup" | "desktop" | "signin" | "verify";
 /** 노트북에서 하는 단계의 따라 하기 카드: 무엇을 열고, 무엇을 고르고, 무엇을 치는지 */
-export type HowToItem = { text: string; /** 그대로 복사해 쓰는 글자(명령·기기 이름) */ copy?: string; /** 공식 내려받기·문서 */ link?: { url: string; label: string }; /** 작업대의 파일(내려받기) */ file?: { itemId: string; name: string }; /** 노트북 화면의 이 자리를 본뜬 그림 */ pic?: "imager_device" | "imager_os" | "imager_storage"; /** 그림에 적을 고를 것 */ pick?: string };
+export type HowToItem = { text: string; /** 그대로 복사해 쓰는 글자(명령·기기 이름) */ copy?: string; /** 노트북에서 치는 명령이 윈도우와 맥에서 다를 때 */ os?: OsCopy; /** 공식 내려받기·문서 */ link?: { url: string; label: string }; /** 작업대의 파일(내려받기) */ file?: { itemId: string; name: string }; /** 노트북 화면의 이 자리를 본뜬 그림 */ pic?: "imager_device" | "imager_os" | "imager_storage"; /** 그림에 적을 고를 것 */ pick?: string };
+/** 컴퓨터마다 다른 명령. 화면은 윈도우·맥 가운데 하나를 골라 보인다 */
+export type OsCopy = { win: string; mac: string };
 export type HowTo = { /** 이 일이 무엇인지 쉬운 말 세 줄까지 */ intro?: string[]; /** 그림에 보일 잇는 방법 */ net?: "lan" | "wifi"; items: HowToItem[]; /** 먼저 갖춰야 하는 계정과 쓰는 까닭 */ needs?: NeedRow[]; /** 위의 길이 막혔을 때의 다른 길 */ fallback?: { title: string; items: HowToItem[] } };
 /** 미리 갖출 것 한 줄: 이름, 무엇에 쓰는지, 값이나 없을 때의 길 */
 export type NeedRow = { name: string; why: string; note?: string };

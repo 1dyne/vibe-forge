@@ -1,11 +1,12 @@
 import type { Prim, Rope, Stage, StageItem, Vec } from "../bench/computer-models";
 import { shapeBox, type Box3 } from "../housing-geom";
 import type { HousingRegion, LocalProject } from "../project-types";
-import { bodyShape, halvesOf, type BodyShape, type ScrewSpot } from "../housing-body";
+import { settle } from "./settle";
+import { bodyShape, halvesOf, printPieces, type BodyShape, type ScrewSpot } from "../housing-body";
 import { bodyLayout, HALF_WORD, servoSpots, wallOf, type Axis, type BodyLayout, type BodyPart, type Dir, type HalfId } from "./body-layout";
 import { WIRE_HEX } from "./diagram";
 import { piecesOf } from "./mounts";
-import type { BodyView, GuideStep } from "./types";
+import type { BodyView, BreadWire, GuideStep } from "./types";
 import { innerPrims } from "./wire-stage";
 
 // 몸체 조립의 줄마다 한 장: 받는 출력물은 꽉 찬 회색, 이번에 다루는 것은 주황, 넣는 방향은 화살표.
@@ -34,7 +35,7 @@ const turn = (prims: Prim[], c: Vec): Prim[] => prims.map((p) => ({ ...p, at: [2
 const spin = (p: Vec, c: Vec): Vec => [2 * c[0] - p[0], 2 * c[1] - p[1], p[2]];
 
 type Draft = { items: StageItem[]; ropes: Rope[]; marks: Stage["marks"]; arrows: Stage["arrows"]; labels: Stage["labels"]; near: Vec[] };
-type Ctx = { project: P; layout: BodyLayout; region: HousingRegion; regions: HousingRegion[]; /** 출력물에 실제로 난 것 */ made: BodyShape | null };
+type Ctx = { project: P; layout: BodyLayout; region: HousingRegion; regions: HousingRegion[]; /** 출력물에 실제로 난 것 */ made: BodyShape | null; /** 책상에서 이어 둔 선 */ wires: BreadWire[] };
 
 /** 한쪽이 열린 통. 벽마다 크기를 조금씩 달리해 겹친 면이 떨리지 않게 한다 */
 function tray(id: string, b: Box3, wall: number, open: Dir | null, cut?: Dir): Prim[] {
@@ -112,6 +113,7 @@ function thing(c: Ctx, p: BodyPart, hot: boolean): Prim[] {
     const pins: Prim[] = p.pins ? Array.from({ length: 4 }, (_, i) => { const q = [...at] as Vec; q[w] += (i - 1.5) * 2.54; q[2] += p.pins!.sign * (s[2] / 2 - 1.4); q[axis] -= sign * (s[axis] / 2 + 2.6); const z: Vec = [0.9, 0.9, 0.9]; z[axis] = 5.6; return { id: `pin-${i}`, at: q, size: z, color: GOLD }; }) : [];
     return [{ id: "pcb", at, size: s, color: hot ? HOT : p.kind === "display" ? "#23407a" : "#5b3f8f" }, { id: "face", at: pos, size: face, color: "#0f1216" }, ...pins];
   }
+  if (p.pose) return boardPose(c, p, hot);
   const prims = flipY(innerPrims(p.kind, s, at), at, c.layout.front);
   if (p.kind === "jack") { const f = (c.project.productForm?.features ?? []).find((x) => x.linkedRef === p.ref && x.kind === "port"), k: Axis = f && ["front", "back"].includes(f.facing) ? 1 : 0, sign = f ? (Math.sign(f.position[k] - at[k]) || 1) : 1, m = [...at] as Vec; m[k] += sign * (s[k] / 2 + 0.2); prims.push(tube("mouth", m, k, 1, 8, "#e8e4da"), tube("mouth-in", add(m, unit({ axis: k, sign: sign as 1 | -1 }, 0.3)), k, 1, 5, DARK)); }
   return prims.map((x) => (hot && x.id === "body" ? { ...x, color: HOT } : x));
@@ -119,7 +121,29 @@ function thing(c: Ctx, p: BodyPart, hot: boolean): Prim[] {
 const partPrims = (c: Ctx, p: BodyPart, hot: boolean): Prim[] => (p.kind === "servo" && p.shaft ? servo(p, hot ? HOT : "#3d78c2", shapeBox(c.project.productForm!.shape[p.shape])).prims : thing(c, p, hot));
 const screwItem = (id: string, at: Vec, d: Dir, from = 22): StageItem => ({ id, at, from: add(at, unit(d, from)), prims: [tube("head", unit(d, 1), d.axis, 2, 4.4, "#3d434b"), tube("rod", unit(d, -3.5), d.axis, 7, 2, METAL)] });
 const corners = (b: Box3, pad = 0): Vec[] => Array.from({ length: 8 }, (_, k) => AXES.map((j) => ((k >> j) & 1 ? b.max[j] + pad : b.min[j] - pad)) as Vec);
-const washers = (b: Box3, wall: number): Prim[] => { const m = mid(b), s = dims(b), w = Math.min(17, s[0] * 0.2); return [-1, 0, 1].flatMap((k) => [tube(`w${k}`, [m[0] + k * (w + 1), m[1], b.min[2] + wall + 2.6], 2, 5, w, "#b9bfc6"), tube(`wh${k}`, [m[0] + k * (w + 1), m[1], b.min[2] + wall + 5.2], 2, 0.4, w * 0.45, "#3a3d44")]); };
+/** 무게추: 설계에 적힌 자리에 와셔를 한 겹 편다 */
+const washers = (c: Ctx, regionId: string, b: Box3, wall: number): Prim[] => { const w = c.layout.weights.get(regionId) ?? (() => { const m = mid(b), s = dims(b), r = Math.min(26, s[0] * 0.3); return { min: [m[0] - r, m[1] - r * 0.4, b.min[2] + wall], max: [m[0] + r, m[1] + r * 0.4, b.min[2] + wall + 5] } as Box3; })(), s = dims(w), nx = Math.max(1, Math.round(s[0] / 17)), ny = Math.max(1, Math.round(s[1] / 17)), dia = Math.min(s[0] / nx, s[1] / ny) - 0.6, m = mid(w); return Array.from({ length: nx * ny }, (_, i) => { const x = w.min[0] + ((i % nx) + 0.5) * (s[0] / nx), y = w.min[1] + (Math.floor(i / nx) + 0.5) * (s[1] / ny); return [tube(`w${i}`, [x, y, m[2]], 2, s[2], dia, "#b9bfc6"), tube(`wh${i}`, [x, y, w.max[2] + 0.1], 2, 0.4, dia * 0.45, "#3a3d44")]; }).flat(); };
+const coverOf = (c: Ctx, regionId: string): Prim[] => { const w = c.layout.weights.get(regionId); return w ? [{ ...boxPrim("cover", { min: [w.min[0] - 1, w.min[1] - 1, w.max[2] + 0.1], max: [w.max[0] + 1, w.max[1] + 1, w.max[2] + 0.9] }, TAPE) }] : []; };
+/** 책상에서 이어 둔 선: 이 부위에 이미 놓인 부품과 브레드보드 사이의 가닥을 부품마다 한 묶음으로 그린다 */
+function harness(c: Ctx, has: (ref: string) => boolean): Rope[] {
+  const all = [...c.layout.parts.values()], bread = all.find((p) => p.kind === "breadboard"); if (!bread) return [];
+  const by = new Map<string, BreadWire[]>(); for (const w of c.wires) { const refs = [w.from, w.to].flatMap((e) => (e.pin ? [e.pin.split(".")[0]] : [])), far = refs.length === 2 ? refs.sort().join(">") : refs[0]; if (far) by.set(far, [...(by.get(far) ?? []), w]); }
+  const bm = mid(bread.box), out: Rope[] = [];
+  for (const [key, list] of by) {
+    const [a, b] = key.split(">"), pa = c.layout.parts.get(a), pb = b ? c.layout.parts.get(b) : bread; if (!pa || !pb || !has(pa.ref) || !has(pb.ref)) continue;
+    const from = (p: BodyPart, to: Vec, i: number): Vec => { const m = mid(p.box), s = dims(p.box), off = (i - (list.length - 1) / 2) * 2.2; if (p.pose === "wall") return [p.pins!.sign > 0 ? p.box.max[0] : p.box.min[0], m[1] + off * 1.6, m[2]]; const k: Axis = Math.abs(to[0] - m[0]) / s[0] >= Math.abs(to[1] - m[1]) / s[1] ? 0 : 1, q: Vec = [m[0], m[1], p.box.max[2]]; q[k] += Math.sign(to[k] - m[k] || 1) * s[k] * (p.kind === "breadboard" ? 0.3 : 0.4); q[k === 0 ? 1 : 0] += off; return q; };
+    list.forEach((w, i) => { const p = from(pa, mid(pb.box), i), q = from(pb, mid(pa.box), i), top = Math.max(p[2], q[2]) + 7 + i * 0.8; out.push({ id: `har-${key}-${i}`, color: WIRE_HEX[w.color] ?? "#e0b024", r: 0.75, pts: [p, add(p, [0, 0, pa.pose === "wall" ? 1 : 5]), [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, top], add(q, [0, 0, 5]), q] }); });
+  }
+  void bm; return out;
+}
+/** 벽에 세운 보드: 쇠 뚜껑이 벽 쪽, 핀 두 줄이 안쪽, USB 단자는 앞. 뒤집은 보드는 핀이 위 */
+function boardPose(c: Ctx, p: BodyPart, hot: boolean): Prim[] {
+  const wall = p.pose === "wall", k: Axis = wall ? 0 : 2, up = wall ? p.pins!.sign : 1, b = p.box, base = up > 0 ? b.min[k] : b.max[k], s = dims(b), m = mid(b), u: Axis = wall ? 2 : s[0] < s[1] ? 0 : 1, l: Axis = u === 1 ? 0 : 1, front = c.layout.front;
+  const port = (c.project.productForm?.features ?? []).find((f) => f.kind === "port" && f.linkedRef === p.ref), dir = port ? Math.sign(port.position[l] - m[l]) || front : front;
+  const slab = (id: string, t0: number, t1: number, du: number, lu: number, dl: number, ll: number, color: string): Prim => { const at = [...m] as Vec, size: Vec = [0, 0, 0]; at[k] = base + up * (t0 + t1) / 2; size[k] = t1 - t0; at[u] += du; size[u] = lu; at[l] += dl; size[l] = ll; return { id, at, size, color }; };
+  const wide = s[u], long = s[l], pins = Array.from({ length: 10 }, (_, i) => [-1, 1].map((e) => slab(`pin-${e}-${i}`, 5.6, 13, e * (wide / 2 - 1.6), 0.8, (i - 4.5) * 2.54 * 1.6, 0.8, GOLD))).flat();
+  return [slab("can", 0.6, 3.6, 0, wide * 0.6, -dir * long * 0.2, long * 0.34, METAL), slab("usb", 0.6, 3.8, 0, 8.5, dir * (long / 2 - 2), 7, "#e8ecef"), slab("body", 3.8, 5.4, 0, wide, 0, long, hot ? HOT : "#1f7a4d"), ...[-1, 1].map((e) => slab(`strip-${e}`, 5.4, 7.6, e * (wide / 2 - 1.6), 2.4, 0, long * 0.86, DARK)), ...pins];
+}
 
 /** 두 조각이 맞닿는 줄: 둘레를 도는 노란 띠 */
 const ring = (b: Box3, k: Axis, t: number): Prim[] => AXES.filter((x) => x !== k).flatMap((w, i, rest) => [-1, 1].map((e): Prim => { const o = rest[1 - i], at = mid(b), size: Vec = [1.6, 1.6, 1.6]; at[k] = t; at[w] += e * ((b.max[w] - b.min[w]) / 2 + 0.5); size[w] = 1; size[o] = b.max[o] - b.min[o] + 2; return { id: `ring-${w}-${e}`, at, size, color: "#ffcf33" }; }));
@@ -143,8 +167,8 @@ function one(c: Ctx, step: GuideStep, v: BodyView, placed: Set<string>): Stage |
   const box = layout.box(region.id); if (!box) return null;
   const halves = halvesOf(project as LocalProject, layout, region);
 
-  if (v.do === "fit" || v.do === "mount" || v.do === "screw" || v.do === "tape") {
-    const p0 = parts[0]; if (!p0 && !v.weight) return null;
+  if (v.do === "fit" || v.do === "mount" || v.do === "screw" || v.do === "tape" || v.do === "loose") {
+    const p0 = parts[0]; if (!p0 && !v.weight && v.do !== "loose") return null;
     const half = v.do === "fit" ? undefined : p0?.half, shape = p0 && region.shapeRefs.length > 1 && !half ? shapeBox(form.shape[p0.shape]) : box;
     // 떨어진 조각이 여럿이면(왼팔·오른팔) 부품이 드는 조각만
     const only = p0 && piecesOf(project, region).length > 1 ? [p0.shape] : undefined;
@@ -152,19 +176,25 @@ function one(c: Ctx, step: GuideStep, v: BodyView, placed: Set<string>): Stage |
     const room = half ? halfBox(shape, half, front, layout.seam(region)).box : shape;
     const solid = p0?.shaft && c.made?.regions.get(region.id)?.kind === "blocks" ? p0.shaft : null, hot = new Set(parts.map((p) => p.ref)), into: Vec = solid ? unit(solid, 34) : half === "front" ? [0, -front * 30, 0] : half === "back" ? [0, front * 34, 0] : half === "top" ? [0, 0, -30] : [0, 0, Math.max(30, dims(room)[2] * 0.9)];
     for (const p of inRegion(region.id, half)) if (!hot.has(p.ref) && (!only || only.includes(p.shape))) put(`part:${p.ref}`, partPrims(c, p, false));
-    if (placed.has(weightKey(region.id)) && !v.weight) put("weights", washers(box, wall));
-    if (v.weight) { put("weights", washers(box, wall).map((x) => (x.id.startsWith("wh") ? x : { ...x, color: HOT })), into); const m = mid(box); label([m[0], m[1], box.min[2] + wall + 5], "무게추(와셔)", "do"); if (v.do === "mount") d.arrows.push({ from: [m[0], m[1], box.max[2] + 26], to: [m[0], m[1], box.min[2] + 10] }); }
+    const set = placed.has(weightKey(region.id)), only1 = v.weight && !parts.length;
+    for (const r of v.seen ?? []) { const p = layout.parts.get(r); if (p) put(`part:${r}`, partPrims(c, p, false)); }
+    if (set || (v.weight && !only1)) put("weights", washers(c, region.id, box, wall));
+    if (set && !v.weight) put("cover", coverOf(c, region.id));
+    if (v.do === "tape" && only1) { const cv = coverOf(c, region.id), at = cv[0]?.at ?? add(mid(box), [0, 0, -dims(box)[2] / 2 + wall + 6]); if (cv.length) d.items.push({ id: "cover", prims: cv, at: [0, 0, 0], from: [0, 0, 26] }); if (cv.length) d.marks.push({ at, size: add(cv[0].size, [1, 1, 1]) }); label(at, "폼 양면테이프로 덮기", "do"); d.arrows.push({ from: [at[0], at[1], box.max[2] + 24], to: add(at, [0, 0, 4]) }); }
+    if (region.id === layout.hub) { const now = new Set([...hot, ...(v.seen ?? [])]); d.ropes.push(...harness(c, (r) => placed.has(r) || now.has(r)).map((r) => ({ ...r, ...(v.do === "loose" ? { dim: true } : {}) }))); }
+    if (v.do === "loose") { const b = [...layout.parts.values()].find((p) => p.kind === "breadboard" && p.region === region.id), list = v.leads ?? []; if (!b) return null; const m = mid(b.box); list.forEach((w, i) => { const x = m[0] + (i - (list.length - 1) / 2) * 3.4, y = m[1] - front * 4, edge = box.max[0] * (front > 0 ? 1 : 0) + box.min[0] * (front > 0 ? 0 : 1); d.ropes.push({ id: `loose-${i}`, color: WIRE_HEX[w.color] ?? "#e0b024", r: 0.9, fresh: true, pts: [[x, y, b.box.max[2]], [x, y, b.box.max[2] + 10], [(x + edge) / 2, y - front * i * 1.6, box.max[2] + 10], [edge + front * 5, y - front * (6 + i * 3), box.max[2] + 3], [edge + front * 18, y - front * (8 + i * 4), box.min[2] + 6]] }); }); label([box.max[0] * (front > 0 ? 1 : 0) + box.min[0] * (front > 0 ? 0 : 1) + front * 10, m[1] - front * 14, box.max[2]], `남은 선 ${list.length}가닥: 통 밖으로`, "do"); d.near.push([(front > 0 ? box.max[0] : box.min[0]) + front * 22, m[1], box.min[2]]); }
+    if (only1 && v.do !== "tape") { const w = washers(c, region.id, box, wall), top = w[0].at; put("weights", w.map((x) => (x.id.startsWith("wh") ? x : { ...x, color: HOT })), into); label([mid(box)[0], top[1], top[2] + 4], "무게추(와셔)", "do"); d.arrows.push({ from: [mid(box)[0], top[1], box.max[2] + 26], to: [mid(box)[0], top[1], top[2] + 8] }); } else if (only1) put("weights", washers(c, region.id, box, wall));
     d.near.push(...corners(room, 2));
     for (const p of parts) {
       const m = mid(p.box), s = dims(p.box), sv = p.kind === "servo" && p.shaft ? servo(p, HOT, shapeBox(form.shape[p.shape])) : null;
       put(`part:${p.ref}`, partPrims(c, p, true), v.do === "mount" || v.do === "fit" ? into : undefined);
-      if (v.do === "mount") {
+      if (v.do === "mount" || (v.do === "fit" && v.seen)) {
         const k = AXES.find((x) => into[x])!, tip = [...m] as Vec, tail = [...m] as Vec; tip[k] += Math.sign(into[k]) * (s[k] / 2 + 2); tail[k] = tip[k] + Math.sign(into[k]) * 24; d.arrows.push({ from: tail, to: tip }); d.near.push(tail);
         label(k === 2 ? [m[0], m[1], p.box.max[2]] : [m[0], tip[1], m[2]], nameOf(p.ref), "do");
         if (sv) { label(sv.horn, `흰 날개: ${layout.sideWord(p.shaft!, p)}`, "do"); label(sv.lead, `선: ${layout.sideWord(p.drop ? { axis: p.shaft!.axis, sign: -p.shaft!.sign as 1 | -1 } : p.lead!, p)}`, "do"); d.near.push(sv.horn, sv.lead); }
         if (p.window) { const f = [...p.window.at] as Vec; label(add(f, [0, 0, -4]), `'${p.window.name}' 구멍`); if (p.pins) label([m[0], m[1], p.pins.sign > 0 ? p.box.max[2] : p.box.min[2]], `핀: ${layout.sideWord(p.pins)}`, "do"); }
         const port = p.kind === "jack" ? form.features?.find((f) => f.linkedRef === p.ref && f.kind === "port") : null; if (port) label([...port.position] as Vec, `'${port.name}' 구멍`);
-        if (p.kind === "board" || p.kind === "stick") label([m[0], m[1] + front * (s[1] / 2 - 2), p.box.max[2] + 2], "USB 단자: 앞", "do");
+        if (p.kind === "board" || p.kind === "stick") { const at = form.features?.find((f) => f.linkedRef === p.ref && f.kind === "port"); label(at ? [...at.position] as Vec : [m[0], m[1] + front * (s[1] / 2 - 2), p.pose ? m[2] : p.box.max[2] + 2], at ? `USB: '${at.name}' 구멍` : "USB 단자: 앞", "do"); if (p.pose) label(p.pose === "wall" ? [p.pins!.sign > 0 ? p.box.max[0] : p.box.min[0], m[1] - front * s[1] * 0.2, m[2]] : [m[0], m[1] - front * s[1] * 0.3, p.box.max[2]], p.pose === "wall" ? "핀: 안쪽" : "핀: 위", "do"); }
         if (p.kind === "driver") label([m[0], m[1] + front * s[1] * 0.3, p.box.max[2] + 5], "나사 단자: 앞", "do");
       } else if (v.do === "fit") label([m[0], m[1], p.box.max[2]], nameOf(p.ref), "do");
       else if (v.do === "screw" && sv) { sv.ears.forEach((e0, i) => { const inward: Dir = { axis: p.shaft!.axis, sign: (solid ? p.shaft!.sign : -p.shaft!.sign) as 1 | -1 }, e = solid ? add(e0, unit(p.shaft!, 2.4)) : e0; d.items.push(screwItem(`screw-${p.ref}-${i}`, e, inward, 14)); d.marks.push({ at: e, size: [6, 6, 6] }); d.near.push(add(e, unit(inward, 12))); }); label(sv.ears[0], `나사 ${sv.ears.length}개`, "do"); label(m, nameOf(p.ref)); }
@@ -176,10 +206,33 @@ function one(c: Ctx, step: GuideStep, v: BodyView, placed: Set<string>): Stage |
     }
     if (parts.length <= 1 || v.do === "screw") label(half || only ? add(mid(room), [0, 0, dims(room)[2] / 2]) : frontAt(box), half ? `${region.name} ${HALF_WORD[half]}` : only ? form.shape[only[0]].name?.replace(/ (위|아래)$/, " $1쪽") ?? region.name : `${region.name} (앞)`);
     else label(frontAt(box), "앞");
-    if (v.do === "fit") { const m = mid(box); d.arrows.push({ from: [m[0], m[1], box.max[2] + 34], to: [m[0], m[1], box.max[2] + 6] }); d.near.push([m[0], m[1], box.max[2] + 34]); }
+    if (v.do === "fit" && !v.seen && !only1) { const m = mid(box); d.arrows.push({ from: [m[0], m[1], box.max[2] + 34], to: [m[0], m[1], box.max[2] + 6] }); d.near.push([m[0], m[1], box.max[2] + 34]); }
     // 이름표는 다루는 부품의 반대쪽에 세운다: 화살표와 부품을 덮지 않는다
     const off = p0 && parts.length === 1 && !only ? (mid(p0.box)[0] - mid(room)[0]) * front / dims(room)[0] : 0, side = Math.abs(off) < 0.12 ? undefined : (off > 0) !== (half === "front") ? "R" as const : "L" as const;
     return finish(d, half === "front" ? view(0.8, -1, 0.6) : half ? view(off < -0.12 ? 0.75 : -0.75, 1, 0.6) : only ? view(-0.5, 1, v.do === "screw" || solid?.sign === -1 ? 0.05 : 0.4) : view(-0.2, 1, 1.15), side);
+  }
+
+  // 다 만든 몸체: 전원 꽂기, 날개 자리 짚기, 늦은 코드 올리기의 USB 자리
+  if (v.do === "whole" || v.do === "usb") {
+    const order = project.housing!.assemblyOrder ?? c.regions.map((r) => r.id), at0 = v.lift ? order.indexOf(v.lift) : -1, high = v.lift ? layout.box(v.lift)! : null, up: Vec = [0, 0, 46], hornAt = [...layout.parts.values()].filter((p) => p.shaft && layout.carries.has(p.ref));
+    const rises = (r: HousingRegion) => { const b = layout.box(r.id); return !!v.lift && !!high && !!b && (r.id === v.lift || (r.id !== layout.hub && at0 >= 0 && b.max[2] > high.min[2] + 2)); };
+    for (const r of c.regions) { const b = layout.box(r.id); if (!b) continue; const by: Vec = rises(r) ? up : [0, 0, 0], open = !!v.lift && r.id === layout.hub; put(`shell:${r.id}`, move(shell(c, r, open ? { cut: false } : { closed: true }), by)); if (open) for (const p of layout.parts.values()) if (p.region === r.id) put(`part:${p.ref}`, partPrims(c, p, false)); d.near.push(...corners({ min: add(b.min, by), max: add(b.max, by) }, 2)); }
+    if (v.lift && layout.hub) { d.ropes.push(...harness(c, () => true)); if (layout.weights.size) put("weights", [...washers(c, layout.hub, layout.box(layout.hub)!, wall), ...coverOf(c, layout.hub)]); }
+    if (v.do === "usb") {
+      const p = parts[0]; if (!p) return null; const f = form.features?.find((x) => x.linkedRef === p.ref && x.kind === "port"), m = mid(p.box), s = dims(p.box), k: Axis = f ? (["front", "back"].includes(f.facing) ? 1 : 0) : 1, sign = (f ? (Math.sign(f.position[k] - m[k]) || 1) : front) as 1 | -1, at: Vec = f ? [...f.position] as Vec : p.pose === "wall" ? [m[0], m[1] + sign * (s[1] / 2), m[2]] : [m[0], m[1] + sign * (s[1] / 2), m[2]], out: Dir = f || !v.lift ? { axis: k, sign } : { axis: 2, sign: 1 }, tip = v.lift ? add(at, [0, sign * 3, 0]) : at;
+      d.items.push({ id: "usb-plug", at: tip, from: add(tip, unit(out, 20)), prims: [boxPrim("tip", { min: [-4.4, -4.4, -4.4], max: [4.4, 4.4, 4.4] }, METAL), { id: "grip", at: unit(out, 10), size: AXES.map((x) => (x === out.axis ? 14 : 11)) as Vec, color: DARK }] });
+      d.ropes.push({ id: "usb-cable", color: DARK, r: 1.6, pts: [add(tip, unit(out, 17)), add(tip, unit(out, 26)), add(add(tip, unit(out, 34)), [sign * front * 26, front * 10, 0]), add(add(tip, unit(out, 24)), [sign * front * 60, front * 26, -6])] });
+      d.marks.push({ at: tip, size: [13, 13, 10] }); label(tip, f ? `'${f.name}' 구멍에 USB` : "여기에 USB", "do"); d.near.push(add(tip, unit(out, 34)));
+      if (v.lift && high) { const top = c.regions.find((r) => r.id === v.lift)!; label(add([mid(high)[0], mid(high)[1], high.min[2] + 14], up), `${top.name}: 들어 올리기`, "do"); d.arrows.push({ from: [high.max[0] + 10, mid(high)[1], high.min[2] + 4], to: [high.max[0] + 10, mid(high)[1], high.min[2] + 40] }); }
+      return finish(d, view(0.35, 1, v.lift ? 0.75 : 0.35));
+    }
+    if (v.horns) for (const p of hornAt) { const h = servo(p, "#3d78c2", shapeBox(form.shape[p.shape])).horn, on = layout.carries.get(p.ref)!, e = [...h] as Vec; e[p.shaft!.axis] = p.shaft!.sign > 0 ? on.box.max[p.shaft!.axis] : on.box.min[p.shaft!.axis]; const q = p.shaft!.axis === 2 ? h : e; d.marks.push({ at: q, size: [9, 9, 9] }); if (v.screws) d.items.push(screwItem(`tight-${p.ref}`, q, p.shaft!, 16)); label(q, p.name.replace(/ ?서보$/, ""), "do"); }
+    if (v.plug) {
+      const j = [...layout.parts.values()].find((p) => p.kind === "jack"), f = j && form.features?.find((x) => x.linkedRef === j.ref && x.kind === "port");
+      if (j) { const jb = layout.box(j.region)!, k: Axis = f && ["front", "back"].includes(f.facing) ? 1 : 0, m = mid(j.box), sign = (Math.sign((f ? f.position[k] : m[k] + 1) - m[k]) || 1) as 1 | -1, at = [...m] as Vec; at[k] = sign > 0 ? jb.max[k] + 1 : jb.min[k] - 1; const o: Dir = { axis: k, sign }; d.items.push({ id: "dc-plug", at, from: add(at, unit(o, 18)), prims: [tube("tip", unit(o, 3), k, 8, 5.4, METAL), tube("grip", unit(o, 14), k, 15, 10, DARK)] }); d.ropes.push({ id: "cable", color: DARK, r: 1.5, pts: [add(at, unit(o, 21)), add(at, unit(o, 30)), add(add(at, unit(o, 40)), [0, front * 20, -m[2] + jb.min[2] + 3])] }); d.near.push(add(at, unit(o, 34))); d.marks.push({ at, size: [12, 12, 12] }); label(at, "어댑터 꽂기", "do"); }
+    }
+    for (const x of c.regions.filter((r) => layout.carries.size && [...layout.carries.values()].some((q) => q.region === r.id)).slice(0, 2)) if (!v.horns) { const b = layout.box(x.id)!; label([mid(b)[0], b.max[1], b.max[2] - 6], `${x.name}: 곧은가요?`); }
+    return finish(d, view(v.horns ? -0.45 : 0.25, 1, 0.3));
   }
 
   if (v.do === "attach" || v.do === "fix") {
@@ -262,20 +315,23 @@ function one(c: Ctx, step: GuideStep, v: BodyView, placed: Set<string>): Stage |
   }
   const p = parts[0]; if (!p) return null;
   const home = c.regions.find((r) => r.id === p.region)!, away = home.id !== hub.id, way = layout.way(home.id, p), only = piecesOf(project, home).length > 1 ? [p.shape] : undefined;
-  put("hub", shell(c, hub, { cut: "deep" })); for (const q of inRegion(hub.id)) if (q.ref !== p.ref) put(`part:${q.ref}`, partPrims(c, q, false));
+  put("hub", shell(c, hub, { cut: "deep" })); for (const q of inRegion(hub.id)) if (q.ref !== p.ref) put(`part:${q.ref}`, partPrims(c, q, false)); if (placed.has(weightKey(hub.id))) put("weights", [...washers(c, hub.id, hb, wallOf(hub)), ...coverOf(c, hub.id)]); d.ropes.push(...harness(c, (r) => placed.has(r)).map((r) => ({ ...r, r: 0.55 })));
   const src = only ? shapeBox(form.shape[p.shape]) : layout.box(home.id)!, sc = mid(src), book = p.half === "front";
   // 선이 거쳐 가는 부위(팔 → 몸통 → 받침)도 제 위치에 함께 그린다
   const between = way.slice(0, -1).map((o) => c.regions.find((r) => r.id === o.to)!), all = [src, ...between.map((r) => layout.box(r.id)!)], whole: Box3 = { min: AXES.map((k) => Math.min(...all.map((b) => b.min[k]))) as Vec, max: AXES.map((k) => Math.max(...all.map((b) => b.max[k]))) as Vec };
   // 회로가 든 부위의 뒤에 띄운다(앞에서 보면 위에 보인다). 앞쪽 조각은 책처럼 펼쳐 안쪽의 핀이 보이게 한다
   const by: Vec = away ? [mid(hb)[0] - mid(whole)[0] + front * 14, (front > 0 ? hb.min[1] - 6 - whole.max[1] : hb.max[1] + 6 - whole.min[1]), hb.max[2] + 14 - whole.min[2]] : [0, 0, 0];
-  const place = (v3: Vec): Vec => add(book ? spin(v3, sc) : v3, by), lay = (prims: Prim[]) => move(book ? turn(prims, sc) : prims, by);
+  // 위에 얹을 부위(머리)는 아직 달지 않았다: 아래 부위의 옆에 내려놓고, 두 구멍을 따로 그린다
+  const roof = away ? way[0]?.roof : undefined, aside: Vec = roof ? [-front * (Math.abs(sc[0] - mid(layout.box(way[0].to)!)[0]) + dims(src)[0] / 2 + dims(layout.box(way[0].to)!)[0] / 2 + 14), 0, layout.box(way[0].to)!.min[2] - src.min[2] + 8] : [0, 0, 0], by2 = add(by, aside);
+  const place = (v3: Vec): Vec => add(book ? spin(v3, sc) : v3, by2), lay = (prims: Prim[]) => move(book ? turn(prims, sc) : prims, by2);
   for (const r of between) { const h = halvesOf(project as LocalProject, layout, r)?.[0]; put(`via:${r.id}`, move(shell(c, r, { half: h }), by)); for (const q of inRegion(r.id, h)) if (!h || q.half === h) put(`part:${q.ref}`, move(partPrims(c, q, false), by)); }
   if (away) { put("home", lay(shell(c, home, { half: p.half, shapes: only }))); for (const q of inRegion(home.id, p.half)) if (q.ref !== p.ref && (!p.half || q.half === p.half) && (!only || only.includes(q.shape))) put(`part:${q.ref}`, lay(partPrims(c, q, false))); }
   put(`part:${p.ref}`, lay(partPrims(c, p, true)));
-  const outs = way.map((o): Vec => { const b = layout.box(o.from)!, q = o.at; return add(Math.abs(q[2] - b.min[2]) < 6 ? [q[0], q[1], b.min[2]] : [...q] as Vec, by); });
+  const outs = way.map((o): Vec => { const b = layout.box(o.from)!, q = o.at; return Math.abs(q[2] - b.min[2]) < 6 && roof && o === way[0] ? place([q[0], q[1], b.min[2]]) : add(Math.abs(q[2] - b.min[2]) < 6 ? [q[0], q[1], b.min[2]] : [...q] as Vec, by); });
+  const roofAt: Vec | null = roof ? add([way[0].at[0], way[0].at[1], layout.box(way[0].to)!.max[2]], by) : null;
   const exit: Vec | null = away ? (() => { const o = way[0]; if (!o) return [sc[0] + by[0], sc[1] + by[1], src.min[2] + by[2]]; const q = [...o.at] as Vec; if (Math.abs(o.at[2] - src.min[2]) < 8) return place([o.at[0], o.at[1], src.min[2]]); return place(AXES.map((k) => Math.min(Math.max(q[k], src.min[k]), src.max[k])) as Vec); })() : null;
   const driver = [...layout.parts.values()].find((q) => q.kind === "driver"), bread = [...layout.parts.values()].find((q) => q.kind === "breadboard") ?? [...layout.parts.values()].find((q) => q.kind === "board");
-  const via = (a: Vec, b: Vec, i: number, n: number): Vec[] => { const off = (i - (n - 1) / 2) * 2.2, top = hb.max[2] + 6; return [a, ...(outs.length ? outs.flatMap((q, j): Vec[] => (Math.abs(way[j].at[2] - layout.box(way[j].from)!.min[2]) < 6 ? [add(q, [off, 0, 5]), add(q, [off, 0, -7])] : [add(q, [0, off, 0])])) : exit ? [add(exit, [off, 0, 5]), add(exit, [off, 0, -7])] : []), [(a[0] + b[0]) / 2 + off, ((outs[outs.length - 1] ?? exit ?? a)[1] + b[1]) / 2, top + 6] as Vec, [b[0], b[1], b[2] + 12] as Vec, b]; };
+  const via = (a: Vec, b: Vec, i: number, n: number): Vec[] => { const off = (i - (n - 1) / 2) * 2.2, top = hb.max[2] + 6; return [a, ...(outs.length ? outs.flatMap((q, j): Vec[] => (Math.abs(way[j].at[2] - layout.box(way[j].from)!.min[2]) < 6 ? [add(q, [off, 0, 5]), add(q, [off, 0, -7]), ...(j === 0 && roofAt ? [[(q[0] + roofAt[0]) / 2, (q[1] + roofAt[1]) / 2 + off, roofAt[2] + 12] as Vec, add(roofAt, [off, 0, 6]), add(roofAt, [off, 0, -8])] : [])] : [add(q, [0, off, 0])])) : exit ? [add(exit, [off, 0, 5]), add(exit, [off, 0, -7])] : []), [(a[0] + b[0]) / 2 + off, ((outs[outs.length - 1] ?? exit ?? a)[1] + b[1]) / 2, top + 6] as Vec, [b[0], b[1], b[2] + 12] as Vec, b]; };
   if (p.kind === "servo" && driver && v.channel != null) {
     const s = dims(driver.box), m = mid(driver.box), n = v.channel, x = ((7 + n * 2.54 + Math.floor(n / 4) * 3 - 31.25) / 62.5) * s[0], sock: Vec = [m[0] + front * x, m[1] - front * s[1] * 0.3, driver.box.max[2] + 4];
     const lead = place(servo(p, HOT, shapeBox(form.shape[p.shape])).lead);
@@ -288,6 +344,7 @@ function one(c: Ctx, step: GuideStep, v: BodyView, placed: Set<string>): Stage |
     label(add(place(mid(p.box)), [0, 0, (p.pins?.sign ?? 1) * s[2] / 2]), `${nameOf(p.ref)}의 핀`, "do"); label([bm[0], bm[1], bread.box.max[2]], "브레드보드");
   }
   if (away) d.near.push(...corners({ min: add(whole.min, by), max: add(whole.max, by) }, 2));
+  if (roof && roofAt) { d.near.push(...corners({ min: add(src.min, by2), max: add(src.max, by2) }, 2)); d.marks.push({ at: roofAt, size: [14, 10, 3] }); label(roofAt, roof, "do"); label(add([sc[0], sc[1], src.max[2]], by2), `${home.name}: 아직 옆에`); }
   d.near.push(...corners(hb, 1));
   way.forEach((o, i) => { d.marks.push({ at: outs[i], size: Math.abs(o.at[2] - layout.box(o.from)!.min[2]) < 6 ? [14, 10, 3] : [3, 10, 10] }); label(outs[i], o.name, "do"); });
   label(frontAt(hb), `${hub.name} (앞)`);
@@ -295,11 +352,27 @@ function one(c: Ctx, step: GuideStep, v: BodyView, placed: Set<string>): Stage |
 }
 
 /** 줄마다의 장면. 한 줄이라도 그릴 수 없으면 null: 부르는 쪽이 예전 그림을 쓴다 */
-export function bodyLines(project: P, step: GuideStep, mounted: ReadonlySet<string>): Stage | null {
+/** 뽑아 받은 조각을 하나씩 늘어놓는다: 이름과 수는 printPieces와 같다 */
+export function piecesStage(project: P): Stage | null {
+  const layout = bodyLayout(project), regions = project.housing?.regions ?? [], list = printPieces(project as LocalProject); if (!layout || !list.length) return null;
+  const c: Ctx = { project, layout, region: regions[0], regions, made: bodyShape(project as LocalProject), wires: [] }, d: Draft = { items: [], ropes: [], marks: [], arrows: [], labels: [], near: [] };
+  const cols = list.length <= 2 ? list.length : 3; let x = 0, y = 0, deep = 0;
+  list.forEach((p, i) => {
+    const r = regions.find((q) => q.id === p.regionId)!, prims = shell(c, r, { ...(p.half ? { half: p.half } : {}), shapes: p.shapes, cut: false }); if (!prims.length) return;
+    const lo = AXES.map((k) => Math.min(...prims.map((q) => q.at[k] - q.size[k] / 2))) as Vec, hi = AXES.map((k) => Math.max(...prims.map((q) => q.at[k] + q.size[k] / 2))) as Vec, w = hi[0] - lo[0], h = hi[1] - lo[1], tall = hi[2] - lo[2];
+    if (i && i % cols === 0) { x = 0; y -= deep + 46; deep = 0; }
+    const at: Vec = [x + 8 - lo[0], y - hi[1], -lo[2]]; d.items.push({ id: `piece-${i}`, prims, at }); d.near.push([x, y + 4, tall], [x + w + 16, y - h - 14, 0]);
+    d.labels.push({ at: [x + 8 + w / 2, y - h - 10, 0], text: p.name, tone: "part" }); x += Math.max(w + 26, 104); deep = Math.max(deep, h + tall * 0.35);
+  });
+  return d.items.length ? { ...finish(d, [0, -0.75, 1]), view: "layout", sideLabels: undefined } : null;
+}
+
+export function bodyLines(project: P, step: GuideStep, mounted: ReadonlySet<string>, wires: BreadWire[] = []): Stage | null {
   const layout = bodyLayout(project), regions = project.housing?.regions ?? []; if (!layout || !step.views?.length) return null;
   const region = regions.find((r) => r.id === step.regionId) ?? regions.find((r) => r.id === layout.hub) ?? regions[0]; if (!region) return null;
-  const c: Ctx = { project, layout, region, regions, made: bodyShape(project as LocalProject) }, placed = new Set(mounted), stages: Stage[] = [];
+  const c: Ctx = { project, layout, region, regions, made: bodyShape(project as LocalProject), wires }, placed = new Set(mounted), stages: Stage[] = [];
   for (const p of layout.parts.values()) if (!halvesOf(project as LocalProject, layout, regions.find((r) => r.id === p.region)!)) delete p.half;
+  settle(project, layout, c.made);
   for (const v of step.views) {
     const s = one(c, step, v, placed); if (!s) return null;
     stages.push(s); for (const r of mountedBy(v, region.id)) placed.add(r);

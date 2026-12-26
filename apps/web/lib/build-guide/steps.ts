@@ -8,16 +8,18 @@ import { carryDiff, type CarryDiff } from "../carry-over";
 import type { CircuitComponent, CircuitNet, HousingRegion, JoinMethod, LocalProject } from "../project-types";
 import { isWearable } from "../scope";
 import { minutesText, pieceCount } from "./print-estimate";
-import { computerPlan, dropCaseColors, fixComputerOrder, helperTryHowTo, howToFor, partsFor, roleOfGuideStep, roleText, scrubRefs, type ComputerPlan } from "./computer";
+import { computerPlan, dropCaseColors, fixComputerOrder, helperTryHowTo, heatsinkLine, howToFor, partsFor, roleOfGuideStep, roleText, scrubRefs, type ComputerPlan } from "./computer";
 import { benchTry, bodyMistake, COMPUTER, DATA_CABLE, finishSteps, uploadsHere, WORKING_SYMPTOM } from "./finish";
 import { HELPER_NAME } from "../linux-device";
 import { breadboardOf, breadPlan, holeText, type BreadPlan } from "./breadboard";
 import { joinTargets } from "./join-targets";
 import { pinPlace, partKind, printedPin, servoPlugs, jackPlug, voltsOf } from "./wiring-words";
+import { settle } from "./settle";
 import { bodyLayout, frontSign, HALF_WORD, type BodyLayout, type BodyPart } from "./body-layout";
 import { leftoverMounts, movingParts, piecesOf, type Inner } from "./mounts";
 import { troubleLine, tryLine, whenIt } from "./say";
-import { bodyShape, halvesOf, madeHere } from "../housing-body";
+import { bodyShape, halvesOf, madeHere, printPieces, usbOpening } from "../housing-body";
+import { hasGroup } from "./wire-stage";
 import type { BodyView, LooseLead, BreadWire, ComputerRole, GuideConnection, GuidePin, GuideStep, PrintJob, SafetyDomain, StepCheck, WireColor } from "./types";
 
 // 회로 기록과 하우징 계획에서 '처음 하는 사람이 따라 할 수 있는 단계'를 만든다.
@@ -335,12 +337,14 @@ function powerOnCheck(project: P, components: CircuitComponent[], guards: string
   const board = components.find((c) => isBoard(c.ref));
   const jack = components.find((c) => plainPartName(c, null) === "전원 잭");
   const source = project.power?.source.kind === "battery" ? "전지" : project.power?.source.kind === "adapter" ? "어댑터" : "USB";
-  const expect = "보드 불이 켜지고, 뜨거운 부품이 없어요.";
+  // 화면이 든 보드는 켜져도 따로 켜지는 불이 없고, 코드를 넣기 전의 화면은 받은 그대로라 무엇이 보일지 모른다
+  const screened = !!board && /m5stick|m5stack core/i.test(board.valueOrModel);
+  const expect = screened ? "뜨거운 부품이 없어요. 코드를 넣기 전이라 화면에 무엇이 떠도, 아무것도 안 떠도 괜찮아요." : "보드 불이 켜지고, 뜨거운 부품이 없어요.";
   return step({
     id: "check:power-on", kind: "check", origin: "tests", title: "전원 넣기",
     action: jack && source !== "전지" ? "어댑터를 DC 전원 잭에 꽂고 5초 지켜봐요." : `${josa(source, "을를")} 꽂고 5초 지켜봐요.`,
     parts: board ? [part(board.ref, partName(board.ref))] : [], tools: source === "USB" ? ["USB 충전기", DATA_CABLE] : [], minutes: 2,
-    check: { how: "power_on", meter: null, probes: [], expect, ifNot: "안 켜지거나 뜨거우면 바로 뽑아요.", guards },
+    check: { how: "power_on", meter: null, probes: [], expect, ifNot: screened ? "뜨겁거나 냄새가 나면 바로 뽑아요." : "안 켜지거나 뜨거우면 바로 뽑아요.", guards },
     doneLook: expect, mistake: "뜨겁거나 냄새가 나면 먼저 뽑아요.",
     safety: ctx.domains.has("mains") ? [{ domain: "mains", line: SAFETY_LINE.mains }] : []
   });
@@ -581,7 +585,7 @@ function softwareSteps(project: P): GuideStep[] {
       id: "check:together", kind: "check", origin: "tests", title: "동작 확인",
       action: lines?.[0] ?? "전원을 넣고 켜지는지 봐요.", ...(lines ? { lines } : {}), parts: boardPart, minutes: 5,
       check: { how: "behavior", meter: null, probes: [], expect: behavior, ifNot: "본 것을 그대로 적어 주세요.", guards: ["flash"] },
-      doneLook: behavior, mistake: tried ? "화면이 까맣거나 숫자가 안 나오면 코드가 덜 올라간 거예요. '코드 올리기'를 다시 해요." : "한 번에 한 가지만 시켜 봐요."
+      doneLook: behavior, mistake: tried ? "화면이 까맣거나 숫자가 안 나오면 코드가 덜 올라간 거예요. '코드 올리기'를 다시 해요." : "두 가지를 한꺼번에 하지 않아요. 하나가 되는 것을 보고 다음을 해 봐요."
     }));
   }
   return out;
@@ -702,8 +706,8 @@ export function applyBread(project: P, given: GuideStep[]): { steps: GuideStep[]
   };
   /** 보드가 빵판에 꽂히지 않는다: 판을 놓고 1번 줄을 정한 뒤 보드를 옆에 둔다 */
   const besideStep = (ref: string, id?: string): GuideStep => step({ ...base, id: id ?? `beside:${slug(ref)}`, kind: "place", title: "브레드보드 놓기", action: `브레드보드를 세로로 놓고, 위쪽 끝에 펜으로 '1'이라고 적어요.`,
-    lines: ["브레드보드를 세로로 놓고, 위쪽 끝에 펜으로 '1'이라고 적어요. 여기가 1번 줄이고, 아래로 2번, 3번 세요.", `${josa(call(ref), "은는")} 폭이 넓어 꽂지 않아요. 브레드보드 왼쪽에 두고, USB 단자가 위를 보게 해요.`, "가로로 난 구멍 다섯 개가 안에서 이어진 한 줄이에요. 가운데 홈의 왼쪽과 오른쪽은 이어져 있지 않아요."],
-    parts: [...bb, part(ref, call(ref))], minutes: 4, doneLook: "'1'이 위쪽에 있고, 보드의 USB 단자도 위를 봐요.", mistake: "아직 USB를 꽂지 않아요. 코드는 다 이은 뒤에 올려요.", bread: { beside: ref } });
+    lines: ["브레드보드를 세로로 놓고, 위쪽 끝에 펜으로 '1'이라고 적어요. 여기가 1번 줄이고, 아래로 2번, 3번 세요.", `${josa(call(ref), "은는")} 폭이 넓어 꽂지 않아요. 브레드보드 왼쪽에, 글자가 보이고 USB 단자가 위로 가게 놓아요. 핀은 아래를 봐요.`, "가로로 난 구멍 다섯 개가 안에서 이어진 한 줄이에요. 가운데 홈의 왼쪽과 오른쪽은 이어져 있지 않아요."],
+    parts: [...bb, part(ref, call(ref))], minutes: 4, tools: ["펜"], doneLook: "'1'이 위쪽에 있고, 보드의 USB 단자도 위를 봐요.", mistake: "아직 USB를 꽂지 않아요. 코드는 다 이은 뒤에 올려요.", bread: { beside: ref } });
   let busDone = false;
   const start = (id?: string) => {
     if (boardSeat && !seated.has(boardSeat.ref)) out.push(seatStep(boardSeat.ref));
@@ -713,14 +717,14 @@ export function applyBread(project: P, given: GuideStep[]): { steps: GuideStep[]
       if (!bus.links.length) continue;
       const link = bus.links.filter((l) => l.from.hole && l.to.hole), chain = link.filter((l) => bus.rows.includes(l.from.hole!.row ?? -1) && l.from.hole!.side === bus.side && !bus.rail), feed = link.filter((l) => !chain.includes(l));
       const side = bus.side === "L" ? "왼쪽" : "오른쪽", color = colorName(link[0].color), own = boardSeat ? byRef.get(boardSeat.ref) && nets.find((n) => n.name === bus.net)?.members.find((m) => m.startsWith(`${boardSeat.ref}.`))?.split(".")[1] : undefined;
-      const lines = [...(chain.length ? [`짧은 ${color} 선으로 ${side} ${bus.rows.join("·")}번 줄을 이어요. 이 줄들이 '${bus.name}'이에요.`] : []), ...feed.map((l) => `${color} 선으로 ${holeText(l.from.hole!)}(보드 '${own ?? ""}')과 ${bus.rail ? holeText(l.to.hole!) : `'${bus.name}'(${holeText(l.to.hole!)})`}을 이어요.`)];
+      const lines = [...(chain.length ? [`짧은 ${color} 점퍼선(양 끝이 뾰족한 선)으로 ${side} ${bus.rows.join("·")}번 줄을 이어요. 이 줄들이 '${bus.name}'이에요.`] : []), ...feed.map((l) => `${color} 선으로 ${holeText(l.from.hole!)}(보드 '${own ?? ""}')과 ${bus.rail ? holeText(l.to.hole!) : `'${bus.name}'(${holeText(l.to.hole!)})`}을 이어요.`)];
       out.push(step({ ...base, id: `bus:${slug(bus.net)}`, kind: "place", title: bus.rail ? `${bus.name} 잇기` : `${bus.name} 만들기`, action: lines[0], ...(lines.length > 1 ? { lines } : {}), parts: bb.length ? bb : boardSeat ? [part(boardSeat.ref, partName(boardSeat.ref))] : [], minutes: 4,
         doneLook: bus.rail ? "선이 색 줄이 그어진 긴 칸에 꽂혀 있어요." : `${bus.rows.length}개 줄이 선으로 이어져 있어요.`, mistake: "한 줄에는 구멍이 다섯 개뿐이라, 모자란 만큼 줄을 이어서 써요.", bread: { wires: link, bus: { name: bus.name, rows: bus.rows, side: bus.side, ...(bus.rail ? { rail: bus.rail } : {}) } } }));
     }
   };
   /** 부품의 핀에는 암 끝을, 브레드보드에는 수 끝을: 핀이 달린 부품을 판에 잇는 설계에서 한 번만 말한다 */
   const maleFemale = !!plan.beside || (project.buildPlan?.modules ?? []).some((m) => /점퍼/.test(m.part) && /암/.test(m.part));
-  let saidEnds = false; const screwUsed = new Set<string>();
+  let saidEnds = false, lastEnds = "", saidHold = false; const screwUsed = new Set<string>();
   const generic = (s: GuideStep) => ({ doneLook: "두 끝이 끝까지 들어가고, 흔들어도 안 빠져요.", mistake: s.mistake && !POWERED_SIGN.test(s.mistake) && !/옆 칸|한 칸|USB|멀티미터|불이|켜지|켜져|콘덴서|다이오드/.test(s.mistake) ? s.mistake : `줄을 하나 밀려 꽂기 쉬워요. ${countFrom} 다시 세어 봐요.` });
   /** 핀을 부르는 말. 선의 색이 아니라 인쇄된 이름이다. 서보의 세 가닥만 색으로 부른다(글자가 없다) */
   const end = (e: BreadWire["from"]) => {
@@ -743,13 +747,18 @@ export function applyBread(project: P, given: GuideStep[]): { steps: GuideStep[]
     const isPlus = pins.some((v) => partKind(project, v.split(".")[0]) === "driver" && /^(VCC|V\+)$/.test(printedPin(project, v.split(".")[0], v.slice(v.indexOf(".") + 1))));
     const action = `${color} 선으로 ${josa(from, "과와")} ${josa(`${to}${tail}`, "을를").replace(/\)(을|를)$/, ")을")} 이어요.`;
     const shared = pins.filter(screwed).some((v) => screwUsed.has(v)); pins.filter(screwed).forEach((v) => screwUsed.add(v));
-    const hint = shared ? "이 나사에는 선 두 가닥이 함께 들어가요. 나사를 풀어 아까 넣은 선 옆에 새 선을 나란히 넣고, 둘을 함께 조여요." : place ? `'${printedPin(project, board!.split(".")[0], board!.slice(board!.indexOf(".") + 1))}' 핀은 ${place}예요.` : screwed(pins[0] ?? "") ? "나사를 풀어 선 끝을 넣고, 다시 조여요." : "";
+    const hint = shared ? "이 나사에는 선 두 가닥이 함께 들어가요. 나사를 풀어 아까 넣은 선 옆에 새 선을 나란히 넣고, 둘을 함께 조여요." : place ? `보드에 적힌 '${printedPin(project, board!.split(".")[0], board!.slice(board!.indexOf(".") + 1))}' 글자를 찾아요. ${place}예요.` : screwed(pins[0] ?? "") ? "나사를 풀어 선 끝을 넣고, 다시 조여요." : "";
     const goal = direct ? end({ pin: pins.find((v) => v.split(".")[0] !== ref) ?? pins[1] }).replace(/의 /, " ").replace(/'/g, "").replace(/ 나사 단자$/, "") : home && row ? (home.startsWith("보드") ? holeText(x.to.hole!) : home) : row ? holeText(x.to.hole!) : "";
     const own = pins.find((v) => v.split(".")[0] === ref), pinWord = own ? printedPin(project, ref, own.slice(own.indexOf(".") + 1)) : "";
     let title = `${call(ref)} ${color}선${goal ? ` → ${goal}` : " 잇기"}`; if (titles.has(title) && pinWord) title = `${call(ref)} ${pinWord} ${color}선${goal ? ` → ${goal}` : " 잇기"}`; titles.add(title);
     const ends = maleFemale && !saidEnds && row && pins.length === 1 && !screwed(pins[0]) ? "수-암 점퍼선을 써요. 구멍이 있는 끝은 부품의 핀에, 뾰족한 끝은 브레드보드 구멍에 꽂아요. 다음 선도 같아요." : ""; if (ends) saidEnds = true;
+    // 선의 끝 모양이 앞의 선과 달라지면 어느 점퍼선인지 말한다
+    const tips = !maleFemale ? "" : terminal ? "뾰뾰" : [x.from, x.to].map((e) => (e.hole || screwed(e.pin!) ? "뾰" : "구")).sort().join(""), which = tips && tips !== lastEnds && !ends ? (tips === "뾰뾰" ? "양 끝이 뾰족한 점퍼선이에요. " : tips === "구구" ? "양 끝에 구멍이 있는 점퍼선이에요. " : "한쪽만 뾰족한 점퍼선이에요. ") : ""; if (tips) lastEnds = tips;
+    // 보드에 처음 선을 끼울 때: 어느 쪽이 위인지. 뒤집으면 3.3V와 5V 자리가 바뀐다
+    const hold = place && !saidHold ? `${josa(call(board!.split(".")[0]), "을를")} USB 단자가 위로, 글자가 보이게 들어요. 선은 핀 아래쪽에서 끼워요. 뒤집으면 왼쪽과 오른쪽이 바뀌어요.` : ""; if (hold) saidHold = true;
+    const swap = board && plan.beside && /^(3V3|VIN|5V)$/i.test(printedPin(project, board.split(".")[0], board.slice(board.indexOf(".") + 1))) ? { mistake: "'3V3'과 'VIN'을 바꾸면 부품이 상해요. 자리보다 글자를 먼저 봐요." } : {};
     const chip = row && pins.length === 1 && ["display", "distance", "touch", "sensor", "module"].includes(partKind(project, ref));
-    return { ...s, id: i ? `${s.id}:${i + 1}` : s.id, kind: "wire" as const, title, parts: [...new Set(pins.map((v) => v.split(".")[0]))].map((v) => part(v, call(v))).concat(pins.length ? [] : [part(ref, call(ref))]), tools: pins.some(screwed) ? ["드라이버"] : [], ...generic(s), ...(chip ? { mistake: "부품에 적힌 글자를 따라요. 그림과 핀 순서가 다를 수 있어요." } : {}), ...(isPlus ? { mistake: "'VCC'와 'V+'는 다른 자리예요. 글자를 한 번 더 읽어요." } : {}), ...(terminal ? { doneLook: "선을 살짝 당겨도 안 빠져요.", ...(isPlus ? {} : { mistake: "'+'와 '−'를 바꿔 넣으면 부품이 상해요. 글자를 먼저 봐요." }) } : {}), connections: [c], bread: { wires: [x] }, action, lines: ends ? [ends, `${action}${hint ? ` ${hint}` : ""}`] : hint ? [`${action} ${hint}`] : undefined };
+    return { ...s, id: i ? `${s.id}:${i + 1}` : s.id, kind: "wire" as const, title, parts: [...new Set(pins.map((v) => v.split(".")[0]))].map((v) => part(v, call(v))).concat(pins.length ? [] : [part(ref, call(ref))]), tools: pins.some(screwed) ? ["드라이버"] : [], ...generic(s), ...(chip ? { mistake: "부품에 적힌 글자를 따라요. 그림과 핀 순서가 다를 수 있어요." } : {}), ...(isPlus ? { mistake: "'VCC'와 'V+'는 다른 자리예요. 글자를 한 번 더 읽어요." } : {}), ...(terminal ? { doneLook: "선을 살짝 당겨도 안 빠져요.", ...(isPlus ? {} : { mistake: "'+'와 '−'를 바꿔 넣으면 부품이 상해요. 글자를 먼저 봐요." }) } : {}), ...swap, ...(pins.some(screwed) && !terminal ? { doneLook: "나사 쪽 선을 살짝 당겨도 안 빠져요.", mistake: "나사 단자에는 구리 끝만 넣어요. 옆 나사에 닿지 않게 봐요." } : {}), connections: [c], bread: { wires: [x] }, action: `${which}${action}`, lines: ends || hold ? [...(ends ? [ends] : []), ...(hold ? [hold] : []), `${which}${action}${hint ? ` ${hint}` : ""}`] : hint ? [`${which}${action} ${hint}`] : undefined };
   });
   for (const s of list) {
     if (s.plug) { out.push(s); continue; }
@@ -819,8 +828,8 @@ function shortRows(project: P, s: GuideStep, plan: BreadPlan): Partial<GuideStep
   const one = (p: GuidePin) => { const h = plan.spot(`${p.ref}.${p.pin}`), n = plan.homeOf(`${p.ref}.${p.pin}`); return h ? (n && !n.startsWith("보드") ? `'${n}'(${holeText(h)})` : holeText(h)) : `${p.partName}의 '${printedPin(project, p.ref, p.pin)}'`; };
   // 전원이 둘이면 둘끼리도 닿으면 안 된다
   const all = [...probes, ...(volts.length > 1 ? volts.slice(1).map((v) => ({ a: volts[0], b: v })) : [])], cap = (project.build?.blueprint.components ?? []).some((c) => partKind(project, c.ref) === "cap");
-  const lines = ["전원을 다 빼요. 멀티미터를 삐 소리 모드(소리 물결 그림)에 맞춰요. 두 리드가 이어지면 소리가 나는 모드예요.", ...all.map((x, i) => `빨간 리드는 ${one(x.a)}, 검은 리드는 ${one(x.b)}에 대요. ${i || !cap ? "소리가 안 나야 해요." : "소리가 이어지면 안 돼요. 잠깐 '삐' 하고 멈추는 것은 괜찮아요."}`), `멀티미터가 없으면 눈으로 봐요. ${all.length > 1 ? "빨간 선 줄과 검은 선 줄이" : "두 줄이"} 서로 다른 번호이고, 옆 줄에 걸치거나 맞닿은 선 끝이 없으면 돼요.`];
-  return { action: lines[0], lines, optionalTools: ["멀티미터"], mistake: "리드 끝이 구멍에 안 들어가면 남는 점퍼선을 그 줄에 꽂고, 그 끝에 대요.", doneLook: "어느 쪽도 삐 소리가 이어지지 않아요.", check: { ...s.check!, probes: all, expect: "어느 쪽도 삐 소리가 이어지지 않아요." } };
+  const lines = ["전원을 다 빼요. 멀티미터를 삐 소리 모드(소리 물결 그림)에 맞춰요. 두 리드가 이어지면 소리가 나는 모드예요. 리드 끝이 구멍에 안 들어가면 남는 점퍼선을 꽂고 그 끝에 대요.", ...all.map((x, i) => `빨간 리드는 ${one(x.a)}, 검은 리드는 ${one(x.b)}에 대요. ${i || !cap ? "소리가 안 나야 해요." : "소리가 이어지면 안 돼요. 잠깐 '삐' 하고 멈추는 것은 괜찮아요."}`), `멀티미터가 없으면 눈으로 봐요. ${all.length > 1 ? "빨간 선 줄과 검은 선 줄이" : "두 줄이"} 서로 다른 번호이고, 옆 줄에 걸치거나 맞닿은 선 끝이 없으면 돼요.`];
+  return { action: lines[0], lines, optionalTools: ["멀티미터"], mistake: "소리가 이어지면 전원을 꽂지 않아요. 그 두 줄의 선을 하나씩 빼면서 다시 대 봐요. 소리가 멈추면 방금 뺀 선이 잘못 꽂힌 거예요.", doneLook: "어느 쪽도 삐 소리가 이어지지 않아요.", check: { ...s.check!, probes: all, ifNot: "소리가 이어지면 전원을 꽂지 않아요. 그 두 줄에 꽂힌 선을 하나씩 빼면서 다시 대 봐요. 소리가 멈추면 방금 뺀 선이 잘못 꽂힌 선이에요.", expect: "어느 쪽도 삐 소리가 이어지지 않아요." } };
 }
 
 const toward = (w: string) => (w === "위" || w === "아래" || w === "뒤" ? `${w}로` : /쪽$|앞$/.test(w) ? `${w}으로` : `${w}로`);
@@ -870,8 +879,8 @@ function moveOut(m: NonNullable<ReturnType<typeof movingParts>>): GuideStep {
   const loose = m.loose.map((n) => n.name), n = m.servos.length;
   return step({ id: "move:out", kind: "place", phase: "body", origin: "housing", title: "책상 회로를 몸 안으로 옮기기", move: "out",
     action: "어댑터와 USB를 뽑고, 다 이은 모습을 사진으로 찍어요.",
-    lines: ["어댑터와 USB를 뽑고, 다 이은 모습을 사진으로 찍어요.", ...(n ? [`서보 플러그에 번호를 적은 테이프를 붙여요. ${m.servos.map((s) => `${s.name}는 ${s.channel}번`).join(", ")}이에요.`, `서보 플러그 ${n}개를 서보 드라이버에서 빼요.`] : []), ...(loose.length ? [`${loose.join(", ")}에 꽂은 선만 빼요. 브레드보드 쪽 끝은 그대로 둬요.`] : [])],
-    parts: [...m.servos, ...m.loose].map((x) => part(x.ref, x.name)), minutes: 5, doneLook: "보드와 브레드보드를 이은 선은 그대로 있어요.", mistake: "사진이 없으면 어느 줄이었는지 다시 찾아야 해요." });
+    lines: ["어댑터와 USB를 뽑고, 다 이은 모습을 사진으로 찍어요.", ...(n ? [`서보 플러그에 번호를 적은 종이테이프를 붙여요. ${m.servos.map((s) => `${s.name}는 ${s.channel}번`).join(", ")}이에요.`, `서보 플러그 ${n}개를 서보 드라이버에서 빼요.`] : []), ...(loose.length ? [`${loose.join(", ")}에 꽂은 선만 빼요. 브레드보드 쪽 끝은 그대로 둬요.`] : [])],
+    parts: [...m.servos, ...m.loose].map((x) => part(x.ref, x.name)), minutes: 5, tools: ["휴대전화", ...(n ? ["종이테이프", "펜"] : [])], doneLook: "보드와 브레드보드를 이은 선은 그대로 있어요.", mistake: "사진이 없으면 어느 줄이었는지 다시 찾아야 해요." });
 }
 export function looseLeads(project: P, bench: GuideStep[]): Map<string, LooseLead[]> {
   const out = new Map<string, LooseLead[]>();
@@ -879,22 +888,51 @@ export function looseLeads(project: P, bench: GuideStep[]): Map<string, LooseLea
   return out;
 }
 const COUNT_KO = ["", "한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟"];
+/** 선이 지나는 구멍을 지나는 차례대로 */
+const holesText = (way: Array<{ name: string; roof?: string }>, inward: boolean) => { const all = way.flatMap((o) => (o.roof ? [o.name, o.roof] : [o.name])); if (inward) all.reverse(); const list = all.filter((n, i) => all.indexOf(n) === i); return list.length > 2 ? `${list.join(", ")} 차례로` : list.length ? `${list.map((n, i) => (i < list.length - 1 ? josa(n, "과와") : n)).join(" ")}으로` : ""; };
 /** 다 고정한 뒤 한 번에 다시 꽂는다. 줄마다 부품 하나: 어느 구멍으로 빼서 어디에 꽂는지 */
-function moveIn(m: NonNullable<ReturnType<typeof movingParts>>, seen: string, layout: BodyLayout | null, leads: Map<string, LooseLead[]>): GuideStep {
-  const through = (ref: string) => { const p = layout?.parts.get(ref), way = p ? layout!.way(p.region, p).filter((o) => o.in.length) : []; return way.length ? `${way.map((o) => o.name).filter((n, i, all) => all.indexOf(n) === i).join("과 ")}으로` : ""; };
+function moveIn(m: NonNullable<ReturnType<typeof movingParts>>, seen: string, layout: BodyLayout | null, leads: Map<string, LooseLead[]>, names?: (id: string) => string): GuideStep {
+  const through = (ref: string) => { const p = layout?.parts.get(ref), way = p ? layout!.way(p.region, p).filter((o) => o.in.length) : []; return holesText(way, false); };
+  const inward = (ref: string) => { const p = layout?.parts.get(ref), way = p ? layout!.way(p.region, p).filter((o) => o.in.length) : []; return holesText(way, true); };
   const hops = (ref: string) => { const p = layout?.parts.get(ref); return p ? layout!.way(p.region, p).length : 0; };
   const lines: string[] = [], views: BodyView[] = [];
   for (const s of [...m.servos].sort((a, b) => hops(a.ref) - hops(b.ref) || a.channel - b.channel)) { const w = through(s.ref); lines.push(`${s.name}의 선을 ${w ? `${w} 빼서 ` : ""}서보 드라이버 ${s.channel}번 자리에 꽂아요. 갈색 선이 기판 가장자리 쪽이에요.`); views.push({ do: "wire", refs: [s.ref], channel: s.channel }); }
+  const isServoRef = (ref: string) => m.servos.some((x) => x.ref === ref), regionOf = (ref: string) => names?.(layout!.parts.get(ref)!.region) ?? "그 부위";
   for (const n of [...m.loose].sort((a, b) => hops(a.ref) - hops(b.ref))) {
-    const w = through(n.ref), list = leads.get(n.ref) ?? [];
+    const w = inward(n.ref), aside = (layout?.parts.get(n.ref) && hops(n.ref) > 1 && !isServoRef(n.ref)) ? ` ${josa(regionOf(n.ref), "은는")} 아직 옆에 둬요.` : "", list = leads.get(n.ref) ?? [];
     const say = list.length ? list.map((x, i) => `${colorName(x.color)} 선은 ${i === list.length - 1 ? `'${x.pin}'에` : `'${x.pin}'`}`).join(", ") : "핀 이름대로";
     if (n.kind === "jack" && list.length) { lines.push(`${n.name}의 선 ${COUNT_KO[list.length] ?? list.length} 가닥을 ${w ? `${w} 넣어 ` : ""}나사 단자에 넣고 조여요. ${list.map((x) => `${colorName(x.color)} 선은 '${x.pin.replace("-", "−")}'`).join(", ")}예요.`); views.push({ do: "wire", refs: [n.ref], leads: list }); continue; }
     if (n.kind === "servo" && list.length) { lines.push(`${n.name}의 플러그에 선 ${COUNT_KO[list.length] ?? list.length} 가닥을 ${w ? `${w} 넣어 ` : ""}다시 꽂아요. ${list.map((x) => `${colorName(x.color)} 선은 서보의 ${/gnd|^-$/i.test(x.pin) ? "갈색" : /v\+|vcc|5v|^\+$/i.test(x.pin) ? "빨간" : "주황"} 선`).join(", ")}에 이어요.`); views.push({ do: "wire", refs: [n.ref], leads: list }); continue; }
-    lines.push(`${n.name}에 꽂을 선${list.length ? ` ${COUNT_KO[list.length] ?? list.length} 가닥` : ""}을 ${w ? `${w} 넣어 ` : ""}다시 꽂아요. ${say} 꽂아요.`); views.push({ do: "wire", refs: [n.ref], leads: list });
+    lines.push(`${n.name}에 꽂을 선${list.length ? ` ${COUNT_KO[list.length] ?? list.length} 가닥` : ""}을 ${w ? `${w} 넣어 ` : ""}다시 꽂아요. ${say} 꽂아요.${aside}`); views.push({ do: "wire", refs: [n.ref], leads: list });
   }
-  lines.push(`어댑터를 꽂아 아까처럼 켜지는지 봐요.${m.servos.length ? " 서보가 멈추면" : ""} 다시 뽑아요.`); views.push({ do: "power" });
+  lines.push(`어댑터를 꽂아 아까처럼 켜지는지 봐요.${m.servos.length ? " 서보가 움직일 수 있으니 손을 떼요." : ""}`, "다 봤으면 어댑터를 뽑아요. 몸체를 다 닫을 때까지 전원 없이 해요."); views.push({ do: "power" }, { do: "power", off: true });
   return step({ id: "move:in", kind: "place", phase: "body", origin: "housing", title: "선 다시 꽂기", move: "in",
-    action: lines[0], lines, views, parts: [...m.servos, ...m.loose].map((x) => part(x.ref, x.name)), minutes: 8, doneLook: seen, mistake: "선을 잡아당기지 말고 플러그를 잡고 밀어 넣어요." });
+    action: lines[0], lines, views, parts: [...m.servos, ...m.loose].map((x) => part(x.ref, x.name)), minutes: 8, doneLook: seen, ...(/화면/.test(seen) ? { later: { doneLook: "보드의 작은 불이 켜져요. 화면은 코드를 올린 뒤에 켜져요." } } : {}), mistake: "선을 잡아당기지 말고 플러그를 잡고 밀어 넣어요." });
+}
+/** 이 몸체에서 날개에 무언가를 다는 서보들 */
+function hornedServos(project: P, layout = bodyLayout(project)): BodyPart[] { return layout ? [...layout.parts.values()].filter((p) => p.shaft && layout.carries.has(p.ref)) : []; }
+const servoParts = (list: BodyPart[]) => list.map((p) => part(p.ref, p.name));
+/** 서보 봉지의 날개 가운데 무엇을 쓰는지. 책상에서 서보를 꽂기 전에 한 번 한다 */
+function hornPick(project: P): GuideStep | null {
+  const list = hornedServos(project); if (!list.length) return null;
+  const made = bodyShape(project as LocalProject), slotted = list.filter((p) => [...(made?.regions.values() ?? [])].some((r) => r.horns.has(p.ref))), long = Math.min(...slotted.map((p) => Math.min(16, p.box.max[p.lead!.axis] - p.box.min[p.lead!.axis] + 4)));
+  const lines = [`서보 봉지에서 양쪽으로 곧게 뻗은 흰 날개를 서보마다 하나씩 골라요.${list.length > 1 ? ` 모두 ${list.length}개예요.` : ""}`, ...(slotted.length ? [`날개가 ${Math.floor(long)}mm보다 길면 양 끝을 니퍼로 똑같이 잘라요. 출력물의 홈에 들어가는 길이예요.`] : []), "날개를 서보의 금색 축에 눌러 끼워요. 나사는 아직 조이지 않아요."];
+  return step({ id: "servo:horn", kind: "place", phase: "bench", origin: "housing", horn: "fit", title: "서보 날개 끼우기", action: lines[0], lines, parts: servoParts(list), tools: slotted.length ? ["니퍼"] : [], minutes: 4, doneLook: "서보마다 흰 날개가 하나씩 끼워져 있어요.", mistake: "자른 조각이 튈 수 있어요. 날개를 손으로 감싸고 잘라요." });
+}
+/** 몸체에 넣기 전에 서보의 가운데를 맞춘다. 코드를 올렸으면 서보가 스스로 선 자리를 쓰고, 미뤘으면 손으로 찾는다 */
+function centerStep(project: P, layout: BodyLayout | null): GuideStep | null {
+  const list = hornedServos(project, layout); if (!list.length) return null;
+  const again = `날개를 위로 뽑아, 서보의 긴 변과 나란하게 다시 끼워요.${list.length > 1 ? ` 서보 ${list.length}개를 모두 똑같이 해요.` : ""}`;
+  return step({ id: "servo:center", kind: "place", origin: "housing", horn: "center", title: "서보 가운데 맞추기", action: "전원을 꽂고 서보가 가만히 설 때까지 기다린 뒤, 전원을 뽑아요. 그 자리가 쉬는 자리예요.",
+    lines: ["전원을 꽂고 서보가 가만히 설 때까지 기다린 뒤, 전원을 뽑아요. 그 자리가 쉬는 자리예요.", again], parts: servoParts(list), minutes: 4, doneLook: "모든 날개가 서보의 긴 변과 나란해요.", mistake: "맞춘 뒤에는 날개를 손으로 돌리지 않아요.",
+    later: { lines: ["전원을 뺀 채, 날개를 손으로 살살 돌려 양쪽 끝을 찾아요. 그 가운데에서 멈춰요. 걸리면 더 밀지 않아요.", again], mistake: "맞춘 뒤에는 날개를 손으로 돌리지 않아요. 각도는 코드를 올린 뒤에 한 번 더 봐요." } });
+}
+/** 다 만든 뒤 움직이는 조각의 각도를 본다. 코드를 미뤘다면 이때 나사를 끝까지 조인다 */
+function alignStep(project: P): GuideStep | null {
+  const list = hornedServos(project); if (!list.length) return null;
+  const l = bodyLayout(project)!, names = [...new Set(list.map((p) => project.housing!.regions.find((r) => r.id === l.carries.get(p.ref)!.region)?.name ?? "움직이는 조각"))].join("·");
+  const lines = [`전원을 꽂고 서보가 가만히 설 때까지 기다려요. ${josa(names, "이가")} 곧은지 앞에서 봐요.`, "비뚤어진 곳이 있으면 전원을 뽑아요. 그 날개의 나사를 풀어 빼고, 곧게 다시 끼워요. 나사가 안에 있으면 그 조각부터 열어요.", "전원을 뽑은 채로 날개 나사를 모두 끝까지 조여요."];
+  return step({ id: "servo:align", kind: "check", phase: "body", origin: "housing", horn: "align", needsCode: true, views: [{ do: "whole", plug: true }, { do: "whole", horns: true }, { do: "whole", horns: true, screws: 1 }], title: "각도 맞추기", action: lines[0], lines, parts: servoParts(list), tools: ["드라이버"], minutes: 5, doneLook: "쉬는 동안 비뚤어진 곳이 없어요.", mistake: "전원이 꽂힌 채로 손으로 돌리지 않아요." });
 }
 function housingSteps(project: P, jobs: PrintJob[], hasElectronics: boolean, printWhere: GuideStep["where"], guideBody: GuideStep[] = [], leads: Map<string, LooseLead[]> = new Map()): GuideStep[] {
   const plan = project.housing;
@@ -915,8 +953,7 @@ function housingSteps(project: P, jobs: PrintJob[], hasElectronics: boolean, pri
   const last = todo[todo.length - 1];
   const byGuide = coveredRegions(project, guideBody), mounts = hasElectronics ? leftoverMounts(project, todo.filter((x) => !x.easy?.length && !byGuide.has(x.id))) : new Map<string, Inner[]>();
   const moving = hasElectronics && !guideBody.length && todo.every((x) => !x.easy?.length) ? movingParts(project, todo) : null; let back = !moving;
-  if (moving) out.push(moveOut(moving));
-  const rewire = () => { if (back) return; back = true; out.push(moveIn(moving!, moving!.loose.some((n) => n.kind === "display") ? "화면이 아까처럼 켜져요." : "보드 불이 아까처럼 켜져요.", layout, leads)); };
+  const rewire = () => { if (back) return; back = true; out.push(moveIn(moving!, moving!.loose.some((n) => n.kind === "display") ? "화면이 아까처럼 켜져요." : "보드 불이 아까처럼 켜져요.", layout, leads, nameOf)); };
   /** 설명이 첫 문장과 같은 일을 되풀이할 뿐이면 한 번만 말한다 */
   const sameWork = (detail: string, inner: ReturnType<typeof joinTargets> | null) => (inner?.names.length ?? 0) > 1 && !inner!.horn && /테이프/.test(detail) && !/\d/.test(detail);
   /** 한 부위의 두 쪽을 맞대어 닫는 이음 */
@@ -927,6 +964,8 @@ function housingSteps(project: P, jobs: PrintJob[], hasElectronics: boolean, pri
   const layout = bodyLayout(project), made = bodyShape(project as LocalProject), whole = project as LocalProject;
   // 한 덩어리로 나오는 부위에서는 앞쪽·뒤쪽 조각을 말하지 않는다
   for (const p of layout?.parts.values() ?? []) { const r = plan.regions.find((x) => x.id === p.region)!; if (!halvesOf(whole, layout, r)) delete p.half; }
+  if (layout) settle(project, layout, made);
+  if (moving) { const c = centerStep(project, layout); if (c) out.push(c); out.push(moveOut(moving)); }
   /** 파일에 낸 나사 구멍이 없는 이음은 나사라고 하지 않는다: 양면테이프로 붙인다 */
   const taped = { tools: ["양면테이프"], mistake: "붙이기 전에 먼저 대 봐요." };
   // 옮겨 꽂을 선이 있으면 모든 부위의 부품을 먼저 고정하고(1), 선을 다시 꽂은 뒤(2), 닫고 잇는다(3). 닫은 뒤에는 손이 안 들어가고, 고정하지 않은 부품에는 선을 꽂을 수 없다
@@ -941,12 +980,24 @@ function housingSteps(project: P, jobs: PrintJob[], hasElectronics: boolean, pri
     }
     const sticky = region.join.some((j) => IRREVERSIBLE.has(j.method)), rankOf = (j: HousingRegion["join"][number]) => (j.to === "internal" ? (joinTargets(project, region, j).horn ? 1 : 0) : j.to === region.id ? 2 : 3);
     const fits = region.join.filter((j) => j.to === "internal").map((j) => joinTargets(project, region, j)).filter((f) => !f.horn), fitNames = [...new Set(fits.flatMap((f) => f.names))];
-    if (pass !== "outside" && (sticky || region === todo[0])) out.push(step({
-      ...common, id: `housing:${slug(region.id)}:fit`, kind: "housing", title: `${region.name} 대 보기`,
-      action: fitNames.length ? `${josa(fitNames.join(", "), "을를")} ${region.name} 안에 붙이지 말고 대 봐요.` : region === todo[0] && hasElectronics ? `회로를 ${region.name} 안에 그냥 올려 봐요.` : `${josa(region.name, "을를")} 자리에 그냥 대 봐요.`, minutes: 3,
-      ...(fitNames.length ? { parts: [...common.parts, ...fits.flatMap((f) => f.refs)] } : {}), views: [{ do: "fit", refs: fits.flatMap((f) => f.refs.map((x) => x.ref)), ...(fitNames.includes("무게추") ? { weight: true as const } : {}) }],
-      doneLook: "누르지 않아도 들어가요.", mistake: "안 맞으면 힘주지 마요."
-    }));
+    /** 손에 든 부품 하나를 어디에 어느 쪽으로: 대 보기와 붙이기가 같은 말을 쓴다 */
+    const spot = (p: BodyPart, covered = true): { at: string; look: string } => {
+      const port = (project.productForm?.features ?? []).find((f) => f.linkedRef === p.ref && f.kind === "port"), sign = frontSign(project, region), front = sign && !sign.startsWith("'") ? `(${sign} 쪽)` : "", board = ["board", "stick"].includes(p.kind);
+      const usb = board ? (port ? `USB 단자가 '${port.name}' 구멍을 봐요.` : `USB 단자가 앞${front}을 봐요.`) : "";
+      const at = p.pose === "wall" ? `${region.name}의 ${layout!.placeWord(p).split(" ")[0]} 벽` : p.window ? `${region.name} 안쪽` : p.over ? `${region.name}의 ${layout!.placeWord(p)}, ${covered ? "덮은 " : ""}무게추 위` : `${region.name}의 ${layout!.placeWord(p)} 바닥`;
+      return { at, look: p.pose === "wall" ? `쇠 뚜껑이 있는 면이 벽을, 선이 꽂힌 핀이 안쪽을 봐요. ${usb}` : p.pose === "up" ? `핀이 위로 오게 뒤집어요. ${usb}` : board ? usb : p.kind === "jack" && port ? `둥근 구멍이 '${port.name}' 구멍을 봐요.` : p.kind === "driver" ? "나사 단자가 앞, 서보 꽂는 핀이 뒤로 가요." : p.kind === "breadboard" ? "구멍이 위를 봐요." : p.window ? `앞면이 '${p.window.name}' 구멍으로 보이게 맞춰요.` : "" };
+    };
+    const byFloor = (list: BodyPart[]) => [...list].sort((a, b) => Number(b.kind === "breadboard") - Number(a.kind === "breadboard") || b.box.max[0] - a.box.max[0]);
+    if (pass !== "outside" && (sticky || region === todo[0])) {
+      const list = byFloor([...new Set(fits.flatMap((f) => f.refs.map((x) => x.ref)))].map((r) => layout?.parts.get(r)).filter((p): p is BodyPart => !!p && p.region === region.id && !p.shaft)), heavy = fitNames.includes("무게추"), each = list.length === fits.flatMap((f) => f.refs).length && list.length + Number(heavy) > 1;
+      const lines = each ? [...(heavy ? [`${moving ? "선을 이은 채로 회로를 옆에 둬요. " : ""}먼저 무게추를 ${region.name} 바닥 가운데에 그냥 놓아 봐요.`] : []), ...list.map((p, i) => { const w = spot(p, false); return `${!heavy && !i && moving ? "선을 이은 채로 옮겨요. " : ""}${josa(p.name, "을를")} ${w.at}에 대 봐요. ${w.look}`.trim(); })] : null;
+      out.push(step({
+        ...common, id: `housing:${slug(region.id)}:fit`, kind: "housing", title: fitNames.length ? `${region.name} 안에 부품 대 보기` : `${region.name} 대 보기`,
+        action: lines?.[0] ?? (fitNames.length ? `${josa(fitNames.join(", "), "을를")} ${region.name} 안에 붙이지 말고 대 봐요.` : region === todo[0] && hasElectronics ? `회로를 ${region.name} 안에 그냥 올려 봐요.` : `${josa(region.name, "을를")} 자리에 그냥 대 봐요.`), minutes: 3, ...(lines ? { lines } : {}),
+        ...(fitNames.length ? { parts: [...common.parts, ...fits.flatMap((f) => f.refs)] } : {}), views: each ? [...(heavy ? [{ do: "fit" as const, weight: true as const }] : []), ...list.map((p, i): BodyView => ({ do: "fit", refs: [p.ref], seen: list.slice(0, i).map((x) => x.ref), ...(heavy ? { weight: true } : {}) }))] : [{ do: "fit", refs: fits.flatMap((f) => f.refs.map((x) => x.ref)), ...(heavy ? { weight: true as const } : {}) }],
+        doneLook: "누르지 않아도 다 들어가요.", mistake: each ? "아직 붙이지 않아요. 안 맞으면 힘주지 마요." : "안 맞으면 힘주지 마요."
+      }));
+    }
     // 안에 넣는 것을 먼저 고정하고, 그다음 다른 부위와 붙인다. 두 부위가 서로를 적은 같은 이음은 나중에 오는 부위에서 한 번만 한다
     const joins = region.join.map((join, k) => ({ join, k })).filter(({ join }) => { const other = todo.find((r) => r.id === join.to); return !(other && other !== region && todo.indexOf(other) > todo.indexOf(region) && other.join.some((j) => j.to === region.id && j.method === join.method)); }).sort((a, b) => rankOf(a.join) - rankOf(b.join));
     const extra = mounts.get(region.id) ?? [], pieces = piecesOf(project, region), split = pieces.length > 1 && pieces.every((p) => p.horn), halves2 = halvesOf(whole, layout, region), file = made?.regions.get(region.id), ours = madeHere(whole, region);
@@ -980,7 +1031,7 @@ function housingSteps(project: P, jobs: PrintJob[], hasElectronics: boolean, pri
           }
           if (servo) fasten(list, lines, views);
         } else if (window.length) lines.push(`${josa(names.join(", "), "을를")} ${where} 안쪽 제자리에 양면테이프로 붙여요.`, `${window.map((f) => `'${f.name}'`).join(", ")} 구멍으로 앞면이 보이게 맞춰요.`);
-        out.push(step({ ...common, id: `housing:${slug(region.id)}:mount:${servo ? "servo" : "part"}`, kind: "housing", title: `${where}에 ${names.length > 1 ? `${names[0]} 등` : names[0]} 고정`, parts: [...common.parts, ...list.map((n) => part(n.ref, n.name))],
+        out.push(step({ ...common, id: `housing:${slug(region.id)}:mount:${servo ? "servo" : "part"}`, kind: "housing", title: `${where}에 ${names.length > 1 ? (servo ? `서보 ${names.length}개` : "부품") : names[0]} 고정`, parts: [...common.parts, ...list.map((n) => part(n.ref, n.name))],
           action: lines[0] ?? `${josa(names.join(", "), "을를")} ${where === region.name ? `${where} 안쪽 제자리에` : `${where} 안에`} ${servo && list.every((n) => eared(n.ref)) ? "나사로 고정해요" : "양면테이프로 붙여요"}.`,
           ...(lines.length > 1 ? { lines } : {}), ...(views.length ? { views } : {}),
           ...(servo ? fasten(list, [], []) : taped), minutes: 4, doneLook: "흔들어도 안 움직여요." }));
@@ -997,7 +1048,9 @@ function housingSteps(project: P, jobs: PrintJob[], hasElectronics: boolean, pri
       if (ours && !file?.horns.has(ref)) return { lines: [`${servoName}의 흰 날개 윗면에 양면테이프를 붙여요.`, `${josa(what, "을를")} ${from} 흰 날개에 대고 눌러요. ${pose}`], views: [{ do: "attach", refs: [ref] }, { do: "fix", refs: [ref], tape: true }] };
       return { lines: [`${josa(what, "을를")} ${from} ${servoName}의 흰 날개에 끼워요. ${pose}`, own], views: [{ do: "attach", refs: [ref] }, { do: "fix", refs: [ref], ...(/\d+\s*개/.test(detail) ? {} : { screws: 1 }) }] };
     };
-    const HORN_SLIP = "흰 날개를 손으로 돌리지 않아요. 돌리면 각도가 틀어져요.";
+    const HORN_SLIP = "조립한 뒤에는 손으로 돌리지 않아요. 맞춰 둔 각도가 틀어져요.", HORN_DONE = "살짝 당겨도 안 빠져요.";
+    /** 코드를 아직 올리지 않았으면 나사를 반만 조인다: 올린 뒤에 각도를 보고 조인다 */
+    const half = (h: { action?: string; lines?: string[] }): Pick<GuideStep, "later"> => (h.lines && h.lines.length > 1 ? { later: { lines: h.lines.map((l, i) => (i === h.lines!.length - 1 && /조여요/.test(l) ? l.replace(/조여요\.?$/, "반쯤만 조여요. 코드를 올린 뒤 각도를 맞추고 끝까지 조여요.") : l)) } } : {});
     const hornTools = (ref: string) => (ours && !file?.horns.has(ref) && known(ref)?.shaft ? ["양면테이프"] : ["드라이버"]);
     const hornStep = (name: string, servo: { ref: string; name: string }, detail = "") => { const h = hornLines(name, servo.ref, servo.name, detail); return h ? { action: h.lines[0], ...h } : {}; };
     let mountedExtra = false;
@@ -1011,12 +1064,12 @@ function housingSteps(project: P, jobs: PrintJob[], hasElectronics: boolean, pri
       if (closing && hasElectronics) out.push(step({
         id: "check:before-close", kind: "check", origin: "tests", title: "덮기 전 확인", action: "덮기 전에 전원을 한 번 더 넣어 봐요.", minutes: 2, ...(layout && moving ? { lines: ["덮기 전에 전원을 한 번 더 넣어 봐요.", "다 봤으면 전원을 다시 빼요."], regionId: region.id, views: [{ do: "power" as const }, { do: "power" as const, off: true as const }] } : {}),
         check: { how: "power_on", meter: null, probes: [], expect: "아까처럼 켜져요.", ifNot: "빠진 선을 찾아요. 덮지 마요.", guards: [] },
-        doneLook: "아까처럼 켜져요.", mistake: "덮은 뒤에는 안쪽에 손이 안 닿아요.", ...(common.needs ? { needs: common.needs } : {})
+        doneLook: "아까처럼 켜져요.", later: { doneLook: "보드의 작은 불이 켜져요. 화면은 코드를 올린 뒤에 켜져요." }, mistake: "덮은 뒤에는 안쪽에 손이 안 닿아요.", ...(common.needs ? { needs: common.needs } : {})
       }));
       if (inner?.horn && split && join.method === "screw") {
         // 떨어진 조각마다 다는 서보가 다르다: 왼팔은 왼 어깨 서보에, 오른팔은 오른 어깨 서보에
-        for (const p of pieces) if (p.joint) out.push(step({ ...common, id: `housing:${slug(region.id)}:joint:${p.shapes[0]}`, kind: "housing", title: `${p.joint.name} 달기`, action: `${josa(p.joint.name, "을를")} ${p.joint.servo.name}의 흰 날개에 나사로 고정해요.`, ...hornStep(p.joint.name, p.joint.servo, join.detail), parts: [...common.parts, part(p.joint.servo.ref, p.joint.servo.name)], shapes: [p.joint.shape], tools: hornTools(p.joint.servo.ref), minutes: 4, doneLook: "손으로 살살 돌리면 함께 돌아요.", mistake: HORN_SLIP }));
-        pieces.forEach((p, i) => out.push(step({ ...common, id: `housing:${slug(region.id)}:join:${k + 1}${i ? `:${i + 1}` : ""}`, kind: closing && i === pieces.length - 1 ? "close" : "housing", title: `${p.name} 달기`, action: `${josa(p.name, "을를")} ${p.horn!.name}의 흰 날개에 나사로 고정해요.`, ...hornStep(p.name, p.horn!, join.detail), parts: [...common.parts, part(p.horn!.ref, p.horn!.name)], shapes: p.shapes, tools: hornTools(p.horn!.ref), minutes: 4, doneLook: "손으로 살살 돌리면 함께 돌아요.", mistake: HORN_SLIP })));
+        for (const p of pieces) if (p.joint) out.push(step({ ...common, id: `housing:${slug(region.id)}:joint:${p.shapes[0]}`, kind: "housing", title: `${p.joint.name} 달기`, action: `${josa(p.joint.name, "을를")} ${p.joint.servo.name}의 흰 날개에 나사로 고정해요.`, ...hornStep(p.joint.name, p.joint.servo, join.detail), ...half(hornStep(p.joint.name, p.joint.servo, join.detail)), parts: [...common.parts, part(p.joint.servo.ref, p.joint.servo.name)], shapes: [p.joint.shape], tools: hornTools(p.joint.servo.ref), minutes: 4, doneLook: HORN_DONE, mistake: HORN_SLIP }));
+        pieces.forEach((p, i) => out.push(step({ ...common, id: `housing:${slug(region.id)}:join:${k + 1}${i ? `:${i + 1}` : ""}`, kind: closing && i === pieces.length - 1 ? "close" : "housing", title: `${p.name} 달기`, action: `${josa(p.name, "을를")} ${p.horn!.name}의 흰 날개에 나사로 고정해요.`, ...hornStep(p.name, p.horn!, join.detail), ...half(hornStep(p.name, p.horn!, join.detail)), parts: [...common.parts, part(p.horn!.ref, p.horn!.name)], shapes: p.shapes, tools: hornTools(p.horn!.ref), minutes: 4, doneLook: HORN_DONE, mistake: HORN_SLIP })));
         return;
       }
       const rich = ((): { lines: string[]; views: BodyView[]; mistake?: string; tools?: string[] } | null => {
@@ -1029,13 +1082,11 @@ function housingSteps(project: P, jobs: PrintJob[], hasElectronics: boolean, pri
           const lines: string[] = [], views: BodyView[] = [];
           if (join.method === "screw" && list.every((p) => p.kind === "servo")) { for (const p of list) { lines.push(servoLine(p, p.name)); views.push({ do: "mount", refs: [p.ref] }); } const how = fasten(list, lines, views); return { lines, views, ...how }; }
           if (join.method !== "tape") return null;
-          if (weight) { lines.push(`무게추를 ${region.name} 바닥 가운데에 양면테이프로 붙여요.`); views.push({ do: "mount", weight: true }); }
-          for (const p of [...list].sort((a, b) => a.box.min[2] - b.box.min[2] || b.box.max[0] - a.box.max[0])) {
-            const port = (project.productForm?.features ?? []).find((f) => f.linkedRef === p.ref && f.kind === "port"), sign = frontSign(project, region);
-            const look = p.kind === "jack" && port ? `둥근 구멍이 '${port.name}' 구멍을 봐요.` : ["board", "stick"].includes(p.kind) ? `USB 단자가 앞${sign && !sign.startsWith("'") ? `(${sign} 쪽)` : ""}을 봐요.` : p.kind === "driver" ? "나사 단자가 앞, 서보 꽂는 핀이 뒤로 가요." : p.kind === "breadboard" ? "구멍이 위를 봐요." : p.window ? `앞면이 '${p.window.name}' 구멍으로 보이게 맞춰요.` : "";
-            lines.push(`${josa(p.name, "을를")} ${region.name}의 ${p.window ? "안쪽" : layout.placeWord(p)}에 붙여요.${look ? ` ${look}` : ""}`); views.push({ do: "mount", refs: [p.ref] });
-          }
-          return { lines, views, ...(weight && list.some((p) => ["board", "driver"].includes(p.kind)) ? { mistake: "쇠로 된 무게추가 보드 뒷면에 바로 닿으면 안 돼요. 사이에 폼 테이프를 붙여요." } : {}) };
+          if (weight) { lines.push(`무게추를 ${region.name} 바닥 가운데에 폼 양면테이프로 붙여요.`, "무게추 윗면을 폼 양면테이프로 빈틈없이 덮어요. 쇠가 보드 뒷면에 닿지 않게 하는 덮개예요."); views.push({ do: "mount", weight: true }, { do: "tape", weight: true }); }
+          for (const p of byFloor(list)) { const w = spot(p); lines.push(`${josa(p.name, "을를")} ${w.at}에 붙여요.${w.look ? ` ${w.look}` : ""}`); views.push({ do: "mount", refs: [p.ref] }); }
+          const hang = moving && region.id === layout.hub ? moving.loose.filter((n) => leads.get(n.ref)?.length) : [];
+          if (hang.length) { lines.push(`${hang.map((n) => n.name).join("과 ").replace(/([가-힣])과 /g, (_x, c: string) => `${josa(c, "과와")} `)}에 꽂을 선 ${hang.reduce((n, x) => n + leads.get(x.ref)!.length, 0)}가닥은 통 밖으로 걸쳐 둬요. 다음에 쓸 거예요.`); views.push({ do: "loose", leads: hang.flatMap((n) => leads.get(n.ref)!) }); }
+          return { lines, views, mistake: weight ? "덮개 테이프에 빈틈이 있으면 쇠가 보드에 닿아 합선이 나요." : "한 번 붙이면 떼기 어려워요. 대 본 자리에 그대로 붙여요." };
         }
         if (self && halves2) { const way = layout.way(region.id).filter((o) => o.in.length)[0]?.name, noScrew = !!bolt && ours && !file?.seamScrews.length; return { lines: [`${region.name}의 ${HALF_WORD[halves2[1]]}을 ${HALF_WORD[halves2[0]]}에 맞대요. ${way ? `선은 ${way}으로 빼고, ` : ""}사이에 선이 끼지 않게 봐요.`, ...(noScrew ? ["맞닿는 줄을 따라 양면테이프로 붙여요."] : bolt ? [bolt] : [`맞댄 뒤 ${CLOSE_KO[join.method] ?? "닫아요"}.`])], views: [{ do: "close" }, { do: "bolt", ...(noScrew ? { tape: true as const } : n ? { screws: Number(n) } : {}) }], ...(noScrew ? taped : {}) }; }
         const other = todo.find((r) => r.id === join.to);
@@ -1047,12 +1098,12 @@ function housingSteps(project: P, jobs: PrintJob[], hasElectronics: boolean, pri
         return null;
       })();
       out.push(step({
-        ...common, id: `housing:${slug(region.id)}:join:${k + 1}`, kind: closing ? "close" : "housing", title: inner?.horn ? `${region.name} 달기` : inner?.names.length ? `${region.name}에 ${inner.title} 고정` : self ? `${region.name} 닫기` : closing ? `${region.name} 덮기` : `${region.name} 고정`,
+        ...common, id: `housing:${slug(region.id)}:join:${k + 1}`, kind: closing ? "close" : "housing", title: inner?.horn ? `${region.name} 달기` : inner?.names.length ? `${region.name}에 ${inner.names.length > 1 && !/^서보 \d/.test(inner.title) ? "부품" : inner.title} 고정` : self ? `${region.name} 닫기` : closing ? `${region.name} 덮기` : `${region.name} 고정`,
         ...(inner?.names.length ? { parts: [...common.parts, ...inner.refs] } : {}),
         action: joinLine(region, join, inner), ...(join.detail && detailLine(join.detail) && !sameWork(join.detail, inner) ? { lines: [joinLine(region, join, inner), screwCount(join) ?? detailLine(join.detail)] } : {}),
         ...(rich ? { action: rich.lines[0], lines: rich.lines, views: rich.views } : {}),
         tools: rich?.tools ?? JOIN_TOOLS[join.method] ?? [], minutes: JOIN_MINUTES[join.method],
-        doneLook: "흔들어도 안 움직여요.",
+        doneLook: inner?.horn && rich ? HORN_DONE : "흔들어도 안 움직여요.", ...(inner?.horn && rich ? half(rich) : {}),
         mistake: rich?.mistake ? rich.mistake : join.method === "screw" && /함께 오는|동봉/.test(join.detail ?? "") ? "서보 봉지에 작은 나사가 있는지 먼저 봐요. 너무 세게 조이면 갈라져요." : join.method === "screw" ? "너무 세게 조이면 갈라져요." : IRREVERSIBLE.has(join.method) ? "한 번 붙이면 못 옮겨요." : "똑바로 눌러요.",
         safety: join.method === "heat_insert" ? [{ domain: "heat", line: SAFETY_LINE.heatJoin }] : []
       }));
@@ -1135,25 +1186,27 @@ function coveredRegions(project: P, body: GuideStep[]): Set<string> {
 
 // ── 리눅스 컴퓨터 (lib/build-guide/computer.ts) ─────────────────────────────
 
-const ROLE_KIND: Record<ComputerRole, GuideStep["kind"]> = { layout: "prepare", os_image: "flash", insert_card: "place", seat_board: "place", fan_cable: "place", close_lid: "close", power: "check", login: "check", setup: "flash", verify: "check" };
+const ROLE_KIND: Record<ComputerRole, GuideStep["kind"]> = { layout: "prepare", os_image: "flash", insert_card: "place", seat_board: "place", fan_cable: "place", close_lid: "close", power: "check", login: "check", setup: "flash", desktop: "check", signin: "check", verify: "check" };
 
 /** 컴퓨터 조립의 한 단계. 글은 조립 가이드에 있으면 그것을, 없으면 기본 글을 쓴다 */
 function computerStep(role: ComputerRole, plan: ComputerPlan, from: { title?: string; lines?: string[]; doneLook?: string; mistake?: string; ifNot?: string } = {}): GuideStep {
   const base = roleText(role, plan);
   const howto = howToFor(role, plan);
   // 따라 하기 카드가 있는 단계는 카드의 순서 하나만 보인다: 가이드의 글을 함께 두면 "비밀번호"와 "열쇠", 두 가지 순서가 나란히 나온다
-  const own = role === "setup" || role === "verify";
+  const own = role === "setup" || role === "desktop" || role === "signin" || role === "verify";
   if (howto) from = { ...from, lines: undefined, ...(own ? { doneLook: undefined, mistake: undefined } : {}), ...(role === "setup" && plan.helper ? { title: undefined } : {}) };
   // 랜선으로 잇는 설계인데 가이드가 와이파이를 보라고 하면 기본 글을 쓴다
   if (!plan.wifi) { const wrong = (t?: string) => !!t && /와이파이|wi-?fi/i.test(t); from = { ...from, ...(from.lines?.some(wrong) ? { lines: undefined } : {}), ...(wrong(from.doneLook) ? { doneLook: undefined } : {}), ...(wrong(from.mistake) ? { mistake: undefined } : {}), ...(wrong(from.ifNot) ? { ifNot: undefined } : {}) }; }
-  const lines = from.lines?.length ? from.lines : base.lines;
+  let lines = from.lines?.length ? from.lines : base.lines;
+  // 조립 가이드가 방열판을 빠뜨렸으면 보드를 얹기 전에 붙이는 줄을 넣는다(케이스에 막힌 뒤에는 붙이기 어렵다)
+  if (role === "seat_board" && !lines?.some((l) => /방열판/.test(l))) lines = [...heatsinkLine(plan), ...(lines ?? [base.action])];
   const doneLook = from.doneLook || base.doneLook;
   const how: StepCheck["how"] | null = role === "power" ? "power_on" : role === "login" || role === "verify" ? "behavior" : null;
   return step({
-    id: `pc:${role}`, kind: ROLE_KIND[role], origin: from.title ? "assembly" : role === "setup" || role === "verify" ? "tests" : "circuit", role,
+    id: `pc:${role}`, kind: ROLE_KIND[role], origin: from.title ? "assembly" : own ? "tests" : "circuit", role,
     title: from.title || base.title, action: lines?.[0] ?? base.action, ...(lines && lines.length > 1 ? { lines } : {}),
     parts: partsFor(role, plan), minutes: Math.max(base.minutes, (lines?.length ?? 1) * 2), doneLook, mistake: from.mistake || base.mistake,
-    ...(plan.helper && (role === "setup" || role === "verify") ? { live: "helper" as const } : {}),
+    ...(plan.helper && (role === "signin" || role === "verify") ? { live: "helper" as const } : {}),
     ...(howto ? { howto } : {}),
     ...(how ? { check: { how, meter: null, probes: [], expect: doneLook, ifNot: from.ifNot || (role === "power" ? "바로 뽑아요." : "본 것을 그대로 적어 주세요."), guards: [] } } : {})
   });
@@ -1217,8 +1270,8 @@ function computerSteps(project: P, ctx: StepContext, plan: ComputerPlan, notes: 
     out.push(...dropPower(electronicsFromCircuit(wiredProject, ctx)));
   }
   // 빠진 일을 제자리에 끼운다: 그 일보다 뒤에 올 첫 단계 앞
-  const RANK: Record<ComputerRole, number> = { layout: 0, os_image: 1, insert_card: 2, seat_board: 3, fan_cable: 4, close_lid: 6, power: 7, login: 8, setup: 9, verify: 10 };
-  const need: ComputerRole[] = ["os_image", "insert_card", ...(!guide && plan.hasCase ? (["seat_board", ...(plan.hasFan ? ["fan_cable" as const] : []), "close_lid"] as ComputerRole[]) : []), "power", "login", "setup"];
+  const RANK: Record<ComputerRole, number> = { layout: 0, os_image: 1, insert_card: 2, seat_board: 3, fan_cable: 4, close_lid: 6, power: 7, login: 8, setup: 9, desktop: 9.2, signin: 9.4, verify: 10 };
+  const need: ComputerRole[] = ["os_image", "insert_card", ...(!guide && plan.hasCase ? (["seat_board", ...(plan.hasFan ? ["fan_cable" as const] : []), "close_lid"] as ComputerRole[]) : []), "power", "login", "setup", ...(plan.helper ? (["desktop", "signin"] as ComputerRole[]) : [])];
   for (const role of need) {
     if (out.some((s) => s.role === role)) continue;
     const made = computerStep(role, plan);
@@ -1311,7 +1364,7 @@ export function generateSteps(project: P, jobs: PrintJob[], printWhere: "makersp
     for (const s of housing) s.phase = "body";
     const prints = inSession && housing.length ? printSteps(jobs, printWhere) : [];
     const [layout, ...rest] = main;
-    const steps = [layout, ...prints, ...rest, ...housing, { ...tryoutStep(ctx, housing.some((s) => s.needs === "print")), ...(plan.helper ? { action: "이 기기만 켜 두고 대장에게 말을 걸어, 답이 이 기기에서 오는지 봐요.", doneLook: "'연결됨'일 때 온 답은 이 기기가 한 거예요.", mistake: "다른 컴퓨터의 연결 앱이 켜져 있으면 그쪽이 답할 수 있어요.", live: "helper" as const, howto: helperTryHowTo(plan) } : {}) }];
+    const steps = [layout, ...prints, ...rest, ...housing, { ...tryoutStep(ctx, housing.some((s) => s.needs === "print")), ...(plan.helper ? { action: "대장에게 말을 걸고, 이 기기를 껐다 켜며 연결 표시가 따라 바뀌는지 봐요.", doneLook: "기기를 끄면 '연결됨'이 사라지고, 켜면 돌아와요.", mistake: "다른 컴퓨터의 연결 앱이 켜져 있으면 그쪽이 답할 수 있어요.", live: "helper" as const, howto: helperTryHowTo(plan) } : {}) }];
     const seen = new Map<string, number>();
     for (const s of steps) { const n = (seen.get(s.id) ?? 0) + 1; seen.set(s.id, n); if (n > 1) s.id = `${s.id}~${n}`; }
     return { steps: finishSteps(project, steps, {}, true), source: project.assembly?.steps.length ? "assembly" : "circuit", notes };
@@ -1337,6 +1390,9 @@ export function generateSteps(project: P, jobs: PrintJob[], printWhere: "makersp
   // 조립은 두 걸음이다: ① 책상 시험(잇고, 켜 보고, 코드를 올려 움직이는지 본다) ② 몸체 조립(몸체를 만들고 그 안에 넣는다).
   // 달그락이 쓴 조립 가이드가 몸체 단계까지 담고 있으면 그것을 ②에 한 번만 쓴다. 서버가 하우징 계획에서 만드는 단계는 가이드가 다루지 않은 부위에만 붙인다(같은 것을 두 번 붙이지 않는다).
   const bench = breaded.steps;
+  // 서보의 날개: 서보를 처음 꽂기 전에 골라 끼운다
+  const pick = housing.some((s) => s.horn) ? hornPick(project) : null;
+  if (pick) { const at = bench.findIndex((s) => s.plug?.kind === "servo"); bench.splice(at < 0 ? bench.length : at, 0, pick); const align = alignStep(project); if (align) housing.push(align); }
   if (breaded.note) notes.push(`브레드보드에 다 꽂을 수 없어요: ${breaded.note}`);
   // 부품마다 따로 확인하던 것은 코드를 올린 뒤 '동작 확인'에서 차례로 본다(코드를 올리기 전에는 볼 수 없다)
   const together = software.find((s) => s.id === "check:together"), dc = jackPlug(project);
@@ -1388,5 +1444,31 @@ export function generateSteps(project: P, jobs: PrintJob[], printWhere: "makersp
   const seen = new Map<string, number>();
   for (const s of steps) { const n = (seen.get(s.id) ?? 0) + 1; seen.set(s.id, n); if (n > 1) s.id = `${s.id}~${n}`; }
   const main = blueprint?.components.find((c) => findCard(c.catalogId)?.type === "board" || c.type === "board");
-  return { steps: finishSteps(project, steps, { board: main ? namer(blueprint!.components).partName(main.ref) : undefined }, false), source, notes };
+  const finished = finishSteps(project, steps, { board: main ? namer(blueprint!.components).partName(main.ref) : undefined }, false);
+  if (!carry) groupLayout(project, finished);
+  closeLate(project, finished);
+  return { steps: finished, source, notes };
+}
+/** 꺼내 놓기를 무리마다 한 줄로: 한 번에 스무 가지를 늘어놓으면 이름표가 겹치고, 도구가 부품처럼 보인다 */
+function groupLayout(project: P, steps: GuideStep[]): void {
+  const first = steps.find((s) => s.id === "prepare"); if (!first || !steps.some((s) => s.bread || s.kind === "place") || steps.some((s) => s.kind === "solder")) return;
+  const pieces = printPieces(project as LocalProject), names = [...pieces.reduce((m, p) => m.set(p.name, (m.get(p.name) ?? 0) + 1), new Map<string, number>())].map(([n, k]) => (k > 1 ? `${n} ${k}개` : n)), spare = first.optionalTools ?? [];
+  const say: Record<NonNullable<GuideStep["groups"]>[number], string> = {
+    parts: "회로에 들어갈 부품을 꺼내요. 그림의 이름과 하나씩 맞춰 봐요.", power: "전원과 선을 꺼내요.",
+    body: pieces.length ? `출력물 조각을 세어 봐요. ${names.join(", ")}, 모두 ${pieces.length}개예요. 아직 안 왔으면 책상 시험부터 해도 돼요.` : "몸체에 쓸 것을 꺼내요.",
+    tools: `도구를 꺼내요.${spare.length ? ` ${josa(spare.join(", "), "은는")} 없어도 돼요. 눈으로 보는 방법을 그 단계에서 알려 줘요.` : ""}`
+  };
+  const groups = (["parts", "power", "body", "tools"] as const).filter((g) => (g === "body" && pieces.length > 1) || hasGroup(project as LocalProject, steps, g)); if (groups.length < 2) return;
+  first.groups = groups; first.lines = groups.map((g) => say[g]); first.action = first.lines[0];
+}
+/** 코드 올리기를 미루고 몸체를 닫은 뒤에 돌아왔을 때: USB 구멍이 있으면 그리로, 없으면 어디를 여는지 말한다 */
+function closeLate(project: P, steps: GuideStep[]): void {
+  const flash = steps.find((s) => s.id === "flash" && !s.role), layout = bodyLayout(project), board = flash?.parts[0], at = board && layout?.parts.get(board.ref); if (!flash?.lines || !layout || !at || !steps.some((s) => s.views?.some((v) => v.do === "join" || v.do === "close"))) return;
+  const port = usbOpening(project as LocalProject, at.ref), regions = project.housing!.regions, nameOf = (id: string) => regions.find((r) => r.id === id)!.name;
+  // 보드가 든 부위 위에 얹은 부위: 그것을 들어 올리면 보드에 닿는다
+  const lid = port ? null : regions.find((r) => r.id !== at.region && r.join.some((j) => j.to === at.region)), screws = lid ? steps.find((s) => s.regionId === lid.id && s.views?.some((v) => v.do === "join"))?.lines?.map((l) => /나사 (\d+)개/.exec(l)?.[1]).find(Boolean) : null;
+  if (!port && !lid) return;
+  const reach = port ? `'${port.name}' 구멍으로 ${DATA_CABLE}을 꽂아 컴퓨터에 이어요.` : `${screws ? `나사 ${screws}개를 풀고 ` : ""}${josa(nameOf(lid!.id), "을를")} ${nameOf(at.region)}에서 떼요. 선이 이어진 채로 조금만 들어 올려요. ${board!.name}의 USB 단자에 ${DATA_CABLE}을 꽂아 컴퓨터에 이어요.`;
+  const tail = /같은 카드에서|카드의 '직접/.exec(flash.lines.at(-1)!) ? "같은 카드에서 '올리기'를 눌러요." : "";
+  flash.closed = { lines: [...flash.lines.slice(0, -1), `${reach}${tail ? ` ${tail}` : ""}${lid ? " 다 올리면 다시 얹고 나사를 조여요." : ""}`], view: { do: "usb", refs: [at.ref], ...(lid ? { lift: lid.id } : {}) } };
 }

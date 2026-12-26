@@ -1,5 +1,6 @@
 import { bodyLayout, servoSpots, wallOf, type Axis, type BodyLayout, type HalfId } from "./build-guide/body-layout";
 import { piecesOf } from "./build-guide/mounts";
+import { pinsDown, PLUG_ROOM, weightsOf } from "./build-guide/settle";
 import { shapeBox, type Box3 } from "./housing-geom";
 import { isPrint, printToleranceOf, shellSpec, type SolidFile } from "./housing-make";
 import { josa } from "./josa";
@@ -211,6 +212,17 @@ export function bodyProblems(project: P): Array<{ code: string; refs: string[]; 
     if (worst > 0.2) add("body-part-fit", [p.ref], `${josa(p.name, "이가")} ${region.kind === "blocks" ? form.shape[p.shape].name ?? nameOf(p.region) : nameOf(p.region)} 안에 들어가지 않아요. ${AXIS_KO[k]}로 ${r1(worst)}mm 넘쳐요.`, big ? `${josa(form.shape[p.shape].name ?? nameOf(p.region), "을를")} ${AXIS_KO[k]}로 키워요.` : `${josa(p.name, "을를")} 안쪽으로 ${r1(worst)}mm 넘게 옮기거나 ${josa(region.kind === "blocks" ? form.shape[p.shape].name ?? nameOf(p.region) : nameOf(p.region), "을를")} 키워요.`);
   }
   for (const c of form.internals) { if (layout.parts.has(c.ref)) continue; const b = raw.get(c.ref)!, m = center(b), home = regions.filter((r) => shape.regions.has(r.id)).find((r) => { const q = layout.box(r.id)!; return AXES.every((k) => m[k] >= q.min[k] && m[k] <= q.max[k]); }), reg = home && shape.regions.get(home.id), q = home && layout.box(home.id)!; if (!home || !reg || !q) continue; const top = b.max[2] - (reg.kind === "tray" ? q.max[2] : q.max[2] - reg.wall); if (top > 0.2) add("body-part-fit", [c.ref], `${josa(c.label, "이가")} ${nameOf(home.id)} 위로 ${r1(top)}mm 나와요.`, `더 낮게 놓거나 ${josa(nameOf(home.id), "을를")} ${Math.ceil(top)}mm 높여요.`); }
+  // 쇠 무게추와 전자 부품 사이: 3mm는 떨어져야 뒷면의 납땜이 닿지 않는다
+  for (const w of weightsOf(project)) { const near = form.internals.filter((n) => n.ref !== w.ref && layout.parts.has(n.ref) && ["board", "driver", "breadboard", "display", "distance", "sensor", "module", "battery"].includes(layout.parts.get(n.ref)!.kind)).filter((n) => hits({ min: [w.box.min[0], w.box.min[1], w.box.min[2] - 3], max: [w.box.max[0], w.box.max[1], w.box.max[2] + 3] }, raw.get(n.ref)!)).map((n) => layout.parts.get(n.ref)!); if (!near.length) continue; const space = Math.min(...near.map((p) => { const b = raw.get(p.ref)!; return Math.max(0, b.min[2] - w.box.max[2], w.box.min[2] - b.max[2]); })); add("body-weight-touch", [w.ref, ...near.map((p) => p.ref)], `쇠로 된 무게추와 ${near.map((p) => p.name).join("·")} 사이가 ${r1(space)}mm뿐이에요. 닿으면 합선이 나요.`, "무게추를 전자 부품이 없는 자리로 옮기거나 3mm 넘게 떼요."); }
+  for (const p of layout.parts.values()) {
+    const region = shape.regions.get(p.region), b = raw.get(p.ref); if (p.kind !== "board" || !region || !b) continue;
+    // 핀이 아래로 나온 보드: 선이 꽂힌 채로는 바닥에 눕힐 수 없고, 떠 있게 받칠 기둥은 파일에 없다
+    const s = AXES.map((k) => span(b, k)), flat = s[2] < Math.min(s[0], s[1]);
+    if (pinsDown(project, p.ref) && flat) add("body-board-flat", [p.ref], `${josa(p.name, "은는")} 핀이 아래로 나와 있고 거기에 선이 꽂혀요. 띄워 받칠 기둥이 없어 바닥에 눕혀 붙일 수 없어요.`, `보드를 벽에 세워 놓을 자리(높이 ${Math.ceil(Math.min(s[0], s[1]))}mm, 깊이 ${Math.ceil(s[2] + PLUG_ROOM - 2)}mm)를 잡거나, 높이 ${PLUG_ROOM}mm 받침 기둥을 세워요.`);
+    // 코드를 다시 올릴 USB 구멍
+    const covered = regions.some((r) => r.id === p.region ? r.join.some((j) => j.to === r.id) : r.join.some((j) => j.to === p.region) || (regions.find((x) => x.id === p.region)?.join.some((j) => j.to === r.id) ?? false));
+    if (covered && !usbOpening(project, p.ref)) add("body-usb-closed", [p.ref], `${p.name}의 USB 단자가 닿는 구멍이 없어요. 코드를 다시 올릴 때마다 몸체를 열어야 해요.`, `USB 단자 앞의 벽에 14×10mm 구멍을 내고, 그 구멍을 ${p.name}에 연결해 적어요.`);
+  }
   // 서보와 옆 부품: 귀까지 재서 1mm는 떨어져야 넣을 수 있다
   const reach = (p: (typeof servos)[number]): Box3[] => { const s = servoSpots(p, shapeBox(form.shape[p.shape])), ear: Box3 = { min: [...s.at(0)], max: [...s.at(0)] }; for (const k of AXES) { const n = k === s.l ? s.span / 2 : s.W / 2, c = center(p.box)[k]; if (k !== s.k) { ear.min[k] = c - n; ear.max[k] = c + n; } } const a = s.at(s.h - 10)[s.k], b = s.at(s.h - 7.6)[s.k]; ear.min[s.k] = Math.min(a, b); ear.max[s.k] = Math.max(a, b); return [p.box, ear]; };
   servos.forEach((p, i) => { for (const q of [...servos.slice(i + 1), ...[...layout.parts.values()].filter((x) => !x.shaft)]) { if (q.region !== p.region) continue; const A = reach(p), B = q.shaft ? reach(q) : [q.box]; if (A.some((a) => B.some((b) => hits(grow(a, 1), b)))) add("body-parts-touch", [p.ref, q.ref], `${josa(p.name, "과와")} ${josa(q.name, "이가")} 맞닿아요. 서보의 양쪽 귀까지 넣으면 자리가 모자라요.`, `둘 사이를 귀까지 재서 1mm 넘게 떼요. ${josa(nameOf(p.region), "을를")} 키우면 쉬워요.`); } });
@@ -229,4 +241,23 @@ export const madeHere = (project: P, r: HousingRegion): boolean => isPrint(r.met
 export function halvesOf(project: P, layout: BodyLayout | null, r: HousingRegion): [HalfId, HalfId] | null {
   const halves = layout?.split(r) ?? null; if (!halves || !madeHere(project, r)) return halves;
   return bodyShape(project)?.regions.get(r.id)?.seam || (project.productForm && shellSpec(r, project.productForm, null).applies) ? halves : null;
+}
+
+/** 보드의 USB 단자로 난 겉의 구멍. 없으면 null */
+export const usbOpening = (project: Pick<P, "productForm">, ref: string) => project.productForm?.features?.find((f) => f.kind === "port" && f.linkedRef === ref && !/랜|카드|SD/i.test(f.name)) ?? project.productForm?.features?.find((f) => f.kind === "port" && !f.linkedRef && /USB/i.test(f.name)) ?? null;
+
+export type PrintPiece = { name: string; regionId: string; shapes: number[]; half?: HalfId };
+/** 뽑아 받을 조각의 이름과 수. 상상하기·준비하기·만들기가 모두 이 이름으로 부른다. 조립하는 몸체가 아니면 부위마다 하나 */
+export function printPieces(project: P): PrintPiece[] {
+  const shape = bodyShape(project);
+  return (project.housing?.regions ?? []).filter((r) => isPrint(r.method) && !r.prepared).flatMap((r): PrintPiece[] => {
+    const made = shape?.regions.get(r.id); if (!made) return [{ name: r.name, regionId: r.id, shapes: r.shapeRefs }];
+    return made.pieces.map((p) => ({ name: made.kind === "halves" ? `${r.name} ${p.label}` : made.kind === "blocks" ? p.label : r.name, regionId: r.id, shapes: p.shapes, ...(p.half ? { half: p.half } : {}) }));
+  });
+}
+/** 앞뒤 두 쪽을 한 덩어리로 묶은 조각(치수 그림용). 조립하는 몸체가 아니면 빈 목록 */
+export function wholePieces(project: P): Array<{ name: string; shapes: number[] }> {
+  if (!bodyShape(project)) return [];
+  const regions = project.housing?.regions ?? [], seen = new Set<string>();
+  return printPieces(project).filter((p) => !p.half || (!seen.has(p.regionId) && !!seen.add(p.regionId))).map((p) => ({ name: p.half ? regionName(regions, p.regionId) : p.name, shapes: p.shapes }));
 }

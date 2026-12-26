@@ -78,6 +78,13 @@
 .dots { display: flex; gap: 5px; align-items: center; }
 .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--line); }
 .dots i[data-on="true"] { background: var(--mint-deep); width: 16px; border-radius: 999px; }
+.root .lineBack { margin-left: auto; min-height: 36px; margin-block: -8px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--muted); font-size: 12.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+/* 글이 단추 줄 밑에 있을 때만 단추 줄 위에 뜬다 */
+.root .below { position: absolute; right: 14px; bottom: calc(100% + 6px); z-index: 3; min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--warn); background: var(--warn-bg); color: var(--warn); font-size: 12.5px; font-weight: 700; display: inline-flex; align-items: center; gap: 5px; }
+@media (min-width: 700px) { .root .below { display: none; } }
+/* 낮은 휴대폰 화면: 그림을 조금 줄여 글이 함께 보이게 한다 */
+@media (max-width: 699px) and (max-height: 900px) { .picture:not([data-big="true"]) .scene3d { height: min(33vh, 300px); } }
+.slot .skipAsk { margin-top: 12px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); background: var(--card); }
 .notes { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
@@ -201,3 +208,9 @@
 .howFile a { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--mint-deep, #1f7a6b); overflow-wrap: anywhere; }
 .howFile span { font-size: 12.5px; color: var(--muted); }
 .howFile { display: flex !important; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+
+/* 노트북 종류마다 다른 명령 */
+.howOs { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.howOs > div { display: flex; gap: 6px; }
+.howOs [role="tab"] { min-height: 40px; padding: 0 14px; border: 1px solid var(--bg-line, #dfe3e4); border-radius: 12px; background: transparent; color: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.howOs [role="tab"][aria-selected="true"] { background: #9DD2C8; border-color: #9DD2C8; color: #12312b; }

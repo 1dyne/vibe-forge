@@ -14,7 +14,7 @@ export default function TodayOutcome({ today }: { today: Today }) {
       <div className={s.todayTop}>
         <b>{today.title}</b>
         <Where size={15} /><span className={s.sr}>{today.where === "makerspace" ? "메이커스페이스" : "집"}</span>
-        <span className={s.push} title="손으로 조립하는 시간이에요. 주문·배송을 기다리는 날은 들어 있지 않아요"><IconClock size={14} />조립 {minutesText(today.minutesLeft)}{(today.waitLeft ?? 0) > 0 ? ` · 기다리기 ${minutesText(today.waitLeft!)}` : ""}</span>
+        <span className={s.push} title="손으로 조립하는 시간이에요. 주문·배송을 기다리는 날은 들어 있지 않아요"><IconClock size={14} />조립 {minutesText(today.minutes)}{(today.waitLeft ?? 0) > 0 ? ` · 기다리기 ${minutesText(today.waitLeft!)}` : ""}</span>
       </div>
       <div className={s.goal}>
         <span className={s.goalLabel}><IconTarget size={15} />작업 목표</span>
