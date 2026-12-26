@@ -203,3 +203,75 @@ describe("몸체 조립 단계는 부위와 부품을 짚는다 (모든 단계�
     expect(bodyStage({ project: {} as never, step: { id: "housing:x:fit", kind: "housing", title: "", action: "", parts: [], regionId: "x" } as never, ordinal: 0 })).toBeNull();
   });
 });
+
+describe("단계 제목의 부품 이름", () => {
+  it("설계에 없는 종류로 부르지 않는다: 다이오드·콘덴서를 '마이크'라고 하지 않는다", async () => {
+    const { plainPartName } = await import("../apps/web/lib/build-guide/steps");
+    const name = (valueOrModel: string, type: string) => plainPartName({ valueOrModel, type }, null);
+    expect(name("1N5819 쇼트키 다이오드", "semiconductor")).toBe("다이오드");
+    expect(name("1000µF 16V 전해 콘덴서", "passive")).toBe("콘덴서");
+    expect(name("세라믹 100nF", "ceramic")).toBe("콘덴서");
+    expect(name("INMP441 I2S 마이크", "sensor")).toBe("마이크");
+    expect(name("VL53L0X ToF", "sensor")).toBe("거리 센서");
+    expect(name("TTP223 터치", "sensor")).toBe("터치 센서");
+    expect(name("DC 잭 5.5×2.1", "connector")).toBe("전원 잭");
+  });
+  it("선 잇기 제목은 그 선이 닿는 부품의 종류 이름이다", () => {
+    const p = { build: { blueprint: { supplyVoltage: 5, components: [
+      { ref: "U1", type: "board", valueOrModel: "Seeed XIAO ESP32S3", reason: "", catalogId: "xiao-esp32s3-sense" },
+      { ref: "D1", type: "semiconductor", valueOrModel: "1N5819", reason: "" }, { ref: "C1", type: "passive", valueOrModel: "1000µF 전해 콘덴서", reason: "" }],
+      nets: [{ name: "5V", kind: "power", members: ["U1.5V", "D1.K", "C1.+"] }, { name: "GND", kind: "ground", members: ["U1.GND", "C1.-"] }] }, checks: [] },
+      workflow: { profile: { tools: [], toolsConfirmed: true } } } as unknown as LocalProject;
+    const titles = generateSteps(p, [], "none").steps.map((s) => s.title);
+    expect(titles.join(" ")).not.toMatch(/마이크/);
+    expect(titles.filter((t) => /잇기$/.test(t)).every((t) => /다이오드|콘덴서|보드|전원/.test(t))).toBe(true);
+  });
+});
+
+describe("써 보는 단계는 전원·코드·몸체 뒤에 온다 (착용 기기)", () => {
+  const band = () => ({
+    scope: { domains: ["wearable"] },
+    build: { blueprint: { supplyVoltage: 5, components: [
+      { ref: "U1", type: "board", valueOrModel: "M5StickC Plus2", reason: "두뇌" },
+      { ref: "M1", type: "actuator", valueOrModel: "M5Stack Vibration Motor Unit", reason: "진동", connection: "grove" }],
+      nets: [{ name: "5V", kind: "power", members: ["U1.5V", "M1.VCC"] }, { name: "GND", kind: "ground", members: ["U1.GND", "M1.GND"] }, { name: "SIG", kind: "signal", members: ["U1.G32", "M1.SIG"] }] }, checks: [] },
+    assembly: { stage: "v1", base: { name: "책상", kind: "board", width: 100, height: 100 }, updatedAt: "2026-12-01T00:00:00Z",
+      parts: [{ ref: "U1", label: "보드", x: 10, y: 10, width: 25, height: 48 }, { ref: "M1", label: "진동 유닛", x: 50, y: 10, width: 24, height: 24 }],
+      steps: [
+        { title: "코드 올리기", action: "보드를 책상에 놓고 USB-C 케이블로 컴퓨터에 잇고, 만들기 탭 '코드 올리기'에서 올려요.", place: ["U1"], wires: [], check: "화면에 0°가 보여요.", cards: [] },
+        { title: "진동 모터 케이블 잇기", action: "진동 유닛과 보드를 케이블로 이어요.", place: ["M1"], wires: [{ from: "U1.5V", to: "M1.VCC", color: "red" }, { from: "U1.GND", to: "M1.GND", color: "black" }, { from: "U1.G32", to: "M1.SIG", color: "yellow" }], check: "딸깍 들어가요.", cards: [] },
+        { title: "기준 잡고 시험", action: "위팔을 몸통에 붙이고 팔을 편 채 단추 A를 길게 눌러 0°로 맞춰요. 그다음 10번 굽혔다 펴요.", place: [], wires: [], check: "굽힐 때마다 숫자가 올라가요.", cards: [] },
+        { title: "밴드 차고 붙이기", action: "밴드를 팔뚝에 감고 보드를 붙여요.", place: [], wires: [], check: "흔들어도 안 떨어져요.", cards: [], actions: [{ kind: "join", target: "U1", onto: "band", method: "velcro", tools: [], consumables: [] }] }
+      ] },
+    housing: { summary: "", environment: { indoorOutdoor: "indoor", water: "none", heatSources: [], skinContact: true, childUse: false }, assemblyOrder: ["band"], totals: { costKRW: null, timeHours: null, partial: true },
+      regions: [{ id: "band", name: "밴드", role: "", shapeRefs: [], method: "off_the_shelf", why: "", material: { name: "고무 밴드" }, join: [{ to: "internal", method: "velcro", detail: "" }], outputs: [] }] },
+    workflow: { profile: { tools: [], toolsConfirmed: true } }
+  }) as unknown as LocalProject;
+  const out = generateSteps(band(), [], "none").steps;
+  const titles = out.map((s) => s.title);
+  it("코드 올리기는 한 번이고, 선을 잇고 전원을 넣어 본 뒤다", async () => {
+    const { useOrderProblems } = await import("../apps/web/lib/build-guide/steps");
+    expect(titles.filter((t) => t === "코드 올리기")).toHaveLength(1);
+    expect(titles.indexOf("코드 올리기")).toBeGreaterThan(titles.indexOf("전원 넣기"));
+    expect(titles.indexOf("전원 넣기")).toBeGreaterThan(titles.findIndex((t) => /케이블 잇기/.test(t)));
+    expect(out.find((s) => s.title === "코드 올리기")!.kind).toBe("flash");
+    expect(useOrderProblems(out, true)).toEqual([]);
+  });
+  it("팔에 차고 하는 시험은 전원·코드·밴드 뒤, 써 보기 앞이다", () => {
+    const at = titles.indexOf("기준 잡고 시험");
+    expect(at).toBeGreaterThan(titles.indexOf("코드 올리기"));
+    expect(at).toBeGreaterThan(titles.indexOf("밴드 차고 붙이기"));
+    expect(at).toBeLessThan(titles.indexOf("써 보기"));
+  });
+  it("케이블 하나로 꽂는 유닛에는 '놓기' 단계가 없고, 영어 이름 대신 하는 일의 이름으로 부른다", () => {
+    expect(titles.filter((t) => /놓기$/.test(t) && t !== "꺼내 놓기")).toEqual([]);
+    expect(titles.join(" ")).not.toMatch(/Vibration/);
+    expect(out.flatMap((s) => s.parts.map((p) => p.name)).join(" ")).not.toMatch(/Vibration/);
+  });
+  it("순서 검사: 전원보다 먼저 써 보는 단계와 두 번 나온 코드 올리기를 잡는다", async () => {
+    const { useOrderProblems } = await import("../apps/web/lib/build-guide/steps");
+    const st = (id: string, kind: string, title: string, extra: Record<string, unknown> = {}) => ({ id, kind, title, action: title, origin: "assembly", parts: [], connections: [], ...extra }) as never;
+    const bad = [st("a", "wire", "잇기", { connections: [{}] }), st("b", "place", "팔에 차고 시험"), st("check:power-on", "check", "전원 넣기", { origin: "tests" }), st("flash", "flash", "코드 올리기", { origin: "tests" }), st("c", "place", "코드 올리기")];
+    expect(useOrderProblems(bad, true).map((p) => p.code)).toEqual(expect.arrayContaining(["use_before_power", "duplicate_flash"]));
+  });
+});

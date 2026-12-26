@@ -86,7 +86,9 @@ const PLAIN: Array<[RegExp, string]> = [
   [/\bimu\b|mpu-?6050|bno0\d|icm-?20948|lsm6|자이로|가속도/i, "움직임 센서"], [/servo|서보/i, "서보"], [/stepper|스텝/i, "스텝 모터"],
   [/tb6612|drv8833|l298|l9110|모터 ?드라이버/i, "모터 드라이버"], [/motor|모터/i, "모터"], [/pump|펌프/i, "펌프"],
   [/oled|lcd|tft|display|디스플레이|화면/i, "화면"], [/ws2812|sk6812|neopixel|네오픽셀/i, "LED 줄"], [/\bled\b|엘이디/i, "LED"],
-  [/buzzer|부저|버저|피에조/i, "부저"], [/speaker|스피커/i, "스피커"], [/mic|마이크/i, "마이크"],
+  [/buzzer|부저|버저|피에조/i, "부저"], [/speaker|스피커/i, "스피커"], [/\bmic\b|microphone|\bi2s mic|마이크/i, "마이크"],
+  [/diode|다이오드|\b1n\d{4}|schottky|쇼트키/i, "다이오드"], [/dc ?jack|dc ?잭|배럴|barrel/i, "전원 잭"], [/vl53|\btof\b|거리 ?센서|초음파|hc-?sr04/i, "거리 센서"], [/ttp223|touch|터치/i, "터치 센서"],
+  [/\d+\s?[uµnp]f\b|전해/i, "콘덴서"],
   [/button|버튼|택트|스위치|switch/i, "버튼"], [/resistor|저항/i, "저항"], [/capacitor|콘덴서|커패시터/i, "콘덴서"],
   [/camera|카메라/i, "카메라"], [/buck|boost|강압|승압|regulator|레귤레이터/i, "전압 모듈"], [/relay|릴레이/i, "릴레이"],
   [/sensor|센서/i, "센서"]
@@ -110,6 +112,8 @@ function namer(components: CircuitComponent[]) {
   const shortOf = (ref: string) => {
     const words = rawName(ref).replace(/^Raspberry Pi/, "Pi").split(/\s+/).filter((w) => w && !BRANDS.has(w));
     const i = words.findIndex((w) => /^[A-Za-z][A-Za-z0-9-]+$/.test(w));
+    // 모델 번호가 아닌 영어 낱말뿐인 이름("Vibration Motor Unit")은 하는 일의 한글 이름으로 부른다("진동 모터")
+    if (i >= 0 && !isBoard(ref) && !words.some((w) => /\d/.test(w) || /^[A-Z]{2,}[a-z]*$/.test(w)) && !words.some((w) => /[가-힣]/.test(w))) { const plain = plainPartName(byRef.get(ref), cardOf(ref)); if (plain) return plain; }
     if (i >= 0) return TWO_WORD.has(words[i]) && words[i + 1] ? `${words[i]} ${words[i + 1]}` : words[i];
     return [...words].reverse().find((w) => /^[가-힣]+$/.test(w)) ?? words[0] ?? ref;
   };
@@ -770,6 +774,41 @@ function computerSteps(project: P, ctx: StepContext, plan: ComputerPlan, notes: 
 export type GeneratedSteps = { steps: GuideStep[]; source: "circuit" | "assembly" | "housing_only"; notes: string[] };
 
 /** 단계 전부를 순서대로 만든다. 자리(session) 나누기는 sessions.ts가 한다 */
+const WEAR = /차고|차요|찬 채|착용|팔에|팔을|팔뚝|손목|위팔|몸통에|몸에|머리에|허리에|발목/;
+const CODE_TITLE = /^(첫 )?(코드|펌웨어) ?(올리기|업로드)$/;
+/**
+ * 써 보는 단계의 자리를 바로잡는다 (바깥 사람의 착용 기기: 전원·코드·밴드보다 먼저 "팔에 차고 시험해요"가 나왔고, '코드 올리기'가 두 번 있었다).
+ *  - 선을 다 이은 뒤에 오는, 잇는 것도 놓는 것도 없는 단계는 써 보는 단계다: 전원을 넣고 코드를 올린 뒤로 보낸다.
+ *  - 몸에 차는 물건에서 몸에 차고 하는 단계는 몸체(밴드)를 다 만든 뒤로 보낸다.
+ *  - 달그락이 쓴 가이드에 '코드 올리기' 단계가 있으면 그것이 코드 단계다: 서버가 붙이는 '코드 올리기'를 또 붙이지 않는다.
+ */
+export function orderUse(bench: GuideStep[], software: GuideStep[], wearable: boolean): { bench: GuideStep[]; software: GuideStep[]; afterSoftware: GuideStep[]; afterBody: GuideStep[] } {
+  const own = bench.find((s) => s.origin === "assembly" && s.kind !== "flash" && CODE_TITLE.test(s.title.trim()));
+  // 그 단계를 서버의 '코드 올리기' 자리(전원을 넣어 본 뒤)로 옮긴다: 올리기는 한 번, 선을 다 잇고 켜 본 다음이다
+  if (own && software.some((s) => s.id === "flash")) { bench = bench.filter((s) => s !== own); software = software.map((s) => (s.id === "flash" ? { ...s, action: own.action, ...(own.lines ? { lines: own.lines } : {}), mistake: own.mistake || s.mistake } : s)); }
+  const lastWork = bench.reduce((at, s, i) => (s.connections.length || (s.kind !== "check" && s.kind !== "flash" && s.parts.length) ? i : at), -1);
+  const text = (s: GuideStep) => `${s.title} ${s.action} ${(s.lines ?? []).join(" ")}`;
+  const isUse = (s: GuideStep, i: number) => s.origin === "assembly" && s.kind === "place" && !s.connections.length && !s.parts.length && i > lastWork && software.length > 0;
+  const use = bench.filter(isUse);
+  const afterBody = wearable ? use.filter((s) => WEAR.test(text(s))) : [];
+  return { bench: bench.filter((s) => !use.includes(s)), software, afterSoftware: use.filter((s) => !afterBody.includes(s)), afterBody };
+}
+
+/** 만들기 순서에 남은 문제: 전원·코드보다 먼저 써 보는 단계, 몸체보다 먼저 몸에 차는 단계, 두 번 나온 코드 올리기. 없으면 빈 목록 */
+export function useOrderProblems(steps: GuideStep[], wearable: boolean): Array<{ code: "use_before_power" | "wear_before_body" | "duplicate_flash"; stepId: string }> {
+  const out: Array<{ code: "use_before_power" | "wear_before_body" | "duplicate_flash"; stepId: string }> = [];
+  const flashes = steps.filter((s) => s.kind === "flash" || CODE_TITLE.test(s.title.trim()));
+  if (flashes.length > 1) out.push({ code: "duplicate_flash", stepId: flashes[1].id });
+  const power = steps.findIndex((s) => s.id.startsWith("check:power-on")), lastBody = steps.reduce((at, s, i) => (s.phase === "body" ? i : at), -1);
+  const lastWork = steps.reduce((at, s, i) => (s.connections.length ? i : at), -1);
+  steps.forEach((s, i) => {
+    if (s.origin !== "assembly" || s.kind !== "place" || s.connections.length || s.parts.length || i < lastWork) return;
+    if (power >= 0 && i < power) out.push({ code: "use_before_power", stepId: s.id });
+    else if (wearable && lastBody >= 0 && i < lastBody && s.phase !== "body" && WEAR.test(`${s.title} ${s.action} ${(s.lines ?? []).join(" ")}`)) out.push({ code: "wear_before_body", stepId: s.id });
+  });
+  return out;
+}
+
 export function generateSteps(project: P, jobs: PrintJob[], printWhere: "makerspace" | "home" | "service" | "none"): GeneratedSteps {
   const ctx = contextOf(project);
   const notes: string[] = [];
@@ -821,7 +860,9 @@ export function generateSteps(project: P, jobs: PrintJob[], printWhere: "makersp
   for (const s of [...bodyFromGuide, ...housingLeft]) s.phase = "body";
   // 출력물을 떼는 일은 몸체 조립의 맨 앞이다(달그락이 쓴 몸체 단계도 뽑은 조각을 쓴다)
   const collect = housingLeft.filter((s) => s.kind === "print_collect");
-  const body = [...collect, ...bodyFromGuide, ...housingLeft.filter((s) => s.kind !== "print_collect")];
+  // 몸에 차는 물건: 몸에 차고 해 보는 단계(어느 부위도 만들지 않는 단계)는 몸체를 다 만든 뒤에 온다
+  const wornUse = isWearable(project) ? bodyFromGuide.filter((s) => !s.connections.length && !s.parts.length && WEAR.test(`${s.title} ${s.action} ${(s.lines ?? []).join(" ")}`) && !(project.housing?.regions ?? []).some((r) => r.name.length >= 2 && `${s.title} ${s.action} ${(s.lines ?? []).join(" ")}`.includes(r.name))) : [];
+  const body = [...collect, ...bodyFromGuide.filter((s) => !wornUse.includes(s)), ...housingLeft.filter((s) => s.kind !== "print_collect"), ...wornUse];
   const all = [...bench, ...software, ...body];
   if (!all.length) return { steps: [], source, notes };
   const prepare = step({
@@ -835,7 +876,8 @@ export function generateSteps(project: P, jobs: PrintJob[], printWhere: "makersp
   if (carry) { const refs = new Set(kept.flatMap((s) => s.parts.map((p) => p.ref))); prepare.parts = prepare.parts.filter((p) => refs.has(p.ref)); prepare.tools = [...new Set([...prints, ...kept, ...software, ...bodyFromGuide, ...housingLeft].flatMap((s) => s.tools))]; if (!prepare.parts.length) prepare.action = "도구를 꺼내 놓고, 기기의 전원을 빼요."; notes.push(`v${carry.version}에서 바뀐 곳만 담았어요.`); }
   // 로드셀 달기는 선을 이은 바로 뒤, 전원을 넣는 확인 앞에 둔다
   if (carry) { const mount = mountLoadCell(project, carry); const at = kept.findIndex((s) => s.kind === "check"); kept.splice(at < 0 ? kept.length : at, 0, ...mount); }
-  const steps = [prepare, ...prints, ...kept, ...software, ...(carry ? recalibrate(project, carry) : []), ...body, tryoutStep(ctx, housingLeft.some((s) => s.needs === "print"))];
+  const order = orderUse(kept, software, isWearable(project));
+  const steps = [prepare, ...prints, ...order.bench, ...order.software, ...order.afterSoftware, ...(carry ? recalibrate(project, carry) : []), ...body, ...order.afterBody, tryoutStep(ctx, housingLeft.some((s) => s.needs === "print"))];
   // 같은 id가 둘이면 뒤의 것에 번호를 붙인다
   const seen = new Map<string, number>();
   for (const s of steps) { const n = (seen.get(s.id) ?? 0) + 1; seen.set(s.id, n); if (n > 1) s.id = `${s.id}~${n}`; }
