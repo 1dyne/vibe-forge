@@ -17,6 +17,7 @@ import { closedUnbuilt, completeLabel, isComplete, releaseOf, triedEnough } from
 import { CONCEPT_ITEM_ID } from "../lib/concept";
 import type { JoEntry } from "../lib/jo-chat";
 import { durationText } from "../lib/shape/print-estimate";
+import { WIRING_HOW } from "../lib/carry-over";
 import BuildTab from "./build-guide/build-tab";
 import CardPrompt from "./card-prompt";
 import JoCartCard from "./jo-cart-card";
@@ -107,6 +108,8 @@ function DeclareCard({ project }: { project: LocalProject }) {
   return <section className="tab-card ask-card" aria-label="기기 확인" data-call="declare">
     <header><IconPlug size={18} /><b>기기 확인</b></header>
     <p>부품 {parts.length}개{unknowns.length ? ` · 미확인 ${unknowns.length}` : ""}</p>
+    {/* 선 자리를 모르는 부품: 고칠 때 꼭 필요한 것이라 처음에 알린다. 몰라도 막지 않는다 */}
+    {(project.existingDevice?.unknownWiring?.length ?? 0) > 0 && <details className="sheet-how"><summary>선 자리 모름 {project.existingDevice!.unknownWiring!.length}개 · 확인 방법</summary><p>{WIRING_HOW}. 몰라도 넘어갈 수 있어요.</p></details>}
     <ul className="sheet-parts">{parts.map((c) => <li key={c.ref}><span>{c.valueOrModel}</span><em>{c.ref}</em></li>)}</ul>
     {unknowns.length > 0 && <p className="sheet-note">미확인: {unknowns.join(", ")}</p>}
     <button type="button" className="tab-primary" disabled={busy} onClick={() => void declare()}>이미 만든 기기예요</button>

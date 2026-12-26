@@ -1,6 +1,8 @@
+import { unrecordedPins } from "./carry-over";
 import type { AgentId, AssemblyGuide, BuildResult, CircuitComponent, HousingPlan, LocalProject, ProductForm, ProjectTask } from "./project-types";
 import { flagAfterRevision } from "./housing-fit";
 import { findCard } from "./parts/catalog";
+import { isLoadCell, swapNotes } from "./parts/loadcell";
 import { partKinds } from "./parts/part-kind";
 import type { MockupSpec } from "./mockup";
 
@@ -38,6 +40,10 @@ export type Impact = {
   parts: { added: string[]; removed: string[]; swapped: string[] };
   /** 옮기거나 새로 잇거나 떼는 선 */
   wiring: string[];
+  /** 사람이 손으로 다시 이을 선의 수(바꾸는 부품에 달린 선 + 자리를 옮기는 선). 카드와 조립 순서가 같은 수를 말한다 */
+  wires?: number;
+  /** 실물에 이미 꽂혀 있어 그대로 두는 선(기록만 채웠다)의 핀 */
+  keptPins?: string[];
   /** 가격을 아는 것만 더하고 뺀다. 모르는 부품은 unknown에 이름을 남긴다 */
   cost: { addKRW: number; saveKRW: number; unknown: string[] };
   /** 이미 한 일 가운데 더는 유효하지 않은 것 */
@@ -57,6 +63,8 @@ export type RevisionProposal = {
   createdAt: string;
   status: "proposed" | "approved" | "rejected" | "superseded";
   changes: RevisionChanges;
+  /** 달그락이 "사람이 실물에서 읽어 준, 이미 그렇게 꽂혀 있는 자리"라고 적은 핀 */
+  asWired?: string[];
   impact: Impact;
   decidedAt?: string;
   /** 승인할 때 덮어쓴 예전 값. 나중에 무엇이 어떻게 바뀌었는지 보여주려고 남긴다 */
@@ -77,7 +85,7 @@ const norm = (value: string) => value.toLowerCase().replace(/[\s()·\-_/.,]+/g, 
 const partName = (c: CircuitComponent) => `${c.ref} ${c.valueOrModel}`;
 const PURCHASE: Record<string, string> = { ordered: "주문한", received: "받은" };
 
-type Project = Pick<LocalProject, "build" | "productForm" | "preciseMockup" | "housing" | "assembly" | "buildPlan" | "workflow" | "assemblyReports" | "testPlan">;
+type Project = Pick<LocalProject, "build" | "productForm" | "preciseMockup" | "housing" | "assembly" | "buildPlan" | "workflow" | "assemblyReports" | "testPlan"> & Partial<Pick<LocalProject, "existingDevice">>;
 
 /** 설계도의 모듈 가격에서 부품 값을 찾는다. 이름이 서로를 포함할 때만 같은 부품으로 본다. 못 찾으면 null(모름) */
 function priceOf(project: Project, component: CircuitComponent): number | null {
@@ -91,7 +99,7 @@ function priceOf(project: Project, component: CircuitComponent): number | null {
 }
 
 /** 수정안을 지금의 프로젝트와 견줘, 바뀌는 것과 사람이 다시 할 일을 계산한다 */
-export function computeImpact(project: Project, changes: RevisionChanges): Impact {
+export function computeImpact(project: Project, changes: RevisionChanges, asWired: string[] = []): Impact {
   const impact: Impact = { fields: [], changes: [], parts: { added: [], removed: [], swapped: [] }, wiring: [], cost: { addKRW: 0, saveKRW: 0, unknown: [] }, invalidated: { purchases: [], assemblySteps: [], firmware: false, reprint: [], tests: [] }, redo: [], empty: true };
   const reprint = new Set<string>();
   const redo = (task: RedoTask) => { if (!impact.redo.some((t) => t.title === task.title)) impact.redo.push(task); };
@@ -107,6 +115,7 @@ export function computeImpact(project: Project, changes: RevisionChanges): Impac
   if (after && before) {
     const old = new Map(before.components.map((c) => [c.ref, c]));
     const next = new Map(after.components.map((c) => [c.ref, c]));
+    const loadCellNotes: string[] = [];
     const addCost = (c: CircuitComponent) => { const price = priceOf(project, c); if (price == null) impact.cost.unknown.push(c.valueOrModel); else impact.cost.addKRW += price; };
     const dropped = (c: CircuitComponent) => {
       const status = purchases[c.ref];
@@ -115,8 +124,8 @@ export function computeImpact(project: Project, changes: RevisionChanges): Impac
     };
     for (const c of after.components) {
       const was = old.get(c.ref);
-      if (!was) { impact.parts.added.push(partName(c)); touchedRefs.add(c.ref); addCost(c); }
-      else if (was.valueOrModel !== c.valueOrModel || was.type !== c.type) { impact.parts.swapped.push(`${c.ref}: ${was.valueOrModel} → ${c.valueOrModel}`); touchedRefs.add(c.ref); addCost(c); dropped(was); }
+      if (!was) { impact.parts.added.push(partName(c)); touchedRefs.add(c.ref); addCost(c); if (isLoadCell(c)) loadCellNotes.push(...swapNotes(undefined, c)); }
+      else if (was.valueOrModel !== c.valueOrModel || was.type !== c.type) { impact.parts.swapped.push(`${c.ref}: ${was.valueOrModel} → ${c.valueOrModel}`); touchedRefs.add(c.ref); addCost(c); dropped(was); if (isLoadCell(c)) loadCellNotes.push(...swapNotes(was, c)); }
       else if ((was.connection ?? "") !== (c.connection ?? "")) { impact.changes.push(`${partName(c)}의 연결 방식이 바뀌어요`); touchedRefs.add(c.ref); }
     }
     for (const c of before.components) if (!next.has(c.ref)) { impact.parts.removed.push(partName(c)); touchedRefs.add(c.ref); dropped(c); }
@@ -124,15 +133,32 @@ export function computeImpact(project: Project, changes: RevisionChanges): Impac
     // 선: 핀마다 어느 선(net)에 물려 있는지를 견준다.
     const pinNet = (nets: typeof before.nets) => new Map(nets.flatMap((net) => net.members.map((member) => [member, net.name] as const)));
     const [oldPins, newPins] = [pinNet(before.nets), pinNet(after.nets)];
+    // 기록만 채운 선: 사람이 이미 그렇게 꽂혀 있다고 알려 준 자리는 다시 잇지 않는다
+    const told = new Set([...asWired, ...(project.existingDevice?.asWired ?? [])]);
+    const kept = new Set(unrecordedPins(before, after).filter((pin) => told.has(pin)));
+    if (kept.size) impact.keptPins = [...kept];
     for (const [pin, net] of newPins) {
       const was = oldPins.get(pin);
+      if (kept.has(pin)) continue;
       if (was === undefined) { impact.wiring.push(`새로 잇기: ${pin} → ${net} 선`); touchedPins.add(pin); }
       else if (was !== net) { impact.wiring.push(`옮기기: ${pin}을(를) ${was} 선에서 ${net} 선으로`); touchedPins.add(pin); }
     }
     for (const [pin, net] of oldPins) if (!newPins.has(pin)) { impact.wiring.push(`떼기: ${pin} (${net} 선)`); touchedPins.add(pin); }
 
+    // 손으로 다시 이을 선의 수: 갈래마다, 바꾸는 부품의 핀과 자리가 바뀐 핀 가운데 보드 쪽이 아닌 것을 센다(선 하나의 양 끝을 두 번 세지 않는다)
+    const boards = new Set([...before.components, ...after.components].filter((c) => c.type === "board" || findCard(c.catalogId)?.type === "board").map((c) => c.ref));
+    const swappedRefs = new Set(after.components.filter((c) => { const was = old.get(c.ref); return !was || was.valueOrModel !== c.valueOrModel || was.type !== c.type; }).map((c) => c.ref));
+    let wires = 0;
+    for (const net of after.nets) {
+      const hit = net.members.filter((m) => touchedPins.has(m) || swappedRefs.has(m.split(".")[0]));
+      if (hit.length) wires += hit.filter((m) => !boards.has(m.split(".")[0])).length || 1;
+    }
+    for (const pin of touchedPins) if (!newPins.has(pin) && !boards.has(pin.split(".")[0])) wires++;
+    impact.wires = wires;
+    if (kept.size) impact.changes.push(`이미 꽂혀 있는 선은 그대로 둬요(자리만 적었어요)`);
+
     const firmwareChanged = !same(before.firmware, after.firmware) || before.board !== after.board;
-    circuitChanged = touchedRefs.size > 0 || impact.wiring.length > 0 || firmwareChanged || before.supplyVoltage !== after.supplyVoltage;
+    circuitChanged = touchedRefs.size > 0 || impact.wiring.length > 0 || kept.size > 0 || firmwareChanged || before.supplyVoltage !== after.supplyVoltage;
     if (circuitChanged) {
       impact.fields.push(FIELD_LABEL.build);
       if (before.board !== after.board) impact.changes.push(`보드가 ${before.board}에서 ${after.board}(으)로 바뀌어요`);
@@ -140,7 +166,10 @@ export function computeImpact(project: Project, changes: RevisionChanges): Impac
       for (const text of impact.parts.added) impact.changes.push(`부품 추가: ${text}`);
       for (const text of impact.parts.removed) impact.changes.push(`부품 빼기: ${text}`);
       for (const text of impact.parts.swapped) impact.changes.push(`부품 교체: ${text}`);
-      if (impact.wiring.length) impact.changes.push(`선 ${impact.wiring.length}곳이 바뀌어요`);
+      if (wires) impact.changes.push(`선 ${wires}곳이 바뀌어요`);
+      // 로드셀을 바꾸면: 넘기면 안 되는 무게, 눈금 차이, 다는 방향을 늘 함께 말한다
+      for (const text of [...new Set(loadCellNotes)]) impact.changes.push(`로드셀: ${text}`);
+      if (loadCellNotes.length) redo({ kind: "provide_info", title: "로드셀 달기", plain: "새 로드셀은 옆면의 화살표가 아래를 보게 놓고, 양 끝만 나사로 고정해요. 가운데는 어디에도 닿지 않게 띄워요. 적힌 최대 무게를 넘겨 올리지 않아요." });
       if (firmwareChanged && !impact.wiring.length && !touchedRefs.size) impact.changes.push("보드에 올리는 코드가 바뀌어요");
 
       impact.invalidated.firmware = true;
@@ -264,6 +293,8 @@ export function impactText(impact: Impact): string {
   const lines: string[] = [`바뀌는 항목: ${impact.fields.join(", ")}`];
   if (impact.changes.length) lines.push("바뀌는 것:", ...impact.changes.map((text) => `- ${text}`));
   if (impact.wiring.length) lines.push("선:", ...impact.wiring.map((text) => `- ${text}`));
+  if (impact.wires != null) lines.push(`사람이 손으로 다시 이을 선: ${impact.wires}곳 (화면의 카드와 조립 순서도 이 수를 말해요. 다른 수를 말하지 않아요)`);
+  if (impact.keptPins?.length) lines.push(`그대로 두는 선(실물에 이미 꽂혀 있음): ${impact.keptPins.join(", ")}. 이 선을 다시 이으라고 말하지 않아요.`);
   lines.push(`비용: ${costText(impact)}`);
   const lost = [...impact.invalidated.purchases, ...impact.invalidated.assemblySteps.map((s) => `조립 ${s} — 다시 해야 해요`), ...impact.invalidated.tests.map((t) => `테스트 ${t} — 다시 확인해야 해요`), ...impact.invalidated.reprint.map((r) => `하우징 「${r}」 — 다시 만들어야 해요`), ...(impact.invalidated.firmware ? ["보드에 올린 코드 — 다시 올려야 해요"] : [])];
   if (lost.length) lines.push("이미 한 일 가운데 다시 해야 하는 것:", ...lost.map((text) => `- ${text}`));
@@ -297,11 +328,13 @@ export function proposalCard(proposal: Pick<RevisionProposal, "id" | "title" | "
   const i = proposal.impact;
   const parts = [...i.parts.swapped.map(bare), ...i.parts.added.map((t) => `새 부품: ${bare(t)}`), ...i.parts.removed.map((t) => `빼는 부품: ${bare(t)}`)];
   const rest = i.changes.filter((t) => !/^부품 (추가|빼기|교체):|^선 \d+곳|^재는 값|조립 가이드/.test(t));
-  const changes = [...parts, ...(i.wiring.length ? [`선 ${i.wiring.length}곳 옮기기`] : []), ...rest];
+  // 선의 수는 손으로 다시 이을 선만 센다(조립 순서와 같은 수). 예전 기록(wires 없음)은 줄 수로 센다
+  const wires = i.wires ?? i.wiring.length;
+  const changes = [...parts, ...(wires ? [`선 ${wires}곳 다시 잇기`] : []), ...rest];
   const buy = [...i.parts.swapped.map((t) => bare(t).split(" → ")[1] ?? bare(t)), ...i.parts.added.map(bare)];
   const redo = i.redo.map((t) => t.title).filter((t) => t !== "바뀐 부품 구하기");
   const test = [
-    ...(i.wiring.length || buy.length ? ["전원 넣기 전 선 확인"] : []),
+    ...(wires || buy.length ? ["전원 넣기 전 선 확인"] : []),
     ...(i.invalidated.firmware ? ["새 코드로 켜지는지"] : []),
     ...(i.redo.some((t) => t.title === "다시 보정하기") ? ["아는 무게로 값 확인"] : []),
     ...(i.invalidated.reprint.length ? ["부품이 맞게 들어가는지"] : []),
@@ -314,13 +347,13 @@ export function proposalCard(proposal: Pick<RevisionProposal, "id" | "title" | "
 
 const MAX_PROPOSALS = 20;
 
-export function createProposal(project: LocalProject, input: { title: string; reason: string; by: AgentId; changes: RevisionChanges }, id: string, now: string): { state: RevisionState; proposal: RevisionProposal } {
+export function createProposal(project: LocalProject, input: { title: string; reason: string; by: AgentId; changes: RevisionChanges; asWired?: string[] }, id: string, now: string): { state: RevisionState; proposal: RevisionProposal } {
   if (!project.build && !project.productForm) throw new RevisionError("아직 고칠 설계가 없어요. 완성품 형태나 회로가 정해진 뒤에 수정안을 낼 수 있어요.");
   const changes = Object.fromEntries(REVISION_FIELDS.filter((field) => input.changes[field] !== undefined).map((field) => [field, input.changes[field]])) as RevisionChanges;
   if (!Object.keys(changes).length) throw new RevisionError("무엇을 바꿀지 하나 이상 넣어주세요 (회로, 완성품 형태, 정밀 목업 가운데).");
-  const impact = computeImpact(project, changes);
+  const impact = computeImpact(project, changes, input.asWired);
   if (impact.empty) throw new RevisionError("지금 설계와 달라지는 것이 없어요. 바꿀 값을 넣었는지 확인해주세요.");
-  const proposal: RevisionProposal = { id, title: input.title.trim(), reason: input.reason.trim(), by: input.by, createdAt: now, status: "proposed", changes, impact };
+  const proposal: RevisionProposal = { id, title: input.title.trim(), reason: input.reason.trim(), by: input.by, createdAt: now, status: "proposed", changes, ...(input.asWired?.length ? { asWired: input.asWired } : {}), impact };
   const state = revisionOf(project);
   // 같은 항목을 고치는 예전 수정안은 새 것으로 갈음한다. 둘 다 승인되면 뒤의 것이 앞의 것을 조용히 덮는다.
   const proposals = state.proposals.map((p) => (p.status === "proposed" && REVISION_FIELDS.some((field) => p.changes[field] !== undefined && changes[field] !== undefined) ? { ...p, status: "superseded" as const, decidedAt: now } : p));
@@ -342,7 +375,9 @@ export function applyProposal(project: LocalProject, proposalId: string, now: st
   if (!proposal) throw new RevisionError("수정안을 찾을 수 없어요.");
   if (proposal.status !== "proposed") throw new RevisionError(proposal.status === "approved" ? "이미 승인한 수정안이에요." : "더는 승인할 수 없는 수정안이에요. 달그락에게 새 수정안을 부탁해주세요.");
   // 수정안을 낸 뒤에 설계가 또 바뀌었을 수 있다. 지금 기준으로 다시 계산한 것을 남긴다.
-  const impact = computeImpact(project, proposal.changes);
+  const impact = computeImpact(project, proposal.changes, proposal.asWired);
+  // 사람이 알려 준 '이미 꽂혀 있는 자리'는 프로젝트에 남긴다(조립 순서가 그 선을 다시 잇게 하지 않는다)
+  if (impact.keptPins?.length && project.existingDevice) project.existingDevice = { ...project.existingDevice, asWired: [...new Set([...(project.existingDevice.asWired ?? []), ...impact.keptPins])] };
   const previous: RevisionChanges = {};
   const c = proposal.changes;
   if (c.build) { if (project.build) previous.build = slim(project.build); project.build = c.build; }
