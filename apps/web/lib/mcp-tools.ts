@@ -84,7 +84,7 @@ import { referenceBrief } from "./reference-build/core";
 import { uploadsBrief } from "./uploads/service";
 import { shape3dBrief } from "./shape3d";
 import { activeTurns, helperStatus, looseWriteBlocked, noteLooseCreated } from "./helper-relay";
-import { fabricationNext, flagAfterCircuitChange, formChangeReasons, fitShortages, housingChangeReasons, housingStatus, housingStepBlockers, recheckOf, requiredInner, requiredOpenings } from "./housing-fit";
+import { fabricationNext, flagAfterCircuitChange, formChangeReasons, fitShortages, housingChangeReasons, housingStatus, housingStepBlockers, recheckOf, openingsToCut, requiredInner, requiredOpenings } from "./housing-fit";
 import { BLOCK_KEYS, checkReceipt, receiptTotals, referenceFindings, RECEIPT_KINDS, PRICE_BAND } from "./scope";
 import { BUDGET_MAX_KRW } from "./profile-schema";
 import { markOwnedReceipt, moduleLineKRW, recostPlan, splitPlanCost, verdictFor } from "./plan-cost";
@@ -306,11 +306,11 @@ ${HOUSING_FLOW_GUIDE}
 - 서버가 부품끼리 겹치는지 직접 잰다. 겹치면 저장은 되지만 꼭 고칠 문제(blocked)로 돌아오니, 사용자에게 보여주기 전에 위치를 고쳐 다시 저장한다. 헤더·소켓으로 서로 꽂히는 부품(보드 위에 얹는 모듈 등)만 stackedWith에 서로의 ref를 적어 겹침을 허용받는다. 돌려 놓은 부품은 rotation(90·270이면 가로·세로가 바뀜)으로 적는다.
 - 저장 결과의 '서버가 읽은 배치'를 사용자의 설명과 견준다. 좌우·앞뒤가 뒤집혔으면 바로 고친다. 좌표는 앞에서 볼 때 x 왼쪽(-)/오른쪽(+), y 뒤(-)/앞(+), z 바닥 높이다.
 - 형상 자료를 구할 수 없는 부품은 지어내지 않는다. 사용자에게 (1) 판매 페이지 주소, (2) 자 옆에 놓고 위·옆에서 찍은 사진 두 장, (3) 자나 캘리퍼스로 잰 가로·세로·높이 중 할 수 있는 것을 고르게 한다. 체크리스트의 보유 도구에 없는 방법은 권하지 않는다.
-- 사용자가 대시보드에서 돌려보고 "속 보기"로 부품 자리를 확인한 뒤 바꾸고 싶은 곳을 말하면 다시 저장한다. 회로 승인 후 OpenSCAD 외형도 이 모양을 따른다.
+- 사용자가 대시보드에서 돌려보고 "속 보기"로 부품 자리를 확인한 뒤 바꾸고 싶은 곳을 말하면 다시 저장한다. 빌드 시작 뒤 OpenSCAD 외형도 이 모양을 따른다.
 - 더 정밀한 외형(털, 곡면 조형)이 필요하면 Blender를 쓸 수 있다. Blender MCP는 사용자 컴퓨터에 Blender를 설치하고 Claude 데스크톱 앱이나 Claude Code에 연결해야 하며, 웹 claude.ai에서는 쓸 수 없다. 원할 때만 안내한다.
 
 ## 하우징 제작 계획 (set_housing_plan)
-완성품 형태가 정해지면(회로 승인 뒤) ME·ID 달그락이 하우징을 부위로 나누고 부위마다 만드는 방식을 정한다. 하우징이 늘 3D 프린트인 건 아니다. 방식을 정하기 전에 세 갈래 비교(set_housing_options)를 먼저 보여 주고, 몸의 느낌(bodyFeel)에서 출발한다. 형태가 임시(부품만)면 외형을 넣어 set_product_form으로 먼저 확정한다. 계획이 이미 있는데 방식을 바꾸면 서버가 형태에 "다시 확인 필요"를 붙인다.
+완성품 형태가 정해지면ME·ID 달그락이 하우징을 부위로 나누고 부위마다 만드는 방식을 정한다. 하우징이 늘 3D 프린트인 건 아니다. 방식을 정하기 전에 세 갈래 비교(set_housing_options)를 먼저 보여 주고, 몸의 느낌(bodyFeel)에서 출발한다. 형태가 임시(부품만)면 외형을 넣어 set_product_form으로 먼저 확정한다. 계획이 이미 있는데 방식을 바꾸면 서버가 형태에 "다시 확인 필요"를 붙인다.
 - 방식: 3D 프린트(FDM·레진), 레진 주형(원형→실리콘 몰드→주입), PP 시트+양면테이프(가볍고 싸고 칼로 만듦), 레이저 커팅(아크릴·MDF), 폼보드, 원단·봉제, 기성 케이스+가공.
 - 몸에 차거나 휘어야 하는 부위는 딱딱한 프린트(print_fdm)로 적지 않는다. 말랑한 TPU 프린트(print_flex, 벽 1.2mm 이상·경도는 재료 이름에), 실리콘·우레탄 고무 주형(soft_cast, 벽 두께와 3단계 이상의 순서), 1.5mm보다 두꺼운 PP 등 플라스틱 판을 자르고 열로 굽히기(plastic_form, 1.5 초과 6mm 이하), 원단·밴드·벨크로(fabric_sew, join의 sew·velcro) 가운데 고른다. 말랑한 부위는 딱딱한 프린트용 검사(벽·끼움 공차)를 돌리지 않고 "확인하지 못한 것"으로 남으며, 서버가 만들지 못하는 파일(옷본)과 값이 빠져 만들지 못한 파일(기울기 없는 딱딱한 레진의 틀, 반지름 없는 둥근 모서리 전개도)은 outputs에 "아직 없는 파일"과 이유로 적힌다. 사용자에게 그대로 말하고 시험 조각을 먼저 만들게 한다. 금형에 찍는 PP(사출)는 개인 제작이 어려워 대행 견적이라고 말한다.
 - 몸에 닿으면 environment.skinContact를 true로, 땀이 닿으면 water를 splash 이상으로 넣는다. 재료가 피부에 안전한지는 판단하지 않고 제조사 안전 자료를 확인하게 한다.
@@ -336,7 +336,7 @@ ${HOUSING_FLOW_GUIDE}
 - set_* 도구는 덮어쓰기 전 값을 기록(history)에 남기고, 사람은 대시보드에서 되돌릴 수 있다.
 
 ## 조립 가이드 (set_assembly_guide)
-회로 다음에는 사용자가 실제로 따라 만들 수 있는 조립 가이드를 만든다. 3D 승인 뒤(handoff) 설계도 1단계부터 만든다.
+회로 다음에는 사용자가 실제로 따라 만들 수 있는 조립 가이드를 만든다. 설계도 1단계부터 만든다.
 - base는 실제 기판·브레드보드 치수(mm), parts는 그 위에 놓이는 실제 부품의 실제 크기와 위치다. 부품 카드가 있으면 parts[].catalogId를 넣는다: 실제 부품 모양으로 그려지고 카드의 핀 위치에 선이 정확히 이어진다. 카드가 없는 부품은 pins를 데이터시트 기준으로 넣고, 대시보드에 "대체 표시"로 나온다.
 - 전선은 회로(submit_circuit)의 같은 net에 있는 두 핀만 이을 수 있다. 회로에 없는 연결이면 저장되지 않는다. 전원은 빨강, GND는 검정으로 표시된다.
 - 부품 카드에서 조건에 맞는 예상 문제 카드(측정 방법·정상 범위·출처)가 단계에 자동으로 붙는다. 직접 쓰는 cards는 그 외의 문제만 넣고, 정상 범위를 지어내지 않는다(모르면 "확인 필요").
@@ -548,7 +548,7 @@ function nextOf(project: LocalProject): string {
   const phase = workflowFor(project).phase;
   const form = project.productForm;
   const extra = [
-    form?.partsOnly ? (phase === "mockup" || phase === "handoff" || phase === "workshop" ? "완성품 형태가 아직 임시(부품만)예요. 3D 승인 전에 하우징을 정해야 해요: 세 갈래 비교(set_housing_options) → 외형을 넣은 set_product_form → set_housing_plan." : "하우징은 아직 안 정했어요(임시: 부품만). 회로까지는 그대로 진행하고, 그 뒤에 하우징을 정해요.") : "",
+    form?.partsOnly ? (phase === "mockup" || phase === "handoff" || phase === "workshop" ? "완성품 형태가 아직 임시(부품만)예요. 빌드 시작 전에 하우징을 정해야 해요: 세 갈래 비교(set_housing_options) → 외형을 넣은 set_product_form → set_housing_plan." : "하우징은 아직 안 정했어요(임시: 부품만). 회로까지는 그대로 진행하고, 그 뒤에 하우징을 정해요.") : "",
     form?.recheck || project.housing?.recheck ? "형태나 하우징에 '다시 확인 필요'가 있어요. housingStatus.recheck의 이유를 읽고 고쳐 다시 저장하거나 사용자에게 작업대에서 확인해 달라고 하세요." : ""
   ].filter(Boolean);
   // 그대로 만들기: 들여오기·설계 자리에 넣기·사람이 고를 것·올릴 외형 파일 (lib/tools/reference-tools.ts)
@@ -659,6 +659,11 @@ function summarize(project: LocalProject, context: ToolContext) {
 }
 
 /** 회로 제출 결과에 붙이는 장치·연결 검사 요약. 확인하지 못한 것을 통과처럼 읽지 않게 따로 적는다 */
+/** 아직 상품을 못 찾은 살 것. 다 찾았으면 빈 글 */
+function unsourcedText(project: LocalProject): string {
+  const left = partsList(project).rows.filter((r) => r.buy > 0 && !r.sources.some((x) => isShopSource(x)));
+  return left.length ? ` 아직 상품을 못 찾은 것 ${left.length}종: ${left.slice(0, 8).map((r) => r.ref ? `${r.ref} ${r.name}` : r.name).join(", ")}. 검색 횟수가 남아 있으면 끝내기 전에 값이 큰 것부터 한 번씩 찾아 record_part_source로 남기고, 못 찾은 것은 화면이 가게의 검색 쪽('가게에서 찾기')으로 이어 줘요.` : "";
+}
 /** 서버가 부품 기록을 맞춘 결과를 대장에게 돌려준다(한 줄로 합친 것, 부품에서 뺀 것, 고쳐 적을 것) */
 function reconcileText(project: LocalProject): string {
   const notes = reconcileNotes(project);
@@ -856,7 +861,7 @@ const HousingSchema = z.object({
     costKRW: z.number().int().min(0).max(10_000_000).nullable(), timeHours: z.number().min(0).max(500).nullable(),
     feasible: z.enum(["yes", "needs_service", "no", "unknown"]).optional(),
     easy: z.array(z.string().min(1).max(160)).max(10).optional(),
-    prepared: z.boolean().optional(),
+    prepared: z.boolean().optional(), holesReady: z.boolean().optional(),
     unfold: z.object({ style: z.enum(["box", "rounded_box", "wrap", "band"]).optional(), lid: z.enum(["attached", "separate", "none"]).optional(), cornerRadiusMm: z.number().min(0).max(200).nullable().optional() }).strict().optional(),
     mold: z.object({ draftDeg: z.number().min(0).max(15).nullable().optional(), marginMm: z.number().min(8).max(40).nullable().optional() }).strict().optional(),
     split: z.object({ axis: z.enum(["x", "y", "z"]), atMm: z.number().min(-500).max(500).nullable().optional() }).strict().optional()
@@ -1117,12 +1122,11 @@ export const TOOLS: ToolDefinition[] = [
       const shortLines = split.owned.filter((o) => (o.buyQty ?? 0) > 0);
       const ownedText = split.owned.length ? ` 가지고 계신 것 ${split.owned.length}개(${split.ownedKRW.toLocaleString("ko-KR")}원)는 빼고 살 것은 ${buyKRW.toLocaleString("ko-KR")}원이에요${shortLines.length ? ` (${shortLines.map((o) => `${o.item}: ${o.needQty}개 중 ${o.ownedQty}개를 가지고 있어 ${o.buyQty}개만 사요`).join(", ")})` : ""}${split.owned.some((o) => o.certainty === "name") ? " — 이름만 겹친 것은 값·모델이 맞는지 사용자에게 확인하세요" : ""}.` : "";
       const gap = budgetKRW == null ? "예산을 아직 몰라요. 체크리스트에서 예산을 물어보세요." : verdict === "over" ? `살 것이 예산보다 ${(buyKRW - budgetKRW).toLocaleString("ko-KR")}원(${Math.round((buyKRW / budgetKRW - 1) * 100)}%) 많아요. cost.options의 병목 제안을 숫자와 함께 사용자에게 설명하세요.` : verdict === "tight" ? `예산의 ${Math.round(buyKRW / budgetKRW * 100)}%라 여유가 적어요(배송비·예비 부품 고려). 대안을 함께 말해주세요.` : `예산 안이에요 (예산의 ${Math.round(buyKRW / budgetKRW * 100)}%).`;
-      const setupText = setupKRW ? ` (부품 ${partsKRW.toLocaleString("ko-KR")}원 + 처음 한 번 드는 개발 환경 세팅 ${setupKRW.toLocaleString("ko-KR")}원)` : "";
       const timeText = !timeline ? "" : timeline.feasibility === "unknown" ? ` 예상 기간 ${totalWeeks}주 (원하는 기간을 아직 몰라요).` : timeline.feasibility === "likely" ? ` 예상 ${totalWeeks}주로 원하는 ${targetWeeks}주 안에 가능해요.` : timeline.feasibility === "stretch" ? ` 예상 ${totalWeeks}주라 원하는 ${targetWeeks}주는 빠듯해요. 이유와 줄일 방법을 설명하세요.` : ` 예상 ${totalWeeks}주라 원하는 ${targetWeeks}주 안에는 달성 가능성이 낮아요. 목표는 유지하되 이유(먼저 익힐 기술·진행 순서)와 기간 안에 가능한 범위를 설명하세요.`;
       const receiptText = cost.receipt?.length ? (() => { const t = receiptTotals(cost.receipt!); return ` 영수증 ${cost.receipt!.length}줄: 꼭 필요한 줄 합계 ${t.requiredKRW.toLocaleString("ko-KR")}원${t.possibleSaveKRW ? `, 바꾸면 최대 ${t.possibleSaveKRW.toLocaleString("ko-KR")}원 줄일 수 있어요` : ""}. 사용자에게 작업대의 '첫 대화'에 있는 영수증을 보여 주세요.`; })() : "";
       const checkText = cost.receiptCheck?.length ? `\n영수증·가격대 대조에서 고칠 것:\n${cost.receiptCheck.map((x) => `- ${x}`).join("\n")}` : "";
       const unitsText = saved.units?.length ? `\n이 물건은 덩어리 ${saved.units.length}가지로 이루어져요(${saved.units.map((u) => `${u.name} ${u.count}개`).join(", ")}). 회로(submit_circuit)는 같은 것이 여러 개면 한 개만 그리고, 보드가 둘 이상이면 blueprint.board에 '만들어 주는 코드가 올라갈 보드' 하나를 적고 나머지 보드·컴퓨터는 components에 넣으세요. 선 없이(무선으로) 이어지는 것은 nets에 넣지 않아요.` : "";
-      return stored(updated, context, `설계도를 저장했어요. 예상 비용 ${totalKRW.toLocaleString("ko-KR")}원${setupText}${unpriced ? `, 가격 미정 ${unpriced}개` : ""}. ${ownedText} ${gap}${timeText}${receiptText}${checkText}${unitsText}${reconcileText(updated)}${numbersNote(updated)}\n사용자에게 설계도의 단계와 먼저 익힐 것을 쉬운 말로 설명하고, 1단계 회로를 원하면 submit_circuit으로 제출하세요.`);
+      return stored(updated, context, `설계도를 저장했어요.${unpriced ? ` 가격 미정 ${unpriced}개.` : ""}${ownedText} ${gap}${timeText}${receiptText}${checkText}${unitsText}${reconcileText(updated)}${numbersNote(updated)}\n사용자에게 설계도의 단계와 먼저 익힐 것을 쉬운 말로 설명하고, 1단계 회로를 원하면 submit_circuit으로 제출하세요.`);
     }
   },
   {
@@ -1482,7 +1486,7 @@ const DevSpecSchema = z.object({
 TOOLS.push(
   {
     name: "set_product_form", title: "완성품 미리보기 (최종 제품 3D)",
-    description: "회로 전에 최종 완성품의 모양을 정한다. 먼저 형태 질문을 한다. 첫 질문은 몸의 느낌(딱딱함 rigid / 말랑함 soft / 천·밴드 fabric / 기성품에 넣기 ready_made / 아직 모름 undecided)이고 bodyFeel에 넣는다. 사용자가 하우징은 나중에 정하겠다거나 자주 바뀔 것 같다거나 아직 모르겠다고 하면 \"부품 배치만 먼저 보여 드려도 될까요?\"를 확인받고, 동의하면 partsOnly=true, shape=[]로 저장한다(임시: 껍데기 없이 부품 배치와 필요한 최소 크기만 보여 주고, 회로로는 갈 수 있다. 목업 승인·제작 파일·하우징 조립 단계는 외형을 넣어 다시 저장하고 하우징을 정해야 열린다). 그 밖의 형태 질문(전체 크기, 손에 드는지·세워두는지·몸에 거는지, 화면·카메라·버튼·스피커·포트 위치, 재질·마감·색, 사용 자세)을 하고 답을 answers에 넣는다. shape는 외형(도형 조합, mm), features는 겉에 보이는 화면·카메라 구멍·버튼 등, internals는 안에 들어갈 실제 부품의 실제 크기와 위치다. 대시보드에 회전 가능한 완성품 3D(속 보기 포함)로 나오고, 회로 승인 후 OpenSCAD 외형도 이 모양을 따른다. 사용자가 바꾸고 싶다고 하면 다시 호출한다.",
+    description: "회로 전에 최종 완성품의 모양을 정한다. 먼저 형태 질문을 한다. 첫 질문은 몸의 느낌(딱딱함 rigid / 말랑함 soft / 천·밴드 fabric / 기성품에 넣기 ready_made / 아직 모름 undecided)이고 bodyFeel에 넣는다. 사용자가 하우징은 나중에 정하겠다거나 자주 바뀔 것 같다거나 아직 모르겠다고 하면 \"부품 배치만 먼저 보여 드려도 될까요?\"를 확인받고, 동의하면 partsOnly=true, shape=[]로 저장한다(임시: 껍데기 없이 부품 배치와 필요한 최소 크기만 보여 주고, 회로로는 갈 수 있다. 목업 승인·제작 파일·하우징 조립 단계는 외형을 넣어 다시 저장하고 하우징을 정해야 열린다). 그 밖의 형태 질문(전체 크기, 손에 드는지·세워두는지·몸에 거는지, 화면·카메라·버튼·스피커·포트 위치, 재질·마감·색, 사용 자세)을 하고 답을 answers에 넣는다. shape는 외형(도형 조합, mm), features는 겉에 보이는 화면·카메라 구멍·버튼 등, internals는 안에 들어갈 실제 부품의 실제 크기와 위치다. 대시보드에 회전 가능한 완성품 3D(속 보기 포함)로 나오고, 빌드 시작 뒤 OpenSCAD 외형도 이 모양을 따른다. 사용자가 바꾸고 싶다고 하면 다시 호출한다.",
     inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "form"], properties: { projectId, form: { type: "object", additionalProperties: false, required: ["summary", "answers", "shape", "features", "internals", "material"], properties: {
       bodyFeel: { type: "string", enum: ["rigid", "soft", "fabric", "ready_made", "undecided"], description: "몸의 느낌. 형태 질문의 첫 질문으로 받는다: rigid 딱딱함, soft 말랑함, fabric 천·밴드, ready_made 기성품에 넣기, undecided 아직 모름. 하우징 방식 제안의 출발점이 된다" },
       partsOnly: { type: "boolean", description: "임시(부품만). 하우징을 아직 안 정했을 때 사용자에게 확인받고 true로 보낸다. shape는 []로 두고 internals(안 부품)와 features(밖에서 닿아야 하는 USB·버튼·화면)만 넣는다" },
@@ -1574,6 +1578,7 @@ TOOLS.push(
         unfold: { type: "object", description: "전개도(pp_sheet·plastic_form)를 어떤 모양으로 펼지. 비우면 도형에서 고른다(상자는 box, 원기둥은 wrap)", properties: { style: { type: "string", enum: ["box", "rounded_box", "wrap", "band"], description: "box=각진 상자, rounded_box=모서리가 둥근 상자(cornerRadiusMm 필요), wrap=둥글게 감는 통, band=바닥·뚜껑 없는 띠(손목 띠 등)" }, lid: { type: "string", enum: ["attached", "separate", "none"], description: "attached=뒤 벽에 붙은 뚜껑, separate=따로 떨어진 뚜껑(테두리 띠 포함), none=뚜껑 없음" }, cornerRadiusMm: { type: ["number", "null"], description: "둥근 모서리의 반지름 mm. 사용자가 정한 값만. 모르면 null(서버가 묻는 자리로 남긴다)" } } },
         mold: { type: "object", description: "주형 틀(resin_cast·soft_cast)의 값. 사용자가 정한 값만 넣는다", properties: { draftDeg: { type: ["number", "null"], description: "속심의 빼기 기울기(도, 0~15). 달그락에 정해 둔 값이 없다. 재료 설명서나 해 본 사람에게서 받은 값만. 모르면 null" }, marginMm: { type: ["number", "null"], description: "틀 벽 여유 mm (8~40). 비우면 10" } } },
         split: { type: "object", required: ["axis"], description: "프린트 부위를 속 빈 두 쪽 껍데기로 낼 때 가르는 면. 공·원뿔이 있으면 비워도 서버가 가장 넓게 열리는 면을 고른다", properties: { axis: { type: "string", enum: ["x", "y", "z"], description: "x=왼쪽·오른쪽, y=앞·뒤, z=아래·위로 가른다" }, atMm: { type: ["number", "null"], description: "가르는 자리(완성품 형태의 좌표 mm). 비우면 가운데" } } },
+        holesReady: { type: "boolean", description: "기성 케이스의 구멍이 이미 뚫려 있으면(보드 전용 케이스) true. 뚫어야 하면 false" },
         outputs: { type: "array", items: { type: "object", required: ["kind", "status", "note"], properties: { kind: { type: "string", enum: ["stl", "scad", "dxf_unfold", "pdf_unfold", "svg_cut", "pattern_pdf", "mold_plan", "mold_stl", "shell_stl", "buy_link"] }, status: { type: "string", enum: ["ready", "todo", "unknown"] }, note: { type: "string" }, url: { type: "string" } } }, description: "서버가 만드는 파일(stl·전개도·재단·주형 계획·틀·속 빈 껍데기)은 자동으로 채워져요. 기성 케이스는 buy_link url 필수" },
         process: { type: "array", items: { type: "string" }, description: "이 부위를 만드는 순서. 프린트면 출력 방향·서포트 포함" },
         costKRW: { type: ["integer", "null"], description: "재료+대행비 원. 모르면 null" }, timeHours: { type: ["number", "null"], description: "출력·경화 대기 포함 시간" }
@@ -1856,7 +1861,7 @@ TOOLS.push(
       const profile = workflowFor(project).profile;
       const joinBy = project.buildPlan?.connection.method;
       const solderless = !!joinBy && !["solder", "perfboard", "pcb"].includes(joinBy) && !(project.build?.blueprint.components ?? []).some((c) => c.connection === "solder");
-      const plan = checkAssemblyPlan(guide, { solderless, housing: project.housing ?? null, tools: profile?.tools ?? null, toolsConfirmed: !!profile?.toolsConfirmed, cutHoles: requiredOpenings(project.productForm).length });
+      const plan = checkAssemblyPlan(guide, { solderless, housing: project.housing ?? null, tools: profile?.tools ?? null, toolsConfirmed: !!profile?.toolsConfirmed, cutHoles: openingsToCut({ ...project, assembly: undefined }).length });
       const planBlocked = plan.findings.filter((f) => f.severity === "blocked");
       if (planBlocked.length) throw new ToolError(`조립 가이드를 저장하지 못했어요. 순서나 고정 방법이 맞지 않아요: ${planBlocked.slice(0, 6).map((f) => f.message).join(" / ")}`);
       const planNotes = [...plan.findings.filter((f) => f.severity === "warning").map((f) => f.message), ...plan.skipped];
@@ -1874,7 +1879,7 @@ TOOLS.push(
       });
       const fallback = guide.parts.filter((part) => cardFor(part)?.renderer.type !== "wokwi").map((part) => part.ref);
       const library = saved.steps.map((_, index) => libraryCardsForStep({ ...project, assembly: saved }, index).length).reduce((a, b) => a + b, 0);
-      return stored(updated, context, `조립 가이드를 저장했어요. 부품 카드 기반 예상 문제 카드 ${library}개가 단계에 붙었어요.${fallback.length ? ` 실제 모양이 아직 없어 대체 표시되는 부품: ${fallback.join(", ")}.` : ""} ${planNotes.length ? ` 확인할 것: ${planNotes.slice(0, 8).join(" / ")}` : ""}${plan.materials.tools.length || plan.materials.consumables.length ? ` 준비물 — 도구: ${plan.materials.tools.join(", ") || "없음"} · 소모품: ${plan.materials.consumables.join(", ") || "없음"}.` : ""} 사용자에게 대시보드 작업대의 '조립 가이드'를 열어 1단계부터 따라 하라고 안내하세요. 더 잘게 나눠 달라고 하면 expand_assembly_step을 쓰세요.`);
+      return stored(updated, context, `조립 가이드를 저장했어요.${unsourcedText(updated)} 부품 카드 기반 예상 문제 카드 ${library}개가 단계에 붙었어요.${fallback.length ? ` 실제 모양이 아직 없어 대체 표시되는 부품: ${fallback.join(", ")}.` : ""} ${planNotes.length ? ` 확인할 것: ${planNotes.slice(0, 8).join(" / ")}` : ""}${plan.materials.tools.length || plan.materials.consumables.length ? ` 준비물 — 도구: ${plan.materials.tools.join(", ") || "없음"} · 소모품: ${plan.materials.consumables.join(", ") || "없음"}.` : ""} 사용자에게 대시보드 작업대의 '조립 가이드'를 열어 1단계부터 따라 하라고 안내하세요. 더 잘게 나눠 달라고 하면 expand_assembly_step을 쓰세요.`);
     }
   },
   {
@@ -2000,8 +2005,7 @@ TOOLS.push(
       const list = partsList(updated);
       const landed = list.rows.find((r) => r.sources.some((x) => x.url === url));
       const where = doc ? "" : landed ? (landed.ref === ref ? "" : ` 살 것 목록의 '${landed.name}' 줄에 붙였어요.`) : ` 그런데 '${ref}'가 살 것 목록의 어느 줄인지 알 수 없어 '그 밖에 찾아 둔 구매처'에 두었어요. ref에 회로의 부품 이름(${(updated.build?.blueprint.components ?? []).slice(0, 12).map((c) => c.ref).join(", ") || "아직 회로 없음"})을 넣거나, title을 설계도의 부품 이름과 같게 적어 다시 기록해 주세요.`;
-      const left = list.rows.filter((r) => r.buy > 0 && !r.sources.some((x) => isShopSource(x)));
-      const leftText = doc ? "" : left.length ? ` 아직 상품을 못 찾은 것 ${left.length}종: ${left.slice(0, 8).map((r) => r.ref ? `${r.ref} ${r.name}` : r.name).join(", ")}. 검색 횟수가 남아 있으면 값이 큰 것부터 찾고, 못 찾은 것은 화면이 가게의 검색 쪽('가게에서 찾기')으로 이어 줘요.` : " 살 것마다 상품을 다 찾았어요.";
+      const leftText = doc ? "" : unsourcedText(updated) || " 살 것마다 상품을 다 찾았어요.";
       return stored(updated, context, doc ? `${ref}의 자료를 기록했어요. 살 곳은 아직 없어요.` : `${ref} 출처를 기록했어요. 가격·재고는 구매 전 다시 확인해야 해요.${where}${leftText}`);
     }
   },

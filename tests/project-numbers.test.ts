@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { costLabel, handsOnLabel, numbersNote, projectNumbers, stepsLabel, weeksLabel } from "../apps/web/lib/project-numbers";
+import { costLabel, handsOnLabel, numbersNote, powerLabel, projectNumbers, stepsLabel, weeksLabel } from "../apps/web/lib/project-numbers";
 import { designDoc } from "../apps/web/lib/design-doc";
 import { costLine, costText } from "../apps/web/lib/forge-tabs";
 import { ensureBuildGuide, viewBuildGuide } from "../apps/web/lib/build-guide";
 import { cartPlan } from "../apps/web/lib/cart-jobs";
 import { ScopeView } from "../apps/web/app/scope-view";
 import PartsView from "../apps/web/app/parts-view";
+import { workbenchItems } from "../apps/web/lib/workbench";
+import { scopeMarkdown } from "../apps/web/lib/scope-markdown";
+import { chiefDecisions } from "../apps/web/lib/chief-decisions";
 import type { CircuitComponent, LocalProject } from "../apps/web/lib/project-types";
 import { emptyProfile } from "../apps/web/lib/workflow";
 
@@ -66,6 +69,14 @@ describe("숫자 한 곳: 값·단계 수·시간이 화면마다 같다", () =>
     // 장바구니(가게별 담을 목록)의 부품 어림 합도 같은 부품 합이다
     const plan = cartPlan(p);
     expect(plan.unlinked.reduce((sum, u) => sum + (u.estKRW ?? 0) * u.qty, 0)).toBe(n.cost!.partsKRW);
+    // 내려받는 설계도 문서와 첫 대화 글
+    const planned = { ...p, buildPlan: { ...p.buildPlan!, track: "hardware", board: { ...p.buildPlan!.board, choice: "arduino", alternatives: "" }, modules: p.buildPlan!.modules.map((m) => ({ ...m, difficulty: "쉬움" })), stages: [], structure: [], risks: [], fabrication: { needs3DPrint: false, plan: "" }, updatedAt: "2026-12-26T00:00:00.000Z" } } as unknown as LocalProject;
+    const planDoc = text(workbenchItems(planned).find((i) => i.id === "document:plan")!.content);
+    expect(planDoc).toContain(`살 것 ${label}`);
+    expect(planDoc).not.toContain("117,300원");
+    expect(planDoc).not.toContain("개발 환경 세팅");
+    expect(scopeMarkdown(p)).toContain(`살 것 ${label}`);
+    expect(scopeMarkdown(p)).not.toContain("150,000원");
     // 대장에게 돌려주는 말
     expect(numbersNote(p)).toContain(`살 것 ${label}`);
     // 도구를 가지고 있다고 하면 모든 곳이 함께 내려간다
@@ -97,5 +108,17 @@ describe("숫자 한 곳: 값·단계 수·시간이 화면마다 같다", () =>
     expect(scope).toContain(`손작업 ${handsOnLabel(n)}`);
     expect(scope).not.toContain("4~6주");
     expect(numbersNote(p)).toContain(`만들기 ${stepsLabel(n)}`);
+  });
+
+  it("전원을 부르는 말은 설계가 고른 부품 하나다: 아이디어 때의 'USB-C 5V 3A'가 남지 않는다", () => {
+    const p = robot();
+    p.scope!.blocks = [{ key: "power", need: "전기를 줘요", options: [{ name: "USB-C 5V 3A", costKRW: 8000, difficulty: 1, good: "", tradeoff: "", usesOwned: false }, { name: "건전지", costKRW: 3000, difficulty: 1, good: "", tradeoff: "", usesOwned: false }], recommended: 0, bestFit: 0, chosen: null, why: "벽 전원" }] as never;
+    expect(powerLabel({ ...p, buildPlan: undefined, build: undefined })).toBeNull();
+    const label = powerLabel(p)!;
+    expect(label).toBe("5V 3A DC 어댑터 (5.5×2.1mm 플러그)");
+    const decision = chiefDecisions(p).find((d) => d.id === "block:power")!;
+    expect(decision.decision).toBe(`전원: ${label}`);
+    expect(JSON.stringify(designDoc(p))).not.toContain("USB-C 5V 3A");
+    expect(JSON.stringify(designDoc(p))).toContain(label);
   });
 });

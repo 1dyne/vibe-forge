@@ -132,3 +132,48 @@ describe("부품 기록 맞추기", () => {
     expect(costLine(p)!.toolsKRW).toBe(23000);
   });
 });
+
+// 세 사람의 '살 것' 표(qa/r3A·r3B·r3C)를 이름·개수·값 그대로 옮긴 것
+describe("바깥 테스터의 살 것 표 그대로", () => {
+  const buying = (p: LocalProject) => partsList(p).rows.filter((r) => r.buy > 0);
+  it("팔뚝 밴드: 5줄이 살 것 4종 54,000원 + 도구 7,000원 = 61,000원이 된다", () => {
+    const p = project(
+      [comp("U1", "board", "M5Stack M5StickC Plus2"), comp("IMU1", "sensor", "보드 내장 6축 움직임 센서", "팔뚝 기울기 측정"), comp("M1", "actuator", "M5Stack Vibration Motor Unit")],
+      [{ part: "M5Stack M5StickC Plus2", price: 39000 }, { part: "M5Stack Vibration Motor Unit", price: 6000 }, { part: "탄성 벨크로 밴드 폭 50mm (겉면 루프 원단)", price: 6000 }, { part: "뒷면 접착 벨크로 패드(후크면)", price: 3000 }],
+      { setup: [["USB-C 데이터 케이블", 4000], ["가위", 3000]] });
+    expect(buying(p)).toHaveLength(4);
+    expect(costLine(p)).toMatchObject({ partsKRW: 54000, toolsKRW: 7000, knownKRW: 61000, unpriced: 0 });
+  });
+  it("책상 위 컴퓨터: 7줄이 5종 168,000원이 되고, 보드와 어댑터의 상품 링크가 그 줄에 붙는다", () => {
+    const p = project(
+      [comp("U1", "board", "Raspberry Pi 5 Model B 4GB"), comp("PSU1", "power", "Raspberry Pi 27W USB-C 공식 어댑터 (5.1V 5A)"), comp("FAN1", "actuator", "Raspberry Pi 5 공식 케이스 SC1160 내장 5V 팬"), comp("SD1", "storage", "microSD 64GB A2")],
+      [{ part: "Raspberry Pi 5 4GB", price: 100000 }, { part: "라즈베리파이 27W USB-C 공식 어댑터 (5.1V 5A)", price: 20000 }, { part: "Raspberry Pi 5 공식 케이스 SC1160", price: 18000 }, { part: "microSD 64GB A2", price: 15000 }, { part: "USB microSD 카드 리더기 (TP-Link UA440C)", price: 15000 }],
+      { sources: { U1: [src("라즈베리파이5 (Raspberry Pi 5) 4GB + 가이드북", "https://www.devicemart.co.kr/goods/view?no=15215450")], PSU1: [src("[공식 정품] 라즈베리파이 27W USB-C 아답터 검은색", "https://www.devicemart.co.kr/goods/view?no=15502416")] } });
+    const rows = buying(p);
+    expect(rows).toHaveLength(5);
+    expect(costLine(p)).toMatchObject({ partsKRW: 168000, unpriced: 0 });
+    expect(rows.find((r) => r.ref === "U1")!.sources).toHaveLength(1);
+    expect(rows.find((r) => r.ref === "PSU1")!.sources).toHaveLength(1);
+  });
+  it("책상 로봇: 19줄에서 어댑터가 두 번 나오지 않고 값 모름이 없으며, 94,300원 + 도구가 된다", () => {
+    const p = project(
+      [comp("U1", "board", "Seeed Studio XIAO ESP32S3 (헤더 납땜 버전)"), comp("BB1", "breadboard", "미니 브레드보드 170홀"), comp("DISP1", "display", "1.3인치 OLED 128x64 I2C 4핀 (SH1106/SSD1306)"), comp("TOF1", "sensor", "VL53L0X ToF 거리 센서 모듈"), comp("TOUCH1", "sensor", "TTP223 정전식 터치 모듈"),
+        ...["SRV1", "SRV2", "SRV3", "SRV4"].map((r) => comp(r, "actuator", "MG90S")), comp("J1", "connector", "DC 잭 암 나사 단자 어댑터 5.5x2.1mm + 5V 3A 어댑터"), comp("C1", "capacitor", "1000µF 16V"), comp("D1", "diode", "1N5819")],
+      [{ part: "Seeed Studio XIAO ESP32S3 (헤더 납땜 버전)", price: 14000 }, { part: "미니 브레드보드 170홀", price: 1500 }, { part: "1.3인치 OLED 128x64 I2C 4핀 (SH1106/SSD1306)", price: 9000 }, { part: "VL53L0X ToF 거리 센서 모듈", price: 6000 }, { part: "TTP223 정전식 터치 모듈", price: 1000 }, { part: "MG90S", price: 4500, qty: 4 },
+        { part: "5V 3A DC 어댑터 (5.5×2.1mm 플러그)", price: 7000 }, { part: "DC 잭 암 단자 어댑터 (5.5×2.1mm, 나사 단자)", price: 1000 }, { part: "1000µF 16V 전해콘덴서", price: 500 }, { part: "1N5819 쇼트키 다이오드", price: 300 }, { part: "점퍼선 세트 (수-수, 암-수 20cm)", price: 3000 }, { part: "쇠 와셔 묶음 (M8, 약 100g)", price: 3000 }, { part: "M2·M3 나사 세트 (M2×6, M3×8)", price: 3000 }, { part: "양면테이프 (폼 타입)", price: 2000 }, { part: "3D 출력 대행 (PLA, 받침·몸통·머리·팔)", price: 25000 }],
+      { setup: [["멀티미터", 15000], ["USB-C 케이블", 4000], ["십자 드라이버", 4000]] });
+    expect(costLine(p)).toMatchObject({ partsKRW: 94300, toolsKRW: 23000, unpriced: 0 });
+    expect(buying(p).filter((r) => /어댑터/.test(r.name))).toHaveLength(1);
+    // 살 것에 이미 있는 브레드보드·점퍼선·양면테이프가 도구에 또 나오지 않는다
+    expect(kitTools(p).map((t) => t.name).filter((n) => /브레드보드|점퍼|양면/.test(n))).toEqual([]);
+  });
+  it("한 줄 2개짜리 모터가 회로에서 왼쪽·오른쪽이면 하나씩 두 개이고 값도 같다", () => {
+    const p = project([comp("M1", "actuator", "작은 기어 모터 (왼쪽)"), comp("M2", "actuator", "작은 기어 모터 (오른쪽)")], [{ part: "작은 기어 모터", price: 5000, qty: 2 }]);
+    expect(buying(p).map((r) => [r.ref, r.buy, r.unitKRW])).toEqual([["M1", 1, 5000], ["M2", 1, 5000]]);
+  });
+  it("같은 장치를 여섯 대 만들면 회로에 한 대만 있어도 여섯 개를 산다", () => {
+    const p = project([comp("U1", "board", "XIAO ESP32S3 Sense"), comp("SV1", "actuator", "MG90S"), comp("SV2", "actuator", "MG90S")], [{ part: "XIAO ESP32S3 Sense", price: 12000, qty: 6 }, { part: "MG90S", price: 4500, qty: 2 }]);
+    expect(buying(p).map((r) => [r.ref, r.buy])).toEqual([["U1", 6], ["SV1", 1], ["SV2", 1]]);
+    expect(costLine(p)!.partsKRW).toBe(81000);
+  });
+});

@@ -17,6 +17,7 @@
 .shopHead b { font-size: 14px; font-weight: 600; }
 .shopHead .dim { flex: 1; }
 .dim { font-size: 12px; color: var(--cart-sub); white-space: nowrap; }
+p.dim { margin: 0 0 4px; white-space: normal; }
 .seller { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font-size: 12.5px; color: var(--cart-sub); }
 .card .main, .card .ghost { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 44px; min-width: 60px; padding: 0 16px; border-radius: 12px; border: 0; background: var(--cart-mint); color: var(--cart-mint-ink); font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; text-decoration: none; white-space: nowrap; box-shadow: none; }
 .card .ghost { background: transparent; border: 1px solid var(--cart-mint); font-variant-numeric: tabular-nums; }

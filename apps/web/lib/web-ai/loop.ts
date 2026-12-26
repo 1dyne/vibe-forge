@@ -31,7 +31,7 @@ import { NO_WEB, mergeSources, sourcesOf, webReserveUsd, webStatus, type Source,
 // 캐시: 앞부분(도구 + 바뀌지 않는 지침)은 prompt.ts가 단 표시(기본 1시간)를 그대로 쓰고, 턴 안에서는 마지막 사용자 메시지에
 // 5분 표시를 단다. 긴 턴에서 오래된 도구 결과를 덜어 내는 규칙은 context-trim.ts에 있다(생각 블록은 지우지 않는다).
 
-export type TurnLimits = { maxToolCalls: number; maxUsd: number; maxMs: number; maxTokensPerCall: number; /** 서버 도구가 쉬었다 이어 가는(pause_turn) 횟수의 상한. 기본 5 */ maxPauses?: number; /** 조수의 조사까지 합친 턴 전체의 비용 상한. 없으면 maxUsd와 같다(조수는 대장의 남은 몫 안에서만 쓴다) */ maxTotalUsd?: number; /** 상한에 닿았을 때 마지막 답을 쓰는 호출의 길이 상한. 기본은 maxTokensPerCall과 1,500 가운데 작은 쪽 */ wrapTokens?: number };
+export type TurnLimits = { maxToolCalls: number; maxUsd: number; maxMs: number; maxTokensPerCall: number; /** 서버 도구가 쉬었다 이어 가는(pause_turn) 횟수의 상한. 기본 5 */ maxPauses?: number; /** 조수의 조사까지 합친 턴 전체의 비용 상한. 없으면 maxUsd와 같다(조수는 대장의 남은 몫 안에서만 쓴다) */ maxTotalUsd?: number; /** 상한에 닿았을 때 마지막 답을 쓰는 호출의 길이 상한. 기본은 maxTokensPerCall과 1,500 가운데 작은 쪽 */ wrapTokens?: number; /** 설계 받기 턴: 웹 횟수를 넘겼다고 턴을 끊지 않는다(설계의 남은 조각이 만들어지지 않은 채 값만 나간다). 더 찾지 말라고 알리고 이어 가고, 두 배를 넘으면 멈춘다. 금액 상한은 그대로다 */ webSoft?: boolean; /** 살 곳을 찾는 데 남겨 둘 검색 횟수. 남은 검색이 이만큼이 되면 한 번 알린다 */ keepSearches?: number };
 export type StopReason = "tools" | "budget" | "time" | "refusal" | "max_tokens" | "web";
 export type TurnResult = {
   text: string;
@@ -125,6 +125,11 @@ export const WRAP_NOTE = "(달그락 서버 알림: 이번 답에서 쓸 수 있
 
 export const WEB_LIMIT_NOTE = "(달그락 서버 알림: 이번 답에서 쓸 수 있는 웹 검색·링크 읽기 횟수를 다 썼어요. 더 찾지 말고 지금까지 확인한 것만으로 기록하고 답해요. 확인하지 못한 값은 지어내지 말고 확인하지 못했다고 적어요.)";
 
+/** 링크 읽기만 다 썼고 검색은 남았을 때. 검색까지 그만두게 하지 않는다(살 곳을 못 찾은 채로 끝난다) */
+export const fetchLimitNote = (left: number) => `(달그락 서버 알림: 링크 읽기 횟수를 다 썼어요. 웹 검색은 ${left}번 남았어요. 남은 검색은 살 곳을 찾는 데 쓰고, 검색 결과에 보인 상품 주소와 값으로 기록해요.)`;
+/** 설계 받기: 남은 검색을 살 곳 찾기에 쓰게 한다. 치수·사양을 찾느라 검색을 다 써서 상품 링크가 하나도 없던 일이 있었다 */
+export const keepSearchNote = (left: number) => `(달그락 서버 알림: 웹 검색이 ${left}번 남았어요. 이제부터 남은 검색은 살 곳을 찾는 데만 써요. 살 부품마다 값이 큰 것부터 한 번씩 가게를 넣어 찾고, 찾은 것은 record_part_source로 남겨요. 치수나 사양을 더 찾지 않아요.)`;
+
 export async function runToolLoop(input: {
   model: WebAiModel;
   price: CostPrice;
@@ -180,7 +185,7 @@ export async function runToolLoop(input: {
   let pauses = 0;
   let container: string | undefined;
   let sources: Source[] = [];
-  let limitNoted = false;
+  let limitNoted = false, fetchNoted = false, keepNoted = false;
   const webUsed = () => ({ searches: use.webSearches ?? 0, fetches: use.webFetches ?? 0 });
   const trim = input.trim ?? trimSettings();
   const serverClear = serverClearConfig(trim);
@@ -340,7 +345,8 @@ export async function runToolLoop(input: {
     sources = mergeSources(sources, sourcesOf(reply.content));
     if (reply.stopReason === "refusal") return finish("refusal");
     const used = webUsed();
-    const overWeb = web.tools.length > 0 && (used.searches > web.maxSearches || used.fetches > web.maxFetches);
+    const webTimes = input.limits.webSoft ? 2 : 1;
+    const overWeb = web.tools.length > 0 && (used.searches > web.maxSearches * webTimes || used.fetches > web.maxFetches * webTimes);
     const calls = reply.content.filter((block): block is Anthropic.ToolUseBlock => block.type === "tool_use");
     finalText = calls.length ? "" : text;
     if (!calls.length) {
@@ -375,9 +381,15 @@ export async function runToolLoop(input: {
       resultMeta.set(call.id, metaOf(real.name, real.kind === "tool" ? real.input : call.input, result));
     }
     // 웹 몫을 다 썼으면 그렇다고 알린다(도구 목록은 턴 안에서 바꾸지 않는다). 그래도 더 쓰면 그 응답까지만 받고 멈춘다.
-    const spentWeb = web.tools.length > 0 && ((web.maxSearches > 0 && used.searches >= web.maxSearches) || (web.maxFetches > 0 && used.fetches >= web.maxFetches));
-    const note: Anthropic.TextBlockParam[] = spentWeb && !limitNoted ? [{ type: "text", text: WEB_LIMIT_NOTE }] : [];
-    if (note.length) limitNoted = true;
+    // 링크 읽기만 다 쓴 것과 검색까지 다 쓴 것을 나눠 알린다.
+    const searchesLeft = Math.max(0, web.maxSearches - used.searches);
+    const fetchSpent = web.tools.length > 0 && web.maxFetches > 0 && used.fetches >= web.maxFetches;
+    const spentWeb = web.tools.length > 0 && !searchesLeft && (web.maxSearches > 0 || fetchSpent);
+    const say = spentWeb ? (limitNoted ? "" : WEB_LIMIT_NOTE)
+      : input.limits.keepSearches && !keepNoted && used.searches > 0 && searchesLeft <= input.limits.keepSearches ? keepSearchNote(searchesLeft)
+      : fetchSpent && !fetchNoted ? fetchLimitNote(searchesLeft) : "";
+    if (spentWeb) limitNoted = true; else if (say) { if (say.includes("링크 읽기 횟수")) fetchNoted = true; else keepNoted = true; }
+    const note: Anthropic.TextBlockParam[] = say ? [{ type: "text", text: say }] : [];
     messages.push({ role: "user", content: [...results, ...note] });
     pending = approxTokens(reply.content) + approxTokens(results);
     if (overWeb) return wrapUp("web");

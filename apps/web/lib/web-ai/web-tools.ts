@@ -60,6 +60,9 @@ export function webToolsFor(modelId: string, price: Pick<CostPrice, "webSearchPe
   return webToolsWith(modelId, { maxSearches, maxFetches, fetchMaxTokens, searchEstTokens: count("WEB_AI_WEB_SEARCH_EST_TOKENS", 2000) });
 }
 
+/** 설계 받기 한 턴에 쓸 수 있는 웹 검색 횟수(부품마다 살 곳을 찾는다) */
+export const designSearches = () => count("WEB_AI_INSTRUCTION_MAX_WEB_SEARCHES", 10);
+
 /** 횟수와 읽는 양을 직접 정해 만든 웹 도구 묶음. 조수의 사전 조사(research.ts)가 자기 몫으로 쓴다 */
 export function webToolsWith(modelId: string, caps: { maxSearches: number; maxFetches: number; fetchMaxTokens: number; searchEstTokens: number }): WebTools {
   const old = OLD_MODEL.test(modelId);

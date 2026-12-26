@@ -1,4 +1,5 @@
 import type { LocalProject } from "./project-types";
+import { powerLabel } from "./project-numbers";
 import { BLOCK_KEYS, chosenOption, type BlockKey } from "./scope";
 
 // 대장이 정한 것: 사람이 묻지 않았는데 대장이 정해 둔 것 가운데 설계를 가장 크게 가르는 세 가지.
@@ -31,7 +32,10 @@ export function chiefDecisions(project: LocalProject, max = 3): ChiefDecision[] 
     if (!option) continue;
     // "생각하기 (두뇌)"는 '두뇌', "느끼기 (센서)"는 '센서'로 줄여 부른다
     const name = /\(([^)]+)\)/.exec(BLOCK_KEYS[block.key])?.[1] ?? BLOCK_KEYS[block.key];
-    out.push({ id: `block:${block.key}`, decision: `${name}: ${one(option.name, 28)}`, why: one(block.why || option.good, 70), ask: `${eul(name)} '${option.name}' 말고 다른 것으로 바꾸고 싶어요.` });
+    // 전원은 설계가 실제로 고른 부품의 이름으로 부른다: 아이디어 때의 말("USB-C 5V 3A")이 부품 줄(DC 5.5×2.1)과 다를 수 있다
+    const picked = block.key === "power" ? powerLabel(project) : null;
+    const label = picked ?? option.name;
+    out.push({ id: `block:${block.key}`, decision: `${name}: ${one(label, picked ? 44 : 28)}`, why: one(block.why || option.good, 70), ask: `${eul(name)} '${label}' 말고 다른 것으로 바꾸고 싶어요.` });
   }
   for (const slot of project.slots ?? []) {
     if (slot.status !== "assumed" || !slot.assumption) continue;

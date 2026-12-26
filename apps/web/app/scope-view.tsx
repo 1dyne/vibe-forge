@@ -2,7 +2,7 @@
 import { ReferenceImages } from "./reference-gallery";
 import { useState } from "react";
 import type { LocalProject } from "../lib/project-types";
-import { costLabel, costNote, costSplit, handsOnLabel, projectNumbers, weeksLabel, type ProjectNumbers } from "../lib/project-numbers";
+import { costLabel, costNote, costSplit, handsOnLabel, powerLabel, projectNumbers, weeksLabel, type ProjectNumbers } from "../lib/project-numbers";
 import { AnalysisView, Flames } from "./analysis-view";
 import { ResearchView } from "./research-view";
 import { PartScoutView } from "./part-scout-view";
@@ -75,7 +75,8 @@ export function ScopeView({ project, onAction, busy, connectorOnly = false }: { 
           </div>
           {betterIfBuying(block) && <p className="scope-stock-note">권고(★)는 가진 부품을 쓰려고 고른 것이에요. 재고를 생각하지 않으면 <b>{betterIfBuying(block)!.name}</b>가 이 일에 더 맞아요. 둘의 차이를 보고 골라 주세요.</p>}
           {!betterIfBuying(block) && block.options[block.recommended]?.usesOwned && block.bestFit === block.recommended && <p className="muted">권고(★)는 가진 부품이에요. 재고가 없었어도 같은 것을 권했을 선택이에요.</p>}
-          <p className="muted">{block.chosen == null ? `아직 안 골랐어요 → 권고대로 '${current.name}'로 가요. 이유: ${block.why}` : `골랐어요: ${current.name}`}</p>
+          {block.key === "power" && powerLabel(project) && <p className="muted">설계에서 정한 전원: <b>{powerLabel(project)}</b></p>}
+          {!(block.key === "power" && powerLabel(project)) && <p className="muted">{block.chosen == null ? `아직 안 골랐어요 → 권고대로 '${current.name}'로 가요. 이유: ${block.why}` : `골랐어요: ${current.name}`}</p>}
         </fieldset>;
       })}
     </section>}

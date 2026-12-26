@@ -32,6 +32,19 @@ import DeviceView from "./device-view";
 import { DesignDocView, type DocFocus } from "./design-doc-view";
 import { ConceptView } from "./concept-view";
 
+/**
+ * '글로 보기'에 보일 글. 표로 만들어 둔 문서(부품목록 등)는 태그를 벗겨 줄글로 보인다:
+ * 사람이 읽는 화면에 <tr>, <td> 같은 기호를 그대로 내보이지 않는다.
+ */
+export function plainSource(content: string): string {
+  if (!/<!doctype html|<\/?(table|tr|td|th|p|div|h[1-6]|ul|ol|li|small|strong|b|br|span|section|a)\b[^>]*>/i.test(content)) return content;
+  return content
+    .replace(/<!--[\s\S]*?-->/g, "").replace(/<(style|script|title|head)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
+    .replace(/<(br|hr)\s*\/?>/gi, "\n").replace(/<\/(td|th)>\s*(?=<(td|th))/gi, " · ").replace(/<\/(tr|p|div|h[1-6]|li|table|section|ul|ol|thead|tbody)>/gi, "\n").replace(/<li[^>]*>/gi, "- ")
+    .replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").replace(/[ \t]{2,}/g, " ").trim();
+}
+
 export default function WorkbenchPanel({ project, items, selected, busy, onSelect, onClose, onAction, ownerName, newMarks = [], shortNames = false, connectorOnly = false, onProject, onHide, docChanged, docFocus = null, onBoard }: {
   /** 설계 정리: 가장 최근 턴에 바뀐 구역과, 대화의 칩이 가리킨 구역 */ docChanged?: Set<string>; docFocus?: DocFocus;
   /** 휴대폰: 파일을 보다가 바로 대화(승인 단추가 있는 곳)로 돌아간다 */ onHide?: () => void;
@@ -68,7 +81,7 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
     {item.kind !== "code" && <div className="file-toolbar"><span>{items.length > 1 ? "" : item.label}</span>{hasPreview && <button aria-pressed={source} onClick={() => setSourceItem(source ? null : item.id)}>{source ? "보기 좋게" : "글로 보기"}</button>}<a href={downloadUrl} download={item.filename} title="이 문서를 파일로 저장해요">내려받기 ↓</a></div>}
     <div className="artifact-content" id="workbench-content" role="tabpanel" tabIndex={0} aria-labelledby={`workbench-tab-${item.id}`}>
       {["product", "plan", "circuit", "cad", "assembly", "bom"].includes(item.kind) && <ChangeSticker reasons={provisionalReasons(project)} />}
-      {source || !hasPreview ? <pre className="file-source">{item.content}</pre> : <>
+      {source || !hasPreview ? <pre className="file-source">{plainSource(item.content)}</pre> : <>
         {item.kind === "circuit" && project.build && <><div className="artifact-title"><span className="pill">회로 초안</span><h3>{project.build.blueprint.title}</h3></div><CircuitView blueprint={project.build.blueprint} />{(() => { const { open, passed } = plainChecks(project.build.checks, project.build.blueprint.components.map(c => `${c.type} ${c.valueOrModel}`).join(" ")); const VERDICT = { pass: "문제없음", unknown: "확인 필요", fail: "고칠 것" } as const; return <>
           {open.length > 0 && <div className="check-list">{open.map(c => <div key={c.id} className={c.verdict}><span>{c.verdict === "unknown" ? "?" : "!"}</span><p>{c.line}</p></div>)}</div>}
           <p className="check-passed"><span>✓</span> 확인 {passed.length}개 통과{open.length ? ` · 볼 것 ${open.length}개` : ""}</p>

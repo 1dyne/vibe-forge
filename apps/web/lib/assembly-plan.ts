@@ -172,7 +172,7 @@ export function checkAssemblyPlan(guide: { parts: Array<{ ref: string }>; steps:
 
   // 기성품 부위에 뚫을 구멍이 있는데 가공 단계가 없는가
   if (context.cutHoles) for (const r of regions) if (r.method === "off_the_shelf" && !cutTargets.has(r.id))
-    add("ready-made-cut-not-in-steps", "warning", null, [r.id], `"${r.name}"은(는) 기성품이고 뚫어야 할 구멍이 ${context.cutHoles}개 있는데, 조립 단계에 가공(cut) 동작이 없어요. 부품을 넣기 전에 구멍을 뚫는 단계를 넣고 도구(칼·송곳·드릴)를 적어 주세요.`, `${r.id}: off_the_shelf, 구멍 ${context.cutHoles}개`);
+    add("ready-made-cut-not-in-steps", "warning", null, [r.id], `"${r.name}"은(는) 기성품이고 뚫어야 할 구멍이 ${context.cutHoles}개 있는데, 조립 단계에 구멍을 뚫는 동작이 없어요. 부품을 넣기 전에 구멍을 뚫는 단계를 넣고 도구(칼·송곳·드릴)를 적어 주세요.`, `${r.id}: off_the_shelf, 구멍 ${context.cutHoles}개`);
 
   // 사람이 가진 도구에 없는 도구
   if (context.toolsConfirmed && context.tools) {

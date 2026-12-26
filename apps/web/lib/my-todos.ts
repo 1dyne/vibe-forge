@@ -31,8 +31,8 @@ export function myTodos(project: LocalProject, now = Date.now()): MyTodo[] {
 
   // 1) 승인: 사람만 누를 수 있고, 누르기 전에는 다음 일이 열리지 않는다
   if (gateState(project) === "need_person") out.push({ id: "approve:build", kind: "approve", title: "아이디어 분석을 보고 설계 받기 누르기", detail: "누르기 전에는 달그락들이 설계를 시작하지 않아요.", go: { kind: "room", room: "chief" }, from: "chief" });
-  else if (workflow.phase === "circuit" && project.build) out.push({ id: "approve:circuit", kind: "approve", title: "회로 확인하고 승인하기", detail: "승인하면 부품이 확정되고 3D 목업으로 넘어가요.", go: { kind: "room", room: "chief" }, from: "chief" });
-  else if (workflow.phase === "mockup") out.push({ id: "approve:mockup", kind: "approve", title: "3D 목업 확인하고 승인하기", detail: "승인하면 달그락들에게 작업을 나눠요.", go: { kind: "room", room: "chief" }, from: "chief" });
+  else if (workflow.phase === "circuit" && project.build) out.push({ id: "approve:circuit", kind: "approve", title: "설계를 보고 빌드 시작 누르기", detail: "누르면 회로와 부품이 확정돼요.", go: { kind: "room", room: "chief" }, from: "chief" });
+  else if (workflow.phase === "mockup") out.push({ id: "approve:mockup", kind: "approve", title: "3D를 보고 빌드 시작 누르기", detail: "누르면 모양이 확정되고 준비하기로 넘어가요.", go: { kind: "room", room: "chief" }, from: "chief" });
 
   // 2) 달그락이 사람에게 넘긴 작업 카드 (묻는 것·재 달라는 것·고르라는 것)
   for (const card of board.cards.filter((c) => c.active && c.turn === "person")) out.push({ id: `card:${card.id}`, kind: "card", title: card.title, detail: card.ask ?? "확인이 필요해요", go: { kind: "room", room: card.owner }, from: card.owner, cardId: card.id });

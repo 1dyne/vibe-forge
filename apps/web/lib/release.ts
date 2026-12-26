@@ -83,7 +83,7 @@ export function completionGate(project: LocalProject, options: { /** 만들지 �
   const qa = qaProgress(qaOf(project));
   const reasons: string[] = [];
   if (state.status === "complete") reasons.push(`${ver(state.current, "은는")} 이미 완성으로 적혀 있어요.`);
-  if ((project.workflow?.phase ?? "brainstorm") !== "workshop") reasons.push("아직 대장간 단계가 아니에요. 회로와 목업을 승인하고 대장간에 들어온 뒤에 완성할 수 있어요.");
+  if ((project.workflow?.phase ?? "brainstorm") !== "workshop") reasons.push("아직 만드는 단계가 아니에요. 빌드 시작을 누르고 만든 뒤에 완성할 수 있어요.");
   if (qa.enabled && qa.unanswered > 0) reasons.push(`QA 항목 ${qa.unanswered}개가 아직 비어 있어요. 통과·실패·건너뜀 가운데 하나로 적어 주세요.`);
   // 해 보지 않은 것을 완성으로 적지 않는다: 확인의 절반 이상을 실제로 해 봤고, 좋았던 것이 하나는 있어야 한다.
   if (!options.unbuilt && qa.enabled && qa.unanswered === 0 && !triedEnough(qa)) reasons.push(UNTRIED_LINE);

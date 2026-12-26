@@ -232,12 +232,12 @@ describe("2·3. 부품만 보기와 출력·제작으로 넘어가는 문", () =
     // 목업 승인: 서버가 막고 이유와 다음 할 일을 말한다
     const refused = await s.person(projectId, { action: "approve_mockup" });
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toContain("3D 승인을 아직 할 수 없어요");
+    expect(refused.body.error).toContain("아직 빌드를 시작할 수 없어요");
     expect(refused.body.error).toContain("임시(부품만)");
     expect(refused.body.error).toContain("다음 할 일");
     expect((await s.read(projectId)).workflow!.mockupApprovedAt).toBeNull();
     const next = (await s.ok("get_project", { projectId })).structuredContent!.next as string;
-    expect(next).toContain("3D 승인 전에 하우징을 정해야 해요");
+    expect(next).toContain("빌드 시작 전에 하우징을 정해야 해요");
 
     // 제작 파일: 목록에 없고, 받으려 하면 이유를 말한다
     const before = await s.read(projectId);
@@ -477,9 +477,9 @@ describe("5. 기성품", () => {
     const wrong = await s.rejected("set_assembly_guide", { projectId, guide: guide([wireStep, put, cut]) });
     expect(wrong).toContain("부스러기와 날이 부품에 닿아요");
     const noCut = await s.ok("set_assembly_guide", { projectId, guide: guide([wireStep, put]) });
-    expect(s.text(noCut)).toContain("가공(cut) 동작이 없어요");
+    expect(s.text(noCut)).toContain("구멍을 뚫는 동작이 없어요");
     const good = await s.ok("set_assembly_guide", { projectId, guide: guide([wireStep, cut, put]) });
-    expect(s.text(good)).not.toContain("가공(cut) 동작이 없어요");
+    expect(s.text(good)).not.toContain("구멍을 뚫는 동작이 없어요");
     expect(s.text(good)).toMatch(/도구: .*송곳/);
     const check = (await s.ok("get_project", { projectId })).structuredContent!.assemblyPlanCheck as J;
     expect(check.materials.tools).toEqual(expect.arrayContaining(["송곳", "줄"]));

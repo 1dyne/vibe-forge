@@ -131,7 +131,9 @@ export const waitingForApproval = (project: LocalProject): boolean => releaseOf(
 export const sizeAssumed = (project: LocalProject): boolean => !!project.existingDevice && project.existingDevice.size !== "told";
 /** 크기를 익숙한 물건에 견준 한마디. 바닥 넓이의 긴 변으로 고른다. 견줄 것이 없으면 빈 글 */
 export function sizeLike(size: [number, number, number]): string {
-  const long = Math.max(size[0], size[1]);
+  const long = Math.max(size[0], size[1]), short = Math.min(size[0], size[1]);
+  // 길고 납작한 것(밴드·막대)은 카드·휴대폰·공책에 견주지 않는다: 길이만 같을 뿐 전혀 다른 물건이다
+  if (short > 0 && long / short > 3) return "";
   return long <= 95 ? "카드 크기" : long <= 170 ? "휴대폰 크기" : long <= 300 ? "공책 크기" : "";
 }
 

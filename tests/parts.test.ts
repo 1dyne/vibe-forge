@@ -181,7 +181,7 @@ describe("assembly guide on real parts", () => {
     const plan = planned.structuredContent!.buildPlan;
     expect(plan.cost).toMatchObject({ partsKRW: 30000, setupKRW: 23000, totalKRW: 53000, verdict: "over" });
     expect(plan.timeline).toMatchObject({ totalWeeks: 4, targetWeeks: 1, feasibility: "unlikely" });
-    expect(planned.content[0].text).toContain("개발 환경 세팅 23,000원");
+    expect(planned.content[0].text).toContain("도구 23,000원");
     expect(planned.content[0].text).toContain("달성 가능성이 낮아요");
     const guide = await tool("dalgeurak_guide", {});
     expect(guide.content[0].text).toContain("현재 서버 도구");

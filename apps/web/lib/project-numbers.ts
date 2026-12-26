@@ -41,6 +41,19 @@ export function projectNumbers(project: LocalProject): ProjectNumbers {
   return { cost: costLine(project), steps: g.steps, handsOnMin: g.handsOnMin, weeks: project.buildPlan?.timeline?.totalWeeks ?? null };
 }
 
+const POWER_ITEM = /어댑터|아답터|adapter|충전기|보조 ?배터리|전지|배터리|battery|li-?po|li-?ion/i;
+const NOT_SUPPLY = /홀더|잭|케이블|커넥터|브레이크아웃|충전 ?(보드|모듈)|승압|강압/;
+/**
+ * 전원을 부르는 말 한 곳: 설계가 실제로 고른 전원 부품의 이름. 아이디어 때 고른 기술의 이름("USB-C 5V 3A")은 설계에서 바뀔 수 있다.
+ * 전원 계산(set_power_budget)에 적은 것 → 부품 줄의 어댑터·전지 → 회로의 부품. 모르면 null(아이디어 때의 말을 그대로 쓴다).
+ */
+export function powerLabel(project: Pick<LocalProject, "power" | "buildPlan" | "build">): string | null {
+  const planned = (project.buildPlan?.modules ?? []).map((m) => m.part);
+  const wired = (project.build?.blueprint.components ?? []).map((c) => c.valueOrModel);
+  const names = [...planned, ...wired].filter((n) => POWER_ITEM.test(n));
+  return project.power?.source.part?.trim() || names.find((n) => !NOT_SUPPLY.test(n)) || names.find((n) => /잭.*\+.*어댑터|어댑터.*\+.*잭/.test(n)) || null;
+}
+
 const won = (krw: number) => `${krw.toLocaleString("ko-KR")}원`;
 /** "61,000원" · "61,000원+"(값을 모르는 것이 있다). 설계 전에는 null */
 export function costLabel(n: ProjectNumbers): string | null { return n.cost ? costText(n.cost).main : null; }

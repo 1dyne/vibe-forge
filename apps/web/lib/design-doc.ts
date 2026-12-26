@@ -4,7 +4,7 @@ import { boardOf, viewBoard } from "./board";
 import type { ChatMessage, LocalProject } from "./project-types";
 import { BLOCK_KEYS, chosenOption } from "./scope";
 import { workflowFor } from "./workflow";
-import { costLabel, costNote, costSplit, handsOnLabel, projectNumbers, stepsLabel, weeksLabel, type ProjectNumbers } from "./project-numbers";
+import { costLabel, costNote, costSplit, handsOnLabel, powerLabel, projectNumbers, stepsLabel, weeksLabel, type ProjectNumbers } from "./project-numbers";
 import { pendingProposals } from "./revision";
 import { isJoRecord, recordTitle } from "./jo";
 
@@ -126,6 +126,8 @@ export function designDoc(project: LocalProject | null | undefined): DocSection[
         brief: `기능 ${p.scope.blocks.length}개 · ${picked ? `직접 고른 것 ${picked}개, 나머지는 권고대로` : "모두 달그락의 권고대로"}`,
         lines: p.scope.blocks.map((b) => {
           const option = chosenOption(b);
+          const power = b.key === "power" ? powerLabel(p) : null;
+          if (power && option) return { title: BLOCK_KEYS[b.key], text: b.need, meta: `${power} · 설계에서 정한 것` };
           return { title: BLOCK_KEYS[b.key], text: b.need, meta: option ? `${option.name} · ${b.chosen == null ? "권고대로" : "직접 고름"}${option.costKRW != null ? ` · ${won(option.costKRW)}` : ""}` : "아직 안 정했어요" };
         }),
         links: [{ target: "document:scope", label: "기술 고르기" }]
@@ -223,6 +225,7 @@ export function designDoc(project: LocalProject | null | undefined): DocSection[
         const count = (v: "pass" | "fail" | "unknown") => build.checks.filter((c) => c.verdict === v).length;
         facts.push({ label: "보드", value: b.board || "아직 몰라요", ...(b.board ? {} : { flag: "unknown" as const }) });
         facts.push({ label: "전원 전압", value: `${b.supplyVoltage}V` });
+        if (!p.power && powerLabel(p)) facts.push({ label: "전원", value: powerLabel(p)! });
         facts.push({ label: "부품과 연결", value: `부품 ${b.components.length}개 · 연결 ${b.nets.length}묶음` });
         if (build.checks.length) facts.push({ label: "검사", value: [`통과 ${count("pass")}`, count("fail") ? `고칠 것 ${count("fail")}` : "", count("unknown") ? `확인하지 못함 ${count("unknown")}` : ""].filter(Boolean).join(" · "), ...(count("fail") ? { flag: "warn" as const } : count("unknown") ? { flag: "unknown" as const } : {}) });
         else facts.push({ label: "검사", value: "아직 검사하지 않았어요", flag: "unknown" });
@@ -302,9 +305,11 @@ export function docAttention(project: LocalProject | null | undefined): { review
 // ── 바뀐 구역 찾기 ───────────────────────────────────────────────────────
 
 /** 구역마다의 지문. 문서에 보이는 내용이 같으면 지문도 같다(저장 시각만 바뀐 것은 바뀐 것이 아니다) */
+/** 개요가 다른 구역(부품·순서)에서 읽어 와 함께 보이는 값. 그 값이 바뀐 것은 그 구역의 바뀜이지 개요의 바뀜이 아니다 */
+const BORROWED = new Set(["살 것", "대략의 비용", "전체 기간", "기간", "손작업"]);
 export function sectionPrints(project: LocalProject | null | undefined): Record<string, string> {
   const prints: Record<string, string> = {};
-  for (const s of designDoc(project)) if (s.tracked) prints[s.key] = JSON.stringify([s.lead ?? "", s.facts, s.lines, s.notes, s.unknowns, s.graph ?? null]);
+  for (const s of designDoc(project)) if (s.tracked) prints[s.key] = JSON.stringify([s.lead ?? "", s.key === "what" ? s.facts.filter((f) => !BORROWED.has(f.label)) : s.facts, s.lines, s.notes, s.unknowns, s.graph ?? null]);
   return prints;
 }
 

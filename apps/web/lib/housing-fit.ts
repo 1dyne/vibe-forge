@@ -36,7 +36,7 @@ export const FEEL_START_PLAIN: Record<BodyFeel, string> = {
   soft: "말랑한 프린트, 말랑한 주형, 천, 말랑한 기성품(실리콘 케이스·파우치)에서 골라요.",
   fabric: "원단·봉제나 기성품 파우치·밴드에서 골라요. 딱딱한 부품은 안쪽에 얇은 속틀로 잡아요.",
   ready_made: "아래 '필요한 안쪽 치수'를 들고 매장에서 재 보고, 잰 값을 대장에게 알려 주세요.",
-  undecided: "부품 배치만 먼저 보고, 세 갈래를 견줘 본 뒤 정해도 돼요."
+  undecided: "부품 배치만 먼저 보고, 방식 몇 가지를 견줘 본 뒤 정해도 돼요."
 };
 
 // ───────────── 필요한 안쪽 치수 ─────────────
@@ -111,6 +111,20 @@ export function requiredOpenings(form: FormParts | null | undefined): Opening[] 
       : `${FACE_LABEL[f.facing]}: 그 면을 밖에서 마주 볼 때 왼쪽 안벽에서 ${mm(u)}, 안쪽 바닥에서 ${mm(v)} 자리가 구멍의 가운데예요`;
     return { name: f.name, kind: f.kind, face: f.facing, faceLabel: FACE_LABEL[f.facing], sizeMm, fromLeftMm: u, fromBottomMm: v, ...(f.linkedRef ? { linkedRef: f.linkedRef } : {}), where };
   });
+}
+
+/** 구멍이 이미 나 있거나 가공할 것이 없다고 적은 말 */
+const HOLES_READY = /(구멍|포트|단자)[^.\n]{0,20}(이미|미리)[^.\n]{0,12}(뚫|나 있|있)|이미 뚫(린|려)|뚫을 (곳|것|구멍)[이은]? ?(따로 )?없|가공(은|이|·| )[^.\n]{0,10}(없|필요 ?없|하지 않)|(공식|전용|순정) ?케이스|official case/i;
+/**
+ * 실제로 뚫어야 할 구멍. 구멍 이야기(문서·안전 항목·조립 확인)의 근거는 이것 하나다.
+ * 보드 전용 케이스처럼 구멍이 이미 난 기성품이면 겉 기능(포트)은 '이미 난 구멍'이지 뚫을 구멍이 아니다.
+ * 조립 단계에 그 부위를 자르거나 뚫는 동작이 있으면 말과 상관없이 뚫는 것으로 본다(안전한 쪽).
+ */
+export function openingsToCut(project: Pick<LocalProject, "productForm" | "housing" | "assembly">): Opening[] {
+  const bought = (project.housing?.regions ?? []).filter((r) => r.method === "off_the_shelf");
+  const cut = (project.assembly?.steps ?? []).flatMap((s) => s.actions ?? []).filter((a) => a.kind === "cut");
+  const ready = bought.length > 0 && bought.every((r) => !cut.some((a) => a.target === r.id) && (r.holesReady ?? HOLES_READY.test([r.name, r.role, r.why, r.material.name, ...r.process, ...(r.easy ?? [])].join("\n"))));
+  return ready ? [] : requiredOpenings(project.productForm);
 }
 
 // ───────────── 기성품 판정 ─────────────
@@ -352,7 +366,7 @@ export function housingStatus(project: LocalProject): HousingStatus {
     state, stateLabel: { no_form: "형태 없음", parts_only: "임시 (부품만) · 하우징은 아직 안 정했어요", form_only: "형태는 정했고 하우징 계획은 아직이에요", planned: "형태와 하우징 계획이 있어요" }[state],
     bodyFeel: feel, bodyFeelLabel: feel ? BODY_FEEL_LABEL[feel] : null, start: feel ? FEEL_START[feel] : null, startPlain: feel ? FEEL_START_PLAIN[feel] : null,
     required: need ? (({ box: _box, ...rest }) => rest)(need) : null,
-    openings: requiredOpenings(form),
+    openings: openingsToCut(project),
     options: orderedOptions(choice), recommended: choice?.recommended ?? null, why: choice?.why ?? "", chosen: choice?.chosen ?? null,
     candidates,
     recheck: { form: form?.recheck?.reasons ?? [], housing: housing?.recheck?.reasons ?? [] },

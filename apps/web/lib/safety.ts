@@ -1,5 +1,5 @@
 import { builtInParts, sameItem } from "./parts-reconcile";
-import { requiredOpenings } from "./housing-fit";
+import { openingsToCut, requiredOpenings } from "./housing-fit";
 import type { LocalProject, SafetyItem, SafetyReview } from "./project-types";
 import { findCard } from "./parts/catalog";
 import { scopeSafety, type RiskDomain } from "./scope";
@@ -162,9 +162,9 @@ export function requiredSafety(project: LocalProject): SafetyItem[] {
   // 기성품에 구멍을 뚫거나 판을 손으로 자르는 하우징: 칼·드릴 안전
   const methods = (project.housing?.regions ?? []).map((r) => r.method);
   const chosen = project.housingChoice?.chosen;
-  // 실제로 뚫거나 자르는 일이 있을 때만 묻는다. 뚫을 구멍의 근거는 하나다: 완성품 모양의 겉 기능에서 계산한 구멍(housing-fit.ts requiredOpenings).
+  // 실제로 뚫거나 자르는 일이 있을 때만 묻는다. 뚫을 구멍의 근거는 하나다: 완성품 모양의 겉 기능에서 계산한 구멍(housing-fit.ts openingsToCut).
   // 기성품에 그대로 넣기만 하면(구멍 없음) 칼·드릴 항목은 없다. 손으로 자르는 판(PP·폼보드·플라스틱 판)은 칼 항목만 있다.
-  const drills = (methods.includes("off_the_shelf") || chosen === "ready_made") && (requiredOpenings(project.productForm).length > 0 || (!(project.productForm?.internals ?? []).length && (project.productForm?.features ?? []).length > 0) || !project.productForm);
+  const drills = (methods.includes("off_the_shelf") || chosen === "ready_made") && (openingsToCut(project).length > 0 || (!requiredOpenings(project.productForm).length && !(project.productForm?.internals ?? []).length && (project.productForm?.features ?? []).length > 0) || !project.productForm);
   const cuts = methods.some((m) => m === "pp_sheet" || m === "foam_board" || m === "plastic_form");
   if (drills) {
     add("cut-fix", "가공(칼·드릴)", "구멍을 뚫을 때 통을 손으로 잡지 않고 바닥에 고정한다. 부품은 꺼낸 뒤에 뚫는다");

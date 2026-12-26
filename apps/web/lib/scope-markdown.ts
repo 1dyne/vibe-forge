@@ -1,3 +1,4 @@
+import { costLabel, projectNumbers, weeksLabel } from "./project-numbers";
 import type { LocalProject } from "./project-types";
 import { researchMarkdown } from "./research";
 import { scoutMarkdown } from "./part-scout";
@@ -9,6 +10,7 @@ const won = (v: number | null | undefined) => v == null ? "가격 미정" : `${v
 /** 작업대 '첫 대화'의 내려받기 파일. 참고 링크의 출처·라이선스는 나중에 공유할 때 그대로 쓴다 */
 export function scopeMarkdown(project: LocalProject): string {
   const s = project.scope;
+  const numbers = projectNumbers(project);
   const out = [`# ${project.name} · 첫 대화`];
   const a = s?.analysis;
   if (a) {
@@ -18,7 +20,7 @@ export function scopeMarkdown(project: LocalProject): string {
   }
   if (s) {
     out.push(`## 이건 '${s.label}' 급이에요`, s.why, `- ${MOTION[s.motion]}\n- ${BRAIN[s.brain]}\n- ${s.territory.note}`,
-      `대략 ${won(s.estimate.minKRW)} ~ ${won(s.estimate.maxKRW)} · ${s.estimate.weeks} · 난이도 ${s.estimate.difficulty}/5${s.estimate.basis === "assumed" ? " (어림)" : ""}`);
+      costLabel(numbers) ? `살 것 ${costLabel(numbers)}${weeksLabel(numbers) ? ` · 전체 ${weeksLabel(numbers)}` : ""} · 난이도 ${s.estimate.difficulty}/5` : `대략 ${won(s.estimate.minKRW)} ~ ${won(s.estimate.maxKRW)} · ${s.estimate.weeks} · 난이도 ${s.estimate.difficulty}/5${s.estimate.basis === "assumed" ? " (어림)" : ""}`);
     if (s.risks.length) out.push(`### 조심할 것\n${s.risks.map((r) => `- ${r}`).join("\n")}`);
     if (s.checkAt.length) out.push(`### 공식 기준을 확인할 곳\n${s.checkAt.map((c) => `- ${c.label}: ${c.where.join(" / ")}`).join("\n")}`);
     if (s.nextTier) out.push(`### 한 칸 더 가면: ${s.nextTier.label}\n${s.nextTier.needs.map((n) => `- ${n}`).join("\n")}${s.nextTier.addedKRW != null ? `\n- 더 드는 비용 약 ${won(s.nextTier.addedKRW)}` : ""}`);

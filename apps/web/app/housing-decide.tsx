@@ -33,7 +33,7 @@ function Recheck({ title, reasons, onConfirm, busy }: { title: string; reasons: 
   return <div className="hd-recheck" data-testid="housing-recheck">
     <strong>다시 확인 필요 · {title}</strong>
     <ul>{reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
-    <p>연결한 AI에게 고쳐 달라고 하거나, 직접 확인했다면 아래를 눌러 주세요. 풀리기 전에는 3D 승인과 제작 파일이 막혀요.</p>
+    <p>연결한 AI에게 고쳐 달라고 하거나, 직접 확인했다면 아래를 눌러 주세요. 풀리기 전에는 빌드 시작과 제작 파일이 막혀요.</p>
     {onConfirm && <button disabled={busy} onClick={onConfirm}>확인했어요</button>}
   </div>;
 }
@@ -102,6 +102,6 @@ export function HousingDecide({ project }: { project: LocalProject }) {
       <details><summary>기성품에 구멍 뚫는 순서</summary><ol>{readyMadeSteps(s.openings).map((x, i) => <li key={i}>{x}</li>)}</ol><p className="muted">칼·드릴을 쓸 때는 통을 바닥에 고정하고, 자르는 방향에 손을 두지 않아요.</p></details>
     </div>}
 
-    {s.blockers.length > 0 && <div className="hd-gate" data-testid="housing-gate"><strong>아직 열리지 않은 것: 3D 승인 · 제작 파일 · 조립 가이드의 하우징 단계</strong><ul>{s.blockers.map((b, i) => <li key={i}>{b}</li>)}</ul><p>{fabricationNext(project)}</p></div>}
+    {s.blockers.length > 0 && <div className="hd-gate" data-testid="housing-gate"><strong>아직 열리지 않은 것: 빌드 시작 · 제작 파일 · 조립 가이드의 하우징 단계</strong><ul>{s.blockers.map((b, i) => <li key={i}>{b}</li>)}</ul><p>{fabricationNext(project)}</p></div>}
   </section>;
 }

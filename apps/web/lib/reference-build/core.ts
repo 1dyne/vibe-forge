@@ -139,7 +139,7 @@ export function decisionItems(project: Pick<LocalProject, "referenceBuild" | "bu
     if (c.verdict !== "fail" || (c.severity !== "blocked" && c.severity !== "warning")) continue;
     const refs = c.affectedRefs ?? [];
     push({ id: `w-${shortId(`${c.id}|${refs.join(",")}|${c.message}`)}`, topic: "wiring", original: originalSays(ref, refs), check: `${c.message}${c.evidence ? ` (${c.evidence})` : ""}`, ...(c.fix ? { fix: c.fix } : {}), refs, severity: c.severity,
-      stays: c.severity === "blocked" ? "원작대로 두기로 해도 이 검사는 '꼭 고칠 것'으로 남아요. 회로 승인은 이 검사가 풀려야 할 수 있어요." : "원작대로 두기로 해도 이 주의는 화면에 그대로 남아요." });
+      stays: c.severity === "blocked" ? "원작대로 두기로 해도 이 검사는 '꼭 고칠 것'으로 남아요. 빌드 시작은 이 검사가 풀려야 할 수 있어요." : "원작대로 두기로 해도 이 주의는 화면에 그대로 남아요." });
   }
   for (const w of project.power?.result.railWarnings ?? []) push({ id: `p-${shortId(w)}`, topic: "power", original: `원작의 전원 구성: ${ref.parts.filter((p) => p.role === "power" || p.role === "board").map((p) => p.name).join(", ") || NOT_READ}`, check: w, refs: [], severity: "warning", stays: "원작대로 두기로 해도 전원 계산의 주의는 그대로 남아요." });
   for (const u of project.uploads ?? []) {

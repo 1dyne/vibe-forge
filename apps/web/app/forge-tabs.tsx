@@ -139,7 +139,7 @@ export function ImagineSurface({ project, shape, onDetail, onChange }: { project
   // 다른 물건에 들어 있는 기능(보드 내장 센서)은 부품 수에 세지 않는다
   const parts = partsList(project).rows.filter((r) => !r.builtInto);
   const plan = project.buildPlan;
-  const buy = plan ? plan.cost.toBuyKRW ?? plan.cost.totalKRW : null;
+  const buy = plan ? projectNumbers(project).cost?.knownKRW ?? plan.cost.toBuyKRW ?? plan.cost.totalKRW : null;
   // 값·단계 수·시간은 한 곳에서 읽는다(lib/project-numbers.ts)
   const numbers = projectNumbers(project);
   const weeks = numbers.weeks;

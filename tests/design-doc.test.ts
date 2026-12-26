@@ -82,13 +82,16 @@ describe("설계 정리 문서: 저장된 데이터로만, 있는 구역만", ()
     expect(fact(p, "parts", "예산과 견주면")).toMatchObject({ value: "예산 미정", flag: "unknown" });
     const parts = designDoc(p).find((s) => s.key === "parts")!;
     expect(parts.lines[1].meta).toBe("가격 미정");
-    expect(fact(p, "parts", "살 것")).toEqual({ label: "살 것", value: "8,000원 (가격 모르는 부품 빼고)", flag: "unknown" });
+    expect(fact(p, "parts", "살 것")).toEqual({ label: "살 것", value: "8,000원+ (가격 모르는 부품 빼고)", flag: "unknown" });
     // 가격을 하나도 모르면 0원이라고 하지 않는다
     expect(fact({ ...p, buildPlan: plan(null, [null, null]) }, "parts", "살 것")).toEqual({ label: "살 것", value: "아직 몰라요", flag: "unknown" });
     expect(parts.notes).toEqual(["가격을 모르는 부품 1개는 합계에 없어요."]);
     expect(fact(p, "circuit", "검사")).toEqual({ label: "검사", value: "통과 1 · 확인하지 못함 1", flag: "unknown" });
     expect(fact(p, "circuit", "확정")).toMatchObject({ value: "빌드 시작을 누르면 확정돼요" });
-    expect(fact(p, "what", "대략의 비용")!.value).toBe("20,000원 ~ 아직 몰라요 (어림)");
+    // 설계가 나오면 개요에는 어림 범위 대신 설계의 합계가 보인다
+    expect(fact(p, "what", "대략의 비용")).toBeUndefined();
+    expect(fact(p, "what", "살 것")!.value).toMatch(/^8,000원\+/);
+    expect(fact({ ...base(), scope: scope() }, "what", "대략의 비용")!.value).toBe("20,000원 ~ 아직 몰라요 (어림)");
     // 검사가 하나도 없으면 '통과'가 아니라 '아직 검사하지 않았어요'
     expect(fact({ ...p, build: build([]) }, "circuit", "검사")).toMatchObject({ value: "아직 검사하지 않았어요", flag: "unknown" });
     expect(fact({ ...p, build: build(["pass", "fail"]) }, "circuit", "검사")).toMatchObject({ value: "통과 1 · 고칠 것 1", flag: "warn" });

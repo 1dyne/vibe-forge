@@ -59,4 +59,18 @@ describe("안전 항목은 이 설계에 있는 일에만 붙는다", () => {
     const p = project({ components: [comp("U1", "board", "Raspberry Pi 5 4GB")], productForm: { summary: "", bodyFeel: "ready_made", shapes: [], internals: [], features: [] } } as never);
     expect(housingStatus(p).startPlain).not.toMatch(/[a-z]+_[a-z]+/);
   });
+  it("보드 전용 케이스처럼 구멍이 이미 나 있으면 포트가 있어도 뚫을 구멍이 아니다. 자르는 단계가 있으면 뚫는 것으로 본다", () => {
+    const form = { summary: "", shapes: [{ kind: "box", size: [100, 70, 30], position: [0, 0, 15] }], internals: [{ ref: "U1", position: [0, 0, 10], size: [85, 56, 17] }], features: [{ kind: "port", name: "USB-C 전원", facing: "back", position: [0, 35, 10], size: [12, 6] }] };
+    const own = { ...region("off_the_shelf"), name: "공식 케이스 SC1160", why: "단자 구멍이 이미 뚫려 있어요" };
+    const p = project({ components: [comp("U1", "board", "Raspberry Pi 5 4GB")], productForm: form, housing: { environment: { ...env, skinContact: false }, regions: [own] } } as never);
+    expect(housingStatus(p).openings).toEqual([]);
+    expect(ids(p).filter((id) => id.startsWith("cut-"))).toEqual([]);
+    expect(housingDecideMarkdown(p)).toContain("뚫을 구멍이 없어요");
+    const cutting = { ...p, assembly: { steps: [{ actions: [{ kind: "cut", target: "r1" }] }] } } as never;
+    expect(housingStatus(cutting).openings).toHaveLength(1);
+    expect(ids(cutting)).toContain("cut-drill");
+    // 통에 넣는 것이고 뚫어야 한다고 적혀 있으면 그대로 뚫을 구멍이다
+    const box = { ...p, housing: { ...p.housing!, regions: [{ ...own, name: "반찬통", why: "크기가 맞아요", holesReady: false }] } } as never;
+    expect(housingStatus(box).openings).toHaveLength(1);
+  });
 });

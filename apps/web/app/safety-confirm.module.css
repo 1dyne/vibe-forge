@@ -9,3 +9,9 @@
 .list input { flex: none; width: 22px; height: 22px; margin: 2px 0 0; accent-color: #1fa37a; }
 .box button { margin-top: 8px; width: 100%; min-height: 44px; border: 1px solid #1fa37a; border-radius: 10px; background: #1fa37a; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
 .box button:disabled { opacity: .5; cursor: default; }
+/* 접어 둔 한 줄(휴대폰): 누르면 펼쳐진다 */
+.folded { padding: 0; }
+.box button.fold { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 12px; min-height: 44px; border: 0; background: transparent; color: #1f2a27; font-weight: 400; text-align: left; }
+.box button.fold em { font-style: normal; font-size: 13px; color: #8a5a00; }
+.box button.fold span { margin-left: auto; font-size: 13px; color: #136b52; font-weight: 600; }
+.box h3 button.foldUp { width: auto; min-height: 28px; margin: 0 0 0 8px; padding: 0 8px; border: 0; background: transparent; color: #6b7672; font-size: 12px; font-weight: 400; }

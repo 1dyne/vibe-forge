@@ -247,7 +247,7 @@ function Sheet({ project, state, busy, setBusy, reload }: { project: LocalProjec
     track("instruction_build", { entry: currentEntry("main"), from: order[from] });
     setMessage("");
     for (const action of order.slice(from)) {
-      setBusy({ approve_circuit: "회로를 승인하는 중이에요", approve_mockup: "3D를 승인하는 중이에요", enter_workshop: "대장간을 준비하는 중이에요" }[action]);
+      setBusy({ approve_circuit: "회로를 확정하는 중이에요", approve_mockup: "3D를 확정하는 중이에요", enter_workshop: "대장간을 준비하는 중이에요" }[action]);
       const r = await fetch(`/api/projects/${project.id}/workflow`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action }) });
       if (!r.ok) { const b = await r.json().catch(() => ({})); setBusy(""); setMessage(b.error ?? "진행하지 못했어요. 대장간에서 이어 주세요."); await reload(); return; }
     }
@@ -315,7 +315,7 @@ function Sheet({ project, state, busy, setBusy, reload }: { project: LocalProjec
       {inWorkshop ? <a className="ins-btn primary" href={`/?p=${project.id}`}>대장간으로 가기</a> : <>
         <button className="ins-btn primary" disabled={!!busy || stop.length > 0} onClick={() => setConfirm(true)}>{busy || "이대로 만들게요"}</button>
         <button className="ins-btn" disabled={!!busy} onClick={() => void wantChange()}>바꾸고 싶어요</button>
-        <p className="ins-muted small ins-choose-note">{stop.length ? "먼저 고칠 것이 있어요(위)." : "누르면 무엇을 승인하는지 한 번 더 보여 드려요."} ‘바꾸고 싶어요’는 대장간에서 3D부터 보며 고쳐요.</p>
+        <p className="ins-muted small ins-choose-note">{stop.length ? "먼저 고칠 것이 있어요(위)." : "누르면 무엇이 정해지는지 한 번 더 보여 드려요."} ‘바꾸고 싶어요’는 대장간에서 3D부터 보며 고쳐요.</p>
       </>}
     </section>
     {confirm && <div className="ins-modal" role="dialog" aria-modal="true" aria-labelledby="ins-confirm-title" onClick={() => setConfirm(false)}>

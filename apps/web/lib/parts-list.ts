@@ -88,6 +88,8 @@ export function searchWord(name: string, ref?: string): string {
   if (kind && /^[\d.]+\s?(p|n|u|µ|m)?(F|H|Ω|ohm|R|k|K|M)(?![A-Za-z])/.test(text) && !text.includes(kind)) text = `${kind} ${text}`;
   return text.slice(0, 60);
 }
+/** 괄호 속 설명(왼쪽·오른쪽, 규격)을 뺀 이름 */
+const bare = (name: string) => name.replace(/\([^)]*\)/g, " ").trim();
 const deliveryStatus = (d: Delivery | undefined): PartStatus | null => !d ? null : d.status === "arrived" ? "received" : d.status === "problem" ? "problem" : "ordered";
 /** 사람이 화면에서 '주문했어요'를 누를 때 배송 기록에 쓰는 이름 (board의 delivery.label은 80자까지) */
 export const deliveryLabel = (name: string) => name.trim().slice(0, 80);
@@ -113,12 +115,16 @@ export function partsList(project: LocalProject): PartsList {
     // 같은 물건인 줄은 서버가 한 번 맞춰 둔 것을 먼저 쓴다(이름이 조금 달라도 한 줄이 된다). lib/parts-reconcile.ts
     const links = planLinks(project);
     const builtIn = builtInParts(project);
+    const planOf = new Map<string, number>();
     rows = components.map((c, i) => {
       const line = lines[i];
       // 설계도에 같은 물건의 줄이 있으면 살 곳·검색어·한 개 값을 가져온다. 들어 있는 기능은 줄을 가져가지 않는다(그 줄은 그것이 들어 있는 물건의 것이다)
       const mine = (links.byRef.get(c.ref) ?? []).map((at) => modules[at]);
-      const plan = builtIn.has(c.ref) ? undefined : mine[0] ?? modules.find((m) => !exact.has(m) && !links.linked.has(modules.indexOf(m)) && samePart(m.part, c.valueOrModel));
+      const plan = builtIn.has(c.ref) ? undefined : mine[0] ?? modules.find((m) => !exact.has(m) && !links.linked.has(modules.indexOf(m)) && samePart(m.part, c.valueOrModel))
+        // 설계도는 "작은 기어 모터" 2개 한 줄, 회로는 "(왼쪽)"·"(오른쪽)" 두 부품인 때: 뒤의 것도 같은 줄의 것이다
+        ?? modules.find((m) => (m.qty ?? 1) > 1 && samePart(bare(m.part), bare(c.valueOrModel)));
       if (plan) matched.add(plan);
+      if (plan && mine.length < 2) planOf.set(c.ref, modules.indexOf(plan));
       mine.forEach((m) => matched.add(m));
       const d = byLabel(c.valueOrModel, c.ref);
       const bought = workflow.purchases[c.ref];
@@ -129,6 +135,13 @@ export function partsList(project: LocalProject): PartsList {
         ...(line.owned?.certainty === "name" ? { ownedMaybe: line.owned.part.name } : {}),
         when: { verdict: line.verdict, label: SOURCING_LABEL[line.verdict], reason: line.reason }, ...(d?.expectedAt ? { expectedAt: d.expectedAt } : {}) };
     });
+    // 같은 장치를 여러 대 만들면 회로는 한 대만 그리고 설계도의 줄에 전체 개수가 있다(센서 노드 6개). 모자란 만큼을 첫 줄에 더한다: 하나만 사라고 하지 않는다
+    for (const [i, m] of modules.entries()) {
+      const at = rows.filter((r) => r.ref && !builtIn.has(r.ref) && planOf.get(r.ref) === i);
+      const short = (m.qty ?? 1) - at.reduce((sum, r) => sum + r.need, 0);
+      if (!at.length || short <= 0 || at.some((r) => r.status === "owned")) continue;
+      at[0].need += short; at[0].buy += short;
+    }
   } else if (modules.length) {
     stage = "plan";
     const counts = ownedCounts(workflow.profile, modules.map((m) => ({ catalogId: project.buildPlan!.board.catalogId && m.part === project.buildPlan!.board.model ? project.buildPlan!.board.catalogId : null, model: m.part, qty: m.qty ?? 1 })));

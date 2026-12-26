@@ -17,4 +17,8 @@ describe("단추가 보낸 말", () => {
     expect(actionLine({ role: "user", text: "이 사진을 봐주세요.", button: true, attachments: [{}] })).toBeNull();
     expect(actionLine({ role: "assistant", text: "설계를 만들어 주세요." })).toBeNull();
   });
+  it("물음 세 개에 답하면 고른 답 셋이 모두 보인다", () => {
+    const text = "어디에 차나요?: 팔뚝\n무엇으로 알려 주나요?: 진동\n얼마나 오래 쓰나요?: 하루 30분";
+    expect(actionLine({ role: "user", text, button: true } as never)).toBe("팔뚝 · 진동 · 하루 30분");
+  });
 });

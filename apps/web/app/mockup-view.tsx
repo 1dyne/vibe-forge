@@ -452,7 +452,7 @@ export function MockupView({ record, source = "record", fit, facts, ownBed, live
       </div>
 
       {!showLive && <div className={css.corner}>
-        <button type="button" className={css.status} data-status={status} aria-expanded={openFit} aria-label="맞음새" title="맞음새" onClick={() => { setOpenFit((v) => !v); setOpenInfo(false); }} disabled={!checks.length}>
+        <button type="button" className={css.status} data-status={status} aria-expanded={openFit} aria-label="맞음새" title="맞음새" onClick={() => { setOpenFit((v) => !v); setOpenInfo(false); }}>
           <I d={ICON[status === "ok" ? "ok" : status === "impossible" ? "no" : "warn"]} />{checks.length > 0 && <b>{checks.length}</b>}
         </button>
         {totals && <button type="button" className={css.more} aria-expanded={openInfo} aria-label="어림 기준" title="어림 기준" onClick={() => { setOpenInfo((v) => !v); setOpenFit(false); }}><span aria-hidden="true">±</span></button>}
@@ -461,6 +461,13 @@ export function MockupView({ record, source = "record", fit, facts, ownBed, live
       {source !== "record" && !showLive && <span className={css.rough}>어림</span>}
     </div>
 
+    {/* 누른 자리 바로 아래에 편다: 표 아래에 두면 휴대폰에서는 접힌 곳에 나와 아무 일도 안 한 것처럼 보인다 */}
+    {/* 걸리는 곳이 없을 때도 눌리면 그렇다고 말한다(눌러도 아무 일이 없으면 고장으로 보인다) */}
+    {openFit && checks.length === 0 && <ul className={css.checks}><li data-level="ok"><I d={ICON.ok} /><span>안에 넣을 부품이 다 들어가요. 걸리는 곳이 없어요.</span></li></ul>}
+    {openFit && checks.length > 0 && <ul className={css.checks}>
+      {[...checks].sort((a, b) => Number(b.impossible) - Number(a.impossible) || (a.level === b.level ? 0 : a.level === "fail" ? -1 : 1)).map((c) => <li key={c.id} data-level={c.impossible ? "impossible" : c.level}><I d={ICON[levelIcon(c)]} /><span>{!body && c.bodyId ? `${record.bodies.find((b) => b.id === c.bodyId)?.name} · ` : ""}{c.message}</span></li>)}
+      {(body ? report.bodies.filter((b) => b.bodyId === body.id) : report.bodies).filter((b) => b.needInner).map((b) => <li key={`need-${b.bodyId}`} data-level="need"><I d={ICON.ruler} /><span>안쪽 {b.needInner!.join(" × ")}mm 필요</span></li>)}
+    </ul>}
     <div className={css.facts}>
       <div className={css.fact} title={body ? "크기 (mm)" : "몸체"}><I d={body ? ICON.ruler : ICON.cube} /><small className={css.cap}>{body ? "크기" : "몸체"}</small><b>{body ? sizeLabel(outerSize(body.shell)) : `${record.bodies.length}개`}</b>{body && <small>mm</small>}</div>
       {totals && <>
@@ -474,10 +481,6 @@ export function MockupView({ record, source = "record", fit, facts, ownBed, live
       </>}
     </div>
 
-    {openFit && checks.length > 0 && <ul className={css.checks}>
-      {[...checks].sort((a, b) => Number(b.impossible) - Number(a.impossible) || (a.level === b.level ? 0 : a.level === "fail" ? -1 : 1)).map((c) => <li key={c.id} data-level={c.impossible ? "impossible" : c.level}><I d={ICON[levelIcon(c)]} /><span>{!body && c.bodyId ? `${record.bodies.find((b) => b.id === c.bodyId)?.name} · ` : ""}{c.message}</span></li>)}
-      {(body ? report.bodies.filter((b) => b.bodyId === body.id) : report.bodies).filter((b) => b.needInner).map((b) => <li key={`need-${b.bodyId}`} data-level="need"><I d={ICON.ruler} /><span>안쪽 {b.needInner!.join(" × ")}mm 필요</span></li>)}
-    </ul>}
 
     {openInfo && totals && <div className={css.info}>
       <p>{meshed ? "제작 파일 기준" : "치수 기준"} · 층 {PRINT_MODEL.layerMm}mm · 속 {PRINT_MODEL.infill * 100}% · PLA</p>

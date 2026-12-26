@@ -17,6 +17,12 @@ export function actionLine(message: Said): string | null {
   // 대신 보낸 문장이 아니라 사람이 누른 단추의 이름을 적는다("설계를 이어서 만들어 주세요"는 사람이 한 말처럼 읽힌다)
   const pressed = PRESSED.find(([start]) => message.text.startsWith(start));
   if (pressed) return pressed[1];
+  // 물음 여러 개에 칩으로 답한 것("물음: 답" 줄이 여럿): 첫 답만 적으면 나머지 답이 사라진 것처럼 보인다. 고른 답을 모두 적는다.
+  const answers = message.text.split("\n\n")[0].split("\n").map((l) => l.trim()).filter(Boolean);
+  if (answers.length > 1 && answers.every((l) => /[:：]\s*\S/.test(l))) {
+    const all = answers.map((l) => l.slice(l.search(/[:：]/) + 1).trim()).join(" · ");
+    return all.length > 120 ? `${all.slice(0, 119)}…` : all;
+  }
   const line = head.replace(/[.。]\s*$/, "").replace(/\s*모르는 건 묻지 말고.*$/, "");
   return line.length > MAX ? `${line.slice(0, MAX - 1)}…` : line;
 }

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isWearable } from "../scope";
-import { offBodyProblem } from "../wear-check";
+import { offBodyProblem, wrongSpotProblem } from "../wear-check";
 import { z } from "zod";
 import { ConceptInput, MAX_CONCEPTS, MAX_CONCEPT_IMAGE_CHARS, buildConcept } from "../concept";
 import { placeAsset } from "../assets/catalog";
@@ -64,6 +64,9 @@ export const tools: ToolDefinition[] = [
       // 몸에 차는 물건: 사람 몸을 세웠는데 기기가 몸에서 떨어져 있으면 저장하지 않는다(어디에 차는지 보여 주지 못한다)
       const off = offBodyProblem(project, concept);
       if (off) throw new ToolError(off);
+      // 사람이 팔뚝이라고 했는데 손목 관절 위에 얹었으면 저장하지 않는다(몸 에셋의 관절 자리로 견준다)
+      const spot = wrongSpotProblem(project, concept);
+      if (spot) throw new ToolError(spot);
       const updated = await mutateProject(projectId, (p) => { p.concepts = [...(p.concepts ?? []).filter((c) => c.title !== concept.title), concept].slice(-MAX_CONCEPTS); });
       // 몸에 차는 물건인데 어느 스케치에도 사람 몸이 없으면 알려 준다(붙이는 자리를 보여 줄 때 필요하다)
       const noBody = isWearable(updated) && !(updated.concepts ?? []).some((c) => c.assets?.some((x) => x.asset.startsWith("human/")));

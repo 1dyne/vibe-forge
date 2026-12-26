@@ -6,7 +6,7 @@ import type { RegionMakeSummary } from "../lib/housing-solid";
 import { unfoldNet, UNFOLD_STYLE_LABEL } from "../lib/housing-unfold";
 import { FAB_ICON, FAB_LABEL, housingFiles } from "../lib/housing";
 import { workbenchDownloadUrl } from "../lib/workbench";
-import { fabricationBlockers, fabricationNext, readyMadeSteps, requiredOpenings } from "../lib/housing-fit";
+import { fabricationBlockers, fabricationNext, openingsToCut, readyMadeSteps } from "../lib/housing-fit";
 import { MockupView } from "./artifact-views";
 import { isWearable, WEARABLE_NOTICE } from "../lib/scope";
 
@@ -24,7 +24,7 @@ export function HousingView({ project }: { project: LocalProject }) {
   // 형태가 임시이거나 '다시 확인 필요'가 남아 있으면 제작 파일을 내놓지 않는다 (서버도 같은 이유로 막는다)
   const blocked = fabricationBlockers(project);
   const files = blocked.length ? [] : housingFiles(project);
-  const holes = requiredOpenings(form);
+  const holes = openingsToCut(project);
   const env = h.environment;
   // 틀·속 빈 껍데기는 서버가 만들어 본 결과(조각 크기, 메시 검사, 부을 양)를 따로 읽어 온다
   const wantsMake = files.some((f) => f.generate);

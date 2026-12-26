@@ -76,7 +76,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
     }
     // 출력·제작으로 넘어가는 문: 형태가 임시(부품만)이거나 '다시 확인 필요'가 남아 있으면 3D 승인을 받지 않는다
     if (input.action === "approve_mockup" && fabricationBlockers(project).length) {
-      return NextResponse.json({ error: `3D 승인을 아직 할 수 없어요. ${fabricationBlockers(project).join(" ")} ${fabricationNext(project)}` }, { status: 409 });
+      return NextResponse.json({ error: `아직 빌드를 시작할 수 없어요. ${fabricationBlockers(project).join(" ")} ${fabricationNext(project)}` }, { status: 409 });
     }
     // 대장간 문: 필수 안전 항목(리튬·220V·드론·몸에 차는 것 등)과 위험 항목을 사람이 확인해야 열린다.
     // 안전 검토 기록이 없어도, AI가 '괜찮음'으로 적었어도 필수 항목은 사람의 확인이 있어야 한다.
@@ -218,10 +218,10 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
       } else if (input.action === "reopen") {
         w.phase = "brainstorm"; w.circuitApprovedAt = null; w.mockupApprovedAt = null;
         p.stage = "idea";
-        announce("설계 논의를 다시 열었어요. 기존 산출물은 참고용으로 남고, 새 회로와 3D는 다시 승인받습니다.");
+        announce("설계 논의를 다시 열었어요. 기존 산출물은 참고용으로 남고, 새 회로와 3D가 나오면 빌드 시작을 다시 눌러 주세요.");
       } else {
         Object.assign(w, transition(w, input.action, !!p.build));
-        pushActivity(p, { source: "person", title: { approve_circuit: "회로 승인", approve_mockup: "3D 승인", enter_workshop: "대장간 입장" }[input.action] });
+        pushActivity(p, { source: "person", title: { approve_circuit: "회로 확정", approve_mockup: "3D 확정", enter_workshop: "빌드 시작" }[input.action] });
         // 사람이 누른 것은 '빌드 시작' 하나다. 본 적 없는 승인 문장을 사람의 말로 적지 않는다
         if (input.action === "enter_workshop") p.messages.push({ id: randomUUID(), role: "user", channel: "main", text: "빌드를 시작할게요.", createdAt: now, shared: true });
         if (input.action === "approve_circuit") {

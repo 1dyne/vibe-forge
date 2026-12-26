@@ -291,6 +291,21 @@ describe("비용 (스펙 3)", () => {
     expect(webReserveUsd(WEB, PRICE, { searches: 5, fetches: 2 })).toBeCloseTo(8000 * 2 / 1e6, 6);
   });
 
+  it("설계 받기 턴은 웹 횟수를 넘겨도 끊기지 않고, 남은 검색을 살 곳에 쓰라고 한 번 알린다. 두 배를 넘으면 멈춘다", async () => {
+    const { base } = await loopBase("설계 웹 몫");
+    const web = { ...WEB, maxSearches: 2, maxFetches: 1 };
+    const search = (id: string) => ({ content: fakeWebSearch(id, [{ url: SHEET, title: "t" }]), tools: [{ name: "list_projects", input: {} }], usage: { input: 100, output: 10, webSearches: 1 } });
+    const limits = { ...base.limits, webSoft: true, keepSearches: 1 };
+    const model = scriptedModel([search("a"), search("b"), search("c"), { text: "설계를 마쳤어요.", usage: { input: 100, output: 10 } }]);
+    const result = await runToolLoop({ ...base, model, web, limits });
+    expect(result.stopped).toBeNull();
+    expect(result.finalText).toBe("설계를 마쳤어요.");
+    expect(JSON.stringify(model.calls[1].messages.at(-1))).toContain("살 곳을 찾는 데만");
+    expect(JSON.stringify(model.calls[2].messages.at(-1))).toContain("다 썼어요");
+    const runaway = scriptedModel([search("a"), search("b"), search("c"), search("d"), search("e"), { text: "여기까지예요.", usage: { input: 100, output: 10 } }]);
+    expect((await runToolLoop({ ...base, model: runaway, web, limits })).stopped).toBe("web");
+  });
+
   it("턴당 횟수를 다 쓰면 그렇다고 알리고, 그래도 넘겨 쓰면 도구를 멈추고 마지막 답만 쓰게 한다", async () => {
     const { base } = await loopBase("웹 상한 고리");
     const small = { ...WEB, maxSearches: 1, maxFetches: 1 };

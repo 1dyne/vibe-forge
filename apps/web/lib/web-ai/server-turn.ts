@@ -29,7 +29,7 @@ import { cacheWrite1hPrice, krwText, priceFor, sharedReadsMode, type Price } fro
 import { cacheTtl, sharedPrefixEstimate, systemBlocks, toolList, type Room, type TurnMode, type TurnSituation } from "./prompt";
 import { mockResearchModel, researchCaps, researchEffort, researchModelId, researchReserveUsd, researchWanted, type ResearchSetup } from "./research";
 import { SpendDenied, loadTurnStats, noteSpent, recordAlert, reserve, settle, type TurnKind } from "./spend-guard";
-import { NO_WEB, clipKeepingSources, sourcesText, webReserveUsd, webToolsFor, webToolsWanted, type WebTools } from "./web-tools";
+import { NO_WEB, clipKeepingSources, designSearches, sourcesText, webReserveUsd, webToolsFor, webToolsWanted, type WebTools } from "./web-tools";
 import { takeDocChanges } from "../design-doc";
 import { knownNote } from "../known";
 
@@ -276,6 +276,14 @@ export async function startServerTurn(input: {
   const coding = !situation.instruction && !situation.analysisFirst && isCodingTurn(input.project, input.channel);
   if (coding) situation.coding = true;
   const limits = coding ? codingLimits(turnLimits(false)) : turnLimits(situation.instruction);
+  // 설계 받기는 부품마다 살 곳을 찾아야 해서 검색을 더 준다. 도구 정의(max_uses)는 그대로 두어 공용 캐시를 함께 쓰고, 턴의 몫만 늘린다.
+  // 웹 횟수를 넘겨도 설계를 끊지 않는다: 1,028원을 내고 다섯 가지 중 한 가지만 받은 사람이 있었다(바깥 테스터).
+  if (situation.instruction && chosen.web.maxSearches > 0) {
+    const searches = Math.max(chosen.web.maxSearches, designSearches());
+    chosen.web = { ...chosen.web, maxSearches: searches };
+    limits.webSoft = true;
+    limits.keepSearches = Math.ceil(searches * 0.7);
+  }
   // 웹 몫: 이 턴에서 검색·링크 읽기가 낼 수 있는 가장 큰 값을 턴 상한에 더해 잡아 둔다.
   // 고리는 모델을 부르기 전마다 "아직 안 쓴 웹 몫"을 어림에 넣으므로, 웹을 안 쓰는 턴이 쓸 수 있는 금액은 전과 같다.
   const ownMaxUsd = limits.maxUsd + webReserveUsd(chosen.web, chosen.price);

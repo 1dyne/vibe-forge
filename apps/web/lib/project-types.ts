@@ -448,6 +448,8 @@ export type HousingRegion = {
   costKRW: number | null;
   timeHours: number | null;
   feasible: "yes" | "needs_service" | "no" | "unknown";
+  /** 기성 케이스: 포트·버튼 구멍이 이미 뚫려 있어 가공할 것이 없다(그 보드 전용 케이스). 없으면 글과 조립 동작에서 읽는다(housing-fit.ts openingsToCut) */
+  holesReady?: boolean;
   /** 이 부위를 씌울 때의 아주 쉬운 순서 (작업대에서 체크하며 따라 한다) */
   easy?: string[];
   /** 미리 끼워 둔 부위: 작업대의 씌우기 단계에서 뺀다 */
