@@ -1,7 +1,7 @@
 import type { BuildBlueprint, DataContract, LocalProject } from "./project-types";
 import { contractHeader } from "./contract";
 import { aiFit, fitText, INTERFACE_LABEL, linuxOf, PLACEMENT_LABEL, VERIFIED_PACKAGES, type AiSetup, type LinuxSetup } from "./unit-setup";
-import { SETUP_FILE, wantsHelper } from "./linux-device";
+import { SETUP_FILE, setupStepName, wantsHelper } from "./linux-device";
 import { contractsOfUnit, EXTERNAL_LABEL, hasUnits, linksOf, LINK_LABEL, partnerName, unitDir, unitsOf, UPLOAD_LABEL as UPLOAD_HOW, type DesignUnit } from "./units";
 
 // 리눅스 장치(라즈베리파이)의 설정 묶음. 서버가 장치마다 만들어 작업대에 둔다.
@@ -57,7 +57,7 @@ Imager가 운영체제를 구울 때 아래 값을 미리 넣어 두면, 모니�
 
 ## 1. Imager에서 고를 것
 1. 기기: ${unit.board}
-2. 운영체제: ${helper ? "Raspberry Pi OS (64-bit). 이름에 Lite가 없는 것이에요. 달그락 도우미는 바탕 화면에서 로그인해요" : "Raspberry Pi OS Lite (64-bit). 화면을 달 기기면 Lite가 아닌 Raspberry Pi OS (64-bit)"}
+2. 운영체제: ${helper ? "Raspberry Pi OS (64-bit). 이름에 Lite가 없는 것이에요. 달그락 연결 앱은 바탕 화면에서 로그인해요" : "Raspberry Pi OS Lite (64-bit). 화면을 달 기기면 Lite가 아닌 Raspberry Pi OS (64-bit)"}
 3. 저장 장치: 꽂은 SD 카드
 4. 저장 장치를 고르면 **Customisation(사전 설정)** 탭이 열려요. 아래 표대로 채워요.
 
@@ -108,7 +108,7 @@ function remoteChecklist(unit: DesignUnit, linux: LinuxSetup, folder: string, he
   ssh <사용자이름>@${linux.hostname}.local
   \`\`\`
   처음에는 "이 기기를 믿을까요?"를 물어요. yes를 쳐요.${linux.sshAuth === "public_key" ? " 비밀번호를 묻지 않고 들어가지면 열쇠가 맞은 거예요." : " Imager에서 정한 비밀번호를 쳐요."}
-${helper ? `- [ ] **3. 달그락 도우미를 깔아요.** 달그락 화면의 만들기 탭 '설정 넣기' 단계를 그대로 따라 해요.
+${helper ? `- [ ] **3. 달그락 연결 앱을 깔아요.** 달그락 화면의 만들기 탭 '달그락 연결 앱 깔기' 단계를 그대로 따라 해요.
 ` : `- [ ] **3. 설정 파일을 기기로 옮겨요.** 달그락 화면의 만들기 탭 '설정 넣기' 단계에서 \`${SETUP_FILE}\`를 받아요. 내 컴퓨터에서, 그 파일이 있는 폴더 안에서:
   \`\`\`
   scp ${SETUP_FILE} <사용자이름>@${linux.hostname}.local:
@@ -443,7 +443,7 @@ export function setupFile(project: LocalProject, unit: DesignUnit, code: SetupSo
   const dir = hasUnits(blueprint) ? unitDir(blueprint, unit) : "";
   const starter = linuxBundle(project, unit).find((f) => f.name === "dalgeurak_app.py")!.content;
   // 장치 폴더에 서버가 넣어 둔 안내·예전 스크립트는 싣지 않는다(이 파일이 그 일을 한다)
-  const mine = (dir ? code.filter((f) => f.path.startsWith(dir) && !GENERATED.test(f.path)).map((f) => ({ ...f, path: f.path.slice(dir.length) })) : code).filter((f) => !/(^|\/)\.\.(\/|$)|^\//.test(f.path));
+  const mine = (dir ? code.filter((f) => f.path.startsWith(dir) && !GENERATED.test(f.path)).map((f) => ({ ...f, path: f.path.slice(dir.length) })) : code).filter((f) => !/(^|\/)\.\.(\/|$)|^\//.test(f.path) && (!!f.content.trim() || !/\.py$/.test(f.path) || /__init__\.py$/.test(f.path)));
   const mains = mine.filter((f) => /(^|\/)main\.py$/.test(f.path)).sort((a, b) => Number(b.path.startsWith("firmware/")) - Number(a.path.startsWith("firmware/")) || a.path.length - b.path.length);
   const app = mine.find((f) => /(^|\/)dalgeurak_app\.py$/.test(f.path));
   const pys = mine.filter((f) => /\.py$/.test(f.path) && !/(^|\/)(contract_\w+|dalgrak_pins)\.py$/.test(f.path));
@@ -602,7 +602,7 @@ export function unitsSpecSection(project: LocalProject): string {
     if (u.platform === "linux") {
       const linux = linuxOf(project, u);
       lines.push(`- 리눅스 설정: 호스트 이름 ${linux.hostname} · 켤 인터페이스 ${linux.interfaces.map((i) => INTERFACE_LABEL[i]).join(", ") || "없음"} · 패키지 ${linux.packages.join(", ") || "없음"} · 자동 실행 ${linux.autostart ? "켬" : "끔"}${setup?.linux ? "" : " (회로에서 읽은 기본값이에요)"}`,
-        `- 설정 묶음: 작업대의 \`${bundleDir(blueprint, u)}\` 아래 안내를 따라요(01-OS-준비 → 02-원격-접속-점검표). 기기에 넣는 파일은 만들기 탭 '설정 넣기'에서 받는 ${SETUP_FILE} 하나예요. '확인 필요'가 적힌 줄은 확인된 것이 아니에요.`,
+        `- 설정 묶음: 작업대의 \`${bundleDir(blueprint, u)}\` 아래 안내를 따라요(01-OS-준비 → 02-원격-접속-점검표). 기기에 넣는 파일은 만들기 탭 '${setupStepName(project)}'에서 받는 ${SETUP_FILE} 하나예요. '확인 필요'가 적힌 줄은 확인된 것이 아니에요.`,
         "- 비밀번호·토큰은 코드와 저장소에 넣지 않아요. 기기 안의 secrets.env에만 사용자가 직접 넣어요.");
     }
     if (setup?.ai) {

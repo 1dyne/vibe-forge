@@ -1,3 +1,5 @@
+import { viewBuildGuide } from "./build-guide/guide";
+import { codePostponed, stepFinished } from "./build-guide/postpone";
 import { isShopSource, priceKRW } from "./cart-shops";
 import { sameItem } from "./parts-reconcile";
 import { gateState } from "./analysis";
@@ -151,14 +153,16 @@ export function printInfo(project: LocalProject): PrintInfo {
 }
 
 // ── 만들기: 어디까지 했나 ───────────────────────────────────────────────────
-export type BuildProgress = { done: number; total: number; finished: boolean };
+export type BuildProgress = { done: number; total: number; finished: boolean; /** 코드를 미뤘을 때 지금 단계의 번호 */ at?: number };
 /** 만들기 가이드(lib/build-guide)의 단계 가운데 끝낸 수. 가이드가 아직 없으면 null */
 export function buildProgress(project: LocalProject): BuildProgress | null {
   const record = project.buildGuide;
   if (!record?.guide.steps.length) return null;
   const steps = effectiveSteps(record.guide, record.state);
-  const done = steps.filter((s) => { const status = record.state.results[s.id]?.status; return status === "done" || status === "skipped"; }).length;
-  return { done, total: steps.length, finished: done >= steps.length };
+  const postponed = codePostponed(project), done = steps.filter((s) => stepFinished(s, record.state.results[s.id]?.status, postponed)).length;
+  // 미룬 단계를 건너뛰고 뒤의 것을 했으면 '한 수 + 1'은 지금 단계의 번호가 아니다. 카드와 같은 번호를 쓴다
+  const view = postponed ? viewBuildGuide(project) : null, at = view?.state === "ready" ? view.current?.step.number : undefined;
+  return { done, total: steps.length, finished: done >= steps.length, ...(at ? { at } : {}) };
 }
 
 /** 올릴 코드가 있는데 한 번도 올린 적이 없는가. 조립을 다 했어도 이것이 남아 있으면 다 만든 것으로 세지 않는다 */
@@ -301,7 +305,7 @@ export function whereLine(project: LocalProject, tab: TabId): string {
     if (buildClosedWhy(project)) return "주문 뒤";
     const now = buildProgress(project);
     if (!now) return "순서 준비 중";
-    return now.finished ? "조립 완료" : `${Math.min(now.done + 1, now.total)}/${now.total} 단계`;
+    return now.finished ? "조립 완료" : `${now.at ?? Math.min(now.done + 1, now.total)}/${now.total} 단계`;
   }
   const release = releaseOf(project);
   if (release.status === "complete") return completeLabel(project);

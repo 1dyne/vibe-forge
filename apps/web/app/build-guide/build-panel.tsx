@@ -12,13 +12,23 @@ import TodayOutcome from "./today-outcome";
 import s from "./build-guide.module.css";
 
 // 세 조각을 한 화면에 세운 것. 자료를 어디서 받고 어디로 보내는지는 모른다(use-build-guide.ts가 맡는다).
-export default function BuildPanel({ view, busy, error, theme, onNext, onStuck, onUnstuck, onSkipAll, flash, calibrate, uploadPending, project }: {
+/** 코드 올리기의 글은 지금 카드에 있는 단추를 말한다: 코드가 없으면 '코드 만들기', 있으면 올리는 법. 글의 차례는 lib/build-guide/steps.ts flashText */
+/** 어댑터를 먼저 뽑으라는 줄이 앞에 있으면(전원이 둘인 회로) 언제나 남긴다 */
+const forNow = <T extends { action: string; lines?: string[]; doneLook: string; mistake: string; tools: string[] }>(step: T, ready: boolean): T => { const early = (step.lines?.length ?? 0) > 2 ? step.lines![0] : null; const line = early && !ready ? step.lines![1] : step.lines?.length ? (ready ? step.lines.at(-1)! : step.lines[0]) : step.action; return { ...step, action: early ?? line, lines: early ? [early, line] : undefined, ...(ready ? {} : { tools: [], mistake: "", doneLook: "이 카드에 코드를 올리는 법이 나와요." }) }; };
+
+export default function BuildPanel({ view, busy, error, theme, onNext, onLater, onStuck, onUnstuck, onSkipAll, flash, calibrate, uploadPending, uploaded, codeReady, project }: {
   view: BuildView;
   busy?: boolean;
   error?: string | null;
   /** 넣지 않으면 기기의 밝기 설정을 따른다 */
   theme?: "light" | "dark";
   onNext: (stepId: string) => void;
+  /** 코드 올리기를 나중으로 미룬다(끝난 것으로 적지 않는다) */
+  onLater?: (stepId: string) => void;
+  /** 보드에 코드를 올린 기록이 있다 */
+  uploaded?: boolean;
+  /** 올릴 코드가 있다 */
+  codeReady?: boolean;
   onStuck: (input: StuckInput) => void;
   onUnstuck?: (stuckId: string) => void;
   /** 남은 단계를 건너뛰고 써 보기로 간다. 주면 맨 아래에 확인을 거치는 길이 생긴다 */
@@ -49,18 +59,20 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onStuck, 
   const visual = project ? { scene, projectId: project.id, concepts: project.concepts, regions: project.housing?.regions.map((r) => ({ id: r.id, name: r.name })), revision: project.housing?.updatedAt } : null;
   const reviewing = reviewId ? steps.find((x) => x.id === reviewId) ?? null : null;
   const reviewView: CurrentView | null = reviewing && view.state === "ready" ? { step: reviewing, total: steps.length, sessionId: view.sessions.find((x) => x.steps.some((y) => y.id === reviewing.id))?.id ?? "", picture: stepDiagram(reviewing), symptoms: [], stuck: null, next: null } : null;
+  // 코드 올리기 단계의 단추: 올렸으면 '다음', 처음이면 '나중에 올릴게요'(미루기), 미룬 뒤 돌아왔으면 단추가 없다(카드의 '올리기'·'올렸어요'가 올린 기록을 남기고, 그러면 다음 단계로 간다)
+  const uploading = atFlash && !linux && !uploaded, resumed = view.state === "ready" && !!view.postponed && uploading;
   if (view.state === "blocked") return <div className={s.root} data-theme={theme} data-build-guide=""><div className={s.blocked} data-code={view.code}><IconWrench size={22} /><span>{view.personLine}</span></div></div>;
   return (
     <div className={s.root} data-theme={theme} data-build-guide="">
       {view.today && <TodayOutcome today={view.today} />}
       {reviewView
         ? <CurrentStep current={reviewView} onNext={() => {}} onStuck={() => {}} visual={visual} review={{ onClose: () => setReviewId(null) }} />
-        : view.current && <CurrentStep current={view.current} busy={busy} error={error} onNext={onNext} onStuck={onStuck} onUnstuck={onUnstuck} slot={atFlash ? flash : view.current.step.id === "check:recalibrate" ? calibrate ?? null : null} nextLabel={atFlash && uploadPending && !linux ? "나중에 올릴게요" : undefined} visual={visual} />}
+        : view.current && <CurrentStep current={uploading && flash ? { ...view.current, step: forNow(view.current.step, !!codeReady) } : view.current} busy={busy} error={error} onNext={uploading && !resumed && onLater ? onLater : onNext} noNext={resumed} onStuck={onStuck} onUnstuck={onUnstuck} slot={atFlash ? flash : view.current.step.id === "check:recalibrate" ? calibrate ?? null : null} nextLabel={uploading && (onLater || uploadPending) ? "나중에 올릴게요" : undefined} visual={visual} />}
       {view.finished && (uploadPending
         ? <><div className={s.done} data-pending="true" role="status"><IconWrench size={20} />코드 올리기 남음</div>{flash}</>
         : <div className={s.done} role="status"><IconCheck size={20} />조립 완료</div>)}
       <SessionList sessions={view.sessions} currentStepId={view.current?.step.id ?? null} reviewStepId={reviewId} onPick={(id) => setReviewId(id === currentId ? null : id)} />
-      {!atFlash && !(view.finished && uploadPending) && flash}
+      {!atFlash && !linux && !(view.finished && uploadPending) && flash}
       {onSkipAll && !view.current && view.finished && uploadPending && (
         <div className={s.skip}>
           {asking
@@ -68,7 +80,7 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onStuck, 
             : <button type="button" className={s.skipLink} onClick={() => setAsking(true)}>나중에 올릴게요</button>}
         </div>
       )}
-      {onSkipAll && view.current && (() => { const left = view.current.total - view.current.step.number + 1; return (
+      {onSkipAll && view.current && (() => { const left = steps.length - view.sessions.reduce((n, x) => n + x.done, 0); return (
         <div className={s.skip}>
           {asking
             ? <div className={s.skipAsk} role="group" aria-label="건너뛰기 확인"><p>{left}단계가 남았어요. 건너뛸까요?</p><div><button type="button" className={s.btn} onClick={() => setAsking(false)}>계속 만들기</button><button type="button" className={s.btn} disabled={busy} onClick={() => { setAsking(false); onSkipAll(); }}>건너뛰기</button></div></div>

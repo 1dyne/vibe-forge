@@ -1,3 +1,4 @@
+import { COMPUTER, DATA_CABLE, LINK_CABLE, waitOf } from "./finish";
 import type { Prim, Rope, Stage, StageItem, Vec } from "../bench/computer-models";
 import { breadboardModel, breadGeom, groveRopes, KIND_NAME, kindOfPart, mirror, partModel, type Model, type ModelKind } from "../bench/part-models";
 import { boardIdByName } from "../firmware-shared";
@@ -383,7 +384,7 @@ function usbStage(ctx: Ctx, st: State, view: "flash" | "power"): Stage {
   const end: Vec = view === "flash" ? s.port("usb")!.at : add(at, [8, 20, 8]);
   d.ropes.push({ id: "cable", color: "#3a3d44", r: 1.6, pts: b.axis === "x" ? [tail, add(tail, [12, 6, -2]), add(end, [-14, 6, 0]), end] : [tail, add(tail, [4, 14, -4]), add(tail, [28, 18, -8]), add(end, [-18, 10, 0]), end] });
   d.marks.push({ at: b.usb, size: [b.axis === "x" ? 5 : 11, b.axis === "x" ? 11 : 5, 6] });
-  d.labels.push({ at: add(b.usb, [b.axis === "x" ? 0 : -16, b.axis === "x" ? 14 : 10, 12]), text: `${name}의 ${ctx.usb} 단자`, tone: "do" }, { at: view === "flash" ? add(at, [50, 40, 34]) : s.top(), text: view === "flash" ? "노트북" : "USB 충전기", tone: "part" }, { at: add(tail, [14, 4, 6]), text: view === "flash" ? "USB 데이터 케이블" : "USB 케이블", tone: "part" });
+  d.labels.push({ at: add(b.usb, [b.axis === "x" ? 0 : -16, b.axis === "x" ? 14 : 10, 12]), text: `${name}의 ${ctx.usb} 단자`, tone: "do" }, { at: view === "flash" ? add(at, [50, 40, 34]) : s.top(), text: view === "flash" ? COMPUTER : "USB 충전기", tone: "part" }, { at: add(tail, [14, 4, 6]), text: DATA_CABLE, tone: "part" });
   if (view === "power") { const p = b.port("power"); if (p) { d.marks.push({ at: p.at, size: p.size }); d.labels.push({ at: add(p.at, [-6, -16, 2]), text: "안 켜지면 이 단추 2초", tone: "do" }); } }
   return done(d, view, b.axis === "x" ? [0.05, -0.9, 1] : [0.1, -0.8, 1], [b.w / 2 + 40, b.d / 2, 10], 90);
 }
@@ -427,7 +428,7 @@ function plugStep(ctx: Ctx, step: GuideStep): Stage | null {
   const hub = parts.get(ctx.boardRef)!, unit = parts.get(refs[0])!, hp = hub.port("plug"), up = unit.port("plug");
   if (hp) { d.marks.push({ at: hp.at, size: grow(hp.size, 1) }); d.labels.push({ at: add(hp.at, [-14, -17, 0]), text: `${ctx.nameOf(ctx.boardRef)}의 ${PORT(conn)}`, tone: "do" }); }
   if (up) { d.marks.push({ at: up.at, size: grow(up.size, 1) }); d.labels.push({ at: add(up.at, [12, 20, 8]), text: `${ctx.nameOf(refs[0])}의 ${PORT(conn)}`, tone: "do" }); }
-  d.labels.push({ at: [77, -10, 3], text: "케이블 하나", tone: "part" });
+  d.labels.push({ at: [77, -10, 3], text: LINK_CABLE, tone: "part" });
   return done(d, "plug", [0.1, -0.9, 1], [65, 10, 6], 66);
 }
 
@@ -611,29 +612,41 @@ function arm(d: Draft) {
   d.items.push({ id: "arm", at: [0, 0, 0], prims: [{ id: "forearm", at: [0, 0, 36], size: [210, 72, 72], color: skin, shape: "cyl", axis: "x", taper: 0.72 }, { id: "hand", at: [140, 0, 35], size: [72, 66, 24], color: skin }, { id: "wrist", at: [106, 0, 35], size: [16, 54, 40], color: skin }, ...[-24, -8, 8, 24].map((y, i): Prim => ({ id: `finger-${i}`, at: [198 - Math.abs(y) * 0.5, y, 35], size: [52, 13, 15], color: skin })), { id: "thumb", at: [150, 41, 32], size: [44, 15, 16], color: skin }] });
 }
 const BAND_X = 46, TOP = 66;
-function wornStage(ctx: Ctx, step: GuideStep, use: boolean): Stage {
+/** unit: 진동 모터 같은 딸린 부품을 언제 붙이는지. none = 아직 없다, now = 이번 줄에서 붙인다, on = 이미 붙어 있다. close: 단추·화면을 가까이 */
+function wornStage(ctx: Ctx, step: GuideStep, use: boolean, o: { unit?: "none" | "now" | "on"; close?: boolean } = {}): Stage {
   const d = draft(); arm(d);
   const text = [step.title, step.action, ...(step.lines ?? [])].join(" "), text2 = `${text} ${step.doneLook}`;
   d.items.push({ id: "band", at: [0, 0, 0], prims: [{ id: "band", at: [BAND_X, 0, 36], size: [54, 68, 68], color: "#26282c", shape: "cyl", axis: "x" }, { id: "edge", at: [BAND_X, 0, 36], size: [50, 69, 69], color: "#3a3d44", shape: "cyl", axis: "x" }] });
   // 화면이 위, 충전 단자가 팔꿈치 쪽(왼쪽)
   const stick = mirror(boardModel(ctx).model), at: Vec = [BAND_X - stick.size[0] / 2, -stick.size[1] / 2, TOP + 3];
-  const b = put(d, "device", stick, at, use ? {} : { from: [0, 0, 38] });
+  const b = put(d, "device", stick, at, use || o.unit === "now" ? {} : { from: [0, 0, 38] });
   const unitRef = (ctx.project.build?.blueprint.components ?? []).find((c) => c.connection !== "builtin" && c.ref !== ctx.boardRef)?.ref;
-  if (unitRef) { const m = partModel(ctx.kindOf(unitRef)), p = put(d, "unit", m, [BAND_X - m.size[0] / 2, -stick.size[1] / 2 - m.size[1] - 5, TOP - 9], use ? {} : { from: [0, 0, 38] }); d.labels.push({ at: add(p.top(), [6, -24, -14]), text: use && /떨/.test(text2) ? `${ctx.nameOf(unitRef)}: 떨림` : ctx.nameOf(unitRef), tone: "part" }); }
+  if (unitRef && o.unit !== "none") { const m = mirror(partModel(ctx.kindOf(unitRef))), p = put(d, "unit", m, [BAND_X - m.size[0] / 2, -stick.size[1] / 2 - m.size[1] - 5, TOP - 9], use || o.unit === "on" ? {} : { from: [0, 0, 38] });
+    // 보드와 이은 연결 케이블: 두 단자가 같은 쪽(팔꿈치 쪽)을 보므로 옆으로 한 번 돌아 들어간다
+    const pa = b.port("plug"), pb = p.port("plug");
+    if (pa && pb) { ["#e0b024", "#f4f4f1", "#d64545", "#2a2c30"].forEach((color, i) => { const y = (i - 1.5) * 1.7, out2 = 16 + i * 1.6; d.ropes.push({ id: `worn-cable-${i}`, color, r: 0.8, pts: [[pa.at[0], pa.at[1] + y, pa.at[2]], [pa.at[0] - out2 * 0.8, pa.at[1] + y * 0.6, pa.at[2] - 1], [Math.min(pa.at[0], pb.at[0]) - out2, (pa.at[1] + pb.at[1]) / 2, (pa.at[2] + pb.at[2]) / 2 + 1], [pb.at[0] - out2 * 0.6, pb.at[1] - y * 0.6, pb.at[2]], [pb.at[0], pb.at[1] - y, pb.at[2]]] }); }); d.labels.push({ at: [Math.min(pa.at[0], pb.at[0]) - 22, (pa.at[1] + pb.at[1]) / 2 - 6, pb.at[2] - 6], text: LINK_CABLE, tone: "part" }); } d.labels.push({ at: add(p.top(), [6, -24, -14]), text: use && /떨/.test(text2) ? `${ctx.nameOf(unitRef)}: 떨림` : ctx.nameOf(unitRef), tone: "part" }); }
   const usb = b.port("usb")!, screen = b.port("screen"), a = b.port("a");
   d.labels.push({ at: [-86, 0, 88], text: "팔꿈치 쪽", tone: "part" }, { at: [168, 0, 66], text: "손 쪽", tone: "part" });
   if (use) {
-    if (a && /단추|버튼/.test(text)) { d.marks.push({ at: a.at, size: grow(a.size, 1) }); d.labels.push({ at: add(a.at, [-10, 0, 30]), text: "단추 A 길게", tone: "do" }); }
+    if (a && /단추|버튼/.test(text)) { d.marks.push({ at: a.at, size: grow(a.size, 1) }); d.labels.push({ at: add(a.at, [-4, 0, 22]), text: /길게/.test(text) ? "단추 A를 길게" : "단추 A", tone: "do" }); }
     if (screen) { d.marks.push({ at: screen.at, size: screen.size }); d.labels.push({ at: add(screen.at, [26, 0, 26]), text: "화면 보기", tone: "do" }); }
     if (/굽|펴/.test(text)) { d.ropes.push({ id: "bend", color: "#e2562d", r: 1.8, pts: [[190, 60, 60], [170, 62, 110], [120, 62, 146], [60, 62, 160]] }); d.arrows.push({ from: [84, 62, 156], to: [52, 62, 161] }); d.labels.push({ at: [140, 62, 150], text: "굽혔다 펴기", tone: "do" }); }
+  } else if (o.unit === "now") {
+    d.arrows.push({ from: [BAND_X, -34, TOP + 50], to: [BAND_X, -30, TOP + 20] });
   } else {
-    d.marks.push({ at: usb.at, size: grow(usb.size, 2) }); d.labels.push({ at: add(usb.at, [-26, 0, 24]), text: "충전 단자는 팔꿈치 쪽", tone: "do" }, { at: [BAND_X + 34, 30, TOP + 36], text: "화면이 위로", tone: "do" }, { at: [BAND_X, -40, 4], text: "벨크로 밴드", tone: "part" });
+    d.marks.push({ at: usb.at, size: grow(usb.size, 2) }); d.labels.push({ at: add(usb.at, [-40, 0, 4]), text: "충전 단자는 팔꿈치 쪽", tone: "do" }, { at: [BAND_X + 46, 34, TOP + 62], text: "화면이 위로", tone: "do" }, { at: [BAND_X, -40, 4], text: "벨크로 밴드", tone: "part" });
     d.arrows.push({ from: [BAND_X, 0, TOP + 62], to: [BAND_X, 0, TOP + 24] });
   }
+  if (o.close) { d.labels = d.labels.filter((l) => !/쪽$/.test(l.text)); return { ...done(d, "worn", [0.1, -0.8, 1], [BAND_X, -6, TOP + 6], 48), near: [[BAND_X - 38, -34, TOP - 6], [BAND_X + 32, 16, TOP + 34]] }; }
+  // 붙이는 자리를 크게: 팔 전체가 아니라 밴드 둘레만 화면에 담는다
+  if (!use) return { ...done(d, "worn", [-0.3, -1, 0.9], [BAND_X, 0, 60], 90), near: [[BAND_X - 74, -44, 14], [BAND_X + 66, 40, TOP + (o.unit === "now" || o.unit === "on" ? 34 : 66)]] };
+  // 차고 쓰는 그림: 이미 이은 케이블의 이름은 빼고, 굽히는 화살표가 없으면 장치 둘레를 크게 담는다
+  d.labels = d.labels.filter((l) => l.text !== LINK_CABLE);
+  if (!/굽|펴/.test(text)) { d.labels = d.labels.filter((l) => !/쪽$/.test(l.text)); return { ...done(d, "worn", [0.35, -1, 0.8], [BAND_X, 0, 60], 90), near: [[BAND_X - 74, -44, 14], [BAND_X + 66, 40, TOP + 34]] }; }
   return done(d, "worn", use ? [0.35, -1, 0.8] : [-0.3, -1, 0.9], [30, 0, 50], 120);
 }
 /** 뒷면에 벨크로 패드: 대 보기와 붙이기는 다른 그림이다 */
-function padStage(ctx: Ctx, step: GuideStep, fit: boolean): Stage {
+function padStage(ctx: Ctx, step: GuideStep, fit: boolean, wait?: string): Stage {
   const d = draft(), refs = [ctx.boardRef!, ...(ctx.project.build?.blueprint.components ?? []).filter((c) => c.connection !== "builtin" && c.ref !== ctx.boardRef).map((c) => c.ref)].slice(0, 2);
   let x = 0;
   refs.forEach((ref, i) => {
@@ -643,6 +656,7 @@ function padStage(ctx: Ctx, step: GuideStep, fit: boolean): Stage {
     put(d, `part:${ref}`, flipped, [x, 0, 2]);
     const pw = w - 2, pd = dd - 2, at: Vec = [x + 1, 1, h + 2.4], pad: Prim[] = [{ id: "hook", at: [pw / 2, pd / 2, 0.8], size: [pw, pd, 1.6], color: DARK }, ...(fit ? [{ id: "liner", at: [pw / 2, pd / 2, -0.3], size: [pw, pd, 0.6], color: "#f0ead8" } as Prim] : Array.from({ length: 5 }, (_, k): Prim => ({ id: `rib-${k}`, at: [pw / 2, ((k + 0.5) * pd) / 5, 1.8], size: [pw - 2, 1.2, 0.5], color: "#55585e" })))];
     if (fit) { d.items.push({ id: `pad:${i}`, at: add(at, [0, 0, 11]), from: add(at, [0, 0, 24]), prims: pad }); d.marks.push({ at: [x + w / 2, dd / 2, h + 2.3], size: [w, dd, 0.8] }); }
+    else if (wait) d.items.push({ id: `pad:${i}`, at, prims: pad });
     else { d.items.push({ id: `pad:${i}`, at, from: add(at, [0, 0, 26]), prims: pad }); d.arrows.push({ from: [x + w / 2, dd / 2, h + 34], to: [x + w / 2, dd / 2, h + 8] }); }
     d.labels.push({ at: [x + w / 2, -9, 2], text: `${ctx.nameOf(ref)} 뒷면`, tone: "part" });
     x += w + 26;
@@ -652,21 +666,46 @@ function padStage(ctx: Ctx, step: GuideStep, fit: boolean): Stage {
     const at = (a: number, b: number): Vec => [x + 6 + a, b, 3], ring = (cx: number, cy: number): Vec[] => Array.from({ length: 13 }, (_, k): Vec => at(cx + 7 * Math.cos((k * Math.PI) / 6), cy + 7 * Math.sin((k * Math.PI) / 6)));
     d.ropes.push({ id: "blade-a", color: METAL, r: 1.5, pts: [at(0, 4), at(18, 11), at(28, 16)] }, { id: "blade-b", color: METAL, r: 1.5, pts: [at(0, 20), at(18, 13), at(28, 8)] }, { id: "ring-a", color: "#2f6fb5", r: 1.9, pts: ring(35, 20) }, { id: "ring-b", color: "#2f6fb5", r: 1.9, pts: ring(35, 4) });
     d.labels.push({ at: [22, 30, 40], text: "종이를 떼지 않고 대 봐요", tone: "do" }, { at: [x + 14, 36, 6], text: "가위로 사방 1mm 작게", tone: "do" }); }
+  else if (wait) d.labels.push({ at: [22, 30, 42], text: `${wait} 그대로 두기`, tone: "do" });
   else d.labels.push({ at: [22, 30, 42], text: "종이를 떼고 30초 눌러요", tone: "do" }, { at: [x + 2, 30, 20], text: "까슬한 면이 바깥", tone: "part" });
   return done(d, "body", fit ? [0.35, -0.9, 0.9] : [-0.45, -1, 0.75], [x / 2, 12, 12], 60);
+}
+
+/** 줄마다 하는 일이 다른 단계의 그림: 첫 줄에서 아직 붙이지 않은 것을 붙어 있는 모습으로 보이지 않는다. 한 장이면 되는 단계는 null */
+const nearest = (marks: Stage["marks"], at: Vec) => [...marks].sort((a, b) => Math.hypot(a.at[0] - at[0], a.at[1] - at[1]) - Math.hypot(b.at[0] - at[0], b.at[1] - at[1]))[0];
+function lineStages(ctx: Ctx, step: GuideStep, stage: Stage, use: boolean): Stage[] | null {
+  const lines = step.lines; if (!lines || lines.length < 2) return null;
+  if (stage.view === "worn" && !use) {
+    const names = (ctx.project.build?.blueprint.components ?? []).filter((c) => c.connection !== "builtin" && c.ref !== ctx.boardRef).map((c) => ctx.nameOf(c.ref)), at = lines.findIndex((l) => names.some((n) => l.includes(n)));
+    return at <= 0 ? null : lines.map((_, i) => wornStage(ctx, step, false, { unit: i < at ? "none" : i === at ? "now" : "on" }));
+  }
+  if (stage.view === "worn" && lines.some((l) => /단추|버튼/.test(l))) return lines.map((l) => wornStage(ctx, { ...step, title: "", action: l, lines: [l] }, true, /단추|버튼/.test(l) ? { close: true } : {}));
+  // 끼우는 보드의 동작 확인: 줄마다 그 줄에서 볼 것 하나만 짚는다. 볼 것이 없는 줄은 이름만 적는다
+  if (stage.view === "check" && ctx.plug) {
+    const words = [{ hit: /화면|숫자/, label: /^화면 보기$/ }, { hit: /떨|진동/, label: /: 떨림$/ }], known = stage.labels.filter((l) => l.tone === "do" && words.some((w) => w.label.test(l.text)));
+    if (known.length < 2 || known.length !== stage.labels.filter((l) => l.tone === "do").length || known.length !== stage.marks.length) return null;
+    return lines.map((line) => {
+      const on = (text: string) => words.some((w) => w.label.test(text) && w.hit.test(line)), lit = known.filter((l) => on(l.text));
+      const marks = stage.marks.filter((m) => lit.some((l) => nearest(stage.marks, l.at) === m));
+      return { ...stage, marks, labels: stage.labels.map((l) => (l.tone !== "do" || lit.includes(l) ? l : { ...l, tone: "part" as const, text: l.text.replace(/ 보기$|: 떨림$/, "") })) };
+    });
+  }
+  if (lines.some((l) => waitOf(l)) && /패드/.test(`${step.title} ${lines.join(" ")}`)) return lines.map((l) => { const w = waitOf(l); return w ? padStage(ctx, step, false, w.label) : stage; });
+  return null;
 }
 
 // ── 단계마다 ──────────────────────────────────────────────────────────────
 
 /** 만들기 단계 전부의 도형 장면. 그릴 것이 없는 단계는 빠진다(부르는 쪽이 예전 그림을 쓴다) */
-export function wireStages(project: P, steps: GuideStep[], o: { wearable: boolean }): Record<string, Stage> {
+export function wireStages(project: P, steps: GuideStep[], o: { wearable: boolean }, lined: Record<string, Stage[]> = {}): Record<string, Stage> {
   const out: Record<string, Stage> = {};
   if (!project.build?.blueprint.components.length) return out;
   const ctx = context(project, steps), st: State = { seats: [], wires: [], plugs: [] };
   const forearm = o.wearable && FOREARM.test(JSON.stringify([project.productForm?.shape.map((s) => s.name), project.productForm?.summary, project.housing?.regions.map((r) => [r.name, r.role]), project.concepts?.map((c) => c.title), steps.map((s) => [s.action, s.lines])]));
   const solderless = !!ctx.plan || ctx.plug;
   for (const step of steps) {
-    if (step.role) continue;
+    // 따라 하기 카드가 있는 단계는 카드가 그림 자리다
+    if (step.role || step.howto) continue;
     const text = [step.title, step.action, ...(step.lines ?? [])].join(" ");
     let stage: Stage | null = null;
     const b = step.bread;
@@ -694,7 +733,7 @@ export function wireStages(project: P, steps: GuideStep[], o: { wearable: boolea
     else if (step.kind === "place" && !step.connections.length && !step.parts.length && step.phase !== "body") stage = checkStage(ctx, st, step);
     // 줄마다 하는 일이 다른 단계는 줄마다 그린다
     if (stage && !stage.lines && step.lines?.length && ctx.jack && ctx.plan) {
-      if (step.kind === "flash" && /어댑터/.test(step.lines[0])) stage = { ...stage, lines: [jackPower(ctx, st, !/꽂은 채/.test(step.lines[0])), stage] };
+      if (step.kind === "flash" && /어댑터/.test(step.lines[0])) stage = { ...stage, lines: step.lines.map((_, i) => (i ? stage : jackPower(ctx, st, !/꽂은 채/.test(step.lines![0])))) };
       else if (step.id === "check:together") stage = { ...stage, lines: step.lines.map((line) => (/꽂아요\.$/.test(line) ? jackPower(ctx, st) : checkStage(ctx, st, { ...step, id: "check:line", title: "", action: line, lines: undefined, doneLook: "", check: undefined }))) };
     }
     if (b?.bus) st.bus = [...(st.bus ?? []), b.bus];
@@ -702,7 +741,7 @@ export function wireStages(project: P, steps: GuideStep[], o: { wearable: boolea
     if (b?.wires) st.wires.push(...b.wires.map((w) => ({ ...w, step: step.id })));
     // 꽂은 서보도 다 이은 모습(확인·전원)에 드라이버와 함께 보인다
     if (step.plug?.kind === "servo") { st.plugs.push(step.plug); const p = servoPlugs(project).get(step.plug.servo); if (p) for (const [k, color] of [["sig", "orange"], ["plus", "red"], ["gnd", "black"]] as const) if (p.pins[k]) st.wires.push({ from: { pin: p.pins[k]! }, to: { pin: p.to.sig }, color, step: step.id }); }
-    if (stage) out[step.id] = stage;
+    if (stage) { out[step.id] = stage; const each = stage.lines ? null : lineStages(ctx, step, stage, step.phase !== "body"); if (each) lined[step.id] = each; }
   }
   return out;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { ComputerRole, HowTo } from "../../lib/build-guide/types";
+import type { ComputerRole, HowTo, HowToItem } from "../../lib/build-guide/types";
 import { IconCheck } from "./icons";
 import s from "./build-guide.module.css";
 
@@ -20,7 +20,7 @@ const Lan = ({ x }: { x: number }) => <g transform={`translate(${x} 0)`} {...INK
 
 /** 한눈에: 무엇에서 무엇으로 가는 일인지 */
 function Art({ role, lan }: { role?: ComputerRole; lan?: boolean }) {
-  const label = role === "os_image" ? "노트북에서 microSD 카드로" : role === "login" ? (lan ? "노트북에서 랜선으로 이은 기기에" : "노트북에서 와이파이로 기기에") : role === "setup" ? "노트북의 파일을 기기로" : "기기를 다시 켜서 확인";
+  const label = role === "os_image" ? "노트북에서 microSD 카드로" : role === "login" ? (lan ? "노트북에서 랜선으로 이은 기기에" : "노트북에서 와이파이로 기기에") : role === "setup" ? "노트북에서 기기로" : "기기를 다시 켜서 확인";
   return (
     <svg className={s.howArt} viewBox="0 0 220 58" role="img" aria-label={label}>
       {role === "os_image" && <><Laptop x={20} /><Arrow x={92} /><Card x={130} /></>}
@@ -48,32 +48,64 @@ function Copy({ text }: { text: string }) {
   );
 }
 
-export default function HowToCard({ howto, role, projectId }: { howto: HowTo; role?: ComputerRole; projectId?: string }) {
+/** Imager에서 고르는 화면 셋을 본뜬 그림. 실제 화면을 찍은 것이 아니라서 '그림'이라고 적는다 */
+function ImagerPic({ pic, pick }: { pic: NonNullable<HowToItem["pic"]>; pick?: string }) {
+  const view = {
+    imager_device: { at: 0, title: "Device · 기기", rows: [pick ?? "Raspberry Pi 5", "Raspberry Pi 4", "Raspberry Pi Zero 2 W"] },
+    imager_os: { at: 1, title: "OS · 운영체제", rows: /Lite/.test(pick ?? "") ? ["Raspberry Pi OS (64-bit)", pick!, "Raspberry Pi OS (32-bit)"] : [pick ?? "Raspberry Pi OS (64-bit)", "Raspberry Pi OS (32-bit)", "Raspberry Pi OS (other)"] },
+    imager_storage: { at: 2, title: "Storage · 저장 장치", rows: [`${pick ?? "microSD 카드"} · 카드의 크기(GB)`] }
+  }[pic];
+  const chosen = Math.max(0, view.rows.indexOf(pick ?? "")), tabs = ["Device", "OS", "Storage"];
+  return (
+    <figure className={s.howPicWrap}>
+      <svg className={s.howPic} viewBox="0 0 340 150" role="img" aria-label={`${view.title}에서 ${view.rows[chosen]} 고르기`} fontFamily="inherit">
+        <rect width="340" height="20" fill="#eceff0" /><circle cx="12" cy="10" r="3" fill="#c3c9cb" /><circle cx="22" cy="10" r="3" fill="#c3c9cb" /><text x="170" y="14" textAnchor="middle" fontSize="9.5" fill="#5d6668">Raspberry Pi Imager</text>
+        <rect y="20" width="80" height="130" fill="#f6f7f7" />
+        {tabs.map((t, i) => <g key={t}><rect x="6" y={28 + i * 24} width="68" height="19" rx="4" fill={i === view.at ? "#1f7a6b" : "none"} /><text x="14" y={41 + i * 24} fontSize="10.5" fill={i === view.at ? "#fff" : "#7b8486"}>{t}</text></g>)}
+        <text x="92" y="37" fontSize="11.5" fontWeight="700" fill="#22292b">{view.title}</text>
+        {view.rows.map((r, i) => <g key={r}><rect x="92" y={45 + i * 24} width="236" height="20" rx="4" fill={i === chosen ? "#fff3e2" : "#fff"} stroke={i === chosen ? "#e8862e" : "#dfe3e4"} strokeWidth={i === chosen ? 2 : 1} /><text x="100" y={59 + i * 24} fontSize="10.5" fill="#22292b">{r}</text></g>)}
+        <rect x="280" y="124" width="48" height="19" rx="4" fill="#1f7a6b" /><text x="304" y="137" textAnchor="middle" fontSize="10.5" fill="#fff">Next</text>
+      </svg>
+      <figcaption>알아보기 쉽게 그린 그림이에요. 실제 화면과 조금 달라요.</figcaption>
+    </figure>
+  );
+}
+
+function Items({ items, projectId }: { items: HowToItem[]; projectId?: string }) {
   // 파일만 있는 줄은 앞 줄에 딸린 내려받기 목록이다(번호를 따로 주지 않는다)
-  const fileOnly = (i: number) => !!howto.items[i].file && !howto.items[i].copy && !howto.items[i].link && i > 0 && howto.items.slice(0, i).some((x) => !x.file) && howto.items[i - 1] && (!!howto.items[i - 1].file || /내려받/.test(howto.items[i - 1].text));
+  const fileOnly = (i: number) => !!items[i].file && !items[i].copy && !items[i].link && i > 0 && items.slice(0, i).some((x) => !x.file) && items[i - 1] && (!!items[i - 1].file || /내려받/.test(items[i - 1].text));
   let n = 0;
+  return (
+    <ol className={s.howList}>
+      {items.map((item, i) => {
+        const href = item.file && projectId ? `/api/projects/${encodeURIComponent(projectId)}/workbench/${encodeURIComponent(item.file.itemId)}` : null;
+        if (fileOnly(i)) return <li key={i} className={s.howFile}><a href={href ?? "#"} download={item.file!.name}>{item.file!.name}</a><span>{item.text}</span></li>;
+        n += 1;
+        return (
+          <li key={i}>
+            <b aria-hidden="true">{n}</b>
+            <div>
+              <p>{item.text}</p>
+              {item.pic && <ImagerPic pic={item.pic} pick={item.pick} />}
+              {item.copy && <Copy text={item.copy} />}
+              {item.link && <a className={s.howLink} href={item.link.url} target="_blank" rel="noreferrer noopener">{item.link.label}</a>}
+              {item.file && href && <a className={s.howLink} href={href} download={item.file.name}>{item.file.name} 내려받기</a>}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+export default function HowToCard({ howto, role, projectId }: { howto: HowTo; role?: ComputerRole; projectId?: string }) {
   return (
     <div className={s.how} data-role={role ?? ""}>
       <Art role={role} lan={howto.net === "lan"} />
       {howto.intro?.length ? <ul className={s.howIntro}>{howto.intro.map((line) => <li key={line}>{line}</li>)}</ul> : null}
-      <ol className={s.howList}>
-        {howto.items.map((item, i) => {
-          const href = item.file && projectId ? `/api/projects/${encodeURIComponent(projectId)}/workbench/${encodeURIComponent(item.file.itemId)}` : null;
-          if (fileOnly(i)) return <li key={i} className={s.howFile}><a href={href ?? "#"} download={item.file!.name}>{item.file!.name}</a><span>{item.text}</span></li>;
-          n += 1;
-          return (
-            <li key={i}>
-              <b aria-hidden="true">{n}</b>
-              <div>
-                <p>{item.text}</p>
-                {item.copy && <Copy text={item.copy} />}
-                {item.link && <a className={s.howLink} href={item.link.url} target="_blank" rel="noreferrer noopener">{item.link.label}</a>}
-                {item.file && href && <a className={s.howLink} href={href} download={item.file.name}>{item.file.name} 내려받기</a>}
-              </div>
-            </li>
-          );
-        })}
-      </ol>
+      {howto.needs?.length ? <ul className={s.howNeeds} aria-label="필요한 계정"><b>필요한 계정 {howto.needs.length}개</b>{howto.needs.map((x) => <li key={x.name}><span><b>{x.name}</b> · {x.why}</span>{x.note && <small>{x.note}</small>}</li>)}</ul> : null}
+      <Items items={howto.items} projectId={projectId} />
+      {howto.fallback && <details className={s.howElse}><summary>{howto.fallback.title}</summary><Items items={howto.fallback.items} projectId={projectId} /></details>}
     </div>
   );
 }

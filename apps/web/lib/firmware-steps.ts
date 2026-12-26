@@ -10,7 +10,7 @@ export type Symptom = { id: string; symptom: string; next: string[] };
 
 const CABLE: EasyStep = {
   id: "cable",
-  do: "데이터를 주고받는 USB 케이블을 하나 골라요. 휴대폰을 컴퓨터에 꽂았을 때 사진 폴더가 열리던 케이블이면 좋아요.",
+  do: "USB 데이터 케이블을 하나 골라요. 충전만 되는 케이블은 안 돼요. 휴대폰을 컴퓨터에 꽂았을 때 사진 폴더가 열리던 케이블이면 좋아요.",
   see: "케이블 한쪽은 컴퓨터에, 다른 쪽은 보드에 맞는 모양이에요.",
   picture: "그림 자리: 데이터 케이블과 충전 전용 케이블을 나란히 놓은 사진(충전 전용은 더 가늘고 짧은 경우가 많아요)",
   tip: "충전기에 딸려 온 케이블은 충전만 되고 데이터가 안 가는 경우가 많아요. 보드에 불은 켜지는데 컴퓨터가 못 알아보면 대부분 이 케이블 때문이에요."
@@ -55,17 +55,19 @@ export function webSteps(board: BoardFlash): EasyStep[] {
 }
 
 /** Arduino IDE로 올리는 길 (크롬·엣지가 아니거나, 연결 앱이 꺼졌거나, ESP32가 아닌 보드) */
-export function ideSteps(catalogId: string | undefined, board: BoardFlash | null): EasyStep[] {
+export function ideSteps(catalogId: string | undefined, board: BoardFlash | null, o: { /** 코드가 작업 공간에 있다: 파일 여러 개가 한 폴더에 함께 있어야 한다 */ folder?: boolean } = {}): EasyStep[] {
   const g = uploadGuideFor(catalogId);
   const steps: EasyStep[] = [
     { id: "install", do: "arduino.cc/en/software 에서 Arduino IDE를 내려받아 설치하고 열어요.", see: "왼쪽에 아이콘 줄이 있고 가운데에 setup, loop가 적힌 창이 열려요.", picture: "그림 자리: Arduino IDE 첫 화면" }
   ];
   if (g?.managerUrl) steps.push({ id: "manager-url", do: `메뉴의 파일 → 기본 설정(맥은 Arduino IDE → 설정)을 열고, ‘추가 보드 관리자 URL’ 칸에 아래 주소를 붙여 넣고 확인을 눌러요: ${g.managerUrl}`, see: "창이 닫혀요. 아래쪽에 무언가 내려받는 글이 잠깐 보여요.", picture: "그림 자리: 기본 설정 창의 ‘추가 보드 관리자 URL’ 칸" });
   if (g) steps.push({ id: "core", do: `왼쪽 두 번째 아이콘(보드 관리자)을 누르고 검색칸에 “${g.package.split(" ")[0]}”를 쳐서 ‘${g.package}’의 설치 버튼을 눌러요.`, see: "‘설치됨(INSTALLED)’ 글자가 보여요. 몇 분 걸릴 수 있어요.", picture: "그림 자리: 보드 관리자에서 설치 버튼" });
+  if (g?.library) steps.push({ id: "library", do: `왼쪽 책 모양 아이콘(라이브러리 관리자)을 누르고 “${g.library}”를 찾아 설치 버튼을 눌러요. 함께 설치할지 물으면 ‘모두 설치(INSTALL ALL)’를 눌러요.`, see: "‘설치됨(INSTALLED)’ 글자가 보여요.", picture: "그림 자리: 라이브러리 관리자" });
   steps.push(CABLE, plug(board));
   if (g) steps.push({ id: "select", do: `위쪽 메뉴에서 ${g.select} 를 차례로 골라요.`, see: "창 위쪽의 보드 이름 칸에 고른 보드가 보여요.", picture: "그림 자리: 도구 메뉴의 보드 고르기" });
   steps.push({ id: "port", do: `도구 → 포트에서 보드를 골라요. ${g?.port ?? ""}`.trim(), see: "포트 옆에 체크 표시가 생겨요.", picture: "그림 자리: 도구 → 포트 메뉴", tip: "어느 것인지 모르면 케이블을 뽑았다 꽂으면서 생겼다 사라지는 것을 골라요." });
-  steps.push({ id: "paste", do: "달그락 ‘파일’에서 펌웨어(.ino)를 열어 내용을 모두 복사하고, IDE 창의 글을 모두 지운 뒤 붙여 넣어요.", see: "IDE 창에 달그락이 만든 코드가 보여요.", picture: "그림 자리: 코드를 붙여 넣은 IDE" });
+  if (o.folder) steps.push({ id: "paste", do: "컴퓨터에서 만들기 탭의 ‘코드 보기’를 열어 ‘묶음 내려받기 (zip)’를 받고 압축을 풀어요. firmware 폴더 안의 .ino 파일을 두 번 눌러요. 옆의 파일도 함께 쓰니 폴더째 둬요.", see: "IDE 창에 달그락이 만든 코드가 보이고, 위쪽에 파일 이름이 여러 개 보여요.", picture: "그림 자리: 압축을 푼 firmware 폴더" });
+  else steps.push({ id: "paste", do: "달그락 ‘파일’에서 펌웨어(.ino)를 열어 내용을 모두 복사하고, IDE 창의 글을 모두 지운 뒤 붙여 넣어요.", see: "IDE 창에 달그락이 만든 코드가 보여요.", picture: "그림 자리: 코드를 붙여 넣은 IDE" });
   steps.push({ id: "upload", do: "위쪽의 오른쪽 화살표(→, 업로드) 버튼을 눌러요.", see: "아래쪽에 글이 쭉 올라가다가 ‘업로드 완료(Done uploading)’ 또는 ‘Hard resetting’이 보여요.", picture: "그림 자리: 업로드 버튼에 동그라미" });
   if (board?.bootButton) steps.push({ id: "boot", do: `아래쪽에 ‘Connecting……’이 계속 찍히면: ${board.bootButton.how}`, see: "‘Writing at …’ 줄이 올라가기 시작해요.", picture: `그림 자리: ${board.boardName}의 ${board.bootButton.name} 버튼` });
   steps.push({ id: "monitor", do: `오른쪽 위의 돋보기 아이콘(시리얼 모니터)을 누르고, 아래쪽 속도 칸을 ${board?.baud ?? 115200} baud로 맞춰요.`, see: "보드가 보내는 줄이 한 줄씩 나와요. 아래 ‘기대하는 줄’과 같은지 봐요.", picture: "그림 자리: 시리얼 모니터와 속도 칸" });

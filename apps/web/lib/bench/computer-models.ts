@@ -51,8 +51,9 @@ export function boardPrims(): Prim[] {
 
 export const CARD = { width: 15, depth: 11, thickness: 1 };
 /** 메모리 카드: 긴 쪽이 보드 안으로 들어간다. 금색 접점은 한쪽 면의 안쪽 끝 */
+/** 메모리 카드: 금색 접점이 위(+z), 상표가 아래. 꽂을 때는 접점이 보드를 본다(상표가 보드 바깥을 본다. raspberrypi.com 시작 안내) */
 export function cardPrims(): Prim[] {
-  return [{ id: "card", at: [7.5, 5.5, 0.5], size: [15, 11, 1], color: "#30343a" }, { id: "card-pads", at: [3, 5.5, 1.02], size: [5, 9, 0.1], color: GOLD }, { id: "card-mark", at: [10.5, 5.5, 1.02], size: [7, 7, 0.1], color: "#c8423a" }];
+  return [{ id: "card", at: [7.5, 5.5, 0.5], size: [15, 11, 1], color: "#30343a" }, { id: "card-pads", at: [3, 5.5, 1.02], size: [5, 9, 0.1], color: GOLD }, { id: "card-mark", at: [7.5, 5.5, -0.02], size: [7, 7, 0.1], color: "#c8423a" }];
 }
 
 export type CaseSize = { width: number; depth: number; height: number };
@@ -208,10 +209,10 @@ export function computerStage(input: StageInput): Stage {
       const slot = add(b, f.sd.at);
       const cardAt: Vec = [-1.5, slot[1] - CARD.depth / 2, slot[2] - 0.5];
       return {
-        view: "card", items: [{ id: "case-base", prims: caseBasePrims(c), at: [0, 0, 0], dim: true }, { id: "board", prims: boardPrims(), at: b }, { id: "card", prims: flipPrims(cardPrims(), CARD.depth, CARD.thickness), at: cardAt, from: [cardAt[0] - 24, cardAt[1], cardAt[2]] }],
+        view: "card", items: [{ id: "case-base", prims: caseBasePrims(c), at: [0, 0, 0], dim: true }, { id: "board", prims: boardPrims(), at: b }, { id: "card", prims: cardPrims(), at: cardAt, from: [cardAt[0] - 24, cardAt[1], cardAt[2]] }],
         marks: [{ at: slot, size: add(f.sd.size, [1, 1, 1]) }], arrows: [{ from: [-24, slot[1] - 13, slot[2]], to: [-4, slot[1] - 13, slot[2]] }],
         // 이름표는 카드와 자리를 가리지 않게 위와 아래로 뺀다
-        labels: [{ at: [slot[0] - 4, slot[1], slot[2] + 20], text: f.sd.label, tone: "do" }, { at: [-14, slot[1] - 20, slot[2] - 9], text: n.card ?? "microSD 카드", tone: "part" }, { at: [slot[0] + 13, slot[1] - 8, slot[2] + 3], text: n.board, tone: "part" }],
+        labels: [{ at: [slot[0] - 4, slot[1], slot[2] + 20], text: f.sd.label, tone: "do" }, { at: [-14, slot[1] - 20, slot[2] - 9], text: "금색 면이 위(보드 쪽)", tone: "do" }, { at: [slot[0] + 13, slot[1] - 8, slot[2] + 3], text: n.board, tone: "part" }],
         look: { center: [-4, slot[1] - 1, slot[2] + 2], radius: 30, dir: [-0.8, -0.75, 0.62] }
       };
     }
@@ -220,9 +221,9 @@ export function computerStage(input: StageInput): Stage {
     const slot = flipPoint(f.sd.at, PI5.depth, h);
     const cardAt: Vec = [-2.5, slot[1] - CARD.depth / 2, slot[2] + 0.4];
     return {
-      view: "card", items: [{ id: "board", prims: flipPrims(boardPrims(), PI5.depth, h), at: [0, 0, 0] }, { id: "card", prims: cardPrims(), at: cardAt, from: [cardAt[0] - 30, cardAt[1], cardAt[2]] }],
+      view: "card", items: [{ id: "board", prims: flipPrims(boardPrims(), PI5.depth, h), at: [0, 0, 0] }, { id: "card", prims: flipPrims(cardPrims(), CARD.depth, CARD.thickness), at: cardAt, from: [cardAt[0] - 30, cardAt[1], cardAt[2]] }],
       marks: [{ at: slot, size: add(f.sd.size, [1, 1, 1]) }], arrows: [{ from: [-28, slot[1], slot[2] + 8], to: [-4, slot[1], slot[2] + 8] }],
-      labels: [{ at: [slot[0] + 4, slot[1], slot[2] + 16], text: f.sd.label, tone: "do" }, { at: [-22, slot[1] - 12, slot[2] + 10], text: n.card ?? "microSD 카드", tone: "part" }, { at: [60, 40, h + 10], text: `${n.board} (뒤집은 모습)`, tone: "part" }],
+      labels: [{ at: [slot[0] + 4, slot[1], slot[2] + 16], text: f.sd.label, tone: "do" }, { at: [-22, slot[1] - 12, slot[2] + 10], text: "금색 면이 아래(보드 쪽)", tone: "do" }, { at: [60, 40, h + 10], text: `${n.board} (뒤집은 모습)`, tone: "part" }],
       look: { center: [14, slot[1], h - 4], radius: 46, dir: [-0.5, -0.8, 0.9] }
     };
   }
@@ -248,10 +249,14 @@ export function computerStage(input: StageInput): Stage {
       view: "fan", items: [
         ...(input.hasCase ? [{ id: "case-base", prims: caseBasePrims(c), at: [0, 0, 0] as Vec }] : []), { id: "board", prims: boardPrims(), at: b },
         ...(input.hasCase ? [{ id: "case-lid", prims: flipPrims(caseLidPrims(c, true), c.depth, lidH), at: lidAt }] : [{ id: "fan-only", prims: [{ id: "fan-frame", at: [15, 15, 3.5] as Vec, size: [30, 30, 7] as Vec, color: "#2c2e33" }], at: add(b, [28, 70, 0]) }]),
+        // 단자를 덮고 있던 작은 보호 덮개: 빼서 옆에 둔 모습
+        { id: "fan-cap", prims: [{ id: "cap", at: [3, 2, 1.2], size: [6, 4, 2.4], color: "#2c2e33" }], at: add(fanAt, [9, -14, 0]) },
         { id: "fan-plug", prims: plug, at: plugAt, from: add(plugAt, [0, 0, 14]) }
       ],
       marks: [{ at: fanAt, size: add(f.fan.size, [2, 2, 2]) }], arrows: [{ from: add(fanAt, [0, -3, 26]), to: add(fanAt, [0, -3, 9]) }],
-      labels: [{ at: add(fanAt, [14, -10, 14]), text: f.fan.label, tone: "do" }, { at: add(fanAt, [-20, 2, 22]), text: "팬 선의 흰 커넥터", tone: "part" }, ...(input.hasCase ? [{ at: [c.width / 2 - 6, lidAt[1] + c.depth / 2, lidH + 10] as Vec, text: "뚜껑 안쪽의 팬", tone: "part" as const }] : [])],
+      labels: [{ at: add(fanAt, [14, -10, 14]), text: f.fan.label, tone: "do" }, { at: add(fanAt, [-20, 2, 22]), text: "팬 선의 흰 커넥터", tone: "part" }, { at: add(fanAt, [14, -20, 2]), text: "빼 둔 보호 덮개", tone: "part" }],
+      // 작은 커넥터라 단자 둘레만 크게 본다
+      near: [add(fanAt, [-24, -26, -4]), add(fanAt, [26, 16, 28])],
       look: { center: [c.width / 2 + 4, c.depth * 0.95, 6], radius: 92, dir: [0.35, -1, 1.1] }
     };
   }

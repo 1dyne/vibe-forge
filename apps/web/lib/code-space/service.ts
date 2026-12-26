@@ -24,6 +24,11 @@ function serialized<T>(projectId: string, operation: () => Promise<T>): Promise<
   return next;
 }
 
+/** 서버가 회로에서 만들어 두는 파일(핀 정의·약속 코드·번호·열쇠 자리). 사람이나 대장이 쓴 프로그램이 아니다 */
+const SERVER_MADE = /(^|\/)(dalgrak_[\w-]+|contract_\w+|unit_config|first-boot-setup)\.\w+$/;
+/** 돌릴 프로그램이 하나도 없는가: 서버가 만든 파일을 빼고, 빈 줄과 주석만 있는 파일은 빈 파일로 센다 */
+export const blankCode = (files: Array<{ path: string; content: string }>): boolean => files.filter((f) => /\.(py|ino|cpp|cc|c|h|hpp|m?js|ts|sh|html)$/i.test(f.path) && !SERVER_MADE.test(f.path)).every((f) => !f.content.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").some((l) => l.trim() && !/^\s*(#(?!include|define)|\/\/)/.test(l)));
+
 function metaFor(space: CodeSpace, project: LocalProject, previous: CodeSpaceMeta, now: Date): CodeSpaceMeta {
   const { units: _old, ...rest } = previous;
   const mains = unitMains(space, project);
@@ -31,7 +36,7 @@ function metaFor(space: CodeSpace, project: LocalProject, previous: CodeSpaceMet
   const scopes = scopesOf(project);
   const lead = mains ? (scopes.find((s) => compileNote(s).compilable && mains[s.unit.id]?.main) ?? scopes.find((s) => mains[s.unit.id]?.main)) : null;
   const units = mains ? Object.fromEntries(Object.entries(mains).map(([id, main]) => [id, { ...main, ...(previous.units?.[id]?.lastCompile ? { lastCompile: previous.units[id].lastCompile } : {}) }])) : undefined;
-  return { ...rest, updatedAt: now.toISOString(), files: space.files.length, bytes: totalBytes(space), pins: pinDefs(space), uses: usesOf(space, project), firmware: mains ? (lead ? mains[lead.unit.id] : { main: null, version: null }) : firmwareMain(space), ...(units ? { units } : {}) };
+  return { ...rest, updatedAt: now.toISOString(), files: space.files.length, bytes: totalBytes(space), blank: blankCode(space.files), pins: pinDefs(space), uses: usesOf(space, project), firmware: mains ? (lead ? mains[lead.unit.id] : { main: null, version: null }) : firmwareMain(space), ...(units ? { units } : {}) };
 }
 
 export type Opened = { project: LocalProject; space: CodeSpace; meta: CodeSpaceMeta };

@@ -129,7 +129,7 @@ export function decideFlashPath(env: FlashEnv): FlashPath {
   // 컴파일은 연결 앱이 켜져 있으면 연결 앱이, 아니면 서버가 한다. 둘 다 안 될 때만 막힌다
   // 올릴 수 있는 보드·브라우저·코드가 다 있는데 바꿔 줄 곳만 없으면: 기다렸다 다시 시도한다(Arduino IDE 12단계를 내밀지 않는다)
   if (!reasons.length && !env.helperOnline && !env.serverCompile) return { path: "wait", title: FLASH_WAIT.title, reasons: [FLASH_WAIT.reason], fix: null };
-  if (!env.helperOnline && !env.serverCompile) add("지금은 서버에서 이 보드의 펌웨어를 만들 수 없는데, 컴퓨터의 달그락 연결 앱이 꺼져 있어요. 코드를 보드가 알아듣는 형태로 바꾸는 일(컴파일)을 맡을 곳이 없어요.", "연결 앱을 켜면 이 화면이 알아서 바뀌어요.");
+  if (env.board && !env.helperOnline && !env.serverCompile) add("지금은 서버에서 이 보드의 펌웨어를 만들 수 없는데, 컴퓨터의 달그락 연결 앱이 꺼져 있어요. 코드를 보드가 알아듣는 형태로 바꾸는 일(컴파일)을 맡을 곳이 없어요.", "연결 앱을 켜면 이 화면이 알아서 바뀌어요.");
   if (!reasons.length) return { path: "web", title: "이 화면에서 바로 올릴 수 있어요", reasons: [], fix: null };
   return { path: "ide", title: "지금은 Arduino IDE로 올리는 길을 안내할게요", reasons, fix };
 }

@@ -102,7 +102,7 @@ describe("딸린 물건은 꽂고 끼우는 것이다", () => {
   });
   it("터미널 도우미 기기: 연결 앱을 까는 순서가 카드에 있고, 시작 명령을 '못 정했다'고 하지 않는다", () => {
     const setup = steps.find((s) => s.role === "setup")!;
-    expect(setup.title).toBe("도우미 깔기");
+    expect(setup.title).toBe("달그락 연결 앱 깔기");
     const copies = setup.howto!.items.map((i) => i.copy ?? "");
     expect(copies[0]).toMatch(/^curl -fsSL https:\/\/raw\.githubusercontent\.com\/1dyne\/dalgrak-helper\/main\/install\/install\.sh \| .*bash$/);
     expect(copies.some((c) => /autostart on$/.test(c))).toBe(true);

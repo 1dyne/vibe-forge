@@ -1,6 +1,6 @@
 import type { AssemblyStep, CircuitComponent, LocalProject } from "../project-types";
 import { INTERFACE_LABEL, linuxOf } from "../unit-setup";
-import { deviceCodeMade, HELPER_LINUX_AUTOSTART, HELPER_LINUX_INSTALL, isLanCable, SETUP_FILE, setupItemId, usesLan, wantsHelper } from "../linux-device";
+import { deviceCodeMade, HELPER_ACCOUNTS, HELPER_LINUX_AUTOSTART, HELPER_LINUX_INSTALL, HELPER_LINUX_STATUS, HELPER_NAME, HELPER_STEP, isLanCable, SETUP_FILE, setupItemId, usesLan, wantsHelper } from "../linux-device";
 import { unitsOf, type DesignUnit } from "../units";
 import type { ComputerRole, GuideStep, HowTo } from "./types";
 
@@ -217,6 +217,8 @@ export function fixComputerOrder<T extends Pick<GuideStep, "id" | "role" | "kind
 export const IMAGER_URL = "https://www.raspberrypi.com/software/";
 const USER = "<사용자이름>";
 
+const boardOf = (plan: ComputerPlan) => plan.unit.board.replace(/\s*\(.*\)$/, "").replace(/\s*\d+\s*GB\b/i, "").trim();
+
 export function osImageHowTo(plan: ComputerPlan): HowTo {
   const card = plan.parts.find((p) => p.kind === "storage")?.name ?? "microSD 카드";
   return {
@@ -224,9 +226,9 @@ export function osImageHowTo(plan: ComputerPlan): HowTo {
     items: [
       { text: "노트북에서 Raspberry Pi Imager(공식 프로그램)를 내려받아 설치하고 열어요.", link: { url: IMAGER_URL, label: "Imager 내려받기 (공식)" } },
       { text: `${card}를 ${plan.hasReader ? "카드 리더에 끼워 노트북에 꽂아요." : "노트북에 꽂아요. 카드 구멍이 없으면 카드 리더를 써요."}` },
-      { text: `기기(Device)에서 '${plan.unit.board.replace(/\s*\(.*\)$/, "").replace(/\s*\d+\s*GB\b/i, "").trim()}'를 고르고 Next를 눌러요.` },
-      { text: plan.desktop ? "운영체제(OS)에서 'Raspberry Pi OS (64-bit)'를 고르고 Next를 눌러요. 이름에 Lite가 붙은 것은 고르지 않아요." : "운영체제(OS)에서 'Raspberry Pi OS (other)' → 'Raspberry Pi OS Lite (64-bit)'를 고르고 Next를 눌러요." },
-      { text: `저장 장치(Storage)에서 방금 꽂은 ${card}를 고르고 Next를 눌러요. 고른 것의 내용은 다 지워져요.` },
+      { text: `기기(Device)에서 '${boardOf(plan)}'를 고르고 Next를 눌러요.`, pic: "imager_device", pick: boardOf(plan) },
+      { text: plan.desktop ? "운영체제(OS)에서 'Raspberry Pi OS (64-bit)'를 고르고 Next를 눌러요. 이름에 Lite가 붙은 것은 고르지 않아요." : "운영체제(OS)에서 'Raspberry Pi OS (other)' → 'Raspberry Pi OS Lite (64-bit)'를 고르고 Next를 눌러요.", pic: "imager_os", pick: plan.desktop ? "Raspberry Pi OS (64-bit)" : "Raspberry Pi OS Lite (64-bit)" },
+      { text: `저장 장치(Storage)에서 방금 꽂은 ${card}를 고르고 Next를 눌러요. 고른 것의 내용은 다 지워져요. 크기(GB)가 내 카드와 같은지 봐요.`, pic: "imager_storage", pick: card },
       { text: "기기 이름(Hostname) 칸에 아래 글자를 넣고 Next를 눌러요.", copy: plan.hostname },
       { text: "지역(Localisation)에서 Seoul을 고르고 Next를 눌러요." },
       { text: "사용자 이름(영문 소문자)과 비밀번호를 정해 넣고 Next를 눌러요. 나중에 두 번 더 쓰니 종이에 적어 둬요. 달그락 대화에는 적지 않아요." },
@@ -244,29 +246,50 @@ export function loginHowTo(plan: ComputerPlan): HowTo {
     items: [
       { text: "전원을 꽂고 2~3분 기다려요. 처음 켤 때는 오래 걸려요." },
       { text: "노트북에서 터미널을 열어요. 윈도우는 시작 메뉴에서 PowerShell, 맥은 터미널을 찾아요." },
-      { text: "아래를 쳐서 기기가 보이는지 봐요. 답이 줄줄이 오면 보이는 거예요. Ctrl+C로 멈춰요.", copy: `ping ${plan.hostname}.local` },
-      { text: `아래를 쳐서 들어가요. ${USER} 자리는 카드를 만들 때 정한 사용자 이름으로 바꿔요.`, copy: `ssh ${USER}@${plan.hostname}.local` },
+      { text: "글은 복사해서 붙여 넣으면 돼요. 윈도우 PowerShell은 창 안에서 마우스 오른쪽 단추, 맥은 ⌘V를 눌러요. 붙인 뒤 Enter를 눌러요." },
+      { text: "아래를 붙여 넣어 기기가 보이는지 봐요. 답이 줄줄이 오면 보이는 거예요. Ctrl+C로 멈춰요.", copy: `ping ${plan.hostname}.local` },
+      { text: `아래를 쳐서 들어가요. ${USER} 자리는 <와 >까지 지우고 카드를 만들 때 정한 사용자 이름으로 바꿔요.`, copy: `ssh ${USER}@${plan.hostname}.local` },
       { text: "처음에는 이 기기를 믿을지 물어요. yes를 치고 Enter를 눌러요." },
       { text: "비밀번호를 물으면 카드를 만들 때 정한 비밀번호를 치고 Enter를 눌러요. 치는 동안 글자가 안 보여도 들어가고 있어요." }
-    ]
+    ],
+    fallback: { title: `${plan.hostname}.local을 못 찾는다고 나오면`, items: [
+      { text: "3분 더 기다렸다가 한 번 더 해 봐요. 처음 켤 때는 준비가 길어요." },
+      { text: `공유기 앱이나 공유기 관리 화면에서 '연결된 기기'를 열고 ${plan.hostname} 옆의 숫자를 찾아요. 192.168.0.12처럼 점으로 나뉜 숫자예요.` },
+      { text: "그 숫자를 이름 대신 넣어 들어가요. 뒤의 단계에서도 .local이 붙은 이름 자리에 이 숫자를 써요.", copy: `ssh ${USER}@192.168.0.12` },
+      { text: `목록에 ${plan.hostname}이 없으면 ${plan.wifi ? "카드를 만들 때 넣은 와이파이 이름과 비밀번호를 다시 봐요" : "랜선 양쪽 끝과 랜 단자 옆 불을 봐요"}.` }
+    ] }
   };
 }
 
-/** 달그락 연결 앱(터미널 도우미)을 까는 순서. 설치는 글자 창에서, 로그인은 이 기기의 바탕 화면을 노트북에 띄워 놓고 한다 */
+/** 달그락 연결 앱을 까는 순서. 설치는 글자 창에서, 로그인은 이 기기의 바탕 화면을 노트북에 띄워 놓고 한다. 앱 말고 기기에 넣을 코드가 따로 있으면(드물다) 같은 카드의 맨 뒤에 잇는다 */
 export function helperSetupHowTo(plan: ComputerPlan): HowTo {
   return {
-    intro: ["달그락 터미널 도우미를 깔고 로그인해요.", "로그인은 이 기기의 바탕 화면에서 해요. 모니터 없이, 노트북 브라우저에 그 바탕 화면을 띄워요."],
+    intro: [`${HELPER_NAME}을 깔고 로그인해요.`, "로그인은 이 기기의 바탕 화면에서 해요. 모니터 없이, 노트북 브라우저에 그 바탕 화면을 띄워요."],
+    needs: HELPER_ACCOUNTS,
     items: [
       { text: "기기에 들어간 글자 창에 아래를 붙여 넣어요. '설치만 하고 마쳤어요'가 보이면 돼요.", copy: HELPER_LINUX_INSTALL },
-      { text: "켜질 때마다 도우미가 함께 켜지게 해요.", copy: HELPER_LINUX_AUTOSTART },
+      { text: `켜질 때마다 ${HELPER_NAME}이 함께 켜지게 해요.`, copy: HELPER_LINUX_AUTOSTART },
       { text: "바탕 화면 나눠 보기를 켜요.", copy: "rpi-connect on" },
-      { text: "아래를 치면 주소가 하나 나와요. 그 주소를 노트북 브라우저에서 열고 Raspberry Pi 계정으로 로그인해요. 계정이 없으면 거기서 만들어요.", copy: "rpi-connect signin" },
+      { text: "아래를 치면 주소가 하나 나와요. 그 주소를 노트북 브라우저에서 열고 Raspberry Pi 계정으로 로그인해요. 계정이 없으면 거기서 무료로 만들어요.", copy: "rpi-connect signin" },
       { text: `노트북 브라우저에서 Raspberry Pi Connect를 열어요. '${plan.hostname}' 옆의 Connect via에서 Screen sharing을 누르면 기기의 바탕 화면이 보여요.`, link: { url: "https://connect.raspberrypi.com/", label: "Raspberry Pi Connect 열기 (공식)" } },
-      { text: "그 바탕 화면에서 '달그락 연결 앱'을 두 번 눌러요. 실행할지 물으면 실행(Execute)을 눌러요." },
-      { text: "브라우저가 열리면 달그락에 로그인하고, 이어서 나오는 AI 계정에도 로그인해요. 달그락 화면의 연결이 '연결됨'으로 바뀌면 끝이에요." }
-    ]
+      { text: `그 바탕 화면에서 '${HELPER_NAME}'을 두 번 눌러요. 실행할지 물으면 실행(Execute)을 눌러요.` },
+      { text: "브라우저가 열리면 달그락에 로그인하고 허용을 눌러요." },
+      { text: "이어서 ChatGPT 화면이 나와요. ChatGPT 계정으로 로그인하고 허용을 눌러요. '준비됐어요'가 보이면 돼요." },
+      ...(plan.codeMade ? codeItems(plan) : [])
+    ],
+    fallback: { title: "바탕 화면이 안 보이면", items: [
+      { text: "모니터와 키보드·마우스를 한 번만 이 기기에 꽂아요. 모니터는 micro HDMI 단자에, 키보드와 마우스는 USB 단자에 꽂아요." },
+      { text: `모니터에 나온 바탕 화면에서 '${HELPER_NAME}'을 두 번 누르고 로그인을 끝내요. 다음부터는 모니터 없이 켜져요.` },
+      { text: "모니터에도 글자만 나오면 카드에 Lite가 들어간 거예요. '운영체제 카드 만들기'에서 이름에 Lite가 없는 것으로 다시 넣어요." }
+    ] }
   };
 }
+/** 만든 코드를 파일 하나로 옮겨 돌리는 줄 */
+const codeItems = (plan: ComputerPlan): HowTo["items"] => [
+  { text: "만든 코드도 넣어요. 노트북에 파일을 내려받아요.", file: { itemId: plan.setupItem, name: SETUP_FILE } },
+  { text: `노트북에서 터미널을 새로 열고 아래를 쳐요. ${USER} 자리는 내 사용자 이름으로 바꿔요.`, copy: `scp ~/Downloads/${SETUP_FILE} ${USER}@${plan.hostname}.local:` },
+  { text: "기기에 들어간 글자 창에서 아래를 쳐요. 맨 끝에 '다 됐어요'가 보이면 돼요.", copy: `bash ${SETUP_FILE}` }
+];
 
 export function setupHowTo(plan: ComputerPlan): HowTo {
   if (plan.helper) return helperSetupHowTo(plan);
@@ -305,31 +328,46 @@ export function roleText(role: ComputerRole, plan: ComputerPlan): Text {
   switch (role) {
     case "layout": return { title: "꺼내 놓기", action: "상자에서 꺼내 이름표와 맞춰 봐요.", doneLook: "빠진 것이 없어요.", mistake: "보드는 가장자리를 잡아요. 금속 핀과 칩을 손으로 누르지 않아요.", minutes: 5 };
     case "os_image": return { title: "카드에 운영체제 넣기", action: "노트북에서 microSD 카드에 운영체제를 넣어요.", doneLook: "쓰기가 끝났다는 창이 떠요.", mistake: "쓰다가 오류가 나면 카드를 뺐다가 끝까지 다시 꽂고, 다른 USB 구멍에 꽂아 봐요.", minutes: 20 };
-    case "insert_card": return { title: "카드 꽂기", action: `${board}를 뒤집어, 밑면 가장자리의 카드 자리에 microSD 카드를 끝까지 밀어 넣어요.`, lines: [`${board}를 뒤집어요. 밑면 한쪽 끝에 얇은 금속 카드 자리가 있어요.`, "카드의 금색 접점이 보드 쪽을 보게 해서 끝까지 밀어 넣어요."], doneLook: "카드가 보드 밖으로 조금만 나와 있어요.", mistake: "카드가 안 들어가면 뒤집혔어요. 억지로 밀지 않아요.", minutes: 2 };
-    case "seat_board": return { title: "보드 얹기", action: `케이스 바닥 틀에 ${board}를 얹어요.`, lines: [`케이스 바닥 틀에 ${board}를 얹어요.`, "USB·랜 단자와 전원 단자가 케이스의 구멍 쪽으로 가게 맞춰요."], doneLook: "보드가 흔들리지 않고 단자들이 구멍에 맞아요.", mistake: "보드가 뜨면 방향이 틀렸어요. 단자가 구멍 쪽을 향하는지 봐요.", minutes: 3 };
-    case "fan_cable": return { title: "팬 선 꽂기", action: "팬에서 나온 작은 흰 커넥터를 보드의 'FAN' 단자에 끝까지 꽂아요.", doneLook: "커넥터가 비스듬하지 않게 끝까지 들어갔어요.", mistake: "안 들어가면 커넥터를 뒤집어 봐요. 한 방향으로만 들어가요.", minutes: 2 };
+    case "insert_card": return { title: "카드 꽂기", action: `${board}를 뒤집어, 밑면 가장자리의 카드 자리에 microSD 카드를 끝까지 밀어 넣어요.`, lines: [`${board}를 뒤집어요. 밑면 한쪽 끝에 얇은 금속 카드 자리가 있어요.`, "카드의 금색 면이 보드를 보게 해서 끝까지 밀어 넣어요."], doneLook: "카드가 보드 밖으로 조금만 나와 있어요.", mistake: "카드가 안 들어가면 뒤집혔어요. 억지로 밀지 않아요.", minutes: 2 };
+    case "seat_board": return { title: "보드 얹기", action: `케이스 바닥 틀에 ${board}를 얹어요.`, lines: [`케이스 바닥 틀에 ${board}를 얹어요.`, "주황으로 표시한 단자들이 케이스의 구멍에 오게 맞춰요."], doneLook: "보드가 흔들리지 않고 단자들이 구멍에 맞아요.", mistake: "보드가 뜨면 방향이 틀렸어요. 단자가 구멍 쪽을 향하는지 봐요.", minutes: 3 };
+    case "fan_cable": return { title: "팬 선 꽂기", action: "팬 선의 작은 커넥터를 보드의 FAN 단자에 끝까지 꽂아요.", lines: ["보드에서 FAN 글자 옆의 작은 단자를 찾아요. 작은 보호 덮개가 끼워져 있으면 손톱으로 위로 뽑아요.", "팬 선의 작은 커넥터를 그 단자에 끝까지 꽂아요."], doneLook: "커넥터가 비스듬하지 않게 끝까지 들어갔어요.", mistake: "안 들어가면 커넥터를 뒤집어 봐요. 한 방향으로만 들어가요.", minutes: 2 };
     case "close_lid": return { title: "뚜껑 닫기", action: "뚜껑을 위에 맞추고 네 모서리를 눌러 끼워요.", doneLook: "뚜껑이 뜨지 않아요.", mistake: "안 닫히면 팬 선이 틈에 끼었는지 봐요.", minutes: 2 };
     case "power": return { title: lan ? "랜선·전원 꽂기" : "전원 꽂기", action: lan ? "랜선을 기기의 랜 단자와 공유기의 빈 구멍에 꽂아요." : adapter, ...(lan ? { lines: ["랜선을 기기의 랜 단자와 공유기의 빈 구멍에 꽂아요.", adapter] } : {}), doneLook: "보드의 초록 불이 깜빡여요.", mistake: "빨간 불만 켜지면 전원을 뽑고 microSD 카드가 끝까지 꽂혔는지 봐요.", minutes: lan ? 4 : 2 };
     case "login": return { title: "노트북에서 들어가 보기", action: "노트북의 글자 창에서 이 기기로 들어가요.", doneLook: `글자 창의 맨 앞에 ${plan.hostname}이 보여요.`, mistake: `기기를 찾을 수 없다고 나오면 ${plan.wifi ? "노트북이 같은 집 와이파이에 붙어 있는지" : "노트북이 같은 공유기에 붙어 있는지, 랜 단자 옆 불이 켜졌는지"} 봐요.`, minutes: 10 };
     case "setup": return plan.helper
-      ? { title: "도우미 깔기", action: "달그락 터미널 도우미를 이 기기에 깔고 로그인해요.", doneLook: "달그락 화면의 연결이 '연결됨'이에요.", mistake: "바탕 화면이 안 보이면 카드에 Lite가 아닌 Raspberry Pi OS (64-bit)를 넣었는지 봐요.", minutes: 20 }
+      ? { title: HELPER_STEP, action: `${HELPER_NAME}을 이 기기에 깔고 로그인해요.`, doneLook: "이 카드의 연결이 '연결됨'으로 바뀌어요.", mistake: "로그인 창을 노트북 브라우저에서 찾지 않아요. 기기의 바탕 화면 안에서 열려요.", minutes: 20 }
       : plan.codeMade ? { title: "설정 넣기", action: "달그락이 만든 파일 하나를 기기로 옮겨 한 번 돌려요.", doneLook: "글자 창의 맨 끝에 '다 됐어요'가 보여요.", mistake: "명령의 사용자 이름 자리를 내 이름으로 바꾸지 않으면 들어가지 않아요.", minutes: 15 }
       : { title: "설정 넣기", action: "기기에서 돌릴 프로그램을 먼저 만들어요.", doneLook: "이 단계에 내려받을 파일과 순서가 나와요.", mistake: "프로그램을 만들기 전에는 기기에 넣을 것이 없어요.", minutes: 15 };
-    case "verify": return { title: "동작 확인", action: "기기를 껐다 켜고, 저절로 다시 도는지 봐요.", doneLook: plan.helper ? "껐다 켜도 달그락 화면의 연결이 다시 '연결됨'이 돼요." : "껐다 켜도 프로그램이 저절로 돌고 있어요.", mistake: "전원을 뽑기 전에 글자 창에서 sudo poweroff로 꺼요. 그냥 뽑으면 카드가 상할 수 있어요.", minutes: 5 };
+    case "verify": return { title: "동작 확인", action: "기기를 껐다 켜고, 저절로 다시 도는지 봐요.", doneLook: plan.helper ? "껐다 켜도 이 카드의 연결이 다시 '연결됨'이 돼요." : "껐다 켜도 프로그램이 저절로 돌고 있어요.", mistake: "전원을 뽑기 전에 글자 창에서 sudo poweroff로 꺼요. 그냥 뽑으면 카드가 상할 수 있어요.", minutes: 5 };
   }
 }
 
 export function verifyHowTo(plan: ComputerPlan): HowTo {
   return { items: [
-    { text: "기기에 들어간 글자 창에서 아래를 쳐서 꺼요. 초록 불이 꺼지면 전원 선을 뽑아요.", copy: "sudo poweroff" },
+    { text: "기기에 들어간 글자 창에서 아래를 쳐서 꺼요. 초록 불이 꺼지고 빨간 불만 남으면 전원 선을 뽑아요.", copy: "sudo poweroff" },
     ...(plan.helper ? [
       { text: "전원 선을 다시 꽂고 3분 기다려요." },
-      { text: "달그락 화면의 연결이 다시 '연결됨'이 되면 저절로 켜진 거예요." },
-      { text: "그대로 끊겨 있으면 노트북에서 다시 들어가 아래를 쳐요. System Options → Auto Login에서 바탕 화면(Desktop) 자동 로그인을 켜고 다시 시작해요.", copy: "sudo raspi-config" }
+      { text: "이 카드의 연결이 다시 '연결됨'이 되면 저절로 켜진 거예요. 여기서 끝이에요." }
     ] : !plan.codeMade ? [{ text: "전원 선을 다시 꽂고 2~3분 기다린 뒤, 노트북에서 다시 들어가지면 돼요.", copy: `ssh ${USER}@${plan.hostname}.local` }] : [
       { text: "전원 선을 다시 꽂고 2~3분 기다린 뒤, 노트북에서 다시 들어가요.", copy: `ssh ${USER}@${plan.hostname}.local` },
       { text: "아래를 쳐요. '돌고 있어요'가 보이면 껐다 켜도 저절로 도는 거예요.", copy: `bash ${SETUP_FILE} status` }
     ])
+  ], ...(plan.helper ? { fallback: { title: "3분이 지나도 '연결됨'이 아니면", items: [
+    { text: "노트북에서 다시 들어가요.", copy: `ssh ${USER}@${plan.hostname}.local` },
+    { text: "켜질 때 바탕 화면에 저절로 로그인하게 해요. 아무 말 없이 끝나면 된 거예요.", copy: "sudo raspi-config nonint do_boot_behaviour B4" },
+    { text: "다시 켜고 3분 기다려요.", copy: "sudo reboot" },
+    { text: "그래도 아니면 다시 들어가 아래를 쳐요. 무엇이 안 됐는지 글로 나와요. 그 글을 대장에게 그대로 말해요.", copy: HELPER_LINUX_STATUS }
+  ] } } : {}) };
+}
+
+/** 써 보기: 답이 이 기기를 거쳐 왔는지 아는 법. 켜져 있는 컴퓨터가 여럿이면 가장 늦게 켠 쪽이 일을 맡는다(연결 앱 README) */
+export function helperTryHowTo(plan: ComputerPlan): HowTo {
+  return { items: [
+    { text: `노트북이나 다른 컴퓨터에서 켜 둔 ${HELPER_NAME}이 있으면 꺼요. 그래야 이 기기만 남아요.` },
+    { text: "이 카드의 연결이 '연결됨'인지 봐요. 지금 이어진 것은 이 기기뿐이에요." },
+    { text: "대장에게 짧게 말을 걸어요. 답이 오면 이 기기가 한 거예요." },
+    { text: "더 확실히 보려면 기기의 전원을 끄고(sudo poweroff) 연결을 봐요. '연결됨'이 사라지면 이 기기였던 거예요. 꺼져 있을 때 오는 답은 달그락 잔액으로 한 답이에요.", copy: "sudo poweroff" },
+    { text: "전원 선을 뽑았다 다시 꽂고 '연결됨'이 돌아오면 끝이에요." }
   ] };
 }
 

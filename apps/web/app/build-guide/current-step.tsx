@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CurrentView } from "../../lib/build-guide/guide";
 import type { StuckSymptom } from "../../lib/build-guide/types";
 import { IconClose, IconNext } from "../icons";
-import { IconBox, IconCamera, IconCheck, IconChip, IconCode, IconDot, IconFlame, IconHand, IconIron, IconMeter, IconPower, IconPrinter, IconQuestion, IconRedo, IconSend, IconWarn, IconWire, IconWrench, KindIcon, SafetyIcon } from "./icons";
+import { IconBox, IconCamera, IconCheck, IconChip, IconClock, IconCode, IconDot, IconFlame, IconHand, IconIron, IconMeter, IconPower, IconPrinter, IconQuestion, IconRedo, IconSend, IconWarn, IconWire, IconWrench, KindIcon, SafetyIcon } from "./icons";
+import { josa } from "../../lib/josa";
+import LiveLink from "./live-link";
+import { waitOf } from "../../lib/build-guide/finish";
 import StepPicture from "./step-scene";
 import type { BuildScene } from "../../lib/build-guide/scene";
 import type { ConceptSketch } from "../../lib/concept";
@@ -41,7 +44,7 @@ function toTop(el: HTMLElement) {
   box.scrollTo({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 8, behavior: "smooth" });
 }
 
-export default function CurrentStep({ current, busy = false, error = null, onNext, onStuck, onUnstuck, slot, nextLabel, visual, review }: {
+export default function CurrentStep({ current, busy = false, error = null, onNext, onStuck, onUnstuck, slot, nextLabel, noNext = false, visual, review }: {
   current: CurrentView;
   busy?: boolean;
   error?: string | null;
@@ -49,6 +52,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
   onNext: (stepId: string) => void;
   /** 이 단계에서 바로 하는 것(코드 올리기 카드)을 단추 줄 위에 놓는다 */ slot?: ReactNode;
   /** 다음 단추의 다른 이름 (올리지 않고 넘어갈 때: 나중에 올릴게요) */ nextLabel?: string;
+  /** 아직 끝낼 수 없다: 다음 단추 대신 카드의 단추를 누른다 */ noNext?: boolean;
   /** 막혔어요를 보낸다. 바로 해 볼 것은 다음 view의 current.stuck에 실려 온다 */
   onStuck: (input: StuckInput) => void;
   /** 스스로 풀었다 */
@@ -76,7 +80,12 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
 
   const lastLine = !lines || line >= lines.length - 1;
   const stopped = stuck?.adapted === "stopped";
+  const said = lines ? lines[line] ?? lines[0] : step.action, waits = waitOf(said);
   const next = () => (lastLine ? onNext(step.id) : setLine(line + 1));
+  // 줄마다 하는 일이 다르면 그림도 다르다
+  const base = visual?.scene?.steps[step.id] ?? null, own = base?.stages?.[line];
+  const shownScene = useMemo(() => (base && own ? { ...base, stage: own } : base), [base, own]);
+  const phase = step.phase ? { bench: "책상 시험", body: "몸체 조립", try: "써 보기" }[step.phase] : null;
   const send = () => { if (symptom) onStuck({ stepId: step.id, symptomId: symptom, ...(text.trim() ? { text: text.trim() } : {}), ...(photo ? { photo } : {}) }); };
 
   return (
@@ -84,17 +93,18 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
       <header className={s.stepHead}>
         <span className={s.kind}><KindIcon kind={step.kind} size={20} /></span>
         <h2>{step.title}</h2>
-        {review && <span className={s.badge} data-done="true"><IconCheck size={12} />끝냄</span>}
+        {review && !current.step.waiting && <span className={s.badge} data-done="true"><IconCheck size={12} />끝냄</span>}
+        {step.waiting && <span className={s.badge}><IconCode size={12} />코드 올린 뒤에</span>}
         {step.status === "redo" && <span className={s.badge}><IconRedo size={12} />다시</span>}
         {step.kind === "fix" && <span className={s.badge}><IconWrench size={12} />고치기</span>}
-        {step.phase && visual?.scene?.steps[step.id]?.stage?.view !== "worn" && <span className={s.phase}>{step.phase === "bench" ? "책상 시험" : "몸체 조립"}</span>}
+        {phase && phase !== step.title && <span className={s.phase}>{phase}</span>}
         <span className={s.count}>{step.number}/{current.total}</span>
       </header>
       <div className={s.lead}>
-        <p className={s.action}>{lines ? lines[line] : step.action}</p>
+        <p className={s.action}>{said}</p>
         {lines && lines.length > 1 && <div className={s.dots} aria-label={`${line + 1}/${lines.length}`}>{lines.map((_, i) => <i key={i} data-on={i === line} />)}</div>}
       </div>
-      <StepPicture line={line} caption={lines ? lines[line] : step.action} scene={visual?.scene ?? null} step={visual?.scene?.steps[step.id] ?? null} picture={current.picture} howto={step.howto} role={step.role} projectId={visual?.projectId} concepts={visual?.concepts} regions={visual?.regions} revision={visual?.revision} />
+      <StepPicture line={line} caption={said} scene={visual?.scene ?? null} step={shownScene} picture={current.picture} howto={step.howto} role={step.role} projectId={visual?.projectId} concepts={visual?.concepts} regions={visual?.regions} revision={visual?.revision} />
       <div className={s.body}>
         {/* 부품은 그림에 있으니 글로 다시 적지 않는다. 도구만 적는다 */}
         {step.tools.length > 0 && <div className={s.chips}>{step.tools.map((t) => <span key={t} className={s.chip}><IconWrench size={13} />{t}{step.optionalTools?.includes(t) && " (있으면 좋아요)"}</span>)}</div>}
@@ -106,8 +116,11 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
         )}
         <ul className={s.notes}>
           {step.safety.map((x) => <li key={x.domain} className={`${s.note} ${s.safe}`}><span><SafetyIcon domain={x.domain} size={16} /></span><span>{x.line}</span></li>)}
+          {step.button && said.includes(step.button.name) && <li className={`${s.note} ${s.tip}`}><span><IconHand size={16} /></span><span>{step.button.note}</span></li>}
+          {waits && <li className={`${s.note} ${s.tip}`}><span><IconClock size={16} /></span><span>{josa(waits.label, "은는")} 손을 놓고 기다려요. 조립 시간에는 들어 있지 않아요.</span></li>}
+          {step.live === "helper" && <LiveLink />}
           {lastLine && <li className={`${s.note} ${s.ok}`}><span><IconCheck size={16} /></span><span><span className={s.sr}>다 된 모습: </span>{step.doneLook}</span></li>}
-          <li className={`${s.note} ${s.slip}`}><span><IconWarn size={16} /></span><span><span className={s.sr}>흔한 실수: </span>{step.mistake}</span></li>
+          {step.mistake.trim() && <li className={`${s.note} ${s.slip}`}><span><IconWarn size={16} /></span><span><span className={s.sr}>흔한 실수: </span>{step.mistake}</span></li>}
         </ul>
         {error && <p className={s.error} role="alert">{error}</p>}
       </div>
@@ -139,7 +152,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
           {stuck && onUnstuck
             ? <button type="button" className={`${s.btn} ${s.ghost}`} disabled={busy} onClick={() => onUnstuck(stuck.id)}><IconCheck size={16} />풀렸어요</button>
             : <button type="button" className={`${s.btn} ${s.ghost}`} disabled={busy} onClick={() => setSheet(true)}><IconHand size={16} />막혔어요</button>}
-          <button type="button" className={`${s.btn} ${s.primary}`} disabled={busy || stopped} onClick={next}>{lastLine && nextLabel ? nextLabel : "다음"}<IconNext /></button>
+          {!(noNext && lastLine) && <button type="button" className={`${s.btn} ${s.primary}`} disabled={busy || stopped} onClick={next}>{lastLine && nextLabel ? nextLabel : waits ? "다 기다렸어요" : "다음"}<IconNext /></button>}
         </div>
       </>)}
     </section>

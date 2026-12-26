@@ -2,12 +2,15 @@ import { findCard, type PartCard } from "../parts/catalog";
 import { resolvePin } from "../parts/rules";
 import { fixTypos } from "../typos";
 import { josa } from "../josa";
+import { polite, rename } from "../polite";
 import { isLoadCell, mountLines } from "../parts/loadcell";
 import { carryDiff, type CarryDiff } from "../carry-over";
 import type { CircuitComponent, CircuitNet, HousingRegion, JoinMethod, LocalProject } from "../project-types";
 import { isWearable } from "../scope";
 import { minutesText } from "./print-estimate";
-import { computerPlan, dropCaseColors, fixComputerOrder, howToFor, partsFor, roleOfGuideStep, roleText, scrubRefs, type ComputerPlan } from "./computer";
+import { computerPlan, dropCaseColors, fixComputerOrder, helperTryHowTo, howToFor, partsFor, roleOfGuideStep, roleText, scrubRefs, type ComputerPlan } from "./computer";
+import { benchTry, bodyMistake, COMPUTER, DATA_CABLE, finishSteps, uploadsHere, WORKING_SYMPTOM } from "./finish";
+import { HELPER_NAME } from "../linux-device";
 import { breadboardOf, breadPlan, holeText, type BreadPlan } from "./breadboard";
 import { joinTargets } from "./join-targets";
 import { pinPlace, partKind, printedPin, servoPlugs, jackPlug, voltsOf } from "./wiring-words";
@@ -84,6 +87,8 @@ const slug = (s: string) => s.replace(/[^A-Za-z0-9가-힣+_-]+/g, "_").replace(/
 /** 짧은 이름에서 빼는 만든 곳 이름. 보드에는 모델 이름이 인쇄돼 있다 */
 const BRANDS = new Set(["Seeed", "Studio", "M5Stack", "Adafruit", "SparkFun", "TowerPro", "Interlink", "NUCODE"]);
 const TWO_WORD = new Set(["Arduino", "Pi"]);
+/** 모델을 가르는 뒷말: "M5StickC Plus2"를 "M5StickC"라고 부르면 다른 물건이다 */
+const MODEL_TAIL = /^(Plus\d?|Pro|Mini|Max|Lite)$/i;
 
 /** 무슨 부품인지 쉬운 말. 단계 제목은 핀·갈래 이름(BAT-, VDD, 2)이 아니라 이 이름으로 쓴다 */
 const PLAIN: Array<[RegExp, string]> = [
@@ -136,7 +141,7 @@ function namer(components: CircuitComponent[], aliases?: Map<string, string>) {
     // 모델 번호가 아닌 영어 낱말뿐인 이름("Vibration Motor Unit")은 하는 일의 한글 이름으로 부른다("진동 모터")
     if (i >= 0 && !isBoard(ref) && !words.some((w) => /\d/.test(w) || /^[A-Z]{2,}[a-z]*$/.test(w)) && !words.some((w) => /[가-힣]/.test(w))) { const plain = plainPartName(byRef.get(ref), cardOf(ref)); if (plain) return plain; }
     if (i >= 0 && NOT_A_NAME.has(words[i])) { const plain = plainPartName(byRef.get(ref), cardOf(ref)); if (plain) return plain; }
-    if (i >= 0) return TWO_WORD.has(words[i]) && words[i + 1] ? `${words[i]} ${words[i + 1]}` : words[i];
+    if (i >= 0) return TWO_WORD.has(words[i]) && words[i + 1] ? `${words[i]} ${words[i + 1]}` : words[i + 1] && MODEL_TAIL.test(words[i + 1]) ? `${words[i]} ${words[i + 1]}` : words[i];
     const plug = plainPartName(byRef.get(ref), cardOf(ref)); if (plug === "전원 잭" || plug === "전원 어댑터") return plug;
     return [...words].reverse().find((w) => /^[가-힣]+$/.test(w) && !NOT_A_KO_NAME.test(w)) ?? plug ?? words[0] ?? ref;
   };
@@ -277,7 +282,7 @@ function plugStep(owner: string, hub: string, links: Link[], method: "socket" | 
   const first = leadColor(a.label) || leadColor(b.label) ? `${josa(side(leadColor(a.label) ? a : b), "을를")} ${side(leadColor(a.label) ? b : a)} 자리` : `${a.label}↔${b.label}`;
   return step({
     id: `plug:${slug(owner)}-${slug(hub)}`, kind: "place", origin: "circuit", title: method === "cable" ? `${a.plain ?? a.partName} 케이블 잇기` : `${a.plain ?? a.partName} 꽂기`,
-    action: method === "cable" ? `${josa(a.partName, "과와")} ${josa(b.partName, "을를")} 케이블로 이어요.` : `${josa(a.partName, "을를")} ${b.partName}에 꽂아요.`,
+    action: method === "cable" ? `${josa(a.partName, "과와")} ${josa(b.partName, "을를")} 연결 케이블로 이어요.` : `${josa(a.partName, "을를")} ${b.partName}에 꽂아요.`,
     parts: [part(b.ref, b.partName), part(a.ref, a.partName)], connections: links.map((l) => l.connection), minutes: 2,
     doneLook: method === "cable" ? "딸깍 하고 끝까지 들어가요." : "핀이 다 들어가고, 두 부품이 나란해요.",
     mistake: method === "cable" ? "안 들어가면 뒤집어 꽂아요." : `한 칸 밀리기 쉬워요. ${first}부터 맞춰요.`
@@ -333,7 +338,7 @@ function powerOnCheck(project: P, components: CircuitComponent[], guards: string
   return step({
     id: "check:power-on", kind: "check", origin: "tests", title: "전원 넣기",
     action: jack && source !== "전지" ? "어댑터를 DC 전원 잭에 꽂고 5초 지켜봐요." : `${josa(source, "을를")} 꽂고 5초 지켜봐요.`,
-    parts: board ? [part(board.ref, partName(board.ref))] : [], minutes: 2,
+    parts: board ? [part(board.ref, partName(board.ref))] : [], tools: source === "USB" ? ["USB 충전기", DATA_CABLE] : [], minutes: 2,
     check: { how: "power_on", meter: null, probes: [], expect, ifNot: "안 켜지거나 뜨거우면 바로 뽑아요.", guards },
     doneLook: expect, mistake: "뜨겁거나 냄새가 나면 먼저 뽑아요.",
     safety: ctx.domains.has("mains") ? [{ domain: "mains", line: SAFETY_LINE.mains }] : []
@@ -459,7 +464,10 @@ function electronicsFromAssembly(project: P, ctx: StepContext): GuideStep[] {
       if (check) out.push(check);
     }
     const card = s.cards[0];
-    const mistake = card ? troubleLine(clean(card.symptom), sentences(card.check)[0] ?? "") : isBody(s) && !s.prepared ? "억지로 끼우지 않아요. 빡빡하면 자리를 다시 봐요." : "자리를 한 칸 틀리기 쉬워요.";
+    // 카드가 말하는 증상이 켜서 써 봐야 아는 것("안 떨려요")이면, 코드를 올리기 전의 꽂는 단계에는 쓰지 않는다
+    const wires = s.wires.some((w) => w.from.split(".")[0] !== w.to.split(".")[0]);
+    const early0 = !!card && wires && WORKING_SYMPTOM.test(card.symptom);
+    const mistake = early0 ? "" : card ? troubleLine(clean(card.symptom), sentences(card.check)[0] ?? "") : isBody(s) && !s.prepared ? bodyMistake(`${s.title} ${s.action} ${(s.easy ?? []).join(" ")}`) : "자리를 한 칸 틀리기 쉬워요.";
     const soldered = new Set([...(s.actions ?? []).filter((a) => a.kind === "solder").map((a) => a.target), ...(s.ops ?? []).flatMap((o) => (o.op === "solder" ? o.joints.map((j) => j.split(".")[0]) : []))]);
     // 같은 부품의 두 핀을 잇는 선은 뺀다(한 부품 안에서 이미 이어져 있다)
     const connections: GuideConnection[] = s.wires.filter((w) => w.from.split(".")[0] !== w.to.split(".")[0]).map((w) => {
@@ -503,8 +511,10 @@ function electronicsFromAssembly(project: P, ctx: StepContext): GuideStep[] {
         made.push({ ...made1, ...base, id: `asm:${n}:${made1.id}` });
       });
       if (clean(s.check)) made[made.length - 1].doneLook = clean(s.check);
-      made[made.length - 1].mistake = mistake;
+      if (mistake) made[made.length - 1].mistake = mistake;
     }
+    const tools = [...(s.actions ?? []).flatMap((a) => a.tools ?? [])].map((t) => clean(t)).filter(Boolean);
+    if (tools.length && made.length) { const m = made[made.length - 1]; m.tools = [...new Set([...m.tools, ...tools])]; }
     for (const m of made) m.phase = body ? "body" : "bench";
     out.push(...made);
     if (!powered && !body) beforePower.push(...idsOf(made));
@@ -522,6 +532,11 @@ function electronicsFromAssembly(project: P, ctx: StepContext): GuideStep[] {
 /** 코드 올리기와 함께 돌려 보기. 테스트 계획이 있으면 그 테스트를 한 단계씩 쓴다 */
 /** 동작 설명에서 괄호 안의 핀·주소 메모를 뗀다 */
 export const plainBehavior = (text: string) => text.replace(/\s*\([^()]*(?:GPIO|=|0x[0-9a-f]+|\b(?:DT|SCK|SDA|SCL|I2C|SPI|UART)\b)[^()]*\)/gi, "").replace(/\s{2,}/g, " ").trim();
+/** 코드 올리기의 글: 화면에 있는 카드 이름으로 말한다. 이 화면에서 바로 올리지 못하는 보드면 그렇다고 적고 다른 길을 말한다 */
+function flashText(project: P, board: string): Pick<GuideStep, "action" | "lines" | "doneLook"> {
+  if (uploadsHere(project)) return { action: `${josa(board, "을를")} ${DATA_CABLE}로 컴퓨터에 잇고, 아래 카드에서 코드를 올려요.`, lines: ["아래 카드에서 '코드 만들기'를 눌러요.", `${josa(board, "을를")} ${DATA_CABLE}로 컴퓨터에 잇고, 같은 카드에서 '올리기'를 눌러요.`], doneLook: "카드에 '잘 움직이나요?'가 떠요." };
+  return { action: `${josa(board, "은는")} 아직 여기서 바로 올리지 못해요. 컴퓨터의 다른 프로그램으로 올려요.`, lines: [`아래 카드에서 '코드 만들기'를 눌러요.`, `${josa(board, "은는")} 아직 달그락 화면에서 바로 올리지 못해요. 컴퓨터의 Arduino IDE(무료 프로그램)로 올려요. 순서는 카드의 '직접 올리는 법'에 있어요.`], doneLook: "Arduino IDE 아래쪽에 업로드가 끝났다는 글이 나와요." };
+}
 function softwareSteps(project: P): GuideStep[] {
   const blueprint = project.build?.blueprint;
   if (!blueprint) return [];
@@ -530,8 +545,8 @@ function softwareSteps(project: P): GuideStep[] {
   const boardPart = board ? [part(board.ref, partName(board.ref))] : [];
   const out: GuideStep[] = [step({
     id: "flash", kind: "flash", origin: "tests", title: "코드 올리기",
-    action: "보드를 USB로 잇고 아래 '코드 올리기'에서 올려요.", parts: boardPart, tools: ["USB 케이블"], minutes: 10,
-    doneLook: "'다 올렸어요'가 떠요.", mistake: "충전 전용 케이블이면 보드가 안 잡혀요."
+    ...flashText(project, board ? partName(board.ref) : "보드"), parts: boardPart, tools: [COMPUTER, DATA_CABLE], minutes: 10,
+    mistake: "충전만 되는 케이블이면 컴퓨터가 보드를 못 찾아요."
   })];
   const cases = [...(project.testPlan?.cases ?? [])].filter((c) => !c.id.startsWith("bg-")).sort((a, b) => a.stage - b.stage);
   if (cases.length) {
@@ -559,12 +574,13 @@ function softwareSteps(project: P): GuideStep[] {
       doneLook: "이어졌다는 표시가 나와요.", mistake: "멀리 두거나 금속 위에 두면 잘 안 이어져요."
     }));
     // 동작 설명에 섞인 개발 메모(핀 번호, 주소)는 뗀다: "HX711(DT=GPIO16, SCK=GPIO4)로 …" → "HX711로 …"
-    const acts = behaviorsOf(project), behavior = (acts.join(" ").length <= 90 ? acts.join(" ") : acts[0]) || "하기로 한 대로 움직여요.";
+    const tried = benchTry(project, partName), acts = behaviorsOf(project);
+    const behavior = tried?.expect ?? ((acts.join(" ").length <= 90 ? acts.join(" ") : acts[0]) || "하기로 한 대로 움직여요."), lines = tried?.lines ?? (acts.length ? ["전원을 넣고 켜지는지 봐요.", ...acts.map(tryLine)] : null);
     out.push(step({
       id: "check:together", kind: "check", origin: "tests", title: "동작 확인",
-      action: "전원을 넣고 켜지는지 봐요.", ...(acts.length ? { lines: ["전원을 넣고 켜지는지 봐요.", ...acts.map(tryLine)] } : {}), parts: boardPart, minutes: 5,
+      action: lines?.[0] ?? "전원을 넣고 켜지는지 봐요.", ...(lines ? { lines } : {}), parts: boardPart, minutes: 5,
       check: { how: "behavior", meter: null, probes: [], expect: behavior, ifNot: "본 것을 그대로 적어 주세요.", guards: ["flash"] },
-      doneLook: behavior, mistake: "한 번에 한 가지만 시켜 봐요."
+      doneLook: behavior, mistake: tried ? "화면이 까맣거나 숫자가 안 나오면 코드가 덜 올라간 거예요. '코드 올리기'를 다시 해요." : "한 번에 한 가지만 시켜 봐요."
     }));
   }
   return out;
@@ -1039,7 +1055,7 @@ function tryoutStep(ctx: StepContext, needsPrint: boolean): GuideStep {
     id: "tryout", kind: "tryout", origin: "tests", title: "써 보기",
     // 손에 드는 물건인지는 모른다. 몸에 차는 것만 따로 말하고, 나머지는 쓰는 자리에서 써 본다(저울을 손에 들라고 하지 않는다)
     action: ctx.domains.has("wearable") ? "몸에 차고 5분 써 봐요." : "쓸 자리에 두고 5분 써 봐요.", minutes: 5,
-    doneLook: "좋은 점 하나, 불편한 점 하나를 말할 수 있어요.", mistake: ctx.domains.has("wearable") ? "무게와 닿는 느낌도 봐요." : "이상한 소리나 냄새가 나면 바로 꺼요.",
+    doneLook: "좋은 점 하나, 불편한 점 하나를 말할 수 있어요.", mistake: ctx.domains.has("wearable") ? "너무 꽉 조이면 저려요. 손가락 하나가 들어갈 만큼 느슨하게 차요." : "이상한 소리나 냄새가 나면 바로 꺼요.",
     safety: ctx.domains.has("wearable") ? [{ domain: "wearable", line: SAFETY_LINE.wearable }] : [], ...(needsPrint ? { needs: "print" as const } : {})
   });
 }
@@ -1119,6 +1135,7 @@ function computerStep(role: ComputerRole, plan: ComputerPlan, from: { title?: st
     id: `pc:${role}`, kind: ROLE_KIND[role], origin: from.title ? "assembly" : role === "setup" || role === "verify" ? "tests" : "circuit", role,
     title: from.title || base.title, action: lines?.[0] ?? base.action, ...(lines && lines.length > 1 ? { lines } : {}),
     parts: partsFor(role, plan), minutes: Math.max(base.minutes, (lines?.length ?? 1) * 2), doneLook, mistake: from.mistake || base.mistake,
+    ...(plan.helper && (role === "setup" || role === "verify") ? { live: "helper" as const } : {}),
     ...(howto ? { howto } : {}),
     ...(how ? { check: { how, meter: null, probes: [], expect: doneLook, ifNot: from.ifNot || (role === "power" ? "바로 뽑아요." : "본 것을 그대로 적어 주세요."), guards: [] } } : {})
   });
@@ -1128,11 +1145,26 @@ function computerStep(role: ComputerRole, plan: ComputerPlan, from: { title?: st
  * 리눅스 컴퓨터의 단계. 조립 가이드가 있으면 그 순서를 따르고(책상 시험·몸체 조립으로 다시 섞지 않는다),
  * 빠진 일(운영체제 넣기·카드 꽂기·전원·들어가 보기·설정 넣기·동작 확인)을 제자리에 끼운다. 따라 하면 안 켜지는 순서만 바로잡는다.
  */
+/** 방향 낱말. 그림은 보는 쪽에 따라 뒤·앞·왼쪽이 달라서, 글은 그림에 주황으로 짚은 자리로 말한다 */
+const SIDE_WORD = /(?:뒤|앞|왼|오른)쪽|왼편|오른편|\((?:위|아래)\)/;
+function matchPicture(role: ComputerRole, plan: ComputerPlan, lines: string[], seated: boolean): string[] {
+  if (role === "insert_card") return seated && plan.hasCase
+    ? ["케이스 옆의 홈으로 보드 밑면의 카드 자리를 찾아요. 그림에 주황으로 표시한 자리예요.", "카드의 금색 면이 위(보드 쪽)를 보게 해서 끝까지 밀어 넣어요."]
+    : roleText("insert_card", plan).lines!;
+  if (role === "seat_board" && lines.some((l) => SIDE_WORD.test(l))) return roleText("seat_board", plan).lines!;
+  if (role === "fan_cable") { const base = roleText("fan_cable", plan).lines!; return lines.some((l) => SIDE_WORD.test(l)) ? base : lines.some((l) => /마개|보호 ?(덮개|캡)/.test(l)) ? lines : [base[0], ...lines]; }
+  // 랜선·어댑터·콘센트를 한 문장에 몰아 적은 글은 한 줄에 하나씩으로 바꾼다
+  if (role === "power" && lines[0] && /랜선/.test(lines[0]) && /어댑터/.test(lines[0])) return [...(roleText("power", plan).lines ?? [roleText("power", plan).action]), ...lines.slice(1)];
+  if (role === "power") return lines.map((l) => l.replace(/(?:뒤|앞|왼|오른)쪽(?:의)?\s*(?=USB-?C|전원)/gi, "").replace(/USB-?C 단자/gi, "전원 단자(USB-C)"));
+  return lines;
+}
+
 function computerSteps(project: P, ctx: StepContext, plan: ComputerPlan, notes: string[]): GuideStep[] {
   const blueprint = project.build!.blueprint;
   const refs = blueprint.components.map((c) => c.ref);
   const cardName = plan.parts.find((p) => p.kind === "storage")?.name;
-  const say = (t: string) => { const out = dropCaseColors(scrubRefs(clean(t), plan, refs)); return cardName ? out.replace(/(?:메모리|SD|마이크로\s*SD)\s*카드(?!\s*리더)/g, (m, at: number) => (/micro$/i.test(out.slice(0, at)) ? m : cardName)) : out; };
+  const named = (t: string) => plan.helper ? rename(t, /(?:달그락\s*)?터미널\s*도우미|달그락\s*도우미/g, HELPER_NAME) : t;
+  const say = (t: string) => { const out = dropCaseColors(scrubRefs(polite(named(clean(t))), plan, refs)); return cardName ? out.replace(/(?:메모리|SD|마이크로\s*SD)\s*카드(?!\s*리더)/g, (m, at: number) => (/micro$/i.test(out.slice(0, at)) ? m : cardName)) : out; };
   // 선으로 잇는 부품(센서·모터)만 남긴 회로: 딸린 물건은 선 단계·합선 확인에 넣지 않는다
   const wiredSet = new Set([plan.unit.boardRef, ...plan.wiredRefs]);
   const wiredNets = blueprint.nets.map((n) => ({ ...n, members: n.members.filter((m) => wiredSet.has(m.split(".")[0])) })).filter((n) => new Set(n.members.map((m) => m.split(".")[0])).size > 1);
@@ -1155,12 +1187,12 @@ function computerSteps(project: P, ctx: StepContext, plan: ComputerPlan, notes: 
       const mistake = card ? say(troubleLine(clean(card.symptom), sentences(card.check)[0] ?? "")) : "";
       if (!role) {
         // 어느 일인지 모르는 단계는 달그락이 쓴 글 그대로 한 장으로 둔다
-        out.push(step({ id: `asm:${i + 1}`, kind: "place", origin: "assembly", title: short(say(s.title)), action: lines[0] ?? say(s.action), ...(lines.length > 1 ? { lines } : {}), minutes: Math.max(3, lines.length * 2), doneLook: say(s.check) || "적힌 대로 됐어요.", mistake: mistake || "서두르지 않아요." }));
+        out.push(step({ id: `asm:${i + 1}`, kind: "place", origin: "assembly", title: short(say(s.title)), action: lines[0] ?? say(s.action), ...(lines.length > 1 ? { lines } : {}), minutes: Math.max(3, lines.length * 2), doneLook: say(s.check) || "적힌 대로 됐어요.", mistake }));
         return;
       }
       // 전원을 꽂는 단계의 제목이 "보드 꽂기"처럼 무엇을 꽂는지 말하지 않으면 바로 쓴다
       const title = role === "power" && !/전원|어댑터|아답터/.test(s.title) ? "" : short(say(s.title));
-      const own = role === "power" && !/어댑터|아답터|전원|USB-?C/i.test(s.action) ? undefined : lines;
+      const own = role === "power" && !/어댑터|아답터|전원|USB-?C/i.test(s.action) ? undefined : matchPicture(role, plan, lines, out.some((x) => x.role === "seat_board"));
       out.push(computerStep(role, plan, { title: title || undefined, lines: own, doneLook: say(s.check), mistake, ifNot: card ? sentences(say(card.ifNot))[0] : undefined }));
     });
   } else if (plan.wiredRefs.length) {
@@ -1215,8 +1247,8 @@ const CODE_TITLE = /^(첫 )?(코드|펌웨어) ?(올리기|업로드)$/;
 const uploaded = (s: GuideStep): GuideStep => { const cut = (t: string) => t.replace(/^[^,.]*(코드|펌웨어)를 올리고,\s*/, ""); return { ...s, action: cut(s.action), ...(s.lines ? { lines: s.lines.map(cut) } : {}) }; };
 export function orderUse(bench: GuideStep[], software: GuideStep[], wearable: boolean): { bench: GuideStep[]; software: GuideStep[]; afterSoftware: GuideStep[]; afterBody: GuideStep[] } {
   const own = bench.find((s) => s.origin === "assembly" && s.kind !== "flash" && CODE_TITLE.test(s.title.trim()));
-  // 그 단계를 서버의 '코드 올리기' 자리(전원을 넣어 본 뒤)로 옮긴다: 올리기는 한 번, 선을 다 잇고 켜 본 다음이다
-  if (own && software.some((s) => s.id === "flash")) { bench = bench.filter((s) => s !== own); software = software.map((s) => (s.id === "flash" ? { ...s, action: own.action, ...(own.lines ? { lines: own.lines } : {}), mistake: own.mistake || s.mistake } : s)); }
+  // 그 단계를 서버의 '코드 올리기' 자리(전원을 넣어 본 뒤)로 옮긴다. 할 일의 글은 서버 것을 쓴다(화면에 있는 단추의 이름은 서버가 안다): 올리기는 한 번, 선을 다 잇고 켜 본 다음이다
+  if (own && software.some((s) => s.id === "flash")) { bench = bench.filter((s) => s !== own); software = software.map((s) => (s.id === "flash" ? { ...s, mistake: own.mistake || s.mistake } : s)); }
   const lastWork = bench.reduce((at, s, i) => (s.connections.length || (s.kind !== "check" && s.kind !== "flash" && s.parts.length) ? i : at), -1);
   const text = (s: GuideStep) => `${s.title} ${s.action} ${(s.lines ?? []).join(" ")}`;
   const isUse = (s: GuideStep, i: number) => s.origin === "assembly" && s.kind === "place" && !s.connections.length && !s.parts.length && i > lastWork && software.length > 0;
@@ -1261,10 +1293,10 @@ export function generateSteps(project: P, jobs: PrintJob[], printWhere: "makersp
     for (const s of housing) s.phase = "body";
     const prints = inSession && housing.length ? printSteps(jobs, printWhere) : [];
     const [layout, ...rest] = main;
-    const steps = [layout, ...prints, ...rest, ...housing, { ...tryoutStep(ctx, housing.some((s) => s.needs === "print")), ...(plan.helper ? { action: "달그락에서 대장에게 한마디 보내고, 이 기기의 도우미로 답이 오는지 봐요.", doneLook: "대장의 답이 와요." } : {}) }];
+    const steps = [layout, ...prints, ...rest, ...housing, { ...tryoutStep(ctx, housing.some((s) => s.needs === "print")), ...(plan.helper ? { action: "이 기기만 켜 두고 대장에게 말을 걸어, 답이 이 기기에서 오는지 봐요.", doneLook: "'연결됨'일 때 온 답은 이 기기가 한 거예요.", mistake: "다른 컴퓨터의 연결 앱이 켜져 있으면 그쪽이 답할 수 있어요.", live: "helper" as const, howto: helperTryHowTo(plan) } : {}) }];
     const seen = new Map<string, number>();
     for (const s of steps) { const n = (seen.get(s.id) ?? 0) + 1; seen.set(s.id, n); if (n > 1) s.id = `${s.id}~${n}`; }
-    return { steps, source: project.assembly?.steps.length ? "assembly" : "circuit", notes };
+    return { steps: finishSteps(project, steps, {}, true), source: project.assembly?.steps.length ? "assembly" : "circuit", notes };
   }
   const hasCircuit = !!blueprint?.components.length;
   const fromAssembly = !!project.assembly?.steps.length;
@@ -1310,7 +1342,7 @@ export function generateSteps(project: P, jobs: PrintJob[], printWhere: "makersp
   // 출력물을 떼는 일은 몸체 조립의 맨 앞이다(달그락이 쓴 몸체 단계도 뽑은 조각을 쓴다)
   const collect = housingLeft.filter((s) => s.kind === "print_collect");
   // 몸에 차는 물건: 몸에 차고 해 보는 단계(어느 부위도 만들지 않는 단계)는 몸체를 다 만든 뒤에 온다
-  const wornUse = isWearable(project) ? bodyFromGuide.filter((s) => !s.connections.length && !s.parts.length && WEAR.test(`${s.title} ${s.action} ${(s.lines ?? []).join(" ")}`) && !(project.housing?.regions ?? []).some((r) => r.name.length >= 2 && `${s.title} ${s.action} ${(s.lines ?? []).join(" ")}`.includes(r.name))) : [];
+  const wornUse = isWearable(project) ? bodyFromGuide.filter((s) => !/붙[이여]|고정|달기|끼우|감기/.test(s.title) && !s.connections.length && !s.parts.length && WEAR.test(`${s.title} ${s.action} ${(s.lines ?? []).join(" ")}`) && !(project.housing?.regions ?? []).some((r) => r.name.length >= 2 && `${s.title} ${s.action} ${(s.lines ?? []).join(" ")}`.includes(r.name))) : [];
   const body = [...collect, ...bodyFromGuide.filter((s) => !wornUse.includes(s)), ...housingLeft.filter((s) => s.kind !== "print_collect"), ...wornUse];
   const all = [...bench, ...software, ...body];
   if (!all.length) return { steps: [], source, notes };
@@ -1329,9 +1361,14 @@ export function generateSteps(project: P, jobs: PrintJob[], printWhere: "makersp
   // 로드셀 달기는 선을 이은 바로 뒤, 전원을 넣는 확인 앞에 둔다
   if (carry) { const mount = mountLoadCell(project, carry); const at = kept.findIndex((s) => s.kind === "check"); kept.splice(at < 0 ? kept.length : at, 0, ...mount); }
   const order = orderUse(kept, software, isWearable(project));
+  // 다 만든 것을 몸에 차고 해 보는 단계와 써 보기는 '써 보기' 걸음이다: 목록에 '책상 시험'이 두 번 나오지 않는다
+  for (const s of [...order.afterBody, ...wornUse]) { s.phase = "try"; s.needsCode = software.length > 0; }
+  for (const s of order.afterSoftware) s.needsCode = true;
   const steps = [prepare, ...prints, ...order.bench, ...order.software, ...order.afterSoftware, ...(carry ? recalibrate(project, carry) : []), ...body, ...order.afterBody, tryoutStep(ctx, housingLeft.some((s) => s.needs === "print"))];
+  if (order.afterBody.length || wornUse.length) steps[steps.length - 1].phase = "try";
   // 같은 id가 둘이면 뒤의 것에 번호를 붙인다
   const seen = new Map<string, number>();
   for (const s of steps) { const n = (seen.get(s.id) ?? 0) + 1; seen.set(s.id, n); if (n > 1) s.id = `${s.id}~${n}`; }
-  return { steps, source, notes };
+  const main = blueprint?.components.find((c) => findCard(c.catalogId)?.type === "board" || c.type === "board");
+  return { steps: finishSteps(project, steps, { board: main ? namer(blueprint!.components).partName(main.ref) : undefined }, false), source, notes };
 }

@@ -297,7 +297,11 @@
 .wait-lines li b{font-weight:500;overflow-wrap:anywhere}
 .wait-lines li small{font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wait-lines li em{flex:none;font-style:normal;color:var(--muted);font-size:13px}
-.forge-app .wait-lines .flag{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:12px;background:transparent;color:var(--muted);box-shadow:none;cursor:pointer}
+.forge-app .wait-lines .flag{flex:none;display:grid;place-items:center;min-height:44px;padding:0 8px;border:0;border-radius:12px;background:transparent;color:var(--muted);font-size:13px;text-decoration:underline;text-underline-offset:3px;box-shadow:none;cursor:pointer}
+.wait-lines .part-link{color:inherit;font-weight:500;overflow-wrap:anywhere;text-underline-offset:3px}
+.needs .wait-lines li{padding:8px 0;border-top:1px solid var(--tab-line)}
+.needs .wait-lines li:first-child{border-top:0}
+.needs .wait-lines li small{white-space:normal;line-height:1.45;word-break:keep-all}
 .forge-app .wait-lines .flag:hover{background:var(--soft);color:var(--danger)}
 .forge-app .wait-lines .flag.is-on{color:var(--danger)}
 

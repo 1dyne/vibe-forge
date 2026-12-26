@@ -1,7 +1,7 @@
 // 달그락 서버에서 실행하지 않는 코드(파이썬·Node 서버 등)를 어디서 어떻게 돌리는지 알려 주는 안내.
 // 파일 이름만 보고 만든다(서버·브라우저 공용, 순수 함수).
 
-import { SETUP_FILE } from "../linux-device";
+import { SETUP_FILE, SETUP_STEP } from "../linux-device";
 
 export type RunStep = { title: string; where: string; commands: string[]; note?: string };
 export type RunGuide = { serverCode: boolean; steps: RunStep[] };
@@ -11,7 +11,7 @@ export const NOT_RUN_HERE = "파이썬·Node 같은 서버 프로그램은 달�
 const dirOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".");
 
 /** 장치를 따로 적은 설계의 장치 하나(폴더와 플랫폼). lib/code-space/design-link.ts의 runUnits가 만든다 */
-export type RunUnit = { id: string; name: string; dir: string; platform: "arduino" | "micropython" | "linux"; how: string };
+export type RunUnit = { id: string; name: string; dir: string; platform: "arduino" | "micropython" | "linux"; how: string; /** 기기에 넣는 만들기 단계의 이름 */ step?: string };
 
 export function runGuide(allPaths: string[], projectName = "project", units: RunUnit[] = []): RunGuide {
   const folder = projectName.replace(/[^A-Za-z0-9가-힣_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "project";
@@ -19,15 +19,16 @@ export function runGuide(allPaths: string[], projectName = "project", units: Run
   // 장치 폴더(units/<id>/)의 파일은 그 장치의 길로 안내한다: 리눅스 장치는 설정 묶음의 순서대로. 보드에 올리는 장치의 코드는 여기서 다루지 않는다
   for (const unit of units) {
     if (unit.platform !== "linux" || !allPaths.some((p) => p.startsWith(unit.dir))) continue;
+    const step = unit.step ?? SETUP_STEP;
     steps.push({
       title: `${unit.name} 프로그램 돌리기 (리눅스 컴퓨터)`, where: `${unit.name} · ${unit.how}`,
       commands: [
-        `# 만들기 탭의 '설정 넣기' 단계에서 ${SETUP_FILE}을 내려받아 기기로 옮긴 뒤, 기기 안에서 한 번:`,
+        `# 만들기 탭의 '${step}' 단계에서 ${SETUP_FILE}을 내려받아 기기로 옮긴 뒤, 기기 안에서 한 번:`,
         `bash ${SETUP_FILE}`,
         "# 돌고 있는지 볼 때:",
         `bash ${SETUP_FILE} status`
       ],
-      note: "이 장치는 컴파일하지 않아요. 옮기는 명령은 '설정 넣기' 단계에 그대로 적혀 있어요. 달그락 서버는 이 프로그램을 실행하지 않으니, 기기에서 돌려 보고 나온 글이나 오류를 달그락에게 붙여 주세요. 비밀번호와 토큰은 기기 안의 secrets.env에만 넣어요."
+      note: `이 장치는 컴파일하지 않아요. 옮기는 명령은 '${step}' 단계에 그대로 적혀 있어요. 달그락 서버는 이 프로그램을 실행하지 않으니, 기기에서 돌려 보고 나온 글이나 오류를 달그락에게 붙여 주세요. 비밀번호와 토큰은 기기 안의 secrets.env에만 넣어요.`
     });
   }
   const paths = allPaths.filter((p) => !units.some((u) => p.startsWith(u.dir)));

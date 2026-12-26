@@ -172,7 +172,19 @@
 .pcLines { position: absolute; inset: 0; width: 100%; height: 100%; }
 .pcLines line { stroke: #18232199; stroke-width: 1.2; }
 
+.tip > span:first-child { color: var(--muted); }
+.live { align-items: center; }
 /* 노트북에서 하는 단계의 따라 하기 카드 (howto-card.tsx) */
+.howNeeds { margin: 0; padding: 10px 12px; list-style: none; display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 12px; }
+.howNeeds > b { font-size: 13.5px; }
+.howNeeds li { display: grid; gap: 1px; font-size: 13.5px; line-height: 1.45; word-break: keep-all; }
+.howNeeds small { font-size: 12.5px; color: var(--muted); }
+.howPic { width: 100%; max-width: 340px; height: auto; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.howPicWrap { display: grid; gap: 2px; margin: 0; }
+.howPicWrap figcaption { font-size: 12px; color: var(--muted); }
+.howElse { border: 1px solid var(--line); border-radius: 12px; padding: 0 12px; }
+.howElse summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-size: 14px; font-weight: 600; }
+.howElse[open] { padding-bottom: 12px; }
 .how { padding: 14px 14px 12px; display: grid; gap: 10px; background: var(--card); }
 .howArt { width: min(260px, 70%); height: auto; margin: 0 auto; color: var(--mint-deep, #1f7a6b); }
 .howIntro { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; font-size: 13.5px; color: var(--muted); word-break: keep-all; }
