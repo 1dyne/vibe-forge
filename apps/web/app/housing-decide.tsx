@@ -1,4 +1,5 @@
 "use client";
+import { optionTimeText } from "../lib/print-time";
 import { useState } from "react";
 import type { LocalProject } from "../lib/project-types";
 import { ACCESS_LABEL, PATH_LABEL, fabricationNext, housingStatus, readyMadeSteps } from "../lib/housing-fit";
@@ -82,7 +83,7 @@ export function HousingDecide({ project }: { project: LocalProject }) {
           <p>{o.what}</p>
           <dl>
             <dt>비용</dt><dd>{won(o.costKRW)}</dd>
-            <dt>시간</dt><dd>{o.timeHours == null ? "확인 필요" : `${o.timeHours}시간`}</dd>
+            <dt>시간</dt><dd>{optionTimeText(project, o)}</dd>
             <dt>도구</dt><dd>{o.tools.join(", ") || "없음"}{o.missingTools.length > 0 && <><br /><span className="hd-missing">없는 것: {o.missingTools.join(", ")}</span></>}</dd>
           </dl>
           <p className="muted">{o.tradeoff}</p>

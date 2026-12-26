@@ -221,9 +221,23 @@ export function partsList(project: LocalProject): PartsList {
   return { stage, rows, otherSources, tools: setupTools(project), maybe: includedClaims(project), summary: summarize(rows) };
 }
 
+/** 같은 부품이 회로에 여러 번 나오면(SG90 4개) 살 때는 한 줄이다: 이름과 상태가 같은 줄을 하나로 묶고 수를 더한다. 설계의 목록·장바구니·기다리는 중이 같은 줄 수가 된다 */
+export type SamePartRow = PartRow & { refs: string[] };
+export function sameParts(rows: PartRow[]): SamePartRow[] {
+  const out = new Map<string, SamePartRow>();
+  for (const r of rows) {
+    const key = `${norm(r.name) || r.name}|${r.status}|${r.builtInto ?? ""}|${r.buy > 0}`, same = out.get(key);
+    if (!same) { out.set(key, { ...r, refs: r.ref ? [r.ref] : [] }); continue; }
+    if (r.ref) same.refs.push(r.ref);
+    const uses = [...new Set([...same.use.split(", "), r.use])].filter(Boolean);
+    Object.assign(same, { need: same.need + r.need, have: same.have + r.have, buy: same.buy + r.buy, unitKRW: same.unitKRW ?? r.unitKRW, use: uses.join(", "), sources: [...same.sources, ...r.sources.filter((s) => !same.sources.some((x) => x.url === s.url))] });
+  }
+  return [...out.values()];
+}
+
 function summarize(all: PartRow[]): PartsList["summary"] {
   // 다른 물건에 들어 있는 기능은 부품 수에도, 가진 것에도 세지 않는다
-  const rows = all.filter((r) => !r.builtInto);
+  const rows = sameParts(all.filter((r) => !r.builtInto));
   const buying = rows.filter((r) => r.status === "needed" && r.buy > 0);
   return { kinds: rows.length, toBuy: buying.length, ordered: rows.filter((r) => r.status === "ordered").length, received: rows.filter((r) => r.status === "received").length, owned: rows.filter((r) => r.status === "owned").length,
     buyKRW: buying.reduce((sum, r) => sum + (r.unitKRW ?? 0) * r.buy, 0), unpriced: buying.filter((r) => r.unitKRW == null).length };

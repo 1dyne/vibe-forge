@@ -3,7 +3,7 @@ import { sameItem } from "./parts-reconcile";
 import { gateState } from "./analysis";
 import { nothingChangedYet } from "./carry-over";
 import { boardOf } from "./board";
-import { partsList, searchWord, type PartRow, type PartStatus } from "./parts-list";
+import { partsList, sameParts, searchWord, type PartRow, type PartStatus } from "./parts-list";
 import type { LocalProject, Workflow } from "./project-types";
 import { qaOf, qaProgress } from "./qa";
 import { UNKNOWN_SIZE, completeLabel, isComplete, releaseOf, triedEnough } from "./release";
@@ -45,7 +45,7 @@ export const isTab = (value: string | null | undefined): value is TabId => !!val
 // ── 살 것: 가게별 ───────────────────────────────────────────────────────────
 // 사람은 부품 하나마다 링크를 누르지 않는다. 가게 하나에서 여러 부품을 한 번에 결제한다.
 
-export type ShopLine = { key: string; ref?: string; name: string; /** 이 부품이 하는 일 (몇 낱말) */ use: string; qty: number; unitKRW: number | null; url: string | null; search: string; /** 확인한 상품 페이지가 있다. 없으면 화면이 '상품 못 찾음 — 검색 열기'를 보인다 */ found: boolean; status: PartStatus; /** 주문했다(문제가 있다고 적은 것은 다시 살 것이라 주문 전이다) */ ordered: boolean; expectedAt: string | null };
+export type ShopLine = { key: string; ref?: string; /** 같은 부품이 회로에 여러 번 나올 때의 번호들 */ refs?: string[]; name: string; /** 이 부품이 하는 일 (몇 낱말) */ use: string; qty: number; unitKRW: number | null; url: string | null; search: string; /** 확인한 상품 페이지가 있다. 없으면 화면이 '상품 못 찾음 — 검색 열기'를 보인다 */ found: boolean; status: PartStatus; /** 주문했다(문제가 있다고 적은 것은 다시 살 것이라 주문 전이다) */ ordered: boolean; expectedAt: string | null };
 export type ShopGroup = {
   id: string; name: string;
   /** 직접 가서 사는 곳이면 날짜를 받는다 */
@@ -86,11 +86,11 @@ function shopOf(row: PartRow): { id: string; name: string; onsite: boolean; home
 /** 살 부품을 가게별로 묶는다. 가진 것(살 수량 0)은 빠진다 */
 export function shopGroups(project: LocalProject): ShopGroup[] {
   const groups = new Map<string, ShopGroup>();
-  for (const row of partsList(project).rows) {
+  for (const row of sameParts(partsList(project).rows)) {
     if (row.buy <= 0 || row.status === "owned") continue;
     const shop = shopOf(row);
     const group = groups.get(shop.id) ?? { id: shop.id, name: shop.name, onsite: shop.onsite, url: shop.home, lines: [], subtotalKRW: 0, unpriced: 0, ordered: true, expectedAt: null };
-    const line: ShopLine = { key: row.key, ...(row.ref ? { ref: row.ref } : {}), name: row.name, use: row.use, qty: row.buy, unitKRW: unitPrice(row), url: shopSource(row)?.url ?? null, search: searchWord(row.search || row.name, row.ref), found: !!shopSource(row), status: row.status, ordered: row.status !== "needed" && row.status !== "problem", expectedAt: row.expectedAt ?? null };
+    const line: ShopLine = { key: row.key, ...(row.ref ? { ref: row.ref, refs: row.refs } : {}), name: row.name, use: row.use, qty: row.buy, unitKRW: unitPrice(row), url: shopSource(row)?.url ?? null, search: searchWord(row.search || row.name, row.ref), found: !!shopSource(row), status: row.status, ordered: row.status !== "needed" && row.status !== "problem", expectedAt: row.expectedAt ?? null };
     group.lines.push(line);
     if (line.unitKRW == null) group.unpriced += 1; else group.subtotalKRW += line.unitKRW * line.qty;
     if (!line.ordered) group.ordered = false;
@@ -212,7 +212,7 @@ export function unitPrice(row: Pick<PartRow, "unitKRW" | "sources">): number | n
  */
 export function costLine(project: LocalProject): CostLine | null {
   const list = partsList(project);
-  const buying = list.rows.filter((r) => r.buy > 0);
+  const buying = sameParts(list.rows).filter((r) => r.buy > 0);
   if (!buying.length) return null;
   const e = project.scope?.estimate;
   const partsKRW = buying.reduce((sum, r) => sum + (unitPrice(r) ?? 0) * r.buy, 0);

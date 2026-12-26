@@ -1,3 +1,5 @@
+import { plannedPrintHours } from "./print-time";
+import { fixTyposDeep } from "./typos";
 import { analysisCard, analysisCarriers, type AnalysisCard } from "./analysis-card";
 import { gateState } from "./analysis";
 import { boardOf, viewBoard } from "./board";
@@ -72,7 +74,8 @@ function section(key: SectionKey, rest: Partial<Omit<DocSection, "key" | "label"
 }
 
 /** 문서의 구역들. 데이터가 있는 구역만, 정해진 순서로 */
-export function designDoc(project: LocalProject | null | undefined): DocSection[] {
+export function designDoc(project: LocalProject | null | undefined): DocSection[] { return fixTyposDeep(designDocRaw(project)); }
+function designDocRaw(project: LocalProject | null | undefined): DocSection[] {
   if (!project || !hasDesignData(project)) return [];
   const p = project;
   const workflow = workflowFor(p);
@@ -173,7 +176,7 @@ export function designDoc(project: LocalProject | null | undefined): DocSection[
       if (housing) {
         facts.push({ label: "하우징 부위", value: `${housing.regions.length}곳` });
         facts.push({ label: "하우징 비용", value: won(housing.totals.costKRW), ...(housing.totals.costKRW == null ? { flag: "unknown" as const } : {}) });
-        if (housing.totals.timeHours != null) facts.push({ label: "만드는 시간", value: `약 ${housing.totals.timeHours}시간` });
+        if (housing.totals.timeHours != null) facts.push({ label: plannedPrintHours(housing) != null ? "출력 시간" : "만드는 시간", value: `약 ${plannedPrintHours(housing) ?? housing.totals.timeHours}시간` });
         if (housing.summary) notes.push(housing.summary);
       }
       for (const recheck of [form?.recheck, housing?.recheck]) for (const reason of recheck?.reasons ?? []) facts.push({ label: "다시 확인 필요", value: reason.message, flag: "warn" });

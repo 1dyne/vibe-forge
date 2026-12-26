@@ -2,6 +2,7 @@
 //  1. 외형 기록의 몸체: 껍데기·뚜껑을 실제로 깎아(manifold) 그 메시를 잰다. 구멍과 둥근 모서리가 반영된다.
 //  2. 몸체가 사람이 올린 외형 파일이면 그 파일을 잰다.
 //  3. 하우징 계획이 따로 만든 조각(두 쪽 껍데기)이 있고 외형 기록이 옛 자리에서 읽어 온 어림이면, 그 조각을 잰다.
+import { plannedPrintHours } from "../print-time";
 import { parseStl } from "@dalgeurak/print-check";
 import { printerFacts } from "../checkers/print";
 import { buildRegion } from "../housing-solid";
@@ -77,6 +78,9 @@ export async function projectShape(project: LocalProject): Promise<ProjectShape>
     if (regionFacts.length) facts.splice(0, facts.length, ...regionFacts);
   }
 
+  // 하우징 계획에 출력 시간이 있으면 그것이 한 가지 답이다(준비하기·상상하기·만들기가 같은 숫자를 말한다). 조각마다의 시간은 어림의 비율로 나눈다
+  const planned = plannedPrintHours(project.housing), rough = facts.reduce((n, f) => n + f.minutes.mid, 0);
+  if (planned != null && rough > 0) { const k = (planned * 60) / rough; for (const [i, f] of facts.entries()) { const mid = f.minutes.mid * k; facts[i] = { ...f, minutes: { low: mid, mid, high: mid }, fastMinutes: Math.min(f.fastMinutes, mid) }; } }
   const bed = printerFacts(project).bed ?? null;
   return { record, source, fit, facts, totals: facts.length ? printTotals(facts) : null, ownBed: bed ? { size: bed as Vec3, fits: Object.fromEntries(facts.map((f) => [f.id, bedFit(f.sizeMm, bed as Vec3)])) } : null };
 }

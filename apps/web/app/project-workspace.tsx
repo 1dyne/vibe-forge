@@ -298,13 +298,13 @@ export default function ProjectWorkspace() {
     if(unfound.length&&!sure){setOrderAsk(unfound);return;}
     setOrderAsk(null);
     setBusy("주문을 적고 있어요");
-    try{for(const g of shopGroups(project))for(const l of g.lines.filter(x=>!x.ordered))await personPost("/board",{action:"delivery",label:deliveryLabel(l.name),...(l.ref&&l.ref.length<=16?{ref:l.ref}:{}),status:"ordered",...(g.onsite&&visitDate?{expectedAt:visitDate}:{})});}
+    try{for(const g of shopGroups(project))for(const l of g.lines.filter(x=>!x.ordered))for(const ref of l.refs?.length?l.refs:[undefined])await personPost("/board",{action:"delivery",label:deliveryLabel(l.name),...(ref&&ref.length<=16?{ref}:{}),status:"ordered",...(g.onsite&&visitDate?{expectedAt:visitDate}:{})});}
     finally{setBusy("");}
   }
   // 다 받았어요: 주문해 둔 것을 한 번에 받은 것으로 적는다. 그 뒤에 만들기가 열린다.
   async function markReceived() {
     if(!project||busy)return;setBusy("받은 것을 적고 있어요");
-    try{for(const g of shopGroups(project))for(const l of g.lines.filter(x=>x.status==="ordered"))await personPost("/board",{action:"delivery",label:deliveryLabel(l.name),...(l.ref&&l.ref.length<=16?{ref:l.ref}:{}),status:"arrived"});}
+    try{for(const g of shopGroups(project))for(const l of g.lines.filter(x=>x.status==="ordered"))for(const ref of l.refs?.length?l.refs:[undefined])await personPost("/board",{action:"delivery",label:deliveryLabel(l.name),...(ref&&ref.length<=16?{ref}:{}),status:"arrived"});}
     finally{setBusy("");}
   }
   const runPrimary=(act:PrimaryAct)=>{if(act!=="confirm"){setChatPick(false);toTabTop();}if(act==="confirm")void action({action:"build_start"});else if(act==="resume"){setChannel("main");const sid="resume-"+Date.now();setStarter({id:sid,text:project&&primaryFor(project,"imagine")?.label==="설계 받기"?BUILD_CONTINUE_TEXT:DESIGN_RESUME_TEXT,instruction:true});setTimeout(()=>setStarter(cur=>cur?.id===sid?null:cur),STARTER_KEEP_MS);}else if(act==="start")void startBuild();else if(act==="ordered")void markOrdered();else if(act==="received")void markReceived();else void personPost("/qa",{action:"toggle",enabled:true}).then(b=>{if(b)pickTab("try");});};

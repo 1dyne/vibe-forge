@@ -9,7 +9,7 @@ import type { LocalProject } from "../lib/project-types";
 import { shopSearch } from "../lib/cart-shops";
 import { handsOnLabel, projectNumbers, stepsLabel } from "../lib/project-numbers";
 import { TAB_NAME, buildClosedWhy, TAB_ORDER, imagineState, costLine, costText, kitTools, needsSolder, prepareState, printInfo, productSize, sizeAssumed, waitingForApproval, waitingForChange, uploadPending, shopGroups, shopsLeft, sizeLike, waitingGroups, PRINT_LABEL, type Primary, type ShopLine, type TabId } from "../lib/forge-tabs";
-import { deliveryLabel, partsList } from "../lib/parts-list";
+import { deliveryLabel, partsList, sameParts } from "../lib/parts-list";
 import { blockingChecks } from "../lib/build-pipeline";
 import { fabricationBlockers } from "../lib/housing-fit";
 import { unackedRisks } from "../lib/safety";
@@ -138,7 +138,7 @@ function DeclareCard({ project }: { project: LocalProject }) {
 export function ImagineSurface({ project, shape, onDetail, onChange }: { project: LocalProject; /** 외형·출력 정보 (app/use-shape.ts) */ shape: ShapeState; onDetail: (itemId?: string) => void; /** 대장이 정한 것을 바꾸자고 말한다: 입력창에 그 말을 채워 둔다(보내는 것은 사람이 한다) */ onChange?: (ask: string) => void }) {
   const decided = imagineState(project) === "started" ? [] : chiefDecisions(project);
   // 다른 물건에 들어 있는 기능(보드 내장 센서)은 부품 수에 세지 않는다
-  const parts = partsList(project).rows.filter((r) => !r.builtInto);
+  const parts = sameParts(partsList(project).rows.filter((r) => !r.builtInto));
   const plan = project.buildPlan;
   const buy = plan ? projectNumbers(project).cost?.knownKRW ?? plan.cost.toBuyKRW ?? plan.cost.totalKRW : null;
   // 값·단계 수·시간은 한 곳에서 읽는다(lib/project-numbers.ts)
@@ -194,7 +194,7 @@ function PrintFacts({ data, bed, className }: { data: ShapeData; bed: ReturnType
   return <div className={"stats " + (className ?? "")} aria-label="3D 출력">
     {biggest && <span title="가장 큰 출력 조각"><IconCube /> {data.facts.length > 1 ? `${[...new Set(biggest.name.split(" "))].join(" ")} ` : ""}{biggest.sizeMm.map((v) => Math.round(v)).join("×")}mm</span>}
     {bed && <span title="프린터 판" className={bed.fit === "no" ? "is-warn" : ""}><IconPrinter /> {bed.text}</span>}
-    <span title="출력 시간"><IconClock /> {durationText(totals.minutes.low)}~{durationText(totals.minutes.high)}</span>
+    <span title="출력 시간"><IconClock /> {[...new Set([durationText(totals.minutes.low), durationText(totals.minutes.high)])].join("~")}</span>
   </div>;
 }
 
@@ -220,11 +220,16 @@ export function PrepareSurface({ project, started, shape, visitDate, onVisitDate
   const print = printInfo(project);
   const facts = shape.data?.totals ? shape.data : null;
   const state = prepareState(project);
-  const mark = (line: ShopLine, more: Record<string, unknown>) => onBoard({ action: "delivery", label: deliveryLabel(line.name), ...(line.ref && line.ref.length <= 16 ? { ref: line.ref } : {}), ...more });
+  const mark = (line: ShopLine, more: Record<string, unknown>) => {
+    // 같은 부품 여러 개(서보 4개)는 한 줄이다: 회로의 번호마다 적는다
+    const refs = line.refs?.filter((r) => r.length <= 16) ?? [];
+    if (!refs.length) return onBoard({ action: "delivery", label: deliveryLabel(line.name), ...more });
+    return (async () => { for (const ref of refs) await onBoard({ action: "delivery", label: deliveryLabel(line.name), ref, ...more }); })();
+  };
   if (!started) return <div className="tab-surface"><Empty icon={<IconPrepare size={30} />} text="살 것" /></div>;
   return <div className="tab-surface">
     {state === "empty" && <Empty icon={<IconCheck size={30} />} text="살 것 없음" />}
-    {cost && <div className="size-line" aria-label="모두 얼마"><IconWon size={17} /><b>{costText(cost).main}</b>{costText(cost).sub && <small>{costText(cost).sub}</small>}<em>{cost.buying}종</em></div>}
+    {cost && <div className="size-line" aria-label="모두 얼마"><IconWon size={17} /><b>{costText(cost).main}</b>{costText(cost).sub && <small>{costText(cost).sub}</small>}<em>부품 {cost.buying}종</em></div>}
     {state === "ready" && <div className="goal is-done" role="status"><IconCheck size={18} /><small>준비 완료</small><b>{groups.reduce((n, g) => n + g.lines.length, 0)}종</b></div>}
     {/* 앞 버전에서 쓰던 부품: 사지 않는다는 것이 보이게 '있음'으로 */}
     {(() => { const owned = partsList(project).rows.filter((r) => r.status === "owned"); return carriedRefs(project).size > 0 && owned.length > 0 ? <details className="tab-card owned-sheet"><summary><IconCheck size={17} /><b>있음</b><span className="count">{owned.length}종</span></summary><ul className="sheet-parts">{owned.map((r) => <li key={r.key}><span>{r.name}</span><em>있음</em></li>)}</ul></details> : null; })()}

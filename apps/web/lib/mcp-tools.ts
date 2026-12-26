@@ -1,3 +1,4 @@
+import { fixTyposDeep } from "./typos";
 import { reconcileNotes, rekeySources } from "./parts-reconcile";
 import { costLabel, costNote, costSplit, handsOnLabel, numbersNote, projectNumbers, stepsLabel } from "./project-numbers";
 import { randomUUID } from "node:crypto";
@@ -1105,7 +1106,7 @@ export const TOOLS: ToolDefinition[] = [
       const cost: BuildPlan["cost"] = { totalKRW, partsKRW, setupKRW, ownedKRW: split.ownedKRW, toBuyKRW: split.toBuyKRW, owned: split.owned, budgetKRW, verdict, options: plan.cost.options, marginNote: plan.cost.marginNote, ...(sent.receipt?.length ? { receipt: markOwnedReceipt(sent.receipt, profile) } : {}), ...(sent.priceBand ? { priceBand: sent.priceBand } : {}) };
       // 영수증·가격대는 넣은 값끼리만 대조한다(근거 없는 가격 판정은 하지 않는다)
       cost.receiptCheck = checkReceipt({ modules: plan.modules, setupItems: plan.setupItems, cost }, !!profile.budgetOff);
-      const saved: BuildPlan = { ...plan, timeline, cost, updatedAt: new Date().toISOString() };
+      const saved: BuildPlan = fixTyposDeep({ ...plan, timeline, cost, updatedAt: new Date().toISOString() });
       const updated = await mutateProject(id, (p) => {
         const w = workflowFor(p);
         const now = saved.updatedAt;
@@ -1865,7 +1866,7 @@ TOOLS.push(
       const planBlocked = plan.findings.filter((f) => f.severity === "blocked");
       if (planBlocked.length) throw new ToolError(`조립 가이드를 저장하지 못했어요. 순서나 고정 방법이 맞지 않아요: ${planBlocked.slice(0, 6).map((f) => f.message).join(" / ")}`);
       const planNotes = [...plan.findings.filter((f) => f.severity === "warning").map((f) => f.message), ...plan.skipped];
-      const saved: AssemblyGuide = { ...guide, steps: guide.steps.map((step, index) => ({ ...step, cards: step.cards.map((card, cardIndex) => ({ ...card, id: `s${index + 1}-c${cardIndex + 1}` })) })), updatedAt: new Date().toISOString() };
+      const saved: AssemblyGuide = fixTyposDeep({ ...guide, steps: guide.steps.map((step, index) => ({ ...step, cards: step.cards.map((card, cardIndex) => ({ ...card, id: `s${index + 1}-c${cardIndex + 1}` })) })), updatedAt: new Date().toISOString() });
       const updated = await mutateProject(id, (p) => {
         const w = workflowFor(p);
         const now = saved.updatedAt;
