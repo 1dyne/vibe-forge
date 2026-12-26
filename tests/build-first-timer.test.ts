@@ -71,7 +71,7 @@ describe("집 컴퓨터", () => {
     const name = /SERVICES=\('([^']+)'\)/.exec(script)![1]; expect(new Set([...script.matchAll(/([\w-]+\.service)/g)].map((m) => m[1]))).toEqual(new Set([name]));
   });
   it("팬 선은 보드 전체에서 자리를 먼저 찾고, 그다음 가까이 본다", () => {
-    const stage = computerStage(buildScene(p, steps).steps[role("fan_cable").id].computer!); expect(stage.lines).toHaveLength(2);
+    const stage = computerStage(buildScene(p, steps).steps[role("fan_cable").id].computer!); expect(stage.lines).toHaveLength(3);
     expect(stage.lines![0]!.look.dir).not.toEqual(stage.lines![1]!.look.dir); expect(stage.lines![0]!.near).toBeUndefined(); expect(stage.lines![1]!.near).toBeDefined();
   });
 });

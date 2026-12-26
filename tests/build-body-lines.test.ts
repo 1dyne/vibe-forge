@@ -125,6 +125,6 @@ describe("말", () => {
   });
   it("동작 확인은 해 볼 일과 나와야 할 반응이다", () => {
     expect(tryLine("40cm 안으로 다가오면 눈을 크게 뜨고 오른손을 흔들어요.")).toBe("40cm 안으로 다가가 봐요. 눈을 크게 뜨고 오른손을 흔들면 잘된 거예요.");
-    expect(get("check:together").lines!.length).toBe(3); expect(get("check:together").action).not.toMatch(/하기로 한 일/);
+    expect(get("check:together").lines!.length).toBe(4); expect(get("check:together").action).not.toMatch(/하기로 한 일/);
   });
 });

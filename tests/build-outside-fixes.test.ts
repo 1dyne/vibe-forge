@@ -111,8 +111,8 @@ describe("줄마다 다른 그림", () => {
   it("동작 확인은 그 줄에서 볼 것 하나만 짚는다", () => {
     const steps = generateSteps(wear(), [], "none").steps, s = steps.find((x) => x.title === "동작 확인")!;
     const stages = buildScene(wear(), steps).steps[s.id].stages!;
-    expect(stages.map((x) => x.labels.filter((l) => l.tone === "do").map((l) => l.text.replace(/^.*: /, "")))).toEqual([[], ["화면 보기"], ["떨림"]]);
-    expect(stages.map((x) => x.marks.length)).toEqual([0, 1, 1]); expect(stages[1].marks[0]).not.toEqual(stages[2].marks[0]);
+    expect(stages.map((x) => x.labels.filter((l) => l.tone === "do").map((l) => l.text.replace(/^.*: /, "")))).toEqual([["전원 단추 2초"], ["화면 보기"], ["떨림"]]);
+    expect(stages.map((x) => x.marks.length)).toEqual([1, 1, 1]); expect(stages[1].marks[0]).not.toEqual(stages[2].marks[0]);
   });
 });
 

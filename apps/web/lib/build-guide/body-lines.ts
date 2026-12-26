@@ -181,7 +181,7 @@ function one(c: Ctx, step: GuideStep, v: BodyView, placed: Set<string>): Stage |
   const frontAt = (b: Box3): Vec => { const m = mid(b); return [m[0], front > 0 ? b.max[1] : b.min[1], b.min[2] + 2]; };
   /** 쪽의 이름을 물건 옆에 적는다: 글의 '왼팔 쪽'과 '앞'이 그림에서 어디인지 */
   const sides = (b: Box3, p?: BodyPart, open?: true) => {
-    const c0 = mid(b), pin = (at: Vec, text: string) => d.labels.push({ at, text, tone: "pin" });
+    const c0 = mid(b), pin = (at: Vec, text: string) => d.labels.push({ at, text, tone: "pin", loose: true });
     for (const s of [1, -1] as const) { const at: Vec = [s > 0 ? b.max[0] + 9 : b.min[0] - 9, c0[1], b.min[2] + 2]; pin(at, layout.sideWord({ axis: 0, sign: s }, p).replace(/^앞에서 볼 때 /, "")); d.near.push(at); }
     if (open) { const at: Vec = [c0[0], front > 0 ? b.max[1] + 9 : b.min[1] - 9, b.min[2]]; pin(at, "앞"); d.near.push(at); }
   };
@@ -229,7 +229,7 @@ function one(c: Ctx, step: GuideStep, v: BodyView, placed: Set<string>): Stage |
         const seat = sv ? seatsOf(c, region, half).find((x) => x.ref === p.ref) : undefined; if (seat) d.marks.push({ at: seat.hole, size: add(seat.size, [2, 2, 2]) });
         if (sv) { label(sv.horn, seat ? `흰 날개: ${layout.sideWord(p.shaft!, p)} 구멍으로` : `흰 날개: ${layout.sideWord(p.shaft!, p)}`, "do"); label(sv.lead, `선: ${layout.sideWord(p.drop ? { axis: p.shaft!.axis, sign: -p.shaft!.sign as 1 | -1 } : p.lead!, p)}`, "do"); d.near.push(sv.horn, sv.lead); }
         if (p.window) { const f = [...p.window.at] as Vec; label(add(f, [0, 0, -4]), holeName(p.window.name)); if (p.pins) label([m[0], m[1], p.pins.sign > 0 ? p.box.max[2] : p.box.min[2]], `핀: ${layout.sideWord(p.pins)}`, "do"); }
-        const port = p.kind === "jack" ? form.features?.find((f) => f.linkedRef === p.ref && f.kind === "port") : null; if (port) label([...port.position] as Vec, holeName(port.name));
+        const port = p.kind === "jack" ? form.features?.find((f) => f.linkedRef === p.ref && f.kind === "port") : null; if (port) { const at = [...port.position] as Vec, side = /left|right/.test(port.facing) ? 0 : /top|bottom/.test(port.facing) ? 2 : 1, size: Vec = [12, 12, 12]; size[side] = wall * 2 + 2; d.marks.push({ at, size }); d.near.push(at); label(at, `${holeName(port.name)}: 여기로`, "do"); }
         if (p.kind === "board" || p.kind === "stick") { const at = form.features?.find((f) => f.linkedRef === p.ref && f.kind === "port"); label(at ? [...at.position] as Vec : [m[0], m[1] + front * (s[1] / 2 - 2), p.pose ? m[2] : p.box.max[2] + 2], at ? `USB: ${holeName(at.name)}` : "USB 단자: 앞", "do"); if (p.pose) label(p.pose === "wall" ? [p.pins!.sign > 0 ? p.box.max[0] : p.box.min[0], m[1] - front * s[1] * 0.2, m[2]] : [m[0], m[1] - front * s[1] * 0.3, p.box.max[2]], p.pose === "wall" ? "핀: 안쪽" : "핀: 위", "do"); }
         if (p.kind === "driver") label([m[0], m[1] + front * s[1] * 0.3, p.box.max[2] + 5], "나사 단자: 앞", "do");
       } else if (v.do === "fit") label([m[0], m[1], p.box.max[2]], nameOf(p.ref), "do");
@@ -254,7 +254,9 @@ function one(c: Ctx, step: GuideStep, v: BodyView, placed: Set<string>): Stage |
   if (v.do === "whole" || v.do === "usb") {
     const order = project.housing!.assemblyOrder ?? c.regions.map((r) => r.id), at0 = v.lift ? order.indexOf(v.lift) : -1, high = v.lift ? layout.box(v.lift)! : null, up: Vec = [0, 0, 46], hornAt = [...layout.parts.values()].filter((p) => p.shaft && layout.carries.has(p.ref));
     const rises = (r: HousingRegion) => { const b = layout.box(r.id); return !!v.lift && !!high && !!b && (r.id === v.lift || (r.id !== layout.hub && at0 >= 0 && b.max[2] > high.min[2] + 2)); };
-    for (const r of c.regions) { const b = layout.box(r.id); if (!b) continue; const by: Vec = rises(r) ? up : [0, 0, 0], open = !!v.lift && r.id === layout.hub, h = v.open?.includes(r.id) && !by[2] ? halvesOf(project as LocalProject, layout, r) : null; if (h) setAside(r, h); put(`shell:${r.id}`, move(shell(c, r, h ? { half: h[0] } : open ? { cut: false } : { closed: true }), by)); if (h) for (const p of inRegion(r.id, h[0])) put(`part:${p.ref}`, partPrims(c, p, false)); if (open) for (const p of layout.parts.values()) if (p.region === r.id) put(`part:${p.ref}`, partPrims(c, p, false)); d.near.push(...corners({ min: add(b.min, by), max: add(b.max, by) }, 2)); }
+    // 꽂는 구멍을 짚는 그림은 그 구멍이 난 부위에 다가간다(몸 전체에 맞추면 구멍이 점만 해진다)
+    const socket = v.lift || v.horns || v.spots?.length || step.horn === "align" ? undefined : v.do === "usb" ? parts[0]?.region : v.plug ? [...layout.parts.values()].find((p) => p.kind === "jack")?.region : undefined;
+    for (const r of c.regions) { const b = layout.box(r.id); if (!b) continue; const by: Vec = rises(r) ? up : [0, 0, 0], open = !!v.lift && r.id === layout.hub, h = v.open?.includes(r.id) && !by[2] ? halvesOf(project as LocalProject, layout, r) : null; if (h) setAside(r, h); put(`shell:${r.id}`, move(shell(c, r, h ? { half: h[0] } : open ? { cut: false } : { closed: true }), by)); if (h) for (const p of inRegion(r.id, h[0])) put(`part:${p.ref}`, partPrims(c, p, false)); if (open) for (const p of layout.parts.values()) if (p.region === r.id) put(`part:${p.ref}`, partPrims(c, p, false)); if (!socket || socket === r.id) d.near.push(...corners({ min: add(b.min, by), max: add(b.max, by) }, 2)); }
     if (v.lift && layout.hub) { d.ropes.push(...harness(c, () => true)); if (layout.weights.size) put("weights", [...washers(c, layout.hub, layout.box(layout.hub)!, wall), ...coverOf(c, layout.hub)]); }
     // 다 만든 몸의 왼쪽과 오른쪽
     if (!v.lift) sides(layout.box(layout.hub ?? c.regions[0].id)!);

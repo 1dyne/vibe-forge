@@ -156,7 +156,7 @@ export type Stage = {
   /** 빛나게 짚는 자리 (세계 좌표, 중심과 크기) */
   marks: Array<{ at: Vec; size: Vec }>;
   arrows: Array<{ from: Vec; to: Vec }>;
-  labels: Array<{ at: Vec; text: string; /** tick: 줄 번호처럼 바탕 없는 작은 글자. pin: 핀·자리에 적힌 글자(자리를 옮기지 않고 늘 보인다) */ tone: "part" | "do" | "tick" | "pin"; /** pin: 이번에 찾을 글자 */ hot?: true }>;
+  labels: Array<{ at: Vec; text: string; /** tick: 줄 번호처럼 바탕 없는 작은 글자. pin: 핀·자리에 적힌 글자(자리를 옮기지 않고 늘 보인다) */ tone: "part" | "do" | "tick" | "pin"; /** pin: 이번에 찾을 글자 */ hot?: true; /** pin: 물건에 적힌 글자가 아니라 방향 이름이라, 짚는 곳을 덮으면 비켜난다 */ loose?: true }>;
   /** 카메라: 볼 곳, 그 둘레의 반지름, 보는 방향(카메라가 놓이는 쪽) */
   look: { center: Vec; radius: number; dir: Vec };
   /** 한 줄씩 넘기는 단계: 줄마다 다른 그림. null이면 이 장면 그대로 */
@@ -223,7 +223,14 @@ export function computerStage(input: StageInput): Stage {
       labels.push({ at: [mid[0], mid[1] - 27, 0], text: n.lan ?? "랜선", tone: "part" });
     }
     const w = input.hasCase ? c.width * 2 + gap : PI5.width + gap + 74, y0 = -gap - 40, y1 = input.hasCase ? backY + c.depth + (input.kit && input.hasFan ? gap + c.depth : 0) : PI5.depth;
-    return { view: "layout", fit: true, items, ...(ropes.length ? { ropes } : {}), marks: [], arrows: [], labels, look: { center: [w / 2, (y0 + y1) / 2, 6], radius: Math.hypot(w, y1 - y0) / 2 + 6, dir: [0, -0.55, 1] } };
+    const whole: Stage = { view: "layout", fit: true, items, ...(ropes.length ? { ropes } : {}), marks: [], arrows: [], labels, look: { center: [w / 2, (y0 + y1) / 2, 6], radius: Math.hypot(w, y1 - y0) / 2 + 6, dir: [0, -0.55, 1] } };
+    if (!input.kit || !input.hasCase || !input.hasFan) return whole;
+    // 케이스를 떼는 줄: 끼워진 차례 그대로 위로 벌어진다. 방열판 줄: 작은 것들만 가까이
+    const frameZ = BASE_H + 26, topZ = c.height - WALL + 58, side = -16;
+    const apart: Stage = { view: "layout", fit: true, sideLabels: "R", items: [{ id: "case-base", prims: caseBasePrims(c), at: [0, 0, 0] }, { id: "case-frame", prims: caseFramePrims(c), at: [0, 0, frameZ], from: [0, 0, BASE_H] }, { id: "case-top", prims: caseTopPrims(c), at: [0, 0, topZ], from: [0, 0, c.height - WALL] }], marks: [],
+      arrows: [{ from: [side, 0, c.height], to: [side, 0, topZ] }], labels: [{ at: [c.width, 4, topZ + 1], text: "① 뚜껑", tone: "do" }, { at: [c.width, 4, frameZ + lidH / 2], text: "② 팬 틀 (팬이 달린 조각)", tone: "do" }, { at: [c.width, 4, 3], text: "바닥", tone: "part" }], look: { center: [c.width / 2, c.depth / 2, topZ / 2], radius: 90, dir: [0.25, -1, 0.35] } };
+    const small: Stage = { ...whole, labels: labels.filter((l) => l.text !== "방열판·고무 발").concat([{ at: [PI5.width + 26, 40, 5], text: "방열판", tone: "do" }, { at: [PI5.width + 24, 8, 3], text: "고무 발", tone: "do" }]).filter((l) => l.tone === "do" || l.text === n.board), marks: [], near: [[PI5.width - 34, -16, 0], [PI5.width + 52, 60, 8]] };
+    return { ...whole, lines: [whole, apart, small] };
   }
   if (input.view === "card") {
     if (input.seated && input.hasCase) {
@@ -255,15 +262,16 @@ export function computerStage(input: StageInput): Stage {
     // 방열판 줄: 보드의 칩에 붙인다. 그 뒤로는 보드에 붙은 채 얹는다
     if (input.kit) {
       const { kit: _k, ...bare } = input, whole = computerStage(bare), hs = add(f.soc.at, [-8.5, -6, f.soc.size[2] / 2]), on = (at: Vec, from: Vec): StageItem => ({ id: "heatsink", prims: heatsinkPrims(), at: add(at, hs), from: add(from, hs) });
-      const stick: Stage = { view: "seat", items: [{ id: "board", prims: boardPrims(), at: [0, 0, 0] }, on([0, 0, 0], [0, 0, 26])], marks: [{ at: f.soc.at, size: add(f.soc.size, [2, 2, 2]) }], arrows: [{ from: add(f.soc.at, [0, 0, 34]), to: add(f.soc.at, [0, 0, 12]) }], labels: [{ at: add(f.soc.at, [26, 0, 26]), text: "방열판", tone: "do" }, { at: add(f.soc.at, [-22, -16, 6]), text: "가장 큰 은색 칩", tone: "do" }, { at: [60, -8, 2], text: n.board, tone: "part" }], look: { center: [PI5.width / 2, PI5.depth / 2, 6], radius: 58, dir: [0.1, -0.8, 1] } };
+      const stick: Stage = { view: "seat", items: [{ id: "board", prims: boardPrims(), at: [0, 0, 0] }, on([0, 0, 0], [0, 0, 26])], marks: [{ at: f.soc.at, size: add(f.soc.size, [2, 2, 2]) }], arrows: [{ from: add(f.soc.at, [0, 0, 34]), to: add(f.soc.at, [0, 0, 12]) }], labels: [{ at: add(f.soc.at, [8, 0, 8]), text: "방열판", tone: "do" }, { at: add(f.soc.at, [-f.soc.size[0] / 2 - 0.5, -f.soc.size[1] / 2 - 0.5, 0]), text: "가장 큰 은색 칩", tone: "do" }, { at: [60, -8, 2], text: n.board, tone: "part" }], look: { center: [PI5.width / 2, PI5.depth / 2, 6], radius: 58, dir: [0.1, -0.8, 1] } };
       const laid = { ...whole, items: [...whole.items, on(seat, add(seat, up))] };
       return { ...laid, lines: [stick, laid, { ...laid, items: laid.items.map(({ from: _f, ...it }) => it), arrows: [] }] };
     }
     return {
       view: "seat", items: [{ id: "case-base", prims: caseBasePrims(c), at: [0, 0, 0] }, { id: "board", prims: boardPrims(), at: seat, from: add(seat, up) }],
-      marks: [{ at: add(seat, f.usbc.at), size: add(f.usbc.size, [1.5, 1.5, 1.5]) }],
+      // 구멍에 맞출 단자를 모두 짚는다: 앞쪽의 전원·화면 단자와 옆쪽의 USB·랜 단자
+      marks: boardPrims().filter((p) => ["usbc", "hdmi-a", "hdmi-b", "usb-a", "usb-b", "eth"].includes(p.id)).map((p) => ({ at: add(seat, p.at), size: add(p.size, [1.5, 1.5, 1.5]) })),
       arrows: [{ from: [c.width / 2, c.depth / 2, 46], to: [c.width / 2, c.depth / 2, 22] }],
-      labels: [{ at: add(seat, [f.usb.at[0] + 6, 30, 30]), text: "USB·랜 단자가 이쪽 끝으로", tone: "do" }, { at: add(seat, [f.usbc.at[0], -16, 10]), text: f.usbc.label, tone: "do" }, { at: [8, c.depth + 10, 8], text: `${n.case ?? "케이스"} 바닥`, tone: "part" }],
+      labels: [{ at: add(seat, [f.usb.at[0], 30, 18]), text: "USB·랜 단자가 이쪽 끝으로", tone: "do" }, { at: add(seat, [f.usbc.at[0], -1, 3]), text: f.usbc.label, tone: "do" }, { at: add(seat, [33, -1, 3]), text: "화면 단자", tone: "do" }, { at: [8, c.depth, BASE_H], text: `${n.case ?? "케이스"} 바닥`, tone: "part" }],
       look: { center: [c.width / 2, c.depth / 2, 14], radius: 74, dir: [0.35, -1, 0.85] }
     };
   }
@@ -273,20 +281,24 @@ export function computerStage(input: StageInput): Stage {
     const fanAt = add(b, f.fan.at);
     const lidAt: Vec = [0, c.depth + 14, 0];
     const plugAt: Vec = [fanAt[0] - 3, fanAt[1] - 2, fanAt[2] + 1.8];
+    // 빼 둔 덮개: 책상 위, 케이스 옆
+    const capAt: Vec = input.hasCase ? [c.width + 12, c.depth + 4, 0] : add(fanAt, [16, 10, -fanAt[2]]);
     const reach = lidAt[1] + c.depth / 2 - (plugAt[1] + 4);
-    const plug: Prim[] = [{ id: "fan-plug", at: [3, 2, 1.2], size: [6, 4, 2.4], color: WHITE }, { id: "fan-wire-a", at: [2.2, 4 + reach / 2, 2], size: [1, reach, 1], color: "#d94a3d" }, { id: "fan-wire-b", at: [3.8, 4 + reach / 2, 2], size: [1, reach, 1], color: "#2a2c30" }];
+    const plug: Prim[] = [{ id: "fan-plug", at: [3, 2, 1.2], size: [6, 4, 2.4], color: WHITE }, { id: "fan-wire-a", at: [2.2, 4 + reach / 2, 2], size: [1, reach, 1], color: "#d94a3d" }, { id: "fan-wire-b", at: [3.8, 4 + reach / 2, 2], size: [1, reach, 1], color: "#2a2c30" },
+      // 선은 팬의 옆면에서 나온다
+      ...(input.hasCase ? [0, 1].map((i): Prim => { const x0 = 2.2 + i * 1.6, x1 = c.width / 2 - 6 + FAN.size / 2 - plugAt[0], y = 4 + reach - i * 1.6; return { id: `fan-lead-${i}`, at: [(x0 + x1) / 2, y, 2], size: [Math.abs(x0 - x1), 1, 1], color: i ? "#2a2c30" : "#d94a3d" }; }) : [])];
     const close: Stage = {
       view: "fan", items: [
         ...(input.hasCase ? [{ id: "case-base", prims: caseBasePrims(c), at: [0, 0, 0] as Vec }] : []), { id: "board", prims: boardPrims(), at: b },
         ...(input.hasCase ? [{ id: input.kit ? "case-frame" : "case-lid", prims: flipPrims(input.kit ? caseFramePrims(c) : caseLidPrims(c, true), c.depth, lidH), at: lidAt }] : [{ id: "fan-only", prims: [{ id: "fan-frame", at: [15, 15, 3.5] as Vec, size: [30, 30, 7] as Vec, color: "#2c2e33" }], at: add(b, [28, 70, 0]) }]),
         // 단자를 덮고 있던 작은 보호 덮개: 빼서 옆에 둔 모습
-        { id: "fan-cap", prims: [{ id: "cap", at: [3, 2, 1.2], size: [6, 4, 2.4], color: "#2c2e33" }], at: add(fanAt, [9, -14, 0]) },
+        { id: "fan-cap", prims: [{ id: "cap", at: [3, 2, 1.2], size: [6, 4, 2.4], color: "#2c2e33" }], at: capAt },
         { id: "fan-plug", prims: plug, at: plugAt, from: add(plugAt, [0, 0, 14]) }
       ],
       marks: [{ at: fanAt, size: add(f.fan.size, [2, 2, 2]) }], arrows: [{ from: add(fanAt, [0, -3, 26]), to: add(fanAt, [0, -3, 9]) }],
-      labels: [{ at: add(fanAt, [14, -10, 14]), text: f.fan.label, tone: "do" }, { at: add(fanAt, [-20, 2, 22]), text: "팬 선의 흰 커넥터", tone: "part" }, { at: add(fanAt, [12, -19, 0]), text: "빼 둔 보호 덮개", tone: "part" }],
-      // 작은 커넥터라 단자 둘레만 크게 본다
-      near: [add(fanAt, [-24, -26, -4]), add(fanAt, [26, 16, 28])],
+      labels: [{ at: add(fanAt, [0, -2, 0]), text: f.fan.label, tone: "do" }, { at: add(fanAt, [0, 4, 6]), text: "팬 선의 흰 커넥터", tone: "do" }, { at: add(capAt, [3, -6, 0]), text: "빼 둔 보호 덮개", tone: "part" }, ...(input.hasCase ? [{ at: [c.width / 2 - 20, lidAt[1] + c.depth, lidH] as Vec, text: input.kit ? "뒤집어 내려놓은 팬 틀" : "뒤집어 내려놓은 뚜껑", tone: "part" as const }, { at: [10, 0, BASE_H] as Vec, text: n.case ? "케이스 바닥" : n.board, tone: "part" as const }] : [])],
+      // 단자 둘레와 선이 나온 팬까지 함께 본다: 너무 가까우면 무엇이 무엇인지 알 수 없다
+      near: input.hasCase ? [[c.width / 2 - 26, fanAt[1] - 26, 0], [c.width + 20, fanAt[1] - 26, 0], [c.width / 2 - 26, lidAt[1] + c.depth * 0.78, lidH], [c.width + 20, lidAt[1] + c.depth * 0.78, 0]] : [add(fanAt, [-34, -30, -4]), add(fanAt, [30, 40, 20])],
       look: { center: [c.width / 2 + 4, c.depth * 0.95, 6], radius: 92, dir: [0.35, -1, 1.1] }
     };
     // 먼저 보드 전체에서 그 자리를 찾는다: 크게만 보이면 보드의 어디인지 알 수 없다
@@ -296,7 +308,9 @@ export function computerStage(input: StageInput): Stage {
       labels: [{ at: add(fanAt, [0, 6, 34]), text: f.fan.label, tone: "do" }, { at: add(b, [f.gpio.at[0], 74, 6]), text: "핀이 두 줄로 선 곳", tone: "part" }, { at: add(b, [f.usb.at[0] + 12, 24, 34]), text: "USB 단자", tone: "part" }],
       look: { center: add(b, [PI5.width / 2, PI5.depth / 2, 8]), radius: 66, dir: [0.15, -0.75, 1] }
     };
-    return { ...close, lines: [whole, close] };
+    // 다 꽂은 뒤: 팬 틀은 바닥 뒤에 내려놓은 채로 둔다
+    const rest: Stage = { view: "fan", items: close.items.map(({ from: _f, ...it }) => it), marks: [], arrows: [], labels: close.labels.filter((l) => /내려놓은|바닥/.test(l.text)), look: { ...close.look, dir: [0.25, -1, 0.9] } };
+    return { ...close, lines: [whole, close, ...(input.kit && input.hasCase ? [rest] : [])] };
   }
   if (input.view === "lid") {
     const lidAt: Vec = [0, 0, BASE_H], up: Vec = [0, 0, 36];

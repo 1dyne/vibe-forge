@@ -16,8 +16,9 @@
 /* 작업 목표 */
 .today { background: var(--soft); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: grid; gap: 8px; }
 .todayTop { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; }
-.todayTop b { color: var(--ink); font-weight: 700; }
-.todayTop .push { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
+.todayTop b { color: var(--ink); font-weight: 700; white-space: nowrap; }
+.todayTop .push svg { flex: none; }
+.todayTop .push { word-break: keep-all; margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
 .goal { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .goalLabel { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--mint-deep); font-weight: 700; margin-right: 2px; }
 .goalChip { display: inline-flex; align-items: center; gap: 6px; background: var(--mint); color: var(--mint-ink); border-radius: 999px; padding: 5px 12px 5px 9px; font-weight: 700; font-size: 15px; }
@@ -99,7 +100,7 @@
 .firstTop .sent { margin-left: auto; display: inline-flex; gap: 4px; align-items: center; font-weight: 500; opacity: .85; }
 .first p { margin: 0; font-size: 15px; font-weight: 600; }
 .error { margin: 0; color: var(--danger); font-size: 13px; }
-.actions { display: grid; grid-template-columns: auto 1fr; gap: 8px; padding: 10px 14px 14px; position: sticky; bottom: 0; z-index: 2; background: var(--card); border-top: 1px solid var(--line); }
+.actions { display: grid; grid-template-columns: auto 1fr; gap: 8px; padding: 10px 14px 14px; position: sticky; bottom: 0; z-index: 5; background: var(--card); border-top: 1px solid var(--line); }
 /* 다시 보는 단계: 누를 것이 급하지 않으니 글을 가리지 않게 제자리에 둔다 */
 .step[data-review="true"] .actions { position: static; }
 .step[data-long="true"] .actions { position: static; }
@@ -178,6 +179,7 @@
 .pcLabel[data-tone="tick"] { padding: 0; background: none; box-shadow: none; color: #333a37; font-size: 10.5px; text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff; }
 .pcLabel[data-tone="pin"] { padding: 0 5px; border-radius: 5px; background: #1c1e22; color: #fff; font-size: 11.5px; line-height: 1.4; box-shadow: 0 0 0 1px #ffffffb0; }
 .pcLabel[data-tone="pin"][data-hot="true"] { background: #ff9d1c; color: #1c1e22; font-size: 13px; font-weight: 800; z-index: 1; }
+.pcLabel[data-tone="pin"][data-short] { padding: 0 2px; }
 .pcLines { position: absolute; inset: 0; width: 100%; height: 100%; }
 .pcLines line { stroke: #18232199; stroke-width: 1.2; }
 

@@ -51,6 +51,7 @@ export function servoDriverPin(pin: string): string {
 }
 /** 드라이버의 옆 단자: 위에서 아래로. 기판의 양옆에 같은 차례로 있다(Adafruit 815와 같은 모양의 모듈) */
 export const DRIVER_SIDE = ["GND", "OE", "SCL", "SDA", "VCC", "V+"];
+export const SIDE_VPLUS = "V+@옆";
 export const driverAt = (n: number) => 7 + n * 2.54 + Math.floor(n / 4) * 3;
 
 /** 오른쪽 변의 핀 머리: 위(+y)에서 아래로 차례대로 */
@@ -62,7 +63,7 @@ function header(w: number, d: number, z: number, names: string[], wide = false):
 }
 
 /** 부품 하나의 모양 */
-export function partModel(kind: ModelKind, o: { pins?: string[]; size?: Vec; mcu?: Array<{ name: string; x: number; y: number }>; flip?: boolean; /** 핀마다 글자를 붙일 모듈: 글자가 들어갈 만큼 핀 사이를 띄운다 */ strip?: boolean } = {}): Model {
+export function partModel(kind: ModelKind, o: { pins?: string[]; size?: Vec; mcu?: Array<{ name: string; x: number; y: number }>; flip?: boolean; /** 핀마다 글자를 붙일 모듈: 글자가 들어갈 만큼 핀 사이를 띄운다 */ strip?: boolean; /** 나사·와셔: 그릴 수. 이름표의 수와 같게 그린다 */ count?: number } = {}): Model {
   const names = o.pins ?? [];
   const make = (size: Vec, prims: Prim[], extra: Partial<Model> = {}): Model => ({ kind, prims, ropes: [], size, pins: {}, ports: {}, ...extra });
   const module = (w: number, d0: number, color: string, more: Prim[]): Model => { const d = o.strip ? Math.max(d0, names.length * 6 + 3) : d0, h = header(w, d, 1.6, names, o.strip); return make([w, d, 5], [box("pcb", 0, 0, 0, w, d, 1.6, color), ...more, ...(names.length ? h.prims : [])], { pins: h.pins }); };
@@ -100,7 +101,8 @@ export function partModel(kind: ModelKind, o: { pins?: string[]; size?: Vec; mcu
       const ports: Model["ports"] = {}, at: Record<string, Vec> = { "V+": [28.4, 25.4, 5], "GND@나사": [33.6, 25.4, 5] };
       for (let n = 0; n < 16; n++) { const x = driverAt(n); for (let k = 0; k < 3; k++) prims.push(box(`pin-${n}-${k}`, x - 0.32, 2.3 + k * 2.54, 4, 0.64, 0.64, 6, GOLD)); at[`CH${n}`] = [x, 7.7, 7]; ports[`ch${n}`] = { at: [x, 5.2, 7], size: [2.6, 8, 7] }; }
       for (const side of [0, 1]) { const x = side ? w - 2.8 : 0.4; prims.push(box(`side-${side}`, x, 4.8, 1.6, 2.4, 6 * 2.54, 2.4, DARK)); DRIVER_SIDE.forEach((_, i) => prims.push(box(`side-pin-${side}-${i}`, side ? w - 1 : -4, 18.4 - i * 2.54, 2.5, 5, 0.64, 0.64, GOLD))); }
-      DRIVER_SIDE.forEach((n, i) => { if (n !== "V+") at[n] = [left ? -4 : w + 4, 18.7 - i * 2.54, 2.8]; });
+      // 옆 핀 줄의 V+는 나사 단자의 V+와 다른 자리라 이름을 따로 둔다
+      DRIVER_SIDE.forEach((n, i) => { at[n === "V+" ? SIDE_VPLUS : n] = [left ? -4 : w + 4, 18.7 - i * 2.54, 2.8]; });
       const pins = { ...at }; for (const n of names) { const p = at[servoDriverPin(n)]; if (p) pins[n] = p; }
       return make([w, d, 11], prims, { pins, ports: { ...ports, term: { at: [31, 22.3, 6], size: [12, 8, 9] } } });
     }
@@ -127,8 +129,8 @@ export function partModel(kind: ModelKind, o: { pins?: string[]; size?: Vec; mcu
     case "band": return make([64, 34, 24], [box("strap", 8, 6, 0, 56, 22, 2, "#26282c"), box("loop", 10, 7, 2, 50, 20, 0.3, "#4a4d54")], { ropes: [0, 1, 2, 3].map((i): Rope => ({ id: `curl-${i}`, color: "#26282c", r: 2.6, pts: [[14, 8.5 + i * 5.5, 1.5], [2, 8.5 + i * 5.5, 6], [2, 8.5 + i * 5.5, 16], [12, 8.5 + i * 5.5, 22], [24, 8.5 + i * 5.5, 20]] })) });
     case "pad": return make([44, 24, 3], [box("pad-a", 0, 0, 0, 24, 24, 1.2, "#f0ead8"), box("hook-a", 0, 0, 1.2, 24, 24, 1.2, "#2a2c30"), box("pad-b", 29, 3, 0, 17, 17, 1.2, "#f0ead8"), box("hook-b", 29, 3, 1.2, 17, 17, 1.2, "#2a2c30")]);
     case "tape": return make([40, 40, 14], [cyl("roll", 20, 20, 0, 38, 14, "#e7e2d2"), cyl("foam", 20, 20, 14, 34, 0.2, "#c9c2ad"), cyl("core", 20, 20, 14.2, 22, 0.2, "#7b6a4c")]);
-    case "screws": return make([32, 20, 8], [0, 1, 2, 3, 4, 5].flatMap((i) => { const x = 4 + (i % 3) * 11, y = 5 + Math.floor(i / 3) * 11; return [cyl(`head-${i}`, x, y, 6, 5.6, 2, METAL), cyl(`body-${i}`, x, y, 0, 2.8, 6, "#8e949b"), box(`slot-${i}`, x - 1.6, y - 0.3, 8, 3.2, 0.6, 0.1, DARK)]; }));
-    case "washers": return make([36, 24, 9], [[9, 9, 4], [26, 9, 2], [17, 19, 3]].flatMap(([x, y, n], k) => Array.from({ length: n }, (_, i) => [cyl(`w${k}-${i}`, x, y, i * 1.8, 16, 1.5, i % 2 ? "#aeb4ba" : METAL)]).flat().concat(cyl(`h${k}`, x, y, n * 1.8 - 0.3, 8, 0.1, DARK))));
+    case "screws": { const n = Math.min(24, Math.max(1, o.count ?? 6)), cols = Math.min(n, n > 12 ? 6 : n > 8 ? 5 : n > 4 ? Math.ceil(n / 2) : n); return make([cols * 11 - 1, Math.ceil(n / cols) * 11 - 2, 8], Array.from({ length: n }, (_, i) => i).flatMap((i) => { const x = 4 + (i % cols) * 11, y = 5 + Math.floor(i / cols) * 11; return [cyl(`head-${i}`, x, y, 6, 5.6, 2, METAL), cyl(`body-${i}`, x, y, 0, 2.8, 6, "#8e949b"), box(`slot-${i}`, x - 1.6, y - 0.3, 8, 3.2, 0.6, 0.1, DARK)]; })); }
+    case "washers": return make([36, 24, 9], (o.count ? [[9, 9], [26, 9], [17, 19]].map(([x, y], i) => [x, y, Math.floor((Math.min(12, o.count!) + 2 - i) / 3)]).filter((q) => q[2]) : [[9, 9, 4], [26, 9, 2], [17, 19, 3]]).flatMap(([x, y, n], k) => Array.from({ length: n }, (_, i) => [cyl(`w${k}-${i}`, x, y, i * 1.8, 16, 1.5, i % 2 ? "#aeb4ba" : METAL)]).flat().concat(cyl(`h${k}`, x, y, n * 1.8 - 0.3, 8, 0.1, DARK))));
     case "laptop": return make([100, 74, 60], [box("base", 0, 0, 0, 100, 66, 4, "#b9bec4"), box("keys", 8, 26, 4, 84, 32, 0.4, "#3a3d44"), box("track", 36, 5, 4, 28, 16, 0.3, "#a4aab0"), box("lid", 0, 66, 4, 100, 3, 60, "#b9bec4"), box("screen", 4, 65.4, 9, 92, 0.8, 50, "#12324a"), box("bar", 24, 64.9, 30, 52, 0.6, 6, "#3a5a70"), box("bar-on", 24, 64.6, 30, 34, 0.6, 6, "#63d6a0")], { ports: { usb: { at: [0, 46, 2.4], size: [4, 11, 4.4] } } });
     case "print": return make([48, 34, 24], [box("shell-a", 0, 0, 0, 26, 20, 20, "#f0ece2"), box("shell-b", 30, 0, 0, 18, 16, 10, "#e5dfd0"), box("shell-c", 30, 20, 0, 6, 6, 18, "#e5dfd0"), box("shell-d", 40, 20, 0, 6, 6, 18, "#e5dfd0")]);
     default: return module(o.size ? Math.min(50, Math.max(14, o.size[0])) : 24, o.size ? Math.min(50, Math.max(12, o.size[1])) : 18, kind === "sensor" ? GREEN : BLUE, [box("chip", 6, 5, 1.6, 7, 7, 1.4, DARK)]);

@@ -1,5 +1,5 @@
 import type { Prim, Rope, Stage, StageItem, Vec } from "../bench/computer-models";
-import { breadGeom, breadboardModel, driverAt, partModel, type ModelKind } from "../bench/part-models";
+import { breadGeom, breadboardModel, driverAt, partModel, SIDE_VPLUS, type ModelKind } from "../bench/part-models";
 
 // 작은 자리를 크게 보는 그림: 모듈의 핀 글자, 서보 드라이버의 번호 자리, 콘덴서의 두 줄. 책상 단계와 몸체 단계가 함께 쓴다. 계산만 한다.
 //
@@ -13,7 +13,7 @@ const make = (s: Partial<Stage> & Pick<Stage, "items" | "look">): Stage => ({ vi
 
 /** 모듈의 핀 줄: 글자를 크게. hot은 이번에 찾을 글자, wires는 핀마다 꽂힐 선 */
 export function pinsCloseup(kind: ModelKind, name: string, letters: string[], hot: string[], o: { fixed?: boolean; wires?: Array<{ pin: string; color: string }> } = {}): Stage {
-  const driver = kind === "driver", m = partModel(kind, driver ? { flip: false } : { pins: letters, strip: true }), at = (p: string): Vec | undefined => m.pins[p];
+  const driver = kind === "driver", m = partModel(kind, driver ? { flip: false } : { pins: letters, strip: true }), at = (p: string): Vec | undefined => m.pins[driver && p === "V+" && !hot.includes(p) ? SIDE_VPLUS : p];
   const list = letters.filter((p) => at(p)), ys = list.map((p) => at(p)![1]), x = Math.max(...list.map((p) => at(p)![0])), lo = Math.min(...ys), hi = Math.max(...ys), pitch = driver ? 2.54 : 6;
   const items: StageItem[] = [{ id: "part:module", prims: m.prims, at: [0, 0, 0] }], ropes: Rope[] = [...m.ropes];
   for (const w of o.wires ?? []) { const p = at(w.pin); if (p) { items.push({ id: `end-${w.pin}`, at: add(p, [2.5, 0, 0]), from: add(p, [11, 0, 0]), prims: [{ id: "shell", at: [0, 0, 0], size: [9, 2.3, 2.3], color: DARK }] }); ropes.push({ id: `lead-${w.pin}`, color: w.color, r: 0.75, fresh: true, pts: [add(p, [7, 0, 0]), add(p, [13, 0, 1]), add(p, [21, (p[1] - (lo + hi) / 2) * 0.3, 2])] }); } }
@@ -21,7 +21,7 @@ export function pinsCloseup(kind: ModelKind, name: string, letters: string[], ho
   return make({
     items, ropes, marks: hot.flatMap((p) => (at(p) ? [{ at: add(at(p)!, [-2, 0, 0]) as Vec, size: [8, pitch * 0.8, 3] as Vec }] : [])),
     labels: [...list.map((p) => ({ at: [at(p)![0] - (driver ? 9 : 12.5), at(p)![1], 3] as Vec, text: p, tone: "pin" as const, ...(hot.includes(p) ? { hot: true as const } : {}) })),
-      ...(hot.length === 1 && !o.wires ? [{ at: [x + 7, at(hot[0])?.[1] ?? hi, 5] as Vec, text: `'${hot[0]}' 글자`, tone: "do" as const }] : []),
+      ...(hot.length === 1 && !o.wires ? [{ at: [x + 3, at(hot[0])?.[1] ?? hi, 5] as Vec, text: `'${hot[0]}' 글자`, tone: "do" as const }] : []),
       { at: [x - cut * 0.7, lo - pitch * 1.2, 0], text: name, tone: "part" }, ...(o.fixed ? [] : [{ at: [x - cut * 0.3, hi + pitch * 1.5, 0] as Vec, text: ORDER_VARIES, tone: "part" as const }])],
     near: [[x - cut, lo - pitch * 1.1, 0], [x + (o.wires ? 20 : 12), lo - pitch * 1.1, 0], [x - cut, hi + pitch, 0], [x + (o.wires ? 20 : 12), hi + pitch, 0]],
     look: { center: [x - 4, (lo + hi) / 2, 2], radius: 20, dir: [0, -0.42, 1] }
