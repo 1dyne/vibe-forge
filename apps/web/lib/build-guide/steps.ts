@@ -8,8 +8,8 @@ import { carryDiff, type CarryDiff } from "../carry-over";
 import type { CircuitComponent, CircuitNet, HousingRegion, JoinMethod, LocalProject } from "../project-types";
 import { isWearable } from "../scope";
 import { minutesText, pieceCount } from "./print-estimate";
-import { computerPlan, dropCaseColors, fixComputerOrder, helperTryHowTo, heatsinkLine, howToFor, partsFor, roleOfGuideStep, roleText, scrubRefs, type ComputerPlan } from "./computer";
-import { usbPort, benchTry, bodyMistake, bodyJoint, wornTry, COMPUTER, DATA_CABLE, finishSteps, uploadsHere, WORKING_SYMPTOM } from "./finish";
+import { computerPlan, dropCaseColors, fanLines, fixComputerOrder, helperTryHowTo, heatsinkLine, howToFor, partsFor, roleOfGuideStep, roleText, scrubRefs, type ComputerPlan } from "./computer";
+import { powerWord, screenWord, usbPort, benchTry, bodyMistake, bodyJoint, wornTry, COMPUTER, DATA_CABLE, finishSteps, uploadsHere, WORKING_SYMPTOM } from "./finish";
 import { HELPER_NAME } from "../linux-device";
 import { breadboardOf, breadPlan, holeText, type BreadPlan } from "./breadboard";
 import { joinTargets } from "./join-targets";
@@ -344,7 +344,7 @@ function powerOnCheck(project: P, components: CircuitComponent[], guards: string
   const expect = screened ? "뜨거운 부품이 없어요. 코드를 넣기 전이라 화면에 무엇이 떠도, 아무것도 안 떠도 괜찮아요." : "보드 불이 켜지고, 뜨거운 부품이 없어요.";
   return step({
     id: "check:power-on", kind: "check", origin: "tests", title: "전원 넣기",
-    action: jack && source !== "전지" ? "어댑터를 DC 전원 잭에 꽂고 5초 지켜봐요." : `${josa(source, "을를")} 꽂고 5초 지켜봐요.`,
+    action: jack && source !== "전지" ? "어댑터를 DC 전원 잭에 꽂고 5초 지켜봐요." : source === "USB" && board ? `${partName(board.ref)}의 ${usbPort(project)?.startsWith("USB-C") ? "USB-C" : "USB"} 단자를 USB 충전기에 케이블로 잇고 5초 지켜봐요.` : `${josa(source, "을를")} 꽂고 5초 지켜봐요.`,
     parts: board ? [part(board.ref, partName(board.ref))] : [], tools: source === "USB" ? ["USB 충전기", DATA_CABLE] : [], minutes: 2,
     check: { how: "power_on", meter: null, probes: [], expect, ifNot: screened ? "뜨겁거나 냄새가 나면 바로 뽑아요." : "안 켜지거나 뜨거우면 바로 뽑아요.", guards },
     doneLook: expect, mistake: "뜨겁거나 냄새가 나면 먼저 뽑아요.",
@@ -660,6 +660,14 @@ export function plugSteps(project: P, list: GuideStep[]): GuideStep[] {
   const last = out.reduce((at, s, i) => (s.connections.length ? i : at), -1);
   if (last >= 0) out.splice(last + 1, 0, ...[...servos.keys()].filter((r) => !done.has(r)).map((r) => servoStep(r, out[last])));
   return out;
+}
+
+/** 코드를 올릴 때 USB의 전기가 서보·모터 줄까지 가는데 그 말을 하지 않는 단계. 선을 빼라는 단계는 다음에 다시 꽂으라는 단계가 있어야 한다 */
+export function usbProblems(project: P, steps: GuideStep[]): Array<{ id: string; problem: "usb_backfeed" | "usb_not_rejoined"; pin: string }> {
+  const feed = usbBackfeed(project), at = steps.findIndex((s) => s.id === "flash" && !s.role); if (!feed || at < 0) return [];
+  const flash = steps[at], text = (s: GuideStep) => (s.lines ?? [s.action]).join(" ");
+  if (!flash.usbFeed || !(flash.usbFeed.way === "apart" ? FEED_LINE : /다 올라가면 바로 USB를 뽑아요/).test(text(flash))) return [{ id: flash.id, problem: "usb_backfeed", pin: feed.pin }];
+  return flash.usbFeed.way === "apart" && !steps.slice(at + 1).some((s) => /빼 둔 빨간 선을 .*다시 꽂아요/.test(text(s))) ? [{ id: flash.id, problem: "usb_not_rejoined", pin: feed.pin }] : [];
 }
 
 /** 이 단계들이 실제로 잇는 핀을 따라가, 서로 다른 전원(또는 전원과 접지)이 한 덩어리가 되는 단계를 찾는다. 글이 부르는 줄도 같은 줄이라 글과 그림을 함께 본다 */
@@ -1259,7 +1267,7 @@ function matchPicture(role: ComputerRole, plan: ComputerPlan, lines: string[], s
     ? ["케이스 옆의 홈으로 보드 밑면의 카드 자리를 찾아요. 그림에 주황으로 표시한 자리예요.", "카드의 금색 면이 위(보드 쪽)를 보게 해서 끝까지 밀어 넣어요."]
     : roleText("insert_card", plan).lines!;
   if (role === "seat_board" && lines.some((l) => SIDE_WORD.test(l))) return roleText("seat_board", plan).lines!;
-  if (role === "fan_cable") { const base = roleText("fan_cable", plan).lines!; return lines.some((l) => SIDE_WORD.test(l)) ? base : lines.some((l) => /마개|보호 ?(덮개|캡)/.test(l)) ? lines : [base[0], ...(plan.officialCase ? lines.map((l) => l.replace(/(?:케이스\s*)?뚜껑\s*(?:안쪽\s*)?(?:에 달린\s*)?팬/g, "팬 틀의 팬")) : lines)]; }
+  if (role === "fan_cable") { const base = roleText("fan_cable", plan).lines!; return lines.some((l) => SIDE_WORD.test(l)) ? base : lines.some((l) => /마개|보호 ?(덮개|캡)/.test(l)) ? fanLines(plan, lines) : [base[0], ...(plan.officialCase ? fanLines(plan, lines.map((l) => l.replace(/(?:케이스\s*)?뚜껑\s*(?:안쪽\s*)?(?:에 달린\s*)?팬/g, "팬 틀의 팬"))) : lines)]; }
   // 랜선·어댑터·콘센트를 한 문장에 몰아 적은 글은 한 줄에 하나씩으로 바꾼다
   // 세 조각 케이스: 팬 틀과 뚜껑 가운데 무엇을 먼저 끼우는지 그림과 같은 말로 한다
   if (role === "close_lid" && plan.officialCase && plan.hasFan) return roleText("close_lid", plan).lines!;
@@ -1343,6 +1351,20 @@ export function usbWithAdapter(project: P): "ok" | "unplug" | null {
   const viaDiode = net.members.filter((m) => partKind(project, refOf(m)) === "diode").some((m) => b.nets.some((n) => n !== net && n.members.some((x) => refOf(x) === refOf(m)) && n.members.some((x) => isBoard(refOf(x)))));
   return viaDiode ? "ok" : null;
 }
+/**
+ * USB만 꽂았을 때 USB의 5V가 보드의 전원 핀(VIN·5V)을 거꾸로 지나 서보·모터의 줄까지 가는가. 가면 보드의 그 핀.
+ * 보드의 USB 5V와 전원 핀은 보드 안에서 이어져 있다(보통 다이오드 하나를 거쳐). 컴퓨터 USB는 0.5A쯤이고 서보 하나가 힘을 쓰면 그것을 넘는다.
+ * 잭의 +와 보드 사이에 다이오드가 있으면 거꾸로 가지 못한다.
+ */
+export function usbBackfeed(project: P): { pin: string; net: string } | null {
+  if (usbWithAdapter(project) !== "unplug") return null;
+  const b = project.build!.blueprint, { isBoard } = namer(b.components), refOf = (m: string) => m.split(".")[0], jack = jackPlug(project)!.jack;
+  const net = b.nets.find((n) => n.kind === "power" && n.members.some((m) => refOf(m) === jack))!, pin = net.members.find((m) => isBoard(refOf(m)))!;
+  const heavy = (m: string) => { const c = b.components.find((x) => x.ref === refOf(m)); return !!c && (["servo", "driver"].includes(partKind(project, c.ref)) || /서보|모터|펌프|히터|솔레노이드|네오픽셀|ws2812|servo|motor/i.test(`${c.type} ${c.valueOrModel}`)); };
+  return net.members.some((m) => m !== pin && heavy(m)) ? { pin, net: net.name } : null;
+}
+const FEED_BRIEF = "움직이는 부품에서 손을 떼고, 다 올라가면 바로 USB를 뽑아요.";
+const FEED_LINE = /'[^']+'에 꽂은 빨간 선을 빼 둬요/;
 /** 단계 전부를 순서대로 만든다. 자리(session) 나누기는 sessions.ts가 한다 */
 const WEAR = /차고|차요|찬 채|착용|팔에|팔을|팔뚝|손목|위팔|몸통에|몸에|머리에|허리에|발목/;
 const CODE_TITLE = /^(첫 )?(코드|펌웨어) ?(올리기|업로드)$/;
@@ -1449,6 +1471,16 @@ export function generateSteps(project: P, jobs: PrintJob[], printWhere: "makersp
   // 어댑터와 USB를 함께 꽂아도 되는지는 회로가 정한다: 잭의 +가 보드의 전원 핀에 바로 닿아 있으면 둘이 부딪힌다
   const flash = software.find((s) => s.id === "flash"), both = usbWithAdapter(project);
   if (flash && dc && both && bench.some((s) => s.plug?.kind === "dc")) flash.lines = [both === "ok" ? "어댑터는 꽂은 채로 두어도 돼요. 다이오드가 두 전원을 갈라 줘요." : "어댑터를 콘센트에서 뽑아요. USB와 어댑터는 함께 꽂지 않아요.", ...(flash.lines ?? [flash.action])];
+  // USB의 전기가 서보까지 가는 회로: 꽂아 쓰는 책상 회로면 보드의 전원 선을 잠깐 빼고, 땜해서 뺄 수 없으면 손을 떼고 짧게 한다
+  const feed = usbBackfeed(project);
+  if (flash && feed) {
+    const ref = feed.pin.split(".")[0], word = printedPin(project, ref, feed.pin.split(".").slice(1).join(".")), name = flash.parts[0]?.name ?? "보드", apart = !!breaded.plan && !!flash.lines && !!together?.lines;
+    flash.usbFeed = { pin: feed.pin, way: apart ? "apart" : "brief" };
+    if (apart) {
+      flash.lines = [flash.lines![0], `${name}의 '${word}'에 꽂은 빨간 선을 빼 둬요. 안 빼면 컴퓨터 USB가 서보까지 움직이느라 버거워요.`, ...flash.lines!.slice(1)];
+      together!.lines = [`USB를 뽑고, 빼 둔 빨간 선을 ${name}의 '${word}'에 다시 꽂아요.`, "어댑터를 콘센트에 꽂아요.", ...together!.lines!.slice(1)]; together!.action = together!.lines[0];
+    } else if (flash.lines) flash.lines = flash.lines.map((l, i, all) => (i === all.length - 1 ? `${l} ${FEED_BRIEF}` : l));
+  }
   const bodyFromGuide = electronics.filter((s) => s.phase === "body");
   const covered = coveredRegions(project, bodyFromGuide);
   const housingLeft = housing.filter((s) => (s.regionId ? !covered.has(s.regionId) : s.id === "print:collect" ? housing.some((x) => x.regionId && !covered.has(x.regionId) && x.needs === "print") : !bodyFromGuide.length || housing.some((x) => x.regionId && !covered.has(x.regionId))));
@@ -1523,6 +1555,12 @@ function groupLayout(project: P, steps: GuideStep[]): void {
   const groups = (["parts", "power", "body", "small", "tools"] as const).filter((g) => (g === "body" && pieces.length > 1) || hasGroup(project as LocalProject, steps, g)); if (groups.length < 2) return;
   first.groups = groups; first.lines = groups.map((g) => say[g]); first.action = first.lines[0];
 }
+/** 팔에 감는 밴드에서 보드와 딸린 부품이 팔 둘레를 따라 나란한가(손–팔꿈치 방향이 아니라). 밴드의 좁은 쪽이 팔 방향이다. 모르면 false */
+export function besideAround(project: P): boolean {
+  const band = project.productForm?.shape.find((s) => /밴드|스트랩/.test(s.name ?? "")), inner = project.productForm?.internals ?? [], { isBoard } = namer(project.build?.blueprint.components ?? []);
+  const a = inner.find((i) => isBoard(i.ref)), b = inner.find((i) => !isBoard(i.ref)); if (!band || !a || !b || band.size[0] === band.size[1]) return false;
+  const round = band.size[0] > band.size[1] ? 0 : 1; return Math.abs(b.position[round] - a.position[round]) > 2 * Math.abs(b.position[1 - round] - a.position[1 - round]);
+}
 /** 몸에 차는 물건의 시험: 어느 관절을 굽히는지, 숫자가 거꾸로일 때 손으로 무엇을 하는지 설계에 적힌 것으로 채운다 */
 function nameJoint(project: P, steps: GuideStep[]): void {
   if (!isWearable(project)) return;
@@ -1532,7 +1570,10 @@ function nameJoint(project: P, steps: GuideStep[]): void {
   // 코드를 미루고 밴드에 붙인 뒤에 돌아오면 손에 들고 기울이지 않는다: 붙인 채로 올리고, 찬 채로 본다
   const flash = steps.find((s) => s.id === "flash" && !s.role), together = steps.find((s) => s.id === "check:together" && s.needsCode);
   if (flash?.lines) flash.closed = { lines: flash.lines };
-  if (together?.lines && joint) { const buzz = /떨/.test(together.lines.join(" ")); together.closed = { lines: ["밴드를 찬 채로 전원을 켜요.", `팔을 천천히 들었다 내려요. 화면의 숫자가 따라 바뀌는지 봐요.${buzz ? " 더 많이 기울이면 진동 모터가 떨려요." : ""}`] }; }
+  if (together?.lines && joint) { const buzz = /떨/.test(together.lines.join(" ")); together.closed = { lines: [`이미 붙였으니 밴드를 찬 채로 해요. ${powerWord(project) ?? "전원을 켜요."}`, `팔을 천천히 들었다 내려요. ${screenWord(project)}가 따라 바뀌는지 봐요.${buzz ? " 더 많이 기울이면 진동 모터가 떨려요." : ""}`] }; }
+  // '바로 옆'이 손 쪽인지 팔꿈치 쪽인지: 설계에서 두 부품이 팔 둘레로 나란하면 그렇게 말한다(그림과 같은 쪽)
+  const around = besideAround(project), beside = (t: string) => (around ? t.replace(/(진동 모터[은는]?) (?:보드 )?바로 옆에 붙여요/, "$1 보드 옆, 새끼손가락 쪽에 나란히 붙여요. 손 쪽도 팔꿈치 쪽도 아니에요") : t);
+  for (const s of steps) { s.action = beside(s.action); if (s.lines) s.lines = s.lines.map(beside); }
   for (const s of steps) { s.action = bend(s.action); if (s.lines) s.lines = s.lines.map(bend); s.mistake = turn(s.mistake); }
 }
 /** 코드 올리기를 미루고 몸체를 닫은 뒤에 돌아왔을 때: USB 구멍이 있으면 그리로, 없으면 어디를 여는지 말한다 */
@@ -1542,13 +1583,15 @@ function closeLate(project: P, steps: GuideStep[]): void {
   // 보드가 든 부위 위에 얹은 부위: 그것을 들어 올리면 보드에 닿는다
   const lid = port ? null : regions.find((r) => r.id !== at.region && r.join.some((j) => j.to === at.region)), screws = lid ? steps.find((s) => s.regionId === lid.id && s.views?.some((v) => v.do === "join"))?.lines?.map((l) => /나사 (\d+)개/.exec(l)?.[1]).find(Boolean) : null;
   if (!port && !lid) return;
+  // 몸 안에서는 보드의 선을 뺄 수 없다: 손을 떼고 짧게 올린다
+  const early = flash.lines.slice(0, -1).filter((l) => !FEED_LINE.test(l)), brief = flash.usbFeed ? ` ${FEED_BRIEF}` : "";
   const reach = port ? `${holeName(port.name)}에 ${DATA_CABLE}을 꽂아 컴퓨터에 이어요.` : `${screws ? `나사 ${screws}개를 풀고 ` : ""}${josa(nameOf(lid!.id), "을를")} ${nameOf(at.region)}에서 떼요. 선이 이어진 채로 조금만 들어 올려요. ${board!.name}의 USB 단자에 ${DATA_CABLE}을 꽂아 컴퓨터에 이어요.`;
   const tail = /같은 카드에서|카드의 '직접/.exec(flash.lines.at(-1)!) ? "같은 카드에서 '올리기'를 눌러요." : "";
   // 각도를 맞춘 뒤에 닫는 부위는 이때 아직 열려 있다
   const open = steps.filter((s) => s.needsCode && s.regionId && s.views?.some((v) => v.do === "close")).map((s) => s.regionId!), still = open.length ? { open } : {};
   const watch = (l: string) => (project.productForm?.features ?? []).map((f) => f.name).filter((n) => l.includes(n) || (/화면/.test(n) && /화면|눈[을이]/.test(l)) || (/거리|센서/.test(n) && /다가|가까이/.test(l)));
   // 몸 안에 든 뒤에 하는 책상 시험은 책상 위의 회로가 아니라 다 만든 몸으로 본다
-  for (const s of steps) if (s.phase === "bench" && s.needsCode && !s.closed && s.id !== "flash") { const lines = s.lines ?? [s.action]; s.closed = { lines, views: lines.map((l) => ({ do: "whole", ...still, ...(/어댑터를 콘센트에 꽂아요/.test(l) ? { plug: true as const } : {}), ...(watch(l).length ? { spots: watch(l) } : {}) })) }; }
+  for (const s of steps) if (s.phase === "bench" && s.needsCode && !s.closed && s.id !== "flash") { const lines = (s.lines ?? [s.action]).filter((l) => !/빼 둔 빨간 선/.test(l)).map((l) => (flash.usbFeed && l === "어댑터를 콘센트에 꽂아요." ? "USB를 뽑고, 어댑터를 콘센트에 꽂아요." : l)); s.closed = { lines, views: lines.map((l) => ({ do: "whole", ...still, ...(/어댑터를 콘센트에 꽂아요/.test(l) ? { plug: true as const } : {}), ...(watch(l).length ? { spots: watch(l) } : {}) })) }; }
   const usb: BodyView = { do: "usb", refs: [at.ref], ...still, ...(lid ? { lift: lid.id } : {}) };
-  flash.closed = { lines: [...flash.lines.slice(0, -1), `${reach}${tail ? ` ${tail}` : ""}${lid ? " 다 올리면 다시 얹고 나사를 조여요." : ""}`], view: usb, views: [...flash.lines.slice(0, -1).map((l): BodyView => (/어댑터/.test(l) && /뽑아요|빼요/.test(l) ? { do: "whole", plug: true, off: true, ...still } : usb)), usb] };
+  flash.closed = { lines: [...early, `${reach}${tail ? ` ${tail}` : ""}${brief}${lid ? " 다 올리면 다시 얹고 나사를 조여요." : ""}`], view: usb, views: [...early.map((l): BodyView => (/어댑터/.test(l) && /뽑아요|빼요/.test(l) ? { do: "whole", plug: true, off: true, ...still } : usb)), usb] };
 }

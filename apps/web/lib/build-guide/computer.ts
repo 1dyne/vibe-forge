@@ -279,7 +279,7 @@ export function helperSetupHowTo(plan: ComputerPlan): HowTo {
     intro: ["이 단계는 앞에서 기기에 들어간 글자 창에서 해요. 로그인은 다음 두 단계에서 해요."],
     items: [
       { text: "기기에 들어간 글자 창에 아래를 붙여 넣어요. '설치만 하고 마쳤어요'가 보이면 돼요.", copy: HELPER_LINUX_INSTALL },
-      { text: `켜질 때마다 ${HELPER_NAME}이 함께 켜지게 해요.`, copy: HELPER_LINUX_AUTOSTART },
+      { text: `켜질 때마다 ${HELPER_NAME}이 함께 켜지게 해요. 오류 없이 새 줄에 기기 이름이 다시 나오면 된 거예요.`, copy: HELPER_LINUX_AUTOSTART },
       ...(plan.codeMade ? codeItems(plan) : [])
     ]
   };
@@ -302,6 +302,12 @@ export function desktopHowTo(plan: ComputerPlan): HowTo {
       { text: "모니터에도 글자만 나오면 카드에 Lite가 들어간 거예요. '운영체제 카드 만들기'에서 이름에 Lite가 없는 것으로 다시 넣어요." }
     ] }
   };
+}
+/** 공식 케이스의 팬 줄: 선이 짧아 팬 틀을 어디에 두고 꽂는지, 꽂은 뒤 어디에 두는지까지 말한다 */
+export function fanLines(plan: Pick<ComputerPlan, "officialCase" | "hasFan">, lines: string[]): string[] {
+  if (!plan.officialCase || !plan.hasFan || !lines.length || lines.some((l) => /내려놓/.test(l))) return lines;
+  const [last] = lines.slice(-1), said = last.replace(/^팬 틀의 /, "");
+  return [...lines.slice(0, -1), `팬 틀을 뒤집어 케이스 바닥 바로 뒤에 내려놓아요. ${said}`, "팬 틀은 거기 둔 채로 다음 단계를 해요. 들어 올리면 선이 빠져요. 뚜껑을 닫을 때 얹어요."];
 }
 /** 기기의 바탕 화면에서 연결 앱에 로그인한다 */
 export function signinHowTo(): HowTo {
@@ -369,7 +375,7 @@ export function roleText(role: ComputerRole, plan: ComputerPlan): Text {
     case "os_image": return { title: "카드에 운영체제 넣기", action: "노트북에서 microSD 카드에 운영체제를 넣어요.", doneLook: "쓰기가 끝났다는 창이 떠요.", mistake: "쓰다가 오류가 나면 카드를 뺐다가 끝까지 다시 꽂고, 다른 USB 구멍에 꽂아 봐요.", minutes: 20 };
     case "insert_card": return { title: "카드 꽂기", action: `${board}를 뒤집어, 밑면 가장자리의 카드 자리에 microSD 카드를 끝까지 밀어 넣어요.`, lines: [`${board}를 뒤집어요. 밑면 한쪽 끝에 얇은 금속 카드 자리가 있어요.`, "카드의 금색 면이 보드를 보게 해서 끝까지 밀어 넣어요."], doneLook: "카드가 보드 밖으로 조금만 나와 있어요.", mistake: "카드가 안 들어가면 뒤집혔어요. 억지로 밀지 않아요.", minutes: 2 };
     case "seat_board": return { title: "보드 얹기", action: `케이스 바닥 틀에 ${board}를 얹어요.`, lines: [...heatsinkLine(plan), `케이스 바닥 틀에 ${board}를 얹어요.`, "주황으로 표시한 단자들이 케이스의 구멍에 오게 맞춰요."], doneLook: "보드가 흔들리지 않고 단자들이 구멍에 맞아요.", mistake: "보드가 뜨면 방향이 틀렸어요. 단자가 구멍 쪽을 향하는지 봐요.", minutes: 3 };
-    case "fan_cable": return { title: "팬 선 꽂기", action: "팬 선의 작은 커넥터를 보드의 FAN 단자에 끝까지 꽂아요.", lines: ["보드에서 FAN 단자를 찾아요. 핀이 두 줄로 선 곳과 USB 단자 사이의 작은 단자예요. 작은 보호 덮개가 끼워져 있으면 손톱으로 위로 뽑아요.", "팬 선의 작은 커넥터를 그 단자에 끝까지 꽂아요."], doneLook: "커넥터가 비스듬하지 않게 끝까지 들어갔어요.", mistake: "안 들어가면 커넥터를 뒤집어 봐요. 한 방향으로만 들어가요.", minutes: 2 };
+    case "fan_cable": return { title: "팬 선 꽂기", action: "팬 선의 작은 커넥터를 보드의 FAN 단자에 끝까지 꽂아요.", lines: ["보드에서 FAN 단자를 찾아요. 핀이 두 줄로 선 곳과 USB 단자 사이의 작은 단자예요. 작은 보호 덮개가 끼워져 있으면 손톱으로 위로 뽑아요.", ...fanLines(plan, ["팬 선의 작은 커넥터를 그 단자에 끝까지 꽂아요."])], doneLook: "커넥터가 비스듬하지 않게 끝까지 들어갔어요.", mistake: "안 들어가면 커넥터를 뒤집어 봐요. 한 방향으로만 들어가요.", minutes: 2 };
     case "close_lid": return { title: "뚜껑 닫기", action: "뚜껑을 위에 맞추고 네 모서리를 눌러 끼워요.", ...(plan.officialCase && plan.hasFan ? { lines: ["팬 틀(팬이 달린 조각)을 먼저 얹어요. 팬 선이 틈에 끼지 않게 안으로 넣고, 네 모서리를 눌러 바닥에 끼워요.", "그다음 뚜껑을 팬 틀 위에 맞추고 눌러 덮어요."] } : {}), doneLook: "뚜껑이 뜨지 않아요.", mistake: "안 닫히면 팬 선이 틈에 끼었는지 봐요.", minutes: 2 };
     case "power": return { title: lan ? "랜선·전원 꽂기" : "전원 꽂기", action: lan ? "랜선을 기기의 랜 단자와 공유기의 빈 구멍에 꽂아요." : adapter, ...(lan ? { lines: ["랜선을 기기의 랜 단자와 공유기의 빈 구멍에 꽂아요.", adapter] } : {}), doneLook: "보드의 초록 불이 깜빡여요.", mistake: "빨간 불만 켜지면 전원을 뽑고 microSD 카드가 끝까지 꽂혔는지 봐요.", minutes: lan ? 4 : 2 };
     case "login": return { title: "노트북에서 들어가 보기", action: "노트북의 글자 창에서 이 기기로 들어가요.", doneLook: `글자 창의 맨 앞에 ${plan.hostname}이 보여요.`, mistake: `기기를 찾을 수 없다고 나오면 ${plan.wifi ? "노트북이 같은 집 와이파이에 붙어 있는지" : "노트북이 같은 공유기에 붙어 있는지, 랜 단자 옆 불이 켜졌는지"} 봐요.`, minutes: 10 };

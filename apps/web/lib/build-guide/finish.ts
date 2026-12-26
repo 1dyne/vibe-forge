@@ -72,6 +72,16 @@ export function bodyMistake(text: string): string {
 /** 켜서 써 봐야 알 수 있는 증상. 코드를 올리기 전의 단계에는 맞지 않는다 */
 export const WORKING_SYMPTOM = /안\s*(떨|움직|울|들려|바뀌)|떨리지|움직이지|반응(이|하지)?\s*(없|않)|숫자가|값이/;
 
+/** 이 보드의 전원을 켜는 법. 단추로 켜는 보드만 말한다 */
+export const powerWord = (project: P): string | null => (/m5stick/i.test((project.build?.blueprint.components ?? []).map((c) => c.valueOrModel).join(" ")) ? "화면이 꺼져 있으면 보드 옆 작은 전원 단추를 2초 눌러 켜요." : null);
+/** 화면에 나오는 숫자가 무엇인지. 설계가 각도를 재면 그렇게 말한다 */
+export const screenWord = (project: P): string => (/각도|굽/.test(`${project.build?.blueprint.firmware?.behavior ?? ""} ${(project.assembly?.steps ?? []).map((s) => `${s.action} ${s.check}`).join(" ")}`) ? "화면의 숫자(지금 각도)" : "화면의 숫자");
+/** 설계에 적힌 목표 각도. 없으면 undefined */
+export function targetDeg(project: P & Partial<Pick<LocalProject, "idea">>): string | undefined {
+  const said = `${project.build?.blueprint.firmware?.behavior ?? ""} ${(project.assembly?.steps ?? []).map((s) => `${s.action} ${s.check}`).join(" ")} ${project.idea ?? ""}`;
+  return /목표(?:\s*각도)?(?:는|가|인|\()?\s*(\d{1,3})\s*(?:°|도)/.exec(said)?.[1] ?? /(\d{1,3})\s*(?:°|도)(?:에서|가 되면|에 닿으면)\s*(?:떨|소리|불)/.exec(said)?.[1];
+}
+
 /** 입력과 출력을 짝지어, 책상에서 바로 해 볼 수 있는 확인으로 쓴다. 무엇을 하면 무엇이 보이는지 모르면 null */
 export function benchTry(project: P, partName: (ref: string) => string): { lines: string[]; expect: string } | null {
   const b = project.build?.blueprint; if (!b) return null;
@@ -82,7 +92,7 @@ export function benchTry(project: P, partName: (ref: string) => string): { lines
   if (!tilt || (!vib && !screen && !led && !buzz)) return null;
   const out = vib ? `${josa(partName(vib.ref), "이가")} 떨려요` : buzz ? "소리가 나요" : led ? "불이 바뀌어요" : null;
   const feel = vib ? `${josa(partName(vib.ref), "을를")} 다른 손에 쥐어요. 보드를 계속 더 기울여 떨리는지 느껴 봐요.` : buzz ? "보드를 계속 더 기울여 소리가 나는지 들어 봐요." : led ? "보드를 계속 더 기울여 불이 바뀌는지 봐요." : null;
-  const lines = ["전원을 켜고 보드를 손에 들어요. 아직 몸에 차지 않아요.", ...(screen ? ["보드를 천천히 기울여요. 화면의 숫자가 따라 바뀌는지 봐요."] : []), ...(feel ? [feel] : [])];
+  const power = powerWord(project), lines = [`${power ? `${power} 켜지면 USB를 뽑고` : "전원을 켜고"} 보드를 손에 들어요. 아직 몸에 차지 않아요.`, ...(screen ? [`보드를 천천히 기울여요. ${screenWord(project)}가 따라 바뀌는지 봐요.`] : []), ...(feel ? [feel] : [])];
   return { lines, expect: screen && out ? `기울이면 화면의 숫자가 바뀌고, 더 기울이면 ${out}.` : screen ? "기울이면 화면의 숫자가 바뀌어요." : `기울이면 ${out}.` };
 }
 
@@ -96,8 +106,8 @@ export function wornTry(project: P & Partial<Pick<LocalProject, "idea">>): { lin
   const said = (project.assembly?.steps ?? []).map((s) => `${s.action} ${s.check}`).join(" "), all = b.components.map((c) => `${c.valueOrModel} ${c.type}`);
   const act = all.some((t) => /진동|vibrat/i.test(t)) ? "진동 모터가 떨려요" : all.some((t) => /buzzer|부저|버저/i.test(t)) ? "소리가 나요" : all.some((t) => /\bled\b|ws2812|네오픽셀/i.test(t)) ? "불이 바뀌어요" : null;
   if (!act || !/각도|굽/.test(`${b.firmware?.behavior ?? ""} ${said}`)) return null;
-  const zero = /0°/.test(said) ? `몸에 차고 팔을 편 채 ${/단추 A/.test(said) ? "단추 A를 길게 눌러 " : ""}0°를 다시 맞춰요.` : "몸에 차고 전원을 켜요.";
-  return { lines: [/팔/.test(joint) || !/0°/.test(said) ? zero : "몸에 차고, 앞 단계처럼 0°를 다시 맞춰요.", `${josa(joint, "을를")} 천천히 굽혔다 펴기를 5분 해요. 목표 각도까지 굽힐 때마다 ${act.replace(/떨려요$/, "떨리는지").replace(/나요$/, "나는지").replace(/바뀌어요$/, "바뀌는지")} 봐요.`], doneLook: `목표 각도에 닿을 때마다 ${act}. 덜 굽혔을 때는 가만히 있어요.` };
+  const deg = targetDeg(project), zero = /0°/.test(said) ? `몸에 차고 팔을 편 채 ${/단추 A/.test(said) ? "단추 A를 길게 눌러 " : ""}0°를 다시 맞춰요.` : "몸에 차고 전원을 켜요.";
+  return { lines: [/팔/.test(joint) || !/0°/.test(said) ? zero : "몸에 차고, 앞 단계처럼 0°를 다시 맞춰요.", `${josa(joint, "을를")} 천천히 굽혔다 펴기를 5분 해요. ${deg ? `목표인 ${deg}°` : "목표 각도"}까지 굽힐 때마다 ${act.replace(/떨려요$/, "떨리는지").replace(/나요$/, "나는지").replace(/바뀌어요$/, "바뀌는지")} 봐요.`], doneLook: `${deg ? `${deg}°` : "목표 각도"}에 닿을 때마다 ${act}. 덜 굽혔을 때는 가만히 있어요.` };
 }
 
 /** 몸에 차는 글에 "단추 A"가 나오면 그 단추를 그림에 표시하고, 코드가 없으면 먹지 않는다고 적는다 */
@@ -105,8 +115,7 @@ export const buttonIn = (text: string): GuideStep["button"] | undefined => { con
 
 /** 처음 나오는 말은 그 자리에서 뜻을 말한다: 단추 A가 어느 것인지, 0°와 목표가 무엇인지. 설계에 적힌 숫자가 있으면 그 숫자로 */
 export function explainFirst(project: P, steps: GuideStep[], board = ""): GuideStep[] {
-  const said = `${project.build?.blueprint.firmware?.behavior ?? ""} ${(project.assembly?.steps ?? []).map((s) => `${s.action} ${s.check}`).join(" ")}`;
-  const deg = /목표(?:\s*각도)?(?:는|가|인|\()?\s*(\d{1,3})\s*(?:°|도)/.exec(said)?.[1] ?? /(\d{1,3})\s*(?:°|도)(?:에서|가 되면|에 닿으면)\s*(?:떨|소리|불)/.exec(said)?.[1];
+  const deg = targetDeg(project);
   const words: Array<[RegExp, (m: string) => string]> = [
     ...(/m5stick/i.test(board) ? [[/단추 A(?=[를을가이는은])/, (m: string) => `${m}(화면 바로 옆, 앞면의 큰 단추)`] as [RegExp, (m: string) => string]] : []),
     [/0°(?=로 맞)/, (m) => `${m}(재기 시작하는 자리)`],

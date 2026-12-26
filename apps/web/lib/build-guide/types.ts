@@ -113,6 +113,8 @@ export type GuideStep = {
   shapes?: number[];
   /** 서보의 흰 날개: 골라 끼운다(fit), 가운데를 맞춘다(center), 다 만든 뒤 각도를 본다(align) */
   horn?: "fit" | "center" | "align";
+  /** 코드 올리기: USB를 꽂으면 보드의 이 핀을 지나 서보·모터까지 컴퓨터가 먹여 살린다. 그 선을 빼 두거나(apart), 뺄 수 없으면 손을 떼고 짧게 한다(brief) */
+  usbFeed?: { pin: string; way: "apart" | "brief" };
   /** 코드 올리기를 미뤘을 때의 글. 줄 수는 lines와 같다(그림을 함께 쓴다) */
   later?: Partial<Pick<GuideStep, "action" | "lines" | "doneLook" | "mistake">>;
   /** 코드 올리기: 몸체를 다 닫은 뒤에 돌아왔을 때의 글과 그림(그림은 만든 몸체에 USB를 꽂는 자리) */
