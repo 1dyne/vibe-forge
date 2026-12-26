@@ -273,3 +273,14 @@ describe("작은 어긋남", () => {
     expect(`${r.title} ${r.reasons.join(" ")}`).not.toMatch(/Arduino|IDE|컴파일|\.ino/);
   });
 });
+
+import { findCard } from "../apps/web/lib/parts/catalog";
+import { resolvePin } from "../apps/web/lib/parts/rules";
+describe("사람이 읽어 준 보드 글자", () => {
+  it("D16(다른 보드에는 RX2라고 적힌 자리)을 없는 핀이라고 하지 않는다", () => {
+    const card = findCard("esp32-devkit-v1");
+    expect(resolvePin(card, "D16")?.name).toBe("RX2");
+    expect(resolvePin(card, "GPIO17")?.name).toBe("TX2");
+    expect(resolvePin(card, "D4")?.name).toBe("D4");
+  });
+});

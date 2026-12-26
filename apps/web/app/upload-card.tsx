@@ -164,7 +164,7 @@ export default function UploadCard({ project, onProject, onAsk, onDetail, onJo }
       <li><b>올리기</b><span>누르면 창이 떠요. 목록에 뜬 보드를 골라요.</span></li>
     </ol>}
     {/* 서버가 쉬는 중: 한 줄 + 다시 시도. 단계는 열린 채로 둔다 */}
-    {waitServer && phase !== "symptom" && <p className="upload-wait" role="status"><b>{FLASH_WAIT.title}</b> {FLASH_WAIT.reason}<button type="button" onClick={() => { setLine("확인 중"); place.recheck?.(); setTimeout(() => setLine(""), 1500); }}>{FLASH_WAIT.retry}</button></p>}
+    {waitServer && !phone && phase !== "symptom" && <p className="upload-wait" role="status"><b>{FLASH_WAIT.title}</b> {FLASH_WAIT.reason}<button type="button" onClick={() => { setLine("확인 중"); place.recheck?.(); setTimeout(() => setLine(""), 1500); }}>{FLASH_WAIT.retry}</button></p>}
     {(line || why) && phase !== "symptom" && <p className="upload-line" role="status">{line || why}{phase === "sending" && percent > 0 ? ` ${percent}%` : ""}</p>}
     {fixed && phase !== "symptom" && <p className="upload-fixed" role="status"><IconCheck /> 고침{onJo && <button type="button" className="ghost" onClick={() => void whyFailed()}>왜 안 됐는지</button>}</p>}
     {phase === "symptom"

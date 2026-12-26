@@ -43,7 +43,7 @@ export default function ProposalCards({ project, busy, cost, onProject, onApprov
     {/* 승인하면 무엇이 일어나고 얼마가 드는지: 누르기 전에 보인다 */}
     <p className="proposal-next">{next.line}</p>
     <div className="proposal-actions">
-      <button type="button" className="tab-primary" disabled={busy || sending} onClick={() => void approve(p.id, card.title, next.follow)}><IconCheck /> {sending ? "승인하는 중" : PROPOSAL_APPROVE}</button>
+      <button type="button" className="tab-primary" disabled={busy || sending} onClick={() => void approve(p.id, card.title, next.follow)}><IconCheck /> {sending ? "승인하는 중" : <>{PROPOSAL_APPROVE}</>}</button>
       <button type="button" className="tab-button" disabled={sending} onClick={() => onTalk(card.title)}>{PROPOSAL_TALK}</button>
     </div>
     {error && <p className="tab-error" role="alert">{error}</p>}

@@ -517,7 +517,7 @@ export default function ProjectWorkspace() {
         {!helperLive&&conceptAt.get("")&&<ConceptInChat concepts={conceptAt.get("")!} onOpen={openConcept}/>}
         {project&&room==="main"&&!helperLive&&!refAnchor&&(project.references??[]).some(r=>r.mode==="undecided")&&<ReferenceGallery references={project.references??[]} busy={!!busy} canAsk={connectorOnly} onAction={input=>void action(input)} onFindPhotos={text=>{if(!busy)setStarter({id:"refs-"+Date.now(),text,instruction:false});}}/>}
         {/* 대장의 마지막 답에 선택지가 있으면 누르는 칩으로. 누르면 그 답이 간다 */}
-        {project&&room==="main"&&connectorOnly&&!helperLive&&!busy&&(()=>{const last=messages.at(-1);return last&&last.role==="assistant"&&!last.auto?<ReplyChoices key={last.id} text={last.text} onSend={answer=>{sentIn.current=project.id;setChatPick(true);ask(answer);}}/>:null;})()}
+        {project&&room==="main"&&connectorOnly&&!helperLive&&!busy&&(()=>{/* 조의 받아 적기 같은 자동 기록이 뒤에 붙어도, 대장의 물음에 사람이 아직 답하지 않았으면 칩을 보인다 */const last=messages.filter(m=>!m.auto).at(-1);return last&&last.role==="assistant"?<ReplyChoices key={last.id} text={last.text} onSend={answer=>{sentIn.current=project.id;setChatPick(true);ask(answer);}}/>:null;})()}
         {loading&&<p className="loading-text">불러오는 중…</p>}<div ref={end}/>
       </div>
       </div>

@@ -473,8 +473,9 @@ describe("웹 서버 · CODE_COMPILE=remote", () => {
     const r = await a.tool("code_compile");
     expect(r.isError).toBe(true);
     expect(text(r)).toContain("지금은 컴파일 서버가 바빠요");
-    expect(text(r)).toContain("연결 앱을 켜면 그쪽에서도 컴파일할 수 있어요");
-    expect(text(r)).toContain("Arduino IDE");
+    // 대장은 사람에게 한 줄과 '다시 시도'를 말한다. Arduino IDE 길을 먼저 내밀지 않는다
+    expect(text(r)).toContain("'다시 시도'");
+    expect(text(r)).toContain("사람이 먼저 물었을 때만");
     expect(compileRemaining(a.userId)).toEqual({ hour: 12, day: 60 });
     // 자리가 나면 바로 다시 할 수 있다(앞선 일이 걸려 있지 않다)
     g.releases[0]();
@@ -501,7 +502,8 @@ describe("웹 서버 · CODE_COMPILE=remote", () => {
     const r = await a.tool("code_compile");
     expect(r.isError).toBe(true);
     expect(text(r)).toContain("지금은 컴파일 서버가 꺼져 있어요");
-    expect(text(r)).toContain("연결 앱을 켜면 그쪽에서 컴파일해요");
+    expect(text(r)).toContain("지금은 코드를 올릴 수 없어요");
+    expect(text(r)).toContain("'다시 시도'");
     expect(compileRemaining(a.userId)).toEqual({ hour: 12, day: 60 });
     // 토큰이 틀림
     const w = await espWorker();

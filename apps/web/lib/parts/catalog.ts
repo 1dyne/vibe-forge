@@ -125,7 +125,8 @@ export const PART_CARDS: PartCard[] = [
   {
     id: "esp32-devkit-v1", model: "ESP32 DevKit V1 (ESP32-WROOM-32)", aliases: ["ESP32 개발보드", "ESP32 DevKit", "DOIT ESP32"], type: "board", boardCompatibility: "Arduino IDE(ESP32 보드 패키지) · Wi-Fi·블루투스",
     voltageMin: null, voltageMax: null, logicVoltage: 3.3, typicalCurrentMa: null, maxCurrentMa: null, interface: ["GPIO", "I2C", "SPI", "UART", "Wi-Fi", "Bluetooth"], i2cAddresses: [],
-    pins: wokwiPins("esp32-devkit-v1", boardRoles([], ["3V3"], ["VIN"])), dimensionsMm: wokwiSize("esp32-devkit-v1", null),
+    // 보드마다 같은 자리의 글자가 다르다(RX2라고 적힌 보드도, D16·G16이라고 적힌 보드도 있다). 사람이 읽어 준 글자를 그대로 받는다
+    pins: wokwiPins("esp32-devkit-v1", boardRoles([], ["3V3"], ["VIN"])).map((pin) => { const n = ({ RX2: 16, TX2: 17, RX0: 3, TX0: 1, VP: 36, VN: 39 } as Record<string, number>)[pin.name]; return n == null ? pin : { ...pin, aliases: [`D${n}`, `G${n}`, `GPIO${n}`, `IO${n}`, `${n}`] }; }), dimensionsMm: wokwiSize("esp32-devkit-v1", null),
     renderer: { type: "wokwi", ref: "wokwi-esp32-devkit-v1" },
     warnings: ["GPIO는 3.3V예요. 5V 신호를 직접 넣으면 안 돼요(입력 상한 VDD+0.3V).", "개발보드마다 핀 배치가 달라요. 내 보드의 핀아웃을 꼭 확인하세요."],
     board: { platform: "arduino", ioRecommendedMa: null, ioAbsoluteMaxMa: null, rail3v3MaxMa: null, rail5vMaxMa: null, ioTolerates5V: false },

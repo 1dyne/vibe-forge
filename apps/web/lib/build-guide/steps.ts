@@ -243,7 +243,9 @@ function connectionStep(link: Link, ctx: StepContext): GuideStep {
 
 function plugStep(owner: string, hub: string, links: Link[], method: "socket" | "cable"): GuideStep {
   const a = links[0].connection.to, b = links[0].connection.from;
-  const first = `${a.label}↔${b.label}`;
+  // 선 색은 우리말로, 보드 글자는 따옴표로: "빨간 선을 'E+' 자리"
+  const side = (p: GuidePin) => (leadColor(p.label) ? `${colorName(leadColor(p.label)!)} 선` : `'${p.label}'`);
+  const first = leadColor(a.label) || leadColor(b.label) ? `${josa(side(leadColor(a.label) ? a : b), "을를")} ${side(leadColor(a.label) ? b : a)} 자리` : `${a.label}↔${b.label}`;
   return step({
     id: `plug:${slug(owner)}-${slug(hub)}`, kind: "place", origin: "circuit", title: method === "cable" ? `${a.plain ?? a.partName} 케이블 잇기` : `${a.plain ?? a.partName} 꽂기`,
     action: method === "cable" ? `${josa(a.partName, "과와")} ${josa(b.partName, "을를")} 케이블로 이어요.` : `${josa(a.partName, "을를")} ${b.partName}에 꽂아요.`,
