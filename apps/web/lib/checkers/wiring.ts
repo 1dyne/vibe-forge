@@ -2,6 +2,7 @@ import { checkWiring, profiles, RULES, type FirmwarePin, type FirmwareUse, type 
 import type { BuildBlueprint, PinAssignment, RuleCheck } from "../project-types";
 import { findCard, type CardPin, type PartCard } from "../parts/catalog";
 import { evaluateRules, resolvePin } from "../parts/rules";
+import { breadCapacity } from "../build-guide/breadboard";
 import { report } from "./severity";
 import { hasUnits, legacyBoardRef, unitsOf } from "../units";
 import type { CheckerReport, DesignFinding } from "./types";
@@ -248,5 +249,6 @@ export function circuitRuleChecks(blueprint: BuildBlueprint): RuleCheck[] {
   const old = evaluateRules(blueprint.components, blueprint.nets, blueprint.supplyVoltage);
   const oldChecks: RuleCheck[] = old.map((f) => ({ id: f.ruleId, verdict: f.severity === "blocked" ? "fail" : f.severity === "warning" ? "unknown" : "pass", message: f.message, severity: f.severity, affectedRefs: f.affectedRefs, evidence: f.evidence }));
   const added = wiringReport(blueprint).findings.filter((f) => !duplicateOfOld(f, old)).map(toRuleCheck);
-  return [...oldChecks, ...added];
+  const bread = breadCapacity({ build: { blueprint } } as never);
+  return [...oldChecks, ...added, ...(bread ? [{ id: "breadboard-no-rails", verdict: "unknown" as const, severity: "warning" as const, message: bread.message, evidence: bread.evidence, fix: "레일이 있는 400구멍 브레드보드나 전원 분배 블록으로 바꿔요." }] : [])];
 }

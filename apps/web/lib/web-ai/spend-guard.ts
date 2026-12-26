@@ -24,7 +24,7 @@ import { db, usingPostgres } from "../row-store";
 /** 턴 종류: analysis = 첫 질문에 답한 뒤 분석을 만드는 턴, design = 설계 받기, code = 코드 만들기·고치기, turn = 그 밖의 답 한 번 */
 /** resume = 끊긴 설계를 이어서 하는 턴. 처음 설계와 값·시간이 달라 따로 잰다 */
 export type TurnKind = "analysis" | "design" | "resume" | "code" | "turn";
-export type TurnSample = { usd: number; sharedUsd: number; sec: number; at: string };
+export type TurnSample = { usd: number; sharedUsd: number; sec: number; at: string; /** design: 이 설계를 끝내기까지 누른 횟수(1이면 한 번에 끝남) */ parts?: number };
 export type TurnStats = Partial<Record<TurnKind, TurnSample[]>>;
 /** 종류마다 남겨 두는 표본 수 */
 export const TURN_STATS_KEEP = 30;
@@ -206,7 +206,7 @@ export function recordShared(usd: number, now = new Date(), ask = false): Promis
 }
 
 /** actualUsd: 사용자의 잔액에서 뺀 금액. sharedUsd: 이 턴에 든 공용 캐시 쓰기의 운영자 몫 */
-export function settle(ticket: string, actualUsd: number, now = new Date(), sharedUsd = 0, /** 답 없이 끝나 사람에게 받지 않은 금액(운영자 몫) */ absorbedUsd = 0, /** 끝까지 간 턴이면 그 종류와 걸린 시간: 어림의 표본으로 남긴다 */ sample?: { kind: TurnKind; sec: number }): Promise<void> {
+export function settle(ticket: string, actualUsd: number, now = new Date(), sharedUsd = 0, /** 답 없이 끝나 사람에게 받지 않은 금액(운영자 몫) */ absorbedUsd = 0, /** 끝까지 간 턴이면 그 종류와 걸린 시간: 어림의 표본으로 남긴다 */ sample?: { kind: TurnKind; sec: number; /** design: 여러 번 눌러 끝낸 설계의 전체 금액·시간·누른 횟수. 있으면 design 표본은 이 값으로 남고, 이 턴만의 값은 resume 표본으로 남는다 */ whole?: { usd: number; sec: number; parts: number } }): Promise<void> {
   return serialized(async () => {
     if (!memory.reserved.has(ticket)) return;
     const held = memory.reserved.get(ticket) ?? 0;
@@ -217,8 +217,11 @@ export function settle(ticket: string, actualUsd: number, now = new Date(), shar
     if (ledger.holds?.[ticket]) delete ledger.holds[ticket];
     if (actualUsd > 0 || sharedUsd > 0 || absorbedUsd > 0) addSpend(ledger, Math.max(0, actualUsd), now, sharedUsd, true, absorbedUsd);
     if (sample && actualUsd > 0 && sample.sec > 0) {
-      const list = [...(ledger.stats?.[sample.kind] ?? []), { usd: round(actualUsd), sharedUsd: round(Math.max(0, sharedUsd)), sec: Math.round(sample.sec), at: now.toISOString() }].slice(-TURN_STATS_KEEP);
-      ledger.stats = { ...(ledger.stats ?? {}), [sample.kind]: list };
+      const one = { usd: round(actualUsd), sharedUsd: round(Math.max(0, sharedUsd)), sec: Math.round(sample.sec), at: now.toISOString() };
+      const push = (kind: TurnKind, item: TurnSample) => { ledger.stats = { ...(ledger.stats ?? {}), [kind]: [...(ledger.stats?.[kind] ?? []), item].slice(-TURN_STATS_KEEP) }; };
+      const whole = sample.kind === "design" ? sample.whole : undefined;
+      if (whole && whole.parts > 1) { push("resume", one); push("design", { ...one, usd: round(whole.usd), sec: Math.round(whole.sec), parts: whole.parts }); }
+      else push(sample.kind, sample.kind === "design" ? { ...one, parts: 1 } : one);
       keepStats(ledger.stats);
     }
     await write(ledger);

@@ -3,7 +3,7 @@ import { getProject, mutateProject } from "../local-project-store";
 import type { LocalProject } from "../project-types";
 import type { PublicUser } from "../users";
 import { withVault, type Vault } from "../vault";
-import { designRunOf, instructionState, DESIGN_RESUME_TEXT } from "./instruction";
+import { designRunOf, designSpent, instructionState, DESIGN_RESUME_TEXT } from "./instruction";
 import { startServerTurn } from "./server-turn";
 
 // 설계 받기의 줄. 사람이 '설계 받기'를 눌렀는데 자리가 없으면(spend_wait) 요청을 버리지 않고 줄에 세운다.
@@ -45,7 +45,7 @@ async function giveUp(project: LocalProject, why: string) {
   drop(project.id);
   await mutateProject(project.id, (p) => {
     if (p.designRun?.state !== "queued") return;
-    p.designRun = { ...designRunOf(instructionState(p), true), unstarted: true };
+    p.designRun = { ...designRunOf(instructionState(p), true), ...designSpent(p.designRun), unstarted: true };
     p.messages.push({ id: randomUUID(), role: "assistant", agent: "chief", channel: "main", text: `${why}\n\n'설계 받기'를 다시 눌러 주세요. 기다리는 동안 비용은 들지 않았어요.`, createdAt: new Date().toISOString() });
   }).catch(() => {});
 }

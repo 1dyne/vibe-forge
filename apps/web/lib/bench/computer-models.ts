@@ -1,0 +1,244 @@
+// 리눅스 컴퓨터 조립 장면의 모양: 보드(단자 자리 포함), 케이스 바닥·뚜껑, 팬, 메모리 카드, 전원 어댑터, 카드 리더기.
+//
+// 단순한 상자·원기둥으로 실제 크기(mm)를 맞춘다. 계산만 한다(three 없음). 그리는 것은 app/build-guide/computer-scene.tsx.
+//
+// 자리의 근거
+//  - 라즈베리 파이 5: 보드 85×56mm(부품 카드 raspberry-pi-5의 치수), 고정 구멍 58×49mm 간격·모서리에서 3.5mm,
+//    USB-C 전원 단자 중심은 긴 변의 모서리에서 11.2mm (공식 기구 도면). 그 밖의 단자(HDMI·USB·랜·FAN·카드 자리)는
+//    도면과 실물 사진을 보고 잡은 어림이다: 어느 변의 어디쯤인지를 보이는 데 쓰고, 구멍을 뚫는 치수로 쓰지 않는다.
+//  - 메모리 카드: microSD 15×11×1mm (규격).
+//  - 케이스·어댑터·리더기: 상품마다 달라 어림이다. 케이스는 완성품 형태에 적힌 크기가 있으면 그것을 쓴다.
+//
+// 좌표: x = 긴 변, y = 짧은 변, z = 위. 부품마다 왼쪽 아래 밑면이 (0,0,0)이다.
+
+export type Vec = [number, number, number];
+export type Prim = { id: string; at: Vec; size: Vec; color: string; shape?: "box" | "cyl"; opacity?: number; /** 누운 원기둥의 축. 없으면 위아래 */ axis?: "x" | "y"; /** 축의 + 쪽 끝 지름의 비율 (팔뚝처럼 가늘어지는 것) */ taper?: number };
+/** 휘는 선: 점들을 지나는 줄. fresh면 이번 단계에서 자라나며 그려진다 */
+export type Rope = { id: string; pts: Vec[]; color: string; r: number; fresh?: boolean; dim?: boolean };
+export type FeatureId = "usbc" | "hdmi" | "usb" | "eth" | "gpio" | "fan" | "sd" | "soc";
+export type Feature = { id: FeatureId; label: string; at: Vec; size: Vec };
+
+export const BOARD_T = 1.4;
+export const PI5 = { width: 85, depth: 56, thickness: BOARD_T, holes: [[3.5, 3.5], [61.5, 3.5], [3.5, 52.5], [61.5, 52.5]] as Array<[number, number]> };
+
+/** 보드의 단자 자리(보드 좌표, 중심과 크기). sd만 밑면에 있다 */
+export const PI5_FEATURES: Record<FeatureId, Feature> = {
+  usbc: { id: "usbc", label: "전원 단자 (USB-C)", at: [11.2, 3.2, BOARD_T + 1.6], size: [9, 7.4, 3.2] },
+  hdmi: { id: "hdmi", label: "화면 단자", at: [32.7, 3, BOARD_T + 1.5], size: [20, 6.5, 3] },
+  usb: { id: "usb", label: "USB 단자", at: [77, 38, BOARD_T + 8], size: [17.5, 32, 16] },
+  eth: { id: "eth", label: "랜 단자", at: [75.5, 10.2, BOARD_T + 6.75], size: [21, 16, 13.5] },
+  gpio: { id: "gpio", label: "40핀 헤더", at: [32.5, 52.5, BOARD_T + 4.25], size: [51, 5, 8.5] },
+  fan: { id: "fan", label: "FAN 단자", at: [66.5, 53, BOARD_T + 1.6], size: [6, 3.6, 3.2] },
+  sd: { id: "sd", label: "카드 자리 (보드 밑면)", at: [6, 28, -0.9], size: [12, 12, 1.8] },
+  soc: { id: "soc", label: "칩", at: [29, 30, BOARD_T + 1.2], size: [15, 15, 2.4] }
+};
+
+const GREEN = "#1f7a4d", METAL = "#c9ced3", DARK = "#2a2c30", GOLD = "#d9b24a", WHITE = "#f4f4f1";
+
+/** 보드: 초록 기판 위에 단자들 */
+export function boardPrims(): Prim[] {
+  const f = PI5_FEATURES;
+  const of = (id: FeatureId, color: string): Prim => ({ id, at: f[id].at, size: f[id].size, color });
+  return [
+    { id: "pcb", at: [PI5.width / 2, PI5.depth / 2, BOARD_T / 2], size: [PI5.width, PI5.depth, BOARD_T], color: GREEN },
+    of("usbc", METAL), { id: "hdmi-a", at: [26, 3, BOARD_T + 1.5], size: [7, 6.5, 3], color: METAL }, { id: "hdmi-b", at: [39.5, 3, BOARD_T + 1.5], size: [7, 6.5, 3], color: METAL },
+    { id: "usb-a", at: [77, 29.1, BOARD_T + 8], size: [17.5, 14.5, 16], color: METAL }, { id: "usb-b", at: [77, 47, BOARD_T + 8], size: [17.5, 14.5, 16], color: METAL },
+    of("eth", METAL), of("gpio", DARK), of("fan", WHITE), of("soc", "#aeb4ba"), of("sd", METAL),
+    { id: "radio", at: [12, 44, BOARD_T + 1], size: [12, 10, 2], color: METAL }, { id: "chip2", at: [58, 26, BOARD_T + 0.8], size: [9, 9, 1.6], color: DARK },
+    ...PI5.holes.map(([x, y], i): Prim => ({ id: `hole-${i}`, at: [x, y, BOARD_T + 0.05], size: [5.4, 5.4, 0.2], color: GOLD, shape: "cyl" }))
+  ];
+}
+
+export const CARD = { width: 15, depth: 11, thickness: 1 };
+/** 메모리 카드: 긴 쪽이 보드 안으로 들어간다. 금색 접점은 한쪽 면의 안쪽 끝 */
+export function cardPrims(): Prim[] {
+  return [{ id: "card", at: [7.5, 5.5, 0.5], size: [15, 11, 1], color: "#30343a" }, { id: "card-pads", at: [3, 5.5, 1.02], size: [5, 9, 0.1], color: GOLD }, { id: "card-mark", at: [10.5, 5.5, 1.02], size: [7, 7, 0.1], color: "#c8423a" }];
+}
+
+export type CaseSize = { width: number; depth: number; height: number };
+export const DEFAULT_CASE: CaseSize = { width: 95, depth: 64, height: 31 };
+const WALL = 2, BASE_H = 9;
+/** 케이스 바닥 틀: 낮은 벽. 보드는 안쪽에 얹힌다 */
+export function caseBasePrims(c: CaseSize): Prim[] {
+  const col = "#3a3d44";
+  return [
+    { id: "floor", at: [c.width / 2, c.depth / 2, WALL / 2], size: [c.width, c.depth, WALL], color: col },
+    { id: "wall-front", at: [c.width / 2, WALL / 2, WALL + 1], size: [c.width, WALL, 2], color: col }, { id: "wall-back", at: [c.width / 2, c.depth - WALL / 2, BASE_H / 2], size: [c.width, WALL, BASE_H], color: col },
+    // 카드 쪽 벽은 카드 홈만큼 낮다
+    { id: "wall-left-a", at: [WALL / 2, c.depth / 4 - 3, BASE_H / 2], size: [WALL, c.depth / 2 - 10, BASE_H], color: col }, { id: "wall-left-b", at: [WALL / 2, (c.depth * 3) / 4 + 3, BASE_H / 2], size: [WALL, c.depth / 2 - 10, BASE_H], color: col },
+    { id: "wall-right", at: [c.width - WALL / 2, c.depth / 2, WALL + 1], size: [WALL, c.depth, 2], color: col },
+    ...[[9, 8], [67, 8], [9, c.depth - 8], [67, c.depth - 8]].map(([x, y], i): Prim => ({ id: `post-${i}`, at: [x, y, WALL + 1.5], size: [5, 5, 3], color: "#4a4e56", shape: "cyl" }))
+  ];
+}
+/** 보드가 케이스 바닥 틀 안에 얹히는 자리(케이스 좌표) */
+export const boardSeat = (c: CaseSize): Vec => [(c.width - PI5.width) / 2 + 0.5, (c.depth - PI5.depth) / 2, WALL + 3];
+export const FAN = { size: 30, height: 7 };
+/** 케이스 뚜껑: 윗판과 벽, 윗면의 바람 구멍, 안쪽의 팬. fan이 false면 팬을 그리지 않는다 */
+export function caseLidPrims(c: CaseSize, fan: boolean): Prim[] {
+  const h = c.height - BASE_H, col = "#e9e7e2", top = h - WALL / 2;
+  const prims: Prim[] = [
+    { id: "lid-top", at: [c.width / 2, c.depth / 2, top], size: [c.width, c.depth, WALL], color: col },
+    { id: "lid-front", at: [c.width / 2, WALL / 2, h / 2], size: [c.width, WALL, h], color: col, opacity: 0.55 }, { id: "lid-back", at: [c.width / 2, c.depth - WALL / 2, h / 2], size: [c.width, WALL, h], color: col, opacity: 0.55 },
+    { id: "lid-left", at: [WALL / 2, c.depth / 2, h / 2], size: [WALL, c.depth, h], color: col, opacity: 0.55 },
+    // 바람 구멍
+    ...[-9, -3, 3, 9].map((d, i): Prim => ({ id: `vent-${i}`, at: [c.width / 2 - 6, c.depth / 2 + d, h + 0.05], size: [26, 2.4, 0.2], color: "#55585e" }))
+  ];
+  if (fan) prims.push({ id: "fan-frame", at: [c.width / 2 - 6, c.depth / 2, h - WALL - FAN.height / 2], size: [FAN.size, FAN.size, FAN.height], color: "#2c2e33" }, { id: "fan-hub", at: [c.width / 2 - 6, c.depth / 2, h - WALL - FAN.height - 0.3], size: [22, 22, 0.6], color: "#8e949b", shape: "cyl" });
+  return prims;
+}
+/** 전원 어댑터: 콘센트에 꽂는 몸통. 선과 USB-C 끝은 장면이 따로 그린다 */
+export function adapterPrims(): Prim[] {
+  return [{ id: "psu", at: [22, 20, 14], size: [44, 40, 28], color: WHITE }, { id: "psu-pin-a", at: [-4, 13, 14], size: [8, 3.6, 3.6], color: METAL }, { id: "psu-pin-b", at: [-4, 27, 14], size: [8, 3.6, 3.6], color: METAL }];
+}
+export const PLUG = { size: [12, 8.4, 5] as Vec };
+export function plugPrims(): Prim[] {
+  return [{ id: "plug-body", at: [6, 9, 2.5], size: [12, 10, 5], color: WHITE }, { id: "plug-tip", at: [6, 2, 2.5], size: [8.3, 4.5, 2.6], color: METAL }];
+}
+/** 카드 리더기: USB에 꽂는 막대. 한쪽 끝에 카드 구멍 */
+export function readerPrims(): Prim[] {
+  return [{ id: "reader", at: [24, 9, 4.5], size: [48, 18, 9], color: "#d8dadd" }, { id: "reader-usb", at: [-5, 9, 4.5], size: [12, 12, 4.5], color: METAL }, { id: "reader-slot", at: [47.6, 9, 4.5], size: [1, 12, 1.6], color: DARK }];
+}
+
+// ── 장면 ────────────────────────────────────────────────────────────────
+
+export type ComputerView = "layout" | "card" | "seat" | "fan" | "lid" | "power";
+/** 도형 장면이 보이는 것. 컴퓨터 조립 말고 빵판·케이블·코드·써 보기도 같은 도형 장면으로 그린다(build-guide/wire-stage.ts) */
+export type StageView = ComputerView | "place" | "wire" | "plug" | "flash" | "probe" | "check" | "body" | "worn" | "tryout" | "print";
+export type StageItem = { id: string; prims: Prim[]; /** 놓인 자리 */ at: Vec; /** 움직여 들어오는 것: 여기서 시작해 at으로 온다 */ from?: Vec; /** 흐리게 */ dim?: boolean; /** 작은 구멍들(빵판) */ dots?: Vec[] };
+export type Stage = {
+  view: StageView;
+  ropes?: Rope[];
+  /** 놓인 것이 모두 화면에 들어오게 거리를 맞춘다 */
+  /** 이름표를 그림 양옆(또는 한쪽)으로 빼고 선으로 잇는다 */
+  sideLabels?: boolean | "L" | "R";
+  fit?: boolean;
+  items: StageItem[];
+  /** 빛나게 짚는 자리 (세계 좌표, 중심과 크기) */
+  marks: Array<{ at: Vec; size: Vec }>;
+  arrows: Array<{ from: Vec; to: Vec }>;
+  labels: Array<{ at: Vec; text: string; /** tick: 줄 번호처럼 바탕 없는 작은 글자 */ tone: "part" | "do" | "tick" }>;
+  /** 카메라: 볼 곳, 그 둘레의 반지름, 보는 방향(카메라가 놓이는 쪽) */
+  look: { center: Vec; radius: number; dir: Vec };
+};
+export type StageInput = {
+  view: ComputerView;
+  /** 이 단계 전에 끝난 일 */
+  seated: boolean; closed: boolean; cardIn: boolean;
+  hasCase: boolean; hasFan: boolean; hasReader: boolean;
+  caseSize?: CaseSize;
+  /** 이름표에 쓸 이름 */
+  names: { board: string; case?: string; card?: string; adapter?: string; reader?: string; fan?: string };
+};
+
+const add = (a: Vec, b: Vec): Vec => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+/** 뒤집기: 긴 변을 축으로 돌려 밑면이 위로 오게 한다 (부품의 깊이 d, 높이 h 기준) */
+export const flipPrims = (prims: Prim[], d: number, h: number): Prim[] => prims.map((p) => ({ ...p, at: [p.at[0], d - p.at[1], h - p.at[2]] as Vec }));
+const flipPoint = (p: Vec, d: number, h: number): Vec => [p[0], d - p[1], h - p[2]];
+
+/** 한 단계의 장면을 짓는다. 단계마다 놓이는 것·짚는 자리·보는 방향이 다르다 */
+export function computerStage(input: StageInput): Stage {
+  const c = input.caseSize ?? DEFAULT_CASE;
+  const n = input.names;
+  const f = PI5_FEATURES;
+  const lidH = c.height - BASE_H;
+  const seat = boardSeat(c);
+  if (input.view === "layout") {
+    // 세 줄로 놓는다(좁은 휴대폰 화면에도 다 들어오게): 뒷줄 케이스 바닥·뚜껑, 가운데 보드·어댑터, 앞줄 카드·리더기
+    const items: StageItem[] = []; const labels: Stage["labels"] = [];
+    const put = (id: string, prims: Prim[], at: Vec, w: number, d: number, h: number, text: string) => { items.push({ id, prims, at }); labels.push({ at: [at[0] + w / 2, at[1] - 9, 0], text, tone: "part" }); };
+    // 손톱만 한 카드와 리더기는 알아볼 수 있게 키워 놓는다. 이름표는 물건 앞에 두어 물건을 덮지 않는다
+    const grow = (prims: Prim[], k: number): Prim[] => prims.map((p) => ({ ...p, at: p.at.map((v) => v * k) as Vec, size: p.size.map((v) => v * k) as Vec }));
+    const gap = 28, backY = PI5.depth + gap;
+    put("board", boardPrims(), [0, 0, 0], PI5.width, PI5.depth, 18, n.board);
+    if (input.hasCase) {
+      put("case-base", caseBasePrims(c), [0, backY, 0], c.width, c.depth, 10, `${n.case ?? "케이스"} 바닥`);
+      // 뚜껑은 뒤집어 놓아 안쪽의 팬이 보이게 한다
+      put("case-lid", flipPrims(caseLidPrims(c, input.hasFan), c.depth, lidH), [c.width + gap, backY, 0], c.width, c.depth, lidH, input.hasFan ? `${n.case ?? "케이스"} 뚜껑 (안쪽에 팬)` : `${n.case ?? "케이스"} 뚜껑`);
+    }
+    put("card", grow(cardPrims(), 1.9), [14, -gap - CARD.depth * 1.9, 0], CARD.width * 1.9, CARD.depth * 1.9, 2, n.card ?? "메모리 카드");
+    if (input.hasReader) put("reader", grow(readerPrims(), 1.2), [84, -gap - 22, 0], 58, 22, 9, n.reader ?? "카드 리더기");
+    put("adapter", adapterPrims(), [PI5.width + gap + 30, 8, 0], 44, 40, 28, n.adapter ?? "전원 어댑터");
+    const w = input.hasCase ? c.width * 2 + gap : PI5.width + gap + 74, y0 = -gap - 40, y1 = input.hasCase ? backY + c.depth : PI5.depth;
+    return { view: "layout", fit: true, items, marks: [], arrows: [], labels, look: { center: [w / 2, (y0 + y1) / 2, 6], radius: Math.hypot(w, y1 - y0) / 2 + 6, dir: [0, -0.55, 1] } };
+  }
+  if (input.view === "card") {
+    if (input.seated && input.hasCase) {
+      // 케이스에 얹힌 보드의 밑면으로, 케이스 옆 홈을 지나 들어간다. 카드 쪽 끝에서 낮게 본다
+      const b = seat;
+      const slot = add(b, f.sd.at);
+      const cardAt: Vec = [-1.5, slot[1] - CARD.depth / 2, slot[2] - 0.5];
+      return {
+        view: "card", items: [{ id: "case-base", prims: caseBasePrims(c), at: [0, 0, 0], dim: true }, { id: "board", prims: boardPrims(), at: b }, { id: "card", prims: flipPrims(cardPrims(), CARD.depth, CARD.thickness), at: cardAt, from: [cardAt[0] - 26, cardAt[1], cardAt[2]] }],
+        marks: [{ at: slot, size: add(f.sd.size, [1, 1, 1]) }], arrows: [{ from: [-30, slot[1], slot[2] + 9], to: [-6, slot[1], slot[2] + 9] }],
+        labels: [{ at: [slot[0] + 6, slot[1] + 16, slot[2] - 4], text: f.sd.label, tone: "do" }, { at: [-24, slot[1] - 14, slot[2] + 4], text: n.card ?? "메모리 카드", tone: "part" }, { at: [b[0] + 40, b[1] + 44, b[2] + 22], text: n.board, tone: "part" }],
+        look: { center: [6, slot[1], slot[2] + 4], radius: 54, dir: [-1, -0.75, 0.5] }
+      };
+    }
+    // 보드를 뒤집어 밑면의 카드 자리를 본다
+    const h = 18;
+    const slot = flipPoint(f.sd.at, PI5.depth, h);
+    const cardAt: Vec = [-2.5, slot[1] - CARD.depth / 2, slot[2] + 0.4];
+    return {
+      view: "card", items: [{ id: "board", prims: flipPrims(boardPrims(), PI5.depth, h), at: [0, 0, 0] }, { id: "card", prims: cardPrims(), at: cardAt, from: [cardAt[0] - 30, cardAt[1], cardAt[2]] }],
+      marks: [{ at: slot, size: add(f.sd.size, [1, 1, 1]) }], arrows: [{ from: [-28, slot[1], slot[2] + 8], to: [-4, slot[1], slot[2] + 8] }],
+      labels: [{ at: [slot[0] + 4, slot[1], slot[2] + 16], text: f.sd.label, tone: "do" }, { at: [-22, slot[1] - 12, slot[2] + 10], text: n.card ?? "메모리 카드", tone: "part" }, { at: [60, 40, h + 10], text: `${n.board} (뒤집은 모습)`, tone: "part" }],
+      look: { center: [14, slot[1], h - 4], radius: 46, dir: [-0.5, -0.8, 0.9] }
+    };
+  }
+  if (input.view === "seat") {
+    const up: Vec = [0, 0, 34];
+    return {
+      view: "seat", items: [{ id: "case-base", prims: caseBasePrims(c), at: [0, 0, 0] }, { id: "board", prims: boardPrims(), at: seat, from: add(seat, up) }],
+      marks: [{ at: add(seat, f.usbc.at), size: add(f.usbc.size, [1.5, 1.5, 1.5]) }],
+      arrows: [{ from: [c.width / 2, c.depth / 2, 46], to: [c.width / 2, c.depth / 2, 22] }],
+      labels: [{ at: add(seat, [f.usb.at[0] + 6, 30, 30]), text: "USB·랜 단자가 이쪽 끝으로", tone: "do" }, { at: add(seat, [f.usbc.at[0], -16, 10]), text: f.usbc.label, tone: "do" }, { at: [8, c.depth + 10, 8], text: `${n.case ?? "케이스"} 바닥`, tone: "part" }],
+      look: { center: [c.width / 2, c.depth / 2, 14], radius: 74, dir: [0.35, -1, 0.85] }
+    };
+  }
+  if (input.view === "fan") {
+    // 보드는 얹혀 있고, 뚜껑은 안쪽(팬)이 보이게 뒤집혀 뒤에 놓여 있다. 팬에서 나온 선의 흰 커넥터를 FAN 단자에 꽂는다
+    const b = input.hasCase ? seat : ([0, 0, 0] as Vec);
+    const fanAt = add(b, f.fan.at);
+    const lidAt: Vec = [0, c.depth + 14, 0];
+    const plugAt: Vec = [fanAt[0] - 3, fanAt[1] - 2, fanAt[2] + 1.8];
+    const reach = lidAt[1] + c.depth / 2 - (plugAt[1] + 4);
+    const plug: Prim[] = [{ id: "fan-plug", at: [3, 2, 1.2], size: [6, 4, 2.4], color: WHITE }, { id: "fan-wire-a", at: [2.2, 4 + reach / 2, 2], size: [1, reach, 1], color: "#d94a3d" }, { id: "fan-wire-b", at: [3.8, 4 + reach / 2, 2], size: [1, reach, 1], color: "#2a2c30" }];
+    return {
+      view: "fan", items: [
+        ...(input.hasCase ? [{ id: "case-base", prims: caseBasePrims(c), at: [0, 0, 0] as Vec }] : []), { id: "board", prims: boardPrims(), at: b },
+        ...(input.hasCase ? [{ id: "case-lid", prims: flipPrims(caseLidPrims(c, true), c.depth, lidH), at: lidAt }] : [{ id: "fan-only", prims: [{ id: "fan-frame", at: [15, 15, 3.5] as Vec, size: [30, 30, 7] as Vec, color: "#2c2e33" }], at: add(b, [28, 70, 0]) }]),
+        { id: "fan-plug", prims: plug, at: plugAt, from: add(plugAt, [0, 0, 14]) }
+      ],
+      marks: [{ at: fanAt, size: add(f.fan.size, [2, 2, 2]) }], arrows: [{ from: add(fanAt, [0, -3, 26]), to: add(fanAt, [0, -3, 9]) }],
+      labels: [{ at: add(fanAt, [14, -10, 14]), text: f.fan.label, tone: "do" }, { at: add(fanAt, [-20, 2, 22]), text: "팬 선의 흰 커넥터", tone: "part" }, ...(input.hasCase ? [{ at: [c.width / 2 - 6, lidAt[1] + c.depth / 2, lidH + 10] as Vec, text: "뚜껑 안쪽의 팬", tone: "part" as const }] : [])],
+      look: { center: [c.width / 2 + 4, c.depth * 0.95, 6], radius: 92, dir: [0.35, -1, 1.1] }
+    };
+  }
+  if (input.view === "lid") {
+    const lidAt: Vec = [0, 0, BASE_H], up: Vec = [0, 0, 36];
+    const corners: Vec[] = [[6, 6, 0], [c.width - 6, 6, 0], [6, c.depth - 6, 0], [c.width - 6, c.depth - 6, 0]];
+    return {
+      view: "lid", items: [{ id: "case-base", prims: caseBasePrims(c), at: [0, 0, 0] }, { id: "board", prims: boardPrims(), at: seat }, { id: "case-lid", prims: caseLidPrims(c, input.hasFan), at: lidAt, from: add(lidAt, up) }],
+      marks: [], arrows: corners.slice(0, 2).map((p) => ({ from: add(p, [0, -4, c.height + 26]), to: add(p, [0, -4, c.height + 6]) })),
+      labels: [{ at: [c.width / 2, c.depth / 2, c.height + 22], text: `${n.case ?? "케이스"} 뚜껑`, tone: "part" }, { at: [c.width / 2 - 6, c.depth / 2 + 16, c.height + 8], text: "바람 구멍", tone: "do" }],
+      look: { center: [c.width / 2, c.depth / 2, 24], radius: 80, dir: [-0.45, -1, 0.75] }
+    };
+  }
+  // power: 닫힌 케이스(또는 보드만)의 전원 단자에 어댑터 선을 꽂는다
+  const boxed = input.hasCase && input.closed;
+  const b = input.hasCase ? seat : ([0, 0, 0] as Vec);
+  const port = add(b, f.usbc.at);
+  const plugAt: Vec = [port[0] - 6, port[1] - 17.5, port[2] - 2.5];
+  const psuAt: Vec = [port[0] - 92, port[1] - 34, 0];
+  const cable: Prim[] = [{ id: "cable-a", at: [6, -22, 2.5], size: [3, 34, 3], color: WHITE, shape: "box" }];
+  return {
+    view: "power", items: [
+      ...(input.hasCase ? [{ id: "case-base", prims: caseBasePrims(c), at: [0, 0, 0] as Vec }] : []), { id: "board", prims: boardPrims(), at: b },
+      ...(boxed ? [{ id: "case-lid", prims: caseLidPrims(c, input.hasFan), at: [0, 0, BASE_H] as Vec }] : []),
+      { id: "plug", prims: [...plugPrims(), ...cable], at: plugAt, from: add(plugAt, [0, -16, 0]) }, { id: "adapter", prims: adapterPrims(), at: psuAt }
+    ],
+    marks: [{ at: port, size: add(f.usbc.size, [2, 2, 2]) }], arrows: [{ from: [port[0], port[1] - 26, port[2] + 10], to: [port[0], port[1] - 6, port[2] + 10] }],
+    labels: [{ at: [port[0] + 4, port[1] + 2, port[2] + (boxed ? 30 : 16)], text: f.usbc.label, tone: "do" }, { at: add(psuAt, [22, 20, 38]), text: n.adapter ?? "전원 어댑터", tone: "part" }],
+    look: { center: [port[0] - 10, port[1] - 6, 10], radius: 84, dir: [-0.25, -1, 0.85] }
+  };
+}

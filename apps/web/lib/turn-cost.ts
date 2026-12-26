@@ -2,10 +2,13 @@
 // 순수 계산만 둔다. 값은 /api/helper/status의 webAi.estimate에서 온다(lib/web-ai/status.ts).
 
 export type TurnCostKind = "analysis" | "design" | "resume" | "code" | "turn";
-export type TurnEstimate = { minKrw: number; maxKrw: number; /** 시작할 수 있는 가장 적은 잔액(달러와 원). 보이는 범위의 아래쪽보다 낮을 수 있다 */ minUsd: number; startKrw?: number; wait: string };
+export type TurnEstimate = { minKrw: number; maxKrw: number; /** 시작할 수 있는 가장 적은 잔액(달러와 원). 보이는 범위의 아래쪽보다 낮을 수 있다 */ minUsd: number; startKrw?: number; wait: string; /** 한 번에 끝나지 않고 나뉠 수 있다(설계 받기) */ split?: boolean };
 export type CostStatus = { path?: string | null; webAi?: { balanceUsd: number; balanceKrw: number; /** 사전 조사 한 번의 값(원). 조사 카드에 보인다 */ researchKrw?: number; estimate?: Partial<Record<TurnCostKind, TurnEstimate>>; /** 수정안 승인 뒤 새 코드를 쓰는 턴의 어림 */ approve?: { krw: number; minUsd: number }; mock?: boolean } | null };
 
 const won = (krw: number) => `${Math.max(0, Math.round(krw)).toLocaleString("ko-KR")}원`;
+
+/** 범위 한 줄. 아래위가 같으면 값 하나만 적는다("200원~200원"이 아니라 "200원") */
+export const wonRange = (minKrw: number, maxKrw: number): string => (Math.round(minKrw) >= Math.round(maxKrw) ? won(maxKrw) : `${won(minKrw)}~${won(maxKrw)}`);
 
 /**
  * 버튼 위의 한 줄. 웹 안의 AI가 답하는 사람에게만 있다(내 AI로 답하면 달그락 잔액이 들지 않는다 → null).
@@ -16,8 +19,7 @@ export function turnCostLine(status: CostStatus | null, kind: TurnCostKind): { l
   if (!e || !status?.webAi) return null;
   const short = status.webAi.balanceUsd < e.minUsd;
   if (short) return { line: `잔액 부족 · 최소 약 ${won(e.startKrw ?? e.minKrw)} 필요 (잔액 약 ${won(status.webAi.balanceKrw)})`, short };
-  // 범위의 두 끝이 같으면 한 값으로 적는다("약 200원~200원"이라고 하지 않는다)
-  return { line: `예상 약 ${e.minKrw === e.maxKrw ? won(e.minKrw) : `${won(e.minKrw)}~${won(e.maxKrw)}`} · 잔액 약 ${won(status.webAi.balanceKrw)} · ${e.wait}`, short };
+  return { line: `예상 약 ${wonRange(e.minKrw, e.maxKrw)} · 잔액 약 ${won(status.webAi.balanceKrw)} · ${e.wait}${e.split ? " · 나눠서 진행될 수 있어요" : ""}`, short };
 }
 
 /**
@@ -38,6 +40,9 @@ export function approveNextLine(status: CostStatus | null, needsCode: boolean): 
 }
 /** '코드 만들기'를 누르면 대장에게 가는 말. 첫 줄은 대화에 '누른 것 한 줄'로 보인다 */
 export const CODE_MAKE_TEXT = "코드 만들기\n\n(사람이 만들기 화면에서 '코드 만들기'를 눌렀어요. 승인된 설계대로 보드에 올릴 코드를 만들고, 다 되면 '코드 올리기'를 누르라고 한 줄로 알려 주세요.)";
+/** 리눅스 컴퓨터(라즈베리 파이)는 USB로 올리지 않는다: '코드 올리기' 단추가 없고, 만들기의 '설정 넣기' 단계에서 기기로 옮긴다 */
+export const CODE_MAKE_TEXT_LINUX = "코드 만들기\n\n(사람이 만들기 화면에서 '코드 만들기'를 눌렀어요. 승인된 설계대로 이 기기에서 돌릴 프로그램을 만들어 주세요. 이 기기는 리눅스 컴퓨터라 화면에 '코드 올리기' 단추가 없어요. 다 되면 만들기 탭의 '설정 넣기' 단계에서 [코드 보기]로 확인하고 그 순서대로 기기에 넣으라고 한 줄로 알려 주세요.)";
+export const codeMakeText = (linux: boolean) => (linux ? CODE_MAKE_TEXT_LINUX : CODE_MAKE_TEXT);
 /**
  * 만들기의 '코드 만들기' 카드가 보일 때인가: 회로는 있는데 보드에 올릴 코드가 아직 없다.
  * 코드가 생기면 같은 자리에 '코드 올리기' 카드가 온다(코드 만들기 → 코드 올리기 순서가 화면에 보인다).

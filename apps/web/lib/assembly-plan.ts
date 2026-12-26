@@ -1,3 +1,4 @@
+import { cutWork } from "./housing-fit";
 import type { HousingPlan, JoinMethod, LocalProject } from "./project-types";
 
 // 조립을 글이 아니라 구조로 받는다.
@@ -187,6 +188,6 @@ export function checkAssemblyPlan(guide: { parts: Array<{ ref: string }>; steps:
 export function planCheckOf(project: LocalProject): PlanCheck | null {
   if (!project.assembly) return null;
   const profile = project.workflow?.profile;
-  const cutHoles = (project.productForm?.internals ?? []).length ? (project.productForm?.features ?? []).length : 0;
+  const cutHoles = cutWork(project).holes.length;
   return checkAssemblyPlan(project.assembly, { housing: project.housing ?? null, tools: profile?.tools ?? null, toolsConfirmed: !!profile?.toolsConfirmed, cutHoles });
 }

@@ -6,7 +6,7 @@ import type { RegionMakeSummary } from "../lib/housing-solid";
 import { unfoldNet, UNFOLD_STYLE_LABEL } from "../lib/housing-unfold";
 import { FAB_ICON, FAB_LABEL, housingFiles } from "../lib/housing";
 import { workbenchDownloadUrl } from "../lib/workbench";
-import { fabricationBlockers, fabricationNext, openingsToCut, readyMadeSteps } from "../lib/housing-fit";
+import { fabricationBlockers, fabricationNext, readyMadeSteps, cutWork } from "../lib/housing-fit";
 import { MockupView } from "./artifact-views";
 import { isWearable, WEARABLE_NOTICE } from "../lib/scope";
 
@@ -24,7 +24,7 @@ export function HousingView({ project }: { project: LocalProject }) {
   // 형태가 임시이거나 '다시 확인 필요'가 남아 있으면 제작 파일을 내놓지 않는다 (서버도 같은 이유로 막는다)
   const blocked = fabricationBlockers(project);
   const files = blocked.length ? [] : housingFiles(project);
-  const holes = openingsToCut(project);
+  const holes = cutWork(project).holes;
   const env = h.environment;
   // 틀·속 빈 껍데기는 서버가 만들어 본 결과(조각 크기, 메시 검사, 부을 양)를 따로 읽어 온다
   const wantsMake = files.some((f) => f.generate);
@@ -66,7 +66,7 @@ export function HousingView({ project }: { project: LocalProject }) {
           <dt>비용·시간</dt><dd>{won(r.costKRW)} · {r.timeHours == null ? "?" : `${r.timeHours}시간`}</dd>
         </dl>
         <ol>{r.process.map((p, k) => <li key={k}>{p}</li>)}</ol>
-        {r.method === "off_the_shelf" && <details><summary>기성품 가공: 구멍 {holes.length}개 뚫는 순서 (서버 계산)</summary><ol>{readyMadeSteps(holes).map((x, k) => <li key={k}>{x}</li>)}</ol><p className="muted">칼·드릴을 쓸 때는 통을 바닥에 고정하고, 자르는 방향에 손을 두지 않아요. 안전 검토에 같은 항목이 있어요.</p></details>}
+        {r.method === "off_the_shelf" && holes.length > 0 && <details><summary>기성품 가공: 구멍 {holes.length}개 뚫는 순서 (서버 계산)</summary><ol>{readyMadeSteps(holes).map((x, k) => <li key={k}>{x}</li>)}</ol><p className="muted">칼·드릴을 쓸 때는 통을 바닥에 고정하고, 자르는 방향에 손을 두지 않아요. 안전 검토에 같은 항목이 있어요.</p></details>}
         {(mine.length > 0 || r.outputs.some((o) => o.url)) && <div className="housing-files">
           {mine.map((x) => <a key={x.id} href={workbenchDownloadUrl(project.id, x.id)} download={x.filename}>↓ {FILE_LABEL[x.kind] ?? x.filename}{x.label ? ` · ${x.label}` : ""}</a>)}
           {r.outputs.filter((o) => o.url).map((o, k) => o.kind === "upload" ? <a key={k} href={o.url} download>↓ 올린 파일 · {o.note}</a> : <a key={k} href={o.url} target="_blank" rel="noreferrer noopener">{o.kind === "buy_link" ? "구매 링크" : o.kind} {o.note}</a>)}

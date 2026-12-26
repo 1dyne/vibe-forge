@@ -1,4 +1,5 @@
 import type { LocalProject } from "../project-types";
+import { breadCapacity } from "../build-guide/breadboard";
 import { printReport } from "./print";
 import { toleranceReport } from "./tolerance";
 import type { CheckerReport, DesignChecks, DesignFinding } from "./types";
@@ -24,6 +25,9 @@ export function designChecks(project: LocalProject): DesignChecks {
     const dropped = full.findings.length - findings.length;
     wiring = { ...full, findings, summary: count(findings), notBuilt: [...full.notBuilt, ...(dropped ? [`같은 문제를 기존 회로 검사가 이미 말한 ${dropped}건은 위의 회로 검사 목록에만 보여요.`] : [])] };
   }
+  // 레일 없는 빵판에 선이 너무 많이 모이는가 (자리 계산은 만들기 안내와 같은 것을 쓴다)
+  const bread = wiring ? breadCapacity(project) : null;
+  if (wiring && bread) { const findings = [...wiring.findings, { checker: "wiring" as const, ruleId: "breadboard-no-rails", severity: "warning" as const, originalSeverity: "warning" as const, assumption: false, source: "구멍 다섯 개가 한 줄로 이어진 브레드보드의 구조", affected: [], message: bread.message, evidence: bread.evidence, fix: "레일이 있는 400구멍 브레드보드나 전원 분배 블록(나사 단자)으로 바꿔요." }]; wiring = { ...wiring, findings, summary: count(findings) }; }
   const names = namesFor(project);
   const plain = (r: CheckerReport | null): CheckerReport | null => {
     if (!r) return r;

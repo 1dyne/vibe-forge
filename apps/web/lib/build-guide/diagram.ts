@@ -166,7 +166,8 @@ export function stepDiagram(step: GuideStep, jobs: PrintJob[] = []): string {
   if (step.kind === "housing" || step.kind === "close") return housingDiagram(step);
   const glyph = GLYPH[step.kind] ?? (step.check ? GLYPH.flash!.replace(/<path class="ink"[^>]*\/>$/, `<path class="ink" d="M140 70l14 14l28 -30"/>`) : null);
   if (glyph) {
-    const expect = step.check ? meterBadge(170, null, step.check.expect) : "";
+    // 긴 글은 그림에 넣지 않는다(잘려 보인다). 같은 글이 카드의 '다 된 모습'에 온전히 있다
+    const expect = step.check && step.check.expect.length <= 30 ? meterBadge(170, null, step.check.expect) : "";
     return `${open(170, step.title)}${glyph}${expect}</svg>`;
   }
   return chipsDiagram(step);

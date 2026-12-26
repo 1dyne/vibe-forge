@@ -91,6 +91,12 @@ export function deriveSessions(steps: GuideStep[], jobs: PrintJob[], options: Se
 export function outcomeOf(steps: GuideStep[], jobs: PrintJob[], printFinishes: boolean | null): Outcome[] {
   const out: Outcome[] = [];
   const has = (test: (s: GuideStep) => boolean) => steps.some(test);
+  // 리눅스 컴퓨터: 회로가 아니라 컴퓨터가 남는다
+  if (has((s) => !!s.role)) {
+    const role = (r: GuideStep["role"]) => has((s) => s.role === r);
+    if (has((s) => s.kind === "tryout")) return [{ icon: "device", text: "완성품" }];
+    return [role("verify") || role("setup") ? { icon: "code", text: "설정한 컴퓨터" } : role("login") || role("power") ? { icon: "power", text: "켜지는 컴퓨터" } : { icon: "device", text: "조립한 컴퓨터" }];
+  }
   const wired = has((s) => s.kind === "solder" || s.kind === "wire" || (s.kind === "place" && s.origin !== "housing"));
   const powered = has((s) => s.id === "check:power-on");
   const flashed = has((s) => s.kind === "flash");

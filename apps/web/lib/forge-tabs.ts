@@ -286,7 +286,7 @@ export const tabLocked = (project: LocalProject, tab: TabId) => TAB_ORDER.indexO
 /** 지금 어디까지 왔는지 한 줄. 짧은 명사로 쓴다(풀어 쓴 문장은 화면을 글로 채운다) */
 export function whereLine(project: LocalProject, tab: TabId): string {
   const started = workflowFor(project).phase === "workshop";
-  if (tab === "imagine") return { talk: "아이디어 정리", confirm: "아이디어 확인", declare: "기기 확인", designing: project.designRun?.state === "queued" ? "설계 대기" : designStalled(project) || project.designRun?.unstarted ? "설계 시작 전" : project.designRun?.state === "cut" || project.designRun?.state === "blocked" ? "설계 멈춤" : "설계 중", ready: "설계 확인", started: "설계 완료" }[imagineState(project)];
+  if (tab === "imagine") return { talk: "아이디어 정리", confirm: "아이디어 확인", declare: "기기 확인", designing: project.designRun?.state === "queued" ? "설계 대기" : designStalled(project) || (project.designRun?.unstarted && !project.designRun.presses) ? "설계 시작 전" : project.designRun?.state === "cut" || project.designRun?.state === "blocked" ? "설계 멈춤" : "설계 중", ready: "설계 확인", started: "설계 완료" }[imagineState(project)];
   if (tab === "prepare") {
     if (!started) return "빌드 시작 뒤";
     const groups = shopGroups(project);
@@ -331,7 +331,7 @@ export function primaryFor(project: LocalProject, tab: TabId): Primary | null {
     // 설계 받기를 눌렀는데 자리가 없어 줄을 섰다: 서버가 자리가 나면 스스로 시작한다. 사람이 다시 누를 것이 없다.
     if (state !== "ready" && project.designRun?.state === "queued") return { label: "설계 대기 중", act: "resume", disabled: true, why: queueLine(project.designRun) };
     // 설계 받기가 중간에 멈췄다(비용·시간이 다했거나 고쳐도 저장되지 않았다): 남은 것부터 이어서 만드는 단추 하나
-    if (state !== "ready" && (project.designRun?.state === "cut" || project.designRun?.state === "blocked") && project.designRun.left.length) return project.designRun.unstarted ? { label: "설계 받기", act: "resume", disabled: false, why: "아직 시작 전" } : { label: "이어서 설계", act: "resume", disabled: false, why: `남은 것: ${project.designRun.left.join(", ")}` };
+    if (state !== "ready" && (project.designRun?.state === "cut" || project.designRun?.state === "blocked") && project.designRun.left.length) return project.designRun.unstarted && !project.designRun.presses ? { label: "설계 받기", act: "resume", disabled: false, why: "아직 시작 전" } : { label: "이어서 설계", act: "resume", disabled: false, why: `남은 것: ${project.designRun.left.join(", ")}` };
     // 설계 받기를 눌렀는데 설계가 돌지 않고 있다(시작하지 못했거나, 돌던 턴이 끊겼다): '설계 중'으로 잠가 두지 않고 다시 누를 단추를 준다.
     if (state === "designing" && designStalled(project)) return { label: project.productForm || project.buildPlan ? "이어서 설계" : "설계 받기", act: "resume", disabled: false, why: "아직 시작 전" };
     // 안전 확인이 남아 있으면 누를 수 없다. 버튼 위의 안전 목록(app/safety-confirm.tsx)에서 사람이 확인한다

@@ -1,5 +1,5 @@
 import { builtInParts, sameItem } from "./parts-reconcile";
-import { openingsToCut, requiredOpenings } from "./housing-fit";
+import { cutWork } from "./housing-fit";
 import type { LocalProject, SafetyItem, SafetyReview } from "./project-types";
 import { findCard } from "./parts/catalog";
 import { scopeSafety, type RiskDomain } from "./scope";
@@ -161,10 +161,11 @@ export function requiredSafety(project: LocalProject): SafetyItem[] {
   }
   // 기성품에 구멍을 뚫거나 판을 손으로 자르는 하우징: 칼·드릴 안전
   const methods = (project.housing?.regions ?? []).map((r) => r.method);
-  const chosen = project.housingChoice?.chosen;
-  // 실제로 뚫거나 자르는 일이 있을 때만 묻는다. 뚫을 구멍의 근거는 하나다: 완성품 모양의 겉 기능에서 계산한 구멍(housing-fit.ts openingsToCut).
-  // 기성품에 그대로 넣기만 하면(구멍 없음) 칼·드릴 항목은 없다. 손으로 자르는 판(PP·폼보드·플라스틱 판)은 칼 항목만 있다.
-  const drills = (methods.includes("off_the_shelf") || chosen === "ready_made") && (openingsToCut(project).length > 0 || (!requiredOpenings(project.productForm).length && !(project.productForm?.internals ?? []).length && (project.productForm?.features ?? []).length > 0) || !project.productForm);
+  // 뚫거나 자를 것이 있을 때만 묻는다: 구멍이 이미 뚫려 나오는 전용 케이스나 그대로 넣기만 하는 통에는 칼·드릴 항목이 없다 (lib/housing-fit.ts cutWork)
+  // 완성품 모양이나 부품 배치가 없어 구멍을 아직 계산할 수 없으면 뚫는 것으로 본다(안전한 쪽). 손으로 자르는 판(PP·폼보드·플라스틱 판)은 칼 항목만 있다.
+  const work = cutWork(project), form = project.productForm;
+  const unknown = work.readyMade && !work.preCut && (!form || (!(form.internals ?? []).length && (form.features ?? []).length > 0));
+  const drills = work.needed || unknown;
   const cuts = methods.some((m) => m === "pp_sheet" || m === "foam_board" || m === "plastic_form");
   if (drills) {
     add("cut-fix", "가공(칼·드릴)", "구멍을 뚫을 때 통을 손으로 잡지 않고 바닥에 고정한다. 부품은 꺼낸 뒤에 뚫는다");

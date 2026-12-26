@@ -10,17 +10,18 @@ import { codingLimits } from "../code-space/coding-turn";
  * 표본이 모자라면 아래 기본값을 쓴다(가짜 모델로 잰 값: scripts/replay-new-project.mts).
  * 범위의 위쪽은 서버가 그 턴에 허락하는 가장 큰 금액(턴 상한)을 넘지 않는다.
  *
- * 시간에는 자리를 기다린 시간도 들어간다(사람이 누른 때부터 답이 올 때까지). 설계 턴은 상한에서 끊긴 것도 표본이다: 그 값도 사람이 낸 값이다.
- * analysis = 첫 질문에 답한 뒤 분석을 만드는 턴, design = 설계 받기·이어서 설계, code = 코드 만들기, turn = 보통의 답 한 번.
+ * 시간에는 자리를 기다린 시간도 들어간다(사람이 누른 때부터 답이 올 때까지).
+ * 상한에서 끊긴 설계 턴의 값은 프로젝트에 쌓아 두었다가(designRun.spentUsd) 설계가 끝나면 전체를 design 표본 하나로 남긴다: 그 값도 사람이 낸 값이다.
+ * analysis = 첫 질문에 답한 뒤 분석을 만드는 턴, design = 설계 한 번 전체, resume = 이어서 설계 한 번, code = 코드 만들기, turn = 보통의 답 한 번.
  */
 export type { TurnKind } from "./spend-guard";
 export const MIN_SAMPLES = 3;
 /** 표본이 없을 때의 범위(달러)와 시간(초). scripts/replay-new-project.mts의 '후' 값에서 잡았다 */
 export const DEFAULT_ESTIMATE: Record<TurnKind, { minUsd: number; maxUsd: number; sec: number }> = {
   analysis: { minUsd: 0.35, maxUsd: 0.6, sec: 100 },
-  // 바깥 테스터의 실제 값(2026-12): 설계 한 번에 약 2,000~2,600원, 6분~8분 40초. 예전 기본값(1,300~2,000원 · 3~4분)은 낮았다
+  // 설계 한 번 전체(끊겨서 '이어서 설계'로 나눠 한 것까지 합친 값). 바깥 테스터의 실제 값(2026-12): 약 1.3~1.9달러(두 번에 걸친 것 포함), 6분~8분 40초
   design: { minUsd: 1.3, maxUsd: 1.9, sec: 420 },
-  // 끊긴 설계를 잇는 턴: 남은 조각만 만든다. 자기 어림을 따로 보인다(한 번의 어림으로 두 번 내지 않게)
+  // 이어서 설계 한 번(남은 조각만). 자기 어림을 따로 보인다
   resume: { minUsd: 0.5, maxUsd: 1.2, sec: 240 },
   code: { minUsd: 0.4, maxUsd: 0.7, sec: 140 },
   turn: { minUsd: 0.03, maxUsd: 0.12, sec: 40 }
@@ -50,15 +51,23 @@ export function approveEstimate(): { usd: number; minUsd: number } {
   return { usd, minUsd: turnEstimate("turn").startUsd };
 }
 
-export function turnEstimate(kind: TurnKind, samples: TurnSample[] = cachedTurnStats()[kind] ?? []): { minUsd: number; maxUsd: number; wait: string; /** 보통 걸리는 시간(초) */ sec: number; /** 이 턴을 시작하는 데 필요한 가장 적은 잔액 */ startUsd: number; /** 잰 표본에서 나왔는가(아니면 기본값) */ measured: boolean; samples: number } {
-  const cap = turnLimits(kind === "design" || kind === "resume").maxUsd;
+/** 설계 한 번을 몇 번까지 나눠 누를 수 있다고 보는가(전체 어림의 위쪽 한계 = 턴 상한 × 이 값) */
+const DESIGN_PARTS_MAX = 3;
+export function turnEstimate(kind: TurnKind, samples: TurnSample[] = cachedTurnStats()[kind] ?? []): { minUsd: number; maxUsd: number; wait: string; /** 보통 걸리는 시간(초) */ sec: number; /** 이 턴을 시작하는 데 필요한 가장 적은 잔액 */ startUsd: number; /** 잰 표본에서 나왔는가(아니면 기본값) */ measured: boolean; samples: number; /** design: 한 번에 끝나지 않고 '이어서 설계'로 나뉠 수 있다(잰 설계의 넷 가운데 하나 이상이 나뉘었거나, 보통 값이 턴 상한을 넘는다) */ split?: boolean } {
+  const turnCap = turnLimits(kind === "design" || kind === "resume").maxUsd;
+  // 설계 전체는 여러 턴에 걸칠 수 있어 턴 하나의 상한으로 자르지 않는다
+  const cap = kind === "design" ? turnCap * DESIGN_PARTS_MAX : turnCap;
+  // 시작하는 데 필요한 금액은 턴 하나의 것이다(전체가 아니다)
+  const start = (low: number) => round(Math.min(low, turnCap, START_FLOOR[kind] ?? Infinity));
   const round = (usd: number) => Math.round(usd * 1000) / 1000;
   const recent = samples.slice(-20);
   if (recent.length >= MIN_SAMPLES) {
     const usd = recent.map((s) => s.usd).sort((a, b) => a - b), sec = recent.map((s) => s.sec).sort((a, b) => a - b);
     const low = at(usd, 0.25), high = Math.max(at(usd, 0.75), low);
-    return { startUsd: round(Math.min(low, cap, START_FLOOR[kind] ?? Infinity)), minUsd: round(Math.min(low, cap)), maxUsd: round(Math.min(high, cap)), wait: waitLine(at(sec, 0.5)), sec: at(sec, 0.5), measured: true, samples: recent.length };
+    const split = kind === "design" ? recent.filter((x) => (x.parts ?? 1) > 1).length * 4 >= recent.length || high > turnCap : undefined;
+    return { startUsd: start(low), minUsd: round(Math.min(low, cap)), maxUsd: round(Math.min(high, cap)), wait: waitLine(at(sec, 0.5)), sec: at(sec, 0.5), measured: true, samples: recent.length, ...(split != null ? { split } : {}) };
   }
   const base = DEFAULT_ESTIMATE[kind];
-  return { startUsd: round(Math.min(base.minUsd, cap, START_FLOOR[kind] ?? Infinity)), minUsd: round(Math.min(base.minUsd, cap)), maxUsd: round(Math.min(base.maxUsd, cap)), wait: waitLine(base.sec), sec: base.sec, measured: false, samples: recent.length };
+  // 잰 값이 없을 때: 바깥 사람의 설계가 두 번으로 나뉘었으므로 나뉠 수 있다고 말한다
+  return { startUsd: start(base.minUsd), minUsd: round(Math.min(base.minUsd, cap)), maxUsd: round(Math.min(base.maxUsd, cap)), wait: waitLine(base.sec), sec: base.sec, measured: false, samples: recent.length, ...(kind === "design" ? { split: true } : {}) };
 }

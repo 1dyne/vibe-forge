@@ -66,6 +66,7 @@ export function HousingDecide({ project }: { project: LocalProject }) {
       </ul>
     </div>}
 
+    {s.preCut && <div className="hd-holes" data-testid="housing-openings"><h4>뚫을 구멍 없음</h4><p className="muted">이 케이스는 구멍이 이미 뚫려 나와요.</p></div>}
     {s.openings.length > 0 && <div className="hd-holes" data-testid="housing-openings">
       <h4>뚫어야 할 구멍 {s.openings.length}개</h4>
       <ul>{s.openings.map((o, i) => <li key={i}><b>{o.name}</b> · {o.faceLabel} · {o.sizeMm[0]} × {o.sizeMm[1]} mm<br /><span className="muted">{o.where}</span></li>)}</ul>
@@ -99,7 +100,7 @@ export function HousingDecide({ project }: { project: LocalProject }) {
         {c.url && <><br /><a href={c.url} target="_blank" rel="noreferrer noopener">상품 링크</a></>}
         {c.note && <><br /><span className="muted">{c.note}</span></>}
       </li>; })}</ul>
-      <details><summary>기성품에 구멍 뚫는 순서</summary><ol>{readyMadeSteps(s.openings).map((x, i) => <li key={i}>{x}</li>)}</ol><p className="muted">칼·드릴을 쓸 때는 통을 바닥에 고정하고, 자르는 방향에 손을 두지 않아요.</p></details>
+      {s.openings.length > 0 && <details><summary>기성품에 구멍 뚫는 순서</summary><ol>{readyMadeSteps(s.openings).map((x, i) => <li key={i}>{x}</li>)}</ol><p className="muted">칼·드릴을 쓸 때는 통을 바닥에 고정하고, 자르는 방향에 손을 두지 않아요.</p></details>}
     </div>}
 
     {s.blockers.length > 0 && <div className="hd-gate" data-testid="housing-gate"><strong>아직 열리지 않은 것: 빌드 시작 · 제작 파일 · 조립 가이드의 하우징 단계</strong><ul>{s.blockers.map((b, i) => <li key={i}>{b}</li>)}</ul><p>{fabricationNext(project)}</p></div>}

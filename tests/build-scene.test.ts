@@ -145,7 +145,8 @@ describe("만들기 단계 ↔ 3D 장면", () => {
     const empty = buildScene({ ...project, build: undefined } as never, steps);
     expect(empty.kit).toBeNull();
     expect(sceneKey(empty)).toBe("none");
-    for (const s of Object.values(empty.steps)) expect(pickRenderer(s, { webgl: true, hasKit: false, hasShape: false })).toMatch(/picture|flat/);
+    // 회로가 없어도 하우징 부위는 있다: 몸체 단계는 부위 장면으로, 나머지는 그림 한 장으로
+    for (const s of Object.values(empty.steps)) expect(pickRenderer(s, { webgl: true, hasKit: false, hasShape: false })).toMatch(s.kind === "body" && s.stage ? /computer/ : /picture|flat/);
   });
 
   it("같은 설계와 같은 단계면 3D를 다시 짓지 않는다", () => {

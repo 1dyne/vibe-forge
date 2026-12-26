@@ -617,3 +617,4 @@ tr.is-new{animation-name:new-flash-row}
 .join-email-fields{scroll-margin:24px}
 /* 설정의 로그아웃: 휴대폰에서 누를 수 있는 크기로 */
 .settings-logout button{min-height:44px;padding:0 16px}
+.order-ask-list{margin:8px 0;padding-left:18px;font-size:14px;line-height:1.7}.delete-actions .strong{background:var(--ink,#182321);color:#fff;border-color:transparent}

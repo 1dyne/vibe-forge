@@ -22,7 +22,7 @@ import { callTool } from "../mcp-tools";
 import { codingLimits } from "../code-space/coding-turn";
 import { isCodingTurn } from "../code-space/service";
 import { mockModelFor } from "./mock";
-import { ANALYSIS_STEPS, designEndText, designRunOf, designStepText, instructionLiveStatus, instructionState, personText, resumeNote, stepTextIn } from "./instruction";
+import { ANALYSIS_STEPS, designEndText, designRunOf, designSpent, designStepText, instructionLiveStatus, instructionState, personText, resumeNote, resumesDesign, stepTextIn } from "./instruction";
 import { anthropicModel, warmPrefix, type WebAiModel } from "./model";
 import { touchKeepWarm } from "./keep-warm";
 import { cacheWrite1hPrice, krwText, priceFor, sharedReadsMode, type Price } from "./pricing";
@@ -267,9 +267,9 @@ export async function startServerTurn(input: {
   // 이 턴이 쓸 수 있는 가장 큰 금액: 잔액과 한도 가운데 작은 쪽
   const spendable = Math.min(credit.balanceUsd, budget.room.leftUsd ?? Infinity);
   // 설계 받기: 잔액이 최소 비용에 못 미치면 시작하지 않는다(조금 하다 끊기고 돈만 나가는 일을 막는다). 남은 것은 '이어서 설계'로 남긴다.
-  const designMin = situation.instruction && chosen.price.source !== "mock" ? turnEstimate("design").startUsd : 0;
+  const designMin = situation.instruction && chosen.price.source !== "mock" ? turnEstimate(resumesDesign(input.project) ? "resume" : "design").startUsd : 0;
   if (situation.instruction && input.project && spendable < designMin) {
-    await mutateProject(input.project.id, (p) => { if (p.ownerId === input.user.id && p.designRun?.state !== "done") p.designRun = { ...designRunOf(instructionState(p), true), unstarted: true }; }).catch(() => {});
+    await mutateProject(input.project.id, (p) => { if (p.ownerId === input.user.id && p.designRun?.state !== "done") p.designRun = { ...designRunOf(instructionState(p), true), ...designSpent(p.designRun), unstarted: true }; }).catch(() => {});
     return { status: 402, code: "credit_short", error: designShortText(spendable, designMin), balanceUsd: credit.balanceUsd };
   }
   // 코딩 턴(코드 작업 공간을 쓰는 턴)은 상한 자리가 따로 있다. lib/code-space/coding-turn.ts
@@ -301,7 +301,7 @@ export async function startServerTurn(input: {
   let ticket: string;
   // 다른 턴과 자리를 견줄 때는 이 턴이 낼 수 있는 가장 큰 금액이 아니라 이 종류의 턴이 보통 쓰는 금액(잰 값의 위쪽에 여유 25%)으로 본다(spend-guard.ts).
   await loadTurnStats().catch(() => {});
-  const likelyKind: TurnKind = situation.instruction ? "design" : coding ? "code" : situation.needsAnalysis && input.project && awaitingFirstAnswers(input.project) ? "analysis" : "turn";
+  const likelyKind: TurnKind = situation.instruction ? (resumesDesign(input.project) ? "resume" : "design") : coding ? "code" : situation.needsAnalysis && input.project && awaitingFirstAnswers(input.project) ? "analysis" : "turn";
   const likely = turnEstimate(likelyKind);
   try { ticket = await reserve(input.user.id, chosen.price.source === "mock" ? 0 : limits.maxTotalUsd + sharedReserve, new Date(), { maxMs: limits.maxMs, what: `웹 안의 AI · ${ROOM_LABEL[input.channel] ?? "대화"}`, model: chosen.priceModel, projectId, expectUsd: likely.maxUsd * 1.25, expectSec: likely.sec, ...(sharedReserve ? { sharedMaxUsd: sharedReserve } : {}) }); }
   catch (error) {
@@ -311,10 +311,10 @@ export async function startServerTurn(input: {
       // 그 밖의 까닭으로 시작하지 못했으면 화면이 '설계 중'으로 남지 않게, 다시 누를 수 있는 상태로 적어 둔다.
       if (situation.instruction && input.project) await mutateProject(input.project.id, (p) => {
         if (p.ownerId !== input.user.id || p.designRun?.state === "done") return;
-        if (!waiting) { p.designRun = { ...designRunOf(instructionState(p), true), unstarted: true }; return; }
+        if (!waiting) { p.designRun = { ...designRunOf(instructionState(p), true), ...designSpent(p.designRun), unstarted: true }; return; }
         const before = p.designRun?.state === "queued" ? p.designRun : null;
         const waitSec = error.code === "spend_wait" ? error.waitSec || likely.sec : before?.waitSec ?? likely.sec;
-        p.designRun = { state: "queued", left: instructionState(p).pieces.filter((x) => !x.done).map((x) => x.label), at: new Date().toISOString(), since: before?.since ?? new Date().toISOString(), ahead: error.code === "spend_wait" ? error.ahead : before?.ahead ?? 0, waitSec, text: input.text };
+        p.designRun = { state: "queued", left: instructionState(p).pieces.filter((x) => !x.done).map((x) => x.label), at: new Date().toISOString(), ...designSpent(p.designRun), since: before?.since ?? new Date().toISOString(), ahead: error.code === "spend_wait" ? error.ahead : before?.ahead ?? 0, waitSec, text: input.text };
       }).catch(() => {});
       return { status: error.code === "spend_cap" || error.code === "spend_wait" ? 503 : 429, code: error.code, error: error.code === "spend_cap" ? `${error.message}\n\n그동안은 내 AI(커넥터·연결 앱)로 이어 갈 수 있어요. 잔액은 줄지 않아요.` : error.message, ...(error.code === "spend_wait" ? { retryAfterSec: Math.max(15, Math.min(120, error.waitSec || 45)), ahead: error.ahead } : {}), ...(waiting && situation.instruction && input.project ? { queued: true } : {}) };
     }
@@ -359,11 +359,13 @@ export async function startServerTurn(input: {
       return { status: 402, code: "credit_short", error: cannotStartText(need, freshSpendable, ownMaxUsd), balanceUsd: fresh.credit.balanceUsd };
     }
   }
-  if (situation.instruction && turnProject) await mutateProject(turnProject.id, (p) => { if (p.ownerId === input.user.id) p.designRun = { state: "running", left: instructionState(p).pieces.filter((x) => !x.done).map((x) => x.label), at: new Date().toISOString() }; }).catch(() => {});
+  if (situation.instruction && turnProject) await mutateProject(turnProject.id, (p) => { if (p.ownerId === input.user.id) p.designRun = { state: "running", left: instructionState(p).pieces.filter((x) => !x.done).map((x) => x.label), at: new Date().toISOString(), ...designSpent(p.designRun) }; }).catch(() => {});
+  // 이 설계에 앞서 든 금액(설계 받기가 끊겨 '이어서 설계'로 온 경우). 끝나면 전체가 어림의 표본이 된다
+  const before = designSpent(turnProject?.designRun);
 
   // 이 턴의 종류(어림과 기다림 글에 쓴다). 분석 전의 턴은 분석을 만들 수도, 질문만 할 수도 있다: 끝난 뒤 한 일을 보고 표본의 종류를 정한다.
   // 끊긴 설계를 잇는 턴은 따로 센다(어림도 따로 보인다)
-  const resuming = situation.instruction && !!turnProject && (turnProject.designRun?.state === "cut" || turnProject.designRun?.state === "blocked" || (turnProject.designRun?.state === "queued" && !!turnProject.productForm) || !!turnProject.buildPlan);
+  const resuming = !!situation.instruction && resumesDesign(turnProject);
   const guess: TurnKind = situation.instruction ? (resuming ? "resume" : "design") : coding ? "code" : situation.stateAttached && situation.needsAnalysis && turnProject && awaitingFirstAnswers(turnProject) ? "analysis" : "turn";
   const startedAt = Date.now();
   // 자리를 기다렸다면 그 시간(사람이 누른 때부터)
@@ -423,10 +425,17 @@ export async function startServerTurn(input: {
     } finally {
       // 끝까지 간 턴만 어림의 표본으로 남긴다(상한에서 멈췄거나 실패한 턴은 보통의 값이 아니다).
       const ok = (name: string) => done.toolCalls.some((call) => call.ok && call.name === name);
-      // 설계 턴은 상한에서 끊긴 것도 표본이다(사람이 낸 값이고, 보통 그렇게 끝난다). 시간은 자리를 기다린 시간부터 센다.
+      // 설계: 끝까지 간 것(가이드가 저장됨)만 design 표본이고, 여러 번 눌러 끝냈으면 앞에 든 값까지 합친 전체다(whole. 이 턴만의 값은 settle이 resume 표본으로 남긴다).
+      // 끝나지 않은 처음 턴은 표본이 아니라 아래에서 프로젝트에 쌓아 둔다. 이어서 한 턴은 끊겼어도 resume 표본이다(사람이 낸 값이다). 시간은 자리를 기다린 시간부터 센다.
       const designKind = guess === "design" || guess === "resume";
-      const kind: TurnKind | null = done.error || (!designKind && (done.stopped || !answered)) || (designKind && chargeUsd <= 0) ? null : guess === "analysis" ? (ok("set_project_scope") ? "analysis" : "turn") : guess === "design" || guess === "resume" ? guess : guess === "code" ? (ok("code_write") || ok("code_edit") ? "code" : "turn") : "turn";
-      await settle(ticket, chargeUsd, new Date(), done.sharedUsd, absorbedUsd, kind ? { kind, sec: (Date.now() - startedAt) / 1000 + (designKind ? queuedSec : 0) } : undefined).catch(() => {});
+      const sec = (Date.now() - startedAt) / 1000 + (designKind ? queuedSec : 0);
+      const spent = { usd: (before.spentUsd ?? 0) + chargeUsd, sec: (before.spentSec ?? 0) + sec, parts: (before.presses ?? 0) + 1 };
+      const kind: TurnKind | null = done.error || (designKind ? chargeUsd <= 0 : done.stopped || !answered) ? null
+        // 앞에 든 값을 모르는 옛 기록을 이은 것은 전체를 알 수 없어 resume으로만 남긴다
+        : designKind ? (ok("set_assembly_guide") && (!resuming || before.presses) ? "design" : resuming ? "resume" : null)
+        : guess === "analysis" ? (ok("set_project_scope") ? "analysis" : "turn") : guess === "code" ? (ok("code_write") || ok("code_edit") ? "code" : "turn") : "turn";
+      await settle(ticket, chargeUsd, new Date(), done.sharedUsd, absorbedUsd, kind ? { kind, sec, ...(kind === "design" ? { whole: spent } : {}) } : undefined).catch(() => {});
+      if (situation.instruction && job.projectId && chargeUsd > 0) await mutateProject(job.projectId, (p) => { if (p.ownerId === input.user.id && p.designRun) p.designRun = { ...p.designRun, spentUsd: Math.round(spent.usd * 1e6) / 1e6, spentSec: Math.round(spent.sec), presses: spent.parts }; }).catch(() => {});
     }
     if (absorbedUsd > 0 && !answered) void recordAlert("no_answer", `${ROOM_LABEL[input.channel] ?? "대화"} · 답 없이 끝난 턴 $${absorbedUsd.toFixed(3)}을 운영자가 냈어요 (${done.error ? "모델 호출 실패" : done.stopped ? `상한: ${done.stopped}` : "빈 답"} · 도구 ${done.toolCalls.length}번 · 사용자 ${input.user.id.slice(0, 8)})`).catch(() => {});
     if (done.error) {
@@ -457,7 +466,7 @@ export async function startServerTurn(input: {
         if (p.ownerId !== input.user.id) return;
         const state = instructionState(p, rejected);
         p.liveStatus = instructionLiveStatus(state);
-        p.designRun = designRunOf(state, limited);
+        p.designRun = { ...designRunOf(state, limited), ...designSpent(p.designRun) };
         ended = { state, run: p.designRun };
       }).catch(() => {});
       const end = ended as { state: ReturnType<typeof instructionState>; run: ReturnType<typeof designRunOf> } | null;

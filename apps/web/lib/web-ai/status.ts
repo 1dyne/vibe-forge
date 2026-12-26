@@ -8,7 +8,7 @@ import { approveEstimate, turnEstimate, type TurnKind } from "./turn-estimate";
 import { loadTurnStats } from "./spend-guard";
 
 /** 누르기 전에 보이는 어림 한 벌(원). 100원 단위로 올린다 */
-const estimateKrw = (kind: TurnKind) => { const e = turnEstimate(kind); const up = (usd: number) => Math.ceil(usdToKrw(usd) / 100) * 100; return { minKrw: up(e.minUsd), maxKrw: up(e.maxUsd), minUsd: e.startUsd, startKrw: up(e.startUsd), wait: e.wait }; };
+const estimateKrw = (kind: TurnKind) => { const e = turnEstimate(kind); const up = (usd: number) => Math.ceil(usdToKrw(usd) / 100) * 100; return { minKrw: up(e.minUsd), maxKrw: up(e.maxUsd), minUsd: e.startUsd, startKrw: up(e.startUsd), wait: e.wait, ...(e.split ? { split: true } : {}) }; };
 
 /** 화면에 보일 웹 안의 AI 상태. 잔액은 달러와 원 단위 어림을 함께 준다 */
 export async function webAiStatus(userId: string, helperOnline: boolean) {

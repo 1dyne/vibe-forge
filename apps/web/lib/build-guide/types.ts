@@ -42,6 +42,15 @@ export type StepCheck = {
   guards: string[];
 };
 
+/** 빵판의 구멍: 홈의 왼쪽·오른쪽, 줄(USB 단자 쪽 끝이 1번), 칸(왼쪽 0~4, 오른쪽 7~11). 레일이면 rail과 차례 n */
+export type BreadHole = { side?: "L" | "R"; row?: number; col?: number; rail?: "L+" | "L-" | "R+" | "R-"; n?: number };
+/** 선의 끝: 빵판의 구멍이거나 부품의 핀("DISP1.VCC") */
+export type BreadEnd = { hole: BreadHole; pin?: undefined } | { pin: string; hole?: undefined };
+export type BreadWire = { from: BreadEnd; to: BreadEnd; color: WireColor };
+export type BreadSeat = { ref: string; legs: Array<{ pin: string; label: string; hole: BreadHole }>; /** 보드: 차지하는 줄 수 */ rows?: number; board?: boolean };
+/** 이 단계가 빵판에 하는 일 (lib/build-guide/breadboard.ts가 정한 자리) */
+export type StepBread = { seats?: BreadSeat[]; wires?: BreadWire[]; /** 이 단계가 만드는 모음 줄 */ bus?: { name: string; rows: number[]; side: "L" | "R"; rail?: string } };
+
 export type GuideStep = {
   id: string;
   kind: StepKind;
@@ -78,11 +87,23 @@ export type GuideStep = {
   origin: "circuit" | "assembly" | "housing" | "tests" | "fix";
   /** 조립의 두 걸음: bench = 책상 위에서 잇고 켜 보기(몸체에 넣기 전), body = 몸체를 만들고 그 안에 넣기 */
   phase?: "bench" | "body";
+  /** 리눅스 컴퓨터 조립에서 이 단계가 하는 일 (그림과 순서 검사가 읽는다) */
+  role?: ComputerRole;
+  /** 노트북에서 하는 단계: 번호 붙은 따라 하기 카드 */
+  howto?: HowTo;
+  /** 브레드보드에 꽂는 자리와 선의 끝. 빵판이 설계에 있을 때만 있다 */
+  bread?: StepBread;
   /** 미리 해 둔 단계 (가져온 부품에 이미 돼 있다) */
   prepared?: boolean;
   /** 고치기 단계: 어느 막힘에서 나왔는지 */
   stuckId?: string;
 };
+
+/** 리눅스 컴퓨터(보드를 케이스에 넣는 기기) 조립에서 단계가 하는 일. 선을 잇는 회로의 단계에는 없다 */
+export type ComputerRole = "layout" | "os_image" | "insert_card" | "seat_board" | "fan_cable" | "close_lid" | "power" | "login" | "setup" | "verify";
+/** 노트북에서 하는 단계의 따라 하기 카드: 무엇을 열고, 무엇을 고르고, 무엇을 치는지 */
+export type HowToItem = { text: string; /** 그대로 복사해 쓰는 글자(명령·기기 이름) */ copy?: string; /** 공식 내려받기·문서 */ link?: { url: string; label: string }; /** 작업대의 파일(내려받기) */ file?: { itemId: string; name: string } };
+export type HowTo = { /** 이 일이 무엇인지 쉬운 말 세 줄까지 */ intro?: string[]; items: HowToItem[] };
 
 export type OutcomeIcon = "circuit" | "power" | "code" | "print" | "housing" | "device";
 export type Outcome = { icon: OutcomeIcon; text: string };
