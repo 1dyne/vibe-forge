@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type * as T from "three";
-import { computerStage, type StageInput, type Vec } from "../../lib/bench/computer-models";
+import { computerStage, type Stage, type StageInput, type Vec } from "../../lib/bench/computer-models";
 import { IconRedo } from "./icons";
 import s from "./build-guide.module.css";
 
@@ -13,13 +13,13 @@ import s from "./build-guide.module.css";
 const v3 = (three: typeof T, p: Vec) => new three.Vector3(p[0], p[2], -p[1]);
 const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 
-export default function ComputerStage({ input, stepId, big, onFail }: { input: StageInput; stepId: string; big: boolean; onFail: () => void }) {
+export default function ComputerStage({ input, stage: given, stepId, big, onFail }: { /** 컴퓨터 조립 단계의 입력 */ input?: StageInput; /** 이미 지은 장면(몸체 조립 단계) */ stage?: Stage; stepId: string; big: boolean; onFail: () => void }) {
   const mount = useRef<HTMLDivElement>(null);
   const labelBox = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
   const [replay, setReplay] = useState(0);
-  const stage = useMemo(() => computerStage(input), [input]);
-  const key = useMemo(() => JSON.stringify(input), [input]);
+  const stage = useMemo(() => given ?? computerStage(input!), [given, input]);
+  const key = useMemo(() => JSON.stringify(given ?? input), [given, input]);
   const failRef = useRef(onFail); failRef.current = onFail;
 
   useEffect(() => {

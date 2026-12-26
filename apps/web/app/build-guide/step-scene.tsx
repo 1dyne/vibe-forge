@@ -182,7 +182,7 @@ export default function StepPicture({ scene, step, picture, projectId, concepts,
     <div className={s.picture} data-how={altStep ? "bench" : how} data-big={big && three}>
       {altStep && altScene && <BenchStage scene={altScene} step={altStep} big={big} onFail={() => setFailed(true)} />}
       {how === "bench" && <BenchStage scene={scene!} step={step!} big={big} onFail={() => setFailed(true)} />}
-      {how === "computer" && step?.computer && <ComputerStage input={step.computer} stepId={step.stepId} big={big} onFail={() => setFailed(true)} />}
+      {how === "computer" && (step?.computer || step?.stage) && <ComputerStage input={step.computer} stage={step.stage} stepId={step.stepId} big={big} onFail={() => setFailed(true)} />}
       {how === "flat" && <FlatStage scene={scene!} step={step!} />}
       {how === "body" && <BodyStage shape={shape} concept={concept} step={step!} projectId={projectId ?? ""} regions={regions ?? []} inner={scene?.inner ?? []} onFail={() => setFailed(true)} />}
       {/* 그림은 서버가 회로 기록에서 만든 SVG다(글자는 모두 이스케이프됨, 바깥 그림 없음) */}

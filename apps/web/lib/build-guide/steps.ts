@@ -448,7 +448,9 @@ function electronicsFromAssembly(project: P, ctx: StepContext): GuideStep[] {
     // 쉬운 순서가 있거나 선이 없으면 달그락이 쓴 단계를 한 장으로 둔다. 선이 있으면 한 가닥씩 나눈다
     if (s.easy?.length || !connections.length) made.push(whole());
     else {
-      placed.forEach((p) => made.push(step({ ...base, id: `asm:${n}:place:${slug(p.ref)}`, kind: "place", title: `${p.name} 놓기`, action: `${josa(p.name, "을를")} 자리에 놓아요.`, parts: [p], minutes: 2, doneLook: "기울지 않고 앉아 있어요.", mistake: "방향을 거꾸로 놓기 쉬워요." })));
+      // 케이블 하나로 꽂는 모듈(그로브·Qwiic·소켓)은 '놓기' 단계가 없다: 놓을 자리가 따로 없고, 바로 케이블을 잇는다
+      const plugOnly = (ref: string) => { const mine = connections.filter((c) => c.from.ref === ref || c.to.ref === ref); return mine.length > 0 && mine.every((c) => { const m = soldered.has(c.to.ref) || soldered.has(c.from.ref) || c.from.pad || c.to.pad ? "solder" : methodOf(byRef.get(c.from.ref), byRef.get(c.to.ref)); return m === "cable" || m === "socket"; }); };
+      placed.filter((p) => !plugOnly(p.ref)).forEach((p) => made.push(step({ ...base, id: `asm:${n}:place:${slug(p.ref)}`, kind: "place", title: `${p.name} 놓기`, action: `${josa(p.name, "을를")} 자리에 놓아요.`, parts: [p], minutes: 2, doneLook: "기울지 않고 앉아 있어요.", mistake: "방향을 거꾸로 놓기 쉬워요." })));
       // 케이블(그로브·Qwiic)이나 소켓으로 잇는 두 부품은 선을 한 가닥씩 나누지 않는다: 케이블 하나를 꽂는 단계 하나다(부품의 연결 방식에서 읽는다)
       const plugged = new Set<string>();
       connections.forEach((c) => {

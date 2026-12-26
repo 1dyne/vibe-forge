@@ -10,7 +10,8 @@ import { isWearable } from "../scope";
 import { WIRE_HEX } from "./diagram";
 import type { ComputerRole, GuidePin, GuideStep, StepKind, WireColor } from "./types";
 import { computerPlan } from "./computer";
-import { DEFAULT_CASE, PI5, type CaseSize, type ComputerView, type StageInput } from "../bench/computer-models";
+import { DEFAULT_CASE, PI5, type CaseSize, type ComputerView, type Stage, type StageInput } from "../bench/computer-models";
+import { bodyStage } from "./body-stage";
 
 // 만들기 단계 → 3D 장면.
 //
@@ -56,6 +57,8 @@ export type StepScene = {
   regionId?: string;
   /** 리눅스 컴퓨터 조립 단계: 무엇을 어떻게 보일지 */
   computer?: StageInput;
+  /** 몸체 조립 단계: 하우징 부위와 이번 단계의 부품을 놓은 도형 장면 (body-stage.ts) */
+  stage?: Stage;
 };
 
 export type BuildScene = {
@@ -133,7 +136,7 @@ export function caseSizeOf(project: Pick<LocalProject, "productForm">): CaseSize
 }
 
 /** 단계 종류 → 장면 종류. 단계 자료가 덜 차 있어도(다른 쪽에서 고치는 중) 그림 한 장으로 물러난다 */
-export function sceneKindOf(step: Pick<GuideStep, "kind"> & Partial<Pick<GuideStep, "connections" | "parts" | "check" | "phase">>, o: { wearable?: boolean; known?: (ref: string) => boolean } = {}): SceneKind {
+export function sceneKindOf(step: Pick<GuideStep, "kind"> & Partial<Pick<GuideStep, "connections" | "parts" | "check" | "phase" | "title" | "action">>, o: { wearable?: boolean; /** 몸 위에 올려 본 스케치가 있다 */ worn?: boolean; known?: (ref: string) => boolean } = {}): SceneKind {
   const known = o.known ?? (() => true);
   const role = (step as { role?: ComputerRole }).role;
   if (role) return ROLE_VIEW[role] ? "computer" : (step as { howto?: unknown }).howto ? "howto" : "picture";
@@ -141,6 +144,8 @@ export function sceneKindOf(step: Pick<GuideStep, "kind"> & Partial<Pick<GuideSt
   const parts = (step.parts ?? []).filter((p) => known(p.ref));
   const kind: StepKind = step.kind;
   if (kind === "prepare") return parts.length ? "layout" : "picture";
+  // 몸에 차는 물건을 '차는' 단계는 찬 모습을 먼저 보인다
+  if (o.wearable && o.worn && (kind === "housing" || kind === "close" || step.phase === "body") && /차고|차요|착용|차 봐|채워|두르고|둘러/.test(`${step.title ?? ""} ${step.action ?? ""}`)) return "worn";
   if (kind === "housing" || kind === "close") return "body";
   // 달그락이 쓴 몸체 조립 단계(둘째 걸음)에서 선을 잇지 않는 것은 몸체에 넣고 덮는 일이다
   if (step.phase === "body" && kind === "place" && !connections.length) return "body";
@@ -158,8 +163,10 @@ export function sceneKindOf(step: Pick<GuideStep, "kind"> & Partial<Pick<GuideSt
 
 export type Renderer = "bench" | "flat" | "body" | "computer" | "howto" | "picture";
 /** 무엇으로 그릴지: 3D가 안 되면 같은 강조의 평면 그림, 그것도 없으면 그림 한 장. 빈 자리는 없다 */
-export function pickRenderer(scene: Pick<StepScene, "kind" | "bench" | "flat"> | null | undefined, env: { webgl: boolean; hasKit: boolean; hasShape: boolean }): Renderer {
+export function pickRenderer(scene: (Pick<StepScene, "kind" | "bench" | "flat"> & Partial<Pick<StepScene, "stage">>) | null | undefined, env: { webgl: boolean; hasKit: boolean; hasShape: boolean }): Renderer {
   if (!scene) return "picture";
+  // 몸체 단계에 부위·부품 장면이 있으면 그것으로 그린다(모든 단계가 같은 상자로 보이지 않게)
+  if (scene.kind === "body" && scene.stage && env.webgl) return "computer";
   if (scene.kind === "body" || scene.kind === "worn") return env.webgl && env.hasShape ? "body" : "picture";
   if (scene.kind === "computer") return env.webgl ? "computer" : "picture";
   if (scene.kind === "howto") return "howto";
@@ -292,8 +299,10 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
 
   const plan = computerPlan(project);
   const done = { seated: false, closed: false, cardIn: false };
+  let bodyCount = 0;
+  const hasWorn = (project.concepts ?? []).some((c) => c.kind === "3d" && (!!c.mannequinMm || (c.assets ?? []).some((a) => /^human\//.test((a as { asset?: string }).asset ?? "") || /사람|몸|human|body/i.test(a.name))));
   for (const step of steps) {
-    const kind = sceneKindOf(step, { wearable, known });
+    const kind = sceneKindOf(step, { wearable, worn: hasWorn, known });
     const scene: StepScene = { stepId: step.id, kind, bench: null, focus: [], pins: [], labels: [], flat: null, ...(kind === "body" && regionOf(project, step) ? { regionId: regionOf(project, step)! } : {}) };
     const connections = (step.connections ?? []).filter((c) => known(c.from.ref) && known(c.to.ref));
     if (kind === "computer" || kind === "howto") {
@@ -373,6 +382,7 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
       scene.flat = { placed: [...seated], fresh: wanted, wires: [...wiresSoFar], activePins: [] };
     }
     // 부품 자리를 못 잡았으면(회로가 비었다) 그림 한 장으로
+    if (kind === "body") { const stage = bodyStage({ project, step, ordinal: bodyCount++ }); if (stage) scene.stage = stage; }
     if (scene.bench == null && kind !== "body" && kind !== "worn") scene.kind = "picture";
     out[step.id] = scene;
   }

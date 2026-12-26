@@ -173,3 +173,33 @@ describe("안전·구멍: 뚫을 것이 있을 때만", () => {
     expect(requiredSafety(p).filter((i) => i.id.startsWith("cut-")).length).toBe(4);
   });
 });
+
+describe("몸체 조립 단계는 부위와 부품을 짚는다 (모든 단계가 같은 상자가 아니다)", () => {
+  it("부위마다·단계마다 다른 장면: 이번 부위의 이름표, 안에 들어가는 부품, 보는 방향", async () => {
+    const { bodyStage } = await import("../apps/web/lib/build-guide/body-stage");
+    const shape = [{ name: "받침", primitive: "box", size: [80, 80, 20], position: [0, 0, 0] }, { name: "몸통", primitive: "box", size: [60, 60, 50], position: [0, 0, 20] }, { name: "머리", primitive: "box", size: [50, 50, 40], position: [0, 0, 70] }];
+    const region = (id: string, name: string, i: number, join: unknown[]) => ({ id, name, role: "", shapeRefs: [i], method: "print_fdm", why: "", material: { name: "PLA" }, join, outputs: [] });
+    const project = { build: { blueprint: { components: [{ ref: "S1", type: "actuator", valueOrModel: "MG90S 서보", reason: "" }, { ref: "D1", type: "display", valueOrModel: "OLED 0.96", reason: "" }], nets: [] } },
+      productForm: { shape, features: [], internals: [{ ref: "S1", label: "목 서보", size: [23, 12, 29], position: [0, 0, 40] }, { ref: "D1", label: "화면", size: [27, 4, 27], position: [0, 22, 78] }] },
+      housing: { assemblyOrder: ["base", "body", "head"], regions: [region("base", "받침", 0, [{ to: "body", method: "screw", detail: "M3 나사 3개" }]), region("body", "몸통", 1, [{ to: "internal", method: "screw", detail: "서보 귀를 나사로" }]), region("head", "머리", 2, [{ to: "internal", method: "tape", detail: "화면은 양면테이프" }])] } } as never;
+    const mk = (id: string, regionId: string, title: string, kind = "housing") => ({ id, kind, title, action: title, parts: [{ ref: regionId, name: title }], regionId, phase: "body" }) as never;
+    const stages = [mk("housing:base:fit", "base", "받침 대 보기"), mk("housing:base:join:1", "base", "받침 고정"), mk("housing:body:join:1", "body", "몸통 고정"), mk("housing:head:join:1", "head", "머리 덮기", "close")].map((step, ordinal) => bodyStage({ project, step, ordinal })!);
+    expect(stages.every(Boolean)).toBe(true);
+    // 네 단계의 그림이 모두 다르다
+    expect(new Set(stages.map((s) => JSON.stringify([s.items.map((i) => [i.id, !!i.from]), s.labels, s.look.dir]))).size).toBe(4);
+    const labels = stages.map((s) => s.labels.map((l) => l.text));
+    expect(labels[0]).toContain("받침");
+    expect(labels[1]).toEqual(expect.arrayContaining(["받침", "몸통", "나사"]));
+    // 몸통을 안쪽 부품에 고정: 몸통 안의 서보를 짚고, 머리의 화면은 짚지 않는다
+    expect(labels[2]).toEqual(expect.arrayContaining(["MG90S 서보", "몸통"]));
+    expect(labels[2]).not.toContain("OLED 0.96");
+    expect(stages[2].marks.length).toBe(1);
+    expect(labels[3]).toEqual(expect.arrayContaining(["OLED 0.96", "머리", "양면테이프"]));
+    // 아직 차례가 아닌 머리는 받침 단계에 없다
+    expect(stages[0].items.map((i) => i.id)).not.toContain("region:head");
+  });
+  it("완성품 형태나 부위가 없으면 장면을 만들지 않는다(그림 한 장으로 간다)", async () => {
+    const { bodyStage } = await import("../apps/web/lib/build-guide/body-stage");
+    expect(bodyStage({ project: {} as never, step: { id: "housing:x:fit", kind: "housing", title: "", action: "", parts: [], regionId: "x" } as never, ordinal: 0 })).toBeNull();
+  });
+});
