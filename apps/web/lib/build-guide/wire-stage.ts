@@ -579,6 +579,9 @@ function wornStage(ctx: Ctx, step: GuideStep, use: boolean, o: { unit?: "none" |
   if (o.close) { d.labels = d.labels.filter((l) => !/쪽$/.test(l.text)); return { ...done(d, "worn", [0.1, -0.8, 1], [BAND_X, -6, TOP + 6], 48), near: [[BAND_X - 38, -34, TOP - 6], [BAND_X + 32, 16, TOP + 34]] }; }
   // 붙이는 자리를 크게: 팔 전체가 아니라 밴드 둘레만 화면에 담는다
   if (!use) return { ...done(d, "worn", [-0.3, -1, 0.9], [BAND_X, 0, 60], 90), near: [[BAND_X - 74, -44, 14], [BAND_X + 66, 40, TOP + (o.unit === "now" || o.unit === "on" ? 34 : 66)]] };
+  // 차고 쓰는 그림: 이미 이은 케이블의 이름은 빼고, 굽히는 화살표가 없으면 장치 둘레를 크게 담는다
+  d.labels = d.labels.filter((l) => l.text !== LINK_CABLE);
+  if (!/굽|펴/.test(text)) { d.labels = d.labels.filter((l) => !/쪽$/.test(l.text)); return { ...done(d, "worn", [0.35, -1, 0.8], [BAND_X, 0, 60], 90), near: [[BAND_X - 74, -44, 14], [BAND_X + 66, 40, TOP + 34]] }; }
   return done(d, "worn", use ? [0.35, -1, 0.8] : [-0.3, -1, 0.9], [30, 0, 50], 120);
 }
 /** 뒷면에 벨크로 패드: 대 보기와 붙이기는 다른 그림이다 */
@@ -608,6 +611,7 @@ function padStage(ctx: Ctx, step: GuideStep, fit: boolean, wait?: string): Stage
 }
 
 /** 줄마다 하는 일이 다른 단계의 그림: 첫 줄에서 아직 붙이지 않은 것을 붙어 있는 모습으로 보이지 않는다. 한 장이면 되는 단계는 null */
+const nearest = (marks: Stage["marks"], at: Vec) => [...marks].sort((a, b) => Math.hypot(a.at[0] - at[0], a.at[1] - at[1]) - Math.hypot(b.at[0] - at[0], b.at[1] - at[1]))[0];
 function lineStages(ctx: Ctx, step: GuideStep, stage: Stage, use: boolean): Stage[] | null {
   const lines = step.lines; if (!lines || lines.length < 2) return null;
   if (stage.view === "worn" && !use) {
@@ -615,6 +619,16 @@ function lineStages(ctx: Ctx, step: GuideStep, stage: Stage, use: boolean): Stag
     return at <= 0 ? null : lines.map((_, i) => wornStage(ctx, step, false, { unit: i < at ? "none" : i === at ? "now" : "on" }));
   }
   if (stage.view === "worn" && lines.some((l) => /단추|버튼/.test(l))) return lines.map((l) => wornStage(ctx, { ...step, title: "", action: l, lines: [l] }, true, /단추|버튼/.test(l) ? { close: true } : {}));
+  // 끼우는 보드의 동작 확인: 줄마다 그 줄에서 볼 것 하나만 짚는다. 볼 것이 없는 줄은 이름만 적는다
+  if (stage.view === "check" && ctx.plug) {
+    const words = [{ hit: /화면|숫자/, label: /^화면 보기$/ }, { hit: /떨|진동/, label: /: 떨림$/ }], known = stage.labels.filter((l) => l.tone === "do" && words.some((w) => w.label.test(l.text)));
+    if (known.length < 2 || known.length !== stage.labels.filter((l) => l.tone === "do").length || known.length !== stage.marks.length) return null;
+    return lines.map((line) => {
+      const on = (text: string) => words.some((w) => w.label.test(text) && w.hit.test(line)), lit = known.filter((l) => on(l.text));
+      const marks = stage.marks.filter((m) => lit.some((l) => nearest(stage.marks, l.at) === m));
+      return { ...stage, marks, labels: stage.labels.map((l) => (l.tone !== "do" || lit.includes(l) ? l : { ...l, tone: "part" as const, text: l.text.replace(/ 보기$|: 떨림$/, "") })) };
+    });
+  }
   if (lines.some((l) => waitOf(l)) && /패드/.test(`${step.title} ${lines.join(" ")}`)) return lines.map((l) => { const w = waitOf(l); return w ? padStage(ctx, step, false, w.label) : stage; });
   return null;
 }

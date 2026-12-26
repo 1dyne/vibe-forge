@@ -107,6 +107,15 @@ describe("라즈베리 파이", () => {
   it("마이크로컨트롤러의 말이 없다", () => expect(all(steps)).not.toMatch(/코드 올리기|'올리기'/));
 });
 
+describe("줄마다 다른 그림", () => {
+  it("동작 확인은 그 줄에서 볼 것 하나만 짚는다", () => {
+    const steps = generateSteps(wear(), [], "none").steps, s = steps.find((x) => x.title === "동작 확인")!;
+    const stages = buildScene(wear(), steps).steps[s.id].stages!;
+    expect(stages.map((x) => x.labels.filter((l) => l.tone === "do").map((l) => l.text.replace(/^.*: /, "")))).toEqual([[], ["화면 보기"], ["떨림"]]);
+    expect(stages.map((x) => x.marks.length)).toEqual([0, 1, 1]); expect(stages[1].marks[0]).not.toEqual(stages[2].marks[0]);
+  });
+});
+
 describe("M5StickC Plus2에 직접 올리는 법", () => {
   it("보드 주소·보드 이름·라이브러리·폴더째 열기까지 순서에 있다", () => {
     const text = ideSteps(guideIdByName("M5Stack M5StickC Plus2"), null, { folder: true }).map((s) => s.do).join("\n");

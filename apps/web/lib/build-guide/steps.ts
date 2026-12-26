@@ -951,7 +951,7 @@ function tryoutStep(ctx: StepContext, needsPrint: boolean): GuideStep {
     id: "tryout", kind: "tryout", origin: "tests", title: "써 보기",
     // 손에 드는 물건인지는 모른다. 몸에 차는 것만 따로 말하고, 나머지는 쓰는 자리에서 써 본다(저울을 손에 들라고 하지 않는다)
     action: ctx.domains.has("wearable") ? "몸에 차고 5분 써 봐요." : "쓸 자리에 두고 5분 써 봐요.", minutes: 5,
-    doneLook: "좋은 점 하나, 불편한 점 하나를 말할 수 있어요.", mistake: ctx.domains.has("wearable") ? "무게와 닿는 느낌도 봐요." : "이상한 소리나 냄새가 나면 바로 꺼요.",
+    doneLook: "좋은 점 하나, 불편한 점 하나를 말할 수 있어요.", mistake: ctx.domains.has("wearable") ? "너무 꽉 조이면 저려요. 손가락 하나가 들어갈 만큼 느슨하게 차요." : "이상한 소리나 냄새가 나면 바로 꺼요.",
     safety: ctx.domains.has("wearable") ? [{ domain: "wearable", line: SAFETY_LINE.wearable }] : [], ...(needsPrint ? { needs: "print" as const } : {})
   });
 }
