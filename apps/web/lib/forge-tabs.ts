@@ -1,3 +1,4 @@
+import { isKoreanShopUrl, priceKRW } from "./cart-shops";
 import { gateState } from "./analysis";
 import { nothingChangedYet } from "./carry-over";
 import { boardOf } from "./board";
@@ -69,8 +70,11 @@ const ONSITE = /현장|오프라인|매장|상가|직접 (가|방문)|다이소|
 const hostOf = (url: string) => { try { return new URL(url).hostname.toLowerCase(); } catch { return ""; } };
 const searchUrl = (keyword: string) => `https://search.shopping.naver.com/search/all?query=${encodeURIComponent(keyword)}`;
 
+/** 이 부품을 살 곳으로 보일 자료: 국내 가게의 주소만. 해외 판매 페이지나 데이터시트는 치수를 확인한 자료일 뿐, 사람이 고른 가게가 아니다 */
+export const shopSource = (row: Pick<PartRow, "sources">) => row.sources.find((s) => isKoreanShopUrl(s.url)) ?? null;
 function shopOf(row: PartRow): { id: string; name: string; onsite: boolean; home: string | null } {
-  const host = row.sources[0] ? hostOf(row.sources[0].url) : "";
+  const source = shopSource(row);
+  const host = source ? hostOf(source.url) : "";
   const known = SHOPS.find((s) => (host && s.host.test(host)) || (!host && s.text.test(row.where)));
   if (known) return { id: known.id, name: known.name, onsite: false, home: known.home };
   if (host) return { id: `h:${host}`, name: host.replace(/^www\./, ""), onsite: false, home: null };
@@ -85,7 +89,7 @@ export function shopGroups(project: LocalProject): ShopGroup[] {
     if (row.buy <= 0 || row.status === "owned") continue;
     const shop = shopOf(row);
     const group = groups.get(shop.id) ?? { id: shop.id, name: shop.name, onsite: shop.onsite, url: shop.home, lines: [], subtotalKRW: 0, unpriced: 0, ordered: true, expectedAt: null };
-    const line: ShopLine = { key: row.key, ...(row.ref ? { ref: row.ref } : {}), name: row.name, use: row.use, qty: row.buy, unitKRW: unitPrice(row), url: row.sources[0]?.url ?? null, search: searchWord(row.search || row.name, row.ref), found: !!row.sources[0]?.url, status: row.status, ordered: row.status !== "needed" && row.status !== "problem", expectedAt: row.expectedAt ?? null };
+    const line: ShopLine = { key: row.key, ...(row.ref ? { ref: row.ref } : {}), name: row.name, use: row.use, qty: row.buy, unitKRW: unitPrice(row), url: shopSource(row)?.url ?? null, search: searchWord(row.search || row.name, row.ref), found: !!shopSource(row), status: row.status, ordered: row.status !== "needed" && row.status !== "problem", expectedAt: row.expectedAt ?? null };
     group.lines.push(line);
     if (line.unitKRW == null) group.unpriced += 1; else group.subtotalKRW += line.unitKRW * line.qty;
     if (!line.ordered) group.ordered = false;
@@ -180,9 +184,9 @@ export type CostLine = { /** 값을 아는 부품의 합 */ knownKRW: number; /*
 /** 한 개 값: 설계도의 어림값이 없으면 찾아 둔 상품의 값(장바구니에 보이는 그 값)을 쓴다 */
 export function unitPrice(row: Pick<PartRow, "unitKRW" | "sources">): number | null {
   if (row.unitKRW != null) return row.unitKRW;
-  const text = row.sources.find((s) => s.price)?.price;
-  const n = text ? Number(text.replace(/[^0-9]/g, "")) : NaN;
-  return Number.isFinite(n) && n > 0 ? n : null;
+  // 국내 가게에서 확인한 원화 값만 쓴다. 숫자만 읽고(날짜·다른 나라 돈은 값이 아니다), 읽지 못하면 '값 모름'
+  for (const s of row.sources) { if (!isKoreanShopUrl(s.url)) continue; const n = priceKRW(s.price); if (n != null) return n; }
+  return null;
 }
 export function costLine(project: LocalProject): CostLine | null {
   const list = partsList(project);

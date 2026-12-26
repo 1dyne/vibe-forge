@@ -154,3 +154,39 @@ describe("그대로인 선은 다시 잇지 않고, 수는 어디서나 같다",
     expect(REVISION_GUIDE).toContain("선 하나");
   });
 });
+
+// ── 살 것: 합계는 숫자만, 가게는 국내 가게만 ──
+import { isKoreanShopUrl, priceKRW } from "../apps/web/lib/cart-shops";
+import { costText, unitPrice, shopSource } from "../apps/web/lib/forge-tabs";
+
+describe("준비하기의 값과 가게", () => {
+  it("값 글에서 원화 값 하나만 읽는다 (날짜를 값에 붙이지 않는다)", () => {
+    expect(priceKRW("14,700원 (2026-12-25 확인)")).toBe(14700);
+    expect(priceKRW("14,700원 20261225")).toBe(14700);
+    expect(priceKRW("2026-12-25 기준 14,700원")).toBe(14700);
+    expect(priceKRW("약 1.5만 원")).toBe(15000);
+    expect(priceKRW("₩3,300")).toBe(3300);
+    expect(priceKRW("3900")).toBe(3900);
+    expect(priceKRW("AUD $12.50")).toBeNull();
+    expect(priceKRW("$9.95 (약 14,700원)")).toBeNull();
+    expect(priceKRW("품절")).toBeNull();
+    expect(priceKRW("1,470,020,261,225원")).toBeNull();
+    expect(priceKRW(null)).toBeNull();
+  });
+  it("살 곳은 국내 가게의 주소만", () => {
+    expect(isKoreanShopUrl("https://www.devicemart.co.kr/goods/view?no=1")).toBe(true);
+    expect(isKoreanShopUrl("https://smartstore.naver.com/shop/products/1")).toBe(true);
+    expect(isKoreanShopUrl("https://core-electronics.com.au/20kg-load-cell.html")).toBe(false);
+    expect(isKoreanShopUrl("https://www.sparkfun.com/products/1")).toBe(false);
+  });
+  it("해외 자료만 있는 부품: 고른 가게로 보이지 않고, 합계는 값 모름", () => {
+    const src = (url: string, price: string | null) => ({ url, title: "20kg 로드셀", price, checkedAt: "2026-12-25T00:00:00Z", note: "" });
+    const row = { unitKRW: null, sources: [src("https://core-electronics.com.au/20kg-load-cell.html", "AUD $12.50 20261225")] };
+    expect(shopSource(row)).toBeNull();
+    expect(unitPrice(row)).toBeNull();
+    const both = { unitKRW: null, sources: [src("https://core-electronics.com.au/x", "$9"), src("https://www.devicemart.co.kr/goods/view?no=2", "14,700원 (2026-12-25 확인)")] };
+    expect(shopSource(both)!.url).toContain("devicemart");
+    expect(unitPrice(both)).toBe(14700);
+    expect(costText({ knownKRW: 0, unpriced: 1, buying: 1, range: null }).main).toBe("값 모름");
+  });
+});

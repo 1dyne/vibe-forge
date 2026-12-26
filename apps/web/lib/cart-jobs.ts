@@ -1,5 +1,5 @@
 import type { CartItem, CartItemResult, CartJob, CartOutcome } from "./cart-protocol";
-import { isKnownShopUrl, shopOf, type ShopId } from "./cart-shops";
+import { isKnownShopUrl, isKoreanShopUrl, shopOf, type ShopId } from "./cart-shops";
 import { recheckOf } from "./housing-fit";
 import { searchWord, partsList, type PartRow } from "./parts-list";
 import type { LocalProject, PartSource, Recheck } from "./project-types";
@@ -91,7 +91,7 @@ export function cartPlan(project: LocalProject): CartPlan {
   // (가게가 적을수록 배송비와 확인할 것이 준다. 같으면 가장 최근에 찾은 링크)
   const tally = new Map<string, number>();
   const groupOf = (url: string) => { const m = shopOf(url); return m ? `${m.mode}:${m.shop}:${m.shop === "other" ? m.host : ""}` : null; };
-  for (const part of parts) for (const g of new Set(part.sources.map((s) => groupOf(s.url)).filter((g): g is string => !!g))) tally.set(g, (tally.get(g) ?? 0) + 1);
+  for (const part of parts) for (const g of new Set(part.sources.filter((s) => isKoreanShopUrl(s.url)).map((s) => groupOf(s.url)).filter((g): g is string => !!g))) tally.set(g, (tally.get(g) ?? 0) + 1);
   const score = (url: string) => { const g = groupOf(url); return g ? (g.startsWith("cart:") ? 1000 : 0) + (tally.get(g) ?? 0) : -1; };
 
   const jobs = new Map<string, CartPlanJob>();
@@ -100,7 +100,7 @@ export function cartPlan(project: LocalProject): CartPlan {
     const swap = swapOf(part.key);
     const picked: (PartSource & { swapped?: boolean }) | undefined = swap
       ? { url: swap.url, title: swap.title, price: null, checkedAt: swap.at, note: swap.note, swapped: true }
-      : part.sources.filter((s) => shopOf(s.url)).sort((a, b) => score(b.url) - score(a.url))[0];
+      : part.sources.filter((s) => shopOf(s.url) && isKoreanShopUrl(s.url)).sort((a, b) => score(b.url) - score(a.url))[0];
     const match = picked ? shopOf(picked.url) : null;
     if (!picked || !match) { unlinked.push({ key: part.key, name: part.name, qty: part.qty, search: searchWord(part.search || part.name) }); continue; }
     const id = `${match.shop}${match.shop === "other" ? `:${match.host}` : ""}:${match.mode}`;
