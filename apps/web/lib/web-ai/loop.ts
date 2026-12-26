@@ -11,7 +11,7 @@ import type { StepMark } from "../turn-progress";
 import { sends1hCache } from "./model";
 import { applyTrim, isReadOnlyTool, metaOf, planTrim, remainingCallsGuess, serverClearConfig, trimSettings, trimWorthIt, type ResultMeta, type TrimSettings } from "./context-trim";
 import { withCacheMark } from "./cache-mark";
-import { NO_WEB, mergeSources, sourcesOf, webReserveUsd, webStatus, type Source, type WebTools } from "./web-tools";
+import { NO_WEB, countSearches, mergeSources, sourcesOf, webReserveUsd, webStatus, type Source, type WebTools } from "./web-tools";
 
 // 서버에서 도는 도구 사용 고리. 모델이 도구를 부르면 커넥터와 똑같이 callTool로 실행하고,
 // 결과(거절 포함)를 그대로 돌려줘 모델이 스스로 고치게 한다. 연결 앱(src/agent.mjs runTurn)과 같은 일을
@@ -47,7 +47,7 @@ export type TurnResult = {
   /** 모델을 한 번도 부르지 못하고 금액 때문에 멈췄을 때: 첫 호출에 필요하다고 본 금액(어림). 이때 stopped는 "budget", rounds는 0이다 */
   needUsd?: number;
   /** 이 턴에 한 웹 검색(값을 낸 것)과 읽은 링크 수 */
-  web: { searches: number; fetches: number };
+  web: { searches: number; fetches: number; /** 검색 가운데 살 곳을 찾은 것 */ shop?: number };
   /** 답이 인용했거나 직접 읽은 주소 */
   sources: Source[];
   /** 이 턴에 조수가 한 사전 조사: 보낸 횟수와 그 비용(usd·use에 이미 들어 있다), 조수가 한 검색·읽기 */
@@ -62,11 +62,16 @@ export const emptyTurn = (error?: unknown): TurnResult => ({ text: "", finalText
 const num = (name: string, fallback: number) => { const raw = process.env[name]; const value = raw === undefined || raw.trim() === "" ? fallback : Number(raw); return Number.isFinite(value) && value > 0 ? value : fallback; };
 // 한 턴의 금액 상한 기본값은 1달러다. 지침과 도구 목록이 길어(어림 11만 토큰) 캐시가 식은 첫 호출만으로 0.5달러 가까이 들기 때문에,
 // 예전 기본값 0.5달러로는 모델을 한 번도 부르지 못하고 멈췄다. 상한은 도는 고리를 막는 것이지 첫 호출을 막는 것이 아니다.
+/**
+ * 턴 하나의 상한. 설계 받기는 다섯 조각을 한 번에 끝낼 수 있게 넉넉히 둔다:
+ * 큰 설계(책상 로봇)가 예전 상한(2달러·8분·32번)의 비용에서 다섯 가지 중 두 가지만 하고 멈췄고, 이어서 한 값까지 합쳐 약 3.4달러·13분·40번쯤이었다.
+ * 나눠 하면 앞의 것을 다시 읽는 값이 한 번 더 든다. 사람이 누르기 전에 보는 어림(turn-estimate.ts)이 이 전체를 말한다.
+ */
 export function turnLimits(instruction = false): TurnLimits {
   return {
-    maxToolCalls: num(instruction ? "WEB_AI_INSTRUCTION_MAX_TOOL_CALLS" : "WEB_AI_MAX_TOOL_CALLS", instruction ? 32 : 16),
-    maxUsd: num(instruction ? "WEB_AI_INSTRUCTION_MAX_USD" : "WEB_AI_MAX_TURN_USD", instruction ? 2 : 1),
-    maxMs: num(instruction ? "WEB_AI_INSTRUCTION_MAX_SECONDS" : "WEB_AI_MAX_TURN_SECONDS", instruction ? 480 : 180) * 1000,
+    maxToolCalls: num(instruction ? "WEB_AI_INSTRUCTION_MAX_TOOL_CALLS" : "WEB_AI_MAX_TOOL_CALLS", instruction ? 64 : 16),
+    maxUsd: num(instruction ? "WEB_AI_INSTRUCTION_MAX_USD" : "WEB_AI_MAX_TURN_USD", instruction ? 4 : 1),
+    maxMs: num(instruction ? "WEB_AI_INSTRUCTION_MAX_SECONDS" : "WEB_AI_MAX_TURN_SECONDS", instruction ? 960 : 180) * 1000,
     maxTokensPerCall: num("WEB_AI_MAX_OUTPUT_TOKENS", 8000)
   };
 }
@@ -129,6 +134,17 @@ export const WEB_LIMIT_NOTE = "(달그락 서버 알림: 이번 답에서 쓸 �
 export const fetchLimitNote = (left: number) => `(달그락 서버 알림: 링크 읽기 횟수를 다 썼어요. 웹 검색은 ${left}번 남았어요. 남은 검색은 살 곳을 찾는 데 쓰고, 검색 결과에 보인 상품 주소와 값으로 기록해요.)`;
 /** 설계 받기: 남은 검색을 살 곳 찾기에 쓰게 한다. 치수·사양을 찾느라 검색을 다 써서 상품 링크가 하나도 없던 일이 있었다 */
 export const keepSearchNote = (left: number) => `(달그락 서버 알림: 웹 검색이 ${left}번 남았어요. 이제부터 남은 검색은 살 곳을 찾는 데만 써요. 살 부품마다 값이 큰 것부터 한 번씩 가게를 넣어 찾고, 찾은 것은 record_part_source로 남겨요. 치수나 사양을 더 찾지 않아요.)`;
+/** 설계 받기: 살 것이 정해진 때(set_build_plan 저장) 바로 상품을 찾게 한다. 뒤로 미루면 다른 검색이 몫을 먼저 쓴다 */
+export const shopNowNote = (left: number) => `(달그락 서버 알림: 살 것이 정해졌어요. 살 곳 찾기에 웹 검색 ${left}번이 따로 남아 있어요. 다음 답에서 값이 큰 것부터 부품마다 한 번씩 가게를 넣어 찾고(예: 'site:devicemart.co.kr 상품 낱말'), 상품 주소와 값이 보이면 record_part_source로 한꺼번에 남겨요.)`;
+/**
+ * 설계 받기에서 남은 검색 횟수. 살 곳의 몫(keep)은 따로 둔다: 사양 검색이 몫을 넘겨 써도 살 곳을 찾을 횟수는 남는다.
+ * 다만 모두 합쳐 처음 몫의 1.5배를 넘지 않는다.
+ */
+export function designSearchesLeft(max: number, keep: number, used: { searches: number; shop: number }): number {
+  const total = Math.max(0, max - used.searches);
+  const shop = Math.min(Math.max(0, keep - used.shop), Math.max(0, Math.ceil(max * 1.5) - used.searches));
+  return Math.max(total, shop);
+}
 
 export async function runToolLoop(input: {
   model: WebAiModel;
@@ -186,6 +202,7 @@ export async function runToolLoop(input: {
   let container: string | undefined;
   let sources: Source[] = [];
   let limitNoted = false, fetchNoted = false, keepNoted = false;
+  let shopSearches = 0; let shopNoted = false;
   const webUsed = () => ({ searches: use.webSearches ?? 0, fetches: use.webFetches ?? 0 });
   const trim = input.trim ?? trimSettings();
   const serverClear = serverClearConfig(trim);
@@ -257,7 +274,7 @@ export async function runToolLoop(input: {
   const finish = (reason: StopReason | null): TurnResult => {
     stopped = reason;
     return {
-      text: full, finalText: reason === null || reason === "max_tokens" || wrapped ? finalText : "", ...(wrapped ? { wrapped } : {}), stopped, toolCalls, use: briefs ? addUse(use, researchUse) : use, usd: round6(usd + researchUsd), sharedUsd: round6(shared + researchOperatorUsd), rounds, web: webUsed(), sources,
+      text: full, finalText: reason === null || reason === "max_tokens" || wrapped ? finalText : "", ...(wrapped ? { wrapped } : {}), stopped, toolCalls, use: briefs ? addUse(use, researchUse) : use, usd: round6(usd + researchUsd), sharedUsd: round6(shared + researchOperatorUsd), rounds, web: { ...webUsed(), ...(shopSearches ? { shop: shopSearches } : {}) }, sources,
       ...(briefs ? { research: { briefs, usd: researchUsd, searches: researchUse.webSearches ?? 0, fetches: researchUse.webFetches ?? 0, use: researchUse } } : {}),
       ...(trimmed ? { trimmed } : {})
     };
@@ -345,6 +362,8 @@ export async function runToolLoop(input: {
     sources = mergeSources(sources, sourcesOf(reply.content));
     if (reply.stopReason === "refusal") return finish("refusal");
     const used = webUsed();
+    const kinds = countSearches(reply.content);
+    shopSearches += kinds.shop;
     const webTimes = input.limits.webSoft ? 2 : 1;
     const overWeb = web.tools.length > 0 && (used.searches > web.maxSearches * webTimes || used.fetches > web.maxFetches * webTimes);
     const calls = reply.content.filter((block): block is Anthropic.ToolUseBlock => block.type === "tool_use");
@@ -382,13 +401,19 @@ export async function runToolLoop(input: {
     }
     // 웹 몫을 다 썼으면 그렇다고 알린다(도구 목록은 턴 안에서 바꾸지 않는다). 그래도 더 쓰면 그 응답까지만 받고 멈춘다.
     // 링크 읽기만 다 쓴 것과 검색까지 다 쓴 것을 나눠 알린다.
-    const searchesLeft = Math.max(0, web.maxSearches - used.searches);
+    const keep = input.limits.keepSearches ?? 0;
+    const searchesLeft = keep ? designSearchesLeft(web.maxSearches, keep, { searches: used.searches, shop: shopSearches }) : Math.max(0, web.maxSearches - used.searches);
     const fetchSpent = web.tools.length > 0 && web.maxFetches > 0 && used.fetches >= web.maxFetches;
     const spentWeb = web.tools.length > 0 && !searchesLeft && (web.maxSearches > 0 || fetchSpent);
+    // 살 곳의 몫만 남았는데 또 사양을 찾았으면 다시 알린다(한 번만 알렸더니 사양 검색이 몫을 다 썼다)
+    const keepDue = keep > 0 && used.searches - shopSearches >= web.maxSearches - keep && (!keepNoted || kinds.spec > 0);
+    const planned = keep > 0 && !shopNoted && calls.some((c, i) => c.name === "set_build_plan" && !results[i]?.is_error);
     const say = spentWeb ? (limitNoted ? "" : WEB_LIMIT_NOTE)
-      : input.limits.keepSearches && !keepNoted && used.searches > 0 && searchesLeft <= input.limits.keepSearches ? keepSearchNote(searchesLeft)
+      : planned && shopSearches < keep ? shopNowNote(searchesLeft)
+      : keepDue ? keepSearchNote(searchesLeft)
       : fetchSpent && !fetchNoted ? fetchLimitNote(searchesLeft) : "";
-    if (spentWeb) limitNoted = true; else if (say) { if (say.includes("링크 읽기 횟수")) fetchNoted = true; else keepNoted = true; }
+    if (planned) shopNoted = true;
+    if (spentWeb) limitNoted = true; else if (say) { if (say.includes("링크 읽기 횟수")) fetchNoted = true; else if (keepDue) keepNoted = true; }
     const note: Anthropic.TextBlockParam[] = say ? [{ type: "text", text: say }] : [];
     messages.push({ role: "user", content: [...results, ...note] });
     pending = approxTokens(reply.content) + approxTokens(results);

@@ -85,6 +85,20 @@ export function webReserveUsd(web: WebTools, price: CostPrice, used: { searches:
   return Math.round(usd * 1_000_000) / 1_000_000;
 }
 
+const SHOP_QUERY = /\bsite:|devicemart|디바이스마트|eleparts|엘레파츠|icbanq|아이씨뱅큐|mechasolution|메카솔루션|smartstore|스마트스토어|coupang|쿠팡|11번가|네이버\s*쇼핑|vctec|가격|구매|구입|판매|파는\s*곳|살\s*곳|최저가|재고/i;
+/** 사양 자료를 보는 자리(가게가 아니다). site:가 붙어도 살 곳 찾기로 세지 않는다 */
+const DOC_SITE = /site:\s*\S*(raspberrypi|seeedstudio|espressif|arduino\.cc|ti\.com|datasheet|github|wikipedia|adafruit|sparkfun)/i;
+/** 이 검색이 살 곳을 찾은 것인가, 사양·방법을 찾은 것인가 */
+export const searchKind = (query: string): "shop" | "spec" => SHOP_QUERY.test(query) && !DOC_SITE.test(query) ? "shop" : "spec";
+/** 답 한 덩어리에 든 검색을 갈래별로 센다 */
+export function countSearches(content: readonly unknown[]): { shop: number; spec: number } {
+  const out = { shop: 0, spec: 0 };
+  for (const block of content as Array<{ type?: string; name?: string; input?: { query?: unknown } }>) {
+    if (block.type === "server_tool_use" && block.name === "web_search") out[searchKind(String(block.input?.query ?? ""))] += 1;
+  }
+  return out;
+}
+
 const shortUrl = (raw: unknown) => {
   if (typeof raw !== "string" || !raw) return "";
   try {

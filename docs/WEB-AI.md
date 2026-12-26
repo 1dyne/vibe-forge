@@ -472,7 +472,7 @@ Opus 5.5의 값(읽기 0.2, 5분 쓰기 5)을 넣으면 조건 2는 `덜어 낸 
 - 온보딩(`/api/me/seed`)에서 온 프로젝트에 형태·설계도·회로가 없으면 메인 방 입력칸 위에 "내 조립 설명서 받기" 카드(`app/instruction-card.tsx`)가 보입니다. 누를 때만 시작합니다. 요청에 `instruction: true`가 붙습니다.
 - 지침(`INSTRUCTION_NOTE`): 묻지 않고 처음 만드는 사람 기준의 기본값으로 가고 가정으로 표시(슬롯 assumed, 회로 assumptions, 치수 basis assumed, preBuyChecks unknown). 예산이 없으면 묻지 않음. 순서: report_progress → get_project → find_part_cards → set_maker_profile → set_product_form → set_build_plan → submit_circuit → set_housing_plan → set_assembly_guide(actions·requires). 거절은 고쳐 다시, 같은 도구 세 번 실패하면 멈추고 그대로 적음.
 - 승인 전에도 하우징·조립 가이드까지 저장됩니다(도구 규칙을 바꾸지 않았다. 사만다 시드 테스트가 승인 전에 같은 순서로 넣는다). 조립 가이드는 회로에 꼭 고칠 문제(blocked)가 있으면 거절됩니다.
-- 상한: 도구 32번, 2달러(그러나 남은 잔액을 넘지 않음), 480초(`WEB_AI_INSTRUCTION_*`).
+- 상한: 도구 64번, 4달러(그러나 남은 잔액을 넘지 않음), 960초(`WEB_AI_INSTRUCTION_*`).
 - 턴이 끝나면 서버가 `lib/web-ai/instruction.ts`의 `instructionState()`로 다섯 조각(완성품 모양, 설계도와 어림 비용, 회로, 하우징, 조립 가이드)이 찼는지, 막힌 것(회로의 blocked, 끝내 저장되지 않은 도구 거절 "고쳐야 저장돼요"), 가정한 것을 계산해 `project.liveStatus`에 남깁니다. P2의 화면은 같은 함수를 쓰면 됩니다(`ready`가 거짓이면 "이대로 만들게요"를 막는다).
 
 ### 비용 어림 (유료 호출 없이)

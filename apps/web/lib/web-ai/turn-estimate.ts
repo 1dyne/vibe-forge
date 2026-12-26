@@ -6,7 +6,7 @@ import { codingLimits } from "../code-space/coding-turn";
  * 누르기 전에 보이는 어림: 무거운 턴 하나에 보통 드는 금액의 범위(달러, 사용자 몫)와 보통 걸리는 시간.
  *
  * 실제로 잰 값에서 나온다: 끝까지 간 턴마다 종류·금액·걸린 시간을 운영자 장부에 남기고(spend-guard.ts settle의 sample),
- * 표본이 MIN_SAMPLES개 이상이면 그 가운데(25%~75% 자리)를 범위로, 가운데 값의 시간을 "보통 N분"으로 보인다.
+ * 표본이 MIN_SAMPLES개 이상이면 그 가운데(25%~75% 자리. 설계는 큰 물건이 넘치지 않게 90% 자리까지)를 범위로, 가운데 값의 시간을 "보통 N분"으로 보인다.
  * 표본이 모자라면 아래 기본값을 쓴다(가짜 모델로 잰 값: scripts/replay-new-project.mts).
  * 범위의 위쪽은 서버가 그 턴에 허락하는 가장 큰 금액(턴 상한)을 넘지 않는다.
  *
@@ -20,10 +20,13 @@ export const MIN_SAMPLES = 3;
 export const DEFAULT_ESTIMATE: Record<TurnKind, { minUsd: number; maxUsd: number; sec: number }> = {
   analysis: { minUsd: 0.35, maxUsd: 0.6, sec: 100 },
   // 설계 한 번 전체(끊겨서 '이어서 설계'로 나눠 한 것까지 합친 값). 바깥 테스터의 실제 값(2026-12): 약 1.3~1.9달러(두 번에 걸친 것 포함), 6분~8분 40초
-  design: { minUsd: 1.3, maxUsd: 1.9, sec: 420 },
+  // 전체로 잰 값(2026-12): 2,012 · 2,300 · 2,611 · 2,749 · 4,826원(책상 로봇, 두 번에 나눠 약 13분)
+  design: { minUsd: 1.45, maxUsd: 3.5, sec: 480 },
   // 이어서 설계 한 번(남은 조각만). 자기 어림을 따로 보인다
-  resume: { minUsd: 0.5, maxUsd: 1.2, sec: 240 },
-  code: { minUsd: 0.4, maxUsd: 0.7, sec: 140 },
+  // 잰 값(2026-12): 1,721 · 2,566원, 약 6분
+  resume: { minUsd: 1.2, maxUsd: 1.9, sec: 360 },
+  // 실제로 잰 값(2026-12, 바깥 테스터): 577원과 1,207원, 2분 20초~3분 20초
+  code: { minUsd: 0.38, maxUsd: 0.95, sec: 170 },
   turn: { minUsd: 0.03, maxUsd: 0.12, sec: 40 }
 };
 
@@ -63,7 +66,7 @@ export function turnEstimate(kind: TurnKind, samples: TurnSample[] = cachedTurnS
   const recent = samples.slice(-20);
   if (recent.length >= MIN_SAMPLES) {
     const usd = recent.map((s) => s.usd).sort((a, b) => a - b), sec = recent.map((s) => s.sec).sort((a, b) => a - b);
-    const low = at(usd, 0.25), high = Math.max(at(usd, 0.75), low);
+    const low = at(usd, 0.25), high = Math.max(at(usd, kind === "design" || kind === "resume" ? 0.9 : 0.75), low);
     const split = kind === "design" ? recent.filter((x) => (x.parts ?? 1) > 1).length * 4 >= recent.length || high > turnCap : undefined;
     return { startUsd: start(low), minUsd: round(Math.min(low, cap)), maxUsd: round(Math.min(high, cap)), wait: waitLine(at(sec, 0.5)), sec: at(sec, 0.5), measured: true, samples: recent.length, ...(split != null ? { split } : {}) };
   }

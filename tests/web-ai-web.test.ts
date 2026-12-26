@@ -16,13 +16,13 @@ import { createUser } from "../apps/web/lib/users";
 import { vaultFor, withVault } from "../apps/web/lib/vault";
 import { balanceOf, ensureStartCredit } from "../apps/web/lib/web-ai/credit";
 import { effortForTurn, turnWeight } from "../apps/web/lib/web-ai/effort";
-import { WEB_LIMIT_NOTE, runToolLoop, withCacheMark } from "../apps/web/lib/web-ai/loop";
+import { WEB_LIMIT_NOTE, designSearchesLeft, runToolLoop, shopNowNote, withCacheMark } from "../apps/web/lib/web-ai/loop";
 import { fakeCitedText, fakeWebFetch, fakeWebSearch, scriptedModel, useOf } from "../apps/web/lib/web-ai/model";
 import { addUse, costUsd, priceFor } from "../apps/web/lib/web-ai/pricing";
 import { rulesText, systemBlocks, toolList, volatileNote } from "../apps/web/lib/web-ai/prompt";
-import { serverTurnDone, setWebAiModelFactory, userContent } from "../apps/web/lib/web-ai/server-turn";
+import { serverTurnDone, turnSteps, setWebAiModelFactory, userContent } from "../apps/web/lib/web-ai/server-turn";
 import { resetSpendMemory, spendSummary } from "../apps/web/lib/web-ai/spend-guard";
-import { clipKeepingSources, sourcesText, webReserveUsd, webStatus, webToolsFor } from "../apps/web/lib/web-ai/web-tools";
+import { clipKeepingSources, searchKind, sourcesText, webReserveUsd, webStatus, webToolsFor } from "../apps/web/lib/web-ai/web-tools";
 
 // 웹 안의 AI가 웹을 읽는 길(웹 검색·링크 읽기), 그 비용, 진행 표시와 출처, 사진, 깊이.
 // 모델 자리는 scriptedModel로 흉내 낸다. 실제 API는 부르지 않는다.
@@ -291,7 +291,7 @@ describe("비용 (스펙 3)", () => {
     expect(webReserveUsd(WEB, PRICE, { searches: 5, fetches: 2 })).toBeCloseTo(8000 * 2 / 1e6, 6);
   });
 
-  it("설계 받기 턴은 웹 횟수를 넘겨도 끊기지 않고, 남은 검색을 살 곳에 쓰라고 한 번 알린다. 두 배를 넘으면 멈춘다", async () => {
+  it("설계 받기 턴은 웹 횟수를 넘겨도 끊기지 않고, 사양 검색이 몫을 넘겨도 살 곳의 몫은 남는다. 두 배를 넘으면 멈춘다", async () => {
     const { base } = await loopBase("설계 웹 몫");
     const web = { ...WEB, maxSearches: 2, maxFetches: 1 };
     const search = (id: string) => ({ content: fakeWebSearch(id, [{ url: SHEET, title: "t" }]), tools: [{ name: "list_projects", input: {} }], usage: { input: 100, output: 10, webSearches: 1 } });
@@ -301,9 +301,29 @@ describe("비용 (스펙 3)", () => {
     expect(result.stopped).toBeNull();
     expect(result.finalText).toBe("설계를 마쳤어요.");
     expect(JSON.stringify(model.calls[1].messages.at(-1))).toContain("살 곳을 찾는 데만");
-    expect(JSON.stringify(model.calls[2].messages.at(-1))).toContain("다 썼어요");
+    // 또 사양을 찾았으면 다시 알리고, 살 곳을 찾을 한 번은 아직 남아 있다
+    expect(JSON.stringify(model.calls[2].messages.at(-1))).toContain("웹 검색이 1번 남았어요");
+    expect(JSON.stringify(model.calls[3].messages.at(-1))).toContain("다 썼어요");
     const runaway = scriptedModel([search("a"), search("b"), search("c"), search("d"), search("e"), { text: "여기까지예요.", usage: { input: 100, output: 10 } }]);
     expect((await runToolLoop({ ...base, model: runaway, web, limits })).stopped).toBe("web");
+  });
+
+  it("설계 받기의 검색을 갈래로 센다: 살 것이 정해지면 바로 가게를 찾으라 하고, 기록에 살 곳 검색 수가 남는다", async () => {
+    expect(["site:devicemart.co.kr 라즈베리파이5 4GB", "라즈베리파이 27W 어댑터 가격", "쿠팡 microSD 64GB A2"].map(searchKind)).toEqual(["shop", "shop", "shop"]);
+    expect(["Raspberry Pi 5 dimensions mm", "site:raspberrypi.com fan connector", "HX711 datasheet"].map(searchKind)).toEqual(["spec", "spec", "spec"]);
+    // 10번 가운데 7번은 살 곳의 몫: 사양에 10번을 다 써도 살 곳을 찾을 횟수가 남고, 모두 합쳐 15번을 넘지 않는다
+    expect(designSearchesLeft(10, 7, { searches: 3, shop: 0 })).toBe(7);
+    expect(designSearchesLeft(10, 7, { searches: 10, shop: 0 })).toBe(5);
+    expect(designSearchesLeft(10, 7, { searches: 10, shop: 7 })).toBe(0);
+    const { base } = await loopBase("갈래");
+    const model = scriptedModel([
+      { content: [...fakeWebSearch("Raspberry Pi 5 size", [{ url: SHEET, title: "t" }]), ...fakeWebSearch("site:devicemart.co.kr 라즈베리파이5", [{ url: SHEET, title: "t" }])], tools: [{ name: "list_projects", input: {} }], usage: { input: 100, output: 10, webSearches: 2 } },
+      { text: "끝", usage: { input: 100, output: 10 } }
+    ]);
+    const result = await runToolLoop({ ...base, model, web: { ...WEB, maxSearches: 10 }, limits: { ...base.limits, webSoft: true, keepSearches: 7 } });
+    expect(result.web).toMatchObject({ searches: 2, shop: 1 });
+    expect(turnSteps(result).map((s) => s.label).join(" / ")).toContain("2번 · 살 곳 1번");
+    expect(shopNowNote(6)).toContain("record_part_source");
   });
 
   it("턴당 횟수를 다 쓰면 그렇다고 알리고, 그래도 넘겨 쓰면 도구를 멈추고 마지막 답만 쓰게 한다", async () => {

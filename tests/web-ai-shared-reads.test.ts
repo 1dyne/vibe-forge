@@ -53,12 +53,13 @@ describe("공용 앞부분의 값", () => {
 
 describe("누르기 전의 어림", () => {
   const sample = (usd: number, sec: number) => ({ usd, sharedUsd: 0, sec, at: "2026-12-01T00:00:00Z" });
-  it("표본이 모자라면 기본값, 세 개부터는 잰 값의 가운데(25~75%)와 가운데 시간", () => {
-    expect(turnEstimate("design", [])).toMatchObject({ minUsd: DEFAULT_ESTIMATE.design.minUsd, measured: false, wait: "보통 7~9분" });
+  it("표본이 모자라면 기본값, 세 개부터는 잰 값에서: 설계는 큰 물건까지 덮고(위쪽 90%), 다른 턴은 가운데(25~75%)", () => {
+    expect(turnEstimate("design", [])).toMatchObject({ minUsd: DEFAULT_ESTIMATE.design.minUsd, measured: false, wait: "보통 8~10분" });
     const got = turnEstimate("design", [sample(0.5, 150), sample(0.7, 200), sample(0.8, 230), sample(0.9, 260), sample(2.4, 500)]);
-    expect(got).toMatchObject({ minUsd: 0.7, maxUsd: 0.9, measured: true, samples: 5, wait: "보통 3~5분" });
-    // 범위가 좁다: 가장 비싼 한 번이 위쪽을 끌어올리지 않는다
-    expect(got.maxUsd / got.minUsd).toBeLessThan(1.5);
+    // 큰 설계(두 번에 나눈 것 포함)의 값이 보인 범위를 넘지 않는다
+    expect(got).toMatchObject({ minUsd: 0.7, maxUsd: 2.4, measured: true, samples: 5, wait: "보통 3~5분" });
+    // 다른 턴은 범위가 좁다: 가장 비싼 한 번이 위쪽을 끌어올리지 않는다
+    expect(turnEstimate("turn", [sample(0.05, 15), sample(0.07, 20), sample(0.08, 23), sample(0.09, 26), sample(0.24, 50)])).toMatchObject({ minUsd: 0.07, maxUsd: 0.09 });
   });
   it("시간 한 줄", () => { expect(waitLine(30)).toBe("보통 1분 안"); expect(waitLine(90)).toBe("보통 1~2분"); expect(waitLine(200)).toBe("보통 3~4분"); });
 });
