@@ -87,7 +87,7 @@ describe("설계 정리 문서: 저장된 데이터로만, 있는 구역만", ()
     expect(fact({ ...p, buildPlan: plan(null, [null, null]) }, "parts", "살 것")).toEqual({ label: "살 것", value: "아직 몰라요", flag: "unknown" });
     expect(parts.notes).toEqual(["가격을 모르는 부품 1개는 합계에 없어요."]);
     expect(fact(p, "circuit", "검사")).toEqual({ label: "검사", value: "통과 1 · 확인하지 못함 1", flag: "unknown" });
-    expect(fact(p, "circuit", "승인")).toMatchObject({ value: "아직 승인 전이에요", flag: "unknown" });
+    expect(fact(p, "circuit", "확정")).toMatchObject({ value: "빌드 시작을 누르면 확정돼요" });
     expect(fact(p, "what", "대략의 비용")!.value).toBe("20,000원 ~ 아직 몰라요 (어림)");
     // 검사가 하나도 없으면 '통과'가 아니라 '아직 검사하지 않았어요'
     expect(fact({ ...p, build: build([]) }, "circuit", "검사")).toMatchObject({ value: "아직 검사하지 않았어요", flag: "unknown" });

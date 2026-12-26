@@ -58,7 +58,7 @@ type Photo = { name: string; dataUrl: string };
 const CLAUDE_INSTALL = "npm install -g @anthropic-ai/claude-code";
 const CLAUDE_LOGIN = "claude";
 /** 보내지 못한 말. 다시 보내기를 누르면 그대로 다시 보낸다 */
-type Failed = { /** 자리가 없어 못 보냈을 때: 앞에 도는 턴 수와 다시 보낸 횟수 */ ahead?: number; tries?: number; turnId: string; message: string; usage: boolean; code: string; text: string; photos: Photo[]; files?: TextFile[]; docs?: DocFile[]; instruction?: boolean; /** 화면의 단추가 대신 물은 것(막혔어요 등)이 거절됐다. 물은 글은 입력창에 남겨 둔다 */ asked?: boolean };
+type Failed = { /** 화면의 단추가 대신 보낸 말이다(다시 보낼 때도 사람의 말풍선이 아니라 '누른 것 한 줄'로 남는다) */ button?: boolean; /** 자리가 없어 못 보냈을 때: 앞에 도는 턴 수와 다시 보낸 횟수 */ ahead?: number; tries?: number; turnId: string; message: string; usage: boolean; code: string; text: string; photos: Photo[]; files?: TextFile[]; docs?: DocFile[]; instruction?: boolean; /** 화면의 단추가 대신 물은 것(막혔어요 등)이 거절됐다. 물은 글은 입력창에 남겨 둔다 */ asked?: boolean };
 
 // 휴대폰 사진은 몇 MB씩 된다. 긴 변을 1,568px로 줄여(Claude가 줄이지 않고 그대로 보는 크기) JPEG로 바꿔 보낸다.
 /** 대화에 남길 작은 사진(긴 변 360px). 원본은 달그락이 보는 데만 쓰고 저장하지 않는다 */
@@ -313,7 +313,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     onLive({ turnId, user: message, text: "", step: `${speaker}에게 전하는 중`, lastAt: startedAt, startedAt, progress: emptyProgress("send") });
     try {
       const thumbs = (await Promise.all(sending.map(thumb))).filter((t): t is { name: string; dataUrl: string } => !!t);
-      const response = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project?.id ?? null, text: message, channel, ...(starter && !starter.regenerate ? { button: true } : {}), ...(chosen ? { model: chosen } : {}), ...(sending.length ? { images: sending, thumbs } : {}), ...(sendFiles.length ? { files: sendFiles } : {}), ...(sendDocs.length ? { docs: sendDocs } : {}), ...(again ? { retry: true } : {}), ...(instruction ? { instruction: true } : {}), ...(starter?.regenerate ? { regenerate: true } : {}), ...(starter?.research ? { research: true } : {}) }) });
+      const response = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project?.id ?? null, text: message, channel, ...((starter && !starter.regenerate) || again?.button ? { button: true } : {}), ...(chosen ? { model: chosen } : {}), ...(sending.length ? { images: sending, thumbs } : {}), ...(sendFiles.length ? { files: sendFiles } : {}), ...(sendDocs.length ? { docs: sendDocs } : {}), ...(again ? { retry: true } : {}), ...(instruction ? { instruction: true } : {}), ...(starter?.regenerate ? { regenerate: true } : {}), ...(starter?.research ? { research: true } : {}) }) });
       if (response.status === 401) { window.location.assign("/login"); return; }
       const body = await response.json();
       if (!response.ok) { if (body.code === "offline") setStatus((s) => ({ ...(s ?? { model: null, account: null }), online: false })); if (body.project) onProject(body.project); throw Object.assign(new Error(body.error ?? "보내지 못했어요."), { code: body.code ?? "", retryAfterSec: body.retryAfterSec, ahead: body.ahead }); }
@@ -327,7 +327,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       const message2 = caught instanceof Error ? caught.message : "답변을 받지 못했어요.";
       // 보내지 못한 말은 버리지 않는다. 전송 실패로 남기고 다시 보낼 수 있게 한다.
       const asked = !!starter && !instruction && !starter.regenerate;
-      const failedNow: Failed = { turnId, message: message2, usage: code.includes("usage"), code, text: message, photos: sending, files: sendFiles, docs: sendDocs, instruction, asked, ...(code === "spend_wait" ? { ahead: (caught as { ahead?: number }).ahead ?? 0, tries: (again?.tries ?? 0) + 1 } : {}) };
+      const failedNow: Failed = { ...((starter && !starter.regenerate) || again?.button ? { button: true } : {}), turnId, message: message2, usage: code.includes("usage"), code, text: message, photos: sending, files: sendFiles, docs: sendDocs, instruction, asked, ...(code === "spend_wait" ? { ahead: (caught as { ahead?: number }).ahead ?? 0, tries: (again?.tries ?? 0) + 1 } : {}) };
       setFailed(failedNow);
       // 자리가 없어 못 보낸 말은 화면이 알아서 다시 보낸다(여덟 번까지). 사람이 다시 누르지 않아도 된다.
       if (code === "spend_wait" && (failedNow.tries ?? 0) < 8) {

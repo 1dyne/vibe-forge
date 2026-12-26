@@ -3,6 +3,7 @@ import { ownedCounts } from "./owned-parts";
 import type { LocalProject, PartSource } from "./project-types";
 import { SOURCING_LABEL, sourcingLines, type SourcingVerdict } from "./sourcing";
 import { workflowFor } from "./workflow";
+import { builtInParts, includedClaims, planLinks, planSourceKey, setupTools, type IncludedClaim, type SetupTool } from "./parts-reconcile";
 
 // 부품 한눈에 보기: 무엇을, 몇 개, 어디서.
 //
@@ -38,6 +39,8 @@ export type PartRow = {
   /** 회로 단계에서: 지금 사도 되는지 (lib/sourcing.ts) */
   when?: { verdict: SourcingVerdict; label: string; reason: string };
   expectedAt?: string | null;
+  /** 다른 물건에 들어 있는 기능(보드 내장 센서, 케이스에 달린 팬): 그 물건의 이름. 살 것이 아니다 */
+  builtInto?: string;
 };
 
 export type PartsList = {
@@ -46,6 +49,10 @@ export type PartsList = {
   rows: PartRow[];
   /** 어느 줄에도 잇지 못한 구매처(후보로 찾아 둔 다른 부품 등) */
   otherSources: Array<{ ref: string; sources: PartSource[] }>;
+  /** 설계도가 값을 매긴 도구·처음 한 번 드는 것(USB 케이블, 가위, 멀티미터). 부품 줄과 겹치는 것은 빠져 있다 */
+  tools: SetupTool[];
+  /** 상자에 함께 온다고 근거 없이 가정한 것: 따로 사야 할 수 있다 */
+  maybe: IncludedClaim[];
   summary: { kinds: number; toBuy: number; ordered: number; received: number; owned: number; /** 살 것 가운데 값을 아는 줄의 합 */ buyKRW: number; unpriced: number };
 };
 
@@ -103,16 +110,22 @@ export function partsList(project: LocalProject): PartsList {
     const lines = sourcingLines(project);
     // 이름이 꼭 같은 줄은 그 부품의 것이다. 비슷한 이름으로 잇는 것은 남은 줄에서만 한다
     const exact = new Set(modules.filter((m) => components.some((c) => norm(m.part) === norm(c.valueOrModel))));
+    // 같은 물건인 줄은 서버가 한 번 맞춰 둔 것을 먼저 쓴다(이름이 조금 달라도 한 줄이 된다). lib/parts-reconcile.ts
+    const links = planLinks(project);
+    const builtIn = builtInParts(project);
     rows = components.map((c, i) => {
       const line = lines[i];
-      // 설계도에 같은 이름의 줄이 있으면 살 곳·검색어·한 개 값을 가져온다(이름이 정확히 같을 때만)
-      const plan = modules.find((m) => norm(m.part) === norm(c.valueOrModel)) ?? modules.find((m) => !exact.has(m) && samePart(m.part, c.valueOrModel));
+      // 설계도에 같은 물건의 줄이 있으면 살 곳·검색어·한 개 값을 가져온다. 들어 있는 기능은 줄을 가져가지 않는다(그 줄은 그것이 들어 있는 물건의 것이다)
+      const mine = (links.byRef.get(c.ref) ?? []).map((at) => modules[at]);
+      const plan = builtIn.has(c.ref) ? undefined : mine[0] ?? modules.find((m) => !exact.has(m) && !links.linked.has(modules.indexOf(m)) && samePart(m.part, c.valueOrModel));
       if (plan) matched.add(plan);
+      mine.forEach((m) => matched.add(m));
       const d = byLabel(c.valueOrModel, c.ref);
       const bought = workflow.purchases[c.ref];
       const status: PartStatus = line.verdict === "owned" ? "owned" : bought && bought !== "needed" ? bought : deliveryStatus(d) ?? "needed";
       if (sources[c.ref]?.length) used.add(c.ref);
-      return { key: c.ref, ref: c.ref, name: c.valueOrModel, use: c.reason, need: line.need, have: line.have, buy: line.verdict === "owned" ? 0 : line.buy, unitKRW: plan?.estPriceKRW ?? null, where: plan?.whereToBuy ?? "", search: plan?.searchKeyword ?? "", sources: sources[c.ref] ?? [], status,
+      return { key: c.ref, ref: c.ref, name: c.valueOrModel, use: c.reason, need: line.need, have: line.have, buy: line.verdict === "owned" ? 0 : line.buy, unitKRW: mine.length > 1 ? (mine.some((m) => m.estPriceKRW == null) ? null : mine.reduce((sum, m) => sum + (m.estPriceKRW ?? 0) * (m.qty ?? 1), 0)) : plan?.estPriceKRW ?? null, where: plan?.whereToBuy ?? "", search: plan?.searchKeyword ?? "", sources: sources[c.ref] ?? [], status,
+        ...(builtIn.has(c.ref) ? { builtInto: builtIn.get(c.ref)!.host } : {}),
         ...(line.owned?.certainty === "name" ? { ownedMaybe: line.owned.part.name } : {}),
         when: { verdict: line.verdict, label: SOURCING_LABEL[line.verdict], reason: line.reason }, ...(d?.expectedAt ? { expectedAt: d.expectedAt } : {}) };
     });
@@ -135,21 +148,24 @@ export function partsList(project: LocalProject): PartsList {
     });
     // 이어지지 않은 구매처만 '그 밖에'로 보낸다
     const otherSources = Object.entries(sources).map(([ref, list]) => ({ ref, sources: list.filter((s) => !taken.has(s.url)) })).filter((x) => x.sources.length);
-    return { stage, rows, otherSources, summary: summarize(rows) };
+    return { stage, rows, otherSources, tools: setupTools(project), maybe: includedClaims(project), summary: summarize(rows) };
   }
   // 회로에는 없지만 설계도가 사라고 한 것(전원 어댑터, 케이블, 전선, 기판, 몸체 재료)도 살 것이다. 빠뜨리지 않는다.
   if (stage === "circuit") {
     modules.forEach((m, i) => {
       if (matched.has(m)) return;
       const d = byLabel(m.part);
-      rows.push({ key: `plan-${i}`, name: m.part, use: m.function, need: m.qty ?? 1, have: 0, buy: m.qty ?? 1, unitKRW: m.estPriceKRW, where: m.whereToBuy, search: m.searchKeyword, sources: [], status: deliveryStatus(d) ?? "needed", ...(d?.expectedAt ? { expectedAt: d.expectedAt } : {}) });
+      rows.push({ key: `plan-${i}`, name: m.part, use: m.function, need: m.qty ?? 1, have: 0, buy: m.qty ?? 1, unitKRW: m.estPriceKRW, where: m.whereToBuy, search: m.searchKeyword, sources: sources[planSourceKey(m.part)] ?? [], status: deliveryStatus(d) ?? "needed", ...(d?.expectedAt ? { expectedAt: d.expectedAt } : {}) });
+      if (sources[planSourceKey(m.part)]?.length) used.add(planSourceKey(m.part));
     });
   }
   const otherSources = Object.entries(sources).filter(([ref]) => !used.has(ref)).map(([ref, list]) => ({ ref, sources: list }));
-  return { stage, rows, otherSources, summary: summarize(rows) };
+  return { stage, rows, otherSources, tools: setupTools(project), maybe: includedClaims(project), summary: summarize(rows) };
 }
 
-function summarize(rows: PartRow[]): PartsList["summary"] {
+function summarize(all: PartRow[]): PartsList["summary"] {
+  // 다른 물건에 들어 있는 기능은 부품 수에도, 가진 것에도 세지 않는다
+  const rows = all.filter((r) => !r.builtInto);
   const buying = rows.filter((r) => r.status === "needed" && r.buy > 0);
   return { kinds: rows.length, toBuy: buying.length, ordered: rows.filter((r) => r.status === "ordered").length, received: rows.filter((r) => r.status === "received").length, owned: rows.filter((r) => r.status === "owned").length,
     buyKRW: buying.reduce((sum, r) => sum + (r.unitKRW ?? 0) * r.buy, 0), unpriced: buying.filter((r) => r.unitKRW == null).length };

@@ -194,7 +194,7 @@ export default function CodeView({ project, onProject, connectorOnly = false }: 
     </div>}
 
     {brief.pinProblems && <div className={`code-alert ${brief.pinProblems.level}`} role="alert">
-      <b>{brief.pinProblems.level === "blocked" ? "꼭 고칠 문제: 코드의 핀 번호가 승인한 회로와 달라요" : "확인: 코드의 핀 번호가 회로와 달라요 (회로는 아직 승인 전이에요)"}</b>
+      <b>{brief.pinProblems.level === "blocked" ? "꼭 고칠 문제: 코드의 핀 번호가 확정한 회로와 달라요" : "확인: 코드의 핀 번호가 회로와 달라요 (빌드 시작 전이라 회로가 바뀔 수 있어요)"}</b>
       <ul>{brief.pinProblems.items.map((item) => { const m = item.match(/^(\S+) (\d+)번째 줄/); return <li key={item}>{m ? <button type="button" className="link-btn" onClick={() => open(m[1], Number(m[2]))}>{item}</button> : item}</li>; })}</ul>
       <p>{brief.pinProblems.fix}</p>
     </div>}

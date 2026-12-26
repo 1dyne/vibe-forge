@@ -142,7 +142,7 @@ describe("내가 한 일", () => {
     jo = addLearned(jo, { title: "GND", text: "모든 부품의 기준점이에요" }, "l1", NOW);
     const work = myWork({ ...design, jo, buildStart: { startedAt: NOW }, workflow: { circuitApprovedAt: NOW, mockupApprovedAt: null, purchases: { U1: "received", D1: "ordered" }, evidence: [{ taskId: "t", text: "5.02V", createdAt: NOW }] }, assemblyReports: [{ step: 1, cardId: null, text: "했어요", createdAt: NOW }, { step: 1, cardId: "c", text: "했어요", createdAt: NOW }], firmware: { flashes: [{ ok: true }, { ok: false }] } } as unknown as LocalProject);
     const lines = (key: string) => work.groups.find((g) => g.key === key)?.lines ?? [];
-    expect(lines("decided")).toEqual(expect.arrayContaining(["아이디어 분석을 보고 설계를 시작했어요", "회로를 확인하고 승인했어요"]));
+    expect(lines("decided")).toEqual(expect.arrayContaining(["아이디어 분석을 보고 설계를 시작했어요", "빌드 시작으로 회로를 확정했어요"]));
     expect(lines("made")).toEqual(["부품 1가지를 구해 받았어요", "조립 1단계를 직접 하고 결과를 보냈어요", "보드에 코드를 1번 올렸어요"]);
     expect(lines("checked")).toEqual(["측정·실행 결과 1건을 남겼어요"]);
     expect(lines("learned")).toEqual(["GND: 모든 부품의 기준점이에요"]);

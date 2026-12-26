@@ -1,5 +1,5 @@
 import type { LocalProject } from "./project-types";
-import { builtInDuplicates } from "./parts/rules";
+import { builtInParts } from "./parts-reconcile";
 import { ownedCounts, type OwnedHit } from "./owned-parts";
 import { hasUnits, unitsOf } from "./units";
 import { workflowFor } from "./workflow";
@@ -32,7 +32,7 @@ export type SourcingLine = {
 export const SOURCING_LABEL: Record<SourcingVerdict, string> = {
   owned: "안 사도 돼요",
   blocked: "고친 뒤에",
-  wait_design: "회로 승인 후",
+  wait_design: "빌드 시작 뒤",
   verify: "사양 확인 후",
   ready: "지금 사도 돼요"
 };
@@ -53,7 +53,8 @@ export function sourcingLines(project: LocalProject): SourcingLine[] {
   // 다음 버전: 앞 버전의 실물에 이미 달려 있는 부품은 다시 사지 않는다 (lib/carry-over.ts)
   const carried = carriedRefs(project);
 
-  const duplicates = builtInDuplicates(components);
+  // 보드나 다른 물건에 들어 있는 기능(부품 카드로 아는 것 + 이름에 '내장'이라고 적은 것). lib/parts-reconcile.ts
+  const duplicates = builtInParts(project);
 
   return components.map((component, index) => {
     const { hit: owned, need, have, buy } = counts[index];
@@ -74,8 +75,8 @@ export function sourcingLines(project: LocalProject): SourcingLine[] {
     if (builtIn) return { ref: component.ref, name: component.valueOrModel, verdict: "owned" as const, reason: builtIn.message, owned, need, have: need, buy: 0 };
     // 이 부품에 꼭 고칠 것이 걸려 있으면, 고치는 과정에서 부품 자체가 바뀐다.
     if (blocked) return line("blocked", blocked.message);
-    // 회로 승인 전에는 무엇이 들어갈지가 아직 정해지지 않았다.
-    if (!approved) return line("wait_design", "회로를 승인하면 이 부품이 확정돼요. 그 전에 사면 바뀔 수 있어요.");
+    // 빌드 시작 전에는 무엇이 들어갈지가 아직 정해지지 않았다. 회로를 따로 승인하는 걸음은 없다: 사람이 누르는 것은 '빌드 시작' 하나이고 그때 회로·3D가 함께 확정된다.
+    if (!approved) return line("wait_design", "빌드 시작을 누르면 이 부품이 확정돼요. 그 전에 사면 바뀔 수 있어요.");
     // 카드가 없거나(CARD_MISSING) 핀·역할이 수상한 것은 규칙 엔진이 이미 경고로
     // 올린다. 여기서 카드의 verifiedAt을 또 보지는 않는다. 27개 카드 중 20개가
     // 아직 데이터시트로 검증되지 않았는데 그걸 전부 "확인 후"로 묶으면, 정작

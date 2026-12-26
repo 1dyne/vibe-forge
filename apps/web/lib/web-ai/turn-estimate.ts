@@ -41,15 +41,15 @@ export function approveEstimate(): { usd: number; minUsd: number } {
   return { usd, minUsd: turnEstimate("turn").minUsd };
 }
 
-export function turnEstimate(kind: TurnKind, samples: TurnSample[] = cachedTurnStats()[kind] ?? []): { minUsd: number; maxUsd: number; wait: string; /** 잰 표본에서 나왔는가(아니면 기본값) */ measured: boolean; samples: number } {
+export function turnEstimate(kind: TurnKind, samples: TurnSample[] = cachedTurnStats()[kind] ?? []): { minUsd: number; maxUsd: number; wait: string; /** 보통 걸리는 시간(초) */ sec: number; /** 잰 표본에서 나왔는가(아니면 기본값) */ measured: boolean; samples: number } {
   const cap = turnLimits(kind === "design").maxUsd;
   const round = (usd: number) => Math.round(usd * 1000) / 1000;
   const recent = samples.slice(-20);
   if (recent.length >= MIN_SAMPLES) {
     const usd = recent.map((s) => s.usd).sort((a, b) => a - b), sec = recent.map((s) => s.sec).sort((a, b) => a - b);
     const low = at(usd, 0.25), high = Math.max(at(usd, 0.75), low);
-    return { minUsd: round(Math.min(low, cap)), maxUsd: round(Math.min(high, cap)), wait: waitLine(at(sec, 0.5)), measured: true, samples: recent.length };
+    return { minUsd: round(Math.min(low, cap)), maxUsd: round(Math.min(high, cap)), wait: waitLine(at(sec, 0.5)), sec: at(sec, 0.5), measured: true, samples: recent.length };
   }
   const base = DEFAULT_ESTIMATE[kind];
-  return { minUsd: round(Math.min(base.minUsd, cap)), maxUsd: round(Math.min(base.maxUsd, cap)), wait: waitLine(base.sec), measured: false, samples: recent.length };
+  return { minUsd: round(Math.min(base.minUsd, cap)), maxUsd: round(Math.min(base.maxUsd, cap)), wait: waitLine(base.sec), sec: base.sec, measured: false, samples: recent.length };
 }

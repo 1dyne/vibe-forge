@@ -79,7 +79,7 @@ export function diffNotices(before: Fingerprint | null, after: Fingerprint, proj
   const add = (kind: NoticeKind, title: string, level: Level = "info") => out.push(makeNotice(kind, title, projectName, level, at));
   if (after.replies > before.replies) add("reply", "달그락의 답이 도착했어요");
   if (after.blocked > before.blocked) add("check", `꼭 고칠 문제가 ${after.blocked}개 있어요`, "urgent");
-  if (after.buildAt && after.buildAt !== before.buildAt && !after.circuitApproved) add("approval", "회로 초안을 보고 승인해 주세요", "warn");
+  if (after.buildAt && after.buildAt !== before.buildAt && !after.circuitApproved) add("approval", "설계를 보고 빌드 시작을 눌러 주세요", "warn");
   if (after.phase !== before.phase) {
     add("stage", `${PHASE[after.phase] ?? after.phase} 단계로 넘어갔어요`);
     if (after.phase === "mockup" && !after.mockupApproved) add("approval", "3D 목업을 보고 승인해 주세요", "warn");

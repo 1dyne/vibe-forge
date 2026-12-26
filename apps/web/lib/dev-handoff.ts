@@ -111,7 +111,7 @@ const list = (items: string[]) => items.length ? items.map((item) => `- ${item}`
 function hardwareSection(project: LocalProject): string {
   const build = project.build;
   if (!build) return "## 하드웨어 기준\n\n아직 회로가 정해지지 않았어요. 하드웨어와 맞물리는 부분은 임시값으로 두고 TODO로 표시해요.";
-  const approved = project.workflow?.circuitApprovedAt ? "사람이 승인한 회로" : "승인 전 회로 초안 (바뀔 수 있음)";
+  const approved = project.workflow?.circuitApprovedAt ? "빌드 시작으로 확정한 회로" : "빌드 시작 전 회로 초안 (바뀔 수 있음)";
   const pins = build.blueprint.firmware.pinAssignments.map((pin) => `| ${pin.symbol} | ${pin.role === "analog_input" ? `A${pin.pin}` : `D${pin.pin}`} | ${pin.role} |`).join("\n");
   return `## 하드웨어 기준 (${approved})
 

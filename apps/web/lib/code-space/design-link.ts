@@ -133,7 +133,7 @@ export function pinsFileContent(project: LocalProject, scope: CodeScope | undefi
   const head = [
     `${oneLine(project.name)} · ${scope.multi ? `${oneLine(unit.name)} · ` : ""}핀 정의 (달그락 대장간이 회로에서 만든 파일이에요)`,
     "이 파일은 손으로 고치지 않아요. 핀을 바꾸려면 회로를 바꾸고, 그러면 달그락이 이 파일을 다시 만들어요.",
-    `보드: ${oneLine(board)} · 회로 승인: ${approved ? "사람이 승인했어요" : "아직이에요(핀이 바뀔 수 있어요)"}`,
+    `보드: ${oneLine(board)} · 회로 확정: ${approved ? "빌드 시작으로 확정했어요" : "빌드 시작 전이에요(핀이 바뀔 수 있어요)"}`,
     ...(scope.multi ? [`이 번호는 ${oneLine(unit.name)}(${unit.id}) 보드 기준이에요. 다른 장치의 핀 파일과 섞어 쓰지 않아요.`] : [])
   ];
   if (platform !== "arduino") {

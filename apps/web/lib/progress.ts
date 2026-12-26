@@ -33,8 +33,8 @@ export function projectStages(project: LocalProject): Stage[] {
       { label: "STEP 5 첫 동작 확인", status: reports.some((r) => r.step >= 2) ? "done" : reports.some((r) => r.step === 1) ? "current" : "todo" }
     ] },
     { key: "circuit", label: "회로 · 규칙 검사", done: !!project.build && !blocked.length, blocked: blocked.length > 0, note: blocked.length ? `꼭 고칠 것 ${blocked.length}건: ${blocked[0].message}` : project.build ? `검사 ${project.build.checks.length}개` : "부품 카드로 회로를 그리고 서버가 검사해요" },
-    { key: "circuit_ok", label: "회로 승인", done: !!w.circuitApprovedAt, note: w.circuitApprovedAt ? "승인했어요" : "작업대에서 회로를 보고 승인해요" },
-    { key: "mockup_ok", label: "3D 승인", done: !!w.mockupApprovedAt, note: w.mockupApprovedAt ? "승인했어요" : "완성품 3D와 출력 파일을 확인해요" },
+    { key: "circuit_ok", label: "회로 확정", done: !!w.circuitApprovedAt, note: w.circuitApprovedAt ? "빌드 시작으로 확정했어요" : "빌드 시작을 누르면 확정돼요" },
+    { key: "mockup_ok", label: "3D 확정", done: !!w.mockupApprovedAt, note: w.mockupApprovedAt ? "빌드 시작으로 확정했어요" : "완성품 3D와 출력 파일을 확인해요" },
     { key: "assembly", label: "조립 가이드", done: !!project.assembly, note: project.assembly ? `${project.assembly.stage} · ${totalSteps}단계` : "실제 부품 배치와 문제 카드를 만들어요" },
     { key: "workshop", label: "대장간 진행", done: totalSteps > 0 && doneSteps.size >= totalSteps && w.phase === "workshop", note: w.phase === "workshop" ? `조립 ${doneSteps.size}/${totalSteps}단계 완료` : "대장간에 들어가 단계별로 만들어요" }
   ];

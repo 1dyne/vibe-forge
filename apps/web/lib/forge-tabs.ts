@@ -1,4 +1,5 @@
 import { isShopSource, priceKRW } from "./cart-shops";
+import { sameItem } from "./parts-reconcile";
 import { gateState } from "./analysis";
 import { nothingChangedYet } from "./carry-over";
 import { boardOf } from "./board";
@@ -166,21 +167,36 @@ export function uploadPending(project: LocalProject): boolean {
 }
 
 // ── 도구: 사기 전에 무엇이 필요한지 ─────────────────────────────────────────
-export type KitTool = { /** 제작 프로필에 적는 이름 */ name: string; have: boolean; /** 없을 때 어디서 구하는지 몇 낱말 */ where: string };
+export type KitTool = { /** 제작 프로필에 적는 이름 */ name: string; have: boolean; /** 없을 때 어디서 구하는지 몇 낱말 */ where: string; /** 설계도가 매긴 값(없으면 살 것인지 빌릴 것인지 모른다) */ unitKRW?: number | null };
 const KIT_NAME: Array<[RegExp, string]> = [[/인두|실납|납땜/, "납땜 도구"], [/멀티미터|테스터/, "멀티미터"], [/3D ?프린터|필라멘트/, "3D 프린터"]];
-const KIT_WHERE = (name: string) => name === "3D 프린터" ? "메이커스페이스 · 출력 대행" : /케이블|테이프|본드|접착/.test(name) ? "문구점 · 온라인" : "메이커스페이스에서 빌려요";
-/** 만들기에 드는 도구. 설계가 끝나 조립 순서가 생긴 뒤에 나온다 */
+const KIT_WHERE = (name: string) => name === "3D 프린터" ? "메이커스페이스 · 출력 대행" : /케이블|테이프|본드|접착|가위|칼|자\b/.test(name) ? "문구점 · 온라인" : "메이커스페이스에서 빌려요";
+const kitNorm = (text: string) => text.toLowerCase().replace(/[^0-9a-z가-힣]/g, "");
+/**
+ * 만들기에 드는 도구: 조립 단계가 쓰는 도구와, 설계도가 값을 매긴 '처음 한 번 드는 것'(USB 케이블, 가위, 멀티미터)을 한 목록으로.
+ * 살 것 목록에 이미 있는 것(브레드보드, 점퍼선, 양면테이프)은 넣지 않는다: 같은 물건이 두 곳에 보이면 두 번 사게 된다.
+ */
 export function kitTools(project: LocalProject): KitTool[] {
   const steps = project.buildGuide?.guide.steps ?? [];
-  const names = [...new Set(steps.flatMap((s) => s.tools).map((t) => KIT_NAME.find(([re]) => re.test(t))?.[1] ?? t))];
+  const list = partsList(project);
+  const bought = list.rows.filter((r) => r.buy > 0).map((r) => kitNorm(r.name));
+  const inParts = (name: string) => kitNorm(name).length >= 3 && bought.some((b) => b.includes(kitNorm(name)));
+  const names = [...new Set(steps.flatMap((s) => s.tools).map((t) => KIT_NAME.find(([re]) => re.test(t))?.[1] ?? t))].filter((name) => !inParts(name));
   const own = workflowFor(project).profile.tools;
-  return names.map((name) => ({ name, have: own.includes(name), where: KIT_WHERE(name) }));
+  const out: KitTool[] = names.map((name) => ({ name, have: own.includes(name), where: KIT_WHERE(name) }));
+  for (const tool of list.tools) {
+    const name = KIT_NAME.find(([re]) => re.test(tool.name))?.[1] ?? tool.name;
+    if (inParts(name)) continue;
+    const same = out.find((t) => t.name === name || sameItem(t.name, name) || kitNorm(name).includes(kitNorm(t.name)) || kitNorm(t.name).includes(kitNorm(name)));
+    if (same) { if (same.unitKRW == null) same.unitKRW = tool.unitKRW; continue; }
+    out.push({ name, have: own.includes(name), where: KIT_WHERE(name), unitKRW: tool.unitKRW });
+  }
+  return out;
 }
 /** 납땜하는 단계가 있는가 */
 export const needsSolder = (project: LocalProject) => (project.buildGuide?.guide.steps ?? []).some((s) => s.tools.some((t) => /인두|납땜/.test(t)));
 
 // ── 값: 상상하기·준비하기·문서가 같은 곳(부품목록)에서 읽는다 ────────────────
-export type CostLine = { /** 값을 아는 부품의 합 */ knownKRW: number; /** 값을 모르는 살 것의 수 */ unpriced: number; /** 살 것의 수 */ buying: number; /** 값을 모르는 것이 있을 때 견줄 어림 범위(아이디어 정리의 어림) */ range: [number, number] | null };
+export type CostLine = { /** 값을 아는 살 것의 합(부품 + 없는 도구) */ knownKRW: number; /** 그 가운데 부품 */ partsKRW: number; /** 그 가운데 도구(가지고 있지 않은 것 가운데 값을 아는 것) */ toolsKRW: number; /** 값을 모르는 살 것의 수 */ unpriced: number; /** 살 것의 수 */ buying: number; /** 값을 모르는 것이 있을 때 견줄 어림 범위(아이디어 정리의 어림) */ range: [number, number] | null };
 /** 한 개 값: 설계도의 어림값이 없으면 찾아 둔 상품의 값(장바구니에 보이는 그 값)을 쓴다 */
 export function unitPrice(row: Pick<PartRow, "unitKRW" | "sources">): number | null {
   if (row.unitKRW != null) return row.unitKRW;
@@ -188,19 +204,26 @@ export function unitPrice(row: Pick<PartRow, "unitKRW" | "sources">): number | n
   for (const s of row.sources) { if (!isShopSource(s)) continue; const n = priceKRW(s.price); if (n != null) return n; }
   return null;
 }
+/**
+ * 이 프로젝트에 드는 돈. 화면마다 따로 셈하지 않는다: 상상하기·준비하기·문서·설계 정리가 모두 이 값을 읽는다(lib/project-numbers.ts).
+ * 살 부품(가진 것과 다른 물건에 들어 있는 기능은 빼고)에, 설계도가 값을 매긴 도구 가운데 '있어요'라고 하지 않은 것을 더한다.
+ */
 export function costLine(project: LocalProject): CostLine | null {
   const list = partsList(project);
   const buying = list.rows.filter((r) => r.buy > 0);
   if (!buying.length) return null;
   const e = project.scope?.estimate;
-  return { knownKRW: buying.reduce((sum, r) => sum + (unitPrice(r) ?? 0) * r.buy, 0), unpriced: buying.filter((r) => unitPrice(r) == null).length, buying: buying.length, range: e?.minKRW != null && e?.maxKRW != null ? [e.minKRW, e.maxKRW] : null };
+  const partsKRW = buying.reduce((sum, r) => sum + (unitPrice(r) ?? 0) * r.buy, 0);
+  const toolsKRW = kitTools(project).filter((t) => !t.have).reduce((sum, t) => sum + (t.unitKRW ?? 0), 0);
+  return { knownKRW: partsKRW + toolsKRW, partsKRW, toolsKRW, unpriced: buying.filter((r) => unitPrice(r) == null).length, buying: buying.length, range: e?.minKRW != null && e?.maxKRW != null ? [e.minKRW, e.maxKRW] : null };
 }
 const man = (krw: number) => krw >= 10000 ? `${Math.round(krw / 1000) / 10}만` : krw.toLocaleString("ko-KR");
 /** 값 한 줄: 다 알면 합계, 모르는 것이 있으면 어림 범위와 몇 종을 모르는지 */
 export function costText(c: CostLine): { main: string; sub: string } {
-  if (!c.unpriced) return { main: `${c.knownKRW.toLocaleString("ko-KR")}원`, sub: "" };
+  const tools = c.toolsKRW > 0 ? `도구 ${c.toolsKRW.toLocaleString("ko-KR")}원 포함` : "";
+  if (!c.unpriced) return { main: `${c.knownKRW.toLocaleString("ko-KR")}원`, sub: tools };
   // 값을 아는 것이 있으면 그 합을 보인다(장바구니의 합계와 같은 숫자). 아이디어 때의 어림 범위는 아무 값도 모를 때만 쓴다.
-  if (c.knownKRW > 0) return { main: `${c.knownKRW.toLocaleString("ko-KR")}원+`, sub: `값 모름 ${c.unpriced}종` };
+  if (c.knownKRW > 0) return { main: `${c.knownKRW.toLocaleString("ko-KR")}원+`, sub: [`값 모름 ${c.unpriced}종`, tools].filter(Boolean).join(" · ") };
   if (c.range) return { main: `약 ${man(c.range[0])}~${man(c.range[1])}원`, sub: `어림 · 값 모름 ${c.unpriced}종` };
   return { main: "값 모름", sub: `${c.unpriced}종` };
 }
@@ -261,7 +284,7 @@ export const tabLocked = (project: LocalProject, tab: TabId) => TAB_ORDER.indexO
 /** 지금 어디까지 왔는지 한 줄. 짧은 명사로 쓴다(풀어 쓴 문장은 화면을 글로 채운다) */
 export function whereLine(project: LocalProject, tab: TabId): string {
   const started = workflowFor(project).phase === "workshop";
-  if (tab === "imagine") return { talk: "아이디어 정리", confirm: "아이디어 확인", declare: "기기 확인", designing: designStalled(project) || project.designRun?.unstarted ? "설계 시작 전" : project.designRun?.state === "cut" || project.designRun?.state === "blocked" ? "설계 멈춤" : "설계 중", ready: "설계 확인", started: "설계 완료" }[imagineState(project)];
+  if (tab === "imagine") return { talk: "아이디어 정리", confirm: "아이디어 확인", declare: "기기 확인", designing: project.designRun?.state === "queued" ? "설계 대기" : designStalled(project) || project.designRun?.unstarted ? "설계 시작 전" : project.designRun?.state === "cut" || project.designRun?.state === "blocked" ? "설계 멈춤" : "설계 중", ready: "설계 확인", started: "설계 완료" }[imagineState(project)];
   if (tab === "prepare") {
     if (!started) return "빌드 시작 뒤";
     const groups = shopGroups(project);
@@ -287,6 +310,11 @@ export function whereLine(project: LocalProject, tab: TabId): string {
 }
 
 // ── 탭마다 주 버튼 하나 ─────────────────────────────────────────────────────
+/** 줄 선 설계의 한 줄: "앞에 2건 · 약 3분". 앞에 아무도 없으면 "곧 시작" */
+export function queueLine(run: { ahead?: number; waitSec?: number }): string {
+  const minutes = Math.max(1, Math.ceil((run.waitSec ?? 60) / 60));
+  return (run.ahead ?? 0) > 0 ? `앞에 ${run.ahead}건 · 약 ${minutes}분` : "곧 시작";
+}
 export type PrimaryAct = "confirm" | "resume" | "start" | "ordered" | "received" | "built";
 export type Primary = { label: string; act: PrimaryAct; disabled: boolean; /** 아직 앞의 일이 남았을 때: 누를 수는 있지만 눈에 띄지 않게 둔다 */ quiet?: boolean; /** 누를 수 없을 때: 왜인지, 무엇을 하면 열리는지 몇 낱말 */ why?: string };
 /** 그 탭의 주 버튼. 써 보기는 나가는 길이 셋이라 여기에 없다 */
@@ -298,6 +326,8 @@ export function primaryFor(project: LocalProject, tab: TabId): Primary | null {
     if (state === "started" || state === "declare") return null;
     // 분석 확인은 서버의 문(사람만 여는 빌드 시작 문)이라 건너뛸 수 없다. 설계를 받는 단추로 따로 둔다
     if (state === "confirm") return { label: "설계 받기", act: "confirm", disabled: false };
+    // 설계 받기를 눌렀는데 자리가 없어 줄을 섰다: 서버가 자리가 나면 스스로 시작한다. 사람이 다시 누를 것이 없다.
+    if (state !== "ready" && project.designRun?.state === "queued") return { label: "설계 대기 중", act: "resume", disabled: true, why: queueLine(project.designRun) };
     // 설계 받기가 중간에 멈췄다(비용·시간이 다했거나 고쳐도 저장되지 않았다): 남은 것부터 이어서 만드는 단추 하나
     if (state !== "ready" && (project.designRun?.state === "cut" || project.designRun?.state === "blocked") && project.designRun.left.length) return project.designRun.unstarted ? { label: "설계 받기", act: "resume", disabled: false, why: "아직 시작 전" } : { label: "이어서 설계", act: "resume", disabled: false, why: `남은 것: ${project.designRun.left.join(", ")}` };
     // 설계 받기를 눌렀는데 설계가 돌지 않고 있다(시작하지 못했거나, 돌던 턴이 끊겼다): '설계 중'으로 잠가 두지 않고 다시 누를 단추를 준다.

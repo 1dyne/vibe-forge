@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { carriedRefs } from "../lib/carry-over";
 import { ver } from "../lib/josa";
 import type { LocalProject } from "../lib/project-types";
+import { shopSearch } from "../lib/cart-shops";
 import { TAB_NAME, buildClosedWhy, TAB_ORDER, imagineState, costLine, costText, kitTools, needsSolder, prepareState, printInfo, productSize, sizeAssumed, waitingForApproval, waitingForChange, uploadPending, shopGroups, shopsLeft, sizeLike, waitingGroups, PRINT_LABEL, type Primary, type ShopLine, type TabId } from "../lib/forge-tabs";
 import { deliveryLabel, partsList } from "../lib/parts-list";
 import { blockingChecks } from "../lib/build-pipeline";
@@ -134,7 +135,8 @@ function DeclareCard({ project }: { project: LocalProject }) {
 
 export function ImagineSurface({ project, shape, onDetail, onChange }: { project: LocalProject; /** 외형·출력 정보 (app/use-shape.ts) */ shape: ShapeState; onDetail: (itemId?: string) => void; /** 대장이 정한 것을 바꾸자고 말한다: 입력창에 그 말을 채워 둔다(보내는 것은 사람이 한다) */ onChange?: (ask: string) => void }) {
   const decided = imagineState(project) === "started" ? [] : chiefDecisions(project);
-  const parts = partsList(project).rows;
+  // 다른 물건에 들어 있는 기능(보드 내장 센서)은 부품 수에 세지 않는다
+  const parts = partsList(project).rows.filter((r) => !r.builtInto);
   const plan = project.buildPlan;
   const buy = plan ? plan.cost.toBuyKRW ?? plan.cost.totalKRW : null;
   const weeks = plan?.timeline?.totalWeeks ?? null;
@@ -200,6 +202,7 @@ export function PrepareSurface({ project, started, shape, visitDate, onVisitDate
   onDetail: (itemId?: string) => void;
 }) {
   const kit = kitTools(project);
+  const maybe = partsList(project).maybe;
   const profile = project.workflow?.profile;
   const solder = needsSolder(project);
   const access = profile?.printerAccess === "own" ? "own" : profile?.printerAccess === "makerspace" || profile?.printerAccess === "makerspace_have" ? "makerspace" : profile?.printerAccess === "service" ? "service" : null;
@@ -245,10 +248,15 @@ export function PrepareSurface({ project, started, shape, visitDate, onVisitDate
       <header><IconWarn size={18} /><b>문제 있음</b></header>
       <ul className="wait-lines">{groups.flatMap((g) => g.lines.filter((l) => l.status === "problem")).map((l) => <li key={l.key}><span><b>{l.name}</b><small>다시 살 것에 넣었어요</small></span><button type="button" className="flag is-on" aria-label={`${l.name} 문제 없음`} title="되돌리기" onClick={() => void mark(l, { status: "ordered" })}><IconUndo /></button></li>)}</ul>
     </section>}
+    {/* 상자에 함께 온다고 확인하지 못한 것: 살 것에 넣지는 않았지만, 없으면 따로 사야 한다 */}
+    {maybe.length > 0 && state !== "ready" && <section className="tab-card" aria-label="따로 사야 할 수 있음" data-call="maybe">
+      <header><IconWarn size={18} /><b>따로 사야 할 수 있음</b><span className="count">{maybe.length}종</span></header>
+      <ul className="wait-lines">{maybe.map((m) => <li key={m.item}><span><b>{m.item}</b><small>상자에 함께 오는지 확인하지 못했어요. 상품 설명의 구성품을 봐 주세요.</small></span></li>)}</ul>
+    </section>}
     {/* 도구: 사기 전에 무엇이 필요한지. 있는 것만 누른다. 없는 것은 어디서 구하는지 한 줄 */}
     {kit.length > 0 && <section className="tab-card kit" aria-label="도구" data-call="kit">
       <header><IconBuild size={18} /><b>도구</b><span className="count">{kit.filter((t) => t.have).length}/{kit.length}</span></header>
-      <ul className="wait-lines">{kit.map((t) => <li key={t.name}><span><b>{t.name}</b>{!t.have && <small>{t.where}</small>}</span>
+      <ul className="wait-lines">{kit.map((t) => <li key={t.name}><span><b>{t.name}</b>{!t.have && <small>{t.where}{t.unitKRW != null ? ` · 약 ${t.unitKRW.toLocaleString("ko-KR")}원` : ""}</small>}{!t.have && t.name !== "3D 프린터" && !/빌려/.test(t.where) && <a className="kit-find" href={shopSearch("", t.name).url} target="_blank" rel="noreferrer noopener">{shopSearch("", t.name).label}</a>}</span>
         <span className="have" role="group" aria-label={t.name}><button type="button" aria-pressed={t.have} onClick={() => onKit({ tool: t.name, have: true })}>있어요</button><button type="button" aria-pressed={!t.have && !!profile?.toolsConfirmed} onClick={() => onKit({ tool: t.name, have: false })}>없어요</button></span></li>)}</ul>
       {solder && (profile?.solderingSkill ?? "unanswered") === "unanswered" && <div className="kit-ask" role="group" aria-label="납땜 경험"><p>납땜을 해 봤나요?</p><div className="have"><button type="button" onClick={() => onKit({ solderingSkill: "none" })}>처음이에요</button><button type="button" onClick={() => onKit({ solderingSkill: "tried" })}>해 봤어요</button></div></div>}
       {solder && profile?.solderingSkill === "none" && <p className="upload-line">첫 납땜은 메이커스페이스에서 배우면 쉬워요.</p>}

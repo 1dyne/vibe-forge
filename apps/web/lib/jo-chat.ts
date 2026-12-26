@@ -273,7 +273,7 @@ export function myWork(project: LocalProject, max = 8): MyWork {
   for (const h of rel?.history ?? []) decided.push(h.declared ? `v${h.version}로 적었어요 (이미 만든 기기)` : `v${h.version}를 완성했어요`.replace(/v(\d*[013678])를/, "v$1을"));
   if (rel && rel.current > 1 && rel.status !== "complete") decided.push(`v${rel.current}${/[013678]$/.test(String(rel.current)) ? "을" : "를"} 시작했어요`);
   for (const pr of project.revision?.proposals ?? []) if (pr.status === "approved") decided.push(`수정안을 승인했어요: ${clip(pr.title, 60)}`);
-  if (w?.circuitApprovedAt) decided.push("회로를 확인하고 승인했어요");
+  if (w?.circuitApprovedAt) decided.push("빌드 시작으로 회로를 확정했어요");
   if (w?.mockupApprovedAt) decided.push("3D 목업을 돌려 보고 승인했어요");
   for (const c of project.board?.cards ?? []) if (c.answer && !c.answer.auto && c.prompt && c.prompt.kind !== "request") { const picked = c.prompt.options.find((o) => o.id === c.answer!.choice)?.label ?? c.answer.note; if (picked) decided.push(`${c.title}: ${clip(picked, 60)}`); }
   for (const k of knownOf(project)) if (k.kind === "decided" && k.via !== "tool") decided.push(`${k.topic}: ${clip(k.text, 60)}`);

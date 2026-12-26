@@ -5,6 +5,7 @@ import { RelayError, carriedNote, enqueueJob, helperReadsDocs, helperSeesPhotos,
 import { getProject, mutateProject } from "../../../../lib/local-project-store";
 import { MAX_PHOTOS, checkPhotos, photoProblemText } from "../../../../lib/photo-rules";
 import { attachText, attachTotalProblem, checkDocs, checkTextFiles, fileProblemText, sentNote } from "../../../../lib/attach-rules";
+import { holdDesign } from "../../../../lib/web-ai/design-queue";
 import { ideaBuildingDone } from "../../../../lib/analysis";
 import { pushActivity } from "../../../../lib/mcp-tools";
 import { notePersonText } from "../../../../lib/known";
@@ -91,6 +92,11 @@ async function handlePOST(request: NextRequest) {
     if (path === "server") {
       const started = await startServerTurn({ user: viewer.user, vault: viewer.vault, project, channel: input.channel, text: input.text, attach: `${attachText(files.ok)}${again}`, docs: docs.ok, images, redoOf: input.retry ? saidText : null, mode: input.mode ?? "work", instruction, analysisFirst, researchConsent: !!input.research && !!input.button, dashboardUrl: publicUrl(request, "/").toString() });
       if ("status" in started) {
+        // 설계 받기가 줄을 섰다: 누른 것은 대화에 남기고(누른 것 한 줄), 서버가 자리가 나면 스스로 시작한다. 화면은 프로젝트의 줄 선 상태를 보인다.
+        if (started.queued && project) {
+          holdDesign(project.id, { user: viewer.user, vault: viewer.vault, dashboardUrl: publicUrl(request, "/").toString() });
+          return NextResponse.json({ queued: true, project: (await getProject(project.id)) ?? project, ahead: started.ahead ?? 0 }, { status: 202 });
+        }
         // 잔액·한도 때문에 시작하지 못한 말은 대화에 남기지 않는다. 화면이 입력창에 초안으로 돌려 둔다(같은 말이 답 없이 쌓이지 않게).
         if (project && wrote && REFUSED_KEEPS_DRAFT.has(started.code)) project = await mutateProject(project.id, (p) => { p.messages = p.messages.filter((m) => m.id !== saidId); });
         // 설계 받기가 시작하지 못하면 서버가 '이어서 설계'로 남긴다. 화면이 그 상태를 바로 받게 다시 읽어 준다.

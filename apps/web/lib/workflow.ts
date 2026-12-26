@@ -64,7 +64,7 @@ export function transition(workflow: Workflow, action: "plan" | "approve_circuit
     next.circuitApprovedAt = new Date().toISOString();
     next.phase = "mockup";
   } else if (action === "approve_mockup") {
-    if (next.phase !== "mockup" || !next.circuitApprovedAt) throw new Error("회로 승인 후 3D 목업을 검토해주세요.");
+    if (next.phase !== "mockup" || !next.circuitApprovedAt) throw new Error("빌드 시작에서 회로가 먼저 확정돼야 3D를 확정할 수 있어요.");
     next.mockupApprovedAt = new Date().toISOString();
     next.phase = "handoff";
   } else {

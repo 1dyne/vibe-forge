@@ -26,7 +26,7 @@ export default function PartsView({ project, busy, onAction, onBoard, compact = 
     if (status === "needed") return;
     void onBoard?.({ action: "delivery", label: deliveryLabel(row.name), status: status === "received" ? "arrived" : status });
   };
-  const qty = (row: PartRow) => row.status === "owned" ? `${row.need}개 · 가진 것` : row.have > 0 ? `${row.buy}개 사기 (${row.need}개 중 ${row.have}개 있음)` : `${row.need}개`;
+  const qty = (row: PartRow) => row.builtInto ? "사지 않아요" : row.status === "owned" ? `${row.need}개 · 가진 것` : row.have > 0 ? `${row.buy}개 사기 (${row.need}개 중 ${row.have}개 있음)` : `${row.need}개`;
   const shop = (row: PartRow) => row.sources[0]
     ? <a href={row.sources[0].url} target="_blank" rel="noreferrer noopener">{row.sources[0].title}</a>
     : row.where || "아직 못 찾았어요";
@@ -53,6 +53,7 @@ export default function PartsView({ project, busy, onAction, onBoard, compact = 
           {row.ref && <small>{row.ref}</small>}
           <strong>{row.name}</strong>
           <p>{row.use}</p>
+          {row.builtInto && <small className="owned-maybe">{row.builtInto}에 들어 있어요 · 따로 사지 않아요</small>}
           {row.ownedMaybe && <small className="owned-maybe">가진 것 같아요 · ‘{row.ownedMaybe}’이 같은 것인지 확인해 주세요</small>}
         </td>
         <td className="parts-qty">
@@ -69,7 +70,7 @@ export default function PartsView({ project, busy, onAction, onBoard, compact = 
         </td>
         <td>
           {row.when && row.when.verdict !== "owned" && <span className={`buy-when buy-${row.when.verdict}`} title={row.when.reason}>{row.when.label}</span>}
-          {row.status === "owned" ? <span className="owned-yes">가지고 있어요</span>
+          {row.builtInto ? <span className="owned-yes">들어 있어요</span> : row.status === "owned" ? <span className="owned-yes">가지고 있어요</span>
             : row.ref
               ? <select aria-label={`${row.name} 구매 상태`} value={row.status} disabled={busy} onChange={(e) => mark(row, e.target.value as "needed")}>
                   <option value="needed">살 것</option><option value="ordered">주문함</option><option value="received">받았어요</option><option value="problem">문제 있음</option>
@@ -82,6 +83,13 @@ export default function PartsView({ project, busy, onAction, onBoard, compact = 
         </td>
       </tr>)}
     </tbody></table>
+    {(list.tools.length > 0 || list.maybe.length > 0) && <section className="parts-others">
+      {list.tools.length > 0 && <><h4>도구 · 처음 한 번 드는 것</h4>
+        <ul>{list.tools.map((t) => <li key={t.name}><strong>{t.name}</strong>{t.unitKRW != null && <> · 약 {won(t.unitKRW)}</>} <small>{t.why}</small></li>)}</ul>
+        <p className="muted">가지고 있으면 준비하기의 ‘도구’에서 ‘있어요’를 눌러 주세요. 합계에서 빠져요.</p></>}
+      {list.maybe.length > 0 && <><h4>따로 사야 할 수 있음</h4>
+        <ul>{list.maybe.map((m) => <li key={m.item}><strong>{m.item}</strong> <small>{m.claim}</small></li>)}</ul></>}
+    </section>}
     {list.otherSources.length > 0 && <section className="parts-others">
       <h4>그 밖에 찾아 둔 구매처</h4>
       <p className="muted">위 표의 어느 줄과 같은 물건인지 확인되지 않은 것들이에요(견줘 본 다른 후보 포함).</p>

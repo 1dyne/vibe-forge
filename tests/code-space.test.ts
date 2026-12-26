@@ -329,7 +329,7 @@ describe("스펙 4 · 하드웨어와 묶기: 시작 파일, 설계 변경 알�
     const pins = text(await a.tool("code_read", { path: "firmware/dalgrak_pins.h" }));
     expect(pins).toContain("#define PIN_LED 35");
     expect(pins).toContain("#define PIN_HX_SCK 5");
-    expect(pins).toContain("회로 승인: 아직이에요");
+    expect(pins).toContain("회로 확정: 빌드 시작 전이에요");
     expect(text(await a.tool("code_read", { path: "firmware/contract.h" }))).toContain("send_weight(");
     expect(text(await a.tool("code_read", { path: "SPEC.md" }))).toContain("무게 보기 웹");
     // 펌웨어는 핀 번호를 직접 적지 않고 핀 정의 파일을 쓴다

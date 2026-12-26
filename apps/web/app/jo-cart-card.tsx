@@ -154,8 +154,9 @@ export default function JoCartCard({ projectId, onChange, revision }: { projectI
 
       {plan.unlinked.length > 0 && (
         <div className={styles.shop}>
-          <div className={styles.shopHead}><b>상품 못 찾음</b><span className={styles.dim}>{plan.unlinked.length}</span></div>
-          <ul className={styles.items}>{plan.unlinked.map((part) => <li key={part.key}><div className={styles.row}><a className={styles.name} href={`https://search.shopping.naver.com/search/all?query=${encodeURIComponent(part.search || part.name)}`} target="_blank" rel="noreferrer noopener" data-unfound title={`'${part.search || part.name}' 검색 열기`}><IconLink /> {part.name}</a><span className={styles.dim}>{part.qty}개{part.estKRW != null ? ` · 약 ${(part.estKRW * part.qty).toLocaleString("ko-KR")}원` : ""} · 검색 열기</span></div></li>)}</ul>
+          <div className={styles.shopHead}><b>가게에서 찾기</b><span className={styles.dim}>{plan.unlinked.length}</span></div>
+          <p className={styles.dim} data-find-note>상품 하나를 짚지 못한 것들이에요. 누르면 그 가게의 검색 결과가 열려요.</p>
+          <ul className={styles.items}>{plan.unlinked.map((part) => <li key={part.key}><div className={styles.row}><a className={styles.name} href={part.find.url} target="_blank" rel="noreferrer noopener" data-unfound title={`'${part.search || part.name}' ${part.find.label}`}><IconLink /> {part.name}</a><span className={styles.dim}>{part.qty}개{part.estKRW != null ? ` · 약 ${(part.estKRW * part.qty).toLocaleString("ko-KR")}원` : ""} · {part.find.label}</span></div></li>)}</ul>
         </div>
       )}
     </section>

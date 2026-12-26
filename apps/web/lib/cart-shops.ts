@@ -125,3 +125,26 @@ export function sourceKind(raw: string, price?: string | null): SourceKind {
 /** 장바구니와 준비 화면이 '살 곳'으로 쓰는 출처인가 (자료로 남긴 것과 가게가 아닌 주소는 뺀다) */
 // '살 곳'을 고르는 규칙은 이것 하나다: 자료로 남긴 것이 아니고, 상품 주소이고, 국내 가게다. 준비 화면·장바구니·값 읽기가 모두 이것을 쓴다
 export const isShopSource = (source: { url: string; price?: string | null; doc?: boolean }): boolean => !source.doc && sourceKind(source.url, source.price) === "shop" && isKoreanShopUrl(source.url);
+
+// ── 상품을 못 찾았을 때: 가게의 검색 쪽으로 ─────────────────────────────────
+// 대장이 상품 하나의 주소를 찾지 못한 부품(검색 횟수가 다 찼거나, 가게가 검색에 안 잡혔거나)은
+// 설계도가 적은 가게(whereToBuy)의 검색 쪽을 서버가 만들어 준다. 상품을 찾은 것이 아니므로 '가게에서 찾기'라고 부른다.
+// 주소 모양을 확인한 가게만 넣는다. 모르는 가게는 네이버 쇼핑 검색으로 간다.
+const SHOP_SEARCH: Array<{ id: ShopId; name: string; text: RegExp; url: (q: string) => string }> = [
+  { id: "devicemart", name: "디바이스마트", text: /디바이스\s*마트|devicemart/i, url: (q) => `https://www.devicemart.co.kr/goods/search?keyword_log_flag=Y&search_text=${q}` },
+  { id: "mechasolution", name: "메카솔루션", text: /메카\s*솔루션|mechasolution/i, url: (q) => `https://mechasolution.com/goods/goods_search.php?keyword=${q}` },
+  { id: "eleparts", name: "엘레파츠", text: /엘레파츠|eleparts/i, url: (q) => `https://www.eleparts.co.kr/goods/search?searchWord=${q}` },
+  { id: "coupang", name: "쿠팡", text: /쿠팡|coupang/i, url: (q) => `https://www.coupang.com/np/search?q=${q}` }
+];
+export type ShopSearch = { shop: ShopId; /** 단추에 쓰는 가게 이름 */ name: string; url: string; /** "디바이스마트에서 찾기" */ label: string };
+/**
+ * 이 부품을 찾아볼 가게의 검색 쪽. where = 설계도가 적은 살 곳("디바이스마트 또는 쿠팡"), keyword = 가게 검색창에 넣을 낱말.
+ * 적힌 가게 가운데 맨 앞의 것을 쓴다. 아는 가게가 없으면 네이버 쇼핑.
+ */
+export function shopSearch(where: string | null | undefined, keyword: string): ShopSearch {
+  const q = encodeURIComponent(keyword.trim());
+  const text = where ?? "";
+  const hit = SHOP_SEARCH.map((s) => ({ s, at: text.search(s.text) })).filter((x) => x.at >= 0).sort((a, b) => a.at - b.at)[0]?.s;
+  if (hit) return { shop: hit.id, name: hit.name, url: hit.url(q), label: `${hit.name}에서 찾기` };
+  return { shop: "naver", name: "네이버", url: `https://search.shopping.naver.com/search/all?query=${q}`, label: "네이버에서 찾기" };
+}

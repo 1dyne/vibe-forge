@@ -217,7 +217,7 @@ export function designDoc(project: LocalProject | null | undefined): DocSection[
         facts.push({ label: "부품과 연결", value: `부품 ${b.components.length}개 · 연결 ${b.nets.length}묶음` });
         if (build.checks.length) facts.push({ label: "검사", value: [`통과 ${count("pass")}`, count("fail") ? `고칠 것 ${count("fail")}` : "", count("unknown") ? `확인하지 못함 ${count("unknown")}` : ""].filter(Boolean).join(" · "), ...(count("fail") ? { flag: "warn" as const } : count("unknown") ? { flag: "unknown" as const } : {}) });
         else facts.push({ label: "검사", value: "아직 검사하지 않았어요", flag: "unknown" });
-        facts.push(workflow.circuitApprovedAt ? { label: "승인", value: "직접 승인했어요" } : { label: "승인", value: "아직 승인 전이에요", flag: "unknown" });
+        facts.push(workflow.circuitApprovedAt ? { label: "확정", value: "빌드 시작으로 확정했어요" } : { label: "확정", value: "빌드 시작을 누르면 확정돼요" });
         for (const check of (b.humanChecks ?? []).slice(0, 3)) lines.push({ title: check, meta: "직접 확인할 것" });
       }
       const power = p.power;

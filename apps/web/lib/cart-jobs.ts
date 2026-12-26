@@ -1,5 +1,5 @@
 import type { CartItem, CartItemResult, CartJob, CartOutcome } from "./cart-protocol";
-import { isKnownShopUrl, isShopSource, shopOf, type ShopId } from "./cart-shops";
+import { isKnownShopUrl, isShopSource, shopOf, shopSearch, type ShopId, type ShopSearch } from "./cart-shops";
 import { recheckOf } from "./housing-fit";
 import { searchWord, partsList, type PartRow } from "./parts-list";
 import type { LocalProject, PartSource, Recheck } from "./project-types";
@@ -57,13 +57,13 @@ export type CartPlan = {
   /** 가게별 담을 목록. 조가 담을 수 있는 가게(cart)가 앞에 온다 */
   jobs: CartPlanJob[];
   /** 아직 상품 링크가 없는 부품 */
-  unlinked: Array<{ key: string; name: string; qty: number; search: string; /** 설계도에 적힌 한 개 값의 어림(원) */ estKRW: number | null }>;
+  unlinked: Array<{ key: string; name: string; qty: number; search: string; /** 설계도에 적힌 한 개 값의 어림(원) */ estKRW: number | null; /** 상품은 못 찾았지만 찾아볼 가게의 검색 쪽(설계도가 적은 가게, 없으면 네이버). 상품 주소가 아니다 */ find: ShopSearch }>;
   /** 설계와 맞는지 아직 확인하지 않은 바꾼 상품 */
   pendingSwaps: CartSwap[];
   summary: { parts: number; linked: number; added: number; shops: number };
 };
 
-type Part = { key: string; name: string; use: string; refs: string[]; qty: number; search: string; sources: PartSource[]; estKRW: number | null };
+type Part = { key: string; name: string; use: string; refs: string[]; qty: number; search: string; /** 설계도가 적은 살 곳(가게 이름) */ where: string; sources: PartSource[]; estKRW: number | null };
 
 function partsToBuy(project: LocalProject): Part[] {
   const groups = new Map<string, PartRow[]>();
@@ -77,7 +77,7 @@ function partsToBuy(project: LocalProject): Part[] {
     if (!open.length || qty <= 0) return [];
     // 살 곳만: 자료로 남긴 것, 설명서·검색 결과 쪽, 값 없는 모르는 주소는 뺀다(예전에 저장된 것도 여기서 걸러진다)
     const sources = rows.flatMap((r) => r.sources).filter(isShopSource).filter((s, i, all) => all.findIndex((x) => x.url === s.url) === i);
-    return [{ key, name: rows[0].name, use: rows[0].use, refs: rows.map((r) => r.ref).filter((r): r is string => !!r), qty, search: rows[0].search, sources, estKRW: rows.find((r) => r.unitKRW != null)?.unitKRW ?? null }];
+    return [{ key, name: rows[0].name, use: rows[0].use, refs: rows.map((r) => r.ref).filter((r): r is string => !!r), qty, search: rows[0].search, where: rows.find((r) => r.where)?.where ?? "", sources, estKRW: rows.find((r) => r.unitKRW != null)?.unitKRW ?? null }];
   });
 }
 
@@ -105,7 +105,7 @@ export function cartPlan(project: LocalProject): CartPlan {
       ? { url: swap.url, title: swap.title, price: null, checkedAt: swap.at, note: swap.note, swapped: true }
       : part.sources.filter((s) => shopOf(s.url) && isShopSource(s)).sort((a, b) => score(b.url) - score(a.url))[0];
     const match = picked ? shopOf(picked.url) : null;
-    if (!picked || !match) { unlinked.push({ key: part.key, name: part.name, qty: part.qty, search: searchWord(part.search || part.name), estKRW: part.estKRW }); continue; }
+    if (!picked || !match) { unlinked.push({ key: part.key, name: part.name, qty: part.qty, search: searchWord(part.search || part.name), estKRW: part.estKRW, find: shopSearch(part.where, searchWord(part.search || part.name)) }); continue; }
     const id = `${match.shop}${match.shop === "other" ? `:${match.host}` : ""}:${match.mode}`;
     const job = jobs.get(id) ?? { id, projectId: project.id, shop: match.shop as ShopId, shopName: match.name, mode: match.mode, items: [] };
     const result = cart.results[part.key];

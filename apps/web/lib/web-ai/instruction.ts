@@ -68,7 +68,9 @@ export function instructionLiveStatus(state: InstructionState, now = new Date())
 // 모델이 도구 사이사이에 적은 작업 메모("Now resubmit the circuit.")는 사람에게 가지 않는다.
 
 /** running = 지금 만드는 중, cut = 비용·시간·횟수가 다해 중간에 멈춤(이어서 할 수 있다), blocked = 고쳐도 저장되지 않아 멈춤, done = 다 됨 */
-export type DesignRun = { state: "running" | "cut" | "blocked" | "done"; /** 남은 조각의 이름 */ left: string[]; at: string; /** 눌렀지만 시작하지 못했다(자리가 없었다). 단추는 다시 '설계 받기'로 보인다 */ unstarted?: boolean };
+/** queued = 눌렀는데 자리가 없어 줄을 섰다. 자리가 나면 서버가 스스로 시작한다(lib/web-ai/design-queue.ts) */
+export type DesignRun = { state: "queued" | "running" | "cut" | "blocked" | "done"; /** 남은 조각의 이름 */ left: string[]; at: string; /** 눌렀지만 시작하지 못했다. 단추는 다시 '설계 받기'로 보인다 */ unstarted?: boolean;
+  /** queued: 줄을 선 때, 앞에 도는 턴 수, 자리가 날 때까지의 어림(초), 자리가 나면 보낼 말(단추가 보낸 정해진 문장) */ since?: string; ahead?: number; waitSec?: number; text?: string };
 
 export { DESIGN_RESUME_TEXT, RESUME_LABEL } from "./design-text";
 
@@ -103,11 +105,13 @@ export function designEndText(input: { state: InstructionState; run: DesignRun; 
   const { state, run } = input;
   const said = personText(input.finalText);
   const done = state.pieces.filter((p) => p.done), left = state.pieces.filter((p) => !p.done);
-  if (run.state === "done") return said || `설계가 준비됐어요. 3D를 확인하고 괜찮으면 '빌드 시작'을 눌러 주세요.${state.assumptions.length ? `\n\n가정한 것: ${state.assumptions.slice(0, 3).join(" / ")}` : ""}`;
+  // 단추로 시작한 턴은 끝에 든 값을 늘 적는다(화면을 닫았다 와도, 줄을 섰다가 서버가 시작한 턴에서도 보인다)
+  const cost = input.costText ? `이번 답 ${input.costText}` : "";
+  if (run.state === "done") return [said || `설계가 준비됐어요. 3D를 확인하고 괜찮으면 '빌드 시작'을 눌러 주세요.${state.assumptions.length ? `\n\n가정한 것: ${state.assumptions.slice(0, 3).join(" / ")}` : ""}`, cost].filter(Boolean).join("\n\n");
   const line = `${done.length ? `된 것: ${names(done)}` : "아직 저장된 것이 없어요"} · 남은 것: ${names(left)}`;
   if (run.state === "cut") return [`설계를 ${state.pieces.length}가지 중 ${done.length}가지까지 만들었어요.`, line, `${LIMIT_LINE[input.stopped ?? ""] ?? "중간에 멈췄어요."} 만든 것은 저장돼 있어요. '${RESUME_LABEL}'를 누르면 남은 것부터 이어 가요.${input.costText ? ` (이번 답 ${input.costText})` : ""}`].join("\n\n");
   const why = state.blockers.length ? `막힌 곳: ${state.blockers.slice(0, 2).join(" / ")}` : "";
-  return [said || `설계를 ${state.pieces.length}가지 중 ${done.length}가지까지 만들었어요.`, line, why].filter(Boolean).join("\n\n");
+  return [said || `설계를 ${state.pieces.length}가지 중 ${done.length}가지까지 만들었어요.`, line, why, cost].filter(Boolean).join("\n\n");
 }
 
 /** 이어서 설계: 이미 저장된 조각은 다시 만들지 않고 남은 것부터 한다고 모델에게 알리는 말(지침의 바뀌는 부분에 붙는다). 처음이면 빈 글 */

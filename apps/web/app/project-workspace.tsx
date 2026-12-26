@@ -304,7 +304,7 @@ export default function ProjectWorkspace() {
     try{for(const g of shopGroups(project))for(const l of g.lines.filter(x=>x.status==="ordered"))await personPost("/board",{action:"delivery",label:deliveryLabel(l.name),...(l.ref&&l.ref.length<=16?{ref:l.ref}:{}),status:"arrived"});}
     finally{setBusy("");}
   }
-  const runPrimary=(act:PrimaryAct)=>{if(act!=="confirm"){setChatPick(false);toTabTop();}if(act==="confirm")void action({action:"build_start"});else if(act==="resume"){setChannel("main");const sid="resume-"+Date.now();setStarter({id:sid,text:DESIGN_RESUME_TEXT,instruction:true});setTimeout(()=>setStarter(cur=>cur?.id===sid?null:cur),STARTER_KEEP_MS);}else if(act==="start")void startBuild();else if(act==="ordered")void markOrdered();else if(act==="received")void markReceived();else void personPost("/qa",{action:"toggle",enabled:true}).then(b=>{if(b)pickTab("try");});};
+  const runPrimary=(act:PrimaryAct)=>{if(act!=="confirm"){setChatPick(false);toTabTop();}if(act==="confirm")void action({action:"build_start"});else if(act==="resume"){setChannel("main");const sid="resume-"+Date.now();setStarter({id:sid,text:project&&primaryFor(project,"imagine")?.label==="설계 받기"?BUILD_CONTINUE_TEXT:DESIGN_RESUME_TEXT,instruction:true});setTimeout(()=>setStarter(cur=>cur?.id===sid?null:cur),STARTER_KEEP_MS);}else if(act==="start")void startBuild();else if(act==="ordered")void markOrdered();else if(act==="received")void markReceived();else void personPost("/qa",{action:"toggle",enabled:true}).then(b=>{if(b)pickTab("try");});};
   // 새 프로젝트로: 더하고 싶은 것을 새 아이디어 입력칸에 적어 둔 채로 넘어간다(보내는 것은 사람이 한다)
   const [draft,setDraft]=useState<{id:string;text:string}|null>(null);
   // 입력창의 '/' 명령어 가운데 화면을 여는 것(lib/composer-commands.ts)
@@ -339,6 +339,9 @@ export default function ProjectWorkspace() {
   // Claude writes to projects from outside this page, so pick up changes while idle.
   // Poll every 3s while Claude reports live progress on the open project, else every 8s.
   const liveRef=useRef(false);liveRef.current=!!project?.liveStatus&&Date.now()-new Date(project.liveStatus.updatedAt).getTime()<120_000;
+  // 설계 받기가 줄을 선 프로젝트: 줄은 서버가 돌린다. 화면은 서버가 다시 켜졌을 때 줄이 사라지지 않게 조용히 알려 주고, 바뀐 상태를 받아 온다.
+  const queuedId=project?.designRun?.state==="queued"?project.id:null;
+  useEffect(()=>{if(!queuedId)return;let stopped=false;let timer:ReturnType<typeof setTimeout>;const kick=()=>{void fetch("/api/projects/"+queuedId+"/design-queue",{method:"POST"}).then(r=>r.ok?r.json():null).then(b=>{if(!stopped&&b?.project)putProject(b.project);}).catch(()=>{}).finally(()=>{if(!stopped)timer=setTimeout(kick,20_000);});};kick();return()=>{stopped=true;clearTimeout(timer);};},[queuedId]);// eslint-disable-line react-hooks/exhaustive-deps
   useEffect(()=>{let timer:ReturnType<typeof setTimeout>;let stopped=false;const tick=()=>{timer=setTimeout(()=>{if(stopped)return;if(busyRef.current||document.hidden){tick();return;}fetch("/api/projects",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(b=>{if(b&&!busyRef.current)setProjects(current=>JSON.stringify(current)===JSON.stringify(b.projects)?current:b.projects);}).catch(()=>{}).finally(tick);},liveRef.current?3000:8000);};tick();return()=>{stopped=true;clearTimeout(timer);};},[]);
   // 프로젝트를 처음 열면 가장 최근 말에서 시작한다(움직임 없이 바로). 그 뒤 새 말이 오면 부드럽게 따라 내려간다.
   const openedFor=useRef<string|null>(null);

@@ -41,7 +41,7 @@ import { knownNote } from "../known";
 // 프로젝트에 저장된 글로만 다시 만들므로 서버 도구 블록은 넘어가지 않고, 답 글과 그 끝의 출처 목록(주소)만 남는다.
 // 주소가 글로 남아 있으므로 다음 턴에 그 링크를 다시 읽을 수 있다(링크 읽기는 대화에 나온 주소만 읽는다).
 
-export type Denial = { status: number; code: string; error: string; balanceUsd?: number; /** 잠깐 자리가 없을 때: 몇 초 뒤에 다시 보내면 되는지와 앞에 도는 턴 수 */ retryAfterSec?: number; ahead?: number };
+export type Denial = { status: number; code: string; error: string; balanceUsd?: number; /** 잠깐 자리가 없을 때: 몇 초 뒤에 다시 보내면 되는지와 앞에 도는 턴 수 */ retryAfterSec?: number; ahead?: number; /** 설계 받기가 줄을 섰다: 서버가 자리가 나면 스스로 시작한다(lib/web-ai/design-queue.ts) */ queued?: boolean };
 export const MIN_BALANCE_USD = () => { const value = Number(process.env.WEB_AI_MIN_BALANCE_USD ?? 0.01); return Number.isFinite(value) && value >= 0 ? value : 0.01; };
 
 /** 잔액이 모자랄 때 사람에게 하는 말. 충전은 곧 열린다 + 지금 바로 이어 가는 두 길 */
@@ -291,12 +291,24 @@ export async function startServerTurn(input: {
   // 공용 앞부분을 다시 읽는 값도 운영자 몫이면(WEB_AI_SHARED_READS=operator, 기본) 이 턴이 부를 수 있는 호출 수만큼 그 값도 잡아 둔다.
   const sharedReserve = chosen.price.source === "mock" ? 0 : sharedWriteReserveUsd(chosen.price, prefixEst) + (sharedReadsMode() === "operator" ? sharedReadReserveUsd(chosen.price, prefixEst, limits.maxToolCalls + 8) : 0);
   let ticket: string;
-  try { ticket = await reserve(input.user.id, chosen.price.source === "mock" ? 0 : limits.maxTotalUsd + sharedReserve, new Date(), { maxMs: limits.maxMs, what: `웹 안의 AI · ${ROOM_LABEL[input.channel] ?? "대화"}`, model: chosen.priceModel, projectId, ...(sharedReserve ? { sharedMaxUsd: sharedReserve } : {}) }); }
+  // 다른 턴과 자리를 견줄 때는 이 턴이 낼 수 있는 가장 큰 금액이 아니라 이 종류의 턴이 보통 쓰는 금액(잰 값의 위쪽에 여유 25%)으로 본다(spend-guard.ts).
+  await loadTurnStats().catch(() => {});
+  const likelyKind: TurnKind = situation.instruction ? "design" : coding ? "code" : situation.needsAnalysis && input.project && awaitingFirstAnswers(input.project) ? "analysis" : "turn";
+  const likely = turnEstimate(likelyKind);
+  try { ticket = await reserve(input.user.id, chosen.price.source === "mock" ? 0 : limits.maxTotalUsd + sharedReserve, new Date(), { maxMs: limits.maxMs, what: `웹 안의 AI · ${ROOM_LABEL[input.channel] ?? "대화"}`, model: chosen.priceModel, projectId, expectUsd: likely.maxUsd * 1.25, expectSec: likely.sec, ...(sharedReserve ? { sharedMaxUsd: sharedReserve } : {}) }); }
   catch (error) {
     if (error instanceof SpendDenied) {
-      // 설계 받기를 눌렀는데 자리가 없어 시작하지 못했다: 화면이 '설계 중'으로 남지 않게, 이어서 할 수 있는 상태로 적어 둔다.
-      if (situation.instruction && input.project) await mutateProject(input.project.id, (p) => { if (p.ownerId === input.user.id && p.designRun?.state !== "done") p.designRun = { ...designRunOf(instructionState(p), true), unstarted: true }; }).catch(() => {});
-      return { status: error.code === "spend_cap" || error.code === "spend_wait" ? 503 : 429, code: error.code, error: error.code === "spend_cap" ? `${error.message}\n\n그동안은 내 AI(커넥터·연결 앱)로 이어 갈 수 있어요. 잔액은 줄지 않아요.` : error.message, ...(error.code === "spend_wait" ? { retryAfterSec: 45, ahead: error.ahead } : {}) };
+      const waiting = error.code === "spend_wait" || ((error.code === "busy" || error.code === "rate_limited") && input.project?.designRun?.state === "queued");
+      // 설계 받기를 눌렀는데 자리가 없다: 줄을 선 것으로 프로젝트에 적는다(화면을 닫았다 열어도, 다른 기기에서도 보인다). 자리가 나면 서버가 스스로 시작한다(design-queue.ts).
+      // 그 밖의 까닭으로 시작하지 못했으면 화면이 '설계 중'으로 남지 않게, 다시 누를 수 있는 상태로 적어 둔다.
+      if (situation.instruction && input.project) await mutateProject(input.project.id, (p) => {
+        if (p.ownerId !== input.user.id || p.designRun?.state === "done") return;
+        if (!waiting) { p.designRun = { ...designRunOf(instructionState(p), true), unstarted: true }; return; }
+        const before = p.designRun?.state === "queued" ? p.designRun : null;
+        const waitSec = error.code === "spend_wait" ? error.waitSec || likely.sec : before?.waitSec ?? likely.sec;
+        p.designRun = { state: "queued", left: instructionState(p).pieces.filter((x) => !x.done).map((x) => x.label), at: new Date().toISOString(), since: before?.since ?? new Date().toISOString(), ahead: error.code === "spend_wait" ? error.ahead : before?.ahead ?? 0, waitSec, text: input.text };
+      }).catch(() => {});
+      return { status: error.code === "spend_cap" || error.code === "spend_wait" ? 503 : 429, code: error.code, error: error.code === "spend_cap" ? `${error.message}\n\n그동안은 내 AI(커넥터·연결 앱)로 이어 갈 수 있어요. 잔액은 줄지 않아요.` : error.message, ...(error.code === "spend_wait" ? { retryAfterSec: Math.max(15, Math.min(120, error.waitSec || 45)), ahead: error.ahead } : {}), ...(waiting && situation.instruction && input.project ? { queued: true } : {}) };
     }
     throw error;
   }
@@ -343,7 +355,6 @@ export async function startServerTurn(input: {
 
   // 이 턴의 종류(어림과 기다림 글에 쓴다). 분석 전의 턴은 분석을 만들 수도, 질문만 할 수도 있다: 끝난 뒤 한 일을 보고 표본의 종류를 정한다.
   const guess: TurnKind = situation.instruction ? "design" : coding ? "code" : situation.stateAttached && situation.needsAnalysis && turnProject && awaitingFirstAnswers(turnProject) ? "analysis" : "turn";
-  await loadTurnStats().catch(() => {});
   const startedAt = Date.now();
   const job = openServerJob({ userId: input.user.id, projectId: input.project?.id ?? null, channel: input.channel, text: input.text });
   // 이 턴이 쓸 수 있는 프로젝트는 지금 열린 것 하나다(프로젝트 없이 시작한 턴은 lib/helper-relay.ts의 규칙을 따른다): 위의 context

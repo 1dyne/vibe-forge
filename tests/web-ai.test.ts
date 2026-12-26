@@ -26,6 +26,10 @@ import { sharedPrefixEstimate, systemBlocks, toolList } from "../apps/web/lib/we
 import { serverTurnDone, setWebAiModelFactory } from "../apps/web/lib/web-ai/server-turn";
 import { SpendDenied, reserve, resetSpendMemory, settle, spendSummary } from "../apps/web/lib/web-ai/spend-guard";
 import type { LocalProject } from "../apps/web/lib/project-types";
+import { POST as kickRoute } from "../apps/web/app/api/projects/[id]/design-queue/route";
+import { queuedProjects, resetDesignQueue, tryQueuedNow } from "../apps/web/lib/web-ai/design-queue";
+import { actionLine } from "../apps/web/lib/action-line";
+import { BUILD_CONTINUE_TEXT } from "../apps/web/lib/analysis";
 import { DESIGN_RUN_STALE_MS, designStalled, primaryFor, whereLine } from "../apps/web/lib/forge-tabs";
 
 // 웹 안의 AI(서버에서 도는 도구 고리)를 모델 자리만 가짜로 세우고 한 바퀴 돈다.
@@ -383,29 +387,88 @@ describe("웹 안의 AI · 도구 고리", () => {
     expect((await balanceOf(web.userId)).balanceUsd).toBeCloseTo(left, 6);
   });
 
-  it("다른 턴들이 잡아 둔 금액 때문에 자리가 없으면 '상한'이 아니라 '잠깐 자리 없음'으로 알리고, 운영자 기록을 남기지 않는다. 설계 받기였다면 다시 누를 수 있게 남긴다", async () => {
+  it("자리가 없을 때 설계 받기는 줄을 선다: 프로젝트에 남아 다시 열어도 보이고, 자리가 나면 서버가 스스로 시작한다", async () => {
     const web = await person("자리 없음");
     await mcp(web.token, "set_project_scope", JSON.parse(JSON.stringify((await seed()).calls.find((c) => c.tool === "set_project_scope")!.args).replaceAll("$PROJECT", web.projectId)));
     await pressBuildStart(web.token, web.projectId);
     const alertsBefore = (await spendSummary()).alerts.length;
     setWebAiModelFactory(() => scriptedModel([{ text: "네" }]));
-    const other = await reserve("someone-else", 4.6);
-    vi.stubEnv("WEB_AI_SPEND_CAP_DAY_USD", "5");
-    const { status, sent } = await say(web.token, { projectId: web.projectId, text: "조립 설명서를 만들어 주세요", channel: "main", instruction: true, button: true });
-    expect(status).toBe(503);
-    expect(sent.code).toBe("spend_wait");
-    expect(sent.error).toContain("앞에 1건");
-    expect(sent.retryAfterSec).toBeGreaterThan(0);
+    const base = await spendSummary();
+    vi.stubEnv("WEB_AI_SPEND_CAP_DAY_USD", String(base.today + base.reserved + 5));
+    const other = await reserve("someone-else", 4.6, new Date(), { expectSec: 200 });
+    const { status, sent } = await say(web.token, { projectId: web.projectId, text: BUILD_CONTINUE_TEXT, channel: "main", instruction: true, button: true });
+    // 거절이 아니라 '줄 섬'이다. 운영자 기록은 남기지 않는다
+    expect(status).toBe(202);
+    expect(sent.queued).toBe(true);
     expect((await spendSummary()).alerts).toHaveLength(alertsBefore);
-    // 화면: '설계 중'으로 잠기지 않고 다시 누를 단추가 있다
-    expect(sent.project.designRun).toMatchObject({ unstarted: true });
-    expect(primaryFor(sent.project, "imagine")).toMatchObject({ label: "설계 받기", act: "resume", disabled: false });
-    expect(whereLine(sent.project, "imagine")).toBe("설계 시작 전");
-    // 그 말은 대화에 남지 않는다(답 없이 쌓이지 않게)
-    expect(sent.project.messages.some((m: any) => m.text === "조립 설명서를 만들어 주세요")).toBe(false);
+    // 줄 선 사실이 프로젝트에 있다: 화면을 닫았다 열어도, 다른 기기에서도 같은 것을 본다
+    const stored = (await getProjectAs(web)) as LocalProject;
+    expect(stored.designRun).toMatchObject({ state: "queued", ahead: 1 });
+    expect(primaryFor(stored, "imagine")).toMatchObject({ label: "설계 대기 중", disabled: true, why: "앞에 1건 · 약 4분" });
+    expect(whereLine(stored, "imagine")).toBe("설계 대기");
+    // 누른 것은 대화에 '누른 것 한 줄'로 남는다(사람의 말풍선이 아니다)
+    const pressed = stored.messages.filter((m) => m.text === BUILD_CONTINUE_TEXT);
+    expect(pressed).toHaveLength(1);
+    expect(actionLine(pressed[0])).toBe("설계 받기");
+    // 자리가 아직 없으면 줄에 그대로 있다
+    expect(await tryQueuedNow(web.projectId)).toEqual({ state: "queued" });
+    // 서버가 다시 켜져 줄이 메모리에서 사라져도, 화면이 열려 있으면 다시 세운다
+    resetDesignQueue();
+    expect(queuedProjects()).toEqual([]);
+    const kicked = await (await kickRoute(post(`/api/projects/${web.projectId}/design-queue`, {}, cookie(web.token)), { params: Promise.resolve({ id: web.projectId }) })).json();
+    expect(kicked.state).toBe("queued");
+    expect(queuedProjects()).toEqual([web.projectId]);
+    // 자리가 나면 사람이 다시 누르지 않아도 시작한다. 내 말이 한 번 더 찍히지 않는다
     await settle(other, 0);
     vi.stubEnv("WEB_AI_SPEND_CAP_DAY_USD", "");
-    expect((await say(web.token, { projectId: web.projectId, text: "조립 설명서를 만들어 주세요", channel: "main", instruction: true, button: true })).status).toBe(200);
+    const started = await tryQueuedNow(web.projectId);
+    expect(started.state).toBe("started");
+    await serverTurnDone(started.jobId!);
+    const after = (await getProjectAs(web)) as LocalProject;
+    expect(after.designRun?.state).not.toBe("queued");
+    expect(after.messages.filter((m) => m.role === "user" && m.text === BUILD_CONTINUE_TEXT)).toHaveLength(1);
+    expect(queuedProjects()).toEqual([]);
+  });
+
+  it("줄을 선 뒤 잔액이 모자라게 되면 줄에서 빼고, 까닭 한 줄과 함께 다시 누를 수 있게 돌려놓는다. 보통의 말은 줄을 서지 않고 전처럼 알린다", async () => {
+    const web = await person("줄에서 빠짐");
+    await mcp(web.token, "set_project_scope", JSON.parse(JSON.stringify((await seed()).calls.find((c) => c.tool === "set_project_scope")!.args).replaceAll("$PROJECT", web.projectId)));
+    await pressBuildStart(web.token, web.projectId);
+    setWebAiModelFactory(() => scriptedModel([{ text: "네" }]));
+    const base = await spendSummary();
+    vi.stubEnv("WEB_AI_SPEND_CAP_DAY_USD", String(base.today + base.reserved + 4.65));
+    const other = await reserve("someone-else-2", 4.6);
+    const typed = await say(web.token, { projectId: web.projectId, text: "안녕하세요", channel: "main" });
+    expect(typed.status).toBe(503);
+    expect(typed.sent.code).toBe("spend_wait");
+    expect(typed.sent.retryAfterSec).toBeGreaterThan(0);
+    expect((await say(web.token, { projectId: web.projectId, text: BUILD_CONTINUE_TEXT, channel: "main", instruction: true, button: true })).status).toBe(202);
+    const all = (await balanceOf(web.userId)).balanceUsd;
+    await addCredit(web.userId, -all, "시험", "operator");
+    await settle(other, 0);
+    vi.stubEnv("WEB_AI_SPEND_CAP_DAY_USD", "");
+    expect((await tryQueuedNow(web.projectId)).state).toBe("none");
+    const after = (await getProjectAs(web)) as LocalProject;
+    expect(after.designRun).toMatchObject({ unstarted: true });
+    expect(primaryFor(after, "imagine")).toMatchObject({ label: "설계 받기", disabled: false });
+    expect(after.messages.at(-1)!.text).toContain("'설계 받기'를 다시 눌러 주세요");
+  });
+
+  it("여러 사람이 함께 쓸 때: 자리는 턴이 낼 수 있는 가장 큰 금액이 아니라 보통 쓰는 금액으로 견준다", async () => {
+    const base = await spendSummary();
+    vi.stubEnv("WEB_AI_SPEND_CAP_DAY_USD", String(base.today + base.reserved + 20));
+    const now = new Date();
+    // 설계 받기 한 건이 낼 수 있는 가장 큰 금액은 4달러쯤, 보통은 1.75달러쯤이다. 예전 규칙(가장 큰 금액끼리)으로는 다섯 건에서 막혔다
+    const tickets: string[] = [];
+    for (let i = 0; i < 8; i += 1) tickets.push(await reserve(`together-${i}`, 4, now, { expectUsd: 1.75, expectSec: 200 }));
+    expect(tickets).toHaveLength(8);
+    // 계정당 한 번에 한 턴은 그대로다
+    await expect(reserve("together-0", 4, now, { expectUsd: 1.75 })).rejects.toMatchObject({ code: "busy" });
+    // 보통 쓰는 금액으로도 상한을 넘으면 그때 줄을 선다: 앞에 몇 건, 약 몇 분
+    for (let i = 8; i < 11; i += 1) tickets.push(await reserve(`together-${i}`, 4, now, { expectUsd: 1.75, expectSec: 200 }));
+    await expect(reserve("together-late", 4, now, { expectUsd: 1.75 })).rejects.toMatchObject({ code: "spend_wait" });
+    for (const ticket of tickets) await settle(ticket, 0);
+    vi.stubEnv("WEB_AI_SPEND_CAP_DAY_USD", "");
   });
 
   it("설계 받기를 눌렀는데 설계가 돌지 않으면(시작 기록이 없거나 오래 멈췄다) '설계 중'으로 두지 않는다", async () => {

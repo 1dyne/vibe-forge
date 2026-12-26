@@ -8,6 +8,10 @@ import { db, usingPostgres } from "../row-store";
 //   가입 상한 500명 × 시작 한도 1달러). 턴을 시작하기 전에 "이 턴이 쓸 수 있는 최대"를 잡아 두고(예약),
 //   끝나면 실제 비용으로 바꾼다. 예약까지 더해 상한을 넘으면 새 턴을 막고 운영자가 볼 기록을 남긴다.
 // - 계정당: 한 번에 한 턴, 10분에 WEB_AI_TURNS_PER_10MIN턴(기본 12).
+// - 동시에 도는 턴 수에는 정해진 숫자가 없다. 전체 상한에 남은 금액이 정한다.
+//   새 턴을 받을지는 "오늘 쓴 금액 + 돌고 있는 턴들이 보통 쓰는 금액(expectUsd) + 이 턴이 보통 쓰는 금액"으로 본다.
+//   예전에는 턴마다 낼 수 있는 가장 큰 금액(설계 받기는 3~5달러)을 통째로 잡아 견줘서, 상한이 20달러이고 그날 쓴 금액이 있으면
+//   설계 받기 두 건만 돌아도 세 번째 사람이 줄을 섰다. 가장 큰 금액은 장부(holds.usd)에 그대로 남고, 혼자서도 상한을 넘는 턴은 전처럼 막는다.
 //
 // 쓴 금액은 파일(.data/web-ai-spend.json)이나, FORGE_STORE=postgres면 forge_meta의 한 행에 둔다.
 // 예약은 장부에도 적는다(holds). 턴이 도는 중에 서버가 다시 켜져도 예약이 남아 있어서,
@@ -31,7 +35,7 @@ const keepStats = (stats: TurnStats | undefined) => { (globalThis as Record<symb
 export async function loadTurnStats(): Promise<TurnStats> { const ledger = await serialized(read); keepStats(ledger.stats); return ledger.stats ?? {}; }
 export type SpendAlert = { at: string; kind: "day_cap" | "month_cap" | "price_unknown" | "model_error" | "no_answer"; detail: string };
 /** 진행 중인 턴의 예약. usd는 이 턴이 쓸 수 있는 최대, spentUsd는 지금까지 실제로 쓴 금액, until이 지나면 끊긴 턴으로 본다 */
-export type SpendHold = { userId: string; usd: number; spentUsd: number; /** 그때까지 든 공용 캐시 쓰기의 운영자 몫(사용자의 잔액에서 빼지 않는다) */ sharedUsd?: number; /** usd 가운데 공용 캐시 쓰기 몫으로 잡아 둔 금액 */ sharedMaxUsd?: number; at: string; until: string; what?: string; model?: string; projectId?: string | null };
+export type SpendHold = { userId: string; usd: number; spentUsd: number; /** 그때까지 든 공용 캐시 쓰기의 운영자 몫(사용자의 잔액에서 빼지 않는다) */ sharedUsd?: number; /** usd 가운데 공용 캐시 쓰기 몫으로 잡아 둔 금액 */ sharedMaxUsd?: number; /** 이 턴이 보통 쓰는 금액(잰 값의 위쪽). 다른 턴을 받을지 볼 때 usd 대신 이 값을 쓴다 */ expectUsd?: number; /** 이 턴이 보통 걸리는 시간(초). 기다리는 사람에게 "약 N분"을 말할 때 쓴다 */ expectSec?: number; at: string; until: string; what?: string; model?: string; projectId?: string | null };
 type Ledger = { version: 1; days: Record<string, number>; months: Record<string, number>; turns: Record<string, number>; alerts: SpendAlert[]; holds?: Record<string, SpendHold>; /** 날짜·달마다의 공용 캐시 쓰기(운영자 몫). days·months에 이미 들어 있는 금액이다 */ shared?: Record<string, number>; sharedMonths?: Record<string, number>; /** 날짜·달마다, 답 없이 끝나 사람에게 받지 않은 금액(운영자 몫). days·months에 이미 들어 있다 */ absorbed?: Record<string, number>; absorbedMonths?: Record<string, number> ; /** 턴 종류마다 최근에 잰 값. 누르기 전에 보이는 어림이 이 값의 가운데를 쓴다 */ stats?: TurnStats };
 const ROW_ID = "web-ai-spend";
 const MAX_ALERTS = 100;
@@ -85,13 +89,20 @@ function serialized<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 const heldTotal = (ledger: Ledger) => Object.values(ledger.holds ?? {}).reduce((a, hold) => a + hold.usd, 0);
+/** 돌고 있는 턴들이 보통 쓸 금액의 합(이미 그보다 더 썼으면 쓴 금액) */
+const heldExpected = (ledger: Ledger) => Object.values(ledger.holds ?? {}).reduce((a, hold) => a + Math.min(hold.usd, Math.max(hold.expectUsd ?? hold.usd, hold.spentUsd)), 0);
+/** 자리가 날 때까지의 어림(초): 돌고 있는 턴 가운데 가장 먼저 끝날 것의 남은 시간 */
+function freeInSec(ledger: Ledger, now: Date): number {
+  const left = Object.values(ledger.holds ?? {}).map((hold) => Date.parse(hold.at) / 1000 + (hold.expectSec ?? 120) - now.getTime() / 1000);
+  return Math.round(Math.max(20, left.length ? Math.min(...left) : 20));
+}
 const HOLD_GRACE_MS = 60_000;
 const DEFAULT_TURN_MS = 15 * 60_000;
-export type HoldInfo = { /** 이 턴의 시간 상한. 이 시간의 1.5배 + 1분이 지나도 끝나지 않으면 끊긴 턴으로 본다 */ maxMs?: number; what?: string; model?: string; projectId?: string | null; /** maxUsd 가운데 공용 캐시 쓰기(운영자 몫)로 잡아 둔 금액 */ sharedMaxUsd?: number };
+export type HoldInfo = { /** 이 턴의 시간 상한. 이 시간의 1.5배 + 1분이 지나도 끝나지 않으면 끊긴 턴으로 본다 */ maxMs?: number; what?: string; model?: string; projectId?: string | null; /** maxUsd 가운데 공용 캐시 쓰기(운영자 몫)로 잡아 둔 금액 */ sharedMaxUsd?: number; /** 이 턴이 보통 쓰는 금액과 걸리는 시간(턴 종류의 잰 값). 없으면 maxUsd로 견준다 */ expectUsd?: number; expectSec?: number };
 const alert = (ledger: Ledger, entry: Omit<SpendAlert, "at">) => { ledger.alerts = [...ledger.alerts, { at: new Date().toISOString(), ...entry }].slice(-MAX_ALERTS); };
 
 export class SpendDenied extends Error {
-  constructor(public code: "spend_cap" | "spend_wait" | "rate_limited" | "busy", message: string, /** spend_wait: 지금 돌고 있는 턴 수 */ public ahead = 0) { super(message); }
+  constructor(public code: "spend_cap" | "spend_wait" | "rate_limited" | "busy", message: string, /** spend_wait: 지금 돌고 있는 턴 수 */ public ahead = 0, /** spend_wait: 자리가 날 때까지의 어림(초) */ public waitSec = 0) { super(message); }
 }
 
 /**
@@ -111,13 +122,16 @@ export function reserve(userId: string, maxUsd: number, now = new Date(), info: 
     const day = ledger.days[dayKey(now)] ?? 0;
     const month = ledger.months[monthKey(now)] ?? 0;
     const held = heldTotal(ledger);
-    const overDay = day + held + maxUsd > limit.dayUsd;
-    const overMonth = month + held + maxUsd > limit.monthUsd;
-    // 지금 돌고 있는 다른 턴들이 잡아 둔 금액 때문에만 넘는 경우: 상한을 다 쓴 것이 아니라 잠깐 자리가 없는 것이다.
-    // 그 턴들이 끝나면 자리가 난다. 운영자 기록에 남기지 않고, 사람에게는 앞에 몇 턴이 있는지와 곧 다시 된다는 것을 알린다.
-    if ((overDay || overMonth) && day + maxUsd <= limit.dayUsd && month + maxUsd <= limit.monthUsd) {
+    // 혼자서도 상한을 넘는 턴은 막는다(가장 큰 금액으로 본다).
+    const overDay = day + maxUsd > limit.dayUsd;
+    const overMonth = month + maxUsd > limit.monthUsd;
+    // 돌고 있는 다른 턴들 때문에만 넘는 경우: 상한을 다 쓴 것이 아니라 잠깐 자리가 없는 것이다. 보통 쓰는 금액끼리 견준다.
+    // 그 턴들이 끝나면 자리가 난다. 운영자 기록에 남기지 않고, 사람에게는 앞에 몇 턴이 있는지와 언제쯤 되는지를 알린다.
+    const expected = heldExpected(ledger) + Math.min(maxUsd, info.expectUsd ?? maxUsd);
+    if (!overDay && !overMonth && (day + expected > limit.dayUsd || month + expected > limit.monthUsd)) {
       const ahead = Object.keys(ledger.holds ?? {}).length;
-      throw new SpendDenied("spend_wait", `지금 다른 사람의 답을 만들고 있어 자리가 없어요(앞에 ${ahead}건). 1~2분 뒤에 다시 돼요.`, ahead);
+      const waitSec = freeInSec(ledger, now);
+      throw new SpendDenied("spend_wait", `지금 다른 사람의 답을 만들고 있어 자리가 없어요(앞에 ${ahead}건). 약 ${Math.max(1, Math.ceil(waitSec / 60))}분 뒤에 다시 돼요.`, ahead, waitSec);
     }
     if (overDay || overMonth) {
       alert(ledger, { kind: overMonth ? "month_cap" : "day_cap", detail: `오늘 $${round(day)} · 이번 달 $${round(month)} · 진행 중 $${round(held)} · 이번 턴 최대 $${round(maxUsd)} (상한: 하루 $${limit.dayUsd}, 한 달 $${limit.monthUsd})` });
@@ -129,7 +143,7 @@ export function reserve(userId: string, maxUsd: number, now = new Date(), info: 
     const ticket = `${userId}|${now.getTime()}|${Math.random().toString(36).slice(2, 8)}`;
     // 돈이 걸린 예약은 장부에 적어 둔다(서버가 다시 켜져도 남는다)
     if (maxUsd > 0) {
-      ledger.holds = { ...(ledger.holds ?? {}), [ticket]: { userId, usd: round(maxUsd), spentUsd: 0, at: now.toISOString(), until: new Date(now.getTime() + (info.maxMs ?? DEFAULT_TURN_MS) * 1.5 + HOLD_GRACE_MS).toISOString(), ...(info.sharedMaxUsd ? { sharedMaxUsd: round(info.sharedMaxUsd) } : {}), ...(info.what ? { what: info.what } : {}), ...(info.model ? { model: info.model } : {}), ...(info.projectId ? { projectId: info.projectId } : {}) } };
+      ledger.holds = { ...(ledger.holds ?? {}), [ticket]: { userId, usd: round(maxUsd), spentUsd: 0, at: now.toISOString(), until: new Date(now.getTime() + (info.maxMs ?? DEFAULT_TURN_MS) * 1.5 + HOLD_GRACE_MS).toISOString(), ...(info.sharedMaxUsd ? { sharedMaxUsd: round(info.sharedMaxUsd) } : {}), ...(info.expectUsd ? { expectUsd: round(Math.min(maxUsd, info.expectUsd)) } : {}), ...(info.expectSec ? { expectSec: Math.round(info.expectSec) } : {}), ...(info.what ? { what: info.what } : {}), ...(info.model ? { model: info.model } : {}), ...(info.projectId ? { projectId: info.projectId } : {}) } };
       await write(ledger);
     }
     memory.reserved.set(ticket, maxUsd);
