@@ -139,6 +139,8 @@ export type Stage = {
   /** 이름표를 그림 양옆(또는 한쪽)으로 빼고 선으로 잇는다 */
   sideLabels?: boolean | "L" | "R";
   fit?: boolean;
+  /** 화면에 꼭 담을 점들. 있으면 놓인 것 전부 대신 이 점들에 맞춰 가까이 본다(둘레는 잘려도 된다) */
+  near?: Vec[];
   items: StageItem[];
   /** 빛나게 짚는 자리 (세계 좌표, 중심과 크기) */
   marks: Array<{ at: Vec; size: Vec }>;

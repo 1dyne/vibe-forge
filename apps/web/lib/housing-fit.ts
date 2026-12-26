@@ -1,3 +1,4 @@
+import { optionTimeText } from "./print-time";
 import type { BodyFeel, BuildBlueprint, FabMethod, HousingChoice, HousingOption, HousingPath, HousingPlan, LocalProject, MakerProfile, ProductFeature, ProductForm, ReadyMadeCandidate, Recheck, RecheckReason } from "./project-types";
 import { footprint } from "./form-check";
 import { FAB_LABEL, regionBox } from "./housing";
@@ -394,7 +395,7 @@ export function housingDecideMarkdown(project: LocalProject): string {
   const lines: string[] = [];
   if (s.required) lines.push(`## 필요한 안쪽 치수\n\n- 부품만: ${dims(s.required.partsMm)} mm\n- 여유 포함: **${dims(s.required.innerMm)} mm** (가로 × 세로 × 높이)\n${s.required.clearance.map((c) => `- 여유 ${c.axis} +${c.addMm}mm: ${c.why}`).join("\n")}\n- ${s.required.basis}\n${s.required.notes.map((n) => `- ${n}`).join("\n")}\n`);
   if (s.openings.length) lines.push(`## 뚫어야 할 구멍\n\n${s.openings.map((o) => `- ${o.name}: ${o.sizeMm[0]} × ${o.sizeMm[1]} mm · ${o.where}`).join("\n")}\n`);
-  if (s.options.length) lines.push(`## 세 갈래 비교\n\n${s.options.map((o, i) => `${i + 1}. **${PATH_LABEL[o.path]}**${s.chosen === o.path ? " ← 고른 길" : ""}${s.recommended === o.path ? " (추천)" : ""} · ${won(o.costKRW)} · ${o.timeHours == null ? "시간 확인 필요" : `${o.timeHours}시간`} · ${ACCESS_LABEL[o.access]}\n   - ${o.what}\n   - 도구: ${o.tools.join(", ") || "없음"}${o.missingTools.length ? ` (없는 것: ${o.missingTools.join(", ")})` : ""}\n   - ${o.tradeoff}`).join("\n")}\n`);
+  if (s.options.length) lines.push(`## 세 갈래 비교\n\n${s.options.map((o, i) => `${i + 1}. **${PATH_LABEL[o.path]}**${s.chosen === o.path ? " ← 고른 길" : ""}${s.recommended === o.path ? " (추천)" : ""} · ${won(o.costKRW)} · ${optionTimeText(project, o)} · ${ACCESS_LABEL[o.access]}\n   - ${o.what}\n   - 도구: ${o.tools.join(", ") || "없음"}${o.missingTools.length ? ` (없는 것: ${o.missingTools.join(", ")})` : ""}\n   - ${o.tradeoff}`).join("\n")}\n`);
   if (s.candidates.length) lines.push(`## 기성품 후보\n\n${s.candidates.map((c) => `- ${c.kind}${c.where ? ` (${c.where})` : ""}: ${c.measuredInnerMm ? `안쪽 ${dims(c.measuredInnerMm)} mm (${c.basis === "listing" ? "판매 페이지 값" : "잰 값"})` : "아직 재지 않음"} → ${c.fit.message}`).join("\n")}\n`);
   const work = cutWork(project);
   if (work.preCut) lines.push("## 구멍\n\n이 케이스는 구멍이 이미 뚫려 나와서 뚫을 구멍이 없어요. 부품을 넣고 뚜껑이 닫히는지만 확인해요.\n");

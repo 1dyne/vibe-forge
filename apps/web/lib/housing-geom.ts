@@ -22,3 +22,11 @@ export function shapeVolumeMm3(s: ShapePart) {
   return (4 / 3) * Math.PI * (a / 2) * (b / 2) * (c / 2);
 }
 
+
+/** 완성품의 앞이 +y인가 −y인가. 설계의 약속은 앞이 +y지만, 앞을 본다고 적은 화면·센서 창이 −y에 놓인 설계도 있다: 실제로 놓인 쪽을 따른다 */
+export function frontOf(form: Pick<ProductForm, "shape" | "features"> | undefined): 1 | -1 {
+  if (!form?.shape.length) return 1;
+  const ys = form.shape.map(shapeBox).flatMap((b) => [b.min[1], b.max[1]]), mid = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const side = (facing: "front" | "back") => (form.features ?? []).filter((f) => f.facing === facing).reduce((n, f) => n + Math.sign(f.position[1] - mid) * (f.kind === "screen" ? 3 : 1), 0);
+  return (side("front") || -side("back")) < 0 ? -1 : 1;
+}
