@@ -49,6 +49,8 @@ export const HALF_WORD: Record<HalfId, string> = { front: "앞쪽 조각", back:
 /** 벽 두께: 재료에 적힌 값, 없으면 2mm */
 export const wallOf = (r: HousingRegion) => Math.max(1.6, r.material?.thicknessMm ?? 2);
 /** 서보의 치수를 자리에 놓은 것. 귀의 끝에서 끝까지는 몸통보다 9mm 길다(크기에 이미 귀가 들어 있으면 그대로) */
+/** 구멍의 이름. 이름이 이미 구멍·단자면 '구멍'을 한 번 더 붙이지 않는다 */
+export const holeName = (name: string): string => (/(구멍|단자|자리|홈)$/.test(name.trim()) ? `'${name.trim()}'` : `'${name.trim()}' 구멍`);
 export function servoSpots(p: BodyPart, room: Box3) {
   const k = p.shaft!.axis, up = p.shaft!.sign, l = p.lead!.axis, w = AXES.find((x) => x !== k && x !== l)!, h = size(p.box, k), base = up > 0 ? p.box.min[k] : p.box.max[k], L = size(p.box, l), W = size(p.box, w), span = L >= 30 ? L : L + 9;
   const at = (t: number, dl = 0, dw = 0): [number, number, number] => { const v = AXES.map((x) => mid(p.box, x)) as [number, number, number]; v[k] = base + up * t; v[l] += dl; v[w] += dw; return v; };
@@ -175,7 +177,8 @@ export function bodyLayout(project: P): BodyLayout | null {
   const sideWord = (d: Dir, p?: BodyPart) => (p && d.axis === 0 && Math.abs(mid(shapeBox(form.shape[p.shape]), 0)) > size(shapeBox(form.shape[p.shape]), 0) ? (d.sign * mid(shapeBox(form.shape[p.shape]), 0) < 0 ? "몸 안쪽" : "몸 바깥쪽") : d.axis === 2 ? (d.sign > 0 ? "위" : "아래") : d.axis === 1 ? (d.sign === front ? "앞" : "뒤") : named(d.sign) ? `${named(d.sign)} 쪽` : `앞에서 볼 때 ${d.sign * front > 0 ? "왼쪽" : "오른쪽"}`);
   const placeWord = (p: BodyPart) => {
     const b = shapeBox(form.shape[p.shape]), rel = (k: Axis) => (mid(p.box, k) - mid(b, k)) / (size(b, k) / 2), x = rel(0) * front, y = rel(1) * front;
-    const side = x > 0.35 ? "왼쪽" : x < -0.35 ? "오른쪽" : "", deep = y > 0.25 ? "앞" : y < -0.25 ? "뒤" : "";
+    // 그림에 적힌 쪽의 이름과 같은 말로 부른다
+    const word = (s: 1 | -1, plain: string) => { const n = named(s * front); return n ? `${n} 쪽` : plain; }, side = x > 0.35 ? word(1, "왼쪽") : x < -0.35 ? word(-1, "오른쪽") : "", deep = y > 0.25 ? "앞" : y < -0.25 ? "뒤" : "";
     return side && deep ? `${side} ${deep}` : side || (deep ? `${deep}쪽 가운데` : "가운데");
   };
   return { front, parts, split, carries, seam: (r) => seams.get(r.id) ?? 0, box: (id) => boxes.get(id) ?? null, way, hub, weights: new Map(), sideWord, placeWord };

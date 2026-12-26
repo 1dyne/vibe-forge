@@ -1,4 +1,5 @@
 import type { ConceptPart, ConceptSketch } from "./concept";
+import type { LocalProject } from "./project-types";
 
 // 팔뚝에 차는 밴드의 그림: 대장이 어림으로 놓은 원통은 팔과 축이 어긋나 '팔 옆의 검은 덩어리'로 보였다.
 // 사람 몸 에셋에서 잰 팔뚝의 축과 둘레로 밴드를 다시 감고, 나머지 작은 부품은 밴드 바깥 면에 긴 쪽을 팔과 나란히 올린다. 자리(팔뚝의 어디쯤)는 대장이 놓은 곳을 따른다.
@@ -43,4 +44,28 @@ export function wrapBand(concept: Pick<ConceptSketch, "parts" | "assets">): Conc
   const width = Math.min(70, Math.min(...[...parts[band].size].sort((a, b) => a - b).slice(0, 2)) < 20 ? [...parts[band].size].sort((a, b) => a - b)[1] : Math.min(...parts[band].size));
   out[band] = placed({ ...parts[band], primitive: "cylinder" }, [r * 2 + 4, r * 2 + 4, width], up, cross(axis, up), axis, c);
   return out;
+}
+
+const plugged = (c: { connection?: string }) => c.connection === "grove" || c.connection === "qwiic";
+/** 보드와 케이블로 잇는 물건(Grove·Qwiic) 사이의 케이블. 스케치에는 상자만 있어서, 만들기에서 처음 보는 선이 없게 그려 넣는다. 짝을 못 찾으면 빈 목록 */
+export function conceptCables(project: Pick<LocalProject, "build" | "assembly">, concept: Pick<ConceptSketch, "parts" | "assets">): ConceptPart[] {
+  const all = project.build?.blueprint.components ?? [], parts = wrapBand(concept).filter((p) => !p.anchor);
+  if (parts.some((p) => /케이블|cable/i.test(p.name))) return [];
+  const board = parts.find((p) => /보드|board|m5stick|xiao|esp32/i.test(p.name)); if (!board) return [];
+  const words = (t: string) => t.split(/[^가-힣A-Za-z0-9]+/).filter((x) => x.length >= 2 && !/^(유닛|모듈|센서|unit|module)$/i.test(x));
+  return all.filter((c) => c.type !== "board" && plugged(c)).flatMap((c) => {
+    const said = words(`${project.assembly?.parts.find((p) => p.ref === c.ref)?.label ?? ""} ${c.valueOrModel}`), other = parts.find((p) => p !== board && words(p.name).some((x) => said.includes(x)));
+    return other ? cable(board, other) : [];
+  });
+}
+/** 두 상자의 긴 쪽 끝에서 나와 둥글게 도는 선. 짧은 원통을 이어 그린다 */
+function cable(a: ConceptPart, b: ConceptPart): ConceptPart[] {
+  const turn = (p: ConceptPart): V => { const [, ry, rz] = (p.rotation ?? [0, 0, 0]).map((d) => (d * Math.PI) / 180); return [Math.cos(ry) * Math.cos(rz), Math.cos(ry) * Math.sin(rz), -Math.sin(ry)]; };
+  // 충전 단자와 케이블 단자는 팔꿈치 쪽 끝에 있다: 늘어뜨린 팔에서는 위쪽이다
+  const lean = turn(a), way: V = lean[2] < 0 ? [-lean[0], -lean[1], -lean[2]] : lean, end = (p: ConceptPart): V => mix(centerOf(p), way, p.size[0] / 2), p0 = end(a), p3 = end(b), p1 = mix(p0, way, 26), p2 = mix(p3, way, 26), n = 8;
+  const at = (t: number): V => [0, 1, 2].map((k) => (1 - t) ** 3 * p0[k] + 3 * (1 - t) ** 2 * t * p1[k] + 3 * (1 - t) * t * t * p2[k] + t ** 3 * p3[k]) as V;
+  return Array.from({ length: n }, (_, i): ConceptPart => {
+    const s = at(i / n), e = at((i + 1) / n), z = unit(sub(e, s)), x = unit(cross(Math.abs(z[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0], z)), len = Math.hypot(...sub(e, s)) + 0.6, mid = mix(s, sub(e, s), 0.5);
+    return { name: "연결 케이블", primitive: "cylinder", size: [3.4, 3.4, len], position: [mid[0], mid[1], mid[2] - len / 2], rotation: angles(x, cross(z, x), z), color: "#e9e7e2" };
+  });
 }

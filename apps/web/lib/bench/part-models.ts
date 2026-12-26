@@ -50,22 +50,22 @@ export function servoDriverPin(pin: string): string {
   return base === "VDD" ? "VCC" : base === "VSS" || base === "V-" || base === "-" ? "GND" : base;
 }
 /** 드라이버의 옆 단자: 위에서 아래로. 기판의 양옆에 같은 차례로 있다(Adafruit 815와 같은 모양의 모듈) */
-const DRIVER_SIDE = ["GND", "OE", "SCL", "SDA", "VCC", "V+"];
-const DRIVER_AT = (n: number) => 7 + n * 2.54 + Math.floor(n / 4) * 3;
+export const DRIVER_SIDE = ["GND", "OE", "SCL", "SDA", "VCC", "V+"];
+export const driverAt = (n: number) => 7 + n * 2.54 + Math.floor(n / 4) * 3;
 
 /** 오른쪽 변의 핀 머리: 위(+y)에서 아래로 차례대로 */
-function header(w: number, d: number, z: number, names: string[]): { prims: Prim[]; pins: Record<string, Vec> } {
-  const n = Math.max(1, names.length), pitch = Math.min(5, Math.max(2.54, (d - 4) / n)), len = n * pitch, y0 = d / 2 + len / 2 - pitch / 2;
+function header(w: number, d: number, z: number, names: string[], wide = false): { prims: Prim[]; pins: Record<string, Vec> } {
+  const n = Math.max(1, names.length), pitch = wide ? 6 : Math.min(5, Math.max(2.54, (d - 4) / n)), len = n * pitch, y0 = d / 2 + len / 2 - pitch / 2;
   const pins: Record<string, Vec> = {}; const prims: Prim[] = [box("header", w - 3, d / 2 - len / 2, z, 2.6, len, 2.6, DARK)];
   names.forEach((name, i) => { const y = y0 - i * pitch; pins[name] = [w + 5, y, z + 1.3]; prims.push(box(`pin-${i}`, w - 0.6, y - 0.4, z + 0.9, 5.4, 0.8, 0.8, GOLD)); });
   return { prims, pins };
 }
 
 /** 부품 하나의 모양 */
-export function partModel(kind: ModelKind, o: { pins?: string[]; size?: Vec; mcu?: Array<{ name: string; x: number; y: number }>; flip?: boolean } = {}): Model {
+export function partModel(kind: ModelKind, o: { pins?: string[]; size?: Vec; mcu?: Array<{ name: string; x: number; y: number }>; flip?: boolean; /** 핀마다 글자를 붙일 모듈: 글자가 들어갈 만큼 핀 사이를 띄운다 */ strip?: boolean } = {}): Model {
   const names = o.pins ?? [];
   const make = (size: Vec, prims: Prim[], extra: Partial<Model> = {}): Model => ({ kind, prims, ropes: [], size, pins: {}, ports: {}, ...extra });
-  const module = (w: number, d: number, color: string, more: Prim[]): Model => { const h = header(w, d, 1.6, names); return make([w, d, 5], [box("pcb", 0, 0, 0, w, d, 1.6, color), ...more, ...(names.length ? h.prims : [])], { pins: h.pins }); };
+  const module = (w: number, d0: number, color: string, more: Prim[]): Model => { const d = o.strip ? Math.max(d0, names.length * 6 + 3) : d0, h = header(w, d, 1.6, names, o.strip); return make([w, d, 5], [box("pcb", 0, 0, 0, w, d, 1.6, color), ...more, ...(names.length ? h.prims : [])], { pins: h.pins }); };
   switch (kind) {
     case "board": {
       const w = o.size?.[0] ?? 25.4, d = o.size?.[1] ?? 48;
@@ -96,9 +96,9 @@ export function partModel(kind: ModelKind, o: { pins?: string[]; size?: Vec; mcu
     case "driver": {
       // 가운데 위: 서보 전원 나사 단자(V+·GND). 아래: 서보 3핀 자리 16개(가장자리부터 GND·V+·PWM). 옆: 신호·칩 전원 여섯 핀
       const w = 62.5, d = 25.4, left = !!o.flip, prims: Prim[] = [box("pcb", 0, 0, 0, w, d, 1.6, "#1f4f8f"), box("chip", 27, 13.4, 1.6, 9, 4, 1, DARK), box("term", 25.5, 18.6, 1.6, 11, 7.4, 8.4, "#2f6fb5"), cyl("screw-p", 28.4, 22.2, 10, 3.8, 0.5, METAL), cyl("screw-m", 33.6, 22.2, 10, 3.8, 0.5, METAL)];
-      for (let g = 0; g < 4; g++) for (const [k, color] of [[0, DARK], [1, "#c23b3b"], [2, "#e0b024"]] as const) prims.push(box(`base-${g}-${k}`, DRIVER_AT(g * 4) - 1.27, 1.4 + k * 2.54, 1.6, 4 * 2.54, 2.44, 2.4, color));
+      for (let g = 0; g < 4; g++) for (const [k, color] of [[0, DARK], [1, "#c23b3b"], [2, "#e0b024"]] as const) prims.push(box(`base-${g}-${k}`, driverAt(g * 4) - 1.27, 1.4 + k * 2.54, 1.6, 4 * 2.54, 2.44, 2.4, color));
       const ports: Model["ports"] = {}, at: Record<string, Vec> = { "V+": [28.4, 25.4, 5], "GND@나사": [33.6, 25.4, 5] };
-      for (let n = 0; n < 16; n++) { const x = DRIVER_AT(n); for (let k = 0; k < 3; k++) prims.push(box(`pin-${n}-${k}`, x - 0.32, 2.3 + k * 2.54, 4, 0.64, 0.64, 6, GOLD)); at[`CH${n}`] = [x, 7.7, 7]; ports[`ch${n}`] = { at: [x, 5.2, 7], size: [2.6, 8, 7] }; }
+      for (let n = 0; n < 16; n++) { const x = driverAt(n); for (let k = 0; k < 3; k++) prims.push(box(`pin-${n}-${k}`, x - 0.32, 2.3 + k * 2.54, 4, 0.64, 0.64, 6, GOLD)); at[`CH${n}`] = [x, 7.7, 7]; ports[`ch${n}`] = { at: [x, 5.2, 7], size: [2.6, 8, 7] }; }
       for (const side of [0, 1]) { const x = side ? w - 2.8 : 0.4; prims.push(box(`side-${side}`, x, 4.8, 1.6, 2.4, 6 * 2.54, 2.4, DARK)); DRIVER_SIDE.forEach((_, i) => prims.push(box(`side-pin-${side}-${i}`, side ? w - 1 : -4, 18.4 - i * 2.54, 2.5, 5, 0.64, 0.64, GOLD))); }
       DRIVER_SIDE.forEach((n, i) => { if (n !== "V+") at[n] = [left ? -4 : w + 4, 18.7 - i * 2.54, 2.8]; });
       const pins = { ...at }; for (const n of names) { const p = at[servoDriverPin(n)]; if (p) pins[n] = p; }

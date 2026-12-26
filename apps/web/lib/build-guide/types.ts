@@ -53,7 +53,7 @@ export type StepBread = { seats?: BreadSeat[]; wires?: BreadWire[]; /** 이 단�
 /** 플러그째 꽂는 일: 서보를 드라이버의 번호 자리에, 어댑터를 전원 잭에 */
 export type StepPlug = { kind: "servo"; servo: string; driver: string; channel: number } | { kind: "dc"; jack: string; adapter: string; /** 회로에 잇기 전에 어댑터만 꽂아 전압을 잰다 */ measure?: true };
 /** 몸체 단계의 한 줄이 하는 일 하나. 그림(body-stage.ts)이 줄마다 이것을 그린다: 대 보기 · 넣기 · 나사 · 테이프 · 날개에 끼우기 · 날개 나사 · 닫기 · 올리기 · 부위 나사 · 선 꽂기 · 켜 보기 */
-export type BodyView = { do: "fit" | "mount" | "screw" | "tape" | "attach" | "fix" | "close" | "join" | "bolt" | "wire" | "power" | "loose" | "usb" | "whole"; refs?: string[]; /** fit: 앞 줄에서 이미 놓아 본 것 */ seen?: string[]; /** whole: 다 만든 몸체. 전원을 꽂는 그림, 날개 자리를 짚는 그림 */ plug?: true; horns?: true; /** usb: 구멍이 없어 이 부위를 들어 올려야 닿는다 */ lift?: string; /** 무게추(와셔) */ weight?: true; /** power: 다시 뺀다 */ off?: true; /** 나사 수. 설계에 적힌 것만 */ screws?: number; /** 나사 구멍이 없어 양면테이프로 붙인다 */ tape?: true; /** wire: 꽂을 드라이버 자리 */ channel?: number; /** wire: 꽂을 핀과 선의 색 */ leads?: LooseLead[] };
+export type BodyView = { do: "fit" | "mount" | "screw" | "tape" | "attach" | "fix" | "close" | "join" | "bolt" | "wire" | "power" | "loose" | "usb" | "whole" | /** 선 끝을 꽂는 자리를 크게 */ "plug" | /** 전원 넣기 전에 다시 보기 */ "recheck" | /** 서보가 들어갈 자리를 먼저 본다 */ "seats"; refs?: string[]; /** fit: 앞 줄에서 이미 놓아 본 것 */ seen?: string[]; /** whole: 다 만든 몸체. 전원을 꽂는 그림, 날개 자리를 짚는 그림 */ plug?: true; horns?: true; /** 아직 닫지 않은 부위: 앞쪽 조각을 옆에 둔 모습 */ open?: string[]; /** whole: 이 줄에서 볼 창(형태의 이름) */ spots?: string[]; /** usb: 구멍이 없어 이 부위를 들어 올려야 닿는다 */ lift?: string; /** 무게추(와셔) */ weight?: true; /** power: 다시 뺀다 */ off?: true; /** 나사 수. 설계에 적힌 것만 */ screws?: number; /** 나사 구멍이 없어 양면테이프로 붙인다 */ tape?: true; /** wire: 꽂을 드라이버 자리 */ channel?: number; /** wire: 꽂을 핀과 선의 색 */ leads?: LooseLead[] };
 /** 부품 하나에 꽂혀 있던 선: 부품에 적힌 핀 이름과 선의 색 */
 export type LooseLead = { pin: string; color: WireColor };
 
@@ -116,9 +116,10 @@ export type GuideStep = {
   /** 코드 올리기를 미뤘을 때의 글. 줄 수는 lines와 같다(그림을 함께 쓴다) */
   later?: Partial<Pick<GuideStep, "action" | "lines" | "doneLook" | "mistake">>;
   /** 코드 올리기: 몸체를 다 닫은 뒤에 돌아왔을 때의 글과 그림(그림은 만든 몸체에 USB를 꽂는 자리) */
-  closed?: { lines: string[]; view: BodyView };
+  closed?: { lines: string[]; /** 몸체 그림. 몸에 차는 물건처럼 몸체 그림이 없으면 비운다 */ view?: BodyView; /** 줄마다 다른 그림 */ views?: BodyView[] };
+  /** 지금 그 글로 보이는 중이다: 책상이 아니라 다 만든 몸에서 한다 */ atBody?: boolean;
   /** 꺼내 놓기: 줄마다 늘어놓는 무리 */
-  groups?: Array<"parts" | "power" | "body" | "tools">;
+  groups?: Array<"parts" | "power" | "body" | "small" | "tools">;
   /** 몸체 단계의 줄마다 하는 일 (lines와 같은 차례) */
   views?: BodyView[];
   /** 있으면 좋은 도구: 없어도 할 수 있는 방법을 단계가 말한다 */

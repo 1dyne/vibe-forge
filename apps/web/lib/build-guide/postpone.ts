@@ -16,3 +16,12 @@ export function stepFinished(step: Pick<GuideStep, "id" | "needsCode">, status: 
   if (postponed && step.id === "flash") return false;
   return status === "done" || status === "skipped";
 }
+
+/** 코드를 미루기 전에 되묻는 말. 닫는 몸이 없는 것(밴드·패드로 붙이는 것)에는 '닫는다'고 말하지 않는다 */
+export function postponeAsk(steps: Array<Pick<GuideStep, "kind" | "title" | "action" | "lines">>): string | null {
+  const body = steps.filter((s) => s.kind === "housing" || s.kind === "close");
+  if (!body.length) return null;
+  if (body.some((s) => s.kind === "close" || /닫기|닫아요/.test(`${s.title} ${s.action}`))) return "지금 미루면 회로가 되는지 못 본 채 몸을 닫게 돼요. 안 되면 다시 열어야 해요.";
+  const on = body.map((s) => /(밴드|옷|모자|가방|끈)에?/.exec(`${s.title} ${s.action} ${(s.lines ?? []).join(" ")}`)?.[1]).find(Boolean);
+  return on ? `지금 미루면 되는지를 ${on}에 붙인 뒤에야 확인하게 돼요. 안 되면 다시 떼어야 해요.` : "지금 미루면 되는지를 몸체에 넣은 뒤에야 확인하게 돼요. 안 되면 다시 꺼내야 해요.";
+}

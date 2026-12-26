@@ -87,6 +87,16 @@ export function caseLidPrims(c: CaseSize, fan: boolean): Prim[] {
   if (fan) prims.push({ id: "fan-frame", at: [c.width / 2 - 6, c.depth / 2, h - WALL - FAN.height / 2], size: [FAN.size, FAN.size, FAN.height], color: "#2c2e33" }, { id: "fan-hub", at: [c.width / 2 - 6, c.depth / 2, h - WALL - FAN.height - 0.3], size: [22, 22, 0.6], color: "#8e949b", shape: "cyl" });
   return prims;
 }
+/** 팬 틀: 바닥과 뚜껑 사이에 끼는 조각. 옆벽과 팬이 달려 있고, 위는 열려 있어 팬이 보인다 */
+export function caseFramePrims(c: CaseSize): Prim[] {
+  const bar = c.height - BASE_H - WALL - 1;
+  return [...caseLidPrims(c, true).filter((p) => p.id !== "lid-top" && !p.id.startsWith("vent-")).map((p) => ({ ...p, color: p.id.startsWith("lid-") ? FRAME : p.color })),
+    // 팬을 붙잡는 가로대 둘
+    ...[-17, 17].map((d, i): Prim => ({ id: `frame-bar-${i}`, at: [c.width / 2 - 6 + d, c.depth / 2, bar], size: [4, c.depth, 2], color: FRAME }))];
+}
+/** 뚜껑 판: 팬 틀 위에 덮는 얇은 판. 밑면이 z=0이다 */
+export const caseTopPrims = (c: CaseSize): Prim[] => [{ id: "lid-top", at: [c.width / 2, c.depth / 2, WALL / 2], size: [c.width, c.depth, WALL], color: "#f4f2ee" }, ...[-9, -3, 3, 9].map((d, i): Prim => ({ id: `vent-${i}`, at: [c.width / 2 - 6, c.depth / 2 + d, WALL + 0.05], size: [26, 2.4, 0.2], color: "#55585e" }))];
+const FRAME = "#c9cdd2";
 /** 뚜껑을 닫은 케이스: 속이 비치지 않는 상자에 단자 구멍만 보인다. 보드의 단자 자리에 맞춰 구멍을 그린다 */
 export function closedCasePrims(c: CaseSize, fan: boolean): Prim[] {
   const f = PI5_FEATURES, b = boardSeat(c), h = c.height - BASE_H;
@@ -146,7 +156,7 @@ export type Stage = {
   /** 빛나게 짚는 자리 (세계 좌표, 중심과 크기) */
   marks: Array<{ at: Vec; size: Vec }>;
   arrows: Array<{ from: Vec; to: Vec }>;
-  labels: Array<{ at: Vec; text: string; /** tick: 줄 번호처럼 바탕 없는 작은 글자 */ tone: "part" | "do" | "tick" }>;
+  labels: Array<{ at: Vec; text: string; /** tick: 줄 번호처럼 바탕 없는 작은 글자. pin: 핀·자리에 적힌 글자(자리를 옮기지 않고 늘 보인다) */ tone: "part" | "do" | "tick" | "pin"; /** pin: 이번에 찾을 글자 */ hot?: true }>;
   /** 카메라: 볼 곳, 그 둘레의 반지름, 보는 방향(카메라가 놓이는 쪽) */
   look: { center: Vec; radius: number; dir: Vec };
   /** 한 줄씩 넘기는 단계: 줄마다 다른 그림. null이면 이 장면 그대로 */
@@ -187,8 +197,13 @@ export function computerStage(input: StageInput): Stage {
     put("board", boardPrims(), [0, 0, 0], PI5.width, PI5.depth, 18, n.board);
     if (input.hasCase) {
       put("case-base", caseBasePrims(c), [0, backY, 0], c.width, c.depth, 10, `${n.case ?? "케이스"} 바닥`);
+      // 세 조각 케이스는 팬 틀과 뚜껑을 따로 놓는다
+      if (input.kit && input.hasFan) {
+        put("case-frame", caseFramePrims(c), [c.width + gap, backY, 0], c.width, c.depth, lidH, "팬 틀 (팬이 달린 조각)");
+        put("case-top", caseTopPrims(c), [(c.width + gap) / 2, backY + c.depth + gap, 0], c.width, c.depth, 2, `${n.case ?? "케이스"} 뚜껑`);
+      }
       // 뚜껑은 뒤집어 놓아 안쪽의 팬이 보이게 한다
-      put("case-lid", flipPrims(caseLidPrims(c, input.hasFan), c.depth, lidH), [c.width + gap, backY, 0], c.width, c.depth, lidH, input.hasFan ? `${n.case ?? "케이스"} 뚜껑 (안쪽에 팬)` : `${n.case ?? "케이스"} 뚜껑`);
+      else put("case-lid", flipPrims(caseLidPrims(c, input.hasFan), c.depth, lidH), [c.width + gap, backY, 0], c.width, c.depth, lidH, input.hasFan ? `${n.case ?? "케이스"} 뚜껑 (안쪽에 팬)` : `${n.case ?? "케이스"} 뚜껑`);
     }
     put("card", grow(cardPrims(), 1.9), [14, -gap - CARD.depth * 1.9, 0], CARD.width * 1.9, CARD.depth * 1.9, 2, n.card ?? "microSD 카드");
     if (input.hasReader) put("reader", grow(readerPrims(), 1.2), [84, -gap - 22, 0], 58, 22, 9, n.reader ?? "카드 리더");
@@ -207,7 +222,7 @@ export function computerStage(input: StageInput): Stage {
       items.push({ id: "lan-plug", prims: lanPlugPrims(), at: tail });
       labels.push({ at: [mid[0], mid[1] - 27, 0], text: n.lan ?? "랜선", tone: "part" });
     }
-    const w = input.hasCase ? c.width * 2 + gap : PI5.width + gap + 74, y0 = -gap - 40, y1 = input.hasCase ? backY + c.depth : PI5.depth;
+    const w = input.hasCase ? c.width * 2 + gap : PI5.width + gap + 74, y0 = -gap - 40, y1 = input.hasCase ? backY + c.depth + (input.kit && input.hasFan ? gap + c.depth : 0) : PI5.depth;
     return { view: "layout", fit: true, items, ...(ropes.length ? { ropes } : {}), marks: [], arrows: [], labels, look: { center: [w / 2, (y0 + y1) / 2, 6], radius: Math.hypot(w, y1 - y0) / 2 + 6, dir: [0, -0.55, 1] } };
   }
   if (input.view === "card") {
@@ -263,7 +278,7 @@ export function computerStage(input: StageInput): Stage {
     const close: Stage = {
       view: "fan", items: [
         ...(input.hasCase ? [{ id: "case-base", prims: caseBasePrims(c), at: [0, 0, 0] as Vec }] : []), { id: "board", prims: boardPrims(), at: b },
-        ...(input.hasCase ? [{ id: "case-lid", prims: flipPrims(caseLidPrims(c, true), c.depth, lidH), at: lidAt }] : [{ id: "fan-only", prims: [{ id: "fan-frame", at: [15, 15, 3.5] as Vec, size: [30, 30, 7] as Vec, color: "#2c2e33" }], at: add(b, [28, 70, 0]) }]),
+        ...(input.hasCase ? [{ id: input.kit ? "case-frame" : "case-lid", prims: flipPrims(input.kit ? caseFramePrims(c) : caseLidPrims(c, true), c.depth, lidH), at: lidAt }] : [{ id: "fan-only", prims: [{ id: "fan-frame", at: [15, 15, 3.5] as Vec, size: [30, 30, 7] as Vec, color: "#2c2e33" }], at: add(b, [28, 70, 0]) }]),
         // 단자를 덮고 있던 작은 보호 덮개: 빼서 옆에 둔 모습
         { id: "fan-cap", prims: [{ id: "cap", at: [3, 2, 1.2], size: [6, 4, 2.4], color: "#2c2e33" }], at: add(fanAt, [9, -14, 0]) },
         { id: "fan-plug", prims: plug, at: plugAt, from: add(plugAt, [0, 0, 14]) }
@@ -285,6 +300,16 @@ export function computerStage(input: StageInput): Stage {
   }
   if (input.view === "lid") {
     const lidAt: Vec = [0, 0, BASE_H], up: Vec = [0, 0, 36];
+    if (input.kit && input.hasFan) {
+      // 세 조각 케이스: 팬 틀을 먼저 끼우고, 그 위에 뚜껑을 덮는다
+      const topAt: Vec = [0, 0, c.height - WALL], under: StageItem[] = [{ id: "case-base", prims: caseBasePrims(c), at: [0, 0, 0] }, { id: "board", prims: boardPrims(), at: seat }];
+      const down = (z: number): Stage["arrows"] => [[6, 6], [c.width - 6, 6]].map(([x, y]) => ({ from: [x, y - 4, z + 26] as Vec, to: [x, y - 4, z + 6] as Vec }));
+      const look: Stage["look"] = { center: [c.width / 2, c.depth / 2, 28], radius: 84, dir: [-0.45, -1, 0.85] };
+      const order = (first: boolean): Stage["labels"] => [{ at: [c.width / 2, c.depth / 2, c.height + (first ? 26 : 32)], text: first ? "① 팬 틀 먼저" : "② 뚜껑", tone: "do" }, ...(first ? [] : [{ at: [c.width + 6, 0, BASE_H + 8] as Vec, text: "끼운 팬 틀", tone: "part" as const }]), { at: [4, -8, 0], text: `${n.case ?? "케이스"} 바닥`, tone: "part" }];
+      const frame: Stage = { view: "lid", items: [...under, { id: "case-frame", prims: caseFramePrims(c), at: lidAt, from: add(lidAt, up) }], marks: [], arrows: down(c.height), labels: order(true), look };
+      const top: Stage = { view: "lid", items: [...under, { id: "case-frame", prims: caseFramePrims(c), at: lidAt }, { id: "case-top", prims: caseTopPrims(c), at: topAt, from: add(topAt, up) }], marks: [], arrows: down(c.height), labels: order(false), look };
+      return { ...frame, lines: [frame, top] };
+    }
     const corners: Vec[] = [[6, 6, 0], [c.width - 6, 6, 0], [6, c.depth - 6, 0], [c.width - 6, c.depth - 6, 0]];
     return {
       view: "lid", items: [{ id: "case-base", prims: caseBasePrims(c), at: [0, 0, 0] }, { id: "board", prims: boardPrims(), at: seat }, { id: "case-lid", prims: caseLidPrims(c, input.hasFan), at: lidAt, from: add(lidAt, up) }],

@@ -1,6 +1,7 @@
 import { josa } from "../josa";
 import { polite, rename } from "../polite";
 import type { LocalProject } from "../project-types";
+import { findCard } from "../parts/catalog";
 import { boardCatalogId, boardFlashFor } from "../firmware-shared";
 import type { GuideStep } from "./types";
 
@@ -41,11 +42,18 @@ export function oneName(project: P, names: { board?: string }): (text: string) =
 
 /** "한두 시간", "30분" 같은 기다림을 읽는다. 분과 사람이 읽을 글 */
 export function waitOf(line: string): { minutes: number; label: string } | null {
-  if (!/(두|기다|굳|말[려리]|놔)/.test(line)) return null;
+  if (!/(두|둬|기다|굳|말[려리]|놔)/.test(line)) return null;
   const vague = /(한두|두세|서너)\s*시간/.exec(line); if (vague) return { "한두": { minutes: 120, label: "1~2시간" }, "두세": { minutes: 180, label: "2~3시간" }, "서너": { minutes: 240, label: "3~4시간" } }[vague[1]]!;
   const num = /(\d+)(?:\s*~\s*(\d+))?\s*(시간|분)(?!\s*(전|마다))/.exec(line); if (!num) return /하루|하룻밤/.test(line) ? { minutes: 1440, label: "하루" } : null;
   const n = Number(num[2] ?? num[1]) * (num[3] === "시간" ? 60 : 1);
   return n < 10 ? null : { minutes: n, label: `${num[2] ? `${num[1]}~${num[2]}` : num[1]}${num[3]}` };
+}
+
+/** 기다리는 시간 한 가지 말: 기다림이 하나면 그 단계의 글과 같은 말("1~2시간"), 여럿이면 모두 더한 시간 */
+export function waitText(steps: Array<Pick<GuideStep, "track" | "waitMinutes" | "action" | "lines">>, minutesText: (n: number) => string): string | null {
+  const waits = steps.filter((s) => s.track === "hands" && (s.waitMinutes ?? 0) > 0); if (!waits.length) return null;
+  const one = waits.length === 1 ? (waits[0].lines ?? [waits[0].action]).map(waitOf).find(Boolean)?.label : undefined;
+  return one ?? minutesText(waits.reduce((n, s) => n + (s.waitMinutes ?? 0), 0));
 }
 
 const TEXT_TOOLS: Array<[RegExp, string]> = [[/가위/, "가위"], [/마른\s*(천|수건)/, "마른 천"], [/칼로|커터/, "칼"], [/USB\s*충전기/, "USB 충전기"], [/송곳/, "송곳"], [/줄자/, "줄자"], [/니퍼/, "니퍼"]];
@@ -78,6 +86,20 @@ export function benchTry(project: P, partName: (ref: string) => string): { lines
   return { lines, expect: screen && out ? `기울이면 화면의 숫자가 바뀌고, 더 기울이면 ${out}.` : screen ? "기울이면 화면의 숫자가 바뀌어요." : `기울이면 ${out}.` };
 }
 
+/** 이 물건이 재거나 돕는 관절. 아이디어와 하는 일에 적힌 말에서 읽는다(차는 자리인 '손목 가까운 팔뚝'은 관절을 말하는 것이 아니다). 모르면 null */
+export function bodyJoint(project: Pick<LocalProject, "build"> & Partial<Pick<LocalProject, "idea">>): string | null {
+  return /(팔꿈치|손목|무릎|발목|어깨|손가락|허리)(?=\s*(?:의\s*)?(?:각도|을|를|이|가|굽|움직))/.exec(`${project.build?.blueprint.firmware?.behavior ?? ""} ${project.idea ?? ""}`)?.[1] ?? null;
+}
+/** 차고 해 보는 일: 어느 관절을 어떻게 움직이고 기기가 무엇을 하면 되는지. 재는 것도 알리는 것도 모르면 null */
+export function wornTry(project: P & Partial<Pick<LocalProject, "idea">>): { lines: string[]; doneLook: string } | null {
+  const b = project.build?.blueprint, joint = bodyJoint(project); if (!b || !joint) return null;
+  const said = (project.assembly?.steps ?? []).map((s) => `${s.action} ${s.check}`).join(" "), all = b.components.map((c) => `${c.valueOrModel} ${c.type}`);
+  const act = all.some((t) => /진동|vibrat/i.test(t)) ? "진동 모터가 떨려요" : all.some((t) => /buzzer|부저|버저/i.test(t)) ? "소리가 나요" : all.some((t) => /\bled\b|ws2812|네오픽셀/i.test(t)) ? "불이 바뀌어요" : null;
+  if (!act || !/각도|굽/.test(`${b.firmware?.behavior ?? ""} ${said}`)) return null;
+  const zero = /0°/.test(said) ? `몸에 차고 팔을 편 채 ${/단추 A/.test(said) ? "단추 A를 길게 눌러 " : ""}0°를 다시 맞춰요.` : "몸에 차고 전원을 켜요.";
+  return { lines: [/팔/.test(joint) || !/0°/.test(said) ? zero : "몸에 차고, 앞 단계처럼 0°를 다시 맞춰요.", `${josa(joint, "을를")} 천천히 굽혔다 펴기를 5분 해요. 목표 각도까지 굽힐 때마다 ${act.replace(/떨려요$/, "떨리는지").replace(/나요$/, "나는지").replace(/바뀌어요$/, "바뀌는지")} 봐요.`], doneLook: `목표 각도에 닿을 때마다 ${act}. 덜 굽혔을 때는 가만히 있어요.` };
+}
+
 /** 몸에 차는 글에 "단추 A"가 나오면 그 단추를 그림에 표시하고, 코드가 없으면 먹지 않는다고 적는다 */
 export const buttonIn = (text: string): GuideStep["button"] | undefined => { const m = /(?:단추|버튼)\s*([A-Z])(?![A-Za-z])/.exec(text); return m ? { name: `단추 ${m[1]}`, note: `단추 ${m[1]}는 코드를 올린 뒤에만 먹어요. 올리기 전에는 눌러도 아무 일이 없어요.` } : undefined; };
 
@@ -99,7 +121,7 @@ export const uploadsHere = (project: P): boolean => !!boardFlashFor(boardCatalog
 
 /** 단계 전부를 마지막으로 고른다 */
 export function finishSteps(project: P, steps: GuideStep[], names: { board?: string }, linux: boolean): GuideStep[] {
-  const call = linux ? (t: string) => t : oneName(project, names), say = (t: string) => polite(call(t));
+  const call = linux ? (t: string) => t : oneName(project, names), say = (t: string) => polite(call(t)).replace(/한두\s*시간/g, "1~2시간");
   const flashAt = steps.findIndex((s) => s.id === "flash");
   const out = steps.map((s, i): GuideStep => {
     const lines = s.lines?.map(say), all = [s.title, s.action, ...(s.lines ?? [])].join(" ");
@@ -115,3 +137,6 @@ export function finishSteps(project: P, steps: GuideStep[], names: { board?: str
   const prepare = out.find((s) => s.id === "prepare"); if (prepare) prepare.tools = [...new Set([...prepare.tools, ...out.flatMap((s) => s.tools)])];
   return linux ? out : explainFirst(project, out, names.board);
 }
+
+/** 보드의 USB 단자 모양. 카드가 아는 보드만 말하고, 판매처마다 다른 보드(ESP32 개발 보드)는 지어내지 않는다 */
+export const usbPort = (project: Pick<LocalProject, "build">): string | null => { const b = project.build?.blueprint.components.find((c) => findCard(c.catalogId)?.type === "board" || c.type === "board"), card = findCard(b?.catalogId); return card?.interface.some((x) => /^USB-?C/i.test(x)) || /m5stick|xiao|atoms3/i.test(`${b?.catalogId ?? ""} ${b?.valueOrModel ?? ""}`) ? "USB-C" : null; };

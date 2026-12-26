@@ -92,7 +92,7 @@ export function symptoms(catalogId: string | undefined, board: BoardFlash | null
 }
 
 /** 코드를 만들기(돈을 내기) 전에 보여 줄 큰 줄거리: 무엇이 있어야 하고, 몇 단계이고, 얼마나 걸리는지. 숫자는 실제 순서(ideSteps)에서 센다 */
-const OUTLINE: Array<[string, string]> = [["install", "프로그램 깔기"], ["core", "보드 파일 받기"], ["library", "화면 파일 받기"], ["plug", "케이블 꽂기"], ["select", "보드 고르기"], ["paste", "코드 넣기"], ["upload", "올리기"]];
+const OUTLINE: Array<[string, string]> = [["install", "프로그램 깔기"], ["core", "보드 파일(내 보드를 알아보게 하는 파일) 받기"], ["library", "화면 파일(화면에 글을 쓰게 하는 파일) 받기"], ["plug", "케이블 꽂기"], ["select", "보드 고르기"], ["paste", "코드 넣기"], ["upload", "올리기"]];
 export type UploadOutline = { needs: string[]; steps: string[]; count: number; time: string; noComputer: string };
 export function uploadOutline(catalogId: string | undefined, here: boolean): UploadOutline {
   if (here) return { needs: ["컴퓨터(크롬·엣지)", "USB 데이터 케이블"], steps: ["케이블 꽂기", "보드 고르기", "올리기"], count: 3, time: "10분쯤", noComputer: "휴대폰으로는 못 올려요. 컴퓨터가 없으면 빌려서 이 주소를 열어요." };

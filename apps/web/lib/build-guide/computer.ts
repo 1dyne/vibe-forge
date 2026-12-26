@@ -1,6 +1,6 @@
 import type { AssemblyStep, CircuitComponent, LocalProject } from "../project-types";
 import { INTERFACE_LABEL, linuxOf } from "../unit-setup";
-import { deviceCodeMade, HELPER_ACCOUNTS, HELPER_LINUX_AUTOSTART, HELPER_LINUX_INSTALL, HELPER_LINUX_STATUS, HELPER_NAME, HELPER_STEP, isLanCable, SETUP_FILE, setupItemId, usesLan, wantsHelper } from "../linux-device";
+import { codeAboutOf, deviceCodeMade, HELPER_ACCOUNTS, HELPER_LINUX_AUTOSTART, HELPER_LINUX_INSTALL, HELPER_LINUX_STATUS, HELPER_NAME, HELPER_STEP, isLanCable, SETUP_FILE, setupItemId, usesLan, wantsHelper } from "../linux-device";
 import { unitsOf, type DesignUnit } from "../units";
 import type { ComputerRole, GuideStep, HowTo } from "./types";
 
@@ -68,7 +68,7 @@ export type ComputerPlan = {
   /** 사람이 채울 비밀 값이 있다 */ secrets: boolean; /** 그 칸의 이름과 쓰는 곳 */ slots: Array<{ name: string; purpose: string; how: string }>;
   /** 달그락 연결 앱(터미널 도우미)을 돌리는 기기 */ helper: boolean;
   /** 바탕 화면이 있는 운영체제를 쓴다 */ desktop: boolean;
-  /** 기기에서 돌릴 프로그램이 만들어졌다 */ codeMade: boolean;
+  /** 기기에서 돌릴 프로그램이 만들어졌다 */ codeMade: boolean; /** 그 프로그램이 하는 일 한 문장(코드 맨 위의 설명에서 읽은 것) */ codeAbout?: string;
   /** 설정 파일(파일 하나)의 작업대 id */ setupItem: string;
   /** 방열판과 고무 발이 함께 드는 라즈베리 파이 5 공식 케이스 */ officialCase: boolean;
   hasCase: boolean; hasFan: boolean; hasStorage: boolean; hasReader: boolean;
@@ -111,9 +111,9 @@ export function computerPlan(project: P): ComputerPlan | null {
   const screen = [...blueprint.components.map((c) => c.valueOrModel), ...(project.buildPlan?.modules ?? []).map((m) => m.part)].some((t) => /터치\s*(스크린|디스플레이|화면)|hdmi|모니터|dsi/i.test(t));
   const caseParts = parts.filter((p) => p.kind === "case");
   return {
-    unit, parts, wiredRefs, nameOf: (ref) => byRef.get(ref) ?? null, ...linux, helper, desktop: helper || screen, codeMade: deviceCodeMade(project), setupItem: setupItemId(unit.id),
+    unit, parts, wiredRefs, nameOf: (ref) => byRef.get(ref) ?? null, ...linux, helper, desktop: helper || screen, codeMade: deviceCodeMade(project), codeAbout: codeAboutOf(project, unit.id), setupItem: setupItemId(unit.id),
     officialCase: caseParts.some((p) => OFFICIAL_CASE.test(p.model)) && /5$/.test(parts[0].name),
-    hasCase: caseParts.length > 0, hasFan: has("fan") || caseParts.some((p) => caseHasFan(p.model)), hasStorage: true, hasReader: has("card_reader")
+    hasCase: caseParts.length > 0, hasFan: has("fan") || caseParts.some((p) => caseHasFan(p.model) || /* 파이 5 공식 케이스에는 언제나 팬이 들어 있다 */ (OFFICIAL_CASE.test(p.model) && /5$/.test(parts[0].name))), hasStorage: true, hasReader: has("card_reader")
   };
 }
 
@@ -224,6 +224,10 @@ export function fixComputerOrder<T extends Pick<GuideStep, "id" | "role" | "kind
 /** Raspberry Pi Imager 공식 내려받기 (raspberrypi.com) */
 export const IMAGER_URL = "https://www.raspberrypi.com/software/";
 const USER = "<사용자이름>";
+/** 명령 속 이름 자리를 바꾸는 말. 이름 자리가 있는 줄마다 같은 말로 한다 */
+const CHANGE_USER = `${USER} 자리는 <와 >까지 지우고 카드를 만들 때 정한 사용자 이름으로 바꿔요.`;
+/** 기기를 껐다 켠 뒤에는 글자 창이 끊겨 있다: 다시 들어가는 줄 */
+const reconnect = (plan: Pick<ComputerPlan, "hostname">, after = "기기를 껐다 켰으면 글자 창이 끊겨 있어요."): HowTo["items"][number] => ({ text: `${after} 노트북의 글자 창에서 아래를 쳐서 다시 들어가요. ${CHANGE_USER} 비밀번호도 다시 쳐요.`, copy: `ssh ${USER}@${plan.hostname}.local` });
 
 const boardOf = (plan: ComputerPlan) => plan.unit.board.replace(/\s*\(.*\)$/, "").replace(/\s*\d+\s*GB\b/i, "").trim();
 
@@ -255,8 +259,8 @@ export function loginHowTo(plan: ComputerPlan): HowTo {
       { text: "전원을 꽂고 2~3분 기다려요. 처음 켤 때는 오래 걸려요." },
       { text: "노트북에서 터미널을 열어요. 윈도우는 시작 메뉴에서 PowerShell, 맥은 터미널을 찾아요." },
       { text: "글은 복사해서 붙여 넣으면 돼요. 윈도우 PowerShell은 창 안에서 마우스 오른쪽 단추, 맥은 ⌘V를 눌러요. 붙인 뒤 Enter를 눌러요." },
-      { text: "아래를 붙여 넣어 기기가 보이는지 봐요. 답이 줄줄이 오면 보이는 거예요. Ctrl+C로 멈춰요.", copy: `ping ${plan.hostname}.local` },
-      { text: `아래를 쳐서 들어가요. ${USER} 자리는 <와 >까지 지우고 카드를 만들 때 정한 사용자 이름으로 바꿔요.`, copy: `ssh ${USER}@${plan.hostname}.local` },
+      { text: "아래를 붙여 넣어 기기가 보이는지 봐요. 답이 줄줄이 오면 보이는 거예요. 계속 나오면 Ctrl+C로 멈춰요.", copy: `ping ${plan.hostname}.local` },
+      { text: `아래를 쳐서 들어가요. ${CHANGE_USER}`, copy: `ssh ${USER}@${plan.hostname}.local` },
       { text: "처음에는 이 기기를 믿을지 물어요. yes를 치고 Enter를 눌러요." },
       { text: "비밀번호를 물으면 카드를 만들 때 정한 비밀번호를 치고 Enter를 눌러요. 치는 동안 글자가 안 보여도 들어가고 있어요." }
     ],
@@ -287,7 +291,9 @@ export function desktopHowTo(plan: ComputerPlan): HowTo {
     needs: HELPER_ACCOUNTS.slice(0, 1),
     items: [
       { text: "기기에 들어간 글자 창에서 바탕 화면 나눠 보기를 켜요.", copy: "rpi-connect on" },
-      { text: "아래를 치면 주소가 하나 나와요. 그 주소를 노트북 브라우저에서 열고 Raspberry Pi 계정으로 로그인해요. 계정이 없으면 거기서 무료로 만들어요.", copy: "rpi-connect signin" },
+      { text: "아래를 치면 https로 시작하는 주소가 하나 나와요.", copy: "rpi-connect signin" },
+      { text: "그 주소를 마우스로 끌어 고르고 복사해요. 윈도우 PowerShell은 고른 채 마우스 오른쪽 단추, 맥은 ⌘C예요. 노트북 브라우저 맨 위의 주소 칸에 붙여 넣고 Enter를 눌러요." },
+      { text: "열린 화면에서 Raspberry Pi 계정으로 로그인해요. 계정이 없으면 거기서 무료로 만들어요." },
       { text: `노트북 브라우저에서 Raspberry Pi Connect를 열어요. '${plan.hostname}' 옆의 Connect via에서 Screen sharing을 누르면 기기의 바탕 화면이 보여요.`, link: { url: "https://connect.raspberrypi.com/", label: "Raspberry Pi Connect 열기 (공식)" } }
     ],
     fallback: { title: "바탕 화면이 안 보이면", items: [
@@ -315,8 +321,8 @@ export function signinHowTo(): HowTo {
 }
 /** 만든 코드를 파일 하나로 옮겨 돌리는 줄 */
 const codeItems = (plan: ComputerPlan): HowTo["items"] => [
-  { text: `대장이 만든 프로그램도 깔아요. 이 기기가 스스로 할 일이 들어 있어요. 안 깔아도 ${HELPER_NAME}은 돌아요. 노트북에 파일을 내려받아요.`, file: { itemId: plan.setupItem, name: SETUP_FILE } },
-  { text: `노트북에서 글자 창을 하나 더 열고 아래를 쳐서 파일을 기기로 옮겨요. 파일은 노트북의 '다운로드' 폴더에 있어요. ${USER} 자리는 내 사용자 이름으로 바꿔요.`, os: { win: `scp "$HOME\\Downloads\\${SETUP_FILE}" ${USER}@${plan.hostname}.local:`, mac: `scp ~/Downloads/${SETUP_FILE} ${USER}@${plan.hostname}.local:` } },
+  { text: `대장이 만든 프로그램도 깔아요. ${plan.codeAbout ? `하는 일: ${plan.codeAbout}` : "이 기기가 스스로 할 일이 들어 있어요."} 안 깔아도 ${HELPER_NAME}은 돌아요. 노트북에 파일을 내려받아요.`, file: { itemId: plan.setupItem, name: SETUP_FILE } },
+  { text: `노트북에서 글자 창을 하나 더 열고 아래를 쳐서 파일을 기기로 옮겨요. 파일은 노트북의 '다운로드' 폴더에 있어요. ${CHANGE_USER} 비밀번호를 물으면 카드를 만들 때 정한 비밀번호를 쳐요.`, os: { win: `scp "$HOME\\Downloads\\${SETUP_FILE}" ${USER}@${plan.hostname}.local:`, mac: `scp ~/Downloads/${SETUP_FILE} ${USER}@${plan.hostname}.local:` } },
   { text: "앞에서 기기에 들어간 글자 창으로 돌아가 아래를 쳐요. 몇 분 걸리고, 맨 끝에 '다 됐어요'가 보이면 돼요.", copy: `bash ${SETUP_FILE}` },
   ...(plan.slots.length ? [{ text: `비밀 값 칸을 채워요. ${plan.slots.map((x) => `${x.name}: ${x.purpose}`).join(" · ")}. 아래를 쳐서 = 뒤에 값을 넣고 Ctrl+O, Enter, Ctrl+X로 저장해요. 비워 두면 그 값을 쓰는 일은 하지 않아요.`, copy: "nano ~/dalgeurak/secrets.env" }] : [])
 ];
@@ -328,11 +334,11 @@ export function setupHowTo(plan: ComputerPlan): HowTo {
     items: [{ text: "아래의 '코드 만들기'를 눌러요. 다 되면 기기에 넣을 파일 하나와 넣는 순서가 여기에 나와요." }]
   };
   return {
-    intro: ["만든 프로그램과 설정이 파일 하나에 들어 있어요. 기기로 옮겨 한 번 돌리면 끝나요."],
+    intro: [`만든 프로그램과 설정이 파일 하나에 들어 있어요. ${plan.codeAbout ? `하는 일: ${plan.codeAbout} ` : ""}기기로 옮겨 한 번 돌리면 끝나요.`],
     items: [
       { text: "노트북에 파일을 내려받아요.", file: { itemId: plan.setupItem, name: SETUP_FILE } },
       { text: "노트북에서 터미널을 새로 열고, 내려받은 폴더로 가요.", copy: "cd ~/Downloads" },
-      { text: `아래를 쳐서 파일을 기기로 옮겨요. ${USER} 자리는 내 사용자 이름으로 바꾸고, 비밀번호를 물으면 쳐요.`, copy: `scp ${SETUP_FILE} ${USER}@${plan.hostname}.local:` },
+      { text: `아래를 쳐서 파일을 기기로 옮겨요. ${CHANGE_USER} 비밀번호를 물으면 카드를 만들 때 정한 비밀번호를 쳐요.`, copy: `scp ${SETUP_FILE} ${USER}@${plan.hostname}.local:` },
       { text: "앞에서 기기에 들어간 글자 창으로 돌아가 아래를 쳐요. 몇 분 걸리고, 맨 끝에 '다 됐어요'가 보이면 돼요.", copy: `bash ${SETUP_FILE}` },
       ...(plan.secrets ? [{ text: "아래를 쳐서 비밀 값을 채우고 Ctrl+O, Enter, Ctrl+X로 저장해요. 값은 이 기기 안에만 있어요.", copy: "nano ~/dalgeurak/secrets.env" }] : []),
       ...(plan.interfaces.length ? [{ text: `아래를 치고 3 Interface Options에서 ${plan.interfaces.join(", ")}를 켜요.`, copy: "sudo raspi-config" }] : []),
@@ -359,12 +365,12 @@ export function roleText(role: ComputerRole, plan: ComputerPlan): Text {
   const lan = plan.parts.some((p) => p.kind === "lan");
   const adapter = `전원 어댑터의 USB-C 선을 ${board}의 전원 단자(USB-C)에 꽂고, 어댑터를 콘센트에 꽂아요.`;
   switch (role) {
-    case "layout": return { title: "꺼내 놓기", action: "상자에 든 것을 모두 꺼내 이름표와 맞춰 봐요.", ...(plan.officialCase ? { lines: ["상자에 든 것을 모두 꺼내 이름표와 맞춰 봐요.", "케이스는 조각 여러 개가 끼워져 있어요. 뚜껑과 팬을 바닥 틀에서 떼어 놓아요.", "케이스 상자의 작은 방열판과 고무 발도 버리지 않고 옆에 둬요. 방열판은 보드에, 고무 발은 바닥 밑에 붙여요."] } : plan.hasCase ? { lines: ["상자에 든 것을 모두 꺼내 이름표와 맞춰 봐요.", "케이스는 조각 수가 상품마다 달라요. 이름표에 없는 조각도 버리지 않고 옆에 둬요. 작은 은색 방열판이 있으면 보드를 얹을 때 써요."] } : {}), doneLook: "빠진 것이 없어요.", mistake: "보드는 가장자리를 잡아요. 금속 핀과 칩을 손으로 누르지 않아요.", minutes: 5 };
+    case "layout": return { title: "꺼내 놓기", action: "상자에 든 것을 모두 꺼내 이름표와 맞춰 봐요.", ...(plan.officialCase ? { lines: ["상자에 든 것을 모두 꺼내 이름표와 맞춰 봐요.", ...(plan.hasFan ? ["케이스는 세 조각이 끼워져 있어요. 맨 위의 뚜껑, 가운데의 팬 틀(팬이 달린 조각), 바닥이에요. 위에서부터 하나씩 떼어 놓아요."] : ["케이스는 조각 여러 개가 끼워져 있어요. 뚜껑을 바닥 틀에서 떼어 놓아요."]), "케이스 상자의 작은 방열판과 고무 발도 버리지 않고 옆에 둬요. 방열판은 보드에, 고무 발은 바닥 밑에 붙여요."] } : plan.hasCase ? { lines: ["상자에 든 것을 모두 꺼내 이름표와 맞춰 봐요.", "케이스는 조각 수가 상품마다 달라요. 이름표에 없는 조각도 버리지 않고 옆에 둬요. 작은 은색 방열판이 있으면 보드를 얹을 때 써요."] } : {}), doneLook: "빠진 것이 없어요.", mistake: "보드는 가장자리를 잡아요. 금속 핀과 칩을 손으로 누르지 않아요.", minutes: 5 };
     case "os_image": return { title: "카드에 운영체제 넣기", action: "노트북에서 microSD 카드에 운영체제를 넣어요.", doneLook: "쓰기가 끝났다는 창이 떠요.", mistake: "쓰다가 오류가 나면 카드를 뺐다가 끝까지 다시 꽂고, 다른 USB 구멍에 꽂아 봐요.", minutes: 20 };
     case "insert_card": return { title: "카드 꽂기", action: `${board}를 뒤집어, 밑면 가장자리의 카드 자리에 microSD 카드를 끝까지 밀어 넣어요.`, lines: [`${board}를 뒤집어요. 밑면 한쪽 끝에 얇은 금속 카드 자리가 있어요.`, "카드의 금색 면이 보드를 보게 해서 끝까지 밀어 넣어요."], doneLook: "카드가 보드 밖으로 조금만 나와 있어요.", mistake: "카드가 안 들어가면 뒤집혔어요. 억지로 밀지 않아요.", minutes: 2 };
     case "seat_board": return { title: "보드 얹기", action: `케이스 바닥 틀에 ${board}를 얹어요.`, lines: [...heatsinkLine(plan), `케이스 바닥 틀에 ${board}를 얹어요.`, "주황으로 표시한 단자들이 케이스의 구멍에 오게 맞춰요."], doneLook: "보드가 흔들리지 않고 단자들이 구멍에 맞아요.", mistake: "보드가 뜨면 방향이 틀렸어요. 단자가 구멍 쪽을 향하는지 봐요.", minutes: 3 };
     case "fan_cable": return { title: "팬 선 꽂기", action: "팬 선의 작은 커넥터를 보드의 FAN 단자에 끝까지 꽂아요.", lines: ["보드에서 FAN 단자를 찾아요. 핀이 두 줄로 선 곳과 USB 단자 사이의 작은 단자예요. 작은 보호 덮개가 끼워져 있으면 손톱으로 위로 뽑아요.", "팬 선의 작은 커넥터를 그 단자에 끝까지 꽂아요."], doneLook: "커넥터가 비스듬하지 않게 끝까지 들어갔어요.", mistake: "안 들어가면 커넥터를 뒤집어 봐요. 한 방향으로만 들어가요.", minutes: 2 };
-    case "close_lid": return { title: "뚜껑 닫기", action: "뚜껑을 위에 맞추고 네 모서리를 눌러 끼워요.", doneLook: "뚜껑이 뜨지 않아요.", mistake: "안 닫히면 팬 선이 틈에 끼었는지 봐요.", minutes: 2 };
+    case "close_lid": return { title: "뚜껑 닫기", action: "뚜껑을 위에 맞추고 네 모서리를 눌러 끼워요.", ...(plan.officialCase && plan.hasFan ? { lines: ["팬 틀(팬이 달린 조각)을 먼저 얹어요. 팬 선이 틈에 끼지 않게 안으로 넣고, 네 모서리를 눌러 바닥에 끼워요.", "그다음 뚜껑을 팬 틀 위에 맞추고 눌러 덮어요."] } : {}), doneLook: "뚜껑이 뜨지 않아요.", mistake: "안 닫히면 팬 선이 틈에 끼었는지 봐요.", minutes: 2 };
     case "power": return { title: lan ? "랜선·전원 꽂기" : "전원 꽂기", action: lan ? "랜선을 기기의 랜 단자와 공유기의 빈 구멍에 꽂아요." : adapter, ...(lan ? { lines: ["랜선을 기기의 랜 단자와 공유기의 빈 구멍에 꽂아요.", adapter] } : {}), doneLook: "보드의 초록 불이 깜빡여요.", mistake: "빨간 불만 켜지면 전원을 뽑고 microSD 카드가 끝까지 꽂혔는지 봐요.", minutes: lan ? 4 : 2 };
     case "login": return { title: "노트북에서 들어가 보기", action: "노트북의 글자 창에서 이 기기로 들어가요.", doneLook: `글자 창의 맨 앞에 ${plan.hostname}이 보여요.`, mistake: `기기를 찾을 수 없다고 나오면 ${plan.wifi ? "노트북이 같은 집 와이파이에 붙어 있는지" : "노트북이 같은 공유기에 붙어 있는지, 랜 단자 옆 불이 켜졌는지"} 봐요.`, minutes: 10 };
     case "setup": return plan.helper
@@ -401,7 +407,8 @@ export function helperTryHowTo(plan: ComputerPlan): HowTo {
     { text: `노트북이나 다른 컴퓨터에서 켜 둔 ${HELPER_NAME}이 있으면 꺼요. 그래야 이 기기만 남아요.` },
     { text: "이 단계의 연결 표시가 '연결됨'인지 봐요." },
     { text: "대장에게 짧게 말을 걸어 답이 오는지 봐요. 답만 보고는 어느 기기가 했는지 알 수 없어요. 다음 줄에서 확인해요." },
-    { text: "글자 창에서 아래를 쳐서 기기를 꺼요. 1~2분 뒤 '연결됨'이 사라지면, 이어져 있던 것은 이 기기예요. 꺼져 있을 때 오는 답은 달그락 잔액으로 한 답이에요.", copy: "sudo poweroff" },
+    reconnect(plan),
+    { text: "글자 창의 맨 앞에 기기 이름이 보이면 아래를 쳐서 기기를 꺼요. 1~2분 뒤 '연결됨'이 사라지면, 이어져 있던 것은 이 기기예요. 꺼져 있을 때 오는 답은 달그락 잔액으로 한 답이에요.", copy: "sudo poweroff" },
     { text: "전원 선을 뽑았다 다시 꽂아요. 3분쯤 뒤 '연결됨'이 돌아오면 끝이에요." }
   ] };
 }

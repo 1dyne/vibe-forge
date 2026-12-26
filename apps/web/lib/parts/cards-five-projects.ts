@@ -707,7 +707,7 @@ export const FIVE_PROJECT_CARDS: PartCard[] = [
       pin("VCC", ["power_in"], { aliases: ["VDD"] }), pin("GND", ["ground"], { aliases: ["VSS"] }), pin("SDA", ["i2c_sda"]), pin("SCL", ["i2c_scl"]), pin("OE", ["gpio"]),
       pin("V+", ["power_in"], { aliases: ["VSERVO", "SERVO_V", "PWRIN"], maxV: 6 }),
       ...Array.from({ length: 16 }, (_, n) => pin(`LED${n}`, ["signal"], { aliases: [`PWM${n}`, `CH${n}`, `${n}`] }))
-    ], dimensionsMm: [62.5, 25.4, 3], renderer: fallback,
+    ], pinOrder: ["GND", "OE", "SCL", "SDA", "VCC", "V+"], dimensionsMm: [62.5, 25.4, 3], renderer: fallback,
     warnings: [
       "칩 전원(VCC)과 서보 전원(V+)은 다른 줄이에요. 서보 전원은 라즈베리파이의 5V 핀이 아니라 따로 준비한 5V에서 받고, GND만 함께 이어요.",
       "주소는 A0~A5 납땜 점퍼로 정해요. 모두 열려 있으면 0x40이에요. 한 버스에 62개까지 달 수 있어요.",

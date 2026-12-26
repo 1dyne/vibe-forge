@@ -51,6 +51,8 @@ export type PartCard = {
   // Passive parts that must sit in series with something (e.g. an LED).
   needsSeriesResistor?: boolean;
   isMotor?: boolean;
+  /** 핀 머리에 인쇄된 차례(위에서 아래로). 파는 곳마다 차례가 다른 모듈에는 적지 않는다: 그림이 차례를 말하면 전원을 거꾸로 꽂는다 */
+  pinOrder?: string[];
 };
 
 const VERIFIED = "2026-11-02";

@@ -64,7 +64,7 @@ function parallel(long: number): Stage {
 /** 줄마다 한 장. power: 전원을 꽂은 책상 그림(글이 전원을 꽂으라고 할 때) */
 export function hornStage(step: GuideStep, power: () => Stage | null): Stage | null {
   if (step.horn !== "fit" && step.horn !== "center") return null;
-  const lines = step.lines ?? [step.action], said = /날개가 (\d+)mm/.exec(lines.join(" "))?.[1], long = said ? Number(said) : step.horn === "fit" ? 34 : 18;
+  const lines = step.lines ?? [step.action], said = /(\d+)mm보다 길면/.exec(lines.join(" "))?.[1], long = said ? Number(said) : step.horn === "fit" ? 34 : 18;
   const list = lines.map((l) => (step.horn === "fit" ? (/니퍼/.test(l) ? cut(long) : /축에/.test(l) ? on(long) : pick()) : /전원을 꽂고/.test(l) ? power() ?? sweep(long) : /양쪽 끝/.test(l) ? sweep(long) : parallel(long)));
   return { ...list[0], lines: list };
 }
