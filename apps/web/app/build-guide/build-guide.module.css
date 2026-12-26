@@ -3,7 +3,7 @@
   --bg: #f3f8f6; --card: #ffffff; --ink: #182321; --muted: #5a6c68; --line: #dbe8e4; --soft: #eaf5f2;
   --mint: #9dd2c8; --mint-ink: #12332d; --mint-deep: #2f7d70; --warn: #8a5a12; --warn-bg: #fdf3df; --danger: #a8413c; --danger-bg: #fbe9e6;
   --bgd-bg: #f1f8f6; --bgd-card: #ffffff; --bgd-ink: #1f2e2b; --bgd-muted: #5a6c68; --bgd-line: #cfe0db;
-  color: var(--ink); background: var(--bg); display: grid; gap: 12px; padding: 12px; max-width: 560px; margin: 0 auto; font-size: 15px; line-height: 1.5;
+  color: var(--ink); background: var(--bg); display: grid; gap: 12px; padding: 12px; max-width: 720px; margin: 0 auto; /* 숨은 글(.sr)이 구르는 칸 밖으로 넘쳐 화면 전체를 밀지 않게 */ position: relative; font-size: 15px; line-height: 1.5;
 }
 .root[data-theme="dark"] {
   --bg: #101615; --card: #1a2321; --ink: #e8f1ef; --muted: #9db0ab; --line: #2e3b38; --soft: #1f2c29;
@@ -41,12 +41,14 @@
 .count { margin-left: auto; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .phase { font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 2px 8px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
 .phaseRow { list-style: none; padding: 10px 0 4px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
-.root h2 { word-break: keep-all; }
+.root h2 { word-break: keep-all; text-wrap: balance; }
+/* 다시 보는 카드는 배지가 둘이라 좁은 화면에서 제목이 네 줄로 꺾인다 */
+@media (max-width: 699px) { .step[data-review="true"] .phase { display: none; } }
 .badge { flex-shrink: 0; white-space: nowrap; font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 2px 8px; background: var(--warn-bg); color: var(--warn); display: inline-flex; gap: 4px; align-items: center; }
 .picture { background: var(--bgd-bg); border-block: 1px solid var(--line); position: relative; }
 .svg svg { display: block; width: 100%; height: auto; max-height: 46vh; }
 /* 단계 그림(3D): 전화기에서는 카드 너비 그대로, 높이는 화면의 절반을 넘지 않는다 */
-.scene3d, .sceneBody { position: relative; width: 100%; height: min(40vh, 340px); min-height: 230px; overflow: hidden; touch-action: pan-y pinch-zoom; --paper: #fff; background: #e9e5dd; }
+.scene3d, .sceneBody { position: relative; width: 100%; height: min(37vh, 340px); min-height: 230px; overflow: hidden; touch-action: pan-y pinch-zoom; --paper: #fff; background: #e9e5dd; }
 .sceneBody { background: radial-gradient(120% 90% at 50% 20%, #fff 0%, #eaf2f0 70%, #dde9e6 100%); }
 .scene3d canvas, .sceneBody canvas { display: block; width: 100% !important; height: 100% !important; }
 .sceneBody > div:not(.sceneSwitch) { position: absolute; inset: 0; }
@@ -67,11 +69,11 @@
 .picture[data-big="true"] .sceneTools, .picture[data-big="true"] .sceneSwitch { top: calc(16px + env(safe-area-inset-top)); left: 12px; }
 .root .sceneCaption { position: absolute; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 3; margin: 0; padding: 10px 14px; border-radius: 12px; background: #fffffff2; color: #182321; font-size: 15px; font-weight: 600; line-height: 1.5; text-align: center; word-break: keep-all; pointer-events: none; }
 .badge[data-done="true"] { background: var(--soft); color: var(--mint-deep); }
-@media (min-width: 700px) { .scene3d, .sceneBody { height: min(52vh, 420px); } }
+@media (min-width: 700px) { .scene3d, .sceneBody { height: min(40vh, 460px); } }
 @media (prefers-reduced-motion: reduce) { .sceneWait { animation: none; } }
 /* 할 일은 그림 위에: 그림이 길어도 무엇을 하는지가 먼저 보인다 */
 .lead { padding: 0 14px 12px; display: grid; gap: 8px; }
-.body { padding: 12px 14px 4px; display: grid; gap: 10px; }
+.body { padding: 12px 14px 20px; display: grid; gap: 10px; }
 .action { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.45; word-break: keep-all; }
 .dots { display: flex; gap: 5px; align-items: center; }
 .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--line); }
@@ -94,6 +96,11 @@
 /* 다시 보는 단계: 누를 것이 급하지 않으니 글을 가리지 않게 제자리에 둔다 */
 .step[data-review="true"] .actions { position: static; }
 .step[data-long="true"] .actions { position: static; }
+/* 붙어 있는 단추 줄 밑으로 글이 이어지면 흐려져 보인다. 끝까지 내리면 마지막 줄과 단추 사이가 떨어진다 */
+.step .actions::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 18px; background: linear-gradient(to top, var(--card), transparent); pointer-events: none; }
+.step[data-review="true"] .actions, .step[data-long="true"] .actions { position: relative; }
+/* 넓은 화면: 카드 한 장이 다 보이니 단추를 띄우지 않는다 */
+@media (min-width: 700px) { .step .actions { position: relative; } .step .actions::before { content: none; } }
 .root .btn { min-height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-weight: 700; font-size: 15px; }
 .root .btn:disabled { opacity: .5; cursor: default; }
 .root .primary { background: var(--mint); border-color: var(--mint); color: var(--mint-ink) !important; }

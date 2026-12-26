@@ -137,7 +137,9 @@ export function wornConcept(concepts: ConceptSketch[] | undefined): ConceptSketc
   return hit ?? null;
 }
 
-export default function StepPicture({ scene, step, picture, projectId, concepts, regions, revision, howto, role, caption }: {
+export default function StepPicture({ scene, step, picture, projectId, concepts, regions, revision, howto, role, caption, line = 0 }: {
+  /** 여러 줄로 넘기는 단계의 지금 줄: 줄마다 다른 그림이 있으면 그것을 보인다 */
+  line?: number;
   /** 크게 볼 때 그림 위에 함께 보일 이 단계의 할 일 */
   caption?: string;
   /** 노트북에서 하는 단계의 따라 하기 카드 */
@@ -184,7 +186,7 @@ export default function StepPicture({ scene, step, picture, projectId, concepts,
     <div className={s.picture} data-how={altStep ? "bench" : how} data-big={big && three}>
       {altStep && altScene && <BenchStage scene={altScene} step={altStep} big={big} onFail={() => setFailed(true)} />}
       {how === "bench" && <BenchStage scene={scene!} step={step!} big={big} onFail={() => setFailed(true)} />}
-      {how === "computer" && (step?.computer || step?.stage) && <ComputerStage input={step.computer} stage={step.stage} stepId={step.stepId} big={big} onFail={() => setFailed(true)} />}
+      {how === "computer" && (step?.computer || step?.stage) && <ComputerStage input={step.computer} stage={step.stage?.lines?.[line] ?? step.stage} stepId={step.stepId} big={big} onFail={() => setFailed(true)} />}
       {how === "flat" && <FlatStage scene={scene!} step={step!} />}
       {how === "body" && <BodyStage shape={shape} concept={concept} step={step!} projectId={projectId ?? ""} regions={regions ?? []} inner={scene?.inner ?? []} onFail={() => setFailed(true)} />}
       {/* 그림은 서버가 회로 기록에서 만든 SVG다(글자는 모두 이스케이프됨, 바깥 그림 없음) */}

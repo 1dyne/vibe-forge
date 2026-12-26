@@ -12,6 +12,7 @@ import type { ComputerRole, GuidePin, GuideStep, StepKind, WireColor } from "./t
 import { computerPlan } from "./computer";
 import { computerStage, DEFAULT_CASE, PI5, type CaseSize, type ComputerView, type Stage, type StageInput } from "../bench/computer-models";
 import { bodyStage } from "./body-stage";
+import { bodyLines, mountedBy } from "./body-lines";
 import { wireStages } from "./wire-stage";
 
 // 만들기 단계 → 3D 장면.
@@ -303,6 +304,7 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
   const done = { seated: false, closed: false, cardIn: false };
   let bodyCount = 0;
   const hasWorn = (project.concepts ?? []).some((c) => c.kind === "3d" && (!!c.mannequinMm || (c.assets ?? []).some((a) => /^human\//.test((a as { asset?: string }).asset ?? "") || /사람|몸|human|body/i.test(a.name))));
+  const mounted = new Set<string>(), ownStage = new Set<string>();
   for (const step of steps) {
     const kind = sceneKindOf(step, { wearable, worn: hasWorn, known });
     const scene: StepScene = { stepId: step.id, kind, bench: null, focus: [], pins: [], labels: [], flat: null, ...(kind === "body" && regionOf(project, step) ? { regionId: regionOf(project, step)! } : {}) };
@@ -384,7 +386,10 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
       scene.flat = { placed: [...seated], fresh: wanted, wires: [...wiresSoFar], activePins: [] };
     }
     // 부품 자리를 못 잡았으면(회로가 비었다) 그림 한 장으로
-    if (kind === "body") { const stage = bodyStage({ project, step, ordinal: bodyCount++ }); if (stage) scene.stage = stage; }
+    const lined = step.views?.length ? bodyLines(project, step, mounted) : null;
+    if (lined) { scene.stage = lined; ownStage.add(step.id); bodyCount++; }
+    else if (kind === "body") { const stage = bodyStage({ project, step, ordinal: bodyCount++, mounted }); if (stage) scene.stage = stage; }
+    for (const v of step.views ?? []) for (const r of mountedBy(v, step.regionId)) mounted.add(r);
     if (scene.bench == null && kind !== "body" && kind !== "worn") scene.kind = "picture";
     out[step.id] = scene;
   }
@@ -392,7 +397,7 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
   // 도형 장면이 있는 단계는 그것으로 보인다. 책상 장면(bench)과 평면 그림은 3D를 못 쓸 때와 납땜 설계를 위해 그대로 둔다
   let drawn: Record<string, Stage> = {};
   try { drawn = wireStages(project as LocalProject, steps, { wearable }); } catch (e) { console.error(e); }
-  for (const [id, stage] of Object.entries(drawn)) if (out[id]) out[id].stage = stage;
+  for (const [id, stage] of Object.entries(drawn)) if (out[id] && !ownStage.has(id)) out[id].stage = stage;
   // 컴퓨터의 써 보기: 뚜껑을 닫고 전원을 꽂은 모습 그대로
   const lit = steps.map((s) => out[s.id]?.computer).find((c) => c?.view === "power"), last = steps.find((s) => s.kind === "tryout" && out[s.id]);
   if (lit && last) { const st = computerStage(lit); out[last.id].stage = { ...st, view: "tryout", fit: true, items: st.items.map(({ from: _from, ...i }) => i), arrows: [], marks: [], labels: [{ at: [st.look.center[0], st.look.center[1], st.look.center[2] + 34], text: "쓸 자리에 두고 써 봐요", tone: "part" }] }; }

@@ -42,11 +42,11 @@ function linuxBasis(project: P) {
 export function guideBasis(project: P): string {
   const profile = project.workflow?.profile;
   return hash(JSON.stringify({
-    v: 4, linux: linuxBasis(project), minutes: project.buildGuide?.options?.sessionMinutes, method: project.buildPlan?.connection.method, carry: previousBlueprint(project)?.version,
+    v: 5, linux: linuxBasis(project), minutes: project.buildGuide?.options?.sessionMinutes, method: project.buildPlan?.connection.method, carry: previousBlueprint(project)?.version,
     plan: project.buildPlan?.modules?.map((m) => m.part), components: project.build?.blueprint.components, nets: project.build?.blueprint.nets, behavior: project.build?.blueprint.firmware?.behavior,
     assembly: project.assembly?.steps, parts: project.assembly?.parts.map((p) => [p.ref, p.catalogId]),
     regions: project.housing?.regions.map((r) => [r.id, r.name, r.method, r.join, r.easy, r.prepared, r.timeHours, r.shapeRefs, r.material.thicknessMm]), order: project.housing?.assemblyOrder, printer: project.housing?.printer?.bedMm,
-    shape: project.productForm?.shape, power: project.power?.source, domains: project.scope?.domains, skin: project.housing?.environment.skinContact,
+    shape: project.productForm?.shape, inner: project.productForm?.internals, features: project.productForm?.features, power: project.power?.source, domains: project.scope?.domains, skin: project.housing?.environment.skinContact,
     tools: profile?.tools, confirmed: profile?.toolsConfirmed, skill: profile?.solderingSkill, printer2: profile?.printerAccess, spaces: profile?.makerspaces?.map((m) => m.maxPrintMm),
     tests: (project.testPlan?.cases ?? []).filter((c) => !c.id.startsWith("bg-")).map((c) => [c.id, c.stage, c.title, c.do, c.expect])
   }));
@@ -194,7 +194,7 @@ export function viewBuildGuide(project: P): BuildView {
   const bought = [...(project.build?.blueprint.components ?? []).map((c) => c.valueOrModel), ...(project.buildPlan?.modules ?? []).map((m) => m.part)].map((n) => n.replace(/\s+/g, ""));
   return {
     state: "ready", sessions, finished: !current, openStuck,
-    today: now ? { sessionId: now.id, title: now.title, where: now.where, outcome: now.outcome, done: now.done, total: now.total, minutesLeft: now.steps.filter((s) => !FINISHED.has(s.status)).reduce((sum, s) => sum + s.minutes, 0), tools: now.tools, missingTools: missingTools(now.tools, project.workflow?.profile, now.where).filter((t) => !bought.some((name) => name.includes(t.replace(/\s+/g, "")))), print: printTrack ? { minutes: printTrack.minutes, finishesHere: !!printTrack.finishesHere, started: FINISHED.has(state.results[printTrack.stepIds[0]]?.status ?? "todo") } : null } : null,
+    today: now ? { sessionId: now.id, title: now.title, where: now.where, outcome: now.outcome, done: now.done, total: now.total, minutesLeft: now.steps.filter((s) => !FINISHED.has(s.status)).reduce((sum, s) => sum + s.minutes, 0), tools: now.tools, missingTools: missingTools(now.tools.filter((t) => !now.steps.filter((s) => s.tools.includes(t)).every((s) => s.optionalTools?.includes(t))), project.workflow?.profile, now.where).filter((t) => !bought.some((name) => name.includes(t.replace(/\s+/g, "")))), print: printTrack ? { minutes: printTrack.minutes, finishesHere: !!printTrack.finishesHere, started: FINISHED.has(state.results[printTrack.stepIds[0]]?.status ?? "todo") } : null } : null,
     current: current ? { step: current, total: views.length, sessionId: sessionOf(current).id, picture: stepDiagram(current, guide.print.jobs), symptoms: symptomsFor(current), stuck: openStuck.filter((s) => s.stepId === current.id).at(-1) ?? null, next: after ? { title: after.title, kind: after.kind } : null } : null
   };
 }

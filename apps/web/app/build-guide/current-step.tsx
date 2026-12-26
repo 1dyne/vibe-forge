@@ -68,7 +68,10 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
   // 단계가 넘어가거나 막힘을 보낸 뒤에는 이 카드의 머리가 보이는 자리로 온다 (처음 열 때는 화면 맨 위 그대로)
   const card = useRef<HTMLElement>(null);
   const shown = useRef<string | null>(null);
-  useEffect(() => { const mark = `${step.id}/${stuck?.id ?? ""}`; if (shown.current !== null && shown.current !== mark && card.current) toTop(card.current); shown.current = mark; }, [step.id, stuck?.id]);
+  useEffect(() => { const mark = `${step.id}/${stuck?.id ?? ""}`; if ((review || shown.current !== null) && shown.current !== mark && card.current) toTop(card.current); shown.current = mark;
+    // 다시 보기는 목록에서 눌러 여는 새 카드라 처음부터 머리로 온다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step.id, stuck?.id]);
   // 한 단계를 여러 줄로 넘길 때는 마지막 줄에서만 끝낸다. 다시 볼 때는 줄만 넘긴다
 
   const lastLine = !lines || line >= lines.length - 1;
@@ -91,10 +94,10 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
         <p className={s.action}>{lines ? lines[line] : step.action}</p>
         {lines && lines.length > 1 && <div className={s.dots} aria-label={`${line + 1}/${lines.length}`}>{lines.map((_, i) => <i key={i} data-on={i === line} />)}</div>}
       </div>
-      <StepPicture caption={lines ? lines[line] : step.action} scene={visual?.scene ?? null} step={visual?.scene?.steps[step.id] ?? null} picture={current.picture} howto={step.howto} role={step.role} projectId={visual?.projectId} concepts={visual?.concepts} regions={visual?.regions} revision={visual?.revision} />
+      <StepPicture line={line} caption={lines ? lines[line] : step.action} scene={visual?.scene ?? null} step={visual?.scene?.steps[step.id] ?? null} picture={current.picture} howto={step.howto} role={step.role} projectId={visual?.projectId} concepts={visual?.concepts} regions={visual?.regions} revision={visual?.revision} />
       <div className={s.body}>
         {/* 부품은 그림에 있으니 글로 다시 적지 않는다. 도구만 적는다 */}
-        {step.tools.length > 0 && <div className={s.chips}>{step.tools.map((t) => <span key={t} className={s.chip}><IconWrench size={13} />{t}</span>)}</div>}
+        {step.tools.length > 0 && <div className={s.chips}>{step.tools.map((t) => <span key={t} className={s.chip}><IconWrench size={13} />{t}{step.optionalTools?.includes(t) && " (있으면 좋아요)"}</span>)}</div>}
         {stuck && (
           <div className={s.first} data-urgent={stopped} role="status">
             <div className={s.firstTop}><IconHand size={14} />{stopped ? "멈춤" : "먼저 해 보기"}<span className={s.sent}><IconSend size={13} />대장에게 보냄</span></div>

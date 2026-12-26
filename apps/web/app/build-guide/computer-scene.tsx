@@ -14,6 +14,7 @@ import s from "./build-guide.module.css";
 const v3 = (three: typeof T, p: Vec) => new three.Vector3(p[0], p[2], -p[1]);
 /** 이름표가 비켜 갈 자리(이름표 크기의 몇 배만큼): 가까운 것부터 */
 const AROUND: Array<[number, number]> = [[0, -1], [0, 1], [1, 0], [-1, 0], [1, -1], [-1, -1], [1, 1], [-1, 1], [0, -2], [0, 2], [2, 0], [-2, 0], [1, -2], [-1, -2], [1, 2], [-1, 2], [0, -3], [0, 3], [2, -2], [-2, -2], [2, 2], [-2, 2], [0, 4], [0, -4]];
+const TONE_ORDER = ["do", "part", "tick"];
 const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 
 export default function ComputerStage({ input, stage: given, stepId, big, onFail }: { /** 컴퓨터 조립 단계의 입력 */ input?: StageInput; /** 이미 지은 장면(몸체 조립 단계) */ stage?: Stage; stepId: string; big: boolean; onFail: () => void }) {
@@ -68,14 +69,17 @@ export default function ComputerStage({ input, stage: given, stepId, big, onFail
           scene.add(group);
           if (item.from) moving.push({ group, at, from: v3(three, item.from) });
         }
-        // 휘는 선. 이번 단계의 선은 한쪽 끝에서 다른 끝으로 자라난다
-        const growing: Array<{ geo: T.TubeGeometry; count: number }> = [];
+        // 휘는 선. 이번 단계의 선은 늘 다 보이고, 밝은 토막이 한쪽 끝에서 다른 끝으로 지나간다
+        const growing: Array<{ geo: T.TubeGeometry; count: number; ring: number }> = [];
         for (const r of stage.ropes ?? []) {
           const curve = new three.CatmullRomCurve3(r.pts.map((p) => v3(three, p)), false, "centripetal");
           const geo = new three.TubeGeometry(curve, Math.max(24, r.pts.length * 10), r.r, 8, false);
           const mesh = new three.Mesh(geo, new three.MeshStandardMaterial({ color: r.color, roughness: 0.55, transparent: !!r.dim, opacity: r.dim ? 0.35 : 1 }));
           scene.add(mesh);
-          if (r.fresh) growing.push({ geo, count: geo.index!.count });
+          if (r.fresh) {
+            const seg = Math.max(24, r.pts.length * 10), glow = new three.TubeGeometry(curve, seg, r.r * 1.35, 8, false), mat = new three.MeshBasicMaterial({ color: new three.Color(r.color).lerp(new three.Color(0xffffff), 0.6) });
+            const run = new three.Mesh(glow, mat); run.visible = !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches; scene.add(run); growing.push({ geo: glow, count: glow.index!.count, ring: glow.index!.count / seg });
+          }
         }
         const marks = stage.marks.map((m) => {
           const geo = new three.BoxGeometry(m.size[0], m.size[2], m.size[1]);
@@ -107,13 +111,13 @@ export default function ComputerStage({ input, stage: given, stepId, big, onFail
         const dropWheel = pageFirstWheel(el, renderer.domElement);
         controls.enableDamping = true; controls.enablePan = false; controls.rotateSpeed = 0.5; controls.zoomSpeed = 0.8; controls.maxPolarAngle = Math.PI * 0.62;
         // 놓인 것(움직이기 시작하는 자리까지)이 다 들어와야 하는 점들
-        const must: T.Vector3[] = [];
+        const all8: T.Vector3[] = [], must = all8;
         if (stage.near?.length) for (const p of stage.near) must.push(v3(three, p));
         else for (const item of stage.items) for (const p of item.prims) for (const o of item.from ? [item.at, item.from] : [item.at]) for (let k = 0; k < 8; k++) must.push(v3(three, [o[0] + p.at[0] + (k & 1 ? 0.5 : -0.5) * p.size[0], o[1] + p.at[1] + (k & 2 ? 0.5 : -0.5) * p.size[1], o[2] + p.at[2] + (k & 4 ? 0.5 : -0.5) * p.size[2]]));
         if (!stage.sideLabels && !stage.near?.length) for (const l of stage.labels) if (l.tone !== "tick") must.push(v3(three, l.at));
         if (!stage.near?.length) for (const r of stage.ropes ?? []) for (const p of r.pts) must.push(v3(three, p));
         /** 점들이 다 보이는 가장 가까운 거리와, 화면 한가운데에 오게 할 곳. 위쪽 단추 자리는 비운다 */
-        const fitAll = (h: number): { dist: number; target: T.Vector3 } => {
+        const fitAll = (h: number, must: T.Vector3[] = all8): { dist: number; target: T.Vector3 } => {
           const target = center.clone(), right = new three.Vector3().crossVectors(new three.Vector3(0, 1, 0), dir).normalize(), up = new three.Vector3().crossVectors(dir, right).normalize();
           const top = 1 - (2 * 50) / h, bottom = big ? -1 + (2 * 96) / h : -0.95, side = stage.sideLabels ? 0.72 : 0.95; let dist = stage.look.radius * 3;
           for (let n = 0; n < 14; n++) {
@@ -126,12 +130,15 @@ export default function ComputerStage({ input, stage: given, stepId, big, onFail
           }
           return { dist: dist * 1.02, target };
         };
-        /** 크게 보기인데 칸이 세로로 길면 가로에 맞춰서는 커지지 않는다: 짚는 곳을 가운데 두고 둘레를 잘라 더 가까이 본다 */
-        const closer = (all: { dist: number; target: T.Vector3 }) => {
-          if (!big || camera.aspect >= 0.8) return all;
-          const hot = stage.marks.map((m) => v3(three, m.at)), k = hot.length ? 0.66 : 0.82, aim = all.target.clone();
-          if (hot.length) { const box = new three.Box3().setFromPoints(hot), mid = box.getCenter(new three.Vector3()); aim.lerp(mid, 0.6); const span = box.getSize(new three.Vector3()).length(), need = (span * 1.25) / (2 * Math.tan((camera.fov * Math.PI) / 360) * camera.aspect); return { dist: Math.min(all.dist * 0.86, Math.max(all.dist * k, need)), target: aim }; }
-          return { dist: all.dist * k, target: aim };
+        /** 크게 보기인데 칸이 세로로 길면 가로에 맞춰서는 커지지 않는다: 이번에 짚는 곳들이 둘레 여백과 함께 다 들어오게 맞춘다 */
+        const closer = (all: { dist: number; target: T.Vector3 }, h: number) => {
+          if (!big || camera.aspect >= 0.8 || !stage.marks.length) return all;
+          const hot: T.Vector3[] = [], pad = Math.max(5, stage.look.radius * 0.1);
+          for (const m of stage.marks) for (let k = 0; k < 8; k++) hot.push(v3(three, [0, 1, 2].map((j) => m.at[j] + ((k >> j) & 1 ? 1 : -1) * (m.size[j] / 2 + pad)) as Vec));
+          for (const r of stage.ropes ?? []) if (r.fresh) for (const p of r.pts) hot.push(v3(three, p));
+          for (const l of stage.labels) if (l.tone === "do") hot.push(v3(three, l.at));
+          const near = fitAll(h, hot);
+          return near.dist >= all.dist ? all : { dist: Math.max(near.dist, all.dist * 0.45), target: near.target };
         };
         const frame = () => {
           const w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight);
@@ -139,7 +146,7 @@ export default function ComputerStage({ input, stage: given, stepId, big, onFail
           camera.aspect = w / h; camera.updateProjectionMatrix();
           const half = (camera.fov * Math.PI) / 360;
           // 세로·가로 가운데 좁은 쪽에 맞춘다(휴대폰의 좁은 칸에서도 잘리지 않게)
-          const all = stage.fit || big || stage.view !== "card" ? closer(fitAll(h)) : null;
+          const all = stage.fit || big || stage.view !== "card" ? (stage.view === "body" ? /* 끼우는 두 조각이 함께 보여야 뜻이 있다: 이음매에 바짝 다가가지 않는다 */ fitAll(h) : closer(fitAll(h), h)) : null;
           const dist = all?.dist ?? (stage.look.radius / Math.sin(Math.min(half, Math.atan(Math.tan(half) * camera.aspect)))) * 0.9;
           const aim = all?.target ?? center;
           camera.position.copy(aim).add(dir.clone().multiplyScalar(dist));
@@ -153,7 +160,7 @@ export default function ComputerStage({ input, stage: given, stepId, big, onFail
         const lines = lineBox.current ? Array.from(lineBox.current.children) as SVGLineElement[] : [];
         const sizes = stage.labels.map(() => [0, 0]), chosen: Array<[number, number]> = stage.labels.map(() => [0, -1]);
         // 할 일을 말하는 이름표가 먼저 자리를 잡는다
-        const order = stage.labels.map((_, i) => i).sort((a, b) => Number(stage.labels[a].tone !== "do") - Number(stage.labels[b].tone !== "do"));
+        const order = stage.labels.map((_, i) => i).sort((a, b) => TONE_ORDER.indexOf(stage.labels[a].tone) - TONE_ORDER.indexOf(stage.labels[b].tone));
         const points = stage.labels.map((l) => v3(three, l.at));
         const t0 = performance.now();
         let raf = 0, first = true;
@@ -161,7 +168,7 @@ export default function ComputerStage({ input, stage: given, stepId, big, onFail
           const cycle = 4.2, t = still ? 1 : (((now - t0) / 1000) % cycle) / cycle;
           const k = ease(Math.min(1, Math.max(0, (t - 0.12) / 0.4)));
           for (const m of moving) m.group.position.lerpVectors(m.from, m.at, k);
-          for (const g of growing) g.geo.setDrawRange(0, Math.floor((g.count * k) / 6) * 6);
+          for (const g of growing) { const n = Math.round(g.count / g.ring), len = Math.max(3, Math.round(n * 0.14)), at = Math.round(k * (n + len)) - len; g.geo.setDrawRange(Math.max(0, at) * g.ring, k <= 0 || k >= 1 ? 0 : Math.max(0, Math.min(n, at + len) - Math.max(0, at)) * g.ring); }
           const pulse = 0.5 + 0.5 * Math.sin(now / 260);
           for (const m of marks) m.fillMat.opacity = 0.18 + 0.32 * pulse;
           for (const a of arrows) a.group.position.copy(a.from).add(a.dir.clone().multiplyScalar(still ? 0 : 2.2 * pulse));
@@ -180,13 +187,16 @@ export default function ComputerStage({ input, stage: given, stepId, big, onFail
             const left = stage.sideLabels === "L" || (stage.sideLabels !== "R" && px < w / 2), ax = !tick && stage.sideLabels ? (left ? lw / 2 + 6 : w - lw / 2 - 6) : px;
             let spot = tick ? { x: px - lw / 2, y: py - lh / 2 } : fix(ax, py);
             // 제자리가 비지 않으면 가까운 빈자리를 둘레에서 찾는다(지난번에 고른 쪽을 먼저 본다: 돌릴 때 튀지 않게)
+            // 줄 번호·옆 핀 이름은 칸 밖이거나 할 일 이름표에 깔리면 숨긴다(잘린 글자를 보이지 않는다)
+            const hide = tick && (spot.x < 2 || spot.x + lw > w - 2 || spot.y < 4 || spot.y + lh > h - floor || placed.some((r) => spot.x < r.x + r.w && spot.x + lw > r.x && spot.y < r.y + r.h && spot.y + lh > r.y));
             if (!tick) {
               const clash = (q: { x: number; y: number }) => placed.some((r) => q.x < r.x + r.w + 3 && q.x + lw + 3 > r.x && q.y < r.y + r.h + 3 && q.y + lh + 3 > r.y);
-              if (clash(spot)) for (const [dx, dy] of [chosen[i], ...AROUND]) { const q = stage.sideLabels ? fix(ax, py + dy * (lh + 4) + dx * (lh / 2)) : fix(px + dx * (lw * 0.55), py + dy * (lh + 4)); if (!clash(q)) { spot = q; chosen[i] = [dx, dy]; break; } }
+              // 옆에 세우는 이름표는 그쪽이 다 찼으면 건너편으로 간다
+              if (clash(spot)) for (const x of stage.sideLabels ? [ax, w - ax] : [px]) { let found = false; for (const [dx, dy] of [chosen[i], ...AROUND]) { const q = stage.sideLabels ? fix(x, py + dy * (lh + 4) + dx * (lh / 2)) : fix(x + dx * (lw * 0.55), py + dy * (lh + 4)); if (!clash(q)) { spot = q; chosen[i] = [dx, dy]; found = true; break; } } if (found) break; }
               placed.push({ ...spot, w: lw, h: lh });
             }
             node.style.transform = `translate(${Math.round(spot.x)}px, ${Math.round(spot.y)}px)`;
-            node.style.opacity = p.z < 1 ? "1" : "0";
+            node.style.opacity = p.z < 1 && !hide ? "1" : "0";
             const line = lines[i];
             if (line) { const cx = spot.x + lw / 2, cy = spot.y + lh / 2, far = !tick && (Math.abs(cx - px) > lw / 2 + 4 || Math.abs(cy - py) > lh / 2 + 4); line.style.opacity = far ? "1" : "0"; line.setAttribute("x1", String(px)); line.setAttribute("y1", String(py)); line.setAttribute("x2", String(cx)); line.setAttribute("y2", String(cy)); }
           });

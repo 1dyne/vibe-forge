@@ -51,7 +51,11 @@ export type BreadSeat = { ref: string; legs: Array<{ pin: string; label: string;
 /** 이 단계가 빵판에 하는 일 (lib/build-guide/breadboard.ts가 정한 자리) */
 export type StepBread = { seats?: BreadSeat[]; wires?: BreadWire[]; /** 이 단계가 만드는 모음 줄 */ bus?: { name: string; rows: number[]; side: "L" | "R"; rail?: string }; /** 빵판에 꽂지 않고 옆에 두는 보드의 ref: 판과 보드를 놓고 1번 줄을 정하는 단계 */ beside?: string };
 /** 플러그째 꽂는 일: 서보를 드라이버의 번호 자리에, 어댑터를 전원 잭에 */
-export type StepPlug = { kind: "servo"; servo: string; driver: string; channel: number } | { kind: "dc"; jack: string; adapter: string };
+export type StepPlug = { kind: "servo"; servo: string; driver: string; channel: number } | { kind: "dc"; jack: string; adapter: string; /** 회로에 잇기 전에 어댑터만 꽂아 전압을 잰다 */ measure?: true };
+/** 몸체 단계의 한 줄이 하는 일 하나. 그림(body-stage.ts)이 줄마다 이것을 그린다: 대 보기 · 넣기 · 나사 · 테이프 · 날개에 끼우기 · 날개 나사 · 닫기 · 올리기 · 부위 나사 · 선 꽂기 · 켜 보기 */
+export type BodyView = { do: "fit" | "mount" | "screw" | "tape" | "attach" | "fix" | "close" | "join" | "bolt" | "wire" | "power"; refs?: string[]; /** 무게추(와셔) */ weight?: true; /** power: 다시 뺀다 */ off?: true; /** 나사 수. 설계에 적힌 것만 */ screws?: number; /** wire: 꽂을 드라이버 자리 */ channel?: number; /** wire: 꽂을 핀과 선의 색 */ leads?: LooseLead[] };
+/** 부품 하나에 꽂혀 있던 선: 부품에 적힌 핀 이름과 선의 색 */
+export type LooseLead = { pin: string; color: WireColor };
 
 export type GuideStep = {
   id: string;
@@ -101,6 +105,10 @@ export type GuideStep = {
   move?: "out" | "in";
   /** 하우징 부위가 떨어진 조각 여럿일 때(왼팔·오른팔) 이 단계가 다루는 도형들(productForm.shape의 차례) */
   shapes?: number[];
+  /** 몸체 단계의 줄마다 하는 일 (lines와 같은 차례) */
+  views?: BodyView[];
+  /** 있으면 좋은 도구: 없어도 할 수 있는 방법을 단계가 말한다 */
+  optionalTools?: string[];
   /** 미리 해 둔 단계 (가져온 부품에 이미 돼 있다) */
   prepared?: boolean;
   /** 고치기 단계: 어느 막힘에서 나왔는지 */

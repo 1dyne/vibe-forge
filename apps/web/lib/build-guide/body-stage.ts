@@ -13,6 +13,7 @@ import type { LocalProject } from "../project-types";
 import type { GuideStep } from "./types";
 import { joinTargets } from "./join-targets";
 import { innerPrims } from "./wire-stage";
+import { bodyLines } from "./body-lines";
 import { kindOfPart } from "../bench/part-models";
 
 type P = Pick<LocalProject, "build" | "housing" | "productForm">;
@@ -27,11 +28,14 @@ const union = (boxes: Box3[]): Box3 => ({ min: [0, 1, 2].map((k) => Math.min(...
 const inside = (p: Vec, b: Box3, pad = 4) => [0, 1, 2].every((k) => p[k] >= b.min[k] - pad && p[k] <= b.max[k] + pad);
 const short = (name: string) => name.replace(/\s*\(.*$/, "").trim();
 
-export type BodyStageInput = { project: P; step: Pick<GuideStep, "id" | "kind" | "title" | "action" | "lines" | "parts" | "regionId" | "phase" | "shapes" | "tools">; /** 몸체 단계 가운데 몇 번째인가 */ ordinal: number };
+export type BodyStageInput = { project: P; step: Pick<GuideStep, "id" | "kind" | "title" | "action" | "lines" | "parts" | "regionId" | "phase" | "shapes" | "tools"> & Partial<Pick<GuideStep, "views">>; /** 앞 단계에서 이미 고정한 부품 */ mounted?: ReadonlySet<string>; /** 몸체 단계 가운데 몇 번째인가 */ ordinal: number };
 
 /** 몸체 단계의 장면. 완성품 형태나 하우징 부위가 없어 그릴 것이 없으면 null */
 const add3 = (a: Vec, b: Vec): Vec => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-export function bodyStage({ project, step, ordinal }: BodyStageInput): Stage | null {
+export function bodyStage(input: BodyStageInput): Stage | null {
+  const { project, step, ordinal } = input;
+  // 줄마다 하는 일이 적힌 단계는 줄마다 한 장씩 그린다(받는 조각은 꽉 찬 색, 이번에 다루는 것은 주황)
+  const own = step.views?.length ? bodyLines(project, step as GuideStep, input.mounted ?? new Set()) : null; if (own) return own;
   const form = project.productForm, regions = project.housing?.regions ?? [];
   if (!form?.shape.length || !regions.length) return null;
   const boxes = new Map<string, Box3>();

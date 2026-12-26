@@ -148,6 +148,8 @@ export type Stage = {
   labels: Array<{ at: Vec; text: string; /** tick: 줄 번호처럼 바탕 없는 작은 글자 */ tone: "part" | "do" | "tick" }>;
   /** 카메라: 볼 곳, 그 둘레의 반지름, 보는 방향(카메라가 놓이는 쪽) */
   look: { center: Vec; radius: number; dir: Vec };
+  /** 한 줄씩 넘기는 단계: 줄마다 다른 그림. null이면 이 장면 그대로 */
+  lines?: Array<Stage | null>;
 };
 export type StageInput = {
   view: ComputerView;
