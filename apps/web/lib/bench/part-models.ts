@@ -8,7 +8,7 @@
 import type { Prim, Rope, Vec } from "./computer-models";
 
 export type ModelKind = "board" | "stick" | "breadboard" | "display" | "distance" | "touch" | "sensor" | "servo" | "motor" | "vibration" | "jack" | "cap" | "diode" | "resistor" | "led" | "button" | "speaker" | "battery" | "module"
-  | "adapter" | "usb" | "jumpers" | "grove" | "band" | "pad" | "tape" | "screws" | "washers" | "print" | "laptop" | "case" | "storage" | "service";
+  | "adapter" | "usb" | "jumpers" | "grove" | "band" | "pad" | "tape" | "screws" | "washers" | "print" | "laptop" | "case" | "storage" | "service" | "driver" | "meter" | "screwdriver";
 
 export type Model = { kind: ModelKind; prims: Prim[]; ropes: Rope[]; size: Vec; pins: Record<string, Vec>; ports: Record<string, { at: Vec; size: Vec }> };
 
@@ -18,6 +18,8 @@ const cyl = (id: string, cx: number, cy: number, z: number, dia: number, h: numb
 
 const KINDS: Array<[RegExp, ModelKind]> = [
   [/출력 ?대행|프린트 ?대행|대행|서비스|배송/i, "service"],
+  [/멀티미터|테스터기|multimeter/i, "meter"], [/(십자|일자|정밀)\s?(십자\s?)?드라이버|^드라이버$|screw ?driver/i, "screwdriver"],
+  [/pca9685|서보 ?(드라이버|컨트롤러)|servo ?(driver|controller)/i, "driver"],
   [/브레드\s?보드|빵판|bread\s?board/i, "breadboard"],
   [/점퍼|jumper|전선 ?세트/i, "jumpers"],
   [/grove ?케이블|그로브 ?케이블|qwiic ?케이블|커넥터 ?케이블/i, "grove"],
@@ -36,7 +38,20 @@ export function kindOfPart(name: string, type = ""): ModelKind {
   if (/^(board|mcu|controller|보드)$/i.test(type)) return /m5stick/i.test(name) ? "stick" : "board";
   return KINDS.find(([re]) => re.test(name))?.[1] ?? KINDS.find(([re]) => re.test(type))?.[1] ?? "module";
 }
-export const KIND_NAME: Partial<Record<ModelKind, string>> = { breadboard: "브레드보드", display: "화면", distance: "거리 센서", touch: "터치 센서", sensor: "센서", servo: "서보", motor: "모터", vibration: "진동 모터", jack: "DC 전원 잭", cap: "콘덴서", diode: "다이오드", resistor: "저항", led: "LED", button: "버튼", speaker: "스피커", battery: "전지", adapter: "전원 어댑터", usb: "USB 케이블", jumpers: "점퍼선", grove: "연결 케이블", band: "벨크로 밴드", pad: "벨크로 패드", tape: "양면테이프", screws: "나사", washers: "와셔(무게추)", laptop: "노트북" };
+export const KIND_NAME: Partial<Record<ModelKind, string>> = { breadboard: "브레드보드", display: "화면", distance: "거리 센서", touch: "터치 센서", sensor: "센서", servo: "서보", driver: "서보 드라이버", meter: "멀티미터", screwdriver: "십자드라이버", motor: "모터", vibration: "진동 모터", jack: "DC 전원 잭", cap: "콘덴서", diode: "다이오드", resistor: "저항", led: "LED", button: "버튼", speaker: "스피커", battery: "전지", adapter: "전원 어댑터", usb: "USB 케이블", jumpers: "점퍼선", grove: "연결 케이블", band: "벨크로 밴드", pad: "벨크로 패드", tape: "양면테이프", screws: "나사", washers: "와셔(무게추)", laptop: "노트북" };
+
+/** 서보 드라이버(PCA9685)의 핀: 'V+'(서보 전원)와 'VCC'(칩 전원)는 다른 자리다. 서보 자리는 CH0~CH15 */
+export function servoDriverPin(pin: string): string {
+  const p = pin.trim();
+  if (/^(v\+|vservo|servo_v|pwrin)(\.\d+)?$/i.test(p)) return "V+";
+  const n = /^(?:led|pwm|ch|s|servo)?_?(\d{1,2})$/i.exec(p)?.[1];
+  if (n != null && Number(n) < 16) return `CH${Number(n)}`;
+  const base = p.toUpperCase().replace(/[._]\d+$/, "");
+  return base === "VDD" ? "VCC" : base === "VSS" || base === "V-" || base === "-" ? "GND" : base;
+}
+/** 드라이버의 옆 단자: 위에서 아래로. 기판의 양옆에 같은 차례로 있다(Adafruit 815와 같은 모양의 모듈) */
+const DRIVER_SIDE = ["GND", "OE", "SCL", "SDA", "VCC", "V+"];
+const DRIVER_AT = (n: number) => 7 + n * 2.54 + Math.floor(n / 4) * 3;
 
 /** 오른쪽 변의 핀 머리: 위(+y)에서 아래로 차례대로 */
 function header(w: number, d: number, z: number, names: string[]): { prims: Prim[]; pins: Record<string, Vec> } {
@@ -78,6 +93,19 @@ export function partModel(kind: ModelKind, o: { pins?: string[]; size?: Vec; mcu
       order.forEach((n, i) => { const y = y0 - i * 3.2; pins[n] = [52, y, 2.2]; ropes.push({ id: `lead-${i}`, color: colors[n], r: 0.75, pts: [[23, 6 + (1 - i) * 0.9, 5], [32, 6 + (1 - i) * 1.2, 3.4], [44, y, 2.2]] }); });
       return make([49, 14, 32], [box("body", 0, 0, 0, 23, 12.2, 22.7, "#3d78c2"), box("ears", -5, 0, 15.5, 33, 12.2, 2.5, "#3d78c2"), cyl("gear", 6.2, 6.1, 22.7, 11.5, 4, "#3568a8"), cyl("shaft", 6.2, 6.1, 26.7, 4.6, 3.2, GOLD), box("horn", 2.8, 4, 29.4, 22, 4.2, 1.8, WHITE), cyl("ear-a", -2.6, 6.1, 18, 2.4, 0.1, DARK), cyl("ear-b", 25.6, 6.1, 18, 2.4, 0.1, DARK), box("plug", 44, y0 - (order.length - 1) * 3.2 - 1.6, 0.8, 7.4, order.length * 3.2, 2.8, DARK)], { pins, ropes });
     }
+    case "driver": {
+      // 가운데 위: 서보 전원 나사 단자(V+·GND). 아래: 서보 3핀 자리 16개(가장자리부터 GND·V+·PWM). 옆: 신호·칩 전원 여섯 핀
+      const w = 62.5, d = 25.4, left = !!o.flip, prims: Prim[] = [box("pcb", 0, 0, 0, w, d, 1.6, "#1f4f8f"), box("chip", 27, 13.4, 1.6, 9, 4, 1, DARK), box("term", 25.5, 18.6, 1.6, 11, 7.4, 8.4, "#2f6fb5"), cyl("screw-p", 28.4, 22.2, 10, 3.8, 0.5, METAL), cyl("screw-m", 33.6, 22.2, 10, 3.8, 0.5, METAL)];
+      for (let g = 0; g < 4; g++) for (const [k, color] of [[0, DARK], [1, "#c23b3b"], [2, "#e0b024"]] as const) prims.push(box(`base-${g}-${k}`, DRIVER_AT(g * 4) - 1.27, 1.4 + k * 2.54, 1.6, 4 * 2.54, 2.44, 2.4, color));
+      const ports: Model["ports"] = {}, at: Record<string, Vec> = { "V+": [28.4, 25.4, 5], "GND@나사": [33.6, 25.4, 5] };
+      for (let n = 0; n < 16; n++) { const x = DRIVER_AT(n); for (let k = 0; k < 3; k++) prims.push(box(`pin-${n}-${k}`, x - 0.32, 2.3 + k * 2.54, 4, 0.64, 0.64, 6, GOLD)); at[`CH${n}`] = [x, 7.7, 7]; ports[`ch${n}`] = { at: [x, 5.2, 7], size: [2.6, 8, 7] }; }
+      for (const side of [0, 1]) { const x = side ? w - 2.8 : 0.4; prims.push(box(`side-${side}`, x, 4.8, 1.6, 2.4, 6 * 2.54, 2.4, DARK)); DRIVER_SIDE.forEach((_, i) => prims.push(box(`side-pin-${side}-${i}`, side ? w - 1 : -4, 18.4 - i * 2.54, 2.5, 5, 0.64, 0.64, GOLD))); }
+      DRIVER_SIDE.forEach((n, i) => { if (n !== "V+") at[n] = [left ? -4 : w + 4, 18.7 - i * 2.54, 2.8]; });
+      const pins = { ...at }; for (const n of names) { const p = at[servoDriverPin(n)]; if (p) pins[n] = p; }
+      return make([w, d, 11], prims, { pins, ports: { ...ports, term: { at: [31, 22.3, 6], size: [12, 8, 9] } } });
+    }
+    case "meter": return make([38, 62, 12], [box("body", 0, 0, 0, 38, 62, 11, "#e3b22e"), box("face", 3, 3, 11, 32, 56, 0.4, "#2a2c30"), box("lcd", 6, 42, 11.4, 26, 13, 0.4, "#b9c7a6"), cyl("dial", 19, 25, 11.4, 19, 2, "#4a4d54"), box("dial-mark", 18.2, 25, 13.4, 1.6, 8.5, 0.3, WHITE), cyl("jack-a", 11, 8, 11.4, 5, 0.5, "#d64545"), cyl("jack-b", 27, 8, 11.4, 5, 0.5, "#0c0d0f")]);
+    case "screwdriver": return make([58, 12, 12], [{ id: "grip", at: [13, 6, 6], size: [26, 11, 11], color: "#d64545", shape: "cyl", axis: "x" }, { id: "cap", at: [1.5, 6, 6], size: [3, 9, 9], color: DARK, shape: "cyl", axis: "x" }, { id: "shaft", at: [41, 6, 6], size: [32, 3, 3], color: METAL, shape: "cyl", axis: "x" }, { id: "tip", at: [57, 6, 6], size: [3, 2, 2], color: "#8e949b", shape: "cyl", axis: "x" }]);
     case "vibration": return make([24, 24, 8], [box("body", 0, 0, 0, 24, 24, 8, "#e4e6e8"), cyl("motor", 12, 12, 8, 13, 0.8, "#8e949b"), cyl("motor-in", 12, 12, 8.8, 5, 0.2, DARK), box("grove", 23.4, 7, 1.4, 1.4, 10, 5.4, WHITE), box("grove-in", 24.7, 8, 2.4, 0.2, 8, 3.4, "#9aa1a8")], { ports: { plug: { at: [24, 12, 4.1], size: [4, 11, 6.6] } } });
     case "motor": return make([30, 20, 20], [{ id: "can", at: [15, 10, 10], size: [24, 20, 20], color: "#aeb4ba", shape: "cyl", axis: "x" }, { id: "shaft", at: [30, 10, 10], size: [8, 2.4, 2.4], color: METAL, shape: "cyl", axis: "x" }], { pins: Object.fromEntries(names.map((n, i) => [n, [3, 6 + i * 4, 20] as Vec])) });
     case "jack": {

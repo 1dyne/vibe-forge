@@ -49,7 +49,9 @@ export type BreadEnd = { hole: BreadHole; pin?: undefined } | { pin: string; hol
 export type BreadWire = { from: BreadEnd; to: BreadEnd; color: WireColor };
 export type BreadSeat = { ref: string; legs: Array<{ pin: string; label: string; hole: BreadHole }>; /** 보드: 차지하는 줄 수 */ rows?: number; board?: boolean };
 /** 이 단계가 빵판에 하는 일 (lib/build-guide/breadboard.ts가 정한 자리) */
-export type StepBread = { seats?: BreadSeat[]; wires?: BreadWire[]; /** 이 단계가 만드는 모음 줄 */ bus?: { name: string; rows: number[]; side: "L" | "R"; rail?: string } };
+export type StepBread = { seats?: BreadSeat[]; wires?: BreadWire[]; /** 이 단계가 만드는 모음 줄 */ bus?: { name: string; rows: number[]; side: "L" | "R"; rail?: string }; /** 빵판에 꽂지 않고 옆에 두는 보드의 ref: 판과 보드를 놓고 1번 줄을 정하는 단계 */ beside?: string };
+/** 플러그째 꽂는 일: 서보를 드라이버의 번호 자리에, 어댑터를 전원 잭에 */
+export type StepPlug = { kind: "servo"; servo: string; driver: string; channel: number } | { kind: "dc"; jack: string; adapter: string };
 
 export type GuideStep = {
   id: string;
@@ -93,6 +95,12 @@ export type GuideStep = {
   howto?: HowTo;
   /** 브레드보드에 꽂는 자리와 선의 끝. 빵판이 설계에 있을 때만 있다 */
   bread?: StepBread;
+  /** 커넥터째 꽂는 단계 (서보 ↔ 드라이버, 어댑터 ↔ 전원 잭) */
+  plug?: StepPlug;
+  /** 책상 회로를 몸 안으로 옮기는 단계: 빼기 전(out), 다시 잇기(in) */
+  move?: "out" | "in";
+  /** 하우징 부위가 떨어진 조각 여럿일 때(왼팔·오른팔) 이 단계가 다루는 도형들(productForm.shape의 차례) */
+  shapes?: number[];
   /** 미리 해 둔 단계 (가져온 부품에 이미 돼 있다) */
   prepared?: boolean;
   /** 고치기 단계: 어느 막힘에서 나왔는지 */

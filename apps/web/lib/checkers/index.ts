@@ -1,9 +1,9 @@
 import type { LocalProject } from "../project-types";
-import { breadCapacity } from "../build-guide/breadboard";
+import { breadCapacity, breadFit } from "../build-guide/breadboard";
 import { printReport } from "./print";
 import { toleranceReport } from "./tolerance";
 import type { CheckerReport, DesignChecks, DesignFinding } from "./types";
-import { wiringReport, duplicateOfOld } from "./wiring";
+import { BREAD_FIT_FIX, wiringReport, duplicateOfOld } from "./wiring";
 import { evaluateRules } from "../parts/rules";
 import { humanize, namesFor, needGroups, uncheckedCount } from "./plain";
 import { mergeSpots } from "./merge";
@@ -28,6 +28,9 @@ export function designChecks(project: LocalProject): DesignChecks {
   // 레일 없는 빵판에 선이 너무 많이 모이는가 (자리 계산은 만들기 안내와 같은 것을 쓴다)
   const bread = wiring ? breadCapacity(project) : null;
   if (wiring && bread) { const findings = [...wiring.findings, { checker: "wiring" as const, ruleId: "breadboard-no-rails", severity: "warning" as const, originalSeverity: "warning" as const, assumption: false, source: "구멍 다섯 개가 한 줄로 이어진 브레드보드의 구조", affected: [], message: bread.message, evidence: bread.evidence, fix: "레일이 있는 400구멍 브레드보드나 전원 분배 블록(나사 단자)으로 바꿔요." }]; wiring = { ...wiring, findings, summary: count(findings) }; }
+  // 고른 보드가 고른 빵판에 꽂히는가, 빵판의 수가 살 것과 같은가
+  const fit = wiring ? breadFit(project) : null;
+  if (wiring && fit) { const findings = [...wiring.findings, { checker: "wiring" as const, ruleId: "breadboard-board-fit", severity: "warning" as const, originalSeverity: "warning" as const, assumption: false, source: "브레드보드의 구멍 간격(2.54mm)과 보드 카드의 핀 자리", affected: [], message: fit.message, evidence: fit.evidence, fix: BREAD_FIT_FIX }]; wiring = { ...wiring, findings, summary: count(findings) }; }
   const names = namesFor(project);
   const plain = (r: CheckerReport | null): CheckerReport | null => {
     if (!r) return r;

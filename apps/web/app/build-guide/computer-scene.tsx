@@ -40,8 +40,8 @@ export default function ComputerStage({ input, stage: given, stepId, big, onFail
         el.prepend(renderer.domElement);
         const scene = new three.Scene();
         scene.add(new three.HemisphereLight(0xffffff, 0xb9b2a4, 1.15));
-        const sun = new three.DirectionalLight(0xffffff, 1.5); sun.position.set(-60, 140, 90); scene.add(sun);
-        const fill = new three.DirectionalLight(0xffffff, 0.5); fill.position.set(90, 60, -40); scene.add(fill);
+        const sun = new three.DirectionalLight(0xffffff, 1.5); sun.position.set(-60, 140, stage.look.dir[1] > 0 ? -90 : 90); scene.add(sun);
+        const fill = new three.DirectionalLight(0xffffff, 0.5); fill.position.set(90, 60, stage.look.dir[1] > 0 ? 40 : -40); scene.add(fill);
         const desk = new three.Mesh(new three.PlaneGeometry(1200, 1200), new three.MeshStandardMaterial({ color: 0xded8cc, roughness: 1 }));
         desk.rotation.x = -Math.PI / 2; desk.position.y = -0.3; scene.add(desk);
 
@@ -106,9 +106,10 @@ export default function ComputerStage({ input, stage: given, stepId, big, onFail
         controls.enableDamping = true; controls.enablePan = false; controls.rotateSpeed = 0.5; controls.zoomSpeed = 0.8; controls.maxPolarAngle = Math.PI * 0.62;
         // 놓인 것(움직이기 시작하는 자리까지)이 다 들어와야 하는 점들
         const must: T.Vector3[] = [];
-        for (const item of stage.items) for (const p of item.prims) for (const o of item.from ? [item.at, item.from] : [item.at]) for (let k = 0; k < 8; k++) must.push(v3(three, [o[0] + p.at[0] + (k & 1 ? 0.5 : -0.5) * p.size[0], o[1] + p.at[1] + (k & 2 ? 0.5 : -0.5) * p.size[1], o[2] + p.at[2] + (k & 4 ? 0.5 : -0.5) * p.size[2]]));
-        if (!stage.sideLabels) for (const l of stage.labels) if (l.tone !== "tick") must.push(v3(three, l.at));
-        for (const r of stage.ropes ?? []) for (const p of r.pts) must.push(v3(three, p));
+        if (stage.near?.length) for (const p of stage.near) must.push(v3(three, p));
+        else for (const item of stage.items) for (const p of item.prims) for (const o of item.from ? [item.at, item.from] : [item.at]) for (let k = 0; k < 8; k++) must.push(v3(three, [o[0] + p.at[0] + (k & 1 ? 0.5 : -0.5) * p.size[0], o[1] + p.at[1] + (k & 2 ? 0.5 : -0.5) * p.size[1], o[2] + p.at[2] + (k & 4 ? 0.5 : -0.5) * p.size[2]]));
+        if (!stage.sideLabels && !stage.near?.length) for (const l of stage.labels) if (l.tone !== "tick") must.push(v3(three, l.at));
+        if (!stage.near?.length) for (const r of stage.ropes ?? []) for (const p of r.pts) must.push(v3(three, p));
         /** 점들이 다 보이는 가장 가까운 거리와, 화면 한가운데에 오게 할 곳. 위쪽 단추 자리는 비운다 */
         const fitAll = (h: number): { dist: number; target: T.Vector3 } => {
           const target = center.clone(), right = new three.Vector3().crossVectors(new three.Vector3(0, 1, 0), dir).normalize(), up = new three.Vector3().crossVectors(dir, right).normalize();
@@ -123,13 +124,20 @@ export default function ComputerStage({ input, stage: given, stepId, big, onFail
           }
           return { dist: dist * 1.02, target };
         };
+        /** 크게 보기인데 칸이 세로로 길면 가로에 맞춰서는 커지지 않는다: 짚는 곳을 가운데 두고 둘레를 잘라 더 가까이 본다 */
+        const closer = (all: { dist: number; target: T.Vector3 }) => {
+          if (!big || camera.aspect >= 0.8) return all;
+          const hot = stage.marks.map((m) => v3(three, m.at)), k = hot.length ? 0.66 : 0.82, aim = all.target.clone();
+          if (hot.length) { const box = new three.Box3().setFromPoints(hot), mid = box.getCenter(new three.Vector3()); aim.lerp(mid, 0.6); const span = box.getSize(new three.Vector3()).length(), need = (span * 1.25) / (2 * Math.tan((camera.fov * Math.PI) / 360) * camera.aspect); return { dist: Math.min(all.dist * 0.86, Math.max(all.dist * k, need)), target: aim }; }
+          return { dist: all.dist * k, target: aim };
+        };
         const frame = () => {
           const w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight);
           renderer.setSize(w, h, false);
           camera.aspect = w / h; camera.updateProjectionMatrix();
           const half = (camera.fov * Math.PI) / 360;
           // 세로·가로 가운데 좁은 쪽에 맞춘다(휴대폰의 좁은 칸에서도 잘리지 않게)
-          const all = stage.fit || big || stage.view !== "card" ? fitAll(h) : null;
+          const all = stage.fit || big || stage.view !== "card" ? closer(fitAll(h)) : null;
           const dist = all?.dist ?? (stage.look.radius / Math.sin(Math.min(half, Math.atan(Math.tan(half) * camera.aspect)))) * 0.9;
           const aim = all?.target ?? center;
           camera.position.copy(aim).add(dir.clone().multiplyScalar(dist));

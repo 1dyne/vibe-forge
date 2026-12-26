@@ -1,7 +1,9 @@
 import type { Prim, Rope, Stage, StageItem, Vec } from "../bench/computer-models";
 import { breadboardModel, breadGeom, groveRopes, KIND_NAME, kindOfPart, mirror, partModel, type Model, type ModelKind } from "../bench/part-models";
 import { boardIdByName } from "../firmware-shared";
-import { shapeBox } from "../housing-geom";
+import { resolvePin } from "../parts/rules";
+import { jackPlug, printedPin, servoPlugs, usbAtBottom, usbName } from "./wiring-words";
+import { frontOf, shapeBox } from "../housing-geom";
 import { findCard } from "../parts/catalog";
 import type { LocalProject } from "../project-types";
 import { WIRE_HEX } from "./diagram";
@@ -17,7 +19,7 @@ type P = Pick<LocalProject, "build" | "assembly" | "buildPlan" | "productForm" |
 const add = (a: Vec, b: Vec): Vec => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const hex = (c: BreadWire["color"]) => WIRE_HEX[c] ?? "#e0b024";
 const DARK = "#2a2c30", METAL = "#c9ced3";
-type Draft = { items: StageItem[]; ropes: Rope[]; marks: Stage["marks"]; arrows: Stage["arrows"]; labels: Stage["labels"] };
+type Draft = { items: StageItem[]; ropes: Rope[]; marks: Stage["marks"]; arrows: Stage["arrows"]; labels: Stage["labels"]; near?: Vec[]; sideLabels?: Stage["sideLabels"] };
 const draft = (): Draft => ({ items: [], ropes: [], marks: [], arrows: [], labels: [] });
 const done = (d: Draft, view: Stage["view"], dir: Vec, center: Vec, radius: number): Stage => ({ view, ...d, fit: true, look: { center, radius, dir } });
 /** 부품을 자리에 놓는다. 핀·선의 자리를 세계 좌표로 돌려준다 */
@@ -29,6 +31,7 @@ function put(d: Draft, id: string, m: Model, at: Vec, o: { from?: Vec; dim?: boo
 const grow = (s: Vec, n: number): Vec => [s[0] + n, s[1] + n, s[2] + n];
 
 type Ctx = {
+  /** 보드의 USB 단자 이름(보드 카드에서) */ usb: string;
   project: P; plan: BreadPlan | null; spec: BreadSpec | null; plug: boolean;
   pinsOf: (ref: string) => string[]; kindOf: (ref: string) => ModelKind; nameOf: (ref: string) => string; boardRef?: string;
   jack?: string;
@@ -46,13 +49,14 @@ function context(project: P, steps: GuideStep[]): Ctx {
   for (const s of steps) if (s.phase !== "body") for (const p of s.parts ?? []) names.set(p.ref, p.name);
   const kindOf = (ref: string) => { const c = by.get(ref); const card = findCard(c?.catalogId); return kindOfPart(`${c?.valueOrModel ?? ""} ${card?.model ?? ""}`, card?.type === "board" ? "board" : c?.type ?? ""); };
   const boardRef = comps.find((c) => ["board", "stick"].includes(kindOf(c.ref)))?.ref;
-  const bread = steps.some((s) => s.bread);
+  const bread = steps.some((s) => s.bread), wired = steps.flatMap((s) => (s.bread?.wires ?? []).flatMap((w) => [w.from.pin, w.to.pin])).filter((p): p is string => !!p);
+  const bc = by.get(boardRef ?? "");
   return {
-    project, plan: bread ? breadPlan(project) : null, spec: bread ? breadboardOf(project) : null,
+    usb: usbName(bc?.catalogId ?? boardIdByName(bc?.valueOrModel), bc?.valueOrModel), project, plan: bread ? breadPlan(project) : null, spec: bread ? breadboardOf(project) : null,
     plug: !bread && comps.length > 1 && comps.every((c) => c.ref === boardRef || SOLDERLESS.has(c.connection ?? "")) && comps.some((c) => c.ref !== boardRef && c.connection !== "builtin"),
-    pinsOf: (ref) => [...new Set(nets.flatMap((n) => n.members).filter((m) => m.split(".")[0] === ref).map((m) => m.slice(ref.length + 1)))],
+    pinsOf: (ref) => [...new Set([...nets.flatMap((n) => n.members), ...wired].filter((m) => m.split(".")[0] === ref).map((m) => m.slice(ref.length + 1)))],
     kindOf, nameOf: (ref) => names.get(ref) ?? KIND_NAME[kindOf(ref)] ?? "부품", boardRef,
-    jack: comps.find((c) => kindOf(c.ref) === "jack")?.ref, sideOf: (ref) => mainSide(steps.flatMap((s) => s.bread?.wires ?? []), ref)
+    jack: comps.find((c) => kindOf(c.ref) === "jack")?.ref, sideOf: (ref) => ref === boardRef ? "L" : mainSide(steps.flatMap((s) => s.bread?.wires ?? []), ref)
   };
 }
 
@@ -65,9 +69,12 @@ function boardModel(ctx: Ctx, seat?: BreadSeat): { model: Model; at?: Vec } {
   const card = findCard(c?.catalogId ?? boardIdByName(c?.valueOrModel));
   const pins = (card?.pins ?? []).filter((p) => p.xMm != null && p.yMm != null);
   if (!pins.length) return { model: partModel("board", { size: [25, 50, 5] }) };
-  const maxY = Math.max(...pins.map((p) => p.yMm!)), d = maxY + 2.6, w = Math.max(...pins.map((p) => p.xMm!)) + 1.3, down = /devkit/i.test(card!.id);
-  const mcu = pins.map((p) => ({ name: p.name, x: p.xMm!, y: down ? p.yMm! : d - p.yMm! }));
+  const maxY = Math.max(...pins.map((p) => p.yMm!)), d = maxY + 2.6, w = Math.max(...pins.map((p) => p.xMm!)) + 1.3, down = usbAtBottom(card!.id);
+  // USB 단자가 위(+y)로 오게 놓는다. 카드의 그림에서 단자가 아래면 반 바퀴 돌린다(좌우도 바뀐다)
+  const mcu = pins.map((p) => ({ name: p.name, x: down ? w - p.xMm! : p.xMm!, y: down ? p.yMm! : d - p.yMm! }));
   const model = partModel("board", { size: [w, d, 5], mcu });
+  // 회로가 부르는 이름(GPIO21)도 카드의 핀(D21) 자리에 닿는다
+  if (ctx.boardRef) for (const n of ctx.pinsOf(ctx.boardRef)) { const p = resolvePin(card, n), at = p && model.pins[p.name]; if (at && !model.pins[n]) model.pins[n] = at; }
   if (!seat || !ctx.spec) return { model };
   const g = breadGeom(ctx.spec.rows, ctx.spec.rails), leg = seat.legs.find((l) => l.hole.side === "L" && l.hole.row === 1) ?? seat.legs[0], pin = mcu.find((m) => m.name === leg.pin)!, h = g.hole(leg.hole);
   const strips: Prim[] = [...new Set(seat.legs.map((l) => l.hole.col))].map((col, i) => ({ id: `strip-${i}`, at: [g.x(col!) - h[0] + pin.x, d / 2, -1.2], size: [2.4, (seat.rows ?? 7) * 2.54, 2.4], color: DARK }));
@@ -93,7 +100,7 @@ function leggedPrims(kind: ModelKind, seat: BreadSeat, spec: BreadSpec): { prims
   return { minus: hm, plus: hp, body: [mid[0], mid[1], g.h + 9], prims: [...legs(3.4), tube("lead", 0, len, 0.8, METAL), tube("body", 0, Math.min(6, len * 0.75), 3.4, kind === "resistor" ? "#d9c08e" : "#1c1e22"), ...bands.map(([c, o], i) => tube(`band-${i}`, o, 1.1, 3.6, c))] };
 }
 
-type State = { seats: BreadSeat[]; wires: Array<BreadWire & { step: string }> };
+type State = { seats: BreadSeat[]; wires: Array<BreadWire & { step: string }>; plugs: Array<{ servo: string; driver: string; channel: number }> };
 const holeRope = (id: string, a: Vec, b: Vec, color: string, o: { fresh?: boolean; dim?: boolean; lift?: number } = {}): Rope => {
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]), z = Math.max(a[2], b[2]) + (o.lift ?? Math.min(16, 6 + len * 0.3));
   return { id, color, r: 0.85, pts: [a, [a[0], a[1], a[2] + 4], [(a[0] * 2 + b[0]) / 3, (a[1] * 2 + b[1]) / 3, z], [(a[0] + b[0] * 2) / 3, (a[1] + b[1] * 2) / 3, z], [b[0], b[1], b[2] + 4], b], ...(o.fresh ? { fresh: true } : {}), ...(o.dim ? { dim: true } : {}) };
@@ -126,18 +133,35 @@ function drawWires(d: Draft, g: ReturnType<typeof breadGeom>, wires: State["wire
 const loosePins = (w: BreadWire) => [w.from, w.to].flatMap((e) => (e.pin ? [e.pin] : []));
 const refOf = (a: string) => a.split(".")[0], pinName = (a: string) => a.slice(refOf(a).length + 1);
 const SERVO_LEAD = (pin: string) => (/gnd|^-$|−/i.test(pin) ? "갈색 선 (GND)" : /v\+|vcc|5v|\+/i.test(pin) ? "빨간 선 (V+)" : "주황 선 (신호)");
-const endLabel = (ctx: Ctx, anchor: string) => { const ref = refOf(anchor), pin = pinName(anchor), k = ctx.kindOf(ref); return k === "servo" ? SERVO_LEAD(pin) : k === "jack" ? `전원 잭 ${/\+|vcc|5v/i.test(pin) ? "+" : "−"} 나사 단자` : `${ctx.nameOf(ref)} ${pin}`; };
+const endLabel = (ctx: Ctx, anchor: string) => { const ref = refOf(anchor), pin = pinName(anchor), k = ctx.kindOf(ref); return k === "servo" ? SERVO_LEAD(pin) : k === "jack" ? `전원 잭 ${/\+|vcc|5v/i.test(pin) ? "+" : "−"} 나사 단자` : `${ctx.nameOf(ref)} '${printedPin(ctx.project, ref, pin)}'`; };
 
 /** 빵판 옆에 부품을 세운다. 한쪽에 여럿이면 위에서 아래로 */
 function looseModel(ctx: Ctx, ref: string, side: "L" | "R"): Model {
   const inner = ctx.project.productForm?.internals?.find((i) => i.ref === ref)?.size;
-  const m = ref === ctx.boardRef ? boardModel(ctx).model : partModel(ctx.kindOf(ref), { pins: ctx.pinsOf(ref), ...(inner ? { size: [...inner] as Vec } : {}) });
-  return side === "L" ? m : mirror(m);
+  const kind = ctx.kindOf(ref);
+  let m = ref === ctx.boardRef ? boardModel(ctx).model : partModel(kind, { pins: ctx.pinsOf(ref), ...(inner ? { size: [...inner] as Vec } : {}), ...(kind === "driver" && side === "R" ? { flip: true } : {}) });
+  // 이을 핀이 그림에 없으면(카드에 자리가 없는 보드·모듈) 핀 머리를 더 그린다: 선의 끝은 언제나 그려진 핀이다
+  const lost = ctx.pinsOf(ref).filter((n) => !m.pins[n]);
+  if (lost.length) { const extra = partModel("module", { pins: lost, size: [14, Math.max(12, lost.length * 3 + 6), 5] }), at: Vec = [m.size[0], 0, 0]; m = { ...m, size: [m.size[0] + extra.size[0], Math.max(m.size[1], extra.size[1]), m.size[2]], prims: [...m.prims, ...extra.prims.map((p) => ({ ...p, id: `x-${p.id}`, at: add(p.at, at) }))], pins: { ...m.pins, ...Object.fromEntries(Object.entries(extra.pins).map(([k, v]) => [k, add(v, at)])) } }; }
+  return side === "L" || kind === "driver" || kind === "board" ? m : mirror(m);
 }
 const mainSide = (wires: BreadWire[], ref: string): "L" | "R" => { let n = 0; for (const w of wires) if (loosePins(w).some((p) => refOf(p) === ref)) for (const e of [w.from, w.to]) if (e.hole) n += (e.hole.rail ? e.hole.rail[0] === "L" : e.hole.side === "L") ? -1 : 1; return n <= 0 ? "L" : "R"; };
 
+/** 나사 단자로 가는 접지선은 옆 핀이 아니라 나사 단자에 꽂는다(드라이버) */
+const screwPin = (ctx: Ctx, w: BreadWire, anchor: string) => { const other = loosePins(w).find((p) => p !== anchor); return ctx.kindOf(refOf(anchor)) === "driver" && !!other && ctx.kindOf(refOf(other)) === "jack" && /^GND/i.test(pinName(anchor)) ? "GND@나사" : pinName(anchor); };
+/** 이을 핀 둘레의 핀 이름: 보드·드라이버에서 옆 핀과 견주어 찾게 한다 */
+function pinTicks(d: Draft, ctx: Ctx, ref: string, p: ReturnType<typeof put>, pin: string) {
+  const at = p.pin(pin); if (!at) return;
+  if (ref === ctx.boardRef) {
+    const card = findCard(ctx.project.build?.blueprint.components.find((c) => c.ref === ref)?.catalogId), col = (card?.pins ?? []).map((x) => ({ n: x.name, at: p.pin(x.name) })).filter((x): x is { n: string; at: Vec } => !!x.at && Math.abs(x.at[0] - at[0]) < 1 && Math.abs(x.at[1] - at[1]) > 1 && Math.abs(x.at[1] - at[1]) < 6), mid = p.top()[0];
+    for (const x of col) d.labels.push({ at: [x.at[0] + (at[0] < mid ? -7 : 7), x.at[1], 2.4], text: x.n.replace(/\.\d+$/, ""), tone: "tick" });
+  } else if (ctx.kindOf(ref) === "driver" && pin !== "V+" && !pin.includes("@")) for (const n of ["GND", "OE", "SCL", "SDA", "VCC"]) { const q = p.pin(n); if (q && Math.abs(q[1] - at[1]) > 1 && Math.abs(q[1] - at[1]) < 6) d.labels.push({ at: [q[0] + (q[0] < p.top()[0] ? 10 : -10), q[1], 4], text: n, tone: "tick" }); }
+}
+
 function wireStep(ctx: Ctx, st: State, step: GuideStep): Stage {
-  const d = draft(), mine = step.bread!.wires ?? [], g = drawBread(d, ctx, st);
+  const mine = step.bread!.wires ?? [];
+  if (!mine.some((w) => w.from.hole || w.to.hole)) return directStep(ctx, step, mine);
+  const d = draft(), g = drawBread(d, ctx, st);
   const refs = [...new Set(mine.flatMap(loosePins).map(refOf))];
   const placed = new Map<string, ReturnType<typeof put>>();
   const all = [...st.wires, ...mine.map((w) => ({ ...w, step: step.id }))];
@@ -145,27 +169,107 @@ function wireStep(ctx: Ctx, st: State, step: GuideStep): Stage {
     const target = mine.find((w) => loosePins(w).some((p) => refOf(p) === ref) && (w.from.hole || w.to.hole));
     const side = refs.length > 1 && i > 0 ? (mainSide(all, refs[0]) === "L" ? "R" : "L") : target ? ctx.sideOf(ref) : i ? "R" : "L";
     const m = looseModel(ctx, ref, side), hole = target ? g.hole((target.from.hole ?? target.to.hole)!) : ([0, g.d / 2, 0] as Vec);
-    const y = Math.min(Math.max(hole[1] - m.size[1] / 2, -6), Math.max(-6, g.d - m.size[1] + 6));
+    const y = ref === ctx.boardRef ? g.d - m.size[1] : Math.min(Math.max(hole[1] - m.size[1] / 2, -6), Math.max(-6, g.d - m.size[1] + 6));
     placed.set(ref, put(d, `part:${ref}`, m, [side === "L" ? -m.size[0] - 16 : g.w + 16, y, 0]));
   });
   // 키 큰 부품(콘덴서)이 이을 구멍을 가리지 않게 비쳐 보이게 한다
   for (const it of d.items) if (/^part:/.test(it.id) && ctx.kindOf(it.id.slice(5)) === "cap") it.prims = it.prims.map((p) => ({ ...p, opacity: 0.3 }));
   for (const [ref, p] of placed) if (ctx.kindOf(ref) === "servo") d.labels.push({ at: p.front(), text: ctx.nameOf(ref), tone: "part" });
   // 이 부품에 앞서 이은 선은 그대로 보인다
-  const shown = new Set<BreadWire>(); const taken = new Map<string, number>();
-  for (const w of st.wires) { const p = loosePins(w)[0], h = w.from.hole ?? w.to.hole; const at = p && placed.get(refOf(p))?.pin(pinName(p)); if (at && h && loosePins(w).length === 1) { shown.add(w); d.ropes.push(outRope(`old:${p}`, at, g.hole(h), hex(w.color))); taken.set(p, 1); } }
+  const shown = new Set<BreadWire>();
+  for (const w of st.wires) { const p = loosePins(w)[0], h = w.from.hole ?? w.to.hole; const at = p && placed.get(refOf(p))?.pin(pinName(p)); if (at && h && loosePins(w).length === 1) { shown.add(w); d.ropes.push(outRope(`old:${p}`, at, g.hole(h), hex(w.color))); } }
   drawWires(d, g, st.wires, shown);
   mine.forEach((w, i) => {
-    const at = (e: BreadEnd): Vec => (e.hole ? g.hole(e.hole) : placed.get(refOf(e.pin!))?.pin(pinName(e.pin!)) ?? [0, 0, 0]);
+    const at = (e: BreadEnd): Vec | undefined => (e.hole ? g.hole(e.hole) : placed.get(refOf(e.pin!))?.pin(screwPin(ctx, w, e.pin!)));
     const a = at(w.from), b = at(w.to);
-    d.ropes.push(w.from.hole && w.to.hole ? holeRope(`new${i}`, a, b, hex(w.color), { fresh: true }) : w.from.hole ? outRope(`new${i}`, b, a, hex(w.color), { fresh: true }) : w.to.hole ? outRope(`new${i}`, a, b, hex(w.color), { fresh: true }) : holeRope(`new${i}`, a, b, hex(w.color), { fresh: true, lift: 16 }));
+    if (!a || !b) return;
+    d.ropes.push(w.from.hole && w.to.hole ? holeRope(`new${i}`, a, b, hex(w.color), { fresh: true }) : w.from.hole ? outRope(`new${i}`, b, a, hex(w.color), { fresh: true }) : outRope(`new${i}`, a, b, hex(w.color), { fresh: true }));
     for (const [e, p] of [[w.from, a], [w.to, b]] as Array<[BreadEnd, Vec]>) {
+      if (e.hole?.row) rowMark(d, g, e.hole);
       d.marks.push({ at: p, size: e.hole ? [2.6, 2.6, 3] : [6, 3, 4] });
-      d.labels.push({ at: add(p, [e.hole ? 0 : 0, e.hole ? -9 : 9, 6]), text: e.hole ? holeText(e.hole) : endLabel(ctx, e.pin!), tone: "do" });
+      // 줄 이름표는 그 줄의 반대쪽 칸 위에 둔다: 꽂을 구멍과 줄 번호를 가리지 않는다
+      d.labels.push({ at: e.hole ? [g.x(e.hole.side === "R" ? 2 : 10), p[1], g.h + 3] : add(p, [0, 11, 8]), text: e.hole ? holeText(e.hole) : endLabel(ctx, e.pin!), tone: "do" });
+      if (e.pin) pinTicks(d, ctx, refOf(e.pin), placed.get(refOf(e.pin))!, pinName(e.pin));
     }
   });
   const loose = refs.length > 0;
+  // 가까이: 1번 줄부터 꽂을 줄 아래 몇 줄까지, 그리고 이을 핀 둘레만 화면에 담는다
+  const rows = mine.flatMap((w) => [w.from.hole?.row, w.to.hole?.row]).filter((n): n is number => !!n), low = g.y(Math.min(ctx.spec!.rows, Math.max(9, ...rows) + 3));
+  const near: Vec[] = [[-7, g.d + 1, g.h], [g.w, g.d + 1, g.h], [-7, low, g.h], [g.w, low, g.h]];
+  for (const [ref, p] of placed) { const b = boxOf(d.items.filter((it) => it.id === `part:${ref}`)), trim = ctx.kindOf(ref) === "driver" ? 30 : 0, left = b.c[0] < g.w / 2; const x0 = b.c[0] - b.s[0] / 2 + (left ? trim : 0), x1 = b.c[0] + b.s[0] / 2 - (left ? 0 : trim); for (const x of [x0, x1]) for (const y of [-1, 1]) near.push([x, b.c[1] + (y * b.s[1]) / 2, 3]); near.push(add(p.top(), [0, 0, 6])); }
+  if (loose) d.near = near;
   return done(d, "wire", loose ? [0, -0.62, 1] : [-0.25, -0.6, 1], [g.w / 2, g.d / 2, 6], loose ? 62 : 38);
+}
+/** 꽂을 줄(다섯 구멍)을 띠로 짚는다: 같은 줄이면 어느 구멍이어도 된다 */
+const rowMark = (d: Draft, g: ReturnType<typeof breadGeom>, h: BreadHole) => { d.marks.push({ at: [g.x((h.side === "L" ? 0 : 7) + 2), g.y(h.row!), g.h + 0.3], size: [4 * 2.54 + 2.4, 2, 0.6] }); };
+
+/** 부품의 핀에서 부품의 핀으로 바로 가는 선: 빵판은 그리지 않는다 */
+function directStep(ctx: Ctx, step: GuideStep, mine: BreadWire[]): Stage {
+  const d = draft(), refs = [...new Set(mine.flatMap(loosePins).map(refOf))], placed = new Map<string, ReturnType<typeof put>>();
+  const left = looseModel(ctx, refs[0], "L"), right = refs[1] ? looseModel(ctx, refs[1], "R") : null, gap = 46;
+  placed.set(refs[0], put(d, `part:${refs[0]}`, left, [0, 0, 0]));
+  // 드라이버의 나사 단자는 위쪽 변에 있다: 잭을 그 위 왼쪽에 둔다
+  const term = refs[1] && ctx.kindOf(refs[1]) === "driver" && ctx.kindOf(refs[0]) === "jack";
+  if (right) placed.set(refs[1], put(d, `part:${refs[1]}`, right, term ? [left.size[0] + 14, -right.size[1] - 6, 0] : [left.size[0] + gap, left.size[1] / 2 - right.size[1] / 2, 0]));
+  for (const [ref, p] of placed) d.labels.push({ at: p.front(), text: ctx.nameOf(ref), tone: "part" });
+  mine.forEach((w, i) => {
+    const [pa, pb] = loosePins(w), a = placed.get(refOf(pa))?.pin(screwPin(ctx, w, pa)), b = placed.get(refOf(pb))?.pin(screwPin(ctx, w, pb)); if (!a || !b) return;
+    d.ropes.push(term ? { id: `new${i}`, color: hex(w.color), r: 0.85, fresh: true, pts: [a, add(a, [8, 0, 2]), [b[0], a[1], a[2] + 5], add(b, [0, 8, 2]), b] } : holeRope(`new${i}`, a, b, hex(w.color), { fresh: true, lift: 12 }));
+    for (const [pin, at] of [[pa, a], [pb, b]] as Array<[string, Vec]>) { d.marks.push({ at, size: [6, 5, 5] }); d.labels.push({ at: add(at, [0, 9, 6]), text: `${endLabel(ctx, pin)}${ctx.kindOf(refOf(pin)) === "driver" ? " 나사 단자" : ""}`, tone: "do" }); if (ctx.kindOf(refOf(pin)) !== "driver") pinTicks(d, ctx, refOf(pin), placed.get(refOf(pin))!, pinName(pin)); }
+  });
+  const b = boxOf(d.items);
+  return done(d, "wire", [0, -0.62, 1], b.c, Math.hypot(...b.s) / 2 + 8);
+}
+
+/** 빵판과 보드를 놓고 1번 줄을 정한다 */
+function besideStage(ctx: Ctx, st: State, step: GuideStep): Stage {
+  const d = draft(), g = drawBread(d, ctx, st), ref = step.bread!.beside!, m = looseModel(ctx, ref, "L"), p = put(d, `part:${ref}`, m, [-m.size[0] - 16, g.d - m.size[1], 0]);
+  d.marks.push({ at: [g.x(2), g.y(1), g.h + 0.3], size: [4 * 2.54 + 2.6, 2, 0.8] });
+  const usb = p.port("usb"); if (usb) d.marks.push({ at: usb.at, size: usb.size });
+  d.items.push({ id: "one", at: [g.w / 2, g.d - 1.4, g.h], prims: [{ id: "one", at: [0, 0, 0.1], size: [0.9, 2.4, 0.3], color: "#1c1e22" }] });
+  d.labels.push({ at: [g.w / 2, g.d + 8, g.h + 4], text: "'1' 적기 · 1번 줄", tone: "do" }, { at: usb ? add(usb.at, [0, 9, 4]) : p.top(), text: "USB 단자가 위", tone: "do" }, { at: p.front(), text: ctx.nameOf(ref), tone: "part" }, { at: [g.w / 2, -7, 0], text: "브레드보드", tone: "part" });
+  return done(d, "place", [0, -0.5, 1], [0, g.d / 2, 4], 60);
+}
+
+/** 서보 플러그를 드라이버의 번호 자리에 꽂는다 */
+function servoPlugStage(ctx: Ctx, st: State, step: GuideStep): Stage {
+  const plug = step.plug as Extract<NonNullable<GuideStep["plug"]>, { kind: "servo" }>, d = draft(), p = put(d, "part:driver", looseModel(ctx, plug.driver, "L"), [0, 0, 0]);
+  const plugAt = (n: number, fresh: boolean) => {
+    const at = p.port(`ch${n}`)!.at, base: Vec = [at[0], at[1], 12];
+    d.items.push({ id: `plug-${n}`, at: base, ...(fresh ? { from: add(base, [0, 0, 18]) } : {}), prims: [{ id: "body", at: [0, 0, 0], size: [2.4, 8, 12], color: "#24262a" }] });
+    // 세 가닥: 가장자리부터 갈색·빨강·주황
+    ["#6b4128", "#d64545", "#f0932b"].forEach((color, k) => d.ropes.push({ id: `lead-${n}-${k}`, color, r: 0.9, pts: [[at[0], 2.6 + k * 2.54, 18], [at[0], 2.2 + k * 2.4, 27], [at[0] - 2 + k * 1.2, -13 + k * 2, 22], [at[0] - 5 + k * 1.9, -30, 5]], ...(fresh ? { fresh: true } : {}) }));
+  };
+  for (const x of st.plugs) if (x.driver === plug.driver) plugAt(x.channel, false);
+  plugAt(plug.channel, true);
+  const servo = partModel("servo"), ch = p.port(`ch${plug.channel}`)!.at, body: Model = { ...servo, ropes: [], prims: servo.prims.filter((x) => x.id !== "plug") };
+  put(d, `part:${plug.servo}`, body, [ch[0] - 14, -46, 0]);
+  d.marks.push({ at: [ch[0], ch[1], 6], size: [3.2, 8.8, 9] });
+  for (let n = 0; n < 16; n++) d.labels.push({ at: [p.port(`ch${n}`)!.at[0], 11.4, 3], text: String(n), tone: "tick" });
+  d.labels.push({ at: [ch[0], 20, 24], text: `${plug.channel}번 자리`, tone: "do" }, { at: [ch[0] + 7, -5, 12], text: "갈색 선: 가장자리 쪽", tone: "do" }, { at: [ch[0] + 9, 13, 14], text: "주황 선: PWM 쪽", tone: "do" }, { at: [ch[0] - 2, -48, 0], text: ctx.nameOf(plug.servo), tone: "part" }, { at: [ch[0] + 30, 24, 2], text: ctx.nameOf(plug.driver), tone: "part" });
+  // 플러그 옆에서 본다: 갈색·빨강·주황이 나란히 보인다
+  d.near = [[ch[0] - 14, 24, 0], [ch[0] + 32, 24, 0], [ch[0] - 14, -40, 0], [ch[0] + 32, -14, 0], [ch[0], 6, 34]];
+  return done(d, "plug", [0.85, -0.6, 1], [ch[0] + 6, -4, 8], 34);
+}
+/** 어댑터의 둥근 플러그를 전원 잭에 꽂고, 전압을 잰다 */
+function dcPlugStage(ctx: Ctx, step: GuideStep): Stage {
+  const plug = step.plug as Extract<NonNullable<GuideStep["plug"]>, { kind: "dc" }>, d = draft(), jack = put(d, `part:${plug.jack}`, looseModel(ctx, plug.jack, "L"), [0, 0, 0]), dc = jack.port("dc")!;
+  const at = add(dc.at, [-1, 0, 0]), psu: Vec = [-92, 26, 0];
+  d.items.push({ id: "dc-plug", at, from: add(at, [-16, 0, 0]), prims: [{ id: "tip", at: [-3, 0, 0], size: [8, 5.4, 5.4], color: METAL, shape: "cyl", axis: "x" }, { id: "grip", at: [-13, 0, 0], size: [14, 10, 10], color: DARK, shape: "cyl", axis: "x" }] });
+  put(d, "adapter", partModel("adapter"), psu);
+  d.ropes.push({ id: "dc-cable", color: DARK, r: 1.5, pts: [add(at, [-20, 0, 0]), add(at, [-34, 0, -1]), add(psu, [34, -14, 4]), add(psu, [34, 1, 8])] });
+  d.marks.push({ at: dc.at, size: grow(dc.size, 2) });
+  d.labels.push({ at: add(dc.at, [0, -14, 6]), text: "여기에 꽂기", tone: "do" }, { at: add(psu, [30, 20, 34]), text: "전원 어댑터", tone: "part" }, { at: [16, -8, 0], text: "전원 잭", tone: "part" });
+  if (step.tools.includes("멀티미터")) {
+    const m = put(d, "meter", partModel("meter"), [62, -18, 0]);
+    [["+", 10.5, "#d64545", "빨간 리드 → + 나사"], ["-", 3.5, "#1c1e22", "검은 리드 → − 나사"]].forEach(([k, y, color, text], j) => {
+      const tip: Vec = [25, y as number, 11.6], hand = add(tip, [10, j ? -5 : 5, 24]);
+      d.ropes.push({ id: `probe-${k}`, color: METAL, r: 0.6, pts: [tip, add(tip, [2, j ? -1 : 1, 5])] }, { id: `grip-${k}`, color: color as string, r: 2.2, pts: [add(tip, [2, j ? -1 : 1, 5]), hand] }, { id: `lead-${k}`, color: color as string, r: 0.9, pts: [hand, add(hand, [10, 0, 2]), [62 + (j ? 8 : 24), -30, 8], [62 + (j ? 27 : 11), -10, 13]] });
+      d.marks.push({ at: tip, size: [6, 6, 2] }); d.labels.push({ at: add(hand, [4, j ? -8 : 10, 4]), text: text as string, tone: "do" });
+    });
+    d.labels.push({ at: add(m.top(), [0, 26, 0]), text: "멀티미터: DC 20V", tone: "do" });
+  }
+  const b = boxOf(d.items); return done(d, "power", [0, -0.75, 1], b.c, Math.hypot(...b.s) / 2);
 }
 
 function seatStep(ctx: Ctx, st: State, step: GuideStep): Stage {
@@ -176,7 +280,7 @@ function seatStep(ctx: Ctx, st: State, step: GuideStep): Stage {
     if (s.board) {
       const rows = s.rows ?? 7, cols = [...new Set(s.legs.map((l) => l.hole.col!))];
       for (const c of cols) d.marks.push({ at: [g.x(c), (g.y(1) + g.y(rows)) / 2, g.h + 0.5], size: [2.6, (rows - 1) * 2.54 + 2.6, 1.4] });
-      d.labels.push({ at: [g.w / 2, g.d + 8, g.h + 8], text: "USB-C가 바깥쪽", tone: "do" }, { at: [g.w + 6, g.y(Math.ceil(rows / 2)), g.h + 4], text: `1~${rows}번 줄`, tone: "do" }, { at: [g.w / 2, g.y(Math.min(ctx.spec!.rows, rows + 5)), g.h], text: "가운데 홈", tone: "part" }, { at: [g.w / 2, 2, g.h + 2], text: "브레드보드", tone: "part" });
+      d.labels.push({ at: [g.w / 2, g.d + 8, g.h + 8], text: `${ctx.usb} 단자가 바깥쪽`, tone: "do" }, { at: [g.w + 6, g.y(Math.ceil(rows / 2)), g.h + 4], text: `1~${rows}번 줄`, tone: "do" }, { at: [g.w / 2, g.y(Math.min(ctx.spec!.rows, rows + 5)), g.h], text: "가운데 홈", tone: "part" }, { at: [g.w / 2, 2, g.h + 2], text: "브레드보드", tone: "part" });
       d.arrows.push({ from: [g.w / 2, g.y(Math.ceil(rows / 2)), g.h + 40], to: [g.w / 2, g.y(Math.ceil(rows / 2)), g.h + 30] });
     } else {
       const kind = ctx.kindOf(s.ref), l = leggedPrims(kind, s, ctx.spec!);
@@ -246,7 +350,7 @@ function usbStage(ctx: Ctx, st: State, view: "flash" | "power"): Stage {
   const end: Vec = view === "flash" ? s.port("usb")!.at : add(at, [8, 20, 8]);
   d.ropes.push({ id: "cable", color: "#3a3d44", r: 1.6, pts: b.axis === "x" ? [tail, add(tail, [12, 6, -2]), add(end, [-14, 6, 0]), end] : [tail, add(tail, [4, 14, -4]), add(tail, [28, 18, -8]), add(end, [-18, 10, 0]), end] });
   d.marks.push({ at: b.usb, size: [b.axis === "x" ? 5 : 11, b.axis === "x" ? 11 : 5, 6] });
-  d.labels.push({ at: add(b.usb, [b.axis === "x" ? 0 : -16, b.axis === "x" ? 14 : 10, 12]), text: `${name}의 USB-C 단자`, tone: "do" }, { at: view === "flash" ? add(at, [50, 40, 34]) : s.top(), text: view === "flash" ? "노트북" : "USB 충전기", tone: "part" }, { at: add(tail, [14, 4, 6]), text: view === "flash" ? "USB 데이터 케이블" : "USB 케이블", tone: "part" });
+  d.labels.push({ at: add(b.usb, [b.axis === "x" ? 0 : -16, b.axis === "x" ? 14 : 10, 12]), text: `${name}의 ${ctx.usb} 단자`, tone: "do" }, { at: view === "flash" ? add(at, [50, 40, 34]) : s.top(), text: view === "flash" ? "노트북" : "USB 충전기", tone: "part" }, { at: add(tail, [14, 4, 6]), text: view === "flash" ? "USB 데이터 케이블" : "USB 케이블", tone: "part" });
   if (view === "power") { const p = b.port("power"); if (p) { d.marks.push({ at: p.at, size: p.size }); d.labels.push({ at: add(p.at, [-6, -16, 2]), text: "안 켜지면 이 단추 2초", tone: "do" }); } }
   return done(d, view, b.axis === "x" ? [0.05, -0.9, 1] : [0.1, -0.8, 1], [b.w / 2 + 40, b.d / 2, 10], 90);
 }
@@ -297,18 +401,20 @@ export function layoutItems(project: P, steps: GuideStep[]): Array<{ key: string
   const ctx = context(project, steps), out: Array<{ key: string; kind: ModelKind; label: string; count: number; ref?: string }> = [];
   for (const c of project.build?.blueprint.components ?? []) {
     if (c.connection === "builtin") continue;
-    const kind = ctx.kindOf(c.ref), same = out.find((x) => x.kind === kind && ["servo", "resistor", "led", "button", "motor", "cap", "diode"].includes(kind));
-    if (same) { same.count++; same.label = `${KIND_NAME[kind]} ${same.count}개`; continue; }
+    const kind = ctx.kindOf(c.ref), same = out.find((x) => x.kind === kind && ["servo", "driver", "breadboard", "resistor", "led", "button", "motor", "cap", "diode"].includes(kind));
+    if (same) { same.count++; same.label = `${KIND_NAME[kind] ?? same.label} ${same.count}개`; continue; }
     out.push({ key: c.ref, ref: c.ref, kind, count: 1, label: kind === "board" || kind === "stick" ? ctx.nameOf(c.ref) : layoutName(kind, c.valueOrModel) });
     if (kind === "jack" && /어댑터.*어댑터|\+.*어댑터/.test(c.valueOrModel)) out.push({ key: `${c.ref}:psu`, kind: "adapter", count: 1, label: KIND_NAME.adapter! });
   }
   const has = (k: ModelKind) => out.some((x) => x.kind === k);
-  const extra = [...(project.buildPlan?.modules ?? []).map((m) => m.part), ...(project.buildPlan?.setupItems ?? []).map((m) => m.item)];
+  // 산 것과 도구: 설계도의 줄, 처음 한 번 드는 것, 단계가 쓰는 도구
+  const extra = [...(project.buildPlan?.modules ?? []).map((m) => m.part), ...(project.buildPlan?.setupItems ?? []).map((m) => m.item), ...steps.flatMap((s) => s.tools).filter((t) => ["meter", "screwdriver"].includes(kindOfPart(t)))];
+  const jumpers = (project.buildPlan?.modules ?? []).filter((m) => kindOfPart(m.part) === "jumpers").length;
   for (const name of extra) {
     const kind = kindOfPart(name);
     if (kind === "service") { if (/출력|프린트/.test(name) && !has("print")) out.push({ key: name, kind: "print", count: 1, label: "출력물 (오면)" }); continue; }
     if (has(kind) || kind === "module" || kind === "board" || kind === "sensor" || (kind === "stick" && ctx.boardRef)) continue;
-    out.push({ key: name, kind, count: 1, label: KIND_NAME[kind] ?? layoutName(kind, name) });
+    out.push({ key: name, kind, count: 1, label: kind === "jumpers" && jumpers > 1 ? `점퍼선 ${jumpers}종` : KIND_NAME[kind] ?? layoutName(kind, name) });
   }
   if (steps.some((s) => s.kind === "flash") && !has("usb")) out.push({ key: "usb", kind: "usb", count: 1, label: KIND_NAME.usb! });
   if (ctx.plug && !has("grove")) out.push({ key: "grove", kind: "grove", count: 1, label: KIND_NAME.grove! });
@@ -344,11 +450,13 @@ function checkStage(ctx: Ctx, st: State, step: GuideStep): Stage | null {
   if (order) hits.sort((a, b) => text.search(a[0]) - text.search(b[0]));
   const hot = hits.map((h, i): typeof h => (order ? [h[0], h[1], `${"①②③④⑤⑥⑦⑧"[i]} ${h[2]}`] : h)).flatMap(([, kinds, word]) => comps.filter((c) => kinds.includes(ctx.kindOf(c.ref))).slice(0, kinds[0] === "servo" ? 1 : 2).map((c) => ({ ref: c.ref, word })));
   const say = (name: string, word: string) => (/^[①-⑧]/.test(word) ? `${word[0]} ${name}: ${word.slice(2)}` : `${name}: ${word}`);
-  if (ctx.plan && st.seats.length) {
+  if (ctx.plan && (st.seats.length || st.wires.length)) {
     const { d, at, g, h } = overview(ctx, st);
     for (const x of hot) { const p = at.get(x.ref); if (!p) continue; const it = d.items.find((i) => i.id === `part:${x.ref}`)!, b = boxOf([it]); d.marks.push({ at: b.c, size: grow(b.s, 2) }); d.labels.push({ at: [b.c[0], b.c[1] + b.s[1] / 2 + 8, 0], text: say(KIND_NAME[ctx.kindOf(x.ref)] ?? ctx.nameOf(x.ref), x.word), tone: "do" }); }
     for (const r of d.ropes) if (/^w\d/.test(r.id)) r.r = 0.55;
-    d.labels.push({ at: [g.w / 2, g.d + 4, 16], text: ctx.boardRef ? ctx.nameOf(ctx.boardRef) : "보드", tone: "part" });
+    const brd = ctx.boardRef ? at.get(ctx.boardRef) : undefined;
+    if (brd) d.labels.push({ at: brd.front(), text: ctx.nameOf(ctx.boardRef!), tone: "part" });
+    else d.labels.push({ at: [g.w / 2, g.d + 4, 16], text: ctx.boardRef ? ctx.nameOf(ctx.boardRef) : "보드", tone: "part" });
     return done(d, "check", [0, -0.6, 1], [g.w / 2, g.d / 2, 6], h);
   }
   if (!ctx.boardRef) return null;
@@ -385,6 +493,7 @@ function probeStage(ctx: Ctx, st: State, step: GuideStep): Stage | null {
     d.marks.push({ at, size: [3, 3, 3] }); d.labels.push({ at: add(at, [h.side === "R" ? 16 : -16, 0, 3]), text: `${ctx.plan!.homeOf(`${p.ref}.${p.pin}`) ?? p.label} · ${key}`, tone: "do" });
   }));
   if (!d.marks.length) return null;
+  const low = g.y(Math.min(ctx.spec!.rows, 10)); d.near = [[-24, low, 0], [g.w * 0.7, low, 0], [-24, g.d, 0], [g.w * 0.7, g.d, 0], [g.w / 3, g.d - 8, 42]];
   return done(d, "probe", [-0.2, -0.7, 1], [g.w / 2, g.d / 2, 10], 44);
 }
 
@@ -398,12 +507,22 @@ function productStage(ctx: Ctx, mode: "tryout" | "inside"): Stage | null {
   for (const f of form.features ?? []) {
     const flatY = f.facing === "front" || f.facing === "back", flatZ = f.facing === "top" || f.facing === "bottom";
     const s: Vec = flatY ? [f.size[0], 1.6, f.size[1]] : flatZ ? [f.size[0], f.size[1], 1.6] : [1.6, f.size[0], f.size[1]];
-    d.items.push({ id: `f:${f.name}`, at: [0, 0, 0], prims: [{ id: "f", at: [...f.position] as Vec, size: s, color: f.kind === "screen" ? "#101418" : DARK }, ...(f.kind === "screen" && flatY ? [-1, 1].map((x): Prim => ({ id: `eye${x}`, at: [f.position[0] + x * f.size[0] * 0.22, f.position[1] - 1, f.position[2]], size: [f.size[0] * 0.14, 0.6, f.size[1] * 0.4], color: "#7fe3ff" })) : [])] });
+    d.items.push({ id: `f:${f.name}`, at: [0, 0, 0], prims: [{ id: "f", at: [...f.position] as Vec, size: s, color: f.kind === "screen" ? "#101418" : DARK }, ...(f.kind === "screen" && flatY ? [-1, 1].map((x): Prim => ({ id: `eye${x}`, at: [f.position[0] + x * f.size[0] * 0.22, f.position[1] + frontOf(form), f.position[2]], size: [f.size[0] * 0.14, 0.6, f.size[1] * 0.4], color: "#7fe3ff" })) : [])] });
     const plug = f.kind === "port" && /전원|충전|USB-?C|DC/i.test(f.name) && !/랜|카드/.test(f.name);
     if (mode === "tryout" ? f.kind !== "port" || plug : plug) { d.marks.push({ at: [...f.position] as Vec, size: grow(s, 2) }); d.labels.push({ at: add([...f.position] as Vec, flatY && f.facing === "back" ? [b.s[0] / 2 + 8, 0, 0] : [0, -8, 0]), text: plug ? `${f.name}: 전원 꽂기` : f.name, tone: "do" }); }
   }
   d.labels.push({ at: [b.c[0], b.c[1], b.c[2] + b.s[2] / 2 + 10], text: mode === "tryout" ? "쓸 자리에 두고 써 봐요" : "아직 덮지 않은 모습", tone: "part" });
-  return done(d, mode === "tryout" ? "tryout" : "check", mode === "tryout" ? [-0.45, -1, 0.35] : [0.7, 0.9, 0.7], b.c, Math.hypot(...b.s) / 2 + 12);
+  d.sideLabels = true;
+  return done(d, mode === "tryout" ? "tryout" : "check", mode === "tryout" ? [-0.45, frontOf(form), 0.35] : [0.7, 0.9, 0.7], b.c, Math.hypot(...b.s) / 2 + 12);
+}
+
+/** 책상 회로를 몸 안으로: 무엇을 빼고(out) 무엇을 다시 꽂는지(in)를 다 이은 회로 위에 짚는다 */
+function moveStage(ctx: Ctx, st: State, step: GuideStep): Stage | null {
+  if (!ctx.spec || !st.wires.length) return null;
+  const { d, g, h } = overview(ctx, st), refs = new Set(step.parts.map((p) => p.ref));
+  const chan = (ref: string) => { const x = st.plugs.find((p) => p.servo === ref); return x ? `: ${x.channel}번` : ""; };
+  for (const it of d.items) { const ref = /^part:(.*)$/.exec(it.id)?.[1]; if (!ref || !refs.has(ref)) continue; const b = boxOf([it]); d.marks.push({ at: b.c, size: grow(b.s, 2) }); d.labels.push({ at: [b.c[0], b.c[1] + b.s[1] / 2 + 6, 0], text: step.move === "out" ? `${ctx.nameOf(ref)} 빼기` : `${ctx.nameOf(ref)}${chan(ref)}`, tone: "do" }); }
+  return done(d, step.move === "out" ? "place" : "check", step.move === "out" ? [0.25, -0.7, 1] : [-0.2, -0.6, 1], [g.w / 2, g.d / 2, 6], h);
 }
 
 /** 완성품 안에 든 부품: 상자 크기 안에 알아볼 표시를 넣는다 */
@@ -413,6 +532,7 @@ export function innerPrims(kind: ModelKind, s: Vec, at: Vec, opacity?: number): 
   const top = (color: string, w: number, d: number, dz = 0.3): Prim => ({ id: `top-${color}`, at: [at[0], at[1], at[2] + s[2] / 2 + dz], size: [w, d, 0.5], color, ...o });
   if (kind === "servo") { const long = s[0] >= s[1] ? 0 : 1, core = [...s] as Vec, ear = [...s] as Vec; core[long] = s[long] * 0.72; const tall = s[2] >= Math.min(s[0], s[1]) * 1.4; ear[2] = 2.4; if (!tall) { ear[2] = s[2]; ear[1 - long] = 2.4; } return [body("#3d78c2", core), { id: "ears", at: tall ? [at[0], at[1], at[2] + s[2] * 0.2] : at, size: ear, color: "#2c5f9e", ...o }, { id: "horn", at: [at[0], at[1], at[2] + s[2] / 2 + 1.5], size: [16, 4, 1.6], color: "#f4f4f1", ...o }]; }
   if (kind === "breadboard") return [body("#f4f4f1"), top("#c9c3b6", 2.6, s[1])];
+  if (kind === "driver") { const long = s[0] >= s[1]; return [body("#1f4f8f"), { id: "pins", at: [at[0] - (long ? 0 : s[0] * 0.3), at[1] - (long ? s[1] * 0.3 : 0), at[2] + s[2] / 2 + 2], size: long ? [s[0] * 0.8, s[1] * 0.25, 4] : [s[0] * 0.25, s[1] * 0.8, 4], color: "#e0b024", ...o }, { id: "term", at: [at[0] + (long ? 0 : s[0] * 0.3), at[1] + (long ? s[1] * 0.3 : 0), at[2] + s[2] / 2 + 3], size: long ? [11, 7, 6] : [7, 11, 6], color: "#2f9e5b", ...o }]; }
   if (kind === "board" || kind === "stick") return [body("#1f7a4d"), { id: "usb", at: [at[0], at[1] + s[1] / 2 - 3, at[2] + s[2] / 2 + 1], size: [8, 7, 2.6], color: METAL, ...o }, top("#aeb4ba", s[0] * 0.55, s[1] * 0.35, 0.8)];
   if (kind === "display") { const thin = s.indexOf(Math.min(...s)); const g = s.map((v, k) => (k === thin ? v + 0.6 : v * 0.8)) as Vec; return [body("#23407a"), { id: "glass", at, size: g, color: "#101418", ...o }]; }
   if (kind === "cap") return [{ id: "can", at, size: s, color: "#23345e", shape: "cyl", ...o }];
@@ -481,7 +601,7 @@ function padStage(ctx: Ctx, step: GuideStep, fit: boolean): Stage {
 export function wireStages(project: P, steps: GuideStep[], o: { wearable: boolean }): Record<string, Stage> {
   const out: Record<string, Stage> = {};
   if (!project.build?.blueprint.components.length) return out;
-  const ctx = context(project, steps), st: State = { seats: [], wires: [] };
+  const ctx = context(project, steps), st: State = { seats: [], wires: [], plugs: [] };
   const forearm = o.wearable && FOREARM.test(JSON.stringify([project.productForm?.shape.map((s) => s.name), project.productForm?.summary, project.housing?.regions.map((r) => [r.name, r.role]), project.concepts?.map((c) => c.title), steps.map((s) => [s.action, s.lines])]));
   const solderless = !!ctx.plan || ctx.plug;
   for (const step of steps) {
@@ -489,7 +609,11 @@ export function wireStages(project: P, steps: GuideStep[], o: { wearable: boolea
     const text = [step.title, step.action, ...(step.lines ?? [])].join(" ");
     let stage: Stage | null = null;
     const b = step.bread;
-    if (b?.bus) stage = busStep(ctx, st, step);
+    if (step.plug?.kind === "servo") stage = servoPlugStage(ctx, st, step);
+    else if (step.plug?.kind === "dc") stage = dcPlugStage(ctx, step);
+    else if (step.move) stage = moveStage(ctx, st, step);
+    else if (b?.beside) stage = besideStage(ctx, st, step);
+    else if (b?.bus) stage = busStep(ctx, st, step);
     else if (b?.seats?.length) stage = seatStep(ctx, st, step);
     else if (b?.wires?.length) stage = wireStep(ctx, st, step);
     else if (step.kind === "prepare") stage = solderless ? layoutStage(project, steps) : null;
@@ -507,6 +631,8 @@ export function wireStages(project: P, steps: GuideStep[], o: { wearable: boolea
     else if (step.kind === "place" && !step.connections.length && !step.parts.length && step.phase !== "body") stage = checkStage(ctx, st, step);
     if (b?.seats) st.seats.push(...b.seats);
     if (b?.wires) st.wires.push(...b.wires.map((w) => ({ ...w, step: step.id })));
+    // 꽂은 서보도 다 이은 모습(확인·전원)에 드라이버와 함께 보인다
+    if (step.plug?.kind === "servo") { st.plugs.push(step.plug); const p = servoPlugs(project).get(step.plug.servo); if (p) for (const [k, color] of [["sig", "orange"], ["plus", "red"], ["gnd", "black"]] as const) if (p.pins[k]) st.wires.push({ from: { pin: p.pins[k]! }, to: { pin: p.to.sig }, color, step: step.id }); }
     if (stage) out[step.id] = stage;
   }
   return out;
