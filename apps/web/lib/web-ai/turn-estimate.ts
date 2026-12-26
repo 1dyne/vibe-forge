@@ -17,7 +17,10 @@ export const MIN_SAMPLES = 3;
 /** 표본이 없을 때의 범위(달러)와 시간(초). scripts/replay-new-project.mts의 '후' 값에서 잡았다 */
 export const DEFAULT_ESTIMATE: Record<TurnKind, { minUsd: number; maxUsd: number; sec: number }> = {
   analysis: { minUsd: 0.35, maxUsd: 0.6, sec: 100 },
-  design: { minUsd: 0.9, maxUsd: 1.4, sec: 200 },
+  // 설계 한 번 전체(끊겨서 '이어서 설계'로 나눠 한 것까지 합친 값). 2026-12 바깥 사람의 실제 값: 두 번에 걸쳐 약 1.9달러
+  design: { minUsd: 0.9, maxUsd: 1.9, sec: 200 },
+  // 이어서 설계 한 번(남은 조각만)
+  resume: { minUsd: 0.5, maxUsd: 1.2, sec: 150 },
   code: { minUsd: 0.4, maxUsd: 0.7, sec: 140 },
   turn: { minUsd: 0.03, maxUsd: 0.12, sec: 40 }
 };
@@ -41,15 +44,22 @@ export function approveEstimate(): { usd: number; minUsd: number } {
   return { usd, minUsd: turnEstimate("turn").minUsd };
 }
 
-export function turnEstimate(kind: TurnKind, samples: TurnSample[] = cachedTurnStats()[kind] ?? []): { minUsd: number; maxUsd: number; wait: string; /** 잰 표본에서 나왔는가(아니면 기본값) */ measured: boolean; samples: number } {
-  const cap = turnLimits(kind === "design").maxUsd;
+/** 설계 한 번을 몇 번까지 나눠 누를 수 있다고 보는가(전체 어림의 위쪽 한계 = 턴 상한 × 이 값) */
+const DESIGN_PARTS_MAX = 3;
+export function turnEstimate(kind: TurnKind, samples: TurnSample[] = cachedTurnStats()[kind] ?? []): { minUsd: number; maxUsd: number; wait: string; /** 잰 표본에서 나왔는가(아니면 기본값) */ measured: boolean; samples: number; /** design: 한 번에 끝나지 않고 '이어서 설계'로 나뉠 수 있다(잰 설계의 넷 가운데 하나 이상이 나뉘었거나, 보통 값이 턴 상한을 넘는다) */ split?: boolean } {
+  const turnCap = turnLimits(kind === "design" || kind === "resume").maxUsd;
+  // 설계 전체는 여러 턴에 걸칠 수 있어 턴 하나의 상한으로 자르지 않는다
+  const cap = kind === "design" ? turnCap * DESIGN_PARTS_MAX : turnCap;
   const round = (usd: number) => Math.round(usd * 1000) / 1000;
   const recent = samples.slice(-20);
   if (recent.length >= MIN_SAMPLES) {
     const usd = recent.map((s) => s.usd).sort((a, b) => a - b), sec = recent.map((s) => s.sec).sort((a, b) => a - b);
     const low = at(usd, 0.25), high = Math.max(at(usd, 0.75), low);
-    return { minUsd: round(Math.min(low, cap)), maxUsd: round(Math.min(high, cap)), wait: waitLine(at(sec, 0.5)), measured: true, samples: recent.length };
+    const split = kind === "design" ? recent.filter((x) => (x.parts ?? 1) > 1).length * 4 >= recent.length || high > turnCap : undefined;
+    // 턴이 시작하려면 필요한 금액은 턴 하나의 것이다(전체가 아니다)
+    return { minUsd: round(Math.min(low, turnCap)), maxUsd: round(Math.min(high, cap)), wait: waitLine(at(sec, 0.5)), measured: true, samples: recent.length, ...(split != null ? { split } : {}) };
   }
   const base = DEFAULT_ESTIMATE[kind];
-  return { minUsd: round(Math.min(base.minUsd, cap)), maxUsd: round(Math.min(base.maxUsd, cap)), wait: waitLine(base.sec), measured: false, samples: recent.length };
+  // 잰 값이 없을 때: 바깥 사람의 설계가 두 번으로 나뉘었으므로 나뉠 수 있다고 말한다
+  return { minUsd: round(Math.min(base.minUsd, turnCap)), maxUsd: round(Math.min(base.maxUsd, cap)), wait: waitLine(base.sec), measured: false, samples: recent.length, ...(kind === "design" ? { split: true } : {}) };
 }

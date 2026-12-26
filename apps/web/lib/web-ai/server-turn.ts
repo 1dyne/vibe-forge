@@ -22,7 +22,7 @@ import { callTool } from "../mcp-tools";
 import { codingLimits } from "../code-space/coding-turn";
 import { isCodingTurn } from "../code-space/service";
 import { mockModelFor } from "./mock";
-import { ANALYSIS_STEPS, designEndText, designRunOf, designStepText, instructionLiveStatus, instructionState, personText, resumeNote, stepTextIn } from "./instruction";
+import { ANALYSIS_STEPS, designEndText, designRunOf, designSpent, designStepText, instructionLiveStatus, instructionState, personText, resumeNote, stepTextIn } from "./instruction";
 import { anthropicModel, warmPrefix, type WebAiModel } from "./model";
 import { touchKeepWarm } from "./keep-warm";
 import { cacheWrite1hPrice, krwText, priceFor, sharedReadsMode, type Price } from "./pricing";
@@ -339,7 +339,10 @@ export async function startServerTurn(input: {
       return { status: 402, code: "credit_short", error: cannotStartText(need, freshSpendable, ownMaxUsd), balanceUsd: fresh.credit.balanceUsd };
     }
   }
-  if (situation.instruction && turnProject) await mutateProject(turnProject.id, (p) => { if (p.ownerId === input.user.id) p.designRun = { state: "running", left: instructionState(p).pieces.filter((x) => !x.done).map((x) => x.label), at: new Date().toISOString() }; }).catch(() => {});
+  if (situation.instruction && turnProject) await mutateProject(turnProject.id, (p) => { if (p.ownerId === input.user.id) p.designRun = { state: "running", left: instructionState(p).pieces.filter((x) => !x.done).map((x) => x.label), at: new Date().toISOString(), ...designSpent(p.designRun) }; }).catch(() => {});
+  // 이 설계에 앞서 든 금액(설계 받기가 끊겨 '이어서 설계'로 온 경우). 끝나면 전체가 어림의 표본이 된다
+  const before = designSpent(turnProject?.designRun);
+  const resumed = !!turnProject?.designRun && turnProject.designRun.state !== "done" && !turnProject.designRun.unstarted && (turnProject.productForm != null || turnProject.buildPlan != null);
 
   // 이 턴의 종류(어림과 기다림 글에 쓴다). 분석 전의 턴은 분석을 만들 수도, 질문만 할 수도 있다: 끝난 뒤 한 일을 보고 표본의 종류를 정한다.
   const guess: TurnKind = situation.instruction ? "design" : coding ? "code" : situation.stateAttached && situation.needsAnalysis && turnProject && awaitingFirstAnswers(turnProject) ? "analysis" : "turn";
@@ -400,7 +403,11 @@ export async function startServerTurn(input: {
       // 끝까지 간 턴만 어림의 표본으로 남긴다(상한에서 멈췄거나 실패한 턴은 보통의 값이 아니다).
       const ok = (name: string) => done.toolCalls.some((call) => call.ok && call.name === name);
       const kind: TurnKind | null = done.stopped || done.error || !answered ? null : guess === "analysis" ? (ok("set_project_scope") ? "analysis" : "turn") : guess === "design" ? (ok("set_assembly_guide") ? "design" : null) : guess === "code" ? (ok("code_write") || ok("code_edit") ? "code" : "turn") : "turn";
-      await settle(ticket, chargeUsd, new Date(), done.sharedUsd, absorbedUsd, kind ? { kind, sec: (Date.now() - startedAt) / 1000 } : undefined).catch(() => {});
+      const sec = (Date.now() - startedAt) / 1000;
+      // 끊겼다 이어 간 설계: 앞에 든 값을 알면 전체를 design 표본으로, 모르면(옛 기록) 이 턴만 resume 표본으로 남긴다
+      const sample = !kind ? undefined : kind === "design" && resumed ? (before.presses ? { kind, sec, whole: { usd: (before.spentUsd ?? 0) + chargeUsd, sec: (before.spentSec ?? 0) + sec, parts: before.presses + 1 } } : { kind: "resume" as TurnKind, sec }) : { kind, sec };
+      await settle(ticket, chargeUsd, new Date(), done.sharedUsd, absorbedUsd, sample).catch(() => {});
+      if (situation.instruction && job.projectId && chargeUsd > 0) await mutateProject(job.projectId, (p) => { if (p.ownerId === input.user.id && p.designRun) p.designRun = { ...p.designRun, spentUsd: Math.round(((before.spentUsd ?? 0) + chargeUsd) * 1e6) / 1e6, spentSec: Math.round((before.spentSec ?? 0) + sec), presses: (before.presses ?? 0) + 1 }; }).catch(() => {});
     }
     if (absorbedUsd > 0 && !answered) void recordAlert("no_answer", `${ROOM_LABEL[input.channel] ?? "대화"} · 답 없이 끝난 턴 $${absorbedUsd.toFixed(3)}을 운영자가 냈어요 (${done.error ? "모델 호출 실패" : done.stopped ? `상한: ${done.stopped}` : "빈 답"} · 도구 ${done.toolCalls.length}번 · 사용자 ${input.user.id.slice(0, 8)})`).catch(() => {});
     if (done.error) {
@@ -431,7 +438,7 @@ export async function startServerTurn(input: {
         if (p.ownerId !== input.user.id) return;
         const state = instructionState(p, rejected);
         p.liveStatus = instructionLiveStatus(state);
-        p.designRun = designRunOf(state, limited);
+        p.designRun = { ...designRunOf(state, limited), ...designSpent(p.designRun) };
         ended = { state, run: p.designRun };
       }).catch(() => {});
       const end = ended as { state: ReturnType<typeof instructionState>; run: ReturnType<typeof designRunOf> } | null;

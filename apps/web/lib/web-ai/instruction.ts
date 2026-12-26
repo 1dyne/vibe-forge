@@ -68,7 +68,7 @@ export function instructionLiveStatus(state: InstructionState, now = new Date())
 // 모델이 도구 사이사이에 적은 작업 메모("Now resubmit the circuit.")는 사람에게 가지 않는다.
 
 /** running = 지금 만드는 중, cut = 비용·시간·횟수가 다해 중간에 멈춤(이어서 할 수 있다), blocked = 고쳐도 저장되지 않아 멈춤, done = 다 됨 */
-export type DesignRun = { state: "running" | "cut" | "blocked" | "done"; /** 남은 조각의 이름 */ left: string[]; at: string; /** 눌렀지만 시작하지 못했다(자리가 없었다). 단추는 다시 '설계 받기'로 보인다 */ unstarted?: boolean };
+export type DesignRun = { state: "running" | "cut" | "blocked" | "done"; /** 남은 조각의 이름 */ left: string[]; at: string; /** 눌렀지만 시작하지 못했다(자리가 없었다). 단추는 다시 '설계 받기'로 보인다 */ unstarted?: boolean; /** 이 설계에 지금까지 든 금액과 시간, 누른 횟수(설계 받기 + 이어서 설계). 끝나면 '설계 한 번 전체'의 표본이 된다 */ spentUsd?: number; spentSec?: number; presses?: number };
 
 export { DESIGN_RESUME_TEXT, RESUME_LABEL } from "./design-text";
 
@@ -78,6 +78,11 @@ const names = (pieces: InstructionPiece[]) => pieces.map((p) => p.label).join(",
 export function designRunOf(state: InstructionState, limited: boolean, now = new Date()): DesignRun {
   const left = state.pieces.filter((p) => !p.done).map((p) => p.label);
   return { state: !left.length ? "done" : limited ? "cut" : "blocked", left, at: now.toISOString() };
+}
+
+/** 끝나지 않은 설계에 지금까지 든 값. 끝난 설계의 값은 다음 설계로 넘기지 않는다 */
+export function designSpent(run: DesignRun | undefined | null): Pick<DesignRun, "spentUsd" | "spentSec" | "presses"> {
+  return run && run.state !== "done" && run.presses ? { spentUsd: run.spentUsd ?? 0, spentSec: run.spentSec ?? 0, presses: run.presses } : {};
 }
 
 /** 한글이 없는 문단(모델의 작업 메모, 영어 혼잣말)을 뺀다. 코드 블록과 주소만 있는 줄은 그대로 둔다 */

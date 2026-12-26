@@ -58,8 +58,20 @@ export const BOARD_FLASH: Record<string, BoardFlash> = {
 /** 프로젝트 회로에서 보드 부품의 카드 id. 장치가 여럿이면 unitId로 고른 장치의 보드(없으면 첫 장치) */
 export function boardCatalogId(project: Pick<LocalProject, "build">, unitId?: string | null): string | undefined {
   const blueprint = project.build?.blueprint;
-  if (hasUnits(blueprint)) return unitCatalogId(blueprint, unitById(blueprint, unitId));
-  return (project.build?.blueprint.components ?? []).find((c) => findCard(c.catalogId)?.type === "board")?.catalogId;
+  if (hasUnits(blueprint)) { const unit = unitById(blueprint, unitId); return unitCatalogId(blueprint, unit) ?? boardIdByName(blueprint?.components?.find((c) => c.ref === unit?.boardRef)?.valueOrModel); }
+  const comps = project.build?.blueprint.components ?? [];
+  return comps.find((c) => findCard(c.catalogId)?.type === "board")?.catalogId
+    // 부품 카드 없이 이름만 적힌 보드("XIAO ESP32S3")도 설계에 있는 보드다: 이름으로 아는 보드를 찾는다
+    ?? comps.filter((c) => /board|controller|mcu/i.test(c.type)).map((c) => boardIdByName(c.valueOrModel)).find(Boolean)
+    ?? boardIdByName(project.build?.blueprint.board);
+}
+const BOARD_NAMES: Array<[RegExp, string]> = [
+  [/xiao.*esp32[- ]?s3/i, "xiao-esp32s3-sense"], [/xiao.*esp32[- ]?c3/i, "xiao-esp32c3"], [/atom\s?s3/i, "m5stack-atoms3-lite"], [/esp32[- ]?c3.*super\s?mini/i, "esp32-c3-supermini"],
+  [/esp32.*(devkit|dev kit|wroom-32|doit)/i, "esp32-devkit-v1"], [/arduino.*uno|uno r3/i, "arduino-uno-r3"], [/arduino.*nano(?!.*(esp32|33|every))/i, "arduino-nano"], [/(raspberry pi|라즈베리\s?파이)\s*pico(?!\s*2)(?!\s*w)/i, "raspberry-pi-pico"]
+];
+/** 보드 이름에서 달그락이 컴파일할 줄 아는 보드의 카드 id. 모르는 이름이면 없다 */
+export function boardIdByName(name: string | null | undefined): string | undefined {
+  return name ? BOARD_NAMES.find(([re]) => re.test(name))?.[1] : undefined;
 }
 /** 회로에 보드는 있는데 달그락이 아직 컴파일·올리기를 모르는 보드면 그 이름. 보드가 없거나 아는 보드면 null */
 export function unsupportedBoardName(project: Pick<LocalProject, "build">, unitId?: string | null): string | null {

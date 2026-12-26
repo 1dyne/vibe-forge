@@ -211,7 +211,7 @@ export default function UploadCard({ project, onProject, onAsk, onDetail, onJo }
       ? <div className="tab-row"><button type="button" className="quiet-yes" onClick={ok}><IconCheck /> 됐어요</button><button type="button" onClick={() => setPhase("symptom")}>아직이에요</button></div>
       : phone
       ? <>
-        <div className="tab-row"><button type="button" disabled={!sketch} onClick={() => void sendToPc()}><IconUpload /> 컴퓨터로 보내기</button>{sent && <span className="upload-sent" role="status">{sent}</span>}</div>
+        <div className="tab-row"><button type="button" disabled={!sketch} onClick={() => void sendToPc()}><IconUpload /> 컴퓨터로 보내기</button>{(sketch || !!project.codeSpace) && <button type="button" className="ghost" onClick={onDetail}>코드 보기</button>}{sent && <span className="upload-sent" role="status">{sent}</span>}</div>
         {/* 컴퓨터에서 이미 올렸으면 여기서 결과만 적는다 */}
         {sketch && count > 0 && <div className="tab-row"><button type="button" className="quiet-yes" onClick={() => { clearPending(); setLine("기록 완료"); }}><IconCheck /> 됐어요</button><button type="button" onClick={() => setPhase("symptom")}>아직이에요</button></div>}
       </>

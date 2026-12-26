@@ -8,7 +8,7 @@ import { approveEstimate, turnEstimate, type TurnKind } from "./turn-estimate";
 import { loadTurnStats } from "./spend-guard";
 
 /** 누르기 전에 보이는 어림 한 벌(원). 100원 단위로 올린다 */
-const estimateKrw = (kind: TurnKind) => { const e = turnEstimate(kind); const up = (usd: number) => Math.ceil(usdToKrw(usd) / 100) * 100; return { minKrw: up(e.minUsd), maxKrw: up(e.maxUsd), minUsd: e.minUsd, wait: e.wait }; };
+const estimateKrw = (kind: TurnKind) => { const e = turnEstimate(kind); const up = (usd: number) => Math.ceil(usdToKrw(usd) / 100) * 100; return { minKrw: up(e.minUsd), maxKrw: up(e.maxUsd), minUsd: e.minUsd, wait: e.wait, ...(e.split ? { split: true } : {}) }; };
 
 /** 화면에 보일 웹 안의 AI 상태. 잔액은 달러와 원 단위 어림을 함께 준다 */
 export async function webAiStatus(userId: string, helperOnline: boolean) {
@@ -33,7 +33,7 @@ export async function webAiStatus(userId: string, helperOnline: boolean) {
       // 무거운 턴을 누르기 전에 보이는 어림: 분석(analysis), 설계 받기·이어서 설계(design), 코드 만들기(code), 그 밖의 답 한 번(turn)
       // 사전 조사 한 번의 값(상한). 사람이 '조사하기'를 누르기 전에 보인다
       researchKrw: Math.ceil(usdToKrw(researchEstimateUsd()) / 100) * 100,
-      estimate: { analysis: estimateKrw("analysis"), design: estimateKrw("design"), code: estimateKrw("code"), turn: estimateKrw("turn") },
+      estimate: { analysis: estimateKrw("analysis"), design: estimateKrw("design"), resume: estimateKrw("resume"), code: estimateKrw("code"), turn: estimateKrw("turn") },
       // 수정안을 승인하면 이어지는 '새 코드 쓰기' 턴의 어림(승인 카드에 보인다)
       approve: { krw: Math.ceil(usdToKrw(approveEstimate().usd) / 100) * 100, minUsd: approveEstimate().minUsd }
     }

@@ -1,4 +1,5 @@
 "use client";
+import { wonRange } from "../lib/turn-cost";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import type { LocalProject } from "../lib/project-types";
 import { checkPhotos, MAX_PHOTOS, MAX_PHOTO_CHARS, photoProblemText, planPhotos, type RejectedPhoto } from "../lib/photo-rules";
@@ -407,7 +408,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
             // 방금 받은 답의 값. 답이 없어 받지 않았으면 그렇게 말한다
             ? <> · {spent.usd > 0 ? `이번 답 ${krw(spent.usd)}` : "이번 답 비용 없음"}</>
             // 보내기 전: 답 한 번의 어림
-            : status.webAi?.estimate?.turn ? <> · 답 한 번 약 {status.webAi.estimate.turn.minKrw.toLocaleString("ko-KR")}~{status.webAi.estimate.turn.maxKrw.toLocaleString("ko-KR")}원</> : null)}</span>
+            : status.webAi?.estimate?.turn ? <> · 답 한 번 약 {wonRange(status.webAi.estimate.turn.minKrw, status.webAi.estimate.turn.maxKrw)}</> : null)}</span>
           : (() => { const hint = providerHint(chosen); return <span className="composer-hint" title={hint.title}>{hint.text}{hint.provider === "chatgpt" && <> · <a href={USAGE_URL} target="_blank" rel="noreferrer noopener">사용량 관리</a></>}</span>; })()}
         {!status.online ? null : models.length > 1
           ? <select className="model-select" aria-label="모델 선택" value={chosen ?? ""} disabled={busy} onChange={(e) => pickModel(e.target.value)}>{providersIn(models).length > 1 ? providersIn(models).map((p) => <optgroup key={p} label={PROVIDER_LABEL[p]}>{models.filter((m) => providerOf(m.slug) === p).map((m) => <option key={m.slug} value={m.slug}>{m.name}</option>)}</optgroup>) : models.map((m) => <option key={m.slug} value={m.slug}>{m.name}</option>)}</select>
