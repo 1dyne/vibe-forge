@@ -616,6 +616,8 @@ export function wireStages(project: P, steps: GuideStep[], o: { wearable: boolea
     else if (b?.bus) stage = busStep(ctx, st, step);
     else if (b?.seats?.length) stage = seatStep(ctx, st, step);
     else if (b?.wires?.length) stage = wireStep(ctx, st, step);
+    // 줄 없이 핀에서 핀으로 잇는 단계: 두 부품을 나란히 그리고 양쪽 핀을 짚는다
+    else if (step.kind === "wire" && !ctx.plug && breadboardOf(project) && step.connections.length) stage = directStep(ctx, step, step.connections.map((c) => ({ from: { pin: `${c.from.ref}.${c.from.pin}` }, to: { pin: `${c.to.ref}.${c.to.pin}` }, color: c.color })));
     else if (step.kind === "prepare") stage = solderless ? layoutStage(project, steps) : null;
     else if (step.kind === "flash") stage = ctx.boardRef ? usbStage(ctx, st, "flash") : null;
     else if (o.wearable && /패드/.test(text) && /뒷면/.test(text) && ctx.boardRef) stage = padStage(ctx, step, /대 보|대 봐|떼지 않/.test(text) && !/눌러/.test(text));

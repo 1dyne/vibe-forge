@@ -38,6 +38,17 @@ describe("선의 두 끝", () => {
     }
     expect(ends).toBeGreaterThan(80);
   });
+  it("줄이 모자라면 줄을 지어내지 않고 핀에서 핀으로 잇는다", () => {
+    const p = desk(), b = p.build!.blueprint;
+    // 신호 갈래를 여럿 더해 양쪽 34줄에 다 놓을 수 없게 한다
+    for (let i = 0; i < 40; i++) { b.components.push({ ...b.components.find((c) => c.ref === "TOF1")!, ref: `X${i}` }); b.nets.push({ name: `X${i}`, kind: "signal", members: [`X${i}.A`, `X${i}.B`, "BB1.X" + i, `TOF1.X${i}`] } as never); }
+    p.assembly = undefined;
+    const list = generateSteps(p, [], "service").steps, all = wireStages(p, list, { wearable: false }), w = list.filter((s) => s.kind === "wire");
+    expect(w.length).toBeGreaterThan(10); expect(w.some((s) => s.bread)).toBe(false);
+    for (const s of w) { expect(s.action).not.toMatch(/번 줄|브레드보드/); expect(s.connections.length, s.title).toBeGreaterThan(0); expect(all[s.id]?.marks.length ?? 0, s.title).toBeGreaterThanOrEqual(2); }
+    expect(w.filter((s) => /'V\+'/.test(s.action)).map((s) => s.connections[0].from.ref + s.connections[0].to.ref).join()).toMatch(/J1/);
+    expect(supplyProblems(p, list)).toEqual([]);
+  });
   it("글은 핀 이름과 번호가 있는 줄(또는 양쪽 나사 단자)을 말한다", () => {
     expect(wires.length).toBeGreaterThan(18);
     for (const s of wires) { expect(s.action, s.title).toMatch(/\d+번 줄|나사 단자.*나사 단자/); expect(s.action).not.toMatch(/브레드보드의 '/); }

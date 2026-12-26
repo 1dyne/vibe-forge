@@ -752,10 +752,15 @@ function directSteps(project: P, list: GuideStep[], plan: BreadPlan): GuideStep[
   const done = new Set<string>(), out: GuideStep[] = [];
   for (const s of list) {
     if (!s.connections.length || s.plug || s.kind === "check") { if (!(s.kind === "place" && s.parts.length && s.parts.every((p) => isBread(p.ref)))) out.push(s); continue; }
-    if (!s.connections.some((c) => isBread(c.from.ref) || isBread(c.to.ref))) { if (s.connections.every((c) => { const a = plan.netOf(key(c.from)), b = plan.netOf(key(c.to)); return !a || !b || a === b; })) out.push(s); continue; }
+    // 전원 잭이 있는 갈래인데 잭을 거치지 않고 보드의 핀에서 나눠 쓰는 연결은 다시 잇는다
+    const viaBoard = (c: GuideStep["connections"][number]) => { const n = plan.netOf(key(c.from)), of = nets.find((x) => x.name === n); return !!of && of.kind === "power" && [c.from, c.to].every((e) => partKind(project, e.ref) !== "jack") && of.members.some((m) => partKind(project, m.split(".")[0]) === "jack"); };
+    if (!s.connections.some((c) => isBread(c.from.ref) || isBread(c.to.ref) || viaBoard(c))) { if (s.connections.every((c) => { const a = plan.netOf(key(c.from)), b = plan.netOf(key(c.to)); return !a || !b || a === b; })) out.push(s); continue; }
     for (const c of s.connections) {
-      const net = nets.find((n) => n.name === (plan.netOf(key(isBread(c.from.ref) ? c.to : c.from)) ?? c.net)), real = (net?.members ?? []).filter((m) => !isBread(m.split(".")[0])), hub = real.find((m) => isBoard(m.split(".")[0])) ?? real[0];
-      const mine = isBread(c.from.ref) ? c.to : c.from; if (!net || !hub || isBread(mine.ref) || hub.split(".")[0] === mine.ref || done.has(key(mine))) continue;
+      const net = nets.find((n) => n.name === (plan.netOf(key(isBread(c.from.ref) ? c.to : c.from)) ?? c.net)), real = (net?.members ?? []).filter((m) => !isBread(m.split(".")[0])), mine = isBread(c.from.ref) || (isBoard(c.from.ref) && !isBread(c.to.ref)) ? c.to : c.from;
+      // 서보·콘덴서·드라이버로 가는 큰 전류는 보드의 핀을 지나지 않게 전원 잭에서 바로 가져온다. 접지는 보드로 모으되 큰 전류를 쓰는 것만 잭으로 간다
+      const jack = real.find((m) => partKind(project, m.split(".")[0]) === "jack"), heavy = ["driver", "servo", "cap", "motor"].includes(partKind(project, mine.ref));
+      const hub = jack && jack !== key(mine) && (net?.kind === "power" || heavy) ? jack : real.find((m) => isBoard(m.split(".")[0])) ?? real[0];
+      if (!net || !hub || isBread(mine.ref) || hub.split(".")[0] === mine.ref || done.has(key(mine))) continue;
       done.add(key(mine));
       const link = reachable({ connection: { from: pinOf(hub), to: mine, net: net.name, netKind: net.kind, color: c.color }, owner: mine.ref, hub: hub.split(".")[0], method: "jumper" }); if (!link) continue;
       const made = connectionStep(link, contextOf(project)); out.push({ ...made, id: `${s.id}~${slug(mine.pin)}`, origin: s.origin, ...(s.phase ? { phase: s.phase } : {}) });
