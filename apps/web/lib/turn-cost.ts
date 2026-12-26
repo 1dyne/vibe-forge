@@ -1,8 +1,8 @@
 // 무거운 턴(분석, 설계 받기, 이어서 설계, 코드 만들기, 빌드 시작)을 누르기 전에 보이는 한 줄: 예상 비용의 범위와 지금 잔액.
 // 순수 계산만 둔다. 값은 /api/helper/status의 webAi.estimate에서 온다(lib/web-ai/status.ts).
 
-export type TurnCostKind = "analysis" | "design" | "code" | "turn";
-export type TurnEstimate = { minKrw: number; maxKrw: number; minUsd: number; wait: string };
+export type TurnCostKind = "analysis" | "design" | "resume" | "code" | "turn";
+export type TurnEstimate = { minKrw: number; maxKrw: number; /** 시작할 수 있는 가장 적은 잔액(달러와 원). 보이는 범위의 아래쪽보다 낮을 수 있다 */ minUsd: number; startKrw?: number; wait: string };
 export type CostStatus = { path?: string | null; webAi?: { balanceUsd: number; balanceKrw: number; /** 사전 조사 한 번의 값(원). 조사 카드에 보인다 */ researchKrw?: number; estimate?: Partial<Record<TurnCostKind, TurnEstimate>>; /** 수정안 승인 뒤 새 코드를 쓰는 턴의 어림 */ approve?: { krw: number; minUsd: number }; mock?: boolean } | null };
 
 const won = (krw: number) => `${Math.max(0, Math.round(krw)).toLocaleString("ko-KR")}원`;
@@ -15,8 +15,9 @@ export function turnCostLine(status: CostStatus | null, kind: TurnCostKind): { l
   const e = status?.path === "server" ? status.webAi?.estimate?.[kind] : null;
   if (!e || !status?.webAi) return null;
   const short = status.webAi.balanceUsd < e.minUsd;
-  if (short) return { line: `잔액 부족 · 최소 약 ${won(e.minKrw)} 필요 (잔액 약 ${won(status.webAi.balanceKrw)})`, short };
-  return { line: `예상 약 ${won(e.minKrw)}~${won(e.maxKrw)} · 잔액 약 ${won(status.webAi.balanceKrw)} · ${e.wait}`, short };
+  if (short) return { line: `잔액 부족 · 최소 약 ${won(e.startKrw ?? e.minKrw)} 필요 (잔액 약 ${won(status.webAi.balanceKrw)})`, short };
+  // 범위의 두 끝이 같으면 한 값으로 적는다("약 200원~200원"이라고 하지 않는다)
+  return { line: `예상 약 ${e.minKrw === e.maxKrw ? won(e.minKrw) : `${won(e.minKrw)}~${won(e.maxKrw)}`} · 잔액 약 ${won(status.webAi.balanceKrw)} · ${e.wait}`, short };
 }
 
 /**

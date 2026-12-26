@@ -20,21 +20,25 @@ export type ProjectNumbers = {
   weeks: number | null;
 };
 
-const cache = new WeakMap<LocalProject, { steps: number | null; handsOnMin: number | null }>();
+const cache = new WeakMap<LocalProject, { sig: string; steps: number | null; handsOnMin: number | null }>();
 function guideNumbers(project: LocalProject): { steps: number | null; handsOnMin: number | null } {
+  // 같은 프로젝트 객체가 저장 도중에 바뀔 수 있어, 바뀐 것을 알아볼 표시와 함께 기억한다
+  const sig = [project.updatedAt, project.buildGuide?.guide.basis, project.build?.blueprint.components.length, project.build?.blueprint.nets.length, project.assembly?.steps.length, project.housing?.regions.length].join("|");
   const hit = cache.get(project);
-  if (hit) return hit;
-  let steps = project.buildGuide?.guide.steps ?? null;
-  if (!steps?.length && (project.build?.blueprint.components.length || project.housing?.regions.length)) {
-    try { steps = deriveBuildGuide(project).steps; } catch { steps = null; }
+  if (hit && hit.sig === sig) return hit;
+  let guide = project.buildGuide?.guide.steps.length ? project.buildGuide.guide : null;
+  if (!guide && (project.build?.blueprint.components.length || project.housing?.regions.length)) {
+    try { guide = deriveBuildGuide(project); } catch { guide = null; }
   }
-  const out = steps?.length ? { steps: steps.length, handsOnMin: steps.filter((s) => s.track === "hands").reduce((sum, s) => sum + s.minutes, 0) } : { steps: null, handsOnMin: null };
+  // 손작업 시간은 만들기 화면이 자리마다 보이는 '조립 N분'의 합과 같은 값이다
+  const out = guide?.steps.length ? { sig, steps: guide.steps.length, handsOnMin: guide.sessions.reduce((sum, x) => sum + x.minutes, 0) } : { sig, steps: null, handsOnMin: null };
   cache.set(project, out);
   return out;
 }
 
 export function projectNumbers(project: LocalProject): ProjectNumbers {
-  return { cost: costLine(project), ...guideNumbers(project), weeks: project.buildPlan?.timeline?.totalWeeks ?? null };
+  const g = guideNumbers(project);
+  return { cost: costLine(project), steps: g.steps, handsOnMin: g.handsOnMin, weeks: project.buildPlan?.timeline?.totalWeeks ?? null };
 }
 
 const won = (krw: number) => `${krw.toLocaleString("ko-KR")}원`;

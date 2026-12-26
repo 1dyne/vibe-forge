@@ -47,7 +47,7 @@ export function HousingDecide({ project }: { project: LocalProject }) {
   const copy = () => { try { void navigator.clipboard?.writeText(SAY); } catch { /* 복사가 안 되는 브라우저에서는 글자를 보고 직접 적는다 */ } setCopied(true); };
   return <section className="hd" id="housing-decide" data-testid="housing-decide">
     <div className="artifact-title"><span className="pill">하우징 정하기</span><h3>{s.stateLabel}</h3></div>
-    <p className="hd-feel"><b>몸의 느낌</b> {s.bodyFeelLabel ?? "아직 안 물었어요"}{s.start ? <span className="muted"> · {s.start}</span> : null}</p>
+    <p className="hd-feel"><b>몸의 느낌</b> {s.bodyFeelLabel ?? "아직 안 물었어요"}{s.startPlain ? <span className="muted"> · {s.startPlain}</span> : null}</p>
 
     {s.state === "parts_only" && <div className="hd-say">
       <p>하우징을 정하려면 연결한 AI에게 이렇게 말해 주세요.</p>

@@ -7,6 +7,7 @@ import { carriedRefs } from "../lib/carry-over";
 import { ver } from "../lib/josa";
 import type { LocalProject } from "../lib/project-types";
 import { shopSearch } from "../lib/cart-shops";
+import { handsOnLabel, projectNumbers, stepsLabel } from "../lib/project-numbers";
 import { TAB_NAME, buildClosedWhy, TAB_ORDER, imagineState, costLine, costText, kitTools, needsSolder, prepareState, printInfo, productSize, sizeAssumed, waitingForApproval, waitingForChange, uploadPending, shopGroups, shopsLeft, sizeLike, waitingGroups, PRINT_LABEL, type Primary, type ShopLine, type TabId } from "../lib/forge-tabs";
 import { deliveryLabel, partsList } from "../lib/parts-list";
 import { blockingChecks } from "../lib/build-pipeline";
@@ -139,7 +140,9 @@ export function ImagineSurface({ project, shape, onDetail, onChange }: { project
   const parts = partsList(project).rows.filter((r) => !r.builtInto);
   const plan = project.buildPlan;
   const buy = plan ? plan.cost.toBuyKRW ?? plan.cost.totalKRW : null;
-  const weeks = plan?.timeline?.totalWeeks ?? null;
+  // 값·단계 수·시간은 한 곳에서 읽는다(lib/project-numbers.ts)
+  const numbers = projectNumbers(project);
+  const weeks = numbers.weeks;
   const state = imagineState(project);
   const warns = state === "started" ? [] : [
     blockingChecks(project.build).length ? { text: `회로 ${blockingChecks(project.build).length}`, item: "circuit" } : null,
@@ -154,7 +157,7 @@ export function ImagineSurface({ project, shape, onDetail, onChange }: { project
   const drawn = shape.data?.record?.bodies ?? [];
   const size = drawn.length === 1 ? (outerSize(drawn[0].shell).map((v) => Math.round(v * 10) / 10) as [number, number, number]) : drawn.length > 1 ? null : productSize(project);
   const worn = wornConcept(project);
-  const cost = costLine(project);
+  const cost = numbers.cost;
   return <div className="tab-surface">
     {state === "declare" && <DeclareCard project={project} />}
     {size && <div className="size-line" aria-label="크기"><IconRuler size={17} /><b>{size.join("×")}mm</b>{sizeAssumed(project) && <span className="guess-tag" title="직접 재지 않은 값이에요">추정</span>}<small>가로×깊이×높이</small>{sizeLike(size) && <em><IconHand size={15} /> {sizeLike(size)}</em>}</div>}
@@ -171,7 +174,9 @@ export function ImagineSurface({ project, shape, onDetail, onChange }: { project
         <span title="부품"><IconPlug size={17} /><small>부품</small><b>{parts.length}종</b></span>
         {/* 값은 준비하기·문서와 같은 곳에서 읽는다. 모르는 것이 있으면 어림 범위와 몇 종을 모르는지 적는다 */}
         {cost && <span title="예산" className={plan?.cost.verdict === "over" ? "is-warn" : ""}><IconWon size={17} /><b>{costText(cost).main}</b>{(costText(cost).sub || verdict) && <small>{costText(cost).sub || verdict}</small>}</span>}
-        {weeks != null && <span title="전체 일정(주문·배송·출력을 기다리는 날까지)"><IconCalendar size={17} /><small>전체</small><b>{weeks}주</b></span>}
+        {weeks != null && <span title="전체 일정(주문·배송·출력을 기다리는 날까지)"><IconCalendar size={17} /><small>전체 기간</small><b>{weeks}주</b></span>}
+        {handsOnLabel(numbers) && <span title="손으로 만드는 시간(기다리는 날은 빼고)"><IconClock size={17} /><small>손작업</small><b>{handsOnLabel(numbers)!.replace(/^약 /, "")}</b></span>}
+        {stepsLabel(numbers) && <span title="만들기 단계"><IconBuild size={17} /><small>만들기</small><b>{stepsLabel(numbers)}</b></span>}
       </summary>
       {print && <PrintFacts data={print} bed={bed} className="sheet-print" />}
       <ul className="sheet-parts">{parts.map((r) => <li key={r.key}><span>{r.name}{r.use && <small>{r.use}</small>}</span><em>{r.buy > 0 ? `${r.buy}개` : "보유"}</em></li>)}</ul>

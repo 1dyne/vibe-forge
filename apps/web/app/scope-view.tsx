@@ -2,6 +2,7 @@
 import { ReferenceImages } from "./reference-gallery";
 import { useState } from "react";
 import type { LocalProject } from "../lib/project-types";
+import { costLabel, costNote, costSplit, handsOnLabel, projectNumbers, weeksLabel, type ProjectNumbers } from "../lib/project-numbers";
 import { AnalysisView, Flames } from "./analysis-view";
 import { ResearchView } from "./research-view";
 import { PartScoutView } from "./part-scout-view";
@@ -17,6 +18,7 @@ const MODE = { as_is: "그대로 따라 하기", modify: "이 부분을 바꿔�
 export function ScopeView({ project, onAction, busy, connectorOnly = false }: { project: LocalProject; onAction: Act; busy: boolean; connectorOnly?: boolean }) {
   const scope = project.scope;
   const plan = project.buildPlan;
+  const numbers = projectNumbers(project);
   const receipt = plan?.cost.receipt ?? [];
   const talk = connectorOnly ? "쓰고 계신 AI(Claude·ChatGPT) 대화창에" : "왼쪽 대화창에";
   return <div className="plan-view scope-view">
@@ -41,8 +43,10 @@ export function ScopeView({ project, onAction, busy, connectorOnly = false }: { 
       <TierGrid motion={scope.motion} brain={scope.brain} />
       <p className={`scope-territory ${scope.territory.verified ? "verified" : ""}`}>{scope.territory.verified ? "✓ " : "ⓘ "}{scope.territory.note}</p>
       <dl className="scope-facts">
-        <div><dt>대략의 비용</dt><dd>{scope.estimate.minKRW == null && scope.estimate.maxKRW == null ? "아직 몰라요" : `${won(scope.estimate.minKRW)} ~ ${won(scope.estimate.maxKRW)}`}{scope.estimate.basis === "assumed" && <span className="pill unknown">어림</span>}</dd></div>
-        <div><dt>기간</dt><dd>{scope.estimate.weeks}</dd></div>
+        {/* 설계가 나온 뒤에는 실제 살 것의 합을 보인다(다른 화면과 같은 값). 아이디어 때의 어림 범위는 설계 전에만 */}
+        {costLabel(numbers) ? <div><dt>살 것</dt><dd>{costLabel(numbers)}{costNote(numbers) && <small> {costNote(numbers)}</small>}</dd></div> : <div><dt>대략의 비용</dt><dd>{scope.estimate.minKRW == null && scope.estimate.maxKRW == null ? "아직 몰라요" : `${won(scope.estimate.minKRW)} ~ ${won(scope.estimate.maxKRW)}`}{scope.estimate.basis === "assumed" && <span className="pill unknown">어림</span>}</dd></div>}
+        {weeksLabel(numbers) ? <div><dt>전체 기간</dt><dd>{weeksLabel(numbers)} <small>배송·기다림 포함</small></dd></div> : <div><dt>기간</dt><dd>{scope.estimate.weeks} <small>어림</small></dd></div>}
+        {handsOnLabel(numbers) && <div><dt>손작업</dt><dd>{handsOnLabel(numbers)}</dd></div>}
         <div><dt>난이도</dt><dd>{scope.analysis ? <Flames n={scope.estimate.difficulty} /> : <span aria-label={`5 중 ${scope.estimate.difficulty}`}>{stars(scope.estimate.difficulty)}</span>}</dd></div>
       </dl>
       {scope.risks.length > 0 && <><h5>조심할 것</h5><ul>{scope.risks.map((r, i) => <li key={i}>{r}</li>)}</ul></>}
@@ -84,7 +88,7 @@ export function ScopeView({ project, onAction, busy, connectorOnly = false }: { 
     <section aria-labelledby="scope-receipt-title">
       <h4 id="scope-receipt-title">얼마가 드나요</h4>
       {!plan && <p className="muted">설계도가 나오면 여기에 부품별 금액과 합계가 보여요. 예산이 모자라면 왜 최소 그만큼 드는지 영수증으로 보여 드려요.</p>}
-      {plan && <Receipt plan={plan} />}
+      {plan && <Receipt plan={plan} numbers={numbers} />}
     </section>
   </div>;
 }
@@ -138,13 +142,13 @@ function ChangeNote({ reference, onAction, busy }: { reference: ProjectReference
     <button type="button" disabled={busy || text === reference.changes} onClick={() => onAction({ action: "reference_mode", referenceId: reference.id, mode: "modify", changes: text })}>저장</button></div>;
 }
 
-function Receipt({ plan }: { plan: NonNullable<LocalProject["buildPlan"]> }) {
+function Receipt({ plan, numbers }: { plan: NonNullable<LocalProject["buildPlan"]>; numbers: ProjectNumbers }) {
   const c = plan.cost;
   const lines = c.receipt ?? [];
   const t = lines.length ? receiptTotals(lines) : null;
   const verdict = { within: "예산 안", tight: "예산 빠듯함", over: "예산보다 많아요", unknown: "예산 미정" }[c.verdict];
   return <>
-    <p className="scope-total"><b>살 것 {won(c.toBuyKRW ?? c.totalKRW)}</b>{c.ownedKRW ? <span className="muted">(전체 {won(c.totalKRW)} − 가지고 계신 것 {won(c.ownedKRW)})</span> : null}{c.budgetKRW != null && <> / 넣은 예산 {won(c.budgetKRW)}</>} <span className={`pill ${c.verdict === "over" ? "fail" : c.verdict === "tight" ? "unknown" : ""}`}>{verdict}</span>{c.priceBand && <span className="pill">부품 가격대: {PRICE_BAND[c.priceBand]}</span>}</p>
+    <p className="scope-total"><b>살 것 {costLabel(numbers) ?? won(c.toBuyKRW ?? c.totalKRW)}</b>{costSplit(numbers) && <span className="muted"> {costSplit(numbers)} </span>}{c.ownedKRW ? <span className="muted">(전체 {won(c.totalKRW)} − 가지고 계신 것 {won(c.ownedKRW)})</span> : null}{c.budgetKRW != null && <> / 넣은 예산 {won(c.budgetKRW)}</>} <span className={`pill ${c.verdict === "over" ? "fail" : c.verdict === "tight" ? "unknown" : ""}`}>{verdict}</span>{c.priceBand && <span className="pill">부품 가격대: {PRICE_BAND[c.priceBand]}</span>}</p>
     {lines.length > 0 ? <div className="receipt" role="table" aria-label="최소 비용 영수증">
       <div className="receipt-head" role="row"><span role="columnheader">무엇</span><span role="columnheader">얼마</span></div>
       {lines.map((l, i) => <div className={`receipt-line${l.required ? "" : " optional"}${l.owned ? " owned" : ""}`} role="row" key={i}>

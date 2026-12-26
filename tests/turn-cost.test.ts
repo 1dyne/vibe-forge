@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { turnCostLine } from "../apps/web/lib/turn-cost";
+import { DEFAULT_ESTIMATE, turnEstimate } from "../apps/web/lib/web-ai/turn-estimate";
 import { deltaGate } from "../apps/web/lib/web-ai/server-turn";
 import { designStepText, personText } from "../apps/web/lib/web-ai/instruction";
 import { primaryFor } from "../apps/web/lib/forge-tabs";
@@ -13,6 +14,24 @@ describe("누르기 전에 보이는 예상 비용", () => {
     expect(turnCostLine({ path: "server", webAi: { balanceUsd: 2, balanceKrw: 2900, estimate } }, "design")).toEqual({ line: "예상 약 900원~3,600원 · 잔액 약 2,900원 · 보통 3~6분", short: false });
     expect(turnCostLine({ path: "helper", webAi: { balanceUsd: 2, balanceKrw: 2900, estimate } }, "design")).toBeNull();
     expect(turnCostLine(null, "design")).toBeNull();
+  });
+  it("범위의 두 끝이 같으면 한 값으로 적는다", () => {
+    const same = { turn: { minKrw: 200, maxKrw: 200, minUsd: 0.1, wait: "보통 1분 안" } };
+    expect(turnCostLine({ path: "server", webAi: { balanceUsd: 2, balanceKrw: 2900, estimate: same } }, "turn")!.line).toBe("예상 약 200원 · 잔액 약 2,900원 · 보통 1분 안");
+  });
+  it("이어서 설계는 자기 어림을 따로 보인다(처음 설계의 어림을 다시 쓰지 않는다)", () => {
+    const both = { ...estimate, resume: { minKrw: 700, maxKrw: 1700, minUsd: 0.5, wait: "보통 4~5분" } };
+    expect(turnCostLine({ path: "server", webAi: { balanceUsd: 2, balanceKrw: 2900, estimate: both } }, "resume")!.line).toBe("예상 약 700원~1,700원 · 잔액 약 2,900원 · 보통 4~5분");
+    // 기본값(표본이 없을 때): 바깥 테스터의 실제 값(설계 한 번 약 2,000~2,600원, 6~9분)에 맞춘다
+    expect(DEFAULT_ESTIMATE.design.maxUsd).toBeGreaterThanOrEqual(1.8);
+    expect(DEFAULT_ESTIMATE.design.sec).toBeGreaterThanOrEqual(360);
+    expect(turnEstimate("resume", []).maxUsd).toBeLessThan(turnEstimate("design", []).maxUsd);
+    // 잰 표본이 있으면 그 가운데에서 나온다(기다린 시간도 들어간 값)
+    const samples = [1.4, 1.8, 1.9, 1.6].map((usd, i) => ({ usd, sharedUsd: 0, sec: 380 + i * 60, at: "2026-12-26T00:00:00.000Z" }));
+    const measured = turnEstimate("design", samples);
+    expect(measured.measured).toBe(true);
+    expect(measured.minUsd).toBeGreaterThanOrEqual(1.4);
+    expect(measured.sec).toBeGreaterThanOrEqual(380);
   });
   it("잔액이 최소 비용에 못 미치면 시작할 수 없다고 말한다", () => {
     expect(turnCostLine({ path: "server", webAi: { balanceUsd: 0.3, balanceKrw: 435, estimate } }, "design")).toEqual({ line: "잔액 부족 · 최소 약 900원 필요 (잔액 약 435원)", short: true });

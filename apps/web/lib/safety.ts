@@ -1,3 +1,5 @@
+import { builtInParts, sameItem } from "./parts-reconcile";
+import { requiredOpenings } from "./housing-fit";
 import type { LocalProject, SafetyItem, SafetyReview } from "./project-types";
 import { findCard } from "./parts/catalog";
 import { scopeSafety, type RiskDomain } from "./scope";
@@ -131,12 +133,17 @@ export function requiredSafety(project: LocalProject): SafetyItem[] {
   const add = (id: string, topic: string, text: string) => items.push({ id, topic, text, status: "unknown", required: true });
   const cells = batteryFacts(project);
   const battery = cells.lithium;
-  if (cells.present && !cells.lithium) add("bat-short", "전지", "전지 단자·전선이 서로 닿지 않게 절연(열수축·테이프)한다");
+  // 전지가 완제품 보드 안에 들어 있으면(따로 고르거나 선을 잇는 전지가 없으면) 전지 고르기·단자 절연은 이 설계에 없는 일이다.
+  // 충전할 때와 부풀었을 때의 주의만 남긴다. 회로가 아직 없으면 모르는 것이니 다 묻는다(안전한 쪽).
+  const builtIn = builtInParts(project);
+  const sourcePart = project.power?.source.kind === "battery" ? project.power.source.part ?? "" : "";
+  const looseCell = !comps.length || cells.refs.some((ref) => !builtIn.has(ref)) || (!!sourcePart && !/내장|built[- ]?in|들어 있/i.test(sourcePart) && !cells.refs.length && !comps.some((c) => (c.type === "board" || c.type === "controller") && (sameItem(c.valueOrModel, sourcePart) || /내장 ?(전지|배터리)|built[- ]?in batt/i.test(`${c.valueOrModel} ${c.reason}`))));
+  if (cells.present && !cells.lithium && looseCell) add("bat-short", "전지", "전지 단자·전선이 서로 닿지 않게 절연(열수축·테이프)한다");
   if (battery) {
-    add("bat-protect", "리튬 전지", "보호회로가 있는 전지나 보호형 충전 모듈을 쓴다");
+    if (looseCell) add("bat-protect", "리튬 전지", "보호회로가 있는 전지나 보호형 충전 모듈을 쓴다");
     add("bat-unattended", "리튬 전지", "충전 중에 자리를 비우지 않는다");
-    add("bat-swell", "리튬 전지", "부풀거나 찍히거나 뜨거운 전지는 바로 쓰지 않고 폐기한다");
-    add("bat-short", "리튬 전지", "전지 단자·전선이 서로 닿지 않게 절연(열수축·테이프)한다");
+    add("bat-swell", "리튬 전지", looseCell ? "부풀거나 찍히거나 뜨거운 전지는 바로 쓰지 않고 폐기한다" : "기기가 부풀거나 뜨거워지면 바로 쓰지 않고 충전을 멈춘다");
+    if (looseCell) add("bat-short", "리튬 전지", "전지 단자·전선이 서로 닿지 않게 절연(열수축·테이프)한다");
   }
   // 셀을 여럿 이은 전지 팩(2셀 7.4V 등): 전원 계산의 cells나 부품 이름으로 안다
   const pack = (project.power?.source.cells ?? 1) >= 2 || comps.some((c) => /\b[2-6]\s?S\b|[2-6]\s?셀|7\.4\s?V|11\.1\s?V|14\.8\s?V/i.test(c.valueOrModel));
@@ -144,7 +151,9 @@ export function requiredSafety(project: LocalProject): SafetyItem[] {
   if (env?.skinContact) {
     add("skin-temp", "피부 접촉", "닿는 면의 온도가 41℃를 넘지 않게 한다 (발열 부품과 떨어뜨리기)");
     add("skin-edge", "피부 접촉", "날카로운 모서리·버를 다듬는다");
-    add("skin-material", "피부 접촉", "알레르기·덜 굳은 레진 같은 재료를 피하거나 코팅한다");
+    // 레진 이야기는 레진으로 만드는 부위가 있을 때만 한다
+    const resin = (project.housing?.regions ?? []).some((r) => r.method === "print_resin" || r.method === "resin_cast" || r.method === "soft_cast");
+    add("skin-material", "피부 접촉", resin ? "알레르기·덜 굳은 레진 같은 재료를 피하거나 코팅한다" : "피부에 닿는 재료(밴드·접착 면·금속)가 알레르기를 일으키지 않는지 확인한다");
   }
   if (env?.childUse) {
     add("child-small", "아이 사용", "지름 31.7mm보다 작은 떨어지는 부품이 없다 (삼킴 위험)");
@@ -153,11 +162,17 @@ export function requiredSafety(project: LocalProject): SafetyItem[] {
   // 기성품에 구멍을 뚫거나 판을 손으로 자르는 하우징: 칼·드릴 안전
   const methods = (project.housing?.regions ?? []).map((r) => r.method);
   const chosen = project.housingChoice?.chosen;
-  if (methods.includes("off_the_shelf") || chosen === "ready_made") {
+  // 실제로 뚫거나 자르는 일이 있을 때만 묻는다. 뚫을 구멍의 근거는 하나다: 완성품 모양의 겉 기능에서 계산한 구멍(housing-fit.ts requiredOpenings).
+  // 기성품에 그대로 넣기만 하면(구멍 없음) 칼·드릴 항목은 없다. 손으로 자르는 판(PP·폼보드·플라스틱 판)은 칼 항목만 있다.
+  const drills = (methods.includes("off_the_shelf") || chosen === "ready_made") && (requiredOpenings(project.productForm).length > 0 || (!(project.productForm?.internals ?? []).length && (project.productForm?.features ?? []).length > 0) || !project.productForm);
+  const cuts = methods.some((m) => m === "pp_sheet" || m === "foam_board" || m === "plastic_form");
+  if (drills) {
     add("cut-fix", "가공(칼·드릴)", "구멍을 뚫을 때 통을 손으로 잡지 않고 바닥에 고정한다. 부품은 꺼낸 뒤에 뚫는다");
     add("cut-drill", "가공(칼·드릴)", "드릴·송곳을 쓸 때 보안경을 쓰고, 작은 구멍부터 내고 조금씩 넓힌다");
-    add("cut-knife", "가공(칼·드릴)", "칼은 커팅 매트 위에서 자르는 방향에 손을 두지 않고, 한 번에 힘주지 않고 여러 번 얕게 긋는다");
-    add("cut-edge", "가공(칼·드릴)", "자르거나 뚫은 자리의 날카로운 가장자리를 사포·줄로 다듬는다");
+  }
+  if (drills || cuts) {
+    add("cut-knife", drills ? "가공(칼·드릴)" : "가공(칼)", "칼은 커팅 매트 위에서 자르는 방향에 손을 두지 않고, 한 번에 힘주지 않고 여러 번 얕게 긋는다");
+    add("cut-edge", drills ? "가공(칼·드릴)" : "가공(칼)", "자르거나 뚫은 자리의 날카로운 가장자리를 사포·줄로 다듬는다");
   }
   const hot = comps.filter((c) => HOT.includes(c.catalogId ?? "")).map((c) => c.ref);
   if (hot.length || env?.heatSources.length) add("heat-vent", "발열", `열이 나는 부품(${[...hot, ...(env?.heatSources ?? [])].join(", ")}) 근처에 통풍 구멍을 두고 손이 닿지 않게 한다`);
@@ -165,7 +180,8 @@ export function requiredSafety(project: LocalProject): SafetyItem[] {
   const motors = pinchRefs(project);
   if (motors.length) add("motor-pinch", "모터", `${[...new Set(motors.map((ref) => partName(project, ref)))].join(", ")}: 움직이는 곳에 손가락·머리카락이 끼지 않게 막는다`);
   // 급 안내에서 고른 위험 영역(드론·리튬·220V·힘센 기구). 같은 id가 이미 있으면 넣지 않는다
-  const domains = [...new Set([...(project.scope?.domains ?? []), ...derivedDomains(project)])];
+  // '리튬 전지를 직접 다룸'은 전지를 따로 고르고 잇는 설계에만 붙는다(보드 안에 든 전지는 직접 다루지 않는다)
+  const domains = [...new Set([...(project.scope?.domains ?? []), ...derivedDomains(project)])].filter((d) => d !== "lithium" || looseCell);
   for (const item of scopeSafety(project, domains)) if (!items.some((i) => i.id === item.id)) items.push(item);
   // 릴레이: 220V를 여닫는 데 쓰일 수 있다. 220V 영역으로 잡히지 않았어도 한 줄은 꼭 확인받는다
   const relays = comps.filter((c) => RELAY.test(`${c.type} ${c.valueOrModel}`)).map((c) => c.ref);

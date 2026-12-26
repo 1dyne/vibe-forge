@@ -22,7 +22,8 @@ import { db, usingPostgres } from "../row-store";
 // 이 장부의 하루·한 달 지출은 사용자 몫과 운영자 몫을 합친 실제 금액이고, 그 가운데 운영자 몫은 shared·sharedMonths에 따로 적는다(캐시를 데워 두는 호출도 여기 든다).
 
 /** 턴 종류: analysis = 첫 질문에 답한 뒤 분석을 만드는 턴, design = 설계 받기, code = 코드 만들기·고치기, turn = 그 밖의 답 한 번 */
-export type TurnKind = "analysis" | "design" | "code" | "turn";
+/** resume = 끊긴 설계를 이어서 하는 턴. 처음 설계와 값·시간이 달라 따로 잰다 */
+export type TurnKind = "analysis" | "design" | "resume" | "code" | "turn";
 export type TurnSample = { usd: number; sharedUsd: number; sec: number; at: string };
 export type TurnStats = Partial<Record<TurnKind, TurnSample[]>>;
 /** 종류마다 남겨 두는 표본 수 */

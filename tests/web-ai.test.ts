@@ -246,7 +246,7 @@ describe("웹 안의 AI · 도구 고리", () => {
     expect(cut.events.filter((e) => e.type === "delta").map((e) => e.text).join("")).not.toMatch(/[A-Za-z]{3,}/);
     const staged = cut.events.filter((e) => e.type === "status" && e.stage).map((e) => e.stage as string);
     expect(staged).toEqual(expect.arrayContaining(["부품 고르는 중 2/7", "모양 잡는 중 3/7", "설계도 쓰는 중 4/7", "회로 그리는 중 5/7"]));
-    expect(cut.events.find((e) => e.type === "status" && e.eta).eta).toBe("보통 3~4분");
+    expect(cut.events.find((e) => e.type === "status" && e.eta).eta).toBe("보통 7~9분");
     // 지금 프로젝트 상태는 서버가 붙여 줬고(모델이 get_project를 부르지 않아도 된다), 저장 도구의 결과에는 프로젝트 요약이 없다
     const sent = JSON.stringify(first.calls[0].messages.at(-1));
     expect(sent).toContain("달그락 서버가 붙인 지금 프로젝트 상태");

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { pendingSafety } from "../../lib/safety";
 import type { LocalProject } from "../../lib/project-types";
 import { workflowFor } from "../../lib/workflow";
+import { costLine } from "../../lib/forge-tabs";
 import { samePartName } from "../../lib/owned-parts";
 import { moduleLineKRW, splitPlanCost } from "../../lib/plan-cost";
 import { guideToKit } from "../../lib/bench/from-guide";
@@ -220,7 +221,9 @@ function Sheet({ project, state, busy, setBusy, reload }: { project: LocalProjec
     : (blueprint?.components ?? []).map((c) => ({ name: c.valueOrModel || c.type, role: c.type, price: null as number | null, owned: owned.some((o) => samePartName(o.name, c.valueOrModel || c.type)) ? "name" as const : null })));
   const setup = (plan?.setupItems ?? []).map((x) => ({ name: x.item, role: x.why, price: x.estPriceKRW, owned: take(x.item) }));
   const anyPrice = [...parts, ...setup].some((p) => p.price != null);
-  const knownSum = split ? split.toBuyKRW : [...parts, ...setup].reduce((a, p) => a + (p.owned ? 0 : p.price ?? 0), 0);
+  // 합계는 다른 화면과 같은 곳에서 읽는다(lib/project-numbers.ts)
+  const oneCost = costLine(project);
+  const knownSum = oneCost ? oneCost.knownKRW : split ? split.toBuyKRW : [...parts, ...setup].reduce((a, p) => a + (p.owned ? 0 : p.price ?? 0), 0);
   const unknownPrices = [...parts, ...setup].filter((p) => !p.owned && p.price == null).length;
   const ownedLabel = (o: "card" | "name" | null) => o === "name" ? "가진 것 같아요 · 값 확인" : "가지고 있어요 · 0원";
   const [confirm, setConfirm] = useState(false);

@@ -54,7 +54,7 @@ describe("공용 앞부분의 값", () => {
 describe("누르기 전의 어림", () => {
   const sample = (usd: number, sec: number) => ({ usd, sharedUsd: 0, sec, at: "2026-12-01T00:00:00Z" });
   it("표본이 모자라면 기본값, 세 개부터는 잰 값의 가운데(25~75%)와 가운데 시간", () => {
-    expect(turnEstimate("design", [])).toMatchObject({ minUsd: DEFAULT_ESTIMATE.design.minUsd, measured: false, wait: "보통 3~4분" });
+    expect(turnEstimate("design", [])).toMatchObject({ minUsd: DEFAULT_ESTIMATE.design.minUsd, measured: false, wait: "보통 7~9분" });
     const got = turnEstimate("design", [sample(0.5, 150), sample(0.7, 200), sample(0.8, 230), sample(0.9, 260), sample(2.4, 500)]);
     expect(got).toMatchObject({ minUsd: 0.7, maxUsd: 0.9, measured: true, samples: 5, wait: "보통 3~5분" });
     // 범위가 좁다: 가장 비싼 한 번이 위쪽을 끌어올리지 않는다

@@ -4,6 +4,7 @@ import { boardOf, viewBoard } from "./board";
 import type { ChatMessage, LocalProject } from "./project-types";
 import { BLOCK_KEYS, chosenOption } from "./scope";
 import { workflowFor } from "./workflow";
+import { costLabel, costNote, costSplit, handsOnLabel, projectNumbers, stepsLabel, weeksLabel, type ProjectNumbers } from "./project-numbers";
 import { pendingProposals } from "./revision";
 import { isJoRecord, recordTitle } from "./jo";
 
@@ -81,6 +82,9 @@ export function designDoc(project: LocalProject | null | undefined): DocSection[
   const analysis = p.scope?.analysis;
   const briefs = p.researchBriefs ?? [];
   const plan = p.buildPlan;
+  // 값·단계 수·시간은 한 곳에서(lib/project-numbers.ts). 예전 기록이라 읽지 못하면 그 줄만 비운다
+  let numbers: ProjectNumbers = { cost: null, steps: null, handsOnMin: null, weeks: null };
+  try { numbers = projectNumbers(p); } catch { /* 숫자 없이 간다 */ }
   // 무엇을, 누구를 위해
   try {
     {
@@ -90,8 +94,12 @@ export function designDoc(project: LocalProject | null | undefined): DocSection[
       const purpose = profile.purpose && profile.purpose !== "unanswered" ? PURPOSE[profile.purpose] : null;
       if (purpose) facts.push({ label: "누구를 위해", value: purpose });
       if (profile.budgetKRW != null) facts.push({ label: "예산", value: won(profile.budgetKRW) });
-      if (p.scope && (p.scope.estimate.minKRW != null || p.scope.estimate.maxKRW != null)) facts.push({ label: "대략의 비용", value: `${won(p.scope.estimate.minKRW)} ~ ${won(p.scope.estimate.maxKRW)}${p.scope.estimate.basis === "assumed" ? " (어림)" : ""}` });
-      if (p.scope?.estimate.weeks) facts.push({ label: "기간", value: p.scope.estimate.weeks });
+      // 값과 기간은 한 곳에서 읽는다(lib/project-numbers.ts). 설계가 나온 뒤에는 아이디어 때의 어림 범위를 보이지 않는다: 같은 문서에 다른 숫자가 둘 있으면 안 된다
+      if (costLabel(numbers)) facts.push({ label: "살 것", value: `${costLabel(numbers)}${costNote(numbers) ? ` (${costNote(numbers)})` : ""}` });
+      else if (p.scope && (p.scope.estimate.minKRW != null || p.scope.estimate.maxKRW != null)) facts.push({ label: "대략의 비용", value: `${won(p.scope.estimate.minKRW)} ~ ${won(p.scope.estimate.maxKRW)}${p.scope.estimate.basis === "assumed" ? " (어림)" : ""}` });
+      if (weeksLabel(numbers)) facts.push({ label: "전체 기간", value: `${weeksLabel(numbers)} (배송·기다림 포함)` });
+      else if (p.scope?.estimate.weeks) facts.push({ label: "기간", value: `${p.scope.estimate.weeks} (어림)` });
+      if (handsOnLabel(numbers)) facts.push({ label: "손작업", value: handsOnLabel(numbers)! });
       const lead = (p.oneLiner || p.idea || "").trim();
       if (lead || facts.length) out.push(section("what", { lead: lead || undefined, facts, lines: p.scope?.why ? [{ title: "왜 이런 물건인가요", text: p.scope.why }] : [] }));
     }
@@ -183,7 +191,8 @@ export function designDoc(project: LocalProject | null | undefined): DocSection[
       const facts: DocFact[] = [
         { label: "보드", value: plan.board.model },
         // 가격을 하나도 모르면 합계 0원은 '0원'이 아니라 '아직 몰라요'다
-        priced ? { label: "살 것", value: `${won(cost.toBuyKRW ?? cost.totalKRW)}${unpriced ? " (가격 모르는 부품 빼고)" : ""}`, ...(unpriced ? { flag: "unknown" as const } : {}) } : { label: "살 것", value: "아직 몰라요", flag: "unknown" as const },
+        priced && costLabel(numbers) ? { label: "살 것", value: `${costLabel(numbers)}${unpriced ? " (가격 모르는 부품 빼고)" : ""}`, ...(unpriced ? { flag: "unknown" as const } : {}) } : priced ? { label: "살 것", value: "살 것 없음" } : { label: "살 것", value: "아직 몰라요", flag: "unknown" as const },
+        ...(costSplit(numbers) ? [{ label: "나눠 보면", value: costSplit(numbers) }] : []),
         ...(cost.ownedKRW ? [{ label: "이미 가진 것", value: won(cost.ownedKRW) }] : []),
         { label: "예산", value: cost.budgetKRW == null ? "정하지 않았어요" : won(cost.budgetKRW), ...(cost.budgetKRW == null ? { flag: "unknown" as const } : {}) },
         { label: "예산과 견주면", value: VERDICT[cost.verdict], ...(cost.verdict === "over" || cost.verdict === "tight" ? { flag: "warn" as const } : cost.verdict === "unknown" ? { flag: "unknown" as const } : {}) }
@@ -234,8 +243,10 @@ export function designDoc(project: LocalProject | null | undefined): DocSection[
   try {
     if (plan?.stages.length || p.assembly) {
       const facts: DocFact[] = [];
-      if (plan?.timeline) facts.push({ label: "기간", value: `약 ${plan.timeline.totalWeeks}주 · ${FEASIBILITY[plan.timeline.feasibility]}`, ...(plan.timeline.feasibility === "unknown" ? { flag: "unknown" as const } : plan.timeline.feasibility === "unlikely" ? { flag: "warn" as const } : {}) });
-      if (p.assembly) facts.push({ label: "조립", value: `${p.assembly.steps.length}단계` });
+      if (plan?.timeline) facts.push({ label: "전체 기간", value: `약 ${plan.timeline.totalWeeks}주 (배송·기다림 포함) · ${FEASIBILITY[plan.timeline.feasibility]}`, ...(plan.timeline.feasibility === "unknown" ? { flag: "unknown" as const } : plan.timeline.feasibility === "unlikely" ? { flag: "warn" as const } : {}) });
+      // 단계 수는 만들기 화면이 보여 주는 단계의 수다(조립 가이드에 적은 줄 수가 아니다)
+      if (stepsLabel(numbers)) facts.push({ label: "만들기", value: stepsLabel(numbers)! });
+      if (handsOnLabel(numbers)) facts.push({ label: "손작업", value: handsOnLabel(numbers)! });
       out.push(section("plan", {
         facts,
         lines: (plan?.stages ?? []).map((s, i) => ({ title: /^\d/.test(s.title) ? s.title : `${i + 1}. ${s.title}`, text: s.goal })),

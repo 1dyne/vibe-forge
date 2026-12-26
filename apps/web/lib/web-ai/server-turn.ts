@@ -267,7 +267,7 @@ export async function startServerTurn(input: {
   // 이 턴이 쓸 수 있는 가장 큰 금액: 잔액과 한도 가운데 작은 쪽
   const spendable = Math.min(credit.balanceUsd, budget.room.leftUsd ?? Infinity);
   // 설계 받기: 잔액이 최소 비용에 못 미치면 시작하지 않는다(조금 하다 끊기고 돈만 나가는 일을 막는다). 남은 것은 '이어서 설계'로 남긴다.
-  const designMin = situation.instruction && chosen.price.source !== "mock" ? turnEstimate("design").minUsd : 0;
+  const designMin = situation.instruction && chosen.price.source !== "mock" ? turnEstimate("design").startUsd : 0;
   if (situation.instruction && input.project && spendable < designMin) {
     await mutateProject(input.project.id, (p) => { if (p.ownerId === input.user.id && p.designRun?.state !== "done") p.designRun = { ...designRunOf(instructionState(p), true), unstarted: true }; }).catch(() => {});
     return { status: 402, code: "credit_short", error: designShortText(spendable, designMin), balanceUsd: credit.balanceUsd };
@@ -354,8 +354,13 @@ export async function startServerTurn(input: {
   if (situation.instruction && turnProject) await mutateProject(turnProject.id, (p) => { if (p.ownerId === input.user.id) p.designRun = { state: "running", left: instructionState(p).pieces.filter((x) => !x.done).map((x) => x.label), at: new Date().toISOString() }; }).catch(() => {});
 
   // 이 턴의 종류(어림과 기다림 글에 쓴다). 분석 전의 턴은 분석을 만들 수도, 질문만 할 수도 있다: 끝난 뒤 한 일을 보고 표본의 종류를 정한다.
-  const guess: TurnKind = situation.instruction ? "design" : coding ? "code" : situation.stateAttached && situation.needsAnalysis && turnProject && awaitingFirstAnswers(turnProject) ? "analysis" : "turn";
+  // 끊긴 설계를 잇는 턴은 따로 센다(어림도 따로 보인다)
+  const resuming = situation.instruction && !!turnProject && (turnProject.designRun?.state === "cut" || turnProject.designRun?.state === "blocked" || (turnProject.designRun?.state === "queued" && !!turnProject.productForm) || !!turnProject.buildPlan);
+  const guess: TurnKind = situation.instruction ? (resuming ? "resume" : "design") : coding ? "code" : situation.stateAttached && situation.needsAnalysis && turnProject && awaitingFirstAnswers(turnProject) ? "analysis" : "turn";
   const startedAt = Date.now();
+  // 자리를 기다렸다면 그 시간(사람이 누른 때부터)
+  const queuedSince = turnProject?.designRun?.state === "queued" ? Date.parse(turnProject.designRun.since ?? "") : NaN;
+  const queuedSec = Number.isFinite(queuedSince) ? Math.max(0, Math.min(1800, (startedAt - queuedSince) / 1000)) : 0;
   const job = openServerJob({ userId: input.user.id, projectId: input.project?.id ?? null, channel: input.channel, text: input.text });
   // 이 턴이 쓸 수 있는 프로젝트는 지금 열린 것 하나다(프로젝트 없이 시작한 턴은 lib/helper-relay.ts의 규칙을 따른다): 위의 context
   const run = withVault(input.vault, async () => {
@@ -410,8 +415,10 @@ export async function startServerTurn(input: {
     } finally {
       // 끝까지 간 턴만 어림의 표본으로 남긴다(상한에서 멈췄거나 실패한 턴은 보통의 값이 아니다).
       const ok = (name: string) => done.toolCalls.some((call) => call.ok && call.name === name);
-      const kind: TurnKind | null = done.stopped || done.error || !answered ? null : guess === "analysis" ? (ok("set_project_scope") ? "analysis" : "turn") : guess === "design" ? (ok("set_assembly_guide") ? "design" : null) : guess === "code" ? (ok("code_write") || ok("code_edit") ? "code" : "turn") : "turn";
-      await settle(ticket, chargeUsd, new Date(), done.sharedUsd, absorbedUsd, kind ? { kind, sec: (Date.now() - startedAt) / 1000 } : undefined).catch(() => {});
+      // 설계 턴은 상한에서 끊긴 것도 표본이다(사람이 낸 값이고, 보통 그렇게 끝난다). 시간은 자리를 기다린 시간부터 센다.
+      const designKind = guess === "design" || guess === "resume";
+      const kind: TurnKind | null = done.error || (!designKind && (done.stopped || !answered)) || (designKind && chargeUsd <= 0) ? null : guess === "analysis" ? (ok("set_project_scope") ? "analysis" : "turn") : guess === "design" || guess === "resume" ? guess : guess === "code" ? (ok("code_write") || ok("code_edit") ? "code" : "turn") : "turn";
+      await settle(ticket, chargeUsd, new Date(), done.sharedUsd, absorbedUsd, kind ? { kind, sec: (Date.now() - startedAt) / 1000 + (designKind ? queuedSec : 0) } : undefined).catch(() => {});
     }
     if (absorbedUsd > 0 && !answered) void recordAlert("no_answer", `${ROOM_LABEL[input.channel] ?? "대화"} · 답 없이 끝난 턴 $${absorbedUsd.toFixed(3)}을 운영자가 냈어요 (${done.error ? "모델 호출 실패" : done.stopped ? `상한: ${done.stopped}` : "빈 답"} · 도구 ${done.toolCalls.length}번 · 사용자 ${input.user.id.slice(0, 8)})`).catch(() => {});
     if (done.error) {

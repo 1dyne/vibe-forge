@@ -30,6 +30,15 @@ export const FEEL_START: Record<BodyFeel, string> = {
   undecided: "몸의 느낌을 아직 못 정했어요. 부품 배치만 먼저 보고(임시), 세 갈래 비교(set_housing_options)를 보여 준 뒤 정해도 돼요."
 };
 
+/** 사람에게 보이는 같은 안내. 도구 이름이나 방식의 기호를 넣지 않는다(화면과 내려받는 문서에 쓴다) */
+export const FEEL_START_PLAIN: Record<BodyFeel, string> = {
+  rigid: "기성품 통, 폼보드·PP 시트, 3D 프린트 순서로 견줘 봐요.",
+  soft: "말랑한 프린트, 말랑한 주형, 천, 말랑한 기성품(실리콘 케이스·파우치)에서 골라요.",
+  fabric: "원단·봉제나 기성품 파우치·밴드에서 골라요. 딱딱한 부품은 안쪽에 얇은 속틀로 잡아요.",
+  ready_made: "아래 '필요한 안쪽 치수'를 들고 매장에서 재 보고, 잰 값을 대장에게 알려 주세요.",
+  undecided: "부품 배치만 먼저 보고, 세 갈래를 견줘 본 뒤 정해도 돼요."
+};
+
 // ───────────── 필요한 안쪽 치수 ─────────────
 
 /** 여유 값. 달그락이 정한 어림 기준이고 실물로 확인한 값이 아니다. 화면과 도구 결과에 값과 근거를 그대로 보여 준다 */
@@ -129,7 +138,8 @@ export function judgeFit(need: RequiredInner | null, measured: [number, number, 
 
 /** 기성품에 구멍을 내는 순서. 구멍 크기·자리는 서버 계산값만 쓴다 */
 export function readyMadeSteps(openings: Opening[]): string[] {
-  if (!openings.length) return ["뚫을 구멍이 겉 기능(features)에 없어요. USB·충전·버튼·화면처럼 밖에서 닿아야 하는 것이 있으면 먼저 알려 주세요."];
+  // 뚫을 구멍이 없으면 칼·드릴 이야기를 하지 않는다(구멍의 근거는 requiredOpenings 하나다)
+  if (!openings.length) return ["뚫을 구멍이 없어요. 부품을 넣고 뚜껑이 닫히는지, 선이 눌리지 않는지 확인해요.", "USB·충전·버튼·화면처럼 밖에서 닿아야 하는 것이 생기면 대장에게 알려 주세요. 그때 구멍 자리를 계산해 드려요."];
   return [
     "부품을 통 안에 넣어 보고(붙이지 않고) 뚜껑이 닫히는지 먼저 확인해요.",
     ...openings.map((o) => `${o.name} 구멍 자리 표시: ${o.where}. 크기는 가로 ${mm(o.sizeMm[0])} × 세로 ${mm(o.sizeMm[1])}예요. 유성펜으로 그려요.`),
@@ -310,6 +320,8 @@ export type HousingStatus = {
   bodyFeel: BodyFeel | null;
   bodyFeelLabel: string | null;
   start: string | null;
+  /** 같은 안내의 사람용 글(도구 이름 없이) */
+  startPlain: string | null;
   required: Omit<RequiredInner, "box"> | null;
   openings: Opening[];
   options: HousingOption[];
@@ -338,7 +350,7 @@ export function housingStatus(project: LocalProject): HousingStatus {
   if (housing?.recheck) next.push(`하우징 계획을 다시 확인해야 해요: ${housing.recheck.reasons.map((r) => r.message).join(" / ")} 고쳐서 set_housing_plan으로 다시 저장하거나, 사용자가 작업대에서 '확인했어요'를 누르면 풀려요.`);
   return {
     state, stateLabel: { no_form: "형태 없음", parts_only: "임시 (부품만) · 하우징은 아직 안 정했어요", form_only: "형태는 정했고 하우징 계획은 아직이에요", planned: "형태와 하우징 계획이 있어요" }[state],
-    bodyFeel: feel, bodyFeelLabel: feel ? BODY_FEEL_LABEL[feel] : null, start: feel ? FEEL_START[feel] : null,
+    bodyFeel: feel, bodyFeelLabel: feel ? BODY_FEEL_LABEL[feel] : null, start: feel ? FEEL_START[feel] : null, startPlain: feel ? FEEL_START_PLAIN[feel] : null,
     required: need ? (({ box: _box, ...rest }) => rest)(need) : null,
     openings: requiredOpenings(form),
     options: orderedOptions(choice), recommended: choice?.recommended ?? null, why: choice?.why ?? "", chosen: choice?.chosen ?? null,
@@ -357,7 +369,7 @@ export function housingDecideMarkdown(project: LocalProject): string {
   if (s.openings.length) lines.push(`## 뚫어야 할 구멍\n\n${s.openings.map((o) => `- ${o.name}: ${o.sizeMm[0]} × ${o.sizeMm[1]} mm · ${o.where}`).join("\n")}\n`);
   if (s.options.length) lines.push(`## 세 갈래 비교\n\n${s.options.map((o, i) => `${i + 1}. **${PATH_LABEL[o.path]}**${s.chosen === o.path ? " ← 고른 길" : ""}${s.recommended === o.path ? " (추천)" : ""} · ${won(o.costKRW)} · ${o.timeHours == null ? "시간 확인 필요" : `${o.timeHours}시간`} · ${ACCESS_LABEL[o.access]}\n   - ${o.what}\n   - 도구: ${o.tools.join(", ") || "없음"}${o.missingTools.length ? ` (없는 것: ${o.missingTools.join(", ")})` : ""}\n   - ${o.tradeoff}`).join("\n")}\n`);
   if (s.candidates.length) lines.push(`## 기성품 후보\n\n${s.candidates.map((c) => `- ${c.kind}${c.where ? ` (${c.where})` : ""}: ${c.measuredInnerMm ? `안쪽 ${dims(c.measuredInnerMm)} mm (${c.basis === "listing" ? "판매 페이지 값" : "잰 값"})` : "아직 재지 않음"} → ${c.fit.message}`).join("\n")}\n`);
-  if (project.housing?.regions.some((r) => r.method === "off_the_shelf") || s.chosen === "ready_made") lines.push(`## 기성품 가공 순서\n\n${readyMadeSteps(s.openings).map((x, i) => `${i + 1}. ${x}`).join("\n")}\n\n칼·드릴을 쓸 때는 통을 바닥에 고정하고, 자르는 방향에 손을 두지 않아요.\n`);
+  if (project.housing?.regions.some((r) => r.method === "off_the_shelf") || s.chosen === "ready_made") lines.push(`## 기성품 가공 순서\n\n${readyMadeSteps(s.openings).map((x, i) => `${i + 1}. ${x}`).join("\n")}\n${s.openings.length ? "\n칼·드릴을 쓸 때는 통을 바닥에 고정하고, 자르는 방향에 손을 두지 않아요.\n" : ""}`);
   return lines.join("\n");
 }
 
