@@ -41,6 +41,9 @@ export function previewLine(text: string): string {
   const prose = lines.filter((l) => !LIST.test(l));
   return bare((prose.length ? prose : lines).at(-1) ?? "");
 }
+/** 준비하기를 지나면 낡는 안내인지: 주문을 마치고 만들기에 와 있는데 "살 것을 주문해요"가 접힌 줄에 남아 있었다 */
+export const staleShopLine = (text: string): boolean => /준비하기에서 살 것을 (?:확인해 주세요|주문해요)/.test(text);
+
 const REPLY_DAYS = 30;
 /** 대장이 물어 놓고 사람의 답을 기다리는 말. 사람이 답했거나(뒤에 사람의 말이 있다) 묻지 않았으면 null */
 export function openQuestion(project: Pick<LocalProject, "messages">, now = Date.now()): { id: string; question: string; count: number } | null {

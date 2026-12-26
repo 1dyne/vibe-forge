@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { pageFirstWheel } from "../lib/scene-wheel";
 import type * as T from "three";
 import { liveDocument } from "../lib/live-concept";
 import { expand } from "../lib/mockup";
@@ -118,6 +119,7 @@ export function Stage({ record, failed, selected, mode, amount, spin, reference,
       const toV = (x: number, y: number, z: number) => new three.Vector3(x, z, y);
       const camera = new three.PerspectiveCamera(32, el.clientWidth / Math.max(1, el.clientHeight), 1, 20000);
       const controls = new OrbitControls(camera, renderer.domElement);
+      const dropWheel = pageFirstWheel(el, renderer.domElement);
       controls.enableDamping = true; controls.dampingFactor = 0.08; controls.autoRotateSpeed = 1.6; controls.maxPolarAngle = Math.PI * 0.495;
 
       scene.add(new three.HemisphereLight("#ffffff", "#8a9a96", 1.5));
@@ -366,12 +368,12 @@ export function Stage({ record, failed, selected, mode, amount, spin, reference,
         raf = requestAnimationFrame(loop);
         try { controls.update(); renderer.render(scene, camera); drawLabels(); } catch { cancelAnimationFrame(raf); recover(); }
       };
-      cleanup = () => { cancelAnimationFrame(raf); controls.dispose(); for (const d of trash) d.dispose(); renderer.dispose(); renderer.domElement.remove(); delete el.dataset.ready; api.current = null; };
+      cleanup = () => { cancelAnimationFrame(raf); controls.dispose(); dropWheel(); for (const d of trash) d.dispose(); renderer.dispose(); renderer.domElement.remove(); delete el.dataset.ready; api.current = null; };
       loop();
       el.dataset.ready = "1";
       const resize = new ResizeObserver(() => { if (!el.clientWidth || !el.clientHeight) return; renderer.setSize(el.clientWidth, el.clientHeight); camera.aspect = el.clientWidth / el.clientHeight; camera.updateProjectionMatrix(); frame(); });
       resize.observe(el);
-      cleanup = () => { cancelAnimationFrame(raf); resize.disconnect(); controls.dispose(); for (const d of trash) d.dispose(); renderer.dispose(); renderer.domElement.remove(); delete el.dataset.ready; api.current = null; };
+      cleanup = () => { cancelAnimationFrame(raf); resize.disconnect(); controls.dispose(); dropWheel(); for (const d of trash) d.dispose(); renderer.dispose(); renderer.domElement.remove(); delete el.dataset.ready; api.current = null; };
       } catch { recover(); }
     })();
     return () => { disposed = true; cleanup(); };
@@ -505,7 +507,7 @@ export function ProjectMockup({ projectId, revision, live, reference, theme, cla
   if (failed) return <p className={css.empty}>불러오지 못했어요</p>;
   if (!data) return <div className={css.empty} aria-busy="true" />;
   if (!data.record) return <p className={css.empty}>아직 모양이 없어요</p>;
-  return <MockupView record={data.record} source={data.source} fit={data.fit ?? undefined} facts={data.facts.length ? data.facts : undefined} ownBed={data.ownBed} live={live} reference={reference} theme={theme} className={className} />;
+  return <MockupView record={data.record} source={data.source} fit={data.fit ?? undefined} facts={data.facts} ownBed={data.ownBed} live={live} reference={reference} theme={theme} className={className} />;
 }
 
 export type { ShapeBody, ShapeRecord };

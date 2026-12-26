@@ -376,7 +376,8 @@ export function housingStatus(project: LocalProject): HousingStatus {
   if (housing?.recheck) next.push(`하우징 계획을 다시 확인해야 해요: ${housing.recheck.reasons.map((r) => r.message).join(" / ")} 고쳐서 set_housing_plan으로 다시 저장하거나, 사용자가 작업대에서 '확인했어요'를 누르면 풀려요.`);
   return {
     state, stateLabel: { no_form: "형태 없음", parts_only: "임시 (부품만) · 하우징은 아직 안 정했어요", form_only: "형태는 정했고 하우징 계획은 아직이에요", planned: "형태와 하우징 계획이 있어요" }[state],
-    bodyFeel: feel, bodyFeelLabel: feel ? BODY_FEEL_LABEL[feel] : null, start: feel ? FEEL_START[feel] : null, startPlain: feel ? FEEL_START_PLAIN[feel] : null,
+    bodyFeel: feel, bodyFeelLabel: feel ? BODY_FEEL_LABEL[feel] : null, start: feel ? FEEL_START[feel] : null, // 그 보드의 전용 케이스를 정했으면 매장에서 재 볼 것이 없다
+    startPlain: feel && !(feel === "ready_made" && cutWork(project).preCut) ? FEEL_START_PLAIN[feel] : null,
     required: need ? (({ box: _box, ...rest }) => rest)(need) : null,
     openings: cut.preCut ? [] : requiredOpenings(form), preCut: cut.preCut,
     options: orderedOptions(choice), recommended: choice?.recommended ?? null, why: choice?.why ?? "", chosen: choice?.chosen ?? null,

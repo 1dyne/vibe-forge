@@ -1,6 +1,7 @@
 "use client";
 import type { LocalProject } from "../lib/project-types";
 import { planCheckOf, type PlanFinding } from "../lib/assembly-plan";
+import { assemblyDocSteps } from "../lib/build-guide/computer";
 import { openIssue } from "./person-post";
 
 // 조립 가이드 위쪽: 서버가 조립 순서·고정 방법·도구를 검사한 결과를 사람 말로.
@@ -14,12 +15,21 @@ function plain(f: PlanFinding, name: (id: string) => string): string {
     case "screw-unspecified": return `${at}어떤 나사(굵기와 길이, 예: M3×8)를 쓰는지 적혀 있지 않아요. 나사를 사기 전에 달그락에게 물어봐요.`;
     case "consumable-missing": return `${at}테이프나 접착제 같은 소모품이 준비물에 빠져 있어요. 무엇이 필요한지 달그락에게 물어봐요.`;
     case "tool-missing-in-action": return `${at}${/인두/.test(f.message) ? "납땜이 있어서 인두가" : "나사 고정이 있어서 드라이버가"} 필요해요.`;
-    case "work-before-place": return `${at}${a}을(를) 자리에 놓기 전에 선을 잇거나 납땜하라고 돼 있어요. 미리 해 둔 것이 아니라면 순서가 맞는지 달그락에게 물어봐요.`;
+    case "work-before-place": return `${at}${a}을(를) 자리에 놓기 전에 ${/납땜/.test(f.message) ? "납땜하라고" : "선을 이으라고"} 돼 있어요. 미리 해 둔 것이 아니라면 순서가 맞는지 달그락에게 물어봐요.`;
     case "step-no-actions": return `${at}이 단계는 순서와 고정 방법을 달그락이 따로 확인하지 못했어요. 해 보면서 안내와 다르면 문제로 적어 주세요.`;
     case "housing-join-not-in-steps": return `하우징 계획에는 ${a}을(를) ${b}에 고정하는 일이 있는데, 조립 단계에는 빠져 있어요. 언제 붙이는지 달그락에게 물어봐요.`;
     case "tool-not-owned": return `가지고 있다고 답하지 않은 도구가 있어요: ${f.affected.join(", ")}. 사거나 메이커스페이스에서 빌려야 할 수 있어요.`;
     default: return f.message.replace(/\([^)]*set_[a-z_]+[^)]*\)/g, "").replace(/\b(actions|requires|prepared|method|consumables|tools)\b/g, "").trim();
   }
+}
+
+/** 리눅스 컴퓨터 조립의 문서: 만들기 탭과 같은 단계를 그대로 보인다. 따로 센 순서를 두면 "7단계"와 "11단계"가 나란히 나온다 */
+export function ComputerAssembly({ project }: { project: LocalProject }) {
+  const steps = assemblyDocSteps(project) ?? [];
+  return <section className="assembly-precheck" aria-label="조립 순서">
+    <div className="ac-notes"><b>조립 순서 · {steps.length}단계</b><p>만들기 탭에서 그림을 보며 한 단계씩 따라 해요.</p>
+      <ol>{steps.map((s) => <li key={s.id}><b>{s.title}</b><br />{s.action}</li>)}</ol></div>
+  </section>;
 }
 
 export default function AssemblyCheck({ project }: { project: LocalProject }) {

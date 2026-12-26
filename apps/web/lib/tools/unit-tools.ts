@@ -26,7 +26,7 @@ export const GUIDE_SECTION = `## 장치가 여럿인 설계 (submit_circuit의 u
 const ShapeLinux = { type: "object", additionalProperties: false, required: ["hostname"], properties: {
   hostname: { type: "string", description: "네트워크에서 보이는 이름. 영문 소문자·숫자·하이픈 (예: dalgeurak-robot)" },
   wifi: { type: "boolean", description: "와이파이로 붙는지 (기본 true). 이름과 비밀번호는 여기에 넣지 않는다" },
-  sshAuth: { type: "string", enum: ["public_key", "password"], description: "원격 접속을 여는 방식. 기본은 공개 열쇠" },
+  sshAuth: { type: "string", enum: ["public_key", "password"], description: "원격 접속을 여는 방식. 기본은 비밀번호(처음 하는 사람이 운영체제를 넣을 때 바로 고를 수 있다). 사람이 이미 열쇠를 쓴다고 말했을 때만 public_key" },
   interfaces: { type: "array", items: { type: "string", enum: ["i2c", "spi", "serial", "camera"] } },
   packages: { type: "array", items: { type: "string" }, description: "apt 패키지 이름. 공식 문서에서 확인하지 못한 이름은 스크립트에 '확인 필요'로 표시된다" },
   autostart: { type: "boolean" },

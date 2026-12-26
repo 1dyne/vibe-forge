@@ -1,6 +1,8 @@
 import type { LocalProject, RuleCheck, TestCase } from "../project-types";
 import { mergeSafety } from "../safety";
 import { previousBlueprint } from "../carry-over";
+import { deviceCodeMade, wantsHelper } from "../linux-device";
+import { unitsOf } from "../units";
 import { stepDiagram } from "./diagram";
 import { printJobs } from "./print-estimate";
 import { deriveSessions, type SessionOptions } from "./sessions";
@@ -30,11 +32,17 @@ function printWhereOf(project: P, hasJobs: boolean): BuildGuide["print"]["where"
   return access === "own" ? "home" : access === "service" ? "service" : "makerspace";
 }
 
+/** 리눅스 컴퓨터의 단계가 읽는 것: 기기 이름·잇는 방법, 프로그램이 만들어졌는지, 도우미를 돌리는 기기인지 */
+function linuxBasis(project: P) {
+  if (!unitsOf(project.build?.blueprint).some((u) => u.platform === "linux")) return undefined;
+  return [Object.entries(project.unitSetup ?? {}).map(([id, u]) => [id, u.linux]), deviceCodeMade(project), wantsHelper(project), project.buildPlan?.setupItems?.map((x) => x.item)];
+}
+
 /** 가이드의 지문. 회로·조립 가이드·하우징·준비물·테스트 계획이 바뀌면 달라진다 */
 export function guideBasis(project: P): string {
   const profile = project.workflow?.profile;
   return hash(JSON.stringify({
-    v: 3, minutes: project.buildGuide?.options?.sessionMinutes, method: project.buildPlan?.connection.method, carry: previousBlueprint(project)?.version,
+    v: 4, linux: linuxBasis(project), minutes: project.buildGuide?.options?.sessionMinutes, method: project.buildPlan?.connection.method, carry: previousBlueprint(project)?.version,
     plan: project.buildPlan?.modules?.map((m) => m.part), components: project.build?.blueprint.components, nets: project.build?.blueprint.nets, behavior: project.build?.blueprint.firmware?.behavior,
     assembly: project.assembly?.steps, parts: project.assembly?.parts.map((p) => [p.ref, p.catalogId]),
     regions: project.housing?.regions.map((r) => [r.id, r.name, r.method, r.join, r.easy, r.prepared, r.timeHours, r.shapeRefs, r.material.thicknessMm]), order: project.housing?.assemblyOrder, printer: project.housing?.printer?.bedMm,

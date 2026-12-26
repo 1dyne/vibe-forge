@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { pageFirstWheel } from "../lib/scene-wheel";
 import type * as T from "three";
 
 // 올린 외형 파일을 돌려 보는 3D 화면. 서버가 준 미리보기 메시(이진 STL)를 그리고,
@@ -78,6 +79,7 @@ export default function Upload3D({ url, boxes, showParts, seeThrough, section = 
         scene.add(group);
         const camera = new three.PerspectiveCamera(35, el.clientWidth / el.clientHeight, radius / 50, radius * 40);
         const controls = new OrbitControls(camera, renderer.domElement);
+        const dropWheel = pageFirstWheel(el, renderer.domElement);
         controls.enableDamping = true; controls.enablePan = false; controls.minDistance = radius * 1.1; controls.maxDistance = radius * 8;
         camera.position.set(center.x + radius * 1.9, center.y + radius * 1.5, center.z + radius * 1.9); controls.target.copy(center); controls.update();
         const apply = (parts: boolean, clear: boolean, cut: Section | null) => {
@@ -100,7 +102,7 @@ export default function Upload3D({ url, boxes, showParts, seeThrough, section = 
         const onResize = () => { if (!el.clientWidth) return; renderer.setSize(el.clientWidth, el.clientHeight); camera.aspect = el.clientWidth / el.clientHeight; camera.updateProjectionMatrix(); };
         const ro = new ResizeObserver(onResize); ro.observe(el);
         setState("ready");
-        cleanup = () => { cancelAnimationFrame(frame); ro.disconnect(); controls.dispose(); for (const d of made) d.dispose(); renderer.dispose(); renderer.domElement.remove(); api.current = null; };
+        cleanup = () => { cancelAnimationFrame(frame); ro.disconnect(); controls.dispose(); dropWheel(); for (const d of made) d.dispose(); renderer.dispose(); renderer.domElement.remove(); api.current = null; };
         if (disposed) cleanup();
       } catch { if (!disposed) setState("failed"); }
     })();

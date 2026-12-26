@@ -16,13 +16,15 @@ const Files = ({ x }: { x: number }) => <g transform={`translate(${x} 0)`} {...I
 const Arrow = ({ x }: { x: number }) => <g transform={`translate(${x} 0)`} {...INK}><path d="M0 29h20m-7 -7l7 7l-7 7" /></g>;
 const Wifi = ({ x }: { x: number }) => <g transform={`translate(${x} 0)`} {...INK}><path d="M2 24c8 -8 20 -8 28 0M8 30c5 -5 11 -5 16 0" /><circle cx="16" cy="36" r="2.2" fill="currentColor" stroke="none" /></g>;
 
+const Lan = ({ x }: { x: number }) => <g transform={`translate(${x} 0)`} {...INK}><rect x="4" y="16" width="24" height="24" rx="3" /><path d="M9 16v8M14 16v8M19 16v8M24 16v8M12 40v-6h8v6" /></g>;
+
 /** 한눈에: 무엇에서 무엇으로 가는 일인지 */
-function Art({ role }: { role?: ComputerRole }) {
-  const label = role === "os_image" ? "노트북에서 메모리 카드로" : role === "login" ? "노트북에서 와이파이로 기기에" : role === "setup" ? "노트북의 파일을 기기로" : "기기를 다시 켜서 확인";
+function Art({ role, lan }: { role?: ComputerRole; lan?: boolean }) {
+  const label = role === "os_image" ? "노트북에서 microSD 카드로" : role === "login" ? (lan ? "노트북에서 랜선으로 이은 기기에" : "노트북에서 와이파이로 기기에") : role === "setup" ? "노트북의 파일을 기기로" : "기기를 다시 켜서 확인";
   return (
     <svg className={s.howArt} viewBox="0 0 220 58" role="img" aria-label={label}>
       {role === "os_image" && <><Laptop x={20} /><Arrow x={92} /><Card x={130} /></>}
-      {role === "login" && <><Laptop x={8} /><Wifi x={78} /><Arrow x={116} /><Box x={150} /></>}
+      {role === "login" && <><Laptop x={8} />{lan ? <Lan x={78} /> : <Wifi x={78} />}<Arrow x={116} /><Box x={150} /></>}
       {role === "setup" && <><Laptop x={4} /><Arrow x={66} /><Files x={90} /><Arrow x={134} /><Box x={160} /></>}
       {(role === "verify" || !role) && <><Box x={60} /><g transform="translate(126 0)" {...INK}><path d="M0 30l8 8l16 -18" /></g></>}
     </svg>
@@ -52,7 +54,7 @@ export default function HowToCard({ howto, role, projectId }: { howto: HowTo; ro
   let n = 0;
   return (
     <div className={s.how} data-role={role ?? ""}>
-      <Art role={role} />
+      <Art role={role} lan={howto.net === "lan"} />
       {howto.intro?.length ? <ul className={s.howIntro}>{howto.intro.map((line) => <li key={line}>{line}</li>)}</ul> : null}
       <ol className={s.howList}>
         {howto.items.map((item, i) => {

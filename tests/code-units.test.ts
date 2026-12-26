@@ -166,7 +166,7 @@ describe("스펙 1 · 장치마다 폴더와, 제 보드 기준의 시작 파일
     const code = await r.code();
     expect(code.firmware.main).toBe("units/motor/motor_firmware.ino");
     expect(code.units.find((u: J) => u.id === "pi")).toMatchObject({ compilable: false, pinsFile: null, firmware: { main: "units/pi/dalgeurak_app.py" } });
-    expect(code.units.find((u: J) => u.id === "pi").compileWhy).toContain("units/pi/01-OS-준비.md");
+    expect(code.units.find((u: J) => u.id === "pi").compileWhy).toContain("'설정 넣기'");
     // 안내 글
     const readme = text(await r.tool("code_read", { path: "README.md" }));
     expect(readme).toContain("`units/motor/` 모터 보드");
@@ -338,7 +338,7 @@ describe("스펙 3 · 장치를 골라 그 장치의 보드로 컴파일한다",
     expect(pi.isError).toBeFalsy();
     expect(pi.structuredContent).toMatchObject({ compiled: false, reason: "linux", unitId: "pi" });
     expect(text(pi)).toContain("리눅스 컴퓨터라 컴파일하지 않아요");
-    expect(text(pi)).toContain("units/pi/02-원격-접속-점검표.md");
+    expect(text(pi)).toContain("'설정 넣기'");
     expect(text(pi)).toContain("달그락 서버는 이 프로그램을 실행하지 않아요");
     expect(seen).toHaveLength(0);
     // 모터 보드: 그 장치의 보드, 그 장치 폴더의 소스만
@@ -423,13 +423,12 @@ describe("스펙 3 · 장치를 골라 그 장치의 보드로 컴파일한다",
     expect(seen[0].files.map((f) => f.name).sort()).toEqual(["dalgrak_pins.h", "node_firmware.ino", "unit_config.h"]);
   });
 
-  it("리눅스 장치의 폴더는 실행 안내로 이어진다: 폴더째 옮겨 설정 묶음의 순서대로", async () => {
+  it("리눅스 장치의 폴더는 실행 안내로 이어진다: 파일 하나를 옮겨 한 번 돌린다", async () => {
     const r = await robot("로봇 실행");
     const list = await r.tool("code_list");
     const steps = list.structuredContent!.runGuide as Array<{ title: string; where: string; commands: string[]; note?: string }>;
     const pi = steps.find((s) => s.title === "리눅스 컴퓨터 프로그램 돌리기 (리눅스 컴퓨터)")!;
-    expect(pi.commands[0]).toMatch(/units\/pi$/);
-    expect(pi.commands).toEqual(expect.arrayContaining(["bash first-boot-setup.sh", "~/dalgeurak/env/bin/python ~/dalgeurak/dalgeurak_app.py"]));
+    expect(pi.commands).toEqual(expect.arrayContaining(["bash dalgeurak-setup.sh", "bash dalgeurak-setup.sh status"]));
     expect(pi.note).toContain("이 장치는 컴파일하지 않아요");
     // 묶음의 서비스 파일은 묶음의 순서로만 안내한다(일반 서비스 안내와 겹치지 않게)
     expect(steps.map((s) => s.title)).not.toContain("리눅스 기기에서 켤 때마다 저절로 돌게 하기");

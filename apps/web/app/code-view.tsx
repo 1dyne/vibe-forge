@@ -273,7 +273,7 @@ export default function CodeView({ project, onProject, connectorOnly = false }: 
       <p className="muted">그래서 달그락은 서버 프로그램을 “돌려 봤다”고 말하지 않아요. 아래 순서대로 직접 돌려 보고, 나온 글이나 오류를 달그락에게 붙여 주면 이어서 고쳐요.</p>
       <ol className="code-run">
         <li><b>묶음 내려받기</b> <a href={`${base}/zip`} download>zip 받기</a>를 누르고 압축을 풀어요. 안에 ‘실행-안내.txt’가 함께 들어 있어요.</li>
-        {screen.runGuide.steps.length > 0 && <li><b>다른 기기로 옮기기</b> USB로 옮기거나, 같은 와이파이에서 <code>scp -r 폴더이름 사용자@기기주소:~/</code> 를 써요.</li>}
+        {screen.runGuide.steps.some((x) => !x.title.includes("(리눅스 컴퓨터)")) && <li><b>다른 기기로 옮기기</b> USB로 옮기거나, 같은 와이파이에서 <code>scp -r 폴더이름 사용자@기기주소:~/</code> 를 써요.</li>}
       </ol>
       {screen.runGuide.steps.length ? screen.runGuide.steps.map((step) => <article key={step.title} className="code-run-step"><h5>{step.title}</h5><p className="muted">어디서: {step.where}</p><pre>{step.commands.join("\n")}</pre>{step.note && <p className="muted">{step.note}</p>}</article>)
         : <p className="muted">이 기기는 따로 돌릴 프로그램이 없어요. 보드에 코드만 올리면 돼요.</p>}

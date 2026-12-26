@@ -2,7 +2,8 @@
 // 전원·접속이 카드보다 먼저였고, 어댑터를 '놓고 꽂는' 부품으로 다뤘고, '코드 올리기'가 나왔고, 부품목록에 같은 물건이 두 번 있었다.
 import { describe, expect, it } from "vitest";
 import { generateSteps } from "../apps/web/lib/build-guide/steps";
-import { accessoryKind, computerOrderProblems, computerPlan, fixComputerOrder } from "../apps/web/lib/build-guide/computer";
+import { accessoryKind, assemblyDocSteps, computerOrderProblems, computerPlan, dropCaseColors, fixComputerOrder } from "../apps/web/lib/build-guide/computer";
+import { linuxDeviceNote } from "../apps/web/lib/linux-device";
 import { buildScene, pickRenderer } from "../apps/web/lib/build-guide/scene";
 import { computerStage, PI5, PI5_FEATURES } from "../apps/web/lib/bench/computer-models";
 import { partsList, partLikeness } from "../apps/web/lib/parts-list";
@@ -13,6 +14,9 @@ const st = (role: string): OrderStep => ({ id: role, role, kind: "place", connec
 import fixture from "./computer-pi5.fixture.json";
 
 const pi = (over: Record<string, unknown> = {}) => ({ ...structuredClone(fixture), ...over }) as unknown as LocalProject;
+/** 같은 조립의 다른 물건: 달그락 도우미가 아니라 자기 프로그램을 돌리는 상자 */
+const box = (over: Record<string, unknown> = {}) => ({ ...JSON.parse(JSON.stringify(fixture).replaceAll("터미널 도우미", "사진 보관함")), ...over }) as unknown as LocalProject;
+const MADE = { workspaceFiles: [{ id: "f", agent: "sw", filename: "main.py", content: "print('hi')\n", createdAt: "2026-12-26T00:00:00Z" }] };
 const { steps } = generateSteps(pi(), [], "none");
 const roles = steps.map((s) => s.role ?? s.kind);
 const text = steps.flatMap((s) => [s.title, s.action, s.check?.expect ?? "", s.check?.how ?? "", ...(s.howto?.items ?? []).map((i) => i.text), ...(s.howto?.intro ?? []), ...s.parts.map((p) => p.name)]).join("\n");
@@ -76,12 +80,77 @@ describe("딸린 물건은 꽂고 끼우는 것이다", () => {
     expect(text).not.toMatch(/USB_5V|VOUT|브레드보드|거꾸로/);
     expect(steps.every((s) => s.connections.length === 0)).toBe(true);
   });
-  it("'코드 올리기' 대신 '설정 넣기': 세 줄 설명, 복사할 명령, 내려받을 파일", () => {
-    const setup = steps.find((s) => s.role === "setup")!;
+  it("코드를 만들기 전에는 뼈대 파일을 내밀지 않고 '코드 만들기'로 보낸다", () => {
+    const setup = generateSteps(box(), [], "none").steps.find((s) => s.role === "setup")!;
+    expect(setup.howto!.items).toHaveLength(1);
+    expect(setup.howto!.items[0].text).toContain("'코드 만들기'");
+    expect(setup.howto!.items.some((i) => i.file || i.copy)).toBe(false);
+  });
+  it("코드를 만든 뒤: 파일 하나, 내려받는 이름과 카드의 모든 명령이 같은 글자다", () => {
+    const made = generateSteps(box(MADE), [], "none").steps;
+    const setup = made.find((s) => s.role === "setup")!, verify = made.find((s) => s.role === "verify")!;
     expect(setup.title).toBe("설정 넣기");
-    expect(setup.howto!.intro).toHaveLength(3);
-    expect(setup.howto!.items.some((i) => i.copy === "bash first-boot-setup.sh")).toBe(true);
-    expect(setup.howto!.items.filter((i) => i.file).map((i) => i.file!.name)).toContain("first-boot-setup.sh");
+    const files = setup.howto!.items.flatMap((i) => (i.file ? [i.file] : []));
+    expect(files).toEqual([{ itemId: "setup:main", name: "dalgeurak-setup.sh" }]);
+    const named = [...setup.howto!.items, ...verify.howto!.items].flatMap((i) => i.copy?.match(/[\w-]+\.sh/g) ?? []);
+    expect(named.length).toBeGreaterThanOrEqual(3);
+    expect(new Set(named)).toEqual(new Set([files[0].name]));
+    // 노트북 터미널은 내려받은 폴더에서 시작하고, 옮긴 뒤 기기에서 돌린다
+    expect(setup.howto!.items.map((i) => i.copy).filter(Boolean)).toEqual(["cd ~/Downloads", expect.stringMatching(/^scp dalgeurak-setup\.sh <사용자이름>@[\w-]+\.local:$/), "bash dalgeurak-setup.sh"]);
+    // 다른 문서로 보내지 않는다
+    expect(JSON.stringify(setup)).not.toMatch(/README|코드 보기|first-boot/);
+  });
+  it("터미널 도우미 기기: 연결 앱을 까는 순서가 카드에 있고, 시작 명령을 '못 정했다'고 하지 않는다", () => {
+    const setup = steps.find((s) => s.role === "setup")!;
+    expect(setup.title).toBe("도우미 깔기");
+    const copies = setup.howto!.items.map((i) => i.copy ?? "");
+    expect(copies[0]).toMatch(/^curl -fsSL https:\/\/raw\.githubusercontent\.com\/1dyne\/dalgrak-helper\/main\/install\/install\.sh \| .*bash$/);
+    expect(copies.some((c) => /autostart on$/.test(c))).toBe(true);
+    const os = steps.find((s) => s.role === "os_image")!.howto!.items.map((i) => i.text).join("\n");
+    // 로그인을 그 기기의 바탕 화면에서 하므로 Lite가 아니다
+    expect(os).toContain("'Raspberry Pi OS (64-bit)'"); expect(os).toContain("Lite가 붙은 것은 고르지 않아요");
+    expect(linuxDeviceNote(pi())).toContain("dalgrak-helper");
+    expect(linuxDeviceNote(box())).not.toContain("dalgrak-helper");
+  });
+  it("카드 만들기: 비밀번호로 접속(열쇠 파일을 만들지 않는다), 랜선 설계에는 와이파이를 넣으라는 말이 없다", () => {
+    const of = (p: LocalProject) => generateSteps(p, [], "none").steps;
+    const card = (p: LocalProject, role: string) => JSON.stringify(of(p).find((s) => s.role === role)!.howto);
+    const lan = box({ buildPlan: { ...fixture.buildPlan, modules: [...fixture.buildPlan.modules, { ...fixture.buildPlan.modules[0], part: "CAT6 랜케이블 1m", function: "인터넷" }] } });
+    for (const p of [box(), lan]) { expect(card(p, "os_image")).not.toMatch(/ssh-keygen|공개 키|열쇠/); expect(card(p, "os_image")).toContain("Use password authentication"); }
+    expect(card(box(), "os_image")).toContain("집 와이파이 이름과 비밀번호를 넣고");
+    expect(card(lan, "os_image")).toContain("비워 두고 Next");
+    const all = JSON.stringify(of(lan));
+    expect(all).not.toMatch(/같은 집 와이파이/);
+    const power = of(lan).find((s) => s.role === "power")!;
+    expect(power.parts.map((x) => x.name)).toContain("랜선");
+    const stage = computerStage(buildScene(lan, of(lan)).steps[power.id].computer!);
+    expect(stage.items.map((i) => i.id)).toEqual(expect.arrayContaining(["case", "plug", "lan-plug", "router"]));
+    expect(stage.marks).toHaveLength(2);
+    expect(stage.ropes!.map((r) => r.id)).toEqual(["usbc-cable", "lan-cable"]);
+    const layout = computerStage(buildScene(lan, of(lan)).steps[of(lan).find((s) => s.role === "layout")!.id].computer!);
+    expect(layout.labels.map((l) => l.text)).toEqual(expect.arrayContaining(["microSD 카드", "카드 리더", "랜선"]));
+  });
+  it("제목이 무슨 일인지 말하면 그것을 따른다: 글에 팬 선이 나와도 '뚜껑 닫기'는 뚜껑이다. 케이스 색은 글에서 뺀다", () => {
+    const p = box();
+    const lid = p.assembly!.steps.find((s) => /뚜껑/.test(s.title))!;
+    lid.action = "흰 뚜껑을 팬 선이 끼지 않게 얹고 눌러요.";
+    p.assembly!.steps.find((s) => /보드 얹기/.test(s.title))!.action = "케이스 바닥(빨강)에 보드를 얹어요.";
+    const s = generateSteps(p, [], "none").steps;
+    expect(s.find((x) => x.role === "close_lid")!.title).toBe("뚜껑 닫기");
+    expect(s.find((x) => x.role === "close_lid")!.action).toBe("뚜껑을 팬 선이 끼지 않게 얹고 눌러요.");
+    expect(s.find((x) => x.role === "seat_board")!.action).toBe("케이스 바닥에 보드를 얹어요.");
+    expect(dropCaseColors("팬의 흰 커넥터를 꽂아요")).toBe("팬의 흰 커넥터를 꽂아요");
+    // 전원과 써 보기는 닫힌 케이스를 보인다
+    const sc = buildScene(p, s);
+    for (const step of s.filter((x) => x.role === "power" || x.kind === "tryout")) expect((sc.steps[step.id].stage ?? computerStage(sc.steps[step.id].computer!)).items.map((i) => i.id)).toContain("case");
+  });
+  it("조립 순서 문서는 만들기와 같은 단계다. 써 보기의 시간은 글과 같다", () => {
+    const guide = { steps } as unknown;
+    const p = pi({ buildGuide: { guide, state: { results: {} } } });
+    expect(assemblyDocSteps(p)!.map((x) => x.title)).toEqual(steps.map((x) => x.title));
+    expect(assemblyDocSteps(pi())).toBeNull();
+    const last = generateSteps(box(), [], "none").steps.at(-1)!;
+    expect(last.action).toContain(`${last.minutes}분`);
   });
   it("접속 명령이 카드에 그대로 있다 (기기 이름, 명령)", () => {
     const plan = computerPlan(pi())!;
@@ -114,7 +183,8 @@ describe("단계마다 다른 3D", () => {
     expect(card.labels.some((l) => /카드 자리/.test(l.text))).toBe(true);
     expect(power.marks).toHaveLength(1);
     expect(power.labels.some((l) => /USB-C/.test(l.text))).toBe(true);
-    expect(power.items.map((i) => i.id)).toContain("case-lid");
+    expect(power.items.map((i) => i.id)).toContain("case");
+    expect(power.items.map((i) => i.id)).not.toContain("board");
   });
   it("꺼내 놓기에는 보드·케이스 바닥과 뚜껑·카드·리더기·어댑터가 이름표와 함께 있다", () => {
     const layout = computerStage(of("layout").computer!);

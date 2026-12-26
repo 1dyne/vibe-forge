@@ -33,7 +33,7 @@ const PC_NEXT = "컴퓨터 크롬에서 이 주소를 열고 '올리기'를 눌�
 export function CodeMakeCard({ busy, cost, onMake, linux = false }: { busy: boolean; /** 누르기 전에 보이는 예상 비용 한 줄(웹 안의 AI일 때만) */ cost: { line: string; short: boolean } | null; onMake: () => void; /** 리눅스 컴퓨터: USB로 올리지 않는다 */ linux?: boolean }) {
   return <section className="tab-card upload-card" aria-label="코드 만들기" data-code-make>
     <header><IconUpload size={18} /><b>코드 만들기</b></header>
-    <p className="upload-line">{linux ? "이 기기에서 돌릴 프로그램을 대장이 만들어요. 다 되면 여기서 보고, '설정 넣기' 순서대로 기기에 넣어요." : "보드에 올릴 코드를 대장이 만들어요. 다 되면 여기서 바로 올려요."}</p>
+    <p className="upload-line">{linux ? "이 기기에서 돌릴 프로그램을 대장이 만들어요. 다 되면 '설정 넣기' 단계에 기기에 넣을 파일 하나와 순서가 나와요." : "보드에 올릴 코드를 대장이 만들어요. 다 되면 여기서 바로 올려요."}</p>
     {cost && <p className="upload-line" data-cost-note>{cost.line}</p>}
     <div className="tab-row"><button type="button" className="tab-primary" disabled={busy || !!cost?.short} onClick={onMake}>{busy ? "만드는 중" : "코드 만들기"}</button></div>
   </section>;
@@ -53,16 +53,17 @@ export function LinuxCodeCard({ project, onProject, onDetail }: { project: Local
   };
   return <section className="tab-card upload-card" aria-label="설정 넣기" data-code-ready>
     <header><IconCheck size={18} /><b>코드 만들었어요</b>{count > 0 && <span className="count" title="기기에 넣은 횟수">넣음 {count}회</span>}</header>
-    <p className="upload-line">이 기기는 USB로 올리지 않아요. '설정 넣기' 순서대로 파일을 기기로 옮겨 돌려요.</p>
+    <p className="upload-line">기기에 넣는 순서는 '설정 넣기' 단계에 있어요.</p>
     {line && <p className="upload-line" role="status">{line}</p>}
-    <div className="tab-row"><button type="button" className="tab-primary" onClick={onDetail}>코드 보기</button><button type="button" className="quiet-yes" onClick={() => void record()}><IconCheck /> 기기에 넣었어요</button></div>
+    <div className="tab-row"><button type="button" className="tab-primary" onClick={() => void record()}><IconCheck /> 기기에 넣었어요</button><button type="button" className="quiet-yes" onClick={onDetail}>코드 보기</button></div>
   </section>;
 }
 
-export default function UploadCard({ project, onProject, onAsk, onDetail, onJo }: {
+export default function UploadCard({ project, onProject, onAsk, onDetail, onCode, onJo }: {
   project: LocalProject; onProject: (p: LocalProject) => void;
   /** 대장에게 말을 보낸다 (아직 안 될 때) */ onAsk: (text: string) => void;
-  /** 긴 안내가 있는 화면을 연다 */ onDetail: () => void;
+  /** 직접 올리는 법(긴 안내)을 연다 */ onDetail: () => void;
+  /** 코드 파일을 본다 */ onCode: () => void;
   /** 조에게 묻는다 (고쳐진 코드가 왜 안 됐는지) */ onJo?: (entry: JoEntry) => void;
 }) {
   const count = firmwareOf(project).flashes.length;
@@ -199,7 +200,7 @@ export default function UploadCard({ project, onProject, onAsk, onDetail, onJo }
       <li><b>올리기</b><span>누르면 창이 떠요. 목록에 뜬 보드를 골라요.</span></li>
     </ol>}
     {/* 서버가 쉬는 중: 한 줄 + 다시 시도. 단계는 열린 채로 둔다 */}
-    {waitServer && !phone && phase !== "symptom" && <p className="upload-wait" role="status"><b>{FLASH_WAIT.title}</b> {FLASH_WAIT.reason}<button type="button" onClick={() => { setLine("확인 중"); place.recheck?.(); setTimeout(() => setLine(""), 1500); }}>{FLASH_WAIT.retry}</button></p>}
+    {waitServer && phase !== "symptom" && <p className="upload-wait" role="status"><b>{FLASH_WAIT.title}</b> {FLASH_WAIT.reason}<button type="button" onClick={() => { setLine("확인 중"); place.recheck?.(); setTimeout(() => setLine(""), 1500); }}>{FLASH_WAIT.retry}</button></p>}
     {(line || why) && phase !== "symptom" && <p className="upload-line" role="status">{line || why}{phase === "sending" && percent > 0 ? ` ${percent}%` : ""}</p>}
     {fixed && phase !== "symptom" && <p className="upload-fixed" role="status"><IconCheck /> 고침{onJo && <button type="button" className="ghost" onClick={() => void whyFailed()}>왜 안 됐는지</button>}</p>}
     {phase === "symptom"
@@ -211,7 +212,7 @@ export default function UploadCard({ project, onProject, onAsk, onDetail, onJo }
       ? <div className="tab-row"><button type="button" className="quiet-yes" onClick={ok}><IconCheck /> 됐어요</button><button type="button" onClick={() => setPhase("symptom")}>아직이에요</button></div>
       : phone
       ? <>
-        <div className="tab-row"><button type="button" disabled={!sketch} onClick={() => void sendToPc()}><IconUpload /> 컴퓨터로 보내기</button>{(sketch || !!project.codeSpace) && <button type="button" className="ghost" onClick={onDetail}>코드 보기</button>}{sent && <span className="upload-sent" role="status">{sent}</span>}</div>
+        <div className="tab-row"><button type="button" disabled={!sketch} onClick={() => void sendToPc()}><IconUpload /> 컴퓨터로 보내기</button>{(sketch || !!project.codeSpace) && <button type="button" className="ghost" onClick={onCode}>코드 보기</button>}{sent && <span className="upload-sent" role="status">{sent}</span>}</div>
         {/* 컴퓨터에서 이미 올렸으면 여기서 결과만 적는다 */}
         {sketch && count > 0 && <div className="tab-row"><button type="button" className="quiet-yes" onClick={() => { clearPending(); setLine("기록 완료"); }}><IconCheck /> 됐어요</button><button type="button" onClick={() => setPhase("symptom")}>아직이에요</button></div>}
       </>
@@ -219,7 +220,7 @@ export default function UploadCard({ project, onProject, onAsk, onDetail, onJo }
         <div className="tab-row">
           {here ? <button type="button" className="tab-primary" disabled={working || !!wifiProblem || waitServer} onClick={() => void upload()}><IconUpload /> {working ? "올리는 중" : count ? "다시 올리기" : "올리기"}</button>
             : sketch && <><button type="button" className="quiet-yes" onClick={() => void record({ method: "ide", ok: true, version: last?.version ?? null }).then(() => { clearPending(); setLine("기록 완료"); })}><IconCheck /> 됐어요</button><button type="button" onClick={() => { void record({ method: "ide", ok: false, version: last?.version ?? null }); setPhase("symptom"); }}>아직이에요</button></>}
-          {(sketch || !!project.codeSpace) && <button type="button" className="ghost" onClick={onDetail}>코드 보기</button>}
+          {(sketch || !!project.codeSpace) && <button type="button" className="ghost" onClick={onCode}>코드 보기</button>}
           {!!project.codeSpace && count > 0 && !reverted && <button type="button" className="ghost" disabled={working} onClick={() => void revert()} title="앞 것으로 되돌리기"><IconUndo /> 되돌리기</button>}
           {/* 손으로 올리는 길(프로그램 설치)은 뒤에 둔다 */}
           {sketch && <button type="button" className="ghost" aria-expanded={other} onClick={() => setOther((v) => !v)}>자세히</button>}

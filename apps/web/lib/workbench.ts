@@ -2,6 +2,7 @@ import type { BuildPlan, LocalProject } from "./project-types";
 import { hasParts, partsHtml } from "./parts-list";
 import { moduleLineKRW } from "./plan-cost";
 import { costLabel, costSplit, handsOnLabel, projectNumbers, type ProjectNumbers } from "./project-numbers";
+import { assemblyDocSteps } from "./build-guide/computer";
 import { housingFiles, housingMarkdown } from "./housing";
 import { provisionalReasons, stickerHtml } from "./provisional";
 import { contractHeader, contractMarkdown, contractTs } from "./contract";
@@ -94,7 +95,8 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
   if (project.productForm) items.push({ id: "document:product", filename: `${stem}-완성품.json`, kind: "product", mimeType: "application/json; charset=utf-8", content: JSON.stringify(project.productForm, null, 2) });
   if (project.assembly) {
     const g = project.assembly;
-    items.push({ id: "document:assembly", filename: `${stem}-조립가이드.md`, kind: "assembly", mimeType: "text/markdown; charset=utf-8", content: `# ${project.name} · 조립 가이드\n\n${g.stage} · ${g.base.name} (${g.base.width}×${g.base.height}mm)\n\n${g.steps.map((s, i) => `## ${i + 1}. ${s.title}\n\n${s.action}\n\n${s.wires.map(w => `- ${w.from} → ${w.to}${w.label ? ` (${w.label})` : ""}`).join("\n")}\n\n확인: ${s.check}\n\n${s.cards.map(c => `> ⚠ ${c.symptom}\n> 확인: ${c.check}\n> 정상: ${c.expected}\n> 아니면: ${c.ifNot}`).join("\n\n")}`).join("\n\n")}\n` });
+    const same = assemblyDocSteps(project);
+    items.push({ id: "document:assembly", filename: `${stem}-조립가이드.md`, kind: "assembly", mimeType: "text/markdown; charset=utf-8", content: same ? `# ${project.name} · 조립 순서\n\n만들기 탭과 같은 ${same.length}단계예요.\n\n${same.map((x, i) => `## ${i + 1}. ${x.title}\n\n${x.action}\n\n다 된 모습: ${x.doneLook}`).join("\n\n")}` : `# ${project.name} · 조립 가이드\n\n${g.stage} · ${g.base.name} (${g.base.width}×${g.base.height}mm)\n\n${g.steps.map((s, i) => `## ${i + 1}. ${s.title}\n\n${s.action}\n\n${s.wires.map(w => `- ${w.from} → ${w.to}${w.label ? ` (${w.label})` : ""}`).join("\n")}\n\n확인: ${s.check}\n\n${s.cards.map(c => `> ⚠ ${c.symptom}\n> 확인: ${c.check}\n> 정상: ${c.expected}\n> 아니면: ${c.ifNot}`).join("\n\n")}`).join("\n\n")}\n` });
   }
   if (project.housing && project.productForm) {
     items.push({ id: "document:housing", filename: `${stem}-하우징.md`, kind: "housing", mimeType: "text/markdown; charset=utf-8", content: `${housingMarkdown(project)}\n${housingDecideMarkdown(project)}` });

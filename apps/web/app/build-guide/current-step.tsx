@@ -87,10 +87,12 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
         {step.phase && visual?.scene?.steps[step.id]?.stage?.view !== "worn" && <span className={s.phase}>{step.phase === "bench" ? "책상 시험" : "몸체 조립"}</span>}
         <span className={s.count}>{step.number}/{current.total}</span>
       </header>
-      <StepPicture caption={lines ? lines[line] : step.action} scene={visual?.scene ?? null} step={visual?.scene?.steps[step.id] ?? null} picture={current.picture} howto={step.howto} role={step.role} projectId={visual?.projectId} concepts={visual?.concepts} regions={visual?.regions} revision={visual?.revision} />
-      <div className={s.body}>
+      <div className={s.lead}>
         <p className={s.action}>{lines ? lines[line] : step.action}</p>
         {lines && lines.length > 1 && <div className={s.dots} aria-label={`${line + 1}/${lines.length}`}>{lines.map((_, i) => <i key={i} data-on={i === line} />)}</div>}
+      </div>
+      <StepPicture caption={lines ? lines[line] : step.action} scene={visual?.scene ?? null} step={visual?.scene?.steps[step.id] ?? null} picture={current.picture} howto={step.howto} role={step.role} projectId={visual?.projectId} concepts={visual?.concepts} regions={visual?.regions} revision={visual?.revision} />
+      <div className={s.body}>
         {/* 부품은 그림에 있으니 글로 다시 적지 않는다. 도구만 적는다 */}
         {step.tools.length > 0 && <div className={s.chips}>{step.tools.map((t) => <span key={t} className={s.chip}><IconWrench size={13} />{t}</span>)}</div>}
         {stuck && (

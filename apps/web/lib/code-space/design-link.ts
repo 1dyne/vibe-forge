@@ -59,7 +59,7 @@ export const inScope = (scope: CodeScope, path: string) => !scope.multi || path.
 /** 이 장치를 달그락 안에서 컴파일할 수 있나. 못 하면 이유(사람과 AI에게 그대로 보인다) */
 export function compileNote(scope: CodeScope): { compilable: boolean; code: "linux" | "not_arduino" | null; why: string | null } {
   const { unit } = scope;
-  if (scope.platform === "linux") return { compilable: false, code: "linux", why: `${unit.name}(${unit.board})는 리눅스 컴퓨터라 컴파일하지 않아요. 보드에 구워 넣는 펌웨어가 아니라, 리눅스 위에서 파이썬 프로그램을 그대로 돌리기 때문이에요. ${scope.multi ? `${scope.dir} 폴더의 파일을 기기로 옮겨 실행해요(${UPLOAD_LABEL[unit.upload.method]}). 순서는 ${scope.dir}01-OS-준비.md와 ${scope.dir}02-원격-접속-점검표.md에 있어요.` : "묶음을 내려받아 기기로 옮겨 실행해요."} 달그락 서버는 이 프로그램을 실행하지 않아요.` };
+  if (scope.platform === "linux") return { compilable: false, code: "linux", why: `${unit.name}(${unit.board})는 리눅스 컴퓨터라 컴파일하지 않아요. 보드에 구워 넣는 펌웨어가 아니라, 리눅스 위에서 파이썬 프로그램을 그대로 돌리기 때문이에요. ${scope.multi ? `만들기 탭의 '설정 넣기' 단계에서 파일 하나를 받아 기기로 옮겨 돌려요(${UPLOAD_LABEL[unit.upload.method]}).` : "만들기 탭의 '설정 넣기' 단계에서 파일 하나를 받아 기기로 옮겨 돌려요."} 달그락 서버는 이 프로그램을 실행하지 않아요.` };
   if (scope.platform === "micropython") return { compilable: false, code: "not_arduino", why: `${scope.multi ? `${unit.name}의 ` : "이 "}펌웨어는 파이썬(MicroPython)이라 컴파일하지 않아요. 묶음을 내려받아 보드에 그대로 복사해 올려요.` };
   return { compilable: true, code: null, why: null };
 }

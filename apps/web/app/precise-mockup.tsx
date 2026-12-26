@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { pageFirstWheel } from "../lib/scene-wheel";
 import type * as T from "three";
 import { checkMockup, expand, type MockupPart, type MockupSolid, type MockupSpec } from "../lib/mockup";
 
@@ -130,6 +131,7 @@ function Scene({ spec, failedIds, colors, hidden, explode, opacity, focus, view,
 
       const camera = new three.PerspectiveCamera(35, el.clientWidth / Math.max(1, el.clientHeight), radius / 50, radius * 60);
       const controls = new OrbitControls(camera, renderer.domElement);
+      const dropWheel = pageFirstWheel(el, renderer.domElement);
       controls.enableDamping = true; controls.dampingFactor = 0.08;
       controls.minDistance = radius * 0.6; controls.maxDistance = radius * 10;
       const DIR: Record<View, [number, number, number]> = { iso: [0.62, 0.52, 0.62], front: [0, 0.06, 1], side: [1, 0.06, 0], top: [0, 1, 0.001] };
@@ -206,7 +208,7 @@ function Scene({ spec, failedIds, colors, hidden, explode, opacity, focus, view,
         setView
       };
       cleanup = () => {
-        cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); controls.dispose();
+        cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); controls.dispose(); dropWheel();
         renderer.domElement.removeEventListener("pointerdown", onDown);
         renderer.domElement.removeEventListener("pointerup", onUp);
         for (const d of disposables) d.dispose();

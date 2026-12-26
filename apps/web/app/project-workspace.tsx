@@ -65,7 +65,7 @@ import { COMMAND_EVENT, type CommandRun } from "../lib/composer-commands";
 import JoRecords, { JoMark } from "./jo-records";
 import { chatRows } from "../lib/jo";
 import { CONCEPT_ITEM_ID, conceptAnchors } from "../lib/concept";
-import { callsFor, previewLine, type Call } from "../lib/calls";
+import { callsFor, previewLine, staleShopLine, type Call } from "../lib/calls";
 import { actionLine } from "../lib/action-line";
 import type { JoEntry } from "../lib/jo-chat";
 import { joActivityEntry, joTermEntry } from "./jo-chat";
@@ -101,6 +101,9 @@ function Avatar({ agent="chief", busy=false, large=false }: {agent?:AgentId;busy
 const personText=(text:string,role:string)=>role==="user"?text.split(/\n+— 달그락이 붙인 맥락 —/)[0].replace(/\n\(사진을 함께 보냈어요\)$/,"").trimEnd():text;
 // 설계·조립 단추가 보낸 말을 들고 있는 시간. 앞의 답이 끝나면 바로 보낸다. 20초 뒤에 버리던 때에는 '설계 중'으로 남고 아무것도 돌지 않았다
 const STARTER_KEEP_MS=10*60_000;
+/** 이 프로젝트에서 마지막에 고른 탭. 그때와 지금 있어야 할 탭이 같을 때만 쓴다 */
+function keptTab(project:LocalProject):TabId|undefined{try{const v=JSON.parse(localStorage.getItem(`dalgeurak-tab:${project.id}`)??"null") as {tab?:string;now?:string}|null;return v&&v.now===currentTab(project)&&isTab(v.tab)?v.tab:undefined;}catch{return undefined;}}
+
 export default function ProjectWorkspace() {
   const [projects,setProjects]=useState<LocalProject[]>([]);
   const [selectedId,setSelectedId]=useState<string|null>(null);
@@ -228,6 +231,8 @@ export default function ProjectWorkspace() {
   const [tabPick,setTabPick]=useState<Record<string,TabId>>({});
   const nowTab:TabId=project?currentTab(project):"imagine";
   const tab:TabId=project?tabPick[project.id]??nowTab:"imagine";
+  // 휴대폰에서 닫았다 다시 열어도 보던 탭으로 돌아온다. 그사이 단계가 넘어갔으면(지금 있어야 할 탭이 바뀌었으면) 새 자리로 간다
+  useEffect(()=>{if(!project||!tabPick[project.id])return;try{localStorage.setItem(`dalgeurak-tab:${project.id}`,JSON.stringify({tab:tabPick[project.id],now:nowTab}));}catch{/* 저장소는 없어도 된다 */}},[project?.id,tabPick,nowTab]);// eslint-disable-line react-hooks/exhaustive-deps
   const nowTabSeen=useRef<Record<string,TabId>>({});
   useEffect(()=>{if(!project)return;const before=nowTabSeen.current[project.id];nowTabSeen.current[project.id]=nowTab;if(before&&before!==nowTab)setTabPick(t=>{const next={...t};delete next[project.id];return next;});},[project?.id,nowTab]);// eslint-disable-line react-hooks/exhaustive-deps
   // 화면이 좁으면(휴대폰) 탭 화면과 대화를 한 번에 하나만 보인다. 대화는 한 줄기 그대로이고, 접힌 줄 하나로 오간다.
@@ -321,7 +326,7 @@ export default function ProjectWorkspace() {
     void fetch("/api/me/forge-progress",{method:"POST"}).catch(()=>{});
     // Links from Claude can name a project and a panel (?p=<id>&open=profile|claude|dev).
     const query=new URLSearchParams(window.location.search);if(!query.get("p")){const o=query.get("open");const to:HubTab|null=o==="account"?"account":o==="plan"?"plan":o==="ai"||o==="claude"?"ai":o==="settings"?"settings":null;if(to){setHub(to);window.history.replaceState(null,"","/");}}const target=(b.projects as LocalProject[]).find(x=>x.id===query.get("p"));
-    if(target){setSelectedId(target.id);expand(target.id);const open=query.get("open");const want=query.get("tab");const to=isTab(want)?want:open?OPEN_TAB[open]:undefined;if(to)setTabPick(t=>({...t,[target.id]:to}));if(open==="profile"){setProfile(workflowFor(target).profile);setShowProfile(true);}else if(open==="ai"||open==="claude")setHub("ai");else if(open==="plan")setHub("plan");else if(open==="settings")setHub("settings");else if(open==="jo"){joFor.current=target.id;setJo({entry:null,nonce:Date.now()});}else if(open==="memo"){joFor.current=target.id;setJo({entry:null,tab:"memo",nonce:Date.now()});}else if(open==="dev")setConnectTab("dev");else if(open==="product"&&target.productForm){setWorkbench(target.id,true,"document:product");setPanelHidden(false);}else if(open==="code"){setWorkbench(target.id,true,"document:code");setPanelHidden(false);}/* 내 조립 설명서의 "바꾸고 싶어요": 완성품 3D를 연 채로 */}
+    if(target){setSelectedId(target.id);expand(target.id);const open=query.get("open");const want=query.get("tab");const to=isTab(want)?want:open?OPEN_TAB[open]:keptTab(target);if(to)setTabPick(t=>({...t,[target.id]:to}));if(open==="profile"){setProfile(workflowFor(target).profile);setShowProfile(true);}else if(open==="ai"||open==="claude")setHub("ai");else if(open==="plan")setHub("plan");else if(open==="settings")setHub("settings");else if(open==="jo"){joFor.current=target.id;setJo({entry:null,nonce:Date.now()});}else if(open==="memo"){joFor.current=target.id;setJo({entry:null,tab:"memo",nonce:Date.now()});}else if(open==="dev")setConnectTab("dev");else if(open==="product"&&target.productForm){setWorkbench(target.id,true,"document:product");setPanelHidden(false);}else if(open==="code"){setWorkbench(target.id,true,"document:code");setPanelHidden(false);}/* 내 조립 설명서의 "바꾸고 싶어요": 완성품 3D를 연 채로 */}
     // 주소에 프로젝트가 없으면 하던 프로젝트(목록의 맨 위)로 돌아온다. 다시 온 사람이 빈 '새 아이디어' 화면에서 길을 잃지 않게.
     else if(!query.get("p")&&!query.has("new")&&(b.projects as LocalProject[]).length){const first=(b.projects as LocalProject[])[0];setSelectedId(first.id);expand(first.id);}
     // 가입할 때 아이디어를 프로젝트로 옮기지 못했으면, 적어 둔 글을 새 아이디어 칸에 미리 채운다(보내지는 않는다).
@@ -533,7 +538,7 @@ export default function ProjectWorkspace() {
       </div>
       </div>
       {/* 좁은 화면에서 탭 화면을 보는 동안: 대장의 마지막 말 한 줄. 누르면 대화가 열린다 */}
-      {project&&(()=>{const latest=[...messages].reverse().find(m=>m.role==="assistant"&&!m.auto);/* 다음에 갈 화면을 알리는 말은 그 화면을 지나면 낡는다: 만들기에서는 '준비하기에서 …' 안내를 접힌 줄에 두지 않는다 */const tail=latest&&(tab==="build"||tab==="try")&&/준비하기에서 살 것을 확인해 주세요/.test(latest.text)?undefined:latest;const line=helperLive||busy?"대장 답하는 중":tail?previewLine(plainEntities(tail.text)):"대장에게 말하기";const fresh=!helperLive&&!busy&&!!tail&&!!chatSeen[project.id]&&chatSeen[project.id]!==tail.id;
+      {project&&(()=>{const latest=[...messages].reverse().find(m=>m.role==="assistant"&&!m.auto);/* 다음에 갈 화면을 알리는 말은 그 화면을 지나면 낡는다: 만들기에서는 '준비하기에서 …' 안내를 접힌 줄에 두지 않는다 */const tail=latest&&(tab==="build"||tab==="try")&&staleShopLine(latest.text)?undefined:latest;const line=helperLive||busy?"대장 답하는 중":tail?previewLine(plainEntities(tail.text)):"대장에게 말하기";const fresh=!helperLive&&!busy&&!!tail&&!!chatSeen[project.id]&&chatSeen[project.id]!==tail.id;
         return <button type="button" className={"chat-fold"+(fresh?" has-new":"")+(helperLive||busy?" is-live":"")} aria-expanded={false} aria-label={"대장과 대화 열기"+(fresh?" · 새 답":"")} onClick={()=>setChatPick(true)}><IconChat size={18}/><span>{line}</span>{fresh&&<em className="new-dot" aria-hidden="true"/>}<IconChevron/></button>;})()}
       {project&&tab==="imagine"&&<SafetyConfirm project={project} busy={!!busy||!!helperLive} onAction={input=>void action(input)}/>}
       {project&&(()=>{const primary=primaryFor(project,tab);return primary||tab==="try"?<div className="tab-cta">{primary&&<PrimaryButton primary={primary} busy={!!busy||!!helperLive} onClick={()=>runPrimary(primary.act)} cost={primary.act==="confirm"||(primary.act==="resume"&&primary.label!=="이어서 설계")?turnCostLine(costStatus,"design"):primary.act==="resume"?turnCostLine(costStatus,"resume"):primary.act==="start"&&!project.assembly?turnCostLine(costStatus,"turn"):null} onPlan={()=>setHub("plan")}/>}{tab==="try"&&<TryExits project={project} started={workshop} onProject={putProject} onNext={()=>pickTab("build")} onNewProject={idea=>{switchProject(null);setDraft({id:String(Date.now()),text:idea});}}/>}</div>:null;})()}

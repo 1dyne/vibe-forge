@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef } from "react";
+import { pageFirstWheel } from "../lib/scene-wheel";
 import type * as T from "three";
 
 // 완성품 미리보기를 달그락 마을과 같은 로우폴리 3D로 그린다.
@@ -97,6 +98,7 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
         controls.target.copy(center); controls.update();
       };
       const controls = new OrbitControls(camera, renderer.domElement);
+      const dropWheel = pageFirstWheel(el, renderer.domElement);
       controls.enableDamping = true; controls.dampingFactor = 0.08;
       controls.enablePan = false;
       controls.minDistance = radius * 1.2; controls.maxDistance = radius * (near ? 24 : 8);
@@ -280,7 +282,7 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
         reset: () => { controls.autoRotate = true; home(); },
       };
       cleanup = () => {
-        cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); controls.dispose();
+        cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); controls.dispose(); dropWheel();
         renderer.domElement.removeEventListener("pointerdown", onDown);
         renderer.domElement.removeEventListener("pointerup", onUp);
         for (const d of disposables) d.dispose();

@@ -29,7 +29,8 @@ import { MockupView } from "./mockup-view";
 import UploadCard, { CodeMakeCard, LinuxCodeCard } from "./upload-card";
 import { ConceptStage } from "./concept-view";
 import { productConcept } from "../lib/concept";
-import { codeMakeText, needsCodeMake } from "../lib/turn-cost";
+import { codeMakeText, codeMaking, needsCodeMake } from "../lib/turn-cost";
+import { deviceCodeMade, wantsHelper } from "../lib/linux-device";
 import { unitsOf } from "../lib/units";
 import { hasSketch, starterCodeOnly } from "../lib/firmware-shared";
 import { bedLine, type ShapeData, type ShapeState } from "./use-shape";
@@ -95,9 +96,9 @@ function MockupSlot({ project, shape, onDetail }: { project: LocalProject; shape
   const showShape = !!product && (pick ?? "shape") === "shape";
   if (product && (data?.record || showShape)) return <div data-call="mockup" data-main-3d={showShape ? "concept" : "mockup"}>
     {data?.record && <div className="mock-switch" role="tablist" aria-label="3D 보기"><button type="button" role="tab" aria-selected={showShape} onClick={() => setPick("shape")}>모양</button><button type="button" role="tab" aria-selected={!showShape} onClick={() => setPick("size")}>치수</button></div>}
-    {showShape || !data?.record ? <ConceptStage concept={product} projectId={project.id} /> : <MockupView className="tab-mock" record={data.record} source={data.source} fit={data.fit ?? undefined} facts={data.facts.length ? data.facts : undefined} ownBed={data.ownBed} live={live} theme="light" />}
+    {showShape || !data?.record ? <ConceptStage concept={product} projectId={project.id} /> : <MockupView className="tab-mock" record={data.record} source={data.source} fit={data.fit ?? undefined} facts={data.facts} ownBed={data.ownBed} live={live} theme="light" />}
   </div>;
-  if (data?.record) return <div data-call="mockup"><MockupView className="tab-mock" record={data.record} source={data.source} fit={data.fit ?? undefined} facts={data.facts.length ? data.facts : undefined} ownBed={data.ownBed} live={live} theme="light" /></div>;
+  if (data?.record) return <div data-call="mockup"><MockupView className="tab-mock" record={data.record} source={data.source} fit={data.fit ?? undefined} facts={data.facts} ownBed={data.ownBed} live={live} theme="light" /></div>;
   if (!data && !shape.failed && (project.productForm || project.shapeRecord || project.preciseMockup)) return <div className="tab-empty is-loading" aria-busy="true" aria-label="목업 불러오는 중"><IconCube size={30} /></div>;
   if (sketch?.image) return <button type="button" className="mini-mock is-image" aria-label={`${sketch.title} 크게 보기`} onClick={() => onDetail(CONCEPT_ITEM_ID)}><img src={sketch.image.dataUrl} alt={sketch.title} /></button>;
   if (concepts.length) return <button type="button" className="tab-empty is-link" onClick={() => onDetail(CONCEPT_ITEM_ID)}><IconCube size={30} /><p>스케치 보기</p></button>;
@@ -309,6 +310,9 @@ export function BuildSurface({ project, started, busy, codeCost = null, onAsk, o
   const fixes = release.current > 1 ? qaOf(project).issues.filter((i) => i.status === "open") : [];
   // 리눅스 컴퓨터(라즈베리 파이)는 USB로 올리지 않는다: 코드 카드가 '코드 보기 · 기기에 넣었어요'로 끝난다
   const linux = unitsOf(project.build?.blueprint).some((u) => u.platform === "linux");
+  const code = linux ? deviceCodeMade(project) : (hasSketch(project) && !starterCodeOnly(project)) || !!project.codeSpace;
+  // 달그락 연결 앱을 돌리는 기기: 따로 만들 코드가 없다. 까는 순서는 '도우미 깔기' 단계 하나에 있다
+  const noCode = linux && wantsHelper(project) && !code;
   return <div className="tab-surface">
     <AskCard project={project} busy={busy} onBoard={onBoard} />
     {fixes.length > 0 && <section className="tab-card" aria-label="고칠 것"><header><IconSwap size={18} /><b>v{release.current} 고칠 것</b><span className="count">{fixes.length}</span></header><ul className="sheet-parts">{fixes.map((i) => <li key={i.id}><span>{issueLine(i).main}{issueLine(i).sub && <small>{issueLine(i).sub}</small>}</span></li>)}</ul></section>}
@@ -316,7 +320,7 @@ export function BuildSurface({ project, started, busy, codeCost = null, onAsk, o
     {/* 코드 올리기는 그 단계의 카드 안에 들어간다. 그 단계가 아닐 때는 목록 아래에 있다 */}
     <BuildTab project={project} projectId={project.id} revision={project.updatedAt} theme="light" onProject={onProject} onAsk={onAsk} onSkipAll={!qaOf(project).enabled && !isComplete(project) ? onBuilt : undefined}
       uploadPending={uploadPending(project)} calibrate={hasScale(project) ? <CalibrateCard projectId={project.id} /> : null}
-      flash={needsCodeMake(!!project.build, (hasSketch(project) && !starterCodeOnly(project)) || !!project.codeSpace) ? <CodeMakeCard busy={busy} cost={codeCost} linux={linux} onMake={() => onAsk(codeMakeText(linux))} /> : linux ? <LinuxCodeCard project={project} onProject={onProject} onDetail={() => onDetail("document:code")} /> : (project.build || project.codeSpace) ? <UploadCard project={project} onProject={onProject} onAsk={onAsk} onJo={onJo} onDetail={() => onDetail(project.testPlan ? "document:tests" : "document:code")} /> : null} />
+      flash={noCode ? null : codeMaking(project, busy) || needsCodeMake(!!project.build, code) ? <CodeMakeCard busy={busy} cost={codeCost} linux={linux} onMake={() => onAsk(codeMakeText(linux))} /> : linux ? <LinuxCodeCard project={project} onProject={onProject} onDetail={() => onDetail("document:code")} /> : (project.build || project.codeSpace) ? <UploadCard project={project} onProject={onProject} onAsk={onAsk} onJo={onJo} onCode={() => onDetail("document:code")} onDetail={() => onDetail(project.testPlan ? "document:tests" : "document:code")} /> : null} />
   </div>;
 }
 

@@ -26,6 +26,7 @@ import { ANALYSIS_STEPS, designEndText, designRunOf, designSpent, designStepText
 import { anthropicModel, warmPrefix, type WebAiModel } from "./model";
 import { touchKeepWarm } from "./keep-warm";
 import { cacheWrite1hPrice, krwText, priceFor, sharedReadsMode, type Price } from "./pricing";
+import { linuxDeviceNote } from "../linux-device";
 import { cacheTtl, sharedPrefixEstimate, systemBlocks, toolList, type Room, type TurnMode, type TurnSituation } from "./prompt";
 import { mockResearchModel, researchCaps, researchEffort, researchModelId, researchReserveUsd, researchWanted, type ResearchSetup } from "./research";
 import { SpendDenied, loadTurnStats, noteSpent, recordAlert, reserve, settle, type TurnKind } from "./spend-guard";
@@ -225,7 +226,7 @@ export function userContent(text: string, images: HelperImage[], docs: DocFile[]
 export function turnSteps(done: Pick<TurnResult, "toolCalls" | "web">): TurnStep[] {
   return [
     ...done.toolCalls.map((call) => ({ label: toolLabel(call.name), ok: call.ok })),
-    ...(done.web.searches ? [{ label: `${toolLabel("web_search")} ${done.web.searches}번`, ok: true }] : []),
+    ...(done.web.searches ? [{ label: `${toolLabel("web_search")} ${done.web.searches}번${done.web.shop ? ` · 살 곳 ${done.web.shop}번` : ""}`, ok: true }] : []),
     ...(done.web.fetches ? [{ label: `${toolLabel("web_fetch")} ${done.web.fetches}번`, ok: true }] : [])
   ];
 }
@@ -347,7 +348,8 @@ export async function startServerTurn(input: {
   const history = historyOf(turnProject, input.channel, input.text);
   const turnEffort = effortForTurn(turnWeight({ instruction: situation.instruction, mode: situation.mode, phase: turnProject?.workflow?.phase }));
   const resume = designBefore ? resumeNote(designBefore) : "";
-  const system = await systemBlocks(context, { ...situation, ...(resume ? { resume } : {}), ...(history.dropped ? { droppedHistory: history.dropped } : {}), ...(turnProject && knownNote(turnProject) ? { known: knownNote(turnProject) } : {}), ...(ability.search || ability.fetch ? { today: new Date().toISOString().slice(0, 10) } : {}) }, ability);
+  const linux = linuxDeviceNote(turnProject ?? { idea: input.text });
+  const system = await systemBlocks(context, { ...situation, ...(resume ? { resume } : {}), ...(linux ? { linux } : {}), ...(history.dropped ? { droppedHistory: history.dropped } : {}), ...(turnProject && knownNote(turnProject) ? { known: knownNote(turnProject) } : {}), ...(ability.search || ability.fetch ? { today: new Date().toISOString().slice(0, 10) } : {}) }, ability);
   const tools = toolList();
   // 첫 호출의 어림이 쓸 수 있는 금액을 넘으면(잔액이 모자라면) 시작하지 않는다. 모델을 부르지 않으니 비용도 없다.
   // 잔액은 넉넉한데 한 번의 답 상한이 첫 호출보다 작은 경우(운영 설정 문제)는 예전처럼 고리가 알아서 멈추고 운영자에게 알린다.
@@ -418,7 +420,7 @@ export async function startServerTurn(input: {
     let balanceUsd = credit.balanceUsd;
     try {
       if (chargeUsd > 0) {
-        const what = `웹 안의 AI · ${ROOM_LABEL[input.channel] ?? "대화"} · 도구 ${done.toolCalls.length}번${done.web.searches ? ` · 웹 검색 ${done.web.searches}번` : ""}${done.web.fetches ? ` · 링크 읽기 ${done.web.fetches}번` : ""}${done.research ? ` · 사전 조사 ${done.research.briefs}번(검색 ${done.research.searches}번)` : ""}${situation.instruction ? " · 조립 설명서" : ""}${coding ? " · 코딩" : ""}${done.trimmed ? ` · 옛 도구 결과 ${done.trimmed.results}개 덜어 냄` : ""}${done.stopped ? " · 상한에서 멈춤" : ""}`;
+        const what = `웹 안의 AI · ${ROOM_LABEL[input.channel] ?? "대화"} · 도구 ${done.toolCalls.length}번${done.web.searches ? ` · 웹 검색 ${done.web.searches}번${done.web.shop ? `(살 곳 ${done.web.shop}번)` : ""}` : ""}${done.web.fetches ? ` · 링크 읽기 ${done.web.fetches}번` : ""}${done.research ? ` · 사전 조사 ${done.research.briefs}번(검색 ${done.research.searches}번)` : ""}${situation.instruction ? " · 조립 설명서" : ""}${coding ? " · 코딩" : ""}${done.trimmed ? ` · 옛 도구 결과 ${done.trimmed.results}개 덜어 냄` : ""}${done.stopped ? " · 상한에서 멈춤" : ""}`;
         const line = await chargeTurn(input.user.id, chargeUsd, what, done.use, { model: chosen.priceModel, projectId: job.projectId ?? looseCreatedIn(job), ...(done.research?.use && done.research.usd > 0 ? { research: { usd: done.research.usd, tokens: done.research.use } } : {}) });
         balanceUsd = line?.balanceUsd ?? balanceUsd;
       }
@@ -475,6 +477,8 @@ export async function startServerTurn(input: {
         text = [designEndText({ state: end.state, run: end.run, stopped: done.stopped, finalText: done.finalText, ...(chargeUsd > 0 ? { costText: krwText(chargeUsd) } : {}) }), limitNote, photoNote].filter(Boolean).join("\n\n");
       }
     }
+    // 단추로 시작한 코드 만들기는 화면을 닫았다 와도 든 값이 답에 남는다(설계 받기와 같다)
+    if (text && !situation.instruction && !done.error && chargeUsd > 0 && (guess === "code" || /^(코드 만들기|수정안 승인)/.test(input.text))) text = `${text}\n\n이번 답 ${krwText(chargeUsd)}`;
     // 이 턴에 한 일(도구 이름표와 됐는지만). 답 아래 '한 일 n가지'로 접혀 보인다. 도구에 넣은 값은 남기지 않는다.
     const steps = keepSteps(turnSteps(done));
     // 프로젝트 없이 시작한 대화가 이 턴에 프로젝트를 만들었으면, 답을 그 프로젝트에 남긴다

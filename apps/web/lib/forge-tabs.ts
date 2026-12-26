@@ -171,7 +171,7 @@ export function uploadPending(project: LocalProject): boolean {
 // ── 도구: 사기 전에 무엇이 필요한지 ─────────────────────────────────────────
 export type KitTool = { /** 제작 프로필에 적는 이름 */ name: string; have: boolean; /** 없을 때 어디서 구하는지 몇 낱말 */ where: string; /** 설계도가 매긴 값(없으면 살 것인지 빌릴 것인지 모른다) */ unitKRW?: number | null };
 const KIT_NAME: Array<[RegExp, string]> = [[/인두|실납|납땜/, "납땜 도구"], [/멀티미터|테스터/, "멀티미터"], [/3D ?프린터|필라멘트/, "3D 프린터"]];
-const KIT_WHERE = (name: string) => name === "3D 프린터" ? "메이커스페이스 · 출력 대행" : /케이블|테이프|본드|접착|가위|칼|자\b/.test(name) ? "문구점 · 온라인" : "메이커스페이스에서 빌려요";
+const KIT_WHERE = (name: string) => name === "3D 프린터" ? "메이커스페이스 · 출력 대행" : /케이블|테이프|본드|접착|가위|칼|리더|어댑터|자\b/.test(name) ? "문구점 · 온라인" : "메이커스페이스에서 빌려요";
 const kitNorm = (text: string) => text.toLowerCase().replace(/[^0-9a-z가-힣]/g, "");
 /**
  * 만들기에 드는 도구: 조립 단계가 쓰는 도구와, 설계도가 값을 매긴 '처음 한 번 드는 것'(USB 케이블, 가위, 멀티미터)을 한 목록으로.
@@ -234,8 +234,8 @@ export function costText(c: CostLine): { main: string; sub: string } {
 export const buildBegun = (project: LocalProject) => Object.keys(project.buildGuide?.state.results ?? {}).length > 0;
 
 // ── 지금 어느 탭인가 ───────────────────────────────────────────────────────
-/** 설계 받기 턴이 도는 것으로 보는 가장 긴 시간. 이보다 오래 '만드는 중'이면 끊긴 것으로 본다(턴의 시간 상한 8분 + 여유) */
-export const DESIGN_RUN_STALE_MS = 12 * 60_000;
+/** 설계 받기 턴이 도는 것으로 보는 가장 긴 시간. 이보다 오래 '만드는 중'이면 끊긴 것으로 본다(턴의 시간 상한 16분 + 여유) */
+export const DESIGN_RUN_STALE_MS = 20 * 60_000;
 /** 설계 받기를 눌렀는데(문이 열렸는데) 설계가 돌고 있지 않다: 시작 기록이 없거나, 시작한 지 너무 오래됐다 */
 export function designStalled(project: LocalProject, now = Date.now()): boolean {
   const run = project.designRun;

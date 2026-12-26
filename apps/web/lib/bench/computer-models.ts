@@ -86,6 +86,33 @@ export function caseLidPrims(c: CaseSize, fan: boolean): Prim[] {
   if (fan) prims.push({ id: "fan-frame", at: [c.width / 2 - 6, c.depth / 2, h - WALL - FAN.height / 2], size: [FAN.size, FAN.size, FAN.height], color: "#2c2e33" }, { id: "fan-hub", at: [c.width / 2 - 6, c.depth / 2, h - WALL - FAN.height - 0.3], size: [22, 22, 0.6], color: "#8e949b", shape: "cyl" });
   return prims;
 }
+/** 뚜껑을 닫은 케이스: 속이 비치지 않는 상자에 단자 구멍만 보인다. 보드의 단자 자리에 맞춰 구멍을 그린다 */
+export function closedCasePrims(c: CaseSize, fan: boolean): Prim[] {
+  const f = PI5_FEATURES, b = boardSeat(c), h = c.height - BASE_H;
+  const lid = caseLidPrims(c, fan).filter((p) => !p.id.startsWith("fan-")).map((p) => ({ ...p, at: [p.at[0], p.at[1], p.at[2] + BASE_H] as Vec, opacity: 1 }));
+  const front = (id: string, x: number, w: number, z: number, t: number): Prim[] => [{ id: `${id}-rim`, at: [x, -0.05, z], size: [w + 2, 0.5, t + 2], color: METAL }, { id, at: [x, -0.35, z], size: [w, 0.5, t], color: DARK }];
+  const side = (id: string, y: number, d: number, z: number, t: number): Prim[] => [{ id: `${id}-rim`, at: [c.width + 0.05, y, z], size: [0.5, d + 1.6, t + 1.6], color: METAL }, { id, at: [c.width + 0.35, y, z], size: [0.5, d - 1, t - 1], color: DARK }];
+  const y = (v: number) => b[1] + v, z = (v: number) => b[2] + v;
+  return [
+    ...caseBasePrims(c), ...lid,
+    { id: "lid-right", at: [c.width - WALL / 2, c.depth / 2, BASE_H + h / 2 - 2], size: [WALL, c.depth, h + 4], color: "#e9e7e2" },
+    { id: "lid-front-low", at: [c.width / 2, WALL / 2, BASE_H - 2.5], size: [c.width, WALL, 5], color: "#e9e7e2" },
+    ...front("port-usbc", b[0] + f.usbc.at[0], 9, z(f.usbc.at[2]), 3.4), ...front("port-hdmi-a", b[0] + 26, 7, z(2.9), 3), ...front("port-hdmi-b", b[0] + 39.5, 7, z(2.9), 3),
+    ...side("port-eth", y(f.eth.at[1]), 16, z(f.eth.at[2]), 13), ...side("port-usb-a", y(29.1), 14.5, z(f.usb.at[2]), 15), ...side("port-usb-b", y(47), 14.5, z(f.usb.at[2]), 15)
+  ];
+}
+/** 랜선의 끝(투명한 네모 커넥터). x의 - 쪽 끝이 단자로 들어간다 */
+export function lanPlugPrims(): Prim[] {
+  return [{ id: "lan-tip", at: [6, 0, 0], size: [14, 11.6, 8], color: "#dfe7ec" }, { id: "lan-boot", at: [17, 0, 0], size: [9, 9, 7], color: LAN_BLUE }];
+}
+/** 공유기: 납작한 상자와 안테나 둘, 앞쪽의 랜 구멍들 */
+export function routerPrims(): Prim[] {
+  return [{ id: "router", at: [30, 20, 8], size: [60, 40, 16], color: "#50555e" }, ...[14, 26, 38].map((x, i): Prim => ({ id: `router-port-${i}`, at: [x, -0.2, 8], size: [9, 0.6, 8], color: DARK })), ...[8, 52].map((x, i): Prim => ({ id: `router-ant-${i}`, at: [x, 37, 32], size: [4, 4, 34], color: "#3b3f46", shape: "cyl" }))];
+}
+const LAN_BLUE = "#2f6fb5";
+/** 감아 놓은 랜선 */
+const coil = (at: Vec, r: number, turns: number): Vec[] => Array.from({ length: turns * 12 + 1 }, (_, i) => { const a = (i / 12) * Math.PI * 2, k = r - (i / (turns * 12)) * 5; return [at[0] + Math.cos(a) * k, at[1] + Math.sin(a) * k * 0.8, at[2] + 2 + (i / (turns * 12)) * 5]; });
+
 /** 전원 어댑터: 콘센트에 꽂는 몸통. 선과 USB-C 끝은 장면이 따로 그린다 */
 export function adapterPrims(): Prim[] {
   return [{ id: "psu", at: [22, 20, 14], size: [44, 40, 28], color: WHITE }, { id: "psu-pin-a", at: [-4, 13, 14], size: [8, 3.6, 3.6], color: METAL }, { id: "psu-pin-b", at: [-4, 27, 14], size: [8, 3.6, 3.6], color: METAL }];
@@ -124,10 +151,10 @@ export type StageInput = {
   view: ComputerView;
   /** 이 단계 전에 끝난 일 */
   seated: boolean; closed: boolean; cardIn: boolean;
-  hasCase: boolean; hasFan: boolean; hasReader: boolean;
+  hasCase: boolean; hasFan: boolean; hasReader: boolean; /** 랜선으로 잇는다 */ hasLan?: boolean;
   caseSize?: CaseSize;
   /** 이름표에 쓸 이름 */
-  names: { board: string; case?: string; card?: string; adapter?: string; reader?: string; fan?: string };
+  names: { board: string; case?: string; card?: string; adapter?: string; reader?: string; fan?: string; lan?: string };
 };
 
 const add = (a: Vec, b: Vec): Vec => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -155,11 +182,20 @@ export function computerStage(input: StageInput): Stage {
       // 뚜껑은 뒤집어 놓아 안쪽의 팬이 보이게 한다
       put("case-lid", flipPrims(caseLidPrims(c, input.hasFan), c.depth, lidH), [c.width + gap, backY, 0], c.width, c.depth, lidH, input.hasFan ? `${n.case ?? "케이스"} 뚜껑 (안쪽에 팬)` : `${n.case ?? "케이스"} 뚜껑`);
     }
-    put("card", grow(cardPrims(), 1.9), [14, -gap - CARD.depth * 1.9, 0], CARD.width * 1.9, CARD.depth * 1.9, 2, n.card ?? "메모리 카드");
-    if (input.hasReader) put("reader", grow(readerPrims(), 1.2), [84, -gap - 22, 0], 58, 22, 9, n.reader ?? "카드 리더기");
+    put("card", grow(cardPrims(), 1.9), [14, -gap - CARD.depth * 1.9, 0], CARD.width * 1.9, CARD.depth * 1.9, 2, n.card ?? "microSD 카드");
+    if (input.hasReader) put("reader", grow(readerPrims(), 1.2), [84, -gap - 22, 0], 58, 22, 9, n.reader ?? "카드 리더");
     put("adapter", adapterPrims(), [PI5.width + gap + 30, 8, 0], 44, 40, 28, n.adapter ?? "전원 어댑터");
+    const ropes: Rope[] = [];
+    if (input.hasLan) {
+      // 랜선: 감아 놓은 선과 양 끝의 커넥터
+      const mid: Vec = [PI5.width + gap + 84, -gap - 8, 0], tail: Vec = [mid[0] - 40, mid[1] - 12, 5];
+      const pts = coil(mid, 22, 2);
+      ropes.push({ id: "lan-cable", pts: [[tail[0] + 16, tail[1], 5], [mid[0] - 14, mid[1] - 18, 4], ...pts], color: LAN_BLUE, r: 1.8 });
+      items.push({ id: "lan-plug", prims: lanPlugPrims(), at: tail });
+      labels.push({ at: [mid[0], mid[1] - 27, 0], text: n.lan ?? "랜선", tone: "part" });
+    }
     const w = input.hasCase ? c.width * 2 + gap : PI5.width + gap + 74, y0 = -gap - 40, y1 = input.hasCase ? backY + c.depth : PI5.depth;
-    return { view: "layout", fit: true, items, marks: [], arrows: [], labels, look: { center: [w / 2, (y0 + y1) / 2, 6], radius: Math.hypot(w, y1 - y0) / 2 + 6, dir: [0, -0.55, 1] } };
+    return { view: "layout", fit: true, items, ...(ropes.length ? { ropes } : {}), marks: [], arrows: [], labels, look: { center: [w / 2, (y0 + y1) / 2, 6], radius: Math.hypot(w, y1 - y0) / 2 + 6, dir: [0, -0.55, 1] } };
   }
   if (input.view === "card") {
     if (input.seated && input.hasCase) {
@@ -168,10 +204,11 @@ export function computerStage(input: StageInput): Stage {
       const slot = add(b, f.sd.at);
       const cardAt: Vec = [-1.5, slot[1] - CARD.depth / 2, slot[2] - 0.5];
       return {
-        view: "card", items: [{ id: "case-base", prims: caseBasePrims(c), at: [0, 0, 0], dim: true }, { id: "board", prims: boardPrims(), at: b }, { id: "card", prims: flipPrims(cardPrims(), CARD.depth, CARD.thickness), at: cardAt, from: [cardAt[0] - 26, cardAt[1], cardAt[2]] }],
-        marks: [{ at: slot, size: add(f.sd.size, [1, 1, 1]) }], arrows: [{ from: [-30, slot[1], slot[2] + 9], to: [-6, slot[1], slot[2] + 9] }],
-        labels: [{ at: [slot[0] + 6, slot[1] + 16, slot[2] - 4], text: f.sd.label, tone: "do" }, { at: [-24, slot[1] - 14, slot[2] + 4], text: n.card ?? "메모리 카드", tone: "part" }, { at: [b[0] + 40, b[1] + 44, b[2] + 22], text: n.board, tone: "part" }],
-        look: { center: [6, slot[1], slot[2] + 4], radius: 54, dir: [-1, -0.75, 0.5] }
+        view: "card", items: [{ id: "case-base", prims: caseBasePrims(c), at: [0, 0, 0], dim: true }, { id: "board", prims: boardPrims(), at: b }, { id: "card", prims: flipPrims(cardPrims(), CARD.depth, CARD.thickness), at: cardAt, from: [cardAt[0] - 24, cardAt[1], cardAt[2]] }],
+        marks: [{ at: slot, size: add(f.sd.size, [1, 1, 1]) }], arrows: [{ from: [-24, slot[1] - 13, slot[2]], to: [-4, slot[1] - 13, slot[2]] }],
+        // 이름표는 카드와 자리를 가리지 않게 위와 아래로 뺀다
+        labels: [{ at: [slot[0] - 4, slot[1], slot[2] + 20], text: f.sd.label, tone: "do" }, { at: [-14, slot[1] - 20, slot[2] - 9], text: n.card ?? "microSD 카드", tone: "part" }, { at: [slot[0] + 13, slot[1] - 8, slot[2] + 3], text: n.board, tone: "part" }],
+        look: { center: [-4, slot[1] - 1, slot[2] + 2], radius: 30, dir: [-0.8, -0.75, 0.62] }
       };
     }
     // 보드를 뒤집어 밑면의 카드 자리를 본다
@@ -181,7 +218,7 @@ export function computerStage(input: StageInput): Stage {
     return {
       view: "card", items: [{ id: "board", prims: flipPrims(boardPrims(), PI5.depth, h), at: [0, 0, 0] }, { id: "card", prims: cardPrims(), at: cardAt, from: [cardAt[0] - 30, cardAt[1], cardAt[2]] }],
       marks: [{ at: slot, size: add(f.sd.size, [1, 1, 1]) }], arrows: [{ from: [-28, slot[1], slot[2] + 8], to: [-4, slot[1], slot[2] + 8] }],
-      labels: [{ at: [slot[0] + 4, slot[1], slot[2] + 16], text: f.sd.label, tone: "do" }, { at: [-22, slot[1] - 12, slot[2] + 10], text: n.card ?? "메모리 카드", tone: "part" }, { at: [60, 40, h + 10], text: `${n.board} (뒤집은 모습)`, tone: "part" }],
+      labels: [{ at: [slot[0] + 4, slot[1], slot[2] + 16], text: f.sd.label, tone: "do" }, { at: [-22, slot[1] - 12, slot[2] + 10], text: n.card ?? "microSD 카드", tone: "part" }, { at: [60, 40, h + 10], text: `${n.board} (뒤집은 모습)`, tone: "part" }],
       look: { center: [14, slot[1], h - 4], radius: 46, dir: [-0.5, -0.8, 0.9] }
     };
   }
@@ -224,21 +261,29 @@ export function computerStage(input: StageInput): Stage {
       look: { center: [c.width / 2, c.depth / 2, 24], radius: 80, dir: [-0.45, -1, 0.75] }
     };
   }
-  // power: 닫힌 케이스(또는 보드만)의 전원 단자에 어댑터 선을 꽂는다
-  const boxed = input.hasCase && input.closed;
+  // power: 닫힌 케이스(케이스가 없으면 보드)의 전원 단자에 어댑터 선을, 랜선 설계면 랜 단자에 랜선을 꽂는다
   const b = input.hasCase ? seat : ([0, 0, 0] as Vec);
   const port = add(b, f.usbc.at);
-  const plugAt: Vec = [port[0] - 6, port[1] - 17.5, port[2] - 2.5];
-  const psuAt: Vec = [port[0] - 92, port[1] - 34, 0];
-  const cable: Prim[] = [{ id: "cable-a", at: [6, -22, 2.5], size: [3, 34, 3], color: WHITE, shape: "box" }];
+  const plugAt: Vec = [port[0] - 6, (input.hasCase ? 0 : port[1] - 4) - 13, port[2] - 2.5];
+  const psuAt: Vec = [port[0] - 62, -78, 0];
+  const plugEnd: Vec = [plugAt[0] + 6, plugAt[1] + 2, port[2]];
+  const eth = add(b, f.eth.at), ethX = input.hasCase ? c.width : b[0] + f.eth.at[0] + f.eth.size[0] / 2;
+  const lanAt: Vec = [ethX - 1, eth[1], eth[2]], routerAt: Vec = [ethX + 34, c.depth + 26, 0];
+  const lan = !!input.hasLan;
+  const ropes: Rope[] = [{ id: "usbc-cable", pts: [plugEnd, [plugEnd[0], plugEnd[1] - 16, 4], [psuAt[0] + 70, psuAt[1] + 26, 2], [psuAt[0] + 44, psuAt[1] + 20, 10]], color: "#d5d6d2", r: 1.6 }];
+  if (lan) ropes.push({ id: "lan-cable", pts: [[lanAt[0] + 20, lanAt[1], lanAt[2]], [lanAt[0] + 38, lanAt[1] + 2, 6], [routerAt[0] + 30, routerAt[1] - 34, 3], [routerAt[0] + 26, routerAt[1] - 6, 8]], color: LAN_BLUE, r: 1.9 });
   return {
-    view: "power", items: [
-      ...(input.hasCase ? [{ id: "case-base", prims: caseBasePrims(c), at: [0, 0, 0] as Vec }] : []), { id: "board", prims: boardPrims(), at: b },
-      ...(boxed ? [{ id: "case-lid", prims: caseLidPrims(c, input.hasFan), at: [0, 0, BASE_H] as Vec }] : []),
-      { id: "plug", prims: [...plugPrims(), ...cable], at: plugAt, from: add(plugAt, [0, -16, 0]) }, { id: "adapter", prims: adapterPrims(), at: psuAt }
+    view: "power", fit: true, ropes, items: [
+      ...(input.hasCase ? [{ id: "case", prims: closedCasePrims(c, input.hasFan), at: [0, 0, 0] as Vec }] : [{ id: "board", prims: boardPrims(), at: b }]),
+      { id: "plug", prims: plugPrims().map((p) => ({ ...p, at: [p.at[0], p.id === "plug-tip" ? 14 : 7, p.at[2]] as Vec })), at: plugAt, from: add(plugAt, [0, -14, 0]) }, { id: "adapter", prims: adapterPrims(), at: psuAt },
+      ...(lan ? [{ id: "lan-plug", prims: lanPlugPrims(), at: lanAt, from: add(lanAt, [16, 0, 0]) }, { id: "router", prims: routerPrims(), at: routerAt }] : [])
     ],
-    marks: [{ at: port, size: add(f.usbc.size, [2, 2, 2]) }], arrows: [{ from: [port[0], port[1] - 26, port[2] + 10], to: [port[0], port[1] - 6, port[2] + 10] }],
-    labels: [{ at: [port[0] + 4, port[1] + 2, port[2] + (boxed ? 30 : 16)], text: f.usbc.label, tone: "do" }, { at: add(psuAt, [22, 20, 38]), text: n.adapter ?? "전원 어댑터", tone: "part" }],
-    look: { center: [port[0] - 10, port[1] - 6, 10], radius: 84, dir: [-0.25, -1, 0.85] }
+    marks: [{ at: [port[0], input.hasCase ? 0 : port[1], port[2]], size: [12, input.hasCase ? 3 : 9, 7] }, ...(lan ? [{ at: [ethX, eth[1], eth[2]] as Vec, size: [3, 19, 16] as Vec }] : [])],
+    arrows: [{ from: [port[0], plugAt[1] - 10, port[2] + 12], to: [port[0], plugAt[1] + 8, port[2] + 12] }, ...(lan ? [{ from: [ethX + 32, eth[1], eth[2] + 15] as Vec, to: [ethX + 10, eth[1], eth[2] + 15] as Vec }] : [])],
+    labels: [
+      { at: [port[0], -4, port[2] - 4], text: f.usbc.label, tone: "do" }, ...(lan ? [{ at: [ethX + 6, eth[1] - 4, eth[2] + 24] as Vec, text: f.eth.label, tone: "do" as const }, { at: [ethX + 44, eth[1] - 8, 0] as Vec, text: n.lan ?? "랜선", tone: "part" as const }, { at: add(routerAt, [30, 20, 30]), text: "공유기", tone: "part" as const }] : []),
+      { at: add(psuAt, [22, 20, 38]), text: n.adapter ?? "전원 어댑터", tone: "part" }
+    ],
+    look: { center: [c.width / 2, c.depth / 2 - 20, 12], radius: 110, dir: [0.62, -1, 0.75] }
   };
 }

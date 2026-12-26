@@ -251,6 +251,8 @@ function solidBounds(s: MockupSolid): B3 {
 const partBounds = (p: MockupPart): B3 => p.solids.map(solidBounds).reduce(join);
 const slug = (i: number) => `body${i + 1}`;
 const DEFAULT_WALL = 2;
+/** 이보다 얇게 튀어나온 것은 몸체가 아니라 겉의 무늬로 본다(mm) */
+const SURFACE_MM = 1.5;
 
 function fromMockup(spec: MockupSpec, units: string[], now: string): ShapeRecord | null {
   const housing = spec.parts.filter((p) => p.group === "housing" && p.solids.length);
@@ -291,7 +293,8 @@ function fromForm(shape: ShapePart[], units: string[], now: string): ShapeRecord
   const groups = clusterBoxes(boxes).map((g) => ({ idx: g, box: g.map((i) => boxes[i]).reduce(join) })).sort((a, b) => a.box.min[0] - b.box.min[0]);
   const bodies: ShapeBody[] = groups.map((g, gi) => {
     const main = g.idx.map((i) => shape[i]).sort((a, b) => b.size[0] * b.size[1] * b.size[2] - a.size[0] * a.size[1] * a.size[2])[0];
-    const s = span(g.box).map(r1) as Vec3;
+    // 겉에 얇게 붙은 표시(바람 구멍 무늬, 단자 테두리)는 크기에 넣지 않는다: 케이스 35mm에 1mm짜리 무늬가 붙어 36mm로 보였다
+    const s = span(g.box).map((v, k) => r1(v - main.size[k] <= SURFACE_MM ? main.size[k] : v)) as Vec3;
     const round = g.idx.length === 1 && main.primitive === "cylinder";
     const wall = Math.min(DEFAULT_WALL, Math.min(s[0], s[1], s[2]) / 4);
     return { id: slug(gi), name: main.name || `몸체 ${gi + 1}`, unitIds: groups.length === units.length ? [units[gi]] : [], shell: round ? { kind: "cylinder", diameter: Math.min(s[0], s[1]), height: s[2], wall, floor: wall, lid: 0 } : { kind: "box", size: s, wall, floor: wall, lid: 0 }, items: [], openings: [], printable: true, count: 1, basis: "sketch", ...(main.color && /^#[0-9a-fA-F]{6}$/.test(main.color) ? { color: main.color } : {}) };

@@ -1,6 +1,7 @@
 import type { BuildBlueprint, DataContract, LocalProject } from "./project-types";
 import { contractHeader } from "./contract";
 import { aiFit, fitText, INTERFACE_LABEL, linuxOf, PLACEMENT_LABEL, VERIFIED_PACKAGES, type AiSetup, type LinuxSetup } from "./unit-setup";
+import { SETUP_FILE, wantsHelper } from "./linux-device";
 import { contractsOfUnit, EXTERNAL_LABEL, hasUnits, linksOf, LINK_LABEL, partnerName, unitDir, unitsOf, UPLOAD_LABEL as UPLOAD_HOW, type DesignUnit } from "./units";
 
 // 리눅스 장치(라즈베리파이)의 설정 묶음. 서버가 장치마다 만들어 작업대에 둔다.
@@ -48,7 +49,7 @@ const slug = (unit: DesignUnit) => unit.id.replace(/_/g, "-");
 const serviceName = (unit: DesignUnit) => `dalgeurak-${slug(unit)}.service`;
 const APP_DIR = "dalgeurak";
 
-function osGuide(unit: DesignUnit, linux: LinuxSetup, folder: string): string {
+function osGuide(unit: DesignUnit, linux: LinuxSetup, folder: string, helper: boolean): string {
   return `# ${unit.name} · 운영체제 준비 (첫 부팅 전)
 
 ${unit.board}에 넣을 저장 장치(마이크로 SD 카드)에 운영체제를 굽는 순서예요. 공식 도구인 Raspberry Pi Imager를 써요.
@@ -56,7 +57,7 @@ Imager가 운영체제를 구울 때 아래 값을 미리 넣어 두면, 모니�
 
 ## 1. Imager에서 고를 것
 1. 기기: ${unit.board}
-2. 운영체제: Raspberry Pi OS (화면을 달지 않으면 Lite)
+2. 운영체제: ${helper ? "Raspberry Pi OS (64-bit). 이름에 Lite가 없는 것이에요. 달그락 도우미는 바탕 화면에서 로그인해요" : "Raspberry Pi OS Lite (64-bit). 화면을 달 기기면 Lite가 아닌 Raspberry Pi OS (64-bit)"}
 3. 저장 장치: 꽂은 SD 카드
 4. 저장 장치를 고르면 **Customisation(사전 설정)** 탭이 열려요. 아래 표대로 채워요.
 
@@ -64,11 +65,11 @@ Imager가 운영체제를 구울 때 아래 값을 미리 넣어 두면, 모니�
 
 | 탭 | 넣을 값 | 메모 |
 |---|---|---|
-| Hostname | \`${linux.hostname}\` | 영문·숫자·하이픈만 써요. 같은 와이파이에서 \`${linux.hostname}.local\`로 찾아요 |
+| Hostname | \`${linux.hostname}\` | 영문·숫자·하이픈만 써요. 같은 공유기에 붙은 노트북에서 \`${linux.hostname}.local\`로 찾아요 |
 | Localisation | 사는 곳의 수도 | 시간대·키보드·와이파이 나라 설정이 함께 정해져요 |
 | User | 사용자 이름: **직접 정해요** · 비밀번호: **직접 정해요** | 이 파일에는 적지 않아요. 비밀번호는 다른 곳에서 쓰지 않는 것으로, 비밀번호 관리 앱에 적어 두세요 |
 | Wi-Fi | ${linux.wifi ? "집 공유기의 이름(SSID)과 비밀번호: **직접 넣어요**" : "쓰지 않아요(유선으로 이어요)"} | 이 파일에는 적지 않아요 |
-| Remote access | Enable SSH 켜기 → ${linux.sshAuth === "public_key" ? "**Use public key authentication**" : "**Use password authentication**"} | ${linux.sshAuth === "public_key" ? "내 컴퓨터의 공개 열쇠를 붙여 넣어요. 열쇠가 없으면 아래 3번으로 먼저 만들어요. 비밀번호 없이 열쇠로만 들어가서 더 안전해요" : "위에서 정한 사용자 이름과 비밀번호로 들어가요. 집 밖에서도 접속할 기기라면 공개 열쇠 방식을 권해요"} |
+| Remote access | Enable SSH 켜기 → ${linux.sshAuth === "public_key" ? "**Use public key authentication**" : "**Use password authentication**"} | ${linux.sshAuth === "public_key" ? "내 컴퓨터의 공개 열쇠를 붙여 넣어요. 열쇠가 없으면 아래 3번으로 먼저 만들어요. 비밀번호 없이 열쇠로만 들어가서 더 안전해요" : "위에서 정한 사용자 이름과 비밀번호로 들어가요. 열쇠로 바꾸는 법은 점검표의 끝에 있어요"} |
 | Raspberry Pi Connect | 필요하면 켜요 | 브라우저로 화면과 터미널에 들어가는 공식 서비스예요. 계정 연결이 필요해요 |
 ${linux.interfaces.some((i) => i !== "camera") ? `| Interfaces & Features | ${linux.interfaces.filter((i) => i !== "camera").map((i) => INTERFACE_LABEL[i]).join(", ")} 켜기 | 기기와 운영체제에 따라 이 탭이 안 보일 수 있어요. 안 보이면 첫 부팅 뒤에 \`sudo raspi-config\`로 켜요(점검표에 있어요) |\n` : ""}
 ${linux.sshAuth === "public_key" ? `## 3. 공개 열쇠가 없을 때 (내 컴퓨터에서 한 번)
@@ -91,8 +92,7 @@ ssh-keygen
 `;
 }
 
-function remoteChecklist(unit: DesignUnit, linux: LinuxSetup, folder: string, extra: string[]): string {
-  const files = ["first-boot-setup.sh", serviceName(unit), "dalgeurak_app.py", "secrets.env.example", ...extra];
+function remoteChecklist(unit: DesignUnit, linux: LinuxSetup, folder: string, helper: boolean): string {
   return `# ${unit.name} · 원격 접속 점검표
 
 위에서부터 하나씩 해 보고, 안 되는 줄에서 멈춰 그 줄을 달그락에게 그대로 알려 주세요.
@@ -108,27 +108,30 @@ function remoteChecklist(unit: DesignUnit, linux: LinuxSetup, folder: string, ex
   ssh <사용자이름>@${linux.hostname}.local
   \`\`\`
   처음에는 "이 기기를 믿을까요?"를 물어요. yes를 쳐요.${linux.sshAuth === "public_key" ? " 비밀번호를 묻지 않고 들어가지면 열쇠가 맞은 거예요." : " Imager에서 정한 비밀번호를 쳐요."}
-- [ ] **3. 설정 묶음을 기기로 옮겨요.** 내 컴퓨터에서, 이 묶음을 내려받은 폴더 안에서:
+${helper ? `- [ ] **3. 달그락 도우미를 깔아요.** 달그락 화면의 만들기 탭 '설정 넣기' 단계를 그대로 따라 해요.
+` : `- [ ] **3. 설정 파일을 기기로 옮겨요.** 달그락 화면의 만들기 탭 '설정 넣기' 단계에서 \`${SETUP_FILE}\`를 받아요. 내 컴퓨터에서, 그 파일이 있는 폴더 안에서:
   \`\`\`
-${files.map((f) => `  scp ${f} <사용자이름>@${linux.hostname}.local:`).join("\n")}
+  scp ${SETUP_FILE} <사용자이름>@${linux.hostname}.local:
   \`\`\`
-- [ ] **4. 첫 설정 스크립트를 한 번 돌려요.** 기기에 들어간 터미널에서:
+- [ ] **4. 설정 파일을 한 번 돌려요.** 기기에 들어간 터미널에서:
   \`\`\`
-  bash first-boot-setup.sh
+  bash ${SETUP_FILE}
   \`\`\`
-  스크립트가 멈춰서 직접 하라고 알려 주는 일(인터페이스 켜기, 비밀 값 넣기)을 그대로 해요.
-${linux.interfaces.length ? `- [ ] **인터페이스를 켜요:** ${linux.interfaces.filter((i) => i !== "camera").map((i) => INTERFACE_LABEL[i]).join(", ") || "켤 것이 없어요"}. \`sudo raspi-config\` → \`3 Interface Options\`에서 켜고 다시 시작해요.${linux.interfaces.includes("camera") ? " 카메라는 따로 켜지 않아요. 케이블을 꽂고 다시 시작하면 스스로 찾아요." : ""}\n` : ""}${linux.interfaces.includes("camera") ? `- [ ] **카메라가 보이나요?**
+  맨 끝에 "다 됐어요"가 보이면 돼요.
+`}${linux.interfaces.length ? `- [ ] **인터페이스를 켜요:** ${linux.interfaces.filter((i) => i !== "camera").map((i) => INTERFACE_LABEL[i]).join(", ") || "켤 것이 없어요"}. \`sudo raspi-config\` → \`3 Interface Options\`에서 켜고 다시 시작해요.${linux.interfaces.includes("camera") ? " 카메라는 따로 켜지 않아요. 케이블을 꽂고 다시 시작하면 스스로 찾아요." : ""}\n` : ""}${linux.interfaces.includes("camera") ? `- [ ] **카메라가 보이나요?**
   \`\`\`
   rpicam-hello --list-cameras
   rpicam-jpeg --output test.jpg
   \`\`\`
   목록에 카메라가 나오고 test.jpg가 생기면 돼요.
-` : ""}- [ ] **프로그램이 도나요?**
+` : ""}${helper ? `- [ ] **껐다 켜도 스스로 이어지나요?** \`sudo reboot\` 뒤 2~3분 기다렸다가, 달그락 화면에서 연결이 다시 '연결됨'이 되는지 봐요.
+` : `- [ ] **프로그램이 도나요?**
   \`\`\`
-  sudo systemctl status ${serviceName(unit)}
+  bash ${SETUP_FILE} status
   \`\`\`
-  \`active (running)\`이 보이면 돼요.
+  "돌고 있어요"가 보이면 돼요.
 - [ ] **껐다 켜도 스스로 도나요?** \`sudo reboot\` 뒤 2~3분 기다렸다가 다시 들어가 위 줄을 한 번 더 봐요.
+`}- [ ] **나중에 더 안전하게(안 해도 돼요): 비밀번호 대신 열쇠로 들어가기.** 내 컴퓨터에서 \`ssh-keygen\`을 치고 Enter만 눌러 열쇠를 만들어요. 맥과 리눅스는 이어서 \`ssh-copy-id <사용자이름>@${linux.hostname}.local\`을 쳐요. 그다음부터는 비밀번호를 묻지 않아요. 윈도우에는 이 명령이 없으니 달그락에게 물어봐요.
 - [ ] **집 밖에서도 들어가야 하나요?** 공유기의 포트를 열지 않아요. Raspberry Pi Connect(\`rpi-connect on\`)나 사설망 앱을 쓰는 길을 달그락과 정해요.
 
 ## 출처
@@ -136,7 +139,6 @@ ${linux.interfaces.length ? `- [ ] **인터페이스를 켜요:** ${linux.interf
 - 원격 접속: ${cite("ssh")} · 파일 옮기기: ${cite("scp")}
 - 인터페이스 켜기와 Raspberry Pi Connect: ${cite("interfaces")}
 - 카메라 확인: ${cite("rpicam")}
-- 확인 필요: \`systemctl status\`는 systemd의 명령이에요. Raspberry Pi 공식 문서는 \`systemctl enable\`·\`restart\`만 예로 들어서, 이 줄은 systemd 공식 문서(systemctl)로 한 번 확인해 주세요.
 - 이 파일이 있는 폴더: \`${folder || "(작업대 맨 위)"}\`
 `;
 }
@@ -184,7 +186,8 @@ ${linux.autostart ? `# 확인 필요: 서비스 파일을 두는 자리(/etc/sys
 # Raspberry Pi 공식 문서에는 systemctl enable·restart 예만 있어요. 처음이면 달그락과 함께 한 줄씩 확인하고 돌려요.
 sed "s|__USER__|$USER|g; s|__HOME__|$HOME|g" ${serviceName(unit)} | sudo tee /etc/systemd/system/${serviceName(unit)} >/dev/null
 sudo systemctl daemon-reload
-sudo systemctl enable ${serviceName(unit)}` : "# 자동 실행을 쓰지 않기로 했어요. 직접 돌릴 때:  $HOME/" + APP_DIR + "/env/bin/python $HOME/" + APP_DIR + "/dalgeurak_app.py"}
+sudo systemctl enable ${serviceName(unit)}
+sudo systemctl restart ${serviceName(unit)}` : "# 자동 실행을 쓰지 않기로 했어요. 직접 돌릴 때:  $HOME/" + APP_DIR + "/env/bin/python $HOME/" + APP_DIR + "/dalgeurak_app.py"}
 
 echo "[5/5] 끝났어요. 아래는 직접 할 일이에요"
 cat <<'TODO'
@@ -411,8 +414,8 @@ export function linuxBundle(project: LocalProject, unit: DesignUnit): BundleFile
   const ai = project.unitSetup?.[unit.id]?.ai;
   const folder = bundleDir(blueprint, unit);
   const files: BundleFile[] = [
-    { name: "01-OS-준비.md", label: "운영체제 준비", content: osGuide(unit, linux, folder), mimeType: md },
-    { name: "02-원격-접속-점검표.md", label: "원격 접속 점검표", content: remoteChecklist(unit, linux, folder, contractsOfUnit(project, unit.id).map(contractPyName)), mimeType: md },
+    { name: "01-OS-준비.md", label: "운영체제 준비", content: osGuide(unit, linux, folder, wantsHelper(project)), mimeType: md },
+    { name: "02-원격-접속-점검표.md", label: "원격 접속 점검표", content: remoteChecklist(unit, linux, folder, wantsHelper(project)), mimeType: md },
     { name: "first-boot-setup.sh", label: "첫 설정 스크립트", content: setupScript(unit, linux), mimeType: txt },
     { name: serviceName(unit), label: "자동 실행 서비스", content: serviceFile(unit), mimeType: txt },
     { name: "dalgeurak_app.py", label: "프로그램 시작 코드", content: appProgram(project, unit, linux, ai), mimeType: txt },
@@ -420,6 +423,132 @@ export function linuxBundle(project: LocalProject, unit: DesignUnit): BundleFile
   ];
   if (ai) files.push({ name: "03-AI-구성.md", label: "기기에서 돌리는 AI", content: aiGuide(project, unit, ai), mimeType: md });
   return files;
+}
+
+/** 설정 파일에 담을 파일 하나. path는 코드 작업 공간의 경로 */
+export type SetupSource = { path: string; content: string };
+const EXTRA = "setup-extra.sh";
+const INSTALLER = /(^|\/)(install|setup|first-boot-setup)\.sh$/;
+const GENERATED = /(^|\/)(01-OS-준비\.md|02-원격-접속-점검표\.md|first-boot-setup\.sh|dalgeurak-[a-z0-9-]+\.service|secrets\.env\.example)$/;
+
+/**
+ * 만든 프로그램과 설정을 모두 담은 파일 하나(dalgeurak-setup.sh). 기기로 옮겨 한 번 돌리면 끝난다.
+ * 파일을 여러 개 받아 폴더를 맞추거나 묶음을 풀 일이 없다. 같은 파일에 status를 붙이면 도는지 알려 준다.
+ *  - 시작 파일은 main.py(없으면 dalgeurak_app.py). 서버가 늘 같은 방법으로 띄운다.
+ *  - 코드에 자기 설치 스크립트(install.sh)가 있으면 그것을 부른다: 예전에 만든 코드도 같은 길로 들어간다.
+ */
+export function setupFile(project: LocalProject, unit: DesignUnit, code: SetupSource[]): string {
+  const blueprint = project.build!.blueprint;
+  const linux = linuxOf(project, unit);
+  const dir = hasUnits(blueprint) ? unitDir(blueprint, unit) : "";
+  const starter = linuxBundle(project, unit).find((f) => f.name === "dalgeurak_app.py")!.content;
+  // 장치 폴더에 서버가 넣어 둔 안내·예전 스크립트는 싣지 않는다(이 파일이 그 일을 한다)
+  const mine = (dir ? code.filter((f) => f.path.startsWith(dir) && !GENERATED.test(f.path)).map((f) => ({ ...f, path: f.path.slice(dir.length) })) : code).filter((f) => !/(^|\/)\.\.(\/|$)|^\//.test(f.path));
+  const mains = mine.filter((f) => /(^|\/)main\.py$/.test(f.path)).sort((a, b) => Number(b.path.startsWith("firmware/")) - Number(a.path.startsWith("firmware/")) || a.path.length - b.path.length);
+  const app = mine.find((f) => /(^|\/)dalgeurak_app\.py$/.test(f.path));
+  const pys = mine.filter((f) => /\.py$/.test(f.path) && !/(^|\/)(contract_\w+|dalgrak_pins)\.py$/.test(f.path));
+  const entry = (app && app.content !== starter ? app : mains[0] ?? app ?? (pys.length === 1 ? pys[0] : undefined))?.path ?? null;
+  const files = entry ? mine : [...mine, { path: "dalgeurak_app.py", content: starter }];
+  const main = entry ?? "dalgeurak_app.py";
+  const home = main.includes("/") ? main.slice(0, main.lastIndexOf("/") + 1) : "";
+  const has = (path: string) => files.some((f) => f.path === path);
+  const own = has(`${home}${EXTRA}`) ? undefined : files.find((f) => INSTALLER.test(f.path));
+  const named = own ? [...new Set(files.flatMap((f) => [...(/([\w@-]+\.service)$/.exec(f.path)?.slice(1) ?? []), ...(f === own ? [...f.content.matchAll(/([\w@-]+\.service)\b/g)].map((m) => m[1]) : [])]))].filter((n) => !/^(network|multi-user|default|ssh|sshd|systemd)/.test(n)) : [];
+  const services = named.length ? named : [serviceName(unit)];
+  const secrets = secretsExample(unit, linux, project.unitSetup?.[unit.id]?.ai);
+  const quote = (t: string) => `'${t.replace(/'/g, "'\\''")}'`;
+  const put = (target: string, content: string, n: number) => {
+    let end = `DALGRAK_END_${n}`;
+    while (content.includes(end)) end += "_";
+    return `put ${target} <<'${end}'\n${content.replace(/\r\n?/g, "\n").replace(/\n$/, "")}\n${end}`;
+  };
+  return `#!/bin/bash
+# ${one(unit.name)} · 설정 파일 (달그락 대장간이 만든 파일)
+#   bash ${SETUP_FILE}          프로그램을 깔고, 켜질 때마다 저절로 돌게 해요. 다시 돌려도 괜찮아요
+#   bash ${SETUP_FILE} status   지금 돌고 있는지 봐요
+# 비밀번호와 토큰은 이 파일에 없어요. 기기 안의 ~/${APP_DIR}/secrets.env에만 직접 넣어요.
+# 출처(확인한 날 ${DOCS_CHECKED}): 패키지 설치 ${cite("apt")} · 파이썬 가상 환경 ${cite("venv")}
+set -e
+
+APP="$HOME/${APP_DIR}"
+CODE="$APP/code"
+SERVICES=(${services.map(quote).join(" ")})
+
+state() {
+  local bad=0 s
+  for s in "\${SERVICES[@]}"; do
+    if systemctl is-active --quiet "$s" || systemctl --user is-active --quiet "$s" 2>/dev/null; then
+      echo "돌고 있어요: $s"
+    else
+      bad=1
+      echo "아직 돌지 않아요: $s"
+      sudo journalctl -u "$s" -n 20 --no-pager 2>/dev/null || true
+    fi
+  done
+  return $bad
+}
+
+if [ "$1" = "status" ]; then
+  if state; then exit 0; else echo "위의 글을 그대로 복사해 달그락에게 붙여 주세요."; exit 1; fi
+fi
+
+put() { mkdir -p "$(dirname "$1")"; cat > "$1"; }
+
+echo "[1/4] 필요한 것을 설치해요. 몇 분 걸려요"
+sudo apt update
+sudo apt install -y ${["python3-venv", ...linux.packages.filter((p) => p !== "python3-venv" && p !== "python3-picamera2")].join(" ")}
+${linux.packages.includes("python3-picamera2") ? "sudo apt install -y python3-picamera2 --no-install-recommends\n" : ""}
+echo "[2/4] 프로그램 파일을 풀어요"
+mkdir -p "$CODE"
+${files.map((f, i) => put(`"$CODE"/${quote(f.path)}`, f.content, i + 1)).join("\n")}
+if [ ! -f "$APP/secrets.env" ]; then
+${put('"$APP/secrets.env"', secrets, 0)}
+  chmod 600 "$APP/secrets.env"
+fi
+
+${own ? `echo "[3/4] 프로그램에 들어 있는 설치 순서를 돌려요"
+( cd "$CODE/$(dirname ${quote(own.path)})" && bash "$(basename ${quote(own.path)})" )
+
+echo "[4/4] 켜질 때마다 저절로 돌게 해요"
+sudo systemctl daemon-reload
+for s in "\${SERVICES[@]}"; do
+  [ -f "/etc/systemd/system/$s" ] && { sudo systemctl enable "$s"; sudo systemctl restart "$s"; } || true
+done` : `echo "[3/4] 파이썬 패키지를 준비해요"
+python3 -m venv --system-site-packages "$APP/env"
+${has(`${home}requirements.txt`) ? `"$APP/env/bin/pip" install -r "$CODE"/${quote(`${home}requirements.txt`)}` : "# 더 깔 파이썬 패키지가 없어요"}
+${has(`${home}${EXTRA}`) ? `( cd "$CODE"/${quote(home || ".")} && bash ${EXTRA} )` : "# 따로 할 설치가 없어요"}
+
+echo "[4/4] 켜질 때마다 저절로 돌게 해요"
+sudo tee /etc/systemd/system/${serviceName(unit)} >/dev/null <<UNIT
+[Unit]
+Description=Dalgeurak ${slug(unit)} app
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=$USER
+WorkingDirectory=$CODE/${home}
+EnvironmentFile=$APP/secrets.env
+ExecStart=$APP/env/bin/python -u $CODE/${main}
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+sudo systemctl daemon-reload
+sudo systemctl ${linux.autostart ? "enable" : "disable"} ${serviceName(unit)}
+sudo systemctl restart ${serviceName(unit)}`}
+
+sleep 5
+echo "────────────────────────────"
+if state; then
+  echo "다 됐어요"
+else
+  echo "프로그램이 아직 돌지 않아요. 위의 글을 그대로 복사해 달그락에게 붙여 주세요."
+  exit 1
+fi
+`;
 }
 
 /** 설정 묶음이 놓이는 폴더. 장치를 따로 적지 않은 예전 회로는 linux-setup/ */
@@ -473,7 +602,7 @@ export function unitsSpecSection(project: LocalProject): string {
     if (u.platform === "linux") {
       const linux = linuxOf(project, u);
       lines.push(`- 리눅스 설정: 호스트 이름 ${linux.hostname} · 켤 인터페이스 ${linux.interfaces.map((i) => INTERFACE_LABEL[i]).join(", ") || "없음"} · 패키지 ${linux.packages.join(", ") || "없음"} · 자동 실행 ${linux.autostart ? "켬" : "끔"}${setup?.linux ? "" : " (회로에서 읽은 기본값이에요)"}`,
-        `- 설정 묶음: 작업대의 \`${bundleDir(blueprint, u)}\` 아래 파일을 순서대로 따라요(01-OS-준비 → 02-원격-접속-점검표 → first-boot-setup.sh). '확인 필요'가 적힌 줄은 확인된 것이 아니에요.`,
+        `- 설정 묶음: 작업대의 \`${bundleDir(blueprint, u)}\` 아래 안내를 따라요(01-OS-준비 → 02-원격-접속-점검표). 기기에 넣는 파일은 만들기 탭 '설정 넣기'에서 받는 ${SETUP_FILE} 하나예요. '확인 필요'가 적힌 줄은 확인된 것이 아니에요.`,
         "- 비밀번호·토큰은 코드와 저장소에 넣지 않아요. 기기 안의 secrets.env에만 사용자가 직접 넣어요.");
     }
     if (setup?.ai) {

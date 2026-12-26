@@ -311,7 +311,7 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
       const view = step.role ? ROLE_VIEW[step.role] : undefined;
       if (view && plan) {
         const name = (k: string) => plan.parts.find((p) => p.kind === k)?.name;
-        scene.computer = { view, ...done, hasCase: plan.hasCase, hasFan: plan.hasFan, hasReader: plan.hasReader, caseSize: caseSizeOf(project), names: { board: plan.parts[0].name, case: name("case")?.replace(/\(.*\)$/, ""), card: name("storage"), adapter: name("power_adapter"), reader: name("card_reader"), fan: name("fan") } };
+        scene.computer = { view, ...done, hasCase: plan.hasCase, hasFan: plan.hasFan, hasReader: plan.hasReader, hasLan: plan.parts.some((p) => p.kind === "lan"), caseSize: caseSizeOf(project), names: { board: plan.parts[0].name, case: name("case")?.replace(/\(.*\)$/, ""), card: name("storage"), adapter: name("power_adapter"), reader: name("card_reader"), fan: name("fan"), lan: name("lan") } };
         scene.focus = (step.parts ?? []).map((p) => p.ref);
       } else if (kind === "computer") scene.kind = "picture";
       if (step.role === "seat_board") done.seated = true;

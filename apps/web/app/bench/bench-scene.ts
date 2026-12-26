@@ -1,4 +1,5 @@
 import type * as T from "three";
+import { pageFirstWheel } from "../../lib/scene-wheel";
 import type { BenchKit, BenchOp, BenchPart, BenchView } from "../../lib/bench/types";
 import { lookOf, type JointLook } from "../../lib/bench/solder-model";
 import { HOLD_MS, TOOL_NAME, gradeHold, holdLive as holdState, kitCanFlip, stepNeedsFlip, type HandsStage, type HoldGrade, type ToolId } from "../../lib/bench/hands";
@@ -137,6 +138,7 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
 
   const camera = new three.PerspectiveCamera(34, el.clientWidth / el.clientHeight, 2, 4000);
   const controls = new OrbitControls(camera, renderer.domElement);
+  const dropWheel = pageFirstWheel(el, renderer.domElement);
   controls.enableDamping = true; controls.dampingFactor = 0.09;
   controls.minDistance = 14; controls.maxDistance = 700; controls.maxPolarAngle = Math.PI;
   controls.rotateSpeed = 0.7; controls.zoomSpeed = 0.9;
@@ -1380,7 +1382,7 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
       renderer.domElement.removeEventListener("pointerdown", onDown); renderer.domElement.removeEventListener("pointerup", onUp);
       el.removeEventListener("pointerdown", onHoldDown, { capture: true }); el.removeEventListener("contextmenu", noMenu);
       window.removeEventListener("pointerup", onHoldUp); window.removeEventListener("pointercancel", onHoldUp);
-      controls.dispose();
+      controls.dispose(); dropWheel();
       scene.traverse((o) => { const m = o as T.Mesh; if (m.isMesh) { m.geometry.dispose(); } });
       for (const list of dimOwned.values()) for (const r of list) r.m.dispose();
       pmrem.dispose(); renderer.dispose(); if (opts.dim) renderer.forceContextLoss(); renderer.domElement.remove();

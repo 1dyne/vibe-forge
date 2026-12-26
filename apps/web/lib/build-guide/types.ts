@@ -103,7 +103,7 @@ export type GuideStep = {
 export type ComputerRole = "layout" | "os_image" | "insert_card" | "seat_board" | "fan_cable" | "close_lid" | "power" | "login" | "setup" | "verify";
 /** 노트북에서 하는 단계의 따라 하기 카드: 무엇을 열고, 무엇을 고르고, 무엇을 치는지 */
 export type HowToItem = { text: string; /** 그대로 복사해 쓰는 글자(명령·기기 이름) */ copy?: string; /** 공식 내려받기·문서 */ link?: { url: string; label: string }; /** 작업대의 파일(내려받기) */ file?: { itemId: string; name: string } };
-export type HowTo = { /** 이 일이 무엇인지 쉬운 말 세 줄까지 */ intro?: string[]; items: HowToItem[] };
+export type HowTo = { /** 이 일이 무엇인지 쉬운 말 세 줄까지 */ intro?: string[]; /** 그림에 보일 잇는 방법 */ net?: "lan" | "wifi"; items: HowToItem[] };
 
 export type OutcomeIcon = "circuit" | "power" | "code" | "print" | "housing" | "device";
 export type Outcome = { icon: OutcomeIcon; text: string };

@@ -176,7 +176,7 @@ export function requiredSafety(project: LocalProject): SafetyItem[] {
     add("cut-edge", drills ? "가공(칼·드릴)" : "가공(칼)", "자르거나 뚫은 자리의 날카로운 가장자리를 사포·줄로 다듬는다");
   }
   const hot = comps.filter((c) => HOT.includes(c.catalogId ?? "")).map((c) => c.ref);
-  if (hot.length || env?.heatSources.length) add("heat-vent", "발열", `열이 나는 부품(${[...hot, ...(env?.heatSources ?? [])].join(", ")}) 근처에 통풍 구멍을 두고 손이 닿지 않게 한다`);
+  if (hot.length || env?.heatSources.length) add("heat-vent", "발열", `열이 나는 부품(${[...hot, ...(env?.heatSources ?? [])].join(", ")}) ${cutWork(project).preCut ? "이 든 케이스의 바람 구멍을 막지 않는다" : " 근처에 통풍 구멍을 두고 손이 닿지 않게 한다"}`);
   // 끼임 주의는 돌거나 밀고 당기는 것에만 붙인다. 진동 모터는 떨기만 하므로 붙이지 않는다. 부품은 기호(M1)가 아니라 이름으로 적는다
   const motors = pinchRefs(project);
   if (motors.length) add("motor-pinch", "모터", `${[...new Set(motors.map((ref) => partName(project, ref)))].join(", ")}: 움직이는 곳에 손가락·머리카락이 끼지 않게 막는다`);

@@ -5,12 +5,18 @@ import { workbenchItems } from "../../../../../../lib/workbench";
 import { partStl } from "../../../../../../lib/mockup-stl";
 import { buildRegion, SolidError } from "../../../../../../lib/housing-solid";
 import { unfoldFile } from "../../../../../../lib/housing-unfold-pdf";
+import { SETUP_FILE, setupItemId } from "../../../../../../lib/linux-device";
+import { deviceSetup } from "../../../../../../lib/device-setup";
+import { unitsOf } from "../../../../../../lib/units";
 import { fabricationBlockers, fabricationNext } from "../../../../../../lib/housing-fit";
 
 async function handleGET(request: NextRequest, context: { params: Promise<{ id: string; itemId: string }> }) {
   const { id, itemId } = await context.params;
   const viewer = await getViewer(request);
   const found = await getProject(id);
+  // 리눅스 기기의 설정 파일: 만든 코드까지 담은 파일 하나. 화면의 명령과 같은 이름으로 내려간다
+  const unit = found && viewer && canAccess(viewer, found) ? unitsOf(found.build?.blueprint).find((u) => u.platform === "linux" && setupItemId(u.id) === itemId) : undefined;
+  if (found && unit) return new Response(await deviceSetup(found, unit), { headers: { "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${SETUP_FILE}"`, "cache-control": "private, no-store", "x-content-type-options": "nosniff" } });
   const item = workbenchItems(viewer && canAccess(viewer, found) ? found : null, { files: true }).find(i => i.id === itemId);
   // 제작 파일이 막혀 있으면 '없다'가 아니라 왜 막혔는지와 다음 할 일을 말한다
   if (!item && viewer && found && canAccess(viewer, found) && /^(housing:|mockup:|artifact:)/.test(itemId) && fabricationBlockers(found).length) return Response.json({ error: `제작 파일은 아직 받을 수 없어요. ${fabricationBlockers(found).join(" ")} ${fabricationNext(found)}` }, { status: 409 });
@@ -18,7 +24,8 @@ async function handleGET(request: NextRequest, context: { params: Promise<{ id: 
   // ?name= 으로 통일된 이름을 주면 그 이름으로 내려받는다. 경로 문자와 제어 문자는 뺀다. 확장자는 원래 것을 지킨다.
   const asked = (request.nextUrl.searchParams.get("name") ?? "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "").slice(0, 120);
   const ext = item.filename.includes(".") ? item.filename.slice(item.filename.lastIndexOf(".")) : "";
-  const filename = asked && (!ext || asked.toLowerCase().endsWith(ext.toLowerCase())) ? asked : item.filename;
+  // 폴더 이름은 내려받는 이름에 넣지 않는다: "linux-setup_first-boot-setup.sh"로 저장돼 화면의 명령(scp first-boot-setup.sh)이 실패했다
+  const filename = asked && (!ext || asked.toLowerCase().endsWith(ext.toLowerCase())) ? asked : item.id.startsWith("unit:") ? item.filename.split("/").pop()! : item.filename;
   const fallback = filename.replace(/[^A-Za-z0-9._-]/g, "_");
   let body: BodyInit = item.content;
   if (item.generate?.kind === "mockup-stl") {

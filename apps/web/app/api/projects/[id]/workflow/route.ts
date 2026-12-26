@@ -232,7 +232,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
           for (const [kind, texts] of [["measure", build.evaluator.hw.requiredMeasurements], ["run_firmware", build.evaluator.sw.requiredRuns]] as const) {
             texts.forEach((plain, index) => p.tasks.push({ id: randomUUID(), kind, title: `${kind === "measure" ? "멀티미터로 재기" : "펌웨어 확인"} ${index + 1}`, plain, status: "ready" }));
           }
-        } else { p.stage = "workshop"; ensureBuildGuide(p, now); announce(shopsLeft(shopGroups(p)).length ? "빌드를 시작해요.\n\n준비하기에서 살 것을 확인해 주세요. 다 주문하면 '다 주문했어요'를 눌러 주세요." : "빌드를 시작해요.\n\n만들기에서 한 단계씩 따라 해 주세요. 막히면 그 단계의 '막혔어요'를 눌러 주세요."); }
+        } else { p.stage = "workshop"; ensureBuildGuide(p, now); announce(shopsLeft(shopGroups(p)).length ? "빌드를 시작해요.\n\n준비하기에서 살 것을 주문해요. 주문한 뒤에는 만들기에서 한 단계씩 따라 해요." : "빌드를 시작해요.\n\n만들기에서 한 단계씩 따라 해 주세요. 막히면 그 단계의 '막혔어요'를 눌러 주세요."); }
       }
       p.workflow = w;
     }, project.designRevision);

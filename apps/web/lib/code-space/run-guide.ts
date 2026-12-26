@@ -1,6 +1,8 @@
 // 달그락 서버에서 실행하지 않는 코드(파이썬·Node 서버 등)를 어디서 어떻게 돌리는지 알려 주는 안내.
 // 파일 이름만 보고 만든다(서버·브라우저 공용, 순수 함수).
 
+import { SETUP_FILE } from "../linux-device";
+
 export type RunStep = { title: string; where: string; commands: string[]; note?: string };
 export type RunGuide = { serverCode: boolean; steps: RunStep[] };
 
@@ -17,17 +19,15 @@ export function runGuide(allPaths: string[], projectName = "project", units: Run
   // 장치 폴더(units/<id>/)의 파일은 그 장치의 길로 안내한다: 리눅스 장치는 설정 묶음의 순서대로. 보드에 올리는 장치의 코드는 여기서 다루지 않는다
   for (const unit of units) {
     if (unit.platform !== "linux" || !allPaths.some((p) => p.startsWith(unit.dir))) continue;
-    const here = (name: string) => allPaths.includes(`${unit.dir}${name}`);
     steps.push({
       title: `${unit.name} 프로그램 돌리기 (리눅스 컴퓨터)`, where: `${unit.name} · ${unit.how}`,
       commands: [
-        `cd ${folder}/${unit.dir.replace(/\/$/, "")}`,
-        ...(here("01-OS-준비.md") ? ["# 1) 01-OS-준비.md 대로 운영체제를 준비해요"] : []),
-        ...(here("02-원격-접속-점검표.md") ? ["# 2) 02-원격-접속-점검표.md 를 위에서부터 따라 파일을 기기로 옮겨요"] : []),
-        ...(here("first-boot-setup.sh") ? ["# 3) 기기 안에서 한 번:", "bash first-boot-setup.sh"] : []),
-        ...(here("dalgeurak_app.py") ? ["# 4) 기기 안에서 직접 돌려 볼 때:", "~/dalgeurak/env/bin/python ~/dalgeurak/dalgeurak_app.py"] : [])
+        `# 만들기 탭의 '설정 넣기' 단계에서 ${SETUP_FILE}을 내려받아 기기로 옮긴 뒤, 기기 안에서 한 번:`,
+        `bash ${SETUP_FILE}`,
+        "# 돌고 있는지 볼 때:",
+        `bash ${SETUP_FILE} status`
       ],
-      note: "이 장치는 컴파일하지 않아요. 달그락 서버는 이 프로그램을 실행하지 않으니, 기기에서 돌려 보고 나온 글이나 오류를 달그락에게 붙여 주세요. 비밀번호와 토큰은 기기 안의 secrets.env에만 넣어요."
+      note: "이 장치는 컴파일하지 않아요. 옮기는 명령은 '설정 넣기' 단계에 그대로 적혀 있어요. 달그락 서버는 이 프로그램을 실행하지 않으니, 기기에서 돌려 보고 나온 글이나 오류를 달그락에게 붙여 주세요. 비밀번호와 토큰은 기기 안의 secrets.env에만 넣어요."
     });
   }
   const paths = allPaths.filter((p) => !units.some((u) => p.startsWith(u.dir)));

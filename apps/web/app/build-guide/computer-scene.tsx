@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { pageFirstWheel } from "../../lib/scene-wheel";
 import type * as T from "three";
 import { computerStage, type Stage, type StageInput, type Vec } from "../../lib/bench/computer-models";
 import { IconRedo } from "./icons";
@@ -103,6 +104,7 @@ export default function ComputerStage({ input, stage: given, stepId, big, onFail
         const center = v3(three, stage.look.center);
         const dir = v3(three, stage.look.dir).normalize();
         const controls = new OrbitControls(camera, renderer.domElement);
+        const dropWheel = pageFirstWheel(el, renderer.domElement);
         controls.enableDamping = true; controls.enablePan = false; controls.rotateSpeed = 0.5; controls.zoomSpeed = 0.8; controls.maxPolarAngle = Math.PI * 0.62;
         // 놓인 것(움직이기 시작하는 자리까지)이 다 들어와야 하는 점들
         const must: T.Vector3[] = [];
@@ -185,7 +187,7 @@ export default function ComputerStage({ input, stage: given, stepId, big, onFail
         };
         raf = requestAnimationFrame(tick);
         stop = () => {
-          cancelAnimationFrame(raf); ro.disconnect(); controls.dispose();
+          cancelAnimationFrame(raf); ro.disconnect(); controls.dispose(); dropWheel();
           scene.traverse((o) => { const m = o as T.Mesh; m.geometry?.dispose?.(); const mat = m.material as T.Material | T.Material[] | undefined; if (Array.isArray(mat)) mat.forEach((x) => x.dispose()); else mat?.dispose?.(); });
           renderer.dispose(); renderer.domElement.remove();
         };

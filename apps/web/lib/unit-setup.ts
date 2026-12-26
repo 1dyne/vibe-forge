@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { BuildBlueprint, LocalProject } from "./project-types";
 import { findCard } from "./parts/catalog";
+import { usesLan } from "./linux-device";
 import { InstancesSchema, linksOf, unitCatalogId, type DesignUnit, type UnitInstance } from "./units";
 
 // 장치마다의 설정. 회로(핀·배선)는 승인 뒤에 얼지만, 이 설정은 소프트웨어를 짜면서 계속 바뀐다. 그래서 회로와 따로 둔다.
@@ -17,7 +18,7 @@ export type LinuxSetup = {
   /** 네트워크에서 보이는 이름. 영문 소문자·숫자·하이픈 */
   hostname: string;
   wifi: boolean;
-  /** 원격 접속(SSH)을 여는 방식. 공개 열쇠가 기본이다 */
+  /** 원격 접속(SSH)을 여는 방식. 처음에는 비밀번호가 기본이다(이미지 도구에서 그대로 고를 수 있다). 열쇠는 나중에 더하는 보안이다 */
   sshAuth: "public_key" | "password";
   interfaces: LinuxInterface[];
   /** apt로 설치할 패키지 */
@@ -103,12 +104,13 @@ export function defaultLinux(blueprint: BuildBlueprint, unit: DesignUnit): Linux
   if (links.some((l) => l.kind === "uart")) interfaces.push("serial");
   const camera = mine.some((c) => /camera|카메라/i.test(`${c.type} ${c.valueOrModel}`));
   if (camera) interfaces.push("camera");
-  return { hostname: `dalgeurak-${unit.id.replace(/_/g, "-")}`, wifi: true, sshAuth: "public_key", interfaces, packages: camera ? ["python3-picamera2"] : [], autostart: true, secrets: [] };
+  return { hostname: `dalgeurak-${unit.id.replace(/_/g, "-")}`, wifi: true, sshAuth: "password", interfaces, packages: camera ? ["python3-picamera2"] : [], autostart: true, secrets: [] };
 }
 
-export function linuxOf(project: Pick<LocalProject, "unitSetup" | "build">, unit: DesignUnit): LinuxSetup {
-  const saved = project.unitSetup?.[unit.id]?.linux;
-  return saved ?? defaultLinux(project.build!.blueprint, unit);
+export function linuxOf(project: Pick<LocalProject, "unitSetup" | "build"> & Partial<Pick<LocalProject, "buildPlan" | "assembly">>, unit: DesignUnit): LinuxSetup {
+  const linux = project.unitSetup?.[unit.id]?.linux ?? defaultLinux(project.build!.blueprint, unit);
+  // 부품에 랜선이 있으면 유선으로 잇는 기기다: 와이파이를 넣으라고 하지 않는다
+  return linux.wifi && usesLan(project) ? { ...linux, wifi: false } : linux;
 }
 
 // ─── 기기에서 돌리는 AI: 조건을 부품 카드 값과 견준다 ───────────────────

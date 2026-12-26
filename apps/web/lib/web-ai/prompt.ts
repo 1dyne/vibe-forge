@@ -108,7 +108,7 @@ export function toolList(ttl: CacheTtl = cacheTtl()): Anthropic.Tool[] {
   return tools;
 }
 
-export type TurnSituation = { projectId: string | null; projectName: string | null; channel: Room; mode: TurnMode; instruction?: boolean; /** 조립 설명서를 눌렀지만 아직 설계 받기 전: 이 턴은 아이디어 분석만 만든다 */ analysisFirst?: boolean; /** 아이디어 분석이 아직 없다(연습 모드가 실제 대장처럼 분석부터 내게 한다) */ needsAnalysis?: boolean; /** 코딩 턴(코드 작업 공간을 쓰는 턴): 코딩 지침을 덧붙인다. lib/code-space/coding-turn.ts */ coding?: boolean; /** 오늘 날짜(YYYY-MM-DD). 웹에서 확인한 값의 확인 날짜에 쓴다 */ today?: string; /** 이 방의 지난 대화 가운데 길어서 보내지 않은 메시지 수 */ droppedHistory?: number; /** 사람이 이미 알려 준 것·정한 것·맡긴 것(lib/known.ts knownNote). 매 턴 지침의 바뀌는 부분에 넣는다 */ known?: string; /** 이어서 설계: 이미 저장된 것과 남은 것(lib/web-ai/instruction.ts resumeNote) */ resume?: string; /** 서버가 지금 프로젝트 상태를 사용자 말 끝에 붙여 줬다(get_project를 부르지 않아도 된다) */ stateAttached?: boolean };
+export type TurnSituation = { projectId: string | null; projectName: string | null; channel: Room; mode: TurnMode; instruction?: boolean; /** 조립 설명서를 눌렀지만 아직 설계 받기 전: 이 턴은 아이디어 분석만 만든다 */ analysisFirst?: boolean; /** 아이디어 분석이 아직 없다(연습 모드가 실제 대장처럼 분석부터 내게 한다) */ needsAnalysis?: boolean; /** 코딩 턴(코드 작업 공간을 쓰는 턴): 코딩 지침을 덧붙인다. lib/code-space/coding-turn.ts */ coding?: boolean; /** 오늘 날짜(YYYY-MM-DD). 웹에서 확인한 값의 확인 날짜에 쓴다 */ today?: string; /** 이 방의 지난 대화 가운데 길어서 보내지 않은 메시지 수 */ droppedHistory?: number; /** 사람이 이미 알려 준 것·정한 것·맡긴 것(lib/known.ts knownNote). 매 턴 지침의 바뀌는 부분에 넣는다 */ known?: string; /** 리눅스 컴퓨터로 만드는 물건의 확인된 사실(lib/linux-device.ts) */ linux?: string; /** 이어서 설계: 이미 저장된 것과 남은 것(lib/web-ai/instruction.ts resumeNote) */ resume?: string; /** 서버가 지금 프로젝트 상태를 사용자 말 끝에 붙여 줬다(get_project를 부르지 않아도 된다) */ stateAttached?: boolean };
 
 /** 지난 대화의 앞쪽을 보내지 않았을 때 모델에게 알리는 말 */
 export const droppedHistoryNote = (count: number) => `이 방의 앞선 대화 ${count}개는 길어서 보내지 않았다. 거기서 정한 설계는 달그락에 기록돼 있으니 get_project로 읽는다. 사용자가 앞에서 말한 결정은 known, 공통 기록(sharedUpdates), 알림(notices)에도 남아 있으니 거기서 먼저 찾는다. 기록에 없는 앞선 이야기를 기억하는 것처럼 말하지 않는다. 기록 어디에도 없고 그 답 없이는 진행할 수 없을 때만 한 번 묻는다.`;
@@ -148,6 +148,7 @@ export function volatileNote(s: TurnSituation): string {
     s.today ? `오늘 날짜는 ${s.today}이다. 웹에서 확인한 값의 확인 날짜(record_part_source)에 이 날짜를 쓴다.` : "",
     s.instruction ? INSTRUCTION_NOTE : "",
     s.instruction && s.resume ? s.resume : "",
+    s.linux ?? "",
     s.analysisFirst ? ANALYSIS_FIRST_NOTE : "",
     s.coding ? codingNote() : "",
     // 코드 규칙 전문은 코딩 턴에만 붙인다(묶음을 쓸 때. 끄면 앞부분의 안내문에 들어 있다). 같은 대화에서는 이 블록도 대화 캐시로 읽힌다.

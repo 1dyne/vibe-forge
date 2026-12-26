@@ -22,7 +22,8 @@ import { DesignChecksView } from "./design-checks-view";
 import { provisionalReasons } from "../lib/provisional";
 import PartsView from "./parts-view";
 import QaView from "./qa-view";
-import AssemblyCheck from "./assembly-check";
+import AssemblyCheck, { ComputerAssembly } from "./assembly-check";
+import { assemblyDocSteps } from "../lib/build-guide/computer";
 import { ScopeView } from "./scope-view";
 import CodeView from "./code-view";
 import { OriginPill, ReferenceView } from "./reference-view";
@@ -108,8 +109,9 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
         {item.kind === "safety" && project.safety && <SafetyView project={project} onAction={onAction} busy={busy} />}
         {item.kind === "housing" && project.housing && project.productForm && <><HousingBanner project={project} onAction={onAction} busy={busy} /><HousingView project={project} /><HousingDecide project={project} /><DesignChecksView project={project} which={["print", "tolerance"]} /></>}
         {item.kind === "qa" && onProject && <QaView project={project} onProject={onProject} connectorOnly={connectorOnly} />}
-        {item.kind === "assembly" && project.assembly && <AssemblyCheck project={project} />}
-        {item.kind === "assembly" && project.assembly && <AssemblyView project={project} busy={busy} onAction={onAction} connectorOnly={connectorOnly} />}
+        {item.kind === "assembly" && project.assembly && assemblyDocSteps(project) && <ComputerAssembly project={project} />}
+        {item.kind === "assembly" && project.assembly && !assemblyDocSteps(project) && <AssemblyCheck project={project} />}
+        {item.kind === "assembly" && project.assembly && !assemblyDocSteps(project) && <AssemblyView project={project} busy={busy} onAction={onAction} connectorOnly={connectorOnly} />}
         {item.kind === "cad" && project.build && <><div className="artifact-title"><span className="pill">치수 기반 3D</span><h3>{project.name}</h3></div><MockupView blueprint={project.build.blueprint} /></>}
         {item.kind === "bom" && <PartsView project={project} busy={busy} onAction={onAction} onBoard={onBoard} />}
         {item.kind === "tasks" && <TaskView project={project} onAction={onAction} busy={busy} ownerName={ownerName} newMarks={newMarks} shortNames={shortNames} />}

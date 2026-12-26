@@ -6,7 +6,7 @@ import { carryDiff, type CarryDiff } from "../carry-over";
 import type { CircuitComponent, CircuitNet, HousingRegion, JoinMethod, LocalProject } from "../project-types";
 import { isWearable } from "../scope";
 import { minutesText } from "./print-estimate";
-import { computerPlan, fixComputerOrder, howToFor, partsFor, roleOfGuideStep, roleText, scrubRefs, type ComputerPlan } from "./computer";
+import { computerPlan, dropCaseColors, fixComputerOrder, howToFor, partsFor, roleOfGuideStep, roleText, scrubRefs, type ComputerPlan } from "./computer";
 import { breadboardOf, breadPlan, holeText, type BreadPlan } from "./breadboard";
 import { joinTargets } from "./join-targets";
 import { kindOfPart } from "../bench/part-models";
@@ -736,8 +736,8 @@ function tryoutStep(ctx: StepContext, needsPrint: boolean): GuideStep {
   return step({
     id: "tryout", kind: "tryout", origin: "tests", title: "써 보기",
     // 손에 드는 물건인지는 모른다. 몸에 차는 것만 따로 말하고, 나머지는 쓰는 자리에서 써 본다(저울을 손에 들라고 하지 않는다)
-    action: ctx.domains.has("wearable") ? "몸에 차고 5분 써 봐요." : "쓸 자리에 두고 5분 써 봐요.", minutes: 10,
-    doneLook: "좋은 점 하나, 불편한 점 하나를 말할 수 있어요.", mistake: ctx.domains.has("wearable") ? "무게와 닿는 느낌도 봐요." : "평소 쓰는 대로 해 봐요.",
+    action: ctx.domains.has("wearable") ? "몸에 차고 5분 써 봐요." : "쓸 자리에 두고 5분 써 봐요.", minutes: 5,
+    doneLook: "좋은 점 하나, 불편한 점 하나를 말할 수 있어요.", mistake: ctx.domains.has("wearable") ? "무게와 닿는 느낌도 봐요." : "이상한 소리나 냄새가 나면 바로 꺼요.",
     safety: ctx.domains.has("wearable") ? [{ domain: "wearable", line: SAFETY_LINE.wearable }] : [], ...(needsPrint ? { needs: "print" as const } : {})
   });
 }
@@ -804,9 +804,14 @@ const ROLE_KIND: Record<ComputerRole, GuideStep["kind"]> = { layout: "prepare", 
 /** 컴퓨터 조립의 한 단계. 글은 조립 가이드에 있으면 그것을, 없으면 기본 글을 쓴다 */
 function computerStep(role: ComputerRole, plan: ComputerPlan, from: { title?: string; lines?: string[]; doneLook?: string; mistake?: string; ifNot?: string } = {}): GuideStep {
   const base = roleText(role, plan);
+  const howto = howToFor(role, plan);
+  // 따라 하기 카드가 있는 단계는 카드의 순서 하나만 보인다: 가이드의 글을 함께 두면 "비밀번호"와 "열쇠", 두 가지 순서가 나란히 나온다
+  const own = role === "setup" || role === "verify";
+  if (howto) from = { ...from, lines: undefined, ...(own ? { doneLook: undefined, mistake: undefined } : {}), ...(role === "setup" && plan.helper ? { title: undefined } : {}) };
+  // 랜선으로 잇는 설계인데 가이드가 와이파이를 보라고 하면 기본 글을 쓴다
+  if (!plan.wifi) { const wrong = (t?: string) => !!t && /와이파이|wi-?fi/i.test(t); from = { ...from, ...(from.lines?.some(wrong) ? { lines: undefined } : {}), ...(wrong(from.doneLook) ? { doneLook: undefined } : {}), ...(wrong(from.mistake) ? { mistake: undefined } : {}), ...(wrong(from.ifNot) ? { ifNot: undefined } : {}) }; }
   const lines = from.lines?.length ? from.lines : base.lines;
   const doneLook = from.doneLook || base.doneLook;
-  const howto = howToFor(role, plan);
   const how: StepCheck["how"] | null = role === "power" ? "power_on" : role === "login" || role === "verify" ? "behavior" : null;
   return step({
     id: `pc:${role}`, kind: ROLE_KIND[role], origin: from.title ? "assembly" : role === "setup" || role === "verify" ? "tests" : "circuit", role,
@@ -824,7 +829,8 @@ function computerStep(role: ComputerRole, plan: ComputerPlan, from: { title?: st
 function computerSteps(project: P, ctx: StepContext, plan: ComputerPlan, notes: string[]): GuideStep[] {
   const blueprint = project.build!.blueprint;
   const refs = blueprint.components.map((c) => c.ref);
-  const say = (t: string) => scrubRefs(clean(t), plan, refs);
+  const cardName = plan.parts.find((p) => p.kind === "storage")?.name;
+  const say = (t: string) => { const out = dropCaseColors(scrubRefs(clean(t), plan, refs)); return cardName ? out.replace(/(?:메모리|SD|마이크로\s*SD)\s*카드(?!\s*리더)/g, (m, at: number) => (/micro$/i.test(out.slice(0, at)) ? m : cardName)) : out; };
   // 선으로 잇는 부품(센서·모터)만 남긴 회로: 딸린 물건은 선 단계·합선 확인에 넣지 않는다
   const wiredSet = new Set([plan.unit.boardRef, ...plan.wiredRefs]);
   const wiredNets = blueprint.nets.map((n) => ({ ...n, members: n.members.filter((m) => wiredSet.has(m.split(".")[0])) })).filter((n) => new Set(n.members.map((m) => m.split(".")[0])).size > 1);
@@ -940,7 +946,7 @@ export function generateSteps(project: P, jobs: PrintJob[], printWhere: "makersp
     for (const s of housing) s.phase = "body";
     const prints = inSession && housing.length ? printSteps(jobs, printWhere) : [];
     const [layout, ...rest] = main;
-    const steps = [layout, ...prints, ...rest, ...housing, tryoutStep(ctx, housing.some((s) => s.needs === "print"))];
+    const steps = [layout, ...prints, ...rest, ...housing, { ...tryoutStep(ctx, housing.some((s) => s.needs === "print")), ...(plan.helper ? { action: "달그락에서 대장에게 한마디 보내고, 이 기기의 도우미로 답이 오는지 봐요.", doneLook: "대장의 답이 와요." } : {}) }];
     const seen = new Map<string, number>();
     for (const s of steps) { const n = (seen.get(s.id) ?? 0) + 1; seen.set(s.id, n); if (n > 1) s.id = `${s.id}~${n}`; }
     return { steps, source: project.assembly?.steps.length ? "assembly" : "circuit", notes };
