@@ -169,6 +169,8 @@ export type LocalProject = {
   references?: import("./scope").ProjectReference[];
   /** 사전 조사: 전문 분야의 자료를 모아 온 것(질문·확인한 사실·출처·확인하지 못한 것·비용). 없으면 조사한 적이 없다. research.ts */
   researchBriefs?: import("./research").ResearchBrief[];
+  /** 대장이 보내려던 사전 조사. 사용자 몫의 조사는 사람이 화면에서 '조사하기'를 눌러야 보낸다(건너뛰면 지운다) */
+  researchAsk?: { question: string; focus: string[]; why: string; health: boolean; at: string };
   /** 부품 조사 요청과 결과(작업 줄). 대장이 올리고, 조사하는 쪽이 가져가 결과를 돌려준다. part-scout.ts */
   partScouts?: import("./part-scout").PartScout[];
   /** 공개된 원작을 그대로 만들 때: 원작에서 읽어 들여온 것(부품·배선·펌웨어 위치·외형 파일·라이선스)과 사람의 판단 기록. lib/reference-build */
@@ -380,7 +382,7 @@ export type BuildPlan = {
   risks: string[];
   updatedAt: string;
 };
-export type PartSource = { url: string; title: string; price: string | null; checkedAt: string; note: string; /** 장바구니에 담을 때 고를 옵션 값(페이지의 옵션 칸 순서대로) */ options?: string[]; /** 이 상품 하나에 든 개수(10개입이면 10). 없으면 1 */ packQty?: number };
+export type PartSource = { url: string; title: string; price: string | null; checkedAt: string; note: string; /** 장바구니에 담을 때 고를 옵션 값(페이지의 옵션 칸 순서대로) */ options?: string[]; /** 이 상품 하나에 든 개수(10개입이면 10). 없으면 1 */ packQty?: number; /** 살 곳이 아니라 자료(데이터시트·설명서)다. 장바구니에 쓰지 않는다 */ doc?: boolean };
 export type DevProfile = {
   codingExperience: "unanswered" | "none" | "guided" | "independent";
   tool: "undecided" | "claude_code" | "codex";

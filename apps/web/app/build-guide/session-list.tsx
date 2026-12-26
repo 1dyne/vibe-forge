@@ -1,4 +1,5 @@
 "use client";
+import { Fragment } from "react";
 
 import { useState } from "react";
 import type { SessionView } from "../../lib/build-guide/guide";
@@ -8,6 +9,9 @@ import { IconCheck, IconClock, IconDot, IconHome, IconRedo, IconSpace, IconTarge
 import s from "./build-guide.module.css";
 
 // 자리 목록: 자리마다 손에 드는 것과 단계. 지금 자리만 펼쳐 둔다.
+/** 조립의 두 걸음의 이름 */
+export const PHASE_NAME = { bench: "① 책상 시험", body: "② 몸체 조립" } as const;
+
 export default function SessionList({ sessions, currentStepId, reviewStepId, onPick }: { sessions: SessionView[]; currentStepId?: string | null; /** 다시 보고 있는 단계 */ reviewStepId?: string | null; /** 끝낸 단계를 누르면 그 단계를 다시 연다 */ onPick?: (stepId: string) => void }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   return (
@@ -31,7 +35,7 @@ export default function SessionList({ sessions, currentStepId, reviewStepId, onP
             {shown && (
               <>
                 <ol className={s.stepList}>
-                  {session.steps.map((step) => {
+                  {session.steps.map((step, at) => {
                     const inner = <>
                       <span><KindIcon kind={step.kind} size={16} /></span>
                       <span className={s.rowTitle}>{step.title}</span>
@@ -41,11 +45,13 @@ export default function SessionList({ sessions, currentStepId, reviewStepId, onP
                     </>;
                     // 끝낸 단계와 지금 단계는 눌러서 다시 볼 수 있다. 아직 안 한 단계는 순서대로 온다
                     const pickable = !!onPick && (step.status === "done" || step.status === "skipped" || step.id === currentStepId);
-                    return (
-                      <li key={step.id} className={s.row} data-status={step.status} data-now={step.id === currentStepId} data-track={step.track} data-open={step.id === reviewStepId}>
+                    return (<Fragment key={step.id}>
+                      {/* 조립의 두 걸음: 책상 시험이 끝나면 몸체 조립. 걸음이 바뀌는 자리에 이름을 한 번 적는다 */}
+                      {step.phase && step.phase !== session.steps[at - 1]?.phase && <li className={s.phaseRow} aria-label={PHASE_NAME[step.phase]}>{PHASE_NAME[step.phase]}</li>}
+                      <li className={s.row} data-status={step.status} data-now={step.id === currentStepId} data-track={step.track} data-open={step.id === reviewStepId}>
                         {pickable ? <button type="button" className={s.rowBtn} aria-current={step.id === (reviewStepId ?? currentStepId) ? "step" : undefined} onClick={() => onPick!(step.id)}>{inner}</button> : inner}
                       </li>
-                    );
+                    </Fragment>);
                   })}
                 </ol>
                 {session.breakReason && session.status !== "done" && <p className={s.breakLine}><IconClock size={13} />{session.breakReason}</p>}

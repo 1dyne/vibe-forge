@@ -98,6 +98,8 @@ function Avatar({ agent="chief", busy=false, large=false }: {agent?:AgentId;busy
 const APPROVED_TEXT="승인했어요. 이어서 새 코드를 만들어 주세요.";
 // 내 말풍선에는 내가 한 말만 보인다. 화면이 대장에게 함께 보낸 맥락(단계 번호·핀·기록 번호)은 대장만 읽는다
 const personText=(text:string,role:string)=>role==="user"?text.split(/\n+— 달그락이 붙인 맥락 —/)[0].replace(/\n\(사진을 함께 보냈어요\)$/,"").trimEnd():text;
+// 설계·조립 단추가 보낸 말을 들고 있는 시간. 앞의 답이 끝나면 바로 보낸다. 20초 뒤에 버리던 때에는 '설계 중'으로 남고 아무것도 돌지 않았다
+const STARTER_KEEP_MS=10*60_000;
 export default function ProjectWorkspace() {
   const [projects,setProjects]=useState<LocalProject[]>([]);
   const [selectedId,setSelectedId]=useState<string|null>(null);
@@ -116,7 +118,7 @@ export default function ProjectWorkspace() {
   const [makerHelp,setMakerHelp]=useState(false);
   const [hub,setHub]=useState<HubTab|null>(null);
   // 조립 설명서 버튼이 입력창을 통해 보내는 말, 지금 누가 답하는지(연결 앱·웹 안의 AI·내 AI)
-  const [starter,setStarter]=useState<{id:string;text:string;instruction:boolean;regenerate?:boolean}|null>(null);
+  const [starter,setStarter]=useState<{id:string;text:string;instruction:boolean;regenerate?:boolean;research?:boolean}|null>(null);
   // 다시 응답 받기를 누른 답. 새 답이 오는 동안에는 옛 답을 가려 둔다(끝나면 서버가 그 자리를 새 답으로 바꾼다)
   const [regenId,setRegenId]=useState<string|null>(null);
   const [aiPath,setAiPath]=useState<"helper"|"server"|"own"|null>(null);
@@ -301,7 +303,7 @@ export default function ProjectWorkspace() {
     try{for(const g of shopGroups(project))for(const l of g.lines.filter(x=>x.status==="ordered"))await personPost("/board",{action:"delivery",label:deliveryLabel(l.name),...(l.ref&&l.ref.length<=16?{ref:l.ref}:{}),status:"arrived"});}
     finally{setBusy("");}
   }
-  const runPrimary=(act:PrimaryAct)=>{if(act!=="confirm"){setChatPick(false);toTabTop();}if(act==="confirm")void action({action:"build_start"});else if(act==="resume"){setChannel("main");const sid="resume-"+Date.now();setStarter({id:sid,text:DESIGN_RESUME_TEXT,instruction:true});setTimeout(()=>setStarter(cur=>cur?.id===sid?null:cur),20000);}else if(act==="start")void startBuild();else if(act==="ordered")void markOrdered();else if(act==="received")void markReceived();else void personPost("/qa",{action:"toggle",enabled:true});};
+  const runPrimary=(act:PrimaryAct)=>{if(act!=="confirm"){setChatPick(false);toTabTop();}if(act==="confirm")void action({action:"build_start"});else if(act==="resume"){setChannel("main");const sid="resume-"+Date.now();setStarter({id:sid,text:DESIGN_RESUME_TEXT,instruction:true});setTimeout(()=>setStarter(cur=>cur?.id===sid?null:cur),STARTER_KEEP_MS);}else if(act==="start")void startBuild();else if(act==="ordered")void markOrdered();else if(act==="received")void markReceived();else void personPost("/qa",{action:"toggle",enabled:true});};
   // 새 프로젝트로: 더하고 싶은 것을 새 아이디어 입력칸에 적어 둔 채로 넘어간다(보내는 것은 사람이 한다)
   const [draft,setDraft]=useState<{id:string;text:string}|null>(null);
   // 입력창의 '/' 명령어 가운데 화면을 여는 것(lib/composer-commands.ts)
@@ -377,7 +379,7 @@ export default function ProjectWorkspace() {
     catch(e){setError(e instanceof Error?e.message:"요청에 실패했습니다.");}
     finally{setBusy("");}
   }
-  async function action(input:Record<string,unknown>) {if(!project)return;const wasWaiting=input.action==="build_start"&&gateState(project)==="need_person";const labels:Record<string,string>={approve_circuit:"승인된 회로로 3D 목업을 만들고 있어요",approve_mockup:"다음 작업을 정리하고 있어요",enter_workshop:"대장간을 준비하고 있어요"};const p=await request("/api/projects/"+project.id+"/workflow",input,labels[String(input.action)]??"프로젝트에 반영하고 있어요");if(p){const kind=input.action==="approve_circuit"?"cad":input.action==="approve_mockup"?"tasks":input.action==="enter_workshop"?"assembly":null;const item=workbenchItems(p).find(i=>i.kind===kind);if(item)setWorkbench(p.id,true,item.id);if(input.action==="enter_workshop")setChannel("main");if(wasWaiting&&gateState(p)!=="need_person"){setChannel("main");const sid="build-"+p.id+"-"+Date.now();setStarter({id:sid,text:BUILD_CONTINUE_TEXT,instruction:true});setTimeout(()=>setStarter(cur=>cur?.id===sid?null:cur),20000);}if(input.action==="profile"){setShowProfile(false);const access=(input.profile as MakerProfile|undefined)?.printerAccess;if(access==="makerspace"||access==="none")setHub("place");}}}
+  async function action(input:Record<string,unknown>) {if(!project)return;const wasWaiting=input.action==="build_start"&&gateState(project)==="need_person";const labels:Record<string,string>={approve_circuit:"승인된 회로로 3D 목업을 만들고 있어요",approve_mockup:"다음 작업을 정리하고 있어요",enter_workshop:"대장간을 준비하고 있어요"};const p=await request("/api/projects/"+project.id+"/workflow",input,labels[String(input.action)]??"프로젝트에 반영하고 있어요");if(p){const kind=input.action==="approve_circuit"?"cad":input.action==="approve_mockup"?"tasks":input.action==="enter_workshop"?"assembly":null;const item=workbenchItems(p).find(i=>i.kind===kind);if(item)setWorkbench(p.id,true,item.id);if(input.action==="enter_workshop")setChannel("main");if(wasWaiting&&gateState(p)!=="need_person"){setChannel("main");const sid="build-"+p.id+"-"+Date.now();setStarter({id:sid,text:BUILD_CONTINUE_TEXT,instruction:true});setTimeout(()=>setStarter(cur=>cur?.id===sid?null:cur),STARTER_KEEP_MS);}if(input.action==="profile"){setShowProfile(false);const access=(input.profile as MakerProfile|undefined)?.printerAccess;if(access==="makerspace"||access==="none")setHub("place");}}}
   function switchProject(id:string|null,_room:ChatChannel="main"){void _room;if(busy)return;if(!(id&&id===carriedFor)){setLoose([]);setCarriedFor(null);}setNavOpen(false);if(layout.mobile)setPanelHidden(true);setConnectTab(null);setSelectedId(id);setChannel("main");setError("");setShowProfile(false);if(id)expand(id);}
   function toggleAgent(agent:AgentId) {if(!workflow)return;const next=workflow.activeAgents.includes(agent)?workflow.activeAgents.filter(a=>a!==agent):[...workflow.activeAgents,agent];if(!next.length){setError("함께 작업할 에이전트를 하나 이상 선택해주세요.");return;}if(channel===agent)setChannel("main");void action({action:"agents",agents:next});}
   // 방이 열리면 방마다 자기 대화만 본다. 메인에는 대장과 나눈 이야기만 남는다.
@@ -515,6 +517,8 @@ export default function ProjectWorkspace() {
         {helperLive&&<article className={"chat-message assistant agent-"+(room!=="main"?room:"chief")} aria-live="polite"><Avatar agent={room!=="main"?room as AgentId:"chief"} busy/><div className="message-body"><div className="message-meta"><strong>{agentName(room!=="main"?room as AgentId:"chief",preferences.shortNames)}</strong></div>{helperLive.text&&<MessageText files={fileLinks} text={helperLive.text}/>}<LiveStatus live={helperLive}/></div></article>}
         {busy&&<div className="thinking-message" role="status"><Avatar agent={activeSpeaker} busy/><div><strong>{busy}</strong><p><span className="loading-dots">…</span></p></div></div>}
         {!helperLive&&conceptAt.get("")&&<ConceptInChat concepts={conceptAt.get("")!} onOpen={openConcept}/>}
+        {/* 사전 조사는 값이 나가서 사람이 먼저 정한다: 값과 두 단추. 누르기 전에는 조사하지 않는다 */}
+        {project&&room==="main"&&!helperLive&&project.researchAsk&&<div className="research-ask" role="group" aria-label="사전 조사"><b>사전 조사{costStatus?.webAi?.researchKrw?` 약 ${costStatus.webAi.researchKrw.toLocaleString("ko-KR")}원`:""} · 1~2분</b><p>{project.researchAsk.question}</p><div className="research-ask-actions"><button type="button" className="primary" disabled={!!busy} onClick={()=>{const q=project.researchAsk!.question;setStarter({id:"research-"+Date.now(),text:"이것을 조사해 주세요: "+q,instruction:false,research:true});}}>조사하기</button><button type="button" disabled={!!busy} onClick={()=>void action({action:"research_skip"})}>건너뛰기</button></div></div>}
         {project&&room==="main"&&!helperLive&&!refAnchor&&(project.references??[]).some(r=>r.mode==="undecided")&&<ReferenceGallery references={project.references??[]} busy={!!busy} canAsk={connectorOnly} onAction={input=>void action(input)} onFindPhotos={text=>{if(!busy)setStarter({id:"refs-"+Date.now(),text,instruction:false});}}/>}
         {/* 대장의 마지막 답에 선택지가 있으면 누르는 칩으로. 누르면 그 답이 간다 */}
         {project&&room==="main"&&connectorOnly&&!helperLive&&!busy&&(()=>{const last=messages.at(-1);return last&&last.role==="assistant"&&!last.auto?<ReplyChoices key={last.id} text={last.text} onSend={answer=>{sentIn.current=project.id;setChatPick(true);ask(answer);}}/>:null;})()}

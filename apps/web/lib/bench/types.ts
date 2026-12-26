@@ -68,6 +68,8 @@ export type BenchStep = {
   why: string;
   ops: BenchOp[];
   view: BenchView;
+  /** 카메라 맞춤에 통째로 넣을 부품(만들기 화면: 핀만이 아니라 이번 단계의 부품이 다 보이게) */
+  focus?: string[];
   /** 화면에서 '직접 하기' 때 무엇을 눌러야 하는지 */
   tapHint: string;
   /** 열·안전 주의 (있으면 노란 띠) */

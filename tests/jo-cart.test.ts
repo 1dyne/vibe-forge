@@ -133,7 +133,7 @@ describe("가게별 담을 목록", () => {
       expect(naver.items[1]).toMatchObject({ name: "MPU6050 가속도 센서", qty: 2, seller: "othershop" });
       // 40가닥 묶음 하나면 20가닥을 채운다
       expect(devicemart.items[0]).toMatchObject({ name: "점퍼선 암-암", qty: 1 });
-      expect(made.unlinked).toEqual([{ key: partKey("리튬 배터리 500mAh"), name: "리튬 배터리 500mAh", qty: 1, search: "리튬 배터리 500mAh" }]);
+      expect(made.unlinked).toEqual([{ key: partKey("리튬 배터리 500mAh"), name: "리튬 배터리 500mAh", qty: 1, search: "리튬 배터리 500mAh", estKRW: expect.anything() }]);
       // 확장 프로그램에는 화면용 값(가격, 결과)을 보내지 않는다
       expect(Object.keys(jobForExtension(naver).items[0]).sort()).toEqual(["key", "name", "options", "qty", "refs", "seller", "title", "url"]);
 

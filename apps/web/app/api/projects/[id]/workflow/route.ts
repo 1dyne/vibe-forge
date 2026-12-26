@@ -46,6 +46,8 @@ const Input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("detail_request"), step: z.number().int().min(1).max(20), level: z.enum(["beginner", "micro"]) }),
   z.object({ action: z.literal("choose_finish"), route: z.enum(["own_tool", "easy_tool", "learn", "outsource", "hand_finish", "makerspace", "simplify"]) }),
   z.object({ action: z.literal("reset_stage"), stage: z.enum(["product_form", "plan"]) }),
+  // 대장이 보내려던 사전 조사를 사람이 건너뛴다(조사하기는 대화로 간다: /api/helper/chat의 research)
+  z.object({ action: z.literal("research_skip") }),
   z.object({ action: z.literal("safety_ack"), itemId: z.string().max(32) }),
   // 빌드 시작 앞에서 보여 준 안전 목록을 사람이 한 번에 확인한다. 화면에 보인 항목만 보낸다
   z.object({ action: z.literal("safety_confirm"), itemIds: z.array(z.string().max(32)).min(1).max(60) }),
@@ -152,6 +154,9 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         const what = input.target === "form" ? "완성품 형태" : "하우징 계획";
         p.messages.push({ id: randomUUID(), role: "user", channel: "main", shared: true, createdAt: now, text: `${what}의 '다시 확인 필요'를 확인했어요.\n${reasons.map((r) => `- ${r}`).join("\n")}` });
         pushActivity(p, { source: "person", title: `${what} 다시 확인함` });
+      } else if (input.action === "research_skip") {
+        delete p.researchAsk;
+        pushActivity(p, { source: "person", title: "사전 조사 건너뜀" });
       } else if (input.action === "safety_ack") {
         const [item] = confirmSafety(p, [input.itemId], now);
         if (!item) throw new Error("안전 항목을 찾을 수 없어요.");

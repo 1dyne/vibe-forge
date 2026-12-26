@@ -76,6 +76,8 @@ export type GuideStep = {
   regionId?: string;
   /** 어디서 나온 단계인지: 회로 기록에서 서버가 만듦 / 달그락이 쓴 조립 가이드 / 막혔을 때 끼움 */
   origin: "circuit" | "assembly" | "housing" | "tests" | "fix";
+  /** 조립의 두 걸음: bench = 책상 위에서 잇고 켜 보기(몸체에 넣기 전), body = 몸체를 만들고 그 안에 넣기 */
+  phase?: "bench" | "body";
   /** 미리 해 둔 단계 (가져온 부품에 이미 돼 있다) */
   prepared?: boolean;
   /** 고치기 단계: 어느 막힘에서 나왔는지 */

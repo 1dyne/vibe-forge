@@ -11,6 +11,8 @@ export type ToolContext = {
   /** 웹 안의 AI 턴이 열린 프로젝트. 있으면 그 턴은 이 프로젝트에만 쓴다(다른 프로젝트의 쓰기 도구는 거절). 프로젝트 없이 시작한 턴은 null */
   turnProjectId?: string | null;
   /** 웹 안의 AI 턴에서만 있다: 조수를 보내 사전 조사를 하고 그 비용을 이 턴에 더한다. lib/web-ai/research.ts */
+  /** 사람이 이번 턴에서 사전 조사를 하기로 했다(화면의 '조사하기' 단추). 없으면 사용자 몫의 조사는 먼저 묻고 보낸다 */
+  researchConsent?: boolean;
   research?: (ask: import("./web-ai/research").ResearchAsk) => Promise<import("./web-ai/research").ResearchOutcome>;
 };
 export type ToolResult = { text: string; data?: unknown };

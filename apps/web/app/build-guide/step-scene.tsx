@@ -162,15 +162,20 @@ export default function StepPicture({ scene, step, picture, projectId, concepts,
   const hasShape = !!shape?.record?.bodies.length || (!!concept && wantsBody);
   // 3D를 쓸 수 있는지 알기 전(첫 그리기)과 외형 기록을 읽는 동안에는 그림 한 장을 먼저 보인다
   const how = webgl == null ? "picture" : pickRenderer(step, { webgl: webgl && !failed, hasKit: !!scene?.kit, hasShape });
-  const three = how === "bench" || how === "body";
+  // 외형 기록이 없는 몸체 단계: 하우징 계획의 도형을 씌우는 책상 장면으로 보인다 (그림 한 장보다 낫다)
+  const altAt = step && wantsBody && how === "picture" && webgl && !failed && shape && scene?.alt ? scene.alt.index[step.stepId] : undefined;
+  const altScene = useMemo(() => (scene?.alt ? { ...scene, kit: scene.alt.kit } : null), [scene]);
+  const altStep = useMemo(() => (step && altAt != null ? { ...step, bench: altAt, labels: [], focus: [] } : null), [step, altAt]);
+  const three = how === "bench" || how === "body" || !!altStep;
 
   return (
-    <div className={s.picture} data-how={how} data-big={big && three}>
+    <div className={s.picture} data-how={altStep ? "bench" : how} data-big={big && three}>
+      {altStep && altScene && <BenchStage scene={altScene} step={altStep} big={big} onFail={() => setFailed(true)} />}
       {how === "bench" && <BenchStage scene={scene!} step={step!} big={big} onFail={() => setFailed(true)} />}
       {how === "flat" && <FlatStage scene={scene!} step={step!} />}
       {how === "body" && <BodyStage shape={shape} concept={concept} step={step!} projectId={projectId ?? ""} regions={regions ?? []} inner={scene?.inner ?? []} onFail={() => setFailed(true)} />}
       {/* 그림은 서버가 회로 기록에서 만든 SVG다(글자는 모두 이스케이프됨, 바깥 그림 없음) */}
-      {how === "picture" && <div className={s.svg} dangerouslySetInnerHTML={{ __html: picture }} />}
+      {how === "picture" && !altStep && <div className={s.svg} dangerouslySetInnerHTML={{ __html: picture }} />}
       {three && (big
         ? <button type="button" className={s.sceneClose} onClick={() => setBig(false)} aria-label="닫기"><IconClose /></button>
         : <button type="button" className={s.sceneBig} onClick={() => setBig(true)}><IconBig />크게 보기</button>)}

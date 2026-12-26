@@ -43,18 +43,18 @@ export function stageCardFor(project: Pick<LocalProject, "idea" | "buildPlan"> |
     kind, title: "만들기 전에, 함께 확인할 것",
     description: "화면 안에서 도는 것을 만드시네요. 무엇을 어디서 쓰는지와 코딩 경험을 알려주세요. 경험은 설명을 맞추는 데만 써요.",
     checklist: [{ key: "whatToMake", label: "무엇을 만드는지" }, { key: "whereToRun", label: "어디서 쓰는지 (휴대폰·컴퓨터)" }, { key: "codingExperience", label: "코딩 경험" }],
-    action: "코딩 경험 알려주기", nextSentence: "어떤 화면부터 만들지 같이 정하자", readyHint: "준비가 되면 “어떤 화면부터 만들지 같이 정하자”라고 말해주세요."
+    action: "코딩 경험 알려주기", nextSentence: "어떤 화면부터 만들지 같이 정해요", readyHint: "준비가 되면 “어떤 화면부터 만들지 같이 정해요”라고 말해주세요."
   };
   if (kind === "unknown") return {
     kind, title: "먼저, 무엇을 만드는지",
     description: "손에 잡히는 물건인지, 화면 안에서 도는 것인지에 따라 가는 길이 달라요. 대장 달그락에게 만들고 싶은 것을 조금 더 들려주세요.",
     checklist: [{ key: "whatToMake", label: "무엇을 만드는지" }],
-    action: "가진 장비·경험 알려주기", nextSentence: "이게 물건인지 앱인지부터 같이 정하자", readyHint: "대장 달그락이 먼저 물어볼 거예요."
+    action: "가진 장비·경험 알려주기", nextSentence: "물건인지 앱인지부터 같이 정해요", readyHint: "대장 달그락이 먼저 물어볼 거예요."
   };
   return {
     kind, title: "설계 전, 함께 확인할 것",
     description: kind === "both" ? "물건과 앱을 함께 만드시네요. 무엇이 어떻게 반응하는지, 가진 도구, 보드에 코드를 올려 본 경험을 알려주세요. 경험은 설명을 맞추는 데만 써요." : "무엇이 어떻게 반응하는지, 가진 도구, 보드에 코드를 올려 본 경험을 알려주세요. 경험은 설명을 맞추는 데만 써요.",
     checklist: [{ key: "coreBehavior", label: "핵심 동작" }, { key: "tools", label: "가진 도구" }, { key: "firmwareExperience", label: "보드에 코드 올려 본 경험" }],
-    action: "체크리스트 작성하기", nextSentence: "체크리스트부터 같이 채워줘", readyHint: "준비가 되면 “완성품이 어떤 모양일지 같이 정하자”라고 말해주세요."
+    action: "체크리스트 작성하기", nextSentence: "체크리스트부터 같이 채워 주세요", readyHint: "준비가 되면 “완성품이 어떤 모양일지 같이 정해요”라고 말해주세요."
   };
 }

@@ -416,3 +416,10 @@
 .action-line span{min-width:0;overflow-wrap:anywhere;font-weight:600}
 .action-line time{flex:none;font-size:11px;opacity:.8}
 .action-line svg{flex:none}
+/* 사전 조사 카드: 값과 두 단추. 사람이 누르기 전에는 조사하지 않는다 */
+.research-ask{margin:8px 0;padding:12px 14px;border:1px solid var(--edge);border-radius:14px;background:var(--card,#fff)}
+.research-ask b{display:block;font-size:14.5px;font-weight:700}
+.research-ask p{margin:4px 0 10px;font-size:13.5px;line-height:1.45;color:var(--ink-soft,#5d6b66)}
+.research-ask-actions{display:flex;gap:8px}
+.research-ask-actions button{flex:1;min-height:44px;border:1px solid var(--edge);border-radius:12px;background:transparent;font-size:14px;font-weight:600;cursor:pointer}
+.research-ask-actions button.primary{border:0;background:var(--mint);color:var(--mint-ink);font-weight:700}

@@ -36,6 +36,41 @@ function netVoltage(net: CircuitNet, ends: Endpoint[], supply: number): number |
   return Number.isFinite(named) ? named : supply;
 }
 
+/** 보드에 이미 들어 있을 수 있는 기능. board: 보드 카드의 글에서 찾는 말, part: 따로 넣은 부품의 글에서 찾는 말 */
+export const BUILT_IN: Array<{ key: string; label: string; board: RegExp; part: RegExp }> = [
+  { key: "camera", label: "카메라", board: /카메라|camera|ov2640|ov5640|ov3660/i, part: /카메라|camera|ov2640|ov5640|ov3660/i },
+  { key: "imu", label: "움직임 센서(IMU)", board: /내장 imu|imu.{0,24}내장|lsm6ds3/i, part: /\bimu\b|mpu-?6050|mpu-?9250|lsm6ds|bno0\d\d|icm-?20948|가속도 센서|자이로/i },
+  { key: "mic", label: "마이크", board: /마이크/i, part: /마이크|microphone|\bmic\b|inmp441|sph0645|max9814/i },
+  { key: "charger", label: "전지 충전 회로", board: /충전 회로 내장/i, part: /tp4056|충전 모듈|충전 보드|충전기 모듈|리튬 충전/i },
+  { key: "sd", label: "microSD 자리", board: /microsd/i, part: /microsd 모듈|sd 카드 모듈|sd카드 모듈|micro ?sd.{0,6}(모듈|리더|어댑터)/i }
+];
+/** 이 보드 카드에 들어 있는 기능(위 표의 key) */
+export function builtInOf(card: PartCard | null): string[] {
+  if (!card || card.type !== "board") return [];
+  const text = [card.model, card.boardCompatibility ?? "", ...(card.interface ?? [])].join(" · ");
+  return BUILT_IN.filter((f) => f.board.test(text)).map((f) => f.key);
+}
+
+/** 보드에 이미 들어 있는 기능을 따로 또 넣은 부품(ref → 사람에게 할 말). 살 것에서 뺀다(lib/sourcing.ts) */
+export function builtInDuplicates(components: CircuitComponent[]): Map<string, { message: string; evidence: string }> {
+  const out = new Map<string, { message: string; evidence: string }>();
+  const boards = components.filter((c) => findCard(c.catalogId)?.type === "board" || c.type === "controller");
+  const boardRefs = new Set(boards.map((b) => b.ref));
+  for (const board of boards) {
+    const has = builtInOf(findCard(board.catalogId));
+    if (!has.length) continue;
+    for (const component of components) {
+      if (boardRefs.has(component.ref) || out.has(component.ref)) continue;
+      const text = `${component.type} ${component.valueOrModel} ${findCard(component.catalogId)?.model ?? ""}`;
+      // 보드의 것 말고 하나를 더 쓰겠다고 까닭에 적었으면 그대로 둔다(카메라 두 대, 팔에 붙이는 둘째 센서)
+      if (/두 번째|둘째|추가로|하나 더|보드 것 말고|외장|별도/.test(component.reason)) continue;
+      const hit = BUILT_IN.find((f) => has.includes(f.key) && f.part.test(text));
+      if (hit) out.set(component.ref, { message: `${board.valueOrModel} 보드에 ${hit.label}가 이미 들어 있어요. ${component.valueOrModel}는 따로 사지 않아도 돼요.`, evidence: `board=${board.ref} builtIn=${hit.key}` });
+    }
+  }
+  return out;
+}
+
 export function evaluateRules(components: CircuitComponent[], nets: CircuitNet[], supplyVoltage: number): RuleFinding[] {
   const findings: RuleFinding[] = [];
   const add = (ruleId: string, severity: Severity, affectedRefs: string[], message: string, evidence: string) => findings.push({ ruleId, severity, affectedRefs, message, evidence });
@@ -51,6 +86,9 @@ export function evaluateRules(components: CircuitComponent[], nets: CircuitNet[]
   // 보드가 여럿이면(모터 보드 + 리눅스 컴퓨터) 보드마다 따로 본다. 첫 보드 하나만 보면 둘째 보드를 부품처럼 다뤄 엉뚱한 참고가 나온다.
   const boardRefs = new Set(boards.map((b) => b.ref));
   const primary = boards[0];
+
+  // 보드에 이미 들어 있는 기능을 따로 또 넣었다(카메라가 달린 보드에 카메라 모듈). 살 것에서 빼고, 왜 그런지 말한다.
+  for (const [ref, hit] of builtInDuplicates(components)) add("BUILTIN_DUPLICATE", "warning", [ref], hit.message, hit.evidence);
 
   // Card coverage.
   for (const component of components) {

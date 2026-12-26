@@ -100,6 +100,16 @@ export function gateState(p: LocalProject): GateState {
   if (!p.buildStart || hasDesign(p)) return "legacy";
   return analysisOf(p) ? "need_person" : "need_analysis";
 }
+/**
+ * 다음에 보내는 말이 분석을 만드는 무거운 턴인가: 분석이 아직 없고, 대장이 마지막 말에서 먼저 물을 것을 물었다.
+ * 화면은 보내기 전에 값과 시간의 어림을 보이고(app/helper-composer.tsx), 서버는 걸음 표시와 표본을 이 종류로 남긴다.
+ */
+export function awaitingFirstAnswers(p: Pick<LocalProject, "messages" | "buildStart" | "scope" | "existingDevice"> & Partial<LocalProject>): boolean {
+  if (gateState(p as LocalProject) !== "need_analysis") return false;
+  // 방금 보낸 내 말이 이미 기록에 있어도 같다: 대장의 마지막 말을 본다
+  const last = [...p.messages].reverse().find((m) => (m.channel ?? "main") === "main" && m.role === "assistant");
+  return !!last && /[?？]/.test(last.text);
+}
 export const gateOpen = (p: LocalProject) => { const s = gateState(p); return s === "started" || s === "legacy"; };
 
 /**

@@ -1042,7 +1042,9 @@ export async function createBench(el: HTMLElement, kit: BenchKit, opts: { hue: n
   // ── 단계 맞춤: 이 단계가 손대는 부품·핀·전선의 상자에 카메라를 맞춘다 (lib/bench/focus.ts) ──
   // 트레이에서 날아오는 자리는 넣지 않는다: 그러면 책상 전체로 물러나 부품이 화면의 몇 %가 된다.
   const boxAtFinal = (p: PartRec): T.Box3 => {
-    if (!p.final || p.def.kind === "housing_shape") { p.obj.updateMatrixWorld(true); return new three.Box3().setFromObject(p.obj); }
+    if (!p.final) { p.obj.updateMatrixWorld(true); return new three.Box3().setFromObject(p.obj); }
+    // 하우징 조각도 씌워질 자리로 맞춘다: 날아오기 전 자리(책상 옆)에 맞추면 씌운 모습이 화면 밖으로 나간다
+    if (p.def.kind === "housing_shape") { const [sx, sy, sz] = p.def.spec?.sizeMm ?? [20, 20, 20]; return new three.Box3().setFromCenterAndSize(p.final.p, new three.Vector3(sx, sz, sy)); }
     const sp = p.obj.position.clone(), sq = p.obj.quaternion.clone();
     setPose(p.obj, p.final); p.obj.updateMatrixWorld(true);
     const b = new three.Box3().setFromObject(p.obj);

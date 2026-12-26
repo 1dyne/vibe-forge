@@ -39,6 +39,8 @@
 .kind { width: 34px; height: 34px; border-radius: 10px; background: var(--soft); color: var(--mint-deep); display: grid; place-items: center; flex: none; }
 .stepHead h2 { margin: 0; font-size: 19px; line-height: 1.25; font-weight: 700; letter-spacing: -0.01em; }
 .count { margin-left: auto; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.phase { font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 2px 8px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.phaseRow { list-style: none; padding: 10px 0 4px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
 .badge { font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 2px 8px; background: var(--warn-bg); color: var(--warn); display: inline-flex; gap: 4px; align-items: center; }
 .picture { background: var(--bgd-bg); border-block: 1px solid var(--line); position: relative; }
 .svg svg { display: block; width: 100%; height: auto; max-height: 46vh; }

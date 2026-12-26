@@ -543,3 +543,13 @@ Opus 5.5의 값(읽기 0.2, 5분 쓰기 5)을 넣으면 조건 2는 `덜어 낸 
 - 조각의 합 + 내역 없음 = 실제로 뺀 금액이에요. 반올림 차이와, 그때와 지금의 값표가 달라 생기는 차이는 기타에 그대로 둬요. 토큰 기록이 없는 줄은 어림하지 않고 내역 없음으로 세요.
 - 새 장부 줄에는 값표를 찾은 모델 이름(`model`)과 조수의 몫(`research`)이 남아요. 예전 줄에는 없어서 지금 설정된 모델의 값표로 봐요.
 - 보이는 곳: 내 계정 → AI 연결의 잔액 아래(`/api/me/ai-path`의 `usage`). 운영자는 `GET /api/admin/users/{id}/credit`의 `usage`로 같은 계산을 받아요(운영자 화면에는 아직 그리지 않았어요).
+
+## 비용을 누가 내는가 · 조사 동의 · 자리 기다림 (새 프로젝트 2차 수정)
+
+- `WEB_AI_SHARED_READS=operator|user` (기본 operator): 모든 사람이 똑같이 읽는 공용 앞부분(도구·고정 안내문)의 캐시 읽기 값은 달그락이 낸다. 사람에게는 자기 대화와 답의 값만 받는다. `user`로 두면 예전처럼 전부 사람이 낸다. 달그락 몫은 장부의 shared에 쌓인다.
+- 답이 없는 턴(글도 없고 기록을 바꾼 도구도 없음)은 받지 않는다. 그 값은 달그락 몫으로 옮긴다. 잔액이 모자라 시작하지 못한 턴은 '시작할 수 없어요' 한 줄을 보인다.
+- 사전 조사: 사람 몫 조사는 먼저 묻는다(`WEB_AI_RESEARCH_CONSENT=ask|off`, 기본 ask). 화면에 "사전 조사 약 N원 · 1~2분 · 조사하기/건너뛰기"가 뜨고, 누른 뒤에만 보낸다. 실패한 조사는 받지 않는다. 건강·안전 분야 조사는 `WEB_AI_RESEARCH_HEALTH_PAID_BY=operator|user`(기본 operator). 한 번의 상한 `WEB_AI_RESEARCH_MAX_USD` 기본 0.3, 검색 3회·읽기 2회, 턴마다 1번.
+- 하루 한도가 다른 사람의 진행 중인 답 때문에만 찼을 때는 `spend_wait`(503, retryAfterSec)로 답하고 화면이 스스로 다시 보낸다. 진짜 하루 한도(`spend_cap`)와 글이 다르다.
+- 턴 종류별 어림(analysis·design·code·turn): 실제로 쓴 값과 시간을 장부에 모아 3건 이상이면 가운데 범위(p25~p75)를 쓰고, 그 전에는 기본값을 쓴다(lib/web-ai/turn-estimate.ts).
+- 부품 구매처(`record_part_source`): 상점의 상품 주소와 값만 받는다. 문서·검색 주소는 거절하고, 데이터시트는 `kind: "datasheet"`로 따로 남긴다. 보드에 이미 들어 있는 기능의 부품은 '가진 것'으로 센다(lib/parts/rules.ts builtInDuplicates).
+- 어림을 다시 뽑아 보려면 `npx tsx scripts/replay-new-project.mts`.

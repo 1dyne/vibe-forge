@@ -26,6 +26,7 @@ import { sharedPrefixEstimate, systemBlocks, toolList } from "../apps/web/lib/we
 import { serverTurnDone, setWebAiModelFactory } from "../apps/web/lib/web-ai/server-turn";
 import { SpendDenied, reserve, resetSpendMemory, settle, spendSummary } from "../apps/web/lib/web-ai/spend-guard";
 import type { LocalProject } from "../apps/web/lib/project-types";
+import { DESIGN_RUN_STALE_MS, designStalled, primaryFor, whereLine } from "../apps/web/lib/forge-tabs";
 
 // 웹 안의 AI(서버에서 도는 도구 고리)를 모델 자리만 가짜로 세우고 한 바퀴 돈다.
 // 도구 실행, 거절 뒤 스스로 고침, 상한, 잔액 차감, 잔액 부족, 전체 상한, 사람만 하는 일은 못 함.
@@ -50,7 +51,7 @@ beforeAll(async () => {
   vi.stubEnv("WEB_AI_PRICE_CACHE_WRITE_PER_M", String(PRICE.cacheWrite));
 });
 afterAll(async () => { setWebAiModelFactory(null); vi.unstubAllEnvs(); await rm(folder, { recursive: true, force: true }); });
-beforeEach(() => { resetRateLimits(); resetHelperRelay(); resetSpendMemory(); setWebAiModelFactory(null); });
+beforeEach(() => { delete process.env.WEB_AI_SHARED_READS; resetRateLimits(); resetHelperRelay(); resetSpendMemory(); setWebAiModelFactory(null); });
 
 const seed = async () => JSON.parse(await readFile(path.join(__dirname, "..", "apps", "web", "lib", "bench", "sam-seed.json"), "utf8")) as { calls: Array<{ tool: string; args: Record<string, unknown> }> };
 let rpc = 0;
@@ -241,7 +242,7 @@ describe("웹 안의 AI · 도구 고리", () => {
     expect(cut.events.filter((e) => e.type === "delta").map((e) => e.text).join("")).not.toMatch(/[A-Za-z]{3,}/);
     const staged = cut.events.filter((e) => e.type === "status" && e.stage).map((e) => e.stage as string);
     expect(staged).toEqual(expect.arrayContaining(["부품 고르는 중 2/7", "모양 잡는 중 3/7", "설계도 쓰는 중 4/7", "회로 그리는 중 5/7"]));
-    expect(cut.events.find((e) => e.type === "status" && e.eta).eta).toBe("보통 3~6분");
+    expect(cut.events.find((e) => e.type === "status" && e.eta).eta).toBe("보통 3~4분");
     // 지금 프로젝트 상태는 서버가 붙여 줬고(모델이 get_project를 부르지 않아도 된다), 저장 도구의 결과에는 프로젝트 요약이 없다
     const sent = JSON.stringify(first.calls[0].messages.at(-1));
     expect(sent).toContain("달그락 서버가 붙인 지금 프로젝트 상태");
@@ -362,6 +363,63 @@ describe("웹 안의 AI · 도구 고리", () => {
     expect(summary.alerts[0]).toMatchObject({ kind: "day_cap" });
   });
 
+  it("답 없이 금액 때문에 멈춘 턴은 값을 받지 않고, '이어서 할까요?' 대신 시작하지 못한 까닭을 말한다(잔액이 적을 때의 되풀이)", async () => {
+    const web = await person("잔액 조금 남음");
+    await ensureStartCredit(web.userId);
+    const all = (await balanceOf(web.userId)).balanceUsd;
+    await addCredit(web.userId, -(all - 0.3), "시험", "operator");
+    for (const text of ["이어서 해 주세요", "이어서 해 주세요"]) {
+      // 첫 호출이 프로젝트만 읽고(답 없음) 남은 잔액을 거의 다 쓴다: 다음 호출을 부를 수 없어 멈춘다
+      setWebAiModelFactory(() => scriptedModel([{ tools: [{ name: "get_project", input: { projectId: web.projectId } }], usage: { input: 140_000, output: 500 } }, { text: "여기까지 못 온다" }]));
+      const { status, events } = await say(web.token, { projectId: web.projectId, text, channel: "main" });
+      expect(status).toBe(200);
+      const answer = events.filter((e) => e.type === "done" || e.type === "result").at(-1)?.text ?? JSON.stringify(events.at(-1));
+      expect(answer).toContain("비용이 들지 않았어요");
+      expect(answer).not.toContain("이어서 할까요");
+      expect((await balanceOf(web.userId)).balanceUsd).toBeCloseTo(0.3, 6);
+    }
+    // 쓴 값은 운영자 장부에 운영자 몫으로 남는다
+    expect((await spendSummary()).today).toBeGreaterThan(0);
+  });
+
+  it("다른 턴들이 잡아 둔 금액 때문에 자리가 없으면 '상한'이 아니라 '잠깐 자리 없음'으로 알리고, 운영자 기록을 남기지 않는다. 설계 받기였다면 다시 누를 수 있게 남긴다", async () => {
+    const web = await person("자리 없음");
+    await mcp(web.token, "set_project_scope", JSON.parse(JSON.stringify((await seed()).calls.find((c) => c.tool === "set_project_scope")!.args).replaceAll("$PROJECT", web.projectId)));
+    await pressBuildStart(web.token, web.projectId);
+    const alertsBefore = (await spendSummary()).alerts.length;
+    setWebAiModelFactory(() => scriptedModel([{ text: "네" }]));
+    const other = await reserve("someone-else", 4.6);
+    vi.stubEnv("WEB_AI_SPEND_CAP_DAY_USD", "5");
+    const { status, sent } = await say(web.token, { projectId: web.projectId, text: "조립 설명서를 만들어 주세요", channel: "main", instruction: true, button: true });
+    expect(status).toBe(503);
+    expect(sent.code).toBe("spend_wait");
+    expect(sent.error).toContain("앞에 1건");
+    expect(sent.retryAfterSec).toBeGreaterThan(0);
+    expect((await spendSummary()).alerts).toHaveLength(alertsBefore);
+    // 화면: '설계 중'으로 잠기지 않고 다시 누를 단추가 있다
+    expect(sent.project.designRun).toMatchObject({ unstarted: true });
+    expect(primaryFor(sent.project, "imagine")).toMatchObject({ label: "설계 받기", act: "resume", disabled: false });
+    expect(whereLine(sent.project, "imagine")).toBe("설계 시작 전");
+    // 그 말은 대화에 남지 않는다(답 없이 쌓이지 않게)
+    expect(sent.project.messages.some((m: any) => m.text === "조립 설명서를 만들어 주세요")).toBe(false);
+    await settle(other, 0);
+    vi.stubEnv("WEB_AI_SPEND_CAP_DAY_USD", "");
+    expect((await say(web.token, { projectId: web.projectId, text: "조립 설명서를 만들어 주세요", channel: "main", instruction: true, button: true })).status).toBe(200);
+  });
+
+  it("설계 받기를 눌렀는데 설계가 돌지 않으면(시작 기록이 없거나 오래 멈췄다) '설계 중'으로 두지 않는다", async () => {
+    const web = await person("멈춘 설계");
+    await mcp(web.token, "set_project_scope", JSON.parse(JSON.stringify((await seed()).calls.find((c) => c.tool === "set_project_scope")!.args).replaceAll("$PROJECT", web.projectId)));
+    await pressBuildStart(web.token, web.projectId);
+    const p = (await getProjectAs(web)) as LocalProject;
+    expect(designStalled(p)).toBe(true);
+    expect(primaryFor(p, "imagine")).toMatchObject({ label: "설계 받기", act: "resume", disabled: false });
+    const running = { ...p, designRun: { state: "running" as const, left: ["완성품 형태"], at: new Date().toISOString() } };
+    expect(designStalled(running)).toBe(false);
+    expect(whereLine(running, "imagine")).toBe("설계 중");
+    expect(designStalled(running, Date.now() + DESIGN_RUN_STALE_MS + 1000)).toBe(true);
+  });
+
   it("계정당 한 번에 한 턴, 짧은 시간에 너무 많이는 못 한다", async () => {
     const ticket = await reserve("u-rate", 0);
     await expect(reserve("u-rate", 0)).rejects.toMatchObject({ code: "busy" });
@@ -383,6 +441,8 @@ describe("웹 안의 AI · 도구 고리", () => {
     afterEach(() => { vi.stubEnv("WEB_AI_PRICE_INPUT_PER_M", String(PRICE.input)); vi.stubEnv("WEB_AI_PRICE_OUTPUT_PER_M", String(PRICE.output)); vi.stubEnv("WEB_AI_PRICE_CACHE_READ_PER_M", String(PRICE.cacheRead)); vi.stubEnv("WEB_AI_PRICE_CACHE_WRITE_PER_M", String(PRICE.cacheWrite)); vi.stubEnv("WEB_AI_MAX_TURN_USD", ""); });
 
     it("캐시가 식어 있고 잔액이 2달러, 상한은 기본값: 턴이 돈다. 사용자는 자기 몫만 낸다", async () => {
+    // 이 테스트는 공용 읽기를 사용자가 내던 예전 나눔(WEB_AI_SHARED_READS=user)을 본다. 기본(operator)은 tests/web-ai-shared-reads.test.ts
+    process.env.WEB_AI_SHARED_READS = "user";
       useOps();
       const p = await person("쉬었다 옴");
       await ensureStartCredit(p.userId);
@@ -395,6 +455,7 @@ describe("웹 안의 AI · 도구 고리", () => {
       const warm = { input: 0, output: 900, cacheRead: 123_000, cacheWrite: 2500 };
       const model = scriptedModel([{ tools: [{ name: "get_project", input: { projectId: p.projectId } }], usage: cold }, { text: "이어서 할게요. 지금은 아이디어를 정리하는 단계예요.", usage: warm }]);
       setWebAiModelFactory(() => model);
+      const sharedBefore = (await spendSummary()).sharedToday;
       const { status, events } = await say(p.token, { projectId: p.projectId, text: "이어서 해 주세요", channel: "main" });
       expect(status).toBe(200);
       expect(model.calls).toHaveLength(2);
@@ -408,7 +469,7 @@ describe("웹 안의 AI · 도구 고리", () => {
       expect(mine).toBeLessThan(0.13);
       expect((await balanceOf(p.userId)).balanceUsd).toBeCloseTo(2 - mine, 6);
       // 운영자 몫은 공용 캐시 쓰기로
-      expect((await spendSummary()).sharedToday).toBeCloseTo(118_000 * (OPS.input * 2 - OPS.cacheRead) / 1e6, 6);
+      expect((await spendSummary()).sharedToday - sharedBefore).toBeCloseTo(118_000 * (OPS.input * 2 - OPS.cacheRead) / 1e6, 6);
     });
 
     it("예전 방식(공용 앞부분을 쓰는 값까지 사용자의 어림에 넣기)이면 같은 턴이 모델을 한 번도 부르지 못한다", async () => {
@@ -465,6 +526,8 @@ describe("웹 안의 AI · 도구 고리", () => {
   });
 
   it("캐시가 식어 있던 첫 턴: 공용 캐시 쓰기는 운영자가 내고, 시작 한도 1달러인 새 계정도 답을 받는다", async () => {
+    // 이 테스트는 공용 읽기를 사용자가 내던 예전 나눔(WEB_AI_SHARED_READS=user)을 본다. 기본(operator)은 tests/web-ai-shared-reads.test.ts
+    process.env.WEB_AI_SHARED_READS = "user";
     const p = await person("첫 턴");
     expect((await ensureStartCredit(p.userId)).balanceUsd).toBe(1);
     // 실제로 잰 첫 턴의 모양: 앞부분 1시간 쓰기 180,000 + 이 사람의 대화 5분 쓰기 4,800 + 출력 1,850.
@@ -499,7 +562,7 @@ describe("웹 안의 AI · 도구 고리", () => {
     expect(next.events.find((e) => e.type === "usage").usd).toBeCloseTo(mine, 6);
   });
 
-  it("모델이 중간에 실패해도 그때까지 쓴 비용은 빼고, 사람에게 알린다", async () => {
+  it("모델이 중간에 실패해 답이 없으면 사람에게 값을 받지 않고(운영자 몫으로 적고), 사람에게 알린다. 한 말이나 저장한 것이 있으면 그때까지 쓴 비용은 뺀다", async () => {
     const web = await person("실패");
     setWebAiModelFactory(() => scriptedModel([{ tools: [{ name: "get_project", input: { projectId: web.projectId } }], usage: { input: 1000, output: 200 } }, { fail: "overloaded" }]));
     await say(web.token, { projectId: web.projectId, text: "처음", channel: "main" }).catch(() => null);
@@ -507,6 +570,11 @@ describe("웹 안의 AI · 도구 고리", () => {
     setWebAiModelFactory(() => scriptedModel([{ tools: [{ name: "get_project", input: { projectId: web.projectId } }], usage: { input: 1000, output: 200 } }, { fail: "overloaded" }]));
     const { events } = await say(web.token, { projectId: web.projectId, text: "다시 해 주세요", channel: "main" });
     expect(events.at(-1)).toMatchObject({ type: "error", code: "web_ai_failed" });
+    // 읽기만 하다 실패했다: 답이 없으니 잔액은 그대로
+    expect((await balanceOf(web.userId)).balanceUsd).toBeCloseTo(before, 6);
+    // 말을 하다가 실패했으면 그때까지 쓴 만큼은 뺀다
+    setWebAiModelFactory(() => scriptedModel([{ text: "프로젝트를 읽어 볼게요.", tools: [{ name: "get_project", input: { projectId: web.projectId } }], usage: { input: 1000, output: 200 } }, { fail: "overloaded" }]));
+    await say(web.token, { projectId: web.projectId, text: "한 번 더요", channel: "main" });
     expect((await balanceOf(web.userId)).balanceUsd).toBeCloseTo(before - costUsd(PRICE, { input: 1000, output: 200, cacheRead: 0, cacheWrite: 0 }), 6);
   });
 });

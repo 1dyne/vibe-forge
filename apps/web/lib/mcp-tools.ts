@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { sourceKind } from "./cart-shops";
 import { MAX_COMPONENTS, MAX_FEATURES, MAX_INTERNALS, MAX_NETS, MAX_SHAPES } from "./limits";
 import { DUMMY_NOTE } from "./assets/types";
 import { z } from "zod";
@@ -1841,7 +1842,9 @@ TOOLS.push(
       }
       // 고정 방법·순서·도구: 구조화된 동작을 하우징 계획과 준비물에 대조한다
       const profile = workflowFor(project).profile;
-      const plan = checkAssemblyPlan(guide, { housing: project.housing ?? null, tools: profile?.tools ?? null, toolsConfirmed: !!profile?.toolsConfirmed, cutHoles: requiredOpenings(project.productForm).length });
+      const joinBy = project.buildPlan?.connection.method;
+      const solderless = !!joinBy && !["solder", "perfboard", "pcb"].includes(joinBy) && !(project.build?.blueprint.components ?? []).some((c) => c.connection === "solder");
+      const plan = checkAssemblyPlan(guide, { solderless, housing: project.housing ?? null, tools: profile?.tools ?? null, toolsConfirmed: !!profile?.toolsConfirmed, cutHoles: requiredOpenings(project.productForm).length });
       const planBlocked = plan.findings.filter((f) => f.severity === "blocked");
       if (planBlocked.length) throw new ToolError(`조립 가이드를 저장하지 못했어요. 순서나 고정 방법이 맞지 않아요: ${planBlocked.slice(0, 6).map((f) => f.message).join(" / ")}`);
       const planNotes = [...plan.findings.filter((f) => f.severity === "warning").map((f) => f.message), ...plan.skipped];
@@ -1961,20 +1964,26 @@ TOOLS.push(
   },
   {
     name: "record_part_source", title: "부품 출처 기록",
-    description: "웹 검색이나 사용자가 준 링크로 찾은 부품 정보(판매처·데이터시트)를 회로 부품(ref)에 기록한다. 가격은 검색 시점 기준이다. 실제로 확인한 링크만 기록한다.",
-    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "ref", "url", "title"], properties: { projectId, ref: { type: "string", description: "회로 부품 ref (예: U1, S1). 회로 제출 전이면 임시 이름도 가능" }, url: { type: "string", description: "출처 링크 (http/https)" }, title: { type: "string", description: "상품명 또는 문서 제목" }, price: { type: "string", description: "보인 가격과 통화 (예: 3,900원). 모르면 생략" }, options: { type: "array", maxItems: 4, items: { type: "string" }, description: "장바구니에 담을 때 골라야 하는 옵션 값. 상품 페이지의 옵션 칸 순서대로, 페이지에 적힌 말 그대로 (예: [\"3.3V\", \"핀헤더 포함\"]). 옵션이 없는 상품이면 생략" }, packQty: { type: "number", description: "이 상품 하나에 든 개수 (10개입이면 10). 한 개씩 파는 상품이면 생략" }, note: { type: "string", description: "전압·핀 호환성, 대체품 등 메모" } } },
+    description: "웹 검색이나 사용자가 준 링크로 찾은 부품의 살 곳을 회로 부품(ref)에 기록한다. 살 곳은 한국에서 주문할 수 있는 가게의 상품 주소여야 한다(디바이스마트, 엘레파츠, 아이씨뱅큐, 메카솔루션, 네이버 스마트스토어, 쿠팡. 그 밖의 가게는 상품 값이 보일 때만). 검색 결과 쪽이나 제조사 설명서·위키·데이터시트 주소는 살 곳으로 받지 않는다: 자료로 남기려면 kind를 datasheet로 보낸다. 가격은 검색 시점 기준이다. 실제로 확인한 링크만 기록한다.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "ref", "url", "title"], properties: { projectId, ref: { type: "string", description: "회로 부품 ref (예: U1, S1). 회로 제출 전이면 임시 이름도 가능" }, url: { type: "string", description: "출처 링크 (http/https)" }, title: { type: "string", description: "상품명 또는 문서 제목" }, price: { type: "string", description: "보인 가격과 통화 (예: 3,900원). 아는 가게가 아니면 꼭 넣는다" }, kind: { type: "string", enum: ["shop", "datasheet"], description: "shop(기본) = 살 곳, datasheet = 자료(데이터시트·설명서). 자료는 장바구니에 쓰지 않는다" }, options: { type: "array", maxItems: 4, items: { type: "string" }, description: "장바구니에 담을 때 골라야 하는 옵션 값. 상품 페이지의 옵션 칸 순서대로, 페이지에 적힌 말 그대로 (예: [\"3.3V\", \"핀헤더 포함\"]). 옵션이 없는 상품이면 생략" }, packQty: { type: "number", description: "이 상품 하나에 든 개수 (10개입이면 10). 한 개씩 파는 상품이면 생략" }, note: { type: "string", description: "전압·핀 호환성, 대체품 등 메모" } } },
     run: async (input, context) => {
-      const { projectId: id, ref, url, title, price, note, options, packQty } = z.object({ projectId: z.string().uuid(), ref: z.string().min(1).max(40), url: z.string().url().max(600).refine((value) => /^https?:\/\//.test(value), "http/https 링크만 기록해요"), title: z.string().min(1).max(200), price: z.string().max(60).optional(), note: z.string().max(500).default(""), options: z.array(z.string().trim().min(1).max(80)).max(4).optional(), packQty: z.number().int().min(1).max(10000).optional() }).strict().parse(input);
+      const { projectId: id, ref, url, title, price, note, options, packQty, kind } = z.object({ kind: z.enum(["shop", "datasheet"]).default("shop"), projectId: z.string().uuid(), ref: z.string().min(1).max(40), url: z.string().url().max(600).refine((value) => /^https?:\/\//.test(value), "http/https 링크만 기록해요"), title: z.string().min(1).max(200), price: z.string().max(60).optional(), note: z.string().max(500).default(""), options: z.array(z.string().trim().min(1).max(80)).max(4).optional(), packQty: z.number().int().min(1).max(10000).optional() }).strict().parse(input);
       await ownedProject(id, context);
+      // 살 곳은 가게의 상품 주소만 받는다. 설명서·검색 결과 쪽을 살 곳으로 적으면 준비 화면이 사람을 가게가 아닌 곳으로 보낸다.
+      const found = sourceKind(url, price);
+      const doc = kind === "datasheet";
+      if (!doc && found !== "shop") throw new ToolError(found === "doc" ? "이 주소는 가게가 아니라 설명서·자료예요. 살 곳으로 기록하지 않았어요. 한국 가게(디바이스마트, 엘레파츠, 아이씨뱅큐, 메카솔루션, 네이버 스마트스토어, 쿠팡)의 상품 주소를 찾아 다시 기록하거나, 자료로 남기려면 kind를 datasheet로 보내 주세요."
+        : found === "search" ? "이 주소는 검색 결과 쪽이에요. 상품 하나의 주소를 기록해 주세요. 찾지 못했으면 기록하지 않고, 사용자에게 찾지 못했다고 말해 주세요."
+        : "아는 가게의 주소가 아니고 값도 없어서 살 곳으로 기록하지 않았어요. 상품 쪽에 보인 값을 price에 넣어 다시 기록하거나, 한국 가게의 상품 주소를 찾아 주세요.");
       const updated = await mutateProject(id, (p) => {
         const w = workflowFor(p);
         const now = new Date().toISOString();
         const sources = (w.partSources ??= {});
-        sources[ref] = [{ url, title, price: price ?? null, checkedAt: now, note, ...(options?.length ? { options } : {}), ...(packQty && packQty > 1 ? { packQty } : {}) }, ...(sources[ref] ?? []).filter((item) => item.url !== url)].slice(0, 5);
+        sources[ref] = [{ url, title, price: price ?? null, checkedAt: now, note, ...(doc ? { doc: true } : {}), ...(options?.length ? { options } : {}), ...(packQty && packQty > 1 ? { packQty } : {}) }, ...(sources[ref] ?? []).filter((item) => item.url !== url)].slice(0, 5);
         w.sharedUpdates.push({ id: randomUUID(), agent: "hw", text: `${ref} 출처: ${title}${price ? ` · ${price} (검색 시점)` : ""} · ${url}${note ? ` · ${note}` : ""}`, createdAt: now });
         p.workflow = w;
       });
-      return stored(updated, context, `${ref} 출처를 기록했어요. 가격·재고는 구매 전 다시 확인해야 해요.`);
+      return stored(updated, context, doc ? `${ref}의 자료를 기록했어요. 살 곳은 아직 없어요.` : `${ref} 출처를 기록했어요. 가격·재고는 구매 전 다시 확인해야 해요.`);
     }
   },
   {

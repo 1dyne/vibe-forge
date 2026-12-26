@@ -23,7 +23,7 @@ describe("프로젝트 종류", () => {
   it("소프트웨어만 만드는 프로젝트에는 도구·보드 경험·회로를 묻지 않는다", () => {
     const card = stageCardFor(p("나 모바일 게임을 만들고 싶어."));
     expect(card.checklist.map((c) => c.label)).toEqual(["무엇을 만드는지", "어디서 쓰는지 (휴대폰·컴퓨터)", "코딩 경험"]);
-    expect(card.nextSentence).toBe("어떤 화면부터 만들지 같이 정하자");
+    expect(card.nextSentence).toBe("어떤 화면부터 만들지 같이 정해요");
     expect(JSON.stringify(card)).not.toMatch(/회로|펌웨어|보유 도구/);
   });
 

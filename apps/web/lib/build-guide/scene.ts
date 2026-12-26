@@ -1,3 +1,4 @@
+import { buildKit, regionOf, spreadOut, type BuildBench } from "../bench/from-build";
 import { guideToKit } from "../bench/from-guide";
 import type { BenchLabel } from "../bench/labels";
 import type { BenchKit, BenchOp, BenchPart, BenchStep } from "../bench/types";
@@ -60,6 +61,8 @@ export type BuildScene = {
   wearable: boolean;
   /** 하우징에 들어가는 부품(실제 크기 mm: 가로·세로·높이). 외형 기록에 부품 자리가 없을 때 넣어 보인다 */
   inner: InnerPart[];
+  /** 외형 기록이 없을 때 몸체 단계를 보일 책상 장면(하우징 계획의 도형을 씌운다). lib/bench/from-build */
+  alt: BuildBench | null;
 };
 export type InnerPart = { ref: string; name: string; kind: "board" | "battery" | "connector" | "display" | "sensor" | "actuator" | "other"; size: [number, number, number] };
 
@@ -112,13 +115,15 @@ const pinLine = (p: GuidePin) => (p.lead ? `${p.partName} ${LEAD_KO[p.label.toUp
 const LEAD_KO: Record<string, string> = { RED: "빨간", 빨강: "빨간", BLK: "검은", BLACK: "검은", 검정: "검은", WHT: "흰", WHITE: "흰", 흰색: "흰", GRN: "초록", GREEN: "초록", 초록: "초록", YEL: "노란", YELLOW: "노란", 노랑: "노란", BLU: "파란", BLUE: "파란", 파랑: "파란" };
 
 /** 단계 종류 → 장면 종류. 단계 자료가 덜 차 있어도(다른 쪽에서 고치는 중) 그림 한 장으로 물러난다 */
-export function sceneKindOf(step: Pick<GuideStep, "kind"> & Partial<Pick<GuideStep, "connections" | "parts" | "check">>, o: { wearable?: boolean; known?: (ref: string) => boolean } = {}): SceneKind {
+export function sceneKindOf(step: Pick<GuideStep, "kind"> & Partial<Pick<GuideStep, "connections" | "parts" | "check" | "phase">>, o: { wearable?: boolean; known?: (ref: string) => boolean } = {}): SceneKind {
   const known = o.known ?? (() => true);
   const connections = (step.connections ?? []).filter((c) => known(c.from.ref) && known(c.to.ref));
   const parts = (step.parts ?? []).filter((p) => known(p.ref));
   const kind: StepKind = step.kind;
   if (kind === "prepare") return parts.length ? "layout" : "picture";
   if (kind === "housing" || kind === "close") return "body";
+  // 달그락이 쓴 몸체 조립 단계(둘째 걸음)에서 선을 잇지 않는 것은 몸체에 넣고 덮는 일이다
+  if (step.phase === "body" && kind === "place" && !connections.length) return "body";
   if (kind === "tryout") return o.wearable ? "worn" : "picture";
   if (kind === "wire" || kind === "solder") return connections.length ? "wiring" : "picture";
   if (kind === "place") return connections.length ? "wiring" : parts.length ? "placing" : "picture";
@@ -229,14 +234,16 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
 
   // 부품 자리: 조립 가이드의 좌표가 이 단계들이 닿는 부품을 모두 담고 있으면 그것을, 아니면 나란히 놓는다
   const wired = new Set(steps.flatMap((s) => [...(s.connections ?? []).flatMap((c) => [c.from.ref, c.to.ref]), ...(s.check?.probes ?? []).flatMap((x) => [x.a.ref, x.b.ref])]));
-  const fromGuide = project.assembly ? guideToKit(project as LocalProject) : null;
+  // 겹쳐 놓인 자리표(완성품 안의 자리)는 책상 위에 나란히 편다
+  const spread = project.assembly?.parts.length ? spreadOut(project.assembly) : null;
+  const fromGuide = spread ? guideToKit({ ...(project as LocalProject), assembly: spread }) : null;
   const guideRefs = new Set((fromGuide?.parts ?? []).map((p) => p.ref));
   let parts: BenchPart[] | null = null;
   let board: BuildScene["board"] = null;
-  if (fromGuide && project.assembly && [...wired].every((r) => guideRefs.has(r))) {
+  if (fromGuide && spread && [...wired].every((r) => guideRefs.has(r))) {
     parts = fromGuide.parts.filter((p) => p.kind !== "housing_shape");
     const catalogOf = (ref: string) => project.build?.blueprint.components.find((c) => c.ref === ref)?.catalogId;
-    board = { base: { kind: project.assembly.base.kind, width: project.assembly.base.width, height: project.assembly.base.height }, parts: project.assembly.parts.map((p) => ({ ref: p.ref, label: p.label, x: p.x, y: p.y, width: p.width, height: p.height, rotation: p.rotation, color: p.color, pins: p.pins, catalogId: p.catalogId ?? catalogOf(p.ref) })) };
+    board = { base: { kind: spread.base.kind, width: spread.base.width, height: spread.base.height }, parts: spread.parts.map((p) => ({ ref: p.ref, label: p.label, x: p.x, y: p.y, width: p.width, height: p.height, rotation: p.rotation, color: p.color, pins: p.pins, catalogId: p.catalogId ?? catalogOf(p.ref) })) };
   } else {
     const auto = autoLayout(project, usedPins);
     if (auto) { parts = partsFromLayout(auto.laid, usedPins, auto.base.base.width, auto.base.base.height); board = auto.base; }
@@ -263,7 +270,7 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
 
   for (const step of steps) {
     const kind = sceneKindOf(step, { wearable, known });
-    const scene: StepScene = { stepId: step.id, kind, bench: null, focus: [], pins: [], labels: [], flat: null, ...(step.regionId ? { regionId: step.regionId } : {}) };
+    const scene: StepScene = { stepId: step.id, kind, bench: null, focus: [], pins: [], labels: [], flat: null, ...(kind === "body" && regionOf(project, step) ? { regionId: regionOf(project, step)! } : {}) };
     const connections = (step.connections ?? []).filter((c) => known(c.from.ref) && known(c.to.ref));
     if (parts && kind === "layout") {
       const all = (step.parts ?? []).filter((p) => known(p.ref));
@@ -345,7 +352,9 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
     if (!size) return [];
     return [{ ref: c.ref, name: flat?.label ?? form?.label ?? c.valueOrModel, kind: KIND[c.type] ?? "other", size }];
   });
-  return { kit, steps: out, board, wearable, inner };
+  let alt: BuildBench | null = null;
+  try { alt = buildKit(project, steps); } catch { alt = null; }
+  return { kit, steps: out, board, wearable, inner, alt };
 }
 
 /** 장면이 바뀌어야 하는지 보는 지문: 부품 자리와 단계의 동작이 같으면 3D를 다시 짓지 않는다 */

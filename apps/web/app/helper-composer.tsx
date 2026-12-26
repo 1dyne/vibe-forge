@@ -28,12 +28,15 @@ const APPROVAL_LABEL: Record<string, string> = { coding: "코딩 권한", comman
 // 환율은 서버가 상태와 함께 준다(요금 화면과 같은 값). 받기 전에는 어림 기본값.
 const krwAt = (rate: number) => (usd: number) => { const won = Math.round(usd * rate); return usd > 0 && won < 10 ? "10원 미만" : `약 ${won.toLocaleString("ko-KR")}원`; };
 /** 대화가 멈춘 까닭 한 줄과 할 일 하나. 긴 안내는 그 화면(요금, AI 연결)에 있다 */
-const STOPPED: Record<string, { line: string; action: string; to: "plan" | "connect" }> = {
+const STOPPED: Record<string, { line: string; action: string; to: "plan" | "connect" | "retry" }> = {
   credit_exhausted: { line: "잔액 없음", action: "요금 보기", to: "plan" },
   // 잔액이 남아 있지만 이번 답(또는 설계 받기)을 시작하기에는 모자란다. 모델을 부르지 않았고 비용도 없다
   credit_short: { line: "잔액 부족", action: "요금 보기", to: "plan" },
   user_limit: { line: "한도 도달", action: "한도 올리기", to: "plan" },
-  spend_cap: { line: "잠시 쉬는 중", action: "내 AI 연결", to: "connect" },
+  // 운영자 전체 상한에 닿았다: 왜 못 하는지와 언제 다시 되는지를 그 줄에 적는다
+  spend_cap: { line: "오늘 분량 끝 · 내일 오전 9시에 열려요", action: "내 AI 연결", to: "connect" },
+  // 다른 사람의 답을 만드는 중이라 잠깐 자리가 없다: 화면이 알아서 다시 보낸다
+  spend_wait: { line: "자리 나는 중 · 곧 다시 보내요", action: "지금 다시", to: "retry" },
   web_ai_unavailable: { line: "달그락 AI 꺼짐", action: "내 AI 연결", to: "connect" }
 };
 // 한 번 말을 거는 일(보내고 → 답을 받기)에 붙는 id. 다시 보내기는 같은 id를 그대로 쓰므로,
@@ -55,7 +58,7 @@ type Photo = { name: string; dataUrl: string };
 const CLAUDE_INSTALL = "npm install -g @anthropic-ai/claude-code";
 const CLAUDE_LOGIN = "claude";
 /** 보내지 못한 말. 다시 보내기를 누르면 그대로 다시 보낸다 */
-type Failed = { turnId: string; message: string; usage: boolean; code: string; text: string; photos: Photo[]; files?: TextFile[]; docs?: DocFile[]; instruction?: boolean; /** 화면의 단추가 대신 물은 것(막혔어요 등)이 거절됐다. 물은 글은 입력창에 남겨 둔다 */ asked?: boolean };
+type Failed = { /** 자리가 없어 못 보냈을 때: 앞에 도는 턴 수와 다시 보낸 횟수 */ ahead?: number; tries?: number; turnId: string; message: string; usage: boolean; code: string; text: string; photos: Photo[]; files?: TextFile[]; docs?: DocFile[]; instruction?: boolean; /** 화면의 단추가 대신 물은 것(막혔어요 등)이 거절됐다. 물은 글은 입력창에 남겨 둔다 */ asked?: boolean };
 
 // 휴대폰 사진은 몇 MB씩 된다. 긴 변을 1,568px로 줄여(Claude가 줄이지 않고 그대로 보는 크기) JPEG로 바꿔 보낸다.
 /** 대화에 남길 작은 사진(긴 변 360px). 원본은 달그락이 보는 데만 쓰고 저장하지 않는다 */
@@ -100,7 +103,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   /** 서버가 알고 있는, 지금 답하고 있는 턴들(다른 대장간·자동 진행 포함). 어느 달그락이 실제로 일하는지 그리는 데 쓴다 */
   onActive?: (turns: Array<{ projectId: string | null; channel: string }>) => void;
   /** 화면의 버튼이 대신 보내는 말 (예: 조립 설명서). id가 바뀔 때 한 번 보낸다 */
-  send?: { id: string; text: string; instruction?: boolean; /** 함께 보낼 사진 (막혔어요에 붙인 사진) */ images?: Array<{ name: string; dataUrl: string }>; /** 다시 응답 받기: 기록에 있는 마지막 내 말로 답을 다시 받는다 */ regenerate?: boolean } | null;
+  send?: { id: string; text: string; instruction?: boolean; /** 함께 보낼 사진 (막혔어요에 붙인 사진) */ images?: Array<{ name: string; dataUrl: string }>; /** 사람이 조사 카드의 '조사하기'를 눌렀다 */ research?: boolean; /** 다시 응답 받기: 기록에 있는 마지막 내 말로 답을 다시 받는다 */ regenerate?: boolean } | null;
   /** 잔액이 모자랄 때 "내 AI 연결하는 방법 보기"를 누르면 연다 */
   onConnect?: () => void;
   /** 잔액·한도에 닿았을 때 요금 화면을 연다 */
@@ -289,7 +292,8 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     return { text: shown, activity, steps: finishedSteps(progress) };
   }
 
-  async function submit(e: FormEvent | null, again: Failed | null = null, starter: { text: string; instruction?: boolean; regenerate?: boolean; images?: Array<{ name: string; dataUrl: string }> } | null = null) {
+  const retryTimer = useRef<number | undefined>(undefined);
+  async function submit(e: FormEvent | null, again: Failed | null = null, starter: { text: string; instruction?: boolean; regenerate?: boolean; research?: boolean; images?: Array<{ name: string; dataUrl: string }> } | null = null) {
     e?.preventDefault();
     const message = starter ? starter.text : again ? again.text : text.trim() || (photos.length ? "이 사진을 봐주세요." : files.length || docs.length ? "이 파일을 봐주세요." : "");
     if (!message || busy) return;
@@ -307,10 +311,10 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     onLive({ turnId, user: message, text: "", step: `${speaker}에게 전하는 중`, lastAt: startedAt, startedAt, progress: emptyProgress("send") });
     try {
       const thumbs = (await Promise.all(sending.map(thumb))).filter((t): t is { name: string; dataUrl: string } => !!t);
-      const response = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project?.id ?? null, text: message, channel, ...(starter && !starter.regenerate ? { button: true } : {}), ...(chosen ? { model: chosen } : {}), ...(sending.length ? { images: sending, thumbs } : {}), ...(sendFiles.length ? { files: sendFiles } : {}), ...(sendDocs.length ? { docs: sendDocs } : {}), ...(again ? { retry: true } : {}), ...(instruction ? { instruction: true } : {}), ...(starter?.regenerate ? { regenerate: true } : {}) }) });
+      const response = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project?.id ?? null, text: message, channel, ...(starter && !starter.regenerate ? { button: true } : {}), ...(chosen ? { model: chosen } : {}), ...(sending.length ? { images: sending, thumbs } : {}), ...(sendFiles.length ? { files: sendFiles } : {}), ...(sendDocs.length ? { docs: sendDocs } : {}), ...(again ? { retry: true } : {}), ...(instruction ? { instruction: true } : {}), ...(starter?.regenerate ? { regenerate: true } : {}), ...(starter?.research ? { research: true } : {}) }) });
       if (response.status === 401) { window.location.assign("/login"); return; }
       const body = await response.json();
-      if (!response.ok) { if (body.code === "offline") setStatus((s) => ({ ...(s ?? { model: null, account: null }), online: false })); throw Object.assign(new Error(body.error ?? "보내지 못했어요."), { code: body.code ?? "" }); }
+      if (!response.ok) { if (body.code === "offline") setStatus((s) => ({ ...(s ?? { model: null, account: null }), online: false })); if (body.project) onProject(body.project); throw Object.assign(new Error(body.error ?? "보내지 못했어요."), { code: body.code ?? "", retryAfterSec: body.retryAfterSec, ahead: body.ahead }); }
       if (!again && !starter) { setText(""); setPhotos([]); setFiles([]); setDocs([]); keepDraft(null); }
       if (body.project) onProject(body.project);
       if (!body.jobId) return; // 서버가 바로 처리한 말 (AI 호출 없음)
@@ -321,10 +325,19 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       const message2 = caught instanceof Error ? caught.message : "답변을 받지 못했어요.";
       // 보내지 못한 말은 버리지 않는다. 전송 실패로 남기고 다시 보낼 수 있게 한다.
       const asked = !!starter && !instruction && !starter.regenerate;
-      setFailed({ turnId, message: message2, usage: code.includes("usage"), code, text: message, photos: sending, files: sendFiles, docs: sendDocs, instruction, asked });
+      const failedNow: Failed = { turnId, message: message2, usage: code.includes("usage"), code, text: message, photos: sending, files: sendFiles, docs: sendDocs, instruction, asked, ...(code === "spend_wait" ? { ahead: (caught as { ahead?: number }).ahead ?? 0, tries: (again?.tries ?? 0) + 1 } : {}) };
+      setFailed(failedNow);
+      // 자리가 없어 못 보낸 말은 화면이 알아서 다시 보낸다(여덟 번까지). 사람이 다시 누르지 않아도 된다.
+      if (code === "spend_wait" && (failedNow.tries ?? 0) < 8) {
+        const wait = Math.max(15, Math.min(120, (caught as { retryAfterSec?: number }).retryAfterSec ?? 45)) * 1000;
+        window.clearTimeout(retryTimer.current);
+        retryTimer.current = window.setTimeout(() => { if (alive.current) void submit(null, failedNow); }, wait);
+        return;
+      }
       // 잔액·한도 때문에 시작하지 못한 말: 대화에 남기지 않고(서버도 적지 않았다) 입력창에 초안으로 둔다. 위의 한 줄이 까닭과 할 일을 말한다.
       // 단추가 대신 물은 것(막혔어요)도 버리지 않는다: 물은 글을 입력창에 넣어 둔다.
-      if (STOPPED[code]) { if (asked) { setText(message); keepDraft(message); } else if (!again && !starter && text.trim()) keepDraft(text); return; }
+      // 단추가 대신 물은 것(막혔어요, 조립 가이드 등)은 입력창에 넣지 않는다: 사람이 쓰지 않은 글이 입력창에 남으면 실수로 보내게 된다. 위의 줄에서 '다시'로 보낸다.
+      if (STOPPED[code]) { if (!asked && !again && !starter && text.trim()) keepDraft(text); return; }
       if (!again && !starter) { setText(""); setPhotos([]); setFiles([]); setDocs([]); }
       await onTurnEnd({ turnId, user: message, assistant: (caught as { partial?: string }).partial || null, error: message2, hadProject });
     } finally {
@@ -335,17 +348,18 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
 
   // 화면의 버튼(조립 설명서 등)이 보낸 말. 같은 id는 한 번만 보낸다.
   const sentStarter = useRef<string | null>(null);
+  useEffect(() => () => window.clearTimeout(retryTimer.current), []);
   const usable = !!status && (status.online || status.path === "server" || offlineOk);
   useEffect(() => {
     if (!send || !usable || busy || sentStarter.current === send.id) return;
     sentStarter.current = send.id;
     void submit(null, null, send);
-  }, [send?.id, usable]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [send?.id, usable, busy]); // eslint-disable-line react-hooks/exhaustive-deps -- busy: 앞의 답이 끝나면 기다리던 단추의 말을 보낸다
 
   if (!status) return <div className="connector-composer" aria-busy="true"><p>…</p></div>;
   const krw = krwAt(status.webAi?.usdKrw ?? 1400);
   const stopped = failed?.code ? STOPPED[failed.code] : undefined;
-  const stopAct = stopped ? (stopped.to === "plan" ? onPlan ?? onConnect : onConnect) : undefined;
+  const stopAct = stopped ? (stopped.to === "retry" ? () => { if (failed) { window.clearTimeout(retryTimer.current); void submit(null, failed); } } : stopped.to === "plan" ? onPlan ?? onConnect : onConnect) : undefined;
   // 대화할 AI가 꺼져 있을 때. 켜는 방법(내 AI 연결)은 설정 안에 있고, 여기서는 그리로 가는 길 하나만 둔다.
   if (!status.online && status.path !== "server" && !offlineOk) return <div className="connector-composer is-quiet">
     {/* 연결 앱을 붙여 둔 사람에게는 그 상태를 그대로 보인다: 다시 연결 중이면 기다리면 되고, 꺼졌으면 할 일 하나 */}
@@ -356,7 +370,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   </div>;
   return <>
     {/* 잔액·한도에 닿았을 때: 한 줄과 할 일 하나. 설명은 그 화면에 있다 */}
-    {failed && stopped && <div role="alert" className="send-stopped"><b>{failed.asked ? `${speaker}이 지금 답할 수 없어요 · ${stopped.line}` : stopped.line}{(failed.code === "credit_short" || failed.asked) && <small>{failed.code === "credit_short" ? failed.message : ""}{failed.instruction ? "" : failed.asked ? " 물은 글은 입력창에 그대로 있어요." : " 쓴 글은 입력창에 그대로 있어요."}</small>}</b>{failed.asked && onJo && <button type="button" data-call="ask-jo" onClick={() => { onJo(failed.text); }}>조에게 묻기</button>}{stopAct && <button type="button" className="strong" onClick={stopAct}>{stopped.action}</button>}<button type="button" className="icon-button" aria-label="닫기" onClick={() => setFailed(null)}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div>}
+    {failed && stopped && <div role="alert" className="send-stopped"><b>{stopped.line}{failed.code === "spend_wait" && (failed.ahead ?? 0) > 0 ? ` · 앞에 ${failed.ahead}건` : ""}<small>{failed.code === "credit_short" ? failed.message : failed.code === "credit_exhausted" || failed.code === "user_limit" ? "내 AI 연결은 컴퓨터에 앱을 깔고, Claude·ChatGPT 구독이 따로 있어야 해요." : ""}{failed.instruction || failed.asked || failed.code === "spend_wait" ? "" : " 쓴 글은 입력창에 그대로 있어요."}</small></b>{failed.asked && failed.code !== "spend_wait" && <button type="button" data-call="ask-again" disabled={busy} onClick={() => void submit(null, failed)}>다시</button>}{failed.asked && onJo && <button type="button" data-call="ask-jo" onClick={() => { onJo(failed.text); }}>조에게 묻기</button>}{stopAct && <button type="button" className="strong" onClick={stopAct}>{stopped.action}</button>}<button type="button" className="icon-button" aria-label="닫기" onClick={() => setFailed(null)}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div>}
     {failed && !stopped && <div role="alert" className="send-failed">
       <div className="send-failed-head"><b>전송 실패</b><span className="send-failed-text" title={failed.text}>{failed.text}</span><button type="button" className="retry" disabled={busy} onClick={() => void submit(null, failed)}>다시 보내기</button><button type="button" className="link-button" onClick={() => setFailed(null)}>지우기</button></div>
       <p className="send-failed-message">{failed.message} {failed.usage && <a href={USAGE_URL} target="_blank" rel="noreferrer noopener">사용량 관리</a>}</p>

@@ -59,6 +59,8 @@ beforeAll(async () => {
   vi.stubEnv("WEB_AI_PRICE_CACHE_WRITE_PER_M", String(PRICE.cacheWrite));
 });
 afterAll(async () => { setWebAiModelFactory(null); setWebAiResearchModelFactory(null); vi.unstubAllEnvs(); await rm(folder, { recursive: true, force: true }); });
+// 이 파일의 비용 시험은 '사용자 몫의 조사를 묻지 않고 보내는' 설정에서 돈다. 기본값(먼저 묻기, 건강 분야는 달그락 몫)은 tests/research-consent.test.ts가 본다.
+beforeEach(() => { vi.stubEnv("WEB_AI_RESEARCH_HEALTH_PAID_BY", "user"); vi.stubEnv("WEB_AI_RESEARCH_CONSENT", "off"); vi.stubEnv("WEB_AI_RESEARCH_MAX_USD", "0.5"); vi.stubEnv("WEB_AI_RESEARCH_MAX_SEARCHES", "5"); vi.stubEnv("WEB_AI_RESEARCH_MAX_FETCHES", "3"); vi.stubEnv("WEB_AI_RESEARCH_MAX_PER_TURN", "2"); });
 beforeEach(() => { resetRateLimits(); resetHelperRelay(); resetSpendMemory(); setWebAiModelFactory(null); setWebAiResearchModelFactory(null); });
 
 let rpc = 0;
@@ -208,7 +210,9 @@ describe("B. 조수의 요청 모양 (따로 부르는 모델)", () => {
     expect(call.effort).toBe("medium");
     // 대장의 대화는 넘어가지 않는다: 질문·살펴볼 점·까닭만 있는 메시지 하나
     expect(call.messages).toHaveLength(1);
-    const first = call.messages[0].content as string;
+    // 조수의 대화에도 캐시 표시가 붙는다(다음 호출이 앞의 검색 결과를 싸게 읽는다)
+    const first = JSON.stringify(call.messages[0].content);
+    expect(first).toContain("cache_control");
     expect(first).toContain(`조사할 질문: ${QUESTION}`);
     expect(first).toContain("- 센서를 어디에 두는지");
     expect(first).toContain("이 조사가 설계에 필요한 까닭");
@@ -275,8 +279,10 @@ describe("B. 조수의 요청 모양 (따로 부르는 모델)", () => {
 
 describe("B. 비용: 조수의 상한과 턴의 상한", () => {
   it("기본 상한(시작 값)과 환경 변수", () => {
-    expect(researchCaps()).toEqual({ maxUsd: 0.5, minUsd: 0.05, maxSearches: 5, maxFetches: 3, maxMs: 120_000, maxPerTurn: 2, maxTokens: 8000, fetchMaxTokens: 6000, searchEstTokens: 2000 });
-    expect(researchReserveUsd(researchCaps())).toBe(1);
+    for (const name of ["WEB_AI_RESEARCH_MAX_USD", "WEB_AI_RESEARCH_MAX_SEARCHES", "WEB_AI_RESEARCH_MAX_FETCHES", "WEB_AI_RESEARCH_MAX_PER_TURN"]) vi.stubEnv(name, "");
+    // 시작 값: 조사 한 번에 0.3달러, 검색 3번·읽기 2번, 한 번의 답에 한 번
+    expect(researchCaps()).toEqual({ maxUsd: 0.3, minUsd: 0.05, maxSearches: 3, maxFetches: 2, maxMs: 120_000, maxPerTurn: 1, maxTokens: 8000, fetchMaxTokens: 6000, searchEstTokens: 2000 });
+    expect(researchReserveUsd(researchCaps())).toBe(0.3);
     vi.stubEnv("WEB_AI_RESEARCH_MAX_USD", "0.2"); vi.stubEnv("WEB_AI_RESEARCH_MAX_SEARCHES", "3"); vi.stubEnv("WEB_AI_RESEARCH_MAX_FETCHES", "1"); vi.stubEnv("WEB_AI_RESEARCH_MAX_SECONDS", "60"); vi.stubEnv("WEB_AI_RESEARCH_MAX_PER_TURN", "1");
     expect(researchCaps()).toMatchObject({ maxUsd: 0.2, maxSearches: 3, maxFetches: 1, maxMs: 60_000, maxPerTurn: 1 });
     for (const name of ["WEB_AI_RESEARCH_MAX_USD", "WEB_AI_RESEARCH_MAX_SEARCHES", "WEB_AI_RESEARCH_MAX_FETCHES", "WEB_AI_RESEARCH_MAX_SECONDS", "WEB_AI_RESEARCH_MAX_PER_TURN"]) vi.stubEnv(name, "");

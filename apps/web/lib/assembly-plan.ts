@@ -52,9 +52,18 @@ const label = (m: string | undefined) => (m ? METHOD_LABEL[m] ?? m : "방법 없
 const norm = (s: string) => { const n = s.replace(/\s+/g, "").replace(/\(.*?\)/g, "").toLowerCase(); return /인두|실납|납땜|solder/.test(n) ? "납땜도구" : n; };
 const hasTool = (owned: string[], tool: string) => { const t = norm(tool); return owned.some((o) => { const n = norm(o); return n === t || n.includes(t) || t.includes(n); }); };
 
-type Step = { title: string; prepared?: boolean; actions?: AssemblyAction[]; requires?: number[] };
+type Step = { title: string; prepared?: boolean; actions?: AssemblyAction[]; requires?: number[]; action?: string; check?: string; easy?: string[]; cards?: Array<{ symptom: string; check: string; expected: string; ifNot: string }>; ops?: Array<{ op: string }> };
 
-export function checkAssemblyPlan(guide: { parts: Array<{ ref: string }>; steps: Step[] }, context: { housing?: HousingPlan | null; tools?: string[] | null; toolsConfirmed?: boolean; /** 뚫어야 할 구멍 수 (housing-fit.ts의 requiredOpenings). 기성품 부위가 있으면 가공 단계가 있는지 본다 */ cutHoles?: number }): PlanCheck {
+/** 문장이 중간에 끊긴 글: 조사나 쉼표로 끝난다("…바닥에", "…선을,"). 사람은 그 뒤에 무엇을 하라는지 알 수 없다 */
+export function cutOff(text: string | undefined): boolean {
+  const t = (text ?? "").replace(/\*\*/g, "").replace(/[\s"'”’)\]]+$/g, "");
+  if (t.length < 6) return false;
+  // 한 글자 조사(이·가·는·의·과…)는 낱말의 끝 글자와 구별할 수 없어 보지 않는다("높이", "주의", "결과")
+  return /[,·:(\-–—]$/.test(t) || /[가-힣]{2,}(에|에서|을|를|으로|에게)$|\s(및|그리고)$/.test(t);
+}
+const SOLDER_WORDS = /납땜|걸친 납|냉납|땜납|실납|인두|납이 /;
+
+export function checkAssemblyPlan(guide: { parts: Array<{ ref: string }>; steps: Step[] }, context: { housing?: HousingPlan | null; tools?: string[] | null; toolsConfirmed?: boolean; /** 납땜 없이 꽂아서 만드는 설계 (연결 방법이 납땜이 아니고 납땜 부품이 없다) */ solderless?: boolean; /** 뚫어야 할 구멍 수 (housing-fit.ts의 requiredOpenings). 기성품 부위가 있으면 가공 단계가 있는지 본다 */ cutHoles?: number }): PlanCheck {
   const findings: PlanFinding[] = [];
   const skipped: string[] = [];
   const steps = guide.steps;
@@ -66,6 +75,16 @@ export function checkAssemblyPlan(guide: { parts: Array<{ ref: string }>; steps:
     for (const r of step.requires ?? []) {
       if (!Number.isInteger(r) || r < 1 || r > steps.length) add("requires-missing", "blocked", i + 1, [], `${i + 1}단계가 먼저 끝나야 한다고 적은 ${r}단계가 없어요.`, `requires: ${r}, 단계 수 ${steps.length}`);
       else if (r >= i + 1) add("requires-order", "blocked", i + 1, [], `${i + 1}단계가 ${r}단계를 먼저 끝내야 한다고 적혀 있는데, ${r}단계는 그보다 뒤(또는 자기 자신)예요. 단계 순서를 바꾸거나 requires를 고쳐 주세요.`, `requires: ${r}`);
+    }
+  });
+
+  // 글 검사: 중간에 끊긴 문장, 설계의 조립 방법과 맞지 않는 말(납땜이 없는 설계에 '걸친 납')
+  const anySolder = steps.some((s) => (s.actions ?? []).some((a) => a.kind === "solder") || (s.ops ?? []).some((o) => o.op === "solder"));
+  steps.forEach((step, i) => {
+    const texts: Array<[string, string | undefined]> = [["하는 일", step.action], ["확인", step.check], ...(step.easy ?? []).map((e, k): [string, string] => [`쉬운 설명 ${k + 1}`, e]), ...(step.cards ?? []).flatMap((c, k): Array<[string, string]> => [[`문제 카드 ${k + 1} 확인`, c.check], [`문제 카드 ${k + 1} 대처`, c.ifNot]])];
+    for (const [where, text] of texts) {
+      if (cutOff(text)) add("text-cut-off", "blocked", i + 1, [], `${i + 1}단계의 ${where} 글이 중간에 끊겼어요("…${(text ?? "").trim().slice(-14)}"). 문장을 끝까지 써 주세요.`, (text ?? "").slice(-40));
+      if (context.solderless && !anySolder && text && SOLDER_WORDS.test(text)) add("method-mismatch", "blocked", i + 1, [], `${i + 1}단계의 ${where} 글에 납땜 이야기가 있는데, 이 설계는 납땜 없이 꽂아서 만들어요. 꽂는 방식에 맞는 확인(끝까지 들어갔는지, 방향이 맞는지)으로 바꿔 주세요.`, text.slice(0, 60));
     }
   });
 

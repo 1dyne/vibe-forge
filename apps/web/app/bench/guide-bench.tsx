@@ -5,7 +5,7 @@ import type { BenchApi } from "./bench-scene";
 
 // 조립 가이드 카드 안의 3D 단계 그림. 3D 작업대와 같은 장면을 쓰고,
 // 가이드의 단계가 바뀌면 그 단계까지 놓인 상태에서 이번 단계 동작을 재생한다.
-export default function GuideBench({ kit, step, replayKey, onFail }: { kit: BenchKit; step: number; replayKey: number; onFail: () => void }) {
+export default function GuideBench({ kit, step, replayKey, onFail, highlight }: { kit: BenchKit; step: number; replayKey: number; onFail: () => void; /** 이 단계에서 빛나게 할 부품(만들기 화면) */ highlight?: string[] }) {
   const mount = useRef<HTMLDivElement>(null);
   const api = useRef<BenchApi | null>(null);
   const [ready, setReady] = useState(false);
@@ -38,8 +38,9 @@ export default function GuideBench({ kit, step, replayKey, onFail }: { kit: Benc
     const a = api.current;
     if (!ready || !a) return;
     a.goto(Math.min(step, kit.steps.length - 1));
+    if (highlight) a.setHighlight([], highlight);
     void a.play();
-  }, [ready, step, replayKey, kit.steps.length]);
+  }, [ready, step, replayKey, kit.steps.length, highlight?.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return <div className="guide-bench" ref={mount} aria-label={`${step + 1}단계 3D 조립 그림 · 드래그로 돌려보기`}>
     {!ready && <div className="guide-bench-loading">3D 작업대 준비 중…</div>}
