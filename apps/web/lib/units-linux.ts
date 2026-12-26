@@ -1,7 +1,7 @@
 import type { BuildBlueprint, DataContract, LocalProject } from "./project-types";
 import { contractHeader } from "./contract";
 import { aiFit, fitText, INTERFACE_LABEL, linuxOf, PLACEMENT_LABEL, VERIFIED_PACKAGES, type AiSetup, type LinuxSetup } from "./unit-setup";
-import { SETUP_FILE, setupStepName, wantsHelper } from "./linux-device";
+import { codeAboutOf, SETUP_FILE, setupStepName, wantsHelper } from "./linux-device";
 import { contractsOfUnit, EXTERNAL_LABEL, hasUnits, linksOf, LINK_LABEL, partnerName, unitDir, unitsOf, UPLOAD_LABEL as UPLOAD_HOW, type DesignUnit } from "./units";
 
 // 리눅스 장치(라즈베리파이)의 설정 묶음. 서버가 장치마다 만들어 작업대에 둔다.
@@ -443,7 +443,10 @@ export function setupFile(project: LocalProject, unit: DesignUnit, code: SetupSo
   const dir = hasUnits(blueprint) ? unitDir(blueprint, unit) : "";
   const starter = linuxBundle(project, unit).find((f) => f.name === "dalgeurak_app.py")!.content;
   // 장치 폴더에 서버가 넣어 둔 안내·예전 스크립트는 싣지 않는다(이 파일이 그 일을 한다)
-  const mine = (dir ? code.filter((f) => f.path.startsWith(dir) && !GENERATED.test(f.path)).map((f) => ({ ...f, path: f.path.slice(dir.length) })) : code).filter((f) => !/(^|\/)\.\.(\/|$)|^\//.test(f.path) && (!!f.content.trim() || !/\.py$/.test(f.path) || /__init__\.py$/.test(f.path)));
+  const given = (dir ? code.filter((f) => f.path.startsWith(dir) && !GENERATED.test(f.path)).map((f) => ({ ...f, path: f.path.slice(dir.length) })) : code).filter((f) => !/(^|\/)\.\.(\/|$)|^\//.test(f.path) && (!!f.content.trim() || !/\.py$/.test(f.path) || /__init__\.py$/.test(f.path)));
+  // 달그락 화면에서 읽는 안내(작업 공간의 README·명세서)와, 핀을 쓰지 않는 기기의 빈 핀 파일은 기기로 옮길 것이 아니다. 코드가 부르는 파일은 남긴다
+  const called = (stem: string) => given.some((f) => /\.(py|sh)$/.test(f.path) && !f.path.endsWith(`${stem}.py`) && f.content.includes(stem));
+  const mine = given.filter((f) => !(/(^|\/)README\.md$/.test(f.path) && /^# .* · 코드 작업 공간\s*$/m.test(f.content)) && f.path !== "SPEC.md" && !(/(^|\/)dalgrak_pins\.py$/.test(f.path) && !/^PIN_\w+\s*=/m.test(f.content) && !called("dalgrak_pins")));
   const mains = mine.filter((f) => /(^|\/)main\.py$/.test(f.path)).sort((a, b) => Number(b.path.startsWith("firmware/")) - Number(a.path.startsWith("firmware/")) || a.path.length - b.path.length);
   const app = mine.find((f) => /(^|\/)dalgeurak_app\.py$/.test(f.path));
   const pys = mine.filter((f) => /\.py$/.test(f.path) && !/(^|\/)(contract_\w+|dalgrak_pins)\.py$/.test(f.path));
@@ -458,14 +461,16 @@ export function setupFile(project: LocalProject, unit: DesignUnit, code: SetupSo
   const secrets = secretsExample(unit, linux, project.unitSetup?.[unit.id]?.ai);
   const quote = (t: string) => `'${t.replace(/'/g, "'\\''")}'`;
   const put = (target: string, content: string, n: number) => {
-    let end = `DALGRAK_END_${n}`;
+    let end = `DALGEURAK_END_${n}`;
     while (content.includes(end)) end += "_";
     return `put ${target} <<'${end}'\n${content.replace(/\r\n?/g, "\n").replace(/\n$/, "")}\n${end}`;
   };
+  const about = codeAboutOf(project, unit.id);
   return `#!/bin/bash
 # ${one(unit.name)} · 설정 파일 (달그락 대장간이 만든 파일)
 #   bash ${SETUP_FILE}          프로그램을 깔고, 켜질 때마다 저절로 돌게 해요. 다시 돌려도 괜찮아요
 #   bash ${SETUP_FILE} status   지금 돌고 있는지 봐요
+${about ? `# 하는 일: ${one(about)}\n` : ""}# 프로그램이 놓이는 곳: 기기 안의 ~/${APP_DIR}/code
 # 비밀번호와 토큰은 이 파일에 없어요. 기기 안의 ~/${APP_DIR}/secrets.env에만 직접 넣어요.
 # 출처(확인한 날 ${DOCS_CHECKED}): 패키지 설치 ${cite("apt")} · 파이썬 가상 환경 ${cite("venv")}
 set -e

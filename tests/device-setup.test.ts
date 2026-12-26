@@ -35,7 +35,7 @@ function runIn(name: string, script: string) {
 
 describe("설정 파일 하나", () => {
   const code = [
-    { path: "firmware/main.py", content: "import os\nprint(\"it's on $HOME\")\n# DALGRAK_END_1\n" },
+    { path: "firmware/main.py", content: "import os\nprint(\"it's on $HOME\")\n# DALGEURAK_END_1\n" },
     { path: "firmware/requirements.txt", content: "requests\n" },
     { path: "firmware/setup-extra.sh", content: "touch \"$HOME/extra\"\n" }
   ];
