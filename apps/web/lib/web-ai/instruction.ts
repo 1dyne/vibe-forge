@@ -68,7 +68,7 @@ export function instructionLiveStatus(state: InstructionState, now = new Date())
 // 모델이 도구 사이사이에 적은 작업 메모("Now resubmit the circuit.")는 사람에게 가지 않는다.
 
 /** running = 지금 만드는 중, cut = 비용·시간·횟수가 다해 중간에 멈춤(이어서 할 수 있다), blocked = 고쳐도 저장되지 않아 멈춤, done = 다 됨 */
-export type DesignRun = { state: "running" | "cut" | "blocked" | "done"; /** 남은 조각의 이름 */ left: string[]; at: string };
+export type DesignRun = { state: "running" | "cut" | "blocked" | "done"; /** 남은 조각의 이름 */ left: string[]; at: string; /** 눌렀지만 시작하지 못했다(자리가 없었다). 단추는 다시 '설계 받기'로 보인다 */ unstarted?: boolean };
 
 export { DESIGN_RESUME_TEXT, RESUME_LABEL } from "./design-text";
 
@@ -128,6 +128,18 @@ export const DESIGN_STEPS: Array<{ label: string; tools: string[] }> = [
   { label: "몸체 정하는 중", tools: ["set_housing_plan", "set_housing_options"] },
   { label: "조립 순서 쓰는 중", tools: ["set_assembly_guide", "set_test_plan"] }
 ];
+/** 분석 턴(첫 질문에 답한 뒤)의 걸음 */
+export const ANALYSIS_STEPS: Array<{ label: string; tools: string[] }> = [
+  { label: "답 읽는 중", tools: ["get_project", "set_maker_profile", "record_brainstorm"] },
+  { label: "자료 찾는 중", tools: ["research_brief", "record_research_brief", "find_part_cards"] },
+  { label: "분석 쓰는 중", tools: ["set_project_scope"] },
+  { label: "그림 그리는 중", tools: ["show_concept", "list_assets", "get_asset"] }
+];
+/** 걸음 목록에서 "분석 쓰는 중 3/4"를 만든다. 걸음은 뒤로 가지 않는다 */
+export function stepTextIn(steps: Array<{ label: string; tools: string[] }>, tool: string, reached: number): { text: string; at: number } | null {
+  const at = Math.max(steps.findIndex((s) => s.tools.includes(tool)) + 1, reached);
+  return at > 0 ? { text: `${steps[at - 1].label} ${at}/${steps.length}`, at } : null;
+}
 /** 이 도구가 드는 걸음(1부터). 어느 걸음에도 들지 않으면 0 */
 export const designStepOf = (tool: string) => DESIGN_STEPS.findIndex((s) => s.tools.includes(tool)) + 1;
 /** "부품 고르는 중 2/7". 걸음은 뒤로 가지 않는다(고쳐 다시 내는 것은 같은 걸음이다) */
@@ -135,5 +147,5 @@ export function designStepText(tool: string, reached: number): { text: string; a
   const at = Math.max(designStepOf(tool), reached);
   return at > 0 ? { text: `${DESIGN_STEPS[at - 1].label} ${at}/${DESIGN_STEPS.length}`, at } : null;
 }
-/** 기다림의 정직한 한 줄 */
-export const DESIGN_WAIT_LINE = "보통 3~6분";
+/** 기다림의 한 줄(표본이 없을 때). 실제로 보이는 값은 잰 시간의 가운데에서 나온다: turn-estimate.ts turnEstimate("design").wait */
+export const DESIGN_WAIT_LINE = "보통 3~4분";

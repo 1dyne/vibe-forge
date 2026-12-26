@@ -1,4 +1,5 @@
 import { gateState } from "./analysis";
+import { isShopSource } from "./cart-shops";
 import { nothingChangedYet } from "./carry-over";
 import { boardOf } from "./board";
 import { partsList, searchWord, type PartRow, type PartStatus } from "./parts-list";
@@ -85,7 +86,7 @@ export function shopGroups(project: LocalProject): ShopGroup[] {
     if (row.buy <= 0 || row.status === "owned") continue;
     const shop = shopOf(row);
     const group = groups.get(shop.id) ?? { id: shop.id, name: shop.name, onsite: shop.onsite, url: shop.home, lines: [], subtotalKRW: 0, unpriced: 0, ordered: true, expectedAt: null };
-    const line: ShopLine = { key: row.key, ...(row.ref ? { ref: row.ref } : {}), name: row.name, use: row.use, qty: row.buy, unitKRW: unitPrice(row), url: row.sources[0]?.url ?? null, search: searchWord(row.search || row.name, row.ref), found: !!row.sources[0]?.url, status: row.status, ordered: row.status !== "needed" && row.status !== "problem", expectedAt: row.expectedAt ?? null };
+    const line: ShopLine = { key: row.key, ...(row.ref ? { ref: row.ref } : {}), name: row.name, use: row.use, qty: row.buy, unitKRW: unitPrice(row), url: row.sources.find(isShopSource)?.url ?? null, search: searchWord(row.search || row.name, row.ref), found: row.sources.some(isShopSource), status: row.status, ordered: row.status !== "needed" && row.status !== "problem", expectedAt: row.expectedAt ?? null };
     group.lines.push(line);
     if (line.unitKRW == null) group.unpriced += 1; else group.subtotalKRW += line.unitKRW * line.qty;
     if (!line.ordered) group.ordered = false;
@@ -205,6 +206,15 @@ export function costText(c: CostLine): { main: string; sub: string } {
 export const buildBegun = (project: LocalProject) => Object.keys(project.buildGuide?.state.results ?? {}).length > 0;
 
 // ── 지금 어느 탭인가 ───────────────────────────────────────────────────────
+/** 설계 받기 턴이 도는 것으로 보는 가장 긴 시간. 이보다 오래 '만드는 중'이면 끊긴 것으로 본다(턴의 시간 상한 8분 + 여유) */
+export const DESIGN_RUN_STALE_MS = 12 * 60_000;
+/** 설계 받기를 눌렀는데(문이 열렸는데) 설계가 돌고 있지 않다: 시작 기록이 없거나, 시작한 지 너무 오래됐다 */
+export function designStalled(project: LocalProject, now = Date.now()): boolean {
+  const run = project.designRun;
+  if (project.assembly?.steps?.length && project.housing && project.build) return false;
+  if (!run) return gateState(project) === "started" && !project.productForm && !project.buildPlan;
+  return run.state === "running" && now - Date.parse(run.at) > DESIGN_RUN_STALE_MS;
+}
 export type ImagineState = "talk" | "confirm" | "declare" | "designing" | "ready" | "started";
 /** 상상하기 안에서의 자리. confirm = 정리된 분석을 보고 설계를 받을 차례, ready = 빌드 시작을 누를 수 있다 */
 export function imagineState(project: LocalProject): ImagineState {
@@ -246,7 +256,7 @@ export const tabLocked = (project: LocalProject, tab: TabId) => TAB_ORDER.indexO
 /** 지금 어디까지 왔는지 한 줄. 짧은 명사로 쓴다(풀어 쓴 문장은 화면을 글로 채운다) */
 export function whereLine(project: LocalProject, tab: TabId): string {
   const started = workflowFor(project).phase === "workshop";
-  if (tab === "imagine") return { talk: "아이디어 정리", confirm: "아이디어 확인", declare: "기기 확인", designing: "설계 중", ready: "설계 확인", started: "설계 완료" }[imagineState(project)];
+  if (tab === "imagine") return { talk: "아이디어 정리", confirm: "아이디어 확인", declare: "기기 확인", designing: designStalled(project) || project.designRun?.unstarted ? "설계 시작 전" : project.designRun?.state === "cut" || project.designRun?.state === "blocked" ? "설계 멈춤" : "설계 중", ready: "설계 확인", started: "설계 완료" }[imagineState(project)];
   if (tab === "prepare") {
     if (!started) return "빌드 시작 뒤";
     const groups = shopGroups(project);
@@ -283,7 +293,9 @@ export function primaryFor(project: LocalProject, tab: TabId): Primary | null {
     // 분석 확인은 서버의 문(사람만 여는 빌드 시작 문)이라 건너뛸 수 없다. 설계를 받는 단추로 따로 둔다
     if (state === "confirm") return { label: "설계 받기", act: "confirm", disabled: false };
     // 설계 받기가 중간에 멈췄다(비용·시간이 다했거나 고쳐도 저장되지 않았다): 남은 것부터 이어서 만드는 단추 하나
-    if (state !== "ready" && (project.designRun?.state === "cut" || project.designRun?.state === "blocked") && project.designRun.left.length) return { label: "이어서 설계", act: "resume", disabled: false, why: `남은 것: ${project.designRun.left.join(", ")}` };
+    if (state !== "ready" && (project.designRun?.state === "cut" || project.designRun?.state === "blocked") && project.designRun.left.length) return project.designRun.unstarted ? { label: "설계 받기", act: "resume", disabled: false, why: "아직 시작 전" } : { label: "이어서 설계", act: "resume", disabled: false, why: `남은 것: ${project.designRun.left.join(", ")}` };
+    // 설계 받기를 눌렀는데 설계가 돌지 않고 있다(시작하지 못했거나, 돌던 턴이 끊겼다): '설계 중'으로 잠가 두지 않고 다시 누를 단추를 준다.
+    if (state === "designing" && designStalled(project)) return { label: project.productForm || project.buildPlan ? "이어서 설계" : "설계 받기", act: "resume", disabled: false, why: "아직 시작 전" };
     // 안전 확인이 남아 있으면 누를 수 없다. 버튼 위의 안전 목록(app/safety-confirm.tsx)에서 사람이 확인한다
     const why = state === "talk" ? (project.messages.some((m) => m.role === "user") ? "아이디어 정리 뒤 열려요" : "아이디어를 말하면 열려요") : state === "designing" ? "설계가 끝나면 열려요" : pendingSafety(project).length > 0 ? "안전 확인 먼저" : "";
     return { label: "빌드 시작", act: "start", disabled: state !== "ready" || pendingSafety(project).length > 0, ...(why ? { why } : {}) };

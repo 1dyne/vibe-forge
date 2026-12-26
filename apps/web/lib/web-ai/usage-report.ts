@@ -71,18 +71,22 @@ export function usageOfLine(line: CreditLine, priceOf: (model?: string) => CostP
   if (!line.tokens || !price) return none;
   // 조수의 몫이 따로 남아 있으면 그만큼을 빼고 대장의 토큰만 대장의 값표로 나눈다.
   const helper = line.research;
-  const left = (key: "input" | "output" | "cacheRead" | "cacheWrite" | "cacheWrite1h" | "sharedWrite" | "sharedWrite1h" | "webSearches") => Math.max(0, n(line.tokens![key]) - n(helper?.tokens?.[key]));
+  const left = (key: "input" | "output" | "cacheRead" | "cacheWrite" | "cacheWrite1h" | "sharedWrite" | "sharedWrite1h" | "sharedRead" | "webSearches") => Math.max(0, n(line.tokens![key]) - n(helper?.tokens?.[key]));
   const write = left("cacheWrite");
   const write1h = Math.min(left("cacheWrite1h"), write);
   // 공용 앞부분을 새로 쓴 몫: 사용자는 읽는 값만 냈고(다시 읽기에 넣는다), 쓰는 값과의 차이는 운영자가 냈다.
   const shared = Math.min(left("sharedWrite"), write);
   const shared1h = Math.min(left("sharedWrite1h"), shared, write1h);
+  // 공용 읽기도 운영자 몫인 턴(sharedRead 칸이 있다): 공용 앞부분은 쓰는 값 전부와 읽는 값이 운영자 몫이라 사용자의 조각에 넣지 않는다.
+  const allShared = line.tokens.sharedRead !== undefined;
+  const sharedRead = allShared ? Math.min(left("sharedRead"), left("cacheRead")) : 0;
+  const keep = allShared ? 0 : price.cacheRead;
   const write5mUsd = round6((write - write1h - (shared - shared1h)) * price.cacheWrite / 1_000_000);
   const write1hUsd = round6((write1h - shared1h) * cacheWrite1hPrice(price) / 1_000_000);
-  const sharedUsd = round6(((shared - shared1h) * Math.max(0, price.cacheWrite - price.cacheRead) + shared1h * Math.max(0, cacheWrite1hPrice(price) - price.cacheRead)) / 1_000_000);
+  const sharedUsd = round6(((shared - shared1h) * Math.max(0, price.cacheWrite - keep) + shared1h * Math.max(0, cacheWrite1hPrice(price) - keep) + sharedRead * price.cacheRead) / 1_000_000);
   const parts = zeroParts();
   parts.cacheWrite = round6(write5mUsd + write1hUsd);
-  parts.cacheRead = round6((left("cacheRead") + shared) * price.cacheRead / 1_000_000);
+  parts.cacheRead = round6((left("cacheRead") - sharedRead + (allShared ? 0 : shared)) * price.cacheRead / 1_000_000);
   parts.input = round6(left("input") * price.input / 1_000_000);
   parts.output = round6(left("output") * price.output / 1_000_000);
   parts.web = round6(left("webSearches") * (price.webSearchPer1k ?? 0) / 1000);

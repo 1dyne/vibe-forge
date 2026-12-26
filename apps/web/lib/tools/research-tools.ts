@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { mutateProject } from "../local-project-store";
 import { kit, projectIdSchema, ToolError, type ToolDefinition } from "../tool-kit";
+import { researchConsentMode, researchHealthPaidBy } from "../web-ai/research";
+
+/** 사용자 몫의 조사를 사람에게 묻지 않고 보내려 했을 때 대장에게 돌아가는 말 */
+export const RESEARCH_ASK_FIRST = "사전 조사는 사용자의 잔액에서 값이 나가서 사람이 먼저 정해요. 조사는 보내지 않았고 비용도 들지 않았어요. 화면에 '조사 약 N원 · 조사하기 / 건너뛰기' 카드를 띄웠어요. 이번 답에서는 조사 없이 가정으로 진행하고, 답 끝에 한 줄로 '더 확실히 하려면 조사 카드의 조사하기를 눌러 주세요'라고만 알려 주세요. 조사했다고 말하지 않아요.";
 import { DRAFT_JSON_PROPS, DraftSchema, briefText, findSameBrief, isHealthResearch, makeBrief, putBrief, type BriefDraft } from "../research";
 
 // 사전 조사 도구 두 가지. 길마다 쓸 수 있는 것 하나만 보인다(only).
@@ -52,8 +56,15 @@ export const tools: ToolDefinition[] = [
       if (same) return { text: `이미 조사한 질문이에요(${same.at.slice(0, 10)}). 다시 조사하지 않고 저장된 결과를 드려요.\n\n${briefText(same)}`, data: { briefId: same.id, reused: true } };
       if (!context.research) throw new ToolError("조수는 달그락 화면 안의 AI에서만 보낼 수 있어요. 네 웹 도구나 하위 에이전트로 조사했다면 record_research_brief로 남겨 주세요.");
       const health = isHealthResearch(project, `${ask.question} ${ask.focus.join(" ")}`, ask.health);
-      const outcome = await context.research({ question: ask.question, focus: ask.focus, why: ask.why, health });
+      // 값을 누가 내는가: 건강·안전과 닿는 조사는 달그락이 낸다(기본). 그 밖의 조사는 사용자의 잔액에서 나가므로 사람이 먼저 정한다.
+      const paidBy = health && researchHealthPaidBy() === "operator" ? "operator" as const : "user" as const;
+      if (paidBy === "user" && !context.researchConsent && researchConsentMode() === "ask") {
+        await mutateProject(ask.projectId, (p) => { p.researchAsk = { question: ask.question, focus: ask.focus, why: ask.why, health, at: new Date().toISOString() }; });
+        throw new ToolError(RESEARCH_ASK_FIRST);
+      }
+      const outcome = await context.research({ question: ask.question, focus: ask.focus, why: ask.why, health, paidBy });
       if (!outcome.ok) throw new ToolError(outcome.message);
+      await mutateProject(ask.projectId, (p) => { delete p.researchAsk; });
       const brief = makeBrief({ question: ask.question, focus: ask.focus, why: ask.why, health, by: "assistant", cost: outcome.cost, draft: outcome.draft, seen: new Set(outcome.seen), notes: outcome.notes });
       await mutateProject(ask.projectId, (p) => putBrief(p, brief));
       return { text: `${briefText(brief)}\n\n조사 결과를 프로젝트에 저장했어요. 화면의 '첫 대화'에 '사전 조사'로 보여요.`, data: { briefId: brief.id, findings: brief.findings.length, notFound: brief.notFound.length, cost: brief.cost } };

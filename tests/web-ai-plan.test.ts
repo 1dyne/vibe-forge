@@ -296,7 +296,7 @@ describe("스스로 정한 한도", () => {
     await saveLimit(web.userId, { monthKrw: 700, projectKrw: null }); // 0.5달러
     // 도구를 끝없이 부르는 모델: 한 번에 0.05달러. 한도 0.5달러에서 멈춰야 한다(턴 상한 0.5달러보다 한도가 먼저 닿게 미리 0.2를 쓴다)
     await chargeTurn(web.userId, 0.2, "시험", undefined, { projectId: web.projectId });
-    setWebAiModelFactory(() => scriptedModel([{ tools: [{ name: "list_projects", input: {} }], usage: { input: 0, output: 5000 } }]));
+    setWebAiModelFactory(() => scriptedModel([{ text: "목록을 볼게요.", tools: [{ name: "list_projects", input: {} }], usage: { input: 0, output: 5000 } }]));
     expect((await say(web.token, { projectId: web.projectId, text: "계속", channel: "main" })).status).toBe(200);
     const used = monthSpent((await accountById(web.userId))!, monthKeyKst());
     expect(used).toBeGreaterThan(0.2);

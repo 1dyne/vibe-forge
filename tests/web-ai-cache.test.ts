@@ -30,7 +30,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { vi.unstubAllEnvs(); await rm(folder, { recursive: true, force: true }); });
 const ENV = ["WEB_AI_CACHE_TTL", "WEB_AI_CONTEXT_TRIM", "WEB_AI_CONTEXT_TRIM_TRIGGER_TOKENS", "WEB_AI_CONTEXT_TRIM_KEEP_RECENT", "WEB_AI_CONTEXT_TRIM_CLEAR_AT_LEAST", "WEB_AI_PRICE_INPUT_PER_M", "WEB_AI_PRICE_OUTPUT_PER_M", "WEB_AI_PRICE_CACHE_WRITE_1H_PER_M"];
-afterEach(() => { for (const name of ENV) delete process.env[name]; });
+afterEach(() => { for (const name of ENV) delete process.env[name]; delete process.env.WEB_AI_SHARED_READS; });
 
 type Marked = { cache_control?: { type: string; ttl?: string } };
 /** 요청에 달린 캐시 표시를 보내는 순서(도구 → 지침 → 대화)대로 */
@@ -134,6 +134,8 @@ describe("A. 1시간 캐시 요금", () => {
   });
 
   it("턴을 시작하기 전 어림: 공용 앞부분은 읽는 값으로 센다(쓰는 값은 운영자 몫이라 첫 턴이 막히지 않는다)", async () => {
+    // 이 테스트는 공용 읽기를 사용자가 내던 예전 나눔(WEB_AI_SHARED_READS=user)을 본다. 기본(operator)은 tests/web-ai-shared-reads.test.ts
+    process.env.WEB_AI_SHARED_READS = "user";
     const p = await person("어림");
     const price = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8 };
     const system = (ttl: "1h" | "5m") => systemBlocks(p.context, { projectId: p.projectId, projectName: null, channel: "main", mode: "work" }, undefined, ttl);
@@ -162,6 +164,8 @@ describe("A. 1시간 캐시 요금", () => {
   });
 
   it("공용 캐시 쓰기는 운영자 몫: 사용자에게는 읽는 값만 빼고, 쓰는 값과의 차이는 sharedUsd로 따로 나온다", async () => {
+    // 이 테스트는 공용 읽기를 사용자가 내던 예전 나눔(WEB_AI_SHARED_READS=user)을 본다. 기본(operator)은 tests/web-ai-shared-reads.test.ts
+    process.env.WEB_AI_SHARED_READS = "user";
     const p = await person("공용");
     const price = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8 };
     const system = (ttl: "1h" | "5m") => systemBlocks(p.context, { projectId: p.projectId, projectName: null, channel: "main", mode: "work" }, undefined, ttl);

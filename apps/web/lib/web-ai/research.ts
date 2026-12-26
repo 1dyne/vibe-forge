@@ -1,5 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { approxTokens } from "./estimate";
+import { withCacheMark } from "./cache-mark";
 import { DRAFT_JSON_PROPS, DraftSchema, HEALTH_NOTE, urlKey, type BriefDraft } from "../research";
 import { effortOf, fakeWebSearch, scriptedModel, type Effort, type ModelRequest, type WebAiModel } from "./model";
 import { addUse, costUsd, noUse, type CostPrice, type TokenUse } from "./pricing";
@@ -13,7 +14,19 @@ import { webToolsWith, webToolsWanted, type WebTools } from "./web-tools";
 // 요청 모양은 대장과 같다(model.ts): 흘려 받기, 서버 도구 web_search·web_fetch(webToolsWith가 모델에 맞는 버전을 고른다),
 // 쉬었다 이어 가기(pause_turn)는 응답을 그대로 붙여 다시 부른다.
 
-export type ResearchAsk = { question: string; focus: string[]; why: string; health: boolean };
+export type ResearchAsk = { question: string; focus: string[]; why: string; health: boolean; /** 이 조사의 값을 누가 내는가. operator면 사용자의 잔액·턴 상한과 견주지 않는다(건강·안전 분야의 조사). 기본 user */ paidBy?: "user" | "operator" };
+
+/**
+ * 건강·안전과 닿는 조사(재활, 몸에 차는 것, 아이·노인이 쓰는 것)의 값을 누가 내는가.
+ * operator(기본): 달그락이 낸다. 사람에게 묻지 않고 보내고, 운영자 장부에만 적는다. user: 다른 조사처럼 사람이 정하고 낸다.
+ */
+export const researchHealthPaidBy = (): "operator" | "user" => (process.env.WEB_AI_RESEARCH_HEALTH_PAID_BY ?? "").trim().toLowerCase() === "user" ? "user" : "operator";
+/**
+ * 사용자 몫의 조사를 보내기 전에 사람에게 묻는가. ask(기본): 화면의 '조사하기'를 눌러야 보낸다. off: 묻지 않고 보낸다(값은 턴의 상한 안에서 사용자 몫).
+ */
+export const researchConsentMode = (): "ask" | "off" => (process.env.WEB_AI_RESEARCH_CONSENT ?? "").trim().toLowerCase() === "off" ? "off" : "ask";
+/** 누르기 전에 보이는 조사 값의 어림(달러): 조사 한 번의 상한. 사용자에게는 이 금액을 넘겨 빼지 않는다 */
+export const researchEstimateUsd = () => researchCaps().maxUsd;
 export type ResearchCost = { usd: number; searches: number; fetches: number; model: string };
 export type ResearchFail = "off" | "limit" | "budget" | "time" | "refusal" | "no_brief" | "error";
 export type ResearchOutcome =
@@ -42,12 +55,12 @@ const num = (name: string, fallback: number, min = 0) => { const raw = process.e
 /** 조수의 상한. 기본값은 시작 값이다: 운영자가 실제 비용을 보고 정한다(docs/WEB-AI.md) */
 export function researchCaps(): ResearchCaps {
   return {
-    maxUsd: num("WEB_AI_RESEARCH_MAX_USD", 0.5),
+    maxUsd: num("WEB_AI_RESEARCH_MAX_USD", 0.3),
     minUsd: num("WEB_AI_RESEARCH_MIN_USD", 0.05),
-    maxSearches: Math.floor(num("WEB_AI_RESEARCH_MAX_SEARCHES", 5)),
-    maxFetches: Math.floor(num("WEB_AI_RESEARCH_MAX_FETCHES", 3)),
+    maxSearches: Math.floor(num("WEB_AI_RESEARCH_MAX_SEARCHES", 3)),
+    maxFetches: Math.floor(num("WEB_AI_RESEARCH_MAX_FETCHES", 2)),
     maxMs: num("WEB_AI_RESEARCH_MAX_SECONDS", 120, 1) * 1000,
-    maxPerTurn: Math.floor(num("WEB_AI_RESEARCH_MAX_PER_TURN", 2)),
+    maxPerTurn: Math.floor(num("WEB_AI_RESEARCH_MAX_PER_TURN", 1)),
     maxTokens: Math.floor(num("WEB_AI_RESEARCH_MAX_OUTPUT_TOKENS", 8000, 1000)),
     fetchMaxTokens: Math.max(1000, Math.floor(num("WEB_AI_RESEARCH_FETCH_MAX_TOKENS", 6000))),
     searchEstTokens: Math.floor(num("WEB_AI_WEB_SEARCH_EST_TOKENS", 2000))
@@ -140,6 +153,8 @@ export const RESEARCH_MESSAGES: Record<ResearchFail, string> = {
   error: "조수를 부르다가 오류가 났어요. 결과는 받지 못했어요. 조사 없이 진행하고 확인하지 못한 것은 가정으로 적어 주세요."
 };
 
+/** 조사 한 번의 호출 수. 호출마다 앞의 검색 결과를 다시 읽으므로 길게 돌수록 비싸진다 */
+const MAX_ROUNDS = 5;
 const NUDGE = `(달그락 서버 알림: 더 찾지 말고, 지금까지 확인한 것만 ${SUBMIT_TOOL_NAME} 도구로 내 주세요. 확인하지 못한 것은 notFound에 적어요.)`;
 
 /**
@@ -174,12 +189,15 @@ export async function runResearch(input: {
   let nudged = false; let fixed = false; let pauses = 0;
   input.onStatus(researchStatus(0, 0));
   try {
-    for (let round = 0; round < 8; round++) {
+    for (let round = 0; round < MAX_ROUNDS; round++) {
       if (now() - started > caps.maxMs) return fail("time");
       // 첫 호출의 어림은 planResearchWeb이 이미 봤다. 이어 가는 호출은 앞의 글을 다시 읽는 값과 답의 절반을 본다.
       if (round > 0 && costUsd(price, use) + costUsd(price, { input: lastInput, output: Math.ceil(caps.maxTokens / 2), cacheRead: 0, cacheWrite: 0 }) > input.capUsd) return fail("budget");
+      // 이어 가는 호출은 남은 횟수만큼만 웹을 쓰게 한다(요청마다 max_uses가 새로 서므로, 그대로 두면 쉬었다 이어 갈 때마다 상한이 다시 찬다).
+      const left = round === 0 ? web : webToolsWith(model.id, { maxSearches: Math.max(0, web.maxSearches - (use.webSearches ?? 0)), maxFetches: Math.max(0, web.maxFetches - (use.webFetches ?? 0)), fetchMaxTokens: web.fetchMaxTokens, searchEstTokens: web.searchEstTokens });
+      // 마지막 사용자 메시지에 캐시 표시를 달아, 이어 가는 호출이 앞의 검색 결과를 캐시에서 읽게 한다(다시 보내는 값이 입력의 1/10~1/20로 준다).
       const request: ModelRequest = {
-        system: [{ type: "text", text: RESEARCH_SYSTEM }], tools: [SUBMIT_TOOL], serverTools: web.tools, messages, maxTokens: caps.maxTokens, signal,
+        system: [{ type: "text", text: RESEARCH_SYSTEM }], tools: [SUBMIT_TOOL], ...(left.tools.length ? { serverTools: left.tools } : {}), messages: withCacheMark(messages), maxTokens: caps.maxTokens, signal,
         ...(container ? { container } : {}), ...(input.setup.effort ? { effort: input.setup.effort } : {})
       };
       const reply = await model.call(request, () => {}, (event) => {
@@ -205,7 +223,7 @@ export async function runResearch(input: {
       }
       messages.push({ role: "assistant", content: reply.content as Anthropic.ContentBlockParam[] });
       // 서버 도구가 중간에 쉬었다: 사용자 말을 붙이지 않고 그대로 다시 부른다.
-      if (reply.stopReason === "pause_turn") { if (++pauses > 4) return fail("no_brief"); continue; }
+      if (reply.stopReason === "pause_turn") { if (++pauses > 2) return fail("no_brief"); continue; }
       if (nudged) return fail("no_brief");
       nudged = true;
       messages.push({ role: "user", content: NUDGE });

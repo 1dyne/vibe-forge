@@ -44,7 +44,7 @@ export function webRules(web: WebAbility): string[] {
   if (!web.search && !web.fetch) return ["이 화면의 AI에는 웹 검색이 없다. 가격·재고·치수를 지어내지 않는다. 모르면 모른다고 하고 확인할 방법을 알려 준다."];
   const can = web.search && web.fetch ? "웹 검색(web_search)과 링크 읽기(web_fetch)" : web.search ? "웹 검색(web_search)" : "링크 읽기(web_fetch)";
   return [
-    `이 화면의 AI는 ${can}를 쓸 수 있다. 부품의 값(전압·전류·저항·용량), 핀 배치, 치수, 가격은 기억으로 말하지 말고 제조사 데이터시트, 공식 문서, 판매 페이지 같은 공식 자료를 찾아 확인한다. 확인한 값은 record_part_source로 출처 주소와 확인한 날짜(오늘 날짜)를 남긴다. 가격과 재고는 '찾아본 날 기준이고 사기 전에 다시 확인해요'라고 안내한다.`,
+    `이 화면의 AI는 ${can}를 쓸 수 있다. 부품의 값(전압·전류·저항·용량), 핀 배치, 치수, 가격은 기억으로 말하지 말고 제조사 데이터시트, 공식 문서, 판매 페이지 같은 공식 자료를 찾아 확인한다. 살 곳(가게의 상품 주소와 값)은 record_part_source로 남기고, 설명서·데이터시트는 같은 도구에 kind를 datasheet로 남긴다. 확인한 날짜(오늘 날짜)는 서버가 함께 적는다. 가격과 재고는 '찾아본 날 기준이고 사기 전에 다시 확인해요'라고 안내한다.`,
     web.fetch
       ? "사용자가 따라 하고 싶은 공개 프로젝트의 링크(공개 저장소의 README, 제작기, 데이터시트, 판매 페이지)를 주면 web_fetch로 직접 읽는다. 읽은 내용에서 쓴 부품과 연결을 뽑아 record_reference에 남기고, 무엇을 그대로 쓰고 무엇을 바꿀지 사용자에게 묻는다. 사용자가 '그대로 만들기'를 고르면 처음부터 설계하지 않고, 원작의 부품표·배선·펌웨어 위치·외형 파일 목록·라이선스 원문을 읽어 import_reference_build로 들여온다(값마다 읽은 곳을 적고, 읽지 못한 것은 비워 둔다). 아래 안내문에 '달그락 서버는 링크를 열지 않는다'고 적혀 있어도, 이 화면에서는 네가 직접 읽을 수 있다. 읽지 못한 링크(막힌 페이지, 로그인이 필요한 페이지)는 읽은 척하지 말고 읽지 못했다고 말한다."
       : "사용자가 준 링크를 직접 열 수는 없다. 링크의 내용을 본 것처럼 말하지 않고, 필요한 부분을 붙여 넣어 달라고 한다.",
@@ -72,7 +72,8 @@ const BASE_RULES = [
   "@@WEB@@",
   "분석 전에 설계 자체를 바꾸는 것을 먼저 묻는 한 번은 짧은 질문 3개까지 한 번에 물어요(아래 안내의 '분석 전에'). 고를 수 있는 것은 번호가 붙은 선택지로 물어요.",
   "이 화면에서는 네가 '웹 안의 AI'예요. 사전 조사는 research_brief를 불러 조수에게 맡겨요. 조수는 따로 웹을 찾아 정리한 결과만 돌려줘요. 부르기 전에 사용자에게 조수가 무엇을 찾아볼지 한 줄로 말하고, 결과가 오면 무엇을 알아냈는지 한 줄로 말해요. 조수를 보내지 못했다는 결과([거절됨])가 오면 조사 없이 진행하고, 확인하지 못한 것은 가정이라고 말해요.",
-  "이 대화의 비용은 달그락이 먼저 내고 사용자의 잔액에서 빠진다. 같은 도구를 같은 입력으로 되풀이하지 말고, 한 턴에 꼭 필요한 만큼만 부른다."
+  "이 대화의 비용은 달그락이 먼저 내고 사용자의 잔액에서 빠진다. 모델을 한 번 부를 때마다 값이 드니 호출 횟수를 줄인다: 서로의 결과를 기다릴 필요가 없는 도구는 한 번의 답에 함께 부르고(예: 체크리스트 저장 + 분석 저장 + 그림 띄우기), 도구 사이에는 글을 쓰지 않고 사람에게 하는 말은 맨 끝에 한 번만 쓴다. 같은 도구를 같은 입력으로 되풀이하지 않고, 한 턴에 꼭 필요한 만큼만 부른다.",
+  "사전 조사(research_brief)는 그 분야가 이미 쓰는 방법을 모르면 설계가 틀어지는 프로젝트에서만 한 번 보낸다. 흔한 부품으로 만드는 단순한 물건(무드등, 온습도계, 알림 단추 같은 것)은 조사하지 않고 바로 분석한다. 조사 한 번은 보통의 답 한 번보다 비싸다."
 ];
 
 /** 바뀌지 않는 지침의 첫 덩어리. 웹 규칙만 켜진 도구에 따라 달라진다 */
@@ -106,7 +107,7 @@ export function toolList(ttl: CacheTtl = cacheTtl()): Anthropic.Tool[] {
   return tools;
 }
 
-export type TurnSituation = { projectId: string | null; projectName: string | null; channel: Room; mode: TurnMode; instruction?: boolean; /** 조립 설명서를 눌렀지만 아직 설계 받기 전: 이 턴은 아이디어 분석만 만든다 */ analysisFirst?: boolean; /** 아이디어 분석이 아직 없다(연습 모드가 실제 대장처럼 분석부터 내게 한다) */ needsAnalysis?: boolean; /** 코딩 턴(코드 작업 공간을 쓰는 턴): 코딩 지침을 덧붙인다. lib/code-space/coding-turn.ts */ coding?: boolean; /** 오늘 날짜(YYYY-MM-DD). 웹에서 확인한 값의 확인 날짜에 쓴다 */ today?: string; /** 이 방의 지난 대화 가운데 길어서 보내지 않은 메시지 수 */ droppedHistory?: number; /** 사람이 이미 알려 준 것·정한 것·맡긴 것(lib/known.ts knownNote). 매 턴 지침의 바뀌는 부분에 넣는다 */ known?: string; /** 이어서 설계: 이미 저장된 것과 남은 것(lib/web-ai/instruction.ts resumeNote) */ resume?: string };
+export type TurnSituation = { projectId: string | null; projectName: string | null; channel: Room; mode: TurnMode; instruction?: boolean; /** 조립 설명서를 눌렀지만 아직 설계 받기 전: 이 턴은 아이디어 분석만 만든다 */ analysisFirst?: boolean; /** 아이디어 분석이 아직 없다(연습 모드가 실제 대장처럼 분석부터 내게 한다) */ needsAnalysis?: boolean; /** 코딩 턴(코드 작업 공간을 쓰는 턴): 코딩 지침을 덧붙인다. lib/code-space/coding-turn.ts */ coding?: boolean; /** 오늘 날짜(YYYY-MM-DD). 웹에서 확인한 값의 확인 날짜에 쓴다 */ today?: string; /** 이 방의 지난 대화 가운데 길어서 보내지 않은 메시지 수 */ droppedHistory?: number; /** 사람이 이미 알려 준 것·정한 것·맡긴 것(lib/known.ts knownNote). 매 턴 지침의 바뀌는 부분에 넣는다 */ known?: string; /** 이어서 설계: 이미 저장된 것과 남은 것(lib/web-ai/instruction.ts resumeNote) */ resume?: string; /** 서버가 지금 프로젝트 상태를 사용자 말 끝에 붙여 줬다(get_project를 부르지 않아도 된다) */ stateAttached?: boolean };
 
 /** 지난 대화의 앞쪽을 보내지 않았을 때 모델에게 알리는 말 */
 export const droppedHistoryNote = (count: number) => `이 방의 앞선 대화 ${count}개는 길어서 보내지 않았다. 거기서 정한 설계는 달그락에 기록돼 있으니 get_project로 읽는다. 사용자가 앞에서 말한 결정은 known, 공통 기록(sharedUpdates), 알림(notices)에도 남아 있으니 거기서 먼저 찾는다. 기록에 없는 앞선 이야기를 기억하는 것처럼 말하지 않는다. 기록 어디에도 없고 그 답 없이는 진행할 수 없을 때만 한 번 묻는다.`;
@@ -119,7 +120,7 @@ export const INSTRUCTION_NOTE = [
   "- 지금 프로젝트 상태는 서버가 사용자 말 끝에 붙여 줬다(get_project와 같은 내용). 이 턴에서는 get_project를 부르지 않는다. 저장 도구의 결과에는 그 도구의 말과 검사 결과만 돌아온다(프로젝트 요약은 빠져 있다).",
   "- 비용: 모델을 한 번 부를 때마다 앞선 대화를 전부 다시 읽는 값이 사용자의 잔액에서 나간다. 그래서 호출 횟수를 줄인다. ① report_progress는 부르지 않는다(진행 표시는 서버가 도구에서 읽어 화면에 보인다). ② 서로의 결과를 기다릴 필요가 없는 도구는 한 번의 답에 함께 부른다(예: find_part_cards 여러 개 + set_maker_profile + set_product_form). ③ 도구 사이에 글을 쓰지 않는다. 사람에게 하는 말은 맨 끝에 한 번만 쓴다. ④ 같은 것을 두 번 읽거나 저장하지 않는다.",
   "- 순서: (find_part_cards 필요한 만큼 + set_maker_profile(가정 값) + set_product_form) → set_build_plan → submit_circuit → set_housing_plan → set_assembly_guide(단계마다 actions와 requires를 넣는다). 급 안내는 한 줄로: 급과 기능 블록이 아직 없을 때만 맨 앞에서 set_project_scope를 한 번 불러 저장한다(블록은 묻지 않고 권고대로 고른 것으로 가정). get_project의 references에 참고 링크가 있으면 그 부품·연결을 출발점으로 쓴다. 예산이 모자라거나 빠듯하면 set_build_plan의 cost.receipt에 어림 영수증을 넣는다.",
-  "- 살 곳: 설계도(set_build_plan)의 부품마다 searchKeyword에 가게 검색창에 그대로 넣을 깨끗한 상품 낱말(모델 이름이나 규격. 수량·설명·괄호는 빼요)을 적는다. 웹 검색을 쓸 수 있으면 값이 큰 부품부터 실제 상품 페이지를 확인해 record_part_source로 남긴다(한 번의 답에 여러 개를 함께). 찾지 못한 부품은 지어내지 않고 비워 둔다. 화면이 '상품 못 찾음'으로 보인다. 전원 어댑터, 케이블, 전선, 기판, 몸체 재료처럼 조립 단계가 쓰는 것도 빠짐없이 부품 목록에 넣는다.",
+  "- 살 곳: 설계도(set_build_plan)의 부품마다 searchKeyword에 가게 검색창에 그대로 넣을 깨끗한 상품 낱말(모델 이름이나 규격. 수량·설명·괄호는 빼요)을 적는다. 웹 검색을 쓸 수 있으면 값이 큰 부품부터 한국에서 주문할 수 있는 가게의 실제 상품 페이지를 확인해 record_part_source로 남긴다(한 번의 답에 여러 개를 함께). 검색어에 가게를 넣어 찾는다(예: 'site:devicemart.co.kr XIAO ESP32S3 Sense', 'site:eleparts.co.kr', 'site:icbanq.com', 'site:mechasolution.com', 'site:smartstore.naver.com'). 살 곳은 상품 하나의 주소와 보인 값이어야 한다. 제조사 설명서·위키·데이터시트, 검색 결과 쪽은 살 곳이 아니고 서버가 받지 않는다. 찾지 못한 부품은 지어내지 않고 비워 둔다. 화면이 '상품 못 찾음'으로 보인다. 전원 어댑터, 케이블, 전선, 기판, 몸체 재료처럼 조립 단계가 쓰는 것도 빠짐없이 부품 목록에 넣고, 조립에 쓰라고 말한 도구와 소모품(칼, 자, 깔판, 양면테이프, 접착제)도 설계도에 한 줄씩 넣는다. 보드에 이미 들어 있는 기능(카메라, 마이크, 움직임 센서, 충전 회로)은 부품으로 따로 넣지 않는다: 부품 카드의 보드 설명을 먼저 본다. 같은 물건(같은 케이블, 같은 커넥터)은 한 줄로 적고 수량으로 센다.",
   "- 몸에 차거나 붙이는 물건이면 완성품 모양을 저장한 뒤 show_concept로 사람 몸 에셋(가끔 쓰는 묶음 'assets'를 load_tools로 읽어, 에셋의 관절 자리를 본다) 위의 착용 위치에 기기를 얹어 보인다. 바닥에 따로 놓지 않는다(서버가 거절한다). 크기는 완성품 모양에 적은 값 하나만 쓴다.",
   "- 도구가 거절하면([거절됨], '고쳐야 저장돼요') 거절 글의 목록을 전부 읽고 한 번에 다 고쳐 다시 낸다. 하나 고치고 다시 내기를 되풀이하지 않는다. 같은 도구를 세 번 고쳐도 안 되면 멈추고, 무엇이 막혔는지 답에 그대로 적는다. 막힌 채로 된 것처럼 말하지 않는다.",
   "- 사람에게 하는 말은 한국어 해요체로만 쓴다. 영어 메모나 혼잣말을 쓰지 않는다. 끝나면 세 문장 안으로 말한다: 설계가 준비됐는지, 가정한 것 세 가지 이내, 3D를 확인하고 '빌드 시작'은 사람이 화면에서 누른다는 것. 달그락이 실물로 확인해 공개한 기준 설계는 아직 없으니 '아직 실물로 확인되지 않은 영역'이라고 한 줄 덧붙인다."
@@ -136,7 +137,7 @@ export const ANALYSIS_FIRST_NOTE = [
 export function volatileNote(s: TurnSituation): string {
   return [
     s.projectId
-      ? `지금 열려 있는 달그락 프로젝트 ID: ${s.projectId}${s.projectName ? ` (${s.projectName})` : ""}. 모든 도구 호출에 이 ID를 쓴다.${s.instruction ? "" : " 이 턴의 첫 도구 호출 전에 get_project로 현재 단계와 다음 할 일을 확인한다."}`
+      ? `지금 열려 있는 달그락 프로젝트 ID: ${s.projectId}${s.projectName ? ` (${s.projectName})` : ""}. 모든 도구 호출에 이 ID를 쓴다.${s.instruction ? "" : s.stateAttached ? " 지금 프로젝트 상태는 서버가 사용자 말 끝에 붙여 줬다(get_project와 같은 내용). 이 턴에서는 get_project를 부르지 않는다. 저장 도구의 결과에는 그 도구의 말과 검사 결과만 돌아온다." : " 이 턴의 첫 도구 호출 전에 get_project로 현재 단계와 다음 할 일을 확인한다."}`
       : "지금은 열린 프로젝트가 없다. 사용자가 만들고 싶은 것을 말하면 create_project로 새 프로젝트를 만들고 이어간다. 인사나 질문뿐이면 프로젝트를 만들지 않는다. 이미 있는 프로젝트를 임의로 골라 쓰지 않는다(서버가 거절한다). 사용자가 있던 프로젝트 이야기를 하면 화면 왼쪽 목록에서 그 프로젝트를 열고 다시 말해 달라고 한다.",
     s.channel !== "main" && s.channel !== "chief" ? `이 대화는 ${ROOM_NAMES[s.channel] ?? s.channel} 달그락의 대장간이다(도구에 쓰는 id는 "${s.channel}"). 그 역할로만 답한다.` : "이 대화는 메인 방이다. 대장 달그락으로서 전체 흐름을 이끈다.",
     s.mode === "evaluate" ? "평가 모드: 파일을 만들거나 설계를 바꾸지 않는다. 검사·관측 요청과 사람이 확인할 것만 말하고 기록한다." : "",

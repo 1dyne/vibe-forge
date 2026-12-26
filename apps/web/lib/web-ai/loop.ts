@@ -4,12 +4,13 @@ import { callTool } from "../mcp-tools";
 import { loadGroups, loadHint, realCall } from "./tool-groups";
 import type { ToolContext } from "../tool-kit";
 import type { Effort, ModelRequest, WebAiModel } from "./model";
-import { addUse, costUsd, noUse, sharedUsd, userUsd, type CostPrice, type TokenUse } from "./pricing";
+import { addUse, costUsd, noUse, sharedReadsMode, sharedUsd, userUsd, type CostPrice, type SharedReads, type TokenUse } from "./pricing";
 import { RESEARCH_MESSAGES, runResearch, type ResearchAsk, type ResearchOutcome, type ResearchSetup } from "./research";
 import { toolLabel } from "../tool-labels";
 import type { StepMark } from "../turn-progress";
 import { sends1hCache } from "./model";
 import { applyTrim, isReadOnlyTool, metaOf, planTrim, remainingCallsGuess, serverClearConfig, trimSettings, trimWorthIt, type ResultMeta, type TrimSettings } from "./context-trim";
+import { withCacheMark } from "./cache-mark";
 import { NO_WEB, mergeSources, sourcesOf, webReserveUsd, webStatus, type Source, type WebTools } from "./web-tools";
 
 // 서버에서 도는 도구 사용 고리. 모델이 도구를 부르면 커넥터와 똑같이 callTool로 실행하고,
@@ -103,8 +104,9 @@ export function toolResultText(result: Awaited<ReturnType<typeof callTool>>, opt
  * 모델을 처음 부르는 데 드는 금액의 어림(사용자 몫). 공용 앞부분은 캐시에서 읽는 값으로 세고(쓰는 값은 운영자 몫),
  * 나머지 입력은 캐시에 쓰는 값으로, 출력은 상한의 절반으로 센다. 턴을 열기 전에 잔액으로 시작할 수 있는지 볼 때도 쓴다.
  */
-export function firstCallUsd(price: CostPrice, input: { sharedTokens: number; inputTokens: number; maxTokensPerCall: number }): number {
-  return costUsd(price, { input: 0, output: Math.ceil(input.maxTokensPerCall / 2), cacheRead: Math.min(input.sharedTokens, input.inputTokens), cacheWrite: Math.max(0, input.inputTokens - input.sharedTokens) });
+export function firstCallUsd(price: CostPrice, input: { sharedTokens: number; inputTokens: number; maxTokensPerCall: number; /** 공용 앞부분을 읽는 값을 누가 내는가(기본은 환경 변수). operator면 그 몫은 사용자의 어림에 넣지 않는다 */ sharedReads?: SharedReads }): number {
+  const free = (input.sharedReads ?? sharedReadsMode()) === "operator";
+  return costUsd(price, { input: 0, output: Math.ceil(input.maxTokensPerCall / 2), cacheRead: free ? 0 : Math.min(input.sharedTokens, input.inputTokens), cacheWrite: Math.max(0, input.inputTokens - input.sharedTokens) });
 }
 
 export const STOP_TEXT: Record<StopReason, string> = {
@@ -146,6 +148,8 @@ export async function runToolLoop(input: {
   onThink?: () => void;
   /** 앞부분(도구 + 캐시 표시가 달린 지침)이 모든 사용자에게 같은 공용 앞부분인가. 없으면 1시간 캐시 표시가 달렸는지로 본다(1시간 표시는 공용 앞부분에만 단다) */
   sharedPrefix?: boolean;
+  /** 공용 앞부분을 다시 읽는 값을 누가 내는가. 없으면 환경 변수(WEB_AI_SHARED_READS, 기본 operator) */
+  sharedReads?: SharedReads;
   /** 모델 호출 하나가 끝날 때마다 이 턴이 지금까지 쓴 금액: 사용자 몫(조수 몫 포함)과 공용 캐시 쓰기의 운영자 몫. 서버가 꺼져도 남게 예약에 적어 두는 데 쓴다 */
   onSpend?: (usd: number, sharedUsd: number) => void;
   signal?: AbortSignal;
@@ -183,6 +187,10 @@ export async function runToolLoop(input: {
   const sharedPrefix = input.sharedPrefix ?? prefixIs1h;
   const sharedEst = sharedPrefix ? approxTokens(input.tools) + approxTokens(input.system.filter((block) => block.cache_control)) : 0;
   const firstEst = lastInput;
+  // 공용 앞부분을 호출마다 다시 읽는 값도 운영자가 내는가(기본). 그러면 사용자의 금액·어림에 그 몫을 넣지 않는다.
+  const readsFree = sharedPrefix && (input.sharedReads ?? sharedReadsMode()) === "operator";
+  /** 공용 앞부분의 실제 토큰 수. 첫 호출의 응답에서 안다(새 턴의 대화는 캐시에 없으므로 첫 호출이 캐시에서 읽은 것, 또는 새로 쓴 공용 몫이 곧 앞부분이다) */
+  let prefixTokens = 0;
   /** 이 응답의 캐시 쓰기 가운데 공용 앞부분의 몫 */
   const sharedOf = (usage: TokenUse, first: boolean): Pick<TokenUse, "sharedWrite" | "sharedWrite1h"> => {
     if (!sharedPrefix || !usage.cacheWrite) return {};
@@ -193,12 +201,20 @@ export async function runToolLoop(input: {
     const write = Math.min(usage.cacheWrite, Math.round(usage.cacheWrite * Math.min(1, sharedEst / firstEst)));
     return write > 0 ? { sharedWrite: write } : {};
   };
+  /** 이 응답의 캐시 읽기 가운데 공용 앞부분의 몫(운영자가 낼 때만 적는다) */
+  const sharedReadOf = (usage: TokenUse, first: boolean, wrote: Pick<TokenUse, "sharedWrite">): Pick<TokenUse, "sharedRead"> => {
+    if (!readsFree) return {};
+    if (first) prefixTokens = Math.min(wrote.sharedWrite ? wrote.sharedWrite : usage.cacheRead, Math.ceil(sharedEst * 2.5));
+    return { sharedRead: Math.min(usage.cacheRead, first && wrote.sharedWrite ? 0 : prefixTokens) };
+  };
 
   // 조수가 쓴 것은 따로 센다: 값표가 대장과 다를 수 있고, 대장의 웹 횟수 상한과 섞이면 안 된다.
   let researchUse = noUse();
   let researchUsd = 0;
   let researchMs = 0;
   let briefs = 0;
+  // 조수가 쓴 것 가운데 사용자에게 받지 않는 몫(운영자 몫): 실패한 조사 전부, 달그락이 내는 조사(건강·안전) 전부, 상한을 넘겨 쓴 몫.
+  let researchOperatorUsd = 0;
   const maxTotalUsd = input.limits.maxTotalUsd ?? input.limits.maxUsd;
   const round6 = (value: number) => Math.round(value * 1_000_000) / 1_000_000;
   const expectedOutput = Math.ceil(input.limits.maxTokensPerCall / 2);
@@ -209,23 +225,28 @@ export async function runToolLoop(input: {
     if (!setup) return refuse("off", RESEARCH_MESSAGES.off);
     if (briefs >= setup.caps.maxPerTurn) return refuse("limit", RESEARCH_MESSAGES.limit);
     // 조사 결과를 읽고 답할 대장의 다음 호출 몫은 남겨 둔다.
-    const next = costUsd(input.price, { input: 0, output: expectedOutput, cacheRead: lastInput, cacheWrite: pending + 2000 });
-    const cap = Math.min(setup.caps.maxUsd, round6(maxTotalUsd - usd - researchUsd - next));
+    const next = costUsd(input.price, { input: 0, output: expectedOutput, cacheRead: Math.max(0, lastInput - (readsFree ? prefixTokens : 0)), cacheWrite: pending + 2000 });
+    const free = ask.paidBy === "operator";
+    const cap = free ? setup.caps.maxUsd : Math.min(setup.caps.maxUsd, round6(maxTotalUsd - usd - researchUsd - next));
     if (cap < setup.caps.minUsd) return refuse("budget", RESEARCH_MESSAGES.budget);
     briefs += 1;
     const at = now();
     const outcome = await runResearch({ setup, ask, capUsd: cap, onStatus: input.onStatus, signal: input.signal, now });
     researchMs += now() - at;
     researchUse = addUse(researchUse, outcome.use);
-    researchUsd = round6(researchUsd + outcome.cost.usd);
-    return outcome;
+    // 사용자에게 받는 값: 결과가 나온 조사만, 그리고 상한(cap)까지만. 실패한 조사와 넘겨 쓴 몫은 운영자가 낸다.
+    const charged = outcome.ok && !free ? Math.min(outcome.cost.usd, cap) : 0;
+    researchUsd = round6(researchUsd + charged);
+    researchOperatorUsd = round6(researchOperatorUsd + Math.max(0, outcome.cost.usd - charged));
+    input.onSpend?.(round6(usd + researchUsd), round6(shared + researchOperatorUsd));
+    return outcome.ok ? { ...outcome, cost: { ...outcome.cost, usd: charged } } : outcome;
   };
   const context: ToolContext = { ...input.context, path: "web", research };
 
   const finish = (reason: StopReason | null): TurnResult => {
     stopped = reason;
     return {
-      text: full, finalText: reason === null || reason === "max_tokens" ? finalText : "", stopped, toolCalls, use: briefs ? addUse(use, researchUse) : use, usd: round6(usd + researchUsd), sharedUsd: shared, rounds, web: webUsed(), sources,
+      text: full, finalText: reason === null || reason === "max_tokens" ? finalText : "", stopped, toolCalls, use: briefs ? addUse(use, researchUse) : use, usd: round6(usd + researchUsd), sharedUsd: round6(shared + researchOperatorUsd), rounds, web: webUsed(), sources,
       ...(briefs ? { research: { briefs, usd: researchUsd, searches: researchUse.webSearches ?? 0, fetches: researchUse.webFetches ?? 0, use: researchUse } } : {}),
       ...(trimmed ? { trimmed } : {})
     };
@@ -236,8 +257,8 @@ export async function runToolLoop(input: {
     // 다음 호출의 어림: 앞서 읽은 것은 캐시로, 새로 붙은 것은 캐시 쓰기로, 출력은 상한의 절반을 쓴다고 본다.
     // 첫 호출은 캐시가 비어 있다고 보고 캐시 쓰기로 센다. 공용 앞부분만은 읽는 값으로 센다(쓰는 값은 운영자 몫). 어림이 남은 몫을 넘으면 부르지 않는다.
     const projected = rounds === 0
-      ? firstCallUsd(input.price, { sharedTokens: sharedEst, inputTokens: lastInput, maxTokensPerCall: input.limits.maxTokensPerCall })
-      : costUsd(input.price, { input: 0, output: expectedOutput, cacheRead: lastInput, cacheWrite: pending });
+      ? firstCallUsd(input.price, { sharedTokens: sharedEst, inputTokens: lastInput, maxTokensPerCall: input.limits.maxTokensPerCall, sharedReads: readsFree ? "operator" : "user" })
+      : costUsd(input.price, { input: 0, output: expectedOutput, cacheRead: Math.max(0, lastInput - (readsFree ? prefixTokens : 0)), cacheWrite: pending });
     // 웹 몫: 아직 안 쓴 검색·읽기가 다음 호출에서 낼 수 있는 가장 큰 값(검색 요금 + 읽어 올 글의 토큰)을 더한다.
     const webReserve = web.tools.length ? webReserveUsd(web, input.price, webUsed()) : 0;
     if (usd + projected + webReserve > input.limits.maxUsd || usd + researchUsd + projected > maxTotalUsd) return { ...finish("budget"), ...(rounds === 0 ? { needUsd: round6(projected + webReserve) } : {}) };
@@ -261,10 +282,11 @@ export async function runToolLoop(input: {
       return { ...finish(null), error };
     }
     rounds += 1;
-    use = addUse(use, { ...reply.usage, ...sharedOf(reply.usage, rounds === 1) });
+    const wrote = sharedOf(reply.usage, rounds === 1);
+    use = addUse(use, { ...reply.usage, ...wrote, ...sharedReadOf(reply.usage, rounds === 1, wrote) });
     shared = sharedUsd(input.price, use);
     usd = userUsd(input.price, use);
-    input.onSpend?.(round6(usd + researchUsd), shared);
+    input.onSpend?.(round6(usd + researchUsd), round6(shared + researchOperatorUsd));
     lastInput = reply.usage.input + reply.usage.cacheRead + reply.usage.cacheWrite + reply.usage.output;
     if (reply.container) container = reply.container;
     if (reply.cleared && reply.cleared.toolUses > 0) trimmed = { times: (trimmed?.times ?? 0) + 1, results: (trimmed?.results ?? 0) + reply.cleared.toolUses, tokens: (trimmed?.tokens ?? 0) + reply.cleared.inputTokens, by: "server" };
@@ -344,17 +366,4 @@ function textOf(content: readonly Anthropic.ContentBlock[]): string {
   return text;
 }
 
-/**
- * 마지막 사용자 메시지의 마지막 블록에만 캐시 표시를 단 사본 (원본은 그대로 둔다).
- * 모델이 낸 블록(assistant)에는 표시를 달지 않는다: 그 블록들은 받은 그대로 돌려보내야 한다.
- */
-export function withCacheMark(messages: Anthropic.MessageParam[]): Anthropic.MessageParam[] {
-  const at = messages.findLastIndex((message) => message.role === "user");
-  if (at < 0) return messages;
-  const last = messages[at];
-  const blocks: Anthropic.ContentBlockParam[] = typeof last.content === "string" ? [{ type: "text", text: last.content }] : [...last.content];
-  if (!blocks.length) return messages;
-  const tail = blocks[blocks.length - 1] as Anthropic.ContentBlockParam & { cache_control?: Anthropic.CacheControlEphemeral };
-  blocks[blocks.length - 1] = { ...tail, cache_control: { type: "ephemeral" } } as Anthropic.ContentBlockParam;
-  return [...messages.slice(0, at), { ...last, content: blocks }, ...messages.slice(at + 1)];
-}
+export { withCacheMark } from "./cache-mark";

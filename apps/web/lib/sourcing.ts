@@ -1,4 +1,5 @@
 import type { LocalProject } from "./project-types";
+import { builtInDuplicates } from "./parts/rules";
 import { ownedCounts, type OwnedHit } from "./owned-parts";
 import { hasUnits, unitsOf } from "./units";
 import { workflowFor } from "./workflow";
@@ -52,6 +53,8 @@ export function sourcingLines(project: LocalProject): SourcingLine[] {
   // 다음 버전: 앞 버전의 실물에 이미 달려 있는 부품은 다시 사지 않는다 (lib/carry-over.ts)
   const carried = carriedRefs(project);
 
+  const duplicates = builtInDuplicates(components);
+
   return components.map((component, index) => {
     const { hit: owned, need, have, buy } = counts[index];
     const from = carried.get(component.ref);
@@ -66,6 +69,9 @@ export function sourcingLines(project: LocalProject): SourcingLine[] {
     // 이미 확실히 가진 것은 살 이유가 없다. 값까지 맞는지 확인이 필요한 것은
     // 아직 '가진 것'으로 치지 않고 아래 판단을 그대로 받는다. 필요한 수를 다 가졌을 때만 '안 사도 돼요'다.
     if (owned?.certainty === "card" && buy === 0) return line("owned", `${owned.part.name} ${owned.part.qty}개를 이미 가지고 있어요.${need > 1 ? ` ${need}개가 필요해요.` : ""}`);
+    // 보드에 이미 들어 있는 기능이다(카메라가 달린 보드에 카메라 모듈): 사지 않는다.
+    const builtIn = duplicates.get(component.ref);
+    if (builtIn) return { ref: component.ref, name: component.valueOrModel, verdict: "owned" as const, reason: builtIn.message, owned, need, have: need, buy: 0 };
     // 이 부품에 꼭 고칠 것이 걸려 있으면, 고치는 과정에서 부품 자체가 바뀐다.
     if (blocked) return line("blocked", blocked.message);
     // 회로 승인 전에는 무엇이 들어갈지가 아직 정해지지 않았다.

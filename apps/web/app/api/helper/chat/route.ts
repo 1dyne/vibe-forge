@@ -18,9 +18,9 @@ export const dynamic = "force-dynamic";
 // 웹 안의 AI가 답할 때는 응답을 돌려준 뒤에도 그 턴을 끝까지 돌린다(after). 조립 설명서는 몇 분 걸릴 수 있다.
 export const maxDuration = 600;
 
-const Body = z.object({ projectId: z.string().uuid().nullish(), text: z.string().trim().min(1).max(4000), button: z.boolean().optional(), channel: z.enum(["main", "chief", "hwlead", "hw", "sw", "me", "id"]).default("main"), model: z.string().min(1).max(80).nullish(), thumbs: z.array(z.object({ name: z.string().max(300).default("사진"), dataUrl: z.string().max(90_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/) }).strict()).max(24).optional().catch(undefined), images: z.array(z.object({ name: z.string().max(300).default("사진"), dataUrl: z.string().max(12_000_000) }).strict()).max(24).optional(), files: z.array(z.object({ name: z.string().max(300).default("파일"), text: z.string().max(200_000) }).strict()).max(16).optional(), docs: z.array(z.object({ name: z.string().max(300).default("문서"), dataUrl: z.string().max(15_000_000) }).strict()).max(8).optional(), retry: z.boolean().optional(), regenerate: z.boolean().optional(), mode: z.enum(["work", "evaluate"]).default("work"), instruction: z.boolean().optional() }).strict();
+const Body = z.object({ projectId: z.string().uuid().nullish(), text: z.string().trim().min(1).max(4000), button: z.boolean().optional(), channel: z.enum(["main", "chief", "hwlead", "hw", "sw", "me", "id"]).default("main"), model: z.string().min(1).max(80).nullish(), thumbs: z.array(z.object({ name: z.string().max(300).default("사진"), dataUrl: z.string().max(90_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/) }).strict()).max(24).optional().catch(undefined), images: z.array(z.object({ name: z.string().max(300).default("사진"), dataUrl: z.string().max(12_000_000) }).strict()).max(24).optional(), files: z.array(z.object({ name: z.string().max(300).default("파일"), text: z.string().max(200_000) }).strict()).max(16).optional(), docs: z.array(z.object({ name: z.string().max(300).default("문서"), dataUrl: z.string().max(15_000_000) }).strict()).max(8).optional(), retry: z.boolean().optional(), regenerate: z.boolean().optional(), mode: z.enum(["work", "evaluate"]).default("work"), instruction: z.boolean().optional(), research: z.boolean().optional() }).strict();
 
-const REFUSED_KEEPS_DRAFT = new Set(["credit_short", "credit_exhausted", "user_limit", "spend_cap", "web_ai_unavailable"]);
+const REFUSED_KEEPS_DRAFT = new Set(["credit_short", "credit_exhausted", "user_limit", "spend_cap", "spend_wait", "web_ai_unavailable"]);
 
 // 화면(휴대폰이든 PC든)에서 한 말을 그 사람 컴퓨터의 연결 앱에게 넘긴다.
 // AI 호출은 연결 앱이 그 사람의 ChatGPT 요금제로 하므로 여기서는 비용을 세지 않는다.
@@ -89,11 +89,13 @@ async function handlePOST(request: NextRequest) {
     const analysisFirst = !!(project && input.instruction && !ideaBuildingDone(project));
     const instruction = !!input.instruction && !analysisFirst;
     if (path === "server") {
-      const started = await startServerTurn({ user: viewer.user, vault: viewer.vault, project, channel: input.channel, text: input.text, attach: `${attachText(files.ok)}${again}`, docs: docs.ok, images, redoOf: input.retry ? saidText : null, mode: input.mode ?? "work", instruction, analysisFirst, dashboardUrl: publicUrl(request, "/").toString() });
+      const started = await startServerTurn({ user: viewer.user, vault: viewer.vault, project, channel: input.channel, text: input.text, attach: `${attachText(files.ok)}${again}`, docs: docs.ok, images, redoOf: input.retry ? saidText : null, mode: input.mode ?? "work", instruction, analysisFirst, researchConsent: !!input.research && !!input.button, dashboardUrl: publicUrl(request, "/").toString() });
       if ("status" in started) {
         // 잔액·한도 때문에 시작하지 못한 말은 대화에 남기지 않는다. 화면이 입력창에 초안으로 돌려 둔다(같은 말이 답 없이 쌓이지 않게).
         if (project && wrote && REFUSED_KEEPS_DRAFT.has(started.code)) project = await mutateProject(project.id, (p) => { p.messages = p.messages.filter((m) => m.id !== saidId); });
-        return NextResponse.json({ error: started.error, code: started.code, balanceUsd: started.balanceUsd, project }, { status: started.status });
+        // 설계 받기가 시작하지 못하면 서버가 '이어서 설계'로 남긴다. 화면이 그 상태를 바로 받게 다시 읽어 준다.
+        if (project && instruction) project = (await getProject(project.id)) ?? project;
+        return NextResponse.json({ error: started.error, code: started.code, balanceUsd: started.balanceUsd, project, ...(started.retryAfterSec ? { retryAfterSec: started.retryAfterSec, ahead: started.ahead ?? 0 } : {}) }, { status: started.status });
       }
       return NextResponse.json({ jobId: started.job.id, project, path, analysisFirst });
     }

@@ -1,4 +1,4 @@
-import { gateState } from "../analysis";
+import { awaitingFirstAnswers, gateState } from "../analysis";
 import { randomUUID } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import { parsePdf, type DocFile } from "../attach-rules";
@@ -17,18 +17,19 @@ import { parsePhoto, photoProblemText, type RejectedPhoto } from "../photo-rules
 import { effortForTurn, turnWeight } from "./effort";
 import { STOP_TEXT, emptyTurn, firstCallUsd, runToolLoop, turnLimits, type TurnResult } from "./loop";
 import { approxTokens } from "./estimate";
+import { isReadOnlyTool } from "./context-trim";
 import { turnEstimate } from "./turn-estimate";
 import { callTool } from "../mcp-tools";
 import { codingLimits } from "../code-space/coding-turn";
 import { isCodingTurn } from "../code-space/service";
 import { mockModelFor } from "./mock";
-import { DESIGN_WAIT_LINE, designEndText, designRunOf, designStepText, instructionLiveStatus, instructionState, personText, resumeNote } from "./instruction";
+import { ANALYSIS_STEPS, designEndText, designRunOf, designStepText, instructionLiveStatus, instructionState, personText, resumeNote, stepTextIn } from "./instruction";
 import { anthropicModel, warmPrefix, type WebAiModel } from "./model";
 import { touchKeepWarm } from "./keep-warm";
-import { cacheWrite1hPrice, krwText, priceFor, type Price } from "./pricing";
+import { cacheWrite1hPrice, krwText, priceFor, sharedReadsMode, type Price } from "./pricing";
 import { cacheTtl, sharedPrefixEstimate, systemBlocks, toolList, type Room, type TurnMode, type TurnSituation } from "./prompt";
 import { mockResearchModel, researchCaps, researchEffort, researchModelId, researchReserveUsd, researchWanted, type ResearchSetup } from "./research";
-import { SpendDenied, noteSpent, recordAlert, reserve, settle } from "./spend-guard";
+import { SpendDenied, loadTurnStats, noteSpent, recordAlert, reserve, settle, type TurnKind } from "./spend-guard";
 import { NO_WEB, clipKeepingSources, sourcesText, webReserveUsd, webToolsFor, webToolsWanted, type WebTools } from "./web-tools";
 import { takeDocChanges } from "../design-doc";
 import { knownNote } from "../known";
@@ -41,7 +42,7 @@ import { knownNote } from "../known";
 // 프로젝트에 저장된 글로만 다시 만들므로 서버 도구 블록은 넘어가지 않고, 답 글과 그 끝의 출처 목록(주소)만 남는다.
 // 주소가 글로 남아 있으므로 다음 턴에 그 링크를 다시 읽을 수 있다(링크 읽기는 대화에 나온 주소만 읽는다).
 
-export type Denial = { status: number; code: string; error: string; balanceUsd?: number };
+export type Denial = { status: number; code: string; error: string; balanceUsd?: number; /** 잠깐 자리가 없을 때: 몇 초 뒤에 다시 보내면 되는지와 앞에 도는 턴 수 */ retryAfterSec?: number; ahead?: number };
 export const MIN_BALANCE_USD = () => { const value = Number(process.env.WEB_AI_MIN_BALANCE_USD ?? 0.01); return Number.isFinite(value) && value >= 0 ? value : 0.01; };
 
 /** 잔액이 모자랄 때 사람에게 하는 말. 충전은 곧 열린다 + 지금 바로 이어 가는 두 길 */
@@ -156,6 +157,8 @@ export function modelAndPrice(situation: TurnSituation, text: string): Chosen | 
  * 공용 앞부분을 캐시에 새로 쓸 때 운영자가 낼 수 있는 가장 큰 몫의 어림. 전체 상한의 예약에만 쓴다.
  * 토큰 어림(글자 수 ÷ 2)은 실제보다 작게 나올 수 있어(한글) 2배로 넉넉히 잡는다.
  */
+/** 공용 앞부분을 호출마다 다시 읽는 값의 가장 큰 어림(운영자 몫일 때 전체 상한의 예약에 쓴다). 토큰 어림은 2배로 넉넉히 잡는다 */
+export const sharedReadReserveUsd = (price: Price, prefixTokens: number, calls: number) => Math.round(prefixTokens * 2 * price.cacheRead * Math.max(1, calls)) / 1_000_000;
 export const sharedWriteReserveUsd = (price: Price, prefixTokens: number) => Math.round(prefixTokens * 2 * Math.max(0, (cacheTtl() === "1h" ? cacheWrite1hPrice(price) : price.cacheWrite) - price.cacheRead)) / 1_000_000;
 
 const ROOM_LABEL: Record<string, string> = { main: "대장 방", chief: "대장 방", hwlead: "하드웨어 방", hw: "전자회로 방", sw: "소프트웨어 방", me: "기구설계 방", id: "제품 디자인 방" };
@@ -228,6 +231,8 @@ export async function startServerTurn(input: {
   /** 다시 보내기·다시 응답 받기일 때 기록에 있는 그 말 (lib/helper-relay.ts putTurnAnswer) */
   redoOf?: string | null;
   mode: TurnMode; instruction: boolean; analysisFirst?: boolean; dashboardUrl: string;
+  /** 사람이 '조사하기'를 눌러 보낸 턴: 사용자 몫의 사전 조사를 보내도 된다 */
+  researchConsent?: boolean;
 }): Promise<{ job: HelperJob } | Denial> {
   const situation: TurnSituation = { projectId: input.project?.id ?? null, projectName: input.project?.name ?? null, channel: input.channel, mode: input.mode, instruction: input.instruction && !!input.project, analysisFirst: !!input.analysisFirst && !!input.project, needsAnalysis: !!input.project && gateState(input.project) === "need_analysis" };
   const chosen = modelAndPrice(situation, input.text);
@@ -249,7 +254,7 @@ export async function startServerTurn(input: {
   // 설계 받기: 잔액이 최소 비용에 못 미치면 시작하지 않는다(조금 하다 끊기고 돈만 나가는 일을 막는다). 남은 것은 '이어서 설계'로 남긴다.
   const designMin = situation.instruction && chosen.price.source !== "mock" ? turnEstimate("design").minUsd : 0;
   if (situation.instruction && input.project && spendable < designMin) {
-    await mutateProject(input.project.id, (p) => { if (p.ownerId === input.user.id && p.designRun?.state !== "done") p.designRun = designRunOf(instructionState(p), true); }).catch(() => {});
+    await mutateProject(input.project.id, (p) => { if (p.ownerId === input.user.id && p.designRun?.state !== "done") p.designRun = { ...designRunOf(instructionState(p), true), unstarted: true }; }).catch(() => {});
     return { status: 402, code: "credit_short", error: designShortText(spendable, designMin), balanceUsd: credit.balanceUsd };
   }
   // 코딩 턴(코드 작업 공간을 쓰는 턴)은 상한 자리가 따로 있다. lib/code-space/coding-turn.ts
@@ -265,13 +270,19 @@ export async function startServerTurn(input: {
   const research = !coding && situation.mode !== "evaluate" ? chosen.research : undefined;
   limits.maxTotalUsd = Math.min(ownMaxUsd + (research ? researchReserveUsd(research.caps) : 0), spendable);
   // 운영자 전체 상한에는 사용자 몫의 최대에 더해, 공용 앞부분을 캐시에 새로 쓸 때 운영자가 낼 몫도 잡아 둔다(사용자의 잔액·턴 상한과는 견주지 않는다).
-  const context = { user: input.user, dashboardUrl: input.dashboardUrl, turnProjectId: input.project?.id ?? null };
+  const context = { user: input.user, dashboardUrl: input.dashboardUrl, turnProjectId: input.project?.id ?? null, ...(input.researchConsent ? { researchConsent: true } : {}) };
   const ability = { search: chosen.web.maxSearches > 0, fetch: chosen.web.maxFetches > 0 };
-  const sharedReserve = chosen.price.source === "mock" ? 0 : sharedWriteReserveUsd(chosen.price, await sharedPrefixEstimate(context, ability));
+  const prefixEst = chosen.price.source === "mock" ? 0 : await sharedPrefixEstimate(context, ability);
+  // 공용 앞부분을 다시 읽는 값도 운영자 몫이면(WEB_AI_SHARED_READS=operator, 기본) 이 턴이 부를 수 있는 호출 수만큼 그 값도 잡아 둔다.
+  const sharedReserve = chosen.price.source === "mock" ? 0 : sharedWriteReserveUsd(chosen.price, prefixEst) + (sharedReadsMode() === "operator" ? sharedReadReserveUsd(chosen.price, prefixEst, limits.maxToolCalls + 8) : 0);
   let ticket: string;
   try { ticket = await reserve(input.user.id, chosen.price.source === "mock" ? 0 : limits.maxTotalUsd + sharedReserve, new Date(), { maxMs: limits.maxMs, what: `웹 안의 AI · ${ROOM_LABEL[input.channel] ?? "대화"}`, model: chosen.priceModel, projectId, ...(sharedReserve ? { sharedMaxUsd: sharedReserve } : {}) }); }
   catch (error) {
-    if (error instanceof SpendDenied) return { status: error.code === "spend_cap" ? 503 : 429, code: error.code, error: error.code === "spend_cap" ? `${error.message}\n\n그동안은 내 AI(커넥터·연결 앱)로 이어 갈 수 있어요. 잔액은 줄지 않아요.` : error.message };
+    if (error instanceof SpendDenied) {
+      // 설계 받기를 눌렀는데 자리가 없어 시작하지 못했다: 화면이 '설계 중'으로 남지 않게, 이어서 할 수 있는 상태로 적어 둔다.
+      if (situation.instruction && input.project) await mutateProject(input.project.id, (p) => { if (p.ownerId === input.user.id && p.designRun?.state !== "done") p.designRun = { ...designRunOf(instructionState(p), true), unstarted: true }; }).catch(() => {});
+      return { status: error.code === "spend_cap" || error.code === "spend_wait" ? 503 : 429, code: error.code, error: error.code === "spend_cap" ? `${error.message}\n\n그동안은 내 AI(커넥터·연결 앱)로 이어 갈 수 있어요. 잔액은 줄지 않아요.` : error.message, ...(error.code === "spend_wait" ? { retryAfterSec: 45, ahead: error.ahead } : {}) };
+    }
     throw error;
   }
   // 자리를 잡은 뒤 한 번 더 본다. 이 계정의 앞선 턴은 돈을 뺀 뒤에야 자리를 내놓으므로, 지금 읽는 값이 마지막 값이다.
@@ -290,8 +301,11 @@ export async function startServerTurn(input: {
   const designBefore = situation.instruction && turnProject ? instructionState(turnProject) : null;
   // 설계 받기: 지금 프로젝트 상태를 서버가 한 번 붙여 준다(모델이 get_project를 부르는 호출 한 번을 아낀다).
   let stateNote = "";
-  if (situation.instruction && turnProject) {
+  // 아이디어 분석 전의 턴(첫 질문에 답한 뒤 분석을 만드는 턴)도 같다: 그때의 프로젝트는 작아서 붙이는 값이 호출 한 번보다 싸다.
+  const attachState = !!turnProject && (situation.instruction || (!!situation.needsAnalysis && situation.mode === "work" && (input.channel === "main" || input.channel === "chief")));
+  if (attachState && turnProject) {
     const state = await withVault(input.vault, () => callTool("get_project", { projectId: turnProject.id }, { ...context, path: "web" })).catch(() => null);
+    if (state && !state.isError) situation.stateAttached = true;
     if (state && !state.isError) stateNote = `\n\n— 달그락 서버가 붙인 지금 프로젝트 상태 (get_project와 같은 내용이에요. 이 턴에서 get_project를 다시 부르지 않아요) —\n${state.content.map((part) => part.text).join("\n").slice(0, 40_000)}`;
   }
   const said = userContent(`${input.text}${input.attach ?? ""}${stateNote}`, input.images, input.docs ?? []);
@@ -302,8 +316,9 @@ export async function startServerTurn(input: {
   const tools = toolList();
   // 첫 호출의 어림이 쓸 수 있는 금액을 넘으면(잔액이 모자라면) 시작하지 않는다. 모델을 부르지 않으니 비용도 없다.
   // 잔액은 넉넉한데 한 번의 답 상한이 첫 호출보다 작은 경우(운영 설정 문제)는 예전처럼 고리가 알아서 멈추고 운영자에게 알린다.
+  let firstNeed = 0;
   if (chosen.price.source !== "mock" && !limitBound) {
-    const need = firstCallUsd(chosen.price, { sharedTokens: approxTokens(tools) + approxTokens(system.filter((block) => block.cache_control)), inputTokens: approxTokens(system) + approxTokens(tools) + approxTokens([...history.messages, { role: "user", content: said.content }]), maxTokensPerCall: limits.maxTokensPerCall }) + (chosen.web.tools.length ? webReserveUsd(chosen.web, chosen.price) : 0);
+    const need = firstNeed = firstCallUsd(chosen.price, { sharedTokens: approxTokens(tools) + approxTokens(system.filter((block) => block.cache_control)), inputTokens: approxTokens(system) + approxTokens(tools) + approxTokens([...history.messages, { role: "user", content: said.content }]), maxTokensPerCall: limits.maxTokensPerCall }) + (chosen.web.tools.length ? webReserveUsd(chosen.web, chosen.price) : 0);
     if (need > limits.maxUsd && freshSpendable < ownMaxUsd) {
       await settle(ticket, 0).catch(() => {});
       return { status: 402, code: "credit_short", error: cannotStartText(need, freshSpendable, ownMaxUsd), balanceUsd: fresh.credit.balanceUsd };
@@ -311,6 +326,10 @@ export async function startServerTurn(input: {
   }
   if (situation.instruction && turnProject) await mutateProject(turnProject.id, (p) => { if (p.ownerId === input.user.id) p.designRun = { state: "running", left: instructionState(p).pieces.filter((x) => !x.done).map((x) => x.label), at: new Date().toISOString() }; }).catch(() => {});
 
+  // 이 턴의 종류(어림과 기다림 글에 쓴다). 분석 전의 턴은 분석을 만들 수도, 질문만 할 수도 있다: 끝난 뒤 한 일을 보고 표본의 종류를 정한다.
+  const guess: TurnKind = situation.instruction ? "design" : coding ? "code" : situation.stateAttached && situation.needsAnalysis && turnProject && awaitingFirstAnswers(turnProject) ? "analysis" : "turn";
+  await loadTurnStats().catch(() => {});
+  const startedAt = Date.now();
   const job = openServerJob({ userId: input.user.id, projectId: input.project?.id ?? null, channel: input.channel, text: input.text });
   // 이 턴이 쓸 수 있는 프로젝트는 지금 열린 것 하나다(프로젝트 없이 시작한 턴은 lib/helper-relay.ts의 규칙을 따른다): 위의 context
   const run = withVault(input.vault, async () => {
@@ -319,13 +338,21 @@ export async function startServerTurn(input: {
     try {
       droppedPhotos = said.dropped;
       // 설계 받기 턴: 걸음("부품 고르는 중 2/7")과 보통 걸리는 시간을 진행 글에 붙인다. 도구 사이의 글(작업 메모)은 흘려보내지 않는다.
+      // 분석 턴과 코드 턴도 같다: 무엇을 하는 중인지와 보통 걸리는 시간(잰 값의 가운데)을 보인다.
       let reached = 0;
-      const staged = (tool?: string) => { if (!situation.instruction || !tool) return {}; const at = designStepText(tool, reached); if (!at) return {}; reached = at.at; return { stage: at.text, eta: DESIGN_WAIT_LINE }; };
+      const eta = turnEstimate(guess).wait;
+      const staged = (tool?: string) => {
+        if (!tool) return {};
+        const at = situation.instruction ? designStepText(tool, reached) : guess === "analysis" ? stepTextIn(ANALYSIS_STEPS, tool, reached) : null;
+        if (!at) return guess === "turn" ? {} : { eta };
+        reached = at.at; return { stage: at.text, eta };
+      };
       const stream = deltaGate((text) => pushJobEvent(job.id, input.user.id, { type: "delta", text }));
-      if (situation.instruction) pushJobEvent(job.id, input.user.id, { type: "status", text: "설계 시작", stage: "설계 시작", eta: DESIGN_WAIT_LINE });
+      if (situation.instruction) pushJobEvent(job.id, input.user.id, { type: "status", text: "설계 시작", stage: "설계 시작", eta });
+      else if (guess !== "turn") pushJobEvent(job.id, input.user.id, { type: "status", text: guess === "analysis" ? "답 읽는 중" : "코드 준비 중", stage: guess === "analysis" ? `답 읽는 중 1/${ANALYSIS_STEPS.length}` : "코드 준비 중", eta });
       result = await runToolLoop({
         model: chosen.model, price: chosen.price, context, limits, web: chosen.web, sharedPrefix: true, ...(research ? { research } : {}),
-        effort: turnEffort, system, tools, compactResults: !!situation.instruction && compactOn(),
+        effort: turnEffort, system, tools, compactResults: !!situation.stateAttached && compactOn(),
         history: history.messages, user: said.content,
         onDelta: (text) => { if (!situation.instruction) stream(text); },
         onStatus: (text, step, tool) => pushJobEvent(job.id, input.user.id, { type: "status", text, ...(step ? { step } : {}), ...staged(tool) }),
@@ -343,15 +370,21 @@ export async function startServerTurn(input: {
     const done = result;
     // 실제 비용을 뺀다. 실패한 턴도 그때까지 쓴 만큼은 나갔다.
     // done.usd는 사용자 몫이다: 모든 사용자에게 같은 앞부분을 캐시에 새로 쓴 값(공용 캐시 쓰기, done.sharedUsd)은 운영자가 내고 전체 지출 장부에만 적는다.
+    // 답 없이 끝난 턴(한 말도, 저장한 것도 없다)은 사람에게 값을 받지 않는다. 그 값은 운영자 몫으로 장부에만 적는다.
+    const answered = !!personText(done.text).trim() || done.toolCalls.some((call) => call.ok && !isReadOnlyTool(call.name));
+    if (!answered && done.usd > 0) { done.sharedUsd = Math.round((done.sharedUsd + done.usd) * 1_000_000) / 1_000_000; done.usd = 0; }
     let balanceUsd = credit.balanceUsd;
     try {
       if (done.usd > 0) {
         const what = `웹 안의 AI · ${ROOM_LABEL[input.channel] ?? "대화"} · 도구 ${done.toolCalls.length}번${done.web.searches ? ` · 웹 검색 ${done.web.searches}번` : ""}${done.web.fetches ? ` · 링크 읽기 ${done.web.fetches}번` : ""}${done.research ? ` · 사전 조사 ${done.research.briefs}번(검색 ${done.research.searches}번)` : ""}${situation.instruction ? " · 조립 설명서" : ""}${coding ? " · 코딩" : ""}${done.trimmed ? ` · 옛 도구 결과 ${done.trimmed.results}개 덜어 냄` : ""}${done.stopped ? " · 상한에서 멈춤" : ""}${done.error ? " · 중간에 실패" : ""}`;
-        const line = await chargeTurn(input.user.id, done.usd, what, done.use, { model: chosen.priceModel, projectId: job.projectId ?? looseCreatedIn(job), ...(done.research?.use && done.research.usd > 0 ? { research: { usd: done.research.usd, tokens: done.research.use } } : {}) });
+        const line = await chargeTurn(input.user.id, done.usd, what, done.use, { model: chosen.priceModel, projectId: job.projectId ?? looseCreatedIn(job), ...(done.research?.use ? { research: { usd: done.research.usd, tokens: done.research.use } } : {}) });
         balanceUsd = line?.balanceUsd ?? balanceUsd;
       }
     } finally {
-      await settle(ticket, done.usd, new Date(), done.sharedUsd).catch(() => {});
+      // 끝까지 간 턴만 어림의 표본으로 남긴다(상한에서 멈췄거나 실패한 턴은 보통의 값이 아니다).
+      const ok = (name: string) => done.toolCalls.some((call) => call.ok && call.name === name);
+      const kind: TurnKind | null = done.stopped || done.error ? null : guess === "analysis" ? (ok("set_project_scope") ? "analysis" : "turn") : guess === "design" ? (ok("set_assembly_guide") ? "design" : null) : guess === "code" ? (ok("code_write") || ok("code_edit") ? "code" : "turn") : "turn";
+      await settle(ticket, done.usd, new Date(), done.sharedUsd, kind ? { kind, sec: (Date.now() - startedAt) / 1000 } : undefined).catch(() => {});
     }
     if (done.error) {
       const message = done.error instanceof Error ? done.error.message : String(done.error);
@@ -359,7 +392,8 @@ export async function startServerTurn(input: {
       void recordAlert("model_error", message).catch(() => {});
     }
     // 모델을 한 번도 부르지 못했으면 "이어서 할까요?"라고 묻지 않는다(다시 보내도 똑같이 멈춘다). 왜 못 했는지와 할 수 있는 것을 말한다.
-    const unstarted = done.stopped === "budget" && done.rounds === 0 && !limitBound ? cannotStartText(done.needUsd ?? 0, freshSpendable, ownMaxUsd) : "";
+    // 모델을 불렀더라도 답 없이 금액 때문에 멈췄으면 같다: 값을 받지 않았고(위), "이어서 할까요?" 대신 왜 못 했는지를 말한다.
+    const unstarted = done.stopped === "budget" && (done.rounds === 0 || !answered) && !limitBound ? cannotStartText(done.needUsd ?? firstNeed, freshSpendable, ownMaxUsd) : "";
     if (unstarted && freshSpendable >= ownMaxUsd) void recordAlert("model_error", `웹 안의 AI가 턴을 시작하지 못했어요: 첫 호출 어림 ${(done.needUsd ?? 0).toFixed(3)}달러가 한 턴 상한 ${ownMaxUsd.toFixed(3)}달러를 넘어요. WEB_AI_MAX_TURN_USD를 올리거나 대화 길이 설정을 확인해 주세요.`).catch(() => {});
     const note = unstarted ? unstarted : done.stopped === "budget" && limitBound ? `${USER_LIMIT_TEXT[limitBound]}${done.toolCalls.length || done.usd > 0 ? `\n\n여기까지 했어요 (도구 ${done.toolCalls.length}번 · ${krwText(done.usd)}).` : ""}`
       : done.stopped ? `${STOP_TEXT[done.stopped]}${done.stopped === "refusal" ? "" : `\n\n여기까지 했어요 (도구 ${done.toolCalls.length}번 · ${krwText(done.usd)}). 이어서 할까요? “이어서 해 주세요”라고 보내 주시면 이어 갈게요.`}` : "";

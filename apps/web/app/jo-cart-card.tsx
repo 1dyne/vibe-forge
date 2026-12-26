@@ -127,7 +127,7 @@ export default function JoCartCard({ projectId, onChange, revision }: { projectI
                   <li key={item.key}>
                     <div className={styles.row}>
                       <a href={item.url} target="_blank" rel="noreferrer noopener" className={styles.name} title={item.title}><IconLink /> {item.name}</a>
-                      <span className={styles.dim}>{item.qty}개{item.price ? ` · ${item.price}` : ""}</span>
+                      <span className={styles.dim}>{item.qty}개{item.price ? ` · ${item.price}` : item.estKRW != null ? ` · 약 ${(item.estKRW * item.qty).toLocaleString("ko-KR")}원` : ""}</span>
                       {doing ? <span className={`${styles.chip} ${styles.doing}`}>담는 중</span>
                         : result ? <span className={`${styles.chip} ${TONE[result.outcome]}`} title={result.reason}>{result.outcome === "added" && <IconCheck />}{result.outcome === "failed" && result.reason ? result.reason : CART_OUTCOME_LABEL[result.outcome]}</span> : null}
                       <button className={styles.icon} onClick={() => setEditing(editing === item.key ? null : item.key)} aria-label={`${item.name} 다른 상품으로`} title="다른 상품으로" aria-expanded={editing === item.key}><IconPencil /></button>
@@ -155,7 +155,7 @@ export default function JoCartCard({ projectId, onChange, revision }: { projectI
       {plan.unlinked.length > 0 && (
         <div className={styles.shop}>
           <div className={styles.shopHead}><b>상품 못 찾음</b><span className={styles.dim}>{plan.unlinked.length}</span></div>
-          <ul className={styles.items}>{plan.unlinked.map((part) => <li key={part.key}><div className={styles.row}><a className={styles.name} href={`https://search.shopping.naver.com/search/all?query=${encodeURIComponent(part.search || part.name)}`} target="_blank" rel="noreferrer noopener" data-unfound title={`'${part.search || part.name}' 검색 열기`}><IconLink /> {part.name}</a><span className={styles.dim}>{part.qty}개 · 검색 열기</span></div></li>)}</ul>
+          <ul className={styles.items}>{plan.unlinked.map((part) => <li key={part.key}><div className={styles.row}><a className={styles.name} href={`https://search.shopping.naver.com/search/all?query=${encodeURIComponent(part.search || part.name)}`} target="_blank" rel="noreferrer noopener" data-unfound title={`'${part.search || part.name}' 검색 열기`}><IconLink /> {part.name}</a><span className={styles.dim}>{part.qty}개{part.estKRW != null ? ` · 약 ${(part.estKRW * part.qty).toLocaleString("ko-KR")}원` : ""} · 검색 열기</span></div></li>)}</ul>
         </div>
       )}
     </section>

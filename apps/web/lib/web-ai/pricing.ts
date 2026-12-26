@@ -21,7 +21,15 @@ export type Price = { input: number; output: number; cacheRead: number; cacheWri
 /** webSearches: 값을 낸 웹 검색 횟수, webFetches: 읽은 링크 수(값은 토큰에 들어 있다) */
 /** cacheWrite: 캐시에 쓴 토큰 전부(5분 + 1시간). cacheWrite1h: 그 가운데 1시간 캐시로 쓴 몫(없으면 0) */
 /** sharedWrite: 캐시 쓰기 가운데 모든 사용자에게 같은 앞부분(도구 목록 + 바뀌지 않는 지침)을 쓴 몫. sharedWrite1h: 그 가운데 1시간 캐시로 쓴 몫. 이 몫의 쓰기 값은 운영자가 낸다(아래 sharedUsd) */
-export type TokenUse = { input: number; output: number; cacheRead: number; cacheWrite: number; cacheWrite1h?: number; sharedWrite?: number; sharedWrite1h?: number; webSearches?: number; webFetches?: number };
+/** sharedRead: 캐시 읽기 가운데 공용 앞부분을 읽은 몫. 이 칸이 있으면(0이어도) 그 턴은 공용 앞부분을 운영자가 전부 낸 턴이다(WEB_AI_SHARED_READS=operator): 읽는 값도, 새로 쓰는 값 전부도 운영자 몫 */
+export type TokenUse = { input: number; output: number; cacheRead: number; cacheWrite: number; cacheWrite1h?: number; sharedWrite?: number; sharedWrite1h?: number; sharedRead?: number; webSearches?: number; webFetches?: number };
+
+/**
+ * 공용 앞부분(모든 사용자에게 같은 도구 목록 + 바뀌지 않는 지침)을 호출마다 다시 읽는 값을 누가 내는가.
+ * operator(기본): 운영자가 낸다. 사용자는 자기 대화·도구 결과·답에 든 값만 낸다. user: 예전처럼 사용자가 읽는 값을 낸다.
+ */
+export type SharedReads = "operator" | "user";
+export const sharedReadsMode = (): SharedReads => (process.env.WEB_AI_SHARED_READS ?? "").trim().toLowerCase() === "user" ? "user" : "operator";
 export type CostPrice = Pick<Price, "input" | "output" | "cacheRead" | "cacheWrite" | "cacheWrite1h" | "webSearchPer1k">;
 
 /** 1시간 캐시 쓰기의 배수(기본 입력 값 대비). Anthropic 프롬프트 캐싱 문서의 값 */
@@ -81,7 +89,11 @@ export function costUsd(price: CostPrice, use: TokenUse): number {
 export function sharedUsd(price: CostPrice, use: TokenUse): number {
   const shared = Math.min(Math.max(0, use.sharedWrite ?? 0), use.cacheWrite);
   const shared1h = Math.min(Math.max(0, use.sharedWrite1h ?? 0), shared, Math.max(0, use.cacheWrite1h ?? 0));
-  const usd = ((shared - shared1h) * Math.max(0, price.cacheWrite - price.cacheRead) + shared1h * Math.max(0, cacheWrite1hPrice(price) - price.cacheRead)) / 1_000_000;
+  // 공용 읽기도 운영자 몫인 턴(sharedRead 칸이 있다): 새로 쓴 값 전부와 읽은 값이 운영자 몫이다. 아니면 쓰는 값과 읽는 값의 차이만.
+  const all = use.sharedRead !== undefined;
+  const keep = all ? 0 : price.cacheRead;
+  const read = all ? Math.min(Math.max(0, use.sharedRead ?? 0), use.cacheRead) * price.cacheRead : 0;
+  const usd = ((shared - shared1h) * Math.max(0, price.cacheWrite - keep) + shared1h * Math.max(0, cacheWrite1hPrice(price) - keep) + read) / 1_000_000;
   return Math.round(usd * 1_000_000) / 1_000_000;
 }
 /** 사용자의 잔액에서 빼는 금액: 실제 비용에서 공용 캐시 쓰기의 운영자 몫을 뺀 것 */
@@ -98,6 +110,7 @@ export const addUse = (a: TokenUse, b: TokenUse): TokenUse => {
   const shared1h = (a.sharedWrite1h ?? 0) + (b.sharedWrite1h ?? 0);
   if (shared) sum.sharedWrite = shared;
   if (shared1h) sum.sharedWrite1h = shared1h;
+  if (a.sharedRead !== undefined || b.sharedRead !== undefined) sum.sharedRead = (a.sharedRead ?? 0) + (b.sharedRead ?? 0);
   if (searches) sum.webSearches = searches;
   if (fetches) sum.webFetches = fetches;
   return sum;
@@ -108,7 +121,7 @@ export function tokensText(use: TokenUse | undefined | null): string {
   const n = (value: number) => value.toLocaleString("ko-KR");
   const write1h = use.cacheWrite1h ?? 0;
   const shared = use.sharedWrite ?? 0;
-  return [`입력 ${n(use.input)}`, `출력 ${n(use.output)}`, `캐시 읽기 ${n(use.cacheRead)}`, `캐시 쓰기 ${n(use.cacheWrite)}${write1h ? ` (그 가운데 1시간 캐시 ${n(write1h)})` : ""}`, ...(shared ? [`공용 캐시 쓰기 ${n(shared)} (달그락 몫)`] : [])].join(" · ");
+  return [`입력 ${n(use.input)}`, `출력 ${n(use.output)}`, `캐시 읽기 ${n(use.cacheRead)}`, `캐시 쓰기 ${n(use.cacheWrite)}${write1h ? ` (그 가운데 1시간 캐시 ${n(write1h)})` : ""}`, ...(shared ? [`공용 캐시 쓰기 ${n(shared)} (달그락 몫)`] : []), ...(use.sharedRead ? [`공용 캐시 읽기 ${n(use.sharedRead)} (달그락 몫)`] : [])].join(" · ");
 }
 export const noUse = (): TokenUse => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 

@@ -389,7 +389,7 @@ describe("스펙 8·9 · 웹 안의 AI의 코딩 턴: 지침, 따로 둔 상한,
 
     await a.tool("code_list");
     vi.stubEnv("WEB_AI_CODING_MAX_TOOL_CALLS", "3");
-    const forever = scriptedModel([{ tools: [{ name: "code_list", input: { projectId: a.projectId } }], usage: { input: 100, output: 10 } }]);
+    const forever = scriptedModel([{ text: "파일을 볼게요.", tools: [{ name: "code_list", input: { projectId: a.projectId } }], usage: { input: 100, output: 10 } }]);
     setWebAiModelFactory(() => forever);
     const { events } = await say(a.token, { projectId: a.projectId, text: "계속 고쳐 주세요", channel: "sw" });
     expect(forever.calls[0].system.at(-1)!.text).toContain("도구를 3번까지");

@@ -1,5 +1,5 @@
 import type { CartItem, CartItemResult, CartJob, CartOutcome } from "./cart-protocol";
-import { isKnownShopUrl, shopOf, type ShopId } from "./cart-shops";
+import { isKnownShopUrl, isShopSource, shopOf, type ShopId } from "./cart-shops";
 import { recheckOf } from "./housing-fit";
 import { searchWord, partsList, type PartRow } from "./parts-list";
 import type { LocalProject, PartSource, Recheck } from "./project-types";
@@ -45,6 +45,8 @@ export const cartOf = (project: Pick<LocalProject, "cart">): CartBook => project
 export type CartPlanItem = CartItem & {
   use: string;
   price: string | null;
+  /** 설계도에 적힌 한 개 값의 어림(원). 가게에서 본 값이 없을 때 주문 전에 보인다 */
+  estKRW: number | null;
   checkedAt: string | null;
   /** 사람이 바꾼 상품이면 그 기록 */
   swap?: Pick<CartSwap, "id" | "recheck" | "verdict">;
@@ -55,13 +57,13 @@ export type CartPlan = {
   /** 가게별 담을 목록. 조가 담을 수 있는 가게(cart)가 앞에 온다 */
   jobs: CartPlanJob[];
   /** 아직 상품 링크가 없는 부품 */
-  unlinked: Array<{ key: string; name: string; qty: number; search: string }>;
+  unlinked: Array<{ key: string; name: string; qty: number; search: string; /** 설계도에 적힌 한 개 값의 어림(원) */ estKRW: number | null }>;
   /** 설계와 맞는지 아직 확인하지 않은 바꾼 상품 */
   pendingSwaps: CartSwap[];
   summary: { parts: number; linked: number; added: number; shops: number };
 };
 
-type Part = { key: string; name: string; use: string; refs: string[]; qty: number; search: string; sources: PartSource[] };
+type Part = { key: string; name: string; use: string; refs: string[]; qty: number; search: string; sources: PartSource[]; estKRW: number | null };
 
 function partsToBuy(project: LocalProject): Part[] {
   const groups = new Map<string, PartRow[]>();
@@ -73,8 +75,9 @@ function partsToBuy(project: LocalProject): Part[] {
     const open = rows.filter((r) => r.status === "needed" || r.status === "problem");
     const qty = edited[key] ?? open.reduce((n, r) => n + r.buy, 0);
     if (!open.length || qty <= 0) return [];
-    const sources = rows.flatMap((r) => r.sources).filter((s, i, all) => all.findIndex((x) => x.url === s.url) === i);
-    return [{ key, name: rows[0].name, use: rows[0].use, refs: rows.map((r) => r.ref).filter((r): r is string => !!r), qty, search: rows[0].search, sources }];
+    // 살 곳만: 자료로 남긴 것, 설명서·검색 결과 쪽, 값 없는 모르는 주소는 뺀다(예전에 저장된 것도 여기서 걸러진다)
+    const sources = rows.flatMap((r) => r.sources).filter(isShopSource).filter((s, i, all) => all.findIndex((x) => x.url === s.url) === i);
+    return [{ key, name: rows[0].name, use: rows[0].use, refs: rows.map((r) => r.ref).filter((r): r is string => !!r), qty, search: rows[0].search, sources, estKRW: rows.find((r) => r.unitKRW != null)?.unitKRW ?? null }];
   });
 }
 
@@ -102,13 +105,13 @@ export function cartPlan(project: LocalProject): CartPlan {
       ? { url: swap.url, title: swap.title, price: null, checkedAt: swap.at, note: swap.note, swapped: true }
       : part.sources.filter((s) => shopOf(s.url)).sort((a, b) => score(b.url) - score(a.url))[0];
     const match = picked ? shopOf(picked.url) : null;
-    if (!picked || !match) { unlinked.push({ key: part.key, name: part.name, qty: part.qty, search: searchWord(part.search || part.name) }); continue; }
+    if (!picked || !match) { unlinked.push({ key: part.key, name: part.name, qty: part.qty, search: searchWord(part.search || part.name), estKRW: part.estKRW }); continue; }
     const id = `${match.shop}${match.shop === "other" ? `:${match.host}` : ""}:${match.mode}`;
     const job = jobs.get(id) ?? { id, projectId: project.id, shop: match.shop as ShopId, shopName: match.name, mode: match.mode, items: [] };
     const result = cart.results[part.key];
     job.items.push({
       key: part.key, name: part.name, refs: part.refs, url: picked.url, title: picked.title, qty: cartQty(part.qty, picked), options: (picked.options ?? []).slice(0, 4),
-      ...(match.seller ? { seller: match.seller } : {}), use: part.use, price: picked.price, checkedAt: picked.checkedAt ?? null,
+      ...(match.seller ? { seller: match.seller } : {}), use: part.use, price: picked.price, estKRW: part.estKRW, checkedAt: picked.checkedAt ?? null,
       ...(swap ? { swap: { id: swap.id, ...(swap.recheck ? { recheck: swap.recheck } : {}), ...(swap.verdict ? { verdict: swap.verdict } : {}) } } : {}),
       // 담은 뒤에 상품이 바뀌었으면 그 결과는 옛 상품의 것이라 보이지 않는다
       ...(result && result.url === picked.url ? { result } : {})
