@@ -15,7 +15,7 @@ import fixture from "./computer-pi5.fixture.json";
 const pi = (over: Record<string, unknown> = {}) => ({ ...structuredClone(fixture), ...over }) as unknown as LocalProject;
 const { steps } = generateSteps(pi(), [], "none");
 const roles = steps.map((s) => s.role ?? s.kind);
-const text = steps.flatMap((s) => [s.title, s.action, ...(s.notes ?? []).map((n) => n.text), s.check?.expect ?? "", s.check?.how ?? "", ...(s.howto?.items ?? []).map((i) => i.text), ...(s.howto?.intro ?? []), ...s.parts.map((p) => p.name)]).join("\n");
+const text = steps.flatMap((s) => [s.title, s.action, s.check?.expect ?? "", s.check?.how ?? "", ...(s.howto?.items ?? []).map((i) => i.text), ...(s.howto?.intro ?? []), ...s.parts.map((p) => p.name)]).join("\n");
 
 describe("리눅스 컴퓨터의 만들기 순서", () => {
   it("꺼내 놓기 → 운영체제 → (보드·카드·팬·뚜껑) → 전원 → 들어가 보기 → 설정 → 확인", () => {
@@ -23,7 +23,7 @@ describe("리눅스 컴퓨터의 만들기 순서", () => {
     expect(computerOrderProblems(steps.filter((s) => s.role))).toEqual([]);
   });
   it("전원과 접속은 카드보다 뒤, 팬 선은 보드를 얹은 뒤, 뚜껑은 그 뒤", () => {
-    const at = (r: string) => roles.indexOf(r);
+    const at = (r: string) => (roles as string[]).indexOf(r);
     expect(at("power")).toBeGreaterThan(at("insert_card"));
     expect(at("login")).toBeGreaterThan(at("power"));
     expect(at("fan_cable")).toBeGreaterThan(at("seat_board"));

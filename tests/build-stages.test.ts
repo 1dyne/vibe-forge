@@ -37,7 +37,7 @@ describe("빵판 계획", () => {
       for (const w of s.bread?.wires ?? []) join(w.from.pin ?? row(w.from.hole!), w.to.pin ?? row(w.to.hole!));
     }
     const nets = robot().build!.blueprint.nets;
-    for (const n of nets) expect(new Set(n.members.map(find)).size, n.name).toBe(1);
+    for (const n of nets) expect(`${n.name} ${new Set(n.members.map(find)).size}`).toBe(`${n.name} 1`);
     expect(new Set(nets.map((n) => find(n.members[0]))).size).toBe(nets.length);
   });
   it("레일 없는 170구멍 판에 여섯 곳 넘게 모이면 설계 때 말한다. 레일이 있으면 말하지 않는다", () => {
@@ -68,8 +68,8 @@ describe("로봇의 단계", () => {
 });
 
 describe("도형 장면", () => {
-  it.each([["로봇", robot, made, false], ["팔뚝 밴드", wear, worn, true]] as const)("%s: 빈 칸으로 남는 단계가 없고 3D 렌더러가 그린다", (_n, project, steps, wearable) => {
-    const scene = buildScene(project(), steps, { wearable } as never) as unknown as { steps?: Record<string, never> } & Record<string, never>;
+  it.each([["로봇", robot, made], ["팔뚝 밴드", wear, worn]] as Array<[string, () => LocalProject, typeof made]>)("%s: 빈 칸으로 남는 단계가 없고 3D 렌더러가 그린다", (_n, project, steps) => {
+    const scene = buildScene(project(), steps) as unknown as { steps?: Record<string, never> } & Record<string, never>;
     const of = (id: string) => ((scene as { steps?: Record<string, unknown> }).steps ?? scene)[id] as Parameters<typeof pickRenderer>[0];
     for (const s of steps) { expect(of(s.id), s.title).toBeTruthy(); expect(pickRenderer(of(s.id), env), s.title).toBe("computer"); }
   });

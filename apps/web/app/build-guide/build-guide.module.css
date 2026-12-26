@@ -65,7 +65,7 @@
 .picture[data-big="true"] { position: fixed; inset: 0; z-index: 1200; border: 0; background: #e9e5dd; }
 .picture[data-big="true"] .scene3d, .picture[data-big="true"] .sceneBody { height: 100dvh; min-height: 0; }
 .picture[data-big="true"] .sceneTools, .picture[data-big="true"] .sceneSwitch { top: calc(16px + env(safe-area-inset-top)); left: 12px; }
-.root .sceneCaption { position: absolute; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 3; margin: 0; padding: 10px 14px; border-radius: 12px; background: #fffffff2; color: #182321; font-size: 15px; font-weight: 600; line-height: 1.5; text-align: center; pointer-events: none; }
+.root .sceneCaption { position: absolute; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 3; margin: 0; padding: 10px 14px; border-radius: 12px; background: #fffffff2; color: #182321; font-size: 15px; font-weight: 600; line-height: 1.5; text-align: center; word-break: keep-all; pointer-events: none; }
 .badge[data-done="true"] { background: var(--soft); color: var(--mint-deep); }
 @media (min-width: 700px) { .scene3d, .sceneBody { height: min(52vh, 420px); } }
 @media (prefers-reduced-motion: reduce) { .sceneWait { animation: none; } }
