@@ -146,7 +146,8 @@ export type BuildView =
 // 도구 이름은 가이드와 제작 프로필이 다르게 적는다(인두·실납 ↔ 납땜 도구). 같은 것으로 본다
 const TOOL_GROUP: Array<[RegExp, RegExp]> = [[/인두|실납|납땜/, /납땜|인두|solder/i], [/멀티미터|테스터/, /멀티미터|테스터|multimeter/i], [/3D ?프린터/, /3D ?프린터|printer/i]];
 // 쓰고 없어지는 것·흔한 것은 '없는 도구'로 세지 않는다
-const NOT_A_TOOL = /필라멘트|테이프|케이블|접착제|본드|나사|헤더|전선|점퍼/;
+// 도구가 아니라 사서 쓰는 것(부품·소모품): 브레드보드는 살 것 목록의 부품이다
+const NOT_A_TOOL = /필라멘트|테이프|케이블|접착제|본드|나사|헤더|전선|점퍼|브레드보드|빵판|벨크로|밴드/;
 /** 이 자리에 필요한 도구 가운데 사람이 가지고 있다고 답하지 않은 것. 도구를 아직 확인하지 않았으면 모른다(빈 목록) */
 export function missingTools(tools: string[], profile: { tools: string[]; toolsConfirmed: boolean } | undefined | null, where: BuildSession["where"] = "home"): string[] {
   if (!profile?.toolsConfirmed) return [];
@@ -179,9 +180,11 @@ export function viewBuildGuide(project: P): BuildView {
   const printTrack = now?.tracks.find((t) => t.id === "print");
   const openStuck = state.stuck.filter((s) => s.status === "open");
   const after = current ? pending[1] ?? null : null;
+  // 살 것으로 적힌 것(회로의 부품, 설계도의 부품 줄)은 '없는 도구'로 알리지 않는다
+  const bought = [...(project.build?.blueprint.components ?? []).map((c) => c.valueOrModel), ...(project.buildPlan?.modules ?? []).map((m) => m.part)].map((n) => n.replace(/\s+/g, ""));
   return {
     state: "ready", sessions, finished: !current, openStuck,
-    today: now ? { sessionId: now.id, title: now.title, where: now.where, outcome: now.outcome, done: now.done, total: now.total, minutesLeft: now.steps.filter((s) => !FINISHED.has(s.status)).reduce((sum, s) => sum + s.minutes, 0), tools: now.tools, missingTools: missingTools(now.tools, project.workflow?.profile, now.where), print: printTrack ? { minutes: printTrack.minutes, finishesHere: !!printTrack.finishesHere, started: FINISHED.has(state.results[printTrack.stepIds[0]]?.status ?? "todo") } : null } : null,
+    today: now ? { sessionId: now.id, title: now.title, where: now.where, outcome: now.outcome, done: now.done, total: now.total, minutesLeft: now.steps.filter((s) => !FINISHED.has(s.status)).reduce((sum, s) => sum + s.minutes, 0), tools: now.tools, missingTools: missingTools(now.tools, project.workflow?.profile, now.where).filter((t) => !bought.some((name) => name.includes(t.replace(/\s+/g, "")))), print: printTrack ? { minutes: printTrack.minutes, finishesHere: !!printTrack.finishesHere, started: FINISHED.has(state.results[printTrack.stepIds[0]]?.status ?? "todo") } : null } : null,
     current: current ? { step: current, total: views.length, sessionId: sessionOf(current).id, picture: stepDiagram(current, guide.print.jobs), symptoms: symptomsFor(current), stuck: openStuck.filter((s) => s.stepId === current.id).at(-1) ?? null, next: after ? { title: after.title, kind: after.kind } : null } : null
   };
 }
