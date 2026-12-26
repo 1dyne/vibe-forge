@@ -113,7 +113,7 @@ describe("만들기 단계 ↔ 3D 장면", () => {
   });
 
   it("그릴 방법: 3D → 같은 강조의 평면 그림 → 그림 한 장. 빈 자리는 없다", () => {
-    const wiring = { kind: "wiring", bench: 2, flat: { placed: [], fresh: [], wires: [], activePins: [] } } as const;
+    const wiring: Pick<StepScene, "kind" | "bench" | "flat"> = { kind: "wiring", bench: 2, flat: { placed: [], fresh: [], wires: [], activePins: [] } };
     expect(pickRenderer(wiring, { webgl: true, hasKit: true, hasShape: false })).toBe("bench");
     expect(pickRenderer(wiring, { webgl: false, hasKit: true, hasShape: false })).toBe("flat");
     expect(pickRenderer(wiring, { webgl: true, hasKit: false, hasShape: false })).toBe("flat");

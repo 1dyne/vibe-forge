@@ -49,6 +49,7 @@
 .sceneBody { background: radial-gradient(120% 90% at 50% 20%, #fff 0%, #eaf2f0 70%, #dde9e6 100%); }
 .scene3d canvas, .sceneBody canvas { display: block; width: 100% !important; height: 100% !important; }
 .sceneBody > div:not(.sceneSwitch) { position: absolute; inset: 0; }
+.sceneBody > :global(.mockup3d) { aspect-ratio: auto; max-height: none; height: 100%; border: 0; border-radius: 0; }
 .sceneWait { position: absolute; inset: 0; background: linear-gradient(100deg, #e9e5dd 40%, #f3f0ea 50%, #e9e5dd 60%); background-size: 200% 100%; animation: sceneWait 1.2s linear infinite; }
 @keyframes sceneWait { to { background-position: -200% 0; } }
 .sceneFlat { padding: 6px 8px 8px; background: #fff; }
@@ -85,6 +86,8 @@
 .first p { margin: 0; font-size: 15px; font-weight: 600; }
 .error { margin: 0; color: var(--danger); font-size: 13px; }
 .actions { display: grid; grid-template-columns: auto 1fr; gap: 8px; padding: 10px 14px 14px; position: sticky; bottom: 0; background: linear-gradient(transparent, var(--card) 22%); }
+/* 다시 보는 단계: 누를 것이 급하지 않으니 글을 가리지 않게 제자리에 둔다 */
+.step[data-review="true"] .actions { position: static; }
 .root .btn { min-height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-weight: 700; font-size: 15px; }
 .root .btn:disabled { opacity: .5; cursor: default; }
 .root .primary { background: var(--mint); border-color: var(--mint); color: var(--mint-ink) !important; }

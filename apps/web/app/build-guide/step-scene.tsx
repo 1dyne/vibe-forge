@@ -72,6 +72,8 @@ function BenchStage({ scene, step, big, onFail }: { scene: BuildScene; step: Ste
     const measure = () => setBand({ x: 6, y: 6, w: Math.max(0, el.clientWidth - 12), h: Math.max(0, el.clientHeight - 52) });
     measure(); const ro = new ResizeObserver(measure); ro.observe(el); return () => ro.disconnect();
   }, [big]);
+  // 크게 보기를 켜고 끄면 칸의 모양이 바뀐다: 이번 단계의 동작이 다시 한가운데 오게 맞춘다
+  useEffect(() => { if (!ready) return; const t = window.setTimeout(() => ready.fit(), 120); return () => window.clearTimeout(t); }, [big, ready]);
 
   return (
     <div className={s.scene3d} ref={mount} data-ready={!!ready} data-step={step.stepId} role="img" aria-label={`3D 그림: ${step.pins.length ? step.pins.map((p) => `${p.partName} ${p.label}`).join(", ") : "부품"}`}>
