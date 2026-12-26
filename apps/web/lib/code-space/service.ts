@@ -71,7 +71,9 @@ export function withCodeSpace<T>(projectId: string, ownerId: string | null, opts
     let saved = project;
     if (space.seq !== seqBefore) await saveSpace(projectId, project.ownerId ?? null, meta.key, space);
     // 파일이 바뀌었거나, 설계가 장치를 따로 적는 모양으로(또는 그 반대로) 바뀌었으면 요약을 다시 만든다
-    if (space.seq !== seqBefore || isUnitLayout(project) !== !!meta.units) {
+    // 예전 요약에는 프로그램이 하는 일(about)이 없다: 읽을 설명이 있으면 한 번 채운다
+    const wasNoAbout = !!meta.firmware.main && meta.firmware.about === undefined && !!firmwareMain(space, meta.units ? scopesOf(project).find((s) => meta!.units?.[s.unit.id]?.main === meta!.firmware.main)?.dir : undefined).about;
+    if (space.seq !== seqBefore || isUnitLayout(project) !== !!meta.units || wasNoAbout) {
       meta = metaFor(space, project, meta, now);
       // 설계가 바뀐 뒤에 사람이든 AI든 고친 파일은 '다시 봤다'로 친다
       if (meta.review) {

@@ -65,12 +65,12 @@ export type CodeSpaceMeta = {
   pins: PinDef[];
   /** 설계 조각을 쓰는 파일들 */
   uses: { pins: string[]; contract: string[] };
-  firmware: { main: string | null; version: string | null };
+  firmware: { main: string | null; version: string | null; /** 중심 파일 맨 위의 설명에서 읽은, 프로그램이 하는 일 한 문장 */ about?: string };
   /** 설계가 바뀐 뒤 다시 볼 파일. 사람이 '확인했어요'를 누르거나 파일을 고치면 줄어든다 */
   review?: { at: string; aspects: DesignAspect[]; files: ReviewFile[] };
   lastCompile?: CompileSummary;
   /** 장치를 따로 적은 설계일 때만: 장치마다의 중심 파일과 마지막 컴파일. 예전 프로젝트에는 없다 */
-  units?: Record<string, { main: string | null; version: string | null; lastCompile?: CompileSummary }>;
+  units?: Record<string, { main: string | null; version: string | null; about?: string; lastCompile?: CompileSummary }>;
 };
 
 /** 다시 볼 파일 한 줄. unit·aspect는 장치를 따로 적은 설계에서 어느 장치의 무엇 때문인지 */

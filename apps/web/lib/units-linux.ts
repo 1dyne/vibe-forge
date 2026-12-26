@@ -95,7 +95,7 @@ ssh-keygen
 function remoteChecklist(unit: DesignUnit, linux: LinuxSetup, folder: string, helper: boolean): string {
   return `# ${unit.name} · 원격 접속 점검표
 
-위에서부터 하나씩 해 보고, 안 되는 줄에서 멈춰 그 줄을 달그락에게 그대로 알려 주세요.
+위에서부터 하나씩 해 보고, 안 되는 줄에서 멈춰 그 줄을 대장에게 그대로 알려 주세요.
 \`<사용자이름>\`은 Imager에서 직접 정한 이름으로 바꿔 넣어요.
 
 - [ ] **1. 기기가 네트워크에 보이나요?** 내 컴퓨터의 터미널에서:
@@ -236,7 +236,7 @@ function secretsExample(unit: DesignUnit, linux: LinuxSetup, ai: AiSetup | undef
 # 값을 달그락 대화나 작업대 파일, 코드 저장소에 붙여 넣지 않아요.
 # 넣는 법: 기기에 원격으로 들어가서  nano ~/${APP_DIR}/secrets.env
 # 한 줄에 하나씩  이름=값  으로 적어요(따옴표 없이).
-${slots.length ? slots.map((s) => `\n# ${one(s.purpose)}\n# 넣는 방법: ${one(s.how)}\n${s.name}=`).join("\n") : "\n# 지금은 넣을 비밀 값이 없어요. 생기면 set_unit_setup의 secrets에 이름과 넣는 방법을 더해요."}
+${slots.length ? slots.map((s) => `\n# ${one(s.purpose)}\n# 넣는 방법: ${one(s.how)}\n${s.name}=`).join("\n") : "\n# 지금은 넣을 비밀 값이 없어요. 생기면 대장에게 말해요. 이름과 넣는 방법을 여기에 적어 드려요."}
 `;
 }
 
@@ -489,7 +489,7 @@ state() {
 }
 
 if [ "$1" = "status" ]; then
-  if state; then exit 0; else echo "위의 글을 그대로 복사해 달그락에게 붙여 주세요."; exit 1; fi
+  if state; then exit 0; else echo "위의 글을 그대로 복사해 대장에게 붙여 주세요."; exit 1; fi
 fi
 
 put() { mkdir -p "$(dirname "$1")"; cat > "$1"; }
@@ -545,7 +545,7 @@ echo "────────────────────────�
 if state; then
   echo "다 됐어요"
 else
-  echo "프로그램이 아직 돌지 않아요. 위의 글을 그대로 복사해 달그락에게 붙여 주세요."
+  echo "프로그램이 아직 돌지 않아요. 위의 글을 그대로 복사해 대장에게 붙여 주세요."
   exit 1
 fi
 `;

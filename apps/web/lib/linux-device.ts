@@ -29,6 +29,9 @@ export const deviceCodeMade = (project: P): boolean => spaceHasCode(project) || 
 /** 코드 작업 공간에 글자가 있는 코드가 있는가. 빈 main.py 하나만 있는 공간은 코드가 없는 것이다 */
 export const spaceHasCode = (project: Pick<P, "codeSpace">): boolean => !!project.codeSpace && !(project.codeSpace.blank ?? (project.codeSpace.files > 0 && project.codeSpace.bytes < 8));
 
+/** 기기에서 돌 프로그램이 하는 일 한 문장. 코드 맨 위의 설명에서 읽어 둔 것이라, 설명이 없는 코드면 없다 */
+export const codeAboutOf = (project: Pick<P, "codeSpace">, unitId?: string): string | undefined => (unitId && project.codeSpace?.units?.[unitId]?.about) || project.codeSpace?.firmware.about || undefined;
+
 /** 제품의 이름 하나. 카드와 바탕화면 아이콘이 같은 이름을 쓴다(1dyne/dalgrak-helper README의 이름) */
 export const HELPER_NAME = "달그락 연결 앱";
 /** 만들기에서 기기에 넣는 단계의 이름. 글이 이 단계를 가리킬 때는 이 이름만 쓴다 */
@@ -77,6 +80,7 @@ export const LINUX_CODE_NOTE = [
   "# 리눅스 기기의 프로그램 — 넣는 길은 하나",
   `사람은 만들기 탭 '설정 넣기'에서 파일 하나(${SETUP_FILE})를 받아 기기로 옮겨 한 번 돌린다. 서버가 코드 작업 공간의 파일로 그 파일을 만든다: 파일 풀기, 가상 환경, 패키지, 켜질 때 자동 실행, 도는지 보기까지.`,
   "- 프로그램의 시작 파일은 firmware/main.py 하나다(장치를 따로 적은 설계는 그 장치 폴더의 main.py나 dalgeurak_app.py). 서버가 늘 `python 시작파일`로 띄운다. 다른 것을 띄워야 하면 시작 파일이 띄운다.",
+  "- 시작 파일의 맨 위 설명(#)에 이 프로그램이 무엇을 얼마마다 하고 어디에 남기는지 해요체 한 문장으로 적는다. 만들기의 넣는 단계에 그대로 나온다.",
   "- 파이썬 패키지는 시작 파일과 같은 폴더의 requirements.txt에, apt 패키지는 set_unit_setup의 linux.packages에 적는다. 그 밖에 설치할 때 한 번 할 일은 같은 폴더의 setup-extra.sh에 적는다(서버가 만든 파일이 부른다. 묻는 말 없이 끝나야 한다).",
   "- 설치 스크립트(install.sh), 서비스 파일(.service), 설치 순서를 적은 README를 따로 만들지 않는다. 길이 둘이 된다.",
   "- 시작 명령이나 돌릴 프로그램을 '아직 못 정했다'고 남긴 채 끝내지 않는다. 공식 설치 방법을 확인하지 못한 프로그램이면 그것이 필요하다고 설계에서 먼저 말하고, 확인된 것으로 되는 데까지를 만든다.",

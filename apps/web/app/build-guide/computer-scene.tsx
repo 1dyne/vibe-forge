@@ -14,7 +14,7 @@ import s from "./build-guide.module.css";
 const v3 = (three: typeof T, p: Vec) => new three.Vector3(p[0], p[2], -p[1]);
 /** 이름표가 비켜 갈 자리(이름표 크기의 몇 배만큼): 가까운 것부터 */
 const AROUND: Array<[number, number]> = [[0, -1], [0, 1], [1, 0], [-1, 0], [1, -1], [-1, -1], [1, 1], [-1, 1], [0, -2], [0, 2], [2, 0], [-2, 0], [1, -2], [-1, -2], [1, 2], [-1, 2], [0, -3], [0, 3], [2, -2], [-2, -2], [2, 2], [-2, 2], [0, 4], [0, -4]];
-const TONE_ORDER = ["do", "part", "tick"];
+const TONE_ORDER = ["pin", "do", "part", "tick"];
 const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 
 export default function ComputerStage({ input, stage: given, line = 0, stepId, big, onFail }: { /** 지금 보는 줄. 줄마다 그림이 다른 단계가 쓴다 */ line?: number; /** 컴퓨터 조립 단계의 입력 */ input?: StageInput; /** 이미 지은 장면(몸체 조립 단계) */ stage?: Stage; stepId: string; big: boolean; onFail: () => void }) {
@@ -114,7 +114,7 @@ export default function ComputerStage({ input, stage: given, line = 0, stepId, b
         const all8: T.Vector3[] = [], must = all8;
         if (stage.near?.length) for (const p of stage.near) must.push(v3(three, p));
         else for (const item of stage.items) for (const p of item.prims) for (const o of item.from ? [item.at, item.from] : [item.at]) for (let k = 0; k < 8; k++) must.push(v3(three, [o[0] + p.at[0] + (k & 1 ? 0.5 : -0.5) * p.size[0], o[1] + p.at[1] + (k & 2 ? 0.5 : -0.5) * p.size[1], o[2] + p.at[2] + (k & 4 ? 0.5 : -0.5) * p.size[2]]));
-        if (!stage.sideLabels && !stage.near?.length) for (const l of stage.labels) if (l.tone !== "tick") must.push(v3(three, l.at));
+        if (!stage.sideLabels && !stage.near?.length) for (const l of stage.labels) if (l.tone !== "tick" && l.tone !== "pin") must.push(v3(three, l.at));
         if (!stage.near?.length) for (const r of stage.ropes ?? []) for (const p of r.pts) must.push(v3(three, p));
         /** 점들이 다 보이는 가장 가까운 거리와, 화면 한가운데에 오게 할 곳. 위쪽 단추 자리는 비운다 */
         const fitAll = (h: number, must: T.Vector3[] = all8): { dist: number; target: T.Vector3 } => {
@@ -181,7 +181,7 @@ export default function ComputerStage({ input, stage: given, line = 0, stepId, b
           const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
           const floor = big ? 92 : 6;
           order.forEach((i) => {
-            const node = labels[i], tick = stage.labels[i].tone === "tick", p = points[i].clone().project(camera);
+            const node = labels[i], pin = stage.labels[i].tone === "pin", tick = pin || stage.labels[i].tone === "tick", p = points[i].clone().project(camera);
             const lw = sizes[i][0] || (sizes[i][0] = node.offsetWidth), lh = sizes[i][1] || (sizes[i][1] = node.offsetHeight);
             const px = ((p.x + 1) / 2) * w, py = ((1 - p.y) / 2) * h;
             const fix = (x: number, y: number) => ({ x: Math.min(Math.max(x - lw / 2, 6), w - lw - 6), y: Math.min(Math.max(y - lh / 2, 48), h - lh - floor) });
@@ -190,7 +190,8 @@ export default function ComputerStage({ input, stage: given, line = 0, stepId, b
             let spot = tick ? { x: px - lw / 2, y: py - lh / 2 } : fix(ax, py);
             // 제자리가 비지 않으면 가까운 빈자리를 둘레에서 찾는다(지난번에 고른 쪽을 먼저 본다: 돌릴 때 튀지 않게)
             // 줄 번호·옆 핀 이름은 칸 밖이거나 할 일 이름표에 깔리면 숨긴다(잘린 글자를 보이지 않는다)
-            const hide = tick && (spot.x < 2 || spot.x + lw > w - 2 || spot.y < 4 || spot.y + lh > h - floor || placed.some((r) => spot.x < r.x + r.w && spot.x + lw > r.x && spot.y < r.y + r.h && spot.y + lh > r.y));
+            const hide = pin ? spot.x + lw < 0 || spot.x > w || spot.y < 0 || spot.y > h - floor : tick && (spot.x < 2 || spot.x + lw > w - 2 || spot.y < 4 || spot.y + lh > h - floor || placed.some((r) => spot.x < r.x + r.w && spot.x + lw > r.x && spot.y < r.y + r.h && spot.y + lh > r.y));
+            if (pin && !hide) placed.push({ ...spot, w: lw, h: lh });
             if (!tick) {
               const clash = (q: { x: number; y: number }) => placed.some((r) => q.x < r.x + r.w + 3 && q.x + lw + 3 > r.x && q.y < r.y + r.h + 3 && q.y + lh + 3 > r.y);
               // 옆에 세우는 이름표는 그쪽이 다 찼으면 건너편으로 간다
@@ -226,7 +227,7 @@ export default function ComputerStage({ input, stage: given, line = 0, stepId, b
       {!ready && <div className={s.sceneWait} aria-busy="true" />}
       <svg className={`${s.pcLabels} ${s.pcLines}`} ref={lineBox} aria-hidden="true">{stage.labels.map((_, i) => <line key={i} style={{ opacity: 0 }} />)}</svg>
       <div className={s.pcLabels} ref={labelBox} aria-hidden="true">
-        {stage.labels.map((l, i) => <span key={`${stage.view}-${i}`} className={s.pcLabel} data-tone={l.tone}>{l.text}</span>)}
+        {stage.labels.map((l, i) => <span key={`${stage.view}-${i}`} className={s.pcLabel} data-tone={l.tone} data-hot={l.hot}>{l.text}</span>)}
       </div>
       <div className={s.sceneTools}>
         <button type="button" onClick={() => setReplay((n) => n + 1)} aria-label="다시 보기"><IconRedo size={15} />다시</button>

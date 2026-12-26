@@ -4,6 +4,7 @@ import { Fragment } from "react";
 import { useState } from "react";
 import type { SessionView } from "../../lib/build-guide/guide";
 import { minutesText } from "../../lib/build-guide/print-estimate";
+import { waitText } from "../../lib/build-guide/finish";
 import { IconChevron } from "../icons";
 import { IconCheck, IconClock, IconDot, IconHome, IconRedo, IconSpace, IconTarget, KindIcon } from "./icons";
 import s from "./build-guide.module.css";
@@ -28,10 +29,10 @@ export default function SessionList({ sessions, currentStepId, reviewStepId, onP
                 <span className={s.sessionMeta}>
                   <span><IconTarget size={13} />{session.outcome.map((o) => o.text).join(" · ")}</span>
                   <span title="손으로 조립하는 시간이에요. 주문·배송을 기다리는 날은 들어 있지 않아요"><IconClock size={13} />조립 {minutesText(session.minutes)}</span>
-                  {(() => { const wait = session.steps.reduce((n, x) => n + (x.track === "hands" ? x.waitMinutes ?? 0 : 0), 0); return wait > 0 ? <span title="손을 놓고 기다리는 시간이에요. 조립 시간에는 들어 있지 않아요"><IconClock size={13} />기다리기 {minutesText(wait)}</span> : null; })()}
+                  {(() => { const wait = waitText(session.steps, minutesText); return wait ? <span title="손을 놓고 기다리는 시간이에요. 조립 시간에는 들어 있지 않아요"><IconClock size={13} />기다리기 {wait}</span> : null; })()}
                 </span>
               </span>
-              <span className={s.sessionSide}>{session.done}/{session.total}<IconChevron open={shown} /></span>
+              <span className={s.sessionSide}>{session.total}단계<IconChevron open={shown} /></span>
             </button>
             {shown && (
               <>

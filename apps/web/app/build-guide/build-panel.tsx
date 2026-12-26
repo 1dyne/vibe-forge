@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { BuildView, CurrentView } from "../../lib/build-guide/guide";
+import { postponeAsk } from "../../lib/build-guide/postpone";
 import { stepDiagram } from "../../lib/build-guide/diagram";
 import { buildScene } from "../../lib/build-guide/scene";
 import type { LocalProject } from "../../lib/project-types";
@@ -14,7 +15,7 @@ import s from "./build-guide.module.css";
 // 세 조각을 한 화면에 세운 것. 자료를 어디서 받고 어디로 보내는지는 모른다(use-build-guide.ts가 맡는다).
 /** 코드 올리기의 글은 지금 카드에 있는 단추를 말한다: 코드가 없으면 '코드 만들기', 있으면 올리는 법. 글의 차례는 lib/build-guide/steps.ts flashText */
 /** 어댑터를 먼저 뽑으라는 줄이 앞에 있으면(전원이 둘인 회로) 언제나 남긴다 */
-const forNow = <T extends { action: string; lines?: string[]; views?: unknown[]; doneLook: string; mistake: string; tools: string[] }>(step: T, ready: boolean): T => { const early = (step.lines?.length ?? 0) > 2 ? step.lines![0] : null; const line = early && !ready ? step.lines![1] : step.lines?.length ? (ready ? step.lines.at(-1)! : step.lines[0]) : step.action; return { ...step, action: early ?? line, lines: early ? [early, line] : undefined, ...(step.views?.length ? { views: step.views.slice(0, 2) } : {}), ...(ready ? {} : { tools: [], mistake: "", doneLook: "이 카드에 코드를 올리는 법이 나와요." }) }; };
+const forNow = <T extends { action: string; lines?: string[]; views?: unknown[]; doneLook: string; mistake: string; tools: string[] }>(step: T, ready: boolean, back = false): T => { const early = (step.lines?.length ?? 0) > 2 ? step.lines![0] : null; const line = (early && !ready ? step.lines![1] : step.lines?.length ? (ready ? step.lines.at(-1)! : step.lines[0]) : step.action).replace("같은 카드", "아래 카드"); return { ...step, action: early ?? line, lines: early ? [early, line] : undefined, ...(step.views?.length ? { views: step.views.slice(0, 2) } : {}), ...(ready ? {} : { tools: [], mistake: back ? "지금 컴퓨터가 없으면 여기까지 해 두고, 컴퓨터가 생기면 이 화면에서 이어서 해요." : "", doneLook: "이 카드에 코드를 올리는 법이 나와요." }) }; };
 
 export default function BuildPanel({ view, busy, error, theme, onNext, onLater, onStuck, onUnstuck, onSkipAll, flash, calibrate, uploadPending, uploaded, codeReady, project }: {
   view: BuildView;
@@ -63,7 +64,7 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
   // 몸체를 닫기 전에 미루면 회로가 되는지 모른 채 닫게 된다: 한 번 더 묻는다
   const [later, setLater] = useState<string | null>(null);
   useEffect(() => { setLater(null); }, [currentId]);
-  const body = steps.some((x) => (x.kind === "housing" || x.kind === "close") && x.status === "todo");
+  const asks = postponeAsk(steps.filter((x) => x.status === "todo"));
   const uploading = atFlash && !linux && !uploaded, resumed = view.state === "ready" && !!view.postponed && uploading;
   if (view.state === "blocked") return <div className={s.root} data-theme={theme} data-build-guide=""><div className={s.blocked} data-code={view.code}><IconWrench size={22} /><span>{view.personLine}</span></div></div>;
   return (
@@ -71,7 +72,7 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
       {view.today && <TodayOutcome today={view.today} />}
       {reviewView
         ? <CurrentStep current={reviewView} onNext={() => {}} onStuck={() => {}} visual={visual} review={{ onClose: () => setReviewId(null) }} />
-        : view.current && <CurrentStep current={uploading && flash ? { ...view.current, step: forNow(view.current.step, !!codeReady) } : view.current} busy={busy} error={error} onNext={uploading && !resumed && onLater ? (id) => (body ? setLater(id) : onLater(id)) : onNext} noNext={resumed} onStuck={onStuck} onUnstuck={onUnstuck} ask={later && onLater ? <div className={s.skipAsk} role="alertdialog" aria-label="나중에 올리기 확인"><p>지금 미루면 회로가 되는지 못 본 채 몸을 닫게 돼요. 안 되면 다시 열어야 해요.</p><div><button type="button" className={`${s.btn} ${s.primary}`} onClick={() => setLater(null)}>지금 올릴게요</button><button type="button" className={s.btn} disabled={busy} onClick={() => { const id = later; setLater(null); onLater(id); }}>그래도 미루기</button></div></div> : null} slot={atFlash ? flash : view.current.step.id === "check:recalibrate" ? calibrate ?? null : null} nextLabel={uploading && (onLater || uploadPending) ? "나중에 올릴게요" : undefined} visual={visual} />}
+        : view.current && <CurrentStep current={uploading && flash ? { ...view.current, step: forNow(view.current.step, !!codeReady, resumed) } : view.current} busy={busy} error={error} onNext={uploading && !resumed && onLater ? (id) => (asks ? setLater(id) : onLater(id)) : onNext} noNext={resumed} onStuck={onStuck} onUnstuck={onUnstuck} ask={later && onLater ? <div className={s.skipAsk} role="alertdialog" aria-label="나중에 올리기 확인"><p>{asks}</p><div><button type="button" className={`${s.btn} ${s.primary}`} onClick={() => setLater(null)}>지금 올릴게요</button><button type="button" className={s.btn} disabled={busy} onClick={() => { const id = later; setLater(null); onLater(id); }}>그래도 미루기</button></div></div> : null} slotFirst={uploading && !!flash} slot={atFlash ? flash : view.current.step.id === "check:recalibrate" ? calibrate ?? null : null} nextLabel={uploading && (onLater || uploadPending) ? "나중에 올릴게요" : undefined} visual={visual} />}
       {view.finished && (uploadPending
         ? <><div className={s.done} data-pending="true" role="status"><IconWrench size={20} />코드 올리기 남음</div>{flash}</>
         : <div className={s.done} role="status"><IconCheck size={20} />조립 완료</div>)}

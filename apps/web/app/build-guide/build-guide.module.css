@@ -176,6 +176,8 @@
 .pcLabel { position: absolute; left: 0; top: 0; padding: 3px 8px; border-radius: 8px; background: #ffffffee; color: #182321; font-size: 12.5px; font-weight: 600; line-height: 1.35; white-space: nowrap; box-shadow: 0 1px 4px #0000001f; opacity: 0; }
 .pcLabel[data-tone="do"] { background: #e2562d; color: #fff; z-index: 1; }
 .pcLabel[data-tone="tick"] { padding: 0; background: none; box-shadow: none; color: #333a37; font-size: 10.5px; text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff; }
+.pcLabel[data-tone="pin"] { padding: 0 5px; border-radius: 5px; background: #1c1e22; color: #fff; font-size: 11.5px; line-height: 1.4; box-shadow: 0 0 0 1px #ffffffb0; }
+.pcLabel[data-tone="pin"][data-hot="true"] { background: #ff9d1c; color: #1c1e22; font-size: 13px; font-weight: 800; z-index: 1; }
 .pcLines { position: absolute; inset: 0; width: 100%; height: 100%; }
 .pcLines line { stroke: #18232199; stroke-width: 1.2; }
 

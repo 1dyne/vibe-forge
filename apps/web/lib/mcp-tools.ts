@@ -1873,7 +1873,7 @@ TOOLS.push(
         snapshot(p, "assembly", "set_assembly_guide", "조립 가이드 바꾸기 전");
         p.assembly = saved;
         const cards = saved.steps.reduce((sum, step) => sum + step.cards.length, 0);
-        const text = `조립 가이드를 준비했어요: ${saved.stage}. ${saved.base.name} 위에 부품 ${saved.parts.length}개를 올려요.${(() => { const n = projectNumbers(p); return stepsLabel(n) ? ` 만들기는 모두 ${stepsLabel(n)}예요(책상 위 시험과 몸체 조립까지)${handsOnLabel(n) ? `, 손작업 ${handsOnLabel(n)}` : ""}.` : ""; })()} 만들기에서 한 단계씩 따라 하고, 문제가 생기면 그 단계의 '막혔어요'를 눌러 주세요. (문제 카드 ${cards}개)`;
+        const text = `조립 가이드를 준비했어요: ${saved.stage}. ${saved.base.name} 위에 부품 ${saved.parts.length}개를 올려요.${(() => { const n = projectNumbers(p); return stepsLabel(n) ? ` 만들기는 모두 ${stepsLabel(n)}예요(책상 위 시험과 몸체 조립까지)${handsOnLabel(n) ? `, 조립 ${handsOnLabel(n)}` : ""}.` : ""; })()} 만들기에서 한 단계씩 따라 하고, 문제가 생기면 그 단계의 '막혔어요'를 눌러 주세요. (문제 카드 ${cards}개)`;
         p.messages.push({ id: randomUUID(), role: "assistant", agent: "hw", channel: w.phase === "workshop" && w.activeAgents.includes("hw") ? "hw" : "main", text, createdAt: now, shared: true });
         w.sharedUpdates.push({ id: randomUUID(), agent: "hw", text: `조립 가이드: ${saved.stage} · ${saved.steps.map((s) => s.title).join(" → ")}`, createdAt: now });
         p.workflow = w;

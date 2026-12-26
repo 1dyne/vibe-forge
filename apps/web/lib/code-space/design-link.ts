@@ -134,7 +134,7 @@ export function pinsFileContent(project: LocalProject, scope: CodeScope | undefi
   const head = [
     `${oneLine(project.name)} · ${scope.multi ? `${oneLine(unit.name)} · ` : ""}핀 정의 (달그락 대장간이 회로에서 만든 파일이에요)`,
     "이 파일은 손으로 고치지 않아요. 핀을 바꾸려면 회로를 바꾸고, 그러면 달그락이 이 파일을 다시 만들어요.",
-    `보드: ${oneLine(board)} · 회로 확정: ${approved ? "빌드 시작으로 확정했어요" : "빌드 시작 전이에요(핀이 바뀔 수 있어요)"}`,
+    `보드: ${oneLine(board)}${!pins.length ? "" : ` · ${approved ? "확정한 회로의 핀이에요" : "아직 확정하지 않은 회로의 핀이에요. 바뀔 수 있어요"}`}`,
     ...(scope.multi ? [`이 번호는 ${oneLine(unit.name)}(${unit.id}) 보드 기준이에요. 다른 장치의 핀 파일과 섞어 쓰지 않아요.`] : [])
   ];
   if (platform !== "arduino") {
@@ -387,7 +387,27 @@ export function firmwareMain(space: Pick<CodeSpace, "files">, dir?: string): Cod
   const files = dir ? space.files.filter((f) => f.path.startsWith(dir)) : space.files;
   const inos = files.filter((f) => /\.ino$/i.test(f.path)).sort((a, b) => Number(b.path.startsWith("firmware/")) - Number(a.path.startsWith("firmware/")) || b.updatedAt.localeCompare(a.updatedAt));
   const main = inos[0] ?? files.find((f) => /(^|\/)main\.py$/.test(f.path)) ?? (dir ? files.find((f) => f.path === `${dir}dalgeurak_app.py`) : undefined) ?? null;
-  return { main: main?.path ?? null, version: main ? detectVersion(main.content) : null };
+  const about = main ? codeAbout(main.content) : null;
+  return { main: main?.path ?? null, version: main ? detectVersion(main.content) : null, ...(about ? { about } : {}) };
+}
+
+/**
+ * 프로그램이 하는 일 한 문장. 중심 파일 맨 위의 설명(#·//·""")에서 '…요.'로 끝나는 첫 문장을 읽는다. 설명이 없으면 null.
+ * 집 폴더 아래에 남기는 파일을 이름만 적었으면 코드에 적힌 자리(~/폴더/이름)로 바꿔, 어디서 보는지 알게 한다.
+ */
+export function codeAbout(content: string): string | null {
+  const head: string[] = [];
+  for (const raw of content.split("\n").slice(0, 40)) {
+    const l = raw.trim();
+    if (!l || l.startsWith("#!") || l === '"""' || l === "/*" || l === "*/") { if (head.length && !l) break; continue; }
+    if (!/^(#(?!include|define|pragma)|\/\/|\*|""")/.test(l)) break;
+    head.push(l.replace(/^(#+|\/\/+|\*+|""")\s*/, "").replace(/"""$/, ""));
+  }
+  const said = head.join("\n").split(/(?<=요\.)\s+|\n/).map((t) => t.trim()).find((t) => /[가-힣]요\.$/.test(t) && t.length <= 160 && !/손으로 고치지|만든 파일/.test(t));
+  if (!said) return null;
+  const at = /expanduser\(\s*["']~["']\s*\)((?:\s*,\s*["'][\w.-]+["'])+)/.exec(content)?.[1].match(/[\w.-]+/g);
+  const file = at?.at(-1);
+  return file && said.includes(file) && !said.includes(`/${file}`) ? said.replace(file, `~/${at!.join("/")}`) : said;
 }
 
 /** 장치마다의 중심 파일. 장치를 따로 적지 않은 프로젝트는 undefined */
