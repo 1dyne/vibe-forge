@@ -25,6 +25,8 @@ function hash(text: string): string {
 function printWhereOf(project: P, hasJobs: boolean): BuildGuide["print"]["where"] {
   if (!hasJobs) return "none";
   const access = project.workflow?.profile.printerAccess;
+  // 프린터가 있는지 답하지 않았어도 설계도가 출력 대행을 산다고 적었으면 맡기는 것이다
+  if ((!access || access === "none") && project.buildPlan?.modules?.some((m) => /(출력|프린트|프린팅).{0,4}(대행|서비스)/.test(m.part))) return "service";
   return access === "own" ? "home" : access === "service" ? "service" : "makerspace";
 }
 
@@ -32,8 +34,8 @@ function printWhereOf(project: P, hasJobs: boolean): BuildGuide["print"]["where"
 export function guideBasis(project: P): string {
   const profile = project.workflow?.profile;
   return hash(JSON.stringify({
-    v: 2, minutes: project.buildGuide?.options?.sessionMinutes, method: project.buildPlan?.connection.method, carry: previousBlueprint(project)?.version,
-    components: project.build?.blueprint.components, nets: project.build?.blueprint.nets, behavior: project.build?.blueprint.firmware?.behavior,
+    v: 3, minutes: project.buildGuide?.options?.sessionMinutes, method: project.buildPlan?.connection.method, carry: previousBlueprint(project)?.version,
+    plan: project.buildPlan?.modules?.map((m) => m.part), components: project.build?.blueprint.components, nets: project.build?.blueprint.nets, behavior: project.build?.blueprint.firmware?.behavior,
     assembly: project.assembly?.steps, parts: project.assembly?.parts.map((p) => [p.ref, p.catalogId]),
     regions: project.housing?.regions.map((r) => [r.id, r.name, r.method, r.join, r.easy, r.prepared, r.timeHours, r.shapeRefs, r.material.thicknessMm]), order: project.housing?.assemblyOrder, printer: project.housing?.printer?.bedMm,
     shape: project.productForm?.shape, power: project.power?.source, domains: project.scope?.domains, skin: project.housing?.environment.skinContact,

@@ -137,7 +137,9 @@ export function wornConcept(concepts: ConceptSketch[] | undefined): ConceptSketc
   return hit ?? null;
 }
 
-export default function StepPicture({ scene, step, picture, projectId, concepts, regions, revision, howto, role }: {
+export default function StepPicture({ scene, step, picture, projectId, concepts, regions, revision, howto, role, caption }: {
+  /** 크게 볼 때 그림 위에 함께 보일 이 단계의 할 일 */
+  caption?: string;
   /** 노트북에서 하는 단계의 따라 하기 카드 */
   howto?: HowTo;
   role?: ComputerRole;
@@ -187,6 +189,7 @@ export default function StepPicture({ scene, step, picture, projectId, concepts,
       {how === "body" && <BodyStage shape={shape} concept={concept} step={step!} projectId={projectId ?? ""} regions={regions ?? []} inner={scene?.inner ?? []} onFail={() => setFailed(true)} />}
       {/* 그림은 서버가 회로 기록에서 만든 SVG다(글자는 모두 이스케이프됨, 바깥 그림 없음) */}
       {how === "picture" && !altStep && <div className={s.svg} dangerouslySetInnerHTML={{ __html: picture }} />}
+      {three && big && caption && <p className={s.sceneCaption}>{caption}</p>}
       {three && (big
         ? <button type="button" className={s.sceneClose} onClick={() => setBig(false)} aria-label="닫기"><IconClose /></button>
         : <button type="button" className={s.sceneBig} onClick={() => setBig(true)}><IconBig />크게 보기</button>)}

@@ -42,6 +42,15 @@ export type StepCheck = {
   guards: string[];
 };
 
+/** 빵판의 구멍: 홈의 왼쪽·오른쪽, 줄(USB 단자 쪽 끝이 1번), 칸(왼쪽 0~4, 오른쪽 7~11). 레일이면 rail과 차례 n */
+export type BreadHole = { side?: "L" | "R"; row?: number; col?: number; rail?: "L+" | "L-" | "R+" | "R-"; n?: number };
+/** 선의 끝: 빵판의 구멍이거나 부품의 핀("DISP1.VCC") */
+export type BreadEnd = { hole: BreadHole; pin?: undefined } | { pin: string; hole?: undefined };
+export type BreadWire = { from: BreadEnd; to: BreadEnd; color: WireColor };
+export type BreadSeat = { ref: string; legs: Array<{ pin: string; label: string; hole: BreadHole }>; /** 보드: 차지하는 줄 수 */ rows?: number; board?: boolean };
+/** 이 단계가 빵판에 하는 일 (lib/build-guide/breadboard.ts가 정한 자리) */
+export type StepBread = { seats?: BreadSeat[]; wires?: BreadWire[]; /** 이 단계가 만드는 모음 줄 */ bus?: { name: string; rows: number[]; side: "L" | "R"; rail?: string } };
+
 export type GuideStep = {
   id: string;
   kind: StepKind;
@@ -82,6 +91,8 @@ export type GuideStep = {
   role?: ComputerRole;
   /** 노트북에서 하는 단계: 번호 붙은 따라 하기 카드 */
   howto?: HowTo;
+  /** 브레드보드에 꽂는 자리와 선의 끝. 빵판이 설계에 있을 때만 있다 */
+  bread?: StepBread;
   /** 미리 해 둔 단계 (가져온 부품에 이미 돼 있다) */
   prepared?: boolean;
   /** 고치기 단계: 어느 막힘에서 나왔는지 */

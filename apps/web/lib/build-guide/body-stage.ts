@@ -11,6 +11,9 @@ import { regionOf } from "../bench/from-build";
 import { regionBox, shapeBox, type Box3 } from "../housing-geom";
 import type { LocalProject } from "../project-types";
 import type { GuideStep } from "./types";
+import { joinTargets } from "./join-targets";
+import { innerPrims } from "./wire-stage";
+import { kindOfPart } from "../bench/part-models";
 
 type P = Pick<LocalProject, "build" | "housing" | "productForm">;
 const TINT = ["#7fb7ad", "#e0b25c", "#9aa7d8", "#d99a9a", "#a9c98a", "#c3a2d4", "#8fc1dd", "#d8c08a"];
@@ -50,13 +53,16 @@ export function bodyStage({ project, step, ordinal }: BodyStageInput): Stage | n
     const quarter = n.rotation === 90 || n.rotation === 270;
     const sz: Vec = quarter ? [n.size[1], n.size[0], n.size[2]] : [...n.size] as Vec;
     const name = short(comps.find((c) => c.ref === n.ref)?.valueOrModel ?? n.label);
-    return { ref: n.ref, name, label: n.label, size: sz, at: [n.position[0], n.position[1], n.position[2] + sz[2] / 2] as Vec };
+    return { ref: n.ref, name: step.parts.find((p) => p.ref === n.ref)?.name ?? name, kind: kindOfPart(`${comps.find((c) => c.ref === n.ref)?.valueOrModel ?? ""} ${n.label}`, comps.find((c) => c.ref === n.ref)?.type), label: n.label, size: sz, at: [n.position[0], n.position[1], n.position[2] + sz[2] / 2] as Vec };
   });
   const fb = boxes.get(focus.id)!;
   const named = internals.filter((n) => step.parts.some((p) => p.ref === n.ref) || (n.label.length >= 2 && text.includes(n.label)));
   const within = internals.filter((n) => inside(n.at, fb));
   // 고정이 '안쪽 부품에'면 그 부품들이 주인공이다. 이름으로 부른 것이 있으면 그것만, 없으면 이 부위 안의 것 모두
-  const mounted = join?.to === "internal" || (!join && !fit && !closing) ? (named.length ? named : within) : named;
+  const joined = join?.to === "internal" ? joinTargets(project, focus, join) : null, targets = joined?.refs.map((r) => r.ref) ?? [];
+  // 다른 부위에 든 서보의 날개에 이 부위를 다는 일(팔): 부위가 주인공이고 바깥에서 다가온다
+  const horn = !!joined?.horn;
+  const mounted = targets.length ? internals.filter((n) => targets.includes(n.ref)) : join?.to === "internal" || (!join && !fit && !closing) ? (named.length ? named : within) : named;
 
   const items: StageItem[] = []; const labels: Stage["labels"] = []; const marks: Stage["marks"] = []; const arrows: Stage["arrows"] = [];
   const regionPrims = (r: (typeof regions)[number], opacity: number, color: string): Prim[] => r.shapeRefs.map((i) => form.shape[i]).filter(Boolean).map((sh, k): Prim => {
@@ -71,18 +77,29 @@ export function bodyStage({ project, step, ordinal }: BodyStageInput): Stage | n
     const isFocus = r.id === focus.id, isPartner = r.id === partner?.id;
     // 아직 차례가 오지 않은 부위는 놓지 않는다(지금 손에 든 것과 이미 조립한 것만 보인다)
     if (!isFocus && !isPartner && at(r.id) > at(focus.id)) return;
-    const opacity = isFocus ? (mounted.length ? 0.42 : 0.92) : isPartner ? 0.8 : 0.22;
+    if (isFocus && horn) {
+      regionPrims(r, 0.95, TINT[i % TINT.length]).forEach((p) => { const out = Math.sign(p.at[0] - center(boxes.get(r.id)!)[0]) || 1; items.push({ id: `region:${p.id}`, prims: [p], at: [0, 0, 0], from: [out * 34, 0, 0] }); marks.push({ at: p.at, size: [p.size[0] + 2, p.size[1] + 2, p.size[2] + 2] }); });
+      return;
+    }
+    const opacity = isFocus ? (mounted.length || /무게추/.test(step.action) ? 0.42 : 0.92) : isPartner ? 0.8 : 0.22;
     items.push({ id: `region:${r.id}`, prims: regionPrims(r, opacity, TINT[i % TINT.length]), at: [0, 0, 0], ...(isFocus && moving ? { from: lift } : {}) });
   });
   for (const n of internals) {
     const hot = mounted.some((m) => m.ref === n.ref);
     const seen = hot || [...boxes.entries()].some(([id, b]) => (id === focus.id || at(id) <= at(focus.id)) && inside(n.at, b));
     if (!seen) continue;
-    items.push({ id: `part:${n.ref}`, prims: [{ id: n.ref, at: n.at, size: n.size, color: hot ? "#f08a3c" : "#8a9099", opacity: hot ? 1 : 0.5 }], at: [0, 0, 0], ...(hot && !moving ? { from: [0, 0, Math.max(14, n.size[2] * 1.5)] as Vec } : {}) });
-    if (hot) { marks.push({ at: n.at, size: [n.size[0] + 2, n.size[1] + 2, n.size[2] + 2] }); labels.push({ at: [n.at[0], n.at[1], n.at[2] + n.size[2] / 2 + 12], text: n.name, tone: "do" }); }
+    items.push({ id: `part:${n.ref}`, prims: innerPrims(n.kind, n.size, n.at, hot ? undefined : 0.45), at: [0, 0, 0], ...(hot && !moving ? { from: [0, 0, Math.max(14, n.size[2] * 1.5)] as Vec } : {}) });
+    if (hot && horn) labels.push({ at: n.at, text: n.name, tone: "part" });
+    else if (hot) { marks.push({ at: n.at, size: [n.size[0] + 2, n.size[1] + 2, n.size[2] + 2] }); labels.push({ at: [n.at[0], n.at[1], n.at[2] + n.size[2] / 2 + 12], text: n.name, tone: "do" }); }
   }
   const fc = center(fb), fs = size(fb);
-  labels.push({ at: [fc[0], fc[1], fb.max[2] + 10], text: focus.name, tone: mounted.length ? "part" : "do" });
+  // 무게추(와셔)는 회로에 없는 물건이라 완성품 형태의 안 부품에도 없다: 고정하는 부위의 바닥에 그려 넣는다
+  if (/무게추|와셔/.test(`${step.action} ${(step.lines ?? []).join(" ")}`)) {
+    const at: Vec[] = [-1, 0, 1].map((k) => [fc[0] + k * Math.min(20, fs[0] * 0.24), fb.min[1] + fs[1] * 0.3, fb.min[2] + 5]);
+    items.push({ id: "weights", at: [0, 0, 0], ...(moving ? {} : { from: [0, 0, 22] as Vec }), prims: at.flatMap((p, k): Prim[] => [{ id: `w${k}`, at: p, size: [16, 16, 6], color: "#9aa1a8", shape: "cyl" }, { id: `h${k}`, at: [p[0], p[1], p[2] + 3.1], size: [7, 7, 0.4], color: "#3a3d44", shape: "cyl" }]) });
+    marks.push({ at: at[1], size: [Math.min(20, fs[0] * 0.24) * 2 + 18, 18, 8] }); labels.push({ at: [at[1][0], at[1][1], at[1][2] + 6], text: "무게추(와셔)", tone: "do" });
+  }
+  labels.push({ at: [fc[0], fc[1], fb.max[2] + 10], text: focus.name, tone: mounted.length && !horn ? "part" : "do" });
   if (partner) {
     const pb = boxes.get(partner.id)!, pc = center(pb);
     labels.push({ at: [pc[0], pc[1], pb.min[2] - 6], text: partner.name, tone: "part" });
@@ -93,7 +110,7 @@ export function bodyStage({ project, step, ordinal }: BodyStageInput): Stage | n
   }
   if (join) labels.push({ at: [fb.max[0] + 6, fc[1], fc[2]], text: JOIN_WORD[join.method] ?? "고정", tone: "do" });
   if (moving) arrows.push({ from: [fc[0], fc[1], fb.max[2] + lift[2] + 14], to: [fc[0], fc[1], fb.max[2] + 4] });
-  else for (const m of mounted.slice(0, 3)) arrows.push({ from: [m.at[0], m.at[1], m.at[2] + m.size[2] / 2 + 20], to: [m.at[0], m.at[1], m.at[2] + m.size[2] / 2 + 3] });
+  else if (!horn) for (const m of mounted.slice(0, 3)) arrows.push({ from: [m.at[0], m.at[1], m.at[2] + m.size[2] / 2 + 20], to: [m.at[0], m.at[1], m.at[2] + m.size[2] / 2 + 3] });
 
   // 볼 곳: 이 부위와 맞닿는 부위, 짚는 부품을 다 담는다. 부품이 주인공이면 가까이 다가간다
   const look = union([fb, ...(partner ? [boxes.get(partner.id)!] : []), ...mounted.map((m): Box3 => ({ min: [m.at[0] - m.size[0] / 2, m.at[1] - m.size[1] / 2, m.at[2] - m.size[2] / 2], max: [m.at[0] + m.size[0] / 2, m.at[1] + m.size[1] / 2, m.at[2] + m.size[2] / 2] }))]);
@@ -104,5 +121,5 @@ export function bodyStage({ project, step, ordinal }: BodyStageInput): Stage | n
   // 납작하고 긴 것(밴드·패드)은 위에서, 그 밖에는 단계마다 돌려 가며 본다
   const flat = fs[2] < Math.max(fs[0], fs[1]) * 0.2;
   const dir = flat ? ([DIRS[ordinal % DIRS.length][0] * 0.6, -0.7, 1.4] as Vec) : DIRS[ordinal % DIRS.length];
-  return { view: "seat", items, marks, arrows, labels, look: { center: [center(look)[0], center(look)[1], center(look)[2] + (moving ? lift[2] / 3 : 0)], radius, dir } };
+  return { view: "seat", fit: true, ...(labels.length >= 3 ? { sideLabels: true } : {}), items, marks, arrows, labels, look: { center: [center(look)[0], center(look)[1], center(look)[2] + (moving ? lift[2] / 3 : 0)], radius, dir } };
 }

@@ -84,10 +84,10 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
         {review && <span className={s.badge} data-done="true"><IconCheck size={12} />끝냄</span>}
         {step.status === "redo" && <span className={s.badge}><IconRedo size={12} />다시</span>}
         {step.kind === "fix" && <span className={s.badge}><IconWrench size={12} />고치기</span>}
-        {step.phase && <span className={s.phase}>{step.phase === "bench" ? "책상 시험" : "몸체 조립"}</span>}
+        {step.phase && visual?.scene?.steps[step.id]?.stage?.view !== "worn" && <span className={s.phase}>{step.phase === "bench" ? "책상 시험" : "몸체 조립"}</span>}
         <span className={s.count}>{step.number}/{current.total}</span>
       </header>
-      <StepPicture scene={visual?.scene ?? null} step={visual?.scene?.steps[step.id] ?? null} picture={current.picture} howto={step.howto} role={step.role} projectId={visual?.projectId} concepts={visual?.concepts} regions={visual?.regions} revision={visual?.revision} />
+      <StepPicture caption={lines ? lines[line] : step.action} scene={visual?.scene ?? null} step={visual?.scene?.steps[step.id] ?? null} picture={current.picture} howto={step.howto} role={step.role} projectId={visual?.projectId} concepts={visual?.concepts} regions={visual?.regions} revision={visual?.revision} />
       <div className={s.body}>
         <p className={s.action}>{lines ? lines[line] : step.action}</p>
         {lines && lines.length > 1 && <div className={s.dots} aria-label={`${line + 1}/${lines.length}`}>{lines.map((_, i) => <i key={i} data-on={i === line} />)}</div>}

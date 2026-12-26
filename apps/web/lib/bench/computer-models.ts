@@ -12,7 +12,9 @@
 // 좌표: x = 긴 변, y = 짧은 변, z = 위. 부품마다 왼쪽 아래 밑면이 (0,0,0)이다.
 
 export type Vec = [number, number, number];
-export type Prim = { id: string; at: Vec; size: Vec; color: string; shape?: "box" | "cyl"; opacity?: number };
+export type Prim = { id: string; at: Vec; size: Vec; color: string; shape?: "box" | "cyl"; opacity?: number; /** 누운 원기둥의 축. 없으면 위아래 */ axis?: "x" | "y"; /** 축의 + 쪽 끝 지름의 비율 (팔뚝처럼 가늘어지는 것) */ taper?: number };
+/** 휘는 선: 점들을 지나는 줄. fresh면 이번 단계에서 자라나며 그려진다 */
+export type Rope = { id: string; pts: Vec[]; color: string; r: number; fresh?: boolean; dim?: boolean };
 export type FeatureId = "usbc" | "hdmi" | "usb" | "eth" | "gpio" | "fan" | "sd" | "soc";
 export type Feature = { id: FeatureId; label: string; at: Vec; size: Vec };
 
@@ -100,14 +102,21 @@ export function readerPrims(): Prim[] {
 // ── 장면 ────────────────────────────────────────────────────────────────
 
 export type ComputerView = "layout" | "card" | "seat" | "fan" | "lid" | "power";
-export type StageItem = { id: string; prims: Prim[]; /** 놓인 자리 */ at: Vec; /** 움직여 들어오는 것: 여기서 시작해 at으로 온다 */ from?: Vec; /** 흐리게 */ dim?: boolean };
+/** 도형 장면이 보이는 것. 컴퓨터 조립 말고 빵판·케이블·코드·써 보기도 같은 도형 장면으로 그린다(build-guide/wire-stage.ts) */
+export type StageView = ComputerView | "place" | "wire" | "plug" | "flash" | "probe" | "check" | "body" | "worn" | "tryout" | "print";
+export type StageItem = { id: string; prims: Prim[]; /** 놓인 자리 */ at: Vec; /** 움직여 들어오는 것: 여기서 시작해 at으로 온다 */ from?: Vec; /** 흐리게 */ dim?: boolean; /** 작은 구멍들(빵판) */ dots?: Vec[] };
 export type Stage = {
-  view: ComputerView;
+  view: StageView;
+  ropes?: Rope[];
+  /** 놓인 것이 모두 화면에 들어오게 거리를 맞춘다 */
+  /** 이름표를 그림 양옆(또는 한쪽)으로 빼고 선으로 잇는다 */
+  sideLabels?: boolean | "L" | "R";
+  fit?: boolean;
   items: StageItem[];
   /** 빛나게 짚는 자리 (세계 좌표, 중심과 크기) */
   marks: Array<{ at: Vec; size: Vec }>;
   arrows: Array<{ from: Vec; to: Vec }>;
-  labels: Array<{ at: Vec; text: string; tone: "part" | "do" }>;
+  labels: Array<{ at: Vec; text: string; /** tick: 줄 번호처럼 바탕 없는 작은 글자 */ tone: "part" | "do" | "tick" }>;
   /** 카메라: 볼 곳, 그 둘레의 반지름, 보는 방향(카메라가 놓이는 쪽) */
   look: { center: Vec; radius: number; dir: Vec };
 };
@@ -136,19 +145,21 @@ export function computerStage(input: StageInput): Stage {
   if (input.view === "layout") {
     // 세 줄로 놓는다(좁은 휴대폰 화면에도 다 들어오게): 뒷줄 케이스 바닥·뚜껑, 가운데 보드·어댑터, 앞줄 카드·리더기
     const items: StageItem[] = []; const labels: Stage["labels"] = [];
-    const put = (id: string, prims: Prim[], at: Vec, w: number, d: number, h: number, text: string) => { items.push({ id, prims, at }); labels.push({ at: [at[0] + w / 2, at[1] + d / 2, h + 9], text, tone: "part" }); };
-    const gap = 18, backY = PI5.depth + gap;
+    const put = (id: string, prims: Prim[], at: Vec, w: number, d: number, h: number, text: string) => { items.push({ id, prims, at }); labels.push({ at: [at[0] + w / 2, at[1] - 9, 0], text, tone: "part" }); };
+    // 손톱만 한 카드와 리더기는 알아볼 수 있게 키워 놓는다. 이름표는 물건 앞에 두어 물건을 덮지 않는다
+    const grow = (prims: Prim[], k: number): Prim[] => prims.map((p) => ({ ...p, at: p.at.map((v) => v * k) as Vec, size: p.size.map((v) => v * k) as Vec }));
+    const gap = 28, backY = PI5.depth + gap;
     put("board", boardPrims(), [0, 0, 0], PI5.width, PI5.depth, 18, n.board);
     if (input.hasCase) {
       put("case-base", caseBasePrims(c), [0, backY, 0], c.width, c.depth, 10, `${n.case ?? "케이스"} 바닥`);
       // 뚜껑은 뒤집어 놓아 안쪽의 팬이 보이게 한다
       put("case-lid", flipPrims(caseLidPrims(c, input.hasFan), c.depth, lidH), [c.width + gap, backY, 0], c.width, c.depth, lidH, input.hasFan ? `${n.case ?? "케이스"} 뚜껑 (안쪽에 팬)` : `${n.case ?? "케이스"} 뚜껑`);
     }
-    put("card", cardPrims(), [18, -gap - CARD.depth - 8, 0], CARD.width, CARD.depth, 2, n.card ?? "메모리 카드");
-    if (input.hasReader) put("reader", readerPrims(), [78, -gap - 22, 0], 48, 18, 9, n.reader ?? "카드 리더기");
+    put("card", grow(cardPrims(), 1.9), [14, -gap - CARD.depth * 1.9, 0], CARD.width * 1.9, CARD.depth * 1.9, 2, n.card ?? "메모리 카드");
+    if (input.hasReader) put("reader", grow(readerPrims(), 1.2), [84, -gap - 22, 0], 58, 22, 9, n.reader ?? "카드 리더기");
     put("adapter", adapterPrims(), [PI5.width + gap + 30, 8, 0], 44, 40, 28, n.adapter ?? "전원 어댑터");
-    const w = input.hasCase ? c.width * 2 + gap : PI5.width + gap + 74, y0 = -gap - 24, y1 = input.hasCase ? backY + c.depth : PI5.depth;
-    return { view: "layout", items, marks: [], arrows: [], labels, look: { center: [w / 2, (y0 + y1) / 2, 6], radius: Math.hypot(w, y1 - y0) / 2 + 6, dir: [0, -0.55, 1] } };
+    const w = input.hasCase ? c.width * 2 + gap : PI5.width + gap + 74, y0 = -gap - 40, y1 = input.hasCase ? backY + c.depth : PI5.depth;
+    return { view: "layout", fit: true, items, marks: [], arrows: [], labels, look: { center: [w / 2, (y0 + y1) / 2, 6], radius: Math.hypot(w, y1 - y0) / 2 + 6, dir: [0, -0.55, 1] } };
   }
   if (input.view === "card") {
     if (input.seated && input.hasCase) {

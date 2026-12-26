@@ -29,7 +29,7 @@ import { ConceptStage } from "./concept-view";
 import { productConcept } from "../lib/concept";
 import { codeMakeText, needsCodeMake } from "../lib/turn-cost";
 import { unitsOf } from "../lib/units";
-import { hasSketch } from "../lib/firmware-shared";
+import { hasSketch, starterCodeOnly } from "../lib/firmware-shared";
 import { bedLine, type ShapeData, type ShapeState } from "./use-shape";
 import { IconAddCircle, IconBuild, IconCalendar, IconChat, IconCheck, IconClock, IconCube, IconDetail, IconFlag, IconHand, IconImagine, IconNext, IconPlug, IconPrepare, IconPrinter, IconRuler, IconSeed, IconStuck, IconSwap, IconThumb, IconTry, IconUndo, IconWarn, IconWon } from "./icons";
 
@@ -303,7 +303,7 @@ export function BuildSurface({ project, started, busy, codeCost = null, onAsk, o
     {/* 코드 올리기는 그 단계의 카드 안에 들어간다. 그 단계가 아닐 때는 목록 아래에 있다 */}
     <BuildTab project={project} projectId={project.id} revision={project.updatedAt} theme="light" onProject={onProject} onAsk={onAsk} onSkipAll={!qaOf(project).enabled && !isComplete(project) ? onBuilt : undefined}
       uploadPending={uploadPending(project)} calibrate={hasScale(project) ? <CalibrateCard projectId={project.id} /> : null}
-      flash={needsCodeMake(!!project.build, hasSketch(project) || !!project.codeSpace) ? <CodeMakeCard busy={busy} cost={codeCost} linux={linux} onMake={() => onAsk(codeMakeText(linux))} /> : linux ? <LinuxCodeCard project={project} onProject={onProject} onDetail={() => onDetail("document:code")} /> : (project.build || project.codeSpace) ? <UploadCard project={project} onProject={onProject} onAsk={onAsk} onJo={onJo} onDetail={() => onDetail(project.testPlan ? "document:tests" : "document:code")} /> : null} />
+      flash={needsCodeMake(!!project.build, (hasSketch(project) && !starterCodeOnly(project)) || !!project.codeSpace) ? <CodeMakeCard busy={busy} cost={codeCost} linux={linux} onMake={() => onAsk(codeMakeText(linux))} /> : linux ? <LinuxCodeCard project={project} onProject={onProject} onDetail={() => onDetail("document:code")} /> : (project.build || project.codeSpace) ? <UploadCard project={project} onProject={onProject} onAsk={onAsk} onJo={onJo} onDetail={() => onDetail(project.testPlan ? "document:tests" : "document:code")} /> : null} />
   </div>;
 }
 

@@ -10,8 +10,9 @@ import { isWearable } from "../scope";
 import { WIRE_HEX } from "./diagram";
 import type { ComputerRole, GuidePin, GuideStep, StepKind, WireColor } from "./types";
 import { computerPlan } from "./computer";
-import { DEFAULT_CASE, PI5, type CaseSize, type ComputerView, type Stage, type StageInput } from "../bench/computer-models";
+import { computerStage, DEFAULT_CASE, PI5, type CaseSize, type ComputerView, type Stage, type StageInput } from "../bench/computer-models";
 import { bodyStage } from "./body-stage";
+import { wireStages } from "./wire-stage";
 
 // 만들기 단계 → 3D 장면.
 //
@@ -57,7 +58,7 @@ export type StepScene = {
   regionId?: string;
   /** 리눅스 컴퓨터 조립 단계: 무엇을 어떻게 보일지 */
   computer?: StageInput;
-  /** 몸체 조립 단계: 하우징 부위와 이번 단계의 부품을 놓은 도형 장면 (body-stage.ts) */
+  /** 도형 장면: 몸체 조립(body-stage.ts), 빵판·케이블·전원·코드·확인·착용(wire-stage.ts) */
   stage?: Stage;
 };
 
@@ -166,7 +167,8 @@ export type Renderer = "bench" | "flat" | "body" | "computer" | "howto" | "pictu
 export function pickRenderer(scene: (Pick<StepScene, "kind" | "bench" | "flat"> & Partial<Pick<StepScene, "stage">>) | null | undefined, env: { webgl: boolean; hasKit: boolean; hasShape: boolean }): Renderer {
   if (!scene) return "picture";
   // 몸체 단계에 부위·부품 장면이 있으면 그것으로 그린다(모든 단계가 같은 상자로 보이지 않게)
-  if (scene.kind === "body" && scene.stage && env.webgl) return "computer";
+  // 빵판·케이블·전원·코드·써 보기 단계의 도형 장면(wire-stage.ts)도 같은 렌더러가 그린다
+  if (scene.stage && env.webgl) return "computer";
   if (scene.kind === "body" || scene.kind === "worn") return env.webgl && env.hasShape ? "body" : "picture";
   if (scene.kind === "computer") return env.webgl ? "computer" : "picture";
   if (scene.kind === "howto") return "howto";
@@ -386,6 +388,14 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
     if (scene.bench == null && kind !== "body" && kind !== "worn") scene.kind = "picture";
     out[step.id] = scene;
   }
+
+  // 도형 장면이 있는 단계는 그것으로 보인다. 책상 장면(bench)과 평면 그림은 3D를 못 쓸 때와 납땜 설계를 위해 그대로 둔다
+  let drawn: Record<string, Stage> = {};
+  try { drawn = wireStages(project as LocalProject, steps, { wearable }); } catch (e) { console.error(e); }
+  for (const [id, stage] of Object.entries(drawn)) if (out[id]) out[id].stage = stage;
+  // 컴퓨터의 써 보기: 뚜껑을 닫고 전원을 꽂은 모습 그대로
+  const lit = steps.map((s) => out[s.id]?.computer).find((c) => c?.view === "power"), last = steps.find((s) => s.kind === "tryout" && out[s.id]);
+  if (lit && last) { const st = computerStage(lit); out[last.id].stage = { ...st, view: "tryout", fit: true, items: st.items.map(({ from: _from, ...i }) => i), arrows: [], marks: [], labels: [{ at: [st.look.center[0], st.look.center[1], st.look.center[2] + 34], text: "쓸 자리에 두고 써 봐요", tone: "part" }] }; }
 
   const kit: BenchKit | null = parts && kitSteps.length ? {
     id: `build-${project.id}`, title: project.name, subtitle: "", level: "처음", minutes: 0, learn: [], parts, tools: [], safety: [], steps: kitSteps, faq: []

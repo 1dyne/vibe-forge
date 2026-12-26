@@ -11,11 +11,14 @@ import s from "./build-guide.module.css";
 // 모양과 자리는 lib/bench/computer-models.ts가 정한다(여기는 그리기만 한다).
 
 const v3 = (three: typeof T, p: Vec) => new three.Vector3(p[0], p[2], -p[1]);
+/** 이름표가 비켜 갈 자리(이름표 크기의 몇 배만큼): 가까운 것부터 */
+const AROUND: Array<[number, number]> = [[0, -1], [0, 1], [1, 0], [-1, 0], [1, -1], [-1, -1], [1, 1], [-1, 1], [0, -2], [0, 2], [2, 0], [-2, 0], [1, -2], [-1, -2], [1, 2], [-1, 2], [0, -3], [0, 3], [2, -2], [-2, -2], [2, 2], [-2, 2], [0, 4], [0, -4]];
 const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 
 export default function ComputerStage({ input, stage: given, stepId, big, onFail }: { /** 컴퓨터 조립 단계의 입력 */ input?: StageInput; /** 이미 지은 장면(몸체 조립 단계) */ stage?: Stage; stepId: string; big: boolean; onFail: () => void }) {
   const mount = useRef<HTMLDivElement>(null);
   const labelBox = useRef<HTMLDivElement>(null);
+  const lineBox = useRef<SVGSVGElement>(null);
   const [ready, setReady] = useState(false);
   const [replay, setReplay] = useState(0);
   const stage = useMemo(() => given ?? computerStage(input!), [given, input]);
@@ -46,17 +49,32 @@ export default function ComputerStage({ input, stage: given, stepId, big, onFail
         for (const item of stage.items) {
           const group = new three.Group();
           for (const p of item.prims) {
-            const geo = p.shape === "cyl" ? new three.CylinderGeometry(p.size[0] / 2, p.size[0] / 2, p.size[2], 28) : new three.BoxGeometry(p.size[0], p.size[2], p.size[1]);
+            const len = p.axis === "x" ? p.size[0] : p.axis === "y" ? p.size[1] : p.size[2], dia = p.axis === "x" ? p.size[1] : p.size[0];
+            const geo = p.shape === "cyl" ? new three.CylinderGeometry((dia / 2) * (p.taper ?? 1), dia / 2, len, 28) : new three.BoxGeometry(p.size[0], p.size[2], p.size[1]);
+            if (p.shape === "cyl" && p.axis === "x") geo.rotateZ(-Math.PI / 2); else if (p.shape === "cyl" && p.axis === "y") geo.rotateX(-Math.PI / 2);
             const opacity = (p.opacity ?? 1) * (item.dim ? 0.35 : 1);
             const mat = new three.MeshStandardMaterial({ color: p.color, roughness: 0.62, metalness: /^#c9ced3$|^#aeb4ba$/i.test(p.color) ? 0.55 : 0.05, transparent: opacity < 1, opacity, depthWrite: opacity >= 1 });
             const mesh = new three.Mesh(geo, mat);
             mesh.position.copy(v3(three, p.at));
             group.add(mesh);
           }
+          if (item.dots?.length) {
+            const dots = new three.InstancedMesh(new three.BoxGeometry(1.05, 0.1, 1.05), new three.MeshBasicMaterial({ color: 0x6f757a }), item.dots.length), m4 = new three.Matrix4();
+            item.dots.forEach((p, i) => dots.setMatrixAt(i, m4.setPosition(v3(three, p)))); group.add(dots);
+          }
           const at = v3(three, item.at);
           group.position.copy(at);
           scene.add(group);
           if (item.from) moving.push({ group, at, from: v3(three, item.from) });
+        }
+        // 휘는 선. 이번 단계의 선은 한쪽 끝에서 다른 끝으로 자라난다
+        const growing: Array<{ geo: T.TubeGeometry; count: number }> = [];
+        for (const r of stage.ropes ?? []) {
+          const curve = new three.CatmullRomCurve3(r.pts.map((p) => v3(three, p)), false, "centripetal");
+          const geo = new three.TubeGeometry(curve, Math.max(24, r.pts.length * 10), r.r, 8, false);
+          const mesh = new three.Mesh(geo, new three.MeshStandardMaterial({ color: r.color, roughness: 0.55, transparent: !!r.dim, opacity: r.dim ? 0.35 : 1 }));
+          scene.add(mesh);
+          if (r.fresh) growing.push({ geo, count: geo.index!.count });
         }
         const marks = stage.marks.map((m) => {
           const geo = new three.BoxGeometry(m.size[0], m.size[2], m.size[1]);
@@ -85,22 +103,47 @@ export default function ComputerStage({ input, stage: given, stepId, big, onFail
         const center = v3(three, stage.look.center);
         const dir = v3(three, stage.look.dir).normalize();
         const controls = new OrbitControls(camera, renderer.domElement);
-        controls.enableDamping = true; controls.enablePan = false; controls.maxPolarAngle = Math.PI * 0.62;
+        controls.enableDamping = true; controls.enablePan = false; controls.rotateSpeed = 0.5; controls.zoomSpeed = 0.8; controls.maxPolarAngle = Math.PI * 0.62;
+        // 놓인 것(움직이기 시작하는 자리까지)이 다 들어와야 하는 점들
+        const must: T.Vector3[] = [];
+        for (const item of stage.items) for (const p of item.prims) for (const o of item.from ? [item.at, item.from] : [item.at]) for (let k = 0; k < 8; k++) must.push(v3(three, [o[0] + p.at[0] + (k & 1 ? 0.5 : -0.5) * p.size[0], o[1] + p.at[1] + (k & 2 ? 0.5 : -0.5) * p.size[1], o[2] + p.at[2] + (k & 4 ? 0.5 : -0.5) * p.size[2]]));
+        if (!stage.sideLabels) for (const l of stage.labels) if (l.tone !== "tick") must.push(v3(three, l.at));
+        for (const r of stage.ropes ?? []) for (const p of r.pts) must.push(v3(three, p));
+        /** 점들이 다 보이는 가장 가까운 거리와, 화면 한가운데에 오게 할 곳. 위쪽 단추 자리는 비운다 */
+        const fitAll = (h: number): { dist: number; target: T.Vector3 } => {
+          const target = center.clone(), right = new three.Vector3().crossVectors(new three.Vector3(0, 1, 0), dir).normalize(), up = new three.Vector3().crossVectors(dir, right).normalize();
+          const top = 1 - (2 * 50) / h, bottom = big ? -1 + (2 * 96) / h : -0.95, side = stage.sideLabels ? 0.72 : 0.95; let dist = stage.look.radius * 3;
+          for (let n = 0; n < 14; n++) {
+            camera.position.copy(target).add(dir.clone().multiplyScalar(dist)); camera.lookAt(target); camera.updateMatrixWorld();
+            let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+            for (const p of must) { const q = p.clone().project(camera); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
+            const tan = Math.tan((camera.fov * Math.PI) / 360);
+            target.add(right.clone().multiplyScalar(((x0 + x1) / 2) * tan * camera.aspect * dist)).add(up.clone().multiplyScalar(((y0 + y1) / 2 - (top + bottom) / 2) * tan * dist));
+            dist *= Math.min(1.8, Math.max(0.5, Math.max((x1 - x0) / (2 * side), (y1 - y0) / (top - bottom))));
+          }
+          return { dist: dist * 1.02, target };
+        };
         const frame = () => {
           const w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight);
           renderer.setSize(w, h, false);
           camera.aspect = w / h; camera.updateProjectionMatrix();
           const half = (camera.fov * Math.PI) / 360;
           // 세로·가로 가운데 좁은 쪽에 맞춘다(휴대폰의 좁은 칸에서도 잘리지 않게)
-          const dist = (stage.look.radius / Math.sin(Math.min(half, Math.atan(Math.tan(half) * camera.aspect)))) * 0.9;
-          camera.position.copy(center).add(dir.clone().multiplyScalar(dist));
-          controls.target.copy(center); controls.minDistance = dist * 0.3; controls.maxDistance = dist * 2.2; controls.update();
+          const all = stage.fit || big || stage.view !== "card" ? fitAll(h) : null;
+          const dist = all?.dist ?? (stage.look.radius / Math.sin(Math.min(half, Math.atan(Math.tan(half) * camera.aspect)))) * 0.9;
+          const aim = all?.target ?? center;
+          camera.position.copy(aim).add(dir.clone().multiplyScalar(dist));
+          controls.target.copy(aim); controls.minDistance = dist * 0.3; controls.maxDistance = dist * 2.2; controls.update();
         };
         frame();
         const ro = new ResizeObserver(frame); ro.observe(el);
 
         const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
         const labels = labelBox.current ? Array.from(labelBox.current.children) as HTMLElement[] : [];
+        const lines = lineBox.current ? Array.from(lineBox.current.children) as SVGLineElement[] : [];
+        const sizes = stage.labels.map(() => [0, 0]), chosen: Array<[number, number]> = stage.labels.map(() => [0, -1]);
+        // 할 일을 말하는 이름표가 먼저 자리를 잡는다
+        const order = stage.labels.map((_, i) => i).sort((a, b) => Number(stage.labels[a].tone !== "do") - Number(stage.labels[b].tone !== "do"));
         const points = stage.labels.map((l) => v3(three, l.at));
         const t0 = performance.now();
         let raf = 0, first = true;
@@ -108,6 +151,7 @@ export default function ComputerStage({ input, stage: given, stepId, big, onFail
           const cycle = 4.2, t = still ? 1 : (((now - t0) / 1000) % cycle) / cycle;
           const k = ease(Math.min(1, Math.max(0, (t - 0.12) / 0.4)));
           for (const m of moving) m.group.position.lerpVectors(m.from, m.at, k);
+          for (const g of growing) g.geo.setDrawRange(0, Math.floor((g.count * k) / 6) * 6);
           const pulse = 0.5 + 0.5 * Math.sin(now / 260);
           for (const m of marks) m.fillMat.opacity = 0.18 + 0.32 * pulse;
           for (const a of arrows) a.group.position.copy(a.from).add(a.dir.clone().multiplyScalar(still ? 0 : 2.2 * pulse));
@@ -116,15 +160,25 @@ export default function ComputerStage({ input, stage: given, stepId, big, onFail
           // 이름표: 3D의 자리를 화면 자리로 옮기고, 칸 밖으로 나가거나 겹치지 않게 민다
           const w = el.clientWidth, h = el.clientHeight;
           const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
-          labels.forEach((node, i) => {
-            const p = points[i].clone().project(camera);
-            const lw = node.offsetWidth, lh = node.offsetHeight;
-            let x = Math.min(Math.max(((p.x + 1) / 2) * w - lw / 2, 6), w - lw - 6);
-            let y = Math.min(Math.max(((1 - p.y) / 2) * h - lh / 2, 6), h - lh - 50);
-            for (let n = 0; n < 6; n++) { const hit = placed.find((q) => x < q.x + q.w + 4 && x + lw + 4 > q.x && y < q.y + q.h + 3 && y + lh + 3 > q.y); if (!hit) break; y = hit.y + hit.h + 4; }
-            placed.push({ x, y, w: lw, h: lh });
-            node.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+          const floor = big ? 92 : 6;
+          order.forEach((i) => {
+            const node = labels[i], tick = stage.labels[i].tone === "tick", p = points[i].clone().project(camera);
+            const lw = sizes[i][0] || (sizes[i][0] = node.offsetWidth), lh = sizes[i][1] || (sizes[i][1] = node.offsetHeight);
+            const px = ((p.x + 1) / 2) * w, py = ((1 - p.y) / 2) * h;
+            const fix = (x: number, y: number) => ({ x: Math.min(Math.max(x - lw / 2, 6), w - lw - 6), y: Math.min(Math.max(y - lh / 2, 48), h - lh - floor) });
+            // 안쪽 부품이 여럿인 그림은 이름표를 양옆으로 빼고 선으로 잇는다(부품을 덮지 않게)
+            const left = stage.sideLabels === "L" || (stage.sideLabels !== "R" && px < w / 2), ax = !tick && stage.sideLabels ? (left ? lw / 2 + 6 : w - lw / 2 - 6) : px;
+            let spot = tick ? { x: px - lw / 2, y: py - lh / 2 } : fix(ax, py);
+            // 제자리가 비지 않으면 가까운 빈자리를 둘레에서 찾는다(지난번에 고른 쪽을 먼저 본다: 돌릴 때 튀지 않게)
+            if (!tick) {
+              const clash = (q: { x: number; y: number }) => placed.some((r) => q.x < r.x + r.w + 3 && q.x + lw + 3 > r.x && q.y < r.y + r.h + 3 && q.y + lh + 3 > r.y);
+              if (clash(spot)) for (const [dx, dy] of [chosen[i], ...AROUND]) { const q = stage.sideLabels ? fix(ax, py + dy * (lh + 4) + dx * (lh / 2)) : fix(px + dx * (lw * 0.55), py + dy * (lh + 4)); if (!clash(q)) { spot = q; chosen[i] = [dx, dy]; break; } }
+              placed.push({ ...spot, w: lw, h: lh });
+            }
+            node.style.transform = `translate(${Math.round(spot.x)}px, ${Math.round(spot.y)}px)`;
             node.style.opacity = p.z < 1 ? "1" : "0";
+            const line = lines[i];
+            if (line) { const cx = spot.x + lw / 2, cy = spot.y + lh / 2, far = !tick && (Math.abs(cx - px) > lw / 2 + 4 || Math.abs(cy - py) > lh / 2 + 4); line.style.opacity = far ? "1" : "0"; line.setAttribute("x1", String(px)); line.setAttribute("y1", String(py)); line.setAttribute("x2", String(cx)); line.setAttribute("y2", String(cy)); }
           });
           if (first) { first = false; if (!disposed) setReady(true); }
           raf = requestAnimationFrame(tick);
@@ -146,8 +200,9 @@ export default function ComputerStage({ input, stage: given, stepId, big, onFail
   }, [key, replay, big]);
 
   return (
-    <div className={s.scene3d} ref={mount} data-ready={ready} data-step={stepId} data-view={stage.view} role="img" aria-label={`3D 그림: ${stage.labels.map((l) => l.text).join(", ")}`}>
+    <div className={s.scene3d} ref={mount} data-ready={ready} data-step={stepId} data-view={stage.view} role="img" aria-label={`3D 그림: ${stage.labels.filter((l) => l.tone !== "tick").map((l) => l.text).join(", ")}`}>
       {!ready && <div className={s.sceneWait} aria-busy="true" />}
+      <svg className={`${s.pcLabels} ${s.pcLines}`} ref={lineBox} aria-hidden="true">{stage.labels.map((_, i) => <line key={i} style={{ opacity: 0 }} />)}</svg>
       <div className={s.pcLabels} ref={labelBox} aria-hidden="true">
         {stage.labels.map((l, i) => <span key={`${stage.view}-${i}`} className={s.pcLabel} data-tone={l.tone}>{l.text}</span>)}
       </div>

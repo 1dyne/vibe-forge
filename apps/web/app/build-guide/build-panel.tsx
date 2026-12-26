@@ -42,7 +42,7 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onStuck, 
   const currentId = view.state === "ready" ? view.current?.step.id ?? null : null;
   useEffect(() => { setReviewId(null); }, [currentId]);
   // 장면은 설계와 단계가 같으면 다시 짓지 않는다(단계를 끝낼 때마다 3D를 새로 만들지 않게)
-  const stepsKey = useMemo(() => JSON.stringify(steps.map((x) => [x.id, x.kind, x.connections, x.parts, x.check?.probes, x.check?.how, x.regionId, x.role])), [steps]);
+  const stepsKey = useMemo(() => JSON.stringify(steps.map((x) => [x.id, x.kind, x.connections, x.parts, x.check?.probes, x.check?.how, x.regionId, x.role, x.bread, x.title, x.action])), [steps]);
   const designKey = project ? JSON.stringify([project.id, project.build?.blueprint.components, project.build?.blueprint.nets, project.assembly?.parts, project.assembly?.base, project.scope?.domains, project.housing?.environment.skinContact, project.productForm?.shape, project.buildPlan?.modules.map((m) => m.part), project.unitSetup]) : "";
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const scene = useMemo(() => { try { return project && steps.length ? buildScene(project, steps) : null; } catch { return null; } }, [designKey, stepsKey]);
