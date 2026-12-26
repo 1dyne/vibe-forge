@@ -35,8 +35,9 @@ describe("몸체 조립의 차례", () => {
   });
   it("다시 꽂는 줄은 지나갈 구멍과 꽂을 자리·핀을 말한다", () => {
     const lines = get("move:in").lines!;
-    expect(lines.find((l) => l.startsWith("오른 팔꿈치 서보"))).toMatch(/몸통 옆 구멍과 몸통 바닥 구멍으로 빼서 서보 드라이버 3번 자리/);
-    expect(lines.find((l) => l.startsWith("얼굴 화면"))).toMatch(/몸통 바닥 구멍, 몸통 위 구멍, 머리 바닥 구멍 차례로.*빨간 선은 'VCC'.*초록 선은 'SCL'/);
+    const about = (name: string) => lines.filter((l) => l.startsWith(name)).join(" ");
+    expect(about("오른 팔꿈치 서보")).toMatch(/몸통 옆 구멍과 몸통 바닥 구멍으로 빼요.*서보 드라이버 3번 자리/);
+    expect(about("얼굴 화면")).toMatch(/몸통 바닥 구멍, 몸통 위 구멍, 머리 바닥 구멍 차례로.*빨간 선은 'VCC'.*초록 선은 'SCL'/);
     expect(lines).toHaveLength(get("move:in").views!.length);
   });
 });
@@ -48,9 +49,9 @@ describe("몸체 조립의 글과 그림", () => {
   });
   it("서보를 넣는 줄은 흰 날개와 선의 쪽을 말하고, 그림의 이름표도 같은 말을 한다", () => {
     const s = get("housing:body:join:1");
-    expect(s.lines![0]).toMatch(/흰 날개는 왼팔 쪽, 선이 나오는 쪽은 아래로/);
-    expect(s.lines![1]).toMatch(/흰 날개는 오른팔 쪽/);
-    expect(stage(s.id, 0).labels.map((l) => l.text)).toEqual(expect.arrayContaining(["흰 날개: 왼팔 쪽", "선: 아래"]));
+    expect(s.lines![1]).toMatch(/흰 날개는 왼팔 쪽, 선이 나오는 쪽은 아래로/);
+    expect(s.lines![2]).toMatch(/흰 날개는 오른팔 쪽/);
+    expect(stage(s.id, 1).labels.map((l) => l.text).join(" ")).toMatch(/흰 날개: 왼팔 쪽.*선: 아래/);
   });
   it("줄마다 그림이 하나씩 있고, 받는 출력물은 비치지 않는다", () => {
     expect(body.length).toBeGreaterThan(12);
@@ -66,7 +67,7 @@ describe("몸체 조립의 글과 그림", () => {
     for (const s of body) s.views!.forEach((v, i) => { if (v.do !== "mount" || v.weight) return; const st = stage(s.id, i), item = st.items.find((x) => x.id === `part:${v.refs![0]}`)!, a = st.arrows[0]; const way = [0, 1, 2].map((k) => a.to[k] - a.from[k]), from = [0, 1, 2].map((k) => item.at[k] - item.from![k]); expect(way.reduce((n, x, k) => n + x * from[k], 0) / Math.hypot(...way) / Math.hypot(...from), s.id).toBeGreaterThan(0.99); });
   });
   it("서보의 나사는 귀마다 하나, 부위를 잇는 나사는 파일의 구멍마다 하나", () => {
-    expect(stage("housing:body:join:1", 2).items.filter((i) => i.id.startsWith("screw-"))).toHaveLength(4);
+    expect(stage("housing:body:join:1", 3).items.filter((i) => i.id.startsWith("screw-"))).toHaveLength(4);
     expect(stage("housing:body:join:2", 1).items.filter((i) => i.id.startsWith("bolt-"))).toHaveLength(4);
     expect(get("housing:body:join:2").mistake).not.toContain("막혔어요");
   });

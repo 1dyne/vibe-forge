@@ -137,7 +137,9 @@ describe("딸린 물건은 꽂고 끼우는 것이다", () => {
     p.assembly!.steps.find((s) => /보드 얹기/.test(s.title))!.action = "케이스 바닥(빨강)에 보드를 얹어요.";
     const s = generateSteps(p, [], "none").steps;
     expect(s.find((x) => x.role === "close_lid")!.title).toBe("뚜껑 닫기");
-    expect(s.find((x) => x.role === "close_lid")!.action).toBe("뚜껑을 팬 선이 끼지 않게 얹고 눌러요.");
+    // 세 조각 공식 케이스: 무엇을 먼저 끼우는지 정해진 글로 말한다
+    const shut = s.find((x) => x.role === "close_lid")!.lines!;
+    expect(shut).toHaveLength(2); expect(shut[0]).toMatch(/팬 틀.*먼저/); expect(shut[1]).toMatch(/뚜껑/); expect(shut.join(" ")).not.toMatch(/흰|빨강/);
     expect(s.find((x) => x.role === "seat_board")!.lines).toContain("케이스 바닥에 보드를 얹어요.");
     expect(dropCaseColors("팬의 흰 커넥터를 꽂아요")).toBe("팬의 흰 커넥터를 꽂아요");
     // 전원과 써 보기는 닫힌 케이스를 보인다
@@ -172,7 +174,7 @@ describe("단계마다 다른 3D", () => {
   it("보드 얹기·팬 선·뚜껑은 서로 다른 모습이다 (움직이는 것, 짚는 자리, 보는 방향)", () => {
     const [seat, fan, lid] = ["seat_board", "fan_cable", "close_lid"].map((r) => computerStage(of(r).computer!));
     const moving = (s: typeof seat) => s.items.filter((i) => i.from).map((i) => i.id).join();
-    expect([moving(seat), moving(fan), moving(lid)]).toEqual(["board,heatsink", "fan-plug", "case-lid"]);
+    expect([moving(seat), moving(fan), moving(lid)]).toEqual(["board,heatsink", "fan-plug", "case-frame"]);
     expect(new Set([seat, fan, lid].map((s) => JSON.stringify(s.look))).size).toBe(3);
     expect(fan.labels.map((l) => l.text)).toContain("FAN 단자");
   });
@@ -188,8 +190,8 @@ describe("단계마다 다른 3D", () => {
   });
   it("꺼내 놓기에는 보드·케이스 바닥과 뚜껑·카드·리더기·어댑터가 이름표와 함께 있다", () => {
     const layout = computerStage(of("layout").computer!);
-    expect(layout.items.map((i) => i.id)).toEqual(expect.arrayContaining(["board", "case-base", "case-lid", "card", "reader", "adapter"]));
-    expect(layout.labels).toHaveLength(7); expect(layout.labels.map((l) => l.text)).toContain("방열판·고무 발");
+    expect(layout.items.map((i) => i.id)).toEqual(expect.arrayContaining(["board", "case-base", "case-frame", "case-top", "card", "reader", "adapter"]));
+    expect(layout.labels).toHaveLength(8); expect(layout.labels.map((l) => l.text)).toContain("방열판·고무 발");
     expect([PI5.width, PI5.depth]).toEqual([85, 56]);
   });
 });

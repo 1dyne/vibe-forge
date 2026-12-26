@@ -61,7 +61,7 @@ describe("로봇의 단계", () => {
     expect(made.filter((s) => s.kind === "flash")).toHaveLength(1);
   });
   it("극성이 있는 부품은 띠와 줄 번호로 말하고, 같은 서보 넷은 하는 일로 부른다", () => {
-    expect(made.find((s) => /콘덴서 꽂기/.test(s.title))!.action).toMatch(/띠 쪽.*번 줄/);
+    expect(made.find((s) => /콘덴서 꽂기/.test(s.title))!.lines!.join(" ")).toMatch(/띠 쪽.*번 줄/);
     expect(titles.filter((t) => /서보 빨간선/.test(t)).length).toBe(4);
     expect(new Set(titles.filter((t) => /서보 빨간선/.test(t))).size).toBe(4);
   });

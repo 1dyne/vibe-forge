@@ -98,14 +98,14 @@ describe("숫자 한 곳: 값·단계 수·시간이 화면마다 같다", () =>
     if (view.state === "ready") expect(view.sessions.reduce((sum, s) => sum + s.minutes, 0)).toBe(n.handsOnMin);
     const facts = designDoc(p).flatMap((s) => s.facts ?? []);
     expect(facts.find((f) => f.label === "만들기")?.value).toBe(stepsLabel(n));
-    expect(facts.filter((f) => f.label === "손작업").every((f) => f.value === handsOnLabel(n))).toBe(true);
+    expect(facts.filter((f) => f.label === "조립").every((f) => f.value === handsOnLabel(n))).toBe(true);
     expect(facts.filter((f) => f.label === "전체 기간").every((f) => f.value.startsWith(weeksLabel(n)!))).toBe(true);
     expect(weeksLabel(n)).toBe("약 5.5주");
     // 아이디어 때의 '4~6주'는 설계가 나온 뒤에는 보이지 않는다
     expect(JSON.stringify(designDoc(p))).not.toContain("4~6주");
     const scope = text(renderToStaticMarkup(createElement(ScopeView, { project: p, onAction: () => {}, busy: false })));
     expect(scope).toContain("전체 기간 약 5.5주");
-    expect(scope).toContain(`손작업 ${handsOnLabel(n)}`);
+    expect(scope).toContain(`조립 ${handsOnLabel(n)}`);
     expect(scope).not.toContain("4~6주");
     expect(numbersNote(p)).toContain(`만들기 ${stepsLabel(n)}`);
   });

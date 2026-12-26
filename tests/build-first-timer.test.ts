@@ -93,7 +93,7 @@ describe("팔뚝 밴드", () => {
     expect(names(tools)).toEqual(expect.arrayContaining(["USB 데이터 케이블", "USB 충전기", "가위", "마른 천"])); lines.forEach((_, i) => { if (i !== tools) expect(names(i).join()).not.toMatch(/USB/); });
   });
   it("뒷면에 패드를 붙이는 그림에도 연결 케이블이 꽂혀 있다", () => { const scene = buildScene(p, steps); for (const s of steps.filter((x) => /패드/.test(x.title))) expect((scene.steps[s.id].stage!.ropes ?? []).some((r) => r.id.startsWith("pad-cable")), s.title).toBe(true); });
-  it("밴드는 코드를 늦게 올려도 몸을 열라고 하지 않는다", () => expect(deriveBuildGuide(p).steps.find((s) => s.id === "flash")!.closed).toBeUndefined());
+  it("밴드는 코드를 늦게 올려도 몸을 열라고 하지 않는다", () => { const closed = deriveBuildGuide(p).steps.find((s) => s.id === "flash")!.closed; expect(JSON.stringify(closed ?? {})).not.toMatch(/열어|들어 올|떼요|나사/); expect(closed?.view).toBeUndefined(); });
   it("집에 있는 것은 빌리라고 하지 않는다", () => { const guide = deriveBuildGuide(p), tools = kitTools({ ...p, buildGuide: { guide, state: { results: {} } } } as unknown as LocalProject); expect(tools.find((t) => t.name === "마른 천")?.where).toBe("집에 있는 것"); });
 });
 
