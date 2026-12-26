@@ -88,6 +88,7 @@
 .actions { display: grid; grid-template-columns: auto 1fr; gap: 8px; padding: 10px 14px 14px; position: sticky; bottom: 0; background: linear-gradient(transparent, var(--card) 22%); }
 /* 다시 보는 단계: 누를 것이 급하지 않으니 글을 가리지 않게 제자리에 둔다 */
 .step[data-review="true"] .actions { position: static; }
+.step[data-long="true"] .actions { position: static; }
 .root .btn { min-height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-weight: 700; font-size: 15px; }
 .root .btn:disabled { opacity: .5; cursor: default; }
 .root .primary { background: var(--mint); border-color: var(--mint); color: var(--mint-ink) !important; }
@@ -150,3 +151,26 @@
 
 .slot { padding: 0 14px 12px; }
 .done[data-pending="true"] { background: var(--warn-bg); color: var(--warn); }
+
+/* 리눅스 컴퓨터 조립 장면의 이름표 (computer-scene.tsx) */
+.pcLabels { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.pcLabel { position: absolute; left: 0; top: 0; padding: 3px 8px; border-radius: 8px; background: #ffffffee; color: #182321; font-size: 12.5px; font-weight: 600; line-height: 1.35; white-space: nowrap; box-shadow: 0 1px 4px #0000001f; opacity: 0; }
+.pcLabel[data-tone="do"] { background: #e2562d; color: #fff; }
+
+/* 노트북에서 하는 단계의 따라 하기 카드 (howto-card.tsx) */
+.how { padding: 14px 14px 12px; display: grid; gap: 10px; background: var(--card); }
+.howArt { width: min(260px, 70%); height: auto; margin: 0 auto; color: var(--mint-deep, #1f7a6b); }
+.howIntro { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; font-size: 13.5px; color: var(--muted); word-break: keep-all; }
+.howList { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.howList > li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 8px; align-items: start; }
+.howList > li > b { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12.5px; background: var(--mint-deep, #1f7a6b); color: #fff; margin-top: 1px; }
+.howList p { margin: 0; font-size: 14.5px; line-height: 1.5; word-break: keep-all; }
+.howList > li > div { display: grid; gap: 6px; min-width: 0; }
+.howCopy { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #14201e; }
+.howCopy code { padding: 8px 10px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #e8f4f1; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.root .howCopy button { min-width: 64px; min-height: 40px; padding: 0 12px; border: 0; border-left: 1px solid #ffffff22; background: #24403b; color: #fff; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.howLink { justify-self: start; display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); font-size: 13px; font-weight: 600; color: var(--mint-deep, #1f7a6b); text-decoration: none; background: var(--card); }
+.howList > li.howFile { grid-template-columns: minmax(0, 1fr); margin-left: 32px; }
+.howFile a { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--mint-deep, #1f7a6b); overflow-wrap: anywhere; }
+.howFile span { font-size: 12.5px; color: var(--muted); }
+.howFile { display: flex !important; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }

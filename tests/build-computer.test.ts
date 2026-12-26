@@ -1,0 +1,175 @@
+// 리눅스 컴퓨터(라즈베리 파이 + 케이스)의 만들기. 바깥 사람이 '달그락 컨트롤러'를 12단계 걸어 본 결과에서 나온 것:
+// 전원·접속이 카드보다 먼저였고, 어댑터를 '놓고 꽂는' 부품으로 다뤘고, '코드 올리기'가 나왔고, 부품목록에 같은 물건이 두 번 있었다.
+import { describe, expect, it } from "vitest";
+import { generateSteps } from "../apps/web/lib/build-guide/steps";
+import { accessoryKind, computerOrderProblems, computerPlan, fixComputerOrder } from "../apps/web/lib/build-guide/computer";
+import { buildScene, pickRenderer } from "../apps/web/lib/build-guide/scene";
+import { computerStage, PI5, PI5_FEATURES } from "../apps/web/lib/bench/computer-models";
+import { partsList, partLikeness } from "../apps/web/lib/parts-list";
+import { shopGroups } from "../apps/web/lib/forge-tabs";
+import type { LocalProject } from "../apps/web/lib/project-types";
+type OrderStep = Parameters<typeof computerOrderProblems>[0][number];
+const st = (role: string): OrderStep => ({ id: role, role, kind: "place", connections: [] }) as unknown as OrderStep;
+import fixture from "./computer-pi5.fixture.json";
+
+const pi = (over: Record<string, unknown> = {}) => ({ ...structuredClone(fixture), ...over }) as unknown as LocalProject;
+const { steps } = generateSteps(pi(), [], "none");
+const roles = steps.map((s) => s.role ?? s.kind);
+const text = steps.flatMap((s) => [s.title, s.action, ...(s.notes ?? []).map((n) => n.text), s.check?.expect ?? "", s.check?.how ?? "", ...(s.howto?.items ?? []).map((i) => i.text), ...(s.howto?.intro ?? []), ...s.parts.map((p) => p.name)]).join("\n");
+
+describe("리눅스 컴퓨터의 만들기 순서", () => {
+  it("꺼내 놓기 → 운영체제 → (보드·카드·팬·뚜껑) → 전원 → 들어가 보기 → 설정 → 확인", () => {
+    expect(roles).toEqual(["layout", "os_image", "seat_board", "insert_card", "fan_cable", "close_lid", "power", "login", "setup", "verify", "tryout"]);
+    expect(computerOrderProblems(steps.filter((s) => s.role))).toEqual([]);
+  });
+  it("전원과 접속은 카드보다 뒤, 팬 선은 보드를 얹은 뒤, 뚜껑은 그 뒤", () => {
+    const at = (r: string) => roles.indexOf(r);
+    expect(at("power")).toBeGreaterThan(at("insert_card"));
+    expect(at("login")).toBeGreaterThan(at("power"));
+    expect(at("fan_cable")).toBeGreaterThan(at("seat_board"));
+    expect(at("close_lid")).toBeGreaterThan(at("fan_cable"));
+  });
+  it("설계서가 순서를 틀리게 적어도 바로잡는다 (전원·접속이 카드보다 먼저, 팬 선이 케이스보다 먼저)", () => {
+    const p = pi();
+    const g = p.assembly!.steps;
+    const find = (re: RegExp) => g.find((x) => re.test(x.title))!;
+    p.assembly!.steps = [find(/운영체제/), find(/^보드 꽂기|전원/), find(/들어가/), find(/팬 선/), find(/보드 얹기/), find(/카드 꽂기/), find(/뚜껑/)];
+    const again = generateSteps(p, [], "none").steps.map((s) => s.role ?? s.kind);
+    expect(again.indexOf("power")).toBeGreaterThan(again.indexOf("insert_card"));
+    expect(again.indexOf("fan_cable")).toBeGreaterThan(again.indexOf("seat_board"));
+    expect(computerOrderProblems(again.filter((r) => r !== "tryout").map(st))).toEqual([]);
+  });
+  it("조립 순서를 적지 않은 설계도 같은 순서가 나온다", () => {
+    const again = generateSteps(pi({ assembly: undefined }), [], "none").steps.map((s) => s.role ?? s.kind);
+    expect(again.filter((r) => r !== "tryout")).toEqual(["layout", "os_image", "insert_card", "seat_board", "fan_cable", "close_lid", "power", "login", "setup", "verify"]);
+  });
+});
+
+describe("순서 검사", () => {
+  const order = (...r: string[]) => r.map(st);
+  const codes = (...r: string[]) => computerOrderProblems(order(...r)).map((p) => p.code);
+  it("전원이 카드보다 먼저면 잡는다", () => expect(codes("os_image", "power", "insert_card")).toContain("power_before_storage"));
+  it("운영체제를 넣기 전에 카드를 꽂으면 잡는다", () => expect(codes("insert_card", "os_image", "power")).toContain("card_before_os"));
+  it("선을 꽂을 부품을 놓기 전에 선 단계가 오면 잡는다", () => expect(codes("fan_cable", "seat_board", "close_lid")).toContain("cable_before_part"));
+  it("안을 다 넣기 전에 뚜껑을 닫으면 잡는다", () => expect(codes("seat_board", "close_lid", "fan_cable")).toContain("lid_before_inside"));
+  it("전원을 넣기 전에 접속·설정을 하면 잡는다", () => expect(codes("login", "power")).toContain("use_before_power"));
+  it("바로잡으면 문제가 없다", () => expect(computerOrderProblems(fixComputerOrder(order("os_image", "power", "login", "setup", "verify", "seat_board", "insert_card", "fan_cable", "close_lid")).steps)).toEqual([]));
+  it("바른 순서는 건드리지 않는다 (보드 얹기와 카드 꽂기는 어느 쪽이 먼저여도 된다)", () => {
+    const a = order("layout", "os_image", "seat_board", "insert_card", "fan_cable", "close_lid", "power", "login", "setup", "verify");
+    expect(computerOrderProblems(a)).toEqual([]);
+    expect(fixComputerOrder(a).steps.map((s) => s.role)).toEqual(a.map((s) => s.role));
+  });
+});
+
+describe("딸린 물건은 꽂고 끼우는 것이다", () => {
+  it("어댑터·케이스·카드·리더기를 알아본다", () => {
+    const kind = (name: string, type = "module") => accessoryKind({ valueOrModel: name, type });
+    expect(kind("Raspberry Pi 27W USB-C 공식 어댑터 (5.1V 5A)", "power")).toBe("power_adapter");
+    expect(kind("Raspberry Pi 5 공식 케이스 SC1160 내장 5V 팬", "actuator")).toBe("case");
+    expect(kind("microSD 64GB A2", "storage")).toBe("storage");
+    expect(kind("USB microSD 카드 리더기 (TP-Link UA440C)")).toBe("card_reader");
+    expect(kind("SG90 서보", "actuator")).toBeNull();
+  });
+  it("브레드보드에 놓는 단계·핀 이름·부품 번호·코드 올리기가 사람이 읽는 글에 없다", () => {
+    expect(steps.map((s) => s.title).filter((t) => /놓기$|^코드 올리기|보드 꽂기/.test(t) && t !== "꺼내 놓기")).toEqual([]);
+    expect(text).not.toMatch(/\b(U1|PSU1|FAN1|SD1|CASE1|RDR1)\b/);
+    expect(text).not.toMatch(/USB_5V|VOUT|브레드보드|거꾸로/);
+    expect(steps.every((s) => s.connections.length === 0)).toBe(true);
+  });
+  it("'코드 올리기' 대신 '설정 넣기': 세 줄 설명, 복사할 명령, 내려받을 파일", () => {
+    const setup = steps.find((s) => s.role === "setup")!;
+    expect(setup.title).toBe("설정 넣기");
+    expect(setup.howto!.intro).toHaveLength(3);
+    expect(setup.howto!.items.some((i) => i.copy === "bash first-boot-setup.sh")).toBe(true);
+    expect(setup.howto!.items.filter((i) => i.file).map((i) => i.file!.name)).toContain("first-boot-setup.sh");
+  });
+  it("접속 명령이 카드에 그대로 있다 (기기 이름, 명령)", () => {
+    const plan = computerPlan(pi())!;
+    const login = steps.find((s) => s.role === "login")!;
+    expect(login.howto!.items.map((i) => i.copy)).toContain(`ssh <사용자이름>@${plan.hostname}.local`);
+    const os = steps.find((s) => s.role === "os_image")!;
+    expect(os.howto!.items.some((i) => i.link?.url === "https://www.raspberrypi.com/software/")).toBe(true);
+    expect(os.howto!.items.some((i) => i.copy === plan.hostname)).toBe(true);
+  });
+});
+
+describe("단계마다 다른 3D", () => {
+  const scene = buildScene(pi(), steps);
+  const of = (role: string) => scene.steps[steps.find((s) => s.role === role)!.id];
+  it("조립 단계는 컴퓨터 장면, 노트북 단계는 따라 하기 카드", () => {
+    for (const r of ["layout", "insert_card", "seat_board", "fan_cable", "close_lid", "power"]) { expect(of(r).kind).toBe("computer"); expect(pickRenderer(of(r), { webgl: true, hasKit: true, hasShape: true })).toBe("computer"); }
+    for (const r of ["os_image", "login", "setup"]) expect(pickRenderer(of(r), { webgl: true, hasKit: true, hasShape: true })).toBe("howto");
+  });
+  it("보드 얹기·팬 선·뚜껑은 서로 다른 모습이다 (움직이는 것, 짚는 자리, 보는 방향)", () => {
+    const [seat, fan, lid] = ["seat_board", "fan_cable", "close_lid"].map((r) => computerStage(of(r).computer!));
+    const moving = (s: typeof seat) => s.items.filter((i) => i.from).map((i) => i.id).join();
+    expect([moving(seat), moving(fan), moving(lid)]).toEqual(["board", "fan-plug", "case-lid"]);
+    expect(new Set([seat, fan, lid].map((s) => JSON.stringify(s.look))).size).toBe(3);
+    expect(fan.labels.map((l) => l.text)).toContain("FAN 단자");
+  });
+  it("카드는 보드 밑면의 자리로, 전원은 USB-C 단자로: 그 자리를 짚는다", () => {
+    const card = computerStage(of("insert_card").computer!), power = computerStage(of("power").computer!);
+    expect(PI5_FEATURES.sd.at[2]).toBeLessThan(0);
+    expect(card.marks).toHaveLength(1); expect(card.arrows).toHaveLength(1);
+    expect(card.labels.some((l) => /카드 자리/.test(l.text))).toBe(true);
+    expect(power.marks).toHaveLength(1);
+    expect(power.labels.some((l) => /USB-C/.test(l.text))).toBe(true);
+    expect(power.items.map((i) => i.id)).toContain("case-lid");
+  });
+  it("꺼내 놓기에는 보드·케이스 바닥과 뚜껑·카드·리더기·어댑터가 이름표와 함께 있다", () => {
+    const layout = computerStage(of("layout").computer!);
+    expect(layout.items.map((i) => i.id)).toEqual(expect.arrayContaining(["board", "case-base", "case-lid", "card", "reader", "adapter"]));
+    expect(layout.labels).toHaveLength(6);
+    expect([PI5.width, PI5.depth]).toEqual([85, 56]);
+  });
+});
+
+describe("부품목록: 같은 물건은 한 줄", () => {
+  const list = partsList(pi());
+  it("5종이다 (보드, 어댑터, 케이스, 카드, 리더기)", () => {
+    expect(list.rows).toHaveLength(5);
+    expect(list.summary.kinds).toBe(5);
+    expect(list.summary.unpriced).toBe(0);
+  });
+  it("줄마다 값과 링크가 함께 있고, 따로 떨어진 구매처가 없다", () => {
+    expect(list.otherSources).toEqual([]);
+    const row = (re: RegExp) => list.rows.find((r) => re.test(r.name))!;
+    expect(row(/Pi 5 Model B/).unitKRW).toBe(100000); expect(row(/Pi 5 Model B/).sources[0].url).toMatch(/15215450/);
+    expect(row(/27W/).unitKRW).toBe(20000); expect(row(/27W/).sources[0].url).toMatch(/15502416/);
+    expect(row(/케이스/).sources[0].url).toMatch(/15276234/);
+    expect(row(/리더기/).sources[0].url).toMatch(/15829087/);
+    expect(row(/microSD 64GB/).unitKRW).toBe(15000);
+  });
+  it("살 것의 가게 묶음에서도 '상품 못 찾음'은 구매처가 없는 카드 한 줄뿐이다", () => {
+    const lines = shopGroups(pi()).flatMap((g) => g.lines);
+    expect(lines).toHaveLength(5);
+    expect(lines.filter((l) => !l.found).map((l) => l.name)).toEqual(["microSD 64GB A2"]);
+  });
+  it("앞머리만 같은 이름은 같은 물건이 아니다", () => {
+    expect(partLikeness("Raspberry Pi 5 Model B 4GB", "Raspberry Pi 5 4GB")).toBe(1);
+    expect(partLikeness("Raspberry Pi 27W USB-C 공식 어댑터 (5.1V 5A)", "라즈베리파이 27W USB-C 공식 어댑터 (5.1V 5A)")).toBe(1);
+    expect(partLikeness("Raspberry Pi 5 4GB", "Raspberry Pi 5 공식 케이스 SC1160 내장 5V 팬")).toBeLessThan(0.5);
+  });
+});
+
+describe("안전·구멍: 뚫을 것이 있을 때만", () => {
+  it("구멍이 뚫려 나오는 전용 케이스: 뚫을 구멍 0개, 칼·드릴 확인 항목 없음, 문서에 도구 이름 없음", async () => {
+    const { cutWork, housingStatus, housingDecideMarkdown, FEEL_START, plainStart } = await import("../apps/web/lib/housing-fit");
+    const { requiredSafety } = await import("../apps/web/lib/safety");
+    const p = pi();
+    expect(cutWork(p)).toMatchObject({ needed: false, holes: [], preCut: true });
+    expect(housingStatus(p).openings).toEqual([]);
+    expect(requiredSafety(p).filter((i) => i.id.startsWith("cut-"))).toEqual([]);
+    expect(housingDecideMarkdown(p)).not.toMatch(/뚫어야 할 구멍|record_ready_made/);
+    expect(Object.values(FEEL_START).map(plainStart).join(" ")).not.toMatch(/[a-z]+_[a-z]+/);
+  });
+  it("보통 통(밀폐 용기)에 넣으면 구멍과 칼·드릴 항목이 그대로 있다", async () => {
+    const { cutWork } = await import("../apps/web/lib/housing-fit");
+    const { requiredSafety } = await import("../apps/web/lib/safety");
+    const p = pi();
+    Object.assign(p.housing!.regions[0], { name: "밀폐 용기", role: "보드를 담는 통", why: "집에 있는 통", outputs: [] });
+    expect(cutWork(p).needed).toBe(true);
+    expect(cutWork(p).holes.length).toBe(4);
+    expect(requiredSafety(p).filter((i) => i.id.startsWith("cut-")).length).toBe(4);
+  });
+});

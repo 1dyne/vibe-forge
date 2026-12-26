@@ -67,6 +67,30 @@ export function samePart(a: string, b: string): boolean {
   return modelWords(b).some((w) => words.has(w));
 }
 
+/** 같은 물건을 다르게 적는 말을 하나로 맞춘다 (라즈베리파이 ↔ Raspberry Pi, 아답터 ↔ 어댑터) */
+const SAME_WORD: Array<[RegExp, string]> = [[/라즈베리\s*파이/g, " raspberry pi "], [/아두이노/g, " arduino "], [/아답터|아댑터|어답터/g, "어댑터"], [/리더기|리더/g, " 리더 "], [/마이크로\s*sd|micro\s*sd/gi, " microsd "], [/usb[- ]?c|c\s?타입|type[- ]?c/gi, " usbc "]];
+const FILLER = new Set(["공식", "정품", "model", "b", "용", "the", "for", "검은색", "black", "white", "흰색", "가이드북", "국내", "kc"]);
+/** 이름을 낱말로 쪼갠다. 숫자와 한글·영문이 붙은 곳(라즈베리파이5)도 뗀다 */
+export function partWords(text: string): string[] {
+  let t = text.toLowerCase();
+  for (const [re, to] of SAME_WORD) t = t.replace(re, to);
+  t = t.replace(/([가-힣])([0-9a-z])/g, "$1 $2").replace(/([0-9a-z])([가-힣])/g, "$1 $2");
+  return [...new Set(t.split(/[^0-9a-z가-힣]+/).filter((w) => w && !FILLER.has(w)))];
+}
+/**
+ * 두 이름이 얼마나 같은 물건인가 (0~1). 모델 낱말(SC1160, UA440C)이 같으면 1,
+ * 아니면 겹치는 낱말 수 ÷ 두 이름의 낱말 전체. "Raspberry Pi 5 Model B 4GB"와 "Raspberry Pi 5 4GB"는 1이고,
+ * 보드와 그 보드의 케이스처럼 앞머리만 같은 이름은 낮다.
+ */
+export function partLikeness(a: string, b: string): number {
+  if (samePart(a, b)) return 1;
+  const x = partWords(a), y = new Set(partWords(b));
+  if (!x.length || !y.size) return 0;
+  const shared = x.filter((w) => y.has(w)).length;
+  return shared < 2 ? 0 : shared / (x.length + y.size - shared);
+}
+const LIKE_ENOUGH = 0.5;
+
 const KIND_WORD: Array<[RegExp, string]> = [[/^C\d/i, "세라믹 콘덴서"], [/^R\d/i, "저항"], [/^D\d/i, "다이오드"], [/^L\d/i, "인덕터"], [/^LED\d/i, "LED"]];
 /**
  * 가게 검색창에 넣을 깨끗한 낱말. 화면의 이름을 그대로 넣으면 수량·설명이 섞여 찾아지지 않는다
@@ -84,6 +108,13 @@ export function searchWord(name: string, ref?: string): string {
 const deliveryStatus = (d: Delivery | undefined): PartStatus | null => !d ? null : d.status === "arrived" ? "received" : d.status === "problem" ? "problem" : "ordered";
 /** 사람이 화면에서 '주문했어요'를 누를 때 배송 기록에 쓰는 이름 (board의 delivery.label은 80자까지) */
 export const deliveryLabel = (name: string) => name.trim().slice(0, 80);
+
+/** 가장 닮은 것 하나. 충분히 닮지 않았으면 없다 */
+function likest<T>(name: string, pool: T[], nameOf: (item: T) => string | string[]): T | undefined {
+  let best: T | undefined, top = 0;
+  for (const item of pool) { const score = Math.max(...[nameOf(item)].flat().map((n) => partLikeness(name, n))); if (score > top) { top = score; best = item; } }
+  return top >= LIKE_ENOUGH ? best : undefined;
+}
 
 export function partsList(project: LocalProject): PartsList {
   const workflow = workflowFor(project);
@@ -106,7 +137,7 @@ export function partsList(project: LocalProject): PartsList {
     rows = components.map((c, i) => {
       const line = lines[i];
       // 설계도에 같은 이름의 줄이 있으면 살 곳·검색어·한 개 값을 가져온다(이름이 정확히 같을 때만)
-      const plan = modules.find((m) => norm(m.part) === norm(c.valueOrModel)) ?? modules.find((m) => !exact.has(m) && samePart(m.part, c.valueOrModel));
+      const plan = modules.find((m) => norm(m.part) === norm(c.valueOrModel)) ?? modules.find((m) => !exact.has(m) && !matched.has(m) && samePart(m.part, c.valueOrModel)) ?? likest(c.valueOrModel, modules.filter((m) => !exact.has(m) && !matched.has(m)), (m) => m.part);
       if (plan) matched.add(plan);
       const d = byLabel(c.valueOrModel, c.ref);
       const bought = workflow.purchases[c.ref];
@@ -145,7 +176,19 @@ export function partsList(project: LocalProject): PartsList {
       rows.push({ key: `plan-${i}`, name: m.part, use: m.function, need: m.qty ?? 1, have: 0, buy: m.qty ?? 1, unitKRW: m.estPriceKRW, where: m.whereToBuy, search: m.searchKeyword, sources: [], status: deliveryStatus(d) ?? "needed", ...(d?.expectedAt ? { expectedAt: d.expectedAt } : {}) });
     });
   }
-  const otherSources = Object.entries(sources).filter(([ref]) => !used.has(ref)).map(([ref, list]) => ({ ref, sources: list }));
+  // 회로의 번호와 다른 이름(CASE1, RDR1)으로 적힌 구매처: 상품 제목이 어느 줄과 같은 물건인지 보고 그 줄에 붙인다.
+  // 이미 구매처가 있는 줄에는 붙이지 않는다(견줘 본 다른 후보는 '그 밖에'에 남는다)
+  const otherSources: PartsList["otherSources"] = [];
+  for (const [ref, list] of Object.entries(sources)) {
+    if (used.has(ref) || !list.length) continue;
+    const left: PartSource[] = [];
+    for (const source of list) {
+      const row = likest(source.title, rows.filter((r) => !r.sources.length || r.sources.some((x) => x.url === source.url)), (r) => [r.name, r.search].filter(Boolean));
+      if (row) { if (!row.sources.some((x) => x.url === source.url)) row.sources = [...row.sources, source]; }
+      else left.push(source);
+    }
+    if (left.length) otherSources.push({ ref, sources: left });
+  }
   return { stage, rows, otherSources, summary: summarize(rows) };
 }
 

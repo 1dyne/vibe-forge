@@ -32,7 +32,9 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onStuck, 
   /** 단계 그림(3D)을 지을 설계. 없으면 그림 한 장만 보인다 */
   project?: LocalProject | null;
 }) {
-  const atFlash = view.state === "ready" && view.current?.step.kind === "flash";
+  // 코드 카드가 들어가는 단계: 코드 올리기, 리눅스 컴퓨터는 설정 넣기(운영체제를 카드에 넣는 단계는 아니다)
+  const atFlash = view.state === "ready" && view.current?.step.kind === "flash" && view.current.step.role !== "os_image";
+  const linux = view.state === "ready" && view.sessions.some((x) => x.steps.some((y) => !!y.role));
   const [asking, setAsking] = useState(false);
   // 끝낸 단계 다시 보기: 목록에서 누른 단계를 보기만 하는 카드로 연다
   const [reviewId, setReviewId] = useState<string | null>(null);
@@ -40,8 +42,8 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onStuck, 
   const currentId = view.state === "ready" ? view.current?.step.id ?? null : null;
   useEffect(() => { setReviewId(null); }, [currentId]);
   // 장면은 설계와 단계가 같으면 다시 짓지 않는다(단계를 끝낼 때마다 3D를 새로 만들지 않게)
-  const stepsKey = useMemo(() => JSON.stringify(steps.map((x) => [x.id, x.kind, x.connections, x.parts, x.check?.probes, x.check?.how, x.regionId])), [steps]);
-  const designKey = project ? JSON.stringify([project.id, project.build?.blueprint.components, project.build?.blueprint.nets, project.assembly?.parts, project.assembly?.base, project.scope?.domains, project.housing?.environment.skinContact]) : "";
+  const stepsKey = useMemo(() => JSON.stringify(steps.map((x) => [x.id, x.kind, x.connections, x.parts, x.check?.probes, x.check?.how, x.regionId, x.role])), [steps]);
+  const designKey = project ? JSON.stringify([project.id, project.build?.blueprint.components, project.build?.blueprint.nets, project.assembly?.parts, project.assembly?.base, project.scope?.domains, project.housing?.environment.skinContact, project.productForm?.shape, project.buildPlan?.modules.map((m) => m.part), project.unitSetup]) : "";
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const scene = useMemo(() => { try { return project && steps.length ? buildScene(project, steps) : null; } catch { return null; } }, [designKey, stepsKey]);
   const visual = project ? { scene, projectId: project.id, concepts: project.concepts, regions: project.housing?.regions.map((r) => ({ id: r.id, name: r.name })), revision: project.housing?.updatedAt } : null;
@@ -53,7 +55,7 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onStuck, 
       {view.today && <TodayOutcome today={view.today} />}
       {reviewView
         ? <CurrentStep current={reviewView} onNext={() => {}} onStuck={() => {}} visual={visual} review={{ onClose: () => setReviewId(null) }} />
-        : view.current && <CurrentStep current={view.current} busy={busy} error={error} onNext={onNext} onStuck={onStuck} onUnstuck={onUnstuck} slot={atFlash ? flash : view.current.step.id === "check:recalibrate" ? calibrate ?? null : null} nextLabel={atFlash && uploadPending ? "나중에 올릴게요" : undefined} visual={visual} />}
+        : view.current && <CurrentStep current={view.current} busy={busy} error={error} onNext={onNext} onStuck={onStuck} onUnstuck={onUnstuck} slot={atFlash ? flash : view.current.step.id === "check:recalibrate" ? calibrate ?? null : null} nextLabel={atFlash && uploadPending && !linux ? "나중에 올릴게요" : undefined} visual={visual} />}
       {view.finished && (uploadPending
         ? <><div className={s.done} data-pending="true" role="status"><IconWrench size={20} />코드 올리기 남음</div>{flash}</>
         : <div className={s.done} role="status"><IconCheck size={20} />조립 완료</div>)}

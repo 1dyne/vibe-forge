@@ -30,6 +30,9 @@ export const FEEL_START: Record<BodyFeel, string> = {
   undecided: "몸의 느낌을 아직 못 정했어요. 부품 배치만 먼저 보고(임시), 세 갈래 비교(set_housing_options)를 보여 준 뒤 정해도 돼요."
 };
 
+/** 사람이 읽는 화면·문서에 쓰는 말: 도구 이름과 방식 기호(record_ready_made, print_fdm)를 뺀다 */
+export const plainStart = (text: string): string => text.replace(/잰 값을 record_ready_made로 기록하세요/, "잰 값을 대장에게 알려 주세요").replace(/\s*\((?:[a-z]+_[a-z_]+)(?:\s*·\s*[a-z_]+)*\)/g, "").replace(/\b[a-z]+_[a-z_]+\b/g, "").replace(/\s{2,}/g, " ").trim();
+
 // ───────────── 필요한 안쪽 치수 ─────────────
 
 /** 여유 값. 달그락이 정한 어림 기준이고 실물로 확인한 값이 아니다. 화면과 도구 결과에 값과 근거를 그대로 보여 준다 */
@@ -128,6 +131,22 @@ export function judgeFit(need: RequiredInner | null, measured: [number, number, 
 }
 
 /** 기성품에 구멍을 내는 순서. 구멍 크기·자리는 서버 계산값만 쓴다 */
+/**
+ * 사람이 손으로 뚫어야 할 구멍. 구멍 이야기는 여기 한 곳에서만 정한다(안전 확인, 하우징 문서, 조립 순서 검사가 모두 이것을 본다).
+ *  - 기성품에 넣는 길이 아니면 뚫을 것이 없다(프린트·손으로 만들기는 만들 때 구멍이 난다).
+ *  - 그 보드에 맞춰 나온 전용 케이스(공식 케이스 등)는 구멍이 이미 뚫려 있다. 조립 순서에 가공(cut) 동작을 따로 적은 경우만 뚫는다.
+ */
+export function cutWork(project: Pick<LocalProject, "housing" | "housingChoice" | "productForm" | "assembly">): { needed: boolean; holes: Opening[]; /** 구멍이 이미 뚫려 나오는 전용 케이스 */ preCut: boolean } {
+  const shelf = (project.housing?.regions ?? []).filter((r) => r.method === "off_the_shelf");
+  const readyMade = shelf.length > 0 || project.housingChoice?.chosen === "ready_made";
+  if (!readyMade) return { needed: false, holes: [], preCut: false };
+  const cutSteps = (project.assembly?.steps ?? []).some((st) => (st.actions ?? []).some((a) => a.kind === "cut"));
+  const dedicated = shelf.length > 0 && shelf.every((r) => /전용|공식|official|맞춤|순정|(용|for)\s*케이스/i.test(`${r.name} ${r.role} ${r.why} ${r.outputs.map((o) => o.note ?? "").join(" ")}`));
+  const preCut = dedicated && !cutSteps;
+  const holes = preCut ? [] : requiredOpenings(project.productForm);
+  return { needed: !preCut && (holes.length > 0 || cutSteps), holes, preCut };
+}
+
 export function readyMadeSteps(openings: Opening[]): string[] {
   if (!openings.length) return ["뚫을 구멍이 겉 기능(features)에 없어요. USB·충전·버튼·화면처럼 밖에서 닿아야 하는 것이 있으면 먼저 알려 주세요."];
   return [
@@ -311,7 +330,7 @@ export type HousingStatus = {
   bodyFeelLabel: string | null;
   start: string | null;
   required: Omit<RequiredInner, "box"> | null;
-  openings: Opening[];
+  openings: Opening[]; /** 구멍이 이미 뚫려 나오는 전용 케이스라 뚫을 것이 없다 */ preCut: boolean;
   options: HousingOption[];
   recommended: HousingPath | null;
   why: string;
@@ -329,6 +348,7 @@ export function housingStatus(project: LocalProject): HousingStatus {
   const feel = form?.bodyFeel ?? null;
   const candidates = (choice?.candidates ?? []).map((c) => ({ ...c, fit: judgeFit(need, c.measuredInnerMm) }));
   const blockers = fabricationBlockers(project);
+  const cut = cutWork(project);
   const next: string[] = [];
   if (form && !feel) next.push("몸의 느낌(딱딱함·말랑함·천·밴드·기성품에 넣기·아직 모름)을 물어 set_product_form의 bodyFeel로 저장하세요.");
   if (state === "parts_only") next.push("하우징은 아직 안 정했어요. 회로(submit_circuit)는 먼저 진행해도 돼요. 부품 설계가 끝나면 세 갈래 비교(set_housing_options)를 보여 주고, 고른 방식으로 외형을 넣어 set_product_form을 다시 저장한 뒤 set_housing_plan으로 확정하세요.");
@@ -340,7 +360,7 @@ export function housingStatus(project: LocalProject): HousingStatus {
     state, stateLabel: { no_form: "형태 없음", parts_only: "임시 (부품만) · 하우징은 아직 안 정했어요", form_only: "형태는 정했고 하우징 계획은 아직이에요", planned: "형태와 하우징 계획이 있어요" }[state],
     bodyFeel: feel, bodyFeelLabel: feel ? BODY_FEEL_LABEL[feel] : null, start: feel ? FEEL_START[feel] : null,
     required: need ? (({ box: _box, ...rest }) => rest)(need) : null,
-    openings: requiredOpenings(form),
+    openings: cut.preCut ? [] : requiredOpenings(form), preCut: cut.preCut,
     options: orderedOptions(choice), recommended: choice?.recommended ?? null, why: choice?.why ?? "", chosen: choice?.chosen ?? null,
     candidates,
     recheck: { form: form?.recheck?.reasons ?? [], housing: housing?.recheck?.reasons ?? [] },
@@ -357,7 +377,8 @@ export function housingDecideMarkdown(project: LocalProject): string {
   if (s.openings.length) lines.push(`## 뚫어야 할 구멍\n\n${s.openings.map((o) => `- ${o.name}: ${o.sizeMm[0]} × ${o.sizeMm[1]} mm · ${o.where}`).join("\n")}\n`);
   if (s.options.length) lines.push(`## 세 갈래 비교\n\n${s.options.map((o, i) => `${i + 1}. **${PATH_LABEL[o.path]}**${s.chosen === o.path ? " ← 고른 길" : ""}${s.recommended === o.path ? " (추천)" : ""} · ${won(o.costKRW)} · ${o.timeHours == null ? "시간 확인 필요" : `${o.timeHours}시간`} · ${ACCESS_LABEL[o.access]}\n   - ${o.what}\n   - 도구: ${o.tools.join(", ") || "없음"}${o.missingTools.length ? ` (없는 것: ${o.missingTools.join(", ")})` : ""}\n   - ${o.tradeoff}`).join("\n")}\n`);
   if (s.candidates.length) lines.push(`## 기성품 후보\n\n${s.candidates.map((c) => `- ${c.kind}${c.where ? ` (${c.where})` : ""}: ${c.measuredInnerMm ? `안쪽 ${dims(c.measuredInnerMm)} mm (${c.basis === "listing" ? "판매 페이지 값" : "잰 값"})` : "아직 재지 않음"} → ${c.fit.message}`).join("\n")}\n`);
-  if (project.housing?.regions.some((r) => r.method === "off_the_shelf") || s.chosen === "ready_made") lines.push(`## 기성품 가공 순서\n\n${readyMadeSteps(s.openings).map((x, i) => `${i + 1}. ${x}`).join("\n")}\n\n칼·드릴을 쓸 때는 통을 바닥에 고정하고, 자르는 방향에 손을 두지 않아요.\n`);
+  if (s.preCut) lines.push("## 구멍\n\n이 케이스는 구멍이 이미 뚫려 나와요. 뚫거나 자를 것이 없어요.\n");
+  else if (cutWork(project).needed) lines.push(`## 기성품 가공 순서\n\n${readyMadeSteps(s.openings).map((x, i) => `${i + 1}. ${x}`).join("\n")}\n\n칼·드릴을 쓸 때는 통을 바닥에 고정하고, 자르는 방향에 손을 두지 않아요.\n`);
   return lines.join("\n");
 }
 

@@ -8,7 +8,9 @@ import wokwiSizes from "../parts/wokwi-pins.json";
 import type { LocalProject } from "../project-types";
 import { isWearable } from "../scope";
 import { WIRE_HEX } from "./diagram";
-import type { GuidePin, GuideStep, StepKind, WireColor } from "./types";
+import type { ComputerRole, GuidePin, GuideStep, StepKind, WireColor } from "./types";
+import { computerPlan } from "./computer";
+import { DEFAULT_CASE, PI5, type CaseSize, type ComputerView, type StageInput } from "../bench/computer-models";
 
 // 만들기 단계 → 3D 장면.
 //
@@ -19,7 +21,7 @@ import type { GuidePin, GuideStep, StepKind, WireColor } from "./types";
 // 부품 자리는 조립 가이드(set_assembly_guide)가 있으면 그 좌표를 쓰고, 없으면 실제 크기로 나란히 놓는다.
 // 계산만 한다(three 없음). 그리는 것은 app/build-guide/step-scene.tsx.
 
-type P = Pick<LocalProject, "id" | "name" | "build" | "assembly" | "buildPlan" | "housing" | "productForm" | "scope"> & Partial<Pick<LocalProject, "concepts">>;
+type P = Pick<LocalProject, "id" | "name" | "build" | "assembly" | "buildPlan" | "housing" | "productForm" | "scope"> & Partial<Pick<LocalProject, "concepts" | "unitSetup">>;
 
 /** 이 단계를 무엇으로 보여 주는지 */
 export type SceneKind =
@@ -30,6 +32,8 @@ export type SceneKind =
   | "power"    // 다 이어진 회로에서 보드
   | "body"     // 하우징에 넣기·덮기 (외형 3D)
   | "worn"     // 몸에 찬 모습
+  | "computer" // 리눅스 컴퓨터 조립: 보드·케이스·카드·전원을 실제 모양으로 (lib/bench/computer-models)
+  | "howto"    // 노트북에서 하는 단계: 번호 붙은 따라 하기 카드
   | "picture"; // 그림 한 장 (코드 올리기·동작 확인·출력·기다리기)
 
 export type FlatPart = { ref: string; label: string; x: number; y: number; width: number; height: number; catalogId?: string; rotation?: number; color?: string; pins?: Array<{ name: string; x: number; y: number }> };
@@ -50,6 +54,8 @@ export type StepScene = {
   flat: { placed: string[]; fresh: string[]; wires: FlatWire[]; activePins: string[] } | null;
   /** 하우징 단계: 어느 부위인지 */
   regionId?: string;
+  /** 리눅스 컴퓨터 조립 단계: 무엇을 어떻게 보일지 */
+  computer?: StageInput;
 };
 
 export type BuildScene = {
@@ -114,9 +120,23 @@ const anchorOf = (p: GuidePin) => `${p.ref}.${p.pin}`;
 const pinLine = (p: GuidePin) => (p.lead ? `${p.partName} ${LEAD_KO[p.label.toUpperCase()] ?? p.label} 선` : `${p.partName} ${p.label}`);
 const LEAD_KO: Record<string, string> = { RED: "빨간", 빨강: "빨간", BLK: "검은", BLACK: "검은", 검정: "검은", WHT: "흰", WHITE: "흰", 흰색: "흰", GRN: "초록", GREEN: "초록", 초록: "초록", YEL: "노란", YELLOW: "노란", 노랑: "노란", BLU: "파란", BLUE: "파란", 파랑: "파란" };
 
+/** 컴퓨터 조립의 일 → 3D로 보일 모습. 노트북에서 하는 일은 3D가 아니다 */
+export const ROLE_VIEW: Partial<Record<ComputerRole, ComputerView>> = { layout: "layout", insert_card: "card", seat_board: "seat", fan_cable: "fan", close_lid: "lid", power: "power" };
+
+/** 케이스 크기: 완성품 형태에 적힌 가장 큰 상자가 보드를 담을 만하면 그것, 아니면 어림 */
+export function caseSizeOf(project: Pick<LocalProject, "productForm">): CaseSize {
+  const box = [...(project.productForm?.shape ?? [])].filter((s) => s.primitive === "box").sort((a, b) => b.size[0] * b.size[1] * b.size[2] - a.size[0] * a.size[1] * a.size[2])[0];
+  if (!box) return DEFAULT_CASE;
+  const [w, d] = box.size[0] >= box.size[1] ? [box.size[0], box.size[1]] : [box.size[1], box.size[0]];
+  const h = box.size[2];
+  return w >= PI5.width + 4 && w <= 150 && d >= PI5.depth + 4 && d <= 110 && h >= 22 && h <= 80 ? { width: w, depth: d, height: h } : DEFAULT_CASE;
+}
+
 /** 단계 종류 → 장면 종류. 단계 자료가 덜 차 있어도(다른 쪽에서 고치는 중) 그림 한 장으로 물러난다 */
 export function sceneKindOf(step: Pick<GuideStep, "kind"> & Partial<Pick<GuideStep, "connections" | "parts" | "check" | "phase">>, o: { wearable?: boolean; known?: (ref: string) => boolean } = {}): SceneKind {
   const known = o.known ?? (() => true);
+  const role = (step as { role?: ComputerRole }).role;
+  if (role) return ROLE_VIEW[role] ? "computer" : (step as { howto?: unknown }).howto ? "howto" : "picture";
   const connections = (step.connections ?? []).filter((c) => known(c.from.ref) && known(c.to.ref));
   const parts = (step.parts ?? []).filter((p) => known(p.ref));
   const kind: StepKind = step.kind;
@@ -136,11 +156,13 @@ export function sceneKindOf(step: Pick<GuideStep, "kind"> & Partial<Pick<GuideSt
   return "picture";
 }
 
-export type Renderer = "bench" | "flat" | "body" | "picture";
+export type Renderer = "bench" | "flat" | "body" | "computer" | "howto" | "picture";
 /** 무엇으로 그릴지: 3D가 안 되면 같은 강조의 평면 그림, 그것도 없으면 그림 한 장. 빈 자리는 없다 */
 export function pickRenderer(scene: Pick<StepScene, "kind" | "bench" | "flat"> | null | undefined, env: { webgl: boolean; hasKit: boolean; hasShape: boolean }): Renderer {
   if (!scene) return "picture";
   if (scene.kind === "body" || scene.kind === "worn") return env.webgl && env.hasShape ? "body" : "picture";
+  if (scene.kind === "computer") return env.webgl ? "computer" : "picture";
+  if (scene.kind === "howto") return "howto";
   if (scene.kind === "picture") return "picture";
   if (env.webgl && env.hasKit && scene.bench != null) return "bench";
   return scene.flat ? "flat" : "picture";
@@ -268,10 +290,25 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
   };
   const label = (id: string, at: BenchLabel["at"], lines: string[], tone: BenchLabel["tone"], priority: number): BenchLabel => ({ id, at, lines, tone, priority });
 
+  const plan = computerPlan(project);
+  const done = { seated: false, closed: false, cardIn: false };
   for (const step of steps) {
     const kind = sceneKindOf(step, { wearable, known });
     const scene: StepScene = { stepId: step.id, kind, bench: null, focus: [], pins: [], labels: [], flat: null, ...(kind === "body" && regionOf(project, step) ? { regionId: regionOf(project, step)! } : {}) };
     const connections = (step.connections ?? []).filter((c) => known(c.from.ref) && known(c.to.ref));
+    if (kind === "computer" || kind === "howto") {
+      const view = step.role ? ROLE_VIEW[step.role] : undefined;
+      if (view && plan) {
+        const name = (k: string) => plan.parts.find((p) => p.kind === k)?.name;
+        scene.computer = { view, ...done, hasCase: plan.hasCase, hasFan: plan.hasFan, hasReader: plan.hasReader, caseSize: caseSizeOf(project), names: { board: plan.parts[0].name, case: name("case")?.replace(/\(.*\)$/, ""), card: name("storage"), adapter: name("power_adapter"), reader: name("card_reader"), fan: name("fan") } };
+        scene.focus = (step.parts ?? []).map((p) => p.ref);
+      } else if (kind === "computer") scene.kind = "picture";
+      if (step.role === "seat_board") done.seated = true;
+      if (step.role === "close_lid") done.closed = true;
+      if (step.role === "insert_card") done.cardIn = true;
+      out[step.id] = scene;
+      continue;
+    }
     if (parts && kind === "layout") {
       const all = (step.parts ?? []).filter((p) => known(p.ref));
       scene.focus = all.map((p) => p.ref);

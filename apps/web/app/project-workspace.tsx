@@ -137,6 +137,7 @@ export default function ProjectWorkspace() {
   const [loose,setLoose]=useState<Array<{turnId:string;role:"user"|"assistant";text:string}>>([]);
   // 프로젝트 없이 나눈 말을 이어 보여 줄 프로젝트(그 대화에서 만들어진 것). 다른 프로젝트로 옮기면 비운다
   const [carriedFor,setCarriedFor]=useState<string|null>(null);
+  const [orderAsk,setOrderAsk]=useState<string[]|null>(null);
   const [deleting,setDeleting]=useState<LocalProject|null>(null);
   const {preferences,setWorkbench,expand,toggleProjects,toggleFolder,toggleShortNames,setShortNames,setTutorialSeen,markSeen,ready:prefsReady}=useWorkspacePreferences();
   const end=useRef<HTMLDivElement>(null);
@@ -289,11 +290,12 @@ export default function ProjectWorkspace() {
     finally{setBusy("");}
   }
   // 다 주문했어요: 살 것을 모두 주문한 것으로 적는다(부품마다 받았다고 적는 일은 없다). 현장 구매는 갈 날짜를 함께 적는다.
-  async function markOrdered() {
+  async function markOrdered(sure=false) {
     if(!project||busy)return;
-    // 확인한 상품이 없는 것이 남아 있으면 이름을 보여 주고 한 번 더 묻는다(못 산 채로 넘어가지 않게)
+    // 확인한 상품이 없는 것이 남아 있으면 이름을 보여 주고 한 번 더 묻는다(못 산 채로 넘어가지 않게). 브라우저의 창이 아니라 이 화면의 창으로 묻는다
     const unfound=unfoundNames(shopGroups(project));
-    if(unfound.length&&!window.confirm(`상품을 못 찾은 것이 ${unfound.length}종 있어요.\n${unfound.slice(0,8).join(", ")}${unfound.length>8?" …":""}\n\n이것까지 다 주문했나요?`))return;
+    if(unfound.length&&!sure){setOrderAsk(unfound);return;}
+    setOrderAsk(null);
     setBusy("주문을 적고 있어요");
     try{for(const g of shopGroups(project))for(const l of g.lines.filter(x=>!x.ordered))await personPost("/board",{action:"delivery",label:deliveryLabel(l.name),...(l.ref&&l.ref.length<=16?{ref:l.ref}:{}),status:"ordered",...(g.onsite&&visitDate?{expectedAt:visitDate}:{})});}
     finally{setBusy("");}
@@ -551,6 +553,14 @@ export default function ProjectWorkspace() {
       {myCount===0?<p className="muted calls-empty">확인할 것 없음</p>:myCalls.map(({project:p,calls})=><div key={p.id} className="workshop-group"><h3>{p.name}</h3><ul className="calls-list">{calls.map(call=><li key={call.id}><button onClick={()=>goCall(p,call)}><span><b>{call.label}</b></span><em>{TAB_NAME[call.tab]}</em><IconChevron/></button></li>)}</ul></div>)}
     </section></div>}
     {hub&&<AccountHub key={hub} initialTab={hub} project={project} hasAccount={viewer.kind==="user"} settings={{shortNames:preferences.shortNames,onToggleShortNames:toggleShortNames,onTutorial:()=>{setHub(null);setShowTutorial(true);},onProjectSettings:project?()=>{setHub(null);void openProfile();}:null,onDevConnect:project?()=>{setHub(null);setConnectTab("dev");}:null,projectName:project?.name??null}} onClose={()=>setHub(null)} onSaved={()=>{void fetch("/api/projects",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(b=>{if(b)setProjects(b.projects);}).catch(()=>{});}}/>}
+    {orderAsk&&<div className="modal-backdrop" onClick={()=>setOrderAsk(null)}>
+      <section className="profile-modal delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="order-ask-title" onClick={e=>e.stopPropagation()}>
+        <header><h2 id="order-ask-title">상품을 못 찾은 것 {orderAsk.length}종</h2><button aria-label="닫기" onClick={()=>setOrderAsk(null)}>×</button></header>
+        <ul className="order-ask-list">{orderAsk.slice(0,8).map(n=><li key={n}>{n}</li>)}{orderAsk.length>8&&<li>…</li>}</ul>
+        <p className="muted">이것까지 다 주문했나요?</p>
+        <div className="delete-actions"><button onClick={()=>setOrderAsk(null)}>아직이에요</button><button className="strong" onClick={()=>void markOrdered(true)}>네, 다 주문했어요</button></div>
+      </section>
+    </div>}
     {deleting&&<DeleteProjectDialog project={deleting} used={projects.length} limit={viewer.kind==="user"?viewer.projectLimit??null:null} onClose={()=>setDeleting(null)} onDeleted={id=>{setDeleting(null);setProjects(ps=>ps.filter(x=>x.id!==id));if(selectedId===id)switchProject(null);}}/>}
     {connectTab&&project&&<ConnectPanel key={project.id} project={project} tab={connectTab} busy={!!busy} onTab={setConnectTab} onClose={()=>setConnectTab(null)} onAction={action} onAccount={()=>{setConnectTab(null);setHub("skill");}}/>}
     {showProfile&&project&&<ProjectSettings projectName={project.name} profile={profile} busy={!!busy} onChange={setProfile} onSave={()=>void saveProfile()} onClose={()=>setShowProfile(false)} onAccount={tab=>{setShowProfile(false);setHub(tab);}}/>}

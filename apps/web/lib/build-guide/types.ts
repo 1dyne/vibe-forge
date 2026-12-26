@@ -78,11 +78,21 @@ export type GuideStep = {
   origin: "circuit" | "assembly" | "housing" | "tests" | "fix";
   /** 조립의 두 걸음: bench = 책상 위에서 잇고 켜 보기(몸체에 넣기 전), body = 몸체를 만들고 그 안에 넣기 */
   phase?: "bench" | "body";
+  /** 리눅스 컴퓨터 조립에서 이 단계가 하는 일 (그림과 순서 검사가 읽는다) */
+  role?: ComputerRole;
+  /** 노트북에서 하는 단계: 번호 붙은 따라 하기 카드 */
+  howto?: HowTo;
   /** 미리 해 둔 단계 (가져온 부품에 이미 돼 있다) */
   prepared?: boolean;
   /** 고치기 단계: 어느 막힘에서 나왔는지 */
   stuckId?: string;
 };
+
+/** 리눅스 컴퓨터(보드를 케이스에 넣는 기기) 조립에서 단계가 하는 일. 선을 잇는 회로의 단계에는 없다 */
+export type ComputerRole = "layout" | "os_image" | "insert_card" | "seat_board" | "fan_cable" | "close_lid" | "power" | "login" | "setup" | "verify";
+/** 노트북에서 하는 단계의 따라 하기 카드: 무엇을 열고, 무엇을 고르고, 무엇을 치는지 */
+export type HowToItem = { text: string; /** 그대로 복사해 쓰는 글자(명령·기기 이름) */ copy?: string; /** 공식 내려받기·문서 */ link?: { url: string; label: string }; /** 작업대의 파일(내려받기) */ file?: { itemId: string; name: string } };
+export type HowTo = { /** 이 일이 무엇인지 쉬운 말 세 줄까지 */ intro?: string[]; items: HowToItem[] };
 
 export type OutcomeIcon = "circuit" | "power" | "code" | "print" | "housing" | "device";
 export type Outcome = { icon: OutcomeIcon; text: string };

@@ -77,7 +77,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
   const send = () => { if (symptom) onStuck({ stepId: step.id, symptomId: symptom, ...(text.trim() ? { text: text.trim() } : {}), ...(photo ? { photo } : {}) }); };
 
   return (
-    <section className={s.step} aria-label={review ? "끝낸 단계" : "지금 단계"} data-review={!!review} ref={card}>
+    <section className={s.step} aria-label={review ? "끝낸 단계" : "지금 단계"} data-review={!!review} data-long={!!step.howto} ref={card}>
       <header className={s.stepHead}>
         <span className={s.kind}><KindIcon kind={step.kind} size={20} /></span>
         <h2>{step.title}</h2>
@@ -87,7 +87,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
         {step.phase && <span className={s.phase}>{step.phase === "bench" ? "책상 시험" : "몸체 조립"}</span>}
         <span className={s.count}>{step.number}/{current.total}</span>
       </header>
-      <StepPicture scene={visual?.scene ?? null} step={visual?.scene?.steps[step.id] ?? null} picture={current.picture} projectId={visual?.projectId} concepts={visual?.concepts} regions={visual?.regions} revision={visual?.revision} />
+      <StepPicture scene={visual?.scene ?? null} step={visual?.scene?.steps[step.id] ?? null} picture={current.picture} howto={step.howto} role={step.role} projectId={visual?.projectId} concepts={visual?.concepts} regions={visual?.regions} revision={visual?.revision} />
       <div className={s.body}>
         <p className={s.action}>{lines ? lines[line] : step.action}</p>
         {lines && lines.length > 1 && <div className={s.dots} aria-label={`${line + 1}/${lines.length}`}>{lines.map((_, i) => <i key={i} data-on={i === line} />)}</div>}

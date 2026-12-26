@@ -12,6 +12,9 @@ import { Stage } from "../mockup-view";
 import { PartsBoard, placeParts } from "../parts-board";
 import { IconClose } from "../icons";
 import { IconRedo } from "./icons";
+import ComputerStage from "./computer-scene";
+import HowToCard from "./howto-card";
+import type { ComputerRole, HowTo } from "../../lib/build-guide/types";
 import s from "./build-guide.module.css";
 
 // 지금 단계의 그림. 3D 조립 책상(app/bench)의 장면을 그대로 쓰고, 이번 단계가 손대는 부품과 선만 또렷하게 보인다.
@@ -134,7 +137,10 @@ export function wornConcept(concepts: ConceptSketch[] | undefined): ConceptSketc
   return hit ?? null;
 }
 
-export default function StepPicture({ scene, step, picture, projectId, concepts, regions, revision }: {
+export default function StepPicture({ scene, step, picture, projectId, concepts, regions, revision, howto, role }: {
+  /** 노트북에서 하는 단계의 따라 하기 카드 */
+  howto?: HowTo;
+  role?: ComputerRole;
   scene: BuildScene | null;
   /** 이 단계의 장면. 없으면 그림 한 장 */
   step: StepScene | null;
@@ -168,12 +174,15 @@ export default function StepPicture({ scene, step, picture, projectId, concepts,
   const altAt = step && wantsBody && how === "picture" && webgl && !failed && shape && scene?.alt ? scene.alt.index[step.stepId] : undefined;
   const altScene = useMemo(() => (scene?.alt ? { ...scene, kit: scene.alt.kit } : null), [scene]);
   const altStep = useMemo(() => (step && altAt != null ? { ...step, bench: altAt, labels: [], focus: [] } : null), [step, altAt]);
-  const three = how === "bench" || how === "body" || !!altStep;
+  const three = how === "bench" || how === "body" || how === "computer" || !!altStep;
+  // 따라 하기 카드가 있는 단계는 3D를 알기 전에도 카드를 보인다(빈 띠가 없다)
+  if (howto && (how === "howto" || how === "picture")) return <div className={s.picture} data-how="howto"><HowToCard howto={howto} role={role} projectId={projectId} /></div>;
 
   return (
     <div className={s.picture} data-how={altStep ? "bench" : how} data-big={big && three}>
       {altStep && altScene && <BenchStage scene={altScene} step={altStep} big={big} onFail={() => setFailed(true)} />}
       {how === "bench" && <BenchStage scene={scene!} step={step!} big={big} onFail={() => setFailed(true)} />}
+      {how === "computer" && step?.computer && <ComputerStage input={step.computer} stepId={step.stepId} big={big} onFail={() => setFailed(true)} />}
       {how === "flat" && <FlatStage scene={scene!} step={step!} />}
       {how === "body" && <BodyStage shape={shape} concept={concept} step={step!} projectId={projectId ?? ""} regions={regions ?? []} inner={scene?.inner ?? []} onFail={() => setFailed(true)} />}
       {/* 그림은 서버가 회로 기록에서 만든 SVG다(글자는 모두 이스케이프됨, 바깥 그림 없음) */}

@@ -81,7 +81,7 @@ import { referenceBrief } from "./reference-build/core";
 import { uploadsBrief } from "./uploads/service";
 import { shape3dBrief } from "./shape3d";
 import { activeTurns, helperStatus, looseWriteBlocked, noteLooseCreated } from "./helper-relay";
-import { fabricationNext, flagAfterCircuitChange, formChangeReasons, fitShortages, housingChangeReasons, housingStatus, housingStepBlockers, recheckOf, requiredInner, requiredOpenings } from "./housing-fit";
+import { fabricationNext, flagAfterCircuitChange, formChangeReasons, fitShortages, housingChangeReasons, housingStatus, housingStepBlockers, recheckOf, requiredInner, requiredOpenings, cutWork } from "./housing-fit";
 import { BLOCK_KEYS, checkReceipt, receiptTotals, referenceFindings, RECEIPT_KINDS, PRICE_BAND } from "./scope";
 import { BUDGET_MAX_KRW } from "./profile-schema";
 import { markOwnedReceipt, moduleLineKRW, recostPlan, splitPlanCost, verdictFor } from "./plan-cost";
@@ -1844,7 +1844,7 @@ TOOLS.push(
       const profile = workflowFor(project).profile;
       const joinBy = project.buildPlan?.connection.method;
       const solderless = !!joinBy && !["solder", "perfboard", "pcb"].includes(joinBy) && !(project.build?.blueprint.components ?? []).some((c) => c.connection === "solder");
-      const plan = checkAssemblyPlan(guide, { solderless, housing: project.housing ?? null, tools: profile?.tools ?? null, toolsConfirmed: !!profile?.toolsConfirmed, cutHoles: requiredOpenings(project.productForm).length });
+      const plan = checkAssemblyPlan(guide, { solderless, housing: project.housing ?? null, tools: profile?.tools ?? null, toolsConfirmed: !!profile?.toolsConfirmed, cutHoles: cutWork({ ...project, assembly: guide as typeof project.assembly }).holes.length });
       const planBlocked = plan.findings.filter((f) => f.severity === "blocked");
       if (planBlocked.length) throw new ToolError(`조립 가이드를 저장하지 못했어요. 순서나 고정 방법이 맞지 않아요: ${planBlocked.slice(0, 6).map((f) => f.message).join(" / ")}`);
       const planNotes = [...plan.findings.filter((f) => f.severity === "warning").map((f) => f.message), ...plan.skipped];

@@ -1,3 +1,4 @@
+import { cutWork } from "./housing-fit";
 import type { LocalProject, SafetyItem, SafetyReview } from "./project-types";
 import { findCard } from "./parts/catalog";
 import { scopeSafety, type RiskDomain } from "./scope";
@@ -151,9 +152,8 @@ export function requiredSafety(project: LocalProject): SafetyItem[] {
     add("child-battery", "아이 사용", "배터리 덮개는 나사로 잠근다");
   }
   // 기성품에 구멍을 뚫거나 판을 손으로 자르는 하우징: 칼·드릴 안전
-  const methods = (project.housing?.regions ?? []).map((r) => r.method);
-  const chosen = project.housingChoice?.chosen;
-  if (methods.includes("off_the_shelf") || chosen === "ready_made") {
+  // 뚫거나 자를 것이 있을 때만 묻는다: 구멍이 이미 뚫려 나오는 전용 케이스에는 칼·드릴 항목이 없다 (lib/housing-fit.ts cutWork)
+  if (cutWork(project).needed) {
     add("cut-fix", "가공(칼·드릴)", "구멍을 뚫을 때 통을 손으로 잡지 않고 바닥에 고정한다. 부품은 꺼낸 뒤에 뚫는다");
     add("cut-drill", "가공(칼·드릴)", "드릴·송곳을 쓸 때 보안경을 쓰고, 작은 구멍부터 내고 조금씩 넓힌다");
     add("cut-knife", "가공(칼·드릴)", "칼은 커팅 매트 위에서 자르는 방향에 손을 두지 않고, 한 번에 힘주지 않고 여러 번 얕게 긋는다");
