@@ -3,7 +3,7 @@ import { creditOf, startCreditUsd } from "./credit-core";
 import { ensureMonth } from "./plan";
 import { pathFor, prefersWeb, webAiAllowed } from "./path";
 import { usdKrwRate, usdToKrw } from "./pricing";
-import { turnEstimate } from "./turn-estimate";
+import { approveEstimate, turnEstimate } from "./turn-estimate";
 
 /** 누르기 전에 보이는 어림 한 벌(원). 100원 단위로 올린다 */
 const estimateKrw = (kind: "design" | "turn") => { const e = turnEstimate(kind); const up = (usd: number) => Math.ceil(usdToKrw(usd) / 100) * 100; return { minKrw: up(e.minUsd), maxKrw: up(e.maxUsd), minUsd: e.minUsd, wait: e.wait }; };
@@ -27,7 +27,9 @@ export async function webAiStatus(userId: string, helperOnline: boolean) {
       started: !!credit.startGrantedAt,
       mock: process.env.APP_MODE !== "live",
       // 무거운 턴을 누르기 전에 보이는 어림: 설계 받기·이어서 설계(design), 빌드 시작 뒤의 답 한 번(turn)
-      estimate: { design: estimateKrw("design"), turn: estimateKrw("turn") }
+      estimate: { design: estimateKrw("design"), turn: estimateKrw("turn") },
+      // 수정안을 승인하면 이어지는 '새 코드 쓰기' 턴의 어림(승인 카드에 보인다)
+      approve: { krw: Math.ceil(usdToKrw(approveEstimate().usd) / 100) * 100, minUsd: approveEstimate().minUsd }
     }
   };
 }

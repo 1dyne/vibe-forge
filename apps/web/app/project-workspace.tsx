@@ -52,7 +52,7 @@ import { IconChat, IconChevron, IconClose, IconCog, IconDetail, IconHand, IconMe
 import MessageText, { plainEntities } from "./message-text";
 import HelperComposer, { type HelperLive, type HelperTurn } from "./helper-composer";
 import { HelperWorkPanel, LiveStatus } from "./helper-work";
-import { turnCostLine, type CostStatus } from "../lib/turn-cost";
+import { APPROVED_TEXT, turnCostLine, type CostStatus } from "../lib/turn-cost";
 import { DESIGN_RESUME_TEXT } from "../lib/web-ai/design-text";
 import type { HelperActivity } from "../lib/helper-activity";
 import { ideaBuilding, suggestNext } from "../lib/suggest";
@@ -95,7 +95,7 @@ function Avatar({ agent="chief", busy=false, large=false }: {agent?:AgentId;busy
 }
 
 /** 수정안을 승인한 뒤 화면이 대장에게 대신 보내는 말 */
-const APPROVED_TEXT="승인했어요. 이어서 새 코드를 만들어 주세요.";
+
 // 내 말풍선에는 내가 한 말만 보인다. 화면이 대장에게 함께 보낸 맥락(단계 번호·핀·기록 번호)은 대장만 읽는다
 const personText=(text:string,role:string)=>role==="user"?text.split(/\n+— 달그락이 붙인 맥락 —/)[0].replace(/\n\(사진을 함께 보냈어요\)$/,"").trimEnd():text;
 export default function ProjectWorkspace() {
@@ -488,7 +488,7 @@ export default function ProjectWorkspace() {
       <div className="tab-scroll" ref={tabScroll}>
         {project&&<div className="tab-side" ref={tabSide}><TabHead tab={tab} line={whereLine(project,tab)}/>
           {/* 수정안 확인: 어느 탭에 있든 맨 위에 한 장. '내 차례'가 여기로 닿는다 */}
-          <ProposalCards project={project} busy={!!busy||!!helperLive} onProject={putProject} onApproved={()=>{if(connectorOnly)ask(APPROVED_TEXT);}} onTalk={title=>{setDraft({id:"talk-"+Date.now(),text:`「${title}」에서 바꾸고 싶은 것: `});setChatPick(true);}}/>
+          <ProposalCards project={project} busy={!!busy||!!helperLive} cost={costStatus} onProject={putProject} onApproved={(_title,follow)=>{if(connectorOnly&&follow)ask(APPROVED_TEXT);}} onTalk={title=>{setDraft({id:"talk-"+Date.now(),text:`「${title}」에서 바꾸고 싶은 것: `});setChatPick(true);}}/>
           {tab==="imagine"&&<>{/* 대장이 일하는 동안에는 '사람이 할 일' 카드를 띄우지 않는다: 그 턴이 스스로 풀 수 있고, 끝난 뒤 남은 것만 보인다 */}{!helperLive&&<AskCard project={project} busy={!!busy} onBoard={boardAction}/>}<ImagineSurface project={project} shape={shape} onDetail={openDetail} onChange={text=>{setChatPick(true);setDraft({id:"change-"+Date.now(),text});}}/></>}
           {tab==="prepare"&&<PrepareSurface project={project} started={workshop} shape={shape} visitDate={visitDate} onVisitDate={saveVisitDate} onBoard={boardAction} onReload={reloadProjects} onKit={body=>void personPost("/workflow",{action:"kit",...body})} onDetail={openDetail}/>}
           {tab==="build"&&<BuildSurface project={project} started={workshop} busy={!!busy||!!helperLive} onTalk={()=>setChatPick(true)} onAsk={ask} onDetail={openDetail} onProject={putProject} onBoard={boardAction} onJo={entry=>openJo(entry)} onBuilt={()=>runPrimary("built")}/>}

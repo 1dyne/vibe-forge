@@ -18,7 +18,7 @@ import { emptyProgress, finishedSteps, reduceProgress, type StepMark, type TurnP
 // 흘러오는 답은 입력창이 아니라 대화 목록에 그린다(onLive). 입력창은 입력만 맡는다.
 
 type Model = { slug: string; name: string };
-type WebAi = { allowed: boolean; chosen: boolean; balanceUsd: number; balanceKrw: number; usdKrw?: number; mock: boolean };
+type WebAi = { allowed: boolean; chosen: boolean; balanceUsd: number; balanceKrw: number; usdKrw?: number; mock: boolean; estimate?: Record<import("../lib/turn-cost").TurnCostKind, import("../lib/turn-cost").TurnEstimate>; approve?: { krw: number; minUsd: number } };
 // path: 지금 말하면 누가 답하는가. helper(내 컴퓨터의 연결 앱) · server(웹 안의 AI, 잔액에서 빠짐) · own(내 AI를 연결해야 답함)
 // coding: 연결 앱의 코딩 권한(on·off·ask = 아직 안 물음). 연결 앱이 알려 주지 않으면 null
 type Status = { online: boolean; model: string | null; account: string | null; models?: Model[]; path?: "helper" | "server" | "own"; webAi?: WebAi | null; coding?: "on" | "off" | "ask" | null; /** 켜져 있는 연결 앱이 PDF를 받을 줄 아는가 */ helperDocs?: boolean; /** 일을 맡은 연결 앱(운영체제·칩)과, 켜져 있지만 기다리는 연결 앱 수 */ device?: string | null; standby?: number; /** 연결 앱의 버전과 최신 버전. 옛 버전이면 사진·링크를 못 본다 */ version?: string | null; helperLatest?: string; helperOutdated?: boolean; /** 연결 앱의 상태 한 가지(lib/helper-link.ts) */ link?: HelperLink };
@@ -386,7 +386,11 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
           </span>}
         </span>
         {!status.online && status.path === "server"
-          ? <span className="composer-hint web-ai-hint" title="쓴 만큼 잔액에서 빠져요.">{status.webAi?.mock ? "연습 모드" : `잔액 ${krw(status.webAi?.balanceUsd ?? 0)}`}{spent && !status.webAi?.mock && <> · 이번 답 {krw(spent.usd)}</>}</span>
+          ? <span className="composer-hint web-ai-hint" title="쓴 만큼 잔액에서 빠져요.">{status.webAi?.mock ? "연습 모드" : `잔액 ${krw(status.webAi?.balanceUsd ?? 0)}`}{!status.webAi?.mock && (spent
+            // 방금 받은 답의 값. 답이 없어 받지 않았으면 그렇게 말한다
+            ? <> · {spent.usd > 0 ? `이번 답 ${krw(spent.usd)}` : "이번 답 비용 없음"}</>
+            // 보내기 전: 답 한 번의 어림
+            : status.webAi?.estimate?.turn ? <> · 답 한 번 약 {status.webAi.estimate.turn.minKrw.toLocaleString("ko-KR")}~{status.webAi.estimate.turn.maxKrw.toLocaleString("ko-KR")}원</> : null)}</span>
           : (() => { const hint = providerHint(chosen); return <span className="composer-hint" title={hint.title}>{hint.text}{hint.provider === "chatgpt" && <> · <a href={USAGE_URL} target="_blank" rel="noreferrer noopener">사용량 관리</a></>}</span>; })()}
         {!status.online ? null : models.length > 1
           ? <select className="model-select" aria-label="모델 선택" value={chosen ?? ""} disabled={busy} onChange={(e) => pickModel(e.target.value)}>{providersIn(models).length > 1 ? providersIn(models).map((p) => <optgroup key={p} label={PROVIDER_LABEL[p]}>{models.filter((m) => providerOf(m.slug) === p).map((m) => <option key={m.slug} value={m.slug}>{m.name}</option>)}</optgroup>) : models.map((m) => <option key={m.slug} value={m.slug}>{m.name}</option>)}</select>

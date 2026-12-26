@@ -291,7 +291,7 @@ export const PROPOSAL_TALK = "다시 얘기하기";
 // 글자 그대로 둔다: tests/button-names.test.ts가 이 문장에서 단추 이름을 읽어 화면과 맞춰 본다
 export const PROPOSAL_WHERE = "화면 위쪽의 '내 차례'를 누르면 '수정안 확인' 카드가 열려요. 거기서 '승인'을 눌러 주세요.";
 
-export type ProposalCard = { id: string; title: string; reason: string; changes: string[]; buy: string[]; cost: string; redo: string[]; test: string[] };
+export type ProposalCard = { id: string; title: string; reason: string; changes: string[]; buy: string[]; cost: string; redo: string[]; test: string[]; /** 승인하면 대장이 새 코드를 써야 하는가(코드가 바뀌는 수정안) */ needsCode: boolean };
 const bare = (text: string) => text.replace(/^\S+:? /, "");
 export function proposalCard(proposal: Pick<RevisionProposal, "id" | "title" | "reason" | "impact">): ProposalCard {
   const i = proposal.impact;
@@ -307,7 +307,7 @@ export function proposalCard(proposal: Pick<RevisionProposal, "id" | "title" | "
     ...(i.invalidated.reprint.length ? ["부품이 맞게 들어가는지"] : []),
     ...i.invalidated.tests.map((t) => t.replace(/^\d+단계 /, "").replace(/ \(.*\)$/, ""))
   ];
-  return { id: proposal.id, title: proposal.title, reason: proposal.reason, changes: changes.slice(0, 6), buy, cost: !buy.length ? "" : i.cost.addKRW > 0 ? `약 ${won(i.cost.addKRW)}${i.cost.unknown.length ? " · 일부 값 모름" : ""}` : "값은 사기 전에 확인", redo, test: [...new Set(test)].slice(0, 6) };
+  return { id: proposal.id, title: proposal.title, reason: proposal.reason, changes: changes.slice(0, 6), buy, cost: !buy.length ? "" : i.cost.addKRW > 0 ? `약 ${won(i.cost.addKRW)}${i.cost.unknown.length ? " · 일부 값 모름" : ""}` : "값은 사기 전에 확인", redo, test: [...new Set(test)].slice(0, 6), needsCode: !!i.invalidated.firmware };
 }
 
 // ── 수정안 올리기 · 승인 · 거절 ───────────────────────────────────────────────

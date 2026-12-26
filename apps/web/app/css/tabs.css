@@ -372,6 +372,7 @@
 .proposal-rows dd{margin:0;color:var(--ink);min-width:0;overflow-wrap:anywhere}
 .proposal-rows ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:2px}
 .proposal-rows li.is-note{color:var(--muted);font-size:12.5px}
+.proposal-next{margin:2px 0 0;font-size:13px;line-height:1.5;color:var(--ink);background:var(--mint-soft,rgba(125,196,180,.16));border-radius:10px;padding:8px 10px}
 .proposal-actions{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:stretch}
 .proposal-actions .tab-button{min-height:50px}
 /* 완성된 프로젝트의 머리말: 누르면 써 보기의 '다음 버전'으로 */
