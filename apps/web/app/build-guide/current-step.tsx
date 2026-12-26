@@ -5,7 +5,11 @@ import type { CurrentView } from "../../lib/build-guide/guide";
 import type { StuckSymptom } from "../../lib/build-guide/types";
 import { IconClose, IconNext } from "../icons";
 import { IconBox, IconCamera, IconCheck, IconChip, IconCode, IconDot, IconFlame, IconHand, IconIron, IconMeter, IconPower, IconPrinter, IconQuestion, IconRedo, IconSend, IconWarn, IconWire, IconWrench, KindIcon, SafetyIcon } from "./icons";
+import dynamic from "next/dynamic";
+import { highlightOf, type BuildBench } from "../../lib/bench/from-build";
 import s from "./build-guide.module.css";
+
+const GuideBench = dynamic(() => import("../bench/guide-bench"), { ssr: false });
 
 export type StuckInput = { stepId: string; symptomId: string; text?: string; photo?: { name: string; dataUrl: string } };
 
@@ -35,7 +39,8 @@ function toTop(el: HTMLElement) {
   box.scrollTo({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 8, behavior: "smooth" });
 }
 
-export default function CurrentStep({ current, busy = false, error = null, onNext, onStuck, onUnstuck, slot, nextLabel }: {
+export default function CurrentStep({ bench, current, busy = false, error = null, onNext, onStuck, onUnstuck, slot, nextLabel }: {
+  /** 3D 단계 그림의 장면. 없거나 3D를 그리지 못하면 서버가 만든 2D 그림을 보인다 */ bench?: BuildBench | null;
   current: CurrentView;
   busy?: boolean;
   error?: string | null;
@@ -52,6 +57,8 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
   const lines = step.lines?.length ? step.lines : null;
   const [line, setLine] = useState(0);
   const [sheet, setSheet] = useState(false);
+  const [no3d, setNo3d] = useState(false);
+  const [replay, setReplay] = useState(0);
   const [symptom, setSymptom] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [photo, setPhoto] = useState<{ name: string; dataUrl: string } | null>(null);
@@ -73,10 +80,13 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
         <h2>{step.title}</h2>
         {step.status === "redo" && <span className={s.badge}><IconRedo size={12} />다시</span>}
         {step.kind === "fix" && <span className={s.badge}><IconWrench size={12} />고치기</span>}
+        {step.phase && <span className={s.phase}>{step.phase === "bench" ? "책상 시험" : "몸체 조립"}</span>}
         <span className={s.count}>{step.number}/{current.total}</span>
       </header>
       {/* 그림은 서버가 회로 기록에서 만든 SVG다(글자는 모두 이스케이프됨, 바깥 그림 없음) */}
-      <div className={s.picture} dangerouslySetInnerHTML={{ __html: current.picture }} />
+      {bench && !no3d && bench.index[step.id] != null
+        ? <div className={s.picture3d} data-step-3d><GuideBench kit={bench.kit} step={bench.index[step.id]} replayKey={replay} highlight={highlightOf(step)} onFail={() => setNo3d(true)} /><button type="button" className={s.replay} onClick={() => setReplay((n) => n + 1)} aria-label="다시 보기"><IconRedo size={16} /></button></div>
+        : <div className={s.picture} dangerouslySetInnerHTML={{ __html: current.picture }} />}
       <div className={s.body}>
         <p className={s.action}>{lines ? lines[line] : step.action}</p>
         {lines && lines.length > 1 && <div className={s.dots} aria-label={`${line + 1}/${lines.length}`}>{lines.map((_, i) => <i key={i} data-on={i === line} />)}</div>}

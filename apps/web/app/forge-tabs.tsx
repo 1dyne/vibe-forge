@@ -279,7 +279,7 @@ export function BuildSurface({ project, started, busy, onAsk, onDetail, onProjec
     {fixes.length > 0 && <section className="tab-card" aria-label="고칠 것"><header><IconSwap size={18} /><b>v{release.current} 고칠 것</b><span className="count">{fixes.length}</span></header><ul className="sheet-parts">{fixes.map((i) => <li key={i.id}><span>{issueLine(i).main}{issueLine(i).sub && <small>{issueLine(i).sub}</small>}</span></li>)}</ul></section>}
     {/* 작업 목표 · 지금 단계 · 자리 목록 (app/build-guide). 가이드는 서버가 설계에서 바로 만든다 */}
     {/* 코드 올리기는 그 단계의 카드 안에 들어간다. 그 단계가 아닐 때는 목록 아래에 있다 */}
-    <BuildTab projectId={project.id} revision={project.updatedAt} theme="light" onProject={onProject} onAsk={onAsk} onSkipAll={!qaOf(project).enabled && !isComplete(project) ? onBuilt : undefined}
+    <BuildTab project={project} projectId={project.id} revision={project.updatedAt} theme="light" onProject={onProject} onAsk={onAsk} onSkipAll={!qaOf(project).enabled && !isComplete(project) ? onBuilt : undefined}
       uploadPending={uploadPending(project)}
       flash={(project.build || project.codeSpace) ? <UploadCard project={project} onProject={onProject} onAsk={onAsk} onJo={onJo} onDetail={() => onDetail(project.testPlan ? "document:tests" : "document:code")} /> : null} />
   </div>;

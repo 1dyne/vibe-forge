@@ -29,15 +29,15 @@ export function suggestNext(project: LocalProject | null): string | null {
       // 화면 안에서 도는 것(앱·게임)이나 아직 종류를 모르는 것에는 하드웨어 순서를 권하지 않는다.
       const card = stageCardFor(project);
       if (card.kind === "software" || card.kind === "unknown") return card.nextSentence;
-      if (checklistMissing(workflow.profile).required.length) return "체크리스트부터 같이 채워줘";
-      if (!project.productForm) return "완성품이 어떤 모양일지 같이 정하자";
-      if (!project.buildPlan) return "전체 설계도를 만들어줘";
-      return "1단계 회로를 제안해줘";
+      if (checklistMissing(workflow.profile).required.length) return "체크리스트부터 같이 채워 주세요";
+      if (!project.productForm) return "완성품이 어떤 모양일지 같이 정해요";
+      if (!project.buildPlan) return "전체 설계도를 만들어 주세요";
+      return "1단계 회로를 제안해 주세요";
     }
-    case "circuit": return "이 회로를 쉬운 말로 설명해줘";
-    case "mockup": return "3D에서 내가 무엇을 확인하면 돼?";
-    case "handoff": return project.assembly ? "누구와 같이 만들지 팀을 정해줘" : "조립 가이드를 만들어줘";
-    case "workshop": return openTasks(project.tasks).length ? "지금 내가 할 일을 하나씩 알려줘" : "다음 단계로 넘어가자";
+    case "circuit": return "이 회로를 쉬운 말로 설명해 주세요";
+    case "mockup": return "3D에서 무엇을 확인하면 되나요?";
+    case "handoff": return project.assembly ? "누구와 같이 만들지 팀을 정해 주세요" : "조립 가이드를 만들어 주세요";
+    case "workshop": return openTasks(project.tasks).length ? "지금 할 일을 하나씩 알려 주세요" : "다음 단계로 넘어가요";
     default: return null;
   }
 }

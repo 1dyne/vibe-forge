@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import type { BuildView } from "../../lib/build-guide/guide";
+import type { BuildBench } from "../../lib/bench/from-build";
 import CurrentStep, { type StuckInput } from "./current-step";
 import { IconCheck, IconWrench } from "./icons";
 import SessionList from "./session-list";
@@ -9,7 +10,8 @@ import TodayOutcome from "./today-outcome";
 import s from "./build-guide.module.css";
 
 // 세 조각을 한 화면에 세운 것. 자료를 어디서 받고 어디로 보내는지는 모른다(use-build-guide.ts가 맡는다).
-export default function BuildPanel({ view, busy, error, theme, onNext, onStuck, onUnstuck, onSkipAll, flash, uploadPending }: {
+export default function BuildPanel({ bench, view, busy, error, theme, onNext, onStuck, onUnstuck, onSkipAll, flash, uploadPending }: {
+  /** 3D 단계 그림의 장면(없으면 2D 그림) */ bench?: BuildBench | null;
   view: BuildView;
   busy?: boolean;
   error?: string | null;
@@ -31,7 +33,7 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onStuck, 
   return (
     <div className={s.root} data-theme={theme}>
       {view.today && <TodayOutcome today={view.today} />}
-      {view.current && <CurrentStep current={view.current} busy={busy} error={error} onNext={onNext} onStuck={onStuck} onUnstuck={onUnstuck} slot={atFlash ? flash : null} nextLabel={atFlash && uploadPending ? "나중에 올릴게요" : undefined} />}
+      {view.current && <CurrentStep bench={bench} current={view.current} busy={busy} error={error} onNext={onNext} onStuck={onStuck} onUnstuck={onUnstuck} slot={atFlash ? flash : null} nextLabel={atFlash && uploadPending ? "나중에 올릴게요" : undefined} />}
       {view.finished && (uploadPending
         ? <><div className={s.done} data-pending="true" role="status"><IconWrench size={20} />코드 올리기 남음</div>{flash}</>
         : <div className={s.done} role="status"><IconCheck size={20} />조립 완료</div>)}

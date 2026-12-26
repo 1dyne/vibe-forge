@@ -1,4 +1,5 @@
 "use client";
+import { Fragment } from "react";
 
 import { useState } from "react";
 import type { SessionView } from "../../lib/build-guide/guide";
@@ -8,6 +9,9 @@ import { IconCheck, IconClock, IconDot, IconHome, IconRedo, IconSpace, IconTarge
 import s from "./build-guide.module.css";
 
 // 자리 목록: 자리마다 손에 드는 것과 단계. 지금 자리만 펼쳐 둔다.
+/** 조립의 두 걸음의 이름 */
+export const PHASE_NAME = { bench: "① 책상 시험", body: "② 몸체 조립" } as const;
+
 export default function SessionList({ sessions, currentStepId }: { sessions: SessionView[]; currentStepId?: string | null }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   return (
@@ -31,15 +35,17 @@ export default function SessionList({ sessions, currentStepId }: { sessions: Ses
             {shown && (
               <>
                 <ol className={s.stepList}>
-                  {session.steps.map((step) => (
-                    <li key={step.id} className={s.row} data-status={step.status} data-now={step.id === currentStepId} data-track={step.track}>
+                  {session.steps.map((step, at) => (<Fragment key={step.id}>
+                    {/* 조립의 두 걸음: 책상 시험이 끝나면 몸체 조립. 걸음이 바뀌는 자리에 이름을 한 번 적는다 */}
+                    {step.phase && step.phase !== session.steps[at - 1]?.phase && <li className={s.phaseRow} aria-label={PHASE_NAME[step.phase]}>{PHASE_NAME[step.phase]}</li>}
+                    <li className={s.row} data-status={step.status} data-now={step.id === currentStepId} data-track={step.track}>
                       <span><KindIcon kind={step.kind} size={16} /></span>
                       <span className={s.rowTitle}>{step.title}</span>
                       <span className={s.rowSide}>
                         {step.status === "done" ? <IconCheck size={14} /> : step.status === "redo" ? <IconRedo size={14} /> : step.status === "skipped" ? "–" : step.waitMinutes ? minutesText(step.waitMinutes) : step.kind === "wait" ? "대기" : `${step.minutes}분`}
                       </span>
                     </li>
-                  ))}
+                  </Fragment>))}
                 </ol>
                 {session.breakReason && session.status !== "done" && <p className={s.breakLine}><IconClock size={13} />{session.breakReason}</p>}
               </>

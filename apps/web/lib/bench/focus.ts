@@ -50,6 +50,7 @@ export function stepFocus(kit: BenchKit, si: number, from = 0, to = Infinity): S
   const out: StepFocus = { parts: [], here: [], anchors: [], tails: [], wireEnds: [] };
   const s = kit.steps[si]; if (!s) return out;
   s.ops.forEach((op, i) => { if (i >= from && i < to) opFocus(op, s, out); });
+  if (s.focus?.length) out.parts.push(...s.focus.filter((ref) => kit.parts.some((p) => p.ref === ref)));
   // 납땜·점검처럼 핀만 있는 단계는 그 핀의 부품도 조금 보이게: 핀이 한 부품에만 있으면 그 부품을 더한다
   const owners = [...new Set(out.anchors.map((a) => refOf(a.anchor)))];
   const isBoard = (ref: string) => kit.parts.find((p) => p.ref === ref)?.kind;

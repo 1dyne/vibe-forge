@@ -1842,7 +1842,9 @@ TOOLS.push(
       }
       // 고정 방법·순서·도구: 구조화된 동작을 하우징 계획과 준비물에 대조한다
       const profile = workflowFor(project).profile;
-      const plan = checkAssemblyPlan(guide, { housing: project.housing ?? null, tools: profile?.tools ?? null, toolsConfirmed: !!profile?.toolsConfirmed, cutHoles: requiredOpenings(project.productForm).length });
+      const joinBy = project.buildPlan?.connection.method;
+      const solderless = !!joinBy && !["solder", "perfboard", "pcb"].includes(joinBy) && !(project.build?.blueprint.components ?? []).some((c) => c.connection === "solder");
+      const plan = checkAssemblyPlan(guide, { solderless, housing: project.housing ?? null, tools: profile?.tools ?? null, toolsConfirmed: !!profile?.toolsConfirmed, cutHoles: requiredOpenings(project.productForm).length });
       const planBlocked = plan.findings.filter((f) => f.severity === "blocked");
       if (planBlocked.length) throw new ToolError(`조립 가이드를 저장하지 못했어요. 순서나 고정 방법이 맞지 않아요: ${planBlocked.slice(0, 6).map((f) => f.message).join(" / ")}`);
       const planNotes = [...plan.findings.filter((f) => f.severity === "warning").map((f) => f.message), ...plan.skipped];

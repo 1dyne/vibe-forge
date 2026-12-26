@@ -39,8 +39,13 @@
 .kind { width: 34px; height: 34px; border-radius: 10px; background: var(--soft); color: var(--mint-deep); display: grid; place-items: center; flex: none; }
 .stepHead h2 { margin: 0; font-size: 19px; line-height: 1.25; font-weight: 700; letter-spacing: -0.01em; }
 .count { margin-left: auto; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.phase { font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 2px 8px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.phaseRow { list-style: none; padding: 10px 0 4px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
 .badge { font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 2px 8px; background: var(--warn-bg); color: var(--warn); display: inline-flex; gap: 4px; align-items: center; }
 .picture { background: var(--bgd-bg); border-block: 1px solid var(--line); }
+.picture3d { position: relative; border-block: 1px solid var(--line); }
+.picture3d :global(.guide-bench) { aspect-ratio: 4 / 3; max-height: 46vh; border: 0; border-radius: 0; }
+.replay { position: absolute; right: 8px; bottom: 8px; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 12px; background: var(--bgd-bg); color: inherit; cursor: pointer; }
 .picture svg { display: block; width: 100%; height: auto; max-height: 46vh; }
 .body { padding: 12px 14px 4px; display: grid; gap: 10px; }
 .action { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.45; word-break: keep-all; }
