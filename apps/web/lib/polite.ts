@@ -36,7 +36,7 @@ function ending(word: string): string {
 export const polite = (text: string): string => text.replace(/([가-힣A-Za-z0-9()]*다)(?=[.!?]?(?:\s|$))/g, (w: string, _g: string, at: number) => {
   const rest = text.slice(at + w.length);
   // "보다 높게", "다 됐어요"처럼 문장의 끝이 아닌 '다'는 건드리지 않는다
-  return /^[.!?]/.test(rest) || !rest.trim() || /니다$/.test(w) ? ending(w) : w;
+  return /^[.!?]/.test(rest) || /^ \([^)]*\)\s*$/.test(rest) || !rest.trim() || /니다$/.test(w) ? ending(w) : w;
 });
 
 /** 낱말을 다른 이름으로 바꾸면서 뒤의 조사도 새 이름에 맞춘다: "유닛을" → "진동 모터를" */

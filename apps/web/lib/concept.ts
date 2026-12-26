@@ -203,10 +203,10 @@ export function mannequinSolids(heightMm: number): ConceptSolid[] {
 
 const PALETTE = ["#2BB7A3", "#E86A5C", "#4C8DF6", "#E8B93B", "#9B6BD6", "#5DBB63", "#F28C38", "#D85C9E"];
 /** 화면에 그릴 도형. 부위에 붙인 도형은 지금의 몸 에셋에 맞춰 다시 놓는다(예전 스케치도 새 몸에 맞는다). 사람 몸은 여기 없다: bodyHeight로 따로 그린다 */
-export function conceptSolids(concept: ConceptSketch): ConceptSolid[] {
+export function conceptSolids(concept: ConceptSketch, /** 설계에서 그려 넣는 케이블 */ cables: ConceptPart[] = []): ConceptSolid[] {
   if (concept.kind !== "3d") return [];
   const H = concept.mannequinMm;
-  const parts = wrapBand(concept).map((p, i): ConceptSolid => ({ primitive: p.primitive, size: p.size, base: p.anchor && H ? placeOnAnchor(p.anchor, p.size, H) : p.position, color: p.color ?? PALETTE[i % PALETTE.length], role: "feature", label: p.name, ...(p.rotation ? { rotation: p.rotation } : {}) }));
+  const parts = [...wrapBand(concept), ...cables].map((p, i): ConceptSolid => ({ primitive: p.primitive, size: p.size, base: p.anchor && H ? placeOnAnchor(p.anchor, p.size, H) : p.position, color: p.color ?? PALETTE[i % PALETTE.length], role: "feature", label: p.name, ...(p.rotation ? { rotation: p.rotation } : {}) }));
   // 기본 도형으로 된 에셋(로봇 부품 등)은 묶음째 옮기고 돌린다
   const fromAssets = (concept.assets ?? []).flatMap((a) => (a.solids ?? []).map((s): ConceptSolid => ({ primitive: s.primitive, size: s.size, base: s.base, color: s.color, role: "feature", label: `${a.name} · ${s.label}`, ...(s.rotation ? { rotation: s.rotation } : {}), group: { origin: a.position, rotation: a.rotation } })));
   return [...fromAssets, ...parts];

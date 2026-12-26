@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { liveDocument } from "../lib/live-concept";
 import type { LocalProject } from "../lib/project-types";
-import { ANCHORS, BODY_MODEL, conceptColor, conceptSolids, mannequinSolids, type ConceptSketch } from "../lib/concept";
+import { ANCHORS, BODY_MODEL, conceptColor, conceptSolids, mannequinSolids, type ConceptPart, type ConceptSketch } from "../lib/concept";
 import { agentName } from "../lib/workflow";
 import Mockup3D from "./mockup-3d";
 
@@ -36,11 +36,11 @@ function ConceptLive({ concept }: { concept: ConceptSketch }) {
 }
 
 /** 상상하기의 큰 3D 자리에 쓰는 스케치 그림 (app/forge-tabs.tsx MockupSlot) */
-export function ConceptStage({ concept, projectId, say }: { concept: ConceptSketch; projectId: string; /** 부품을 부르는 이름을 화면의 다른 곳과 맞춘다 */ say?: (text: string) => string }) {
-  return <Concept3D key={concept.id + concept.createdAt} concept={concept} projectId={projectId} say={say} />;
+export function ConceptStage({ concept, projectId, say, cables }: { concept: ConceptSketch; /** 보드와 다른 물건을 잇는 케이블(lib/wear-band.ts) */ cables?: ConceptPart[]; projectId: string; /** 부품을 부르는 이름을 화면의 다른 곳과 맞춘다 */ say?: (text: string) => string }) {
+  return <Concept3D key={concept.id + concept.createdAt} concept={concept} projectId={projectId} say={say} cables={cables} />;
 }
 
-function Concept3D({ concept, projectId, say = (t) => t }: { concept: ConceptSketch; projectId: string; say?: (text: string) => string }) {
+function Concept3D({ concept, projectId, say = (t) => t, cables = [] }: { concept: ConceptSketch; cables?: ConceptPart[]; projectId: string; say?: (text: string) => string }) {
   const [webgl, setWebgl] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [resetKey, setResetKey] = useState(0);
@@ -50,10 +50,10 @@ function Concept3D({ concept, projectId, say = (t) => t }: { concept: ConceptSke
   return <div className="mockup-view">
     {webgl ? <>
       <div className="view-toolbar"><span>드래그로 돌려 보기 · 도형을 누르면 이름이 나와요</span><button onClick={() => { setZoom(1); setResetKey((k) => k + 1); }}>시점 초기화</button></div>
-      <Mockup3D closeUp={worn} solids={conceptSolids(concept)} models={(concept.assets ?? []).filter((a) => a.model).map((a) => ({ urls: a.model!.urls, label: a.name, position: a.position, rotation: a.rotation, unitMm: a.model!.unitMm, sizeMm: a.sizeMm, opacity: a.model!.opacity, keepColors: a.model!.keepColors, color: a.model!.color, pose: a.model!.pose, highlight: a.model!.highlight }))} meshes={(concept.assets ?? []).filter((a) => a.upload).map((a) => ({ url: `/api/projects/${projectId}/uploads/${a.upload!.id}?preview=1`, label: a.name, position: a.position, rotation: a.rotation, origin: a.upload!.origin, scale: a.upload!.scale, sizeMm: a.sizeMm, opacity: a.upload!.opacity, color: a.upload!.color }))} body={concept.mannequinMm ? { url: BODY_MODEL.url, modelHeightM: BODY_MODEL.heightM, heightMm: concept.mannequinMm, fallback: mannequinSolids(concept.mannequinMm) } : undefined} inside={false} zoom={worn ? zoom * 1.8 : zoom} resetKey={resetKey} onFail={() => setWebgl(false)} />
+      <Mockup3D closeUp={worn} solids={conceptSolids(concept, cables)} models={(concept.assets ?? []).filter((a) => a.model).map((a) => ({ urls: a.model!.urls, label: a.name, position: a.position, rotation: a.rotation, unitMm: a.model!.unitMm, sizeMm: a.sizeMm, opacity: a.model!.opacity, keepColors: a.model!.keepColors, color: a.model!.color, pose: a.model!.pose, highlight: a.model!.highlight }))} meshes={(concept.assets ?? []).filter((a) => a.upload).map((a) => ({ url: `/api/projects/${projectId}/uploads/${a.upload!.id}?preview=1`, label: a.name, position: a.position, rotation: a.rotation, origin: a.upload!.origin, scale: a.upload!.scale, sizeMm: a.sizeMm, opacity: a.upload!.opacity, color: a.upload!.color }))} body={concept.mannequinMm ? { url: BODY_MODEL.url, modelHeightM: BODY_MODEL.heightM, heightMm: concept.mannequinMm, fallback: mannequinSolids(concept.mannequinMm) } : undefined} inside={false} zoom={worn ? zoom * 1.8 : zoom} resetKey={resetKey} onFail={() => setWebgl(false)} />
       <label className="zoom-slider">확대 <input aria-label="3D 확대" type="range" min=".5" max="2.4" step=".05" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} /></label>
     </> : <p className="notice">이 기기에서는 3D를 그리지 못해요. 아래 목록으로 자리를 확인해 주세요.</p>}
-    <ul className="concept-legend">{(concept.assets ?? []).map((a, i) => <li key={`a${i}`}><i style={{ background: a.upload?.color ?? a.model?.color ?? "#D9DEDB" }} aria-hidden="true" /><b>{a.name}</b><span>{[a.upload ? "올린 외형 파일" : "기본 제공 에셋", `${a.sizeMm.join("×")}mm`].join(" · ")}</span></li>)}{parts.map((p, i) => <li key={i}><i style={{ background: conceptColor(p, i) }} aria-hidden="true" /><b>{say(p.name)}</b><span>{[p.anchor ? ANCHORS[p.anchor] : null, worn && /밴드|스트랩|띠/.test(p.name) ? "감은 크기" : null, `${p.size.map((v) => Math.round(v)).join("×")}mm`, p.note].filter(Boolean).join(" · ")}</span></li>)}</ul>
+    <ul className="concept-legend">{(concept.assets ?? []).map((a, i) => <li key={`a${i}`}><i style={{ background: a.upload?.color ?? a.model?.color ?? "#D9DEDB" }} aria-hidden="true" /><b>{a.name}</b><span>{[a.upload ? "올린 외형 파일" : "기본 제공 에셋", `${a.sizeMm.join("×")}mm`].join(" · ")}</span></li>)}{parts.map((p, i) => <li key={i}><i style={{ background: conceptColor(p, i) }} aria-hidden="true" /><b>{say(p.name)}</b><span>{[p.anchor ? ANCHORS[p.anchor] : null, worn && /밴드|스트랩|띠/.test(p.name) ? "감은 크기" : null, `${p.size.map((v) => Math.round(v)).join("×")}mm`, p.note].filter(Boolean).join(" · ")}</span></li>)}{cables.length > 0 && <li><i style={{ background: cables[0].color }} aria-hidden="true" /><b>{cables[0].name}</b><span>보드와 이어요</span></li>}</ul>
   </div>;
 }
 

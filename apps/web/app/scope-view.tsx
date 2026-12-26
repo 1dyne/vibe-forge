@@ -46,7 +46,7 @@ export function ScopeView({ project, onAction, busy, connectorOnly = false }: { 
         {/* 설계가 나온 뒤에는 실제 살 것의 합을 보인다(다른 화면과 같은 값). 아이디어 때의 어림 범위는 설계 전에만 */}
         {costLabel(numbers) ? <div><dt>살 것</dt><dd>{costLabel(numbers)}{costNote(numbers) && <small> {costNote(numbers)}</small>}</dd></div> : <div><dt>대략의 비용</dt><dd>{scope.estimate.minKRW == null && scope.estimate.maxKRW == null ? "아직 몰라요" : `${won(scope.estimate.minKRW)} ~ ${won(scope.estimate.maxKRW)}`}{scope.estimate.basis === "assumed" && <span className="pill unknown">어림</span>}</dd></div>}
         {weeksLabel(numbers) ? <div><dt>전체 기간</dt><dd>{weeksLabel(numbers)} <small>배송·기다림 포함</small></dd></div> : <div><dt>기간</dt><dd>{scope.estimate.weeks} <small>어림</small></dd></div>}
-        {handsOnLabel(numbers) && <div><dt>손작업</dt><dd>{handsOnLabel(numbers)}</dd></div>}
+        {handsOnLabel(numbers) && <div><dt>조립</dt><dd>{handsOnLabel(numbers)}</dd></div>}
         <div><dt>난이도</dt><dd>{scope.analysis ? <Flames n={scope.estimate.difficulty} /> : <span aria-label={`5 중 ${scope.estimate.difficulty}`}>{stars(scope.estimate.difficulty)}</span>}</dd></div>
       </dl>
       {scope.risks.length > 0 && <><h5>조심할 것</h5><ul>{scope.risks.map((r, i) => <li key={i}>{r}</li>)}</ul></>}

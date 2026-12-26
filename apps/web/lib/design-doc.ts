@@ -102,7 +102,7 @@ function designDocRaw(project: LocalProject | null | undefined): DocSection[] {
       else if (p.scope && (p.scope.estimate.minKRW != null || p.scope.estimate.maxKRW != null)) facts.push({ label: "대략의 비용", value: `${won(p.scope.estimate.minKRW)} ~ ${won(p.scope.estimate.maxKRW)}${p.scope.estimate.basis === "assumed" ? " (어림)" : ""}` });
       if (weeksLabel(numbers)) facts.push({ label: "전체 기간", value: `${weeksLabel(numbers)} (배송·기다림 포함)` });
       else if (p.scope?.estimate.weeks) facts.push({ label: "기간", value: `${p.scope.estimate.weeks} (어림)` });
-      if (handsOnLabel(numbers)) facts.push({ label: "손작업", value: handsOnLabel(numbers)! });
+      if (handsOnLabel(numbers)) facts.push({ label: "조립", value: handsOnLabel(numbers)! });
       const lead = (p.oneLiner || p.idea || "").trim();
       if (lead || facts.length) out.push(section("what", { lead: lead || undefined, facts, lines: p.scope?.why ? [{ title: "왜 이런 물건인가요", text: p.scope.why }] : [] }));
     }
@@ -252,7 +252,7 @@ function designDocRaw(project: LocalProject | null | undefined): DocSection[] {
       if (plan?.timeline) facts.push({ label: "전체 기간", value: `약 ${plan.timeline.totalWeeks}주 (배송·기다림 포함) · ${FEASIBILITY[plan.timeline.feasibility]}`, ...(plan.timeline.feasibility === "unknown" ? { flag: "unknown" as const } : plan.timeline.feasibility === "unlikely" ? { flag: "warn" as const } : {}) });
       // 단계 수는 만들기 화면이 보여 주는 단계의 수다(조립 가이드에 적은 줄 수가 아니다)
       if (stepsLabel(numbers)) facts.push({ label: "만들기", value: stepsLabel(numbers)! });
-      if (handsOnLabel(numbers)) facts.push({ label: "손작업", value: handsOnLabel(numbers)! });
+      if (handsOnLabel(numbers)) facts.push({ label: "조립", value: handsOnLabel(numbers)! });
       out.push(section("plan", {
         facts,
         lines: (plan?.stages ?? []).map((s, i) => ({ title: /^\d/.test(s.title) ? s.title : `${i + 1}. ${s.title}`, text: s.goal })),
@@ -309,7 +309,7 @@ export function docAttention(project: LocalProject | null | undefined): { review
 
 /** 구역마다의 지문. 문서에 보이는 내용이 같으면 지문도 같다(저장 시각만 바뀐 것은 바뀐 것이 아니다) */
 /** 개요가 다른 구역(부품·순서)에서 읽어 와 함께 보이는 값. 그 값이 바뀐 것은 그 구역의 바뀜이지 개요의 바뀜이 아니다 */
-const BORROWED = new Set(["살 것", "대략의 비용", "전체 기간", "기간", "손작업"]);
+const BORROWED = new Set(["살 것", "대략의 비용", "전체 기간", "기간", "조립"]);
 export function sectionPrints(project: LocalProject | null | undefined): Record<string, string> {
   const prints: Record<string, string> = {};
   for (const s of designDoc(project)) if (s.tracked) prints[s.key] = JSON.stringify([s.lead ?? "", s.key === "what" ? s.facts.filter((f) => !BORROWED.has(f.label)) : s.facts, s.lines, s.notes, s.unknowns, s.graph ?? null]);

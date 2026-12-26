@@ -1,4 +1,5 @@
 "use client";
+import { polite } from "../lib/polite";
 import { useState } from "react";
 import { currentSafety } from "../lib/safety";
 import type { LocalProject, SafetyItem } from "../lib/project-types";
@@ -64,7 +65,7 @@ export function SafetyView({ project, onAction, busy }: { project: LocalProject;
     {left > 0 ? <p className="notice danger-notice">확인할 것 {left}개. 모두 ‘확인했어요’를 눌러야 빌드를 시작할 수 있어요.</p> : <p className="notice">안전 항목을 모두 확인했어요.</p>}
     <ul className="safety-list">{s.items.map((i) => <li key={i.id} className={i.status}>
       <span className={`pill ${i.status === "ok" ? "pass" : i.status === "risk" ? "fail" : "unknown"}`}>{{ ok: "괜찮음", risk: "위험", unknown: "확인 필요" }[i.status]}</span>
-      <span><b>{i.topic}</b> {i.text}{i.required && <small> · 필수</small>}{i.note && <small> · 달그락 메모: {i.note}</small>}</span>
+      <span><b>{i.topic}</b> {polite(i.text)}{i.required && <small> · 필수</small>}{i.note && <small> · 달그락 메모: {i.note}</small>}</span>
       {needs(i) && (i.ackAt ? <small className="acked">✓ 확인함</small> : <button disabled={busy} onClick={() => onAction({ action: "safety_ack", itemId: i.id })}>확인했어요</button>)}
     </li>)}</ul>
   </div>;

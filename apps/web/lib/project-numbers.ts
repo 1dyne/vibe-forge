@@ -8,7 +8,7 @@ import type { LocalProject } from "./project-types";
 //
 // - 값: 살 부품 + 가지고 있지 않은 도구(lib/forge-tabs.ts costLine). 설계가 나오기 전에는 아이디어 정리의 어림 범위.
 // - 단계 수: 만들기 화면이 실제로 보여 주는 단계의 수(책상 시험과 몸체 조립, 코드 올리기까지). 조립 가이드에 적은 줄 수나 설계도의 '배우는 순서' 수가 아니다.
-// - 시간은 둘이다. 손작업 = 사람이 손으로 하는 시간의 합(분). 전체 기간 = 주문·배송·출력을 기다리는 날까지 넣은 달력의 주.
+// - 시간은 둘이다. 조립 = 사람이 손으로 하는 시간의 합(분). 전체 기간 = 주문·배송·출력을 기다리는 날까지 넣은 달력의 주.
 
 export type ProjectNumbers = {
   cost: CostLine | null;
@@ -30,7 +30,7 @@ function guideNumbers(project: LocalProject): { steps: number | null; handsOnMin
   if (!guide && (project.build?.blueprint.components.length || project.housing?.regions.length)) {
     try { guide = deriveBuildGuide(project); } catch { guide = null; }
   }
-  // 손작업 시간은 만들기 화면이 자리마다 보이는 '조립 N분'의 합과 같은 값이다
+  // 조립 시간은 만들기 화면이 자리마다 보이는 '조립 N분'의 합과 같은 값이다
   const out = guide?.steps.length ? { sig, steps: guide.steps.length, handsOnMin: guide.sessions.reduce((sum, x) => sum + x.minutes, 0) } : { sig, steps: null, handsOnMin: null };
   cache.set(project, out);
   return out;
@@ -63,7 +63,7 @@ export function costNote(n: ProjectNumbers): string { return n.cost ? costText(n
 export function costSplit(n: ProjectNumbers): string { return n.cost && n.cost.toolsKRW > 0 ? `부품 ${won(n.cost.partsKRW)} + 도구 ${won(n.cost.toolsKRW)}` : ""; }
 /** "12단계" */
 export function stepsLabel(n: ProjectNumbers): string | null { return n.steps == null ? null : `${n.steps}단계`; }
-/** 손작업 시간: "약 54분" · "약 1시간 20분" */
+/** 조립 시간: "약 54분" · "약 1시간 20분" */
 export function handsOnLabel(n: ProjectNumbers): string | null {
   if (n.handsOnMin == null) return null;
   const m = Math.max(1, Math.round(n.handsOnMin));
@@ -71,9 +71,9 @@ export function handsOnLabel(n: ProjectNumbers): string | null {
 }
 /** 전체 기간: "약 4.5주" */
 export function weeksLabel(n: ProjectNumbers): string | null { return n.weeks == null ? null : `약 ${n.weeks}주`; }
-/** 시간 한 줄: "손작업 약 54분 · 전체 기간 약 4.5주(배송·출력 포함)" */
+/** 시간 한 줄: "조립 약 54분 · 전체 기간 약 4.5주(배송·출력 포함)" */
 export function timeLine(n: ProjectNumbers): string {
-  return [handsOnLabel(n) ? `손작업 ${handsOnLabel(n)}` : "", weeksLabel(n) ? `전체 기간 ${weeksLabel(n)}(배송·기다림 포함)` : ""].filter(Boolean).join(" · ");
+  return [handsOnLabel(n) ? `조립 ${handsOnLabel(n)}` : "", weeksLabel(n) ? `전체 기간 ${weeksLabel(n)}(배송·기다림 포함)` : ""].filter(Boolean).join(" · ");
 }
 /** 설계 도구가 대장에게 돌려주는 한 줄: 사람에게 숫자를 말할 때 이것만 쓰게 한다 */
 export function numbersNote(project: LocalProject): string {

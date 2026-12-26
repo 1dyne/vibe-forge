@@ -1,22 +1,49 @@
 import { buildProgress } from "./forge-tabs";
 import { breadCapacity, breadFit } from "./build-guide/breadboard";
 import { bodyProblems, bodyShape } from "./housing-body";
+import { josa } from "./josa";
 import type { LocalProject } from "./project-types";
 
 // 만들기 전에 고칠 곳 한 곳. 몸체 검사와 브레드보드 검사는 작업대 안쪽 문서에서만 보여서, 사람은 부품이 안 들어가는 줄 모르고 출력했다.
 // 상상하기의 작은 카드가 이것을 읽는다. 고치는 것은 대장이고(사람이 단추를 누른다), 막지는 않는다.
 
-export type DesignFix = { id: string; text: string; fix: string };
+export type DesignFix = { id: string; /** 대장에게 보내는 글(치수가 든 설계의 말) */ text: string; /** 대장이 할 일 */ fix: string; /** 사람에게 보이는 글: 무엇이 틀렸는지 */ plain: string; /** 그대로 만들면 어떻게 되는지 */ then: string };
 export type DesignFixes = { list: DesignFix[]; /** 고치지 않으면 나사 대신 양면테이프로 붙일 것 */ taped: string[] };
 
 /** 단추가 대신 보내는 말의 첫 줄. 대화에는 '고칠 곳 고치기' 한 줄로 보인다(lib/action-line.ts) */
 export const FIX_HEAD = "설계에서 고칠 곳을 고쳐 주세요.";
 
+const first = (text: string) => text.split(/(?<=요\.)\s+/)[0];
+/** 설계의 경고를 만드는 사람의 말로: 무엇이 틀렸고, 그대로 만들면 어떻게 되는지. 어디를 몇 mm 옮길지는 대장이 할 일이라 적지 않는다 */
+export function plainFix(code: string, text: string): Pick<DesignFix, "plain" | "then"> {
+  switch (code) {
+    case "body-part-fit": return / 위로 [\d.]+mm 나와요/.test(text) ? { plain: text.replace(/ 위로 [\d.]+mm 나와요\./, "보다 높아서 위로 튀어나와요."), then: "그대로 만들면 위에 얹는 조각이 뜨거나 부품이 눌려요." } : { plain: first(text), then: "그대로 뽑으면 부품이 안 들어가서 그 조각을 다시 뽑아야 해요." };
+    case "body-weight-touch": return { plain: first(text).replace(/ 사이가 [\d.]+mm뿐이에요/, "가 너무 가까워요").replace(/(보드|센서|화면|드라이버)가 너무/, (_m, w: string) => `${josa(w, "이가")} 너무`), then: "그대로 만들면 쇠가 전기 부품에 닿아 고장 나거나 뜨거워질 수 있어요." };
+    case "body-board-flat": return { plain: `${text.split(" 핀이")[0]} 핀이 아래로 나와 있어서 바닥에 붙일 수 없어요.`, then: "그대로 만들면 보드가 고정되지 않고 선이 눌려 빠질 수 있어요." };
+    case "body-usb-closed": return { plain: "코드를 넣는 USB 구멍이 몸체에 없어요.", then: "그대로 만들면 코드를 고칠 때마다 몸체를 열어야 해요." };
+    case "body-parts-touch": return { plain: first(text), then: "그대로 만들면 둘 가운데 하나가 자리에 안 들어가요." };
+    case "body-servo-size": return { plain: `${text.split("의 크기가")[0]}가 들어갈 자리가 실제 서보보다 작아요.`, then: "그대로 뽑으면 서보가 안 들어가요." };
+    case "body-screw-blocked": return { plain: first(text).replace("날개 나사를 넣을 길을", "나사를 조일 드라이버의 길을"), then: "그대로 만들면 그 나사를 조일 수 없어서 팔이 헛돌 수 있어요." };
+    case "body-feature-missing": return /선/.test(text) && !/나사/.test(text) ? { plain: `${text.split(":")[0]}에 선이 지나갈 구멍을 낼 수 없어요.`, then: "그대로 만들면 구멍을 손으로 뚫거나 선을 밖으로 빼야 해요." } : { plain: `${text.split(":")[0]}에 나사 구멍을 낼 자리가 모자라요.`, then: "그대로 만들면 그 자리는 나사 대신 양면테이프로 붙여요. 흔들리면 떨어질 수 있어요." };
+    case "bread-fit": return { plain: "보드가 넓어서 이 브레드보드에 바로 꽂을 수 없어요.", then: "그대로 만들면 보드를 옆에 두고 선을 하나씩 이어요. 이을 선이 늘어요." };
+    case "bread-room": return { plain: "브레드보드에 선을 꽂을 구멍이 모자라요.", then: "그대로 만들면 구멍 몇 줄을 짧은 선으로 이어 써요. 할 일이 늘어요." };
+    default: return { plain: first(text), then: "그대로 만들면 그 자리에서 다시 손봐야 할 수 있어요." };
+  }
+}
+
+/** 빌드 시작 바로 위에 보이는 한 줄: 고치지 않고 시작하면 어떻게 되는지 */
+export function startAsIs(fixes: DesignFixes): string {
+  const some = (...codes: string[]) => fixes.list.some((f) => codes.some((c) => f.id.startsWith(c)));
+  if (some("body-part-fit", "body-parts-touch", "body-servo-size")) return "그대로 시작하면 안 들어가는 부품이 있어서 조각을 다시 뽑아야 해요.";
+  if (some("body-")) return "그대로 시작하면 몇 곳은 테이프로 붙이거나 다시 손봐야 해요.";
+  return "그대로 시작해도 되지만 이을 선이 늘어요.";
+}
+
 export function designFixes(project: LocalProject): DesignFixes {
   const none = { list: [], taped: [] };
   try {
-    const bread = [breadFit(project), breadCapacity(project)].filter((x) => !!x).map((x, i): DesignFix => ({ id: `bread-${i}`, text: x!.message, fix: "브레드보드를 맞는 것으로 바꿔요." }));
-    const body = bodyProblems(project).map((p): DesignFix => ({ id: `${p.code}:${p.refs.join("+")}:${p.text}`, text: p.text, fix: p.fix }));
+    const bread = [{ code: "bread-fit", x: breadFit(project) }, { code: "bread-room", x: breadCapacity(project) }].filter(({ x }) => !!x).map(({ code, x }): DesignFix => ({ id: code, text: x!.message, fix: "브레드보드를 맞는 것으로 바꿔요.", ...plainFix(code, x!.message) }));
+    const body = bodyProblems(project).map((p): DesignFix => ({ id: `${p.code}:${p.refs.join("+")}:${p.text}`, text: p.text, fix: p.fix, ...plainFix(p.code, p.text) }));
     const shape = bodyShape(project), eared = new Set([...(shape?.regions.values() ?? [])].flatMap((r) => [...r.ears]));
     const taped = shape ? [...shape.layout.parts.values()].filter((p) => p.shaft && !eared.has(p.ref)).map((p) => p.name) : [];
     return { list: [...body, ...bread], taped };

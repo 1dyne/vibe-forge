@@ -179,7 +179,7 @@ export function requiredSafety(project: LocalProject): SafetyItem[] {
   if (hot.length || env?.heatSources.length) add("heat-vent", "발열", `열이 나는 부품(${[...hot, ...(env?.heatSources ?? [])].join(", ")}) ${cutWork(project).preCut ? "이 든 케이스의 바람 구멍을 막지 않는다" : " 근처에 통풍 구멍을 두고 손이 닿지 않게 한다"}`);
   // 끼임 주의는 돌거나 밀고 당기는 것에만 붙인다. 진동 모터는 떨기만 하므로 붙이지 않는다. 부품은 기호(M1)가 아니라 이름으로 적는다
   const motors = pinchRefs(project);
-  if (motors.length) add("motor-pinch", "모터", `${[...new Set(motors.map((ref) => partName(project, ref)))].join(", ")}: 움직이는 곳에 손가락·머리카락이 끼지 않게 막는다`);
+  if (motors.length) add("motor-pinch", "모터", `${[...new Set(motors.map((ref) => partName(project, ref)))].join(", ")}: 움직이는 동안 손가락·머리카락·끈을 가까이 대지 않는다. 만질 때는 전원을 먼저 뺀다`);
   // 급 안내에서 고른 위험 영역(드론·리튬·220V·힘센 기구). 같은 id가 이미 있으면 넣지 않는다
   // '리튬 전지를 직접 다룸'은 전지를 따로 고르고 잇는 설계에만 붙는다(보드 안에 든 전지는 직접 다루지 않는다)
   const domains = [...new Set([...(project.scope?.domains ?? []), ...derivedDomains(project)])].filter((d) => d !== "lithium" || looseCell);

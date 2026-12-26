@@ -298,7 +298,7 @@
 .wait-lines li b{font-weight:500;overflow-wrap:anywhere}
 .wait-lines li small{font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wait-lines li em{flex:none;font-style:normal;color:var(--muted);font-size:13px}
-.forge-app .wait-lines .flag{flex:none;display:grid;place-items:center;min-height:44px;padding:0 8px;border:0;border-radius:12px;background:transparent;color:var(--muted);font-size:13px;min-width:44px;box-shadow:none;cursor:pointer}
+.forge-app .wait-lines .flag{flex:none;display:grid;grid-auto-flow:column;gap:3px;place-items:center;min-height:44px;padding:0 6px;border:0;border-radius:12px;background:transparent;color:var(--muted);font-size:12px;white-space:nowrap;min-width:44px;box-shadow:none;cursor:pointer}
 .wait-lines .part-link{color:inherit;font-weight:500;overflow-wrap:anywhere;text-underline-offset:3px}
 .needs .wait-lines li{padding:8px 0;border-top:1px solid var(--tab-line)}
 .needs .wait-lines li:first-child{border-top:0}
@@ -364,10 +364,12 @@
 /* 상상하기: 대장이 정한 것 (짧은 카드 세 장까지) */
 .fixes ul{margin:0;padding:0;list-style:none}
 .fixes li{padding:8px 0}
-.fixes li+li,.fixes details li:first-child{border-top:1px solid var(--tab-line)}
+.fixes li+li{border-top:1px solid var(--tab-line)}
 .fixes li b{display:block;font-size:14px;font-weight:600;line-height:1.45;word-break:keep-all;overflow-wrap:anywhere}
 .fixes li small{display:block;margin-top:2px;font-size:12.5px;line-height:1.45;color:var(--muted);word-break:keep-all}
-.fixes summary{min-height:44px;display:flex;align-items:center;font-size:13px;font-weight:600;cursor:pointer}
+.forge-app .fixes .fixes-more{min-height:44px;display:inline-flex;align-items:center;gap:4px;padding:0;border:0;background:transparent;box-shadow:none;font-size:13px;font-weight:600;cursor:pointer}
+.forge-app .fix-chip{display:grid;grid-template-columns:16px 1fr 15px;gap:8px;align-items:center;width:100%;min-height:44px;padding:7px 12px;border:1px solid var(--tab-line);border-radius:14px;background:var(--soft);color:var(--ink);font-size:12.5px;font-weight:500;line-height:1.4;text-align:left;word-break:keep-all;box-shadow:none;cursor:pointer}
+.fix-chip>svg:first-child{color:var(--danger)}
 .fixes p{margin:4px 0 8px;font-size:13px;line-height:1.5}
 .fixes header>svg{color:var(--danger)}
 .decided ul{margin:0;padding:0;list-style:none}

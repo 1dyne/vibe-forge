@@ -1,7 +1,8 @@
 "use client";
-import { designFixes, fixText, showFixes } from "../lib/design-fixes";
+import { designFixes, fixText, showFixes, startAsIs } from "../lib/design-fixes";
 import { printPieces } from "../lib/housing-body";
 import { wornConcept } from "../lib/wear-check";
+import { conceptCables } from "../lib/wear-band";
 import { outerSize } from "../lib/shape/record";
 import { chiefDecisions } from "../lib/chief-decisions";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -43,7 +44,7 @@ import { boardCatalogId, hasSketch, starterCodeOnly } from "../lib/firmware-shar
 import { guideIdByName } from "../lib/firmware-guide";
 import { uploadOutline } from "../lib/firmware-steps";
 import { bedLine, type ShapeData, type ShapeState } from "./use-shape";
-import { IconAddCircle, IconBuild, IconCalendar, IconChat, IconCheck, IconClock, IconCube, IconDetail, IconFlag, IconHand, IconImagine, IconNext, IconPlug, IconPrepare, IconPrinter, IconRuler, IconSeed, IconStuck, IconSwap, IconThumb, IconTry, IconUndo, IconWarn, IconWon } from "./icons";
+import { IconAddCircle, IconBuild, IconCalendar, IconChat, IconCheck, IconChevron, IconClock, IconCube, IconDetail, IconFlag, IconHand, IconImagine, IconNext, IconPlug, IconPrepare, IconPrinter, IconRuler, IconSeed, IconStuck, IconSwap, IconThumb, IconTry, IconUndo, IconWarn, IconWon } from "./icons";
 
 // 네 탭의 화면. 탭마다 지금 할 것 하나와 주 버튼 하나만 둔다.
 // 달그락이 만든 문서(회로·설계도·검사·파일)는 여기에 펼치지 않고 자세히 보기(작업대)로 보낸다.
@@ -103,10 +104,13 @@ function MockupSlot({ project, shape, onDetail }: { project: LocalProject; shape
   // 물건의 생김새를 그린 스케치가 설계 3D(겉 상자)보다 자세하면 그것을 먼저 보인다. 둘 다 있으면 '모양 | 치수'로 바꿔 본다
   const product = productConcept(concepts, data?.record ? data.record.bodies.length : shape.failed || !(project.productForm || project.shapeRecord || project.preciseMockup) ? null : 0);
   const [pick, setPick] = useState<"shape" | "size" | null>(null);
+  // 스케치의 '보드(센서·전지·화면)'도 만들기와 같은 이름으로 부른다
+  const say = useMemo(() => { const c = project.build?.blueprint.components.find((x) => x.type === "board"), name = c ? project.assembly?.parts.find((p) => p.ref === c.ref)?.label : undefined, one = oneName(project, { board: name }); return (t: string) => (name && /^보드\s*(\(.*\))?$/.test(t.trim()) ? name : one(t)); }, [project]);
+  const cables = useMemo(() => (product ? conceptCables(project, product) : []), [project, product]);
   const showShape = !!product && (pick ?? "shape") === "shape";
   if (product && (data?.record || showShape)) return <div data-call="mockup" data-main-3d={showShape ? "concept" : "mockup"}>
     {data?.record && <div className="mock-switch" role="tablist" aria-label="3D 보기"><button type="button" role="tab" aria-selected={showShape} onClick={() => setPick("shape")}>모양</button><button type="button" role="tab" aria-selected={!showShape} onClick={() => setPick("size")}>치수</button></div>}
-    {showShape || !data?.record ? <ConceptStage concept={product} projectId={project.id} say={oneName(project, {})} /> : <MockupView className="tab-mock" record={data.record} pieces={pieces} source={data.source} fit={data.fit ?? undefined} facts={data.facts} ownBed={data.ownBed} live={live} theme="light" />}
+    {showShape || !data?.record ? <ConceptStage concept={product} projectId={project.id} say={say} cables={cables} /> : <MockupView className="tab-mock" record={data.record} pieces={pieces} source={data.source} fit={data.fit ?? undefined} facts={data.facts} ownBed={data.ownBed} live={live} theme="light" />}
   </div>;
   if (data?.record) return <div data-call="mockup"><MockupView className="tab-mock" record={data.record} pieces={pieces} source={data.source} fit={data.fit ?? undefined} facts={data.facts} ownBed={data.ownBed} live={live} theme="light" /></div>;
   if (!data && !shape.failed && (project.productForm || project.shapeRecord || project.preciseMockup)) return <div className="tab-empty is-loading" aria-busy="true" aria-label="목업 불러오는 중"><IconCube size={30} /></div>;
@@ -152,15 +156,29 @@ const bandFlat = (project: LocalProject, size: readonly number[]) => isWearable(
 /** 만들기 전에 고칠 곳. 그대로 두어도 빌드는 시작할 수 있고, 그러면 무엇을 테이프로 붙이는지 말한다 */
 function FixCard({ project, busy, onAsk }: { project: LocalProject; busy?: boolean; onAsk?: (text: string) => void }) {
   const fixes = useMemo(() => designFixes(project), [project]);
+  const [all, setAll] = useState(false);
   if (!showFixes(project, fixes)) return null;
-  const line = (f: (typeof fixes.list)[number]) => <li key={f.id}><span><b>{f.text}</b><small>{f.fix}</small></span></li>;
+  // 사람에게는 무엇이 틀렸고 그대로 만들면 어떻게 되는지만 말한다. 치수가 든 설계의 말은 단추로 대장에게 간다
+  const line = (f: (typeof fixes.list)[number]) => <li key={f.id}><span><b>{f.plain}</b><small>{f.then}</small></span></li>;
   return <section className="tab-card fixes" aria-label="고칠 곳" data-call="fixes">
     <header><IconWarn size={18} /><b>고칠 곳</b><span className="count">{fixes.list.length}</span></header>
-    <ul>{fixes.list.slice(0, 2).map(line)}</ul>
-    {fixes.list.length > 2 && <details><summary>{fixes.list.length - 2}개 더</summary><ul>{fixes.list.slice(2).map(line)}</ul></details>}
+    <ul>{(all ? fixes.list : fixes.list.slice(0, 2)).map(line)}</ul>
+    {fixes.list.length > 2 && <button type="button" className="fixes-more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "접기" : `${fixes.list.length - 2}개 더 보기`}<IconChevron open={all} /></button>}
     {fixes.taped.length > 0 && <p>그대로 만들면 {fixes.taped.join("·")}는 나사 대신 양면테이프로 붙여요.</p>}
     {onAsk && <button type="button" className="tab-button" disabled={busy} onClick={() => onAsk(fixText(fixes))}><IconSwap size={17} /> 대장에게 고쳐 달라기</button>}
   </section>;
+}
+
+/** 빌드 시작 단추 바로 위의 한 줄: 고칠 곳이 몇 군데이고 그대로 시작하면 어떻게 되는지. 누르면 고칠 곳 카드로 간다(카드는 3D 아래라 첫 화면에 안 보인다) */
+export function FixChip({ project }: { project: LocalProject }) {
+  const fixes = useMemo(() => designFixes(project), [project]);
+  if (!showFixes(project, fixes)) return null;
+  const go = () => {
+    const el = document.querySelector<HTMLElement>('[data-call="fixes"]'); let box = el?.parentElement ?? null; if (!el) return;
+    while (box && !(/(auto|scroll)/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight + 1)) box = box.parentElement;
+    if (box) box.scrollTo({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 8, behavior: "smooth" }); else el.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  return <button type="button" className="fix-chip" data-fix-chip onClick={go}><IconWarn size={16} /><span><b>고칠 곳 {fixes.list.length}</b> {startAsIs(fixes)}</span><IconNext size={15} /></button>;
 }
 
 export function ImagineSurface({ project, shape, codeCost, busy, onDetail, onAsk, onChange }: { /** 대장이 일하는 중 */ busy?: boolean; /** 단추가 대신 보내는 말 */ onAsk?: (text: string) => void; /** 코드 만들기의 예상 비용 한 줄 */ codeCost?: string | null; project: LocalProject; /** 외형·출력 정보 (app/use-shape.ts) */ shape: ShapeState; onDetail: (itemId?: string) => void; /** 대장이 정한 것을 바꾸자고 말한다: 입력창에 그 말을 채워 둔다(보내는 것은 사람이 한다) */ onChange?: (ask: string) => void }) {
@@ -206,7 +224,7 @@ export function ImagineSurface({ project, shape, codeCost, busy, onDetail, onAsk
         {/* 값은 준비하기·문서와 같은 곳에서 읽는다. 모르는 것이 있으면 어림 범위와 몇 종을 모르는지 적는다 */}
         {cost && <span title="예산" className={plan?.cost.verdict === "over" ? "is-warn" : ""}><IconWon size={17} /><b>{costText(cost).main}</b>{(costText(cost).sub || verdict) && <small>{costText(cost).sub || verdict}</small>}</span>}
         {weeks != null && <span title="전체 일정(주문·배송·출력을 기다리는 날까지)"><IconCalendar size={17} /><small>전체 기간</small><b>{weeks}주</b></span>}
-        {handsOnLabel(numbers) && <span title="손으로 만드는 시간(기다리는 날은 빼고)"><IconClock size={17} /><small>손작업</small><b>{handsOnLabel(numbers)!.replace(/^약 /, "")}</b></span>}
+        {handsOnLabel(numbers) && <span title="손으로 만드는 시간(기다리는 날은 빼고)"><IconClock size={17} /><small>조립</small><b>{handsOnLabel(numbers)!.replace(/^약 /, "")}</b></span>}
         {stepsLabel(numbers) && <span title="만들기 단계"><IconBuild size={17} /><small>만들기</small><b>{stepsLabel(numbers)}</b></span>}
       </summary>
       {print && <PrintFacts data={print} bed={bed} className="sheet-print" />}
@@ -279,7 +297,7 @@ export function PrepareSurface({ project, started, shape, codeCost, visitDate, o
       <header><IconClock size={18} /><b>기다리는 중</b><span className="count">{waiting.reduce((n, g) => n + g.lines.length, 0)}종</span></header>
       {waiting.map((g) => <div key={g.id} className="wait-shop">
         <div className="wait-head"><b>{g.name}</b>{g.subtotalKRW > 0 && <em>{g.subtotalKRW.toLocaleString("ko-KR")}원{g.unpriced > 0 ? "+" : ""}</em>}{g.expectedAt && <span className="count">{dday(g.expectedAt)}</span>}</div>
-        <ul className="wait-lines">{g.lines.map((l) => <li key={l.key}><span><a className="part-link" href={l.url ?? shopSearch(g.name, l.search || l.name).url} target="_blank" rel="noreferrer noopener">{l.name}</a>{l.use && <small>{calledAs(l.name, l.use)}</small>}</span><em>{l.qty}개{l.unitKRW != null ? ` · ${(l.unitKRW * l.qty).toLocaleString("ko-KR")}원` : ""}</em><button type="button" className="flag" aria-label={`${l.name} 문제 알리기`} title="문제 알리기" onClick={() => void mark(l, { status: "problem" })}><IconFlag size={17} /></button></li>)}</ul>
+        <ul className="wait-lines">{g.lines.map((l) => <li key={l.key}><span><a className="part-link" href={l.url ?? shopSearch(g.name, l.search || l.name).url} target="_blank" rel="noreferrer noopener">{l.name}</a>{l.use && <small>{calledAs(l.name, l.use)}</small>}</span><em>{l.qty}개{l.unitKRW != null ? ` · ${(l.unitKRW * l.qty).toLocaleString("ko-KR")}원` : ""}</em><button type="button" className="flag" aria-label={`${l.name} 문제 알리기`} title="문제 알리기" onClick={() => void mark(l, { status: "problem" })}><IconFlag size={15} />문제 알리기</button></li>)}</ul>
         {!g.onsite && <label className="date-field"><IconCalendar size={17} /><span>도착일</span><input type="date" value={g.expectedAt ?? ""} aria-label={`${g.name} 도착일`} onChange={(e) => { for (const l of g.lines) void mark(l, { status: "ordered", expectedAt: e.target.value || null }); }} /></label>}
       </div>)}
     </section>}
@@ -287,7 +305,7 @@ export function PrepareSurface({ project, started, shape, codeCost, visitDate, o
     {state === "ready" && groups.some((g) => g.lines.some((l) => l.status === "received")) && <section className="tab-card" aria-label="받은 것">
       <header><IconCheck size={18} /><b>받은 것</b></header>
       {groups.map((g) => { const got = g.lines.filter((l) => l.status === "received"); return got.length ? <div key={g.id} className="wait-shop"><div className="wait-head"><b>{g.name}</b></div>
-        <ul className="wait-lines">{got.map((l) => <li key={l.key}><span><a className="part-link" href={l.url ?? shopSearch(g.name, l.search || l.name).url} target="_blank" rel="noreferrer noopener">{l.name}</a>{l.use && <small>{calledAs(l.name, l.use)}</small>}</span><em>{l.qty}개</em><button type="button" className="flag" aria-label={`${l.name} 문제 알리기`} title="문제 알리기" onClick={() => void mark(l, { status: "problem" })}><IconFlag size={17} /></button></li>)}</ul></div> : null; })}
+        <ul className="wait-lines">{got.map((l) => <li key={l.key}><span><a className="part-link" href={l.url ?? shopSearch(g.name, l.search || l.name).url} target="_blank" rel="noreferrer noopener">{l.name}</a>{l.use && <small>{calledAs(l.name, l.use)}</small>}</span><em>{l.qty}개</em><button type="button" className="flag" aria-label={`${l.name} 문제 알리기`} title="문제 알리기" onClick={() => void mark(l, { status: "problem" })}><IconFlag size={15} />문제 알리기</button></li>)}</ul></div> : null; })}
     </section>}
     {/* 문제 있음으로 적은 것: 다시 살 것으로 장바구니에 돌아와 있다. 잘못 눌렀으면 되돌린다 */}
     {groups.some((g) => g.lines.some((l) => l.status === "problem")) && <section className="tab-card" aria-label="문제 있음">
@@ -302,7 +320,7 @@ export function PrepareSurface({ project, started, shape, codeCost, visitDate, o
     {/* 도구: 사기 전에 무엇이 필요한지. 있는 것만 누른다. 없는 것은 어디서 구하는지 한 줄 */}
     {kit.length > 0 && <section className="tab-card kit" aria-label="도구" data-call="kit">
       <header><IconBuild size={18} /><b>도구</b><span className="count">{kit.filter((t) => t.have).length}/{kit.length}</span></header>
-      <ul className="wait-lines">{kit.map((t) => <li key={t.name}><span><b>{t.name}</b>{!t.have && <small>{t.where}{t.unitKRW != null ? ` · 약 ${t.unitKRW.toLocaleString("ko-KR")}원` : ""}</small>}{!t.have && t.name !== "3D 프린터" && !/빌려/.test(t.where) && <a className="kit-find" href={shopSearch("", t.name).url} target="_blank" rel="noreferrer noopener">{shopSearch("", t.name).label}</a>}</span>
+      <ul className="wait-lines">{kit.map((t) => <li key={t.name}><span><b>{t.name}</b>{t.note && <small>{t.note}</small>}{!t.have && <small>{t.where}{t.unitKRW != null ? ` · 약 ${t.unitKRW.toLocaleString("ko-KR")}원` : ""}</small>}{!t.have && t.name !== "3D 프린터" && !/빌려|집에 있는/.test(t.where) && <a className="kit-find" href={shopSearch("", t.name).url} target="_blank" rel="noreferrer noopener">{shopSearch("", t.name).label}</a>}</span>
         <span className="have" role="group" aria-label={t.name}><button type="button" aria-pressed={t.have} onClick={() => onKit({ tool: t.name, have: true })}>있어요</button><button type="button" aria-pressed={!t.have && !!profile?.toolsConfirmed} onClick={() => onKit({ tool: t.name, have: false })}>없어요</button></span></li>)}</ul>
       {solder && (profile?.solderingSkill ?? "unanswered") === "unanswered" && <div className="kit-ask" role="group" aria-label="납땜 경험"><p>납땜을 해 봤나요?</p><div className="have"><button type="button" onClick={() => onKit({ solderingSkill: "none" })}>처음이에요</button><button type="button" onClick={() => onKit({ solderingSkill: "tried" })}>해 봤어요</button></div></div>}
       {solder && profile?.solderingSkill === "none" && <p className="upload-line">첫 납땜은 메이커스페이스에서 배우면 쉬워요.</p>}
