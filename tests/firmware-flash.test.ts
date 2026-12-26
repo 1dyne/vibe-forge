@@ -124,7 +124,10 @@ describe("어느 길로 갈지", () => {
   it("안 되는 이유를 모두 쉬운 말로 알려 주고 IDE 길로 보낸다", () => {
     expect(decideFlashPath({ ...base, webSerial: false })).toMatchObject({ path: "ide", fix: expect.stringContaining("크롬") });
     expect(decideFlashPath({ ...base, mobile: true, webSerial: false }).reasons[0]).toContain("휴대폰");
-    expect(decideFlashPath({ ...base, helperOnline: false }).reasons.join()).toContain("연결 앱");
+    // 올릴 수 있는 보드인데 코드를 바꿔 줄 곳만 없으면: IDE 길이 아니라 기다렸다 다시 시도
+    expect(decideFlashPath({ ...base, helperOnline: false })).toMatchObject({ path: "wait", title: "지금은 올릴 수 없어요" });
+    expect(decideFlashPath({ ...base, helperOnline: false }).reasons.join()).not.toMatch(/Arduino|IDE|컴파일/);
+    expect(decideFlashPath({ ...base, helperOnline: false, webSerial: false }).reasons.join()).toContain("연결 앱");
     // 연결 앱이 꺼져 있어도 서버가 그 보드를 컴파일해 줄 수 있으면 이 화면에서 한다
     expect(decideFlashPath({ ...base, helperOnline: false, serverCompile: true })).toMatchObject({ path: "web", reasons: [] });
     expect(serverCompiles({ available: true, cores: ["esp32:esp32"] }, esp)).toBe(true);

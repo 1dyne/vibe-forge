@@ -29,10 +29,10 @@ export const cachedTurnStats = (): TurnStats => ((globalThis as Record<symbol, u
 const keepStats = (stats: TurnStats | undefined) => { (globalThis as Record<symbol, unknown>)[statsKey] = stats ?? {}; };
 /** 장부에서 표본을 읽어 메모리에 둔다 */
 export async function loadTurnStats(): Promise<TurnStats> { const ledger = await serialized(read); keepStats(ledger.stats); return ledger.stats ?? {}; }
-export type SpendAlert = { at: string; kind: "day_cap" | "month_cap" | "price_unknown" | "model_error"; detail: string };
+export type SpendAlert = { at: string; kind: "day_cap" | "month_cap" | "price_unknown" | "model_error" | "no_answer"; detail: string };
 /** 진행 중인 턴의 예약. usd는 이 턴이 쓸 수 있는 최대, spentUsd는 지금까지 실제로 쓴 금액, until이 지나면 끊긴 턴으로 본다 */
 export type SpendHold = { userId: string; usd: number; spentUsd: number; /** 그때까지 든 공용 캐시 쓰기의 운영자 몫(사용자의 잔액에서 빼지 않는다) */ sharedUsd?: number; /** usd 가운데 공용 캐시 쓰기 몫으로 잡아 둔 금액 */ sharedMaxUsd?: number; at: string; until: string; what?: string; model?: string; projectId?: string | null };
-type Ledger = { version: 1; days: Record<string, number>; months: Record<string, number>; turns: Record<string, number>; alerts: SpendAlert[]; holds?: Record<string, SpendHold>; /** 날짜·달마다의 공용 캐시 쓰기(운영자 몫). days·months에 이미 들어 있는 금액이다 */ shared?: Record<string, number>; sharedMonths?: Record<string, number>; /** 턴 종류마다 최근에 잰 값(사용자 몫 금액, 운영자 몫, 걸린 시간). 누르기 전에 보이는 어림이 이 값의 가운데를 쓴다(turn-estimate.ts) */ stats?: TurnStats };
+type Ledger = { version: 1; days: Record<string, number>; months: Record<string, number>; turns: Record<string, number>; alerts: SpendAlert[]; holds?: Record<string, SpendHold>; /** 날짜·달마다의 공용 캐시 쓰기(운영자 몫). days·months에 이미 들어 있는 금액이다 */ shared?: Record<string, number>; sharedMonths?: Record<string, number>; /** 날짜·달마다, 답 없이 끝나 사람에게 받지 않은 금액(운영자 몫). days·months에 이미 들어 있다 */ absorbed?: Record<string, number>; absorbedMonths?: Record<string, number> ; /** 턴 종류마다 최근에 잰 값. 누르기 전에 보이는 어림이 이 값의 가운데를 쓴다 */ stats?: TurnStats };
 const ROW_ID = "web-ai-spend";
 const MAX_ALERTS = 100;
 
@@ -153,8 +153,13 @@ export function noteSpent(ticket: string, spentUsd: number, sharedUsd = 0): Prom
 }
 
 /** usd: 사용자 몫. sharedUsd: 공용 캐시 쓰기의 운영자 몫. 하루·한 달 지출에는 둘을 합친 실제 금액이 들어간다 */
-function addSpend(ledger: Ledger, usd: number, now: Date, sharedUsd = 0, turn = true) {
-  const total = usd + Math.max(0, sharedUsd);
+function addSpend(ledger: Ledger, usd: number, now: Date, sharedUsd = 0, turn = true, absorbedUsd = 0) {
+  const total = usd + Math.max(0, sharedUsd) + Math.max(0, absorbedUsd);
+  // 답 없이 끝난 턴의 비용: 사람에게 받지 않고 운영자가 낸다. 하루·한 달 지출에 들어가고 따로도 센다.
+  if (absorbedUsd > 0) {
+    ledger.absorbed = { ...(ledger.absorbed ?? {}), [dayKey(now)]: round((ledger.absorbed?.[dayKey(now)] ?? 0) + absorbedUsd) };
+    ledger.absorbedMonths = { ...(ledger.absorbedMonths ?? {}), [monthKey(now)]: round((ledger.absorbedMonths?.[monthKey(now)] ?? 0) + absorbedUsd) };
+  }
   ledger.days[dayKey(now)] = round((ledger.days[dayKey(now)] ?? 0) + total);
   ledger.months[monthKey(now)] = round((ledger.months[monthKey(now)] ?? 0) + total);
   if (turn) ledger.turns[dayKey(now)] = (ledger.turns[dayKey(now)] ?? 0) + 1;
@@ -186,16 +191,16 @@ export function recordShared(usd: number, now = new Date(), ask = false): Promis
 }
 
 /** actualUsd: 사용자의 잔액에서 뺀 금액. sharedUsd: 이 턴에 든 공용 캐시 쓰기의 운영자 몫 */
-export function settle(ticket: string, actualUsd: number, now = new Date(), sharedUsd = 0, /** 끝까지 간 턴이면 그 종류와 걸린 시간: 어림의 표본으로 남긴다 */ sample?: { kind: TurnKind; sec: number }): Promise<void> {
+export function settle(ticket: string, actualUsd: number, now = new Date(), sharedUsd = 0, /** 답 없이 끝나 사람에게 받지 않은 금액(운영자 몫) */ absorbedUsd = 0, /** 끝까지 간 턴이면 그 종류와 걸린 시간: 어림의 표본으로 남긴다 */ sample?: { kind: TurnKind; sec: number }): Promise<void> {
   return serialized(async () => {
     if (!memory.reserved.has(ticket)) return;
     const held = memory.reserved.get(ticket) ?? 0;
     memory.reserved.delete(ticket);
     memory.active.delete(ticket.split("|")[0]);
-    if (!(actualUsd > 0) && !(held > 0)) return;
+    if (!(actualUsd > 0) && !(held > 0) && !(absorbedUsd > 0)) return;
     const ledger = await read();
     if (ledger.holds?.[ticket]) delete ledger.holds[ticket];
-    if (actualUsd > 0 || sharedUsd > 0) addSpend(ledger, Math.max(0, actualUsd), now, sharedUsd);
+    if (actualUsd > 0 || sharedUsd > 0 || absorbedUsd > 0) addSpend(ledger, Math.max(0, actualUsd), now, sharedUsd, true, absorbedUsd);
     if (sample && actualUsd > 0 && sample.sec > 0) {
       const list = [...(ledger.stats?.[sample.kind] ?? []), { usd: round(actualUsd), sharedUsd: round(Math.max(0, sharedUsd)), sec: Math.round(sample.sec), at: now.toISOString() }].slice(-TURN_STATS_KEEP);
       ledger.stats = { ...(ledger.stats ?? {}), [sample.kind]: list };
@@ -233,7 +238,7 @@ export async function spendSummary(now = new Date()) {
   const ledger = await serialized(read);
   return { today: round(ledger.days[dayKey(now)] ?? 0), month: round(ledger.months[monthKey(now)] ?? 0),
     /** 그 가운데 공용 캐시 쓰기(운영자 몫): 오늘과 이번 달 */
-    sharedToday: round(ledger.shared?.[dayKey(now)] ?? 0), sharedMonth: round(ledger.sharedMonths?.[monthKey(now)] ?? 0), turnsToday: ledger.turns[dayKey(now)] ?? 0, reserved: round(heldTotal(ledger)), /** 잡아 둔 금액 가운데 공용 캐시 쓰기 몫 */ reservedShared: round(Object.values(ledger.holds ?? {}).reduce((a, hold) => a + (hold.sharedMaxUsd ?? 0), 0)), activeTurns: memory.active.size, stats: ledger.stats ?? {}, caps: caps(), alerts: ledger.alerts.slice(-20).reverse(), days: Object.entries(ledger.days).sort().slice(-14).map(([day, usd]) => ({ day, usd, turns: ledger.turns[day] ?? 0, sharedUsd: ledger.shared?.[day] ?? 0 })) };
+    sharedToday: round(ledger.shared?.[dayKey(now)] ?? 0), sharedMonth: round(ledger.sharedMonths?.[monthKey(now)] ?? 0), /** 답 없이 끝나 사람에게 받지 않은 금액(운영자 몫): 오늘과 이번 달 */ absorbedToday: round(ledger.absorbed?.[dayKey(now)] ?? 0), absorbedMonth: round(ledger.absorbedMonths?.[monthKey(now)] ?? 0), turnsToday: ledger.turns[dayKey(now)] ?? 0, reserved: round(heldTotal(ledger)), /** 잡아 둔 금액 가운데 공용 캐시 쓰기 몫 */ reservedShared: round(Object.values(ledger.holds ?? {}).reduce((a, hold) => a + (hold.sharedMaxUsd ?? 0), 0)), activeTurns: memory.active.size, stats: ledger.stats ?? {}, caps: caps(), alerts: ledger.alerts.slice(-20).reverse(), days: Object.entries(ledger.days).sort().slice(-14).map(([day, usd]) => ({ day, usd, turns: ledger.turns[day] ?? 0, sharedUsd: ledger.shared?.[day] ?? 0 })) };
 }
 
 export function resetSpendMemory() { keepStats({}); memory.reserved.clear(); memory.active.clear(); memory.recent.clear(); }

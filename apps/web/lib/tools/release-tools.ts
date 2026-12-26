@@ -4,6 +4,7 @@ import { NEXT_VERSION_WHERE, declareGate, releaseOf, releaseSummary, versionCont
 import { buildFromSubmission } from "../build-pipeline";
 import { mutateProject } from "../local-project-store";
 import { workflowFor } from "../workflow";
+import { WIRING_HOW, unknownWiringRefs } from "../carry-over";
 
 // 완성과 버전 도구. 완성과 다음 버전 시작은 사람이 대시보드에서 한다. 달그락은 읽기만 한다.
 
@@ -14,6 +15,8 @@ export const GUIDE_SECTION = `## 완성과 버전 (get_version_context)
 - 사람은 v1 실물을 가지고 있다. v2의 변경은 "새로 만들기"가 아니라 "가진 것을 어떻게 고치는지"로 안내한다: 다시 사야 하는 부품, 다시 뽑아야 하는 부위, 그대로 쓰는 것을 나눠 말한다(propose_design_change의 영향 계산을 쓴다).
 - get_project의 release에 지금 버전, 완성 여부, 완성을 막고 있는 것이 있다.
 - 이미 만들어 쓰고 있는 기기를 고치러 왔으면 처음부터 다시 설계하지 않는다. 지금 기기의 부품·배선·올라가 있는 코드를 듣고 register_existing_device로 한 번에 적는다. 분석·형태·설계도·조립 단계를 거치지 않는다. 모르는 것은 지어내지 않고 unknowns에 적는다. 기기의 겉 크기도 같다: 사람이 말했을 때만 blueprint.enclosure에 적고 sizeTold를 true로 한다. 말하지 않았으면 enclosure를 빼 둔다(화면에 지어낸 크기가 나오지 않게). 그 뒤 사람이 화면의 상상하기 탭에서 "이미 만든 기기예요"를 누르면 v1로 남고(사람이 알려 준 것으로 표시된다), 써 보기 탭 맨 아래의 '다음 버전'을 누른 뒤에 propose_design_change로 바꿀 곳만 고친다. 그때 사람이 가진 부품은 다시 사지 않는다(서버가 '있음'으로 적는다). 달그락은 그 단추를 대신 누르지 않는다.
+- 들여올 때 꼭 필요한 것은 그 턴에 한 번에 묻는다. 고치려면 코드를 새로 올려야 하고, 그러려면 보드에 꽂힌 부품(측정 칩, 화면, 단추 등)의 선이 보드의 어느 글자 자리에 꽂혀 있는지 알아야 한다. 사람이 말하지 않았으면 들여오는 턴에 선택지와 함께 묻는다: "선이 꽂힌 자리의 글자를 아세요? / - 알아요 / - 모르겠어요". 모르겠다고 하면 확인 방법 하나만 알려 준다: "${WIRING_HOW}". "지금은 몰라도 돼요"라고 했다가 뒤에 가서 꼭 필요하다고 하지 않는다.
+- 사람이 끝내 모르거나 지금 볼 수 없다고 하면 막지 않는다. 달그락이 흔히 쓰는 자리를 정해 수정안을 내고(propose_design_change의 alreadyWired는 빈 배열), "이 자리는 가정이에요. 코드를 올리기 전에 선을 이 글자 자리로 옮겨 꽂거나, 지금 자리의 글자를 알려 주세요"를 한 줄로 말한다. 수정안이 선 자리 때문에 거절된 채로 턴을 끝내지 않는다.
 - 저울·센서 기기에서 로드셀, 측정 칩, 센서, 전원 전압을 바꾸면 보정값이 달라진다. 수정안의 "다시 할 일"에 "다시 보정하기"가 나오면 한 줄로 알려 준다.
 `;
 
@@ -49,15 +52,18 @@ export const tools: ToolDefinition[] = [
       // 올라가 있는 코드는 사람의 것이다. 달그락이 만든 코드 파일을 실물의 코드처럼 두지 않는다
       const build = { ...built, artifacts: built.artifacts.filter((a) => a.kind === "circuit") };
       const blocked = build.checks.filter((c) => c.verdict === "fail" && c.severity === "blocked").map((c) => c.message);
+      // 보드의 어느 자리에 꽂혀 있는지 적히지 않은 부품: 고칠 때 꼭 필요하므로 지금 묻게 한다
+      const unwired = unknownWiringRefs(build.blueprint).map((c) => c.valueOrModel.replace(/\s*\(.*$/, "").slice(0, 30));
       const updated = await mutateProject(parsed.projectId, (p) => {
         p.build = build;
-        p.existingDevice = { registeredAt: new Date().toISOString(), working: parsed.working, firmware: parsed.firmware, unknowns: parsed.unknowns, size };
+        p.existingDevice = { registeredAt: new Date().toISOString(), working: parsed.working, firmware: parsed.firmware, unknowns: parsed.unknowns, size, ...(unwired.length ? { unknownWiring: unwired } : {}) };
       });
       const gate = declareGate(updated);
       return kit.stored(updated, context, [
         `이미 만든 기기를 적었어요: 부품 ${build.blueprint.components.length}개, 선 ${build.blueprint.nets.length}줄.`,
         blocked.length ? `회로 검사가 실물과 다르게 말하는 곳이 있어요. 조용히 고치지 말고 사람에게 "실물은 이렇게 돼 있나요?"를 물어보세요: ${blocked.slice(0, 4).join(" / ")}` : "",
         parsed.unknowns.length ? `확인하지 못한 것: ${parsed.unknowns.join(", ")}` : "",
+        unwired.length ? `선 자리를 모르는 부품: ${unwired.join(", ")}. 고치려면 코드를 새로 올려야 해서 이 선들이 보드의 어느 글자 자리에 꽂혀 있는지가 꼭 필요해요. 이번 답에서 바로 물어보세요(뒤로 미루지 않아요). 묻는 줄 아래에 선택지 "- 알아요(글자를 적어 주세요)", "- 모르겠어요"를 붙이고, 모르겠다고 하면 "${WIRING_HOW}"라고 알려 주세요. 끝내 모르면 달그락이 자리를 정해 가정으로 진행해요.` : "",
         gate.ok ? "사람에게 화면의 상상하기 탭에서 '이미 만든 기기예요'를 눌러 달라고 한 줄로 안내하세요. 누르면 v1로 남고 써 보기 탭이 열려요. 거기 맨 아래의 '다음 버전'을 누른 뒤에 propose_design_change로 고칠 수 있어요." : gate.reasons.join(" ")
       ].filter(Boolean).join("\n"));
     }

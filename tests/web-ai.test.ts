@@ -306,14 +306,15 @@ describe("웹 안의 AI · 도구 고리", () => {
     expect(project.workflow?.phase ?? "brainstorm").toBe("brainstorm");
   });
 
-  it("도구 호출 상한에 닿으면 멈추고 이어서 할지 묻는다", async () => {
+  it("도구 호출 상한에 닿으면 도구를 멈추고 답을 쓴 뒤, 이어서 하는 법을 알린다", async () => {
     vi.stubEnv("WEB_AI_MAX_TOOL_CALLS", "3");
     const web = await person("상한");
     setWebAiModelFactory(() => scriptedModel([{ tools: [{ name: "get_project", input: { projectId: web.projectId } }, { name: "get_checklist", input: { projectId: web.projectId } }] }]));
     const { events } = await say(web.token, { projectId: web.projectId, text: "계속 봐 주세요", channel: "main" });
     vi.stubEnv("WEB_AI_MAX_TOOL_CALLS", "");
     expect(events.find((e) => e.type === "usage").stopped).toBe("tools");
-    expect(events.find((e) => e.type === "done").text).toContain("이어서 할까요");
+    expect(events.find((e) => e.type === "done").text).toContain("이어서 해 주세요");
+    expect(events.find((e) => e.type === "done").text).not.toContain("이어서 할까요");
   });
 
   it("비용 상한과 시간 상한도 사람에게 넘긴다", async () => {
@@ -363,23 +364,23 @@ describe("웹 안의 AI · 도구 고리", () => {
     expect(summary.alerts[0]).toMatchObject({ kind: "day_cap" });
   });
 
-  it("답 없이 금액 때문에 멈춘 턴은 값을 받지 않고, '이어서 할까요?' 대신 시작하지 못한 까닭을 말한다(잔액이 적을 때의 되풀이)", async () => {
+  it("잔액이 적을 때: 도구만 쓰다 금액에 닿으면 도구를 멈추고 답을 쓴다(답 없는 턴으로 돈만 나가지 않는다). 받는 값은 남은 잔액을 넘지 않는다", async () => {
     const web = await person("잔액 조금 남음");
     await ensureStartCredit(web.userId);
     const all = (await balanceOf(web.userId)).balanceUsd;
     await addCredit(web.userId, -(all - 0.3), "시험", "operator");
-    for (const text of ["이어서 해 주세요", "이어서 해 주세요"]) {
-      // 첫 호출이 프로젝트만 읽고(답 없음) 남은 잔액을 거의 다 쓴다: 다음 호출을 부를 수 없어 멈춘다
-      setWebAiModelFactory(() => scriptedModel([{ tools: [{ name: "get_project", input: { projectId: web.projectId } }], usage: { input: 140_000, output: 500 } }, { text: "여기까지 못 온다" }]));
-      const { status, events } = await say(web.token, { projectId: web.projectId, text, channel: "main" });
-      expect(status).toBe(200);
-      const answer = events.filter((e) => e.type === "done" || e.type === "result").at(-1)?.text ?? JSON.stringify(events.at(-1));
-      expect(answer).toContain("비용이 들지 않았어요");
-      expect(answer).not.toContain("이어서 할까요");
-      expect((await balanceOf(web.userId)).balanceUsd).toBeCloseTo(0.3, 6);
-    }
-    // 쓴 값은 운영자 장부에 운영자 몫으로 남는다
-    expect((await spendSummary()).today).toBeGreaterThan(0);
+    // 첫 호출이 프로젝트만 읽고(답 없음) 남은 잔액을 거의 다 쓴다: 다음 호출은 도구 없이 답을 쓰는 마지막 호출이다
+    setWebAiModelFactory(() => scriptedModel([{ tools: [{ name: "get_project", input: { projectId: web.projectId } }], usage: { input: 140_000, output: 500 } }, { text: "여기까지 읽었어요." }]));
+    const { status, events } = await say(web.token, { projectId: web.projectId, text: "이어서 해 주세요", channel: "main" });
+    expect(status).toBe(200);
+    const answer = events.filter((e) => e.type === "done" || e.type === "result").at(-1)?.text ?? JSON.stringify(events.at(-1));
+    expect(answer).toContain("여기까지 읽었어요.");
+    expect((await balanceOf(web.userId)).balanceUsd).toBeGreaterThanOrEqual(0);
+    // 그 마지막 호출마저 실패하면 답이 없는 턴이다: 받지 않는다
+    const left = (await balanceOf(web.userId)).balanceUsd;
+    setWebAiModelFactory(() => scriptedModel([{ tools: [{ name: "get_project", input: { projectId: web.projectId } }], usage: { input: 1000, output: 100 } }, { fail: "overloaded" }]));
+    await say(web.token, { projectId: web.projectId, text: "이어서 해 주세요", channel: "main" });
+    expect((await balanceOf(web.userId)).balanceUsd).toBeCloseTo(left, 6);
   });
 
   it("다른 턴들이 잡아 둔 금액 때문에 자리가 없으면 '상한'이 아니라 '잠깐 자리 없음'으로 알리고, 운영자 기록을 남기지 않는다. 설계 받기였다면 다시 누를 수 있게 남긴다", async () => {
@@ -562,7 +563,7 @@ describe("웹 안의 AI · 도구 고리", () => {
     expect(next.events.find((e) => e.type === "usage").usd).toBeCloseTo(mine, 6);
   });
 
-  it("모델이 중간에 실패해 답이 없으면 사람에게 값을 받지 않고(운영자 몫으로 적고), 사람에게 알린다. 한 말이나 저장한 것이 있으면 그때까지 쓴 비용은 뺀다", async () => {
+  it("모델이 중간에 실패해 답이 없으면 사람에게 받지 않고(운영자가 낸다), 그렇다고 알린다", async () => {
     const web = await person("실패");
     setWebAiModelFactory(() => scriptedModel([{ tools: [{ name: "get_project", input: { projectId: web.projectId } }], usage: { input: 1000, output: 200 } }, { fail: "overloaded" }]));
     await say(web.token, { projectId: web.projectId, text: "처음", channel: "main" }).catch(() => null);
@@ -570,12 +571,9 @@ describe("웹 안의 AI · 도구 고리", () => {
     setWebAiModelFactory(() => scriptedModel([{ tools: [{ name: "get_project", input: { projectId: web.projectId } }], usage: { input: 1000, output: 200 } }, { fail: "overloaded" }]));
     const { events } = await say(web.token, { projectId: web.projectId, text: "다시 해 주세요", channel: "main" });
     expect(events.at(-1)).toMatchObject({ type: "error", code: "web_ai_failed" });
-    // 읽기만 하다 실패했다: 답이 없으니 잔액은 그대로
+    expect(events.at(-1).message).toContain("비용을 받지 않았어요");
+    expect(events.find((e) => e.type === "usage").usd).toBe(0);
     expect((await balanceOf(web.userId)).balanceUsd).toBeCloseTo(before, 6);
-    // 말을 하다가 실패했으면 그때까지 쓴 만큼은 뺀다
-    setWebAiModelFactory(() => scriptedModel([{ text: "프로젝트를 읽어 볼게요.", tools: [{ name: "get_project", input: { projectId: web.projectId } }], usage: { input: 1000, output: 200 } }, { fail: "overloaded" }]));
-    await say(web.token, { projectId: web.projectId, text: "한 번 더요", channel: "main" });
-    expect((await balanceOf(web.userId)).balanceUsd).toBeCloseTo(before - costUsd(PRICE, { input: 1000, output: 200, cacheRead: 0, cacheWrite: 0 }), 6);
   });
 });
 

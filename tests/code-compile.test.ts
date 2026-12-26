@@ -108,8 +108,10 @@ describe("스펙 5 · 펌웨어 컴파일: 가둬서 돌리는 명령의 모양"
     const a = await personWithCircuit("툴체인없음");
     const r = await a.tool("code_compile");
     expect(r.isError).toBe(true);
-    expect(text(r)).toContain("연결 앱을 켜면 그쪽에서 컴파일해요");
-    expect(text(r)).toContain("Arduino IDE");
+    // 대장은 사람에게 한 줄로 말하고 '다시 시도'를 짚는다. Arduino IDE 길을 먼저 내밀지 않는다
+    expect(text(r)).toContain("지금은 코드를 올릴 수 없어요");
+    expect(text(r)).toContain("'다시 시도'");
+    expect(text(r)).toContain("사람이 먼저 물었을 때만");
     vi.stubEnv("CODE_COMPILE", "off");
     expect((await probeCompiler(true)).reason).toContain("운영자가 서버 컴파일을 꺼 두었어요");
     vi.stubEnv("CODE_COMPILE_TOOLCHAIN_DIR", "");

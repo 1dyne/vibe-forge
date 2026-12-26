@@ -88,7 +88,9 @@ describe("조의 지침과 맥락", () => {
   });
   it("조의 지침: 수업이 아니다, 짧게, 더 알아보기 하나, 바꾸지 못한다, 의료 조언이 아니다", () => {
     for (const phrase of ["수업을 하지 않는다", "2~4문장", "하나만", "바꾸지 못한다", "대장에게 넘길까요?", "의료 조언이 아니라고", "해요체"]) expect(JO_RULES).toContain(phrase);
-    expect(JO_RULES.length).toBeLessThan(900);
+    expect(JO_RULES.length).toBeLessThan(1300);
+    // 답 글을 먼저 쓰고, 꾸밈 기호와 개발자 말을 쓰지 않는다 (2026-12 사용자 테스트: 답 없이 도구만 부르고 멈췄고, 별표가 그대로 보였다)
+    for (const phrase of ["답 글을 먼저 쓴다", "별표(**)", "가장 최근에 물은 것 하나"]) expect(JO_RULES).toContain(phrase);
     expect(joTurnText(design, null, "GND가 뭐예요?")).toContain("사람의 말: GND가 뭐예요?");
   });
   it("답 끝의 '더: …' 한 줄은 다음 걸음 단추가 된다", () => {
@@ -104,7 +106,7 @@ describe("조의 지침과 맥락", () => {
   it("웹 안의 AI의 조 턴은 작다: 도구 넷, 낮은 상한, 대장의 지침을 보내지 않는다", () => {
     expect(joTools().map((t) => t.name).sort()).toEqual([...JO_TOOLS].sort());
     expect(joLimits().maxToolCalls).toBeLessThanOrEqual(3);
-    expect(joLimits().maxUsd).toBeLessThanOrEqual(0.05);
+    expect(joLimits().maxUsd).toBeLessThanOrEqual(0.15);
     const system = joSystem({ ...design, id: "p1" } as LocalProject, { kind: "term", term: "GND" }).map((b) => b.text).join("\n");
     expect(system.length).toBeLessThan(3200);
     expect(system.length).toBeLessThan(rulesText().length + SERVER_INSTRUCTIONS.length);

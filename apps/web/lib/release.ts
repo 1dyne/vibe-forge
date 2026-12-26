@@ -36,7 +36,11 @@ export type ReleaseRecord = {
 /** 이미 만든 기기를 들여올 때 달그락이 적어 둔 것. 사람이 화면에서 "이미 만든 기기"를 누르기 전까지는 설계 초안일 뿐이다 */
 export type ExistingDevice = { registeredAt: string; working: string; firmware: string; unknowns: string[]; declaredAt?: string;
   /** 겉 크기를 어떻게 알았나. told = 사람이 말했다 / assumed = 달그락이 어림했다 / unknown = 모른다(서버가 자리만 채웠다). 없으면(예전 기록) 어림으로 본다 */
-  size?: "told" | "assumed" | "unknown" };
+  size?: "told" | "assumed" | "unknown";
+  /** 어디에 꽂혀 있는지 적히지 않은 부품(보드와 신호선이 하나도 없다). 고칠 때 코드를 새로 올리려면 이 자리를 알아야 한다 */
+  unknownWiring?: string[];
+  /** 뒤에 사람이 "실물에 이미 이렇게 꽂혀 있다"고 알려 준 핀(U1.D16 꼴). 다시 이으라고 하지 않는다 */
+  asWired?: string[] };
 /** 크기를 모르는 기기의 회로 기록에 넣는 자리 채움. 화면에는 보이지 않는다 */
 export const UNKNOWN_SIZE = { widthMm: 100, depthMm: 100, heightMm: 40, wallMm: 2 } as const;
 export type ReleaseState = { current: number; status: "building" | "complete"; history: ReleaseRecord[] };
