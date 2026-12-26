@@ -137,7 +137,7 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
         if (p === "box") return new three.BoxGeometry(1, 1, 1);
         if (p === "sphere") return new three.IcosahedronGeometry(0.5, 1);
         if (p === "cone") return new three.ConeGeometry(0.5, 1, 9);
-        return new three.CylinderGeometry(0.5, 0.5, 1, 10);
+        return new three.CylinderGeometry(0.5, 0.5, 1, closeUp ? 32 : 10);
       };
       const addSolid = (s: MockSolid) => {
         const [sx, sy, sz] = s.size;

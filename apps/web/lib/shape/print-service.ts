@@ -2,6 +2,7 @@
 //  1. 외형 기록의 몸체: 껍데기·뚜껑을 실제로 깎아(manifold) 그 메시를 잰다. 구멍과 둥근 모서리가 반영된다.
 //  2. 몸체가 사람이 올린 외형 파일이면 그 파일을 잰다.
 //  3. 하우징 계획이 따로 만든 조각(두 쪽 껍데기)이 있고 외형 기록이 옛 자리에서 읽어 온 어림이면, 그 조각을 잰다.
+import { wholePieces } from "../housing-body";
 import { plannedPrintHours } from "../print-time";
 import { parseStl } from "@dalgeurak/print-check";
 import { printerFacts } from "../checkers/print";
@@ -45,7 +46,7 @@ export async function bodyPrintFacts(body: ShapeBody): Promise<PrintFact[]> {
 }
 
 export async function projectShape(project: LocalProject): Promise<ProjectShape> {
-  const { record, source } = shapeRecordOf(project);
+  const { record, source } = shapeRecordOf(project, undefined, wholePieces(project));
   const units = (project.build?.blueprint?.units ?? []).map((u) => ({ id: u.id, name: u.name }));
   const fit = record ? checkShape(record, units) : null;
   const facts: PrintFact[] = [];
@@ -75,7 +76,7 @@ export async function projectShape(project: LocalProject): Promise<ProjectShape>
       try {
         const built = await buildRegion(project, region.id);
         const pieces = built?.pieces ?? (hasLinkedUpload(region.id, project.uploads) ? [] : [{ piece: "body", label: "", stl: new TextEncoder().encode(regionStl(region, project.productForm)) }]); some ||= !!built;
-        for (const piece of pieces) { const m = measureStl(piece.stl); if (m) regionFacts.push(printFact({ id: `housing:${region.id}:${piece.piece}`, bodyId: record?.bodies[0]?.id ?? region.id, name: `${region.name} ${piece.label}`.trim(), source: "mesh", measure: m })); }
+        for (const piece of pieces) { const m = measureStl(piece.stl); if (m) regionFacts.push(printFact({ id: `housing:${region.id}:${piece.piece}`, bodyId: (record?.bodies.find((b) => b.name === region.name || b.name === piece.label) ?? record?.bodies[0])?.id ?? region.id, name: `${region.name} ${piece.label}`.trim(), source: "mesh", measure: m })); }
       } catch { /* 값이 모자라 만들지 못한 부위는 건너뛴다 */ }
     }
     if (some && regionFacts.length) facts.splice(0, facts.length, ...regionFacts);

@@ -175,7 +175,7 @@ export function uploadPending(project: LocalProject): boolean {
 // ── 도구: 사기 전에 무엇이 필요한지 ─────────────────────────────────────────
 export type KitTool = { /** 제작 프로필에 적는 이름 */ name: string; have: boolean; /** 없을 때 어디서 구하는지 몇 낱말 */ where: string; /** 설계도가 매긴 값(없으면 살 것인지 빌릴 것인지 모른다) */ unitKRW?: number | null };
 const KIT_NAME: Array<[RegExp, string]> = [[/인두|실납|납땜/, "납땜 도구"], [/멀티미터|테스터/, "멀티미터"], [/3D ?프린터|필라멘트/, "3D 프린터"]];
-const KIT_WHERE = (name: string) => name === "3D 프린터" ? "메이커스페이스 · 출력 대행" : /케이블|테이프|본드|접착|가위|칼|리더|어댑터|자\b/.test(name) ? "문구점 · 온라인" : "메이커스페이스에서 빌려요";
+const KIT_WHERE = (name: string) => name === "3D 프린터" ? "메이커스페이스 · 출력 대행" : /천$|수건|충전기|컴퓨터|노트북|휴대전화|^펜$|종이테이프/.test(name) ? "집에 있는 것" : /케이블|테이프|본드|접착|가위|칼|리더|어댑터|자\b/.test(name) ? "문구점 · 온라인" : "메이커스페이스에서 빌려요";
 const kitNorm = (text: string) => text.toLowerCase().replace(/[^0-9a-z가-힣]/g, "");
 /**
  * 만들기에 드는 도구: 조립 단계가 쓰는 도구와, 설계도가 값을 매긴 '처음 한 번 드는 것'(USB 케이블, 가위, 멀티미터)을 한 목록으로.

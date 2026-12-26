@@ -18,6 +18,8 @@ import css from "./mockup-view.module.css";
 export type MockupViewProps = {
   /** 외형 기록. 몸체마다 실제 치수와 안 부품 */
   record: ShapeRecord;
+  /** 뽑아 받을 조각의 이름. 만들기가 부르는 이름과 같다(lib/housing-body.ts printPieces) */
+  pieces?: string[];
   /** 기록이 어디서 왔는지. record가 아니면 '어림' 표시가 붙는다 */
   source?: ShapeSource;
   /** 맞음새. 없으면 화면에서 같은 검사를 돌린다 */
@@ -400,7 +402,7 @@ function useDark(theme: MockupViewProps["theme"]) {
 const BED_ICON: Record<BedFit, keyof typeof ICON> = { flat: "ok", turn: "turn", no: "no" };
 const BED_WORD: Record<BedFit, string> = { flat: "가능", turn: "눕혀서", no: "불가" };
 
-export function MockupView({ record, source = "record", fit, facts, ownBed, live, reference = "auto", theme = "auto", initialBodyId, className }: MockupViewProps) {
+export function MockupView({ record, pieces, source = "record", fit, facts, ownBed, live, reference = "auto", theme = "auto", initialBodyId, className }: MockupViewProps) {
   const dark = useDark(theme);
   const [pick, setPick] = useState<string | null>(initialBodyId ?? (record.bodies.length === 1 ? record.bodies[0].id : null));
   const [mode, setMode] = useState<Mode>("none");
@@ -471,7 +473,7 @@ export function MockupView({ record, source = "record", fit, facts, ownBed, live
       {(body ? report.bodies.filter((b) => b.bodyId === body.id) : report.bodies).filter((b) => b.needInner).map((b) => <li key={`need-${b.bodyId}`} data-level="need"><I d={ICON.ruler} /><span>안쪽 {b.needInner!.join(" × ")}mm 필요</span></li>)}
     </ul>}
     <div className={css.facts}>
-      <div className={css.fact} title={body ? "크기 (mm)" : "몸체"}><I d={body ? ICON.ruler : ICON.cube} /><small className={css.cap}>{body ? "크기" : "몸체"}</small><b>{body ? sizeLabel(outerSize(body.shell)) : `${record.bodies.length}개`}</b>{body && <small>mm</small>}</div>
+      <div className={css.fact} title={body ? "크기 (mm)" : pieces?.length ? pieces.join(" · ") : "몸체"}><I d={body ? ICON.ruler : ICON.cube} /><small className={css.cap}>{body ? "크기" : pieces?.length ? "출력물" : "몸체"}</small><b>{body ? sizeLabel(outerSize(body.shell)) : pieces?.length ? `${pieces.length}조각` : `${record.bodies.length}개`}</b>{body && <small>mm</small>}</div>
       {totals && <>
         <div className={css.fact} title="프린터 판">
           <I d={ICON.bed} /><small className={css.cap}>프린터 판</small>

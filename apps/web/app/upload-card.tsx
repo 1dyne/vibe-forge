@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { LocalProject } from "../lib/project-types";
 import { boardCatalogId, boardFlashFor, FLASH_WAIT, hasSketch, serverCompiles, usesWifi } from "../lib/firmware-shared";
+import type { UploadOutline } from "../lib/firmware-steps";
 import { useCompilePlace } from "./firmware-flash";
 import { checkSecret, fillSlots, findSlots, SECRET_SLOTS, type SecretValues } from "../lib/device/secret-slots";
 import { firmwareOf, lastFlash } from "../lib/firmware-notes";
@@ -30,10 +31,16 @@ const PC_NEXT = "컴퓨터 크롬에서 이 주소를 열어요.";
  * 코드 만들기: 설계는 끝났는데 보드에 올릴 코드가 아직 없을 때, '코드 올리기' 앞에 오는 한 걸음.
  * 단추 하나와 예상 비용·시간. 누르면 대장이 코드를 만든다(문서 안에서 "코드를 써 주세요"라고 말하라고 하지 않는다).
  */
-export function CodeMakeCard({ busy, cost, onMake, linux = false, here = true, step = "설정 넣기" }: { /** 이 화면에서 바로 올릴 수 있는 보드인가 */ here?: boolean; /** 기기에 넣는 단계의 이름 */ step?: string; busy: boolean; /** 누르기 전에 보이는 예상 비용 한 줄(웹 안의 AI일 때만) */ cost: { line: string; short: boolean } | null; onMake: () => void; /** 리눅스 컴퓨터: USB로 올리지 않는다 */ linux?: boolean }) {
+export function CodeMakeCard({ busy, cost, onMake, linux = false, here = true, step = "설정 넣기", outline }: { /** 만든 뒤에 할 일의 줄거리. 코드를 만들기 전에 보인다 */ outline?: UploadOutline; /** 이 화면에서 바로 올릴 수 있는 보드인가 */ here?: boolean; /** 기기에 넣는 단계의 이름 */ step?: string; busy: boolean; /** 누르기 전에 보이는 예상 비용 한 줄(웹 안의 AI일 때만) */ cost: { line: string; short: boolean } | null; onMake: () => void; /** 리눅스 컴퓨터: USB로 올리지 않는다 */ linux?: boolean }) {
   return <section className="tab-card upload-card" aria-label="코드 만들기" data-code-make>
     <header><IconUpload size={18} /><b>코드 만들기</b></header>
     <p className="upload-line">{linux ? `이 기기에서 돌릴 프로그램을 대장이 만들어요. 다 되면 '${step}' 단계에 기기에 넣을 파일 하나와 순서가 나와요.` : here ? "보드에 올릴 코드를 대장이 만들어요. 다 되면 여기서 바로 올려요." : "보드에 올릴 코드를 대장이 만들어요. 이 보드는 아직 여기서 바로 올리지 못해요. 다 되면 컴퓨터의 Arduino IDE(무료 프로그램)로 올리는 순서를 보여 드려요."}</p>
+    {!linux && outline && <dl className="upload-outline" data-upload-outline>
+      <div><dt>있어야 할 것</dt><dd>{outline.needs.join(", ")}</dd></div>
+      <div><dt>올리는 순서</dt><dd>{outline.steps.join(" → ")}</dd></div>
+      <div><dt>걸리는 시간</dt><dd>{outline.time} · 작은 단계 {outline.count}개</dd></div>
+      <div><dt>컴퓨터가 없으면</dt><dd>{outline.noComputer}</dd></div>
+    </dl>}
     {cost && <p className="upload-line" data-cost-note>{cost.line}</p>}
     <div className="tab-row"><button type="button" className="tab-primary" disabled={busy || !!cost?.short} onClick={onMake}>{busy ? "만드는 중" : "코드 만들기"}</button></div>
   </section>;

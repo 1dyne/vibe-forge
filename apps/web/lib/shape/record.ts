@@ -287,17 +287,20 @@ export function guessKind(name: string): ItemKind {
   return "other";
 }
 
-function fromForm(shape: ShapePart[], units: string[], now: string): ShapeRecord | null {
+function fromForm(shape: ShapePart[], units: string[], now: string, pieces?: Array<{ name: string; shapes: number[] }>): ShapeRecord | null {
   if (!shape.length) return null;
   const boxes: B3[] = shape.map((s) => ({ min: [s.position[0] - s.size[0] / 2, s.position[1] - s.size[1] / 2, s.position[2]], max: [s.position[0] + s.size[0] / 2, s.position[1] + s.size[1] / 2, s.position[2] + s.size[2]] }));
-  const groups = clusterBoxes(boxes).map((g) => ({ idx: g, box: g.map((i) => boxes[i]).reduce(join) })).sort((a, b) => a.box.min[0] - b.box.min[0]);
+  // 뽑을 조각이 정해져 있으면 그 조각대로 나눈다. 닿은 것끼리 묶으면 몸통이 받침에 묻혀 이름도 수도 만들기와 달라진다
+  const owned = (pieces ?? []).filter((p) => p.shapes.length && p.shapes.every((i) => boxes[i]));
+  const sets: Array<{ idx: number[]; name?: string }> = owned.length > 1 ? [...owned.map((p) => ({ idx: p.shapes, name: p.name })), ...boxes.flatMap((_, i) => (owned.some((p) => p.shapes.includes(i)) ? [] : [{ idx: [i] }]))] : clusterBoxes(boxes).map((idx) => ({ idx }));
+  const groups = sets.map((g) => ({ ...g, box: g.idx.map((i) => boxes[i]).reduce(join) })).sort((a, b) => a.box.min[0] - b.box.min[0]);
   const bodies: ShapeBody[] = groups.map((g, gi) => {
     const main = g.idx.map((i) => shape[i]).sort((a, b) => b.size[0] * b.size[1] * b.size[2] - a.size[0] * a.size[1] * a.size[2])[0];
     // 겉에 얇게 붙은 표시(바람 구멍 무늬, 단자 테두리)는 크기에 넣지 않는다: 케이스 35mm에 1mm짜리 무늬가 붙어 36mm로 보였다
     const s = span(g.box).map((v, k) => r1(v - main.size[k] <= SURFACE_MM ? main.size[k] : v)) as Vec3;
     const round = g.idx.length === 1 && main.primitive === "cylinder";
     const wall = Math.min(DEFAULT_WALL, Math.min(s[0], s[1], s[2]) / 4);
-    return { id: slug(gi), name: main.name || `몸체 ${gi + 1}`, unitIds: groups.length === units.length ? [units[gi]] : [], shell: round ? { kind: "cylinder", diameter: Math.min(s[0], s[1]), height: s[2], wall, floor: wall, lid: 0 } : { kind: "box", size: s, wall, floor: wall, lid: 0 }, items: [], openings: [], printable: true, count: 1, basis: "sketch", ...(main.color && /^#[0-9a-fA-F]{6}$/.test(main.color) ? { color: main.color } : {}) };
+    return { id: slug(gi), name: g.name || main.name || `몸체 ${gi + 1}`, unitIds: groups.length === units.length ? [units[gi]] : [], shell: round ? { kind: "cylinder", diameter: Math.min(s[0], s[1]), height: s[2], wall, floor: wall, lid: 0 } : { kind: "box", size: s, wall, floor: wall, lid: 0 }, items: [], openings: [], printable: true, count: 1, basis: "sketch", ...(main.color && /^#[0-9a-fA-F]{6}$/.test(main.color) ? { color: main.color } : {}) };
   });
   return { version: 1, bodies, updatedAt: now };
 }
@@ -305,12 +308,12 @@ function fromForm(shape: ShapePart[], units: string[], now: string): ShapeRecord
 type ShapeHolder = Partial<Pick<LocalProject, "preciseMockup" | "productForm" | "build" | "shapeRecord">>;
 
 /** 프로젝트의 외형 기록. 따로 저장한 기록이 없으면 옛 자리(정밀 목업 → 완성품 형태)에서 읽어 오되, 떨어진 덩어리는 몸체를 나눈다 */
-export function shapeRecordOf(project: ShapeHolder, now = new Date().toISOString()): { record: ShapeRecord | null; source: ShapeSource } {
+export function shapeRecordOf(project: ShapeHolder, now = new Date().toISOString(), /** 뽑을 조각(lib/housing-body.ts wholePieces) */ pieces?: Array<{ name: string; shapes: number[] }>): { record: ShapeRecord | null; source: ShapeSource } {
   if (project.shapeRecord?.bodies.length) return { record: project.shapeRecord, source: "record" };
   const units = (project.build?.blueprint?.units ?? []).map((u) => u.id);
   const precise = project.preciseMockup ? fromMockup(project.preciseMockup, units, now) : null;
   if (precise) return { record: precise, source: "precise_mockup" };
-  const form = project.productForm && !project.productForm.partsOnly ? fromForm(project.productForm.shape, units, project.productForm.updatedAt ?? now) : null;
+  const form = project.productForm && !project.productForm.partsOnly ? fromForm(project.productForm.shape, units, project.productForm.updatedAt ?? now, pieces) : null;
   if (form) return { record: form, source: "product_form" };
   return { record: null, source: "none" };
 }
