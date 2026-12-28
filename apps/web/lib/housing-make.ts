@@ -1,5 +1,5 @@
 import type { HousingRegion, LocalProject, ProductForm, ShapePart } from "./project-types";
-import { regionBox, shapeBox } from "./housing-geom";
+import { freeShape, regionBox, shapeBox } from "./housing-geom";
 
 // 주형 틀과 속 빈 두 쪽 껍데기를 "어떤 값으로 만들지" 정하는 곳(계산만, node 모듈 없음. 화면도 읽는다).
 // 실제 도형을 깎아 STL로 내는 일은 서버 전용 lib/housing-solid.ts가 한다.
@@ -84,6 +84,8 @@ export function moldSpec(region: HousingRegion, form: ProductForm, printToleranc
   const questions: string[] = [], notes: string[] = [];
   let blocked: string | null = null;
   if (!box || !shapes.length) return { soft, wallMm: wall, marginMm: margin, draftDeg: 0, pinClearanceMm: clearance, pinMm: MOLD_PIN_MM, pourMm: 0, ventMm: MOLD_VENT_MM, cores: [], questions, blocked: "이 부위가 가리키는 도형이 없어요.", notes };
+  const free = shapes.find((s) => freeShape(s.shape));
+  if (free) return { soft, wallMm: wall, marginMm: margin, draftDeg: 0, pinClearanceMm: clearance, pinMm: MOLD_PIN_MM, pourMm: 0, ventMm: MOLD_VENT_MM, cores: [], questions, notes, blocked: `${free.shape.name}: 돌려 놓았거나 파일로 된 모양이라 틀을 저절로 만들지 못했어요. 달그락에게 틀 모양을 직접 만들어 달라고 해 주세요.` };
   const top = box.max[2];
   const cores = shapes.map(({ index, shape }): MoldSpec["cores"][number] => {
     if (wall == null) return { index, kind: "none" };
@@ -187,7 +189,7 @@ export function shellSpec(region: HousingRegion, form: ProductForm, printToleran
   const curved = shapes.some((s) => s.shape.primitive === "sphere" || s.shape.primitive === "cone");
   const wall = Math.max(1.2, region.material.thicknessMm ?? 2);
   const none: ShellSpec = { applies: false, reason: "", wallMm: wall, axis: "z", atMm: 0, clearanceMm: null, questions: [], notes: [] };
-  if (!isPrint(region.method) || !box || !shapes.length || (!region.split && !curved)) return none;
+  if (!isPrint(region.method) || !box || !shapes.length || (!region.split && !curved) || shapes.some((s) => freeShape(s.shape))) return none;
   const size = [0, 1, 2].map((i) => box.max[i] - box.min[i]) as [number, number, number];
   const proposal = proposeSplit(size, box.min);
   const axis = region.split?.axis ?? proposal.axis;

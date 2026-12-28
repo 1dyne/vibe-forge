@@ -1,5 +1,5 @@
 import type { HousingRegion, ProductForm } from "./project-types";
-import { regionBox, type Box3 } from "./housing-geom";
+import { freeShape, regionBox, type Box3 } from "./housing-geom";
 import { placeLabels, wrapToWidth, type FaceRequest, type HoleRequest, type Rect, type Seg } from "./unfold-labels";
 
 // 전개도 (1:1 mm): 얇은 PP 시트(pp_sheet)와 두꺼운 PP 판(plastic_form)을 펼친 그림.
@@ -72,6 +72,7 @@ export function unfoldNet(region: HousingRegion, form: ProductForm, radiusHint?:
   const box = regionBox(region, form);
   if (!box) return { ask: `${region.name}: 이 부위가 가리키는 도형이 없어 전개도를 만들지 못했어요.` };
   const first = region.shapeRefs.map((i) => form.shape[i]).find(Boolean)!;
+  if (region.shapeRefs.some((i) => form.shape[i] && freeShape(form.shape[i]))) return { ask: `${region.name}: 돌려 놓았거나 파일로 된 모양이라 전개도를 저절로 펼치지 못했어요. 곧게 놓은 상자나 원통으로 바꾸면 그려 드려요.` };
   const style = unfoldStyleOf(region, form);
   if (!style || first.primitive === "sphere" || first.primitive === "cone") return { ask: `${region.name}: 공·원뿔 모양은 판 한 장으로 펼 수 없어요. 상자나 원통으로 바꾸거나, 띠로 감는 모양(unfold.style을 band로)으로 정해 주세요.` };
   const thick = region.method === "plastic_form";

@@ -1,7 +1,8 @@
 // 정밀 목업의 하우징 부위를 실제로 뽑을 수 있는 STL로 만든다(서버 전용).
 // 도형을 합치고(union) 구멍을 파낸(difference) 한 덩어리를 만들어야 슬라이서가 헷갈리지 않는다.
 // 그 계산은 manifold-3d(WASM)에 맡긴다. 결과는 항상 물샐틈없는 덩어리다.
-import type { MockupPart, MockupSolid } from "./mockup";
+import { turned } from "./housing-geom";
+import { solidCenter, type MockupPart, type MockupSolid } from "./mockup";
 import { openingBoxes } from "./mockup-export";
 
 type Kernel = { Manifold: any; Mesh: any; CrossSection: any }; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -18,7 +19,11 @@ export async function loadKernel(): Promise<Kernel> {
 
 const SEGMENTS = 64;
 
-function solidOf(M: any, s: MockupSolid): any { // eslint-disable-line @typescript-eslint/no-explicit-any
+function solidOf(M: any, s: Exclude<MockupSolid, { shape: "mesh" }>): any { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const body = straight(M, s); if (!turned(s.turn)) return body;
+  const c = solidCenter(s); return body.translate(c.map((v) => -v)).rotate(s.turn).translate(c);
+}
+function straight(M: any, s: Exclude<MockupSolid, { shape: "mesh" }>): any { // eslint-disable-line @typescript-eslint/no-explicit-any
   const plain = (sx: number, sy: number, sz: number, cx: number, cy: number, z0: number) => M.cube([sx, sy, sz]).translate([cx - sx / 2, cy - sy / 2, z0]);
   // 세로 모서리가 둥근 상자: 네 귀퉁이의 원기둥을 감싼 모양.
   const cube = (sx: number, sy: number, sz: number, cx: number, cy: number, z0: number, radius = 0) => {
@@ -53,7 +58,10 @@ export type PartMesh = { triangles: number; volumeMm3: number; size: [number, nu
 /** 한 부위를 한 덩어리로 합치고 cuts를 파낸 뒤, 바닥이 z=0에 닿게 내려 이진 STL로 만든다 */
 export async function partStl(part: MockupPart, opts: { place?: "bed" | "model" } = {}): Promise<PartMesh> {
   const { Manifold: M } = await loadKernel();
-  let body = part.solids.map((s) => solidOf(M, s)).reduce((a, b) => a.add(b));
+  // 파일로 된 도형은 이미 제 파일이 있다. 나머지 도형만 한 덩어리로 만든다
+  const solids = part.solids.filter((s): s is Exclude<MockupSolid, { shape: "mesh" }> => s.shape !== "mesh");
+  if (!solids.length) throw new Error("파일로 된 부위");
+  let body = solids.map((s) => solidOf(M, s)).reduce((a, b) => a.add(b));
   for (const cut of part.cuts ?? []) body = body.subtract(solidOf(M, cut));
   const box = body.boundingBox();
   if ((opts.place ?? "bed") === "bed") body = body.translate([-(box.min[0] + box.max[0]) / 2, -(box.min[1] + box.max[1]) / 2, -box.min[2]]);

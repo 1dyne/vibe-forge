@@ -2,7 +2,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { pageFirstWheel } from "../lib/scene-wheel";
 import type * as T from "three";
-import { checkMockup, expand, type MockupPart, type MockupSolid, type MockupSpec } from "../lib/mockup";
+import { toQuat, unitMesh } from "./unit-mesh";
+import { meshUrl } from "../lib/shape-mesh";
+import { turned } from "../lib/housing-geom";
+import { checkMockup, expand, solidCenter, type MockupPart, type MockupSolid, type MockupSpec } from "../lib/mockup";
 
 // 정밀 목업 보기. 하우징 부위와 실측 부품을 실제 치수로 그리고, 서버와 같은 검사
 // (lib/mockup.ts)의 결과를 옆에 둔다. 사람이 돌려 보고, 분해하고, 하우징을 비춰 보며
@@ -31,10 +34,15 @@ export function partColors(parts: MockupPart[]): Record<string, string> {
   return Object.fromEntries(parts.map((part) => [part.id, part.color ?? (part.group === "housing" ? HOUSING : part.group === "keepout" ? KEEPOUT : PALETTE[n++ % PALETTE.length])]));
 }
 
-type Piece = { kind: "box"; size: [number, number, number]; center: [number, number, number] } | { kind: "cyl"; d: number; len: number; center: [number, number, number]; axis: "x" | "y" | "z" };
+type Piece = { /** 도형의 가운데를 축으로 돌린다 */ turn?: { by: [number, number, number]; about: [number, number, number] }; /** 파일로 된 모양: 받을 때까지는 감싸는 상자를 그린다 */ url?: string } & ({ kind: "box"; size: [number, number, number]; center: [number, number, number] } | { kind: "cyl"; d: number; len: number; center: [number, number, number]; axis: "x" | "y" | "z" });
 
 /** 그릴 조각으로 푼다. 속이 빈 상자는 검사와 같은 방식(바닥 + 벽 넷)으로 풀어 위에서 속이 보인다 */
-function pieces(solid: MockupSolid): Piece[] {
+function pieces(solid: MockupSolid, projectId?: string): Piece[] {
+  const turn = turned(solid.turn) ? { turn: { by: solid.turn!, about: solidCenter(solid) } } : {};
+  if (solid.shape === "mesh") return [{ kind: "box", size: solid.size, center: solidCenter(solid), ...turn, ...(projectId ? { url: meshUrl(projectId, { from: solid.from, id: solid.id }) } : {}) }];
+  return straight({ ...solid, turn: undefined }).map((p) => ({ ...p, ...turn }));
+}
+function straight(solid: Exclude<MockupSolid, { shape: "mesh" }>): Piece[] {
   if (solid.shape === "box") {
     const [x, y, z] = solid.size;
     const [sx, sy] = solid.rotate === 90 || solid.rotate === 270 ? [y, x] : [x, y];
@@ -50,8 +58,8 @@ function pieces(solid: MockupSolid): Piece[] {
   return [{ kind: "cyl", d: solid.diameter, len: solid.length, axis, center: axis === "z" ? [cx, cy, cz + solid.length / 2] : [cx, cy, cz] }];
 }
 
-function Scene({ spec, failedIds, colors, hidden, explode, opacity, focus, view, viewKey, onFail }: {
-  spec: MockupSpec; failedIds: string[]; colors: Record<string, string>; hidden: Set<string>; explode: number; opacity: number; focus: string[] | null; view: View; viewKey: number; onFail: () => void;
+function Scene({ spec, projectId, failedIds, colors, hidden, explode, opacity, focus, view, viewKey, onFail }: {
+  spec: MockupSpec; projectId?: string; failedIds: string[]; colors: Record<string, string>; hidden: Set<string>; explode: number; opacity: number; focus: string[] | null; view: View; viewKey: number; onFail: () => void;
 }) {
   const mount = useRef<HTMLDivElement>(null);
   const api = useRef<Api | null>(null);
@@ -77,6 +85,7 @@ function Scene({ spec, failedIds, colors, hidden, explode, opacity, focus, view,
       const scene = new three.Scene();
       const disposables: Array<{ dispose: () => void }> = [];
       const toV = (x: number, y: number, z: number) => new three.Vector3(x, z, y);
+      const toQ = (r: [number, number, number]) => toQuat(three, r);
       const failed = new Set(failedIds);
 
       type Entry = { part: MockupPart; group: T.Group; mats: T.MeshStandardMaterial[]; edges: T.LineBasicMaterial[]; offset: T.Vector3 };
@@ -92,12 +101,12 @@ function Scene({ spec, failedIds, colors, hidden, explode, opacity, focus, view,
         const mats: T.MeshStandardMaterial[] = []; const edges: T.LineBasicMaterial[] = [];
         const bad = failed.has(part.id);
         // 파내는 자리(cuts)는 어두운 덩어리로 겹쳐 그려 구멍이 어디인지 보이게 한다.
-        for (const { piece, cut } of [...part.solids.flatMap(pieces).map((piece) => ({ piece, cut: false })), ...(part.cuts ?? []).flatMap(pieces).map((piece) => ({ piece, cut: true }))]) {
+        for (const { piece, cut } of [...part.solids.flatMap((s) => pieces(s, projectId)).map((piece) => ({ piece, cut: false })), ...(part.cuts ?? []).flatMap((s) => pieces(s)).map((piece) => ({ piece, cut: true }))]) {
           const mat = new three.MeshStandardMaterial({ color: cut ? "#1d2326" : colors[part.id], roughness: part.group === "housing" ? 0.85 : 0.6, metalness: 0, transparent: true, emissive: new three.Color(bad ? "#D2452B" : "#000000"), emissiveIntensity: bad ? (part.group === "housing" ? 0.12 : 0.45) : 0 });
           // 하우징은 덩치가 커서 통째로 붉히면 다른 것이 안 보인다. 테두리만 붉게 하고 살짝만 물들인다.
           const line = new three.LineBasicMaterial({ color: bad ? "#C2351D" : "#3C4A45", transparent: true, opacity: bad ? 0.95 : 0.4 });
           disposables.push(mat, line); mats.push(mat); edges.push(line);
-          const mesh = new three.Mesh(piece.kind === "box" ? unitBox : unitCyl, mat);
+          const mesh: T.Mesh = new three.Mesh(piece.kind === "box" ? unitBox : unitCyl, mat);
           const [cx, cy, cz] = piece.center;
           mesh.position.copy(toV(cx, cy, cz));
           if (piece.kind === "box") mesh.scale.set(piece.size[0], piece.size[2], piece.size[1]);
@@ -106,9 +115,12 @@ function Scene({ spec, failedIds, colors, hidden, explode, opacity, focus, view,
             if (piece.axis === "x") mesh.rotation.z = Math.PI / 2;
             if (piece.axis === "y") mesh.rotation.x = Math.PI / 2;
           }
-          mesh.add(new three.LineSegments(piece.kind === "box" ? boxEdges : cylEdges, line));
+          const outline = new three.LineSegments(piece.kind === "box" ? boxEdges : cylEdges, line);
+          mesh.add(outline);
           mesh.userData.label = part.name;
-          group.add(mesh);
+          // 돌린 도형: 축을 도형의 가운데에 둔 묶음에 넣어 돌린다 (mm 좌표와 장면은 거울상이라 각도의 부호가 반대다)
+          if (piece.turn) { const pivot = new three.Group(); pivot.position.copy(toV(...piece.turn.about)); mesh.position.sub(pivot.position); pivot.quaternion.copy(toQ(piece.turn.by)); pivot.add(mesh); group.add(pivot); } else group.add(mesh);
+          if (piece.url) unitMesh(three, piece.url).then((geo) => { if (!geo) return; if (disposed) { geo.dispose(); return; } disposables.push(geo); mesh.geometry = geo; outline.visible = false; }).catch(() => { /* 파일을 받지 못하면 감싸는 상자로 남는다 */ });
         }
         group.updateMatrixWorld(true);
         box3.expandByObject(group);
@@ -230,7 +242,7 @@ function Scene({ spec, failedIds, colors, hidden, explode, opacity, focus, view,
   return <div ref={mount} className="pm-canvas" />;
 }
 
-export default function PreciseMockup({ spec }: { spec: MockupSpec }) {
+export default function PreciseMockup({ spec, projectId }: { spec: MockupSpec; projectId?: string }) {
   const report = useMemo(() => checkMockup(spec), [spec]);
   const colors = useMemo(() => partColors(spec.parts), [spec.parts]);
   const failedIds = useMemo(() => [...new Set(report.failed.flatMap((check) => check.parts))], [report]);
@@ -251,7 +263,7 @@ export default function PreciseMockup({ spec }: { spec: MockupSpec }) {
     <div className="pm-stage">
       {noGl
         ? <p className="pm-fallback">이 브라우저에서는 3D를 그릴 수 없어요. 아래 검사 결과는 그대로 볼 수 있어요.</p>
-        : <Scene spec={spec} failedIds={failedIds} colors={colors} hidden={hidden} explode={explode} opacity={opacity} focus={focus} view={view} viewKey={viewKey} onFail={() => setNoGl(true)} />}
+        : <Scene spec={spec} projectId={projectId} failedIds={failedIds} colors={colors} hidden={hidden} explode={explode} opacity={opacity} focus={focus} view={view} viewKey={viewKey} onFail={() => setNoGl(true)} />}
       <span className={"pm-pill " + (allPass ? "ok" : "bad")}>검사 <b>{report.passed} / {report.total}</b> 통과</span>
       {!noGl && <span className="pm-hint">끌어서 돌리기 · 휠/두 손가락으로 확대</span>}
     </div>

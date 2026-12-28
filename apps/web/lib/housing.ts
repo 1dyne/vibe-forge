@@ -1,8 +1,9 @@
-import { madeByShape } from "./body/plan";
+import { madeByShape, ownPiece } from "./body/plan";
+import { regionMesh, regionMeshNotes } from "./shape-mesh";
 import type { FabMethod, HousingPlan, HousingRegion, LocalProject, MakerProfile, ProductForm, ShapePart } from "./project-types";
 import { BATTERY_CLOSED, batteryClosed, feelMismatch, holdsBattery } from "./housing-fit";
 import { fabIcon, fabLabel, joinLabel, knownFab, purposeLabel, uncheckedWays } from "./housing-words";
-import { regionBox, shapeVolumeMm3, type Box3 } from "./housing-geom";
+import { freeShape, turned, turnPoint, regionBox, shapeVolumeMm3, type Box3 } from "./housing-geom";
 import { castVolumeMm3, isCast, isPrint, moldSpec, printToleranceOf, shellSpec, solidFiles, CAST_SPARE, type SolidFile } from "./housing-make";
 import { netSvg, pdfPages, unfoldNet } from "./housing-unfold";
 import { hasLinkedUpload, uploadOutputsFor } from "./uploads/link";
@@ -108,7 +109,7 @@ export function checkHousing(plan: Omit<HousingPlan, "totals" | "updatedAt" | "r
   const hasBattery = holdsBattery(project);
   // 전지를 꺼낼 길이 없는 것은 가장 먼저 보인다. 저장은 막지 않고, 안전 확인 목록에도 사람이 눌러야 하는 항목으로 들어간다(lib/safety.ts)
   if (batteryClosed({ ...project, housing: plan as HousingPlan })) warnings.unshift(BATTERY_CLOSED);
-  warnings.push(...uncheckedWays(plan.regions));
+  warnings.push(...uncheckedWays(plan.regions), ...regionMeshNotes(project, plan.regions));
   if (plan.environment.water !== "none" && !plan.regions.some((r) => r.join.some((j) => SEAL.test(j.detail)))) warnings.push(`물(${plan.environment.water})에 닿아요. 결합부에 오링·실리콘·가스켓 같은 실링이 없어요.`);
   if (plan.environment.skinContact && plan.environment.water === "none") warnings.push("피부에 닿는 물건은 땀이 닿아요. 땀이 안으로 스며들 틈(충전 구멍·이음매)을 어떻게 막을지 정하고, environment.water를 splash로 바꿔 주세요.");
   if (plan.environment.skinContact && hasBattery) warnings.push("전지가 몸에 닿는 면 바로 뒤에 오지 않게 하고, 전지와 피부 사이에 한 겹(보드·판·천)을 두세요. 뜨거워지면 바로 벗을 수 있어야 해요.");
@@ -138,13 +139,15 @@ export function finalizeHousing(plan: Omit<HousingPlan, "totals" | "updatedAt" |
  * 올린 파일이 연결된 부위는 달그락이 만든 STL을 내놓지 않는다(올린 파일이 그 부위의 제작 파일이다).
  */
 export function regionOutputs(r: HousingRegion, project: Pick<LocalProject, "id" | "uploads"> & Partial<Pick<LocalProject, "productForm" | "housing" | "workflow" | "bodyDesign">>): HousingRegion["outputs"] {
-  const body = project.housing && project.productForm ? bodyFiles(project as LocalProject, r.id) : null, generated = body ? [] : generatedKinds(r.method);
-  if (madeByShape(project, r)) return (project.bodyDesign?.pieces ?? []).filter((p) => !p.regionId || p.regionId === r.id).map((p) => ({ kind: "stl" as const, status: "ready" as const, note: `작업대에서 내려받기 · ${p.name}` }));
+  const body = project.housing && project.productForm ? bodyFiles(project as LocalProject, r.id) : null, mesh = regionMesh(r, project.productForm), generated = body || mesh ? [] : generatedKinds(r.method);
+  const piece = ownPiece(project, r);
+  if (madeByShape(project, r)) return (project.bodyDesign?.pieces ?? []).filter((p) => (piece ? p.id === piece.id || p.regionId === r.id : !p.regionId || p.regionId === r.id)).map((p) => ({ kind: "stl" as const, status: "ready" as const, note: `작업대에서 내려받기 · ${p.name}` }));
   const linked = uploadOutputsFor(r.id, project.uploads, project.id, r.method);
   const form = project.productForm;
   const made: HousingRegion["outputs"] = generated.filter((kind) => !(kind === "stl" && linked.length)).map((kind) => {
     // 값이 모자라 만들지 못하는 파일은 '준비됨'이 아니라, 무엇을 정해야 하는지를 적어 둔다
     if (form && (kind === "dxf_unfold" || kind === "pdf_unfold")) { const net = unfoldNet(r, form); if (net.ask) return { kind, status: "todo" as const, note: net.ask }; }
+    if (form && kind === "svg_cut" && r.shapeRefs.some((i) => form.shape[i] && freeShape(form.shape[i]))) return { kind, status: "todo" as const, note: "돌려 놓은 모양이라 판을 저절로 나누지 못했어요" };
     if (form && kind === "mold_stl") {
       const plan = solidFiles(r, form, printToleranceOf(project));
       if (plan.blocked) return { kind, status: "todo" as const, note: plan.blocked };
@@ -152,9 +155,10 @@ export function regionOutputs(r: HousingRegion, project: Pick<LocalProject, "id"
     }
     return { kind, status: "ready" as const, note: outputNote(r.method, kind) };
   });
+  if (mesh && !linked.length) made.push({ kind: "stl", status: "todo", note: `${mesh.from === "piece" ? "만든 조각" : "올린 파일"} '${mesh.id}'을 찾지 못해서 이 부위의 파일이 없어요` });
   // 공·원뿔이 있거나 가르는 면(split)을 정한 프린트 부위: 속 빈 두 쪽 껍데기
   if (body && !linked.length) made.push({ kind: "shell_stl", status: "ready", note: `작업대에서 내려받기 · ${body.length > 1 ? `${body.length}조각 (${body.map((f) => f.label).join(", ")})` : "나사 구멍까지 낸 통"}` });
-  else if (form && isPrint(r.method) && !linked.length) {
+  else if (form && isPrint(r.method) && !linked.length && !mesh) {
     const shell = shellSpec(r, form, printToleranceOf(project));
     if (shell.applies) made.push({ kind: "shell_stl", status: "ready", note: `작업대에서 내려받기 · 속 빈 두 쪽 껍데기 (${shell.reason})${shell.questions.length ? ` · ${shell.questions.join(" ")}` : ""}` });
   }
@@ -244,7 +248,7 @@ export function regionStl(region: HousingRegion, form: ProductForm): string {
   const tris: Tri[] = [];
   for (const i of region.shapeRefs) {
     const s = form.shape[i]; if (!s) continue;
-    const [sx, sy, sz] = s.size, [px, py, pz] = s.position;
+    const [sx, sy, sz] = s.size, [px, py, pz] = s.position, from = tris.length;
     if (s.primitive === "box") {
       const x0 = px - sx / 2, x1 = px + sx / 2, y0 = py - sy / 2, y1 = py + sy / 2, z0 = pz, z1 = pz + sz;
       if (sx <= 2 * t + 1 || sy <= 2 * t + 1 || sz <= t + 1) tris.push(...boxTris(x0, y0, z0, x1, y1, z1));
@@ -262,6 +266,7 @@ export function regionStl(region: HousingRegion, form: ProductForm): string {
     } else {
       tris.push(...sphereTris(px, py, pz + sz / 2, sx / 2, sy / 2, sz / 2));
     }
+    if (turned(s.rotation)) for (let k = from; k < tris.length; k++) tris[k] = tris[k].map((v) => turnPoint(v, s.rotation!, [px, py, pz + sz / 2])) as Tri;
   }
   const n = (a: V, b: V, c: V) => { const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]; const x = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const l = Math.hypot(x[0], x[1], x[2]) || 1; return x.map((k) => (k / l).toFixed(5)).join(" "); };
   const f = (v: V) => v.map((k) => k.toFixed(3)).join(" ");
@@ -298,6 +303,7 @@ export function ppUnfoldSvg(region: HousingRegion, form: ProductForm): string | 
 
 /** 레이저·폼보드: 상자 6면을 따로 자르는 판 (1:1 mm). 맞대기 결합 기준, 커프 보정 없음 */
 export function laserPanelsSvg(region: HousingRegion, form: ProductForm): string | null {
+  if (region.shapeRefs.some((i) => form.shape[i] && freeShape(form.shape[i]))) return null;
   const r = regionHoles(region, form); if (!r) return null;
   const t = region.material.thicknessMm ?? 3;
   const W = r.box.max[0] - r.box.min[0], D = r.box.max[1] - r.box.min[1], H = r.box.max[2] - r.box.min[2], G = 6, M = 10;
@@ -440,6 +446,7 @@ export function housingFiles(project: LocalProject): HousingFile[] {
   const out: HousingFile[] = [];
   for (const r of plan.regions) {
     if (madeByShape(project, r)) continue; // 직접 만든 조각이 대신한다(lib/body/plan.ts)
+    if (regionMesh(r, form)) continue; // 올린 파일이 이 부위의 제작 파일이다. 상자로 셈한 파일을 함께 두면 잘못 뽑는다
     const kinds = generatedKinds(r.method);
     const linked = hasLinkedUpload(r.id, project.uploads);
     // 조립하는 몸체는 두 쪽·나사 구멍까지 낸 조각을 준다. 구멍이 없는 한 덩어리 STL과 함께 두면 잘못 뽑는다

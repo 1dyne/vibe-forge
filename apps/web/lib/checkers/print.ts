@@ -2,6 +2,7 @@ import { madeByShape } from "../body/plan";
 import { currentMockup } from "../shape/current";
 import { checkPrint, RULES, type Feature, type Fit, type PrintInput, type PrintPart, type ProcessSpec, type Vec3 } from "@dalgeurak/print-check";
 import { regionBox, SOFT_METHODS } from "../housing";
+import { turned } from "../housing-geom";
 import { fabLabel, knownFab, UNCHECKED } from "../housing-words";
 import type { MockupPart } from "../mockup";
 import type { HousingRegion, LocalProject } from "../project-types";
@@ -64,7 +65,7 @@ export function mockupFeatures(part: MockupPart): Feature[] {
 }
 
 const mockupSize = (part: MockupPart): Vec3 | undefined => {
-  const boxes = part.solids.map((s) => s.shape === "box" || s.shape === "hollowBox" ? s.size : s.shape === "standoff" ? [s.diameter, s.diameter, s.height] : (s.axis ?? "z") === "z" ? [s.diameter, s.diameter, s.length] : null);
+  const boxes = part.solids.map((s) => turned(s.turn) || s.shape === "mesh" ? null : s.shape === "box" || s.shape === "hollowBox" ? s.size : s.shape === "standoff" ? [s.diameter, s.diameter, s.height] : (s.axis ?? "z") === "z" ? [s.diameter, s.diameter, s.length] : null);
   if (part.solids.length !== 1 || !boxes[0]) return undefined; // 여러 도형이면 감싸는 크기를 여기서 다시 계산하지 않는다
   return [...boxes[0]] as Vec3;
 };

@@ -1,3 +1,6 @@
+import { turnBox, turned } from "./housing-geom";
+import { UNCHECKED } from "./housing-words";
+
 // 정밀 목업: 하우징 부위와 실측 부품을 실제 치수의 도형으로 놓고, 서버가 겹침과 틈을 잰다.
 //
 // 완성품 미리보기(상자 몇 개)로는 "출력해 보니 안 맞는다"를 막지 못했다. 여기서는
@@ -9,7 +12,9 @@
 // 좌표계(mm): x 왼쪽(-)→오른쪽(+), y 뒤(-)→앞(+), z 바닥에서의 높이.
 // 도형의 at은 "바닥 중심"이다(상자·원기둥 모두). 원기둥을 눕히면 at은 그 중심이다.
 
-export type MockupSolid =
+/** turn: 도형의 가운데를 축으로 x·y·z 차례로 돌리는 각도(도). 돌린 도형과 파일로 된 도형은 감싸는 상자로만 잰다 */
+type Turn = { turn?: [number, number, number] };
+export type MockupSolid = Turn & (
   /** radius: 세로 모서리를 둥글게(mm). 검사는 감싸는 상자로 하고, 출력 파일에서 실제로 둥글어진다 */
   | { shape: "box"; size: [number, number, number]; at: [number, number, number]; rotate?: 0 | 90 | 180 | 270; radius?: number }
   /** 속이 빈 상자: 바깥 크기, 벽 두께, 바닥 두께. 위는 열려 있다. 바닥과 벽 넷으로 풀어 검사한다 */
@@ -19,7 +24,9 @@ export type MockupSolid =
   /** axis=z면 서 있는 원기둥(at=바닥 중심). x·y면 누운 원기둥(at=중심) */
   | { shape: "cylinder"; diameter: number; length: number; at: [number, number, number]; axis?: "x" | "y" | "z" }
   /** 나사 기둥: 서 있는 원기둥 가운데에 나사 구멍(위에서 depth만큼, 없으면 끝까지)이 뚫린다. at=바닥 중심 */
-  | { shape: "standoff"; diameter: number; hole: number; height: number; depth?: number; at: [number, number, number] };
+  | { shape: "standoff"; diameter: number; hole: number; height: number; depth?: number; at: [number, number, number] }
+  /** 파일로 된 모양: 대장이 만든 조각이나 올린 외형 파일. at=감싸는 상자의 바닥 중심 */
+  | { shape: "mesh"; from: "piece" | "upload"; id: string; size: [number, number, number]; at: [number, number, number] });
 
 export type MockupPart = {
   id: string;
@@ -64,14 +71,30 @@ export type MockupReport = { checks: MockupCheck[]; passed: number; total: numbe
 
 // ── 도형을 검사용 덩어리로 푼다 ──────────────────────────────────────────────
 
-type Box = { type: "box"; min: [number, number, number]; max: [number, number, number] };
+type Box = { type: "box"; /** 감싸는 상자일 뿐이다: 겹쳐 보여도 실제로 겹치는지 모른다 */ approx?: true; min: [number, number, number]; max: [number, number, number] };
 /** 서 있는 원기둥만 원으로 다룬다. 누운 원기둥은 감싸는 상자로 본다(조금 넉넉하게 잡힌다) */
 type Cyl = { type: "cyl"; cx: number; cy: number; r: number; z0: number; z1: number; min: [number, number, number]; max: [number, number, number] };
 type Prim = Box | Cyl;
 
 const box = (cx: number, cy: number, z0: number, sx: number, sy: number, sz: number): Box => ({ type: "box", min: [cx - sx / 2, cy - sy / 2, z0], max: [cx + sx / 2, cy + sy / 2, z0 + sz] });
 
+export const solidSize = (s: MockupSolid): [number, number, number] => {
+  if (s.shape === "standoff") return [s.diameter, s.diameter, s.height];
+  if (s.shape !== "cylinder") return s.size;
+  const axis = s.axis ?? "z"; return axis === "z" ? [s.diameter, s.diameter, s.length] : axis === "x" ? [s.length, s.diameter, s.diameter] : [s.diameter, s.length, s.diameter];
+};
+/** 도형의 가운데(돌리는 축이 지나는 자리) */
+export const solidCenter = (s: MockupSolid): [number, number, number] => [s.at[0], s.at[1], s.shape === "cylinder" && (s.axis ?? "z") !== "z" ? s.at[2] : s.at[2] + solidSize(s)[2] / 2];
+const roughSolid = (s: MockupSolid) => s.shape === "mesh" || turned(s.turn);
+/** 감싸는 상자 (box의 rotate와 turn까지) */
+export function solidBox(s: MockupSolid): { min: [number, number, number]; max: [number, number, number] } {
+  let size = solidSize(s); const c = solidCenter(s);
+  if (s.shape === "box" && (s.rotate === 90 || s.rotate === 270)) size = [size[1], size[0], size[2]];
+  return turnBox({ min: [0, 1, 2].map((k) => c[k] - size[k] / 2) as [number, number, number], max: [0, 1, 2].map((k) => c[k] + size[k] / 2) as [number, number, number] }, s.turn);
+}
+
 export function expand(solid: MockupSolid): Prim[] {
+  if (solid.shape === "mesh" || roughSolid(solid)) return [{ type: "box", approx: true, ...solidBox(solid) }];
   if (solid.shape === "box") {
     const [x, y, z] = solid.size;
     const [sx, sy] = solid.rotate === 90 || solid.rotate === 270 ? [y, x] : [x, y];
@@ -152,6 +175,9 @@ export function checkMockup(spec: MockupSpec): MockupReport {
   const mated = new Set((spec.mates ?? []).map(([a, b]) => [a, b].sort().join("|")));
   const checks: MockupCheck[] = [];
   const warnings: string[] = [];
+  const rough = new Set(spec.parts.filter((p) => p.solids.some(roughSolid)).map((p) => p.id));
+  /** 감싸는 상자로만 잰 것은 '떨어져 있다'는 믿을 수 있지만 '겹친다'는 모른다: 실패로 적지 않고 검사하지 않음으로 남긴다 */
+  const put = (c: MockupCheck) => { if (!c.pass && c.parts.some((id) => rough.has(id))) warnings.push(`${c.title}: ${UNCHECKED}. 돌렸거나 파일로 된 모양이라 감싸는 상자로만 봤고, 상자로는 맞지 않아 보여요(${c.detail}).`); else checks.push(c); };
 
   // 1. 겹침: 끼워지는 쌍과 비움 공간끼리를 빼고, 모든 쌍을 잰다.
   for (let i = 0; i < spec.parts.length; i++) {
@@ -163,7 +189,7 @@ export function checkMockup(spec: MockupSpec): MockupReport {
       for (const pa of prims.get(a.id)!) for (const pb of prims.get(b.id)!) worst = Math.max(worst, penetration(pa, pb));
       const pass = worst <= TOUCH_MM;
       const keep = a.group === "keepout" || b.group === "keepout";
-      checks.push({ id: `overlap:${a.id}:${b.id}`, kind: "overlap", title: `${a.name} ↔ ${b.name}`, pass, parts: [a.id, b.id], detail: pass ? (worst > -TOUCH_MM ? "맞닿음" : `${mm(-worst)} 떨어짐`) : keep ? `비워 둬야 할 자리를 ${mm(worst)} 침범` : `${mm(worst)} 겹침` });
+      put({ id: `overlap:${a.id}:${b.id}`, kind: "overlap", title: `${a.name} ↔ ${b.name}`, pass, parts: [a.id, b.id], detail: pass ? (worst > -TOUCH_MM ? "맞닿음" : `${mm(-worst)} 떨어짐`) : keep ? `비워 둬야 할 자리를 ${mm(worst)} 침범` : `${mm(worst)} 겹침` });
     }
   }
 
@@ -171,23 +197,24 @@ export function checkMockup(spec: MockupSpec): MockupReport {
   (spec.rules ?? []).forEach((rule, index) => {
     const pa = prims.get(rule.a); const pb = prims.get(rule.b);
     const id = `${rule.kind}:${index}`;
-    if (!pa?.length || !pb?.length) { checks.push({ id, kind: rule.kind, title: rule.title, pass: false, parts: [rule.a, rule.b], detail: `부품을 찾을 수 없어요 (${!pa?.length ? rule.a : rule.b})` }); return; }
+    if (!pa?.length || !pb?.length) { put({ id, kind: rule.kind, title: rule.title, pass: false, parts: [rule.a, rule.b], detail: `부품을 찾을 수 없어요 (${!pa?.length ? rule.a : rule.b})` }); return; }
     const A = boundsOf(pa); const B = boundsOf(pb);
     if (rule.kind === "gap") {
       const i = { x: 0, y: 1, z: 2 }[rule.axis];
       const gap = Math.max(B.min[i] - A.max[i], A.min[i] - B.max[i]);
       const pass = gap >= rule.min - 1e-6 && (rule.max == null || gap <= rule.max + 1e-6);
-      checks.push({ id, kind: "gap", title: rule.title, pass, parts: [rule.a, rule.b], detail: `틈 ${mm(gap)} (필요 ${rule.min}${rule.max != null ? `~${rule.max}` : " 이상"}mm)${gap < 0 ? " · 서로 겹쳐 있어요" : ""}` });
+      put({ id, kind: "gap", title: rule.title, pass, parts: [rule.a, rule.b], detail: `틈 ${mm(gap)} (필요 ${rule.min}${rule.max != null ? `~${rule.max}` : " 이상"}mm)${gap < 0 ? " · 서로 겹쳐 있어요" : ""}` });
     } else if (rule.kind === "inside") {
       const margin = rule.margin ?? 0;
       const out = Math.max(...[0, 1, 2].map((i) => Math.max(B.min[i] + margin - A.min[i], A.max[i] - (B.max[i] - margin))));
-      checks.push({ id, kind: "inside", title: rule.title, pass: out <= 1e-6, parts: [rule.a, rule.b], detail: out <= 1e-6 ? `${name(rule.b)} 안에 들어 있어요` : `${mm(out)} 밖으로 나가요` });
+      put({ id, kind: "inside", title: rule.title, pass: out <= 1e-6, parts: [rule.a, rule.b], detail: out <= 1e-6 ? `${name(rule.b)} 안에 들어 있어요` : `${mm(out)} 밖으로 나가요` });
     } else {
       const tolerance = rule.tolerance ?? 0.2;
       let worst = -Infinity;
       for (const x of pa) for (const y of pb) worst = Math.max(worst, penetration(x, y));
       const pass = Math.abs(worst) <= tolerance;
-      checks.push({ id, kind: "touch", title: rule.title, pass, parts: [rule.a, rule.b], detail: pass ? "맞닿아 있어요" : worst > 0 ? `${mm(worst)} 파고들어요` : `${mm(-worst)} 떨어져 있어요` });
+      if (pass && [rule.a, rule.b].some((x) => rough.has(x))) { warnings.push(`${rule.title}: ${UNCHECKED}. 돌렸거나 파일로 된 모양이라 감싸는 상자가 맞닿은 것만 봤어요.`); return; }
+      put({ id, kind: "touch", title: rule.title, pass, parts: [rule.a, rule.b], detail: pass ? "맞닿아 있어요" : worst > 0 ? `${mm(worst)} 파고들어요` : `${mm(-worst)} 떨어져 있어요` });
     }
   });
 

@@ -62,7 +62,9 @@ export type ConnectionKind = string;
 export type FirmwarePlatform = string;
 export type CircuitComponent = { ref: string; type: string; valueOrModel: string; reason: string; connection?: ConnectionKind; catalogId?: string };
 // Rough outer form for the 3D mockup, in mm, origin at the floor centre.
-export type ShapePart = { name: string; primitive: "box" | "sphere" | "cylinder" | "cone"; size: [number, number, number]; position: [number, number, number]; color?: string };
+/** 파일로 된 모양: 대장이 만든 조각(set_body_shapes의 id) 또는 올린 외형 파일의 id */
+export type MeshRef = { from: "piece" | "upload"; id: string };
+export type ShapePart = { name: string; primitive: "box" | "sphere" | "cylinder" | "cone"; size: [number, number, number]; position: [number, number, number]; color?: string; /** 도형의 가운데를 축으로 x·y·z 차례로 돌리는 각도(도) */ rotation?: [number, number, number]; /** 있으면 이 파일이 모양이고, primitive·size는 감싸는 상자다 */ mesh?: MeshRef };
 export type CircuitNet = { name: string; kind: "power" | "ground" | "signal"; members: string[] };
 export type PinAssignment = { symbol: string; pin: number; /** 아는 쓰임은 lib/firmware-kinds.ts의 PIN_ROLES. 그 밖의 쓰임(i2c_sda, i2s_bck, 터치)도 적힌 그대로 둔다 */ role: string };
 
@@ -451,6 +453,8 @@ export type HousingRegion = {
   name: string;
   role: string;
   shapeRefs: number[];
+  /** 이 부위의 모양인 파일. 없으면 가리키는 도형의 mesh를 본다 */
+  mesh?: MeshRef;
   method: FabMethod;
   why: string;
   material: { name: string; thicknessMm: number | null; color?: string; finish?: string };

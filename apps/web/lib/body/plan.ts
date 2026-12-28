@@ -8,9 +8,15 @@ import type { BodyDesign, BodyPart } from "./types";
 type P = Partial<Pick<LocalProject, "bodyDesign" | "productForm" | "housing">>;
 const PRINT = new Set(["print_fdm", "print_resin", "print_flex"]);
 
+/** 이 부위(또는 부위의 도형)가 이름으로 가리키는 직접 만든 조각 */
+export function ownPiece(project: P, region: Partial<Pick<HousingRegion, "mesh" | "shapeRefs">>) {
+  const refs = [region.mesh, ...(region.shapeRefs ?? []).map((i) => project.productForm?.shape[i]?.mesh)];
+  return project.bodyDesign?.pieces.find((p) => refs.some((m) => m?.from === "piece" && m.id === p.id));
+}
 /** 이 부위를 직접 만든 조각이 대신하는가. 조각에 부위가 적혀 있지 않으면 뽑는 부위 모두를 대신한다 */
-export function madeByShape(project: P, region: Pick<HousingRegion, "id" | "method">): boolean {
+export function madeByShape(project: P, region: Pick<HousingRegion, "id" | "method"> & Partial<Pick<HousingRegion, "mesh" | "shapeRefs">>): boolean {
   const pieces = project.bodyDesign?.pieces ?? []; if (!pieces.length) return false;
+  if (ownPiece(project, region)) return true;
   return pieces.some((p) => p.regionId) ? pieces.some((p) => p.regionId === region.id) : PRINT.has(region.method);
 }
 

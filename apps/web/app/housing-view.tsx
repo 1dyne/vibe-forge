@@ -42,7 +42,7 @@ export function HousingView({ project }: { project: LocalProject }) {
   return <div className="housing-view">
     <div className="artifact-title"><span className="pill">하우징</span><h3>부위별 제작 방식</h3></div>
     <p>{h.summary}</p>
-    <MockupView blueprint={project.build?.blueprint ?? { title: project.name, board: "", supplyVoltage: 5, components: [], nets: [], enclosure: { widthMm: 60, depthMm: 40, heightMm: 30, wallMm: 2 }, firmware: { platform: "arduino", behavior: "", pinAssignments: [], loopSteps: [] }, assumptions: [], humanChecks: [] }} form={tinted} />
+    <MockupView projectId={project.id} blueprint={project.build?.blueprint ?? { title: project.name, board: "", supplyVoltage: 5, components: [], nets: [], enclosure: { widthMm: 60, depthMm: 40, heightMm: 30, wallMm: 2 }, firmware: { platform: "arduino", behavior: "", pinAssignments: [], loopSteps: [] }, assumptions: [], humanChecks: [] }} form={tinted} />
     <ul className="housing-legend">{h.regions.map((r, i) => <li key={r.id}><span style={{ background: colorOf(i) }} />{fabIcon(r.method)} {r.name} · {fabLabel(r.method)}</li>)}</ul>
     <p className="housing-meta">
       <span className="pill">{{ indoor: "실내", outdoor: "실외", both: "실내·실외" }[env.indoorOutdoor]}</span>

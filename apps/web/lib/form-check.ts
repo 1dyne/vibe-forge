@@ -1,3 +1,4 @@
+import { shapeBox } from "./housing-geom";
 import type { ProductForm, ProductInternal } from "./project-types";
 import { findCard } from "./parts/catalog";
 
@@ -87,7 +88,7 @@ export function checkProductForm(form: Pick<ProductForm, "shape" | "internals">)
 
 /** 서로 닿은(2mm 안) 도형끼리 묶은 몸체의 범위. 떨어져 있는 몸체는 따로 센다 */
 function bodyBoxes(shape: ProductForm["shape"]): Box[] {
-  const boxes = shape.map((s): Box => ({ min: [s.position[0] - s.size[0] / 2, s.position[1] - s.size[1] / 2, s.position[2]], max: [s.position[0] + s.size[0] / 2, s.position[1] + s.size[1] / 2, s.position[2] + s.size[2]] }));
+  const boxes = shape.map((s): Box => shapeBox(s));
   const near = (a: Box, b: Box) => [0, 1, 2].every((i) => a.min[i] <= b.max[i] + 2 && b.min[i] <= a.max[i] + 2);
   for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) if (near(boxes[i], boxes[j])) {
     boxes[i] = { min: [0, 1, 2].map((k) => Math.min(boxes[i].min[k], boxes[j].min[k])) as Box["min"], max: [0, 1, 2].map((k) => Math.max(boxes[i].max[k], boxes[j].max[k])) as Box["max"] };

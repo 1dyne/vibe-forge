@@ -5,7 +5,7 @@ import { costLabel, costNote, costSplit, handsOnLabel, numbersNote, projectNumbe
 import { randomUUID } from "node:crypto";
 import { isOverseasUrl, isShopSource, sourceKind } from "./cart-shops";
 import { partsList } from "./parts-list";
-import { MAX_ASSEMBLY_STEPS, MAX_COMPONENTS, MAX_CONTRACT_FIELDS, MAX_CONTRACT_MESSAGES, MAX_FEATURES, MAX_INTERNALS, MAX_LOOP_STEPS, MAX_NETS, MAX_NET_MEMBERS, MAX_NOTES, MAX_POWER_MODES, MAX_RAILS, MAX_SHAPES, MAX_SPEC_ITEMS, MAX_TEST_CASES, MAX_UNITS, MAX_UNIT_PINS } from "./limits";
+import { MAX_ASSEMBLY_STEPS, MAX_COMPONENTS, MAX_CONTRACT_FIELDS, MAX_CONTRACT_MESSAGES, MAX_LOOP_STEPS, MAX_NETS, MAX_NET_MEMBERS, MAX_NOTES, MAX_POWER_MODES, MAX_RAILS, MAX_SHAPES, MAX_SPEC_ITEMS, MAX_TEST_CASES, MAX_UNITS, MAX_UNIT_PINS } from "./limits";
 import { DUMMY_NOTE } from "./assets/types";
 import { z } from "zod";
 import { buildFromSubmission } from "./build-pipeline";
@@ -24,6 +24,8 @@ import { stepBasis, substepNotes, wireLengths } from "./assembly-utils";
 import type { ActivityEntry, AssemblyDetail, AssemblySubstep, LiveStatus } from "./project-types";
 import { checkProductForm, footprint, placementReadback } from "./form-check";
 import { BoardError, autoStatus, boardOf, moveCard, postNotice, recordReal, seeNotices, unseenNotices, upsertCards, viewBoard, type CardPrompt } from "./board";
+import { MeshRefSchema, MockupSchema, productFormFields } from "./shape-schema";
+import { linkRegionMeshes, settleMockup, settleShapes } from "./shape-mesh";
 import { expand, checkMockup, mockupBrief, type MockupSpec } from "./mockup";
 import { buildDevHandoff, projectInstructions, devProfileMissing, emptyDevProfile, normalizeDevProfile, DEV_TOOL_OPTIONS, type DevSpecInput } from "./dev-handoff";
 import type { PublicUser } from "./users";
@@ -454,6 +456,7 @@ const planJsonSchema = {
   }
 };
 
+const meshRefJson = { type: "object", required: ["from", "id"], properties: { from: { type: "string", enum: ["piece", "upload"] }, id: { type: "string" } }, description: "파일로 된 모양: piece=set_body_shapes 조각 id, upload=list_shape_uploads id. 있으면 size·primitive는 비워도 된다" };
 const blueprintJsonSchema = {
   type: "object", additionalProperties: false,
   required: ["title", "board", "supplyVoltage"],
@@ -472,7 +475,7 @@ const blueprintJsonSchema = {
     components: { type: "array", maxItems: MAX_COMPONENTS, description: "실제 부품 목록. 쓰면 기본 템플릿 대신 이대로 회로를 만든다 (nets와 함께). 보드 내장 기능은 builtin, 끼우는 보드·화면은 socket.", items: { type: "object", additionalProperties: false, required: ["ref", "type", "valueOrModel", "reason", "connection"], properties: { ref: { type: "string", description: "U1, MIC1, CAM1, DISP1, SPK1, AMP1, BAT1 등" }, type: { type: "string" }, valueOrModel: { type: "string", description: "구체적인 모델명 (저항은 값 포함, 예: 220Ω)" }, reason: { type: "string" }, connection: { type: "string", description: "builtin, socket, qwiic, grove, breadboard, solder. 다른 방식도 그대로 적는다(예: JST 커넥터, 나사 단자)" }, catalogId: { type: "string", description: "find_part_cards로 찾은 부품 카드 id. 카드가 있으면 꼭 넣는다 (전압·핀 규칙 검사와 실제 모양 조립도에 쓰임)" } } } },
     nets: { type: "array", maxItems: MAX_NETS, description: "배선. 전원·GND·신호 net마다 연결되는 단자 'REF.PIN' 목록 (예: VBUS: [U1.5V, AMP1.VIN])", items: { type: "object", additionalProperties: false, required: ["name", "kind", "members"], properties: { name: { type: "string" }, kind: { type: "string", enum: ["power", "ground", "signal"] }, members: { type: "array", minItems: 2, items: { type: "string" } } } } },
     platform: { type: "string", description: "코드 종류: arduino, micropython, linux. 다른 방식도 그대로 적는다(예: ESP-IDF, CircuitPython): 핀과 할 일만 적은 시작 파일이 생긴다. 생략하면 보드 이름으로 정한다: 라즈베리파이(리눅스)=linux(Python), 피코=micropython, 나머지=arduino(.ino)" },
-    shape: { type: "array", maxItems: MAX_SHAPES, description: "3D 목업 외형. 이미지·설명의 구조를 기본 도형으로 (mm, 바닥 중심 원점, position은 도형 바닥 중심)", items: { type: "object", additionalProperties: false, required: ["name", "primitive", "size", "position"], properties: { name: { type: "string", description: "예: 머리, 왼쪽 귀, 몸통, 눈(카메라)" }, primitive: { type: "string", enum: ["box", "sphere", "cylinder", "cone"] }, size: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "[폭 x, 깊이 y, 높이 z]" }, position: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "[x, y, z] z는 바닥에서 높이" }, color: { type: "string", description: "#RRGGBB" } } } }
+    shape: { type: "array", maxItems: MAX_SHAPES, description: "3D 목업 외형. 이미지·설명의 구조를 기본 도형으로 (mm, 바닥 중심 원점, position은 도형 바닥 중심)", items: { type: "object", additionalProperties: false, required: ["name", "position"], properties: { name: { type: "string", description: "예: 머리, 왼쪽 귀, 몸통, 눈(카메라)" }, primitive: { type: "string", enum: ["box", "sphere", "cylinder", "cone"] }, size: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "[폭 x, 깊이 y, 높이 z]" }, position: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "[x, y, z] z는 바닥에서 높이" }, rotation: { type: "array", items: { type: "number" }, description: "가운데를 축으로 [x,y,z] 도" }, mesh: meshRefJson, color: { type: "string", description: "#RRGGBB" } } } }
   }
 };
 
@@ -848,17 +851,10 @@ const BuildPlanSchema = z.object({
   risks: z.array(z.string().min(1).max(300)).max(MAX_NOTES)
 }).strict();
 
-const Vec3 = z.tuple([z.number().min(-400).max(400), z.number().min(-400).max(400), z.number().min(-50).max(400)]);
-const Size3 = z.tuple([z.number().min(0.5).max(400), z.number().min(0.5).max(400), z.number().min(0.5).max(400)]);
 const ProductFormSchema = z.object({
   bodyFeel: z.enum(["rigid", "soft", "fabric", "ready_made", "undecided"]).optional(),
   partsOnly: z.boolean().optional(),
-  summary: z.string().min(1).max(800),
-  answers: z.array(z.object({ question: z.string().min(1).max(200), answer: z.string().min(1).max(400) }).strict()).min(1).max(12),
-  shape: z.array(z.object({ name: z.string().min(1).max(60), primitive: z.enum(["box", "sphere", "cylinder", "cone"]), size: Size3, position: z.tuple([z.number().min(-400).max(400), z.number().min(-400).max(400), z.number().min(0).max(400)]), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional() }).strict()).max(MAX_SHAPES),
-  features: z.array(z.object({ name: z.string().min(1).max(60), kind: z.enum(["screen", "camera", "button", "speaker", "mic", "port", "light", "other"]), facing: z.enum(["front", "back", "top", "bottom", "left", "right"]), position: Vec3, size: z.tuple([z.number().min(0.5).max(300), z.number().min(0.5).max(300)]), linkedRef: z.string().max(16).optional() }).strict()).max(MAX_FEATURES),
-  internals: z.array(z.object({ ref: z.string().min(1).max(16), label: z.string().min(1).max(80), size: Size3, position: Vec3, catalogId: z.string().max(60).optional(), rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(), sizeBasis: z.enum(["card", "datasheet", "measured", "assumed"]).optional(), stackedWith: z.array(z.string().max(16)).max(4).optional() }).strict()).max(MAX_INTERNALS),
-  material: z.string().min(1).max(200)
+  ...productFormFields
 }).strict().superRefine((form, ctx) => {
   // 외형은 임시(부품만)일 때만 비울 수 있다. 부품만 볼 때는 안 부품이 하나는 있어야 한다
   if (!form.partsOnly && form.shape.length < 1) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["shape"], message: "외형(shape)을 하나 이상 넣어 주세요. 하우징을 아직 안 정해 부품만 보여 줄 때는 사용자에게 확인받고 partsOnly를 true로 보내요" });
@@ -871,7 +867,7 @@ const HousingSchema = z.object({
   summary: z.string().min(1).max(800),
   regions: z.array(z.object({
     id: z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/), name: z.string().min(1).max(40), role: z.string().min(1).max(200),
-    shapeRefs: z.array(z.number().int().min(0).max(MAX_SHAPES - 1)).max(MAX_SHAPES), method: Way, why: z.string().min(1).max(400),
+    shapeRefs: z.array(z.number().int().min(0).max(MAX_SHAPES - 1)).max(MAX_SHAPES), method: Way, mesh: MeshRefSchema.optional(), why: z.string().min(1).max(400),
     material: z.object({ name: z.string().max(80), thicknessMm: z.number().min(0.1).max(30).nullable(), color: z.string().max(40).optional(), finish: z.string().max(80).optional() }).strict(),
     join: z.array(z.object({ to: z.string().min(1).max(24), method: Way, detail: z.string().min(1).max(200) }).strict()).max(8),
     toleranceMm: z.number().min(0).max(3).nullable(),
@@ -1405,12 +1401,13 @@ export const TOOLS: ToolDefinition[] = [
         explode: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "분해해서 볼 때 움직일 방향과 거리 [x,y,z] mm (선택)" },
         cuts: { type: "array", maxItems: 24, description: "housing 부위에서 파내는 자리: 나사 구멍, 표시창, 전선 길, 버튼 구멍. box 또는 cylinder (solids와 같은 형식, hollowBox 제외). 출력용 STL에서 실제로 뚫린다. 구멍은 벽을 완전히 지나도록 양쪽으로 0.5mm씩 넉넉히 길게 잡는다", items: { type: "object", additionalProperties: false, required: ["shape", "at"], properties: { shape: { type: "string", enum: ["box", "cylinder"] }, at: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" } }, size: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" } }, rotate: { type: "integer", enum: [0, 90, 180, 270] }, diameter: { type: "number" }, length: { type: "number" }, axis: { type: "string", enum: ["x", "y", "z"] } } } },
         solids: { type: "array", minItems: 1, maxItems: 12, items: { type: "object", additionalProperties: false, required: ["shape", "at"], properties: {
-          shape: { type: "string", enum: ["box", "hollowBox", "cylinder", "standoff"], description: "standoff=나사 기둥(가운데 나사 구멍이 뚫린 서 있는 원기둥)" },
+          shape: { type: "string", enum: ["box", "hollowBox", "cylinder", "standoff", "mesh"], description: "mesh=만든 조각이나 올린 파일(from·id, size는 비워도 됨). standoff=나사 기둥(가운데 나사 구멍이 뚫린 서 있는 원기둥)" },
           radius: { type: "number", description: "box·hollowBox: 세로 모서리를 둥글게 하는 반경 mm (선택). 출력 파일에서 실제로 둥글어진다" },
           hole: { type: "number", description: "standoff: 나사 구멍 지름 (M3 직접 조임 2.5, M2 1.6)" }, height: { type: "number", description: "standoff: 기둥 높이" }, depth: { type: "number", description: "standoff: 위에서부터 구멍 깊이 (선택, 없으면 끝까지)" },
           at: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "바닥 중심 [x,y,z]. 누운 원기둥(axis x·y)은 중심" },
           size: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "box·hollowBox: [x,y,z] mm" },
-          rotate: { type: "integer", enum: [0, 90, 180, 270], description: "box를 위에서 볼 때 회전" },
+          rotate: { type: "integer", enum: [0, 90, 180, 270], description: "box를 위에서 볼 때 회전" }, turn: { type: "array", items: { type: "number" }, description: "모든 도형: 가운데를 축으로 [x,y,z] 도" },
+          from: { type: "string", enum: ["piece", "upload"] }, id: { type: "string" },
           wall: { type: "number", description: "hollowBox 벽 두께" }, floor: { type: "number", description: "hollowBox 바닥 두께" },
           openings: { type: "array", maxItems: 8, description: "hollowBox 벽에 뚫는 구멍 (USB 단자 자리, 전선 구멍). 단자가 벽을 지나가야 하면 여기에 구멍을 내야 겹침으로 잡히지 않는다", items: { type: "object", additionalProperties: false, required: ["wall", "offset", "bottom", "width", "height"], properties: { wall: { type: "string", enum: ["front", "back", "left", "right"] }, offset: { type: "number", description: "벽 가운데에서 옆으로 떨어진 거리 mm (front·back은 x, left·right는 y)" }, bottom: { type: "number", description: "상자 바닥에서 구멍 아랫변까지 mm" }, width: { type: "number" }, height: { type: "number" } } } },
           diameter: { type: "number", description: "cylinder·standoff 바깥 지름" }, length: { type: "number", description: "cylinder 길이(높이)" }, axis: { type: "string", enum: ["x", "y", "z"], description: "cylinder 방향. z=서 있음(기본)" }
@@ -1425,26 +1422,9 @@ export const TOOLS: ToolDefinition[] = [
       } } }
     } } } },
     run: async (input, context) => {
-      const N = z.number().min(-500).max(500); const P = z.number().min(0.05).max(500);
-      const V3 = z.tuple([N, N, N]);
-      const Solid = z.discriminatedUnion("shape", [
-        z.object({ shape: z.literal("box"), size: z.tuple([P, P, P]), at: V3, rotate: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(), radius: z.number().min(0).max(100).optional() }).strict(),
-        z.object({ shape: z.literal("hollowBox"), size: z.tuple([P, P, P]), at: V3, wall: P, floor: P, radius: z.number().min(0).max(100).optional(), openings: z.array(z.object({ wall: z.enum(["front", "back", "left", "right"]), offset: N, bottom: z.number().min(0).max(500), width: P, height: P }).strict()).max(8).optional() }).strict(),
-        z.object({ shape: z.literal("cylinder"), diameter: P, length: P, at: V3, axis: z.enum(["x", "y", "z"]).optional() }).strict(),
-        z.object({ shape: z.literal("standoff"), diameter: P, hole: P, height: P, depth: P.optional(), at: V3 }).strict()
-      ]);
-      const Rule = z.discriminatedUnion("kind", [
-        z.object({ kind: z.literal("gap"), title: z.string().min(1).max(80), a: z.string().max(24), b: z.string().max(24), axis: z.enum(["x", "y", "z"]), min: z.number().min(0).max(200), max: z.number().min(0).max(200).optional() }).strict(),
-        z.object({ kind: z.literal("inside"), title: z.string().min(1).max(80), a: z.string().max(24), b: z.string().max(24), margin: z.number().min(0).max(50).optional() }).strict(),
-        z.object({ kind: z.literal("touch"), title: z.string().min(1).max(80), a: z.string().max(24), b: z.string().max(24), tolerance: z.number().min(0).max(5).optional() }).strict()
-      ]);
-      const parsed = z.object({ projectId: z.string().uuid(), mockup: z.object({
-        title: z.string().min(1).max(80), summary: z.string().min(1).max(800),
-        parts: z.array(z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,23}$/), name: z.string().min(1).max(40), group: z.enum(["housing", "measured", "keepout"]), basis: z.enum(["measured", "datasheet", "assumed", "design"]), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), note: z.string().max(200).optional(), explode: V3.optional(), catalogId: z.string().max(40).optional(), solids: z.array(Solid).min(1).max(12), cuts: z.array(z.discriminatedUnion("shape", [z.object({ shape: z.literal("box"), size: z.tuple([P, P, P]), at: V3, rotate: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional() }).strict(), z.object({ shape: z.literal("cylinder"), diameter: P, length: P, at: V3, axis: z.enum(["x", "y", "z"]).optional() }).strict()])).max(24).optional() }).strict()).min(1).max(40),
-        mates: z.array(z.tuple([z.string().max(24), z.string().max(24)])).max(40).optional(),
-        rules: z.array(Rule).max(40).optional()
-      }).strict() }).strict().parse(input);
-      const spec = parsed.mockup as MockupSpec;
+      const parsed = z.object({ projectId: z.string().uuid(), mockup: MockupSchema }).strict().parse(input);
+      const project = await ownedProject(parsed.projectId, context);
+      const { spec, notes: meshNotes } = settleMockup(project, parsed.mockup as MockupSpec);
       const ids = spec.parts.map((p) => p.id);
       if (new Set(ids).size !== ids.length) throw new ToolError("부품 id가 겹쳐요. 부품마다 다른 id를 써주세요.");
       for (const s of spec.parts.flatMap((p) => p.solids)) if (s.shape === "hollowBox" && (s.wall * 2 >= Math.min(s.size[0], s.size[1]) || s.floor >= s.size[2])) throw new ToolError("hollowBox의 벽·바닥 두께가 바깥 크기보다 커요.");
@@ -1452,7 +1432,6 @@ export const TOOLS: ToolDefinition[] = [
       if (spec.parts.some((p) => p.group !== "housing" && p.cuts?.length)) throw new ToolError("cuts는 housing 부위에만 쓸 수 있어요.");
       const unknown = [...(spec.mates ?? []).flat(), ...(spec.rules ?? []).flatMap((r) => [r.a, r.b])].filter((id) => !ids.includes(id));
       if (unknown.length) throw new ToolError(`mates·rules에 없는 부품 id가 있어요: ${[...new Set(unknown)].join(", ")}`);
-      await ownedProject(parsed.projectId, context);
       const report = checkMockup(spec);
       const catalogNotes = catalogMismatches(spec);
       const updated = await mutateProject(parsed.projectId, (p) => {
@@ -1462,7 +1441,7 @@ export const TOOLS: ToolDefinition[] = [
         p.workflow = w;
         pushActivity(p, { source: "claude", title: "정밀 목업" });
       });
-      return stored(updated, context, `정밀 목업을 저장했어요.\n${mockupBrief(spec, report)}${catalogNotes.length ? `\n부품 도서관과 견준 결과:\n${catalogNotes.map((x) => `- ${x}`).join("\n")}` : ""}\n\n${report.failed.length ? "실패한 검사를 고쳐 다시 저장한 뒤에 사람에게 보여주세요." : "사람에게 작업대의 '정밀 목업'에서 돌려 보고, 투명도와 분해로 속을 확인해 달라고 하세요."}${designNote(updated, ["print"])}`);
+      return stored(updated, context, `정밀 목업을 저장했어요.\n${mockupBrief(spec, report)}${meshNotes.length ? `\n확인 필요:\n${meshNotes.map((x) => `- ${x}`).join("\n")}` : ""}${catalogNotes.length ? `\n부품 도서관과 견준 결과:\n${catalogNotes.map((x) => `- ${x}`).join("\n")}` : ""}\n\n${report.failed.length ? "실패한 검사를 고쳐 다시 저장한 뒤에 사람에게 보여주세요." : "사람에게 작업대의 '정밀 목업'에서 돌려 보고, 투명도와 분해로 속을 확인해 달라고 하세요."}${designNote(updated, ["print"])}`);
     }
   }
   ,{
@@ -1529,7 +1508,8 @@ TOOLS.push(
       const { projectId: id, form } = z.object({ projectId: z.string().uuid(), form: ProductFormSchema }).strict().parse(input) as { projectId: string; form: Omit<ProductForm, "updatedAt"> };
       const before = await ownedProject(id, context);
       // 임시(부품만)는 외형 없이 저장한다. 앞서 붙은 '다시 확인 필요'는 고쳐서 다시 저장했으므로 풀고, 하우징과 아직 안 맞는 것만 다시 붙인다
-      const saved: ProductForm = { ...form, ...(form.partsOnly ? { shape: [] } : {}), updatedAt: new Date().toISOString() };
+      const settled = settleShapes(before, form.partsOnly ? [] : form.shape);
+      const saved: ProductForm = { ...form, shape: settled.shape, updatedAt: new Date().toISOString() };
       if (!saved.partsOnly) delete saved.partsOnly;
       const stillShort = before.productForm?.recheck && !saved.partsOnly ? fitShortages(saved, before.housing) : [];
       if (stillShort.length) saved.recheck = recheckOf(stillShort, "set_product_form");
@@ -1580,6 +1560,7 @@ TOOLS.push(
         saved.recheck ? `형태에 다시 확인할 것이 남아 있어요:\n${saved.recheck.reasons.map((r) => `- ${r.message}`).join("\n")}` : "",
         updated.housing?.recheck && housingReasons.length ? `형태가 바뀌어 하우징 계획을 다시 확인해야 해요. set_housing_plan으로 고쳐 다시 저장하거나 사용자에게 확인을 부탁하세요:\n${housingReasons.map((r) => `- ${r.message}`).join("\n")}` : "",
         must.length ? `완성품 미리보기를 저장했지만 꼭 고쳐야 할 배치 문제가 ${must.length}개 있어요. 사용자에게 보여주기 전에 고쳐서 다시 저장하세요:\n${must.map((f) => `- ${f.message}`).join("\n")}` : saved.partsOnly ? "부품끼리 겹치는 곳은 없어요." : "완성품 미리보기를 저장했어요. 부품끼리 겹치거나 외형 밖으로 나가는 곳은 없어요.",
+        settled.notes.length ? `확인 필요:\n${settled.notes.map((x) => `- ${x}`).join("\n")}` : "",
         misaligned.length ? `겉 기능 위치 불일치:\n${misaligned.map((m) => `- ${m}`).join("\n")}` : "",
         soft.length ? `확인할 것:\n${soft.map((f) => `- ${f.message}`).join("\n")}` : "",
         saved.internals.length ? `서버가 읽은 배치(좌우가 뒤집히지 않았는지 사용자의 설명과 견줘보세요):\n${placementReadback(saved).map((l) => `- ${l}`).join("\n")}` : "",
@@ -1595,7 +1576,7 @@ TOOLS.push(
       summary: { type: "string", description: "하우징을 어떻게 나눠 무엇으로 만드는지 한 문단" },
       regions: { type: "array", minItems: 1, items: { type: "object", required: ["id", "name", "role", "shapeRefs", "method", "why", "material", "join", "toleranceMm", "outputs", "process", "costKRW", "timeHours"], properties: {
         id: { type: "string", description: "영문 소문자 id (예: body, lid, grip)" }, name: { type: "string", description: "보이는 이름 (예: 본체, 덮개)" }, role: { type: "string" },
-        shapeRefs: { type: "array", items: { type: "integer" }, description: "productForm.shape 인덱스 (0부터). 한 도형은 한 부위에만" },
+        shapeRefs: { type: "array", items: { type: "integer" }, description: "productForm.shape 인덱스 (0부터). 한 도형은 한 부위에만" }, mesh: meshRefJson,
         method: { type: "string", description: "print_fdm|print_resin|print_flex|resin_cast|soft_cast|pp_sheet|plastic_form|laser_cut|foam_board|fabric_sew|off_the_shelf|none, 또는 다른 방식의 이름(cnc, sheet_metal …). 다른 이름은 저장되지만 검사하지 않음으로 보인다. print_flex=말랑한 TPU 프린트, soft_cast=실리콘·우레탄 고무를 틀에 부어 만드는 말랑한 부품, plastic_form=1.5mm보다 두꺼운 PP 등 플라스틱 판을 자르고 열로 굽힘. 몸에 차거나 휘어야 하는 부위는 이 셋이나 fabric_sew로" },
         why: { type: "string", description: "왜 이 방식인지 (도구·예산·내구·외관)" },
         material: { type: "object", required: ["name", "thicknessMm"], properties: { name: { type: "string", description: "PLA, PETG, PP, 아크릴, MDF, 에폭시 레진 등" }, thicknessMm: { type: ["number", "null"], description: "벽·판 두께 mm. 프린트(말랑한 프린트 포함) 1.2 이상, PP 시트 0.3~1.5, 두꺼운 플라스틱 판(plastic_form) 1.5 초과 6 이하, 말랑한 주형은 꼭 넣기" }, color: { type: "string" }, finish: { type: "string" } } },
@@ -1620,7 +1601,10 @@ TOOLS.push(
       const project = await ownedProject(id, context);
       const { problems, warnings } = checkHousing(plan, project);
       if (problems.length) throw new ToolError(`하우징 계획을 저장하지 못했어요: ${problems.slice(0, 6).join(" / ")}`);
-      const saved = finalizeHousing(plan, project, warnings);
+      // 부위가 올린 파일을 가리키면 그 파일이 제작 파일이다: 산출물을 이은 뒤의 모습으로 셈한다
+      const linkedView = { ...project, housing: plan as HousingPlan, uploads: project.uploads?.map((u) => ({ ...u })) };
+      linkRegionMeshes(linkedView);
+      const saved = finalizeHousing(plan, linkedView, warnings);
       // 방식이 바뀌면 형태를 다시 확인하게 한다. 하우징에 붙어 있던 '다시 확인 필요'는 고쳐 다시 저장했으니 풀되, 아직 안 들어가는 부품이 있으면 남긴다
       const short = fitShortages(project.productForm, saved);
       const changed = housingChangeReasons(project.housing, saved);
@@ -1630,6 +1614,7 @@ TOOLS.push(
         const w = workflowFor(p);
         snapshot(p, "housing", "set_housing_plan", "하우징 바꾸기 전");
         p.housing = saved;
+        linkRegionMeshes(p);
         if (formRecheck && p.productForm) p.productForm = { ...p.productForm, recheck: formRecheck };
         if (p.buildPlan) p.buildPlan.fabrication = { needs3DPrint: saved.regions.some((r) => r.method === "print_fdm" || r.method === "print_resin" || r.method === "print_flex" || r.method === "resin_cast" || r.method === "soft_cast"), plan: saved.regions.map((r) => `${r.name}: ${fabLabel(r.method)}`).join(" / ") };
         const text = `하우징 제작 계획을 정했어요. ${saved.summary}\n${saved.regions.map((r) => `· ${r.name}: ${fabLabel(r.method)} (${r.material.name}${r.material.thicknessMm != null ? ` ${r.material.thicknessMm}mm` : ""})`).join("\n")}\n작업대의 '하우징'에서 부위별 파일(STL·전개도·재단)을 내려받을 수 있어요.${saved.risks.length ? `\n확인할 것: ${saved.risks.slice(0, 3).join(" / ").replace(/process에/g, "만드는 순서에")}` : ""}`;

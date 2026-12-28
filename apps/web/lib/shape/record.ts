@@ -1,7 +1,8 @@
 import { currentMockup, currentRecord } from "./current";
 import { z } from "zod";
-import type { MockupPart, MockupSolid, MockupSpec } from "../mockup";
-import type { LocalProject, ShapePart } from "../project-types";
+import { shapeBox, turnBox } from "../housing-geom";
+import { solidBox, type MockupPart, type MockupSolid, type MockupSpec } from "../mockup";
+import type { LocalProject, MeshRef, ShapePart } from "../project-types";
 
 // 외형 기록(shape record): 물건의 모양을 한 군데에만 적는다.
 //
@@ -50,8 +51,8 @@ export type ShapeShell =
   | { kind: "box"; size: Vec3; wall: number; floor: number; radius?: number; lid: number }
   /** 속이 빈 원통. 서 있다 */
   | { kind: "cylinder"; diameter: number; height: number; wall: number; floor: number; lid: number }
-  /** 사람이 올린 외형 파일이 곧 모양이다. size는 그 파일의 감싸는 크기 */
-  | { kind: "mesh"; uploadId: string; size: Vec3 };
+  /** 올린 외형 파일(uploadId)이나 대장이 만든 조각(pieceId)이 곧 모양이다. size는 돌리기 전 그 파일의 감싸는 크기, rotation은 가운데를 축으로 x·y·z 차례로 돌리는 각도 */
+  | { kind: "mesh"; uploadId?: string; pieceId?: string; size: Vec3; rotation?: Vec3 };
 
 export type ShapeBody = {
   id: string; name: string;
@@ -98,7 +99,7 @@ const OpeningInput = z.union([
 const ShellInput = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("box"), size: size3, wall: z.number().min(0.4).max(20), floor: z.number().min(0.4).max(20), radius: z.number().min(0).max(200).optional(), lid: z.number().min(0).max(20).default(0) }).strict(),
   z.object({ kind: z.literal("cylinder"), diameter: pos, height: pos, wall: z.number().min(0.4).max(20), floor: z.number().min(0.4).max(20), lid: z.number().min(0).max(20).default(0) }).strict(),
-  z.object({ kind: z.literal("mesh"), uploadId: z.string().min(1).max(80), size: size3 }).strict()
+  z.object({ kind: z.literal("mesh"), uploadId: z.string().min(1).max(80).optional(), pieceId: z.string().min(1).max(80).optional(), size: size3, rotation: z.tuple([z.number().min(-360).max(360), z.number().min(-360).max(360), z.number().min(-360).max(360)]).optional() }).strict()
 ]);
 export const BodyInput = z.object({
   id, name, unitIds: z.array(z.string().trim().min(1).max(60)).max(8).default([]),
@@ -117,6 +118,7 @@ export function buildShapeRecord(input: ShapeRecordInputT, now: string): { recor
     if (seen.has(b.id)) errors.push(`몸체 id ${b.id}가 겹쳐요.`); seen.add(b.id);
     const inner = new Set<string>();
     for (const x of [...b.items, ...b.openings]) { if (inner.has(x.id)) errors.push(`${b.name}: id ${x.id}가 겹쳐요.`); inner.add(x.id); }
+    if (b.shell.kind === "mesh" && !b.shell.uploadId && !b.shell.pieceId) errors.push(`${b.name}: mesh에는 uploadId나 pieceId를 넣어 주세요.`);
     if (b.shell.kind === "box" && b.shell.lid >= b.shell.size[2]) errors.push(`${b.name}: 뚜껑 두께가 전체 높이보다 커요.`);
   }
   if (errors.length) return { errors };
@@ -128,8 +130,11 @@ export function buildShapeRecord(input: ShapeRecordInputT, now: string): { recor
 const r1 = (n: number) => Math.round(n * 10) / 10;
 /** 몸체의 바깥 크기 [x, y, z] */
 export function outerSize(shell: ShapeShell): Vec3 {
+  if (shell.kind === "mesh") return span(turnBox({ min: shell.size.map((v) => -v / 2) as Vec3, max: shell.size.map((v) => v / 2) as Vec3 }, shell.rotation)).map((v) => Math.round(v * 100) / 100) as Vec3;
   return shell.kind === "cylinder" ? [shell.diameter, shell.diameter, shell.height] : shell.size;
 }
+/** mesh 껍데기가 가리키는 파일 */
+export const shellMesh = (shell: ShapeShell): MeshRef | null => (shell.kind !== "mesh" ? null : shell.pieceId ? { from: "piece", id: shell.pieceId } : shell.uploadId ? { from: "upload", id: shell.uploadId } : null);
 /** 안쪽 빈 자리: 크기와 바닥 높이(z0). 올린 파일은 알 수 없어 null */
 export function innerSpace(shell: ShapeShell): { size: Vec3; z0: number; round: boolean } | null {
   if (shell.kind === "mesh") return null;
@@ -157,7 +162,11 @@ export const lidPartId = (bodyId: string) => partId(bodyId, "lid");
 /** 몸체 하나의 껍데기·뚜껑을 정밀 목업 부위로. origin은 그 몸체를 놓을 자리 */
 export function bodyHousingParts(body: ShapeBody, origin: Vec3 = [0, 0, 0]): MockupPart[] {
   const s = body.shell;
-  if (s.kind === "mesh") return [];
+  if (s.kind === "mesh") {
+    // 파일을 돌려 놓으면 감싸는 높이가 달라진다: 돌린 뒤의 바닥이 몸체 바닥에 닿게 놓는다
+    const ref = shellMesh(s); if (!ref) return [];
+    return [{ id: shellPartId(body.id), name: body.name, group: "housing", basis: "design", color: body.color, solids: [{ shape: "mesh", ...ref, size: s.size, at: [origin[0], origin[1], origin[2] + (outerSize(s)[2] - s.size[2]) / 2], ...(s.rotation ? { turn: s.rotation } : {}) }] }];
+  }
   const [ox, oy, oz] = origin;
   const parts: MockupPart[] = [];
   const side = body.openings.filter((o): o is Extract<ShapeOpening, { offset: number }> => o.wall !== "top");
@@ -206,7 +215,11 @@ export function toMockupSpec(record: ShapeRecord, title = "외형 기록"): Mock
 /** 완성품 형태(ShapePart[])로. 하우징 계획이 가리키는 도형 목록을 이 기록에서 만든다: 몸체마다 도형 하나 */
 export function toProductShape(record: ShapeRecord): ShapePart[] {
   const place = layoutBodies(record.bodies);
-  return record.bodies.map((b) => ({ name: b.name, primitive: b.shell.kind === "cylinder" ? "cylinder" as const : "box" as const, size: outerSize(b.shell), position: place[b.id], ...(b.color ? { color: b.color } : {}) }));
+  return record.bodies.map((b) => {
+    const mesh = shellMesh(b.shell), at = place[b.id], turn = b.shell.kind === "mesh" ? b.shell.rotation : undefined;
+    if (mesh && b.shell.kind === "mesh") return { name: b.name, primitive: "box" as const, size: b.shell.size, position: [at[0], at[1], at[2] + (outerSize(b.shell)[2] - b.shell.size[2]) / 2] as Vec3, mesh, ...(turn ? { rotation: turn } : {}), ...(b.color ? { color: b.color } : {}) };
+    return { name: b.name, primitive: b.shell.kind === "cylinder" ? "cylinder" as const : "box" as const, size: outerSize(b.shell), position: place[b.id], ...(b.color ? { color: b.color } : {}) };
+  });
 }
 
 /** 조립 가이드가 읽는 줄: 몸체마다 무엇이 어디에 들어가는지 */
@@ -239,17 +252,7 @@ export function clusterBoxes(boxes: B3[], gap = 1): number[][] {
   return [...groups.values()];
 }
 
-function solidBounds(s: MockupSolid): B3 {
-  if (s.shape === "box" || s.shape === "hollowBox") {
-    const [x, y, z] = s.size; const turned = s.shape === "box" && (s.rotate === 90 || s.rotate === 270);
-    const [sx, sy] = turned ? [y, x] : [x, y];
-    return { min: [s.at[0] - sx / 2, s.at[1] - sy / 2, s.at[2]], max: [s.at[0] + sx / 2, s.at[1] + sy / 2, s.at[2] + z] };
-  }
-  const r = s.diameter / 2; const len = s.shape === "standoff" ? s.height : s.length; const axis = s.shape === "standoff" ? "z" : s.axis ?? "z";
-  if (axis === "z") return { min: [s.at[0] - r, s.at[1] - r, s.at[2]], max: [s.at[0] + r, s.at[1] + r, s.at[2] + len] };
-  return axis === "x" ? { min: [s.at[0] - len / 2, s.at[1] - r, s.at[2] - r], max: [s.at[0] + len / 2, s.at[1] + r, s.at[2] + r] } : { min: [s.at[0] - r, s.at[1] - len / 2, s.at[2] - r], max: [s.at[0] + r, s.at[1] + len / 2, s.at[2] + r] };
-}
-const partBounds = (p: MockupPart): B3 => p.solids.map(solidBounds).reduce(join);
+const partBounds = (p: MockupPart): B3 => p.solids.map(solidBox).reduce(join);
 const slug = (i: number) => `body${i + 1}`;
 const DEFAULT_WALL = 2;
 /** 이보다 얇게 튀어나온 것은 몸체가 아니라 겉의 무늬로 본다(mm) */
@@ -290,7 +293,7 @@ export function guessKind(name: string): ItemKind {
 
 function fromForm(shape: ShapePart[], units: string[], now: string, pieces?: Array<{ name: string; shapes: number[] }>): ShapeRecord | null {
   if (!shape.length) return null;
-  const boxes: B3[] = shape.map((s) => ({ min: [s.position[0] - s.size[0] / 2, s.position[1] - s.size[1] / 2, s.position[2]], max: [s.position[0] + s.size[0] / 2, s.position[1] + s.size[1] / 2, s.position[2] + s.size[2]] }));
+  const boxes: B3[] = shape.map(shapeBox);
   // 뽑을 조각이 정해져 있으면 그 조각대로 나눈다. 닿은 것끼리 묶으면 몸통이 받침에 묻혀 이름도 수도 만들기와 달라진다
   const owned = (pieces ?? []).filter((p) => p.shapes.length && p.shapes.every((i) => boxes[i]));
   const sets: Array<{ idx: number[]; name?: string }> = owned.length > 1 ? [...owned.map((p) => ({ idx: p.shapes, name: p.name })), ...boxes.flatMap((_, i) => (owned.some((p) => p.shapes.includes(i)) ? [] : [{ idx: [i] }]))] : clusterBoxes(boxes).map((idx) => ({ idx }));
@@ -301,7 +304,8 @@ function fromForm(shape: ShapePart[], units: string[], now: string, pieces?: Arr
     const s = span(g.box).map((v, k) => r1(v - main.size[k] <= SURFACE_MM ? main.size[k] : v)) as Vec3;
     const round = g.idx.length === 1 && main.primitive === "cylinder";
     const wall = Math.min(DEFAULT_WALL, Math.min(s[0], s[1], s[2]) / 4);
-    return { id: slug(gi), name: g.name || main.name || `몸체 ${gi + 1}`, unitIds: groups.length === units.length ? [units[gi]] : [], shell: round ? { kind: "cylinder", diameter: Math.min(s[0], s[1]), height: s[2], wall, floor: wall, lid: 0 } : { kind: "box", size: s, wall, floor: wall, lid: 0 }, items: [], openings: [], printable: true, count: 1, basis: "sketch", ...(main.color && /^#[0-9a-fA-F]{6}$/.test(main.color) ? { color: main.color } : {}) };
+    const mesh = g.idx.length === 1 ? main.mesh : undefined;
+    return { id: slug(gi), name: g.name || main.name || `몸체 ${gi + 1}`, unitIds: groups.length === units.length ? [units[gi]] : [], shell: mesh ? { kind: "mesh", ...(mesh.from === "piece" ? { pieceId: mesh.id } : { uploadId: mesh.id }), size: main.size, ...(main.rotation ? { rotation: main.rotation } : {}) } : round ? { kind: "cylinder", diameter: Math.min(s[0], s[1]), height: s[2], wall, floor: wall, lid: 0 } : { kind: "box", size: s, wall, floor: wall, lid: 0 }, items: [], openings: [], printable: true, count: 1, basis: "sketch", ...(main.color && /^#[0-9a-fA-F]{6}$/.test(main.color) ? { color: main.color } : {}) };
   });
   return { version: 1, bodies, updatedAt: now };
 }

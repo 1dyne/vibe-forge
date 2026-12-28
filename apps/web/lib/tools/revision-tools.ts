@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { MAX_FEATURES, MAX_INTERNALS, MAX_SHAPES } from "../limits";
+import { MockupSchema, productFormFields } from "../shape-schema";
+import { settleMockup, settleShapes } from "../shape-mesh";
 import { z } from "zod";
 import { blockingChecks, buildFromSubmission } from "../build-pipeline";
 import { checkProductForm } from "../form-check";
 import { mutateProject } from "../local-project-store";
 import { checkMockup, mockupBrief, type MockupSpec } from "../mockup";
-import type { ProductForm } from "../project-types";
+import type { ProductForm, ShapePart } from "../project-types";
 import { PROPOSAL_WHERE, RevisionError, createProposal, impactText, liveProposals, proposalSummary, type RevisionChanges } from "../revision";
 import { unrecordedPins } from "../carry-over";
 import { ToolError, kit, projectIdSchema, type ToolDefinition } from "../tool-kit";
@@ -28,38 +29,9 @@ export const GUIDE_SECTION = `## 제작 후 수정 (propose_design_change · lis
 - 하우징 제작 계획(set_housing_plan)과 조립 가이드(set_assembly_guide)는 수정안 없이도 다시 저장할 수 있다. 다만 사람이 이미 뽑았거나 조립한 것이 있으면, 무엇을 다시 해야 하는지 먼저 말한다.
 - 같은 항목의 수정안을 다시 내면 앞의 것은 자동으로 갈음된다. 진행 상황은 list_design_changes로 본다.`;
 
-const N = z.number().min(-500).max(500);
-const Vec3 = z.tuple([z.number().min(-400).max(400), z.number().min(-400).max(400), z.number().min(-50).max(400)]);
-const Size3 = z.tuple([z.number().min(0.5).max(400), z.number().min(0.5).max(400), z.number().min(0.5).max(400)]);
 // set_product_form이 받는 것과 같은 모양
 const ProductFormSchema = z.object({
-  summary: z.string().min(1).max(800),
-  answers: z.array(z.object({ question: z.string().min(1).max(200), answer: z.string().min(1).max(400) }).strict()).min(1).max(12),
-  shape: z.array(z.object({ name: z.string().min(1).max(60), primitive: z.enum(["box", "sphere", "cylinder", "cone"]), size: Size3, position: z.tuple([z.number().min(-400).max(400), z.number().min(-400).max(400), z.number().min(0).max(400)]), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional() }).strict()).min(1).max(MAX_SHAPES),
-  features: z.array(z.object({ name: z.string().min(1).max(60), kind: z.enum(["screen", "camera", "button", "speaker", "mic", "port", "light", "other"]), facing: z.enum(["front", "back", "top", "bottom", "left", "right"]), position: Vec3, size: z.tuple([z.number().min(0.5).max(300), z.number().min(0.5).max(300)]), linkedRef: z.string().max(16).optional() }).strict()).max(MAX_FEATURES),
-  internals: z.array(z.object({ ref: z.string().min(1).max(16), label: z.string().min(1).max(80), size: Size3, position: Vec3, catalogId: z.string().max(60).optional(), rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(), sizeBasis: z.enum(["card", "datasheet", "measured", "assumed"]).optional(), stackedWith: z.array(z.string().max(16)).max(4).optional() }).strict()).max(MAX_INTERNALS),
-  material: z.string().min(1).max(200)
-}).strict();
-
-// set_precise_mockup이 받는 것과 같은 모양
-const P = z.number().min(0.05).max(500);
-const V3 = z.tuple([N, N, N]);
-const Solid = z.discriminatedUnion("shape", [
-  z.object({ shape: z.literal("box"), size: z.tuple([P, P, P]), at: V3, rotate: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(), radius: z.number().min(0).max(100).optional() }).strict(),
-  z.object({ shape: z.literal("hollowBox"), size: z.tuple([P, P, P]), at: V3, wall: P, floor: P, radius: z.number().min(0).max(100).optional(), openings: z.array(z.object({ wall: z.enum(["front", "back", "left", "right"]), offset: N, bottom: z.number().min(0).max(500), width: P, height: P }).strict()).max(8).optional() }).strict(),
-  z.object({ shape: z.literal("cylinder"), diameter: P, length: P, at: V3, axis: z.enum(["x", "y", "z"]).optional() }).strict(),
-        z.object({ shape: z.literal("standoff"), diameter: P, hole: P, height: P, depth: P.optional(), at: V3 }).strict()
-]);
-const Rule = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("gap"), title: z.string().min(1).max(80), a: z.string().max(24), b: z.string().max(24), axis: z.enum(["x", "y", "z"]), min: z.number().min(0).max(200), max: z.number().min(0).max(200).optional() }).strict(),
-  z.object({ kind: z.literal("inside"), title: z.string().min(1).max(80), a: z.string().max(24), b: z.string().max(24), margin: z.number().min(0).max(50).optional() }).strict(),
-  z.object({ kind: z.literal("touch"), title: z.string().min(1).max(80), a: z.string().max(24), b: z.string().max(24), tolerance: z.number().min(0).max(5).optional() }).strict()
-]);
-const MockupSchema = z.object({
-  title: z.string().min(1).max(80), summary: z.string().min(1).max(800),
-  parts: z.array(z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,23}$/), name: z.string().min(1).max(40), group: z.enum(["housing", "measured", "keepout"]), basis: z.enum(["measured", "datasheet", "assumed", "design"]), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), note: z.string().max(200).optional(), explode: V3.optional(), catalogId: z.string().max(40).optional(), solids: z.array(Solid).min(1).max(12), cuts: z.array(z.discriminatedUnion("shape", [z.object({ shape: z.literal("box"), size: z.tuple([P, P, P]), at: V3, rotate: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional() }).strict(), z.object({ shape: z.literal("cylinder"), diameter: P, length: P, at: V3, axis: z.enum(["x", "y", "z"]).optional() }).strict()])).max(24).optional() }).strict()).min(1).max(40),
-  mates: z.array(z.tuple([z.string().max(24), z.string().max(24)])).max(40).optional(),
-  rules: z.array(Rule).max(40).optional()
+  ...productFormFields, shape: productFormFields.shape.min(1)
 }).strict();
 
 const Input = z.object({
@@ -109,13 +81,16 @@ export const tools: ToolDefinition[] = [
         changes.build = build;
       }
       if (parsed.changes.productForm) {
-        const form = { ...parsed.changes.productForm, updatedAt: new Date().toISOString() } as ProductForm;
+        const settled = settleShapes(project, parsed.changes.productForm.shape as ShapePart[]);
+        found.push(...settled.notes);
+        const form = { ...parsed.changes.productForm, shape: settled.shape, updatedAt: new Date().toISOString() } as ProductForm;
         const blocked = checkProductForm(form).filter((f) => f.severity === "blocked");
         found.push(...blocked.map((f) => f.message));
         changes.productForm = form;
       }
       if (parsed.changes.preciseMockup) {
-        const spec = parsed.changes.preciseMockup as MockupSpec;
+        const { spec, notes } = settleMockup(project, parsed.changes.preciseMockup as MockupSpec);
+        found.push(...notes);
         const ids = spec.parts.map((p) => p.id);
         if (new Set(ids).size !== ids.length) throw new ToolError("정밀 목업의 부품 id가 겹쳐요. 부품마다 다른 id를 써주세요.");
         const unknown = [...(spec.mates ?? []).flat(), ...(spec.rules ?? []).flatMap((r) => [r.a, r.b])].filter((id) => !ids.includes(id));
