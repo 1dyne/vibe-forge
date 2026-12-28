@@ -317,7 +317,9 @@ export type TroubleCard = { id: string; symptom: string; check: string; expected
 export type AssemblyOp =
   | { op: "solder"; joints: string[]; side: "top" | "bottom" }
   | { op: "trim"; refs: string[] }
-  | { op: "check"; how: "look" | "continuity" | "power_on"; targets: string[]; expected: string };
+  | { op: "check"; how: string; targets: string[]; expected: string }
+  /** 그 밖의 동작 (예: 구부리기, 감기). 3D에서는 다루는 것을 짚고 글로 알려 준다 */
+  | { op: "other"; name: string; targets: string[]; note: string };
 export type AssemblyStep = { title: string; action: string; place: string[]; wires: AssemblyWire[]; check: string; cards: TroubleCard[]; ops?: AssemblyOp[];
   /** 미리 해 둔 단계 (예: 납땜을 끝내서 가져온 부품). 작업대에서 화면을 따라 하지 않고 바로 완료로 넘길 수 있다 */
   prepared?: boolean;
@@ -331,7 +333,8 @@ export type AssemblyStep = { title: string; action: string; place: string[]; wir
   unit?: string };
 export type AssemblyGuide = {
   stage: string;
-  base: { name: string; kind: "breadboard" | "board" | "stack" | "perfboard"; width: number; height: number };
+  /** 놓는 바닥. kind는 자유롭게 적는다(breadboard·perfboard는 구멍을 그린다). 기판이 없는 조립이면 서버가 "desk"(책상 위)로 채운다 */
+  base: { name: string; kind: string; width: number; height: number };
   parts: AssemblyPart[];
   steps: AssemblyStep[];
   updatedAt: string;
@@ -341,7 +344,7 @@ export type AssemblyReport = { step: number; cardId: string | null; text: string
 // Finer steps for one assembly step, generated on request and checked so
 // they never add parts, pins, connections or invented measurements.
 export type AssemblySubstep = { id: string; order: number; action: string; materials: string[]; tools: string[]; quantity: number | null; repeatCount: number; targetRefs: string[]; targetPins: string[]; caution: string; doneWhen: string; checkMethod: string };
-export type AssemblyDetail = { step: number; level: "normal" | "beginner" | "micro"; basis: string; substeps: AssemblySubstep[]; createdAt: string };
+export type AssemblyDetail = { step: number; level: "normal" | "beginner" | "micro"; basis: string; substeps: AssemblySubstep[]; /** 저장은 했지만 사람에게 알려 줄 것 (계산과 다른 선 길이 등) */ notes?: string[]; createdAt: string };
 export type AssemblyRequest = { step: number; level: "beginner" | "micro"; requestedAt: string; doneAt: string | null };
 
 // What Claude is doing right now, shown live on the dashboard.

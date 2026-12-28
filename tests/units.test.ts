@@ -470,8 +470,8 @@ describe("끝까지: 회로 → 장치별 코드와 설정 묶음 → 장치별 
     const step1 = { unit: "motor", title: "모터 보드만: 드라이버 잇고 혼자 확인", action: "모터 보드의 **D25 → AIN1**, **D26 → AIN2**를 잇고, 모터 보드만 USB로 노트북에 꽂아 바퀴가 도는지 봐요.", place: ["MCU1", "DRV1"], wires: [{ from: "MCU1.D25", to: "DRV1.AIN1", color: "#2e7fd6" }, { from: "MCU1.D26", to: "DRV1.AIN2", color: "#2e9e5b" }], check: "명령을 보내면 바퀴가 돈다", cards: [{ symptom: "바퀴가 안 돈다", check: "드라이버의 VM에 전지 전압이 오는지 재요", expected: "7~8.4V", ifNot: "스위치와 전원선을 다시 봐요." }] };
     const step2 = { unit: "pi", title: "리눅스 컴퓨터만: 켜고 원격 접속 확인", action: "컴퓨터를 **위층 판**에 올리고, 설정 묶음의 점검표대로 혼자 켜서 접속되는지 봐요.", place: ["PI1"], wires: [], check: "원격 접속이 된다", cards: [] };
     const step3 = { unit: "link", title: "둘을 잇기", action: "두 장치의 전원을 뺀 채로 **USB 선**으로 컴퓨터와 모터 보드를 이어요.", place: [], wires: [], check: "컴퓨터에서 모터 보드가 보인다", cards: [], requires: [1, 2] };
-    expect(await s.rejected("set_assembly_guide", guide([step1, { ...step3, requires: [1] }, { ...step2 }]))).toContain("뒤에 있어요");
-    expect(await s.rejected("set_assembly_guide", guide([step1, step2].map(({ unit: _u, ...x }) => x)))).toContain("어느 장치의 것인지");
+    expect(s.text(await s.ok("set_assembly_guide", guide([step1, { ...step3, requires: [1] }, { ...step2 }])))).toContain("뒤에 있어요");
+    expect(s.text(await s.ok("set_assembly_guide", guide([step1, step2].map(({ unit: _u, ...x }) => x))))).toContain("어느 장치의 것인지");
     await s.ok("set_assembly_guide", guide([step1, step2, step3]));
 
     // 펌웨어 설명과 올린 기록: 장치를 골라야 하고, 장치마다 따로 남는다

@@ -468,7 +468,7 @@ function electronicsFromAssembly(project: P, ctx: StepContext): GuideStep[] {
     if (s.wires.some((w) => w.from.split(".")[0] !== w.to.split(".")[0])) return false;
     const acts = s.actions ?? [];
     if (acts.some((a) => a.kind === "wire" || a.kind === "solder" || a.kind === "flash" || a.kind === "measure")) return false;
-    if (acts.some((a) => a.kind === "dry_fit" || a.kind === "cut" || a.kind === "join" || a.kind === "close" || regionIds.has(a.target) || (a.onto != null && (regionIds.has(a.onto) || (a.onto === "base" && guide.base.kind !== "breadboard"))))) return true;
+    if (acts.some((a) => a.kind === "dry_fit" || a.kind === "cut" || a.kind === "join" || a.kind === "close" || regionIds.has(a.target) || (a.onto != null && (regionIds.has(a.onto) || (a.onto === "base" && guide.base.kind !== "breadboard" && guide.base.kind !== "desk"))))) return true;
     const text = `${s.title} ${s.action} ${(s.easy ?? []).join(" ")}`;
     // 놓는 것도 잇는 것도 없이 코드를 올리고 시켜 보는 단계는 몸체 조립이 아니다("모두 함께 반응: 머리를 쓰다듬고 …"에 부위 이름이 나와도)
     if (!s.place.length && !acts.length && TRYING.test(text) && !BODY_WORDS.test(text.replace(/몸통|몸체/g, ""))) return false;

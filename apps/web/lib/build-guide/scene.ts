@@ -70,7 +70,7 @@ export type BuildScene = {
   kit: BenchKit | null;
   steps: Record<string, StepScene>;
   /** 평면 그림의 받침과 부품 자리 */
-  board: { base: { kind: "breadboard" | "board" | "stack" | "perfboard" | "canvas"; width: number; height: number }; parts: FlatPart[] } | null;
+  board: { base: { kind: string; width: number; height: number }; parts: FlatPart[] } | null;
   /** 몸에 차는 물건인지 */
   wearable: boolean;
   /** 하우징에 들어가는 부품(실제 크기 mm: 가로·세로·높이). 외형 기록에 부품 자리가 없을 때 넣어 보인다 */

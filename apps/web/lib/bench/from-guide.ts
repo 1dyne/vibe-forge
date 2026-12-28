@@ -76,21 +76,28 @@ export function guideToKit(project: LocalProject): BenchKit | null {
   }
 
   const netKind = (a: string, b: string) => nets.find((n) => n.members.includes(a) || n.members.includes(b))?.kind;
+  const hasPart = (end: string) => placed.some((p) => p.ref === end.split(".")[0]);
   const steps: BenchStep[] = guide.steps.map((s, i) => {
     const ops: BenchOp[] = [];
     if (i === 0) ops.push({ op: "place", ref: baseRef, at: [0, -6] });
-    for (const ref of s.place) ops.push({ op: "seat", ref, onto: baseRef });
+    for (const ref of s.place) if (hasPart(ref)) ops.push({ op: "seat", ref, onto: baseRef });
     for (const w of s.wires) {
+      if (!hasPart(w.from) || !hasPart(w.to)) continue; // 가이드에 없는 부품의 선은 글로만 보인다(검사 결과에 나온다)
       const kind = netKind(w.from, w.to);
       ops.push({ op: "jumper", from: w.from, to: w.to, color: kind === "power" ? "#d8322a" : kind === "ground" ? "#1c1c1e" : w.color, label: w.label });
     }
     const explicit = s.ops ?? [];
-    for (const o of explicit) ops.push(o.op === "solder" ? { op: "solder", joints: o.joints, side: o.side } : o.op === "trim" ? { op: "trim", refs: o.refs } : { op: "check", how: o.how, targets: o.targets, expected: o.expected });
+    for (const o of explicit) {
+      if (o.op === "solder") { const joints = o.joints.filter(hasPart); if (joints.length) ops.push({ op: "solder", joints, side: o.side }); }
+      else if (o.op === "trim") { const refs = o.refs.filter(hasPart); if (refs.length) ops.push({ op: "trim", refs }); }
+      // 3D가 모르는 동작과 확인 방법은 다루는 것을 짚고 글로 알려 준다
+      else { const targets = o.targets.filter(hasPart); ops.push({ op: "check", how: o.op === "check" && (o.how === "continuity" || o.how === "power_on") ? o.how : "look", targets: targets.length ? targets : [baseRef], expected: o.op === "check" ? o.expected : [o.name, o.note].filter(Boolean).join(": ") }); }
+    }
     if (solderAll && !explicit.some((o) => o.op === "solder") && s.wires.length) {
-      const joints = [...new Set(s.wires.flatMap((w) => [w.from, w.to]))];
+      const joints = [...new Set(s.wires.flatMap((w) => [w.from, w.to]).filter(hasPart))];
       ops.push({ op: "solder", joints, side: "top" });
     }
-    if (!ops.length) ops.push({ op: "check", how: "look", targets: s.place.length ? s.place : [baseRef], expected: s.check });
+    if (!ops.length) ops.push({ op: "check", how: "look", targets: s.place.some(hasPart) ? s.place.filter(hasPart) : [baseRef], expected: s.check });
     const solders = ops.some((o) => o.op === "solder");
     const phase: BenchStep["phase"] = solders ? "납땜" : s.wires.length ? "전선" : s.place.length ? "꽂기" : "검사";
     const firstWire = s.wires[0];
