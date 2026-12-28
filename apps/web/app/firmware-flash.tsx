@@ -109,7 +109,7 @@ export function FirmwareFlash({ project, onAction, busy }: { project: LocalProje
     <p className="fw-unit-role"><b>{unit.name}</b> · {unit.role}</p>
     {unit.count > 1 && <div className="fw-unit-one"><label>어느 한 대에 올리나요? <select value={instance ?? ""} onChange={(e) => setOne({ ...one, [unit.id]: e.target.value })}>{unit.instances.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}</select></label>
       <ul>{unit.instances.map((i) => { const done = [...firmwareOf(project).flashes].reverse().find((f) => f.ok && f.unitId === unit.id && f.instance === i.id); return <li key={i.id} className={done ? "done" : ""}>{done ? "✓" : "…"} {i.label}{Object.keys(i.settings).length > 0 && <small> ({Object.entries(i.settings).map(([k, v]) => `${k}=${v}`).join(", ")})</small>} {done ? `올림${done.version ? ` v${done.version}` : ""}` : "아직 안 올림"}</li>; })}</ul>
-      <p className="muted">코드는 한 벌이에요. 고른 한 대의 번호는 여기서 올릴 때 달그락이 넣어요. 파일로 직접 옮길 때만 <code>unit_config</code> 파일의 번호를 바꿔요.</p></div>}
+      <p className="muted">{unit.platform === "arduino" ? <>코드는 한 벌이에요. 여기서 올리면 번호가 저절로 들어가요. 다른 프로그램으로 직접 올릴 때만 <code>unit_config</code> 파일의 번호를 바꿔요.</> : <>코드는 한 벌이에요. 올리기 전에 <code>unit_config</code> 파일에서 이 한 대의 번호만 바꿔요.</>}</p></div>}
     {unit.platform === "arduino"
       ? <FlashOne key={`${unit.id}:${instance ?? ""}`} project={project} onAction={onAction} busy={busy} unit={unit} instance={instance} />
       : <CopyUpload key={`${unit.id}:${instance ?? ""}`} project={project} unit={unit} unitId={split ? unit.id : null} instance={instance} />}
@@ -192,7 +192,7 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
   async function startCompile() {
     binary.current = null;
     setCompile({ ...idleCompile, state: "sending" });
-    const r = await fetch("/api/helper/compile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project.id, ...(unitId ? { unitId } : {}), ...(unitId && instance ? { instance } : {}) }) });
+    const r = await fetch("/api/helper/compile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project.id, ...(unitId ? { unitId } : {}), ...(instance ? { instance } : {}) }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { setCompile({ ...idleCompile, state: "failed", problems: [{ file: null, line: null, raw: "", plain: j.error ?? "펌웨어 만들기를 시작하지 못했어요.", next: "잠시 뒤 다시 눌러 주세요." }] }); return; }
     setCompile({ ...idleCompile, state: "compiling", version: j.version ?? null, status: [j.by === "server" ? "서버에서 펌웨어를 만들고 있어요. 기다려 주세요." : "연결 앱에게 맡겼어요. 기다려 주세요."] });

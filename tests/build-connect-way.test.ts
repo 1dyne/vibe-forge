@@ -54,7 +54,10 @@ describe.each([["장치 여럿", false], ["보드 하나", true]])("바로 납�
 
 describe("고르기", () => {
   it("같은 것 여러 대는 한 대를 끝낸 뒤 나머지를 하고, 서로 잇기도 남는다", () => {
-    const list = steps(soldered()); expect(list.filter((s) => baseId(s.id) === "again").map((s) => s.unit?.instance)).toEqual(["2", "3"]);
+    // 나머지 두 대는 카드 한 장으로 되풀이하고, 코드는 한 대씩이다
+    const list = steps(soldered()), rest = list.filter((s) => s.id.endsWith("@node#rest"));
+    expect(rest).toHaveLength(1); expect(rest[0].repeat!.units.map((u) => u.key)).toEqual(["node#2", "node#3"]); expect(list.indexOf(rest[0])).toBeGreaterThan(list.findLastIndex((s) => s.unit?.id === "node" && s.unit.instance === "1"));
+    expect(list.filter((s) => baseId(s.id) === "flash" && s.unit?.id === "node").map((s) => s.unit?.instance)).toEqual(["1", "2", "3"]);
     expect(list.some((s) => s.unit?.id === "link" && /무선으로/.test(s.title))).toBe(true);
   });
   it("대장이 설계도에 solder라고 적어도 같은 단계가 나온다", () => {

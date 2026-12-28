@@ -4,7 +4,7 @@ import { z } from "zod";
 import { MAX_ASSEMBLY_STEPS } from "../../../../../lib/limits";
 import { ensureBuildGuide } from "../../../../../lib/build-guide";
 import { ProfileSchema } from "../../../../../lib/profile-schema";
-import { getMakerProfile, getProject, mutateProject, saveMakerProfile } from "../../../../../lib/local-project-store";
+import { annotateProject, getMakerProfile, getProject, mutateProject, saveMakerProfile } from "../../../../../lib/local-project-store";
 import { hasValidOrigin } from "../../../../../lib/request-security";
 import { canAccess, getViewer, notFound, ownerIdOf, unauthorized, withViewerVault } from "../../../../../lib/viewer";
 import { withHardwareLead, AGENTS, emptyProfile, transition, workflowFor } from "../../../../../lib/workflow";
@@ -12,6 +12,7 @@ import { approvedCad, blockingChecks } from "../../../../../lib/build-pipeline";
 import { pushActivity, recordAssembly, resetStage } from "../../../../../lib/mcp-tools";
 import type { DevProfile, MakerProfile } from "../../../../../lib/project-types";
 import { normalizeDevProfile } from "../../../../../lib/dev-handoff";
+import { POWER_CARD, ensurePowerCard, powerUndecided } from "../../../../../lib/power-switch";
 import { confirmSafety, pendingSafety } from "../../../../../lib/safety";
 import { validateLog } from "../../../../../lib/contract";
 import { snapshot, RESTORABLE, FIELD_LABEL } from "../../../../../lib/history";
@@ -78,6 +79,11 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
     // 출력·제작으로 넘어가는 문: 형태가 임시(부품만)이거나 '다시 확인 필요'가 남아 있으면 3D 승인을 받지 않는다
     if (input.action === "approve_mockup" && fabricationBlockers(project).length) {
       return NextResponse.json({ error: `아직 빌드를 시작할 수 없어요. ${fabricationBlockers(project).join(" ")} ${fabricationNext(project)}` }, { status: 409 });
+    }
+    // 전지를 쓰는데 어떻게 끌지 정하지 않았으면 회로를 확정하지 않는다: 스위치는 회로·하우징·조립 순서를 함께 바꾼다 (lib/power-switch.ts)
+    if ((input.action === "approve_circuit" || input.action === "enter_workshop") && powerUndecided(project)) {
+      if (!project.board?.cards.some((c) => c.id === POWER_CARD)) await annotateProject(id, (p) => { ensurePowerCard(p); });
+      return NextResponse.json({ error: "전지를 어떻게 끌지 먼저 골라 주세요. '전원 끄는 법' 카드에 있어요.", code: "power_undecided" }, { status: 409 });
     }
     // 대장간 문: 필수 안전 항목(리튬·220V·드론·몸에 차는 것 등)과 위험 항목을 사람이 확인해야 열린다.
     // 안전 검토 기록이 없어도, AI가 '괜찮음'으로 적었어도 필수 항목은 사람의 확인이 있어야 한다.

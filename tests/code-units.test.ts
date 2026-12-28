@@ -9,11 +9,12 @@ import { createWorker } from "../services/compile-worker/src/server";
 import { callTool, TOOLS } from "../apps/web/lib/mcp-tools";
 import { GET as codeGet } from "../apps/web/app/api/code/[projectId]/route";
 import { GET as compileGet, POST as compilePost } from "../apps/web/app/api/code/[projectId]/compile/route";
+import { POST as flashPost } from "../apps/web/app/api/helper/compile/route";
 import { GET as zipGet } from "../apps/web/app/api/code/[projectId]/zip/route";
 import { POST as workflowPost } from "../apps/web/app/api/projects/[id]/workflow/route";
 import { resetCompileCounters } from "../apps/web/lib/code-space/compile";
 import { setCompileRunner, type RunRequest, type RunResult } from "../apps/web/lib/code-space/compiler";
-import { resetCompileRelay } from "../apps/web/lib/firmware-flash";
+import { compileRunning, resetCompileRelay } from "../apps/web/lib/firmware-flash";
 import { resetHelperRelay } from "../apps/web/lib/helper-relay";
 import { getProject, mutateProject } from "../apps/web/lib/local-project-store";
 import { resetRateLimits } from "../apps/web/lib/rate-limit";
@@ -192,6 +193,14 @@ describe("스펙 1 · 장치마다 폴더와, 제 보드 기준의 시작 파일
     expect(code.pickUnit).toBe(false);
     expect(code.layout).toContain("5대, 코드는 한 벌");
     expect(text(list)).toContain("(5대, 코드는 한 벌)");
+  });
+
+  it("올리는 한 대를 고르면 그 번호로 컴파일하고, 저장된 코드는 그대로다", async () => {
+    const t = await tracker("트래커 번호"); await t.tool("code_list"); await t.approve(); const seen = fakeCompiler(); let at = 0;
+    const config = () => seen[at].files.find((f) => f.name === "unit_config.h")!.content, flash = (instance?: string) => flashPost(t.s.req("/api/helper/compile", { projectId: t.projectId, unitId: "node", ...(instance ? { instance } : {}) }));
+    const ids = (await t.s.read(t.projectId))!.build!.blueprint.units![0].instances.map((i) => i.id);
+    for (const [n, one] of [[0, ids[0]], [3, ids[3]]] as const) { const r = await flash(one), body = await r.json(); expect(r.status, JSON.stringify(body)).toBe(200); expect(body.numbered).toBe(true); await vi.waitFor(() => expect(seen.length).toBe(at + 1)); expect(config()).toContain(`#define UNIT_INDEX ${n} `); at++; await vi.waitFor(async () => expect(compileRunning(t.projectId)).toBeFalsy()); }
+    expect(text(await t.tool("code_read", { path: "units/node/unit_config.h" }))).toContain("#define UNIT_INDEX 0");
   });
 
   it("이행: 장치를 따로 적지 않은 예전 프로젝트는 지금 모양 그대로다", async () => {

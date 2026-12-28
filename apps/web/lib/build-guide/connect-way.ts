@@ -61,5 +61,7 @@ export function carryResults(state: GuideState, way: ConnectWay): GuideState {
   const [from, to] = way === "solder" ? ["real:", "bread:"] : ["bread:", "real:"], results: GuideState["results"] = {};
   for (const [k, r] of Object.entries(state.results)) if (JOINING.test(k)) results[to + k] = r; else if (k.startsWith(from) && JOINING.test(k.slice(from.length))) results[k.slice(from.length)] = r; else if (!(k in results)) results[k] = r;
   const rename = (id: string) => (id.startsWith(from) ? id.slice(from.length) : JOINING.test(id) ? to + id : id);
-  return { ...state, results, fixes: state.fixes.map((f) => ({ ...f, beforeId: rename(f.beforeId) })), stuck: state.stuck.map((x) => ({ ...x, stepId: rename(x.stepId) })) };
+  // 단계 안에서 하나씩 끝낸 자리도 같은 규칙으로 이름이 바뀐다 (solder-plan.ts의 renameJoin)
+  const ticks = Object.fromEntries(Object.entries(state.ticks ?? {}).map(([k, v]) => { const [, head, id] = /^(hole:|cut:)?(.*)$/.exec(k)!; return [head ? head + (id.startsWith(from) ? id.slice(from.length) : id.startsWith(to) ? id : to === "real:" ? to + id : id) : k, v]; }));
+  return { ...state, ...(state.ticks ? { ticks } : {}), results, fixes: state.fixes.map((f) => ({ ...f, beforeId: rename(f.beforeId) })), stuck: state.stuck.map((x) => ({ ...x, stepId: rename(x.stepId) })) };
 }

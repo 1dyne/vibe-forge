@@ -385,7 +385,7 @@ function CompilePane({ project, screen, unit, base, connectorOnly, onOpen, onPro
     <ol className="code-plain-steps"><li>아래 ‘확인’을 눌러요.</li><li>고칠 곳이 나오면 대장에게 그대로 말해요.</li><li>통과하면 만들기 탭의 ‘코드 올리기’ 단계를 따라 해요.</li></ol>
     <details className="code-more"><summary>자세히</summary>
     <dl className="code-facts">
-      {unit && <><dt>장치</dt><dd>{unit.name}{unit.count > 1 ? ` · 같은 것 ${unit.count}대 (코드는 한 벌이고, 올리기 전에 unit_config.h의 UNIT_INDEX만 그 한 대의 번호로 바꿔요)` : ""}</dd></>}
+      {unit && <><dt>장치</dt><dd>{unit.name}{unit.count > 1 ? ` · 같은 것 ${unit.count}대 (코드는 한 벌이고, 만들기에서 올리면 한 대마다 번호(UNIT_INDEX)가 저절로 들어가요)` : ""}</dd></>}
       <dt>보드</dt><dd>{board ? board.boardName : unit ? `${unit.board} (달그락이 컴파일할 줄 아는 보드 목록에 없어요. 회로의 보드를 부품 카드에 있는 보드로 맞춰 주세요.)` : "아직 몰라요. 회로에 보드가 정해지면 컴파일할 수 있어요."}</dd>
       <dt>코드 파일</dt><dd>{firmware ? <button type="button" className="link-btn" onClick={() => onOpen(firmware)}>{firmware}</button> : "아직 없어요"}{version ? ` · v${version}` : ""}</dd>
       <dt>바꾸는 곳</dt><dd>{compiler.available ? `쓸 수 있어요${compiler.cores.length && compiler.isolation !== "test" ? ` (보드 종류: ${compiler.cores.join(", ")})` : ""}` : `${compiler.reason ?? "지금은 쓸 수 없어요."} 내 컴퓨터에서 달그락 연결 앱을 켜면 그쪽에서 컴파일해요.`}</dd>
@@ -424,7 +424,7 @@ function CompilePane({ project, screen, unit, base, connectorOnly, onOpen, onPro
           <p>{board.usbPlug}</p>
           <button type="button" disabled={flash.state === "flashing"} onClick={() => void connect()}>① 보드 연결하기</button>{portReady && <span className="code-good">연결됐어요</span>}
           {needInstance && <label className="code-instance">어느 한 대에 올리나요? <select aria-label="올릴 한 대" value={instance} onChange={(e) => setInstance(e.target.value)}><option value="">골라 주세요</option>{unit!.instances.map((i, n) => <option key={i.id} value={i.id}>{i.label} (UNIT_INDEX {n})</option>)}</select></label>}
-          {needInstance && <p className="muted">컴파일하기 전에 unit_config.h의 UNIT_INDEX를 이 한 대의 번호로 바꿨는지 확인해 주세요. 번호가 같으면 두 대가 같은 장치인 척해요.</p>}
+          {needInstance && <p className="muted">여기서는 코드에 적힌 번호 그대로 올라가요. 만들기의 &#39;코드 올리기&#39;에서 올리면 한 대마다 번호가 저절로 들어가요.</p>}
           <button type="button" className="primary" disabled={!portReady || flash.state === "flashing" || (needInstance && !instance)} onClick={() => void upload()}>② 보드에 올리기</button>
           {flash.state === "flashing" && <div className="fw-progress" role="progressbar" aria-valuenow={flash.percent} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${flash.percent}%` }} /><span>{flash.percent}% 올리는 중… 케이블을 건드리지 마세요</span></div>}
           {flash.state === "done" && <p className="code-good" role="status">다 올렸어요. 보드의 동작과 시리얼 줄은 ‘테스트’ 문서의 시리얼 창에서 확인해 주세요.</p>}

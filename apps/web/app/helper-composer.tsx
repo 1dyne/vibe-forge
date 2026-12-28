@@ -97,7 +97,9 @@ function CopyRow({ text }: { text: string }) {
   return <span className="copy-row"><code>{text}</code><button type="button" className="copy-button" onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }); }}>{done ? "복사됨" : "복사"}</button></span>;
 }
 
-export default function HelperComposer({ project, channel, speaker, placeholder, suggestion, onProject, onLive, onTurnEnd, offlineOk = false, send = null, onConnect, onPlan, onPath, onActive, onCost, onJo, draft = null, costNote = null, compact = false }: {
+export default function HelperComposer({ project, channel, speaker, placeholder, suggestion, onProject, onLive, onTurnEnd, offlineOk = false, send = null, onConnect, onPlan, onPath, onActive, onCost, onJo, draft = null, costNote = null, compact = false, onBehind = null }: {
+  /** '펌웨어 작업 중' 줄을 누르면 그 달그락의 채팅을 연다. 휴대폰에서 프로젝트 목록을 열지 않고도 보는 길 */
+  onBehind?: (() => void) | null;
   /** 휴대폰: 입력창 아래의 연결·권한 안내를 한 줄로 접는다 */
   compact?: boolean;
   /** 보내기 전에 보이는 한 줄: 이 답이 무거운 턴일 때의 예상 비용과 시간(첫 질문에 답하면 분석이 이어진다) */
@@ -461,7 +463,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     {terminal && <TerminalHelp command={terminal} onClose={() => setTerminal(null)} />}
     {error && <p role="alert" className="helper-live-error">{error.message} {error.usage && <a href={USAGE_URL} target="_blank" rel="noreferrer noopener">사용량 관리</a>} <button type="button" onClick={() => setError(null)}>닫기</button></p>}
     {costNote && !busy && <p className="composer-cost" data-cost-note>{costNote}</p>}
-    {(() => { const label = behindLabel(status.behind ?? [], project?.id); return label && <p className="composer-cost behind-now" role="status" title="달그락이 뒤에서 하는 일이에요. 그동안에도 대장과 이야기할 수 있어요.">{label}</p>; })()}
+    {(() => { const label = behindLabel(status.behind ?? [], project?.id); if (!label) return null; const title = "달그락이 뒤에서 하는 일이에요. 그동안에도 대장과 이야기할 수 있어요."; return onBehind ? <button type="button" className="composer-cost behind-now" title={title} aria-label={`${label} · 채팅 보기`} onClick={onBehind}>{label}</button> : <p className="composer-cost behind-now" role="status" title={title}>{label}</p>; })()}
     <form className="composer helper-composer" onSubmit={submit} onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void addFiles(e.dataTransfer.files); } }}>
       {photos.length > 0 && <div className="photo-strip">{photos.map((photo, index) => <span key={index} className="photo-chip"><img src={photo.dataUrl} alt={photo.name} /><button type="button" aria-label={`${photo.name} 빼기`} onClick={() => setPhotos((before) => before.filter((_, i) => i !== index))}>×</button></span>)}</div>}
       {(files.length > 0 || docs.length > 0) && <div className="file-strip">{files.map((file, index) => <span key={`t${index}`} className="file-chip"><b>{file.name}</b><button type="button" aria-label={`${file.name} 빼기`} onClick={() => setFiles((before) => before.filter((_, i) => i !== index))}>×</button></span>)}{docs.map((doc, index) => <span key={`d${index}`} className="file-chip"><b>{doc.name}</b><button type="button" aria-label={`${doc.name} 빼기`} onClick={() => setDocs((before) => before.filter((_, i) => i !== index))}>×</button></span>)}</div>}

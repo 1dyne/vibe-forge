@@ -123,7 +123,9 @@ export function findingsOf(project: P, base: GuideStep[], steps: GuideStep[], st
 /** 서버가 만든 단계에 고친 것을 얹는다. 고친 것이 없으면 받은 목록 그대로 돌려준다 */
 export function applyEdits(project: P, base: GuideStep[], state: Pick<GuideState, "edits" | "overrides"> | undefined): { steps: GuideStep[]; findings: GuideFinding[] } {
   let steps = base;
-  for (const e of state?.edits ?? []) steps = applyEdit(project, steps, e);
+  // 선 하나 한 단계이던 때에 고친 것: 그 단계는 묶음 안에 들어갔다. 다시 얹으면 같은 선을 두 번 납땜하게 된다
+  const absorbed = new Set(base.flatMap((s) => s.was ?? []).filter((id) => !base.some((s) => s.id === id)));
+  for (const e of state?.edits ?? []) if (e.op === "add" || !absorbed.has(e.id)) steps = applyEdit(project, steps, e);
   // 더한 단계의 도구도 꺼내 놓을 것에 있다
   if (steps !== base) { const tools = steps.filter((s) => s.keep).flatMap((s) => s.tools); steps = steps.map((s) => (s.id === "prepare" && tools.some((t) => !s.tools.includes(t)) ? { ...s, tools: [...new Set([...s.tools, ...tools])] } : s)); }
   return { steps, findings: findingsOf(project, base, steps, state) };

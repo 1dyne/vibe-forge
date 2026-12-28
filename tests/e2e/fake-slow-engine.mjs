@@ -28,16 +28,19 @@ out({ type: "system", subtype: "init", session_id: at("--session-id") ?? "s" });
 
 const slowWork = async (card) => {
   await tool("report_progress", { now: "모터 코드를 쓰는 중", plan: [{ label: "모터", status: "doing" }, { label: "확인", status: "todo" }] }).catch(() => {});
-  const end = Date.now() + work; let n = 0; const notes = ["코드를 채웠어요. ", "컴파일이 되는지 볼게요. ", "기다리는 동안 설명을 남길게요. "];
+  const end = Date.now() + (card === "fw" ? work : Math.min(work, 6000)); let n = 0; const notes = ["코드를 채웠어요. ", "컴파일이 되는지 볼게요. ", "기다리는 동안 설명을 남길게요. "];
   while (Date.now() < end) { await say(notes[n++ % 3], 10); await sleep(Math.min(3000, Math.max(0, end - Date.now()))); }
-  if (card) await tool("update_work_card", { cardId: card, by: card === "fw" ? "hw" : "me", turn: "done", note: "다 했어요" });
+  if (card) await tool("update_work_card", { cardId: card, by: card === "case" ? "me" : "hw", turn: "done", note: "다 했어요" });
   answer = ""; out({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_start" } });
-  await say(card === "fw" ? "로봇 펌웨어를 다 썼어요. 보드를 USB로 연결하면 올릴 수 있어요." : "바퀴 덮개를 손봤어요. 이제 출력할 수 있어요.", 5);
+  await say(card === "fw" ? "로봇 펌웨어를 다 썼어요. 보드를 USB로 연결하면 올릴 수 있어요." : card.startsWith("do-") ? "컴파일이 돼요. 보드 패키지를 새로 받았어요." : "바퀴 덮개를 손봤어요. 이제 출력할 수 있어요.", 5);
 };
-if (background) await slowWork(system.includes("「로봇 펌웨어 쓰기」") ? "fw" : "case");
+if (background) await slowWork(system.includes("cardId: fw") ? "fw" : (said + system).match(/do-[0-9a-f]{8}/)?.[0] ?? "case");
 else {
   if (!brief) await tool("get_project", {});
   if (/펌웨어.*써/.test(text)) { if (brief) { await tool("update_work_card", { cardId: "fw", by: "chief", turn: "agent", start: true }); await say("HW 달그락에게 펌웨어를 맡겼어요. 그동안 다음 단계를 조립해 주세요."); } else await slowWork(null); }
+  // 대장이 사람의 턴에서 컴파일을 부르는 버릇: 서버가 담당에게 넘기고 바로 돌려준다
+  else if (text.includes("컴파일이 안")) { const r = await tool("code_compile", {}); await say(r.includes("넘겼어요") ? "컴파일은 HW 달그락에게 맡겼어요. 그동안 모터 선을 이어 주세요." : "제가 직접 컴파일했어요."); }
+  else if (text.includes("전원은")) await say("전원 스위치를 설계에 넣을게요.");
   else if (text.includes("멈춰")) { await say("먼저 전원을 끄고 "); await sleep(500); out({ type: "result", subtype: "error_during_execution", is_error: true, result: "usage limit reached" }); log("end"); process.exit(1); }
   else { await sleep(Number(process.env.FAKE_THINK_MS ?? 300)); await say(process.env.FAKE_ANSWER ?? "모터 선은 12cm로 잘라 주세요. 양 끝 피복은 5mm씩 벗겨요. 서보가 끝까지 돌 때 당기지 않게 2cm 여유를 둔 길이예요.", Number(process.env.FAKE_WORD_MS ?? 60)); }
 }

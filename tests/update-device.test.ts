@@ -120,7 +120,7 @@ describe("이미 만든 기기를 고친다", () => {
     expect([...carryDiff(p)!.changedRefs]).toEqual(["LC1"]);
     const steps = p.buildGuide!.guide.steps;
     expect(steps.map((s) => s.title).join(" | ")).toContain("다시 보정하기");
-    expect(steps.map((s) => s.title)).toEqual(["꺼내 놓기", "5kg 바형 로드셀 떼기", "로드셀 꽂기", "로드셀 달기", "합선 확인", "전원 넣기", "코드 올리기", "동작 확인", "다시 보정하기", "써 보기"]);
+    expect(steps.map((s) => s.title)).toEqual(["꺼내 놓기", "5kg 바형 로드셀 떼기", "로드셀 꽂기", "로드셀 달기", "안전 테스트 · 합선", "전원 넣기", "코드 올리기", "동작 확인", "다시 보정하기", "써 보기"]);
     // 확인할 것도 생긴다
     expect(p.testPlan?.cases.length ?? 0).toBeGreaterThan(0);
     // 와이파이를 쓰는 기기다: 올리기 카드에 와이파이 칸이 보인다

@@ -17,6 +17,7 @@ import { vaultFor, withVault } from "../apps/web/lib/vault";
 import { workbenchItems } from "../apps/web/lib/workbench";
 import { GUIDE_SECTION } from "../apps/web/lib/tools/reference-tools";
 import { circuitSeedFromReference } from "../apps/web/lib/reference-build/apply";
+import { POST as boardPost } from "../apps/web/app/api/projects/[id]/board/route";
 import { POST as workflowPost } from "../apps/web/app/api/projects/[id]/workflow/route";
 import { analyzeAndStart } from "./build-gate";
 import { asciiBox, binaryBox } from "./shape-mesh";
@@ -329,6 +330,10 @@ describe("그대로 만들기 흐름", () => {
     expect((await s.brief(projectId)).referenceBuild.shapeFiles.every((f: J) => f.uploaded.length === 1 && f.ask === null)).toBe(true);
 
     // 회로는 사람이 승인한다. 그 뒤 올린 파일의 바깥 상자를 외형으로 쓰고, 하우징 부위에 잇는다
+    // 원작에도 전원 스위치가 없다: 원작대로 만들어도 끄는 법은 사람이 고른다
+    expect((await pressPerson(s, projectId, { action: "approve_circuit" })).body.code).toBe("power_undecided");
+    const chosen = await boardPost(new NextRequest(`http://localhost:3000/api/projects/${projectId}/board`, { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:3000", cookie: "dalgeurak_session=" + userSessionValue(s.token) }, body: JSON.stringify({ action: "answer", cardId: "power-switch", choice: "connector" }) }), { params: Promise.resolve({ id: projectId }) });
+    expect(chosen.status).toBe(200);
     expect((await pressPerson(s, projectId, { action: "approve_circuit" })).status).toBe(200);
     const outer = s.text(await s.ok("link_shape_upload", { projectId, uploadId: top.id, asOuterForm: true }));
     expect(outer).toContain("바깥 상자");

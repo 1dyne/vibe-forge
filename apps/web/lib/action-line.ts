@@ -14,6 +14,8 @@ export function actionLine(message: Said): string | null {
   if (message.role !== "user" || message.auto || message.attachments?.length) return null;
   const head = message.text.split("\n\n— 달그락이 붙인 맥락 —")[0].split("\n")[0].trim();
   if (!message.button && !KNOWN_HEADS.some((k) => message.text.startsWith(k))) return null;
+  // 만들기 단계의 물음 칸에 사람이 직접 쓴 말이다: 누른 것 한 줄로 줄이지 않고 내 말풍선으로 보인다
+  if (/\n물음 id: \S+/.test(message.text)) return null;
   // 대신 보낸 문장이 아니라 사람이 누른 단추의 이름을 적는다("설계를 이어서 만들어 주세요"는 사람이 한 말처럼 읽힌다)
   const pressed = PRESSED.find(([start]) => message.text.startsWith(start));
   if (pressed) return pressed[1];

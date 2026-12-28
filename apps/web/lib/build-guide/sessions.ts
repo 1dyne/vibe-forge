@@ -35,7 +35,8 @@ export function deriveSessions(steps: GuideStep[], jobs: PrintJob[], options: Se
   // 한 부품의 전원선 납땜부터 그 통전 확인까지는 한 덩어리다: 그 사이에서는 자리를 끊지 않는다
   const locked = new Set<number>();
   steps.forEach((s, i) => {
-    if (!s.id.startsWith("check:joint") || !s.check?.guards.length) return;
+    // 납땜을 몰아서 하면(check:joint:all) 기판 사이에서 쉬어도 된다
+    if (!s.id.startsWith("check:joint") || s.id.startsWith("check:joint:all") || !s.check?.guards.length) return;
     const first = Math.min(...s.check.guards.map((g) => steps.findIndex((x) => x.id === g)).filter((x) => x >= 0));
     for (let k = first + 1; k <= i; k++) locked.add(k);
   });
