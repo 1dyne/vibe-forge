@@ -9,6 +9,7 @@ import { buildProgress } from "../apps/web/lib/forge-tabs";
 import { guideIdByName } from "../apps/web/lib/firmware-guide";
 import { ideSteps } from "../apps/web/lib/firmware-steps";
 import { HELPER_NAME } from "../apps/web/lib/linux-device";
+import { OWN_PLAN_LINE } from "../apps/web/lib/turn-cost";
 import { projectNeeds } from "../apps/web/lib/needs";
 import { polite, rename } from "../apps/web/lib/polite";
 import type { LocalProject } from "../apps/web/lib/project-types";
@@ -63,6 +64,9 @@ describe("팔뚝 밴드", () => {
     expect((b.ropes ?? []).some((r) => r.id.startsWith("worn-cable"))).toBe(true); expect(b.labels.map((l) => l.text)).toContain("연결 케이블");
   });
   it("필요한 것: 컴퓨터와 돈이 드는 코드 만들기를 미리 말한다", () => {
+    // 연결 앱이 켜져 있으면 돈이 든다고 하지 않는다
+    const own = projectNeeds(wear(), OWN_PLAN_LINE).find((n) => n.id === "code")!; expect(own.note).toBe(OWN_PLAN_LINE); expect(own.why).not.toContain("돈이");
+    expect(projectNeeds(wear()).find((n) => n.id === "code")!.why).toContain("돈이 드는 단계");
     const needs = projectNeeds(wear(), "예상 약 600원~1,400원"); expect(needs.map((n) => n.name)).toEqual(["연결 케이블", "컴퓨터", "Arduino IDE", "코드 만들기"]); expect(all(needs)).toContain("600원");
   });
 });

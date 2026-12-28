@@ -3,6 +3,7 @@ import { COMPUTER, DATA_CABLE, LINK_CABLE, oneName, uploadsHere } from "./build-
 import { codeUploaded } from "./build-guide/postpone";
 import { deviceCodeMade, HELPER_ACCOUNTS, usesLan, wantsHelper } from "./linux-device";
 import { hasSketch, starterCodeOnly } from "./firmware-shared";
+import { OWN_PLAN_LINE } from "./turn-cost";
 import type { LocalProject } from "./project-types";
 import { unitsOf } from "./units";
 
@@ -33,6 +34,6 @@ export function projectNeeds(project: LocalProject, codeCost?: string | null): N
     if (!uploadsHere(project)) out.push({ id: "upload", name: "Arduino IDE", why: `${board}에 코드를 넣는 무료 프로그램이에요.`, note: `이 보드는 아직 달그락 화면에서 바로 올리지 못해요. 컴퓨터에 깔아서 올려요.` });
   }
   const made = linux ? false : (hasSketch(project) && !starterCodeOnly(project)) || !!project.codeSpace;
-  if (!made) out.push({ id: "code", name: "코드 만들기", why: `만들기에서 대장이 코드를 써요. 돈이 드는 단계예요.`, note: codeCost || "비용은 누르기 전에 화면에 나와요." });
+  if (!made) out.push({ id: "code", name: "코드 만들기", ...(codeCost === OWN_PLAN_LINE ? { why: "만들기에서 대장이 코드를 써요.", note: codeCost } : { why: "만들기에서 대장이 코드를 써요. 돈이 드는 단계예요.", note: codeCost || "비용은 누르기 전에 화면에 나와요." }) });
   return out;
 }

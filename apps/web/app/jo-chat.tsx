@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { OWN_PLAN_LINE } from "../lib/turn-cost";
 import { ENTRY_ASK, entryLabel, type JoEntry, type JoMessage, type JoState, type MyWork } from "../lib/jo-chat";
 import MessageText from "./message-text";
 import styles from "./jo-chat.module.css";
@@ -34,7 +35,7 @@ export type JoChatProps = {
   initialTab?: JoTab;
 };
 
-type View = { jo: JoState; entries: JoEntry[]; myWork: MyWork; /** 달러 → 원 */ usdKrw?: number; /** 물으면 잔액에서 빠질 때: 한 번 묻기의 어림(달러) */ ask?: { minUsd: number; maxUsd: number } };
+type View = { jo: JoState; entries: JoEntry[]; myWork: MyWork; /** 달러 → 원 */ usdKrw?: number; /** 물으면 잔액에서 빠질 때: 한 번 묻기의 어림(달러) */ ask?: { minUsd: number; maxUsd: number }; /** 연결 앱이 켜져 있어 내 AI 요금제로 답할 때 */ own?: true };
 const won = (usd: number, rate = 1400) => { const w = Math.round(usd * rate); return w < 10 ? "10원 미만" : `약 ${w.toLocaleString("ko-KR")}원`; };
 export type JoTab = "chat" | "memo" | "learned" | "work";
 type Tab = JoTab;
@@ -134,6 +135,7 @@ export function JoChat({ projectId, entry, onClose, onHandOff, onChange, memos, 
           ))}
         </div>
         {error && <div className={styles.error} role="alert">{error}</div>}
+        {view?.own && <p className={styles.fee}>{OWN_PLAN_LINE}</p>}
         {view?.ask && <p className={styles.fee}>한 번 묻기 약 {Math.round(view.ask.minUsd * (view.usdKrw ?? 1400))}~{Math.round(view.ask.maxUsd * (view.usdKrw ?? 1400))}원</p>}
         <form className={styles.form} onSubmit={(e) => { e.preventDefault(); send(); }}>
           <input value={text} onChange={(e) => setText(e.target.value)} maxLength={600} placeholder="조에게 묻기" aria-label="조에게 묻기" />

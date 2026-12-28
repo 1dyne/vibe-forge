@@ -31,17 +31,22 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("forget"), learnedId: z.string().max(60) }).strict()
 ]);
 
-// 요금: 조의 답마다 낸 금액(m.usd)을 원으로 보이게 환율을 함께 주고, 웹 안의 AI가 답할 때는 묻기 전에 한 번의 어림을 보여 준다.
-const view = (project: LocalProject, ask?: { minUsd: number; maxUsd: number } | null) => ({ jo: joOf(project), entries: joEntries(project), myWork: myWork(project), usdKrw: usdKrwRate(), ...(ask ? { ask } : {}) });
-/** 이 사람이 조에게 물으면 잔액에서 빠지는가(웹 안의 AI, 연습 모드가 아닐 때). 그러면 한 번 묻기의 어림 */
-const askCost = (viewer: Awaited<ReturnType<typeof getViewer>>) => viewer?.kind === "user" && process.env.APP_MODE === "live" && pathFor(viewer.user, helperStatus(viewer.user.id).online) === "server" ? JO_TYPICAL_USD : null;
+// 요금: 조의 답마다 낸 금액(m.usd)을 원으로 보이게 환율을 함께 준다.
+// 묻기 전에는 누가 답하는지에 따라: 웹 안의 AI면 한 번의 어림(ask, 연습 모드는 없음), 연결 앱이면 내 요금제로 한다는 표시(own).
+type Fee = { ask?: { minUsd: number; maxUsd: number }; own?: true };
+const feeOf = (viewer: Awaited<ReturnType<typeof getViewer>>): Fee => {
+  if (viewer?.kind !== "user") return {};
+  const path = pathFor(viewer.user, helperStatus(viewer.user.id).online);
+  return path === "helper" ? { own: true } : path === "server" && process.env.APP_MODE === "live" ? { ask: JO_TYPICAL_USD } : {};
+};
+const joView = (project: LocalProject, fee: Fee) => ({ jo: joOf(project), entries: joEntries(project), myWork: myWork(project), usdKrw: usdKrwRate(), ...fee });
 
 async function handleGET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const viewer = await getViewer(request);
   if (!viewer) return unauthorized();
   const project = await getProject((await context.params).id);
   if (!project || !canAccess(viewer, project)) return notFound();
-  return NextResponse.json(view(project, askCost(viewer)), { headers: { "cache-control": "private, no-store" } });
+  return NextResponse.json(joView(project, feeOf(viewer)), { headers: { "cache-control": "private, no-store" } });
 }
 
 async function handlePOST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -54,6 +59,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: `${JO_TEXT_MAX}자 이내로 물어봐 주세요.` }, { status: 400 });
   const input = parsed.data;
+  const view = (p: LocalProject) => joView(p, feeOf(viewer));
   const now = new Date().toISOString();
   const say = (state: JoState, role: "user" | "jo", text: string, extra: Partial<JoState["messages"][number]> = {}) => pushJo(state, { id: randomUUID(), role, text, at: now, ...extra });
 

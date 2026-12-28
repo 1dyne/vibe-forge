@@ -52,7 +52,7 @@ import { IconChat, IconChevron, IconClose, IconCog, IconDetail, IconHand, IconMe
 import MessageText, { plainEntities } from "./message-text";
 import HelperComposer, { type HelperLive, type HelperTurn } from "./helper-composer";
 import { HelperWorkPanel, LiveStatus } from "./helper-work";
-import { APPROVED_TEXT, turnCostLine, type CostStatus } from "../lib/turn-cost";
+import { APPROVED_TEXT, researchTitle, turnCostLine, type CostStatus } from "../lib/turn-cost";
 import { awaitingFirstAnswers } from "../lib/analysis";
 import { DESIGN_RESUME_TEXT } from "../lib/web-ai/design-text";
 import type { HelperActivity } from "../lib/helper-activity";
@@ -537,7 +537,7 @@ export default function ProjectWorkspace() {
         {busy&&<div className="thinking-message" role="status"><Avatar agent={activeSpeaker} busy/><div><strong>{busy}</strong><p><span className="loading-dots">…</span></p></div></div>}
         {!helperLive&&conceptAt.get("")&&<ConceptInChat concepts={conceptAt.get("")!} onOpen={openConcept}/>}
         {/* 사전 조사는 값이 나가서 사람이 먼저 정한다: 값과 두 단추. 누르기 전에는 조사하지 않는다 */}
-        {project&&room==="main"&&!helperLive&&project.researchAsk&&<div className="research-ask" role="group" aria-label="사전 조사"><b>사전 조사{costStatus?.webAi?.researchKrw?` 약 ${costStatus.webAi.researchKrw.toLocaleString("ko-KR")}원`:""} · 1~2분</b><p>{project.researchAsk.question}</p><div className="research-ask-actions"><button type="button" className="primary" disabled={!!busy} onClick={()=>{const q=project.researchAsk!.question;setStarter({id:"research-"+Date.now(),text:"이것을 조사해 주세요: "+q,instruction:false,research:true});}}>조사하기</button><button type="button" disabled={!!busy} onClick={()=>void action({action:"research_skip"})}>건너뛰기</button></div></div>}
+        {project&&room==="main"&&!helperLive&&project.researchAsk&&<div className="research-ask" role="group" aria-label="사전 조사"><b>{researchTitle(costStatus)}</b><p>{project.researchAsk.question}</p><div className="research-ask-actions"><button type="button" className="primary" disabled={!!busy} onClick={()=>{const q=project.researchAsk!.question;setStarter({id:"research-"+Date.now(),text:"이것을 조사해 주세요: "+q,instruction:false,research:true});}}>조사하기</button><button type="button" disabled={!!busy} onClick={()=>void action({action:"research_skip"})}>건너뛰기</button></div></div>}
         {project&&room==="main"&&!helperLive&&!refAnchor&&(project.references??[]).some(r=>r.mode==="undecided")&&<ReferenceGallery references={project.references??[]} busy={!!busy} canAsk={connectorOnly} onAction={input=>void action(input)} onFindPhotos={text=>{if(!busy)setStarter({id:"refs-"+Date.now(),text,instruction:false});}}/>}
         {/* 대장의 마지막 답에 선택지가 있으면 누르는 칩으로. 누르면 그 답이 간다 */}
         {project&&room==="main"&&connectorOnly&&!helperLive&&!busy&&(()=>{/* 조의 받아 적기 같은 자동 기록이 뒤에 붙어도, 대장의 물음에 사람이 아직 답하지 않았으면 칩을 보인다 */const last=messages.filter(m=>!m.auto).at(-1);return last&&last.role==="assistant"?<ReplyChoices key={last.id} text={last.text} onSend={answer=>{sentIn.current=project.id;setChatPick(true);ask(answer);}}/>:null;})()}

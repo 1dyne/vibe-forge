@@ -10,11 +10,21 @@ const won = (krw: number) => `${Math.max(0, Math.round(krw)).toLocaleString("ko-
 /** 범위 한 줄. 아래위가 같으면 값 하나만 적는다("200원~200원"이 아니라 "200원") */
 export const wonRange = (minKrw: number, maxKrw: number): string => (Math.round(minKrw) >= Math.round(maxKrw) ? won(maxKrw) : `${won(minKrw)}~${won(maxKrw)}`);
 
+/** 연결 앱이 켜져 있으면 그 사람의 AI 요금제로 답한다. 달그락 잔액이 들지 않으니 값 대신 이 한 줄을 보인다 */
+export const OWN_PLAN_LINE = "내 AI 요금제로 해요";
+
+/** 사전 조사 카드의 제목. 값은 달그락 AI가 조사할 때만 붙는다 */
+export const researchTitle = (status: CostStatus | null): string => {
+  if (status?.path === "helper") return `사전 조사 · 1~2분 · ${OWN_PLAN_LINE}`;
+  return `사전 조사${status?.webAi?.researchKrw ? ` 약 ${won(status.webAi.researchKrw)}` : ""} · 1~2분`;
+};
+
 /**
- * 버튼 위의 한 줄. 웹 안의 AI가 답하는 사람에게만 있다(내 AI로 답하면 달그락 잔액이 들지 않는다 → null).
+ * 버튼 위의 한 줄. 웹 안의 AI가 답하면 예상 비용과 잔액, 연결 앱이 답하면 값 없이 '내 AI 요금제로 해요'. 답할 곳이 없거나 아직 모르면 null.
  * short: 잔액이 최소 비용에 못 미쳐 시작할 수 없다. 버튼은 눌리지 않고, 이 줄이 까닭을 말한다.
  */
 export function turnCostLine(status: CostStatus | null, kind: TurnCostKind): { line: string; short: boolean } | null {
+  if (status?.path === "helper") return { line: OWN_PLAN_LINE, short: false };
   const e = status?.path === "server" ? status.webAi?.estimate?.[kind] : null;
   if (!e || !status?.webAi) return null;
   const short = status.webAi.balanceUsd < e.minUsd;
@@ -32,7 +42,8 @@ export function approveNextLine(status: CostStatus | null, needsCode: boolean): 
   if (!needsCode) return { line: "승인하면 순서가 바로 바뀌어요 · 비용 없음", follow: false };
   const head = "승인하면 대장이 새 코드와 순서를 만들어요";
   const ai = status?.path === "server" ? status.webAi : null;
-  // 내 AI(연결 앱·커넥터)로 답하면 달그락 잔액이 들지 않는다
+  if (status?.path === "helper") return { line: `${head} · ${OWN_PLAN_LINE}`, follow: true };
+  // 내 AI(커넥터)로 답하면 달그락 잔액이 들지 않는다
   if (!ai) return { line: head, follow: true };
   if (ai.mock || !ai.approve) return { line: `${head} · 연습 모드라 비용 없음`, follow: true };
   if (ai.balanceUsd < ai.approve.minUsd) return { line: `승인하면 순서가 바로 바뀌어요 · 새 코드는 잔액이 모자라 아직 못 만들어요 (잔액 약 ${won(ai.balanceKrw)})`, follow: false };
