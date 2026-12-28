@@ -179,6 +179,11 @@ describe("도구와 화면이 부르는 길", () => {
     const p = await s.read(id); expect(p.housing!.regions.some((r) => "filament" in r)).toBe(false); expect(Object.keys(p.filaments!.use)).toEqual(["housing:main", "housing:lid"]); expect(p.filaments!.toBuy).toHaveLength(2);
     const facts = await s.call("get_print_facts", { projectId: id }), groups = facts.data.colors.groups as J[]; expect(groups.length, facts.text).toBeGreaterThan(0); expect(groups.every((g) => g.filament), facts.text).toBe(true);
     const plate = await s.file(id, `color=${groups[0].key}&plate=1`); expect(plate.status, new TextDecoder().decode(plate.bytes.slice(0, 400))).toBe(200); expect(analyzeUpload(plate.name, plate.bytes).mesh).toBeTruthy();
+    // 대장이 넘긴 파일을 부위에 이으면, 달그락이 만든 도형 대신 그 파일이 그 색의 조각이 된다
+    const tri = (await projectShape(await s.read(id))).facts.length, cap = await s.file(id, `piece=${encodeURIComponent(groups[0].pieces[0].id)}`); expect(tri).toBeGreaterThan(0);
+    const put = await s.call("put_project_file", { projectId: id, filename: "top.stl", what: "뚜껑", regionId: "lid", base64: Buffer.from(cap.bytes).toString("base64") }); expect(put.error, put.text).toBe(false);
+    const after = await s.call("get_print_facts", { projectId: id }), top = (after.data.colors.groups as J[]).find((g) => g.title === "흰색 PLA")!; expect(top, after.text).toBeTruthy(); expect(top.pieces[0]).toMatchObject({ name: "뚜껑", file: true }); expect(top.pieces[0].id).toContain("housing:lid:file-");
+    await s.call("set_filaments", { projectId: id, use: [{ piece: "top.stl", filament: "투명 PETG" }] }); expect(filamentReport(await s.read(id), (await projectShape(await s.read(id))).facts, null).groups.map((g) => g.title)).toContain("투명 PETG");
   }, 60_000);
   const withoutVault = async (s: Awaited<ReturnType<typeof start>>, id: string) => projectShape(await s.read(id));
 });

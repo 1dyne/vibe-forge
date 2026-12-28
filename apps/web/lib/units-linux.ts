@@ -1,8 +1,9 @@
 import type { BuildBlueprint, DataContract, LocalProject } from "./project-types";
-import { contractHeader } from "./contract";
+import { contractHeader, jsonStart } from "./contract";
+import { codeNames, constantOf, isLineFormat, isStructFormat, lineType, structLayout } from "./contract-kinds";
 import { aiFit, fitText, INTERFACE_LABEL, linuxOf, PLACEMENT_LABEL, VERIFIED_PACKAGES, type AiSetup, type LinuxSetup } from "./unit-setup";
 import { codeAboutOf, SETUP_FILE, setupStepName, wantsHelper } from "./linux-device";
-import { contractsOfUnit, EXTERNAL_LABEL, hasUnits, linksOf, LINK_LABEL, partnerName, unitDir, unitsOf, UPLOAD_LABEL as UPLOAD_HOW, type DesignUnit } from "./units";
+import { contractsOfUnit, EXTERNAL_LABEL, hasUnits, linksOf, linkLabel, partnerName, unitDir, unitsOf, UPLOAD_LABEL as UPLOAD_HOW, type DesignUnit } from "./units";
 
 // 리눅스 장치(라즈베리파이)의 설정 묶음. 서버가 장치마다 만들어 작업대에 둔다.
 //
@@ -242,8 +243,11 @@ ${slots.length ? slots.map((s) => `\n# ${one(s.purpose)}\n# 넣는 방법: ${one
 
 /** 파이썬에서 쓰는 데이터 약속: 한 줄 읽기와 만들기. 형식 규칙은 lib/contract.ts의 검사와 같다 */
 export function contractPy(c: DataContract, blueprint: BuildBlueprint | null | undefined): string {
-  const table = c.messages.map(({ id, direction, prefix, fields }) => ({ id, direction, prefix, fields: fields.map((f) => ({ name: f.name, type: f.type })) }));
+  const table = c.messages.map(({ id, direction, prefix, fields }) => ({ id, direction, prefix, fields: fields.map((f) => ({ name: f.name, type: isLineFormat(c.format) ? lineType(f.type) ?? f.type : f.type })) }));
   const [a, b] = c.between ?? ["device", "app"];
+  if (!isLineFormat(c.format)) return otherPy(c, blueprint);
+  // 이름표가 t가 아닌 JSON 줄(시작 글자가 {"type":"state" 같은 것)만 따로 적는다
+  const tags = c.format === "json" ? Object.fromEntries(c.messages.flatMap((m) => { const { tag } = jsonStart(m); return tag?.key === "t" && tag.value === m.id ? [] : [[m.id, tag ? { [tag.key]: tag.value } : {}]]; })) : {};
   return `# 데이터 약속: ${one(partnerName(blueprint, a))} ↔ ${one(partnerName(blueprint, b))} (달그락 대장간이 만든 파일. 손으로 고치지 말고 약속을 고쳐 다시 받아요)
 # 방식: ${c.transport}${c.baud ? ` · ${c.baud}bps` : ""} · 형식: ${c.format} · 한 줄 = 메시지 하나
 # device_to_app = ${one(partnerName(blueprint, a))} → ${one(partnerName(blueprint, b))}, app_to_device = 그 반대
@@ -304,13 +308,52 @@ def make_line(message_id, **values):
         v = values[f["name"]]
         return ("1" if v else "0") if f["type"] == "bool" else str(v)
     if FORMAT == "json":
-        body = {"t": message_id}
+        body = ${Object.keys(tags).length ? `dict(json.loads(${JSON.stringify(JSON.stringify(tags))}).get(message_id, {"t": message_id}))` : `{"t": message_id}`}
         body.update({f["name"]: values[f["name"]] for f in m["fields"]})
         return json.dumps(body, separators=(",", ":")) + "\\n"
     if FORMAT == "csv":
         return ",".join([m["prefix"]] + [text(f) for f in m["fields"]]) + "\\n"
     return ";".join(f["name"] + "=" + text(f) for f in m["fields"]) + "\\n"
 `;
+}
+
+/** 줄 형식이 아닌 약속의 파이썬 코드. struct는 바이트를 읽고 만들고, 모르는 형식은 약속만 적는다 */
+function otherPy(c: DataContract, blueprint: BuildBlueprint | null | undefined): string {
+  const [a, b] = c.between ?? ["device", "app"];
+  const text = (t: string | undefined) => (t ?? "").split(/\r?\n/).filter((l) => l.trim()).map((l) => `# ${l}`).join("\n");
+  const head = `# 데이터 약속: ${one(partnerName(blueprint, a))} ↔ ${one(partnerName(blueprint, b))} (달그락 대장간이 만든 파일. 손으로 고치지 말고 약속을 고쳐 다시 받아요)
+# 방식: ${one(c.transport)}${c.baud ? ` · ${c.baud}bps` : ""} · 형식: ${one(c.format)}
+# device_to_app = ${one(partnerName(blueprint, a))} → ${one(partnerName(blueprint, b))}, app_to_device = 그 반대
+${c.description ? `${text(c.description)}\n` : ""}${c.messages.map((m) => `# ${m.id} (${m.direction}): ${one(m.description)}${m.channel ? ` · 자리 ${one(m.channel)}` : ""} · ${one(m.fields.map((f) => `${f.name}(${f.type})`).join(", ")) || "값 없음"}${m.example ? ` · 예: ${one(m.example)}` : ""}`).join("\n")}
+`;
+  if (!isStructFormat(c.format)) return `${head}# 달그락이 모르는 형식이라 읽고 만드는 코드는 만들지 않았어요. 위의 약속대로 직접 써요.\n`;
+  const blocks = c.messages.map((m) => {
+    const layout = structLayout(m);
+    if (!layout) return `# ${m.id}: 크기를 모르는 값이 있어 읽고 만드는 코드를 만들지 않았어요`;
+    const names = codeNames(m.fields);
+    const fmt = `<${layout.fields.map(({ type }) => `${type.count > 1 || type.kind === "char" ? type.count : ""}${type.py}`).join("")}`;
+    let at = 0;
+    const reads = layout.fields.map(({ field, type }) => {
+      const span = type.kind === "char" ? 1 : type.count; const from = at; at += span;
+      return `${JSON.stringify(field.name)}: ${type.kind === "char" ? `v[${from}].split(b"\\0")[0].decode("utf-8", "replace")` : span > 1 ? `list(v[${from}:${at}])` : `v[${from}]`}`;
+    });
+    const fixed = layout.fields.flatMap(({ field }) => { const v = constantOf(field); return v === null ? [] : [`v[${JSON.stringify(field.name)}] != ${v}`]; });
+    const args = layout.fields.flatMap(({ field }, i) => (constantOf(field) === null ? [names[i]] : []));
+    const puts = layout.fields.map(({ field, type }, i) => { const v = constantOf(field); return v !== null ? String(v) : type.kind === "char" ? `${names[i]}.encode("utf-8")` : type.count > 1 ? `*${names[i]}` : names[i]; });
+    return `def parse_${m.id}(data):
+    """바이트 ${layout.bytes}개를 읽어 값들로. 크기나 늘 같은 값이 다르면 None."""
+    if len(data) != ${layout.bytes}:
+        return None
+    v = struct.unpack("${fmt}", data)
+    v = {${reads.join(", ")}}
+${fixed.length ? `    if ${fixed.join(" or ")}:\n        return None\n` : ""}    return v
+
+
+def make_${m.id}(${args.join(", ")}):
+    """${m.id}의 바이트 ${layout.bytes}개를 만들어요."""
+    return struct.pack("${fmt}", ${puts.join(", ")})`;
+  });
+  return `${head}import struct\n\n\n${blocks.join("\n\n\n")}\n`;
 }
 
 const contractPyName = (c: DataContract) => `contract_${(c.between ?? ["device", "app"]).join("_")}.py`;
@@ -361,7 +404,7 @@ function appProgram(project: LocalProject, unit: DesignUnit, linux: LinuxSetup, 
     const peer = l.from === unit.id ? l.to : l.from;
     const c = contracts.find((x) => x.between?.includes(peer));
     const port = l.kind === "uart" ? "/dev/serial0" : "/dev/ttyACM0";
-    L.push(`# ── ${one(partnerName(blueprint, peer))}와 통신 (${LINK_LABEL[l.kind]}) ──`,
+    L.push(`# ── ${one(partnerName(blueprint, peer))}와 통신 (${linkLabel(l.kind)}) ──`,
       l.kind === "uart" ? "# 기본 UART는 /dev/serial0 이에요(공식 문서). 라즈베리파이의 UART는 3.3V라서 5V 보드와는 레벨 변환을 거쳐 이어요." : "# 확인 필요: USB로 꽂은 보드의 포트 이름은 보드마다 달라요(/dev/ttyACM0 또는 /dev/ttyUSB0). 꽂은 뒤  ls /dev/tty*  로 확인해 바꿔요.",
       `PORT_${ident(peer)} = "${port}"`,
       `BAUD_${ident(peer)} = ${c?.baud ?? 115200}${c ? "" : "  # 데이터 약속(set_data_contract의 between)을 정하면 그 속도를 따라요"}`,
@@ -572,8 +615,8 @@ export function unitFiles(project: LocalProject | null): UnitFile[] {
     for (const f of linuxBundle(project, unit)) add(f);
     for (const c of contractsOfUnit(project, unit.id)) {
       const peer = (c.between ?? []).find((x) => x !== unit.id) ?? "peer";
-      const peerName = EXTERNAL_LABEL[peer] ?? partnerName(blueprint, peer);
-      if (unit.platform === "arduino") add({ name: `contract_${peer}.h`, label: `${peerName}와의 데이터 약속 코드`, content: contractHeader(fromSide(c, unit.id), { name: `${project.name} · ${unit.name} ↔ ${peerName}` }), mimeType: txt });
+      const peerName = peer === "peer" ? `다른 ${unit.name}` : EXTERNAL_LABEL[peer] ?? partnerName(blueprint, peer);
+      if (unit.platform === "arduino") add({ name: `contract_${peer}.h`, label: `${peerName}와의 데이터 약속 코드`, content: contractHeader(fromSide(c, unit.id), { name: `${project.name} · ${unit.name} ↔ ${peerName}` }, `contract_${peer}`), mimeType: txt });
       else add({ name: contractPyName(c), label: `${peerName}와의 데이터 약속 코드`, content: contractPy(c, blueprint), mimeType: txt });
     }
   }
@@ -602,7 +645,7 @@ export function unitsSpecSection(project: LocalProject): string {
       `- 올리는 방법: ${UPLOAD_HOW[u.upload.method]}`,
       ...(u.firmware.pinAssignments.length ? [`- 핀(이 보드 기준): ${u.firmware.pinAssignments.map((p) => `${p.symbol}=${p.pin}`).join(", ")}`] : []),
       ...(u.count > 1 ? [`- 한 대마다 다른 값: ${u.instances.map((i) => `${i.label}(${Object.entries(i.settings).map(([k, v]) => `${k}=${v}`).join(", ")})`).join(" · ")}. 코드는 한 벌이고 unit_config 파일의 번호만 바꿔 올려요.`] : []),
-      ...links.filter((l) => l.from === u.id || l.to === u.id).map((l) => { const peer = l.from === u.id ? l.to : l.from; return `- 연결: ${partnerName(blueprint, peer)} · ${LINK_LABEL[l.kind]}${contractsOfUnit(project, u.id).some((c) => c.between?.includes(peer)) ? " · 데이터 약속 있음(작업대의 contract 파일만 써서 읽고 보내요)" : " · 데이터 약속 아직 없음"}`; })
+      ...links.filter((l) => l.from === u.id || l.to === u.id).map((l) => { const peer = l.from === u.id ? l.to : l.from; return `- 연결: ${partnerName(blueprint, peer)} · ${linkLabel(l.kind)}${contractsOfUnit(project, u.id).some((c) => c.between?.includes(peer)) ? " · 데이터 약속 있음(작업대의 contract 파일만 써서 읽고 보내요)" : " · 데이터 약속 아직 없음"}`; })
     ];
     if (u.platform === "linux") {
       const linux = linuxOf(project, u);

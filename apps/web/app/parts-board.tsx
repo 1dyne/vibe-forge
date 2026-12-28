@@ -42,7 +42,7 @@ export function pinPointOf(placed: Placed[], end: string): [number, number] | nu
 }
 
 export function PartsBoard({ base, placed, wires, freshRefs = new Set(), pastRefs = new Set(), activePins = new Set(), replayKey = "", label, plain = false }: {
-  base: { kind: "breadboard" | "board" | "stack" | "perfboard" | "canvas"; width: number; height: number };
+  base: { kind: string; width: number; height: number };
   placed: Placed[]; wires: BoardWire[]; freshRefs?: Set<string>; pastRefs?: Set<string>; activePins?: Set<string>; replayKey?: string; label: string;
   /** 모양이 준비되지 않은 부품의 '대체 표시' 글자를 숨긴다 (자리가 맞다고 확인된 설계에서) */
   plain?: boolean;

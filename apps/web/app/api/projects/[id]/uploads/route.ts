@@ -15,7 +15,7 @@ import { withVault } from "../../../../../lib/vault";
 
 export const dynamic = "force-dynamic";
 
-// 외형 파일 올리기. 올리는 것은 사람뿐이다(AI가 부르는 도구에는 올리기가 없다).
+// 외형 파일 올리기 (사람의 길). AI가 만든 파일은 put_project_file로 온다 (lib/uploads/hand.ts).
 // 본문은 파일 그대로이고 이름은 ?name= 으로 받는다. 서버가 형식을 직접 읽어 확인하고 잰다.
 // 소유자 검사는 다른 프로젝트 경로와 같다: 로그인한 사람의 프로젝트가 아니면 '찾을 수 없음'.
 

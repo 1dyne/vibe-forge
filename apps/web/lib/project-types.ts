@@ -179,8 +179,10 @@ export type LocalProject = {
   partScouts?: import("./part-scout").PartScout[];
   /** 공개된 원작을 그대로 만들 때: 원작에서 읽어 들여온 것(부품·배선·펌웨어 위치·외형 파일·라이선스)과 사람의 판단 기록. lib/reference-build */
   referenceBuild?: import("./reference-build/types").ReferenceBuild;
-  /** 사람이 올린 외형 파일(STL·3MF·STEP)의 요약. 내용은 따로 저장한다. lib/uploads */
+  /** 사람이 올린 외형 파일(STL·3MF·STEP)과 AI가 만들어 넘긴 파일(put_project_file)의 요약. 내용은 따로 저장한다. lib/uploads */
   uploads?: import("./uploads/types").ShapeUpload[];
+  /** AI가 나눠 보내는 중인 파일(put_project_file). 다 오거나 때가 지나면 지운다. lib/uploads/hand.ts */
+  filesPending?: import("./uploads/types").PendingFile[];
   /** 설계 받기 문. 새 프로젝트는 startedAt null로 태어나고 사람이 '설계 받기'를 눌러야 찬다. 이 필드가 없으면 문이 생기기 전 프로젝트라 이미 시작한 것으로 본다. analysis.ts */
   buildStart?: import("./analysis").BuildStart;
   buildPlan?: BuildPlan;
@@ -201,7 +203,7 @@ export type LocalProject = {
   /** 필기 쪽: 기기가 보낸 획을 사람이 쪽 단위로 저장한 것. lib/device/data.ts */
   penPages?: import("./device/data").PenPage[];
   /** SW 명세서(write_dev_spec)가 적은 통신 방식·형식 — 데이터 약속과 대조한다 */
-  swInterface?: { transport: "serial" | "ble" | "wifi_http" | "wifi_mqtt" | "none"; format: string; at: string };
+  swInterface?: { transport: string; format: string; description?: string; at: string };
   /** 만들기 가이드: 자리(하루)·단계·중간 테스트와 사람의 진행 기록. 회로·하우징에서 서버가 만든다. lib/build-guide */
   buildGuide?: import("./build-guide/types").BuildGuideRecord;
   assemblyReports?: AssemblyReport[];
@@ -321,7 +323,9 @@ export type TroubleCard = { id: string; symptom: string; check: string; expected
 export type AssemblyOp =
   | { op: "solder"; joints: string[]; side: "top" | "bottom" }
   | { op: "trim"; refs: string[] }
-  | { op: "check"; how: "look" | "continuity" | "power_on"; targets: string[]; expected: string };
+  | { op: "check"; how: string; targets: string[]; expected: string }
+  /** 그 밖의 동작 (예: 구부리기, 감기). 3D에서는 다루는 것을 짚고 글로 알려 준다 */
+  | { op: "other"; name: string; targets: string[]; note: string };
 export type AssemblyStep = { title: string; action: string; place: string[]; wires: AssemblyWire[]; check: string; cards: TroubleCard[]; ops?: AssemblyOp[];
   /** 미리 해 둔 단계 (예: 납땜을 끝내서 가져온 부품). 작업대에서 화면을 따라 하지 않고 바로 완료로 넘길 수 있다 */
   prepared?: boolean;
@@ -335,7 +339,8 @@ export type AssemblyStep = { title: string; action: string; place: string[]; wir
   unit?: string };
 export type AssemblyGuide = {
   stage: string;
-  base: { name: string; kind: "breadboard" | "board" | "stack" | "perfboard"; width: number; height: number };
+  /** 놓는 바닥. kind는 자유롭게 적는다(breadboard·perfboard는 구멍을 그린다). 기판이 없는 조립이면 서버가 "desk"(책상 위)로 채운다 */
+  base: { name: string; kind: string; width: number; height: number };
   parts: AssemblyPart[];
   steps: AssemblyStep[];
   updatedAt: string;
@@ -345,7 +350,7 @@ export type AssemblyReport = { step: number; cardId: string | null; text: string
 // Finer steps for one assembly step, generated on request and checked so
 // they never add parts, pins, connections or invented measurements.
 export type AssemblySubstep = { id: string; order: number; action: string; materials: string[]; tools: string[]; quantity: number | null; repeatCount: number; targetRefs: string[]; targetPins: string[]; caution: string; doneWhen: string; checkMethod: string };
-export type AssemblyDetail = { step: number; level: "normal" | "beginner" | "micro"; basis: string; substeps: AssemblySubstep[]; createdAt: string };
+export type AssemblyDetail = { step: number; level: "normal" | "beginner" | "micro"; basis: string; substeps: AssemblySubstep[]; /** 저장은 했지만 사람에게 알려 줄 것 (계산과 다른 선 길이 등) */ notes?: string[]; createdAt: string };
 export type AssemblyRequest = { step: number; level: "beginner" | "micro"; requestedAt: string; doneAt: string | null };
 
 // What Claude is doing right now, shown live on the dashboard.
@@ -525,12 +530,15 @@ export type DesignSnapshot = { id: string; at: string; tool: string; summary: st
 
 // 펌웨어와 SW가 주고받는 데이터 약속 (2차 v0.2 추가). 한 줄 = 메시지 하나.
 // kv: "state=1;temp=23.5"  csv: "S,1,23.5" (prefix 다음 값 순서대로)  json: {"t":"state","on":1}
-export type ContractField = { name: string; type: "int" | "float" | "bool" | "string" | "enum"; unit?: string; min?: number; max?: number; values?: string[] };
-export type ContractMessage = { id: string; direction: "device_to_app" | "app_to_device"; prefix: string; description: string; every?: string; fields: ContractField[]; example: string };
+// struct: 정해진 크기의 바이트 묶음(ESP-NOW 등). 그 밖의 통신 방식·형식·값 종류도 글로 적어 둔다. 아는 이름은 lib/contract-kinds.ts
+export type ContractField = { name: string; type: string; unit?: string; min?: number; max?: number; values?: string[] };
+export type ContractMessage = { id: string; direction: "device_to_app" | "app_to_device"; /** 줄이 시작하는 글자. 줄 형식이 아니면 빈 글 */ prefix: string; description: string; every?: string; /** 오가는 자리: 블루투스 특성 번호, MQTT 주제, 주소 */ channel?: string; fields: ContractField[]; /** 없으면 빈 글 */ example: string };
 export type ContractRun = { id: string; at: string; source: "device_log" | "app_sample" | "claude"; total: number; ok: number; problems: string[]; by: "person" | "claude" };
 export type DataContract = {
-  transport: "serial" | "ble" | "wifi_http" | "wifi_mqtt";
-  format: "kv" | "csv" | "json";
+  transport: string;
+  format: string;
+  /** 표로 적히지 않는 약속(짝짓기, 다시 보내기, 순서, 프레임 모양)을 글로 */
+  description?: string;
   baud: number | null;
   messages: ContractMessage[];
   runs: ContractRun[];

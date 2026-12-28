@@ -133,7 +133,10 @@ describe("장치마다: 그 장치의 보드에서 핀을 보고, 코드도 장�
   it("없는 보드 ref, 겹치는 id, 한 부품을 두 장치에 넣은 것은 거절한다", () => {
     expect(() => buildFromSubmission(twoBoards({ units: [unit("uno", "우노", "U9")] }), review, null)).toThrow(/U9/);
     expect(() => buildFromSubmission(twoBoards({ units: [unit("uno", "우노", "U1"), unit("uno", "또 우노", "U2")], links: [] }), review, null)).toThrow();
-    expect(() => buildFromSubmission(twoBoards({ links: [{ from: "uno", to: "nowhere", kind: "uart" }] }), review, null)).toThrow(/nowhere/);
+    // 모르는 상대는 거절하지 않고 바깥 기기로 보고, 검사하지 않았다고 말한다
+    const outside = buildFromSubmission(twoBoards({ links: [{ from: "uno", to: "game_console", kind: "usb" }] }), review);
+    expect(outside.blueprint.links![0].to).toBe("game_console");
+    expect(outside.checks.find((c) => c.id.startsWith("unit:link:"))).toMatchObject({ verdict: "unknown" });
   });
 
   it("같은 장치 여러 대: 코드는 한 벌, 한 대마다 번호 파일", () => {
@@ -444,15 +447,15 @@ describe("끝까지: 회로 → 장치별 코드와 설정 묶음 → 장치별 
     expect(aiDoc).toContain("30일 뒤 지워요");
     expect(bundle.find((f) => f.name === "secrets.env.example")!.content).toMatch(/REMOTE_TOKEN=\s*$/m);
 
-    // 장치 쌍의 데이터 약속: 연결(USB)과 맞는 통신 방식만 받는다
+    // 장치 쌍의 데이터 약속: 연결(USB)과 다른 통신 방식이나 모르는 상대도 저장하고, 무엇이 안 맞는지 알려 준다
     const contract = { between: ["pi", "motor"], transport: "serial", format: "kv", baud: 115200, messages: [{ id: "drive", direction: "device_to_app", prefix: "left=", description: "두 바퀴의 속도", fields: [{ name: "left", type: "int", unit: "%", min: -100, max: 100 }, { name: "right", type: "int", unit: "%", min: -100, max: 100 }], example: "left=40;right=40" }] };
-    expect(await s.rejected("set_data_contract", { projectId, contract: { ...contract, transport: "ble" } })).toContain("USB");
-    expect(await s.rejected("set_data_contract", { projectId, contract: { ...contract, between: ["pi", "ghost"] } })).toContain("ghost");
+    expect(s.text(await s.ok("set_data_contract", { projectId, contract: { ...contract, transport: "ble" } }))).toContain("USB");
+    expect(s.text(await s.ok("set_data_contract", { projectId, contract: { ...contract, between: ["pi", "ghost"] } }))).toContain("'ghost'은 이 설계의 장치가 아니라서");
     await s.ok("set_data_contract", { projectId, contract });
     const checked = await s.ok("check_data_contract", { projectId, between: ["pi", "motor"], source: "device_log", lines: "left=40;right=40\nleft=400;right=0" });
     expect(s.text(checked)).toContain("2줄 중 1줄");
     p = await s.read(projectId);
-    expect(p.unitContracts).toHaveLength(1);
+    expect(p.unitContracts!.map((c) => c.between)).toEqual([["pi", "ghost"], ["pi", "motor"]]);
     expect(p.dataContract).toBeUndefined();
     expect(unitFiles(p).map((f) => f.filename)).toEqual(expect.arrayContaining(["units/pi/contract_pi_motor.py", "units/motor/contract_pi.h"]));
     expect(unitFiles(p).find((f) => f.name === "dalgeurak_app.py")!.content).toContain("contract_pi_motor");
@@ -470,8 +473,8 @@ describe("끝까지: 회로 → 장치별 코드와 설정 묶음 → 장치별 
     const step1 = { unit: "motor", title: "모터 보드만: 드라이버 잇고 혼자 확인", action: "모터 보드의 **D25 → AIN1**, **D26 → AIN2**를 잇고, 모터 보드만 USB로 노트북에 꽂아 바퀴가 도는지 봐요.", place: ["MCU1", "DRV1"], wires: [{ from: "MCU1.D25", to: "DRV1.AIN1", color: "#2e7fd6" }, { from: "MCU1.D26", to: "DRV1.AIN2", color: "#2e9e5b" }], check: "명령을 보내면 바퀴가 돈다", cards: [{ symptom: "바퀴가 안 돈다", check: "드라이버의 VM에 전지 전압이 오는지 재요", expected: "7~8.4V", ifNot: "스위치와 전원선을 다시 봐요." }] };
     const step2 = { unit: "pi", title: "리눅스 컴퓨터만: 켜고 원격 접속 확인", action: "컴퓨터를 **위층 판**에 올리고, 설정 묶음의 점검표대로 혼자 켜서 접속되는지 봐요.", place: ["PI1"], wires: [], check: "원격 접속이 된다", cards: [] };
     const step3 = { unit: "link", title: "둘을 잇기", action: "두 장치의 전원을 뺀 채로 **USB 선**으로 컴퓨터와 모터 보드를 이어요.", place: [], wires: [], check: "컴퓨터에서 모터 보드가 보인다", cards: [], requires: [1, 2] };
-    expect(await s.rejected("set_assembly_guide", guide([step1, { ...step3, requires: [1] }, { ...step2 }]))).toContain("뒤에 있어요");
-    expect(await s.rejected("set_assembly_guide", guide([step1, step2].map(({ unit: _u, ...x }) => x)))).toContain("어느 장치의 것인지");
+    expect(s.text(await s.ok("set_assembly_guide", guide([step1, { ...step3, requires: [1] }, { ...step2 }])))).toContain("뒤에 있어요");
+    expect(s.text(await s.ok("set_assembly_guide", guide([step1, step2].map(({ unit: _u, ...x }) => x))))).toContain("어느 장치의 것인지");
     await s.ok("set_assembly_guide", guide([step1, step2, step3]));
 
     // 펌웨어 설명과 올린 기록: 장치를 골라야 하고, 장치마다 따로 남는다

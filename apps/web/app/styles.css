@@ -622,3 +622,5 @@ tr.is-new{animation-name:new-flash-row}
 .body-shape{display:grid;gap:10px}.body-shape-tools{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}.body-shape-tools label{display:flex;gap:8px;align-items:center;flex:1 1 200px;font-size:13px}.body-shape-tools input{flex:1;min-width:90px}
 .body-shape button{min-height:36px;padding:0 12px;border:1px solid #dce7d6;border-radius:8px;background:#fff;font:inherit;font-size:13px;cursor:pointer}.body-shape button[aria-pressed=true]{background:#e4f0ea;border-color:#8dbcae}
 .body-shape-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}.body-shape-list li{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center}.body-shape-list small{color:#5d6b66;line-height:1.4}.body-shape-list a{min-height:36px;display:flex;align-items:center;padding:0 8px}
+.body-shape.is-step .upload3d{height:min(37vh,340px);min-height:230px;aspect-ratio:auto}
+.body-shape.is-step .body-shape-tools{padding:0 14px 12px}

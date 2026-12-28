@@ -106,7 +106,7 @@ export function filamentReport(project: P, facts: PrintFact[], ownBed: Vec3 | nu
   }).sort((a, b) => Number(a.key === "none") - Number(b.key === "none"));
   const all = groups.flatMap((g) => g.pieces);
   return {
-    groups, pieceCount: all.reduce((n, p) => n + p.count, 0), swaps: Math.max(0, groups.length - 1), grams: sum(all, (p) => p.grams), minutes: sum(all, (p) => p.minutes), fast: !!now.fast, planned: plannedPrintHours(project.housing) != null, bed, slotMinutes: slot,
+    groups, pieceCount: all.reduce((n, p) => n + p.count, 0), swaps: Math.max(0, groups.length - 1), grams: sum(all, (p) => p.grams), minutes: sum(all, (p) => p.minutes), fast: !!now.fast, planned: !project.bodyDesign && plannedPrintHours(project.housing) != null, bed, slotMinutes: slot,
     visits: slot && groups.length ? splitVisits(groups, slot) : [], findings: findingsOf(project, groups), guessed: [...new Set(groups.flatMap((g) => (g.filament && !materialFacts(g.filament.material) ? [g.filament.material || g.title] : [])))]
   };
 }

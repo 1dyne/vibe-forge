@@ -1,3 +1,5 @@
+import { madeByShape } from "../body/plan";
+import { shapeSteps } from "./shape-steps";
 import { findCard, type PartCard } from "../parts/catalog";
 import { backPadOf, resolvePin } from "../parts/rules";
 import { fixTypos } from "../typos";
@@ -16,7 +18,8 @@ import { joinTargets } from "./join-targets";
 import { pinPlace, partKind, printedPin, servoPlugs, jackPlug, usbName, voltsOf } from "./wiring-words";
 import { settle } from "./settle";
 import { baseId, deviceProject, guideOwners, perDevice } from "./devices";
-import { EXTERNAL_LABEL, type DesignUnit } from "../units";
+import { EXTERNAL_LABEL, isWireless, type DesignUnit } from "../units";
+import { isRadio } from "../contract-kinds";
 import { bodyLayout, frontSign, HALF_WORD, holeName, type BodyLayout, type BodyPart } from "./body-layout";
 import { bodyOrderProblems, leavesLoose, poweredWork, type BodyOrderCode } from "./body-order";
 import { leftoverMounts, movingParts, piecesOf, type Inner } from "./mounts";
@@ -37,7 +40,7 @@ import type { BodyView, LooseLead, BreadWire, ComputerRole, GuideConnection, Gui
 // - 글은 짧게. 제목은 두세 낱말, 할 일은 한 문장.
 // 숫자(정상 전압 범위 등)는 부품 카드에 있을 때만 쓴다. 없으면 숫자 없이 말한다.
 
-type P = Pick<LocalProject, "build" | "assembly" | "housing" | "power" | "scope" | "workflow" | "testPlan" | "productForm" | "release"> & Partial<Pick<LocalProject, "buildPlan" | "swInterface" | "unitSetup" | "id" | "name">>;
+type P = Pick<LocalProject, "build" | "assembly" | "housing" | "power" | "scope" | "workflow" | "testPlan" | "productForm" | "release"> & Partial<Pick<LocalProject, "bodyDesign" | "buildPlan" | "swInterface" | "unitSetup" | "id" | "name">>;
 
 const COLOR_KO: Record<WireColor, string> = { red: "빨간", black: "검은", yellow: "노란", green: "초록", blue: "파란", orange: "주황", white: "흰", purple: "보라" };
 export const colorName = (c: WireColor) => COLOR_KO[c];
@@ -468,7 +471,7 @@ function electronicsFromAssembly(project: P, ctx: StepContext): GuideStep[] {
     if (s.wires.some((w) => w.from.split(".")[0] !== w.to.split(".")[0])) return false;
     const acts = s.actions ?? [];
     if (acts.some((a) => a.kind === "wire" || a.kind === "solder" || a.kind === "flash" || a.kind === "measure")) return false;
-    if (acts.some((a) => a.kind === "dry_fit" || a.kind === "cut" || a.kind === "join" || a.kind === "close" || regionIds.has(a.target) || (a.onto != null && (regionIds.has(a.onto) || (a.onto === "base" && guide.base.kind !== "breadboard"))))) return true;
+    if (acts.some((a) => a.kind === "dry_fit" || a.kind === "cut" || a.kind === "join" || a.kind === "close" || regionIds.has(a.target) || (a.onto != null && (regionIds.has(a.onto) || (a.onto === "base" && guide.base.kind !== "breadboard" && guide.base.kind !== "desk"))))) return true;
     const text = `${s.title} ${s.action} ${(s.easy ?? []).join(" ")}`;
     // 놓는 것도 잇는 것도 없이 코드를 올리고 시켜 보는 단계는 몸체 조립이 아니다("모두 함께 반응: 머리를 쓰다듬고 …"에 부위 이름이 나와도)
     if (!s.place.length && !acts.length && TRYING.test(text) && !BODY_WORDS.test(text.replace(/몸통|몸체/g, ""))) return false;
@@ -589,8 +592,8 @@ function softwareSteps(project: P): GuideStep[] {
       check: { how: "behavior", meter: null, probes: [], expect: "사진이 한 장 찍혀요.", ifNot: "본 것을 그대로 적어 주세요.", guards: ["flash"] },
       doneLook: "사진이 한 장 찍혀요.", mistake: "렌즈의 보호 필름을 떼지 않으면 뿌옇게 찍혀요."
     }));
-    const links = (blueprint.links ?? []).filter((l) => ["wifi", "ble", "espnow", "wireless"].includes(l.kind));
-    const radio = links.length > 0 || ["ble", "wifi_http", "wifi_mqtt"].includes(project.swInterface?.transport ?? "");
+    const links = (blueprint.links ?? []).filter((l) => isWireless(l.kind));
+    const radio = links.length > 0 || isRadio(project.swInterface?.transport);
     if (radio) out.push(step({
       id: "check:wireless", kind: "check", origin: "tests", title: "무선 잇기", action: "두 장치를 한 뼘 거리에 두고 전원을 넣어, 서로 이어지는지 봐요.", parts: boardPart, minutes: 5,
       check: { how: "behavior", meter: null, probes: [], expect: "이어졌다는 표시(불빛이나 화면 글)가 나와요.", ifNot: "본 것을 그대로 적어 주세요.", guards: ["flash"] },
@@ -982,6 +985,14 @@ function alignStep(project: P): GuideStep | null {
   return step({ id: "servo:align", kind: "check", phase: "body", origin: "housing", horn: "align", needsCode: true, views: [{ do: "whole", plug: true }, { do: "whole", horns: true }, { do: "whole", horns: true, screws: 1 }], title: "각도 맞추기", action: lines[0], lines, parts: servoParts(list), tools: ["드라이버"], minutes: 5, doneLook: "쉬는 동안 비뚤어진 곳이 없어요.", mistake: "전원이 꽂힌 채로 손으로 돌리지 않아요." });
 }
 function housingSteps(project: P, jobs: PrintJob[], hasElectronics: boolean, printWhere: GuideStep["where"], guideBody: GuideStep[] = [], leads: Map<string, LooseLead[]> = new Map()): GuideStep[] {
+  // 대장이 직접 만든 모양: 조립 단계도 그 조각에서 낸다. 직접 만들지 않은 부위(천·기성품)의 단계는 그 뒤에 잇는다
+  const own = project.bodyDesign;
+  if (own) {
+    const all = project.housing?.regions ?? [], rest = all.filter((r) => !madeByShape(project, r) && !r.prepared && r.method !== "none"), after = rest.length ? housingSteps({ ...project, bodyDesign: undefined, housing: { ...project.housing!, regions: rest } }, [], hasElectronics, printWhere, guideBody, leads) : [];
+    const collect = jobs.length ? [step({ id: "print:collect", kind: "print_collect", origin: "housing", needs: "print", where: printWhere, title: "출력물 떼기", action: "출력물을 떼고, 거친 끝을 니퍼로 다듬어요.", parts: jobs.map((j) => part(j.regionId, j.name)), tools: ["니퍼"], minutes: 10, doneLook: `${pieceCount(jobs)}조각이 다 있어요.`, mistake: "뜨거울 때 떼면 휘어요.", safety: [{ domain: "heat", line: SAFETY_LINE.printCollect }] })] : [];
+    const labels = new Map((project.assembly?.parts ?? []).map((p) => [p.ref, p.label] as const));
+    return [...collect, ...shapeSteps(own, (ref) => labels.get(ref)).steps.map((s) => step({ ...s, phase: "body", ...(jobs.length ? { needs: "print" as const } : {}) })), ...after];
+  }
   const plan = project.housing;
   if (!plan?.regions.length) return [];
   const out: GuideStep[] = [];
@@ -1513,9 +1524,13 @@ function stepsOf(project: P, jobs: PrintJob[], printWhere: "makerspace" | "home"
       together!.lines = [`USB를 뽑고, 빼 둔 빨간 선을 ${name}의 '${word}'에 다시 꽂아요.`, "어댑터를 콘센트에 꽂아요.", ...together!.lines!.slice(1)]; together!.action = together!.lines[0];
     } else if (flash.lines) flash.lines = flash.lines.map((l, i, all) => (i === all.length - 1 ? `${l} ${FEED_BRIEF}` : l));
   }
-  const bodyFromGuide = electronics.filter((s) => s.phase === "body");
+  // 직접 만든 몸체가 조립 가이드보다 나중 것이면 몸체를 다루는 단계는 새 모양의 것을 쓴다(선을 잇는 단계는 그대로 둔다). 가이드가 나중 것이면 가이드가 새 모양을 보고 쓴 것이다
+  const own = project.bodyDesign, guideNewer = !!own && fromAssembly && project.assembly!.updatedAt > own.updatedAt && electronics.some((s) => s.phase === "body");
+  if (own) notes.push(...shapeSteps(own, () => undefined).notes);
+  if (guideNewer) for (let i = housing.length - 1; i >= 0; i--) if (housing[i].shape) housing.splice(i, 1);
+  const bodyFromGuide = electronics.filter((s) => s.phase === "body" && (!own || guideNewer || s.connections.length > 0 || WEAR.test(`${s.title} ${s.action}`)));
   const covered = coveredRegions(project, bodyFromGuide);
-  const housingLeft = housing.filter((s) => (s.regionId ? !covered.has(s.regionId) : s.id === "print:collect" ? housing.some((x) => x.regionId && !covered.has(x.regionId) && x.needs === "print") : !bodyFromGuide.length || housing.some((x) => x.regionId && !covered.has(x.regionId))));
+  const housingLeft = housing.filter((s) => (s.shape || (own && s.id === "print:collect") ? true : s.regionId ? !covered.has(s.regionId) : s.id === "print:collect" ? housing.some((x) => x.regionId && !covered.has(x.regionId) && x.needs === "print") : !bodyFromGuide.length || housing.some((x) => x.regionId && !covered.has(x.regionId))));
   for (const s of [...bench, ...software]) s.phase = "bench";
   for (const s of [...bodyFromGuide, ...housingLeft]) s.phase = "body";
   // 출력물을 떼는 일은 몸체 조립의 맨 앞이다(달그락이 쓴 몸체 단계도 뽑은 조각을 쓴다)
@@ -1653,12 +1668,12 @@ function deviceSteps(project: P, devices: DesignUnit[], jobs: PrintJob[], printW
   for (const { s, n } of said) { const lines = s.easy?.length ? s.easy.map(clean) : sentences(s.action), card = s.cards[0]; loose.push(step({ id: `asm:${n}@link`, kind: "check", origin: "assembly", title: short(s.title), action: lines[0], ...(lines.length > 1 ? { lines } : {}), minutes: Math.max(5, lines.length * 2), needsCode: true, check: { how: "behavior", meter: null, probes: [], expect: clean(s.check) || "서로 이어졌다는 표시가 나와요.", ifNot: card ? sentences(card.check)[0] ?? "" : "본 것을 그대로 적어 주세요.", guards: [] }, doneLook: clean(s.check) || "서로 이어졌다는 표시가 나와요.", mistake: card ? troubleLine(clean(card.symptom), sentences(card.check)[0] ?? "") : "", unit: linking })); }
   const tail = (id: string) => unitName(id).split(" ").pop()!, told = new Set<string>();
   for (const l of project.build!.blueprint.links ?? []) {
-    const outside = EXTERNAL_LABEL[l.to], a = unitName(l.from), b = outside ?? unitName(l.to);
+    const outside = EXTERNAL_LABEL[l.to] ?? (devices.some((u) => u.id === l.to) ? undefined : l.to), a = unitName(l.from), b = outside ?? unitName(l.to);
     const hit = outside ? undefined : said.find(({ s, n }) => !told.has(String(n)) && s.title.includes(tail(l.from)) && s.title.includes(tail(l.to)));
     if (hit) { told.add(String(hit.n)); continue; }
     const wired = l.kind === "usb", one = devices.find((u) => u.id === l.from)!, two = devices.find((u) => u.id === l.to);
     loose.push(step({ id: `link:${l.id}@link`, kind: "check", origin: "tests", title: `${short(a, 7)} ↔ ${short(b, 6)}`, minutes: 5, needsCode: true, unit: linking,
-      action: wired ? `${josa(a, "을를")} ${b}에 USB로 꽂고, ${b} 화면에 값이 뜨는지 봐요.` : l.to === "phone" || l.to === "pc" || l.to === "cloud" ? `${josa(a, "을를")} 켜고, ${b} 화면에 값이 뜨는지 봐요.` : `${josa(a, "과와")} ${josa(b, "을를")} 한 뼘 거리에 두고 켜요. 서로 이어지는지 봐요.`,
+      action: wired ? `${josa(a, "을를")} ${b}에 USB로 꽂고, ${b} 화면에 값이 뜨는지 봐요.` : outside ? `${josa(a, "을를")} 켜고, ${b} 화면에 값이 뜨는지 봐요.` : `${josa(a, "과와")} ${josa(b, "을를")} 한 뼘 거리에 두고 켜요. 서로 이어지는지 봐요.`,
       check: { how: "behavior", meter: null, probes: [], expect: outside ? `${b} 화면의 값이 움직여요.` : "이어졌다는 표시(불빛이나 화면 글)가 나와요.", ifNot: "두 장치가 혼자서는 되는지 먼저 다시 봐요.", guards: [] },
       parts: [one, two].flatMap((u) => (u ? [part(u.boardRef, plainUnit(u.name))] : [])),
       doneLook: outside ? `${b} 화면의 값이 움직여요.` : "이어졌다는 표시가 나와요.", mistake: wired ? "충전만 되는 케이블이면 값이 안 와요." : "두 쪽의 코드가 같은 날 만든 것이어야 말이 통해요." }));

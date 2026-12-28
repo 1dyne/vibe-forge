@@ -14,11 +14,12 @@ import { UploadScale } from "./upload-scale";
 import { CONVERT_NOTE } from "../lib/uploads/convert-note";
 
 // 외형 파일 올리기: 사람이 STL·3MF·STEP을 올리고, 서버가 잰 치수·검사 결과를 보고, 3D로 돌려 보고,
-// 안 부품과 겹쳐 보고, 하우징 부위의 제작 파일로 잇는다. 올리는 것은 사람만 한다(AI는 요약만 읽는다).
+// 안 부품과 겹쳐 보고, 하우징 부위의 제작 파일로 잇는다. 달그락(AI)이 만들어 넘긴 외형 파일(put_project_file)도 여기에 함께 보인다.
 const SEVERITY = { blocked: ["fail", "꼭 고칠 것"], warning: ["unknown", "주의"], info: ["", "참고"] } as const;
 
 export function UploadsView({ project, onProject, connectorOnly = false }: { project: LocalProject; onProject?: (p: LocalProject) => void; connectorOnly?: boolean }) {
-  const uploads = project.uploads ?? [];
+  // 보관만 하는 파일(PDF·DXF·zip 등)은 '파일' 문서에서 본다 (hand-files-view.tsx)
+  const uploads = (project.uploads ?? []).filter((u) => u.format !== "file");
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -74,7 +75,7 @@ function UploadCard({ project, upload: u, busy, onPatch, onProject, onDelete, ta
   const shapeFiles = project.referenceBuild?.shapeFiles ?? [];
   const problems = u.findings.filter((f) => f.severity !== "info");
   return <article className="upload-card">
-    <header><b>{u.name}</b><span className="pill">{FORMAT_LABEL[u.format]}</span>{m && <span className={`pill ${m.watertight ? "pass" : "unknown"}`}>{m.watertight ? "닫힌 면" : "닫히지 않은 면이 있어요"}</span>}{u.regionId && <span className="pill pass">부위에 이어짐</span>}</header>
+    <header><b>{u.name}</b><span className="pill">{FORMAT_LABEL[u.format]}</span>{u.by === "ai" && <span className="pill">달그락이 만듦</span>}{m && <span className={`pill ${m.watertight ? "pass" : "unknown"}`}>{m.watertight ? "닫힌 면" : "닫히지 않은 면이 있어요"}</span>}{u.regionId && <span className="pill pass">부위에 이어짐</span>}</header>
     {m ? <>
       <div className="view-toolbar"><span>{sizeText(m.sizeMm)}</span>{boxes.length > 0 && <button type="button" aria-pressed={parts} onClick={() => setParts(!parts)}>{parts ? "부품 숨기기" : "부품 겹쳐 보기"}</button>}<button type="button" aria-pressed={clear} onClick={() => setClear(!clear)}>{clear ? "겉모습 보기" : "속 비쳐 보기"}</button></div>
       <Upload3D url={`${uploadDownloadUrl(project.id, u.id)}?preview=1&v=${u.sha256.slice(0, 8)}`} boxes={boxes} showParts={parts && boxes.length > 0} seeThrough={clear} />

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { MAX_ASSEMBLY_STEPS } from "../../../../../lib/limits";
 import { ensureBuildGuide } from "../../../../../lib/build-guide";
 import { ProfileSchema } from "../../../../../lib/profile-schema";
 import { getMakerProfile, getProject, mutateProject, saveMakerProfile } from "../../../../../lib/local-project-store";
@@ -42,8 +43,8 @@ const Input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("evidence"), taskId: z.string(), text: z.string().trim().min(1).max(3000) }),
   z.object({ action: z.literal("task_mark"), taskId: z.string(), mark: z.enum(["checked", "skipped", "ready"]), note: z.string().trim().max(500).optional() }),
   z.object({ action: z.literal("dev_profile"), devProfile: z.object({ codingExperience: z.enum(["unanswered", "none", "guided", "independent"]), tool: z.enum(["undecided", "claude_code", "codex"]), tools: z.array(z.string().trim().min(1).max(40)).max(20).optional(), os: z.enum(["unanswered", "mac", "windows", "linux"]), installed: z.array(z.string().max(40)).max(12), confirmed: z.boolean() }).strict() }),
-  z.object({ action: z.literal("assembly_report"), step: z.number().int().min(1).max(20), cardId: z.string().regex(/^(s\d+-c\d+|lib:[a-z0-9-]+)$/).optional(), text: z.string().trim().min(1).max(1000), value: z.number().finite().nullable().optional(), yes: z.boolean().nullable().optional() }),
-  z.object({ action: z.literal("detail_request"), step: z.number().int().min(1).max(20), level: z.enum(["beginner", "micro"]) }),
+  z.object({ action: z.literal("assembly_report"), step: z.number().int().min(1).max(MAX_ASSEMBLY_STEPS), cardId: z.string().regex(/^(s\d+-c\d+|lib:[a-z0-9-]+)$/).optional(), text: z.string().trim().min(1).max(1000), value: z.number().finite().nullable().optional(), yes: z.boolean().nullable().optional() }),
+  z.object({ action: z.literal("detail_request"), step: z.number().int().min(1).max(MAX_ASSEMBLY_STEPS), level: z.enum(["beginner", "micro"]) }),
   z.object({ action: z.literal("choose_finish"), route: z.enum(["own_tool", "easy_tool", "learn", "outsource", "hand_finish", "makerspace", "simplify"]) }),
   z.object({ action: z.literal("reset_stage"), stage: z.enum(["product_form", "plan"]) }),
   // 대장이 보내려던 사전 조사를 사람이 건너뛴다(조사하기는 대화로 간다: /api/helper/chat의 research)
@@ -173,6 +174,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
       } else if (input.action === "contract_check") {
         if (!p.dataContract) throw new Error("데이터 약속이 아직 없어요.");
         const r = validateLog(p.dataContract, input.lines, { dir: input.source === "device_log" ? "device_to_app" : "app_to_device", ignoreNoise: true });
+        if (r.unchecked) throw new Error("이 형식은 달그락이 읽지 못해서 검사하지 않았어요.");
         const problems = [...r.results.filter((x) => !x.ok).map((x) => `"${x.line}": ${x.errors.join(", ")}`), ...r.missing.map((m) => `${m} 메시지가 한 번도 안 나왔어요`)];
         p.dataContract.runs = [...p.dataContract.runs, { id: randomUUID(), at: now, source: input.source, total: r.total, ok: r.ok, problems: problems.slice(0, 10), by: "person" as const }].slice(-20);
         p.messages.push({ id: randomUUID(), role: "user", channel: "main", text: `데이터 약속 검사(${input.source === "device_log" ? "보드 시리얼 로그" : "앱 출력"}): ${r.total}줄 중 ${r.ok}줄 일치.${problems.length ? `\n안 맞는 곳: ${problems.slice(0, 5).join(" / ")}` : ""}`, createdAt: now, shared: true });

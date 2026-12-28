@@ -11,10 +11,10 @@ type Use = { asset: string; name?: string; position?: Vec3; rotation?: Vec3; hei
 export function placeUpload(uploads: ShapeUpload[], use: Use): { placed?: PlacedAsset; errors: string[] } {
   const key = use.asset.slice(UPLOAD_PREFIX.length).trim();
   const found = uploads.filter((u) => u.id === key || u.name === key || (key.length >= 6 && u.id.startsWith(key)));
-  if (found.length !== 1) return { errors: [found.length ? `'${use.asset}': 같은 이름의 파일이 여러 개예요. list_shape_uploads의 id로 불러 주세요.` : `'${use.asset}': 작업대의 '외형 파일'에 그런 파일이 없어요. list_shape_uploads로 id를 확인해 주세요. 목록이 비어 있으면 사용자가 아직 올리지 않았거나 올리다 실패한 거예요(STL·3MF·GLB·OBJ를 받아요).`] };
+  if (found.length !== 1) return { errors: [found.length ? `'${use.asset}': 같은 이름의 파일이 여러 개예요. list_shape_uploads의 id로 불러 주세요.` : `'${use.asset}': 작업대의 '외형 파일'에 그런 파일이 없어요. list_shape_uploads로 id를 확인해 주세요. 네가 만든 파일은 먼저 put_project_file로 올려요. 목록이 비어 있으면 사용자가 아직 올리지 않았거나 올리다 실패한 거예요(STL·3MF·GLB·OBJ를 받아요).`] };
   const u = found[0];
   const m = u.measure;
-  if (!m) return { errors: [`'${u.name}': 이 파일은 삼각형으로 읽지 못해서(STEP) 스케치에 세울 수 없어요. STL이나 GLB로 내보내 올려 달라고 해 주세요.`] };
+  if (!m) return { errors: [`'${u.name}': 이 파일은 삼각형으로 읽지 못해서 스케치에 세울 수 없어요. STL이나 GLB로 만들어 put_project_file로 올리거나, 사람에게 내보내 달라고 해 주세요.`] };
   const errors: string[] = [];
   if (use.layers || use.pose || use.joints || use.highlight || use.params) errors.push(`'${use.asset}': 올린 파일에는 layers·pose·joints·highlight·params가 없어요. position·rotation·heightMm·opacity·color만 쓸 수 있어요.`);
   if (needsScale(u) && !use.heightMm) errors.push(`'${u.name}': 그림에서 만든 외형이라 실제 치수가 없어요. heightMm로 세울 높이를 주거나, 사용자에게 작업대의 '외형 파일'에서 크기를 정해 달라고 해 주세요.`);

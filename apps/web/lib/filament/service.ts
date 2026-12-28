@@ -40,9 +40,11 @@ export const setSlot = (p: LocalProject, minutes: number | null) => edit(p, (now
 export const setFast = (p: LocalProject, fast: boolean) => edit(p, (now) => ({ ...now, fast }));
 
 /** 대장이 부르는 조각의 이름(id·부위·이름)을 출력 정보의 이름표로 */
-export function pieceKey(p: Pick<LocalProject, "bodyDesign" | "housing" | "shapeRecord">, text: string): { key: string; known: boolean } {
+export function pieceKey(p: Pick<LocalProject, "bodyDesign" | "housing" | "shapeRecord" | "uploads">, text: string): { key: string; known: boolean } {
   const t = text.trim(), body = p.bodyDesign?.pieces.find((x) => x.id === t || x.name === t || `body:${x.id}` === t); if (body) return { key: `body:${body.id}`, known: true };
   const region = p.housing?.regions.find((r) => r.id === t || r.name === t || `housing:${r.id}` === t || t.startsWith(`housing:${r.id}:`)); if (region) return { key: t.startsWith("housing:") ? t : `housing:${region.id}`, known: true };
+  // 하우징 부위에 이은 파일은 파일 이름으로도 부른다
+  const file = p.uploads?.find((u) => u.regionId && (u.id === t || u.name === t)); if (file) return { key: `housing:${file.regionId}:file-${file.id}`, known: true };
   const shape = p.shapeRecord?.bodies.find((b) => b.id === t || b.name === t || t.startsWith(`${b.id}:`)); if (shape) return { key: t.includes(":") ? t : shape.id, known: true };
   return { key: t, known: /:/.test(t) };
 }

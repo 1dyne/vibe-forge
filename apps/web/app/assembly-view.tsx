@@ -135,6 +135,7 @@ export function AssemblyView({ project, busy, onAction, connectorOnly = false }:
       {showDetail && <div className="detail-box">
         {detail ? <>
           {stale && <p className="notice">회로나 이 단계가 바뀌어 세부 단계가 오래됐어요. 다시 요청해주세요.</p>}
+          {!!detail.notes?.length && <div className="ac-notes"><b>확인할 것 {detail.notes.length}개</b><ul>{detail.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></div>}
           <ol className="substeps">{detail.substeps.map((sub) => <li key={sub.id}>
             <strong>{sub.action}</strong>
             {(sub.materials.length > 0 || sub.tools.length > 0) && <small>{sub.materials.length ? `재료: ${sub.materials.join(", ")}` : ""}{sub.materials.length && sub.tools.length ? " · " : ""}{sub.tools.length ? `도구: ${sub.tools.join(", ")}` : ""}</small>}

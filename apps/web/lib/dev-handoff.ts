@@ -1,4 +1,5 @@
 import { unitsSpecSection } from "./units-linux";
+import { knownFormat, transportLabel } from "./contract-kinds";
 import type { DevProfile, LocalProject } from "./project-types";
 
 // Shared by the server (MCP tools) and the dashboard, so no Node imports here.
@@ -94,18 +95,17 @@ export type DevSpecInput = {
   title: string;
   goal: string;
   whyCode: string;
-  pieces: Array<{ name: string; kind: "firmware" | "web" | "app" | "script" | "server"; purpose: string }>;
+  pieces: Array<{ name: string; kind: string; purpose: string }>;
   features: Array<{ name: string; detail: string }>;
   acceptance: string[];
   outOfScope: string[];
-  dataInterface: { transport: "serial" | "ble" | "wifi_http" | "wifi_mqtt" | "none"; format: string };
+  dataInterface: { transport: string; format: string; description?: string };
   stack: Array<{ name: string; reason: string }>;
   learningSteps: Array<{ step: string; explain: string }>;
-  recommendedTool: "claude_code" | "codex";
+  recommendedTool?: string;
 };
 
-const TRANSPORT: Record<DevSpecInput["dataInterface"]["transport"], string> = { serial: "USB 시리얼", ble: "블루투스 LE", wifi_http: "Wi-Fi · HTTP", wifi_mqtt: "Wi-Fi · MQTT", none: "하드웨어 통신 없음" };
-const PIECE: Record<DevSpecInput["pieces"][number]["kind"], string> = { firmware: "펌웨어", web: "웹", app: "앱", script: "스크립트", server: "서버" };
+const PIECE: Record<string, string> = { firmware: "펌웨어", web: "웹", app: "앱", script: "스크립트", server: "서버" };
 const list = (items: string[]) => items.length ? items.map((item) => `- ${item}`).join("\n") : "- (없음)";
 
 function hardwareSection(project: LocalProject): string {
@@ -141,15 +141,18 @@ ${spec.goal}
 ${spec.whyCode}
 
 ## 만들 코드
-${spec.pieces.map((p) => `- **${p.name}** (${PIECE[p.kind]}): ${p.purpose}`).join("\n")}
+${spec.pieces.map((p) => `- **${p.name}** (${PIECE[p.kind] ?? p.kind}): ${p.purpose}`).join("\n")}
 
 ## 기능
 ${spec.features.map((f) => `### ${f.name}\n${f.detail}`).join("\n\n")}
 
 ## 하드웨어와 주고받는 데이터
-- 방식: ${TRANSPORT[spec.dataInterface.transport]}
-- 형식: ${spec.dataInterface.format}${project.dataContract ? `
-- **데이터 약속이 정해져 있어요.** 함께 받은 \`contract.ts\`의 \`parseLine\`·\`make_*\`만 써서 읽고 보내요. 형식을 코드에서 따로 만들지 말아요. 약속을 바꿔야 하면 달그락 대장간에 변경 제안으로 남겨요 (펌웨어의 contract.h와 같이 바뀌어야 해요).` : ""}
+- 방식: ${transportLabel(spec.dataInterface.transport)}
+- 형식: ${spec.dataInterface.format}${spec.dataInterface.description ? `
+
+${spec.dataInterface.description}
+` : ""}${project.dataContract ? `
+- **데이터 약속이 정해져 있어요.** ${knownFormat(project.dataContract.format) ? `함께 받은 \`contract.ts\`의 \`${project.dataContract.format === "struct" ? "parse_*" : "parseLine"}\`·\`make_*\`만 써서 읽고 보내요.` : "함께 받은 `CONTRACT.md`에 적힌 그대로 읽고 보내요."} 형식을 코드에서 따로 만들지 말아요. 약속을 바꿔야 하면 달그락 대장간에 변경 제안으로 남겨요 (펌웨어의 contract.h와 같이 바뀌어야 해요).` : ""}
 
 ${hardwareSection(project)}
 

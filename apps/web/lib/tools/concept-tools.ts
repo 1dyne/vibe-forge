@@ -32,7 +32,7 @@ export const tools: ToolDefinition[] = [
         color: { type: "string", description: "#RRGGBB. 같은 종류끼리 같은 색으로" },
         note: { type: "string", description: "이 도형이 무엇인지 한 줄" }
       } } },
-      assets: { type: "array", minItems: 1, maxItems: 12, description: "이름으로 부르는 기본 제공 에셋과, 사람이 올린 외형 파일(upload/<id>). 올린 파일은 파일의 −y쪽을 앞으로 보고 바닥 가운데를 position에 세운다. 방향이 다르면 rotation으로 돌린다. position·rotation·heightMm·opacity·color만 쓴다", items: { type: "object", additionalProperties: false, required: ["asset"], properties: {
+      assets: { type: "array", minItems: 1, maxItems: 12, description: "이름으로 부르는 기본 제공 에셋과, 사람이 올린 외형 파일이나 네가 put_project_file로 넘긴 STL·3MF·GLB·OBJ(upload/<id>). 올린 파일은 파일의 −y쪽을 앞으로 보고 바닥 가운데를 position에 세운다. 방향이 다르면 rotation으로 돌린다. position·rotation·heightMm·opacity·color만 쓴다", items: { type: "object", additionalProperties: false, required: ["asset"], properties: {
         asset: { type: "string", description: "에셋 이름 (list_assets의 id). 사람이 작업대의 '외형 파일'에 올린 메시를 세우려면 \"upload/<list_shape_uploads의 id>\"" },
         name: { type: "string", description: "화면에 보일 이름" },
         position: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "에셋의 바닥 가운데가 놓일 자리 [x, y, z] mm. 비우면 원점" },
