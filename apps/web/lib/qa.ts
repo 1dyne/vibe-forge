@@ -1,5 +1,5 @@
 import type { AgentId, LocalProject } from "./project-types";
-import { hasUnits, linksOf, LINK_LABEL, unitsOf, WIRED } from "./units";
+import { hasUnits, linksOf, linkLabel, unitsOf, WIRED } from "./units";
 import { findCard } from "./parts/catalog";
 import { hasBatteryPart } from "./provisional";
 
@@ -116,7 +116,7 @@ export function baselineItems(project: LocalProject): QaItem[] {
     for (const l of linksOf(blueprint)) {
       const a = units.find((u) => u.id === l.from), b = units.find((u) => u.id === l.to);
       if (!a || !b) continue;
-      add(`unit-link:${l.id}`, "function", `${a.name}와 ${b.name}를 이은 뒤`, WIRED.includes(l.kind) ? `두 장치의 전원을 모두 뺀 상태에서 ${LINK_LABEL[l.kind]} 선과 접지(GND)를 잇고, 전원을 넣어 서로 주고받는지 봐요.` : `두 장치를 모두 켜고 ${LINK_LABEL[l.kind]}로 서로 주고받는지 봐요.`, "한쪽이 보낸 것을 다른 쪽이 받아요. 한쪽을 껐다 켜도 다시 이어져요.");
+      add(`unit-link:${l.id}`, "function", `${a.name}와 ${b.name}를 이은 뒤`, WIRED.includes(l.kind) ? `두 장치의 전원을 모두 뺀 상태에서 ${linkLabel(l.kind)} 선과 접지(GND)를 잇고, 전원을 넣어 서로 주고받는지 봐요.` : `두 장치를 모두 켜고 ${linkLabel(l.kind)}로 서로 주고받는지 봐요.`, "한쪽이 보낸 것을 다른 쪽이 받아요. 한쪽을 껐다 켜도 다시 이어져요.");
     }
   }
   if (f.housing) add("fit-shake", "fit", "가볍게 흔들기", "케이스를 닫은 채로 손에 들고 가볍게 흔들어요.", "안에서 부품이 움직이는 소리가 나지 않고, 뚜껑이나 판이 뜨지 않아요.");

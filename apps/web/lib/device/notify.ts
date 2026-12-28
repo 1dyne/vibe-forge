@@ -152,7 +152,7 @@ export function projectChanged(before: Fingerprint | null, project: LocalProject
 }
 
 export const contractLabel = (deviceId: string) => `contract:${deviceId}`;
-export type ContractCopy = { format: "kv" | "csv" | "json"; messages: NonNullable<LocalProject["dataContract"]>["messages"]; updatedAt: string };
+export type ContractCopy = { format: string; messages: NonNullable<LocalProject["dataContract"]>["messages"]; updatedAt: string };
 
 /** 프로젝트의 데이터 약속 사본을 그 프로젝트의 기기 상자에 넣는다. 기기 요청은 프로젝트를 열 수 없어서 이 사본으로 줄을 검사한다 */
 export async function syncContract(ownerId: string, projectId: string, contract: LocalProject["dataContract"] | null): Promise<void> {

@@ -1,4 +1,5 @@
 "use client";
+import { BodyShapeView } from "./body-shape-view";
 import { designFixes, fixText, showFixes, startAsIs } from "../lib/design-fixes";
 import { printPieces } from "../lib/housing-body";
 import { wornConcept } from "../lib/wear-check";
@@ -96,8 +97,17 @@ export function AskCard({ project, busy, onBoard }: { project: LocalProject; bus
 }
 
 // ── 상상하기 ────────────────────────────────────────────────────────────────
+/** 대장이 직접 만든 모양이 있으면 뽑을 조각을 먼저 보인다. 스케치나 전체 모습이 따로 있으면 바꿔 본다 */
+function MockupSlot(props: { project: LocalProject; shape: ShapeState; onDetail: (itemId?: string) => void }) {
+  const { project } = props, [other, setOther] = useState(false), more = !!(project.concepts?.length || project.shapeRecord || project.preciseMockup);
+  if (!project.bodyDesign) return <FormSlot {...props} />;
+  return <div data-call="mockup-body">
+    {more && <div className="mock-switch" role="tablist" aria-label="3D 보기"><button type="button" role="tab" aria-selected={!other} onClick={() => setOther(false)}>뽑을 조각</button><button type="button" role="tab" aria-selected={other} onClick={() => setOther(true)}>스케치</button></div>}
+    {other && more ? <FormSlot {...props} /> : <BodyShapeView project={project} />}
+  </div>;
+}
 /** 3D 목업 자리. 외형 기록이 있으면 목업(app/mockup-view.tsx), 없으면 스케치 그림이나 빈 자리 */
-function MockupSlot({ project, shape, onDetail }: { project: LocalProject; shape: ShapeState; onDetail: (itemId?: string) => void }) {
+function FormSlot({ project, shape, onDetail }: { project: LocalProject; shape: ShapeState; onDetail: (itemId?: string) => void }) {
   const concepts = project.concepts ?? [];
   const liveConcept = [...concepts].reverse().find((c) => c.kind === "live" && c.html);
   const live = useMemo(() => liveConcept?.html ? { title: liveConcept.title, html: liveConcept.html } : null, [liveConcept?.id, liveConcept?.html]); // eslint-disable-line react-hooks/exhaustive-deps

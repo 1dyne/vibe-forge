@@ -35,6 +35,8 @@ export type PartCard = {
   pins: CardPin[];
   dimensionsMm: [number, number, number | null] | null;
   renderer: { type: "wokwi"; ref: string } | { type: "fallback"; ref: null };
+  /** 보드 뒷면에만 있는 전지 납땜 자리. 앞면 그림과 같은 좌표(왼쪽 위 기준 mm, USB 단자가 위)의 가운데. near: 곁에 있어 헷갈리는 작은 시험 자리 */
+  backPads?: { plus: [number, number]; minus: [number, number]; sizeMm: [number, number]; near?: Array<[number, number]> };
   warnings: string[];
   sourceUrls: string[];
   verifiedAt: string | null;

@@ -9,6 +9,7 @@ import { josa } from "../../lib/josa";
 import LiveLink from "./live-link";
 import type { HelperLink } from "../../lib/helper-link";
 import { waitOf } from "../../lib/build-guide/finish";
+import type { LocalProject } from "../../lib/project-types";
 import StepPicture from "./step-scene";
 import type { BuildScene } from "../../lib/build-guide/scene";
 import type { ConceptSketch } from "../../lib/concept";
@@ -16,7 +17,7 @@ import { KNOWN_KINDS } from "../../lib/build-guide/diagram";
 import s from "./build-guide.module.css";
 
 /** 단계 그림(3D)에 필요한 것. 없으면 서버가 그린 그림 한 장만 보인다 */
-export type StepVisual = { scene: BuildScene | null; projectId: string; concepts?: ConceptSketch[]; regions?: Array<{ id: string; name: string }>; revision?: string | number };
+export type StepVisual = { scene: BuildScene | null; projectId: string; concepts?: ConceptSketch[]; regions?: Array<{ id: string; name: string }>; revision?: string | number; own?: Pick<LocalProject, "id" | "bodyDesign" | "productForm"> | null };
 
 export type StuckInput = { stepId: string; symptomId: string; text?: string; photo?: { name: string; dataUrl: string } };
 
@@ -132,7 +133,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
         {lines && lines.length > 1 && <div className={s.dots} aria-label={`${line + 1}/${lines.length}`}>{lines.map((_, i) => <i key={i} data-on={i === line} />)}{!review && line > 0 && <button type="button" className={s.lineBack} onClick={() => go(line - 1)}><IconRedo size={13} />앞 줄</button>}</div>}
       </div>
       {slotNow && <div className={s.slot}>{slot}</div>}
-      <StepPicture line={line} caption={said} scene={visual?.scene ?? null} step={shownScene} picture={current.picture} howto={step.howto} role={step.role} projectId={visual?.projectId} concepts={visual?.concepts} regions={visual?.regions} revision={visual?.revision} />
+      <StepPicture line={line} caption={said} scene={visual?.scene ?? null} step={shownScene} picture={current.picture} howto={step.howto} role={step.role} projectId={visual?.projectId} concepts={visual?.concepts} regions={visual?.regions} revision={visual?.revision} own={visual?.own} shape={step.shape} />
       <div className={s.body}>
         {/* 부품은 그림에 있으니 글로 다시 적지 않는다. 도구만 적는다 */}
         {/* 꺼내 놓기는 도구를 꺼내는 줄에서만 적는다: 다른 줄에서는 주의할 점을 밀어낸다 */}

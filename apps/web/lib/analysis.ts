@@ -121,7 +121,7 @@ export const ideaBuildingDone = (p: LocalProject) => !!analysisOf(p) && gateOpen
 
 /** 설계 받기 전에는 거절되는 도구: 영역별 설계를 만드는 것. 분석·참고 링크·체크리스트·기록·조회는 그대로 된다 */
 export const BUILD_GATED_TOOLS = new Set([
-  "set_product_form", "set_build_plan", "submit_circuit", "set_precise_mockup", "set_housing_plan", "set_power_budget",
+  "set_product_form", "set_build_plan", "submit_circuit", "set_precise_mockup", "set_body_shapes", "set_housing_plan", "set_power_budget",
   "set_test_plan", "set_safety_review", "set_data_contract", "set_assembly_guide", "set_work_board",
   "write_dev_spec", "set_design_finish", "set_firmware_notes", "set_housing_options", "record_ready_made", "set_unit_setup"
 ]);

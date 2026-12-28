@@ -19,3 +19,10 @@ export const MAX_INTERNALS = 40;
 /** 장치 하나(보드 하나)에 딸린 부품과 코드가 쓰는 핀 */
 export const MAX_UNIT_PARTS = 32;
 export const MAX_UNIT_PINS = 24;
+/** 장치 사이 연결의 수. 장치 여덟 가지가 서로 다 이어져도 들어간다 */
+export const MAX_LINKS = 48;
+/** 데이터 약속 하나의 메시지 수와, 메시지 하나의 값 수 */
+export const MAX_CONTRACT_MESSAGES = 48;
+export const MAX_CONTRACT_FIELDS = 64;
+/** 소프트웨어 명세의 목록(만들 코드·기능·완료 기준·기술·순서) */
+export const MAX_SPEC_ITEMS = 40;

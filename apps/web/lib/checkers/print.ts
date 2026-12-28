@@ -1,3 +1,4 @@
+import { madeByShape } from "../body/plan";
 import { currentMockup } from "../shape/current";
 import { checkPrint, RULES, type Feature, type Fit, type PrintInput, type PrintPart, type ProcessSpec, type Vec3 } from "@dalgeurak/print-check";
 import { FAB_LABEL, regionBox, SOFT_METHODS } from "../housing";
@@ -71,9 +72,10 @@ export function printInputs(project: LocalProject): { inputs: Array<{ input: Pri
   const notBuilt: string[] = [];
   const housing = project.housing, form = project.productForm;
   if (!housing) return { inputs: [], notBuilt: ["하우징 계획(set_housing_plan)이 없어 프린트 검사를 하지 않았어요."] };
-  const printed = housing.regions.filter((r) => PRINT_METHODS.has(r.method));
+  // 직접 만든 조각은 상자가 아니라 만든 모양을 쟀다(lib/body/check.ts)
+  const printed = housing.regions.filter((r) => PRINT_METHODS.has(r.method) && !madeByShape(project, r));
   // 말랑하거나 휘는 부위: 규칙이 딱딱한 재료 기준이라 검사하지 않는다. 통과가 아니라 '확인하지 못한 것'이다
-  for (const r of housing.regions) if (SOFT_METHODS.has(r.method)) notBuilt.push(`${r.name}(${FAB_LABEL[r.method]})은 말랑하거나 휘는 부위라 프린트 규칙 검사를 하지 않았어요. 검사 규칙이 딱딱한 재료 기준이에요. 시험 조각으로 직접 확인해 주세요.`);
+  for (const r of housing.regions) if (SOFT_METHODS.has(r.method) && !madeByShape(project, r)) notBuilt.push(`${r.name}(${FAB_LABEL[r.method]})은 말랑하거나 휘는 부위라 프린트 규칙 검사를 하지 않았어요. 검사 규칙이 딱딱한 재료 기준이에요. 시험 조각으로 직접 확인해 주세요.`);
   if (!printed.length) return { inputs: [], notBuilt: [...notBuilt, "3D 프린트로 만드는 부위가 없어 프린트 검사를 하지 않았어요."] };
   const printer = printerFacts(project);
   notBuilt.push(...printer.notes);

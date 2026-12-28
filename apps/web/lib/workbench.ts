@@ -6,18 +6,19 @@ import { costLabel, costSplit, handsOnLabel, projectNumbers, type ProjectNumbers
 import { assemblyDocSteps } from "./build-guide/computer";
 import { housingFiles, housingMarkdown } from "./housing";
 import { provisionalReasons, stickerHtml } from "./provisional";
-import { contractHeader, contractMarkdown, contractTs } from "./contract";
+import { contractHeader, contractMarkdown, pairContractMarkdown, contractTs } from "./contract";
 import { workflowFor } from "./workflow";
 import { FINISH_ROUTES } from "./tools/finish-labels";
 import { housingParts, mockupCadQuery, mockupScad } from "./mockup-export";
 import { qaMarkdown } from "./qa-markdown";
 import { scopeMarkdown } from "./scope-markdown";
 import { unitFiles } from "./units-linux";
-import { hasUnits, unitsOf } from "./units";
+import { hasUnits, partnerName, unitsOf } from "./units";
 import { fabricationBlockers, housingDecideMarkdown } from "./housing-fit";
 import { attributionText, referenceMarkdown } from "./reference-build/core";
 import { generatedCredit } from "./shape3d";
 import { uploadsMarkdown } from "./uploads/markdown";
+import { bodyItems, wholeByShape } from "./body/plan";
 import { formatName, sizeOf, unchecked } from "./uploads/types";
 import { DOC_ITEM_ID, designDocMarkdown, hasDesignData } from "./design-doc";
 import { CONCEPT_ITEM_ID, conceptMarkdown } from "./concept";
@@ -32,7 +33,7 @@ export type WorkbenchItem = {
   mimeType: string;
   content: string;
   /** 내려받을 때 서버가 만들어 내는 파일(출력용 STL). content에는 바뀜을 알아보는 원본만 든다 */
-  generate?: { kind: "mockup-stl"; partId: string } | { kind: "housing-solid"; regionId: string; piece: string } | { kind: "unfold"; regionId: string; format: "svg" | "pdf" };
+  generate?: { kind: "body-piece"; pieceId: string } | { kind: "mockup-stl"; partId: string } | { kind: "housing-solid"; regionId: string; piece: string } | { kind: "unfold"; regionId: string; format: "svg" | "pdf" };
 };
 
 function escapeHtml(value: string) {
@@ -85,7 +86,8 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
   if (project.concepts?.length) items.push({ id: CONCEPT_ITEM_ID, filename: `${stem}-스케치.md`, kind: "concept", mimeType: "text/markdown; charset=utf-8", content: `${conceptMarkdown(project.name, project.concepts)}\n<!-- ${project.concepts.map((c) => `${c.id}@${c.createdAt}`).join(" ")} -->\n` });
   const mockup = currentMockup(project);
   if (mockup) items.push({ id: "document:mockup", filename: `${stem}-정밀목업.json`, kind: "mockup", mimeType: "application/json; charset=utf-8", content: JSON.stringify(mockup, null, 2) });
-  if (mockup && opts.files && gateOpen && housingParts(mockup).length) {
+  if (opts.files && gateOpen) for (const f of bodyItems(project)) items.push({ ...f, kind: "file" });
+  if (mockup && opts.files && gateOpen && !wholeByShape(project) && housingParts(mockup).length) {
     const spec = mockup;
     for (const part of housingParts(spec)) items.push({ id: `mockup:${part.id}:stl`, filename: `${stem}-${part.name}-출력용.stl`, kind: "file", mimeType: "model/stl", content: JSON.stringify({ solids: part.solids, cuts: part.cuts ?? [] }), generate: { kind: "mockup-stl", partId: part.id } });
     items.push({ id: "mockup:scad", filename: `${stem}-하우징.scad`, kind: "file", mimeType: "text/plain; charset=utf-8", content: mockupScad(spec) }, { id: "mockup:cadquery", filename: `${stem}-하우징-cadquery.py`, kind: "file", mimeType: "text/plain; charset=utf-8", content: mockupCadQuery(spec) });
@@ -106,8 +108,12 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
     if (opts.files && gateOpen) for (const f of housingFiles(project)) items.push({ id: f.id, filename: f.filename, kind: "file", mimeType: f.mimeType, content: f.content, ...(f.generate ? { generate: f.generate } : {}) });
   }
   if (project.power) { const r = project.power.result; items.push({ id: "document:power", filename: `${stem}-전원.md`, kind: "power", mimeType: "text/markdown; charset=utf-8", content: `# ${project.name} · 전원\n\n평균 ${r.avgCurrentMa}mA · 최대 ${r.peakCurrentMa}mA${r.hours != null ? ` · 약 ${r.hours}시간` : ""}${r.estimated ? " (추정)" : ""}\n\n${project.power.modes.map((m) => `- ${m.name} ${m.dutyPct}%: ${m.loads.map((l) => `${l.ref} ${l.currentMa}mA`).join(", ")}`).join("\n")}\n${r.rails?.length ? `\n## 갈래마다 전류 한도\n${r.rails.map((x) => `- [${x.verdict === "ok" ? "한도 안" : x.verdict === "over" ? "한도 넘음" : "확인하지 못함"}] ${x.text}`).join("\n")}\n` : ""}${r.railWarnings.map((w) => `\n> ⚠ ${w}`).join("")}\n` }); }
+  const pairs = (project.unitContracts ?? []).filter((c) => c.between);
+  if (project.dataContract || pairs.length) {
+    const nameOf = (id: string) => partnerName(project.build?.blueprint, id);
+    items.push({ id: "document:contract", filename: `${stem}-데이터약속.md`, kind: "contract", mimeType: "text/markdown; charset=utf-8", content: [...(project.dataContract ? [contractMarkdown(project.dataContract, project)] : [`# ${project.name} · 데이터 약속\n`]), ...pairs.map((c) => pairContractMarkdown(c, [nameOf(c.between![0]), nameOf(c.between![1])]))].join("\n") });
+  }
   if (project.dataContract) {
-    items.push({ id: "document:contract", filename: `${stem}-데이터약속.md`, kind: "contract", mimeType: "text/markdown; charset=utf-8", content: contractMarkdown(project.dataContract, project) });
     if (opts.files) items.push({ id: "contract:h", filename: "contract.h", kind: "file", mimeType: "text/plain; charset=utf-8", content: contractHeader(project.dataContract, project) }, { id: "contract:ts", filename: "contract.ts", kind: "file", mimeType: "text/plain; charset=utf-8", content: contractTs(project.dataContract) });
   }
   // 코드 작업 공간(달그락 안에서 코드 쓰기). 파일 내용은 따로 저장돼 있고(lib/code-space), 여기에는 요약만 둔다. 화면은 app/code-view.tsx
@@ -134,7 +140,7 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
   if (project.uploads?.length) items.push({ id: "document:files", filename: `${stem}-파일.md`, kind: "files", mimeType: "text/markdown; charset=utf-8", content: `# ${project.name} · 파일\n\n${project.uploads.map((u) => `- ${u.name} · ${formatName(u)} · ${sizeOf(u.bytes)}${u.what ? ` · ${u.what}` : ""}${unchecked(u) ? " · 검사하지 않음" : ""}`).join("\n")}\n` });
   if (project.buildPlan) items.push(...[{ id: "document:plan", filename: `${stem}-설계도.html`, kind: "plan", mimeType: "text/html; charset=utf-8", content: planDocument(project.name, project.buildPlan, projectNumbers(project), stickerHtml(provisionalReasons(project))) }] as Draft[]);
   items.push(...(project.build?.artifacts ?? [])
-    .filter(a => a.kind !== "cad" || (Boolean(workflow.circuitApprovedAt) && gateOpen))
+    .filter(a => a.kind !== "cad" || (Boolean(workflow.circuitApprovedAt) && gateOpen && !wholeByShape(project)))
     .map(a => ({ id: `artifact:${a.id}`, filename: a.filename, kind: a.kind, mimeType: a.mimeType, content: a.content })));
   // 장치별 파일: 리눅스 장치의 설정 묶음(운영체제 준비·첫 설정 스크립트·자동 실행 서비스·원격 접속 점검표·프로그램 시작 코드)과 장치 쌍의 데이터 약속 코드. lib/units-linux.ts
   for (const f of unitFiles(project)) items.push({ id: f.id, filename: f.filename, kind: "file", mimeType: f.mimeType, content: f.content });

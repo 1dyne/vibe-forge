@@ -3,7 +3,7 @@ import { guideToKit } from "../bench/from-guide";
 import type { BenchLabel } from "../bench/labels";
 import type { BenchKit, BenchOp, BenchPart, BenchStep } from "../bench/types";
 import { findCard, type PartCard } from "../parts/catalog";
-import { resolvePin } from "../parts/rules";
+import { backPadOf, resolvePin } from "../parts/rules";
 import wokwiSizes from "../parts/wokwi-pins.json";
 import type { LocalProject } from "../project-types";
 import { isWearable } from "../scope";
@@ -63,7 +63,7 @@ export type StepScene = {
   /** 도형 장면: 몸체 조립(body-stage.ts), 빵판·케이블·전원·코드·확인·착용(wire-stage.ts) */
   stage?: Stage;
   /** 줄마다 다른 그림(글의 줄과 같은 차례). 없으면 stage 한 장 */
-  stages?: Stage[];
+  stages?: Array<Stage | null>;
 };
 
 export type BuildScene = {
@@ -217,7 +217,7 @@ function autoLayout(project: P, usedPins: Map<string, Set<string>>): { base: Bui
   const put = (s: (typeof sized)[number], x: number, yy: number) => {
     // 핀 자리: 부품 카드에 있으면 그대로. 없으면 위쪽 가장자리에 고르게 놓는다(이름은 인쇄된 그대로, 자리는 대략)
     const names = [...(usedPins.get(s.c.ref) ?? [])];
-    const missing = names.filter((n) => { const cp = resolvePin(s.card, n); return !(cp && cp.xMm != null && cp.yMm != null); });
+    const missing = names.filter((n) => { if (backPadOf(s.card, n)) return false; const cp = resolvePin(s.card, n); return !(cp && cp.xMm != null && cp.yMm != null); });
     const pins = missing.map((name, i) => ({ name, x: ((i + 0.5) * s.w) / missing.length, y: Math.min(2, s.h / 4) }));
     laid.push({ ref: s.c.ref, label: (s.card?.id === "resistor" ? s.c.valueOrModel : s.card?.model ?? s.c.valueOrModel) ?? s.c.ref, x, y: yy, width: s.w, height: s.h, w: s.w, h: s.h, card: s.card, rough: s.rough, ...(s.c.catalogId ? { catalogId: s.c.catalogId } : {}), ...(pins.length ? { pins } : {}) });
   };
@@ -289,6 +289,9 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
   }
   const refs = new Set((parts ?? []).filter((p) => p.kind === "module").map((p) => p.ref));
   const known = (ref: string) => refs.has(ref);
+  // 보드 뒷면의 전지 자리: 앞면이 보이는 책상에는 그리지 않는다(뒤집은 그림은 wire-stage.ts가 그린다)
+  const cards = new Map((project.build?.blueprint.components ?? []).map((c) => [c.ref, findCard(c.catalogId)]));
+  const onBack = (a: GuidePin, b: GuidePin) => [a, b].some((p) => backPadOf(cards.get(p.ref), p.pin));
 
   const kitSteps: BenchStep[] = [];
   const out: Record<string, StepScene> = {};
@@ -316,7 +319,7 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
   for (const step of steps) {
     const kind = sceneKindOf(step, { wearable, worn: hasWorn, known });
     const scene: StepScene = { stepId: step.id, kind, bench: null, focus: [], pins: [], labels: [], flat: null, ...(kind === "body" && regionOf(project, step) ? { regionId: regionOf(project, step)! } : {}) };
-    const connections = (step.connections ?? []).filter((c) => known(c.from.ref) && known(c.to.ref));
+    const connections = (step.connections ?? []).filter((c) => known(c.from.ref) && known(c.to.ref) && !onBack(c.from, c.to));
     if (kind === "computer" || kind === "howto") {
       const view = step.role ? ROLE_VIEW[step.role] : undefined;
       if (view && plan) {
@@ -341,6 +344,9 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
       scene.labels = all.map((p, i) => label(`${step.id}:p${i}`, { part: p.ref }, [p.name], "part", 6));
       scene.bench = push(step, benchStep(step.title, "준비", [{ op: "check", how: "look", targets: scene.focus, expected: step.doneLook ?? "" }], "34"));
       scene.flat = { placed: scene.focus, fresh: scene.focus, wires: [], activePins: [] };
+    } else if (parts && kind === "wiring" && !connections.length) {
+      scene.focus = [...new Set(step.connections.flatMap((c) => [c.from.ref, c.to.ref]))];
+      scene.pins = step.connections.flatMap((c) => [c.from, c.to]).map((p) => ({ anchor: anchorOf(p), partName: p.partName, label: p.label }));
     } else if (parts && kind === "wiring") {
       const ops: BenchOp[] = [];
       // 중심(보드) 쪽을 먼저 놓는다: 선은 놓인 부품 사이에만 그려진다
@@ -370,7 +376,7 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
       scene.bench = push(step, benchStep(step.title, "꽂기", ops, "34"));
       scene.flat = { placed: [...seated], fresh: fresh.length ? fresh : wanted, wires: [...wiresSoFar], activePins: [] };
     } else if (parts && kind === "probe") {
-      const probes = (step.check?.probes ?? []).filter((x) => known(x.a.ref) && known(x.b.ref));
+      const every = (step.check?.probes ?? []).filter((x) => known(x.a.ref) && known(x.b.ref)), front = every.filter((x) => !onBack(x.a, x.b)), probes = front.length ? front : every;
       const ops: BenchOp[] = [];
       seat(ops, [...new Set(probes.flatMap((x) => [x.a.ref, x.b.ref]))]);
       const meter = step.check?.how === "continuity" || step.check?.how === "voltage";
@@ -408,9 +414,10 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
   }
 
   // 도형 장면이 있는 단계는 그것으로 보인다. 책상 장면(bench)과 평면 그림은 3D를 못 쓸 때와 납땜 설계를 위해 그대로 둔다
-  let drawn: Record<string, Stage> = {}; const lined: Record<string, Stage[]> = {};
+  let drawn: Record<string, Stage> = {}; const lined: Record<string, Array<Stage | null>> = {};
   try { drawn = wireStages(project as LocalProject, steps, { wearable }, lined); } catch (e) { console.error(e); }
-  for (const [id, stage] of Object.entries(drawn)) if (out[id] && !ownStage.has(id)) { out[id].stage = stage; if (lined[id]) out[id].stages = lined[id]; }
+  for (const [id, stage] of Object.entries(drawn)) if (out[id] && !ownStage.has(id)) out[id].stage = stage;
+  for (const [id, stages] of Object.entries(lined)) if (out[id] && !ownStage.has(id)) out[id].stages = stages;
   // 컴퓨터의 써 보기: 뚜껑을 닫고 전원을 꽂은 모습 그대로
   const lit = steps.map((s) => out[s.id]?.computer).find((c) => c?.view === "power"), last = steps.find((s) => s.kind === "tryout" && !s.howto && out[s.id]);
   if (lit && last) { const st = computerStage(lit); out[last.id].stage = { ...st, view: "tryout", fit: true, items: st.items.map(({ from: _from, ...i }) => i), arrows: [], marks: [], labels: [{ at: [st.look.center[0], st.look.center[1], st.look.center[2] + 34], text: "쓸 자리에 두고 써 봐요", tone: "part" }] }; }

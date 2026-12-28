@@ -113,7 +113,8 @@ describe("Claude connector", () => {
     const checked = await tool(token, "check_data_contract", { projectId: id, source: "device_log", lines: "boot ok\nstate=1\nstate=2" });
     expect(checked.content[0].text).toContain("2줄 중 1줄");
     const bleSpec = await tool(token, "write_dev_spec", { projectId: id, title: "앱", goal: "상태 보기", whyCode: "원격", pieces: [{ name: "웹", kind: "web", purpose: "표시" }], features: [{ name: "보기", detail: "상태" }], acceptance: ["보인다"], outOfScope: [], dataInterface: { transport: "ble", format: "state=1" }, stack: [{ name: "HTML", reason: "쉬움" }], learningSteps: [{ step: "폴더", explain: "만들기" }], recommendedTool: "claude_code" });
-    expect(bleSpec.isError).toBe(true);
+    // 방식이 달라도 저장하고, 다르다고 알려 준다(USB와 블루투스를 함께 쓰는 기기도 있다)
+    expect(bleSpec.isError).toBeFalsy();
     expect(bleSpec.content[0].text).toContain("데이터 약속은 serial");
     const after = await tool(token, "get_project", { projectId: id });
     expect(after.structuredContent!.phase).toBe("mockup");

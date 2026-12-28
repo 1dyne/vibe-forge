@@ -110,6 +110,8 @@ export type GuideStep = {
   plug?: StepPlug;
   /** 책상 회로를 몸 안으로 옮기는 단계: 빼기 전(out), 다시 잇기(in) */
   move?: "out" | "in";
+  /** 직접 만든 몸체 모양의 단계: 어느 조각과 부품을 보일지 (lib/body) */
+  shape?: { pieces: string[]; parts: string[] };
   /** 하우징 부위가 떨어진 조각 여럿일 때(왼팔·오른팔) 이 단계가 다루는 도형들(productForm.shape의 차례) */
   shapes?: number[];
   /** 서보의 흰 날개: 골라 끼운다(fit), 가운데를 맞춘다(center), 다 만든 뒤 각도를 본다(align) */
