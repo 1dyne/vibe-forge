@@ -13,5 +13,5 @@ export default function BuildTab({ projectId, onProject, theme, revision, onAsk,
   if (!guide.view) return guide.error
     ? <section className="tab-card" role="alert" aria-label="순서"><p className="tab-error">{guide.error}</p><div className="tab-row"><button type="button" className="tab-primary" onClick={() => void guide.reload()}>다시 시도</button></div></section>
     : <section className="tab-card tab-loading" role="status" aria-label="순서 불러오는 중"><span className="spin" aria-hidden="true" /><p>순서 불러오는 중</p></section>;
-  return <BuildPanel view={guide.view} busy={guide.busy} error={guide.error} theme={theme} onNext={guide.next} onLater={guide.later} onStuck={(input) => void guide.stuck(input)} onUnstuck={guide.unstuck} onSkipAll={onSkipAll} flash={flash} calibrate={calibrate} uploadPending={uploadPending} uploaded={uploaded} codeReady={codeReady} project={project} />;
+  return <BuildPanel view={guide.view} busy={guide.busy} error={guide.error} theme={theme} onNext={guide.next} onLater={guide.later} onStuck={(input) => void guide.stuck(input)} onUnstuck={guide.unstuck} onRestore={guide.restore} onSkipAll={onSkipAll} flash={flash} calibrate={calibrate} uploadPending={uploadPending} uploaded={uploaded} codeReady={codeReady} project={project} />;
 }

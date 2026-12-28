@@ -8,8 +8,9 @@ import type { buildScene } from "../../lib/build-guide/scene";
 import { deviceOf, flashedAt } from "../../lib/build-guide/devices";
 import { groupScene, sceneGroup } from "../../lib/build-guide/device-scene";
 import type { LocalProject } from "../../lib/project-types";
+import type { GuideFinding } from "../../lib/build-guide/types";
 import CurrentStep, { type StuckInput } from "./current-step";
-import { IconCheck, IconWrench } from "./icons";
+import { IconCheck, IconRedo, IconWarn, IconWrench } from "./icons";
 import SessionList from "./session-list";
 import TodayOutcome from "./today-outcome";
 import s from "./build-guide.module.css";
@@ -19,12 +20,26 @@ import s from "./build-guide.module.css";
 /** 어댑터를 먼저 뽑으라는 줄이 앞에 있으면(전원이 둘인 회로) 언제나 남긴다 */
 export const forNow = <T extends { action: string; lines?: string[]; views?: unknown[]; doneLook: string; mistake: string; tools: string[] }>(step: T, ready: boolean, back = false): T => {
   // 코드가 없으면 '코드 만들기' 줄까지만, 있으면 그 줄만 뺀다(어댑터 뽑기·번호 맞추기 줄은 남는다)
-  const all = step.lines?.length ? step.lines : [step.action], make = Math.max(0, all.findIndex((l) => l.includes("'코드 만들기'")));
+  const all = step.lines?.length ? step.lines : [step.action], at = all.findIndex((l) => l.includes("'코드 만들기'")), make = Math.max(0, at);
+  // 달그락이 새로 쓴 글이면 줄을 덜어 내지 않는다
+  if (at < 0) return step;
   const lines = (ready ? (all.length > 1 ? all.filter((_, i) => i !== make) : all) : all.slice(0, make + 1)).map((l) => l.replace("같은 카드", "아래 카드"));
   return { ...step, action: lines[0], lines: lines.length > 1 ? lines : undefined, ...(step.views?.length ? { views: step.views.slice(0, make + 1) } : {}), ...(ready ? {} : { tools: [], mistake: back ? "지금 컴퓨터가 없으면 여기까지 해 두고, 컴퓨터가 생기면 이 화면에서 이어서 해요." : "", doneLook: "이 카드에 코드를 올리는 법이 나와요." }) };
 };
 
-export default function BuildPanel({ view, busy, error, theme, onNext, onLater, onStuck, onUnstuck, onSkipAll, flash: flashCard, calibrate, uploadPending, uploaded: anyUploaded, codeReady: ready, project }: {
+/** 대장이 고친 순서를 검사해 찾은 것. 꼭 볼 것은 펼쳐 두고, 나머지는 접어 둔다 */
+function Found({ findings, busy, onRestore }: { findings: GuideFinding[]; busy?: boolean; onRestore?: (stepId: string) => void }) {
+  const must = findings.filter((f) => f.level === "must"), look = findings.filter((f) => f.level !== "must");
+  const row = (f: GuideFinding, i: number) => <li key={`${f.code}${f.stepId ?? f.restore ?? i}`}><IconWarn size={15} /><span>{f.message}</span>{f.restore && onRestore && <button type="button" className={s.foundBack} disabled={busy} onClick={() => onRestore(f.restore!)}><IconRedo size={13} />되돌리기</button>}</li>;
+  return (
+    <section className={s.found} data-must={must.length > 0} aria-label="확인할 것">
+      {must.length > 0 && <><b>꼭 확인할 것 {must.length}개</b><ul>{must.map(row)}</ul></>}
+      {look.length > 0 && <details open={false}><summary>알아 둘 것 {look.length}개</summary><ul>{look.map(row)}</ul></details>}
+    </section>
+  );
+}
+
+export default function BuildPanel({ view, busy, error, theme, onNext, onLater, onStuck, onUnstuck, onSkipAll, flash: flashCard, calibrate, uploadPending, uploaded: anyUploaded, onRestore, codeReady: ready, project }: {
   view: BuildView;
   busy?: boolean;
   error?: string | null;
@@ -39,6 +54,8 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
   codeReady?: boolean | ((unitId?: string) => boolean);
   onStuck: (input: StuckInput) => void;
   onUnstuck?: (stuckId: string) => void;
+  /** 대장이 뺀 단계를 되돌린다 */
+  onRestore?: (stepId: string) => void;
   /** 남은 단계를 건너뛰고 써 보기로 간다. 주면 맨 아래에 확인을 거치는 길이 생긴다 */
   onSkipAll?: () => void;
   /** 코드 올리기 카드. 올리는 단계에서는 그 단계 안에, 아니면 목록 아래에 놓는다 */
@@ -85,6 +102,7 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
   return (
     <div className={s.root} data-theme={theme} data-build-guide="">
       {view.today && <TodayOutcome today={view.today} />}
+      {!!view.findings?.length && <Found findings={view.findings} busy={busy} onRestore={onRestore} />}
       {reviewView
         ? <CurrentStep current={reviewView} onNext={() => {}} onStuck={() => {}} visual={visualFor(reviewView.step.id)} review={{ onClose: () => setReviewId(null) }} />
         : view.current && <CurrentStep current={atFlash && !linux && flash ? { ...view.current, step: forNow(view.current.step, !!codeReady, resumed) } : view.current} busy={busy} error={error} onNext={uploading && !resumed && onLater ? (id) => (asks ? setLater(id) : onLater(id)) : onNext} noNext={resumed} onStuck={onStuck} onUnstuck={onUnstuck} ask={later && onLater ? <div className={s.skipAsk} role="alertdialog" aria-label="나중에 올리기 확인"><p>{asks}</p><div><button type="button" className={`${s.btn} ${s.primary}`} onClick={() => setLater(null)}>지금 올릴게요</button><button type="button" className={s.btn} disabled={busy} onClick={() => { const id = later; setLater(null); onLater(id); }}>그래도 미루기</button></div></div> : null} slotFirst={uploading && !!flash} slot={atFlash ? flash : view.current.step.id === "check:recalibrate" ? calibrate ?? null : null} nextLabel={uploading && (onLater || uploadPending) ? "나중에 올릴게요" : undefined} visual={visualFor(view.current.step.id)} />}

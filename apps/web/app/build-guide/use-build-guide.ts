@@ -46,6 +46,7 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
   const next = useCallback((stepId: string) => { void post({ action: "done", stepId }); }, [post]);
   // 나중에 올릴게요: 끝난 것으로 적지 않는다. 코드가 필요한 단계는 '코드 올린 뒤에'로 남는다
   const later = useCallback((stepId: string) => { void post({ action: "skip", stepId, note: "나중에 올릴게요" }); }, [post]);
+  const restore = useCallback((stepId: string) => { void post({ action: "restore", stepId }); }, [post]);
   const unstuck = useCallback((stuckId: string) => { void post({ action: "unstuck", stuckId }); }, [post]);
   const stuck = useCallback(async (input: StuckInput) => {
     const data = await post({ action: "stuck", stepId: input.stepId, symptomId: input.symptomId, ...(input.text ? { text: input.text } : {}), hasPhoto: !!input.photo });
@@ -56,5 +57,5 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
     if (!sent?.ok) setError("대장에게 못 보냈어요. 채팅으로 물어봐 주세요.");
   }, [post, projectId, channel, onAsk]);
 
-  return { view, busy, error, reload: load, next, later, stuck, unstuck };
+  return { view, busy, error, reload: load, next, later, stuck, unstuck, restore };
 }

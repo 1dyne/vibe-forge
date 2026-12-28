@@ -13,6 +13,7 @@ import type { LocalProject } from "../../lib/project-types";
 import StepPicture from "./step-scene";
 import type { BuildScene } from "../../lib/build-guide/scene";
 import type { ConceptSketch } from "../../lib/concept";
+import { KNOWN_KINDS } from "../../lib/build-guide/diagram";
 import s from "./build-guide.module.css";
 
 /** 단계 그림(3D)에 필요한 것. 없으면 서버가 그린 그림 한 장만 보인다 */
@@ -124,6 +125,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
         {step.waiting && <span className={s.badge}><IconCode size={12} />코드 올린 뒤에</span>}
         {step.status === "redo" && <span className={s.badge}><IconRedo size={12} />다시</span>}
         {step.kind === "fix" && <span className={s.badge}><IconWrench size={12} />고치기</span>}
+        {!KNOWN_KINDS.has(step.kind) && step.kind !== step.title && <span className={s.phase}>{step.kind}</span>}
         {step.unit ? <span className={s.phase} data-unit={step.unit.id}>{step.unit.label.replace(/ · .*$/, "")}</span> : phase && phase !== step.title && <span className={s.phase}>{phase}</span>}
       </header>
       <div className={s.lead}>
@@ -148,7 +150,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
           {step.button && said.includes(step.button.name) && <li className={`${s.note} ${s.tip}`}><span><IconHand size={16} /></span><span>{step.button.note}</span></li>}
           {waits && <li className={`${s.note} ${s.tip}`}><span><IconClock size={16} /></span><span>{josa(waits.label, "은는")} 손을 놓고 기다려요. 조립 시간에는 들어 있지 않아요.</span></li>}
           {step.live === "helper" && <LiveLink onLink={setLink} />}
-          {lastLine && <li className={`${s.note} ${s.ok}`}><span><IconCheck size={16} /></span><span><span className={s.sr}>다 된 모습: </span>{step.doneLook}</span></li>}
+          {lastLine && step.doneLook.trim() && <li className={`${s.note} ${s.ok}`}><span><IconCheck size={16} /></span><span><span className={s.sr}>다 된 모습: </span>{step.doneLook}</span></li>}
           {step.mistake.trim() && <li className={`${s.note} ${s.slip}`}><span><IconWarn size={16} /></span><span><span className={s.sr}>흔한 실수: </span>{step.mistake}</span></li>}
         </ul>
         {error && <p className={s.error} role="alert">{error}</p>}

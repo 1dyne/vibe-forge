@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { ensureBuildGuide, GuideError, guideStale, recordStep, reportStuck, resolveStuck, StuckError, viewBuildGuide } from "../../../../../lib/build-guide";
+import { editSteps, ensureBuildGuide, GuideError, guideStale, recordStep, reportStuck, resolveStuck, serverSteps, StuckError, viewBuildGuide } from "../../../../../lib/build-guide";
 import { withCodeSpace } from "../../../../../lib/code-space/service";
 import { getProject, mutateProject } from "../../../../../lib/local-project-store";
 import { hasValidOrigin } from "../../../../../lib/request-security";
@@ -18,6 +18,8 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("redo"), stepId: z.string().min(1).max(120) }).strict(),
   z.object({ action: z.literal("stuck"), stepId: z.string().min(1).max(120), symptomId: z.string().min(1).max(40), text: z.string().max(600).optional(), hasPhoto: z.boolean().optional() }).strict(),
   z.object({ action: z.literal("unstuck"), stuckId: z.string().min(1).max(40) }).strict(),
+  // 달그락이 뺀 단계를 사람이 되돌린다
+  z.object({ action: z.literal("restore"), stepId: z.string().min(1).max(120) }).strict(),
   z.object({ action: z.literal("session_minutes"), minutes: z.number().int().min(30).max(600) }).strict()
 ]);
 
@@ -59,6 +61,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         record.state = result.state;
         stuck = { firstAid: result.report.firstAid, chief: result.chief, stuckId: result.report.id, urgent: result.report.adapted === "stopped" };
       } else if (input.action === "unstuck") record.state = resolveStuck(record.guide, record.state, { stuckId: input.stuckId, resolution: "직접 풀었어요." }, "person");
+      else if (input.action === "restore") { const r = editSteps(p, serverSteps(p), record.state, [{ op: "restore", id: input.stepId }], () => ""); if (!r.done.length) throw new GuideError("되돌릴 단계를 찾지 못했어요."); record.state = r.state; ensureBuildGuide(p); }
       else { record.options = { sessionMinutes: input.minutes }; ensureBuildGuide(p); }
     });
     return NextResponse.json({ project: updated, view: viewBuildGuide(updated), stuck });

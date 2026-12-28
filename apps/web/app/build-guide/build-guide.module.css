@@ -118,6 +118,17 @@
 .root .ghost { color: var(--muted) !important; }
 .btn:focus-visible, .chipBtn:focus-visible, .sessionHead:focus-visible { outline: 2px solid var(--mint-deep); outline-offset: 2px; }
 
+/* 고친 순서에서 확인할 것 */
+.found { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; display: grid; gap: 6px; font-size: 14px; }
+.found[data-must="true"] { background: var(--warn-bg); border-color: var(--warn); }
+.found b { color: var(--warn); }
+.found ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.found li { display: grid; grid-template-columns: 18px 1fr; gap: 6px; align-items: start; word-break: keep-all; overflow-wrap: anywhere; line-height: 1.45; }
+.found li svg { margin-top: 3px; color: var(--warn); }
+.found summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; color: var(--muted); font-weight: 600; }
+.root .foundBack { grid-column: 2; justify-self: start; min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); display: inline-flex; align-items: center; gap: 5px; font-size: 13.5px; font-weight: 600; }
+.foundBack svg { margin: 0 !important; }
+
 /* 막혔어요 */
 .sheet { border-top: 1px solid var(--line); padding: 12px 14px 14px; display: grid; gap: 10px; background: var(--card); }
 .sheetTop { display: flex; align-items: center; gap: 6px; font-weight: 700; }

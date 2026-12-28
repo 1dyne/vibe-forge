@@ -358,6 +358,7 @@ ${HOUSING_FLOW_GUIDE}
 - 사용자가 카드 결과를 보내면 assemblyReports로 돌아온다. 기대값과 비교해 원인을 좁히고, 필요하면 가이드를 고쳐 다시 저장한다. 채팅으로 말해준 결과는 record_assembly_result로 남긴다.
 - 같은 가이드가 대시보드의 '3D 작업대'에서 EE 달그락의 안내로 재생된다: 부품이 트레이에서 기판 위 x·y 자리로 날아와 앉고, 전선이 핀에서 핀으로 이어진다. 그래서 x·y·크기·rotation은 실제 배치 그대로 넣는다.
 - 납땜으로 잇는 단계면 steps[].ops에 어느 핀을 어느 면에서 납땜하는지(solder: joints REF.PIN, side), 다리 자르기(trim), 확인(check: look·continuity 두 핀·power_on)을 넣는다. 정해진 말로 안 되는 동작은 op에 자유롭게 적고 targets와 note를 넣는다. ops를 비우면 연결 방식이 solder·perfboard·pcb일 때 전선 양 끝이 납땜으로 표시된다.
+- '만들기' 화면은 배선 단계를 선 한 가닥씩 나누고 글을 다시 쓴다. 네가 쓴 순서와 글을 그대로 보이고 싶은 단계에는 keep: true를 넣는다.
 - 사용자가 3D 작업대에서 'EE 달그락'을 두 번 눌러 물으면 [조립 · 단계 n/N · 제목] 머리말과 사진이 HW 작업실 대화로 온다. 그 단계의 핀과 문제 카드를 기준으로 답한다.
 
 ## 진행 상황 보여주기 (report_progress)
@@ -910,6 +911,7 @@ const AssemblySchema = z.object({
       z.object({ op: z.string().min(1).max(40).refine((v) => !KNOWN_OPS.includes(v), "solder는 joints, trim은 refs, check는 how·targets·expected가 필요해요"), name: z.string().max(40).optional(), targets: z.array(z.string().min(1).max(40)).max(12).default([]), note: z.string().max(400).default("") }).strict().transform((o) => ({ op: "other" as const, name: o.name ?? o.op, targets: o.targets, note: o.note }))
     ])).max(24).optional(),
     prepared: z.boolean().optional(),
+    keep: z.boolean().optional(),
     easy: z.array(z.string().min(1).max(400)).max(30).optional(),
     actions: z.array(z.object({ kind: z.string().min(1).max(40), target: z.string().min(1).max(60), onto: z.string().min(1).max(60).optional(), method: z.string().min(1).max(40).optional(), tools: z.array(z.string().min(1).max(80)).max(12).default([]), consumables: z.array(z.string().min(1).max(120)).max(12).default([]) }).strict()).max(30).optional(),
     requires: z.array(z.number().int().min(1).max(MAX_ASSEMBLY_STEPS)).max(MAX_ASSEMBLY_STEPS).optional(),
@@ -1811,6 +1813,8 @@ TOOLS.push(
         actions: { type: "array", description: "이 단계의 동작을 구조로 적는다(강력 권장). 서버가 하우징 계획의 고정 방법, 단계 순서, 사람의 준비물과 대조해 다른 것을 알려 준다(저장은 된다). 납땜·전선만 있는 단계도 적는다.", items: { type: "object", additionalProperties: false, required: ["kind", "target"], properties: { kind: { type: "string", description: "아래 말이면 그 검사를 해 주고, 다른 말(예: 구부리기, 감기)도 된다. dry_fit 붙이기 전에 대 보기 · cut 가공(기성품·판에 구멍 뚫기, 자르기. 부품을 넣기 전에 하고 도구에 칼·송곳·드릴을 적는다) · place 놓기·꽂기 · join 고정하기 · wire 선 잇기 · solder 납땜 · close 덮기(이 뒤로 안쪽에 손이 안 닿음) · flash 펌웨어 올리기 · measure 재기" }, target: { type: "string", description: "다루는 것: parts의 ref 또는 하우징 부위 id" }, onto: { type: "string", description: "어디에: 부품 ref, 하우징 부위 id, 또는 base" }, method: { type: "string", description: "join이면 적는다. screw·heat_insert·snap·magnet·tape·glue·slot·sew·velcro·header·breadboard·connector·solder·rest, 또는 자유롭게(예: 케이블타이). 하우징 계획(set_housing_plan)의 join과 맞춘다" }, tools: { type: "array", items: { type: "string" }, description: "이 동작의 도구 (예: 십자드라이버). 없으면 빈 배열" }, consumables: { type: "array", items: { type: "string" }, description: "소모품과 규격 (예: M3×8 나사 2개, 양면테이프). 없으면 빈 배열" } } } },
         requires: { type: "array", items: { type: "integer" }, description: "먼저 끝나 있어야 하는 단계 번호(1부터). 자기보다 앞 단계만" },
         unit: { type: "string", description: "장치가 여럿인 설계에서 꼭 적는다: 이 단계가 다루는 장치 id, 장치끼리 잇는 단계면 link. 장치마다 혼자 확인하는 단계가 link 단계보다 먼저 와야 한다" },
+        keep: { type: "boolean", description: "선택. 그대로 두기: true면 '만들기' 화면이 이 단계를 선 한 가닥씩 나누거나 서버의 글로 바꾸지 않고 쓴 그대로 보인다" },
+        easy: { type: "array", items: { type: "string" }, description: "선택. 처음 하는 사람을 위한 쉬운 순서. 한 줄에 동작 하나, 30줄까지" },
         prepared: { type: "boolean", description: "선택. 미리 해 둔 단계면 true (예: 납땜을 끝내 둔 부품). 작업대에서 '미리 해 뒀어요'로 바로 넘어갈 수 있다" },
         cards: { type: "array", items: { type: "object", additionalProperties: false, required: ["symptom", "check", "expected", "ifNot"], properties: { symptom: { type: "string" }, check: { type: "string", description: "멀티미터 모드·측정 위치까지 구체적으로" }, expected: { type: "string" }, ifNot: { type: "string" } } } },
         ops: { type: "array", description: "선택. 3D 작업대에서 연출할 추가 동작. 납땜 연결이면 어느 핀을 납땜하는지(solder), 리드 자르기(trim), 확인(check: look·continuity·power_on). 없으면 place·wires로만 연출하고, 연결 방식이 solder/perfboard/pcb면 전선 양 끝을 납땜으로 보여준다.", items: { type: "object", required: ["op"], properties: {

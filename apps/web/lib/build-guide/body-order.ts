@@ -13,12 +13,12 @@ const HALF_TIGHT = /반쯤만 조여요/;
 export const leavesLoose = (s: GuideStep): boolean => !!s.views?.some((v) => v.do === "fix") && (s.later?.lines ?? []).some((l) => HALF_TIGHT.test(l));
 /** 사람이 실제로 하는 차례: 코드를 미뤘으면 코드가 필요한 단계는 뒤로 밀린다 */
 export const walkOrder = (steps: GuideStep[], postponed: boolean): GuideStep[] => (postponed ? [...steps.filter((s) => !s.needsCode && !isFlashId(s.id)), ...steps.filter((s) => s.needsCode || isFlashId(s.id))] : steps);
-const POWER_ON = /(콘센트에|전원을|어댑터를) 꽂|전원을 [^.]*넣어 봐/, POWER_OFF = /(콘센트에서|USB를|전원을|어댑터를) (뽑|뺀|빼|다 빼|다시 빼)|전원을 (다|다시|꺼)/;
+export const POWER_ON = /(콘센트에|전원을|어댑터를) 꽂|전원을 [^.]*넣어 봐/, POWER_OFF = /(콘센트에서|USB를|전원을|어댑터를) (뽑|뺀|빼|다 빼|다시 빼)|전원을 (다|다시|꺼)/;
 /** 한 줄을 읽은 뒤 전원이 들어와 있는가. 한 줄에 둘 다 있으면 뒤의 것이 남는다. "꽂은 채로 두어도"는 하라는 말이 아니다 */
 const powerAfter = (line: string, on: boolean): boolean => { const t = line.replace(/(꽂은|뽑은|뺀) 채[^.]*\./g, (m) => (/^꽂은/.test(m) ? "" : "전원을 빼요.")); let at = on; for (const part of t.split(/(?<=[.,])\s*/)) { if (POWER_OFF.test(part)) at = false; else if (POWER_ON.test(part) && !/꽂지 않/.test(part)) at = true; } return at; };
 /** 손을 대기 전에 전원을 빼야 하는 일 */
-const CUTTING = /니퍼|인두|납땜|잘라|나사를 풀어/;
-const touches = (s: GuideStep) => !!s.connections.length || s.kind === "solder" || s.plug?.kind === "servo";
+export const CUTTING = /니퍼|인두|납땜|잘라|나사를 풀어/;
+export const touches = (s: GuideStep) => !!s.connections.length || s.kind === "solder" || s.plug?.kind === "servo";
 /** 전원이 들어온 채로 자르기·잇기·꽂기를 시키는 단계와 그 줄 */
 export function poweredWork(steps: GuideStep[]): Array<{ stepId: string; line: number }> {
   const out: Array<{ stepId: string; line: number }> = []; let on = false;

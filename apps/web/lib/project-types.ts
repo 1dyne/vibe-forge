@@ -333,6 +333,8 @@ export type AssemblyStep = { title: string; action: string; place: string[]; wir
   prepared?: boolean;
   /** 처음인 사람을 위한 아주 쉬운 순서. 한 줄에 동작 하나, 작업대에서 체크하며 따라 한다 */
   easy?: string[];
+  /** 그대로 두기: 만들기 화면이 이 단계를 한 가닥씩 나누거나 서버의 글로 바꾸지 않는다 */
+  keep?: boolean;
   /** 구조화된 동작: 무엇을·어디에·어떤 방법으로·어떤 도구로. 서버가 하우징 계획과 준비물에 대조한다 (assembly-plan.ts) */
   actions?: import("./assembly-plan").AssemblyAction[];
   /** 먼저 끝나 있어야 하는 단계 번호(1부터) */
