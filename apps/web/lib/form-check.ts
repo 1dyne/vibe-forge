@@ -42,7 +42,9 @@ export function checkProductForm(form: Pick<ProductForm, "shape" | "internals">)
       const [long, short] = [Math.max(part.size[0], part.size[1]), Math.min(part.size[0], part.size[1])];
       const heightOff = dims[2] != null && Math.abs(part.size[2] - dims[2]) > CARD_TOLERANCE;
       if (Math.abs(long - cardLong) > CARD_TOLERANCE || Math.abs(short - cardShort) > CARD_TOLERANCE || heightOff) {
-        out.push({ severity: "blocked", code: "card_size", refs: [part.ref], message: `${part.ref}: 크기가 부품 카드와 달라요. 카드는 ${dims[0]}×${dims[1]}×${dims[2] ?? "높이 확인 필요"}mm인데 ${part.size.join("×")}mm로 넣었어요. 카드 치수로 고쳐주세요.` });
+        const own = part.sizeBasis === "measured" || part.sizeBasis === "datasheet"; // 손에 있는 부품을 잰 값이 카드보다 앞선다
+        if (own) out.push({ severity: "warning", code: "card_size", refs: [part.ref], message: `${part.ref}: ${part.sizeBasis === "measured" ? "잰 크기" : "데이터시트 크기"} ${part.size.join("×")}mm로 설계해요. 부품 카드는 ${dims[0]}×${dims[1]}×${dims[2] ?? "?"}mm라서 달라요. 같은 부품인지만 한 번 봐 주세요.` });
+        else out.push({ severity: "blocked", code: "card_size", refs: [part.ref], message: `${part.ref}: 크기가 부품 카드와 달라요. 카드는 ${dims[0]}×${dims[1]}×${dims[2] ?? "높이 확인 필요"}mm인데 ${part.size.join("×")}mm로 넣었어요. 카드 치수로 고치거나, 직접 잰 값이면 sizeBasis를 measured로 적어 주세요.` });
       }
     }
     const measured = part.sizeBasis === "measured" || part.sizeBasis === "datasheet" || (part.sizeBasis === "card" && !!dims) || (!part.sizeBasis && !!dims);
