@@ -1,4 +1,4 @@
-:root{color-scheme:light;--bg:#EDEEF0;--ink:#1F1F1F;--mint:#94D2C9;--muted:#757c7a;--line:#d8dcdb;--paper:#fafbf9;--warn:#996c22;--danger:#b34d4a}
+:root{--font-sans:"Noto Sans KR";--font-display:"Jua";color-scheme:light;--bg:#EDEEF0;--ink:#1F1F1F;--mint:#94D2C9;--muted:#757c7a;--line:#d8dcdb;--paper:#fafbf9;--warn:#996c22;--danger:#b34d4a}
 *{box-sizing:border-box}
 /* 클래스 선택자가 브라우저 기본 [hidden]{display:none}을 이겨서, hidden을 걸어둔 요소가
    그대로 보이는 일이 있었다(프로젝트를 열어도 01-02-03 단계 줄이 남아 진행 표시가 두 벌). */

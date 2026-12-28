@@ -12,6 +12,7 @@
     "@dalgeurak/wiring-lint": "*",
     "@fontsource/ibm-plex-sans-kr": "^5.3.0",
     "@fontsource/jua": "^5.3.0",
+    "@fontsource/noto-sans-kr": "^5.3.2",
     "@wokwi/elements": "1.9.2",
     "esptool-js": "^0.7.1",
     "manifold-3d": "^3.5.5",
