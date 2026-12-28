@@ -68,8 +68,8 @@ try {
         await who.getByText("올렸지만 보드의 답은 못 받았어요").waitFor({ timeout: 60_000 }); must(await who.getByRole("button", { name: "다시 확인" }).isVisible(), "답이 없으면 그대로 말하고 다시 확인을 준다"); await who.scrollIntoViewIfNeeded(); await shot("6-silent");
         must(jobs.at(-1).files.some((f) => /#define UNIT_INDEX 2\b/.test(f.content)), "포드 3번에는 번호 2가 저절로 들어갔다");
         // 실패는 남는다
-        const four = shelf.locator(".fw-row", { has: page.locator("b", { hasText: /^포드 4번$/ }) }); await page.evaluate(() => { window.__fail = true; }); await four.locator(".fw-go").click();
-        if (await four.getByRole("button", { name: /바꿔 꽂았어요/ }).waitFor({ timeout: 4000 }).then(() => true, () => false)) { await shot("7-same-board"); await four.getByRole("button", { name: /바꿔 꽂았어요/ }).click(); }
+        const four = shelf.locator(".fw-row", { has: page.locator("b", { hasText: /^포드 4번$/ }) }); await page.evaluate(() => { window.__fail = true; window.__say = ["fw=0.1.0 pod unit=3"]; }); await four.locator(".fw-go").click();
+        await four.getByRole("button", { name: "이 보드에 올리기" }).waitFor({ timeout: 10_000 }); must((await four.innerText()).includes("지금 이 보드: 포드 3번"), "다른 보드가 꽂혀 있으면 쓰기 전에 멈춘다"); await four.scrollIntoViewIfNeeded(); await shot("7-same-board"); await four.getByRole("button", { name: "이 보드에 올리기" }).click();
         await four.locator('.upload-run li[data-state="bad"]').waitFor({ timeout: 40_000 }); await sleep(2500); must(await four.locator('.upload-run li[data-state="bad"]').isVisible() && (await four.locator(".fw-pill").innerText()) === "안 됨", "실패가 남는다"); await four.scrollIntoViewIfNeeded(); await shot("8-failed");
         // 리모컨: 받기
         const remote = shelf.locator(".fw-row").last(), got = page.waitForEvent("download", { timeout: 40_000 }); await remote.locator(".fw-go").click(); console.log("  받은 파일:", (await got).suggestedFilename()); await remote.locator(".upload-fix").first().waitFor(); await remote.scrollIntoViewIfNeeded(); await shot("9-remote");

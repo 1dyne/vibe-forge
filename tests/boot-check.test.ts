@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { checkBoot, judgeBoot, type BootPort } from "../apps/web/lib/boot-check";
 import type { FirmwareNotes } from "../apps/web/lib/firmware-notes";
 import { uploadResult } from "../apps/web/lib/upload-result";
-import { chipFamily } from "../apps/web/lib/esp-flasher";
 import { oneFile } from "../apps/web/lib/firmware-download";
 import { notes as raw } from "./pod-fixture";
 
@@ -54,10 +53,7 @@ describe("포트를 다시 열어 듣기", () => {
   });
 });
 
-describe("칩과 내려받는 파일", () => {
-  it("칩 이름을 계열로 읽는다", () => {
-    expect(chipFamily("ESP32-S3 (QFN56) (revision v0.2)")).toBe("esp32s3"); expect(chipFamily("ESP32-C3 (QFN32)")).toBe("esp32c3"); expect(chipFamily("ESP32-D0WD-V3")).toBe("esp32");
-  });
+describe("내려받는 파일", () => {
   it("ESP32의 조각은 제자리에 이어 붙여 한 파일로 준다", () => {
     const f = oneFile([{ name: "a.bootloader.bin", offset: 2, data: new Uint8Array([1, 2]) }, { name: "a.bin", offset: 6, data: new Uint8Array([9]) }] as never, { chip: "esp32c3" }, "pod_1")!;
     expect([...f.data]).toEqual([255, 255, 1, 2, 255, 255, 9]); expect(f.name).toBe("pod_1.bin");

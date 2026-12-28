@@ -596,13 +596,10 @@
 .fw-row-body{padding:0 10px 12px;display:flex;flex-direction:column;gap:10px}
 .fw-row-body .tab-card{margin:0;border:0;padding:4px;box-shadow:none}
 /* 이름은 줄에 이미 크게 있다 */
-.fw-row-body .upload-who{display:none}.fw-row[data-open] .fw-row-name b{font-size:19px}
+.fw-row-body .upload-card>header,.fw-row-body .upload-what{display:none}.fw-row[data-open] .fw-row-name b{font-size:19px}
 .docs-panel .docs-more{border:0;padding:0;background:transparent}
 .fw-files{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 /* 올리기 카드: 어느 기기인지 크게, 끝난 뒤에도 남는 세 가지 */
-.upload-card .upload-who{flex-wrap:wrap}
-.upload-card .upload-who b{font-size:19px}
-.upload-card .upload-who small{color:var(--muted);font-size:12.5px}
 .upload-run{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .upload-run li{display:grid;grid-template-columns:24px auto 1fr;align-items:center;gap:8px;font-size:15px;color:var(--muted)}
 .upload-run li i{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;border:1.5px solid var(--edge);font-style:normal;font-size:13px;font-weight:700}
@@ -619,3 +616,13 @@
 /* 대장의 말 속의 자리: 누르면 그 자리가 열린다 */
 .forge-app .place-link{display:inline-flex;align-items:center;min-height:34px;margin:1px 2px;padding:0 12px;border:0;border-radius:999px;background:var(--mint);color:var(--mint-ink);font-size:14px;font-weight:700;box-shadow:none;vertical-align:middle}
 .place-more{display:flex;gap:6px}.forge-app .place-more .place-link{min-height:44px;padding:0 18px}
+/* 무엇을 어디에. 올릴 장치 고르기 */
+.upload-what{margin:0;display:grid;gap:6px;padding:10px 12px;border-radius:12px;background:var(--soft)}
+.upload-what>div{display:grid;grid-template-columns:72px 1fr;align-items:baseline;gap:8px}
+.upload-what dt{font-size:12.5px;color:var(--muted)}
+.upload-what dd{margin:0;font-size:17px;min-width:0;overflow-wrap:anywhere}
+.upload-what small{margin-left:6px;font-size:12.5px;color:var(--muted)}
+.upload-pick{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
+.upload-pick select{flex:1;min-width:0;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:15px}
+.board-faults summary{font-size:13.5px;color:var(--muted);cursor:pointer}.board-faults ul{margin:4px 0 0;padding-left:18px;font-size:14px}
+[data-build-guide]{width:100%}

@@ -8,6 +8,7 @@ import { flasher, pickPort, releasePort, serialApi, sha256Hex, type WebSerialPor
 import { followCompile, type CompiledImage } from "../lib/compile-follow";
 import { rawError, uploadTrouble, type UploadTrouble } from "../lib/upload-trouble";
 import { checkBoot, type BootPort, type BootVerdict } from "../lib/boot-check";
+import { boardWho, otherBoard } from "../lib/board-identity";
 import { firmwareRows } from "../lib/firmware-devices";
 import { unitsOf } from "../lib/units";
 
@@ -22,9 +23,9 @@ export type Run = {
   /** 컴파일이 된 것: 언제, 버전 */ made: { at: string; version: string | null } | null;
   trouble: UploadTrouble | null; /** 어디서 멈췄나 */ at: "compile" | "flash" | null;
   /** 보드가 찍은 줄(메모리에만) */ lines: string[]; verdict: BootVerdict | null; note: string;
-  /** 고른 포트에 방금 다른 장치를 올렸다 */ other: string | null; /** 코드가 번호를 읽지 않는다 */ unnumbered: boolean;
+  /** 고른 보드가 다른 장치다 */ other: string | null; /** 무엇으로 알았나: 보드가 스스로 말했다(board), 방금 그 포트에 올렸다(port) */ by: "board" | "port" | null; /** 코드가 번호를 읽지 않는다 */ unnumbered: boolean;
 };
-const IDLE: Run = { phase: "idle", line: "", percent: 0, since: null, made: null, trouble: null, at: null, lines: [], verdict: null, note: "", other: null, unnumbered: false };
+const IDLE: Run = { phase: "idle", line: "", percent: 0, since: null, made: null, trouble: null, at: null, lines: [], verdict: null, note: "", other: null, by: null, unnumbered: false };
 
 const runs = new Map<string, Run>(), watchers = new Set<() => void>();
 const ports = new Map<string, WebSerialPort>(), usedBy = new WeakMap<object, { key: string; label: string }>();
@@ -41,7 +42,7 @@ const set = (key: string, change: Partial<Run>) => { runs.set(key, { ...get(key)
 const subscribe = (w: () => void) => { watchers.add(w); return () => { watchers.delete(w); }; };
 export const working = (r: Pick<Run, "phase">) => ["port", "making", "sending", "checking"].includes(r.phase);
 
-type Job = { project: LocalProject; device?: Device; secrets?: SecretValues; onProject: (p: LocalProject) => void; /** 같은 포트인 것을 사람이 확인했다 */ sure?: boolean };
+type Job = { project: LocalProject; device?: Device; secrets?: SecretValues; onProject: (p: LocalProject) => void; /** 다른 장치로 보여도 이 보드에 올린다고 사람이 골랐다 */ sure?: boolean };
 
 const knownPorts = async (): Promise<WebSerialPort[] | null> => { try { return await (serialApi() as unknown as { getPorts?: () => Promise<WebSerialPort[]> } | null)?.getPorts?.() ?? null; } catch { return null; } };
 /**
@@ -52,8 +53,7 @@ async function portFor(key: string, many: boolean): Promise<WebSerialPort | null
   const known = await knownPorts(), mine = ports.get(key);
   if (mine && (!known || known.includes(mine))) return mine;
   ports.delete(key);
-  if (!many) return pickPort();
-  try { return await serialApi()?.requestPort() ?? null; } catch { return null; }
+  return pickPort({ ask: many });
 }
 
 export async function saveFlash(job: Job, body: Record<string, unknown>): Promise<{ project: LocalProject | null; error: string | null }> {
@@ -62,6 +62,13 @@ export async function saveFlash(job: Job, body: Record<string, unknown>): Promis
   const j = await r?.json().catch(() => null) ?? null;
   if (r?.ok && j?.project) { onProject(j.project); return { project: j.project, error: null }; }
   return { project: null, error: j?.error ?? "기록하지 못했어요. 다시 눌러 주세요." };
+}
+
+/** 올리기 전에 꽂힌 보드가 무엇인지 듣는다. 새 보드는 말이 없으니 오래 기다리지 않는다 */
+async function whoIs(project: LocalProject, port: WebSerialPort, baud: number) {
+  const lines: string[] = [];
+  const v = await checkBoot(port as BootPort, { version: null, baud, ports: async () => (await knownPorts() ?? []) as BootPort[], onLine: (l) => { lines.push(l); }, stop: () => !!boardWho(project, lines), timing: { total: 3_500, settle: 3_500 } }).catch(() => null);
+  return { who: boardWho(project, lines), port: v?.port as WebSerialPort | null | undefined };
 }
 
 /** 보드의 답을 듣는다. 올린 바로 뒤와 '다시 확인'이 같은 일을 한다 */
@@ -89,8 +96,19 @@ export async function startUpload(job: Job): Promise<void> {
     set(key, { ...IDLE, phase: "port", line: "보드 선택" });
     const port = await portFor(key, many).catch(() => null);
     if (!port) return fail(null, `보드가 안 잡혔어요. USB 데이터 케이블로 ${device?.label ? `'${device.label}'의 ` : ""}보드를 꽂고, 뜨는 창에서 보드를 골라요.`);
-    const before = usedBy.get(port);
-    if (many && before && before.key !== key && !job.sure) { ports.set(key, port); return set(key, { phase: "same", line: "", other: before.label || "다른 장치" }); }
+    let use = port;
+    // 쓰기 전에(컴파일을 기다리기 전에) 지금 이 보드가 무엇인지 본다. 보드가 말하지 않으면 방금 그 포트에 무엇을 올렸는지로 묻는다
+    if (many && !job.sure) {
+      set(key, { line: "꽂힌 보드 보는 중" });
+      const who = await whoIs(project, port, board?.baud ?? notesOf(project, unitId)?.baud ?? 115200), before = usedBy.get(port);
+      if (who.port) use = who.port;
+      const other = who.who ? otherBoard(who.who, { unitId, instance: device?.instance }) : before && before.key !== key ? before.label || "다른 장치" : null;
+      if (other) { ports.set(key, use); return set(key, { phase: "same", line: "", other, by: who.who ? "board" : "port" }); }
+    }
+    return await write(use);
+  } finally { if (active === key) active = null; }
+
+  async function write(port: WebSerialPort) {
     ports.set(key, port); usedBy.set(port, { key, label: device?.label ?? "" });
     const of = JSON.stringify([project.codeSpace?.updatedAt ?? null, project.workspaceFiles?.at(-1)?.createdAt, project.build?.blueprint.units?.find((u) => u.id === unitId)?.instances]);
     if (made?.key !== key || made.of !== of) {
@@ -110,7 +128,7 @@ export async function startUpload(job: Job): Promise<void> {
       const slotted = images.some((b) => findSlots(b.data).length > 0), typed = Object.values(secrets).some((v) => v?.trim());
       const parts = slotted && typed ? await Promise.all(images.map(async (b) => findSlots(b.data).length ? { ...b, data: (await fillSlots(b.data, secrets)).image } : b)) : images;
       const note = typed && !slotted ? "이 코드는 와이파이 값을 받지 않아요. 대장에게 말해 주세요." : slotted && !typed ? "와이파이 값 없이 올렸어요." : "";
-      await flasher()(port, parts, { chip: board?.chip, progress: (x) => set(key, { percent: Math.round(((x.part - 1) * 100 + x.percent) / x.parts) }), log: () => {} });
+      await flasher()(port, parts, { expectChip: board?.chip, progress: (x) => set(key, { percent: Math.round(((x.part - 1) * 100 + x.percent) / x.parts) }), log: () => {} });
       const app = images.find((b) => b.offset >= 0x10000) ?? images.at(-1)!;
       set(key, { percent: 100, note });
       const saved = await saveFlash(job, { method: "web", ok: true, version, sha256: await sha256Hex(app.data), confirm: true });
@@ -123,7 +141,7 @@ export async function startUpload(job: Job): Promise<void> {
       fail("flash", t.title, t);
       await saveFlash(job, { method: "web", ok: false, version, trouble: t.kind, note: rawError(error) });
     }
-  } finally { if (active === key) active = null; }
+  }
 }
 
 /** 다시 확인: 올리지 않고 보드의 답만 다시 듣는다 */

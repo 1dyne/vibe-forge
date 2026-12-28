@@ -219,7 +219,7 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
 
   async function connect() {
     if (session.current) { await session.current.close(); session.current = null; setSerialOpen(false); }
-    const p = await pickPort();
+    const p = await pickPort({ ask: !!unitId });
     port.current = p;
     setPortReady(!!p);
   }
@@ -251,7 +251,7 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
     try {
       // 빈자리가 있는 묶음은 사본에 값을 써 넣어 올린다. 받은 묶음(binary.current)은 그대로 둔다
       const parts = await Promise.all(binary.current.map(async (b) => findSlots(b.data).length ? { ...b, data: (await fillSlots(b.data, secrets)).image } : b));
-      await flasher()(port.current, parts, { progress: (p) => setFlash((f) => ({ ...f, percent: Math.round(((p.part - 1) * 100 + p.percent) / p.parts), part: `${p.part}/${p.parts}` })), log: () => {} });
+      await flasher()(port.current, parts, { progress: (p) => setFlash((f) => ({ ...f, percent: Math.round(((p.part - 1) * 100 + p.percent) / p.parts), part: `${p.part}/${p.parts}` })), log: () => {}, expectChip: board?.chip });
       setFlash({ state: "done", percent: 100, part: "", error: null });
       const app = binary.current.find((b) => b.offset >= 0x10000) ?? binary.current.at(-1)!;
       await record({ method: "web", ok: true, version: compile.version, sha256: await sha256Hex(app.data) });

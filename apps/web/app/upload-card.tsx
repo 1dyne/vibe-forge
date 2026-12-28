@@ -10,7 +10,7 @@ import { isMobile, serialApi } from "../lib/esp-flasher";
 import { uploadResult } from "../lib/upload-result";
 import { uploadTrouble } from "../lib/upload-trouble";
 import type { JoEntry } from "../lib/jo-chat";
-import { recheckBoot, resetRun, runKey, runLine, saveFlash, startUpload, useRun, working as isWorking, type Device } from "./upload-run";
+import { forgetPort, recheckBoot, resetRun, runKey, runLine, saveFlash, startUpload, useRun, working as isWorking, type Device } from "./upload-run";
 import { IconCheck, IconClock, IconUndo, IconUpload, IconWarn } from "./icons";
 
 // 보드 한 대의 "올리기" 카드. 만들기의 '코드 올리기' 단계와 '펌웨어' 자리가 같은 것을 쓴다.
@@ -83,6 +83,7 @@ export function BoardAnswer({ device, project, onProject, watch = false }: { dev
     {signs.length > 0 && watch && <div className="board-signs"><b>볼 것</b><ul>{signs.slice(0, 3).map((x) => <li key={x}>{x}</li>)}</ul></div>}
     {run.phase === "checking" ? <p className="board-line" role="status"><IconClock size={16} /> 보드의 답을 기다리는 중</p>
       : result && !busy && <p className="board-line" role="status" data-check={check!.state}>{result.tone === "ok" ? <IconCheck /> : <IconWarn />} <b>{result.title}</b></p>}
+    {!!notes?.faults.length && !busy && (watch || result?.tone !== "ok") && <details className="board-faults"><summary>이러면 아직이에요</summary><ul>{notes.faults.slice(0, 3).map((x) => <li key={x.sign}>{x.sign} → {x.next}</li>)}</ul></details>}
     {!busy && result?.next && <p className="upload-line">{result.next}</p>}
     {signs.length > 0 && !watch && !busy && <p className="upload-line"><b>볼 것</b> {signs[0]}</p>}
     {run.lines.length > 0 && <pre className="board-said" aria-label="보드가 보낸 줄">{(live?.line && !busy ? [live.line] : run.lines.slice(-4)).join("\n")}</pre>}
@@ -100,7 +101,7 @@ export default function UploadCard({ device, project, onProject, onAsk, onDetail
 }) {
   const unitId = device?.unitId, key = runKey(project.id, device), run = useRun(project.id, device);
   const mine = firmwareOf(project).flashes.filter((f) => !unitId || (f.unitId === unitId && (!device?.instance || f.instance === device.instance)));
-  const count = mine.length, latest = mine.at(-1) ?? null, last = lastFlash(project, unitId, device?.instance);
+  const count = mine.filter((f) => f.ok).length, latest = mine.at(-1) ?? null, last = lastFlash(project, unitId, device?.instance);
   const board = boardFlashFor(boardCatalogId(project, unitId));
   // 설계에 보드가 정해져 있으면 '보드 미정'이라고 하지 않는다(달그락이 바로 올리지 못하는 보드일 뿐이다)
   const designBoard = (project.build?.blueprint.units?.find((u) => u.id === unitId)?.board ?? project.build?.blueprint.components.find((c) => c.type === "board")?.valueOrModel ?? project.build?.blueprint.board ?? "").replace(/\s*\(.*$/, "").trim();
@@ -118,6 +119,7 @@ export default function UploadCard({ device, project, onProject, onAsk, onDetail
   useEffect(() => { if (run.since === null) return; const t = setInterval(() => setTick((n) => n + 1), 10_000); return () => clearInterval(t); }, [run.since]);
   // 코드 작업 공간에만 있는 코드도 올릴 수 있는 코드다: 펌웨어 줄은 '준비됨'인데 카드는 '코드 준비 중'이라고 하면 안 된다
   const sketch = hasSketch(project, unitId) || (!!unitId && unitCodeReady(project, unitId));
+  const version = (unitId ? project.codeSpace?.units?.[unitId]?.version : project.codeSpace?.firmware?.version) ?? notesOf(project, unitId)?.version ?? null;
   // 이 화면에서 바로 올릴 수 있는 조건: PC의 크롬·엣지, 브라우저 올리기를 지원하는 보드, 올릴 코드
   const here = !!env && env.webSerial && !env.mobile && !!board?.browserFlash && sketch;
   // 휴대폰: 올리기는 컴퓨터에서 한다. 긴 안내 대신 두 줄과, 같은 자리를 컴퓨터에서 여는 길 하나만 보인다
@@ -201,7 +203,12 @@ export default function UploadCard({ device, project, onProject, onAsk, onDetail
   const shown = symptom ? "" : working ? runLine(run) : run.phase === "failed" ? run.line : line || (failedBefore ? trouble?.title ?? "지난번에 올리지 못했어요." : why);
 
   return <section className="tab-card upload-card" aria-label="코드 올리기" data-device={device?.label ?? ""}>
-    <header className={device?.label ? "upload-who" : undefined}><IconUpload size={18} /><b>{device?.label ?? "코드 올리기"}</b>{device?.label && (board?.boardName || designBoard) && <small>{board?.boardName ?? designBoard}</small>}<span className="count" title="올린 횟수">{count}회</span></header>
+    <header><IconUpload size={18} /><b>코드 올리기</b><span className="count" title="올린 횟수">{count}회</span></header>
+    {/* 무엇을 어디에 올리는지: 단추 하나만 있으면 수신기 코드인지 포드 코드인지 알 수 없다 */}
+    <dl className="upload-what" data-upload-what={unitId ?? ""}>
+      <div><dt>펌웨어</dt><dd><b>{device?.label ?? project.name}</b>{version && <small>{version}</small>}</dd></div>
+      <div><dt>꽂을 보드</dt><dd><b>{board?.boardName ?? (designBoard || "보드 미정")}</b></dd></div>
+    </dl>
     {phone && sketch && !symptom && <p className="upload-phone">올리기는 컴퓨터에서 해요.<br />USB 데이터 케이블로 보드를 꽂아요.</p>}
     {/* 끝난 뒤에도 남는 세 가지: 컴파일 됨 → 올림 → 켜짐 확인 */}
     {showRun && <ol className="upload-run" aria-label="진행">{steps.map(([name, state, small]) => <li key={name} data-state={state}><i aria-hidden="true">{state === "done" ? <IconCheck size={14} /> : state === "bad" ? "!" : ""}</i><b>{name}</b><small>{small}</small></li>)}</ol>}
@@ -211,13 +218,13 @@ export default function UploadCard({ device, project, onProject, onAsk, onDetail
       {wifi && <li><b>와이파이</b>
         <div className="upload-wifi">{wifiSlots.map((slot) => <input key={slot.id} type={slot.secret ? "password" : "text"} value={secrets[slot.id] ?? ""} placeholder={slot.id === "wifi_ssid" ? "와이파이 이름" : "비밀번호"} aria-label={slot.id === "wifi_ssid" ? "와이파이 이름" : "와이파이 비밀번호"} autoComplete="off" spellCheck={false} data-slot={slot.id} onChange={(e) => setSecrets((v) => ({ ...v, [slot.id]: e.target.value }))} />)}</div>
         <span>{wifiProblem ?? "보드로만 가요. 저장하지 않아요."}</span></li>}
-      <li><b>올리기</b><span>누르면 창이 떠요. 목록에 뜬 보드를 골라요.</span></li>
+      <li><b>올리기</b><span>누르면 창이 떠요. {device?.label ? "USB를 꽂을 때 새로 생긴 것을 골라요." : "목록에 뜬 보드를 골라요."}</span></li>
     </ol>}
     {/* 서버가 쉬는 중: 한 줄 + 다시 시도. 단계는 열린 채로 둔다 */}
     {waitServer && !symptom && <p className="upload-wait" role="status"><b>{FLASH_WAIT.title}</b> {FLASH_WAIT.reason}<button type="button" onClick={() => { setLine("확인 중"); place.recheck?.(); setTimeout(() => setLine(""), 1500); }}>{FLASH_WAIT.retry}</button></p>}
     {shown && !(run.phase === "checking") && <p className="upload-line" role={failed ? "alert" : "status"} data-failed={failed || undefined}>{failed ? <b>{shown}</b> : shown}</p>}
     {failed && trouble && !symptom && <ol className="upload-fix" data-trouble={trouble.kind}>{trouble.steps.map((x) => <li key={x}>{x}</li>)}</ol>}
-    {run.phase === "same" && <div className="upload-wait" role="alertdialog" aria-label="보드 확인"><span>이 보드에는 방금 <b>{run.other}</b>의 코드를 올렸어요. <b>{device?.label}</b> 보드로 바꿔 꽂았나요?</span><button type="button" onClick={() => upload(true)}>바꿔 꽂았어요</button><button type="button" onClick={() => resetRun(project.id, device)}>그만</button></div>}
+    {run.phase === "same" && <div className="upload-wait" role="alertdialog" aria-label="보드 확인"><span>지금 이 보드: <b>{run.other}</b>{run.by === "port" ? " (방금 올림)" : ""}<br />올릴 것: <b>{device?.label ?? project.name}</b></span><button type="button" className="tab-primary" onClick={() => { forgetPort(project.id, device); upload(); }}>다른 보드 고르기</button><button type="button" onClick={() => upload(true)}>이 보드에 올리기</button><button type="button" className="ghost" onClick={() => resetRun(project.id, device)}>그만</button></div>}
     {theirs && !line && run.phase === "idle" && <p className="upload-line" role="status" data-compiling>{theirs}</p>}
     {(asking || run.phase === "checking") && !symptom && <BoardAnswer device={device} project={project} onProject={onProject} />}
     {run.unnumbered && !symptom && <p className="upload-wait" role="status">이 코드는 번호를 읽지 않아요. 여러 대가 같은 번호로 보일 수 있어요.<button type="button" onClick={() => onAsk(`${device?.label ?? "이 장치"}의 코드가 한 대마다의 번호(unit_config의 UNIT_INDEX·UNIT.id)를 읽지 않아요. 번호를 따로 적지 말고 그것을 읽게 고쳐 주세요.`)}>대장에게 맡기기</button></p>}
@@ -240,7 +247,7 @@ export default function UploadCard({ device, project, onProject, onAsk, onDetail
         </> : <>
           {sketch && !!env && !board?.browserFlash && <div className="tab-row"><button type="button" className="tab-primary" onClick={onDetail}>직접 올리는 법</button></div>}
           <div className="tab-row">
-            {here ? <button type="button" className={asking && !uploadResult(last!.check!).reflash ? "ghost" : "tab-primary"} disabled={working || run.phase === "same" || !!wifiProblem || waitServer} onClick={() => upload()}><IconUpload /> {run.phase === "making" ? "컴파일 중" : run.phase === "checking" ? "확인 중" : working ? "올리는 중" : failed || count ? "다시 올리기" : "올리기"}</button>
+            {here ? <button type="button" className={asking && !uploadResult(last!.check!).reflash ? "ghost" : "tab-primary"} disabled={working || run.phase === "same" || !!wifiProblem || waitServer} onClick={() => upload()}><IconUpload /> {run.phase === "making" ? "컴파일 중" : run.phase === "checking" ? "확인 중" : working ? "올리는 중" : `${device?.label ? `${device.label}에 ` : ""}${failed || count ? "다시 올리기" : "올리기"}`}</button>
               : sketch && <><button type="button" className="quiet-yes" onClick={() => void byHand(true).then((done) => { if (done) clearPending(); })}><IconCheck /> 올렸어요</button><button type="button" onClick={() => { void byHand(false); setSymptom(true); }}>안 돼요</button></>}
             {(sketch || !!project.codeSpace) && <button type="button" className="ghost" onClick={onCode}>코드 보기</button>}
             {!!project.codeSpace && count > 0 && !reverted && <button type="button" className="ghost" disabled={working} onClick={() => void revert()} title="앞 것으로 되돌리기"><IconUndo /> 되돌리기</button>}

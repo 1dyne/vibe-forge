@@ -1769,7 +1769,7 @@ const plainUnit = (name: string) => name.replace(/\s*\([^)]*\)/g, "").trim() || 
 function numberFlash(s: GuideStep, unit: DesignUnit, i: number): void {
   const label = unit.instances[i]?.label ?? `${i + 1}번`, lines = s.lines ?? [s.action];
   s.title = "코드 올리기"; s.lines = [...lines.slice(0, -1), `'${label}' 보드만 꽂아요. 번호는 달그락이 넣어요.`, lines.at(-1)!]; s.action = s.lines[0];
-  s.mistake = "다른 보드를 꽂은 채 올리면 두 대가 한 대로 보여요.";
+  s.mistake = `${label}만 꽂아요. 다른 것이 꽂혀 있으면 번호가 바뀌어요.`;
 }
 export const ORDER_NOTE: Record<BodyOrderCode, string> = {
   wire_before_mount: "고정하지 않은 부품에 선을 꽂아요.", mount_after_close: "닫은 뒤에 안쪽에 고정해요.", join_before_close: "두 쪽을 닫기 전에 다른 부위에 고정해요.", attach_before_mount: "아직 없는 서보에 달아요.",

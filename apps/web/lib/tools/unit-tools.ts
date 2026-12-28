@@ -13,7 +13,7 @@ import { isRaspberryPi } from "../linux-device";
 export const GUIDE_SECTION = `## 장치가 여럿인 설계 (submit_circuit의 units·links · set_unit_setup)
 보드가 둘 이상이거나(모터 보드 + 리눅스 컴퓨터) 같은 장치를 여러 대 만들면(센서 노드 6개) 설계를 줄이지 않고 "코드가 올라가는 장치" 단위로 끝까지 설계한다. 보드가 하나뿐인 설계는 지금까지처럼 units 없이 쓴다.
 - 설계도(set_build_plan)의 units에는 덩어리와 대수를 쉬운 말로 적고, 회로(submit_circuit)의 blueprint.units에는 장치마다 id·이름·역할·보드 부품(boardRef)·그 장치에 속한 부품(refs)·코드가 하는 일(behavior)·핀 배치(pinAssignments)·반복 단계(loopSteps)를 적는다. 핀 번호는 그 장치의 보드 기준이다. 서버가 장치마다 그 보드에서 핀을 검사한다.
-- 같은 장치 여러 대는 장치 하나에 count를 적는다. 코드는 한 벌이고, 한 대마다 다른 값(번호·몸의 위치)은 instances에 적는다. 번호는 화면이 올리거나 내려줄 때 한 대마다 넣는다: 코드는 unit_config의 UNIT_INDEX·UNIT.id만 읽고, NODE_ID 같은 번호를 따로 적지 않는다.
+- 같은 장치 여러 대는 장치 하나에 count를 적는다. 코드는 한 벌이고, 한 대마다 다른 값(번호·몸의 위치)은 instances에 적는다. 번호는 화면이 올리거나 내려줄 때 한 대마다 넣는다: 코드는 unit_config의 UNIT_INDEX·UNIT.id만 읽고, NODE_ID 같은 번호를 따로 적지 않는다. 켜지면 'fw=버전 장치id unit=번호'를 한 줄 찍는다: 화면이 그 줄로 어느 보드인지 가린다.
 - 장치 사이 연결은 blueprint.links에 적는다: 선(uart·i2c·spi·gpio)·USB·무선(wifi·ble·espnow). 그 밖의 방식(LoRa·CAN)도 이름 그대로 적는다. 같은 장치 여러 대끼리 말하면 from과 to에 같은 id를 적는다. 선으로 이으면 signals에 회로의 신호선 이름과 그 선을 구동하는 장치(driver)를 적는다. 서버가 두 보드의 접지가 이어져 있는지와 전압 레벨을 검사한다. 5V 보드의 신호가 3.3V 보드의 핀에 바로 닿으면 꼭 고칠 문제로 돌려준다. 레벨 변환 부품을 넣었으면 그 부품을 components에 넣고 links의 levelShifter에 적는다. 두 보드의 신호 전압이 부품 카드에 없으면 서버는 판정하지 않고 '확인하지 못함'으로 돌려준다. 그때는 통과라고 말하지 말고 공식 문서에서 확인하게 한다.
 - 장치마다 코드 파일이 작업대에 따로 생긴다(units/<id>/…). set_firmware_notes와 record_firmware_flash에는 unitId를 넣고, 여러 대면 올릴 때마다 instance도 넣는다. 사람은 '펌웨어'에서 한 대씩 올린다.
 - 장치끼리 주고받는 줄이나 바이트 묶음(ESP-NOW는 format struct)은 set_data_contract의 between에 두 장치 id를 넣어 쌍마다 정한다(device_to_app은 between의 첫째 → 둘째 방향). 앱과의 약속은 between 없이 따로 하나 더 저장한다. 서버가 장치마다 그 약속의 코드(아두이노는 contract_<상대>.h, 파이썬은 contract_<첫째>_<둘째>.py)를 작업대에 만든다.

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { CompileError, boardCatalogId, boardFlashFor, unsupportedBoardName, unsupportedBoardText, compileRunning, enqueueCompile, failCompile, finishCompile, joinableCompile, pushCompileStatus, readCompile, sketchFor, type BoardFlash, type CompileJob, type CompileProblem, type ImageMeta } from "../firmware-flash";
 import { helperStatus } from "../helper-relay";
 import type { LocalProject } from "../project-types";
-import { instanceIndex, unitById, withUnitIndex } from "../units";
+import { instanceIndex, unitById, withUnitNumber } from "../units";
 import { compilerErrorLines } from "../../../../services/compile-worker/src/sandbox";
 import { compileLimits, compileRunner, probeCompiler, type CompilerStatus, type RunResult } from "./compiler";
 import { compileNote, firmwareMain, pinDefs, pinMismatches, scopesOf, PIN_FIX, type CodeScope } from "./design-link";
@@ -89,8 +89,7 @@ export function sketchFromSpace(space: Pick<CodeSpace, "files">, unitDir?: strin
 
 /** 같은 장치 여러 대: 고른 한 대의 번호를 넣은 사본. 고르지 않았거나 한 대뿐이면 그대로 (numbered는 null) */
 export function numberSketch<S extends { files: Array<{ name: string; content: string }> }>(project: LocalProject, unitId: string | null | undefined, instance: string | null | undefined, sketch: S): S & { numbered: boolean | null } {
-  const unit = unitId ? unitById(project.build?.blueprint, unitId) : null, index = instanceIndex(unit, instance);
-  return unit && index !== null ? { ...sketch, ...withUnitIndex(sketch.files, unit, index) } : { ...sketch, numbered: null };
+  return { ...sketch, ...withUnitNumber(sketch.files, unitId ? unitById(project.build?.blueprint, unitId) : null, instance) };
 }
 /** 화면이 보낸 한 대가 그 장치의 것인가 */
 const wrongInstance = (project: LocalProject, unitId: string | null | undefined, instance: string | null | undefined): Refused | null => {

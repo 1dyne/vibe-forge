@@ -136,8 +136,10 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
         : <div className={s.done} role="status"><IconCheck size={20} />조립 완료</div>)}
       {print && !view.finished && !steps.some((x) => x.kind === "print_start") && print}
       {way && !wayFirst && way}
-      <SessionList sessions={view.sessions} currentStepId={view.current?.step.id ?? null} reviewStepId={reviewId} onPick={(id) => setReviewId(id === currentId ? null : id)} />
+      {/* 코드 올리기는 긴 목록 위에 둔다: 목록 아래에 있으면 어느 장치의 것인지, 어디서 올리는지 찾지 못했다 */}
       {(!atFlash || reviewing?.kind === "flash") && !linux && !(view.finished && uploadPending) && flash}
+      {!linux && project && flashSteps.length > 1 && <label className="upload-pick"><span>올릴 장치</span><select value={turn?.id ?? ""} onChange={(e) => setReviewId(e.target.value === currentId ? null : e.target.value)}>{flashSteps.map((x) => <option key={x.id} value={x.id}>{x.unit!.label.replace(/ · .*$/, "")}{flashedAt(project, x.id) ? " · 올림" : ""}</option>)}</select></label>}
+      <SessionList sessions={view.sessions} currentStepId={view.current?.step.id ?? null} reviewStepId={reviewId} onPick={(id) => setReviewId(id === currentId ? null : id)} />
       {onSkipAll && !view.current && view.finished && uploadPending && (
         <div className={s.skip}>
           {asking
