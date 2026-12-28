@@ -69,11 +69,13 @@ try {
     must(await step.locator("canvas").count() === 0 && await step.getByRole("button", { name: "다음" }).count() === 0, `${width}: 3D를 먼저 보이지 않고, 남았으면 넘어가지 않는다`); await shot("11-repeat"); await card2.getByRole("button", { name: "안전 테스트 · 합선" }).click(); must((await card2.innerText()).includes("3V3과 GND"), `${width}: 차례를 누르면 하는 법이 나온다`); await card2.evaluate((el) => el.scrollIntoView({ block: "start" })); await sleep(400); await shot("11-repeat-card");
     const pick = (name) => card2.getByRole("button", { name, exact: true }); for (let i = 0; i < 4; i++) { await pick("하나 적게").click(); await page.waitForFunction((n) => document.querySelector('[aria-label="오늘 만들 개수"]')?.textContent?.includes(`${n}개`), 7 - i); await sleep(300); }
     must((await card2.locator('[data-cut="list"]').innerText()).includes("남은 4대"), `${width}: 오늘 만들 네 대의 선`);
-    must(await pick("포드 2번 전지 잇기").isDisabled(), `${width}: 안전 테스트 앞에서는 전지를 못 누른다`);
-    for (const n of [2, 3, 4, 5]) { await pick(`포드 ${n}번 안전 테스트`).click(); if (n === 3) { await pick("포드 2번 안전 테스트").scrollIntoViewIfNeeded(); await shot("12-units"); } await pick(`포드 ${n}번 전지 잇기`).click(); }
+    for (const n of [2, 3, 4, 5]) { await pick(`포드 ${n}번 안전 테스트`).click(); if (n === 3) { await pick("포드 2번 안전 테스트").scrollIntoViewIfNeeded(); await shot("12-units"); } }
     await sleep(1500); await page.reload(); await step.waitFor(); must(/4\/8/.test((await card2.innerText()).replace(/\s/g, "")), `${width}: 새로 고쳐도 네 대가 끝나 있다`);
     await pick("그림 보기").click(); await sleep(2500); await shot("13-picture");
     await step.getByRole("button", { name: "오늘은 여기까지" }).click(); await page.waitForFunction(() => !document.querySelector("[data-repeat]")); await sleep(1200); const later = (await all()).find((x) => x.repeat); must(later.status === "todo" && later.again.made === 4 && /코드 올리기/.test(await step.locator("h2").innerText()), `${width}: 남은 네 대는 끝난 것이 아니고, 다음은 만든 대의 코드 올리기`); await shot("14-next");
+    // 전지는 코드를 올린 뒤 따로 한 장이다. 안전 테스트를 안 한 것에는 못 누른다
+    for (const n of [2, 3, 4, 5]) must((await web(`/api/projects/${id}/build-guide`, { action: "done", stepId: `flash@pod#${n}` })).ok, `${width}: ${n}번 코드`);
+    await page.reload(); await step.waitFor(); await sleep(1500); must(/^전지 \d개 더$/.test(await step.locator("h2").innerText()) && await pick("포드 6번 전지 잇기").isDisabled() && await pick("포드 2번 전지 잇기").isEnabled(), `${width}: 전지는 안전 테스트를 한 것만`); await shot("15-power");
     must(!(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) && !errors.length, `${width}: 넘침과 오류 없음 ${errors.join(" / ")}`);
     await context.close();
   }

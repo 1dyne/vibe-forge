@@ -134,7 +134,7 @@ function stepContext(guide: BuildGuide, state: GuideState, target: GuideStep): s
   const pins = target.connections.map((c) => `${c.to.ref}.${c.to.pin}(${c.to.label}) ↔ ${c.from.ref}.${c.from.pin}(${c.from.label}), ${c.color} 선, ${c.net}`);
   const before = steps.slice(Math.max(0, index - 3), index).map((s) => `${s.title}(${state.results[s.id]?.status ?? "todo"})`);
   return [
-    `단계 ${index + 1}/${steps.length}${session ? ` · ${session.title}` : ""} · ${target.title} [${target.id}]`,
+    `단계 ${index + 1}/${steps.length}${session ? ` · ${session.title}` : ""}${target.unit ? ` · ${target.unit.label.replace(/ · 모두.*$/, "")}` : ""} · ${target.title} [${target.id}]`,
     `할 일: ${target.action}`,
     pins.length ? `핀: ${pins.join(" / ")}` : "",
     target.cuts?.length ? `선 길이: ${target.cuts.map((c) => `${c.from}–${c.to} ${cutText(c)}`).join(" / ")}` : "",

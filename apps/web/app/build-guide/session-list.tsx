@@ -8,6 +8,7 @@ import { waitText } from "../../lib/build-guide/finish";
 import { isFlashId } from "../../lib/build-guide/devices";
 import { IconChevron } from "../icons";
 import { IconCheck, IconClock, IconDot, IconHome, IconRedo, IconShield, IconSpace, IconTarget, KindIcon } from "./icons";
+import { batchWho } from "../../lib/unit-places";
 import { BATCH_NAME } from "../../lib/build-guide/place-board";
 import s from "./build-guide.module.css";
 
@@ -57,7 +58,7 @@ export default function SessionList({ sessions, currentStepId, reviewStepId, onP
                       {step.phase && step.phase !== session.steps[at - 1]?.phase && <li className={s.phaseRow} aria-label={PHASE_NAME[step.phase]}>{PHASE_NAME[step.phase]}</li>}
                       {step.batch && step.batch !== "body" && step.batch !== session.steps[at - 1]?.batch && <li className={s.phaseRow} data-batch={step.batch}>{BATCH_NAME[step.batch]}</li>}
                       {/* 장치가 여럿이면 어느 장치를 만드는 중인지 */}
-                      {step.unit && step.unit.label !== session.steps[at - 1]?.unit?.label && <li className={s.unitRow} data-unit={step.unit.id}>{step.unit.label}</li>}
+                      {step.unit && step.unit.label !== session.steps[at - 1]?.unit?.label && <li className={s.unitRow} data-unit={step.unit.id}>{step.again ? batchWho(step.unit.name, step.again.units) : step.unit.label}</li>}
                       <li className={s.row} data-status={isFlashId(step.id) && step.status === "skipped" && session.steps.some((x) => x.waiting) ? "todo" : step.status} data-safety={!!step.safetyTest} data-now={step.id === currentStepId} data-track={step.track} data-open={step.id === reviewStepId}>
                         {pickable ? <button type="button" className={s.rowBtn} aria-current={step.id === (reviewStepId ?? currentStepId) ? "step" : undefined} onClick={() => onPick!(step.id)}>{inner}</button> : inner}
                       </li>

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { deriveBuildGuide, emptyState, ensureBuildGuide, planRepeat, recordStep, tickStep, viewBuildGuide } from "../apps/web/lib/build-guide";
 import { nowBrief } from "../apps/web/lib/now-brief";
 import type { LocalProject } from "../apps/web/lib/project-types";
-import { namePlaces, placeForms, placeOf, placesOf, placeText, shortPlaces } from "../apps/web/lib/unit-places";
+import { batchWho, namePlaces, placeForms, placeOf, placesOf, placeText, shortPlaces } from "../apps/web/lib/unit-places";
 import { LEG_PARTS, legsProject } from "./legs-fixture";
 
 const T = "2026-12-28T00:00:00.000Z", REST = "repeat@leg#rest", POWER = "repeat@leg#power";
@@ -45,6 +45,7 @@ describe("자리 이름", () => {
     const p = legsProject(); expect(() => namePlaces(p, "leg", { 1: "앞", 2: "앞" }, T)).toThrow(/두 번/); expect(() => namePlaces(p, "leg", { 9: "앞" }, T)).toThrow(/번호/); expect(() => namePlaces(p, "pad", { 1: "앞" }, T)).toThrow();
   });
   it("여럿을 짧게 말한다", () => {
+    expect(batchWho("포드", [{ label: "2번" }, { label: "3번" }])).toBe("포드 2"); expect(batchWho("다리 센서", [{ label: "왼쪽 앞다리 센서", no: "1번" }, { label: "오른쪽 앞다리 센서", no: "2번" }, { label: "꼬리 센서 1번" }, { label: "꼬리 센서 2번" }])).toBe("앞다리 2 · 꼬리 2");
     const p = confirm(legsProject()); expect(shortPlaces(placesOf(p))).toBe("앞다리 2 · 뒷다리 2 · 꼬리 위 · 꼬리 끝 · 조종기 · 수신기"); expect(shortPlaces(placesOf(legsProject({ extras: false })))).toBe("다리 센서 4 · 꼬리 센서 2".replace(/ 센서/g, ""));
   });
 });

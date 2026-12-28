@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { placeOf, placeText } from "../lib/unit-places";
 import type { LocalProject } from "../lib/project-types";
 import type { CodeScreen, ScreenFile } from "../lib/code-space/screen";
 import type { CodeUnitBrief } from "../lib/code-space/service";
@@ -423,7 +424,7 @@ function CompilePane({ project, screen, unit, base, connectorOnly, onOpen, onPro
         : board?.browserFlash && env?.webSerial && !env.mobile ? <div className="code-flash">
           <p>{board.usbPlug}</p>
           <button type="button" disabled={flash.state === "flashing"} onClick={() => void connect()}>① 보드 연결하기</button>{portReady && <span className="code-good">연결됐어요</span>}
-          {needInstance && <label className="code-instance">어느 한 대에 올리나요? <select aria-label="올릴 한 대" value={instance} onChange={(e) => setInstance(e.target.value)}><option value="">골라 주세요</option>{unit!.instances.map((i, n) => <option key={i.id} value={i.id}>{i.label} (UNIT_INDEX {n})</option>)}</select></label>}
+          {needInstance && <label className="code-instance">어느 한 대에 올리나요? <select aria-label="올릴 한 대" value={instance} onChange={(e) => setInstance(e.target.value)}><option value="">골라 주세요</option>{unit!.instances.map((i, n) => <option key={i.id} value={i.id}>{placeText(placeOf(project, unit!.id, i.id) ?? { name: i.label })} (UNIT_INDEX {n})</option>)}</select></label>}
           {needInstance && <p className="muted">여기서는 코드에 적힌 번호 그대로 올라가요. 만들기의 &#39;코드 올리기&#39;에서 올리면 한 대마다 번호가 저절로 들어가요.</p>}
           <button type="button" className="primary" disabled={!portReady || flash.state === "flashing" || (needInstance && !instance)} onClick={() => void upload()}>② 보드에 올리기</button>
           {flash.state === "flashing" && <div className="fw-progress" role="progressbar" aria-valuenow={flash.percent} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${flash.percent}%` }} /><span>{flash.percent}% 올리는 중… 케이블을 건드리지 마세요</span></div>}

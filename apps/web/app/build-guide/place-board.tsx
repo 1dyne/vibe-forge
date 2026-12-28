@@ -27,7 +27,7 @@ export function PlaceBoard({ rows, openId, onOpen, onName }: { rows: PlaceRow[];
   const has = MARKS.filter(([k]) => rows.some((r) => r[k] !== "none"));
   return <section className={s.board} aria-label="자리마다의 진행" style={{ "--marks": has.length } as CSSProperties}>
     <header><b>만드는 것 {rows.length}개</b>{has.map(([k, name]) => <span key={k}>{name}</span>)}</header>
-    <ul>{rows.map((r) => <li key={r.key}><button type="button" data-place={r.key} aria-pressed={!!r.stepId && r.stepId === openId} disabled={!r.stepId} onClick={() => onOpen(r.stepId!)} aria-label={`${r.name}${r.no ? ` ${r.no}` : ""}: ${has.map(([k, name]) => `${name} ${SAY[r[k]]}`).join(", ")}`}>
+    <ul>{rows.map((r) => <li key={r.key}><button type="button" data-place={r.key} aria-pressed={!!r.stepId && r.stepId === openId && rows.filter((x) => x.stepId === openId).length === 1} disabled={!r.stepId} onClick={() => onOpen(r.stepId!)} aria-label={`${r.name}${r.no ? ` ${r.no}` : ""}: ${has.map(([k, name]) => `${name} ${SAY[r[k]]}`).join(", ")}`}>
       <span className={s.name}>{r.name}<No no={r.no} /></span>
       {has.map(([k, , Icon]) => <span key={k} className={s.mark} data-mark={r[k]}>{r[k] === "done" ? <IconCheck size={14} /> : r[k] === "todo" ? <Icon size={14} /> : null}</span>)}
     </button></li>)}</ul>

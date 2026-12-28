@@ -94,6 +94,9 @@ export function shortPlaces(places: Array<Pick<Place, "name" | "named">>): strin
   return groups.map(([k, n]) => { const w = k.split(/\s+/), t = w.length > 1 && (tail.get(w.at(-1)!) ?? 0) > 1 ? w.slice(0, -1).join(" ") : k; return n > 1 ? `${t} ${n}` : t; }).join(" · ");
 }
 
+/** 되풀이 카드가 만드는 것들의 이름: "앞다리 2 · 꼬리 센서 2". 번호뿐이면 장치 이름과 수로 말한다 */
+export const batchWho = (unitName: string, units: Array<{ label: string; no?: string }>): string => (units.every((u) => /^\d+번$/.test(u.label)) ? `${unitName} ${units.length}` : shortPlaces(units.map((u) => ({ name: u.label, named: !!u.no }))));
+
 export type PlaceForm = { unitId: string; unitName: string; /** 한 번 확인받을 짝이 있다 */ ask: boolean; /** 짝이 적혀 있던 곳: 글에서 읽었나, 차례로 맞춰 봤나 */ from: "notes" | "order" | "named" | "none"; rows: Array<{ id: string; no: string; name: string }>; options: string[] };
 /** 이름을 붙일 수 있는 장치마다의 목록. ask면 사람이 아직 확인하지 않은 짝이다: 사실처럼 쓰지 않는다 */
 export function placeForms(project: P): PlaceForm[] {
