@@ -40,7 +40,7 @@ export function FilamentList({ list, onChange, startOpen = false }: { list: Fila
         : <span className="filament-tools"><button type="button" aria-label={`${filamentTitle(f)} 고치기`} onClick={() => { setError(""); setDraft(draftOf(f)); }}><IconPencil size={17} /></button><button type="button" aria-label={`${filamentTitle(f)} 지우기`} onClick={() => setAsking(f.id)}><IconTrash size={17} /></button></span>}
     </li>; })}</ul>}
     {!draft && <button type="button" className="tab-button" onClick={() => { setError(""); setDraft(blank()); }}><IconPlus size={16} /> 필라멘트 추가</button>}
-    {draft && <form className="filament-form" aria-label={draft.id ? "필라멘트 고치기" : "필라멘트 추가"} onSubmit={(e) => { e.preventDefault(); if (ready && !busy) save(); }}>
+    {draft && <div className="filament-form" role="group" aria-label={draft.id ? "필라멘트 고치기" : "필라멘트 추가"} onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement && !e.nativeEvent.isComposing) { e.preventDefault(); if (ready && !busy) save(); } }}>
       <div className="filament-form-head"><b>{draft.id ? "고치기" : "추가"}</b><button type="button" aria-label="닫기" onClick={() => setDraft(null)}><IconClose size={17} /></button></div>
       <label><span>재질</span><input value={draft.material} maxLength={40} list="filament-materials" placeholder="PLA" autoCapitalize="characters" onChange={(e) => set({ material: e.target.value })} /></label>
       <datalist id="filament-materials">{MATERIALS.map((m) => <option key={m} value={m} />)}</datalist>
@@ -51,8 +51,8 @@ export function FilamentList({ list, onChange, startOpen = false }: { list: Fila
       <label><span>굵기</span><input value={draft.diameterMm} inputMode="decimal" placeholder="모름" onChange={(e) => set({ diameterMm: e.target.value })} /><small>mm</small></label>
       <label className="is-check"><input type="checkbox" checked={draft.translucent} onChange={(e) => set({ translucent: e.target.checked })} /><span>반투명 (빛이 비쳐요)</span></label>
       <details><summary>브랜드 · 메모</summary><label><span>브랜드</span><input value={draft.brand} maxLength={40} onChange={(e) => set({ brand: e.target.value })} /></label><label><span>메모</span><input value={draft.note} maxLength={120} onChange={(e) => set({ note: e.target.value })} /></label></details>
-      <button type="submit" className="tab-button is-main" disabled={!ready || busy}>{busy ? "저장 중" : "저장"}</button>
-    </form>}
+      <button type="button" className="tab-button is-main" disabled={!ready || busy} onClick={save}>{busy ? "저장 중" : "저장"}</button>
+    </div>}
     {error && <p className="tab-error" role="alert">{error}</p>}
   </div>;
 }

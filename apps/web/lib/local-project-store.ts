@@ -378,6 +378,8 @@ export function saveMakerProfile(profile: MakerProfile, ownerId: string | null =
   return serialized(async () => {
     const database = await readDatabase();
     const person = personPart(profile);
+    // 필라멘트는 자기 자리에서 한 줄씩 저장된다. 그 값을 모르는 화면·도구가 저장해도 지워지지 않는다
+    const kept = profileFor(database, ownerId)?.ownedFilaments; if (person.ownedFilaments === undefined) { if (kept) person.ownedFilaments = kept; else delete person.ownedFilaments; }
     if (ownerId) {
       database.profiles = { ...database.profiles, [ownerId]: { ...emptyProfile(), ...person } };
       for (const project of database.projects) {

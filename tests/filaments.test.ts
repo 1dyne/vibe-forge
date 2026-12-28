@@ -166,6 +166,8 @@ describe("도구와 화면이 부르는 길", () => {
     expect((await s.mine({ save: { gramsLeft: 3 } })).status).toBe(400); expect((await s.mine({ remove: added.body.filaments[0].id })).body.filaments).toHaveLength(1); expect((await s.mine()).body.filaments[0].colorName).toBe("민트");
     const picked = await s.post(second, { use: [{ piece: "body:cap", filament: added.body.filaments[1].id }], slotMinutes: 120 }); expect(picked.status).toBe(200); expect(picked.body.filaments).toMatchObject({ slotMinutes: 120, use: { "body:cap": { by: "person" } } });
     expect((await s.post(second, { slotMinutes: 1 })).status).toBe(400);
+    // 필라멘트를 모르는 체크리스트 저장이 목록을 지우지 않는다
+    const list = await s.call("set_maker_profile", { projectId: second, coreBehavior: "뚜껑을 열면 켜진다", tools: ["자"], toolsConfirmed: true, firmwareExperience: "none" }); expect(list.error, list.text).toBe(false); expect((await s.mine()).body.filaments).toHaveLength(1); expect((await s.read(second)).workflow!.profile.ownedFilaments).toHaveLength(1);
     const none = await s.post(second, { asked: "unknown" }); expect(none.body.filaments.asked.state).toBe("unknown");
   }, 60_000);
   it("하우징 계획의 부위에도 정하고, 색별 판을 받는다", async () => {
