@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { mutateProject } from "../local-project-store";
 import { kit, projectIdSchema, ToolError, type ToolDefinition } from "../tool-kit";
-import { aiFit, defaultLinux, fitText, looksSecret, SetupInput, type AiSetup, type LinuxSetup, type UnitSetup } from "../unit-setup";
+import { aiFit, defaultLinux, fitText, knownInterface, looksSecret, SetupInput, type AiSetup, type LinuxSetup, type UnitSetup } from "../unit-setup";
 import { hasUnits, instanceConfig, unitsOf } from "../units";
 import { linuxBundle } from "../units-linux";
 import { workflowFor } from "../workflow";
+import { isRaspberryPi } from "../linux-device";
 
 // 장치마다의 설정(같은 장치 여러 대의 값, 리눅스 설정, 기기에서 돌리는 AI). lib/unit-setup.ts
 
@@ -17,7 +18,7 @@ export const GUIDE_SECTION = `## 장치가 여럿인 설계 (submit_circuit의 u
 - 장치마다 코드 파일이 작업대에 따로 생긴다(units/<id>/…). set_firmware_notes와 record_firmware_flash에는 unitId를 넣고, 여러 대면 올릴 때마다 instance도 넣는다. 사람은 펌웨어 올리기 화면에서 장치를 골라 올린다.
 - 장치끼리 주고받는 줄이나 바이트 묶음(ESP-NOW는 format struct)은 set_data_contract의 between에 두 장치 id를 넣어 쌍마다 정한다(device_to_app은 between의 첫째 → 둘째 방향). 앱과의 약속은 between 없이 따로 하나 더 저장한다. 서버가 장치마다 그 약속의 코드(아두이노는 contract_<상대>.h, 파이썬은 contract_<첫째>_<둘째>.py)를 작업대에 만든다.
 - 조립 가이드(set_assembly_guide)는 단계마다 unit을 적는다(장치 id, 장치끼리 잇는 단계는 "link"). 순서는 "장치마다 혼자 확인 → 서로 잇기"다. 장치를 혼자 확인하는 단계가 잇는 단계보다 뒤에 있으면 서버가 거절한다. 테스트 계획(set_test_plan)의 cases에도 unit을 적고, 장치마다 혼자 하는 테스트와 이은 뒤의 테스트("link")를 둔다.
-- 리눅스 장치(라즈베리파이)는 서버가 설정 묶음을 작업대에 만든다: 운영체제 준비 안내(공식 Imager의 사전 설정: 호스트 이름·와이파이·원격 접속 열쇠 방식), 첫 부팅 뒤 한 번 돌리는 설치 스크립트, 켜지면 프로그램을 띄우는 서비스 파일, 원격 접속 점검표, 프로그램 시작 코드, 비밀 값 넣는 자리. 회로에서 읽은 기본값으로 먼저 만들어지고, set_unit_setup의 linux로 호스트 이름·켤 인터페이스(i2c·spi·serial·camera)·패키지·자동 실행·비밀 값의 자리를 정하면 다시 만들어진다. 묶음의 명령은 Raspberry Pi 공식 문서에서 확인한 것만 들어 있고, 확인하지 못한 줄에는 "확인 필요"가 적혀 있다. 그 줄을 확인된 것처럼 말하지 않는다.
+- 리눅스 장치(라즈베리파이, Jetson, Orange Pi, 미니 PC 등)는 서버가 설정 묶음을 작업대에 만든다: 운영체제 준비 안내(공식 Imager의 사전 설정: 호스트 이름·와이파이·원격 접속 열쇠 방식), 첫 부팅 뒤 한 번 돌리는 설치 스크립트, 켜지면 프로그램을 띄우는 서비스 파일, 원격 접속 점검표, 프로그램 시작 코드, 비밀 값 넣는 자리. 회로에서 읽은 기본값으로 먼저 만들어지고, set_unit_setup의 linux로 호스트 이름·켤 인터페이스(i2c·spi·serial·camera, 그 밖의 이름도 된다)·패키지·자동 실행·비밀 값의 자리를 정하면 다시 만들어진다. 묶음의 명령은 Raspberry Pi 공식 문서에서 확인한 것만 들어 있고, 확인하지 못한 줄에는 "확인 필요"가 적혀 있다. 그 줄을 확인된 것처럼 말하지 않는다. 라즈베리파이가 아닌 보드도 받는다: 순서만 적고 보드마다 다른 것(운영체제 파일, 인터페이스 켜기, 핀 코드)은 "확인 필요"로 남기니, 제조사 공식 문서를 찾아 채워 준다.
 - 비밀번호·토큰·와이파이 비밀번호는 어느 도구에도 넣지 않는다. secrets에는 이름·쓰임·넣는 방법만 적고, 값은 사람이 기기 안의 secrets.env에 직접 넣는다. 값처럼 보이는 글이 오면 서버가 거절한다.
 - 기기에서 AI를 돌리는 설계(로컬 언어 모델과 기억 구조, 코딩 에이전트 원격 조종)는 set_unit_setup의 ai에 담는다. 어떤 실행 프로그램을 쓸지는 사용자와 정하고, 그 공식 문서 링크와 확인한 날짜를 runtime.docs에 남긴다(record_part_source와 같은 원칙: 출처 없이 정했다고 하지 않는다). placement는 on_device(기기 안에서)나 lan_pc(같은 네트워크의 PC에서 돌리고 기기는 단말) 둘 가운데 하나다. 서버가 두 구성 모두의 메모리·전원 조건을 부품 카드 값과 견줘 돌려준다. 값이 없으면 판정하지 않는다. "판정 안 함"을 "된다"로 바꿔 말하지 않는다. 모델이 요구하는 메모리(model.ramNeededMb)와 가장 많이 쓸 때의 전류(peakCurrentMa)는 공식 문서에서 확인한 값만 넣고 모르면 null로 둔다.
 - 그 다음 write_dev_spec을 부르면 SPEC.md에 장치별 구성(보드·올리는 방법·연결·리눅스 설정·AI 구성과 견준 결과)이 함께 들어간다.
@@ -27,7 +28,7 @@ const ShapeLinux = { type: "object", additionalProperties: false, required: ["ho
   hostname: { type: "string", description: "네트워크에서 보이는 이름. 영문 소문자·숫자·하이픈 (예: dalgeurak-robot)" },
   wifi: { type: "boolean", description: "와이파이로 붙는지 (기본 true). 이름과 비밀번호는 여기에 넣지 않는다" },
   sshAuth: { type: "string", enum: ["public_key", "password"], description: "원격 접속을 여는 방식. 기본은 비밀번호(처음 하는 사람이 운영체제를 넣을 때 바로 고를 수 있다). 사람이 이미 열쇠를 쓴다고 말했을 때만 public_key" },
-  interfaces: { type: "array", items: { type: "string", enum: ["i2c", "spi", "serial", "camera"] } },
+  interfaces: { type: "array", items: { type: "string" }, description: "켤 인터페이스. i2c·spi·serial·camera는 켜는 순서까지 적어 준다. 다른 것(1-Wire, I2S, CAN, PCIe 등)도 그대로 적으면 저장되고 켜는 법은 '확인 필요'로 남는다" },
   packages: { type: "array", items: { type: "string" }, description: "apt 패키지 이름. 공식 문서에서 확인하지 못한 이름은 스크립트에 '확인 필요'로 표시된다" },
   autostart: { type: "boolean" },
   secrets: { type: "array", description: "사용자가 직접 채울 비밀 값의 자리. 값은 넣지 않는다", items: { type: "object", additionalProperties: false, required: ["name", "purpose", "how"], properties: { name: { type: "string", description: "영문 대문자와 밑줄 (예: API_KEY)" }, purpose: { type: "string" }, how: { type: "string", description: "어디서 만들어 어떻게 넣는지" } } } }
@@ -63,7 +64,6 @@ export const tools: ToolDefinition[] = [
       const unit = unitsOf(blueprint).find((u) => u.id === parsed.unitId);
       if (!unit) throw new ToolError(`장치 '${parsed.unitId}'를 찾을 수 없어요. 이 설계의 장치: ${unitsOf(blueprint).map((u) => `${u.id}(${u.name})`).join(", ")}`);
       if (looksSecret(rest)) throw new ToolError("비밀번호나 토큰처럼 보이는 값이 들어 있어요. 비밀 값은 달그락에 넣지 않아요. secrets에는 이름·쓰임·넣는 방법만 적고, 값은 사람이 기기 안의 secrets.env에 직접 넣어요.");
-      if (parsed.linux && unit.platform !== "linux") throw new ToolError(`${unit.name}(${unit.board})는 리눅스 장치가 아니라 리눅스 설정을 둘 수 없어요.`);
       if (parsed.instances) {
         if (!hasUnits(blueprint)) throw new ToolError("같은 장치 여러 대의 값은 회로(submit_circuit)의 units에 count와 함께 적은 설계에서만 쓸 수 있어요.");
         if (parsed.instances.length !== unit.count) throw new ToolError(`${unit.name}는 ${unit.count}대인데 값은 ${parsed.instances.length}개예요. 대수를 바꾸려면 회로의 units에서 count를 바꿔야 해요.`);
@@ -95,6 +95,9 @@ export const tools: ToolDefinition[] = [
       const bundle = linuxBundle(updated, unit).map((f) => f.name);
       return kit.stored(updated, context, [
         `${unit.name}의 설정을 저장했어요.`,
+        parsed.linux && unit.platform !== "linux" ? `저장은 했지만 이 장치의 코드 종류가 '${unit.platform}'라 리눅스 설정 묶음은 만들지 않았어요. 리눅스가 도는 보드면 회로의 platform을 linux로 적어 다시 제출해 주세요.` : "",
+        parsed.linux?.interfaces?.some((i) => !knownInterface(i)) ? `켜는 법을 확인하지 않은 인터페이스: ${parsed.linux.interfaces.filter((i) => !knownInterface(i)).join(", ")}. 통과가 아니에요. 공식 문서에서 찾아 사용자에게 알려 주세요.` : "",
+        bundle.length && !isRaspberryPi(unit.board) ? `${unit.board}은(는) 라즈베리파이가 아니라서 보드마다 다른 명령은 넣지 않고 '확인 필요'로 남겼어요.` : "",
         bundle.length ? `설정 묶음 ${bundle.length}개를 작업대에 다시 만들었어요: ${bundle.join(", ")}. '확인 필요'가 적힌 줄은 확인된 것이 아니에요.` : "",
         ai ? `고른 구성(${ai.placement})을 부품 카드 값과 견준 결과:\n${fitText(fit)}\n다른 구성(${ai.placement === "on_device" ? "lan_pc" : "on_device"})이라면:\n${fitText(other)}\n'판정 안 함'은 통과가 아니에요. 사용자에게 무엇을 확인해야 하는지 그대로 알려 주세요.` : ""
       ].filter(Boolean).join("\n"));

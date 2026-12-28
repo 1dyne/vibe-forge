@@ -426,7 +426,7 @@ describe("끝까지: 회로 → 장치별 코드와 설정 묶음 → 장치별 
     expect(brief.units.map((u: J) => [u.id, u.platform, u.upload])).toEqual([["motor", "arduino", "usb_web"], ["pi", "linux", "ssh_copy"]]);
 
     // 리눅스 설정과, 기기에서 도는 AI
-    expect(await s.rejected("set_unit_setup", { projectId, unitId: "motor", linux: { hostname: "x" } })).toContain("리눅스 장치가 아니라");
+    expect(s.text(await s.ok("set_unit_setup", { projectId, unitId: "motor", linux: { hostname: "x" } }))).toContain("리눅스 설정 묶음은 만들지 않았어요");
     expect(await s.rejected("set_unit_setup", { projectId, unitId: "pi", linux: { hostname: "dalgeurak-robot", secrets: [{ name: "API_KEY", purpose: "모델", how: "값은 sk-abcdefghijklmnopqrstuvwxyz012345 를 넣어요" }] } })).toContain("비밀");
     expect(await s.rejected("set_unit_setup", { projectId, unitId: "pi", ai: { purpose: "말에 대답해요", kind: "local_llm", placement: "lan_pc", runtime: null } })).toContain("host");
     const setup = await s.ok("set_unit_setup", { projectId, unitId: "pi",

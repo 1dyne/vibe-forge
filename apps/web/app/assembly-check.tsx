@@ -19,7 +19,8 @@ function plain(f: PlanFinding, name: (id: string) => string): string {
     case "step-no-actions": return `${at}이 단계는 순서와 고정 방법을 달그락이 따로 확인하지 못했어요. 해 보면서 안내와 다르면 문제로 적어 주세요.`;
     case "housing-join-not-in-steps": return `하우징 계획에는 ${a}을(를) ${b}에 고정하는 일이 있는데, 조립 단계에는 빠져 있어요. 언제 붙이는지 달그락에게 물어봐요.`;
     case "tool-not-owned": return `가지고 있다고 답하지 않은 도구가 있어요: ${f.affected.join(", ")}. 사거나 메이커스페이스에서 빌려야 할 수 있어요.`;
-    default: return f.message.replace(/\([^)]*set_[a-z_]+[^)]*\)/g, "").replace(/\b(actions|requires|prepared|method|consumables|tools)\b/g, "").trim();
+    // 부품 번호(U1, LC1.RED)는 사람에게 보이지 않는다: 이름으로 바꾼다
+    default: return f.message.replace(/"?\b([A-Za-z][A-Za-z0-9_]*)(?:\.([A-Za-z0-9_+\-/]+))?"?/g, (all, ref: string, pin?: string) => { const own = name(ref); return own === ref ? all : pin ? `${own}의 ${pin}` : own; }).replace(/\([^)]*set_[a-z_]+[^)]*\)/g, "").replace(/\b(actions|requires|prepared|method|consumables|tools)\b/g, "").trim();
   }
 }
 

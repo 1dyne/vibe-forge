@@ -472,7 +472,7 @@ describe("만들기 가이드: 도구와 화면 (세 길 공통)", () => {
     expect((await post({ action: "nope" })).status).toBe(400);
 
     // 달그락이 읽는 자리: 세 길 모두 같은 도구를 본다
-    for (const name of ["get_build_guide", "refine_build_step", "record_build_step", "report_stuck", "resolve_stuck", "plan_build_sessions"]) {
+    for (const name of ["get_build_guide", "refine_build_step", "edit_build_steps", "record_build_step", "report_stuck", "resolve_stuck", "plan_build_sessions"]) {
       const def = TOOLS.find((t) => t.name === name)!;
       expect(def, name).toBeTruthy();
       expect(toolVisible(def, "web") && toolVisible(def, "own"), name).toBe(true);
@@ -486,11 +486,11 @@ describe("만들기 가이드: 도구와 화면 (세 길 공통)", () => {
     const after = await tool("get_build_guide", { projectId: id });
     expect(after.structuredContent!.sessions[0].steps.map((x: { title: string }) => x.title)).toContain("핀 펴기");
     expect(after.structuredContent!.openStuck).toEqual([]);
-    // 길게 쓰면 거절한다
+    // 긴 제목과 여러 문장도 받는다
     const long = await tool("refine_build_step", { projectId: id, stepId: "flash", title: "보드에 코드를 올리는 아주 긴 제목" });
-    expect(long.isError).toBe(true);
+    expect(long.isError, long.content[0].text).toBeFalsy();
     const two = await tool("refine_build_step", { projectId: id, stepId: "flash", action: "USB를 꽂아요. 올리기를 눌러요." });
-    expect(two.isError).toBe(true);
+    expect(two.isError, two.content[0].text).toBeFalsy();
     expect((await tool("refine_build_step", { projectId: id, stepId: "flash", title: "코드 넣기" })).isError).toBeFalsy();
     const planned = await tool("plan_build_sessions", { projectId: id, sessionMinutes: 45 });
     expect(planned.content[0].text).toMatch(/자리 [2-9]개/);

@@ -18,7 +18,8 @@ export type StepKind =
   | "housing"        // 하우징에 넣기·대 보기·고정
   | "close"          // 덮기 (이 뒤에는 안쪽에 손이 닿지 않는다)
   | "tryout"         // 손에 들고 써 보기
-  | "fix";           // 막혔을 때 끼워 넣는 고치기 단계
+  | "fix"            // 막혔을 때 끼워 넣는 고치기 단계
+  | (string & {});   // 달그락이 자유롭게 적은 종류 (윤활하기, 색칠하기 …). 그림과 아이콘은 두루 쓰는 것으로 보인다
 
 export type Where = "makerspace" | "home" | "any";
 export type SafetyDomain = "lithium" | "mains" | "heat" | "wearable";
@@ -132,6 +133,8 @@ export type GuideStep = {
   prepared?: boolean;
   /** 장치가 여럿일 때 이 단계가 다루는 장치. label은 목록의 묶음 이름, guide면 조립 가이드(연습)의 자리로 그린다 */
   unit?: { id: string; name: string; label: string; instance?: string; guide?: boolean };
+  /** 그대로 두기: 달그락이 직접 쓴 단계. 서버가 글을 다듬거나 다른 단계로 바꾸지 않는다 */
+  keep?: true;
   /** 고치기 단계: 어느 막힘에서 나왔는지 */
   stuckId?: string;
 };
@@ -206,7 +209,23 @@ export type BuildGuide = {
   print: { jobs: PrintJob[]; totalMinutes: number | null; where: "makerspace" | "home" | "service" | "none" };
   /** 만들면서 서버가 채우지 못한 것 (안쪽 기록) */
   notes: string[];
+  /** 달그락이 고친 가이드를 순서·안전 검사에 돌려 찾은 것. 사람에게 보인다. 없으면 자리도 없다 */
+  findings?: GuideFinding[];
 };
+
+/** must: 하기 전에 꼭 볼 것 / look: 알아 둘 것. restore는 되돌릴 수 있는 뺀 단계의 id */
+export type GuideFinding = { code: string; level: "must" | "look"; message: string; stepId?: string; restore?: string };
+
+/** 단계를 놓을 자리: 앞뒤 단계의 id를 가까운 것부터 적어 둔다. 가이드를 다시 만들어 하나가 사라져도 그다음 것을 찾아 선다 */
+export type StepAnchor = { first: "after" | "before"; after: string[]; before: string[] };
+/** 달그락이 쓴 단계. 선은 "부품.핀"으로 적고, 화면에 보일 핀 이름은 가이드를 만들 때 회로에서 읽는다 */
+export type OwnStep = { title: string; action: string; lines?: string[]; doneLook?: string; mistake?: string; kind?: string; parts?: string[]; wires?: Array<{ from: string; to: string }>; tools?: string[]; minutes?: number; waitMinutes?: number; where?: Where; phase?: "bench" | "body" | "try"; needsCode?: boolean };
+/** 달그락이 가이드에 한 일. 차례대로 다시 얹으므로 설계가 바뀌어 가이드를 새로 만들어도 남는다 */
+export type StepEdit =
+  | { op: "add"; id: string; at: string; anchor: StepAnchor; step: OwnStep }
+  | { op: "move"; id: string; at: string; anchor: StepAnchor }
+  | { op: "remove"; id: string; at: string; title: string; why?: string }
+  | { op: "keep"; id: string; at: string; anchor: StepAnchor; step: GuideStep; /** 부품이나 선을 바꿨으면 그것 */ change?: Pick<OwnStep, "parts" | "wires"> };
 
 export type StepStatus = "todo" | "done" | "stuck" | "redo" | "skipped";
 export type StepRecord = { status: StepStatus; at: string; by: "person" | "agent"; note?: string; attempts: number };
@@ -242,8 +261,8 @@ export type StuckReport = {
 export type FixStep = GuideStep & { beforeId: string };
 
 /** 달그락이 다듬은 단계의 글. 가이드를 다시 만들어도 같은 단계 id에 남는다 */
-export type StepOverride = { title?: string; action?: string; doneLook?: string; mistake?: string };
-export type GuideState = { results: Record<string, StepRecord>; stuck: StuckReport[]; fixes: FixStep[]; startedAt: string | null; updatedAt: string; overrides?: Record<string, StepOverride> };
+export type StepOverride = { title?: string; action?: string; /** 빈 목록이면 줄을 나누지 않고 action 한 장으로 보인다 */ lines?: string[]; doneLook?: string; mistake?: string; kind?: string; tools?: string[]; minutes?: number; waitMinutes?: number; where?: Where; phase?: "bench" | "body" | "try"; needsCode?: boolean };
+export type GuideState = { results: Record<string, StepRecord>; stuck: StuckReport[]; fixes: FixStep[]; startedAt: string | null; updatedAt: string; overrides?: Record<string, StepOverride>; /** 달그락이 더하고 옮기고 빼고 그대로 두기로 한 단계 */ edits?: StepEdit[] };
 export type BuildGuideRecord = { guide: BuildGuide; state: GuideState; /** 한 자리에 쓸 수 있는 시간(분). 사람이 예약한 시간에 맞춘다 */ options?: { sessionMinutes?: number } };
 
 /** 빈 만들기 화면을 보이지 않으려고 서버가 내는 판정 */

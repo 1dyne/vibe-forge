@@ -3,7 +3,7 @@ import { z } from "zod";
 import { mutateProject } from "../local-project-store";
 import { kit, projectIdSchema, ToolError, type ToolDefinition } from "../tool-kit";
 import { addFlash, firmwareBrief, NotesError, toNotes } from "../firmware-notes";
-import { hasUnits, unitById, unitsOf, UPLOAD_LABEL } from "../units";
+import { hasUnits, unitById, unitsOf, uploadLabel } from "../units";
 import type { LocalProject } from "../project-types";
 import { boardCatalogId, boardFlashFor, sketchFor } from "../firmware-flash";
 
@@ -88,7 +88,7 @@ export const tools: ToolDefinition[] = [
       const commit = source === "original" ? parsed.commit ?? original?.commit ?? undefined : undefined;
       const updated = await mutateProject(parsed.projectId, (p) => { addFlash(p, { id: randomUUID(), version: parsed.version ?? (source === "original" ? original?.version ?? null : null), at: new Date().toISOString(), board, method, by: "agent", ok: parsed.ok, ...(parsed.note ? { note: parsed.note } : {}), ...(unit ? { unitId: unit.id } : {}), ...(parsed.instance ? { instance: parsed.instance } : {}), ...(source ? { source } : {}), ...(commit ? { commit } : {}) }); });
       const left = unit && unit.count > 1 ? unit.instances.filter((i) => !updated.firmware!.flashes.some((f) => f.ok && f.unitId === unit.id && f.instance === i.id)) : [];
-      return kit.stored(updated, context, `올린 기록을 남겼어요: ${unit ? `${unit.name}${parsed.instance ? ` ${unit.instances.find((i) => i.id === parsed.instance)!.label}` : ""} · ${UPLOAD_LABEL[unit.upload.method]} · ` : ""}${left.length ? `아직 남은 것 ${left.map((i) => i.label).join(", ")} · ` : ""}${board}${source === "original" ? ` · 원작 펌웨어${commit ? ` (${commit})` : " (커밋은 확인하지 못함)"}` : ""}${parsed.version ? ` · ${parsed.version}` : ""} · ${parsed.ok ? "성공" : "실패"}${method === "helper" ? " · 연결 앱이 올림" : ""}. 지금까지 ${firmwareBrief(updated).flashCount}번.`);
+      return kit.stored(updated, context, `올린 기록을 남겼어요: ${unit ? `${unit.name}${parsed.instance ? ` ${unit.instances.find((i) => i.id === parsed.instance)!.label}` : ""} · ${uploadLabel(unit.upload.method)} · ` : ""}${left.length ? `아직 남은 것 ${left.map((i) => i.label).join(", ")} · ` : ""}${board}${source === "original" ? ` · 원작 펌웨어${commit ? ` (${commit})` : " (커밋은 확인하지 못함)"}` : ""}${parsed.version ? ` · ${parsed.version}` : ""} · ${parsed.ok ? "성공" : "실패"}${method === "helper" ? " · 연결 앱이 올림" : ""}. 지금까지 ${firmwareBrief(updated).flashCount}번.`);
     }
   }
 ];

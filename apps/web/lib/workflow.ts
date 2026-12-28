@@ -55,8 +55,7 @@ export function intakeMissing(profile: MakerProfile): string[] {
 export function transition(workflow: Workflow, action: "plan" | "approve_circuit" | "approve_mockup" | "enter_workshop", hasBuild: boolean): Workflow {
   const next = structuredClone(workflow);
   if (action === "plan") {
-    const missing = intakeMissing(next.profile);
-    if (missing.length) throw new Error(`먼저 ${missing.join(" · ")}을 알려주세요.`);
+    // 아직 못 들은 답(intakeMissing)이 있어도 회로를 막지 않는다. 무엇이 비었는지는 도구가 말해 준다
     if (next.phase !== "brainstorm") throw new Error("이미 계획 단계에 있습니다.");
     next.phase = "circuit";
   } else if (action === "approve_circuit") {

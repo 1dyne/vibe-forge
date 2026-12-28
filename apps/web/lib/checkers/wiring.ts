@@ -1,5 +1,5 @@
 import { checkWiring, profiles, RULES, type FirmwarePin, type FirmwareUse, type Net, type Part, type Pin, type PinRole, type WiringInput } from "@dalgeurak/wiring-lint";
-import type { BuildBlueprint, PinAssignment, RuleCheck } from "../project-types";
+import type { BuildBlueprint, RuleCheck } from "../project-types";
 import { findCard, type CardPin, type PartCard } from "../parts/catalog";
 import { evaluateRules, resolvePin } from "../parts/rules";
 import { breadCapacity, breadFit } from "../build-guide/breadboard";
@@ -137,7 +137,10 @@ function cardToPartOnly(card: PartCard, ref: string, valueOrModel = ""): Part {
   return part;
 }
 
-const FW: Record<PinAssignment["role"], FirmwareUse> = { digital_output: "digital-out", digital_input: "digital-in", analog_input: "adc", pwm_output: "pwm", servo: "pwm" };
+const FW: Record<string, FirmwareUse> = { digital_output: "digital-out", digital_input: "digital-in", analog_input: "adc", pwm_output: "pwm", servo: "pwm" };
+const FW_FREE: FirmwareUse[] = ["dac", "i2c-sda", "i2c-scl", "uart-tx", "uart-rx", "spi-sck", "spi-mosi", "spi-miso", "spi-cs", "onewire"];
+/** 자유롭게 적은 쓰임도 검사기가 아는 이름과 같으면 그대로 검사한다(i2c_sda → i2c-sda). 모르는 쓰임은 undefined */
+export const firmwareUse = (role: string): FirmwareUse | undefined => FW[role] ?? FW_FREE.find((u) => u === role.toLowerCase().replace(/[\s_]+/g, "-"));
 
 export type SupplyFacts = { kind?: "usb" | "battery" | "adapter"; maxCurrentMa?: number | null };
 /** 부품 ref → 사람에게 보일 이름 (완성품 형태의 내부 부품 이름이 있으면 그것) */
@@ -167,10 +170,12 @@ export function wiringInput(blueprint: BuildBlueprint, supplyFacts: SupplyFacts 
     // 부품 카드가 없는 보드(핀 정보 없음)는 핀 이름을 맞춰 볼 수 없다. 통과로 치지 않고 못 본 것으로 남긴다
     if (board.kind !== "board") { notBuilt.push(`${unit.name}(${unit.board})는 부품 카드가 없어 코드가 쓰는 핀이 그 보드에 있는지 확인하지 못했어요.`); continue; }
     for (const a of unit.firmware.pinAssignments) {
+      const use = firmwareUse(a.role);
+      if (!use) { notBuilt.push(`${multi ? `${unit.name} ` : ""}${a.symbol}: 핀의 쓰임 '${a.role}'은 모르는 값이라 배선과 맞는지 검사하지 않았어요.`); continue; }
       // 펌웨어 생성기(build-pipeline.ts)는 analog_input을 A<n>으로 쓴다 (Arduino analogRead(n) = An)
       const names = [...(a.role === "analog_input" ? [`A${a.pin}`] : []), `G${a.pin}`, `GPIO${a.pin}`, `D${a.pin}`, `GP${a.pin}`, `${a.pin}`, `IO${a.pin}`];
       const pinName = names.map((n) => board.pins.find((p) => p.name === n)?.name).find(Boolean) ?? `G${a.pin}`;
-      firmware.push({ pin: `${board.ref}.${pinName}`, use: FW[a.role], label: multi ? `${unit.name} ${a.symbol}` : a.symbol });
+      firmware.push({ pin: `${board.ref}.${pinName}`, use, label: multi ? `${unit.name} ${a.symbol}` : a.symbol });
     }
   }
   // 핀 이름은 기존 규칙(lib/parts/rules.ts의 resolvePin)과 같은 눈으로 읽는다. 카드의 핀 이름이 GND.1·GND.2인 보드에 "GND"라고 적어도,

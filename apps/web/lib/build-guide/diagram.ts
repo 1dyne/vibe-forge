@@ -152,6 +152,11 @@ const GLYPH: Partial<Record<GuideStep["kind"], string>> = {
   print_collect: `<rect class="card" x="60" y="104" width="200" height="14" rx="5"/><rect class="chip" x="120" y="56" width="80" height="40" rx="5"/><path class="ink" d="M160 50v-22m-7 7l7 -7l7 7"/>`
 };
 
+/** 정해 둔 종류. 이 밖의 말은 달그락이 자유롭게 적은 것이다 */
+export const KNOWN_KINDS: ReadonlySet<string> = new Set(["prepare", "print_start", "print_watch", "print_collect", "place", "wire", "solder", "check", "wait", "flash", "housing", "close", "tryout", "fix"]);
+/** 두루 쓰는 그림: 작업대 위의 물건과 렌치 */
+const GENERIC = `<rect class="card" x="56" y="116" width="208" height="12" rx="5"/><rect class="chip" x="84" y="66" width="76" height="50" rx="9"/><path class="ink" d="M190 108l34 -34M224 74a13 13 0 1 0 17 -17l-8 9l-9 -1l-1 -9l8 -8"/>`;
+
 function chipsDiagram(step: GuideStep): string {
   const names = step.parts.slice(0, 8).map((p) => clip(p.name, 9));
   const cols = 2, w = 136, h = 28;
@@ -172,5 +177,7 @@ export function stepDiagram(step: GuideStep, jobs: PrintJob[] = []): string {
     const expect = step.check && step.check.expect.length <= 30 ? meterBadge(170, null, step.check.expect) : "";
     return `${open(170, step.title)}${glyph}${expect}</svg>`;
   }
+  // 종류를 자유롭게 적은 단계, 달그락이 쓴 단계: 늘어놓을 부품이 없으면 두루 쓰는 그림 한 장
+  if (!step.parts.length && (step.keep || !KNOWN_KINDS.has(step.kind))) return `${open(170, step.title)}${GENERIC}</svg>`;
   return chipsDiagram(step);
 }

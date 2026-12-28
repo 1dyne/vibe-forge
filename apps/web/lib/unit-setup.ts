@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { BuildBlueprint, LocalProject } from "./project-types";
 import { findCard } from "./parts/catalog";
-import { usesLan } from "./linux-device";
+import { isRaspberryPi, usesLan } from "./linux-device";
 import { InstancesSchema, linksOf, unitCatalogId, type DesignUnit, type UnitInstance } from "./units";
 
 // 장치마다의 설정. 회로(핀·배선)는 승인 뒤에 얼지만, 이 설정은 소프트웨어를 짜면서 계속 바뀐다. 그래서 회로와 따로 둔다.
@@ -10,8 +10,13 @@ import { InstancesSchema, linksOf, unitCatalogId, type DesignUnit, type UnitInst
 //  - 기기에서 돌리는 AI(로컬 모델·코딩 에이전트): 기기에서 돌릴지, 같은 네트워크의 PC에서 돌리고 기기는 단말로 쓸지
 // 비밀번호·토큰 같은 비밀 값은 여기에 담지 않는다. 이름과 넣는 방법만 둔다.
 
-export type LinuxInterface = "i2c" | "spi" | "serial" | "camera";
-export const INTERFACE_LABEL: Record<LinuxInterface, string> = { i2c: "I2C", spi: "SPI", serial: "시리얼 포트", camera: "카메라" };
+/** 켤 인터페이스. 정해진 목록이 아니다: 아는 이름(i2c·spi·serial·camera)이면 켜는 순서를 적고, 모르는 이름(1-Wire, I2S, CAN, PCIe)은 그대로 적고 켜는 법은 '확인 필요'로 둔다 */
+export type LinuxInterface = string;
+const KNOWN_INTERFACE: Record<string, string> = { i2c: "I2C", spi: "SPI", serial: "시리얼 포트", camera: "카메라" };
+const INTERFACE_ALIAS: Record<string, string> = { i2c: "i2c", "i²c": "i2c", spi: "spi", serial: "serial", uart: "serial", 시리얼: "serial", camera: "camera", csi: "camera", 카메라: "camera" };
+export const interfaceId = (raw: string): string => INTERFACE_ALIAS[raw.trim().toLowerCase()] ?? raw.trim();
+export const knownInterface = (id: string): boolean => id in KNOWN_INTERFACE;
+export const interfaceLabel = (id: string): string => KNOWN_INTERFACE[id] ?? id;
 
 export type SecretSlot = { name: string; purpose: string; how: string };
 export type LinuxSetup = {
@@ -60,10 +65,10 @@ export const LinuxInput = z.object({
   hostname: z.string().regex(/^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/, "영문 소문자·숫자·하이픈만 (예: dalgeurak-robot)"),
   wifi: z.boolean().optional(),
   sshAuth: z.enum(["public_key", "password"]).optional(),
-  interfaces: z.array(z.enum(["i2c", "spi", "serial", "camera"])).max(4).optional(),
-  packages: z.array(PKG).max(20).optional(),
+  interfaces: z.array(z.string().trim().min(1).max(60).transform((t) => interfaceId(t.replace(/[\r\n`|']+/g, " ")))).max(16).transform((all) => [...new Set(all)]).optional(),
+  packages: z.array(PKG).max(60).optional(),
   autostart: z.boolean().optional(),
-  secrets: z.array(z.object({ name: z.string().regex(/^[A-Z][A-Z0-9_]{0,39}$/, "영문 대문자와 밑줄 (예: API_KEY)"), purpose: z.string().min(1).max(160), how: z.string().min(1).max(240) }).strict()).max(8).optional()
+  secrets: z.array(z.object({ name: z.string().regex(/^[A-Z][A-Z0-9_]{0,39}$/, "영문 대문자와 밑줄 (예: API_KEY)"), purpose: z.string().min(1).max(160), how: z.string().min(1).max(240) }).strict()).max(24).optional()
 }).strict();
 export const AiInput = z.object({
   purpose: z.string().min(1).max(300),
@@ -104,7 +109,9 @@ export function defaultLinux(blueprint: BuildBlueprint, unit: DesignUnit): Linux
   if (links.some((l) => l.kind === "uart")) interfaces.push("serial");
   const camera = mine.some((c) => /camera|카메라/i.test(`${c.type} ${c.valueOrModel}`));
   if (camera) interfaces.push("camera");
-  return { hostname: `dalgeurak-${unit.id.replace(/_/g, "-")}`, wifi: true, sshAuth: "password", interfaces, packages: camera ? ["python3-picamera2"] : [], autostart: true, secrets: [] };
+  // python3-picamera2는 라즈베리 파이의 것이다. 다른 보드에는 넣지 않는다
+  const pi = isRaspberryPi(unit.board);
+  return { hostname: `dalgeurak-${unit.id.replace(/_/g, "-")}`, wifi: true, sshAuth: "password", interfaces, packages: camera && pi ? ["python3-picamera2"] : [], autostart: true, secrets: [] };
 }
 
 export function linuxOf(project: Pick<LocalProject, "unitSetup" | "build"> & Partial<Pick<LocalProject, "buildPlan" | "assembly">>, unit: DesignUnit): LinuxSetup {

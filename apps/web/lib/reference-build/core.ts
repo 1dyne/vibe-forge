@@ -160,6 +160,9 @@ export type Deviation = { what: string; original: string; now: string; why: stri
 
 const same = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join("|") === [...b].sort().join("|");
 
+/** 설계도에 옮긴 원작 부품. 예전에는 16개까지만 옮겼다: 그때 넣은 설계도를 달라졌다고 말하지 않는다 */
+const planParts = (ref: ReferenceBuild, plan: LocalProject["buildPlan"]) => ref.parts.slice(0, ref.parts.length > 16 && plan?.modules.length === 16 ? 16 : ref.parts.length);
+
 /** 지금 설계가 들여온 원작과 어디가 다른지. 넣은 적이 없으면 빈 목록 */
 export function deviationsOf(project: Pick<LocalProject, "referenceBuild" | "build" | "buildPlan" | "uploads" | "firmware">): Deviation[] {
   const ref = project.referenceBuild;
@@ -185,7 +188,7 @@ export function deviationsOf(project: Pick<LocalProject, "referenceBuild" | "bui
     for (const n of bp.nets) if (!ref.wiring.some((x) => x.name === n.name)) out.push({ what: `배선 ${n.name}`, original: "원작에 없어요", now: n.members.join(" - "), why });
   }
   if (ref.applied.buildPlan && project.buildPlan) {
-    const names = ref.parts.slice(0, 16).map((p) => p.name);
+    const names = planParts(ref, project.buildPlan).map((p) => p.name);
     const now = project.buildPlan.modules.map((m) => m.part);
     for (const n of names) if (!now.includes(n)) out.push({ what: `설계도 부품 ${n}`, original: n, now: "설계도에 없어요", why: "설계도를 다시 저장하면서 빠졌어요." });
     for (const n of now) if (!names.includes(n)) out.push({ what: `설계도 부품 ${n}`, original: "원작에 없어요", now: n, why: "설계도를 다시 저장하면서 더해졌어요." });
@@ -209,8 +212,8 @@ export function originMarks(project: Pick<LocalProject, "referenceBuild" | "buil
   const a = ref?.applied;
   if (!ref || !a) return { buildPlan: false, circuit: false, productForm: false, firmware: false };
   const devs = deviationsOf(project);
-  const names = new Set(ref.parts.slice(0, 16).map((p) => p.name));
   const plan = project.buildPlan;
+  const names = new Set(planParts(ref, plan).map((p) => p.name));
   return {
     buildPlan: a.buildPlan && !!plan && plan.modules.length === names.size && plan.modules.every((m) => names.has(m.part)),
     circuit: a.circuit && !!project.build && !devs.some((d) => /^(부품|배선|공급 전압)/.test(d.what)),

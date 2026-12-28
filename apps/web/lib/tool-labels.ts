@@ -42,6 +42,7 @@ export const TOOL_LABELS: Record<string, string> = {
   set_assembly_guide: "조립 가이드 저장하기",
   get_build_guide: "만들기 가이드 읽기",
   refine_build_step: "단계 글 다듬기",
+  edit_build_steps: "만들기 단계 고치기",
   record_build_step: "단계 결과 적기",
   report_stuck: "막힘 적기",
   resolve_stuck: "막힘 풀기",

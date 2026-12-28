@@ -1,6 +1,6 @@
 import type { AssemblyStep, CircuitComponent, LocalProject } from "../project-types";
-import { INTERFACE_LABEL, linuxOf } from "../unit-setup";
-import { codeAboutOf, deviceCodeMade, HELPER_ACCOUNTS, HELPER_LINUX_AUTOSTART, HELPER_LINUX_INSTALL, HELPER_LINUX_STATUS, HELPER_NAME, HELPER_STEP, isLanCable, SETUP_FILE, setupItemId, usesLan, wantsHelper } from "../linux-device";
+import { interfaceLabel, linuxOf } from "../unit-setup";
+import { codeAboutOf, deviceCodeMade, HELPER_ACCOUNTS, HELPER_LINUX_AUTOSTART, HELPER_LINUX_INSTALL, HELPER_LINUX_STATUS, HELPER_NAME, HELPER_STEP, isLanCable, isRaspberryPi, SETUP_FILE, setupItemId, usesLan, wantsHelper } from "../linux-device";
 import { unitsOf, type DesignUnit } from "../units";
 import type { ComputerRole, GuideStep, HowTo } from "./types";
 
@@ -106,7 +106,7 @@ export function computerPlan(project: P): ComputerPlan | null {
   for (const p of parts) if ((dupes.get(p.name) ?? 0) > 1) { const n = (seen.get(p.name) ?? 0) + 1; seen.set(p.name, n); p.name = `${p.name} ${n}`; }
   const byRef = new Map(parts.map((p) => [p.ref, p.name]));
   let linux = { hostname: `dalgeurak-${unit.id.replace(/_/g, "-")}`, wifi: !usesLan(project), interfaces: [] as string[], secrets: false, slots: [] as ComputerPlan["slots"] };
-  try { const l = linuxOf(project as LocalProject, unit); linux = { hostname: l.hostname, wifi: l.wifi, interfaces: l.interfaces.filter((i) => i !== "camera").map((i) => INTERFACE_LABEL[i]), secrets: l.secrets.length > 0, slots: l.secrets.map(({ name, purpose, how }) => ({ name, purpose, how })) }; } catch { /* 설정을 읽을 수 없는 설계: 기본 이름만 쓴다 */ }
+  try { const l = linuxOf(project as LocalProject, unit); linux = { hostname: l.hostname, wifi: l.wifi, interfaces: l.interfaces.filter((i) => i !== "camera").map((i) => interfaceLabel(i)), secrets: l.secrets.length > 0, slots: l.secrets.map(({ name, purpose, how }) => ({ name, purpose, how })) }; } catch { /* 설정을 읽을 수 없는 설계: 기본 이름만 쓴다 */ }
   const helper = wantsHelper(project);
   const screen = [...blueprint.components.map((c) => c.valueOrModel), ...(project.buildPlan?.modules ?? []).map((m) => m.part)].some((t) => /터치\s*(스크린|디스플레이|화면)|hdmi|모니터|dsi/i.test(t));
   const caseParts = parts.filter((p) => p.kind === "case");
@@ -233,6 +233,16 @@ const boardOf = (plan: ComputerPlan) => plan.unit.board.replace(/\s*\(.*\)$/, ""
 
 export function osImageHowTo(plan: ComputerPlan): HowTo {
   const card = plan.parts.find((p) => p.kind === "storage")?.name ?? "microSD 카드";
+  // 라즈베리 파이가 아닌 보드: 넣는 프로그램과 파일이 보드마다 달라 확인한 것만 말한다
+  if (!isRaspberryPi(plan.unit.board)) return {
+    intro: [`${plan.unit.board}에 운영체제를 넣는 방법은 달그락이 확인하지 않았어요. 제조사의 공식 안내를 따라 해요.`],
+    items: [
+      { text: `제조사 누리집에서 '${boardOf(plan)}'의 운영체제 파일과 넣는 방법을 찾아요. 데비안이나 우분투 계열을 골라요. 못 찾으면 대장에게 물어요.` },
+      { text: "기기 이름(hostname)을 정하는 칸이 나오면 아래 글자를 넣어요.", copy: plan.hostname },
+      { text: "사용자 이름(영문 소문자)과 비밀번호를 정해 종이에 적어 둬요. 달그락 대화에는 적지 않아요." },
+      { text: `원격 접속(SSH)을 켜고, 네트워크는 ${plan.wifi ? "집 와이파이" : "랜선"}으로 이어요. 첫 부팅에는 화면과 키보드가 필요할 수 있어요.` }
+    ]
+  };
   return {
     intro: [`${card}가 이 컴퓨터의 저장 장치예요. 노트북에서 운영체제를 넣어 두면 화면과 키보드 없이도 켜져요.`],
     items: [
@@ -347,7 +357,7 @@ export function setupHowTo(plan: ComputerPlan): HowTo {
       { text: `아래를 쳐서 파일을 기기로 옮겨요. ${CHANGE_USER} 비밀번호를 물으면 카드를 만들 때 정한 비밀번호를 쳐요.`, copy: `scp ${SETUP_FILE} ${USER}@${plan.hostname}.local:` },
       { text: "앞에서 기기에 들어간 글자 창으로 돌아가 아래를 쳐요. 몇 분 걸리고, 맨 끝에 '다 됐어요'가 보이면 돼요.", copy: `bash ${SETUP_FILE}` },
       ...(plan.secrets ? [{ text: "아래를 쳐서 비밀 값을 채우고 Ctrl+O, Enter, Ctrl+X로 저장해요. 값은 이 기기 안에만 있어요.", copy: "nano ~/dalgeurak/secrets.env" }] : []),
-      ...(plan.interfaces.length ? [{ text: `아래를 치고 3 Interface Options에서 ${plan.interfaces.join(", ")}를 켜요.`, copy: "sudo raspi-config" }] : []),
+      ...(plan.interfaces.length && !isRaspberryPi(plan.unit.board) ? [{ text: `${plan.interfaces.join(", ")}를 켜요. 켜는 방법은 제조사의 공식 안내에서 찾아요.` }] : plan.interfaces.length ? [{ text: `아래를 치고 3 Interface Options에서 ${plan.interfaces.join(", ")}를 켜요.`, copy: "sudo raspi-config" }] : []),
       ...(plan.secrets || plan.interfaces.length ? [{ text: "바꾼 것이 먹게 다시 켜요. 2~3분 뒤에 다시 들어갈 수 있어요.", copy: "sudo reboot" }] : [])
     ]
   };
@@ -370,6 +380,11 @@ export function roleText(role: ComputerRole, plan: ComputerPlan): Text {
   const board = plan.parts[0].name;
   const lan = plan.parts.some((p) => p.kind === "lan");
   const adapter = `전원 어댑터의 USB-C 선을 ${board}의 전원 단자(USB-C)에 꽂고, 어댑터를 콘센트에 꽂아요.`;
+  if (!isRaspberryPi(plan.unit.board)) {
+    if (role === "os_image") return { title: "운영체제 넣기", action: "제조사의 공식 안내를 따라 운영체제를 넣어요.", doneLook: "넣기가 끝났다는 글이 보여요.", mistake: "다른 보드의 운영체제 파일을 넣으면 켜지지 않아요. 보드 이름을 한 번 더 봐요.", minutes: 40 };
+    if (role === "insert_card") return { title: "저장 장치 꽂기", action: "운영체제를 넣은 저장 장치를 보드에 꽂아요. 꽂는 자리는 보드 설명서에서 봐요.", doneLook: "저장 장치가 흔들리지 않아요.", mistake: "보드에 붙은 저장 장치(eMMC)를 쓰면 꽂을 것이 없어요. 다음으로 가요.", minutes: 3 };
+    if (role === "power") return { title: lan ? "랜선·전원 꽂기" : "전원 꽂기", action: `${lan ? "랜선을 공유기에 꽂고, " : ""}보드 설명서에 적힌 전압의 전원을 정해진 단자에 꽂아요.`, doneLook: "보드에 불이 들어와요.", mistake: "전압이 다른 어댑터는 보드를 망가뜨려요. 꽂기 전에 어댑터에 적힌 V를 봐요.", minutes: 4 };
+  }
   switch (role) {
     case "layout": return { title: "꺼내 놓기", action: "상자에 든 것을 모두 꺼내 이름표와 맞춰 봐요.", ...(plan.officialCase ? { lines: ["상자에 든 것을 모두 꺼내 이름표와 맞춰 봐요.", ...(plan.hasFan ? ["케이스는 세 조각이 끼워져 있어요. 맨 위의 뚜껑, 가운데의 팬 틀(팬이 달린 조각), 바닥이에요. 위에서부터 하나씩 떼어 놓아요."] : ["케이스는 조각 여러 개가 끼워져 있어요. 뚜껑을 바닥 틀에서 떼어 놓아요."]), "케이스 상자의 작은 방열판과 고무 발도 버리지 않고 옆에 둬요. 방열판은 보드에, 고무 발은 바닥 밑에 붙여요."] } : plan.hasCase ? { lines: ["상자에 든 것을 모두 꺼내 이름표와 맞춰 봐요.", "케이스는 조각 수가 상품마다 달라요. 이름표에 없는 조각도 버리지 않고 옆에 둬요. 작은 은색 방열판이 있으면 보드를 얹을 때 써요."] } : {}), doneLook: "빠진 것이 없어요.", mistake: "보드는 가장자리를 잡아요. 금속 핀과 칩을 손으로 누르지 않아요.", minutes: 5 };
     case "os_image": return { title: "카드에 운영체제 넣기", action: "노트북에서 microSD 카드에 운영체제를 넣어요.", doneLook: "쓰기가 끝났다는 창이 떠요.", mistake: "쓰다가 오류가 나면 카드를 뺐다가 끝까지 다시 꽂고, 다른 USB 구멍에 꽂아 봐요.", minutes: 20 };

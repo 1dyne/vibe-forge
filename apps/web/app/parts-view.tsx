@@ -1,5 +1,6 @@
 "use client";
 import type { LocalProject } from "../lib/project-types";
+import { isOverseasUrl } from "../lib/cart-shops";
 import { PART_STATUS_LABEL, deliveryLabel, partsList, partsSummaryText, type PartRow } from "../lib/parts-list";
 
 // 부품 한눈에 보기: 무엇을 · 몇 개 · 어디서. 사러 가기 전에 보는 화면이라, 서랍에 있는 것을
@@ -28,7 +29,7 @@ export default function PartsView({ project, busy, onAction, onBoard, compact = 
   };
   const qty = (row: PartRow) => row.builtInto ? "사지 않아요" : row.status === "owned" ? `${row.need}개 · 가진 것` : row.have > 0 ? `${row.buy}개 사기 (${row.need}개 중 ${row.have}개 있음)` : `${row.need}개`;
   const shop = (row: PartRow) => row.sources[0]
-    ? <a href={row.sources[0].url} target="_blank" rel="noreferrer noopener">{row.sources[0].title}</a>
+    ? <><a href={row.sources[0].url} target="_blank" rel="noreferrer noopener">{row.sources[0].title}</a>{!row.sources[0].doc && isOverseasUrl(row.sources[0].url) && <small> 해외</small>}</>
     : row.where || "아직 못 찾았어요";
 
   if (compact) return <section className="status-block parts-block" aria-label="부품">
@@ -63,7 +64,7 @@ export default function PartsView({ project, busy, onAction, onBoard, compact = 
         <td>
           {row.where && <p className="parts-where">{row.where}</p>}
           {row.sources.map((src) => <div className="part-source" key={src.url}>
-            <a href={src.url} target="_blank" rel="noreferrer noopener">{src.title}</a>{src.price && <> · {src.price}</>} <small>{src.checkedAt.slice(0, 10)} 확인</small>
+            <a href={src.url} target="_blank" rel="noreferrer noopener">{src.title}</a>{!src.doc && isOverseasUrl(src.url) && <> · 해외</>}{src.price && <> · {src.price}</>} <small>{src.checkedAt.slice(0, 10)} 확인</small>
             {src.note && <details className="parts-note"><summary>달그락의 메모</summary>{src.note}</details>}
           </div>)}
           {!row.sources.length && row.search && row.status !== "owned" && <small className="parts-search">찾을 때: {row.search}</small>}
@@ -94,7 +95,7 @@ export default function PartsView({ project, busy, onAction, onBoard, compact = 
       <h4>그 밖에 찾아 둔 구매처</h4>
       <p className="muted">위 표의 어느 줄과 같은 물건인지 확인되지 않은 것들이에요(견줘 본 다른 후보 포함).</p>
       <ul>{list.otherSources.map((o) => <li key={o.ref}><small>{o.ref}</small>{o.sources.map((src) => <div className="part-source" key={src.url}>
-        <a href={src.url} target="_blank" rel="noreferrer noopener">{src.title}</a>{src.price && <> · {src.price}</>} <small>{src.checkedAt.slice(0, 10)} 확인</small>
+        <a href={src.url} target="_blank" rel="noreferrer noopener">{src.title}</a>{!src.doc && isOverseasUrl(src.url) && <> · 해외</>}{src.price && <> · {src.price}</>} <small>{src.checkedAt.slice(0, 10)} 확인</small>
         {src.note && <details className="parts-note"><summary>달그락의 메모</summary>{src.note}</details>}
       </div>)}</li>)}</ul>
     </section>}

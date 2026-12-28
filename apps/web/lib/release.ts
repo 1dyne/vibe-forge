@@ -42,7 +42,7 @@ export type ExistingDevice = { registeredAt: string; working: string; firmware: 
   /** 뒤에 사람이 "실물에 이미 이렇게 꽂혀 있다"고 알려 준 핀(U1.D16 꼴). 다시 이으라고 하지 않는다 */
   asWired?: string[] };
 /** 크기를 모르는 기기의 회로 기록에 넣는 자리 채움. 화면에는 보이지 않는다 */
-export const UNKNOWN_SIZE = { widthMm: 100, depthMm: 100, heightMm: 40, wallMm: 2 } as const;
+export { UNKNOWN_SIZE } from "./limits";
 export type ReleaseState = { current: number; status: "building" | "complete"; history: ReleaseRecord[] };
 export class ReleaseError extends Error {}
 

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { MAX_FEATURES, MAX_INTERNALS, MAX_SHAPES } from "../limits";
 import { z } from "zod";
-import { blockingChecks, blueprintJsonSchema, buildFromSubmission } from "../build-pipeline";
+import { blockingChecks, buildFromSubmission } from "../build-pipeline";
 import { checkProductForm } from "../form-check";
 import { mutateProject } from "../local-project-store";
 import { checkMockup, mockupBrief, type MockupSpec } from "../mockup";
@@ -84,7 +84,7 @@ export const tools: ToolDefinition[] = [
       title: { type: "string", description: "사람이 알아볼 이름 (예: USB 구멍 1mm 올리기)" },
       reason: { type: "string", description: "현실에서 일어난 일. 사용자가 말했거나 잰 것만 (예: 출력해 보니 USB 구멍이 플러그보다 1mm 낮았어요)" },
       changes: { type: "object", additionalProperties: false, description: "바꾸는 항목만 넣는다", properties: {
-        circuit: { type: "object", additionalProperties: false, required: ["blueprint", "review"], description: "회로를 바꿀 때. submit_circuit과 같은 형식", properties: { blueprint: blueprintJsonSchema, review: { type: "object", description: "submit_circuit의 review와 같은 형식의 검토" },
+        circuit: { type: "object", additionalProperties: false, required: ["blueprint", "review"], description: "회로를 바꿀 때. submit_circuit과 같은 형식", properties: { blueprint: { type: "object", description: "submit_circuit의 blueprint와 같은 모양(부품·배선·장치·연결을 바뀐 모습 전체로)" }, review: { type: "object", description: "submit_circuit의 review와 같은 형식의 검토" },
           alreadyWired: { type: "array", maxItems: 60, items: { type: "string" }, description: "앞 버전 기록에 없던 선을 새로 적을 때 꼭 넣는다. 사람이 실물에서 읽어 준, 이미 그렇게 꽂혀 있는 핀을 U1.D16 꼴로 적는다(그 선은 다시 잇지 않는다). 달그락이 정한 자리(가정)라서 사람이 선을 그 자리로 옮겨 꽂아야 하면 넣지 않는다. 해당이 없으면 빈 배열" } } },
         productForm: { type: "object", description: "완성품 형태를 바꿀 때. set_product_form의 form과 같은 형식 (summary, answers, shape, features, internals, material)" },
         preciseMockup: { type: "object", description: "정밀 목업을 바꿀 때. set_precise_mockup의 mockup과 같은 형식 (title, summary, parts, mates, rules). 검사를 전부 통과해야 받는다" }

@@ -109,7 +109,7 @@ export default function JoCartCard({ projectId, onChange, revision }: { projectI
         return (
           <div key={job.id} className={styles.shop}>
             <div className={styles.shopHead}>
-              <b>{job.shopName}</b><span className={styles.dim}>{job.items.length}종</span>
+              <b>{job.shopName}</b>{job.overseas && <span className={styles.dim}>해외</span>}<span className={styles.dim}>{job.items.length}종</span>
               {job.mode === "cart" && ready && (running
                 ? <button className={styles.ghost} onClick={() => say({ from: PAGE, type: "stop" })} aria-label="그만"><IconPause /> {live!.results.length}/{live!.total}</button>
                 : asking === job.id ? <span className={styles.dim} role="status">조 창에서 확인</span>

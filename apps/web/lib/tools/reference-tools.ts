@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { DUMMY_HINT } from "../assets/types";
 import { z } from "zod";
+import { MAX_COMPONENTS, MAX_NETS, MAX_NET_MEMBERS, MAX_REF_ITEMS } from "../limits";
+import { connectionId } from "../firmware-kinds";
 import { mutateProject } from "../local-project-store";
 import { kit, projectIdSchema, ToolError, type ToolDefinition } from "../tool-kit";
 import { gateMessage, gateOpen, gateState } from "../analysis";
@@ -76,18 +78,18 @@ const ImportInput = z.object({
   parts: z.array(z.object({
     ref: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}$/), name: z.string().trim().min(1).max(120), role: RoleEnum,
     qty: z.number().int().min(1).max(999).nullable(), buyUrl: Url, catalogId: z.string().max(60).nullable(),
-    connection: z.enum(["builtin", "socket", "qwiic", "grove", "breadboard", "solder"]).nullable().default(null),
+    connection: z.string().trim().min(1).max(60).transform(connectionId).nullable().default(null),
     sizeMm: z.tuple([Dim, Dim, Dim]).nullable().default(null), source: Src
-  }).strict()).max(40),
-  wiring: z.array(z.object({ name: z.string().trim().min(1).max(40), kind: z.enum(["power", "ground", "signal"]), pins: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}\.[A-Za-z0-9_+\-/.()]{1,20}$/)).min(2).max(16), source: Src }).strict()).max(40),
+  }).strict()).max(MAX_COMPONENTS),
+  wiring: z.array(z.object({ name: z.string().trim().min(1).max(40), kind: z.enum(["power", "ground", "signal"]), pins: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}\.[A-Za-z0-9_+\-/.()]{1,20}$/)).min(2).max(MAX_NET_MEMBERS), source: Src }).strict()).max(MAX_NETS),
   firmware: z.object({
     useOriginal: z.boolean(), repoPath: z.string().trim().min(1).max(200).nullable(), buildMethod: z.string().trim().min(1).max(600).nullable(),
-    settings: z.array(z.object({ name: z.string().trim().min(1).max(60), value: z.string().trim().max(120).nullable(), note: z.string().trim().max(200).default("") }).strict()).max(16).default([]),
+    settings: z.array(z.object({ name: z.string().trim().min(1).max(60), value: z.string().trim().max(120).nullable(), note: z.string().trim().max(200).default("") }).strict()).max(MAX_REF_ITEMS).default([]),
     version: z.string().trim().min(1).max(60).nullable(), source: Src
   }).strict().nullable(),
-  shapeFiles: z.array(z.object({ name: z.string().trim().min(1).max(120), format: z.enum(SHAPE_FORMATS), url: Url, printNotes: z.string().trim().min(1).max(300).nullable(), what: z.string().trim().min(1).max(120), source: Src }).strict()).max(24),
-  assembly: z.array(z.object({ text: z.string().trim().min(1).max(300), source: Src }).strict()).max(16),
-  cautions: z.array(z.object({ text: z.string().trim().min(1).max(300), source: Src }).strict()).max(12),
+  shapeFiles: z.array(z.object({ name: z.string().trim().min(1).max(120), format: z.enum(SHAPE_FORMATS), url: Url, printNotes: z.string().trim().min(1).max(300).nullable(), what: z.string().trim().min(1).max(120), source: Src }).strict()).max(MAX_REF_ITEMS),
+  assembly: z.array(z.object({ text: z.string().trim().min(1).max(600), source: Src }).strict()).max(MAX_REF_ITEMS),
+  cautions: z.array(z.object({ text: z.string().trim().min(1).max(600), source: Src }).strict()).max(MAX_REF_ITEMS),
   licenses: z.array(z.object({ scope: ScopeEnum, name: z.string().trim().min(1).max(80).nullable(), status: z.enum(["read", "none", "unread"]), conditions: z.array(z.string().trim().min(1).max(400)).max(10).default([]), holder: z.string().trim().min(1).max(160).nullable(), source: Src }).strict()).max(6)
 }).strict();
 
@@ -130,7 +132,7 @@ export const tools: ToolDefinition[] = [{
     readFrom: { type: "string", enum: ["read", "pasted"], description: "read=네가 링크를 직접 읽음, pasted=사람이 붙여 준 글에서 옮김" },
     summary: { type: "string", description: "무엇을 하는 물건인지 네 말로 2~3문장" },
     board: { type: "object", additionalProperties: false, required: ["model", "supplyVoltage", "source"], properties: { model: { type: ["string", "null"], description: "원작의 메인 보드. 모르면 null" }, supplyVoltage: { type: ["number", "null"], description: "회로에 들어가는 공급 전압 V. 원작에서 확인하지 못했으면 null(그러면 회로 자리에 넣지 못한다)" }, source: src } },
-    parts: { type: "array", maxItems: 40, description: "원작의 부품 목록. 같은 노드가 여러 개면 한 노드만 넣고 qty로 적는다", items: { type: "object", additionalProperties: false, required: ["ref", "name", "role", "qty", "buyUrl", "catalogId", "source"], properties: {
+    parts: { type: "array", maxItems: MAX_COMPONENTS, description: "원작의 부품 목록. 같은 노드가 여러 개면 한 노드만 넣고 qty로 적는다", items: { type: "object", additionalProperties: false, required: ["ref", "name", "role", "qty", "buyUrl", "catalogId", "source"], properties: {
       ref: { type: "string", description: "회로에서 부를 이름표 (U1, IMU1, BAT1, FSR1). 배선의 핀이 이 이름을 쓴다" }, name: { type: "string", description: "원작이 적은 부품 이름·모델" },
       role: { type: "string", enum: Object.keys(PART_ROLES), description: Object.entries(PART_ROLES).map(([k, v]) => `${k}=${v}`).join(", ") },
       qty: { type: ["integer", "null"], description: "원작의 수량. 확인하지 못했으면 null" }, buyUrl: { type: ["string", "null"], description: "원작이 적은 구매 링크(https). 없으면 null. 네가 찾은 링크는 여기 말고 record_part_source에" },
@@ -138,14 +140,14 @@ export const tools: ToolDefinition[] = [{
       connection: { type: ["string", "null"], enum: ["builtin", "socket", "qwiic", "grove", "breadboard", "solder", null], description: "원작의 연결 방식. 모르면 null" },
       sizeMm: { type: ["array", "null"], minItems: 3, maxItems: 3, items: { type: "number" }, description: "원작이 밝힌 치수 [가로, 세로, 높이] mm. 없으면 null" }, source: src
     } } },
-    wiring: { type: "array", maxItems: 40, description: "원작의 배선. 서로 이어진 핀들을 한 묶음으로", items: { type: "object", additionalProperties: false, required: ["name", "kind", "pins", "source"], properties: { name: { type: "string", description: "묶음 이름 (3V3, GND, SDA …)" }, kind: { type: "string", enum: ["power", "ground", "signal"] }, pins: { type: "array", minItems: 2, items: { type: "string" }, description: "'부품.핀' 꼴 (예: U1.GPIO21, IMU1.SDA). 부품은 parts의 ref" }, source: src } } },
+    wiring: { type: "array", maxItems: MAX_NETS, description: "원작의 배선. 서로 이어진 핀들을 한 묶음으로", items: { type: "object", additionalProperties: false, required: ["name", "kind", "pins", "source"], properties: { name: { type: "string", description: "묶음 이름 (3V3, GND, SDA …)" }, kind: { type: "string", enum: ["power", "ground", "signal"] }, pins: { type: "array", minItems: 2, items: { type: "string" }, description: "'부품.핀' 꼴 (예: U1.GPIO21, IMU1.SDA). 부품은 parts의 ref" }, source: src } } },
     firmware: { type: ["object", "null"], additionalProperties: false, required: ["useOriginal", "repoPath", "buildMethod", "version", "source"], description: "원작 펌웨어의 위치. 확인하지 못했으면 null", properties: {
       useOriginal: { type: "boolean", description: "true면 달그락이 펌웨어를 새로 만들지 않고 원작 펌웨어를 원작의 방법으로 빌드해 올린다. 그대로 만들기의 기본" },
       repoPath: { type: ["string", "null"], description: "저장소 안의 펌웨어 경로 (예: firmware/tracker)" }, buildMethod: { type: ["string", "null"], description: "원작이 적은 빌드·올리기 방법 (예: PlatformIO로 pio run -t upload)" },
-      settings: { type: "array", maxItems: 16, description: "빌드 전에 사람이 넣어야 하는 값", items: { type: "object", additionalProperties: false, required: ["name", "value"], properties: { name: { type: "string", description: "예: WIFI_SSID, BOARD" }, value: { type: ["string", "null"], description: "원작의 예시 값. 사람이 정하는 값이면 null. 비밀번호·열쇠는 적지 않는다" }, note: { type: "string" } } } },
+      settings: { type: "array", maxItems: MAX_REF_ITEMS, description: "빌드 전에 사람이 넣어야 하는 값", items: { type: "object", additionalProperties: false, required: ["name", "value"], properties: { name: { type: "string", description: "예: WIFI_SSID, BOARD" }, value: { type: ["string", "null"], description: "원작의 예시 값. 사람이 정하는 값이면 null. 비밀번호·열쇠는 적지 않는다" }, note: { type: "string" } } } },
       version: { type: ["string", "null"], description: "원작이 밝힌 펌웨어 버전·태그" }, source: src
     } },
-    shapeFiles: { type: "array", maxItems: 24, description: "원작의 외형 파일 목록. 사람이 받아서 올린다(서버는 내려받지 않는다)", items: { type: "object", additionalProperties: false, required: ["name", "format", "url", "printNotes", "what", "source"], properties: { name: { type: "string", description: "파일 이름" }, format: { type: "string", enum: [...SHAPE_FORMATS] }, url: { type: ["string", "null"], description: "사람이 받을 주소(https). 모르면 null" }, printNotes: { type: ["string", "null"], description: "원작의 권장 출력 조건 (재료, 층 높이, 서포트, 채움). 없으면 null" }, what: { type: "string", description: "무엇의 파일인지 (예: 노드 케이스 윗부분)" }, source: src } } },
+    shapeFiles: { type: "array", maxItems: MAX_REF_ITEMS, description: "원작의 외형 파일 목록. 사람이 받아서 올린다(서버는 내려받지 않는다)", items: { type: "object", additionalProperties: false, required: ["name", "format", "url", "printNotes", "what", "source"], properties: { name: { type: "string", description: "파일 이름" }, format: { type: "string", enum: [...SHAPE_FORMATS] }, url: { type: ["string", "null"], description: "사람이 받을 주소(https). 모르면 null" }, printNotes: { type: ["string", "null"], description: "원작의 권장 출력 조건 (재료, 층 높이, 서포트, 채움). 없으면 null" }, what: { type: "string", description: "무엇의 파일인지 (예: 노드 케이스 윗부분)" }, source: src } } },
     assembly: sourced("원작의 조립 순서 요약. 조립 가이드는 이것을 베끼지 않고 달그락 형식으로 다시 쓴다"),
     cautions: sourced("원작이 밝힌 주의점 (전지, 열, 알려진 문제 등)"),
     licenses: { type: "array", maxItems: 6, description: "자리마다 따로 적는다. 하드웨어 도면·코드·외형 파일의 라이선스가 다를 수 있다. Hugging Face의 모델 가중치는 model, 데이터셋은 data", items: { type: "object", additionalProperties: false, required: ["scope", "name", "status", "conditions", "holder", "source"], properties: {

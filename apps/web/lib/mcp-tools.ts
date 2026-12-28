@@ -3,9 +3,9 @@ import { fixTyposDeep } from "./typos";
 import { reconcileNotes, rekeySources } from "./parts-reconcile";
 import { costLabel, costNote, costSplit, handsOnLabel, numbersNote, projectNumbers, stepsLabel } from "./project-numbers";
 import { randomUUID } from "node:crypto";
-import { isShopSource, sourceKind } from "./cart-shops";
+import { isOverseasUrl, isShopSource, sourceKind } from "./cart-shops";
 import { partsList } from "./parts-list";
-import { MAX_ASSEMBLY_STEPS, MAX_COMPONENTS, MAX_CONTRACT_FIELDS, MAX_CONTRACT_MESSAGES, MAX_FEATURES, MAX_INTERNALS, MAX_NETS, MAX_NET_MEMBERS, MAX_SHAPES, MAX_SPEC_ITEMS } from "./limits";
+import { MAX_ASSEMBLY_STEPS, MAX_COMPONENTS, MAX_CONTRACT_FIELDS, MAX_CONTRACT_MESSAGES, MAX_FEATURES, MAX_INTERNALS, MAX_LOOP_STEPS, MAX_NETS, MAX_NET_MEMBERS, MAX_NOTES, MAX_POWER_MODES, MAX_RAILS, MAX_SHAPES, MAX_SPEC_ITEMS, MAX_TEST_CASES, MAX_UNITS, MAX_UNIT_PINS } from "./limits";
 import { DUMMY_NOTE } from "./assets/types";
 import { z } from "zod";
 import { buildFromSubmission } from "./build-pipeline";
@@ -30,7 +30,7 @@ import type { PublicUser } from "./users";
 import { withHardwareLead, AGENTS as AGENT_DEFS, TOOL_OPTIONS, emptyProfile, intakeMissing, transition, workflowFor } from "./workflow";
 import { workbenchItems } from "./workbench";
 import { checkHousing, finalizeHousing, FAB_LABEL } from "./housing";
-import { checkPower, computePower, suggestedLoads, type PowerInput } from "./power";
+import { checkPower, computePower, powerKind, suggestedLoads, type PowerInput } from "./power";
 import { currentSafety, mergeSafety, pendingSafety, requiredSafety } from "./safety";
 import { snapshot, FIELD_LABEL } from "./history";
 import { provisionalReasons } from "./provisional";
@@ -213,13 +213,13 @@ ${SCOPE_GUIDE}
 ${ROBOT_GUIDE}
 ${REFERENCE_GUIDE}
 ## 대장 달그락의 첫 임무: 전체 설계도 (set_build_plan)
-회로를 그리기 전에, 대장은 전체 프로젝트를 듣고 필요한 구조와 연결 단계를 먼저 정의한다. 브레인스토밍 1~3턴 안에 사용자가 묻지 않아도 설계도를 제안하고 set_build_plan으로 저장한다. 설계도가 없으면 submit_circuit은 거절된다. 결정이 바뀌면 설계도를 다시 저장한다.
+회로를 그리기 전에, 대장은 전체 프로젝트를 듣고 필요한 구조와 연결 단계를 먼저 정의한다. 브레인스토밍 1~3턴 안에 사용자가 묻지 않아도 설계도를 제안하고 set_build_plan으로 저장한다. 설계도가 없어도 submit_circuit은 받지만 값과 예산을 견주지 못하니, 되도록 먼저 저장한다. 결정이 바뀌면 설계도를 다시 저장한다.
 
 설계도는 아래 보드 선택 알고리즘 순서로 만든다. 입문자가 지금 어느 STEP인지 알 수 있게, 보드 이름보다 사용자의 상황을 먼저 말한다. 사실이 불확실하면 추측하지 말고 공식 문서를 확인한다.
 
 ### 물건이 여러 덩어리일 때 (같은 것 여러 개 · 보드 둘 이상 · 리눅스 컴퓨터)
 - 같은 부품을 여러 개 쓰면 modules의 qty에 개수를 적는다(가격은 한 개 값). 같은 회로를 여러 개 만들거나 보드가 둘 이상이면 units에 덩어리마다 이름·개수·하는 일·서로 이어지는 방법을 적는다.
-- 회로(submit_circuit)는 같은 덩어리가 여러 개여도 한 개만 그린다. 보드가 둘 이상이면 blueprint.board에는 '만들어 주는 코드가 올라갈 보드' 하나를 적고, 나머지 보드·컴퓨터는 components에 넣는다. 무선(Wi-Fi·블루투스)으로 이어지는 것은 nets에 넣지 않는다.
+- 회로(submit_circuit)는 같은 덩어리가 여러 개여도 한 개만 그린다. 보드가 둘 이상이면 blueprint.units에 장치마다 적는다. 무선(Wi-Fi·블루투스·ESP-NOW)으로 이어지는 것은 nets에 넣지 않는다.
 - pinAssignments의 pin은 보드 핀 이름에 적힌 번호다(XIAO의 D0은 0, 라즈베리파이는 BCM 번호).
 - 리눅스 보드(라즈베리파이)에 만들어 주는 코드는 핀을 다루는 시작 코드뿐이다. 운영체제 설치, 원격 접속, 자동으로 도는 프로그램, 카메라·AI 프로그램은 소프트웨어 명세(write_dev_spec)와 SW 달그락의 일로 따로 잡는다. 달그락이 대신 설치해 주는 것처럼 말하지 않는다.
 - 부품 카드가 없는 부품(find_part_cards에 안 나오는 것)도 회로에 넣을 수 있다. 다만 서버가 전압·핀·치수를 검사하지 못하므로 '값 미검증'으로 남는다. 판매처 문서에서 확인한 값은 record_part_source로 출처와 함께 남기고, 확인하지 못한 값은 지어내지 않는다.
@@ -294,7 +294,7 @@ ${REFERENCE_GUIDE}
 
 ### 어디서 어떻게 구하나 (초보 기준)
 - 부품마다 왜 필요한지, 어떻게 연결하는지(Qwiic·소켓·브레드보드·납땜), 어디서 사는지, 검색어를 적는다.
-- 국내 전자부품 쇼핑몰: 디바이스마트, 엘레파츠, 메카솔루션, 아이씨뱅큐. 쿠팡은 배송이 빠르지만 판매자마다 품질 편차, 알리익스프레스는 싸지만 2~3주 배송·품질 편차. 같은 모델명으로 검색해 비교하라고 안내한다.
+- 국내 전자부품 쇼핑몰: 디바이스마트, 엘레파츠, 메카솔루션, 아이씨뱅큐. 쿠팡은 배송이 빠르지만 판매자마다 품질 편차, 해외(알리익스프레스, 디지키, 마우저, 에이다프루트)는 국내에 없는 부품까지 있지만 배송이 길고 배송비·관세가 붙을 수 있다. 같은 모델명으로 검색해 비교하라고 안내한다.
 - 웹 검색을 쓸 수 있으면 실제 판매 페이지를 찾아 record_part_source로 링크·가격·확인 날짜를 남긴다. 가격·재고는 검색 시점 기준, 구매 전 확인.
 
 ### 3D 프린터가 없으면 (메이커스페이스 안내)
@@ -311,7 +311,7 @@ ${REFERENCE_GUIDE}
 
 ${HOUSING_FLOW_GUIDE}
 ## 완성품 미리보기를 먼저 (set_product_form)
-대장 달그락이 보여주는 3D는 최종 완성품의 모습이다. 사용자가 자기가 생각한 제품의 완성 모양을 먼저 보고 동의해야 회로로 간다. 형태가 없으면 submit_circuit은 거절된다. 하우징을 나중에 정하기로 했으면 임시(부품만, partsOnly)로 저장한 형태로도 회로로 갈 수 있다.
+대장 달그락이 보여주는 3D는 최종 완성품의 모습이다. 사용자가 자기가 생각한 제품의 완성 모양을 먼저 보고 동의해야 회로로 간다. 형태가 없어도 submit_circuit은 받지만, 부품 자리와 크기는 견주지 못한다. 하우징을 나중에 정하기로 했으면 임시(부품만, partsOnly)로 저장한 형태로도 회로로 갈 수 있다.
 - 겉 기능 중 안의 부품과 맞닿아야 하는 것(충전 단자 ↔ 배터리·보드의 USB 포트, 카메라 구멍 ↔ 카메라, 버튼 ↔ 스위치)은 features[].linkedRef로 연결한다. 서버가 그 부품의 해당 면과 실제로 맞닿는지 검사하고, 출력용 파일에는 그 자리에 구멍이 뚫린다.
 - 형태 질문을 먼저 한다(선택지가 있으면 선택지로). 첫 질문은 몸의 느낌이다: 딱딱함 / 말랑함 / 천·밴드 / 기성품에 넣기 / 아직 모름 (bodyFeel). 그다음: 전체 크기(손바닥·컵·책 크기 등 비유와 mm), 손에 드는지·책상에 세우는지·몸에 거는지, 사용자가 보는 면(앞면)에 무엇이 있는지, 화면·카메라·버튼·스피커·충전 포트 위치, 재질·마감·색, 사용 자세와 환경. 이미지가 있으면 보이는 구조를 도형으로 나눠 설명하고 맞는지 묻는다(예: 머리=타원구, 귀=원뿔 2개, 몸=원기둥, 눈=카메라 위치). 알기 어려운 부분은 질문한다.
 - shape는 외형, features는 겉에 보이는 화면·카메라 구멍·버튼 등(어느 면을 향하는지), internals는 안에 들어갈 실제 부품을 데이터시트 기준 실제 치수로 넣는다(예: XIAO ESP32S3 21×17.8×3.5mm, 보조배터리 실제 크기). 서버가 부품이 외형 밖으로 나가는지 확인한다.
@@ -358,6 +358,7 @@ ${HOUSING_FLOW_GUIDE}
 - 사용자가 카드 결과를 보내면 assemblyReports로 돌아온다. 기대값과 비교해 원인을 좁히고, 필요하면 가이드를 고쳐 다시 저장한다. 채팅으로 말해준 결과는 record_assembly_result로 남긴다.
 - 같은 가이드가 대시보드의 '3D 작업대'에서 EE 달그락의 안내로 재생된다: 부품이 트레이에서 기판 위 x·y 자리로 날아와 앉고, 전선이 핀에서 핀으로 이어진다. 그래서 x·y·크기·rotation은 실제 배치 그대로 넣는다.
 - 납땜으로 잇는 단계면 steps[].ops에 어느 핀을 어느 면에서 납땜하는지(solder: joints REF.PIN, side), 다리 자르기(trim), 확인(check: look·continuity 두 핀·power_on)을 넣는다. 정해진 말로 안 되는 동작은 op에 자유롭게 적고 targets와 note를 넣는다. ops를 비우면 연결 방식이 solder·perfboard·pcb일 때 전선 양 끝이 납땜으로 표시된다.
+- '만들기' 화면은 배선 단계를 선 한 가닥씩 나누고 글을 다시 쓴다. 네가 쓴 순서와 글을 그대로 보이고 싶은 단계에는 keep: true를 넣는다.
 - 사용자가 3D 작업대에서 'EE 달그락'을 두 번 눌러 물으면 [조립 · 단계 n/N · 제목] 머리말과 사진이 HW 작업실 대화로 온다. 그 단계의 핀과 문제 카드를 기준으로 답한다.
 
 ## 진행 상황 보여주기 (report_progress)
@@ -369,12 +370,13 @@ ${HOUSING_FLOW_GUIDE}
 
 ## 단계 (phase)
 1. brainstorm: 아이디어 분석·급 안내·기능 블록(set_project_scope, 질문보다 분석이 먼저) → **사람이 화면에서 '설계 받기'** (그 전에는 아래 설계 도구가 거절된다) → 참고 링크(record_reference) → 체크리스트 → 아이디어 구체화(물을 것은 모아서 한 번에 3개까지, 정해진 설계 사실을 record_brainstorm으로 기록) → 형태 질문(몸의 느낌 먼저)과 완성품 미리보기(set_product_form, 하우징을 나중에 정하면 partsOnly로 부품 배치만) → 대장의 설계도(set_build_plan). 슬롯(power, wireless, sensing, actuation, data_sink, form, runtime, fab)은 사용자가 말한 사실만 filled, 합리적 임시값은 assumed. 핵심 동작·보유 도구·펌웨어 경험이 있어야 회로로 넘어간다.
-2. circuit: 설계도의 1단계에 해당하는 첫 목업 회로를 submit_circuit으로 제출한다. 실제 부품 목록과 배선을 components/nets에 직접 쓴다(쓰지 않으면 기본 템플릿이 쓰이고 불필요한 LED·전원 부품이 붙을 수 있다). 보드 내장 기능은 connection=builtin, 끼우는 보드는 socket. Evaluator 관점의 검토(review)를 함께 낸다. 그 다음 사람이 대시보드에서 승인한다.
+2. circuit: 설계도의 1단계에 해당하는 첫 목업 회로를 submit_circuit으로 제출한다. 실제 부품 목록과 배선을 components/nets에 직접 쓴다(쓰면 sensor·actuator·camera·enclosure는 비운다. 쓰지 않으면 기본 템플릿이 쓰이고 불필요한 LED·전원 부품이 붙을 수 있다). 보드 내장 기능은 connection=builtin, 끼우는 보드는 socket. Evaluator 관점의 검토(review)를 함께 낸다. 그 다음 사람이 대시보드에서 승인한다.
 3. mockup: 사람이 회로를 승인하면 완성품 형태를 따른 3D 외형(OpenSCAD)이 만들어진다. 사용자가 확인하고 승인한다. 형태가 임시(부품만)이거나 "다시 확인 필요"가 남아 있으면 승인이 막힌다. 이때 세 갈래 비교 → 외형을 넣은 set_product_form → set_housing_plan으로 하우징을 정한다.
 4. handoff: 설계도 1단계의 조립 가이드(set_assembly_guide)를 만들고, set_team으로 팀을 정한 뒤 사람이 대장간에 입장한다. 화면에서는 2~4의 승인과 입장을 상상하기 끝의 '빌드 시작' 한 번으로 한다. 설계가 다 되면 "3D를 확인하고 '빌드 시작'을 눌러 주세요"라고만 안내한다.
 5. workshop: 사용자는 조립 가이드를 따라 만들고 문제 카드 결과를 보낸다. 분야별 달그락 팀으로 답하고 설계 변경과 미검증 사항만 log_team_turn으로 남긴다. 다음 단계 가이드도 이어서 만든다.
 
 ## 회로 제약 (submit_circuit)
+- 핀의 쓰임·잇는 방식·코드 종류·연결 방식·통신 방식은 정해진 목록이 아니다. 필요한 것을 그대로 적는다. 모르는 값도 저장되고, '모르는 값이라 검사하지 않았어요'가 돌아온다. 목록에 있는 값으로 억지로 바꾸지 않고, 돌아온 말은 통과라고 하지 않고 공식 문서에서 확인하게 한다.
 - 3.3~12V 저전압만. AC 전원, 리튬 셀 직접 충전, 고전압·고전류 금지. 배터리는 보호회로가 있는 충전 모듈이나 USB 보조배터리를 쓴다.
 - 재고나 정확한 기구 치수를 확인했다고 주장하지 말고 assumptions/humanChecks에 넣는다.
 
@@ -457,22 +459,22 @@ const planJsonSchema = {
 
 const blueprintJsonSchema = {
   type: "object", additionalProperties: false,
-  required: ["title", "board", "supplyVoltage", "sensor", "actuator", "camera", "enclosure", "behavior", "pinAssignments", "loopSteps", "assumptions", "humanChecks"],
+  required: ["title", "board", "supplyVoltage"],
   properties: {
     title: { type: "string", description: "100자 이내" }, board: { type: "string", description: "코드가 올라가는 보드. 보드가 둘 이상이면 units에 장치마다 적는다(그때 이 값은 첫 장치의 보드로 갈음된다)" },
     supplyVoltage: { type: "number", description: "1~24 (권장 3.3~12)" },
-    sensor: { type: "string", description: "한 항목 또는 '없음'" }, actuator: { type: "string", description: "한 항목 또는 '없음'" }, camera: { type: "string", description: "한 항목 또는 '없음'" },
-    enclosure: { type: "object", additionalProperties: false, required: ["widthMm", "depthMm", "heightMm", "wallMm"], properties: { widthMm: { type: "number", description: "20~300" }, depthMm: { type: "number", description: "20~300" }, heightMm: { type: "number", description: "15~300" }, wallMm: { type: "number", description: "1.2~6" } } },
-    behavior: { type: "string", description: "300자 이내 동작 설명" },
-    pinAssignments: { type: "array", maxItems: 6, items: { type: "object", additionalProperties: false, required: ["symbol", "pin", "role"], properties: { symbol: { type: "string", description: "예: BUTTON, LED, SERVO, FSR" }, pin: { type: "integer", minimum: 0, maximum: 48, description: "보드 핀 이름에 적힌 번호: XIAO의 D0은 0, ESP32의 G5·GPIO5·D5는 5(ESP32-S3는 48까지), 라즈베리파이는 BCM 번호. analog_input은 A번호(A0이면 0)" }, role: { type: "string", enum: ["digital_input", "analog_input", "digital_output", "pwm_output", "servo"] } } } },
-    loopSteps: { type: "array", minItems: 1, maxItems: 4, items: { type: "string" } },
-    assumptions: { type: "array", maxItems: 4, items: { type: "string" } },
-    humanChecks: { type: "array", maxItems: 4, items: { type: "string" } },
+    sensor: { type: "string", description: "components와 nets를 쓰면 비운다. 안 쓰면 한 항목 또는 '없음'" }, actuator: { type: "string" }, camera: { type: "string" },
+    enclosure: { type: "object", additionalProperties: false, required: ["widthMm", "depthMm", "heightMm", "wallMm"], properties: { widthMm: { type: "number" }, depthMm: { type: "number" }, heightMm: { type: "number" }, wallMm: { type: "number" } }, description: "겉 크기(mm). 아직 모르면 비운다(지어내지 않는다)" },
+    behavior: { type: "string", description: "코드가 하는 일. units를 쓰면 behavior·pinAssignments·loopSteps를 비운다" },
+    pinAssignments: { type: "array", maxItems: MAX_UNIT_PINS, items: { type: "object", additionalProperties: false, required: ["symbol", "pin", "role"], properties: { symbol: { type: "string", description: "예: BUTTON, LED, SERVO, FSR" }, pin: { type: "integer", minimum: 0, description: "보드 핀 이름에 적힌 번호: XIAO의 D0은 0, ESP32의 G5·GPIO5·D5는 5, 라즈베리파이는 BCM 번호. analog_input은 A번호(A0이면 0)" }, role: { type: "string", description: "digital_input, analog_input, digital_output, pwm_output, servo. 다른 쓰임도 그대로 적는다(예: i2c_sda, i2s_bck, touch). 모르는 쓰임은 저장하고 검사하지 않았다고 알려 준다" } } } },
+    loopSteps: { type: "array", minItems: 1, maxItems: MAX_LOOP_STEPS, items: { type: "string" } },
+    assumptions: { type: "array", maxItems: MAX_NOTES, items: { type: "string" } },
+    humanChecks: { type: "array", maxItems: MAX_NOTES, items: { type: "string" } },
     units: unitJsonSchema,
     links: linkJsonSchema,
-    components: { type: "array", maxItems: MAX_COMPONENTS, description: "실제 부품 목록. 쓰면 기본 템플릿 대신 이대로 회로를 만든다 (nets와 함께). 보드 내장 기능은 builtin, 끼우는 보드·화면은 socket.", items: { type: "object", additionalProperties: false, required: ["ref", "type", "valueOrModel", "reason", "connection"], properties: { ref: { type: "string", description: "U1, MIC1, CAM1, DISP1, SPK1, AMP1, BAT1 등" }, type: { type: "string" }, valueOrModel: { type: "string", description: "구체적인 모델명 (저항은 값 포함, 예: 220Ω)" }, reason: { type: "string" }, connection: { type: "string", enum: ["builtin", "socket", "qwiic", "grove", "breadboard", "solder"] }, catalogId: { type: "string", description: "find_part_cards로 찾은 부품 카드 id. 카드가 있으면 꼭 넣는다 (전압·핀 규칙 검사와 실제 모양 조립도에 쓰임)" } } } },
+    components: { type: "array", maxItems: MAX_COMPONENTS, description: "실제 부품 목록. 쓰면 기본 템플릿 대신 이대로 회로를 만든다 (nets와 함께). 보드 내장 기능은 builtin, 끼우는 보드·화면은 socket.", items: { type: "object", additionalProperties: false, required: ["ref", "type", "valueOrModel", "reason", "connection"], properties: { ref: { type: "string", description: "U1, MIC1, CAM1, DISP1, SPK1, AMP1, BAT1 등" }, type: { type: "string" }, valueOrModel: { type: "string", description: "구체적인 모델명 (저항은 값 포함, 예: 220Ω)" }, reason: { type: "string" }, connection: { type: "string", description: "builtin, socket, qwiic, grove, breadboard, solder. 다른 방식도 그대로 적는다(예: JST 커넥터, 나사 단자)" }, catalogId: { type: "string", description: "find_part_cards로 찾은 부품 카드 id. 카드가 있으면 꼭 넣는다 (전압·핀 규칙 검사와 실제 모양 조립도에 쓰임)" } } } },
     nets: { type: "array", maxItems: MAX_NETS, description: "배선. 전원·GND·신호 net마다 연결되는 단자 'REF.PIN' 목록 (예: VBUS: [U1.5V, AMP1.VIN])", items: { type: "object", additionalProperties: false, required: ["name", "kind", "members"], properties: { name: { type: "string" }, kind: { type: "string", enum: ["power", "ground", "signal"] }, members: { type: "array", minItems: 2, items: { type: "string" } } } } },
-    platform: { type: "string", enum: ["arduino", "micropython", "linux"], description: "코드 종류. 생략하면 보드 이름으로 정한다: 라즈베리파이(리눅스)=linux(Python), 피코=micropython, 나머지=arduino(.ino)" },
+    platform: { type: "string", description: "코드 종류: arduino, micropython, linux. 다른 방식도 그대로 적는다(예: ESP-IDF, CircuitPython): 핀과 할 일만 적은 시작 파일이 생긴다. 생략하면 보드 이름으로 정한다: 라즈베리파이(리눅스)=linux(Python), 피코=micropython, 나머지=arduino(.ino)" },
     shape: { type: "array", maxItems: MAX_SHAPES, description: "3D 목업 외형. 이미지·설명의 구조를 기본 도형으로 (mm, 바닥 중심 원점, position은 도형 바닥 중심)", items: { type: "object", additionalProperties: false, required: ["name", "primitive", "size", "position"], properties: { name: { type: "string", description: "예: 머리, 왼쪽 귀, 몸통, 눈(카메라)" }, primitive: { type: "string", enum: ["box", "sphere", "cylinder", "cone"] }, size: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "[폭 x, 깊이 y, 높이 z]" }, position: { type: "array", minItems: 3, maxItems: 3, items: { type: "number" }, description: "[x, y, z] z는 바닥에서 높이" }, color: { type: "string", description: "#RRGGBB" } } } }
   }
 };
@@ -483,29 +485,29 @@ const buildPlanJsonSchema = {
   properties: {
     track: { type: "string", enum: ["software", "hardware", "both"], description: "A=software(컴퓨터·앱 안에서만), B=hardware(물리 장치), 둘 다면 both" },
     summary: { type: "string", description: "전체 구조를 초보자가 이해할 수 있게 한 문단으로" },
-    board: { type: "object", additionalProperties: false, required: ["choice", "model", "why", "alternatives"], properties: { choice: { type: "string", enum: ["arduino", "raspberry_pi", "pico", "esp32", "nu40", "nu87", "nuboard", "other"] }, model: { type: "string", description: "정확한 모델명과 버전 (예: Arduino UNO R3, NUCODE NU40 DK)" }, why: { type: "string", description: "보드 선택 알고리즘 STEP 2의 어느 조건에 해당하고 왜인지" }, alternatives: { type: "string", description: "다른 후보와 포기하는 점" }, catalogId: { type: "string", description: "부품 카드 id (있으면)" } } },
-    connection: { type: "object", additionalProperties: false, required: ["method", "why"], properties: { method: { type: "string", enum: ["breadboard", "socket", "qwiic", "grove", "perfboard", "solder", "pcb", "mixed"], description: "브레드보드=연습, 퍼프보드·납땜=실사용. pcb는 고르지 않는다(기판은 달그락이 설계하지 않는다)" }, why: { type: "string" } } },
-    io: { type: "object", additionalProperties: false, required: ["inputs", "outputs", "wireless"], description: "STEP 1: 무엇을 감지하고 무엇을 하는지, 무선", properties: { inputs: { type: "array", items: { type: "string" } }, outputs: { type: "array", items: { type: "string" } }, wireless: { type: "string", enum: ["none", "bluetooth", "wifi", "both"] } } },
+    board: { type: "object", additionalProperties: false, required: ["choice", "model", "why", "alternatives"], properties: { choice: { type: "string", description: "arduino, raspberry_pi, pico, esp32, nu40, nu87, nuboard. 다른 계열도 그대로 적는다(예: Jetson, STM32)" }, model: { type: "string", description: "정확한 모델명과 버전 (예: Arduino UNO R3, NUCODE NU40 DK)" }, why: { type: "string", description: "보드 선택 알고리즘 STEP 2의 어느 조건에 해당하고 왜인지" }, alternatives: { type: "string", description: "다른 후보와 포기하는 점" }, catalogId: { type: "string", description: "부품 카드 id (있으면)" } } },
+    connection: { type: "object", additionalProperties: false, required: ["method", "why"], properties: { method: { type: "string", description: "breadboard, socket, qwiic, grove, perfboard, solder, pcb, mixed. 다른 방식도 그대로 적는다. 브레드보드=연습, 퍼프보드·납땜=실사용. pcb는 고르지 않는다(기판은 달그락이 설계하지 않는다)" }, why: { type: "string" } } },
+    io: { type: "object", additionalProperties: false, required: ["inputs", "outputs", "wireless"], description: "STEP 1: 무엇을 감지하고 무엇을 하는지, 무선", properties: { inputs: { type: "array", items: { type: "string" } }, outputs: { type: "array", items: { type: "string" } }, wireless: { type: "string", description: "none, bluetooth, wifi, both. 다른 것도 그대로(예: ESP-NOW + 블루투스)" } } },
     preBuyChecks: { type: "array", description: "STEP 3: 사기 전에 확인할 것 (정확한 모델·버전, 동작 전압, 무선 지원, 핀 헤더 납땜 여부·커넥터, USB 포트, 함께 쓸 부품 예제·라이브러리). 확인 못 했으면 unknown", items: { type: "object", additionalProperties: false, required: ["item", "status", "source"], properties: { item: { type: "string" }, status: { type: "string", enum: ["confirmed", "unknown"] }, source: { type: "string", description: "확인한 공식 문서·판매 페이지 URL, 없으면 빈 문자열" } } } },
-    modules: { type: "array", minItems: 1, maxItems: 16, items: { type: "object", additionalProperties: false, required: ["function", "part", "why", "connection", "whereToBuy", "searchKeyword", "estPriceKRW", "difficulty"], properties: { function: { type: "string", description: "예: 듣기, 소리 내기, 시점 촬영" }, part: { type: "string", description: "보드에 연결하는 모듈의 구체적인 모델 (완제품 기기 아님)" }, why: { type: "string" }, connection: { type: "string", description: "어떻게 연결하는지 (소켓·Qwiic·브레드보드·납땜)" }, whereToBuy: { type: "string", description: "국내 쇼핑몰 등" }, searchKeyword: { type: "string" }, estPriceKRW: { type: ["number", "null"], description: "예상 금액(원). 모르면 null" }, difficulty: { type: "string", enum: ["쉬움", "보통", "어려움"] }, grade: { type: "string", enum: ["lowest", "mid", "high"], description: "이 부품의 가격대: lowest 가장 싼 쪽 / mid 중간 / high 넉넉한 쪽. 사용자의 예산 구간에 맞춰 고른다" }, qty: { type: "integer", minimum: 1, maximum: 99, description: "같은 부품을 몇 개 쓰는지 (기본 1). estPriceKRW에는 한 개 값을 적는다. 합계는 서버가 곱한다" } } } },
-    units: { type: "array", maxItems: 8, description: "물건이 여러 덩어리로 이루어질 때만: 같은 회로를 여러 개 만들거나(센서 노드 6개), 보드가 둘 이상이거나(리눅스 컴퓨터 + 모터용 보드), 받는 쪽(동글·컴퓨터·휴대폰)이 따로 있을 때. 덩어리마다 이름·개수·하는 일·다른 덩어리와 무엇으로 이어지는지(선이면 무슨 선, 무선이면 와이파이·블루투스·ESP-NOW 등)", items: { type: "object", additionalProperties: false, required: ["name", "count", "role", "link"], properties: { name: { type: "string" }, count: { type: "integer", minimum: 1, maximum: 99 }, role: { type: "string" }, link: { type: "string", description: "다른 덩어리와 이어지는 방법. 무선이면 '선 없음'이라고 적는다" } } } },
-    structure: { type: "array", minItems: 1, maxItems: 12, description: "하위 시스템과 연결 관계", items: { type: "object", additionalProperties: false, required: ["name", "role", "connectsTo"], properties: { name: { type: "string" }, role: { type: "string" }, connectsTo: { type: "string" } } } },
-    stages: { type: "array", minItems: 1, maxItems: 10, description: "부품 하나씩 단독 동작 → 합치기 순서", items: { type: "object", additionalProperties: false, required: ["title", "goal", "learn", "practice", "doneWhen", "parts"], properties: { title: { type: "string" }, goal: { type: "string" }, learn: { type: "string" }, practice: { type: "string" }, doneWhen: { type: "string" }, parts: { type: "array", items: { type: "string" } } } } },
-    prerequisites: { type: "array", maxItems: 8, description: "체크리스트에서 부족한 기술을 메우는 연습 (예: 납땜 처음이면 납땜 연습)", items: { type: "object", additionalProperties: false, required: ["skill", "why", "practice", "timeEstimate"], properties: { skill: { type: "string" }, why: { type: "string" }, practice: { type: "string" }, timeEstimate: { type: "string" } } } },
+    modules: { type: "array", minItems: 1, maxItems: MAX_COMPONENTS, items: { type: "object", additionalProperties: false, required: ["function", "part", "why", "connection", "whereToBuy", "searchKeyword", "estPriceKRW", "difficulty"], properties: { function: { type: "string", description: "예: 듣기, 소리 내기, 시점 촬영" }, part: { type: "string", description: "보드에 연결하는 모듈의 구체적인 모델 (완제품 기기 아님)" }, why: { type: "string" }, connection: { type: "string", description: "어떻게 연결하는지 (소켓·Qwiic·브레드보드·납땜)" }, whereToBuy: { type: "string", description: "국내 쇼핑몰 등" }, searchKeyword: { type: "string" }, estPriceKRW: { type: ["number", "null"], description: "예상 금액(원). 모르면 null" }, difficulty: { type: "string", description: "쉬움·보통·어려움, 또는 짧은 말" }, grade: { type: "string", enum: ["lowest", "mid", "high"], description: "이 부품의 가격대: lowest 가장 싼 쪽 / mid 중간 / high 넉넉한 쪽. 사용자의 예산 구간에 맞춰 고른다" }, qty: { type: "integer", minimum: 1, maximum: 99, description: "같은 부품을 몇 개 쓰는지 (기본 1). estPriceKRW에는 한 개 값을 적는다. 합계는 서버가 곱한다" } } } },
+    units: { type: "array", maxItems: MAX_UNITS, description: "물건이 여러 덩어리로 이루어질 때만: 같은 회로를 여러 개 만들거나(센서 노드 6개), 보드가 둘 이상이거나(리눅스 컴퓨터 + 모터용 보드), 받는 쪽(동글·컴퓨터·휴대폰)이 따로 있을 때. 덩어리마다 이름·개수·하는 일·다른 덩어리와 무엇으로 이어지는지(선이면 무슨 선, 무선이면 와이파이·블루투스·ESP-NOW 등)", items: { type: "object", additionalProperties: false, required: ["name", "count", "role", "link"], properties: { name: { type: "string" }, count: { type: "integer", minimum: 1, maximum: 99 }, role: { type: "string" }, link: { type: "string", description: "다른 덩어리와 이어지는 방법. 무선이면 '선 없음'이라고 적는다" } } } },
+    structure: { type: "array", minItems: 1, maxItems: MAX_COMPONENTS, description: "하위 시스템과 연결 관계", items: { type: "object", additionalProperties: false, required: ["name", "role", "connectsTo"], properties: { name: { type: "string" }, role: { type: "string" }, connectsTo: { type: "string" } } } },
+    stages: { type: "array", minItems: 1, maxItems: MAX_NOTES, description: "부품 하나씩 단독 동작 → 합치기 순서", items: { type: "object", additionalProperties: false, required: ["title", "goal", "learn", "practice", "doneWhen", "parts"], properties: { title: { type: "string" }, goal: { type: "string" }, learn: { type: "string" }, practice: { type: "string" }, doneWhen: { type: "string" }, parts: { type: "array", items: { type: "string" } } } } },
+    prerequisites: { type: "array", maxItems: MAX_NOTES, description: "체크리스트에서 부족한 기술을 메우는 연습 (예: 납땜 처음이면 납땜 연습)", items: { type: "object", additionalProperties: false, required: ["skill", "why", "practice", "timeEstimate"], properties: { skill: { type: "string" }, why: { type: "string" }, practice: { type: "string" }, timeEstimate: { type: "string" } } } },
     setupItems: { type: "array", description: "사용자에게 없는 기본 도구의 최소 개발 환경 세팅 비용 (멀티미터, 브레드보드·점퍼선, 데이터 USB 케이블, 필요할 때만 인두·납). 부품비와 별개", items: { type: "object", additionalProperties: false, required: ["item", "why", "estPriceKRW"], properties: { item: { type: "string" }, why: { type: "string" }, estPriceKRW: { type: ["integer", "null"] } } } },
     timeline: { type: "object", additionalProperties: false, required: ["stages", "reason"], description: "사용자 실력 기준 단계별 예상 주 수. 서버가 원하는 기간과 비교한다", properties: { stages: { type: "array", items: { type: "object", additionalProperties: false, required: ["title", "weeks"], properties: { title: { type: "string" }, weeks: { type: "number" } } } }, reason: { type: "string", description: "왜 이만큼 걸리는지: 먼저 익힐 기술과 진행 순서" } } },
     cost: { type: "object", additionalProperties: false, required: ["options", "marginNote"], properties: { options: { type: "array", items: { type: "string" }, description: "예산 초과·빠듯할 때 숫자가 들어간 병목 제안 (예산 상향, 단계 개발, 대체 부품)" }, marginNote: { type: "string", description: "판매 목적이면 판매가 대비 원가·마진, 아니면 빈 문자열" },
       priceBand: { type: "string", enum: ["lowest", "mid", "high"], description: "이 설계가 고른 부품 가격대. 사용자가 넣은 예산 구간에 맞춘다" },
-      receipt: { type: "array", maxItems: 20, description: "최소 비용 영수증. 예산이 모자라거나 빠듯하면 꼭 넣는다: 줄마다 무엇 · 얼마 · 왜 뺄 수 없는지(required true), 또는 무엇으로 바꾸면 얼마가 줄고 무엇을 잃는지(required false + swap). 부품뿐 아니라 도구·계산 자원(그래픽카드·클라우드)·대행·배송도 줄이 된다", items: { type: "object", additionalProperties: false, required: ["item", "kind", "amountKRW", "why", "required"], properties: { item: { type: "string" }, kind: { type: "string", enum: Object.keys(RECEIPT_KINDS), description: Object.entries(RECEIPT_KINDS).map(([k, v]) => `${k}=${v}`).join(", ") }, amountKRW: { type: ["integer", "null"] }, why: { type: "string", description: "이 줄이 왜 있어야 하는지" }, required: { type: "boolean", description: "빼면 물건이 동작하지 않으면 true" }, swap: { type: ["object", "null"], additionalProperties: false, required: ["to", "saveKRW", "lose"], properties: { to: { type: "string", description: "무엇으로 바꾸면" }, saveKRW: { type: "integer", description: "얼마가 줄고" }, lose: { type: "string", description: "무엇을 잃는지" } } } } } } } },
+      receipt: { type: "array", maxItems: MAX_COMPONENTS, description: "최소 비용 영수증. 예산이 모자라거나 빠듯하면 꼭 넣는다: 줄마다 무엇 · 얼마 · 왜 뺄 수 없는지(required true), 또는 무엇으로 바꾸면 얼마가 줄고 무엇을 잃는지(required false + swap). 부품뿐 아니라 도구·계산 자원(그래픽카드·클라우드)·대행·배송도 줄이 된다", items: { type: "object", additionalProperties: false, required: ["item", "kind", "amountKRW", "why", "required"], properties: { item: { type: "string" }, kind: { type: "string", enum: Object.keys(RECEIPT_KINDS), description: Object.entries(RECEIPT_KINDS).map(([k, v]) => `${k}=${v}`).join(", ") }, amountKRW: { type: ["integer", "null"] }, why: { type: "string", description: "이 줄이 왜 있어야 하는지" }, required: { type: "boolean", description: "빼면 물건이 동작하지 않으면 true" }, swap: { type: ["object", "null"], additionalProperties: false, required: ["to", "saveKRW", "lose"], properties: { to: { type: "string", description: "무엇으로 바꾸면" }, saveKRW: { type: "integer", description: "얼마가 줄고" }, lose: { type: "string", description: "무엇을 잃는지" } } } } } } } },
     fabrication: { type: "object", additionalProperties: false, required: ["needs3DPrint", "plan"], properties: { needs3DPrint: { type: "boolean" }, plan: { type: "string", description: "외형 제작 방법. 프린터가 없으면 지역 메이커스페이스·출력 대행 안내" } } },
-    risks: { type: "array", maxItems: 6, items: { type: "string" } }
+    risks: { type: "array", maxItems: MAX_NOTES, items: { type: "string" } }
   }
 };
 
 const reviewJsonSchema = {
   type: "object", additionalProperties: false,
   required: ["summary", "hwVerdict", "hwFinding", "measurement", "swVerdict", "swFinding", "firmwareRun"],
-  description: "설계자와 분리된 Evaluator 관점의 검토. 근거 없으면 unknown. 각 문자열 160~200자 이내.",
+  description: "설계자와 분리된 Evaluator 관점의 검토. 근거 없으면 unknown. 각 문자열 600자 이내.",
   properties: {
     summary: { type: "string" },
     hwVerdict: { type: "string", enum: ["pass", "fail", "unknown"] }, hwFinding: { type: "string" },
@@ -659,7 +661,7 @@ function summarize(project: LocalProject, context: ToolContext) {
       status: project.build.status, board: project.build.blueprint.board, supplyVoltage: project.build.blueprint.supplyVoltage,
       components: project.build.blueprint.components.map(({ ref, valueOrModel }) => ({ ref, valueOrModel, purchase: workflow.purchases[ref] ?? "needed" })),
       nets: project.build.blueprint.nets.map(({ name, members }) => `${name}: ${members.join(" - ")}`),
-      enclosure: project.build.blueprint.enclosure,
+      enclosure: project.build.blueprint.sizeUnknown ? null : project.build.blueprint.enclosure,
       checks: project.build.checks, evaluator: project.build.evaluator
     } : null,
     files: workbenchItems(project).map(({ filename, kind }) => ({ filename, kind })),
@@ -685,6 +687,11 @@ function unsourcedText(project: LocalProject): string {
 function reconcileText(project: LocalProject): string {
   const notes = reconcileNotes(project);
   return notes.length ? `\n부품 기록 맞춤:\n${notes.map((n) => `- ${n}`).join("\n")}` : "";
+}
+/** 모르는 값이라 검사하지 않은 것. 통과처럼 읽히지 않게 따로 적는다 */
+function freeNote(build: BuildResult): string {
+  const free = build.checks.filter((c) => /^(PIN_ROLE_FREE|PLATFORM_FREE|CONNECTION_FREE|FIRMWARE_BEHAVIOR)/.test(c.id));
+  return free.length ? `\n검사하지 않은 것(통과가 아니에요): ${free.map((c) => c.message).join(" / ")}` : "";
 }
 function unitNote(build: BuildResult): string {
   if (!hasUnits(build.blueprint)) return "";
@@ -829,21 +836,21 @@ const TeamTurnInput = z.object({
 const BuildPlanSchema = z.object({
   track: z.enum(["software", "hardware", "both"]),
   summary: z.string().min(1).max(1200),
-  board: z.object({ choice: z.enum(["arduino", "raspberry_pi", "pico", "esp32", "nu40", "nu87", "nuboard", "other"]), model: z.string().min(1).max(100), why: z.string().min(1).max(600), alternatives: z.string().max(600), catalogId: z.string().max(60).optional() }).strict(),
-  connection: z.object({ method: z.enum(["breadboard", "socket", "qwiic", "grove", "perfboard", "solder", "pcb", "mixed"]), why: z.string().min(1).max(600) }).strict(),
-  io: z.object({ inputs: z.array(z.string().max(80)).max(10), outputs: z.array(z.string().max(80)).max(10), wireless: z.enum(["none", "bluetooth", "wifi", "both"]) }).strict().optional(),
-  preBuyChecks: z.array(z.object({ item: z.string().min(1).max(120), status: z.enum(["confirmed", "unknown"]), source: z.string().max(400) }).strict()).max(12).optional(),
-  modules: z.array(z.object({ function: z.string().min(1).max(60), part: z.string().min(1).max(120), why: z.string().min(1).max(400), connection: z.string().min(1).max(200), whereToBuy: z.string().min(1).max(200), searchKeyword: z.string().min(1).max(120), estPriceKRW: z.number().int().min(0).max(BUDGET_MAX_KRW).nullable(), difficulty: z.enum(["쉬움", "보통", "어려움"]), grade: z.enum(["lowest", "mid", "high"]).optional(), qty: z.number().int().min(1).max(99).optional() }).strict()).min(1).max(16),
-  units: z.array(z.object({ name: z.string().min(1).max(60), count: z.number().int().min(1).max(99), role: z.string().min(1).max(300), link: z.string().min(1).max(200) }).strict()).max(8).optional(),
-  structure: z.array(z.object({ name: z.string().min(1).max(60), role: z.string().min(1).max(300), connectsTo: z.string().min(1).max(200) }).strict()).min(1).max(12),
-  stages: z.array(z.object({ title: z.string().min(1).max(80), goal: z.string().min(1).max(400), learn: z.string().min(1).max(400), practice: z.string().min(1).max(400), doneWhen: z.string().min(1).max(300), parts: z.array(z.string().max(80)).max(12) }).strict()).min(1).max(10),
-  prerequisites: z.array(z.object({ skill: z.string().min(1).max(60), why: z.string().min(1).max(300), practice: z.string().min(1).max(400), timeEstimate: z.string().min(1).max(60) }).strict()).max(8),
-  cost: z.object({ options: z.array(z.string().min(1).max(300)).max(6), marginNote: z.string().max(400), priceBand: z.enum(["lowest", "mid", "high"]).optional(),
-    receipt: z.array(z.object({ item: z.string().min(1).max(80), kind: z.enum(Object.keys(RECEIPT_KINDS) as [keyof typeof RECEIPT_KINDS, ...Array<keyof typeof RECEIPT_KINDS>]), amountKRW: z.number().int().min(0).max(BUDGET_MAX_KRW).nullable(), why: z.string().min(1).max(300), required: z.boolean(), swap: z.object({ to: z.string().min(1).max(120), saveKRW: z.number().int().min(0).max(BUDGET_MAX_KRW), lose: z.string().min(1).max(200) }).strict().nullable().optional() }).strict()).max(20).optional() }).strict(),
-  setupItems: z.array(z.object({ item: z.string().min(1).max(80), why: z.string().min(1).max(200), estPriceKRW: z.number().int().min(0).max(BUDGET_MAX_KRW).nullable() }).strict()).max(8).optional(),
-  timeline: z.object({ stages: z.array(z.object({ title: z.string().min(1).max(80), weeks: z.number().min(0.1).max(52) }).strict()).min(1).max(12), reason: z.string().max(600) }).strict().optional(),
+  board: z.object({ choice: z.string().trim().min(1).max(60), model: z.string().min(1).max(100), why: z.string().min(1).max(600), alternatives: z.string().max(600), catalogId: z.string().max(60).optional() }).strict(),
+  connection: z.object({ method: z.string().trim().min(1).max(80), why: z.string().min(1).max(600) }).strict(),
+  io: z.object({ inputs: z.array(z.string().max(120)).max(MAX_COMPONENTS), outputs: z.array(z.string().max(120)).max(MAX_COMPONENTS), wireless: z.string().trim().min(1).max(120) }).strict().optional(),
+  preBuyChecks: z.array(z.object({ item: z.string().min(1).max(120), status: z.enum(["confirmed", "unknown"]), source: z.string().max(400) }).strict()).max(MAX_COMPONENTS).optional(),
+  modules: z.array(z.object({ function: z.string().min(1).max(60), part: z.string().min(1).max(120), why: z.string().min(1).max(400), connection: z.string().min(1).max(200), whereToBuy: z.string().min(1).max(200), searchKeyword: z.string().min(1).max(120), estPriceKRW: z.number().int().min(0).max(BUDGET_MAX_KRW).nullable(), difficulty: z.string().trim().min(1).max(40), grade: z.enum(["lowest", "mid", "high"]).optional(), qty: z.number().int().min(1).max(99).optional() }).strict()).min(1).max(MAX_COMPONENTS),
+  units: z.array(z.object({ name: z.string().min(1).max(60), count: z.number().int().min(1).max(99), role: z.string().min(1).max(300), link: z.string().min(1).max(200) }).strict()).max(MAX_UNITS).optional(),
+  structure: z.array(z.object({ name: z.string().min(1).max(60), role: z.string().min(1).max(300), connectsTo: z.string().min(1).max(200) }).strict()).min(1).max(MAX_COMPONENTS),
+  stages: z.array(z.object({ title: z.string().min(1).max(80), goal: z.string().min(1).max(400), learn: z.string().min(1).max(400), practice: z.string().min(1).max(400), doneWhen: z.string().min(1).max(300), parts: z.array(z.string().max(120)).max(MAX_COMPONENTS) }).strict()).min(1).max(MAX_NOTES),
+  prerequisites: z.array(z.object({ skill: z.string().min(1).max(60), why: z.string().min(1).max(300), practice: z.string().min(1).max(400), timeEstimate: z.string().min(1).max(60) }).strict()).max(MAX_NOTES),
+  cost: z.object({ options: z.array(z.string().min(1).max(300)).max(MAX_NOTES), marginNote: z.string().max(400), priceBand: z.enum(["lowest", "mid", "high"]).optional(),
+    receipt: z.array(z.object({ item: z.string().min(1).max(80), kind: z.enum(Object.keys(RECEIPT_KINDS) as [keyof typeof RECEIPT_KINDS, ...Array<keyof typeof RECEIPT_KINDS>]), amountKRW: z.number().int().min(0).max(BUDGET_MAX_KRW).nullable(), why: z.string().min(1).max(300), required: z.boolean(), swap: z.object({ to: z.string().min(1).max(120), saveKRW: z.number().int().min(0).max(BUDGET_MAX_KRW), lose: z.string().min(1).max(200) }).strict().nullable().optional() }).strict()).max(MAX_COMPONENTS).optional() }).strict(),
+  setupItems: z.array(z.object({ item: z.string().min(1).max(80), why: z.string().min(1).max(200), estPriceKRW: z.number().int().min(0).max(BUDGET_MAX_KRW).nullable() }).strict()).max(MAX_NOTES).optional(),
+  timeline: z.object({ stages: z.array(z.object({ title: z.string().min(1).max(80), weeks: z.number().min(0.1).max(52) }).strict()).min(1).max(MAX_NOTES), reason: z.string().max(600) }).strict().optional(),
   fabrication: z.object({ needs3DPrint: z.boolean(), plan: z.string().min(1).max(600) }).strict(),
-  risks: z.array(z.string().min(1).max(300)).max(6)
+  risks: z.array(z.string().min(1).max(300)).max(MAX_NOTES)
 }).strict();
 
 const Vec3 = z.tuple([z.number().min(-400).max(400), z.number().min(-400).max(400), z.number().min(-50).max(400)]);
@@ -911,6 +918,7 @@ const AssemblySchema = z.object({
       z.object({ op: z.string().min(1).max(40).refine((v) => !KNOWN_OPS.includes(v), "solder는 joints, trim은 refs, check는 how·targets·expected가 필요해요"), name: z.string().max(40).optional(), targets: z.array(z.string().min(1).max(40)).max(12).default([]), note: z.string().max(400).default("") }).strict().transform((o) => ({ op: "other" as const, name: o.name ?? o.op, targets: o.targets, note: o.note }))
     ])).max(24).optional(),
     prepared: z.boolean().optional(),
+    keep: z.boolean().optional(),
     easy: z.array(z.string().min(1).max(400)).max(30).optional(),
     actions: z.array(z.object({ kind: z.string().min(1).max(40), target: z.string().min(1).max(60), onto: z.string().min(1).max(60).optional(), method: z.string().min(1).max(40).optional(), tools: z.array(z.string().min(1).max(80)).max(12).default([]), consumables: z.array(z.string().min(1).max(120)).max(12).default([]) }).strict()).max(30).optional(),
     requires: z.array(z.number().int().min(1).max(MAX_ASSEMBLY_STEPS)).max(MAX_ASSEMBLY_STEPS).optional(),
@@ -1107,7 +1115,7 @@ export const TOOLS: ToolDefinition[] = [
   },
   {
     name: "set_build_plan", title: "대장의 전체 설계도 저장",
-    description: "대장 달그락으로서 회로 전에 전체 프로젝트의 구조와 연결 단계를 정의한다: A/B(소프트웨어·하드웨어) → 메인 보드(아두이노·라즈베리파이·피코·ESP32·Nu보드) → 연결 방식(납땜·Qwiic/Grove·브레드보드) → 기능별 모듈과 구매 방법·예상 금액 → 단계별 구현과 연습 → 먼저 익힐 기술 → 예산 비교와 병목 제안 → 외형 제작(메이커스페이스). 서버가 모듈 금액 합계를 예산과 비교한다. 이 설계도가 있어야 submit_circuit을 쓸 수 있다.",
+    description: "대장 달그락으로서 회로 전에 전체 프로젝트의 구조와 연결 단계를 정의한다: A/B(소프트웨어·하드웨어) → 메인 보드(아두이노·라즈베리파이·피코·ESP32·Nu보드) → 연결 방식(납땜·Qwiic/Grove·브레드보드) → 기능별 모듈과 구매 방법·예상 금액 → 단계별 구현과 연습 → 먼저 익힐 기술 → 예산 비교와 병목 제안 → 외형 제작(메이커스페이스). 서버가 모듈 금액 합계를 예산과 비교한다. 회로보다 먼저 정하는 것이 좋지만, 없어도 submit_circuit은 된다.",
     inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "plan"], properties: { projectId, plan: buildPlanJsonSchema } },
     run: async (input, context) => {
       const { projectId: id, plan } = z.object({ projectId: z.string().uuid(), plan: BuildPlanSchema }).strict().parse(input) as { projectId: string; plan: Omit<BuildPlan, "cost" | "updatedAt" | "timeline"> & { cost: { options: string[]; marginNote: string }; timeline?: { stages: Array<{ title: string; weeks: number }>; reason: string } } };
@@ -1149,22 +1157,25 @@ export const TOOLS: ToolDefinition[] = [
       const timeText = !timeline ? "" : timeline.feasibility === "unknown" ? ` 예상 기간 ${totalWeeks}주 (원하는 기간을 아직 몰라요).` : timeline.feasibility === "likely" ? ` 예상 ${totalWeeks}주로 원하는 ${targetWeeks}주 안에 가능해요.` : timeline.feasibility === "stretch" ? ` 예상 ${totalWeeks}주라 원하는 ${targetWeeks}주는 빠듯해요. 이유와 줄일 방법을 설명하세요.` : ` 예상 ${totalWeeks}주라 원하는 ${targetWeeks}주 안에는 달성 가능성이 낮아요. 목표는 유지하되 이유(먼저 익힐 기술·진행 순서)와 기간 안에 가능한 범위를 설명하세요.`;
       const receiptText = cost.receipt?.length ? (() => { const t = receiptTotals(cost.receipt!); return ` 영수증 ${cost.receipt!.length}줄: 꼭 필요한 줄 합계 ${t.requiredKRW.toLocaleString("ko-KR")}원${t.possibleSaveKRW ? `, 바꾸면 최대 ${t.possibleSaveKRW.toLocaleString("ko-KR")}원 줄일 수 있어요` : ""}. 사용자에게 작업대의 '첫 대화'에 있는 영수증을 보여 주세요.`; })() : "";
       const checkText = cost.receiptCheck?.length ? `\n영수증·가격대 대조에서 고칠 것:\n${cost.receiptCheck.map((x) => `- ${x}`).join("\n")}` : "";
-      const unitsText = saved.units?.length ? `\n이 물건은 덩어리 ${saved.units.length}가지로 이루어져요(${saved.units.map((u) => `${u.name} ${u.count}개`).join(", ")}). 회로(submit_circuit)는 같은 것이 여러 개면 한 개만 그리고, 보드가 둘 이상이면 blueprint.board에 '만들어 주는 코드가 올라갈 보드' 하나를 적고 나머지 보드·컴퓨터는 components에 넣으세요. 선 없이(무선으로) 이어지는 것은 nets에 넣지 않아요.` : "";
+      const unitsText = saved.units?.length ? `\n이 물건은 덩어리 ${saved.units.length}가지로 이루어져요(${saved.units.map((u) => `${u.name} ${u.count}개`).join(", ")}). 회로(submit_circuit)는 같은 것이 여러 개면 한 개만 그리고, 보드가 둘 이상이면 blueprint.units에 장치마다 적고 blueprint.links에 장치 사이 연결을 적으세요. 선 없이(무선으로) 이어지는 것은 nets에 넣지 않아요.` : "";
       return stored(updated, context, `설계도를 저장했어요.${unpriced ? ` 가격 미정 ${unpriced}개.` : ""}${ownedText} ${gap}${timeText}${receiptText}${checkText}${unitsText}${reconcileText(updated)}${numbersNote(updated)}\n사용자에게 설계도의 단계와 먼저 익힐 것을 쉬운 말로 설명하고, 1단계 회로를 원하면 submit_circuit으로 제출하세요.`);
     }
   },
   {
     name: "submit_circuit", title: "첫 목업 회로 제출",
-    description: "보드가 둘 이상이거나 같은 장치를 여러 대 만드는 설계는 blueprint.units(장치마다 보드·역할·핀 배치·대수)와 blueprint.links(장치 사이 연결)를 꼭 쓴다: 서버가 장치마다 코드 파일을 만들고, 장치마다 그 보드에서 핀을, 연결마다 공통 접지와 전압 레벨을 검사한다(dalgeurak_guide의 '장치가 여럿인 설계'). 설계도(set_build_plan)의 1단계 회로를 제출한다 (brainstorm 또는 circuit 단계). blueprint.components와 nets에 실제 부품과 배선을 쓰면 그대로 회로도가 되고, blueprint.shape에 외형을 도형으로 쓰면 3D 목업이 그 형태로 만들어진다. 서버가 펌웨어(.ino)와 규칙 검사(납땜 필요 여부 포함)를 만들고 Evaluator 할 일을 추가한다. review에는 설계와 분리된 검토를 담는다. 제출 뒤 사용자가 대시보드에서 승인해야 3D 목업으로 넘어간다.",
+    description: "보드가 둘 이상이거나 같은 장치를 여러 대 만드는 설계는 blueprint.units(장치마다 보드·역할·핀 배치·대수)와 blueprint.links(장치 사이 연결)를 꼭 쓴다: 서버가 장치마다 코드 파일을 만들고, 장치마다 그 보드에서 핀을, 연결마다 공통 접지와 전압 레벨을 검사한다(dalgeurak_guide의 '장치가 여럿인 설계'). 1단계 회로를 제출한다 (brainstorm 또는 circuit 단계). 형태·설계도·체크리스트가 덜 됐어도 받고, 무엇이 비었는지 알려 준다. 핀의 쓰임·잇는 방식·코드 종류·연결 방식은 목록에 없는 것도 그대로 적는다. 모르는 값은 저장하고 '검사하지 않았어요'로 돌려준다. 만들어 주는 코드는 핀 정의와 할 일만 있는 시작 코드다. blueprint.components와 nets에 실제 부품과 배선을 쓰면 그대로 회로도가 되고, blueprint.shape에 외형을 도형으로 쓰면 3D 목업이 그 형태로 만들어진다. 서버가 펌웨어(.ino)와 규칙 검사(납땜 필요 여부 포함)를 만들고 Evaluator 할 일을 추가한다. review에는 설계와 분리된 검토를 담는다. 제출 뒤 사용자가 대시보드에서 승인해야 3D 목업으로 넘어간다.",
     inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "blueprint", "review"], properties: { projectId, blueprint: blueprintJsonSchema, review: reviewJsonSchema } },
     run: async (input, context) => {
       const { projectId: id, blueprint, review } = z.object({ projectId: z.string().uuid(), blueprint: z.unknown(), review: z.unknown() }).strict().parse(input);
       const project = await ownedProject(id, context);
       const phase = workflowFor(project).phase;
       if (phase !== "brainstorm" && phase !== "circuit") throw new ToolError("이미 승인된 회로예요. 고쳐야 하면 propose_design_change로 수정안을 내주세요. 서버가 바뀌는 것과 사람이 다시 할 일을 계산하고, 사용자가 작업대에서 승인하면 적용돼요.");
-      if (!project.productForm) throw new ToolError("먼저 완성품 형태를 set_product_form으로 정하세요. 사용자가 완성 모양을 3D로 보고 동의한 뒤 회로를 그려요. 형태 질문(몸의 느낌·크기·쥐는 방식·화면/카메라/버튼 위치·재질·색)을 먼저 하세요. 하우징을 나중에 정하기로 했으면 사용자에게 확인받고 partsOnly=true로 부품 배치만 저장해도 회로로 갈 수 있어요.");
-      if (!project.buildPlan) throw new ToolError("먼저 대장으로서 전체 설계도를 set_build_plan으로 저장하세요. 보드·연결 방식·모듈·단계·먼저 익힐 것·예산을 정한 뒤 1단계 회로를 제출해요.");
-      if (phase === "brainstorm") transition(workflowFor(project), "plan", false);
+      // 형태·설계도·체크리스트가 아직 없어도 회로를 받는다. 무엇이 비었는지는 결과에 적어 준다
+      const skipped = [
+        !project.productForm && "완성품 형태(set_product_form). 상자 크기와 부품 자리는 견주지 못했어요. 하우징을 나중에 정하면 partsOnly=true로 부품 배치만 저장해도 돼요",
+        !project.buildPlan && "전체 설계도(set_build_plan). 살 것의 값과 예산은 견주지 못했어요",
+        intakeMissing(workflowFor(project).profile).length && `사용자의 답: ${intakeMissing(workflowFor(project).profile).join(" · ")}. 답에 따라 연결 방식과 설명이 달라질 수 있어요`
+      ].filter(Boolean) as string[];
       const build = buildFromSubmission(blueprint, review, workflowFor(project).profile);
       const updated = await mutateProject(id, (p) => {
         const w = workflowFor(p);
@@ -1201,7 +1212,7 @@ export const TOOLS: ToolDefinition[] = [
         p.workflow = w;
       });
       const fails = build.checks.filter((check) => check.verdict === "fail");
-      return stored(updated, context, `회로를 제출했어요 (상태: ${build.status}).${fails.length ? `\n규칙 검사 실패: ${fails.map((f) => f.message).join(" / ")}` : ""}${designNote(updated, ["wiring"])}${updated.productForm?.recheck?.from === "submit_circuit" ? `\n회로 부품이 바뀌어 완성품 형태${updated.housing?.recheck ? "와 하우징 계획" : ""}을 다시 확인해야 해요:\n${updated.productForm.recheck.reasons.map((r) => `- ${r.message}`).join("\n")}` : ""}${updated.productForm?.partsOnly ? "\n형태는 아직 임시(부품만)예요. 빌드 시작 전에 하우징을 정해야 해요." : ""}${unitNote(build)}${reconcileText(updated)}${numbersNote(updated)}\n회로는 사람이 따로 승인하지 않아요: 상상하기의 '빌드 시작'을 누르면 회로와 3D가 함께 확정돼요. 사람에게 회로를 승인해 달라고 말하지 않아요.`);
+      return stored(updated, context, `회로를 제출했어요 (상태: ${build.status}).${skipped.length ? `\n아직 없는 것: ${skipped.join(" / ")}. 대화에서 이어서 채워 주세요.` : ""}${freeNote(build)}${fails.length ? `\n규칙 검사 실패: ${fails.map((f) => f.message).join(" / ")}` : ""}${designNote(updated, ["wiring"])}${updated.productForm?.recheck?.from === "submit_circuit" ? `\n회로 부품이 바뀌어 완성품 형태${updated.housing?.recheck ? "와 하우징 계획" : ""}을 다시 확인해야 해요:\n${updated.productForm.recheck.reasons.map((r) => `- ${r.message}`).join("\n")}` : ""}${updated.productForm?.partsOnly ? "\n형태는 아직 임시(부품만)예요. 빌드 시작 전에 하우징을 정해야 해요." : ""}${unitNote(build)}${reconcileText(updated)}${numbersNote(updated)}\n회로는 사람이 따로 승인하지 않아요: 상상하기의 '빌드 시작'을 누르면 회로와 3D가 함께 확정돼요. 사람에게 회로를 승인해 달라고 말하지 않아요.`);
     }
   },
   {
@@ -1309,7 +1320,6 @@ export const TOOLS: ToolDefinition[] = [
     run: async (input, context) => {
       const parsed = z.object({ projectId: z.string().uuid(), cards: z.array(z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/), title: z.string().min(1).max(TITLE_MAX, SHORT_NAME), detail: z.string().min(1).max(DETAIL_MAX, `카드 설명은 ${DETAIL_MAX}자 이내로 한두 문장만 적어 주세요. 화면에 그대로 보여요`), owner: z.enum(["chief", "hwlead", "hw", "sw", "me", "id"]), dependsOn: z.array(z.string().max(40)).max(8).optional(), turn: z.enum(["agent", "person"]).optional(), ask: z.string().max(ASK_MAX, `부탁(ask)은 ${ASK_MAX}자 이내로 적어 주세요`).optional() }).strict()).min(1).max(30) }).strict().parse(input);
       const project = await ownedProject(parsed.projectId, context);
-      if (!project.buildPlan) throw new ToolError("먼저 대장의 전체 설계도(set_build_plan)를 저장하세요. 설계가 있어야 일을 나눌 수 있어요.");
       // 되묻지 않기: 처음부터 사람 차례로 여는 카드도 기록과 겹치면 받지 않는다 (lib/known.ts)
       const existing = new Set(boardOf(project).cards.map((c) => c.id));
       for (const card of parsed.cards) { if (card.turn !== "person" || existing.has(card.id)) continue; const quiet = callGuard({ title: card.title, ask: card.ask }); if (quiet) throw new ToolError(quiet); const no = askGuard(project, { cardId: card.id, ask: card.ask! }); if (no) throw new ToolError(`「${card.title}」: ${no}`); }
@@ -1321,7 +1331,7 @@ export const TOOLS: ToolDefinition[] = [
         p.workflow = w;
         pushActivity(p, { source: "claude", title: "작업 카드 배치" });
       });
-      return stored(updated, context, "작업 카드를 작업대에 올렸어요. 카드를 나눈 것만으로는 일이 진행되지 않아요. 달그락 차례인 맨 앞 카드부터 지금 작업하세요.");
+      return stored(updated, context, (project.buildPlan ? "" : "전체 설계도(set_build_plan)가 아직 없어요. 단계와 살 것이 정해지면 카드를 맞춰 고쳐 주세요. ") + "작업 카드를 작업대에 올렸어요. 카드를 나눈 것만으로는 일이 진행되지 않아요. 달그락 차례인 맨 앞 카드부터 지금 작업하세요.");
     }
   },
   {
@@ -1649,14 +1659,14 @@ TOOLS.push(
     name: "set_power_budget", title: "전원·배터리 수명 계산",
     description: "부품별 소비 전류를 모드(동작·대기 등)별로 넣으면 서버가 평균·최대 전류와 배터리로 버티는 시간을 계산한다. 전류는 get_project의 powerSuggestedLoads(부품 카드 값)를 먼저 쓰고, 없으면 데이터시트 값(basis: datasheet)이나 가정(assumed)으로 넣는다. 가정이 하나라도 있으면 결과에 '추정'이 붙는다. 보드 전원 핀 한계와 모터는 경고가 붙는다. result는 보내지 않아도 된다(서버가 다시 계산).",
     inputSchema: { type: "object", required: ["projectId", "budget"], properties: { projectId, budget: { type: "object", required: ["source", "modes", "regulatorEfficiency", "derating"], properties: {
-      source: { type: "object", required: ["kind", "voltage"], properties: { kind: { type: "string", enum: ["usb", "battery", "adapter"] }, part: { type: "string" }, capacityMah: { type: ["number", "null"] }, voltage: { type: "number" }, maxCurrentMa: { type: ["number", "null"], description: "전원이 줄 수 있는 최대 전류 mA (충전기·어댑터 라벨, 전지 방전 한계). 설계 검사가 전체 전류와 견줘요. 모르면 사용자에게 묻고, 그래도 모르면 null" } , cells: { type: "integer", minimum: 1, maximum: 6, description: "전지를 몇 셀 직렬로 이었는지 (1셀 3.7V면 1, 2셀 7.4V 팩이면 2). 2 이상이면 전용 충전기 안전 항목이 붙는다" } } },
-      rails: { type: "array", maxItems: 4, description: "전원이 여러 갈래일 때만 (예: 모터는 전지 7.4V 그대로, 컴퓨터는 강압 모듈의 5V). 갈래마다 이름·전압·어디서 만드는지·그 갈래에 물린 부품 ref. 서버가 전지 쪽 전류로 환산해 계산하고, 갈래마다 그 전압을 만드는 부품(fromRef) 카드의 최대 전류와 갈래 전류 합을 견준다(카드에 값이 없으면 확인하지 못함)", items: { type: "object", required: ["name", "voltage", "from", "refs"], properties: { name: { type: "string" }, voltage: { type: "number" }, from: { type: "string", description: "예: 전지에서 바로, 5V 강압 모듈" }, fromRef: { type: "string", description: "이 갈래의 전압을 만드는 레귤레이터·강압 모듈·보드의 회로 부품 ref (예: U3). 서버가 그 부품 카드의 최대 전류와 이 갈래에 물린 부품 전류 합을 견준다. 전원에서 바로 쓰는 갈래면 비운다(source.maxCurrentMa와 견준다)" }, refs: { type: "array", items: { type: "string" } } } } },
+      source: { type: "object", required: ["kind", "voltage"], properties: { kind: { type: "string", description: "usb, battery(전지로 버티는 시간을 계산), adapter. 태양광 판·보조 전원처럼 다른 것도 그대로 적는다" }, part: { type: "string" }, capacityMah: { type: ["number", "null"] }, voltage: { type: "number" }, maxCurrentMa: { type: ["number", "null"], description: "전원이 줄 수 있는 최대 전류 mA (충전기·어댑터 라벨, 전지 방전 한계). 설계 검사가 전체 전류와 견줘요. 모르면 사용자에게 묻고, 그래도 모르면 null" } , cells: { type: "integer", minimum: 1, maximum: 6, description: "전지를 몇 셀 직렬로 이었는지 (1셀 3.7V면 1, 2셀 7.4V 팩이면 2). 2 이상이면 전용 충전기 안전 항목이 붙는다" } } },
+      rails: { type: "array", maxItems: MAX_RAILS, description: "전원이 여러 갈래일 때만 (예: 모터는 전지 7.4V 그대로, 컴퓨터는 강압 모듈의 5V). 갈래마다 이름·전압·어디서 만드는지·그 갈래에 물린 부품 ref. 서버가 전지 쪽 전류로 환산해 계산하고, 갈래마다 그 전압을 만드는 부품(fromRef) 카드의 최대 전류와 갈래 전류 합을 견준다(카드에 값이 없으면 확인하지 못함)", items: { type: "object", required: ["name", "voltage", "from", "refs"], properties: { name: { type: "string" }, voltage: { type: "number" }, from: { type: "string", description: "예: 전지에서 바로, 5V 강압 모듈" }, fromRef: { type: "string", description: "이 갈래의 전압을 만드는 레귤레이터·강압 모듈·보드의 회로 부품 ref (예: U3). 서버가 그 부품 카드의 최대 전류와 이 갈래에 물린 부품 전류 합을 견준다. 전원에서 바로 쓰는 갈래면 비운다(source.maxCurrentMa와 견준다)" }, refs: { type: "array", items: { type: "string" } } } } },
       modes: { type: "array", items: { type: "object", required: ["name", "dutyPct", "loads"], properties: { name: { type: "string", description: "예: 동작, 대기, 잠자기" }, dutyPct: { type: "number", description: "전체 시간 중 비율 %. 모드 합 100" }, loads: { type: "array", items: { type: "object", required: ["ref", "currentMa", "basis"], properties: { ref: { type: "string" }, currentMa: { type: "number" }, basis: { type: "string", enum: ["card_typical", "card_max", "datasheet", "measured", "assumed"] } } } } } } },
       regulatorEfficiency: { type: "number", description: "레귤레이터 효율 (스위칭 0.85, LDO는 Vout/Vin)" }, derating: { type: "number", description: "전지 실사용 비율 (기본 0.8)" }
     } } } },
     run: async (input, context) => {
-      const Load = z.object({ ref: z.string().min(1).max(16), currentMa: z.number().min(0).max(20000), basis: z.enum(["card_typical", "card_max", "datasheet", "measured", "assumed"]) }).strict();
-      const { projectId: id, budget } = z.object({ projectId: z.string().uuid(), budget: z.object({ source: z.object({ kind: z.enum(["usb", "battery", "adapter"]), part: z.string().max(60).optional(), capacityMah: z.number().min(1).max(100000).nullable().optional(), voltage: z.number().min(1).max(24), maxCurrentMa: z.number().min(1).max(100000).nullable().optional(), cells: z.number().int().min(1).max(6).optional() }).strict(), rails: z.array(z.object({ name: z.string().min(1).max(30), voltage: z.number().min(1).max(24), from: z.string().min(1).max(80), fromRef: z.string().min(1).max(16).optional(), refs: z.array(z.string().min(1).max(16)).max(16) }).strict()).max(4).optional(), modes: z.array(z.object({ name: z.string().min(1).max(30), dutyPct: z.number().min(0).max(100), loads: z.array(Load).max(20) }).strict()).min(1).max(6), regulatorEfficiency: z.number().min(0.3).max(1), derating: z.number().min(0.3).max(1), result: z.unknown().optional() }).strict() }).strict().parse(input) as { projectId: string; budget: PowerInput & { result?: unknown } };
+      const Load = z.object({ ref: z.string().min(1).max(16), currentMa: z.number().min(0).max(100000), basis: z.enum(["card_typical", "card_max", "datasheet", "measured", "assumed"]) }).strict();
+      const { projectId: id, budget } = z.object({ projectId: z.string().uuid(), budget: z.object({ source: z.object({ kind: z.string().trim().min(1).max(60).transform(powerKind), part: z.string().max(120).optional(), capacityMah: z.number().min(1).max(100000).nullable().optional(), voltage: z.number().min(1).max(24), maxCurrentMa: z.number().min(1).max(100000).nullable().optional(), cells: z.number().int().min(1).max(6).optional() }).strict(), rails: z.array(z.object({ name: z.string().min(1).max(60), voltage: z.number().min(1).max(24), from: z.string().min(1).max(80), fromRef: z.string().min(1).max(16).optional(), refs: z.array(z.string().min(1).max(16)).max(MAX_COMPONENTS) }).strict()).max(MAX_RAILS).optional(), modes: z.array(z.object({ name: z.string().min(1).max(60), dutyPct: z.number().min(0).max(100), loads: z.array(Load).max(MAX_COMPONENTS) }).strict()).min(1).max(MAX_POWER_MODES), regulatorEfficiency: z.number().min(0.3).max(1), derating: z.number().min(0.3).max(1), result: z.unknown().optional() }).strict() }).strict().parse(input) as { projectId: string; budget: PowerInput & { result?: unknown } };
       const project = await ownedProject(id, context);
       const { result: _ignored, ...clean } = budget; void _ignored;
       const problems = checkPower(clean, project);
@@ -1678,8 +1688,8 @@ TOOLS.push(
     description: "장치가 여럿인 설계면 테스트마다 unit을 적어 장치마다 혼자 하는 테스트와, 서로 이은 뒤의 테스트(link)를 따로 둔다(혼자 하는 테스트의 stage가 link보다 앞). 설계도 단계마다 업로드 후 확인할 테스트를 만든다: 준비(setup), 할 일(do), 기대(시리얼에 찍힐 줄 serial, 눈으로 볼 것 observe, 멀티미터로 잴 값 measure min~max). 사용자는 대시보드 '테스트' 탭에서 보드별 업로드 안내(get_project uploadGuide)를 보고 결과를 보낸다. 결과가 와도 자동으로 통과가 되지 않는다. 기존 결과는 같은 id면 유지된다.",
     inputSchema: { type: "object", required: ["projectId", "cases"], properties: { projectId, cases: { type: "array", items: { type: "object", required: ["id", "stage", "title", "setup", "do", "expect"], properties: { id: { type: "string", description: "영문 id (예: t1-led)" }, stage: { type: "integer" }, title: { type: "string" }, unit: { type: "string", description: "장치가 여럿인 설계에서 꼭 적는다: 어느 장치의 테스트인지(장치 id), 장치끼리 이은 뒤의 테스트면 link" }, setup: { type: "string" }, do: { type: "string" }, expect: { type: "object", properties: { serial: { type: "array", items: { type: "string" } }, observe: { type: "string" }, measure: { type: "object", required: ["what", "min", "max", "unit"], properties: { what: { type: "string" }, min: { type: "number" }, max: { type: "number" }, unit: { type: "string" } } } } } } } } } },
     run: async (input, context) => {
-      const Case = z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/), stage: z.number().int().min(1).max(20), title: z.string().min(1).max(80), unit: z.string().regex(/^[a-z][a-z0-9_]{0,23}$/).optional(), setup: z.string().min(1).max(300), do: z.string().min(1).max(300), expect: z.object({ serial: z.array(z.string().min(1).max(80)).max(6).optional(), observe: z.string().max(200).optional(), measure: z.object({ what: z.string().min(1).max(80), min: z.number(), max: z.number(), unit: z.string().min(1).max(8) }).strict().optional() }).strict().refine((e) => e.serial?.length || e.observe || e.measure, "기대 결과(serial·observe·measure) 중 하나는 있어야 해요") }).strict();
-      const { projectId: id, cases } = z.object({ projectId: z.string().uuid(), cases: z.array(Case).min(1).max(30) }).strict().parse(input) as { projectId: string; cases: TestCase[] };
+      const Case = z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/), stage: z.number().int().min(1).max(99), title: z.string().min(1).max(80), unit: z.string().regex(/^[a-z][a-z0-9_]{0,23}$/).optional(), setup: z.string().min(1).max(600), do: z.string().min(1).max(600), expect: z.object({ serial: z.array(z.string().min(1).max(200)).max(24).optional(), observe: z.string().max(400).optional(), measure: z.object({ what: z.string().min(1).max(80), min: z.number(), max: z.number(), unit: z.string().min(1).max(24) }).strict().optional() }).strict().refine((e) => e.serial?.length || e.observe || e.measure, "기대 결과(serial·observe·measure) 중 하나는 있어야 해요") }).strict();
+      const { projectId: id, cases } = z.object({ projectId: z.string().uuid(), cases: z.array(Case).min(1).max(MAX_TEST_CASES) }).strict().parse(input) as { projectId: string; cases: TestCase[] };
       const project = await ownedProject(id, context);
       if (new Set(cases.map((c) => c.id)).size !== cases.length) throw new ToolError("테스트 id가 중복돼요");
       const bad = cases.filter((c) => c.expect.measure && c.expect.measure.min > c.expect.measure.max).map((c) => c.id);
@@ -1826,6 +1836,8 @@ TOOLS.push(
         actions: { type: "array", description: "이 단계의 동작을 구조로 적는다(강력 권장). 서버가 하우징 계획의 고정 방법, 단계 순서, 사람의 준비물과 대조해 다른 것을 알려 준다(저장은 된다). 납땜·전선만 있는 단계도 적는다.", items: { type: "object", additionalProperties: false, required: ["kind", "target"], properties: { kind: { type: "string", description: "아래 말이면 그 검사를 해 주고, 다른 말(예: 구부리기, 감기)도 된다. dry_fit 붙이기 전에 대 보기 · cut 가공(기성품·판에 구멍 뚫기, 자르기. 부품을 넣기 전에 하고 도구에 칼·송곳·드릴을 적는다) · place 놓기·꽂기 · join 고정하기 · wire 선 잇기 · solder 납땜 · close 덮기(이 뒤로 안쪽에 손이 안 닿음) · flash 펌웨어 올리기 · measure 재기" }, target: { type: "string", description: "다루는 것: parts의 ref 또는 하우징 부위 id" }, onto: { type: "string", description: "어디에: 부품 ref, 하우징 부위 id, 또는 base" }, method: { type: "string", description: "join이면 적는다. screw·heat_insert·snap·magnet·tape·glue·slot·sew·velcro·header·breadboard·connector·solder·rest, 또는 자유롭게(예: 케이블타이). 하우징 계획(set_housing_plan)의 join과 맞춘다" }, tools: { type: "array", items: { type: "string" }, description: "이 동작의 도구 (예: 십자드라이버). 없으면 빈 배열" }, consumables: { type: "array", items: { type: "string" }, description: "소모품과 규격 (예: M3×8 나사 2개, 양면테이프). 없으면 빈 배열" } } } },
         requires: { type: "array", items: { type: "integer" }, description: "먼저 끝나 있어야 하는 단계 번호(1부터). 자기보다 앞 단계만" },
         unit: { type: "string", description: "장치가 여럿인 설계에서 꼭 적는다: 이 단계가 다루는 장치 id, 장치끼리 잇는 단계면 link. 장치마다 혼자 확인하는 단계가 link 단계보다 먼저 와야 한다" },
+        keep: { type: "boolean", description: "선택. 그대로 두기: true면 '만들기' 화면이 이 단계를 선 한 가닥씩 나누거나 서버의 글로 바꾸지 않고 쓴 그대로 보인다" },
+        easy: { type: "array", items: { type: "string" }, description: "선택. 처음 하는 사람을 위한 쉬운 순서. 한 줄에 동작 하나, 30줄까지" },
         prepared: { type: "boolean", description: "선택. 미리 해 둔 단계면 true (예: 납땜을 끝내 둔 부품). 작업대에서 '미리 해 뒀어요'로 바로 넘어갈 수 있다" },
         cards: { type: "array", items: { type: "object", additionalProperties: false, required: ["symptom", "check", "expected", "ifNot"], properties: { symptom: { type: "string" }, check: { type: "string", description: "멀티미터 모드·측정 위치까지 구체적으로" }, expected: { type: "string" }, ifNot: { type: "string" } } } },
         ops: { type: "array", description: "선택. 3D 작업대에서 연출할 추가 동작. 납땜 연결이면 어느 핀을 납땜하는지(solder), 리드 자르기(trim), 확인(check: look·continuity·power_on). 없으면 place·wires로만 연출하고, 연결 방식이 solder/perfboard/pcb면 전선 양 끝을 납땜으로 보여준다.", items: { type: "object", required: ["op"], properties: {
@@ -1959,7 +1971,7 @@ TOOLS.push(
   },
   {
     name: "record_part_source", title: "부품 출처 기록",
-    description: "웹 검색이나 사용자가 준 링크로 찾은 부품의 살 곳을 회로 부품(ref)에 기록한다. 살 곳은 한국에서 주문할 수 있는 가게의 상품 주소여야 한다(디바이스마트, 엘레파츠, 아이씨뱅큐, 메카솔루션, 네이버 스마트스토어, 쿠팡. 그 밖의 가게는 상품 값이 보일 때만). 검색 결과 쪽이나 제조사 설명서·위키·데이터시트 주소는 살 곳으로 받지 않는다: 자료로 남기려면 kind를 datasheet로 보낸다. 가격은 검색 시점 기준이다. 실제로 확인한 링크만 기록한다. 준비하기 탭은 국내 가게의 주소만 살 곳으로 보여 준다(사람이 해외에서 사겠다고 했을 때만 해외 가게를 권한다). 살 곳을 찾지 못했으면 \"링크는 준비하기 탭에 있어요\"라고 말하지 않는다.",
+    description: "웹 검색이나 사용자가 준 링크로 찾은 부품의 살 곳을 회로 부품(ref)에 기록한다. 살 곳은 상품 하나의 주소다. 국내 가게(디바이스마트, 엘레파츠, 아이씨뱅큐, 메카솔루션, 네이버 스마트스토어, 쿠팡)를 먼저 찾고, 국내에 없거나 많이 비싸면 해외 가게(알리익스프레스, 디지키, 마우저, 아마존, 에이다프루트 등)도 기록한다. 처음 보는 가게는 price에 값을 넣는다. 해외 값은 그 나라 돈 그대로 적는다(예: US$12.50). 검색 결과 쪽이나 제조사 설명서·위키·데이터시트 주소는 살 곳으로 받지 않는다: 자료로 남기려면 kind를 datasheet로 보낸다. 가격은 검색 시점 기준이다. 실제로 확인한 링크만 기록한다. 준비하기 탭은 해외 가게에 '해외'라고 적고 원화 합계에는 넣지 않는다. 사람이 체크리스트에서 '국내에서만 살게요'를 골랐으면 해외 주소는 자료로만 남는다. 살 곳을 찾지 못했으면 \"링크는 준비하기 탭에 있어요\"라고 말하지 않는다.",
     inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "ref", "url", "title"], properties: { projectId, ref: { type: "string", description: "회로 부품 ref (예: U1, S1). 회로 제출 전이면 임시 이름도 가능" }, url: { type: "string", description: "출처 링크 (http/https)" }, title: { type: "string", description: "상품명 또는 문서 제목" }, price: { type: "string", description: "보인 가격과 통화만 (예: 3,900원). 날짜나 다른 말을 붙이지 않는다. 아는 가게가 아니면 꼭 넣는다" }, kind: { type: "string", enum: ["shop", "datasheet"], description: "shop(기본) = 살 곳, datasheet = 자료(데이터시트·설명서). 자료는 장바구니에 쓰지 않는다" }, options: { type: "array", maxItems: 4, items: { type: "string" }, description: "장바구니에 담을 때 골라야 하는 옵션 값. 상품 페이지의 옵션 칸 순서대로, 페이지에 적힌 말 그대로 (예: [\"3.3V\", \"핀헤더 포함\"]). 옵션이 없는 상품이면 생략" }, packQty: { type: "number", description: "이 상품 하나에 든 개수 (10개입이면 10). 한 개씩 파는 상품이면 생략" }, note: { type: "string", description: "전압·핀 호환성, 대체품 등 메모" } } },
     run: async (input, context) => {
       const { projectId: id, ref, url, title, price, note, options, packQty, kind } = z.object({ kind: z.enum(["shop", "datasheet"]).default("shop"), projectId: z.string().uuid(), ref: z.string().min(1).max(40), url: z.string().url().max(600).refine((value) => /^https?:\/\//.test(value), "http/https 링크만 기록해요"), title: z.string().min(1).max(200), price: z.string().max(60).optional(), note: z.string().max(500).default(""), options: z.array(z.string().trim().min(1).max(80)).max(4).optional(), packQty: z.number().int().min(1).max(10000).optional() }).strict().parse(input);
@@ -1967,9 +1979,9 @@ TOOLS.push(
       // 살 곳은 가게의 상품 주소만 받는다. 설명서·검색 결과 쪽을 살 곳으로 적으면 준비 화면이 사람을 가게가 아닌 곳으로 보낸다.
       const found = sourceKind(url, price);
       const doc = kind === "datasheet";
-      if (!doc && found !== "shop") throw new ToolError(found === "doc" ? "이 주소는 가게가 아니라 설명서·자료예요. 살 곳으로 기록하지 않았어요. 한국 가게(디바이스마트, 엘레파츠, 아이씨뱅큐, 메카솔루션, 네이버 스마트스토어, 쿠팡)의 상품 주소를 찾아 다시 기록하거나, 자료로 남기려면 kind를 datasheet로 보내 주세요."
+      if (!doc && found !== "shop") throw new ToolError(found === "doc" ? "이 주소는 가게가 아니라 설명서·자료예요. 살 곳으로 기록하지 않았어요. 가게의 상품 주소를 찾아 다시 기록하거나, 자료로 남기려면 kind를 datasheet로 보내 주세요."
         : found === "search" ? "이 주소는 검색 결과 쪽이에요. 상품 하나의 주소를 기록해 주세요. 찾지 못했으면 기록하지 않고, 사용자에게 찾지 못했다고 말해 주세요."
-        : "아는 가게의 주소가 아니고 값도 없어서 살 곳으로 기록하지 않았어요. 상품 쪽에 보인 값을 price에 넣어 다시 기록하거나, 한국 가게의 상품 주소를 찾아 주세요.");
+        : "아는 가게의 주소가 아니고 값도 없어서 살 곳으로 기록하지 않았어요. 상품 쪽에 보인 값을 price에 넣어 다시 기록해 주세요.");
       const updated = await mutateProject(id, (p) => {
         const w = workflowFor(p);
         const now = new Date().toISOString();
@@ -1983,8 +1995,10 @@ TOOLS.push(
       const list = partsList(updated);
       const landed = list.rows.find((r) => r.sources.some((x) => x.url === url));
       const where = doc ? "" : landed ? (landed.ref === ref ? "" : ` 살 것 목록의 '${landed.name}' 줄에 붙였어요.`) : ` 그런데 '${ref}'가 살 것 목록의 어느 줄인지 알 수 없어 '그 밖에 찾아 둔 구매처'에 두었어요. ref에 회로의 부품 이름(${(updated.build?.blueprint.components ?? []).slice(0, 12).map((c) => c.ref).join(", ") || "아직 회로 없음"})을 넣거나, title을 설계도의 부품 이름과 같게 적어 다시 기록해 주세요.`;
+      const domesticOnly = workflowFor(updated).profile.extras?.overseasOrder === "domestic_only";
+      const abroad = doc || !isOverseasUrl(url) ? "" : domesticOnly ? " 해외 가게인데 사용자가 '국내에서만 살게요'를 골라서 준비하기에는 살 곳으로 보이지 않아요. 국내 가게를 찾거나, 해외에서 사도 되는지 물어 주세요." : " 해외 가게라 준비하기에 '해외'로 보여요. 배송비·관세·배송 기간은 확인하지 못했으니 사용자에게 말해 주세요.";
       const leftText = doc ? "" : unsourcedText(updated) || " 살 것마다 상품을 다 찾았어요.";
-      return stored(updated, context, doc ? `${ref}의 자료를 기록했어요. 살 곳은 아직 없어요.` : `${ref} 출처를 기록했어요. 가격·재고는 구매 전 다시 확인해야 해요.${where}${leftText}`);
+      return stored(updated, context, doc ? `${ref}의 자료를 기록했어요. 살 곳은 아직 없어요.` : `${ref} 출처를 기록했어요. 가격·재고는 구매 전 다시 확인해야 해요.${abroad}${where}${leftText}`);
     }
   },
   {

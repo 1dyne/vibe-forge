@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { contractHeader, contractTs } from "../contract";
 import { boardCatalogId, boardFlashFor, detectVersion, sketchFor } from "../firmware-flash";
 import type { FirmwarePlatform, LocalProject, PinAssignment } from "../project-types";
-import { UPLOAD_LABEL, contractFor, hasUnits, instanceConfig, linksOf, unitsOf, type DesignUnit } from "../units";
+import { codeLang, pinsExt, platformLabel, roleLabel } from "../firmware-kinds";
+import { uploadLabel, contractFor, hasUnits, instanceConfig, linksOf, unitsOf, type DesignUnit } from "../units";
 import { unitFiles } from "../units-linux";
 import { workflowFor } from "../workflow";
 import { CodeError, getFile, writeFile } from "./ops";
@@ -29,7 +30,7 @@ export const platformOf = (project: Pick<LocalProject, "build">) => project.buil
 /** 회로가 정한 핀 값을 코드에 쓰는 모양으로(아날로그 입력은 A0처럼) */
 export const pinToken = (pin: PinAssignment, platform: FirmwarePlatform = "arduino") => (platform === "arduino" && pin.role === "analog_input" ? `A${pin.pin}` : String(pin.pin));
 export const pinSymbol = (pin: PinAssignment) => `PIN_${identifier(pin.symbol)}`;
-export const pinsFileFor = (project: Pick<LocalProject, "build">) => (platformOf(project) === "arduino" ? PINS_FILE : PINS_FILE.replace(/\.h$/, ".py"));
+export const pinsFileFor = (project: Pick<LocalProject, "build">) => PINS_FILE.replace(/\.h$/, `.${pinsExt(platformOf(project))}`);
 
 // ─── 장치마다의 자리 ───────────────────────────────────────────────
 
@@ -49,7 +50,7 @@ export function scopesOf(project: Pick<LocalProject, "build">): CodeScope[] {
   return unitsOf(blueprint).map((unit) => {
     const dir = `units/${unit.id}/`;
     // 리눅스 장치는 핀을 쓸 때만 핀 파일을 둔다(카메라·USB만 쓰는 컴퓨터가 많다)
-    const pinsFile = unit.platform === "arduino" ? `${dir}dalgrak_pins.h` : unit.platform === "linux" && !unit.firmware.pinAssignments.length ? null : `${dir}dalgrak_pins.py`;
+    const pinsFile = unit.platform === "linux" && !unit.firmware.pinAssignments.length ? null : `${dir}dalgrak_pins.${pinsExt(unit.platform)}`;
     return { unit, dir, multi: true, pins: unit.firmware.pinAssignments, platform: unit.platform, pinsFile, step: setupStepName(project) };
   });
 }
@@ -60,14 +61,15 @@ export const inScope = (scope: CodeScope, path: string) => !scope.multi || path.
 /** 이 장치를 달그락 안에서 컴파일할 수 있나. 못 하면 이유(사람과 AI에게 그대로 보인다) */
 export function compileNote(scope: CodeScope): { compilable: boolean; code: "linux" | "not_arduino" | null; why: string | null } {
   const { unit } = scope;
-  if (scope.platform === "linux") return { compilable: false, code: "linux", why: `${unit.name}(${unit.board})는 리눅스 컴퓨터라 컴파일하지 않아요. 보드에 구워 넣는 펌웨어가 아니라, 리눅스 위에서 파이썬 프로그램을 그대로 돌리기 때문이에요. ${scope.multi ? `만들기 탭의 '${scope.step ?? "설정 넣기"}' 단계에서 파일 하나를 받아 기기로 옮겨 돌려요(${UPLOAD_LABEL[unit.upload.method]}).` : `만들기 탭의 '${scope.step ?? "설정 넣기"}' 단계에서 파일 하나를 받아 기기로 옮겨 돌려요.`} 달그락 서버는 이 프로그램을 실행하지 않아요.` };
+  if (scope.platform === "linux") return { compilable: false, code: "linux", why: `${unit.name}(${unit.board})는 리눅스 컴퓨터라 컴파일하지 않아요. 보드에 구워 넣는 펌웨어가 아니라, 리눅스 위에서 파이썬 프로그램을 그대로 돌리기 때문이에요. ${scope.multi ? `만들기 탭의 '${scope.step ?? "설정 넣기"}' 단계에서 파일 하나를 받아 기기로 옮겨 돌려요(${uploadLabel(unit.upload.method)}).` : `만들기 탭의 '${scope.step ?? "설정 넣기"}' 단계에서 파일 하나를 받아 기기로 옮겨 돌려요.`} 달그락 서버는 이 프로그램을 실행하지 않아요.` };
   if (scope.platform === "micropython") return { compilable: false, code: "not_arduino", why: `${scope.multi ? `${unit.name}의 ` : "이 "}펌웨어는 파이썬(MicroPython)이라 컴파일하지 않아요. 묶음을 내려받아 보드에 그대로 복사해 올려요.` };
+  if (scope.platform !== "arduino") return { compilable: false, code: "not_arduino", why: `${scope.multi ? `${unit.name}의 ` : "이 "}코드 방식 '${platformLabel(scope.platform)}'은 달그락이 컴파일하지 못해요. 묶음을 내려받아 그 도구로 만들고 올려요.` };
   return { compilable: true, code: null, why: null };
 }
 
 // ─── 설계의 지문 ───────────────────────────────────────────────────
 
-const contractPart = (c: LocalProject["dataContract"]) => (c ? { transport: c.transport, format: c.format, baud: c.baud, messages: c.messages } : null);
+const contractPart = (c: LocalProject["dataContract"]) => (c ? { transport: c.transport, format: c.format, baud: c.baud, messages: c.messages, ...(c.description ? { description: c.description } : {}) } : null);
 
 export function designBasis(project: LocalProject, at = new Date().toISOString()): DesignBasis {
   const blueprint = project.build?.blueprint;
@@ -121,7 +123,6 @@ export function changedAspects(meta: Pick<CodeSpaceMeta, "basis">, project: Loca
 
 // ─── 서버가 만드는 파일 ────────────────────────────────────────────
 
-const ROLE: Record<PinAssignment["role"], string> = { digital_input: "디지털 입력", analog_input: "아날로그 입력", digital_output: "디지털 출력", pwm_output: "PWM 출력", servo: "서보" };
 const oneLine = (text: string) => text.replace(/[\r\n]+/g, " ").replace(/\*\//g, "* /").slice(0, 120);
 
 /** 핀 정의 파일. 회로가 바뀌면 서버가 이 파일을 다시 만든다. scope를 주면 그 장치의 보드 기준이다 */
@@ -137,10 +138,10 @@ export function pinsFileContent(project: LocalProject, scope: CodeScope | undefi
     `보드: ${oneLine(board)}${!pins.length ? "" : ` · ${approved ? "확정한 회로의 핀이에요" : "아직 확정하지 않은 회로의 핀이에요. 바뀔 수 있어요"}`}`,
     ...(scope.multi ? [`이 번호는 ${oneLine(unit.name)}(${unit.id}) 보드 기준이에요. 다른 장치의 핀 파일과 섞어 쓰지 않아요.`] : [])
   ];
-  if (platform !== "arduino") {
-    return [...head.map((l) => `# ${l}`), "", ...pins.map((p) => `${pinSymbol(p)} = ${pinToken(p, platform)}  # ${ROLE[p.role]} · ${oneLine(p.symbol)}`), ...(pins.length ? [] : ["# 회로에 아직 핀 배치가 없어요."]), ""].join("\n");
+  if (codeLang(platform) === "python" || codeLang(platform) === "text") {
+    return [...head.map((l) => `# ${l}`), "", ...pins.map((p) => `${pinSymbol(p)} = ${pinToken(p, platform)}  # ${roleLabel(p.role)} · ${oneLine(p.symbol)}`), ...(pins.length ? [] : ["# 회로에 아직 핀 배치가 없어요."]), ""].join("\n");
   }
-  return [...head.map((l) => `// ${l}`), "#pragma once", "", `#define DALGRAK_BOARD "${oneLine(board).replace(/["\\]/g, "")}"`, ...pins.map((p) => `#define ${pinSymbol(p)} ${pinToken(p)} // ${ROLE[p.role]} · ${oneLine(p.symbol)}`), ...(pins.length ? [] : ["// 회로에 아직 핀 배치가 없어요."]), ""].join("\n");
+  return [...head.map((l) => `// ${l}`), "#pragma once", "", `#define DALGRAK_BOARD "${oneLine(board).replace(/["\\]/g, "")}"`, ...pins.map((p) => `#define ${pinSymbol(p)} ${pinToken(p, platform)} // ${roleLabel(p.role)} · ${oneLine(p.symbol)}`), ...(pins.length ? [] : ["// 회로에 아직 핀 배치가 없어요."]), ""].join("\n");
 }
 
 export type GeneratedFile = { path: string; content: string; note: string; kind: "pins" | "contract" | "setup" };
@@ -174,7 +175,7 @@ export function generatedFiles(project: LocalProject, scope: CodeScope): Generat
 
 /** 실행 안내(run-guide)에 넘기는 장치 목록. 장치를 따로 적지 않은 프로젝트는 빈 배열 */
 export function runUnits(project: Pick<LocalProject, "build">): RunUnit[] {
-  return scopesOf(project).filter((s) => s.multi).map((s) => ({ id: s.unit.id, name: s.unit.name, dir: s.dir, platform: s.platform, how: UPLOAD_LABEL[s.unit.upload.method], step: s.step }));
+  return scopesOf(project).filter((s) => s.multi).map((s) => ({ id: s.unit.id, name: s.unit.name, dir: s.dir, platform: s.platform, how: uploadLabel(s.unit.upload.method), step: s.step }));
 }
 
 function readme(project: LocalProject, space: CodeSpace): string {
@@ -256,10 +257,10 @@ function unitStartFiles(project: LocalProject, scope: CodeScope): Seed[] {
       if (generated.has(path) || out.some((f) => f.path === path)) continue;
       out.push({ path, content: /\.ino$/i.test(file.name) && sketch!.source === "build" ? adoptPinsHeader(file.content, scope.pins) : file.content, note: `달그락이 만든 ${unit.name}의 펌웨어` });
     }
-  } else if (scope.platform === "micropython") {
+  } else if (scope.platform !== "linux") {
     for (const a of project.build?.artifacts ?? []) {
       const name = a.filename.split("/").pop() ?? a.filename;
-      if (a.kind !== "firmware" || a.unitId !== unit.id || !/\.py$/i.test(name) || generated.has(`${dir}${name}`) || out.some((f) => f.path === `${dir}${name}`)) continue;
+      if (a.kind !== "firmware" || a.unitId !== unit.id || (scope.platform === "micropython" && !/\.py$/i.test(name)) || generated.has(`${dir}${name}`) || out.some((f) => f.path === `${dir}${name}`)) continue;
       out.push({ path: `${dir}${name}`, content: a.content, note: `달그락이 만든 ${unit.name}의 펌웨어` });
     }
   }
@@ -297,7 +298,7 @@ export function seedFiles(project: LocalProject): Seed[] {
       out.push({ path: `firmware/${file.name}`, content: /\.ino$/i.test(file.name) && sketch!.source === "build" ? adoptPinsHeader(file.content, pinsOf(project)) : file.content, note: "달그락이 만든 펌웨어" });
     }
   } else {
-    const main = (project.build?.artifacts ?? []).find((a) => a.kind === "firmware" && /\.py$/i.test(a.filename));
+    const main = (project.build?.artifacts ?? []).find((a) => a.kind === "firmware" && /\.(py|c|txt)$/i.test(a.filename));
     if (main) out.push({ path: `firmware/${main.filename}`, content: main.content, note: "달그락이 만든 펌웨어" });
   }
   return out;
@@ -367,7 +368,7 @@ const CONTRACT_USE = /contract(_[a-z0-9_]+)?\.(h|ts|py)|["'/]contract["']|\bimpo
 /** 설계 조각을 쓰는 파일 */
 export function usesOf(space: Pick<CodeSpace, "files">, project: LocalProject): CodeSpaceMeta["uses"] {
   const scopes = scopesOf(project);
-  const generated = new Set([PINS_FILE, PINS_FILE.replace(/\.h$/, ".py"), CONTRACT_H, CONTRACT_TS, ...scopes.flatMap((s) => generatedFiles(project, s).map((f) => f.path))]);
+  const generated = new Set([PINS_FILE, PINS_FILE.replace(/\.h$/, ".py"), PINS_FILE.replace(/\.h$/, ".txt"), CONTRACT_H, CONTRACT_TS, ...scopes.flatMap((s) => generatedFiles(project, s).map((f) => f.path))]);
   const pins: string[] = [];
   const contract: string[] = [];
   for (const file of space.files) {
@@ -386,7 +387,7 @@ export function usesOf(space: Pick<CodeSpace, "files">, project: LocalProject): 
 export function firmwareMain(space: Pick<CodeSpace, "files">, dir?: string): CodeSpaceMeta["firmware"] {
   const files = dir ? space.files.filter((f) => f.path.startsWith(dir)) : space.files;
   const inos = files.filter((f) => /\.ino$/i.test(f.path)).sort((a, b) => Number(b.path.startsWith("firmware/")) - Number(a.path.startsWith("firmware/")) || b.updatedAt.localeCompare(a.updatedAt));
-  const main = inos[0] ?? files.find((f) => /(^|\/)main\.py$/.test(f.path)) ?? (dir ? files.find((f) => f.path === `${dir}dalgeurak_app.py`) : undefined) ?? null;
+  const main = inos[0] ?? files.find((f) => /(^|\/)main\.py$/.test(f.path)) ?? files.find((f) => /^(firmware|units\/[^/]+)\/(main\.(c|cpp|rs)|code\.py)$/.test(f.path)) ?? (dir ? files.find((f) => f.path === `${dir}dalgeurak_app.py`) : undefined) ?? null;
   const about = main ? codeAbout(main.content) : null;
   return { main: main?.path ?? null, version: main ? detectVersion(main.content) : null, ...(about ? { about } : {}) };
 }

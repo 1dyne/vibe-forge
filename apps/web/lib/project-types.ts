@@ -55,14 +55,16 @@ export type ChatMessage = {
   by?: "jo";
 };
 
-export type ConnectionKind = "builtin" | "socket" | "qwiic" | "grove" | "breadboard" | "solder";
+/** 아는 방식: builtin·socket·qwiic·grove·breadboard·solder. 그 밖의 방식(커넥터, 나사 단자)도 적힌 그대로 둔다 */
+export type ConnectionKind = string;
 // arduino → .ino, micropython → main.py for Pico, linux → Python for Raspberry Pi (Linux).
-export type FirmwarePlatform = "arduino" | "micropython" | "linux";
+/** 아는 방식: arduino·micropython·linux. 그 밖의 방식(ESP-IDF, CircuitPython)도 적힌 그대로 둔다(lib/firmware-kinds.ts) */
+export type FirmwarePlatform = string;
 export type CircuitComponent = { ref: string; type: string; valueOrModel: string; reason: string; connection?: ConnectionKind; catalogId?: string };
 // Rough outer form for the 3D mockup, in mm, origin at the floor centre.
 export type ShapePart = { name: string; primitive: "box" | "sphere" | "cylinder" | "cone"; size: [number, number, number]; position: [number, number, number]; color?: string };
 export type CircuitNet = { name: string; kind: "power" | "ground" | "signal"; members: string[] };
-export type PinAssignment = { symbol: string; pin: number; role: "digital_input" | "analog_input" | "digital_output" | "pwm_output" | "servo" };
+export type PinAssignment = { symbol: string; pin: number; /** 아는 쓰임은 lib/firmware-kinds.ts의 PIN_ROLES. 그 밖의 쓰임(i2c_sda, i2s_bck, 터치)도 적힌 그대로 둔다 */ role: string };
 
 export type BuildBlueprint = {
   title: string;
@@ -71,6 +73,8 @@ export type BuildBlueprint = {
   components: CircuitComponent[];
   nets: CircuitNet[];
   enclosure: { widthMm: number; depthMm: number; heightMm: number; wallMm: number };
+  /** 크기를 아직 정하지 않았다. enclosure는 자리만 채운 값이라 크기로 보이지 않는다 */
+  sizeUnknown?: true;
   firmware: { platform: FirmwarePlatform; behavior: string; pinAssignments: PinAssignment[]; loopSteps: string[] };
   assumptions: string[];
   humanChecks: string[];
@@ -331,6 +335,8 @@ export type AssemblyStep = { title: string; action: string; place: string[]; wir
   prepared?: boolean;
   /** 처음인 사람을 위한 아주 쉬운 순서. 한 줄에 동작 하나, 작업대에서 체크하며 따라 한다 */
   easy?: string[];
+  /** 그대로 두기: 만들기 화면이 이 단계를 한 가닥씩 나누거나 서버의 글로 바꾸지 않는다 */
+  keep?: boolean;
   /** 구조화된 동작: 무엇을·어디에·어떤 방법으로·어떤 도구로. 서버가 하우징 계획과 준비물에 대조한다 (assembly-plan.ts) */
   actions?: import("./assembly-plan").AssemblyAction[];
   /** 먼저 끝나 있어야 하는 단계 번호(1부터) */
@@ -362,12 +368,12 @@ export type ActivityEntry = { id: string; at: string; source: "tool" | "claude" 
 export type BuildPlan = {
   track: "software" | "hardware" | "both";
   summary: string;
-  board: { choice: "arduino" | "raspberry_pi" | "pico" | "esp32" | "nuboard" | "nu40" | "nu87" | "other"; model: string; why: string; alternatives: string; catalogId?: string };
-  connection: { method: "solder" | "qwiic" | "grove" | "breadboard" | "perfboard" | "pcb" | "socket" | "mixed"; why: string };
+  board: { /** 아는 계열은 lib/workbench.ts의 BOARD. 그 밖의 보드도 적힌 그대로 */ choice: string; model: string; why: string; alternatives: string; catalogId?: string };
+  connection: { method: string; why: string };
   // Board selection STEP 1 and STEP 3 (see the guide): inputs/outputs and the pre-purchase checks.
-  io?: { inputs: string[]; outputs: string[]; wireless: "none" | "bluetooth" | "wifi" | "both" };
+  io?: { inputs: string[]; outputs: string[]; wireless: string };
   preBuyChecks?: Array<{ item: string; status: "confirmed" | "unknown"; source: string }>;
-  modules: Array<{ function: string; part: string; why: string; connection: string; whereToBuy: string; searchKeyword: string; estPriceKRW: number | null; difficulty: "쉬움" | "보통" | "어려움"; grade?: import("./scope").PriceBand;
+  modules: Array<{ function: string; part: string; why: string; connection: string; whereToBuy: string; searchKeyword: string; estPriceKRW: number | null; difficulty: string; grade?: import("./scope").PriceBand;
     /** 같은 부품을 몇 개 쓰는지(기본 1). estPriceKRW는 한 개 값이고 합계는 서버가 곱한다 */
     qty?: number }>;
   /** 한 프로젝트가 여러 덩어리로 이루어질 때(같은 센서 노드 6개 + 받는 쪽, 리눅스 컴퓨터 + 모터 보드): 덩어리마다 몇 개인지, 무슨 일을 하는지, 서로 무엇으로 이어지는지(선·무선) */
@@ -494,7 +500,7 @@ export type HousingChoice = { options: HousingOption[]; order: HousingPath[]; re
 // 전원·배터리 수명 (명세서 2차 v0.1 §7). result는 서버가 다시 계산한다.
 export type PowerLoad = { ref: string; currentMa: number; basis: "card_typical" | "card_max" | "datasheet" | "measured" | "assumed" };
 export type PowerBudget = {
-  source: { kind: "usb" | "battery" | "adapter"; part?: string; capacityMah?: number | null; voltage: number;
+  source: { /** usb·battery·adapter. 다른 전원(태양광 등)은 적힌 이름 그대로 */ kind: string; part?: string; capacityMah?: number | null; voltage: number;
     /** 전원이 줄 수 있는 최대 전류 mA (충전기·어댑터 표기, 전지 방전 한계). 설계 검사의 전원 전류 합계에 쓴다 */ maxCurrentMa?: number | null;
     /** 전지를 몇 셀 직렬로 이었는지 (2셀 7.4V 팩이면 2). 2 이상이면 서버가 전용 충전기 안전 항목을 붙인다 */ cells?: number };
   /** 전원이 여러 갈래일 때(모터용 7.4V + 컴퓨터용 5V): 갈래마다 전압, 어디서 만드는지, 그 갈래에 물린 부품. 있으면 전지 쪽 전류를 갈래 전압으로 환산해 계산한다 */
