@@ -6,7 +6,7 @@ import type { ChatMessage } from "./project-types";
 // 조의 한 줄로 접힌다(펼치면 내용이 보인다). 모델에게 보내는 기록에는 그대로 들어간다(대화의 맥락이므로).
 // 화면(브라우저)과 테스트가 같이 읽는다.
 
-type Msg = Pick<ChatMessage, "id" | "role" | "text" | "createdAt" | "shared" | "auto" | "by" | "agent">;
+type Msg = Pick<ChatMessage, "id" | "role" | "text" | "createdAt" | "shared" | "auto" | "by" | "agent" | "behind" | "outcome">;
 
 /** 예전 기록: 체크리스트 저장이 사람의 말로 남던 때의 글머리 */
 const LEGACY_RECORD = /^(제작 체크리스트\n|제작 프로필을 알려드릴게요\.)/;
@@ -21,16 +21,32 @@ export function recordTitle(text: string, max = 34): string {
   return first.length > max ? `${first.slice(0, max - 1)}…` : first;
 }
 
-export type ChatRow<M extends Msg> = { kind: "message"; message: M } | { kind: "records"; id: string; records: M[] };
+/** of: 이 기록을 남긴 대장의 답(있으면 '바뀐 것 보기' 단추는 그 답 아래에 둔다) */
+export type ChatRow<M extends Msg> = { kind: "message"; message: M } | { kind: "records"; id: string; records: M[]; of?: string } | { kind: "behind"; id: string; last: M; items: M[] };
 
-/** 대화의 줄: 이어진 기록은 한 묶음으로 접는다 */
+/**
+ * 대화의 줄: 이어진 기록은 한 묶음으로 접는다.
+ *   - 뒤에서 한 일의 말(behind)은 대화에 하나하나 끼우지 않는다. 끝났을 때 한 줄로 보이고, 펼치면 그동안의 말이 있다.
+ *   - 내 말 바로 아래는 대장의 답 자리다. 답하면서 받아 적은 기록이 그 사이에 끼면 답 아래로 내린다(저장된 순서는 그대로 둔다).
+ */
 export function chatRows<M extends Msg>(messages: M[]): ChatRow<M>[] {
   const rows: ChatRow<M>[] = [];
   for (const m of messages) {
+    if (m.behind) { if (m.outcome) rows.push({ kind: "behind", id: `behind:${m.id}`, last: m, items: messages.filter((o) => o.behind === m.behind) }); continue; }
     if (!isJoRecord(m)) { rows.push({ kind: "message", message: m }); continue; }
     const last = rows[rows.length - 1];
     if (last?.kind === "records") last.records.push(m);
     else rows.push({ kind: "records", id: `jo:${m.id}`, records: [m] });
+  }
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (row.kind !== "message" || row.message.role !== "user") continue;
+    let at = i + 1;
+    while (at < rows.length && rows[at].kind !== "message") at++;
+    const answer = rows[at];
+    if (at === i + 1 || answer?.kind !== "message" || answer.message.role !== "assistant" || answer.message.auto) continue;
+    const between = rows.slice(i + 1, at).map((b) => (b.kind === "records" ? { ...b, of: answer.message.id } : b));
+    rows.splice(i + 1, between.length + 1, answer, ...between);
   }
   return rows;
 }

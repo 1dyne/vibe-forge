@@ -43,6 +43,12 @@ export type ChatMessage = {
   button?: boolean;
   /** 대장이 넘긴 일이 어느 작업 카드의 것인지. 대화를 카드별로 묶어 보여줄 때 쓴다 */
   cardTitle?: string;
+  /** 대장이 맡긴 일(뒤에서 도는 턴)이 남긴 말. 그 턴의 id. 대화에는 끝난 것 한 줄만 보이고 나머지는 그 안에 접힌다. lib/jo.ts */
+  behind?: string;
+  /** 맡긴 일이 끝났을 때 대화에 보이는 한 줄: 무엇이 끝났고 사람이 지금 할 수 있는 것 */
+  outcome?: string;
+  /** 답이 끝까지 오지 못했다. 여기까지 온 글은 text에 있고, 이것은 까닭이다. lib/turn-save.ts */
+  cut?: string;
   /** 연결 앱이 내 컴퓨터에서 코드 작업을 한 턴의 요약(명령 원문은 저장하지 않는다. lib/helper-activity.ts) */
   work?: import("./helper-activity").HelperWork;
   /** 웹 안의 AI가 이 턴에 한 일(도구 이름표와 됐는지만). 답 아래 '한 일 n가지'로 접어 둔다. lib/turn-progress.ts */

@@ -89,8 +89,10 @@ async function handlePOST(request: NextRequest) {
     // 분석이 없거나 설계 받기 전이면, 단추로 온 요청이라도 조립 설명서를 만들지 않는다.
     const analysisFirst = !!(project && input.instruction && !ideaBuildingDone(project));
     const instruction = !!input.instruction && !analysisFirst;
+    // 답이 놓일 자리: 방금 적은 그 말, 다시 보내기면 기록에 있는 같은 말
+    const askId = wrote ? saidId : project?.messages.filter((m) => (m.channel ?? "main") === input.channel && m.role === "user" && m.text === saidText).at(-1)?.id ?? null;
     if (path === "server") {
-      const started = await startServerTurn({ user: viewer.user, vault: viewer.vault, project, channel: input.channel, text: input.text, attach: `${attachText(files.ok)}${again}`, docs: docs.ok, images, redoOf: input.retry ? saidText : null, mode: input.mode ?? "work", instruction, analysisFirst, researchConsent: !!input.research && !!input.button, dashboardUrl: publicUrl(request, "/").toString() });
+      const started = await startServerTurn({ askId, user: viewer.user, vault: viewer.vault, project, channel: input.channel, text: input.text, attach: `${attachText(files.ok)}${again}`, docs: docs.ok, images, redoOf: input.retry ? saidText : null, mode: input.mode ?? "work", instruction, analysisFirst, researchConsent: !!input.research && !!input.button, dashboardUrl: publicUrl(request, "/").toString() });
       if ("status" in started) {
         // 설계 받기가 줄을 섰다: 누른 것은 대화에 남기고(누른 것 한 줄), 서버가 자리가 나면 스스로 시작한다. 화면은 프로젝트의 줄 선 상태를 보인다.
         if (started.queued && project) {
@@ -103,10 +105,10 @@ async function handlePOST(request: NextRequest) {
         if (project && instruction) project = (await getProject(project.id)) ?? project;
         return NextResponse.json({ error: started.error, code: started.code, balanceUsd: started.balanceUsd, project, ...(started.retryAfterSec ? { retryAfterSec: started.retryAfterSec, ahead: started.ahead ?? 0 } : {}) }, { status: started.status });
       }
-      return NextResponse.json({ jobId: started.job.id, project, path, analysisFirst });
+      return NextResponse.json({ jobId: started.job.id, askId, project, path, analysisFirst });
     }
-    const job = enqueueJob({ userId: viewer.user.id, projectId: project?.id ?? null, channel: input.channel, text: `${input.text}${attachText(files.ok)}${again}`, model: input.model ?? null, images, docs: docs.ok, redoOf: input.retry ? saidText : null });
-    return NextResponse.json({ jobId: job.id, project });
+    const job = enqueueJob({ userId: viewer.user.id, projectId: project?.id ?? null, channel: input.channel, text: `${input.text}${attachText(files.ok)}${again}`, model: input.model ?? null, images, docs: docs.ok, redoOf: input.retry ? saidText : null, askId });
+    return NextResponse.json({ jobId: job.id, askId, project });
   } catch (error) {
     if (error instanceof RelayError) return NextResponse.json({ error: error.message, code: error.code }, { status: 409 });
     throw error;

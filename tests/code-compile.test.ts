@@ -207,6 +207,18 @@ describe("스펙 5 · 펌웨어 컴파일: 도구와 화면 (가짜 컴파일러
     expect(last.problems[0]).toMatchObject({ file: ino, line: loopLine + 1 });
   });
 
+  it("도구가 멈춘 것은 '코드에 고칠 곳'으로 기록하지 않고, 원래 글을 AI에게 준다", async () => {
+    setCompileRunner(async (): Promise<RunResult> => ({ ok: false, log: "pod.ino.cpp:1: fatal error: opening dependency file /b/pod.d: Invalid argument", files: [], isolation: "test" }));
+    const a = await personWithCircuit("도구멈춤"); await a.tool("code_list", { projectId: a.projectId });
+    const r = await a.tool("code_compile", { projectId: a.projectId });
+    expect(r.isError).toBe(true); const text = r.content[0].text as string;
+    expect(text).toContain("코드 문제가 아니에요"); expect(text).toContain("opening dependency file"); expect(text).not.toContain("고칠 곳");
+    expect(JSON.stringify((await a.tool("code_list", { projectId: a.projectId })).structuredContent)).not.toContain('"ok":false');
+    // 줄을 짚지 못한 진짜 실패도 컴파일러의 글이 그대로 간다
+    setCompileRunner(async (): Promise<RunResult> => ({ ok: false, log: "Sketch uses 1500000 bytes\nSketch too big; see tips", files: [], isolation: "test" }));
+    const big = (await a.tool("code_compile", { projectId: a.projectId })).content[0].text as string; expect(big).toContain("컴파일러의 글:"); expect(big).toContain("Sketch too big; see tips");
+  });
+
   it("화면의 컴파일: 일 번호를 바로 받고, 결과는 본인만 읽는다. 오류에는 쉬운 말과 할 일이 붙는다", async () => {
     fakeCompiler();
     const a = await personWithCircuit("화면컴파일");

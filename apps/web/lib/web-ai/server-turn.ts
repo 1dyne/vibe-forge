@@ -1,11 +1,14 @@
+import { workflowFor } from "../workflow";
+import { nowBrief } from "../now-brief";
 import { awaitingFirstAnswers, gateState } from "../analysis";
 import { randomUUID } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import { parsePdf, type DocFile } from "../attach-rules";
 import { after } from "next/server";
-import { looseCreatedIn, openServerJob, pushJobEvent, putTurnAnswer, type HelperImage, type HelperJob } from "../helper-relay";
+import { looseCreatedIn, openServerJob, pushJobEvent, putTurnAnswer, spokenSoFar, type HelperImage, type HelperJob } from "../helper-relay";
+import { placeAnswer, saveTurn } from "../turn-save";
 import { getProject, mutateProject } from "../local-project-store";
-import type { AgentId, ChatChannel, LocalProject } from "../project-types";
+import type { AgentId, ChatChannel, ChatMessage, LocalProject } from "../project-types";
 import type { PublicUser } from "../users";
 import { withVault, type Vault } from "../vault";
 import { toolLabel } from "../tool-labels";
@@ -244,6 +247,8 @@ export async function startServerTurn(input: {
   user: PublicUser; vault: Vault; project: LocalProject | null; channel: Room; text: string; images: HelperImage[];
   /** 붙인 글 파일의 내용(모델에게만 간다. 기록과 지난 대화 맞추기에는 text만 쓴다)과 붙인 PDF. lib/attach-rules.ts */
   attach?: string; docs?: DocFile[];
+  /** 대화에 적힌 그 말의 id. 다른 기기에서 열어도 그 말 아래에 흘러나오는 답을 보인다 */
+  askId?: string | null;
   /** 다시 보내기·다시 응답 받기일 때 기록에 있는 그 말 (lib/helper-relay.ts putTurnAnswer) */
   redoOf?: string | null;
   mode: TurnMode; instruction: boolean; analysisFirst?: boolean; dashboardUrl: string;
@@ -344,6 +349,8 @@ export async function startServerTurn(input: {
     if (state && !state.isError) situation.stateAttached = true;
     if (state && !state.isError) stateNote = `\n\n— 달그락 서버가 붙인 지금 프로젝트 상태 (get_project와 같은 내용이에요. 이 턴에서 get_project를 다시 부르지 않아요) —\n${state.content.map((part) => part.text).join("\n").slice(0, 40_000)}`;
   }
+  // 만들기 단계의 물음("선 몇 cm로 잘라요?")에는 지금 상황 한 장을 붙인다: 프로젝트 전체를 먼저 읽는 호출 없이 바로 답하게 (lib/now-brief.ts)
+  if (turnProject && !attachState && !situation.analysisFirst && situation.mode === "work" && (input.channel === "main" || input.channel === "chief") && workflowFor(turnProject).phase === "workshop") { try { situation.now = nowBrief(turnProject, [], { known: false }) ?? undefined; } catch { /* 지금까지처럼 get_project로 읽는다 */ } }
   const said = userContent(`${input.text}${input.attach ?? ""}${stateNote}`, input.images, input.docs ?? []);
   const history = historyOf(turnProject, input.channel, input.text);
   const turnEffort = effortForTurn(turnWeight({ instruction: situation.instruction, mode: situation.mode, phase: turnProject?.workflow?.phase }));
@@ -373,7 +380,7 @@ export async function startServerTurn(input: {
   // 자리를 기다렸다면 그 시간(사람이 누른 때부터)
   const queuedSince = turnProject?.designRun?.state === "queued" ? Date.parse(turnProject.designRun.since ?? "") : NaN;
   const queuedSec = Number.isFinite(queuedSince) ? Math.max(0, Math.min(1800, (startedAt - queuedSince) / 1000)) : 0;
-  const job = openServerJob({ userId: input.user.id, projectId: input.project?.id ?? null, channel: input.channel, text: input.text });
+  const job = openServerJob({ userId: input.user.id, projectId: input.project?.id ?? null, channel: input.channel, text: input.text, askId: input.askId });
   // 이 턴이 쓸 수 있는 프로젝트는 지금 열린 것 하나다(프로젝트 없이 시작한 턴은 lib/helper-relay.ts의 규칙을 따른다): 위의 context
   const run = withVault(input.vault, async () => {
     let result: TurnResult | null = null;
@@ -488,10 +495,13 @@ export async function startServerTurn(input: {
       await mutateProject(target, (p) => {
         if (p.ownerId !== input.user.id) return;
         const agent: AgentId = input.channel === "main" || input.channel === "chief" ? "chief" : input.channel as AgentId;
-        putTurnAnswer(p.messages, { id: randomUUID(), role: "assistant", agent, channel: input.channel as ChatChannel, text, createdAt: new Date().toISOString(), ...(steps.length ? { steps } : {}), ...takeDocChanges(p) }, !!madeHere, input.redoOf);
+        const said: ChatMessage = { id: randomUUID(), role: "assistant", agent, channel: input.channel as ChatChannel, text, createdAt: new Date().toISOString(), ...(steps.length ? { steps } : {}), ...takeDocChanges(p) };
+        if (!placeAnswer(p.messages, said, { askId: input.askId, replace: input.redoOf != null })) putTurnAnswer(p.messages, said, !!madeHere, input.redoOf);
       }).catch((error) => console.error("web ai reply not saved", error instanceof Error ? error.message : "unknown"));
     }
     pushJobEvent(job.id, input.user.id, { type: "usage", usd: chargeUsd, balanceUsd, stopped: done.stopped });
+    // 말하다가 멈췄으면 그때까지 한 말은 남긴다. 새로 연 화면에서는 기록에 없는 글을 볼 수 없다
+    if (done.error && !text && spokenSoFar(job)) await saveTurn(job, { text: spokenSoFar(job), cut: "답을 만들다가 멈췄어요." }).catch(() => {});
     if (done.error && !answered) pushJobEvent(job.id, input.user.id, { type: "error", code: "web_ai_failed", message: `답을 만들다가 멈췄어요. ${NO_ANSWER_FREE} 잠시 후 다시 보내 주세요.` });
     else pushJobEvent(job.id, input.user.id, { type: "done", text });
   });

@@ -219,6 +219,30 @@ describe("연결 앱 없이 서버가 컴파일하는 길", () => {
     expect(seen).toHaveLength(0);
   });
 
+  it("연결 앱의 도구가 멈추면 같은 화면에서 서버가 이어받고, 그 뒤로는 서버가 먼저 한다", async () => {
+    const seen = fakeCompiler();
+    const a = await samPerson("서버2나"); await poll(post("/api/helper/poll", { wait: false }, bearer(a.access)));
+    const sent = await (await compile(post("/api/helper/compile", { projectId: a.projectId }, cookie(a.linkToken)))).json(); expect(sent.by).toBe("helper");
+    const { job } = await (await next(post("/api/helper/compile/next", { wait: false }, bearer(a.access)))).json();
+    const report = (result: Record<string, unknown>) => reportCompile(post(`/api/helper/compile/${job.id}`, { result }, bearer(a.access)), params(job.id));
+    expect((await report({ ok: false, log: "error: 결과 파일을 만들지 못해요(Invalid argument)", images: [] })).status).toBe(200);
+    expect((await report({ ok: false, log: "error: 늦게 온 같은 보고", images: [] })).status).toBe(200); // 이미 서버의 일이다
+    let last; for (let i = 0; i < 40; i++) { last = await (await readCompile(get(`/api/helper/compile/${job.id}?from=0&wait=0`, cookie(a.linkToken)), params(job.id))).json(); if (last.result) break; await new Promise((r) => setTimeout(r, 25)); }
+    expect(last.result).toMatchObject({ ok: true }); expect(last.binaryReady).toBe(true); expect(seen).toHaveLength(1);
+    expect(last.events.map((e: { text: string }) => e.text).join()).toContain("서버가 이어서");
+    expect((await (await compile(post("/api/helper/compile", { projectId: a.projectId }, cookie(a.linkToken)))).json()).by).toBe("server");
+  });
+  it("연결 앱이 켜져 있어도 달그락이 쓴 코드가 있으면 서버가 그 최신 코드로 만든다", async () => {
+    const seen = fakeCompiler();
+    const a = await samPerson("서버2다"); await poll(post("/api/helper/poll", { wait: false }, bearer(a.access)));
+    const main = (await a.tool("code_list", { projectId: a.projectId })).structuredContent.firmware.main as string; await a.tool("code_read", { projectId: a.projectId, path: main });
+    await a.tool("code_write", { projectId: a.projectId, path: main, content: "// NEWEST\nvoid setup() {}\nvoid loop() {}\n", note: "테스트" });
+    const sent = await (await compile(post("/api/helper/compile", { projectId: a.projectId }, cookie(a.linkToken)))).json(); expect(sent.by).toBe("server");
+    expect((await (await next(post("/api/helper/compile/next", { wait: false }, bearer(a.access)))).json()).job).toBeNull();
+    for (let i = 0; i < 40 && !seen.length; i++) await new Promise((r) => setTimeout(r, 25));
+    expect(seen[0].files.map((f) => f.content).join()).toContain("NEWEST");
+  });
+
   it("코드 작업 공간이 있으면 거기 있는 최신 코드를 컴파일하고, 오류는 파일·줄·쉬운 말·할 일과 함께 온다. 원래 글도 남는다", async () => {
     const seen = fakeCompiler();
     const a = await samPerson("서버3");
