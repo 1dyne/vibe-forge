@@ -88,7 +88,7 @@ export async function projectShape(project: LocalProject): Promise<ProjectShape>
   if (project.bodyDesign) try { for (const p of await designFiles(project)) { const m = measureStl(p.bed); if (m) facts.push(printFact({ id: `body:${p.id}`, bodyId: record?.bodies[0]?.id ?? "body", name: project.bodyDesign.pieces.find((x) => x.id === p.id)?.name ?? p.id, source: "mesh", measure: m })); } } catch { /* 만들지 못한 조각은 출력 정보가 없다 */ }
 
   // 하우징 계획에 출력 시간이 있으면 그것이 한 가지 답이다(준비하기·상상하기·만들기가 같은 숫자를 말한다). 조각마다의 시간은 어림의 비율로 나눈다
-  const planned = plannedPrintHours(project.housing), rough = facts.reduce((n, f) => n + f.minutes.mid, 0);
+  const planned = project.bodyDesign ? null : plannedPrintHours(project.housing), rough = facts.reduce((n, f) => n + f.minutes.mid, 0);
   if (planned != null && rough > 0) { const k = (planned * 60) / rough; for (const [i, f] of facts.entries()) { const mid = f.minutes.mid * k; facts[i] = { ...f, minutes: { low: mid, mid, high: mid }, fastMinutes: Math.min(f.fastMinutes, mid) }; } }
   const bed = printerFacts(project).bed ?? null;
   return { record, source, fit, facts, totals: facts.length ? printTotals(facts) : null, ownBed: bed ? { size: bed as Vec3, fits: Object.fromEntries(facts.map((f) => [f.id, bedFit(f.sizeMm, bed as Vec3)])) } : null };

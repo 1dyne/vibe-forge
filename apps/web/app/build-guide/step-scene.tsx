@@ -1,5 +1,7 @@
 "use client";
 
+import type { LocalProject } from "../../lib/project-types";
+import { BodyShapeView } from "../body-shape-view";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BenchApi } from "../bench/bench-scene";
 import BenchLabels from "../bench/bench-labels";
@@ -139,7 +141,10 @@ export function wornConcept(concepts: ConceptSketch[] | undefined): ConceptSketc
   return hit ?? null;
 }
 
-export default function StepPicture({ scene, step, picture, projectId, concepts, regions, revision, howto, role, caption, line = 0 }: {
+export default function StepPicture({ scene, step, picture, projectId, concepts, regions, revision, howto, role, caption, line = 0, own, shape: only }: {
+  /** 대장이 직접 만든 몸체 모양과, 이 단계에서 보일 조각 */
+  own?: Pick<LocalProject, "id" | "bodyDesign" | "productForm"> | null;
+  shape?: { pieces: string[]; parts: string[] };
   /** 여러 줄로 넘기는 단계의 지금 줄: 줄마다 다른 그림이 있으면 그것을 보인다 */
   line?: number;
   /** 크게 볼 때 그림 위에 함께 보일 이 단계의 할 일 */
@@ -181,6 +186,7 @@ export default function StepPicture({ scene, step, picture, projectId, concepts,
   const altScene = useMemo(() => (scene?.alt ? { ...scene, kit: scene.alt.kit } : null), [scene]);
   const altStep = useMemo(() => (step && altAt != null ? { ...step, bench: altAt, labels: [], focus: [] } : null), [step, altAt]);
   const three = how === "bench" || how === "body" || how === "computer" || !!altStep;
+  if (only && own?.bodyDesign && webgl) return <div className={s.picture} data-how="shape"><BodyShapeView project={own} only={only} /></div>;
   // 따라 하기 카드가 있는 단계는 3D를 알기 전에도 카드를 보인다(빈 띠가 없다)
   if (howto && (how === "howto" || how === "picture")) return <div className={s.picture} data-how="howto"><HowToCard howto={howto} role={role} projectId={projectId} /></div>;
 

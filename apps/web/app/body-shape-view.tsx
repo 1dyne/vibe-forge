@@ -9,7 +9,7 @@ import { pageFirstWheel } from "../lib/scene-wheel";
 // 대장이 직접 만든 몸체 조각을 조립한 자리 그대로 보여 준다. 뽑을 파일과 같은 메시라 화면과 실물이 같은 모양이다.
 // 글의 좌표(앞 -y, 위 +z)를 화면(위 +y, 앞 +z)으로 돌린다: (x, y, z) → (x, z, -y). 거울이 아니라 돌리기다.
 
-type Look = { open: number[]; parts: boolean; apart: number; hide: string[] };
+type Look = { open: number[]; parts: boolean; apart: number; hide: string[]; refs?: string[] };
 type Api = { look: (l: Look) => void };
 const COLORS = ["#4f8f83", "#d8b36a", "#c98a6b", "#7f9fc4", "#a7b86c", "#b08fb8"];
 
@@ -20,10 +20,12 @@ function readStl(buf: ArrayBuffer): Float32Array {
   return pos;
 }
 
-export function BodyShapeView({ project }: { project: LocalProject }) {
+/** only: 만들기 단계의 그림. 그 단계의 조각만 또렷이 두고 목록과 파일은 뺀다 */
+export function BodyShapeView({ project, only }: { project: Pick<LocalProject, "id" | "bodyDesign" | "productForm">; only?: { pieces: string[]; parts: string[] } }) {
   const d = project.bodyDesign!, mount = useRef<HTMLDivElement>(null), api = useRef<Api | null>(null), [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [open, setOpen] = useState<number[]>(() => d.moves.map(() => 0)), [parts, setParts] = useState(false), [apart, setApart] = useState(0), [hide, setHide] = useState<string[]>([]);
-  const look = useMemo<Look>(() => ({ open, parts, apart, hide }), [open, parts, apart, hide]), want = useRef(look); want.current = look;
+  const onlyKey = only ? JSON.stringify(only) : "";
+  const look = useMemo<Look>(() => { const o = onlyKey ? (JSON.parse(onlyKey) as { pieces: string[]; parts: string[] }) : null; return o ? { open, parts: o.parts.length > 0, apart, hide: o.pieces.length ? d.pieces.filter((p) => !o.pieces.includes(p.id)).map((p) => p.id) : [], refs: o.parts } : { open, parts, apart, hide }; }, [open, parts, apart, hide, onlyKey, d]), want = useRef(look); want.current = look;
   const url = (id: string, model = false) => `/api/projects/${project.id}/workbench/${encodeURIComponent(pieceFileId(id))}?${model ? "place=model&" : ""}v=${encodeURIComponent(d.updatedAt)}`;
 
   useEffect(() => { setOpen(d.moves.map(() => 0)); setHide([]); }, [d.updatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -49,7 +51,7 @@ export function BodyShapeView({ project }: { project: LocalProject }) {
         const poseOf = (l: Look, has: (m: BodyMove) => boolean) => { const out = new three.Matrix4(); d.moves.forEach((m, i) => { if (has(m) && l.open[i]) out.multiply(moved(m, l.open[i])); }); return out; };
         api.current = { look: (l) => {
           for (const g of groups) { const away = g.mid.clone().sub(mid).multiplyScalar(l.apart * 1.4); g.mesh.matrix.copy(new three.Matrix4().makeTranslation(away).multiply(poseOf(l, (m) => m.pieces.includes(g.id)))); g.mesh.visible = !l.hide.includes(g.id); g.mat.opacity = l.parts ? 0.3 : g.clear ? 0.75 : 1; g.mat.depthWrite = !l.parts; g.mat.needsUpdate = true; }
-          for (const p of inside) { p.mesh.matrix.copy(poseOf(l, (m) => !!m.parts?.includes(p.ref)).multiply(p.home)); p.mesh.visible = l.parts; }
+          for (const p of inside) { p.mesh.matrix.copy(poseOf(l, (m) => !!m.parts?.includes(p.ref)).multiply(p.home)); p.mesh.visible = l.parts && (!l.refs || l.refs.includes(p.ref)); }
         } };
         api.current.look(want.current);
         let frame = 0; const tick = () => { frame = requestAnimationFrame(tick); controls.update(); renderer.render(scene, camera); }; tick();
@@ -61,6 +63,11 @@ export function BodyShapeView({ project }: { project: LocalProject }) {
   }, [project.id, d.updatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { api.current?.look(look); }, [look]);
 
+  if (only) return <div className="body-shape is-step" data-state={state}>
+    <div className="upload3d" ref={mount} data-state={state}>{state === "loading" && <p className="muted">3D 화면을 준비하고 있어요…</p>}{state === "failed" && <p className="muted">3D 화면을 그리지 못했어요. 글을 보고 이어 가요.</p>}</div>
+    <div className="body-shape-tools">{d.moves.map((m, i) => (m.pieces.some((p) => !only.pieces.length || only.pieces.includes(p)) ? <label key={m.name}><span>{m.name} 움직이기</span><input type="range" min={0} max={1} step={0.01} value={open[i] ?? 0} onChange={(e) => { const v = Number(e.target.value); setOpen((o) => d.moves.map((_, k) => (k === i ? v : o[k] ?? 0))); }} /></label> : null))}
+      {(only.pieces.length || d.pieces.length) > 1 && <label><span>떼어 보기</span><input type="range" min={0} max={1} step={0.01} value={apart} onChange={(e) => setApart(Number(e.target.value))} /></label>}</div>
+  </div>;
   const issues = d.result.findings.length;
   return <div className="body-shape" data-state={state}>
     <div className="upload3d" ref={mount} data-state={state}>{state === "loading" && <p className="muted">3D 화면을 준비하고 있어요…</p>}{state === "failed" && <p className="muted">3D 화면을 그리지 못했어요. 파일은 아래에서 받을 수 있어요.</p>}</div>
