@@ -1,3 +1,4 @@
+import { cutText } from "./wire-cut";
 import type { BuildGuide, FixStep, GuideState, GuideStep, StepKind, StepOverride, StuckReport, StuckSymptom } from "./types";
 
 // "막혔어요": 단계에서 바로 고르는 증상.
@@ -121,27 +122,52 @@ export function reportStuck(guide: BuildGuide, state: GuideState, input: StuckIn
   return { state: next, report, chief: chiefText(guide, next, target, report) };
 }
 
-/** 대장에게 가는 글. 사람이 다시 설명하지 않아도 되게 단계의 맥락을 붙인다 */
-export function chiefText(guide: BuildGuide, state: GuideState, target: GuideStep, report: StuckReport): string {
+export const CONTEXT_MARK = "— 달그락이 붙인 맥락 —";
+/** 단계의 맥락: 몇 번째 단계인지, 할 일, 핀, 선 길이, 기대한 결과, 앞 단계 */
+function stepContext(guide: BuildGuide, state: GuideState, target: GuideStep): string[] {
   const steps = effectiveSteps(guide, state).filter((s) => s.kind !== "fix");
   const index = steps.findIndex((s) => s.id === target.id);
   const session = guide.sessions.find((s) => s.stepIds.includes(target.id));
   const pins = target.connections.map((c) => `${c.to.ref}.${c.to.pin}(${c.to.label}) ↔ ${c.from.ref}.${c.from.pin}(${c.from.label}), ${c.color} 선, ${c.net}`);
   const before = steps.slice(Math.max(0, index - 3), index).map((s) => `${s.title}(${state.results[s.id]?.status ?? "todo"})`);
   return [
+    `단계 ${index + 1}/${steps.length}${session ? ` · ${session.title}` : ""} · ${target.title} [${target.id}]`,
+    `할 일: ${target.action}`,
+    pins.length ? `핀: ${pins.join(" / ")}` : "",
+    target.cuts?.length ? `선 길이: ${target.cuts.map((c) => `${c.from}–${c.to} ${cutText(c)}`).join(" / ")}` : "",
+    target.check ? `확인: ${target.check.meter ?? "눈"} · 기대 ${target.check.expect}` : "",
+    before.length ? `앞 단계: ${before.join(" → ")}` : ""
+  ];
+}
+
+/** 대장에게 가는 글. 사람이 다시 설명하지 않아도 되게 단계의 맥락을 붙인다 */
+export function chiefText(guide: BuildGuide, state: GuideState, target: GuideStep, report: StuckReport): string {
+  return [
     `막혔어요: ${report.symptomLabel}`,
     report.text ? `내 말: ${report.text}` : "",
     report.hasPhoto ? "(사진을 함께 보냈어요)" : "",
     "",
-    "— 달그락이 붙인 맥락 —",
-    `단계 ${index + 1}/${steps.length}${session ? ` · ${session.title}` : ""} · ${target.title} [${target.id}]`,
-    `할 일: ${target.action}`,
-    pins.length ? `핀: ${pins.join(" / ")}` : "",
-    target.check ? `확인: ${target.check.meter ?? "눈"} · 기대 ${target.check.expect}` : "",
-    before.length ? `앞 단계: ${before.join(" → ")}` : "",
+    CONTEXT_MARK,
+    ...stepContext(guide, state, target),
     `바로 안내한 것: ${report.firstAid}`,
     `가이드: ${{ fix_inserted: "고치기 단계를 앞에 끼웠어요", redo_marked: "다시 하기로 표시했어요", stopped: "멈췄어요", asked: "대장의 답을 기다려요" }[report.adapted]}`,
     `막힘 id: ${report.id}`
+  ].filter((line, i, all) => line !== "" || (i > 0 && all[i - 1] !== "")).join("\n");
+}
+
+/**
+ * 그냥 물어보기: 막힌 것이 아니다. 기록도 단계의 상태도 바꾸지 않고, 물은 말에 단계의 맥락만 붙인다.
+ * 물음 id는 화면이 그 단계에서 답을 찾는 표식이다(step-talk.ts).
+ */
+export function askText(guide: BuildGuide, state: GuideState, input: { stepId: string; text?: string; hasPhoto?: boolean }, id: string): string {
+  const target = effectiveSteps(guide, state).find((s) => s.id === input.stepId);
+  if (!target) throw new StuckError("그 단계를 찾지 못했어요.");
+  const text = (input.text ?? "").trim().slice(0, 600);
+  if (!text && !input.hasPhoto) throw new StuckError("물어볼 말을 적어 주세요.");
+  return [
+    text || "이 사진을 봐 주세요.", "", CONTEXT_MARK,
+    "만들던 단계에서 물었어요. 막힌 것이 아니니 순서는 그대로 두고, 이 물음에 먼저 짧게 답해 주세요. 답은 그 단계 안에 보여요.",
+    ...stepContext(guide, state, target), `물음 id: ${id}`
   ].filter((line, i, all) => line !== "" || (i > 0 && all[i - 1] !== "")).join("\n");
 }
 

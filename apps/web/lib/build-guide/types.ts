@@ -27,7 +27,7 @@ export type WireColor = "red" | "black" | "yellow" | "green" | "blue" | "orange"
 
 /** 선의 한쪽 끝. label은 보드에 인쇄된 이름 그대로다(부품 카드의 핀 이름) */
 export type GuidePin = { ref: string; pin: string; label: string; partName: string; /** 부품에서 나온 선 자체가 이 끝이다(로드셀의 빨간 선처럼) */ lead?: boolean; /** 무슨 부품인지 쉬운 말(진동 모터, 보드). 단계 제목에 쓴다 */ plain?: string; /** 헤더로 나오지 않은 납땜 자리(보드 뒷면의 전지 패드처럼): 점퍼선·브레드보드로는 닿지 않는다 */ pad?: boolean };
-export type GuideConnection = { from: GuidePin; to: GuidePin; net: string; netKind: "power" | "ground" | "signal"; color: WireColor };
+export type GuideConnection = { from: GuidePin; to: GuidePin; net: string; netKind: "power" | "ground" | "signal"; color: WireColor; /** 자를 길이("7cm", "약 32cm"). 설계에서 잴 수 있을 때만 (wire-cut.ts) */ cutLength?: string };
 
 export type StepCheck = {
   how: "look" | "continuity" | "voltage" | "power_on" | "serial" | "behavior";
@@ -71,6 +71,11 @@ export type GuideStep = {
   lines?: string[];
   parts: Array<{ ref: string; name: string }>;
   connections: GuideConnection[];
+  /** 이 단계의 선을 몇 cm로 자르는지 (wire-cut.ts) */
+  cuts?: import("./wire-cut").WireCut[];
+  /** 이 장치에서 처음 자르는 단계: 끝을 얼마나 벗기는지 한 번 말한다 */ strip?: true;
+  /** 꺼내 놓기: 미리 잘라 둘 선의 목록 */
+  cutList?: import("./wire-cut").CutList;
   tools: string[];
   /** 제대로 됐을 때의 모습 */
   doneLook: string;

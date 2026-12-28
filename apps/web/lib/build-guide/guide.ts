@@ -14,6 +14,7 @@ import { generateSteps } from "./steps";
 import { codePostponed, codeUploaded, stepFinished } from "./postpone";
 import { applyEdits } from "./own-steps";
 import { effectiveSteps, symptomsFor } from "./stuck";
+import { cutText, withCuts } from "./wire-cut";
 import type { BuildGuide, BuildGuideRecord, BuildSession, GuideFinding, GuideState, GuideStep, Outcome, Readiness, StepRecord, StepStatus, StuckReport, StuckSymptom } from "./types";
 
 // 만들기 가이드를 만들고, 비어 있지 않게 지키고, 화면에 줄 모양으로 바꾼다. 계산만 한다(Node 모듈 없음).
@@ -54,7 +55,7 @@ const ownBasis = (project: P) => { const s = project.buildGuide?.state; return s
 export function guideBasis(project: P): string {
   const profile = project.workflow?.profile;
   return hash(JSON.stringify({
-    v: 19, files: (project.uploads ?? []).map((u) => u.regionId ?? "").filter(Boolean).sort(), linux: linuxBasis(project), minutes: project.buildGuide?.options?.sessionMinutes, method: project.buildPlan?.connection.method, carry: previousBlueprint(project)?.version,
+    v: 20, files: (project.uploads ?? []).map((u) => u.regionId ?? "").filter(Boolean).sort(), linux: linuxBasis(project), minutes: project.buildGuide?.options?.sessionMinutes, method: project.buildPlan?.connection.method, carry: previousBlueprint(project)?.version,
     plan: project.buildPlan?.modules?.map((m) => m.part), components: project.build?.blueprint.components, nets: project.build?.blueprint.nets, behavior: project.build?.blueprint.firmware?.behavior, units: project.build?.blueprint.units?.map((u) => [u.id, u.name, u.count, u.refs, u.instances.map((i) => i.id + i.label), u.firmware.behavior, u.upload.method]), links: project.build?.blueprint.links?.map((l) => [l.id, l.from, l.to, l.kind]), base: project.assembly?.base.kind,
     assembly: project.assembly?.steps, parts: project.assembly?.parts.map((p) => [p.ref, p.catalogId]),
     regions: project.housing?.regions.map((r) => [r.id, r.name, r.method, r.join, r.easy, r.prepared, r.timeHours, r.shapeRefs, r.material.thicknessMm]), order: project.housing?.assemblyOrder, printer: project.housing?.printer?.bedMm,
@@ -69,7 +70,7 @@ export function deriveBuildGuide(project: P, options: Partial<SessionOptions> = 
   const jobs = printJobs(project);
   const where = printWhereOf(project, jobs.length > 0);
   const { steps: made, source, notes } = generateSteps(project, jobs, where);
-  const { steps, findings } = applyEdits(project, made, project.buildGuide?.state);
+  const { steps: edited, findings } = applyEdits(project, made, project.buildGuide?.state), steps = withCuts(project, edited);
   const absent = guideOnlyParts(project);
   if (absent.length) findings.push({ code: "guide_only_part", level: "must", message: `회로에 없는 부품이 있어요: ${absent.join(", ")}. 납땜 단계에 나오지 않으니, 잇기 전에 대장에게 배선을 물어봐 주세요.` });
   const sessions = deriveSessions(steps, where === "service" ? [] : jobs, { printWhere: where, ...options });
@@ -243,7 +244,7 @@ export function guideBrief(project: P): string {
   if (view.state !== "ready") return "";
   const lines = [`만들기 가이드: 자리 ${view.sessions.length}개, 단계 ${view.sessions.reduce((sum, s) => sum + s.total, 0)}개 (${{ circuit: "회로 기록에서 서버가 만듦", assembly: "조립 가이드를 따라 만듦", housing_only: "하우징 계획에서 만듦" }[record!.guide.source]}).`];
   for (const s of view.sessions) lines.push(`- ${s.title} · ${s.where === "makerspace" ? "메이커스페이스" : "집"} · ${s.minutes}분 · 작업 목표: ${s.outcome.map((o) => o.text).join(", ")} · ${s.done}/${s.total}${s.breakReason ? ` · 끊은 까닭: ${s.breakReason}` : ""}`);
-  if (view.current) lines.push(`지금 단계 ${view.current.step.number}/${view.current.total}: ${view.current.step.title} [${view.current.step.id}] — ${view.current.step.action}`);
+  if (view.current) lines.push(`지금 단계 ${view.current.step.number}/${view.current.total}: ${view.current.step.title} [${view.current.step.id}] — ${view.current.step.action}${view.current.step.cuts ? ` 선: ${view.current.step.cuts.map(cutText).join(" ")}` : ""}`);
   else lines.push("모든 단계가 끝났어요.");
   if (view.postponed) lines.push("코드 올리기를 나중으로 미뤘어요. 코드가 필요한 단계는 아직 하지 않았어요.");
   for (const s of view.openStuck) lines.push(`열린 막힘 [${s.id}] 단계 ${s.stepId}: ${s.symptomLabel}${s.text ? ` — "${s.text}"` : ""}${s.hasPhoto ? " (사진 있음)" : ""} · 바로 안내: ${s.firstAid} · resolve_stuck으로 답한다.`);

@@ -5,6 +5,7 @@ import type { LocalProject } from "./project-types";
 import { qaOf, qaProgress } from "./qa";
 import { isComplete } from "./release";
 import { PROPOSAL_CALL, pendingProposals } from "./revision";
+import { pendingSafety } from "./safety";
 import { workflowFor } from "./workflow";
 
 // 부름: 달그락이나 조가 사람을 부를 때의 규칙.
@@ -15,8 +16,8 @@ import { workflowFor } from "./workflow";
 // 새 사실을 만들지 않는다. 저장된 상태에서 '사람 차례인 것'만 골라 낸다.
 
 /** 화면의 자리. 프로젝트 화면이 이 이름의 자리(data-call)로 스크롤해 잠깐 비춘다 */
-export type CallTarget = "ask" | "proposal" | "primary" | "declare" | "mockup" | "cart" | "visit-date" | "print-date" | "try" | /** 대장이 물어본 것에 답하기: 대화가 열린다 */ "reply";
-export type Call = { id: string; label: string; tab: TabId; target: CallTarget; /** target이 ask일 때 그 카드 */ cardId?: string };
+export type CallTarget = "ask" | "proposal" | "primary" | "safety" | "declare" | "mockup" | "cart" | "visit-date" | "print-date" | "try" | /** 대장이 물어본 것에 답하기: 대화가 열린다 */ "reply";
+export type Call = { id: string; label: string; tab: TabId; target: CallTarget; /** target이 ask일 때 그 카드 */ cardId?: string; /** 목록에서 이름 아래에 보이는 한 줄: 무엇을 묻는지 */ detail?: string };
 
 export const CALL_LABEL_MAX = 14;
 /** 대장이 물은 것에 답하라는 부름의 이름 */
@@ -61,19 +62,24 @@ export function callsFor(project: LocalProject): Call[] {
   const started = workflowFor(project).phase === "workshop";
   const here = currentTab(project);
   // 1) 달그락이 넘긴 질문·부탁: 답이 있어야 달그락이 다음으로 간다
-  for (const card of viewBoard(boardOf(project)).cards.filter((c) => c.active && c.turn === "person")) out.push({ id: `ask:${card.id}`, label: short(card.title), tab: here === "try" ? "build" : here, target: "ask", cardId: card.id });
+  for (const card of viewBoard(boardOf(project)).cards.filter((c) => c.active && c.turn === "person")) out.push({ id: `ask:${card.id}`, label: short(card.title), tab: here === "try" ? "build" : here, target: "ask", cardId: card.id, ...(card.ask ? { detail: card.ask } : {}) });
   // 2) 승인을 기다리는 수정안
   // 부르는 이름은 할 일("수정안 확인")이고, 닿는 곳은 지금 탭 맨 위의 그 카드다
-  for (const p of pendingProposals(project)) out.push({ id: `proposal:${p.id}`, label: PROPOSAL_CALL, tab: here, target: "proposal" });
+  for (const p of pendingProposals(project)) out.push({ id: `proposal:${p.id}`, label: PROPOSAL_CALL, tab: here, target: "proposal", ...(p.title ? { detail: p.title } : {}) });
   // 2-1) 대장이 대화에서 물은 것: 답이 있어야 대장이 다음으로 간다. 누르면 대화가 열린다
   // (아직 설계 전의 상상하기는 대화가 곧 화면이라 따로 부르지 않는다)
   const asked = openQuestion(project);
-  if (asked && (started || imagineState(project) === "declare") && !pendingProposals(project).length) out.push({ id: `reply:${asked.id}`, label: REPLY_CALL, tab: here, target: "reply" });
+  if (asked && (started || imagineState(project) === "declare") && !pendingProposals(project).length) out.push({ id: `reply:${asked.id}`, label: REPLY_CALL, tab: here, target: "reply", detail: asked.question });
+  // 2-2) 값이 드는 사전 조사는 사람이 정한다. 카드는 대화 끝에 있다
+  if (project.researchAsk) out.push({ id: "research", label: "조사 정하기", tab: here, target: "reply", detail: project.researchAsk.question });
   if (!started) {
     const state = imagineState(project);
     if (state === "confirm") out.push({ id: "confirm", label: "아이디어 확인", tab: "imagine", target: "primary" });
     if (state === "declare") out.push({ id: "declare", label: "기기 확인", tab: "imagine", target: "declare" });
-    if (state === "ready") out.push({ id: "ready", label: "3D 확인", tab: "imagine", target: "mockup" });
+    if (state === "ready") {
+      out.push({ id: "ready", label: "3D 확인", tab: "imagine", target: "mockup" });
+      if (pendingSafety(project).length) out.push({ id: "safety", label: "안전 확인", tab: "imagine", target: "safety" });
+    }
     return out;
   }
   if (isComplete(project)) return out;
@@ -86,6 +92,14 @@ export function callsFor(project: LocalProject): Call[] {
   const qa = qaOf(project);
   if (qa.enabled) { const left = qaProgress(qa).unanswered; out.push(left ? { id: "try", label: `써 보기 ${left}개`, tab: "try", target: "try" } : { id: "finish", label: "완성 확인", tab: "try", target: "primary" }); }
   return out;
+}
+
+/** 지금 화면에서 이미 보이는 부름인가. 요청·수정안·안전 확인은 화면의 다른 자리에 있을 수 있어 같은 탭이어도 알린다 */
+type Here = { projectId: string | null; tab: TabId; tabShown: boolean; chatShown: boolean };
+const inSight = (projectId: string, call: Call, here: Here) => projectId === here.projectId && (call.target === "reply" ? here.chatShown : here.tabShown && call.tab === here.tab && !["ask", "proposal", "safety"].includes(call.target));
+/** 앞서 본 것(known)에 없던, 지금 보고 있지 않은 부름. 처음 읽은 때(known이 null)에는 알리지 않는다 */
+export function newCalls<T extends { key: string; project: Pick<LocalProject, "id">; call: Call }>(known: ReadonlySet<string> | null, all: T[], here: Here): T[] {
+  return known ? all.filter((x) => !known.has(x.key) && !inSight(x.project.id, x.call, here)) : [];
 }
 
 /** 사람이 바꿔 담은 상품을 달그락이 아직 견주지 않았다(사람 차례가 아니라 달그락 차례다. 부르지 않는다) */

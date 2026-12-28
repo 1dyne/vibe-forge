@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { chooseWay, connectWay, editSteps, ensureBuildGuide, GuideError, guideStale, recordStep, reportStuck, resolveStuck, serverSteps, StuckError, viewBuildGuide } from "../../../../../lib/build-guide";
+import { askText, chooseWay, connectWay, editSteps, ensureBuildGuide, GuideError, guideStale, recordStep, reportStuck, resolveStuck, serverSteps, StuckError, viewBuildGuide } from "../../../../../lib/build-guide";
 import { withCodeSpace } from "../../../../../lib/code-space/service";
 import { snapshot } from "../../../../../lib/history";
 import { getProject, mutateProject } from "../../../../../lib/local-project-store";
@@ -18,6 +18,8 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("skip"), stepId: z.string().min(1).max(120), note: z.string().max(300).optional() }).strict(),
   z.object({ action: z.literal("redo"), stepId: z.string().min(1).max(120) }).strict(),
   z.object({ action: z.literal("stuck"), stepId: z.string().min(1).max(120), symptomId: z.string().min(1).max(40), text: z.string().max(600).optional(), hasPhoto: z.boolean().optional() }).strict(),
+  // 그냥 물어보기: 아무것도 적지 않고, 단계의 맥락을 붙인 글만 돌려준다
+  z.object({ action: z.literal("ask"), stepId: z.string().min(1).max(120), text: z.string().max(600).optional(), hasPhoto: z.boolean().optional() }).strict(),
   z.object({ action: z.literal("unstuck"), stuckId: z.string().min(1).max(40) }).strict(),
   // 달그락이 뺀 단계를 사람이 되돌린다
   z.object({ action: z.literal("restore"), stepId: z.string().min(1).max(120) }).strict(),
@@ -54,6 +56,12 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
   if (!parsed.success) return NextResponse.json({ error: "입력을 확인해 주세요." }, { status: 400 });
   const input = parsed.data;
   try {
+    if (input.action === "ask") {
+      const { readiness } = ensureBuildGuide(project);
+      if (!readiness.ok) throw new GuideError(readiness.personLine);
+      const askId = randomUUID().slice(0, 8);
+      return NextResponse.json({ ask: { id: askId, chief: askText(project.buildGuide!.guide, project.buildGuide!.state, input, askId) } });
+    }
     // 막혔어요: 바로 해 볼 것(firstAid)과 대장에게 보낼 글(chief)을 함께 돌려준다. 화면이 chief를 대화로 보낸다.
     let stuck: { firstAid: string; chief: string; stuckId: string; urgent: boolean } | null = null;
     const updated = await mutateProject(id, (p) => {
