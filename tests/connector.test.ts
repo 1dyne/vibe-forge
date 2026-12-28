@@ -302,14 +302,23 @@ describe("Claude connector", () => {
         { title: "버튼 연결", action: "버튼을 꽂고 D2와 GND에 이어요.", place: ["SW1"], wires: [{ from: "U1.D2", to: "SW1.A", color: "#2e7bd6" }, { from: "U1.GND", to: "SW1.B", color: "#333333" }], check: "시리얼 모니터에 눌림이 찍히는지", cards: [] }
       ] };
     const badPin = await tool(token, "set_assembly_guide", { projectId: id, guide: { ...guide, steps: [{ ...guide.steps[1], wires: [{ from: "U1.D9", to: "SW1.A", color: "#2e7bd6" }] }] } });
-    expect(badPin.isError).toBe(true);
+    // 회로에 없는 선도 저장은 하고, 사람과 AI에게 꼭 볼 것으로 알린다
+    expect(badPin.isError).toBeFalsy();
     expect(badPin.content[0].text).toContain("U1.D9");
+    expect(badPin.structuredContent!.assemblyPlanCheck.findings.map((f: { ruleId: string; severity: string }) => `${f.ruleId}:${f.severity}`)).toEqual(expect.arrayContaining(["wire-not-in-circuit:blocked", "unknown-pin:warning"]));
     const saved = await tool(token, "set_assembly_guide", { projectId: id, guide });
     expect(saved.isError).toBeFalsy();
     expect(saved.structuredContent!.assembly.steps[0].cards[0].id).toBe("s1-c1");
-    // 3D 작업대용 동작: 회로에 없는 핀 납땜은 거절, 맞는 핀은 저장되고 3D 입력으로 바뀐다
+    // 3D 작업대용 동작: 회로에 없는 핀 납땜은 알려 주고, 맞는 핀은 저장되고 3D 입력으로 바뀐다
     const badSolder = await tool(token, "set_assembly_guide", { projectId: id, guide: { ...guide, steps: [guide.steps[0], { ...guide.steps[1], ops: [{ op: "solder", joints: ["U1.D9"], side: "top" }] }] } });
-    expect(badSolder.isError).toBe(true);
+    expect(badSolder.isError).toBeFalsy();
+    // 정해 두지 않은 바닥·동작·확인 방법도 저장되고 3D 입력으로 바뀐다. 없는 부품을 가리켜도 그림이 깨지지 않는다
+    const free = await tool(token, "set_assembly_guide", { projectId: id, guide: { stage: "책상 위 조립", parts: guide.parts, steps: [{ title: "다리 구부리기", action: "버튼 다리를 직각으로 구부려요.", check: "직각이에요.", place: ["SW1", "Z9"], wires: [{ from: "Z9.A", to: "U1.D2" }], ops: [{ op: "구부리기", targets: ["SW1"], note: "라디오펜치로" }, { op: "check", how: "냄새 맡기", targets: ["U1"], expected: "탄 냄새가 없어요" }], actions: [{ kind: "구부리기", target: "SW1" }] }] } });
+    expect(free.isError, free.content[0].text).toBeFalsy();
+    expect(free.structuredContent!.assembly.base).toMatchObject({ kind: "desk" });
+    const freeKit = guideToKit((await withVault(vaultFor(token, user.id), () => getProject(id)))!)!;
+    expect(freeKit.steps[0].ops.filter((o) => o.op === "check").map((o) => (o as { expected: string }).expected)).toEqual(["구부리기: 라디오펜치로", "탄 냄새가 없어요"]);
+    expect(JSON.stringify(freeKit.steps[0].ops)).not.toContain("Z9");
     expect(badSolder.content[0].text).toContain("U1.D9");
     const withOps = await tool(token, "set_assembly_guide", { projectId: id, guide: { ...guide, steps: [guide.steps[0], { ...guide.steps[1], ops: [{ op: "solder", joints: ["U1.D2", "SW1.A"], side: "top" }, { op: "check", how: "continuity", targets: ["U1.D2", "SW1.A"], expected: "삐 소리" }] }] } });
     expect(withOps.isError).toBeFalsy();

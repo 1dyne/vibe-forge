@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkAssemblyPlan, type AssemblyAction } from "../apps/web/lib/assembly-plan";
+import { checkAssemblyPlan, withBase, type AssemblyAction } from "../apps/web/lib/assembly-plan";
 import type { HousingPlan } from "../apps/web/lib/project-types";
 
 // 사만다 저울의 하우징: 받침대(ped)는 몸통(body)에 양면테이프로 붙는다. 밋업 때 에이전트는 이것을
@@ -19,7 +19,7 @@ describe("조립 단계의 구조화된 동작 검사", () => {
     expect(r.skipped[0]).toContain("구조화된 동작");
   });
 
-  it("하우징 계획과 다른 고정 방법은 저장을 막는다 (받침대: 끼움이 아니라 양면테이프)", () => {
+  it("하우징 계획과 다른 고정 방법은 꼭 볼 것으로 알린다 (받침대: 끼움이 아니라 양면테이프)", () => {
     const wrong = checkAssemblyPlan({ parts, steps: [step("받침대 고정", [a("join", "ped", { onto: "body", method: "slot" })])] }, owned);
     expect(ids(wrong, "blocked")).toEqual(["join-differs-from-housing"]);
     expect(wrong.findings[0].message).toContain("양면테이프");
@@ -49,9 +49,21 @@ describe("조립 단계의 구조화된 동작 검사", () => {
 
   it("없는 대상, 방법 없는 고정, 규격 없는 나사, 준비물에 없는 도구", () => {
     const r = checkAssemblyPlan({ parts, steps: [step("고정", [a("join", "X9", { onto: "body", method: "screw" }), a("join", "LC1", { onto: "body" }), a("join", "HX1", { onto: "body", method: "screw", tools: ["육각렌치"] })])] }, owned);
-    expect(ids(r, "blocked").sort()).toEqual(["join-no-method", "unknown-target"]);
-    expect(ids(r, "warning")).toEqual(expect.arrayContaining(["screw-unspecified", "tool-not-owned", "housing-join-not-in-steps"]));
+    expect(ids(r, "blocked")).toEqual([]);
+    expect(ids(r, "warning")).toEqual(expect.arrayContaining(["join-no-method", "unknown-target", "screw-unspecified", "tool-not-owned", "housing-join-not-in-steps"]));
     expect(r.materials.tools).toEqual(["육각렌치"]);
+  });
+
+  it("모르는 동작과 고정 방법도 받는다. 아는 검사만 하고 막지 않는다", () => {
+    const r = checkAssemblyPlan({ parts, steps: [step("감기", [a("구부리기", "U1"), a("join", "ped", { onto: "body", method: "케이블타이", consumables: ["케이블타이 2개"] })])] }, owned);
+    expect(ids(r, "blocked")).toEqual([]);
+    expect(ids(r, "warning")).toContain("join-differs-from-housing");
+  });
+
+  it("바닥을 적지 않으면 부품이 다 들어가는 책상 위로 채운다", () => {
+    const p = [{ ref: "U1", label: "보드", x: 20, y: 10, width: 60, height: 50 }];
+    expect(withBase({ stage: "1", parts: p }).base).toEqual({ name: "책상 위", kind: "desk", width: 90, height: 70 });
+    expect(withBase({ stage: "1", parts: p, base: { name: "합판", kind: "합판", width: 300, height: 200 } }).base.kind).toBe("합판");
   });
 
   it("인두·실납은 체크리스트의 '납땜 도구'에 든 것으로 본다", () => {
