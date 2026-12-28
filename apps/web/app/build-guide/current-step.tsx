@@ -15,7 +15,8 @@ import type { BuildScene } from "../../lib/build-guide/scene";
 import type { ConceptSketch } from "../../lib/concept";
 import { KNOWN_KINDS } from "../../lib/build-guide/diagram";
 import { PrepareCuts, StepCuts } from "./cut-list";
-import { BoardTicks, JoinTable, type OnTick } from "./join-table";
+import { JoinTable, type OnTick } from "./join-table";
+import RepeatCard, { type OnPlan } from "./repeat-card";
 import { AskRow, TalkList, type LiveTalk } from "./step-talk";
 import type { StepTalk } from "../../lib/build-guide/step-talk";
 import s from "./build-guide.module.css";
@@ -59,7 +60,7 @@ function toTop(el: HTMLElement) {
 const lineKey = (project: string | undefined, step: string, review: boolean) => `build-line:${project ?? ""}:${review ? "review:" : ""}${step}`;
 const lastLineOf = (key: string, count: number): number => { try { const n = Number(sessionStorage.getItem(key)); return Number.isInteger(n) && n > 0 && n < count ? n : 0; } catch { return 0; } };
 
-export default function CurrentStep({ current, busy = false, error = null, onNext, onStuck, onAsk, onTick, talk, onUnstuck, slot, slotFirst = false, ask, nextLabel, noNext = false, visual, review }: {
+export default function CurrentStep({ current, busy = false, error = null, onNext, onStuck, onAsk, onTick, onPlan, talk, onUnstuck, slot, slotFirst = false, ask, nextLabel, noNext = false, visual, review }: {
   current: CurrentView;
   busy?: boolean;
   error?: string | null;
@@ -73,6 +74,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
   onStuck: (input: StuckInput) => void;
   /** 물어보기를 보낸다. 보냈으면 true(칸을 비운다) */ onAsk?: (input: AskInput) => Promise<boolean>;
   /** 묶음 안의 한 자리를 끝냈다고 표시한다 */ onTick?: OnTick;
+  /** 되풀이 단계에서 오늘 만들 개수를 정한다 */ onPlan?: OnPlan;
   talk?: StepTalkView | null;
   /** 스스로 풀었다 */
   onUnstuck?: (stuckId: string) => void;
@@ -131,6 +133,10 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
   const urgent = stopped || step.waiting ? undefined : current.symptoms.find((x) => x.urgent);
   const send = () => { if (!symptom) { void question(); return; } if (symptom) onStuck({ stepId: step.id, symptomId: symptom, ...(text.trim() ? { text: text.trim() } : {}), ...(photo ? { photo } : {}) }); };
 
+  // 같은 작업 되풀이: 그림은 카드 안에서 열 때만 그린다. 오늘 정한 만큼 해야 넘어간다
+  const again = step.repeat && step.again, short = !!again && again.made < again.until;
+  const drawing = () => <StepPicture line={line} caption={said} scene={visual?.scene ?? null} step={shownScene} picture={current.picture} howto={step.howto} role={step.role} projectId={visual?.projectId} concepts={visual?.concepts} regions={visual?.regions} revision={visual?.revision} own={visual?.own} shape={step.shape} />;
+
   return (
     <section className={s.step} aria-label={review ? "끝낸 단계" : "지금 단계"} data-review={!!review} data-safety={!!step.safetyTest} data-long={!!step.howto} ref={card}>
       <header className={s.stepHead}>
@@ -146,13 +152,14 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
       </header>
       <div className={s.lead}>
         <p className={s.action}>{said}</p>
-        {step.cuts && step.cuts.length > 0 && !step.join && <StepCuts cuts={step.cuts} strip={step.strip} />}
+        {step.cuts && step.cuts.length > 0 && !step.join && !again && <StepCuts cuts={step.cuts} strip={step.strip} />}
         {step.cutList && (!step.groups?.includes("power") || step.groups[line] === "power") && <PrepareCuts list={step.cutList} />}
         {lines && lines.length > 1 && <div className={s.dots} aria-label={`${line + 1}/${lines.length}`}>{lines.map((_, i) => <i key={i} data-on={i === line} />)}{!review && line > 0 && <button type="button" className={s.lineBack} onClick={() => go(line - 1)}><IconRedo size={13} />앞 줄</button>}</div>}
       </div>
-      {step.join ? <JoinTable step={step} onTick={review ? undefined : onTick} /> : step.boards && <div className={s.join}><BoardTicks step={step} onTick={review ? undefined : onTick} /></div>}
+      {step.join && <JoinTable step={step} onTick={review ? undefined : onTick} />}
+      {again && <RepeatCard step={step} busy={busy} onTick={review ? undefined : onTick} onPlan={review ? undefined : onPlan} picture={drawing} />}
       {slotNow && <div className={s.slot}>{slot}</div>}
-      <StepPicture line={line} caption={said} scene={visual?.scene ?? null} step={shownScene} picture={current.picture} howto={step.howto} role={step.role} projectId={visual?.projectId} concepts={visual?.concepts} regions={visual?.regions} revision={visual?.revision} own={visual?.own} shape={step.shape} />
+      {!again && drawing()}
       <div className={s.body}>
         {/* 부품은 그림에 있으니 글로 다시 적지 않는다. 도구만 적는다 */}
         {/* 꺼내 놓기는 도구를 꺼내는 줄에서만 적는다: 다른 줄에서는 주의할 점을 밀어낸다 */}
@@ -203,7 +210,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
           {urgent && !stuck && <button type="button" className={`${s.btn} ${s.hot}`} aria-label={urgent.label} title={urgent.label} onClick={() => { setSymptom(urgent.id); setSheet(true); }}><IconFlame size={18} /></button>}
           {/* 붙어 있는 단추 줄 밑에 주의할 점이 가렸을 때만. 그림 하나로 자리를 아낀다 */}
           {below && !slot && <button type="button" className={`${s.btn} ${s.below}`} aria-label="주의할 점" title="주의할 점" onClick={showMistake}><IconWarn size={18} /></button>}
-          {!(noNext && lastLine) && <button type="button" className={`${s.btn} ${slotNow ? s.ghost : s.primary}`} disabled={busy || stopped} onClick={nextOrAsk}>{lastLine && nextLabel ? nextLabel : waits ? "다 기다렸어요" : "다음"}<IconNext /></button>}
+          {!(noNext && lastLine) && !short && <button type="button" className={`${s.btn} ${slotNow ? s.ghost : s.primary}`} disabled={busy || stopped} onClick={nextOrAsk}>{again && again.made < again.total ? "오늘은 여기까지" : lastLine && nextLabel ? nextLabel : waits ? "다 기다렸어요" : "다음"}<IconNext /></button>}
         </div>}
       </>)}
     </section>

@@ -1,3 +1,4 @@
+import { repeatText } from "./repeat";
 import { labelSafety } from "./safety-test";
 import { tieLines } from "./solder-plan";
 import { cutText } from "./wire-cut";
@@ -139,6 +140,7 @@ function stepContext(guide: BuildGuide, state: GuideState, target: GuideStep): s
     target.cuts?.length ? `선 길이: ${target.cuts.map((c) => `${c.from}–${c.to} ${cutText(c)}`).join(" / ")}` : "",
     target.join ? `${target.join.stage === "prep" ? "준비할 선" : "구멍 차례"}: ${target.join.holes.map((h) => (target.join!.stage === "prep" ? h.hole : `${h.hole} ← ${h.wires.map((w) => `${w.to}${w.c != null && target.connections[w.c]?.cutLength ? ` ${target.connections[w.c].cutLength}` : ""}`).join(" + ")}`)).join(" / ")}` : "",
     ...(target.join ? tieLines(target.join.ties ?? target.join.holes.filter((h) => h.tie)) : []),
+    ...(target.repeat ? repeatText(target, state) : []),
     target.check ? `확인: ${target.check.meter ?? "눈"} · 기대 ${target.check.expect}` : "",
     before.length ? `앞 단계: ${before.join(" → ")}` : ""
   ];

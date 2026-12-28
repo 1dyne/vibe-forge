@@ -142,7 +142,7 @@ export function withCuts(project: P, steps: GuideStep[]): GuideStep[] {
   const made = steps.map((s): GuideStep => {
     const { cuts: _a, cutList: _b, ...bare } = s; if (!wired(s)) return bare;
     // 납땜을 몰아서 하면 자르는 일은 전선 준비 한 번이다. 기판 쪽 단계에는 어느 선인지 찾을 길이만 남긴다
-    const cuts = s.kind === "solder" ? s.connections.map(measure) : jumpers(s), added = s.join?.stage === "prep" ? s.join.holes.flatMap((h) => h.wires.filter((w) => w.cm != null).map((w): WireCut => ({ color: w.color, from: h.hole, to: "", how: "short", cm: w.cm! }))) : [];
+    const cuts = s.kind === "solder" ? s.connections.map(measure) : jumpers(s), added = (s.join?.stage === "prep" ? s.join : s.repeat?.prep) ? (s.repeat?.prep ?? s.join!).holes.flatMap((h) => h.wires.filter((w) => w.cm != null).map((w): WireCut => ({ color: w.color, from: h.hole, to: "", how: "short", cm: w.cm! }))) : [];
     return cuts.length ? { ...bare, ...(s.join?.stage === "side" ? {} : { cuts: [...cuts, ...added] }), ...(s.kind === "solder" ? { connections: s.connections.map((c, i) => (cuts[i].cm == null ? c : { ...c, cutLength: cutLength(cuts[i]) })) } : {}) } : bare;
   });
   const unitKey = (s: GuideStep) => `${s.unit?.id ?? ""}#${s.unit?.instance ?? ""}`;
@@ -151,7 +151,7 @@ export function withCuts(project: P, steps: GuideStep[]): GuideStep[] {
   return made.map((s) => {
     if (s.kind === "prepare") {
       const rows = cutRows(made.filter((x) => x.cuts && (!s.unit || unitKey(x) === unitKey(s))).flatMap((x) => x.cuts!));
-      return rows.length ? { ...s, cutList: { rows, units: s.unit ? counts.get(s.unit.id) ?? 1 : 1 } } : s;
+      return rows.length ? { ...s, cutList: { rows, units: s.unit ? s.unit.all ?? counts.get(s.unit.id) ?? 1 : 1 } } : s;
     }
     if (!s.cuts?.some((c) => c.how === "cut" || c.how === "short") || told.has(unitKey(s))) return s;
     told.add(unitKey(s)); return { ...s, strip: true as const };

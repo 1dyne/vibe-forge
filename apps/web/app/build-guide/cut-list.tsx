@@ -20,10 +20,10 @@ export function StepCuts({ cuts, strip }: { cuts: WireCut[]; strip?: boolean }) 
 }
 
 /** 꺼내 놓기: 미리 잘라 둘 선. 같은 장치가 여러 대면 모두 만들 때의 수를 적는다 */
-export function PrepareCuts({ list }: { list: CutList }) {
+export function PrepareCuts({ list, who }: { list: CutList; /** 몇 대의 선인지 다르게 부를 때 */ who?: string }) {
   const jumper = list.rows.every((r) => r.how === "jumper"), unknown = list.rows.some((r) => r.cm == null), about = list.rows.some((r) => r.about && r.cm != null);
   return <section className={s.cuts} data-cut="list" aria-label={jumper ? "고를 선" : "자를 선"}>
-    <b className={s.cutTitle}><IconRuler size={16} />{jumper ? "고를 선" : "자를 선"}{list.units > 1 && <em>{list.units}대 모두</em>}</b>
+    <b className={s.cutTitle}><IconRuler size={16} />{jumper ? "고를 선" : "자를 선"}{(who || list.units > 1) && <em>{who ?? `${list.units}대 모두`}</em>}</b>
     <ul>{list.rows.map((r) => <Row key={`${r.color}${r.how}${r.cm}${r.about ?? ""}`} row={r} units={list.units} />)}</ul>
     {(unknown || about) && <p>{unknown ? `길이가 없는 선은 ${MEASURE_TIP}` : "'약'은 어림이에요. 자리에 대 보고 잘라요."}</p>}
   </section>;

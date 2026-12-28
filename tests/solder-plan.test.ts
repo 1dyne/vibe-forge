@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askText, deriveBuildGuide, emptyState, ensureBuildGuide, fitsHole, recordStep, tickStep, tieLines, viewBuildGuide } from "../apps/web/lib/build-guide";
+import { askText, cutRows, deriveBuildGuide, emptyState, ensureBuildGuide, fitsHole, planRepeat, recordStep, tickStep, tieLines, viewBuildGuide } from "../apps/web/lib/build-guide";
 import { demoBandProject } from "../apps/web/lib/build-guide/demo";
 import { baseId } from "../apps/web/lib/build-guide/devices";
 import { groupScene } from "../apps/web/lib/build-guide/device-scene";
@@ -55,11 +55,11 @@ describe("납땜 몰아서 하기", () => {
   });
   it("안전 테스트는 따로 있고 이름이 같다. 합선은 첫 전원 앞, 극성은 전지 앞이다", () => {
     const list = steps(pods());
-    for (const tag of ["pod#1", "pod#rest"]) {
+    for (const tag of ["pod#1"]) {
       const last = at(list, "solder:side:IMU1", tag), joint = at(list, "check:joint:all", tag), short = at(list, "check:short", tag), on = at(list, "check:power-on", tag), pole = at(list, "check:polarity:BT1", tag);
       expect(last).toBeGreaterThan(-1); expect(joint).toBeGreaterThan(last); expect(short).toBeGreaterThan(joint); expect(on).toBeGreaterThan(short); expect(pole).toBeGreaterThan(on);
       for (const i of [joint, short, pole]) { expect(list[i].safetyTest).toBe(true); expect(list[i].title).toMatch(/^안전 테스트 · /); }
-      const cell = list.findIndex((s) => s.kind === "solder" && !s.join && s.connections.some((c) => c.to.ref === "BT1") && (tag === "pod#1" ? s.unit?.instance === "1" : s.unit?.instance === "2")); expect(cell).toBeGreaterThan(pole);
+      const cell = list.findIndex((s) => s.kind === "solder" && !s.join && s.connections.some((c) => c.to.ref === "BT1") && s.unit?.instance === "1"); expect(cell).toBeGreaterThan(pole);
       // 전원선과 접지선은 하나도 빠짐없이 짚는다
       expect(list[joint].check!.probes).toHaveLength(3);
     }
@@ -79,10 +79,16 @@ describe("납땜 몰아서 하기", () => {
     p.buildGuide!.state = { ...p.buildGuide!.state, overrides: { "check:short@pod#1": { title: "3V3 합선 보기" } } }; const view = viewBuildGuide(p); if (view.state !== "ready") throw new Error("blocked");
     expect(view.sessions.flatMap((s) => s.steps).find((s) => s.id === "check:short@pod#1")!.title).toContain("안전 테스트");
   });
-  it("첫 대를 시험까지 끝낸 뒤 나머지는 한꺼번에 하고, 한 대씩 표시한다", () => {
+  it("첫 대를 시험까지 끝낸 뒤 나머지는 카드 한 장이다: 남은 수, 짧은 차례, 모두의 선", () => {
     const list = steps(pods(4)), rest = list.filter((s) => s.id.endsWith("@pod#rest")), firstEnd = list.findLastIndex((s) => s.unit?.instance === "1");
-    expect(rest.map((s) => baseId(s.id))).toEqual(["solder:wires", "solder:side:U1", "solder:side:IMU1", "check:joint:all", "check:short", "check:power-on", "check:polarity:BT1"]);
-    expect(list.indexOf(rest[0])).toBeGreaterThan(firstEnd); expect(rest[0].boards!.map((b) => b.label)).toEqual(["2번", "3번", "4번"]);
+    expect(rest).toHaveLength(1); expect(list.indexOf(rest[0])).toBeGreaterThan(firstEnd); expect(rest[0].title).toBe("같은 작업 3개 더");
+    expect(rest[0].repeat!.units.map((b) => b.label)).toEqual(["2번", "3번", "4번"]);
+    expect(rest[0].repeat!.stages.map((x) => x.title)).toEqual(["전선 준비", "XIAO 납땜", "움직임 센서 납땜", "안전 테스트 · 전원선", "안전 테스트 · 합선", "전원 넣기", "안전 테스트 · 극성", "전지 잇기"]);
+    expect(rest[0].repeat!.stages.filter((x) => x.safety).map((x) => x.title)).toEqual(["안전 테스트 · 전원선", "안전 테스트 · 합선", "안전 테스트 · 극성"]);
+    // 한 대에 자르는 선은 첫 대의 전선 준비와 같다
+    const row = (s: GuideStep) => cutRows(s.cuts!).map((x) => [x.color, x.cm, x.count]); expect(row(rest[0])).toEqual(row(list[at(list, "solder:wires")]));
+    // 나머지 대에는 코드 올리기만 따로 남는다
+    expect(list.filter((s) => /#[234]$/.test(s.id)).map((s) => s.id)).toEqual(["flash@pod#2", "flash@pod#3", "flash@pod#4"]);
   });
   it("그림은 그 기판의 구멍을 모두 짚는다", () => {
     const p = pods(), list = steps(p), side = list[at(list, "solder:side:U1")], scene = groupScene(p, list, side.unit)!.steps[side.id];
@@ -102,7 +108,7 @@ describe("하던 기록", () => {
     const wires = ["3V3-IMU1.VCC", "GND-IMU1.GND", "GND-IMU1.AD0", "D4-IMU1.SDA", "D5-IMU1.SCL"].map((x) => `solder:U1.${x}@pod#1`), v = old(pods(), [...wires, "check:joint:IMU1@pod#1", "again@pod#2", "battery@pod#2"]);
     for (const id of ["solder:wires", "solder:side:U1", "solder:side:IMU1", "check:joint:all"]) expect(v.get(`${id}@pod#1`)!.status, id).toBe("done");
     expect(v.get("check:short@pod#1")!.status).toBe("todo");
-    const side = v.get("solder:side:U1@pod#rest")!; expect(side.status).toBe("todo"); expect(side.boards!.filter((b) => side.ticks!.on.includes(b.key)).map((b) => b.label)).toEqual(["2번"]);
+    const card = v.get("repeat@pod#rest")!; expect(card.status).toBe("todo"); expect(card.again!.units.filter((u) => u.made).map((u) => u.label)).toEqual(["2번"]); expect(card.title).toBe("같은 작업 2개 더");
   });
   it("막힌 선은 그 선이 든 묶음에 막힘으로 남는다", () => {
     const p = pods(); ensureBuildGuide(p); const id = "solder:U1.D4-IMU1.SDA@pod#1"; p.buildGuide!.state.results[id] = { status: "stuck", at: "x", by: "person", attempts: 0 };
@@ -119,5 +125,57 @@ describe("하던 기록", () => {
   it("묻는 글에도 구멍 차례와 꼬는 법이 실린다", () => {
     const p = pods(); ensureBuildGuide(p); const r = p.buildGuide!, text = askText(r.guide, r.state, { stepId: "solder:side:IMU1@pod#1", text: "어느 구멍?" }, "q1");
     expect(text).toContain("구멍 차례:"); expect(text).toContain("함께 꼬아");
+  });
+});
+
+describe("같은 작업 되풀이", () => {
+  const T = "2026-12-28T00:00:00.000Z", CARD = "repeat@pod#rest";
+  /** 포드 여러 대와, 부품과 배선은 같고 코드만 다른 정강이 포드 */
+  const withShin = (shin = 2, change?: (b: NonNullable<LocalProject["build"]>["blueprint"]) => void): LocalProject => {
+    const p = pods(3), b = p.build!.blueprint, twin = (x: string) => ({ U1: "U2", IMU1: "IMU2", BT1: "BT2" })[x.split(".")[0]] + (x.includes(".") ? `.${x.split(".")[1]}` : "");
+    b.components.push(...b.components.map((c) => ({ ...c, ref: twin(c.ref)! }))); b.nets.push(...b.nets.map((n) => ({ ...n, name: `SHIN_${n.name}`, members: n.members.map((m) => twin(m)!) })));
+    (b as { units: unknown[] }).units.push({ ...unit(shin), id: "shin", name: "정강이 포드", boardRef: "U2", refs: ["U2", "IMU2", "BT2"], firmware: { behavior: "정강이 각도를 보내요", pinAssignments: [], loopSteps: [] } }); change?.(b); return p;
+  };
+  const ready = (p: LocalProject) => { const v = viewBuildGuide(p); if (v.state !== "ready") throw new Error("blocked"); return v; };
+  /** 되풀이 카드 앞까지 끝낸 프로젝트 */
+  const upToCard = (p: LocalProject) => { ensureBuildGuide(p); const r = p.buildGuide!; for (const s of r.guide.steps) { if (s.repeat) break; r.state = recordStep(r, s.id, "done", "person", undefined, T); } return r; };
+  const make = (r: NonNullable<LocalProject["buildGuide"]>, key: string) => { r.state = tickStep(r, CARD, `safe:${key}`, true, T); r.state = tickStep(r, CARD, `made:${key}`, true, T); };
+
+  it("코드만 다른 장치도 부품과 배선이 같으면 한 작업으로 센다. 코드 올리기는 저마다 남는다", () => {
+    const list = steps(withShin()), card = list.find((s) => s.repeat)!; expect(list.filter((s) => s.repeat)).toHaveLength(1);
+    expect(card.repeat!.units.map((u) => u.label)).toEqual(["포드 2번", "포드 3번", "정강이 포드 1번", "정강이 포드 2번"]); expect(card.title).toBe("같은 작업 4개 더");
+    expect(list.filter((s) => s.unit?.id === "shin" && s.connections.length)).toEqual([]);
+    expect(list.filter((s) => baseId(s.id) === "flash").map((s) => s.id)).toEqual(["flash@pod#1", "flash@pod#2", "flash@pod#3", "flash@shin#1", "flash@shin#2"]);
+    expect(list.find((s) => s.kind === "prepare")!.cutList!.units).toBe(5); expect(new Set(list.map((s) => s.id)).size).toBe(list.length);
+  });
+  it("배선이나 부품이 다르면 묶지 않는다", () => {
+    const wire = steps(withShin(1, (b) => { b.nets.find((n) => n.name === "SHIN_SDA")!.members = ["U2.D6", "IMU2.SDA"]; })), part = steps(withShin(1, (b) => { b.components.find((c) => c.ref === "BT2")!.valueOrModel = "LiPo 1200mAh"; }));
+    for (const list of [wire, part]) { expect(list.find((s) => s.repeat)!.repeat!.units).toHaveLength(2); expect(list.some((s) => s.unit?.id === "shin" && s.kind === "solder")).toBe(true); }
+  });
+  it("전지 표시는 그 한 대의 안전 테스트 뒤에만 된다. 안전 테스트를 지우면 함께 지워진다", () => {
+    const p = pods(4), r = upToCard(p); expect(ready(p).current!.step.id).toBe(CARD);
+    expect(() => tickStep(r, CARD, "made:pod#2", true)).toThrow(/안전 테스트를 먼저/); make(r, "pod#2");
+    expect(() => tickStep(r, CARD, "made:pod#3", true)).toThrow(/3번/); expect(ready(p).current!.step.again!.made).toBe(1);
+    r.state = tickStep(r, CARD, "safe:pod#2", false, T); expect(ready(p).current!.step.again!.units[0]).toMatchObject({ safe: false, made: false });
+    expect(() => recordStep(r, CARD, "done", "agent")).toThrow(/3개가 남았어요/); expect(() => recordStep(r, CARD, "skipped", "person")).toThrow();
+  });
+  it("오늘은 몇 개만: 그만큼 하면 다른 일로 가고, 나머지는 끝난 것이 아니라 뒤에 다시 나온다", () => {
+    const p = pods(4), r = upToCard(p); r.state = planRepeat(r, CARD, 1, T); expect(ready(p).current!.step.again!.until).toBe(1);
+    make(r, "pod#2"); r.state = recordStep(r, CARD, "done", "person", undefined, T); expect(r.state.results[CARD]).toBeUndefined();
+    // 만든 2번의 코드는 바로 올릴 수 있고, 안 만든 3·4번의 코드는 시키지 않는다
+    let v = ready(p); expect(v.current!.step.id).toBe("flash@pod#2"); r.state = recordStep(r, "flash@pod#2", "done", "person", undefined, T);
+    v = ready(p); expect(v.current!.step.id).toBe("tryout"); r.state = recordStep(r, "tryout", "done", "person", undefined, T);
+    v = ready(p); expect(v.finished).toBe(false); expect(v.current!.step.id).toBe(CARD); expect(v.current!.step.title).toBe("같은 작업 2개 더"); expect(v.current!.step.again).toMatchObject({ made: 1, total: 3, until: 3 });
+    make(r, "pod#3"); make(r, "pod#4"); r.state = recordStep(r, CARD, "done", "person", undefined, T); expect(r.state.results[CARD].status).toBe("done"); expect(ready(p).current!.step.id).toBe("flash@pod#3");
+  });
+  it("따로 끝낸 기록은 이어진다: 정강이 1번을 이미 납땜했으면 끝난 대다. 지운 표시는 다시 켜지지 않는다", () => {
+    const p = withShin(); ensureBuildGuide(p); const past = p.buildGuide!.guide.steps.find((s) => s.repeat)!.repeat!.units.find((u) => u.key === "shin#1")!.past;
+    p.buildGuide!.state.results = Object.fromEntries([...past.solder, ...past.battery].map(([id]) => [id, { status: "done" as const, at: T, by: "person" as const, attempts: 0 }])); p.buildGuide!.guide.basis = "old"; ensureBuildGuide(p);
+    const card = () => ready(p).sessions.flatMap((s) => s.steps).find((s) => s.repeat)!; expect(card().again!.units.filter((u) => u.made).map((u) => u.key)).toEqual(["shin#1"]);
+    p.buildGuide!.state = tickStep(p.buildGuide!, CARD, "safe:shin#1", false, T); p.buildGuide!.guide.basis = "old"; ensureBuildGuide(p); expect(card().again!.made).toBe(0);
+  });
+  it("대장이 읽는 글도 남은 수와 차례만 말하고, 번호를 손으로 고치라고 하지 않게 한다", () => {
+    const p = pods(4), r = upToCard(p); make(r, "pod#2"); const text = askText(r.guide, r.state, { stepId: CARD, text: "다음은?" }, "q");
+    expect(text).toContain("1/3개 끝냄"); expect(text).toContain("3번(아직)"); expect(text).toContain("파일을 고치라고 하지 않는다");
   });
 });

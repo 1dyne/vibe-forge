@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { CompileError, boardCatalogId, boardFlashFor, unsupportedBoardName, unsupportedBoardText, compileRunning, enqueueCompile, failCompile, finishCompile, joinableCompile, pushCompileStatus, readCompile, sketchFor, type BoardFlash, type CompileJob, type CompileProblem, type ImageMeta } from "../firmware-flash";
 import { helperStatus } from "../helper-relay";
 import type { LocalProject } from "../project-types";
+import { numberFiles } from "../unit-number";
 import { compilerErrorLines } from "../../../../services/compile-worker/src/sandbox";
 import { compileLimits, compileRunner, probeCompiler, type CompilerStatus, type RunResult } from "./compiler";
 import { compileNote, firmwareMain, pinDefs, pinMismatches, scopesOf, PIN_FIX, type CodeScope } from "./design-link";
@@ -195,7 +196,7 @@ export function pickScope(project: LocalProject, unitId?: string | null): { scop
  * 컴파일한다. 끝날 때까지 기다렸다가 결과를 돌려준다(화면은 jobId로 진행을 따로 읽을 수 있다).
  * onJob: 일이 만들어지면 바로 알려 준다(화면이 진행을 읽기 시작하게).
  */
-export async function compileCodeSpace(input: { userId: string; project: LocalProject; space: CodeSpace; by: CodeActor; /** 장치를 따로 적은 설계에서 컴파일할 장치의 id */ unitId?: string | null; onJob?: (jobId: string) => void; now?: number }): Promise<CompileOutcome> {
+export async function compileCodeSpace(input: { userId: string; project: LocalProject; space: CodeSpace; by: CodeActor; /** 장치를 따로 적은 설계에서 컴파일할 장치의 id */ unitId?: string | null; /** 같은 장치 여러 대 가운데 올릴 한 대: 그 번호를 넣어 컴파일한다 */ instance?: string | null; onJob?: (jobId: string) => void; now?: number }): Promise<CompileOutcome> {
   const { project, space, userId } = input;
   const picked = pickScope(project, input.unitId);
   if ("status" in picked) return picked;
@@ -216,6 +217,7 @@ export async function compileCodeSpace(input: { userId: string; project: LocalPr
       : { status: "refused", code: "no_firmware", reason: `컴파일할 ${who}Arduino 펌웨어(.ino)가 작업 공간에 없어요. ${folder} 폴더에 .ino 파일을 만들어 주세요.` };
   }
   if (sketch.files.reduce((n, f) => n + Buffer.byteLength(f.content), 0) > MAX_FIRMWARE_BYTES) return { status: "refused", code: "too_large", reason: `${who}펌웨어 소스가 모두 합쳐 ${MAX_FIRMWARE_BYTES / 1000}KB를 넘어요. 쓰지 않는 파일을 ${folder} 밖으로 옮기거나 지워 주세요.` };
+  sketch.files = numberFiles(sketch.files, scope?.unit, input.instance).files;
   // 핀 검사는 컴파일하는 그 장치의 코드만 본다(다른 장치의 문제로 이 장치를 막지 않는다. 그 문제는 요약에 따로 뜬다)
   const pins = pinMismatches(pinDefs(space), project, unit?.id);
   if (pins.approved && pins.mismatches.length) return { status: "refused", code: "pins", reason: `${who}코드의 핀 번호가 사람이 승인한 회로와 달라서 컴파일하지 않았어요. 꼭 고쳐야 해요.\n${PIN_FIX}`, details: pins.mismatches.map((m) => m.text) };
@@ -322,7 +324,7 @@ export const runningText = (seconds: number) => `컴파일 중 · ${seconds < 60
 
 // ─── 올리기 카드의 "펌웨어 만들기" (연결 앱 없이) ─────────────────────
 
-export type FlashStart = { status: "started"; jobId: string; board: string; version: string | null; files: string[] } | Refused;
+export type FlashStart = { status: "started"; jobId: string; board: string; version: string | null; files: string[]; /** 고른 한 대의 번호가 코드에 들어갔는가. 한 대뿐이면 null */ numbered?: boolean | null } | Refused;
 
 /**
  * 올리기 카드의 "펌웨어 만들기"를 서버에서 컴파일한다. 일을 우체통에 넣으면 바로 jobId를 돌려주고 컴파일은 뒤에서 이어진다.
@@ -331,7 +333,7 @@ export type FlashStart = { status: "started"; jobId: string; board: string; vers
  * 무엇을 컴파일하나: 코드 작업 공간에 그 장치의 .ino가 있으면 그것(사람과 AI가 고치는 최신 코드. 핀 검사와 컴파일 기록도 그대로),
  * 없으면 연결 앱에 건네던 것과 같은 묶음(sketchFor: 작업 파일의 가장 새 .ino, 없으면 회로에서 만든 시작 코드).
  */
-export async function startFlashCompile(input: { userId: string; project: LocalProject; unitId?: string | null; now?: number }): Promise<FlashStart> {
+export async function startFlashCompile(input: { userId: string; project: LocalProject; unitId?: string | null; instance?: string | null; now?: number }): Promise<FlashStart> {
   const { userId, project } = input;
   const picked = pickScope(project, input.unitId);
   if ("status" in picked) return picked;
@@ -350,23 +352,25 @@ export async function startFlashCompile(input: { userId: string; project: LocalP
   catch (error) { if (!(error instanceof CodeError)) throw error; }
   const fromSpace = opened ? sketchFromSpace(opened.space, scope?.multi ? scope.dir : undefined) : null;
   if (opened && fromSpace) {
+    const numbered = numberFiles(fromSpace.files, scope?.unit, input.instance); fromSpace.files = numbered.files;
     const source = opened;
     // 달그락이 같은 코드를 이미 컴파일하고 있으면 새로 시작하지 않고 그 일을 이어서 본다
     const joined = joinableCompile({ userId, projectId: project.id, unitId, request: { fqbn: board.fqbn, sketchName: fromSpace.sketchName, files: fromSpace.files } as CompileJob["request"] });
-    if (joined) return { status: "started", jobId: joined.id, board: board.boardName, version: fromSpace.version, files: fromSpace.files.map((f) => f.name) };
+    if (joined) return { status: "started", jobId: joined.id, board: board.boardName, version: fromSpace.version, files: fromSpace.files.map((f) => f.name), numbered: numbered.set };
     return new Promise<FlashStart>((resolve) => {
-      const started = (jobId: string) => resolve({ status: "started", jobId, board: board.boardName, version: fromSpace.version, files: fromSpace.files.map((f) => f.name) });
-      compileCodeSpace({ userId, project: source.project, space: source.space, by: "person", unitId, onJob: started, now: input.now })
-        .then((outcome) => resolve(outcome.status === "refused" ? outcome : { status: "started", jobId: outcome.jobId, board: outcome.board, version: outcome.version, files: fromSpace.files.map((f) => f.name) }),
+      const started = (jobId: string) => resolve({ status: "started", jobId, board: board.boardName, version: fromSpace.version, files: fromSpace.files.map((f) => f.name), numbered: numbered.set });
+      compileCodeSpace({ userId, project: source.project, space: source.space, by: "person", unitId, instance: input.instance, onJob: started, now: input.now })
+        .then((outcome) => resolve(outcome.status === "refused" ? outcome : { status: "started", jobId: outcome.jobId, board: outcome.board, version: outcome.version, files: fromSpace.files.map((f) => f.name), numbered: numbered.set }),
           () => resolve({ status: "refused", code: "unavailable", reason: "컴파일을 시작하지 못했어요. 잠시 후 다시 해 주세요." }));
     });
   }
 
   const sketch = sketchFor(project, unitId);
   if (!sketch) return { status: "refused", code: "no_firmware", reason: "올릴 Arduino 펌웨어(.ino)가 아직 없어요. 달그락에게 펌웨어를 만들어 달라고 말해 주세요." };
+  const numbered = numberFiles(sketch.files, scope?.unit, input.instance); sketch.files = numbered.files;
   const request = { fqbn: board.fqbn, core: board.core, coreUrl: board.coreUrl, coreVersion: board.coreVersion ?? null, chip: board.chip, layout: board.layout, sketchName: sketch.sketchName, files: sketch.files };
   const joined = joinableCompile({ userId, projectId: project.id, unitId, request });
-  if (joined) return { status: "started", jobId: joined.id, board: board.boardName, version: sketch.version, files: sketch.files.map((f) => f.name) };
+  if (joined) return { status: "started", jobId: joined.id, board: board.boardName, version: sketch.version, files: sketch.files.map((f) => f.name), numbered: numbered.set };
   const refused = serverRefusal(compiler, board, userId, input.now);
   if (refused) return refused;
   let job: CompileJob;
@@ -375,7 +379,7 @@ export async function startFlashCompile(input: { userId: string; project: LocalP
   if (sketch.masked?.length) pushCompileStatus(job.id, userId, MASKED_COMPILE_NOTE(sketch.masked));
   void runOnServer({ userId, job, board, sketchName: sketch.sketchName, files: sketch.files, remote: compiler.mode === "remote", now: input.now })
     .catch(() => { try { failCompile(job.id, userId, "서버에서 컴파일을 돌리지 못했어요.", "잠시 뒤 다시 눌러 주세요."); } catch { /* 일이 이미 끝났거나 지워졌다 */ } });
-  return { status: "started", jobId: job.id, board: board.boardName, version: sketch.version, files: sketch.files.map((f) => f.name) };
+  return { status: "started", jobId: job.id, board: board.boardName, version: sketch.version, files: sketch.files.map((f) => f.name), numbered: numbered.set };
 }
 
 /** 연결 앱에 맡길 때 건넬 코드. 서버가 컴파일할 때와 같은 것(코드 작업 공간의 최신)이어야 옛 코드가 보드에 올라가지 않는다 */

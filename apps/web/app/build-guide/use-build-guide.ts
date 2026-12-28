@@ -11,6 +11,12 @@ const LOAD_TIMEOUT_MS = 15_000;
 type Answer = { project?: LocalProject; view?: BuildView; stuck?: { firstAid: string; chief: string; stuckId: string; urgent: boolean } | null; ask?: { id: string; chief: string }; error?: string };
 type Photo = { name: string; dataUrl: string };
 
+/** 누른 표시를 답이 오기 전에 바로 보인다. 규칙은 서버와 같다: 안전 테스트를 지우면 전지 표시도 지워진다 */
+function markUnit(step: StepView, key: string, on: boolean): StepView["again"] {
+  const now = step.again!, battery = !!step.repeat?.battery, units = now.units.map((u) => (key === `safe:${u.key}` ? { ...u, safe: on, made: on && (battery ? u.made : true) } : key === `made:${u.key}` ? { ...u, made: on && u.safe } : u));
+  return { ...now, units, made: units.filter((u) => u.made).length };
+}
+
 // 만들기 화면이 서버와 말하는 자리.
 // - 읽기·기록: /api/projects/[id]/build-guide (가이드는 서버가 그 자리에서 만든다. AI를 기다리지 않는다)
 // - 물어보기: 아무것도 기록하지 않고, 서버가 단계의 맥락을 붙여 준 글을 대장에게 보낸다. 단계는 멈추지 않는다.
@@ -55,7 +61,7 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
   // 한 자리 끝냄: 인두를 든 채 빠르게 누른다. 답을 기다리지 않고 바로 표시하고, 보내는 것은 누른 차례대로 한다
   const line = useRef<Promise<void>>(Promise.resolve()), left = useRef(0);
   const tick = useCallback((stepId: string, key: string, on: boolean) => {
-    const mark = (st: StepView): StepView => (st.id !== stepId ? st : { ...st, ticks: { half: st.ticks?.half ?? [], on: on ? [...(st.ticks?.on ?? []), key] : (st.ticks?.on ?? []).filter((k) => k !== key) } });
+    const mark = (st: StepView): StepView => (st.id !== stepId ? st : st.again ? { ...st, again: markUnit(st, key, on) } : { ...st, ticks: { half: st.ticks?.half ?? [], on: on ? [...(st.ticks?.on ?? []), key] : (st.ticks?.on ?? []).filter((k) => k !== key) } });
     setView((v) => (v?.state !== "ready" ? v : { ...v, sessions: v.sessions.map((x) => ({ ...x, steps: x.steps.map(mark) })), current: v.current ? { ...v.current, step: mark(v.current.step) } : null }));
     left.current++;
     line.current = line.current.then(async () => {
@@ -66,6 +72,7 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
       if (!left.current) { if (data.view) setView(data.view); if (data.project) projectRef.current?.(data.project); }
     });
   }, [url, load]);
+  const plan = useCallback((stepId: string, today: number) => { void post({ action: "plan", stepId, today }); }, [post]);
   // 나중에 올릴게요: 끝난 것으로 적지 않는다. 코드가 필요한 단계는 '코드 올린 뒤에'로 남는다
   const later = useCallback((stepId: string) => { void post({ action: "skip", stepId, note: "나중에 올릴게요" }); }, [post]);
   const restore = useCallback((stepId: string) => { void post({ action: "restore", stepId }); }, [post]);
@@ -93,5 +100,5 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
     await deliver(data.stuck.chief, input.photo);
   }, [post, deliver]);
 
-  return { view, busy, error, reload: load, next, later, tick, ask, waiting: waiting?.chief ?? null, stuck, unstuck, restore, way };
+  return { view, busy, error, reload: load, next, later, tick, plan, ask, waiting: waiting?.chief ?? null, stuck, unstuck, restore, way };
 }

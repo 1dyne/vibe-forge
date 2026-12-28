@@ -27,7 +27,7 @@ const readPending = (id: string): Pending | null => { try { const raw = localSto
 
 type Phase = "idle" | "port" | "making" | "sending" | "ask" | "symptom" | "failed";
 /** 만들어 둔 파일. 올리기만 실패했으면 다시 만들지 않고 이것으로 올린다 */
-type Made = { images: CompiledImage[]; version: string | null; of: string };
+type Made = { images: CompiledImage[]; version: string | null; of: string; /** 코드가 한 대의 번호를 받지 않는다 */ unnumbered?: boolean };
 
 /** 휴대폰에서 주소를 보낸 뒤 할 일 한 줄 */
 const PC_NEXT = "컴퓨터 크롬에서 이 주소를 열어요.";
@@ -143,12 +143,12 @@ export default function UploadCard({ device, project, onProject, onAsk, onDetail
     if (!made.current || made.current.of !== madeOf) {
       made.current = null;
       setPhase("making"); setLine("컴파일 중"); setSince(Date.now());
-      const r = await fetch("/api/helper/compile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project.id, ...(unitId ? { unitId } : {}) }) }).catch(() => null);
+      const r = await fetch("/api/helper/compile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project.id, ...own }) }).catch(() => null);
       const j = await r?.json().catch(() => null);
       if (!r?.ok || !j?.jobId) { if (j?.code === "offline" || j?.code === "unavailable") place.recheck?.(); return fail(j?.code === "offline" || j?.code === "unavailable" ? `${FLASH_WAIT.title}. ${FLASH_WAIT.reason}` : j?.error ?? "컴파일 실패. 다시 눌러 주세요."); }
       const done = await followCompile(j.jobId, setLine);
       if (!done.ok) return fail(done.error);
-      made.current = { images: done.images, version: done.version ?? j.version ?? null, of: madeOf };
+      made.current = { images: done.images, version: done.version ?? j.version ?? null, of: madeOf, unnumbered: j.numbered === false };
       setSince(null);
     }
     const { images, version } = made.current;
@@ -163,7 +163,7 @@ export default function UploadCard({ device, project, onProject, onAsk, onDetail
       await flasher()(p, parts, { progress: (x) => setPercent(Math.round(((x.part - 1) * 100 + x.percent) / x.parts)), log: () => {} });
       const app = images.find((b) => b.offset >= 0x10000) ?? images.at(-1)!;
       await record({ method: "web", ok: true, version, sha256: await sha256Hex(app.data) });
-      setPhase("ask"); setLine(`잘 움직이나요?${wifiNote}`);
+      setPhase("ask"); setLine(`잘 움직이나요?${wifiNote}${made.current?.unnumbered ? ` 이 코드는 번호를 받지 않아요. 여러 대면 대장에게 "한 대마다 번호가 들어가게 고쳐 줘"라고 말해 주세요.` : ""}`);
     } catch (error) {
       // 다시 꽂으면 포트가 새것으로 잡힐 수 있어 다음에는 다시 찾는다. 만든 파일은 그대로 두고 올리기만 다시 한다
       port.current = null;

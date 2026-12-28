@@ -62,10 +62,18 @@ try {
     await page.reload(); await step.waitFor(); must(await step.locator('[data-join="side"] li[data-done="true"]').count() === n, `${width}: 새로 고쳐도 표시가 남는다`);
     await go("움직임 센서 납땜"); must((await step.innerText()).includes("바로 옆 AD0"), `${width}: 센서 위에서 짧게 잇는다`); await shot("9-sensor"); await step.locator("canvas, svg").first().scrollIntoViewIfNeeded(); await shot("9-sensor-picture");
     await go("안전 테스트"); must(await step.getAttribute("data-safety") === "true" && /^안전 테스트 · /.test(await step.locator("h2").innerText()), `${width}: 안전 테스트로 표시된다`); await shot("10-safety");
-    // 첫 대를 끝내면 나머지 두 대는 한꺼번에 한다
+    // 5) 첫 대를 끝내면 나머지 여덟 대(코드만 다른 정강이 포드 포함)는 카드 한 장이다. 그림은 열 때만 나온다
     const all = async () => (await (await web(`/api/projects/${id}/build-guide`, { action: "session_minutes", minutes: 120 })).json()).view.sessions.flatMap((x) => x.steps);
-    for (const s of await all()) { if (s.id.endsWith("#rest")) break; if (s.status === "done") continue; const r = await web(`/api/projects/${id}/build-guide`, { action: "done", stepId: s.id }); must(r.ok, `${width}: 끝냄 ${s.title} (${r.status})`); }
-    await page.reload(); await step.waitFor(); await sleep(1500); const batch = await step.innerText(); must(batch.includes("전선 준비") && batch.includes("2번") && batch.includes("3번"), `${width}: 나머지 두 대의 전선을 한꺼번에`); await shot("11-batch");
+    for (const s of await all()) { if (s.repeat) break; if (s.status === "done") continue; const r = await web(`/api/projects/${id}/build-guide`, { action: "done", stepId: s.id }); must(r.ok, `${width}: 끝냄 ${s.title} (${r.status})`); }
+    await page.reload(); await step.waitFor(); await sleep(1500); const card2 = step.locator("[data-repeat]"), text = await card2.innerText(); must(await step.locator("h2").innerText() === "같은 작업 8개 더" && /0\/8/.test(text.replace(/\s/g, "")) && text.includes("정강이 포드 2번") && !text.includes("NODE_ID"), `${width}: 같은 작업 8개 더`);
+    must(await step.locator("canvas").count() === 0 && await step.getByRole("button", { name: "다음" }).count() === 0, `${width}: 3D를 먼저 보이지 않고, 남았으면 넘어가지 않는다`); await shot("11-repeat"); await card2.getByRole("button", { name: "안전 테스트 · 합선" }).click(); must((await card2.innerText()).includes("3V3과 GND"), `${width}: 차례를 누르면 하는 법이 나온다`); await card2.evaluate((el) => el.scrollIntoView({ block: "start" })); await sleep(400); await shot("11-repeat-card");
+    const pick = (name) => card2.getByRole("button", { name, exact: true }); for (let i = 0; i < 4; i++) { await pick("하나 적게").click(); await page.waitForFunction((n) => document.querySelector('[aria-label="오늘 만들 개수"]')?.textContent?.includes(`${n}개`), 7 - i); await sleep(300); }
+    must((await card2.locator('[data-cut="list"]').innerText()).includes("남은 4대"), `${width}: 오늘 만들 네 대의 선`);
+    must(await pick("포드 2번 전지 잇기").isDisabled(), `${width}: 안전 테스트 앞에서는 전지를 못 누른다`);
+    for (const n of [2, 3, 4, 5]) { await pick(`포드 ${n}번 안전 테스트`).click(); if (n === 3) { await pick("포드 2번 안전 테스트").scrollIntoViewIfNeeded(); await shot("12-units"); } await pick(`포드 ${n}번 전지 잇기`).click(); }
+    await sleep(1500); await page.reload(); await step.waitFor(); must(/4\/8/.test((await card2.innerText()).replace(/\s/g, "")), `${width}: 새로 고쳐도 네 대가 끝나 있다`);
+    await pick("그림 보기").click(); await sleep(2500); await shot("13-picture");
+    await step.getByRole("button", { name: "오늘은 여기까지" }).click(); await page.waitForFunction(() => !document.querySelector("[data-repeat]")); await sleep(1200); const later = (await all()).find((x) => x.repeat); must(later.status === "todo" && later.again.made === 4 && /코드 올리기/.test(await step.locator("h2").innerText()), `${width}: 남은 네 대는 끝난 것이 아니고, 다음은 만든 대의 코드 올리기`); await shot("14-next");
     must(!(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) && !errors.length, `${width}: 넘침과 오류 없음 ${errors.join(" / ")}`);
     await context.close();
   }

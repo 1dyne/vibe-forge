@@ -20,8 +20,6 @@ export type StepJoin = {
   /** prep: 미리 함께 꼬아 둘 묶음 */
   ties?: JoinHole[];
 };
-/** 같은 장치 여러 대를 한꺼번에 하는 단계의 한 대. key로 끝낸 것을 표시한다 */
-export type StepBoard = { id: string; label: string; key: string; was: string[] };
 
 const TAIL = "나중에 이을 전지", STUB = "구멍에 넣는 짧은 선";
 /** 덧대는 짧은 선의 길이 */
@@ -151,9 +149,8 @@ export function renameJoin(s: GuideStep, name: (id: string) => string): Partial<
 type Results = Record<string, { status: string }>;
 const did = (results: Results, ids: string[] | undefined) => !!ids?.length && ids.every((id) => results[id]?.status === "done");
 /** 이 단계에서 표시한 것. half: 여러 가닥 가운데 일부만 예전에 납땜한 구멍(새 가닥은 구멍이 아니라 그 선에 잇는다) */
-export function ticksOf(s: Pick<GuideStep, "join" | "boards">, state: { results: Results; ticks?: Record<string, string> }): { on: string[]; half: string[] } {
+export function ticksOf(s: Pick<GuideStep, "join">, state: { results: Results; ticks?: Record<string, string> }): { on: string[]; half: string[] } {
   const on: string[] = [], half: string[] = [];
-  for (const b of s.boards ?? []) if (state.ticks?.[b.key] || did(state.results, b.was)) on.push(b.key);
   for (const h of s.join?.holes ?? []) {
     const old = h.wires.flatMap((w) => w.was ?? []);
     if (state.ticks?.[h.key] || did(state.results, old)) on.push(h.key);

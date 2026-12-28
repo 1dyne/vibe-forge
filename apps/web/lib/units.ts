@@ -263,7 +263,7 @@ export function instanceConfig(unit: DesignUnit): { name: string; content: strin
   const first = unit.instances[0];
   if (codeLang(unit.platform) === "arduino" || codeLang(unit.platform) === "c") {
     const lines = [
-      `// ${unit.name}: 같은 코드를 ${unit.count}대에 올려요. 올리기 전에 아래 UNIT_INDEX만 그 한 대의 번호로 바꿔요.`,
+      `// ${unit.name}: 같은 코드를 ${unit.count}대에 올려요. 달그락의 '올리기'를 쓰면 UNIT_INDEX가 저절로 들어가요. 다른 프로그램으로 올릴 때만 바꿔요.`,
       "// 번호를 바꾸지 않고 올리면 두 대가 같은 장치인 척해요. 올린 뒤 시리얼 창의 첫 줄에서 번호를 확인해요.",
       "#pragma once",
       `#define UNIT_COUNT ${unit.count}`,
