@@ -249,7 +249,7 @@ export default function ProjectWorkspace() {
   // 지금 탭의 그림을 다시 누르면 그 탭의 맨 위로 간다
   const pickTab=(t:TabId)=>{if(!project)return;if(t===tab){setChatPick(false);toTabTop();return;}setTabPick(all=>({...all,[project.id]:t}));};
   // 외형·출력 정보: 목업, 상상하기의 표, 준비하기의 출력 카드가 한 번 읽은 것을 함께 쓴다. 외형에 닿는 것이 바뀔 때만 다시 읽는다.
-  const shapeStamp=useMemo(()=>{if(!project)return "";const text=JSON.stringify([project.productForm,project.housing,project.shapeRecord,project.preciseMockup,project.build?.blueprint?.units?.length,project.build?.blueprint?.components?.length,workflowFor(project).profile]);let h=0;for(let i=0;i<text.length;i++)h=(h*31+text.charCodeAt(i))|0;return text.length+":"+h;},[project]);
+  const shapeStamp=useMemo(()=>{if(!project)return "";const text=JSON.stringify([project.productForm,project.housing,project.shapeRecord,project.preciseMockup,project.build?.blueprint?.units?.length,project.build?.blueprint?.components?.length,workflowFor(project).profile,project.filaments,project.bodyDesign?.updatedAt]);let h=0;for(let i=0;i<text.length;i++)h=(h*31+text.charCodeAt(i))|0;return text.length+":"+h;},[project]);
   const shape=useProjectShape(project?.id??null,shapeStamp);
   // 조: 어느 탭에서든 까치 단추 하나로 연다. 대장과의 대화와 따로다.
   const [jo,setJo]=useState<JoOpen|null>(null);
@@ -510,9 +510,9 @@ export default function ProjectWorkspace() {
         {project&&<div className="tab-side" ref={tabSide}><TabHead tab={tab} line={whereLine(project,tab)}/>
           {/* 수정안 확인: 어느 탭에 있든 맨 위에 한 장. '내 차례'가 여기로 닿는다 */}
           <ProposalCards project={project} busy={!!busy||!!helperLive} cost={costStatus} onProject={putProject} onApproved={(_title,follow)=>{if(connectorOnly&&follow)ask(APPROVED_TEXT);}} onTalk={title=>{setDraft({id:"talk-"+Date.now(),text:`「${title}」에서 바꾸고 싶은 것: `});setChatPick(true);}}/>
-          {tab==="imagine"&&<>{/* 대장이 일하는 동안에는 '사람이 할 일' 카드를 띄우지 않는다: 그 턴이 스스로 풀 수 있고, 끝난 뒤 남은 것만 보인다 */}{!helperLive&&<AskCard project={project} busy={!!busy} onBoard={boardAction}/>}<ImagineSurface project={project} shape={shape} codeCost={turnCostLine(costStatus,"code")?.line} busy={!!busy||!!helperLive} onAsk={ask} onDetail={openDetail} onChange={text=>{setChatPick(true);setDraft({id:"change-"+Date.now(),text});}}/></>}
+          {tab==="imagine"&&<>{/* 대장이 일하는 동안에는 '사람이 할 일' 카드를 띄우지 않는다: 그 턴이 스스로 풀 수 있고, 끝난 뒤 남은 것만 보인다 */}{!helperLive&&<AskCard project={project} busy={!!busy} onBoard={boardAction}/>}<ImagineSurface project={project} shape={shape} onReload={reloadProjects} codeCost={turnCostLine(costStatus,"code")?.line} busy={!!busy||!!helperLive} onAsk={ask} onDetail={openDetail} onChange={text=>{setChatPick(true);setDraft({id:"change-"+Date.now(),text});}}/></>}
           {tab==="prepare"&&<PrepareSurface project={project} started={workshop} shape={shape} codeCost={turnCostLine(costStatus,"code")?.line} visitDate={visitDate} onVisitDate={saveVisitDate} onBoard={boardAction} onHave={()=>setHaveAsk(true)} onReload={reloadProjects} onKit={body=>void personPost("/workflow",{action:"kit",...body})} onDetail={openDetail}/>}
-          {tab==="build"&&<BuildSurface project={project} started={workshop} busy={!!busy||!!helperLive} codeCost={turnCostLine(costStatus,"code")} onTalk={()=>setChatPick(true)} onAsk={ask} onDetail={openDetail} onProject={putProject} onBoard={boardAction} onJo={entry=>openJo(entry)} onBuilt={()=>runPrimary("built")}/>}
+          {tab==="build"&&<BuildSurface onReload={reloadProjects} project={project} started={workshop} busy={!!busy||!!helperLive} codeCost={turnCostLine(costStatus,"code")} onTalk={()=>setChatPick(true)} onAsk={ask} onDetail={openDetail} onProject={putProject} onBoard={boardAction} onJo={entry=>openJo(entry)} onBuilt={()=>runPrimary("built")}/>}
           {tab==="try"&&<TrySurface project={project} started={workshop} onProject={putProject}/>}
         </div>}
       <div className="chat-scroll" role="log" aria-label="프로젝트 대화" aria-live="polite">

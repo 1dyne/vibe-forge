@@ -1,4 +1,5 @@
 "use client";
+import type { BodyLook } from "../lib/filament/filament";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { pageFirstWheel } from "../lib/scene-wheel";
 import type * as T from "three";
@@ -16,6 +17,7 @@ import css from "./mockup-view.module.css";
 // 좌표: mm, z가 위. three는 y가 위라서 (x, y, z) → (x, z, y)로 옮긴다(다른 3D 화면과 같다). 앞면(+y)이 카메라 쪽.
 
 export type MockupViewProps = {
+  /** 몸체마다 정한 필라멘트의 색 (lib/filament). 없으면 기본 색 */ looks?: Record<string, BodyLook>;
   /** 외형 기록. 몸체마다 실제 치수와 안 부품 */
   record: ShapeRecord;
   /** 뽑아 받을 조각의 이름. 만들기가 부르는 이름과 같다(lib/housing-body.ts printPieces) */
@@ -75,7 +77,8 @@ const rangeText = (low: string, high: string) => {
 
 type SceneApi = { select: (ids: string[]) => void; setMode: (mode: Mode, amount: number) => void; setSpin: (on: boolean) => void; setReference: (on: boolean) => void; setTheme: (dark: boolean) => void };
 
-export function Stage({ record, failed, selected, mode, amount, spin, reference, refKind, dark, onFail }: {
+export function Stage({ record, failed, selected, mode, amount, spin, reference, refKind, dark, onFail, looks }: {
+  looks?: Record<string, BodyLook>;
   record: ShapeRecord; failed: Set<string>; selected: string[]; mode: Mode; amount: number; spin: boolean; reference: boolean; refKind: "hand" | "body"; dark: boolean; onFail: () => void;
 }) {
   const mount = useRef<HTMLDivElement>(null);
@@ -83,7 +86,7 @@ export function Stage({ record, failed, selected, mode, amount, spin, reference,
   const api = useRef<SceneApi | null>(null);
   const live = useRef({ selected, mode, amount, spin, reference, dark });
   live.current = { selected, mode, amount, spin, reference, dark };
-  const failedKey = [...failed].sort().join("|");
+  const failedKey = [...failed].sort().join("|"), looksKey = JSON.stringify(looks ?? null);
   // 그리다가 오류가 나면(설계가 바뀌는 사이의 어긋난 데이터, 그래픽 장치 오류) 빈 화면으로 두지 않는다:
   // 장면을 두 번까지 새로 짓고, 그래도 안 되면 '다시 그리기' 단추를 보인다. 새로 고치지 않아도 된다.
   const [attempt, setAttempt] = useState(0);
@@ -149,8 +152,9 @@ export function Stage({ record, failed, selected, mode, amount, spin, reference,
         const group = new three.Group();
         scene.add(group);
         const [sx, sy, sz] = outerSize(body.shell);
-        const shellMat = keep(new three.MeshStandardMaterial({ color: body.color ?? MINT, roughness: 0.55, metalness: 0, transparent: true, opacity: 0.42, side: three.DoubleSide, depthWrite: false, clippingPlanes: [cutPlane] }));
-        shellMats.push(shellMat);
+        // 정한 필라멘트가 있으면 그 색으로. 불투명한 색은 더 진하게 칠하되, 속 부품은 비쳐 보이게 둔다
+        const look = looks?.[body.id], shellOf = (l?: { hex: string; clear: boolean }) => { const m = keep(new three.MeshStandardMaterial({ color: l?.hex ?? body.color ?? MINT, roughness: 0.55, metalness: 0, transparent: true, opacity: 0.42, side: three.DoubleSide, depthWrite: false, clippingPlanes: [cutPlane] })); m.userData.more = l ? (l.clear ? -0.14 : 0.24) : 0; shellMats.push(m); return m; };
+        const shellMat = shellOf(look), lidMat = look?.lid ? shellOf(look.lid) : shellMat;
         const node: BodyNode = { id: body.id, box: new three.Box3(toV(origin[0] - sx / 2, origin[1] - sy / 2, origin[2]), toV(origin[0] + sx / 2, origin[1] + sy / 2, origin[2] + sz)), lid: null, lidLift: Math.max(14, sz * 0.7), items: [], group, size: [sx, sy, sz] };
         // Box3는 min·max가 축마다 맞아야 한다(y↔z를 바꿨으므로 다시 잡는다)
         node.box = new three.Box3().setFromPoints([node.box.min, node.box.max]);
@@ -170,7 +174,7 @@ export function Stage({ record, failed, selected, mode, amount, spin, reference,
                 const r = solid.diameter / 2;
                 const wall = body.shell.kind === "cylinder" ? body.shell.wall : 2;
                 const floor = body.shell.kind === "cylinder" ? body.shell.floor : 2;
-                const tube = (radius: number, length: number, z0: number, open: boolean) => { const m = new three.Mesh(keep(new three.CylinderGeometry(radius, radius, length, 64, 1, open)), shellMat); m.position.copy(toV(solid.at[0], solid.at[1], z0 + length / 2)); holder.add(m); edges(m, holder); };
+                const tube = (radius: number, length: number, z0: number, open: boolean) => { const m = new three.Mesh(keep(new three.CylinderGeometry(radius, radius, length, 64, 1, open)), isLid ? lidMat : shellMat); m.position.copy(toV(solid.at[0], solid.at[1], z0 + length / 2)); holder.add(m); edges(m, holder); };
                 if (isLid) tube(r, solid.length, solid.at[2], false);
                 else { tube(r, solid.length, solid.at[2], true); tube(r - wall, solid.length - floor, solid.at[2] + floor, true); tube(r, floor, solid.at[2], false); }
                 continue;
@@ -178,7 +182,7 @@ export function Stage({ record, failed, selected, mode, amount, spin, reference,
               // 상자: 검사와 같은 조각(바닥 + 벽, 구멍 둘레 조각)을 그린다
               for (const p of expand(solid)) {
                 const size = [p.max[0] - p.min[0], p.max[1] - p.min[1], p.max[2] - p.min[2]];
-                const m = new three.Mesh(keep(new three.BoxGeometry(size[0], size[2], size[1])), shellMat);
+                const m = new three.Mesh(keep(new three.BoxGeometry(size[0], size[2], size[1])), isLid ? lidMat : shellMat);
                 m.position.copy(toV((p.min[0] + p.max[0]) / 2, (p.min[1] + p.max[1]) / 2, (p.min[2] + p.max[2]) / 2));
                 holder.add(m); edges(m, holder);
               }
@@ -304,7 +308,7 @@ export function Stage({ record, failed, selected, mode, amount, spin, reference,
       };
       const applyTheme = () => {
         const d = live.current.dark;
-        for (const m of shellMats) m.opacity = d ? 0.5 : 0.42;
+        for (const m of shellMats) m.opacity = (d ? 0.5 : 0.42) + ((m.userData.more as number) ?? 0);
         for (const m of lineMats) m.color.set(d ? "#BFEDE4" : "#3C8576");
         gridMat.opacity = d ? 0.22 : 0.35;
       };
@@ -380,7 +384,7 @@ export function Stage({ record, failed, selected, mode, amount, spin, reference,
     })();
     return () => { disposed = true; cleanup(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [record, failedKey, refKind, attempt]);
+  }, [record, failedKey, refKind, attempt, looksKey]);
 
   const selectedKey = selected.join("|");
   useEffect(() => { api.current?.select(selected); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [selectedKey]);
@@ -402,7 +406,7 @@ function useDark(theme: MockupViewProps["theme"]) {
 const BED_ICON: Record<BedFit, keyof typeof ICON> = { flat: "ok", turn: "turn", no: "no" };
 const BED_WORD: Record<BedFit, string> = { flat: "가능", turn: "눕혀서", no: "불가" };
 
-export function MockupView({ record, pieces, source = "record", fit, facts, ownBed, live, reference = "auto", theme = "auto", initialBodyId, className }: MockupViewProps) {
+export function MockupView({ record, pieces, source = "record", fit, facts, ownBed, live, reference = "auto", theme = "auto", initialBodyId, className, looks }: MockupViewProps) {
   const dark = useDark(theme);
   const [pick, setPick] = useState<string | null>(initialBodyId ?? (record.bodies.length === 1 ? record.bodies[0].id : null));
   const [mode, setMode] = useState<Mode>("none");
@@ -437,7 +441,7 @@ export function MockupView({ record, pieces, source = "record", fit, facts, ownB
       {showLive && live
         ? <iframe className={css.live} title={live.title} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={doc} />
         : webgl
-          ? <Stage record={record} failed={failed} selected={selected} mode={mode} amount={amount} spin={spin} reference={refOn} refKind={refKind} dark={dark} onFail={() => setWebgl(false)} />
+          ? <Stage looks={looks} record={record} failed={failed} selected={selected} mode={mode} amount={amount} spin={spin} reference={refOn} refKind={refKind} dark={dark} onFail={() => setWebgl(false)} />
           : <p className={css.nogl}>3D 미지원 기기</p>}
 
       {record.bodies.length > 1 && !showLive && <div className={css.bodies} role="tablist" aria-label="몸체">
@@ -487,7 +491,7 @@ export function MockupView({ record, pieces, source = "record", fit, facts, ownB
 
 
     {openInfo && totals && <div className={css.info}>
-      <p>{meshed ? "제작 파일 기준" : "치수 기준"} · 층 {PRINT_MODEL.layerMm}mm · 속 {PRINT_MODEL.infill * 100}% · PLA</p>
+      <p>{meshed ? "제작 파일 기준" : "치수 기준"} · 층 {PRINT_MODEL.layerMm}mm · 속 {PRINT_MODEL.infill * 100}%{looks ? "" : " · PLA"}</p>
       <p>무게 ±{PRINT_MODEL.gramsError * 100}% · 시간 −25~+40% · 빠른 기기 {durationText(totals.fastMinutes)}{totals.supports ? " · 받침 필요" : ""}</p>
       {shownFacts.length > 1 && <ul>{shownFacts.map((f) => <li key={f.id}><span>{f.name}{f.count > 1 ? ` ×${f.count}` : ""}</span><span>{sizeLabel(f.sizeMm)}</span><span>{gramsText(f.grams.mid)}</span><span>{durationText(f.minutes.mid)}</span></li>)}</ul>}
     </div>}

@@ -147,6 +147,8 @@ export type PrintFact = PrintEstimate & {
   source: "mesh" | "shape";
   sizeMm: Vec3; volumeMm3: number; count: number;
 };
+/** 출력 정보를 재면서 함께 모으는 제작 파일(판에 놓은 STL). 색별 파일이 쓴다. lib/filament */
+export type PieceFiles = Map<string, Uint8Array>;
 
 export function printFact(input: { id: string; bodyId: string; name: string; source: PrintFact["source"]; measure: PrintMeasure; count?: number }): PrintFact {
   return { id: input.id, bodyId: input.bodyId, name: input.name, source: input.source, sizeMm: input.measure.sizeMm.map(round1) as Vec3, volumeMm3: Math.round(input.measure.volumeMm3), count: input.count ?? 1, ...estimatePrint(input.measure) };

@@ -4,6 +4,7 @@ import { kit, projectIdSchema, ToolError, type ToolDefinition } from "../tool-ki
 import { checkShape, fitBrief } from "../shape/fit";
 import { BEDS, PRINT_MODEL, durationText, gramsText, type PrintFact } from "../shape/print-estimate";
 import { projectShape } from "../shape/print-service";
+import { filamentReport, reportText } from "../filament/report";
 import { ShapeRecordInput, assemblyBrief, buildShapeRecord, outerSize, sizeText, toMockupSpec } from "../shape/record";
 
 // 외형 기록 도구: 모양을 한 군데(외형 기록)에만 적고, 맞음새와 출력 정보를 서버가 잰다.
@@ -80,7 +81,7 @@ export const tools: ToolDefinition[] = [
   },
   {
     name: "get_print_facts", title: "출력 정보 읽기 (크기 · 판 · 무게 · 시간)",
-    description: `메이커스페이스를 예약하기 전에 사용자가 알아야 하는 것을 읽는다. 뽑을 조각마다 감싸는 크기, 흔한 프린터 판(${BEDS.map((b) => b.size.join("×")).join(", ")}mm)에 올라가는지, 필라멘트 무게, 걸리는 시간이 온다. 제작 파일(메시)이 있으면 그 부피·겉넓이·높이에서 재고, 없으면 치수에서 어림한다. 슬라이서를 돌린 값이 아니라 어림이다(가정: 노즐 ${PRINT_MODEL.nozzleMm}mm, 층 ${PRINT_MODEL.layerMm}mm, 벽 2줄, 속 채움 ${PRINT_MODEL.infill * 100}%, PLA. 오차: 무게 ±${PRINT_MODEL.gramsError * 100}%, 시간 −25%~+40%). 사용자에게는 범위로 말하고, 정확한 값은 슬라이서에서 확인하라고 한 줄로 덧붙인다. 숫자를 표로 다시 적지 않는다(화면에 보인다).`,
+    description: `메이커스페이스를 예약하기 전에 사용자가 알아야 하는 것을 읽는다. 뽑을 조각마다 감싸는 크기, 흔한 프린터 판(${BEDS.map((b) => b.size.join("×")).join(", ")}mm)에 올라가는지, 필라멘트 무게, 걸리는 시간이 온다. 제작 파일(메시)이 있으면 그 부피·겉넓이·높이에서 재고, 없으면 치수에서 어림한다. 슬라이서를 돌린 값이 아니라 어림이다(가정: 노즐 ${PRINT_MODEL.nozzleMm}mm, 층 ${PRINT_MODEL.layerMm}mm, 벽 2줄, 속 채움 ${PRINT_MODEL.infill * 100}%, PLA. 오차: 무게 ±${PRINT_MODEL.gramsError * 100}%, 시간 −25%~+40%). 사용자에게는 범위로 말하고, 정확한 값은 슬라이서에서 확인하라고 한 줄로 덧붙인다. 숫자를 표로 다시 적지 않는다(화면에 보인다). 필라멘트(색)마다의 조각·시간·무게·판 수, 색 교체 횟수, 예약 시간에 맞춘 나누기도 함께 온다: 메이커스페이스에서는 색별 시간이 중요하니 그것부터 말한다.`,
     inputSchema: { type: "object", additionalProperties: false, required: ["projectId"], properties: { projectId: projectIdSchema } },
     annotations: { readOnlyHint: true },
     run: async (input, context) => {
@@ -90,7 +91,8 @@ export const tools: ToolDefinition[] = [
       if (!shape.facts.length || !shape.totals) return { text: "뽑을 조각이 아직 없어요. set_shape_record로 몸체를 넣으면 출력 정보가 나와요.", data: { facts: [], totals: null } };
       const t = shape.totals;
       const own = shape.ownBed ? `\n등록한 프린터 판 ${shape.ownBed.size.join("×")}mm: ${shape.facts.map((f) => `${f.name} ${shape.ownBed!.fits[f.id] === "flat" ? "됨" : shape.ownBed!.fits[f.id] === "turn" ? "눕히면 됨" : "안 됨"}`).join(", ")}` : "";
-      return { text: `출력 정보 (어림): 조각 ${t.pieces}개 · ${gramsText(t.grams.low)}~${gramsText(t.grams.high)} · 보통 프린터 ${durationText(t.minutes.low)}~${durationText(t.minutes.high)}, 빠른 프린터 약 ${durationText(t.fastMinutes)}${t.supports ? " · 받침 필요한 조각 있음" : ""}\n${shape.facts.map(factLine).join("\n")}${own}`, data: { source: shape.source, facts: shape.facts, totals: t, ownBed: shape.ownBed, model: PRINT_MODEL } };
+      const colors = filamentReport(project, shape.facts, shape.ownBed?.size ?? null);
+      return { text: `출력 정보 (어림): 조각 ${t.pieces}개 · ${gramsText(t.grams.low)}~${gramsText(t.grams.high)} · 보통 프린터 ${durationText(t.minutes.low)}~${durationText(t.minutes.high)}, 빠른 프린터 약 ${durationText(t.fastMinutes)}${t.supports ? " · 받침 필요한 조각 있음" : ""}\n${shape.facts.map(factLine).join("\n")}${own}\n\n${reportText(project, colors)}`, data: { colors, source: shape.source, facts: shape.facts, totals: t, ownBed: shape.ownBed, model: PRINT_MODEL } };
     }
   }
 ];

@@ -14,6 +14,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const key = q.case && q.case in DEMO_RECORDS ? (q.case as keyof typeof DEMO_RECORDS) : "two";
   const record = DEMO_RECORDS[key];
   // 출력 정보는 서버가 껍데기를 실제로 깎아 잰 값이다(프로젝트 화면과 같은 길)
-  const facts = (await Promise.all(record.bodies.filter((b) => b.printable).map(bodyPrintFacts))).flat();
+  const facts = (await Promise.all(record.bodies.filter((b) => b.printable).map((b) => bodyPrintFacts(b)))).flat();
   return <DemoView caseKey={key} record={record} fit={checkShape(record)} facts={facts} theme={q.theme === "dark" ? "dark" : q.theme === "light" ? "light" : "auto"} body={q.body} live={q.live === "1"} />;
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FILAMENTS_MAX } from "./filament/filament";
 
 /** 예산 입력 상한: 100억 원. "1억이든 10억이든 방향은 제시하고, 감당할지는 사용자에게 맡긴다"(운영자) */
 export const BUDGET_MAX_KRW = 10_000_000_000;
@@ -29,6 +30,19 @@ export const OwnedPartSchema = z.object({
   note: z.string().trim().max(120)
 }).strict();
 
+// 가진 필라멘트 한 줄. 재질과 색 이름은 적은 그대로 둔다(목록에서 고르게 하지 않는다). lib/filament
+export const FilamentSchema = z.object({
+  id: z.string().min(1).max(40),
+  material: z.string().trim().max(40),
+  colorName: z.string().trim().max(40),
+  hex: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
+  diameterMm: z.number().min(0.5).max(10).nullable().optional(),
+  gramsLeft: z.number().min(0).max(100_000).nullable().optional(),
+  translucent: z.boolean().optional(),
+  brand: z.string().trim().max(40).optional(),
+  note: z.string().trim().max(120).optional()
+}).strict();
+
 // 사람에게 붙는 값. 계정에 저장되고 모든 프로젝트가 함께 쓴다.
 export const PersonProfileSchema = z.object({
   tools: z.array(z.string().max(80)).max(30),
@@ -40,6 +54,7 @@ export const PersonProfileSchema = z.object({
   travelRange: z.enum(["unanswered", "walk", "transit30", "transit60", "car"]).optional(),
   makerspaces: z.array(MakerSpaceSchema).max(10).optional(),
   ownedParts: z.array(OwnedPartSchema).max(120).optional(),
+  ownedFilaments: z.array(FilamentSchema).max(FILAMENTS_MAX).optional(),
   learningMode: z.boolean().optional(),
   preferredShops: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
   extras: z.record(z.string().max(40), z.union([z.string().max(200), z.array(z.string().max(80)).max(20)])).optional(),

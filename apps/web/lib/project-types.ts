@@ -127,6 +127,8 @@ export type LocalProject = {
   preciseMockup?: import("./mockup").MockupSpec;
   /** 대장이 직접 만든 몸체 모양. 있으면 도형에서 저절로 만들던 조각을 대신한다. lib/body */
   bodyDesign?: import("./body/types").BodyDesign;
+  /** 조각마다 쓸 필라멘트와 예약 시간. 가진 것은 제작 프로필에 있다. lib/filament */
+  filaments?: import("./filament/filament").ProjectFilaments;
   /** 외형 기록: 몸체마다 실제 치수와 안 부품 자리. 목업·정밀 목업·출력 정보·조립 가이드가 이것을 읽는다. lib/shape/record.ts */
   shapeRecord?: import("./shape/record").ShapeRecord;
   /** ID 초안과 사람이 마무리할 길 */
@@ -249,6 +251,8 @@ export type MakerProfile = {
   makerspaces?: MakerSpace[];
   // 가진 부품. 장비(tools)는 고정된 선택지지만 부품은 사람마다 제각각이라 직접 적는다.
   ownedParts?: OwnedPart[];
+  /** 가진 필라멘트. 색과 재질은 사람마다 제각각이라 적은 그대로 둔다. lib/filament */
+  ownedFilaments?: import("./filament/filament").Filament[];
   // 코딩 경험과 즐겨 쓰는 도구도 사람에게 붙는다. 프로젝트마다 다시 물을 이유가 없다.
   // 영역별로 따로 둔다: 웹은 짜지만 펌웨어는 처음인 사람이 흔하다(firmwareExperience와 별개).
   devProfile?: DevProfile;

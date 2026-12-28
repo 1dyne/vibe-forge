@@ -7,6 +7,7 @@ import { ShapeError } from "../body/scad-parse";
 import { buildDesign, type BodyDraft } from "../body/service";
 import type { BodyResult } from "../body/types";
 import { regionOutputs } from "../housing";
+import { applyUse, takeUses } from "../filament/service";
 
 // 몸체 모양을 대장이 직접 만드는 도구. 정해진 틀이 없다: OpenSCAD 글로 어떤 모양이든 적고, 서버는 만든 덩어리를 그대로 재서 돌려준다.
 
@@ -16,7 +17,7 @@ const Input = z.object({
   projectId: z.string().uuid(),
   source: z.string().max(60_000).optional(),
   edits: z.array(z.object({ find: z.string().min(1), replace: z.string() }).strict()).max(40).optional(),
-  pieces: z.array(z.object({ id, name: z.string().trim().min(1).max(40), regionId: z.string().max(80).optional(), material: z.string().max(80).optional(), print: z.object({ turn: vec.default([0, 0, 0]), note: z.string().max(200).optional(), supports: z.boolean().optional() }).strict().default({ turn: [0, 0, 0] }), minWallMm: z.number().positive().max(10).optional() }).strict()).min(1).max(16).optional(),
+  pieces: z.array(z.object({ id, name: z.string().trim().min(1).max(40), regionId: z.string().max(80).optional(), material: z.string().max(80).optional(), filament: z.string().max(80).nullable().optional(), print: z.object({ turn: vec.default([0, 0, 0]), note: z.string().max(200).optional(), supports: z.boolean().optional() }).strict().default({ turn: [0, 0, 0] }), minWallMm: z.number().positive().max(10).optional() }).strict()).min(1).max(16).optional(),
   parts: z.array(z.object({ ref: z.string().trim().min(1).max(60), name: z.string().trim().min(1).max(60), sizeMm: plus, atMm: vec, turnDeg: z.number().optional(), module: id.optional(), in: z.string().max(60).optional(), opens: z.array(z.object({ to: side, sizeMm: z.tuple([z.number().positive(), z.number().positive()]).optional(), atMm: vec.optional(), through: z.array(z.string()).max(8).optional() }).strict()).max(6).optional(), pressed: z.object({ by: z.string(), from: side, minMm: z.number(), maxMm: z.number() }).strict().optional() }).strict()).max(60).optional(),
   moves: z.array(z.object({ name: z.string().trim().min(1).max(40), pieces: z.array(z.string()).min(1).max(16), parts: z.array(z.string()).max(30).optional(), kind: z.enum(["turn", "slide"]), axis: vec, atMm: vec.optional(), to: z.number(), pin: z.object({ diameterMm: z.number().positive(), lengthMm: z.number().positive(), what: z.string().max(60).optional() }).strict().optional() }).strict()).max(8).optional(),
   touches: z.array(z.object({ between: z.tuple([z.string(), z.string()]), atMm: vec, sizeMm: plus, maxMm: z.number().min(0).max(5), why: z.string().max(120) }).strict()).max(20).optional(),
@@ -46,7 +47,7 @@ export const tools: ToolDefinition[] = [{
 - 처음이면 get_body_shapes의 example을 읽는다. 고칠 때는 edits로 바뀌는 곳만 보낸다. 빼먹은 칸은 저장된 값을 쓴다.`,
   inputSchema: obj(["projectId"], {
     projectId: projectIdSchema, source: S, edits: list(["find", "replace"], { find: { type: "string", description: "저장된 글에 한 번만 나오는 부분" }, replace: S }),
-    pieces: list(["id", "name"], { id: { type: "string", description: "module 이름" }, name: S, regionId: { type: "string", description: "대신할 하우징 부위 id. 비우면 전부" }, material: S, print: part([], { turn: { ...V, description: "판에 놓을 때 돌리는 각도" }, note: S, supports: { type: "boolean" } }), minWallMm: { type: "number", description: "일부러 얇게 한 조각의 벽(기본 1.2)" } }, "뽑을 조각"),
+    pieces: list(["id", "name"], { id: { type: "string", description: "module 이름" }, name: S, regionId: { type: "string", description: "대신할 하우징 부위 id. 비우면 전부" }, material: { type: "string", description: "쓰임이 드러나는 재료 (예: 빛이 비치는 반투명)" }, filament: { type: "string", description: "쓸 필라멘트의 이름이나 id. 한 물건의 색을 나누려면 색마다 조각을 나눈다" }, print: part([], { turn: { ...V, description: "판에 놓을 때 돌리는 각도" }, note: S, supports: { type: "boolean" } }), minWallMm: { type: "number", description: "일부러 얇게 한 조각의 벽(기본 1.2)" } }, "뽑을 조각"),
     parts: list(["ref", "name", "sizeMm", "atMm"], { ref: S, name: S, sizeMm: V, atMm: { ...V, description: "가운데 x·y, 바닥 z" }, turnDeg: N, module: { type: "string", description: "상자가 아니면 생김새를 그린 module" }, in: { type: "string", description: "들어가는 조각 id" }, opens: list(["to"], { to: SIDE, sizeMm: { ...V, description: "가로·세로" }, atMm: V, through: LIST }, "밖으로 트일 쪽"), pressed: { ...part(["by", "from", "minMm", "maxMm"], { by: S, from: SIDE, minMm: N, maxMm: N }), description: "닫혔을 때 누르는 조각과 깊이" } }, "안에 넣는 부품. 형태에 있는 것은 서버가 넣는다"),
     moves: list(["name", "pieces", "kind", "axis", "to"], { name: S, pieces: LIST, parts: LIST, kind: { type: "string", enum: ["turn", "slide"] }, axis: V, atMm: V, to: { type: "number", description: "끝까지 움직인 각도나 mm. 0이 그린 자리" }, pin: part(["diameterMm", "lengthMm"], { diameterMm: N, lengthMm: N, what: S }) }, "움직이는 조각"),
     touches: list(["between", "atMm", "sizeMm", "maxMm", "why"], { between: LIST, atMm: V, sizeMm: V, maxMm: N, why: S }, "일부러 겹친 자리(걸쇠·억지 끼움)"),
@@ -54,7 +55,7 @@ export const tools: ToolDefinition[] = [{
     note: S, checkOnly: { type: "boolean", description: "저장하지 않고 재기만" }
   }),
   run: async (input, context) => {
-    const { projectId, edits, checkOnly, ...given } = Input.parse(input), project = await kit.ownedProject(projectId, context), old = project.bodyDesign;
+    const { projectId, edits, checkOnly, ...given } = Input.parse(input), colors = takeUses(given.pieces, "body"), project = await kit.ownedProject(projectId, context), old = project.bodyDesign;
     let source = given.source ?? old?.source; if (!source) throw new ToolError("모양을 적은 글(source)이 필요해요.");
     for (const e of edits ?? []) { const n = source.split(e.find).length - 1; if (n !== 1) throw new ToolError(`고칠 부분이 글에 ${n}번 나와요. 한 번만 나오게 앞뒤를 더 적어요: ${e.find.slice(0, 80)}`); source = source.replace(e.find, () => e.replace); }
     // 형태에서 가져온 부품은 다시 형태에서 읽는다
@@ -67,7 +68,7 @@ export const tools: ToolDefinition[] = [{
     const { design, said } = built, names = new Map(design.pieces.map((p) => [p.id, p.name])), text = `${resultText(design.result, names)}${said.length ? `\necho: ${said.join(" / ")}` : ""}`;
     const lost = [...new Set(draft.pieces.map((p) => p.regionId).filter((r): r is string => !!r && !(project.housing?.regions ?? []).some((x) => x.id === r)))], extra = lost.length ? `\n하우징 계획에 없는 부위예요: ${lost.join(", ")}` : "";
     if (checkOnly) return { text: `재기만 했어요. 저장하지 않았어요.\n${text}${extra}`, data: { bodyDesign: bodyBrief(design) } };
-    const updated = await mutateProject(projectId, (p) => { p.bodyDesign = design; if (p.housing) p.housing = { ...p.housing, regions: p.housing.regions.map((r) => ({ ...r, outputs: regionOutputs(r, p) })) }; });
+    const updated = await mutateProject(projectId, (p) => { p.bodyDesign = design; if (colors.length) applyUse(p, colors, "agent"); if (p.housing) p.housing = { ...p.housing, regions: p.housing.regions.map((r) => ({ ...r, outputs: regionOutputs(r, p) })) }; });
     return kit.stored(updated, context, `몸체 모양을 저장했어요. 상상하기의 3D 보기와 작업대의 파일에 나와요.\n${text}${extra}\n실제로 뽑아 본 것은 아니에요. 움직이거나 끼우는 조각은 먼저 뽑아 맞춰 보라고 말해요.`);
   }
 }, {

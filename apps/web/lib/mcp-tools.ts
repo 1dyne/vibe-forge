@@ -81,6 +81,9 @@ import { tools as deviceTools, GUIDE_SECTION as DEVICE_GUIDE } from "./tools/dev
 import { noteDocChanges, sectionPrints } from "./design-doc";
 import { BUILD_GATED_TOOLS, analysisLine, gateMessage, gateNext, gateOpen, gateState } from "./analysis";
 import { tools as bodyTools } from "./tools/body-tools";
+import { tools as filamentTools, GUIDE_SECTION as FILAMENT_GUIDE } from "./tools/filament-tools";
+import { filamentBrief, filamentNudge } from "./filament/filament";
+import { applyUse, takeUses } from "./filament/service";
 import { bodyBrief, bodyStale } from "./body/plan";
 import { tools as housingTools, GUIDE_SECTION as HOUSING_FLOW_GUIDE } from "./tools/housing-tools";
 import { tools as referenceTools, GUIDE_SECTION as REFERENCE_GUIDE, referenceNext, referenceHousingStatus } from "./tools/reference-tools";
@@ -560,7 +563,7 @@ function nextOf(project: LocalProject): string {
     form?.recheck || project.housing?.recheck ? "형태나 하우징에 '다시 확인 필요'가 있어요. housingStatus.recheck의 이유를 읽고 고쳐 다시 저장하거나 사용자에게 작업대에서 확인해 달라고 하세요." : ""
   ].filter(Boolean);
   // 그대로 만들기: 들여오기·설계 자리에 넣기·사람이 고를 것·올릴 외형 파일 (lib/tools/reference-tools.ts)
-  return [nextFor(project), ...extra, referenceNext(project), agentTurnNudge(project), memoNudge(project)].filter(Boolean).join(" ");
+  return [nextFor(project), ...extra, referenceNext(project), filamentNudge(project), agentTurnNudge(project), memoNudge(project)].filter(Boolean).join(" ");
 }
 
 function summarize(project: LocalProject, context: ToolContext) {
@@ -605,6 +608,8 @@ function summarize(project: LocalProject, context: ToolContext) {
     preciseMockup: project.preciseMockup ? { spec: project.preciseMockup, report: (({ checks, ...rest }) => ({ ...rest, checks: checks.filter((c) => !c.pass) }))(checkMockup(project.preciseMockup)) } : null,
     productForm: project.productForm ?? null,
     productFormFindings: project.productForm ? checkProductForm(project.productForm) : [],
+    // 가진 필라멘트를 확인했는지와 조각마다의 색. lib/filament
+    filaments: filamentBrief(project),
     bodyDesign: bodyBrief(project.bodyDesign, bodyStale(project)), housing: project.housing ?? null,
     // 하우징 흐름 한눈에: 임시(부품만)인지, 필요한 안쪽 치수·구멍, 세 갈래 비교, 기성품 후보 판정, 다시 확인할 것. lib/housing-fit.ts
     housingStatus: referenceHousingStatus(project, housingStatus(project)),
@@ -744,7 +749,7 @@ const FOCUS: Record<string, Pick1[]> = {
   set_purchase_status: ["sourcing"],
   set_work_board: ["board", "autoProgress"], update_work_card: ["board", "autoProgress"], record_real_world: ["board"], post_notice: ["notices"],
   set_precise_mockup: [(s) => ({ preciseMockup: s.preciseMockup ? { report: s.preciseMockup.report } : null }), "files"],
-  set_body_shapes: ["bodyDesign", "designChecks", "files"],
+  set_body_shapes: ["bodyDesign", "filaments", "designChecks", "files"], set_filaments: ["filaments"],
   set_housing_options: ["housingStatus"], record_ready_made: ["housingStatus"],
   set_housing_plan: ["housing", "housingStatus", (s) => ({ buildPlan: s.buildPlan ? { fabrication: s.buildPlan.fabrication } : null }), "designChecks", "files"],
   set_power_budget: ["power", "powerSuggestedLoads"],
@@ -861,7 +866,7 @@ const HousingSchema = z.object({
   summary: z.string().min(1).max(800),
   regions: z.array(z.object({
     id: z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/), name: z.string().min(1).max(40), role: z.string().min(1).max(200),
-    shapeRefs: z.array(z.number().int().min(0).max(MAX_SHAPES - 1)).max(MAX_SHAPES), method: FAB, why: z.string().min(1).max(400),
+    shapeRefs: z.array(z.number().int().min(0).max(MAX_SHAPES - 1)).max(MAX_SHAPES), method: FAB, why: z.string().min(1).max(400), filament: z.string().max(80).nullable().optional(),
     material: z.object({ name: z.string().max(80), thicknessMm: z.number().min(0.1).max(30).nullable(), color: z.string().max(40).optional(), finish: z.string().max(80).optional() }).strict(),
     join: z.array(z.object({ to: z.string().min(1).max(24), method: z.enum(["screw", "heat_insert", "snap", "magnet", "tape", "glue", "slot", "sew", "velcro"]), detail: z.string().min(1).max(200) }).strict()).max(8),
     toleranceMm: z.number().min(0).max(3).nullable(),
@@ -946,7 +951,7 @@ const OWN_ONLY_HEADINGS = ["도구 목록 확인", "작업 중인 프로젝트 �
  * web을 주면 웹 안의 AI용: 커넥터에만 맞는 덩어리, 빼 달라고 한 덩어리(skip), 도구 이름 목록(요청의 도구 목록에 이미 있다)을 뺀다.
  */
 export function guideDocument(context: Pick<ToolContext, "dashboardUrl">, web?: { skip: readonly string[] }): string {
-  let text = `${GUIDE}\n\n${[KNOWN_GUIDE, JO_GUIDE, REVISION_GUIDE, VERIFY_GUIDE, BUILD_GUIDE_GUIDE, FILE_GUIDE, LEARN_GUIDE, FINISH_GUIDE, PLACE_GUIDE, ASSEMBLY_PLAN_GUIDE, QA_GUIDE, RELEASE_GUIDE, FIRMWARE_GUIDE, UNIT_GUIDE, DEVICE_GUIDE, CODE_GUIDE].join("\n\n")}`;
+  let text = `${GUIDE}\n\n${[KNOWN_GUIDE, JO_GUIDE, REVISION_GUIDE, VERIFY_GUIDE, BUILD_GUIDE_GUIDE, FILE_GUIDE, LEARN_GUIDE, FINISH_GUIDE, PLACE_GUIDE, FILAMENT_GUIDE, ASSEMBLY_PLAN_GUIDE, QA_GUIDE, RELEASE_GUIDE, FIRMWARE_GUIDE, UNIT_GUIDE, DEVICE_GUIDE, CODE_GUIDE].join("\n\n")}`;
   if (!web) return `${text}\n\n현재 서버 도구 (${TOOLS.length}개): ${TOOLS.map((t) => t.name).join(", ")}\n내 대시보드: ${context.dashboardUrl}`;
   for (const part of web.skip) text = text.split(part).join("");
   // 추가 질문의 선택지는 get_checklist가 돌려준다(extraQuestions). 지침에는 무엇을 언제 묻는지만 둔다.
@@ -1581,7 +1586,7 @@ TOOLS.push(
         id: { type: "string", description: "영문 소문자 id (예: body, lid, grip)" }, name: { type: "string", description: "보이는 이름 (예: 본체, 덮개)" }, role: { type: "string" },
         shapeRefs: { type: "array", items: { type: "integer" }, description: "productForm.shape 인덱스 (0부터). 한 도형은 한 부위에만" },
         method: { type: "string", enum: ["print_fdm", "print_resin", "print_flex", "resin_cast", "soft_cast", "pp_sheet", "plastic_form", "laser_cut", "foam_board", "fabric_sew", "off_the_shelf", "none"], description: "print_flex=말랑한 TPU 프린트, soft_cast=실리콘·우레탄 고무를 틀에 부어 만드는 말랑한 부품, plastic_form=1.5mm보다 두꺼운 PP 등 플라스틱 판을 자르고 열로 굽힘. 몸에 차거나 휘어야 하는 부위는 이 셋이나 fabric_sew로" },
-        why: { type: "string", description: "왜 이 방식인지 (도구·예산·내구·외관)" },
+        why: { type: "string", description: "왜 이 방식인지 (도구·예산·내구·외관)" }, filament: { type: ["string", "null"], description: "프린트 부위에 쓸 필라멘트 (set_filaments의 이름이나 id)" },
         material: { type: "object", required: ["name", "thicknessMm"], properties: { name: { type: "string", description: "PLA, PETG, PP, 아크릴, MDF, 에폭시 레진 등" }, thicknessMm: { type: ["number", "null"], description: "벽·판 두께 mm. 프린트(말랑한 프린트 포함) 1.2 이상, PP 시트 0.3~1.5, 두꺼운 플라스틱 판(plastic_form) 1.5 초과 6 이하, 말랑한 주형은 꼭 넣기" }, color: { type: "string" }, finish: { type: "string" } } },
         join: { type: "array", items: { type: "object", required: ["to", "method", "detail"], properties: { to: { type: "string", description: "다른 부위 id 또는 internal(내부 부품)/base" }, method: { type: "string", enum: ["screw", "heat_insert", "snap", "magnet", "tape", "glue", "slot", "sew", "velcro"] }, detail: { type: "string", description: "예: M2×6 나사 4개, 모서리 보스 / 실리콘 가스켓" } } } },
         toleranceMm: { type: ["number", "null"], description: "끼워 맞춤 공차 (FDM 0.2~0.3)" },
@@ -1602,6 +1607,7 @@ TOOLS.push(
     run: async (input, context) => {
       const { projectId: id, plan } = z.object({ projectId: z.string().uuid(), plan: HousingSchema }).strict().parse(input) as { projectId: string; plan: Omit<HousingPlan, "totals" | "updatedAt" | "risks"> & { risks?: string[] } };
       const project = await ownedProject(id, context);
+      const colors = takeUses(plan.regions, "housing");
       const { problems, warnings } = checkHousing(plan, project);
       if (problems.length) throw new ToolError(`하우징 계획을 저장하지 못했어요: ${problems.slice(0, 6).join(" / ")}`);
       const saved = finalizeHousing(plan, project, warnings);
@@ -1615,6 +1621,7 @@ TOOLS.push(
         const w = workflowFor(p);
         snapshot(p, "housing", "set_housing_plan", "하우징 바꾸기 전");
         p.housing = saved;
+        if (colors.length) applyUse(p, colors, "agent");
         if (formRecheck && p.productForm) p.productForm = { ...p.productForm, recheck: formRecheck };
         if (p.buildPlan) p.buildPlan.fabrication = { needs3DPrint: saved.regions.some((r) => r.method === "print_fdm" || r.method === "print_resin" || r.method === "print_flex" || r.method === "resin_cast" || r.method === "soft_cast"), plan: saved.regions.map((r) => `${r.name}: ${FAB_LABEL[r.method]}`).join(" / ") };
         const text = `하우징 제작 계획을 정했어요. ${saved.summary}\n${saved.regions.map((r) => `· ${r.name}: ${FAB_LABEL[r.method]} (${r.material.name}${r.material.thicknessMm != null ? ` ${r.material.thicknessMm}mm` : ""})`).join("\n")}\n작업대의 '하우징'에서 부위별 파일(STL·전개도·재단)을 내려받을 수 있어요.${saved.risks.length ? `\n확인할 것: ${saved.risks.slice(0, 3).join(" / ").replace(/process에/g, "만드는 순서에")}` : ""}`;
@@ -2186,4 +2193,4 @@ export async function callTool(name: string, input: unknown, context: ToolContex
 // lib/tools/ 아래의 도구 묶음이 쓰는 공용 함수를 채운다.
 kit.ownedProject = ownedProject;
 kit.stored = stored;
-TOOLS.push(...knownTools, ...joTools, ...scopeTools, ...robotTools, ...conceptTools, ...shapeTools, ...assetTools, ...researchTools, ...scoutTools, ...cartTools, ...referenceTools, ...housingTools, ...bodyTools, ...revisionTools, ...verifyTools, ...buildGuideTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools, ...unitTools, ...deviceTools, ...codeTools);
+TOOLS.push(...knownTools, ...joTools, ...scopeTools, ...robotTools, ...conceptTools, ...shapeTools, ...assetTools, ...researchTools, ...scoutTools, ...cartTools, ...referenceTools, ...housingTools, ...bodyTools, ...filamentTools, ...revisionTools, ...verifyTools, ...buildGuideTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools, ...unitTools, ...deviceTools, ...codeTools);

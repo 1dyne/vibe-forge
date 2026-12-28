@@ -14,6 +14,7 @@ import HelperLinkChip from "./helper-link-chip";
 import type { HelperLink } from "../lib/helper-link";
 import MakerspaceList from "./makerspace-list";
 import OwnedPartsField from "./owned-parts-field";
+import { FilamentList } from "./filament/filament-list";
 import { ExtraFields } from "./project-extras";
 import { SuggestSection } from "./suggest-form";
 
@@ -181,6 +182,8 @@ export default function AccountHub({ initialTab = "skill", project, hasAccount, 
       {tab === "gear" && profile && <>
         <fieldset><legend>사용할 수 있는 제작 도구</legend><div className="tool-checks">{TOOL_OPTIONS.map((t) => <label key={t}><input type="checkbox" checked={profile.tools.includes(t)} onChange={(e) => change({ toolsConfirmed: true, tools: e.target.checked ? [...profile.tools, t] : profile.tools.filter((x) => x !== t) })} />{t}</label>)}</div><label className="none-check"><input type="checkbox" checked={profile.toolsConfirmed && !profile.tools.length} onChange={(e) => change({ tools: [], toolsConfirmed: e.target.checked })} />아직 보유한 도구가 없어요</label></fieldset>
         <OwnedPartsField parts={profile.ownedParts ?? []} onChange={(next) => change({ ownedParts: next })} />
+        {/* 필라멘트는 한 줄씩 바로 저장된다 */}
+        <fieldset className="hub-filament"><legend>가진 필라멘트 <small>(선택)</small></legend><FilamentList list={profile.ownedFilaments ?? []} onChange={(next) => setProfile((p) => (p ? { ...p, ownedFilaments: next } : p))} /></fieldset>
         <ShopsField shops={profile.preferredShops ?? []} onChange={(next) => change({ preferredShops: next })} />
         {radios("printerAccess")}
         {extras("gear")}

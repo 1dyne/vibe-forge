@@ -76,6 +76,7 @@ export const TOOL_LABELS: Record<string, string> = {
   set_housing_options: "하우징 세 갈래 비교하기",
   record_ready_made: "기성품 후보 적기",
   set_body_shapes: "몸체 모양 만들기",
+  set_filaments: "필라멘트 적기",
   get_body_shapes: "몸체 모양 읽기",
   get_housing_files: "하우징 제작 파일 읽기",
   propose_design_change: "설계 수정안 내기",
