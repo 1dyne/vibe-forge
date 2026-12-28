@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { BuildView } from "../../lib/build-guide/guide";
 import type { LocalProject } from "../../lib/project-types";
 import type { StuckInput } from "./current-step";
@@ -19,6 +19,9 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
   const [error, setError] = useState<string | null>(null);
   const url = `/api/projects/${projectId}/build-guide`;
 
+  // 받는 함수가 다시 그릴 때마다 바뀌어도 가이드를 다시 읽지 않는다
+  const projectRef = useRef(onProject); useEffect(() => { projectRef.current = onProject; }, [onProject]);
+
   // 읽기가 오래 걸리면(15초) 빈 화면으로 두지 않고 멈춘 뒤 '다시 시도'를 보인다
   const load = useCallback(async () => {
     setError(null);
@@ -27,6 +30,7 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
     const r = await fetch(url, { cache: "no-store", signal: stop.signal }).catch(() => null);
     clearTimeout(timer);
     const data = r ? ((await r.json().catch(() => ({}))) as Answer) : {};
+    if (data.project) projectRef.current?.(data.project);
     if (data.view) setView(data.view); else setError(stop.signal.aborted ? "오래 걸려서 멈췄어요." : "불러오지 못했어요.");
   }, [url]);
   useEffect(() => { void load(); }, [load, revision]);

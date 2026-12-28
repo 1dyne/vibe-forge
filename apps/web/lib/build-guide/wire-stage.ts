@@ -115,8 +115,10 @@ const outRope = (id: string, pin: Vec, hole: Vec, color: string, o: { fresh?: bo
   return { id, color, r: 0.85, pts: [[pin[0] - s * 3, pin[1], pin[2]], [pin[0] + s * 5, pin[1], pin[2] + 0.6], [pin[0] + (hole[0] - pin[0]) * 0.55, (pin[1] + hole[1]) / 2, hole[2] + 12], [hole[0] - s * 2, hole[1], hole[2] + 9], [hole[0], hole[1], hole[2] + 4], hole], ...(o.fresh ? { fresh: true } : {}) };
 };
 
+/** 이 단계의 선과 모음 줄이 쓰는 줄 번호 */
+const rowsOf = (step: GuideStep): number[] => [...(step.bread?.bus && !step.bread.bus.rail ? step.bread.bus.rows : []), ...(step.bread?.wires ?? []).flatMap((w) => [w.from.hole?.row, w.to.hole?.row])].filter((n): n is number => !!n);
 /** 빵판과, 지금까지 꽂은 것 */
-function drawBread(d: Draft, ctx: Ctx, st: State, o: { fresh?: BreadSeat[]; dimWires?: boolean } = {}) {
+function drawBread(d: Draft, ctx: Ctx, st: State, o: { fresh?: BreadSeat[]; dimWires?: boolean; /** 이번 단계가 쓰는 줄 */ rows?: number[] } = {}) {
   const spec = ctx.spec!, g = breadGeom(spec.rows, spec.rails), bb = breadboardModel(spec.rows, spec.rails);
   const isFresh = (r: string) => !!o.fresh?.some((s) => s.ref === r);
   d.items.push({ id: "bread", prims: bb.prims, dots: bb.dots, at: [0, 0, 0] });
@@ -124,7 +126,9 @@ function drawBread(d: Draft, ctx: Ctx, st: State, o: { fresh?: BreadSeat[]; dimW
     if (s.board) { const b = boardModel(ctx, s); d.items.push({ id: `part:${s.ref}`, prims: b.model.prims, at: b.at!, ...(isFresh(s.ref) ? { from: add(b.at!, [0, 0, 26]) } : {}) }); }
     else d.items.push({ id: `part:${s.ref}`, prims: leggedPrims(ctx.kindOf(s.ref), s, spec).prims, at: [0, 0, 0], ...(isFresh(s.ref) ? { from: [0, 0, 24] as Vec } : {}) });
   }
-  for (const r of [1, 5, 10, 15, 20, 25, 30].filter((r) => r <= spec.rows)) d.labels.push({ at: [-2.6, g.y(r), g.h], text: String(r), tone: "tick" });
+  // 눈금은 5줄마다, 그리고 이번에 쓰는 줄(옆 눈금이 비켜 준다): 글에 적은 번호를 그림에서도 셀 수 있다
+  const used = [...new Set(o.rows ?? [])].sort((a, b) => a - b);
+  for (const r of [...new Set([...[1, 5, 10, 15, 20, 25, 30].filter((r) => r <= spec.rows && !used.some((u) => Math.abs(u - r) === 1)), ...used])]) d.labels.push({ at: [-2.6, g.y(r), g.h], text: String(r), tone: "tick" });
   return g;
 }
 /** 빵판 안의 선, 그리고 밖으로 나간 선은 구멍에 꽂힌 끝만 남긴다 */
@@ -186,7 +190,7 @@ function pinTicks(d: Draft, ctx: Ctx, ref: string, p: ReturnType<typeof put>, pi
 function wireStep(ctx: Ctx, st: State, step: GuideStep): Stage {
   const mine = step.bread!.wires ?? [];
   if (!mine.some((w) => w.from.hole || w.to.hole)) return directStep(ctx, step, mine);
-  const d = draft(), g = drawBread(d, ctx, st);
+  const d = draft(), g = drawBread(d, ctx, st, { rows: rowsOf(step) });
   const refs = [...new Set(mine.flatMap(loosePins).map(refOf))];
   const placed = new Map<string, ReturnType<typeof put>>();
   const all = [...st.wires, ...mine.map((w) => ({ ...w, step: step.id }))];
@@ -373,12 +377,12 @@ function seatStep(ctx: Ctx, st: State, step: GuideStep): Stage {
 }
 
 function busStep(ctx: Ctx, st: State, step: GuideStep): Stage {
-  const d = draft(), bus = step.bread!.bus!, g = drawBread(d, ctx, st);
+  const d = draft(), bus = step.bread!.bus!, g = drawBread(d, ctx, st, { rows: rowsOf(step) });
   drawWires(d, g, st.wires, new Set());
   (step.bread!.wires ?? []).forEach((w, i) => { const a = g.hole(w.from.hole!), b = g.hole(w.to.hole!); d.ropes.push(holeRope(`new${i}`, a, b, hex(w.color), { fresh: true })); for (const p of [a, b]) d.marks.push({ at: p, size: [2.6, 2.6, 2.4] }); const from = w.from.hole!; if (from.row && !bus.rows.includes(from.row)) d.labels.push({ at: add(a, [6, 6, 5]), text: holeText(from), tone: "do" }); });
   const c0 = bus.side === "L" ? 0 : 7;
   if (bus.rail) d.labels.push({ at: add(g.hole({ rail: bus.rail as never, n: 4 }), [0, 0, 6]), text: bus.name, tone: "do" });
-  else { for (const r of bus.rows) d.marks.push({ at: [g.x(c0 + 2), g.y(r), g.h + 0.3], size: [4 * 2.54 + 2.6, 2, 0.8] }); const y = (g.y(bus.rows[0]) + g.y(bus.rows[bus.rows.length - 1])) / 2; d.labels.push({ at: [bus.side === "L" ? -14 : g.w + 14, y, g.h + 2], text: bus.name, tone: "do" }, { at: [bus.side === "L" ? -14 : g.w + 14, y - 8, g.h], text: `${bus.rows[0]}~${bus.rows[bus.rows.length - 1]}번 줄`, tone: "part" }); }
+  else { for (const r of bus.rows) d.marks.push({ at: [g.x(c0 + 2), g.y(r), g.h + 0.3], size: [4 * 2.54 + 2.6, 2, 0.8] }); const y = (g.y(bus.rows[0]) + g.y(bus.rows[bus.rows.length - 1])) / 2; d.labels.push({ at: [bus.side === "L" ? -14 : g.w + 14, y, g.h + 2], text: bus.name, tone: "do" }, { at: [bus.side === "L" ? -14 : g.w + 14, y - 8, g.h], text: `${bus.rows.join("·")}번 줄`, tone: "part" }); }
   return done(d, "wire", [-0.15, -0.6, 1], [g.w / 2, g.d / 2, 8], 36);
 }
 
@@ -860,8 +864,10 @@ export function wireStages(project: P, steps: GuideStep[], o: { wearable: boolea
     // 따라 하기 카드가 있는 단계는 카드가 그림 자리다
     if (step.role || step.howto || step.views?.length) continue;
     const text = [step.title, step.action, ...(step.lines ?? [])].join(" ");
-    let stage: Stage | null = null;
-    const b = step.bread, cell = b ? null : batteryStages(ctx, step, joined);
+    let stage: Stage | null = null; const b = step.bread;
+    // 한 단계를 못 그려도 다른 단계의 그림은 그대로 둔다. 꽂은 것(st)은 못 그린 단계의 것도 이어서 센다
+    try {
+    const cell = b ? null : batteryStages(ctx, step, joined);
     if (cell) { if (cell.all) out[step.id] = cell.all; if (cell.lines) lined[step.id] = cell.lines; if (cell.all || !ctx.plan) continue; }
     if (step.plug?.kind === "servo") { stage = servoPlugStage(ctx, st, step); }
     else if (step.plug?.kind === "dc") stage = dcPlugStage(ctx, step);
@@ -877,7 +883,7 @@ export function wireStages(project: P, steps: GuideStep[], o: { wearable: boolea
       if (each.some(Boolean)) stage = { ...base, lines: each.map((x) => x ?? base) }; }
     // 줄 없이 핀에서 핀으로 잇는 단계: 두 부품을 나란히 그리고 양쪽 핀을 짚는다
     else if (step.kind === "wire" && !ctx.plug && breadboardOf(project) && step.connections.length) stage = directStep(ctx, step, step.connections.map((c) => ({ from: { pin: `${c.from.ref}.${c.from.pin}` }, to: { pin: `${c.to.ref}.${c.to.pin}` }, color: c.color })));
-    else if (step.kind === "prepare") { const each = solderless && step.groups ? step.groups.map((g) => (g === "body" ? piecesStage(project) : null) ?? layoutStage(project, steps, g)) : null; stage = solderless ? (each ? each[0] && { ...each[0], lines: each } : layoutStage(project, steps)) : null; }
+    else if (step.kind === "prepare") { const each = solderless && step.groups ? step.groups.map((g) => (g === "body" ? piecesStage(project) : null) ?? layoutStage(project, steps, g) ?? layoutStage(project, steps)) : null; stage = solderless ? (each ? each[0] && { ...each[0], lines: each } : layoutStage(project, steps)) : null; }
     else if (step.kind === "flash") stage = ctx.boardRef ? usbStage(ctx, st, "flash") : null;
     else if (o.wearable && /패드/.test(text) && /뒷면/.test(text) && ctx.boardRef) stage = padStage(ctx, step, /대 보|대 봐|떼지 않/.test(text) && !/눌러/.test(text));
     else if (forearm && (step.kind === "tryout" || (step.atBody && step.kind === "check"))) stage = wornStage(ctx, step, true);
@@ -897,12 +903,13 @@ export function wireStages(project: P, steps: GuideStep[], o: { wearable: boolea
       if (step.kind === "flash" && /어댑터/.test(step.lines[0])) stage = { ...stage, lines: step.lines.map((l, i) => (feedPin && /빨간 선을 빼 둬요/.test(l) ? holdStage(ctx, feedPin, "out") : i ? stage : jackPower(ctx, st, !/꽂은 채/.test(step.lines![0])))) };
       else if (step.id === "check:together") stage = { ...stage, lines: step.lines.map((line) => (feedPin && /빼 둔 빨간 선/.test(line) ? holdStage(ctx, feedPin, "in") : /꽂아요\.$/.test(line) ? jackPower(ctx, st) : checkStage(ctx, st, { ...step, id: "check:line", title: "", action: line, lines: undefined, doneLook: "", check: undefined }))) };
     }
+    } catch (e) { stage = null; console.error(`단계 그림: ${step.id}`, e); }
     if (b?.bus) st.bus = [...(st.bus ?? []), b.bus];
     if (b?.seats) st.seats.push(...b.seats);
     if (b?.wires) st.wires.push(...b.wires.map((w) => ({ ...w, step: step.id })));
     // 꽂은 서보도 다 이은 모습(확인·전원)에 드라이버와 함께 보인다
     if (step.plug?.kind === "servo") { st.plugs.push(step.plug); const p = servoPlugs(project).get(step.plug.servo); if (p) for (const [k, color] of [["sig", "orange"], ["plus", "red"], ["gnd", "black"]] as const) if (p.pins[k]) st.wires.push({ from: { pin: p.pins[k]! }, to: { pin: p.to.sig }, color, step: step.id }); }
-    if (stage) { out[step.id] = stage; const each = stage.lines ? null : lineStages(ctx, step, stage, step.phase !== "body"); if (each) lined[step.id] = each; }
+    if (stage) { out[step.id] = stage; try { const each = stage.lines ? null : lineStages(ctx, step, stage, step.phase !== "body"); if (each) lined[step.id] = each; } catch (e) { console.error(`줄 그림: ${step.id}`, e); } }
   }
   return out;
 }

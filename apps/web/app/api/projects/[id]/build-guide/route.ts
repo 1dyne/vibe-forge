@@ -29,12 +29,15 @@ async function handleGET(request: NextRequest, context: { params: Promise<{ id: 
   const { id } = await context.params;
   let project = await getProject(id);
   if (!project || !canAccess(viewer, project)) return notFound();
+  let rebuilt = false;
   if (guideStale(project)) {
     // 예전에 만든 코드에는 '무엇을 하는 프로그램인가'가 적혀 있지 않다: 가이드를 다시 만들 때 코드의 설명을 한 번 읽어 채운다
     if (project.codeSpace?.firmware.main && project.codeSpace.firmware.about === undefined) await withCodeSpace(id, project.ownerId ?? null, { create: false }, () => null).catch(() => null);
     project = await mutateProject(id, (p) => { ensureBuildGuide(p); });
+    // 다시 만들었으면 화면이 쥔 프로젝트도 옛 단계 수를 갖고 있다: 함께 돌려준다(머리글과 작업 목표의 단계 수가 갈리지 않게). 만들지 못한 때에는 돌려주지 않는다(다시 읽기가 되풀이되지 않게)
+    rebuilt = !guideStale(project);
   }
-  return NextResponse.json({ view: viewBuildGuide(project) }, { headers: { "cache-control": "private, no-store" } });
+  return NextResponse.json({ view: viewBuildGuide(project), ...(rebuilt ? { project } : {}) }, { headers: { "cache-control": "private, no-store" } });
 }
 
 async function handlePOST(request: NextRequest, context: { params: Promise<{ id: string }> }) {

@@ -40,8 +40,6 @@ function BenchStage({ scene, step, big, onFail }: { scene: BuildScene; step: Ste
   const [free, setFree] = useState(false);
   const [replay, setReplay] = useState(0);
   const [band, setBand] = useState({ x: 0, y: 0, w: 0, h: 0 });
-  // 그림 위의 단추('맞춤'·'다시'와 '크게 보기'·닫기) 자리에는 이름표를 놓지 않는다
-  const buttons = useMemo(() => { const left = free ? 156 : 82, right = big ? 62 : 112, h = big ? 64 : 48, w = band.w + 12; return [{ x: 0, y: 0, w: left, h }, { x: w - right, y: 0, w: right, h }]; }, [free, big, band.w]);
   const kit = scene.kit!;
   const key = useMemo(() => sceneKey(scene), [scene]);
   const failRef = useRef(onFail); failRef.current = onFail;
@@ -76,22 +74,23 @@ function BenchStage({ scene, step, big, onFail }: { scene: BuildScene; step: Ste
 
   useEffect(() => {
     const el = mount.current; if (!el) return;
-    const measure = () => setBand({ x: 6, y: 6, w: Math.max(0, el.clientWidth - 12), h: Math.max(0, el.clientHeight - 52) });
+    const measure = () => setBand({ x: 6, y: 6, w: Math.max(0, el.clientWidth - 12), h: Math.max(0, el.clientHeight - 12) });
     measure(); const ro = new ResizeObserver(measure); ro.observe(el); return () => ro.disconnect();
   }, [big]);
   // 크게 보기를 켜고 끄면 칸의 모양이 바뀐다: 이번 단계의 동작이 다시 한가운데 오게 맞춘다
   useEffect(() => { if (!ready) return; const t = window.setTimeout(() => ready.fit(), 120); return () => window.clearTimeout(t); }, [big, ready]);
 
-  return (
+  // 단추 줄은 그림 밖에 있다: 그림 위에 띄우면 이름표와 부품을 덮는다
+  return (<>
+    <div className={s.sceneTools}>
+      <button type="button" onClick={() => setReplay((n) => n + 1)} aria-label="다시 보기"><IconRedo size={15} />다시</button>
+      {free && <button type="button" onClick={() => ready?.fit()} aria-label="맞춤"><IconFit />맞춤</button>}
+    </div>
     <div className={s.scene3d} ref={mount} data-ready={!!ready} data-step={step.stepId} role="img" aria-label={`3D 그림: ${step.pins.length ? step.pins.map((p) => `${p.partName} ${p.label}`).join(", ") : "부품"}`}>
       {!ready && <div className={s.sceneWait} aria-busy="true" />}
-      {ready && band.w > 0 && <BenchLabels api={ready} labels={step.labels} band={band} reserve={buttons} />}
-      <div className={s.sceneTools}>
-        {free && <button type="button" onClick={() => ready?.fit()} aria-label="맞춤"><IconFit />맞춤</button>}
-        <button type="button" onClick={() => setReplay((n) => n + 1)} aria-label="다시 보기"><IconRedo size={15} />다시</button>
-      </div>
+      {ready && band.w > 0 && <BenchLabels api={ready} labels={step.labels} band={band} />}
     </div>
-  );
+  </>);
 }
 
 function FlatStage({ scene, step }: { scene: BuildScene; step: StepScene }) {
@@ -117,14 +116,8 @@ function BodyStage({ shape, concept, step, projectId, regions, inner, onFail }: 
   const failed = useMemo(() => new Set<string>(), []);
   // 대 보기·고정은 속이 보이게 열어 두고, 덮기는 거의 닫힌 모습으로
   const open = step.stepId.includes(":fit") ? 0.75 : step.kind === "worn" ? 0 : /:join:|:put|^housing:[^:]+$/.test(step.stepId) ? 0.4 : 0.55;
-  return (
-    <div className={s.sceneBody} data-step={step.stepId} data-view={onBody && concept ? "worn" : "inside"}>
-      {onBody && concept
-        ? <Mockup3D solids={conceptSolids(concept)} inside={false} zoom={1} resetKey={0} onFail={onFail} closeUp
-            models={(concept.assets ?? []).filter((a) => a.model).map((a) => ({ urls: a.model!.urls, label: a.name, position: a.position, rotation: a.rotation, unitMm: a.model!.unitMm, sizeMm: a.sizeMm, opacity: a.model!.opacity, keepColors: a.model!.keepColors, color: a.model!.color, pose: a.model!.pose, highlight: a.model!.highlight }))}
-            meshes={(concept.assets ?? []).filter((a) => a.upload).map((a) => ({ url: `/api/projects/${projectId}/uploads/${a.upload!.id}?preview=1`, label: a.name, position: a.position, rotation: a.rotation, origin: a.upload!.origin, scale: a.upload!.scale, sizeMm: a.sizeMm, opacity: a.upload!.opacity, color: a.upload!.color }))}
-            body={concept.mannequinMm ? { url: BODY_MODEL.url, modelHeightM: BODY_MODEL.heightM, heightMm: concept.mannequinMm, fallback: mannequinSolids(concept.mannequinMm) } : undefined} />
-        : record && <Stage record={record} failed={failed} selected={selected} mode="explode" amount={open} spin={false} reference={false} refKind="hand" dark={false} onFail={onFail} />}
+  return (<>
+    <div className={s.sceneTools}>
       {concept && record && (
         <div className={s.sceneSwitch} role="group" aria-label="보기">
           <button type="button" aria-pressed={!onBody} onClick={() => setOnBody(false)}>속</button>
@@ -132,7 +125,15 @@ function BodyStage({ shape, concept, step, projectId, regions, inner, onFail }: 
         </div>
       )}
     </div>
-  );
+    <div className={s.sceneBody} data-step={step.stepId} data-view={onBody && concept ? "worn" : "inside"}>
+      {onBody && concept
+        ? <Mockup3D solids={conceptSolids(concept)} inside={false} zoom={1} resetKey={0} onFail={onFail} closeUp
+            models={(concept.assets ?? []).filter((a) => a.model).map((a) => ({ urls: a.model!.urls, label: a.name, position: a.position, rotation: a.rotation, unitMm: a.model!.unitMm, sizeMm: a.sizeMm, opacity: a.model!.opacity, keepColors: a.model!.keepColors, color: a.model!.color, pose: a.model!.pose, highlight: a.model!.highlight }))}
+            meshes={(concept.assets ?? []).filter((a) => a.upload).map((a) => ({ url: `/api/projects/${projectId}/uploads/${a.upload!.id}?preview=1`, label: a.name, position: a.position, rotation: a.rotation, origin: a.upload!.origin, scale: a.upload!.scale, sizeMm: a.sizeMm, opacity: a.upload!.opacity, color: a.upload!.color }))}
+            body={concept.mannequinMm ? { url: BODY_MODEL.url, modelHeightM: BODY_MODEL.heightM, heightMm: concept.mannequinMm, fallback: mannequinSolids(concept.mannequinMm) } : undefined} />
+        : record && <Stage record={record} failed={failed} selected={selected} mode="explode" amount={open} spin={false} reference={false} refKind="hand" dark={false} onFail={onFail} />}
+    </div>
+  </>);
 }
 
 /** 몸 위에 올려 본 스케치: 사람 몸 에셋이나 사람 모형이 든 3D 스케치 가운데 가장 나중 것 */
@@ -199,6 +200,7 @@ export default function StepPicture({ scene, step, picture, projectId, concepts,
       {how === "body" && <BodyStage shape={shape} concept={concept} step={step!} projectId={projectId ?? ""} regions={regions ?? []} inner={scene?.inner ?? []} onFail={() => setFailed(true)} />}
       {/* 그림은 서버가 회로 기록에서 만든 SVG다(글자는 모두 이스케이프됨, 바깥 그림 없음) */}
       {how === "picture" && !altStep && <div className={s.svg} dangerouslySetInnerHTML={{ __html: picture }} />}
+      {(how === "bench" || how === "flat") && !!step?.approx?.length && <p className={s.approx}>{step.approx.join("·")}: 자리 말고 글자를 보세요. 핀 순서가 제품마다 달라요.</p>}
       {three && big && caption && <p className={s.sceneCaption} data-caption="">{caption}</p>}
       {three && (big
         ? <button type="button" className={s.sceneClose} onClick={() => setBig(false)} aria-label="닫기"><IconClose /></button>

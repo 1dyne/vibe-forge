@@ -1190,7 +1190,7 @@ function housingSteps(project: P, jobs: PrintJob[], hasElectronics: boolean, pri
       const rich = ((): { lines: string[]; views: BodyView[]; mistake?: string; tools?: string[] } | null => {
         if (!layout) return null;
         const n = /나사\s*(\d+)개/.exec(join.detail ?? "")?.[1], bolt = join.method === "screw" ? `${screwCount(join)?.replace(/ 써요\.$/, "") ?? "나사를"} ${ours ? "출력물에 난 구멍에" : "제 구멍에"} 넣고 조여요.` : "";
-        if (inner?.horn) return inner.refs.length === 1 ? { ...hornLines(region.name, inner.refs[0].ref, inner.refs[0].name, join.detail ?? "")!, mistake: HORN_SLIP, tools: hornTools(inner.refs[0].ref) } : null;
+        if (inner?.horn) { const h = inner.refs.length === 1 ? hornLines(region.name, inner.refs[0].ref, inner.refs[0].name, join.detail ?? "") : null; return h ? { ...h, mistake: HORN_SLIP, tools: hornTools(inner.refs[0].ref) } : null; }
         if (inner) {
           const list = inner.refs.map((x) => known(x.ref)).filter((p): p is BodyPart => !!p && p.region === region.id), weight = inner.names.includes("무게추");
           if (list.length !== inner.refs.length || !list.length) return null;
