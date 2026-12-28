@@ -246,6 +246,8 @@ export async function compileCodeSpace(input: { userId: string; project: LocalPr
   let result = (await readCompile(job.id, userId, 0, 0)).result;
   while (!result && Date.now() < deadline) result = (await readCompile(job.id, userId, Number.MAX_SAFE_INTEGER, 15_000)).result;
   if (!result) return { status: "refused", code: "unavailable", reason: "컴파일이 끝나지 않았어요. 연결 앱 창을 확인하고 다시 해 주세요." };
+  // 도구가 멈춘 것은 코드의 결과가 아니다: "코드에 고칠 곳"으로 적지 않고, 이유와 원래 글을 그대로 돌려준다
+  if (result.fault === "tool") return { status: "refused", code: "unavailable", reason: `${result.problems[0]?.plain ?? "컴파일 도구가 멈췄어요."} 코드를 고치지 마세요. ${OTHER_WAYS}`, ...(result.log ? { details: [`컴파일러의 글: ${result.log.slice(-1200)}`] } : {}) };
   const errors = result.ok ? [] : parseErrors(result.log, sketch, space);
   const problems: CodeProblem[] = errors.length
     ? errors.map((e, i) => { const plain = plainFor(result!.problems, i, e.message); return { ...e, plain: plain?.plain ?? "코드에 고칠 곳이 있어요.", next: plain?.next ?? "이 줄을 고친 뒤 다시 컴파일해 주세요." }; })
@@ -376,6 +378,25 @@ export async function startFlashCompile(input: { userId: string; project: LocalP
   return { status: "started", jobId: job.id, board: board.boardName, version: sketch.version, files: sketch.files.map((f) => f.name) };
 }
 
+/** 연결 앱에 맡길 때 건넬 코드. 서버가 컴파일할 때와 같은 것(코드 작업 공간의 최신)이어야 옛 코드가 보드에 올라가지 않는다 */
+export async function flashSketch(project: LocalProject, userId: string, unitId: string | null): Promise<Pick<NonNullable<ReturnType<typeof sketchFor>>, "sketchName" | "files" | "version" | "masked"> | null> {
+  const picked = pickScope(project, unitId), dir = "scope" in picked && picked.scope?.multi ? picked.scope.dir : undefined;
+  try { const o = await withCodeSpace(project.id, userId, { create: false }, ({ space }) => structuredClone(space)); const found = sketchFromSpace(o.result, dir); if (found) return found; }
+  catch (error) { if (!(error instanceof CodeError)) throw error; }
+  return sketchFor(project, unitId);
+}
+
+/** 연결 앱에 맡긴 일을 서버가 이어받을 수 있으면 그 방법, 아니면 undefined */
+export function rescuePlan(userId: string, compiler: CompilerStatus, board: BoardFlash): CompileJob["rescue"] {
+  if (!serverHasCore(compiler, board)) return undefined;
+  return (job) => {
+    const refused = serverRefusal(compiler, board, userId);
+    if (refused) { failCompile(job.id, userId, refused.reason, COMPILE_RETRY); return; }
+    void runOnServer({ userId, job, board, sketchName: job.request.sketchName, files: job.request.files, remote: compiler.mode === "remote" })
+      .catch(() => { try { failCompile(job.id, userId, "서버에서 컴파일을 돌리지 못했어요.", COMPILE_RETRY); } catch { /* 일이 이미 끝났다 */ } });
+  };
+}
+
 /** AI와 화면에 돌려줄 글 */
 export function outcomeText(outcome: CompileOutcome | CompileRunningOutcome): string {
   if (outcome.status === "running") return outcome.other
@@ -386,5 +407,7 @@ export function outcomeText(outcome: CompileOutcome | CompileRunningOutcome): st
   const masked = outcome.masked?.length ? `\n${MASKED_COMPILE_NOTE(outcome.masked)} 사용자에게 값을 대화에 적어 달라고 하지 마세요.` : "";
   if (outcome.ok) return `컴파일이 됐어요(${outcome.unit ? `${outcome.unit.name} · ` : ""}${outcome.board}${outcome.version ? ` · v${outcome.version}` : ""}). 사람이 코드 화면의 '보드에 올리기'를 누르면 브라우저에서 보드로 올릴 수 있어요. 컴파일이 됐다는 것은 문법이 맞다는 뜻이고, 보드에서 기대대로 도는지는 사람이 올려서 확인해야 해요.${masked}\n${left}`;
   const lines = outcome.problems.map((p) => `- ${p.path ?? "(파일 모름)"}${p.line ? `:${p.line}` : ""}${p.column ? `:${p.column}` : ""} ${p.message}${p.excerpt ? `\n    > ${p.excerpt}` : ""}`);
+  // 짚은 줄이 하나도 없으면 원래 글을 함께 준다. 쉬운 말만으로는 AI가 무엇을 고칠지 모른다
+  if (!outcome.problems.some((p) => p.line)) lines.push(`컴파일러의 글:\n${outcome.logTail.slice(-1500)}`);
   return `컴파일 오류가 ${outcome.problems.length}개 있어요(${outcome.unit ? `${outcome.unit.name} · ` : ""}${outcome.board}). 그 줄을 code_read로 읽고 code_edit로 고친 뒤 다시 컴파일해 주세요.\n${lines.join("\n") || outcome.logTail.slice(-1500)}\n${left}`;
 }

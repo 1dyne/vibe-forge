@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { autoImplied, cardRanker } from "../../../../../lib/card-rank";
+import { helperLanes } from "../../../../../lib/helper-relay";
 import { BoardError, answerCard, autoStatus, boardOf, moveCard, postNotice, recordReal, viewBoard } from "../../../../../lib/board";
 import { AUTO_OPTION, applyKnown } from "../../../../../lib/known";
 import { dispatchForUser } from "../../../../../lib/dispatcher";
@@ -65,7 +67,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
     });
     // 답이 왔거나 자동 진행을 켰으면 대장이 바로 다음 일을 넘긴다.
     if (viewer.kind === "user" && (input.action === "answer" || input.action === "respond" || input.action === "auto" || input.action === "delivery")) await dispatchForUser(viewer.user.id).catch(() => null);
-    return NextResponse.json({ project: updated, board: viewBoard(boardOf(updated)), auto: autoStatus(boardOf(updated), workflowFor(updated).activeAgents) });
+    return NextResponse.json({ project: updated, board: viewBoard(boardOf(updated)), auto: autoStatus(boardOf(updated), workflowFor(updated).activeAgents, undefined, { implied: autoImplied(updated, viewer.kind === "user" ? helperLanes(viewer.user.id) : 0), rank: cardRanker(updated) }) });
   } catch (error) {
     if (error instanceof BoardError) return NextResponse.json({ error: error.message }, { status: 409 });
     throw error;

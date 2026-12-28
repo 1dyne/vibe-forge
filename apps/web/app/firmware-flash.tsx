@@ -15,7 +15,7 @@ import { rawError, serialTrouble, uploadTrouble, type UploadTrouble } from "../l
 import { flasher, fromBase64, isMobile, pickPort, readLines, serialApi, sha256Hex, type SerialSession, type WebSerialPort } from "../lib/esp-flasher";
 
 // 테스트 탭의 "펌웨어 올리기 + 시리얼 창". 화면이 스스로 길을 고른다:
-//   이 화면에서(크롬·엣지 PC + ESP32 계열 + .ino. 컴파일은 연결 앱이 켜져 있으면 연결 앱이, 아니면 서버가) 또는 Arduino IDE를 따라 하는 길.
+//   이 화면에서(크롬·엣지 PC + ESP32 계열 + .ino. 컴파일은 코드 작업 공간의 코드면 서버가, 그 밖에는 켜져 있는 연결 앱이) 또는 Arduino IDE를 따라 하는 길.
 // 시리얼 창은 기대 줄이 나왔는지 표시만 한다. 통과는 사람이 버튼으로 정한다.
 
 type Act = (input: Record<string, unknown>) => void;

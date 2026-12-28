@@ -23,3 +23,16 @@ export default function JoRecords({ records, changed, go, files }: {
     {go}
   </div>;
 }
+
+/** 맡긴 일 하나가 끝난 한 줄. 펼치면 그 달그락이 한 말이 있다 */
+export function BehindRow({ last, items, files, go }: { last: ChatMessage; items: ChatMessage[]; files: Parameters<typeof MessageText>[0]["files"]; go?: ReactNode }) {
+  const said = items.filter((m) => !m.auto && m.text.trim());
+  return <div className="jo-row behind-row">
+    <details className="jo-records">
+      <summary><i className={`team-dot is-working dot-${last.agent ?? "chief"}`} aria-hidden="true" /><b>{last.outcome}</b><span /><time>{new Date(last.createdAt).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}</time></summary>
+      {last.cut && <p className="cut-note">{last.cut}</p>}
+      <ul>{said.map((m) => <li key={m.id}><MessageText files={files} text={m.text} /></li>)}</ul>
+    </details>
+    {go}
+  </div>;
+}

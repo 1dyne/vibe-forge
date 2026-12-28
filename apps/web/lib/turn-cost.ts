@@ -91,7 +91,8 @@ export const needsCodeMake = (hasCircuit: boolean, hasCode: boolean): boolean =>
  * 지금 대장이 그 코드를 만들고 있는가. 첫 파일이 생겨도 턴이 끝나야 다 된 것이다
  * (누른 지 15초 만에 '코드 만들었어요'로 바뀌고, 대장은 2분을 더 일했다).
  */
-export function codeMaking(project: { messages?: Array<{ role: string; text: string; createdAt: string }>; codeSpace?: { createdAt: string } | null }, busy: boolean): boolean {
+export function codeMaking(project: { messages?: Array<{ role: string; text: string; createdAt: string }>; codeSpace?: { createdAt: string } | null }, busy: boolean, /** 뒤에서 하는 코드 일이 이 프로젝트에 있는가 */ behind = false): boolean {
+  if (behind) return true;
   if (!busy) return false;
   const said = [...(project.messages ?? [])].reverse().find((m) => m.role === "user");
   return !!said?.text.startsWith("코드 만들기") || (!!project.codeSpace && !!said && project.codeSpace.createdAt >= said.createdAt);

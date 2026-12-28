@@ -4,9 +4,9 @@ import type { LocalProject } from "./project-types";
 // 펌웨어를 "컴파일 → 브라우저에서 올리기"로 잇는 서버 쪽.
 //
 // 컴파일은 두 곳 가운데 하나가 한다:
-//   - 사용자 컴퓨터의 연결 앱이 켜져 있으면 연결 앱이 arduino-cli로 한다. 이 파일의 우체통이 화면의 "컴파일해 주세요"를
-//     연결 앱에게 건네고, 연결 앱이 만든 바이너리를 그 사람의 브라우저로만 넘긴다.
-//   - 연결 앱이 없으면 서버가 한다(lib/code-space/compile.ts의 startFlashCompile → 컴파일 워커). 결과는 같은 우체통에 둔다.
+//   - 코드 작업 공간의 코드이거나 연결 앱이 없으면 서버가 한다(lib/code-space/compile.ts의 startFlashCompile → 컴파일 워커).
+//   - 그 밖에는 켜져 있는 연결 앱이 arduino-cli로 한다. 이 파일의 우체통이 화면의 "컴파일해 주세요"를 건네고,
+//     연결 앱이 만든 바이너리를 그 사람의 브라우저로만 넘긴다. 연결 앱의 도구가 멈추면 서버가 이어받는다(handToServer).
 // 그래서 화면은 누가 컴파일했든 같은 주소(/api/helper/compile/<id>, /binary)로 진행·오류·바이너리를 받는다.
 //
 // 바이너리는 메모리에만 잠깐 있다. 크기 제한이 있고, 브라우저가 한 번 받아 가면 지우고,
@@ -80,6 +80,24 @@ export function sketchFor(project: Pick<LocalProject, "workspaceFiles" | "build"
 
 export type CompileProblem = { file: string | null; line: number | null; raw: string; plain: string; next: string };
 
+/** 소스의 줄을 짚은 오류. 이것이 있어야 "코드에 고칠 곳"이라고 말한다: 줄 없는 error:는 도구가 멈춘 글일 때가 많다 */
+const SOURCE_ERROR = /\.(?:ino|h|hpp|c|cc|cpp|S):\d+(?::\d+)?:.*error:/i;
+const LINK_ERROR = /undefined reference|multiple definition|Sketch too big|exceeds available space|overflowed/i;
+const TOOL_ERROR = /Invalid argument|cannot create temporary|cannot open output file|opening (?:output|dependency) file|CreateProcess|No space left|Permission denied|Access is denied|cannot find the path|컴파일러를 돌리지 못했어요/i;
+/**
+ * 코드가 아니라 컴파일 도구가 멈춘 글인가. 연결 앱(윈도의 한글 경로, 덜 깔린 보드 파일, 허락 없음)의 실패를
+ * "코드에 고칠 곳이 있어요"로 적으면 AI가 멀쩡한 코드를 고치고 사람은 다른 프로그램을 깐다.
+ * strict = 연결 앱의 글: 코드의 오류라는 증거가 없으면 도구 쪽으로 본다
+ */
+export function toolFault(log: string, strict = false): boolean {
+  if (/코드 문제가 아니에요/.test(log)) return true;
+  const lines = log.split(/\r?\n/);
+  if (lines.some((l) => (SOURCE_ERROR.test(l) || LINK_ERROR.test(l)) && !TOOL_ERROR.test(l))) return false;
+  return strict || lines.some((l) => TOOL_ERROR.test(l));
+}
+/** 도구가 멈춘 까닭 한 줄. 연결 앱이 적은 "error: …"가 있으면 그 말 */
+const toolReason = (log: string) => log.match(/^error: (.*[가-힣].*)$/m)?.[1]?.slice(0, 300) ?? "컴파일 도구가 멈췄어요. 코드 문제가 아니에요.";
+
 const RULES: Array<{ re: RegExp; plain: (m: RegExpMatchArray) => string; next: (m: RegExpMatchArray) => string }> = [
   { re: /fatal error: ([^:\s]+): No such file or directory/, plain: (m) => `펌웨어가 쓰는 라이브러리 ‘${m[1]}’가 컴퓨터에 없어요.`, next: (m) => `달그락에게 “${m[1]} 라이브러리가 없대요”라고 알려 주세요. 라이브러리 이름을 알려 드리거나 코드를 바꿔 드려요.` },
   { re: /'([^']+)' was not declared in this scope/, plain: (m) => `코드에서 ‘${m[1]}’라는 이름을 찾지 못했어요. 글자가 틀렸거나 라이브러리가 빠졌을 때 나요.`, next: () => "이 오류를 그대로 달그락에게 보내 주세요. 코드를 고쳐 드려요." },
@@ -89,7 +107,7 @@ const RULES: Array<{ re: RegExp; plain: (m: RegExpMatchArray) => string; next: (
   { re: /Platform '([^']+)' not found|platform not installed/i, plain: (m) => `보드 지원 파일(${m[1] ?? "코어"})이 아직 설치되지 않았어요.`, next: () => "연결 앱이 설치를 다시 시도하도록 ‘다시 컴파일’을 눌러 주세요." },
   { re: /undefined reference to [`']([^'`]+)'/, plain: (m) => `‘${m[1]}’를 부르는데, 그것을 만든 코드를 찾지 못했어요. 함수 이름만 적고 내용을 안 썼거나 라이브러리 파일이 빠졌을 때 나요.`, next: () => "이 오류를 그대로 달그락에게 보내 주세요. 코드를 고쳐 드려요." },
   { re: /does not name a type/, plain: () => "코드가 모르는 종류(타입)를 썼어요. 라이브러리가 빠졌거나 순서가 틀렸을 때 나요.", next: () => "이 오류를 그대로 달그락에게 보내 주세요." },
-  { re: /error:/, plain: () => "코드에 고칠 곳이 있어요.", next: () => "이 오류를 그대로 달그락에게 보내 주세요. 코드를 고쳐 드려요." }
+  { re: SOURCE_ERROR, plain: () => "코드에 고칠 곳이 있어요.", next: () => "이 오류를 그대로 달그락에게 보내 주세요. 코드를 고쳐 드려요." }
 ];
 
 /** arduino-cli 출력에서 오류 줄을 골라 쉬운 말로 바꾼다. 같은 뜻은 한 번만 */
@@ -129,7 +147,7 @@ export type CompileRequest = { fqbn: string; core: string; coreUrl: string | nul
 export type FlashImage = { name: string; offset: number; data: Uint8Array };
 export type ImageMeta = { name: string; offset: number; size: number; sha256: string };
 export type CompileEvent = { type: "status"; text: string };
-export type CompileResult = { ok: boolean; problems: CompileProblem[]; log: string; images: ImageMeta[]; version: string | null; finishedAt: string };
+export type CompileResult = { ok: boolean; problems: CompileProblem[]; log: string; images: ImageMeta[]; version: string | null; finishedAt: string; /** 코드가 아니라 도구가 멈췄다. 이 결과는 "코드 오류"로 기록하지 않는다 */ fault?: "tool" };
 export type CompileJob = {
   id: string; userId: string; projectId: string; request: CompileRequest; version: string | null;
   /** 장치를 따로 적은 설계에서 컴파일하는 장치 */
@@ -141,9 +159,11 @@ export type CompileJob = {
   /** 브라우저가 받아 가기 전까지만 있다 */
   binary: FlashImage[] | null;
   watchers: Set<() => void>;
+  /** 연결 앱의 도구가 멈췄을 때 서버가 이어받는 길. 없으면 실패로 끝난다 */
+  rescue?: (job: CompileJob) => void;
 };
 
-type CompileState = { queues: Map<string, CompileJob[]>; jobs: Map<string, CompileJob>; pollers: Map<string, Set<() => void>>; /** 화면이 보드를 열려고 하는 사람: 이때까지 연결 앱은 포트를 놓고 있는다 */ port?: Map<string, number> };
+type CompileState = { queues: Map<string, CompileJob[]>; jobs: Map<string, CompileJob>; pollers: Map<string, Set<() => void>>; /** 화면이 보드를 열려고 하는 사람: 이때까지 연결 앱은 포트를 놓고 있는다 */ port?: Map<string, number>; /** 연결 앱의 컴파일 도구가 멈춘 사람과 그때. 그동안은 서버가 먼저 한다 */ broken?: Map<string, number> };
 const key = Symbol.for("dalgeurak.compileRelay");
 const cstate: CompileState = ((globalThis as Record<symbol, unknown>)[key] as CompileState | undefined) ?? { queues: new Map(), jobs: new Map(), pollers: new Map() };
 (globalThis as Record<symbol, unknown>)[key] = cstate;
@@ -161,7 +181,7 @@ export function sweepCompile(now = Date.now()) {
   }
 }
 
-const failure = (text: string): Omit<CompileResult, "finishedAt"> => ({ ok: false, problems: [{ file: null, line: null, raw: "", plain: text, next: "연결 앱이 켜져 있는지 보고 다시 눌러 주세요." }], log: "", images: [], version: null });
+const failure = (text: string): Omit<CompileResult, "finishedAt"> => ({ ok: false, problems: [{ file: null, line: null, raw: "", plain: text, next: "연결 앱이 켜져 있는지 보고 다시 눌러 주세요." }], log: "", images: [], version: null, fault: "tool" });
 function finishWith(job: CompileJob, result: Omit<CompileResult, "finishedAt">, binary: FlashImage[] | null = null) {
   job.finishedAt = Date.now();
   job.result = { ...result, finishedAt: new Date(job.finishedAt).toISOString() };
@@ -190,10 +210,10 @@ export function joinableCompile(input: { userId: string; projectId: string; unit
  * 컴파일 일을 만든다. 서버가 할 일(by: "server")은 줄에 세우지도, 기다리는 연결 앱을 깨우지도 않는다:
  * 예전에는 줄에 넣은 순간 기다리던 연결 앱이 먼저 가져가서, 서버와 사용자 컴퓨터가 같은 코드를 함께 컴파일했다.
  */
-export function enqueueCompile(input: { userId: string; projectId: string; request: CompileRequest; version: string | null; unitId?: string | null; by?: "server" | "helper" }): CompileJob {
+export function enqueueCompile(input: { userId: string; projectId: string; request: CompileRequest; version: string | null; unitId?: string | null; by?: "server" | "helper"; rescue?: CompileJob["rescue"] }): CompileJob {
   if (activeJob(input.userId)) throw new CompileError("busy", "앞서 누른 컴파일이 아직 진행 중이에요. 끝나면 다시 눌러 주세요.");
   const by = input.by ?? "helper", now = Date.now();
-  const job: CompileJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, unitId: input.unitId ?? null, by, request: input.request, version: input.version, createdAt: now, claimedAt: by === "server" ? now : null, finishedAt: null, events: [], result: null, binary: null, watchers: new Set() };
+  const job: CompileJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, unitId: input.unitId ?? null, by, request: input.request, version: input.version, createdAt: now, claimedAt: by === "server" ? now : null, finishedAt: null, events: [], result: null, binary: null, watchers: new Set(), ...(by === "helper" && input.rescue ? { rescue: input.rescue } : {}) };
   cstate.jobs.set(job.id, job);
   if (by === "server") return job;
   const q = cstate.queues.get(input.userId) ?? [];
@@ -211,7 +231,7 @@ export async function claimCompile(userId: string, waitMs = COMPILE_POLL_MS, dev
   const take = () => {
     if (deviceId && !isLead(userId, deviceId)) return null;
     const q = cstate.queues.get(userId) ?? [];
-    while (q.length) { const j = q.shift()!; if (j.finishedAt) continue; j.claimedAt = Date.now(); return j; }
+    while (q.length) { const j = q.shift()!; if (j.finishedAt || j.by === "server") continue; j.claimedAt = Date.now(); return j; }
     return null;
   };
   const ready = take();
@@ -244,8 +264,21 @@ export function pushCompileStatus(id: string, userId: string, text: string) {
 export function failCompile(id: string, userId: string, plain: string, next: string, log = ""): CompileJob {
   const job = compileJobFor(id, userId);
   if (job.finishedAt) return job;
-  finishWith(job, { ok: false, problems: [{ file: null, line: null, raw: "", plain: plain.slice(0, 400), next: next.slice(0, 300) }], log: log.slice(-MAX_LOG_CHARS), images: [], version: job.version });
+  finishWith(job, { ok: false, fault: "tool", problems: [{ file: null, line: null, raw: "", plain: plain.slice(0, 400), next: next.slice(0, 300) }], log: log.slice(-MAX_LOG_CHARS), images: [], version: job.version });
   return job;
+}
+
+const BROKEN_MS = 24 * 60 * 60_000;
+/** 이 사람의 연결 앱은 최근에 도구가 멈췄다. 같은 실패를 되풀이하지 않게 서버가 먼저 한다 */
+export const helperToolsBroken = (userId: string, now = Date.now()) => now - (cstate.broken?.get(userId) ?? -Infinity) < BROKEN_MS;
+
+/** 연결 앱이 못 한 일을 서버가 이어받는다. 화면은 같은 주소에서 그대로 기다린다 */
+function handToServer(job: CompileJob, why: string): boolean {
+  const rescue = job.rescue; if (!rescue || job.finishedAt || job.by === "server") return false;
+  job.by = "server"; job.claimedAt = Date.now(); job.rescue = undefined;
+  pushCompileStatus(job.id, job.userId, why);
+  rescue(job);
+  return true;
 }
 
 export type IncomingImage = { name: string; offset: number; base64: string };
@@ -258,6 +291,12 @@ export function finishCompile(id: string, userId: string, input: { ok: boolean; 
   const log = input.log.slice(-MAX_LOG_CHARS);
   if (!input.ok) {
     // 아는 모양의 오류 줄이 하나도 없어도 빈손으로 끝내지 않는다: 화면이 무엇을 할지 한 줄은 보여 줘야 한다
+    const byHelper = job.by === "helper";
+    if (toolFault(log, byHelper)) {
+      if (byHelper) { (cstate.broken ??= new Map()).set(userId, Date.now()); if (handToServer(job, "이 컴퓨터의 컴파일 도구가 멈춰서 서버가 이어서 만들어요.")) return job; }
+      finishWith(job, { ok: false, fault: "tool", problems: [{ file: null, line: null, raw: "", plain: toolReason(log), next: "코드는 고치지 않아도 돼요. 잠시 뒤 다시 눌러 주세요. 또 그러면 ‘원래 오류 글 보기’의 글을 달그락에게 보내 주세요." }], log, images: [], version: job.version });
+      return job;
+    }
     const problems = explainCompileLog(log);
     finishWith(job, { ok: false, problems: problems.length ? problems : [{ file: null, line: null, raw: "", plain: "펌웨어를 만들지 못했는데, 이유를 쉬운 말로 바꾸지 못했어요.", next: "‘원래 오류 글 보기’를 열어 그 글을 달그락에게 그대로 보내 주세요." }], log, images: [], version: job.version });
     return job;
@@ -278,13 +317,14 @@ export function finishCompile(id: string, userId: string, input: { ok: boolean; 
   const offsets = binary.map((b) => b.offset).sort((a, b) => a - b);
   if (new Set(offsets).size !== offsets.length) throw new CompileError("invalid", "결과 파일 주소가 겹쳐요.");
   const images = binary.map((b) => ({ name: b.name, offset: b.offset, size: b.data.byteLength, sha256: createHash("sha256").update(b.data).digest("hex") }));
+  if (job.by === "helper") cstate.broken?.delete(userId);
   finishWith(job, { ok: true, problems: [], log, images, version: job.version }, binary);
   return job;
 }
 
 export async function readCompile(id: string, userId: string, from: number, waitMs = 15_000): Promise<{ events: CompileEvent[]; next: number; result: CompileResult | null; binaryReady: boolean }> {
   const job = compileJobFor(id, userId);
-  if (!job.finishedAt && !job.claimedAt && Date.now() - job.createdAt > CLAIM_TIMEOUT_MS) finishWith(job, failure("컴퓨터의 달그락 연결 앱이 컴파일을 가져가지 않아요. 연결 앱이 켜져 있는지, 최신 버전인지 확인해 주세요."));
+  if (!job.finishedAt && !job.claimedAt && Date.now() - job.createdAt > CLAIM_TIMEOUT_MS && !handToServer(job, "연결 앱이 대답하지 않아서 서버가 만들어요.")) finishWith(job, failure("컴퓨터의 달그락 연결 앱이 컴파일을 가져가지 않아요. 연결 앱이 켜져 있는지, 최신 버전인지 확인해 주세요."));
   const snap = () => ({ events: job.events.slice(from), next: job.events.length, result: job.result, binaryReady: !!job.binary });
   if (job.events.length > from || job.finishedAt || waitMs <= 0) return snap();
   return new Promise((resolve) => {

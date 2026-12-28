@@ -46,7 +46,7 @@ export async function serveMcp(request: Request, session: { user: PublicUser; va
       return reply({ tools: TOOLS.filter((tool) => toolVisible(tool, "own")).map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, ...(annotations ? { annotations } : {}) })) });
     case "tools/call": {
       const name = String(message.params?.name ?? "");
-      return reply(await withVault(vault, () => callTool(name, message.params?.arguments, { user, dashboardUrl })));
+      return reply(await withVault(vault, () => callTool(name, message.params?.arguments, { user, dashboardUrl, jobId: request.headers.get("x-dalgrak-job")?.slice(0, 80) ?? null })));
     }
     default:
       return NextResponse.json(rpcError(message.id, -32601, `Method not found: ${message.method}`));

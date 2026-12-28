@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { CompileError, MAX_IMAGES, MAX_LOG_CHARS, MAX_TOTAL_BYTES, finishCompile, pushCompileStatus, readCompile } from "../../../../../lib/firmware-flash";
+import { CompileError, MAX_IMAGES, MAX_LOG_CHARS, MAX_TOTAL_BYTES, compileJobFor, finishCompile, pushCompileStatus, readCompile } from "../../../../../lib/firmware-flash";
 import { helperSession, helperUnauthorized } from "../../../../../lib/helper-auth";
 import { touchHelper } from "../../../../../lib/helper-relay";
 import { hit } from "../../../../../lib/rate-limit";
@@ -32,6 +32,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   const { id } = await context.params;
   touchHelper(session.user.id);
   try {
+    // 서버가 이어받은 일이면 늦게 온 연결 앱의 글과 결과는 버린다
+    if (compileJobFor(id, session.user.id).by === "server") return NextResponse.json({ ok: true });
     for (const text of parsed.data.status ?? []) pushCompileStatus(id, session.user.id, text);
     const result = parsed.data.result as { ok: boolean; log: string; images: Array<{ name: string; offset: number; base64: string }> } | undefined;
     if (result) finishCompile(id, session.user.id, result);

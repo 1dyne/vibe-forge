@@ -107,6 +107,16 @@ describe("오류 글이 낯설어도 빈손으로 끝나지 않는다", () => {
     expect(result!.problems[0].next).toContain("원래 오류 글 보기");
     expect(result!.log).toContain("뭔가 이상한 글");
   });
+  it("연결 앱의 도구 실패와 코드 오류를 가른다", async () => {
+    for (const log of ["error: 결과 파일을 만들지 못해요(Invalid argument)", "error: 이 컴퓨터의 컴파일 도구가 결과 파일을 만들지 못했어요. 코드 문제가 아니에요.\nx.cpp:1: fatal error: opening output file x.o: Invalid argument", "error: 보드 지원 파일을 설치하지 못했어요"]) {
+      resetCompileRelay(); const job = enqueueCompile({ userId: "u-t", projectId: "p", version: null, request });
+      finishCompile(job.id, "u-t", { ok: false, log, images: [] }); const { result } = await readCompile(job.id, "u-t", 0, 0);
+      expect(result!.fault, log).toBe("tool"); expect(result!.problems[0].plain, log).not.toContain("고칠 곳"); expect(result!.problems[0].plain).toMatch(/못/);
+    }
+    resetCompileRelay(); const job = enqueueCompile({ userId: "u-t", projectId: "p", version: null, request });
+    finishCompile(job.id, "u-t", { ok: false, log: "pod.ino:31:3: error: 'esp_deep_sleep_enable_gpio_wakeup' was not declared in this scope", images: [] });
+    const { result } = await readCompile(job.id, "u-t", 0, 0); expect(result!.fault).toBeUndefined(); expect(result!.problems[0]).toMatchObject({ file: "pod.ino", line: 31 });
+  });
   it("컴파일을 해 보지도 못했으면 이유와 할 일을 그대로 남긴다", async () => {
     resetCompileRelay();
     const job = enqueueCompile({ userId: "u-y", projectId: "p", version: "1.0", request });

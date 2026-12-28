@@ -6,12 +6,15 @@ import { prefersWeb, webAiAllowed } from "../../../lib/web-ai/path";
 import { ensureStartCredit } from "../../../lib/web-ai/credit";
 import { accountById } from "../../../lib/users";
 import { limits, listProjects, reorderProjects } from "../../../lib/local-project-store";
+import { saveCutTurns } from "../../../lib/turn-save";
 import { hasValidOrigin } from "../../../lib/request-security";
 import { getViewer, ownerIdOf, unauthorized, withViewerVault } from "../../../lib/viewer";
 
 async function handleGET(request: NextRequest) {
   const viewer = await getViewer(request);
   if (!viewer) return unauthorized();
+  // 끊겨 끝난 턴이 하던 말을 먼저 대화에 남긴다. 새로 연 화면에서도 거기까지는 보인다 (lib/turn-save.ts)
+  if (viewer.kind === "user") await saveCutTurns(viewer.user.id);
   let account = viewer.kind === "user" ? await accountById(viewer.user.id) : null;
   // 운영자가 나중에 웹 안의 AI를 켜 준 계정도 시작 한도를 한 번 받는다
   if (account && prefersWeb(account) && !account.credit?.startGrantedAt) { await ensureStartCredit(account.id); account = await accountById(account.id); }

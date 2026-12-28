@@ -12,6 +12,7 @@ import { isLoginFailure, type HelperLink } from "../lib/helper-link";
 import { missingProviderNote, PROVIDER_LABEL, providerHint, providerOf, providersIn } from "../lib/ai-providers";
 import type { HelperActivity } from "../lib/helper-activity";
 import { codingLine } from "./helper-work";
+import { behindLabel, type BehindTurn } from "../lib/live-rooms";
 import { emptyProgress, finishedSteps, reduceProgress, type StepMark, type TurnProgress, type TurnStep } from "../lib/turn-progress";
 
 // 달그락 연결 앱(내 컴퓨터에서 도는 앱)가 켜져 있으면 여기서 바로 대화한다.
@@ -22,7 +23,9 @@ type Model = { slug: string; name: string };
 type WebAi = { allowed: boolean; chosen: boolean; /** 연결 앱이 켜져 있어도 달그락 AI가 답하기로 골랐다 */ first?: boolean; balanceUsd: number; balanceKrw: number; usdKrw?: number; mock: boolean; estimate?: Record<import("../lib/turn-cost").TurnCostKind, import("../lib/turn-cost").TurnEstimate>; approve?: { krw: number; minUsd: number } };
 // path: 지금 말하면 누가 답하는가. helper(내 컴퓨터의 연결 앱) · server(웹 안의 AI, 잔액에서 빠짐) · own(내 AI를 연결해야 답함)
 // coding: 연결 앱의 코딩 권한(on·off·ask = 아직 안 물음). 연결 앱이 알려 주지 않으면 null
-type Status = { online: boolean; model: string | null; account: string | null; models?: Model[]; path?: "helper" | "server" | "own"; webAi?: WebAi | null; coding?: "on" | "off" | "ask" | null; /** 켜져 있는 연결 앱이 PDF를 받을 줄 아는가 */ helperDocs?: boolean; /** 일을 맡은 연결 앱(운영체제·칩)과, 켜져 있지만 기다리는 연결 앱 수 */ device?: string | null; standby?: number; /** 연결 앱의 버전과 최신 버전. 옛 버전이면 사진·링크를 못 본다 */ version?: string | null; helperLatest?: string; helperOutdated?: boolean; /** 연결 앱의 상태 한 가지(lib/helper-link.ts) */ link?: HelperLink };
+type Status = { online: boolean; model: string | null; account: string | null; models?: Model[]; path?: "helper" | "server" | "own"; webAi?: WebAi | null; coding?: "on" | "off" | "ask" | null; /** 켜져 있는 연결 앱이 PDF를 받을 줄 아는가 */ helperDocs?: boolean; /** 일을 맡은 연결 앱(운영체제·칩)과, 켜져 있지만 기다리는 연결 앱 수 */ device?: string | null; standby?: number; /** 연결 앱의 버전과 최신 버전. 옛 버전이면 사진·링크를 못 본다 */ version?: string | null; helperLatest?: string; helperOutdated?: boolean; /** 연결 앱의 상태 한 가지(lib/helper-link.ts) */ link?: HelperLink; /** 여러 일을 함께 하는 연결 앱이면 뒤에서 함께 할 수 있는 수 */ lanes?: number; turns?: OpenTurn[]; behind?: BehindTurn[] };
+/** 아직 끝나지 않은, 사람이 건 말. 다른 기기나 새로 연 화면은 이것으로 답에 이어 붙는다 */
+export type OpenTurn = { id: string; projectId: string | null; channel: string; askId: string | null; text: string; startedAt: number };
 type RelayEvent = { type: "delta"; text: string } | { type: "status"; text: string; step?: StepMark; phase?: "think"; stage?: string; eta?: string } | { type: "done"; text: string } | { type: "error"; code: string; message: string } | { type: "usage"; usd: number; balanceUsd: number; stopped: string | null }
   | ({ type: "activity" } & HelperActivity) | { type: "approval"; state: string; kind: string; label: string; web?: boolean };
 const APPROVAL_LABEL: Record<string, string> = { coding: "코딩 권한", command: "명령 실행", upload: "보드에 펌웨어 올리기", library: "Arduino 라이브러리 받기", device: "같은 네트워크의 기기에 설치·실행", network: "인터넷 연결", other: "사람 확인이 필요한 일" };
@@ -46,7 +49,7 @@ const STOPPED: Record<string, { line: string; action: string; to: "plan" | "conn
 // 화면은 먼저 그린 실패한 턴을 지우고 새 결과로 갈아 끼운다. 같은 말이 두 줄로 남지 않는다.
 // waiting: 연결 앱 창에서 사람의 확인을 기다리는 일(없으면 null). lastAt·startedAt: 마지막 소식과 시작 시각(이 기기의 시계)
 // progress: 이번 답에서 한 일의 목록과 지금 단계(lib/turn-progress.ts). 실제로 온 사건으로만 채운다
-export type HelperLive = { turnId: string; user: string; text: string; step: string; waiting?: string | null; lastAt?: number; startedAt?: number; progress?: TurnProgress };
+export type HelperLive = { turnId: string; user: string; text: string; step: string; waiting?: string | null; lastAt?: number; startedAt?: number; progress?: TurnProgress; /** 물은 말의 id. 답은 그 말 바로 아래에 그린다 */ askId?: string | null; projectId?: string | null; /** 이 화면이 보낸 말이 아니라, 돌고 있던 턴에 이어 붙었다 */ joined?: boolean };
 // work: 연결 앱이 이 턴에 내 컴퓨터에서 한 일(명령 원문 포함). 기록에는 요약만 남으므로 이 화면에서만 들고 있는다
 export type HelperTurn = { turnId: string; user: string; assistant: string | null; error: string | null; hadProject: boolean; /** 이 턴을 보낸 때(브라우저 시계, ms) */ startedAt?: number; work?: { jobId: string; activity: HelperActivity } | null; /** 이 턴에 한 일(화면의 진행 목록 그대로). 답 아래에 접어 둔다 */ steps?: TurnStep[] };
 let turnSeq = 0;
@@ -108,7 +111,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   /** 누가 답하는지와 잔액·예상 비용(무거운 단추 위의 한 줄이 쓴다. lib/turn-cost.ts) */
   onCost?: (status: import("../lib/turn-cost").CostStatus) => void;
   /** 서버가 알고 있는, 지금 답하고 있는 턴들(다른 대장간·자동 진행 포함). 어느 달그락이 실제로 일하는지 그리는 데 쓴다 */
-  onActive?: (turns: Array<{ projectId: string | null; channel: string }>) => void;
+  onActive?: (turns: Array<{ projectId: string | null; channel: string }>, more: { turns: OpenTurn[]; behind: BehindTurn[]; lanes: number }) => void;
   /** 화면의 버튼이 대신 보내는 말 (예: 조립 설명서). id가 바뀔 때 한 번 보낸다 */
   send?: { id: string; text: string; instruction?: boolean; /** 함께 보낼 사진 (막혔어요에 붙인 사진) */ images?: Array<{ name: string; dataUrl: string }>; /** 사람이 조사 카드의 '조사하기'를 눌렀다 */ research?: boolean; /** 다시 응답 받기: 기록에 있는 마지막 내 말로 답을 다시 받는다 */ regenerate?: boolean } | null;
   /** 잔액이 모자랄 때 "내 AI 연결하는 방법 보기"를 누르면 연다 */
@@ -152,6 +155,10 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   const [model, setModel] = useState<string | null>(null);
   const alive = useRef(true);
   const box = useRef<HTMLTextAreaElement>(null);
+  const refresh = useRef<() => Promise<unknown>>(async () => {});
+  /** 이 화면이 이미 따라갔거나 따라가는 턴. 상태가 조금 늦게 와도 끝난 답을 다시 그리지 않는다 */
+  const followed = useRef(new Set<string>());
+  const sendingNow = useRef(false);
   // 웹 안의 AI가 답한 마지막 턴의 비용 (입력창 아래에 작게)
   const [spent, setSpent] = useState<{ usd: number; balanceUsd: number } | null>(null);
 
@@ -159,7 +166,9 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     alive.current = true;
     try { setModel(localStorage.getItem(MODEL_KEY)); } catch { /* 저장소 없이도 된다 */ }
     let timer: ReturnType<typeof setTimeout>;
-    const check = () => fetch("/api/helper/status", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((s) => { if (alive.current && s) { setStatus(s); if (s.path) onPath?.(s.path); onCost?.({ path: s.path, webAi: s.webAi }); if (Array.isArray(s.active)) onActive?.(s.active); } }).catch(() => {}).finally(() => { if (alive.current) timer = setTimeout(check, document.hidden ? 20_000 : 8_000); });
+    const read = () => fetch("/api/helper/status", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((s) => { if (alive.current && s) { setStatus(s); if (s.path) onPath?.(s.path); onCost?.({ path: s.path, webAi: s.webAi }); if (Array.isArray(s.active)) onActive?.(s.active, { turns: s.turns ?? [], behind: s.behind ?? [], lanes: s.lanes ?? 0 }); } }).catch(() => {});
+    refresh.current = read;
+    const check = () => read().finally(() => { if (alive.current) timer = setTimeout(check, document.hidden ? 20_000 : 8_000); });
     void check();
     return () => { alive.current = false; clearTimeout(timer); };
   }, []);
@@ -257,7 +266,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     requestAnimationFrame(() => { const el = box.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
   }
 
-  async function follow(jobId: string, turnId: string, user: string, startedAt: number): Promise<{ text: string; activity: HelperActivity | null; steps: TurnStep[] }> {
+  async function follow(jobId: string, turnId: string, user: string, startedAt: number, where: Pick<HelperLive, "askId" | "projectId" | "joined"> = {}): Promise<{ text: string; activity: HelperActivity | null; steps: TurnStep[] }> {
     let from = 0;
     let shown = "";
     let step = ""; let activity: HelperActivity | null = null;
@@ -265,7 +274,8 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     let waiting: string | null = null; let waitingFrom: "event" | "status" | null = null;
     let lastAt = Date.now();
     let progress = emptyProgress("wait");
-    const show = () => onLive({ turnId, user, text: shown, step, waiting, lastAt, startedAt, progress });
+    const show = () => onLive({ turnId, user, text: shown, step, waiting, lastAt, startedAt, progress, ...where });
+    followed.current.add(jobId);
     show();
     for (let misses = 0; alive.current;) {
       const response = await fetch(`/api/helper/jobs/${jobId}?from=${from}`, { cache: "no-store" }).catch(() => null);
@@ -300,11 +310,18 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     return { text: shown, activity, steps: finishedSteps(progress) };
   }
 
+  // 맡긴 일이 끝났다는 줄이 대화에 생기면 '작업 중' 표시도 바로 새로 읽는다(다음 8초를 기다리지 않는다)
+  const ended = project?.messages?.filter((m) => m.outcome).length ?? 0;
+  useEffect(() => { if (ended) void refresh.current(); }, [ended]);
+  const canQueue = !!project && !!status?.online && status.path !== "server";
+  const locked = busy && !canQueue;
   const retryTimer = useRef<number | undefined>(undefined);
   async function submit(e: FormEvent | null, again: Failed | null = null, starter: { text: string; instruction?: boolean; regenerate?: boolean; research?: boolean; images?: Array<{ name: string; dataUrl: string }> } | null = null) {
     e?.preventDefault();
     const message = starter ? starter.text : again ? again.text : text.trim() || (photos.length ? "이 사진을 봐주세요." : files.length || docs.length ? "이 파일을 봐주세요." : "");
-    if (!message || busy) return;
+    // 대장이 답하는 중에도 말할 수 있다(연결 앱). 말은 바로 대화에 적히고, 앞의 답 다음에 이어서 답한다.
+    const line = busy;
+    if (!message || (line && (!canQueue || !!again)) || sendingNow.current) return;
     const sending = starter ? (starter.images ?? []) as typeof photos : again ? again.photos : photos;
     const sendFiles = starter ? [] : again ? again.files ?? [] : files;
     const sendDocs = starter ? [] : again ? again.docs ?? [] : docs;
@@ -315,19 +332,22 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     setFailed(null);
     const hadProject = !!project;
     if (compact) box.current?.blur(); // 휴대폰: 보내면 키보드를 내려 답이 보이게
-    setBusy(true); setError(null);
+    if (!line) setBusy(true);
+    setError(null); sendingNow.current = true;
     const startedAt = Date.now();
-    onLive({ turnId, user: message, text: "", step: `${speaker}에게 전하는 중`, lastAt: startedAt, startedAt, progress: emptyProgress("send") });
+    if (!line) onLive({ projectId: project?.id ?? null, turnId, user: message, text: "", step: `${speaker}에게 전하는 중`, lastAt: startedAt, startedAt, progress: emptyProgress("send") });
     try {
       const thumbs = (await Promise.all(sending.map(thumb))).filter((t): t is { name: string; dataUrl: string } => !!t);
       const response = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project?.id ?? null, text: message, channel, ...((starter && !starter.regenerate) || again?.button ? { button: true } : {}), ...(chosen ? { model: chosen } : {}), ...(sending.length ? { images: sending, thumbs } : {}), ...(sendFiles.length ? { files: sendFiles } : {}), ...(sendDocs.length ? { docs: sendDocs } : {}), ...(again ? { retry: true } : {}), ...(instruction ? { instruction: true } : {}), ...(starter?.regenerate ? { regenerate: true } : {}), ...(starter?.research ? { research: true } : {}) }) });
       if (response.status === 401) { window.location.assign("/login"); return; }
       const body = await response.json();
+      sendingNow.current = false;
       if (!response.ok) { if (body.code === "offline") setStatus((s) => ({ ...(s ?? { model: null, account: null }), online: false })); if (body.project) onProject(body.project); throw Object.assign(new Error(body.error ?? "보내지 못했어요."), { code: body.code ?? "", retryAfterSec: body.retryAfterSec, ahead: body.ahead }); }
       if (!again && !starter) { setText(""); setPhotos([]); setFiles([]); setDocs([]); keepDraft(null); }
       if (body.project) onProject(body.project);
       if (!body.jobId) return; // 서버가 바로 처리한 말 (AI 호출 없음)
-      const answer = await follow(body.jobId, turnId, message, startedAt);
+      if (line) { void refresh.current(); return; } // 앞의 답이 끝나면 아래의 이어 붙기가 이 말의 답을 받는다
+      const answer = await follow(body.jobId, turnId, message, startedAt, { askId: body.askId ?? null, projectId: project?.id ?? null });
       await onTurnEnd({ turnId, user: message, assistant: answer.text, error: null, hadProject, startedAt, work: answer.activity ? { jobId: body.jobId, activity: answer.activity } : null, steps: answer.steps });
     } catch (caught) {
       const code = (caught as { code?: string }).code ?? "";
@@ -348,12 +368,33 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       // 단추가 대신 물은 것(막혔어요, 조립 가이드 등)은 입력창에 넣지 않는다: 사람이 쓰지 않은 글이 입력창에 남으면 실수로 보내게 된다. 위의 줄에서 '다시'로 보낸다.
       if (STOPPED[code]) { if (!asked && !again && !starter && text.trim()) keepDraft(text); return; }
       if (!again && !starter) { setText(""); setPhotos([]); setFiles([]); setDocs([]); }
-      await onTurnEnd({ turnId, user: message, assistant: (caught as { partial?: string }).partial || null, error: message2, hadProject });
+      if (!line) await onTurnEnd({ turnId, user: message, assistant: (caught as { partial?: string }).partial || null, error: message2, hadProject });
     } finally {
-      onLive(null);
-      if (alive.current) setBusy(false);
+      sendingNow.current = false;
+      if (!line) { onLive(null); if (alive.current) { setBusy(false); void refresh.current(); } }
     }
   }
+
+  // 이미 돌고 있는 턴에 이어 붙는다: 새로 고친 화면, 다른 기기, 답하는 중에 더 보낸 말.
+  // 서버가 그 턴에서 지금까지 한 말과 하던 일을 처음부터 다시 주므로, 어느 화면에서 열어도 같은 것이 보인다.
+  const joinable = busy ? null : (status?.turns ?? []).find((turn) => turn.projectId === (project?.id ?? null) && turn.channel === channel && !followed.current.has(turn.id)) ?? null;
+  useEffect(() => {
+    if (!joinable) return;
+    const turn = joinable, turnId = newTurnId(), hadProject = !!project;
+    followed.current.add(turn.id);
+    setBusy(true);
+    void (async () => {
+      try {
+        const answer = await follow(turn.id, turnId, turn.text, turn.startedAt, { askId: turn.askId, projectId: turn.projectId, joined: true });
+        await onTurnEnd({ turnId, user: turn.text, assistant: answer.text, error: null, hadProject, startedAt: turn.startedAt, work: answer.activity ? { jobId: turn.id, activity: answer.activity } : null, steps: answer.steps });
+      } catch (caught) {
+        // 그때까지 한 말은 서버가 대화에 남긴다. 여기서는 까닭과 다시 보낼 길만 보인다.
+        const message = caught instanceof Error ? caught.message : "답변을 받지 못했어요.", code = (caught as { code?: string }).code ?? "";
+        if (code) setFailed({ turnId, message, usage: code.includes("usage"), code, text: turn.text, photos: [] });
+        await onTurnEnd({ turnId, user: turn.text, assistant: (caught as { partial?: string }).partial || null, error: message, hadProject });
+      } finally { onLive(null); if (alive.current) { setBusy(false); void refresh.current(); } }
+    })();
+  }, [joinable?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 누가 답할지 바꾼다: server = 연결 앱이 켜져 있어도 달그락 AI, mine = 그 전으로 돌아가기. 계정에 저장되므로 다음 말과 다른 기기에서도 같다.
   const [switching, setSwitching] = useState(false);
@@ -378,10 +419,10 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   useEffect(() => () => window.clearTimeout(retryTimer.current), []);
   const usable = !!status && (status.online || status.path === "server" || offlineOk);
   useEffect(() => {
-    if (!send || !usable || busy || sentStarter.current === send.id) return;
+    if (!send || !usable || (busy && (!canQueue || send.instruction || send.regenerate || send.research)) || sentStarter.current === send.id) return;
     sentStarter.current = send.id;
     void submit(null, null, send);
-  }, [send?.id, usable, busy]); // eslint-disable-line react-hooks/exhaustive-deps -- busy: 앞의 답이 끝나면 기다리던 단추의 말을 보낸다
+  }, [send?.id, usable, busy, canQueue]); // eslint-disable-line react-hooks/exhaustive-deps -- busy: 앞의 답이 끝나면 기다리던 단추의 말을 보낸다
 
   if (!status) return <div className="connector-composer" aria-busy="true"><p>…</p></div>;
   const krw = krwAt(status.webAi?.usdKrw ?? 1400);
@@ -420,15 +461,16 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     {terminal && <TerminalHelp command={terminal} onClose={() => setTerminal(null)} />}
     {error && <p role="alert" className="helper-live-error">{error.message} {error.usage && <a href={USAGE_URL} target="_blank" rel="noreferrer noopener">사용량 관리</a>} <button type="button" onClick={() => setError(null)}>닫기</button></p>}
     {costNote && !busy && <p className="composer-cost" data-cost-note>{costNote}</p>}
+    {(() => { const label = behindLabel(status.behind ?? [], project?.id); return label && <p className="composer-cost behind-now" role="status" title="달그락이 뒤에서 하는 일이에요. 그동안에도 대장과 이야기할 수 있어요.">{label}</p>; })()}
     <form className="composer helper-composer" onSubmit={submit} onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void addFiles(e.dataTransfer.files); } }}>
       {photos.length > 0 && <div className="photo-strip">{photos.map((photo, index) => <span key={index} className="photo-chip"><img src={photo.dataUrl} alt={photo.name} /><button type="button" aria-label={`${photo.name} 빼기`} onClick={() => setPhotos((before) => before.filter((_, i) => i !== index))}>×</button></span>)}</div>}
       {(files.length > 0 || docs.length > 0) && <div className="file-strip">{files.map((file, index) => <span key={`t${index}`} className="file-chip"><b>{file.name}</b><button type="button" aria-label={`${file.name} 빼기`} onClick={() => setFiles((before) => before.filter((_, i) => i !== index))}>×</button></span>)}{docs.map((doc, index) => <span key={`d${index}`} className="file-chip"><b>{doc.name}</b><button type="button" aria-label={`${doc.name} 빼기`} onClick={() => setDocs((before) => before.filter((_, i) => i !== index))}>×</button></span>)}</div>}
       {commands.length > 0 && <ul className="command-list" role="listbox" aria-label="명령어">{commands.map((command, index) => <li key={command.name} role="option" aria-selected={index === pick}><button type="button" className={index === pick ? "is-picked" : ""} onMouseDown={(e) => { e.preventDefault(); runCommand(command); }}><b>/{command.name}</b><span>{command.hint}</span></button></li>)}</ul>}
-      <textarea ref={box} rows={1} value={text} aria-label={project ? "채팅 메시지" : "아이디어 입력"} placeholder={busy ? `${speaker}이 답하는 중이에요…` : suggestion ?? placeholder} onChange={(e) => { setText(e.target.value); setPick(0); }} onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); void addFiles(files); } }} onKeyDown={(e) => { if (commands.length) { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setPick((n) => (n + (e.key === "ArrowDown" ? 1 : commands.length - 1)) % commands.length); return; } if ((e.key === "Enter" && !e.nativeEvent.isComposing) || e.key === "Tab") { e.preventDefault(); runCommand(commands[Math.min(pick, commands.length - 1)]); return; } if (e.key === "Escape") { setText(""); return; } } if (e.key === "Tab" && !e.shiftKey && !text && suggestion && !busy) { e.preventDefault(); setText(suggestion); return; } if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !(typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches)) { e.preventDefault(); if (!busy) void submit(e); } }} readOnly={busy} aria-busy={busy} />
+      <textarea ref={box} rows={1} value={text} aria-label={project ? "채팅 메시지" : "아이디어 입력"} placeholder={locked ? `${speaker}이 답하는 중이에요…` : suggestion ?? placeholder} onChange={(e) => { setText(e.target.value); setPick(0); }} onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); void addFiles(files); } }} onKeyDown={(e) => { if (commands.length) { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setPick((n) => (n + (e.key === "ArrowDown" ? 1 : commands.length - 1)) % commands.length); return; } if ((e.key === "Enter" && !e.nativeEvent.isComposing) || e.key === "Tab") { e.preventDefault(); runCommand(commands[Math.min(pick, commands.length - 1)]); return; } if (e.key === "Escape") { setText(""); return; } } if (e.key === "Tab" && !e.shiftKey && !text && suggestion && !busy) { e.preventDefault(); setText(suggestion); return; } if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !(typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches)) { e.preventDefault(); if (!locked) void submit(e); } }} readOnly={locked} aria-busy={busy} />
       <div className="composer-tools">
         <input ref={picker} type="file" multiple hidden onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }} />
         <span className="attach-wrap">
-          <button type="button" className="attach" aria-label="파일·링크·명령어 더하기" aria-expanded={menu} title="파일·사진·링크·명령어" disabled={busy} onClick={() => setMenu((open) => !open)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
+          <button type="button" className="attach" aria-label="파일·링크·명령어 더하기" aria-expanded={menu} title="파일·사진·링크·명령어" disabled={locked} onClick={() => setMenu((open) => !open)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
           {menu && <span className="attach-menu" role="menu" onMouseLeave={() => setMenu(false)}>
             <button type="button" role="menuitem" onClick={() => { setMenu(false); picker.current?.click(); }}><b>파일·사진 추가</b><span>사진, 글·코드·표, PDF, 외형 파일(STL·3MF·STEP·GLB·OBJ)</span></button>
             <button type="button" role="menuitem" onClick={() => runCommand({ name: "링크", hint: "", fill: "이 링크를 참고해 주세요: " })}><b>링크 가져오기</b><span>GitHub 저장소·이슈, 참고할 제품이나 글</span></button>
@@ -445,7 +487,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
         {!status.online || status.path === "server" ? null : models.length > 1
           ? <select className="model-select" aria-label="모델 선택" value={chosen ?? ""} disabled={busy} onChange={(e) => pickModel(e.target.value)}>{providersIn(models).length > 1 ? providersIn(models).map((p) => <optgroup key={p} label={PROVIDER_LABEL[p]}>{models.filter((m) => providerOf(m.slug) === p).map((m) => <option key={m.slug} value={m.slug}>{m.name}</option>)}</optgroup>) : models.map((m) => <option key={m.slug} value={m.slug}>{m.name}</option>)}</select>
           : chosen && <span className="composer-hint">{chosen}</span>}
-        <button type="submit" className="send" aria-label="메시지 보내기" disabled={busy || (!text.trim() && !photos.length && !files.length && !docs.length)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
+        <button type="submit" className="send" aria-label="메시지 보내기" disabled={locked || (!text.trim() && !photos.length && !files.length && !docs.length)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
       </div>
       {/* 휴대폰: 연결·권한·다른 AI 안내는 한 줄로 접어 둔다. 사람이 할 일이 있는 것(로그인 필요, 다시 설치)은 접지 않는다 */}
       {compact && needsLogin && <p className="helper-coding"><HelperLinkChip link={status.link ?? "connected"} hideWhenNone />{status.version && <span title="내 컴퓨터에서 돌고 있는 연결 앱의 버전이에요."> {status.version}</span>}</p>}
