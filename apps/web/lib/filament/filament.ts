@@ -1,4 +1,5 @@
 import type { HousingRegion, LocalProject, MakerProfile } from "../project-types";
+import { bambuHead, bambuName, splitBambu } from "./bambu";
 
 // 가진 필라멘트와, 조각마다 쓸 필라멘트. 화면도 읽으므로 node 모듈을 쓰지 않는다.
 //   가진 것(ownedFilaments)은 사람에게 붙어 모든 프로젝트가 함께 쓴다.
@@ -11,6 +12,7 @@ export type Filament = {
   /** 굵기. 모르면 null */ diameterMm?: number | null;
   /** 남은 양. 모르면 null */ gramsLeft?: number | null;
   translucent?: boolean; brand?: string; note?: string;
+  /** 사람이나 대장이 고른 뱀부 스튜디오의 이름(Bambu PLA Matte). 없으면 브랜드와 재질에서 읽는다(lib/filament/bambu) */ bambu?: string;
 };
 export type FilamentUse = { /** 가진 것이나 살 것의 id */ filamentId: string; by: "agent" | "person"; at: string };
 export type ProjectFilaments = {
@@ -20,6 +22,7 @@ export type ProjectFilaments = {
   /** 이 프로젝트에 쓰기로 했지만 가지고 있지 않은 것. 가진 것과 섞지 않는다 */ toBuy?: Filament[];
   /** 한 번 예약하는 시간(분). 비워 두어도 된다 */ slotMinutes?: number | null;
   /** 빠른 프린터로 시간을 볼지 */ fast?: boolean;
+  /** 뽑을 프린터를 적은 그대로: "Bambu Lab X2D 0.4" */ printer?: string;
 };
 type P = Partial<Pick<LocalProject, "filaments" | "workflow" | "bodyDesign" | "housing" | "buildPlan">>;
 
@@ -137,7 +140,7 @@ const flat = (t: string) => t.toLowerCase().replace(/[^0-9a-z가-힣]/g, "");
 /** 대장이 적은 말("흰색 PLA", id)로 필라멘트를 찾는다. 같은 것이 여럿이면 가장 많이 남은 것 */
 export function findFilament(list: FoundFilament[], text: string): { found: FoundFilament | null; many: number } {
   const byId = list.find((f) => f.id === text.trim()); if (byId) return { found: byId, many: 1 };
-  const want = flat(text), names = (f: Filament) => [`${f.colorName}${f.material}`, `${f.material}${f.colorName}`, `${f.brand ?? ""}${f.colorName}${f.material}`, `${f.brand ?? ""}${f.material}${f.colorName}`].map(flat);
+  const want = flat(text), names = (f: Filament) => [`${f.colorName}${f.material}`, `${f.material}${f.colorName}`, `${f.brand ?? ""}${f.colorName}${f.material}`, `${f.brand ?? ""}${f.material}${f.colorName}`, ...[bambuName(f)].flatMap((b) => (b ? [`${b}${f.colorName}`, `${f.colorName}${b}`] : []))].map(flat);
   const hits = want ? list.filter((f) => names(f).includes(want)) : [], best = [...hits].sort((a, b) => Number(b.owned) - Number(a.owned) || (b.gramsLeft ?? -1) - (a.gramsLeft ?? -1))[0];
   return { found: best ?? null, many: hits.length };
 }
@@ -155,8 +158,10 @@ const colorish = (w: string) => MIXED.test(w.toLowerCase()) || COLORS.some(([re]
  * 아는 재질이 들어 있고 다른 말이 함께 있을 때만 나눈다. 무엇인지 모르는 말은 재질에 그대로 둔다(지우거나 지어내지 않는다).
  */
 export function readLabel(text: string): { material: string; colorName: string; brand: string; diameterMm: number | null } {
-  const dia = /(\d(?:[.,]\d+)?)\s*mm\b/i.exec(text), t = (dia ? text.replace(dia[0], " ") : text).replace(/\s+/g, " ").trim();
-  const hit = /(?<![A-Za-z])(?:PLA|PETG|PCTG|TPU|TPE|ABS|ASA|HIPS|PC|PA\d*|PP|나일론)(?:[+\-][A-Za-z0-9]*)?(?:\s*\d{2}[AD]\b)?(?![A-Za-z])/i.exec(t), diameterMm = dia ? Number(dia[1].replace(",", ".")) : null;
+  const dia = /(\d(?:[.,]\d+)?)\s*mm\b/i.exec(text), t = (dia ? text.replace(dia[0], " ") : text).replace(/\s+/g, " ").trim(), diameterMm = dia ? Number(dia[1].replace(",", ".")) : null;
+  // 뱀부 스튜디오의 이름으로 시작하면 그 이름까지가 브랜드와 재질이고 나머지가 색이다
+  const known = bambuHead(t); if (known) return { ...splitBambu(known.name), colorName: known.rest.slice(0, 40), diameterMm };
+  const hit = /(?<![A-Za-z])(?:PLA|PETG|PCTG|TPU|TPE|ABS|ASA|HIPS|PC|PA\d*|PP|나일론)(?:[+\-][A-Za-z0-9]*)?(?:\s*\d{2}[AD]\b)?(?![A-Za-z])/i.exec(t);
   if (!hit) return { material: t, colorName: "", brand: "", diameterMm };
   const before = t.slice(0, hit.index).split(" ").filter(Boolean), after = t.slice(hit.index + hit[0].length).split(" ").filter(Boolean);
   const kind: string[] = [], tail: string[] = [], color: string[] = [], brand: string[] = [];
@@ -183,8 +188,8 @@ export function filamentBrief(project: P) {
   if (!owned.length && !project.filaments && !hasPrinted(project)) return null;
   const names = new Map(allFilaments(project).map((f) => [f.id, filamentTitle(f)]));
   return {
-    asked: now.asked?.state ?? "not_yet", owned: owned.map((f) => ({ id: f.id, text: filamentLine(f), hex: shownColor(f).hex })), toBuy: (now.toBuy ?? []).map((f) => ({ id: f.id, text: filamentLine(f) })),
+    asked: now.asked?.state ?? "not_yet", owned: owned.map((f) => ({ id: f.id, text: filamentLine(f), hex: shownColor(f).hex, bambu: bambuName(f) })), toBuy: (now.toBuy ?? []).map((f) => ({ id: f.id, text: filamentLine(f) })),
     use: Object.fromEntries(Object.entries(now.use).map(([k, u]) => [k, u.filamentId === NO_FILAMENT ? "미정" : names.get(u.filamentId) ?? "지운 필라멘트"])),
-    slotMinutes: now.slotMinutes ?? null, fastPrinter: !!now.fast, note: "색별 시간·무게·예약 나누기는 get_print_facts"
+    slotMinutes: now.slotMinutes ?? null, fastPrinter: !!now.fast, printer: now.printer ?? null, note: "색별 시간·무게·예약 나누기는 get_print_facts"
   };
 }
