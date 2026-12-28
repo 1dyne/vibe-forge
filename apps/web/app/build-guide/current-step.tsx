@@ -119,11 +119,11 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
       <header className={s.stepHead}>
         <span className={s.kind}><KindIcon kind={step.kind} size={20} /></span>
         <h2>{step.title}</h2>
-        {review && !current.step.waiting && <span className={s.badge} data-done="true"><IconCheck size={12} />끝냄</span>}
+        {review && !current.step.waiting && current.step.status === "done" && <span className={s.badge} data-done="true"><IconCheck size={12} />끝냄</span>}
         {step.waiting && <span className={s.badge}><IconCode size={12} />코드 올린 뒤에</span>}
         {step.status === "redo" && <span className={s.badge}><IconRedo size={12} />다시</span>}
         {step.kind === "fix" && <span className={s.badge}><IconWrench size={12} />고치기</span>}
-        {phase && phase !== step.title && <span className={s.phase}>{phase}</span>}
+        {step.unit ? <span className={s.phase} data-unit={step.unit.id}>{step.unit.label.replace(/ · .*$/, "")}</span> : phase && phase !== step.title && <span className={s.phase}>{phase}</span>}
       </header>
       <div className={s.lead}>
         <p className={s.action}>{said}</p>

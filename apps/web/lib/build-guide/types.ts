@@ -128,6 +128,8 @@ export type GuideStep = {
   optionalTools?: string[];
   /** 미리 해 둔 단계 (가져온 부품에 이미 돼 있다) */
   prepared?: boolean;
+  /** 장치가 여럿일 때 이 단계가 다루는 장치. label은 목록의 묶음 이름, guide면 조립 가이드(연습)의 자리로 그린다 */
+  unit?: { id: string; name: string; label: string; instance?: string; guide?: boolean };
   /** 고치기 단계: 어느 막힘에서 나왔는지 */
   stuckId?: string;
 };

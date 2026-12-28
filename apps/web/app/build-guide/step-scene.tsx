@@ -38,6 +38,8 @@ function BenchStage({ scene, step, big, onFail }: { scene: BuildScene; step: Ste
   const [free, setFree] = useState(false);
   const [replay, setReplay] = useState(0);
   const [band, setBand] = useState({ x: 0, y: 0, w: 0, h: 0 });
+  // 그림 위의 단추('맞춤'·'다시'와 '크게 보기'·닫기) 자리에는 이름표를 놓지 않는다
+  const buttons = useMemo(() => { const left = free ? 156 : 82, right = big ? 62 : 112, h = big ? 64 : 48, w = band.w + 12; return [{ x: 0, y: 0, w: left, h }, { x: w - right, y: 0, w: right, h }]; }, [free, big, band.w]);
   const kit = scene.kit!;
   const key = useMemo(() => sceneKey(scene), [scene]);
   const failRef = useRef(onFail); failRef.current = onFail;
@@ -81,7 +83,7 @@ function BenchStage({ scene, step, big, onFail }: { scene: BuildScene; step: Ste
   return (
     <div className={s.scene3d} ref={mount} data-ready={!!ready} data-step={step.stepId} role="img" aria-label={`3D 그림: ${step.pins.length ? step.pins.map((p) => `${p.partName} ${p.label}`).join(", ") : "부품"}`}>
       {!ready && <div className={s.sceneWait} aria-busy="true" />}
-      {ready && band.w > 0 && <BenchLabels api={ready} labels={step.labels} band={band} />}
+      {ready && band.w > 0 && <BenchLabels api={ready} labels={step.labels} band={band} reserve={buttons} />}
       <div className={s.sceneTools}>
         {free && <button type="button" onClick={() => ready?.fit()} aria-label="맞춤"><IconFit />맞춤</button>}
         <button type="button" onClick={() => setReplay((n) => n + 1)} aria-label="다시 보기"><IconRedo size={15} />다시</button>

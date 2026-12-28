@@ -70,7 +70,7 @@ export type CodeSpaceMeta = {
   review?: { at: string; aspects: DesignAspect[]; files: ReviewFile[] };
   lastCompile?: CompileSummary;
   /** 장치를 따로 적은 설계일 때만: 장치마다의 중심 파일과 마지막 컴파일. 예전 프로젝트에는 없다 */
-  units?: Record<string, { main: string | null; version: string | null; about?: string; lastCompile?: CompileSummary }>;
+  units?: Record<string, { main: string | null; version: string | null; about?: string; /** 설계에서 저절로 만든 첫 뼈대 그대로다 */ starter?: boolean; lastCompile?: CompileSummary }>;
 };
 
 /** 다시 볼 파일 한 줄. unit·aspect는 장치를 따로 적은 설계에서 어느 장치의 무엇 때문인지 */
