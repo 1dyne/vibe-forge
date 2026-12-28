@@ -3,6 +3,7 @@ import { ownedCounts } from "./owned-parts";
 import type { LocalProject, PartSource } from "./project-types";
 import { SOURCING_LABEL, sourcingLines, type SourcingVerdict } from "./sourcing";
 import { isOverseasUrl } from "./cart-shops";
+import { byPrintWay } from "./print-way";
 import { workflowFor } from "./workflow";
 import { builtInParts, includedClaims, planLinks, planSourceKey, setupTools, type IncludedClaim, type SetupTool } from "./parts-reconcile";
 
@@ -42,6 +43,8 @@ export type PartRow = {
   expectedAt?: string | null;
   /** 다른 물건에 들어 있는 기능(보드 내장 센서, 케이스에 달린 팬): 그 물건의 이름. 살 것이 아니다 */
   builtInto?: string;
+  /** 물건이 아니라 출력을 맡기는 값 (lib/print-way.ts) */
+  service?: true;
 };
 
 export type PartsList = {
@@ -199,6 +202,7 @@ export function partsList(project: LocalProject): PartsList {
         ...(c.hit && !sure ? { ownedMaybe: c.hit.part.name } : {}), ...(d?.expectedAt ? { expectedAt: d.expectedAt } : {}) };
     });
     // 이어지지 않은 구매처만 '그 밖에'로 보낸다
+    rows = byPrintWay(project, rows);
     const otherSources = Object.entries(sources).map(([ref, list]) => ({ ref, sources: list.filter((s) => !taken.has(s.url)) })).filter((x) => x.sources.length);
     return { stage, rows, otherSources, tools: setupTools(project), maybe: includedClaims(project), summary: summarize(rows) };
   }
@@ -219,6 +223,7 @@ export function partsList(project: LocalProject): PartsList {
       if (sources[planSourceKey(m.part)]?.length) used.add(planSourceKey(m.part));
     });
   }
+  rows = byPrintWay(project, rows);
   // 회로의 번호와 다른 이름(CASE1, RDR1)으로 적힌 구매처: 상품 제목이 어느 줄과 같은 물건인지 보고 그 줄에 붙인다.
   // 이미 구매처가 있는 줄에는 붙이지 않는다(견줘 본 다른 후보는 '그 밖에'에 남는다)
   const otherSources: PartsList["otherSources"] = [];

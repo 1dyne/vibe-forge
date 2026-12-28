@@ -95,7 +95,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
       if (input.action === "kit") {
         const tools = new Set(w.profile.tools);
         if (input.tool) { if (input.have) tools.add(input.tool); else tools.delete(input.tool); }
-        w.profile = { ...w.profile, tools: [...tools], ...(input.tool ? { toolsConfirmed: true } : {}), ...(input.solderingSkill ? { solderingSkill: input.solderingSkill } : {}), ...(input.printerAccess ? { printerAccess: input.printerAccess } : {}) };
+        w.profile = { ...w.profile, tools: [...tools], ...(input.tool ? { toolsConfirmed: true } : {}), ...(input.solderingSkill ? { solderingSkill: input.solderingSkill } : {}), ...(input.printerAccess ? { printerAccess: input.printerAccess } : input.tool === "3D 프린터" && input.have === false && w.profile.printerAccess === "own" ? { printerAccess: "unanswered" as const } : {}) };
         kit = w.profile;
       } else if (input.action === "profile") {
         w.profile = input.profile as MakerProfile;
