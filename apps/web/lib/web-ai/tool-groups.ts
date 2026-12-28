@@ -35,6 +35,7 @@ export const TOOL_GROUPS: ToolGroup[] = [
   { id: "finish", title: "디자인 마무리 길", when: "제품 디자인(ID)에서 자유 곡면·캐릭터 얼굴처럼 달그락이 끝까지 만들 수 없는 곳을 사람이 마무리할 길로 남길 때. 만들 수 없는 것을 됐다고 말하지 않는다", tools: ["set_design_finish"], guide: [GUIDE_PARTS.finish] },
   { id: "ready_made", title: "기성품 하우징 기록", when: "하우징을 기성품(케이스·통)에 넣기로 하고 사용자가 잰 치수나 상품 링크를 줬을 때. 상품명·가격·치수는 지어내지 않는다", tools: ["record_ready_made"], guide: [] },
   { id: "assembly_detail", title: "조립 단계 더 잘게 나누기", when: "사용자가 조립 단계를 더 잘게 보여 달라고 하거나 get_project의 pendingRequests에 '더 잘게 보기' 요청이 있을 때", tools: ["expand_assembly_step"], guide: [guideSection("## 더 잘게 보기 (expand_assembly_step)")] },
+  { id: "build_edit", title: "만들기 단계 더하기·옮기기·빼기", when: "만들기 화면의 순서나 단계가 이 물건에 맞지 않아 고칠 때, 정해 둔 종류에 없는 일(윤활·바느질·도색 등)을 단계로 넣을 때, 네가 쓴 단계를 그대로 못 박을 때", tools: ["edit_build_steps"], guide: [] },
   { id: "settings", title: "가끔 하는 설정", when: "사용자가 학습 모드를 켜거나 꺼 달라고 할 때, 다시 만들고 싶다며 단계를 되돌려 달라고 할 때(지운 것은 되살릴 수 없으니 사용자가 원할 때만)", tools: ["set_learning_mode", "reset_project_stage"], guide: [] },
   { id: "code_rules", title: "달그락 안에서 코드 쓰기 규칙", when: "code_ 도구를 쓰려는데 이 지침 끝에 '달그락 안에서 코드 쓰기' 규칙이 보이지 않을 때(코드 화면을 보고 있는 턴에는 서버가 붙여 준다). 도구는 도구 목록에 그대로 있다", tools: [], guide: [GUIDE_PARTS.code] },
   { id: "firmware", title: "펌웨어 설명과 올린 기록", when: "펌웨어가 무엇을 하는지 적어 두거나, 사람이 보드에 올린 결과를 기록할 때", tools: ["set_firmware_notes", "record_firmware_flash"], guide: [GUIDE_PARTS.firmware] },

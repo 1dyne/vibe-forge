@@ -5,4 +5,5 @@ export { generateSteps, contextOf, josa, SAFETY_LINE } from "./steps";
 export { deriveSessions, outcomeOf, type SessionOptions } from "./sessions";
 export { stepDiagram, WIRE_HEX } from "./diagram";
 export { symptomsFor, reportStuck, resolveStuck, effectiveSteps, chiefText, StuckError, type StuckInput, type ResolveInput } from "./stuck";
-export { deriveBuildGuide, ensureBuildGuide, checkReadiness, viewBuildGuide, guideBrief, guideBasis, guideStale, recordStep, emptyState, testCasesFrom, GuideError, type BuildView, type CurrentView, type SessionView, type StepView } from "./guide";
+export { deriveBuildGuide, serverSteps, ensureBuildGuide, checkReadiness, viewBuildGuide, guideBrief, guideBasis, guideStale, recordStep, emptyState, testCasesFrom, GuideError, type BuildView, type CurrentView, type SessionView, type StepView } from "./guide";
+export { editSteps, type EditInput, type EditReport } from "./own-steps";

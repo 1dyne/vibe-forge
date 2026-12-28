@@ -41,6 +41,6 @@ const KIND: Record<StepKind, (p: P) => ReactNode> = {
 const OUTCOME: Record<OutcomeIcon, (p: P) => ReactNode> = { circuit: IconWire, power: IconPower, code: IconCode, print: IconPrinter, housing: IconBox, device: IconDevice };
 const SAFETY: Record<SafetyDomain, (p: P) => ReactNode> = { heat: IconFlame, lithium: IconBattery, mains: IconBolt, wearable: IconWear };
 
-export const KindIcon = ({ kind, ...p }: P & { kind: StepKind }) => (KIND[kind] ?? IconDot)(p);
+export const KindIcon = ({ kind, ...p }: P & { kind: StepKind }) => (KIND[kind] ?? IconWrench)(p);
 export const OutcomeGlyph = ({ icon, ...p }: P & { icon: OutcomeIcon }) => (OUTCOME[icon] ?? IconDevice)(p);
 export const SafetyIcon = ({ domain, ...p }: P & { domain: SafetyDomain }) => (SAFETY[domain] ?? IconWarn)(p);

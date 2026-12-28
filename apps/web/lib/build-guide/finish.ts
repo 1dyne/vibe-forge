@@ -122,7 +122,7 @@ export function explainFirst(project: P, steps: GuideStep[], board = ""): GuideS
     [/목표(?: 각도)?(?=에서|에 닿|가 되)/, (m) => `${m}(${deg ? `${deg}°` : "떨리기 시작하게 코드에 정해 둔 각도"})`]
   ];
   const done = new Set<number>(), say = (text: string) => words.reduce((t, [re, to], i) => { if (done.has(i) || !re.test(t)) return t; done.add(i); return t.replace(re, to); }, text);
-  return steps.map((s) => { if (s.id === "flash" || s.howto) return s; const before = new Set(done), lines = s.lines?.map(say); if (lines) { const after = new Set(done); done.clear(); before.forEach((x) => done.add(x)); const action = say(s.action); after.forEach((x) => done.add(x)); return { ...s, lines, action, doneLook: say(s.doneLook), ...(s.check ? { check: { ...s.check } } : {}) }; } return { ...s, action: say(s.action), doneLook: say(s.doneLook) }; });
+  return steps.map((s) => { if (s.id === "flash" || s.howto || s.keep) return s; const before = new Set(done), lines = s.lines?.map(say); if (lines) { const after = new Set(done); done.clear(); before.forEach((x) => done.add(x)); const action = say(s.action); after.forEach((x) => done.add(x)); return { ...s, lines, action, doneLook: say(s.doneLook), ...(s.check ? { check: { ...s.check } } : {}) }; } return { ...s, action: say(s.action), doneLook: say(s.doneLook) }; });
 }
 
 /** 이 화면에서 바로 올릴 수 있는 보드인가(크롬·엣지 PC 기준) */
@@ -138,6 +138,8 @@ export function finishSteps(project: P, steps: GuideStep[], names: { board?: str
     const button = buttonIn(all);
     const needsCode = !linux && flashAt >= 0 && i > flashAt && (!!s.check?.guards.includes("flash") || s.needsCode || s.kind === "tryout" || (s.origin === "assembly" && !s.phase?.startsWith("body") && !s.parts.length && !s.connections.length));
     const { needsCode: _n, ...rest } = s;
+    // 그대로 두기: 글은 손대지 않고 기다림·도구·코드 표시만 붙인다
+    if (s.keep) return { ...rest, tools: [...new Set([...s.tools, ...(linux ? [] : toolsIn(all))])], ...(waits && s.waitMinutes == null ? { waitMinutes: waits.minutes } : {}), ...(button ? { button } : {}), ...(needsCode ? { needsCode: true } : {}) };
     return { ...rest, title: call(s.title), action: say(s.action), ...(lines ? { lines } : {}), doneLook: say(s.doneLook), mistake: say(s.mistake), tools: [...new Set([...s.tools.map(call), ...(linux || s.id === "prepare" ? [] : toolsIn(call(all)))])],
       ...(s.later ? { later: { ...(s.later.lines ? { lines: s.later.lines.map(say) } : {}), ...(s.later.mistake ? { mistake: say(s.later.mistake) } : {}), ...(s.later.doneLook ? { doneLook: say(s.later.doneLook) } : {}) } } : {}),
       ...(s.check ? { check: { ...s.check, expect: say(s.check.expect), ifNot: say(s.check.ifNot) } } : {}),

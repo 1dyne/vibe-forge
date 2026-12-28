@@ -1,4 +1,4 @@
-import type { BuildGuide, FixStep, GuideState, GuideStep, StepKind, StuckReport, StuckSymptom } from "./types";
+import type { BuildGuide, FixStep, GuideState, GuideStep, StepKind, StepOverride, StuckReport, StuckSymptom } from "./types";
 
 // "막혔어요": 단계에서 바로 고르는 증상.
 //
@@ -65,13 +65,19 @@ export const symptomsFor = (step: Pick<GuideStep, "kind">): StuckSymptom[] => BY
 
 export class StuckError extends Error {}
 
+/** 다듬은 글을 얹는다. 할 일을 새로 썼으면 코드를 미뤘을 때·몸체를 닫은 뒤의 글(later·closed)도 옛말이라 뺀다 */
+export function withOverride(s: GuideStep, o: StepOverride): GuideStep {
+  if (!o.lines) return { ...s, ...o };
+  const { later: _l, closed: _c, lines: _n, ...rest } = s, { lines, ...text } = o;
+  return { ...rest, ...text, ...(lines.length ? { lines } : {}) };
+}
 /** 고치기 단계를 끼운 뒤의 실제 순서 */
 export function effectiveSteps(guide: BuildGuide, state: GuideState): GuideStep[] {
   const out: GuideStep[] = [];
   for (const s of guide.steps) {
     for (const f of state.fixes) if (f.beforeId === s.id) out.push(f);
     const o = state.overrides?.[s.id];
-    out.push(o ? { ...s, ...o } : s);
+    out.push(o ? withOverride(s, o) : s);
   }
   return out;
 }
@@ -133,7 +139,7 @@ export function chiefText(guide: BuildGuide, state: GuideState, target: GuideSte
   ].filter((line, i, all) => line !== "" || (i > 0 && all[i - 1] !== "")).join("\n");
 }
 
-export type ResolveInput = { stuckId: string; resolution: string; /** 다시 할 단계들 */ redo?: string[]; /** 앞에 끼울 고치기 단계 */ fix?: { title: string; action: string; doneLook: string; mistake?: string; tools?: string[]; minutes?: number } };
+export type ResolveInput = { stuckId: string; resolution: string; /** 다시 할 단계들 */ redo?: string[]; /** 앞에 끼울 고치기 단계 */ fix?: { title: string; action: string; lines?: string[]; doneLook: string; mistake?: string; tools?: string[]; minutes?: number } };
 
 /** 대장(또는 사람)이 막힘을 푼다: 답을 적고, 필요하면 고치기 단계를 끼우거나 다시 할 단계를 표시한다 */
 export function resolveStuck(guide: BuildGuide, state: GuideState, input: ResolveInput, by: "person" | "agent", now = new Date().toISOString()): GuideState {
@@ -148,7 +154,7 @@ export function resolveStuck(guide: BuildGuide, state: GuideState, input: Resolv
   }
   if (input.fix && target) {
     const n = next.fixes.filter((f) => f.stuckId === report.id).length + 1;
-    next.fixes.push({ id: `fix:${report.id}:${n}`, kind: "fix", track: "hands", origin: "fix", stuckId: report.id, beforeId: target.kind === "fix" ? (target as FixStep).beforeId : target.id, parts: target.parts, connections: target.connections, safety: [], where: target.where, joints: 0, title: input.fix.title, action: input.fix.action, doneLook: input.fix.doneLook, mistake: input.fix.mistake ?? "서두르지 않아요.", tools: input.fix.tools ?? [], minutes: input.fix.minutes ?? 5 });
+    next.fixes.push({ id: `fix:${report.id}:${n}`, kind: "fix", track: "hands", origin: "fix", stuckId: report.id, beforeId: target.kind === "fix" ? (target as FixStep).beforeId : target.id, parts: target.parts, connections: target.connections, safety: [], where: target.where, joints: 0, title: input.fix.title, action: input.fix.action, ...(input.fix.lines?.length ? { lines: input.fix.lines } : {}), doneLook: input.fix.doneLook, mistake: input.fix.mistake ?? "서두르지 않아요.", tools: input.fix.tools ?? [], minutes: input.fix.minutes ?? 5 });
   }
   report.status = "resolved"; report.resolvedAt = now; report.resolution = input.resolution.trim().slice(0, 600); report.resolvedBy = by;
   // 멈춰 둔 단계는 다시 할 수 있게 푼다

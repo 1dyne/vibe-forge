@@ -7,7 +7,7 @@ import { resolvePin } from "../parts/rules";
 import wokwiSizes from "../parts/wokwi-pins.json";
 import type { LocalProject } from "../project-types";
 import { isWearable } from "../scope";
-import { WIRE_HEX } from "./diagram";
+import { KNOWN_KINDS, WIRE_HEX } from "./diagram";
 import type { ComputerRole, GuidePin, GuideStep, StepKind, WireColor } from "./types";
 import { partKind } from "./wiring-words";
 import { computerPlan } from "./computer";
@@ -164,6 +164,8 @@ export function sceneKindOf(step: Pick<GuideStep, "kind"> & Partial<Pick<GuideSt
     if (step.check?.how === "power_on" && parts.length) return "power";
     return "picture";
   }
+  // 종류를 자유롭게 적은 단계: 이을 선이나 다룰 부품이 있으면 그것을 보인다
+  if (!KNOWN_KINDS.has(kind)) return connections.length ? "wiring" : parts.length ? "placing" : "picture";
   return "picture";
 }
 
