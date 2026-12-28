@@ -371,7 +371,7 @@ export type BuildPlan = {
   track: "software" | "hardware" | "both";
   summary: string;
   board: { /** 아는 계열은 lib/workbench.ts의 BOARD. 그 밖의 보드도 적힌 그대로 */ choice: string; model: string; why: string; alternatives: string; catalogId?: string };
-  connection: { method: string; why: string };
+  connection: { method: string; why: string; /** 만들기에서 '바로 납땜'을 고르기 전의 값(되돌릴 때 쓴다) */ before?: { method: string; why: string } };
   // Board selection STEP 1 and STEP 3 (see the guide): inputs/outputs and the pre-purchase checks.
   io?: { inputs: string[]; outputs: string[]; wireless: string };
   preBuyChecks?: Array<{ item: string; status: "confirmed" | "unknown"; source: string }>;

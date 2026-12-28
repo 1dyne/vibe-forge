@@ -210,6 +210,8 @@ export type BuildGuide = {
   /** 만들면서 서버가 채우지 못한 것 (안쪽 기록) */
   notes: string[];
   /** 달그락이 고친 가이드를 순서·안전 검사에 돌려 찾은 것. 사람에게 보인다. 없으면 자리도 없다 */
+  /** 이 가이드를 만들 때의 잇는 방식(바로 납땜인가, 꽂아 보고 납땜인가). 바뀌면 끝낸 기록을 옮긴다 */
+  way?: "solder" | "breadboard";
   findings?: GuideFinding[];
 };
 

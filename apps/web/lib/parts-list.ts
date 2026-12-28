@@ -1,4 +1,5 @@
 import { boardOf, type Delivery } from "./board";
+import { unusedWhenDirect } from "./build-guide/connect-way";
 import { ownedCounts } from "./owned-parts";
 import type { LocalProject, PartSource } from "./project-types";
 import { SOURCING_LABEL, sourcingLines, type SourcingVerdict } from "./sourcing";
@@ -135,7 +136,8 @@ export function partsList(project: LocalProject): PartsList {
   const sources = !domesticOnly ? workflow.partSources ?? {} : Object.fromEntries(Object.entries(workflow.partSources ?? {}).map(([ref, list]) => [ref, list.map((s) => (isOverseasUrl(s.url) ? { ...s, doc: true } : s))]));
   const deliveries = boardOf(project).real.deliveries;
   const byLabel = (name: string, ref?: string) => deliveries.find((d) => (ref && d.ref === ref) || d.label.trim().toLowerCase() === deliveryLabel(name).toLowerCase());
-  const modules = project.buildPlan?.modules ?? [];
+  // 바로 납땜하기로 했으면 브레드보드는 살 것이 아니다
+  const modules = (project.buildPlan?.modules ?? []).filter((m) => !unusedWhenDirect(project, m.part));
   const components = project.build?.blueprint.components ?? [];
   const used = new Set<string>();
   let rows: PartRow[] = [];
@@ -200,7 +202,7 @@ export function partsList(project: LocalProject): PartsList {
     });
     // 이어지지 않은 구매처만 '그 밖에'로 보낸다
     const otherSources = Object.entries(sources).map(([ref, list]) => ({ ref, sources: list.filter((s) => !taken.has(s.url)) })).filter((x) => x.sources.length);
-    return { stage, rows, otherSources, tools: setupTools(project), maybe: includedClaims(project), summary: summarize(rows) };
+    return { stage, rows, otherSources, tools: setupTools(project).filter((t) => !unusedWhenDirect(project, t.name)), maybe: includedClaims(project), summary: summarize(rows) };
   }
   // 회로에는 없지만 설계도가 사라고 한 것(전원 어댑터, 케이블, 전선, 기판, 몸체 재료)도 살 것이다. 빠뜨리지 않는다.
   if (stage === "circuit") {
@@ -232,7 +234,7 @@ export function partsList(project: LocalProject): PartsList {
     }
     if (left.length) otherSources.push({ ref, sources: left });
   }
-  return { stage, rows, otherSources, tools: setupTools(project), maybe: includedClaims(project), summary: summarize(rows) };
+  return { stage, rows, otherSources, tools: setupTools(project).filter((t) => !unusedWhenDirect(project, t.name)), maybe: includedClaims(project), summary: summarize(rows) };
 }
 
 /** 같은 부품이 회로에 여러 번 나오면(SG90 4개) 살 때는 한 줄이다: 이름과 상태가 같은 줄을 하나로 묶고 수를 더한다. 설계의 목록·장바구니·기다리는 중이 같은 줄 수가 된다 */

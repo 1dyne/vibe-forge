@@ -58,6 +58,10 @@
 .sceneWait { position: absolute; inset: 0; background: linear-gradient(100deg, #e9e5dd 40%, #f3f0ea 50%, #e9e5dd 60%); background-size: 200% 100%; animation: sceneWait 1.2s linear infinite; }
 @keyframes sceneWait { to { background-position: -200% 0; } }
 .sceneFlat { padding: 6px 8px 8px; background: #fff; }
+/* 잇는 방식 고르기 */
+.way { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--soft); }
+.root .way button { min-height: 44px; border: 0; border-radius: 10px; background: transparent; color: inherit; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; font-weight: 700; white-space: nowrap; }
+.root .way button[aria-pressed="true"] { background: var(--mint); color: var(--mint-ink); }
 /* 그림의 단추는 그림 밖 위쪽 줄에 둔다: 그림 위에 띄우면 휴대폰에서 부품과 이름표를 덮는다 */
 .sceneTools { display: flex; align-items: center; gap: 6px; min-height: 46px; padding: 5px 108px 5px 8px; background: var(--card); border-bottom: 1px solid var(--line); }
 .root .sceneTools button, .root .sceneBig, .root .sceneClose, .root .sceneSwitch button { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 11px; border-radius: 999px; border: 1px solid #00000014; background: #ffffffe6; color: #182321; font-size: 13px; font-weight: 600; backdrop-filter: blur(6px); }
