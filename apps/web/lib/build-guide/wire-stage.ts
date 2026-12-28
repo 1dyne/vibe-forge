@@ -867,6 +867,8 @@ export function wireStages(project: P, steps: GuideStep[], o: { wearable: boolea
     let stage: Stage | null = null; const b = step.bread;
     // 한 단계를 못 그려도 다른 단계의 그림은 그대로 둔다. 꽂은 것(st)은 못 그린 단계의 것도 이어서 센다
     try {
+    // 전지 극성 확인: 전지에서 나온 두 선에 멀티미터 리드를 대는 모습. USB를 뽑는 줄은 뽑는 그림이다
+    if (!b && step.id.startsWith("check:polarity") && step.check?.how === "voltage") { out[step.id] = cellMeterStage(); if (step.lines && ctx.boardRef) lined[step.id] = step.lines.map((l) => (/USB를 뽑/.test(l) ? unplugStage(ctx) : out[step.id])); continue; }
     const cell = b ? null : batteryStages(ctx, step, joined);
     if (cell) { if (cell.all) out[step.id] = cell.all; if (cell.lines) lined[step.id] = cell.lines; if (cell.all || !ctx.plan) continue; }
     if (step.plug?.kind === "servo") { stage = servoPlugStage(ctx, st, step); }
