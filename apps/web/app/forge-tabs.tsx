@@ -61,10 +61,10 @@ const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
 const dday = (date: string) => { const d = Math.ceil((new Date(`${date}T00:00:00`).getTime() - Date.now()) / 86_400_000); return d > 0 ? `D-${d}` : d === 0 ? "오늘" : `${-d}일 지남`; };
 
 /** 그림으로 된 탭 줄. 지금 보고 있는 탭만 이름을 함께 보인다. 지금 탭을 다시 누르면 그 탭의 맨 위로 간다 */
-export function TabBar({ tab, now, onTab }: { tab: TabId; /** 지금 사람이 있어야 할 탭 */ now: TabId; onTab: (tab: TabId) => void }) {
+export function TabBar({ tab, now, onTab, resting }: { /** 좁은 화면에서 대화를 보는 중: 지금 탭은 돌아갈 자리로만 연하게 표시한다 */ resting?: boolean; tab: TabId; /** 지금 사람이 있어야 할 탭 */ now: TabId; onTab: (tab: TabId) => void }) {
   return <nav className="tab-bar" role="tablist" aria-label="단계">
     {TAB_ORDER.map((t) => <button key={t} type="button" role="tab" aria-selected={t === tab} aria-label={TAB_NAME[t]} title={TAB_NAME[t]}
-      className={(t === tab ? "is-on" : "") + (t === now ? " is-now" : "") + (TAB_ORDER.indexOf(t) < TAB_ORDER.indexOf(now) ? " is-done" : "")} onClick={() => onTab(t)}>{TAB_ICON[t]({ size: 21 })}{t === tab && <span aria-hidden="true">{TAB_NAME[t]}</span>}</button>)}
+      className={(t === tab ? resting ? "is-on is-rest" : "is-on" : "") + (t === now ? " is-now" : "") + (TAB_ORDER.indexOf(t) < TAB_ORDER.indexOf(now) ? " is-done" : "")} onClick={() => onTab(t)}>{TAB_ICON[t]({ size: 21 })}{t === tab && <span aria-hidden="true">{TAB_NAME[t]}</span>}</button>)}
   </nav>;
 }
 /** 탭의 그림 하나 */

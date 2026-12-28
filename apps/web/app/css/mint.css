@@ -119,11 +119,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 }
 @media(max-width:600px){
   .forge-app.resizable-workspace,.forge-app.resizable-workspace.artifacts-hidden{display:flex;flex-direction:column;height:100dvh;padding:0}
-  .top-bar{flex:none;height:48px;padding:0 10px;gap:8px}
+  .top-bar{flex:none;height:44px;padding:0 10px;gap:8px}
   .top-bar .brand span{font-size:15px}
   .top-nav .village-link,.top-nav .my-workshop{padding:0 8px;font-size:13px}
   .resizable-workspace .chat-panel{flex:1;height:auto;min-height:0}
-  .resizable-workspace.nav-open .sidebar{background:var(--bg);top:48px;border-right:0}
+  .resizable-workspace.nav-open .sidebar{background:var(--bg);top:44px;border-right:0}
   .nav-toggle{display:inline-flex;margin-right:4px}
   .resizable-workspace .chat-header{padding:8px 12px;min-height:52px}
   .chat-message.user .message-body{max-width:88%}

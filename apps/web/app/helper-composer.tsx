@@ -1,6 +1,6 @@
 "use client";
 import { OWN_PLAN_LINE, takeOverLine, turnKindFor, wonRange } from "../lib/turn-cost";
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { LocalProject } from "../lib/project-types";
 import { checkPhotos, MAX_PHOTOS, MAX_PHOTO_CHARS, photoProblemText, planPhotos, type RejectedPhoto } from "../lib/photo-rules";
 import { ATTACH_PHOTO_EVENT, type AttachPhotoDetail } from "./person-post";
@@ -94,7 +94,9 @@ function CopyRow({ text }: { text: string }) {
   return <span className="copy-row"><code>{text}</code><button type="button" className="copy-button" onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }); }}>{done ? "복사됨" : "복사"}</button></span>;
 }
 
-export default function HelperComposer({ project, channel, speaker, placeholder, suggestion, onProject, onLive, onTurnEnd, offlineOk = false, send = null, onConnect, onPlan, onPath, onActive, onCost, onJo, draft = null, costNote = null }: {
+export default function HelperComposer({ project, channel, speaker, placeholder, suggestion, onProject, onLive, onTurnEnd, offlineOk = false, send = null, onConnect, onPlan, onPath, onActive, onCost, onJo, draft = null, costNote = null, compact = false }: {
+  /** 휴대폰: 입력창 아래의 연결·권한 안내를 한 줄로 접는다 */
+  compact?: boolean;
   /** 보내기 전에 보이는 한 줄: 이 답이 무거운 턴일 때의 예상 비용과 시간(첫 질문에 답하면 분석이 이어진다) */
   costNote?: string | null;
   /** 입력칸에 미리 적어 둘 말(보내지는 않는다). id가 바뀔 때마다 한 번 적는다 */
@@ -311,6 +313,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     const turnId = again ? again.turnId : newTurnId();
     setFailed(null);
     const hadProject = !!project;
+    if (compact) box.current?.blur(); // 휴대폰: 보내면 키보드를 내려 답이 보이게
     setBusy(true); setError(null);
     const startedAt = Date.now();
     onLive({ turnId, user: message, text: "", step: `${speaker}에게 전하는 중`, lastAt: startedAt, startedAt, progress: emptyProgress("send") });
@@ -400,6 +403,9 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       : <><p>대장이 쉬는 중이에요.</p>{onConnect && <button type="button" className="retry" onClick={onConnect}>설정 열기</button>}</>}
     {terminal && <TerminalHelp command={terminal} onClose={() => setTerminal(null)} />}
   </div>;
+  const needsLogin = status.online && status.link === "login";
+  const hasExtras = status.online || (!!status.webAi?.first && status.link !== "none");
+  const foldExtras = (extras: ReactNode) => !compact ? extras : hasExtras ? <details className="composer-more"><summary>{status.path === "server" ? "달그락 AI" : "내 AI"}</summary>{extras}</details> : null;
   return <>
     {/* 잔액·한도에 닿았을 때: 한 줄과 할 일 하나. 설명은 그 화면에 있다 */}
     {failed && stopped && <div role="alert" className="send-stopped"><b>{stopped.line}{stopped !== OWN_NOW && failed.code === "spend_wait" && (failed.ahead ?? 0) > 0 ? ` · 앞에 ${failed.ahead}건` : ""}<small>{stopped === OWN_NOW ? "" : failed.code === "credit_short" ? failed.message : failed.code === "credit_exhausted" || failed.code === "user_limit" ? "내 AI 연결은 컴퓨터에 앱을 깔고, Claude·ChatGPT 구독이 따로 있어야 해요." : ""}{failed.instruction || !failed.kept || failed.code === "spend_wait" ? "" : " 쓴 글은 입력창에 그대로 있어요."}</small></b>{!failed.kept && !failed.instruction && failed.code !== "spend_wait" && stopped !== OWN_NOW && <button type="button" data-call="ask-again" disabled={busy} onClick={() => void submit(null, failed)}>다시</button>}{failed.asked && onJo && <button type="button" data-call="ask-jo" onClick={() => { onJo(failed.text); }}>조에게 묻기</button>}{stopAct && <button type="button" className="strong" onClick={stopAct}>{stopped.action}</button>}<button type="button" className="icon-button" aria-label="닫기" onClick={() => setFailed(null)}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div>}
@@ -417,7 +423,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       {photos.length > 0 && <div className="photo-strip">{photos.map((photo, index) => <span key={index} className="photo-chip"><img src={photo.dataUrl} alt={photo.name} /><button type="button" aria-label={`${photo.name} 빼기`} onClick={() => setPhotos((before) => before.filter((_, i) => i !== index))}>×</button></span>)}</div>}
       {(files.length > 0 || docs.length > 0) && <div className="file-strip">{files.map((file, index) => <span key={`t${index}`} className="file-chip"><b>{file.name}</b><button type="button" aria-label={`${file.name} 빼기`} onClick={() => setFiles((before) => before.filter((_, i) => i !== index))}>×</button></span>)}{docs.map((doc, index) => <span key={`d${index}`} className="file-chip"><b>{doc.name}</b><button type="button" aria-label={`${doc.name} 빼기`} onClick={() => setDocs((before) => before.filter((_, i) => i !== index))}>×</button></span>)}</div>}
       {commands.length > 0 && <ul className="command-list" role="listbox" aria-label="명령어">{commands.map((command, index) => <li key={command.name} role="option" aria-selected={index === pick}><button type="button" className={index === pick ? "is-picked" : ""} onMouseDown={(e) => { e.preventDefault(); runCommand(command); }}><b>/{command.name}</b><span>{command.hint}</span></button></li>)}</ul>}
-      <textarea ref={box} rows={1} value={text} aria-label={project ? "채팅 메시지" : "아이디어 입력"} placeholder={busy ? `${speaker}이 답하는 중이에요…` : suggestion ?? placeholder} onChange={(e) => { setText(e.target.value); setPick(0); }} onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); void addFiles(files); } }} onKeyDown={(e) => { if (commands.length) { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setPick((n) => (n + (e.key === "ArrowDown" ? 1 : commands.length - 1)) % commands.length); return; } if ((e.key === "Enter" && !e.nativeEvent.isComposing) || e.key === "Tab") { e.preventDefault(); runCommand(commands[Math.min(pick, commands.length - 1)]); return; } if (e.key === "Escape") { setText(""); return; } } if (e.key === "Tab" && !e.shiftKey && !text && suggestion) { e.preventDefault(); setText(suggestion); return; } if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !(typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches)) { e.preventDefault(); if (!busy) void submit(e); } }} disabled={busy} />
+      <textarea ref={box} rows={1} value={text} aria-label={project ? "채팅 메시지" : "아이디어 입력"} placeholder={busy ? `${speaker}이 답하는 중이에요…` : suggestion ?? placeholder} onChange={(e) => { setText(e.target.value); setPick(0); }} onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); void addFiles(files); } }} onKeyDown={(e) => { if (commands.length) { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setPick((n) => (n + (e.key === "ArrowDown" ? 1 : commands.length - 1)) % commands.length); return; } if ((e.key === "Enter" && !e.nativeEvent.isComposing) || e.key === "Tab") { e.preventDefault(); runCommand(commands[Math.min(pick, commands.length - 1)]); return; } if (e.key === "Escape") { setText(""); return; } } if (e.key === "Tab" && !e.shiftKey && !text && suggestion && !busy) { e.preventDefault(); setText(suggestion); return; } if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !(typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches)) { e.preventDefault(); if (!busy) void submit(e); } }} readOnly={busy} aria-busy={busy} />
       <div className="composer-tools">
         <input ref={picker} type="file" multiple hidden onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }} />
         <span className="attach-wrap">
@@ -440,16 +446,20 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
           : chosen && <span className="composer-hint">{chosen}</span>}
         <button type="submit" className="send" aria-label="메시지 보내기" disabled={busy || (!text.trim() && !photos.length && !files.length && !docs.length)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
       </div>
-      {(() => { const note = missingProviderNote(status.online && status.path !== "server", models, status.model); return note ? <details className="helper-providers"><summary>{PROVIDER_LABEL[providersIn(models, status.model)[0]]}만 보여요 · 다른 AI도 쓰려면</summary><p>{note}</p></details> : null; })()}
-      {/* 연결 앱이 있는데 사람이 달그락 AI를 골라 두었다: 돌아오는 단추 하나. 자동 진행은 내 AI로만 하므로 그동안 쉰다(lib/dispatcher.ts) */}
-      {status.webAi?.first && status.link !== "none" && <p className="path-back"><span>달그락 AI가 답해요{project?.board?.auto?.on ? " · 자동 진행 쉼" : ""}</span><button type="button" data-call="path-back" disabled={busy || switching} onClick={() => void switchPath("mine")}>내 AI로 돌아가기</button></p>}
-      {status.online && <p className="helper-coding"><HelperLinkChip link={status.link ?? "connected"} hideWhenNone />{status.version && <span title="내 컴퓨터에서 돌고 있는 연결 앱의 버전이에요."> {status.version}</span>}</p>}
+      {/* 휴대폰: 연결·권한·다른 AI 안내는 한 줄로 접어 둔다. 사람이 할 일이 있는 것(로그인 필요, 다시 설치)은 접지 않는다 */}
+      {compact && needsLogin && <p className="helper-coding"><HelperLinkChip link={status.link ?? "connected"} hideWhenNone />{status.version && <span title="내 컴퓨터에서 돌고 있는 연결 앱의 버전이에요."> {status.version}</span>}</p>}
       {/* 0.7.0부터는 연결 앱이 스스로 새 버전으로 바뀐다. 그 전 것만 사람이 다시 설치해야 한다 */}
       {status.online && status.helperOutdated && (selfUpdating(status.version)
         ? <p className="helper-coding" role="status">새 버전({status.helperLatest})으로 곧 바뀌어요.</p>
         : <p className="helper-outdated" role="status"><b>연결 앱이 옛 버전이에요 ({status.version ?? "알 수 없음"} → {status.helperLatest}).</b> 사진이나 참고 링크를 못 볼 수 있어요. <button type="button" className="link-button" onClick={() => setTerminal(HELPER_COMMAND)}>다시 설치</button></p>)}
-      {status.online && (status.standby ?? 0) > 0 && <p className="helper-coding" title="가장 나중에 켠 연결 앱이 일을 맡아요. 다른 컴퓨터로 받으려면 그 컴퓨터의 연결 앱을 껐다 켜 주세요.">연결 앱 {(status.standby ?? 0) + 1}대가 켜져 있어요 · 지금은 {status.device ?? "나중에 켠 쪽"}에서 받아요</p>}
-      {status.online && status.path !== "server" && project && (() => { const c = codingLine(status.coding); return <p className={`helper-coding coding-${status.coding ?? "unknown"}`} title="코딩 권한은 내 컴퓨터의 연결 앱에서만 켜고 꺼요. 이 화면에서는 바꿀 수 없어요.">코딩 권한: <b>{c.label}</b> <span>· {c.tail}</span></p>; })()}
+      {foldExtras(<>
+        {(() => { const note = missingProviderNote(status.online && status.path !== "server", models, status.model); return note ? compact ? <p className="helper-coding">{note}</p> : <details className="helper-providers"><summary>{PROVIDER_LABEL[providersIn(models, status.model)[0]]}만 보여요 · 다른 AI도 쓰려면</summary><p>{note}</p></details> : null; })()}
+        {status.online && !(compact && needsLogin) && <p className="helper-coding"><HelperLinkChip link={status.link ?? "connected"} hideWhenNone />{status.version && <span title="내 컴퓨터에서 돌고 있는 연결 앱의 버전이에요."> {status.version}</span>}</p>}
+        {status.online && (status.standby ?? 0) > 0 && <p className="helper-coding" title="가장 나중에 켠 연결 앱이 일을 맡아요. 다른 컴퓨터로 받으려면 그 컴퓨터의 연결 앱을 껐다 켜 주세요.">연결 앱 {(status.standby ?? 0) + 1}대가 켜져 있어요 · 지금은 {status.device ?? "나중에 켠 쪽"}에서 받아요</p>}
+        {/* 연결 앱이 있는데 사람이 달그락 AI를 골라 두었다: 돌아오는 단추 하나. 자동 진행은 내 AI로만 하므로 그동안 쉰다(lib/dispatcher.ts) */}
+        {status.webAi?.first && status.link !== "none" && <p className="path-back"><span>달그락 AI가 답해요{project?.board?.auto?.on ? " · 자동 진행 쉼" : ""}</span><button type="button" data-call="path-back" disabled={busy || switching} onClick={() => void switchPath("mine")}>내 AI로 돌아가기</button></p>}
+        {status.online && status.path !== "server" && project && (() => { const c = codingLine(status.coding); return <p className={`helper-coding coding-${status.coding ?? "unknown"}`} title="코딩 권한은 내 컴퓨터의 연결 앱에서만 켜고 꺼요. 이 화면에서는 바꿀 수 없어요.">코딩 권한: <b>{c.label}</b> <span>· {c.tail}</span></p>; })()}
+      </>)}
     </form>
   </>;
 }
