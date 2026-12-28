@@ -33,18 +33,28 @@
 .forge-app .tab-button.is-main{background:var(--ink-strong);border-color:var(--ink-strong);color:var(--paper)}
 .forge-app .tab-button.is-main:disabled{opacity:.45}
 .filament-groups>li{border-top:1px solid var(--tab-line)}
-.forge-app .filament-group{display:flex;width:100%;align-items:center;gap:10px;min-height:56px;padding:8px 0;border:0;border-radius:0;background:transparent;color:var(--ink);box-shadow:none;text-align:left;cursor:pointer}
+.filament-group{display:flex;width:100%;align-items:center;gap:10px;min-height:56px;padding:8px 0;border:0;border-radius:0;background:transparent;color:var(--ink);box-shadow:none;text-align:left}
 .filament-group>span{flex:1;min-width:0;display:flex;flex-direction:column}
 .filament-group>em,.filament-visits em{flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--soft);font-style:normal;font-size:12.5px;font-weight:700}
 .filament-group strong{flex:none;display:flex;flex-direction:column;align-items:flex-end;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .filament-group [data-slot=in]{color:#2d7a5f}.filament-group [data-slot=tight]{color:#8a6210}.filament-group [data-slot=over]{color:var(--danger)}
-.filament-group>.ink-icon{flex:none;color:var(--muted)}
+.filament-group .nb{white-space:nowrap;font-weight:600}.filament-group .nb::before{content:"· "}
 .filament-open{display:flex;flex-direction:column;gap:8px;padding:0 0 10px}
-.filament-open li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,132px) auto;align-items:center;gap:8px;min-height:50px}
-.filament-open li>span{min-width:0;display:flex;flex-direction:column}
-.filament-open li b{font-size:14px;font-weight:500;overflow-wrap:anywhere}
-.filament-open select{min-width:0;width:100%;min-height:44px;padding:0 6px;font-size:16px;border:1px solid var(--edge);border-radius:10px;background:var(--card);color:var(--ink);text-overflow:ellipsis}
-.filament-open li>a{display:grid;place-items:center;min-height:44px;min-width:40px;color:var(--ink);font-size:13.5px;text-underline-offset:3px}
+.filament-open li{display:flex;align-items:center;gap:8px;min-height:50px}
+.filament-open li>span{flex:1}
+.filament-open li>span,.filament-pieces li>span{min-width:0;display:flex;flex-direction:column}
+.filament-open li b,.filament-pieces li b{font-size:14.5px;font-weight:600;overflow-wrap:anywhere;word-break:keep-all}
+.filament-open li>a,.filament-pieces li>a{display:grid;place-items:center;min-height:44px;min-width:56px;color:var(--ink);font-size:14px;font-weight:600;text-underline-offset:3px;white-space:nowrap}
+.filament-pieces{list-style:none;margin:0;padding:0}
+.filament-pieces li{display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:4px 10px;padding:8px 0;border-top:1px solid var(--tab-line)}
+.filament-pieces li small{font-size:12.5px;color:var(--muted);line-height:1.4}
+.filament-pieces select{grid-column:2/-1;min-width:0;width:100%;min-height:44px;padding:0 8px;font-size:16px;border:1px solid var(--edge);border-radius:10px;background:var(--card);color:var(--ink);text-overflow:ellipsis}
+.filament-h{display:block;margin:4px 0 6px;font-size:13px;font-weight:600;color:var(--muted)}
+.filament-pieces-box{display:flex;flex-direction:column;scroll-margin-top:12px}
+.filament-change>summary{min-height:44px;display:flex;align-items:center;font-size:13.5px;color:var(--muted);cursor:pointer}
+.filament-owned li.is-new{background:color-mix(in srgb,var(--mint,#9dd2c8) 28%,transparent);border-radius:10px;transition:background .4s}
+.filament-form .is-color[data-pick]{padding:8px;margin:0 -8px;border:2px solid var(--mint,#9dd2c8);border-radius:12px}
+.filament-form .is-color[data-pick]>small{color:var(--ink)}
 .filament-files{display:flex;flex-wrap:wrap;gap:6px}.filament-files a{flex:1 1 150px;text-decoration:none}
 .filament-warn{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:12px;background:#fdf3dc}
 .filament-warn li{display:flex;gap:8px;font-size:13.5px;line-height:1.5;color:#5b430c}
