@@ -40,7 +40,8 @@ export const FilamentSchema = z.object({
   gramsLeft: z.number().min(0).max(100_000).nullable().optional(),
   translucent: z.boolean().optional(),
   brand: z.string().trim().max(40).optional(),
-  note: z.string().trim().max(120).optional()
+  note: z.string().trim().max(120).optional(),
+  bambu: z.string().trim().max(60).optional()
 }).strict();
 
 // 사람에게 붙는 값. 계정에 저장되고 모든 프로젝트가 함께 쓴다.

@@ -3,6 +3,7 @@ import type { LocalProject } from "../project-types";
 import { readBinaryStl, type PieceFiles } from "../shape/print-estimate";
 import { projectShape } from "../shape/print-service";
 import { parseStl } from "@dalgeurak/print-check";
+import type { BambuPreset } from "./bambu";
 import type { PlateItem } from "./plate";
 import { filamentReport, type ColorGroup, type FilamentReport } from "./report";
 import { fileStem, plateName, stlName } from "./names";
@@ -24,14 +25,37 @@ function meshXml(stl: Uint8Array, turned: boolean): string {
   return `<mesh><vertices>${vs.join("")}</vertices><triangles>${ts.join("")}</triangles></mesh>`;
 }
 
-/** 판 하나를 3MF로. 색은 재료 이름과 함께 적어 둔다 */
-export function plate3mf(items: PlateItem[], files: PieceFiles, group: Pick<ColorGroup, "title" | "hex">): Buffer {
-  const objects = items.map((it, i) => `<object id="${i + 2}" type="model" name="${xml(it.copy > 1 ? `${it.name} ${it.copy}` : it.name)}" pid="1" pindex="0">${meshXml(files.get(it.id)!, it.turned)}</object>`);
-  const model = `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="ko-KR" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><metadata name="Title">${xml(group.title)}</metadata><resources><basematerials id="1"><base name="${xml(group.title)}" displaycolor="${group.hex.toUpperCase()}FF"/></basematerials>${objects.join("")}</resources><build>${items.map((it, i) => `<item objectid="${i + 2}" transform="1 0 0 0 1 0 0 0 1 ${num(it.x)} ${num(it.y)} 0"/>`).join("")}</build></model>`;
+/**
+ * 프로젝트를 만든 뱀부 스튜디오의 버전. 'BambuStudio-'로 시작해야 뱀부 프로젝트로 읽는다.
+ * X2D 프리셋이 처음 든 태그가 02.05.03.61이다. 쓰는 앱보다 높으면 '새 버전으로 만든 파일' 창이 뜨므로 더 올리지 않는다.
+ */
+export const BAMBU_VERSION = "02.05.03.61";
+/** 뱀부 스튜디오의 프로젝트 설정. 프리셋은 이름만 적는다: 앱이 같은 이름의 기본 프리셋에서 나머지 값을 채운다 */
+export function bambuSettings(b: BambuPreset, hex: string): Record<string, string | string[]> {
+  return {
+    name: "project_settings", from: "project", version: BAMBU_VERSION,
+    printer_settings_id: b.printerId, printer_model: b.model, printer_variant: b.nozzle, nozzle_diameter: b.heads.map(() => b.nozzle), extruder_type: b.heads,
+    print_settings_id: b.processId, filament_settings_id: [b.filamentId], filament_colour: [hex.toUpperCase()], curr_bed_type: "Textured PEI Plate",
+    // 기본 프리셋에서 바꾼 것이 없다(출력 방식 · 필라멘트 · 프린터 차례)
+    different_settings_to_system: ["", "", ""], inherits_group: ["", "", ""]
+  };
+}
+
+/** 판 하나를 3MF로. 색은 재료 이름과 함께 적어 둔다. 뱀부 프린터면 뱀부 스튜디오의 프로젝트가 되고, 다른 슬라이서에는 그대로 표준 3MF다 */
+export function plate3mf(items: PlateItem[], files: PieceFiles, group: Pick<ColorGroup, "title" | "hex"> & { bambu?: BambuPreset | null }): Buffer {
+  const b = group.bambu ?? null, names = items.map((it) => xml(it.copy > 1 ? `${it.name} ${it.copy}` : it.name));
+  // 뱀부 프로젝트는 놓인 자리 그대로 열리므로 판 가운데로 옮긴다
+  const [dx, dy] = b ? [b.bed[0] / 2 - (Math.min(...items.map((i) => i.x)) + Math.max(...items.map((i) => i.x + i.w))) / 2, b.bed[1] / 2 - (Math.min(...items.map((i) => i.y)) + Math.max(...items.map((i) => i.y + i.d))) / 2] : [0, 0];
+  const objects = items.map((it, i) => `<object id="${i + 2}" type="model" name="${names[i]}" pid="1" pindex="0">${meshXml(files.get(it.id)!, it.turned)}</object>`);
+  const model = `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="ko-KR" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><metadata name="Title">${xml(group.title)}</metadata>${b ? `<metadata name="Application">BambuStudio-${BAMBU_VERSION}</metadata>` : ""}<resources><basematerials id="1"><base name="${xml(group.title)}" displaycolor="${group.hex.toUpperCase()}FF"/></basematerials>${objects.join("")}</resources><build>${items.map((it, i) => `<item objectid="${i + 2}" transform="1 0 0 0 1 0 0 0 1 ${num(it.x + dx)} ${num(it.y + dy)} 0"/>`).join("")}</build></model>`;
   return makeZip([
-    { path: "[Content_Types].xml", content: `<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>` },
+    { path: "[Content_Types].xml", content: `<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>${b ? `<Default Extension="config" ContentType="text/plain"/>` : ""}</Types>` },
     { path: "_rels/.rels", content: `<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>` },
-    { path: "3D/3dmodel.model", content: model }
+    { path: "3D/3dmodel.model", content: model },
+    ...(b ? [
+      { path: "Metadata/project_settings.config", content: JSON.stringify(bambuSettings(b, group.hex), null, 4) },
+      { path: "Metadata/model_settings.config", content: `<?xml version="1.0" encoding="UTF-8"?>\n<config>${names.map((name, i) => `<object id="${i + 2}"><metadata key="name" value="${name}"/><metadata key="extruder" value="1"/></object>`).join("")}<plate><metadata key="plater_id" value="1"/>${items.map((_, i) => `<model_instance><metadata key="object_id" value="${i + 2}"/><metadata key="instance_id" value="0"/></model_instance>`).join("")}</plate></config>` }
+    ] : [])
   ]);
 }
 

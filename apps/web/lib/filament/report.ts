@@ -4,6 +4,7 @@ import type { Vec3 } from "../shape/record";
 import { josa } from "../josa";
 import { plannedPrintHours } from "../print-time";
 import { arrangePlates, bedOf, type PlatePlan } from "./plate";
+import { bambuPreset, bambuPrinter, type BambuPreset } from "./bambu";
 import { filamentTitle, filamentsOf, hasPrinted, materialFacts, NEUTRAL, NO_FILAMENT, pieceFilament, projectOwned, seeThrough, shownColor, type FoundFilament } from "./filament";
 
 // 색(필라멘트)마다의 출력 정보: 시간·무게·판, 어울리지 않는 배정, 예약 시간에 들어가는지. 계산만 한다(화면과 서버가 같이 읽는다).
@@ -33,6 +34,7 @@ export type ColorGroup = {
   /** 남은 양과 견준 것 */ left: "ok" | "tight" | "short" | null;
   /** 예약 시간과 견준 것. 예약 시간을 적지 않았으면 null */ slot: SlotFit | null;
   plan: PlatePlan;
+  /** 뱀부 스튜디오에서 바로 열리는 프로젝트로 줄 때의 프리셋. 뱀부 프린터가 아니거나 재질을 모르면 null */ bambu: BambuPreset | null;
 };
 /** 예약 한 번에 뽑을 것 */
 export type Visit = { minutes: number; items: Array<{ key: string; title: string; hex: string; names: string[] }>; /** 이 조각 하나가 예약 시간보다 길다 */ tooLong?: boolean };
@@ -95,14 +97,14 @@ function splitVisits(groups: ColorGroup[], slot: number): Visit[] {
 }
 
 export function filamentReport(project: P, facts: PrintFact[], ownBed: Vec3 | null): FilamentReport {
-  const now = filamentsOf(project), bed = bedOf(ownBed), slot = now.slotMinutes ?? null, by = new Map<string, { filament: FoundFilament | null; pieces: ColorPiece[] }>();
+  const now = filamentsOf(project), printer = bambuPrinter(project), own = printer?.model.bed ?? null, bed = bedOf(now.printer ? own ?? ownBed : ownBed ?? own), slot = now.slotMinutes ?? null, by = new Map<string, { filament: FoundFilament | null; pieces: ColorPiece[] }>();
   for (const f of facts) {
     const filament = pieceFilament(project, f.id, f.name), key = filament?.id ?? "none", g = by.get(key) ?? { filament, pieces: [] };
     g.pieces.push({ id: f.id, name: f.name, count: f.count, sizeMm: f.sizeMm, grams: f.grams, minutes: f.minutes, file: f.source === "mesh" }); by.set(key, g);
   }
   const groups = [...by.entries()].map(([key, { filament, pieces }]): ColorGroup => {
     const grams = sum(pieces, (p) => p.grams), minutes = sum(pieces, (p) => p.minutes), has = filament?.owned ? filament.gramsLeft : null;
-    return { key, filament, title: filament ? filamentTitle(filament) : "색 미정", ...(filament ? { hex: shownColor(filament).hex, clear: seeThrough(filament) } : { hex: NEUTRAL, clear: false }), pieces, pieceCount: pieces.reduce((n, p) => n + p.count, 0), grams, minutes, left: has == null ? null : grams.mid > has ? "short" : grams.high > has ? "tight" : "ok", slot: slot ? fitOf(minutes, slot) : null, plan: arrangePlates(pieces.filter((p) => p.file), bed.size) };
+    return { key, filament, title: filament ? filamentTitle(filament) : "색 미정", ...(filament ? { hex: shownColor(filament).hex, clear: seeThrough(filament) } : { hex: NEUTRAL, clear: false }), pieces, pieceCount: pieces.reduce((n, p) => n + p.count, 0), grams, minutes, left: has == null ? null : grams.mid > has ? "short" : grams.high > has ? "tight" : "ok", slot: slot ? fitOf(minutes, slot) : null, plan: arrangePlates(pieces.filter((p) => p.file), bed.size), bambu: bambuPreset(printer, filament) };
   }).sort((a, b) => Number(a.key === "none") - Number(b.key === "none"));
   const all = groups.flatMap((g) => g.pieces);
   return {
