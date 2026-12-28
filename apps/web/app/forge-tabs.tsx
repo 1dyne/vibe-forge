@@ -30,6 +30,7 @@ import CalibrateCard from "./calibrate-card";
 import { hasScale } from "../lib/device/calibrate";
 import CardPrompt from "./card-prompt";
 import NeedsCard from "./needs-card";
+import PcbCard from "./pcb-card";
 import JoCartCard from "./jo-cart-card";
 import { MockupView } from "./mockup-view";
 import UploadCard, { CodeMakeCard, LinuxCodeCard } from "./upload-card";
@@ -230,6 +231,8 @@ export function ImagineSurface({ project, shape, codeCost, busy, onDetail, onAsk
       <ul className="sheet-parts">{parts.map((r) => <li key={r.key}><span>{r.name}{r.use && <small>{r.use}</small>}</span><em>{r.buy > 0 ? `${r.buy}개` : "보유"}</em></li>)}</ul>
       {plan?.cost.budgetKRW != null && <p className="sheet-note">예산 {won(plan.cost.budgetKRW)}</p>}
     </details>}
+    {/* 전용 기판을 꺼낼 만한 프로젝트에만: 설계가 도는 동안과 이야기 중에는 띄우지 않는다 (lib/pcb-handoff.ts) */}
+    {state !== "talk" && state !== "declare" && state !== "designing" && <PcbCard project={project} />}
     {warns.length > 0 && <div className="tab-row warn-chips" role="group" aria-label="고칠 것">{warns.map((w) => <button key={w.text} type="button" onClick={() => onDetail(w.item)}><IconWarn /> {w.text}</button>)}</div>}
   </div>;
 }
@@ -469,6 +472,8 @@ export function TrySurface({ project, started, onProject }: { project: LocalProj
       {declared ? <p className="exit-sum">이미 만든 기기 · 고칠 것은 다음 버전에서</p> : <div className="exit-sum"><span><IconThumb /> {progress.pass}</span><span><IconSwap /> {progress.fail}</span>{progress.skipped > 0 && <span><IconClock /> {progress.skipped}</span>}</div>}
       {changes.length > 0 && <ul className="sheet-parts" aria-label="다음에 고칠 것">{changes.map((i) => <li key={i.id}><span>{issueLine(i).main}{issueLine(i).sub && <small>{issueLine(i).sub}</small>}</span></li>)}</ul>}
     </section>}
+    {/* 완성한 뒤가 기판으로 넘어갈 때다. 만들지 않고 닫은 것은 확인한 연결이 없으므로 꺼내지 않는다 */}
+    {done && !closedUnbuilt(project) && <PcbCard project={project} open />}
     {qa.enabled && qa.items.map((item) => <TryItem key={item.id} item={item} project={project} locked={done} call={item.id === first} onProject={onProject} />)}
   </div>;
 }

@@ -1,3 +1,4 @@
+import { pcbBrief } from "./pcb-handoff";
 import { fixTyposDeep } from "./typos";
 import { reconcileNotes, rekeySources } from "./parts-reconcile";
 import { costLabel, costNote, costSplit, handsOnLabel, numbersNote, projectNumbers, stepsLabel } from "./project-numbers";
@@ -164,6 +165,7 @@ const SERVER_LINES: Array<string | { own: string; web?: string }> = [
   "언제 사라고 할지는 get_project의 sourcing을 보고 말한다. when=ready만 \"지금 주문하세요\"라고 하고, wait_design은 빌드 시작 전이라 바뀔 수 있으니 기다리게, blocked는 꼭 고칠 것을 먼저 고치게, verify는 why에 적힌 것을 확인하고 사게 안내한다. 승인 전에 전체 주문을 권하지 않는다 — 설계가 바뀌면 그 돈이 버려진다.",
   "코드는 달그락 안의 코드 작업 공간에 쓴다(code_list·code_read·code_write·code_edit·code_search·code_compile). 긴 파일을 통째로 다시 쓰지 않고 code_edit로 바꿀 부분만 고친다. 핀 번호는 서버가 회로에서 만든 firmware/dalgrak_pins.h의 이름을 쓰고, 코드의 핀이 사람이 승인한 회로와 다르면 꼭 고칠 문제다. get_project의 code에 \"설계가 바뀌었어요\"가 있으면 거기 적힌 파일을 다시 확인한다. 펌웨어 컴파일은 서버에서 되지만 보드에 올리는 것과 실물 확인은 사람이 한다. 서버 프로그램(파이썬·Node 등)은 달그락 서버에서 실행하지 않으니, 실행해 보지 않은 것을 돌아간다고 말하지 않는다.",
   "보드가 둘 이상이거나(모터 보드 + 리눅스 컴퓨터) 같은 장치를 여러 대 만드는 설계(센서 노드 여러 개)는 보드 하나짜리로 줄이지 않는다. 회로(submit_circuit)의 units에 코드가 올라가는 장치마다 보드·역할·핀 배치를, links에 장치 사이 연결을 적는다. 그러면 장치마다 코드 파일과 올린 기록이 따로 생기고, 서버가 장치마다 핀을, 연결마다 공통 접지와 전압 레벨을 검사한다. 리눅스 장치는 서버가 설정 묶음(운영체제 준비·첫 설정 스크립트·자동 실행 서비스·원격 접속 점검표·프로그램 시작 코드)을 작업대에 만들고, 기기에서 돌리는 AI와 리눅스 설정은 set_unit_setup으로 정한다. 비밀번호·토큰은 어느 도구에도 넣지 않는다. 순서는 '장치마다 혼자 확인 → 서로 잇기'다. 자세한 방법은 dalgeurak_guide의 '장치가 여럿인 설계'를 본다.",
+  { own: "설계는 산 모듈과 선으로 한다. 전용 기판(PCB·PCBA)은 달그락이 설계하지 않고, get_project의 pcb.suggest가 true이거나 사용자가 물을 때만 한 문장으로 꺼내 화면의 '기판 제작' 카드로 이어 준다. 하던 설계와 빌드는 멈추지 않는다." },
   "회로 승인, 3D 목업 승인, 대장간 입장은 사람만 한다. 화면에서는 상상하기 끝의 '빌드 시작' 한 번이 이 셋을 차례로 한다. 너는 승인했다고 말하거나 승인된 것처럼 진행하지 않는다.",
   "화면은 네 탭이다: 상상하기(대화·3D 목업) → 준비하기(가게별 장바구니·출력일) → 만들기(한 단계씩) → 써 보기. 사람이 누르는 것은 분석 뒤의 '설계 받기'와 설계 뒤의 '빌드 시작' 둘이다. 모양은 set_shape_record 한 곳에 적고, 출력 크기·판·시간은 get_print_facts에서 읽어 말한다(지어내지 않는다). 살 부품마다 record_part_source로 상품 링크를 남긴다(고를 옵션은 options, 묶음 수량은 packQty. 링크가 있어야 장바구니에 담긴다). 만들기에서는 get_build_guide의 '지금 단계' 한 가지만 말한다.",
   "사람을 부를 때(작업 카드의 turn=person)는 확인할 것 한 가지를 title에 짧은 명사로('출력일 정하기', '장바구니 확인'), 할 일을 ask에 적는다. 소식만 전하려고 부르지 않는다. 진행은 report_progress로 조용히 남긴다. 할 일이 없는 부름은 서버가 받지 않는다.",
@@ -257,7 +259,10 @@ ${REFERENCE_GUIDE}
 - 브레드보드·점퍼선: 연습 단계. 납땜 없이 바꿔 꽂으며 배운다.
 - Qwiic/Grove 커넥터, 핀 헤더가 납땜된 보드, 소켓형 모듈: 납땜·전선 꼬임을 피하고 싶을 때.
 - 퍼프보드 납땜: 실제로 들고 쓰는 단계. 체크리스트의 납땜 경험이 없으면 prerequisites에 납땜 연습을 넣는다.
-- PCB/PCBA: 소형화·양산 단계.
+- PCB/PCBA(전용 기판): 달그락은 기판을 설계하지 않는다. plan.connection에 pcb를 고르지 않고 산 모듈과 선으로 끝까지 설계한다.
+  - 먼저 꺼내는 때는 get_project의 pcb.suggest가 true일 때뿐이다(까닭은 pcb.reasons). 설계나 완성을 말하는 끝에 한 문장으로 한 번만 꺼내고, 싫다고 하면 다시 꺼내지 않는다. 팔고 싶다는 말만으로는 꺼내지 않는다.
+  - 사용자가 물으면 언제든 답한다: PCB는 부품 자리와 선이 새겨진 전용 판, PCBA는 부품까지 붙여 받는 것. 몇 주가 걸리고 틀리면 다시 주문한다. 모듈로 만든 버전이 먼저 잘 돼야 한다. 값과 특정 업체는 말하지 않는다.
+  - 이어 주는 것: 화면의 '기판 제작' 카드에서 의뢰서와 자료 묶음을 받아 기판 설계자에게 전하게 한다. 카드가 없는 프로젝트의 사용자가 바라면 pcb를 다시 읽는다. 배치·배선·도면 파일은 만들지 않고, 이것 때문에 하던 설계나 빌드를 멈추지 않는다.
 
 ### 추가 재료·확장
 - 필요한 기능마다 모듈을 붙인다: 들어야 하면 마이크 모듈, 소리를 내야 하면 부저 또는 DAC/앰프+스피커, 봐야 하면 카메라, 글자·그림은 디스플레이, 움직임은 서보·모터+드라이버, 감지는 해당 센서.
@@ -472,7 +477,7 @@ const buildPlanJsonSchema = {
     track: { type: "string", enum: ["software", "hardware", "both"], description: "A=software(컴퓨터·앱 안에서만), B=hardware(물리 장치), 둘 다면 both" },
     summary: { type: "string", description: "전체 구조를 초보자가 이해할 수 있게 한 문단으로" },
     board: { type: "object", additionalProperties: false, required: ["choice", "model", "why", "alternatives"], properties: { choice: { type: "string", enum: ["arduino", "raspberry_pi", "pico", "esp32", "nu40", "nu87", "nuboard", "other"] }, model: { type: "string", description: "정확한 모델명과 버전 (예: Arduino UNO R3, NUCODE NU40 DK)" }, why: { type: "string", description: "보드 선택 알고리즘 STEP 2의 어느 조건에 해당하고 왜인지" }, alternatives: { type: "string", description: "다른 후보와 포기하는 점" }, catalogId: { type: "string", description: "부품 카드 id (있으면)" } } },
-    connection: { type: "object", additionalProperties: false, required: ["method", "why"], properties: { method: { type: "string", enum: ["breadboard", "socket", "qwiic", "grove", "perfboard", "solder", "pcb", "mixed"], description: "브레드보드=연습, 퍼프보드·납땜=실사용, PCB/PCBA=소형화·양산" }, why: { type: "string" } } },
+    connection: { type: "object", additionalProperties: false, required: ["method", "why"], properties: { method: { type: "string", enum: ["breadboard", "socket", "qwiic", "grove", "perfboard", "solder", "pcb", "mixed"], description: "브레드보드=연습, 퍼프보드·납땜=실사용. pcb는 고르지 않는다(기판은 달그락이 설계하지 않는다)" }, why: { type: "string" } } },
     io: { type: "object", additionalProperties: false, required: ["inputs", "outputs", "wireless"], description: "STEP 1: 무엇을 감지하고 무엇을 하는지, 무선", properties: { inputs: { type: "array", items: { type: "string" } }, outputs: { type: "array", items: { type: "string" } }, wireless: { type: "string", enum: ["none", "bluetooth", "wifi", "both"] } } },
     preBuyChecks: { type: "array", description: "STEP 3: 사기 전에 확인할 것 (정확한 모델·버전, 동작 전압, 무선 지원, 핀 헤더 납땜 여부·커넥터, USB 포트, 함께 쓸 부품 예제·라이브러리). 확인 못 했으면 unknown", items: { type: "object", additionalProperties: false, required: ["item", "status", "source"], properties: { item: { type: "string" }, status: { type: "string", enum: ["confirmed", "unknown"] }, source: { type: "string", description: "확인한 공식 문서·판매 페이지 URL, 없으면 빈 문자열" } } } },
     modules: { type: "array", minItems: 1, maxItems: 16, items: { type: "object", additionalProperties: false, required: ["function", "part", "why", "connection", "whereToBuy", "searchKeyword", "estPriceKRW", "difficulty"], properties: { function: { type: "string", description: "예: 듣기, 소리 내기, 시점 촬영" }, part: { type: "string", description: "보드에 연결하는 모듈의 구체적인 모델 (완제품 기기 아님)" }, why: { type: "string" }, connection: { type: "string", description: "어떻게 연결하는지 (소켓·Qwiic·브레드보드·납땜)" }, whereToBuy: { type: "string", description: "국내 쇼핑몰 등" }, searchKeyword: { type: "string" }, estPriceKRW: { type: ["number", "null"], description: "예상 금액(원). 모르면 null" }, difficulty: { type: "string", enum: ["쉬움", "보통", "어려움"] }, grade: { type: "string", enum: ["lowest", "mid", "high"], description: "이 부품의 가격대: lowest 가장 싼 쪽 / mid 중간 / high 넉넉한 쪽. 사용자의 예산 구간에 맞춰 고른다" }, qty: { type: "integer", minimum: 1, maximum: 99, description: "같은 부품을 몇 개 쓰는지 (기본 1). estPriceKRW에는 한 개 값을 적는다. 합계는 서버가 곱한다" } } } },
@@ -617,6 +622,8 @@ function summarize(project: LocalProject, context: ToolContext) {
     code: codeBrief(project),
     // 코드가 올라가는 장치들: 장치마다 보드·올리는 방법·코드 파일·올린 기록·남은 일, 장치 사이 연결과 데이터 약속 여부. lib/units.ts
     units: unitsBrief(project),
+    // 전용 기판(PCB·PCBA)을 먼저 꺼내도 되는 프로젝트인지와 그 까닭. suggest가 false면 물을 때만 답한다. lib/pcb-handoff.ts
+    pcb: pcbBrief(project),
     unitContracts: (project.unitContracts ?? []).map((c) => ({ ...c, runs: c.runs.slice(-3) })),
     ideSetupPath: "/find/setup",
     uploadGuide: uploadGuideFor((project.build?.blueprint.components ?? []).find((c) => findCard(c.catalogId)?.type === "board")?.catalogId),
