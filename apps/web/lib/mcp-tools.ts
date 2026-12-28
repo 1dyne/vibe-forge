@@ -2114,6 +2114,15 @@ const SCOUT_SIDE_TOOLS = new Set(["claim_part_scout", "submit_part_scout"]);
 export const LOOSE_BLOCKED = "지금 사용자는 프로젝트를 열지 않은 화면에서 이야기하고 있어요. 이 대화에서는 이미 있는 프로젝트를 바꾸지 않아요(읽는 것은 돼요). 어느 프로젝트에 넣을지 임의로 고르지 말고, 사용자에게 화면 왼쪽 목록에서 그 프로젝트를 열고 다시 말해 달라고 해 주세요. 새로 만드는 이야기라면 create_project로 새 프로젝트를 만들어 거기에 이어 가요.";
 const OTHER_PROJECT_BLOCKED = "이 대화는 지금 열린 프로젝트의 것이라 다른 프로젝트는 바꿀 수 없어요. 다른 프로젝트를 바꾸려면 사용자에게 그 프로젝트를 열고 거기서 말해 달라고 안내해 주세요.";
 
+/**
+ * 커넥터·연결 앱의 AI에게 주는 structuredContent에는 도구가 한 말(text)도 담는다.
+ * Claude Code처럼 structuredContent가 있으면 content의 글을 AI에게 보이지 않는 앱이 있어서,
+ * 자료만 담으면 code_read의 코드 본문·컴파일 오류·검사 설명이 통째로 사라진다. 자료에 이미 text가 있으면 toolText로 담는다.
+ */
+export function withToolText(text: string, data: Record<string, unknown>): Record<string, unknown> {
+  return "text" in data ? { toolText: text, ...data } : { text, ...data };
+}
+
 export async function callTool(name: string, input: unknown, context: ToolContext): Promise<{ content: Array<{ type: "text"; text: string }>; structuredContent?: Record<string, unknown>; isError?: boolean }> {
   const tool = TOOLS.find((item) => item.name === name);
   // 길마다 쓸 수 있는 도구가 다르다: only가 web이면 웹 안의 AI만, own이면 커넥터·연결 앱만 부를 수 있다
@@ -2146,7 +2155,7 @@ export async function callTool(name: string, input: unknown, context: ToolContex
     }
     const data = result.data && typeof result.data === "object" && STORED.has(result.data) ? compactSummary(result.data as Summary, name) : result.data;
     const text = data === undefined ? result.text : `${result.text}\n\n${JSON.stringify(data, null, 2)}`;
-    return { content: [{ type: "text", text }], ...(data && typeof data === "object" ? { structuredContent: data as Record<string, unknown> } : {}) };
+    return { content: [{ type: "text", text }], ...(data && typeof data === "object" ? { structuredContent: context.path === "web" ? data as Record<string, unknown> : withToolText(result.text, data as Record<string, unknown>) } : {}) };
   } catch (error) {
     if (error instanceof z.ZodError) return { content: [{ type: "text", text: `입력 형식이 맞지 않아요: ${error.issues.slice(0, 5).map((issue) => `${issue.path.join(".") || "(root)"} ${issue.message}`).join("; ")}` }], isError: true };
     if (error instanceof ToolError || error instanceof BoardError || error instanceof QuotaError || error instanceof Error && /먼저|승인|단계/.test(error.message)) return { content: [{ type: "text", text: error.message }], isError: true };

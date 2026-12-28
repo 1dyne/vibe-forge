@@ -182,7 +182,7 @@ describe("도구와 화면에서 (세 길)", () => {
     expect(project.next).toContain("열린 쪽지가 1개");
     const listed = (await s.call("list_memos", { projectId: s.pid, field: "id" })).structuredContent as { memos: Memo[] };
     expect(listed.memos).toHaveLength(1);
-    expect((await s.call("list_memos", { projectId: s.pid, field: "sw" })).structuredContent).toEqual({ memos: [] });
+    expect((await s.call("list_memos", { projectId: s.pid, field: "sw" })).structuredContent).toEqual({ text: "쪽지가 없어요.", memos: [] });
     await s.call("close_memo", { projectId: s.pid, memoId: listed.memos[0].id, status: "dropped", note: "지금 색이 좋대요" });
     expect((await s.read(s.pid)).memos![0]).toMatchObject({ status: "dropped", note: "지금 색이 좋대요" });
     expect(text(await s.call("jo_my_work", { projectId: s.pid }))).toContain("GND: 모든 부품이 같이 쓰는 기준점이에요");
