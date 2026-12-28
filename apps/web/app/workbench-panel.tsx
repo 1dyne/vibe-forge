@@ -12,6 +12,7 @@ import { workbenchDownloadUrl } from "../lib/workbench";
 import { AGENTS, agentName, workflowFor } from "../lib/workflow";
 import { CircuitView, MockupView, TaskView } from "./artifact-views";
 import { AssemblyView } from "./assembly-view";
+import { wholeByShape } from "../lib/body/plan";
 import { printUrl } from "../lib/shape-mesh";
 import PreciseMockup from "./precise-mockup";
 import CircuitReading from "./circuit-reading";
@@ -133,7 +134,7 @@ function PrintFiles({ project }: { project: LocalProject }) {
   const spec = currentMockup(project);
   if (!spec) return null;
   const parts = housingParts(spec);
-  if (!parts.length) return null;
+  if (!parts.length || wholeByShape(project)) return null; // 몸체를 직접 만든 조각으로 뽑으면 상자로 셈한 파일은 내주지 않는다(lib/workbench.ts)
   const report = checkMockup(spec);
   const notes = printNotes(spec);
   const stem = project.name.replace(/[\\/:*?"<>|\r\n]/g, "-").slice(0, 80) || "project";
