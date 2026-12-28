@@ -41,6 +41,7 @@
 .stepHead h2 { margin: 0; font-size: 19px; line-height: 1.25; font-weight: 700; letter-spacing: -0.01em; }
 .count { margin-left: auto; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .phase { font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 2px 8px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.unitRow { list-style: none; margin: 8px 0 2px; padding: 5px 10px; border-radius: 8px; background: var(--tint, rgba(155, 211, 200, .22)); font-size: 13px; font-weight: 700; }
 .phaseRow { list-style: none; padding: 10px 0 4px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
 .root h2 { word-break: keep-all; text-wrap: balance; }
 /* 다시 보는 카드는 배지가 둘이라 좁은 화면에서 제목이 네 줄로 꺾인다 */

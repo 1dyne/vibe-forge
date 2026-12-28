@@ -9,6 +9,7 @@ import type { LocalProject } from "../project-types";
 import { isWearable } from "../scope";
 import { WIRE_HEX } from "./diagram";
 import type { ComputerRole, GuidePin, GuideStep, StepKind, WireColor } from "./types";
+import { partKind } from "./wiring-words";
 import { computerPlan } from "./computer";
 import { computerStage, DEFAULT_CASE, PI5, type CaseSize, type ComputerView, type Stage, type StageInput } from "../bench/computer-models";
 import { bodyStage } from "./body-stage";
@@ -124,7 +125,7 @@ export const wireHex = (c: WireColor) => WIRE_HEX[c] ?? "#e0b024";
 const BASE = "BASE";
 const anchorOf = (p: GuidePin) => `${p.ref}.${p.pin}`;
 // 이름표는 단계의 글과 같은 말로 쓴다: "ESP32 VIN" (글은 부품의 짧은 이름 + 보드에 인쇄된 핀 이름)
-const pinLine = (p: GuidePin) => (p.lead ? `${p.partName} ${LEAD_KO[p.label.toUpperCase()] ?? p.label} 선` : `${p.partName} ${p.label}`);
+const pinLine = (p: GuidePin) => (p.lead ? `${p.partName} ${LEAD_KO[p.label.toUpperCase()] ?? p.label} 선` : `${p.partName}${/\d$/.test(p.partName) && /^\d/.test(p.label) ? " ·" : ""} ${p.label}`);
 const LEAD_KO: Record<string, string> = { RED: "빨간", 빨강: "빨간", BLK: "검은", BLACK: "검은", 검정: "검은", WHT: "흰", WHITE: "흰", 흰색: "흰", GRN: "초록", GREEN: "초록", 초록: "초록", YEL: "노란", YELLOW: "노란", 노랑: "노란", BLU: "파란", BLUE: "파란", 파랑: "파란" };
 
 /** 컴퓨터 조립의 일 → 3D로 보일 모습. 노트북에서 하는 일은 3D가 아니다 */
@@ -198,7 +199,8 @@ function autoLayout(project: P, usedPins: Map<string, Set<string>>): { base: Bui
   const components = project.build?.blueprint.components ?? [];
   if (!components.length) return null;
   const sized = components.map((c) => {
-    const card = findCard(c.catalogId);
+    // 값만 적힌 저항(330Ω)은 카드가 없어도 저항 모양으로 보인다: 초록 기판이 아니다
+    const card = findCard(c.catalogId) ?? (!c.catalogId && partKind(project, c.ref) === "resistor" ? findCard("resistor") : null);
     // 실제 크기: 부품 카드 → 완성품 형태에 적어 둔 안쪽 부품 치수 → 없으면 어림
     const inner = project.productForm?.internals?.find((i) => i.ref === c.ref)?.size;
     const real = sizeOf(card) ?? (inner && inner[0] > 0 && inner[1] > 0 ? [inner[0], inner[1]] as [number, number] : null);
@@ -215,7 +217,7 @@ function autoLayout(project: P, usedPins: Map<string, Set<string>>): { base: Bui
     const names = [...(usedPins.get(s.c.ref) ?? [])];
     const missing = names.filter((n) => { const cp = resolvePin(s.card, n); return !(cp && cp.xMm != null && cp.yMm != null); });
     const pins = missing.map((name, i) => ({ name, x: ((i + 0.5) * s.w) / missing.length, y: Math.min(2, s.h / 4) }));
-    laid.push({ ref: s.c.ref, label: s.card?.model ?? s.c.valueOrModel ?? s.c.ref, x, y: yy, width: s.w, height: s.h, w: s.w, h: s.h, card: s.card, rough: s.rough, ...(s.c.catalogId ? { catalogId: s.c.catalogId } : {}), ...(pins.length ? { pins } : {}) });
+    laid.push({ ref: s.c.ref, label: (s.card?.id === "resistor" ? s.c.valueOrModel : s.card?.model ?? s.c.valueOrModel) ?? s.c.ref, x, y: yy, width: s.w, height: s.h, w: s.w, h: s.h, card: s.card, rough: s.rough, ...(s.c.catalogId ? { catalogId: s.c.catalogId } : {}), ...(pins.length ? { pins } : {}) });
   };
   for (const b of boards) { put(b, M, y); y += b.h + GAP; boardW = Math.max(boardW, b.w); }
   const colH = Math.max(y - GAP - M, 96);
@@ -243,7 +245,7 @@ function partsFromLayout(laid: Laid[], usedPins: Map<string, Set<string>>, width
     parts.push({
       ref: p.ref, kind: "module", label: p.label,
       about: p.rough ? `${p.label} · 실제 모양이 없어 크기만 맞춘 상자로 보여요` : p.label,
-      spec: { catalogId: p.card?.id, partType: p.card?.type, model: p.card?.model ?? p.label, foot: { x: p.x, y: p.y, w: p.w, h: p.h, rotation: 0 }, pinXY }
+      spec: { catalogId: p.card?.id, partType: p.card?.type, model: p.card?.id === "resistor" ? p.label : p.card?.model ?? p.label, foot: { x: p.x, y: p.y, w: p.w, h: p.h, rotation: 0 }, pinXY }
     });
   }
   return parts;

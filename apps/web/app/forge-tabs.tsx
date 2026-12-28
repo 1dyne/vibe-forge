@@ -33,15 +33,17 @@ import NeedsCard from "./needs-card";
 import PcbCard from "./pcb-card";
 import JoCartCard from "./jo-cart-card";
 import { MockupView } from "./mockup-view";
+import { askFlashGuide } from "./firmware-flash";
 import UploadCard, { CodeMakeCard, LinuxCodeCard } from "./upload-card";
 import { ConceptStage } from "./concept-view";
 import { productConcept } from "../lib/concept";
-import { codeMakeText, codeMaking, needsCodeMake } from "../lib/turn-cost";
+import { perDevice } from "../lib/build-guide/devices";
+import { codeMakeText, unitCodeText, codeMaking, needsCodeMake } from "../lib/turn-cost";
 import { rename } from "../lib/polite";
 import { HELPER_NAME, deviceCodeMade, setupStepName, spaceHasCode, wantsHelper } from "../lib/linux-device";
 import { codeUploaded } from "../lib/build-guide/postpone";
 import { unitsOf } from "../lib/units";
-import { boardCatalogId, hasSketch, starterCodeOnly } from "../lib/firmware-shared";
+import { boardCatalogId, boardFlashFor, hasSketch, starterCodeOnly, unitCodeReady } from "../lib/firmware-shared";
 import { guideIdByName } from "../lib/firmware-guide";
 import { uploadOutline } from "../lib/firmware-steps";
 import { bedLine, type ShapeData, type ShapeState } from "./use-shape";
@@ -249,10 +251,11 @@ function PrintFacts({ data, bed, className }: { data: ShapeData; bed: ReturnType
 }
 
 // ── 준비하기 ────────────────────────────────────────────────────────────────
-export function PrepareSurface({ project, started, shape, codeCost, visitDate, onVisitDate, onBoard, onReload, onKit, onDetail }: {
+export function PrepareSurface({ project, started, shape, codeCost, visitDate, onVisitDate, onBoard, onHave, onReload, onKit, onDetail }: {
   project: LocalProject; started: boolean; shape: ShapeState; /** 코드 만들기의 예상 비용 한 줄 */ codeCost?: string | null;
   /** 현장 구매하러 갈 날짜 (다 주문했어요를 누를 때 함께 적는다) */ visitDate: string; onVisitDate: (date: string) => void;
   onBoard: (body: Record<string, unknown>) => Promise<unknown> | void;
+  /** 살 것을 이미 모두 가지고 있다 */ onHave?: () => void;
   /** 장바구니에서 상품을 바꾼 뒤 프로젝트를 다시 읽는다 */ onReload: () => void;
   /** 도구가 있는지, 납땜을 해 봤는지, 출력을 어디서 할지 적는다 */ onKit: (body: Record<string, unknown>) => void;
   onDetail: (itemId?: string) => void;
@@ -289,7 +292,7 @@ export function PrepareSurface({ project, started, shape, codeCost, visitDate, o
     {(() => { const owned = partsList(project).rows.filter((r) => r.status === "owned"); return carriedRefs(project).size > 0 && owned.length > 0 ? <details className="tab-card owned-sheet"><summary><IconCheck size={17} /><b>있음</b><span className="count">{owned.length}종</span></summary><ul className="sheet-parts">{owned.map((r) => <li key={r.key}><span>{r.name}</span><em>있음</em></li>)}</ul></details> : null; })()}
     <NeedsCard project={project} codeCost={codeCost} />
     {/* 살 것 목록은 하나다: 가게별 장바구니(app/jo-cart-card.tsx). 확장 프로그램이 없으면 가게별 링크로 보인다 */}
-    {left.length > 0 && <div data-call="cart"><JoCartCard projectId={project.id} revision={project.updatedAt} onChange={onReload} /></div>}
+    {left.length > 0 && <div data-call="cart"><JoCartCard projectId={project.id} revision={project.updatedAt} onChange={onReload} />{onHave && <button type="button" className="have-all" onClick={onHave}><IconCheck size={17} />이미 다 있어요</button>}</div>}
     {onsite && <section className="tab-card" aria-label="현장 구매" data-call="visit-date">
       <header><IconPrepare size={18} /><b>현장 구매</b><span className="count">{onsite.lines.length}종</span>{onsite.ordered && <em className="done-mark"><IconCheck /> 적음</em>}</header>
       <label className="date-field"><IconCalendar size={17} /><span>갈 날</span><input type="date" value={onsite.ordered ? onsite.expectedAt ?? "" : visitDate} disabled={onsite.ordered} onChange={(e) => onVisitDate(e.target.value)} /></label>
@@ -370,6 +373,7 @@ export function BuildSurface({ project, started, busy, codeCost = null, onAsk, o
   // 리눅스 컴퓨터(라즈베리 파이)는 USB로 올리지 않는다: 코드 카드가 '코드 보기 · 기기에 넣었어요'로 끝난다
   const linux = unitsOf(project.build?.blueprint).some((u) => u.platform === "linux");
   const code = linux ? deviceCodeMade(project) : (hasSketch(project) && !starterCodeOnly(project)) || spaceHasCode(project);
+  const manyDevices = !linux && !!perDevice(project);
   // 달그락 연결 앱을 돌리는 기기: 넣는 순서는 '달그락 연결 앱 깔기' 단계 하나에 있다. 코드가 있어도 그 단계 안에 들어 있다
   const noCode = linux && wantsHelper(project);
   return <div className="tab-surface">
@@ -378,8 +382,8 @@ export function BuildSurface({ project, started, busy, codeCost = null, onAsk, o
     {/* 작업 목표 · 지금 단계 · 자리 목록 (app/build-guide). 가이드는 서버가 설계에서 바로 만든다 */}
     {/* 코드 올리기는 그 단계의 카드 안에 들어간다. 그 단계가 아닐 때는 목록 아래에 있다 */}
     <BuildTab project={project} projectId={project.id} revision={project.updatedAt} theme="light" onProject={onProject} onAsk={onAsk} onSkipAll={!qaOf(project).enabled && !isComplete(project) ? onBuilt : undefined}
-      uploadPending={uploadPending(project)} uploaded={codeUploaded(project)} codeReady={code} calibrate={hasScale(project) ? <CalibrateCard projectId={project.id} /> : null}
-      flash={noCode ? null : codeMaking(project, busy) || needsCodeMake(!!project.build, code) ? <CodeMakeCard busy={busy} cost={codeCost} linux={linux} here={uploadsHere(project)} outline={uploadOutline(boardCatalogId(project) ?? guideIdByName(project.build?.blueprint.board), uploadsHere(project))} step={setupStepName(project)} onMake={() => onAsk(codeMakeText(linux))} /> : linux ? <LinuxCodeCard project={project} onProject={onProject} onDetail={() => onDetail("document:code")} /> : (project.build || project.codeSpace) ? <UploadCard project={project} onProject={onProject} onAsk={onAsk} onJo={onJo} onCode={() => onDetail("document:code")} onDetail={() => onDetail(project.testPlan ? "document:tests" : "document:code")} /> : null} />
+      uploadPending={uploadPending(project)} uploaded={codeUploaded(project)} codeReady={manyDevices ? (id?: string) => unitCodeReady(project, id) : code} calibrate={hasScale(project) ? <CalibrateCard projectId={project.id} /> : null}
+      flash={manyDevices ? (d) => unitCodeReady(project, d.unitId) && !codeMaking(project, busy) ? <UploadCard key={`${d.unitId}#${d.instance ?? ""}`} device={d} project={project} onProject={onProject} onAsk={onAsk} onJo={onJo} onCode={() => onDetail("document:code")} onDetail={() => { askFlashGuide(project.id, d.unitId, d.instance); onDetail(project.testPlan ? "document:tests" : "document:code"); }} /> : <CodeMakeCard busy={busy} cost={codeCost} device={d.label} here={!!boardFlashFor(boardCatalogId(project, d.unitId))?.browserFlash} outline={uploadOutline(boardCatalogId(project, d.unitId), !!boardFlashFor(boardCatalogId(project, d.unitId))?.browserFlash)} onMake={() => onAsk(unitCodeText(unitsOf(project.build?.blueprint).find((u) => u.id === d.unitId)?.name ?? "이 장치"))} /> : noCode ? null : codeMaking(project, busy) || needsCodeMake(!!project.build, code) ? <CodeMakeCard busy={busy} cost={codeCost} linux={linux} here={uploadsHere(project)} outline={uploadOutline(boardCatalogId(project) ?? guideIdByName(project.build?.blueprint.board), uploadsHere(project))} step={setupStepName(project)} onMake={() => onAsk(codeMakeText(linux))} /> : linux ? <LinuxCodeCard project={project} onProject={onProject} onDetail={() => onDetail("document:code")} /> : (project.build || project.codeSpace) ? <UploadCard project={project} onProject={onProject} onAsk={onAsk} onJo={onJo} onCode={() => onDetail("document:code")} onDetail={() => onDetail(project.testPlan ? "document:tests" : "document:code")} /> : null} />
   </div>;
 }
 

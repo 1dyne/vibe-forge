@@ -1,4 +1,5 @@
 "use client";
+import { currentMockup } from "../lib/shape/current";
 import { docName } from "./docs-panel";
 import { plainChecks } from "../lib/check-plain";
 import { checkMockup } from "../lib/mockup";
@@ -55,6 +56,7 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
   /** 작업 카드·배송 기록처럼 작업대(board)에 사람이 직접 적는 일 */ onBoard?: (body: Record<string, unknown>) => Promise<void> | void;
 }) {
   const item = items.find(i => i.id === selected) ?? items[0];
+  const mockup = project ? currentMockup(project) : undefined;
   const [sourceItem, setSourceItem] = useState<string | null>(null);
   const tabs = useRef<HTMLDivElement>(null);
   useEffect(() => { tabs.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [item?.id]);
@@ -92,7 +94,7 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
           </details></>; })()}</>}
         {item.kind === "circuit" && project.build && <CircuitReading blueprint={project.build.blueprint} />}
         {item.kind === "circuit" && project.build && <DesignChecksView project={project} which={["wiring"]} />}
-        {item.kind === "mockup" && project.preciseMockup && <><div className="artifact-title"><span className="pill">정밀 목업</span><h3>{project.preciseMockup.title}</h3></div><p className="pm-summary">{project.preciseMockup.summary}</p><PreciseMockup spec={project.preciseMockup} /><PrintFiles project={project} /><DesignChecksView project={project} which={["print"]} /></>}
+        {item.kind === "mockup" && mockup && <><div className="artifact-title"><span className="pill">정밀 목업</span><h3>{mockup.title}</h3></div><p className="pm-summary">{mockup.summary}</p><PreciseMockup spec={mockup} /><PrintFiles project={project} /><DesignChecksView project={project} which={["print"]} /></>}
         {item.kind === "finish" && project.designFinish && <FinishView project={project} onAction={onAction} busy={busy} />}
         {item.kind === "product" && project.productForm && <><div className="artifact-title"><span className="pill">{project.productForm.partsOnly ? "부품 배치 (임시)" : "완성품 미리보기"}</span><h3>{project.name}</h3></div><HousingBanner project={project} onAction={onAction} busy={busy} /><MockupView blueprint={project.build?.blueprint ?? { title: project.name, board: "", supplyVoltage: 5, components: [], nets: [], enclosure: { widthMm: 40, depthMm: 40, heightMm: 40, wallMm: 2 }, firmware: { platform: "arduino", behavior: "", pinAssignments: [], loopSteps: [] }, assumptions: [], humanChecks: [] }} form={project.productForm} /><HousingDecide project={project} /></>}
         {item.kind === "reference" && <ReferenceView project={project} onProject={onProject} connectorOnly={connectorOnly} />}
@@ -125,7 +127,7 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
 
 // 정밀 목업에서 바로 나오는 출력용 파일. 검사에 실패한 채로 뽑지 않게 먼저 알린다.
 function PrintFiles({ project }: { project: LocalProject }) {
-  const spec = project.preciseMockup;
+  const spec = currentMockup(project);
   if (!spec) return null;
   const parts = housingParts(spec);
   if (!parts.length) return null;

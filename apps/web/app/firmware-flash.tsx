@@ -84,6 +84,10 @@ function ExpectCard({ c, lines, onAction, busy }: { c: TestCase; lines: string[]
 const SECRET_ORDER = (found: SecretSlot[]) => found.filter((slot, i) => found.findIndex((x) => x.id === slot.id) === i);
 const HOW: Record<string, string> = { web: "이 화면에서", ide: "Arduino IDE로", helper: "연결 앱이 내 컴퓨터에서 (연결 앱 창에서 허락)", copy: "파일을 옮겨서" };
 
+/** 만들기 카드에서 '직접 올리는 법'을 누른 장치. 긴 안내가 그 장치로 열린다 */
+let asked: { projectId: string; unitId?: string; instance?: string } | null = null;
+export const askFlashGuide = (projectId: string, unitId?: string, instance?: string) => { asked = { projectId, unitId, instance }; window.dispatchEvent(new Event("dalgrak:flash-guide")); };
+
 /** 장치가 여럿이면 장치를 고르게 하고, 고른 장치에 맞는 올리는 길을 보여 준다 */
 export function FirmwareFlash({ project, onAction, busy }: { project: LocalProject; onAction: Act; busy: boolean }) {
   const blueprint = project.build?.blueprint;
@@ -91,6 +95,10 @@ export function FirmwareFlash({ project, onAction, busy }: { project: LocalProje
   const units = useMemo(() => unitsOf(blueprint), [blueprint]);
   const [picked, setPicked] = useState<string | null>(null);
   const [one, setOne] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const take = () => { const a = asked; if (a?.projectId !== project.id || !a.unitId) return; asked = null; setPicked(a.unitId); if (a.instance) setOne((o) => ({ ...o, [a.unitId!]: a.instance! })); };
+    take(); window.addEventListener("dalgrak:flash-guide", take); return () => window.removeEventListener("dalgrak:flash-guide", take);
+  }, [project.id]);
   const unit = units.find((u) => u.id === picked) ?? units[0] ?? null;
   if (!unit || (!split && unit.platform === "arduino")) return <FlashOne project={project} onAction={onAction} busy={busy} unit={null} instance={null} />;
   const instance = unit.count > 1 ? (one[unit.id] ?? unit.instances[0]?.id ?? null) : null;

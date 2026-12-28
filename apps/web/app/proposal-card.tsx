@@ -1,7 +1,7 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { LocalProject } from "../lib/project-types";
-import { PROPOSAL_APPROVE, PROPOSAL_CALL, PROPOSAL_TALK, pendingProposals, proposalCard } from "../lib/revision";
+import { PROPOSAL_APPROVE, PROPOSAL_CALL, PROPOSAL_TALK, liveProposals, proposalCard } from "../lib/revision";
 import { approveNextLine, type CostStatus } from "../lib/turn-cost";
 import { IconBuild, IconCheck, IconPrepare, IconSwap, IconTry } from "./icons";
 
@@ -17,7 +17,7 @@ export default function ProposalCards({ project, busy, cost, onProject, onApprov
 }) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
-  const pending = pendingProposals(project);
+  const pending = useMemo(() => liveProposals(project).filter((p) => p.status === "proposed"), [project]);
   if (!pending.length) return null;
   async function approve(id: string, title: string, follow: boolean) {
     if (sending) return;
@@ -35,10 +35,10 @@ export default function ProposalCards({ project, busy, cost, onProject, onApprov
     <header><IconSwap size={18} /><b>{PROPOSAL_CALL}</b></header>
     <p className="proposal-title">{card.title}</p>
     <dl className="proposal-rows">
-      <div><dt><IconSwap size={15} /> 바뀌는 것</dt><dd>{card.changes.length ? <ul>{card.changes.map((t) => <li key={t}>{t}</li>)}</ul> : "없음"}</dd></div>
-      <div><dt><IconPrepare size={15} /> 살 것</dt><dd>{card.buy.length ? <ul>{card.buy.map((t) => <li key={t}>{t}</li>)}{card.cost && <li className="is-note">{card.cost}</li>}</ul> : "없음 · 가진 것 그대로"}</dd></div>
-      <div><dt><IconBuild size={15} /> 다시 할 것</dt><dd>{card.redo.length ? <ul>{card.redo.map((t) => <li key={t}>{t}</li>)}</ul> : "없음"}</dd></div>
-      <div><dt><IconTry size={15} /> 시험할 것</dt><dd>{card.test.length ? <ul>{card.test.map((t) => <li key={t}>{t}</li>)}</ul> : "없음"}</dd></div>
+      <div><dt><IconSwap size={15} /> 바뀌는 것</dt><dd>{card.changes.length ? <ul>{card.changes.map((t, i) => <li key={`${i}:${t}`}>{t}</li>)}</ul> : "없음"}</dd></div>
+      <div><dt><IconPrepare size={15} /> 살 것</dt><dd>{card.buy.length ? <ul>{card.buy.map((t, i) => <li key={`${i}:${t}`}>{t}</li>)}{card.cost && <li className="is-note">{card.cost}</li>}</ul> : "없음 · 가진 것 그대로"}</dd></div>
+      <div><dt><IconBuild size={15} /> 다시 할 것</dt><dd>{card.redo.length ? <ul>{card.redo.map((t, i) => <li key={`${i}:${t}`}>{t}</li>)}</ul> : "없음"}</dd></div>
+      <div><dt><IconTry size={15} /> 시험할 것</dt><dd>{card.test.length ? <ul>{card.test.map((t, i) => <li key={`${i}:${t}`}>{t}</li>)}</ul> : "없음"}</dd></div>
     </dl>
     {/* 승인하면 무엇이 일어나고 얼마가 드는지: 누르기 전에 보인다 */}
     <p className="proposal-next">{next.line}</p>

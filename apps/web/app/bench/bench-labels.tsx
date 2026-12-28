@@ -25,7 +25,7 @@ const sizeOf = (l: BenchLabel) => ({ w: Math.ceil(Math.max(...l.lines.map(textW)
 
 type Frame = { layout: Layout; labels: BenchLabel[]; points: Array<[number, number]>; band: Rect; inset: Rect | null; insetAt: [number, number] | null };
 
-export default function BenchLabels({ api, labels, band, hidden, section }: { api: BenchApi | null; labels: BenchLabel[]; band: Rect; hidden?: boolean; section?: SectionView | null }) {
+export default function BenchLabels({ api, labels, band, hidden, section, reserve }: { api: BenchApi | null; labels: BenchLabel[]; band: Rect; hidden?: boolean; section?: SectionView | null; /** 그림 위의 단추 자리: 이름표를 놓지 않는다 */ reserve?: Rect[] }) {
   const [frame, setFrame] = useState<Frame | null>(null);
   const last = useRef("");
   useEffect(() => {
@@ -38,13 +38,13 @@ export default function BenchLabels({ api, labels, band, hidden, section }: { ap
       const insetAt = section ? sc.at[labels.length] ?? null : null;
       const items = labels.flatMap((l, i) => { const p = sc.at[i]; return p ? [{ id: l.id, ax: p[0], ay: p[1], priority: l.priority, ...sizeOf(l) }] : []; });
       // 같은 자리면 다시 풀지 않는다 (흔들림·계산 줄이기)
-      const key = items.map((i) => `${i.id}@${Math.round(i.ax / 2)},${Math.round(i.ay / 2)}`).join("|") + `|${band.x},${band.y},${band.w},${band.h}|${section?.spec.kind ?? ""}|${insetAt?.map((v) => Math.round(v / 2)).join(",") ?? ""}`;
+      const key = items.map((i) => `${i.id}@${Math.round(i.ax / 2)},${Math.round(i.ay / 2)}`).join("|") + `|${band.x},${band.y},${band.w},${band.h}|${(reserve ?? []).map((r) => `${r.x},${r.w}`).join(";")}|${section?.spec.kind ?? ""}|${insetAt?.map((v) => Math.round(v / 2)).join(",") ?? ""}`;
       if (key === last.current) return;
       last.current = key;
       // 단면 확대창은 띠가 충분히 클 때만 (작으면 라벨이 먼저다)
       const inset = section && band.h >= SECTION_H + 40 ? pickCorner(band, SECTION_W, SECTION_H, [...sc.points, ...items.map((i) => [i.ax, i.ay] as [number, number])]) : null;
       const layout = layoutLabels(items, band, sc.points, sc.soft, {
-        reserve: inset ? [inset] : [],
+        reserve: [...(reserve ?? []), ...(inset ? [inset] : [])],
         lineH: 20,
         legendW: (ids) => Math.max(...ids.map((id, n) => { const l = labels.find((x) => x.id === id)!; return textW(`${n + 1}  ${l.lines.join(" ")}`); })) + 18
       });
@@ -52,7 +52,7 @@ export default function BenchLabels({ api, labels, band, hidden, section }: { ap
     };
     tick();
     return () => { alive = false; cancelAnimationFrame(raf); };
-  }, [api, labels, band, hidden, section?.spec]);
+  }, [api, labels, band, hidden, section?.spec, reserve]);
 
   // 캡처 시트가 읽는 검수 숫자
   useEffect(() => {

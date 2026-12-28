@@ -1,4 +1,5 @@
 import { DATA_CABLE, usbPort } from "./build-guide/finish";
+import { flashedAt } from "./build-guide/devices";
 import { viewBuildGuide } from "./build-guide/guide";
 import { codePostponed, stepFinished } from "./build-guide/postpone";
 import { isShopSource, priceKRW } from "./cart-shops";
@@ -160,7 +161,7 @@ export function buildProgress(project: LocalProject): BuildProgress | null {
   const record = project.buildGuide;
   if (!record?.guide.steps.length) return null;
   const steps = effectiveSteps(record.guide, record.state);
-  const postponed = codePostponed(project), done = steps.filter((s) => stepFinished(s, record.state.results[s.id]?.status, postponed)).length;
+  const postponed = codePostponed(project), done = steps.filter((s) => stepFinished(s, record.state.results[s.id]?.status, postponed, project)).length;
   // 미룬 단계를 건너뛰고 뒤의 것을 했으면 '한 수 + 1'은 지금 단계의 번호가 아니다. 카드와 같은 번호를 쓴다
   const view = postponed ? viewBuildGuide(project) : null, at = view?.state === "ready" ? view.current?.step.number : undefined;
   return { done, total: steps.length, finished: done >= steps.length, ...(at ? { at } : {}) };
@@ -170,7 +171,8 @@ export function buildProgress(project: LocalProject): BuildProgress | null {
 export function uploadPending(project: LocalProject): boolean {
   const record = project.buildGuide;
   if (!record?.guide.steps.some((s) => s.kind === "flash") || !hasSketch(project)) return false;
-  return !firmwareOf(project).flashes.some((f) => f.ok);
+  // 장치가 여럿이면 한 대라도 안 올렸으면 남은 것이다
+  return record.guide.steps.some((s) => s.kind === "flash" && !flashedAt(project, s.id));
 }
 
 // ── 도구: 사기 전에 무엇이 필요한지 ─────────────────────────────────────────

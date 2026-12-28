@@ -85,7 +85,13 @@ const norm = (value: string) => value.toLowerCase().replace(/[\s()·\-_/.,]+/g, 
 const partName = (c: CircuitComponent) => `${c.ref} ${c.valueOrModel}`;
 const PURCHASE: Record<string, string> = { ordered: "주문한", received: "받은" };
 
-type Project = Pick<LocalProject, "build" | "productForm" | "preciseMockup" | "housing" | "assembly" | "buildPlan" | "workflow" | "assemblyReports" | "testPlan"> & Partial<Pick<LocalProject, "existingDevice">>;
+const sizeWord = (s: readonly number[]) => `${s.map((v) => Math.round(v * 10) / 10).join("×")}mm`;
+/** 값만 적힌 이름(10kΩ, 100nF): 이름만으로는 무엇인지 모른다 */
+const VALUE_ONLY = /^\s*[\d.]+\s*(?:[kKMmunpµμ]?\s*(?:Ω|ohm|옴|R|F|H|V|A|W)|[kKM])\s*$/i;
+/** 다른 부품으로 바뀌었는가. 모델 이름이 같으면 갈래(type)를 다르게 적었을 뿐인 같은 부품이다: 다시 사라고 하지 않는다 */
+const otherPart = (was: CircuitComponent, c: CircuitComponent): boolean => was.valueOrModel !== c.valueOrModel || (!!was.catalogId && !!c.catalogId ? was.catalogId !== c.catalogId : was.type !== c.type && VALUE_ONLY.test(c.valueOrModel));
+
+type Project = Pick<LocalProject, "shapeRecord" | "build" | "productForm" | "preciseMockup" | "housing" | "assembly" | "buildPlan" | "workflow" | "assemblyReports" | "testPlan"> & Partial<Pick<LocalProject, "existingDevice">>;
 
 /** 설계도의 모듈 가격에서 부품 값을 찾는다. 이름이 서로를 포함할 때만 같은 부품으로 본다. 못 찾으면 null(모름) */
 function priceOf(project: Project, component: CircuitComponent): number | null {
@@ -125,7 +131,7 @@ export function computeImpact(project: Project, changes: RevisionChanges, asWire
     for (const c of after.components) {
       const was = old.get(c.ref);
       if (!was) { impact.parts.added.push(partName(c)); touchedRefs.add(c.ref); addCost(c); if (isLoadCell(c)) loadCellNotes.push(...swapNotes(undefined, c)); }
-      else if (was.valueOrModel !== c.valueOrModel || was.type !== c.type) { impact.parts.swapped.push(`${c.ref}: ${was.valueOrModel} → ${c.valueOrModel}`); touchedRefs.add(c.ref); addCost(c); dropped(was); if (isLoadCell(c)) loadCellNotes.push(...swapNotes(was, c)); }
+      else if (otherPart(was, c)) { impact.parts.swapped.push(`${c.ref}: ${was.valueOrModel} → ${c.valueOrModel}`); touchedRefs.add(c.ref); addCost(c); dropped(was); if (isLoadCell(c)) loadCellNotes.push(...swapNotes(was, c)); }
       else if ((was.connection ?? "") !== (c.connection ?? "")) { impact.changes.push(`${partName(c)}의 연결 방식이 바뀌어요`); touchedRefs.add(c.ref); }
     }
     for (const c of before.components) if (!next.has(c.ref)) { impact.parts.removed.push(partName(c)); touchedRefs.add(c.ref); dropped(c); }
@@ -147,7 +153,7 @@ export function computeImpact(project: Project, changes: RevisionChanges, asWire
 
     // 손으로 다시 이을 선의 수: 갈래마다, 바꾸는 부품의 핀과 자리가 바뀐 핀 가운데 보드 쪽이 아닌 것을 센다(선 하나의 양 끝을 두 번 세지 않는다)
     const boards = new Set([...before.components, ...after.components].filter((c) => c.type === "board" || findCard(c.catalogId)?.type === "board").map((c) => c.ref));
-    const swappedRefs = new Set(after.components.filter((c) => { const was = old.get(c.ref); return !was || was.valueOrModel !== c.valueOrModel || was.type !== c.type; }).map((c) => c.ref));
+    const swappedRefs = new Set(after.components.filter((c) => { const was = old.get(c.ref); return !was || otherPart(was, c); }).map((c) => c.ref));
     let wires = 0;
     for (const net of after.nets) {
       const hit = net.members.filter((m) => touchedPins.has(m) || swappedRefs.has(m.split(".")[0]));
@@ -184,7 +190,7 @@ export function computeImpact(project: Project, changes: RevisionChanges, asWire
       const scalePart = (c: CircuitComponent) => partKinds(findCard(c.catalogId)).some((k) => k === "loadcell-adc" || k === "loadcell");
       const measuring = (c: CircuitComponent) => findCard(c.catalogId)?.type === "sensor" || scalePart(c);
       const all = [...before.components, ...after.components];
-      const hit = [...new Map(all.filter((c) => moved.has(c.ref) && measuring(c)).map((c) => [c.ref, c])).values()];
+      const hit = [...new Map(all.filter((c) => moved.has(c.ref) && next.has(c.ref) && measuring(c)).map((c) => [c.ref, c])).values()];
       if (hit.length || (all.some(scalePart) && before.supplyVoltage !== after.supplyVoltage)) {
         const names = hit.length ? hit.map(partName).join(", ") : "전원 전압";
         impact.changes.push(`재는 값이 달라질 수 있어요(${names}). 다시 보정해야 해요`);
@@ -232,7 +238,8 @@ export function computeImpact(project: Project, changes: RevisionChanges, asWire
     const next = changes.productForm;
     const shapeChanged = new Set<number>();
     for (let i = 0; i < Math.max(form?.shape.length ?? 0, next.shape.length); i++) if (!same(form?.shape[i], next.shape[i])) shapeChanged.add(i);
-    for (const i of shapeChanged) impact.changes.push(next.shape[i] ? `겉모양 「${next.shape[i].name}」의 크기나 자리가 바뀌어요` : `겉모양 「${form!.shape[i].name}」이(가) 없어져요`);
+    for (const i of shapeChanged) impact.changes.push(next.shape[i] ? `겉모양 「${next.shape[i].name}」${form?.shape[i] && !same(form.shape[i].size, next.shape[i].size) ? `: ${sizeWord(form.shape[i].size)} → ${sizeWord(next.shape[i].size)}` : "의 자리나 색이 바뀌어요"}` : `겉모양 「${form!.shape[i].name}」이(가) 없어져요`);
+    if (shapeChanged.size && !changes.preciseMockup && (project.preciseMockup || project.shapeRecord)) impact.changes.push("지금까지의 정밀 목업은 옛 크기라 화면과 출력 파일에 쓰지 않아요");
     const featuresChanged = !same(form?.features, next.features);
     const internalsChanged = !same(form?.internals, next.internals);
     if (featuresChanged) impact.changes.push("겉에 보이는 구멍·버튼·화면의 자리가 바뀌어요");
@@ -410,6 +417,11 @@ export function rejectProposal(project: LocalProject, proposalId: string, now: s
   const rejected: RevisionProposal = { ...proposal, status: "rejected", decidedAt: now };
   project.revision = { proposals: state.proposals.map((p) => (p.id === proposalId ? rejected : p)) };
   return rejected;
+}
+
+/** 화면과 도구에 보일 수정안: 승인을 기다리는 것은 지금 설계와 다시 견준다(예전에 잘못 셈한 '바뀌는 것·살 것'이 기록에 남아 있어도 그대로 보이지 않는다) */
+export function liveProposals(project: LocalProject): RevisionProposal[] {
+  return revisionOf(project).proposals.map((p) => { if (p.status !== "proposed" || !p.changes) return p; try { return { ...p, impact: computeImpact(project, p.changes, p.asWired) }; } catch { return p; } });
 }
 
 /** 화면과 도구 응답에 내보낼 때는 통째 값(새 빌드, 예전 빌드)을 빼고 요약만 준다 */

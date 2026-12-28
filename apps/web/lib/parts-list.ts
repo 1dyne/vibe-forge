@@ -125,6 +125,8 @@ function likest<T>(name: string, pool: T[], nameOf: (item: T) => string | string
   return top >= LIKE_ENOUGH ? best : undefined;
 }
 
+/** 이름에 적어 둔 "(보유)": 이미 가진 것이다 */
+const HAVE_IT = /\(\s*보유[^)]*\)/;
 export function partsList(project: LocalProject): PartsList {
   const workflow = workflowFor(project);
   const sources = workflow.partSources ?? {};
@@ -161,9 +163,10 @@ export function partsList(project: LocalProject): PartsList {
       mine.forEach((m) => matched.add(m));
       const d = byLabel(c.valueOrModel, c.ref);
       const bought = workflow.purchases[c.ref];
-      const status: PartStatus = line.verdict === "owned" ? "owned" : bought && bought !== "needed" ? bought : deliveryStatus(d) ?? "needed";
+      const mineToo = HAVE_IT.test(c.valueOrModel) || !!plan && HAVE_IT.test(plan.part);
+      const status: PartStatus = line.verdict === "owned" || mineToo ? "owned" : bought && bought !== "needed" ? bought : deliveryStatus(d) ?? "needed";
       if (sources[c.ref]?.length) used.add(c.ref);
-      return { key: c.ref, ref: c.ref, name: c.valueOrModel, use: c.reason, need: line.need, have: line.have, buy: line.verdict === "owned" ? 0 : line.buy, unitKRW: mine.length > 1 ? (mine.some((m) => m.estPriceKRW == null) ? null : mine.reduce((sum, m) => sum + (m.estPriceKRW ?? 0) * (m.qty ?? 1), 0)) : plan?.estPriceKRW ?? null, where: plan?.whereToBuy ?? "", search: plan?.searchKeyword ?? "", sources: sources[c.ref] ?? [], status,
+      return { key: c.ref, ref: c.ref, name: c.valueOrModel, use: c.reason, need: line.need, have: line.have, buy: line.verdict === "owned" || mineToo ? 0 : line.buy, unitKRW: mine.length > 1 ? (mine.some((m) => m.estPriceKRW == null) ? null : mine.reduce((sum, m) => sum + (m.estPriceKRW ?? 0) * (m.qty ?? 1), 0)) : plan?.estPriceKRW ?? null, where: plan?.whereToBuy ?? "", search: plan?.searchKeyword ?? "", sources: sources[c.ref] ?? [], status,
         ...(builtIn.has(c.ref) ? { builtInto: builtIn.get(c.ref)!.host } : {}),
         ...(line.owned?.certainty === "name" ? { ownedMaybe: line.owned.part.name } : {}),
         when: { verdict: line.verdict, label: SOURCING_LABEL[line.verdict], reason: line.reason }, ...(d?.expectedAt ? { expectedAt: d.expectedAt } : {}) };
@@ -198,8 +201,16 @@ export function partsList(project: LocalProject): PartsList {
   }
   // 회로에는 없지만 설계도가 사라고 한 것(전원 어댑터, 케이블, 전선, 기판, 몸체 재료)도 살 것이다. 빠뜨리지 않는다.
   if (stage === "circuit") {
+    // 승인한 수정안으로 회로에서 뺀 부품은 설계도의 옛 줄에 남아 있어도 살 것이 아니다
+    const now = new Set((project.build?.blueprint.components ?? []).map((c) => c.ref)), planned = project.buildPlan?.updatedAt ?? "";
+    const gone = (project.revision?.proposals ?? []).filter((p) => p.status === "approved" && (p.decidedAt ?? "") > planned).flatMap((p) => p.previous?.build?.blueprint.components ?? []).filter((c) => !now.has(c.ref));
+    // 이름의 맨 앞 모델 이름("FSR 402 호환품"과 "FSR 402 호환 압력 센서")
+    const head = (name: string) => (/^[A-Za-z][A-Za-z0-9-]*(?:\s+\d[A-Za-z0-9-]*)?/.exec(name)?.[0] ?? "").toLowerCase().replace(/^[a-z]{1,2}$/, "");
     modules.forEach((m, i) => {
       if (matched.has(m)) return;
+      if (gone.some((c) => samePart(c.valueOrModel, m.part) || likest(c.valueOrModel, [m], (x) => x.part) || (head(c.valueOrModel) !== "" && head(c.valueOrModel) === head(m.part)))) return;
+      // 이름에 '(보유)'라고 적어 둔 것은 이미 가진 것이다
+      if (HAVE_IT.test(m.part)) { rows.push({ key: `plan-${i}`, name: m.part.replace(/\s*\(\s*보유[^)]*\)/, "").trim(), use: m.function, need: m.qty ?? 1, have: m.qty ?? 1, buy: 0, unitKRW: null, where: "", search: "", sources: [], status: "owned" }); return; }
       const d = byLabel(m.part);
       rows.push({ key: `plan-${i}`, name: m.part, use: m.function, need: m.qty ?? 1, have: 0, buy: m.qty ?? 1, unitKRW: m.estPriceKRW, where: m.whereToBuy, search: m.searchKeyword, sources: sources[planSourceKey(m.part)] ?? [], status: deliveryStatus(d) ?? "needed", ...(d?.expectedAt ? { expectedAt: d.expectedAt } : {}) });
       if (sources[planSourceKey(m.part)]?.length) used.add(planSourceKey(m.part));

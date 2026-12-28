@@ -1,3 +1,4 @@
+import { baseId } from "./devices";
 import { pieceCount } from "./print-estimate";
 import type { BuildSession, GuideStep, Outcome, PrintJob, SessionTrack } from "./types";
 
@@ -99,9 +100,9 @@ export function outcomeOf(steps: GuideStep[], jobs: PrintJob[], printFinishes: b
     return [role("verify") || role("setup") ? { icon: "code", text: "설정한 컴퓨터" } : role("login") || role("power") ? { icon: "power", text: "켜지는 컴퓨터" } : { icon: "device", text: "조립한 컴퓨터" }];
   }
   const wired = has((s) => s.kind === "solder" || s.kind === "wire" || (s.kind === "place" && s.origin !== "housing"));
-  const powered = has((s) => s.id === "check:power-on");
+  const powered = has((s) => baseId(s.id) === "check:power-on");
   const flashed = has((s) => s.kind === "flash");
-  const works = has((s) => s.id === "check:together" || s.id.startsWith("test:"));
+  const works = has((s) => baseId(s.id) === "check:together" || s.id.startsWith("test:"));
   if (works) out.push({ icon: "code", text: "동작하는 회로" });
   else if (flashed) out.push({ icon: "code", text: "코드 올린 회로" });
   else if (powered) out.push({ icon: "power", text: "켜지는 회로" });

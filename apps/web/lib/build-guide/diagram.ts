@@ -114,11 +114,13 @@ function printDiagram(step: GuideStep, jobs: PrintJob[]): string {
   if (sized.length) {
     const totalW = sized.reduce((sum, j) => sum + j.sizeMm![0], 0), maxH = Math.max(...sized.map((j) => j.sizeMm![1]));
     const scale = Math.min((bed.w - 20 - (sized.length - 1) * 8) / totalW, (bed.h - 36) / maxH);
-    let x = bed.x + (bed.w - (totalW * scale + (sized.length - 1) * 8)) / 2;
+    let x = bed.x + (bed.w - (totalW * scale + (sized.length - 1) * 8)) / 2, last = -99, up = false;
     for (const job of sized) {
       const w = job.sizeMm![0] * scale, h = job.sizeMm![1] * scale;
       const y = bed.y + (bed.h - 14 - h) / 2;
-      body += `<rect class="chip" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" data-region="${esc(job.regionId)}"/><text class="dim" x="${(x + w / 2).toFixed(1)}" y="${bed.y + bed.h - 6}" text-anchor="middle">${esc(clip(job.name, 6))}</text>`;
+      // 작은 조각이 나란하면 이름이 겹친다: 한 줄 올려 쓴다
+      const mid = x + w / 2; up = !up && mid - last < 62; last = mid;
+      body += `<rect class="chip" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" data-region="${esc(job.regionId)}"/><text class="dim" x="${(x + w / 2).toFixed(1)}" y="${bed.y + bed.h - (up ? 18 : 6)}" text-anchor="middle">${esc(clip(job.name, 6))}</text>`;
       x += w + 8;
     }
     const big = [...sized].sort((a, b) => b.sizeMm![0] * b.sizeMm![1] - a.sizeMm![0] * a.sizeMm![1])[0];

@@ -66,21 +66,32 @@ export function checkProductForm(form: Pick<ProductForm, "shape" | "internals">)
   }
 
   // 외형 밖으로 나가는 부품. 외형은 여러 도형의 합이므로 가장 바깥 범위와 견준다.
+  // 몸체가 여럿(손에 쥐는 것과 받침)이면 그 부품이 들어 있는 몸체하고만 견준다: 옆 몸체가 커도 이 몸체에 들어가는 것은 아니다.
   if (form.shape.length) {
-    const lo = [Infinity, Infinity, Infinity]; const hi = [-Infinity, -Infinity, -Infinity];
-    for (const s of form.shape) {
-      const b: Box = { min: [s.position[0] - s.size[0] / 2, s.position[1] - s.size[1] / 2, s.position[2]], max: [s.position[0] + s.size[0] / 2, s.position[1] + s.size[1] / 2, s.position[2] + s.size[2]] };
-      for (const i of [0, 1, 2]) { lo[i] = Math.min(lo[i], b.min[i]); hi[i] = Math.max(hi[i], b.max[i]); }
-    }
-    const names = ["좌우", "앞뒤", "높이"];
+    const names = ["좌우", "앞뒤", "높이"], groups = bodyBoxes(form.shape);
     for (const part of parts) {
-      const b = boxOf(part);
-      const over = [0, 1, 2].map((i) => Math.max(lo[i] - b.min[i], b.max[i] - hi[i]));
-      const worst = Math.max(...over);
-      if (worst > 1) out.push({ severity: "blocked", code: "outside", refs: [part.ref], message: `${part.ref}가 외형 밖으로 ${mm(worst)} 나가요 (${names[over.indexOf(worst)]} 방향). 외형을 키우거나 부품을 안쪽으로 옮겨주세요.` });
+      const b = boxOf(part), outOf = (g: Box) => [0, 1, 2].map((i) => Math.max(g.min[i] - b.min[i], b.max[i] - g.max[i]));
+      // 부품의 가운데에서 가장 가까운 몸체(평면에서)
+      const away = (g: Box) => Math.hypot(...[0, 1].map((i) => { const c = (b.min[i] + b.max[i]) / 2; return Math.max(g.min[i] - c, 0, c - g.max[i]); }));
+      const home = groups.reduce((best, g) => (away(g) < away(best) - 0.01 ? g : best)), over = outOf(home), worst = Math.max(...over);
+      if (worst <= 1) continue;
+      const own = [...part.size].sort((x, y) => y - x), room = [0, 1, 2].map((i) => home.max[i] - home.min[i]).sort((x, y) => y - x), long = own.findIndex((v, i) => v > room[i]);
+      const never = long >= 0 ? ` ${mm(own[0])}×${mm(own[1])}×${mm(own[2])} 부품이라 돌려 놓아도 이 외형(${room.map((v) => mm(v)).join("×")})에는 들어가지 않아요. 외형을 키우거나 더 작은 부품으로 바꿔야 해요.` : " 외형을 키우거나 부품을 안쪽으로 옮겨주세요.";
+      out.push({ severity: "blocked", code: "outside", refs: [part.ref], message: `${part.ref}가 외형 밖으로 ${mm(worst)} 나가요 (${names[over.indexOf(worst)]} 방향).${never}` });
     }
   }
   return out;
+}
+
+/** 서로 닿은(2mm 안) 도형끼리 묶은 몸체의 범위. 떨어져 있는 몸체는 따로 센다 */
+function bodyBoxes(shape: ProductForm["shape"]): Box[] {
+  const boxes = shape.map((s): Box => ({ min: [s.position[0] - s.size[0] / 2, s.position[1] - s.size[1] / 2, s.position[2]], max: [s.position[0] + s.size[0] / 2, s.position[1] + s.size[1] / 2, s.position[2] + s.size[2]] }));
+  const near = (a: Box, b: Box) => [0, 1, 2].every((i) => a.min[i] <= b.max[i] + 2 && b.min[i] <= a.max[i] + 2);
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) if (near(boxes[i], boxes[j])) {
+    boxes[i] = { min: [0, 1, 2].map((k) => Math.min(boxes[i].min[k], boxes[j].min[k])) as Box["min"], max: [0, 1, 2].map((k) => Math.max(boxes[i].max[k], boxes[j].max[k])) as Box["max"] };
+    boxes.splice(j, 1); i = -1; break;
+  }
+  return boxes;
 }
 
 /** 모델과 사람이 "내가 생각한 자리가 맞나"를 말로 되읽을 수 있게 한 줄씩 푼다. 좌우가 뒤집힌 배치를 잡는 용도. */

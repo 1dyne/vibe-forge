@@ -1,3 +1,4 @@
+import { currentMockup } from "./shape/current";
 import type { BuildPlan, LocalProject } from "./project-types";
 import { hasParts, partsHtml } from "./parts-list";
 import { moduleLineKRW } from "./plan-cost";
@@ -81,9 +82,10 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
   // 설계 정리: 저장된 설계가 하나라도 있으면 맨 앞에 놓인다. 대화 옆에서 제자리에서 바뀌는 문서 한 장이다. lib/design-doc.ts
   if (hasDesignData(project)) items.push({ id: DOC_ITEM_ID, filename: `${stem}-설계 정리.md`, kind: "design", mimeType: "text/markdown; charset=utf-8", content: designDocMarkdown(project) });
   if (project.concepts?.length) items.push({ id: CONCEPT_ITEM_ID, filename: `${stem}-스케치.md`, kind: "concept", mimeType: "text/markdown; charset=utf-8", content: `${conceptMarkdown(project.name, project.concepts)}\n<!-- ${project.concepts.map((c) => `${c.id}@${c.createdAt}`).join(" ")} -->\n` });
-  if (project.preciseMockup) items.push({ id: "document:mockup", filename: `${stem}-정밀목업.json`, kind: "mockup", mimeType: "application/json; charset=utf-8", content: JSON.stringify(project.preciseMockup, null, 2) });
-  if (project.preciseMockup && opts.files && gateOpen && housingParts(project.preciseMockup).length) {
-    const spec = project.preciseMockup;
+  const mockup = currentMockup(project);
+  if (mockup) items.push({ id: "document:mockup", filename: `${stem}-정밀목업.json`, kind: "mockup", mimeType: "application/json; charset=utf-8", content: JSON.stringify(mockup, null, 2) });
+  if (mockup && opts.files && gateOpen && housingParts(mockup).length) {
+    const spec = mockup;
     for (const part of housingParts(spec)) items.push({ id: `mockup:${part.id}:stl`, filename: `${stem}-${part.name}-출력용.stl`, kind: "file", mimeType: "model/stl", content: JSON.stringify({ solids: part.solids, cuts: part.cuts ?? [] }), generate: { kind: "mockup-stl", partId: part.id } });
     items.push({ id: "mockup:scad", filename: `${stem}-하우징.scad`, kind: "file", mimeType: "text/plain; charset=utf-8", content: mockupScad(spec) }, { id: "mockup:cadquery", filename: `${stem}-하우징-cadquery.py`, kind: "file", mimeType: "text/plain; charset=utf-8", content: mockupCadQuery(spec) });
   }

@@ -1,5 +1,6 @@
 import type { LocalProject } from "../project-types";
 import { bodyLayout } from "./body-layout";
+import { isFlashId } from "./devices";
 import type { GuideStep } from "./types";
 
 // 몸체 조립의 차례 검사: 손에 든 것만으로 그 단계를 할 수 있는가. 단계의 views(줄마다 하는 일)를 앞에서부터 따라간다.
@@ -11,7 +12,7 @@ const HALF_TIGHT = /반쯤만 조여요/;
 /** 코드를 미뤘을 때 날개 나사를 반만 조이는 단계인가 */
 export const leavesLoose = (s: GuideStep): boolean => !!s.views?.some((v) => v.do === "fix") && (s.later?.lines ?? []).some((l) => HALF_TIGHT.test(l));
 /** 사람이 실제로 하는 차례: 코드를 미뤘으면 코드가 필요한 단계는 뒤로 밀린다 */
-export const walkOrder = (steps: GuideStep[], postponed: boolean): GuideStep[] => (postponed ? [...steps.filter((s) => !s.needsCode && s.id !== "flash"), ...steps.filter((s) => s.needsCode || s.id === "flash")] : steps);
+export const walkOrder = (steps: GuideStep[], postponed: boolean): GuideStep[] => (postponed ? [...steps.filter((s) => !s.needsCode && !isFlashId(s.id)), ...steps.filter((s) => s.needsCode || isFlashId(s.id))] : steps);
 const POWER_ON = /(콘센트에|전원을|어댑터를) 꽂|전원을 [^.]*넣어 봐/, POWER_OFF = /(콘센트에서|USB를|전원을|어댑터를) (뽑|뺀|빼|다 빼|다시 빼)|전원을 (다|다시|꺼)/;
 /** 한 줄을 읽은 뒤 전원이 들어와 있는가. 한 줄에 둘 다 있으면 뒤의 것이 남는다. "꽂은 채로 두어도"는 하라는 말이 아니다 */
 const powerAfter = (line: string, on: boolean): boolean => { const t = line.replace(/(꽂은|뽑은|뺀) 채[^.]*\./g, (m) => (/^꽂은/.test(m) ? "" : "전원을 빼요.")); let at = on; for (const part of t.split(/(?<=[.,])\s*/)) { if (POWER_OFF.test(part)) at = false; else if (POWER_ON.test(part) && !/꽂지 않/.test(part)) at = true; } return at; };
@@ -30,7 +31,7 @@ export function poweredWork(steps: GuideStep[]): Array<{ stepId: string; line: n
 }
 /** 코드를 올린 길과 미룬 길을 둘 다 걸어 본다 */
 export function bodyOrderProblems(project: P, steps: GuideStep[]): Array<{ code: BodyOrderCode; stepId: string }> {
-  const out: Array<{ code: BodyOrderCode; stepId: string }> = [], has = steps.some((s) => s.id === "flash");
+  const out: Array<{ code: BodyOrderCode; stepId: string }> = [], has = steps.some((s) => isFlashId(s.id));
   for (const postponed of has ? [false, true] : [false]) for (const x of walkProblems(project, walkOrder(steps, postponed).map((s) => (postponed && s.later?.lines ? { ...s, lines: s.later.lines } : s)), postponed)) if (!out.some((y) => y.code === x.code && y.stepId === x.stepId)) out.push(x);
   return out;
 }

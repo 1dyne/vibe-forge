@@ -1,3 +1,4 @@
+import { STARTER } from "../firmware-shared";
 import { annotateProject, getProject } from "../local-project-store";
 import type { LocalProject } from "../project-types";
 import type { UnitInstance } from "../units";
@@ -35,7 +36,7 @@ function metaFor(space: CodeSpace, project: LocalProject, previous: CodeSpaceMet
   // 장치를 따로 적은 설계: 장치마다 중심 파일을 따로 둔다. 맨 위의 firmware는 컴파일할 수 있는 첫 장치의 것이다
   const scopes = scopesOf(project);
   const lead = mains ? (scopes.find((s) => compileNote(s).compilable && mains[s.unit.id]?.main) ?? scopes.find((s) => mains[s.unit.id]?.main)) : null;
-  const units = mains ? Object.fromEntries(Object.entries(mains).map(([id, main]) => [id, { ...main, ...(previous.units?.[id]?.lastCompile ? { lastCompile: previous.units[id].lastCompile } : {}) }])) : undefined;
+  const units = mains ? Object.fromEntries(Object.entries(mains).map(([id, main]) => [id, { ...main, starter: !main.main || STARTER.test(space.files.find((f) => f.path === main.main)?.content ?? ""), ...(previous.units?.[id]?.lastCompile ? { lastCompile: previous.units[id].lastCompile } : {}) }])) : undefined;
   return { ...rest, updatedAt: now.toISOString(), files: space.files.length, bytes: totalBytes(space), blank: blankCode(space.files), pins: pinDefs(space), uses: usesOf(space, project), firmware: mains ? (lead ? mains[lead.unit.id] : { main: null, version: null }) : firmwareMain(space), ...(units ? { units } : {}) };
 }
 
@@ -73,7 +74,7 @@ export function withCodeSpace<T>(projectId: string, ownerId: string | null, opts
     // 파일이 바뀌었거나, 설계가 장치를 따로 적는 모양으로(또는 그 반대로) 바뀌었으면 요약을 다시 만든다
     // 예전 요약에는 프로그램이 하는 일(about)이 없다: 읽을 설명이 있으면 한 번 채운다
     const wasNoAbout = !!meta.firmware.main && meta.firmware.about === undefined && !!firmwareMain(space, meta.units ? scopesOf(project).find((s) => meta!.units?.[s.unit.id]?.main === meta!.firmware.main)?.dir : undefined).about;
-    if (space.seq !== seqBefore || isUnitLayout(project) !== !!meta.units || wasNoAbout) {
+    if (space.seq !== seqBefore || isUnitLayout(project) !== !!meta.units || wasNoAbout || Object.values(meta.units ?? {}).some((u) => u.starter === undefined)) {
       meta = metaFor(space, project, meta, now);
       // 설계가 바뀐 뒤에 사람이든 AI든 고친 파일은 '다시 봤다'로 친다
       if (meta.review) {
