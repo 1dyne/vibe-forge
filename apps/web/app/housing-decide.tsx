@@ -1,4 +1,5 @@
 "use client";
+import { plainText } from "../lib/plain-words";
 import { optionTimeText } from "../lib/print-time";
 import { useState } from "react";
 import type { LocalProject } from "../lib/project-types";
@@ -64,7 +65,7 @@ export function HousingDecide({ project }: { project: LocalProject }) {
         <li>부품만 딱 감싸면 {dims(need.partsMm)} mm예요.</li>
         {need.clearance.map((c, i) => <li key={i}>{c.axis}에 +{c.addMm}mm: {c.why}</li>)}
         <li>{need.basis}</li>
-        {need.notes.map((n, i) => <li key={`n${i}`}>{n}</li>)}
+        {need.notes.map((n, i) => <li key={`n${i}`}>{plainText(project, n)}</li>)}
       </ul>
     </div>}
 

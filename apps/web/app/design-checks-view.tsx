@@ -1,4 +1,5 @@
 "use client";
+import { plainText } from "../lib/plain-words";
 import { useMemo } from "react";
 import { designChecks, SEV_PLAIN, summaryLine, type CheckerReport, type DesignFinding } from "../lib/checkers";
 import { mergeSpots, type Spot } from "../lib/checkers/merge";
@@ -29,18 +30,18 @@ export function DesignChecksView({ project, which }: { project: LocalProject; wh
     {spots.length > 0 && <div className={s.block}>
       <h4>같은 자리에서 나온 것</h4>
       {spots.some((x) => x.assumption) && <p className={s.assume}>✱ 표시는 출처를 확인하지 못한 기준이 섞여 있다는 뜻이에요.</p>}
-      <div className="check-list">{spots.map((spot) => <SpotRow key={spot.key} spot={spot} />)}</div>
+      <div className="check-list">{spots.map((spot) => <SpotRow key={spot.key} spot={spot} title={plainText(project, spot.title)} />)}</div>
     </div>}
     {reports.map((r) => <CheckerBlock key={r.checker} report={r} findings={rest.filter((f) => f.checker === r.checker)} />)}
   </section>;
 }
 
-function SpotRow({ spot }: { spot: Spot }) {
+function SpotRow({ spot, title }: { spot: Spot; title: string }) {
   const cls = spot.severity === "blocked" ? "fail" : spot.severity === "warning" ? "unknown" : "pass";
   return <div className={cls}>
     <span>{spot.severity === "blocked" ? "!" : "?"}</span>
     <div className={s.rowBody}>
-      <p><b className={s.spotTitle}>{spot.title}</b> · {SEV_PLAIN[spot.severity]}{spot.assumption && <i className={s.star} title="출처를 확인하지 못한 기준이 섞여 있어요"> ✱</i>}</p>
+      <p><b className={s.spotTitle}>{title}</b> · {SEV_PLAIN[spot.severity]}{spot.assumption && <i className={s.star} title="출처를 확인하지 못한 기준이 섞여 있어요"> ✱</i>}</p>
       <ul className={s.problems}>{spot.problems.map((p, i) => <li key={i}>{short(p)}</li>)}</ul>
       {spot.steps.length > 0 && <><p className={s.fix}>이렇게 고쳐요</p><ol className={s.steps}>{spot.steps.slice(0, 3).map((t, i) => <li key={i}>{t}</li>)}</ol></>}
       {spot.steps.length > 3 && <details className={s.numbers}><summary>다른 방법 {spot.steps.length - 3}개</summary><ol className={s.steps} start={4}>{spot.steps.slice(3).map((t, i) => <li key={i}>{t}</li>)}</ol></details>}

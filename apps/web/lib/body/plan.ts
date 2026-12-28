@@ -41,6 +41,13 @@ export const scadText = (d: BodyDesign): string => `$fa = 4; $fs = 0.4;\n${d.sou
 /** 직접 만든 조각이 모든 부위를 대신하는가 */
 export const wholeByShape = (project: P): boolean => !!project.bodyDesign && !project.bodyDesign.pieces.some((p) => p.regionId);
 
+/** 뽑을 조각과 하우징 계획이 다 있고 서로 다른 몸체일 때, 어느 쪽이 지금 것인지 한 줄. 같은 몸체를 가리키거나 하나뿐이면 null */
+export function twoBodies(project: P): string | null {
+  const regions = project.housing?.regions ?? []; if (!wholeByShape(project) || !regions.some((r) => PRINT.has(r.method))) return null;
+  const names = new Set(regions.map((r) => r.name.replace(/\s+/g, ""))), pieces = project.bodyDesign!.pieces;
+  return regions.some((r) => ownPiece(project, r)) || pieces.every((p) => names.has(p.name.replace(/\s+/g, ""))) ? null : `지금 뽑을 것은 조각 ${pieces.length}개(${pieces.slice(0, 3).map((p) => p.name).join(", ")}${pieces.length > 3 ? " …" : ""})예요. 하우징 계획은 예전 모양이에요.`;
+}
+
 /** 대장이 읽는 요약. 글은 길어서 뺀다(get_body_shapes로 읽는다) */
 export function bodyBrief(d: BodyDesign | undefined, stale = false) {
   if (!d) return null;
