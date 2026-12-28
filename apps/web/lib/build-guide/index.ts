@@ -9,7 +9,8 @@ export { deriveBuildGuide, serverSteps, ensureBuildGuide, checkReadiness, viewBu
 export { stepTalks, talksFor, isTalkOf, type StepTalk } from "./step-talk";
 export { withCuts, cutRows, cutText, cutLength, cutColor, MEASURE_TIP, STRIP_MM, type WireCut, type CutRow, type CutList } from "./wire-cut";
 export { tieLines, tieText, planSolder, fitsHole, type StepJoin, type JoinHole } from "./solder-plan";
-export { repeatView, sameSoldering, safeKey, madeKey, type StepRepeat, type RepeatView } from "./repeat";
+export { placeRows, batchView, onKey, BATCH_NAME, type BatchId, type BatchView, type PlaceRow, type Mark } from "./place-board";
+export { repeatView, sameSoldering, safeKey, madeKey, soldKey, type StepRepeat, type RepeatView } from "./repeat";
 export { SAFETY_TEST, isSafetyTest, labelSafety } from "./safety-test";
 export { editSteps, type EditInput, type EditReport } from "./own-steps";
 export { chooseWay, connectWay, solderDirect, type ConnectWay } from "./connect-way";

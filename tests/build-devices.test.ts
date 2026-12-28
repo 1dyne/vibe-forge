@@ -50,9 +50,9 @@ const guide = { stage: "빵판 연습", updatedAt: at, base: { name: "브레드�
 
 describe("장치마다 따로 만드는 순서", () => {
   const list = steps(project());
-  it("한 장치를 다 만들고 켜 본 뒤에 다음 장치로 가고, 서로 잇기는 그 뒤다", () => {
-    const runs: string[] = []; for (const s of list) if (runs.at(-1) !== key(s)) runs.push(key(s));
-    expect(new Set(runs).size, runs.join(" ")).toBe(runs.length - (runs.filter((r) => r === "link#").length - 1));
+  it("여러 대인 것 하나를 끝까지 만든 뒤 납땜 · 코드 · 전지 · 켜 보기를 몰아서 하고, 서로 잇기는 그 뒤다", () => {
+    const batches: string[] = []; for (const s of list) if (s.batch && batches.at(-1) !== s.batch) batches.push(s.batch); expect(batches).toEqual(["first", "solder", "code", "power", "check"]);
+    expect(new Set(list.filter((s) => s.batch === "first").map(key))).toEqual(new Set(["node#1"]));
     const link = list.findIndex((s) => s.unit?.id === "link");
     for (const id of ["node", "hub"]) {
       const mine = list.map((s, i) => ({ s, i })).filter(({ s }) => s.unit?.id === id && !s.repeat && (!s.unit.instance || s.unit.instance === "1"));
@@ -67,7 +67,7 @@ describe("장치마다 따로 만드는 순서", () => {
     expect(list.filter((s) => s.kind === "flash" && s.unit?.id === "node").map((s) => /'(\d번)' 번호는 저절로 들어가요/.exec(words(s))?.[1])).toEqual(["1번", "2번", "3번"]);
     // 사람에게 파일의 숫자를 고치라고 하지 않는다
     for (const s of list) expect(words(s), s.id).not.toMatch(/UNIT_INDEX|unit_config/);
-    expect(list.filter((s) => s.repeat).map((s) => [s.id, s.repeat!.units.map((u) => u.key)])).toEqual([["repeat@node#rest", ["node#2", "node#3"]]]);
+    expect(list.filter((s) => s.repeat).map((s) => [s.id, s.repeat!.units.map((u) => u.key)])).toEqual([["repeat@node#rest", ["node#2", "node#3"]], ["repeat@node#power", ["node#2", "node#3"]]]);
     expect(new Set(list.map((s) => s.id)).size).toBe(list.length);
   });
   it("단계에는 그 장치의 부품만 나온다", () => {
@@ -214,7 +214,7 @@ describe("전지 자리가 뒷면인 보드의 그림", () => {
     expect(minus.at[1] - plus.at[1]).toBeCloseTo(1.9, 1);
   });
   it("나머지를 되풀이하는 카드의 차례에도 USB 뽑기 · 전지 재기 · 잇기가 이 차례로 있다", () => {
-    const s = list.find((x) => x.repeat)!, stages = s.repeat!.stages, pole = stages.findIndex((x) => /극성/.test(x.title)), cell = stages.findIndex((x) => x.title === "전지 잇기");
+    const s = list.find((x) => x.repeat?.battery)!, stages = s.repeat!.stages, pole = stages.findIndex((x) => /극성/.test(x.title)), cell = stages.findIndex((x) => x.title === "전지 잇기");
     expect(stages[pole].safety).toBe(true); expect(cell).toBeGreaterThan(pole); expect(stages[pole].lines[0]).toContain("USB를 뽑아요"); expect(stages[pole].lines.join(" ")).toMatch(/빨간 리드는 .*빨간 선.*검은 리드는 검은 선/);
     expect(stages[cell].lines.join(" ")).toMatch(/BAT\+/); expect(sceneOf(s)).toBeTruthy();
   });

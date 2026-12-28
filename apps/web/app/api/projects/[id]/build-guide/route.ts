@@ -6,6 +6,7 @@ import { withCodeSpace } from "../../../../../lib/code-space/service";
 import { snapshot } from "../../../../../lib/history";
 import { getProject, mutateProject } from "../../../../../lib/local-project-store";
 import { hasValidOrigin } from "../../../../../lib/request-security";
+import { namePlaces, PlaceError } from "../../../../../lib/unit-places";
 import { canAccess, getViewer, notFound, unauthorized, withViewerVault } from "../../../../../lib/viewer";
 
 // 만들기 화면이 읽고 쓰는 자리. 사람은 여기로, 달그락은 MCP 도구(lib/tools/build-guide-tools.ts)로 온다.
@@ -27,6 +28,9 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("unstuck"), stuckId: z.string().min(1).max(40) }).strict(),
   // 달그락이 뺀 단계를 사람이 되돌린다
   z.object({ action: z.literal("restore"), stepId: z.string().min(1).max(120) }).strict(),
+  // 번호마다 어디에 쓰는 것인지: 사람이 확인한 이름을 이름표(set_unit_setup의 instances와 같은 자리)에 적는다. 번호와 설정값은 그대로다
+  z.object({ action: z.literal("places"), unitId: z.string().min(1).max(24), names: z.record(z.string().max(24), z.string().max(60)) }).strict(),
+  z.object({ action: z.literal("places_keep"), unitId: z.string().min(1).max(24) }).strict(),
   // 잇는 방식 고르기: 설계도의 connection을 바꾼다(대장의 set_build_plan과 같은 값)
   z.object({ action: z.literal("connect_way"), way: z.enum(["solder", "breadboard"]) }).strict(),
   z.object({ action: z.literal("session_minutes"), minutes: z.number().int().min(30).max(600) }).strict()
@@ -82,6 +86,8 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         stuck = { firstAid: result.report.firstAid, chief: result.chief, stuckId: result.report.id, urgent: result.report.adapted === "stopped" };
       } else if (input.action === "unstuck") record.state = resolveStuck(record.guide, record.state, { stuckId: input.stuckId, resolution: "직접 풀었어요." }, "person");
       else if (input.action === "restore") { const r = editSteps(p, serverSteps(p), record.state, [{ op: "restore", id: input.stepId }], () => ""); if (!r.done.length) throw new GuideError("되돌릴 단계를 찾지 못했어요."); record.state = r.state; ensureBuildGuide(p); }
+      else if (input.action === "places") { namePlaces(p, input.unitId, input.names, new Date().toISOString()); ensureBuildGuide(p); }
+      else if (input.action === "places_keep") record.state = { ...record.state, placesKept: { ...record.state.placesKept, [input.unitId]: true } };
       else if (input.action === "connect_way") {
         const now = connectWay(p);
         if (!now) throw new GuideError("이 설계는 방식을 바꾸려면 회로를 고쳐야 해요. 대장에게 말해 주세요.");
@@ -91,7 +97,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
     });
     return NextResponse.json({ project: updated, view: viewBuildGuide(updated), stuck });
   } catch (error) {
-    if (error instanceof GuideError || error instanceof StuckError) return NextResponse.json({ error: error.message }, { status: 409 });
+    if (error instanceof GuideError || error instanceof PlaceError || error instanceof StuckError) return NextResponse.json({ error: error.message }, { status: 409 });
     throw error;
   }
 }

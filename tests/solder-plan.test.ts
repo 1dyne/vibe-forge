@@ -83,8 +83,8 @@ describe("납땜 몰아서 하기", () => {
     const list = steps(pods(4)), rest = list.filter((s) => s.id.endsWith("@pod#rest")), firstEnd = list.findLastIndex((s) => s.unit?.instance === "1");
     expect(rest).toHaveLength(1); expect(list.indexOf(rest[0])).toBeGreaterThan(firstEnd); expect(rest[0].title).toBe("같은 작업 3개 더");
     expect(rest[0].repeat!.units.map((b) => b.label)).toEqual(["2번", "3번", "4번"]);
-    expect(rest[0].repeat!.stages.map((x) => x.title)).toEqual(["전선 준비", "XIAO 납땜", "움직임 센서 납땜", "안전 테스트 · 전원선", "안전 테스트 · 합선", "전원 넣기", "안전 테스트 · 극성", "전지 잇기"]);
-    expect(rest[0].repeat!.stages.filter((x) => x.safety).map((x) => x.title)).toEqual(["안전 테스트 · 전원선", "안전 테스트 · 합선", "안전 테스트 · 극성"]);
+    expect(rest[0].repeat!.stages.map((x) => x.title)).toEqual(["전선 준비", "XIAO 납땜", "움직임 센서 납땜", "안전 테스트 · 전원선", "안전 테스트 · 합선", "전원 넣기"]);
+    expect(rest[0].repeat!.stages.filter((x) => x.safety).map((x) => x.title)).toEqual(["안전 테스트 · 전원선", "안전 테스트 · 합선"]);
     // 한 대에 자르는 선은 첫 대의 전선 준비와 같다
     const row = (s: GuideStep) => cutRows(s.cuts!).map((x) => [x.color, x.cm, x.count]); expect(row(rest[0])).toEqual(row(list[at(list, "solder:wires")]));
     // 나머지 대에는 코드 올리기만 따로 남는다
@@ -129,7 +129,7 @@ describe("하던 기록", () => {
 });
 
 describe("같은 작업 되풀이", () => {
-  const T = "2026-12-28T00:00:00.000Z", CARD = "repeat@pod#rest";
+  const T = "2026-12-28T00:00:00.000Z", CARD = "repeat@pod#rest", CELL = "repeat@pod#power";
   /** 포드 여러 대와, 부품과 배선은 같고 코드만 다른 정강이 포드 */
   const withShin = (shin = 2, change?: (b: NonNullable<LocalProject["build"]>["blueprint"]) => void): LocalProject => {
     const p = pods(3), b = p.build!.blueprint, twin = (x: string) => ({ U1: "U2", IMU1: "IMU2", BT1: "BT2" })[x.split(".")[0]] + (x.includes(".") ? `.${x.split(".")[1]}` : "");
@@ -139,10 +139,10 @@ describe("같은 작업 되풀이", () => {
   const ready = (p: LocalProject) => { const v = viewBuildGuide(p); if (v.state !== "ready") throw new Error("blocked"); return v; };
   /** 되풀이 카드 앞까지 끝낸 프로젝트 */
   const upToCard = (p: LocalProject) => { ensureBuildGuide(p); const r = p.buildGuide!; for (const s of r.guide.steps) { if (s.repeat) break; r.state = recordStep(r, s.id, "done", "person", undefined, T); } return r; };
-  const make = (r: NonNullable<LocalProject["buildGuide"]>, key: string) => { r.state = tickStep(r, CARD, `safe:${key}`, true, T); r.state = tickStep(r, CARD, `made:${key}`, true, T); };
+  const make = (r: NonNullable<LocalProject["buildGuide"]>, key: string) => { r.state = tickStep(r, CARD, `safe:${key}`, true, T); r.state = tickStep(r, CELL, `made:${key}`, true, T); };
 
   it("코드만 다른 장치도 부품과 배선이 같으면 한 작업으로 센다. 코드 올리기는 저마다 남는다", () => {
-    const list = steps(withShin()), card = list.find((s) => s.repeat)!; expect(list.filter((s) => s.repeat)).toHaveLength(1);
+    const list = steps(withShin()), card = list.find((s) => s.repeat)!; expect(list.filter((s) => s.repeat).map((s) => s.id)).toEqual([CARD, CELL]);
     expect(card.repeat!.units.map((u) => u.label)).toEqual(["포드 2번", "포드 3번", "정강이 포드 1번", "정강이 포드 2번"]); expect(card.title).toBe("같은 작업 4개 더");
     expect(list.filter((s) => s.unit?.id === "shin" && s.connections.length)).toEqual([]);
     expect(list.filter((s) => baseId(s.id) === "flash").map((s) => s.id)).toEqual(["flash@pod#1", "flash@pod#2", "flash@pod#3", "flash@shin#1", "flash@shin#2"]);
@@ -154,8 +154,8 @@ describe("같은 작업 되풀이", () => {
   });
   it("전지 표시는 그 한 대의 안전 테스트 뒤에만 된다. 안전 테스트를 지우면 함께 지워진다", () => {
     const p = pods(4), r = upToCard(p); expect(ready(p).current!.step.id).toBe(CARD);
-    expect(() => tickStep(r, CARD, "made:pod#2", true)).toThrow(/안전 테스트를 먼저/); make(r, "pod#2");
-    expect(() => tickStep(r, CARD, "made:pod#3", true)).toThrow(/3번/); expect(ready(p).current!.step.again!.made).toBe(1);
+    expect(() => tickStep(r, CELL, "made:pod#2", true)).toThrow(/안전 테스트를 먼저/); make(r, "pod#2");
+    expect(() => tickStep(r, CELL, "made:pod#3", true)).toThrow(/3번/); expect(ready(p).current!.step.again!.made).toBe(1);
     r.state = tickStep(r, CARD, "safe:pod#2", false, T); expect(ready(p).current!.step.again!.units[0]).toMatchObject({ safe: false, made: false });
     expect(() => recordStep(r, CARD, "done", "agent")).toThrow(/3개가 남았어요/); expect(() => recordStep(r, CARD, "skipped", "person")).toThrow();
   });

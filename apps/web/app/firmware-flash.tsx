@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { LocalProject, TestCase } from "../lib/project-types";
 import { boardCatalogId, boardFlashFor, decideFlashPath, expectPattern, FLASH_WAIT, hasSketch, matchSerial, serialEvidence, serverCompiles, unsupportedBoardName, type BoardFlash } from "../lib/firmware-shared";
 import { classifyLine, firmwareOf, lastFlash, notesOf, type FirmwareNotes } from "../lib/firmware-notes";
+import { placeOf, placeText } from "../lib/unit-places";
 import { hasUnits, unitsOf, uploadLabel, type DesignUnit } from "../lib/units";
 import { unitFiles } from "../lib/units-linux";
 import { guideIdByName } from "../lib/firmware-guide";
@@ -103,12 +104,13 @@ export function FirmwareFlash({ project, onAction, busy }: { project: LocalProje
   const unit = units.find((u) => u.id === picked) ?? units[0] ?? null;
   if (!unit || (!split && unit.platform === "arduino")) return <FlashOne project={project} onAction={onAction} busy={busy} unit={null} instance={null} />;
   const instance = unit.count > 1 ? (one[unit.id] ?? unit.instances[0]?.id ?? null) : null;
+  const nameOf = (id: string) => { const p = placeOf(project, unit.id, id); return p ? placeText(p) : id; };
   return <div className="fw-units">
     {units.length > 1 && <nav className="fw-unit-pick" aria-label="장치 고르기"><p className="muted">이 설계는 장치가 {units.length}가지예요. 코드를 올릴 장치를 골라 주세요. 장치마다 따로 올리고, 기록도 따로 남아요.</p>
       <div className="fw-unit-tabs">{units.map((u) => { const last = lastFlash(project, u.id); return <button key={u.id} type="button" className={u.id === unit.id ? "active" : ""} aria-pressed={u.id === unit.id} onClick={() => setPicked(u.id)}><b>{u.name}{u.count > 1 ? ` × ${u.count}` : ""}</b><small>{u.board}</small><small>{last ? `올림${last.version ? ` v${last.version}` : ""}` : "아직 안 올림"}</small></button>; })}</div></nav>}
     <p className="fw-unit-role"><b>{unit.name}</b> · {unit.role}</p>
-    {unit.count > 1 && <div className="fw-unit-one"><label>어느 한 대에 올리나요? <select value={instance ?? ""} onChange={(e) => setOne({ ...one, [unit.id]: e.target.value })}>{unit.instances.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}</select></label>
-      <ul>{unit.instances.map((i) => { const done = [...firmwareOf(project).flashes].reverse().find((f) => f.ok && f.unitId === unit.id && f.instance === i.id); return <li key={i.id} className={done ? "done" : ""}>{done ? "✓" : "…"} {i.label}{Object.keys(i.settings).length > 0 && <small> ({Object.entries(i.settings).map(([k, v]) => `${k}=${v}`).join(", ")})</small>} {done ? `올림${done.version ? ` v${done.version}` : ""}` : "아직 안 올림"}</li>; })}</ul>
+    {unit.count > 1 && <div className="fw-unit-one"><label>어느 한 대에 올리나요? <select value={instance ?? ""} onChange={(e) => setOne({ ...one, [unit.id]: e.target.value })}>{unit.instances.map((i) => <option key={i.id} value={i.id}>{nameOf(i.id)}</option>)}</select></label>
+      <ul>{unit.instances.map((i) => { const done = [...firmwareOf(project).flashes].reverse().find((f) => f.ok && f.unitId === unit.id && f.instance === i.id); return <li key={i.id} className={done ? "done" : ""}>{done ? "✓" : "…"} {nameOf(i.id)}{Object.keys(i.settings).length > 0 && <small> ({Object.entries(i.settings).map(([k, v]) => `${k}=${v}`).join(", ")})</small>} {done ? `올림${done.version ? ` v${done.version}` : ""}` : "아직 안 올림"}</li>; })}</ul>
       <p className="muted">{unit.platform === "arduino" ? <>코드는 한 벌이에요. 여기서 올리면 번호가 저절로 들어가요. 다른 프로그램으로 직접 올릴 때만 <code>unit_config</code> 파일의 번호를 바꿔요.</> : <>코드는 한 벌이에요. 올리기 전에 <code>unit_config</code> 파일에서 이 한 대의 번호만 바꿔요.</>}</p></div>}
     {unit.platform === "arduino"
       ? <FlashOne key={`${unit.id}:${instance ?? ""}`} project={project} onAction={onAction} busy={busy} unit={unit} instance={instance} />

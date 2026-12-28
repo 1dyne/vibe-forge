@@ -1,3 +1,4 @@
+import { placeOf, placeText } from "../../../../../lib/unit-places";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -52,7 +53,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
     const commit = input.source === "original" ? (input.commit ?? p.firmware?.original?.commit) : undefined;
     addFlash(p, { id: randomUUID(), version: input.version ?? null, at: now, board, method: input.method, by: "person", ok: input.ok, ...(input.sha256 ? { sha256: input.sha256 } : {}), ...(input.note ? { note: input.note } : {}), ...(unit ? { unitId: unit.id } : {}), ...(one ? { instance: one.id } : {}), ...(input.source ? { source: input.source } : {}), ...(commit ? { commit } : {}) });
     const how = input.source === "original" ? "원작의 방법으로" : input.method === "web" ? "이 화면에서" : input.method === "copy" ? "파일을 옮겨서" : "Arduino IDE로";
-    const where = unit ? `${unit.name}${one ? ` ${one.label}` : ""}(${board})` : board;
+    const where = unit ? `${placeText(placeOf(project, unit.id, one?.id) ?? { name: unit.name })}(${board})` : board;
     // 다른 탭이 보드를 잡고 있던 것처럼 그 자리에서 다시 누르면 되는 실패는 올린 기록에만 남긴다.
     // 영어 오류 글도 사람의 말로 적지 않는다. 대장은 올린 기록의 note로 읽는다
     if (!input.ok && input.trouble && input.trouble !== "unknown") return;

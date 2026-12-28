@@ -13,7 +13,7 @@ type Photo = { name: string; dataUrl: string };
 
 /** 누른 표시를 답이 오기 전에 바로 보인다. 규칙은 서버와 같다: 안전 테스트를 지우면 전지 표시도 지워진다 */
 function markUnit(step: StepView, key: string, on: boolean): StepView["again"] {
-  const now = step.again!, battery = !!step.repeat?.battery, units = now.units.map((u) => (key === `safe:${u.key}` ? { ...u, safe: on, made: on && (battery ? u.made : true) } : key === `made:${u.key}` ? { ...u, made: on && u.safe } : u));
+  const now = step.again!, units = now.units.map((u) => (key === `sold:${u.key}` ? { ...u, sold: on, safe: on && u.safe, made: on && u.made } : key === `safe:${u.key}` ? { ...u, safe: on, sold: on || u.sold, made: on } : key === `made:${u.key}` ? { ...u, made: on && u.safe } : u));
   return { ...now, units, made: units.filter((u) => u.made).length };
 }
 
@@ -77,6 +77,8 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
   const later = useCallback((stepId: string) => { void post({ action: "skip", stepId, note: "나중에 올릴게요" }); }, [post]);
   const restore = useCallback((stepId: string) => { void post({ action: "restore", stepId }); }, [post]);
   const way = useCallback((to: ConnectWay) => { void post({ action: "connect_way", way: to }); }, [post]);
+  // 번호마다의 자리 이름을 확인하거나 고친다. names가 없으면 번호로 둔다
+  const names = useCallback(async (unitId: string, to?: Record<string, string>): Promise<boolean> => !!(await post(to ? { action: "places", unitId, names: to } : { action: "places_keep", unitId })).view, [post]);
   const unstuck = useCallback((stuckId: string) => { void post({ action: "unstuck", stuckId }); }, [post]);
   // 대장이 앞의 말에 답하는 중이라 못 보냈으면 버리지 않고 들고 있다가, 자리가 나면 보낸다
   const [waiting, setWaiting] = useState<{ chief: string; photo?: Photo } | null>(null);
@@ -100,5 +102,5 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
     await deliver(data.stuck.chief, input.photo);
   }, [post, deliver]);
 
-  return { view, busy, error, reload: load, next, later, tick, plan, ask, waiting: waiting?.chief ?? null, stuck, unstuck, restore, way };
+  return { view, busy, error, reload: load, next, later, tick, plan, ask, waiting: waiting?.chief ?? null, stuck, unstuck, restore, way, names };
 }

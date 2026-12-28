@@ -16,7 +16,9 @@ import { codePostponed, codeUploaded, stepFinished } from "./postpone";
 import { applyEdits } from "./own-steps";
 import { effectiveSteps, symptomsFor } from "./stuck";
 import { labelSafety } from "./safety-test";
-import { carryUnits, madeKey, repeatText, repeatView, restingSteps, safeKey, type RepeatView } from "./repeat";
+import { carrySplit, carryUnits, madeKey, repeatText, repeatView, restingSteps, safeKey, soldKey, type RepeatView } from "./repeat";
+import { batchView, onKey, placeLines, placeRows, type BatchView, type PlaceRow } from "./place-board";
+import { placeForms, placesOf, type PlaceForm } from "../unit-places";
 import { ticksOf } from "./solder-plan";
 import { cutText, withCuts } from "./wire-cut";
 import type { BuildGuide, BuildGuideRecord, BuildSession, GuideFinding, GuideState, GuideStep, Outcome, Readiness, StepRecord, StepStatus, StuckReport, StuckSymptom } from "./types";
@@ -59,7 +61,7 @@ const ownBasis = (project: P) => { const s = project.buildGuide?.state; return s
 export function guideBasis(project: P): string {
   const profile = project.workflow?.profile;
   return hash(JSON.stringify({
-    v: 22, files: (project.uploads ?? []).map((u) => u.regionId ?? "").filter(Boolean).sort(), linux: linuxBasis(project), minutes: project.buildGuide?.options?.sessionMinutes, method: project.buildPlan?.connection.method, carry: previousBlueprint(project)?.version,
+    v: 23, places: placesOf(project).filter((x) => x.named && x.instance).map((x) => x.name), files: (project.uploads ?? []).map((u) => u.regionId ?? "").filter(Boolean).sort(), linux: linuxBasis(project), minutes: project.buildGuide?.options?.sessionMinutes, method: project.buildPlan?.connection.method, carry: previousBlueprint(project)?.version,
     plan: project.buildPlan?.modules?.map((m) => m.part), components: project.build?.blueprint.components, nets: project.build?.blueprint.nets, behavior: project.build?.blueprint.firmware?.behavior, units: project.build?.blueprint.units?.map((u) => [u.id, u.name, u.count, u.refs, u.instances.map((i) => i.id + i.label), u.firmware.behavior, u.upload.method]), links: project.build?.blueprint.links?.map((l) => [l.id, l.from, l.to, l.kind]), base: project.assembly?.base.kind,
     assembly: project.assembly?.steps, parts: project.assembly?.parts.map((p) => [p.ref, p.catalogId]),
     regions: project.housing?.regions.map((r) => [r.id, r.name, r.method, r.join, r.easy, r.prepared, r.timeHours, r.shapeRefs, r.material.thicknessMm]), order: project.housing?.assemblyOrder, printer: project.housing?.printer?.bedMm,
@@ -130,6 +132,7 @@ export function ensureBuildGuide(project: P, now = new Date().toISOString()): { 
     // 잇는 방식이 바뀌었으면 끝낸 기록을 새 단계 이름으로 옮긴다. 방식을 적기 전에 만든 가이드는 늘 꽂아 보는 순서였다
     const old = project.buildGuide, moved = guide.way && old && (old.guide.way ?? "breadboard") !== guide.way;
     const state = !old ? emptyState(now) : moved ? carryResults(old.state, guide.way!) : old.state;
+    if (old) carrySplit(old.guide, guide, state);
     carryGroups(guide, state);
     // 사라진 단계 앞에 끼워 둔 고치기 단계는 버린다
     const ids = new Set(guide.steps.map((s) => s.id));
@@ -164,12 +167,12 @@ function carryGroups(guide: BuildGuide, state: GuideState): void {
 /** 묶음 안의 한 자리(구멍, 자른 선, 한 대)를 끝냈다고 적거나 지운다 */
 export function tickStep(record: BuildGuideRecord, stepId: string, key: string, on: boolean, now = new Date().toISOString()): GuideState {
   const target = effectiveSteps(record.guide, record.state).find((s) => s.id === stepId);
-  const mate = target?.repeat?.units.find((u) => safeKey(u) === key || (target.repeat!.battery && madeKey(u) === key));
-  if (!target || (!mate && !target.join?.holes.some((x) => x.key === key))) throw new GuideError("그 자리를 찾지 못했어요.");
+  const mate = target?.repeat?.units.find((u) => (target.repeat!.battery ? madeKey(u) === key : safeKey(u) === key || soldKey(u) === key)), lit = !!target?.turnOn?.some((x) => onKey(x.key) === key);
+  if (!target || (!mate && !lit && !target.join?.holes.some((x) => x.key === key))) throw new GuideError("그 자리를 찾지 못했어요.");
   const next: GuideState = structuredClone(record.state), ticks = { ...next.ticks };
   // 전지는 그 한 대의 안전 테스트 뒤에만 잇는다. 안전 테스트를 지우면 전지 표시도 지운다
   if (mate && on && key === madeKey(mate) && !ticks[safeKey(mate)]) throw new GuideError(`${mate.label}: 안전 테스트를 먼저 해요.`);
-  if (on) ticks[key] = now; else if (mate) { ticks[key] = ""; if (key === safeKey(mate) && madeKey(mate) in ticks) ticks[madeKey(mate)] = ""; } else delete ticks[key];
+  if (on) ticks[key] = now; else if (mate) { ticks[key] = ""; if (key !== madeKey(mate)) for (const k of [safeKey(mate), madeKey(mate)]) if (k in ticks) ticks[k] = ""; } else delete ticks[key];
   // 쉬던 되풀이를 다시 시작했다
   if (mate && on && next.repeats?.[stepId]?.rested) { const { [stepId]: _r, ...rest } = next.repeats; next.repeats = rest; }
   return { ...next, ticks, startedAt: next.startedAt ?? now, updatedAt: now };
@@ -195,7 +198,7 @@ export function recordStep(record: BuildGuideRecord, stepId: string, status: "do
   const next: GuideState = structuredClone(record.state);
   const again = status === "done" ? repeatView(target, record.state) : null;
   if (again && again.made < again.total) {
-    if (again.made < again.until || again.rested) throw new GuideError(`아직 ${again.until - again.made}개가 남았어요. 한 대마다 안전 테스트를 눌러 표시해요.`);
+    if (again.made < again.until || again.rested) throw new GuideError(`아직 ${again.until - again.made}개가 남았어요. 한 대마다 ${target.repeat!.battery ? "전지를" : "안전 테스트를"} 눌러 표시해요.`);
     // 오늘 정한 만큼 했다: 끝난 것으로 적지 않고 쉰다. 다른 일을 다 하면 다시 나온다
     return { ...next, repeats: { ...next.repeats, [stepId]: { until: again.until, rested: true } }, startedAt: next.startedAt ?? now, updatedAt: now };
   }
@@ -203,6 +206,8 @@ export function recordStep(record: BuildGuideRecord, stepId: string, status: "do
   if (prev?.status === "stuck" && status === "done" && next.stuck.some((s) => s.stepId === stepId && s.status === "open" && s.adapted === "stopped")) throw new GuideError("멈춰 둔 단계예요. 대장의 답을 받은 뒤에 이어 가요.");
   if (status === "skipped" && (target.repeat || (target.kind === "check" && (target.id.startsWith("check:short") || target.id.startsWith("check:polarity")))) && !note?.trim()) throw new GuideError("전원을 넣기 전 확인은 그냥 건너뛸 수 없어요. 건너뛰는 까닭을 적어 주세요.");
   next.results[stepId] = { status, at: now, by, attempts: (prev?.attempts ?? 0) + (status === "redo" ? 1 : 0), ...(note?.trim() ? { note: note.trim().slice(0, 300) } : {}) };
+  // 납땜 카드를 까닭을 적고 건너뛰면 그 전지 카드도 함께다: 안전 테스트를 안 한 것에 전지를 잇게 하지 않는다
+  if (status === "skipped" && target.repeat && !target.repeat.battery) { const cell = steps.find((s) => s.repeat?.battery && s.id === target.id.replace(/#rest$/, "#power")); if (cell && !next.results[cell.id]) next.results[cell.id] = { ...next.results[stepId] }; }
   // 끝냈으면 그 단계에 열려 있던 막힘도 닫는다
   if (status === "done") for (const s of next.stuck) if (s.stepId === stepId && s.status === "open") { s.status = "resolved"; s.resolvedAt = now; s.resolvedBy = by; s.resolution = s.resolution ?? "다시 해서 됐어요."; }
   next.startedAt = next.startedAt ?? now;
@@ -215,7 +220,7 @@ export type SessionView = Omit<BuildSession, "stepIds"> & { steps: StepView[]; d
 export type CurrentView = { step: StepView; total: number; sessionId: string; picture: string; symptoms: StuckSymptom[]; stuck: StuckReport | null; /** 이 단계에서 처음 쓰는데 없다고 답한 도구. 그 뒤 단계에서는 다시 말하지 않는다 */ missing?: string[]; next: { title: string; kind: GuideStep["kind"] } | null };
 export type BuildView =
   | { state: "blocked"; code: Exclude<Readiness, { ok: true }>["code"]; personLine: string }
-  | { state: "ready"; /** 잇는 방식. 고를 것이 없는 설계면 자리도 없다 */ way?: ConnectWay; /** 고친 가이드의 검사 결과. 없으면 자리도 없다 */ findings?: GuideFinding[]; /** 코드 올리기를 미뤄 두었다 */ postponed?: boolean; sessions: SessionView[]; today: { sessionId: string; title: string; where: BuildSession["where"]; outcome: Outcome[]; /** 끝낸 단계 / 모든 단계. 만들기 화면의 진행 숫자는 이것 하나다 */ done: number; total: number; minutes: number; /** 손을 놓고 기다리는 시간(분). 조립 시간에 넣지 않는다 */ waitLeft?: number; /** 처음 한 번만 드는 프로그램 까는 시간(분, 어림). 조립 시간에 넣지 않는다 */ setup?: number; /** 그 시간을 단계의 글과 같은 말로 */ waitText?: string | null; /** 이 자리에 챙길 도구 */ tools: string[]; /** 그 가운데 가지고 있다고 답하지 않은 것 (도구를 아직 확인하지 않았으면 비어 있다) */ missingTools: string[]; print: { minutes: number | null; finishesHere: boolean; started: boolean } | null } | null; current: CurrentView | null; finished: boolean; openStuck: StuckReport[] };
+  | { state: "ready"; /** 잇는 방식. 고를 것이 없는 설계면 자리도 없다 */ way?: ConnectWay; /** 고친 가이드의 검사 결과. 없으면 자리도 없다 */ findings?: GuideFinding[]; /** 코드 올리기를 미뤄 두었다 */ postponed?: boolean; sessions: SessionView[]; /** 자리마다 어디까지 됐는지. 장치가 하나면 없다 */ places?: PlaceRow[]; /** 지금 몰아서 하는 일 */ batch?: BatchView; /** 번호마다 이름을 붙이는 목록 */ names?: PlaceForm[]; today: { sessionId: string; title: string; where: BuildSession["where"]; outcome: Outcome[]; /** 끝낸 단계 / 모든 단계. 만들기 화면의 진행 숫자는 이것 하나다 */ done: number; total: number; minutes: number; /** 손을 놓고 기다리는 시간(분). 조립 시간에 넣지 않는다 */ waitLeft?: number; /** 처음 한 번만 드는 프로그램 까는 시간(분, 어림). 조립 시간에 넣지 않는다 */ setup?: number; /** 그 시간을 단계의 글과 같은 말로 */ waitText?: string | null; /** 이 자리에 챙길 도구 */ tools: string[]; /** 그 가운데 가지고 있다고 답하지 않은 것 (도구를 아직 확인하지 않았으면 비어 있다) */ missingTools: string[]; print: { minutes: number | null; finishesHere: boolean; started: boolean } | null } | null; current: CurrentView | null; finished: boolean; openStuck: StuckReport[] };
 
 // 도구 이름은 가이드와 제작 프로필이 다르게 적는다(인두·실납 ↔ 납땜 도구). 같은 것으로 본다
 const TOOL_GROUP: Array<[RegExp, RegExp]> = [[/인두|실납|납땜/, /납땜|인두|solder/i], [/멀티미터|테스터/, /멀티미터|테스터|multimeter/i], [/3D ?프린터/, /3D ?프린터|printer/i]];
@@ -232,7 +237,7 @@ export function missingTools(tools: string[], profile: { tools: string[]; toolsC
 }
 
 /** 되풀이 카드의 이름은 남은 수를 말한다 */
-const againView = (s: GuideStep, state: GuideState, status: StepStatus): Partial<StepView> => { const v = repeatView(s, state)!, left = v.total - v.made; return { again: v, title: `같은 작업 ${status === "done" || !left ? v.total : left}개 더` }; };
+const againView = (s: GuideStep, state: GuideState, status: StepStatus): Partial<StepView> => { const v = repeatView(s, state)!, left = v.total - v.made; return { again: v, title: `${s.repeat!.battery ? "전지" : "같은 작업"} ${status === "done" || !left ? v.total : left}개 더` }; };
 /** 화면에 줄 모양. 비어 있으면 blocked로만 나간다(빈 ready는 없다) */
 /** 지금 사정에 맞는 글: 코드를 미뤘으면 미룬 사람의 글로, 몸체에 넣은 뒤에 올리면 그 자리의 글과 그림으로 */
 export function nowText(s: GuideStep, now: { postponed: boolean; inBody: boolean }): GuideStep {
@@ -252,7 +257,7 @@ export function viewBuildGuide(project: P): BuildView {
   // 몸체를 하나라도 맞추기 시작했으면 보드는 몸 안에 있다: 늦은 코드 올리기는 그 자리에서 한다
   const inBody = all.some((s) => (s.kind === "housing" || s.kind === "close") && state.results[s.id]?.status === "done");
   const resting = restingSteps(all, state);
-  const views: StepView[] = all.map((raw) => { const s = nowText(raw, { postponed: postponed && !uploaded, inBody: inBody && state.results[raw.id]?.status !== "done" }); const saved = state.results[s.id]?.status ?? "todo", status: StepStatus = saved === "skipped" && isFlashId(s.id) && flashedAt(project, s.id) ? "done" : saved; return { ...s, status, record: state.results[s.id] ?? null, number: ++n, ...(s.join ? { ticks: ticksOf(s, state) } : {}), ...(s.repeat ? againView(s, state, status) : {}), ...(resting.has(s.id) && status !== "done" ? { resting: true } : {}), ...(postponed && s.needsCode && status === "todo" && !deviceFlashed(project, s) ? { waiting: true } : {}) }; });
+  const views: StepView[] = all.map((raw) => { const s = nowText(raw, { postponed: postponed && !uploaded, inBody: inBody && state.results[raw.id]?.status !== "done" }); const saved = state.results[s.id]?.status ?? "todo", status: StepStatus = saved === "skipped" && isFlashId(s.id) && flashedAt(project, s.id) ? "done" : saved; return { ...s, status, record: state.results[s.id] ?? null, number: ++n, ...(s.join ? { ticks: ticksOf(s, state) } : s.turnOn ? { ticks: { half: [], on: s.turnOn.map((x) => onKey(x.key)).filter((k) => !!state.ticks?.[k]) } } : {}), ...(s.repeat ? againView(s, state, status) : {}), ...(resting.has(s.id) && status !== "done" ? { resting: true } : {}), ...(postponed && s.needsCode && status === "todo" && !deviceFlashed(project, s) ? { waiting: true } : {}) }; });
   const isDone = (s: StepView) => stepFinished(s, s.status, postponed, project);
   // 코드를 미뤘으면 코드가 필요 없는 단계를 먼저 한다. 그것이 없으면 코드 올리기로 돌아온다
   // 쉬는 되풀이는 다른 할 일이 하나도 없을 때 다시 나온다
@@ -276,8 +281,9 @@ export function viewBuildGuide(project: P): BuildView {
   const bought = [...(project.build?.blueprint.components ?? []).map((c) => c.valueOrModel), ...(project.buildPlan?.modules ?? []).map((m) => m.part)].map((n) => n.replace(/\s+/g, ""));
   const lacks = (tools: string[], where?: BuildSession["where"]) => missingTools(tools, project.workflow?.profile, where).filter((t) => !bought.some((name) => name.includes(t.replace(/\s+/g, ""))));
   const firstLack = (s: StepView) => (s.kind === "prepare" ? [] : lacks(s.tools.filter((t) => !s.optionalTools?.includes(t) && views.find((v) => v.kind !== "prepare" && v.tools.includes(t) && !v.optionalTools?.includes(t))?.id === s.id), sessionOf(s).where));
+  const rows = placeRows(project, views, state), batch = batchView(project, views, state, current), names = placeForms(project);
   return {
-    state: "ready", ...(way ? { way } : {}), ...(guide.findings?.length ? { findings: guide.findings } : {}), ...(postponed ? { postponed } : {}), sessions, finished: !current, openStuck,
+    state: "ready", ...(rows.length > 1 ? { places: rows } : {}), ...(batch ? { batch } : {}), ...(rows.length > 1 && names.length ? { names } : {}), ...(way ? { way } : {}), ...(guide.findings?.length ? { findings: guide.findings } : {}), ...(postponed ? { postponed } : {}), sessions, finished: !current, openStuck,
     today: now ? { sessionId: now.id, title: now.title, where: now.where, outcome: resumed ? [{ icon: "code" as const, text: "코드 올려 움직이기" }] : now.outcome, done: views.filter(isDone).length, total: views.length, /* 상상하기·자리 목록과 같은 숫자. 얼마나 했는지는 막대가 말한다 */ minutes: resumed ? left.reduce((sum, s) => sum + s.minutes, 0) : now.minutes, ...(!uploaded && now.steps.some((s) => isFlashId(s.id) && !s.role && !isDone(s)) && !uploadsHere(project) ? { setup: SETUP_MINUTES } : {}), waitLeft: now.steps.filter((s) => s.track === "hands").reduce((sum, s) => sum + (s.waitMinutes ?? 0), 0), waitText: resumed ? null : waitText(now.steps, minutesText), tools: now.tools, missingTools: lacks(now.tools.filter((t) => !now.steps.filter((s) => s.tools.includes(t)).every((s) => s.optionalTools?.includes(t))), now.where), print: printTrack ? { minutes: printTrack.minutes, finishesHere: !!printTrack.finishesHere, started: ["done", "skipped"].includes(state.results[printTrack.stepIds[0]]?.status ?? "todo") } : null } : null,
     current: current ? { step: current, total: views.length, sessionId: sessionOf(current).id, picture: stepDiagram(current, guide.print.jobs), symptoms: symptomsFor(current), stuck: openStuck.filter((s) => s.stepId === current.id).at(-1) ?? null, missing: firstLack(current), next: after ? { title: after.title, kind: after.kind } : null } : null
   };
@@ -285,6 +291,14 @@ export function viewBuildGuide(project: P): BuildView {
 
 /** 대화에서 답할 때도 화면과 같은 순서로 말하게 한다 */
 const SOLDER_RULE = "납땜 순서: 선을 모두 자르고 벗겨 납을 묻히기 → 한 기판의 구멍을 한 번에 → 다음 기판 → 안전 테스트(합선·극성) → 전원 → 전지. 선 하나씩 시키지 않고, 한 구멍에 두 가닥이면 미리 함께 꼬으라고 먼저 말한다. 납땜한 구멍으로 돌려보내지 않는다. 같은 것의 나머지는 단계를 다시 하나씩 시키지 않고 남은 개수와 차례만 말한다.";
+
+/** 지금 단계의 자리: " · 위 흉추 포드 · 1번" */
+export const whereText = (s: Pick<GuideStep, "unit">) => (s.unit ? ` · ${s.unit.label.replace(/ · 모두.*$/, "")}` : "");
+/** 자리마다의 진행. 사람이 아직 확인하지 않은 이름은 사실이 아니라고 적는다 */
+export function progressLines(view: Extract<BuildView, { state: "ready" }>): string[] {
+  const asks = (view.names ?? []).filter((f) => f.ask).map((f) => `${f.unitName}: 어느 번호가 어디인지 사람이 아직 확인하지 않았다(만들기 화면에 확인 목록이 있다). 번호로 말하고 짐작해 말하지 않는다.`);
+  return [...(view.batch ? [`몰아서 하는 일: ${view.batch.title}${view.batch.items.length ? ` ${view.batch.done}/${view.batch.items.length}` : ""}`] : []), ...placeLines(view.places ?? []).map((l) => `- ${l}`), ...asks];
+}
 
 /** 달그락(AI)이 읽는 짧은 요약 */
 export function guideBrief(project: P): string {
@@ -295,7 +309,8 @@ export function guideBrief(project: P): string {
   if (view.state !== "ready") return "";
   const lines = [`만들기 가이드: 자리 ${view.sessions.length}개, 단계 ${view.sessions.reduce((sum, s) => sum + s.total, 0)}개 (${{ circuit: "회로 기록에서 서버가 만듦", assembly: "조립 가이드를 따라 만듦", housing_only: "하우징 계획에서 만듦" }[record!.guide.source]}).`];
   for (const s of view.sessions) lines.push(`- ${s.title} · ${s.where === "makerspace" ? "메이커스페이스" : "집"} · ${s.minutes}분 · 작업 목표: ${s.outcome.map((o) => o.text).join(", ")} · ${s.done}/${s.total}${s.breakReason ? ` · 끊은 까닭: ${s.breakReason}` : ""}`);
-  if (view.current) lines.push(`지금 단계 ${view.current.step.number}/${view.current.total}: ${view.current.step.title} [${view.current.step.id}] — ${view.current.step.action}${view.current.step.cuts ? ` 선: ${view.current.step.cuts.map(cutText).join(" ")}` : ""}`);
+  lines.push(...progressLines(view));
+  if (view.current) lines.push(`지금 단계 ${view.current.step.number}/${view.current.total}${whereText(view.current.step)}: ${view.current.step.title} [${view.current.step.id}] — ${view.current.step.action}${view.current.step.cuts ? ` 선: ${view.current.step.cuts.map(cutText).join(" ")}` : ""}`);
   else lines.push("모든 단계가 끝났어요.");
   if (view.current?.step.repeat) lines.push(...repeatText(view.current.step, record!.state));
   if (record!.guide.steps.some((s) => s.join)) lines.push(SOLDER_RULE);

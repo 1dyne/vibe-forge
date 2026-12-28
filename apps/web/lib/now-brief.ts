@@ -1,5 +1,5 @@
 import { boardOf, viewBoard } from "./board";
-import { viewBuildGuide } from "./build-guide/guide";
+import { progressLines, viewBuildGuide, whereText } from "./build-guide/guide";
 import type { GuideConnection } from "./build-guide/types";
 import { findCard } from "./parts/catalog";
 import { knownNote } from "./known";
@@ -30,7 +30,7 @@ export function nowBrief(project: LocalProject, team: Team = [], options: { know
     const view = viewBuildGuide(project);
     if (view.state === "ready" && view.current) {
       const { step, total, next, stuck } = view.current;
-      lines.push(`사람이 지금 하는 단계: ${step.number}/${total} 「${step.title}」 · ${step.action}`);
+      lines.push(`사람이 지금 하는 단계: ${step.number}/${total}${whereText(step)} 「${step.title}」 · ${step.action}`);
       if (step.lines?.length) lines.push(...step.lines.slice(0, 12).map((l, i) => `  ${i + 1}) ${l}`));
       if (step.parts.length) lines.push(`이 단계의 부품: ${step.parts.map((p) => { const c = project.build!.blueprint.components.find((x) => x.ref === p.ref), size = findCard(c?.catalogId)?.dimensionsMm; return `${p.name}(${p.ref}${size?.length ? `, ${size.join("×")}mm` : ""})`; }).join(", ")}`);
       if (step.connections.length) lines.push("이 단계의 선:", ...step.connections.slice(0, 24).map((c) => `- ${wire(c)}`));
@@ -41,6 +41,7 @@ export function nowBrief(project: LocalProject, team: Team = [], options: { know
       if (step.safety.length) lines.push(`안전: ${step.safety.map((s) => s.line).join(" ")}`);
       if (stuck) lines.push("이 단계에서 막혔다고 알렸어요.");
       if (next) lines.push(`다음 단계: ${next.title}`);
+      lines.push(...progressLines(view));
     } else if (view.state === "ready" && view.finished) lines.push("조립 단계를 모두 마쳤어요.");
     else if (view.state === "blocked") lines.push(`조립 순서: ${view.personLine}`);
   } catch { /* 가이드를 읽지 못하면 나머지만 넘긴다 */ }

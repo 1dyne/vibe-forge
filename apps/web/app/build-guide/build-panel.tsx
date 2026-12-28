@@ -17,6 +17,8 @@ import type { OnTick } from "./join-table";
 import type { OnPlan } from "./repeat-card";
 import CurrentStep, { type AskInput, type StuckInput } from "./current-step";
 import { IconCheck, IconIron, IconRedo, IconWarn, IconWire, IconWrench } from "./icons";
+import { BatchHead, PlaceBoard } from "./place-board";
+import PlaceNames, { type OnNames } from "./place-names";
 import SessionList from "./session-list";
 import TodayOutcome from "./today-outcome";
 import s from "./build-guide.module.css";
@@ -55,7 +57,7 @@ function Found({ findings, busy, onRestore }: { findings: GuideFinding[]; busy?:
   );
 }
 
-export default function BuildPanel({ view, busy, error, theme, onNext, onLater, onStuck, onAsk, onTick, onPlan, talks = [], live, waitingId, onTalk, onUnstuck, onSkipAll, flash: flashCard, calibrate, uploadPending, uploaded: anyUploaded, onRestore, onWay, codeReady: ready, project, print, onSay }: {
+export default function BuildPanel({ view, busy, error, theme, onNext, onLater, onStuck, onAsk, onTick, onPlan, talks = [], live, waitingId, onTalk, onUnstuck, onSkipAll, onNames, onKeepNumbers, flash: flashCard, calibrate, uploadPending, uploaded: anyUploaded, onRestore, onWay, codeReady: ready, project, print, onSay }: {
   /** 잇는 방식을 고른다. 설계도의 연결 방식과 같은 값이다 */
   onWay?: (way: ConnectWay) => void;
   /** 색별 출력 카드. 출력을 거는 단계 안에, 그런 단계가 없는 순서에서는 목록 위에 놓는다 */
@@ -80,6 +82,7 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
   onUnstuck?: (stuckId: string) => void;
   /** 대장이 뺀 단계를 되돌린다 */
   onRestore?: (stepId: string) => void;
+  /** 번호마다의 자리 이름을 적는다 */ onNames?: OnNames; /** 이름 대신 번호로 둔다 */ onKeepNumbers?: (unitId: string) => void;
   /** 남은 단계를 건너뛰고 써 보기로 간다. 주면 맨 아래에 확인을 거치는 길이 생긴다 */
   onSkipAll?: () => void;
   /** 대장에게 말을 보낸다(올렸는데 안 될 때) */
@@ -112,7 +115,7 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
   const codeReady = typeof ready === "function" ? ready(device.unitId) : ready;
   const flash = typeof flashCard === "function" ? flashCard(device) : flashCard;
   const linux = view.state === "ready" && view.sessions.some((x) => x.steps.some((y) => !!y.role));
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState(false), [naming, setNaming] = useState(false);
   const steps = useMemo(() => (view.state === "ready" ? view.sessions.flatMap((x) => x.steps).sort((a, b) => a.number - b.number) : []), [view]);
   const currentId = view.state === "ready" ? view.current?.step.id ?? null : null;
   useEffect(() => { setReviewId(null); }, [currentId]);
@@ -144,6 +147,8 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
       {view.today && <TodayOutcome today={view.today} />}
       {!!view.findings?.length && <Found findings={view.findings} busy={busy} onRestore={onRestore} />}
       {way && wayFirst && way}
+      {onNames && (view.names ?? []).filter((f) => f.ask || naming).map((f) => <PlaceNames key={`${f.unitId}:${f.ask}:${f.rows.map((r) => r.name).join()}`} form={f} busy={busy} onSave={onNames} onKeep={onKeepNumbers} onClose={f.ask ? undefined : () => setNaming(false)} />)}
+      {!result && !reviewView && view.batch && <BatchHead batch={view.batch} listed={!!view.current?.step.repeat || !!view.current?.step.turnOn} />}
       {result ?? (reviewView
         ? <CurrentStep current={reviewView} onNext={() => {}} onStuck={() => {}} visual={visualFor(reviewView.step.id)} review={{ onClose: () => setReviewId(null) }} />
         : view.current && <CurrentStep current={atFlash && !linux && flash ? { ...view.current, step: forNow(view.current.step, !!codeReady, resumed) } : view.current} busy={busy} error={error} onNext={uploading && !resumed && onLater ? (id) => (asks ? setLater(id) : onLater(id)) : onNext} noNext={resumed} onStuck={onStuck} onAsk={onAsk} onTick={onTick} onPlan={onPlan} talk={{ talks: talksFor(talks, view.current.step.id, carried), live, waitingId, onTalk }} onUnstuck={onUnstuck} ask={later && onLater ? <div className={s.skipAsk} role="alertdialog" aria-label="나중에 올리기 확인"><p>{asks}</p><div><button type="button" className={`${s.btn} ${s.primary}`} onClick={() => setLater(null)}>지금 올릴게요</button><button type="button" className={s.btn} disabled={busy} onClick={() => { const id = later; setLater(null); onLater(id); }}>그래도 미루기</button></div></div> : null} slotFirst={uploading && !!flash} slot={atFlash ? flash : view.current.step.id === "check:recalibrate" ? calibrate ?? null : view.current.step.kind === "print_start" ? print ?? null : null} nextLabel={uploading && (onLater || uploadPending) ? "나중에 올릴게요" : undefined} visual={visualFor(view.current.step.id)} />)}
@@ -154,7 +159,8 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
       {way && !wayFirst && way}
       {/* 코드 올리기는 긴 목록 위에 둔다: 목록 아래에 있으면 어느 장치의 것인지, 어디서 올리는지 찾지 못했다 */}
       {!result && (!atFlash || reviewing?.kind === "flash") && !linux && !(view.finished && uploadPending) && flash}
-      {!result && !linux && project && flashSteps.length > 1 && <label className="upload-pick"><span>올릴 장치</span><select value={turn?.id ?? ""} onChange={(e) => setReviewId(e.target.value === currentId ? null : e.target.value)}>{flashSteps.map((x) => <option key={x.id} value={x.id}>{x.unit!.label.replace(/ · .*$/, "")}{flashedAt(project, x.id) ? " · 올림" : ""}</option>)}</select></label>}
+      {!result && !linux && project && flashSteps.length > 1 && <label className="upload-pick"><span>올릴 장치</span><select value={turn?.id ?? ""} onChange={(e) => setReviewId(e.target.value === currentId ? null : e.target.value)}>{flashSteps.map((x) => <option key={x.id} value={x.id}>{x.unit!.label.replace(/ · .*$/, "")}{x.unit!.no ? ` (${x.unit!.no})` : ""}{flashedAt(project, x.id) ? " · 올림" : ""}</option>)}</select></label>}
+      {view.places && <PlaceBoard rows={view.places} openId={reviewId ?? currentId} onOpen={(id) => setReviewId(id === currentId ? null : id)} onName={onNames && view.names?.length && !view.names.some((f) => f.ask) && !naming ? () => setNaming(true) : undefined} />}
       <SessionList sessions={view.sessions} currentStepId={view.current?.step.id ?? null} reviewStepId={reviewId} onPick={(id) => setReviewId(id === currentId ? null : id)} />
       {onSkipAll && !view.current && view.finished && uploadPending && (
         <div className={s.skip}>

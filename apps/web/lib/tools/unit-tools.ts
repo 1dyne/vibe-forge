@@ -3,7 +3,8 @@ import { z } from "zod";
 import { mutateProject } from "../local-project-store";
 import { kit, projectIdSchema, ToolError, type ToolDefinition } from "../tool-kit";
 import { aiFit, defaultLinux, fitText, knownInterface, looksSecret, SetupInput, type AiSetup, type LinuxSetup, type UnitSetup } from "../unit-setup";
-import { hasUnits, instanceConfig, unitsOf } from "../units";
+import { writeInstances } from "../unit-places";
+import { hasUnits, unitsOf } from "../units";
 import { linuxBundle } from "../units-linux";
 import { workflowFor } from "../workflow";
 import { isRaspberryPi } from "../linux-device";
@@ -78,12 +79,7 @@ export const tools: ToolDefinition[] = [
       const updated = await mutateProject(id, (p) => {
         p.unitSetup = { ...(p.unitSetup ?? {}), [unit.id]: next };
         // 한 대마다의 값은 이름표라 회로를 다시 승인받지 않고 바꾼다. 번호 파일도 함께 다시 만든다
-        if (parsed.instances && p.build?.blueprint.units) {
-          const fresh = { ...unit, instances: parsed.instances };
-          const config = instanceConfig(fresh);
-          p.build.blueprint.units = p.build.blueprint.units.map((u) => u.id === unit.id ? fresh : u);
-          if (config) p.build.artifacts = p.build.artifacts.map((a) => a.unitId === unit.id && a.filename.endsWith(config.name) ? { ...a, content: config.content, createdAt: now } : a);
-        }
+        if (parsed.instances) writeInstances(p, unit, parsed.instances, now);
         const w = workflowFor(p);
         const said = [parsed.instances ? `${unit.count}대의 값` : "", parsed.linux ? "리눅스 설정" : "", parsed.ai ? "기기에서 돌리는 AI 구성" : ""].filter(Boolean).join(", ");
         p.messages.push({ id: randomUUID(), role: "assistant", agent: "sw", channel: w.phase === "workshop" && w.activeAgents.includes("sw") ? "sw" : "main", text: `${unit.name}의 ${said || "설정"}을 정했어요.${unit.platform === "linux" ? "\n\n작업대의 설정 묶음(운영체제 준비 → 원격 접속 점검표 → 첫 설정 스크립트)이 새 값으로 바뀌었어요. 비밀번호와 토큰은 파일에 없고, 직접 넣는 자리만 있어요." : ""}`, createdAt: now, shared: true });

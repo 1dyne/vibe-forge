@@ -80,6 +80,11 @@ export type GuideStep = {
   join?: import("./solder-plan").StepJoin;
   /** 첫 대와 똑같은 나머지를 한 장으로: 되풀이하는 차례와 한 대마다의 표시 (repeat.ts) */
   repeat?: import("./repeat").StepRepeat;
+  /** 도구별로 몰아서 하는 묶음. 먼저 하나를 끝까지 만든 뒤 납땜 → 코드 → 전지 → 켜 보기 → 몸체 (place-board.ts) */
+  batch?: import("./place-board").BatchId;
+  /** 전지를 재고 잇는 단계 */ cell?: true;
+  /** 모두 켜 보기: 한 대씩 켜졌는지 표시하는 자리들 */
+  turnOn?: Array<{ key: string; label: string; no?: string }>;
   /** 이 단계가 대신하는 예전 단계들. 모두 끝낸 기록이 있으면 이 단계도 끝난 것이다 */
   was?: string[];
   /** 안전 테스트: 전원이나 전지를 잇기 전에 재는 단계 (safety-test.ts) */
@@ -145,7 +150,7 @@ export type GuideStep = {
   /** 미리 해 둔 단계 (가져온 부품에 이미 돼 있다) */
   prepared?: boolean;
   /** 장치가 여럿일 때 이 단계가 다루는 장치. label은 목록의 묶음 이름, guide면 조립 가이드(연습)의 자리로 그린다 */
-  unit?: { id: string; name: string; label: string; instance?: string; guide?: boolean; /** 납땜이 같은 것까지 모두 몇 대인가 */ all?: number };
+  unit?: { id: string; name: string; label: string; instance?: string; guide?: boolean; /** 보드에 적는 번호. 이름 속에 이미 있으면 없다 */ no?: string; /** 납땜이 같은 것까지 모두 몇 대인가 */ all?: number };
   /** 그대로 두기: 달그락이 직접 쓴 단계. 서버가 글을 다듬거나 다른 단계로 바꾸지 않는다 */
   keep?: true;
   /** 고치기 단계: 어느 막힘에서 나왔는지 */
@@ -277,7 +282,7 @@ export type FixStep = GuideStep & { beforeId: string };
 
 /** 달그락이 다듬은 단계의 글. 가이드를 다시 만들어도 같은 단계 id에 남는다 */
 export type StepOverride = { title?: string; action?: string; /** 빈 목록이면 줄을 나누지 않고 action 한 장으로 보인다 */ lines?: string[]; doneLook?: string; mistake?: string; kind?: string; tools?: string[]; minutes?: number; waitMinutes?: number; where?: Where; phase?: "bench" | "body" | "try"; needsCode?: boolean };
-export type GuideState = { results: Record<string, StepRecord>; /** 단계 안에서 하나씩 끝낸 것(구멍, 자른 선, 한 대): 이름 → 끝낸 때. 빈 글은 사람이 지운 것 */ ticks?: Record<string, string>; /** 되풀이 단계에서 오늘 만들 개수 */ repeats?: Record<string, import("./repeat").RepeatPlan>; stuck: StuckReport[]; fixes: FixStep[]; startedAt: string | null; updatedAt: string; overrides?: Record<string, StepOverride>; /** 달그락이 더하고 옮기고 빼고 그대로 두기로 한 단계 */ edits?: StepEdit[] };
+export type GuideState = { results: Record<string, StepRecord>; /** 단계 안에서 하나씩 끝낸 것(구멍, 자른 선, 한 대): 이름 → 끝낸 때. 빈 글은 사람이 지운 것 */ ticks?: Record<string, string>; /** 되풀이 단계에서 오늘 만들 개수 */ repeats?: Record<string, import("./repeat").RepeatPlan>; /** 자리 이름 대신 번호로 두기로 한 장치 */ placesKept?: Record<string, true>; stuck: StuckReport[]; fixes: FixStep[]; startedAt: string | null; updatedAt: string; overrides?: Record<string, StepOverride>; /** 달그락이 더하고 옮기고 빼고 그대로 두기로 한 단계 */ edits?: StepEdit[] };
 export type BuildGuideRecord = { guide: BuildGuide; state: GuideState; /** 한 자리에 쓸 수 있는 시간(분). 사람이 예약한 시간에 맞춘다 */ options?: { sessionMinutes?: number } };
 
 /** 빈 만들기 화면을 보이지 않으려고 서버가 내는 판정 */

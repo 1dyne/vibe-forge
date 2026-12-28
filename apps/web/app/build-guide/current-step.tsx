@@ -19,6 +19,7 @@ import { JoinTable, type OnTick } from "./join-table";
 import RepeatCard, { type OnPlan } from "./repeat-card";
 import { AskRow, TalkList, type LiveTalk } from "./step-talk";
 import type { StepTalk } from "../../lib/build-guide/step-talk";
+import { TurnOnList } from "./place-board";
 import s from "./build-guide.module.css";
 
 /** 단계 그림(3D)에 필요한 것. 없으면 서버가 그린 그림 한 장만 보인다 */
@@ -141,14 +142,14 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
     <section className={s.step} aria-label={review ? "끝낸 단계" : "지금 단계"} data-review={!!review} data-safety={!!step.safetyTest} data-long={!!step.howto} ref={card}>
       <header className={s.stepHead}>
         <span className={s.kind}>{step.safetyTest ? <IconShield size={20} /> : <KindIcon kind={step.kind} size={20} />}</span>
-        <h2>{step.title}</h2>
+        {step.unit ? <div className={s.placeHead}><span data-unit={step.unit.id}>{step.unit.label.replace(/ · .*$/, "")}{step.unit.no && <small> {step.unit.no}</small>}</span><h2>{step.title}</h2></div> : <h2>{step.title}</h2>}
         {step.safetyTest && <span className={s.safetyBadge}><IconShield size={12} />안전 테스트</span>}
         {review && !current.step.waiting && current.step.status === "done" && <span className={s.badge} data-done="true"><IconCheck size={12} />끝냄</span>}
         {step.waiting && <span className={s.badge}><IconCode size={12} />코드 올린 뒤에</span>}
         {step.status === "redo" && <span className={s.badge}><IconRedo size={12} />다시</span>}
         {step.kind === "fix" && <span className={s.badge}><IconWrench size={12} />고치기</span>}
         {!KNOWN_KINDS.has(step.kind) && step.kind !== step.title && <span className={s.phase}>{step.kind}</span>}
-        {step.unit ? <span className={s.phase} data-unit={step.unit.id}>{step.unit.label.replace(/ · .*$/, "")}</span> : phase && phase !== step.title && <span className={s.phase}>{phase}</span>}
+        {!step.unit && phase && phase !== step.title && <span className={s.phase}>{phase}</span>}
       </header>
       <div className={s.lead}>
         <p className={s.action}>{said}</p>
@@ -157,6 +158,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
         {lines && lines.length > 1 && <div className={s.dots} aria-label={`${line + 1}/${lines.length}`}>{lines.map((_, i) => <i key={i} data-on={i === line} />)}{!review && line > 0 && <button type="button" className={s.lineBack} onClick={() => go(line - 1)}><IconRedo size={13} />앞 줄</button>}</div>}
       </div>
       {step.join && <JoinTable step={step} onTick={review ? undefined : onTick} />}
+      {step.turnOn && <TurnOnList stepId={step.id} places={step.turnOn} on={step.ticks?.on ?? []} onTick={review ? undefined : onTick} />}
       {again && <RepeatCard step={step} busy={busy} onTick={review ? undefined : onTick} onPlan={review ? undefined : onPlan} picture={drawing} />}
       {slotNow && <div className={s.slot}>{slot}</div>}
       {!again && drawing()}
@@ -210,7 +212,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
           {urgent && !stuck && <button type="button" className={`${s.btn} ${s.hot}`} aria-label={urgent.label} title={urgent.label} onClick={() => { setSymptom(urgent.id); setSheet(true); }}><IconFlame size={18} /></button>}
           {/* 붙어 있는 단추 줄 밑에 주의할 점이 가렸을 때만. 그림 하나로 자리를 아낀다 */}
           {below && !slot && <button type="button" className={`${s.btn} ${s.below}`} aria-label="주의할 점" title="주의할 점" onClick={showMistake}><IconWarn size={18} /></button>}
-          {!(noNext && lastLine) && !short && <button type="button" className={`${s.btn} ${slotNow ? s.ghost : s.primary}`} disabled={busy || stopped} onClick={nextOrAsk}>{again && again.made < again.total ? "오늘은 여기까지" : lastLine && nextLabel ? nextLabel : waits ? "다 기다렸어요" : "다음"}<IconNext /></button>}
+          {!(noNext && lastLine) && !short && <button type="button" className={`${s.btn} ${slotNow ? s.ghost : s.primary}`} disabled={busy || stopped} onClick={nextOrAsk}>{again && again.made < again.total ? "오늘은 여기까지" : step.turnOn && (step.ticks?.on.length ?? 0) < step.turnOn.length ? "모두 켜졌어요" : lastLine && nextLabel ? nextLabel : waits ? "다 기다렸어요" : "다음"}<IconNext /></button>}
         </div>}
       </>)}
     </section>

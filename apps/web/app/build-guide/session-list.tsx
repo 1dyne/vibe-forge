@@ -8,6 +8,7 @@ import { waitText } from "../../lib/build-guide/finish";
 import { isFlashId } from "../../lib/build-guide/devices";
 import { IconChevron } from "../icons";
 import { IconCheck, IconClock, IconDot, IconHome, IconRedo, IconShield, IconSpace, IconTarget, KindIcon } from "./icons";
+import { BATCH_NAME } from "../../lib/build-guide/place-board";
 import s from "./build-guide.module.css";
 
 // 자리 목록: 자리마다 손에 드는 것과 단계. 지금 자리만 펼쳐 둔다.
@@ -54,6 +55,7 @@ export default function SessionList({ sessions, currentStepId, reviewStepId, onP
                     return (<Fragment key={step.id}>
                       {/* 조립의 두 걸음: 책상 시험이 끝나면 몸체 조립. 걸음이 바뀌는 자리에 이름을 한 번 적는다 */}
                       {step.phase && step.phase !== session.steps[at - 1]?.phase && <li className={s.phaseRow} aria-label={PHASE_NAME[step.phase]}>{PHASE_NAME[step.phase]}</li>}
+                      {step.batch && step.batch !== "body" && step.batch !== session.steps[at - 1]?.batch && <li className={s.phaseRow} data-batch={step.batch}>{BATCH_NAME[step.batch]}</li>}
                       {/* 장치가 여럿이면 어느 장치를 만드는 중인지 */}
                       {step.unit && step.unit.label !== session.steps[at - 1]?.unit?.label && <li className={s.unitRow} data-unit={step.unit.id}>{step.unit.label}</li>}
                       <li className={s.row} data-status={isFlashId(step.id) && step.status === "skipped" && session.steps.some((x) => x.waiting) ? "todo" : step.status} data-safety={!!step.safetyTest} data-now={step.id === currentStepId} data-track={step.track} data-open={step.id === reviewStepId}>
