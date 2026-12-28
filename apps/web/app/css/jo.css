@@ -140,3 +140,10 @@
 .concept-live.big .concept-live-frame{height:82vh}
 .concept-keeps{margin-top:10px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;font-size:14px}
 .concept-keeps ul{margin:6px 0 0;padding-left:18px}
+
+/* 뒤에서 하던 일이 끝난 한 줄: 조의 기록과 같은 자리·같은 크기 */
+.behind-row .jo-records summary b{flex:0 1 auto;min-width:0;white-space:normal}
+.behind-row .jo-records summary i{flex:none}
+.cut-note,.ask-waiting{margin:6px 0 0;font-size:12.5px;line-height:1.45;color:var(--muted)}
+.behind-row .cut-note{margin:0 10px 6px}
+.ask-waiting{text-align:right}

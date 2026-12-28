@@ -45,6 +45,19 @@ export type HelperJob = {
   server?: true;
   /** 이 일을 가져간 연결 앱(여러 대일 때) */
   deviceId?: string;
+  /** 대장이 다른 달그락에게 맡긴 일. 사람이 한 말보다 늦게 가고, 사람의 말을 막지 않는다 */
+  background?: true;
+  /** 맡긴 작업 카드 */
+  card?: { id: string; title: string };
+  /** 맡긴 일이 report_progress로 알린 지금 하는 일. 대장의 진행 표시(liveStatus)를 덮지 않게 여기 둔다 */
+  doing?: string;
+  /** 대화에 적힌 그 말의 id. 답을 그 말 바로 아래에 남긴다(사이에 다른 말을 보냈어도 순서가 바뀌지 않게) */
+  askId?: string;
+  /** 연결 앱이 가져간 때의 사건 수. 그 뒤로 소식이 없으면 가져가다 끊긴 것이라 한 번 다시 줄에 세운다 */
+  eventsAtClaim?: number;
+  requeued?: true;
+  /** 답이나 하다 만 답을 대화에 남겼다 (lib/turn-save.ts) */
+  saved?: true;
   images: HelperImage[];
   docs?: HelperDoc[];
   createdAt: number;
@@ -69,11 +82,11 @@ export const MAX_IMAGE_CHARS = MAX_PHOTO_CHARS;
 export type HelperModel = { slug: string; name: string };
 /** 연결 앱의 코딩 권한. on = 켜짐, off = 꺼짐, ask = 아직 묻지 않음(처음 코드 작업 때 연결 앱 창에서 묻는다), null = 연결 앱이 알려 주지 않음 */
 export type CodingState = "on" | "off" | "ask";
-type Presence = { lastSeen: number; model: string | null; version: string | null; account: string | null; models: HelperModel[]; coding: CodingState | null; shape3d: Shape3dStatus | null; /** 연결 앱이 알린 상태(ok·login·updating). 알리지 않는 옛 연결 앱은 null. 답이 로그인 때문에 실패하면 서버가 login으로 적는다(noteLogin) */ state?: HelperState | null; /** 위의 것들을 알린 기기 */ device?: string };
+type Presence = { lastSeen: number; model: string | null; version: string | null; account: string | null; models: HelperModel[]; coding: CodingState | null; shape3d: Shape3dStatus | null; /** 연결 앱이 알린 상태(ok·login·updating). 알리지 않는 옛 연결 앱은 null. 답이 로그인 때문에 실패하면 서버가 login으로 적는다(noteLogin) */ state?: HelperState | null; /** 위의 것들을 알린 기기 */ device?: string; /** 사람과 이야기하면서 뒤에서 함께 할 수 있는 일의 수. 0이면 한 번에 하나만 하는 옛 연결 앱 */ lanes?: number };
 /** 한 사람이 켜 둔 연결 앱 한 대(노트북, 키링 등). startedAt은 그 연결 앱이 켜진 때 */
-type Device = { startedAt: number; lastSeen: number; label: string | null };
-export type HelperDevice = { id: string; startedAt?: number | null; label?: string | null };
-type State = { devices: Map<string, Map<string, Device>>; presence: Map<string, Presence>; queues: Map<string, HelperJob[]>; jobs: Map<string, HelperJob>; pollers: Map<string, Set<() => void>> };
+type Device = { startedAt: number; lastSeen: number; label: string | null; /** 일하는 동안에도 계속 인사하는 연결 앱. 인사가 끊기면 꺼진 것이다 */ lanes?: boolean; /** 이름표를 싣기 전의 첫 인사 */ greeting?: boolean };
+export type HelperDevice = { id: string; startedAt?: number | null; label?: string | null; lanes?: boolean; greeting?: boolean };
+type State = { devices: Map<string, Map<string, Device>>; presence: Map<string, Presence>; queues: Map<string, HelperJob[]>; jobs: Map<string, HelperJob>; pollers: Map<string, Set<() => void>>; /** 맡긴 일이 실패한 사람: 이때까지 새로 맡기지 않는다 */ rest?: Map<string, number>; /** 끊겨 끝났는데 하다 만 답을 아직 대화에 남기지 못한 일 */ cut?: HelperJob[] };
 
 // Next가 라우트마다 모듈을 따로 묶어도 우체통은 하나여야 한다.
 const globalKey = Symbol.for("dalgeurak.helperRelay");
@@ -86,8 +99,17 @@ const state: State = ((globalThis as Record<symbol, unknown>)[globalKey] as Stat
  *   approval_web = 허락을 화면의 단추로 받는다(lib/helper-asks.ts). 그때 approval 사건에 web: true가 붙는다
  *   shape3d = 인사의 shape3d 상태와 shape3d 사건, kind가 "shape3d"인 일 (docs/SHAPE3D.md)
  *   state = 인사의 상태 한 가지(ok·login·updating). 화면의 작은 표시가 읽는다 (lib/helper-link.ts)
+ *   lanes = 여러 일을 함께 한다. 인사의 lanes(뒤에서 함께 할 수 있는 수, 지금 하는 일의 id)를 받고, 일하는 동안에도 인사를 받는다
  */
-export const HELPER_FEATURES = ["activity", "approval", "approval_web", "coding", "shape3d", "device", "state"] as const;
+export const HELPER_FEATURES = ["activity", "approval", "approval_web", "coding", "shape3d", "device", "state", "lanes"] as const;
+
+/**
+ * 맡긴 일은 많아야 둘이 함께 돈다. 자리는 모두 셋이고 맡긴 일은 둘까지만 차지하므로,
+ * 달그락들이 일하는 동안에도 사람이 한 말이 들어갈 자리가 하나 남는다.
+ */
+export const MAX_BACKGROUND = 2;
+/** 맡긴 일이 실패하면(사용 한도, 로그인 등) 이만큼 쉬었다가 다시 맡긴다. 같은 까닭으로 카드들이 줄줄이 실패하지 않게 */
+export const BACKGROUND_REST_MS = 10 * 60_000;
 
 export const ONLINE_WINDOW_MS = 45_000;
 /** 일을 맡은 연결 앱은 이만큼 조용해도 켜져 있는 것으로 본다(연결 앱이 조용한 동안 보내는 소식의 간격 4분 + 여유) */
@@ -109,11 +131,15 @@ const CLAIM_TIMEOUT_MS = 60_000;
 const MAX_QUEUED = 3;
 const MAX_EVENTS = 4000;
 
-const expired = (job: HelperJob, now: number) => now - job.lastEventAt > JOB_IDLE_MS || now - job.createdAt > JOB_MAX_MS;
+// 시간은 연결 앱이 가져간 때부터 센다. 줄에서 기다린 시간은 일한 시간이 아니다.
+// 맡긴 일은 같은 작업 폴더의 앞 일이 끝나기를 기다렸다 시작할 수 있어 두 배까지 둔다.
+const tooLong = (job: HelperJob, now: number) => now - (job.claimedAt ?? job.createdAt) > (job.background ? 2 : 1) * JOB_MAX_MS;
+// 아직 아무도 가져가지 않은 일은 조용한 것이 당연하다. 연결 앱이 켜져 있으면 차례를 기다리는 중이다.
+const expired = (job: HelperJob, now: number) => tooLong(job, now) || (now - job.lastEventAt > JOB_IDLE_MS && (job.claimedAt != null || !helperStatus(job.userId, now).online));
 /** 유효 시간이 지난 일을 끝낸다. 끝냈으면 true */
 function expire(job: HelperJob, now = Date.now()): boolean {
   if (job.finished || !expired(job, now)) return false;
-  finish(job, now - job.createdAt > JOB_MAX_MS
+  finish(job, tooLong(job, now)
     ? { type: "error", code: "timeout", message: "한 번에 할 수 있는 시간을 넘겨 멈췄어요. 일을 나누어 다시 말해 주세요." }
     : { type: "error", code: "timeout", message: "연결 앱에서 오랫동안 소식이 없어 멈췄어요. 컴퓨터의 연결 앱 창을 확인하고 다시 보내주세요." });
   return true;
@@ -129,9 +155,22 @@ function finish(job: HelperJob, event: HelperEvent) {
   job.finished = true;
   job.images = []; delete job.docs;
   if (job.shape3d) job.shape3d.image.base64 = "";
+  // 끊겨 끝난 일: 그때까지 한 말을 잃지 않게 적어 둔다. 기록을 열 수 있는 다음 요청이 대화에 남긴다 (lib/turn-save.ts)
+  if (event.type === "error" && !job.server && !job.shape3d) (state.cut ??= []).push(job);
   for (const wake of job.watchers) wake();
   job.watchers.clear();
+  wakePollers(job.userId); // 자리가 하나 비었다: 기다리던 일이 있으면 바로 건넨다
 }
+const wakePollers = (userId: string) => { for (const wake of [...(state.pollers.get(userId) ?? [])]) wake(); };
+/** 끊겨 끝난 일을 꺼낸다(한 번만). 대화에 남기는 쪽이 부른다 */
+export function takeCutJobs(userId: string): HelperJob[] {
+  sweep();
+  const mine = (state.cut ?? []).filter((job) => job.userId === userId);
+  if (mine.length) state.cut = state.cut!.filter((job) => job.userId !== userId);
+  return mine;
+}
+/** 지금까지 흘러나온 답의 글 */
+export const spokenSoFar = (job: HelperJob) => job.events.map((event) => (event.type === "delta" ? event.text : "")).join("").trim();
 
 /**
  * 연결 앱이 여러 대 켜져 있을 때 누가 일을 맡는가: 가장 나중에 켠 것.
@@ -154,9 +193,11 @@ function seeDevice(userId: string, device: HelperDevice, now = Date.now()) {
   const devices = (state.devices ??= new Map()).get(userId) ?? new Map<string, Device>();
   state.devices.set(userId, devices);
   for (const [id, d] of devices) if (now - d.lastSeen > 10 * ONLINE_WINDOW_MS) devices.delete(id);
+  // 새 연결 앱의 첫 인사는 이름표가 없다. 이름표를 단 인사가 오면 같은 앱이므로 한 대로 센다(켜자마자 '2대가 켜져 있어요'로 보이지 않게)
+  if (device.id !== "legacy" && devices.get("legacy")?.greeting) devices.delete("legacy");
   const before = devices.get(device.id);
   const startedAt = before?.startedAt ?? Math.min(now, Math.max(0, Number(device.startedAt) || 0));
-  devices.set(device.id, { startedAt, lastSeen: now, label: device.label ?? before?.label ?? null });
+  devices.set(device.id, { startedAt, lastSeen: now, label: device.label ?? before?.label ?? null, lanes: device.lanes ?? before?.lanes, greeting: device.greeting ?? before?.greeting });
 }
 /** 이 연결 앱이 지금 일을 맡는 쪽인가 */
 export const isLead = (userId: string, deviceId: string) => leadDevice(userId)?.id === deviceId;
@@ -169,7 +210,12 @@ export function touchHelper(userId: string, info: Partial<Omit<Presence, "lastSe
   // 연결 앱이 새로 켜졌으면(이름표는 켤 때마다 새로 만든다) 앞의 연결 앱의 상태를 물려받지 않는다: 다시 로그인하고 켰을 수 있다.
   // 이름표가 없는 옛 연결 앱은 늘 "legacy"라서, 소식이 끊겼다가 다시 온 것을 새로 켠 것으로 본다.
   const restarted = !!device && !!before?.device && (before.device !== device.id || (device.id === "legacy" && seenBefore != null && Date.now() - seenBefore > ONLINE_WINDOW_MS));
-  state.presence.set(userId, { lastSeen: Date.now(), model: info.model ?? before?.model ?? null, version: info.version ?? before?.version ?? null, account: info.account ?? before?.account ?? null, models: info.models ?? before?.models ?? [], coding: info.coding ?? before?.coding ?? null, shape3d: info.shape3d ?? before?.shape3d ?? null, state: info.state ?? (restarted ? null : before?.state) ?? null, device: device?.id ?? before?.device });
+  state.presence.set(userId, { lastSeen: Date.now(), model: info.model ?? before?.model ?? null, version: info.version ?? before?.version ?? null, account: info.account ?? before?.account ?? null, models: info.models ?? before?.models ?? [], coding: info.coding ?? before?.coding ?? null, shape3d: info.shape3d ?? before?.shape3d ?? null, state: info.state ?? (restarted ? null : before?.state) ?? null, device: device?.id ?? before?.device, lanes: info.lanes ?? before?.lanes ?? 0 });
+}
+
+/** 맡은 연결 앱이 사람과 이야기하면서 뒤에서 함께 할 수 있는 일의 수. 꺼져 있거나 한 번에 하나만 하는 옛 연결 앱이면 0 */
+export function helperLanes(userId: string): number {
+  return helperStatus(userId).online ? Math.min(MAX_BACKGROUND, state.presence.get(userId)?.lanes ?? 0) : 0;
 }
 
 /** 화면의 상태 표시가 쓰는 것: 연결 앱이 알린 상태와 마지막으로 소식이 온 때. 한 번도 못 봤으면(서버가 막 켜짐) seenAt은 null */
@@ -199,10 +245,15 @@ export class RelayError extends Error {
  * made: 이 대화에서 create_project로 만든 프로젝트.
  */
 const looseMade = new WeakMap<HelperJob, Set<string>>();
-const looseJob = (userId: string) => { sweep(); return [...state.jobs.values()].find((job) => job.userId === userId && !job.finished && !job.shape3d && job.projectId === null) ?? null; };
+/** 도구를 부른 턴. 여러 턴이 함께 돌면 '그 사람의 지금 턴'이 하나가 아니라서, 연결 앱이 도구 호출에 자기 일의 id를 싣는다 */
+export function turnOf(userId: string, jobId?: string | null): HelperJob | null {
+  const job = jobId ? state.jobs.get(jobId) : null;
+  return job && job.userId === userId && !job.finished ? job : null;
+}
+const looseJob = (userId: string, jobId?: string | null) => { sweep(); const own = turnOf(userId, jobId); if (own) return own.projectId === null && !own.shape3d ? own : null; return [...state.jobs.values()].find((job) => job.userId === userId && !job.finished && !job.shape3d && job.projectId === null) ?? null; };
 /** 그 대화가 만든 프로젝트를 적어 두고, 그 턴에 사람이 실제로 보낸 말을 돌려준다(없으면 null). */
-export function noteLooseCreated(userId: string, projectId: string): string | null {
-  const job = looseJob(userId); if (!job) return null;
+export function noteLooseCreated(userId: string, projectId: string, jobId?: string | null): string | null {
+  const job = looseJob(userId, jobId); if (!job) return null;
   looseMade.set(job, (looseMade.get(job) ?? new Set()).add(projectId));
   return job.text.trim() || null;
 }
@@ -258,8 +309,8 @@ export function photosForTurn(userId: string, projectId: string | null, channel:
 }
 export const carriedNote = (count: number) => `\n\n(달그락 서버 알림: 사용자가 앞선 말에 붙인 사진 ${count}장을 이번에도 함께 보내요. 이번 말에 새로 붙인 것은 아니에요. 사진에서 본 생김새처럼 설계에 필요한 사실은 도구로 기록해 두세요.)`;
 /** 프로젝트 없는 대화 중에 이 프로젝트에 쓰면 안 되는가 */
-export function looseWriteBlocked(userId: string, projectId: string): boolean {
-  const job = looseJob(userId);
+export function looseWriteBlocked(userId: string, projectId: string, jobId?: string | null): boolean {
+  const job = looseJob(userId, jobId);
   return !!job && !looseMade.get(job)?.has(projectId);
 }
 
@@ -294,17 +345,21 @@ export function latestHelperVersion(now = Date.now(), fetchImpl: typeof fetch = 
   return latest.version;
 }
 
-export function enqueueJob(input: { userId: string; projectId: string | null; channel: string; text: string; model?: string | null; images?: HelperImage[]; docs?: HelperDoc[]; redoOf?: string | null }): HelperJob {
+export function enqueueJob(input: { userId: string; projectId: string | null; channel: string; text: string; model?: string | null; images?: HelperImage[]; docs?: HelperDoc[]; redoOf?: string | null; background?: boolean; card?: { id: string; title: string }; askId?: string | null }): HelperJob {
   sweep();
   if (!helperStatus(input.userId).online) throw new RelayError("offline", "컴퓨터의 달그락 연결 앱이 꺼져 있어요. 연결 앱을 켜면 여기서 바로 대화할 수 있어요.");
   const queue = state.queues.get(input.userId) ?? [];
-  const active = [...state.jobs.values()].filter((job) => job.userId === input.userId && !job.finished).length;
-  if (active >= MAX_QUEUED) throw new RelayError("busy", "앞서 보낸 말에 답하는 중이에요. 답이 끝나면 다시 보내주세요.");
-  const job: HelperJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, channel: input.channel, text: input.text, model: input.model ?? null, images: (input.images ?? []).slice(0, MAX_IMAGES), ...(input.docs?.length ? { docs: input.docs.slice(0, MAX_DOCS) } : {}), ...(input.redoOf != null ? { redoOf: input.redoOf } : {}), createdAt: Date.now(), claimedAt: null, lastEventAt: Date.now(), activity: null, activityCount: 0, events: [], finished: false, watchers: new Set() };
+  // 달그락들이 맡아 하는 일은 세지 않는다: 사람의 말이 그것 때문에 거절되면 안 된다 (맡기는 수는 dispatcher가 지킨다)
+  const active = [...state.jobs.values()].filter((job) => job.userId === input.userId && !job.finished && !job.background).length;
+  if (!input.background && active >= MAX_QUEUED) throw new RelayError("busy", "앞서 보낸 말에 답하는 중이에요. 답이 끝나면 다시 보내주세요.");
+  const job: HelperJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, channel: input.channel, text: input.text, model: input.model ?? null, images: (input.images ?? []).slice(0, MAX_IMAGES), ...(input.docs?.length ? { docs: input.docs.slice(0, MAX_DOCS) } : {}), ...(input.redoOf != null ? { redoOf: input.redoOf } : {}), ...(input.background ? { background: true as const } : {}), ...(input.card ? { card: input.card } : {}), ...(input.askId ? { askId: input.askId } : {}), createdAt: Date.now(), claimedAt: null, lastEventAt: Date.now(), activity: null, activityCount: 0, events: [], finished: false, watchers: new Set() };
   state.jobs.set(job.id, job);
   queue.push(job);
   state.queues.set(input.userId, queue);
-  for (const wake of state.pollers.get(input.userId) ?? []) wake();
+  // 바로 받을 자리가 없으면 왜 기다리는지 화면에 알린다(꺼진 것이 아니다)
+  const lanes = helperLanes(input.userId);
+  if (!job.background && (lanes ? !hasRoom(job, lanes) || queue.some((other) => other !== job && !other.background && !other.finished && laneKey(other) === laneKey(job)) : [...state.jobs.values()].some((other) => other !== job && other.userId === job.userId && held(other)))) job.events.push({ type: "status", text: "앞의 일을 마치면 바로 답해요" });
+  wakePollers(input.userId);
   return job;
 }
 
@@ -318,7 +373,7 @@ export function enqueueShape3dJob(input: { userId: string; projectId: string; im
   if (!status.online) throw new RelayError("offline", "컴퓨터의 달그락 연결 앱이 꺼져 있어요. 연결 앱을 켠 뒤 다시 해 주세요.");
   // unknown은 연결 앱이 그래픽카드를 확인하지 못한 것이다. 설치돼 있으면 연결 앱이 시도하고, 안 되면 실패 code로 알려 준다
   if (status.shape3d?.state !== "ready" && status.shape3d?.state !== "unknown") throw new RelayError("not_ready", "연결 앱이 아직 그림으로 외형을 만들 준비가 되지 않았어요. 화면의 안내를 확인해 주세요.");
-  const mine = [...state.jobs.values()].filter((job) => job.userId === input.userId && !job.finished);
+  const mine = [...state.jobs.values()].filter((job) => job.userId === input.userId && !job.finished && !job.background);
   if (mine.some((job) => job.shape3d)) throw new RelayError("busy", "그림으로 외형을 만드는 일이 이미 하나 돌고 있어요. 끝난 뒤에 다시 해 주세요.");
   if (mine.length >= MAX_QUEUED) throw new RelayError("busy", "연결 앱이 앞선 일을 하는 중이에요. 끝나면 다시 해 주세요.");
   const job: HelperJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, channel: "main", text: "", model: null, images: [], createdAt: Date.now(), claimedAt: null, lastEventAt: Date.now(), activity: null, activityCount: 0, shape3d: { image: input.image, options: input.options ?? {}, step: null, uploadId: null, cancel: false }, events: [], finished: false, watchers: new Set() };
@@ -326,7 +381,7 @@ export function enqueueShape3dJob(input: { userId: string; projectId: string; im
   const queue = state.queues.get(input.userId) ?? [];
   queue.push(job);
   state.queues.set(input.userId, queue);
-  for (const wake of state.pollers.get(input.userId) ?? []) wake();
+  wakePollers(input.userId);
   return job;
 }
 
@@ -350,36 +405,95 @@ export function cancelShape3dJob(jobId: string, userId: string): HelperJob {
 }
 
 /** 서버(웹 안의 AI)가 답할 일. 연결 앱 우체통에 넣지 않고 바로 맡은 상태로 만든다(lib/web-ai/server-turn.ts) */
-export function openServerJob(input: { userId: string; projectId: string | null; channel: string; text: string }): HelperJob {
+export function openServerJob(input: { userId: string; projectId: string | null; channel: string; text: string; askId?: string | null }): HelperJob {
   sweep();
-  const job: HelperJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, channel: input.channel, text: input.text, server: true, model: null, images: [], createdAt: Date.now(), claimedAt: Date.now(), lastEventAt: Date.now(), activity: null, activityCount: 0, events: [], finished: false, watchers: new Set() };
+  const job: HelperJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, channel: input.channel, text: input.text, server: true, ...(input.askId ? { askId: input.askId } : {}), model: null, images: [], createdAt: Date.now(), claimedAt: Date.now(), lastEventAt: Date.now(), activity: null, activityCount: 0, events: [], finished: false, watchers: new Set() };
   state.jobs.set(job.id, job);
   return job;
 }
 
-/** 연결 앱이 일을 가져간다. 없으면 waitMs까지 기다렸다가 null. */
-export async function claimJob(userId: string, waitMs = POLL_WAIT_MS, deviceId?: string): Promise<HelperJob | null> {
+// ── 자리: 여러 일을 함께 하는 연결 앱 ─────────────────────────────────────────
+// 같은 프로젝트의 같은 방은 한 번에 하나만 한다(앞의 답을 보고 이어 간다).
+// 대장 자신에게 맡긴 일은 대장과의 대화와 다른 자리로 본다: 사람의 말이 그것을 기다리지 않게.
+const laneKey = (job: HelperJob) => `${job.projectId ?? "none"}:${job.channel}${job.background && job.channel === "main" ? ":behind" : ""}`;
+/** 지금 실제로 하고 있는 일인가. 하던 연결 앱이 꺼졌으면 그 일은 자리를 차지하지 않는다 */
+function held(job: HelperJob, now = Date.now()): boolean {
+  if (job.finished || job.claimedAt == null || job.server) return false;
+  const device = job.deviceId ? state.devices?.get(job.userId)?.get(job.deviceId) : null;
+  if (!device) return now - job.lastEventAt < WORKING_WINDOW_MS;
+  return now - device.lastSeen < ONLINE_WINDOW_MS || (!device.lanes && now - job.lastEventAt < WORKING_WINDOW_MS);
+}
+/** 이 일을 지금 건네도 되는가 */
+function hasRoom(job: HelperJob, lanes: number): boolean {
+  const now = [...state.jobs.values()].filter((other) => other !== job && other.userId === job.userId && held(other));
+  // 그림으로 외형 만들기는 AI가 아니라 그래픽카드가 한다. 대화 자리를 차지하지 않고, 한 번에 하나만 한다.
+  if (job.shape3d) return !now.some((other) => other.shape3d);
+  const talks = now.filter((other) => !other.shape3d);
+  if (talks.some((other) => laneKey(other) === laneKey(job))) return false;
+  if (job.background && talks.filter((other) => other.background).length >= lanes) return false;
+  return talks.length < lanes + 1;
+}
+
+/** 도는 중이거나 줄에 선 턴들. dispatcher가 다음에 맡길 방을 고를 때 본다 */
+export function turnsInFlight(userId: string): Array<{ projectId: string | null; channel: string; background: boolean; cardId: string | null; title: string | null; doing: string | null; claimed: boolean; since: number }> {
+  sweep();
+  return [...state.jobs.values()].filter((job) => job.userId === userId && !job.finished && !job.shape3d && (job.claimedAt == null || job.server || held(job))).map((job) => ({ projectId: job.projectId, channel: job.channel, background: !!job.background, cardId: job.card?.id ?? null, title: job.card?.title ?? null, doing: job.doing ?? null, claimed: job.claimedAt != null, since: job.claimedAt ?? job.createdAt }));
+}
+export const backgroundResting = (userId: string, now = Date.now()) => (state.rest?.get(userId) ?? 0) > now;
+/** 사람이나 대장이 직접 맡기면 쉬던 것을 푼다 */
+export const wakeBackground = (userId: string) => { state.rest?.delete(userId); };
+
+/**
+ * 여러 일을 함께 하는 연결 앱은 인사할 때마다 지금 하는 일의 id를 알린다. 서버가 맡겼다고 아는 것과 다르면 바로잡는다.
+ * - 건넸는데 받지 못했다(응답이 끊김): 한 번 다시 줄에 세운다.
+ * - 하던 일이 사라졌다(연결 앱이 다시 켜짐): 끊긴 일로 끝낸다. 두면 같은 방의 말이 15분 동안 기다린다.
+ */
+export function syncRunning(userId: string, deviceId: string, running: string[], now = Date.now()) {
+  for (const job of [...state.jobs.values()]) {
+    if (job.userId !== userId || job.finished || job.server || job.claimedAt == null) continue;
+    if (running.includes(job.id)) { job.deviceId = deviceId; continue; }
+    const mine = job.deviceId === deviceId;
+    const gone = !!job.deviceId && !mine && !!state.devices?.get(userId)?.get(job.deviceId)?.lanes && !held(job, now);
+    if (!mine && !gone) continue;
+    if (mine && !job.requeued && !job.shape3d && job.events.length === (job.eventsAtClaim ?? 0)) {
+      job.requeued = true; job.claimedAt = null; delete job.deviceId; job.lastEventAt = now;
+      state.queues.set(userId, [job, ...(state.queues.get(userId) ?? [])]);
+      continue;
+    }
+    finish(job, job.shape3d
+      ? { type: "shape3d", state: "failed", code: "tool_error", note: "연결 앱이 다시 켜져서 하던 일이 끊겼어요." }
+      : { type: "error", code: "helper_lost", message: "연결 앱이 다시 켜져서 하던 일이 끊겼어요. 다시 보내 주세요." });
+  }
+}
+
+/**
+ * 연결 앱이 일을 가져간다. 없으면 waitMs까지 기다렸다가 null.
+ * 사람이 한 말이 늘 먼저다. lanes(뒤에서 함께 할 수 있는 수)가 있으면 자리가 있는 일만 건넨다.
+ */
+export async function claimJob(userId: string, waitMs = POLL_WAIT_MS, deviceId?: string, lanes = 0): Promise<HelperJob | null> {
   const take = () => {
     // 맡지 않은 연결 앱에게는 일을 주지 않는다. 기다리다가 맡은 쪽이 꺼지면 그때 받는다.
     if (deviceId && !isLead(userId, deviceId)) return null;
-    const queue = state.queues.get(userId) ?? [];
-    while (queue.length) {
-      const job = queue.shift()!;
-      if (job.finished) continue;
-      job.claimedAt = Date.now();
-      if (deviceId) job.deviceId = deviceId;
-      return job;
-    }
-    return null;
+    const queue = (state.queues.get(userId) ?? []).filter((job) => !job.finished);
+    state.queues.set(userId, queue);
+    const job = [...queue.filter((j) => !j.background), ...queue.filter((j) => j.background)].find((j) => !lanes || hasRoom(j, Math.min(lanes, MAX_BACKGROUND)));
+    if (!job) return null;
+    queue.splice(queue.indexOf(job), 1);
+    job.claimedAt = job.lastEventAt = Date.now();
+    job.eventsAtClaim = job.events.length;
+    if (deviceId) job.deviceId = deviceId;
+    return job;
   };
   const ready = take();
   if (ready || waitMs <= 0) return ready;
   return new Promise((resolve) => {
     const pollers = state.pollers.get(userId) ?? new Set();
     state.pollers.set(userId, pollers);
-    const done = () => { clearTimeout(timer); pollers.delete(done); resolve(take()); };
-    const timer = setTimeout(done, waitMs);
-    pollers.add(done);
+    const end = (job: HelperJob | null) => { clearTimeout(timer); pollers.delete(wake); resolve(job); };
+    // 깨어났는데 건넬 것이 없으면(자리가 없거나 다른 쪽이 먼저 가져감) 남은 시간을 마저 기다린다
+    const wake = () => { const job = take(); if (job) end(job); };
+    const timer = setTimeout(() => end(take()), waitMs);
+    pollers.add(wake);
   });
 }
 
@@ -411,6 +525,7 @@ export function pushJobEvent(jobId: string, userId: string, event: HelperEvent):
   if (working) working.lastSeen = Date.now();
   if (event.type === "error" && !job.server) event = { type: "error", ...readHelperError(event.code, event.message) };
   noteLogin(job, event);
+  if (job.background && event.type === "error") (state.rest ??= new Map()).set(userId, Date.now() + BACKGROUND_REST_MS);
   if (event.type === "done" || event.type === "error") { finish(job, event.type === "done" ? { ...event, text: event.text.slice(0, DONE_MAX_CHARS) } : event); return job; }
   if (event.type === "shape3d") {
     // 그림으로 외형 만들기가 아닌 일에 온 shape3d 사건은 버린다
@@ -445,8 +560,9 @@ export async function readJobEvents(jobId: string, userId: string, from: number,
   // lastEventAt·now: 화면이 "마지막 소식 N분 전"을 그릴 때 쓴다(서버 시계끼리 빼므로 기기 시계가 틀려도 맞다).
   const snapshot = () => ({ events: job.events.slice(from), next: job.events.length, finished: job.finished, lastEventAt: job.lastEventAt, now: Date.now() });
   expire(job);
-  // 연결 앱이 가져가지 않은 채 오래 남았으면, 연결 앱이 꺼진 것이다.
-  if (!job.finished && !job.claimedAt && Date.now() - job.createdAt > CLAIM_TIMEOUT_MS) finish(job, { type: "error", code: "offline", message: "컴퓨터의 달그락 연결 앱이 응답하지 않아요. 연결 앱이 켜져 있는지 확인해주세요." });
+  // 연결 앱이 가져가지 않은 채 오래 남았고 연결 앱의 소식도 없으면, 연결 앱이 꺼진 것이다.
+  // 소식이 있으면 앞의 일이 끝나기를 기다리는 중이다. 켜져 있는 연결 앱을 꺼졌다고 하지 않는다.
+  if (!job.finished && !job.claimedAt && Date.now() - job.createdAt > CLAIM_TIMEOUT_MS && !helperStatus(userId).online) finish(job, { type: "error", code: "offline", message: "컴퓨터의 달그락 연결 앱이 응답하지 않아요. 연결 앱이 켜져 있는지 확인해주세요." });
   if (job.events.length > from || job.finished || waitMs <= 0) return snapshot();
   return new Promise((resolve) => {
     const done = () => { clearTimeout(timer); job.watchers.delete(done); resolve(snapshot()); };
@@ -456,13 +572,27 @@ export async function readJobEvents(jobId: string, userId: string, from: number,
 }
 
 export function resetHelperRelay() {
-  carried.clear(); state.devices?.clear(); state.presence.clear(); state.queues.clear(); state.jobs.clear(); state.pollers.clear();
+  carried.clear(); state.devices?.clear(); state.presence.clear(); state.queues.clear(); state.jobs.clear(); state.pollers.clear(); state.rest?.clear(); state.cut = [];
 }
 
 /** 지금 누군가 맡아서 답하고 있는 턴(연결 앱이 가져갔거나 서버가 답하는 중). 줄에서 기다리는 일은 아직 '일하는 중'이 아니다 */
 export function activeTurns(userId: string): Array<{ projectId: string | null; channel: string }> {
   sweep();
   return [...state.jobs.values()].filter((job) => job.userId === userId && !job.finished && job.claimedAt != null && !job.shape3d).map((job) => ({ projectId: job.projectId, channel: job.channel }));
+}
+
+/**
+ * 지금 도는(또는 줄에서 기다리는) 사람의 말들. 어느 기기에서 열어도 그 답에 이어 붙을 수 있게 일의 id와 물은 말을 준다.
+ * 맡긴 일(달그락들이 뒤에서 하는 것)은 대화가 아니므로 behind에 따로 준다: 무엇을 언제부터 하는지만 보인다.
+ */
+export function openTurns(userId: string): { turns: Array<{ id: string; projectId: string | null; channel: string; askId: string | null; text: string; startedAt: number }>; behind: Array<{ projectId: string | null; room: string; title: string | null; since: number | null }> } {
+  sweep();
+  const mine = [...state.jobs.values()].filter((job) => job.userId === userId && !job.finished && !job.shape3d);
+  return {
+    turns: mine.filter((job) => !job.background && job.channel !== "jo").map((job) => ({ id: job.id, projectId: job.projectId, channel: job.channel, askId: job.askId ?? null, text: job.text.slice(0, 4000), startedAt: job.createdAt })),
+    // 답을 이미 대화에 남긴 일은 끝난 것이다(마침 표시는 그 바로 뒤에 붙는다)
+    behind: mine.filter((job) => job.background && !job.saved && (job.claimedAt == null || held(job))).map((job) => ({ projectId: job.projectId, room: job.channel === "main" ? "chief" : job.channel, title: job.card?.title ?? null, since: job.claimedAt }))
+  };
 }
 
 /** 그 사람의 연결 앱이 지금 답하고 있거나 답할 일이 쌓여 있는가 */

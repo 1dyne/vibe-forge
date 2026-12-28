@@ -39,3 +39,17 @@ export function liveRooms(project: (Pick<LocalProject, "id" | "liveStatus"> & { 
   if (liveStatusWorking(project, opts.now ?? Date.now())) out.add("chief");
   return [...out];
 }
+
+export type BehindTurn = { projectId: string | null; room: string; title: string | null; since: number | null };
+const PART: Record<string, string> = { hw: "HW", hwlead: "HW", sw: "SW", me: "ME", id: "ID", chief: "대장" };
+/** 뒤에서 하는 일의 이름. 짧은 명사로: 펌웨어 · 앱 · HW */
+export const behindName = (turn: Pick<BehindTurn, "room" | "title">): string =>
+  /펌웨어|스케치|firmware/i.test(turn.title ?? "") ? "펌웨어" : turn.room === "sw" && /앱|화면/.test(turn.title ?? "") ? "앱" : PART[turn.room] ?? "달그락";
+/** 화면의 작은 한 줄: "펌웨어 작업 중 · 앱 대기". 하는 일이 없으면 null */
+export function behindLabel(turns: BehindTurn[], projectId: string | null | undefined): string | null {
+  const mine = turns.filter((t) => projectId && t.projectId === projectId);
+  if (!mine.length) return null;
+  const names = (list: BehindTurn[]) => [...new Set(list.map(behindName))].join("·");
+  const now = mine.filter((t) => t.since != null), wait = mine.filter((t) => t.since == null);
+  return [now.length ? `${names(now)} 작업 중` : "", wait.length ? `${names(wait)} 대기` : ""].filter(Boolean).join(" · ");
+}

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { activeTurns, helperReadsDocs, helperSeen, helperStatus, latestHelperVersion, versionAtLeast } from "../../../../lib/helper-relay";
+import { activeTurns, helperLanes, openTurns, helperReadsDocs, helperSeen, helperStatus, latestHelperVersion, versionAtLeast } from "../../../../lib/helper-relay";
 import { helperLink } from "../../../../lib/helper-link";
 import { helperLinkedAt, helperUsedAt } from "../../../../lib/oauth";
 import { probeCompiler } from "../../../../lib/code-space/compiler";
@@ -20,5 +20,5 @@ export async function GET(request: NextRequest) {
   // link: 연결 앱의 상태 한 가지(연결됨·다시 연결 중·업데이트 중·로그인 필요·꺼짐). linkedAt: 연결 앱이 이 계정에 마지막으로 로그인한 때(설치 마법사가 본다)
   const [linkedAt, grantUsedAt] = await Promise.all([helperLinkedAt(viewer.user.id), helperUsedAt(viewer.user.id)]).catch(() => [null, null]);
   const link = helperLink({ online: helper.online, ...helperSeen(viewer.user.id), linkedAt, grantUsedAt });
-  return NextResponse.json({ ...helper, link, linkedAt, serverCompile, ...(await webAiStatus(viewer.user.id, helper.online)), active: activeTurns(viewer.user.id), helperDocs: helperReadsDocs(helper.version), helperLatest: latestHelperVersion(), helperOutdated: helper.online && !versionAtLeast(helper.version, latestHelperVersion()) }, { headers: { "cache-control": "no-store" } });
+  return NextResponse.json({ ...helper, link, linkedAt, serverCompile, ...(await webAiStatus(viewer.user.id, helper.online)), active: activeTurns(viewer.user.id), ...openTurns(viewer.user.id), lanes: helperLanes(viewer.user.id), helperDocs: helperReadsDocs(helper.version), helperLatest: latestHelperVersion(), helperOutdated: helper.online && !versionAtLeast(helper.version, latestHelperVersion()) }, { headers: { "cache-control": "no-store" } });
 }

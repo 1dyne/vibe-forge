@@ -57,6 +57,8 @@ export type WorkCard = {
   answer?: CardAnswer;
   /** 대장이 이 카드를 담당 달그락에게 몇 번, 언제 넘겼는지 (자동 진행) */
   dispatch?: { count: number; at: string };
+  /** 대장이 담당 달그락을 직접 부른 때. 자동 진행의 차례보다 먼저 시작한다 */
+  called?: string;
 };
 
 export type Delivery = { label: string; ref?: string; status: "ordered" | "delayed" | "arrived" | "problem"; orderedAt?: string; expectedAt?: string | null; arrivedAt?: string; note?: string; updatedAt: string };
@@ -69,7 +71,8 @@ export type RealWorld = {
   /** 현실에서 일어난 일의 기록 (배송 지연, 부품 파손, 프린터 고장) */
   events: Array<{ at: string; text: string }>;
 };
-export type AutoState = { on: boolean; day?: string; count?: number; pausedReason?: string };
+/** on이 없으면 사람이 켜지도 끄지도 않은 것이다 (lib/card-rank.ts autoImplied) */
+export type AutoState = { on?: boolean; day?: string; count?: number; pausedReason?: string };
 export type Board = { cards: WorkCard[]; real: RealWorld; updatedAt: string; notices?: Notice[]; /** 대장이 사람 없이 달그락들에게 일을 이어서 맡기는 중인지 */ auto?: AutoState };
 
 export const emptyReal = (): RealWorld => ({ now: null, availability: null, deliveries: [], events: [] });
@@ -198,9 +201,15 @@ export function moveCard(board: Board, cardId: string, change: { turn: CardTurn;
   }
   // 차례가 바뀌면 "몇 번 넘겼는지"를 새로 센다.
   if (change.turn !== card.turn) delete next.dispatch;
+  if (change.turn !== "agent") delete next.called;
   if (change.turn === "waiting") next.waiting = { what: change.waiting!.what.trim(), kind: change.waiting!.kind ?? "other", expectedAt: change.waiting!.expectedAt ?? null };
   if (change.note?.trim()) next.note = change.note.trim(); else if (change.turn !== "blocked") delete next.note;
   return { ...board, cards: board.cards.map((c) => (c.id === cardId ? next : c)), updatedAt: now };
+}
+
+/** 대장이 담당 달그락을 부른다: 다음에 자리가 나면 이 카드부터 시작한다 */
+export function callCards(board: Board, ids: string[], now = new Date().toISOString()): Board {
+  return { ...board, cards: board.cards.map((c) => { if (!ids.includes(c.id) || c.turn !== "agent") return c; const next = { ...c, called: now }; delete next.dispatch; return next; }), updatedAt: now };
 }
 
 export function recordReal(board: Board, input: { now?: string | null; availability?: string | null; event?: string; delivery?: { label: string; ref?: string; status: Delivery["status"]; expectedAt?: string | null; note?: string } }, at = new Date().toISOString()): Board {
@@ -317,34 +326,44 @@ const RETRY_LIMIT = 2;                // 같은 카드를 차례 변화 없이 �
 
 export type Dispatch = { room: AgentId; reason: "answer" | "notice" | "card"; cardId?: string; noticeIds?: string[]; text: string };
 
+/**
+ * 고르는 규칙에 더하는 것.
+ * implied: 사람이 켜지도 끄지도 않았다. 대장이 부른 카드, 사람이 답한 카드, 지금 조립에 필요한 펌웨어만 시작한다.
+ * skip: 지금 일하고 있는 방. 같은 방에 두 가지를 함께 시키지 않는다.
+ * rank: 무엇부터 할지 (lib/card-rank.ts). 3(나중에 하기로 한 일)은 부르지 않으면 시작하지 않는다.
+ */
+export type DispatchOptions = { implied?: boolean; skip?: AgentId[]; rank?: (card: WorkCard) => number };
+
 /** 지금 달그락에게 넘길 일 하나. 사람을 기다려야 하면 null. */
-export function nextDispatch(board: Board, team: AgentId[], now = new Date().toISOString()): Dispatch | null {
-  const auto = board.auto;
-  if (!auto?.on) return null;
+export function nextDispatch(board: Board, team: AgentId[], now = new Date().toISOString(), opts: DispatchOptions = {}): Dispatch | null {
+  const auto = board.auto ?? {};
+  const implied = auto.on === undefined && !!opts.implied;
+  if (!auto.on && !implied) return null;
   if (auto.day === now.slice(0, 10) && (auto.count ?? 0) >= AUTO_DAILY_LIMIT) return null;
   const view = viewBoard(board, new Date(now).getTime());
-  const rooms: AgentId[] = ["chief", ...team.filter((a) => a !== "chief")];
+  const rooms: AgentId[] = (["chief", ...team.filter((a) => a !== "chief")] as AgentId[]).filter((a) => !opts.skip?.includes(a));
   // 1. 사람이 방금 답한 카드: 답을 읽고 이어서 한다.
   for (const card of view.cards) {
     if (card.turn === "agent" && card.active && card.answer && !card.dispatch && rooms.includes(card.owner))
       return { room: card.owner, reason: "answer", cardId: card.id, text: `[대장의 전달] 「${card.title}」에 사람이 답했어요: ${answerText(card)}\n이 답을 반영해 이어서 작업하고, 끝나면 update_work_card로 차례를 넘겨 주세요(사람이 더 할 것이 있으면 person, 기다릴 것이 있으면 waiting, 다 됐으면 done).` };
   }
   // 2. 아직 확인하지 않은 변경 알림
-  for (const room of rooms) {
+  for (const room of implied ? [] : rooms) {
     const unseen = unseenNotices(board, room);
     if (unseen.length) return { room, reason: "notice", noticeIds: unseen.map((n) => n.id), text: `[대장의 전달] 다른 곳에서 바뀐 것이 있어요:\n${unseen.map((n) => `- ${n.text}`).join("\n")}\n이 변화가 내 작업(카드, 파일, 치수, 부품)에 주는 영향을 확인해 주세요. 고칠 것이 있으면 고치고, 승인된 설계를 바꿔야 하면 propose_design_change로 수정안을 내고, 사람이 정해야 하면 update_work_card로 제안(proposal)을 넘겨 주세요. 영향이 없으면 없다고 한 줄로 답해 주세요.` };
   }
   // 3. 달그락 차례인 카드. 차례 변화 없이 두 번 넘겼으면 더 넘기지 않는다(같은 자리에서 맴도는 것을 막는다).
-  for (const card of view.cards) {
+  const rank = (card: WorkCard) => (card.called ? -1 : opts.rank?.(card) ?? 2);
+  for (const card of view.cards.map((card, at) => ({ card, at, rank: rank(card) })).sort((a, b) => a.rank - b.rank || a.at - b.at).filter((x) => x.rank <= (implied ? 1 : 2)).map((x) => x.card)) {
     if (card.turn === "agent" && card.active && rooms.includes(card.owner) && (card.dispatch?.count ?? 0) < RETRY_LIMIT)
       return { room: card.owner, reason: "card", cardId: card.id, text: `[대장의 작업 지시] 「${card.title}」: ${card.detail}${card.answer ? `\n사람이 준 답: ${answerText(card)}` : ""}\n지금 할 수 있는 데까지 작업하고 결과를 도구로 기록해 주세요. 끝나면 반드시 update_work_card로 차례를 넘겨 주세요: 사람에게 사실을 받아야 하면 요청(request), 사람의 뜻을 물어야 하면 질문(question), 막힌 것을 풀 길을 골라야 하면 제안(proposal), 현실을 기다려야 하면 waiting, 다 됐으면 done.${(card.dispatch?.count ?? 0) > 0 ? "\n(앞서 한 번 넘겼는데 차례가 그대로였어요. 이번에는 꼭 차례를 바꿔 주세요.)" : ""}` };
   }
   return null;
 }
 
-export function markDispatched(board: Board, d: Dispatch, now = new Date().toISOString()): Board {
+export function markDispatched(board: Board, d: Dispatch, now = new Date().toISOString(), implied = false): Board {
   const day = now.slice(0, 10);
-  const auto: AutoState = { ...(board.auto ?? { on: true }), day, count: (board.auto?.day === day ? board.auto.count ?? 0 : 0) + 1 };
+  const auto: AutoState = { ...(board.auto ?? (implied ? {} : { on: true })), day, count: (board.auto?.day === day ? board.auto.count ?? 0 : 0) + 1 };
   let next: Board = { ...board, auto, updatedAt: now };
   if (d.cardId) next = { ...next, cards: next.cards.map((c) => (c.id === d.cardId ? { ...c, dispatch: { count: (c.dispatch?.count ?? 0) + 1, at: now } } : c)) };
   if (d.noticeIds?.length) next = seeNotices(next, d.room, d.noticeIds);
@@ -352,10 +371,11 @@ export function markDispatched(board: Board, d: Dispatch, now = new Date().toISO
 }
 
 /** 자동 진행이 멈춰 있는 까닭(화면과 달그락에게 보여준다) */
-export function autoStatus(board: Board, team: AgentId[], now = new Date().toISOString()): { on: boolean; state: "off" | "running" | "waiting_person" | "waiting_world" | "stalled" | "limit" | "idle"; text: string } {
-  if (!board.auto?.on) return { on: false, state: "off", text: "자동 진행이 꺼져 있어요" };
-  if (board.auto.day === now.slice(0, 10) && (board.auto.count ?? 0) >= AUTO_DAILY_LIMIT) return { on: true, state: "limit", text: "오늘 자동으로 넘길 수 있는 횟수를 다 썼어요. 내일 이어가거나 직접 말을 걸어 주세요" };
-  if (nextDispatch(board, team, now)) return { on: true, state: "running", text: "달그락들이 이어서 일하는 중이에요" };
+export function autoStatus(board: Board, team: AgentId[], now = new Date().toISOString(), opts: DispatchOptions & { /** 지금 맡아 일하는 달그락의 수 */ busy?: number } = {}): { on: boolean; state: "off" | "running" | "waiting_person" | "waiting_world" | "stalled" | "limit" | "idle"; text: string } {
+  const auto = board.auto ?? {};
+  if (!auto.on && !(auto.on === undefined && opts.implied)) return { on: false, state: "off", text: "자동 진행이 꺼져 있어요" };
+  if (auto.day === now.slice(0, 10) && (auto.count ?? 0) >= AUTO_DAILY_LIMIT) return { on: true, state: "limit", text: "오늘 자동으로 넘길 수 있는 횟수를 다 썼어요. 내일 이어가거나 직접 말을 걸어 주세요" };
+  if (opts.busy || nextDispatch(board, team, now, opts)) return { on: true, state: "running", text: "달그락들이 이어서 일하는 중이에요" };
   const view = viewBoard(board, new Date(now).getTime());
   if (view.nextForPerson) return { on: true, state: "waiting_person", text: "내 답을 기다리고 있어요" };
   if (view.cards.some((c) => c.turn === "agent" && c.active && (c.dispatch?.count ?? 0) >= RETRY_LIMIT)) return { on: true, state: "stalled", text: "달그락이 차례를 넘기지 않아 멈췄어요. 그 대장간에서 직접 말을 걸어 주세요" };

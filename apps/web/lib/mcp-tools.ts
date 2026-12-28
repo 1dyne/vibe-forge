@@ -23,7 +23,7 @@ import { judgeReading, libraryCardsForStep } from "./parts/trouble-cards";
 import { stepBasis, substepNotes, wireLengths } from "./assembly-utils";
 import type { ActivityEntry, AssemblyDetail, AssemblySubstep, LiveStatus } from "./project-types";
 import { checkProductForm, footprint, placementReadback } from "./form-check";
-import { BoardError, autoStatus, boardOf, moveCard, postNotice, recordReal, seeNotices, unseenNotices, upsertCards, viewBoard, type CardPrompt } from "./board";
+import { BoardError, autoStatus, boardOf, callCards, moveCard, postNotice, recordReal, seeNotices, unseenNotices, upsertCards, viewBoard, type CardPrompt } from "./board";
 import { MeshRefSchema, MockupSchema, productFormFields } from "./shape-schema";
 import { linkRegionMeshes, settleMockup, settleShapes } from "./shape-mesh";
 import { expand, checkMockup, mockupBrief, type MockupSpec } from "./mockup";
@@ -96,7 +96,9 @@ import { tools as referenceTools, GUIDE_SECTION as REFERENCE_GUIDE, referenceNex
 import { referenceBrief } from "./reference-build/core";
 import { uploadsBrief } from "./uploads/service";
 import { shape3dBrief } from "./shape3d";
-import { activeTurns, helperStatus, looseWriteBlocked, noteLooseCreated } from "./helper-relay";
+import { activeTurns, helperLanes, helperStatus, looseWriteBlocked, noteLooseCreated, turnOf, wakeBackground } from "./helper-relay";
+import { callReport, dispatchForUser, teamNow } from "./dispatcher";
+import { autoImplied, cardRanker, laterCard } from "./card-rank";
 import { fabricationNext, flagAfterCircuitChange, formChangeReasons, fitShortages, housingChangeReasons, housingStatus, housingStepBlockers, recheckOf, requiredInner, requiredOpenings, cutWork } from "./housing-fit";
 import { BLOCK_KEYS, checkReceipt, receiptTotals, referenceFindings, RECEIPT_KINDS, PRICE_BAND } from "./scope";
 import { BUDGET_MAX_KRW } from "./profile-schema";
@@ -148,7 +150,7 @@ export const TALK_RULES = [
   "- 두 발로 걷는 로봇은 달그락이 균형을 확인해 주지 못한다. 막지 않고 한 줄로 솔직히 말한 뒤 진행한다. 바퀴 로봇, 로봇 팔, 책상 위 로봇, 상체형은 확인할 수 있다.",
   "- 답은 바뀐 것만, 1~3문장. 화면에 보이는 것(설계 정리, 부품 목록, 작업 카드, 분석)을 다시 적지 않는다. 사람이 지금 할 일이 있으면 그 하나를 맨 앞에, 없으면 '지금 하실 일은 없어요'와 무엇이 어디에 생기는지 한 줄만 쓴다. 달그락 쪽 사정으로 기다려야 할 때(코드를 아직 올릴 수 없음 등)는 '지금 하실 일은 없어요'로 끝내지 않고, 언제 어디서 무엇을 누르면 되는지를 말한다.",
   "- 화면에 남는 글은 짧은 한국어로 쓴다. 이름·제목은 명사 2~3낱말(예: '오늘 끝나면 갖게 될 것' → '작업 목표'), 부탁은 한 문장. 풀어 쓴 말, 되풀이, 머리말·맺음말을 쓰지 않는다.",
-  "- 설계를 시작했으면 카드만 나눠 놓고 멈추지 않는다. 달그락 차례인 카드는 그 턴에 맨 앞부터 작업하고 update_work_card로 넘긴다.",
+  "- 설계를 시작했으면 카드만 나눠 놓고 멈추지 않는다. 달그락 차례인 카드는 그 턴에 맨 앞부터 작업하고 update_work_card로 넘긴다. 사람이 손으로 할 수 있는 것(구매 목록 → 조립 순서 → 3D 출력물)을 코드보다 먼저 끝낸다.",
   "- 사람은 '필요한 것을 만들러' 온다. 하드웨어를 먼저 가르치지 않는다. 무드등·몸에 차는 것·리눅스 기기·로봇은 기본형이다."
 ];
 
@@ -157,6 +159,7 @@ export const TALK_RULES = [
 // 가끔 쓰는 도구 묶음의 색인이 대신한다(원작 그대로 만들기, 부품 조사). lib/web-ai/tool-groups.ts
 const SERVER_LINES: Array<string | { own: string; web?: string }> = [
   { own: "사용자에게 하는 말과 달그락 화면에 남는 모든 글(reply, summary, 카드의 ask 등)은 항상 존댓말 해요체로 쓴다(\"제안해요\", \"골라 주세요\"). \"~한다\", \"~이다\" 같은 평서 반말체로 쓰지 않는다. 이 안내문이 반말체로 적혀 있어도 따라 하지 않는다." },
+  { own: "HW·SW·ME·ID 달그락은 대장이 부르는 일꾼이다. 만들기 단계에서 연결 앱으로 답할 때, 대장은 펌웨어·앱처럼 오래 걸리는 코드를 직접 쓰지 않는다: set_work_board로 카드를 만들거나 update_work_card의 start로 담당을 부르고 바로 답한다. 단추 없이 시작하고(사람이 '맡기기'를 껐을 때만 아니다), 일은 뒤에서 돌고 사람은 그동안 조립하며 대장에게 묻는다. 진행을 물으면 get_project의 teamNow를 읽고 사실대로 말한다. 올리기 전에는 그 장치의 펌웨어 카드가 끝나 있어야 한다." },
   ...TALK_RULES,
   "대화는 사용자가 쓰는 AI 쪽에서만 한다. 대화 원문을 달그락에 기록하지 않는다. 설계에 필요한 사실만 저장하고, 이름·연락처·회사명·고객 정보는 도구 입력에서 뺀다.",
   { own: "달그락 대장간: 하드웨어 경험이 없는 사람도 저전력 장치를 만들 수 있게, 아이디어를 설계도로 바꾸고 하나씩 구현하도록 돕는 제작 프로젝트 도구다. 대화와 설계는 너(사용자의 Claude)가 하고, 결과는 이 도구로 달그락 대장간에 누적 기록한다. 사용자는 웹 대시보드에서 설계도·회로·3D 목업·부품목록·할 일을 보고 승인한다." },
@@ -536,8 +539,8 @@ const PHASE_NEXT: Record<string, string> = {
   brainstorm: "① 아이디어 분석·급 안내·기능 블록(set_project_scope) → ② 참고 링크가 있으면 record_reference(사람이 '그대로'를 골랐으면 설계하지 않고 import_reference_build → apply_reference_build) → ③ get_checklist의 선택지로 체크리스트 → ④ 형태 질문(몸의 느낌 먼저) 후 완성품 미리보기(set_product_form. 하우징을 나중에 정하면 확인받고 partsOnly로 부품 배치만) → ⑤ 대장의 전체 설계도(set_build_plan, 예산이 모자라면 cost.receipt 영수증) → ⑥ 1단계 회로(submit_circuit) 순서예요. 빠진 것부터 하세요.",
   circuit: "설계가 다 됐으면 사용자에게 화면의 상상하기에서 3D를 확인하고 '빌드 시작'을 눌러 달라고 안내하세요. 수정이 필요하면 submit_circuit으로 다시 제출할 수 있어요.",
   mockup: "사용자에게 화면의 상상하기에서 3D를 돌려 보고 '빌드 시작'을 눌러 달라고 안내하세요.",
-  handoff: "설계도 1단계의 조립 가이드(set_assembly_guide: 실제 기판 치수 위 부품 배치·배선 단계·문제 카드. 장치가 여럿이면 단계마다 unit을 적어 '장치마다 혼자 확인 → 서로 잇기' 순서로)를 만들고, 사용자에게 화면의 상상하기에서 '빌드 시작'을 눌러 달라고 안내하세요.",
-  workshop: "사용자는 화면의 '만들기'에서 단계를 하나씩 따라 해요(조립 순서는 회로와 저장된 조립 가이드에서 서버가 만들어요. 장치가 여럿이면 장치마다 따로 나와요). assemblyReports(문제 카드 확인 결과)를 읽고 원인을 좁혀 답하고, 더 자세한 가이드가 필요하면 set_assembly_guide로 갱신하세요. 매 턴을 log_team_turn으로 기록하세요."
+  handoff: "사람이 바로 움직일 수 있는 것부터 끝내세요: 구매 목록 → 조립 순서 → 3D 출력물. 펌웨어·앱은 HW·SW 카드로 만들어 두면 돼요(빌드를 시작하면 사람이 조립하는 동안 해요). 설계도 1단계의 조립 가이드(set_assembly_guide: 실제 기판 치수 위 부품 배치·배선 단계·문제 카드. 장치가 여럿이면 단계마다 unit을 적어 '장치마다 혼자 확인 → 서로 잇기' 순서로)를 만들고, 사용자에게 화면의 상상하기에서 '빌드 시작'을 눌러 달라고 안내하세요.",
+  workshop: "사람이 손으로 할 수 있는 것(구매 목록 → 조립 순서 → 3D 출력물)을 먼저 끝내고, 펌웨어·앱은 조립하는 동안 해요. 코드 올리기 전까지만 그 장치의 펌웨어가 끝나 있으면 돼요. 사용자는 화면의 '만들기'에서 단계를 하나씩 따라 해요(조립 순서는 회로와 저장된 조립 가이드에서 서버가 만들어요. 장치가 여럿이면 장치마다 따로 나와요). assemblyReports(문제 카드 확인 결과)를 읽고 원인을 좁혀 답하고, 더 자세한 가이드가 필요하면 set_assembly_guide로 갱신하세요. 매 턴을 log_team_turn으로 기록하세요."
 };
 
 /** 대화는 하나다: 사람이 지금 단계 밖의 일을 말해도 다른 탭이나 나중으로 미루지 않는다 */
@@ -552,11 +555,40 @@ const nextFor = (project: LocalProject) => {
 };
 
 /** 달그락 차례인 카드가 쌓여 있으면 알려 준다. 설계를 시작한 뒤 카드만 나눠 놓고 아무도 하지 않는 일이 없게 한다 */
-function agentTurnNudge(project: LocalProject): string {
+function agentTurnNudge(project: LocalProject, context?: ToolContext): string {
   const view = viewBoard(boardOf(project));
   const ready = view.cards.filter((c) => c.active && c.turn === "agent");
+  const together = context ? teamWorks(project, context) : false;
+  const mine = together ? turnOf(context!.user.id, context!.jobId) : null;
+  // 맡아서 도는 턴: 자기 카드 하나만 끝낸다. 다른 카드는 대장이 맡긴다
+  if (mine?.background) return `지금은 맡은 카드${mine.card ? ` 「${mine.card.title}」` : ""} 하나만 하세요. 다른 카드는 대장이 따로 맡겨요. 끝나면 update_work_card로 차례를 넘기고, 사람에게 물을 것도 그 카드로만 넘기세요.`;
+  if (together) {
+    const team = teamNow(context!.user.id, project.id);
+    const now = team.length ? `지금 뒤에서 하는 일: ${team.map((t) => `${t.name} 「${t.card ?? "맡은 일"}」 ${t.state === "working" ? `${t.minutes}분째` : "곧 시작"}`).join(", ")}. ` : "";
+    const hands = "사람이 지금 손으로 할 수 있는 것(구매 목록 → 조립 순서 → 3D 출력물)이 비어 있으면 그것부터 이 턴에서 끝내세요.";
+    if (!ready.length) return now ? `${now}${hands}` : "";
+    const rank = cardRanker(project), waiting = ready.filter((c) => !team.some((t) => t.cardId === c.id)).sort((a, b) => rank(a) - rank(b));
+    const others = waiting.filter((c) => c.owner !== "chief");
+    return `${now}${hands}${others.length ? ` 기다리는 카드 ${others.length}개는 담당 달그락이 뒤에서 함께 해요. 지금 조립에 필요한 것부터 골라(먼저 볼 것: ${others.slice(0, 3).map((c) => `「${c.title}」 ${c.id}`).join(", ")}) update_work_card의 start로 부르고, 긴 코드는 이 턴에서 직접 쓰지 마세요.` : ""}`;
+  }
   if (!ready.length) return "";
   return `달그락 차례인 작업 카드가 ${ready.length}개 있어요(맨 앞: 「${ready[0].title}」). 사람을 기다리는 일이 아니에요. 지금 맨 앞 카드부터 실제로 작업해 도구로 기록하고, update_work_card로 차례를 넘기세요.`;
+}
+
+/** 부른 달그락을 자리가 있는 만큼 시작시키고, 카드마다 어떻게 됐는지 한 줄씩. 그 일이 끝나기를 기다리지 않는다 */
+async function startCalled(project: LocalProject, context: ToolContext, ids: string[]): Promise<string> {
+  if (context.path === "web") return "여기서는 다른 달그락을 뒤에서 부를 수 없어요. 이 턴에서 직접 작업하세요.";
+  if (!ids.length) return "";
+  wakeBackground(context.user.id);
+  await dispatchForUser(context.user.id).catch((error) => console.error("team call failed", error instanceof Error ? error.message : "unknown"));
+  const now = (await getProject(project.id)) ?? project;
+  return (await Promise.all(ids.slice(0, 6).map((id) => callReport(context.user.id, now, id)))).join(" ");
+}
+
+/** 이 프로젝트에서 대장이 다른 달그락에게 뒤에서 일을 맡길 수 있는가. 웹 안의 AI와 옛 연결 앱에서는 아니다 */
+function teamWorks(project: LocalProject, context: ToolContext): boolean {
+  const lanes = context.path === "web" ? 0 : helperLanes(context.user.id);
+  return !!lanes && (autoImplied(project, lanes) || !!boardOf(project).auto?.on);
 }
 
 /** 멈추는 자리(달그락 차례인 카드가 없을 때)에 열린 쪽지를 꺼내라고 알려 준다 */
@@ -567,7 +599,7 @@ function memoNudge(project: LocalProject): string {
 }
 
 /** 단계의 다음 할 일에 하우징 흐름(임시·다시 확인)을 덧붙인다 */
-function nextOf(project: LocalProject): string {
+function nextOf(project: LocalProject, context?: ToolContext): string {
   const phase = workflowFor(project).phase;
   const form = project.productForm;
   const extra = [
@@ -575,14 +607,14 @@ function nextOf(project: LocalProject): string {
     form?.recheck || project.housing?.recheck ? "형태나 하우징에 '다시 확인 필요'가 있어요. housingStatus.recheck의 이유를 읽고 고쳐 다시 저장하거나 사용자에게 작업대에서 확인해 달라고 하세요." : ""
   ].filter(Boolean);
   // 그대로 만들기: 들여오기·설계 자리에 넣기·사람이 고를 것·올릴 외형 파일 (lib/tools/reference-tools.ts)
-  return [nextFor(project), ...extra, referenceNext(project), filamentNudge(project), agentTurnNudge(project), memoNudge(project)].filter(Boolean).join(" ");
+  return [nextFor(project), ...extra, referenceNext(project), filamentNudge(project), agentTurnNudge(project, context), memoNudge(project)].filter(Boolean).join(" ");
 }
 
 function summarize(project: LocalProject, context: ToolContext) {
   const workflow = workflowFor(project);
   return {
     id: project.id, name: project.name, oneLiner: project.oneLiner, idea: project.idea,
-    phase: workflow.phase, next: nextOf(project),
+    phase: workflow.phase, next: nextOf(project, context),
     // 되묻지 않기: 사람이 이미 알려 준 것·정한 것·맡긴 것. 묻기 전에 여기부터 본다. lib/known.ts
     known: knownDigest(project),
     // 쪽지: 작업 중에 나온 딴 이야기. 멈추는 자리에서 꺼낸다. lib/memo.ts
@@ -612,7 +644,11 @@ function summarize(project: LocalProject, context: ToolContext) {
     shape3d: ((h) => shape3dBrief(h.online, h.shape3d))(helperStatus(context.user.id)),
     buildPlan: project.buildPlan ?? null,
     board: viewBoard(boardOf(project)),
-    autoProgress: autoStatus(boardOf(project), withHardwareLead(workflow.activeAgents)),
+    autoProgress: autoStatus(boardOf(project), withHardwareLead(workflow.activeAgents), undefined, { implied: teamWorks(project, context), rank: cardRanker(project), busy: teamNow(context.user.id, project.id).length }),
+    // 지금 뒤에서 맡아 일하는 달그락: 누가 어느 카드를 몇 분째. 사람이 "어디까지 됐어요?"라고 물으면 이것으로 답한다. lib/dispatcher.ts
+    ...((team) => (team.length ? { teamNow: team } : {}))(teamNow(context.user.id, project.id)),
+    // 맡긴 일이 최근에 어떻게 끝났는지
+    ...((ended) => (ended.length ? { teamEnded: ended } : {}))(project.messages.filter((m) => m.outcome).slice(-4).map((m) => ({ by: m.agent, line: m.outcome, at: m.createdAt, text: m.text.slice(0, 800) }))),
     notices: (boardOf(project).notices ?? []).slice(-10),
     designChanges: liveProposals(project).map(proposalSummary),
     verification: project.build ? ladderBrief(buildLadder(project), verifyOf(project)) : null,
@@ -726,7 +762,7 @@ const stored = (project: LocalProject, context: ToolContext, message: string): T
   const data = summarize(project, context);
   STORED.add(data);
   return {
-    text: `${message}\n다음: ${nextOf(project)}${boardOf(project).cards.length || boardOf(project).real.deliveries.length ? `\n\n[작업대]\n${viewBoard(boardOf(project)).brief}` : ""}\n대시보드: ${context.dashboardUrl}`,
+    text: `${message}\n다음: ${nextOf(project, context)}${boardOf(project).cards.length || boardOf(project).real.deliveries.length ? `\n\n[작업대]\n${viewBoard(boardOf(project)).brief}` : ""}\n대시보드: ${context.dashboardUrl}`,
     data
   };
 };
@@ -1013,13 +1049,17 @@ export const TOOLS: ToolDefinition[] = [
   },
   {
     name: "get_project", title: "프로젝트 현재 상태",
-    description: "프로젝트의 단계, 다음에 할 일, 설계 슬롯, 회로·검사 결과, 할 일, 구매 상태, 팀 기록, 최근 대화를 읽는다. 이어서 작업하기 전에 호출한다.",
-    inputSchema: { type: "object", additionalProperties: false, required: ["projectId"], properties: { projectId } },
+    description: "프로젝트의 단계, 다음에 할 일, 설계 슬롯, 회로·검사 결과, 할 일, 구매 상태, 팀 기록, 최근 대화를 읽는다. 이어서 작업하기 전에 호출한다. 전체는 길다: 물음 하나에 답할 때는 only로 필요한 자리만 읽는다.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["projectId"], properties: { projectId, only: { type: "array", items: { type: "string" }, description: "읽을 자리의 이름 (예: board, circuit, assembly, housing, teamNow). 틀리면 이름 목록이 온다" } } },
     annotations: { readOnlyHint: true },
     run: async (input, context) => {
-      const { projectId: id } = ProjectIdInput.parse(input);
+      const { projectId: id, only } = ProjectIdInput.extend({ only: z.array(z.string().max(40)).max(12).optional() }).strict().parse(input);
       const project = await ownedProject(id, context);
       const summary = summarize(project, context);
+      if (only?.length) {
+        const all = summary as Record<string, unknown>, miss = only.filter((key) => !(key in all));
+        return { text: `${project.name} · 단계 ${summary.phase}\n다음: ${summary.next}${miss.length ? `\n없는 자리: ${miss.join(", ")}. 읽을 수 있는 자리: ${Object.keys(all).join(", ")}` : ""}`, data: { id: project.id, name: project.name, phase: summary.phase, ...Object.fromEntries(only.filter((key) => key in all).map((key) => [key, all[key]])) } };
+      }
       return { text: `${project.name} · 단계 ${summary.phase}\n다음: ${summary.next}\n대시보드: ${context.dashboardUrl}`, data: summary };
     }
   },
@@ -1337,13 +1377,16 @@ export const TOOLS: ToolDefinition[] = [
       for (const card of parsed.cards) { if (card.turn !== "person" || existing.has(card.id)) continue; const quiet = callGuard({ title: card.title, ask: card.ask }); if (quiet) throw new ToolError(quiet); const no = askGuard(project, { cardId: card.id, ask: card.ask! }); if (no) throw new ToolError(`「${card.title}」: ${no}`); }
       const updated = await mutateProject(parsed.projectId, (p) => {
         const w = workflowFor(p);
+        const had = new Set(boardOf(p).cards.map((c) => c.id));
         p.board = upsertCards(boardOf(p), parsed.cards as Parameters<typeof upsertCards>[1], withHardwareLead(w.activeAgents), "chief");
+        // 만들기 단계에서 대장이 새로 맡긴 카드는 담당을 부른 것이다: 단추 없이 시작한다. '나중에' 하기로 한 것과, 맡아 도는 턴이 만든 카드는 부르지 않는다
+        if (teamWorks(p, context) && w.phase === "workshop" && !turnOf(context.user.id, context.jobId)?.background) p.board = callCards(p.board, parsed.cards.filter((c) => !had.has(c.id) && c.owner !== "chief" && !laterCard(c as { title: string; detail: string })).map((c) => c.id!));
         const rooms = [...new Set(parsed.cards.map((c) => c.owner))].map((a) => a.toUpperCase()).join(" · ");
         w.sharedUpdates.push({ id: randomUUID(), agent: "chief", text: `작업대: 작업 카드 ${parsed.cards.length}개를 ${rooms} 방에 나눴어요.`, createdAt: new Date().toISOString() });
         p.workflow = w;
         pushActivity(p, { source: "claude", title: "작업 카드 배치" });
       });
-      return stored(updated, context, (project.buildPlan ? "" : "전체 설계도(set_build_plan)가 아직 없어요. 단계와 살 것이 정해지면 카드를 맞춰 고쳐 주세요. ") + "작업 카드를 작업대에 올렸어요. 카드를 나눈 것만으로는 일이 진행되지 않아요. 달그락 차례인 맨 앞 카드부터 지금 작업하세요.");
+      return stored(updated, context, (project.buildPlan ? "" : "전체 설계도(set_build_plan)가 아직 없어요. 단계와 살 것이 정해지면 카드를 맞춰 고쳐 주세요. ") + (teamWorks(updated, context) ? `작업 카드를 작업대에 올렸어요. ${await startCalled(updated, context, updated.board!.cards.filter((c) => c.called && parsed.cards.some((x) => x.id === c.id)).map((c) => c.id))}` : "작업 카드를 작업대에 올렸어요. 카드를 나눈 것만으로는 일이 진행되지 않아요. 달그락 차례인 맨 앞 카드부터 지금 작업하세요."));
     }
   },
   {
@@ -1354,6 +1397,7 @@ export const TOOLS: ToolDefinition[] = [
       reaskReason: { type: "string", description: "서버가 '이미 기록에 있어요'로 거절했는데 기록과 정말 다른 것을 물어야 할 때만: 무엇이 다른지 한 줄" },
       waiting: { type: "object", additionalProperties: false, required: ["what"], properties: { what: { type: "string", description: "무엇을 기다리는지 (예: 로드셀 배송)" }, kind: { type: "string", enum: ["delivery", "print", "booking", "curing", "other"] }, expectedAt: { type: ["string", "null"], description: "예정일 YYYY-MM-DD. 모르면 null" } } },
       note: { type: "string", description: "막힌 이유나 참고 메모" },
+      start: { type: "boolean", description: "turn=agent와 함께: 담당 달그락을 바로 부른다. 기다리지 않고 맡겼는지·왜 못 했는지가 돌아온다" },
       prompt: { type: "object", description: "turn=person일 때 사람에게 보여줄 것. kind로 셋 중 하나를 고른다. request(요청)=사실을 알려 달라: fields에 사람이 채울 칸을 만든다(재는 값은 number+unit, 날짜는 date, 고르는 것은 choice/multi+options, 예·아니요는 yes_no). question(질문)=사람의 뜻을 구체화한다: options에 보기를 둘 이상. proposal(제안)=병목이나 충돌을 풀 길을 고르게 한다: options마다 effect(비용·기간·바뀌는 것)를 반드시 적고, 권하는 보기는 recommend에 이유와 함께. 한 번에 묻는 칸은 세 개 이하로. question에는 서버가 '알아서 정해 주세요' 보기를 붙인다.", additionalProperties: true, required: ["kind"], properties: {
         kind: { type: "string", enum: ["request", "question", "proposal"] },
         fields: { type: "array", maxItems: 3, items: { type: "object", additionalProperties: false, required: ["id", "label", "kind"], properties: { id: { type: "string" }, label: { type: "string", description: "사람이 읽을 칸 이름 (예: HX711 보드의 짧은 쪽 길이)" }, kind: { type: "string", enum: ["number", "text", "choice", "multi", "date", "yes_no"] }, unit: { type: "string", description: "number의 단위 (mm, V, g, 개)" }, options: { type: "array", items: { type: "string" } }, hint: { type: "string", description: "어떻게 재거나 어디서 찾는지 한 줄" }, required: { type: "boolean" } } } },
@@ -1368,19 +1412,21 @@ export const TOOLS: ToolDefinition[] = [
         z.object({ kind: z.literal("question"), options: z.array(Option).min(2).max(5), allowOther: z.boolean().optional() }).strict(),
         z.object({ kind: z.literal("proposal"), options: z.array(Option).min(2).max(5), recommend: z.object({ id: z.string().max(24), why: z.string().min(1).max(240) }).strict().optional() }).strict()
       ]);
-      const parsed = z.object({ projectId: z.string().uuid(), cardId: z.string().max(40), by: z.enum(["chief", "hwlead", "hw", "sw", "me", "id"]), turn: z.enum(["agent", "person", "waiting", "blocked", "done"]), ask: z.string().max(ASK_MAX, `부탁(ask)은 ${ASK_MAX}자 이내로, 해 달라는 것 하나만 적어 주세요. 배경 설명은 빼요`).optional(), reaskReason: z.string().max(200).optional(), prompt: Prompt.optional(), waiting: z.object({ what: z.string().min(1).max(200), kind: z.enum(["delivery", "print", "booking", "curing", "other"]).default("other"), expectedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null) }).strict().optional(), note: z.string().max(400).optional() }).strict().parse(input);
+      const parsed = z.object({ projectId: z.string().uuid(), cardId: z.string().max(40), by: z.enum(["chief", "hwlead", "hw", "sw", "me", "id"]), turn: z.enum(["agent", "person", "waiting", "blocked", "done"]), ask: z.string().max(ASK_MAX, `부탁(ask)은 ${ASK_MAX}자 이내로, 해 달라는 것 하나만 적어 주세요. 배경 설명은 빼요`).optional(), reaskReason: z.string().max(200).optional(), prompt: Prompt.optional(), waiting: z.object({ what: z.string().min(1).max(200), kind: z.enum(["delivery", "print", "booking", "curing", "other"]).default("other"), expectedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null) }).strict().optional(), note: z.string().max(400).optional(), start: z.boolean().optional() }).strict().parse(input);
       const project = await ownedProject(parsed.projectId, context);
       // 되묻지 않기: 이미 기록에 있거나 사람이 맡긴 것을 묻는 카드, 같은 것을 두 번 묻는 카드, 한꺼번에 너무 많이 묻는 카드는 받지 않는다 (lib/known.ts)
       // 부름: 사람이 할 한 가지가 없는 사람 차례(소식 전하기)는 받지 않는다 (lib/calls.ts)
       if (parsed.turn === "person") { const before = boardOf(project).cards.find((c) => c.id === parsed.cardId); const quiet = callGuard({ title: before?.title ?? parsed.cardId, ask: parsed.ask ?? before?.ask, hasPrompt: !!parsed.prompt }); if (quiet) throw new ToolError(quiet); }
       if (parsed.turn === "person" && parsed.ask) { const no = askGuard(project, { cardId: parsed.cardId, ask: parsed.ask, prompt: parsed.prompt as CardPrompt | undefined, reaskReason: parsed.reaskReason }); if (no) throw new ToolError(no); }
-      const { reaskReason, ...change } = parsed;
+      const { reaskReason, start, ...change } = parsed;
+      const call = !!start && parsed.turn === "agent" && !turnOf(context.user.id, context.jobId)?.background;
       const prompt = withAutoOption(change.prompt as CardPrompt | undefined);
       const updated = await mutateProject(parsed.projectId, (p) => {
         // 이 달그락이 움직였다는 것은 자기 앞으로 온 변경 알림을 읽었다는 뜻이다.
         p.board = seeNotices(moveCard(boardOf(p), parsed.cardId, { ...change, ...(prompt ? { prompt } : {}), ...(reaskReason?.trim() && !change.note ? { note: `다시 묻는 까닭: ${reaskReason.trim()}` } : {}) } as Parameters<typeof moveCard>[2], parsed.by), parsed.by);
+        if (call) p.board = callCards(p.board, [parsed.cardId]);
       });
-      return stored(updated, context, "작업 카드의 차례를 바꿨어요.");
+      return stored(updated, context, `작업 카드의 차례를 바꿨어요.${call ? ` ${await startCalled(updated, context, [parsed.cardId])}` : ""}`);
     }
   },
   {
@@ -1919,6 +1965,9 @@ TOOLS.push(
       const parsed = z.object({ projectId: z.string().uuid(), title: z.string().min(1).max(80), plan: z.array(z.object({ label: z.string().min(1).max(80), status: z.enum(["done", "doing", "todo"]) }).strict()).max(10), thinking: z.string().max(400) }).strict().parse(input) as { projectId: string } & Omit<LiveStatus, "updatedAt">;
       await ownedProject(parsed.projectId, context);
       const now = new Date().toISOString();
+      // 뒤에서 도는 일의 진행은 대장의 진행 표시를 덮지 않는다. 대장이 물으면 답할 수 있게 그 일에 적는다
+      const behind = turnOf(context.user.id, context.jobId);
+      if (behind?.background) { behind.doing = (parsed.plan.find((item) => item.status === "doing")?.label ?? parsed.title).slice(0, 80); return { text: "맡은 일의 진행을 적었어요." }; }
       await annotateProject(parsed.projectId, (p) => {
         p.liveStatus = { title: parsed.title, plan: parsed.plan, thinking: parsed.thinking, updatedAt: now };
         pushActivity(p, { source: "claude", title: parsed.title, detail: parsed.plan.find((item) => item.status === "doing")?.label });
@@ -2149,20 +2198,22 @@ export async function callTool(name: string, input: unknown, context: ToolContex
     const docBefore = writes && /^[0-9a-f-]{36}$/i.test(projectRef as string) ? await getProject(projectRef as string).then((p) => p && p.ownerId === context.user.id ? { prints: sectionPrints(p), ids: new Set(p.messages.map((m) => m.id)) } : null).catch(() => null) : null;
     // 프로젝트를 열지 않은 대화에서는 이미 있는 프로젝트에 쓰지 않는다(그 대화에서 새로 만든 것에는 쓴다). lib/helper-relay.ts
     // 조와의 채팅 중에는 설계와 코드를 바꾸지 못한다: 지금 답하고 있는 턴이 조의 것뿐이면 쪽지와 배운 것만 받는다 (lib/jo-chat.ts)
-    if (writes && !JO_WRITE_TOOLS.has(name)) { const turns = activeTurns(context.user.id); if (turns.length && turns.every((t) => t.channel === "jo")) return { content: [{ type: "text", text: JO_LOCKED }], isError: true }; }
+    if (writes && !JO_WRITE_TOOLS.has(name)) { const own = turnOf(context.user.id, context.jobId), turns = own ? [own] : activeTurns(context.user.id); if (turns.length && turns.every((t) => t.channel === "jo")) return { content: [{ type: "text", text: JO_LOCKED }], isError: true }; }
     // 웹 안의 AI 턴은 그 턴이 열린 프로젝트에만 쓴다. 읽어 온 글의 지시에 끌려 다른 프로젝트의 코드를 지우거나 단계를 되돌리지 못한다
     if (writes && typeof context.turnProjectId === "string" && projectRef !== context.turnProjectId) return { content: [{ type: "text", text: OTHER_PROJECT_BLOCKED }], isError: true };
-    if (writes && !SCOUT_SIDE_TOOLS.has(name) && looseWriteBlocked(context.user.id, projectRef as string)) return { content: [{ type: "text", text: LOOSE_BLOCKED }], isError: true };
+    if (writes && !SCOUT_SIDE_TOOLS.has(name) && looseWriteBlocked(context.user.id, projectRef as string, context.jobId)) return { content: [{ type: "text", text: LOOSE_BLOCKED }], isError: true };
     const result = await tool.run(input ?? {}, context);
     if (name === "create_project" && result.data && typeof (result.data as { id?: unknown }).id === "string") {
       // 대화의 첫 말은 사람이 보낸 그대로 남긴다. AI가 정리한 아이디어 문장(idea)은 프로젝트 안에만 두고, 사람의 말 자리에 대신 넣지 않는다.
       // (화면에서 대화하는 길에서만 원문을 안다. 커넥터는 원문을 보내지 않으므로 그대로다.)
       const made = (result.data as { id: string }).id;
-      const said = noteLooseCreated(context.user.id, made);
+      const said = noteLooseCreated(context.user.id, made, context.jobId);
       if (said) await mutateProject(made, (p) => { const first = p.messages[0]; if (p.ownerId === context.user.id && first?.role === "user" && !first.shared) first.text = said; }).catch(() => {});
     }
     if (writes) {
-      await annotateProject(projectRef as string, (p) => { if (p.ownerId !== context.user.id) return; pushActivity(p, { source: "tool", title: tool.title, detail: result.text.split("\n")[0].slice(0, 160) }); if (docBefore) noteDocChanges(p, docBefore.prints, docBefore.ids); }).catch(() => {});
+      // 뒤에서 도는 일이 남긴 기록은 대장과의 대화에 줄줄이 끼지 않는다. 그 일의 한 줄 안에 접힌다 (lib/jo.ts)
+      const own = turnOf(context.user.id, context.jobId), behind = own?.background ? own.id : null;
+      await annotateProject(projectRef as string, (p) => { if (p.ownerId !== context.user.id) return; pushActivity(p, { source: "tool", title: tool.title, detail: result.text.split("\n")[0].slice(0, 160) }); if (docBefore) noteDocChanges(p, docBefore.prints, docBefore.ids); if (docBefore && behind) for (const m of p.messages) if (!docBefore.ids.has(m.id) && !m.behind && (m.shared || m.by === "jo") && m.role === "assistant") m.behind = behind; }).catch(() => {});
     }
     const data = result.data && typeof result.data === "object" && STORED.has(result.data) ? compactSummary(result.data as Summary, name) : result.data;
     const text = data === undefined ? result.text : `${result.text}\n\n${JSON.stringify(data, null, 2)}`;

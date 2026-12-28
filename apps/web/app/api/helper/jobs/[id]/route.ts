@@ -1,18 +1,14 @@
-import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { helperSession, helperUnauthorized } from "../../../../../lib/helper-auth";
-import { ActivityEvent, ApprovalEvent, activityEmpty, stripActivityReport, workSummary } from "../../../../../lib/helper-activity";
-import { joOf, saveJoAnswer } from "../../../../../lib/jo-chat";
-import { DONE_MAX_CHARS, RelayError, jobFor, looseCreatedIn, pushJobEvent, putTurnAnswer, readJobEvents, touchHelper, type HelperEvent } from "../../../../../lib/helper-relay";
-import { getProject, mutateProject } from "../../../../../lib/local-project-store";
-import type { AgentId, ChatChannel } from "../../../../../lib/project-types";
+import { ActivityEvent, ApprovalEvent, activityEmpty, stripActivityReport, type HelperActivity } from "../../../../../lib/helper-activity";
+import { DONE_MAX_CHARS, RelayError, jobFor, pushJobEvent, readJobEvents, touchHelper, type HelperEvent, type HelperJob } from "../../../../../lib/helper-relay";
+import { saveCutTurns, saveTurn } from "../../../../../lib/turn-save";
 import { hit } from "../../../../../lib/rate-limit";
 import { getViewer, unauthorized } from "../../../../../lib/viewer";
 import { Shape3dEventSchema } from "../../../../../lib/shape3d-schema";
 import { dispatchForUser } from "../../../../../lib/dispatcher";
 import { withVault } from "../../../../../lib/vault";
-import { takeDocChanges } from "../../../../../lib/design-doc";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -39,31 +35,30 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   if (!parsed.success) return NextResponse.json({ error: "invalid request" }, { status: 400 });
   const { id } = await context.params;
   touchHelper(session.user.id);
+  /** 답을 대화에 남긴다. 남기지 못하면 연결 앱이 다시 보낼 수 있게 표시를 되돌린다 */
+  const keep = async (job: HelperJob, text: string, activity: HelperActivity | null) => {
+    if (job.saved || !text.trim()) return;
+    job.saved = true;
+    try { await withVault(session.vault, () => saveTurn(job, { text, activity })); } catch (error) { delete job.saved; throw error; }
+  };
   try {
     // apps/web는 strict가 꺼져 있어 zod가 추론한 타입의 필드가 선택으로 보인다. 검증은 위에서 끝났다.
     for (const raw of parsed.data.events as HelperEvent[]) {
       const before = jobFor(id, session.user.id);
-      if (before.finished) break;
+      if (before.finished) {
+        // 서버가 끊긴 줄 알고 끝낸 뒤에 온전한 답이 왔다: 하다 만 글의 자리를 그 답으로 바꾼다
+        const late = raw.type === "done" && before.events[before.events.length - 1]?.type === "error" ? raw.text.trim().slice(0, DONE_MAX_CHARS) : "";
+        if (late) { before.saved = true; await withVault(session.vault, () => saveTurn(before, { text: activityEmpty(before.activity) ? late : stripActivityReport(late), activity: activityEmpty(before.activity) ? null : before.activity })); }
+        break;
+      }
       // 한 일 목록을 activity로 따로 받은 턴이면, 답의 끝에 글로 붙은 같은 목록은 떼어 낸다.
       // 화면에 두 번 보이지 않고, 명령 원문이 프로젝트 기록에 남지 않는다.
       const work = raw.type === "done" && !activityEmpty(before.activity) ? before.activity : null;
       const event: HelperEvent = raw.type === "done" ? { type: "done", text: (work ? stripActivityReport(raw.text) || "코드 작업을 마쳤어요. 한 일은 아래에 있어요." : raw.text).slice(0, DONE_MAX_CHARS) } : raw;
-      const job = pushJobEvent(id, session.user.id, event);
-      // 프로젝트 없이 시작한 대화가 이 턴에 프로젝트를 만들었으면, 답을 그 프로젝트에 남긴다
-      const madeHere = looseCreatedIn(job);
-      const target = job.projectId ?? madeHere;
-      if (event.type === "done" && event.text.trim() && target) {
-        await withVault(session.vault, async () => {
-          const project = await getProject(target);
-          if (!project || project.ownerId !== session.user.id) return;
-          // 조와의 채팅의 답은 대장 방의 기록이 아니라 조의 기록에 남긴다 (lib/jo-chat.ts)
-          if (job.channel === "jo") await mutateProject(project.id, (p) => { p.jo = saveJoAnswer(joOf(p), event.text, randomUUID(), new Date().toISOString()); });
-          else {
-          const agent: AgentId = job.channel === "main" || job.channel === "chief" ? "chief" : job.channel as AgentId;
-          await mutateProject(project.id, (p) => { putTurnAnswer(p.messages, { id: randomUUID(), role: "assistant", agent, channel: job.channel as ChatChannel, text: event.text.trim(), createdAt: new Date().toISOString(), ...(work ? { work: workSummary(work, job.id) } : {}), ...takeDocChanges(p) }, !!madeHere, job.redoOf); });
-          }
-        });
-      }
+      // 답을 먼저 대화에 남기고 나서 끝났다고 알린다. 거꾸로 하면 화면이 아직 적히지 않은 기록을 읽어 답이 보이지 않는다.
+      if (event.type === "done") await keep(before, event.text, work);
+      pushJobEvent(id, session.user.id, event);
+      if (event.type === "error") await withVault(session.vault, () => saveCutTurns(session.user.id));
     }
     // 한 턴이 끝났으면 대장이 다음 일을 넘긴다(자동 진행을 켠 프로젝트만).
     if (jobFor(id, session.user.id).finished) await withVault(session.vault, () => dispatchForUser(session.user.id)).catch((error) => console.error("auto dispatch failed", error instanceof Error ? error.message : "unknown"));
