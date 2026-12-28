@@ -109,7 +109,7 @@
 .step-check .ink-icon{flex:none;margin-top:3px}
 .upload-outline{margin:0;display:grid;gap:6px;font-size:13px}.upload-outline div{display:grid;grid-template-columns:92px 1fr;gap:8px}.upload-outline dt{color:var(--muted)}.upload-outline dd{margin:0}
 .upload-line{color:var(--muted)!important;font-size:13px!important}
-.ask-card{border-color:var(--mint)}
+.ask-card{border-color:var(--mint)}.forge-app .ask-card .cp .cp-send{border:0;background:var(--ink-strong);color:#fff}
 
 /* 써 보기 */
 .answers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
@@ -205,8 +205,18 @@
 .calls-list button:hover{background:var(--soft)}
 .calls-list button span{flex:1;min-width:0}
 .calls-list button b{font-size:15px;font-weight:600}
+.calls-list button small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:2px;font-size:13px;line-height:1.4;color:var(--muted);word-break:keep-all;overflow-wrap:anywhere}
+.calls-list button:has(small){padding-block:9px}
+/* 새로 온 확인: 맨 위 머리줄 자리에 한 줄로 잠깐. 하던 단계와 탭은 가리지 않는다 */
+.call-notice{position:fixed;z-index:110;top:calc(3px + env(safe-area-inset-top));right:130px;max-width:360px;display:flex;align-items:stretch;border-radius:12px;background:#9DD2C8;color:#14312c;box-shadow:0 6px 20px rgba(20,40,36,.18)}
+.call-notice button{border:0;background:transparent;box-shadow:none;color:inherit;min-height:44px;cursor:pointer}
+.call-notice-go{flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:0 4px 0 14px;font-size:14.5px;text-align:left}
+.call-notice-go svg,.call-notice-go span{flex:none}.call-notice-go b{font-weight:600;white-space:nowrap}.call-notice-go small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
+.call-notice-go span{margin-left:auto;padding-left:8px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.call-notice-shut{width:44px;display:grid;place-items:center}
+@media (max-width:700px){.call-notice{top:env(safe-area-inset-top);left:6px;right:6px;max-width:none}}
 .calls-list button em{flex:none;font-style:normal;font-size:12.5px;color:var(--muted)}
-.calls-list button svg{flex:none;transform:rotate(-90deg);color:var(--muted)}
+.calls-list button svg{flex:none;color:var(--muted)}
 .calls-empty{padding:18px 0;text-align:center}
 [data-call]{scroll-margin-top:12px}
 [data-call].call-here,.call-here>.tab-card,.call-here>section,[data-files].call-here{outline:3px solid var(--mint-ink);outline-offset:3px;border-radius:14px;animation:call-here .6s ease-in-out 3 alternate}
@@ -370,7 +380,6 @@
 /* 코드 올리기: 휴대폰 */
 .upload-phone{margin:0;font-size:14.5px;line-height:1.55;word-break:keep-all}
 .upload-sent{align-self:center;font-size:13px;color:var(--mint-ink);font-weight:600;overflow-wrap:anywhere;flex:1 1 100%;line-height:1.45}
-.docs-panel .calls-list button svg{transform:none}
 
 /* 누를 수 없는 주 버튼: 왜인지 한 줄 */
 .primary-why{margin:0 0 6px;text-align:center;font-size:13px;color:var(--muted)}
@@ -626,3 +635,7 @@
 .upload-pick select{flex:1;min-width:0;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:15px}
 .board-faults summary{font-size:13.5px;color:var(--muted);cursor:pointer}.board-faults ul{margin:4px 0 0;padding-left:18px;font-size:14px}
 [data-build-guide]{width:100%}
+/* 만들기 맨 위 한 줄. 한 줄로 접은 물음은 누르면 제 줄을 다 쓰며 그 자리에서 펼친다 */
+.build-top{display:flex;flex-wrap:wrap;gap:10px}.build-top:empty{display:none}.build-top>*{flex:1 1 100%}.forge-app .build-top>.firmware-bar{flex:1 1 150px;width:auto;min-width:0}.build-top>.firmware-bar span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.forge-app .build-top>.ask-fold{flex:0 1 auto;gap:0;margin:0;padding:0 12px;color:var(--ink)}.forge-app .build-top>.ask-fold[open]{gap:9px;flex:1 1 100%;padding-bottom:14px}
+.forge-app .ask-fold>summary{display:flex;align-items:center;gap:7px;min-height:44px;margin:0;padding:0;color:var(--ink);font-size:14px;font-weight:600;list-style:none;cursor:pointer}.ask-fold>summary::-webkit-details-marker{display:none}.ask-fold>summary>svg:last-child{margin-left:auto}.ask-fold[open]>summary>svg:last-child{transform:rotate(90deg)}

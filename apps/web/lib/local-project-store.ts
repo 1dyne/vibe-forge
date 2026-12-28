@@ -12,6 +12,7 @@ import { removeOwnerUploads, removeProjectUploads } from "./uploads/store";
 // 기기 알림: 기록을 쓴 앞뒤를 견주어 알림을 만든다(lib/device/notify.ts). 저장을 막지 않는다.
 import { fingerprint, projectChanged } from "./device/notify";
 import { deleteOwnerDevices, deleteProjectDevices } from "./device/store";
+import { ensurePowerCard } from "./power-switch";
 import { deleteOwnerSuggestions } from "./suggestions/store";
 import { rekeyOwnerDevices } from "./device/registry";
 
@@ -360,6 +361,8 @@ export function mutateProject(id: string, operation: (project: LocalProject) => 
     operation(project);
     project.designRevision++;
     project.updatedAt = new Date().toISOString();
+    // 전지를 쓰는데 끌 방법을 정하지 않았으면 사람이 고를 카드를 연다. 어느 길로 저장하든 빠지지 않게 여기서 본다 (lib/power-switch.ts)
+    ensurePowerCard(project, project.updatedAt);
     await writeDatabase(database);
     projectChanged(was, project);
     return structuredClone(project);

@@ -29,7 +29,7 @@ try {
   app = spawn(process.execPath, [path.join(forge, "node_modules/next/dist/bin/next"), "dev", path.join(forge, "apps/web"), "-p", port], { cwd: run, env, stdio: ["ignore", "pipe", "pipe"] });
   for (const s of [app.stdout, app.stderr]) s.on("data", (c) => { out += c; });
   for (let i = 0; !(await fetch(`${base}/api/health`).catch(() => null)); i++) { if (i > 90) throw new Error("서버가 안 켜져요"); await sleep(1000); }
-  for (const [width, height, { token, id }] of people.filter((p) => !process.env.ONLY || String(p[0]) === process.env.ONLY)) {
+  for (const [width, height, { token, id, cell }] of people.filter((p) => !process.env.ONLY || String(p[0]) === process.env.ONLY)) {
     const cookie = `dalgeurak_session=u.${token}`, json = { "content-type": "application/json", origin: base };
     const tool = async (name, args) => { const r = (await (await fetch(`${base}/api/mcp/${token}`, { method: "POST", headers: json, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { projectId: id, ...args } } }) })).json()).result; if (r?.isError) throw new Error(`${name}: ${r.content[0].text}`); return r; };
     for (const unit of ["receiver", "pod", "shin", "remote"]) await tool("code_write", { path: `units/${unit}/${unit}.ino`, content: `// ${unit}\n#define FIRMWARE_VERSION "0.1.0"\nvoid setup(){Serial.begin(115200);Serial.println("fw=0.1.0");}\nvoid loop(){}\n` }).catch((e) => console.log("  (코드)", e.message.slice(0, 160)));
@@ -81,6 +81,10 @@ try {
       await docs.locator(".docs-more > summary").click(); await shot("11-more");
       for (const [r, name] of [["print", "12-print"], ["screen", "13-screen"], ["mockup", "14-mockup"]]) { await page.goto(`${base}/?p=${id}&open=firmware`); await page.locator(".back-to-status").click(); await page.locator(`[data-result=${r}]`).click(); await sleep(2500); await shot(name); must(await wide() <= 0, `${width}: ${r} 가로 넘침 없음`); }
       await page.goto(`${base}/?p=${id}&tab=build`); await page.locator(".firmware-bar").waitFor({ timeout: 60_000 }); await sleep(800); await shot("15-build"); must(await page.locator(".firmware-bar").isVisible(), `${width}: 만들기 위에 펌웨어 줄`);
+      // 전원 끄는 법은 한 줄로 접혀 지금 하는 납땜을 밀어내지 않는다. 누르면 그 자리에서 고른다
+      await page.goto(`${base}/?p=${cell}&tab=build`); const line = page.locator(".ask-fold"), now = page.locator('section[aria-label="지금 단계"]'); await line.waitFor({ timeout: 60_000 }); await now.waitFor(); await sleep(800); await shot("16-power-line");
+      const pick = page.getByText("스위치 없이 자동 잠자기").first(), box = await now.boundingBox(); must((await line.boundingBox()).height < 60 && !(await pick.isVisible()) && box.y < page.viewportSize().height * 0.6, `${width}: 전원 물음은 한 줄, 납땜 단계가 첫 화면에 있다 (${Math.round(box.y)}px)`);
+      await line.locator("summary").click(); await pick.waitFor(); await sleep(300); await shot("17-power-open"); must(await wide() <= 0, `${width}: 펼쳐도 가로 넘침 없음`);
       must(errors.length === 0, `${width}: 화면 오류 없음 ${errors.join(" / ")}`);
     } catch (e) { await shot("FAILED"); throw e; }
     helperOn = false; await loop; await context.close();

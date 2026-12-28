@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { autoImplied, cardRanker } from "../../../../../lib/card-rank";
 import { helperLanes } from "../../../../../lib/helper-relay";
-import { BoardError, answerCard, autoStatus, boardOf, moveCard, postNotice, recordReal, viewBoard } from "../../../../../lib/board";
+import { BoardError, answerCard, autoStatus, boardOf, callCards, moveCard, postNotice, recordReal, viewBoard } from "../../../../../lib/board";
 import { AUTO_OPTION, applyKnown } from "../../../../../lib/known";
 import { dispatchForUser } from "../../../../../lib/dispatcher";
+import { POWER_CARD } from "../../../../../lib/power-switch";
 import { workflowFor } from "../../../../../lib/workflow";
 import { randomUUID } from "node:crypto";
 import { getProject, mutateProject } from "../../../../../lib/local-project-store";
@@ -45,6 +46,9 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "입력을 확인해주세요." }, { status: 400 });
   const input = parsed.data;
+  // 전원 끄는 법을 골랐다: 뒤에서 일할 달그락이 있으면 그 카드를 먼저 부르고, 없으면 화면이 대장에게 알린다(talk) (lib/power-switch.ts)
+  const power = input.action === "answer" && input.cardId === POWER_CARD;
+  let handed = false;
   try {
     const updated = await mutateProject(id, (p) => {
       const board = boardOf(p);
@@ -53,6 +57,8 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         // "알아서 정해 주세요"를 골랐으면 그 주제는 맡긴 것으로 적는다. 달그락이 같은 것을 다시 묻지 않는다 (lib/known.ts)
         const card = board.cards.find((c) => c.id === input.cardId);
         if (card && input.choice === AUTO_OPTION.id) applyKnown(p, [{ kind: "assume", scope: "choice", topic: card.title, text: "알아서 정해 주세요", via: "card" }], randomUUID, new Date().toISOString());
+        handed = power && viewer.kind === "user" && (board.auto?.on === true || autoImplied(p, helperLanes(viewer.user.id))) && workflowFor(p).phase === "workshop";
+        if (handed) p.board = callCards(p.board, [POWER_CARD]);
       }
       else if (input.action === "auto") p.board = { ...board, auto: { ...(board.auto ?? {}), on: input.on } };
       else if (input.action === "respond") p.board = moveCard(board, input.cardId, { turn: "agent", note: input.note || "사람이 확인했어요" }, "person");
@@ -67,7 +73,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
     });
     // 답이 왔거나 자동 진행을 켰으면 대장이 바로 다음 일을 넘긴다.
     if (viewer.kind === "user" && (input.action === "answer" || input.action === "respond" || input.action === "auto" || input.action === "delivery")) await dispatchForUser(viewer.user.id).catch(() => null);
-    return NextResponse.json({ project: updated, board: viewBoard(boardOf(updated)), auto: autoStatus(boardOf(updated), workflowFor(updated).activeAgents, undefined, { implied: autoImplied(updated, viewer.kind === "user" ? helperLanes(viewer.user.id) : 0), rank: cardRanker(updated) }) });
+    return NextResponse.json({ project: updated, ...(power && !handed ? { talk: true } : {}), board: viewBoard(boardOf(updated)), auto: autoStatus(boardOf(updated), workflowFor(updated).activeAgents, undefined, { implied: autoImplied(updated, viewer.kind === "user" ? helperLanes(viewer.user.id) : 0), rank: cardRanker(updated) }) });
   } catch (error) {
     if (error instanceof BoardError) return NextResponse.json({ error: error.message }, { status: 409 });
     throw error;

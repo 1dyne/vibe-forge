@@ -270,28 +270,6 @@ export function instanceIndex(unit: Pick<DesignUnit, "count" | "instances"> | nu
   const at = unit.instances.findIndex((i) => i.id === instance);
   return at < 0 ? null : at;
 }
-const INDEX_LINE = /^([ \t]*#[ \t]*define[ \t]+UNIT_INDEX[ \t]+)\d+[^\r\n]*$/m, INDEX_LINE_PY = /^(UNIT_INDEX[ \t]*=[ \t]*)\d+[^\r\n]*$/m;
-/**
- * 올리거나 내려줄 사본에만 그 한 대의 번호를 넣는다(저장된 코드는 그대로).
- * 사람이 파일을 열어 번호를 고치게 했더니, 고치지 않고 올려 여러 대가 같은 장치가 됐다.
- * numbered가 false면 코드가 이 번호를 읽지 않는다: 여러 대가 같은 번호가 될 수 있다. 한 대를 고르지 않았거나 한 대뿐이면 그대로 두고 null이다.
- */
-export function withUnitNumber<F extends { name: string; content: string }>(files: F[], unit: DesignUnit | null | undefined, instance: string | null | undefined): { files: F[]; numbered: boolean | null } {
-  const index = instanceIndex(unit, instance);
-  if (!unit || index === null) return { files, numbered: null };
-  const reads = (f: F) => /\bunit_config\b|\bUNIT_INDEX\b/.test(f.content), base = (n: string) => n.split("/").pop()!;
-  const config = instanceConfig(unit), code = files.filter((f) => !/^unit_config\./.test(base(f.name)));
-  // 코드가 번호 파일을 부르는데 그 파일이 빠져 있으면 설계에서 다시 만들어 넣는다
-  const all = config && code.some(reads) && !files.some((f) => base(f.name) === config.name) && !files.some((f) => INDEX_LINE.test(f.content) || INDEX_LINE_PY.test(f.content)) ? [...files, { name: config.name, content: config.content } as F] : files;
-  let set = false;
-  const out = all.map((f) => {
-    const line = /\.py$/i.test(f.name) ? INDEX_LINE_PY : INDEX_LINE;
-    if (!line.test(f.content)) return f;
-    set = true; return { ...f, content: f.content.replace(line, `$1${index}`) };
-  });
-  return { files: out, numbered: set && code.some(reads) };
-}
-
 /** 같은 장치 여러 대의 한 대마다 다른 값을 담는 파일. 코드는 한 벌이고, 올릴 때 이 파일의 번호만 바꾼다 */
 export function instanceConfig(unit: DesignUnit): { name: string; content: string } | null {
   if (!unit.instances.length) return null;

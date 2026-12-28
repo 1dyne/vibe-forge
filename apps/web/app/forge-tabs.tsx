@@ -28,6 +28,7 @@ import { CONCEPT_ITEM_ID } from "../lib/concept";
 import type { JoEntry } from "../lib/jo-chat";
 import { durationText } from "../lib/shape/print-estimate";
 import { WIRING_HOW } from "../lib/carry-over";
+import { POWER_CARD } from "../lib/power-switch";
 import BuildTab from "./build-guide/build-tab";
 import { isWearable } from "../lib/scope";
 import { oneName } from "../lib/build-guide/finish";
@@ -99,10 +100,10 @@ function NotYet({ project, tab, onTab }: { project: LocalProject; tab: Exclude<T
 }
 
 /** 달그락이 사람에게 넘긴 질문·부탁(작업 카드의 내 차례). 방을 돌아다니지 않고 여기서 답한다. 여러 장이면 한 장씩 쌓인다 */
-export function AskCard({ project, busy, onBoard }: { project: LocalProject; busy: boolean; onBoard: (body: Record<string, unknown>) => Promise<unknown> | void }) {
-  const cards = viewBoard(boardOf(project)).cards.filter((c) => c.active && c.turn === "person");
+export function AskCard({ project, busy, onBoard, only, fold }: { /** 이 카드는 한 줄로 접어 둔다 (만들기: 지금 하는 납땜 단계를 첫 화면에서 밀어내지 않게). 답하기 전까지 줄은 남는다 */ fold?: string; /** 이 카드만 보인다 (준비하기: 살 것이 달라지는 전원 끄는 법) */ only?: string; project: LocalProject; busy: boolean; onBoard: (body: Record<string, unknown>) => Promise<unknown> | void }) {
+  const cards = viewBoard(boardOf(project)).cards.filter((c) => c.active && c.turn === "person" && (!only || c.id === only));
   if (!cards.length) return null;
-  return <>{cards.map((card) => <section key={card.id} className="tab-card ask-card" aria-label={card.title} data-call={`ask:${card.id}`}><header><IconStuck size={18} /><b>{card.title}</b></header>{card.ask && <p>{card.ask}</p>}<CardPrompt card={card} busy={busy} onAnswer={(body) => onBoard({ action: "answer", ...body })} /></section>)}</>;
+  return <>{cards.map((card) => card.id === fold ? <details key={card.id} className="tab-card ask-card ask-fold" aria-label={card.title} data-call={`ask:${card.id}`}><summary><IconStuck size={18} /><b>{card.title}</b><IconNext size={15} /></summary>{card.ask && <p>{card.ask}</p>}<CardPrompt card={card} busy={busy} onAnswer={(body) => onBoard({ action: "answer", ...body })} /></details> : <section key={card.id} className="tab-card ask-card" aria-label={card.title} data-call={`ask:${card.id}`}><header><IconStuck size={18} /><b>{card.title}</b></header>{card.ask && <p>{card.ask}</p>}<CardPrompt card={card} busy={busy} onAnswer={(body) => onBoard({ action: "answer", ...body })} /></section>)}</>;
 }
 
 // ── 상상하기 ────────────────────────────────────────────────────────────────
@@ -369,12 +370,13 @@ export function PrepareSurface({ onTab, onFix, project, started, shape, codeCost
 }
 
 // ── 만들기 ──────────────────────────────────────────────────────────────────
-export function BuildSurface({ onTab, onFix, project, started, busy, making = false, codeCost = null, onAsk, onDetail, onProject, onBoard, onJo, onBuilt, onTalk, onReload }: {
+export function BuildSurface({ onTab, onFix, project, started, busy, making = false, codeCost = null, onAsk, onDetail, onProject, onBoard, onJo, onBuilt, onTalk, onReload, live }: {
+  /** 대장이 지금 하고 있는 답. 만들기 단계에서 물은 것이면 그 단계 안에 흘러 보인다 */ live?: { user: string; text: string } | null;
   /** 다른 탭으로 */ onTab?: (tab: TabId) => void; /** 대장에게 할 말을 입력창에 채운다 */ onFix?: (text: string) => void;
   /** 필라멘트를 바꾼 뒤 프로젝트를 다시 읽는다 */ onReload?: () => void;
   project: LocalProject; started: boolean; busy: boolean; /** 달그락이 지금 올릴 코드를 쓰고 있다(뒤에서 하는 일 포함) */ making?: boolean;
   /** '코드 만들기' 단추 위의 예상 비용 한 줄 */ codeCost?: { line: string; short: boolean } | null;
-  /** 대장에게 말을 보낸다 (막혔어요, 아직이에요). 사진을 붙일 수 있다 */ onAsk: (text: string, photo?: { name: string; dataUrl: string }) => void;
+  /** 대장에게 말을 보낸다 (막혔어요, 아직이에요). 사진을 붙일 수 있다 */ onAsk: (text: string, photo?: { name: string; dataUrl: string }) => boolean | void;
   onDetail: (itemId?: string) => void; onProject: (p: LocalProject) => void;
   onBoard: (body: Record<string, unknown>) => Promise<unknown> | void;
   /** 조에게 묻는다 */ onJo: (entry: JoEntry) => void;
@@ -408,13 +410,16 @@ export function BuildSurface({ onTab, onFix, project, started, busy, making = fa
   const wiredMany = !linux && !manyDevices && firmwareRows(project).length > 1;
   const firmware = { project, busy, making, codeCost, onProject, onAsk, onJo, onDetail }, rows = noCode ? [] : firmwareRows(project, making || busy);
   return <div className="tab-surface">
-    {rows.length > 0 && <FirmwareBar text={firmwareSummary(rows)} onOpen={() => onDetail("result:firmware")} />}
-    <AskCard project={project} busy={busy} onBoard={onBoard} />
+    {/* 펌웨어와 전원 물음은 한 줄에 나란히: 지금 하는 단계가 첫 화면에 남는다. 물음을 펼치면 제 줄로 내려온다 */}
+    <div className="build-top">
+      {rows.length > 0 && <FirmwareBar text={firmwareSummary(rows)} onOpen={() => onDetail("result:firmware")} />}
+      <AskCard project={project} busy={busy} onBoard={onBoard} fold={POWER_CARD} />
+    </div>
     <LeftFixes project={project} onFix={onFix} />
     {fixes.length > 0 && <section className="tab-card" aria-label="고칠 것"><header><IconSwap size={18} /><b>v{release.current} 고칠 것</b><span className="count">{fixes.length}</span></header><ul className="sheet-parts">{fixes.map((i) => <li key={i.id}><span>{issueLine(i).main}{issueLine(i).sub && <small>{issueLine(i).sub}</small>}</span></li>)}</ul></section>}
     {/* 작업 목표 · 지금 단계 · 자리 목록 (app/build-guide). 가이드는 서버가 설계에서 바로 만든다 */}
     {/* 코드 올리기는 그 단계의 카드 안에 들어간다. 그 단계가 아닐 때는 목록 아래에 있다 */}
-    <BuildTab print={<ColorPrint project={project} onReload={onReload} />} project={project} projectId={project.id} revision={project.updatedAt} theme="light" onProject={onProject} onAsk={onAsk} onSkipAll={!qaOf(project).enabled && !isComplete(project) ? onBuilt : undefined}
+    <BuildTab print={<ColorPrint project={project} onReload={onReload} />} project={project} projectId={project.id} revision={project.updatedAt} theme="light" onProject={onProject} onAsk={onAsk} live={live} onTalk={onTalk} onSkipAll={!qaOf(project).enabled && !isComplete(project) ? onBuilt : undefined}
       uploadPending={uploadPending(project)} uploaded={codeUploaded(project)} codeReady={manyDevices ? (id?: string) => unitCodeReady(project, id) : code} calibrate={hasScale(project) ? <CalibrateCard projectId={project.id} /> : null}
       flash={manyDevices ? (d) => <DeviceFirmware {...firmware} device={d} /> : noCode ? null : wiredMany ? <FirmwareShelf {...firmware} /> : <DeviceFirmware {...firmware} />}
       watch={linux ? undefined : (d) => <BoardAnswer watch device={d} project={project} onProject={onProject} />} />

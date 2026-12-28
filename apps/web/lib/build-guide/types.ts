@@ -27,7 +27,7 @@ export type WireColor = "red" | "black" | "yellow" | "green" | "blue" | "orange"
 
 /** 선의 한쪽 끝. label은 보드에 인쇄된 이름 그대로다(부품 카드의 핀 이름) */
 export type GuidePin = { ref: string; pin: string; label: string; partName: string; /** 부품에서 나온 선 자체가 이 끝이다(로드셀의 빨간 선처럼) */ lead?: boolean; /** 무슨 부품인지 쉬운 말(진동 모터, 보드). 단계 제목에 쓴다 */ plain?: string; /** 헤더로 나오지 않은 납땜 자리(보드 뒷면의 전지 패드처럼): 점퍼선·브레드보드로는 닿지 않는다 */ pad?: boolean };
-export type GuideConnection = { from: GuidePin; to: GuidePin; net: string; netKind: "power" | "ground" | "signal"; color: WireColor };
+export type GuideConnection = { from: GuidePin; to: GuidePin; net: string; netKind: "power" | "ground" | "signal"; color: WireColor; /** 자를 길이("7cm", "약 32cm"). 설계에서 잴 수 있을 때만 (wire-cut.ts) */ cutLength?: string };
 
 export type StepCheck = {
   how: "look" | "continuity" | "voltage" | "power_on" | "serial" | "behavior";
@@ -71,6 +71,19 @@ export type GuideStep = {
   lines?: string[];
   parts: Array<{ ref: string; name: string }>;
   connections: GuideConnection[];
+  /** 이 단계의 선을 몇 cm로 자르는지 (wire-cut.ts) */
+  cuts?: import("./wire-cut").WireCut[];
+  /** 이 장치에서 처음 자르는 단계: 끝을 얼마나 벗기는지 한 번 말한다 */ strip?: true;
+  /** 꺼내 놓기: 미리 잘라 둘 선의 목록 */
+  cutList?: import("./wire-cut").CutList;
+  /** 납땜을 몰아서 하는 단계: 전선 준비, 또는 기판 한쪽의 구멍 차례 (solder-plan.ts) */
+  join?: import("./solder-plan").StepJoin;
+  /** 첫 대와 똑같은 나머지를 한 장으로: 되풀이하는 차례와 한 대마다의 표시 (repeat.ts) */
+  repeat?: import("./repeat").StepRepeat;
+  /** 이 단계가 대신하는 예전 단계들. 모두 끝낸 기록이 있으면 이 단계도 끝난 것이다 */
+  was?: string[];
+  /** 안전 테스트: 전원이나 전지를 잇기 전에 재는 단계 (safety-test.ts) */
+  safetyTest?: true;
   tools: string[];
   /** 제대로 됐을 때의 모습 */
   doneLook: string;
@@ -132,7 +145,7 @@ export type GuideStep = {
   /** 미리 해 둔 단계 (가져온 부품에 이미 돼 있다) */
   prepared?: boolean;
   /** 장치가 여럿일 때 이 단계가 다루는 장치. label은 목록의 묶음 이름, guide면 조립 가이드(연습)의 자리로 그린다 */
-  unit?: { id: string; name: string; label: string; instance?: string; guide?: boolean };
+  unit?: { id: string; name: string; label: string; instance?: string; guide?: boolean; /** 납땜이 같은 것까지 모두 몇 대인가 */ all?: number };
   /** 그대로 두기: 달그락이 직접 쓴 단계. 서버가 글을 다듬거나 다른 단계로 바꾸지 않는다 */
   keep?: true;
   /** 고치기 단계: 어느 막힘에서 나왔는지 */
@@ -264,7 +277,7 @@ export type FixStep = GuideStep & { beforeId: string };
 
 /** 달그락이 다듬은 단계의 글. 가이드를 다시 만들어도 같은 단계 id에 남는다 */
 export type StepOverride = { title?: string; action?: string; /** 빈 목록이면 줄을 나누지 않고 action 한 장으로 보인다 */ lines?: string[]; doneLook?: string; mistake?: string; kind?: string; tools?: string[]; minutes?: number; waitMinutes?: number; where?: Where; phase?: "bench" | "body" | "try"; needsCode?: boolean };
-export type GuideState = { results: Record<string, StepRecord>; stuck: StuckReport[]; fixes: FixStep[]; startedAt: string | null; updatedAt: string; overrides?: Record<string, StepOverride>; /** 달그락이 더하고 옮기고 빼고 그대로 두기로 한 단계 */ edits?: StepEdit[] };
+export type GuideState = { results: Record<string, StepRecord>; /** 단계 안에서 하나씩 끝낸 것(구멍, 자른 선, 한 대): 이름 → 끝낸 때. 빈 글은 사람이 지운 것 */ ticks?: Record<string, string>; /** 되풀이 단계에서 오늘 만들 개수 */ repeats?: Record<string, import("./repeat").RepeatPlan>; stuck: StuckReport[]; fixes: FixStep[]; startedAt: string | null; updatedAt: string; overrides?: Record<string, StepOverride>; /** 달그락이 더하고 옮기고 빼고 그대로 두기로 한 단계 */ edits?: StepEdit[] };
 export type BuildGuideRecord = { guide: BuildGuide; state: GuideState; /** 한 자리에 쓸 수 있는 시간(분). 사람이 예약한 시간에 맞춘다 */ options?: { sessionMinutes?: number } };
 
 /** 빈 만들기 화면을 보이지 않으려고 서버가 내는 판정 */

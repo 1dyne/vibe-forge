@@ -29,10 +29,10 @@ let app; let browser = null;
 try {
   const seeded = spawnSync(path.join(here, "node_modules/.bin/tsx"), [path.join(here, "tests/e2e/lanes-seed.mts"), forge], { cwd: run, env, encoding: "utf8" });
   if (seeded.status !== 0) throw new Error(seeded.stderr);
-  const { token, id } = JSON.parse(seeded.stdout.trim().split("\n").at(-1));
+  const { token, id, cell } = JSON.parse(seeded.stdout.trim().split("\n").at(-1));
   app = start("서버", process.execPath, [path.join(forge, "node_modules/next/dist/bin/next"), process.env.E2E_BUILT ? "start" : "dev", path.join(forge, "apps/web"), "-p", port], { cwd: run, env });
   await until("서버 켜짐", async () => (await fetch(`${base}/api/health`).catch(() => null))?.status, 90_000);
-  const cookie = `dalgeurak_session=u.${token}`; const web = (url, body) => fetch(`${base}${url}`, { method: body ? "POST" : "GET", headers: { cookie, origin: base, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const cookie = `dalgeurak_session=u.${token}`; globalThis.e2eCookie = cookie; const web = (url, body) => fetch(`${base}${url}`, { method: body ? "POST" : "GET", headers: { cookie, origin: base, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
 
   // 연결 앱 로그인(사람이 화면에서 '허용'을 누르는 것까지)
   const CALLBACK = "http://127.0.0.1:1466/callback"; const verifier = randomBytes(32).toString("base64url");
@@ -71,6 +71,19 @@ try {
     const shot = (page, name) => page.screenshot({ path: path.join(shots, `${name}.png`) });
     const wide = await open(1440); const phone = await open(390);
     for (const [page, w] of [[wide, 1440], [phone, 390]]) { await page.locator(".behind-now").waitFor({ timeout: 20_000 }); must((await page.locator(".behind-now").innerText()).includes("펌웨어 작업 중"), `${w}: 짧은 표시 '펌웨어 작업 중'`); must(await page.locator(".composer-area textarea").first().isEnabled(), `${w}: 뒤에서 일하는 동안에도 말 칸을 쓸 수 있음`); await shot(page, `${w}-1-behind`); }
+    // 하위 달그락의 채팅: 프로젝트 아래의 줄로 뜨고, 열면 하는 말이 흐른다. 대장과의 대화와 입력칸은 가려지지 않는다
+    const apart = (page) => page.evaluate(() => { const r = (q) => { const b = [...document.querySelectorAll(q)].map((e) => e.getBoundingClientRect()).find((b) => b.height); return b && { top: Math.round(b.top), bottom: Math.round(b.bottom), h: Math.round(b.height) }; }; return { crew: r(".crew-chat"), view: r(".chat-scroll,.tab-scroll"), box: r(".composer-area"), type: r(".composer-area textarea"), high: innerHeight, over: document.documentElement.scrollWidth - innerWidth }; });
+    const clear = (o) => o.crew.h > 100 && o.view.h > 180 && o.view.bottom <= o.crew.top + 1 && o.crew.bottom <= o.box.top + 1 && o.box.bottom <= o.high + 1 && o.over <= 1;
+    const row = wide.locator(".active-folder .crew-row[data-crew=hw]"); await row.waitFor(); const said = await row.innerText(); must(/HW/.test(said) && said.includes("로봇 펌웨어 쓰기") && said.includes("작업 중"), "1440: 프로젝트 아래에 HW 달그락의 채팅이 작업 중으로 보임");
+    must(await wide.locator(".crew-row").count() === 1, "일하지 않는 달그락은 줄이 없음"); must((await row.locator("img").first().getAttribute("src")).startsWith("/characters/hw/"), "만들어 둔 HW 캐릭터 그림");
+    await row.click(); await wide.locator(".crew-chat").getByText("코드를 채웠어요").first().waitFor({ timeout: 15_000 }); await shot(wide, "1440-1b-crew"); const big = await apart(wide); must(clear(big), `1440: 채팅을 열어도 대화와 입력칸이 가려지지 않음 ${JSON.stringify(big)}`);
+    await phone.locator("button.behind-now").click(); await phone.locator(".crew-chat").getByText("코드를 채웠어요").first().waitFor({ timeout: 15_000 }); await shot(phone, "390-1b-crew"); const seen = await apart(phone); must(clear(seen), `390: 대화가 가려지지 않음 ${JSON.stringify(seen)}`);
+    await phone.getByRole("button", { name: /채팅 닫기/ }).click(); await phone.getByRole("button", { name: "프로젝트 목록 열기" }).click(); await phone.locator(".active-folder .crew-row[data-crew=hw]").waitFor(); await sleep(400); await shot(phone, "390-1c-list");
+    await phone.locator(".active-folder .crew-row[data-crew=hw]").click(); await phone.locator(".crew-chat").waitFor(); must(!(await phone.locator(".forge-app.nav-open").count()), "390: 목록에서 고르면 목록이 닫히고 채팅이 열림"); await phone.getByRole("button", { name: /채팅 닫기/ }).click();
+    // 대장이 컴파일을 직접 하려 해도 담당에게 넘어가고, 답은 바로 온다
+    await wide.locator(".composer-area textarea").first().fill("서버 컴파일이 안 돼요"); const handFrom = Date.now(); await wide.getByRole("button", { name: "메시지 보내기" }).click();
+    await wide.getByText("컴파일은 HW 달그락에게 맡겼어요").first().waitFor({ timeout: 20_000 }); console.log(`• 컴파일을 물은 뒤 '맡겼어요'까지 ${Date.now() - handFrom}ms`); await shot(wide, "1440-1d-handed");
+    must((await project()).board.cards.some((c) => c.owner === "hw" && c.turn === "agent"), "넘긴 일은 HW의 카드"); await until("맡긴 답 끝", async () => !(await (await web("/api/helper/status")).json()).turns.length);
     await phone.locator(".composer-area textarea").first().fill(Q); const from = Date.now(); await phone.getByRole("button", { name: "메시지 보내기" }).click();
     await phone.getByText("모터 선은 12cm로").first().waitFor({ timeout: 20_000 }); console.log(`• 물은 뒤 화면의 첫마디까지 ${Date.now() - from}ms`); await shot(phone, "390-2-answering");
     // 다른 기기: 새로 고치지 않아도 같은 턴이 보인다
@@ -91,10 +104,20 @@ try {
     await phone.locator(".composer-area textarea").first().fill("멈춰 보는 시험이에요"); await phone.getByRole("button", { name: "메시지 보내기" }).click(); await until("멈춘 답", async () => (await project()).messages.some((m) => m.cut)); await sleep(1500);
     for (const [page, w] of [[phone, 390], [wide, 1440]]) { await page.getByText("먼저 전원을 끄고").first().waitFor({ timeout: 20_000 }); await shot(page, `${w}-4-cut`); } must(true, "멈춰도 하던 말이 남음");
     // 펌웨어가 끝남: 한 줄
-    await until("펌웨어 끝", async () => (await project()).messages.some((m) => m.outcome), 90_000); 
-    for (const [page, w] of [[phone, 390], [wide, 1440]]) { await page.locator(".behind-row").first().waitFor({ timeout: 20_000 }); await until(`${w}: 끝난 줄이 보이면 작업 중 표시는 사라짐`, async () => !(await page.locator(".behind-now").count()), 1500); must(await page.locator(".behind-row").count() === 1, `${w}: 끝난 일은 한 줄 (${(await page.locator(".behind-row").innerText()).replace(/\s+/g, " ").slice(0, 80)})`); must((await order(page)).over <= 1, `${w}: 가로 넘침 없음`); await shot(page, `${w}-5-finished`); }
+    await until("펌웨어 끝", async () => (await project()).messages.some((m) => m.outcome), 90_000);
+    // 넘긴 컴파일은 같은 방의 앞일이 끝난 뒤 스스로 시작해 끝난다: 끝난 일마다 한 줄, 모두 두 줄
+    await until("넘긴 컴파일도 끝", async () => (await project()).messages.filter((m) => m.outcome).length === 2, 60_000); must((await project()).board.cards.find((c) => c.id.startsWith("do-")).turn === "done", "넘긴 카드가 끝남");
+    for (const [page, w] of [[phone, 390], [wide, 1440]]) { await page.locator(".behind-row").first().waitFor({ timeout: 20_000 }); await until(`${w}: 끝난 줄이 보이면 작업 중 표시는 사라짐`, async () => !(await page.locator(".behind-now").count()), 15_000); await until(`${w}: 두 줄`, async () => await page.locator(".behind-row").count() === 2, 12_000); must(true, `${w}: 끝난 일은 한 줄씩 (${(await page.locator(".behind-row").first().innerText()).replace(/\s+/g, " ").slice(0, 80)})`); must((await order(page)).over <= 1, `${w}: 가로 넘침 없음`); await shot(page, `${w}-5-finished`); }
     must((await project()).messages.at(-1).outcome, "끝난 일은 물음과 답 사이에 끼지 않음");
+    // 끝난 채팅은 흐리게 남고, 열면 한 말이 있다
+    must(/끝남/.test(await wide.locator(".active-folder .crew-rows").innerText()) && await wide.locator(".active-folder .crew-row").count() === 1, "끝난 채팅은 달그락마다 한 줄, '끝남'"); await shot(wide, "1440-6-settled");
+    // 전지를 바로 이은 프로젝트: 이미 조립 중이어도 끄는 법을 묻는다
+    for (const [page, w] of [[phone, 390], [wide, 1440]]) { if (w === 390) await page.getByRole("button", { name: "프로젝트 목록 열기" }).click(); await page.locator(".folder-name", { hasText: "전지 로봇" }).click(); if (w === 390) await page.locator(".forge-app:not(.nav-open)").waitFor();
+      if (w === 390) await page.locator(".chat-swap").click(); const pick = page.getByText("스위치 없이 자동 잠자기").first(); await pick.waitFor({ timeout: 15_000 }).catch(async (e) => { await shot(page, `${w}-7-fail`); throw e; }); await pick.scrollIntoViewIfNeeded(); await sleep(400); await shot(page, `${w}-7-power`); }
+    must(true, "전원 끄는 법 카드가 두 폭에서 보임"); await wide.getByText("스위치 달기").first().click(); await sleep(300); const go = wide.getByRole("button", { name: "이 길로 가기" }).first(); await go.click();
+    const power = async () => (await (await web("/api/projects")).json()).projects.find((p) => p.id === cell); await until("고른 답 저장", async () => (await power()).known?.some((k) => k.topic === "전원 스위치" && k.text === "스위치 달기"));
+    await wide.getByText("전원 스위치를 설계에 넣을게요").first().waitFor({ timeout: 25_000 }); await shot(wide, "1440-8-power-answered"); must((await power()).board.cards.filter((c) => c.id === "power-switch").length === 1, "한 번만 묻고, 고른 답이 대장에게 감");
     await browser.close(); console.log("• 끝");
   }
-} catch (error) { console.error(error); for (const k of [app]) if (k) console.error(k.text().slice(-3000)); process.exitCode = 1; }
+} catch (error) { console.error(error); console.error("가짜 AI:", JSON.stringify(lines().slice(-14))); try { console.error("상태:", await (await fetch(`${base}/api/helper/status`, { headers: { cookie: globalThis.e2eCookie } })).text()); } catch { /* 서버가 꺼졌으면 넘어간다 */ } for (const k of [app]) if (k) console.error(k.text().slice(-3000)); process.exitCode = 1; }
 finally { await browser?.close().catch(() => {}); for (const child of kids.reverse()) child.kill("SIGINT"); await sleep(1500); for (const child of kids) if (child.exitCode === null) child.kill("SIGKILL"); rmSync(run, { recursive: true, force: true }); }

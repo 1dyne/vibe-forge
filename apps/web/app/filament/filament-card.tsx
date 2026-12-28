@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { allFilaments, filamentsOf, filamentTitle, hasPrinted, projectOwned, seeThrough, shownColor } from "../../lib/filament/filament";
+import { bambuPrinter, printerText } from "../../lib/filament/bambu";
+import { BAMBU_MODELS } from "../../lib/filament/bambu-table";
 import { plateUrl, pieceUrl } from "../../lib/filament/names";
 import { basisLine, filamentReport, gramSpan, SLOT_WORD, timeSpan, type ColorGroup, type FilamentReport } from "../../lib/filament/report";
 import { fabricationBlockers } from "../../lib/housing-fit";
@@ -67,6 +69,7 @@ export default function FilamentCard({ project, shape, onReload, mode = "plan", 
       <Findings report={report} />
       <div className="filament-total"><span><IconClock size={16} /> 전체 <b>{timeSpan(report.minutes)}</b></span><span>{gramSpan(report.grams)}</span><span><IconSwap size={16} /> 교체 {report.swaps}번</span></div>
       <div className="filament-setup">
+        <PrinterField project={project} busy={busy} onSave={(printer) => void post({ printer })} />
         {!report.planned && <div className="have" role="group" aria-label="프린터 빠르기"><button type="button" disabled={busy} aria-pressed={!report.fast} onClick={() => void post({ fast: false })}>보통 프린터</button><button type="button" disabled={busy} aria-pressed={report.fast} onClick={() => void post({ fast: true })}>빠른 프린터</button></div>}
         <SlotField minutes={report.slotMinutes} busy={busy} onSave={(slotMinutes) => void post({ slotMinutes })} />
       </div>
@@ -98,7 +101,7 @@ export function ColorGroups({ project, report, blocked, order }: { project: Loca
     </div>
     <div className="filament-open">
       {order && <ul>{g.pieces.map((p) => <li key={p.id}><span><b>{p.name}{p.count > 1 ? ` ×${p.count}` : ""}</b><small>{timeSpan(p.minutes)} · {gramSpan(p.grams)}</small></span>{p.file && !blocked && <a href={pieceUrl(project.id, p.id)} download aria-label={`${p.name} STL 받기`}>↓ STL</a>}</li>)}</ul>}
-      {!blocked && g.plan.plates.length > 0 && <div className="filament-files">{g.plan.plates.map((plate, k) => <a key={k} className="tab-button" href={plateUrl(project.id, g.key, k + 1)} download>↓ 판{g.plan.plates.length > 1 ? ` ${k + 1}` : ""} · {plate.length}조각 (3MF)</a>)}</div>}
+      {!blocked && g.plan.plates.length > 0 && <div className="filament-files">{g.bambu && <small className="filament-bambu">뱀부 스튜디오 · {g.bambu.model.replace("Bambu Lab ", "")} {g.bambu.nozzle} · {g.bambu.filament}</small>}{g.plan.plates.map((plate, k) => <a key={k} className="tab-button" href={plateUrl(project.id, g.key, k + 1)} download>↓ 판{g.plan.plates.length > 1 ? ` ${k + 1}` : ""} · {plate.length}조각 (3MF)</a>)}</div>}
       {g.plan.left.length > 0 && <p className="upload-line">{g.plan.left.map((p) => p.name).join(", ")}: {g.plan.left.every((p) => p.fit === "turn") ? "눕혀야 판에 올라가요. STL로 받아 돌려 놓아요." : "판보다 커서 나눠 뽑아야 해요."}</p>}
     </div>
   </li>)}</ol>{blocked && <p className="upload-line">하우징을 다시 확인하면 파일을 받을 수 있어요.</p>}</>;
@@ -110,6 +113,12 @@ function Findings({ report }: { report: FilamentReport }) {
 function Visits({ report }: { report: FilamentReport }) {
   if (!report.slotMinutes) return null;
   return <div className="filament-visits"><b>예약 {report.visits.length}번</b><ol>{report.visits.map((v, i) => <li key={i} data-long={v.tooLong || undefined}><em>{i + 1}</em><span>{v.items.map((x) => <span key={x.key}><Swatch hex={x.hex} size={14} /> {x.names.join(", ")}</span>)}</span><small>최대 {durationText(v.minutes)}{v.tooLong ? " · 예약보다 길어요" : ""}</small></li>)}</ol>{report.visits.every((v) => !v.tooLong) && <p className="upload-line"><IconCheck size={14} /> 오래 걸리는 쪽 시간으로 나눴어요.</p>}</div>;
+}
+/** 뽑을 프린터. 아는 기종을 보여 주지만 아무 이름이나 적을 수 있다 */
+function PrinterField({ project, busy, onSave }: { project: LocalProject; busy: boolean; onSave: (name: string | null) => void }) {
+  const text = filamentsOf(project).printer ?? "", [value, setValue] = useState(text), found = bambuPrinter(project), auto = printerText({ ...project, filaments: undefined }).text;
+  useEffect(() => setValue(text), [text]);
+  return <label className="filament-slot is-printer"><span>프린터</span><input value={value} maxLength={80} list="filament-printers" placeholder={auto || "기종"} disabled={busy} onChange={(e) => setValue(e.target.value)} onBlur={() => { if (value.trim() !== text) onSave(value.trim() || null); }} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />{found && <small>노즐 {found.nozzle}</small>}<datalist id="filament-printers">{BAMBU_MODELS.map((m) => <option key={m.name} value={m.name} />)}</datalist></label>;
 }
 function SlotField({ minutes, busy, onSave }: { minutes: number | null; busy: boolean; onSave: (m: number | null) => void }) {
   const text = minutes ? String(Math.round((minutes / 60) * 100) / 100) : "", [value, setValue] = useState(text);

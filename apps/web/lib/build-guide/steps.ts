@@ -8,6 +8,9 @@ import { josa } from "../josa";
 import { polite, rename } from "../polite";
 import { isLoadCell, mountLines } from "../parts/loadcell";
 import { carryDiff, type CarryDiff } from "../carry-over";
+import { sameSoldering, type RepeatStage, type RepeatUnit, type StepRepeat } from "./repeat";
+import { labelSafety } from "./safety-test";
+import { gaugeIn, hasTail, planSolder, renameJoin, type SolderPlan } from "./solder-plan";
 import type { CircuitComponent, CircuitNet, HousingRegion, JoinMethod, KnownJoin, LocalProject } from "../project-types";
 import { joinLabel, knownJoin } from "../housing-words";
 import { isWearable } from "../scope";
@@ -29,6 +32,7 @@ import { troubleLine, tryLine, whenIt } from "./say";
 import { fastenersOf, jumperKinds } from "./fasteners";
 import { bodyShape, halvesOf, madeHere, printPieces, usbOpening } from "../housing-body";
 import { hasGroup } from "./wire-stage";
+import { switchNotes } from "./switch-notes";
 import type { BodyView, LooseLead, BreadWire, ComputerRole, GuideConnection, GuidePin, GuideStep, OwnStep, PrintJob, SafetyDomain, StepCheck, WireColor } from "./types";
 
 // 회로 기록과 하우징 계획에서 '처음 하는 사람이 따라 할 수 있는 단계'를 만든다.
@@ -318,6 +322,29 @@ function connectionStep(link: Link, ctx: StepContext): GuideStep {
   });
 }
 
+const wireId = ({ from, to }: GuideConnection) => `solder:${slug(from.ref)}.${slug(from.pin)}-${slug(to.ref)}.${slug(to.pin)}`;
+/** 선 하나에 한 단계씩이던 납땜을 '전선 준비 → 기판 한쪽씩'으로 묶은 단계들 (solder-plan.ts) */
+function gatheredSteps(plan: SolderPlan, ctx: StepContext): GuideStep[] {
+  const heat = [{ domain: "heat" as const, line: SAFETY_LINE.solder }], where = ctx.hasIron ? "any" as const : "makerspace" as const, cut = plan.prep.holes.filter((h) => h.wires.some((w) => !w.lead)).length;
+  const base = { origin: "circuit" as const, kind: "solder" as const, where, safety: heat }, partsOf = (list: GuideConnection[]) => [...new Map(list.flatMap((c) => [c.from, c.to]).map((p) => [p.ref, part(p.ref, p.partName)])).values()];
+  const all = plan.wires.map((w) => w.c);
+  return [step({
+    ...base, id: "solder:wires", title: "전선 준비", action: `${cut ? "선을 모두 자르고, 양 끝을 벗겨" : "부품에 달린 선 끝에"} 납을 얇게 묻혀요.`,
+    parts: partsOf(all), connections: all, join: plan.prep, was: plan.wires.map((w) => w.id), tools: ["인두", "실납", "와이어 스트리퍼"], optionalTools: ["와이어 스트리퍼"], minutes: Math.max(4, Math.round(plan.prep.holes.length * 1.5)),
+    doneLook: "벗긴 끝이 납으로 얇게 덮여 은색이에요.", mistake: plan.prep.ties ? "꼬지 않고 하나씩 넣으면 구멍이 막혀 둘째 선이 안 들어가요." : "너무 길게 벗기면 옆 구멍에 닿아요."
+  }), ...plan.sides.map((side) => {
+    // 이 기판의 구멍만 짚는다. 표의 차례가 connections의 차례다
+    const wires = side.wires, at = new Map(wires.map((w, i) => [plan.wires.indexOf(w), i])), list = wires.map((w) => w.c), pin = side.holes.map((h) => list[at.get(h.wires[0].c!)!]).map((c) => (side.refs.includes(c.from.ref) ? c.from : c.to));
+    const names = [...new Set(pin.map((p) => (p.plain && p.plain !== "보드" ? p.plain : p.partName)))], name = names.length > 2 ? `${names[0]} 등 작은 부품` : names.join("·"), n = side.holes.length;
+    return step({
+      ...base, id: `solder:side:${slug(side.refs[0])}${side.refs.length > 1 ? `+${side.refs.length - 1}` : ""}${side.row ? (side.row === "왼쪽 줄" ? ":l" : ":r") : ""}`, title: `${name}${side.row ? ` ${side.row}` : ""} 납땜`,
+      action: `${name}${side.row ? `의 ${side.row}` : ""} 구멍 ${n}곳을 표의 차례대로 납땜해요.`,
+      parts: partsOf(list), connections: list, join: { stage: "side", holes: side.holes.map((h) => ({ ...h, wires: h.wires.map((w) => (w.c == null ? w : { ...w, c: at.get(w.c)! })) })) }, was: wires.map((w) => w.id),
+      tools: ["인두", "실납"], joints: n, minutes: n * ctx.perJoint + 1, doneLook: "납이 반짝이고, 당겨도 안 빠져요.", mistake: "옆 핀과 납이 붙기 쉬워요."
+    });
+  })];
+}
+
 function plugStep(owner: string, hub: string, links: Link[], method: "socket" | "cable", stepper = false): GuideStep {
   const a = links[0].connection.to, b = links[0].connection.from;
   if (stepper) return step({
@@ -424,18 +451,28 @@ function electronicsFromCircuit(project: P, ctx: StepContext): GuideStep[] {
     // 한 방향으로만 들어가는 케이블만 꽂았으면 합선이 날 일이 없다
     if (shortDone || !out.some((s) => s.connections.length) || !(out.some(looseWork) || links.some((l) => l.method === "socket"))) return;
     shortDone = true;
+    // 전원선이 모두 이어졌는지, 전원을 넣기 전에 한 번에 짚는다
+    const power = plan ? out.filter((s) => s.join?.stage === "side") : [], live = plan ? plan.wires.map((w) => w.c).filter((c) => c.netKind !== "signal") : [];
+    if (power.length && live.length) out.push({ ...jointCheck("all", [{ ...power[0], connections: live, parts: uniqueParts(power) }], ctx), was: [...new Set(gathered)].filter((l) => l.connection.netKind !== "signal").map((l) => `check:joint:${slug(l.owner)}`).filter((x, i, a) => a.indexOf(x) === i) });
+    const joined = out.at(-1); if (joined?.id === "check:joint:all") joined.check!.guards = idsOf(power);
     const check = shortCheck(nets, components, [...beforePower], ctx, out.some((s) => s.kind === "solder"));
     if (check) out.push(check);
   };
   let batteryWired = false, poweredFirst = false;
+  // 납땜할 선이 셋 이상이면 몰아서 한다. 전지는 따로, 마지막이다. 이미 만든 것을 고칠 때는 바뀐 선만, 설계도(buildPlan)를 쓰기 전의 옛 기록은 예전처럼 하나씩 한다
+  const { cardOf, pinOf, isBoard, byRef } = namer(components, aliasesOf(project)), cellOf = (r: string) => { const c = byRef.get(r); return !!c && isBattery(c); }, touchesCell = (l: Link) => cellOf(l.connection.from.ref) || cellOf(l.connection.to.ref);
+  const pool = ctx.updating || !project.buildPlan ? [] : links.filter((l) => l.method === "solder" && !touchesCell(l));
+  const plan = pool.length < 3 ? null : planSolder(pool.map((l) => ({ id: wireId(l.connection), c: l.connection })), { cardOf, pinOf, isBoard, taken: nets.flatMap((n) => n.members).filter((m) => byRef.has(m.split(".")[0])), later: links.filter((l) => l.method === "solder" && touchesCell(l)).map((l) => (cellOf(l.connection.from.ref) ? l.connection.to : l.connection.from)), awg: gaugeIn([...(project.buildPlan?.modules ?? []).map((m) => m.part), ...components.map((c) => c.valueOrModel)].join(" ")) });
+  const gathered = new Set(plan ? pool : []);
+  if (plan) { const made = gatheredSteps(plan, ctx); out.push(...made); beforePower.push(...idsOf(made)); }
   for (const component of order) {
-    const mine = links.filter((l) => l.owner === component.ref);
+    const mine = links.filter((l) => l.owner === component.ref && !gathered.has(l));
     if (!mine.length) continue;
     const battery = isBattery(component);
     if (battery) {
       closeElectronics();
       // 바로 납땜: 전지를 잇기 전에 USB로 먼저 켜 본다. 전지는 마지막이다
-      if (direct && !batteryWired && out.length) { out.push(powerOnCheck({ ...project, power: undefined }, components, idsOf(out.filter((s) => s.kind !== "check")), ctx)); poweredFirst = true; }
+      if ((direct || plan) && !batteryWired && out.length) { out.push(powerOnCheck({ ...project, power: undefined }, components, idsOf(out.filter((s) => s.kind !== "check")), ctx)); poweredFirst = true; }
       const polarity = polarityCheck(component, components, ctx);
       if (poweredFirst && !batteryWired) { polarity.lines = ["먼저 USB를 뽑아요.", ...(polarity.lines ?? [polarity.action])]; polarity.action = polarity.lines[0]; }
       out.push(polarity); batteryWired = true;
@@ -450,6 +487,8 @@ function electronicsFromCircuit(project: P, ctx: StepContext): GuideStep[] {
       const rest = group.filter((l) => l.method !== "socket" && l.method !== "cable").sort((a, b) => Number(a.connection.netKind === "signal") - Number(b.connection.netKind === "signal"));
       for (const link of rest) made.push(connectionStep(link, ctx));
     }
+    // 이미 납땜한 구멍으로 돌아가지 않는다: 미리 달아 둔 짧은 선에 잇는다
+    if (battery && plan) for (const s of made) { const c = s.connections[0], hub = c && (c.from.ref === component.ref ? c.to : c.from), cell = c && (hub === c.to ? c.from : c.to); if (s.kind === "solder" && hub && hasTail(plan, hub, cardOf)) { s.action = `${cell.lead ? josa(pinText(cell), "을를") : `전지의 ${colorName(c.color)} 선을`} ${pinText(hub)}에 미리 달아 둔 짧은 선과 꼬아 납땜하고, 수축 튜브나 테이프로 감싸요.`; s.mistake = "달아 둔 짧은 선이 없으면 구멍 말고, 이미 붙인 선의 벗긴 자리에 이어요."; } }
     if (battery) for (const s of made) s.safety.push({ domain: "lithium", line: SAFETY_LINE.lithiumWire });
     out.push(...made);
     beforePower.push(...idsOf(made));
@@ -1492,7 +1531,7 @@ export function useOrderProblems(steps: GuideStep[], wearable: boolean): Array<{
 }
 
 export function generateSteps(project: P, jobs: PrintJob[], printWhere: "makerspace" | "home" | "service" | "none", practice = false): GeneratedSteps {
-  return batteryPads(project, stepsOf(project, jobs, printWhere, practice));
+  return switchNotes(project as LocalProject, batteryPads(project, stepsOf(project, jobs, printWhere, practice)));
 }
 /** 전지 자리가 보드 뒷면에 있는 보드(부품 카드의 backPads): 앞면에서 찾지 않게 글에 뒷면이라고 적고, 극성을 BAT+ · BAT−로 부른다. 장치가 여럿이면 두 번 지나가도 한 번만 적힌다 */
 function batteryPads(project: P, made: GeneratedSteps): GeneratedSteps {
@@ -1610,7 +1649,7 @@ function stepsOf(project: P, jobs: PrintJob[], printWhere: "makerspace" | "home"
   });
   // 없어도 할 수 있는 도구는 '있으면 좋은 것'으로 적는다
   const need = [...prints, ...all], spare = prepare.tools.filter((t) => need.filter((s) => s.tools.includes(t)).every((s) => s.optionalTools?.includes(t)));
-  if (spare.length) { prepare.optionalTools = spare; prepare.lines = [prepare.action, `${josa(spare.join(", "), "은는")} 있으면 좋아요. 없으면 눈으로 보는 방법을 그 단계에서 알려 줘요.`]; }
+  if (spare.length) { prepare.optionalTools = spare; prepare.lines = [prepare.action, `${josa(spare.join(", "), "은는")} 있으면 좋아요. 없으면 ${spare.every((t) => t === "와이어 스트리퍼") ? "칼로 겉을 살짝 돌려 그어 벗겨요" : "대신하는 방법을 그 단계에서 알려 줘요"}.`]; }
   // 다음 버전: 앞 버전의 실물을 고치는 것이라, 바뀐 곳의 단계만 남긴다 (lib/carry-over.ts)
   const carry = fromAssembly || direct ? null : carryDiff(project);
   const kept = carry ? changedOnly(bench, carry) : bench;
@@ -1640,9 +1679,20 @@ function stepsOf(project: P, jobs: PrintJob[], printWhere: "makerspace" | "home"
 
 /** 단계 id와, 그 id를 가리키는 것(확인이 지키는 단계)에 장치 표시를 붙인다 */
 const tagStep = (s: GuideStep, tag: string, unit: NonNullable<GuideStep["unit"]>, needsCode = s.needsCode): GuideStep => ({
-  ...s, id: `${s.id}@${tag}`, unit, ...(needsCode ? { needsCode: true } : {}), ...(s.check ? { check: { ...s.check, guards: s.check.guards.map((g) => `${g}@${tag}`) } } : {})
+  ...s, ...renameJoin(s, (id) => `${id}@${tag}`), id: `${s.id}@${tag}`, unit, ...(needsCode ? { needsCode: true } : {}), ...(s.check ? { check: { ...s.check, guards: s.check.guards.map((g) => `${g}@${tag}`) } } : {})
 });
 const wiredRefs = (s: GuideStep) => new Set([...s.connections.flatMap((c) => [c.from.ref, c.to.ref]), ...s.parts.map((p) => p.ref)]);
+/** 첫 대의 단계들에서 되풀이하는 차례를 뽑는다. 안전 테스트와 전원 넣기는 한 대마다 한다 */
+function repeatStages(work: GuideStep[], cells: GuideStep[], checks: GuideStep[], plain: string[]): RepeatStage[] {
+  const of = (s: GuideStep): RepeatStage => { const x = labelSafety(s); return { title: x.title, lines: s.lines?.length ? s.lines : [s.action], done: s.doneLook, ...(x.safetyTest ? { safety: true as const } : {}) }; };
+  const wiring = work.filter((s) => s.connections.length && s.kind !== "check"), grouped = wiring.filter((s) => s.join), solders = wiring.some((s) => s.kind === "solder");
+  // 몰아서 하는 납땜은 그 차례 그대로, 선 하나씩인 가이드는 어디와 어디를 잇는지를 한 줄로 모은다
+  const first: RepeatStage[] = grouped.length ? wiring.map(of) : [{ title: solders ? "납땜" : "선 잇기", lines: plain, done: wiring.at(-1)?.doneLook ?? "" }];
+  const power = [...checks.map(of), ...(cells.length ? [{ title: "전지 잇기", lines: cells.flatMap((s) => (s.lines?.length ? s.lines : [s.action])), done: "USB 없이도 켜져요." }] : [])];
+  // 앞의 '전원 넣기'에서 꽂은 USB가 남아 있다: 전지를 만지기 전에 뽑는다
+  if (power.length && !/USB를 뽑아요/.test(power[0].lines[0])) power[0] = { ...power[0], lines: ["먼저 USB를 뽑아요.", ...power[0].lines] };
+  return [...first, ...work.filter((s) => s.kind === "check").map(of), ...power];
+}
 /** 한 부품으로 가는 선을 한 줄로: "움직임 센서: VCC → 3V3, GND → GND" */
 function wireLines(steps: GuideStep[], boardRef: string): string[] {
   const by = new Map<string, string[]>();
@@ -1664,12 +1714,16 @@ function deviceSteps(project: P, devices: DesignUnit[], jobs: PrintJob[], printW
   const rank = (u: DesignUnit) => { const at = owners.indexOf(u.id); return at < 0 ? owners.length + devices.indexOf(u) : at; };
   const order = [...devices].sort((a, b) => rank(a) - rank(b));
   const main: GuideStep[] = [], more: GuideStep[] = [], body: GuideStep[] = [], loose: GuideStep[] = [];
+  // 부품과 배선이 앞 장치와 같으면 납땜은 그 장치의 나머지와 함께 한다. 가이드가 장치마다 따로 꽂아 보게 하면 묶지 않는다
+  const leads = new Map<string, DesignUnit>();
+  if (direct || !guide) order.forEach((u, i) => { const lead = order.slice(0, i).find((x) => !leads.has(x.id) && sameSoldering(project, x, u)); if (lead) leads.set(u.id, lead); });
+  const repeats = new Map<string, StepRepeat>();
   const isPower = (refs: Set<string>, all: CircuitComponent[]) => [...refs].some((r) => { const c = all.find((x) => x.ref === r); return !!c && isBattery(c); });
   for (const unit of order) {
-    const many = unit.count > 1, first = many ? unit.instances[0]?.id ?? "1" : undefined, tag = first ? `${unit.id}#${first}` : unit.id;
+    const twins = order.filter((u) => leads.get(u.id) === unit), whole = unit.count + twins.reduce((n, u) => n + u.count, 0), many = unit.count > 1, first = many ? unit.instances[0]?.id ?? "1" : undefined, tag = first ? `${unit.id}#${first}` : unit.id;
     const label = many ? `${unit.name} ${unit.instances[0]?.label ?? "1번"}` : unit.name, name = plainUnit(unit.name);
-    const mine: NonNullable<GuideStep["unit"]> = { id: unit.id, name, label: many ? `${name} ${unit.instances[0]?.label ?? "1번"} · 모두 ${unit.count}대` : name, ...(first ? { instance: first } : {}) };
-    const own = deviceProject(project, unit, true), bare = { ...own, assembly: undefined };
+    const mine: NonNullable<GuideStep["unit"]> = { id: unit.id, name, label: many ? `${name} ${unit.instances[0]?.label ?? "1번"} · 모두 ${unit.count}대` : name, ...(first ? { instance: first } : {}), ...(twins.length ? { all: whole } : {}) };
+    const own = deviceProject(project, unit, true), bare = { ...own, assembly: undefined, ...(direct && own.buildPlan && !own.buildPlan.connection.before ? { buildPlan: { ...own.buildPlan, connection: { ...own.buildPlan.connection, before: { method: "breadboard" as const, why: "" } } } } : {}) };
     const written = own.assembly?.steps.length ? generateSteps({ ...own, buildPlan: direct ? undefined : own.buildPlan }, [], "none", practice) : null;
     // 바로 납땜: 가이드의 꽂아 보는 단계는 빼고 몸체 단계만 쓴다
     const guided = direct ? null : written;
@@ -1686,12 +1740,22 @@ function deviceSteps(project: P, devices: DesignUnit[], jobs: PrintJob[], printW
     const solder = wiring.filter((s) => !battery.includes(s));
     const left = !guided ? [] : practice ? (solder.some((s) => s.connections.length) ? solder : []) : solder.filter((s) => s.connections.length && [...wiredRefs(s)].some((r) => !covered.has(r) && r !== unit.boardRef));
     const batteryLeft = battery.filter((s) => !guided || practice || ![...wiredRefs(s)].some((r) => r !== unit.boardRef && covered.has(r)));
+    // 다른 장치와 납땜이 같다: 코드 올리기와 그 확인만 이 장치의 것으로 남긴다
+    const lead = leads.get(unit.id), past = { solder: solder.map((s) => [s.id, ...(s.was ?? [])].map((id) => `${id}@${tag}`)), battery: battery.filter((s) => s.kind !== "wait").map((s) => [s.id, ...(s.was ?? [])].map((id) => `${id}@${tag}`)) };
+    if (lead) {
+      const mate = repeats.get(lead.id)?.units.find((u) => u.key === tag); if (mate) mate.past = past;
+      if (written) body.push(...written.steps.filter((s) => s.phase === "body" && !s.connections.length).map((s) => ({ ...tagStep(s, tag, mine), phase: "body" as const })));
+      for (const s of drawn.steps.filter((x) => !skip(x) && soft(x))) { const x = tagStep(s, tag, mine); if (x.kind === "flash" && many) numberFlash(x, unit, 0); x.phase = "bench"; more.push(x); }
+      const flash = drawn.steps.find((s) => s.kind === "flash");
+      if (flash) for (let i = 1; i < unit.count; i++) { const one = unit.instances[i] ?? { id: String(i + 1), label: `${i + 1}번` }, f = tagStep(structuredClone(flash), `${unit.id}#${one.id}`, { id: unit.id, name, label: `${name} ${one.label}`, instance: one.id }); numberFlash(f, unit, i); f.minutes = 4; f.phase = "bench"; more.push(f); }
+      continue;
+    }
     const at = (s: GuideStep, extra: Partial<NonNullable<GuideStep["unit"]>> = {}) => tagStep(s, tag, { ...mine, ...extra });
     const prepare = structuredClone(drawn.steps.find((s) => s.kind === "prepare") ?? from.steps.find((s) => s.kind === "prepare"));
     const bench = (guided ? guided.steps.filter((s) => !skip(s) && s.phase !== "body") : [...solder, ...drawn.steps.filter((s) => !skip(s) && soft(s))]).map((s) => at(s, guided ? { guide: true } : {}));
     if (written) body.push(...written.steps.filter((s) => s.phase === "body" && (guided || !s.connections.length)).map((s) => ({ ...at(s), phase: "body" as const })));
     // 전원·땜 단계의 이름은 연습과 겹치지 않게 앞에 표시를 붙인다
-    const joined = left.map((s) => { const x = at(s); x.id = `real:${x.id}`; if (x.check) x.check = { ...x.check, guards: x.check.guards.map((g) => (left.some((l) => `${l.id}@${tag}` === g) ? `real:${g}` : g)) }; return x; });
+    const joined = left.map((s) => { const x = at(s); Object.assign(x, renameJoin(x, (id) => `real:${id}`)); x.id = `real:${x.id}`; if (x.check) x.check = { ...x.check, guards: x.check.guards.map((g) => (left.some((l) => `${l.id}@${tag}` === g) ? `real:${g}` : g)) }; return x; });
     if (joined.length && practice) { const head = joined[0]; head.lines = ["USB를 뽑고, 빵판에서 부품과 선을 빼요. 이제 같은 자리를 납땜해요.", ...(head.lines ?? [head.action])]; head.action = head.lines[0]; }
     const cells = batteryLeft.map((s) => at(s));
     if (cells.length && !cells[0].action.startsWith("먼저 USB를 뽑아요")) { const head = cells[0]; head.lines = ["먼저 USB를 뽑아요.", ...(head.lines ?? [head.action])]; head.action = head.lines[0]; }
@@ -1702,35 +1766,42 @@ function deviceSteps(project: P, devices: DesignUnit[], jobs: PrintJob[], printW
       const kit = at(prepare); kit.parts = uniqueParts(work).length ? uniqueParts([...work, { ...prepare, parts: all.map((c) => part(c.ref, prepare.parts.find((p) => p.ref === c.ref)?.name ?? work.flatMap((s) => s.parts).find((p) => p.ref === c.ref)?.name ?? namer(all).partName(c.ref))) }]) : prepare.parts;
       kit.title = "꺼내 놓기"; kit.phase = "bench"; kit.tools = [...new Set(work.flatMap((s) => s.tools))]; kit.minutes = 3; delete kit.groups;
       kit.optionalTools = kit.tools.filter((t) => work.filter((s) => s.tools.includes(t)).every((s) => s.optionalTools?.includes(t)));
-      kit.lines = [`${name}에 들어갈 부품을 한곳에 모아요. ${many ? `모두 ${unit.count}대를 만들어요. 지금은 한 대 것만 꺼내요.` : ""}`.trim()]; kit.action = kit.lines[0]; delete kit.lines; kit.mistake = many ? "여러 대 것을 섞어 두면 하나가 빠져도 몰라요." : "다른 장치의 부품과 섞이기 쉬워요.";
+      kit.lines = [`${name}에 들어갈 부품을 한곳에 모아요. ${whole > 1 ? `${twins.length ? `${twins.map((u) => plainUnit(u.name)).join(", ")}까지 ` : ""}모두 ${whole}대를 만들어요. 지금은 한 대 것만 꺼내요.` : ""}`.trim()]; kit.action = kit.lines[0]; delete kit.lines; kit.mistake = whole > 1 ? "여러 대 것을 섞어 두면 하나가 빠져도 몰라요." : "다른 장치의 부품과 섞이기 쉬워요.";
       main.push(kit);
     }
     main.push(...work);
-    // 같은 것의 나머지: 한 대를 다 만들어 되는 것을 본 뒤, 같은 순서를 한 대씩 되풀이한다
-    const joints = (practice || !guided ? solder : wiring).filter((s) => s.connections.length && s.kind !== "check"), cellWork = battery.filter((s) => s.connections.length && s.kind !== "check");
+    // 같은 것의 나머지: 한 대를 다 만들어 되는 것을 본 뒤, 카드 한 장으로 되풀이한다. 코드 올리기는 한 대씩이다
+    const work1 = practice || !guided ? solder : wiring.filter((s) => !battery.includes(s)), joints = work1.filter((s) => s.connections.length && s.kind !== "check"), cellWork = battery.filter((s) => s.connections.length && s.kind !== "check");
+    const mates = [unit, ...twins].flatMap((u) => Array.from({ length: u.count }, (_, k): RepeatUnit | null => {
+      if (u === unit && k === 0) return null;
+      const one = u.count > 1 ? u.instances[k] ?? { id: String(k + 1), label: `${k + 1}번` } : null, key = one ? `${u.id}#${one.id}` : u.id, who = plainUnit(u.name);
+      return { key, label: !one ? who : twins.length ? `${who} ${one.label}` : one.label, past: { solder: [[`again@${key}`]], battery: [[`battery@${key}`]] } };
+    }).filter((x): x is RepeatUnit => !!x));
+    if (joints.length && mates.length) {
+      const all1 = [...joints, ...cellWork], prep = joints.find((s) => s.join?.stage === "prep"), once = [...new Map(all1.flatMap((s) => (s.join?.stage === "side" ? [] : s.connections)).map((c) => [`${c.from.ref}.${c.from.pin}-${c.to.ref}.${c.to.pin}`, c])).values()], solders = joints.some((s) => s.kind === "solder"), tools = [...new Set([...work1, ...battery.filter((s) => s.kind !== "wait")].flatMap((s) => s.tools))];
+      const plain = [`앞에서 만든 것을 옆에 두고, 선 ${once.length - cellWork.flatMap((s) => s.connections).length}개를 같은 자리에 이어요.`, ...wireLines(joints, unit.boardRef)];
+      const checks = battery.filter((s) => s.kind === "check"), repeat: StepRepeat = { units: mates, battery: cellWork.length > 0, stages: repeatStages(work1, cellWork, checks, plain), ...(prep?.join ? { prep: prep.join } : {}) };
+      repeats.set(unit.id, repeat);
+      const again = tagStep(step({
+        id: "repeat", kind: solders ? "solder" : "wire", phase: "bench", origin: "circuit", title: `같은 작업 ${mates.length}개 더`, action: "첫 대와 똑같이 만들어요. 한 가지 일을 모두 하고 다음 일로 넘어가면 빨라요.",
+        parts: uniqueParts(all1), connections: once, tools, optionalTools: tools.filter((t) => [...work1, ...battery].filter((s) => s.tools.includes(t)).every((s) => s.optionalTools?.includes(t))),
+        joints: all1.reduce((n, s) => n + s.joints, 0) * mates.length, minutes: Math.max(5, Math.round([...work1, ...battery.filter((s) => s.kind !== "wait")].reduce((n, s) => n + s.minutes, 0) * mates.length * 0.7)), where: joints.find((s) => s.where !== "any")?.where ?? "any",
+        doneLook: `${mates.length}개 모두 안전 테스트를 했${cellWork.length ? "고, 전지로 켜져요" : "어요"}.`, mistake: "겉모습이 같아 섞이기 쉬워요. 만들자마자 번호를 붙여요.",
+        safety: [...(solders ? [{ domain: "heat" as const, line: SAFETY_LINE.solder }] : []), ...(cellWork.some((s) => s.safety.some((x) => x.domain === "lithium")) ? [{ domain: "lithium" as const, line: SAFETY_LINE.lithiumWire }] : [])]
+      }), `${unit.id}#rest`, { id: unit.id, name, label: `${name} 나머지` });
+      again.repeat = repeat; more.push(again);
+    }
     for (let i = 1; i < unit.count; i++) {
-      const one = unit.instances[i] ?? { id: String(i + 1), label: `${i + 1}번` }, tagN = `${unit.id}#${one.id}`, who: NonNullable<GuideStep["unit"]> = { id: unit.id, name, label: `${name} ${one.label}`, instance: one.id };
-      const solders = joints.some((s) => s.kind === "solder"), sum = (list: GuideStep[]) => Math.max(5, Math.round(list.reduce((n, s) => n + s.minutes, 0) * 0.7)), many2 = joints.reduce((n, s) => n + s.connections.length, 0);
-      if (joints.length) more.push(tagStep(step({
-        id: "again", kind: solders ? "solder" : "wire", phase: "bench", origin: "circuit", title: `같은 순서로 ${solders ? "납땜" : "잇기"}`, action: `앞에서 만든 것을 옆에 두고, 선 ${many2}개를 같은 자리에 이어요.`,
-        lines: [`앞에서 만든 것을 옆에 두고, 선 ${many2}개를 같은 자리에 이어요.`, ...wireLines(joints, unit.boardRef), `${ctx.hasMeter ? "멀티미터 삐 소리 모드로 3V3과 GND를 짚어 소리가 안 나는지 보고, " : "납이 옆 핀에 번지지 않았는지 보고, "}USB를 꽂아 보드 불이 켜지는지 봐요.`],
-        parts: uniqueParts(joints), connections: joints.flatMap((s) => s.connections), tools: [...new Set(joints.flatMap((s) => s.tools))], joints: joints.reduce((n, s) => n + s.joints, 0), minutes: sum(joints), where: joints.find((s) => s.where !== "any")?.where ?? "any",
-        doneLook: "합선이 없고, 보드 불이 켜져요.", mistake: "겉모습이 같아 섞이기 쉬워요. 만들자마자 번호를 붙여요.", safety: solders ? [{ domain: "heat", line: SAFETY_LINE.solder }] : []
-      }), tagN, who));
-      const flash = drawn.steps.find((s) => s.kind === "flash");
-      if (flash) { const f = tagStep(structuredClone(flash), tagN, who); numberFlash(f, unit, i); f.minutes = 4; f.phase = "bench"; more.push(f); }
-      if (cellWork.length) more.push(tagStep(step({
-        id: "battery", kind: cellWork.some((s) => s.kind === "solder") ? "solder" : "wire", phase: "bench", origin: "circuit", title: "전지 잇기", action: "먼저 USB를 뽑아요.",
-        lines: ["먼저 USB를 뽑아요.", ctx.hasMeter ? "멀티미터를 직류 전압(V⎓)에 맞추고 빨간 리드는 전지 빨간 선에, 검은 리드는 검은 선에 대요. 숫자 앞에 −가 없어야 해요." : "전지의 빨간 선이 + 쪽으로 가는지 봐요.", ...wireLines(cellWork, unit.boardRef)],
-        parts: uniqueParts(cellWork), connections: cellWork.flatMap((s) => s.connections), tools: [...new Set(battery.flatMap((s) => s.tools))], joints: cellWork.reduce((n, s) => n + s.joints, 0), minutes: sum(cellWork), where: cellWork[0].where,
-        doneLook: "USB 없이도 켜져요.", mistake: "전지의 두 선이 서로 닿지 않게 한 가닥씩 이어요.", safety: [{ domain: "lithium", line: SAFETY_LINE.lithiumWire }]
-      }), tagN, who));
+      const one = unit.instances[i] ?? { id: String(i + 1), label: `${i + 1}번` }, flash = drawn.steps.find((s) => s.kind === "flash");
+      if (flash) { const f = tagStep(structuredClone(flash), `${unit.id}#${one.id}`, { id: unit.id, name, label: `${name} ${one.label}`, instance: one.id }); numberFlash(f, unit, i); f.minutes = 4; f.phase = "bench"; more.push(f); }
     }
   }
   // 서로 잇기: 가이드가 쓴 단계가 먼저, 가이드가 말하지 않은 연결은 서버가 붙인다
   const linking: NonNullable<GuideStep["unit"]> = { id: "link", name: "서로 잇기", label: "서로 잇기" }, unitName = (id: string) => plainUnit(devices.find((u) => u.id === id)?.name ?? "");
+  // 나머지와 함께 만드는 장치는 그 뒤에야 이을 수 있다
+  const late = new Set<GuideStep>(), waitsFor = (test: (u: DesignUnit) => boolean) => devices.some((u) => leads.has(u.id) && test(u));
   const said = guide ? guide.steps.flatMap((s, i) => (owners[i] === "link" ? [{ s, n: i + 1 }] : [])) : [];
-  for (const { s, n } of said) { const lines = s.easy?.length ? s.easy.map(clean) : sentences(s.action), card = s.cards[0]; loose.push(step({ id: `asm:${n}@link`, kind: "check", origin: "assembly", title: short(s.title), action: lines[0], ...(lines.length > 1 ? { lines } : {}), minutes: Math.max(5, lines.length * 2), needsCode: true, check: { how: "behavior", meter: null, probes: [], expect: clean(s.check) || "서로 이어졌다는 표시가 나와요.", ifNot: card ? sentences(card.check)[0] ?? "" : "본 것을 그대로 적어 주세요.", guards: [] }, doneLook: clean(s.check) || "서로 이어졌다는 표시가 나와요.", mistake: card ? troubleLine(clean(card.symptom), sentences(card.check)[0] ?? "") : "", unit: linking })); }
+  for (const { s, n } of said) { const lines = s.easy?.length ? s.easy.map(clean) : sentences(s.action), card = s.cards[0]; loose.push(step({ id: `asm:${n}@link`, kind: "check", origin: "assembly", title: short(s.title), action: lines[0], ...(lines.length > 1 ? { lines } : {}), minutes: Math.max(5, lines.length * 2), needsCode: true, check: { how: "behavior", meter: null, probes: [], expect: clean(s.check) || "서로 이어졌다는 표시가 나와요.", ifNot: card ? sentences(card.check)[0] ?? "" : "본 것을 그대로 적어 주세요.", guards: [] }, doneLook: clean(s.check) || "서로 이어졌다는 표시가 나와요.", mistake: card ? troubleLine(clean(card.symptom), sentences(card.check)[0] ?? "") : "", unit: linking })); if (waitsFor((u) => s.title.includes(plainUnit(u.name)))) late.add(loose.at(-1)!); }
   const tail = (id: string) => unitName(id).split(" ").pop()!, told = new Set<string>();
   for (const l of project.build!.blueprint.links ?? []) {
     const outside = EXTERNAL_LABEL[l.to] ?? (devices.some((u) => u.id === l.to) ? undefined : l.to), a = unitName(l.from), b = outside ?? unitName(l.to);
@@ -1742,6 +1813,7 @@ function deviceSteps(project: P, devices: DesignUnit[], jobs: PrintJob[], printW
       check: { how: "behavior", meter: null, probes: [], expect: outside ? `${b} 화면의 값이 움직여요.` : "이어졌다는 표시(불빛이나 화면 글)가 나와요.", ifNot: "두 장치가 혼자서는 되는지 먼저 다시 봐요.", guards: [] },
       parts: [one, two].flatMap((u) => (u ? [part(u.boardRef, plainUnit(u.name))] : [])),
       doneLook: outside ? `${b} 화면의 값이 움직여요.` : "이어졌다는 표시가 나와요.", mistake: wired ? "충전만 되는 케이블이면 값이 안 와요." : "두 쪽의 코드가 같은 날 만든 것이어야 말이 통해요." }));
+    if (waitsFor((u) => u.id === l.from || u.id === l.to)) late.add(loose.at(-1)!);
   }
   const total = devices.reduce((n, u) => n + u.count, 0), again = devices.filter((u) => u.count > 1);
   const allOn = again.length && loose.length ? [step({ id: "check:all@link", kind: "check", phase: "bench", origin: "tests", title: "모두 켜 보기", action: `${total}대를 모두 켜고, 번호가 빠짐없이 들어오는지 봐요.`, minutes: 10, needsCode: true, unit: { ...linking, label: "모두 함께" }, parts: devices.map((u) => part(u.boardRef, plainUnit(u.name))),
@@ -1758,8 +1830,8 @@ function deviceSteps(project: P, devices: DesignUnit[], jobs: PrintJob[], printW
   if (again.length && shells.length) notes.push(`몸체는 부위 하나씩만 적었어요. ${again.map((u) => `${plainUnit(u.name)}는 ${u.count}대`).join(", ")}라 같은 것을 대수만큼 만들어요.`);
   for (const s of [...loose, ...allOn, ...tests]) s.phase = "bench";
   const rest = finishSteps({ ...project, assembly: undefined }, [step({ id: "flash", kind: "flash", title: "", action: "", doneLook: "", mistake: "", minutes: 0, origin: "tests" }), ...loose, ...tests, ...allOn, ...shells, tryoutStep(project, ctx, housing.some((s) => s.needs === "print"))], {}, false).slice(1);
-  const [links, after] = [rest.slice(0, loose.length + tests.length), rest.slice(loose.length + tests.length)];
-  const steps = [...prints, ...main, ...links, ...more, ...after], seen = new Map<string, number>();
+  const count = loose.length + tests.length, isLate = (_s: GuideStep, i: number) => (i < loose.length ? late.has(loose[i]) : leads.size > 0), [links, after] = [rest.slice(0, count), rest.slice(count)];
+  const steps = [...prints, ...main, ...links.filter((s, i) => !isLate(s, i)), ...more, ...links.filter(isLate), ...after], seen = new Map<string, number>();
   for (const s of steps) { const n = (seen.get(s.id) ?? 0) + 1; seen.set(s.id, n); if (n > 1) s.id = `${s.id}~${n}`; }
   return { steps, source: guide ? "assembly" : "circuit", notes };
 }
@@ -1768,7 +1840,7 @@ const plainUnit = (name: string) => name.replace(/\s*\([^)]*\)/g, "").trim() || 
 /** 같은 장치 여러 대 가운데 i번째 것의 코드 올리기: 번호는 올리는 화면이 넣는다. 사람은 어느 보드를 꽂는지만 본다 */
 function numberFlash(s: GuideStep, unit: DesignUnit, i: number): void {
   const label = unit.instances[i]?.label ?? `${i + 1}번`, lines = s.lines ?? [s.action];
-  s.title = "코드 올리기"; s.lines = [...lines.slice(0, -1), `'${label}' 보드만 꽂아요. 번호는 달그락이 넣어요.`, lines.at(-1)!]; s.action = s.lines[0];
+  s.title = "코드 올리기"; s.lines = [...lines.slice(0, -1), `'${label}' 보드만 꽂아요. '${label}' 번호는 저절로 들어가요.`, lines.at(-1)!]; s.action = s.lines[0];
   s.mistake = `${label}만 꽂아요. 다른 것이 꽂혀 있으면 번호가 바뀌어요.`;
 }
 export const ORDER_NOTE: Record<BodyOrderCode, string> = {

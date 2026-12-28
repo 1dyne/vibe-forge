@@ -22,3 +22,9 @@ describe("단추가 보낸 말", () => {
     expect(actionLine({ role: "user", text, button: true } as never)).toBe("팔뚝 · 진동 · 하루 30분");
   });
 });
+
+it("만들기 단계에서 직접 쓴 물음은 누른 것 한 줄이 아니라 내 말로 남는다", () => {
+  const text = "핀헤더 없이 연결해?\n\n— 달그락이 붙인 맥락 —\n단계 1/3 · 납땜 [solder:a]\n물음 id: q1";
+  expect(actionLine({ role: "user", text, button: true })).toBeNull();
+  expect(actionLine({ role: "user", text: text.replace("물음 id", "막힘 id"), button: true })).not.toBeNull();
+});

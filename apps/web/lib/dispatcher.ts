@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { AUTO_DAILY_LIMIT, boardOf, markDispatched, nextDispatch, viewBoard, type DispatchOptions } from "./board";
+import { AUTO_DAILY_LIMIT, boardOf, markDispatched, nextDispatch, viewBoard, type Dispatch, type DispatchOptions } from "./board";
 import { autoImplied, cardRanker } from "./card-rank";
 import { backgroundResting, enqueueJob, hasActiveJob, helperLanes, helperSeen, helperStatus, turnsInFlight } from "./helper-relay";
 import { listProjects, mutateProject } from "./local-project-store";
+import { POWER_CARD, powerOrder } from "./power-switch";
 import type { AgentId, ChatChannel, LocalProject } from "./project-types";
 import { accountById } from "./users";
 import { pathFor } from "./web-ai/path";
@@ -36,7 +37,7 @@ export async function dispatchForUser(userId: string): Promise<Sent | null> {
 }
 
 /** 이 사람의 일을 연결 앱으로 넘길 수 있는가 */
-async function ready(userId: string): Promise<boolean> {
+export async function helperReady(userId: string): Promise<boolean> {
   if (!helperStatus(userId).online || helperSeen(userId).state === "login") return false;
   const account = await accountById(userId);
   return !account || pathFor(account, true) === "helper";
@@ -52,10 +53,13 @@ function busyRooms(userId: string, projectId: string): AgentId[] {
 }
 const optionsFor = (userId: string, project: LocalProject, lanes: number): DispatchOptions => lanes ? { implied: autoImplied(project, lanes), rank: cardRanker(project), skip: busyRooms(userId, project.id) } : {};
 
+/** 전원 끄는 법을 고른 카드에는 설계에서 바꿀 것을 서버가 적어 넘긴다 (lib/power-switch.ts) */
+const orderText = (project: LocalProject, d: Dispatch): string => (d.cardId === POWER_CARD ? `${d.text}${powerOrder(project)}` : d.text);
+
 async function dispatchNow(userId: string): Promise<Sent | null> {
   const lanes = helperLanes(userId);
   if (!lanes && hasActiveJob(userId)) return null;
-  if (!await ready(userId)) return null;
+  if (!await helperReady(userId)) return null;
   if (lanes && backgroundResting(userId)) return null;
   const behind = () => turnsInFlight(userId).filter((t) => t.background).length;
   let first: Sent | null = null;
@@ -74,11 +78,11 @@ async function dispatchNow(userId: string): Promise<Sent | null> {
         const again = nextDispatch(boardOf(p), withHardwareLead(workflowFor(p).activeAgents), now, opts);
         if (!again || again.room !== next.room || again.cardId !== next.cardId) throw new SkipDispatch();
         p.board = markDispatched(boardOf(p), again, now, !!opts.implied);
-        p.messages.push({ id: orderId, role: "user", channel, text: again.text, createdAt: now, auto: true, cardTitle: boardOf(p).cards.find((c) => c.id === again.cardId)?.title, ...(lanes ? { behind: orderId } : {}) });
+        p.messages.push({ id: orderId, role: "user", channel, text: orderText(p, again), createdAt: now, auto: true, cardTitle: boardOf(p).cards.find((c) => c.id === again.cardId)?.title, ...(lanes ? { behind: orderId } : {}) });
       }).catch((error) => { if (!(error instanceof SkipDispatch)) throw error; return null; });
       if (!lanes && hasActiveJob(userId)) return null;
       if (lanes && !changed) break;
-      try { enqueueJob({ userId, projectId: project.id, channel, text: next.text, ...(lanes ? { background: true, ...(card ? { card: { id: card.id, title: card.title } } : {}) } : {}) }); } catch { return first; }
+      try { enqueueJob({ userId, projectId: project.id, channel, text: orderText(changed ?? project, next), ...(lanes ? { background: true, ...(card ? { card: { id: card.id, title: card.title } } : {}) } : {}) }); } catch { return first; }
       first ??= { projectId: project.id, room: next.room };
       if (!lanes) return first;
       project = changed!;
@@ -89,7 +93,7 @@ async function dispatchNow(userId: string): Promise<Sent | null> {
 }
 class SkipDispatch extends Error {}
 
-const ROOM_NAME: Record<string, string> = { chief: "대장 달그락", hwlead: "하드웨어 달그락", hw: "HW 달그락", sw: "SW 달그락", me: "ME 달그락", id: "ID 달그락" };
+export const ROOM_NAME: Record<string, string> = { chief: "대장 달그락", hwlead: "하드웨어 달그락", hw: "HW 달그락", sw: "SW 달그락", me: "ME 달그락", id: "ID 달그락" };
 const minutes = (since: number) => Math.max(0, Math.round((Date.now() - since) / 60_000));
 
 /** 지금 뒤에서 맡아 일하는 달그락들: 누가 무엇을 언제부터 */
@@ -109,7 +113,7 @@ export async function callReport(userId: string, project: LocalProject, cardId: 
   if (running) return `${who}이 「${card.title}」을 맡았어요(${running.state === "working" ? "작업 중" : "곧 시작"}). 뒤에서 하니 기다리지 말고 사람과 이야기를 이어 가세요.`;
   const no = (why: string) => `「${card.title}」은 아직 시작하지 않았어요: ${why}`;
   if (card.turn !== "agent") return no("달그락 차례가 아니에요.");
-  if (!helperLanes(userId) || !await ready(userId)) return no("뒤에서 함께 일할 수 있는 연결 앱이 없어요. 급한 것만 이 턴에서 직접 하세요.");
+  if (!helperLanes(userId) || !await helperReady(userId)) return no("뒤에서 함께 일할 수 있는 연결 앱이 없어요. 급한 것만 이 턴에서 직접 하세요.");
   if (auto.on === false) return no("사람이 '달그락들에게 맡기기'를 꺼 두었어요. 켜 달라고 하거나, 급한 것만 이 턴에서 직접 하세요.");
   if (workflowFor(project).phase !== "workshop" && !auto.on) return no("빌드를 시작한 뒤에 맡길 수 있어요.");
   if (card.heldBy.length) return no(`먼저 끝나야 하는 카드가 있어요(${card.heldBy.join(", ")}). 끝나면 이어서 시작해요.`);

@@ -20,6 +20,8 @@ export const IconSpace = (p: P) => <Ink {...p}><path d="M3.4 16.4V7.2L10 3.6l6.6
 export const IconIron = (p: P) => <Ink {...p}><path d="m3.4 16.6 2.2-2.2" /><path d="m5 13.4 1.6 1.6 6.2-6.2-1.6-1.6z" /><path d="m12 8 3.2-3.2 1.4 1.4L13.4 9.4" /><path d="M14.6 12.6c.8.6.8 1.4 0 2s-.8 1.4 0 2" /></Ink>;
 export const IconWire = (p: P) => <Ink {...p}><circle cx="4.6" cy="14.4" r="1.6" /><circle cx="15.4" cy="5.6" r="1.6" /><path d="M6.2 14.4h2.4c2.6 0 .2-8.8 2.8-8.8h2.4" /></Ink>;
 export const IconChip = (p: P) => <Ink {...p}><path d="M6 6h8v8H6z" /><path d="M8 3.4V6M12 3.4V6M8 14v2.6M12 14v2.6M3.4 8H6M3.4 12H6M14 8h2.6M14 12h2.6" /></Ink>;
+/** 안전 테스트 */ export const IconShield = (p: P) => <Ink {...p}><path d="M10 2.8l6 2.2v4.6c0 3.7-2.5 6.3-6 7.6-3.5-1.3-6-3.9-6-7.6V5z" /><path d="M7.4 10l1.9 1.9 3.4-3.7" /></Ink>;
+export const IconRuler = (p: P) => <Ink {...p}><path d="M2.8 7h14.4v6H2.8z" /><path d="M5.8 7v2.4M8.6 7v3.4M11.4 7v2.4M14.2 7v3.4" /></Ink>;
 export const IconMeter = (p: P) => <Ink {...p}><path d="M5 3.4h10v13.2H5z" /><path d="M7.2 5.8h5.6v3H7.2z" /><circle cx="10" cy="12.8" r="1.8" /></Ink>;
 export const IconCode = (p: P) => <Ink {...p}><path d="m7.4 6.4-3.8 3.6 3.8 3.6M12.6 6.4l3.8 3.6-3.8 3.6" /></Ink>;
 export const IconBox = (p: P) => <Ink {...p}><path d="M10 3.4 16.4 6.6v6.8L10 16.6 3.6 13.4V6.6z" /><path d="M3.6 6.6 10 9.8l6.4-3.2M10 9.8v6.8" /></Ink>;

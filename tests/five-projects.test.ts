@@ -8,6 +8,7 @@ import { NextRequest } from "next/server";
 // mcp-tools를 먼저 불러야 tool-kit의 공용 함수가 채워진다.
 import { callTool, SERVER_INSTRUCTIONS } from "../apps/web/lib/mcp-tools";
 import { POST as workflowPost } from "../apps/web/app/api/projects/[id]/workflow/route";
+import { POST as boardPost } from "../apps/web/app/api/projects/[id]/board/route";
 import { POST as qaPost } from "../apps/web/app/api/projects/[id]/qa/route";
 import { POST as releasePost } from "../apps/web/app/api/projects/[id]/release/route";
 import { POST as revisionPost } from "../apps/web/app/api/projects/[id]/revision/route";
@@ -107,6 +108,11 @@ async function answerSafety(s: Awaited<ReturnType<typeof session>>, projectId: s
 /** 사람의 승인 세 번: 회로 → 3D → 대장간 입장 */
 async function approve(s: Awaited<ReturnType<typeof session>>, projectId: string): Promise<LocalProject> {
   let last: J = {};
+  // 전지를 쓰는데 스위치가 회로에 없으면 사람이 끄는 법을 고르기 전에는 회로가 확정되지 않는다 (lib/power-switch.ts)
+  if ((await s.ok("get_project", { projectId })).structuredContent?.powerOff?.state === "ask") {
+    expect((await s.person(workflowPost, "workflow", projectId, { action: "approve_circuit" })).body.code).toBe("power_undecided");
+    expect((await s.person(boardPost, "board", projectId, { action: "answer", cardId: "power-switch", choice: "sleep" })).body.error).toBeUndefined();
+  }
   for (const action of ["approve_circuit", "approve_mockup", "enter_workshop"]) {
     // 대장간 문 앞: 사람이 안전 목록을 읽고 확인한다(필수 항목은 AI가 답했어도 사람의 확인이 있어야 열린다)
     const pending = action === "enter_workshop" && last.project ? pendingSafety(last.project as LocalProject) : [];

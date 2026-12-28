@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { CompileError, boardCatalogId, boardFlashFor, unsupportedBoardName, unsupportedBoardText, compileRunning, enqueueCompile, failCompile, finishCompile, joinableCompile, pushCompileStatus, readCompile, sketchFor, type BoardFlash, type CompileJob, type CompileProblem, type ImageMeta } from "../firmware-flash";
 import { helperStatus } from "../helper-relay";
 import type { LocalProject } from "../project-types";
-import { instanceIndex, unitById, withUnitNumber } from "../units";
+import { numberFiles } from "../unit-number";
+import { instanceIndex, unitById } from "../units";
 import { compilerErrorLines } from "../../../../services/compile-worker/src/sandbox";
 import { compileLimits, compileRunner, probeCompiler, type CompilerStatus, type RunResult } from "./compiler";
 import { compileNote, firmwareMain, pinDefs, pinMismatches, scopesOf, PIN_FIX, type CodeScope } from "./design-link";
@@ -89,7 +90,8 @@ export function sketchFromSpace(space: Pick<CodeSpace, "files">, unitDir?: strin
 
 /** 같은 장치 여러 대: 고른 한 대의 번호를 넣은 사본. 고르지 않았거나 한 대뿐이면 그대로 (numbered는 null) */
 export function numberSketch<S extends { files: Array<{ name: string; content: string }> }>(project: LocalProject, unitId: string | null | undefined, instance: string | null | undefined, sketch: S): S & { numbered: boolean | null } {
-  return { ...sketch, ...withUnitNumber(sketch.files, unitId ? unitById(project.build?.blueprint, unitId) : null, instance) };
+  const made = numberFiles(sketch.files, unitId ? unitById(project.build?.blueprint, unitId) : null, instance);
+  return { ...sketch, files: made.files, numbered: made.set };
 }
 /** 화면이 보낸 한 대가 그 장치의 것인가 */
 const wrongInstance = (project: LocalProject, unitId: string | null | undefined, instance: string | null | undefined): Refused | null => {
@@ -229,6 +231,7 @@ export async function compileCodeSpace(input: { userId: string; project: LocalPr
       : { status: "refused", code: "no_firmware", reason: `컴파일할 ${who}Arduino 펌웨어(.ino)가 작업 공간에 없어요. ${folder} 폴더에 .ino 파일을 만들어 주세요.` };
   }
   if (sketch.files.reduce((n, f) => n + Buffer.byteLength(f.content), 0) > MAX_FIRMWARE_BYTES) return { status: "refused", code: "too_large", reason: `${who}펌웨어 소스가 모두 합쳐 ${MAX_FIRMWARE_BYTES / 1000}KB를 넘어요. 쓰지 않는 파일을 ${folder} 밖으로 옮기거나 지워 주세요.` };
+  sketch.files = numberFiles(sketch.files, scope?.unit, input.instance).files;
   // 핀 검사는 컴파일하는 그 장치의 코드만 본다(다른 장치의 문제로 이 장치를 막지 않는다. 그 문제는 요약에 따로 뜬다)
   const pins = pinMismatches(pinDefs(space), project, unit?.id);
   if (pins.approved && pins.mismatches.length) return { status: "refused", code: "pins", reason: `${who}코드의 핀 번호가 사람이 승인한 회로와 달라서 컴파일하지 않았어요. 꼭 고쳐야 해요.\n${PIN_FIX}`, details: pins.mismatches.map((m) => m.text) };

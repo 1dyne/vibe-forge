@@ -12,6 +12,7 @@ import { partsList, sameParts, searchWord, type PartRow, type PartStatus } from 
 import type { LocalProject, Workflow } from "./project-types";
 import { qaOf, qaProgress } from "./qa";
 import { UNKNOWN_SIZE, completeLabel, isComplete, releaseOf, triedEnough } from "./release";
+import { powerUndecided } from "./power-switch";
 import { pendingSafety } from "./safety";
 import { workflowFor } from "./workflow";
 import { effectiveSteps } from "./build-guide/stuck";
@@ -360,8 +361,8 @@ export function primaryFor(project: LocalProject, tab: TabId): Primary | null {
     // 설계 받기를 눌렀는데 설계가 돌지 않고 있다(시작하지 못했거나, 돌던 턴이 끊겼다): '설계 중'으로 잠가 두지 않고 다시 누를 단추를 준다.
     if (state === "designing" && designStalled(project)) return { label: project.productForm || project.buildPlan ? "이어서 설계" : "설계 받기", act: "resume", disabled: false, why: "아직 시작 전" };
     // 안전 확인이 남아 있으면 누를 수 없다. 버튼 위의 안전 목록(app/safety-confirm.tsx)에서 사람이 확인한다
-    const why = state === "talk" ? (project.messages.some((m) => m.role === "user") ? "아이디어 정리 뒤 열려요" : "아이디어를 말하면 열려요") : state === "designing" ? "설계가 끝나면 열려요" : pendingSafety(project).length > 0 ? "안전 확인 먼저" : "";
-    return { label: "빌드 시작", act: "start", disabled: state !== "ready" || pendingSafety(project).length > 0, ...(why ? { why } : {}) };
+    const why = state === "talk" ? (project.messages.some((m) => m.role === "user") ? "아이디어 정리 뒤 열려요" : "아이디어를 말하면 열려요") : state === "designing" ? "설계가 끝나면 열려요" : pendingSafety(project).length > 0 ? "안전 확인 먼저" : powerUndecided(project) ? "전원 끄는 법 먼저" : "";
+    return { label: "빌드 시작", act: "start", disabled: state !== "ready" || pendingSafety(project).length > 0 || powerUndecided(project), ...(why ? { why } : {}) };
   }
   if (!started) return null;
   if (tab === "prepare") { const state = prepareState(project); return state === "order" ? { label: "다 주문했어요", act: "ordered", disabled: false } : state === "waiting" ? { label: "다 받았어요", act: "received", disabled: false } : null; }

@@ -52,3 +52,7 @@ Source: https://github.com/makehumancommunity/makehuman
 `apps/web/public/assets/human/anatomy/*` (six layer GLB files and `parts.json`) are built by `scripts/build-anatomy-asset.py` from BodyParts3D 3.0. The meshes were simplified (triangle count reduced) and grouped into layers; these derived files are distributed under the same license.
 BodyParts3D, © The Database Center for Life Science licensed under CC Attribution-Share Alike 2.1 Japan.
 Source: https://dbarchive.biosciencedbc.jp/en/bodyparts3d/ · License: https://creativecommons.org/licenses/by-sa/2.1/jp/
+
+## Bambu Studio — preset names only
+`apps/web/lib/filament/bambu-table.ts` is a table of facts read by `scripts/bambu-names.mjs` from the profiles in Bambu Studio (AGPL-3.0): filament names, printer models, build sizes, extruder types, and which preset name goes with which printer and nozzle. No profile file, setting value (temperature, speed, flow, G-code) or source code is copied.
+Source: https://github.com/bambulab/BambuStudio

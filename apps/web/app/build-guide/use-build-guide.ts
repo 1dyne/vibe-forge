@@ -1,19 +1,28 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { BuildView } from "../../lib/build-guide/guide";
+import type { BuildView, StepView } from "../../lib/build-guide/guide";
 import type { ConnectWay } from "../../lib/build-guide/connect-way";
 import type { LocalProject } from "../../lib/project-types";
-import type { StuckInput } from "./current-step";
+import type { AskInput, StuckInput } from "./current-step";
 
+export type SendAsk = (text: string, photo?: { name: string; dataUrl: string }) => boolean | void;
 const LOAD_TIMEOUT_MS = 15_000;
-type Answer = { project?: LocalProject; view?: BuildView; stuck?: { firstAid: string; chief: string; stuckId: string; urgent: boolean } | null; error?: string };
+type Answer = { project?: LocalProject; view?: BuildView; stuck?: { firstAid: string; chief: string; stuckId: string; urgent: boolean } | null; ask?: { id: string; chief: string }; error?: string };
+type Photo = { name: string; dataUrl: string };
+
+/** 누른 표시를 답이 오기 전에 바로 보인다. 규칙은 서버와 같다: 안전 테스트를 지우면 전지 표시도 지워진다 */
+function markUnit(step: StepView, key: string, on: boolean): StepView["again"] {
+  const now = step.again!, battery = !!step.repeat?.battery, units = now.units.map((u) => (key === `safe:${u.key}` ? { ...u, safe: on, made: on && (battery ? u.made : true) } : key === `made:${u.key}` ? { ...u, made: on && u.safe } : u));
+  return { ...now, units, made: units.filter((u) => u.made).length };
+}
 
 // 만들기 화면이 서버와 말하는 자리.
 // - 읽기·기록: /api/projects/[id]/build-guide (가이드는 서버가 그 자리에서 만든다. AI를 기다리지 않는다)
+// - 물어보기: 아무것도 기록하지 않고, 서버가 단계의 맥락을 붙여 준 글을 대장에게 보낸다. 단계는 멈추지 않는다.
 // - 막혔어요: 기록을 남긴 뒤, 서버가 지어 준 글(단계 맥락 포함)을 채팅과 같은 길(/api/helper/chat)로 대장에게 보낸다.
 //   누가 답할지(커넥터·연결 앱·웹 안의 AI)는 서버가 정하므로 세 길에서 똑같이 움직인다.
-export function useBuildGuide(projectId: string, options: { onProject?: (project: LocalProject) => void; channel?: "main" | "chief"; /** 바뀌면 다시 읽는다 (달그락이 가이드를 고쳤을 때) */ revision?: string | number; /** 주면 '막혔어요'의 글을 직접 보내지 않고 이 길(화면의 대화 입력칸)로 넘긴다 */ onAsk?: (text: string, photo?: { name: string; dataUrl: string }) => void } = {}) {
+export function useBuildGuide(projectId: string, options: { onProject?: (project: LocalProject) => void; channel?: "main" | "chief"; /** 바뀌면 다시 읽는다 (달그락이 가이드를 고쳤을 때) */ revision?: string | number; /** 주면 '막혔어요'의 글을 직접 보내지 않고 이 길(화면의 대화 입력칸)로 넘긴다. 돌려준 값이 false면 지금은 보낼 수 없다는 뜻이다 */ onAsk?: SendAsk } = {}) {
   const { onProject, channel = "main", revision, onAsk } = options;
   const [view, setView] = useState<BuildView | null>(null);
   const [busy, setBusy] = useState(false);
@@ -49,19 +58,47 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
   }, [url, onProject]);
 
   const next = useCallback((stepId: string) => { void post({ action: "done", stepId }); }, [post]);
+  // 한 자리 끝냄: 인두를 든 채 빠르게 누른다. 답을 기다리지 않고 바로 표시하고, 보내는 것은 누른 차례대로 한다
+  const line = useRef<Promise<void>>(Promise.resolve()), left = useRef(0);
+  const tick = useCallback((stepId: string, key: string, on: boolean) => {
+    const mark = (st: StepView): StepView => (st.id !== stepId ? st : st.again ? { ...st, again: markUnit(st, key, on) } : { ...st, ticks: { half: st.ticks?.half ?? [], on: on ? [...(st.ticks?.on ?? []), key] : (st.ticks?.on ?? []).filter((k) => k !== key) } });
+    setView((v) => (v?.state !== "ready" ? v : { ...v, sessions: v.sessions.map((x) => ({ ...x, steps: x.steps.map(mark) })), current: v.current ? { ...v.current, step: mark(v.current.step) } : null }));
+    left.current++;
+    line.current = line.current.then(async () => {
+      const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "tick", stepId, key, on }) }).catch(() => null), data = r ? ((await r.json().catch(() => ({}))) as Answer) : {};
+      left.current--;
+      // 못 적었으면 서버에 있는 것으로 되돌린다: 적히지 않은 표시를 남겨 두지 않는다
+      if (!r?.ok) { await load(); setError(data.error ?? "연결을 확인해 주세요."); return; }
+      if (!left.current) { if (data.view) setView(data.view); if (data.project) projectRef.current?.(data.project); }
+    });
+  }, [url, load]);
+  const plan = useCallback((stepId: string, today: number) => { void post({ action: "plan", stepId, today }); }, [post]);
   // 나중에 올릴게요: 끝난 것으로 적지 않는다. 코드가 필요한 단계는 '코드 올린 뒤에'로 남는다
   const later = useCallback((stepId: string) => { void post({ action: "skip", stepId, note: "나중에 올릴게요" }); }, [post]);
   const restore = useCallback((stepId: string) => { void post({ action: "restore", stepId }); }, [post]);
   const way = useCallback((to: ConnectWay) => { void post({ action: "connect_way", way: to }); }, [post]);
   const unstuck = useCallback((stuckId: string) => { void post({ action: "unstuck", stuckId }); }, [post]);
+  // 대장이 앞의 말에 답하는 중이라 못 보냈으면 버리지 않고 들고 있다가, 자리가 나면 보낸다
+  const [waiting, setWaiting] = useState<{ chief: string; photo?: Photo } | null>(null);
+  const sendRef = useRef(onAsk); useEffect(() => { sendRef.current = onAsk; });
+  useEffect(() => { if (!waiting) return; const timer = setInterval(() => { if (sendRef.current?.(waiting.chief, waiting.photo) !== false) setWaiting(null); }, 1000); return () => clearInterval(timer); }, [waiting]);
+  const deliver = useCallback(async (chief: string, photo?: Photo): Promise<boolean> => {
+    if (sendRef.current) { if (sendRef.current(chief, photo) === false) setWaiting({ chief, photo }); return true; }
+    const sent = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId, text: chief, channel, ...(photo ? { images: [photo] } : {}) }) }).catch(() => null);
+    if (!sent?.ok) setError("대장에게 못 보냈어요. 채팅으로 물어봐 주세요.");
+    return !!sent?.ok;
+  }, [projectId, channel]);
+  const ask = useCallback(async (input: AskInput): Promise<boolean> => {
+    if (waiting) { setError("앞의 물음을 아직 보내는 중이에요."); return false; }
+    const data = await post({ action: "ask", stepId: input.stepId, ...(input.text ? { text: input.text } : {}), hasPhoto: !!input.photo });
+    return data.ask ? deliver(data.ask.chief, input.photo) : false;
+  }, [post, deliver, waiting]);
   const stuck = useCallback(async (input: StuckInput) => {
     const data = await post({ action: "stuck", stepId: input.stepId, symptomId: input.symptomId, ...(input.text ? { text: input.text } : {}), hasPhoto: !!input.photo });
     if (!data.stuck) return;
-    if (onAsk) { onAsk(data.stuck.chief, input.photo); return; }
     // 대장에게: 실패해도 기록과 '먼저 해 보기'는 이미 화면에 있다
-    const sent = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId, text: data.stuck.chief, channel, ...(input.photo ? { images: [input.photo] } : {}) }) }).catch(() => null);
-    if (!sent?.ok) setError("대장에게 못 보냈어요. 채팅으로 물어봐 주세요.");
-  }, [post, projectId, channel, onAsk]);
+    await deliver(data.stuck.chief, input.photo);
+  }, [post, deliver]);
 
-  return { view, busy, error, reload: load, next, later, stuck, unstuck, restore, way };
+  return { view, busy, error, reload: load, next, later, tick, plan, ask, waiting: waiting?.chief ?? null, stuck, unstuck, restore, way };
 }

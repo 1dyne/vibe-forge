@@ -16,7 +16,8 @@
 | `POST /api/helper/workspace` | 연결 앱 | 작업 폴더에 내려놓을 SW 작업 파일과 보드 목록 |
 | `POST /api/helper/jobs/[id]` | 연결 앱 | 사건 올리기 (`delta` `status` `done` `error` `activity` `approval`) |
 | `GET /api/helper/jobs/[id]?from=N` | 화면 | 사건 읽기. `lastEventAt`·`now`가 함께 옵니다 |
-| `GET /api/helper/status` | 화면 | 연결 상태. `coding`(코딩 권한)이 함께 옵니다 |
+| `GET /api/helper/status` | 화면 | 연결 상태. `coding`(코딩 권한), `computer`·`computers`·`takeover`(어느 컴퓨터인가)가 함께 옵니다 |
+| `POST /api/helper/control` | 화면 | 컴퓨터 고르기(`choose`), 이어받음 알림 닫기(`dismiss`), 부탁(`wish`). 브라우저 로그인만 받습니다 |
 
 연결 앱이 부르는 경로는 모두 같은 로그인입니다(`lib/helper-auth.ts`: 커넥터와 같은 OAuth 토큰, 그 사람의 기록만 열 수 있는 열쇠). 화면이 부르는 경로는 브라우저 로그인입니다. 브라우저 로그인으로는 사건을 올릴 수 없습니다(401).
 
@@ -28,6 +29,7 @@
 - `approval`: `approval` 사건을 받습니다.
 - `coding`: 인사(hello)에 `coding`을 실을 수 있습니다.
 - `approval_web`: 물음을 화면에 띄우고 답을 받습니다(`/api/helper/asks`).
+- `home`: 인사에 `home: { id, name, autostart, ai, installed, bye? }`를 실을 수 있고, 응답에 `wish: { id, kind }`가 올 수 있습니다(3장의 '화면에서 누른 부탁').
 - `lanes`: 여러 일을 함께 합니다. 인사에 `lanes`를 실을 수 있습니다(4장의 '나란히 하기').
 
 ## 2. `POST /api/helper/workspace`
@@ -103,7 +105,16 @@
 
 ### 코딩 권한 상태 (인사의 `coding`)
 
-`/api/helper/poll`의 인사에 `coding: "on" | "off" | "ask"`를 실을 수 있습니다. `ask`는 아직 묻지 않음(처음 코드 작업 때 묻는다)입니다. 화면은 입력창 아래에 "코딩 권한: 켜짐 / 꺼짐 / 아직 안 물음"을 보여 주고, 연결 앱이 알려 주지 않으면 "확인하지 못함"이라고 적습니다. 웹에서는 바꿀 수 없습니다.
+`/api/helper/poll`의 인사에 `coding: "on" | "off" | "ask"`를 실을 수 있습니다. `ask`는 아직 묻지 않음(처음 코드 작업 때 묻는다)입니다. 화면은 입력창 아래에 "코딩 권한: 켜짐 / 꺼짐 / 아직 안 물음"을 보여 주고, 연결 앱이 알려 주지 않으면 "확인하지 못함"이라고 적습니다.
+
+### 화면에서 누른 부탁 (`wish`)
+
+사람이 화면에서 연결 앱의 설정을 바꾸는 길입니다. 이름은 정해져 있습니다(`WISH_KINDS`): `coding_on` `coding_off` `autostart_on` `autostart_off` `login_claude` `login_chatgpt` `stop`. 명령이나 경로는 실을 수 없습니다.
+
+- 올리는 곳은 `POST /api/helper/control`뿐이고, 브라우저 로그인과 출처(origin)를 봅니다. 연결 앱의 증표로는 401이고 AI의 도구에는 없습니다.
+- 그 컴퓨터의 다음 인사 응답에 한 번만 실립니다. 1분 안에 가져가지 않으면 버립니다. 붙들고 있던 인사는 바로 깨웁니다.
+- `coding_on`은 켜지 않고 **묻게 합니다.** 연결 앱이 처음 물을 때와 같은 물음(`/api/helper/asks`, 자기 창)을 띄우고, 사람이 허락해야 켜집니다. 그 컴퓨터에 `DALGRAK_WEB_APPROVAL=off`가 있으면 그 컴퓨터의 창에서만 답할 수 있습니다.
+- `home`을 싣지 않는 옛 연결 앱에는 건네지 않습니다(409, `code: "old"`).
 
 ### `done`
 
@@ -125,6 +136,8 @@
 - **약속.** 연결 앱은 응답의 `features`에 `lanes`가 있을 때만 인사에 `lanes: { background: 2, running: [일의 id…] }`를 싣고, 일하는 동안에도 계속 인사합니다. 첫 인사는 이름표 없이 `wait: false`로 기능만 알아봅니다. 한쪽이라도 옛것이면 지금까지처럼 한 번에 하나만 합니다.
 - **사람이 먼저.** 사람의 말은 줄의 맨 앞에 서고, 뒤의 일 때문에 "바빠요"로 거절하지 않습니다. 같은 프로젝트의 같은 방은 한 번에 하나입니다. 뒤의 일은 서버(`hasRoom`)와 연결 앱(`createLanes`)이 각각 둘까지로 막습니다.
 - **맡기기.** 만들기 단계에서 대장이 카드를 맡기면(`set_work_board`, `update_work_card`의 `start: true`) 담당 달그락이 뒤에서 바로 시작하고, 대장은 기다리지 않고 "시작·대기·시작하지 못한 까닭"을 받습니다. 사람이 자동 진행을 끈 프로젝트(`auto.on === false`)에서는 시작하지 않습니다. 켜거나 끈 적이 없으면 대장이 부른 카드와 지금 조립에 필요한 펌웨어·앱 카드만 시작합니다(`lib/card-rank.ts`). 웹 AI와 옛 연결 앱에서는 저절로 시작하지 않습니다.
+- **대장의 턴에서는 넘깁니다.** 사람의 말에 답하는 턴에서 대장이 `open_workspace`를 부르면 연결 앱이 `POST /api/helper/handoff { jobId, reason, title?, owner? }`로 먼저 묻습니다. `handed: true`면 폴더를 열지 않고 돌려받은 글만 전합니다. `handed: false`이거나 옛 서버(404)면 지금까지처럼 그 턴에서 폴더를 엽니다. 서버의 `code_write`·`code_edit`·`code_remove`·`code_compile`도 같은 규칙으로 넘어갑니다(`lib/handoff.ts`). 뒤에서 하는 일, 웹 안의 AI, 커넥터는 그대로 직접 합니다.
+- **담당.** 대장이 카드에 적은 담당을 서버가 파일·장치·일의 이름으로 확인하고, 분명히 어긋난 것만 고칩니다(`lib/card-owner.ts`). 담당을 정하려고 AI를 부르지 않습니다.
 - **같은 폴더.** 작업 폴더는 한 번에 한 일만 씁니다. 뒤의 일은 차례를 기다리고, 사람의 말은 기다리지 않고 대화로 답하며 누가 쓰고 있는지 말합니다. 컴파일 도구와 보드 포트도 한 번에 하나씩 씁니다.
 - **돌아오는 일의 추가 칸.** 뒤의 일은 `background: true`, `card`. 사람의 말은 `now`(지금 상황 한 장)와 `delegate`.
 - **대화에 남는 것.** 뒤의 일이 끝나면 한 줄(`outcome`)만 보이고, 하는 동안의 말은 그 줄에 접힙니다. 대장의 다음 턴에는 결과가 실립니다.

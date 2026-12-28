@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { cleanHex, filamentLine, filamentsOf, projectOwned, type Filament } from "../filament/filament";
 import { filamentReport, reportText } from "../filament/report";
-import { applyUse, putOwned, saveOwned, setAsked, setFast, setSlot, type FilamentInput, type UseInput } from "../filament/service";
+import { applyUse, putOwned, saveOwned, setAsked, setFast, setPrinter, setSlot, type FilamentInput, type UseInput } from "../filament/service";
 import { mutateProject } from "../local-project-store";
 import { projectShape } from "../shape/print-service";
 import { kit, projectIdSchema, ToolError, type ToolDefinition } from "../tool-kit";
@@ -11,11 +11,12 @@ import { kit, projectIdSchema, ToolError, type ToolDefinition } from "../tool-ki
 const Input = z.object({
   projectId: z.string().uuid(),
   asked: z.enum(["known", "unknown"]).optional(),
-  owned: z.array(z.object({ id: z.string().max(40).optional(), material: z.string().max(40).optional(), colorName: z.string().max(40).optional(), hex: z.string().max(20).nullable().optional(), diameterMm: z.number().min(0.5).max(10).nullable().optional(), gramsLeft: z.number().min(0).max(100_000).nullable().optional(), translucent: z.boolean().optional(), brand: z.string().max(40).optional(), note: z.string().max(120).optional() }).strict()).max(40).optional(),
+  owned: z.array(z.object({ id: z.string().max(40).optional(), material: z.string().max(40).optional(), colorName: z.string().max(40).optional(), hex: z.string().max(20).nullable().optional(), diameterMm: z.number().min(0.5).max(10).nullable().optional(), gramsLeft: z.number().min(0).max(100_000).nullable().optional(), translucent: z.boolean().optional(), brand: z.string().max(40).optional(), note: z.string().max(120).optional(), bambu: z.string().max(60).optional() }).strict()).max(40).optional(),
   remove: z.array(z.string().max(40)).max(80).optional(),
   use: z.array(z.object({ piece: z.string().trim().min(1).max(120), filament: z.string().max(80).nullable() }).strict()).max(60).optional(),
   slotMinutes: z.number().min(10).max(10_080).nullable().optional(),
-  fastPrinter: z.boolean().optional()
+  fastPrinter: z.boolean().optional(),
+  printer: z.string().max(80).nullable().optional()
 }).strict();
 
 const S = { type: "string" }, N = { type: ["number", "null"] };
@@ -25,14 +26,15 @@ export const tools: ToolDefinition[] = [{
   inputSchema: { type: "object", additionalProperties: false, required: ["projectId"], properties: {
     projectId: projectIdSchema,
     asked: { type: "string", enum: ["known", "unknown"], description: "known=읽어 준 목록을 사람이 맞다고 했다, unknown=모른다고 했다(회색으로 둔다)" },
-    owned: { type: "array", description: "더하거나 고칠 것만. 보낸 칸만 바뀐다", items: { type: "object", properties: { id: S, material: { type: "string", description: "PLA, PETG, TPU 95A …" }, colorName: S, hex: { type: ["string", "null"], description: "#RRGGBB" }, diameterMm: N, gramsLeft: N, translucent: { type: "boolean" }, brand: S, note: S } } },
+    owned: { type: "array", description: "더하거나 고칠 것만. 보낸 칸만 바뀐다", items: { type: "object", properties: { id: S, material: { type: "string", description: "PLA, PETG, TPU 95A …" }, colorName: S, hex: { type: ["string", "null"], description: "#RRGGBB" }, diameterMm: N, gramsLeft: N, translucent: { type: "boolean" }, brand: S, note: S, bambu: { type: "string", description: "뱀부 스튜디오 이름(Bambu PLA Matte). 비우면 브랜드+재질에서 읽는다" } } } },
     remove: { type: "array", items: S, description: "지울 id" },
     use: { type: "array", items: { type: "object", required: ["piece", "filament"], properties: { piece: { type: "string", description: "조각 id나 하우징 부위 id" }, filament: { type: ["string", "null"], description: "이름(흰색 PLA)이나 id. null이면 비운다" } } } },
     slotMinutes: { ...N, description: "한 번 예약하는 시간(분)" },
-    fastPrinter: { type: "boolean", description: "Bambu Lab처럼 빠른 프린터로 뽑으면 true" }
+    fastPrinter: { type: "boolean", description: "Bambu Lab처럼 빠른 프린터로 뽑으면 true" },
+    printer: { type: "string", description: "프린터 기종과 노즐(Bambu Lab X2D 0.4). 뱀부면 3MF가 기종·필라멘트까지 잡혀 열린다" }
   } },
   run: async (input, context) => {
-    const { projectId, asked, owned, remove, use, slotMinutes, fastPrinter } = Input.parse(input), project = await kit.ownedProject(projectId, context);
+    const { projectId, asked, owned, remove, use, slotMinutes, fastPrinter, printer } = Input.parse(input), project = await kit.ownedProject(projectId, context);
     const badHex = (owned ?? []).filter((f) => f.hex && !cleanHex(f.hex)).map((f) => f.hex);
     const nameless = (owned ?? []).some((f) => !f.id && !f.material?.trim() && !f.colorName?.trim()); if (nameless) throw new ToolError("재질이나 색 이름 가운데 하나는 적어 주세요.");
     let list: Filament[] | null = null, said: string[] = [];
@@ -42,6 +44,7 @@ export const tools: ToolDefinition[] = [{
       if (asked) setAsked(p, asked);
       if (slotMinutes !== undefined) setSlot(p, slotMinutes);
       if (fastPrinter !== undefined) setFast(p, fastPrinter);
+      if (printer !== undefined) setPrinter(p, printer);
       if (use?.length) said = applyUse(p, use as UseInput[], "agent");
     });
     const have = projectOwned(updated), state = filamentsOf(updated).asked?.state;

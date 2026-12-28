@@ -100,3 +100,20 @@ button.credit-line:hover{text-decoration:underline}
 .link-chip.tone-act{background:#fdf1e3}.link-chip.tone-act>i{background:#d9822b}
 @media(max-width:480px){.link-chip{flex-wrap:wrap;border-radius:14px;padding:6px 10px}.link-chip .link-fix{flex-basis:100%;order:5;white-space:normal}.link-chip>button{min-height:36px;margin:0 0 0 auto}}
 @media(prefers-reduced-motion:reduce){.link-chip.tone-wait>i{animation:none}}
+/* 켜기 단추와 어느 컴퓨터인지 (app/helper-power.tsx, app/helper-computer.tsx). 단추는 브랜드 민트 */
+.link-chip .link-name{min-width:0;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.helper-start{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0}
+.helper-start small{color:var(--muted);font-size:12px;line-height:1.45}
+.helper-start>button,.helper-takeover>button,.helper-login>button,.helper-switches>button{min-height:32px;padding:4px 14px;border:0;border-radius:999px;background:#9dd2c8;color:#143a33;font-size:12.5px;font-weight:700;cursor:pointer}
+.helper-start>button:disabled,.helper-login>button:disabled,.helper-mini:disabled{opacity:.6;cursor:default}
+.helper-start .link-button{min-height:0;padding:0;font-size:12px}
+.helper-computer{max-width:100%;color:var(--ink);font-size:12.5px;font-weight:600}
+span.helper-computer{display:inline-block!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
+select.helper-computer{min-height:32px;padding:2px 8px;border:1px solid #cfe0dc;border-radius:10px;background:#fff}
+.helper-takeover,.helper-login{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0 0;padding:8px 12px;border-radius:12px;background:#eaf5f2;color:var(--ink);font-size:13px;line-height:1.5}
+.helper-takeover>span,.helper-login>span{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
+.helper-mini{min-height:28px;padding:2px 12px;border:1px solid #9dd2c8;border-radius:999px;background:#fff;color:#1f5c50;font-size:12px;font-weight:600;cursor:pointer}
+.helper-problem{color:#a43d2c;font-size:12px}
+.helper-switches{display:grid;justify-items:start;gap:8px;margin:8px 0}.helper-switches .helper-takeover,.helper-switches .helper-login{margin:0;width:100%}
+.helper-autostart{display:flex;align-items:flex-start;gap:8px;font-size:13.5px;line-height:1.45;cursor:pointer}.helper-autostart input{flex:none;width:18px;height:18px;margin:1px 0 0;accent-color:#2fa395}.helper-autostart small{display:block;color:var(--muted);font-size:12px}
+@media(max-width:480px){.helper-start{flex-basis:100%;order:6}.helper-start>button,.helper-takeover>button,.helper-login>button,.helper-switches>button{min-height:44px;padding:4px 18px}.helper-mini{min-height:36px}select.helper-computer{min-height:40px}}

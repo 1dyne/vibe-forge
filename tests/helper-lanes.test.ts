@@ -15,8 +15,10 @@ import { GET as statusRoute } from "../apps/web/app/api/helper/status/route";
 import { GET as listRoute } from "../apps/web/app/api/projects/route";
 import { POST as boardPost } from "../apps/web/app/api/projects/[id]/board/route";
 import { ONLINE_WINDOW_MS, resetHelperRelay } from "../apps/web/lib/helper-relay";
+import { POST as handoffPost } from "../apps/web/app/api/helper/handoff/route";
+import { cardKind, ownerFor } from "../apps/web/lib/card-owner";
 import { emptyBoard } from "../apps/web/lib/board";
-import { mutateProject } from "../apps/web/lib/local-project-store";
+import { annotateProject, mutateProject } from "../apps/web/lib/local-project-store";
 import type { LocalProject } from "../apps/web/lib/project-types";
 import { deriveBuildGuide, emptyState } from "../apps/web/lib/build-guide/guide";
 import { workflowFor } from "../apps/web/lib/workflow";
@@ -75,7 +77,8 @@ async function person(name: string, cards: Card[] = [], auto?: { on: boolean }) 
   const project = async () => ((await (await listRoute(new NextRequest(`${ORIGIN}/api/projects`, { headers: cookie }))).json()).projects as LocalProject[]).find((p) => p.id === id)!;
   const read = async (jobId: string) => (await readJob(new NextRequest(`${ORIGIN}/api/helper/jobs/${jobId}?from=0`, { headers: cookie }), params(jobId))).json();
   const board = async (body: object) => boardPost(post(`/api/projects/${id}/board`, body, cookie), params(id));
-  return { userId: user?.id, id, call, hello, events, say, status, project, read, board, running, bearer };
+  const quiet = (fn: (p: LocalProject) => void) => withVault(vault, () => annotateProject(id, fn));
+  return { quiet, userId: user?.id, id, call, hello, events, say, status, project, read, board, running, bearer };
 }
 const done = (text: string) => [{ type: "delta", text }, { type: "done", text }];
 const FW: Card = { id: "fw", title: "로봇 펌웨어 쓰기", owner: "hw" };
@@ -174,6 +177,81 @@ describe("만들기 단계에서 달그락이 스스로 맡기고, 사람은 대
     await a.events(one.id, done("첫 답")); const two = (await a.hello()).job; await a.events(two.id, done("둘째 답"));
     expect((await a.project()).messages.filter((m) => !m.behind).map((m) => m.text)).toEqual(["첫째", "첫 답", "둘째", "둘째 답"]);
   });
+});
+
+describe("담당: 대장이 적고, 서버가 규칙으로 확인한다", () => {
+  const TEAM = ["chief", "hw", "sw", "me", "id"] as const;
+  const right = (title: string, owner?: Card["owner"], detail = "", project: Partial<LocalProject> = {}) => ownerFor(project as LocalProject, { title, detail, owner }, [...TEAM]);
+  it("분명히 어긋난 담당만 고치고, 비어 있으면 채운다", () => {
+    expect(right("리모컨 펌웨어 쓰기", "me")).toMatchObject({ owner: "hw", fixed: "보드 코드 일" });
+    expect(right("펌웨어 컴파일", "chief").owner).toBe("hw"); expect(right("동작 고치기", "id", "firmware/main.ino").owner).toBe("hw");
+    expect(right("조종 웹 화면", "hw").owner).toBe("sw"); expect(right("뚜껑 나사 구멍", "sw").owner).toBe("me");
+    expect(right("펌웨어 쓰기").owner).toBe("hw"); expect(right("정리하기").owner).toBe("chief");
+  });
+  it("맞을 수 있으면 대장이 적은 그대로 둔다", () => {
+    for (const [title, owner] of [["펌웨어 쓰기", "sw"], ["케이스 색상 정하기", "me"], ["케이스 모양", "id"], ["앱과 펌웨어 약속 맞추기", "me"], ["값 확인", "hw"], ["회로 설명하기", "chief"]] as const) expect(right(title, owner), title).toEqual({ owner });
+    expect(ownerFor({} as LocalProject, { title: "펌웨어 쓰기", owner: "me" }, ["chief", "me"]).owner, "팀에 없는 달그락에게 넘기지 않는다").toBe("me");
+    expect(cardKind({} as LocalProject, { title: "app.ts와 main.ino 맞추기" })).toBeNull();
+  });
+  it("카드를 만들 때 고치고 알리며, 맡고 있는 카드는 옮기지 않는다", async () => {
+    const a = await person("담당", [], { on: true });
+    const made = await a.call("set_work_board", { projectId: a.id, cards: [{ id: "a", title: "펌웨어 쓰기", detail: "할 일", owner: "me", turn: "agent" }, { id: "b", title: "조종 앱 화면", detail: "할 일", turn: "agent" }] });
+    expect(made.isError, made.content?.[0]?.text).toBeFalsy(); expect(made.content[0].text).toMatch(/「펌웨어 쓰기」.*HW 달그락/);
+    expect((await a.project()).board!.cards.map((c) => [c.id, c.owner])).toEqual([["a", "hw"], ["b", "sw"]]);
+    await a.call("update_work_card", { projectId: a.id, cardId: "a", by: "chief", turn: "agent", start: true });
+    expect((await a.hello()).job).toMatchObject({ channel: "hw", card: { id: "a" } });
+    await a.call("set_work_board", { projectId: a.id, cards: [{ id: "a", title: "케이스 뚜껑", detail: "할 일", owner: "me", turn: "agent" }] });
+    expect((await a.project()).board!.cards.find((c) => c.id === "a")!.owner).toBe("hw");
+  });
+});
+
+describe("대장은 이야기하고, 오래 걸리는 코드 일은 넘긴다", () => {
+  const hand = async (a: Awaited<ReturnType<typeof person>>, jobId: string, body: object = {}) => (await handoffPost(post("/api/helper/handoff", { jobId, ...body }, a.bearer))).json();
+  it("사람의 턴에서 컴파일을 부르면 담당에게 넘기고 바로 돌아온다. 한 턴에 카드는 하나", async () => {
+    const a = await person("컴파일", [], { on: true }); await a.hello();
+    await a.say("ESP32 서버 컴파일이 안 돼요"); const talk = (await a.hello()).job; expect(talk.delegate).toBe(true);
+    const from = Date.now(), out = await a.call("code_compile", { projectId: a.id }, talk.id);
+    expect(Date.now() - from).toBeLessThan(3000); expect(out.isError).toBeFalsy();
+    expect(out.structuredContent).toMatchObject({ handedOff: true, owner: "hw" }); expect(out.content[0].text).toMatch(/넘겼어요/);
+    const again = await a.call("code_write", { projectId: a.id, path: "firmware/firmware.ino", content: "const char* pass = \"비밀번호1234\";" }, talk.id);
+    expect(again.structuredContent.cardId).toBe(out.structuredContent.cardId);
+    const cards = (await a.project()).board!.cards; expect(cards).toHaveLength(1); expect(JSON.stringify(cards)).not.toContain("비밀번호1234");
+    expect(cards[0]).toMatchObject({ title: "펌웨어 컴파일", owner: "hw", turn: "agent" }); expect(cards[0].detail).toContain("ESP32 서버 컴파일이 안 돼요");
+    // 대장이 아직 말하는 중에 담당이 시작한다. 담당의 턴에서는 넘기지 않고 직접 한다
+    const work = (await a.hello()).job; expect(work).toMatchObject({ background: true, channel: "hw", card: { id: cards[0].id } });
+    const own = await a.call("code_write", { projectId: a.id, path: "firmware/firmware.ino", content: "void setup(){}\nvoid loop(){}\n" }, work.id);
+    expect(own.isError, own.content?.[0]?.text).toBeFalsy(); expect(own.structuredContent).not.toHaveProperty("handedOff");
+    // 읽기는 대장이 바로 한다
+    expect((await a.call("code_list", { projectId: a.id }, talk.id)).structuredContent).not.toHaveProperty("handedOff");
+  });
+  it("연결 앱이 작업 폴더를 열려 할 때도 넘긴다. 이미 하고 있는 같은 일은 새로 만들지 않는다", async () => {
+    const a = await person("폴더", [FW], { on: true }); expect((await a.hello()).job.card.id).toBe("fw");
+    await a.say("펌웨어 어떻게 돼 가요?"); const talk = (await a.hello()).job;
+    const same = await hand(a, talk.id, { reason: "로봇 펌웨어 쓰기" }); expect(same).toMatchObject({ handed: true, cardId: "fw" });
+    expect((await a.project()).board!.cards).toHaveLength(1);
+    const app = await hand(a, talk.id, { reason: "버튼이 안 눌리는 까닭 찾기", title: "조종 앱 고치기", owner: "sw" }); expect(app).toMatchObject({ handed: true, owner: "sw" });
+    expect((await a.project()).board!.cards.find((c) => c.id === app.cardId)!.title).toBe("조종 앱 고치기");
+  });
+  it("넘길 수 없으면 대장이 직접 한다: 꺼 둠, 옛 연결 앱, 커넥터", async () => {
+    const off = await person("꺼 둠", [], { on: false }); await off.hello(); await off.say("고쳐 줘"); const t1 = (await off.hello()).job;
+    expect(await hand(off, t1.id, { reason: "컴파일" })).toEqual({ handed: false });
+    const direct = await off.call("code_write", { projectId: off.id, path: "firmware/firmware.ino", content: "void setup(){}\nvoid loop(){}\n" }, t1.id); expect(direct.structuredContent).not.toHaveProperty("handedOff");
+    const old = await person("옛 앱"); await old.hello({}); await old.say("고쳐 줘"); const t2 = (await old.hello({})).job; expect(await hand(old, t2.id, { reason: "컴파일" })).toEqual({ handed: false });
+    const own = await person("커넥터", [], { on: true }); await own.hello();
+    expect((await own.call("code_write", { projectId: own.id, path: "firmware/firmware.ino", content: "void setup(){}\nvoid loop(){}\n" })).structuredContent).not.toHaveProperty("handedOff");
+    expect((await hand(own, "없는-일", { reason: "컴파일" }))).toEqual({ handed: false });
+  });
+});
+
+it("전지를 바로 이은 채 이미 조립하고 있던 프로젝트: 화면을 열기만 해도 끄는 법을 묻고, 고르면 그 카드가 먼저 HW에게 간다", async () => {
+  const a = await person("전지", [CASE]); await a.hello(); await a.hello();
+  await a.quiet((p) => { const b = p.build!.blueprint, board = b.components.find((c) => /board|controller/i.test(c.type)) ?? b.components[0];
+    b.components.push({ ...b.components[0], ref: "BT9", type: "power", valueOrModel: "리튬폴리머 1셀 전지", catalogId: "lipo-1s-jstph" }); b.nets.push({ name: "BAT+", kind: "power", members: ["BT9.+", `${board.ref}.VIN`] } as never); });
+  const cards = async () => (await a.project()).board!.cards.filter((c) => c.id === "power-switch");
+  expect(await cards()).toMatchObject([{ turn: "person" }]); expect(await cards()).toHaveLength(1);
+  const said = await (await a.board({ action: "answer", cardId: "power-switch", choice: "switch" })).json(); expect(said.error).toBeUndefined(); expect(said).not.toHaveProperty("talk");
+  const job = (await a.hello()).job; expect(job).toMatchObject({ background: true, channel: "hw", card: { id: "power-switch" } }); expect(job.text).toMatch(/설계에서 아직 바뀌지 않은 것[\s\S]*propose_design_change/);
+  expect((await a.project()).known).toMatchObject([{ kind: "decided", topic: "전원 스위치", text: "스위치 달기" }]);
 });
 
 describe("답이 보이지 않는 일이 없게", () => {

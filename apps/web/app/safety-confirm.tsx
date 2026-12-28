@@ -22,10 +22,10 @@ export default function SafetyConfirm({ project, busy, onAction, openAt }: { /**
   const now = groups[0];
   const all = now.items.every((i) => ticked.includes(i.id));
   const toggle = (id: string) => setTicked((old) => old.includes(id) ? old.filter((x) => x !== id) : [...old, id]);
-  if (!open) return <section ref={box} className={css.box + " " + css.folded} aria-label="안전 확인">
+  if (!open) return <section ref={box} data-call="safety" className={css.box + " " + css.folded} aria-label="안전 확인">
     <button type="button" className={css.fold} aria-expanded={false} onClick={() => setOpen(true)}><b>안전 확인</b><em>남은 {items.length}개</em><span aria-hidden="true">펼치기</span></button>
   </section>;
-  return <section ref={box} className={css.box} aria-label="안전 확인">
+  return <section ref={box} data-call="safety" className={css.box} aria-label="안전 확인">
     <h3>안전 확인 <span>{now.topic}</span><em>남은 {items.length}개</em><button type="button" className={css.foldUp} aria-expanded={true} aria-label="안전 확인 접기" onClick={() => setOpen(false)}>접기</button></h3>
     <ul className={css.list}>{now.items.map((i) => <li key={i.id}><label><input type="checkbox" checked={ticked.includes(i.id)} onChange={() => toggle(i.id)} /><span>{polite(i.text)}</span></label></li>)}</ul>
     <button type="button" disabled={busy || !all} onClick={() => onAction({ action: "safety_confirm", itemIds: now.items.map((i) => i.id) })}>확인했어요 {now.items.filter((i) => ticked.includes(i.id)).length}/{now.items.length}</button>

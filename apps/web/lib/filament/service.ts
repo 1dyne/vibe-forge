@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { getMakerProfile, saveMakerProfile } from "../local-project-store";
 import type { LocalProject } from "../project-types";
 import { emptyProfile, workflowFor } from "../workflow";
-import { allFilaments, cleanHex, FILAMENTS_MAX, filamentTitle, filamentsOf, findFilament, NO_FILAMENT, ownedFilaments, pieceFilament, readFilament, regionKey, type Filament, type ProjectFilaments } from "./filament";
+import { allFilaments, cleanHex, FILAMENTS_MAX, filamentTitle, filamentsOf, findFilament, NO_FILAMENT, ownedFilaments, pieceFilament, readFilament, readLabel, regionKey, type Filament, type ProjectFilaments } from "./filament";
 
 // 가진 필라멘트와 조각마다의 배정을 저장하는 곳(서버 전용). 대장의 도구와 화면이 같은 함수를 쓴다.
 
@@ -11,14 +11,22 @@ const clip = (t: string | undefined, max: number) => (t ?? "").trim().slice(0, m
 const flat = (t: string) => t.toLowerCase().replace(/\s+/g, "");
 const same = (a: Pick<Filament, "material" | "colorName" | "brand">, b: Pick<Filament, "material" | "colorName" | "brand">) => flat(a.material) === flat(b.material) && flat(a.colorName) === flat(b.colorName) && flat(a.brand ?? "") === flat(b.brand ?? "");
 
+/** 재질 칸에 봉투 글을 통째로 적었으면 나눈다: Generic PLA marble → Generic · PLA · marble. 이미 나눠 적은 칸은 건드리지 않는다 */
+function splitLabel(f: FilamentInput): FilamentInput {
+  const text = f.material?.trim() ?? "", r = readLabel(text);
+  if (!text || r.material === text || (r.colorName && f.colorName?.trim()) || (r.brand && f.brand?.trim())) return f;
+  return { ...f, material: r.material, ...(r.colorName ? { colorName: r.colorName } : {}), ...(r.brand ? { brand: r.brand } : {}), ...(r.diameterMm && r.diameterMm >= 0.5 && r.diameterMm <= 10 && f.diameterMm == null ? { diameterMm: r.diameterMm } : {}) };
+}
+
 /** 보낸 칸만 바꾼다. id가 없으면 재질·색·브랜드가 같은 줄을 고치고, 그것도 없으면 새 줄 */
 export function mergeFilaments(old: Filament[], input: FilamentInput[], remove: string[] = []): Filament[] {
   const out = old.filter((f) => !remove.includes(f.id));
-  for (const given of input) {
+  for (const sent of input) {
+    const given = sent.id ? sent : splitLabel(sent);
     const at = given.id ? out.findIndex((f) => f.id === given.id) : out.findIndex((f) => same(f, { material: given.material ?? "", colorName: given.colorName ?? "", brand: given.brand ?? f.brand }));
     const was = at >= 0 ? out[at] : null, pick = <K extends keyof Filament>(k: K) => (given[k as keyof FilamentInput] === undefined ? was?.[k] : given[k as keyof FilamentInput]) as Filament[K];
-    const brand = clip(pick("brand"), 40), note = clip(pick("note"), 120), clear = pick("translucent");
-    const next: Filament = { id: was?.id ?? randomUUID().slice(0, 8), material: clip(pick("material"), 40), colorName: clip(pick("colorName"), 40), hex: cleanHex(pick("hex")), diameterMm: pick("diameterMm") ?? null, gramsLeft: pick("gramsLeft") ?? null, ...(clear === undefined ? {} : { translucent: clear }), ...(brand ? { brand } : {}), ...(note ? { note } : {}) };
+    const brand = clip(pick("brand"), 40), note = clip(pick("note"), 120), bambu = clip(given.bambu ?? (was && flat(was.material) === flat(pick("material") ?? "") ? was.bambu : ""), 60), clear = pick("translucent");
+    const next: Filament = { id: was?.id ?? randomUUID().slice(0, 8), material: clip(pick("material"), 40), colorName: clip(pick("colorName"), 40), hex: cleanHex(pick("hex")), diameterMm: pick("diameterMm") ?? null, gramsLeft: pick("gramsLeft") ?? null, ...(clear === undefined ? {} : { translucent: clear }), ...(brand ? { brand } : {}), ...(note ? { note } : {}), ...(bambu ? { bambu } : {}) };
     if (!next.material && !next.colorName) continue;
     if (at >= 0) out[at] = next; else out.push(next);
   }
@@ -38,6 +46,8 @@ const edit = (p: LocalProject, change: (now: ProjectFilaments) => ProjectFilamen
 export const setAsked = (p: LocalProject, state: "known" | "unknown" | null) => edit(p, (now) => ({ ...now, asked: state ? { state, at: new Date().toISOString() } : null }));
 export const setSlot = (p: LocalProject, minutes: number | null) => edit(p, (now) => ({ ...now, slotMinutes: minutes }));
 export const setFast = (p: LocalProject, fast: boolean) => edit(p, (now) => ({ ...now, fast }));
+
+export const setPrinter = (p: LocalProject, printer: string | null) => edit(p, ({ printer: _old, ...now }) => (printer?.trim() ? { ...now, printer: clip(printer, 80) } : now));
 
 /** 대장이 부르는 조각의 이름(id·부위·이름)을 출력 정보의 이름표로 */
 export function pieceKey(p: Pick<LocalProject, "bodyDesign" | "housing" | "shapeRecord" | "uploads">, text: string): { key: string; known: boolean } {

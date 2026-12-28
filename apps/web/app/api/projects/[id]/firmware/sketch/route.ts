@@ -3,7 +3,8 @@ import { flashSketch } from "../../../../../../lib/code-space/compile";
 import { withCodeSpace } from "../../../../../../lib/code-space/service";
 import { getProject } from "../../../../../../lib/local-project-store";
 import { sketchFolder } from "../../../../../../lib/sketch-folder";
-import { hasUnits, instanceIndex, unitById, withUnitNumber } from "../../../../../../lib/units";
+import { hasUnits, instanceIndex, unitById } from "../../../../../../lib/units";
+import { numberFiles } from "../../../../../../lib/unit-number";
 import { canAccess, getViewer, notFound, ownerIdOf, unauthorized, withViewerVault } from "../../../../../../lib/viewer";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +25,7 @@ async function handleGET(request: NextRequest, context: { params: Promise<{ id: 
   if (!files.length && project.codeSpace) {
     // 스케치가 아닌 장치(파이썬 보드): 그 장치 폴더의 파일을 그대로 담는다
     const dir = unit ? `units/${unit.id}/` : "firmware/", { result } = await withCodeSpace(id, owner, { create: false }, ({ space }) => space.files.filter((f) => f.path.startsWith(dir)).map((f) => ({ name: f.path.slice(dir.length), content: f.content })));
-    files = withUnitNumber(result, unit, instance).files; name = null;
+    files = numberFiles(result, unit, instance).files; name = null;
   }
   if (!files.length) return NextResponse.json({ error: "아직 내려받을 코드가 없어요." }, { status: 404 });
   const made = sketchFolder(files, name, [unit?.id, instance].filter(Boolean).join("_"));

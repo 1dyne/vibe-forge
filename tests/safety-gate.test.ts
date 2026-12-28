@@ -61,6 +61,9 @@ describe("필수 항목은 AI가 덮어쓰지 못한다", () => {
     const p = project(LIPO);
     expect(primaryFor(p, "imagine")).toMatchObject({ act: "start", disabled: true });
     confirmSafety(p, pendingSafety(p).map((i) => i.id));
+    // 전지를 어떻게 끌지도 사람이 정해야 열린다 (lib/power-switch.ts)
+    expect(primaryFor(p, "imagine")).toMatchObject({ act: "start", disabled: true, why: "전원 끄는 법 먼저" });
+    p.known = [{ id: "k1", kind: "decided", topic: "전원 스위치", text: "스위치 달기", via: "card", at: p.updatedAt }];
     expect(primaryFor(p, "imagine")).toMatchObject({ act: "start", disabled: false });
   });
 });

@@ -5,7 +5,6 @@ import UploadCard, { BoardAnswer } from "../apps/web/app/upload-card";
 import { chipMatches, pickPort, wrongChip } from "../apps/web/lib/esp-flasher";
 import { uploadTrouble } from "../apps/web/lib/upload-trouble";
 import { flashHeld } from "../apps/web/lib/build-guide/devices";
-import { instanceConfig, withUnitNumber, type DesignUnit } from "../apps/web/lib/units";
 import type { FlashRecord } from "../apps/web/lib/firmware-notes";
 import type { LocalProject } from "../apps/web/lib/project-types";
 
@@ -58,23 +57,5 @@ describe("올린 결과", () => {
     const project = { id: "p", name: "움직임 기록", firmware: { flashes: [] }, workspaceFiles: [], build: { blueprint: { board: "", components: [{ ref: "N1", type: "board", valueOrModel: "Seeed XIAO ESP32C3", catalogId: "xiao-esp32c3" }], nets: [], units: [{ id: "pod", name: "포드", board: "Seeed XIAO ESP32C3", boardRef: "N1", count: 7 }] } } } as unknown as LocalProject;
     const html = renderToStaticMarkup(createElement(UploadCard, { project, device: { unitId: "pod", instance: "pod-1", label: "포드 1번" }, onProject: () => {}, onAsk: () => {}, onDetail: () => {}, onCode: () => {} }));
     expect(html).toContain("포드 1번"); expect(html).toContain("XIAO ESP32C3"); expect(html).toContain("꽂을 보드");
-  });
-});
-
-describe("같은 장치 여러 대의 번호", () => {
-  const unit = { id: "pod", name: "포드", count: 3, platform: "arduino", instances: [1, 2, 3].map((n) => ({ id: `pod-${n}`, label: `${n}번`, settings: { UNIT_ID: String(n) } })) } as unknown as DesignUnit;
-  const files = [{ name: "pod.ino", content: "#include \"unit_config.h\"\nvoid setup(){}" }, { name: "unit_config.h", content: instanceConfig(unit)!.content }];
-  it("고른 한 대의 번호를 사본에만 넣는다", () => {
-    const at = (id: string) => /#define UNIT_INDEX (\d+)$/m.exec(withUnitNumber(files, unit, id).files[1].content)?.[1];
-    expect(["pod-1", "pod-2", "pod-3"].map(at)).toEqual(["0", "1", "2"]);
-    expect(files[1].content).toContain("#define UNIT_INDEX 0  //");
-    expect(withUnitNumber(files, unit, "pod-3").files[1].content).toContain("#define UNIT (UNIT_TABLE[UNIT_INDEX])");
-  });
-  it("한 대를 고르지 않았거나 한 대뿐이면 그대로 두고, 번호 자리가 없으면 그렇다고 말한다", () => {
-    expect(withUnitNumber(files, unit, null)).toEqual({ files, numbered: null });
-    expect(withUnitNumber(files, { ...unit, count: 1 }, "pod-1").numbered).toBeNull();
-    expect(withUnitNumber([{ name: "pod.ino", content: "void setup(){}" }], unit, "pod-2").numbered).toBe(false);
-    // 코드가 번호 파일을 부르는데 묶음에 없으면 설계에서 만들어 넣고 번호를 적는다(없이 컴파일하면 실패한다)
-    expect(withUnitNumber(files.slice(0, 1), unit, "pod-2").files.find((f) => f.name === "unit_config.h")?.content).toMatch(/#define UNIT_INDEX 1$/m);
   });
 });
