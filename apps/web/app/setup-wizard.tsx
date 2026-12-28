@@ -1,12 +1,14 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { HELPER_INSTALL, SETUP_FILE_NAME, SETUP_FILE_URL, SETUP_MAC_NAME, SETUP_MAC_URL, SETUP_MAC_ZIP, STUCK_MS, advance, type SetupOs, type SetupStep } from "../lib/helper-setup";
+import { AiLogin, AutostartChoice, type HelperPlace } from "./helper-computer";
+import HelperStart, { HELPER_CHANGED_EVENT } from "./helper-power";
 import { CopyLine, SearchPicture, WindowPicture, detect, isHandheld } from "./terminal-parts";
 
 // 연결 앱 설치 마법사. 한 화면에 할 일 하나만 보이고, 로그인과 연결은 서버를 보고 저절로 다음으로 넘어간다.
 // 규칙은 lib/helper-setup.ts.
 
-type Seen = { online: boolean; linkedAt: string | null; link?: string | null };
+type Seen = { online: boolean; linkedAt: string | null; link?: string | null; version?: string | null; place: HelperPlace };
 const MAIL = "1dyne.official@gmail.com";
 const POLL_MS = 2500;
 
@@ -38,6 +40,8 @@ export default function SetupWizard({ onClose }: { onClose: () => void }) {
   const [copied, setCopied] = useState(false);
   // 마법사를 열었을 때의 로그인 시각. 이것과 달라지면 방금 로그인한 것이다
   const before = useRef<string | null | undefined>(undefined);
+  // 켜져 있는 옛 연결 앱을 바꾸려고 열었으면 그 버전. 새 버전이 보일 때까지 '준비 끝'으로 넘어가지 않는다
+  const replacing = useRef<string | null>(null);
   const card = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -51,13 +55,15 @@ export default function SetupWizard({ onClose }: { onClose: () => void }) {
     let alive = true; let timer: ReturnType<typeof setTimeout>;
     const look = () => fetch("/api/helper/status", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((b) => {
       if (!alive || !b) return;
-      const now: Seen = { online: !!b.online, linkedAt: b.linkedAt ?? null, link: b.link ?? null };
-      if (before.current === undefined) before.current = now.linkedAt;
+      const now: Seen = { online: !!b.online, linkedAt: b.linkedAt ?? null, link: b.link ?? null, version: b.version ?? null, place: b };
+      if (before.current === undefined) { before.current = now.linkedAt; if (now.online && b.helperOutdated) replacing.current = now.version ?? null; }
       setSeen(now);
-      setStep((s) => advance(s, now, before.current ?? null));
+      setStep((s) => advance(s, now, before.current ?? null, replacing.current));
     }).catch(() => {}).finally(() => { if (alive) timer = setTimeout(look, POLL_MS); });
     void look();
-    return () => { alive = false; clearTimeout(timer); };
+    const changed = () => { clearTimeout(timer); void look(); };
+    window.addEventListener(HELPER_CHANGED_EVENT, changed);
+    return () => { alive = false; clearTimeout(timer); window.removeEventListener(HELPER_CHANGED_EVENT, changed); };
   }, []);
 
   useEffect(() => {
@@ -83,8 +89,9 @@ export default function SetupWizard({ onClose }: { onClose: () => void }) {
   if (step === "done") return frame(<div className="sw-body">
     <h3>준비 끝</h3>
     <p>이제 이 화면에서 바로 대화할 수 있어요.</p>
+    {seen && <AutostartChoice status={seen.place} />}
     <button type="button" className="primary sw-main" onClick={onClose}>대화 시작</button>
-    <ul className="sw-notes"><li>설치 창은 <b>닫아도 돼요</b>. 뒤에서 돌아요.</li><li>컴퓨터를 켜면 함께 켜지고, 끊기면 스스로 다시 이어요. 새 버전도 스스로 받아요.</li><li>위험할 수 있는 일은 그 컴퓨터에 뜨는 창에서만 허락을 받아요.</li></ul>
+    <ul className="sw-notes"><li>설치 창은 <b>닫아도 돼요</b>. 뒤에서 돌아요.</li><li>꺼져 있으면 이 화면의 <b>켜기</b>를 눌러요. 새 버전은 스스로 받아요.</li><li>위험할 수 있는 일은 하기 전에 이 화면에서 물어요.</li></ul>
   </div>);
 
   if (handheld) return frame(<div className="sw-body">
@@ -100,7 +107,8 @@ export default function SetupWizard({ onClose }: { onClose: () => void }) {
       <h3>{TITLES[os][step]}</h3>
 
       {step === "get" && <>
-        {seen?.linkedAt && <p className="sw-again"><b>전에 설치한 적이 있어요.</b> 그 컴퓨터가 켜져 있으면 곧 저절로 이어져요. 1분쯤 지나도 그대로면 아래에서 다시 설치해요.</p>}
+        {replacing.current && seen?.online ? <p className="sw-again"><b>{seen.place.computer?.name ?? "컴퓨터"}</b>의 연결 앱({seen.version})을 새것으로 바꿔요. <b>그 컴퓨터에서</b> 해 주세요. 켜져 있는 것은 알아서 꺼요.</p>
+          : seen?.linkedAt && !seen.online && <div className="sw-again"><b>전에 설치한 적이 있어요.</b> <HelperStart version={seen.place.computer?.version} /></div>}
         {win ? <>
           <p>내 ChatGPT·Claude 요금제로 달그락과 대화하게 해 주는 작은 프로그램이에요. 처음 한 번만 하면 돼요.</p>
           <a className="sw-main sw-link" href={SETUP_FILE_URL} download={SETUP_FILE_NAME} onClick={() => setTimeout(() => setStep("run"), 400)}>설치 파일 받기</a>
@@ -153,7 +161,9 @@ export default function SetupWizard({ onClose }: { onClose: () => void }) {
       </>}
 
       {step === "ai" && <>
-        <p>달그락과 연결됐어요. 컴퓨터에 뜬 창에서 <b>예</b>를 누르고, 열리는 브라우저에서 <b>Claude</b>에 로그인해요.</p>
+        {seen?.place.computer?.home && seen.link === "login"
+          ? <><p>달그락과 연결됐어요. 쓰는 AI를 골라 로그인해요.</p><AiLogin status={seen.place} onSetup={() => setStep("get")} /></>
+          : <p>달그락과 연결됐어요. 컴퓨터에 뜬 창에서 <b>예</b>를 누르고, 열리는 브라우저에서 <b>Claude</b>에 로그인해요.</p>}
         <p>이미 로그인돼 있으면 저절로 넘어가요.</p>
         {waiting("로그인하면 저절로 끝나요.")}
         {help(<>

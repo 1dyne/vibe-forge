@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { clipActivity, type ApprovalKind, type ApprovalState, type HelperActivity } from "./helper-activity";
 import type { Shape3dEvent, Shape3dMime, Shape3dStatus, Shape3dStep } from "./shape3d";
 import { isLoginFailure, readHelperError, type HelperState } from "./helper-link";
+import { chosenComputer, hasWish, justAsked, keyOf, nameOf, noteComputer, noteLead, placesOf, resetHelperHome, type Computer, type HelperHome } from "./helper-home";
 
 // 달그락 연결 앱(사용자 컴퓨터에서 도는 오픈소스 앱)와 이 서버 사이의 우체통.
 //
@@ -86,8 +87,9 @@ export type HelperModel = { slug: string; name: string };
 export type CodingState = "on" | "off" | "ask";
 type Presence = { lastSeen: number; model: string | null; version: string | null; account: string | null; models: HelperModel[]; coding: CodingState | null; shape3d: Shape3dStatus | null; /** 연결 앱이 알린 상태(ok·login·updating). 알리지 않는 옛 연결 앱은 null. 답이 로그인 때문에 실패하면 서버가 login으로 적는다(noteLogin) */ state?: HelperState | null; /** 위의 것들을 알린 기기 */ device?: string; /** 사람과 이야기하면서 뒤에서 함께 할 수 있는 일의 수. 0이면 한 번에 하나만 하는 옛 연결 앱 */ lanes?: number };
 /** 한 사람이 켜 둔 연결 앱 한 대(노트북, 키링 등). startedAt은 그 연결 앱이 켜진 때 */
-type Device = { startedAt: number; lastSeen: number; label: string | null; /** 일하는 동안에도 계속 인사하는 연결 앱. 인사가 끊기면 꺼진 것이다 */ lanes?: boolean; /** 이름표를 싣기 전의 첫 인사 */ greeting?: boolean };
-export type HelperDevice = { id: string; startedAt?: number | null; label?: string | null; lanes?: boolean; greeting?: boolean };
+type Device = { startedAt: number; lastSeen: number; label: string | null; /** 일하는 동안에도 계속 인사하는 연결 앱. 인사가 끊기면 꺼진 것이다 */ lanes?: boolean; /** 이름표를 싣기 전의 첫 인사 */ greeting?: boolean; /** 서버가 이 연결 앱을 처음 본 때 */ since: number; /** 그 컴퓨터의 이름과 상태(lib/helper-home.ts) */ home?: HelperHome; /** 이 연결 앱이 알린 것들. 다른 컴퓨터로 넘어가면 이것이 화면에 보인다 */ info: Partial<Omit<Presence, "lastSeen">>; /** bye = 끄면서 알렸다(다시 살아나지 않는다), replaced = 같은 컴퓨터에서 새로 켠 것이 자리를 이었다 */ gone?: "bye" | "replaced" };
+export type HelperDevice = { id: string; startedAt?: number | null; label?: string | null; lanes?: boolean; greeting?: boolean; home?: HelperHome | null };
+const awake = (d: Device, now: number) => !d.gone && now - d.lastSeen < ONLINE_WINDOW_MS;
 type State = { devices: Map<string, Map<string, Device>>; presence: Map<string, Presence>; queues: Map<string, HelperJob[]>; jobs: Map<string, HelperJob>; pollers: Map<string, Set<() => void>>; /** 맡긴 일이 실패한 사람: 이때까지 새로 맡기지 않는다 */ rest?: Map<string, number>; /** 끊겨 끝났는데 하다 만 답을 아직 대화에 남기지 못한 일 */ cut?: HelperJob[] };
 
 // Next가 라우트마다 모듈을 따로 묶어도 우체통은 하나여야 한다.
@@ -101,10 +103,11 @@ const state: State = ((globalThis as Record<symbol, unknown>)[globalKey] as Stat
  *   approval_web = 허락을 화면의 단추로 받는다(lib/helper-asks.ts). 그때 approval 사건에 web: true가 붙는다
  *   shape3d = 인사의 shape3d 상태와 shape3d 사건, kind가 "shape3d"인 일 (docs/SHAPE3D.md)
  *   state = 인사의 상태 한 가지(ok·login·updating). 화면의 작은 표시가 읽는다 (lib/helper-link.ts)
+ *   home = 인사의 home(컴퓨터 이름, 함께 켜기, AI 로그인)을 받고, 사람이 화면에서 누른 부탁(wish)을 응답에 싣는다 (lib/helper-home.ts)
  *   lanes = 여러 일을 함께 한다. 인사의 lanes(뒤에서 함께 할 수 있는 수, 지금 하는 일의 id)를 받고, 일하는 동안에도 인사를 받는다
  *   compile_device = 컴파일 물음(/api/helper/compile/next)에 컴퓨터 번호를 받는다
  */
-export const HELPER_FEATURES = ["activity", "approval", "approval_web", "coding", "shape3d", "device", "state", "compile_device", "lanes"] as const;
+export const HELPER_FEATURES = ["activity", "approval", "approval_web", "coding", "shape3d", "device", "state", "compile_device", "lanes", "home"] as const;
 
 /**
  * 맡긴 일은 많아야 둘이 함께 돈다. 자리는 모두 셋이고 맡긴 일은 둘까지만 차지하므로,
@@ -176,7 +179,7 @@ export function takeCutJobs(userId: string): HelperJob[] {
 export const spokenSoFar = (job: HelperJob) => job.events.map((event) => (event.type === "delta" ? event.text : "")).join("").trim();
 
 /**
- * 연결 앱이 여러 대 켜져 있을 때 누가 일을 맡는가: 가장 나중에 켠 것.
+ * 연결 앱이 여러 대 켜져 있을 때 누가 일을 맡는가: 사람이 화면에서 고른 컴퓨터, 고르지 않았거나 그 컴퓨터가 꺼져 있으면 가장 나중에 켠 것.
  * "키링으로 접속했으면 키링이 맡는다"가 되려면 나중에 켠 쪽이 이겨야 한다. 그쪽이 꺼지면(소식이 끊기면) 남은 것 중 가장 나중에 켠 것이 이어받는다.
  * 기기를 알리지 않는 옛 연결 앱은 "legacy" 한 대로 보고, 켜진 때를 모르니 가장 먼저 켠 것으로 친다.
  */
@@ -185,30 +188,73 @@ export function leadDevice(userId: string, now = Date.now()): { id: string; labe
   if (!devices) return null;
   let lead: [string, Device] | null = null;
   let online = 0;
+  const chosen = chosenComputer(userId);
+  const picked = ([id, d]: [string, Device]) => chosen !== null && keyOf(id, d.home) === chosen;
   for (const entry of devices) {
-    if (now - entry[1].lastSeen >= ONLINE_WINDOW_MS) continue;
+    if (!awake(entry[1], now)) continue;
     online++;
-    if (!lead || entry[1].startedAt > lead[1].startedAt) lead = entry;
+    if (!lead || (picked(entry) === picked(lead) ? entry[1].startedAt > lead[1].startedAt : picked(entry))) lead = entry;
   }
   return lead ? { id: lead[0], label: lead[1].label, standby: online - 1 } : null;
 }
-function seeDevice(userId: string, device: HelperDevice, now = Date.now()) {
+function seeDevice(userId: string, device: HelperDevice, info: Partial<Omit<Presence, "lastSeen">>, now = Date.now()) {
   const devices = (state.devices ??= new Map()).get(userId) ?? new Map<string, Device>();
   state.devices.set(userId, devices);
   for (const [id, d] of devices) if (now - d.lastSeen > 10 * ONLINE_WINDOW_MS) devices.delete(id);
   // 새 연결 앱의 첫 인사는 이름표가 없다. 이름표를 단 인사가 오면 같은 앱이므로 한 대로 센다(켜자마자 '2대가 켜져 있어요'로 보이지 않게)
   if (device.id !== "legacy" && devices.get("legacy")?.greeting) devices.delete("legacy");
   const before = devices.get(device.id);
+  // 껐다고 알린 연결 앱은 그 앞에 붙들고 있던 인사가 뒤늦게 끝나도 다시 살아나지 않는다. 자리를 내준 것은 새 인사를 해야 산다
+  if (before?.gone === "bye" || (before?.gone && !Object.keys(info).length)) return;
   const startedAt = before?.startedAt ?? Math.min(now, Math.max(0, Number(device.startedAt) || 0));
-  devices.set(device.id, { startedAt, lastSeen: now, label: device.label ?? before?.label ?? null, lanes: device.lanes ?? before?.lanes, greeting: device.greeting ?? before?.greeting });
+  devices.set(device.id, { startedAt, lastSeen: now, label: device.label ?? before?.label ?? null, lanes: device.lanes ?? before?.lanes, greeting: device.greeting ?? before?.greeting, since: before?.since ?? now, home: device.home ?? before?.home, info: { ...before?.info, ...Object.fromEntries(Object.entries(info).filter(([, value]) => value != null)) }, ...(device.home?.bye ? { gone: "bye" as const } : {}) });
+  // 같은 컴퓨터에서 껐다 켠 것이다: 방금 꺼진 앞의 것을 '다른 한 대'로 세지 않는다
+  if (device.home) for (const [id, d] of devices) if (id !== device.id && d.home?.id === device.home.id && !d.gone && d.startedAt <= startedAt) d.gone = "replaced";
+  if (!devices.get(device.id)!.greeting) noteComputer(userId, computerOf(device.id, devices.get(device.id)!), now, versionAtLeast);
 }
+const computerOf = (id: string, d: Device): Computer => ({ key: keyOf(id, d.home), name: nameOf(d.label, d.home), version: d.info.version ?? null });
+/** 맡은 컴퓨터가 바뀌었으면 화면에 보이는 모델·버전·권한도 그 컴퓨터의 것으로 바꾼다. 앞 컴퓨터의 상태를 새 컴퓨터의 것으로 보이지 않게 */
+function settleLead(userId: string, now = Date.now()) {
+  const devices = state.devices?.get(userId), lead = leadDevice(userId, now);
+  const device = lead && devices?.get(lead.id);
+  if (!lead || !device || device.greeting) return;
+  noteLead(userId, { ...computerOf(lead.id, device), since: device.since }, (key) => [...devices!].some(([id, d]) => awake(d, now) && keyOf(id, d.home) === key));
+  const p = state.presence.get(userId);
+  if (p?.device && p.device !== lead.id && Object.keys(device.info).length) state.presence.set(userId, { model: null, version: null, account: null, models: [], coding: null, shape3d: null, state: null, lanes: 0, ...device.info, lastSeen: device.lastSeen, device: lead.id });
+}
+/** 켜져 있는 컴퓨터들과 지금 맡은 컴퓨터. 꺼져 있으면 마지막에 쓰던 컴퓨터를 online: false로 준다 */
+export function helperPlaces(userId: string, now = Date.now()) {
+  settleLead(userId, now);
+  const lead = leadDevice(userId, now), devices = [...(state.devices?.get(userId) ?? [])].filter(([, d]) => awake(d, now) && !d.greeting);
+  const { last, seen, chosen, ...notes } = placesOf(userId, now);
+  const on = devices.map(([id, d]) => ({ ...computerOf(id, d), online: true, current: id === lead?.id, home: !!d.home, autostart: d.home?.autostart ?? null, ai: d.home?.ai ?? null, installed: d.home?.installed ?? null }));
+  const current = on.find((c) => c.current) ?? null;
+  const computers = [...on, ...seen.filter((c) => !on.some((o) => o.key === c.key)).map((c) => ({ ...c, online: false, current: false, home: false, autostart: null, ai: null, installed: null }))];
+  return { computer: current ?? computers.find((c) => c.key === last?.key) ?? null, computers, chosen: chosen !== null && computers.some((c) => c.key === chosen) ? chosen : null, ...notes };
+}
+/** 부탁을 받을 수 있는 컴퓨터인가. 켜져 있고, 부탁을 아는 연결 앱(0.7.0부터)이어야 한다. key가 없으면 지금 맡은 컴퓨터 */
+export function wishTarget(userId: string, key?: string | null): { key: string } | "off" | "old" {
+  const { computers } = helperPlaces(userId);
+  const target = computers.find((c) => c.online && (key ? c.key === key : c.current));
+  return !target ? "off" : target.home ? { key: target.key } : "old";
+}
+const keyOfDevice = (userId: string, deviceId: string) => keyOf(deviceId, state.devices?.get(userId)?.get(deviceId)?.home);
+/** 인사를 얼마나 붙들까. 부탁을 막 건넨 컴퓨터는 짧게 */
+export const pollWait = (userId: string, deviceId: string) => (justAsked(userId, keyOfDevice(userId, deviceId)) ? 3000 : POLL_WAIT_MS);
+/** 고른 컴퓨터가 바뀌었거나 부탁이 왔다: 붙들고 있던 인사를 깨운다 */
+export function nudgeHelpers(userId: string) { settleLead(userId); wakePollers(userId); }
 /** 이 연결 앱이 지금 일을 맡는 쪽인가 */
 export const isLead = (userId: string, deviceId: string) => leadDevice(userId)?.id === deviceId;
 
 export function touchHelper(userId: string, info: Partial<Omit<Presence, "lastSeen">> = {}, device?: HelperDevice) {
   // 기다리는 쪽(맡지 않은 연결 앱)의 인사는 그 기기가 살아 있다는 것만 적는다. 화면에 보이는 모델·버전은 맡은 쪽의 것이다.
   const seenBefore = device ? state.devices?.get(userId)?.get(device.id)?.lastSeen ?? null : null;
-  if (device) { seeDevice(userId, device); if (!isLead(userId, device.id)) return; }
+  if (device) {
+    seeDevice(userId, device, info);
+    settleLead(userId);
+    if (device.home?.bye) { endJobsOf(userId, device.id); wakePollers(userId); }
+    if (!isLead(userId, device.id)) return;
+  }
   const before = state.presence.get(userId);
   // 연결 앱이 새로 켜졌으면(이름표는 켤 때마다 새로 만든다) 앞의 연결 앱의 상태를 물려받지 않는다: 다시 로그인하고 켰을 수 있다.
   // 이름표가 없는 옛 연결 앱은 늘 "legacy"라서, 소식이 끊겼다가 다시 온 것을 새로 켠 것으로 본다.
@@ -222,20 +268,24 @@ export function helperLanes(userId: string): number {
 }
 
 /** 화면의 상태 표시가 쓰는 것: 연결 앱이 알린 상태와 마지막으로 소식이 온 때. 한 번도 못 봤으면(서버가 막 켜짐) seenAt은 null */
-export function helperSeen(userId: string): { state: HelperState | null; seenAt: number | null } {
+export function helperSeen(userId: string): { state: HelperState | null; seenAt: number | null; stopped?: boolean } {
   const p = state.presence.get(userId);
-  const devices = [...(state.devices?.get(userId)?.values() ?? [])].map((d) => d.lastSeen);
-  const seenAt = Math.max(p?.lastSeen ?? 0, ...devices);
-  return { state: p?.state ?? null, seenAt: seenAt > 0 ? seenAt : null };
+  const devices = [...(state.devices?.get(userId)?.values() ?? [])];
+  const seenAt = Math.max(p?.lastSeen ?? 0, ...devices.map((d) => d.lastSeen));
+  // 사람이 껐다: 다시 이어지기를 기다리지 않고 바로 '꺼짐'으로 보인다
+  const stopped = devices.length > 0 && devices.every((d) => d.gone) && devices.some((d) => d.gone === "bye");
+  return { state: p?.state ?? null, seenAt: seenAt > 0 ? seenAt : null, ...(stopped ? { stopped } : {}) };
 }
 
 export function helperStatus(userId: string, now = Date.now()): { online: boolean; model: string | null; version: string | null; account: string | null; models: HelperModel[]; coding: CodingState | null; shape3d: Shape3dStatus | null; device: string | null; standby: number } {
+  settleLead(userId, now);
   const p = state.presence.get(userId);
   const lead = leadDevice(userId, now);
+  const goneOf = (id?: string) => !!id && !!state.devices?.get(userId)?.get(id)?.gone;
   // 답을 만드는 동안 연결 앱은 인사를 하지 않고, 오래 걸리는 일에서는 몇 분씩 조용하다.
   // 45초만 세면 일하는 중에 '꺼져 있어요'로 바뀌고 입력창이 사라진다. 맡은 일이 있는 동안은 더 기다린다.
-  const working = !!p && [...state.jobs.values()].some((job) => job.userId === userId && !!job.deviceId && !job.finished && now - job.lastEventAt < WORKING_WINDOW_MS);
-  return { online: (!!p && now - p.lastSeen < ONLINE_WINDOW_MS) || (!!p && !!lead) || working, model: p?.model ?? null, version: p?.version ?? null, account: p?.account ?? null, models: p?.models ?? [], coding: p?.coding ?? null, shape3d: p?.shape3d ?? null, device: lead?.label ?? null, standby: lead?.standby ?? 0 };
+  const working = !!p && [...state.jobs.values()].some((job) => job.userId === userId && !!job.deviceId && !goneOf(job.deviceId) && !job.finished && now - job.lastEventAt < WORKING_WINDOW_MS);
+  return { online: (!!p && !goneOf(p.device) && now - p.lastSeen < ONLINE_WINDOW_MS) || (!!p && !!lead) || working, model: p?.model ?? null, version: p?.version ?? null, account: p?.account ?? null, models: p?.models ?? [], coding: p?.coding ?? null, shape3d: p?.shape3d ?? null, device: lead?.label ?? null, standby: lead?.standby ?? 0 };
 }
 
 export class RelayError extends Error {
@@ -333,7 +383,7 @@ export function versionAtLeast(version: string | null | undefined, need: string)
 // 연결 앱의 최신 버전. 연결 앱은 내 컴퓨터에서 도는 프로그램이라 서버를 배포해도 저절로 새것이 되지 않는다.
 // 옛 연결 앱은 사진을 버리고 링크를 열지 못하면서도 화면에는 그냥 '연결됨'으로 보였다. 최신 버전을 알아야 화면이 알려 줄 수 있다.
 // 연결 앱 저장소(공개)의 package.json에서 읽고 10분 동안 기억한다. 읽지 못하면 아래 값(이 서버가 아는 가장 낮은 권장 버전)을 쓴다.
-export const HELPER_KNOWN_VERSION = "0.6.3";
+export const HELPER_KNOWN_VERSION = "0.7.0";
 const LATEST_URL = "https://raw.githubusercontent.com/1dyne/dalgrak-helper/main/package.json";
 const latest = { version: HELPER_KNOWN_VERSION, at: 0, loading: false };
 /** 지금 아는 최신 버전을 바로 돌려주고, 오래됐으면 뒤에서 다시 읽는다 (요청을 기다리게 하지 않는다) */
@@ -424,7 +474,7 @@ function held(job: HelperJob, now = Date.now()): boolean {
   if (job.finished || job.claimedAt == null || job.server) return false;
   const device = job.deviceId ? state.devices?.get(job.userId)?.get(job.deviceId) : null;
   if (!device) return now - job.lastEventAt < WORKING_WINDOW_MS;
-  return now - device.lastSeen < ONLINE_WINDOW_MS || (!device.lanes && now - job.lastEventAt < WORKING_WINDOW_MS);
+  return awake(device, now) || (!device.lanes && !device.gone && now - job.lastEventAt < WORKING_WINDOW_MS);
 }
 /** 이 일을 지금 건네도 되는가 */
 function hasRoom(job: HelperJob, lanes: number): boolean {
@@ -458,7 +508,9 @@ export function syncRunning(userId: string, deviceId: string, running: string[],
     const mine = job.deviceId === deviceId;
     const gone = !!job.deviceId && !mine && !!state.devices?.get(userId)?.get(job.deviceId)?.lanes && !held(job, now);
     if (!mine && !gone) continue;
-    if (mine && !job.requeued && !job.shape3d && job.events.length === (job.eventsAtClaim ?? 0)) {
+    // 같은 컴퓨터에서 막 다시 켜진 것이면, 꺼진 앞의 것이 붙들고 있던 인사가 받아 간 말도 다시 줄에 세운다(아무도 받지 못했다)
+    const replaced = !!job.deviceId && state.devices?.get(userId)?.get(job.deviceId)?.gone === "replaced";
+    if ((mine || replaced) && !job.requeued && !job.shape3d && job.events.length === (job.eventsAtClaim ?? 0)) {
       job.requeued = true; job.claimedAt = null; delete job.deviceId; job.lastEventAt = now;
       state.queues.set(userId, [job, ...(state.queues.get(userId) ?? [])]);
       continue;
@@ -467,6 +519,12 @@ export function syncRunning(userId: string, deviceId: string, running: string[],
       ? { type: "shape3d", state: "failed", code: "tool_error", note: "연결 앱이 다시 켜져서 하던 일이 끊겼어요." }
       : { type: "error", code: "helper_lost", message: "연결 앱이 다시 켜져서 하던 일이 끊겼어요. 다시 보내 주세요." });
   }
+}
+
+/** 연결 앱이 꺼졌다고 알렸다. 하던 일을 기다리게 두지 않고 끝낸다(하다 만 답은 lib/turn-save.ts가 남긴다) */
+function endJobsOf(userId: string, deviceId: string) {
+  for (const job of [...state.jobs.values()]) if (job.userId === userId && job.deviceId === deviceId && !job.finished && job.claimedAt != null)
+    finish(job, job.shape3d ? { type: "shape3d", state: "failed", code: "tool_error", note: "연결 앱이 꺼져서 멈췄어요." } : { type: "error", code: "helper_lost", message: "연결 앱이 꺼져서 하던 일이 끊겼어요. 다시 켜고 보내 주세요." });
 }
 
 /**
@@ -488,13 +546,16 @@ export async function claimJob(userId: string, waitMs = POLL_WAIT_MS, deviceId?:
     return job;
   };
   const ready = take();
-  if (ready || waitMs <= 0) return ready;
+  // 사람이 누른 부탁이 있으면 붙들지 않는다. 빈손으로 돌려보내며 부탁을 싣는다(poll 라우트)
+  const asked = () => !!deviceId && hasWish(userId, keyOfDevice(userId, deviceId));
+  const gone = () => !!deviceId && state.devices?.get(userId)?.get(deviceId)?.gone === "bye";
+  if (ready || waitMs <= 0 || asked()) return ready;
   return new Promise((resolve) => {
     const pollers = state.pollers.get(userId) ?? new Set();
     state.pollers.set(userId, pollers);
     const end = (job: HelperJob | null) => { clearTimeout(timer); pollers.delete(wake); resolve(job); };
     // 깨어났는데 건넬 것이 없으면(자리가 없거나 다른 쪽이 먼저 가져감) 남은 시간을 마저 기다린다
-    const wake = () => { const job = take(); if (job) end(job); };
+    const wake = () => { const job = take(); if (job || asked() || gone()) end(job); };
     const timer = setTimeout(() => end(take()), waitMs);
     pollers.add(wake);
   });
@@ -575,7 +636,7 @@ export async function readJobEvents(jobId: string, userId: string, from: number,
 }
 
 export function resetHelperRelay() {
-  carried.clear(); state.devices?.clear(); state.presence.clear(); state.queues.clear(); state.jobs.clear(); state.pollers.clear(); state.rest?.clear(); state.cut = [];
+  carried.clear(); state.devices?.clear(); state.presence.clear(); state.queues.clear(); state.jobs.clear(); state.pollers.clear(); state.rest?.clear(); state.cut = []; resetHelperHome();
 }
 
 /** 지금 누군가 맡아서 답하고 있는 턴(연결 앱이 가져갔거나 서버가 답하는 중). 줄에서 기다리는 일은 아직 '일하는 중'이 아니다 */

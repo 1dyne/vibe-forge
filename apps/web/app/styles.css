@@ -520,7 +520,7 @@ tr.is-new{animation-name:new-flash-row}
 .chat-message .helper-live-age{margin:2px 0 0;font-size:11px;color:#8a938c}
 .helper-work{margin:8px 0 0;border:1px solid #dbe3dd;border-radius:9px;background:#f8faf8;font-size:12px;line-height:1.6;max-width:100%;min-width:0}.helper-work summary{cursor:pointer;padding:8px 11px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}.helper-work summary b{color:#33423a}.helper-work summary span{color:#6f7d75}.helper-work section{padding:2px 11px 8px;border-top:1px solid #e6ece7;min-width:0}.helper-work h4{margin:8px 0 3px;font-size:12px;color:#33423a}.helper-work h4 small{font-weight:400;color:#8a938c;margin-left:4px}.helper-work ul{margin:0;padding-left:16px;max-height:220px;overflow:auto}.helper-work li{overflow-wrap:anywhere;word-break:break-word}.helper-work code{font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all}.helper-work p{margin:0;color:#6f7d75}.helper-work li em{font-style:normal;font-weight:600;color:#2f7a55;margin-right:3px}.helper-work li.fail em{color:#a65a36}
 .helper-coding{margin:6px 2px 0;font-size:11px;color:#8a938c;line-height:1.5;overflow-wrap:anywhere}.helper-coding b{color:#55635a}.helper-coding.coding-on b{color:#2f7a55}.helper-coding.coding-off b{color:#a65a36}
-@media(max-width:540px){.helper-coding span{display:none}}
+@media(max-width:540px){.helper-coding>span:not(.link-chip):not(.helper-computer){display:none}}
 
 /* 그대로 만들기: 원작과 출처 화면, 올린 외형 파일 화면 */
 .ref-view,.uploads-view{display:grid;gap:14px;min-width:0;font-size:13px;line-height:1.55}

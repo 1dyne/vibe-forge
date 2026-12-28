@@ -22,9 +22,10 @@ export const UPDATING_WINDOW_MS = 3 * 60_000;
 /** 서버가 막 다시 켜져 기억이 없을 때: 로그인 열쇠가 이만큼 안에 쓰였으면 곧 다시 올 것으로 본다(열쇠 사용 기록은 10분마다 적힌다) */
 export const GRANT_RECENT_MS = 15 * 60_000;
 
-export function helperLink(input: { online: boolean; state: HelperState | null; seenAt: number | null; linkedAt: string | null; grantUsedAt: string | null; now?: number }): HelperLink {
+export function helperLink(input: { online: boolean; state: HelperState | null; seenAt: number | null; linkedAt: string | null; grantUsedAt: string | null; /** 사람이 껐다(연결 앱이 끄면서 알렸다) */ stopped?: boolean; now?: number }): HelperLink {
   const now = input.now ?? Date.now();
   if (input.online) return input.state === "login" ? "login" : "connected";
+  if (input.stopped) return "off";
   const quiet = input.seenAt == null ? null : now - input.seenAt;
   if (input.state === "updating" && quiet != null && quiet < UPDATING_WINDOW_MS) return "updating";
   if (quiet != null && quiet < RECONNECT_WINDOW_MS) return "reconnecting";
@@ -58,7 +59,7 @@ export type LinkView = {
   tone: "ok" | "wait" | "act" | "off";
   /** 사람이 할 한 가지. 없으면 저절로 풀린다 */
   fix: string | null;
-  /** 단추. setup = 설치·켜는 법 열기 */
+  /** 단추. setup = 켜기(app/helper-power.tsx), 켤 수 없는 자리에서는 설치·켜는 법 열기 */
   action: { label: string; do: "setup" } | null;
 };
 
@@ -67,6 +68,6 @@ export const LINK_VIEW: Record<HelperLink, LinkView> = {
   reconnecting: { label: "다시 연결 중", tone: "wait", fix: null, action: null },
   updating: { label: "업데이트 중", tone: "wait", fix: null, action: null },
   login: { label: "로그인 필요", tone: "act", fix: "컴퓨터에서 AI에 다시 로그인해 주세요.", action: null },
-  off: { label: "꺼짐", tone: "off", fix: "컴퓨터를 켜면 저절로 이어져요.", action: { label: "다시 설치", do: "setup" } },
+  off: { label: "꺼짐", tone: "off", fix: null, action: { label: "켜기", do: "setup" } },
   none: { label: "연결 안 함", tone: "off", fix: null, action: { label: "연결", do: "setup" } }
 };

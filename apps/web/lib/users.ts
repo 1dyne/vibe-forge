@@ -47,6 +47,8 @@ export type ForgeUser = {
   aiPath?: "web" | "own";
   // 연결 앱이 켜져 있어도 웹 안의 AI가 답한다. 사람이 "달그락 AI로 받기"를 눌렀거나 설정에서 골랐을 때만 있다. 없으면 예전 그대로.
   webFirst?: boolean;
+  // 연결 앱을 여러 컴퓨터에 깔았을 때 사람이 고른 컴퓨터의 번호(lib/helper-home.ts). 없으면 가장 나중에 켠 컴퓨터가 답한다
+  helperHome?: string;
   // 웹 안의 AI 잔액과 쓴 줄(lib/web-ai/credit.ts). 가입할 때 시작 한도를 한 번 넣는다.
   credit?: AiCredit;
   // 요금제: 달마다 넣는 제공분, 이번 달에 쓴 금액, 스스로 정한 한도(lib/web-ai/plan-core.ts). 없으면 무료.

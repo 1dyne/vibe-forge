@@ -12,9 +12,9 @@ import { LiveProgress } from "./turn-progress";
 /** 연결 앱의 코딩 권한 상태를 한 줄로 */
 export function codingLine(coding: "on" | "off" | "ask" | null | undefined): { label: string; tail: string } {
   if (coding === "on") return { label: "켜짐", tail: "내 컴퓨터의 프로젝트 작업 폴더에서 코드를 만들고 돌려요" };
-  if (coding === "off") return { label: "꺼짐", tail: "대화와 설계만 해요. 켜는 것은 연결 앱에서만 해요 (dalgrak-helper coding on)" };
+  if (coding === "off") return { label: "꺼짐", tail: "대화와 설계만 해요" };
   if (coding === "ask") return { label: "아직 안 물음", tail: "처음 코드 작업 때 한 번 물어요" };
-  return { label: "확인하지 못함", tail: "이 연결 앱은 상태를 알려 주지 않아요. 연결 앱 창에서 볼 수 있어요" };
+  return { label: "확인하지 못함", tail: "옛 연결 앱이라 볼 수 없어요" };
 }
 
 const ago = (ms: number) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}초 전` : `${Math.floor(s / 60)}분 전`; };
