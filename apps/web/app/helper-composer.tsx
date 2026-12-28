@@ -313,6 +313,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     const turnId = again ? again.turnId : newTurnId();
     setFailed(null);
     const hadProject = !!project;
+    if (compact) box.current?.blur(); // 휴대폰: 보내면 키보드를 내려 답이 보이게
     setBusy(true); setError(null);
     const startedAt = Date.now();
     onLive({ turnId, user: message, text: "", step: `${speaker}에게 전하는 중`, lastAt: startedAt, startedAt, progress: emptyProgress("send") });
@@ -452,7 +453,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
         ? <p className="helper-coding" role="status">새 버전({status.helperLatest})으로 곧 바뀌어요.</p>
         : <p className="helper-outdated" role="status"><b>연결 앱이 옛 버전이에요 ({status.version ?? "알 수 없음"} → {status.helperLatest}).</b> 사진이나 참고 링크를 못 볼 수 있어요. <button type="button" className="link-button" onClick={() => setTerminal(HELPER_COMMAND)}>다시 설치</button></p>)}
       {foldExtras(<>
-        {(() => { const note = missingProviderNote(status.online && status.path !== "server", models, status.model); return note ? <details className="helper-providers"><summary>{PROVIDER_LABEL[providersIn(models, status.model)[0]]}만 보여요 · 다른 AI도 쓰려면</summary><p>{note}</p></details> : null; })()}
+        {(() => { const note = missingProviderNote(status.online && status.path !== "server", models, status.model); return note ? compact ? <p className="helper-coding">{note}</p> : <details className="helper-providers"><summary>{PROVIDER_LABEL[providersIn(models, status.model)[0]]}만 보여요 · 다른 AI도 쓰려면</summary><p>{note}</p></details> : null; })()}
         {status.online && !(compact && needsLogin) && <p className="helper-coding"><HelperLinkChip link={status.link ?? "connected"} hideWhenNone />{status.version && <span title="내 컴퓨터에서 돌고 있는 연결 앱의 버전이에요."> {status.version}</span>}</p>}
         {status.online && (status.standby ?? 0) > 0 && <p className="helper-coding" title="가장 나중에 켠 연결 앱이 일을 맡아요. 다른 컴퓨터로 받으려면 그 컴퓨터의 연결 앱을 껐다 켜 주세요.">연결 앱 {(status.standby ?? 0) + 1}대가 켜져 있어요 · 지금은 {status.device ?? "나중에 켠 쪽"}에서 받아요</p>}
         {/* 연결 앱이 있는데 사람이 달그락 AI를 골라 두었다: 돌아오는 단추 하나. 자동 진행은 내 AI로만 하므로 그동안 쉰다(lib/dispatcher.ts) */}

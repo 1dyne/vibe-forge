@@ -24,11 +24,14 @@ export function useKeyboard(on: boolean): boolean {
     const view = window.visualViewport;
     if (!on || !view) { setUp(false); return; }
     const root = document.documentElement;
+    let shown = false;
     const read = () => {
-      const typing = !!document.activeElement?.matches("textarea,input,select,[contenteditable=true]");
+      // 한번 올라온 키보드는 화면이 다시 커질 때까지 올라온 것으로 본다(단추로 초점이 옮겨 가도 자리가 튀지 않게)
+      const typing = shown || !!document.activeElement?.matches("textarea,input,select,[contenteditable=true]");
       const seen = keyboardView({ inner: window.innerHeight, height: view.height, top: view.offsetTop, scale: view.scale, typing });
       if (seen) { root.style.setProperty("--vvh", `${seen.height}px`); root.style.setProperty("--vvt", `${seen.top}px`); }
-      setUp(!!seen);
+      shown = !!seen;
+      setUp(shown);
     };
     read();
     view.addEventListener("resize", read); view.addEventListener("scroll", read);

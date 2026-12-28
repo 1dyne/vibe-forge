@@ -263,7 +263,7 @@
 .tab-cta.in-flow{padding:4px 0 10px}
 .go-chips svg{flex:none}
 .forge-app .go-chips button{display:inline-flex;align-items:center;gap:6px;border:0;background:color-mix(in srgb,var(--mint) 26%,var(--paper));color:var(--mint-ink);font-size:13px;font-weight:600;box-shadow:none}
-.forge-app .tab-primary.is-safety{background:#fff3d6;color:#7a4d00}
+.forge-app .tab-primary.is-safety,.forge-app .tab-primary.is-safety:hover:not(:disabled){background:#fff3d6;color:#7a4d00}
 @container chat (max-width:859.98px){
   .tab-body.chat-closed:not(.no-tabs) .chat-scroll{display:none}
   .tab-body.chat-open:not(.no-tabs) .tab-side{display:none}
@@ -271,9 +271,11 @@
   .tab-bar button.is-on.is-rest{background:transparent;box-shadow:inset 0 0 0 1.5px var(--mint)}
 
   /* 붙는 단추: 까닭·값은 왼쪽, 단추는 오른쪽 한 줄 */
-  .tab-cta.is-pinned{display:grid;grid-template-columns:minmax(0,1fr) minmax(50%,auto);gap:0 10px;align-items:center;padding:6px 10px 0}
-  .tab-cta.is-pinned .primary-why{grid-column:1;margin:0;text-align:left;font-size:12.5px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-  .tab-cta.is-pinned .primary-why+.primary-why{-webkit-line-clamp:1}
+  .tab-cta.is-pinned{display:grid;grid-template-columns:minmax(0,1fr) minmax(38%,auto);gap:0 10px;align-items:center;padding:6px 10px 0}
+  .tab-cta.is-pinned .primary-why{grid-column:1;margin:0;text-align:left;font-size:11.5px;line-height:15px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .tab-cta.is-pinned .primary-why:only-of-type{grid-row:1/span 2}
+  .tab-cta.is-pinned:has(.primary-why+.primary-why) .primary-why:first-child{-webkit-line-clamp:1}
+  .tab-cta.is-pinned .primary-why+.primary-why{-webkit-line-clamp:2}
   .forge-app .tab-cta.is-pinned .tab-primary{grid-column:2;grid-row:1/span 2;min-height:46px;font-size:15px}
   .forge-app .tab-cta.is-pinned:not(:has(.primary-why)) .tab-primary{grid-column:1/-1}
 
@@ -291,11 +293,11 @@
   .tab-body:not(.no-tabs) .composer .attach-wrap{grid-column:1;grid-row:10;margin:0}
   .forge-app .tab-body:not(.no-tabs) .composer>textarea{grid-column:2;grid-row:10;height:44px;min-height:44px;max-height:28dvh;margin:0;padding:11px 2px;font-size:16px;line-height:22px;field-sizing:content}
   .tab-body:not(.no-tabs) .composer>textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .tab-body:not(.no-tabs) .composer .send{grid-column:3;grid-row:10}
+  .forge-app .tab-body:not(.no-tabs) .composer .send{grid-column:3;grid-row:10;margin:0}
   .forge-app .tab-body:not(.no-tabs) .composer button.attach{border:0;background:transparent}
   /* 잔액·값, 모델, 연결 앱(접은 한 줄)은 쓰기 시작하면 한 줄로 나온다 */
   .tab-body:not(.no-tabs) .composer :is(.composer-hint,.model-select,.composer-more){display:none}
-  .tab-body:not(.no-tabs) .composer:is(:focus-within,:has(textarea:not(:placeholder-shown)),:has(.composer-more[open])) :is(.composer-hint,.model-select){display:block;grid-column:1/3;grid-row:11;justify-self:start;max-width:100%;margin:0;padding:0 12px;min-height:36px;line-height:36px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+  .tab-body:not(.no-tabs) .composer:is(:focus-within,:has(textarea:not(:placeholder-shown)),:has(.composer-more[open])) :is(.composer-hint,.model-select){display:block;grid-column:1/3;grid-row:11;justify-self:start;align-self:start;max-width:100%;margin:0;padding:0 12px;min-height:36px;line-height:36px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
   .forge-app .tab-body:not(.no-tabs) .composer .composer-tools:has(.model-select) .composer-hint,.forge-app .tab-body:not(.no-tabs) .composer .composer-hint~.composer-hint{display:none}
   .tab-body:not(.no-tabs) .composer:is(:focus-within,:has(textarea:not(:placeholder-shown)),:has(.composer-more[open]))>.composer-more{display:block;grid-column:1/-1;grid-row:11;margin:0;padding:0;border:0;background:none;font-size:12.5px;pointer-events:none}
   .composer-more>*{pointer-events:auto}

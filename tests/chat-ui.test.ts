@@ -213,7 +213,8 @@ describe("분석은 설계 정리에 그리고, 대화에는 칩만 둔다 (저�
     const source = await readFile(path.join(__dirname, "..", "apps", "web", "app", "project-workspace.tsx"), "utf8");
     expect(source).not.toContain("AnalysisChatCard");
     expect(source).toContain("설계 정리가 바뀌었어요");
-    expect(source).toContain("openDoc(c.section)");
+    expect(source).toContain("goChips(changedHere)"); // 답 아래의 단추(lib/narrow.ts의 goTargets)가 바뀐 구역으로 데려간다
+    expect(source).toContain("openDoc(g.section)");
   });
 
   it("분석을 저장한 도구가 대장의 말에 분석 사본을 붙인다. 그 말에는 비율을 글로 적지 않는다 (세 경로가 같은 도구를 쓴다)", async () => {
