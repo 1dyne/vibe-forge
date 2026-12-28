@@ -85,7 +85,7 @@ try {
     await wide.getByText("컴파일은 HW 달그락에게 맡겼어요").first().waitFor({ timeout: 20_000 }); console.log(`• 컴파일을 물은 뒤 '맡겼어요'까지 ${Date.now() - handFrom}ms`); await shot(wide, "1440-1d-handed");
     must((await project()).board.cards.some((c) => c.owner === "hw" && c.turn === "agent"), "넘긴 일은 HW의 카드"); await until("맡긴 답 끝", async () => !(await (await web("/api/helper/status")).json()).turns.length);
     await phone.locator(".composer-area textarea").first().fill(Q); const from = Date.now(); await phone.getByRole("button", { name: "메시지 보내기" }).click();
-    await phone.getByText("모터 선은 12cm로").first().waitFor({ timeout: 20_000 }); console.log(`• 물은 뒤 화면의 첫마디까지 ${Date.now() - from}ms`); await shot(phone, "390-2-answering");
+    await phone.getByText("모터 선은 12cm로").first().waitFor({ timeout: 20_000 }); must(await phone.locator(".tp-now").count() === 1 && !(await project()).messages.some((m) => m.text.includes("여유를 둔 길이예요")), "직접 쓴 말에도 답이 흐르는 동안 보임"); console.log(`• 물은 뒤 화면의 첫마디까지 ${Date.now() - from}ms`); await shot(phone, "390-2-answering");
     // 다른 기기: 새로 고치지 않아도 같은 턴이 보인다
     await wide.getByText("모터 선은 12cm로").first().waitFor({ timeout: 20_000 }); must(true, "다른 기기에도 같은 답이 보임"); await shot(wide, "1440-2-joined");
     const order = (page) => page.evaluate((q) => { const text = document.querySelector(".chat-scroll")?.innerText ?? ""; return { ask: text.indexOf(q), answer: text.indexOf("모터 선은 12cm로"), over: document.documentElement.scrollWidth - innerWidth }; }, Q);
