@@ -64,7 +64,7 @@ describe("만들기 가이드: 자리 나누기", () => {
     // 끝에 조금 남은 일로 자리를 새로 열지 않는다: 마지막 자리가 '써 보기' 하나뿐이지 않다
     expect(guide.sessions.at(-1)!.stepIds.length).toBeGreaterThan(1);
     // 전원 줄이 둘이면 합선 확인은 한 줄에 한 쌍씩 짚는다
-    expect(guide.steps.find((s) => s.id === "check:short")!.lines).toEqual(["전원을 다 빼고, 삐 소리 모드로 3V3과 GND를 짚어요.", "BAT와 GND도 짚어요."]);
+    expect(guide.steps.find((s) => s.id === "check:short")!.lines).toEqual(["전원을 다 빼고, 삐 소리 모드로 3V3과 GND를 짚어요.", "뒷면 BAT+와 GND도 짚어요."]);
   });
 
   it("납땜 도구가 없으면 납땜은 메이커스페이스에서, 집에 프린터가 있고 도구도 있으면 집에서 한다", () => {

@@ -1,5 +1,5 @@
 import { findCard, type PartCard } from "../parts/catalog";
-import { resolvePin } from "../parts/rules";
+import { backPadOf, resolvePin } from "../parts/rules";
 import { fixTypos } from "../typos";
 import { josa } from "../josa";
 import { polite, rename } from "../polite";
@@ -1422,12 +1422,15 @@ export function useOrderProblems(steps: GuideStep[], wearable: boolean): Array<{
 export function generateSteps(project: P, jobs: PrintJob[], printWhere: "makerspace" | "home" | "service" | "none", practice = false): GeneratedSteps {
   return batteryPads(project, stepsOf(project, jobs, printWhere, practice));
 }
-/** 전지 자리가 보드 뒷면에 있는 보드(부품 카드에 그렇게 적힌 것): 앞면에서 찾지 않게 글에 적는다 */
+/** 전지 자리가 보드 뒷면에 있는 보드(부품 카드의 backPads): 앞면에서 찾지 않게 글에 뒷면이라고 적고, 극성을 BAT+ · BAT−로 부른다. 장치가 여럿이면 두 번 지나가도 한 번만 적힌다 */
 function batteryPads(project: P, made: GeneratedSteps): GeneratedSteps {
-  const back = new Set((project.build?.blueprint.components ?? []).filter((c) => findCard(c.catalogId)?.warnings.some((w) => /뒷면 BAT 패드/.test(w))).map((c) => c.ref));
-  if (!back.size) return made;
-  const say = (text: string) => text.replace(/의 '(BAT[+-]?)'/g, " 뒷면의 '$1'").replace(/→ (BAT)/g, "→ 뒷면 $1");
-  return { ...made, steps: made.steps.map((s) => (s.connections.some((c) => [c.from, c.to].some((p) => back.has(p.ref) && /^BAT[+-]?$/.test(p.pin))) ? { ...s, action: say(s.action), ...(s.lines ? { lines: s.lines.map(say) } : {}) } : s)) };
+  const cards = new Map((project.build?.blueprint.components ?? []).map((c) => [c.ref, findCard(c.catalogId)]));
+  if (![...cards.values()].some((c) => c?.backPads)) return made;
+  const name = (sign: string) => (sign === "-" ? "BAT−" : "BAT+");
+  const say = (text: string) => text.replace(/(?<!뒷면)의 'BAT([+-]?)'/g, (_, x: string) => ` 뒷면의 '${name(x)}'`).replace(/→ BAT(?![+−])(-?)/g, (_, x: string) => `→ 뒷면 ${name(x)}`)
+    .replace(/^BAT(?![+−])(-?)(?=, [+-]극)/, (_, x: string) => name(x)).replace(/(?<!뒷면 )BAT와 GND/g, "뒷면 BAT+와 GND");
+  const onPad = (p: GuidePin) => !!backPadOf(cards.get(p.ref), p.pin);
+  return { ...made, steps: made.steps.map((s) => (s.connections.some((c) => onPad(c.from) || onPad(c.to)) || s.check?.probes.some((x) => onPad(x.a) || onPad(x.b)) ? { ...s, action: say(s.action), mistake: say(s.mistake), ...(s.lines ? { lines: s.lines.map(say) } : {}) } : s)) };
 }
 function stepsOf(project: P, jobs: PrintJob[], printWhere: "makerspace" | "home" | "service" | "none", practice: boolean): GeneratedSteps {
   const devices = perDevice(project);

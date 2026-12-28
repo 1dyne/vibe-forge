@@ -20,6 +20,8 @@ describe("만들기 단계 ↔ 3D 장면", () => {
       expect(wiring.length).toBeGreaterThan(0);
       for (const step of wiring) {
         const s = scene.steps[step.id];
+        // 보드 뒷면의 전지 자리: 앞면 책상이 아니라 뒤집은 보드에 그린다
+        if (step.connections.every((c) => /^BAT/.test(c.from.pin) || /^BAT/.test(c.to.pin))) { expect(s.bench).toBeNull(); expect(s.stage!.items.map((i) => i.id)).toContain("part:board-back"); continue; }
         expect(s.kind).toBe("wiring");
         expect(s.bench).not.toBeNull();
         const want = step.connections.map((c) => ends(`${c.from.ref}.${c.from.pin}`, `${c.to.ref}.${c.to.pin}`)).sort();
