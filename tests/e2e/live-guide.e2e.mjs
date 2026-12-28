@@ -17,7 +17,7 @@ try {
   const { chromium } = createRequire(import.meta.url)("playwright"); browser = await chromium.launch();
   const seed = () => { const r = spawnSync(path.join(forge, "node_modules/.bin/tsx"), [path.join(forge, "tests/e2e/live-guide-seed.mts"), forge], { cwd: run, env, encoding: "utf8" }); if (r.status !== 0) throw new Error(r.stderr); return JSON.parse(r.stdout.trim().split("\n").at(-1)); };
   const people = [[390, 844, seed()], [1440, 900, seed()]];
-  app = spawn(process.execPath, [path.join(forge, "node_modules/next/dist/bin/next"), "dev", path.join(forge, "apps/web"), "-p", port], { cwd: run, env, stdio: ["ignore", "pipe", "pipe"] });
+  app = spawn(process.execPath, [path.join(forge, "node_modules/next/dist/bin/next"), process.env.E2E_BUILT ? "start" : "dev", path.join(forge, "apps/web"), "-p", port], { cwd: run, env, stdio: ["ignore", "pipe", "pipe"] });
   for (const s of [app.stdout, app.stderr]) s.on("data", (c) => { out += c; });
   for (let i = 0; !(await fetch(`${base}/api/health`).catch(() => null)); i++) { if (i > 90) throw new Error("서버가 안 켜져요"); await sleep(1000); }
   for (const [width, height, { token, id }] of people) {

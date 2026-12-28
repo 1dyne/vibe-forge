@@ -34,7 +34,7 @@ const slowWork = async (card) => {
   answer = ""; out({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_start" } });
   await say(card === "fw" ? "로봇 펌웨어를 다 썼어요. 보드를 USB로 연결하면 올릴 수 있어요." : card.startsWith("do-") ? "컴파일이 돼요. 보드 패키지를 새로 받았어요." : "바퀴 덮개를 손봤어요. 이제 출력할 수 있어요.", 5);
 };
-if (background) await slowWork(system.includes("cardId: fw") ? "fw" : (said + system).match(/do-[0-9a-f]{8}/)?.[0] ?? "case");
+if (background) await slowWork((system + said).includes("cardId: fw") ? "fw" : (said + system).match(/do-[0-9a-f]{8}/)?.[0] ?? "case");
 else {
   if (!brief) await tool("get_project", {});
   if (/펌웨어.*써/.test(text)) { if (brief) { await tool("update_work_card", { cardId: "fw", by: "chief", turn: "agent", start: true }); await say("HW 달그락에게 펌웨어를 맡겼어요. 그동안 다음 단계를 조립해 주세요."); } else await slowWork(null); }

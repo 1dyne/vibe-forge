@@ -356,7 +356,7 @@ export function nextDispatch(board: Board, team: AgentId[], now = new Date().toI
   const rank = (card: WorkCard) => (card.called ? -1 : opts.rank?.(card) ?? 2);
   for (const card of view.cards.map((card, at) => ({ card, at, rank: rank(card) })).sort((a, b) => a.rank - b.rank || a.at - b.at).filter((x) => x.rank <= (implied ? 1 : 2)).map((x) => x.card)) {
     if (card.turn === "agent" && card.active && rooms.includes(card.owner) && (card.dispatch?.count ?? 0) < RETRY_LIMIT)
-      return { room: card.owner, reason: "card", cardId: card.id, text: `[대장의 작업 지시] 「${card.title}」: ${card.detail}${card.answer ? `\n사람이 준 답: ${answerText(card)}` : ""}\n지금 할 수 있는 데까지 작업하고 결과를 도구로 기록해 주세요. 끝나면 반드시 update_work_card로 차례를 넘겨 주세요: 사람에게 사실을 받아야 하면 요청(request), 사람의 뜻을 물어야 하면 질문(question), 막힌 것을 풀 길을 골라야 하면 제안(proposal), 현실을 기다려야 하면 waiting, 다 됐으면 done.${(card.dispatch?.count ?? 0) > 0 ? "\n(앞서 한 번 넘겼는데 차례가 그대로였어요. 이번에는 꼭 차례를 바꿔 주세요.)" : ""}` };
+      return { room: card.owner, reason: "card", cardId: card.id, text: `[대장의 작업 지시] 「${card.title}」: ${card.detail}${card.answer ? `\n사람이 준 답: ${answerText(card)}` : ""}\n지금 할 수 있는 데까지 작업하고 결과를 도구로 기록해 주세요. 끝나면 반드시 update_work_card(cardId: ${card.id})로 차례를 넘겨 주세요: 사람에게 사실을 받아야 하면 요청(request), 사람의 뜻을 물어야 하면 질문(question), 막힌 것을 풀 길을 골라야 하면 제안(proposal), 현실을 기다려야 하면 waiting, 다 됐으면 done.${(card.dispatch?.count ?? 0) > 0 ? "\n(앞서 한 번 넘겼는데 차례가 그대로였어요. 이번에는 꼭 차례를 바꿔 주세요.)" : ""}` };
   }
   return null;
 }

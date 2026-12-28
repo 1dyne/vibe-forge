@@ -1,7 +1,7 @@
 // 코드 화면에서 장치를 고른다: 보드가 여러 개인 설계(로봇 = 모터 보드 + 라즈베리 파이)와
 // 같은 장치 여러 대(트래커 = 센서 노드 5대, 코드 폴더 하나)를 1280·390폭으로 돌려 본다.
 //
-// 확인하는 것: 장치 고르기 단추, 고른 장치의 파일만 보임, 장치를 고르지 않으면 컴파일 단추가 없음,
+// 확인하는 것: 장치 고르기 단추, 고른 장치의 파일만 보임, 장치를 고르지 않으면 확인 단추가 없음,
 // 리눅스 장치는 컴파일 대신 이유와 실행 안내, 고른 장치의 id가 컴파일 요청에 실려 감, 가로 넘침 없음.
 // 컴파일 자체는 서버에 툴체인이 없으면 "지금은 쓸 수 없어요"가 보이는 것까지만 본다. 실물 보드는 여기서 확인하지 않는다.
 //
@@ -96,7 +96,7 @@ try {
     try {
       // ── 로봇: 장치 둘 ──
       await page.goto(`${base}/?p=${robotId}&open=code`);
-      await page.waitForLoadState("networkidle");
+      await page.waitForLoadState("load"); await page.waitForTimeout(2500);
       await page.keyboard.press("Escape").catch(() => {});
       await page.locator(".code-view .code-units").waitFor({ timeout: 30000 });
       must(await page.locator(".code-units button").count() === 3, `${label}폭: 장치 단추가 '전체'와 장치 둘로 보인다`);
@@ -106,19 +106,19 @@ try {
       must(/units\/motor/.test(await treeNames(page)) && /units\/pi/.test(await treeNames(page)), `${label}폭: 전체에서는 두 장치의 폴더가 다 보인다`);
       await page.screenshot({ path: `${shots}/${label}-1-all.png`, fullPage: true });
 
-      // 고르지 않은 채로 컴파일 탭: 컴파일 단추 대신 장치를 고르라는 안내
+      // 고르지 않은 채로 컴파일 탭: 확인 단추 대신 장치를 고르라는 안내
       await tab(page, "코드 확인");
       await page.locator(".code-unit-list").waitFor();
-      must(await page.getByRole("button", { name: /^컴파일$/ }).count() === 0, `${label}폭: 장치를 고르기 전에는 컴파일 단추가 없다`);
+      must(await page.getByRole("button", { name: /^확인$/ }).count() === 0, `${label}폭: 장치를 고르기 전에는 확인 단추가 없다`);
       must(await overflow(page) <= 0, `${label}폭: 장치 고르기 안내에서 가로 넘침이 없다`);
       await page.screenshot({ path: `${shots}/${label}-2-pick.png`, fullPage: true });
 
       // 모터 보드
       await chip(page, /모터 보드/).click();
-      await page.getByRole("heading", { name: "펌웨어 컴파일: 모터 보드" }).waitFor();
+      await page.getByRole("heading", { name: "코드 확인: 모터 보드" }).waitFor(); await page.locator(".code-more > summary").first().click();
       must((await page.locator(".code-facts").innerText()).includes("ESP32 DevKit V1"), `${label}폭: 모터 보드의 컴파일 칸에 그 장치의 보드가 보인다`);
       must((await page.locator(".code-facts").innerText()).includes("units/motor/motor_firmware.ino"), `${label}폭: 그 장치 폴더의 펌웨어가 보인다`);
-      await page.getByRole("button", { name: /^컴파일$/ }).click();
+      await page.getByRole("button", { name: /^확인$/ }).click();
       await page.locator(".code-pane .code-alert, .code-pane .code-ok").first().waitFor({ timeout: 120000 });
       must(compileBodies.length === 1 && JSON.parse(compileBodies[0]).unitId === "motor", `${label}폭: 컴파일 요청에 고른 장치(motor)가 실려 간다`);
       must(await overflow(page) <= 0, `${label}폭: 모터 보드 컴파일 결과에서 가로 넘침이 없다`);
@@ -135,8 +135,8 @@ try {
       await page.getByRole("heading", { name: "리눅스 컴퓨터: 컴파일하지 않는 장치예요" }).waitFor();
       const piPane = await page.locator(".code-pane").innerText();
       must(piPane.includes("리눅스 컴퓨터라 컴파일하지 않아요") && piPane.includes("units/pi/dalgeurak_app.py"), `${label}폭: 리눅스 장치는 이유와 앱 뼈대가 보인다`);
-      must(piPane.includes("bash first-boot-setup.sh"), `${label}폭: 리눅스 장치의 실행 안내가 이어진다`);
-      must(await page.getByRole("button", { name: /^컴파일$/ }).count() === 0 && compileBodies.length === 1, `${label}폭: 리눅스 장치에는 컴파일 단추가 없다`);
+      must(piPane.includes("bash dalgeurak-setup.sh"), `${label}폭: 리눅스 장치의 실행 안내가 이어진다`);
+      must(await page.getByRole("button", { name: /^확인$/ }).count() === 0 && compileBodies.length === 1, `${label}폭: 리눅스 장치에는 확인 단추가 없다`);
       must(await overflow(page) <= 0, `${label}폭: 리눅스 장치 칸에서 가로 넘침이 없다`);
       await page.screenshot({ path: `${shots}/${label}-5-pi.png`, fullPage: true });
       await tab(page, "파일");
@@ -153,7 +153,7 @@ try {
 
       // ── 트래커: 같은 노드 5대 = 장치 하나 ──
       await page.goto(`${base}/?p=${trackerId}&open=code`);
-      await page.waitForLoadState("networkidle");
+      await page.waitForLoadState("load"); await page.waitForTimeout(2500);
       await page.keyboard.press("Escape").catch(() => {});
       await page.locator(".code-view .code-units").waitFor({ timeout: 30000 });
       must(await page.locator(".code-units button").count() === 1 && (await page.locator(".code-units button").innerText()).includes("×5"), `${label}폭: 트래커는 장치 단추가 하나(센서 노드 ×5)다`);
@@ -161,9 +161,9 @@ try {
       const trackerTree = await treeNames(page);
       must((trackerTree.match(/units\//g) ?? []).length === 1, `${label}폭: 트래커의 코드 폴더는 하나다`);
       await tab(page, "코드 확인");
-      await page.getByRole("heading", { name: "펌웨어 컴파일: 센서 노드" }).waitFor();
+      await page.getByRole("heading", { name: "코드 확인: 센서 노드" }).waitFor(); await page.locator(".code-more > summary").first().click();
       must(!(await page.locator(".code-facts").innerText()).includes("UNIT_INDEX"), `${label}폭: 번호를 고치라고 하지 않는다`);
-      must(await page.getByRole("button", { name: /^컴파일$/ }).count() === 1, `${label}폭: 장치가 하나라 고르지 않아도 컴파일 단추가 있다`);
+      must(await page.getByRole("button", { name: /^확인$/ }).count() === 1, `${label}폭: 장치가 하나라 고르지 않아도 확인 단추가 있다`);
       must(await overflow(page) <= 0, `${label}폭: 트래커 화면에서 가로 넘침이 없다`);
       await page.screenshot({ path: `${shots}/${label}-7-tracker.png`, fullPage: true });
     } catch (error) { await page.screenshot({ path: `${shots}/${label}-FAILED.png`, fullPage: true }).catch(() => {}); throw error; }

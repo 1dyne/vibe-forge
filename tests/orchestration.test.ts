@@ -62,6 +62,8 @@ describe("대장의 자동 진행", () => {
     const first = nextDispatch(seeded(), [...team], T)!;
     expect(first).toMatchObject({ room: "hw", reason: "card", cardId: "circuit" });
     expect(first.text).toContain("[대장의 작업 지시] 「1단계 회로」");
+    // 카드 번호를 지침에 적지 않는 옛 연결 앱(0.6.6)에서도 AI가 그 카드를 끝낼 수 있게 지시문에 번호가 있다
+    expect(first.text).toContain(`cardId: ${first.cardId}`);
     expect(first.text).toContain("update_work_card");
     expect(autoStatus(seeded(), [...team], T).state).toBe("running");
   });

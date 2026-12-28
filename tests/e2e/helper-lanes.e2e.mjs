@@ -90,7 +90,8 @@ try {
     await wide.getByText("모터 선은 12cm로").first().waitFor({ timeout: 20_000 }); must(true, "다른 기기에도 같은 답이 보임"); await shot(wide, "1440-2-joined");
     const order = (page) => page.evaluate((q) => { const text = document.querySelector(".chat-scroll")?.innerText ?? ""; return { ask: text.indexOf(q), answer: text.indexOf("모터 선은 12cm로"), over: document.documentElement.scrollWidth - innerWidth }; }, Q);
     for (const [page, w] of [[wide, 1440], [phone, 390]]) { const o = await order(page); must(o.ask >= 0 && o.answer > o.ask, `${w}: 답이 물은 말 아래에 있음`); must(o.over <= 1, `${w}: 가로 넘침 없음`); }
-    must(!lines().some((l) => l.background && l.what === "end"), "그동안 펌웨어 일은 아직 돌고 있음");
+    // 확인하는 순간이 아니라 기록된 시각으로 본다: 화면을 찍는 동안 뒤의 일이 끝날 수 있다
+    { const all = lines(), ask = all.find((x) => x.what === "start" && x.text?.includes(Q)), said = all.find((l) => l.pid === ask?.pid && l.what === "first"); const busy = [...new Set(all.filter((l) => l.background && l.at <= said?.at).map((l) => l.pid))].filter((pid) => !all.some((l) => l.pid === pid && l.what === "end" && l.at <= said.at)); if (!busy.length) console.error("시작한 일:", JSON.stringify(all.filter((l) => l.what === "start" || l.what === "end"))); must(said && busy.length, "그동안 펌웨어 일은 아직 돌고 있음"); }
     await until("답 저장", async () => (await project()).messages.some((m) => m.role === "assistant" && m.text.includes("여유를 둔 길이예요")));
     const mine = callsOf(Q); must(mine.length && mine.every((l) => !l.coding) && !mine.some((l) => l.what === "tool"), "답하기 전에 get_project도 작업 폴더 열기도 하지 않음");
     // 답하는 중에 새로 고침
@@ -106,7 +107,7 @@ try {
     // 펌웨어가 끝남: 한 줄
     await until("펌웨어 끝", async () => (await project()).messages.some((m) => m.outcome), 90_000);
     // 넘긴 컴파일은 같은 방의 앞일이 끝난 뒤 스스로 시작해 끝난다: 끝난 일마다 한 줄, 모두 두 줄
-    await until("넘긴 컴파일도 끝", async () => (await project()).messages.filter((m) => m.outcome).length === 2, 60_000); must((await project()).board.cards.find((c) => c.id.startsWith("do-")).turn === "done", "넘긴 카드가 끝남");
+    await until("넘긴 컴파일도 끝", async () => (await project()).messages.filter((m) => m.outcome).length === 2, 60_000); { const p = await project(), card = p.board.cards.find((c) => c.id.startsWith("do-")); if (card?.turn !== "done") console.error("카드:", JSON.stringify(p.board.cards.map((c) => [c.id, c.title, c.turn, c.status, c.updatedAt])), "끝난 말:", JSON.stringify(p.messages.filter((m) => m.outcome).map((m) => [m.text.slice(0, 80), m.outcome, m.at ?? m.createdAt])), "일:", JSON.stringify(lines().filter((l) => ["start", "end"].includes(l.what)).map((l) => [l.at, l.pid, l.what, l.text?.slice(0, 40)]))); must(card?.turn === "done", "넘긴 카드가 끝남"); }
     for (const [page, w] of [[phone, 390], [wide, 1440]]) { await page.locator(".behind-row").first().waitFor({ timeout: 20_000 }); await until(`${w}: 끝난 줄이 보이면 작업 중 표시는 사라짐`, async () => !(await page.locator(".behind-now").count()), 15_000); await until(`${w}: 두 줄`, async () => await page.locator(".behind-row").count() === 2, 12_000); must(true, `${w}: 끝난 일은 한 줄씩 (${(await page.locator(".behind-row").first().innerText()).replace(/\s+/g, " ").slice(0, 80)})`); must((await order(page)).over <= 1, `${w}: 가로 넘침 없음`); await shot(page, `${w}-5-finished`); }
     must((await project()).messages.at(-1).outcome, "끝난 일은 물음과 답 사이에 끼지 않음");
     // 끝난 채팅은 흐리게 남고, 열면 한 말이 있다
@@ -120,4 +121,4 @@ try {
     await browser.close(); console.log("• 끝");
   }
 } catch (error) { console.error(error); console.error("가짜 AI:", JSON.stringify(lines().slice(-14))); try { console.error("상태:", await (await fetch(`${base}/api/helper/status`, { headers: { cookie: globalThis.e2eCookie } })).text()); } catch { /* 서버가 꺼졌으면 넘어간다 */ } for (const k of [app]) if (k) console.error(k.text().slice(-3000)); process.exitCode = 1; }
-finally { await browser?.close().catch(() => {}); for (const child of kids.reverse()) child.kill("SIGINT"); await sleep(1500); for (const child of kids) if (child.exitCode === null) child.kill("SIGKILL"); rmSync(run, { recursive: true, force: true }); }
+finally { await browser?.close().catch(() => {}); for (const child of kids.reverse()) child.kill("SIGINT"); await sleep(1500); for (const child of kids) if (child.exitCode === null) child.kill("SIGKILL"); rmSync(run, { recursive: true, force: true }); process.exit(process.exitCode ?? 0); }
