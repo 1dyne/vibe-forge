@@ -49,7 +49,8 @@ describe("출력 방식에 맞는 값과 글", () => {
     expect(unfoundNames(groups).some((n) => /대행/.test(n))).toBe(false);
   });
   it("집에서 뽑으면 3D 프린터는 있는 도구다", () => {
-    expect(kitTools(at("own"), null as never).find((t) => t.name === "3D 프린터")?.have ?? true).toBe(true);
+    const printer = (way: string) => { const p = at(way); p.buildGuide = { guide: { steps: [{ id: "print", tools: ["3D 프린터"] }] } } as never; return kitTools(p).find((t) => t.name === "3D 프린터"); };
+    expect(printer("own")?.have).toBe(true); expect(printer("makerspace")).toMatchObject({ have: false, where: "메이커스페이스" });
   });
   it("집에서 뽑는 날의 목표는 '출력 맡김'이 아니다", () => {
     const steps = [{ id: "print", kind: "print_start" }] as never;
