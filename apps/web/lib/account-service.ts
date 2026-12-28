@@ -19,7 +19,7 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 
 // 가입을 마치면: (1) 온보딩에서 들고 온 아이디어(쪽지)가 있으면 그 자리에서 첫 프로젝트로 만든다
 // (가입하는 순간에만 기록 열쇠를 쥐고 있어서다. 인증 메일을 다른 기기에서 열고 로그인해도 프로젝트가 기다린다)
-// (2) 인증 메일이 필요 없으면(이미 인증된 계정) 바로 로그인된 세션을 돌려준다.
+// (2) 이미 인증된 계정이면 바로 로그인된 세션을 돌려준다.
 export async function signUpWithEmail(input: { name: string; email: string; password: string; inviteCode?: string; origin: string; seed?: string; remember?: boolean }): Promise<{ user: PublicUser; recoveryCode: string; verified: boolean; project: ClaimedSeed | null; session: { secret: string; maxAgeMs: number } | null }> {
   const email = normalizeEmail(input.email);
   if (!EMAIL.test(email)) throw new AccountError("이메일 주소를 확인해주세요.");
@@ -29,11 +29,9 @@ export async function signUpWithEmail(input: { name: string; email: string; pass
   const dataKey = newDataKey();
   const recoveryCode = newRecoveryCode();
   const keys = { password: await sealWithPassword(dataKey, input.password, id), recovery: sealWithRecovery(dataKey, recoveryCode, id) };
-  let user = await createAccount({ id, name: input.name, email, auth: "password", emailVerified: false, passwordHash: await hashPassword(input.password), keys, consent: consentNow(), inviteCode: input.inviteCode })
+  const user = await createAccount({ id, name: input.name, email, auth: "password", emailVerified: false, passwordHash: await hashPassword(input.password), keys, consent: consentNow(), inviteCode: input.inviteCode })
     .catch((error) => { if (error instanceof SignupError) throw new AccountError(error.message, 403); throw error; });
-  // QA 테스트 환경 전용: 메일 없이 바로 인증한다. 운영에는 이 값을 두지 않는다.
-  if (process.env.QA_AUTO_VERIFY === "on") user = await changeAccount(user.id, (record) => { record.emailVerifiedAt ??= new Date().toISOString(); });
-  else await sendVerification(user.id, email, user.name, input.origin);
+  await sendVerification(user.id, email, user.name, input.origin);
   await audit("user_signed_up", { userId: user.id, note: "email" });
   // 쪽지를 옮기지 못해도 가입은 된 것이다. 화면이 새 아이디어 칸에 글을 채워 준다.
   const project = input.seed ? await withVault({ ownerId: user.id, key: dataKey }, () => claimSeed(user.id, input.seed)).catch(() => null) : null;

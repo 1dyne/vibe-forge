@@ -14,6 +14,7 @@ import { ideaInSeed } from "../apps/web/app/seed-draft";
 import { makeSeed } from "../apps/web/lib/find/seed";
 import { SEED_REPLY_HEAD } from "../apps/web/lib/find/seed-reply";
 import { outbox } from "../apps/web/lib/mailer";
+import { startCreditUsd } from "../apps/web/lib/web-ai/credit-core";
 import { resetRateLimits } from "../apps/web/lib/rate-limit";
 import { proxy } from "../apps/web/proxy";
 
@@ -33,27 +34,31 @@ beforeAll(async () => {
   vi.stubEnv("DATABASE_URL", ""); vi.stubEnv("DATABASE_URL_WEB", "");
 });
 afterAll(async () => { vi.unstubAllEnvs(); await rm(folder, { recursive: true, force: true }); });
-beforeEach(() => { resetRateLimits(); outbox.length = 0; vi.stubEnv("QA_AUTO_VERIFY", ""); });
+beforeEach(() => { resetRateLimits(); outbox.length = 0; });
 
 const json = (url: string, body: unknown, cookie?: string) => new NextRequest(url, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) });
 const cookieOf = (response: Response) => response.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => c.startsWith("dalgeurak_session=") && c.length > 20);
+/** 메일의 링크로 인증하고 로그인한 쿠키 */
+async function verifyAndLogin(email: string) {
+  const token = outbox.filter((m) => m.to === email).at(-1)!.text.match(/\/auth\/verify#([A-Za-z0-9_-]+)/)![1];
+  await verify(json(`${ORIGIN}/api/auth/verify`, { token }));
+  return cookieOf(await login(json(`${ORIGIN}/api/auth/login`, { email, password, remember: true })))!;
+}
 const consent = { agreeTerms: true, agreePrivacy: true, age14: true };
 const password = "handover-pass-0123";
 const seedFor = (idea: string) => makeSeed({ idea, kind: "hardware", sentence: "책상 위에서 빛으로 알려줘.", fireId: null, fireName: null, forgeId: null });
 const projectsOf = async (cookie: string) => (await (await listRoute(new NextRequest(`${ORIGIN}/api/projects`, { headers: { cookie } }))).json()).projects as Array<{ id: string; idea: string; seedStamp?: string; messages: Array<{ role: string; text: string }> }>;
 
 describe("가입하면 온보딩의 아이디어가 첫 프로젝트가 된다", () => {
-  it("인증 메일이 필요 없으면 가입한 자리에서 로그인되고, 프로젝트에 아이디어가 대장에게 가 있다", async () => {
-    vi.stubEnv("QA_AUTO_VERIFY", "on");
+  it("가입한 자리에서 프로젝트가 생기고, 아이디어가 대장에게 가 있다", async () => {
     const idea = "물 마시는 걸 자꾸 까먹어";
     const seed = seedFor(idea);
     const response = await signup(json(`${ORIGIN}/api/auth/signup`, { name: "하늘", email: "sky@example.com", password, seed, ...consent }));
     expect(response.status).toBe(201);
     const body = await response.json();
-    expect(body).toMatchObject({ verified: true, signedIn: true, email: "sky@example.com" });
+    expect(body).toMatchObject({ verified: false, signedIn: false, email: "sky@example.com" });
     expect(body.recoveryCode).toMatch(/^[A-Z0-9-]{10,}$/);
-    expect(outbox).toHaveLength(0);
-    const cookie = cookieOf(response)!;
+    const cookie = await verifyAndLogin("sky@example.com");
     expect(cookie).toBeTruthy();
     const projects = await projectsOf(cookie);
     expect(projects.map((p) => p.id)).toEqual([body.projectId]);
@@ -94,13 +99,22 @@ describe("가입하면 온보딩의 아이디어가 첫 프로젝트가 된다",
     expect(projects[0]).toMatchObject({ id: body.projectId, idea });
   });
 
+  it("QA 값을 넣어도 메일 인증을 건너뛰거나 시작 금액이 바뀌지 않는다", async () => {
+    vi.stubEnv("QA_AUTO_VERIFY", "on"); vi.stubEnv("QA_START_CREDIT_USD", "50");
+    try {
+      const response = await signup(json(`${ORIGIN}/api/auth/signup`, { name: "비", email: "rain@example.com", password, ...consent }));
+      expect(await response.json()).toMatchObject({ verified: false, signedIn: false });
+      expect(outbox.filter((m) => m.to === "rain@example.com")).toHaveLength(1);
+      expect(startCreditUsd()).toBe(1);
+    } finally { vi.stubEnv("QA_AUTO_VERIFY", ""); vi.stubEnv("QA_START_CREDIT_USD", undefined); }
+  });
+
   it("쪽지를 읽지 못해도 가입은 되고, 프로젝트 없이 돌아온다(화면이 새 아이디어 칸에 글을 채운다)", async () => {
-    vi.stubEnv("QA_AUTO_VERIFY", "on");
     const response = await signup(json(`${ORIGIN}/api/auth/signup`, { name: "셈", email: "sem@example.com", password, seed: "not-a-seed.at-all", ...consent }));
     expect(response.status).toBe(201);
     const body = await response.json();
-    expect(body).toMatchObject({ signedIn: true, projectId: null });
-    expect(await projectsOf(cookieOf(response)!)).toEqual([]);
+    expect(body).toMatchObject({ signedIn: false, projectId: null });
+    expect(await projectsOf(await verifyAndLogin("sem@example.com"))).toEqual([]);
   });
 
   it("쪽지에서 칸에 채울 글을 읽는다", () => {
@@ -136,10 +150,8 @@ describe("가입 화면: 화면이 살아나기 전에 적고 누른 것", () =>
 describe("로그인한 사람의 첫 화면", () => {
   it("온보딩 주소에서도 로그인한 사람에게는 온보딩을 다시 보여 주지 않는다", async () => {
     vi.stubEnv("FIND_HOSTS", "forge.example");
-    vi.stubEnv("QA_AUTO_VERIFY", "on");
-    const response = await signup(json(`${ORIGIN}/api/auth/signup`, { name: "별", email: "star@example.com", password, ...consent }));
-    const cookie = cookieOf(response)!;
-    vi.stubEnv("QA_AUTO_VERIFY", "");
+    await signup(json(`${ORIGIN}/api/auth/signup`, { name: "별", email: "star@example.com", password, ...consent }));
+    const cookie = await verifyAndLogin("star@example.com");
     const anonymous = await proxy(new NextRequest(`${ORIGIN}/`, { headers: { host: "forge.example" } }));
     expect(anonymous.headers.get("x-middleware-rewrite")).toContain("/find");
     const signedIn = await proxy(new NextRequest(`${ORIGIN}/`, { headers: { cookie, host: "forge.example" } }));
