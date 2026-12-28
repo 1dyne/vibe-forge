@@ -51,7 +51,7 @@ async function handlePOST(request: NextRequest) {
   if (tooBig) return NextResponse.json({ error: tooBig, code: "file_rejected" }, { status: 400 });
   let project = input.projectId ? await getProject(input.projectId) : null;
   if (input.projectId && (!project || !canAccess(viewer, project))) return notFound();
-  // 누가 답하는가: 연결 앱이 켜져 있으면 연결 앱, 아니면 웹 안의 AI(켜져 있을 때), 둘 다 아니면 연결을 안내한다.
+  // 누가 답하는가: 사람이 달그락 AI를 골라 두었으면 웹 안의 AI, 아니면 연결 앱이 켜져 있으면 연결 앱, 아니면 웹 안의 AI(켜져 있을 때), 둘 다 아니면 연결을 안내한다.
   const path = pathFor(viewer.user, helperStatus(viewer.user.id).online);
   if (path === "own") return NextResponse.json({ error: "컴퓨터의 달그락 연결 앱이 꺼져 있어요. 연결 앱을 켜면 여기서 바로 대화할 수 있어요.", code: "offline" }, { status: 409 });
   // 옛 연결 앱(0.6.1 전)은 사진을 AI에 넘기지 않고 버린다. 보낸 줄 알았는데 달그락이 못 보는 일이 없게, 보내기 전에 막고 고치는 법을 알린다.

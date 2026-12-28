@@ -60,7 +60,7 @@ function count(findings: DesignFinding[]) {
 
 const LABEL = { wiring: "배선", print: "3D 프린트", tolerance: "끼움·공차" } as const;
 /** 사람 말로 된 심각도 */
-export const SEV_PLAIN = { blocked: "고쳐야 저장돼요", warning: "한 번 봐 주세요", info: "알아 두면 좋아요" } as const;
+export const SEV_PLAIN = { blocked: "꼭 고쳐 주세요", warning: "한 번 봐 주세요", info: "알아 두면 좋아요" } as const;
 
 /** 화면·도구 응답 맨 위 요약 한 줄 */
 export function summaryLine(dc: DesignChecks, which: Array<keyof typeof LABEL>): string {

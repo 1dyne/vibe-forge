@@ -4,12 +4,11 @@ import { tokensText, type TokenUse } from "../lib/web-ai/pricing";
 import { whoAnswers } from "../lib/ai-providers";
 import { USAGE_KEYS, USAGE_LABEL, USAGE_NONE_LABEL, type UsageKey, type UsageReport } from "../lib/web-ai/usage-report";
 
-// 내 계정 → AI 연결의 맨 위: 지금 누가 답하는지, 왜 그런지, 연결 앱이 꺼져 있을 때 누가 답할지 고르기, 남은 잔액.
-// 정하는 순서는 하나다: ① 연결 앱이 켜져 있으면 언제나 연결 앱(사람이 바꿀 것이 없다) ② 꺼져 있으면 여기서 고른 쪽.
-// 그래서 고르는 단추는 "연결 앱이 꺼져 있을 때"에만 뜻이 있고, 화면도 그렇게 말한다.
+// 내 계정 → AI 연결의 맨 위: 지금 누가 답하는지, 왜 그런지, 누가 답할지 고르기, 남은 잔액.
+// 셋 가운데 하나를 고른다(lib/web-ai/path.ts): 달그락 AI(언제나) · 내 AI 먼저(꺼지면 달그락 AI) · 내 AI만.
 
 type Line = { at: string; kind: "start" | "turn" | "topup" | "adjust"; what: string; usd: number; balanceUsd: number; tokens?: TokenUse };
-type View = { path: "helper" | "server" | "own"; model?: string | null; webAi: { allowed: boolean; chosen: boolean; balanceUsd: number; balanceKrw: number; usdKrw?: number; spentUsd: number; startUsd: number; mock: boolean } | null; lines: Line[]; usage?: UsageReport };
+type View = { path: "helper" | "server" | "own"; model?: string | null; webAi: { allowed: boolean; chosen: boolean; first?: boolean; balanceUsd: number; balanceKrw: number; usdKrw?: number; spentUsd: number; startUsd: number; mock: boolean } | null; lines: Line[]; usage?: UsageReport };
 
 // 환율은 서버가 준다(요금 화면과 같은 값. lib/web-ai/pricing.ts의 usdKrwRate). 받기 전에는 어림 기본값.
 let RATE = 1400;
@@ -64,10 +63,10 @@ export default function AiPathPanel() {
   // 연결 앱은 이 화면을 보는 동안에도 켜지고 꺼진다. "지금 누가 답하나요"가 묵은 말이 되지 않게 몇 초마다 다시 본다
   useEffect(() => {
     let alive = true;
-    const timer = setInterval(() => { void fetch("/api/helper/status", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((b) => { if (alive && b?.path) setView((v) => v ? { ...v, path: b.path, model: b.online ? b.model ?? null : null } : v); }).catch(() => {}); }, 8000);
+    const timer = setInterval(() => { void fetch("/api/helper/status", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((b) => { if (alive && b?.path) setView((v) => v ? { ...v, ...(v.webAi && b.webAi ? { webAi: { ...v.webAi, chosen: b.webAi.chosen, first: b.webAi.first } } : {}), path: b.path, model: b.online ? b.model ?? null : null } : v); }).catch(() => {}); }, 8000);
     return () => { alive = false; clearInterval(timer); };
   }, []);
-  async function choose(path: "web" | "own") {
+  async function choose(path: "server" | "web" | "own") {
     setBusy(true); setError("");
     try { const r = await fetch("/api/me/ai-path", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path }) }); const b = await r.json(); if (!r.ok) throw new Error(b.error); setView(b); }
     catch (e) { setError(e instanceof Error ? e.message : "바꾸지 못했어요."); }
@@ -77,16 +76,17 @@ export default function AiPathPanel() {
   if (!view) return error ? <p className="login-error" role="alert">{error}</p> : <p className="muted">확인 중</p>;
   const ai = view.webAi;
   if (ai?.usdKrw) RATE = ai.usdKrw;
-  const who = whoAnswers(view.path, { webAllowed: !!ai?.allowed, webChosen: !!ai?.chosen, model: view.model });
+  const who = whoAnswers(view.path, { webAllowed: !!ai?.allowed, webChosen: !!ai?.chosen, webFirst: !!ai?.first, model: view.model });
   return <section className="ai-path" aria-label="누가 답하나요">
     <h3 className="connect-subtitle">답하는 AI</h3>
     <p className="ai-path-now" aria-live="polite" title={who.why}><b>{who.now}</b></p>
     {!ai?.allowed && <p className="muted">이 계정은 달그락 AI가 꺼져 있어요. 내 AI를 연결해 주세요.</p>}
     {ai?.allowed && <>
-      <p className="ai-path-ask">내 AI가 꺼져 있을 때</p>
-      <div className="ai-path-options" role="radiogroup" aria-label="내 AI가 꺼져 있을 때 누가 답할지">
-        <label className={ai.chosen ? "on" : ""}><input type="radio" name="ai-path" checked={ai.chosen} disabled={busy} onChange={() => void choose("web")} />
-          <span><b>달그락 AI</b><small>설치 없음. 쓴 만큼 잔액에서 빠져요.</small></span></label>
+      <div className="ai-path-options" role="radiogroup" aria-label="답하는 AI">
+        <label className={ai.first ? "on" : ""}><input type="radio" name="ai-path" checked={!!ai.first} disabled={busy} onChange={() => void choose("server")} />
+          <span><b>달그락 AI</b><small>언제나 달그락 AI가 답하고, 쓴 만큼 잔액에서 빠져요.</small></span></label>
+        <label className={ai.chosen && !ai.first ? "on" : ""}><input type="radio" name="ai-path" checked={ai.chosen && !ai.first} disabled={busy} onChange={() => void choose("web")} />
+          <span><b>내 AI 먼저</b><small>내 AI가 꺼지면 달그락 AI가 답해요. 그때만 잔액에서 빠져요.</small></span></label>
         <label className={!ai.chosen ? "on" : ""}><input type="radio" name="ai-path" checked={!ai.chosen} disabled={busy} onChange={() => void choose("own")} />
           <span><b>내 AI만</b><small>잔액을 쓰지 않아요. 내 AI가 꺼지면 입력창이 닫혀요.</small></span></label>
       </div>

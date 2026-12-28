@@ -1,9 +1,12 @@
+import { meshSize } from "../shape-mesh";
+import { shellMesh } from "../shape/record";
 import { z } from "zod";
 import { mutateProject } from "../local-project-store";
 import { kit, projectIdSchema, ToolError, type ToolDefinition } from "../tool-kit";
 import { checkShape, fitBrief } from "../shape/fit";
 import { BEDS, PRINT_MODEL, durationText, gramsText, type PrintFact } from "../shape/print-estimate";
 import { projectShape } from "../shape/print-service";
+import { filamentReport, reportText } from "../filament/report";
 import { ShapeRecordInput, assemblyBrief, buildShapeRecord, outerSize, sizeText, toMockupSpec } from "../shape/record";
 
 // 외형 기록 도구: 모양을 한 군데(외형 기록)에만 적고, 맞음새와 출력 정보를 서버가 잰다.
@@ -18,7 +21,7 @@ const bodySchema = { type: "object", additionalProperties: false, required: ["id
   id: { type: "string", description: "짧은 영문 id (예: remote, base)" },
   name: { type: "string", description: "사람이 부르는 이름 (예: 리모컨, 받침대)" },
   unitIds: { type: "array", items: { type: "string" }, description: "이 몸체에 들어가는 장치의 id (get_project의 units). 장치가 따로 떨어져 있으면 몸체도 따로 만든다" },
-  shell: { type: "object", description: "껍데기. box: { kind, size:[x,y,z] 뚜껑까지 포함한 바깥 크기, wall, floor, lid(뚜껑 두께, 없으면 0), radius? } · cylinder: { kind, diameter, height, wall, floor, lid } · mesh: { kind, uploadId(list_shape_uploads의 id), size }", required: ["kind"], properties: { kind: { type: "string", enum: ["box", "cylinder", "mesh"] }, size: v3, diameter: { type: "number" }, height: { type: "number" }, wall: { type: "number" }, floor: { type: "number" }, lid: { type: "number" }, radius: { type: "number" }, uploadId: { type: "string" } } },
+  shell: { type: "object", description: "껍데기. box: { kind, size:[x,y,z] 뚜껑까지 포함한 바깥 크기, wall, floor, lid(뚜껑 두께, 없으면 0), radius? } · cylinder: { kind, diameter, height, wall, floor, lid } · mesh: { kind, uploadId(list_shape_uploads의 id) 또는 pieceId(set_body_shapes 조각 id), size, rotation?[x,y,z] 도 }", required: ["kind"], properties: { kind: { type: "string", enum: ["box", "cylinder", "mesh"] }, size: v3, diameter: { type: "number" }, height: { type: "number" }, wall: { type: "number" }, floor: { type: "number" }, lid: { type: "number" }, radius: { type: "number" }, uploadId: { type: "string" }, pieceId: { type: "string" }, rotation: v3 } },
   items: { type: "array", maxItems: 40, description: "안에 놓는 실물 부품", items: { type: "object", additionalProperties: false, required: ["id", "name", "size", "at"], properties: {
     id: { type: "string" }, name: { type: "string" }, kind: { type: "string", enum: ["board", "battery", "connector", "display", "sensor", "actuator", "other"] },
     size: { ...v3, description: "놓인 그대로의 감싸는 크기 [x,y,z] mm" }, at: { ...v3, description: "부품 바닥 가운데의 자리 [x,y,z] mm. 원점은 몸체 바깥 바닥의 가운데, x 오른쪽, y 앞, z 위. 바닥에 놓으면 z = floor" },
@@ -50,8 +53,13 @@ export const tools: ToolDefinition[] = [
       const built = buildShapeRecord(body.data, new Date().toISOString());
       if (!built.record) throw new ToolError(`외형 기록을 받지 못했어요:\n${built.errors.map((e) => `- ${e}`).join("\n")}`);
       const record = built.record;
-      const missing = record.bodies.flatMap((b) => b.shell.kind === "mesh" && !(project.uploads ?? []).some((u) => u.id === (b.shell as { uploadId: string }).uploadId) ? [`${b.name}: 올린 외형 파일을 찾을 수 없어요 (list_shape_uploads의 id).`] : []);
-      if (missing.length) throw new ToolError(missing.join("\n"));
+      // 가리키는 파일의 실제 크기로 맞춘다. 찾지 못해도 적힌 크기로 저장하고 알린다
+      const notes: string[] = [];
+      for (const b of record.bodies) if (b.shell.kind === "mesh") {
+        const ref = shellMesh(b.shell)!, real = meshSize(project, ref);
+        if (real) b.shell.size = real.map((v) => Math.round(v * 100) / 100) as typeof b.shell.size;
+        else notes.push(`${b.name}: ${ref.from === "piece" ? "만든 조각" : "올린 외형 파일"} '${ref.id}'을 찾지 못해 적힌 크기로 자리만 잡았어요. 모양은 검사하지 않음.`);
+      }
       const units = (project.build?.blueprint?.units ?? []).map((u) => ({ id: u.id, name: u.name }));
       const report = checkShape(record, units);
       const updated = await mutateProject(projectId, (p) => {
@@ -60,7 +68,7 @@ export const tools: ToolDefinition[] = [
         if (!p.preciseMockup || p.preciseMockup.source === "shape_record") p.preciseMockup = { ...toMockupSpec(record, `${p.name} 외형`), source: "shape_record" };
       });
       const sizes = record.bodies.map((b) => `${b.name} ${sizeText(outerSize(b.shell))}`).join(" · ");
-      const result = kit.stored(updated, context, `외형 기록을 저장했어요: 몸체 ${record.bodies.length}개 (${sizes}).\n${fitBrief(record, report)}\n사용자 화면의 목업에 바로 보여요. 출력 크기·무게·시간은 get_print_facts로 읽어요. 대화에서는 바뀐 점만 한 줄로 말해요.`);
+      const result = kit.stored(updated, context, `외형 기록을 저장했어요: 몸체 ${record.bodies.length}개 (${sizes}).\n${fitBrief(record, report)}${notes.length ? `\n확인 필요:\n${notes.map((x) => `- ${x}`).join("\n")}` : ""}\n사용자 화면의 목업에 바로 보여요. 출력 크기·무게·시간은 get_print_facts로 읽어요. 대화에서는 바뀐 점만 한 줄로 말해요.`);
       return { ...result, data: { ...(result.data as object), shape: { bodies: record.bodies.length, fit: report } } };
     }
   },
@@ -80,7 +88,7 @@ export const tools: ToolDefinition[] = [
   },
   {
     name: "get_print_facts", title: "출력 정보 읽기 (크기 · 판 · 무게 · 시간)",
-    description: `메이커스페이스를 예약하기 전에 사용자가 알아야 하는 것을 읽는다. 뽑을 조각마다 감싸는 크기, 흔한 프린터 판(${BEDS.map((b) => b.size.join("×")).join(", ")}mm)에 올라가는지, 필라멘트 무게, 걸리는 시간이 온다. 제작 파일(메시)이 있으면 그 부피·겉넓이·높이에서 재고, 없으면 치수에서 어림한다. 슬라이서를 돌린 값이 아니라 어림이다(가정: 노즐 ${PRINT_MODEL.nozzleMm}mm, 층 ${PRINT_MODEL.layerMm}mm, 벽 2줄, 속 채움 ${PRINT_MODEL.infill * 100}%, PLA. 오차: 무게 ±${PRINT_MODEL.gramsError * 100}%, 시간 −25%~+40%). 사용자에게는 범위로 말하고, 정확한 값은 슬라이서에서 확인하라고 한 줄로 덧붙인다. 숫자를 표로 다시 적지 않는다(화면에 보인다).`,
+    description: `메이커스페이스를 예약하기 전에 사용자가 알아야 하는 것을 읽는다. 뽑을 조각마다 감싸는 크기, 흔한 프린터 판(${BEDS.map((b) => b.size.join("×")).join(", ")}mm)에 올라가는지, 필라멘트 무게, 걸리는 시간이 온다. 제작 파일(메시)이 있으면 그 부피·겉넓이·높이에서 재고, 없으면 치수에서 어림한다. 슬라이서를 돌린 값이 아니라 어림이다(가정: 노즐 ${PRINT_MODEL.nozzleMm}mm, 층 ${PRINT_MODEL.layerMm}mm, 벽 2줄, 속 채움 ${PRINT_MODEL.infill * 100}%, PLA. 오차: 무게 ±${PRINT_MODEL.gramsError * 100}%, 시간 −25%~+40%). 사용자에게는 범위로 말하고, 정확한 값은 슬라이서에서 확인하라고 한 줄로 덧붙인다. 숫자를 표로 다시 적지 않는다(화면에 보인다). 필라멘트(색)마다의 조각·시간·무게·판 수, 색 교체 횟수, 예약 시간에 맞춘 나누기도 함께 온다: 메이커스페이스에서는 색별 시간이 중요하니 그것부터 말한다.`,
     inputSchema: { type: "object", additionalProperties: false, required: ["projectId"], properties: { projectId: projectIdSchema } },
     annotations: { readOnlyHint: true },
     run: async (input, context) => {
@@ -90,7 +98,8 @@ export const tools: ToolDefinition[] = [
       if (!shape.facts.length || !shape.totals) return { text: "뽑을 조각이 아직 없어요. set_shape_record로 몸체를 넣으면 출력 정보가 나와요.", data: { facts: [], totals: null } };
       const t = shape.totals;
       const own = shape.ownBed ? `\n등록한 프린터 판 ${shape.ownBed.size.join("×")}mm: ${shape.facts.map((f) => `${f.name} ${shape.ownBed!.fits[f.id] === "flat" ? "됨" : shape.ownBed!.fits[f.id] === "turn" ? "눕히면 됨" : "안 됨"}`).join(", ")}` : "";
-      return { text: `출력 정보 (어림): 조각 ${t.pieces}개 · ${gramsText(t.grams.low)}~${gramsText(t.grams.high)} · 보통 프린터 ${durationText(t.minutes.low)}~${durationText(t.minutes.high)}, 빠른 프린터 약 ${durationText(t.fastMinutes)}${t.supports ? " · 받침 필요한 조각 있음" : ""}\n${shape.facts.map(factLine).join("\n")}${own}`, data: { source: shape.source, facts: shape.facts, totals: t, ownBed: shape.ownBed, model: PRINT_MODEL } };
+      const colors = filamentReport(project, shape.facts, shape.ownBed?.size ?? null);
+      return { text: `출력 정보 (어림): 조각 ${t.pieces}개 · ${gramsText(t.grams.low)}~${gramsText(t.grams.high)} · 보통 프린터 ${durationText(t.minutes.low)}~${durationText(t.minutes.high)}, 빠른 프린터 약 ${durationText(t.fastMinutes)}${t.supports ? " · 받침 필요한 조각 있음" : ""}\n${shape.facts.map(factLine).join("\n")}${own}\n\n${reportText(project, colors)}`, data: { colors, source: shape.source, facts: shape.facts, totals: t, ownBed: shape.ownBed, model: PRINT_MODEL } };
     }
   }
 ];

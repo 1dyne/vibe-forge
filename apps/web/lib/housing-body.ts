@@ -1,7 +1,7 @@
 import { bodyLayout, servoSpots, wallOf, type Axis, type BodyLayout, type HalfId } from "./build-guide/body-layout";
 import { piecesOf } from "./build-guide/mounts";
 import { pinsDown, PLUG_ROOM, weightsOf } from "./build-guide/settle";
-import { shapeBox, type Box3 } from "./housing-geom";
+import { freeShape, shapeBox, type Box3 } from "./housing-geom";
 import { isPrint, printToleranceOf, shellSpec, type SolidFile } from "./housing-make";
 import { josa } from "./josa";
 import { madeByShape } from "./body/plan";
@@ -77,7 +77,7 @@ export function bodyShape(project: P): BodyShape | null {
 function compute(project: P): BodyShape | null {
   const layout = bodyLayout(project), form = project.productForm!, regions = project.housing!.regions; if (!layout) return null;
   const uploaded = new Set((project.uploads ?? []).map((u) => u.regionId)), volume = (i: number) => AXES.reduce<number>((n, k) => n * form.shape[i].size[k], 1);
-  const able = (r: HousingRegion) => { const list = r.shapeRefs.filter((i) => form.shape[i]); if (!isPrint(r.method) || r.prepared || uploaded.has(r.id) || !list.length) return false; const big = [...list].sort((a, b) => volume(b) - volume(a))[0]; return form.shape[big].primitive === "box" && list.every((i) => form.shape[i].primitive !== "cone"); };
+  const able = (r: HousingRegion) => { const list = r.shapeRefs.filter((i) => form.shape[i]); if (!isPrint(r.method) || r.prepared || uploaded.has(r.id) || !list.length || list.some((i) => freeShape(form.shape[i]))) return false; const big = [...list].sort((a, b) => volume(b) - volume(a))[0]; return form.shape[big].primitive === "box" && list.every((i) => form.shape[i].primitive !== "cone"); };
   const carried = new Set([...layout.carries.values()].map((c) => c.region)), assembled = regions.some((r) => layout.split(r)) || carried.size > 0; if (!assembled) return null;
   const out = new Map<string, BodyRegion>(), holds = new Set([...layout.parts.values()].map((p) => p.shape)), partsIn = (id: string) => [...layout.parts.values()].filter((p) => p.region === id);
   const tol = printToleranceOf(project);

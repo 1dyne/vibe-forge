@@ -1,4 +1,6 @@
 // 회로 제출(submit_circuit)을 받아 결정론적으로 회로·펌웨어·CAD와 규칙 검사를 만든다. 모델 호출은 없다.
+import { ShapePartSchema } from "./shape-schema";
+import { turned } from "./housing-geom";
 import { randomUUID } from "node:crypto";
 import { MAX_COMPONENTS, MAX_LINKS, MAX_LOOP_STEPS, MAX_NETS, MAX_NET_MEMBERS, MAX_NOTES, MAX_SHAPES, MAX_UNIT_PINS, MAX_UNITS, UNKNOWN_SIZE } from "./limits";
 import { z } from "zod";
@@ -324,7 +326,9 @@ function scadPart(part: ShapePart): string {
     : part.primitive === "sphere" ? `translate([${x}, ${y}, ${num(z + sz / 2)}]) scale([${sx}, ${sy}, ${sz}]) sphere(d=1);`
     : part.primitive === "cylinder" ? `translate([${x}, ${y}, ${z}]) scale([${sx}, ${sy}, 1]) cylinder(h=${sz}, d=1);`
     : `translate([${x}, ${y}, ${z}]) scale([${sx}, ${sy}, 1]) cylinder(h=${sz}, d1=1, d2=0);`;
-  return `  // ${part.name.replace(/[\r\n]/g, " ")}\n  ${body}`;
+  // 파일로 된 모양은 제 파일이 있다. 여기서는 감싸는 상자를 비치게(%) 그려 자리만 보인다
+  const c = [x, y, num(z + sz / 2)], turn = turned(part.rotation) ? `translate([${c.join(", ")}]) rotate([${part.rotation!.map(num).join(", ")}]) translate([${c.map((v) => num(-v)).join(", ")}]) ` : "";
+  return `  // ${part.name.replace(/[\r\n]/g, " ")}\n  ${part.mesh ? "%" : ""}${turn}${body}`;
 }
 
 // A hole through the wall where a port, camera, screen or button shows.
@@ -371,13 +375,6 @@ function expandEvaluator(compact: EvaluatorCompact, checks: RuleCheck[], bluepri
   return value;
 }
 
-const ShapePartSchema = z.object({
-  name: z.string().min(1).max(60),
-  primitive: z.enum(["box", "sphere", "cylinder", "cone"]),
-  size: z.tuple([z.number().min(1).max(400), z.number().min(1).max(400), z.number().min(1).max(400)]),
-  position: z.tuple([z.number().min(-400).max(400), z.number().min(-400).max(400), z.number().min(0).max(400)]),
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional()
-}).strict();
 // 회로 한 장에 받는 연결 줄(net) 수의 한도. 입력 크기를 묶어 두는 값이고 전기적인 뜻은 없다.
 // 한도 값은 lib/limits.ts에 있다(2026-12-25에 40줄 → 64줄). 24줄이던 것을 40줄로 올렸다(2026-12-07): 라즈베리파이 5 로봇(전원 스위치·모터 드라이버·엔코더 모터 둘·I2S 앰프·서보 드라이버·카메라·USB 마이크)이
 // 30줄이라서, 24줄 한도가 이런 설계를 통째로 넣지 못하게 막고 있었다. 40핀 헤더(GPIO 26개 + 전원 줄)를 다 써도 40줄 안이다.
@@ -402,7 +399,7 @@ const ConnectorBlueprintSchema = BlueprintSeedSchema.extend({
   humanChecks: BlueprintSeedSchema.shape.humanChecks.optional(),
   components: ExplicitCircuitSchema.shape.components.optional(),
   nets: ExplicitCircuitSchema.shape.nets.optional(),
-  shape: z.array(ShapePartSchema).max(MAX_SHAPES).optional(),
+  shape: z.array(ShapePartSchema).max(MAX_SHAPES).transform((list) => list.map((s) => ({ ...s, primitive: s.primitive ?? "box" as const, size: s.size ?? [10, 10, 10] as [number, number, number] }))).optional(),
   platform: z.string().trim().min(1).max(60).optional(),
   // 코드가 올라가는 장치가 여럿일 때(보드 여러 개, 같은 장치 여러 대)와 장치 사이 연결. lib/units.ts
   units: z.array(UnitInputSchema).min(1).max(MAX_UNITS).optional(),

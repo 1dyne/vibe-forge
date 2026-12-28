@@ -129,3 +129,5 @@ export const IconStuck = (p: IconProps) => <Ink {...p}><circle cx="10" cy="10" r
 
 /** 예전 이름. 설정 그림은 톱니바퀴 테두리 하나로 통일한다 */
 export const IconGear = IconCog;
+/** 필라멘트 한 통 */
+export const IconSpool = (p: IconProps) => <Ink {...p}><circle cx="9.200" cy="10" r="6.400" /><circle cx="9.200" cy="10" r="2" /><path d="M9.200 16.400h7.600" /></Ink>;

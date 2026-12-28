@@ -1,3 +1,4 @@
+import { shapeBox } from "./housing-geom";
 import type { ProductForm, ProductInternal } from "./project-types";
 import { findCard } from "./parts/catalog";
 
@@ -42,7 +43,9 @@ export function checkProductForm(form: Pick<ProductForm, "shape" | "internals">)
       const [long, short] = [Math.max(part.size[0], part.size[1]), Math.min(part.size[0], part.size[1])];
       const heightOff = dims[2] != null && Math.abs(part.size[2] - dims[2]) > CARD_TOLERANCE;
       if (Math.abs(long - cardLong) > CARD_TOLERANCE || Math.abs(short - cardShort) > CARD_TOLERANCE || heightOff) {
-        out.push({ severity: "blocked", code: "card_size", refs: [part.ref], message: `${part.ref}: 크기가 부품 카드와 달라요. 카드는 ${dims[0]}×${dims[1]}×${dims[2] ?? "높이 확인 필요"}mm인데 ${part.size.join("×")}mm로 넣었어요. 카드 치수로 고쳐주세요.` });
+        const own = part.sizeBasis === "measured" || part.sizeBasis === "datasheet"; // 손에 있는 부품을 잰 값이 카드보다 앞선다
+        if (own) out.push({ severity: "warning", code: "card_size", refs: [part.ref], message: `${part.ref}: ${part.sizeBasis === "measured" ? "잰 크기" : "데이터시트 크기"} ${part.size.join("×")}mm로 설계해요. 부품 카드는 ${dims[0]}×${dims[1]}×${dims[2] ?? "?"}mm라서 달라요. 같은 부품인지만 한 번 봐 주세요.` });
+        else out.push({ severity: "blocked", code: "card_size", refs: [part.ref], message: `${part.ref}: 크기가 부품 카드와 달라요. 카드는 ${dims[0]}×${dims[1]}×${dims[2] ?? "높이 확인 필요"}mm인데 ${part.size.join("×")}mm로 넣었어요. 카드 치수로 고치거나, 직접 잰 값이면 sizeBasis를 measured로 적어 주세요.` });
       }
     }
     const measured = part.sizeBasis === "measured" || part.sizeBasis === "datasheet" || (part.sizeBasis === "card" && !!dims) || (!part.sizeBasis && !!dims);
@@ -85,7 +88,7 @@ export function checkProductForm(form: Pick<ProductForm, "shape" | "internals">)
 
 /** 서로 닿은(2mm 안) 도형끼리 묶은 몸체의 범위. 떨어져 있는 몸체는 따로 센다 */
 function bodyBoxes(shape: ProductForm["shape"]): Box[] {
-  const boxes = shape.map((s): Box => ({ min: [s.position[0] - s.size[0] / 2, s.position[1] - s.size[1] / 2, s.position[2]], max: [s.position[0] + s.size[0] / 2, s.position[1] + s.size[1] / 2, s.position[2] + s.size[2]] }));
+  const boxes = shape.map((s): Box => shapeBox(s));
   const near = (a: Box, b: Box) => [0, 1, 2].every((i) => a.min[i] <= b.max[i] + 2 && b.min[i] <= a.max[i] + 2);
   for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) if (near(boxes[i], boxes[j])) {
     boxes[i] = { min: [0, 1, 2].map((k) => Math.min(boxes[i].min[k], boxes[j].min[k])) as Box["min"], max: [0, 1, 2].map((k) => Math.max(boxes[i].max[k], boxes[j].max[k])) as Box["max"] };

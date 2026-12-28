@@ -1,4 +1,5 @@
 "use client";
+import { tintForm } from "../../lib/filament/filament";
 import { IconNext, IconPrev } from "../icons";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { pendingSafety } from "../../lib/safety";
@@ -270,7 +271,7 @@ function Sheet({ project, state, busy, setBusy, reload }: { project: LocalProjec
     <div className="ins-grid">
     <section className="ins-card">
       <h2><span>1</span>완성품 모습</h2>
-      {blueprint ? <MockupView blueprint={blueprint} form={project.productForm} /> : <p className="ins-muted">회로가 나오면 3D로 보여 드려요.</p>}
+      {blueprint ? <MockupView projectId={project.id} blueprint={blueprint} form={project.productForm && tintForm(project, project.productForm)} /> : <p className="ins-muted">회로가 나오면 3D로 보여 드려요.</p>}
     </section>
 
     <section className="ins-card">

@@ -2,7 +2,8 @@
 import { optionTimeText } from "../lib/print-time";
 import { useState } from "react";
 import type { LocalProject } from "../lib/project-types";
-import { ACCESS_LABEL, PATH_LABEL, fabricationNext, housingStatus, readyMadeSteps } from "../lib/housing-fit";
+import { pathLabel } from "../lib/housing-words";
+import { ACCESS_LABEL, fabricationNext, housingStatus, readyMadeSteps } from "../lib/housing-fit";
 
 // 하우징 정하기: 임시(부품만) 표시, 필요한 안쪽 치수와 구멍, 세 갈래 비교, 기성품 후보 판정, 다시 확인할 것.
 // 숫자는 모두 서버 계산(lib/housing-fit.ts)이고 화면은 그대로 보여 주기만 한다.
@@ -53,7 +54,7 @@ export function HousingDecide({ project }: { project: LocalProject }) {
     {s.state === "parts_only" && <div className="hd-say">
       <p>하우징을 정하려면 연결한 AI에게 이렇게 말해 주세요.</p>
       <div><code>{SAY}</code><button onClick={copy}>{copied ? "복사했어요" : "복사"}</button></div>
-      <p className="muted">기성품·손으로 만들기·3D 프린트 세 갈래를 비용·시간·도구와 함께 견줘 드려요. 고르면 겉모양을 넣어 형태를 확정해요.</p>
+      <p className="muted">기성품·손으로 만들기·3D 프린트 같은 길을 비용·시간·도구와 함께 견줘 드려요. 고르면 겉모양을 넣어 형태를 확정해요.</p>
     </div>}
 
     {need && <div className="hd-size" data-testid="housing-required">
@@ -74,11 +75,11 @@ export function HousingDecide({ project }: { project: LocalProject }) {
     </div>}
 
     <div className="hd-options" data-testid="housing-options">
-      <h4>세 갈래 비교</h4>
+      <h4>갈래 비교</h4>
       {s.options.length === 0 ? <p className="notice">아직 비교가 없어요. 연결한 AI가 기성품 · 손으로 만들기 · 3D 프린트·주형을 비용·시간·필요 도구와 함께 견줘 여기에 보여 드려요.</p> : <>
         <p className="muted">가진 도구와 3D 프린터를 쓸 수 있는지에 맞춰 순서를 정했어요.{s.why ? ` 달그락의 권고: ${s.why}` : ""}</p>
         <div className="hd-cards">{s.options.map((o, i) => <article key={o.path} className={s.chosen === o.path ? "chosen" : ""}>
-          <header><span className="hd-rank">{i + 1}</span><b>{PATH_LABEL[o.path]}</b></header>
+          <header><span className="hd-rank">{i + 1}</span><b>{pathLabel(o)}</b></header>
           <p className="hd-tags">{s.chosen === o.path && <span className="pill pass">고른 길</span>}{s.recommended === o.path && <span className="pill">추천</span>}<span className={`pill ${ACCESS_PILL[o.access]}`}>{ACCESS_LABEL[o.access]}</span></p>
           <p>{o.what}</p>
           <dl>

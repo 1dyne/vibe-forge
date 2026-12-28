@@ -4,7 +4,7 @@ import { ver } from "../lib/josa";
 import type { LocalProject } from "../lib/project-types";
 import { qaOf, QA_AREA_LABEL, QA_ISSUE_KIND_LABEL, rangeText, type QaIssue } from "../lib/qa";
 import { DECLARED_LINE, completeLabel, releaseOf, releaseSummary, type ReleaseDesign } from "../lib/release";
-import { FAB_LABEL } from "../lib/housing";
+import { fabLabel, joinLabel } from "../lib/housing-words";
 import { agentName } from "../lib/workflow";
 import { openQa, usePersonPost } from "./person-post";
 import { SEVERITY_LABEL } from "./issue-dialog";
@@ -15,7 +15,6 @@ import { SEVERITY_LABEL } from "./issue-dialog";
 // - ReleasePanel: QA 탭 아래의 완성 버튼, v2 시작, 되돌리기
 // - VersionView: 앞 버전의 얼린 설계를 읽기 전용으로
 
-const JOIN_LABEL: Record<string, string> = { screw: "나사", heat_insert: "열 인서트", snap: "똑딱 끼움", magnet: "자석", tape: "양면테이프", glue: "접착제", slot: "끼움", sew: "바느질", velcro: "벨크로", none: "고정 없음" };
 const day = (iso: string) => new Date(iso).toLocaleDateString("ko-KR", { month: "long", day: "numeric" });
 export const LOCK_LINE = (v: number) => `${ver(v, "으로")} 완성해서 설계가 잠겨 있어요. 책상 위에 만든 물건과 기록이 달라지지 않게 달그락이 설계를 바꾸지 않아요.`;
 
@@ -118,7 +117,7 @@ export function VersionView({ project, version }: { project: LocalProject; versi
     {record && (record.qa.openIssues > 0 || record.qa.fail > 0) && <p className="muted">완성할 때 남긴 것: 열린 문제 {record.qa.openIssues}개{record.qa.openMust ? `(고치지 않으면 못 쓰는 것 ${record.qa.openMust}개)` : ""}{record.qa.fail ? ` · 써 보기에서 기대와 다름 ${record.qa.fail}개` : ""}</p>}
     {record && <p className="muted">{record.qa.enabled ? `써 보기 ${record.qa.total}개 중 통과 ${record.qa.pass} · 실패 ${record.qa.fail} · 건너뜀 ${record.qa.skipped}` : "써 보기 확인 없이 완성했어요."}{record.firmwareVersion ? ` · 펌웨어 ${record.firmwareVersion}` : ""}</p>}
     <section><h5>회로</h5>{bp ? <><p><b>{bp.board}</b> · {bp.supplyVoltage}V</p><ul className="version-chips">{bp.components.map((c) => <li key={c.ref}><small>{c.ref}</small> {c.valueOrModel}</li>)}</ul></> : <p className="muted">회로 기록이 없어요.</p>}</section>
-    <section><h5>하우징</h5>{design.housing ? <ul>{design.housing.regions.map((r) => <li key={r.id}><b>{r.name}</b> · {FAB_LABEL[r.method] ?? r.method}{r.join.length > 0 && <> · {r.join.map((j) => `${design.housing!.regions.find((x) => x.id === j.to)?.name ?? (j.to === "internal" ? "안쪽 부품" : j.to)}에 ${JOIN_LABEL[j.method] ?? j.method}`).join(", ")}</>}</li>)}</ul> : <p className="muted">하우징 기록이 없어요.</p>}</section>
+    <section><h5>하우징</h5>{design.housing ? <ul>{design.housing.regions.map((r) => <li key={r.id}><b>{r.name}</b> · {fabLabel(r.method)}{r.join.length > 0 && <> · {r.join.map((j) => `${design.housing!.regions.find((x) => x.id === j.to)?.name ?? (j.to === "internal" ? "안쪽 부품" : j.to)}에 ${joinLabel(j.method)}`).join(", ")}</>}</li>)}</ul> : <p className="muted">하우징 기록이 없어요.</p>}</section>
     <section><h5>조립 단계</h5>{design.assembly ? <ol>{design.assembly.steps.map((s, i) => <li key={i}>{s.title}</li>)}</ol> : <p className="muted">조립 가이드가 없어요.</p>}</section>
     <section><h5>써 보기 결과</h5>{answered.length ? <ul className="version-qa">{answered.map((i) => <li key={i.id} className={`qa-st-${i.result!.status}`}><span className="vf-pill">{STATUS_TEXT[i.result!.status]}</span><span><b>{i.title}</b> <small>{QA_AREA_LABEL[i.area]}</small>{i.result!.value != null && <> · {i.result!.value}{i.measure?.unit}{i.measure && <small> (기준 {rangeText(i.measure)})</small>}</>}{i.result!.note && <> · {i.result!.note}</>}</span></li>)}</ul> : <p className="muted">적힌 써 보기 결과가 없어요.</p>}</section>
     <section><h5>그때 나온 문제</h5>{issues.length ? <ul className="version-qa">{issues.map((x) => <li key={x.id} className={`issue-${x.status}`}><span className={`vf-pill sev-${x.severity}`}>{SEVERITY_LABEL[x.severity]}</span><span><b>{x.title}</b> <small>{QA_ISSUE_KIND_LABEL[x.kind]} · {agentName(x.owner)} · {ISSUE_STATUS(x)}</small>{x.resolution && <><br /><small>어떻게: {x.resolution}</small></>}</span></li>)}</ul> : <p className="muted">이 버전에서 적힌 문제는 없어요.</p>}</section>

@@ -62,7 +62,9 @@ export type ConnectionKind = string;
 export type FirmwarePlatform = string;
 export type CircuitComponent = { ref: string; type: string; valueOrModel: string; reason: string; connection?: ConnectionKind; catalogId?: string };
 // Rough outer form for the 3D mockup, in mm, origin at the floor centre.
-export type ShapePart = { name: string; primitive: "box" | "sphere" | "cylinder" | "cone"; size: [number, number, number]; position: [number, number, number]; color?: string };
+/** 파일로 된 모양: 대장이 만든 조각(set_body_shapes의 id) 또는 올린 외형 파일의 id */
+export type MeshRef = { from: "piece" | "upload"; id: string };
+export type ShapePart = { name: string; primitive: "box" | "sphere" | "cylinder" | "cone"; size: [number, number, number]; position: [number, number, number]; color?: string; /** 도형의 가운데를 축으로 x·y·z 차례로 돌리는 각도(도) */ rotation?: [number, number, number]; /** 있으면 이 파일이 모양이고, primitive·size는 감싸는 상자다 */ mesh?: MeshRef };
 export type CircuitNet = { name: string; kind: "power" | "ground" | "signal"; members: string[] };
 export type PinAssignment = { symbol: string; pin: number; /** 아는 쓰임은 lib/firmware-kinds.ts의 PIN_ROLES. 그 밖의 쓰임(i2c_sda, i2s_bck, 터치)도 적힌 그대로 둔다 */ role: string };
 
@@ -131,6 +133,8 @@ export type LocalProject = {
   preciseMockup?: import("./mockup").MockupSpec;
   /** 대장이 직접 만든 몸체 모양. 있으면 도형에서 저절로 만들던 조각을 대신한다. lib/body */
   bodyDesign?: import("./body/types").BodyDesign;
+  /** 조각마다 쓸 필라멘트와 예약 시간. 가진 것은 제작 프로필에 있다. lib/filament */
+  filaments?: import("./filament/filament").ProjectFilaments;
   /** 외형 기록: 몸체마다 실제 치수와 안 부품 자리. 목업·정밀 목업·출력 정보·조립 가이드가 이것을 읽는다. lib/shape/record.ts */
   shapeRecord?: import("./shape/record").ShapeRecord;
   /** ID 초안과 사람이 마무리할 길 */
@@ -255,6 +259,8 @@ export type MakerProfile = {
   makerspaces?: MakerSpace[];
   // 가진 부품. 장비(tools)는 고정된 선택지지만 부품은 사람마다 제각각이라 직접 적는다.
   ownedParts?: OwnedPart[];
+  /** 가진 필라멘트. 색과 재질은 사람마다 제각각이라 적은 그대로 둔다. lib/filament */
+  ownedFilaments?: import("./filament/filament").Filament[];
   // 코딩 경험과 즐겨 쓰는 도구도 사람에게 붙는다. 프로젝트마다 다시 물을 이유가 없다.
   // 영역별로 따로 둔다: 웹은 짜지만 펌웨어는 처음인 사람이 흔하다(firmwareExperience와 별개).
   devProfile?: DevProfile;
@@ -441,8 +447,11 @@ export type AgentPlan = {
 // 하우징을 부위별로 무엇으로 어떻게 만드는지 (명세서 2차 v0.1 §6).
 // shapeRefs는 ProductForm.shape의 인덱스. feasible·outputs 상태·합계는 서버가 다시 계산한다.
 // print_flex·soft_cast·plastic_form은 말랑하거나 휘는 하우징(몸에 차는 것 등)을 위한 방식이다. 딱딱한 프린트의 규칙을 느슨하게 하지 않고 따로 둔다
-export type FabMethod = "print_fdm" | "print_resin" | "print_flex" | "resin_cast" | "soft_cast" | "pp_sheet" | "plastic_form" | "laser_cut" | "foam_board" | "fabric_sew" | "off_the_shelf" | "none";
-export type JoinMethod = "screw" | "heat_insert" | "snap" | "magnet" | "tape" | "glue" | "slot" | "sew" | "velcro";
+export type KnownFab = "print_fdm" | "print_resin" | "print_flex" | "resin_cast" | "soft_cast" | "pp_sheet" | "plastic_form" | "laser_cut" | "foam_board" | "fabric_sew" | "off_the_shelf" | "none";
+/** 아는 방식(만드는 기능과 검사가 있다)이거나, 적힌 그대로의 방식(CNC, 금속 판 …). 모르는 방식은 검사하지 않고 그렇게 알린다 */
+export type FabMethod = KnownFab | (string & {});
+export type KnownJoin = "screw" | "heat_insert" | "snap" | "magnet" | "tape" | "glue" | "slot" | "sew" | "velcro";
+export type JoinMethod = KnownJoin | (string & {});
 // upload = 사람이 올린 외형 파일(lib/uploads). 연결된 부위는 달그락이 만든 STL 대신 그 파일이 제작 파일이다
 export type HousingOutputKind = "stl" | "scad" | "dxf_unfold" | "pdf_unfold" | "svg_cut" | "pattern_pdf" | "mold_plan" | "mold_stl" | "shell_stl" | "buy_link" | "upload";
 export type HousingRegion = {
@@ -450,12 +459,14 @@ export type HousingRegion = {
   name: string;
   role: string;
   shapeRefs: number[];
+  /** 이 부위의 모양인 파일. 없으면 가리키는 도형의 mesh를 본다 */
+  mesh?: MeshRef;
   method: FabMethod;
   why: string;
   material: { name: string; thicknessMm: number | null; color?: string; finish?: string };
   join: Array<{ to: string; method: JoinMethod; detail: string }>;
   toleranceMm: number | null;
-  access?: { purpose: "battery" | "charging" | "button" | "debug" | "none"; how: string };
+  access?: { purpose: "battery" | "charging" | "button" | "debug" | "none" | (string & {}); how: string };
   outputs: Array<{ kind: HousingOutputKind; status: "ready" | "todo" | "unknown"; note: string; url?: string; /** kind가 upload일 때 올린 파일의 id */ uploadId?: string }>;
   process: string[];
   costKRW: number | null;
@@ -487,8 +498,9 @@ export type HousingPlan = {
   updatedAt: string;
 };
 // 하우징 정하기 (세 갈래 비교와 기성품 후보). access·missingTools·order는 서버가 사용자의 도구·프린터 접근성으로 다시 계산한다.
-export type HousingPath = "ready_made" | "hand_made" | "print_cast";
-export type HousingOption = { path: HousingPath; what: string; costKRW: number | null; timeHours: number | null; tools: string[]; tradeoff: string; access: "ready" | "needs_tool" | "needs_service" | "unknown"; missingTools: string[] };
+export type KnownHousingPath = "ready_made" | "hand_made" | "print_cast";
+export type HousingPath = KnownHousingPath | (string & {});
+export type HousingOption = { path: HousingPath; /** 화면에 보일 갈래 이름. 없으면 path에서 */ label?: string; what: string; costKRW: number | null; timeHours: number | null; tools: string[]; tradeoff: string; access: "ready" | "needs_tool" | "needs_service" | "unknown"; missingTools: string[] };
 /** 기성품 후보. 상품명·가격·치수를 지어내지 않는다: measuredInnerMm은 사용자가 잰 값(measured)이나 사용자가 준 판매 페이지에 적힌 값(listing)만 */
 export type ReadyMadeCandidate = { id: string; kind: string; where: string; url?: string; priceKRW: number | null; measuredInnerMm: [number, number, number] | null; basis: "measured" | "listing" | null; note: string; at: string };
 export type HousingChoice = { options: HousingOption[]; order: HousingPath[]; recommended: HousingPath | null; why: string; chosen: HousingPath | null; candidates: ReadyMadeCandidate[]; updatedAt: string };

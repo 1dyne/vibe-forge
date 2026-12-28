@@ -1,0 +1,59 @@
+/* 필라멘트 카드 (app/filament). 휴대폰에서 먼저 맞춘다: 누르는 곳은 44px, 글 칸은 16px(확대되지 않게) */
+.swatch{flex:none;display:inline-block;border-radius:50%;background:var(--swatch);box-shadow:inset 0 0 0 1px rgba(30,45,40,.28);vertical-align:-2px}
+.swatch.is-clear{background:repeating-linear-gradient(135deg,var(--swatch) 0 4px,#fff 4px 7px)}
+.filament-ask{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.filament-ask p{margin:0;font-size:14.5px;font-weight:600}
+.filament-ask p small{display:block;font-weight:400;font-size:13px;color:var(--muted)}
+.filament-list{display:flex;flex-direction:column;gap:8px}
+.filament-owned,.filament-groups,.filament-open ul,.filament-warn,.filament-visits ol{list-style:none;margin:0;padding:0}
+.filament-owned li{display:flex;align-items:center;gap:10px;min-height:50px}
+.filament-owned li>span:not([class]){flex:1;min-width:0;display:flex;flex-direction:column}
+.filament-owned b,.filament-group b{font-size:14.5px;font-weight:600;overflow-wrap:anywhere}
+.filament-owned small,.filament-group small,.filament-open li small{font-size:12.5px;color:var(--muted);line-height:1.4}
+.filament-tools,.filament-sure{flex:none;display:flex;gap:2px}
+.forge-app .filament-tools button,.filament-tools button,.filament-form-head button{display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:12px;background:transparent;color:var(--muted);box-shadow:none;cursor:pointer}
+.forge-app .filament-sure button,.filament-sure button{min-height:44px;padding:0 10px;border:0;border-radius:12px;background:transparent;color:var(--ink);box-shadow:none;font-size:13.5px;cursor:pointer}
+.filament-sure button:first-child{color:var(--danger)!important;font-weight:600}
+.forge-app .filament-toggle{display:flex;align-items:center;gap:8px;min-height:44px;padding:0;border:0;background:transparent;color:var(--ink);box-shadow:none;font-size:14px;cursor:pointer;justify-content:flex-start}
+.filament-toggle .swatches{display:flex}.filament-toggle .swatch+.swatch{margin-left:-5px}
+.filament-toggle .ink-icon{margin-left:auto}
+.filament-form{display:flex;flex-direction:column;gap:8px;padding:10px 12px 12px;border:1px solid var(--tab-line,var(--line));border-radius:12px;background:var(--soft)}
+.filament-form-head{display:flex;align-items:center;justify-content:space-between;margin:-4px -8px 0 0}
+.filament-form label{display:grid;grid-template-columns:72px 1fr auto;align-items:center;gap:8px;margin:0;font-size:14px;color:var(--ink)}
+.filament-form label>small{font-size:12.5px;color:var(--muted)}
+.filament-form input:not([type]),.filament-slot input{min-width:0;width:100%;min-height:44px;padding:0 10px;font-size:16px;color:var(--ink);background:var(--card,#fff);border:1px solid var(--edge,var(--line));border-radius:10px;box-sizing:border-box}
+.filament-form input[type=color]{width:64px;height:44px;padding:4px;border:1px solid var(--edge,var(--line));border-radius:10px;background:var(--card,#fff);cursor:pointer}
+.filament-form .is-color{grid-template-columns:72px auto 1fr}
+.filament-form .is-check{display:flex;min-height:44px}.filament-form .is-check input{width:20px;height:20px;margin:0}
+.filament-form details>summary{min-height:44px;display:flex;align-items:center;font-size:13.5px;color:var(--muted);cursor:pointer}
+.filament-form details label+label{margin-top:8px}
+.filament-quick{display:flex;gap:6px;flex-wrap:wrap;padding-left:80px}
+.forge-app .filament-quick button,.filament-quick button{min-height:44px;padding:0 12px;border:1px solid var(--edge,var(--line));border-radius:12px;background:var(--card,#fff);color:var(--ink);box-shadow:none;font-size:13.5px;cursor:pointer}
+.forge-app .filament-quick button[aria-pressed=true],.filament-quick button[aria-pressed=true]{background:#9DD2C8;border-color:#9DD2C8;font-weight:700}
+.forge-app .tab-button.is-main{background:var(--ink-strong);border-color:var(--ink-strong);color:var(--paper)}
+.forge-app .tab-button.is-main:disabled{opacity:.45}
+.filament-groups>li{border-top:1px solid var(--tab-line)}
+.forge-app .filament-group{display:flex;width:100%;align-items:center;gap:10px;min-height:56px;padding:8px 0;border:0;border-radius:0;background:transparent;color:var(--ink);box-shadow:none;text-align:left;cursor:pointer}
+.filament-group>span{flex:1;min-width:0;display:flex;flex-direction:column}
+.filament-group>em,.filament-visits em{flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--soft);font-style:normal;font-size:12.5px;font-weight:700}
+.filament-group strong{flex:none;display:flex;flex-direction:column;align-items:flex-end;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.filament-group [data-slot=in]{color:#2d7a5f}.filament-group [data-slot=tight]{color:#8a6210}.filament-group [data-slot=over]{color:var(--danger)}
+.filament-group>.ink-icon{flex:none;color:var(--muted)}
+.filament-open{display:flex;flex-direction:column;gap:8px;padding:0 0 10px}
+.filament-open li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,132px) auto;align-items:center;gap:8px;min-height:50px}
+.filament-open li>span{min-width:0;display:flex;flex-direction:column}
+.filament-open li b{font-size:14px;font-weight:500;overflow-wrap:anywhere}
+.filament-open select{min-width:0;width:100%;min-height:44px;padding:0 6px;font-size:16px;border:1px solid var(--edge);border-radius:10px;background:var(--card);color:var(--ink);text-overflow:ellipsis}
+.filament-open li>a{display:grid;place-items:center;min-height:44px;min-width:40px;color:var(--ink);font-size:13.5px;text-underline-offset:3px}
+.filament-files{display:flex;flex-wrap:wrap;gap:6px}.filament-files a{flex:1 1 150px;text-decoration:none}
+.filament-warn{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:12px;background:#fdf3dc}
+.filament-warn li{display:flex;gap:8px;font-size:13.5px;line-height:1.5;color:#5b430c}
+.filament-warn .ink-icon{flex:none;margin-top:3px}.filament-warn small{display:block;font-size:12.5px;opacity:.85}
+.filament-total{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;padding-top:9px;border-top:1px solid var(--tab-line);font-size:14px}
+.filament-total span{display:inline-flex;align-items:center;gap:5px}
+.filament-setup{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between}
+.filament-slot{display:flex;align-items:center;gap:8px;margin:0;font-size:14px;color:var(--ink)}.filament-slot input{width:76px}
+.filament-visits{display:flex;flex-direction:column;gap:6px;font-size:14px}
+.filament-visits li{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:center;min-height:36px}
+.filament-visits li>span{display:flex;flex-wrap:wrap;gap:2px 12px;min-width:0}.filament-visits small{color:var(--muted);font-size:12.5px}
+.filament-visits [data-long] small{color:var(--danger)}

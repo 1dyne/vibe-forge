@@ -300,7 +300,7 @@ describe("기본 제공 에셋을 이름으로 불러 쓴다 (list_assets, get_a
 });
 
 describe("AI 연결 안내: 누가 답하는지와 어느 요금제인지", () => {
-  it("연결 앱이 켜져 있으면 고른 것과 상관없이 연결 앱이다. 사람이 바꿔야 하는 것은 꺼져 있을 때뿐이다", async () => {
+  it("달그락 AI를 따로 고르지 않았으면(webFirst), 연결 앱이 켜져 있는 동안은 언제나 연결 앱이다", async () => {
     const { pathFor } = await import("../apps/web/lib/web-ai/path");
     for (const aiPath of ["web", "own", undefined] as const) expect(pathFor({ webAi: true, aiPath } as never, true)).toBe("helper");
     expect(pathFor({ webAi: true, aiPath: "web" } as never, false)).toBe("server");
@@ -310,7 +310,8 @@ describe("AI 연결 안내: 누가 답하는지와 어느 요금제인지", () =
   it("화면 글이 그것을 그대로 말하고, 요금제 이름을 지어내지 않는다", async () => {
     const { missingProviderNote, providerHint, providersIn, whoAnswers } = await import("../apps/web/lib/ai-providers");
     expect(whoAnswers("helper", { webAllowed: true, webChosen: true, model: "claude:sonnet" }).now).toContain("Claude 구독");
-    expect(whoAnswers("helper", { webAllowed: true, webChosen: true }).why).toContain("무엇을 골랐든");
+    expect(whoAnswers("helper", { webAllowed: true, webChosen: true }).why).toContain("연결 앱이 꺼지면 달그락 AI가 답해요");
+    expect(whoAnswers("server", { webAllowed: true, webChosen: true, webFirst: true }).why).not.toContain("꺼져");
     expect(whoAnswers("server", { webAllowed: true, webChosen: true }).why).toContain("따로 바꾸지 않아도");
     expect(whoAnswers("own", { webAllowed: false, webChosen: false }).why).toContain("운영자");
     expect(providerHint(null).text).not.toMatch(/ChatGPT|Claude/);

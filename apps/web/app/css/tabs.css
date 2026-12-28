@@ -293,9 +293,16 @@
   .tab-body:not(.no-tabs) .composer>textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .tab-body:not(.no-tabs) .composer .send{grid-column:3;grid-row:10}
   .forge-app .tab-body:not(.no-tabs) .composer button.attach{border:0;background:transparent}
-  /* 잔액·값·모델·연결 앱 줄은 쓰기 시작하면 나온다 */
-  .tab-body:not(.no-tabs) .composer .composer-hint,.tab-body:not(.no-tabs) .composer .model-select,.tab-body:not(.no-tabs) .composer>.helper-coding,.tab-body:not(.no-tabs) .composer>.helper-providers{display:none}
-  .tab-body:not(.no-tabs) .composer:is(:focus-within,:has(textarea:not(:placeholder-shown))) :is(.composer-hint,.model-select,.helper-coding){display:block;grid-column:1/-1;margin:0;padding:0 12px 6px;text-align:left}
+  /* 잔액·값, 모델, 연결 앱(접은 한 줄)은 쓰기 시작하면 한 줄로 나온다 */
+  .tab-body:not(.no-tabs) .composer :is(.composer-hint,.model-select,.composer-more){display:none}
+  .tab-body:not(.no-tabs) .composer:is(:focus-within,:has(textarea:not(:placeholder-shown)),:has(.composer-more[open])) :is(.composer-hint,.model-select){display:block;grid-column:1/3;grid-row:11;justify-self:start;max-width:100%;margin:0;padding:0 12px;min-height:36px;line-height:36px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+  .forge-app .tab-body:not(.no-tabs) .composer .composer-tools:has(.model-select) .composer-hint,.forge-app .tab-body:not(.no-tabs) .composer .composer-hint~.composer-hint{display:none}
+  .tab-body:not(.no-tabs) .composer:is(:focus-within,:has(textarea:not(:placeholder-shown)),:has(.composer-more[open]))>.composer-more{display:block;grid-column:1/-1;grid-row:11;margin:0;padding:0;border:0;background:none;font-size:12.5px;pointer-events:none}
+  .composer-more>*{pointer-events:auto}
+  .composer-more>summary{width:max-content;min-height:36px;margin-left:auto;padding:0 12px;display:flex;align-items:center;color:var(--muted);cursor:pointer}
+  .composer-more>summary::after{content:"";width:6px;height:6px;margin:-3px 2px 0 7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+  .composer-more>:not(summary){margin:0 12px 6px}
+  .forge-app .composer-more .helper-coding>*{display:inline}
   .tab-body:not(.no-tabs) .composer-area>:is(.send-failed,.send-stopped){max-height:38dvh;overflow-y:auto}
   .tab-body:not(.no-tabs) .composer-area>.composer-cost{margin:0 0 4px}
 

@@ -1,5 +1,7 @@
 "use client";
 import { BodyShapeView } from "./body-shape-view";
+import { bodyLooks } from "../lib/filament/filament";
+import FilamentCard, { ColorPrint } from "./filament/filament-card";
 import { designFixes, fixText, showFixes, startAsIs } from "../lib/design-fixes";
 import { printPieces } from "../lib/housing-body";
 import { wornConcept } from "../lib/wear-check";
@@ -113,7 +115,7 @@ function FormSlot({ project, shape, onDetail }: { project: LocalProject; shape: 
   const live = useMemo(() => liveConcept?.html ? { title: liveConcept.title, html: liveConcept.html } : null, [liveConcept?.id, liveConcept?.html]); // eslint-disable-line react-hooks/exhaustive-deps
   const pieces = useMemo(() => (project.productForm?.partsOnly || project.shapeRecord ? [] : printPieces(project).map((p) => p.name)), [project]);
   const sketch = [...concepts].reverse().find((c) => c.kind === "image" && c.image);
-  const data = shape.data;
+  const data = shape.data, looks = useMemo(() => (data?.record ? bodyLooks(project, data.record.bodies, data.facts) : undefined), [project, data]);
   // 물건의 생김새를 그린 스케치가 설계 3D(겉 상자)보다 자세하면 그것을 먼저 보인다. 둘 다 있으면 '모양 | 치수'로 바꿔 본다
   const product = productConcept(concepts, data?.record ? data.record.bodies.length : shape.failed || !(project.productForm || project.shapeRecord || project.preciseMockup) ? null : 0);
   const [pick, setPick] = useState<"shape" | "size" | null>(null);
@@ -123,9 +125,9 @@ function FormSlot({ project, shape, onDetail }: { project: LocalProject; shape: 
   const showShape = !!product && (pick ?? "shape") === "shape";
   if (product && (data?.record || showShape)) return <div data-call="mockup" data-main-3d={showShape ? "concept" : "mockup"}>
     {data?.record && <div className="mock-switch" role="tablist" aria-label="3D 보기"><button type="button" role="tab" aria-selected={showShape} onClick={() => setPick("shape")}>모양</button><button type="button" role="tab" aria-selected={!showShape} onClick={() => setPick("size")}>치수</button></div>}
-    {showShape || !data?.record ? <ConceptStage concept={product} projectId={project.id} say={say} cables={cables} /> : <MockupView className="tab-mock" record={data.record} pieces={pieces} source={data.source} fit={data.fit ?? undefined} facts={data.facts} ownBed={data.ownBed} live={live} theme="light" />}
+    {showShape || !data?.record ? <ConceptStage concept={product} projectId={project.id} say={say} cables={cables} /> : <MockupView projectId={project.id} looks={looks} className="tab-mock" record={data.record} pieces={pieces} source={data.source} fit={data.fit ?? undefined} facts={data.facts} ownBed={data.ownBed} live={live} theme="light" />}
   </div>;
-  if (data?.record) return <div data-call="mockup"><MockupView className="tab-mock" record={data.record} pieces={pieces} source={data.source} fit={data.fit ?? undefined} facts={data.facts} ownBed={data.ownBed} live={live} theme="light" /></div>;
+  if (data?.record) return <div data-call="mockup"><MockupView projectId={project.id} looks={looks} className="tab-mock" record={data.record} pieces={pieces} source={data.source} fit={data.fit ?? undefined} facts={data.facts} ownBed={data.ownBed} live={live} theme="light" /></div>;
   if (!data && !shape.failed && (project.productForm || project.shapeRecord || project.preciseMockup)) return <div className="tab-empty is-loading" aria-busy="true" aria-label="목업 불러오는 중"><IconCube size={30} /></div>;
   if (sketch?.image) return <button type="button" className="mini-mock is-image" aria-label={`${sketch.title} 크게 보기`} onClick={() => onDetail(CONCEPT_ITEM_ID)}><img src={sketch.image.dataUrl} alt={sketch.title} /></button>;
   if (concepts.length) return <button type="button" className="tab-empty is-link" onClick={() => onDetail(CONCEPT_ITEM_ID)}><IconCube size={30} /><p>스케치 보기</p></button>;
@@ -193,7 +195,7 @@ export function FixChip({ project }: { project: LocalProject }) {
   return <button type="button" className="fix-chip" data-fix-chip onClick={go}><IconWarn size={16} /><span><b>고칠 곳 {fixes.list.length}</b> {startAsIs(fixes)}</span><IconNext size={15} /></button>;
 }
 
-export function ImagineSurface({ project, shape, codeCost, busy, onDetail, onAsk, onChange }: { /** 대장이 일하는 중 */ busy?: boolean; /** 단추가 대신 보내는 말 */ onAsk?: (text: string) => void; /** 코드 만들기의 예상 비용 한 줄 */ codeCost?: string | null; project: LocalProject; /** 외형·출력 정보 (app/use-shape.ts) */ shape: ShapeState; onDetail: (itemId?: string) => void; /** 대장이 정한 것을 바꾸자고 말한다: 입력창에 그 말을 채워 둔다(보내는 것은 사람이 한다) */ onChange?: (ask: string) => void }) {
+export function ImagineSurface({ project, shape, codeCost, busy, onDetail, onAsk, onChange, onReload }: { /** 필라멘트를 고른 뒤 프로젝트를 다시 읽는다 */ onReload?: () => void; /** 대장이 일하는 중 */ busy?: boolean; /** 단추가 대신 보내는 말 */ onAsk?: (text: string) => void; /** 코드 만들기의 예상 비용 한 줄 */ codeCost?: string | null; project: LocalProject; /** 외형·출력 정보 (app/use-shape.ts) */ shape: ShapeState; onDetail: (itemId?: string) => void; /** 대장이 정한 것을 바꾸자고 말한다: 입력창에 그 말을 채워 둔다(보내는 것은 사람이 한다) */ onChange?: (ask: string) => void }) {
   const decided = imagineState(project) === "started" ? [] : chiefDecisions(project);
   // 다른 물건에 들어 있는 기능(보드 내장 센서)은 부품 수에 세지 않는다
   const parts = sameParts(partsList(project).rows.filter((r) => !r.builtInto));
@@ -225,6 +227,7 @@ export function ImagineSurface({ project, shape, codeCost, busy, onDetail, onAsk
     {worn && shape.data?.record && productConcept(project.concepts ?? [], drawn.length)?.id !== worn.id && <button type="button" className="worn-link" onClick={() => onDetail(CONCEPT_ITEM_ID)}><IconHand size={17} /> 찬 모습 보기</button>}
     {state !== "started" && <NeedsCard project={project} codeCost={codeCost} />}
     <FixCard project={project} busy={busy} onAsk={onAsk} />
+    <FilamentCard project={project} shape={shape} onReload={onReload} />
     {/* 대장이 정한 것: 묻지 않고 정해 둔 것 가운데 설계를 가장 크게 가르는 세 가지. 긴 문서는 '자세히' 뒤에 있다 */}
     {decided.length > 0 && <section className="tab-card decided" aria-label="대장이 정한 것" data-call="decided">
       <header><IconCheck size={18} /><b>대장이 정한 것</b><button type="button" className="decided-more" onClick={() => onDetail(project.buildPlan ? "document:plan" : undefined)}>자세히</button></header>
@@ -349,11 +352,13 @@ export function PrepareSurface({ project, started, shape, codeCost, visitDate, o
       <button type="button" className="tab-button" onClick={() => onDetail("document:housing")}><IconDetail /> 출력 파일</button>
       <label className="date-field"><IconCalendar size={17} /><span>출력일</span><input type="date" value={print.date ?? ""} onChange={(e) => void onBoard({ action: "delivery", label: PRINT_LABEL, status: "ordered", expectedAt: e.target.value || null })} /></label>
     </section>}
+    <FilamentCard project={project} shape={shape} onReload={onReload} />
   </div>;
 }
 
 // ── 만들기 ──────────────────────────────────────────────────────────────────
-export function BuildSurface({ project, started, busy, codeCost = null, onAsk, onDetail, onProject, onBoard, onJo, onBuilt, onTalk }: {
+export function BuildSurface({ project, started, busy, codeCost = null, onAsk, onDetail, onProject, onBoard, onJo, onBuilt, onTalk, onReload }: {
+  /** 필라멘트를 바꾼 뒤 프로젝트를 다시 읽는다 */ onReload?: () => void;
   project: LocalProject; started: boolean; busy: boolean;
   /** '코드 만들기' 단추 위의 예상 비용 한 줄 */ codeCost?: { line: string; short: boolean } | null;
   /** 대장에게 말을 보낸다 (막혔어요, 아직이에요). 사진을 붙일 수 있다 */ onAsk: (text: string, photo?: { name: string; dataUrl: string }) => void;
@@ -391,7 +396,7 @@ export function BuildSurface({ project, started, busy, codeCost = null, onAsk, o
     {fixes.length > 0 && <section className="tab-card" aria-label="고칠 것"><header><IconSwap size={18} /><b>v{release.current} 고칠 것</b><span className="count">{fixes.length}</span></header><ul className="sheet-parts">{fixes.map((i) => <li key={i.id}><span>{issueLine(i).main}{issueLine(i).sub && <small>{issueLine(i).sub}</small>}</span></li>)}</ul></section>}
     {/* 작업 목표 · 지금 단계 · 자리 목록 (app/build-guide). 가이드는 서버가 설계에서 바로 만든다 */}
     {/* 코드 올리기는 그 단계의 카드 안에 들어간다. 그 단계가 아닐 때는 목록 아래에 있다 */}
-    <BuildTab project={project} projectId={project.id} revision={project.updatedAt} theme="light" onProject={onProject} onAsk={onAsk} onSkipAll={!qaOf(project).enabled && !isComplete(project) ? onBuilt : undefined}
+    <BuildTab print={<ColorPrint project={project} onReload={onReload} />} project={project} projectId={project.id} revision={project.updatedAt} theme="light" onProject={onProject} onAsk={onAsk} onSkipAll={!qaOf(project).enabled && !isComplete(project) ? onBuilt : undefined}
       uploadPending={uploadPending(project)} uploaded={codeUploaded(project)} codeReady={manyDevices ? (id?: string) => unitCodeReady(project, id) : code} calibrate={hasScale(project) ? <CalibrateCard projectId={project.id} /> : null}
       flash={manyDevices ? (d) => unitCodeReady(project, d.unitId) && !codeMaking(project, busy) ? <UploadCard key={`${d.unitId}#${d.instance ?? ""}`} device={d} project={project} onProject={onProject} onAsk={onAsk} onJo={onJo} onCode={() => onDetail("document:code")} onDetail={() => { askFlashGuide(project.id, d.unitId, d.instance); onDetail(project.testPlan ? "document:tests" : "document:code"); }} /> : <CodeMakeCard busy={busy} cost={codeCost} device={d.label} here={!!boardFlashFor(boardCatalogId(project, d.unitId))?.browserFlash} outline={uploadOutline(boardCatalogId(project, d.unitId), !!boardFlashFor(boardCatalogId(project, d.unitId))?.browserFlash)} onMake={() => onAsk(unitCodeText(unitsOf(project.build?.blueprint).find((u) => u.id === d.unitId)?.name ?? "이 장치"))} /> : noCode ? null : codeMaking(project, busy) || needsCodeMake(!!project.build, code) ? <CodeMakeCard busy={busy} cost={codeCost} linux={linux} here={uploadsHere(project)} outline={uploadOutline(boardCatalogId(project) ?? guideIdByName(project.build?.blueprint.board), uploadsHere(project))} step={setupStepName(project)} onMake={() => onAsk(codeMakeText(linux))} /> : linux ? <LinuxCodeCard project={project} onProject={onProject} onDetail={() => onDetail("document:code")} /> : (project.build || project.codeSpace) ? <UploadCard project={project} onProject={onProject} onAsk={onAsk} onJo={onJo} onCode={() => onDetail("document:code")} onDetail={() => onDetail(project.testPlan ? "document:tests" : "document:code")} /> : null} />
   </div>;

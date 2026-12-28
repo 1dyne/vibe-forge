@@ -16,6 +16,8 @@ export const MAX_FEATURES = 24;
 /** 조립 가이드의 단계. 부품마다 놓는 단계 하나씩에 준비·확인·닫기를 더해도 들어간다. 부품과 전선의 수는 회로와 같은 한도를 쓴다 */
 export const MAX_ASSEMBLY_STEPS = 80;
 export const MAX_INTERNALS = 40;
+/** 도형 한 변과 자리의 한도 mm. 서버의 계산을 묶어 두는 값이고, 뽑을 수 있는 크기가 아니다(출력 크기는 설계 검사가 프린터 값으로 본다) */
+export const MAX_SPAN_MM = 5000;
 /** 장치 하나(보드 하나)에 딸린 부품과 코드가 쓰는 핀 */
 export const MAX_UNIT_PARTS = 32;
 export const MAX_UNIT_PINS = 48;

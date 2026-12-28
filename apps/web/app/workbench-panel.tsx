@@ -1,4 +1,5 @@
 "use client";
+import { tintForm } from "../lib/filament/filament";
 import { currentMockup } from "../lib/shape/current";
 import { docName } from "./docs-panel";
 import { plainChecks } from "../lib/check-plain";
@@ -12,6 +13,8 @@ import { workbenchDownloadUrl } from "../lib/workbench";
 import { AGENTS, agentName, workflowFor } from "../lib/workflow";
 import { CircuitView, MockupView, TaskView } from "./artifact-views";
 import { AssemblyView } from "./assembly-view";
+import { wholeByShape } from "../lib/body/plan";
+import { printUrl } from "../lib/shape-mesh";
 import PreciseMockup from "./precise-mockup";
 import CircuitReading from "./circuit-reading";
 import { HousingView } from "./housing-view";
@@ -95,9 +98,9 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
           </details></>; })()}</>}
         {item.kind === "circuit" && project.build && <CircuitReading blueprint={project.build.blueprint} />}
         {item.kind === "circuit" && project.build && <DesignChecksView project={project} which={["wiring"]} />}
-        {item.kind === "mockup" && mockup && <><div className="artifact-title"><span className="pill">정밀 목업</span><h3>{mockup.title}</h3></div><p className="pm-summary">{mockup.summary}</p><PreciseMockup spec={mockup} /><PrintFiles project={project} /><DesignChecksView project={project} which={["print"]} /></>}
+        {item.kind === "mockup" && mockup && <><div className="artifact-title"><span className="pill">정밀 목업</span><h3>{mockup.title}</h3></div><p className="pm-summary">{mockup.summary}</p><PreciseMockup spec={mockup} projectId={project.id} /><PrintFiles project={project} /><DesignChecksView project={project} which={["print"]} /></>}
         {item.kind === "finish" && project.designFinish && <FinishView project={project} onAction={onAction} busy={busy} />}
-        {item.kind === "product" && project.productForm && <><div className="artifact-title"><span className="pill">{project.productForm.partsOnly ? "부품 배치 (임시)" : "완성품 미리보기"}</span><h3>{project.name}</h3></div><HousingBanner project={project} onAction={onAction} busy={busy} /><MockupView blueprint={project.build?.blueprint ?? { title: project.name, board: "", supplyVoltage: 5, components: [], nets: [], enclosure: { widthMm: 40, depthMm: 40, heightMm: 40, wallMm: 2 }, firmware: { platform: "arduino", behavior: "", pinAssignments: [], loopSteps: [] }, assumptions: [], humanChecks: [] }} form={project.productForm} /><HousingDecide project={project} /></>}
+        {item.kind === "product" && project.productForm && <><div className="artifact-title"><span className="pill">{project.productForm.partsOnly ? "부품 배치 (임시)" : "완성품 미리보기"}</span><h3>{project.name}</h3></div><HousingBanner project={project} onAction={onAction} busy={busy} /><MockupView projectId={project.id} blueprint={project.build?.blueprint ?? { title: project.name, board: "", supplyVoltage: 5, components: [], nets: [], enclosure: { widthMm: 40, depthMm: 40, heightMm: 40, wallMm: 2 }, firmware: { platform: "arduino", behavior: "", pinAssignments: [], loopSteps: [] }, assumptions: [], humanChecks: [] }} form={project.productForm && tintForm(project, project.productForm)} /><HousingDecide project={project} /></>}
         {item.kind === "reference" && <ReferenceView project={project} onProject={onProject} connectorOnly={connectorOnly} />}
         {item.kind === "files" && <HandFilesView project={project} onProject={onProject} />}
         {item.kind === "uploads" && <UploadsView project={project} onProject={onProject} connectorOnly={connectorOnly} />}
@@ -116,7 +119,7 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
         {item.kind === "assembly" && project.assembly && assemblyDocSteps(project) && <ComputerAssembly project={project} />}
         {item.kind === "assembly" && project.assembly && !assemblyDocSteps(project) && <AssemblyCheck project={project} />}
         {item.kind === "assembly" && project.assembly && !assemblyDocSteps(project) && <AssemblyView project={project} busy={busy} onAction={onAction} connectorOnly={connectorOnly} />}
-        {item.kind === "cad" && project.build && <><div className="artifact-title"><span className="pill">치수 기반 3D</span><h3>{project.name}</h3></div><MockupView blueprint={project.build.blueprint} /></>}
+        {item.kind === "cad" && project.build && <><div className="artifact-title"><span className="pill">치수 기반 3D</span><h3>{project.name}</h3></div><MockupView projectId={project.id} blueprint={project.build.blueprint} /></>}
         {item.kind === "bom" && <PartsView project={project} busy={busy} onAction={onAction} onBoard={onBoard} />}
         {item.kind === "tasks" && <TaskView project={project} onAction={onAction} busy={busy} ownerName={ownerName} newMarks={newMarks} shortNames={shortNames} />}
         {item.kind === "record" && <><h3>팀 공통 기록</h3>{workflow.sharedUpdates.map(u => <article className="shared-record" key={u.id}><span className="pill">{agentName(u.agent,shortNames)}</span><p>{u.text}</p><small>{new Date(u.createdAt).toLocaleString("ko-KR")}</small></article>)}<HistoryList project={project} onAction={onAction} busy={busy} /></>}
@@ -132,7 +135,7 @@ function PrintFiles({ project }: { project: LocalProject }) {
   const spec = currentMockup(project);
   if (!spec) return null;
   const parts = housingParts(spec);
-  if (!parts.length) return null;
+  if (!parts.length || wholeByShape(project)) return null; // 몸체를 직접 만든 조각으로 뽑으면 상자로 셈한 파일은 내주지 않는다(lib/workbench.ts)
   const report = checkMockup(spec);
   const notes = printNotes(spec);
   const stem = project.name.replace(/[\\/:*?"<>|\r\n]/g, "-").slice(0, 80) || "project";
@@ -141,7 +144,7 @@ function PrintFiles({ project }: { project: LocalProject }) {
     <h4>출력용 파일</h4>
     {report.failed.length > 0 && <p className="print-warn">검사에서 고칠 것이 {report.failed.length}개 남아 있어요. 그대로 뽑으면 안 맞을 수 있어요.</p>}
     <p className="muted">위 목업 그대로, 구멍까지 뚫린 한 덩어리로 나와요. 받은 STL을 슬라이서(Bambu Studio, Cura 등)에 그대로 올리면 돼요.</p>
-    <ul>{parts.map((part) => <li key={part.id}><a href={href(`mockup:${part.id}:stl`)} download>{part.name} · STL</a></li>)}</ul>
+    <ul>{parts.map((part) => { const file = part.solids.find((x) => x.shape === "mesh"); /* 파일로 된 부위는 그 파일을 그대로 준다 */ return <li key={part.id}><a href={file?.shape === "mesh" ? printUrl(project.id, file) : href(`mockup:${part.id}:stl`)} download>{part.name}{file?.shape === "mesh" && file.from === "upload" ? "" : " · STL"}</a></li>; })}</ul>
     <p className="muted">직접 다듬고 싶다면: <a href={href("mockup:scad")} download>OpenSCAD 파일</a> · <a href={href("mockup:cadquery")} download>CadQuery 파일</a> <small>({stem})</small></p>
     {notes.length > 0 && <><h5>뽑기 전에 확인할 것</h5><ul className="print-notes">{notes.map((note, i) => <li key={i}>{note}</li>)}</ul></>}
     <p className="muted"><small>첫 출력은 맞춤 확인용이에요. 안 맞는 곳을 재서 알려주면 달그락이 치수를 고쳐 다시 만들어요.</small></p>

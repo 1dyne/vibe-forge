@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { MAX_FEATURES, MAX_INTERNALS, MAX_SHAPES } from "../limits";
+import { MockupSchema, productFormFields } from "../shape-schema";
+import { settleMockup, settleShapes } from "../shape-mesh";
 import { z } from "zod";
 import { blockingChecks, buildFromSubmission } from "../build-pipeline";
 import { checkProductForm } from "../form-check";
 import { mutateProject } from "../local-project-store";
 import { checkMockup, mockupBrief, type MockupSpec } from "../mockup";
-import type { ProductForm } from "../project-types";
+import type { ProductForm, ShapePart } from "../project-types";
 import { PROPOSAL_WHERE, RevisionError, createProposal, impactText, liveProposals, proposalSummary, type RevisionChanges } from "../revision";
 import { unrecordedPins } from "../carry-over";
 import { ToolError, kit, projectIdSchema, type ToolDefinition } from "../tool-kit";
@@ -28,38 +29,9 @@ export const GUIDE_SECTION = `## 제작 후 수정 (propose_design_change · lis
 - 하우징 제작 계획(set_housing_plan)과 조립 가이드(set_assembly_guide)는 수정안 없이도 다시 저장할 수 있다. 다만 사람이 이미 뽑았거나 조립한 것이 있으면, 무엇을 다시 해야 하는지 먼저 말한다.
 - 같은 항목의 수정안을 다시 내면 앞의 것은 자동으로 갈음된다. 진행 상황은 list_design_changes로 본다.`;
 
-const N = z.number().min(-500).max(500);
-const Vec3 = z.tuple([z.number().min(-400).max(400), z.number().min(-400).max(400), z.number().min(-50).max(400)]);
-const Size3 = z.tuple([z.number().min(0.5).max(400), z.number().min(0.5).max(400), z.number().min(0.5).max(400)]);
 // set_product_form이 받는 것과 같은 모양
 const ProductFormSchema = z.object({
-  summary: z.string().min(1).max(800),
-  answers: z.array(z.object({ question: z.string().min(1).max(200), answer: z.string().min(1).max(400) }).strict()).min(1).max(12),
-  shape: z.array(z.object({ name: z.string().min(1).max(60), primitive: z.enum(["box", "sphere", "cylinder", "cone"]), size: Size3, position: z.tuple([z.number().min(-400).max(400), z.number().min(-400).max(400), z.number().min(0).max(400)]), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional() }).strict()).min(1).max(MAX_SHAPES),
-  features: z.array(z.object({ name: z.string().min(1).max(60), kind: z.enum(["screen", "camera", "button", "speaker", "mic", "port", "light", "other"]), facing: z.enum(["front", "back", "top", "bottom", "left", "right"]), position: Vec3, size: z.tuple([z.number().min(0.5).max(300), z.number().min(0.5).max(300)]), linkedRef: z.string().max(16).optional() }).strict()).max(MAX_FEATURES),
-  internals: z.array(z.object({ ref: z.string().min(1).max(16), label: z.string().min(1).max(80), size: Size3, position: Vec3, catalogId: z.string().max(60).optional(), rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(), sizeBasis: z.enum(["card", "datasheet", "measured", "assumed"]).optional(), stackedWith: z.array(z.string().max(16)).max(4).optional() }).strict()).max(MAX_INTERNALS),
-  material: z.string().min(1).max(200)
-}).strict();
-
-// set_precise_mockup이 받는 것과 같은 모양
-const P = z.number().min(0.05).max(500);
-const V3 = z.tuple([N, N, N]);
-const Solid = z.discriminatedUnion("shape", [
-  z.object({ shape: z.literal("box"), size: z.tuple([P, P, P]), at: V3, rotate: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(), radius: z.number().min(0).max(100).optional() }).strict(),
-  z.object({ shape: z.literal("hollowBox"), size: z.tuple([P, P, P]), at: V3, wall: P, floor: P, radius: z.number().min(0).max(100).optional(), openings: z.array(z.object({ wall: z.enum(["front", "back", "left", "right"]), offset: N, bottom: z.number().min(0).max(500), width: P, height: P }).strict()).max(8).optional() }).strict(),
-  z.object({ shape: z.literal("cylinder"), diameter: P, length: P, at: V3, axis: z.enum(["x", "y", "z"]).optional() }).strict(),
-        z.object({ shape: z.literal("standoff"), diameter: P, hole: P, height: P, depth: P.optional(), at: V3 }).strict()
-]);
-const Rule = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("gap"), title: z.string().min(1).max(80), a: z.string().max(24), b: z.string().max(24), axis: z.enum(["x", "y", "z"]), min: z.number().min(0).max(200), max: z.number().min(0).max(200).optional() }).strict(),
-  z.object({ kind: z.literal("inside"), title: z.string().min(1).max(80), a: z.string().max(24), b: z.string().max(24), margin: z.number().min(0).max(50).optional() }).strict(),
-  z.object({ kind: z.literal("touch"), title: z.string().min(1).max(80), a: z.string().max(24), b: z.string().max(24), tolerance: z.number().min(0).max(5).optional() }).strict()
-]);
-const MockupSchema = z.object({
-  title: z.string().min(1).max(80), summary: z.string().min(1).max(800),
-  parts: z.array(z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,23}$/), name: z.string().min(1).max(40), group: z.enum(["housing", "measured", "keepout"]), basis: z.enum(["measured", "datasheet", "assumed", "design"]), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), note: z.string().max(200).optional(), explode: V3.optional(), catalogId: z.string().max(40).optional(), solids: z.array(Solid).min(1).max(12), cuts: z.array(z.discriminatedUnion("shape", [z.object({ shape: z.literal("box"), size: z.tuple([P, P, P]), at: V3, rotate: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional() }).strict(), z.object({ shape: z.literal("cylinder"), diameter: P, length: P, at: V3, axis: z.enum(["x", "y", "z"]).optional() }).strict()])).max(24).optional() }).strict()).min(1).max(40),
-  mates: z.array(z.tuple([z.string().max(24), z.string().max(24)])).max(40).optional(),
-  rules: z.array(Rule).max(40).optional()
+  ...productFormFields, shape: productFormFields.shape.min(1)
 }).strict();
 
 const Input = z.object({
@@ -87,7 +59,7 @@ export const tools: ToolDefinition[] = [
         circuit: { type: "object", additionalProperties: false, required: ["blueprint", "review"], description: "회로를 바꿀 때. submit_circuit과 같은 형식", properties: { blueprint: { type: "object", description: "submit_circuit의 blueprint와 같은 모양(부품·배선·장치·연결을 바뀐 모습 전체로)" }, review: { type: "object", description: "submit_circuit의 review와 같은 형식의 검토" },
           alreadyWired: { type: "array", maxItems: 60, items: { type: "string" }, description: "앞 버전 기록에 없던 선을 새로 적을 때 꼭 넣는다. 사람이 실물에서 읽어 준, 이미 그렇게 꽂혀 있는 핀을 U1.D16 꼴로 적는다(그 선은 다시 잇지 않는다). 달그락이 정한 자리(가정)라서 사람이 선을 그 자리로 옮겨 꽂아야 하면 넣지 않는다. 해당이 없으면 빈 배열" } } },
         productForm: { type: "object", description: "완성품 형태를 바꿀 때. set_product_form의 form과 같은 형식 (summary, answers, shape, features, internals, material)" },
-        preciseMockup: { type: "object", description: "정밀 목업을 바꿀 때. set_precise_mockup의 mockup과 같은 형식 (title, summary, parts, mates, rules). 검사를 전부 통과해야 받는다" }
+        preciseMockup: { type: "object", description: "정밀 목업을 바꿀 때. set_precise_mockup의 mockup과 같은 형식 (title, summary, parts, mates, rules). 검사에서 걸린 것은 응답에 고칠 것으로 온다" }
       } }
     } },
     run: async (input, context) => {
@@ -95,6 +67,8 @@ export const tools: ToolDefinition[] = [
       const project = await kit.ownedProject(parsed.projectId, context);
       const changes: RevisionChanges = {};
       let asWired: string[] = [];
+      /** 형태·정밀 목업의 검사에서 걸린 것. 수정안은 받아 두고, 고칠 것을 알린다 */
+      const found: string[] = [];
       if (parsed.changes.circuit) {
         if (!project.build) throw new ToolError("아직 회로가 없어요. 첫 회로는 submit_circuit으로 제출해주세요.");
         const build = buildFromSubmission(parsed.changes.circuit.blueprint, parsed.changes.circuit.review, workflowFor(project).profile);
@@ -107,19 +81,22 @@ export const tools: ToolDefinition[] = [
         changes.build = build;
       }
       if (parsed.changes.productForm) {
-        const form = { ...parsed.changes.productForm, updatedAt: new Date().toISOString() } as ProductForm;
+        const settled = settleShapes(project, parsed.changes.productForm.shape as ShapePart[]);
+        found.push(...settled.notes);
+        const form = { ...parsed.changes.productForm, shape: settled.shape, updatedAt: new Date().toISOString() } as ProductForm;
         const blocked = checkProductForm(form).filter((f) => f.severity === "blocked");
-        if (blocked.length) throw new ToolError(`바꾼 형태에 꼭 고쳐야 할 배치 문제가 있어요: ${blocked.map((f) => f.message).join(" / ")} 고쳐서 다시 내주세요.`);
+        found.push(...blocked.map((f) => f.message));
         changes.productForm = form;
       }
       if (parsed.changes.preciseMockup) {
-        const spec = parsed.changes.preciseMockup as MockupSpec;
+        const { spec, notes } = settleMockup(project, parsed.changes.preciseMockup as MockupSpec);
+        found.push(...notes);
         const ids = spec.parts.map((p) => p.id);
         if (new Set(ids).size !== ids.length) throw new ToolError("정밀 목업의 부품 id가 겹쳐요. 부품마다 다른 id를 써주세요.");
         const unknown = [...(spec.mates ?? []).flat(), ...(spec.rules ?? []).flatMap((r) => [r.a, r.b])].filter((id) => !ids.includes(id));
         if (unknown.length) throw new ToolError(`mates·rules에 없는 부품 id가 있어요: ${[...new Set(unknown)].join(", ")}`);
         const report = checkMockup(spec);
-        if (report.failed.length) throw new ToolError(`바꾼 정밀 목업이 검사를 통과하지 못했어요. 고쳐서 다시 내주세요.\n${mockupBrief(spec, report)}`);
+        if (report.failed.length) found.push(mockupBrief(spec, report));
         changes.preciseMockup = spec;
       }
       let text = "";
@@ -134,7 +111,7 @@ export const tools: ToolDefinition[] = [
           w.sharedUpdates.push({ id: randomUUID(), agent: parsed.by, text: `수정안 「${proposal.title}」: ${proposal.reason} (승인 전 · 바뀌는 항목 ${proposal.impact.fields.join(", ")})`, createdAt: now });
           p.workflow = w;
         });
-        const result = kit.stored(updated, context, `수정안을 올렸어요. 아직 적용되지 않았어요.\n\n${text}\n\n이 내용을 사용자에게 쉬운 말로 짧게 설명하고, 이렇게 안내하세요: "${PROPOSAL_WHERE}" 승인은 사람만 할 수 있어요.${reshaped ? "\n겉모양의 크기가 바뀌는 수정안이에요. 승인되면 화면과 출력 파일이 새 크기로 바뀌고, 옛 정밀 목업은 쓰지 않아요. 승인 뒤에 set_shape_record로 모든 몸체(안 바뀌는 몸체도)의 껍데기·안 부품·구멍을 새 크기로 저장하고, set_housing_plan을 새 크기에 맞게 다시 저장해야 구멍까지 맞는 출력 파일과 몸체 조립 단계가 나와요." : ""}`);
+        const result = kit.stored(updated, context, `수정안을 올렸어요. 아직 적용되지 않았어요.\n\n${text}${found.length ? `\n\n꼭 고칠 것이 있어요. 고쳐서 수정안을 다시 내거나, 그대로 두려면 사용자에게 이것을 말해 주세요:\n${found.map((x) => `- ${x}`).join("\n")}` : ""}\n\n이 내용을 사용자에게 쉬운 말로 짧게 설명하고, 이렇게 안내하세요: "${PROPOSAL_WHERE}" 승인은 사람만 할 수 있어요.${reshaped ? "\n겉모양의 크기가 바뀌는 수정안이에요. 승인되면 화면과 출력 파일이 새 크기로 바뀌고, 옛 정밀 목업은 쓰지 않아요. 승인 뒤에 set_shape_record로 모든 몸체(안 바뀌는 몸체도)의 껍데기·안 부품·구멍을 새 크기로 저장하고, set_housing_plan을 새 크기에 맞게 다시 저장해야 구멍까지 맞는 출력 파일과 몸체 조립 단계가 나와요." : ""}`);
         return { ...result, data: { ...(result.data as Record<string, unknown>), designChanges: liveProposals(updated).map(proposalSummary) } };
       } catch (error) {
         if (error instanceof RevisionError) throw new ToolError(error.message);
