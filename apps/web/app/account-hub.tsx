@@ -75,7 +75,7 @@ function AiTab({ project }: { project: LocalProject | null }) {
       <AutostartChoice status={helper} />
       <StopButton status={helper} />
     </div>}
-    <p>내 컴퓨터에 한 번 설치하면 이 화면의 ‘켜기’로 켜요. 대화는 이 화면에서(휴대폰에서도) 하고, 답은 그 컴퓨터의 <b>Claude 구독</b>이나 <b>ChatGPT 요금제</b>로 만들어요. 달그락 잔액은 줄지 않아요.</p>
+    <p>내 컴퓨터에 한 번 설치하면 컴퓨터를 켤 때마다 저절로 이어져요. 대화는 이 화면에서(휴대폰에서도) 하고, 답은 그 컴퓨터의 <b>Claude 구독</b>이나 <b>ChatGPT 요금제</b>로 만들어요. 달그락 잔액은 줄지 않아요.</p>
     {oneOnly && <p className="helper-note">{oneOnly}</p>}
     {helper && !helper.online && (helper.link ?? "none") === "none" && <p><button type="button" className="primary" onClick={() => setGuide(true)}>설치</button></p>}
     <details className="hub-more"><summary>직접 켜기 · 지우기</summary>

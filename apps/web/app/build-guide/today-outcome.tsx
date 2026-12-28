@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { BuildView } from "../../lib/build-guide/guide";
 import { minutesText } from "../../lib/build-guide/print-estimate";
 import { IconClock, IconHome, IconPrinter, IconSpace, IconTarget, IconCheck, OutcomeGlyph } from "./icons";
@@ -6,7 +7,7 @@ import s from "./build-guide.module.css";
 export type Today = NonNullable<Extract<BuildView, { state: "ready" }>["today"]>;
 
 // 작업 목표: 오늘 자리가 끝나면 손에 드는 것. 글은 짧은 이름만, 나머지는 그림으로 둔다.
-export default function TodayOutcome({ today }: { today: Today }) {
+export default function TodayOutcome({ today, door }: { today: Today; /** 3D 작업대로 가는 단추. 제 줄을 쓰면 휴대폰에서 지금 단계가 아래로 밀린다 */ door?: ReactNode }) {
   const ratio = today.total ? Math.round((today.done / today.total) * 100) : 0;
   const Where = today.where === "makerspace" ? IconSpace : IconHome;
   return (
@@ -19,6 +20,7 @@ export default function TodayOutcome({ today }: { today: Today }) {
       <div className={s.goal}>
         <span className={s.goalLabel}><IconTarget size={15} />작업 목표</span>
         {today.outcome.map((o) => <span key={o.text} className={s.goalChip}><OutcomeGlyph icon={o.icon} size={16} />{o.text}</span>)}
+        {door}
       </div>
       <div className={s.bars}>
         {/* 진행 숫자는 화면에 이것 하나: 끝낸 단계 / 모든 단계 */}

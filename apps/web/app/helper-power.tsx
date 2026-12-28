@@ -11,6 +11,13 @@ import { isHandheld } from "./terminal-parts";
 /** 다른 표시들이 바로 다시 읽게 알린다(입력창은 8초마다 읽는다) */
 export const HELPER_CHANGED_EVENT = "dalgrak-helper-changed";
 
+const HERE = "helper-starts-here", TRIED = "helper-start-tried";
+/** 이 브라우저의 '켜기'로 켜졌다. 화면에서 끄면 잊는다: 일부러 끈 것을 다시 켜지 않는다 */
+export function rememberStart(on: boolean) { try { if (on) localStorage.setItem(HERE, "1"); else localStorage.removeItem(HERE); } catch { /* 없어도 된다 */ } }
+const startsHere = () => { try { return localStorage.getItem(HERE) === "1"; } catch { return false; } };
+/** 창 하나에 한 번만 */
+const firstTry = () => { try { if (sessionStorage.getItem(TRIED)) return false; sessionStorage.setItem(TRIED, "1"); return true; } catch { return false; } };
+
 /** 숨은 iframe으로 연다. 화면을 옮기면, 등록이 없는 컴퓨터의 어떤 브라우저는 오류 화면을 띄워 쓰던 글이 사라진다 */
 function openHelper() {
   const frame = document.createElement("iframe");
@@ -33,11 +40,14 @@ export default function HelperStart({ version = null, name = null, onSetup }: { 
     const look = async () => {
       const s = await fetch("/api/helper/status", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
       if (!alive.current) return;
-      if (s?.online) { quit(); setStep("idle"); window.dispatchEvent(new Event(HELPER_CHANGED_EVENT)); return; }
+      if (s?.online) { rememberStart(true); quit(); setStep("idle"); window.dispatchEvent(new Event(HELPER_CHANGED_EVENT)); return; }
       timers.current.look = window.setTimeout(look, 1500);
     };
     timers.current.look = window.setTimeout(look, 1500);
   }
+
+  // 이 브라우저에서 켜 본 적이 있으면(연결 앱이 이 컴퓨터에 있다) 화면을 열 때 누르지 않아도 한 번 켠다
+  useEffect(() => { if (!isHandheld() && canStartFromWeb(version) && startsHere() && firstTry()) start(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 휴대폰에서는 컴퓨터를 켤 수 없다. 어느 컴퓨터인지만 말한다
   if (handheld) return <span className="link-fix">{name ? `${name}에서 켜 주세요.` : "컴퓨터에서 켜 주세요."}</span>;

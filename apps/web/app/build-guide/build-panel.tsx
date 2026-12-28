@@ -16,6 +16,7 @@ import type { LiveTalk } from "./step-talk";
 import type { OnTick } from "./join-table";
 import type { OnCheck } from "./check-off";
 import type { OnPlan } from "./repeat-card";
+import BenchDoor from "./bench-door";
 import CurrentStep, { type AskInput, type StuckInput } from "./current-step";
 import { IconCheck, IconIron, IconRedo, IconWarn, IconWire, IconWrench } from "./icons";
 import { BatchHead, PlaceBoard } from "./place-board";
@@ -127,6 +128,9 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const sceneOf = useMemo(() => { const made = new Map<string, ReturnType<typeof buildScene> | null>(); return (id?: string) => { const unit = steps.find((x) => x.id === id)?.unit, key = sceneGroup(unit); if (!made.has(key)) made.set(key, project && steps.length ? groupScene(project, steps, unit) : null); return made.get(key)!; }; }, [designKey, stepsKey]);
   const visualFor = (id?: string) => project ? { scene: sceneOf(id), projectId: project.id, concepts: project.concepts, regions: project.housing?.regions.map((r) => ({ id: r.id, name: r.name })), revision: project.housing?.updatedAt, own: project.bodyDesign ? project : null } : null;
+  // 3D 작업대: 보고 있는 단계의 책상을 크게 연다
+  const doorId = reviewId ?? currentId ?? steps.at(-1)?.id ?? null, doorScene = doorId ? sceneOf(doorId) : null;
+  const door = project && doorScene?.kit && doorScene.alt && Object.keys(doorScene.alt.index).length > 0 ? <BenchDoor bench={doorScene.alt} stepId={doorId!} project={project} /> : null;
   const reviewing = reviewId ? steps.find((x) => x.id === reviewId) ?? null : null;
   const reviewView: CurrentView | null = reviewing && view.state === "ready" ? { step: reviewing.kind === "flash" && reviewing.status !== "done" ? forNow(reviewing, !!codeReady, true) : reviewing, total: steps.length, sessionId: view.sessions.find((x) => x.steps.some((y) => y.id === reviewing.id))?.id ?? "", picture: stepDiagram(reviewing), symptoms: [], stuck: null, next: null } : null;
   // 코드 올리기 단계의 단추: 올렸으면 '다음', 처음이면 '나중에 올릴게요'(미루기), 미룬 뒤 돌아왔으면 단추가 없다(카드의 '올리기'·'올렸어요'가 올린 기록을 남기고, 그러면 다음 단계로 간다)
@@ -142,7 +146,7 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
   if (view.state === "blocked") return <div className={s.root} data-theme={theme} data-build-guide=""><div className={s.blocked} data-code={view.code}><IconWrench size={22} /><span>{view.personLine}</span></div></div>;
   return (
     <div className={s.root} data-theme={theme} data-build-guide="">
-      {view.today && <TodayOutcome today={view.today} />}
+      {view.today ? <TodayOutcome today={view.today} door={door} /> : door}
       {!!view.findings?.length && <Found findings={view.findings} busy={busy} onRestore={onRestore} />}
       {way && wayFirst && way}
       {onNames && (view.names ?? []).filter((f) => f.ask || naming).map((f) => <PlaceNames key={`${f.unitId}:${f.ask}:${f.rows.map((r) => r.name).join()}`} form={f} busy={busy} onSave={onNames} onKeep={onKeepNumbers} onClose={f.ask ? undefined : () => setNaming(false)} />)}

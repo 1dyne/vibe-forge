@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import type { WishKind } from "../lib/helper-home";
 import { codingLine } from "./helper-work";
-import { HELPER_CHANGED_EVENT } from "./helper-power";
+import { HELPER_CHANGED_EVENT, rememberStart } from "./helper-power";
 
 // 답하는 컴퓨터의 이름과, 그 컴퓨터의 설정을 화면에서 바꾸는 단추들.
 // 단추는 연결 앱에 '부탁'을 올릴 뿐이고(app/api/helper/control), 코딩 권한은 허락 카드(helper-asks.tsx)가 한 번 더 묻는다.
@@ -94,5 +94,5 @@ export function AutostartChoice({ status }: { status: HelperPlace }) {
 export function StopButton({ status }: { status: HelperPlace }) {
   const { sent, error, wish } = useWish(status.online);
   if (!status.online || !status.computer?.home) return null;
-  return <><button type="button" disabled={!!sent} onClick={() => void wish("stop")}>{sent ? "끄는 중…" : "연결 앱 끄기"}</button>{error && <small role="alert" className="helper-problem">{error}</small>}</>;
+  return <><button type="button" disabled={!!sent} onClick={() => { rememberStart(false); void wish("stop"); }}>{sent ? "끄는 중…" : "연결 앱 끄기"}</button>{error && <small role="alert" className="helper-problem">{error}</small>}</>;
 }

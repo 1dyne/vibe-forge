@@ -11,7 +11,7 @@ import { withHardwareLead, workflowFor } from "./workflow";
 
 // 대장의 자동 진행. 연결 앱에 자리가 있으면 다음 일을 담당 달그락에게 넘긴다.
 //
-// - 한 번에 하나만 하는 옛 연결 앱: 한가할 때 하나씩만 넘긴다. 사람이 "달그락들에게 맡기기"를 켠 프로젝트만.
+// - 한 번에 하나만 하는 옛 연결 앱: 한가할 때 하나씩만 넘긴다. 사람이 "자동 진행"을 켠 프로젝트만.
 // - 여러 일을 함께 하는 연결 앱(lanes): 사람이 대장과 이야기하는 동안에도 뒤에서 둘까지 함께 한다.
 //   만들기 단계에서는 켜지 않았어도 대장이 부른 카드와 지금 조립에 필요한 펌웨어를 시작한다(lib/card-rank.ts).
 //   사람이 껐으면 하지 않는다. 같은 방에 두 가지를 함께 시키지 않고, 코드를 고치는 방(HW·SW)은 한 프로젝트의
@@ -114,7 +114,7 @@ export async function callReport(userId: string, project: LocalProject, cardId: 
   const no = (why: string) => `「${card.title}」은 아직 시작하지 않았어요: ${why}`;
   if (card.turn !== "agent") return no("달그락 차례가 아니에요.");
   if (!helperLanes(userId) || !await helperReady(userId)) return no("뒤에서 함께 일할 수 있는 연결 앱이 없어요. 급한 것만 이 턴에서 직접 하세요.");
-  if (auto.on === false) return no("사람이 '달그락들에게 맡기기'를 꺼 두었어요. 켜 달라고 하거나, 급한 것만 이 턴에서 직접 하세요.");
+  if (auto.on === false) return no("사람이 '결과' 화면의 '자동 진행'을 꺼 두었어요. 켜 달라고 하거나, 급한 것만 이 턴에서 직접 하세요.");
   if (workflowFor(project).phase !== "workshop" && !auto.on) return no("빌드를 시작한 뒤에 맡길 수 있어요.");
   if (card.heldBy.length) return no(`먼저 끝나야 하는 카드가 있어요(${card.heldBy.join(", ")}). 끝나면 이어서 시작해요.`);
   if (auto.day === new Date().toISOString().slice(0, 10) && (auto.count ?? 0) >= AUTO_DAILY_LIMIT) return no("오늘 맡길 수 있는 횟수를 다 썼어요.");

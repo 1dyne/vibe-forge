@@ -32,7 +32,6 @@ import FoldCard from "./fold-card";
 import ProjectSettings from "./project-settings";
 import { takeIdeaDraft } from "./seed-draft";
 import { SEED_REPLY_HEAD } from "../lib/find/seed-reply";
-import StatusPanel from "./status-panel";
 import { autoStatus, boardOf, viewBoard } from "../lib/board";
 import CardPrompt from "./card-prompt";
 import MessageActions from "./message-actions";
@@ -172,10 +171,9 @@ export default function ProjectWorkspace() {
   const selectedItem=items.find(i=>i.id===workbenchPreference?.selected)??items[0];
   // 오른쪽 패널은 프로젝트가 있으면 늘 있다(접을 수 있다). 기본은 작업대이고, 결과물을 누르면 같은 자리에 열린다.
   const [panelHidden,setPanelHidden]=useState(true);
-  const [panelMode,setPanelMode]=useState<"status"|"files">("status");
   // 휴대폰에서는 대화가 화면 전부다. 프로젝트 목록과 작업대은 버튼으로 여닫는 서랍이다.
   const [navOpen,setNavOpen]=useState(false);
-  // 내 공방: 내가 확인해 줘야 하는 것만, 프로젝트를 가리지 않고 한곳에.
+  // 내 차례: 내가 확인해 줘야 하는 것만, 프로젝트를 가리지 않고 한곳에.
   const [showWorkshop,setShowWorkshop]=useState(false);
   // 부름(lib/calls.ts): 한 줄에 확인할 것 하나. 누르면 그 프로젝트의 그 탭, 그 자리로 바로 간다.
   const myCalls=useMemo(()=>projects.map(p=>({project:p,calls:callsFor(p)})).filter(x=>x.calls.length),[projects]);
@@ -337,7 +335,7 @@ export default function ProjectWorkspace() {
   // 그림 단추로 열면 문서 목록만 보인다(app/docs-panel.tsx). 문서 하나를 가리켜 열 때만 그 문서가 바로 열린다.
   // 결과 넷(펌웨어·목업·작업 화면·출력 파일)의 자리: 'result:firmware'로 부르면 어디서든 그 자리가 바로 열린다 (lib/results.ts)
   const [place,setPlace]=useState<{id:ResultId;focus:string}|null>(null);
-  const openDetail=(want?:string)=>{if(!project)return;const result=want?resultOf(want):null;if(result){const mock=result.id==="mockup"?mockupItem(items):null;if(mock){openDetail(mock);return;}setPlace(result);setPanelMode("files");setWorkbench(project.id,false,selectedItem?.id??"");setPanelHidden(false);return;}setPlace(null);const item=want?items.find(i=>i.id===want)??items.find(i=>i.kind===want):null;if(item){setWorkbench(project.id,true,item.id);}else{setPanelMode("files");setWorkbench(project.id,false,selectedItem?.id??"");}setPanelHidden(false);};
+  const openDetail=(want?:string)=>{if(!project)return;const result=want?resultOf(want):null;if(result){const mock=result.id==="mockup"?mockupItem(items):null;if(mock){openDetail(mock);return;}setPlace(result);setWorkbench(project.id,false,selectedItem?.id??"");setPanelHidden(false);return;}setPlace(null);const item=want?items.find(i=>i.id===want)??items.find(i=>i.kind===want):null;if(item){setWorkbench(project.id,true,item.id);}else{setWorkbench(project.id,false,selectedItem?.id??"");}setPanelHidden(false);};
   // 빌드 시작: 예전의 승인 셋(회로 승인 → 3D 승인 → 대장간 입장)을 한 번에 차례로 부른다. 같은 주소·같은 검사라 하나라도 막히면 거기서 멈추고 까닭을 보인다.
   async function startBuild() {
     if(!project||busy)return;setBusy("빌드를 시작하고 있어요");setError("");
@@ -648,7 +646,7 @@ export default function ProjectWorkspace() {
     </section>
     {showArtifacts&&project&&<>
       <ResizeHandle className="workbench-resizer" controls="workbench-panel" label="작업대 크기 조절" axis={layout.stacked?"y":"x"} reverse value={layout.stacked?layout.sizes.workbenchHeight:layout.sizes.workbench} min={layout.stacked?180:280} max={layout.stacked?800:1000} onResize={v=>resize(layout.stacked?"workbenchHeight":"workbench",v)} onReset={()=>resize(layout.stacked?"workbenchHeight":"workbench",layout.stacked?360:460)}/>
-      {!viewing&&panelMode==="files"&&place?<ResultPage key={project.id+place.id} id={place.id} focus={place.focus} project={project} busy={!!busy||talkBusy} making={making} codeCost={turnCostLine(costStatus,"code")} onProject={putProject} onAsk={ask} onJo={entry=>openJo(entry)} onDetail={openDetail} onReload={reloadProjects} onBack={()=>setPlace(null)} onClose={()=>setPanelHidden(true)}/>:!viewing&&panelMode==="files"?<DocsPanel key={project.id+"-docs"} results={resultRows(project,items,making)} onResult={id=>openDetail("result:"+id)} items={items} tab={tab} onOpen={id=>setWorkbench(project.id,true,id)} onClose={()=>setPanelHidden(true)}/>:viewing?<WorkbenchPanel key={project.id} results={resultRows(project,items,making)} onResult={id=>openDetail("result:"+id)} onHide={()=>setPanelHidden(true)} project={project} items={items} selected={selectedItem.id} busy={!!busy} onSelect={id=>setWorkbench(project.id,true,id)} onClose={()=>setWorkbench(project.id,false,selectedItem.id)} onAction={action} ownerName={viewer.kind==="user"?viewer.name:"나"} newMarks={newMarks} shortNames={preferences.shortNames} connectorOnly={connectorOnly} onProject={putProject} docChanged={docChanged} docFocus={docFocus} onBoard={boardAction}/>:<StatusPanel key={project.id+"-status"} results={resultRows(project,items,making)} onResult={id=>openDetail("result:"+id)} mode={panelMode} project={project} board={board} items={items} newMarks={newMarks} shortNames={preferences.shortNames} busy={!!busy} onRoom={r=>switchProject(project.id,r==="chief"?"main":r)} onOpenItem={id=>setWorkbench(project.id,true,id)} onAction={action} auto={autoStatus(boardOf(project),workflow?.activeAgents??[],undefined,{implied:autoImplied(project,open.lanes),rank:cardRanker(project),busy:open.behind.filter(b=>b.projectId===project.id).length})} onBoard={boardAction} onProjectSettings={()=>void openProfile()} onDevConnect={()=>setConnectTab("dev")} activeRoom={room==="main"?"chief":room as AgentId} liveRooms={liveNow} onMarkFile={(itemId,action)=>void personPost("/files/mark",{itemId,action})} onDecide={(proposalId,decision)=>void personPost("/revision",{action:decision,proposalId})} onVerify={body=>personPost("/verify",body)} onClose={()=>setPanelHidden(true)}/>}
+      {!viewing&&place?<ResultPage key={project.id+place.id} id={place.id} focus={place.focus} project={project} busy={!!busy||talkBusy} making={making} codeCost={turnCostLine(costStatus,"code")} onProject={putProject} onAsk={ask} onJo={entry=>openJo(entry)} onDetail={openDetail} onReload={reloadProjects} onBack={()=>setPlace(null)} onClose={()=>setPanelHidden(true)}/>:viewing?<WorkbenchPanel key={project.id} results={resultRows(project,items,making)} onResult={id=>openDetail("result:"+id)} onHide={()=>setPanelHidden(true)} project={project} items={items} selected={selectedItem.id} busy={!!busy} onSelect={id=>setWorkbench(project.id,true,id)} onClose={()=>setWorkbench(project.id,false,selectedItem.id)} onAction={action} ownerName={viewer.kind==="user"?viewer.name:"나"} newMarks={newMarks} shortNames={preferences.shortNames} connectorOnly={connectorOnly} onProject={putProject} docChanged={docChanged} docFocus={docFocus} onBoard={boardAction}/>:<DocsPanel key={project.id+"-docs"} results={resultRows(project,items,making)} onResult={id=>openDetail("result:"+id)} items={items} tab={tab} onOpen={id=>setWorkbench(project.id,true,id)} onClose={()=>setPanelHidden(true)} auto={board.cards.length?autoStatus(boardOf(project),workflow?.activeAgents??[],undefined,{implied:autoImplied(project,open.lanes),rank:cardRanker(project),busy:open.behind.filter(b=>b.projectId===project.id).length}):null} busy={!!busy} onAuto={on=>void boardAction({action:"auto",on})}/>}
     </>}
     
     {connectorOnly&&<HelperAsks onAsks={setHelperAsks} show={asksShow}/>}

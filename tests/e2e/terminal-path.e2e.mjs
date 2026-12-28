@@ -102,7 +102,7 @@ await new Promise((resolve) => updates.listen(0, "127.0.0.1", resolve));
 const updateBase = `http://127.0.0.1:${updates.address().port}`;
 writeFileSync(join(root, "install.json"), JSON.stringify({ repo: OFFICIAL, ref: "main" }));
 
-const env = { ...process.env, DALGRAK_HELPER_HOME: home, DALGRAK_SERVER: base, DALGRAK_KEYCHAIN: "off", DALGRAK_CLAUDE_BIN: fakeClaude, DALGRAK_BACKGROUND: "1", DALGRAK_COMPILE: "off", DALGRAK_UPDATE_RAW: updateBase, DALGRAK_UPDATE_CODELOAD: updateBase, NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost" };
+const env = { ...process.env, DALGRAK_HELPER_HOME: home, DALGRAK_SERVER: base, DALGRAK_KEYCHAIN: "off", DALGRAK_CLAUDE_BIN: fakeClaude, DALGRAK_BACKGROUND: "1", DALGRAK_COMPILE: "off", DALGRAK_AUTOSTART: "0", DALGRAK_UPDATE_RAW: updateBase, DALGRAK_UPDATE_CODELOAD: updateBase, NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost" };
 const helper = (...args) => execFileSync(process.execPath, [bin, ...args], { env: { ...env, DALGRAK_BACKGROUND: "" }, encoding: "utf8" });
 const run = () => JSON.parse(readFileSync(join(home, "run.json"), "utf8"));
 const helperLog = () => { try { return readFileSync(join(home, "helper.log"), "utf8"); } catch { return ""; } };

@@ -59,6 +59,8 @@ type Props = {
   connectorOnly?: boolean;
   /** 이미 실물 완료를 보낸 단계 (1부터) */
   reported?: number[];
+  /** 만들기 탭에서 연다: 지금 만드는 단계(0부터)에서 시작하고, 앞뒤 단계를 마음대로 본다. 저장해 둔 자리는 쓰지 않는다 */
+  startAt?: number;
 };
 
 const VIEWS: Array<[BenchView, string]> = [["34", "3/4"], ["top", "위"], ["bottom", "아래"], ["front", "앞"]];
@@ -67,7 +69,7 @@ const PRAISE = ["좋아! 반짝이는 원뿔이야", "깔끔해!", "그렇지, �
 function s0Saved() { try { return (JSON.parse(localStorage.getItem("bench:" + (location.pathname.split("/").pop() ?? "")) ?? "null") as { step: number } | null)?.step ?? 0; } catch { return 0; } }
 function fmt(sec: number) { return `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`; }
 
-export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "/", onClose, onFinish, onAsk, onReport, connectorOnly = false, reported = [] }: Props) {
+export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "/", onClose, onFinish, onAsk, onReport, connectorOnly = false, reported = [], startAt }: Props) {
   const [askText, setAskText] = useState("");
   const [photos, setPhotos] = useState<BenchPhoto[]>([]);
   const [photoNote, setPhotoNote] = useState("");
@@ -153,6 +155,7 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
   // 저장된 진행 불러오기
   useEffect(() => {
     if (stillRef.current) { const s = stillRef.current.step; setIntro(false); setStep(s); setDoneSteps(s); return; }
+    if (startAt != null) { setIntro(false); setStep(startAt); setDoneSteps(startAt); return; }
     try {
       const saved = JSON.parse(localStorage.getItem(storeKey) ?? "null") as { step: number } | null;
       if (saved && saved.step > 0 && saved.step < total) { setStep(saved.step); setDoneSteps(saved.step); setIntro(false); }
@@ -166,11 +169,11 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
     setDoneSteps((d) => Math.max(d, next));
     motion("blaze");
     say(next >= total ? "완성! 진짜 잘했어" : PRAISE[s % PRAISE.length], 2200);
-    try { localStorage.setItem(storeKey, JSON.stringify({ step: next })); } catch { /* 무시 */ }
+    if (startAt == null) try { localStorage.setItem(storeKey, JSON.stringify({ step: next })); } catch { /* 무시 */ }
     if (next >= total) {
       advancing.current = false; setPlaying(false);
       setFinished(true);
-      try { const done = JSON.parse(localStorage.getItem("dalgeurak_practice") ?? "{}"); done[kit.id] = new Date().toISOString(); localStorage.setItem("dalgeurak_practice", JSON.stringify(done)); } catch { /* 무시 */ }
+      if (startAt == null) try { const done = JSON.parse(localStorage.getItem("dalgeurak_practice") ?? "{}"); done[kit.id] = new Date().toISOString(); localStorage.setItem("dalgeurak_practice", JSON.stringify(done)); } catch { /* 무시 */ }
       onFinish?.();
       return;
     }
@@ -294,7 +297,7 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
         if (disposed) { a.dispose(); return; }
         if (s0Saved() > 0) setStarted(Date.now());
         api.current = a;
-        const saved = stillRef.current ? 0 : (() => { try { return (JSON.parse(localStorage.getItem(storeKey) ?? "null") as { step: number } | null)?.step ?? 0; } catch { return 0; } })();
+        const saved = startAt ?? (stillRef.current ? 0 : (() => { try { return (JSON.parse(localStorage.getItem(storeKey) ?? "null") as { step: number } | null)?.step ?? 0; } catch { return 0; } })());
         const s0 = saved > 0 && saved < total ? saved : 0;
         a.goto(s0);
         setReady(true);
@@ -443,7 +446,7 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
 
   function begin() { setIntro(false); setStarted(Date.now()); say("두 번 누르면 나한테 물어볼 수 있어!", 3800); }
   function goStep(i: number) {
-    if (playing || i < 0 || i >= total || i > doneSteps) return;
+    if (playing || i < 0 || i >= total || (startAt == null && i > doneSteps)) return;
     setStep(i); setFeedback(null); setMistake(null); setHoldUi(null); api.current?.goto(i);
   }
   function pickView(v: BenchView) { setView(v); api.current?.setView(v); }
@@ -514,7 +517,7 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
       {ready && <BenchLabels api={api.current} labels={labels} band={band} hidden={intro} section={section} />}
 
       <header className="bench-top" ref={topRef}>
-        {onClose ? <button type="button" className="bench-brand" onClick={leave} aria-label="작업대로 돌아가기">← 작업대</button> : <a className="bench-brand" href={backHref} aria-label="돌아가기">← 달그락</a>}
+        {onClose ? <button type="button" className="bench-brand" onClick={leave} aria-label="돌아가기">← 돌아가기</button> : <a className="bench-brand" href={backHref} aria-label="돌아가기">← 달그락</a>}
         <div className="bench-card">
           <div className="eyebrow"><span>{mode === "practice" ? "미리 만들어보기" : "조립 가이드"}</span><span>{String(Math.min(step + 1, total)).padStart(2, "0")} / {String(total).padStart(2, "0")}</span></div>
           <h1>{kit.title}</h1>
@@ -606,7 +609,7 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
             <button type="button" className={`btn-main ${act ? "act" : ""}`} disabled={!ready || playing} onClick={act ? act.run : advance}>{playing ? "하는 중…" : act ? act.label : "보여줘"}</button>
             <button type="button" className={`toggle ${challenge ? "on" : ""}`} aria-pressed={challenge} disabled={playing} onClick={() => { const on = !challenge; if (!on) userOff.current = true; setFeedback(null); setChallenge(on); }}><span className="sw" />직접<span className="lbl2"> 하기</span></button>
             <button type="button" className="btn-ghost nav" disabled={playing || step === 0} onClick={() => goStep(step - 1)} aria-label="이전 단계"><IconPrev/></button>
-            <button type="button" className="btn-ghost nav" disabled={playing || step >= doneSteps} onClick={() => goStep(step + 1)} aria-label="다음 단계"><IconNext/></button>
+            <button type="button" className="btn-ghost nav" disabled={playing || (startAt == null ? step >= doneSteps : step >= total - 1)} onClick={() => goStep(step + 1)} aria-label="다음 단계"><IconNext/></button>
           </div>
         )}
         {!finished && cur && ((mode === "project" && onReport) || (cur.prepared && doneSteps <= step)) && (
@@ -634,7 +637,7 @@ export default function BenchViewScreen({ kit, tint = "none", mode, backHref = "
           {kit.safety.length > 0 && <><h3>안전</h3>
           <ul className="safety">{kit.safety.map((l) => <li key={l}>{l}</li>)}</ul></>}
           <button type="button" className="btn-main wide" onClick={begin}>책상에 앉기</button>
-          {onClose ? <button type="button" className="bench-intro-back" onClick={leave}>← 작업대로 돌아가기</button> : <a className="bench-intro-back" href={backHref}>← 돌아가기</a>}
+          {onClose ? <button type="button" className="bench-intro-back" onClick={leave}>← 돌아가기</button> : <a className="bench-intro-back" href={backHref}>← 돌아가기</a>}
         </div>
       )}
 

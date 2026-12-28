@@ -91,7 +91,7 @@ export default function SetupWizard({ onClose }: { onClose: () => void }) {
     <p>이제 이 화면에서 바로 대화할 수 있어요.</p>
     {seen && <AutostartChoice status={seen.place} />}
     <button type="button" className="primary sw-main" onClick={onClose}>대화 시작</button>
-    <ul className="sw-notes"><li>설치 창은 <b>닫아도 돼요</b>. 뒤에서 돌아요.</li><li>꺼져 있으면 이 화면의 <b>켜기</b>를 눌러요. 새 버전은 스스로 받아요.</li><li>위험할 수 있는 일은 하기 전에 이 화면에서 물어요.</li></ul>
+    <ul className="sw-notes"><li>설치 창은 <b>닫아도 돼요</b>. 뒤에서 돌아요.</li><li>다음부터는 컴퓨터를 켜면 <b>저절로 이어져요</b>. 새 버전도 스스로 받아요.</li><li>위험할 수 있는 일은 하기 전에 이 화면에서 물어요.</li></ul>
   </div>);
 
   if (handheld) return frame(<div className="sw-body">

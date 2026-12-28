@@ -640,3 +640,8 @@
 .forge-app .build-top>.ask-fold{flex:0 1 auto;gap:0;margin:0;padding:0 12px;color:var(--ink)}.forge-app .build-top>.ask-fold[open]{gap:9px;flex:1 1 100%;padding-bottom:14px}
 .forge-app .ask-fold>summary{display:flex;align-items:center;gap:7px;min-height:44px;margin:0;padding:0;color:var(--ink);font-size:14px;font-weight:600;list-style:none;cursor:pointer}.ask-fold>summary::-webkit-details-marker{display:none}.ask-fold>summary>svg:last-child{margin-left:auto}.ask-fold[open]>summary>svg:last-child{transform:rotate(90deg)}
 .fw-row-no { font-size: 12px; font-weight: 500; color: var(--muted); }
+
+/* 결과: 달그락들의 자동 진행 */
+.docs-auto{display:flex;align-items:center;gap:12px;margin:0 14px 10px;padding:12px 14px;min-height:52px;border:1px solid var(--edge);border-radius:12px;background:var(--card,#fff);cursor:pointer}
+.docs-auto input{flex:none;width:20px;height:20px;margin:0;accent-color:#2f7d70}
+.docs-auto span{flex:1;min-width:0;word-break:keep-all}.docs-auto b{display:block;font-size:15px;font-weight:600}.docs-auto small{display:block;margin-top:2px;font-size:13px;line-height:1.4;color:var(--muted)}

@@ -305,3 +305,7 @@
 .step[data-safety="true"] .stepHead { flex-wrap: wrap; } .step[data-safety="true"] .stepHead::before { content: ""; order: -1; flex: 1 0 60%; }
 .step[data-safety="true"] { border: 2px solid #d99a1c; } .step[data-safety="true"] .kind { background: #fdf0d2; color: #8a5a00; }
 .row[data-safety="true"]:not([data-status="done"]) { color: #8a5a00; font-weight: 600; }
+
+/* 3D 작업대로 가는 문 */
+.root .benchDoor { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; min-height: 44px; padding: 0 14px; border: 1.5px solid var(--mint-deep); border-radius: 12px; background: var(--card); color: inherit; font: inherit; font-size: 14px; white-space: nowrap; cursor: pointer; box-shadow: none; }
+.benchDoor svg { flex: none; }
