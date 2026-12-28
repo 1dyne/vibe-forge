@@ -56,6 +56,8 @@ export type StepScene = {
   labels: BenchLabel[];
   /** 평면 그림(3D를 못 쓸 때): 이 단계까지 놓인 부품과 선 */
   flat: { placed: string[]; fresh: string[]; wires: FlatWire[]; activePins: string[] } | null;
+  /** 짚는 핀 가운데 자리를 몰라 어림으로 놓은 부품의 이름. 그림 밑에 '글자로 찾아요'라고 적는다 */
+  approx?: string[];
   /** 하우징 단계: 어느 부위인지 */
   regionId?: string;
   /** 리눅스 컴퓨터 조립 단계: 무엇을 어떻게 보일지 */
@@ -196,6 +198,18 @@ const sizeOf = (card: PartCard | null): [number, number] | null => {
   return d && d[0] > 0 && d[1] > 0 ? [d[0], d[1]] : null;
 };
 
+/**
+ * 카드에 자리가 없는 핀을 놓을 곳. 자리를 모르는 핀을 비워 두면 선이 모두 부품 한가운데로 간다: 위쪽 가장자리에 핀마다 한 자리씩 준다.
+ * 모듈은 카드에 적힌 핀을 그 차례로 모두 놓는다(이번 회로가 쓰는 차례로 놓으면 SDA와 SCL이 뒤바뀐다). 그래도 어림이라 그림 밑에 글자로 찾으라고 적는다(StepScene.approx)
+ */
+function guessPins(card: PartCard | null, used: string[], w: number, h: number): Array<{ name: string; x: number; y: number }> {
+  const known = (n: string) => { const cp = resolvePin(card, n); return !!cp && cp.xMm != null && cp.yMm != null; }, canon = (n: string) => resolvePin(card, n)?.name ?? n;
+  const missing = used.filter((n) => !backPadOf(card, n) && !known(n)); if (!missing.length) return [];
+  const row = card && card.type !== "board" && card.pins.length <= 12 ? card.pins.map((p) => p.name).filter((n) => !known(n)) : [];
+  const slots = [...row, ...missing.map(canon).filter((n, i, l) => !row.includes(n) && l.indexOf(n) === i)];
+  return missing.map((name) => ({ name, x: ((slots.indexOf(canon(name)) + 0.5) * w) / slots.length, y: Math.min(2, h / 4) }));
+}
+
 /** 조립 가이드가 없을 때: 보드를 왼쪽에 두고 나머지를 오른쪽에 실제 크기로 세로로 늘어놓는다 */
 function autoLayout(project: P, usedPins: Map<string, Set<string>>): { base: BuildScene["board"] & {}; laid: Laid[] } | null {
   const components = project.build?.blueprint.components ?? [];
@@ -216,9 +230,7 @@ function autoLayout(project: P, usedPins: Map<string, Set<string>>): { base: Bui
   let y = M, boardW = 0;
   const put = (s: (typeof sized)[number], x: number, yy: number) => {
     // 핀 자리: 부품 카드에 있으면 그대로. 없으면 위쪽 가장자리에 고르게 놓는다(이름은 인쇄된 그대로, 자리는 대략)
-    const names = [...(usedPins.get(s.c.ref) ?? [])];
-    const missing = names.filter((n) => { if (backPadOf(s.card, n)) return false; const cp = resolvePin(s.card, n); return !(cp && cp.xMm != null && cp.yMm != null); });
-    const pins = missing.map((name, i) => ({ name, x: ((i + 0.5) * s.w) / missing.length, y: Math.min(2, s.h / 4) }));
+    const pins = guessPins(s.card, [...(usedPins.get(s.c.ref) ?? [])], s.w, s.h);
     laid.push({ ref: s.c.ref, label: (s.card?.id === "resistor" ? s.c.valueOrModel : s.card?.model ?? s.c.valueOrModel) ?? s.c.ref, x, y: yy, width: s.w, height: s.h, w: s.w, h: s.h, card: s.card, rough: s.rough, ...(s.c.catalogId ? { catalogId: s.c.catalogId } : {}), ...(pins.length ? { pins } : {}) });
   };
   for (const b of boards) { put(b, M, y); y += b.h + GAP; boardW = Math.max(boardW, b.w); }
@@ -274,7 +286,9 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
   // 부품 자리: 조립 가이드의 좌표가 이 단계들이 닿는 부품을 모두 담고 있으면 그것을, 아니면 나란히 놓는다
   const wired = new Set(steps.flatMap((s) => [...(s.connections ?? []).flatMap((c) => [c.from.ref, c.to.ref]), ...(s.check?.probes ?? []).flatMap((x) => [x.a.ref, x.b.ref])]));
   // 겹쳐 놓인 자리표(완성품 안의 자리)는 책상 위에 나란히 편다
-  const spread = project.assembly?.parts.length ? spreadOut(project.assembly) : null;
+  const laidOut = project.assembly?.parts.length ? spreadOut(project.assembly) : null, cardFor = (ref: string) => findCard(project.build?.blueprint.components.find((c) => c.ref === ref)?.catalogId);
+  // 조립 가이드에도 자리가 없는 핀은 어림으로 놓는다
+  const spread = laidOut ? { ...laidOut, parts: laidOut.parts.map((p) => { const own = p.pins ?? [], add = guessPins(cardFor(p.ref), [...(usedPins.get(p.ref) ?? [])].filter((n) => !own.some((o) => o.name === n)), p.width, p.height); return add.length ? { ...p, pins: [...own, ...add] } : p; }) } : null;
   const fromGuide = spread ? guideToKit({ ...(project as LocalProject), assembly: spread }) : null;
   const guideRefs = new Set((fromGuide?.parts ?? []).map((p) => p.ref));
   let parts: BenchPart[] | null = null;
@@ -292,6 +306,9 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
   // 보드 뒷면의 전지 자리: 앞면이 보이는 책상에는 그리지 않는다(뒤집은 그림은 wire-stage.ts가 그린다)
   const cards = new Map((project.build?.blueprint.components ?? []).map((c) => [c.ref, findCard(c.catalogId)]));
   const onBack = (a: GuidePin, b: GuidePin) => [a, b].some((p) => backPadOf(cards.get(p.ref), p.pin));
+
+  // 카드에 핀 자리가 없는 부품: 책상 그림의 핀 자리는 어림이다
+  const guessed = (p: GuidePin) => { const card = cards.get(p.ref) ?? null, cp = resolvePin(card, p.pin); return partKind(project, p.ref) !== "resistor" && !backPadOf(card, p.pin) && !(cp && cp.xMm != null) && !project.assembly?.parts.find((x) => x.ref === p.ref)?.pins?.some((x) => x.name === p.pin); };
 
   const kitSteps: BenchStep[] = [];
   const out: Record<string, StepScene> = {};
@@ -405,10 +422,12 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
       scene.flat = { placed: [...seated], fresh: wanted, wires: [...wiresSoFar], activePins: [] };
     }
     // 부품 자리를 못 잡았으면(회로가 비었다) 그림 한 장으로
-    const lined = step.views?.length ? bodyLines(project, step, mounted, benchWires) : null;
+    let lined: Stage | null = null;
+    try { lined = step.views?.length ? bodyLines(project, step, mounted, benchWires) : null; } catch (e) { console.error(`몸체 그림: ${step.id}`, e); }
     if (lined) { scene.stage = lined; ownStage.add(step.id); bodyCount++; }
     else if (kind === "body") { const stage = bodyStage({ project, step, ordinal: bodyCount++, mounted }); if (stage) scene.stage = stage; }
     for (const v of step.views ?? []) for (const r of mountedBy(v, step.regionId)) mounted.add(r);
+    const vague = [...new Set([...connections.flatMap((c) => [c.from, c.to]), ...(step.check?.probes ?? []).flatMap((x) => [x.a, x.b])].filter(guessed).map((p) => p.partName))]; if (scene.bench != null && vague.length) scene.approx = vague;
     if (scene.bench == null && kind !== "body" && kind !== "worn") scene.kind = "picture";
     out[step.id] = scene;
   }
@@ -422,7 +441,10 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
   const lit = steps.map((s) => out[s.id]?.computer).find((c) => c?.view === "power"), last = steps.find((s) => s.kind === "tryout" && !s.howto && out[s.id]);
   if (lit && last) { const st = computerStage(lit); out[last.id].stage = { ...st, view: "tryout", fit: true, items: st.items.map(({ from: _from, ...i }) => i), arrows: [], marks: [], labels: [{ at: [st.look.center[0], st.look.center[1], st.look.center[2] + 34], text: "쓸 자리에 두고 써 봐요", tone: "part" }] }; }
 
-  const kit: BenchKit | null = parts && kitSteps.length ? {
+  // 브레드보드에 꽂는 설계: 부품 자리만 아는 책상 그림은 줄과 구멍을 모른다(선 끝이 브레드보드 밖에 꽂힌다). 장면이 없는 단계는 책상 그림 대신 줄 번호가 있는 그림 한 장으로 보인다
+  const bread = steps.some((s) => s.bread);
+  if (bread) for (const x of Object.values(out)) { x.bench = null; x.flat = null; }
+  const kit: BenchKit | null = !bread && parts && kitSteps.length ? {
     id: `build-${project.id}`, title: project.name, subtitle: "", level: "처음", minutes: 0, learn: [], parts, tools: [], safety: [], steps: kitSteps, faq: []
   } : null;
   // 하우징에 들어가는 부품: 완성품 형태에 적어 둔 치수가 있으면 그것, 없으면 책상에 놓인 크기에 어림 높이

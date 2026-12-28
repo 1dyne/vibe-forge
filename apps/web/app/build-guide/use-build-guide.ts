@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { BuildView } from "../../lib/build-guide/guide";
+import type { ConnectWay } from "../../lib/build-guide/connect-way";
 import type { LocalProject } from "../../lib/project-types";
 import type { StuckInput } from "./current-step";
 
@@ -19,6 +20,9 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
   const [error, setError] = useState<string | null>(null);
   const url = `/api/projects/${projectId}/build-guide`;
 
+  // 받는 함수가 다시 그릴 때마다 바뀌어도 가이드를 다시 읽지 않는다
+  const projectRef = useRef(onProject); useEffect(() => { projectRef.current = onProject; }, [onProject]);
+
   // 읽기가 오래 걸리면(15초) 빈 화면으로 두지 않고 멈춘 뒤 '다시 시도'를 보인다
   const load = useCallback(async () => {
     setError(null);
@@ -27,6 +31,7 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
     const r = await fetch(url, { cache: "no-store", signal: stop.signal }).catch(() => null);
     clearTimeout(timer);
     const data = r ? ((await r.json().catch(() => ({}))) as Answer) : {};
+    if (data.project) projectRef.current?.(data.project);
     if (data.view) setView(data.view); else setError(stop.signal.aborted ? "오래 걸려서 멈췄어요." : "불러오지 못했어요.");
   }, [url]);
   useEffect(() => { void load(); }, [load, revision]);
@@ -47,6 +52,7 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
   // 나중에 올릴게요: 끝난 것으로 적지 않는다. 코드가 필요한 단계는 '코드 올린 뒤에'로 남는다
   const later = useCallback((stepId: string) => { void post({ action: "skip", stepId, note: "나중에 올릴게요" }); }, [post]);
   const restore = useCallback((stepId: string) => { void post({ action: "restore", stepId }); }, [post]);
+  const way = useCallback((to: ConnectWay) => { void post({ action: "connect_way", way: to }); }, [post]);
   const unstuck = useCallback((stuckId: string) => { void post({ action: "unstuck", stuckId }); }, [post]);
   const stuck = useCallback(async (input: StuckInput) => {
     const data = await post({ action: "stuck", stepId: input.stepId, symptomId: input.symptomId, ...(input.text ? { text: input.text } : {}), hasPhoto: !!input.photo });
@@ -57,5 +63,5 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
     if (!sent?.ok) setError("대장에게 못 보냈어요. 채팅으로 물어봐 주세요.");
   }, [post, projectId, channel, onAsk]);
 
-  return { view, busy, error, reload: load, next, later, stuck, unstuck, restore };
+  return { view, busy, error, reload: load, next, later, stuck, unstuck, restore, way };
 }

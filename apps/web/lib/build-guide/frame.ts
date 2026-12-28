@@ -13,7 +13,7 @@ export type Room = { w: number; h: number; /** 아래에서 비울 높이(크게
 export const FOV = 32;
 const TAN = Math.tan((FOV * Math.PI) / 360);
 /** 위쪽 단추 자리 */
-export const TOP = 50;
+export const TOP = 16;
 const EDGE = 6;
 const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const plus = (a: Vec, b: Vec, k = 1): Vec => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -102,7 +102,7 @@ export function placeLabels(stage: Stage, v: View, room: Room, sizes: Size[] = s
       if (!hide) done.push(box); out[i] = { ...box, px: p.x, py: p.y, hide }; continue;
     }
     const side = stage.sideLabels && !l.loose, left = stage.sideLabels === "L" || (stage.sideLabels !== "R" && p.x < w / 2), ax = left ? lw / 2 + EDGE : w - lw / 2 - EDGE;
-    const fix = (x: number, y: number): Box => ({ x: Math.min(Math.max(x - lw / 2, EDGE), Math.max(EDGE, w - lw - EDGE)), y: Math.min(Math.max(y - lh / 2, Math.min(48, h * 0.3)), h - lh - floor - 2), w: lw, h: lh });
+    const fix = (x: number, y: number): Box => ({ x: Math.min(Math.max(x - lw / 2, EDGE), Math.max(EDGE, w - lw - EDGE)), y: Math.min(Math.max(y - lh / 2, EDGE), h - lh - floor - 2), w: lw, h: lh });
     const spots = side ? [ax, w - ax].flatMap((x, far) => AROUND.map(([dx, dy]) => ({ b: fix(x, p.y + dy * (lh + 4) + dx * (lh / 2)), add: far * 400 }))) : AROUND.map(([dx, dy]) => ({ b: fix(p.x + dx * (lw * 0.55 + 6), p.y + dy * (lh + 4)), add: 0 }));
     let best = 0, least = Infinity;
     spots.forEach(({ b, add }, k) => {

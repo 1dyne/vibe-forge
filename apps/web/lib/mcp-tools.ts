@@ -36,6 +36,7 @@ import { fabLabel } from "./housing-words";
 import { checkPower, computePower, powerKind, suggestedLoads, type PowerInput } from "./power";
 import { currentSafety, mergeSafety, pendingSafety, requiredSafety } from "./safety";
 import { snapshot, FIELD_LABEL } from "./history";
+import { chooseWay, connectWay, type ConnectWay } from "./build-guide/connect-way";
 import { provisionalReasons } from "./provisional";
 import { sourcingLines } from "./sourcing";
 import { reconcileOwnedParts } from "./owned-parts";
@@ -713,6 +714,14 @@ const checklistUrl = (project: LocalProject, context: ToolContext) => withLinkPa
 // 여기서 나왔다. 지금은 "그 도구와 관련된 것 + 다음에 할 일·막힌 것·사람 차례"만 돌려준다(compactSummary).
 // 전체가 필요하면 get_project를 부른다. 어느 도구가 불렀는지는 callTool이 알기 때문에 줄이는 것은 거기서 한다.
 const STORED = new WeakSet<object>();
+/** 설계도 전체를 다시 쓰지 않고 잇는 방식만 바꾼다(만들기 화면의 단추와 같은 값) */
+async function changeWay(id: string, way: ConnectWay, context: ToolContext): Promise<ToolResult> {
+  const project = await ownedProject(id, context), now = connectWay(project), told = way === "solder" ? "브레드보드 연습 없이 바로 납땜해요" : "브레드보드에서 먼저 꽂아 보고 납땜해요";
+  if (!project.buildPlan) throw new ToolError("설계도가 아직 없어요. plan을 함께 보내 주세요.");
+  if (!now) return stored(project, context, "이 설계는 잇는 방식을 따로 고르지 않아요. 만들기에 브레드보드가 나오면 회로의 부품으로 들어 있는 것이니 submit_circuit으로 회로를 고쳐 주세요.");
+  if (now === way) return stored(project, context, `이미 ${told}. 만들기 탭의 단계를 그대로 따라가면 돼요.`);
+  return stored(await mutateProject(id, (p) => { snapshot(p, "buildPlan", "set_build_plan", "잇는 방식 바꾸기 전"); chooseWay(p, way); }), context, `이제 ${told}. 만들기 탭의 단계와 3D 그림도 그렇게 바뀌어요. 끝낸 기록은 남아요.`);
+}
 const stored = (project: LocalProject, context: ToolContext, message: string): ToolResult => {
   const data = summarize(project, context);
   STORED.add(data);
@@ -1117,9 +1126,11 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: "set_build_plan", title: "대장의 전체 설계도 저장",
     description: "대장 달그락으로서 회로 전에 전체 프로젝트의 구조와 연결 단계를 정의한다: A/B(소프트웨어·하드웨어) → 메인 보드(아두이노·라즈베리파이·피코·ESP32·Nu보드) → 연결 방식(납땜·Qwiic/Grove·브레드보드) → 기능별 모듈과 구매 방법·예상 금액 → 단계별 구현과 연습 → 먼저 익힐 기술 → 예산 비교와 병목 제안 → 외형 제작(메이커스페이스). 서버가 모듈 금액 합계를 예산과 비교한다. 회로보다 먼저 정하는 것이 좋지만, 없어도 submit_circuit은 된다.",
-    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "plan"], properties: { projectId, plan: buildPlanJsonSchema } },
+    inputSchema: { type: "object", additionalProperties: false, required: ["projectId"], properties: { projectId, plan: buildPlanJsonSchema, way: { type: "string", enum: ["solder", "breadboard"], description: "이미 있는 설계도에서 잇는 방식만 바꾼다(plan 없이). 사람이 브레드보드를 안 쓴다, 바로 납땜한다고 하면 solder: 만들기에서 연습 단계가 빠진다" } } },
     run: async (input, context) => {
-      const { projectId: id, plan } = z.object({ projectId: z.string().uuid(), plan: BuildPlanSchema }).strict().parse(input) as { projectId: string; plan: Omit<BuildPlan, "cost" | "updatedAt" | "timeline"> & { cost: { options: string[]; marginNote: string }; timeline?: { stages: Array<{ title: string; weeks: number }>; reason: string } } };
+      const only = z.object({ projectId: z.string().uuid(), way: z.enum(["solder", "breadboard"]) }).strict().safeParse(input);
+      if (only.success) return changeWay(only.data.projectId, only.data.way, context);
+      const { projectId: id, plan } = z.object({ projectId: z.string().uuid(), plan: BuildPlanSchema, way: z.enum(["solder", "breadboard"]).optional() }).strict().parse(input) as { projectId: string; plan: Omit<BuildPlan, "cost" | "updatedAt" | "timeline"> & { cost: { options: string[]; marginNote: string }; timeline?: { stages: Array<{ title: string; weeks: number }>; reason: string } } };
       const project = await ownedProject(id, context);
       const profile = workflowFor(project).profile;
       const partsKRW = plan.modules.reduce((sum, module) => sum + (moduleLineKRW(module) ?? 0), 0);

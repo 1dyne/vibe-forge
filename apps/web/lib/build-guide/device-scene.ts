@@ -1,5 +1,6 @@
 import type { LocalProject } from "../project-types";
 import { unitById } from "../units";
+import { solderDirect } from "./connect-way";
 import { deviceProject } from "./devices";
 import { buildScene, type BuildScene } from "./scene";
 import type { GuideStep } from "./types";
@@ -14,5 +15,5 @@ export const sceneGroup = (unit: Unit): string => (unit && unit.id !== "link" ? 
 export function groupScene(project: LocalProject, steps: GuideStep[], unit: Unit): BuildScene | null {
   const key = sceneGroup(unit), mine = steps.filter((s) => sceneGroup(s.unit) === key);
   const found = key ? unitById(project.build?.blueprint, unit!.id) : null;
-  try { return buildScene(found ? deviceProject(project, found, !!unit!.guide) : project, mine); } catch { return null; }
+  try { return buildScene(found ? deviceProject(project, found, !!unit!.guide) : solderDirect(project) ? { ...project, assembly: undefined } : project, mine); } catch { return null; }
 }

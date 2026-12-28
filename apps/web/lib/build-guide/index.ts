@@ -7,3 +7,4 @@ export { stepDiagram, WIRE_HEX } from "./diagram";
 export { symptomsFor, reportStuck, resolveStuck, effectiveSteps, chiefText, StuckError, type StuckInput, type ResolveInput } from "./stuck";
 export { deriveBuildGuide, serverSteps, ensureBuildGuide, checkReadiness, viewBuildGuide, guideBrief, guideBasis, guideStale, recordStep, emptyState, testCasesFrom, GuideError, type BuildView, type CurrentView, type SessionView, type StepView } from "./guide";
 export { editSteps, type EditInput, type EditReport } from "./own-steps";
+export { chooseWay, connectWay, solderDirect, type ConnectWay } from "./connect-way";

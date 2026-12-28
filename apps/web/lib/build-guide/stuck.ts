@@ -60,8 +60,14 @@ const BY_KIND: Record<StepKind, StuckSymptom[]> = {
   wait: PLAIN, flash: FLASH, housing: HOUSING, close: HOUSING, tryout: PLAIN, fix: PLAIN
 };
 
+/** 브레드보드에 꽂는 단계의 '자리를 모름': 그림에 있는 줄 번호로 세어 찾는다. 부품의 핀은 글자로 찾는다 */
+const FIND_ROW = "브레드보드 위쪽 끝이 1번 줄이에요. 아래로 세어 그림에 적힌 번호의 줄을 찾아요. 같은 쪽 다섯 구멍은 아무 데나 꽂아도 돼요.";
+const FIND_PIN = " 부품 쪽 끝은 그림에 적힌 글자를 부품에서 찾아 꽂아요.";
 /** 이 단계에서 고를 수 있는 증상 */
-export const symptomsFor = (step: Pick<GuideStep, "kind">): StuckSymptom[] => BY_KIND[step.kind] ?? PLAIN;
+export const symptomsFor = (step: Pick<GuideStep, "kind"> & Partial<Pick<GuideStep, "bread">>): StuckSymptom[] => {
+  const list = BY_KIND[step.kind] ?? PLAIN, wires = step.bread?.wires ?? [], rows = [...wires.flatMap((w) => [w.from.hole, w.to.hole]), ...(step.bread?.seats ?? []).flatMap((s) => s.legs.map((l) => l.hole))].some((h) => h?.row);
+  return rows ? list.map((x) => (x.id === "find" ? { ...x, firstAid: FIND_ROW + (wires.some((w) => w.from.pin || w.to.pin) ? FIND_PIN : "") } : x)) : list;
+};
 
 export class StuckError extends Error {}
 

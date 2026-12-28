@@ -1,3 +1,4 @@
+import { solderDirect } from "./connect-way";
 import { madeByShape } from "../body/plan";
 import { shapeSteps } from "./shape-steps";
 import { findCard, type PartCard } from "../parts/catalog";
@@ -412,8 +413,9 @@ function polarityCheck(battery: CircuitComponent, components: CircuitComponent[]
 function electronicsFromCircuit(project: P, ctx: StepContext): GuideStep[] {
   const { components, nets } = project.build!.blueprint;
   // 설계도가 "브레드보드로 먼저"라고 정했으면 납땜으로 적힌 연결도 꽂아서 잇는다. 납땜 자리(패드)와 부품에서 나온 선은 납땜 그대로다.
-  const breadboardFirst = project.buildPlan?.connection.method === "breadboard";
-  const links = linksOf(components, nets, aliasesOf(project)).map((l) => breadboardFirst && l.method === "solder" && !l.connection.from.pad && !l.connection.to.pad && !l.connection.from.lead && !l.connection.to.lead ? { ...l, method: "breadboard" as const } : l);
+  const breadboardFirst = project.buildPlan?.connection.method === "breadboard", direct = solderDirect(project);
+  // 바로 납땜: 꽂아서 잇는다고 적힌 선도 납땜한다. 플러그와 전용 케이블은 그대로 꽂는다
+  const links = linksOf(components, nets, aliasesOf(project)).map((l) => direct && (l.method === "breadboard" || l.method === "jumper") ? { ...l, method: "solder" as const } : breadboardFirst && l.method === "solder" && !l.connection.from.pad && !l.connection.to.pad && !l.connection.from.lead && !l.connection.to.lead ? { ...l, method: "breadboard" as const } : l);
   const out: GuideStep[] = [];
   const order = [...components.filter((c) => !isBattery(c)), ...components.filter(isBattery)];
   const beforePower: string[] = [];
@@ -425,12 +427,19 @@ function electronicsFromCircuit(project: P, ctx: StepContext): GuideStep[] {
     const check = shortCheck(nets, components, [...beforePower], ctx, out.some((s) => s.kind === "solder"));
     if (check) out.push(check);
   };
-  let batteryWired = false;
+  let batteryWired = false, poweredFirst = false;
   for (const component of order) {
     const mine = links.filter((l) => l.owner === component.ref);
     if (!mine.length) continue;
     const battery = isBattery(component);
-    if (battery) { closeElectronics(); out.push(polarityCheck(component, components, ctx)); batteryWired = true; }
+    if (battery) {
+      closeElectronics();
+      // 바로 납땜: 전지를 잇기 전에 USB로 먼저 켜 본다. 전지는 마지막이다
+      if (direct && !batteryWired && out.length) { out.push(powerOnCheck({ ...project, power: undefined }, components, idsOf(out.filter((s) => s.kind !== "check")), ctx)); poweredFirst = true; }
+      const polarity = polarityCheck(component, components, ctx);
+      if (poweredFirst && !batteryWired) { polarity.lines = ["먼저 USB를 뽑아요.", ...(polarity.lines ?? [polarity.action])]; polarity.action = polarity.lines[0]; }
+      out.push(polarity); batteryWired = true;
+    }
     const made: GuideStep[] = [];
     // 소켓·전용 케이블은 상대마다 한 번에 꽂는다
     for (const hub of [...new Set(mine.map((l) => l.hub))]) {
@@ -448,7 +457,7 @@ function electronicsFromCircuit(project: P, ctx: StepContext): GuideStep[] {
     if (risky.length && !battery) out.push(jointCheck(component.ref, risky, ctx));
   }
   closeElectronics();
-  if (out.length) out.push(powerOnCheck(project, components, idsOf(out.filter((s) => s.kind !== "check")), ctx));
+  if (out.length && !poweredFirst) out.push(powerOnCheck(project, components, idsOf(out.filter((s) => s.kind !== "check")), ctx));
   if (batteryWired) out.push(step({
     id: "wait:charge", kind: "wait", track: "machine", origin: "tests", title: "전지 충전",
     action: "충전기에 꽂아 둬요.", minutes: 2, waitMinutes: null,
@@ -1190,7 +1199,7 @@ function housingSteps(project: P, jobs: PrintJob[], hasElectronics: boolean, pri
       const rich = ((): { lines: string[]; views: BodyView[]; mistake?: string; tools?: string[] } | null => {
         if (!layout) return null;
         const n = /나사\s*(\d+)개/.exec(join.detail ?? "")?.[1], bolt = join.method === "screw" ? `${screwCount(join)?.replace(/ 써요\.$/, "") ?? "나사를"} ${ours ? "출력물에 난 구멍에" : "제 구멍에"} 넣고 조여요.` : "";
-        if (inner?.horn) return inner.refs.length === 1 ? { ...hornLines(region.name, inner.refs[0].ref, inner.refs[0].name, join.detail ?? "")!, mistake: HORN_SLIP, tools: hornTools(inner.refs[0].ref) } : null;
+        if (inner?.horn) { const h = inner.refs.length === 1 ? hornLines(region.name, inner.refs[0].ref, inner.refs[0].name, join.detail ?? "") : null; return h ? { ...h, mistake: HORN_SLIP, tools: hornTools(inner.refs[0].ref) } : null; }
         if (inner) {
           const list = inner.refs.map((x) => known(x.ref)).filter((p): p is BodyPart => !!p && p.region === region.id), weight = inner.names.includes("무게추");
           if (list.length !== inner.refs.length || !list.length) return null;
@@ -1525,11 +1534,13 @@ function stepsOf(project: P, jobs: PrintJob[], printWhere: "makerspace" | "home"
     return { steps: finishSteps(project, steps, {}, true), source: project.assembly?.steps.length ? "assembly" : "circuit", notes };
   }
   const hasCircuit = !!blueprint?.components.length;
-  const fromAssembly = !!project.assembly?.steps.length;
+  // 바로 납땜: 브레드보드에 꽂는 가이드 대신 회로 기록의 납땜 단계를 쓴다. 가이드가 쓴 몸체 단계는 그대로 살린다
+  const direct = solderDirect(project), fromAssembly = !!project.assembly?.steps.length && !direct;
   const source = fromAssembly ? "assembly" : hasCircuit ? "circuit" : "housing_only";
   // 다음 버전(앞 버전의 실물을 고친다)이면 실물의 선 색을 모른다
-  if (!fromAssembly && carryDiff(project)) ctx.updating = true;
+  if (!fromAssembly && !direct && carryDiff(project)) ctx.updating = true;
   const electronics = fromAssembly ? electronicsFromAssembly(project, ctx) : hasCircuit ? electronicsFromCircuit(project, ctx) : [];
+  if (direct && project.assembly?.steps.length) electronics.push(...electronicsFromAssembly(project, { ...ctx, practice: true }).filter((s) => s.phase === "body" && !s.connections.length));
   if (hasCircuit && !fromAssembly && !blueprint!.nets.length) notes.push("회로에 연결(nets)이 없어 배선 단계를 만들지 못했어요.");
   const software = hasCircuit ? softwareSteps(project) : [];
   const inSession = printWhere === "makerspace" || printWhere === "home";
@@ -1577,7 +1588,7 @@ function stepsOf(project: P, jobs: PrintJob[], printWhere: "makerspace" | "home"
     } else if (flash.lines) flash.lines = flash.lines.map((l, i, all) => (i === all.length - 1 ? `${l} ${FEED_BRIEF}` : l));
   }
   // 직접 만든 몸체가 조립 가이드보다 나중 것이면 몸체를 다루는 단계는 새 모양의 것을 쓴다(선을 잇는 단계는 그대로 둔다). 가이드가 나중 것이면 가이드가 새 모양을 보고 쓴 것이다
-  const own = project.bodyDesign, guideNewer = !!own && fromAssembly && project.assembly!.updatedAt > own.updatedAt && electronics.some((s) => s.phase === "body");
+  const own = project.bodyDesign, guideNewer = !!own && !!project.assembly?.steps.length && project.assembly!.updatedAt > own.updatedAt && electronics.some((s) => s.phase === "body");
   if (own) notes.push(...shapeSteps(own, () => undefined).notes);
   if (guideNewer) for (let i = housing.length - 1; i >= 0; i--) if (housing[i].shape) housing.splice(i, 1);
   const bodyFromGuide = electronics.filter((s) => s.phase === "body" && (!own || guideNewer || s.connections.length > 0 || WEAR.test(`${s.title} ${s.action}`)));
@@ -1601,7 +1612,7 @@ function stepsOf(project: P, jobs: PrintJob[], printWhere: "makerspace" | "home"
   const need = [...prints, ...all], spare = prepare.tools.filter((t) => need.filter((s) => s.tools.includes(t)).every((s) => s.optionalTools?.includes(t)));
   if (spare.length) { prepare.optionalTools = spare; prepare.lines = [prepare.action, `${josa(spare.join(", "), "은는")} 있으면 좋아요. 없으면 눈으로 보는 방법을 그 단계에서 알려 줘요.`]; }
   // 다음 버전: 앞 버전의 실물을 고치는 것이라, 바뀐 곳의 단계만 남긴다 (lib/carry-over.ts)
-  const carry = fromAssembly ? null : carryDiff(project);
+  const carry = fromAssembly || direct ? null : carryDiff(project);
   const kept = carry ? changedOnly(bench, carry) : bench;
   if (carry) { const refs = new Set(kept.flatMap((s) => s.parts.map((p) => p.ref))); prepare.parts = prepare.parts.filter((p) => refs.has(p.ref)); prepare.tools = [...new Set([...prints, ...kept, ...software, ...bodyFromGuide, ...housingLeft].flatMap((s) => s.tools))]; if (!prepare.parts.length) prepare.action = "도구를 꺼내 놓고, 기기의 전원을 빼요."; notes.push(`v${carry.version}에서 바뀐 곳만 담았어요.`); }
   // 로드셀 달기는 선을 이은 바로 뒤, 전원을 넣는 확인 앞에 둔다
@@ -1649,7 +1660,7 @@ function wireLines(steps: GuideStep[], boardRef: string): string[] {
  */
 function deviceSteps(project: P, devices: DesignUnit[], jobs: PrintJob[], printWhere: "makerspace" | "home" | "service" | "none"): GeneratedSteps {
   const notes: string[] = [], ctx = contextOf(project), guide = project.assembly?.steps.length ? project.assembly : undefined;
-  const owners = guide ? guideOwners(project) : [], practice = guide?.base.kind === "breadboard";
+  const owners = guide ? guideOwners(project) : [], practice = guide?.base.kind === "breadboard", direct = solderDirect(project);
   const rank = (u: DesignUnit) => { const at = owners.indexOf(u.id); return at < 0 ? owners.length + devices.indexOf(u) : at; };
   const order = [...devices].sort((a, b) => rank(a) - rank(b));
   const main: GuideStep[] = [], more: GuideStep[] = [], body: GuideStep[] = [], loose: GuideStep[] = [];
@@ -1659,7 +1670,9 @@ function deviceSteps(project: P, devices: DesignUnit[], jobs: PrintJob[], printW
     const label = many ? `${unit.name} ${unit.instances[0]?.label ?? "1번"}` : unit.name, name = plainUnit(unit.name);
     const mine: NonNullable<GuideStep["unit"]> = { id: unit.id, name, label: many ? `${name} ${unit.instances[0]?.label ?? "1번"} · 모두 ${unit.count}대` : name, ...(first ? { instance: first } : {}) };
     const own = deviceProject(project, unit, true), bare = { ...own, assembly: undefined };
-    const guided = own.assembly?.steps.length ? generateSteps(own, [], "none", practice) : null;
+    const written = own.assembly?.steps.length ? generateSteps({ ...own, buildPlan: direct ? undefined : own.buildPlan }, [], "none", practice) : null;
+    // 바로 납땜: 가이드의 꽂아 보는 단계는 빼고 몸체 단계만 쓴다
+    const guided = direct ? null : written;
     const drawn = generateSteps(bare, [], "none");
     for (const g of [drawn, guided]) for (const s of g?.steps ?? []) if (s.id === "wait:charge" && own.build!.blueprint.components.every((c) => !/충전|charger|tp4056/i.test(c.valueOrModel))) s.action = `${namer(own.build!.blueprint.components).partName(unit.boardRef)}의 ${usbName(own.build!.blueprint.components.find((c) => c.ref === unit.boardRef)?.catalogId)} 단자를 USB 충전기에 꽂아 둬요.`;
     const all = own.build!.blueprint.components, skip = (s: GuideStep) => s.kind === "prepare" || s.kind === "tryout";
@@ -1676,12 +1689,12 @@ function deviceSteps(project: P, devices: DesignUnit[], jobs: PrintJob[], printW
     const at = (s: GuideStep, extra: Partial<NonNullable<GuideStep["unit"]>> = {}) => tagStep(s, tag, { ...mine, ...extra });
     const prepare = structuredClone(drawn.steps.find((s) => s.kind === "prepare") ?? from.steps.find((s) => s.kind === "prepare"));
     const bench = (guided ? guided.steps.filter((s) => !skip(s) && s.phase !== "body") : [...solder, ...drawn.steps.filter((s) => !skip(s) && soft(s))]).map((s) => at(s, guided ? { guide: true } : {}));
-    if (guided) body.push(...guided.steps.filter((s) => s.phase === "body").map((s) => ({ ...at(s), phase: "body" as const })));
+    if (written) body.push(...written.steps.filter((s) => s.phase === "body" && (guided || !s.connections.length)).map((s) => ({ ...at(s), phase: "body" as const })));
     // 전원·땜 단계의 이름은 연습과 겹치지 않게 앞에 표시를 붙인다
     const joined = left.map((s) => { const x = at(s); x.id = `real:${x.id}`; if (x.check) x.check = { ...x.check, guards: x.check.guards.map((g) => (left.some((l) => `${l.id}@${tag}` === g) ? `real:${g}` : g)) }; return x; });
     if (joined.length && practice) { const head = joined[0]; head.lines = ["USB를 뽑고, 빵판에서 부품과 선을 빼요. 이제 같은 자리를 납땜해요.", ...(head.lines ?? [head.action])]; head.action = head.lines[0]; }
     const cells = batteryLeft.map((s) => at(s));
-    if (cells.length) { const head = cells[0]; head.lines = ["먼저 USB를 뽑아요.", ...(head.lines ?? [head.action])]; head.action = head.lines[0]; }
+    if (cells.length && !cells[0].action.startsWith("먼저 USB를 뽑아요")) { const head = cells[0]; head.lines = ["먼저 USB를 뽑아요.", ...(head.lines ?? [head.action])]; head.action = head.lines[0]; }
     // 코드 올리기: 같은 것이 여러 대면 한 대마다 번호가 다르다
     for (const s of bench) if (s.kind === "flash" && many) numberFlash(s, unit, 0);
     const work = [...bench, ...joined, ...cells];

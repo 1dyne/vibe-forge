@@ -1,4 +1,5 @@
-import type { GuideConnection, GuidePin, GuideStep, PrintJob, WireColor } from "./types";
+import { holeText } from "./breadboard";
+import type { BreadEnd, BreadHole, GuideConnection, GuidePin, GuideStep, PrintJob, WireColor } from "./types";
 
 // 단계마다의 그림을 회로 기록에서 그린다(SVG 글). 바깥 그림 파일을 쓰지 않는다.
 //
@@ -113,11 +114,11 @@ function printDiagram(step: GuideStep, jobs: PrintJob[]): string {
   let body = `<rect class="card" x="${bed.x}" y="${bed.y}" width="${bed.w}" height="${bed.h}" rx="8"/><path class="ink" d="M${bed.x + 10} ${bed.y - 8}h${bed.w - 20}M${W / 2} ${bed.y - 8}v8"/>`;
   if (sized.length) {
     const totalW = sized.reduce((sum, j) => sum + j.sizeMm![0], 0), maxH = Math.max(...sized.map((j) => j.sizeMm![1]));
-    const scale = Math.min((bed.w - 20 - (sized.length - 1) * 8) / totalW, (bed.h - 36) / maxH);
+    const scale = Math.min((bed.w - 20 - (sized.length - 1) * 8) / totalW, (bed.h - 48) / maxH);
     let x = bed.x + (bed.w - (totalW * scale + (sized.length - 1) * 8)) / 2, last = -99, up = false;
     for (const job of sized) {
       const w = job.sizeMm![0] * scale, h = job.sizeMm![1] * scale;
-      const y = bed.y + (bed.h - 14 - h) / 2;
+      const y = bed.y + (bed.h - 34 - h) / 2;
       // 작은 조각이 나란하면 이름이 겹친다: 한 줄 올려 쓴다
       const mid = x + w / 2; up = !up && mid - last < 62; last = mid;
       body += `<rect class="chip" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3" data-region="${esc(job.regionId)}"/><text class="dim" x="${(x + w / 2).toFixed(1)}" y="${bed.y + bed.h - (up ? 18 : 6)}" text-anchor="middle">${esc(clip(job.name, 6))}</text>`;
@@ -166,8 +167,55 @@ function chipsDiagram(step: GuideStep): string {
   return `${open(height, step.title)}${chips}</svg>`;
 }
 
+/**
+ * 브레드보드 단계의 평면 그림: 위에서 본 브레드보드(1번 줄이 위)와 이번에 꽂는 구멍. 줄 번호와 선 끝은 그 단계의 글·3D 장면과 같은 자리(step.bread)에서 온다.
+ * 3D를 못 쓰는 기기와 첫 그리기에 보인다. 부품은 브레드보드 밖에 이름과 핀 글자로만 놓는다(핀의 차례를 아는 척하지 않는다)
+ */
+function breadDiagram(step: GuideStep): string {
+  const b = step.bread!, wires = b.wires ?? [], seats = b.seats ?? [], bus = b.bus;
+  const holes = [...wires.flatMap((w) => [w.from.hole, w.to.hole]), ...seats.flatMap((s) => s.legs.map((l) => l.hole))].filter((h): h is BreadHole => !!h);
+  const used = new Set([...holes.flatMap((h) => (h.row ? [h.row] : [])), ...(bus && !bus.rail ? bus.rows : [])]), rails = !!bus?.rail || holes.some((h) => h.rail);
+  const rows = Math.max(9, ...used) + 2, P = rows > 24 ? 10 : 15, C = 11, top = 26, bw = 11 * C + (rails ? 74 : 26), x0 = (W - 11 * C) / 2, left = (W - bw) / 2, height = top + rows * P + 40;
+  const X = (col: number) => x0 + col * C, Y = (row: number) => top + (row - 0.5) * P, RAIL: Record<string, number> = { "L-": left + 9, "L+": left + 20, "R+": left + bw - 20, "R-": left + bw - 9 };
+  const at = (h: BreadHole) => (h.rail ? { x: RAIL[h.rail], y: Y(3 + ((h.n ?? 0) % Math.max(1, rows - 4))) } : { x: X(h.col ?? 0), y: Y(h.row ?? 1) });
+  let body = `<rect class="card" x="${left}" y="${top - 6}" width="${bw}" height="${rows * P + 12}" rx="6"/><path class="ink" d="M${W / 2} ${top}v${rows * P}" stroke-opacity=".25"/>`;
+  if (rails) for (const [k, x] of Object.entries(RAIL)) body += `<path d="M${x} ${top}v${rows * P}" stroke="${k[1] === "+" ? WIRE_HEX.red : WIRE_HEX.blue}" stroke-width="2"/>`;
+  const hot = new Map<string, { side: "L" | "R"; row: number }>();
+  for (const h of holes) if (h.row && h.side) hot.set(h.side + h.row, { side: h.side, row: h.row });
+  if (bus && !bus.rail) for (const row of bus.rows) hot.set(bus.side + row, { side: bus.side, row });
+  for (const [k, { side, row }] of hot) body += `<rect class="chip" data-row="${k}" x="${X(side === "L" ? 0 : 7) - 5}" y="${Y(row) - P / 2 + 1}" width="${4 * C + 10}" height="${P - 2}" rx="3"/>`;
+  for (let r = 1; r <= rows; r++) {
+    for (const c of [0, 1, 2, 3, 4, 7, 8, 9, 10, 11]) body += `<circle cx="${X(c)}" cy="${Y(r)}" r="1.7" fill="var(--m)" fill-opacity=".55"/>`;
+    // 눈금: 1번과 5줄마다, 그리고 이번에 쓰는 줄
+    if (used.has(r)) body += `<text class="pin" x="${left - 5}" y="${Y(r) + 4}" text-anchor="end">${r}</text>`;
+    else if ((r === 1 || r % 5 === 0) && !used.has(r - 1) && !used.has(r + 1)) body += `<text class="dim" x="${left - 5}" y="${Y(r) + 4}" text-anchor="end">${r}</text>`;
+  }
+  for (const s of seats) {
+    const pts = s.legs.map((l) => ({ ...at(l.hole), l })), xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+    if (s.board) body += `<rect x="${Math.min(...xs) - 6}" y="${Math.min(...ys) - 7}" width="${Math.max(...xs) - Math.min(...xs) + 12}" height="${Math.max(...ys) - Math.min(...ys) + 14}" rx="4" fill="var(--k)" stroke="var(--i)"/><text class="name" x="${W / 2}" y="${(Math.min(...ys) + Math.max(...ys)) / 2 + 4}" text-anchor="middle">${esc(clip(step.parts.find((p) => p.ref === s.ref)?.name ?? s.ref, 9))}</text>`;
+    else if (pts.length === 2) body += `<path class="ink" d="M${pts[0].x} ${pts[0].y}L${pts[1].x} ${pts[1].y}"/>`;
+    for (const { x, y, l } of pts) body += `<circle class="dot" cx="${x}" cy="${y}" r="3" data-hole="${l.hole.rail ?? `${l.hole.side}${l.hole.row}`}"/>${s.board ? "" : `<text class="pin" x="${left + bw + 5}" y="${y + 4}">${esc(clip(l.label, 6))}</text>`}`;
+  }
+  // 부품 쪽 끝: 회로 기록의 이름과 인쇄된 글자
+  const pinOf = (e: BreadEnd): GuidePin | undefined => { const hit = step.connections.flatMap((c) => [c.from, c.to]).find((p) => `${p.ref}.${p.pin}` === e.pin); return hit ?? step.connections.flatMap((c) => [c.from, c.to]).find((p) => p.ref === e.pin!.split(".")[0]); };
+  const out = { L: top + 4, R: top + 4 };
+  const outer = (e: BreadEnd, side: "L" | "R") => { const p = pinOf(e), y = out[side]; out[side] += 46; const w = Math.max(52, left - 24), x = side === "L" ? 4 : W - 4 - w; body += `<rect class="card" x="${x}" y="${y}" width="${w}" height="38" rx="7"/><text class="dim" x="${x + 6}" y="${y + 14}">${esc(clip(p?.partName ?? e.pin!.split(".")[0], 6))}</text><text class="pin" x="${x + 6}" y="${y + 30}">${esc(clip(p?.label ?? e.pin!.split(".").slice(1).join("."), 7))}</text>`; return { x: side === "L" ? x + w : x, y: y + 27 }; };
+  for (const w of wires) {
+    const h = w.from.hole ?? w.to.hole, side: "L" | "R" = h ? ((h.rail ? h.rail[0] : h.side) === "R" ? "R" : "L") : "L";
+    const a = w.from.hole ? at(w.from.hole) : outer(w.from, side), z = w.to.hole ? at(w.to.hole) : outer(w.to, w.from.pin ? "R" : side), up = w.from.hole && w.to.hole ? 12 : 0;
+    const d = `M${a.x} ${a.y}Q${(a.x + z.x) / 2 - up} ${(a.y + z.y) / 2} ${z.x} ${z.y}`;
+    body += `<path class="under" d="${d}" stroke-width="5"/><path class="wire" d="${d}" stroke="${WIRE_HEX[w.color]}" stroke-width="3" data-color="${w.color}"/>`;
+    for (const e of [w.from, w.to]) if (e.hole) { const q = at(e.hole); body += `<circle class="halo" cx="${q.x}" cy="${q.y}" r="4.5" data-hole="${e.hole.rail ?? `${e.hole.side}${e.hole.row}`}"/>`; }
+  }
+  if (b.beside) { const p = step.parts.find((x) => x.ref === b.beside); body += `<rect x="6" y="${top + 6}" width="${left - 30}" height="110" rx="5" fill="var(--k)" stroke="var(--i)"/><rect x="${6 + (left - 30) / 2 - 9}" y="${top}" width="18" height="12" rx="2" fill="var(--m)"/><text class="dim" x="6" y="${top - 6}">USB</text><text class="dim" x="10" y="${top + 64}">${esc(clip(p?.name ?? "보드", 7))}</text>`; }
+  const words = bus ? `${bus.name}${bus.rail ? "" : ` · ${bus.side === "L" ? "왼쪽" : "오른쪽"} ${bus.rows.join("·")}번 줄`}` : [...new Set(holes.map(holeText))].slice(0, 2).join(" · ");
+  if (words && !seats.some((s) => s.board)) body += `<text class="pin" x="${W / 2}" y="${height - 12}" text-anchor="middle">${esc(clip(words, 34))}</text>`;
+  return `${open(height, step.title)}${body}</svg>`;
+}
+
 /** 단계의 그림 한 장. 언제나 그림이 나온다(빈 그림 자리가 없다) */
 export function stepDiagram(step: GuideStep, jobs: PrintJob[] = []): string {
+  if (step.bread && (step.bread.beside || step.bread.seats?.length || step.bread.wires?.some((w) => w.from.hole || w.to.hole))) return breadDiagram(step);
   if (step.connections.length || step.check?.probes.length) return connectionDiagram(step);
   if (step.kind === "print_start" || step.kind === "print_watch") return printDiagram(step, jobs);
   if (step.kind === "housing" || step.kind === "close") return housingDiagram(step);

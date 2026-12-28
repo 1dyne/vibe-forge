@@ -166,16 +166,17 @@ export default function ComputerStage({ input, stage: given, line = 0, stepId, b
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, replay, big]);
 
-  return (
+  // 단추 줄은 그림 밖에 있다: 그림 위에 띄우면 이름표와 부품을 덮는다
+  return (<>
+    <div className={s.sceneTools}>
+      <button type="button" onClick={() => setReplay((n) => n + 1)} aria-label="다시 보기"><IconRedo size={15} />다시</button>
+    </div>
     <div className={s.scene3d} ref={mount} data-ready={ready} data-step={stepId} data-view={stage.view} role="img" aria-label={`3D 그림: ${stage.labels.filter((l) => l.tone !== "tick").map((l) => l.text).join(", ")}`}>
       {!ready && <div className={s.sceneWait} aria-busy="true" />}
       <svg className={`${s.pcLabels} ${s.pcLines}`} ref={lineBox} aria-hidden="true">{stage.labels.map((_, i) => <line key={i} style={{ opacity: 0 }} />)}</svg>
       <div className={s.pcLabels} ref={labelBox} aria-hidden="true">
         {stage.labels.map((l, i) => <span key={`${stage.view}-${i}`} className={s.pcLabel} data-tone={l.tone} data-hot={l.hot} data-short={(l.tone === "pin" && l.text.length <= 2) || undefined}>{l.text}</span>)}
       </div>
-      <div className={s.sceneTools}>
-        <button type="button" onClick={() => setReplay((n) => n + 1)} aria-label="다시 보기"><IconRedo size={15} />다시</button>
-      </div>
     </div>
-  );
+  </>);
 }

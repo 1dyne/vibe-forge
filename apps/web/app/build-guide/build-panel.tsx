@@ -4,13 +4,14 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { BuildView, CurrentView } from "../../lib/build-guide/guide";
 import { postponeAsk } from "../../lib/build-guide/postpone";
 import { stepDiagram } from "../../lib/build-guide/diagram";
+import type { ConnectWay } from "../../lib/build-guide/connect-way";
 import type { buildScene } from "../../lib/build-guide/scene";
 import { deviceOf, flashedAt } from "../../lib/build-guide/devices";
 import { groupScene, sceneGroup } from "../../lib/build-guide/device-scene";
 import type { LocalProject } from "../../lib/project-types";
 import type { GuideFinding } from "../../lib/build-guide/types";
 import CurrentStep, { type StuckInput } from "./current-step";
-import { IconCheck, IconRedo, IconWarn, IconWrench } from "./icons";
+import { IconCheck, IconIron, IconRedo, IconWarn, IconWire, IconWrench } from "./icons";
 import SessionList from "./session-list";
 import TodayOutcome from "./today-outcome";
 import s from "./build-guide.module.css";
@@ -27,6 +28,16 @@ export const forNow = <T extends { action: string; lines?: string[]; views?: unk
   return { ...step, action: lines[0], lines: lines.length > 1 ? lines : undefined, ...(step.views?.length ? { views: step.views.slice(0, make + 1) } : {}), ...(ready ? {} : { tools: [], mistake: back ? "지금 컴퓨터가 없으면 여기까지 해 두고, 컴퓨터가 생기면 이 화면에서 이어서 해요." : "", doneLook: "이 카드에 코드를 올리는 법이 나와요." }) };
 };
 
+/** 잇는 방식 고르기: 바로 납땜하거나 브레드보드에서 먼저 꽂아 본다 */
+function Way({ way, busy, onWay }: { way: ConnectWay; busy?: boolean; onWay: (way: ConnectWay) => void }) {
+  return (
+    <div className={s.way} role="group" aria-label="잇는 방식">
+      <button type="button" aria-pressed={way === "solder"} disabled={busy} onClick={() => way !== "solder" && onWay("solder")}><IconIron size={17} />바로 납땜</button>
+      <button type="button" aria-pressed={way === "breadboard"} disabled={busy} onClick={() => way !== "breadboard" && onWay("breadboard")}><IconWire size={17} />브레드보드 먼저</button>
+    </div>
+  );
+}
+
 /** 대장이 고친 순서를 검사해 찾은 것. 꼭 볼 것은 펼쳐 두고, 나머지는 접어 둔다 */
 function Found({ findings, busy, onRestore }: { findings: GuideFinding[]; busy?: boolean; onRestore?: (stepId: string) => void }) {
   const must = findings.filter((f) => f.level === "must"), look = findings.filter((f) => f.level !== "must");
@@ -39,7 +50,9 @@ function Found({ findings, busy, onRestore }: { findings: GuideFinding[]; busy?:
   );
 }
 
-export default function BuildPanel({ view, busy, error, theme, onNext, onLater, onStuck, onUnstuck, onSkipAll, flash: flashCard, calibrate, uploadPending, uploaded: anyUploaded, onRestore, codeReady: ready, project, print }: {
+export default function BuildPanel({ view, busy, error, theme, onNext, onLater, onStuck, onUnstuck, onSkipAll, flash: flashCard, calibrate, uploadPending, uploaded: anyUploaded, onRestore, onWay, codeReady: ready, project, print }: {
+  /** 잇는 방식을 고른다. 설계도의 연결 방식과 같은 값이다 */
+  onWay?: (way: ConnectWay) => void;
   /** 색별 출력 카드. 출력을 거는 단계 안에, 그런 단계가 없는 순서에서는 목록 위에 놓는다 */
   print?: ReactNode;
   view: BuildView;
@@ -99,12 +112,16 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
   useEffect(() => { setLater(null); }, [currentId]);
   // 빼 둔 전원 선이 있으면 다시 꽂고 넘어간다: 그대로 두면 다음에 켤 때 보드가 안 켜진다
   const asks = [postponeAsk(steps.filter((x) => x.status === "todo")), atFlash && view.current!.step.usbFeed?.way === "apart" ? `미루면 빼 둔 빨간 선을 '${view.current!.step.lines?.map((l) => /'([^']+)'에 꽂은 빨간 선/.exec(l)?.[1]).find(Boolean) ?? "VIN"}'에 다시 꽂아요.` : null].filter(Boolean).join(" ") || null;
+  // 아직 납땜하기 전이면 맨 위에서 고르고, 그 뒤에는 목록 앞으로 내려간다
+  const wayFirst = view.state === "ready" && !!view.current && !steps.some((x) => x.kind === "solder" && x.status === "done");
+  const way = view.state === "ready" && view.way && onWay && !view.finished ? <Way way={view.way} busy={busy} onWay={onWay} /> : null;
   const uploading = atFlash && !linux && !uploaded, resumed = view.state === "ready" && !!view.postponed && uploading;
   if (view.state === "blocked") return <div className={s.root} data-theme={theme} data-build-guide=""><div className={s.blocked} data-code={view.code}><IconWrench size={22} /><span>{view.personLine}</span></div></div>;
   return (
     <div className={s.root} data-theme={theme} data-build-guide="">
       {view.today && <TodayOutcome today={view.today} />}
       {!!view.findings?.length && <Found findings={view.findings} busy={busy} onRestore={onRestore} />}
+      {way && wayFirst && way}
       {reviewView
         ? <CurrentStep current={reviewView} onNext={() => {}} onStuck={() => {}} visual={visualFor(reviewView.step.id)} review={{ onClose: () => setReviewId(null) }} />
         : view.current && <CurrentStep current={atFlash && !linux && flash ? { ...view.current, step: forNow(view.current.step, !!codeReady, resumed) } : view.current} busy={busy} error={error} onNext={uploading && !resumed && onLater ? (id) => (asks ? setLater(id) : onLater(id)) : onNext} noNext={resumed} onStuck={onStuck} onUnstuck={onUnstuck} ask={later && onLater ? <div className={s.skipAsk} role="alertdialog" aria-label="나중에 올리기 확인"><p>{asks}</p><div><button type="button" className={`${s.btn} ${s.primary}`} onClick={() => setLater(null)}>지금 올릴게요</button><button type="button" className={s.btn} disabled={busy} onClick={() => { const id = later; setLater(null); onLater(id); }}>그래도 미루기</button></div></div> : null} slotFirst={uploading && !!flash} slot={atFlash ? flash : view.current.step.id === "check:recalibrate" ? calibrate ?? null : view.current.step.kind === "print_start" ? print ?? null : null} nextLabel={uploading && (onLater || uploadPending) ? "나중에 올릴게요" : undefined} visual={visualFor(view.current.step.id)} />}
@@ -112,6 +129,7 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
         ? <><div className={s.done} data-pending="true" role="status"><IconWrench size={20} />코드 올리기 남음</div>{flash}</>
         : <div className={s.done} role="status"><IconCheck size={20} />조립 완료</div>)}
       {print && !view.finished && !steps.some((x) => x.kind === "print_start") && print}
+      {way && !wayFirst && way}
       <SessionList sessions={view.sessions} currentStepId={view.current?.step.id ?? null} reviewStepId={reviewId} onPick={(id) => setReviewId(id === currentId ? null : id)} />
       {(!atFlash || reviewing?.kind === "flash") && !linux && !(view.finished && uploadPending) && flash}
       {onSkipAll && !view.current && view.finished && uploadPending && (

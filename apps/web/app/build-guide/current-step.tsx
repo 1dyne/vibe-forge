@@ -94,7 +94,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
 
   // 붙어 있는 단추 줄에 주의할 점이 가렸으면 아래에 더 있다고 알린다
   const notes = useRef<HTMLUListElement>(null), [below, setBelow] = useState(false);
-  useEffect(() => { const el = notes.current?.lastElementChild; if (!el || typeof IntersectionObserver === "undefined") { setBelow(false); return; } const io = new IntersectionObserver(([e]) => setBelow(!e.isIntersecting && e.boundingClientRect.top > 0), { rootMargin: "0px 0px -84px 0px", threshold: 0.6 }); io.observe(el); return () => io.disconnect(); }, [step.id, line, stuck?.id, sheet]);
+  useEffect(() => { const el = notes.current?.lastElementChild; if (!el || typeof IntersectionObserver === "undefined") { setBelow(false); return; } const io = new IntersectionObserver(([e]) => setBelow(!e.isIntersecting && e.boundingClientRect.top > 0), { rootMargin: "0px 0px -128px 0px", threshold: 0.6 }); io.observe(el); return () => io.disconnect(); }, [step.id, line, stuck?.id, sheet]);
 
   // 누르면 바로 그 줄로 가고 잠깐 빛난다: 부드럽게 미는 움직임은 3D가 도는 동안 멈춰 아무 일도 없는 것처럼 보였다
   const showMistake = () => { const el = notes.current?.lastElementChild; el?.scrollIntoView({ block: "center" }); el?.animate?.([{ backgroundColor: "#f6c56b" }, { backgroundColor: "#f6c56b", offset: 0.5 }, { backgroundColor: "transparent" }], 1600); };

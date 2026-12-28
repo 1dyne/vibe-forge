@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { editSteps, ensureBuildGuide, GuideError, guideStale, recordStep, reportStuck, resolveStuck, serverSteps, StuckError, viewBuildGuide } from "../../../../../lib/build-guide";
+import { chooseWay, connectWay, editSteps, ensureBuildGuide, GuideError, guideStale, recordStep, reportStuck, resolveStuck, serverSteps, StuckError, viewBuildGuide } from "../../../../../lib/build-guide";
 import { withCodeSpace } from "../../../../../lib/code-space/service";
+import { snapshot } from "../../../../../lib/history";
 import { getProject, mutateProject } from "../../../../../lib/local-project-store";
 import { hasValidOrigin } from "../../../../../lib/request-security";
 import { canAccess, getViewer, notFound, unauthorized, withViewerVault } from "../../../../../lib/viewer";
@@ -20,6 +21,8 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("unstuck"), stuckId: z.string().min(1).max(40) }).strict(),
   // 달그락이 뺀 단계를 사람이 되돌린다
   z.object({ action: z.literal("restore"), stepId: z.string().min(1).max(120) }).strict(),
+  // 잇는 방식 고르기: 설계도의 connection을 바꾼다(대장의 set_build_plan과 같은 값)
+  z.object({ action: z.literal("connect_way"), way: z.enum(["solder", "breadboard"]) }).strict(),
   z.object({ action: z.literal("session_minutes"), minutes: z.number().int().min(30).max(600) }).strict()
 ]);
 
@@ -29,12 +32,15 @@ async function handleGET(request: NextRequest, context: { params: Promise<{ id: 
   const { id } = await context.params;
   let project = await getProject(id);
   if (!project || !canAccess(viewer, project)) return notFound();
+  let rebuilt = false;
   if (guideStale(project)) {
     // 예전에 만든 코드에는 '무엇을 하는 프로그램인가'가 적혀 있지 않다: 가이드를 다시 만들 때 코드의 설명을 한 번 읽어 채운다
     if (project.codeSpace?.firmware.main && project.codeSpace.firmware.about === undefined) await withCodeSpace(id, project.ownerId ?? null, { create: false }, () => null).catch(() => null);
     project = await mutateProject(id, (p) => { ensureBuildGuide(p); });
+    // 다시 만들었으면 화면이 쥔 프로젝트도 옛 단계 수를 갖고 있다: 함께 돌려준다(머리글과 작업 목표의 단계 수가 갈리지 않게). 만들지 못한 때에는 돌려주지 않는다(다시 읽기가 되풀이되지 않게)
+    rebuilt = !guideStale(project);
   }
-  return NextResponse.json({ view: viewBuildGuide(project) }, { headers: { "cache-control": "private, no-store" } });
+  return NextResponse.json({ view: viewBuildGuide(project), ...(rebuilt ? { project } : {}) }, { headers: { "cache-control": "private, no-store" } });
 }
 
 async function handlePOST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -62,6 +68,11 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         stuck = { firstAid: result.report.firstAid, chief: result.chief, stuckId: result.report.id, urgent: result.report.adapted === "stopped" };
       } else if (input.action === "unstuck") record.state = resolveStuck(record.guide, record.state, { stuckId: input.stuckId, resolution: "직접 풀었어요." }, "person");
       else if (input.action === "restore") { const r = editSteps(p, serverSteps(p), record.state, [{ op: "restore", id: input.stepId }], () => ""); if (!r.done.length) throw new GuideError("되돌릴 단계를 찾지 못했어요."); record.state = r.state; ensureBuildGuide(p); }
+      else if (input.action === "connect_way") {
+        const now = connectWay(p);
+        if (!now) throw new GuideError("이 설계는 방식을 바꾸려면 회로를 고쳐야 해요. 대장에게 말해 주세요.");
+        if (now !== input.way) { snapshot(p, "buildPlan", "build_screen", "잇는 방식 바꾸기 전"); chooseWay(p, input.way); ensureBuildGuide(p); }
+      }
       else { record.options = { sessionMinutes: input.minutes }; ensureBuildGuide(p); }
     });
     return NextResponse.json({ project: updated, view: viewBuildGuide(updated), stuck });

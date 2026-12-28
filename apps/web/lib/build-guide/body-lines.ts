@@ -18,7 +18,7 @@ import { servoPlugs } from "./wiring-words";
 //  - 나사는 자리를 아는 것(서보의 귀, 날개 가운데)만 자리에 박고, 모르는 것(부위끼리)은 수만큼 옆에 놓는다.
 // 계산만 한다.
 
-type P = Pick<LocalProject, "build" | "housing" | "productForm">;
+type P = Pick<LocalProject, "build" | "housing" | "productForm"> & Partial<Pick<LocalProject, "bodyDesign">>;
 /** 붙인 무게추를 부위마다 기억한다 */
 export const weightKey = (regionId?: string) => `@weight:${regionId ?? ""}`;
 /** 이 줄까지 하면 고정돼 있는 것 */
@@ -97,7 +97,7 @@ function shell(c: Ctx, r: HousingRegion, o: Look = {}): Prim[] {
 /** 이 조각에 난 서보 자리 */
 function seatsOf(c: Ctx, r: HousingRegion, half?: HalfId): Array<{ ref: string; prims: Prim[]; hole: Vec; size: Vec }> {
   const made = c.made?.regions.get(r.id), wall = wallOf(r); if (!made || made.kind === "blocks") return [];
-  return [...c.layout.parts.values()].filter((p) => p.region === r.id && p.shaft && p.lead && made.ears.has(p.ref) && (!half || p.half === half)).map((p) => {
+  return [...c.layout.parts.values()].filter((p) => c.project.productForm!.shape[p.shape] && p.region === r.id && p.shaft && p.lead && made.ears.has(p.ref) && (!half || p.half === half)).map((p) => {
     const room = shapeBox(c.project.productForm!.shape[p.shape]), s = servoSpots(p, room), face = s.up > 0 ? room.max[s.k] : room.min[s.k], hole = mid(p.box), size = dims(p.box).map((v) => v + 0.8) as Vec, from = s.at(s.h - 7.5)[s.k], len = Math.abs(face - from);
     hole[s.k] = face - (s.up * wall) / 2; size[s.k] = wall + 0.9;
     const post = (e: Vec, i: number): Prim => { const at = [...e] as Vec; at[s.k] = (face + from) / 2; return tube(`post-${p.ref}-${i}`, at, s.k, Math.max(1, len), 5, "#c3ccd5"); };
@@ -412,17 +412,22 @@ function one(c: Ctx, step: GuideStep, v: BodyView, placed: Set<string>): Stage |
 }
 
 /** 줄마다의 장면. 한 줄이라도 그릴 수 없으면 null: 부르는 쪽이 예전 그림을 쓴다 */
-/** 뽑아 받은 조각을 하나씩 늘어놓는다: 이름과 수는 printPieces와 같다 */
+/** 뽑아 받은 조각을 하나씩 늘어놓는다: 이름과 수는 printPieces와 같다.
+ *  직접 만든 몸체의 조각은 부위와 이어지지 않아도 된다(BodyPiece.regionId는 선택). 부위의 도형으로 그릴 수 없으면 잰 크기의 상자로 놓고 그 크기를 적는다 */
 export function piecesStage(project: P): Stage | null {
-  const layout = bodyLayout(project), regions = project.housing?.regions ?? [], list = printPieces(project as LocalProject); if (!layout || !list.length) return null;
-  const c: Ctx = { project, layout, region: regions[0], regions, made: bodyShape(project as LocalProject), wires: [] }, d: Draft = { items: [], ropes: [], marks: [], arrows: [], labels: [], near: [] };
-  const cols = list.length <= 2 ? list.length : 3; let x = 0, y = 0, deep = 0;
+  const layout = bodyLayout(project), regions = project.housing?.regions ?? [], list = printPieces(project as LocalProject); if (!list.length) return null;
+  const c: Ctx | null = layout && project.productForm ? { project, layout, region: regions[0], regions, made: bodyShape(project as LocalProject), wires: [] } : null, d: Draft = { items: [], ropes: [], marks: [], arrows: [], labels: [], near: [] };
+  const own = project.bodyDesign?.pieces ?? [], sizeOf = (id: string) => project.bodyDesign?.result?.pieces?.find((q) => q.id === id)?.printMm;
+  const cols = list.length <= 2 ? list.length : 3; let x = 0, y = 0, deep = 0, n = 0;
   list.forEach((p, i) => {
-    const r = regions.find((q) => q.id === p.regionId)!, prims = shell(c, r, { ...(p.half ? { half: p.half } : {}), shapes: p.shapes, cut: false }); if (!prims.length) return;
+    // printPieces는 직접 만든 조각을 먼저 준다. 그 조각의 모양은 여기서 모른다: 크기만 아는 것을 크기로 보인다
+    const mine = own[i], size = mine && sizeOf(mine.id), r = mine ? undefined : regions.find((q) => q.id === p.regionId);
+    const prims: Prim[] = size ? [{ id: "size", at: [0, 0, size[2] / 2], size: [...size] as Vec, color: SHELL }] : c && r ? shell(c, r, { ...(p.half ? { half: p.half } : {}), shapes: p.shapes, cut: false }) : [];
+    if (!prims.length) return;
     const lo = AXES.map((k) => Math.min(...prims.map((q) => q.at[k] - q.size[k] / 2))) as Vec, hi = AXES.map((k) => Math.max(...prims.map((q) => q.at[k] + q.size[k] / 2))) as Vec, w = hi[0] - lo[0], h = hi[1] - lo[1], tall = hi[2] - lo[2];
-    if (i && i % cols === 0) { x = 0; y -= deep + 46; deep = 0; }
+    if (n && n % cols === 0) { x = 0; y -= deep + 46; deep = 0; }
     const at: Vec = [x + 8 - lo[0], y - hi[1], -lo[2]]; d.items.push({ id: `piece-${i}`, prims, at }); d.near.push([x, y + 4, tall], [x + w + 16, y - h - 14, 0]);
-    d.labels.push({ at: [x + 8 + w / 2, y - h - 10, 0], text: p.name, tone: "part" }); x += Math.max(w + 26, 104); deep = Math.max(deep, h + tall * 0.35);
+    d.labels.push({ at: [x + 8 + w / 2, y - h - 10, 0], text: size ? `${p.name} ${size.map(Math.round).join("×")}mm` : p.name, tone: "part" }); x += Math.max(w + 26, 104); deep = Math.max(deep, h + tall * 0.35); n++;
   });
   return d.items.length ? { ...finish(d, [0, -0.75, 1]), view: "layout", sideLabels: undefined } : null;
 }
