@@ -11,8 +11,11 @@ import { deleteSpace, deleteSpacesOfOwner } from "./code-space/store";
 import { removeOwnerUploads, removeProjectUploads } from "./uploads/store";
 // 기기 알림: 기록을 쓴 앞뒤를 견주어 알림을 만든다(lib/device/notify.ts). 저장을 막지 않는다.
 import { fingerprint, projectChanged } from "./device/notify";
+import { syncPartsCard } from "./schedule";
+import { notifyNewTodos, pushTodoIds } from "./push/notify";
 import { deleteOwnerDevices, deleteProjectDevices } from "./device/store";
 import { deleteOwnerSuggestions } from "./suggestions/store";
+import { removeOwnerSubscriptions } from "./push/store";
 import { rekeyOwnerDevices } from "./device/registry";
 
 const labels: Array<[DesignSlot["key"], string]> = [
@@ -357,11 +360,15 @@ export function mutateProject(id: string, operation: (project: LocalProject) => 
     if (!project) throw new Error("프로젝트를 찾을 수 없습니다.");
     if (expectedRevision !== undefined && project.designRevision !== expectedRevision) throw new Error("다른 변경이 먼저 저장됐습니다. 새로고침 후 다시 시도해주세요.");
     const was = fingerprint(project);
+    const todoBefore = pushTodoIds(project);
     operation(project);
+    // 장부나 회로가 바뀌었으면 '부품 사기' 카드의 차례를 다시 정한다 (lib/schedule.ts)
+    syncPartsCard(project);
     project.designRevision++;
     project.updatedAt = new Date().toISOString();
     await writeDatabase(database);
     projectChanged(was, project);
+    notifyNewTodos(project, todoBefore);
     return structuredClone(project);
   });
 }
@@ -418,6 +425,8 @@ export function deleteOwnerData(ownerId: string): Promise<number> {
     await deleteOwnerDevices(ownerId);
     // 개발자에게 보낸 건의도 함께 지운다. 사람이 쓴 글이라 익명으로 남기지 않는다 (lib/suggestions/store.ts)
     await deleteOwnerSuggestions(ownerId);
+    // 알림을 받던 기기의 구독 주소도 함께 지운다 (lib/push/store.ts)
+    await removeOwnerSubscriptions(ownerId);
     return removed;
   });
 }

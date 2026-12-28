@@ -45,6 +45,8 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
   try {
     const updated = await mutateProject(id, (p) => {
       const board = boardOf(p);
+      // '부품 사기' 카드는 구매 장부가 움직인다(lib/schedule.ts). 여기서 답하면 장부와 어긋난다
+      if ("cardId" in input && input.cardId === "parts-order") throw new BoardError("부품은 구매 장부에서 적어 주세요. 주문을 적으면 이 카드가 저절로 넘어가요.");
       if (input.action === "answer") p.board = answerCard(board, input.cardId, { values: input.values as never, choice: input.choice, note: input.note });
       else if (input.action === "auto") p.board = { ...board, auto: { ...(board.auto ?? {}), on: input.on } };
       else if (input.action === "respond") p.board = moveCard(board, input.cardId, { turn: "agent", note: input.note || "사람이 확인했어요" }, "person");

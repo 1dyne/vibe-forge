@@ -113,6 +113,8 @@ export type LocalProject = {
   concepts?: import("./concept").ConceptSketch[];
   // 현황판: 작업 카드(누구 차례인지)와 화면 밖 현실의 상태. board.ts
   board?: import("./board").Board;
+  /** 구매 장부: 실제 주문과 받은 수량 (lib/orders.ts) */
+  ledger?: import("./orders").Ledger;
   // 정밀 목업: 하우징 부위와 실측 부품을 실제 치수로 놓고 서버가 겹침·틈을 잰다. mockup.ts
   preciseMockup?: import("./mockup").MockupSpec;
   /** ID 초안과 사람이 마무리할 길 */

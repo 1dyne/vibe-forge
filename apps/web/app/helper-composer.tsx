@@ -9,6 +9,7 @@ import TerminalHelp from "./terminal-help";
 import { missingProviderNote, PROVIDER_LABEL, providerHint, providerOf, providersIn } from "../lib/ai-providers";
 import type { HelperActivity } from "../lib/helper-activity";
 import { codingLine } from "./helper-work";
+import { draftKey, readDraft, writeDraft } from "../lib/composer-draft";
 import { emptyProgress, finishedSteps, reduceProgress, type StepMark, type TurnProgress, type TurnStep } from "../lib/turn-progress";
 
 // 달그락 연결 앱(내 컴퓨터에서 도는 앱)가 켜져 있으면 여기서 바로 대화한다.
@@ -16,10 +17,10 @@ import { emptyProgress, finishedSteps, reduceProgress, type StepMark, type TurnP
 // 흘러오는 답은 입력창이 아니라 대화 목록에 그린다(onLive). 입력창은 입력만 맡는다.
 
 type Model = { slug: string; name: string };
-type WebAi = { allowed: boolean; chosen: boolean; balanceUsd: number; balanceKrw: number; mock: boolean };
+type WebAi = { allowed: boolean; chosen: boolean; balanceUsd: number; balanceKrw: number; mock: boolean; /** 잔액이 모자라 보낼 수 없다 */ exhausted?: boolean };
 // path: 지금 말하면 누가 답하는가. helper(내 컴퓨터의 연결 앱) · server(웹 안의 AI, 잔액에서 빠짐) · own(내 AI를 연결해야 답함)
 // coding: 연결 앱의 코딩 권한(on·off·ask = 아직 안 물음). 연결 앱이 알려 주지 않으면 null
-type Status = { online: boolean; model: string | null; account: string | null; models?: Model[]; path?: "helper" | "server" | "own"; webAi?: WebAi | null; coding?: "on" | "off" | "ask" | null; /** 켜져 있는 연결 앱이 PDF를 받을 줄 아는가 */ helperDocs?: boolean; /** 일을 맡은 연결 앱(운영체제·칩)과, 켜져 있지만 기다리는 연결 앱 수 */ device?: string | null; standby?: number; /** 연결 앱의 버전과 최신 버전. 옛 버전이면 사진·링크를 못 본다 */ version?: string | null; helperLatest?: string; helperOutdated?: boolean };
+type Status = { online: boolean; model: string | null; account: string | null; models?: Model[]; path?: "helper" | "server" | "own"; webAi?: WebAi | null; coding?: "on" | "off" | "ask" | null; /** 연결 앱이 이 계정에 마지막으로 로그인한 때. 없으면 아직 한 번도 켜지 않았다 */ linkedAt?: string | null; /** 켜져 있는 연결 앱이 PDF를 받을 줄 아는가 */ helperDocs?: boolean; /** 일을 맡은 연결 앱(운영체제·칩)과, 켜져 있지만 기다리는 연결 앱 수 */ device?: string | null; standby?: number; /** 연결 앱의 버전과 최신 버전. 옛 버전이면 사진·링크를 못 본다 */ version?: string | null; helperLatest?: string; helperOutdated?: boolean };
 type RelayEvent = { type: "delta"; text: string } | { type: "status"; text: string; step?: StepMark; phase?: "think" } | { type: "done"; text: string } | { type: "error"; code: string; message: string } | { type: "usage"; usd: number; balanceUsd: number; stopped: string | null }
   | ({ type: "activity" } & HelperActivity) | { type: "approval"; state: string; kind: string; label: string };
 const APPROVAL_LABEL: Record<string, string> = { coding: "코딩 권한", command: "명령 실행", upload: "보드에 펌웨어 올리기", library: "Arduino 라이브러리 받기", device: "같은 네트워크의 기기에 설치·실행", network: "인터넷 연결", other: "사람 확인이 필요한 일" };
@@ -114,6 +115,15 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   const picker = useRef<HTMLInputElement>(null);
   const [model, setModel] = useState<string | null>(null);
   const alive = useRef(true);
+  // 적던 글·첨부·보내지 못한 말은 프로젝트(와 대장간)마다 따로 둔다. 전에는 프로젝트를 바꿔도 그대로 남아
+  // 다른 프로젝트로 보내질 수 있었다. 글은 이 탭에 저장하고(lib/composer-draft.ts) 나머지는 떠 있는 동안만 기억한다.
+  const key = draftKey(project?.id ?? null, channel);
+  const here = useRef(key);
+  const stash = useRef(new Map<string, { photos: Photo[]; files: TextFile[]; docs: DocFile[]; failed: Failed | null }>());
+  // 이 턴이 새 프로젝트를 만들어 화면이 그리로 넘어가는 중인가. 그때는 답을 기다리며 적던 다음 말을 들고 간다.
+  const moving = useRef(false);
+  /** 화면이 새 프로젝트로 넘어갈 틈을 준 뒤 거둔다. 남겨 두면 나중에 직접 옮길 때도 글이 따라간다 */
+  const settle = () => setTimeout(() => { moving.current = false; }, 1000);
   const box = useRef<HTMLTextAreaElement>(null);
   // 웹 안의 AI가 답한 마지막 턴의 비용 (입력창 아래에 작게)
   const [spent, setSpent] = useState<{ usd: number; balanceUsd: number } | null>(null);
@@ -126,6 +136,38 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     void check();
     return () => { alive.current = false; clearTimeout(timer); };
   }, []);
+
+  useLayoutEffect(() => {
+    const before = here.current;
+    if (before === key) { const saved = readDraft(key); if (saved) setText((now) => now || saved); return; }
+    here.current = key;
+    if (moving.current && before.startsWith("new:")) { moving.current = false; writeDraft(before, ""); writeDraft(key, text); return; }
+    stash.current.set(before, { photos, files, docs, failed });
+    const next = stash.current.get(key);
+    stash.current.delete(key);
+    setText(readDraft(key)); setPhotos(next?.photos ?? []); setFiles(next?.files ?? []); setDocs(next?.docs ?? []); setFailed(next?.failed ?? null);
+    setError(null); setMenu(false); setPick(0);
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 조에게 맡긴 말(app/jo-briefing.tsx)이 지금 열려 있는 대화의 것이면 입력창에 바로 올린다
+  useEffect(() => { const onDraft = (e: Event) => { if ((e as CustomEvent<string>).detail === here.current) setText(readDraft(here.current)); }; window.addEventListener("dalgrak-draft", onDraft); return () => window.removeEventListener("dalgrak-draft", onDraft); }, []);
+  /** 글을 바꾸고 바로 저장한다. 화면의 글은 모두 이것으로 바꾼다 */
+  const write = (value: string) => { setText(value); writeDraft(here.current, value); };
+  const latest = useRef(text);
+  latest.current = text;
+  /** 보낸 것만 비운다. 응답을 기다리는 사이 새로 적은 글·붙인 첨부와, 옮겨 간 다른 프로젝트의 글은 건드리지 않는다 */
+  const clearSent = (from: string, sent: { text: string; photos: Photo[]; files: TextFile[]; docs: DocFile[] }) => {
+    const photosLeft = (all: Photo[]) => all.filter((x) => !sent.photos.includes(x));
+    const filesLeft = (all: TextFile[]) => all.filter((x) => !sent.files.includes(x));
+    const docsLeft = (all: DocFile[]) => all.filter((x) => !sent.docs.includes(x));
+    if (here.current === from) { if (latest.current === sent.text) write(""); setPhotos(photosLeft); setFiles(filesLeft); setDocs(docsLeft); return; }
+    if (readDraft(from) === sent.text) writeDraft(from, "");
+    const kept = stash.current.get(from);
+    if (kept) stash.current.set(from, { ...kept, photos: photosLeft(kept.photos), files: filesLeft(kept.files), docs: docsLeft(kept.docs) });
+  };
+  const keepFailed = (from: string, value: Failed) => {
+    if (here.current === from) setFailed(value);
+    else stash.current.set(from, { ...(stash.current.get(from) ?? { photos: [], files: [], docs: [] }), failed: value });
+  };
 
   // 화면의 다른 곳에서 넘긴 그림(필기 쪽 등)을 사진 첨부로 받는다. 직접 고른 사진과 같은 규칙(lib/photo-rules.ts)을 쓴다.
   const photoCount = useRef(0);
@@ -214,9 +256,9 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   const commands = text.startsWith("/") && !/\s/.test(text) ? matchCommands(text, !!project) : [];
   function runCommand(command: ComposerCommand) {
     setMenu(false); setPick(0);
-    if (command.run === "file") { setText(""); picker.current?.click(); return; }
-    if (command.run) { setText(""); window.dispatchEvent(new CustomEvent(COMMAND_EVENT, { detail: { run: command.run } })); return; }
-    setText(command.fill ?? "");
+    if (command.run === "file") { write(""); picker.current?.click(); return; }
+    if (command.run) { write(""); window.dispatchEvent(new CustomEvent(COMMAND_EVENT, { detail: { run: command.run } })); return; }
+    write(command.fill ?? "");
     requestAnimationFrame(() => { const el = box.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
   }
 
@@ -265,7 +307,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   async function submit(e: FormEvent | null, again: Failed | null = null, starter: { text: string; instruction?: boolean; regenerate?: boolean } | null = null) {
     e?.preventDefault();
     const message = starter ? starter.text : again ? again.text : text.trim() || (photos.length ? "이 사진을 봐주세요." : files.length || docs.length ? "이 파일을 봐주세요." : "");
-    if (!message || busy) return;
+    if (!message || busy || (broke && !starter)) return;
     const sending = starter ? [] : again ? again.photos : photos;
     const sendFiles = starter ? [] : again ? again.files ?? [] : files;
     const sendDocs = starter ? [] : again ? again.docs ?? [] : docs;
@@ -273,6 +315,10 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     const tooBig = attachTotalProblem([...sending, ...sendDocs]);
     if (tooBig) { setError({ message: tooBig, usage: false }); return; }
     const turnId = again ? again.turnId : newTurnId();
+    // 보낸 자리. 답을 기다리는 사이 다른 프로젝트로 옮겨도 결과는 이 자리에 남긴다
+    let from = here.current;
+    const typed = { text, photos, files, docs };
+    moving.current = false;
     setFailed(null);
     const hadProject = !!project;
     setBusy(true); setError(null);
@@ -284,18 +330,26 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       if (response.status === 401) { window.location.assign("/login"); return; }
       const body = await response.json();
       if (!response.ok) { if (body.code === "offline") setStatus((s) => ({ ...(s ?? { model: null, account: null }), online: false })); throw Object.assign(new Error(body.error ?? "보내지 못했어요."), { code: body.code ?? "" }); }
-      if (!again && !starter) { setText(""); setPhotos([]); setFiles([]); setDocs([]); }
-      if (body.project) onProject(body.project);
+      if (!again && !starter) clearSent(from, typed);
+      if (body.project) {
+        if (!hadProject && here.current === from) { moving.current = true; from = draftKey(body.project.id, channel); }
+        onProject(body.project);
+        settle();
+      }
       if (!body.jobId) return; // 서버가 바로 처리한 말 (AI 호출 없음)
       const answer = await follow(body.jobId, turnId, message, startedAt);
+      if (!hadProject && here.current === from) moving.current = true;
       await onTurnEnd({ turnId, user: message, assistant: answer.text, error: null, hadProject, startedAt, work: answer.activity ? { jobId: body.jobId, activity: answer.activity } : null, steps: answer.steps });
+      settle();
     } catch (caught) {
       const code = (caught as { code?: string }).code ?? "";
       const message2 = caught instanceof Error ? caught.message : "답변을 받지 못했어요.";
       // 보내지 못한 말은 버리지 않는다. 전송 실패로 남기고 다시 보낼 수 있게 한다.
-      setFailed({ turnId, message: message2, usage: code.includes("usage"), code, text: message, photos: sending, files: sendFiles, docs: sendDocs, instruction });
-      if (!again && !starter) { setText(""); setPhotos([]); setFiles([]); setDocs([]); }
+      keepFailed(from, { turnId, message: message2, usage: code.includes("usage"), code, text: message, photos: sending, files: sendFiles, docs: sendDocs, instruction });
+      if (!again && !starter) clearSent(from, typed);
+      if (!hadProject && here.current === from) moving.current = true;
       await onTurnEnd({ turnId, user: message, assistant: (caught as { partial?: string }).partial || null, error: message2, hadProject });
+      settle();
     } finally {
       onLive(null);
       if (alive.current) setBusy(false);
@@ -311,22 +365,26 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     void submit(null, null, send);
   }, [send?.id, usable]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 웹 안의 AI로 답하는데 잔액이 없다. 보내면 늘 거절되므로, 적는 것은 두고 보내기만 잠근다
+  const broke = !!status && !status.online && status.path === "server" && !!status.webAi?.exhausted;
   if (!status) return <div className="connector-composer"><p>연결 상태를 확인하고 있어요…</p></div>;
   if (!status.online && status.path !== "server" && !offlineOk) return <div className="connector-composer">
-    <strong>달그락 연결 앱이 꺼져 있어요 · 컴퓨터에서 켜 두면 폰에서도 여기서 바로 대화할 수 있어요</strong>
-    <p>연결 앱은 컴퓨터에서만 켤 수 있어요. 지금 폰으로 보고 있다면, 컴퓨터에서 아래 순서로 켜 두고 이 화면으로 돌아오세요. 연결 앱과 이 화면이 같은 달그락 계정이어야 해요.</p>
-    <p><b>처음이라면</b> <button type="button" className="term-link" onClick={() => setTerminal(HELPER_COMMAND)}>연결 앱 처음 켜기 · 하나씩 따라 하기</button>를 눌러 주세요. 필요한 프로그램(Node.js) 설치부터 로그인까지 순서대로 알려 드려요.</p>
-    <p><b>전에 켜 본 적이 있다면</b> 그때처럼 다시 켜면 돼요(윈도우: “달그락 연결 앱” 파일 두 번 누르기 · 맥: 터미널에 아래 한 줄). 로그인은 다시 묻지 않고, “준비됐어요”가 뜨면 이 화면이 몇 초 안에 입력창으로 바뀌어요.</p>
-    <div className="copy-row"><code>{HELPER_COMMAND}</code><button type="button" className="copy-button" onClick={() => { void navigator.clipboard?.writeText(HELPER_COMMAND).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }); }}>{copied ? "복사됨" : "복사"}</button></div>
-    <p>연결 앱의 창을 닫으면 꺼져요. 대화하는 동안에는 켜 두세요. 꺼져 있어도 기록·설계·파일 보기, 승인, 구매·측정 기록은 여기서 그대로 할 수 있어요. <a href={HELPER_REPO_URL + "/blob/main/SECURITY.md"} target="_blank" rel="noreferrer noopener">이 앱이 하는 일과 하지 않는 일(보안 안내)</a></p>
-    <p>연결 앱은 그 컴퓨터에 로그인돼 있는 내 Claude 구독(Claude Code)이나 ChatGPT 요금제로 답해요. 켜지면 따로 바꿀 것 없이 이 입력창이 열려요.</p>
-    <p>Claude·ChatGPT 앱에 달그락 커넥터를 붙여 쓰고 있다면 이 입력창은 필요 없어요. 대화는 그 앱에서 하고, 결과는 이 화면에 그대로 나타나요.</p>
+    {status.linkedAt
+      ? <><strong>연결 앱이 꺼져 있어요</strong><p>컴퓨터 바탕화면의 <b>달그락 연결 앱</b>을 두 번 눌러 켜 주세요. 켜지면 이 화면이 저절로 바뀌어요.{text.trim() ? " 적던 글은 그대로 있어요." : ""}</p></>
+      : <><strong>내 컴퓨터를 연결하면 바로 대화할 수 있어요</strong><p>작은 연결 앱을 한 번만 켜면, 내 ChatGPT·Claude 요금제로 여기서 대화해요. 휴대폰에서도 돼요.</p></>}
+    <p><button type="button" className="primary" onClick={() => setTerminal(HELPER_COMMAND)}>{status.linkedAt ? "바로가기가 없어요 · 다시 설치하기" : "연결 앱 켜기"}</button></p>
+    <details className="sw-help"><summary>연결 앱이 하는 일 · 다른 방법</summary><ul>
+      <li>꺼져 있어도 기록·설계·파일 보기, 승인, 구매·측정 기록은 여기서 그대로 할 수 있어요. <a href={HELPER_REPO_URL + "/blob/main/SECURITY.md"} target="_blank" rel="noreferrer noopener">이 앱이 하는 일과 하지 않는 일(보안 안내)</a></li>
+      <li>Claude·ChatGPT 앱에 달그락 커넥터를 붙여 쓰고 있다면 이 입력창은 필요 없어요. 대화는 그 앱에서 하고, 결과는 이 화면에 나타나요.</li>
+    </ul></details>
     {status.webAi?.allowed && !status.webAi.chosen && <p>연결 앱 없이 바로 쓰고 싶으면 <b>내 계정 → AI 연결</b>에서 “웹에서 바로”를 고르세요. 달그락 AI가 답하고, 쓴 만큼 잔액에서 빠져요.{onConnect && <> <button type="button" className="link-button" onClick={onConnect}>바꾸러 가기</button></>}</p>}
     {terminal && <TerminalHelp command={terminal} onClose={() => setTerminal(null)} />}
   </div>;
   return <>
+    {broke && <div className="credit-out" role="status"><strong>달그락 AI 잔액을 다 썼어요</strong><p>내 ChatGPT·Claude 요금제를 연결하면 이어서 대화할 수 있어요. 적던 글과 기록은 그대로 있어요.</p>
+      <div className="credit-out-row"><button type="button" className="primary" onClick={() => setTerminal(HELPER_COMMAND)}>연결 앱 켜기</button>{onConnect && <button type="button" onClick={onConnect}>다른 연결 방법 보기</button>}</div></div>}
     {failed && <div role="alert" className="send-failed">
-      <div className="send-failed-head"><b>전송 실패</b><span className="send-failed-text" title={failed.text}>{failed.text}</span><button type="button" className="retry" disabled={busy} onClick={() => void submit(null, failed)}>↻ 다시 보내기</button><button type="button" className="link-button" onClick={() => setFailed(null)}>지우기</button></div>
+      <div className="send-failed-head"><b>전송 실패</b><span className="send-failed-text" title={failed.text}>{failed.text}</span><button type="button" className="retry" disabled={busy || broke} onClick={() => void submit(null, failed)}>↻ 다시 보내기</button><button type="button" className="link-button" onClick={() => setFailed(null)}>지우기</button></div>
       <p className="send-failed-message">{failed.message} {failed.usage && <a href={USAGE_URL} target="_blank" rel="noreferrer noopener">사용량 관리</a>}</p>
       {(failed.code === "credit_exhausted" || failed.code === "spend_cap" || failed.code === "web_ai_unavailable") && onConnect && <p><button type="button" className="retry" onClick={onConnect}>내 AI 연결하는 방법 보기</button></p>}
       {(failed.code === "claude_signed_out" || failed.code === "claude_missing") && <ol className="fix-steps">
@@ -343,7 +401,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       {photos.length > 0 && <div className="photo-strip">{photos.map((photo, index) => <span key={index} className="photo-chip"><img src={photo.dataUrl} alt={photo.name} /><button type="button" aria-label={`${photo.name} 빼기`} onClick={() => setPhotos((before) => before.filter((_, i) => i !== index))}>×</button></span>)}</div>}
       {(files.length > 0 || docs.length > 0) && <div className="file-strip">{files.map((file, index) => <span key={`t${index}`} className="file-chip"><b>{file.name}</b><button type="button" aria-label={`${file.name} 빼기`} onClick={() => setFiles((before) => before.filter((_, i) => i !== index))}>×</button></span>)}{docs.map((doc, index) => <span key={`d${index}`} className="file-chip"><b>{doc.name}</b><button type="button" aria-label={`${doc.name} 빼기`} onClick={() => setDocs((before) => before.filter((_, i) => i !== index))}>×</button></span>)}</div>}
       {commands.length > 0 && <ul className="command-list" role="listbox" aria-label="명령어">{commands.map((command, index) => <li key={command.name} role="option" aria-selected={index === pick}><button type="button" className={index === pick ? "is-picked" : ""} onMouseDown={(e) => { e.preventDefault(); runCommand(command); }}><b>/{command.name}</b><span>{command.hint}</span></button></li>)}</ul>}
-      <textarea ref={box} rows={1} value={text} aria-label={project ? "채팅 메시지" : "아이디어 입력"} placeholder={busy ? `${speaker}이 답하는 중이에요…` : suggestion ?? placeholder} onChange={(e) => { setText(e.target.value); setPick(0); }} onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); void addFiles(files); } }} onKeyDown={(e) => { if (commands.length) { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setPick((n) => (n + (e.key === "ArrowDown" ? 1 : commands.length - 1)) % commands.length); return; } if ((e.key === "Enter" && !e.nativeEvent.isComposing) || e.key === "Tab") { e.preventDefault(); runCommand(commands[Math.min(pick, commands.length - 1)]); return; } if (e.key === "Escape") { setText(""); return; } } if (e.key === "Tab" && !e.shiftKey && !text && suggestion) { e.preventDefault(); setText(suggestion); return; } if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !(typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches)) { e.preventDefault(); if (!busy) void submit(e); } }} disabled={busy} />
+      <textarea ref={box} rows={1} value={text} aria-label={project ? "채팅 메시지" : "아이디어 입력"} placeholder={busy ? `${speaker}이 답하는 중이에요…` : suggestion ?? placeholder} onChange={(e) => { write(e.target.value); setPick(0); }} onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); void addFiles(files); } }} onKeyDown={(e) => { if (commands.length) { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setPick((n) => (n + (e.key === "ArrowDown" ? 1 : commands.length - 1)) % commands.length); return; } if ((e.key === "Enter" && !e.nativeEvent.isComposing) || e.key === "Tab") { e.preventDefault(); runCommand(commands[Math.min(pick, commands.length - 1)]); return; } if (e.key === "Escape") { setText(""); return; } } if (e.key === "Tab" && !e.shiftKey && !text && suggestion) { e.preventDefault(); write(suggestion); return; } if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !(typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches)) { e.preventDefault(); if (!busy) void submit(e); } }} disabled={busy} />
       <div className="composer-tools">
         <input ref={picker} type="file" multiple hidden onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }} />
         <span className="attach-wrap">
@@ -351,7 +409,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
           {menu && <span className="attach-menu" role="menu" onMouseLeave={() => setMenu(false)}>
             <button type="button" role="menuitem" onClick={() => { setMenu(false); picker.current?.click(); }}><b>파일·사진 추가</b><span>사진, 글·코드·표, PDF, 외형 파일(STL·3MF·STEP·GLB·OBJ)</span></button>
             <button type="button" role="menuitem" onClick={() => runCommand({ name: "링크", hint: "", fill: "이 링크를 참고해 주세요: " })}><b>링크 가져오기</b><span>GitHub 저장소·이슈, 참고할 제품이나 글</span></button>
-            <button type="button" role="menuitem" onClick={() => { setMenu(false); setText("/"); box.current?.focus(); }}><b>명령어</b><span>입력창에 / 를 쳐도 돼요</span></button>
+            <button type="button" role="menuitem" onClick={() => { setMenu(false); write("/"); box.current?.focus(); }}><b>명령어</b><span>입력창에 / 를 쳐도 돼요</span></button>
           </span>}
         </span>
         {!status.online && status.path === "server"
@@ -360,7 +418,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
         {!status.online ? null : models.length > 1
           ? <select className="model-select" aria-label="모델 선택" value={chosen ?? ""} disabled={busy} onChange={(e) => pickModel(e.target.value)}>{providersIn(models).length > 1 ? providersIn(models).map((p) => <optgroup key={p} label={PROVIDER_LABEL[p]}>{models.filter((m) => providerOf(m.slug) === p).map((m) => <option key={m.slug} value={m.slug}>{m.name}</option>)}</optgroup>) : models.map((m) => <option key={m.slug} value={m.slug}>{m.name}</option>)}</select>
           : chosen && <span className="composer-hint">{chosen}</span>}
-        <button type="submit" className="send" aria-label="메시지 보내기" disabled={busy || (!text.trim() && !photos.length && !files.length && !docs.length)}>↑</button>
+        <button type="submit" className="send" aria-label="메시지 보내기" disabled={busy || broke || (!text.trim() && !photos.length && !files.length && !docs.length)}>↑</button>
       </div>
       {(() => { const note = missingProviderNote(status.online, models, status.model); return note ? <details className="helper-providers"><summary>{PROVIDER_LABEL[providersIn(models, status.model)[0]]}만 보여요 · 다른 AI도 쓰려면</summary><p>{note}</p></details> : null; })()}
       {status.online && status.helperOutdated && <p className="helper-outdated" role="status"><b>컴퓨터의 연결 앱이 옛 버전이에요 ({status.version ?? "알 수 없음"} → {status.helperLatest}).</b> 사진이나 참고 링크를 달그락이 못 볼 수 있어요. 컴퓨터에서 연결 앱 창을 닫고 다시 켜 주세요. 다시 켜도 그대로면 <code>npx github:1dyne/dalgrak-helper#main</code> 으로 켜 주세요.</p>}

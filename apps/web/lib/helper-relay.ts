@@ -85,6 +85,8 @@ const state: State = ((globalThis as Record<symbol, unknown>)[globalKey] as Stat
 export const HELPER_FEATURES = ["activity", "approval", "coding", "shape3d", "device"] as const;
 
 export const ONLINE_WINDOW_MS = 45_000;
+/** 일을 맡은 연결 앱은 이만큼 조용해도 켜져 있는 것으로 본다(연결 앱이 조용한 동안 보내는 소식의 간격 4분 + 여유) */
+export const WORKING_WINDOW_MS = 5 * 60_000;
 export const POLL_WAIT_MS = 25_000;
 /** 소식(사건)이 이만큼 끊기면 멈춘 것으로 본다. 소식이 올 때마다 다시 센다 */
 export const JOB_IDLE_MS = 15 * 60_000;
@@ -164,7 +166,10 @@ export function touchHelper(userId: string, info: Partial<Omit<Presence, "lastSe
 export function helperStatus(userId: string, now = Date.now()): { online: boolean; model: string | null; version: string | null; account: string | null; models: HelperModel[]; coding: CodingState | null; shape3d: Shape3dStatus | null; device: string | null; standby: number } {
   const p = state.presence.get(userId);
   const lead = leadDevice(userId, now);
-  return { online: (!!p && now - p.lastSeen < ONLINE_WINDOW_MS) || (!!p && !!lead), model: p?.model ?? null, version: p?.version ?? null, account: p?.account ?? null, models: p?.models ?? [], coding: p?.coding ?? null, shape3d: p?.shape3d ?? null, device: lead?.label ?? null, standby: lead?.standby ?? 0 };
+  // 답을 만드는 동안 연결 앱은 인사를 하지 않고, 오래 걸리는 일에서는 몇 분씩 조용하다.
+  // 45초만 세면 일하는 중에 '꺼져 있어요'로 바뀌고 입력창이 사라진다. 맡은 일이 있는 동안은 더 기다린다.
+  const working = !!p && [...state.jobs.values()].some((job) => job.userId === userId && !!job.deviceId && !job.finished && now - job.lastEventAt < WORKING_WINDOW_MS);
+  return { online: (!!p && now - p.lastSeen < ONLINE_WINDOW_MS) || (!!p && !!lead) || working, model: p?.model ?? null, version: p?.version ?? null, account: p?.account ?? null, models: p?.models ?? [], coding: p?.coding ?? null, shape3d: p?.shape3d ?? null, device: lead?.label ?? null, standby: lead?.standby ?? 0 };
 }
 
 export class RelayError extends Error {

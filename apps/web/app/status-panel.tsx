@@ -5,7 +5,8 @@ import type { BoardView, CardTurn, autoStatus } from "../lib/board";
 import type { AgentId, LocalProject } from "../lib/project-types";
 import { groupItems, type WorkbenchItem } from "../lib/workbench";
 import { myTodos, type MyTodo } from "../lib/my-todos";
-import PartsView from "./parts-view";
+import { LedgerSummary } from "./ledger-view";
+import TimelineBlock from "./timeline-block";
 import { agentName } from "../lib/workflow";
 import ProgressPanel from "./progress-panel";
 import ForgeScene from "./forge-scene";
@@ -76,7 +77,8 @@ export default function StatusPanel({ mode, project, board, items, newMarks, sho
             </button></li>)}</ul>
           : <p className="muted">지금 내가 할 일은 없어요.{open.some((card) => card.turn === "agent") ? (auto.on ? " 달그락들이 맡은 일을 차례로 하고 있어요." : " 달그락이 맡은 일은 그 대장간에서 말을 걸거나 아래 ‘달그락들에게 맡기기’를 켜면 시작돼요.") : ""}</p>}
       </section>
-      <PartsView compact project={project} busy={busy} onAction={onAction} onOpen={items.some((item) => item.id === "document:bom") ? () => onOpenItem("document:bom") : undefined} />
+      <LedgerSummary project={project} onOpen={items.some((item) => item.id === "document:bom") ? () => onOpenItem("document:bom") : undefined} />
+      <TimelineBlock project={project} shortNames={shortNames} onRoom={onRoom} />
       {board.cards.length > 0 && <div className="auto-line"><button className={auto.on ? "on" : ""} disabled={busy} aria-pressed={auto.on} onClick={() => void onBoard({ action: "auto", on: !auto.on })}>{auto.on ? "잠시 멈추기" : "달그락들에게 맡기기"}</button><span className="auto-state">{auto.on ? auto.text : "켜면 대장이 다음 일을 달그락들에게 차례로 넘겨요. 나는 내 공방에 온 것에만 답하면 돼요."}</span></div>}
       <ForgeScene compact board={board} shortNames={shortNames} activeRoom={activeRoom} liveRooms={liveRooms} onRoom={onRoom} />
       {revisionOf(project).proposals.length > 0 && <section className="status-block" id="status-revision"><details className="status-details" open={revisionOf(project).proposals.some((p) => p.status === "proposed")}><summary>수정안 {revisionOf(project).proposals.filter((p) => p.status === "proposed").length || ""}</summary><RevisionView project={project} busy={busy} shortNames={shortNames} onDecide={onDecide} /></details></section>}

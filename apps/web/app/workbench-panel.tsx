@@ -19,6 +19,7 @@ import { ContractView } from "./contract-view";
 import { DesignChecksView } from "./design-checks-view";
 import { provisionalReasons } from "../lib/provisional";
 import PartsView from "./parts-view";
+import LedgerView from "./ledger-view";
 import QaView from "./qa-view";
 import AssemblyCheck from "./assembly-check";
 import { ScopeView } from "./scope-view";
@@ -30,13 +31,14 @@ import DeviceView from "./device-view";
 import { DesignDocView, type DocFocus } from "./design-doc-view";
 import { ConceptView } from "./concept-view";
 
-export default function WorkbenchPanel({ project, items, selected, busy, onSelect, onClose, onAction, ownerName, newMarks = [], shortNames = false, connectorOnly = false, onProject, onHide, docChanged, docFocus = null, onBoard }: {
+export default function WorkbenchPanel({ project, items, selected, busy, onSelect, onClose, onAction, ownerName, newMarks = [], shortNames = false, connectorOnly = false, onProject, onHide, docChanged, docFocus = null, onBoard, onOrders }: {
   /** 설계 정리: 가장 최근 턴에 바뀐 구역과, 대화의 칩이 가리킨 구역 */ docChanged?: Set<string>; docFocus?: DocFocus;
   /** 휴대폰: 파일을 보다가 바로 대화(승인 단추가 있는 곳)로 돌아간다 */ onHide?: () => void;
   project: LocalProject; items: WorkbenchItem[]; selected: string; busy: boolean; connectorOnly?: boolean; ownerName: string; newMarks?: string[]; shortNames?: boolean;
   /** 사람이 직접 한 일(QA·문제·완성)로 바뀐 프로젝트를 화면에 반영한다 */ onProject?: (project: LocalProject) => void;
   onSelect: (id: string) => void; onClose: () => void; onAction: (input: Record<string, unknown>) => void;
   /** 작업 카드·배송 기록처럼 작업대(board)에 사람이 직접 적는 일 */ onBoard?: (body: Record<string, unknown>) => Promise<void> | void;
+  /** 구매 장부에 사람이 적는 일(주문, 받은 수량, 살 수량, 구매 확정) */ onOrders?: (body: Record<string, unknown>) => Promise<unknown> | void;
 }) {
   const item = items.find(i => i.id === selected) ?? items[0];
   const [sourceItem, setSourceItem] = useState<string | null>(null);
@@ -90,7 +92,7 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
         {item.kind === "assembly" && project.assembly && <AssemblyCheck project={project} />}
         {item.kind === "assembly" && project.assembly && <AssemblyView project={project} busy={busy} onAction={onAction} connectorOnly={connectorOnly} />}
         {item.kind === "cad" && project.build && <><div className="artifact-title"><span className="pill">치수 기반 3D</span><h3>{project.name}</h3></div><MockupView blueprint={project.build.blueprint} /></>}
-        {item.kind === "bom" && <PartsView project={project} busy={busy} onAction={onAction} onBoard={onBoard} />}
+        {item.kind === "bom" && (onOrders ? <LedgerView project={project} busy={busy} onOrders={onOrders} onAction={onAction} onBoard={onBoard} /> : <PartsView project={project} busy={busy} onAction={onAction} onBoard={onBoard} />)}
         {item.kind === "tasks" && <TaskView project={project} onAction={onAction} busy={busy} ownerName={ownerName} newMarks={newMarks} shortNames={shortNames} />}
         {item.kind === "record" && <><h3>팀 공통 기록</h3>{workflow.sharedUpdates.map(u => <article className="shared-record" key={u.id}><span className="pill">{agentName(u.agent,shortNames)}</span><p>{u.text}</p><small>{new Date(u.createdAt).toLocaleString("ko-KR")}</small></article>)}<HistoryList project={project} onAction={onAction} busy={busy} /></>}
         {(item.kind === "file" || item.kind === "plan") && item.mimeType.startsWith("text/html") && <iframe title={item.filename} className="file-preview" sandbox="" referrerPolicy="no-referrer" srcDoc={`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">${item.content}`} />}

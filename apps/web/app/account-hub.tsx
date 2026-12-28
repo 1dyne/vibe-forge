@@ -13,6 +13,7 @@ import MakerspaceList from "./makerspace-list";
 import OwnedPartsField from "./owned-parts-field";
 import { ExtraFields } from "./project-extras";
 import { SuggestSection } from "./suggest-form";
+import PushToggle from "./push-toggle";
 
 // 나에 대한 것은 전부 여기 한 곳에 모은다. 예전에는 '내 계정', '제작 프로필',
 // '메이커스페이스', 'AI 연결', '개발 연결'이 사이드바에 따로 있었고, 같은 질문(코딩 경험,
@@ -195,6 +196,8 @@ export default function AccountHub({ initialTab = "skill", project, hasAccount, 
       {tab === "ai" && <AiTab project={project} />}
       {tab === "account" && hasAccount && <AccountPanel embedded onClose={onClose} />}
       {tab === "settings" && <>
+        <h3 className="connect-subtitle">알림</h3>
+        <PushToggle />
         {settings.projectName && <><h3 className="connect-subtitle">지금 연 프로젝트 · {settings.projectName}</h3>
           <div className="settings-rows">
             <button onClick={() => settings.onProjectSettings?.()}><b>프로젝트 설정</b><small>무엇을 만드는지, 목적, 기한, 예산</small></button>
