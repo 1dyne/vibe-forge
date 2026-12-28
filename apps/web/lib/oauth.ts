@@ -22,11 +22,20 @@ export type Grant = {
    * 청할 수 있어야 한다. 전에는 바로 버려서, 응답 하나를 놓친 연결 앱이 로그인이 풀린 채 꺼졌다.
    */
   previous?: { refreshHash: string; refreshWrapped: string };
+  /**
+   * 새것으로 바꾼 옛 접근 열쇠. 그 열쇠로 시작한 턴이 끝나기 전에만 받는다.
+   * 연결 앱은 턴을 시작할 때 AI에게 열쇠를 건넨다. 갱신할 때 옛것을 바로 버리면, 일하던 달그락들이 모두 도중에 끊긴다.
+   */
+  older?: AccessKey[];
 };
+type AccessKey = { accessHash: string; accessExpiresAt: number; accessWrapped: string };
 export type PublicGrant = Pick<Grant, "id" | "clientName" | "createdAt" | "lastUsedAt">;
 type OAuthDatabase = { version: 1; clients: OAuthClient[]; codes: AuthCode[]; grants: Grant[] };
 
 export const ACCESS_TTL_SEC = 60 * 60;
+/** 시간이 지났거나 새것으로 바꾼 열쇠도, 일하는 중인 턴에서 오면 시간이 지난 뒤 이만큼까지 받는다 (연결 앱의 코드 작업은 한 턴에 최대 60분) */
+const WORKING_GRACE_MS = 90 * 60_000;
+const OLDER_MAX = 4;
 const REFRESH_TTL_MS = 60 * 86_400_000;
 const CODE_TTL_MS = 5 * 60_000;
 const MAX_CLIENTS = 5000;
@@ -181,22 +190,27 @@ export function refreshGrant(input: { refreshToken: string; clientId: string }):
     const dataKey = unwrap(used.refreshWrapped, input.refreshToken, `refresh:${found.id}`);
     if (!dataKey) throw new OAuthError("invalid_grant", "refresh token could not be opened");
     const { grant, tokens } = issue({ id: found.id, userId: found.userId, clientId: found.clientId, clientName: found.clientName, createdAt: found.createdAt, lastUsedAt: new Date().toISOString() }, dataKey);
-    database.grants[index] = { ...grant, previous: used };
+    // 응답을 놓쳐 다시 청한 것이면 그 사이의 열쇠는 아무도 받지 못했으니 남기지 않는다
+    const kept = [...(current >= 0 ? [{ accessHash: found.accessHash, accessExpiresAt: found.accessExpiresAt, accessWrapped: found.accessWrapped }] : []), ...(found.older ?? [])].filter((key) => key.accessExpiresAt + WORKING_GRACE_MS > Date.now()).slice(0, OLDER_MAX);
+    database.grants[index] = { ...grant, previous: used, ...(kept.length ? { older: kept } : {}) };
     await writeDb(database);
     return tokens;
   });
 }
 
-export async function authenticateAccess(accessToken: string): Promise<{ userId: string; grantId: string; dataKey: Buffer } | null> {
+/** working: 이 사람의 끝나지 않은 턴에서 온 요청인가. 그 턴은 시작할 때 받은 열쇠를 끝까지 쓴다 */
+export async function authenticateAccess(accessToken: string, working?: (userId: string) => boolean): Promise<{ userId: string; grantId: string; dataKey: Buffer } | null> {
   if (!/^[A-Za-z0-9_-]{30,100}$/.test(accessToken)) return null;
   await queue;
-  const accessHash = hash(accessToken);
-  const grant = (await readDb()).grants.find((item) => timingSafeEqualText(item.accessHash, accessHash));
-  if (!grant || grant.accessExpiresAt <= Date.now()) return null;
-  const dataKey = unwrap(grant.accessWrapped, accessToken, `access:${grant.id}`);
+  const accessHash = hash(accessToken), mine = (key: AccessKey) => timingSafeEqualText(key.accessHash, accessHash);
+  const grant = (await readDb()).grants.find((item) => mine(item) || item.older?.some(mine));
+  if (!grant) return null;
+  const latest = mine(grant), key: AccessKey = latest ? grant : grant.older!.find(mine)!, late = Date.now() - key.accessExpiresAt;
+  if ((late >= 0 || !latest) && !(late < WORKING_GRACE_MS && working?.(grant.userId))) return null;
+  const dataKey = unwrap(key.accessWrapped, accessToken, `access:${grant.id}`);
   if (!dataKey) return null;
   // 새 열쇠가 쓰였다 = 앱이 잘 받았다. 이제 옛 갱신 열쇠는 쓸 수 없게 한다.
-  if (grant.previous || Date.now() - new Date(grant.lastUsedAt).getTime() > 10 * 60_000) {
+  if ((latest && grant.previous) || Date.now() - new Date(grant.lastUsedAt).getTime() > 10 * 60_000) {
     void serialized(async (database) => {
       const current = database.grants.find((item) => item.id === grant.id);
       if (current) { if (timingSafeEqualText(current.accessHash, accessHash)) delete current.previous; current.lastUsedAt = new Date().toISOString(); await writeDb(database); }

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { NextRequest } from "next/server";
@@ -242,6 +242,14 @@ describe("대장은 이야기하고, 오래 걸리는 코드 일은 넘긴다", 
     expect(out).toMatchObject({ handed: true, owner: "hw" }); expect(out.cardId).not.toBe("ee"); expect(out.text).toContain("로봇 펌웨어 0.3.0");
     const work = (await a.hello()).job; expect(work).toMatchObject({ background: true, channel: "hw", card: { id: out.cardId } }); expect(work.text).toContain(long);
     expect(JSON.stringify((await a.call("get_project", { projectId: a.id, only: ["board"] }, talk.id)).structuredContent)).not.toContain("마지막으로 꺼내는 명령도");
+  });
+  it("일하는 도중에 로그인 열쇠의 시간이 지나도 그 턴의 도구는 끝까지 된다", async () => {
+    const a = await person("한 시간", [FW], { on: true }); const work = (await a.hello()).job;
+    const file = process.env.FORGE_TEST_OAUTH_FILE!, db = JSON.parse(await readFile(file, "utf8"));
+    for (const grant of db.grants) grant.accessExpiresAt = Date.now() - 1000;
+    await writeFile(file, JSON.stringify(db));
+    expect(await a.call("code_list", { projectId: a.id })).toBeUndefined(); expect(await a.call("code_list", { projectId: a.id }, "no-such-job")).toBeUndefined();
+    expect((await a.call("code_write", { projectId: a.id, path: "firmware/firmware.ino", content: "void setup(){}\nvoid loop(){}\n" }, work.id)).isError).toBeFalsy();
   });
   it("이미 하고 있는 일에 새로 한 말은 그 담당에게 전한다", async () => {
     const a = await person("덧붙임", [FW], { on: true }); expect((await a.hello()).job.card.id).toBe("fw");

@@ -2,11 +2,11 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "../apps/web/app/api/helper/setup-file/route";
 import { HELPER_INSTALL, advance, setupBat } from "../apps/web/lib/helper-setup";
 import { WORKING_WINDOW_MS, claimJob, enqueueJob, helperStatus, pushJobEvent, resetHelperRelay, touchHelper } from "../apps/web/lib/helper-relay";
-import { authenticateAccess, createCode, exchangeCode, familiarRedirect, helperLinkedAt, refreshGrant, registerClient } from "../apps/web/lib/oauth";
+import { authenticateAccess, createCode, exchangeCode, familiarRedirect, helperLinkedAt, refreshGrant, registerClient, revokeUserGrants } from "../apps/web/lib/oauth";
 
 describe("설치 마법사", () => {
   it("연결 앱이 로그인하면 AI 연결로, 켜지면 끝으로 저절로 간다", () => {
@@ -64,6 +64,24 @@ describe("연결이 이유 없이 끊기지 않는다", () => {
     await authenticateAccess(next.access_token);
     await expect(refreshGrant({ refreshToken: tokens.refresh_token, clientId })).rejects.toThrow();
     await expect(refreshGrant({ refreshToken: next.refresh_token, clientId })).resolves.toBeTruthy();
+  });
+  it("열쇠를 갱신해도, 옛 열쇠로 일하던 턴은 끊기지 않는다", async () => {
+    const { clientId, tokens } = await signIn(), busy = () => true, idle = () => false;
+    const next = await refreshGrant({ refreshToken: tokens.refresh_token, clientId });
+    expect((await authenticateAccess(next.access_token))?.userId).toBe("u");
+    expect(await authenticateAccess(tokens.access_token)).toBeNull();
+    expect((await authenticateAccess(tokens.access_token, busy))?.dataKey).toEqual((await authenticateAccess(next.access_token))?.dataKey);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      // 한 시간이 지나도 일하는 중인 턴에서는 받고, 그것도 끝이 있다
+      vi.setSystemTime(Date.now() + 61 * 60_000);
+      expect(await authenticateAccess(tokens.access_token)).toBeNull(); expect(await authenticateAccess(tokens.access_token, idle)).toBeNull();
+      expect((await authenticateAccess(tokens.access_token, busy))?.userId).toBe("u");
+      vi.setSystemTime(Date.now() + 90 * 60_000);
+      expect(await authenticateAccess(tokens.access_token, busy)).toBeNull();
+    } finally { vi.useRealTimers(); }
+    // 연결을 끊으면 옛 열쇠도 함께 끝난다
+    await revokeUserGrants("u"); expect(await authenticateAccess(tokens.access_token, busy)).toBeNull();
   });
 });
 
