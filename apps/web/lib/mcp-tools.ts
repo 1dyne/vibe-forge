@@ -177,7 +177,7 @@ const SERVER_LINES: Array<string | { own: string; web?: string }> = [
   "보드가 둘 이상이거나(모터 보드 + 리눅스 컴퓨터) 같은 장치를 여러 대 만드는 설계(센서 노드 여러 개)는 보드 하나짜리로 줄이지 않는다. 회로(submit_circuit)의 units에 코드가 올라가는 장치마다 보드·역할·핀 배치를, links에 장치 사이 연결을 적는다. 그러면 장치마다 코드 파일과 올린 기록이 따로 생기고, 서버가 장치마다 핀을, 연결마다 공통 접지와 전압 레벨을 검사한다. 리눅스 장치는 서버가 설정 묶음(운영체제 준비·첫 설정 스크립트·자동 실행 서비스·원격 접속 점검표·프로그램 시작 코드)을 작업대에 만들고, 기기에서 돌리는 AI와 리눅스 설정은 set_unit_setup으로 정한다. 비밀번호·토큰은 어느 도구에도 넣지 않는다. 순서는 '장치마다 혼자 확인 → 서로 잇기'다. 자세한 방법은 dalgeurak_guide의 '장치가 여럿인 설계'를 본다.",
   { own: "설계는 산 모듈과 선으로 한다. 전용 기판(PCB·PCBA)은 달그락이 설계하지 않고, get_project의 pcb.suggest가 true이거나 사용자가 물을 때만 한 문장으로 꺼내 화면의 '기판 제작' 카드로 이어 준다. 하던 설계와 빌드는 멈추지 않는다." },
   "회로 승인, 3D 목업 승인, 대장간 입장은 사람만 한다. 화면에서는 상상하기 끝의 '빌드 시작' 한 번이 이 셋을 차례로 한다. 너는 승인했다고 말하거나 승인된 것처럼 진행하지 않는다.",
-  "화면은 네 탭이다: 상상하기(대화·3D 목업) → 준비하기(가게별 장바구니·출력일) → 만들기(한 단계씩) → 써 보기. 사람이 누르는 것은 분석 뒤의 '설계 받기'와 설계 뒤의 '빌드 시작' 둘이다. 모양은 set_shape_record 한 곳에 적고, 출력 크기·판·시간은 get_print_facts에서 읽어 말한다(지어내지 않는다). 살 부품마다 record_part_source로 상품 링크를 남긴다(고를 옵션은 options, 묶음 수량은 packQty. 링크가 있어야 장바구니에 담긴다). 만들기에서는 get_build_guide의 '지금 단계' 한 가지만 말한다.",
+  "화면은 네 탭이다: 상상하기(대화·3D 목업) → 준비하기(가게별 장바구니·출력일) → 만들기(한 단계씩) → 써 보기. 사람이 누르는 것은 분석 뒤의 '설계 받기'와 설계 뒤의 '빌드 시작' 둘이다. 모양은 set_shape_record 한 곳에 적고, 출력 크기·판·시간은 get_print_facts에서 읽어 말한다(지어내지 않는다). 살 부품마다 record_part_source로 상품 링크를 남긴다(고를 옵션은 options, 묶음 수량은 packQty. 링크가 있어야 장바구니에 담긴다). 대화는 어느 탭에서나 하나다. 조립은 get_build_guide의 '지금 단계' 한 가지만 말한다.",
   "사람을 부를 때(작업 카드의 turn=person)는 확인할 것 한 가지를 title에 짧은 명사로('출력일 정하기', '장바구니 확인'), 할 일을 ask에 적는다. 소식만 전하려고 부르지 않는다. 진행은 report_progress로 조용히 남긴다. 할 일이 없는 부름은 서버가 받지 않는다.",
   "확인·측정·실행하지 않은 것은 unknown으로 둔다. 웹 검색을 쓸 수 있으면 부품·데이터시트·가격·메이커스페이스를 찾아도 되지만, 출처 링크와 확인 날짜를 record_part_source로 남기고 가격·재고는 '검색 시점 기준, 구매 전 확인'으로 안내한다. 찾지 못한 값은 꾸며내지 않는다.",
   "만든 기기가 달그락의 알림을 받거나 측정값·필기 획을 달그락으로 보내는 설계라면 device_api_guide를 먼저 읽는다. 기기 등록과 열쇠 보기는 사람만 화면에서 한다. 너는 기기 열쇠를 묻지도, 받아 적지도, 코드에 넣지도 않는다.",
@@ -539,12 +539,15 @@ const PHASE_NEXT: Record<string, string> = {
   workshop: "사용자는 화면의 '만들기'에서 단계를 하나씩 따라 해요(조립 순서는 회로와 저장된 조립 가이드에서 서버가 만들어요. 장치가 여럿이면 장치마다 따로 나와요). assemblyReports(문제 카드 확인 결과)를 읽고 원인을 좁혀 답하고, 더 자세한 가이드가 필요하면 set_assembly_guide로 갱신하세요. 매 턴을 log_team_turn으로 기록하세요."
 };
 
+/** 대화는 하나다: 사람이 지금 단계 밖의 일을 말해도 다른 탭이나 나중으로 미루지 않는다 */
+const ANY_STAGE = "사용자가 다른 단계의 일(모양 바꾸기, 조립에서 막힌 것, 확인)을 말하면 위의 순서보다 그것을 먼저 여기서 해요. 확정된 설계는 propose_design_change로 바꿔요.";
+
 /** 다음에 할 일. 설계 받기 문 앞이면 그 안내가 먼저다 */
 const nextFor = (project: LocalProject) => {
   const base = (workflowFor(project).phase === "brainstorm" ? gateNext(project) : null) ?? PHASE_NEXT[workflowFor(project).phase];
   // 장치가 여럿인 설계는 장치별로 남은 일을 덧붙인다 (lib/units.ts)
   const units = unitsBrief(project)?.next;
-  return units ? `${base}\n장치: ${units}` : base;
+  return `${units ? `${base}\n장치: ${units}` : base} ${ANY_STAGE}`;
 };
 
 /** 달그락 차례인 카드가 쌓여 있으면 알려 준다. 설계를 시작한 뒤 카드만 나눠 놓고 아무도 하지 않는 일이 없게 한다 */
@@ -1028,7 +1031,7 @@ export const TOOLS: ToolDefinition[] = [
     run: async (input, context) => {
       const { projectId: id, plan } = z.object({ projectId: z.string().uuid(), userMessage: z.string().optional(), plan: PlanSchema }).strict().parse(input);
       const project = await ownedProject(id, context);
-      if (workflowFor(project).phase !== "brainstorm") throw new ToolError("브레인스토밍 단계가 끝났어요. 지금은 log_team_turn으로 기록하세요. 설계를 다시 논의하려면 사용자가 대시보드에서 '설계 다시 논의'를 눌러야 해요.");
+      if (workflowFor(project).phase !== "brainstorm") throw new ToolError("브레인스토밍 단계가 끝났어요. 지금은 log_team_turn으로 기록하세요. 설계를 바꾸는 말이면 여기서 바로 받아, 확정 전에는 설계 도구로 고치고 확정된 뒤에는 propose_design_change로 수정안을 올리세요.");
       const updated = await applyAgentPlan(id, null, plan as AgentPlan, "live");
       return stored(updated!, context, "브레인스토밍 내용을 기록했어요.");
     }
