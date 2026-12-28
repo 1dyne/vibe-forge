@@ -127,7 +127,7 @@ export type CodeBrief = {
 };
 
 export type CodeUnitBrief = {
-  id: string; name: string; board: string; platform: "arduino" | "micropython" | "linux";
+  id: string; name: string; board: string; platform: string;
   /** 같은 장치를 몇 대 만드는지. 여러 대여도 코드 폴더는 하나다 */
   count: number; instances: UnitInstance[];
   /** 이 장치의 코드 폴더 (예: units/motor/) */

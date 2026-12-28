@@ -93,7 +93,7 @@ export function projectExample(project: Design, note: LearnNote): string | null 
     case "digital_pin": { const x = pins.filter((a) => a.role.startsWith("digital")); return x.length ? `이 프로젝트에서는 ${x.map((a) => `${a.symbol}(${a.pin}번 핀)`).slice(0, 4).join(", ")}이 디지털 핀이에요.` : null; }
     case "analog_pin": { const x = pins.filter((a) => a.role === "analog_input"); return x.length ? `이 프로젝트에서는 ${x.map((a) => `${a.symbol}(A${a.pin})`).join(", ")}이 아날로그 핀이에요.` : null; }
     case "bom": return `이 프로젝트의 부품은 ${parts(project).length}가지예요: ${parts(project).slice(0, 4).map((c) => c.valueOrModel).join(", ")}${parts(project).length > 4 ? " 등" : ""}.`;
-    case "soldering": case "breadboard": case "jumper_wire": return project.buildPlan ? `이 프로젝트는 ${({ breadboard: "브레드보드", solder: "납땜", perfboard: "퍼프보드 납땜", qwiic: "Qwiic 커넥터", grove: "Grove 커넥터", socket: "소켓", pcb: "PCB", mixed: "여러 방식" } as Record<string, string>)[project.buildPlan.connection.method] ?? "정한 방식"}으로 이어요.` : null;
+    case "soldering": case "breadboard": case "jumper_wire": return project.buildPlan ? `이 프로젝트는 ${({ breadboard: "브레드보드", solder: "납땜", perfboard: "퍼프보드 납땜", qwiic: "Qwiic 커넥터", grove: "Grove 커넥터", socket: "소켓", pcb: "PCB", mixed: "여러 방식" } as Record<string, string>)[project.buildPlan.connection.method] ?? project.buildPlan.connection.method}으로 이어요.` : null;
     case "battery_protection": case "regulator": { const b = comp(/배터리|battery|리튬|충전|레귤레이터|regulator|강압|승압/i); return b.length ? `이 프로젝트에는 ${b.map((c) => c.valueOrModel).slice(0, 3).join(", ")}가 들어가요.` : null; }
     default: return null;
   }

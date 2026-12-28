@@ -33,7 +33,9 @@ describe("persisted approval and team workflow",()=>{
   it("blocks premature planning, sequences circuit → CAD → handoff, shares room changes and evidence",async()=>{
     let p=await createProject("웨어러블 로봇 앱",plan,"mock");
     expect(workflowFor(p).phase).toBe("brainstorm");
-    expect(()=>transition(workflowFor(p),"plan",false)).toThrow("핵심 동작");
+    // 못 들은 답이 있어도 회로로 갈 수 있다. 무엇이 비었는지는 따로 말해 준다
+    expect(transition(workflowFor(p),"plan",false).phase).toBe("circuit");
+    expect(intakeMissing(workflowFor(p).profile)).toContain("핵심 동작");
     expect((await act(p,{action:"enter_workshop"})).status).toBe(409);
     p=(await act(p,{action:"profile",profile:{coreBehavior:"버튼을 누르면 LED가 켜져요",tools:[],toolsConfirmed:true,firmwareExperience:"none"}})).project;
     p=(await mutateProject(p.id,x=>{x.workflow=transition(workflowFor(x),"plan",false);x.stage="spec";x.build=draftBuild();}))!;

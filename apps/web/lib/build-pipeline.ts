@@ -1,8 +1,9 @@
 // 회로 제출(submit_circuit)을 받아 결정론적으로 회로·펌웨어·CAD와 규칙 검사를 만든다. 모델 호출은 없다.
 import { randomUUID } from "node:crypto";
-import { MAX_COMPONENTS, MAX_LINKS, MAX_NETS, MAX_NET_MEMBERS, MAX_SHAPES } from "./limits";
+import { MAX_COMPONENTS, MAX_LINKS, MAX_LOOP_STEPS, MAX_NETS, MAX_NET_MEMBERS, MAX_NOTES, MAX_SHAPES, MAX_UNIT_PINS, MAX_UNITS, UNKNOWN_SIZE } from "./limits";
 import { z } from "zod";
-import { circuitRuleChecks } from "./checkers/wiring";
+import { codeLang, connectionId, CONNECTIONS, knownPlatform, knownRole, pinRole, roleLabel } from "./firmware-kinds";
+import { circuitRuleChecks, firmwareUse } from "./checkers/wiring";
 import type { BuildBlueprint, BuildResult, EvaluatorReport, FirmwarePlatform, MakerProfile, ProductFeature, PinAssignment, ProjectArtifact, RuleCheck, ShapePart } from "./project-types";
 import { EXTERNAL_LABEL, firmwareFilename, hasUnits, instanceConfig, linkChecks, LinkInputSchema, linkLabel, normalizeUnits, platformFor, unitDir, UnitError, UnitInputSchema, unitsOf, type DesignUnit, type LinkInput, type UnitInput } from "./units";
 
@@ -14,12 +15,13 @@ const BlueprintSeedSchema = z.object({
   sensor: z.string().min(1).max(80),
   actuator: z.string().min(1).max(80),
   camera: z.string().min(1).max(80),
-  enclosure: z.object({ widthMm: z.number().min(20).max(300), depthMm: z.number().min(20).max(300), heightMm: z.number().min(15).max(300), wallMm: z.number().min(1.2).max(6) }).strict(),
-  behavior: z.string().min(1).max(300),
-  pinAssignments: z.array(z.object({ symbol: z.string(), pin: z.number().int().min(0).max(48), role: z.enum(["digital_input", "analog_input", "digital_output", "pwm_output", "servo"]) }).strict()).max(6),
-  loopSteps: z.array(z.string().min(1).max(120)).min(1).max(4),
-  assumptions: z.array(z.string().min(1).max(160)).max(4),
-  humanChecks: z.array(z.string().min(1).max(200)).max(4)
+  enclosure: z.object({ widthMm: z.number().min(1).max(5000), depthMm: z.number().min(1).max(5000), heightMm: z.number().min(1).max(5000), wallMm: z.number().min(0.1).max(100) }).strict(),
+  behavior: z.string().min(1).max(1200),
+  // 역할은 목록에 갇히지 않는다: 모르는 쓰임(i2c_sda, i2s_bck)도 저장하고 검사하지 않았다고 말한다
+  pinAssignments: z.array(z.object({ symbol: z.string().min(1).max(40), pin: z.number().int().min(0).max(255), role: z.string().trim().min(1).max(60) }).strict()).max(MAX_UNIT_PINS),
+  loopSteps: z.array(z.string().min(1).max(200)).min(1).max(MAX_LOOP_STEPS),
+  assumptions: z.array(z.string().min(1).max(300)).max(MAX_NOTES),
+  humanChecks: z.array(z.string().min(1).max(300)).max(MAX_NOTES)
 }).strict();
 // Keep the compile-time contract explicit. The web app and the workspace use
 // different Zod compiler settings, which can otherwise make parsed properties
@@ -40,28 +42,14 @@ type BlueprintSeed = {
 };
 
 const EvaluatorCompactSchema = z.object({
-  summary: z.string().min(1).max(160),
+  summary: z.string().min(1).max(600),
   hwVerdict: Verdict,
-  hwFinding: z.string().max(160),
-  measurement: z.string().max(200),
+  hwFinding: z.string().max(600),
+  measurement: z.string().max(600),
   swVerdict: Verdict,
-  swFinding: z.string().max(160),
-  firmwareRun: z.string().max(200)
+  swFinding: z.string().max(600),
+  firmwareRun: z.string().max(600)
 }).strict();
-
-const blueprintJsonSchema = {
-  type: "object", additionalProperties: false,
-  required: ["title", "board", "supplyVoltage", "sensor", "actuator", "camera", "enclosure", "behavior", "pinAssignments", "loopSteps", "assumptions", "humanChecks"],
-  properties: {
-    title: { type: "string" }, board: { type: "string" }, supplyVoltage: { type: "number" },
-    sensor: { type: "string" }, actuator: { type: "string" }, camera: { type: "string" },
-    enclosure: { type: "object", additionalProperties: false, required: ["widthMm", "depthMm", "heightMm", "wallMm"], properties: { widthMm: { type: "number" }, depthMm: { type: "number" }, heightMm: { type: "number" }, wallMm: { type: "number" } } },
-    behavior: { type: "string" },
-    pinAssignments: { type: "array", items: { type: "object", additionalProperties: false, required: ["symbol", "pin", "role"], properties: { symbol: { type: "string" }, pin: { type: "integer" }, role: { type: "string", enum: ["digital_input", "analog_input", "digital_output", "pwm_output", "servo"] } } } },
-    loopSteps: { type: "array", items: { type: "string" } },
-    assumptions: { type: "array", items: { type: "string" } }, humanChecks: { type: "array", items: { type: "string" } }
-  }
-} as const;
 
 function expandBlueprint(seed: BlueprintSeed): BuildBlueprint {
   const components = [
@@ -141,9 +129,11 @@ function deterministicChecks(blueprint: BuildBlueprint): RuleCheck[] {
   checks.push({ id: "SUPPLY_RANGE", verdict: blueprint.supplyVoltage >= 3.3 && blueprint.supplyVoltage <= 12 ? "pass" : "fail", message: `제안 전원 ${blueprint.supplyVoltage}V가 MVP 허용 범위 3.3~12V에 ${blueprint.supplyVoltage >= 3.3 && blueprint.supplyVoltage <= 12 ? "있습니다" : "없습니다"}.` });
   checks.push({ id: "POWER_NET", verdict: blueprint.nets.some((net) => net.kind === "power") ? "pass" : "fail", message: "전원 net 존재 여부를 확인했습니다." });
   checks.push({ id: "GROUND_NET", verdict: blueprint.nets.some((net) => net.kind === "ground") ? "pass" : "fail", message: "공통 GND net 존재 여부를 확인했습니다." });
-  const pins = blueprint.firmware.pinAssignments.map((item) => item.pin);
+  // 모르는 쓰임(I2C·SPI처럼 여러 부품이 함께 쓰는 선)은 같은 핀이 여러 번 나올 수 있어서 겹침으로 보지 않는다
+  const pins = blueprint.firmware.pinAssignments.filter((item) => knownRole(item.role)).map((item) => `${hasUnits(blueprint) && item.role === "analog_input" ? "A" : ""}${item.pin}`);
   checks.push({ id: "PIN_COLLISION", verdict: new Set(pins).size === pins.length ? "pass" : "fail", message: "펌웨어 핀 중복을 확인했습니다." });
-  checks.push({ id: "ENCLOSURE_WALL", verdict: blueprint.enclosure.wallMm >= 1.2 ? "pass" : "fail", message: `하우징 벽 두께 ${blueprint.enclosure.wallMm}mm를 확인했습니다.` });
+  if (blueprint.sizeUnknown) checks.push({ id: "ENCLOSURE_WALL", verdict: "unknown", severity: "info", message: "겉 크기를 아직 정하지 않아서 벽 두께는 검사하지 않았어요." });
+  else checks.push({ id: "ENCLOSURE_WALL", verdict: blueprint.enclosure.wallMm >= 1.2 ? "pass" : "fail", message: `하우징 벽 두께 ${blueprint.enclosure.wallMm}mm를 확인했습니다.` });
   const refs = blueprint.components.map((item) => item.ref);
   checks.push({ id: "COMPONENT_REF_UNIQUE", verdict: new Set(refs).size === refs.length ? "pass" : "fail", message: "회로 부품 참조 번호 중복을 확인했습니다." });
   const knownRefs = new Set(refs);
@@ -156,6 +146,22 @@ function deterministicChecks(blueprint: BuildBlueprint): RuleCheck[] {
   const cameraNeedsVerification = /OV2640|ESP32-CAM/i.test(blueprint.components.find((item) => item.ref === "CAM1")?.valueOrModel ?? "") && blueprint.supplyVoltage > 3.3;
   checks.push({ id: "CAMERA_VOLTAGE_DOMAIN", verdict: cameraNeedsVerification ? "unknown" : "pass", message: cameraNeedsVerification ? "카메라 모듈의 3.3V/5V 입력 경계와 레귤레이터 유무를 데이터시트에서 확인해야 합니다." : "카메라 전압 도메인에 알려진 추가 확인 항목이 없습니다." });
   return checks;
+}
+
+/** 정해진 목록에 없는 값: 저장하고, 무엇을 검사하거나 만들지 않았는지 말한다 */
+function freeValueChecks(blueprint: BuildBlueprint): RuleCheck[] {
+  const out: RuleCheck[] = [];
+  const multi = hasUnits(blueprint);
+  for (const unit of unitsOf(blueprint)) {
+    const who = multi ? `${unit.name}: ` : "";
+    const refs = unit.boardRef ? [unit.boardRef] : [];
+    const odd = unit.firmware.pinAssignments.filter((p) => !firmwareUse(p.role));
+    if (odd.length) out.push({ id: `PIN_ROLE_FREE${multi ? `:${unit.id}` : ""}`, verdict: "unknown", severity: "warning", message: `${who}핀의 쓰임 ${odd.map((p) => `${p.symbol}(${p.role})`).join(", ")}은 모르는 값이라 배선과 맞는지 검사하지 않았어요. 보드의 공식 핀 표에서 확인해 주세요.`, affectedRefs: refs });
+    if (!knownPlatform(unit.platform)) out.push({ id: `PLATFORM_FREE${multi ? `:${unit.id}` : ""}`, verdict: "unknown", severity: "warning", message: `${who}코드 방식 '${unit.platform}'은 달그락이 모르는 값이라 코드 구조는 검사하지 않았어요. 핀과 할 일만 적은 시작 파일을 만들었어요.`, affectedRefs: refs });
+  }
+  const joined = blueprint.components.filter((c) => c.connection && !CONNECTIONS.includes(c.connection));
+  if (joined.length) out.push({ id: "CONNECTION_FREE", verdict: "unknown", severity: "warning", message: `잇는 방식 ${joined.map((c) => `${c.ref}(${c.connection})`).join(", ")}은 모르는 값이라 납땜이 필요한지 검사하지 않았어요.`, affectedRefs: joined.map((c) => c.ref) });
+  return out;
 }
 
 function firmwareChecks(firmware: string, blueprint: BuildBlueprint): RuleCheck[] {
@@ -171,6 +177,11 @@ function firmwareChecks(firmware: string, blueprint: BuildBlueprint): RuleCheck[
   const hasAnalog = blueprint.firmware.pinAssignments.some((pin) => pin.role === "analog_input");
   // 설계에 없는 것은 검사했다고 표시하지 않는다: 아날로그 핀·카메라 트리거·마주 보는 서보가 있을 때만 그 검사를 넣는다
   if (hasAnalog) checks.push({ id: "ANALOG_PIN_LABEL", verdict: !hasAnalog || /const int PIN_[A-Z0-9_]+ = A\d+;/.test(firmware) ? "pass" : "fail", message: "Arduino 아날로그 핀을 A0 형식으로 명시했는지 확인했습니다." });
+  // 쥐기 견본이 아닌 뼈대 코드에는 동작이 없다. 동작을 검사했다고 표시하지 않는다
+  if (!gripTemplate(blueprint)) {
+    checks.push({ id: "FIRMWARE_BEHAVIOR", verdict: "unknown", severity: "info", message: "시작 코드에는 핀 정의와 할 일만 있어요. 실제 동작은 아직 쓰지 않았어요." });
+    return checks;
+  }
   const hasCameraTrigger = blueprint.firmware.pinAssignments.some((pin) => /CAM/i.test(pin.symbol));
   if (hasCameraTrigger) checks.push({ id: "CAMERA_PULSE_STATE", verdict: !hasCameraTrigger || (firmware.includes("cameraPulseActive") && firmware.includes("cameraPulseStartedMs")) ? "pass" : "fail", message: "카메라 트리거가 명시적 상태와 시작 시각으로 펄스폭을 제어하는지 확인했습니다." });
   const servoCount = blueprint.firmware.pinAssignments.filter((pin) => pin.role === "servo").length;
@@ -190,6 +201,7 @@ function scadChecks(scad: string, blueprint: BuildBlueprint): RuleCheck[] {
   const { widthMm, depthMm, heightMm, wallMm } = blueprint.enclosure;
   const dimensionsPass = [widthMm, depthMm, heightMm, wallMm].every(Number.isFinite)
     && widthMm > wallMm * 2 && depthMm > wallMm * 2 && heightMm > wallMm;
+  if (blueprint.sizeUnknown) return [{ id: "SCAD_DIMENSIONS", verdict: "unknown", severity: "info", message: "겉 크기를 아직 정하지 않아서 안쪽 공간은 검사하지 않았어요." }];
   return [
     { id: "SCAD_STRUCTURE", verdict: structurePass ? "pass" : "fail", message: structurePass ? "OpenSCAD 블록과 기본 형상 구조가 완결됐습니다." : "OpenSCAD 블록 또는 기본 형상 구조가 완결되지 않았습니다." },
     { id: "SCAD_DIMENSIONS", verdict: dimensionsPass ? "pass" : "fail", message: dimensionsPass ? `외형 ${widthMm}×${depthMm}×${heightMm}mm와 벽 ${wallMm}mm로 양의 내부 공간이 있습니다.` : "하우징 치수로 유효한 내부 공간을 만들 수 없습니다." }
@@ -205,7 +217,66 @@ function identifier(value: string) {
   return normalized || "SIGNAL";
 }
 
+/**
+ * 센서를 누르면 서보가 쥐는 견본 동작인가. 이 견본은 그 동작일 때만 넣는다.
+ * 다른 물건에 넣으면 시키지 않은 부품이 움직인다(예전에는 모든 설계에 이 동작이 들어갔다).
+ */
+function gripTemplate(blueprint: BuildBlueprint): boolean {
+  const pins = blueprint.firmware.pinAssignments;
+  return pins.some((p) => p.role === "servo") && pins.some((p) => p.role === "digital_input" || p.role === "analog_input") && pins.every((p) => knownRole(p.role))
+    && /grip|grasp|그립|그리퍼|집게|움켜|쥐(고|어|었|는|면|기)|쥔|잡(고|아|았|는|으면|기)/i.test(blueprint.firmware.behavior);
+}
+
+/** 핀 정의와 할 일만 있는 시작 코드. 출력은 꺼진 채로 두고 아무것도 움직이지 않는다 */
+function generateSkeleton(blueprint: BuildBlueprint): string {
+  const pins = blueprint.firmware.pinAssignments;
+  const name = (symbol: string) => `PIN_${identifier(symbol).toUpperCase()}`;
+  const lines = [
+    "// Generated by 달그락 대장간. Verify wiring before applying power.",
+    `// Target: ${blueprint.board}`,
+    `// Behavior: ${blueprint.firmware.behavior.replace(/[\r\n]+/g, " ")}`,
+    "// 핀 정의와 할 일만 있는 시작 코드예요. 동작은 아직 없어요.",
+    "",
+    ...pins.map((p) => `const int ${name(p.symbol)} = ${p.role === "analog_input" ? `A${p.pin}` : p.pin};`),
+    "", "void setup() {", "  Serial.begin(115200);"
+  ];
+  for (const p of pins) {
+    if (p.role === "digital_input") lines.push(`  pinMode(${name(p.symbol)}, INPUT_PULLUP);`);
+    else if (p.role === "digital_output" || p.role === "pwm_output") lines.push(`  pinMode(${name(p.symbol)}, OUTPUT);`);
+    else if (p.role === "servo") lines.push(`  // ${name(p.symbol)}: 서보. 붙이는 순간 움직일 수 있어서 서보 라이브러리는 동작을 쓸 때 연결해요`);
+    else if (p.role !== "analog_input") lines.push(`  // ${name(p.symbol)}: ${roleLabel(p.role).replace(/[\r\n]+/g, " ")}. 쓰는 라이브러리에 이 핀을 넘겨요`);
+  }
+  lines.push("}", "", "void loop() {", ...blueprint.firmware.loopSteps.map((step) => `  // ${step.replace(/[\r\n]+/g, " ")}`), "  delay(50);", "}", "");
+  return lines.join("\n");
+}
+
+/** 달그락이 모르는 방식(ESP-IDF, CircuitPython, Rust)의 시작 파일: 핀과 할 일만 그 언어의 주석과 정의로 적는다 */
+function generateOutline(blueprint: BuildBlueprint): string {
+  const { platform, behavior, pinAssignments: pins, loopSteps } = blueprint.firmware;
+  const lang = codeLang(platform);
+  const c = lang === "c" ? "//" : "#";
+  const one = (t: string) => t.replace(/[\r\n]+/g, " ");
+  const name = (symbol: string) => `PIN_${identifier(symbol).toUpperCase()}`;
+  return [
+    `${c} Generated by 달그락 대장간. Verify wiring before applying power.`,
+    `${c} Target: ${one(blueprint.board)} (${one(platform)})`,
+    `${c} Behavior: ${one(behavior)}`,
+    `${c} 달그락이 모르는 코드 방식이라 핀과 할 일만 적었어요. 나머지는 직접 써요.`,
+    "",
+    ...pins.map((p) => (lang === "c" ? `#define ${name(p.symbol)} ${p.pin} // ${one(roleLabel(p.role))}` : `${name(p.symbol)} = ${p.pin}  # ${one(roleLabel(p.role))}`)),
+    "",
+    `${c} 할 일`,
+    ...loopSteps.map((step, i) => `${c} ${i + 1}. ${one(step)}`),
+    ""
+  ].join("\n");
+}
+const startCode = (blueprint: BuildBlueprint): string => {
+  const { platform } = blueprint.firmware;
+  return platform === "arduino" ? generateFirmware(blueprint) : knownPlatform(platform) ? generatePython(blueprint) : generateOutline(blueprint);
+};
+
 function generateFirmware(blueprint: BuildBlueprint): string {
+  if (!gripTemplate(blueprint)) return generateSkeleton(blueprint);
   const pins = blueprint.firmware.pinAssignments;
   const servos = pins.filter((item) => item.role === "servo");
   const inputs = pins.filter((item) => item.role === "digital_input" || item.role === "analog_input");
@@ -314,16 +385,27 @@ const ShapePartSchema = z.object({
 // mcp-tools.ts의 submit_circuit 입력 설명(maxItems)도 같은 값이어야 한다.
 export { MAX_NETS };
 const ExplicitCircuitSchema = z.object({
-  components: z.array(z.object({ ref: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}$/), type: z.string().min(1).max(40), valueOrModel: z.string().min(1).max(120), reason: z.string().min(1).max(200), connection: z.enum(["builtin", "socket", "qwiic", "grove", "breadboard", "solder"]), catalogId: z.string().max(60).optional() }).strict()).min(1).max(MAX_COMPONENTS),
+  components: z.array(z.object({ ref: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}$/), type: z.string().min(1).max(40), valueOrModel: z.string().min(1).max(200), reason: z.string().min(1).max(400), connection: z.string().trim().min(1).max(60), catalogId: z.string().max(60).optional() }).strict()).min(1).max(MAX_COMPONENTS),
   nets: z.array(z.object({ name: z.string().min(1).max(40), kind: z.enum(["power", "ground", "signal"]), members: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}\.[A-Za-z0-9_+\-/.()]{1,20}$/)).min(2).max(MAX_NET_MEMBERS) }).strict()).min(1).max(MAX_NETS)
 }).strict();
 const ConnectorBlueprintSchema = BlueprintSeedSchema.extend({
+  // 부품과 배선을 직접 적은 회로에는 예전 견본의 칸(센서·움직임·카메라 하나씩, 상자 크기)이 필요 없다
+  sensor: BlueprintSeedSchema.shape.sensor.optional(),
+  actuator: BlueprintSeedSchema.shape.actuator.optional(),
+  camera: BlueprintSeedSchema.shape.camera.optional(),
+  enclosure: BlueprintSeedSchema.shape.enclosure.optional(),
+  // 장치(units)마다 적었으면 맨 위의 동작·핀·단계는 첫 장치의 것을 쓴다
+  behavior: BlueprintSeedSchema.shape.behavior.optional(),
+  pinAssignments: BlueprintSeedSchema.shape.pinAssignments.optional(),
+  loopSteps: BlueprintSeedSchema.shape.loopSteps.optional(),
+  assumptions: BlueprintSeedSchema.shape.assumptions.optional(),
+  humanChecks: BlueprintSeedSchema.shape.humanChecks.optional(),
   components: ExplicitCircuitSchema.shape.components.optional(),
   nets: ExplicitCircuitSchema.shape.nets.optional(),
   shape: z.array(ShapePartSchema).max(MAX_SHAPES).optional(),
-  platform: z.enum(["arduino", "micropython", "linux"]).optional(),
+  platform: z.string().trim().min(1).max(60).optional(),
   // 코드가 올라가는 장치가 여럿일 때(보드 여러 개, 같은 장치 여러 대)와 장치 사이 연결. lib/units.ts
-  units: z.array(UnitInputSchema).min(1).max(8).optional(),
+  units: z.array(UnitInputSchema).min(1).max(MAX_UNITS).optional(),
   links: z.array(LinkInputSchema).max(MAX_LINKS).optional()
 });
 
@@ -342,6 +424,7 @@ function generatePython(blueprint: BuildBlueprint): string {
     ""
   ];
   for (const pin of pins) {
+    if (!knownRole(pin.role)) { lines.push(`# ${name(pin.symbol)}: ${pin.pin}번 핀 · 쓰임 '${pin.role.replace(/[\r\n]+/g, " ")}'. 이 쓰임의 코드는 달그락이 만들지 못해서 직접 써요.`); continue; }
     if (linux) {
       if (pin.role === "digital_input") lines.push(`${name(pin.symbol)} = Button(${pin.pin})  # BCM ${pin.pin}, 내부 풀업`);
       else if (pin.role === "digital_output") lines.push(`${name(pin.symbol)} = LED(${pin.pin})`);
@@ -372,7 +455,6 @@ function solderCheck(blueprint: BuildBlueprint, profile?: MakerProfile | null): 
 // The AI (connector, helper app or the web AI tool loop) designs; the server
 // takes the submitted seed and review, then runs the deterministic wiring,
 // firmware, CAD and rule checks. Deterministic fails still block "ready".
-export { blueprintJsonSchema };
 
 /** 장치 하나의 코드를 만들 때 쓰는 회로: 보드와 핀 배치만 그 장치의 것으로 바꾼다 */
 function blueprintOfUnit(blueprint: BuildBlueprint, unit: DesignUnit): BuildBlueprint {
@@ -381,9 +463,9 @@ function blueprintOfUnit(blueprint: BuildBlueprint, unit: DesignUnit): BuildBlue
 
 /** 장치의 시작 코드. 같은 장치 여러 대면 번호 파일(unit_config)을 읽고, 이어진 장치를 주석으로 적는다 */
 function unitFirmware(blueprint: BuildBlueprint, unit: DesignUnit): string {
-  const base = unit.platform === "arduino" ? generateFirmware(blueprintOfUnit(blueprint, unit)) : generatePython(blueprintOfUnit(blueprint, unit));
+  const base = startCode(blueprintOfUnit(blueprint, unit));
   if (!hasUnits(blueprint)) return base;
-  const c = unit.platform === "arduino" ? "//" : "#";
+  const c = codeLang(unit.platform) === "arduino" || codeLang(unit.platform) === "c" ? "//" : "#";
   const name = (id: string) => EXTERNAL_LABEL[id] ?? blueprint.units?.find((u) => u.id === id)?.name ?? id;
   const mine = (blueprint.links ?? []).filter((l) => l.from === unit.id || l.to === unit.id);
   const head = [
@@ -396,26 +478,40 @@ function unitFirmware(blueprint: BuildBlueprint, unit: DesignUnit): string {
   let text = lines.join("\n");
   if (unit.instances.length) {
     if (unit.platform === "arduino") text = text.replace("\nvoid setup() {\n  Serial.begin(115200);", "\nvoid setup() {\n  Serial.begin(115200);\n  Serial.print(\"unit=\");\n  Serial.println(UNIT.id);").replace(/\n\n(?=const int |void setup\(\))/, "\n#include \"unit_config.h\"\n\n");
-    else text = text.replace("import time\n", "import time\nfrom unit_config import UNIT\n\nprint(\"unit=\" + UNIT[\"id\"])\n");
+    else if (knownPlatform(unit.platform)) text = text.replace("import time\n", "import time\nfrom unit_config import UNIT\n\nprint(\"unit=\" + UNIT[\"id\"])\n");
   }
   return text;
 }
 
-const PLATFORM_NOTE: Record<FirmwarePlatform, string> = {
+const PLATFORM_NOTE: Record<string, string> = {
   linux: "라즈베리파이(리눅스)라 .ino 대신 Python(gpiozero) 시작 코드를 만들었어요. 이 파일은 핀(버튼·LED·부저)을 다루는 시작 코드예요. 운영체제 준비, 원격 접속, 켜지면 자동으로 도는 프로그램(서비스), 카메라·통신 프로그램의 시작 코드는 작업대의 '파일'에 설정 묶음으로 따로 있어요. 호스트 이름·켤 인터페이스·기기에서 돌릴 AI는 set_unit_setup으로 정하고, 프로그램의 나머지는 소프트웨어 명세(write_dev_spec)로 정해요.",
   micropython: "피코용 MicroPython 시작 코드(main.py)를 만들었어요. Arduino로 하려면 platform을 arduino로 다시 제출하세요.",
   arduino: "Arduino 프레임워크 보드라 .ino 코드를 만들었어요."
 };
 
+const platformNote = (platform: string) => PLATFORM_NOTE[platform] ?? `'${platform}' 방식이라 핀과 할 일만 적은 시작 파일을 만들었어요. 코드는 그 도구로 쓰고 올려요.`;
+
 export function buildFromSubmission(seed: unknown, review: unknown, profile?: MakerProfile | null): BuildResult {
-  const parsed = ConnectorBlueprintSchema.parse(seed) as BlueprintSeed & { components?: BuildBlueprint["components"]; nets?: BuildBlueprint["nets"]; shape?: ShapePart[]; platform?: FirmwarePlatform; units?: UnitInput[]; links?: LinkInput[] };
-  const { components, nets, shape, platform, units: unitsIn, links: linksIn, ...base } = parsed;
+  const given = ConnectorBlueprintSchema.parse(seed) as Partial<BlueprintSeed> & { components?: BuildBlueprint["components"]; nets?: BuildBlueprint["nets"]; shape?: ShapePart[]; platform?: FirmwarePlatform; units?: UnitInput[]; links?: LinkInput[] };
+  const { components: givenParts, nets, shape, platform, units: unitsIn, links: linksIn, ...rest } = given;
+  const components = givenParts?.map((c) => (c.connection ? { ...c, connection: connectionId(c.connection) } : c));
+  if (!components || !nets) {
+    const missing = [["sensor", rest.sensor], ["actuator", rest.actuator], ["camera", rest.camera]].filter(([, v]) => !v).map(([k]) => k);
+    if (missing.length) throw new UnitError(`부품(components)과 배선(nets)을 함께 적어 주세요. 간단한 견본 회로로 만들려면 ${missing.join(", ")}도 있어야 해요(없으면 '없음').`);
+  }
+  const first = unitsIn?.[0];
+  if (!first && (!rest.behavior || !rest.loopSteps)) throw new UnitError("코드가 할 일(behavior)과 반복 단계(loopSteps)를 적어 주세요. 장치가 여럿이면 units에 장치마다 적어요.");
+  const base = {
+    ...rest, sensor: rest.sensor ?? "없음", actuator: rest.actuator ?? "없음", camera: rest.camera ?? "없음", enclosure: rest.enclosure ?? { ...UNKNOWN_SIZE },
+    behavior: rest.behavior ?? first!.behavior, loopSteps: rest.loopSteps ?? first!.loopSteps,
+    pinAssignments: (rest.pinAssignments ?? []).map((p) => ({ ...p, role: pinRole(p.role) })), assumptions: rest.assumptions ?? [], humanChecks: rest.humanChecks ?? []
+  } as BlueprintSeed;
   // With an explicit parts list and wiring, Claude's circuit is used as given;
   // otherwise the seed expands into the standard first-mockup template.
   const expanded = components && nets
     ? { ...expandBlueprint(base), components, nets }
     : normalizeBlueprintWiring(expandBlueprint(base));
-  const withShape: BuildBlueprint = shape?.length ? { ...expanded, shape } : expanded;
+  const withShape: BuildBlueprint = { ...expanded, ...(shape?.length ? { shape } : {}), ...(rest.enclosure ? {} : { sizeUnknown: true as const }) };
   let blueprint: BuildBlueprint = { ...withShape, firmware: { ...withShape.firmware, platform: platformFor(withShape.board, platform) } };
   if (unitsIn?.length || linksIn?.length) {
     if (!components || !nets) throw new UnitError("장치(units)와 연결(links)을 쓰려면 실제 부품(components)과 배선(nets)을 함께 제출해야 해요. 장치의 보드와 신호선을 회로에서 찾아 검사하기 때문이에요.");
@@ -430,9 +526,9 @@ export function buildFromSubmission(seed: unknown, review: unknown, profile?: Ma
   const scad = generateScad(blueprint);
   // 기존 규칙 + 배선 검사기(module-wiring-lint). 겹치는 것은 한 번만 (lib/checkers/wiring.ts)
   const ruleChecks: RuleCheck[] = components && nets ? circuitRuleChecks(blueprint) : [];
-  const platformCheck: RuleCheck = { id: "FIRMWARE_PLATFORM", verdict: "pass", severity: "info", message: multi ? units.map((u) => `${u.name}(${u.board}): ${PLATFORM_NOTE[u.platform]}`).join("\n") : PLATFORM_NOTE[blueprint.firmware.platform] };
+  const platformCheck: RuleCheck = { id: "FIRMWARE_PLATFORM", verdict: "pass", severity: "info", message: multi ? units.map((u) => `${u.name}(${u.board}): ${platformNote(u.platform)}`).join("\n") : platformNote(blueprint.firmware.platform) };
   const unitFwChecks = code.flatMap(({ unit, text }) => unit.platform !== "arduino" ? [] : firmwareChecks(text, blueprintOfUnit(blueprint, unit)).map((c) => multi ? { ...c, id: `${c.id}:${unit.id}`, message: `${unit.name}: ${c.message}` } : c));
-  const checks = [...deterministicChecks(blueprint), solderCheck(blueprint, profile), ...ruleChecks, ...linkChecks(blueprint), platformCheck, ...unitFwChecks, ...scadChecks(scad, blueprint)];
+  const checks = [...deterministicChecks(blueprint), solderCheck(blueprint, profile), ...ruleChecks, ...linkChecks(blueprint), ...freeValueChecks(blueprint), platformCheck, ...unitFwChecks, ...scadChecks(scad, blueprint)];
   const evaluator = expandEvaluator(EvaluatorCompactSchema.parse(review), checks, blueprint);
   const now = new Date().toISOString();
   const artifact = (kind: ProjectArtifact["kind"], filename: string, mimeType: string, content: string, unitId?: string): ProjectArtifact => ({ id: randomUUID(), kind, filename, mimeType, content, createdAt: now, ...(unitId ? { unitId } : {}) });

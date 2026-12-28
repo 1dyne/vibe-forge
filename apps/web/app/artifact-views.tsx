@@ -88,7 +88,7 @@ export function MockupView({ blueprint, form }: { blueprint: BuildBlueprint; for
   const { widthMm: w, depthMm: d, heightMm: h, wallMm: wall } = blueprint.enclosure;
   if (!webgl) return <MockupSvg blueprint={blueprint} form={form} />;
   return <div className="mockup-view">
-    <div className="view-toolbar"><span>{form?.partsOnly ? "부품 배치만 보기 · 하우징은 아직 안 정했어요" : `${form ? "완성품 미리보기" : `${w} × ${d} × ${h} mm`} · 벽 ${wall}mm`}</span>{!form?.partsOnly && <button aria-pressed={inside} onClick={() => setInside(!inside)}>{inside ? "겉모습 보기" : "속 보기"}</button>}<button onClick={() => { setZoom(1); setResetKey((k) => k + 1); }}>시점 초기화</button></div>
+    <div className="view-toolbar"><span>{form?.partsOnly ? "부품 배치만 보기 · 하우징은 아직 안 정했어요" : `${form ? "완성품 미리보기" : (blueprint.sizeUnknown ? "크기 미정" : `${w} × ${d} × ${h} mm`)} · 벽 ${wall}mm`}</span>{!form?.partsOnly && <button aria-pressed={inside} onClick={() => setInside(!inside)}>{inside ? "겉모습 보기" : "속 보기"}</button>}<button onClick={() => { setZoom(1); setResetKey((k) => k + 1); }}>시점 초기화</button></div>
     <Mockup3D solids={solids} inside={inside} zoom={zoom} resetKey={resetKey} onFail={() => setWebgl(false)} />
     <div className="mockup3d-hint">드래그로 돌려보기 · 부품을 누르면 이름이 나와요</div>
     <label className="zoom-slider">확대 <input aria-label="3D 확대" type="range" min=".5" max="1.8" step=".05" value={zoom} onChange={(e)=>setZoom(Number(e.target.value))}/></label>

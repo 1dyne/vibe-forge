@@ -123,6 +123,7 @@ export const waitingGroups = (groups: ShopGroup[]) => groups.map((g) => ({ ...g,
 /** 완성품의 겉 크기(가로×깊이×높이 mm). 문서(설계도·회로)가 적는 것과 같은 값(회로 기록의 enclosure)을 읽는다. 출력 조각 하나의 크기와 다르다 */
 export function productSize(project: LocalProject): [number, number, number] | null {
   // 이미 만든 기기인데 크기를 듣지 못했으면 보여 줄 크기가 없다(자리만 채운 값은 보이지 않는다)
+  if (project.build?.blueprint?.sizeUnknown) return null;
   const e = project.build?.blueprint?.enclosure;
   if (project.existingDevice?.size === "unknown" && e && e.widthMm === UNKNOWN_SIZE.widthMm && e.depthMm === UNKNOWN_SIZE.depthMm && e.heightMm === UNKNOWN_SIZE.heightMm) return null;
   return e && e.widthMm > 0 && e.depthMm > 0 && e.heightMm > 0 ? [e.widthMm, e.depthMm, e.heightMm] : null;

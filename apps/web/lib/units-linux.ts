@@ -1,9 +1,10 @@
 import type { BuildBlueprint, DataContract, LocalProject } from "./project-types";
-import { contractHeader, jsonStart } from "./contract";
+import { contractHeader, jsonStart, pairContractMarkdown } from "./contract";
 import { codeNames, constantOf, isLineFormat, isStructFormat, lineType, structLayout } from "./contract-kinds";
 import { aiFit, fitText, INTERFACE_LABEL, linuxOf, PLACEMENT_LABEL, VERIFIED_PACKAGES, type AiSetup, type LinuxSetup } from "./unit-setup";
+import { codeLang, knownRole, platformLabel } from "./firmware-kinds";
 import { codeAboutOf, SETUP_FILE, setupStepName, wantsHelper } from "./linux-device";
-import { contractsOfUnit, EXTERNAL_LABEL, hasUnits, linksOf, linkLabel, partnerName, unitDir, unitsOf, UPLOAD_LABEL as UPLOAD_HOW, type DesignUnit } from "./units";
+import { contractsOfUnit, EXTERNAL_LABEL, hasUnits, linksOf, linkLabel, partnerName, unitDir, unitsOf, uploadLabel, type DesignUnit } from "./units";
 
 // 리눅스 장치(라즈베리파이)의 설정 묶음. 서버가 장치마다 만들어 작업대에 둔다.
 //
@@ -393,6 +394,7 @@ function appProgram(project: LocalProject, unit: DesignUnit, linux: LinuxSetup, 
       else if (p.role === "digital_output") L.push(`${n} = LED(${p.pin})`);
       else if (p.role === "pwm_output") L.push(`${n} = PWMLED(${p.pin})`);
       else if (p.role === "servo") L.push(`${n} = AngularServo(${p.pin}, min_angle=0, max_angle=180)`);
+      else if (!knownRole(p.role)) L.push(`# ${n}: ${p.pin}번 핀 · 쓰임 '${one(p.role)}'. 이 쓰임의 코드는 달그락이 만들지 못해서 직접 써요.`);
       else L.push(`# ${n}: 라즈베리파이에는 아날로그 입력이 없어요. ADC 칩이 필요해요.`);
     }
     L.push("");
@@ -617,6 +619,8 @@ export function unitFiles(project: LocalProject | null): UnitFile[] {
       const peer = (c.between ?? []).find((x) => x !== unit.id) ?? "peer";
       const peerName = peer === "peer" ? `다른 ${unit.name}` : EXTERNAL_LABEL[peer] ?? partnerName(blueprint, peer);
       if (unit.platform === "arduino") add({ name: `contract_${peer}.h`, label: `${peerName}와의 데이터 약속 코드`, content: contractHeader(fromSide(c, unit.id), { name: `${project.name} · ${unit.name} ↔ ${peerName}` }, `contract_${peer}`), mimeType: txt });
+      else if (codeLang(unit.platform) === "c" && isStructFormat(c.format)) add({ name: `contract_${peer}.hpp`, label: `${peerName}와의 데이터 약속 코드`, content: contractHeader(fromSide(c, unit.id), { name: `${project.name} · ${unit.name} ↔ ${peerName}` }, `contract_${peer}`).replace("#include <Arduino.h>", "#include <stdint.h>\n#include <string.h>"), mimeType: txt });
+      else if (codeLang(unit.platform) !== "python") add({ name: `contract_${peer}.md`, label: `${peerName}와의 데이터 약속`, content: pairContractMarkdown(c, [partnerName(blueprint, c.between![0]), partnerName(blueprint, c.between![1])]), mimeType: "text/markdown; charset=utf-8" });
       else add({ name: contractPyName(c), label: `${peerName}와의 데이터 약속 코드`, content: contractPy(c, blueprint), mimeType: txt });
     }
   }
@@ -640,9 +644,9 @@ export function unitsSpecSection(project: LocalProject): string {
     const setup = project.unitSetup?.[u.id];
     const lines = [
       `### ${u.name} (${u.id})${u.count > 1 ? ` · ${u.count}대` : ""}`,
-      `- 보드: ${u.board} · 코드: ${u.platform === "arduino" ? "Arduino(.ino)" : u.platform === "micropython" ? "MicroPython" : "리눅스의 Python"}`,
+      `- 보드: ${u.board} · 코드: ${platformLabel(u.platform)}`,
       `- 하는 일: ${u.firmware.behavior}`,
-      `- 올리는 방법: ${UPLOAD_HOW[u.upload.method]}`,
+      `- 올리는 방법: ${uploadLabel(u.upload.method)}`,
       ...(u.firmware.pinAssignments.length ? [`- 핀(이 보드 기준): ${u.firmware.pinAssignments.map((p) => `${p.symbol}=${p.pin}`).join(", ")}`] : []),
       ...(u.count > 1 ? [`- 한 대마다 다른 값: ${u.instances.map((i) => `${i.label}(${Object.entries(i.settings).map(([k, v]) => `${k}=${v}`).join(", ")})`).join(" · ")}. 코드는 한 벌이고 unit_config 파일의 번호만 바꿔 올려요.`] : []),
       ...links.filter((l) => l.from === u.id || l.to === u.id).map((l) => { const peer = l.from === u.id ? l.to : l.from; return `- 연결: ${partnerName(blueprint, peer)} · ${linkLabel(l.kind)}${contractsOfUnit(project, u.id).some((c) => c.between?.includes(peer)) ? " · 데이터 약속 있음(작업대의 contract 파일만 써서 읽고 보내요)" : " · 데이터 약속 아직 없음"}`; })

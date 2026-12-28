@@ -68,15 +68,17 @@ describe("Claude connector", () => {
     expect(created.structuredContent!.phase).toBe("brainstorm");
 
     const early = await tool(token, "submit_circuit", { projectId: id, blueprint, review });
-    expect(early.isError).toBe(true);
-    expect(early.content[0].text).toContain("먼저");
+    // 답·형태·설계도가 없어도 회로는 저장하고, 무엇이 비었는지 말한다
+    expect(early.isError).toBeFalsy();
+    for (const word of ["아직 없는 것", "set_product_form", "set_build_plan", "핵심 동작"]) expect(early.content[0].text).toContain(word);
 
     await tool(token, "record_brainstorm", { projectId: id, userMessage: "아주 밝지 않아도 돼요", plan: { ...plan, slotUpdates: [], tasks: [] } });
     const profiled = await tool(token, "set_maker_profile", { projectId: id, coreBehavior: "버튼을 누르면 LED가 켜지고 다시 누르면 꺼진다", tools: ["멀티미터", "브레드보드"], toolsConfirmed: true, firmwareExperience: "guided" });
     expect(profiled.structuredContent!.profileMissing).toEqual([]);
 
     const noPlan = await tool(token, "submit_circuit", { projectId: id, blueprint, review });
-    expect(noPlan.isError).toBe(true);
+    expect(noPlan.isError).toBeFalsy();
+    expect(noPlan.content[0].text).not.toContain("핵심 동작");
     expect(noPlan.content[0].text).toContain("set_product_form");
     await tool(token, "set_maker_profile", { projectId: id, coreBehavior: "버튼을 누르면 LED가 켜지고 다시 누르면 꺼진다", tools: ["멀티미터", "브레드보드"], toolsConfirmed: true, firmwareExperience: "guided", budgetKRW: 8000 });
     await tool(token, "set_product_form", { projectId: id, form: productForm });
@@ -279,14 +281,15 @@ describe("Claude connector", () => {
     await analyzeAndStart(token, id, (name, args) => tool(token, name, args));
     await tool(token, "set_maker_profile", { projectId: id, coreBehavior: "버튼으로 LED 토글", tools: [], toolsConfirmed: true, firmwareExperience: "none" });
     await tool(token, "set_build_plan", { projectId: id, plan: buildPlan });
-    const noForm = await tool(token, "submit_circuit", { projectId: id, blueprint, review });
-    expect(noForm.isError).toBe(true);
+    const wired = { projectId: id, blueprint: { ...blueprint, components: [{ ref: "U1", type: "controller", valueOrModel: "Arduino Nano", reason: "제어", connection: "breadboard" }, { ref: "SW1", type: "switch", valueOrModel: "택트 스위치", reason: "입력", connection: "breadboard" }], nets: [{ name: "GND", kind: "ground", members: ["U1.GND", "SW1.B"] }, { name: "BTN", kind: "signal", members: ["U1.D2", "SW1.A"] }] }, review };
+    const noForm = await tool(token, "submit_circuit", wired);
+    expect(noForm.isError).toBeFalsy();
     expect(noForm.content[0].text).toContain("set_product_form");
     const outside = await tool(token, "set_product_form", { projectId: id, form: { ...productForm, internals: [{ ref: "BAT1", label: "보조배터리", size: [150, 70, 20], position: [0, 0, 5] }] } });
     expect(outside.content[0].text).toContain("BAT1");
     const formed = await tool(token, "set_product_form", { projectId: id, form: productForm });
     expect(formed.structuredContent!.files.map((f: { kind: string }) => f.kind)).toContain("product");
-    await tool(token, "submit_circuit", { projectId: id, blueprint: { ...blueprint, components: [{ ref: "U1", type: "controller", valueOrModel: "Arduino Nano", reason: "제어", connection: "breadboard" }, { ref: "SW1", type: "switch", valueOrModel: "택트 스위치", reason: "입력", connection: "breadboard" }], nets: [{ name: "GND", kind: "ground", members: ["U1.GND", "SW1.B"] }, { name: "BTN", kind: "signal", members: ["U1.D2", "SW1.A"] }] }, review }); // 버튼은 D2와 GND에만 (SW1.A가 5V에도 있으면 D2가 늘 HIGH — wiring:pin-multiple-nets가 막아요)
+    await tool(token, "submit_circuit", wired); // 버튼은 D2와 GND에만 (SW1.A가 5V에도 있으면 D2가 늘 HIGH — wiring:pin-multiple-nets가 막아요)
 
     const cookie = "dalgeurak_session=" + userSessionValue(token);
     const act = async (body: unknown) => (await workflowPost(new NextRequest(`http://localhost:3000/api/projects/${id}/workflow`, { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:3000", cookie }, body: JSON.stringify(body) }), { params: Promise.resolve({ id }) })).json();

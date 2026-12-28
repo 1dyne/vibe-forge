@@ -225,7 +225,7 @@ inline bool parse_${m.id}(const uint8_t* data, int len, ${name}& out) {
   memcpy(&out, data, sizeof(${name}));
   return ${fixed.map((f) => `out.${f.name} == ${f.v}`).join(" && ") || "true"};
 }${espnow ? `
-#if defined(ESP32)
+#if defined(ESP32) || defined(ESP_PLATFORM)
 /** mac의 보드로 보내요. 모두에게 보내려면 FF:FF:FF:FF:FF:FF. 먼저 esp_now_init()과 esp_now_add_peer()를 불러요 */
 inline esp_err_t send_${m.id}(const uint8_t* mac, const ${name}& msg) { return esp_now_send(mac, (const uint8_t*)&msg, sizeof(msg)); }
 #endif` : ""}`;
@@ -295,7 +295,7 @@ function otherHeader(c: DataContract, project: Pick<LocalProject, "name">, space
 // ${headLine(c)}
 ${prose("//", c.description).map((l) => `${l}\n`).join("")}#pragma once
 #include <Arduino.h>
-${espnow && isStructFormat(c.format) ? "#if defined(ESP32)\n#include <esp_now.h>\n#endif\n" : ""}${c.baud ? `const long CONTRACT_BAUD = ${c.baud};\n` : ""}
+${espnow && isStructFormat(c.format) ? "#if defined(ESP32) || defined(ESP_PLATFORM)\n#include <esp_now.h>\n#endif\n" : ""}${c.baud ? `const long CONTRACT_BAUD = ${c.baud};\n` : ""}
 ${space ? `// 약속이 여럿인 장치에서 이름이 겹치지 않게 묶었어요. 예: ${space}::${isStructFormat(c.format) && c.messages[0] ? typeName(c.messages[0]) : "이름"}\nnamespace ${space} {\n\n${code}\n\n}  // namespace ${space}` : code}
 `;
 }

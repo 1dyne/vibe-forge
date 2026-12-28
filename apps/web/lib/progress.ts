@@ -26,7 +26,7 @@ export function projectStages(project: LocalProject): Stage[] {
     { key: "form", label: "완성품 형태", done: !!project.productForm, note: project.productForm ? "완성품 미리보기가 있어요" : "형태 질문 후 완성품 3D를 만들어요" },
     { key: "plan", label: "설계도 · 보드 선택", done: !!plan, note: plan ? `${plan.board.model} · ${plan.stages.length}단계` : "STEP 0~5 순서로 보드와 부품을 정해요", sub: [
       { label: "STEP 0 하드웨어가 필요한지", status: plan?.track ? "done" : "todo", note: plan ? { software: "소프트웨어", hardware: "하드웨어", both: "둘 다" }[plan.track] : undefined },
-      { label: "STEP 1 입력과 출력", status: plan?.io ? "done" : plan ? "current" : "todo", note: plan?.io ? `${plan.io.inputs.join(", ") || "-"} → ${plan.io.outputs.join(", ") || "-"} · 무선 ${{ none: "없음", bluetooth: "블루투스", wifi: "와이파이", both: "둘 다" }[plan.io.wireless]}` : undefined },
+      { label: "STEP 1 입력과 출력", status: plan?.io ? "done" : plan ? "current" : "todo", note: plan?.io ? `${plan.io.inputs.join(", ") || "-"} → ${plan.io.outputs.join(", ") || "-"} · 무선 ${({ none: "없음", bluetooth: "블루투스", wifi: "와이파이", both: "둘 다" } as Record<string, string>)[plan.io.wireless] ?? plan.io.wireless}` : undefined },
       { label: "STEP 2 보드 후보", status: plan?.board ? "done" : "todo", note: plan?.board.model },
       { label: "STEP 3 사기 전에 찾아보기", status: !plan?.preBuyChecks ? (plan ? "current" : "todo") : unknownChecks ? "current" : "done", note: plan?.preBuyChecks ? (unknownChecks ? `확인 필요 ${unknownChecks}개` : "모두 확인") : undefined },
       { label: "STEP 4 개발 환경 준비", status: reports.some((r) => r.step === 1) ? "done" : project.assembly ? "current" : "todo", note: "조립 가이드 1단계" },

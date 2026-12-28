@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { MAX_LINKS, MAX_NETS, MAX_UNIT_PARTS, MAX_UNIT_PINS } from "./limits";
+import { MAX_LINKS, MAX_LOOP_STEPS, MAX_NETS, MAX_UNIT_COUNT, MAX_UNIT_PARTS, MAX_UNIT_PINS, MAX_UNITS } from "./limits";
+import { codeFilename, codeLang, knownRole, pinRole, platformId } from "./firmware-kinds";
 import type { BuildBlueprint, CircuitComponent, CircuitNet, DataContract, FirmwarePlatform, LocalProject, PinAssignment, RuleCheck } from "./project-types";
 import { boardCardByName, findCard } from "./parts/catalog";
 import { ToolError } from "./tool-kit";
@@ -14,13 +15,10 @@ import { isRadio, knownTransport, transportLabel, transportOf } from "./contract
 // 회로(blueprint)에 units가 없으면 예전 그대로 보드 하나 = 장치 하나로 읽는다(unitsOf).
 // node 전용 기능을 쓰지 않는다: 화면이 그대로 가져다 쓴다.
 
-export type UnitUpload = "usb_web" | "usb_ide" | "usb_drive" | "ssh_copy";
-export const UPLOAD_LABEL: Record<UnitUpload, string> = {
-  usb_web: "USB로 꽂고 달그락 화면에서 올려요",
-  usb_ide: "USB로 꽂고 Arduino IDE로 올려요",
-  usb_drive: "USB로 꽂으면 생기는 드라이브에 파일을 옮겨요",
-  ssh_copy: "같은 와이파이에서 원격 접속(SSH)으로 파일을 옮기고 실행해요"
-};
+/** 올리는 방법. 아는 방법(UPLOAD_LABEL)이면 순서를 안내하고, 그 밖의 방법(OTA, 굽기 도구)은 적힌 그대로 보인다 */
+export type UnitUpload = string;
+import { uploadLabel } from "./firmware-kinds";
+export { UPLOAD_LABEL, uploadLabel } from "./firmware-kinds";
 
 /** 같은 장치 여러 대 가운데 한 대. settings는 그 한 대에만 다른 값(노드 번호, 몸의 위치 등) */
 export type UnitInstance = { id: string; label: string; settings: Record<string, string> };
@@ -73,23 +71,23 @@ export type UnitLink = {
 
 const ID = z.string().regex(/^[a-z][a-z0-9_]{0,23}$/, "영문 소문자로 시작하는 id (예: motor, pi, node)");
 const REF = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,15}$/);
-const PinSchema = z.object({ symbol: z.string().min(1).max(40), pin: z.number().int().min(0).max(48), role: z.enum(["digital_input", "analog_input", "digital_output", "pwm_output", "servo"]) }).strict();
+const PinSchema = z.object({ symbol: z.string().min(1).max(40), pin: z.number().int().min(0).max(255), role: z.string().trim().min(1).max(60) }).strict();
 const InstanceSchema = z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,23}$/), label: z.string().min(1).max(60), settings: z.record(z.string().regex(/^[A-Z][A-Z0-9_]{0,31}$/, "설정 이름은 영문 대문자와 밑줄 (예: NODE_ID)"), z.string().max(80)) }).strict();
-export const InstancesSchema = z.array(InstanceSchema).max(32);
+export const InstancesSchema = z.array(InstanceSchema).max(MAX_UNIT_COUNT);
 
 export const UnitInputSchema = z.object({
   id: ID,
   name: z.string().min(1).max(60),
   role: z.string().min(1).max(300),
   boardRef: REF,
-  platform: z.enum(["arduino", "micropython", "linux"]).optional(),
-  count: z.number().int().min(1).max(32).optional(),
+  platform: z.string().trim().min(1).max(60).optional(),
+  count: z.number().int().min(1).max(MAX_UNIT_COUNT).optional(),
   instances: InstancesSchema.optional(),
   refs: z.array(REF).max(MAX_UNIT_PARTS).optional(),
-  behavior: z.string().min(1).max(300),
+  behavior: z.string().min(1).max(1200),
   pinAssignments: z.array(PinSchema).max(MAX_UNIT_PINS),
-  loopSteps: z.array(z.string().min(1).max(120)).min(1).max(6),
-  upload: z.object({ method: z.enum(["usb_web", "usb_ide", "usb_drive", "ssh_copy"]), note: z.string().max(200).optional() }).strict().optional()
+  loopSteps: z.array(z.string().min(1).max(200)).min(1).max(MAX_LOOP_STEPS),
+  upload: z.object({ method: z.string().trim().min(1).max(120), note: z.string().max(600).optional() }).strict().optional()
 }).strict();
 export const LinkInputSchema = z.object({
   id: ID.optional(),
@@ -108,19 +106,19 @@ export type LinkInput = z.infer<typeof LinkInputSchema>;
 export class UnitError extends ToolError {}
 
 export const unitJsonSchema = {
-  type: "array", maxItems: 8,
+  type: "array", maxItems: MAX_UNITS,
   description: "코드가 올라가는 장치들. 보드가 둘 이상이거나 같은 장치를 여러 대 만들면 꼭 쓴다. 쓰면 맨 위의 board·behavior·pinAssignments·loopSteps는 첫 장치의 것으로 갈음된다.",
   items: { type: "object", additionalProperties: false, required: ["id", "name", "role", "boardRef", "behavior", "pinAssignments", "loopSteps"], properties: {
     id: { type: "string", description: "영문 소문자 id (예: motor, pi, node)" }, name: { type: "string", description: "사람이 읽는 이름 (예: 모터 보드)" }, role: { type: "string" },
     boardRef: { type: "string", description: "components에서 이 장치의 보드 부품 ref" },
-    platform: { type: "string", enum: ["arduino", "micropython", "linux"], description: "비우면 보드 이름으로 정한다" },
+    platform: { type: "string", description: "arduino, micropython, linux. 다른 방식도 그대로 적는다(예: ESP-IDF, CircuitPython). 비우면 보드 이름으로 정한다" },
     count: { type: "integer", description: "같은 장치를 몇 대 만드는지 (기본 1). 코드는 한 벌이다" },
     instances: { type: "array", description: "한 대마다 다른 값. 비우면 서버가 1번부터 번호(UNIT_ID)를 매긴다", items: { type: "object", additionalProperties: false, required: ["id", "label", "settings"], properties: { id: { type: "string" }, label: { type: "string", description: "예: 왼쪽 손목" }, settings: { type: "object", description: "예: {\"UNIT_ID\":\"1\",\"BODY_PART\":\"left_wrist\"}", additionalProperties: { type: "string" } } } } },
     refs: { type: "array", items: { type: "string" }, description: "이 장치에 속한 부품 ref (보드 포함). 여러 장치가 함께 쓰는 전지는 넣지 않는다" },
     behavior: { type: "string" },
-    pinAssignments: { type: "array", items: { type: "object", additionalProperties: false, required: ["symbol", "pin", "role"], properties: { symbol: { type: "string" }, pin: { type: "integer" }, role: { type: "string", enum: ["digital_input", "analog_input", "digital_output", "pwm_output", "servo"] } } } },
+    pinAssignments: { type: "array", items: { type: "object", additionalProperties: false, required: ["symbol", "pin", "role"], properties: { symbol: { type: "string" }, pin: { type: "integer" }, role: { type: "string", description: "digital_input, analog_input, digital_output, pwm_output, servo. 다른 쓰임도 그대로 적는다(예: i2c_sda, i2s_bck, touch)" } } } },
     loopSteps: { type: "array", items: { type: "string" } },
-    upload: { type: "object", additionalProperties: false, required: ["method"], properties: { method: { type: "string", enum: ["usb_web", "usb_ide", "usb_drive", "ssh_copy"] }, note: { type: "string" } } }
+    upload: { type: "object", additionalProperties: false, required: ["method"], properties: { method: { type: "string", description: "usb_web, usb_ide, usb_drive, ssh_copy. 다른 방법도 그대로 적는다(예: OTA 무선, ST-LINK)" }, note: { type: "string" } } }
   } }
 } as const;
 export const linkJsonSchema = {
@@ -139,7 +137,7 @@ export const linkJsonSchema = {
 // Raspberry Pi boards run Linux and Python, the Pico runs MicroPython unless
 // Arduino is asked for; everything else here is an Arduino-framework board.
 export function platformFor(board: string, requested?: FirmwarePlatform): FirmwarePlatform {
-  if (requested) return requested;
+  if (requested) return platformId(requested);
   if (/pico|피코/i.test(board)) return "micropython";
   if (/raspberry\s*pi|라즈베리\s*파이|pi\s*zero|pi\s*[345]/i.test(board)) return "linux";
   // 이름만으로 모르면 부품 카드에 적힌 플랫폼을 따른다 (예: "Zero 2 WH" → linux)
@@ -153,6 +151,7 @@ const WEB_FLASH = new Set(["esp32-devkit-v1", "xiao-esp32s3-sense", "m5stack-ato
 function defaultUpload(platform: FirmwarePlatform, catalogId: string | undefined): UnitUpload {
   if (platform === "linux") return "ssh_copy";
   if (platform === "micropython") return "usb_drive";
+  if (platform !== "arduino") return codeLang(platform) === "python" ? "usb_drive" : `${platform}의 방법으로 올려요`;
   return catalogId && WEB_FLASH.has(catalogId) ? "usb_web" : "usb_ide";
 }
 
@@ -178,14 +177,15 @@ export function normalizeUnits(components: CircuitComponent[], nets: CircuitNet[
     const given = u.instances ?? [];
     if (given.length && given.length !== count) throw new UnitError(`장치 '${u.name}'는 ${count}대인데 한 대마다의 값(instances)은 ${given.length}개예요. 대수만큼 적거나 비워 주세요(비우면 1번부터 번호를 매겨요).`);
     if (new Set(given.map((i) => i.id)).size !== given.length) throw new UnitError(`장치 '${u.name}'의 instances id가 겹쳐요.`);
-    const pins = u.pinAssignments.map((p) => p.pin);
+    // 아는 쓰임끼리 겹치면 코드가 틀린 것이다. 모르는 쓰임(I2C·SPI처럼 여러 부품이 함께 쓰는 선)은 같은 핀이 여러 번 나올 수 있다
+    const pins = u.pinAssignments.filter((p) => knownRole(pinRole(p.role))).map((p) => `${pinRole(p.role) === "analog_input" ? "A" : ""}${p.pin}`);
     if (new Set(pins).size !== pins.length) throw new UnitError(`장치 '${u.name}'의 코드가 같은 핀 번호를 두 번 써요. 한 핀에는 한 가지 일만 주세요.`);
     const platform = platformFor(board.valueOrModel, u.platform);
     return {
       id: u.id, name: u.name, role: u.role, boardRef: u.boardRef, board: board.valueOrModel, platform, count,
       instances: given.length ? given.map((i) => ({ id: i.id, label: i.label, settings: { ...i.settings } })) : count > 1 ? numbered(count) : [],
       refs,
-      firmware: { behavior: u.behavior, pinAssignments: u.pinAssignments, loopSteps: u.loopSteps },
+      firmware: { behavior: u.behavior, pinAssignments: u.pinAssignments.map((p) => ({ ...p, role: pinRole(p.role) })), loopSteps: u.loopSteps },
       upload: { method: u.upload?.method ?? defaultUpload(platform, board.catalogId), note: u.upload?.note ?? "" }
     };
   });
@@ -250,8 +250,8 @@ export const partnerName = (blueprint: BuildBlueprint | null | undefined, id: st
 /** 장치의 파일이 놓이는 폴더. 장치를 따로 적지 않은 예전 회로는 폴더 없이 예전 이름 그대로다 */
 export const unitDir = (blueprint: BuildBlueprint | null | undefined, unit: DesignUnit): string => hasUnits(blueprint) ? `units/${unit.id}/` : "";
 export function firmwareFilename(blueprint: BuildBlueprint | null | undefined, unit: DesignUnit): string {
-  if (!hasUnits(blueprint)) return unit.platform === "arduino" ? "dalgeurak_firmware.ino" : "main.py";
-  return `${unitDir(blueprint, unit)}${unit.platform === "arduino" ? `${unit.id}_firmware.ino` : "main.py"}`;
+  if (!hasUnits(blueprint)) return codeFilename(unit.platform, "dalgeurak_firmware.ino");
+  return `${unitDir(blueprint, unit)}${codeFilename(unit.platform, `${unit.id}_firmware.ino`)}`;
 }
 
 /** 같은 장치 여러 대의 한 대마다 다른 값을 담는 파일. 코드는 한 벌이고, 올릴 때 이 파일의 번호만 바꾼다 */
@@ -260,7 +260,7 @@ export function instanceConfig(unit: DesignUnit): { name: string; content: strin
   const keys = [...new Set(unit.instances.flatMap((i) => Object.keys(i.settings)))];
   const clean = (v: string) => v.replace(/[\r\n"\\]/g, " ");
   const first = unit.instances[0];
-  if (unit.platform === "arduino") {
+  if (codeLang(unit.platform) === "arduino" || codeLang(unit.platform) === "c") {
     const lines = [
       `// ${unit.name}: 같은 코드를 ${unit.count}대에 올려요. 올리기 전에 아래 UNIT_INDEX만 그 한 대의 번호로 바꿔요.`,
       "// 번호를 바꾸지 않고 올리면 두 대가 같은 장치인 척해요. 올린 뒤 시리얼 창의 첫 줄에서 번호를 확인해요.",
@@ -277,6 +277,7 @@ export function instanceConfig(unit: DesignUnit): { name: string; content: strin
     ];
     return { name: "unit_config.h", content: lines.join("\n") };
   }
+  if (codeLang(unit.platform) === "text") return { name: "unit_config.json", content: `${JSON.stringify(unit.instances.map((i) => ({ id: i.id, label: i.label, ...i.settings })), null, 2)}\n` };
   const lines = [
     `# ${unit.name}: 같은 코드를 ${unit.count}대에 넣어요. 넣기 전에 아래 UNIT_INDEX만 그 한 대의 번호로 바꿔요.`,
     "# 번호를 바꾸지 않으면 두 대가 같은 장치인 척해요.",
@@ -428,8 +429,8 @@ export function unitsBrief(project: LocalProject): { multi: boolean; units: Unit
     if (!notes) todo.push(`${u.name}의 코드가 하는 일을 set_firmware_notes${multi ? `(unitId: ${u.id})` : ""}로 적어요.`);
     if (u.platform === "linux" && !project.unitSetup?.[u.id]?.linux) todo.push(`${u.name}의 리눅스 설정(호스트 이름·켤 인터페이스·필요한 패키지)을 set_unit_setup으로 정해요. 정하기 전에는 기본값으로 만든 설정 묶음이 작업대에 있어요.`);
     if (u.count > 1) { const left = u.instances.filter((i) => !flashedInstances.includes(i.id)); if (left.length) todo.push(`${u.name} ${u.count}대 가운데 아직 올린 기록이 없는 것: ${left.map((i) => i.label).join(", ")}. 올릴 때마다 record_firmware_flash의 instance에 그 한 대를 적어요.`); }
-    else if (!last) todo.push(`${u.name}에 코드를 올린 기록이 아직 없어요. ${UPLOAD_LABEL[u.upload.method]}`);
-    return { id: u.id, name: u.name, role: u.role, board: u.board, boardRef: u.boardRef, platform: u.platform, count: u.count, instances: u.instances, upload: u.upload.method, uploadHow: `${UPLOAD_LABEL[u.upload.method]}${u.upload.note ? ` (${u.upload.note})` : ""}`,
+    else if (!last) todo.push(`${u.name}에 코드를 올린 기록이 아직 없어요. ${uploadLabel(u.upload.method)}`);
+    return { id: u.id, name: u.name, role: u.role, board: u.board, boardRef: u.boardRef, platform: u.platform, count: u.count, instances: u.instances, upload: u.upload.method, uploadHow: `${uploadLabel(u.upload.method)}${u.upload.note ? ` (${u.upload.note})` : ""}`,
       files: (project.build?.artifacts ?? []).filter((x) => x.kind === "firmware" && (multi ? x.unitId === u.id : true)).map((x) => x.filename), notes, lastFlash: last ? { version: last.version, at: last.at, instance: last.instance ?? null } : null, flashedInstances, todo };
   });
   const links = linksOf(blueprint).map((l) => ({ ...l, label: `${partnerName(blueprint, l.from)} ↔ ${partnerName(blueprint, l.to)} · ${linkLabel(l.kind)}`, contract: Boolean(contractFor(project, [l.from, l.to])) }));

@@ -507,9 +507,9 @@ describe("6. 지침이 새 순서를 말한다", () => {
     const fresh = (await s.ok("get_project", { projectId })).structuredContent!;
     expect(fresh.next).toContain("몸의 느낌 먼저");
     expect(fresh.next).toContain("partsOnly");
-    // 형태가 없으면 회로는 거절되고, 부품만 저장하는 길을 알려 준다
+    // 형태가 없어도 회로는 저장되고, 부품만 저장하는 길을 알려 준다
     await s.ok("set_build_plan", { projectId, plan: planArgs });
-    expect(await s.rejected("submit_circuit", { projectId, ...circuitArgs() })).toContain("partsOnly=true로 부품 배치만 저장해도 회로로 갈 수 있어요");
+    expect(s.text(await s.ok("submit_circuit", { projectId, ...circuitArgs() }))).toContain("partsOnly=true로 부품 배치만 저장해도 돼요");
     // 저장한 도구의 결과에도 하우징의 다음 할 일이 실린다
     const saved = await s.ok("set_product_form", { projectId, form: partsOnlyArgs() });
     expect(s.text(saved)).toContain("하우징은 아직 안 정했어요(임시: 부품만)");

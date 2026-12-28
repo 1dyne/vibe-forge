@@ -131,9 +131,9 @@ describe("도우미 대화 경로", () => {
     const call = async (name: string, args: Record<string, unknown>) => (await (await mcp(post("/api/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { projectId: a.projectId, ...args } } }, bearer(a.access)))).json()).result;
     // 분석을 저장하고 사람이 '설계 받기'를 누른 뒤의 일이다 (그 전에는 set_work_board가 거절된다)
     await analyzeAndStart(a.linkToken, a.projectId, call);
-    // 설계도 없이는 일을 나눌 수 없다
+    // 설계도가 없어도 일을 나눌 수 있고, 설계도가 비었다는 것을 말한다
     const early = await call("set_work_board", { cards: [{ id: "c1", title: "회로", detail: "d", owner: "chief" }] });
-    expect(early.isError).toBe(true);
+    expect(early.isError).toBeFalsy();
     expect(early.content[0].text).toContain("set_build_plan");
     // 현실 기록은 회로가 없어도 된다
     const real = await call("record_real_world", { delivery: { label: "5kg 로드셀", status: "ordered", expectedAt: "2026-11-27" }, now: "책상 정리 중" });

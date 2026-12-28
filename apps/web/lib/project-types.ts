@@ -55,14 +55,16 @@ export type ChatMessage = {
   by?: "jo";
 };
 
-export type ConnectionKind = "builtin" | "socket" | "qwiic" | "grove" | "breadboard" | "solder";
+/** 아는 방식: builtin·socket·qwiic·grove·breadboard·solder. 그 밖의 방식(커넥터, 나사 단자)도 적힌 그대로 둔다 */
+export type ConnectionKind = string;
 // arduino → .ino, micropython → main.py for Pico, linux → Python for Raspberry Pi (Linux).
-export type FirmwarePlatform = "arduino" | "micropython" | "linux";
+/** 아는 방식: arduino·micropython·linux. 그 밖의 방식(ESP-IDF, CircuitPython)도 적힌 그대로 둔다(lib/firmware-kinds.ts) */
+export type FirmwarePlatform = string;
 export type CircuitComponent = { ref: string; type: string; valueOrModel: string; reason: string; connection?: ConnectionKind; catalogId?: string };
 // Rough outer form for the 3D mockup, in mm, origin at the floor centre.
 export type ShapePart = { name: string; primitive: "box" | "sphere" | "cylinder" | "cone"; size: [number, number, number]; position: [number, number, number]; color?: string };
 export type CircuitNet = { name: string; kind: "power" | "ground" | "signal"; members: string[] };
-export type PinAssignment = { symbol: string; pin: number; role: "digital_input" | "analog_input" | "digital_output" | "pwm_output" | "servo" };
+export type PinAssignment = { symbol: string; pin: number; /** 아는 쓰임은 lib/firmware-kinds.ts의 PIN_ROLES. 그 밖의 쓰임(i2c_sda, i2s_bck, 터치)도 적힌 그대로 둔다 */ role: string };
 
 export type BuildBlueprint = {
   title: string;
@@ -71,6 +73,8 @@ export type BuildBlueprint = {
   components: CircuitComponent[];
   nets: CircuitNet[];
   enclosure: { widthMm: number; depthMm: number; heightMm: number; wallMm: number };
+  /** 크기를 아직 정하지 않았다. enclosure는 자리만 채운 값이라 크기로 보이지 않는다 */
+  sizeUnknown?: true;
   firmware: { platform: FirmwarePlatform; behavior: string; pinAssignments: PinAssignment[]; loopSteps: string[] };
   assumptions: string[];
   humanChecks: string[];
@@ -351,12 +355,12 @@ export type ActivityEntry = { id: string; at: string; source: "tool" | "claude" 
 export type BuildPlan = {
   track: "software" | "hardware" | "both";
   summary: string;
-  board: { choice: "arduino" | "raspberry_pi" | "pico" | "esp32" | "nuboard" | "nu40" | "nu87" | "other"; model: string; why: string; alternatives: string; catalogId?: string };
-  connection: { method: "solder" | "qwiic" | "grove" | "breadboard" | "perfboard" | "pcb" | "socket" | "mixed"; why: string };
+  board: { /** 아는 계열은 lib/workbench.ts의 BOARD. 그 밖의 보드도 적힌 그대로 */ choice: string; model: string; why: string; alternatives: string; catalogId?: string };
+  connection: { method: string; why: string };
   // Board selection STEP 1 and STEP 3 (see the guide): inputs/outputs and the pre-purchase checks.
-  io?: { inputs: string[]; outputs: string[]; wireless: "none" | "bluetooth" | "wifi" | "both" };
+  io?: { inputs: string[]; outputs: string[]; wireless: string };
   preBuyChecks?: Array<{ item: string; status: "confirmed" | "unknown"; source: string }>;
-  modules: Array<{ function: string; part: string; why: string; connection: string; whereToBuy: string; searchKeyword: string; estPriceKRW: number | null; difficulty: "쉬움" | "보통" | "어려움"; grade?: import("./scope").PriceBand;
+  modules: Array<{ function: string; part: string; why: string; connection: string; whereToBuy: string; searchKeyword: string; estPriceKRW: number | null; difficulty: string; grade?: import("./scope").PriceBand;
     /** 같은 부품을 몇 개 쓰는지(기본 1). estPriceKRW는 한 개 값이고 합계는 서버가 곱한다 */
     qty?: number }>;
   /** 한 프로젝트가 여러 덩어리로 이루어질 때(같은 센서 노드 6개 + 받는 쪽, 리눅스 컴퓨터 + 모터 보드): 덩어리마다 몇 개인지, 무슨 일을 하는지, 서로 무엇으로 이어지는지(선·무선) */
