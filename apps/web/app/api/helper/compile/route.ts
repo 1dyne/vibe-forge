@@ -6,7 +6,7 @@ import { flashSketch, outcomeText, rescuePlan, startFlashCompile } from "../../.
 import { probeCompiler } from "../../../../lib/code-space/compiler";
 import { notesOf } from "../../../../lib/firmware-notes";
 import { spaceHasCode } from "../../../../lib/linux-device";
-import { hasUnits, unitById } from "../../../../lib/units";
+import { hasUnits, unitById, withUnitNumber } from "../../../../lib/units";
 import { helperStatus } from "../../../../lib/helper-relay";
 import { getProject } from "../../../../lib/local-project-store";
 import { hit } from "../../../../lib/rate-limit";
@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 // 서버 컴파일이 거절한 이유를 이 주소가 예전부터 쓰던 이름으로 맞춘다
 const SERVER_CODE: Record<string, string> = { no_firmware: "no_sketch", not_arduino: "no_sketch", linux: "no_sketch", pick_unit: "no_unit" };
 
-const Body = z.object({ projectId: z.string().uuid(), unitId: z.string().regex(/^[a-z][a-z0-9_]{0,23}$/).optional() }).strict();
+const Body = z.object({ projectId: z.string().uuid(), unitId: z.string().regex(/^[a-z][a-z0-9_]{0,23}$/).optional(), /** 같은 장치 여러 대 가운데 올릴 한 대 */ instance: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,23}$/).optional() }).strict();
 
 // 화면의 "펌웨어 만들기".
 // 코드 작업 공간에 코드가 있거나 연결 앱이 없으면 서버가 컴파일한다(CODE_COMPILE이 꺼져 있지 않고 그 보드의 지원 파일이 있을 때).
@@ -39,7 +39,7 @@ async function handlePOST(request: NextRequest) {
   // 연결 앱은 처음에 보드 도구를 1GB 넘게 받아야 하고, 컴퓨터마다 경로·백신 때문에 멈추기도 한다.
   if (!online || (compiler.available && (broken || spaceHasCode(project)))) {
     if (!compiler.available) return NextResponse.json({ error: "컴퓨터의 달그락 연결 앱이 꺼져 있어요. 연결 앱을 켜면 여기서 펌웨어를 만들 수 있어요.", code: "offline" }, { status: 409 });
-    const started = await startFlashCompile({ userId: viewer.user.id, project, unitId: parsed.data.unitId ?? null });
+    const started = await startFlashCompile({ userId: viewer.user.id, project, unitId: parsed.data.unitId ?? null, instance: parsed.data.instance ?? null });
     // 서버의 횟수를 다 썼거나 그 보드의 도구가 없으면, 켜져 있는 연결 앱이 한다
     const toHelper = online && !broken && started.status === "refused" && ["rate", "unavailable"].includes(started.code);
     if (started.status === "refused" && !toHelper) return NextResponse.json({ error: outcomeText(started), code: SERVER_CODE[started.code] ?? started.code }, { status: started.code === "rate" ? 429 : started.code === "pick_unit" || started.code === "no_unit" ? 400 : 409 });
@@ -54,6 +54,7 @@ async function handlePOST(request: NextRequest) {
   if (!board) return NextResponse.json({ error: "이 프로젝트의 보드를 아직 몰라요. 회로에 보드를 넣어 주세요.", code: "no_board" }, { status: 409 });
   const sketch = await flashSketch(project, viewer.user.id, unit?.id ?? null);
   if (!sketch) return NextResponse.json({ error: "올릴 Arduino 펌웨어(.ino)가 아직 없어요. 달그락에게 펌웨어를 만들어 달라고 말해 주세요.", code: "no_sketch" }, { status: 409 });
+  sketch.files = withUnitNumber(sketch.files, unit, parsed.data.instance).files;
   try {
     const version = sketch.version ?? notesOf(project, unit?.id)?.version ?? null;
     const request = { fqbn: board.fqbn, core: board.core, coreUrl: board.coreUrl, coreVersion: board.coreVersion ?? null, chip: board.chip, layout: board.layout, sketchName: sketch.sketchName, files: sketch.files };

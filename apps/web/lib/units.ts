@@ -293,6 +293,18 @@ export function instanceConfig(unit: DesignUnit): { name: string; content: strin
   return { name: "unit_config.py", content: lines.join("\n") };
 }
 
+/**
+ * 같은 장치 여러 대 가운데 고른 한 대의 번호를 컴파일할 사본에 써 넣는다. 사람이 번호를 고치다 잊으면 일곱 대가 모두 1번이 된다.
+ * 작업 공간의 파일은 그대로 둔다. 번호 자리가 없는 코드면 numbered가 false다(그대로 컴파일한다)
+ */
+export function withUnitNumber<T extends { name: string; content: string }>(files: T[], unit: Pick<DesignUnit, "count" | "instances"> | null | undefined, instance: string | null | undefined): { files: T[]; numbered: boolean | null } {
+  const at = unit && unit.count > 1 && instance ? unit.instances.findIndex((i) => i.id === instance) : -1;
+  if (at < 0) return { files, numbered: null };
+  const line = /^([ \t]*#[ \t]*define[ \t]+UNIT_INDEX[ \t]+)\d+.*$/m;
+  if (!files.some((f) => line.test(f.content))) return { files, numbered: false };
+  return { files: files.map((f) => line.test(f.content) ? { ...f, content: f.content.replace(line, `$1${at}`) } : f), numbered: true };
+}
+
 // ─── 장치 사이 연결 검사 ──────────────────────────────────────────────
 
 const refOf = (member: string) => member.split(".")[0];

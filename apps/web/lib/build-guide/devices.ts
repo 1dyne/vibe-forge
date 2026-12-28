@@ -1,5 +1,5 @@
 import type { AssemblyStep, LocalProject } from "../project-types";
-import { firmwareOf } from "../firmware-notes";
+import { firmwareOf, type FlashRecord } from "../firmware-notes";
 import { unitsOf, WIRED, type DesignUnit } from "../units";
 import type { GuideStep } from "./types";
 
@@ -76,3 +76,9 @@ export function flashedAt(project: Pick<LocalProject, "firmware">, stepId: strin
 }
 /** 이 단계의 장치에 올린 기록이 있는가(코드 올리기 말고 다른 단계를 물을 때) */
 export const deviceFlashed = (project: Pick<LocalProject, "firmware">, step: Pick<GuideStep, "id">): boolean => !!deviceOf(step.id).unitId && flashedAt(project, step.id);
+
+/** 이 화면에서 방금 올렸고 아직 됐는지 답하지 않은 것. 하루가 지난 것과 답한 것(seen)은 묻지 않는다 */
+export function freshFlash(project: Pick<LocalProject, "firmware">, seen: string | null, now = Date.now()): FlashRecord | null {
+  const last = firmwareOf(project as LocalProject).flashes.at(-1);
+  return last?.ok && last.method === "web" && last.id !== seen && now - Date.parse(last.at) < 86_400_000 ? last : null;
+}

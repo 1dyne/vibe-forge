@@ -551,3 +551,15 @@
 .forge-app .tab-body.side-shut:not(.no-tabs) .chat-scroll,.forge-app .tab-body.side-shut:not(.no-tabs) .composer-area{width:100%;max-width:860px;margin-left:auto;margin-right:auto;align-self:center}
 /* 올리기가 막혔을 때 할 일 */
 .upload-fix{margin:0;padding-left:20px;display:grid;gap:6px;font-size:15px;line-height:1.5}
+
+/* 코드 올리기: 무엇을 어디에. 올린 결과 */
+.upload-what{margin:0;display:grid;gap:6px;padding:10px 12px;border-radius:12px;background:var(--soft)}
+.upload-what>div{display:grid;grid-template-columns:72px 1fr;align-items:baseline;gap:8px}
+.upload-what dt{font-size:12.5px;color:var(--muted)}
+.upload-what dd{margin:0;font-size:16px;min-width:0;overflow-wrap:anywhere}
+.upload-what small{margin-left:6px;font-size:12.5px;color:var(--muted)}
+.upload-pick{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
+.upload-pick select{flex:1;min-width:0;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:15px}
+.upload-result{border-color:#9DD2C8}
+.upload-look b{font-size:13.5px}.upload-look ul{margin:4px 0 0;padding-left:18px;display:grid;gap:3px;font-size:14px}.upload-look.is-bad{color:var(--muted)}
+[data-build-guide]{width:100%}

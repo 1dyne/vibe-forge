@@ -19,7 +19,14 @@ type SerialApi = { requestPort(options?: { filters?: Array<{ usbVendorId: number
 
 export type FlashPart = { name: string; offset: number; data: Uint8Array };
 export type FlashProgress = { part: number; parts: number; percent: number };
-export type Flasher = (port: WebSerialPort, parts: FlashPart[], hooks: { progress: (p: FlashProgress) => void; log: (line: string) => void }) => Promise<{ chip: string }>;
+export type Flasher = (port: WebSerialPort, parts: FlashPart[], hooks: { progress: (p: FlashProgress) => void; log: (line: string) => void; /** 이 파일이 맞는 칩(lib/firmware-shared.ts의 chip). 다른 칩이면 쓰기 전에 멈춘다 */ expectChip?: string }) => Promise<{ chip: string }>;
+
+/** 칩 이름 비교: 'ESP32-S3'와 'esp32s3'는 같다. 기대하는 칩을 모르면 막지 않는다 */
+export const chipMatches = (expected: string | null | undefined, found: string): boolean => {
+  const plain = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return !expected || !plain(expected).startsWith("esp32") || plain(expected) === plain(found);
+};
+export const wrongChip = (expected: string, found: string) => new Error(`wrong chip: expected ${expected}, found ${found}`);
 
 export function serialApi(): SerialApi | null {
   if (typeof navigator === "undefined") return null;
@@ -34,11 +41,11 @@ export function isMobile(): boolean {
 }
 
 /** 브라우저가 띄우는 포트 선택 창. 사람이 고르지 않고 닫으면 null */
-export async function pickPort(): Promise<WebSerialPort | null> {
+export async function pickPort({ ask = false }: { /** 장치가 여럿이면 늘 고르게 한다: 앞서 쓴 보드에 조용히 올리면 다른 보드의 코드가 들어간다 */ ask?: boolean } = {}): Promise<WebSerialPort | null> {
   const api = serialApi();
   if (!api) return null;
   // 앞서 허락해 둔 보드가 하나뿐이면 묻지 않고 그 보드를 쓴다
-  try { const known = await (api as unknown as { getPorts?: () => Promise<WebSerialPort[]> }).getPorts?.(); if (known?.length === 1) return known[0]; } catch { /* 고르는 창으로 간다 */ }
+  if (!ask) try { const known = await (api as unknown as { getPorts?: () => Promise<WebSerialPort[]> }).getPorts?.(); if (known?.length === 1) return known[0]; } catch { /* 고르는 창으로 간다 */ }
   try { return await api.requestPort(); } catch { return null; }
 }
 
@@ -49,6 +56,9 @@ const esptoolFlasher: Flasher = async (port, parts, hooks) => {
   const loader = new ESPLoader({ transport, baudrate: 460800, romBaudrate: 115200, terminal });
   try {
     const chip = await loader.main();
+    // 수신기 코드를 포드에 올리는 일이 없게, 한 바이트도 쓰기 전에 꽂힌 보드의 칩을 본다
+    const found = (loader.chip as { CHIP_NAME?: string } | undefined)?.CHIP_NAME ?? "";
+    if (found && hooks.expectChip && !chipMatches(hooks.expectChip, found)) { await loader.after("hard_reset").catch(() => {}); throw wrongChip(hooks.expectChip, found); }
     await loader.writeFlash({
       fileArray: parts.map((p) => ({ data: p.data, address: p.offset })),
       flashMode: "keep", flashFreq: "keep", flashSize: "keep", eraseAll: false, compress: true,

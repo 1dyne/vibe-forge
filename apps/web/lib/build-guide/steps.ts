@@ -21,6 +21,7 @@ import { pinPlace, partKind, printedPin, servoPlugs, jackPlug, usbName, voltsOf 
 import { settle } from "./settle";
 import { baseId, deviceProject, guideOwners, perDevice } from "./devices";
 import { EXTERNAL_LABEL, isWireless, type DesignUnit } from "../units";
+import { boardCatalogId, boardFlashFor } from "../firmware-shared";
 import { isRadio } from "../contract-kinds";
 import { bodyLayout, frontSign, HALF_WORD, holeName, type BodyLayout, type BodyPart } from "./body-layout";
 import { bodyOrderProblems, leavesLoose, poweredWork, type BodyOrderCode } from "./body-order";
@@ -1696,7 +1697,7 @@ function deviceSteps(project: P, devices: DesignUnit[], jobs: PrintJob[], printW
     const cells = batteryLeft.map((s) => at(s));
     if (cells.length && !cells[0].action.startsWith("먼저 USB를 뽑아요")) { const head = cells[0]; head.lines = ["먼저 USB를 뽑아요.", ...(head.lines ?? [head.action])]; head.action = head.lines[0]; }
     // 코드 올리기: 같은 것이 여러 대면 한 대마다 번호가 다르다
-    for (const s of bench) if (s.kind === "flash" && many) numberFlash(s, unit, 0);
+    for (const s of bench) if (s.kind === "flash" && many) numberFlash(s, unit, 0, project);
     const work = [...bench, ...joined, ...cells];
     if (prepare) {
       const kit = at(prepare); kit.parts = uniqueParts(work).length ? uniqueParts([...work, { ...prepare, parts: all.map((c) => part(c.ref, prepare.parts.find((p) => p.ref === c.ref)?.name ?? work.flatMap((s) => s.parts).find((p) => p.ref === c.ref)?.name ?? namer(all).partName(c.ref))) }]) : prepare.parts;
@@ -1718,7 +1719,7 @@ function deviceSteps(project: P, devices: DesignUnit[], jobs: PrintJob[], printW
         doneLook: "합선이 없고, 보드 불이 켜져요.", mistake: "겉모습이 같아 섞이기 쉬워요. 만들자마자 번호를 붙여요.", safety: solders ? [{ domain: "heat", line: SAFETY_LINE.solder }] : []
       }), tagN, who));
       const flash = drawn.steps.find((s) => s.kind === "flash");
-      if (flash) { const f = tagStep(structuredClone(flash), tagN, who); numberFlash(f, unit, i); f.minutes = 4; f.phase = "bench"; more.push(f); }
+      if (flash) { const f = tagStep(structuredClone(flash), tagN, who); numberFlash(f, unit, i, project); f.minutes = 4; f.phase = "bench"; more.push(f); }
       if (cellWork.length) more.push(tagStep(step({
         id: "battery", kind: cellWork.some((s) => s.kind === "solder") ? "solder" : "wire", phase: "bench", origin: "circuit", title: "전지 잇기", action: "먼저 USB를 뽑아요.",
         lines: ["먼저 USB를 뽑아요.", ctx.hasMeter ? "멀티미터를 직류 전압(V⎓)에 맞추고 빨간 리드는 전지 빨간 선에, 검은 리드는 검은 선에 대요. 숫자 앞에 −가 없어야 해요." : "전지의 빨간 선이 + 쪽으로 가는지 봐요.", ...wireLines(cellWork, unit.boardRef)],
@@ -1766,8 +1767,10 @@ function deviceSteps(project: P, devices: DesignUnit[], jobs: PrintJob[], printW
 /** 장치 이름에서 괄호 안의 별명을 뗀다 */
 const plainUnit = (name: string) => name.replace(/\s*\([^)]*\)/g, "").trim() || name;
 /** 같은 장치 여러 대 가운데 i번째 것의 코드 올리기: 올리기 전에 번호부터 맞춘다 */
-function numberFlash(s: GuideStep, unit: DesignUnit, i: number): void {
+function numberFlash(s: GuideStep, unit: DesignUnit, i: number, project: Pick<LocalProject, "build">): void {
   const label = unit.instances[i]?.label ?? `${i + 1}번`, lines = s.lines ?? [s.action];
+  // 화면에서 바로 올리는 보드는 달그락이 번호를 넣어 컴파일한다: 사람이 파일을 고칠 일이 없다
+  if (boardFlashFor(boardCatalogId(project, unit.id))?.browserFlash) { s.title = "코드 올리기"; s.mistake = `${label}만 꽂아요. 다른 것이 꽂혀 있으면 번호가 바뀌어요.`; return; }
   s.title = "코드 올리기"; s.lines = [...lines.slice(0, -1), `코드의 번호를 '${label}'에 맞춰요. 파일 'unit_config.h'의 UNIT_INDEX를 ${i}으로 적어요.`.replace(/(\d)으로 적어요/, (_m, d: string) => `${josaNumber(d)} 적어요`), lines.at(-1)!]; s.action = s.lines[0];
   s.mistake = "번호가 같으면 두 대가 한 대로 보여요.";
 }

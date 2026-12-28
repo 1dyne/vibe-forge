@@ -23,7 +23,7 @@ export function uploadTrouble(error: unknown, board?: Pick<BoardFlash, "boardNam
   const again = "'다시 올리기'를 눌러요.";
   if (kind === "port_busy") return { kind, raw, title: "다른 곳에서 보드를 쓰고 있어요", steps: ["보드를 연 다른 탭이나 프로그램을 닫아요.", "케이블을 뽑았다 다시 꽂아요.", again] };
   if (kind === "port_gone") return { kind, raw, title: "보드와 연결이 끊겼어요", steps: ["케이블을 뽑았다 끝까지 다시 꽂아요.", again] };
-  if (kind === "wrong_board") return { kind, raw, title: "다른 보드가 꽂혀 있어요", steps: [`${board?.boardName ?? "올릴 보드"}만 꽂아요.`, again] };
+  if (kind === "wrong_board") return { kind, raw, title: "다른 보드를 골랐어요. 아무것도 안 올렸어요", steps: [`${board?.boardName ?? "올릴 보드"}만 꽂아요.`, again] };
   if (kind === "no_boot") return { kind, raw, title: "보드가 대답하지 않아요", steps: [boot ?? "케이블을 뽑았다 다시 꽂아요.", again] };
   return { kind, raw, title: "올리다가 멈췄어요", steps: ["케이블을 뽑았다 다시 꽂아요.", again] };
 }

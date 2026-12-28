@@ -336,14 +336,14 @@ function CompilePane({ project, screen, unit, base, connectorOnly, onOpen, onPro
     void call(base).then((r) => { if (r.ok && r.data.project && onProject) onProject(r.data.project as LocalProject); });
   }
 
-  async function connect() { const p = await pickPort(); port.current = p; setPortReady(!!p); }
+  async function connect() { const p = await pickPort({ ask: !!unit }); port.current = p; setPortReady(!!p); }
 
   async function upload() {
     if (!port.current || !binary.current || outcome?.status !== "done" || (needInstance && !instance)) return;
     setFlash({ state: "flashing", percent: 0, error: null });
     const record = (body: Record<string, unknown>) => call(`/api/projects/${project.id}/firmware`, { action: "flash", method: "web", version: outcome.version, ...(unit ? { unitId: unit.id } : {}), ...(needInstance ? { instance } : {}), ...body }).then((r) => { if (r.ok && r.data.project && onProject) onProject(r.data.project as LocalProject); });
     try {
-      await flasher()(port.current, binary.current, { progress: (p) => setFlash((f) => ({ ...f, percent: Math.round(((p.part - 1) * 100 + p.percent) / p.parts) })), log: () => {} });
+      await flasher()(port.current, binary.current, { progress: (p) => setFlash((f) => ({ ...f, percent: Math.round(((p.part - 1) * 100 + p.percent) / p.parts) })), log: () => {}, expectChip: board?.chip });
       setFlash({ state: "done", percent: 100, error: null });
       const app = binary.current.find((b) => b.offset >= 0x10000) ?? binary.current.at(-1)!;
       await record({ ok: true, sha256: await sha256Hex(app.data) });

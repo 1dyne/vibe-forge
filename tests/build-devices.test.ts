@@ -64,7 +64,10 @@ describe("장치마다 따로 만드는 순서", () => {
   it("같은 장치 세 대는 한 대를 끝낸 뒤 나머지를 한 대씩, 저마다 다른 번호로 코드를 올린다", () => {
     const flashes = list.filter((s) => s.kind === "flash").map((s) => s.id);
     expect(flashes.sort()).toEqual(["flash@hub", "flash@node#1", "flash@node#2", "flash@node#3"]);
-    expect(list.filter((s) => s.kind === "flash" && s.unit?.id === "node").map((s) => /UNIT_INDEX를 (\d)/.exec(words(s))?.[1])).toEqual(["0", "1", "2"]);
+    // 화면에서 올리는 보드는 달그락이 번호를 넣는다(which-firmware.test.ts): 파일을 고치라고 하지 않고, 어느 한 대만 꽂는지 말한다
+    const node = list.filter((s) => s.kind === "flash" && s.unit?.id === "node");
+    expect(node.map(words).join(" ")).not.toContain("UNIT_INDEX");
+    expect(new Set(node.map((s) => s.mistake)).size).toBe(3);
     expect(list.filter((s) => baseId(s.id) === "again").map((s) => s.unit?.instance)).toEqual(["2", "3"]);
     expect(new Set(list.map((s) => s.id)).size).toBe(list.length);
   });
