@@ -1,3 +1,4 @@
+import { looksLinuxBoard } from "./linux-device";
 import { z } from "zod";
 import { MAX_LINKS, MAX_LOOP_STEPS, MAX_NETS, MAX_UNIT_COUNT, MAX_UNIT_PARTS, MAX_UNIT_PINS, MAX_UNITS } from "./limits";
 import { codeFilename, codeLang, knownRole, pinRole, platformId } from "./firmware-kinds";
@@ -139,7 +140,7 @@ export const linkJsonSchema = {
 export function platformFor(board: string, requested?: FirmwarePlatform): FirmwarePlatform {
   if (requested) return platformId(requested);
   if (/pico|피코/i.test(board)) return "micropython";
-  if (/raspberry\s*pi|라즈베리\s*파이|pi\s*zero|pi\s*[345]/i.test(board)) return "linux";
+  if (/raspberry\s*pi|라즈베리\s*파이|pi\s*zero|pi\s*[345]/i.test(board) || looksLinuxBoard(board)) return "linux";
   // 이름만으로 모르면 부품 카드에 적힌 플랫폼을 따른다 (예: "Zero 2 WH" → linux)
   const fromCard = boardCardByName(board)?.board?.platform;
   if (fromCard) return fromCard;

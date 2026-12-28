@@ -4,7 +4,7 @@
 
 const key = (raw: string) => raw.toLowerCase().replace(/[^a-z0-9가-힣+]/g, "");
 
-const PLATFORM_ALIAS: Record<string, string> = { arduino: "arduino", arduinoide: "arduino", micropython: "micropython", linux: "linux", raspberrypios: "linux" };
+const PLATFORM_ALIAS: Record<string, string> = { arduino: "arduino", arduinoide: "arduino", micropython: "micropython", linux: "linux", raspberrypios: "linux", ubuntu: "linux", debian: "linux", armbian: "linux", jetpack: "linux", 리눅스: "linux" };
 export const platformId = (raw: string): string => PLATFORM_ALIAS[key(raw)] ?? raw.trim();
 export const knownPlatform = (platform: string): boolean => platform === "arduino" || platform === "micropython" || platform === "linux";
 /** 화면과 글에 쓰는 이름 */

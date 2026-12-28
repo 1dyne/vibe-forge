@@ -8,6 +8,11 @@ import type { LocalProject } from "./project-types";
 
 type P = Partial<Pick<LocalProject, "name" | "idea" | "build" | "buildPlan" | "assembly" | "codeSpace" | "workspaceFiles" | "scope">>;
 
+/** 라즈베리 파이(피코 말고)인가. 운영체제 넣기와 인터페이스 켜기의 명령을 달그락이 확인한 보드는 이것뿐이다 */
+export const isRaspberryPi = (board: string): boolean => !/pico|피코|orange|banana|오렌지|바나나|radxa|rock\s*pi|jetson|beagle|odroid/i.test(board) && /raspberry|라즈베리|파이\s*(제로|[345])|\bpi\s*(zero|[345])\b|\bzero\s*2\b/i.test(board);
+/** 이름만 봐도 리눅스가 도는 보드·작은 컴퓨터인가 */
+export const looksLinuxBoard = (board: string): boolean => /jetson|젯슨|orange\s*pi|오렌지\s*파이|banana\s*pi|바나나\s*파이|radxa|rock\s*(pi|[345])\b|beagle\s*(bone|play|y)|비글|odroid|오드로이드|lattepanda|라떼\s*판다|미니\s*pc|mini\s*pc|\bn100\b|intel\s*nuc|raspberry\s*pi\s*os|coral\s*dev/i.test(board);
+
 const LAN = /랜\s*(선|케이블)|이더넷|ethernet|\blan\b|\brj-?45\b|\bcat\s*\.?\s*[5-8]/i;
 /** 랜 케이블 같은 부품 이름인가 */
 export const isLanCable = (name: string) => LAN.test(name) && !/허브|스위치|공유기|모듈|카드|wi-?fi|와이파이/i.test(name);
