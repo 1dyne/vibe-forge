@@ -2,6 +2,8 @@
 //  1. 외형 기록의 몸체: 껍데기·뚜껑을 실제로 깎아(manifold) 그 메시를 잰다. 구멍과 둥근 모서리가 반영된다.
 //  2. 몸체가 사람이 올린 외형 파일이면 그 파일을 잰다.
 //  3. 하우징 계획이 따로 만든 조각(두 쪽 껍데기)이 있고 외형 기록이 옛 자리에서 읽어 온 어림이면, 그 조각을 잰다.
+import { designFiles } from "../body/service";
+import { madeByShape, wholeByShape } from "../body/plan";
 import { wholePieces } from "../housing-body";
 import { plannedPrintHours } from "../print-time";
 import { parseStl } from "@dalgeurak/print-check";
@@ -55,7 +57,7 @@ export async function projectShape(project: LocalProject): Promise<ProjectShape>
   const regions = project.housing?.regions ?? [];
   const printed = regions.length ? regions.some((r) => isPrint(r.method)) : project.buildPlan?.fabrication.needs3DPrint !== false;
 
-  for (const body of printed ? record?.bodies ?? [] : []) {
+  for (const body of printed && !wholeByShape(project) ? record?.bodies ?? [] : []) {
     if (!body.printable) continue;
     if (body.shell.kind === "mesh") {
       try {
@@ -69,10 +71,10 @@ export async function projectShape(project: LocalProject): Promise<ProjectShape>
   }
 
   // 하우징 계획이 낸 두 쪽 껍데기: 외형 기록을 따로 저장하지 않은 프로젝트에서는 이것이 실제로 뽑을 파일이다
-  if (source !== "record" && project.housing && project.productForm) {
+  if (source !== "record" && project.housing && project.productForm && !wholeByShape(project)) {
     const regionFacts: PrintFact[] = []; let some = false;
     for (const region of project.housing.regions) {
-      if (!isPrint(region.method)) continue;
+      if (!isPrint(region.method) || madeByShape(project, region)) continue;
       try {
         const built = await buildRegion(project, region.id);
         const pieces = built?.pieces ?? (hasLinkedUpload(region.id, project.uploads) ? [] : [{ piece: "body", label: "", stl: new TextEncoder().encode(regionStl(region, project.productForm)) }]); some ||= !!built;
@@ -81,6 +83,9 @@ export async function projectShape(project: LocalProject): Promise<ProjectShape>
     }
     if (some && regionFacts.length) facts.splice(0, facts.length, ...regionFacts);
   }
+
+  // 대장이 직접 만든 조각: 뽑을 파일 그대로 잰다
+  if (project.bodyDesign) try { for (const p of await designFiles(project)) { const m = measureStl(p.bed); if (m) facts.push(printFact({ id: `body:${p.id}`, bodyId: record?.bodies[0]?.id ?? "body", name: project.bodyDesign.pieces.find((x) => x.id === p.id)?.name ?? p.id, source: "mesh", measure: m })); } } catch { /* 만들지 못한 조각은 출력 정보가 없다 */ }
 
   // 하우징 계획에 출력 시간이 있으면 그것이 한 가지 답이다(준비하기·상상하기·만들기가 같은 숫자를 말한다). 조각마다의 시간은 어림의 비율로 나눈다
   const planned = plannedPrintHours(project.housing), rough = facts.reduce((n, f) => n + f.minutes.mid, 0);

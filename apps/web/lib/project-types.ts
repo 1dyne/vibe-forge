@@ -125,6 +125,8 @@ export type LocalProject = {
   cart?: import("./cart-jobs").CartBook;
   // 정밀 목업: 하우징 부위와 실측 부품을 실제 치수로 놓고 서버가 겹침·틈을 잰다. mockup.ts
   preciseMockup?: import("./mockup").MockupSpec;
+  /** 대장이 직접 만든 몸체 모양. 있으면 도형에서 저절로 만들던 조각을 대신한다. lib/body */
+  bodyDesign?: import("./body/types").BodyDesign;
   /** 외형 기록: 몸체마다 실제 치수와 안 부품 자리. 목업·정밀 목업·출력 정보·조립 가이드가 이것을 읽는다. lib/shape/record.ts */
   shapeRecord?: import("./shape/record").ShapeRecord;
   /** ID 초안과 사람이 마무리할 길 */

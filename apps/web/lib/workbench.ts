@@ -18,6 +18,7 @@ import { fabricationBlockers, housingDecideMarkdown } from "./housing-fit";
 import { attributionText, referenceMarkdown } from "./reference-build/core";
 import { generatedCredit } from "./shape3d";
 import { uploadsMarkdown } from "./uploads/markdown";
+import { bodyItems, wholeByShape } from "./body/plan";
 import { DOC_ITEM_ID, designDocMarkdown, hasDesignData } from "./design-doc";
 import { CONCEPT_ITEM_ID, conceptMarkdown } from "./concept";
 
@@ -31,7 +32,7 @@ export type WorkbenchItem = {
   mimeType: string;
   content: string;
   /** 내려받을 때 서버가 만들어 내는 파일(출력용 STL). content에는 바뀜을 알아보는 원본만 든다 */
-  generate?: { kind: "mockup-stl"; partId: string } | { kind: "housing-solid"; regionId: string; piece: string } | { kind: "unfold"; regionId: string; format: "svg" | "pdf" };
+  generate?: { kind: "body-piece"; pieceId: string } | { kind: "mockup-stl"; partId: string } | { kind: "housing-solid"; regionId: string; piece: string } | { kind: "unfold"; regionId: string; format: "svg" | "pdf" };
 };
 
 function escapeHtml(value: string) {
@@ -84,7 +85,8 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
   if (project.concepts?.length) items.push({ id: CONCEPT_ITEM_ID, filename: `${stem}-스케치.md`, kind: "concept", mimeType: "text/markdown; charset=utf-8", content: `${conceptMarkdown(project.name, project.concepts)}\n<!-- ${project.concepts.map((c) => `${c.id}@${c.createdAt}`).join(" ")} -->\n` });
   const mockup = currentMockup(project);
   if (mockup) items.push({ id: "document:mockup", filename: `${stem}-정밀목업.json`, kind: "mockup", mimeType: "application/json; charset=utf-8", content: JSON.stringify(mockup, null, 2) });
-  if (mockup && opts.files && gateOpen && housingParts(mockup).length) {
+  if (opts.files && gateOpen) for (const f of bodyItems(project)) items.push({ ...f, kind: "file" });
+  if (mockup && opts.files && gateOpen && !wholeByShape(project) && housingParts(mockup).length) {
     const spec = mockup;
     for (const part of housingParts(spec)) items.push({ id: `mockup:${part.id}:stl`, filename: `${stem}-${part.name}-출력용.stl`, kind: "file", mimeType: "model/stl", content: JSON.stringify({ solids: part.solids, cuts: part.cuts ?? [] }), generate: { kind: "mockup-stl", partId: part.id } });
     items.push({ id: "mockup:scad", filename: `${stem}-하우징.scad`, kind: "file", mimeType: "text/plain; charset=utf-8", content: mockupScad(spec) }, { id: "mockup:cadquery", filename: `${stem}-하우징-cadquery.py`, kind: "file", mimeType: "text/plain; charset=utf-8", content: mockupCadQuery(spec) });
@@ -131,7 +133,7 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
   if (project.uploads?.length || project.referenceBuild || project.productForm || project.housing) items.push({ id: "document:uploads", filename: `${stem}-외형파일.md`, kind: "uploads", mimeType: "text/markdown; charset=utf-8", content: uploadsMarkdown(project) });
   if (project.buildPlan) items.push(...[{ id: "document:plan", filename: `${stem}-설계도.html`, kind: "plan", mimeType: "text/html; charset=utf-8", content: planDocument(project.name, project.buildPlan, projectNumbers(project), stickerHtml(provisionalReasons(project))) }] as Draft[]);
   items.push(...(project.build?.artifacts ?? [])
-    .filter(a => a.kind !== "cad" || (Boolean(workflow.circuitApprovedAt) && gateOpen))
+    .filter(a => a.kind !== "cad" || (Boolean(workflow.circuitApprovedAt) && gateOpen && !wholeByShape(project)))
     .map(a => ({ id: `artifact:${a.id}`, filename: a.filename, kind: a.kind, mimeType: a.mimeType, content: a.content })));
   // 장치별 파일: 리눅스 장치의 설정 묶음(운영체제 준비·첫 설정 스크립트·자동 실행 서비스·원격 접속 점검표·프로그램 시작 코드)과 장치 쌍의 데이터 약속 코드. lib/units-linux.ts
   for (const f of unitFiles(project)) items.push({ id: f.id, filename: f.filename, kind: "file", mimeType: f.mimeType, content: f.content });

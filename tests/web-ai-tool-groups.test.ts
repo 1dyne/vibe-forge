@@ -145,7 +145,8 @@ describe("묶음의 짜임", () => {
     expect(stable.text).toContain(GUIDE_PARTS.reference);
     expect(stable.text).not.toContain("가끔 쓰는 도구 묶음");
     const off = await prefixEstimate(context);
-    expect(on.total).toBeLessThan(off.total * 0.65);
+    // 0.65였다. 몸체 모양 만들기(set_body_shapes)는 늘 보여야 해서 앞부분에 두었다(docs/WEB-AI.md)
+    expect(on.total).toBeLessThan(off.total * 0.66);
   });
 });
 

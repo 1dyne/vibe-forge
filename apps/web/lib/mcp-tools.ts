@@ -80,6 +80,8 @@ import { contractFor, contractLinkNote, EXTERNAL, hasUnits, linkJsonSchema, link
 import { tools as deviceTools, GUIDE_SECTION as DEVICE_GUIDE } from "./tools/device-tools";
 import { noteDocChanges, sectionPrints } from "./design-doc";
 import { BUILD_GATED_TOOLS, analysisLine, gateMessage, gateNext, gateOpen, gateState } from "./analysis";
+import { tools as bodyTools } from "./tools/body-tools";
+import { bodyBrief, bodyStale } from "./body/plan";
 import { tools as housingTools, GUIDE_SECTION as HOUSING_FLOW_GUIDE } from "./tools/housing-tools";
 import { tools as referenceTools, GUIDE_SECTION as REFERENCE_GUIDE, referenceNext, referenceHousingStatus } from "./tools/reference-tools";
 import { referenceBrief } from "./reference-build/core";
@@ -603,7 +605,7 @@ function summarize(project: LocalProject, context: ToolContext) {
     preciseMockup: project.preciseMockup ? { spec: project.preciseMockup, report: (({ checks, ...rest }) => ({ ...rest, checks: checks.filter((c) => !c.pass) }))(checkMockup(project.preciseMockup)) } : null,
     productForm: project.productForm ?? null,
     productFormFindings: project.productForm ? checkProductForm(project.productForm) : [],
-    housing: project.housing ?? null,
+    bodyDesign: bodyBrief(project.bodyDesign, bodyStale(project)), housing: project.housing ?? null,
     // 하우징 흐름 한눈에: 임시(부품만)인지, 필요한 안쪽 치수·구멍, 세 갈래 비교, 기성품 후보 판정, 다시 확인할 것. lib/housing-fit.ts
     housingStatus: referenceHousingStatus(project, housingStatus(project)),
     provisional: provisionalReasons(project),
@@ -742,6 +744,7 @@ const FOCUS: Record<string, Pick1[]> = {
   set_purchase_status: ["sourcing"],
   set_work_board: ["board", "autoProgress"], update_work_card: ["board", "autoProgress"], record_real_world: ["board"], post_notice: ["notices"],
   set_precise_mockup: [(s) => ({ preciseMockup: s.preciseMockup ? { report: s.preciseMockup.report } : null }), "files"],
+  set_body_shapes: ["bodyDesign", "designChecks", "files"],
   set_housing_options: ["housingStatus"], record_ready_made: ["housingStatus"],
   set_housing_plan: ["housing", "housingStatus", (s) => ({ buildPlan: s.buildPlan ? { fabrication: s.buildPlan.fabrication } : null }), "designChecks", "files"],
   set_power_budget: ["power", "powerSuggestedLoads"],
@@ -2183,4 +2186,4 @@ export async function callTool(name: string, input: unknown, context: ToolContex
 // lib/tools/ 아래의 도구 묶음이 쓰는 공용 함수를 채운다.
 kit.ownedProject = ownedProject;
 kit.stored = stored;
-TOOLS.push(...knownTools, ...joTools, ...scopeTools, ...robotTools, ...conceptTools, ...shapeTools, ...assetTools, ...researchTools, ...scoutTools, ...cartTools, ...referenceTools, ...housingTools, ...revisionTools, ...verifyTools, ...buildGuideTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools, ...unitTools, ...deviceTools, ...codeTools);
+TOOLS.push(...knownTools, ...joTools, ...scopeTools, ...robotTools, ...conceptTools, ...shapeTools, ...assetTools, ...researchTools, ...scoutTools, ...cartTools, ...referenceTools, ...housingTools, ...bodyTools, ...revisionTools, ...verifyTools, ...buildGuideTools, ...fileTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools, ...unitTools, ...deviceTools, ...codeTools);

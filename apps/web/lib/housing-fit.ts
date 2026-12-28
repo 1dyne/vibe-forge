@@ -314,10 +314,11 @@ export function flagAfterRevision(p: Pick<LocalProject, "build" | "productForm" 
 // ───────────── 출력·제작으로 넘어가는 문 ─────────────
 
 /** 목업 승인과 제작 파일을 막는 이유. 비어 있으면 열려 있다. 형태가 아예 없는 예전 프로젝트는 막지 않는다 */
-export function fabricationBlockers(project: Pick<LocalProject, "productForm" | "housing">): string[] {
+export function fabricationBlockers(project: Pick<LocalProject, "productForm" | "housing" | "bodyDesign">): string[] {
   const out: string[] = [];
   const form = project.productForm;
-  if (form?.partsOnly) out.push("완성품 형태가 아직 임시(부품만)예요. 하우징을 정하고 외형을 넣어 set_product_form으로 형태를 확정해 주세요.");
+  // 모양을 직접 만들었으면 형태가 임시(부품만)여도 뽑을 모양은 정해져 있다
+  if (form?.partsOnly && !project.bodyDesign) out.push("완성품 형태가 아직 임시(부품만)예요. 하우징을 정하고 외형을 넣어 set_product_form으로 형태를 확정해 주세요.");
   if (form?.recheck) out.push(`완성품 형태에 다시 확인할 것이 ${form.recheck.reasons.length}개 있어요: ${form.recheck.reasons.slice(0, 3).map((r) => r.message).join(" / ")}`);
   if (project.housing?.recheck) out.push(`하우징 계획에 다시 확인할 것이 ${project.housing.recheck.reasons.length}개 있어요: ${project.housing.recheck.reasons.slice(0, 3).map((r) => r.message).join(" / ")}`);
   return out;

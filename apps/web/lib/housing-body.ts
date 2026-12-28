@@ -4,6 +4,7 @@ import { pinsDown, PLUG_ROOM, weightsOf } from "./build-guide/settle";
 import { shapeBox, type Box3 } from "./housing-geom";
 import { isPrint, printToleranceOf, shellSpec, type SolidFile } from "./housing-make";
 import { josa } from "./josa";
+import { madeByShape } from "./body/plan";
 import type { HousingRegion, LocalProject } from "./project-types";
 
 // 조립하는 몸체(로봇처럼 부위가 여럿이고 서보가 드는 것)의 출력물에 실제로 무엇을 내는지 정하는 한 곳.
@@ -60,16 +61,16 @@ function spread(all: V[], n: number, [u, v]: [Axis, Axis], box: Box3): V[] {
   return out;
 }
 const countOf = (detail?: string) => Number(/나사\s*(\d+)\s*개/.exec(detail ?? "")?.[1] ?? 4);
-const cache = new WeakMap<object, WeakMap<object, { build: unknown; uploads: unknown; workflow: unknown; shape: BodyShape | null }>>();
+const cache = new WeakMap<object, WeakMap<object, { build: unknown; uploads: unknown; workflow: unknown; design?: unknown; shape: BodyShape | null }>>();
 
 /** 하우징 계획과 형태가 같으면 같은 답이라 한 번만 계산한다 */
 export function bodyShape(project: P): BodyShape | null {
   const { housing, productForm: form } = project; if (!housing || !form) return null;
   const had = cache.get(housing)?.get(form);
-  if (had && had.build === project.build && had.uploads === project.uploads && had.workflow === project.workflow) return had.shape;
+  if (had && had.build === project.build && had.uploads === project.uploads && had.workflow === project.workflow && had.design === project.bodyDesign) return had.shape;
   const shape = compute(project);
   if (!cache.has(housing)) cache.set(housing, new WeakMap());
-  cache.get(housing)!.set(form, { build: project.build, uploads: project.uploads, workflow: project.workflow, shape });
+  cache.get(housing)!.set(form, { build: project.build, uploads: project.uploads, workflow: project.workflow, design: project.bodyDesign, shape });
   return shape;
 }
 
@@ -231,12 +232,12 @@ export function bodyProblems(project: P): Array<{ code: string; refs: string[]; 
   for (const p of servos) { const to = layout.carries.get(p.ref), mate = to && shape.regions.get(to.region); if (!mate || mate.kind !== "blocks" || !mate.horns.has(p.ref)) continue; const s = servoSpots(p, shapeBox(form.shape[p.shape])), path = rodBox(rod(s.k, s.horn, s.horn[s.k], s.horn[s.k] + s.up * 60, 2.8)); for (const q of layout.parts.values()) if (q.region === mate.regionId && q !== p && hits(path, q.box)) add("body-screw-blocked", [p.ref, q.ref], `${josa(q.name, "이가")} ${p.name}의 날개 나사를 넣을 길을 막아요.`, `${josa(q.name, "을를")} 어깨에서 더 멀리 옮겨요.`); }
   for (const r of shape.regions.values()) for (const m of r.missing) if (!out.some((x) => x.text.endsWith(`: ${m}.`))) add("body-feature-missing", [r.regionId], `${nameOf(r.regionId)}: ${m}.`, /구멍: |선 구멍/.test(m) && /선이 지/.test(m) ? "두 부위의 이음을 하우징 계획에 적거나, 부품을 옮겨 선이 지날 자리를 만들어요." : "부위를 키우거나 부품을 옮겨요. 그대로 두면 만들기 단계는 나사 대신 양면테이프로 고정하라고 해요.");
   // 도형에서 만들 수 없는 부위에 적힌 두 쪽·나사
-  for (const r of regions) if (!shape.regions.has(r.id) && isPrint(r.method) && !r.prepared && !(project.uploads ?? []).some((u) => u.regionId === r.id) && r.join.some((j) => j.method === "screw")) add("body-feature-missing", [r.id], `${r.name}: 상자 모양이 아니라 나사 구멍을 파일에 낼 수 없어요.`, "겉모양을 상자로 바꾸거나, 구멍이 있는 외형 파일을 올려요.");
+  for (const r of regions) if (!shape.regions.has(r.id) && isPrint(r.method) && !r.prepared && !madeByShape(project, r) && !(project.uploads ?? []).some((u) => u.regionId === r.id) && r.join.some((j) => j.method === "screw")) add("body-feature-missing", [r.id], `${r.name}: 상자 모양이 아니라 나사 구멍을 파일에 낼 수 없어요.`, "겉모양을 상자로 바꾸거나, 구멍이 있는 외형 파일을 올려요.");
   return out;
 }
 
 /** 이 부위의 출력물에 난 것을 달그락이 아는가. 올린 파일·기성품·손으로 자르는 재료는 모른다(그래서 구멍이 있다고도 없다고도 하지 않는다) */
-export const madeHere = (project: P, r: HousingRegion): boolean => isPrint(r.method) && !r.prepared && !(project.uploads ?? []).some((u) => u.regionId === r.id);
+export const madeHere = (project: P, r: HousingRegion): boolean => isPrint(r.method) && !r.prepared && !madeByShape(project, r) && !(project.uploads ?? []).some((u) => u.regionId === r.id);
 /** 두 쪽으로 나뉘어 나오는 부위인가: 계획에 두 쪽이라고 적혀 있어도 파일이 한 덩어리면 아니다 */
 export function halvesOf(project: P, layout: BodyLayout | null, r: HousingRegion): [HalfId, HalfId] | null {
   const halves = layout?.split(r) ?? null; if (!halves || !madeHere(project, r)) return halves;
@@ -249,15 +250,15 @@ export const usbOpening = (project: Pick<P, "productForm">, ref: string) => proj
 export type PrintPiece = { name: string; regionId: string; shapes: number[]; half?: HalfId };
 /** 뽑아 받을 조각의 이름과 수. 상상하기·준비하기·만들기가 모두 이 이름으로 부른다. 조립하는 몸체가 아니면 부위마다 하나 */
 export function printPieces(project: P): PrintPiece[] {
-  const shape = bodyShape(project);
-  return (project.housing?.regions ?? []).filter((r) => isPrint(r.method) && !r.prepared).flatMap((r): PrintPiece[] => {
+  const shape = bodyShape(project), own = (project.bodyDesign?.pieces ?? []).map((p): PrintPiece => ({ name: p.name, regionId: p.regionId ?? "", shapes: [] }));
+  return [...own, ...(project.housing?.regions ?? []).filter((r) => isPrint(r.method) && !r.prepared && !madeByShape(project, r)).flatMap((r): PrintPiece[] => {
     const made = shape?.regions.get(r.id); if (!made) return [{ name: r.name, regionId: r.id, shapes: r.shapeRefs }];
     return made.pieces.map((p) => ({ name: made.kind === "halves" ? `${r.name} ${p.label}` : made.kind === "blocks" ? p.label : r.name, regionId: r.id, shapes: p.shapes, ...(p.half ? { half: p.half } : {}) }));
-  });
+  })];
 }
 /** 앞뒤 두 쪽을 한 덩어리로 묶은 조각(치수 그림용). 조립하는 몸체가 아니면 빈 목록 */
 export function wholePieces(project: P): Array<{ name: string; shapes: number[] }> {
   if (!bodyShape(project)) return [];
   const regions = project.housing?.regions ?? [], seen = new Set<string>();
-  return printPieces(project).filter((p) => !p.half || (!seen.has(p.regionId) && !!seen.add(p.regionId))).map((p) => ({ name: p.half ? regionName(regions, p.regionId) : p.name, shapes: p.shapes }));
+  return printPieces(project).filter((p) => p.shapes.length).filter((p) => !p.half || (!seen.has(p.regionId) && !!seen.add(p.regionId))).map((p) => ({ name: p.half ? regionName(regions, p.regionId) : p.name, shapes: p.shapes }));
 }

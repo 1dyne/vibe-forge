@@ -6,6 +6,7 @@ import { workbenchItems } from "../../../../../../lib/workbench";
 import { partStl } from "../../../../../../lib/mockup-stl";
 import { buildRegion, SolidError } from "../../../../../../lib/housing-solid";
 import { unfoldFile } from "../../../../../../lib/housing-unfold-pdf";
+import { designFiles } from "../../../../../../lib/body/service";
 import { SETUP_FILE, setupItemId } from "../../../../../../lib/linux-device";
 import { deviceSetup } from "../../../../../../lib/device-setup";
 import { unitsOf } from "../../../../../../lib/units";
@@ -20,7 +21,7 @@ async function handleGET(request: NextRequest, context: { params: Promise<{ id: 
   if (found && unit) return new Response(await deviceSetup(found, unit), { headers: { "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${SETUP_FILE}"`, "cache-control": "private, no-store", "x-content-type-options": "nosniff" } });
   const item = workbenchItems(viewer && canAccess(viewer, found) ? found : null, { files: true }).find(i => i.id === itemId);
   // 제작 파일이 막혀 있으면 '없다'가 아니라 왜 막혔는지와 다음 할 일을 말한다
-  if (!item && viewer && found && canAccess(viewer, found) && /^(housing:|mockup:|artifact:)/.test(itemId) && fabricationBlockers(found).length) return Response.json({ error: `제작 파일은 아직 받을 수 없어요. ${fabricationBlockers(found).join(" ")} ${fabricationNext(found)}` }, { status: 409 });
+  if (!item && viewer && found && canAccess(viewer, found) && /^(housing:|body:|mockup:|artifact:)/.test(itemId) && fabricationBlockers(found).length) return Response.json({ error: `제작 파일은 아직 받을 수 없어요. ${fabricationBlockers(found).join(" ")} ${fabricationNext(found)}` }, { status: 409 });
   if (!item) return Response.json({ error: "작업물을 찾을 수 없습니다." }, { status: 404 });
   // ?name= 으로 통일된 이름을 주면 그 이름으로 내려받는다. 경로 문자와 제어 문자는 뺀다. 확장자는 원래 것을 지킨다.
   const asked = (request.nextUrl.searchParams.get("name") ?? "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "").slice(0, 120);
@@ -34,6 +35,15 @@ async function handleGET(request: NextRequest, context: { params: Promise<{ id: 
     if (!part) return Response.json({ error: "작업물을 찾을 수 없습니다." }, { status: 404 });
     try { body = (await partStl(part, { place: request.nextUrl.searchParams.get("place") === "model" ? "model" : "bed" })).stl as unknown as BodyInit; }
     catch { return Response.json({ error: "이 부위는 출력 파일로 만들지 못했어요. 목업의 도형을 확인해주세요." }, { status: 422 }); }
+  }
+  if (item.generate?.kind === "body-piece" && found) {
+    // 대장이 직접 만든 모양: 저장된 글에서 다시 만든다. place=model이면 조립한 자리 그대로
+    const want = item.generate.pieceId;
+    try {
+      const piece = (await designFiles(found)).find((p) => p.id === want);
+      if (!piece) return Response.json({ error: "작업물을 찾을 수 없습니다." }, { status: 404 });
+      body = piece[request.nextUrl.searchParams.get("place") === "model" ? "model" : "bed"] as unknown as BodyInit;
+    } catch (error) { console.error("body piece failed", error); return Response.json({ error: "이 조각은 파일로 만들지 못했어요. 달그락에게 모양을 다시 봐 달라고 해 주세요." }, { status: 422 }); }
   }
   if (item.generate?.kind === "housing-solid" && found) {
     // 틀·속 빈 껍데기: 도형에서 바로 깎아 만든다. 값이 모자라면 무엇을 정해야 하는지 말한다
