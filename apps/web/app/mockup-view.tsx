@@ -122,7 +122,8 @@ export function Stage({ record, failed, selected, mode, amount, spin, reference,
       const trash: Array<{ dispose: () => void }> = [];
       const keep = <X extends { dispose: () => void }>(x: X) => { trash.push(x); return x; };
       const toV = (x: number, y: number, z: number) => new three.Vector3(x, z, y);
-      const camera = new three.PerspectiveCamera(32, el.clientWidth / Math.max(1, el.clientHeight), 1, 20000);
+      // 접혀 있을 때(크기 0) 지으면 카메라 값이 깨져 다시 펴도 그리지 못한다: 1로 시작하고, 펴지면 아래에서 맞춘다
+      const camera = new three.PerspectiveCamera(32, el.clientWidth / Math.max(1, el.clientHeight) || 1, 1, 20000);
       const controls = new OrbitControls(camera, renderer.domElement);
       const dropWheel = pageFirstWheel(el, renderer.domElement);
       controls.enableDamping = true; controls.dampingFactor = 0.08; controls.autoRotateSpeed = 1.6; controls.maxPolarAngle = Math.PI * 0.495;
