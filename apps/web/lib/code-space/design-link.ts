@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { contractHeader, contractTs } from "../contract";
 import { boardCatalogId, boardFlashFor, detectVersion, sketchFor } from "../firmware-flash";
 import type { FirmwarePlatform, LocalProject, PinAssignment } from "../project-types";
-import { EXTERNAL, UPLOAD_LABEL, contractFor, hasUnits, instanceConfig, linksOf, unitsOf, type DesignUnit } from "../units";
+import { UPLOAD_LABEL, contractFor, hasUnits, instanceConfig, linksOf, unitsOf, type DesignUnit } from "../units";
 import { unitFiles } from "../units-linux";
 import { workflowFor } from "../workflow";
 import { CodeError, getFile, writeFile } from "./ops";
@@ -164,7 +164,7 @@ export function generatedFiles(project: LocalProject, scope: CodeScope): Generat
   }
   // 앱(컴퓨터·휴대폰)과 주고받는 프로젝트 약속: 바깥과 이어진 아두이노 장치의 폴더에 넣는다(그 쌍의 약속을 따로 정했으면 그쪽이 이긴다)
   if (project.dataContract && unit.platform === "arduino") {
-    const outward = linksOf(project.build?.blueprint).some((l) => l.from === unit.id && (EXTERNAL as readonly string[]).includes(l.to) && !contractFor(project, [l.from, l.to]));
+    const outward = linksOf(project.build?.blueprint).some((l) => l.from === unit.id && !unitsOf(project.build?.blueprint).some((u) => u.id === l.to) && !contractFor(project, [l.from, l.to]));
     if (outward) out.push({ path: `${dir}contract.h`, content: contractHeader(project.dataContract, { name: `${project.name} · ${unit.name}` }), note: `앱과의 데이터 약속에서 만든 메시지 형식 (${unit.name})`, kind: "contract" });
   }
   const config = instanceConfig(unit);

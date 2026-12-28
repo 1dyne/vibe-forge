@@ -173,6 +173,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
       } else if (input.action === "contract_check") {
         if (!p.dataContract) throw new Error("데이터 약속이 아직 없어요.");
         const r = validateLog(p.dataContract, input.lines, { dir: input.source === "device_log" ? "device_to_app" : "app_to_device", ignoreNoise: true });
+        if (r.unchecked) throw new Error("이 형식은 달그락이 읽지 못해서 검사하지 않았어요.");
         const problems = [...r.results.filter((x) => !x.ok).map((x) => `"${x.line}": ${x.errors.join(", ")}`), ...r.missing.map((m) => `${m} 메시지가 한 번도 안 나왔어요`)];
         p.dataContract.runs = [...p.dataContract.runs, { id: randomUUID(), at: now, source: input.source, total: r.total, ok: r.ok, problems: problems.slice(0, 10), by: "person" as const }].slice(-20);
         p.messages.push({ id: randomUUID(), role: "user", channel: "main", text: `데이터 약속 검사(${input.source === "device_log" ? "보드 시리얼 로그" : "앱 출력"}): ${r.total}줄 중 ${r.ok}줄 일치.${problems.length ? `\n안 맞는 곳: ${problems.slice(0, 5).join(" / ")}` : ""}`, createdAt: now, shared: true });

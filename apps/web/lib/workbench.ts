@@ -6,14 +6,14 @@ import { costLabel, costSplit, handsOnLabel, projectNumbers, type ProjectNumbers
 import { assemblyDocSteps } from "./build-guide/computer";
 import { housingFiles, housingMarkdown } from "./housing";
 import { provisionalReasons, stickerHtml } from "./provisional";
-import { contractHeader, contractMarkdown, contractTs } from "./contract";
+import { contractHeader, contractMarkdown, pairContractMarkdown, contractTs } from "./contract";
 import { workflowFor } from "./workflow";
 import { FINISH_ROUTES } from "./tools/finish-labels";
 import { housingParts, mockupCadQuery, mockupScad } from "./mockup-export";
 import { qaMarkdown } from "./qa-markdown";
 import { scopeMarkdown } from "./scope-markdown";
 import { unitFiles } from "./units-linux";
-import { hasUnits, unitsOf } from "./units";
+import { hasUnits, partnerName, unitsOf } from "./units";
 import { fabricationBlockers, housingDecideMarkdown } from "./housing-fit";
 import { attributionText, referenceMarkdown } from "./reference-build/core";
 import { generatedCredit } from "./shape3d";
@@ -107,8 +107,12 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
     if (opts.files && gateOpen) for (const f of housingFiles(project)) items.push({ id: f.id, filename: f.filename, kind: "file", mimeType: f.mimeType, content: f.content, ...(f.generate ? { generate: f.generate } : {}) });
   }
   if (project.power) { const r = project.power.result; items.push({ id: "document:power", filename: `${stem}-전원.md`, kind: "power", mimeType: "text/markdown; charset=utf-8", content: `# ${project.name} · 전원\n\n평균 ${r.avgCurrentMa}mA · 최대 ${r.peakCurrentMa}mA${r.hours != null ? ` · 약 ${r.hours}시간` : ""}${r.estimated ? " (추정)" : ""}\n\n${project.power.modes.map((m) => `- ${m.name} ${m.dutyPct}%: ${m.loads.map((l) => `${l.ref} ${l.currentMa}mA`).join(", ")}`).join("\n")}\n${r.rails?.length ? `\n## 갈래마다 전류 한도\n${r.rails.map((x) => `- [${x.verdict === "ok" ? "한도 안" : x.verdict === "over" ? "한도 넘음" : "확인하지 못함"}] ${x.text}`).join("\n")}\n` : ""}${r.railWarnings.map((w) => `\n> ⚠ ${w}`).join("")}\n` }); }
+  const pairs = (project.unitContracts ?? []).filter((c) => c.between);
+  if (project.dataContract || pairs.length) {
+    const nameOf = (id: string) => partnerName(project.build?.blueprint, id);
+    items.push({ id: "document:contract", filename: `${stem}-데이터약속.md`, kind: "contract", mimeType: "text/markdown; charset=utf-8", content: [...(project.dataContract ? [contractMarkdown(project.dataContract, project)] : [`# ${project.name} · 데이터 약속\n`]), ...pairs.map((c) => pairContractMarkdown(c, [nameOf(c.between![0]), nameOf(c.between![1])]))].join("\n") });
+  }
   if (project.dataContract) {
-    items.push({ id: "document:contract", filename: `${stem}-데이터약속.md`, kind: "contract", mimeType: "text/markdown; charset=utf-8", content: contractMarkdown(project.dataContract, project) });
     if (opts.files) items.push({ id: "contract:h", filename: "contract.h", kind: "file", mimeType: "text/plain; charset=utf-8", content: contractHeader(project.dataContract, project) }, { id: "contract:ts", filename: "contract.ts", kind: "file", mimeType: "text/plain; charset=utf-8", content: contractTs(project.dataContract) });
   }
   // 코드 작업 공간(달그락 안에서 코드 쓰기). 파일 내용은 따로 저장돼 있고(lib/code-space), 여기에는 요약만 둔다. 화면은 app/code-view.tsx

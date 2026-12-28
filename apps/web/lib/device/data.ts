@@ -1,4 +1,5 @@
 import { validateLine } from "../contract";
+import { isNumberField } from "../contract-kinds";
 import type { ContractMessage, DataContract } from "../project-types";
 
 // 기기가 보낸 줄을 데이터 약속으로 검사하고, 화면이 쓰는 모양(값 표·그래프·필기 획)으로 바꾼다.
@@ -32,6 +33,8 @@ export function checkLines(contract: Contract, lines: string[]): IngestResult {
   lines.forEach((raw, index) => {
     const tooLong = raw.length > INGEST_LIMITS.lineChars;
     const result = tooLong ? null : validateLine(contract, raw, "device_to_app");
+    // 형식을 몰라 판정하지 못한 줄은 버리지 않고 받은 그대로 둔다
+    if (result?.unchecked) { out.accepted += 1; out.lines.push({ l: result.line, ok: true, m: null, v: {} }); return; }
     if (result?.ok) { out.accepted += 1; out.lines.push({ l: result.line, ok: true, m: result.messageId, v: result.values }); return; }
     const errors = tooLong ? [`한 줄이 ${INGEST_LIMITS.lineChars}자를 넘어요`] : result!.errors;
     out.rejectedCount += 1;
@@ -55,7 +58,7 @@ export function latestValues(contract: Contract, samples: Sample[]): Latest[] {
     for (const field of message?.fields ?? []) {
       const value = line.v[field.name];
       if (value === undefined) continue;
-      seen.set(`${line.m}.${field.name}`, { messageId: line.m, field: field.name, unit: field.unit ?? "", value, at, numeric: field.type === "int" || field.type === "float" });
+      seen.set(`${line.m}.${field.name}`, { messageId: line.m, field: field.name, unit: field.unit ?? "", value, at, numeric: isNumberField(field) });
     }
   }
   return [...seen.values()];
@@ -84,7 +87,7 @@ export type PenPage = { id: string; name: string; savedAt: string; w: number; h:
 
 export const PEN_LIMITS = { pages: 12, pointsPerPage: 6000, strokesPerPage: 800 } as const;
 
-const NUM = (m: ContractMessage, name: RegExp) => m.fields.find((f) => name.test(f.name) && (f.type === "int" || f.type === "float"));
+const NUM = (m: ContractMessage, name: RegExp) => m.fields.find((f) => name.test(f.name) && isNumberField(f));
 const span = (f: { min?: number; max?: number } | undefined): [number, number] | null => (f && f.min != null && f.max != null && f.max > f.min ? [f.min, f.max] : null);
 
 export function strokeShape(contract: Contract | null | undefined): StrokeShape | null {

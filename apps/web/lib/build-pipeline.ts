@@ -1,10 +1,10 @@
 // 회로 제출(submit_circuit)을 받아 결정론적으로 회로·펌웨어·CAD와 규칙 검사를 만든다. 모델 호출은 없다.
 import { randomUUID } from "node:crypto";
-import { MAX_COMPONENTS, MAX_NETS, MAX_NET_MEMBERS, MAX_SHAPES } from "./limits";
+import { MAX_COMPONENTS, MAX_LINKS, MAX_NETS, MAX_NET_MEMBERS, MAX_SHAPES } from "./limits";
 import { z } from "zod";
 import { circuitRuleChecks } from "./checkers/wiring";
 import type { BuildBlueprint, BuildResult, EvaluatorReport, FirmwarePlatform, MakerProfile, ProductFeature, PinAssignment, ProjectArtifact, RuleCheck, ShapePart } from "./project-types";
-import { EXTERNAL_LABEL, firmwareFilename, hasUnits, instanceConfig, linkChecks, LinkInputSchema, LINK_LABEL, normalizeUnits, platformFor, unitDir, UnitError, UnitInputSchema, unitsOf, type DesignUnit, type LinkInput, type UnitInput } from "./units";
+import { EXTERNAL_LABEL, firmwareFilename, hasUnits, instanceConfig, linkChecks, LinkInputSchema, linkLabel, normalizeUnits, platformFor, unitDir, UnitError, UnitInputSchema, unitsOf, type DesignUnit, type LinkInput, type UnitInput } from "./units";
 
 const Verdict = z.enum(["pass", "fail", "unknown"]);
 const BlueprintSeedSchema = z.object({
@@ -279,7 +279,7 @@ function generateCircuitMarkdown(blueprint: BuildBlueprint, checks: RuleCheck[])
   const components = blueprint.components.map((item) => `| ${item.ref} | ${item.type} | ${item.valueOrModel} | ${item.reason} |`).join("\n");
   const nets = blueprint.nets.map((net) => `| ${net.name} | ${net.kind} | ${net.members.join(", ")} |`).join("\n");
   const verdicts = checks.map((check) => `- **${check.id}**: ${check.verdict} — ${check.message}`).join("\n");
-  const unitsText = hasUnits(blueprint) ? `\n\n## 장치\n\n${blueprint.units!.map((u) => `- **${u.name}** (${u.id})${u.count > 1 ? ` × ${u.count}대` : ""}: ${u.board} · ${u.role} · 부품 ${u.refs.join(", ")}`).join("\n")}${blueprint.links?.length ? `\n\n## 장치 사이 연결\n\n${blueprint.links.map((l) => `- ${l.from} ↔ ${l.to}: ${LINK_LABEL[l.kind]}${l.signals.length ? ` · 신호선 ${l.signals.map((x) => x.net).join(", ")}` : ""}${l.levelShifter ? ` · 레벨 변환 ${l.levelShifter}` : ""}${l.note ? ` · ${l.note}` : ""}`).join("\n")}` : ""}` : "";
+  const unitsText = hasUnits(blueprint) ? `\n\n## 장치\n\n${blueprint.units!.map((u) => `- **${u.name}** (${u.id})${u.count > 1 ? ` × ${u.count}대` : ""}: ${u.board} · ${u.role} · 부품 ${u.refs.join(", ")}`).join("\n")}${blueprint.links?.length ? `\n\n## 장치 사이 연결\n\n${blueprint.links.map((l) => `- ${l.from} ↔ ${l.to}: ${linkLabel(l.kind)}${l.signals.length ? ` · 신호선 ${l.signals.map((x) => x.net).join(", ")}` : ""}${l.levelShifter ? ` · 레벨 변환 ${l.levelShifter}` : ""}${l.note ? ` · ${l.note}` : ""}`).join("\n")}` : ""}` : "";
   return `# ${blueprint.title}\n\n전원: ${blueprint.supplyVoltage} V · 보드: ${hasUnits(blueprint) ? blueprint.units!.map((u) => u.board).join(" + ") : blueprint.board}${unitsText}\n\n## 부품\n\n| Ref | 종류 | 값/모델 | 이유 |\n|---|---|---|---|\n${components}\n\n## Net\n\n| 이름 | 종류 | 연결 |\n|---|---|---|\n${nets}\n\n## 결정론적 검사\n\n${verdicts}\n`;
 }
 
@@ -324,7 +324,7 @@ const ConnectorBlueprintSchema = BlueprintSeedSchema.extend({
   platform: z.enum(["arduino", "micropython", "linux"]).optional(),
   // 코드가 올라가는 장치가 여럿일 때(보드 여러 개, 같은 장치 여러 대)와 장치 사이 연결. lib/units.ts
   units: z.array(UnitInputSchema).min(1).max(8).optional(),
-  links: z.array(LinkInputSchema).max(12).optional()
+  links: z.array(LinkInputSchema).max(MAX_LINKS).optional()
 });
 
 export { platformFor };
@@ -388,7 +388,7 @@ function unitFirmware(blueprint: BuildBlueprint, unit: DesignUnit): string {
   const mine = (blueprint.links ?? []).filter((l) => l.from === unit.id || l.to === unit.id);
   const head = [
     `${c} 장치: ${unit.name} (${unit.id})${unit.count > 1 ? ` · 같은 코드를 ${unit.count}대에 올려요` : ""}`,
-    ...mine.map((l) => `${c} 이어진 곳: ${name(l.from === unit.id ? l.to : l.from)} · ${LINK_LABEL[l.kind]}. 주고받는 줄은 데이터 약속(작업대의 contract 파일)을 따라요.`)
+    ...mine.map((l) => `${c} 이어진 곳: ${name(l.from === unit.id ? l.to : l.from)} · ${linkLabel(l.kind)}. 주고받는 줄은 데이터 약속(작업대의 contract 파일)을 따라요.`)
   ];
   const lines = base.split("\n");
   const at = lines.findIndex((l) => /^(\/\/|#) Behavior:/.test(l)) + 1;

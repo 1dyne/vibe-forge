@@ -133,7 +133,10 @@ describe("장치마다: 그 장치의 보드에서 핀을 보고, 코드도 장�
   it("없는 보드 ref, 겹치는 id, 한 부품을 두 장치에 넣은 것은 거절한다", () => {
     expect(() => buildFromSubmission(twoBoards({ units: [unit("uno", "우노", "U9")] }), review, null)).toThrow(/U9/);
     expect(() => buildFromSubmission(twoBoards({ units: [unit("uno", "우노", "U1"), unit("uno", "또 우노", "U2")], links: [] }), review, null)).toThrow();
-    expect(() => buildFromSubmission(twoBoards({ links: [{ from: "uno", to: "nowhere", kind: "uart" }] }), review, null)).toThrow(/nowhere/);
+    // 모르는 상대는 거절하지 않고 바깥 기기로 보고, 검사하지 않았다고 말한다
+    const outside = buildFromSubmission(twoBoards({ links: [{ from: "uno", to: "game_console", kind: "usb" }] }), review);
+    expect(outside.blueprint.links![0].to).toBe("game_console");
+    expect(outside.checks.find((c) => c.id.startsWith("unit:link:"))).toMatchObject({ verdict: "unknown" });
   });
 
   it("같은 장치 여러 대: 코드는 한 벌, 한 대마다 번호 파일", () => {
@@ -444,15 +447,15 @@ describe("끝까지: 회로 → 장치별 코드와 설정 묶음 → 장치별 
     expect(aiDoc).toContain("30일 뒤 지워요");
     expect(bundle.find((f) => f.name === "secrets.env.example")!.content).toMatch(/REMOTE_TOKEN=\s*$/m);
 
-    // 장치 쌍의 데이터 약속: 연결(USB)과 맞는 통신 방식만 받는다
+    // 장치 쌍의 데이터 약속: 연결(USB)과 다른 통신 방식이나 모르는 상대도 저장하고, 무엇이 안 맞는지 알려 준다
     const contract = { between: ["pi", "motor"], transport: "serial", format: "kv", baud: 115200, messages: [{ id: "drive", direction: "device_to_app", prefix: "left=", description: "두 바퀴의 속도", fields: [{ name: "left", type: "int", unit: "%", min: -100, max: 100 }, { name: "right", type: "int", unit: "%", min: -100, max: 100 }], example: "left=40;right=40" }] };
-    expect(await s.rejected("set_data_contract", { projectId, contract: { ...contract, transport: "ble" } })).toContain("USB");
-    expect(await s.rejected("set_data_contract", { projectId, contract: { ...contract, between: ["pi", "ghost"] } })).toContain("ghost");
+    expect(s.text(await s.ok("set_data_contract", { projectId, contract: { ...contract, transport: "ble" } }))).toContain("USB");
+    expect(s.text(await s.ok("set_data_contract", { projectId, contract: { ...contract, between: ["pi", "ghost"] } }))).toContain("'ghost'은 이 설계의 장치가 아니라서");
     await s.ok("set_data_contract", { projectId, contract });
     const checked = await s.ok("check_data_contract", { projectId, between: ["pi", "motor"], source: "device_log", lines: "left=40;right=40\nleft=400;right=0" });
     expect(s.text(checked)).toContain("2줄 중 1줄");
     p = await s.read(projectId);
-    expect(p.unitContracts).toHaveLength(1);
+    expect(p.unitContracts!.map((c) => c.between)).toEqual([["pi", "ghost"], ["pi", "motor"]]);
     expect(p.dataContract).toBeUndefined();
     expect(unitFiles(p).map((f) => f.filename)).toEqual(expect.arrayContaining(["units/pi/contract_pi_motor.py", "units/motor/contract_pi.h"]));
     expect(unitFiles(p).find((f) => f.name === "dalgeurak_app.py")!.content).toContain("contract_pi_motor");
