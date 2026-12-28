@@ -26,7 +26,7 @@ async function session(name: string) {
   const id = (await call("create_project", { idea: "저울을 만들고 싶어요.", plan: { projectName: name, oneLiner: "저울", reply: "같이 봐요.", slotUpdates: [], tasks: [] } })).data.id as string;
   const sam = samProject(); await withVault(vault, () => mutateProject(id, (p) => { p.build = sam.build; p.housing = sam.housing; p.productForm = sam.productForm; }));
   const press = async (projectId: string, body: J) => { const r = await POST(new NextRequest(`http://localhost:3000/api/projects/${projectId}/build-guide`, { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:3000", cookie: "dalgeurak_session=" + userSessionValue(token) }, body: JSON.stringify(body) }), { params: Promise.resolve({ id: projectId }) }); return { status: r.status, body: await r.json() as J }; };
-  return { id, call, press };
+  return { id, call, press, vault };
 }
 const LONG = "선을 한 가닥씩 색을 보며 끼워요. ".repeat(20).trim();
 
@@ -44,6 +44,21 @@ describe("edit_build_steps", () => {
     const back = await s.press(s.id, { action: "restore", stepId: "check:short" }); expect(back.status).toBe(200);
     expect(back.body.view.sessions.flatMap((x: J) => x.steps).map((x: J) => x.id)).toContain("check:short"); expect(back.body.view.findings.map((f: J) => f.code)).not.toContain("safety_step_removed");
     expect((await s.press(s.id, { action: "restore", stepId: "check:short" })).status).toBe(409);
+  });
+  it("단계에서 묻는 것은 아무것도 적지 않고, 맥락을 붙인 글만 돌려준다", async () => {
+    const s = await session("라"), before = (await s.call("get_build_guide", { projectId: s.id })).text;
+    const r = await s.press(s.id, { action: "ask", stepId: "check:short", text: "어디를 짚어요?" }); expect(r.status).toBe(200);
+    expect(r.body.ask.chief).toContain("어디를 짚어요?"); expect(r.body.ask.chief).toContain("[check:short]"); expect(r.body.ask.chief).not.toContain("막혔어요"); expect(r.body.project).toBeUndefined();
+    expect((await s.call("get_build_guide", { projectId: s.id })).text).toBe(before);
+    expect((await s.press(s.id, { action: "ask", stepId: "check:short" })).status).toBe(409); expect((await s.press(s.id, { action: "ask", stepId: "없음", text: "?" })).status).toBe(409);
+  });
+  it("몰아서 하는 납땜은 구멍 하나씩 끝냈다고 적힌다", async () => {
+    const s = await session("마"); await withVault(s.vault, () => mutateProject(s.id, (p) => { p.buildPlan = { ...p.buildPlan, connection: { method: "solder", why: "" }, modules: [] } as never; }));
+    const steps = (b: J) => b.view.sessions.flatMap((x: J) => x.steps);
+    const open = await s.press(s.id, { action: "session_minutes", minutes: 120 }), side = steps(open.body).find((x: J) => x.join?.stage === "side"); expect(side).toBeTruthy();
+    const key = side.join.holes[0].key, r = await s.press(s.id, { action: "tick", stepId: side.id, key, on: true }); expect(r.status).toBe(200);
+    const now = steps(r.body).find((x: J) => x.id === side.id); expect(now.ticks.on).toEqual([key]); expect(now.status).toBe("todo");
+    expect((await s.press(s.id, { action: "tick", stepId: side.id, key: "hole:none", on: true })).status).toBe(409);
   });
   it("다른 사람의 프로젝트는 고치지도 되돌리지도 못한다", async () => {
     const a = await session("나"), b = await session("다");

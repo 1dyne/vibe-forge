@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CurrentView } from "../../lib/build-guide/guide";
 import type { StuckSymptom } from "../../lib/build-guide/types";
 import { IconClose, IconNext } from "../icons";
-import { IconBox, IconCheck, IconChip, IconClock, IconCode, IconDot, IconFlame, IconHand, IconIron, IconMeter, IconPower, IconPrinter, IconQuestion, IconRedo, IconSend, IconWarn, IconWire, IconWrench, KindIcon, SafetyIcon } from "./icons";
+import { IconBox, IconCheck, IconChip, IconClock, IconCode, IconDot, IconFlame, IconHand, IconIron, IconMeter, IconPower, IconPrinter, IconQuestion, IconRedo, IconSend, IconShield, IconWarn, IconWire, IconWrench, KindIcon, SafetyIcon } from "./icons";
 import { josa } from "../../lib/josa";
 import LiveLink from "./live-link";
 import type { HelperLink } from "../../lib/helper-link";
@@ -15,6 +15,7 @@ import type { BuildScene } from "../../lib/build-guide/scene";
 import type { ConceptSketch } from "../../lib/concept";
 import { KNOWN_KINDS } from "../../lib/build-guide/diagram";
 import { PrepareCuts, StepCuts } from "./cut-list";
+import { BoardTicks, JoinTable, type OnTick } from "./join-table";
 import { AskRow, TalkList, type LiveTalk } from "./step-talk";
 import type { StepTalk } from "../../lib/build-guide/step-talk";
 import s from "./build-guide.module.css";
@@ -58,7 +59,7 @@ function toTop(el: HTMLElement) {
 const lineKey = (project: string | undefined, step: string, review: boolean) => `build-line:${project ?? ""}:${review ? "review:" : ""}${step}`;
 const lastLineOf = (key: string, count: number): number => { try { const n = Number(sessionStorage.getItem(key)); return Number.isInteger(n) && n > 0 && n < count ? n : 0; } catch { return 0; } };
 
-export default function CurrentStep({ current, busy = false, error = null, onNext, onStuck, onAsk, talk, onUnstuck, slot, slotFirst = false, ask, nextLabel, noNext = false, visual, review }: {
+export default function CurrentStep({ current, busy = false, error = null, onNext, onStuck, onAsk, onTick, talk, onUnstuck, slot, slotFirst = false, ask, nextLabel, noNext = false, visual, review }: {
   current: CurrentView;
   busy?: boolean;
   error?: string | null;
@@ -71,6 +72,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
   /** 막혔어요를 보낸다. 바로 해 볼 것은 다음 view의 current.stuck에 실려 온다 */
   onStuck: (input: StuckInput) => void;
   /** 물어보기를 보낸다. 보냈으면 true(칸을 비운다) */ onAsk?: (input: AskInput) => Promise<boolean>;
+  /** 묶음 안의 한 자리를 끝냈다고 표시한다 */ onTick?: OnTick;
   talk?: StepTalkView | null;
   /** 스스로 풀었다 */
   onUnstuck?: (stuckId: string) => void;
@@ -130,10 +132,11 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
   const send = () => { if (!symptom) { void question(); return; } if (symptom) onStuck({ stepId: step.id, symptomId: symptom, ...(text.trim() ? { text: text.trim() } : {}), ...(photo ? { photo } : {}) }); };
 
   return (
-    <section className={s.step} aria-label={review ? "끝낸 단계" : "지금 단계"} data-review={!!review} data-long={!!step.howto} ref={card}>
+    <section className={s.step} aria-label={review ? "끝낸 단계" : "지금 단계"} data-review={!!review} data-safety={!!step.safetyTest} data-long={!!step.howto} ref={card}>
       <header className={s.stepHead}>
-        <span className={s.kind}><KindIcon kind={step.kind} size={20} /></span>
+        <span className={s.kind}>{step.safetyTest ? <IconShield size={20} /> : <KindIcon kind={step.kind} size={20} />}</span>
         <h2>{step.title}</h2>
+        {step.safetyTest && <span className={s.safetyBadge}><IconShield size={12} />안전 테스트</span>}
         {review && !current.step.waiting && current.step.status === "done" && <span className={s.badge} data-done="true"><IconCheck size={12} />끝냄</span>}
         {step.waiting && <span className={s.badge}><IconCode size={12} />코드 올린 뒤에</span>}
         {step.status === "redo" && <span className={s.badge}><IconRedo size={12} />다시</span>}
@@ -143,10 +146,11 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
       </header>
       <div className={s.lead}>
         <p className={s.action}>{said}</p>
-        {step.cuts && step.cuts.length > 0 && <StepCuts cuts={step.cuts} strip={step.strip} />}
+        {step.cuts && step.cuts.length > 0 && !step.join && <StepCuts cuts={step.cuts} strip={step.strip} />}
         {step.cutList && (!step.groups?.includes("power") || step.groups[line] === "power") && <PrepareCuts list={step.cutList} />}
         {lines && lines.length > 1 && <div className={s.dots} aria-label={`${line + 1}/${lines.length}`}>{lines.map((_, i) => <i key={i} data-on={i === line} />)}{!review && line > 0 && <button type="button" className={s.lineBack} onClick={() => go(line - 1)}><IconRedo size={13} />앞 줄</button>}</div>}
       </div>
+      {step.join ? <JoinTable step={step} onTick={review ? undefined : onTick} /> : step.boards && <div className={s.join}><BoardTicks step={step} onTick={review ? undefined : onTick} /></div>}
       {slotNow && <div className={s.slot}>{slot}</div>}
       <StepPicture line={line} caption={said} scene={visual?.scene ?? null} step={shownScene} picture={current.picture} howto={step.howto} role={step.role} projectId={visual?.projectId} concepts={visual?.concepts} regions={visual?.regions} revision={visual?.revision} own={visual?.own} shape={step.shape} />
       <div className={s.body}>

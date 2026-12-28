@@ -8,7 +8,7 @@ import wokwiSizes from "../parts/wokwi-pins.json";
 import type { LocalProject } from "../project-types";
 import { isWearable } from "../scope";
 import { KNOWN_KINDS, WIRE_HEX } from "./diagram";
-import type { ComputerRole, GuidePin, GuideStep, StepKind, WireColor } from "./types";
+import type { ComputerRole, GuideConnection, GuidePin, GuideStep, StepKind, WireColor } from "./types";
 import { partKind } from "./wiring-words";
 import { computerPlan } from "./computer";
 import { computerStage, DEFAULT_CASE, PI5, type CaseSize, type ComputerView, type Stage, type StageInput } from "../bench/computer-models";
@@ -369,8 +369,11 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
       // 중심(보드) 쪽을 먼저 놓는다: 선은 놓인 부품 사이에만 그려진다
       const fresh = seat(ops, [...new Set(connections.flatMap((c) => [c.from.ref, c.to.ref]))]);
       const plug = step.kind === "place";
-      for (const c of connections) ops.push({ op: "jumper", from: anchorOf(c.from), to: anchorOf(c.to), color: wireHex(c.color) });
-      if (step.kind === "solder") ops.push({ op: "solder", joints: [...new Set(connections.flatMap((c) => [anchorOf(c.from), anchorOf(c.to)]))], side: "top" });
+      // 몰아서 하는 납땜: 이 기판의 구멍만 인두로 짚고, 앞 단계에서 이미 그린 선은 또 그리지 않는다
+      const side = step.join?.stage === "side" ? step.join.holes.flatMap((h) => { const w = h.wires.find((x) => x.c != null), c = w && step.connections[w.c!]; if (!c) return []; const mine = [c.from, c.to].filter((p) => p.ref === h.ref); return mine.length ? [mine.find((p) => h.hole.startsWith(p.label)) ?? mine[0]] : []; }).filter((p) => known(p.ref) && !onBack(p, p)) : null;
+      const drawnWire = (c: GuideConnection) => wiresSoFar.some((w) => w.from === anchorOf(c.from) && w.to === anchorOf(c.to));
+      for (const c of connections) if (!step.join || !drawnWire(c)) ops.push({ op: "jumper", from: anchorOf(c.from), to: anchorOf(c.to), color: wireHex(c.color) });
+      if (step.kind === "solder" && step.join?.stage !== "prep") ops.push({ op: "solder", joints: side ? [...new Set(side.map(anchorOf))] : [...new Set(connections.flatMap((c) => [anchorOf(c.from), anchorOf(c.to)]))], side: "top" });
       scene.focus = [...new Set(connections.flatMap((c) => [c.from.ref, c.to.ref]))];
       // 꽂기(여러 핀을 한 번에)는 첫 쌍만 이름을 단다: 그 쌍부터 맞추면 나머지가 따라온다
       const named = plug ? connections.slice(0, 1) : connections.slice(0, 3);
@@ -379,9 +382,15 @@ export function buildScene(project: P, steps: GuideStep[]): BuildScene {
         label(`${step.id}:f${i}`, { anchor: anchorOf(c.from), side: "top" }, [pinLine(c.from)], "do", 9),
         label(`${step.id}:t${i}`, { anchor: anchorOf(c.to), side: "top" }, [pinLine(c.to)], "do", 9)
       ]);
+      if (side) {
+        const each = [...new Map(side.map((p) => [anchorOf(p), p])).values()];
+        scene.pins = each.map((p) => ({ anchor: anchorOf(p), partName: p.partName, label: p.label }));
+        scene.labels = each.map((p, i) => label(`${step.id}:s${i}`, { anchor: anchorOf(p), side: "top" }, [p.label], "do", 9));
+      } else if (step.join) { scene.pins = []; scene.labels = [...new Map(connections.flatMap((c) => [c.from, c.to]).map((p) => [p.ref, p])).values()].map((p, i) => label(`${step.id}:p${i}`, { part: p.ref }, [p.partName], "part", 7)); }
+      if (!ops.length) ops.push({ op: "check", how: "look", targets: scene.focus, expected: step.doneLook ?? "" });
       scene.bench = push(step, benchStep(step.title, step.kind === "solder" ? "납땜" : "전선", ops, "tilt"));
       const mine: FlatWire[] = connections.map((c) => ({ from: anchorOf(c.from), to: anchorOf(c.to), stroke: wireHex(c.color), fresh: true }));
-      scene.flat = { placed: [...seated], fresh, wires: [...wiresSoFar, ...mine], activePins: named.flatMap((c) => [anchorOf(c.from), anchorOf(c.to)]) };
+      scene.flat = { placed: [...seated], fresh, wires: [...wiresSoFar.filter((w) => !mine.some((m) => m.from === w.from && m.to === w.to)), ...mine], activePins: side || step.join ? scene.pins.map((p) => p.anchor) : named.flatMap((c) => [anchorOf(c.from), anchorOf(c.to)]) };
       wiresSoFar.push(...mine.map((w) => ({ ...w, fresh: false })));
     } else if (parts && kind === "placing") {
       const ops: BenchOp[] = [];

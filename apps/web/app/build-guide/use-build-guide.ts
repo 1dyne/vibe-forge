@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { BuildView } from "../../lib/build-guide/guide";
+import type { BuildView, StepView } from "../../lib/build-guide/guide";
 import type { ConnectWay } from "../../lib/build-guide/connect-way";
 import type { LocalProject } from "../../lib/project-types";
 import type { AskInput, StuckInput } from "./current-step";
@@ -52,6 +52,20 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
   }, [url, onProject]);
 
   const next = useCallback((stepId: string) => { void post({ action: "done", stepId }); }, [post]);
+  // 한 자리 끝냄: 인두를 든 채 빠르게 누른다. 답을 기다리지 않고 바로 표시하고, 보내는 것은 누른 차례대로 한다
+  const line = useRef<Promise<void>>(Promise.resolve()), left = useRef(0);
+  const tick = useCallback((stepId: string, key: string, on: boolean) => {
+    const mark = (st: StepView): StepView => (st.id !== stepId ? st : { ...st, ticks: { half: st.ticks?.half ?? [], on: on ? [...(st.ticks?.on ?? []), key] : (st.ticks?.on ?? []).filter((k) => k !== key) } });
+    setView((v) => (v?.state !== "ready" ? v : { ...v, sessions: v.sessions.map((x) => ({ ...x, steps: x.steps.map(mark) })), current: v.current ? { ...v.current, step: mark(v.current.step) } : null }));
+    left.current++;
+    line.current = line.current.then(async () => {
+      const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "tick", stepId, key, on }) }).catch(() => null), data = r ? ((await r.json().catch(() => ({}))) as Answer) : {};
+      left.current--;
+      // 못 적었으면 서버에 있는 것으로 되돌린다: 적히지 않은 표시를 남겨 두지 않는다
+      if (!r?.ok) { await load(); setError(data.error ?? "연결을 확인해 주세요."); return; }
+      if (!left.current) { if (data.view) setView(data.view); if (data.project) projectRef.current?.(data.project); }
+    });
+  }, [url, load]);
   // 나중에 올릴게요: 끝난 것으로 적지 않는다. 코드가 필요한 단계는 '코드 올린 뒤에'로 남는다
   const later = useCallback((stepId: string) => { void post({ action: "skip", stepId, note: "나중에 올릴게요" }); }, [post]);
   const restore = useCallback((stepId: string) => { void post({ action: "restore", stepId }); }, [post]);
@@ -79,5 +93,5 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
     await deliver(data.stuck.chief, input.photo);
   }, [post, deliver]);
 
-  return { view, busy, error, reload: load, next, later, ask, waiting: waiting?.chief ?? null, stuck, unstuck, restore, way };
+  return { view, busy, error, reload: load, next, later, tick, ask, waiting: waiting?.chief ?? null, stuck, unstuck, restore, way };
 }

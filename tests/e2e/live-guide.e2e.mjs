@@ -29,7 +29,7 @@ try {
     const page = await context.newPage(), errors = []; page.on("pageerror", (e) => errors.push(e.message)); const shot = (name) => page.screenshot({ path: path.join(shots, `${name}-${width}.png`) });
     await page.goto(`${base}/?p=${id}&tab=build`); const step = page.locator('section[aria-label="지금 단계"]'); await step.waitFor({ timeout: 60_000 }).catch(async (e) => { await shot("0-failed"); throw e; });
     // 1) 선 길이
-    const cuts = await step.locator('[data-cut="step"]').innerText(); must(/\d(\.5)?cm/.test(cuts) && cuts.includes("3mm"), `${width}: 할 일 바로 아래 선 길이 → ${cuts.replace(/\s+/g, " ")}`); await shot("1-cut");
+    const cuts = await step.locator('[data-join="prep"]').innerText(); must(/\d(\.5)?cm/.test(cuts) && cuts.includes("3mm") && cuts.includes("함께 꼬아"), `${width}: 전선 준비에 길이와 꼬을 선 → ${cuts.replace(/\s+/g, " ")}`); await shot("1-cut");
     // 2) 물어보기: 종류를 고르지 않고 보내고, 답이 그 단계에서 보인다
     const row = step.locator("[data-ask-row]"); must(await row.isVisible(), `${width}: 물어보기 칸이 바로 보인다`);
     const box = await row.boundingBox(); if (width === 390) must(box.y + box.height <= height, "휴대폰: 구르지 않아도 물어보기 칸이 화면 안에 있다");
@@ -55,6 +55,18 @@ try {
     await badge.click(); if (await list.isVisible()) await list.getByRole("button", { name: /전지 방향 확인/ }).click();
     const spot = page.locator('[data-call^="ask:"]'); await spot.waitFor(); await sleep(700); must(await spot.isVisible(), `${width}: 누르면 그 카드로 간다`); await shot("7-card");
     must(!(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)), `${width}: 옆으로 넘치지 않는다`); must(!errors.length, `${width}: 화면 오류 없음 ${errors.join(" / ")}`);
+    // 4) 몰아서 하는 납땜: 구멍을 하나씩 표시하고, 다음은 기판마다 한 번. 안전 테스트는 따로 보인다
+    await page.goto(`${base}/?p=${id}&tab=build`); await step.waitFor(); const go = async (want) => { await step.getByRole("button", { name: /^다음/ }).click(); await page.waitForFunction((t) => document.querySelector('section[aria-label="지금 단계"] h2')?.textContent?.includes(t), want, { timeout: 30_000 }); await sleep(1800); };
+    await go("XIAO 납땜"); const spots = step.locator('[data-join="side"] li > button'); const n = await spots.count(); must(n === 4, `${width}: 보드의 구멍이 한 단계에 모두 (${n}곳)`);
+    for (let i = 0; i < n; i++) await spots.nth(i).click(); await page.waitForFunction(() => document.querySelectorAll('[data-join="side"] li[data-done="true"]').length === 4); await sleep(1500); await shot("8-side");
+    await page.reload(); await step.waitFor(); must(await step.locator('[data-join="side"] li[data-done="true"]').count() === n, `${width}: 새로 고쳐도 표시가 남는다`);
+    await go("움직임 센서 납땜"); must((await step.innerText()).includes("바로 옆 AD0"), `${width}: 센서 위에서 짧게 잇는다`); await shot("9-sensor"); await step.locator("canvas, svg").first().scrollIntoViewIfNeeded(); await shot("9-sensor-picture");
+    await go("안전 테스트"); must(await step.getAttribute("data-safety") === "true" && /^안전 테스트 · /.test(await step.locator("h2").innerText()), `${width}: 안전 테스트로 표시된다`); await shot("10-safety");
+    // 첫 대를 끝내면 나머지 두 대는 한꺼번에 한다
+    const all = async () => (await (await web(`/api/projects/${id}/build-guide`, { action: "session_minutes", minutes: 120 })).json()).view.sessions.flatMap((x) => x.steps);
+    for (const s of await all()) { if (s.id.endsWith("#rest")) break; if (s.status === "done") continue; const r = await web(`/api/projects/${id}/build-guide`, { action: "done", stepId: s.id }); must(r.ok, `${width}: 끝냄 ${s.title} (${r.status})`); }
+    await page.reload(); await step.waitFor(); await sleep(1500); const batch = await step.innerText(); must(batch.includes("전선 준비") && batch.includes("2번") && batch.includes("3번"), `${width}: 나머지 두 대의 전선을 한꺼번에`); await shot("11-batch");
+    must(!(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) && !errors.length, `${width}: 넘침과 오류 없음 ${errors.join(" / ")}`);
     await context.close();
   }
 } catch (e) { console.error(out.slice(-2500)); throw e; } finally { await browser?.close(); app?.kill("SIGTERM"); }

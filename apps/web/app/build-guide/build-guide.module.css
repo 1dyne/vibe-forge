@@ -270,3 +270,26 @@
 .howOs > div { display: flex; gap: 6px; }
 .howOs [role="tab"] { min-height: 40px; padding: 0 14px; border: 1px solid var(--bg-line, #dfe3e4); border-radius: 12px; background: transparent; color: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .howOs [role="tab"][aria-selected="true"] { background: #9DD2C8; border-color: #9DD2C8; color: #12312b; }
+
+/* 몰아서 하는 납땜의 표 */
+.join { display: grid; gap: 8px; margin: 0 14px 12px; font-size: 14px; } .join p { margin: 0; color: var(--muted); font-size: 13.5px; word-break: keep-all; }
+.join ol, .ties { list-style: none; margin: 0; padding: 0; } .join ol { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--card); }
+.join li + li { border-top: 1px solid var(--line); }
+.join li > button, .join li > div, .joinHead { display: grid; grid-template-columns: minmax(64px, 26%) 1fr 26px; gap: 10px; align-items: center; width: 100%; padding: 8px 12px; text-align: left; }
+.join li > button { min-height: 44px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.joinHead { padding-block: 0; color: var(--muted); font-size: 12.5px; } .joinHead span { grid-row: 1; } .joinHead span:nth-child(2) { grid-column: 2; } .joinHead span:last-child { grid-column: 2; justify-self: end; }
+.join li b { font-size: 15px; word-break: keep-all; } .join li em { display: block; width: max-content; margin-top: 3px; padding: 1px 8px; border-radius: 999px; background: var(--mint-soft, #e4f3ef); color: var(--mint-deep); font-style: normal; font-size: 12px; }
+.joinWires { display: grid; gap: 5px; } .joinWires > span { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: center; } .joinWires strong { font-size: 15px; }
+.join[data-join="prep"] li > button, .join[data-join="prep"] li > div { grid-template-columns: 1fr auto 26px; }
+.join[data-join="prep"] .joinWires > span { grid-template-columns: 18px 0 auto; gap: 5px; }
+.join[data-join="prep"] li b { font-weight: 500; font-size: 14px; }
+.tick { display: grid; place-items: center; width: 24px; height: 24px; border: 1.5px solid var(--line-strong, #b9c9c3); border-radius: 50%; } .join li[data-done="true"] .tick { background: #9DD2C8; border-color: #9DD2C8; color: #14312c; }
+.join li[data-done="true"] .joinWires, .join li[data-done="true"] b { opacity: .55; }
+.ties { display: grid; gap: 6px; } .ties li { display: flex; gap: 8px; align-items: flex-start; padding: 9px 12px; border: 0; border-radius: 12px; background: var(--mint-soft, #e4f3ef); font-weight: 600; word-break: keep-all; } .join .ties li + li { border-top: 0; } .ties svg { flex: none; margin-top: 3px; }
+.join .half { display: flex; gap: 6px; padding: 0 12px 9px; color: var(--warn); } .half svg { flex: none; margin-top: 3px; }
+.boards { display: flex; flex-wrap: wrap; gap: 8px; } .boards button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: inherit; font: inherit; cursor: pointer; } .boards svg { opacity: .25; } .boards button[aria-pressed="true"] { background: #9DD2C8; border-color: #9DD2C8; color: #14312c; } .boards button[aria-pressed="true"] svg { opacity: 1; }
+/* 안전 테스트: 보통 단계와 한눈에 다르게 */
+.safetyBadge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; background: #8a5a00; color: #fff; font-size: 12px; font-weight: 700; white-space: nowrap; order: -1; flex-basis: auto; }
+.step[data-safety="true"] .stepHead { flex-wrap: wrap; } .step[data-safety="true"] .stepHead::before { content: ""; order: -1; flex: 1 0 60%; }
+.step[data-safety="true"] { border: 2px solid #d99a1c; } .step[data-safety="true"] .kind { background: #fdf0d2; color: #8a5a00; }
+.row[data-safety="true"]:not([data-status="done"]) { color: #8a5a00; font-weight: 600; }

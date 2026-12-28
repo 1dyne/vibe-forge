@@ -76,6 +76,14 @@ export type GuideStep = {
   /** 이 장치에서 처음 자르는 단계: 끝을 얼마나 벗기는지 한 번 말한다 */ strip?: true;
   /** 꺼내 놓기: 미리 잘라 둘 선의 목록 */
   cutList?: import("./wire-cut").CutList;
+  /** 납땜을 몰아서 하는 단계: 전선 준비, 또는 기판 한쪽의 구멍 차례 (solder-plan.ts) */
+  join?: import("./solder-plan").StepJoin;
+  /** 같은 장치 여러 대를 한꺼번에 하는 단계 */
+  boards?: import("./solder-plan").StepBoard[];
+  /** 이 단계가 대신하는 예전 단계들. 모두 끝낸 기록이 있으면 이 단계도 끝난 것이다 */
+  was?: string[];
+  /** 안전 테스트: 전원이나 전지를 잇기 전에 재는 단계 (safety-test.ts) */
+  safetyTest?: true;
   tools: string[];
   /** 제대로 됐을 때의 모습 */
   doneLook: string;
@@ -269,7 +277,7 @@ export type FixStep = GuideStep & { beforeId: string };
 
 /** 달그락이 다듬은 단계의 글. 가이드를 다시 만들어도 같은 단계 id에 남는다 */
 export type StepOverride = { title?: string; action?: string; /** 빈 목록이면 줄을 나누지 않고 action 한 장으로 보인다 */ lines?: string[]; doneLook?: string; mistake?: string; kind?: string; tools?: string[]; minutes?: number; waitMinutes?: number; where?: Where; phase?: "bench" | "body" | "try"; needsCode?: boolean };
-export type GuideState = { results: Record<string, StepRecord>; stuck: StuckReport[]; fixes: FixStep[]; startedAt: string | null; updatedAt: string; overrides?: Record<string, StepOverride>; /** 달그락이 더하고 옮기고 빼고 그대로 두기로 한 단계 */ edits?: StepEdit[] };
+export type GuideState = { results: Record<string, StepRecord>; /** 단계 안에서 하나씩 끝낸 것(구멍, 자른 선, 한 대): 이름 → 끝낸 때 */ ticks?: Record<string, string>; stuck: StuckReport[]; fixes: FixStep[]; startedAt: string | null; updatedAt: string; overrides?: Record<string, StepOverride>; /** 달그락이 더하고 옮기고 빼고 그대로 두기로 한 단계 */ edits?: StepEdit[] };
 export type BuildGuideRecord = { guide: BuildGuide; state: GuideState; /** 한 자리에 쓸 수 있는 시간(분). 사람이 예약한 시간에 맞춘다 */ options?: { sessionMinutes?: number } };
 
 /** 빈 만들기 화면을 보이지 않으려고 서버가 내는 판정 */

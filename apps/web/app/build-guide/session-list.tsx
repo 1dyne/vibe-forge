@@ -7,7 +7,7 @@ import { minutesText } from "../../lib/build-guide/print-estimate";
 import { waitText } from "../../lib/build-guide/finish";
 import { isFlashId } from "../../lib/build-guide/devices";
 import { IconChevron } from "../icons";
-import { IconCheck, IconClock, IconDot, IconHome, IconRedo, IconSpace, IconTarget, KindIcon } from "./icons";
+import { IconCheck, IconClock, IconDot, IconHome, IconRedo, IconShield, IconSpace, IconTarget, KindIcon } from "./icons";
 import s from "./build-guide.module.css";
 
 // 자리 목록: 자리마다 손에 드는 것과 단계. 지금 자리만 펼쳐 둔다.
@@ -43,7 +43,7 @@ export default function SessionList({ sessions, currentStepId, reviewStepId, onP
                 <ol className={s.stepList}>
                   {session.steps.map((step, at) => {
                     const inner = <>
-                      <span><KindIcon kind={step.kind} size={16} /></span>
+                      <span>{step.safetyTest ? <IconShield size={16} /> : <KindIcon kind={step.kind} size={16} />}</span>
                       <span className={s.rowTitle}>{step.title}</span>
                       <span className={s.rowSide}>
                         {step.waiting ? "코드 올린 뒤에" : isFlashId(step.id) && (step.status === "skipped" || later(session, step)) ? "나중에" : step.status === "done" ? <IconCheck size={14} /> : step.status === "redo" ? <IconRedo size={14} /> : step.status === "skipped" ? "–" : step.waitMinutes && step.track !== "hands" ? minutesText(step.waitMinutes) : step.kind === "wait" ? "대기" : `${step.minutes}분`}
@@ -56,7 +56,7 @@ export default function SessionList({ sessions, currentStepId, reviewStepId, onP
                       {step.phase && step.phase !== session.steps[at - 1]?.phase && <li className={s.phaseRow} aria-label={PHASE_NAME[step.phase]}>{PHASE_NAME[step.phase]}</li>}
                       {/* 장치가 여럿이면 어느 장치를 만드는 중인지 */}
                       {step.unit && step.unit.label !== session.steps[at - 1]?.unit?.label && <li className={s.unitRow} data-unit={step.unit.id}>{step.unit.label}</li>}
-                      <li className={s.row} data-status={isFlashId(step.id) && step.status === "skipped" && session.steps.some((x) => x.waiting) ? "todo" : step.status} data-now={step.id === currentStepId} data-track={step.track} data-open={step.id === reviewStepId}>
+                      <li className={s.row} data-status={isFlashId(step.id) && step.status === "skipped" && session.steps.some((x) => x.waiting) ? "todo" : step.status} data-safety={!!step.safetyTest} data-now={step.id === currentStepId} data-track={step.track} data-open={step.id === reviewStepId}>
                         {pickable ? <button type="button" className={s.rowBtn} aria-current={step.id === (reviewStepId ?? currentStepId) ? "step" : undefined} onClick={() => onPick!(step.id)}>{inner}</button> : inner}
                       </li>
                     </Fragment>);

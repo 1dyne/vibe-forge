@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { askText, chooseWay, connectWay, editSteps, ensureBuildGuide, GuideError, guideStale, recordStep, reportStuck, resolveStuck, serverSteps, StuckError, viewBuildGuide } from "../../../../../lib/build-guide";
+import { askText, chooseWay, connectWay, editSteps, ensureBuildGuide, GuideError, guideStale, recordStep, reportStuck, resolveStuck, serverSteps, StuckError, tickStep, viewBuildGuide } from "../../../../../lib/build-guide";
 import { withCodeSpace } from "../../../../../lib/code-space/service";
 import { snapshot } from "../../../../../lib/history";
 import { getProject, mutateProject } from "../../../../../lib/local-project-store";
@@ -18,6 +18,8 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("skip"), stepId: z.string().min(1).max(120), note: z.string().max(300).optional() }).strict(),
   z.object({ action: z.literal("redo"), stepId: z.string().min(1).max(120) }).strict(),
   z.object({ action: z.literal("stuck"), stepId: z.string().min(1).max(120), symptomId: z.string().min(1).max(40), text: z.string().max(600).optional(), hasPhoto: z.boolean().optional() }).strict(),
+  // 묶음 안의 한 자리(구멍, 자른 선, 한 대)를 끝냈다. 단계는 그대로다
+  z.object({ action: z.literal("tick"), stepId: z.string().min(1).max(120), key: z.string().min(1).max(200), on: z.boolean() }).strict(),
   // 그냥 물어보기: 아무것도 적지 않고, 단계의 맥락을 붙인 글만 돌려준다
   z.object({ action: z.literal("ask"), stepId: z.string().min(1).max(120), text: z.string().max(600).optional(), hasPhoto: z.boolean().optional() }).strict(),
   z.object({ action: z.literal("unstuck"), stuckId: z.string().min(1).max(40) }).strict(),
@@ -69,6 +71,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
       if (!readiness.ok) throw new GuideError(readiness.personLine);
       const record = p.buildGuide!;
       if (input.action === "done" || input.action === "redo") record.state = recordStep(record, input.stepId, input.action, "person", input.action === "done" ? input.note : undefined);
+      else if (input.action === "tick") record.state = tickStep(record, input.stepId, input.key, input.on);
       else if (input.action === "skip") record.state = recordStep(record, input.stepId, "skipped", "person", input.note);
       else if (input.action === "stuck") {
         const result = reportStuck(record.guide, record.state, input, randomUUID().slice(0, 8));
