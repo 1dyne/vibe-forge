@@ -46,8 +46,8 @@ const size = (b: Box3, k: Axis) => b.max[k] - b.min[k];
 const gap = (a: Box3, b: Box3, k: Axis) => Math.max(a.min[k] - b.max[k], b.min[k] - a.max[k]);
 const AXES: Axis[] = [0, 1, 2];
 export const HALF_WORD: Record<HalfId, string> = { front: "앞쪽 조각", back: "뒤쪽 조각", top: "위쪽 조각", bottom: "아래쪽 조각" };
-/** 벽 두께: 재료에 적힌 값, 없으면 2mm */
-export const wallOf = (r: HousingRegion) => Math.max(1.6, r.material?.thicknessMm ?? 2);
+/** 벽 두께: 재료에 적힌 값, 없으면 2mm. 몸체를 새로 만들어 하우징 계획에 없는 부위도 2mm로 본다 */
+export const wallOf = (r: HousingRegion | undefined) => Math.max(1.6, r?.material?.thicknessMm ?? 2);
 /** 서보의 치수를 자리에 놓은 것. 귀의 끝에서 끝까지는 몸통보다 9mm 길다(크기에 이미 귀가 들어 있으면 그대로) */
 /** 구멍의 이름. 이름이 이미 구멍·단자면 '구멍'을 한 번 더 붙이지 않는다 */
 export const holeName = (name: string): string => (/(구멍|단자|자리|홈)$/.test(name.trim()) ? `'${name.trim()}'` : `'${name.trim()}' 구멍`);
