@@ -8,6 +8,8 @@ import { groupScene } from "../apps/web/lib/build-guide/device-scene";
 import { generateSteps } from "../apps/web/lib/build-guide/steps";
 import type { GuideStep } from "../apps/web/lib/build-guide/types";
 import { unitCodeReady, usesWifi } from "../apps/web/lib/firmware-shared";
+import type { Stage } from "../apps/web/lib/bench/computer-models";
+import { PART_CARDS } from "../apps/web/lib/parts/catalog";
 import { partsList } from "../apps/web/lib/parts-list";
 import type { LocalProject } from "../apps/web/lib/project-types";
 import { applyProposal, computeImpact, createProposal, liveProposals, proposalCard } from "../apps/web/lib/revision";
@@ -180,6 +182,49 @@ describe("코드를 올리는 카드의 글", () => {
   });
   it("전지 자리가 뒷면인 보드는 뒷면이라고 말한다", () => {
     const pads = steps(project()).filter((s) => s.connections.some((c) => [c.from, c.to].some((p) => p.ref === "U1" && /^BAT/.test(p.pin))));
-    expect(pads.some((s) => words(s).includes("뒷면의 'BAT'"))).toBe(true);
+    expect(pads.some((s) => words(s).includes("뒷면의 'BAT+'"))).toBe(true);
+    expect(pads.some((s) => words(s).includes("뒷면의 'BAT−'"))).toBe(true);
+    for (const s of steps(project())) expect(words(s), s.id).not.toMatch(/뒷면 뒷면/);
+  });
+});
+
+describe("전지 자리가 뒷면인 보드의 그림", () => {
+  const p = project(), list = steps(p), sceneOf = (s: GuideStep) => groupScene(p, list, s.unit)!.steps[s.id];
+  const back = (stage: Stage) => stage.items.find((i) => i.id === "part:board-back");
+  const pad = (stage: Stage, k: "plus" | "minus") => back(stage)!.prims.find((x) => x.id === `bat-${k}`)!;
+  it("전지 선을 납땜하는 단계는 보드를 뒤집어 그리고, 짚는 자리와 글의 극성이 같다", () => {
+    for (const [k, name, color] of [["minus", "BAT−", "검은 선"], ["plus", "BAT+", "빨간 선"]] as const) {
+      const s = list.find((x) => baseId(x.id) === `solder:U1.BAT${k === "minus" ? "-" : ""}-B1.${k === "minus" ? "-" : "+"}` && x.unit?.instance === "1")!, stage = sceneOf(s).stage!;
+      expect(words(s)).toContain(`뒷면의 '${name}'`);
+      expect(stage.labels.filter((l) => l.tone === "do").map((l) => l.text)).toEqual([`${name} ← ${color}`]);
+      // 이름표의 위아래가 자리의 위아래와 같다(−가 위, +가 아래)
+      const y = (t: string) => stage.labels.find((l) => l.text.startsWith(t))!.at[1]; expect(y("BAT−")).toBeGreaterThan(pad(stage, "minus").at[1]); expect(y("BAT+")).toBeLessThan(pad(stage, "plus").at[1]);
+      expect(stage.marks).toHaveLength(1); expect(stage.marks[0].at.slice(0, 2)).toEqual(pad(stage, k).at.slice(0, 2));
+      expect(stage.ropes!.filter((r) => r.fresh).map((r) => r.id)).toEqual([`cell-${k}`]);
+      expect(sceneOf(s).bench).toBeNull();
+    }
+  });
+  it("뒷면이 위, USB 단자가 위쪽일 때 −가 USB 쪽이고 두 자리는 D2·D3 옆(오른쪽)이다", () => {
+    const stage = sceneOf(list.find((x) => baseId(x.id) === "solder:U1.BAT-B1.+")!).stage!, prims = back(stage)!.prims, pcb = prims.find((x) => x.id === "pcb")!, usb = prims.find((x) => x.id === "usb")!;
+    const minus = pad(stage, "minus"), plus = pad(stage, "plus");
+    expect(usb.at[1]).toBeGreaterThan(pcb.at[1]); expect(usb.at[2]).toBeLessThan(pcb.at[2]);
+    for (const x of [minus, plus]) { expect(x.at[2]).toBeGreaterThan(pcb.at[2]); expect(x.at[0]).toBeGreaterThan(pcb.at[0]); }
+    expect(minus.at[1] - plus.at[1]).toBeCloseTo(1.9, 1);
+  });
+  it("한 번에 잇는 단계는 줄마다: USB 뽑기 · 전지 재기 · 뒷면에 잇기", () => {
+    const s = list.find((x) => x.id === "battery@node#2")!, lines = sceneOf(s).stages!;
+    expect(lines).toHaveLength(s.lines!.length);
+    expect(lines[0]!.labels.some((l) => l.text === "USB 뽑기")).toBe(true);
+    expect(lines[1]!.labels.map((l) => l.text)).toEqual(expect.arrayContaining(["빨간 리드 → 빨간 선", "검은 리드 → 검은 선"]));
+    expect(lines[2]!.labels.filter((l) => l.tone === "do").map((l) => l.text).sort()).toEqual(["BAT+ ← 빨간 선", "BAT− ← 검은 선"]);
+  });
+  it("합선 확인에서 전지 자리를 짚는 줄만 뒤집고, 앞면 책상에는 전지 자리를 그리지 않는다", () => {
+    const s = list.find((x) => x.id === "check:short@node#1")!, scene = sceneOf(s);
+    expect(s.lines![1]).toContain("뒷면 BAT+"); expect(scene.stages![0]).toBeNull(); expect(back(scene.stages![1]!)).toBeTruthy();
+    const all = groupScene(p, list, s.unit)!; expect(JSON.stringify(all.kit!.steps.map((x) => x.ops))).not.toContain("U1.BAT");
+  });
+  it("뒷면에 전지 자리가 있는 카드는 모두 자리가 기판 안이고 서로 겹치지 않는다", () => {
+    const cards = PART_CARDS.filter((c) => c.backPads); expect(cards.map((c) => c.id)).toEqual(expect.arrayContaining(["xiao-esp32c3", "xiao-nrf52840-sense"]));
+    for (const { backPads: b } of cards) { for (const [x, y] of [b!.plus, b!.minus]) { expect(x).toBeGreaterThan(1.3); expect(x).toBeLessThan(16.5); expect(y).toBeGreaterThan(0); expect(y).toBeLessThan(21); } expect(Math.abs(b!.plus[1] - b!.minus[1])).toBeGreaterThan(b!.sizeMm[1]); }
   });
 });

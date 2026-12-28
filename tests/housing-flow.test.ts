@@ -474,7 +474,8 @@ describe("5. 기성품", () => {
     // 조립 가이드: 구멍 뚫기(cut)는 부품을 넣기 전에
     const cut = { title: "USB 구멍 뚫기", action: "뒷면에 표시한 자리를 뚫어요.", place: [], wires: [], check: "플러그가 걸리지 않는다", cards: [], actions: [{ kind: "cut", target: "tin", tools: ["송곳", "줄"], consumables: [] }] };
     const put = { title: "케이스에 넣기", action: "보드를 케이스 바닥에 대 보고 붙여요.", place: [], wires: [], check: "흔들어도 움직이지 않는다", cards: [], actions: [{ kind: "dry_fit", target: "U1", onto: "tin", tools: [], consumables: [] }, { kind: "join", target: "U1", onto: "tin", method: "tape", tools: [], consumables: ["폼 양면테이프"] }] };
-    const wrong = await s.rejected("set_assembly_guide", { projectId, guide: guide([wireStep, put, cut]) });
+    // 순서가 틀려도 저장하고 꼭 볼 것으로 알린다
+    const wrong = s.text(await s.ok("set_assembly_guide", { projectId, guide: guide([wireStep, put, cut]) }));
     expect(wrong).toContain("부스러기와 날이 부품에 닿아요");
     const noCut = await s.ok("set_assembly_guide", { projectId, guide: guide([wireStep, put]) });
     expect(s.text(noCut)).toContain("구멍을 뚫는 동작이 없어요");

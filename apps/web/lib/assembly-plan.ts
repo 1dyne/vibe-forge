@@ -1,5 +1,8 @@
 import { cutWork } from "./housing-fit";
-import type { HousingPlan, JoinMethod, LocalProject } from "./project-types";
+import { findCard } from "./parts/catalog";
+import { resolvePin } from "./parts/rules";
+import type { AssemblyGuide, BuildBlueprint, HousingPlan, JoinMethod, LocalProject } from "./project-types";
+import { unitOrderProblems } from "./units";
 
 // 조립을 글이 아니라 구조로 받는다.
 //
@@ -11,6 +14,8 @@ import type { HousingPlan, JoinMethod, LocalProject } from "./project-types";
 // 어떤 도구와 소모품으로. 그리고 먼저 끝나 있어야 하는 단계(requires). 서버는 이것을 하우징 계획과
 // 사람의 준비물에 대조한다. 문장(action, easy)은 그대로 사람에게 보여 주되, 판단은 구조로 한다.
 //
+// 검사는 저장을 막지 않는다. 가이드는 그대로 저장하고, 찾은 것(findings)을 AI와 사람 모두에게 보여 준다.
+// 동작의 종류·방법은 정해 둔 것 밖의 말도 받는다. 모르는 말에는 그 말에 딸린 검사만 하지 않는다.
 // actions는 선택이다(예전 가이드가 깨지지 않게). 없으면 검사를 건너뛰고 그렇다고 알린다.
 // 이 파일은 계산만 한다(Node 모듈 없음).
 
@@ -23,9 +28,10 @@ export type AssemblyActionKind =
   | "solder"    // 납땜
   | "close"     // 덮기·닫기 (이 뒤에는 안쪽에 손이 닿지 않는다)
   | "flash"     // 펌웨어 올리기
-  | "measure";  // 재기·확인하기
+  | "measure"   // 재기·확인하기
+  | (string & {}); // 그 밖의 동작 (구부리기, 감기, 바르기 …)
 
-export type AssemblyMethod = JoinMethod | "header" | "breadboard" | "connector" | "solder" | "rest";
+export type AssemblyMethod = JoinMethod | "header" | "breadboard" | "connector" | "solder" | "rest" | (string & {});
 export type AssemblyAction = {
   kind: AssemblyActionKind;
   /** 다루는 것: 조립 가이드의 부품 ref 또는 하우징 부위 id */
@@ -53,7 +59,7 @@ const label = (m: string | undefined) => (m ? METHOD_LABEL[m] ?? m : "방법 없
 const norm = (s: string) => { const n = s.replace(/\s+/g, "").replace(/\(.*?\)/g, "").toLowerCase(); return /인두|실납|납땜|solder/.test(n) ? "납땜도구" : n; };
 const hasTool = (owned: string[], tool: string) => { const t = norm(tool); return owned.some((o) => { const n = norm(o); return n === t || n.includes(t) || t.includes(n); }); };
 
-type Step = { title: string; prepared?: boolean; actions?: AssemblyAction[]; requires?: number[]; action?: string; check?: string; easy?: string[]; cards?: Array<{ symptom: string; check: string; expected: string; ifNot: string }>; ops?: Array<{ op: string }> };
+type Step = { title: string; prepared?: boolean; place?: string[]; wires?: Array<{ from: string; to: string }>; unit?: string; actions?: AssemblyAction[]; requires?: number[]; action?: string; check?: string; easy?: string[]; cards?: Array<{ symptom: string; check: string; expected: string; ifNot: string }>; ops?: Array<{ op: string; how?: string; joints?: string[]; refs?: string[]; targets?: string[] }> };
 
 /** 문장이 중간에 끊긴 글: 조사나 쉼표로 끝난다("…바닥에", "…선을,"). 사람은 그 뒤에 무엇을 하라는지 알 수 없다 */
 export function cutOff(text: string | undefined): boolean {
@@ -64,7 +70,42 @@ export function cutOff(text: string | undefined): boolean {
 }
 const SOLDER_WORDS = /납땜|걸친 납|냉납|땜납|실납|인두|납이 /;
 
-export function checkAssemblyPlan(guide: { parts: Array<{ ref: string }>; steps: Step[] }, context: { housing?: HousingPlan | null; tools?: string[] | null; toolsConfirmed?: boolean; /** 납땜 없이 꽂아서 만드는 설계 (연결 방법이 납땜이 아니고 납땜 부품이 없다) */ solderless?: boolean; /** 뚫어야 할 구멍 수 (housing-fit.ts의 requiredOpenings). 기성품 부위가 있으면 가공 단계가 있는지 본다 */ cutHoles?: number }): PlanCheck {
+type GuideLike = { parts: Array<{ ref: string; catalogId?: string; pins?: Array<{ name: string }> }>; steps: Step[] };
+
+/** 가이드의 부품·핀·전선을 회로와 맞춰 본다. 회로에 없는 선은 잘못 이으면 합선이 될 수 있어 "꼭 볼 것"으로 알린다 */
+export function wiringFindings(guide: GuideLike, blueprint: BuildBlueprint | null | undefined): PlanFinding[] {
+  const out: PlanFinding[] = [];
+  const add = (ruleId: string, severity: PlanSeverity, step: number, affected: string[], message: string, evidence: string) => out.push({ ruleId, severity, step, affected, message, evidence });
+  const nets = blueprint?.nets ?? [], components = blueprint?.components ?? [];
+  const hasPart = (ref: string) => guide.parts.some((p) => p.ref === ref);
+  const hasPin = (end: string) => {
+    const [ref, ...rest] = end.split("."), pin = rest.join("."), p = guide.parts.find((x) => x.ref === ref);
+    if (!p) return false;
+    const card = findCard(p.catalogId ?? components.find((c) => c.ref === ref)?.catalogId);
+    return card?.pins.length ? !!resolvePin(card, pin) : !!p.pins?.some((x) => x.name === pin);
+  };
+  guide.steps.forEach((step, i) => {
+    const n = i + 1, seen = new Set<string>();
+    const part = (ref: string) => { if (!hasPart(ref) && !seen.has(ref)) { seen.add(ref); add("unknown-part", "warning", n, [ref], `${n}단계의 ${ref}가 가이드의 부품 목록에 없어서 그림에는 나오지 않아요.`, `parts에 ${ref} 없음`); } };
+    const pin = (end: string) => { const ref = end.split(".")[0]; if (!hasPart(ref)) part(ref); else if (!hasPin(end) && !seen.has(end)) { seen.add(end); add("unknown-pin", "warning", n, [end], `${n}단계의 핀 ${end}이 부품 정보에 없어요. 핀 이름이 맞는지 기판의 글자와 견줘 보세요.`, `부품 카드나 parts.pins에 ${end} 없음`); } };
+    for (const ref of step.place ?? []) part(ref);
+    for (const w of step.wires ?? []) {
+      pin(w.from); pin(w.to);
+      if (nets.length && !nets.some((net) => net.members.includes(w.from) && net.members.includes(w.to))) add("wire-not-in-circuit", "blocked", n, [w.from, w.to], `${n}단계의 선 ${w.from} → ${w.to}는 회로에 없는 연결이에요. 회로가 맞는지 확인하기 전에는 잇지 마세요.`, "두 핀이 함께 든 회로 연결 없음");
+    }
+    for (const op of step.ops ?? []) {
+      if (op.op === "solder") for (const j of op.joints ?? []) { pin(j); if (nets.length && !nets.some((net) => net.members.includes(j))) add("solder-not-in-circuit", "warning", n, [j], `${n}단계에서 납땜하는 ${j}는 회로의 어느 연결에도 없는 핀이에요.`, `회로 연결에 ${j} 없음`); }
+      if (op.op === "trim") for (const ref of op.refs ?? []) part(ref);
+      if (op.op === "check") {
+        for (const t of op.targets ?? []) if (t.includes(".")) pin(t); else part(t);
+        if (op.how === "continuity" && (op.targets ?? []).length !== 2) add("continuity-two-pins", "warning", n, op.targets ?? [], `${n}단계의 이어짐 확인은 잴 핀이 두 곳이어야 해요.`, `targets ${(op.targets ?? []).length}개`);
+      }
+    }
+  });
+  return out;
+}
+
+export function checkAssemblyPlan(guide: GuideLike, context: { /** 회로. 있으면 부품·핀·전선을 회로와 맞춰 본다 */ blueprint?: BuildBlueprint | null; housing?: HousingPlan | null; tools?: string[] | null; toolsConfirmed?: boolean; /** 납땜 없이 꽂아서 만드는 설계 (연결 방법이 납땜이 아니고 납땜 부품이 없다) */ solderless?: boolean; /** 뚫어야 할 구멍 수 (housing-fit.ts의 requiredOpenings). 기성품 부위가 있으면 가공 단계가 있는지 본다 */ cutHoles?: number }): PlanCheck {
   const findings: PlanFinding[] = [];
   const skipped: string[] = [];
   const steps = guide.steps;
@@ -79,13 +120,19 @@ export function checkAssemblyPlan(guide: { parts: Array<{ ref: string }>; steps:
     }
   });
 
+  if (context.blueprint !== undefined) {
+    findings.push(...wiringFindings(guide, context.blueprint));
+    // 장치가 여럿이면: 장치마다 혼자 확인하는 단계 → 서로 잇는 단계 (lib/units.ts)
+    for (const message of unitOrderProblems(context.blueprint, steps.map((s) => ({ unit: s.unit, title: s.title })), "단계")) add("unit-order", "blocked", null, [], message, "장치마다 혼자 확인 → 서로 잇기");
+  }
+
   // 글 검사: 중간에 끊긴 문장, 설계의 조립 방법과 맞지 않는 말(납땜이 없는 설계에 '걸친 납')
   const anySolder = steps.some((s) => (s.actions ?? []).some((a) => a.kind === "solder") || (s.ops ?? []).some((o) => o.op === "solder"));
   steps.forEach((step, i) => {
     const texts: Array<[string, string | undefined]> = [["하는 일", step.action], ["확인", step.check], ...(step.easy ?? []).map((e, k): [string, string] => [`쉬운 설명 ${k + 1}`, e]), ...(step.cards ?? []).flatMap((c, k): Array<[string, string]> => [[`문제 카드 ${k + 1} 확인`, c.check], [`문제 카드 ${k + 1} 대처`, c.ifNot]])];
     for (const [where, text] of texts) {
-      if (cutOff(text)) add("text-cut-off", "blocked", i + 1, [], `${i + 1}단계의 ${where} 글이 중간에 끊겼어요("…${(text ?? "").trim().slice(-14)}"). 문장을 끝까지 써 주세요.`, (text ?? "").slice(-40));
-      if (context.solderless && !anySolder && text && SOLDER_WORDS.test(text)) add("method-mismatch", "blocked", i + 1, [], `${i + 1}단계의 ${where} 글에 납땜 이야기가 있는데, 이 설계는 납땜 없이 꽂아서 만들어요. 꽂는 방식에 맞는 확인(끝까지 들어갔는지, 방향이 맞는지)으로 바꿔 주세요.`, text.slice(0, 60));
+      if (cutOff(text)) add("text-cut-off", "warning", i + 1, [], `${i + 1}단계의 ${where} 글이 중간에 끊겼어요("…${(text ?? "").trim().slice(-14)}"). 문장을 끝까지 써 주세요.`, (text ?? "").slice(-40));
+      if (context.solderless && !anySolder && text && SOLDER_WORDS.test(text)) add("method-mismatch", "warning", i + 1, [], `${i + 1}단계의 ${where} 글에 납땜 이야기가 있는데, 이 설계는 납땜 없이 꽂아서 만들어요. 꽂는 방식에 맞는 확인(끝까지 들어갔는지, 방향이 맞는지)으로 바꿔 주세요.`, text.slice(0, 60));
     }
   });
 
@@ -113,8 +160,8 @@ export function checkAssemblyPlan(guide: { parts: Array<{ ref: string }>; steps:
     for (const a of step.actions) {
       a.tools.forEach((t) => tools.add(t.trim()));
       a.consumables.forEach((c) => consumables.add(c.trim()));
-      if (!known(a.target)) { add("unknown-target", "blocked", n, [a.target], `${n}단계의 동작이 가리키는 "${a.target}"이(가) 조립 가이드의 부품에도, 하우징 부위에도 없어요.`, `target: ${a.target}`); continue; }
-      if (a.onto && !known(a.onto)) { add("unknown-target", "blocked", n, [a.onto], `${n}단계에서 "${a.target}"을(를) 놓는 자리 "${a.onto}"이(가) 조립 가이드의 부품에도, 하우징 부위에도 없어요.`, `onto: ${a.onto}`); continue; }
+      if (!known(a.target)) { add("unknown-target", "warning", n, [a.target], `${n}단계의 동작이 가리키는 "${a.target}"이(가) 조립 가이드의 부품에도, 하우징 부위에도 없어요.`, `target: ${a.target}`); continue; }
+      if (a.onto && !known(a.onto)) { add("unknown-target", "warning", n, [a.onto], `${n}단계에서 "${a.target}"을(를) 놓는 자리 "${a.onto}"이(가) 조립 가이드의 부품에도, 하우징 부위에도 없어요.`, `onto: ${a.onto}`); continue; }
 
       // 닫은 뒤에는 안쪽 일을 할 수 없다
       if (closedAt && (a.kind === "solder" || a.kind === "wire" || a.kind === "place") && partRefs.has(a.target))
@@ -132,7 +179,7 @@ export function checkAssemblyPlan(guide: { parts: Array<{ ref: string }>; steps:
       if (a.kind === "join" && a.method && IRREVERSIBLE.has(a.method) && a.method !== "solder" && !dryFitAt.has(a.target))
         add("no-dry-fit", "warning", n, [a.target], `${n}단계에서 "${a.target}"을(를) ${label(a.method)}(으)로 고정하는데, 그 전에 자리에 대 보는 동작(dry_fit)이 없어요. ${label(a.method)}은(는) 한 번 붙이면 옮기기 어려워요. 붙이기 전에 대 보는 동작을 넣어 주세요.`, `join ${a.method}, dry_fit 없음`);
 
-      if (a.kind === "join" && !a.method) add("join-no-method", "blocked", n, [a.target], `${n}단계에서 "${a.target}"을(를) 고정한다고만 적혀 있고 방법이 없어요. 나사·양면테이프·끼움 가운데 무엇인지 method에 적어 주세요.`, "method 없음");
+      if (a.kind === "join" && !a.method) add("join-no-method", "warning", n, [a.target], `${n}단계에서 "${a.target}"을(를) 고정한다고만 적혀 있고 방법이 없어요. 나사·양면테이프·끼움 가운데 무엇인지 method에 적어 주세요.`, "method 없음");
       if (a.kind === "join" && a.method === "screw" && !a.consumables.some((c) => /M\d|나사|screw/i.test(c))) add("screw-unspecified", "warning", n, [a.target], `${n}단계의 나사 고정에 어떤 나사인지(굵기와 길이, 예: M3×8)가 없어요. 사람이 나사를 고를 수 없어요.`, `consumables: ${a.consumables.join(", ") || "없음"}`);
       if (a.kind === "join" && (a.method === "tape" || a.method === "glue") && !a.consumables.length) add("consumable-missing", "warning", n, [a.target], `${n}단계에서 ${label(a.method)}을(를) 쓰는데 소모품 목록에 없어요. 무엇을 준비해야 하는지 consumables에 적어 주세요.`, "consumables 없음");
       if (a.kind === "solder" && !a.tools.some((t) => /인두|iron/i.test(t))) add("tool-missing-in-action", "warning", n, [a.target], `${n}단계에 납땜이 있는데 도구에 인두가 없어요.`, `tools: ${a.tools.join(", ") || "없음"}`);
@@ -143,7 +190,7 @@ export function checkAssemblyPlan(guide: { parts: Array<{ ref: string }>; steps:
         const planned = regions.flatMap((r) => r.join.map((j) => ({ a: r.id, b: j.to, method: j.method as string }))).filter((j) => pair(j.a, j.b) === pair(a.target, a.onto!) || (j.b === "internal" && (j.a === a.target || j.a === a.onto)));
         const exact = planned.filter((j) => pair(j.a, j.b) === pair(a.target, a.onto!));
         if (exact.length && !exact.some((j) => j.method === a.method))
-          add("join-differs-from-housing", "blocked", n, [a.target, a.onto], `${n}단계에서는 "${a.target}"을(를) "${a.onto}"에 ${label(a.method)}(으)로 고정한다고 하는데, 하우징 계획에는 ${exact.map((j) => label(j.method)).join(" 또는 ")}(으)로 적혀 있어요. 둘 중 실제로 할 방법 하나로 맞춰 주세요(하우징을 고치려면 set_housing_plan).`, `단계: ${a.method} / 하우징: ${exact.map((j) => j.method).join(", ")}`);
+          add("join-differs-from-housing", METHOD_LABEL[a.method] ? "blocked" : "warning", n, [a.target, a.onto], `${n}단계에서는 "${a.target}"을(를) "${a.onto}"에 ${label(a.method)}(으)로 고정한다고 하는데, 하우징 계획에는 ${exact.map((j) => label(j.method)).join(" 또는 ")}(으)로 적혀 있어요. 둘 중 실제로 할 방법 하나로 맞춰 주세요(하우징을 고치려면 set_housing_plan).`, `단계: ${a.method} / 하우징: ${exact.map((j) => j.method).join(", ")}`);
         done.add(`${pair(a.target, a.onto)}|${a.method}`);
         for (const j of planned) if (j.method === a.method) done.add(`${pair(j.a, j.b)}|${j.method}`);
       }
@@ -184,10 +231,18 @@ export function checkAssemblyPlan(guide: { parts: Array<{ ref: string }>; steps:
   return { findings, skipped, materials: { tools: [...tools].filter(Boolean).sort(), consumables: [...consumables].filter(Boolean).sort() } };
 }
 
+/** 바닥(base)을 적지 않은 가이드: 부품이 모두 들어가는 "책상 위"로 채운다. 기판 없이 케이블이나 나사로만 만드는 것도 있다 */
+export function withBase<T extends Omit<AssemblyGuide, "base" | "updatedAt" | "steps">>(guide: T & { base?: AssemblyGuide["base"] }): T & { base: AssemblyGuide["base"] } {
+  const right = Math.max(40, ...guide.parts.map((p) => p.x + p.width)), bottom = Math.max(40, ...guide.parts.map((p) => p.y + p.height));
+  return { ...guide, base: guide.base ?? { name: "책상 위", kind: "desk", width: Math.ceil(right + 10), height: Math.ceil(bottom + 10) } };
+}
+
 /** 프로젝트의 지금 가이드를 검사한다 */
 export function planCheckOf(project: LocalProject): PlanCheck | null {
   if (!project.assembly) return null;
   const profile = project.workflow?.profile;
   const cutHoles = cutWork(project).holes.length;
-  return checkAssemblyPlan(project.assembly, { housing: project.housing ?? null, tools: profile?.tools ?? null, toolsConfirmed: !!profile?.toolsConfirmed, cutHoles });
+  const joinBy = project.buildPlan?.connection.method;
+  const solderless = !!joinBy && !["solder", "perfboard", "pcb"].includes(joinBy) && !(project.build?.blueprint.components ?? []).some((c) => c.connection === "solder");
+  return checkAssemblyPlan(project.assembly, { blueprint: project.build?.blueprint ?? null, solderless, housing: project.housing ?? null, tools: profile?.tools ?? null, toolsConfirmed: !!profile?.toolsConfirmed, cutHoles });
 }

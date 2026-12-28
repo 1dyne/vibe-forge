@@ -208,6 +208,16 @@ describe("도구와 화면에서 (세 길)", () => {
     expect(text(await s.call("record_brainstorm", { projectId: s.pid, plan: { projectName: "스카이라이터", oneLiner: "x", reply: "y", slotUpdates: [], tasks: [] } }))).not.toContain("조는 설계와 코드를 바꾸지 못해요");
   });
 
+  it("묻기 전의 한 줄: 연결 앱이 켜져 있으면 값 대신 내 요금제로 한다고 알린다", async () => {
+    const s = await setup("jo-fee"); const read = async () => (await joGet(new NextRequest(`http://localhost:3000/api/projects/${s.pid}/jo`, { headers: s.headers }), { params: Promise.resolve({ id: s.pid }) })).json();
+    vi.stubEnv("APP_MODE", "live"); vi.stubEnv("WEB_AI_ALLOW_ALL", "1");
+    try {
+      const off = await read(); expect(off.ask.minUsd).toBeGreaterThan(0); expect(off.own).toBeUndefined();
+      touchHelper(s.user.id);
+      const on = await read(); expect(on.own).toBe(true); expect(on.ask).toBeUndefined();
+    } finally { vi.stubEnv("APP_MODE", "mock"); vi.stubEnv("WEB_AI_ALLOW_ALL", ""); }
+  });
+
   it("화면: 문으로 열고 '더'를 누르면 AI 없이 이어지고, 끝까지 가면 배운 것에 쌓인다. 대장 방의 기록에는 섞이지 않는다", async () => {
     const s = await setup("jo-screen");
     const before = (await s.read(s.pid)).messages.length;

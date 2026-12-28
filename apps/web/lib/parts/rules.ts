@@ -231,3 +231,10 @@ export function evaluateRules(components: CircuitComponent[], nets: CircuitNet[]
 
   return findings;
 }
+
+/** 이 핀이 보드 뒷면의 전지 납땜 자리인가. 앞면 그림에는 없는 자리다 */
+export function backPadOf(card: PartCard | null | undefined, pin: string): "plus" | "minus" | null {
+  if (!card?.backPads) return null;
+  const name = resolvePin(card, pin)?.name;
+  return name === "BAT" ? "plus" : name === "BAT-" ? "minus" : null;
+}

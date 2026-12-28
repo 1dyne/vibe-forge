@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { turnCostLine } from "../apps/web/lib/turn-cost";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CodeMakeCard } from "../apps/web/app/upload-card";
+import { approveNextLine, OWN_PLAN_LINE, researchTitle, turnCostLine, type CostStatus } from "../apps/web/lib/turn-cost";
 import { DEFAULT_ESTIMATE, turnEstimate } from "../apps/web/lib/web-ai/turn-estimate";
 import { deltaGate } from "../apps/web/lib/web-ai/server-turn";
 import { designStepText, personText } from "../apps/web/lib/web-ai/instruction";
@@ -12,7 +15,6 @@ const estimate = { design: { minKrw: 900, maxKrw: 3600, minUsd: 0.6, wait: "보�
 describe("누르기 전에 보이는 예상 비용", () => {
   it("웹 안의 AI가 답할 때만 범위와 잔액, 보통 걸리는 시간을 한 줄로 보인다", () => {
     expect(turnCostLine({ path: "server", webAi: { balanceUsd: 2, balanceKrw: 2900, estimate } }, "design")).toEqual({ line: "예상 약 900원~3,600원 · 잔액 약 2,900원 · 보통 3~6분", short: false });
-    expect(turnCostLine({ path: "helper", webAi: { balanceUsd: 2, balanceKrw: 2900, estimate } }, "design")).toBeNull();
     expect(turnCostLine(null, "design")).toBeNull();
   });
   it("범위의 두 끝이 같으면 한 값으로 적는다", () => {
@@ -64,5 +66,29 @@ describe("설계 받기의 걸음", () => {
   it("중간에 멈춘 설계는 '이어서 설계' 단추 하나로 이어 간다", () => {
     const project = { id: "p", name: "x", messages: [], scope: {}, designRun: { state: "cut", left: ["하우징", "조립 가이드"], at: "2026-12-25T00:00:00Z" } } as unknown as LocalProject;
     expect(primaryFor(project, "imagine")).toMatchObject({ label: "이어서 설계", act: "resume", disabled: false, why: "남은 것: 하우징, 조립 가이드" });
+  });
+});
+
+describe("연결 앱이 켜져 있을 때 (내 AI 요금제)", () => {
+  // 잔액이 0이어도 연결 앱이 답하면 막히지 않는다
+  const poor = { balanceUsd: 0, balanceKrw: 0, researchKrw: 200, estimate: Object.fromEntries((["analysis", "design", "resume", "code", "turn"] as const).map((k) => [k, { minKrw: 600, maxKrw: 1400, minUsd: 0.4, wait: "2~5분" }])), approve: { krw: 700, minUsd: 0.4 } };
+  const on: CostStatus = { path: "helper", webAi: poor }, off: CostStatus = { path: "server", webAi: poor };
+  it("모든 무거운 단추: 값 없이 한 줄, 단추는 막히지 않는다. 꺼지면 예전 그대로 잔액 부족", () => {
+    for (const kind of ["analysis", "design", "resume", "code", "turn"] as const) {
+      expect(turnCostLine(on, kind)).toEqual({ line: OWN_PLAN_LINE, short: false });
+      expect(turnCostLine({ path: "helper", webAi: null }, kind)).toEqual({ line: OWN_PLAN_LINE, short: false });
+      expect(turnCostLine(off, kind)).toMatchObject({ short: true, line: expect.stringContaining("잔액 부족") });
+      expect(turnCostLine({ path: "own", webAi: poor }, kind)).toBeNull();
+    }
+  });
+  it("'코드 만들기' 카드의 단추", () => {
+    const card = (s: CostStatus) => renderToStaticMarkup(createElement(CodeMakeCard, { busy: false, cost: turnCostLine(s, "code"), onMake: () => {} }));
+    expect(card(on)).toContain(OWN_PLAN_LINE); expect(card(on)).not.toMatch(/원|잔액|disabled/);
+    expect(card(off)).toContain("잔액 부족"); expect(card(off)).toContain("disabled");
+  });
+  it("사전 조사와 수정안 승인도 값을 말하지 않는다", () => {
+    expect(researchTitle(on)).toBe(`사전 조사 · 1~2분 · ${OWN_PLAN_LINE}`); expect(researchTitle(off)).toBe("사전 조사 약 200원 · 1~2분");
+    expect(approveNextLine(on, true)).toEqual({ line: `승인하면 대장이 새 코드와 순서를 만들어요 · ${OWN_PLAN_LINE}`, follow: true });
+    expect(approveNextLine(off, true).follow).toBe(false);
   });
 });

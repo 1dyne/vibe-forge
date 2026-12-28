@@ -3,7 +3,7 @@ import type { Prim, Rope, Stage, StageItem, Vec } from "../bench/computer-models
 import { capCloseup, channelCloseup, ORDER_VARIES, pinsCloseup, stripeCloseup } from "./closeups";
 import { breadboardModel, breadGeom, DRIVER_SIDE, groveRopes, KIND_NAME, kindOfPart, mirror, partModel, SIDE_VPLUS, type Model, type ModelKind } from "../bench/part-models";
 import { boardIdByName } from "../firmware-shared";
-import { resolvePin } from "../parts/rules";
+import { backPadOf, resolvePin } from "../parts/rules";
 import { jackPlug, printedPin, servoPlugs, usbAtBottom, usbName } from "./wiring-words";
 import { frontOf, shapeBox } from "../housing-geom";
 import { findCard } from "../parts/catalog";
@@ -750,6 +750,77 @@ function padStage(ctx: Ctx, step: GuideStep, fit: boolean, wait?: string): Stage
   return done(d, "body", fit ? [0.35, -0.9, 0.9] : [-0.45, -1, 0.75], [x / 2, 12, 12], 60);
 }
 
+// ── 보드 뒷면의 전지 자리 ─────────────────────────────────────────────────
+
+type Pole = "plus" | "minus";
+const POLE: Record<Pole, { text: string; color: string; wire: string }> = { plus: { text: "BAT+", color: RED, wire: "빨간 선" }, minus: { text: "BAT−", color: BLACK, wire: "검은 선" } };
+/** 보드를 옆으로 넘겨 뒷면이 위로 온 모습(USB 단자는 그대로 위). 앞면 그림과 좌우가 바뀐다 */
+function flippedBoard(d: Draft, ctx: Ctx) {
+  const { model: m } = boardModel(ctx), [w, dd, h] = m.size, pads = cardOf(ctx, ctx.boardRef!)!.backPads!;
+  const at = ([x, y]: [number, number], z = h): Vec => [w - x, dd - y, z], [pw, ph] = pads.sizeMm, minus = at(pads.minus), plus = at(pads.plus), GOLD = "#d9b24a", INK = "#f4f4f1";
+  const prims: Prim[] = [...m.prims.map((p) => ({ ...p, at: [w - p.at[0], p.at[1], h - p.at[2]] as Vec })),
+    ...(pads.near ?? []).map((p, i): Prim => ({ id: `near-${i}`, at: at(p, h + 0.05), size: [1.6, 1.6, 0.1], color: GOLD, shape: "cyl" })),
+    ...[minus, plus].map((p, i): Prim => ({ id: `bat-${i ? "plus" : "minus"}`, at: add(p, [0, 0, 0.1]), size: [pw, ph, 0.2], color: GOLD })),
+    // 기판에 적힌 − 와 +
+    { id: "silk-minus", at: add(minus, [0, 1.3, 0.05]), size: [1.1, 0.3, 0.1], color: INK }, { id: "silk-plus-a", at: add(plus, [0, -1.4, 0.05]), size: [1.1, 0.3, 0.1], color: INK }, { id: "silk-plus-b", at: add(plus, [0, -1.4, 0.05]), size: [0.3, 1.1, 0.1], color: INK }];
+  d.items.push({ id: "part:board-back", at: [0, 0, 0], prims });
+  d.labels.push({ at: [w * 0.3, 1, h], text: `${ctx.nameOf(ctx.boardRef!)} 뒷면`, tone: "part" }, { at: [w / 2, dd + 1, h], text: "USB 단자", tone: "part" });
+  return { w, dd, h, pole: { minus, plus } as Record<Pole, Vec>, pinAt: (n: string): Vec | undefined => { const p = m.pins[n]; return p && [w - p[0], p[1], h]; } };
+}
+/** 전지의 선을 뒷면의 BAT+ · BAT−에 잇는다. now: 이번에 잇는 선, before: 앞 단계에서 이은 선 */
+function backPadStage(ctx: Ctx, now: Pole[], before: Set<Pole>): Stage {
+  const d = draft(), b = flippedBoard(d, ctx), x = b.w + 13, y = b.pole.plus[1] - 17.6, cell = put(d, "part:cell", mirror(partModel("battery")), [x, y, 0]);
+  for (const k of ["minus", "plus"] as const) {
+    const pad = b.pole[k], p = POLE[k], up = k === "minus" ? 1 : -1, fresh = now.includes(k), out: Vec = [x, y + 17 + up * 4, 4];
+    if (fresh || before.has(k)) d.ropes.push({ id: `cell-${k}`, color: p.color, r: 0.5, pts: [out, [x - 5, out[1] + up * 0.6, 6.5], [b.w + 1.5, pad[1] + up * 1.4, b.h + 3], [pad[0] + 1.6, pad[1], b.h + 0.9], [pad[0] - 0.5, pad[1], b.h + 0.5]], ...(fresh ? { fresh: true } : {}) });
+    if (fresh) d.marks.push({ at: add(pad, [0, 0, 0.3]), size: [3.1, 1.6, 0.8] });
+    // 이름표는 점 위에 뜬다: −는 위, +는 아래에 두어 이름표의 순서가 자리의 순서와 같게 한다
+    d.labels.push({ at: add(pad, [-1.3, k === "minus" ? 1.8 : -6.4, 0.6]), text: fresh ? `${p.text} ← ${p.wire}` : p.text, tone: fresh ? "do" : "part" });
+  }
+  d.labels.push({ at: [x + 6, cell.top()[1], 7], text: "전지", tone: "part" });
+  d.near = [[-9, -2, 0], [x + 9, -2, 0], [-9, b.dd + 5, b.h], [x + 9, b.dd + 5, b.h]];
+  return done(d, "wire", [0, -0.3, 1], [b.w / 2, b.dd / 2, b.h], 16);
+}
+/** 뒷면의 전지 자리와 다른 핀에 멀티미터 리드를 댄다 */
+function backProbeStage(ctx: Ctx, probe: { a: GuidePin; b: GuidePin }, mode: string): Stage | null {
+  const d = draft(), b = flippedBoard(d, ctx), card = cardOf(ctx, ctx.boardRef!);
+  const ends = [probe.a, probe.b].map((p) => { const pole = p.ref === ctx.boardRef ? backPadOf(card, p.pin) : null; return { at: pole ? b.pole[pole] : p.ref === ctx.boardRef ? b.pinAt(p.pin) : undefined, text: pole ? POLE[pole].text : p.label }; });
+  if (ends.some((e) => !e.at)) return null;
+  const m = meterAt(d, [b.w + 14, -12, 0], mode, 0.6);
+  ends.forEach((e, j) => { lead(d, String(j), add(e.at!, [0, 0, 0.6]), j ? [-9, 1, 14] : [4, -8, 16], j ? BLACK : RED, [b.w + 14 + (j ? 27 : 11) * 0.6, -7, 7], j ? [-4, -15, 5] : [b.w + 8, -16, 5]); d.marks.push({ at: add(e.at!, [0, 0, 0.3]), size: [2.8, 1.8, 0.8] }); d.labels.push({ at: add(e.at!, [-2, 0, 1]), text: `${j ? "검정" : "빨강"}: ${e.text}`, tone: "do" }); });
+  d.labels.push({ at: m.front(), text: "멀티미터", tone: "part" }); d.near = [[-14, -16, 0], [b.w + 40, -16, 0], [-14, b.dd + 6, 0], [b.w + 40, b.dd + 6, 0], [b.w / 2, b.dd, 20]];
+  return done(d, "probe", [0, -0.5, 1], [b.w / 2, b.dd / 2, b.h], 40);
+}
+/** 전지를 만지기 전에 USB 선을 뽑는다 */
+function unplugStage(ctx: Ctx): Stage {
+  const d = draft(), b = boardOnDesk(d, ctx, { seats: [], wires: [], plugs: [] }), away: Vec = b.axis === "x" ? [16, 0, 0] : [0, 16, 0], home = add(b.usb, b.axis === "x" ? [0.5, 0, 0] : [0, 1.5, 0]);
+  d.items.push({ id: "usb-plug", prims: usbPlug(b.axis), at: add(home, away), from: home }); d.arrows.push({ from: add(home, [-7, 0, 4]), to: add(add(home, away), [-7, 0, 4]) });
+  d.labels.push({ at: add(add(home, away), [6, 4, 3]), text: "USB 뽑기", tone: "do" }, { at: [b.w / 2, -5, 2], text: ctx.nameOf(ctx.boardRef!), tone: "part" });
+  return done(d, "power", [0.1, -0.8, 1], [b.w / 2, b.d / 2, 4], 34);
+}
+/** 전지의 두 선을 멀티미터로 잰다 */
+function cellMeterStage(): Stage {
+  const d = draft(), cell = put(d, "part:cell", partModel("battery"), [0, 0, 0]), m = meterAt(d, [84, -24, 0], "직류(V⎓) 20");
+  (["plus", "minus"] as const).forEach((k, j) => { const tip: Vec = [66, j ? 6 : 28, 3]; d.ropes.push({ id: `cell-${k}`, color: POLE[k].color, r: 0.8, pts: [[50, j ? 13 : 21, 3], [58, j ? 9 : 25, 4], tip] }); lead(d, k, tip, [6, j ? -10 : 12, 22], POLE[k].color, [84 + (j ? 27 : 11), -16, 13], [78, -34, 6]); d.marks.push({ at: tip, size: [4, 4, 4] }); d.labels.push({ at: add(tip, [-4, j ? -16 : 18, 4]), text: j ? "검은 리드 → 검은 선" : "빨간 리드 → 빨간 선", tone: "do" }); });
+  d.labels.push({ at: [22, 17, 7], text: "전지", tone: "part" }, { at: add(m.top(), [0, 18, 0]), text: "멀티미터", tone: "part" });
+  const b = boxOf(d.items); return done(d, "probe", [0, -0.75, 1], b.c, Math.hypot(...b.s) / 2);
+}
+/** 전지 자리가 뒷면인 보드: 그 자리를 만지는 단계(또는 줄)는 보드를 뒤집어 보인다. 줄에 그림이 없으면 null(예전 그림 그대로) */
+function batteryStages(ctx: Ctx, step: GuideStep, joined: Set<Pole>): { all?: Stage; lines?: Array<Stage | null> } | null {
+  const card = ctx.boardRef ? cardOf(ctx, ctx.boardRef) : null; if (!card?.backPads) return null;
+  const pole = (p: GuidePin) => (p.ref === ctx.boardRef ? backPadOf(card, p.pin) : null);
+  const now = [...new Set(step.connections.map((c) => pole(c.from) ?? pole(c.to)).filter((x): x is Pole => !!x))];
+  if (now.length) {
+    const stage = backPadStage(ctx, now, new Set(joined)); now.forEach((k) => joined.add(k));
+    const lines = step.lines?.map((l) => (/BAT[+−]/.test(l) ? stage : /USB를 뽑/.test(l) ? unplugStage(ctx) : /리드는 전지 빨간 선/.test(l) ? cellMeterStage() : null));
+    // 다른 선도 함께 잇는 단계는 전지 줄에서만 뒤집는다
+    return { ...(step.connections.every((c) => pole(c.from) || pole(c.to)) ? { all: stage } : {}), ...(lines ? { lines } : {}) };
+  }
+  const probes = step.check?.probes ?? [], hit = probes.find((x) => pole(x.a) || pole(x.b)); if (!hit) return null;
+  const stage = backProbeStage(ctx, hit, step.check!.how === "voltage" ? "직류(V⎓) 20" : "삐 소리 모드"); if (!stage) return null;
+  return probes.length === 1 ? { all: stage } : step.lines ? { lines: step.lines.map((l) => (/BAT[+−]/.test(l) ? stage : null)) } : null;
+}
+
 /** 줄마다 하는 일이 다른 단계의 그림: 첫 줄에서 아직 붙이지 않은 것을 붙어 있는 모습으로 보이지 않는다. 한 장이면 되는 단계는 null */
 const nearest = (marks: Stage["marks"], at: Vec) => [...marks].sort((a, b) => Math.hypot(a.at[0] - at[0], a.at[1] - at[1]) - Math.hypot(b.at[0] - at[0], b.at[1] - at[1]))[0];
 function lineStages(ctx: Ctx, step: GuideStep, stage: Stage, use: boolean): Stage[] | null {
@@ -778,10 +849,10 @@ const UNPLUG_LINE = /^먼저 어댑터를 콘센트에서 뽑아요/;
 // ── 단계마다 ──────────────────────────────────────────────────────────────
 
 /** 만들기 단계 전부의 도형 장면. 그릴 것이 없는 단계는 빠진다(부르는 쪽이 예전 그림을 쓴다) */
-export function wireStages(project: P, steps: GuideStep[], o: { wearable: boolean }, lined: Record<string, Stage[]> = {}): Record<string, Stage> {
+export function wireStages(project: P, steps: GuideStep[], o: { wearable: boolean }, lined: Record<string, Array<Stage | null>> = {}): Record<string, Stage> {
   const out: Record<string, Stage> = {};
   if (!project.build?.blueprint.components.length) return out;
-  const ctx = context(project, steps), st: State = { seats: [], wires: [], plugs: [] };
+  const ctx = context(project, steps), st: State = { seats: [], wires: [], plugs: [] }, joined = new Set<Pole>();
   const forearm = o.wearable && FOREARM.test(JSON.stringify([project.productForm?.shape.map((s) => s.name), project.productForm?.summary, project.housing?.regions.map((r) => [r.name, r.role]), project.concepts?.map((c) => c.title), steps.map((s) => [s.action, s.lines])]));
   const solderless = !!ctx.plan || ctx.plug;
   const feedPin = steps.find((s) => s.usbFeed?.way === "apart")?.usbFeed?.pin.split(".").slice(1).join(".");
@@ -790,7 +861,8 @@ export function wireStages(project: P, steps: GuideStep[], o: { wearable: boolea
     if (step.role || step.howto || step.views?.length) continue;
     const text = [step.title, step.action, ...(step.lines ?? [])].join(" ");
     let stage: Stage | null = null;
-    const b = step.bread;
+    const b = step.bread, cell = b ? null : batteryStages(ctx, step, joined);
+    if (cell) { if (cell.all) out[step.id] = cell.all; if (cell.lines) lined[step.id] = cell.lines; if (cell.all || !ctx.plan) continue; }
     if (step.plug?.kind === "servo") { stage = servoPlugStage(ctx, st, step); }
     else if (step.plug?.kind === "dc") stage = dcPlugStage(ctx, step);
     else if (step.horn) stage = hornStage(step, () => (ctx.jack && ctx.plan ? jackPower(ctx, st) : null));

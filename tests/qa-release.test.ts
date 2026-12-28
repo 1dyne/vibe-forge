@@ -168,7 +168,7 @@ describe("완성과 버전 (사만다 시드)", () => {
     expect((await post(releasePost, "release", { action: "next_version" })).status).toBe(409);
   });
 
-  it("조립 가이드의 고정 방법이 하우징 계획과 다르면 저장되지 않는다", async () => {
+  it("조립 가이드의 고정 방법이 하우징 계획과 다르면 저장하고 꼭 볼 것으로 알린다", async () => {
     const { token } = await createUser("조립 테스트", false);
     let n = 0;
     type Result = { content: Array<{ text: string }>; structuredContent?: Record<string, any>; isError?: boolean };
@@ -187,7 +187,8 @@ describe("완성과 버전 (사만다 시드)", () => {
     }
     const withLast = (actions: unknown[]) => ({ ...guide, steps: guide.steps.map((s: Record<string, unknown>, i: number) => (i === guide.steps.length - 1 ? { ...s, actions } : s)) });
     const slot = await tool("set_assembly_guide", { projectId: id, guide: withLast([{ kind: "join", target: "ped", onto: "body", method: "slot", tools: [], consumables: [] }]) });
-    expect(slot.isError).toBe(true);
+    expect(slot.isError).toBeFalsy();
+    expect(slot.content[0].text).toContain("꼭 봐야 할 것");
     expect(slot.content[0].text).toContain("양면테이프");
     const tape = await tool("set_assembly_guide", { projectId: id, guide: withLast([{ kind: "dry_fit", target: "ped", onto: "body", tools: [], consumables: [] }, { kind: "join", target: "ped", onto: "body", method: "tape", tools: [], consumables: ["양면테이프"] }]) });
     expect(tape.isError, tape.content[0].text).toBeFalsy();

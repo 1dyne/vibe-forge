@@ -1,3 +1,4 @@
+import { helperStatus } from "../helper-relay";
 import { accountById, changeAccount, type ForgeUser, type PublicUser } from "../users";
 import { creditOf, grantStartCredit, type AiCredit } from "./credit-core";
 import { prefersWeb, webAiAllowed } from "./path";
@@ -105,6 +106,7 @@ export async function planView(userId: string, now = new Date()) {
   const reset = new Date(nextResetAt(now).getTime() + 9 * 3_600_000);
   const ready = paymentReady();
   const wished = plan.wish ?? [];
+  const helper = helperStatus(userId, now.getTime()).online;
   return {
     allowed: webAiAllowed(account),
     path: prefersWeb(account) ? "web" as const : "own" as const,
@@ -114,7 +116,8 @@ export async function planView(userId: string, now = new Date()) {
     plan: { tier: plan.tier, name: tierName(config, plan.tier), until: plan.until ?? null, next: plan.next ?? null, nextName: plan.next ? tierName(config, plan.next) : null },
     balance: { usd: credit.balanceUsd, krw: krw(credit.balanceUsd) },
     // 잔액이 답 한 번(turn)이나 설계 받기(design)를 시작하기에 모자란가. 요금 화면이 '지금 할 수 있는 것'을 보인다
-    low: { turn: credit.balanceUsd < turnEstimate("turn").startUsd, design: credit.balanceUsd < turnEstimate("design").startUsd, designMinKrw: Math.ceil(krw(turnEstimate("design").startUsd) / 100) * 100 },
+    // 연결 앱이 켜져 있으면 그 사람의 AI 요금제로 답하니 잔액이 모자라도 막히지 않는다
+    low: { turn: !helper && credit.balanceUsd < turnEstimate("turn").startUsd, design: !helper && credit.balanceUsd < turnEstimate("design").startUsd, designMinKrw: Math.ceil(krw(turnEstimate("design").startUsd) / 100) * 100 },
     month: { usedUsd, usedKrw: krw(usedUsd), resetMonth: reset.getUTCMonth() + 1, resetDay: reset.getUTCDate() },
     limit: { monthKrw: plan.limit?.monthKrw ?? null, projectKrw: plan.limit?.projectKrw ?? null, maxKrw: Math.max(limitMaxKrw(account, now, config), plan.limit?.monthKrw ?? 0), stepKrw: LIMIT_STEP_KRW },
     free: { monthlyUsd: config.freeMonthlyUsd, monthlyKrw: krw(config.freeMonthlyUsd) },

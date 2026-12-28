@@ -1,5 +1,7 @@
+import { madeByShape } from "../body/plan";
+import { shapeSteps } from "./shape-steps";
 import { findCard, type PartCard } from "../parts/catalog";
-import { resolvePin } from "../parts/rules";
+import { backPadOf, resolvePin } from "../parts/rules";
 import { fixTypos } from "../typos";
 import { josa } from "../josa";
 import { polite, rename } from "../polite";
@@ -38,7 +40,7 @@ import type { BodyView, LooseLead, BreadWire, ComputerRole, GuideConnection, Gui
 // - 글은 짧게. 제목은 두세 낱말, 할 일은 한 문장.
 // 숫자(정상 전압 범위 등)는 부품 카드에 있을 때만 쓴다. 없으면 숫자 없이 말한다.
 
-type P = Pick<LocalProject, "build" | "assembly" | "housing" | "power" | "scope" | "workflow" | "testPlan" | "productForm" | "release"> & Partial<Pick<LocalProject, "buildPlan" | "swInterface" | "unitSetup" | "id" | "name">>;
+type P = Pick<LocalProject, "build" | "assembly" | "housing" | "power" | "scope" | "workflow" | "testPlan" | "productForm" | "release"> & Partial<Pick<LocalProject, "bodyDesign" | "buildPlan" | "swInterface" | "unitSetup" | "id" | "name">>;
 
 const COLOR_KO: Record<WireColor, string> = { red: "빨간", black: "검은", yellow: "노란", green: "초록", blue: "파란", orange: "주황", white: "흰", purple: "보라" };
 export const colorName = (c: WireColor) => COLOR_KO[c];
@@ -469,7 +471,7 @@ function electronicsFromAssembly(project: P, ctx: StepContext): GuideStep[] {
     if (s.wires.some((w) => w.from.split(".")[0] !== w.to.split(".")[0])) return false;
     const acts = s.actions ?? [];
     if (acts.some((a) => a.kind === "wire" || a.kind === "solder" || a.kind === "flash" || a.kind === "measure")) return false;
-    if (acts.some((a) => a.kind === "dry_fit" || a.kind === "cut" || a.kind === "join" || a.kind === "close" || regionIds.has(a.target) || (a.onto != null && (regionIds.has(a.onto) || (a.onto === "base" && guide.base.kind !== "breadboard"))))) return true;
+    if (acts.some((a) => a.kind === "dry_fit" || a.kind === "cut" || a.kind === "join" || a.kind === "close" || regionIds.has(a.target) || (a.onto != null && (regionIds.has(a.onto) || (a.onto === "base" && guide.base.kind !== "breadboard" && guide.base.kind !== "desk"))))) return true;
     const text = `${s.title} ${s.action} ${(s.easy ?? []).join(" ")}`;
     // 놓는 것도 잇는 것도 없이 코드를 올리고 시켜 보는 단계는 몸체 조립이 아니다("모두 함께 반응: 머리를 쓰다듬고 …"에 부위 이름이 나와도)
     if (!s.place.length && !acts.length && TRYING.test(text) && !BODY_WORDS.test(text.replace(/몸통|몸체/g, ""))) return false;
@@ -983,6 +985,14 @@ function alignStep(project: P): GuideStep | null {
   return step({ id: "servo:align", kind: "check", phase: "body", origin: "housing", horn: "align", needsCode: true, views: [{ do: "whole", plug: true }, { do: "whole", horns: true }, { do: "whole", horns: true, screws: 1 }], title: "각도 맞추기", action: lines[0], lines, parts: servoParts(list), tools: ["드라이버"], minutes: 5, doneLook: "쉬는 동안 비뚤어진 곳이 없어요.", mistake: "전원이 꽂힌 채로 손으로 돌리지 않아요." });
 }
 function housingSteps(project: P, jobs: PrintJob[], hasElectronics: boolean, printWhere: GuideStep["where"], guideBody: GuideStep[] = [], leads: Map<string, LooseLead[]> = new Map()): GuideStep[] {
+  // 대장이 직접 만든 모양: 조립 단계도 그 조각에서 낸다. 직접 만들지 않은 부위(천·기성품)의 단계는 그 뒤에 잇는다
+  const own = project.bodyDesign;
+  if (own) {
+    const all = project.housing?.regions ?? [], rest = all.filter((r) => !madeByShape(project, r) && !r.prepared && r.method !== "none"), after = rest.length ? housingSteps({ ...project, bodyDesign: undefined, housing: { ...project.housing!, regions: rest } }, [], hasElectronics, printWhere, guideBody, leads) : [];
+    const collect = jobs.length ? [step({ id: "print:collect", kind: "print_collect", origin: "housing", needs: "print", where: printWhere, title: "출력물 떼기", action: "출력물을 떼고, 거친 끝을 니퍼로 다듬어요.", parts: jobs.map((j) => part(j.regionId, j.name)), tools: ["니퍼"], minutes: 10, doneLook: `${pieceCount(jobs)}조각이 다 있어요.`, mistake: "뜨거울 때 떼면 휘어요.", safety: [{ domain: "heat", line: SAFETY_LINE.printCollect }] })] : [];
+    const labels = new Map((project.assembly?.parts ?? []).map((p) => [p.ref, p.label] as const));
+    return [...collect, ...shapeSteps(own, (ref) => labels.get(ref)).steps.map((s) => step({ ...s, phase: "body", ...(jobs.length ? { needs: "print" as const } : {}) })), ...after];
+  }
   const plan = project.housing;
   if (!plan?.regions.length) return [];
   const out: GuideStep[] = [];
@@ -1423,12 +1433,15 @@ export function useOrderProblems(steps: GuideStep[], wearable: boolean): Array<{
 export function generateSteps(project: P, jobs: PrintJob[], printWhere: "makerspace" | "home" | "service" | "none", practice = false): GeneratedSteps {
   return batteryPads(project, stepsOf(project, jobs, printWhere, practice));
 }
-/** 전지 자리가 보드 뒷면에 있는 보드(부품 카드에 그렇게 적힌 것): 앞면에서 찾지 않게 글에 적는다 */
+/** 전지 자리가 보드 뒷면에 있는 보드(부품 카드의 backPads): 앞면에서 찾지 않게 글에 뒷면이라고 적고, 극성을 BAT+ · BAT−로 부른다. 장치가 여럿이면 두 번 지나가도 한 번만 적힌다 */
 function batteryPads(project: P, made: GeneratedSteps): GeneratedSteps {
-  const back = new Set((project.build?.blueprint.components ?? []).filter((c) => findCard(c.catalogId)?.warnings.some((w) => /뒷면 BAT 패드/.test(w))).map((c) => c.ref));
-  if (!back.size) return made;
-  const say = (text: string) => text.replace(/의 '(BAT[+-]?)'/g, " 뒷면의 '$1'").replace(/→ (BAT)/g, "→ 뒷면 $1");
-  return { ...made, steps: made.steps.map((s) => (s.connections.some((c) => [c.from, c.to].some((p) => back.has(p.ref) && /^BAT[+-]?$/.test(p.pin))) ? { ...s, action: say(s.action), ...(s.lines ? { lines: s.lines.map(say) } : {}) } : s)) };
+  const cards = new Map((project.build?.blueprint.components ?? []).map((c) => [c.ref, findCard(c.catalogId)]));
+  if (![...cards.values()].some((c) => c?.backPads)) return made;
+  const name = (sign: string) => (sign === "-" ? "BAT−" : "BAT+");
+  const say = (text: string) => text.replace(/(?<!뒷면)의 'BAT([+-]?)'/g, (_, x: string) => ` 뒷면의 '${name(x)}'`).replace(/→ BAT(?![+−])(-?)/g, (_, x: string) => `→ 뒷면 ${name(x)}`)
+    .replace(/^BAT(?![+−])(-?)(?=, [+-]극)/, (_, x: string) => name(x)).replace(/(?<!뒷면 )BAT와 GND/g, "뒷면 BAT+와 GND");
+  const onPad = (p: GuidePin) => !!backPadOf(cards.get(p.ref), p.pin);
+  return { ...made, steps: made.steps.map((s) => (s.connections.some((c) => onPad(c.from) || onPad(c.to)) || s.check?.probes.some((x) => onPad(x.a) || onPad(x.b)) ? { ...s, action: say(s.action), mistake: say(s.mistake), ...(s.lines ? { lines: s.lines.map(say) } : {}) } : s)) };
 }
 function stepsOf(project: P, jobs: PrintJob[], printWhere: "makerspace" | "home" | "service" | "none", practice: boolean): GeneratedSteps {
   const devices = perDevice(project);
@@ -1511,9 +1524,13 @@ function stepsOf(project: P, jobs: PrintJob[], printWhere: "makerspace" | "home"
       together!.lines = [`USB를 뽑고, 빼 둔 빨간 선을 ${name}의 '${word}'에 다시 꽂아요.`, "어댑터를 콘센트에 꽂아요.", ...together!.lines!.slice(1)]; together!.action = together!.lines[0];
     } else if (flash.lines) flash.lines = flash.lines.map((l, i, all) => (i === all.length - 1 ? `${l} ${FEED_BRIEF}` : l));
   }
-  const bodyFromGuide = electronics.filter((s) => s.phase === "body");
+  // 직접 만든 몸체가 조립 가이드보다 나중 것이면 몸체를 다루는 단계는 새 모양의 것을 쓴다(선을 잇는 단계는 그대로 둔다). 가이드가 나중 것이면 가이드가 새 모양을 보고 쓴 것이다
+  const own = project.bodyDesign, guideNewer = !!own && fromAssembly && project.assembly!.updatedAt > own.updatedAt && electronics.some((s) => s.phase === "body");
+  if (own) notes.push(...shapeSteps(own, () => undefined).notes);
+  if (guideNewer) for (let i = housing.length - 1; i >= 0; i--) if (housing[i].shape) housing.splice(i, 1);
+  const bodyFromGuide = electronics.filter((s) => s.phase === "body" && (!own || guideNewer || s.connections.length > 0 || WEAR.test(`${s.title} ${s.action}`)));
   const covered = coveredRegions(project, bodyFromGuide);
-  const housingLeft = housing.filter((s) => (s.regionId ? !covered.has(s.regionId) : s.id === "print:collect" ? housing.some((x) => x.regionId && !covered.has(x.regionId) && x.needs === "print") : !bodyFromGuide.length || housing.some((x) => x.regionId && !covered.has(x.regionId))));
+  const housingLeft = housing.filter((s) => (s.shape || (own && s.id === "print:collect") ? true : s.regionId ? !covered.has(s.regionId) : s.id === "print:collect" ? housing.some((x) => x.regionId && !covered.has(x.regionId) && x.needs === "print") : !bodyFromGuide.length || housing.some((x) => x.regionId && !covered.has(x.regionId))));
   for (const s of [...bench, ...software]) s.phase = "bench";
   for (const s of [...bodyFromGuide, ...housingLeft]) s.phase = "body";
   // 출력물을 떼는 일은 몸체 조립의 맨 앞이다(달그락이 쓴 몸체 단계도 뽑은 조각을 쓴다)

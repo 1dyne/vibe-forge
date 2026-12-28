@@ -1,5 +1,5 @@
 "use client";
-import { wonRange } from "../lib/turn-cost";
+import { OWN_PLAN_LINE, wonRange } from "../lib/turn-cost";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import type { LocalProject } from "../lib/project-types";
 import { checkPhotos, MAX_PHOTOS, MAX_PHOTO_CHARS, photoProblemText, planPhotos, type RejectedPhoto } from "../lib/photo-rules";
@@ -28,6 +28,8 @@ type RelayEvent = { type: "delta"; text: string } | { type: "status"; text: stri
 const APPROVAL_LABEL: Record<string, string> = { coding: "코딩 권한", command: "명령 실행", upload: "보드에 펌웨어 올리기", library: "Arduino 라이브러리 받기", device: "같은 네트워크의 기기에 설치·실행", network: "인터넷 연결", other: "사람 확인이 필요한 일" };
 // 환율은 서버가 상태와 함께 준다(요금 화면과 같은 값). 받기 전에는 어림 기본값.
 const krwAt = (rate: number) => (usd: number) => { const won = Math.round(usd * rate); return usd > 0 && won < 10 ? "10원 미만" : `약 ${won.toLocaleString("ko-KR")}원`; };
+/** 달그락 AI 쪽 까닭(잔액·한도·자리)으로 멈춘 뒤에 연결 앱을 켰다: 이제 그 까닭은 사라졌고, 내 AI가 이어서 답한다 */
+const OWN_NOW = { line: `연결 앱 켜짐 · ${OWN_PLAN_LINE}`, action: "다시 보내기", to: "retry" } as const;
 /** 대화가 멈춘 까닭 한 줄과 할 일 하나. 긴 안내는 그 화면(요금, AI 연결)에 있다 */
 const STOPPED: Record<string, { line: string; action: string; to: "plan" | "connect" | "retry" }> = {
   credit_exhausted: { line: "잔액 없음", action: "요금 보기", to: "plan" },
@@ -361,7 +363,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
 
   if (!status) return <div className="connector-composer" aria-busy="true"><p>…</p></div>;
   const krw = krwAt(status.webAi?.usdKrw ?? 1400);
-  const stopped = failed?.code ? STOPPED[failed.code] : undefined;
+  const why = failed?.code ? STOPPED[failed.code] : undefined, stopped = why && status.online ? OWN_NOW : why;
   const stopAct = stopped ? (stopped.to === "retry" ? () => { if (failed) { window.clearTimeout(retryTimer.current); void submit(null, failed); } } : stopped.to === "plan" ? onPlan ?? onConnect : onConnect) : undefined;
   // 대화할 AI가 꺼져 있을 때. 켜는 방법(내 AI 연결)은 설정 안에 있고, 여기서는 그리로 가는 길 하나만 둔다.
   if (!status.online && status.path !== "server" && !offlineOk) return <div className="connector-composer is-quiet">
@@ -373,7 +375,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   </div>;
   return <>
     {/* 잔액·한도에 닿았을 때: 한 줄과 할 일 하나. 설명은 그 화면에 있다 */}
-    {failed && stopped && <div role="alert" className="send-stopped"><b>{stopped.line}{failed.code === "spend_wait" && (failed.ahead ?? 0) > 0 ? ` · 앞에 ${failed.ahead}건` : ""}<small>{failed.code === "credit_short" ? failed.message : failed.code === "credit_exhausted" || failed.code === "user_limit" ? "내 AI 연결은 컴퓨터에 앱을 깔고, Claude·ChatGPT 구독이 따로 있어야 해요." : ""}{failed.instruction || failed.asked || failed.code === "spend_wait" ? "" : " 쓴 글은 입력창에 그대로 있어요."}</small></b>{failed.asked && failed.code !== "spend_wait" && <button type="button" data-call="ask-again" disabled={busy} onClick={() => void submit(null, failed)}>다시</button>}{failed.asked && onJo && <button type="button" data-call="ask-jo" onClick={() => { onJo(failed.text); }}>조에게 묻기</button>}{stopAct && <button type="button" className="strong" onClick={stopAct}>{stopped.action}</button>}<button type="button" className="icon-button" aria-label="닫기" onClick={() => setFailed(null)}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div>}
+    {failed && stopped && <div role="alert" className="send-stopped"><b>{stopped.line}{stopped !== OWN_NOW && failed.code === "spend_wait" && (failed.ahead ?? 0) > 0 ? ` · 앞에 ${failed.ahead}건` : ""}<small>{stopped === OWN_NOW ? "" : failed.code === "credit_short" ? failed.message : failed.code === "credit_exhausted" || failed.code === "user_limit" ? "내 AI 연결은 컴퓨터에 앱을 깔고, Claude·ChatGPT 구독이 따로 있어야 해요." : ""}{failed.instruction || failed.asked || failed.code === "spend_wait" ? "" : " 쓴 글은 입력창에 그대로 있어요."}</small></b>{failed.asked && failed.code !== "spend_wait" && stopped !== OWN_NOW && <button type="button" data-call="ask-again" disabled={busy} onClick={() => void submit(null, failed)}>다시</button>}{failed.asked && onJo && <button type="button" data-call="ask-jo" onClick={() => { onJo(failed.text); }}>조에게 묻기</button>}{stopAct && <button type="button" className="strong" onClick={stopAct}>{stopped.action}</button>}<button type="button" className="icon-button" aria-label="닫기" onClick={() => setFailed(null)}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div>}
     {failed && !stopped && <div role="alert" className="send-failed">
       <div className="send-failed-head"><b>전송 실패</b><span className="send-failed-text" title={failed.text}>{failed.text}</span><button type="button" className="retry" disabled={busy} onClick={() => void submit(null, failed)}>다시 보내기</button><button type="button" className="link-button" onClick={() => setFailed(null)}>지우기</button></div>
       <p className="send-failed-message">{failed.message} {failed.usage && <a href={USAGE_URL} target="_blank" rel="noreferrer noopener">사용량 관리</a>}</p>

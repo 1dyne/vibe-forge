@@ -123,7 +123,7 @@ describe("assembly guide on real parts", () => {
         { title: "FSR 분압", action: "FSR과 10kΩ을 A0에 이어요", place: ["FSR1", "R1"], wires: [{ from: "U1.A0", to: "FSR1.2", color: "#2e7bd6" }, { from: "U1.5V", to: "FSR1.1", color: "#2e7bd6" }], check: "시리얼 값 변화", cards: [] }
       ] };
     const badWire = await tool("set_assembly_guide", { projectId: id, guide: { ...guide, steps: [guide.steps[0], { ...guide.steps[1], wires: [{ from: "U1.A1", to: "FSR1.2", color: "#2e7bd6" }] }] } });
-    expect(badWire.isError).toBe(true);
+    expect(badWire.isError).toBeFalsy();
     expect(badWire.content[0].text).toContain("회로에 없는 연결");
     const saved = await tool("set_assembly_guide", { projectId: id, guide });
     expect(saved.isError).toBeFalsy();
@@ -140,9 +140,19 @@ describe("assembly guide on real parts", () => {
     const sub = (over: Record<string, unknown>) => ({ action: "FSR 다리를 브레드보드에 꽂아요", materials: [], tools: [], repeatCount: 1, targetRefs: ["FSR1"], targetPins: ["FSR1.2"], caution: "", doneWhen: "흔들리지 않아요", checkMethod: "", ...over });
     expect((await tool("expand_assembly_step", { projectId: id, step: 2, level: "beginner", substeps: [sub({ targetPins: ["U1.A3"] })] })).content[0].text).toContain("U1.A3");
     expect((await tool("expand_assembly_step", { projectId: id, step: 2, level: "beginner", substeps: [sub({ materials: ["4.7kΩ 저항"] })] })).content[0].text).toContain("회로에 없는 값");
-    expect((await tool("expand_assembly_step", { projectId: id, step: 2, level: "beginner", substeps: [sub({ action: "선을 37cm로 잘라요" })] })).content[0].text).toContain("지어내지 말고");
+    expect((await tool("expand_assembly_step", { projectId: id, step: 2, level: "beginner", substeps: [sub({ action: "선을 37cm로 잘라요" })] })).content[0].text).toContain("37cm");
     const good = await tool("expand_assembly_step", { projectId: id, step: 2, level: "micro", substeps: [sub({ action: `선을 ${lengths[0].suggestedMm}mm로 잘라요`, materials: ["10kΩ 저항"], repeatCount: 2 }), sub({ action: "FSR 단자에 납땜해요", targetPins: [] })] });
     expect(good.isError).toBeFalsy();
+    expect(good.content[0].text).not.toContain("확인할 것");
+    // 보통 숫자(피복·나사·측정 범위·크기)는 그대로 받고, 알려 줄 것도 없다
+    const usual = await tool("expand_assembly_step", { projectId: id, step: 2, level: "beginner", substeps: [sub({ action: "선 끝의 피복을 5mm 벗겨요", materials: ["M3×10mm 나사", "30cm 자"], checkMethod: "멀티미터를 200Ω 범위로 돌리고, 저항 200Ω 이하인지 봐요" }), sub({ action: `피복을 5mm 벗기고 선을 ${lengths[0].suggestedMm}mm로 잘라요`, caution: "부품 사이를 3mm 띄워요" })] });
+    expect(usual.isError).toBeFalsy();
+    expect(usual.content[0].text).not.toContain("확인할 것");
+    // 계산과 다른 선 길이와 회로에 없는 저항값은 저장하고 알려 준다
+    const off = await tool("expand_assembly_step", { projectId: id, step: 2, level: "beginner", substeps: [sub({ action: "점퍼선을 37cm로 잘라요", materials: ["4.7kΩ 저항", "50cm 길이의 전선"] })] });
+    expect(off.isError).toBeFalsy();
+    for (const word of ["37cm", "50cm", "4.7kΩ"]) expect(off.content[0].text).toContain(word);
+    await tool("expand_assembly_step", { projectId: id, step: 2, level: "micro", substeps: [sub({}), sub({ action: "FSR 단자에 납땜해요", targetPins: [] })] });
     expect(good.structuredContent!.assemblyDetails[0]).toMatchObject({ step: 2, level: "micro", stale: false, substeps: 2 });
 
     const cookie = "dalgeurak_session=" + userSessionValue(token);

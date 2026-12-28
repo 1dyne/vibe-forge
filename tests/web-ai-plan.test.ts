@@ -1,3 +1,4 @@
+import { touchHelper } from "../apps/web/lib/helper-relay";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -468,5 +469,10 @@ describe("결제가 붙을 자리와 운영자 화면", () => {
     const view = await (await planPost(post("/api/me/plan", { action: "cancel", undo: false }, cookie(web.token)))).json();
     expect(view.plan).toMatchObject({ tier: "light", next: "free", nextName: "무료" });
     expect((await planView(web.userId))!.balance.usd).toBe(1 + 3 - 0.25);
+    // 잔액을 다 써도 연결 앱이 켜져 있으면 내 AI 요금제로 답하니 '잔액 부족'이라고 하지 않는다
+    await chargeTurn(web.userId, 10, "시험", undefined, { projectId: web.projectId });
+    expect((await planView(web.userId))!.low).toMatchObject({ turn: true, design: true });
+    touchHelper(web.userId);
+    expect((await planView(web.userId))!.low).toMatchObject({ turn: false, design: false });
   });
 });

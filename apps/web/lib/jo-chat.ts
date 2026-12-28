@@ -47,7 +47,7 @@ export const ENTRY_ASK: Record<JoEntry["kind"], string> = { term: "이게 뭐예
 
 const TOOL_STAGE: Record<string, keyof typeof STAGE_WHY> = {
   set_maker_profile: "checklist", set_product_form: "form", set_build_plan: "plan", submit_circuit: "circuit",
-  set_precise_mockup: "mockup", set_assembly_guide: "assembly", record_verification: "verify", set_housing_plan: "housing", set_housing_options: "housing"
+  set_precise_mockup: "mockup", set_assembly_guide: "assembly", record_verification: "verify", set_housing_plan: "housing", set_housing_options: "housing", set_body_shapes: "housing"
 };
 const STAGE_WORDS: Array<[RegExp, keyof typeof STAGE_WHY]> = [[/체크리스트/, "checklist"], [/완성품|미리보기|형태/, "form"], [/설계도/, "plan"], [/회로/, "circuit"], [/목업/, "mockup"], [/조립/, "assembly"], [/검증|측정/, "verify"], [/하우징/, "housing"]];
 const stageOf = (entry: Extract<JoEntry, { kind: "activity" }>) => (entry.tool && TOOL_STAGE[entry.tool]) || STAGE_WORDS.find(([re]) => re.test(entry.line))?.[1] || null;
@@ -287,7 +287,8 @@ export function myWork(project: LocalProject, max = 8): MyWork {
   if (steps.size) made.push(`조립 ${steps.size}단계를 직접 하고 결과를 보냈어요`);
   const flashes = (project.firmware?.flashes ?? []).filter((f) => f.ok).length;
   if (flashes) made.push(`보드에 코드를 ${flashes}번 올렸어요`);
-  const uploads = (project.uploads ?? []).length;
+  const files = (project.uploads ?? []).filter((u) => u.by === "ai").length, uploads = (project.uploads ?? []).length - files;
+  if (files) made.push(`파일 ${files}개를 만들었어요`);
   if (uploads) made.push(`외형 파일 ${uploads}개를 올렸어요`);
 
   const checked: string[] = [];

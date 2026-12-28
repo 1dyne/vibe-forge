@@ -63,10 +63,15 @@ function xiaoPins(roleOf: (name: string) => PinRole[]): CardPin[] {
   return [
     ...left.map((name, i) => ({ name, roles: base(name), xMm: 1.3, yMm: Number((3.3 + i * 2.54).toFixed(2)) })),
     ...right.map((name, i) => ({ name, roles: base(name), xMm: 16.5, yMm: Number((3.3 + i * 2.54).toFixed(2)) })),
-    // 뒷면의 전지 납땜 패드. 위치는 확인하지 못했다.
+    // 뒷면의 전지 납땜 패드. 앞면에는 자리가 없어 여기 적지 않는다(위치는 카드의 backPads)
     pin("BAT", ["power_in"], { aliases: ["BAT+", "VBAT"] }), pin("BAT-", ["ground"], { aliases: ["BAT_GND"] })
   ];
 }
+/**
+ * XIAO 뒷면의 전지 자리. Seeed 공식 KiCad 풋프린트(XIAO-ESP32-C3-DIP-SMD의 21·22번, XIAO-nRF52840-SMD의 19·20번)의 자리를 핀 좌표로 옮겼다.
+ * 극성은 공식 뒷면 핀아웃 그림에서 확인: USB 쪽(D2 옆)이 −, 그 아래(D3 옆)가 +.
+ */
+const XIAO_BACK_PADS = { minus: [4.46, 8.63], plus: [4.46, 10.53], sizeMm: [2.5, 1.1] } satisfies NonNullable<PartCard["backPads"]>;
 const XIAO_POS_NOTE = "핀 위치는 2.54mm 간격 헤더 기준의 대체 표시예요. 실물 핀아웃으로 확인하세요.";
 
 const lipo = (id: string, mah: number, cell: string, size: [number, number, number], chargeMa: number, sku: string, sheet: string, extraAliases: string[]): PartCard => ({
@@ -152,7 +157,7 @@ export const FIVE_PROJECT_CARDS: PartCard[] = [
     pins: xiaoPins((name) => [
       "gpio", ...(/^D[0-2]$/.test(name) ? ["analog" as const] : []), ...(name === "D4" ? ["i2c_sda" as const] : []), ...(name === "D5" ? ["i2c_scl" as const] : []),
       ...(name === "D6" || name === "D7" ? ["uart" as const] : []), ...(/^D(8|9|10)$/.test(name) ? ["spi" as const] : [])
-    ]), dimensionsMm: [21, 17.8, null], renderer: fallback,
+    ]), dimensionsMm: [21, 17.8, null], renderer: fallback, backPads: { ...XIAO_BACK_PADS, near: [[7.63, 2.28], [10.17, 2.28], [7.63, 4.82], [10.17, 4.82], [7.63, 7.36], [10.17, 7.36]] },
     warnings: [
       "GPIO는 3.3V예요. 5V 신호를 직접 넣으면 안 돼요(칩 입력 상한 VDD+0.3V).",
       "아날로그 입력은 D0·D1·D2만 써요. D3도 ADC지만 ADC2라서 값이 틀릴 수 있다고 공식 위키가 알려요.",
@@ -175,7 +180,7 @@ export const FIVE_PROJECT_CARDS: PartCard[] = [
     pins: xiaoPins((name) => [
       "gpio", ...(/^D[0-5]$/.test(name) ? ["analog" as const] : []), ...(name === "D4" ? ["i2c_sda" as const] : []), ...(name === "D5" ? ["i2c_scl" as const] : []),
       ...(name === "D6" || name === "D7" ? ["uart" as const] : []), ...(/^D(8|9|10)$/.test(name) ? ["spi" as const] : [])
-    ]), dimensionsMm: [21, 17.8, null], renderer: fallback,
+    ]), dimensionsMm: [21, 17.8, null], renderer: fallback, backPads: XIAO_BACK_PADS,
     warnings: [
       "GPIO는 3.3V예요. 5V 신호를 직접 넣으면 안 돼요(nRF52840 입력 상한 VDD+0.3V).",
       "Wi-Fi가 없어요. 무선은 블루투스(BLE)만 돼요. 여러 노드를 컴퓨터에 바로 붙이려면 BLE로 설계해야 해요.",

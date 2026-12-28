@@ -129,6 +129,8 @@ export type LocalProject = {
   cart?: import("./cart-jobs").CartBook;
   // 정밀 목업: 하우징 부위와 실측 부품을 실제 치수로 놓고 서버가 겹침·틈을 잰다. mockup.ts
   preciseMockup?: import("./mockup").MockupSpec;
+  /** 대장이 직접 만든 몸체 모양. 있으면 도형에서 저절로 만들던 조각을 대신한다. lib/body */
+  bodyDesign?: import("./body/types").BodyDesign;
   /** 외형 기록: 몸체마다 실제 치수와 안 부품 자리. 목업·정밀 목업·출력 정보·조립 가이드가 이것을 읽는다. lib/shape/record.ts */
   shapeRecord?: import("./shape/record").ShapeRecord;
   /** ID 초안과 사람이 마무리할 길 */
@@ -179,8 +181,10 @@ export type LocalProject = {
   partScouts?: import("./part-scout").PartScout[];
   /** 공개된 원작을 그대로 만들 때: 원작에서 읽어 들여온 것(부품·배선·펌웨어 위치·외형 파일·라이선스)과 사람의 판단 기록. lib/reference-build */
   referenceBuild?: import("./reference-build/types").ReferenceBuild;
-  /** 사람이 올린 외형 파일(STL·3MF·STEP)의 요약. 내용은 따로 저장한다. lib/uploads */
+  /** 사람이 올린 외형 파일(STL·3MF·STEP)과 AI가 만들어 넘긴 파일(put_project_file)의 요약. 내용은 따로 저장한다. lib/uploads */
   uploads?: import("./uploads/types").ShapeUpload[];
+  /** AI가 나눠 보내는 중인 파일(put_project_file). 다 오거나 때가 지나면 지운다. lib/uploads/hand.ts */
+  filesPending?: import("./uploads/types").PendingFile[];
   /** 설계 받기 문. 새 프로젝트는 startedAt null로 태어나고 사람이 '설계 받기'를 눌러야 찬다. 이 필드가 없으면 문이 생기기 전 프로젝트라 이미 시작한 것으로 본다. analysis.ts */
   buildStart?: import("./analysis").BuildStart;
   buildPlan?: BuildPlan;
@@ -319,7 +323,9 @@ export type TroubleCard = { id: string; symptom: string; check: string; expected
 export type AssemblyOp =
   | { op: "solder"; joints: string[]; side: "top" | "bottom" }
   | { op: "trim"; refs: string[] }
-  | { op: "check"; how: "look" | "continuity" | "power_on"; targets: string[]; expected: string };
+  | { op: "check"; how: string; targets: string[]; expected: string }
+  /** 그 밖의 동작 (예: 구부리기, 감기). 3D에서는 다루는 것을 짚고 글로 알려 준다 */
+  | { op: "other"; name: string; targets: string[]; note: string };
 export type AssemblyStep = { title: string; action: string; place: string[]; wires: AssemblyWire[]; check: string; cards: TroubleCard[]; ops?: AssemblyOp[];
   /** 미리 해 둔 단계 (예: 납땜을 끝내서 가져온 부품). 작업대에서 화면을 따라 하지 않고 바로 완료로 넘길 수 있다 */
   prepared?: boolean;
@@ -333,7 +339,8 @@ export type AssemblyStep = { title: string; action: string; place: string[]; wir
   unit?: string };
 export type AssemblyGuide = {
   stage: string;
-  base: { name: string; kind: "breadboard" | "board" | "stack" | "perfboard"; width: number; height: number };
+  /** 놓는 바닥. kind는 자유롭게 적는다(breadboard·perfboard는 구멍을 그린다). 기판이 없는 조립이면 서버가 "desk"(책상 위)로 채운다 */
+  base: { name: string; kind: string; width: number; height: number };
   parts: AssemblyPart[];
   steps: AssemblyStep[];
   updatedAt: string;
@@ -343,7 +350,7 @@ export type AssemblyReport = { step: number; cardId: string | null; text: string
 // Finer steps for one assembly step, generated on request and checked so
 // they never add parts, pins, connections or invented measurements.
 export type AssemblySubstep = { id: string; order: number; action: string; materials: string[]; tools: string[]; quantity: number | null; repeatCount: number; targetRefs: string[]; targetPins: string[]; caution: string; doneWhen: string; checkMethod: string };
-export type AssemblyDetail = { step: number; level: "normal" | "beginner" | "micro"; basis: string; substeps: AssemblySubstep[]; createdAt: string };
+export type AssemblyDetail = { step: number; level: "normal" | "beginner" | "micro"; basis: string; substeps: AssemblySubstep[]; /** 저장은 했지만 사람에게 알려 줄 것 (계산과 다른 선 길이 등) */ notes?: string[]; createdAt: string };
 export type AssemblyRequest = { step: number; level: "beginner" | "micro"; requestedAt: string; doneAt: string | null };
 
 // What Claude is doing right now, shown live on the dashboard.

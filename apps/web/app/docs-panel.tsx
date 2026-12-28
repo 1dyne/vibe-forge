@@ -8,7 +8,7 @@ import { IconChevron, IconClose } from "./icons";
 const HIDDEN = new Set<WorkbenchItem["kind"]>(["record", "tasks", "file", "cad", "firmware"]);
 
 // 목록에 보이는 이름: 네 탭에서 쓰는 말에 맞춘다 (옛 작업대의 이름은 쓰지 않는다)
-const NAME: Partial<Record<WorkbenchItem["kind"], string>> = { scope: "아이디어 정리", design: "설계 정리", product: "완성품 모양", plan: "설계도", circuit: "회로", uploads: "외형 파일", bom: "살 것", housing: "몸통 만들기", assembly: "조립 순서", code: "코드", device: "기기 데이터", tests: "동작 확인", qa: "써 보기 기록" };
+const NAME: Partial<Record<WorkbenchItem["kind"], string>> = { scope: "아이디어 정리", design: "설계 정리", product: "완성품 모양", plan: "설계도", circuit: "회로", uploads: "외형 파일", files: "파일", bom: "살 것", housing: "몸통 만들기", assembly: "조립 순서", code: "코드", device: "기기 데이터", tests: "동작 확인", qa: "써 보기 기록" };
 export const docName = (item: WorkbenchItem) => NAME[item.kind] ?? item.label;
 
 export default function DocsPanel({ items, tab, onOpen, onClose }: { items: WorkbenchItem[]; /** 지금 보고 있는 탭 */ tab: TabId; onOpen: (id: string) => void; onClose: () => void }) {

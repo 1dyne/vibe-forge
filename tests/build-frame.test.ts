@@ -16,7 +16,7 @@ function cases(name: string): Case[] {
   const p = load(name), steps = deriveBuildGuide(p).steps, out: Case[] = [];
   const add = (key: string, stage: Stage | undefined) => { if (!stage) return; const { lines, ...whole } = stage; if (!lines || lines.some((l) => !l)) out.push({ name: key, stage: whole }); lines?.forEach((l, i) => l && out.push({ name: `${key} 줄${i + 1}`, stage: l })); };
   const variants: Array<[string, typeof steps]> = [["", steps], [" (미룬 뒤)", steps.map((s) => nowText(s, { inBody: false, postponed: true }))], [" (몸 안에서)", steps.map((s) => nowText(s, { inBody: true, postponed: true }))]];
-  for (const [tag, list] of variants) { const scene = buildScene(p, list); list.forEach((s, i) => { if (tag && s === steps[i]) return; const x = scene.steps[s.id]; add(`${s.id}${tag}`, x?.computer ? computerStage(x.computer) : x?.stage); x?.stages?.forEach((q, k) => add(`${s.id}${tag} 차례${k + 1}`, q)); }); }
+  for (const [tag, list] of variants) { const scene = buildScene(p, list); list.forEach((s, i) => { if (tag && s === steps[i]) return; const x = scene.steps[s.id]; add(`${s.id}${tag}`, x?.computer ? computerStage(x.computer) : x?.stage); x?.stages?.forEach((q, k) => q && add(`${s.id}${tag} 차례${k + 1}`, q)); }); }
   return out;
 }
 const problems = ({ stage }: Case, room: Room): string[] => {

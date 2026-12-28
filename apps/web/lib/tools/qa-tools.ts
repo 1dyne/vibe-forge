@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { MAX_ASSEMBLY_STEPS } from "../limits";
 import { mutateProject } from "../local-project-store";
 import { kit, projectIdSchema, ToolError, type ToolDefinition } from "../tool-kit";
 import { QA_AREAS, QaError, qaBrief, qaOf, recordQaResult, reportIssue, resolveIssue, setAgentItems, type AgentItemInput, type IssueInput } from "../qa";
@@ -79,7 +80,7 @@ export const tools: ToolDefinition[] = [
       kind: { type: "string", enum: ["design", "guide", "part", "firmware", "software", "usability"] }, severity: { type: "string", enum: ["must", "should", "nice"] }, owner: { type: "string", enum: ["chief", "hwlead", "hw", "sw", "me", "id"], description: "맡을 달그락. 생략하면 종류에 따라 정한다" },
       title: { type: "string" }, detail: { type: "string", description: "언제, 무엇을 했을 때, 무엇이 보였는지. 사람이 말한 그대로" } } },
     run: async (input, context) => guard(async () => {
-      const parsed = z.object({ projectId: z.string().uuid(), itemId: z.string().max(60).nullable().optional(), step: z.number().int().min(1).max(20).nullable().optional(), kind: z.enum(["design", "guide", "part", "firmware", "software", "usability"]), severity: z.enum(["must", "should", "nice"]), owner: z.enum(["chief", "hwlead", "hw", "sw", "me", "id"]).optional(), title: z.string().min(1).max(100), detail: z.string().min(1).max(800) }).strict().parse(input);
+      const parsed = z.object({ projectId: z.string().uuid(), itemId: z.string().max(60).nullable().optional(), step: z.number().int().min(1).max(MAX_ASSEMBLY_STEPS).nullable().optional(), kind: z.enum(["design", "guide", "part", "firmware", "software", "usability"]), severity: z.enum(["must", "should", "nice"]), owner: z.enum(["chief", "hwlead", "hw", "sw", "me", "id"]).optional(), title: z.string().min(1).max(100), detail: z.string().min(1).max(800) }).strict().parse(input);
       await kit.ownedProject(parsed.projectId, context);
       const updated = await mutateProject(parsed.projectId, (p) => { p.qa = reportIssue(qaOf(p), parsed as IssueInput, "agent", releaseOf(p).current, randomUUID().slice(0, 8), new Date().toISOString()); });
       return kit.stored(updated, context, `문제를 적었어요.\n${qaBrief(qaOf(updated))}`);

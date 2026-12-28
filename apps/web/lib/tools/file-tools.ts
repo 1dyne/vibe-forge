@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { buildFileTree, outputFiles } from "../file-tree";
 import { kit, projectIdSchema, type ToolDefinition } from "../tool-kit";
+import { formatName, sizeOf, unchecked } from "../uploads/types";
 
 // 파일 도구. 달그락이 파일을 가리킬 때 쓸 정확한 이름을 읽는 용도다.
 // '최종' 표시는 여기에 없다. 사람이 작업대의 파일에서만 붙인다.
@@ -26,10 +27,11 @@ export const tools: ToolDefinition[] = [
           for (const v of subject.versions) lines.push(`  - ${v.filename} · ${v.label}${v.changedSinceFinal ? " (최종 표시 뒤에 내용이 바뀌었어요)" : ""}${v.printable ? " · 출력 파일" : ""}`);
         }
       }
+      const handed = (project.uploads ?? []).map((u) => `- ${u.name} · ${formatName(u)} · ${sizeOf(u.bytes)} · ${u.by === "ai" ? "네가 넘김" : "사람이 올림"} · id ${u.id}${unchecked(u) ? " · 검사하지 않음" : ""}`);
       const text = tree.total
         ? `파일 ${tree.total}개예요. 사용자에게 말할 때는 아래 파일 이름을 글자 그대로 쓰세요.\n\n${lines.join("\n")}\n\n${output.length ? `지금 출력용(사람이 최종으로 표시한 출력 파일): ${output.map((v) => v.filename).join(", ")}` : "사람이 최종으로 표시한 출력 파일은 아직 없어요. 출력해도 된다고 말하지 마세요."}\n\n상태: ${STATE_HELP}`
         : "아직 만들어진 파일이 없어요.";
-      return { text, data: { files: tree.groups.map((g) => ({ agent: g.agent, name: g.name, subjects: g.subjects.map((s) => ({ subject: s.name, current: s.current?.filename ?? null, versions: s.versions.map((v) => ({ filename: v.filename, displayName: v.displayName, state: v.state, label: v.label, printable: v.printable, createdAt: v.createdAt, fromChannel: v.fromChannel, changedSinceFinal: v.changedSinceFinal })) })) })), output: output.map((v) => v.filename) } };
+      return { text: handed.length ? `${text}\n\n넘기거나 올린 파일 (put_project_file · 외형 파일):\n${handed.join("\n")}` : text, data: { files: tree.groups.map((g) => ({ agent: g.agent, name: g.name, subjects: g.subjects.map((s) => ({ subject: s.name, current: s.current?.filename ?? null, versions: s.versions.map((v) => ({ filename: v.filename, displayName: v.displayName, state: v.state, label: v.label, printable: v.printable, createdAt: v.createdAt, fromChannel: v.fromChannel, changedSinceFinal: v.changedSinceFinal })) })) })), output: output.map((v) => v.filename) } };
     }
   }
 ];

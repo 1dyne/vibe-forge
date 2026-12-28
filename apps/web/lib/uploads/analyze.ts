@@ -8,10 +8,12 @@ import { UploadError, type ShapeUpload, type UploadFinding, type UploadFormat, t
 export const UPLOAD_LIMITS = {
   /** 파일 하나의 크기. 요청 본문 상한(10MB)보다 작게 둔다 */
   fileBytes: () => Number(process.env.LIMIT_UPLOAD_FILE_BYTES ?? 8_000_000),
-  /** 프로젝트 하나에 올릴 수 있는 개수 */
-  perProject: () => Number(process.env.LIMIT_UPLOADS_PER_PROJECT ?? 8),
+  /** 달그락(AI)이 올리는 파일 하나의 크기. 이보다 작고 fileBytes보다 큰 메시는 보관만 하고 검사하지 않는다 */
+  handFileBytes: () => Number(process.env.LIMIT_HAND_FILE_BYTES ?? 20_000_000),
+  /** 프로젝트 하나에 올릴 수 있는 개수 (사람과 AI가 올린 것을 합쳐서) */
+  perProject: () => Number(process.env.LIMIT_UPLOADS_PER_PROJECT ?? 24),
   /** 프로젝트 하나의 합계 크기 */
-  projectBytes: () => Number(process.env.LIMIT_UPLOAD_PROJECT_BYTES ?? 30_000_000),
+  projectBytes: () => Number(process.env.LIMIT_UPLOAD_PROJECT_BYTES ?? 60_000_000),
   /** 삼각형 수. 넘으면 읽지 않는다(서버가 오래 멈추지 않게) */
   triangles: () => Number(process.env.LIMIT_UPLOAD_TRIANGLES ?? 400_000)
 };

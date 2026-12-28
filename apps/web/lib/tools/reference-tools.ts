@@ -15,7 +15,7 @@ import { shieldReference } from "../reference-build/shield";
 import { LICENSE_SCOPES, PART_ROLES, SHAPE_FORMATS, type DecisionChoice, type ReferenceBuild } from "../reference-build/types";
 import { ensureHollow, linkUpload, uploadsBrief, useUploadAsForm } from "../uploads/service";
 import { hollowText } from "../uploads/hollow";
-import { FORMAT_SUPPORT, REFUSED_FORMATS, UploadError } from "../uploads/types";
+import { FORMAT_SUPPORT, formatName, REFUSED_FORMATS, UploadError } from "../uploads/types";
 import type { LocalProject } from "../project-types";
 
 // '그대로 만들기'의 도구: 공개된 원작(GitHub·Hugging Face 등)을 읽어 들여오고(import_reference_build),
@@ -38,11 +38,11 @@ export const GUIDE_SECTION = `## 공개된 원작을 그대로 만들기 (import
    - '원작대로'를 골라도 검사는 꺼지지 않는다. '꼭 고칠 것'이면 회로 승인이 계속 막힌다. 고치기로 했으면 회로를 고쳐 다시 제출한다(submit_circuit). 원작과 달라진 곳은 referenceBuild.deviations와 화면의 '원작과 출처'에 보인다.
 7. 라이선스는 판단하지 않는다. 원문의 이름과 조건(출처 표시, 같은 조건으로 공유, 비상업, 사용 조건 동의 등)을 글자 그대로 conditions에 옮긴다. "혼자 만들어 쓰기 / 고쳐서 공유 / 판매"가 되는지 안 되는지 말하지 않고 조건만 나란히 보여 준다. 하드웨어 도면(hardware)·코드(code)·외형 파일(shapes)의 라이선스가 서로 다를 수 있으니 자리마다 따로 적는다. 라이선스가 없으면 status none, 읽지 못했으면 unread로 두고, 공유하거나 팔기 전에 원작자에게 확인하라고 안내한다. 출처 표시 글은 서버가 프로젝트 문서에 자동으로 넣는다.
 8. Hugging Face: 모델·데이터셋·하드웨어 설계가 한 저장소나 한 프로젝트에 함께 있는 경우가 많다. 모델 카드의 license와 사용 조건(동의해야 받을 수 있는 모델, 쓰임 제한)을 읽어 모델 가중치는 scope model, 데이터셋은 scope data에 따로 적는다. 코드 저장소의 LICENSE와 모델 카드의 라이선스가 다를 수 있다. 모델 파일을 달그락에 올리지 않는다(주소와 버전만 적는다).
-9. 외형 파일: AI는 파일 내용을 올리지 못한다. 사람이 작업대의 '외형 파일'에서 올린다. 원작 저장소의 외형 파일은 "이 주소에서 받아 작업대의 '외형 파일'에 올려 주세요"라고 안내한다(서버는 대신 내려받지 않는다). 올라오면 list_shape_uploads로 요약(치수·부피·닫힌 면·검사 결과·들어가는지)을 읽는다.
+9. 외형 파일: 네가 셸이나 자기 도구로 원작의 파일을 받을 수 있으면 받아서 put_project_file로 올리고 originFileId로 원작의 어느 파일인지 적는다(출처와 라이선스 조건은 그대로 보여 준다). 받을 수 없으면 "이 주소에서 받아 작업대의 '외형 파일'에 올려 주세요"라고 안내한다(서버는 대신 내려받지 않는다). 올라오면 list_shape_uploads로 요약(치수·부피·닫힌 면·검사 결과·들어가는지)을 읽는다.
    - 올릴 수 있는 형식: ${FORMAT_SUPPORT.map((f) => `${f.label}: ${f.does}`).join(" / ")} ${REFUSED_FORMATS}
    - "안에 들어가는지"는 바깥 상자 기준이다. 서버는 올린 파일의 속 모양을 모른다. "들어가요"라고 단정하지 말고 "바깥 상자 기준으로는 들어갈 수 있어요"까지만 말한다.
    - 올린 파일을 부위의 제작 파일로 쓰려면: link_shape_upload의 asOuterForm으로 바깥 상자를 완성품 형태로 삼고 → set_housing_plan으로 부위를 정한 뒤(세 갈래 비교는 건너뛴다. 재료와 방식은 원작의 권장 출력 조건을 따른다) → link_shape_upload로 부위에 잇는다. 이어진 부위는 달그락이 만든 도형 대신 올린 파일이 제작 파일이다. 말랑한 재료나 주형으로 만드는 부위에도 이을 수 있다(그때는 원형이나 틀로 쓴다).
-   - 캐릭터 모양처럼 달그락의 도형으로는 만들 수 없는 외형도 같은 방법이다: 사람이 따로 만든 STL을 올리고 부위에 잇는다.
+   - 캐릭터 모양처럼 달그락의 도형으로는 만들 수 없는 외형도 같은 방법이다: 네가 만든 STL을 put_project_file로 넘기거나 사람이 따로 만든 STL을 올리고 부위에 잇는다.
    - 캐릭터 외형이 필요한데 파일이 없으면, 사람에게 작업대 '외형 파일'의 '그림으로 외형 만들기' 단추를 안내한다(그림 한 장을 내 컴퓨터의 연결 앱이 내 그래픽카드로 3D로 바꾼다). 너는 시작하지 못하고 get_project의 shape3d(연결 앱 상태)와 list_shape_uploads의 origin·needsScale(결과)만 읽는다. shape3d.canStart가 false이고 사양이 안 되면(NVIDIA 그래픽카드와 메모리 8GB 이상이 필요) 같은 화면의 '개발자에게 건의하기'를 안내하고, 지금 갈 수 있는 길(직접 만든 STL 올리기, 기본 도형 몸통)을 권한다. 그림에서 만든 외형은 실제 치수가 없으니 사람이 화면에서 가장 긴 변을 몇 mm로 할지 정한 뒤에 치수와 들어가는지를 말한다.
    - 건의하기: 달그락에 없는 기능이나 불편한 점은 사람이 직접 '건의하기' 화면(내 계정 → 설정, 또는 외형 파일 화면)에서 개발자에게 보낸다. 너는 사람 대신 건의를 보내지 못하고, 그 화면이 있다고 안내만 한다.
    - 올린 껍데기의 속 비우기는 서버가 한다. 다만 누르는 것은 사람이다: 작업대의 '외형 파일'에서 벽 두께와 가르는 자리를 정하고 '속 비우기'를 누른다. 너에게는 실행하는 도구가 없고, 결과만 list_shape_uploads의 inside.made(글)와 uploads[].hollowed(값)로 읽는다.
@@ -253,7 +253,7 @@ export const tools: ToolDefinition[] = [{
   }
 }, {
   name: "list_shape_uploads", title: "올린 외형 파일의 요약 읽기",
-  description: "사람이 작업대의 '외형 파일'에 올린 STL·3MF·STEP의 요약을 읽는다(기본으로 주는 사람 몸 더미는 여기 없다. 그것은 list_assets의 human/male·human/female이다): 치수(가로×세로×높이), 부피 어림, 닫힌 면인지, 삼각형 수, 메시 검사 결과, 이어진 하우징 부위, 안 부품이 들어가는지(바깥 상자 기준). 파일마다 속(inside)도 함께 온다: 이미 속이 비었는지(막힌 빈 속·얇은 껍데기·속이 찬 덩어리·판정하지 못함), 안 부품에 어느 방향으로 얼마나 모자란지, 이 파일의 치수에 맞춘 슬라이서 속 비우기 안내(벽 줄 수, 속 채움 0%, 가르는 자리, 끼움 자리), 달그락이 만들어 주는 것(가르는 자리 제안, 부품 받침대 STL). 사람이 화면에서 '속 비우기'를 눌렀으면 서버가 만든 속 빈 파일의 결과도 온다(inside.made 글, hollowed 값: 벽 두께, 닫힌 덩어리인지, 겉·빈 속·재료 부피, 다시 잰 가장 얇은 벽, 빈 속의 상자, 부품 상자가 들어가는지, 가른 조각, 가른 두 쪽의 맞춤 턱과 핀(joint: 넣었는지, 끼움 여유와 그 값이 온 곳, 턱의 높이·폭·끊긴 구간, 핀의 지름·수·덧살, 서버가 맞대 본 것, 못 넣었으면 이유), 물 빼는 구멍, 격자 간격과 걸린 시간). 속 비우기를 실행하는 것은 사람뿐이고 너는 결과만 읽는다. 파일 내용은 읽지 못하고, 너는 파일을 올릴 수도 없다(사람이 화면에서 올린다). 원작의 외형 파일 가운데 아직 올라오지 않은 것과 받을 주소도 함께 돌려준다.",
+  description: "사람이 작업대의 '외형 파일'에 올린 STL·3MF·STEP과 네가 put_project_file로 넘긴 파일의 요약을 읽는다(기본으로 주는 사람 몸 더미는 여기 없다. 그것은 list_assets의 human/male·human/female이다): 치수(가로×세로×높이), 부피 어림, 닫힌 면인지, 삼각형 수, 메시 검사 결과, 이어진 하우징 부위, 안 부품이 들어가는지(바깥 상자 기준). 파일마다 속(inside)도 함께 온다: 이미 속이 비었는지(막힌 빈 속·얇은 껍데기·속이 찬 덩어리·판정하지 못함), 안 부품에 어느 방향으로 얼마나 모자란지, 이 파일의 치수에 맞춘 슬라이서 속 비우기 안내(벽 줄 수, 속 채움 0%, 가르는 자리, 끼움 자리), 달그락이 만들어 주는 것(가르는 자리 제안, 부품 받침대 STL). 사람이 화면에서 '속 비우기'를 눌렀으면 서버가 만든 속 빈 파일의 결과도 온다(inside.made 글, hollowed 값: 벽 두께, 닫힌 덩어리인지, 겉·빈 속·재료 부피, 다시 잰 가장 얇은 벽, 빈 속의 상자, 부품 상자가 들어가는지, 가른 조각, 가른 두 쪽의 맞춤 턱과 핀(joint: 넣었는지, 끼움 여유와 그 값이 온 곳, 턱의 높이·폭·끊긴 구간, 핀의 지름·수·덧살, 서버가 맞대 본 것, 못 넣었으면 이유), 물 빼는 구멍, 격자 간격과 걸린 시간). 속 비우기를 실행하는 것은 사람뿐이고 너는 결과만 읽는다. 파일 내용은 읽지 못하고, 너는 파일을 올릴 수도 없다(사람이 화면에서 올린다). 원작의 외형 파일 가운데 아직 올라오지 않은 것과 받을 주소도 함께 돌려준다.",
   inputSchema: { type: "object", additionalProperties: false, required: ["projectId"], properties: { projectId: projectIdSchema } },
   annotations: { readOnlyHint: true },
   run: async (input, context) => {
@@ -262,9 +262,9 @@ export const tools: ToolDefinition[] = [{
     const project = await ensureHollow(await kit.ownedProject(projectId, context));
     const uploads = uploadsBrief(project);
     const waiting = referenceBrief(project)?.shapeFiles.filter((f) => !f.uploaded.length) ?? [];
-    const lines = uploads.map((u) => `- ${u.name} (${u.format.toUpperCase()}, id ${u.id})${u.measure ? ` · 가로 ${u.measure.sizeMm[0].toFixed(1)} × 세로 ${u.measure.sizeMm[1].toFixed(1)} × 높이 ${u.measure.sizeMm[2].toFixed(1)}mm · 삼각형 ${u.measure.triangles}개 · ${u.measure.watertight ? "닫힌 면" : `닫히지 않음(열린 모서리 ${u.measure.openEdges})`} · 부피 ${u.measure.volumeMm3 == null ? "확인하지 못함" : `${Math.round(u.measure.volumeMm3 / 100) / 10}cm³`}` : ` · ${u.note ?? "치수를 재지 못했어요"}`}${u.regionName ? ` · 부위 '${u.regionName}'에 이어짐` : " · 아직 부위에 잇지 않음"}\n  들어가는지: ${u.fit.message} (${u.fit.basis})${u.findings.filter((f) => f.severity !== "info").length ? `\n  검사: ${u.findings.filter((f) => f.severity !== "info").slice(0, 4).map((f) => f.message).join(" / ")}` : ""}${u.origin ? `\n  출처: 그림 '${u.origin.image}'에서 ${u.origin.tool}로 만든 외형 (${u.origin.license}). 가중치 라이선스는 확인하지 못함` : ""}${u.needsScale ? "\n  크기: 실제 치수가 없는 파일이에요. 위 치수는 믿지 말고, 사람에게 화면에서 가장 긴 변을 몇 mm로 할지 정해 달라고 하세요." : u.scale ? `\n  크기: 사람이 가장 긴 변을 ${u.scale.longestMm}mm로 맞췄어요` : ""}\n${hollowText(u.inside)}`);
+    const lines = uploads.map((u) => `- ${u.name} (${formatName(u)}, id ${u.id}${u.by === "ai" ? ", 네가 올림" : ""}${u.version ? `, ${u.version}번째` : ""})${u.measure ? ` · 가로 ${u.measure.sizeMm[0].toFixed(1)} × 세로 ${u.measure.sizeMm[1].toFixed(1)} × 높이 ${u.measure.sizeMm[2].toFixed(1)}mm · 삼각형 ${u.measure.triangles}개 · ${u.measure.watertight ? "닫힌 면" : `닫히지 않음(열린 모서리 ${u.measure.openEdges})`} · 부피 ${u.measure.volumeMm3 == null ? "확인하지 못함" : `${Math.round(u.measure.volumeMm3 / 100) / 10}cm³`}` : ` · ${u.note ?? "치수를 재지 못했어요"}`}${u.regionName ? ` · 부위 '${u.regionName}'에 이어짐` : " · 아직 부위에 잇지 않음"}\n  들어가는지: ${u.fit.message} (${u.fit.basis})${u.findings.filter((f) => f.severity !== "info").length ? `\n  검사: ${u.findings.filter((f) => f.severity !== "info").slice(0, 4).map((f) => f.message).join(" / ")}` : ""}${u.origin ? `\n  출처: 그림 '${u.origin.image}'에서 ${u.origin.tool}로 만든 외형 (${u.origin.license}). 가중치 라이선스는 확인하지 못함` : ""}${u.needsScale ? "\n  크기: 실제 치수가 없는 파일이에요. 위 치수는 믿지 말고, 사람에게 화면에서 가장 긴 변을 몇 mm로 할지 정해 달라고 하세요." : u.scale ? `\n  크기: 사람이 가장 긴 변을 ${u.scale.longestMm}mm로 맞췄어요` : ""}\n${hollowText(u.inside)}`);
     const text = [
-      uploads.length ? `올린 외형 파일 ${uploads.length}개예요.\n${lines.join("\n")}` : `아직 올린 외형 파일이 없어요. 파일은 사람이 작업대의 '외형 파일'에서 올려요.\n${DUMMY_HINT}`,
+      uploads.length ? `올린 외형 파일 ${uploads.length}개예요.\n${lines.join("\n")}` : `아직 올린 외형 파일이 없어요. 네가 만든 파일은 put_project_file로 넘기고, 사람은 작업대의 '외형 파일'에서 올려요.\n${DUMMY_HINT}`,
       waiting.length ? `원작의 외형 파일 가운데 아직 올라오지 않은 것:\n${waiting.map((f) => `- ${f.name}: ${f.ask}`).join("\n")}` : "",
       `올릴 수 있는 형식: ${FORMAT_SUPPORT.map((f) => f.label).join(", ")}. ${REFUSED_FORMATS}`
     ].filter(Boolean).join("\n\n");
@@ -272,7 +272,7 @@ export const tools: ToolDefinition[] = [{
   }
 }, {
   name: "link_shape_upload", title: "올린 외형 파일을 하우징 부위의 제작 파일로 잇기",
-  description: "사람이 올린 외형 파일을 하우징 부위(set_housing_plan의 regions)에 잇는다. 이어진 부위는 달그락이 만든 도형(STL) 대신 올린 파일이 제작 파일이 되고, 부위의 outputs에 '올린 파일' 줄이 붙는다. 말랑한 재료나 주형으로 만드는 부위에도 이을 수 있다(원형이나 틀로 쓴다). regionId를 null로 보내면 푼다. originFileId로 원작의 어느 외형 파일인지 적는다. asOuterForm을 true로 보내면 이 파일의 바깥 상자를 완성품 형태의 외형으로 쓴다(임시 '부품만' 형태가 확정 형태가 된다. 속 모양은 서버가 모르므로 바깥 상자 하나로 들어간다).",
+  description: "사람이 올린 외형 파일이나 네가 put_project_file로 넘긴 파일(STL·3MF·STEP, 재단용 DXF·SVG 등)을 하우징 부위(set_housing_plan의 regions)에 잇는다. 이어진 부위는 달그락이 만든 도형(STL) 대신 올린 파일이 제작 파일이 되고, 부위의 outputs에 '올린 파일' 줄이 붙는다. 말랑한 재료나 주형으로 만드는 부위에도 이을 수 있다(원형이나 틀로 쓴다). regionId를 null로 보내면 푼다. originFileId로 원작의 어느 외형 파일인지 적는다. asOuterForm을 true로 보내면 이 파일의 바깥 상자를 완성품 형태의 외형으로 쓴다(임시 '부품만' 형태가 확정 형태가 된다. 속 모양은 서버가 모르므로 바깥 상자 하나로 들어간다).",
   inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "uploadId"], properties: {
     projectId: projectIdSchema, uploadId: { type: "string", description: "list_shape_uploads의 id" },
     regionId: { type: ["string", "null"], description: "이을 하우징 부위 id. null이면 연결을 푼다. 생략하면 연결은 그대로" },

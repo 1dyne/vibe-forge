@@ -9,6 +9,7 @@ import { buildProgress } from "../apps/web/lib/forge-tabs";
 import { guideIdByName } from "../apps/web/lib/firmware-guide";
 import { ideSteps } from "../apps/web/lib/firmware-steps";
 import { HELPER_NAME } from "../apps/web/lib/linux-device";
+import { OWN_PLAN_LINE } from "../apps/web/lib/turn-cost";
 import { projectNeeds } from "../apps/web/lib/needs";
 import { polite, rename } from "../apps/web/lib/polite";
 import type { LocalProject } from "../apps/web/lib/project-types";
@@ -58,11 +59,14 @@ describe("팔뚝 밴드", () => {
     const scene = buildScene(wear(), steps).steps[s.id]; expect(all([scene.stage, scene.stages])).toContain("단추 A");
   });
   it("차고 붙이기: 첫 줄에는 진동 모터가 케이블에 매달려 있고(아직 안 붙임), 둘째 줄에는 붙이는 자리와 연결 케이블까지 있다", () => {
-    const scene = buildScene(wear(), steps).steps[by(/밴드 차고 붙이기/).id], [a, b] = scene.stages!;
+    const scene = buildScene(wear(), steps).steps[by(/밴드 차고 붙이기/).id], [a, b] = scene.stages!.map((x) => x!);
     expect(a.labels.some((l) => /아직 안 붙여요/.test(l.text))).toBe(true); expect(a.items.some((i) => i.id === "unit")).toBe(true); expect((a.ropes ?? []).some((r) => r.id.startsWith("worn-cable"))).toBe(true); expect(b.items.some((i) => i.id === "unit")).toBe(true);
     expect((b.ropes ?? []).some((r) => r.id.startsWith("worn-cable"))).toBe(true); expect(b.labels.map((l) => l.text)).toContain("연결 케이블");
   });
   it("필요한 것: 컴퓨터와 돈이 드는 코드 만들기를 미리 말한다", () => {
+    // 연결 앱이 켜져 있으면 돈이 든다고 하지 않는다
+    const own = projectNeeds(wear(), OWN_PLAN_LINE).find((n) => n.id === "code")!; expect(own.note).toBe(OWN_PLAN_LINE); expect(own.why).not.toContain("돈이");
+    expect(projectNeeds(wear()).find((n) => n.id === "code")!.why).toContain("돈이 드는 단계");
     const needs = projectNeeds(wear(), "예상 약 600원~1,400원"); expect(needs.map((n) => n.name)).toEqual(["연결 케이블", "컴퓨터", "Arduino IDE", "코드 만들기"]); expect(all(needs)).toContain("600원");
   });
 });
@@ -110,7 +114,7 @@ describe("라즈베리 파이", () => {
 describe("줄마다 다른 그림", () => {
   it("동작 확인은 그 줄에서 볼 것 하나만 짚는다", () => {
     const steps = generateSteps(wear(), [], "none").steps, s = steps.find((x) => x.title === "동작 확인")!;
-    const stages = buildScene(wear(), steps).steps[s.id].stages!;
+    const stages = buildScene(wear(), steps).steps[s.id].stages!.map((x) => x!);
     expect(stages.map((x) => x.labels.filter((l) => l.tone === "do").map((l) => l.text.replace(/^.*: /, "")))).toEqual([["전원 단추 2초"], ["화면 보기"], ["떨림"]]);
     expect(stages.map((x) => x.marks.length)).toEqual([1, 1, 1]); expect(stages[1].marks[0]).not.toEqual(stages[2].marks[0]);
   });

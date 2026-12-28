@@ -36,7 +36,7 @@ export const STAGE_TAB: Record<string, TabId> = {
 };
 /** 작업대 문서(자세히 보기)의 종류가 드는 탭. 예전 주소(?open=…)와 대화의 파일 링크를 이 탭으로 보낸다 */
 export const ITEM_TAB: Record<string, TabId> = {
-  design: "imagine", concept: "imagine", scope: "imagine", reference: "imagine", uploads: "imagine", mockup: "imagine", finish: "imagine",
+  design: "imagine", concept: "imagine", scope: "imagine", reference: "imagine", uploads: "imagine", files: "imagine", mockup: "imagine", finish: "imagine",
   product: "imagine", plan: "imagine", circuit: "imagine", cad: "imagine", power: "imagine", safety: "imagine", contract: "imagine",
   bom: "prepare", housing: "prepare",
   assembly: "build", firmware: "build", code: "build", file: "build", tasks: "build", device: "build", record: "build",
