@@ -90,7 +90,7 @@ import { BLOCK_KEYS, checkReceipt, receiptTotals, referenceFindings, RECEIPT_KIN
 import { BUDGET_MAX_KRW } from "./profile-schema";
 import { markOwnedReceipt, moduleLineKRW, recostPlan, splitPlanCost, verdictFor } from "./plan-cost";
 import { firmwareBrief } from "./firmware-notes";
-import { pendingProposals, proposalSummary, revisionOf } from "./revision";
+import { liveProposals, pendingProposals, proposalSummary } from "./revision";
 import { buildLadder, ladderBrief, verifyOf } from "./verify-ladder";
 import { cleanExtras, extrasText } from "./checklist";
 import { kit, ToolError, type ToolContext, type ToolDefinition, type ToolResult } from "./tool-kit";
@@ -518,7 +518,7 @@ const PHASE_NEXT: Record<string, string> = {
   circuit: "설계가 다 됐으면 사용자에게 화면의 상상하기에서 3D를 확인하고 '빌드 시작'을 눌러 달라고 안내하세요. 수정이 필요하면 submit_circuit으로 다시 제출할 수 있어요.",
   mockup: "사용자에게 화면의 상상하기에서 3D를 돌려 보고 '빌드 시작'을 눌러 달라고 안내하세요.",
   handoff: "설계도 1단계의 조립 가이드(set_assembly_guide: 실제 기판 치수 위 부품 배치·배선 단계·문제 카드. 장치가 여럿이면 단계마다 unit을 적어 '장치마다 혼자 확인 → 서로 잇기' 순서로)를 만들고, 사용자에게 화면의 상상하기에서 '빌드 시작'을 눌러 달라고 안내하세요.",
-  workshop: "사용자는 대시보드의 조립 가이드를 단계별로 따라 해요. assemblyReports(문제 카드 확인 결과)를 읽고 원인을 좁혀 답하고, 다음 단계 가이드가 필요하면 set_assembly_guide로 갱신하세요. 매 턴을 log_team_turn으로 기록하세요."
+  workshop: "사용자는 화면의 '만들기'에서 단계를 하나씩 따라 해요(조립 순서는 회로와 저장된 조립 가이드에서 서버가 만들어요. 장치가 여럿이면 장치마다 따로 나와요). assemblyReports(문제 카드 확인 결과)를 읽고 원인을 좁혀 답하고, 더 자세한 가이드가 필요하면 set_assembly_guide로 갱신하세요. 매 턴을 log_team_turn으로 기록하세요."
 };
 
 /** 다음에 할 일. 설계 받기 문 앞이면 그 안내가 먼저다 */
@@ -592,7 +592,7 @@ function summarize(project: LocalProject, context: ToolContext) {
     board: viewBoard(boardOf(project)),
     autoProgress: autoStatus(boardOf(project), withHardwareLead(workflow.activeAgents)),
     notices: (boardOf(project).notices ?? []).slice(-10),
-    designChanges: revisionOf(project).proposals.map(proposalSummary),
+    designChanges: liveProposals(project).map(proposalSummary),
     verification: project.build ? ladderBrief(buildLadder(project), verifyOf(project)) : null,
     designFinish: project.designFinish ?? null,
     preciseMockup: project.preciseMockup ? { spec: project.preciseMockup, report: (({ checks, ...rest }) => ({ ...rest, checks: checks.filter((c) => !c.pass) }))(checkMockup(project.preciseMockup)) } : null,
@@ -1607,7 +1607,7 @@ TOOLS.push(
         p.housing = saved;
         if (formRecheck && p.productForm) p.productForm = { ...p.productForm, recheck: formRecheck };
         if (p.buildPlan) p.buildPlan.fabrication = { needs3DPrint: saved.regions.some((r) => r.method === "print_fdm" || r.method === "print_resin" || r.method === "print_flex" || r.method === "resin_cast" || r.method === "soft_cast"), plan: saved.regions.map((r) => `${r.name}: ${FAB_LABEL[r.method]}`).join(" / ") };
-        const text = `하우징 제작 계획을 정했어요. ${saved.summary}\n${saved.regions.map((r) => `· ${r.name}: ${FAB_LABEL[r.method]} (${r.material.name}${r.material.thicknessMm != null ? ` ${r.material.thicknessMm}mm` : ""})`).join("\n")}\n작업대의 '하우징'에서 부위별 파일(STL·전개도·재단)을 내려받을 수 있어요.${saved.risks.length ? `\n확인할 것: ${saved.risks.slice(0, 3).join(" / ")}` : ""}`;
+        const text = `하우징 제작 계획을 정했어요. ${saved.summary}\n${saved.regions.map((r) => `· ${r.name}: ${FAB_LABEL[r.method]} (${r.material.name}${r.material.thicknessMm != null ? ` ${r.material.thicknessMm}mm` : ""})`).join("\n")}\n작업대의 '하우징'에서 부위별 파일(STL·전개도·재단)을 내려받을 수 있어요.${saved.risks.length ? `\n확인할 것: ${saved.risks.slice(0, 3).join(" / ").replace(/process에/g, "만드는 순서에")}` : ""}`;
         p.messages.push({ id: randomUUID(), role: "assistant", agent: "me", channel: w.phase === "workshop" && w.activeAgents.includes("me") ? "me" : "main", text, createdAt: saved.updatedAt, shared: true });
         w.sharedUpdates.push({ id: randomUUID(), agent: "me", text: `하우징: ${saved.regions.map((r) => `${r.name}=${FAB_LABEL[r.method]}`).join(" · ")}`, createdAt: saved.updatedAt });
         p.workflow = w;

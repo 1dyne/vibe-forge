@@ -1,6 +1,6 @@
 "use client";
 import type { LocalProject } from "../lib/project-types";
-import { costText, revisionOf, type RevisionProposal } from "../lib/revision";
+import { costText, liveProposals, type RevisionProposal } from "../lib/revision";
 import { agentName } from "../lib/workflow";
 
 // 수정안: 승인된 설계를 고치자는 달그락의 제안. 무엇이 바뀌고, 이미 한 일 가운데
@@ -42,13 +42,13 @@ function Card({ proposal, shortNames, busy, onDecide }: { proposal: RevisionProp
 }
 
 export default function RevisionView({ project, busy, onDecide, shortNames = false }: {
-  project: Pick<LocalProject, "revision">;
+  project: LocalProject;
   busy: boolean;
   /** 사람의 결정. /api/projects/<id>/revision 으로 POST {action, proposalId} 를 보낸다 */
   onDecide: (proposalId: string, decision: "approve" | "reject") => void;
   shortNames?: boolean;
 }) {
-  const proposals = revisionOf(project).proposals;
+  const proposals = liveProposals(project);
   const pending = proposals.filter((p) => p.status === "proposed").reverse();
   const past = proposals.filter((p) => p.status !== "proposed").reverse();
   if (!proposals.length) return <div className="rv-view"><p className="rv-empty">아직 수정안이 없어요. 만들다가 안 맞는 곳이 생기면 달그락에게 말해 주세요. 무엇이 바뀌고 무엇을 다시 해야 하는지 정리해서 여기에 올려요.</p></div>;

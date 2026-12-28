@@ -6,7 +6,7 @@ import { checkProductForm } from "../form-check";
 import { mutateProject } from "../local-project-store";
 import { checkMockup, mockupBrief, type MockupSpec } from "../mockup";
 import type { ProductForm } from "../project-types";
-import { PROPOSAL_WHERE, RevisionError, createProposal, impactText, proposalSummary, revisionOf, type RevisionChanges } from "../revision";
+import { PROPOSAL_WHERE, RevisionError, createProposal, impactText, liveProposals, proposalSummary, type RevisionChanges } from "../revision";
 import { unrecordedPins } from "../carry-over";
 import { ToolError, kit, projectIdSchema, type ToolDefinition } from "../tool-kit";
 import { workflowFor } from "../workflow";
@@ -123,6 +123,7 @@ export const tools: ToolDefinition[] = [
         changes.preciseMockup = spec;
       }
       let text = "";
+      const reshaped = !!changes.productForm && !changes.preciseMockup && JSON.stringify(changes.productForm.shape.map((s) => s.size)) !== JSON.stringify(project.productForm?.shape.map((s) => s.size));
       try {
         const updated = await mutateProject(parsed.projectId, (p) => {
           const now = new Date().toISOString();
@@ -133,8 +134,8 @@ export const tools: ToolDefinition[] = [
           w.sharedUpdates.push({ id: randomUUID(), agent: parsed.by, text: `수정안 「${proposal.title}」: ${proposal.reason} (승인 전 · 바뀌는 항목 ${proposal.impact.fields.join(", ")})`, createdAt: now });
           p.workflow = w;
         });
-        const result = kit.stored(updated, context, `수정안을 올렸어요. 아직 적용되지 않았어요.\n\n${text}\n\n이 내용을 사용자에게 쉬운 말로 짧게 설명하고, 이렇게 안내하세요: "${PROPOSAL_WHERE}" 승인은 사람만 할 수 있어요.`);
-        return { ...result, data: { ...(result.data as Record<string, unknown>), designChanges: revisionOf(updated).proposals.map(proposalSummary) } };
+        const result = kit.stored(updated, context, `수정안을 올렸어요. 아직 적용되지 않았어요.\n\n${text}\n\n이 내용을 사용자에게 쉬운 말로 짧게 설명하고, 이렇게 안내하세요: "${PROPOSAL_WHERE}" 승인은 사람만 할 수 있어요.${reshaped ? "\n겉모양의 크기가 바뀌는 수정안이에요. 승인되면 화면과 출력 파일이 새 크기로 바뀌고, 옛 정밀 목업은 쓰지 않아요. 승인 뒤에 set_shape_record로 모든 몸체(안 바뀌는 몸체도)의 껍데기·안 부품·구멍을 새 크기로 저장하고, set_housing_plan을 새 크기에 맞게 다시 저장해야 구멍까지 맞는 출력 파일과 몸체 조립 단계가 나와요." : ""}`);
+        return { ...result, data: { ...(result.data as Record<string, unknown>), designChanges: liveProposals(updated).map(proposalSummary) } };
       } catch (error) {
         if (error instanceof RevisionError) throw new ToolError(error.message);
         throw error;
@@ -149,7 +150,7 @@ export const tools: ToolDefinition[] = [
     run: async (input, context) => {
       const { projectId } = z.object({ projectId: z.string().uuid() }).strict().parse(input);
       const project = await kit.ownedProject(projectId, context);
-      const proposals = revisionOf(project).proposals;
+      const proposals = liveProposals(project);
       const label = { proposed: "승인 대기", approved: "승인됨", rejected: "거절됨", superseded: "새 수정안으로 갈음됨" } as const;
       const text = proposals.length
         ? proposals.slice().reverse().map((p) => `■ ${p.title} — ${label[p.status]}\n이유: ${p.reason}\n${impactText(p.impact)}`).join("\n\n")

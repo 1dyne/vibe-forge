@@ -5,7 +5,7 @@ import { approvedCad } from "../../../../../lib/build-pipeline";
 import { getProject, mutateProject } from "../../../../../lib/local-project-store";
 import { ensureBuildGuide } from "../../../../../lib/build-guide/guide";
 import { hasValidOrigin } from "../../../../../lib/request-security";
-import { RevisionError, applyProposal, proposalSummary, rejectProposal, revisionOf } from "../../../../../lib/revision";
+import { RevisionError, applyProposal, liveProposals, proposalSummary, rejectProposal, revisionOf } from "../../../../../lib/revision";
 import { canAccess, getViewer, notFound, unauthorized, withViewerVault } from "../../../../../lib/viewer";
 import { workflowFor } from "../../../../../lib/workflow";
 import { boardOf, postNotice } from "../../../../../lib/board";
@@ -19,7 +19,7 @@ async function handleGET(request: NextRequest, context: { params: Promise<{ id: 
   if (!viewer) return unauthorized();
   const project = await getProject((await context.params).id);
   if (!project || !canAccess(viewer, project)) return notFound();
-  return NextResponse.json({ proposals: revisionOf(project).proposals.map(proposalSummary) }, { headers: { "cache-control": "private, no-store" } });
+  return NextResponse.json({ proposals: liveProposals(project).map(proposalSummary) }, { headers: { "cache-control": "private, no-store" } });
 }
 
 async function handlePOST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -60,7 +60,7 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
       p.workflow = w;
     });
     if (viewer.kind === "user") await dispatchForUser(viewer.user.id).catch(() => null);
-    return NextResponse.json({ project: updated, proposals: revisionOf(updated).proposals.map(proposalSummary) });
+    return NextResponse.json({ project: updated, proposals: liveProposals(updated).map(proposalSummary) });
   } catch (error) {
     if (error instanceof RevisionError) return NextResponse.json({ error: error.message }, { status: 409 });
     throw error;

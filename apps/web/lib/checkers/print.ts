@@ -1,3 +1,4 @@
+import { currentMockup } from "../shape/current";
 import { checkPrint, RULES, type Feature, type Fit, type PrintInput, type PrintPart, type ProcessSpec, type Vec3 } from "@dalgeurak/print-check";
 import { FAB_LABEL, regionBox, SOFT_METHODS } from "../housing";
 import type { MockupPart } from "../mockup";
@@ -90,13 +91,13 @@ export function printInputs(project: LocalProject): { inputs: Array<{ input: Pri
       const features: Feature[] = [];
       if (r.material.thicknessMm != null) features.push({ id: "wall", name: "벽", type: "wall", thicknessMm: r.material.thicknessMm, ...(box ? { heightMm: box.max[2] - box.min[2] } : {}), note: "하우징 계획 material.thicknessMm" });
       for (const j of r.join) if (j.method === "snap") features.push({ id: `snap-${j.to}`, name: "걸쇠", type: "snap", note: `${j.to}와 스냅 결합: ${j.detail} (걸쇠 치수는 달그락 데이터에 없음)` });
-      const mock = project.preciseMockup?.parts.find((p) => p.group === "housing" && (p.id === r.id || p.name === r.name));
+      const mock = currentMockup(project)?.parts.find((p) => p.group === "housing" && (p.id === r.id || p.name === r.name));
       if (mock) features.push(...mockupFeatures(mock).map((f) => ({ ...f, id: `mockup-${f.id}`, name: f.name ?? "형상" })));
       if (features.length) part.features = features;
       return part;
     });
     // 정밀 목업에만 있는 하우징 부위
-    for (const m of project.preciseMockup?.parts ?? []) {
+    for (const m of currentMockup(project)?.parts ?? []) {
       if (m.group !== "housing" || housing.regions.some((r) => r.id === m.id || r.name === m.name)) continue;
       if (kind !== "fdm") continue;
       const size = mockupSize(m);

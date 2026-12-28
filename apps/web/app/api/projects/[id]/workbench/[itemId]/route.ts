@@ -1,3 +1,4 @@
+import { currentMockup } from "../../../../../../lib/shape/current";
 import type { NextRequest } from "next/server";
 import { canAccess, getViewer, withViewerVault } from "../../../../../../lib/viewer";
 import { getProject } from "../../../../../../lib/local-project-store";
@@ -29,7 +30,7 @@ async function handleGET(request: NextRequest, context: { params: Promise<{ id: 
   const fallback = filename.replace(/[^A-Za-z0-9._-]/g, "_");
   let body: BodyInit = item.content;
   if (item.generate?.kind === "mockup-stl") {
-    const part = found?.preciseMockup?.parts.find((p) => p.id === (item.generate as { partId: string }).partId);
+    const part = (found ? currentMockup(found) : undefined)?.parts.find((p) => p.id === (item.generate as { partId: string }).partId);
     if (!part) return Response.json({ error: "작업물을 찾을 수 없습니다." }, { status: 404 });
     try { body = (await partStl(part, { place: request.nextUrl.searchParams.get("place") === "model" ? "model" : "bed" })).stl as unknown as BodyInit; }
     catch { return Response.json({ error: "이 부위는 출력 파일로 만들지 못했어요. 목업의 도형을 확인해주세요." }, { status: 422 }); }

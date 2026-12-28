@@ -1,3 +1,4 @@
+import { currentMockup, currentRecord } from "./current";
 import { z } from "zod";
 import type { MockupPart, MockupSolid, MockupSpec } from "../mockup";
 import type { LocalProject, ShapePart } from "../project-types";
@@ -305,13 +306,14 @@ function fromForm(shape: ShapePart[], units: string[], now: string, pieces?: Arr
   return { version: 1, bodies, updatedAt: now };
 }
 
-type ShapeHolder = Partial<Pick<LocalProject, "preciseMockup" | "productForm" | "build" | "shapeRecord">>;
+type ShapeHolder = Partial<Pick<LocalProject, "preciseMockup" | "productForm" | "build" | "shapeRecord" | "revision">>;
 
 /** 프로젝트의 외형 기록. 따로 저장한 기록이 없으면 옛 자리(정밀 목업 → 완성품 형태)에서 읽어 오되, 떨어진 덩어리는 몸체를 나눈다 */
 export function shapeRecordOf(project: ShapeHolder, now = new Date().toISOString(), /** 뽑을 조각(lib/housing-body.ts wholePieces) */ pieces?: Array<{ name: string; shapes: number[] }>): { record: ShapeRecord | null; source: ShapeSource } {
-  if (project.shapeRecord?.bodies.length) return { record: project.shapeRecord, source: "record" };
+  const saved = currentRecord(project), mockup = currentMockup(project);
+  if (saved) return { record: saved, source: "record" };
   const units = (project.build?.blueprint?.units ?? []).map((u) => u.id);
-  const precise = project.preciseMockup ? fromMockup(project.preciseMockup, units, now) : null;
+  const precise = mockup ? fromMockup(mockup, units, now) : null;
   if (precise) return { record: precise, source: "precise_mockup" };
   const form = project.productForm && !project.productForm.partsOnly ? fromForm(project.productForm.shape, units, project.productForm.updatedAt ?? now, pieces) : null;
   if (form) return { record: form, source: "product_form" };

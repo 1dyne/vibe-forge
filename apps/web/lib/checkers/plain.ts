@@ -1,3 +1,4 @@
+import { currentMockup } from "../shape/current";
 import type { LocalProject } from "../project-types";
 import { eulReul, slotFits } from "./geometry";
 import type { CheckerReport, DesignFinding } from "./types";
@@ -10,7 +11,7 @@ export function namesFor(project: LocalProject): Map<string, string> {
   const names = new Map<string, string>();
   for (const r of project.housing?.regions ?? []) names.set(r.id, r.name);
   for (const f of slotFits(project).fits) names.set(f.id, `${eulReul(f.shaft.name)} ${f.hole.name}에 끼우는 자리`);
-  for (const p of project.preciseMockup?.parts ?? []) if (p.group === "housing") names.set(`mockup-${p.id}`, `${p.name}(정밀 목업)`);
+  for (const p of currentMockup(project)?.parts ?? []) if (p.group === "housing") names.set(`mockup-${p.id}`, `${p.name}(정밀 목업)`);
   for (const p of project.productForm?.internals ?? []) {
     for (const r of project.housing?.regions ?? []) {
       names.set(`${p.ref}-in-${r.id}-x`, `${r.name} 안의 ${p.label}(가로)`);
