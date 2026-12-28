@@ -206,7 +206,7 @@ export async function compileCodeSpace(input: { userId: string; project: LocalPr
   const folder = scope?.multi ? scope.dir : "firmware/";
   // 리눅스 컴퓨터(라즈베리 파이 등)는 컴파일 대상이 아니다. 이유와 그 장치의 길을 알려 준다
   if (scope && scope.platform === "linux") return { status: "refused", code: "linux", reason: compileNote(scope).why! };
-  if (scope?.multi && scope.platform === "micropython") return { status: "refused", code: "not_arduino", reason: compileNote(scope).why! };
+  if (scope && scope.platform !== "arduino" && (scope.multi || scope.platform !== "micropython")) return { status: "refused", code: "not_arduino", reason: compileNote(scope).why! };
   const board = boardFlashFor(boardCatalogId(project, unit?.id));
   if (!board) return { status: "refused", code: "no_board", reason: unit ? `${unit.name}의 보드(${scope!.unit.board})는 달그락이 컴파일할 줄 아는 보드 목록에 없어요. 회로의 그 보드 부품을 부품 카드에 있는 보드로 맞추면 컴파일할 수 있어요. 그 전에는 묶음을 내려받아 Arduino IDE로 컴파일해 주세요.` : noBoardText(project) };
   const sketch = sketchFromSpace(space, scope?.multi ? scope.dir : undefined);
@@ -274,6 +274,7 @@ export async function startFlashCompile(input: { userId: string; project: LocalP
   const scope = picked.scope;
   const unitId = scope?.multi ? scope.unit.id : null;
   if (scope && scope.platform === "linux") return { status: "refused", code: "linux", reason: compileNote(scope).why! };
+  if (scope && scope.platform !== "arduino" && scope.platform !== "micropython") return { status: "refused", code: "not_arduino", reason: compileNote(scope).why! };
   const board = boardFlashFor(boardCatalogId(project, unitId));
   if (!board) return { status: "refused", code: "no_board", reason: noBoardText(project, unitId) };
   const compiler = await probeCompiler();

@@ -5,6 +5,12 @@ import { resolvePin } from "./parts/rules";
 // 전원·배터리 수명 (명세서 2차 v0.1 §7). Claude가 보낸 result는 쓰지 않고 서버가 다시 계산한다.
 export type PowerInput = Omit<PowerBudget, "result" | "updatedAt">;
 
+const POWER_SOURCES: Record<string, string> = { usb: "USB", battery: "전지", adapter: "어댑터" };
+/** 전원의 종류. 아는 이름이면 그 이름으로 맞추고, 모르는 것(태양광 판, 슈퍼캡)은 적힌 그대로 둔다 */
+export const powerKind = (raw: string): string => { const k = raw.trim(), id = k.toLowerCase(); return POWER_SOURCES[id] ? id : /^(전지|배터리|건전지|리튬\s*(전지|배터리)|li-?(po|ion))$/i.test(k) ? "battery" : /^(어댑터|dc\s*어댑터)$/i.test(k) ? "adapter" : k; };
+export const powerKindLabel = (kind: string): string => POWER_SOURCES[kind] ?? kind;
+export const knownPowerKind = (kind: string): boolean => !!POWER_SOURCES[kind];
+
 export function checkPower(input: PowerInput, project: LocalProject): string[] {
   const problems: string[] = [];
   const total = input.modes.reduce((a, m) => a + m.dutyPct, 0);
@@ -114,6 +120,7 @@ export function computePower(input: PowerInput, project: LocalProject): PowerBud
   const rails = railChecks(input, project);
   for (const r of rails) if (r.verdict !== "ok") warnings.push(r.text);
   if (input.source.kind === "battery" && (input.source.cells ?? 1) >= 2) warnings.push(`${input.source.cells}셀 전지 팩이에요. 보호회로가 든 팩을 쓰고, 그 팩에 맞는 전용 충전기로만 충전해요. 셀 하나용 충전 모듈로는 충전하지 않아요.`);
+  if (!knownPowerKind(input.source.kind)) warnings.push(`전원 '${input.source.kind}'은(는) 달그락이 모르는 종류라 얼마나 오래 쓰는지와 안전은 검사하지 않았어요. 전류만 더했어요.`);
   if (input.source.kind === "battery" && input.source.capacityMah == null) warnings.push("전지 용량을 몰라 몇 시간 가는지 계산하지 못했어요. 전지에 적힌 mAh를 알려 주시면 계산해요.");
   for (const c of comps) { const card = findCard(c.catalogId); if (card?.isMotor) warnings.push(`${c.ref}(${card.model})는 모터라 순간 전류가 커요. 보드 핀 대신 별도 전원을 권해요.`); }
   return { ...input, regulatorEfficiency: eff, derating: derate, result: { avgCurrentMa: avg, peakCurrentMa: peak, hours, estimated, railWarnings: [...new Set(warnings)], ...(rails.length ? { rails } : {}) }, updatedAt: new Date().toISOString() };

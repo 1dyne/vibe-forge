@@ -57,7 +57,7 @@ const PURPOSE = { personal: "내가 쓰려고", gift: "선물하려고", sell: "
 const BODY_FEEL = { rigid: "딱딱함", soft: "말랑함", fabric: "천·밴드", ready_made: "기성품에 넣기", undecided: "아직 모름" } as const;
 const HOUSING_PATH = { ready_made: "기성품에 넣기", hand_made: "손으로 만들기", print_cast: "3D 프린트·주형" } as const;
 const VERDICT = { within: "예산 안", tight: "예산 빠듯함", over: "예산보다 많아요", unknown: "예산 미정" } as const;
-const POWER_KIND = { usb: "USB 전원", battery: "전지", adapter: "어댑터" } as const;
+const POWER_KIND: Record<string, string> = { usb: "USB 전원", battery: "전지", adapter: "어댑터" };
 const FEASIBILITY = { likely: "맞출 수 있어요", stretch: "빠듯해요", unlikely: "어려워요", unknown: "아직 몰라요" } as const;
 const CONFIDENCE = { high: "믿을 만함", medium: "보통", low: "약함" } as const;
 export const DOC_HEALTH_NOTE = "건강과 닿는 내용이에요. 의료 조언이 아니고, 임상 전문가가 확인해야 해요.";
@@ -237,7 +237,7 @@ function designDocRaw(project: LocalProject | null | undefined): DocSection[] {
       }
       const power = p.power;
       if (power) {
-        facts.push({ label: "전원", value: [POWER_KIND[power.source.kind], power.source.part, power.source.capacityMah != null ? `${power.source.capacityMah}mAh` : ""].filter(Boolean).join(" · ") });
+        facts.push({ label: "전원", value: [POWER_KIND[power.source.kind] ?? power.source.kind, power.source.part, power.source.capacityMah != null ? `${power.source.capacityMah}mAh` : ""].filter(Boolean).join(" · ") });
         if (power.source.kind === "battery") facts.push(power.result.hours != null ? { label: "쓰는 시간", value: `약 ${power.result.hours}시간${power.result.estimated ? " (어림)" : ""}`, ...(power.result.estimated ? { flag: "unknown" as const } : {}) } : { label: "쓰는 시간", value: "계산하지 못했어요", flag: "unknown" });
         for (const warning of (power.result.railWarnings ?? [])) facts.push({ label: "전원 확인", value: warning, flag: "warn" });
       }

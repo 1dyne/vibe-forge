@@ -54,7 +54,7 @@ describe("크기 한도: 서보 많은 로봇", () => {
     expect(circuit).toContain(`"maxItems":${MAX_SHAPES}`);
     expect([MAX_SHAPES, MAX_INTERNALS]).toEqual([40, 40]);
   });
-  it("장치 하나에 부품 32개·핀 24개까지", () => {
+  it("장치 하나에 부품 32개·핀 48개까지", () => {
     const unit = (parts: number, pins: number) => ({ id: "body", name: "몸통", role: "서보를 움직여요", boardRef: "U1", refs: Array.from({ length: parts }, (_, i) => `SV${i}`), behavior: "움직여요",
       pinAssignments: Array.from({ length: pins }, (_, i) => ({ symbol: `SERVO_${i}`, pin: i, role: "servo" })), loopSteps: ["움직이기"] });
     expect(UnitInputSchema.safeParse(unit(MAX_UNIT_PARTS, MAX_UNIT_PINS)).success).toBe(true);

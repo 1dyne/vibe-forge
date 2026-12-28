@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { LocalProject, TestCase } from "../lib/project-types";
 import { boardCatalogId, boardFlashFor, decideFlashPath, expectPattern, FLASH_WAIT, hasSketch, matchSerial, serialEvidence, serverCompiles, unsupportedBoardName, type BoardFlash } from "../lib/firmware-shared";
 import { classifyLine, firmwareOf, lastFlash, notesOf, type FirmwareNotes } from "../lib/firmware-notes";
-import { hasUnits, unitsOf, UPLOAD_LABEL, type DesignUnit } from "../lib/units";
+import { hasUnits, unitsOf, uploadLabel, type DesignUnit } from "../lib/units";
 import { unitFiles } from "../lib/units-linux";
 import { guideIdByName } from "../lib/firmware-guide";
 import { spaceHasCode } from "../lib/linux-device";
@@ -132,8 +132,8 @@ function CopyUpload({ project, unit, unitId, instance }: { project: LocalProject
     if (r.ok && j) setRecorded(lastFlash(j.project, unitId)); else setError(j?.error ?? "기록하지 못했어요. 다시 눌러 주세요.");
   }
   return <section className="fw-flash" aria-label={`${unit.name}에 프로그램 올리기`}>
-    <div className="fw-path ide" role="status"><b>{UPLOAD_LABEL[unit.upload.method]}</b>
-      <p>이 장치는 {unit.platform === "linux" ? "리눅스 컴퓨터라 이 화면에서 바로 올리지 않아요. 아래 파일을 순서대로 따라 해 주세요." : "파이썬으로 돌리는 보드라 이 화면에서 바로 올리지 않아요. 아래 파일을 보드에 옮겨 주세요."}</p>
+    <div className="fw-path ide" role="status"><b>{uploadLabel(unit.upload.method)}</b>
+      <p>이 장치는 {unit.platform === "linux" ? "리눅스 컴퓨터라 이 화면에서 바로 올리지 않아요. 아래 파일을 순서대로 따라 해 주세요." : unit.platform === "micropython" ? "파이썬으로 돌리는 보드라 이 화면에서 바로 올리지 않아요. 아래 파일을 보드에 옮겨 주세요." : `${unit.platform} 방식이라 이 화면에서 바로 올리지 않아요. 그 도구로 올려 주세요.`}</p>
       {unit.upload.note && <p>{unit.upload.note}</p>}</div>
     {recorded && <p className="muted fw-last">마지막으로 올린 것: {recorded.version ? `v${recorded.version} · ` : ""}{new Date(recorded.at).toLocaleString("ko-KR")} · {HOW[recorded.method] ?? recorded.method}</p>}
     <div className="fw-grid"><div className="fw-main">

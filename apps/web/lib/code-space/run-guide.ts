@@ -11,7 +11,7 @@ export const NOT_RUN_HERE = "파이썬·Node 같은 서버 프로그램은 달�
 const dirOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".");
 
 /** 장치를 따로 적은 설계의 장치 하나(폴더와 플랫폼). lib/code-space/design-link.ts의 runUnits가 만든다 */
-export type RunUnit = { id: string; name: string; dir: string; platform: "arduino" | "micropython" | "linux"; how: string; /** 기기에 넣는 만들기 단계의 이름 */ step?: string };
+export type RunUnit = { id: string; name: string; dir: string; platform: string; how: string; /** 기기에 넣는 만들기 단계의 이름 */ step?: string };
 
 export function runGuide(allPaths: string[], projectName = "project", units: RunUnit[] = []): RunGuide {
   const folder = projectName.replace(/[^A-Za-z0-9가-힣_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "project";

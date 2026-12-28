@@ -39,7 +39,7 @@ export const SHOPS: ShopInfo[] = [
 
 export const shopById = (id: ShopId): ShopInfo | undefined => SHOPS.find((s) => s.id === id);
 
-export type ShopMatch = { shop: ShopId; name: string; mode: ShopMode; seller?: string; host: string };
+export type ShopMatch = { shop: ShopId; name: string; mode: ShopMode; seller?: string; host: string; /** 해외 가게 */ overseas?: true };
 
 /** 주소가 어느 가게의 것인지. http(s)가 아니면 null. 모르는 가게는 other(링크만) */
 export function shopOf(raw: string): ShopMatch | null {
@@ -48,7 +48,7 @@ export function shopOf(raw: string): ShopMatch | null {
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
   const host = url.hostname.toLowerCase();
   const shop = SHOPS.find((s) => s.hosts.includes(host));
-  if (!shop) return { shop: "other", name: host.replace(/^www\./, ""), mode: "link", host };
+  if (!shop) return { shop: "other", name: overseasShop(raw)?.name ?? host.replace(/^www\./, ""), mode: "link", host, ...(isOverseasUrl(raw) ? { overseas: true as const } : {}) };
   // 아는 가게라도 상품 주소가 아니면(또는 https가 아니면) 담지 않고 링크로만 다룬다
   const mode: ShopMode = shop.mode === "cart" && url.protocol === "https:" && shop.product(url) ? "cart" : "link";
   const seller = shop.seller?.(url);
@@ -70,7 +70,8 @@ export const canAutoCart = (raw: string): boolean => shopOf(raw)?.mode === "cart
 
 // ── 사는 곳과 값 ─────────────────────────────────────────────────────────────
 // 찾아 둔 자료(sources)에는 치수를 확인한 해외 판매 페이지나 데이터시트도 섞여 있다.
-// 그것을 사람이 고른 가게처럼 보이면 안 된다. 살 곳으로 보이는 것은 국내 가게의 주소뿐이다(사람이 직접 바꿔 담은 상품은 그대로).
+// 그것을 국내 가게처럼 보이면 안 된다. 해외 가게도 살 곳이지만 화면에 '해외'라고 적고, 국내 가게가 있으면 그쪽이 먼저다.
+// 사람이 체크리스트에서 "국내에서만 살게요"를 골랐으면 해외 주소는 자료로만 남는다(lib/parts-list.ts의 partsList).
 const KOREAN_HOSTS = /(^|\.)(naver\.(com|me)|coupang\.com|gmarket\.co\.kr|auction\.co\.kr|11st\.co\.kr|ssg\.com|danawa\.com|interpark\.com|tmon\.co\.kr|wemakeprice\.com|mechasolution\.com|icbanq\.com|ic114\.com|artrobot\.co\.kr|vctec\.co\.kr|daiso(mall)?\.co\.kr)$/;
 /** 국내에서 사는 가게의 주소인가 (.kr 이거나 아는 국내 쇼핑몰) */
 export function isKoreanShopUrl(raw: string): boolean {
@@ -78,6 +79,25 @@ export function isKoreanShopUrl(raw: string): boolean {
   try { const url = new URL(raw); if (url.protocol !== "https:" && url.protocol !== "http:") return false; host = url.hostname.toLowerCase(); } catch { return false; }
   return /\.kr$/.test(host) || KOREAN_HOSTS.test(host) || SHOPS.some((s) => s.hosts.includes(host));
 }
+
+/** 상품 주소가 분명한 해외 가게. 값이 없어도 살 곳으로 받는다 */
+const OVERSEAS_SHOPS: Array<{ host: RegExp; name: string; product?: RegExp }> = [
+  { host: /(^|\.)aliexpress\.(com|us)$/, name: "알리익스프레스", product: /\/item\// },
+  { host: /(^|\.)digikey\.[a-z.]+$/, name: "디지키", product: /\/products\/detail\// },
+  { host: /(^|\.)mouser\.[a-z.]+$/, name: "마우저", product: /\/ProductDetail\//i },
+  { host: /(^|\.)amazon\.[a-z.]+$/, name: "아마존", product: /\/(dp|gp\/product)\// },
+  { host: /(^|\.)ebay\.[a-z.]+$/, name: "이베이", product: /\/itm\// },
+  { host: /(^|\.)(taobao|tmall)\.com$/, name: "타오바오", product: /\/item/ },
+  { host: /(^|\.)lcsc\.com$/, name: "LCSC", product: /\/product-detail\// },
+  { host: /^(www\.)?adafruit\.com$/, name: "에이다프루트", product: /^\/product\/\d+/ },
+  { host: /^(www\.)?sparkfun\.com$/, name: "스파크펀", product: /^\/(products\/\d+|[a-z0-9-]+\.html)/ },
+  { host: /^(www\.)?seeedstudio\.com$/, name: "시드 스튜디오", product: /\.html$/ },
+  { host: /^(www\.)?pololu\.com$/, name: "폴로루", product: /^\/product\/\d+/ },
+  { host: /^shop\.m5stack\.com$/, name: "엠파이브스택", product: /\/products\// }
+];
+const overseasShop = (raw: string) => { try { const u = new URL(raw), host = u.hostname.toLowerCase(); return OVERSEAS_SHOPS.find((s) => s.host.test(host) && (!s.product || s.product.test(u.pathname))) ?? null; } catch { return null; } };
+/** 해외 가게의 주소인가 (http/https이고 국내 가게가 아니다) */
+export const isOverseasUrl = (raw: string): boolean => /^https?:\/\//i.test(raw) && !isKoreanShopUrl(raw);
 
 /**
  * 값 글에서 원화 값 하나를 읽는다. "14,700원 (2026-12-25 확인)" → 14700, "약 1.5만 원" → 15000, "₩3,300" → 3300.
@@ -118,13 +138,15 @@ export function sourceKind(raw: string, price?: string | null): SourceKind {
   const host = url.hostname.toLowerCase();
   const known = SHOPS.some((s) => s.hosts.includes(host));
   if (SEARCH_PATH.test(url.pathname + url.search)) return "search";
-  if (known) return "shop";
+  if (known || overseasShop(raw)) return "shop";
   if (DOC_HOST.test(host) || DOC_PATH.test(url.pathname)) return "doc";
   return price && /\d/.test(price) ? "shop" : "unknown";
 }
 /** 장바구니와 준비 화면이 '살 곳'으로 쓰는 출처인가 (자료로 남긴 것과 가게가 아닌 주소는 뺀다) */
-// '살 곳'을 고르는 규칙은 이것 하나다: 자료로 남긴 것이 아니고, 상품 주소이고, 국내 가게다. 준비 화면·장바구니·값 읽기가 모두 이것을 쓴다
-export const isShopSource = (source: { url: string; price?: string | null; doc?: boolean }): boolean => !source.doc && sourceKind(source.url, source.price) === "shop" && isKoreanShopUrl(source.url);
+// '살 곳'을 고르는 규칙은 이것 하나다: 자료로 남긴 것이 아니고, 상품 주소다. 해외 가게도 된다. 준비 화면·장바구니·값 읽기가 모두 이것을 쓴다
+export const isShopSource = (source: { url: string; price?: string | null; doc?: boolean }): boolean => !source.doc && sourceKind(source.url, source.price) === "shop";
+/** 살 곳 하나를 고를 때의 차례: 국내 가게가 먼저, 없으면 해외 가게 */
+export const pickShopSource = <T extends { url: string; price?: string | null; doc?: boolean }>(sources: T[]): T | null => { const shops = sources.filter(isShopSource); return shops.find((s) => !isOverseasUrl(s.url)) ?? shops[0] ?? null; };
 
 // ── 상품을 못 찾았을 때: 가게의 검색 쪽으로 ─────────────────────────────────
 // 대장이 상품 하나의 주소를 찾지 못한 부품(검색 횟수가 다 찼거나, 가게가 검색에 안 잡혔거나)은

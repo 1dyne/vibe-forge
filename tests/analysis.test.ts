@@ -234,7 +234,7 @@ describe("설계 받기 문", () => {
     expect((await s.call("set_project_scope", { projectId: s.id, scope: sampleScope() })).isError).toBeFalsy();
     const analyzed = await s.read(s.id);
     expect(gateState(analyzed)).toBe("legacy");
-    expect(analyzed.board?.cards ?? []).toEqual([]);
+    expect((analyzed.board?.cards ?? []).map((c) => c.id)).toEqual(["c1"]);
 
     // 표시는 있지만 이미 형태나 회로가 있는 프로젝트도 이미 시작한 것이다
     const base = { ...(await s.read(s.id)), scope: undefined, buildStart: { startedAt: null } } as LocalProject;

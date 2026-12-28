@@ -280,7 +280,7 @@ function Sheet({ project, state, busy, setBusy, reload }: { project: LocalProjec
 
     <section className="ins-card">
       <h2><span>3</span>부품 목록과 어림 비용</h2>
-      {plan?.board && <p className="ins-muted">보드: <b>{plan.board.model}</b> · 연결: {{ solder: "납땜", qwiic: "Qwiic 꽂기", grove: "Grove 꽂기", breadboard: "브레드보드", perfboard: "만능기판", pcb: "기판 주문", socket: "소켓", mixed: "섞어서" }[plan.connection.method]}</p>}
+      {plan?.board && <p className="ins-muted">보드: <b>{plan.board.model}</b> · 연결: {({ solder: "납땜", qwiic: "Qwiic 꽂기", grove: "Grove 꽂기", breadboard: "브레드보드", perfboard: "만능기판", pcb: "기판 주문", socket: "소켓", mixed: "섞어서" } as Record<string, string>)[plan.connection.method] ?? plan.connection.method}</p>}
       {anyPrice ? <>
         <table className="ins-bom"><thead><tr><th>부품</th><th>하는 일</th><th>어림값</th></tr></thead>
           <tbody>

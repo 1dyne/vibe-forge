@@ -1,9 +1,10 @@
 import type { BuildBlueprint, DataContract, LocalProject } from "./project-types";
-import { contractHeader, jsonStart } from "./contract";
+import { contractHeader, jsonStart, pairContractMarkdown } from "./contract";
 import { codeNames, constantOf, isLineFormat, isStructFormat, lineType, structLayout } from "./contract-kinds";
-import { aiFit, fitText, INTERFACE_LABEL, linuxOf, PLACEMENT_LABEL, VERIFIED_PACKAGES, type AiSetup, type LinuxSetup } from "./unit-setup";
-import { codeAboutOf, SETUP_FILE, setupStepName, wantsHelper } from "./linux-device";
-import { contractsOfUnit, EXTERNAL_LABEL, hasUnits, linksOf, linkLabel, partnerName, unitDir, unitsOf, UPLOAD_LABEL as UPLOAD_HOW, type DesignUnit } from "./units";
+import { aiFit, fitText, interfaceLabel, knownInterface, linuxOf, PLACEMENT_LABEL, VERIFIED_PACKAGES, type AiSetup, type LinuxSetup } from "./unit-setup";
+import { codeLang, knownRole, platformLabel, roleLabel } from "./firmware-kinds";
+import { codeAboutOf, isRaspberryPi, SETUP_FILE, setupStepName, wantsHelper } from "./linux-device";
+import { contractsOfUnit, EXTERNAL_LABEL, hasUnits, linksOf, linkLabel, partnerName, unitDir, unitsOf, uploadLabel, type DesignUnit } from "./units";
 
 // 리눅스 장치(라즈베리파이)의 설정 묶음. 서버가 장치마다 만들어 작업대에 둔다.
 //
@@ -49,8 +50,52 @@ const ident = (t: string) => t.replace(/[^A-Za-z0-9_]/g, "_").replace(/^([0-9])/
 const slug = (unit: DesignUnit) => unit.id.replace(/_/g, "-");
 const serviceName = (unit: DesignUnit) => `dalgeurak-${slug(unit)}.service`;
 const APP_DIR = "dalgeurak";
+const isPi = (unit: DesignUnit) => isRaspberryPi(unit.board);
+/** 라즈베리 파이가 아닌 보드의 파일마다 붙이는 말. 확인하지 않은 명령을 확인된 것처럼 적지 않는다 */
+const otherNote = (unit: DesignUnit) => `${one(unit.board)}의 방법은 달그락이 확인하지 않았어요. 제조사 공식 문서에서 찾아 해요`;
+
+/** 라즈베리 파이가 아닌 보드: 이름과 순서만 말하고, 보드마다 다른 것은 공식 문서에서 찾게 한다 */
+function osGuideOther(unit: DesignUnit, linux: LinuxSetup, folder: string): string {
+  return `# ${unit.name} · 운영체제 준비 (첫 부팅 전)
+
+확인 필요: ${otherNote(unit)}. 아래는 어느 리눅스 보드에서나 같은 순서만 적었어요.
+
+## 1. 제조사 문서에서 찾을 것
+- [ ] 이 보드에 맞는 운영체제 파일과 내려받는 곳. 데비안이나 우분투 계열이면 설정 파일(\`${SETUP_FILE}\`)을 그대로 쓸 수 있어요.
+- [ ] 운영체제를 넣는 곳(microSD 카드, eMMC, SSD)과 넣는 프로그램
+- [ ] 전원의 전압·전류와 꽂는 단자
+- [ ] 첫 부팅 때 화면과 키보드가 필요한지
+${linux.interfaces.length ? `- [ ] 켜는 방법: ${linux.interfaces.map((i) => interfaceLabel(i)).join(", ")}\n` : ""}
+## 2. 처음 켤 때 정할 값
+| 항목 | 넣을 값 |
+|---|---|
+| 기기 이름(hostname) | \`${linux.hostname}\` |
+| 사용자 이름·비밀번호 | **직접 정해요**. 이 파일에는 적지 않아요 |
+| 네트워크 | ${linux.wifi ? "집 와이파이. 이름과 비밀번호는 **직접 넣어요**" : "랜선"} |
+| 원격 접속(SSH) | 켜요 · ${linux.sshAuth === "public_key" ? "열쇠로 들어가요" : "비밀번호로 들어가요"} |
+
+다음은 \`${folder}02-원격-접속-점검표.md\`를 따라가요.
+`;
+}
+
+function remoteChecklistOther(unit: DesignUnit, linux: LinuxSetup): string {
+  return `# ${unit.name} · 원격 접속 점검표
+
+위에서부터 하나씩 해 보고, 안 되는 줄에서 멈춰 그 줄을 대장에게 그대로 알려 주세요.
+\`<사용자이름>\`은 운영체제를 넣을 때 정한 이름으로 바꿔 넣어요.
+
+- [ ] **1. 기기가 네트워크에 보이나요?** \`ping ${linux.hostname}.local\`. 답이 없으면 공유기 관리 화면에서 주소(IP)를 찾아 이름 대신 써요. 이름으로 찾기가 꺼진 운영체제도 있어요.
+- [ ] **2. 원격으로 들어가지나요?** \`ssh <사용자이름>@${linux.hostname}.local\`. 안 되면 화면과 키보드를 꽂고 SSH가 켜졌는지 봐요.
+- [ ] **3. 설정 파일을 기기로 옮겨요.** 내 컴퓨터에서: \`scp ${SETUP_FILE} <사용자이름>@${linux.hostname}.local:\`
+- [ ] **4. 설정 파일을 한 번 돌려요.** 기기에서: \`bash ${SETUP_FILE}\`. 맨 끝에 "다 됐어요"가 보이면 돼요.
+${linux.interfaces.map((i) => `- [ ] **${interfaceLabel(i)}:** 확인 필요. 켜는 방법을 제조사 문서에서 찾아 켜요.\n`).join("")}- [ ] **껐다 켜도 스스로 도나요?** \`sudo reboot\` 뒤에 \`bash ${SETUP_FILE} status\`. "돌고 있어요"가 보이면 돼요.
+
+확인 필요: ${otherNote(unit)}.
+`;
+}
 
 function osGuide(unit: DesignUnit, linux: LinuxSetup, folder: string, helper: boolean): string {
+  if (!isPi(unit)) return osGuideOther(unit, linux, folder);
   return `# ${unit.name} · 운영체제 준비 (첫 부팅 전)
 
 ${unit.board}에 넣을 저장 장치(마이크로 SD 카드)에 운영체제를 굽는 순서예요. 공식 도구인 Raspberry Pi Imager를 써요.
@@ -72,7 +117,7 @@ Imager가 운영체제를 구울 때 아래 값을 미리 넣어 두면, 모니�
 | Wi-Fi | ${linux.wifi ? "집 공유기의 이름(SSID)과 비밀번호: **직접 넣어요**" : "쓰지 않아요(유선으로 이어요)"} | 이 파일에는 적지 않아요 |
 | Remote access | Enable SSH 켜기 → ${linux.sshAuth === "public_key" ? "**Use public key authentication**" : "**Use password authentication**"} | ${linux.sshAuth === "public_key" ? "내 컴퓨터의 공개 열쇠를 붙여 넣어요. 열쇠가 없으면 아래 3번으로 먼저 만들어요. 비밀번호 없이 열쇠로만 들어가서 더 안전해요" : "위에서 정한 사용자 이름과 비밀번호로 들어가요. 열쇠로 바꾸는 법은 점검표의 끝에 있어요"} |
 | Raspberry Pi Connect | 필요하면 켜요 | 브라우저로 화면과 터미널에 들어가는 공식 서비스예요. 계정 연결이 필요해요 |
-${linux.interfaces.some((i) => i !== "camera") ? `| Interfaces & Features | ${linux.interfaces.filter((i) => i !== "camera").map((i) => INTERFACE_LABEL[i]).join(", ")} 켜기 | 기기와 운영체제에 따라 이 탭이 안 보일 수 있어요. 안 보이면 첫 부팅 뒤에 \`sudo raspi-config\`로 켜요(점검표에 있어요) |\n` : ""}
+${linux.interfaces.some((i) => i !== "camera" && knownInterface(i)) ? `| Interfaces & Features | ${linux.interfaces.filter((i) => i !== "camera" && knownInterface(i)).map((i) => interfaceLabel(i)).join(", ")} 켜기 | 기기와 운영체제에 따라 이 탭이 안 보일 수 있어요. 안 보이면 첫 부팅 뒤에 \`sudo raspi-config\`로 켜요(점검표에 있어요) |\n` : ""}
 ${linux.sshAuth === "public_key" ? `## 3. 공개 열쇠가 없을 때 (내 컴퓨터에서 한 번)
 \`\`\`
 ssh-keygen
@@ -94,6 +139,7 @@ ssh-keygen
 }
 
 function remoteChecklist(unit: DesignUnit, linux: LinuxSetup, folder: string, helper: boolean): string {
+  if (!isPi(unit)) return remoteChecklistOther(unit, linux);
   return `# ${unit.name} · 원격 접속 점검표
 
 위에서부터 하나씩 해 보고, 안 되는 줄에서 멈춰 그 줄을 대장에게 그대로 알려 주세요.
@@ -119,7 +165,7 @@ ${helper ? `- [ ] **3. 달그락 연결 앱을 깔아요.** 달그락 화면의 
   bash ${SETUP_FILE}
   \`\`\`
   맨 끝에 "다 됐어요"가 보이면 돼요.
-`}${linux.interfaces.length ? `- [ ] **인터페이스를 켜요:** ${linux.interfaces.filter((i) => i !== "camera").map((i) => INTERFACE_LABEL[i]).join(", ") || "켤 것이 없어요"}. \`sudo raspi-config\` → \`3 Interface Options\`에서 켜고 다시 시작해요.${linux.interfaces.includes("camera") ? " 카메라는 따로 켜지 않아요. 케이블을 꽂고 다시 시작하면 스스로 찾아요." : ""}\n` : ""}${linux.interfaces.includes("camera") ? `- [ ] **카메라가 보이나요?**
+`}${linux.interfaces.length ? `- [ ] **인터페이스를 켜요:** ${linux.interfaces.filter((i) => i !== "camera" && knownInterface(i)).map((i) => interfaceLabel(i)).join(", ") || "켤 것이 없어요"}. \`sudo raspi-config\` → \`3 Interface Options\`에서 켜고 다시 시작해요.${linux.interfaces.includes("camera") ? " 카메라는 따로 켜지 않아요. 케이블을 꽂고 다시 시작하면 스스로 찾아요." : ""}${linux.interfaces.some((i) => !knownInterface(i)) ? ` 확인 필요: ${linux.interfaces.filter((i) => !knownInterface(i)).join(", ")}은(는) 켜는 방법을 달그락이 확인하지 않았어요. 공식 문서에서 찾아 켜요.` : ""}\n` : ""}${linux.interfaces.includes("camera") ? `- [ ] **카메라가 보이나요?**
   \`\`\`
   rpicam-hello --list-cameras
   rpicam-jpeg --output test.jpg
@@ -144,23 +190,28 @@ ${helper ? `- [ ] **3. 달그락 연결 앱을 깔아요.** 달그락 화면의 
 `;
 }
 
+const APT_GUARD = `if ! command -v apt >/dev/null 2>&1; then echo "이 리눅스에는 apt가 없어요. 패키지를 까는 방법을 달그락과 다시 정해요."; exit 1; fi
+`;
 function setupScript(unit: DesignUnit, linux: LinuxSetup): string {
   const pkgs = linux.packages;
-  const manual = linux.interfaces.filter((i) => i !== "camera");
+  const pi = isPi(unit);
+  const manual = linux.interfaces.filter((i) => i !== "camera" || !pi);
   const menu: Record<string, string> = { i2c: "I5 I2C", spi: "I4 SPI", serial: "I6 Serial Port" };
   return `#!/bin/bash
 # ${one(unit.name)} · 첫 부팅 뒤 한 번 돌리는 설정 스크립트 (달그락 대장간이 만든 파일)
 # 쓰는 법: 원격 접속으로 기기에 들어가서  bash first-boot-setup.sh
 # 비밀번호·토큰은 이 파일에 없어요. 아래 "직접 할 일"에서 사용자가 넣어요.
 #
-# 출처(확인한 날 ${DOCS_CHECKED}):
+${pi ? "" : `# 확인 필요: ${otherNote(unit)}. 이 스크립트는 apt가 있는 리눅스(데비안·우분투 계열)에서만 돌아요.
+# 아래 출처는 Raspberry Pi 문서예요. 이 보드에서 돌려 본 것이 아니에요.
+`}# 출처(확인한 날 ${DOCS_CHECKED}):
 #   패키지 갱신·설치  ${cite("apt")}
 #   파이썬 가상 환경  ${cite("venv")}
-#   인터페이스 켜기   ${cite("interfaces")}
+${pi ? `#   인터페이스 켜기   ${cite("interfaces")}
 #   카메라            ${cite("picamera2")}
-# mkdir·cp·chmod·sed·tee 같은 줄은 리눅스 어디에나 있는 기본 명령이에요.
+` : ""}# mkdir·cp·chmod·sed·tee 같은 줄은 리눅스 어디에나 있는 기본 명령이에요.
 set -e
-
+${pi ? "" : APT_GUARD}
 echo "[1/5] 패키지 목록을 새로 받아요"
 sudo apt update
 # 전체 업그레이드는 오래 걸리고 중간에 물어보는 것이 있어서 자동으로 하지 않아요.
@@ -175,8 +226,8 @@ echo "[3/5] 프로그램 폴더와 파이썬 가상 환경을 만들어요"
 mkdir -p "$HOME/${APP_DIR}"
 cp dalgeurak_app.py "$HOME/${APP_DIR}/"
 ls contract_*.py >/dev/null 2>&1 && cp contract_*.py "$HOME/${APP_DIR}/"
-# 시스템에 깔린 패키지(gpiozero, picamera2)를 그대로 쓰도록 --system-site-packages를 붙여요
-python -m venv --system-site-packages "$HOME/${APP_DIR}/env"
+# 시스템에 깔린 패키지${pi ? "(gpiozero, picamera2)" : ""}를 그대로 쓰도록 --system-site-packages를 붙여요
+${pi ? "python" : "python3"} -m venv --system-site-packages "$HOME/${APP_DIR}/env"
 if [ ! -f "$HOME/${APP_DIR}/secrets.env" ]; then
   cp secrets.env.example "$HOME/${APP_DIR}/secrets.env"
   chmod 600 "$HOME/${APP_DIR}/secrets.env"
@@ -194,8 +245,8 @@ echo "[5/5] 끝났어요. 아래는 직접 할 일이에요"
 cat <<'TODO'
 ────────────────────────────────────────
 직접 할 일
-${manual.length ? manual.map((i, n) => `${n + 1}. ${INTERFACE_LABEL[i]} 켜기: sudo raspi-config → 3 Interface Options → ${menu[i]}${i === "serial" ? " (로그인 셸은 '아니오', 시리얼 포트 하드웨어는 '예')" : ""}`).join("\n") : "- 켤 인터페이스가 없어요."}
-${linux.interfaces.includes("camera") ? "- 카메라는 켜는 설정이 따로 없어요. 케이블을 꽂고 다시 시작한 뒤  rpicam-hello --list-cameras  로 확인해요." : ""}
+${manual.length ? manual.map((i, n) => !pi || !knownInterface(i) ? `${n + 1}. ${interfaceLabel(i)} 켜기: 확인 필요. 켜는 방법을 달그락이 확인하지 않았어요. 공식 문서에서 찾아 켜요` : `${n + 1}. ${interfaceLabel(i)} 켜기: sudo raspi-config → 3 Interface Options → ${menu[i]}${i === "serial" ? " (로그인 셸은 '아니오', 시리얼 포트 하드웨어는 '예')" : ""}`).join("\n") : "- 켤 인터페이스가 없어요."}
+${pi && linux.interfaces.includes("camera") ? "- 카메라는 켜는 설정이 따로 없어요. 케이블을 꽂고 다시 시작한 뒤  rpicam-hello --list-cameras  로 확인해요." : ""}
 - 비밀 값 넣기: nano ~/${APP_DIR}/secrets.env  (이 파일은 기기 밖으로 보내지 않아요)
 - 다 했으면 다시 시작: sudo reboot
 확인 필요: 인터페이스를 명령 한 줄로 켜는 방법은 공식 문서에서 확인하지 못해 이 스크립트에 넣지 않았어요.
@@ -363,9 +414,10 @@ function appProgram(project: LocalProject, unit: DesignUnit, linux: LinuxSetup, 
   const links = linksOf(blueprint).filter((l) => l.from === unit.id || l.to === unit.id);
   const serialLinks = links.filter((l) => l.kind === "uart" || l.kind === "usb");
   const contracts = contractsOfUnit(project, unit.id);
-  const camera = linux.interfaces.includes("camera");
+  const pi = isPi(unit);
+  const camera = pi && linux.interfaces.includes("camera");
   const pins = unit.firmware.pinAssignments;
-  const gpioKinds = [...new Set(pins.map((p) => p.role === "digital_input" ? "Button" : p.role === "digital_output" ? "LED" : p.role === "pwm_output" ? "PWMLED" : p.role === "servo" ? "AngularServo" : null).filter(Boolean) as string[])];
+  const gpioKinds = !pi ? [] : [...new Set(pins.map((p) => p.role === "digital_input" ? "Button" : p.role === "digital_output" ? "LED" : p.role === "pwm_output" ? "PWMLED" : p.role === "servo" ? "AngularServo" : null).filter(Boolean) as string[])];
   const L: string[] = [
     "#!/usr/bin/env python3",
     `# ${one(unit.name)} · 프로젝트 프로그램의 시작 코드 (달그락 대장간이 만든 파일)`,
@@ -373,10 +425,10 @@ function appProgram(project: LocalProject, unit: DesignUnit, linux: LinuxSetup, 
     "# 이 파일은 뼈대예요. 켜지면 서비스가 이 파일을 띄워요. 실제 동작은 소프트웨어 명세(SPEC.md)를 따라 채워요.",
     "# 비밀 값은 코드에 적지 않아요. 서비스가 secrets.env에서 읽어 환경 변수로 넘겨줘요(os.environ).",
     "#",
-    `# 출처(확인한 날 ${DOCS_CHECKED}):`,
-    `#   GPIO(gpiozero)  ${cite("gpiozero")}`,
+    ...(pi ? [`# 출처(확인한 날 ${DOCS_CHECKED}):`] : []),
+    ...(pi ? [`#   GPIO(gpiozero)  ${cite("gpiozero")}`] : [`# 확인 필요: ${otherNote(unit)}. 핀과 카메라를 쓰는 코드는 넣지 않았어요.`]),
     ...(camera ? [`#   카메라(Picamera2)  ${cite("picamera2")}`] : []),
-    ...(serialLinks.length ? [`#   시리얼 포트  ${cite("interfaces")}`] : []),
+    ...(pi && serialLinks.length ? [`#   시리얼 포트  ${cite("interfaces")}`] : []),
     "import os",
     "import time",
     ...(gpioKinds.length ? [`from gpiozero import ${gpioKinds.join(", ")}`] : []),
@@ -386,13 +438,15 @@ function appProgram(project: LocalProject, unit: DesignUnit, linux: LinuxSetup, 
     ""
   ];
   if (pins.length) {
-    L.push("# ── 핀 (BCM 번호) ──");
+    L.push(pi ? "# ── 핀 (BCM 번호) ──" : "# ── 핀 (설계에 적은 번호) ──");
     for (const p of pins) {
       const n = ident(p.symbol);
-      if (p.role === "digital_input") L.push(`${n} = Button(${p.pin})  # 내부 풀업`);
+      if (!pi) L.push(`# ${n}: ${p.pin}번 핀 · ${one(roleLabel(p.role))}`);
+      else if (p.role === "digital_input") L.push(`${n} = Button(${p.pin})  # 내부 풀업`);
       else if (p.role === "digital_output") L.push(`${n} = LED(${p.pin})`);
       else if (p.role === "pwm_output") L.push(`${n} = PWMLED(${p.pin})`);
       else if (p.role === "servo") L.push(`${n} = AngularServo(${p.pin}, min_angle=0, max_angle=180)`);
+      else if (!knownRole(p.role)) L.push(`# ${n}: ${p.pin}번 핀 · 쓰임 '${one(p.role)}'. 이 쓰임의 코드는 달그락이 만들지 못해서 직접 써요.`);
       else L.push(`# ${n}: 라즈베리파이에는 아날로그 입력이 없어요. ADC 칩이 필요해요.`);
     }
     L.push("");
@@ -403,9 +457,9 @@ function appProgram(project: LocalProject, unit: DesignUnit, linux: LinuxSetup, 
   for (const l of serialLinks) {
     const peer = l.from === unit.id ? l.to : l.from;
     const c = contracts.find((x) => x.between?.includes(peer));
-    const port = l.kind === "uart" ? "/dev/serial0" : "/dev/ttyACM0";
+    const port = l.kind === "uart" ? (pi ? "/dev/serial0" : "/dev/ttyS0") : "/dev/ttyACM0";
     L.push(`# ── ${one(partnerName(blueprint, peer))}와 통신 (${linkLabel(l.kind)}) ──`,
-      l.kind === "uart" ? "# 기본 UART는 /dev/serial0 이에요(공식 문서). 라즈베리파이의 UART는 3.3V라서 5V 보드와는 레벨 변환을 거쳐 이어요." : "# 확인 필요: USB로 꽂은 보드의 포트 이름은 보드마다 달라요(/dev/ttyACM0 또는 /dev/ttyUSB0). 꽂은 뒤  ls /dev/tty*  로 확인해 바꿔요.",
+      l.kind === "uart" && !pi ? "# 확인 필요: 이 보드의 시리얼 포트 이름과 핀의 전압은 제조사 문서에서 확인해 바꿔요. 아래 이름은 자리만 잡아 둔 것이에요." : l.kind === "uart" ? "# 기본 UART는 /dev/serial0 이에요(공식 문서). 라즈베리파이의 UART는 3.3V라서 5V 보드와는 레벨 변환을 거쳐 이어요." : "# 확인 필요: USB로 꽂은 보드의 포트 이름은 보드마다 달라요(/dev/ttyACM0 또는 /dev/ttyUSB0). 꽂은 뒤  ls /dev/tty*  로 확인해 바꿔요.",
       `PORT_${ident(peer)} = "${port}"`,
       `BAUD_${ident(peer)} = ${c?.baud ?? 115200}${c ? "" : "  # 데이터 약속(set_data_contract의 between)을 정하면 그 속도를 따라요"}`,
       "",
@@ -513,10 +567,11 @@ export function setupFile(project: LocalProject, unit: DesignUnit, code: SetupSo
 # ${one(unit.name)} · 설정 파일 (달그락 대장간이 만든 파일)
 #   bash ${SETUP_FILE}          프로그램을 깔고, 켜질 때마다 저절로 돌게 해요. 다시 돌려도 괜찮아요
 #   bash ${SETUP_FILE} status   지금 돌고 있는지 봐요
-${about ? `# 하는 일: ${one(about)}\n` : ""}# 프로그램이 놓이는 곳: 기기 안의 ~/${APP_DIR}/code
+${isPi(unit) ? "" : `# 확인 필요: ${otherNote(unit)}. 이 파일은 apt와 systemd가 있는 리눅스(데비안·우분투 계열)에서만 돌아요
+`}${about ? `# 하는 일: ${one(about)}\n` : ""}# 프로그램이 놓이는 곳: 기기 안의 ~/${APP_DIR}/code
 # 비밀번호와 토큰은 이 파일에 없어요. 기기 안의 ~/${APP_DIR}/secrets.env에만 직접 넣어요.
-# 출처(확인한 날 ${DOCS_CHECKED}): 패키지 설치 ${cite("apt")} · 파이썬 가상 환경 ${cite("venv")}
-set -e
+${isPi(unit) ? `# 출처(확인한 날 ${DOCS_CHECKED}): 패키지 설치 ${cite("apt")} · 파이썬 가상 환경 ${cite("venv")}
+` : ""}set -e
 
 APP="$HOME/${APP_DIR}"
 CODE="$APP/code"
@@ -542,7 +597,7 @@ fi
 
 put() { mkdir -p "$(dirname "$1")"; cat > "$1"; }
 
-echo "[1/4] 필요한 것을 설치해요. 몇 분 걸려요"
+${isPi(unit) ? "" : APT_GUARD}echo "[1/4] 필요한 것을 설치해요. 몇 분 걸려요"
 sudo apt update
 sudo apt install -y ${["python3-venv", ...linux.packages.filter((p) => p !== "python3-venv" && p !== "python3-picamera2")].join(" ")}
 ${linux.packages.includes("python3-picamera2") ? "sudo apt install -y python3-picamera2 --no-install-recommends\n" : ""}
@@ -617,6 +672,8 @@ export function unitFiles(project: LocalProject | null): UnitFile[] {
       const peer = (c.between ?? []).find((x) => x !== unit.id) ?? "peer";
       const peerName = peer === "peer" ? `다른 ${unit.name}` : EXTERNAL_LABEL[peer] ?? partnerName(blueprint, peer);
       if (unit.platform === "arduino") add({ name: `contract_${peer}.h`, label: `${peerName}와의 데이터 약속 코드`, content: contractHeader(fromSide(c, unit.id), { name: `${project.name} · ${unit.name} ↔ ${peerName}` }, `contract_${peer}`), mimeType: txt });
+      else if (codeLang(unit.platform) === "c" && isStructFormat(c.format)) add({ name: `contract_${peer}.hpp`, label: `${peerName}와의 데이터 약속 코드`, content: contractHeader(fromSide(c, unit.id), { name: `${project.name} · ${unit.name} ↔ ${peerName}` }, `contract_${peer}`).replace("#include <Arduino.h>", "#include <stdint.h>\n#include <string.h>"), mimeType: txt });
+      else if (codeLang(unit.platform) !== "python") add({ name: `contract_${peer}.md`, label: `${peerName}와의 데이터 약속`, content: pairContractMarkdown(c, [partnerName(blueprint, c.between![0]), partnerName(blueprint, c.between![1])]), mimeType: "text/markdown; charset=utf-8" });
       else add({ name: contractPyName(c), label: `${peerName}와의 데이터 약속 코드`, content: contractPy(c, blueprint), mimeType: txt });
     }
   }
@@ -640,16 +697,16 @@ export function unitsSpecSection(project: LocalProject): string {
     const setup = project.unitSetup?.[u.id];
     const lines = [
       `### ${u.name} (${u.id})${u.count > 1 ? ` · ${u.count}대` : ""}`,
-      `- 보드: ${u.board} · 코드: ${u.platform === "arduino" ? "Arduino(.ino)" : u.platform === "micropython" ? "MicroPython" : "리눅스의 Python"}`,
+      `- 보드: ${u.board} · 코드: ${platformLabel(u.platform)}`,
       `- 하는 일: ${u.firmware.behavior}`,
-      `- 올리는 방법: ${UPLOAD_HOW[u.upload.method]}`,
+      `- 올리는 방법: ${uploadLabel(u.upload.method)}`,
       ...(u.firmware.pinAssignments.length ? [`- 핀(이 보드 기준): ${u.firmware.pinAssignments.map((p) => `${p.symbol}=${p.pin}`).join(", ")}`] : []),
       ...(u.count > 1 ? [`- 한 대마다 다른 값: ${u.instances.map((i) => `${i.label}(${Object.entries(i.settings).map(([k, v]) => `${k}=${v}`).join(", ")})`).join(" · ")}. 코드는 한 벌이고 unit_config 파일의 번호만 바꿔 올려요.`] : []),
       ...links.filter((l) => l.from === u.id || l.to === u.id).map((l) => { const peer = l.from === u.id ? l.to : l.from; return `- 연결: ${partnerName(blueprint, peer)} · ${linkLabel(l.kind)}${contractsOfUnit(project, u.id).some((c) => c.between?.includes(peer)) ? " · 데이터 약속 있음(작업대의 contract 파일만 써서 읽고 보내요)" : " · 데이터 약속 아직 없음"}`; })
     ];
     if (u.platform === "linux") {
       const linux = linuxOf(project, u);
-      lines.push(`- 리눅스 설정: 호스트 이름 ${linux.hostname} · 켤 인터페이스 ${linux.interfaces.map((i) => INTERFACE_LABEL[i]).join(", ") || "없음"} · 패키지 ${linux.packages.join(", ") || "없음"} · 자동 실행 ${linux.autostart ? "켬" : "끔"}${setup?.linux ? "" : " (회로에서 읽은 기본값이에요)"}`,
+      lines.push(`- 리눅스 설정: 호스트 이름 ${linux.hostname} · 켤 인터페이스 ${linux.interfaces.map((i) => interfaceLabel(i)).join(", ") || "없음"} · 패키지 ${linux.packages.join(", ") || "없음"} · 자동 실행 ${linux.autostart ? "켬" : "끔"}${setup?.linux ? "" : " (회로에서 읽은 기본값이에요)"}`,
         `- 설정 묶음: 작업대의 \`${bundleDir(blueprint, u)}\` 아래 안내를 따라요(01-OS-준비 → 02-원격-접속-점검표). 기기에 넣는 파일은 만들기 탭 '${setupStepName(project)}'에서 받는 ${SETUP_FILE} 하나예요. '확인 필요'가 적힌 줄은 확인된 것이 아니에요.`,
         "- 비밀번호·토큰은 코드와 저장소에 넣지 않아요. 기기 안의 secrets.env에만 사용자가 직접 넣어요.");
     }

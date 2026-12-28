@@ -120,12 +120,12 @@ describe("웹 안의 AI · 도구 고리", () => {
       const result = await mcp(connector.token, tool, JSON.parse(JSON.stringify(byTool(tool).args).replaceAll("$PROJECT", connector.projectId)));
       expect(result.isError, result.content[0].text).toBeFalsy();
     }
-    // 웹 경로: 가짜 모델이 먼저 회로부터 내서 거절당하고, 거절 글을 읽은 뒤 순서대로 고친다
+    // 웹 경로: 가짜 모델이 먼저 전압 한도를 넘는 회로를 내서 거절당하고, 거절 글을 읽은 뒤 고친다
     const web = await person("웹");
     const args = (tool: string) => JSON.parse(JSON.stringify(byTool(tool).args).replaceAll("$PROJECT", web.projectId));
     let rejection = "";
     const steps: ScriptStep[] = [
-      { text: "회로부터 올려 볼게요.", tools: [{ name: "submit_circuit", input: args("submit_circuit") }], usage: { input: 3000, output: 900, cacheWrite: 20000 } },
+      { text: "회로부터 올려 볼게요.", tools: [{ name: "submit_circuit", input: { ...args("submit_circuit"), blueprint: { ...args("submit_circuit").blueprint, supplyVoltage: 48 } } }], usage: { input: 3000, output: 900, cacheWrite: 20000 } },
       (request) => {
         const last = request.messages.at(-1)!.content as Array<{ type: string; content: string; is_error?: boolean }>;
         rejection = last[0].content;
@@ -160,7 +160,7 @@ describe("웹 안의 AI · 도구 고리", () => {
     const { status, events } = await say(web.token, { projectId: web.projectId, text: "내 조립 설명서를 만들어 주세요", channel: "main", instruction: true });
     expect(status).toBe(200);
     expect(rejection).toMatch(/^\[거절됨\]/);
-    expect(rejection).toContain("set_product_form");
+    expect(rejection).toContain("supplyVoltage");
     const done = events.find((e) => e.type === "done");
     expect(done.text).toContain("조립 설명서");
     expect(events.filter((e) => e.type === "status").map((e) => e.text)).toEqual(expect.arrayContaining(["회로 제출", "완성품 형태 정하기"].map((t) => expect.stringContaining(t.slice(0, 2)))));

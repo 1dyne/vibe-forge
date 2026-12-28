@@ -1,3 +1,4 @@
+import { MAX_NOTES } from "../limits";
 import { randomUUID } from "node:crypto";
 import { MAX_COMPONENTS, MAX_NETS } from "../limits";
 import { buildFromSubmission } from "../build-pipeline";
@@ -44,7 +45,7 @@ function connectionMethod(parts: ImportedPart[]): BuildPlan["connection"]["metho
 
 /** 설계도 자리에 넣을 모양. 가격은 원작에 없으므로 null(가격 미정)이다 */
 export function planFromReference(ref: ReferenceBuild, profile: MakerProfile, now: string): BuildPlan {
-  const parts = ref.parts.slice(0, 16);
+  const parts = ref.parts.slice(0, MAX_COMPONENTS);
   const boardPart = ref.parts.find((p) => p.role === "board");
   const model = ref.board.model ?? boardPart?.name ?? NOT_READ;
   const method = connectionMethod(electricalParts(ref));
@@ -55,7 +56,7 @@ export function planFromReference(ref: ReferenceBuild, profile: MakerProfile, no
     whereToBuy: clip(p.buyUrl ?? `원작에 구매 링크가 없어요`, 200), searchKeyword: clip(p.name, 120),
     estPriceKRW: null, difficulty: "보통" as const, ...(p.qty && p.qty > 1 ? { qty: Math.min(99, p.qty) } : {})
   }));
-  const stages: BuildPlan["stages"] = (ref.assembly.length ? ref.assembly : [{ text: `원작의 조립 순서는 ${NOT_READ}`, source: null }]).slice(0, 10).map((a, i) => ({
+  const stages: BuildPlan["stages"] = (ref.assembly.length ? ref.assembly : [{ text: `원작의 조립 순서는 ${NOT_READ}`, source: null }]).slice(0, MAX_NOTES).map((a, i) => ({
     title: clip(`${i + 1}단계`, 80), goal: clip(a.text, 400), learn: "원작의 순서를 따라 하며 익혀요.", practice: "해당 없음", doneWhen: "원작이 말한 상태가 되면 끝이에요.", parts: []
   }));
   const plan: BuildPlan = {
@@ -68,7 +69,7 @@ export function planFromReference(ref: ReferenceBuild, profile: MakerProfile, no
     stages, prerequisites: [],
     cost: { totalKRW: 0, partsKRW: 0, setupKRW: 0, budgetKRW: profile.budgetKRW ?? null, verdict: "unknown", options: [], marginNote: "원작에는 가격이 없어요. 부품마다 가격을 확인하면(record_part_source) 합계를 낼 수 있어요." },
     fabrication: { needs3DPrint: ref.shapeFiles.length > 0, plan: clip(ref.shapeFiles.length ? `원작의 외형 파일 ${ref.shapeFiles.length}개를 받아 작업대의 '외형 파일'에 올려 써요: ${ref.shapeFiles.map((f) => f.name).join(", ")}` : `원작의 외형 파일은 ${NOT_READ}`, 600) },
-    risks: ref.cautions.slice(0, 6).map((c) => clip(c.text, 300)),
+    risks: ref.cautions.slice(0, MAX_NOTES).map((c) => clip(c.text, 300)),
     updatedAt: now
   };
   const split = splitPlanCost(plan, profile);
