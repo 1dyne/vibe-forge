@@ -82,7 +82,8 @@ async function listen(job: Job, key: string, port: WebSerialPort, record: FlashR
   }).catch((): BootVerdict & { port: BootPort | null } => ({ state: "port", line: null, version: null, port: null }));
   if (v.port) { ports.set(key, v.port as WebSerialPort); usedBy.set(v.port, { key, label: device?.label ?? "" }); } else ports.delete(key);
   set(key, { phase: "done", line: "", verdict: v });
-  if (record) await saveFlash(job, { action: "check", recordId: record.id, state: v.state, version: v.version, ...(v.note ? { note: v.note.slice(0, 300) } : {}) });
+  // 기록은 뒤에서 남긴다: 결과가 보이는데도 다음 보드를 못 올리게 붙잡지 않는다
+  if (record) void saveFlash(job, { action: "check", recordId: record.id, state: v.state, version: v.version, ...(v.note ? { note: v.note.slice(0, 300) } : {}) });
 }
 
 /** 고르기 → 컴파일 → 올리기 → 켜짐 확인. 사람이 누른 그 자리에서 부른다(포트 고르는 창은 그때만 열린다) */
