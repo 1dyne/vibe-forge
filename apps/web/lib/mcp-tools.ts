@@ -5,7 +5,7 @@ import { costLabel, costNote, costSplit, handsOnLabel, numbersNote, projectNumbe
 import { randomUUID } from "node:crypto";
 import { isShopSource, sourceKind } from "./cart-shops";
 import { partsList } from "./parts-list";
-import { MAX_COMPONENTS, MAX_FEATURES, MAX_INTERNALS, MAX_NETS, MAX_SHAPES } from "./limits";
+import { MAX_COMPONENTS, MAX_CONTRACT_FIELDS, MAX_CONTRACT_MESSAGES, MAX_FEATURES, MAX_INTERNALS, MAX_NETS, MAX_SHAPES, MAX_SPEC_ITEMS } from "./limits";
 import { DUMMY_NOTE } from "./assets/types";
 import { z } from "zod";
 import { buildFromSubmission } from "./build-pipeline";
@@ -37,7 +37,8 @@ import { provisionalReasons } from "./provisional";
 import { sourcingLines } from "./sourcing";
 import { reconcileOwnedParts } from "./owned-parts";
 import { uploadGuideFor } from "./firmware-guide";
-import { contractMarkdown, contractTs, crossCheck, selfCheck, validateLog } from "./contract";
+import { canCheckLines, contractMarkdown, contractNotes, contractTs, crossCheck, defaultPrefix, selfCheck, UNCHECKED_FORMAT, validateLog } from "./contract";
+import { FORMAT_LABEL, formatOf, knownTransport, transportLabel, transportOf } from "./contract-kinds";
 import type { ContractMessage, DataContract } from "./project-types";
 import type { SafetyItem, TestCase } from "./project-types";
 import type { HousingPlan } from "./project-types";
@@ -76,7 +77,7 @@ import { cartOf } from "./cart-jobs";
 import { scoutSummary } from "./part-scout";
 import { researchSummary } from "./research";
 import { tools as unitTools, GUIDE_SECTION as UNIT_GUIDE } from "./tools/unit-tools";
-import { contractFor, contractLinkNote, EXTERNAL, hasUnits, linkJsonSchema, linksOf, partnerName, putContract, unitJsonSchema, unitOrderProblems, unitsBrief, unitsOf } from "./units";
+import { contractFor, contractPairNotes, hasUnits, linkJsonSchema, linksOf, partnerName, putContract, unitJsonSchema, unitOrderProblems, unitsBrief, unitsOf } from "./units";
 import { tools as deviceTools, GUIDE_SECTION as DEVICE_GUIDE } from "./tools/device-tools";
 import { noteDocChanges, sectionPrints } from "./design-doc";
 import { BUILD_GATED_TOOLS, analysisLine, gateMessage, gateNext, gateOpen, gateState } from "./analysis";
@@ -336,7 +337,7 @@ ${HOUSING_FLOW_GUIDE}
 - set_power_budget: 배터리를 쓰면 모드별 부하 전류(powerSuggestedLoads의 카드 값 우선)로 몇 시간 가는지 서버가 계산한다. 가정은 basis: assumed. 전원이 여러 갈래면(모터용 전지 전압 + 컴퓨터용 5V) rails에 갈래마다 전압과 물린 부품을 적는다. 갈래의 전압을 만드는 레귤레이터·강압 모듈이 회로의 어느 부품인지 rails의 fromRef에 적는다. 서버가 그 부품 카드의 최대 전류와 그 갈래에 물린 부품 전류 합(가장 많이 쓰는 모드)을 견줘 갈래마다 "한도 안 / 한도 넘음 / 확인하지 못함"을 낸다(result.rails). 카드에 최대 전류가 없으면 통과가 아니라 "확인하지 못함"이다. 그 모듈의 최대 출력 전류를 사용자와 함께 판매 페이지·데이터시트에서 확인하게 하고, 숫자를 지어내지 않는다. 2셀 이상 전지 팩이면 source.cells를 적는다(보호회로가 든 팩 + 전용 충전기만. 셀 하나용 충전 모듈로 팩을 충전하는 회로는 그리지 않는다). 전지 용량을 모르면 capacityMah는 null로 두고, 시간은 '모름'으로 남긴다.
 - 코드 올리기는 화면이 한다: 만들기 탭의 '코드 올리기' 카드에서 케이블 연결 → (와이파이를 쓰는 기기면) 와이파이 이름·비밀번호 칸 → '올리기'. 컴퓨터의 크롬·엣지에서 되고, 설치할 것이 없다. 이 길이 되는 보드(ESP32 DevKit·XIAO ESP32S3·ATOMS3 같은 ESP32 계열)에는 Arduino IDE를 설치하라고 하지 않는다. 와이파이 이름·비밀번호는 대화에 적게 하지 않고 코드에도 적지 않는다(펌웨어는 dalgrak_secrets.h의 dgkWifiSsid()·dgkWifiPass()로 읽고, 값은 올리기 카드의 칸에서 보드로만 간다).
 - 화면에서 올릴 수 없는 보드이고 보드에 코드를 올려 본 적이 없으면(firmwareExperience none) 그때만 펌웨어를 주기 전에 대시보드 주소 + ideSetupPath(아두이노 IDE가 무엇인지 → 설치 → LED 깜빡이기)를 먼저 안내한다.
-- set_data_contract: 앱(웹·폰)과 보드가 데이터를 주고받으면 HW·SW 달그락이 같이 한 줄 메시지 약속을 정한다. 펌웨어는 contract.h, 앱은 contract.ts를 쓰게 하고, dataContractFindings의 ❌부터 고친다. 사용자가 시리얼 모니터 줄을 보내면 check_data_contract로 검사한다.
+- set_data_contract: 앱(웹·폰)과 보드가 데이터를 주고받으면 HW·SW 달그락이 같이 한 줄 메시지 약속을 정한다. 펌웨어는 contract.h, 앱은 contract.ts를 쓰게 하고, dataContractFindings의 ❌부터 고친다. 사용자가 시리얼 모니터 줄을 보내면 check_data_contract로 검사한다. 통신 방식과 형식은 정해진 목록이 아니다: ESP-NOW 묶음(format struct), 블루투스 특성, WebSocket, USB 입력 장치(HID), LoRa, 자체 프레임도 그대로 적는다. 모르는 값은 저장되고 '검사하지 않았어요'가 돌아온다. 그것을 통과라고 말하지 않는다. 그 이름이 목록에 없다고 다른 방식으로 바꾸지 않는다.
 - set_test_plan: 업로드 후 단계별로 확인할 것(시리얼 줄·눈으로 볼 것·멀티미터 값). 보드별 업로드 방법은 get_project의 uploadGuide를 그대로 안내한다. 결과는 자동 통과가 아니다(record_test_result는 근거가 있을 때만 pass/fail).
 - set_safety_review: get_project의 safetyRequired를 같은 id로 판단한다. risk는 사람이 대시보드에서 확인해야 대장간에 들어간다.
 - set_* 도구는 덮어쓰기 전 값을 기록(history)에 남기고, 사람은 대시보드에서 되돌릴 수 있다.
@@ -624,7 +625,7 @@ function summarize(project: LocalProject, context: ToolContext) {
     units: unitsBrief(project),
     // 전용 기판(PCB·PCBA)을 먼저 꺼내도 되는 프로젝트인지와 그 까닭. suggest가 false면 물을 때만 답한다. lib/pcb-handoff.ts
     pcb: pcbBrief(project),
-    unitContracts: (project.unitContracts ?? []).map((c) => ({ ...c, runs: c.runs.slice(-3) })),
+    unitContracts: (project.unitContracts ?? []).map((c) => ({ ...c, runs: c.runs.slice(-3), findings: [...(c.between ? contractPairNotes(project.build?.blueprint, c.between, c.transport) : []), ...contractNotes(c).map((n) => n.text)] })),
     ideSetupPath: "/find/setup",
     uploadGuide: uploadGuideFor((project.build?.blueprint.components ?? []).find((c) => findCard(c.catalogId)?.type === "board")?.catalogId),
     safety: project.safety ? currentSafety(project) : null,
@@ -1481,14 +1482,14 @@ const DevSpecSchema = z.object({
   title: z.string().min(1).max(100),
   goal: z.string().min(1).max(1200),
   whyCode: z.string().min(1).max(1200),
-  pieces: z.array(z.object({ name: z.string().min(1).max(80), kind: z.enum(["firmware", "web", "app", "script", "server"]), purpose: z.string().min(1).max(400) }).strict()).min(1).max(6),
-  features: z.array(z.object({ name: z.string().min(1).max(80), detail: z.string().min(1).max(800) }).strict()).min(1).max(12),
-  acceptance: z.array(z.string().min(1).max(300)).min(1).max(12),
-  outOfScope: z.array(z.string().min(1).max(300)).max(10),
-  dataInterface: z.object({ transport: z.enum(["serial", "ble", "wifi_http", "wifi_mqtt", "none"]), format: z.string().min(1).max(800) }).strict(),
-  stack: z.array(z.object({ name: z.string().min(1).max(60), reason: z.string().min(1).max(400) }).strict()).min(1).max(8),
-  learningSteps: z.array(z.object({ step: z.string().min(1).max(120), explain: z.string().min(1).max(600) }).strict()).min(1).max(12),
-  recommendedTool: z.enum(["claude_code", "codex"])
+  pieces: z.array(z.object({ name: z.string().min(1).max(80), kind: z.string().trim().min(1).max(60), purpose: z.string().min(1).max(1000) }).strict()).min(1).max(MAX_SPEC_ITEMS),
+  features: z.array(z.object({ name: z.string().min(1).max(80), detail: z.string().min(1).max(2000) }).strict()).min(1).max(MAX_SPEC_ITEMS),
+  acceptance: z.array(z.string().min(1).max(300)).min(1).max(MAX_SPEC_ITEMS),
+  outOfScope: z.array(z.string().min(1).max(300)).max(MAX_SPEC_ITEMS),
+  dataInterface: z.object({ transport: z.string().trim().min(1).max(200), format: z.string().min(1).max(4000), description: z.string().max(4000).optional() }).strict(),
+  stack: z.array(z.object({ name: z.string().min(1).max(60), reason: z.string().min(1).max(400) }).strict()).min(1).max(MAX_SPEC_ITEMS),
+  learningSteps: z.array(z.object({ step: z.string().min(1).max(120), explain: z.string().min(1).max(600) }).strict()).min(1).max(MAX_SPEC_ITEMS),
+  recommendedTool: z.string().trim().min(1).max(60).optional()
 }).strict();
 
 TOOLS.push(
@@ -1710,20 +1711,31 @@ TOOLS.push(
   },
   {
     name: "set_data_contract", title: "데이터 약속 (펌웨어 ↔ 앱)",
-    description: "장치가 여럿인 설계에서 장치끼리(모터 보드 ↔ 리눅스 컴퓨터, 센서 노드 → 컴퓨터) 주고받는 줄은 contract.between에 두 장치 id를 넣어 쌍마다 따로 정한다. 보드(펌웨어)와 앱(SW)이 주고받는 한 줄 메시지를 하나의 약속으로 정한다. EE 달그락과 SW 달그락이 같이 쓴다. 통신 방식·속도(baud), 형식(kv: 'state=1;temp=23.5', csv: 'S,1,23.5', json), 메시지마다 방향(device_to_app/app_to_device)·시작 글자(prefix)·값(이름·타입·단위·범위)·예시를 넣는다. 서버가 예시가 규칙에 맞는지 검사하고, 펌웨어 코드(통신 속도·보내는 코드), SW 명세(write_dev_spec의 dataInterface), 테스트 계획의 시리얼 기대값과 대조해 dataContractFindings로 돌려준다. 펌웨어용 contract.h와 앱용 contract.ts가 작업대에 생기고, SW 명세서에도 들어간다. 사용자는 보드를 연결해 시리얼 모니터 줄을 붙여 넣어 실제로 맞는지 검사한다.",
-    inputSchema: { type: "object", required: ["projectId", "contract"], properties: { projectId, contract: { type: "object", required: ["transport", "format", "baud", "messages"], properties: {
-      between: { type: "array", minItems: 2, maxItems: 2, items: { type: "string" }, description: "장치 쌍의 약속일 때: 두 장치의 id (상대가 이미 가진 컴퓨터·휴대폰이면 pc·phone). device_to_app은 첫째 → 둘째 방향이다. 쌍마다 따로 저장된다. 비우면 보드 ↔ 앱의 약속" },
-      transport: { type: "string", enum: ["serial", "ble", "wifi_http", "wifi_mqtt"], description: "선(UART)·USB로 이은 장치 쌍은 serial" }, format: { type: "string", enum: ["kv", "csv", "json"], description: "초보자는 kv를 권장" }, baud: { type: ["integer", "null"], description: "시리얼이면 115200 등" },
-      messages: { type: "array", items: { type: "object", required: ["id", "direction", "prefix", "description", "fields", "example"], properties: {
-        id: { type: "string", description: "영문 소문자 (예: state, cmd)" }, direction: { type: "string", enum: ["device_to_app", "app_to_device"] }, prefix: { type: "string", description: "이 메시지가 시작하는 글자. kv면 첫 이름= (예: 'state='), csv면 'S', json이면 '{\"t\":\"state\"'" }, description: { type: "string" }, every: { type: "string", description: "보내는 주기 (예: 1초마다, 버튼 누를 때)" },
-        fields: { type: "array", items: { type: "object", required: ["name", "type"], properties: { name: { type: "string" }, type: { type: "string", enum: ["int", "float", "bool", "string", "enum"] }, unit: { type: "string" }, min: { type: "number" }, max: { type: "number" }, values: { type: "array", items: { type: "string" } } } } },
-        example: { type: "string", description: "실제로 오가는 한 줄 그대로" }
+    description: "보드와 앱, 또는 장치와 장치가 주고받는 데이터를 하나의 약속으로 정한다. EE 달그락과 SW 달그락이 같이 쓴다. transport·format·값의 type은 정해진 목록이 아니다: 무엇이든 그대로 적어 저장한다. 아는 이름이면 검사와 코드가 붙고, 모르는 이름이면 '검사하지 않았어요'로 알려 준다. 표로 적히지 않는 것(짝짓기, 다시 보내기, 순서, 프레임 모양)은 description에 글로 적는다. ① 한 줄 메시지: format kv('state=1;temp=23.5')·csv('S,1,23.5')·json. 예시가 규칙에 맞는지 검사한다. ② ESP-NOW·LoRa처럼 정해진 크기의 바이트 묶음: format struct, 값의 type은 uint8_t·int16_t·float·bool·char[16]·uint8_t[6]. 서버가 packed struct, 크기 확인, 읽기 함수(ESP-NOW면 보내기 함수도)를 만들고 250바이트를 넘거나 두 메시지를 구분할 수 없으면 알려 준다. 메시지가 여럿이면 맨 앞에 늘 같은 값인 칸(kind uint8_t, values [\"1\"])을 둔다. ③ 블루투스 GATT·MQTT·WebSocket: 특성 번호·주제·주소는 메시지의 channel에. ④ USB 입력 장치(HID)·자체 프레임: format에 이름을, description에 모양을 적고 messages는 비워도 된다. 장치끼리(센서 노드 → 받는 보드, 모터 보드 ↔ 리눅스 컴퓨터)의 약속은 contract.between에 두 장치 id를 넣어 쌍마다 따로 저장한다. 같은 장치 여러 대끼리면 같은 id를 두 번. between 없는 약속은 보드 ↔ 앱의 것이다. 그래서 '장치끼리 ESP-NOW + 앱과 USB'는 약속 두 개다. 펌웨어용 contract.h(쌍이면 contract_<상대>.h)와 앱용 contract.ts가 생기고, 펌웨어·SW 명세·테스트와 대조한 결과를 돌려준다.",
+    inputSchema: { type: "object", required: ["projectId", "contract"], properties: { projectId, contract: { type: "object", required: ["transport", "format"], properties: {
+      between: { type: "array", minItems: 2, maxItems: 2, items: { type: "string" }, description: "장치 쌍의 약속일 때: 두 장치의 id (상대가 이미 가진 컴퓨터·휴대폰이면 pc·phone, 그 밖의 기기는 영문 이름). device_to_app은 첫째 → 둘째 방향이다. 쌍마다 따로 저장된다. 비우면 보드 ↔ 앱의 약속" },
+      transport: { type: "string", description: "serial(선·USB), espnow, ble, wifi_http, wifi_mqtt, websocket, usb_hid, lora, udp, tcp, i2c, can. 다른 것도 그대로 적는다" }, format: { type: "string", description: "줄이면 kv(초보자 권장)·csv·json, 바이트 묶음이면 struct. 다른 것도 그대로 적는다(예: HID 리포트, protobuf, 자체 바이너리 프레임)" }, baud: { type: ["integer", "null"], description: "시리얼이면 115200 등. 아니면 비운다" },
+      description: { type: "string", description: "약속을 글로: 짝짓기, 주기, 다시 보내기, 순서, 프레임의 바이트 배치 등" },
+      messages: { type: "array", items: { type: "object", required: ["id", "direction", "description"], properties: {
+        id: { type: "string", description: "영문 이름 (예: state, cmd)" }, direction: { type: "string", enum: ["device_to_app", "app_to_device"] }, prefix: { type: "string", description: "이 메시지가 시작하는 글자. kv면 첫 이름= (예: 'state='), csv면 'S', json이면 '{\"t\":\"state\"'. 비우면 서버가 채운다. 줄 형식이 아니면 비운다" }, channel: { type: "string", description: "오가는 자리: 블루투스 특성 UUID, MQTT 주제, WebSocket 주소 (선택)" }, description: { type: "string" }, every: { type: "string", description: "보내는 주기 (예: 1초마다, 버튼 누를 때)" },
+        fields: { type: "array", items: { type: "object", required: ["name", "type"], properties: { name: { type: "string" }, type: { type: "string", description: "줄이면 int·float·bool·string·enum(values 필요), struct면 uint8_t·int16_t·uint32_t·float·bool·char[16]·int16_t[3]. 다른 것도 적을 수 있다(object 등)" }, unit: { type: "string" }, min: { type: "number" }, max: { type: "number" }, values: { type: "array", items: { type: "string" }, description: "고를 수 있는 값. 하나만 적으면 늘 같은 값" } } } },
+        example: { type: "string", description: "실제로 오가는 한 줄 그대로. struct면 16진수 바이트(선택)" }
       } } }
     } } } },
     run: async (input, context) => {
-      const Field = z.object({ name: z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,23}$/), type: z.enum(["int", "float", "bool", "string", "enum"]), unit: z.string().max(12).optional(), min: z.number().optional(), max: z.number().optional(), values: z.array(z.string().max(24)).max(12).optional() }).strict();
-      const Msg = z.object({ id: z.string().regex(/^[a-z][a-z0-9_]{0,23}$/), direction: z.enum(["device_to_app", "app_to_device"]), prefix: z.string().min(1).max(40), description: z.string().min(1).max(200), every: z.string().max(60).optional(), fields: z.array(Field).min(1).max(12), example: z.string().min(1).max(200) }).strict();
-      const { projectId: id, contract } = z.object({ projectId: z.string().uuid(), contract: z.object({ between: z.tuple([z.string().regex(/^[a-z][a-z0-9_]{0,23}$/), z.string().regex(/^[a-z][a-z0-9_]{0,23}$/)]).optional(), transport: z.enum(["serial", "ble", "wifi_http", "wifi_mqtt"]), format: z.enum(["kv", "csv", "json"]), baud: z.number().int().min(300).max(2_000_000).nullable(), messages: z.array(Msg).min(1).max(12) }).strict() }).strict().parse(input) as { projectId: string; contract: Omit<DataContract, "runs" | "updatedAt"> & { messages: ContractMessage[] } };
+      const Field = z.object({ name: z.string().trim().min(1).max(40), type: z.string().trim().min(1).max(40), unit: z.string().max(24).optional(), min: z.number().optional(), max: z.number().optional(), values: z.array(z.string().max(60)).max(64).optional() }).strict();
+      const Msg = z.object({ id: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,39}$/, "영문으로 시작하는 이름 (예: state)"), direction: z.enum(["device_to_app", "app_to_device"]), prefix: z.string().max(80).optional(), channel: z.string().max(200).optional(), description: z.string().min(1).max(600), every: z.string().max(120).optional(), fields: z.array(Field).max(MAX_CONTRACT_FIELDS).optional(), example: z.string().max(1000).optional() }).strict();
+      const Unit = z.string().regex(/^[a-z][a-z0-9_]{0,23}$/);
+      const given = z.object({ projectId: z.string().uuid(), contract: z.object({ between: z.tuple([Unit, Unit]).optional(), transport: z.string().trim().min(1).max(80), format: z.string().trim().min(1).max(80), description: z.string().max(4000).optional(), baud: z.number().int().min(300).max(12_000_000).nullable().optional(), messages: z.array(Msg).max(MAX_CONTRACT_MESSAGES).optional() }).strict() }).strict().parse(input);
+      const id = given.projectId;
+      const format = formatOf(given.contract.format);
+      const contract: Omit<DataContract, "runs" | "updatedAt"> = {
+        ...given.contract, transport: transportOf(given.contract.transport), format, baud: given.contract.baud ?? null,
+        messages: (given.contract.messages ?? []).map((m) => { const fields = m.fields ?? []; return { ...m, fields, example: m.example ?? "", prefix: m.prefix || defaultPrefix(format, { id: m.id, fields, example: m.example ?? "" }) }; })
+      } as Omit<DataContract, "runs" | "updatedAt">;
+      const shown = (m: ContractMessage) => m.example || m.id;
+      const kind = `${transportLabel(contract.transport)} · ${FORMAT_LABEL[contract.format] ?? contract.format}`;
+      const said = contractNotes(contract).map((n) => n.text);
       const project = await ownedProject(id, context);
       const problems = selfCheck(contract);
       if (problems.length) throw new ToolError(`데이터 약속을 저장하지 못했어요: ${problems.slice(0, 6).join(" / ")}`);
@@ -1731,41 +1743,34 @@ TOOLS.push(
       if (contract.between) {
         const pair = contract.between;
         const blueprint = project.build?.blueprint;
-        const ids = unitsOf(blueprint).map((u) => u.id);
-        if (!hasUnits(blueprint)) throw new ToolError("장치 쌍의 약속(between)은 회로(submit_circuit)에 units를 적은 설계에서 써요. 보드 하나와 앱 사이의 약속이면 between 없이 저장해 주세요.");
-        if (!ids.includes(pair[0])) throw new ToolError(`between의 첫째 '${pair[0]}'은 이 설계의 장치가 아니에요. 장치: ${ids.join(", ")}`);
-        if (!ids.includes(pair[1]) && !(EXTERNAL as readonly string[]).includes(pair[1])) throw new ToolError(`between의 둘째 '${pair[1]}'은 이 설계의 장치도, pc·phone·cloud도 아니에요. 장치: ${ids.join(", ")}`);
-        if (pair[0] === pair[1]) throw new ToolError("between의 두 장치가 같아요.");
-        if (!linksOf(blueprint).some((l) => (l.from === pair[0] && l.to === pair[1]) || (l.from === pair[1] && l.to === pair[0]))) throw new ToolError(`${partnerName(blueprint, pair[0])}와 ${partnerName(blueprint, pair[1])} 사이의 연결이 회로의 links에 없어요. 무엇으로 이어지는지(선·USB·무선)를 회로에 먼저 적어 주세요.`);
-        const note = contractLinkNote(blueprint, pair, contract.transport);
-        if (note) throw new ToolError(`데이터 약속을 저장하지 못했어요: ${note}`);
-        const label = `${partnerName(blueprint, pair[0])} ↔ ${partnerName(blueprint, pair[1])}`;
+        said.unshift(...contractPairNotes(blueprint, pair, contract.transport));
+        const label = pair[0] === pair[1] ? `${partnerName(blueprint, pair[0])}끼리` : `${partnerName(blueprint, pair[0])} ↔ ${partnerName(blueprint, pair[1])}`;
         const saved = await mutateProject(id, (p) => {
           const now = new Date().toISOString();
           p.unitContracts = putContract(p.unitContracts, { ...contract, between: pair, runs: contractFor(p, pair)?.runs ?? [], updatedAt: now });
           const w = workflowFor(p);
-          p.messages.push({ id: randomUUID(), role: "assistant", agent: "sw", channel: w.phase === "workshop" && w.activeAgents.includes("sw") ? "sw" : "main", text: `${label}가 주고받을 데이터 약속을 정했어요: ${contract.messages.map((m) => `${m.direction === "device_to_app" ? "→" : "←"} ${m.example}`).join(" / ")}.\n\n장치마다 이 약속대로 읽고 보내는 코드 파일이 작업대에 생겼어요.`, createdAt: now, shared: true });
+          p.messages.push({ id: randomUUID(), role: "assistant", agent: "sw", channel: w.phase === "workshop" && w.activeAgents.includes("sw") ? "sw" : "main", text: `${label} 주고받을 데이터 약속을 정했어요(${kind})${contract.messages.length ? `: ${contract.messages.map((m) => `${m.direction === "device_to_app" ? "→" : "←"} ${shown(m)}`).join(" / ")}` : ""}.${hasUnits(blueprint) ? "\n\n장치마다 이 약속의 코드 파일이 작업대에 생겼어요." : ""}${said.length ? `\n확인할 것: ${said.slice(0, 3).join(" / ")}` : ""}`, createdAt: now, shared: true });
           w.sharedUpdates.push({ id: randomUUID(), agent: "sw", text: `데이터 약속 ${pair.join(" ↔ ")}: ${contract.transport} ${contract.format} · ${contract.messages.map((m) => m.id).join(", ")}`, createdAt: now });
           p.workflow = w;
         });
-        return stored(saved, context, `${label}의 데이터 약속을 저장했어요. device_to_app은 ${partnerName(blueprint, pair[0])} → ${partnerName(blueprint, pair[1])} 방향이에요. 장치마다 약속 코드가 작업대에 있어요(아두이노는 contract_<상대>.h, 파이썬은 contract_${pair.join("_")}.py). 두 장치의 코드가 이 파일만 써서 읽고 보내게 하세요. 실제 줄은 check_data_contract의 between으로 검사해요.`);
+        return stored(saved, context, `${label}의 데이터 약속을 저장했어요.${said.length ? ` 알려 드릴 것: ${said.join(" / ")}` : ""} device_to_app은 ${partnerName(blueprint, pair[0])} → ${partnerName(blueprint, pair[1])} 방향이에요. 장치마다 약속 코드가 작업대에 있어요(아두이노는 contract_<상대>.h, 파이썬은 contract_${pair.join("_")}.py). 두 장치의 코드가 이 파일만 써서 읽고 보내게 하세요. ${canCheckLines(contract) ? `실제로 받은 ${contract.format === "struct" ? "바이트(16진수로 찍은 줄)" : "줄"}은 check_data_contract의 between으로 검사해요.` : ""}`);
       }
       const updated = await mutateProject(id, (p) => {
         snapshot(p, "dataContract", "set_data_contract", "데이터 약속 바꾸기 전");
         p.dataContract = { ...contract, runs: p.dataContract?.runs ?? [], updatedAt: new Date().toISOString() };
         const f = crossCheck(p).filter((x) => x.level === "fail");
         const w = workflowFor(p);
-        p.messages.push({ id: randomUUID(), role: "assistant", agent: "sw", channel: w.phase === "workshop" && w.activeAgents.includes("sw") ? "sw" : "main", text: `보드와 앱이 주고받을 데이터 약속을 정했어요: ${contract.messages.map((m) => `${m.direction === "device_to_app" ? "보드→앱" : "앱→보드"} ${m.example}`).join(" / ")}.${f.length ? `\n아직 안 맞는 곳 ${f.length}개: ${f.slice(0, 3).map((x) => x.text).join(" / ")}` : ""}\n보드를 연결하면 작업대 '데이터 약속'에 시리얼 모니터 줄을 붙여 넣어 실제로 맞는지 검사할 수 있어요.`, createdAt: p.dataContract.updatedAt, shared: true });
+        p.messages.push({ id: randomUUID(), role: "assistant", agent: "sw", channel: w.phase === "workshop" && w.activeAgents.includes("sw") ? "sw" : "main", text: `보드와 앱이 주고받을 데이터 약속을 정했어요(${kind})${contract.messages.length ? `: ${contract.messages.map((m) => `${m.direction === "device_to_app" ? "보드→앱" : "앱→보드"} ${shown(m)}`).join(" / ")}` : ""}.${f.length ? `\n아직 안 맞는 곳 ${f.length}개: ${f.slice(0, 3).map((x) => x.text).join(" / ")}` : ""}${canCheckLines(contract) ? "\n보드를 연결하면 작업대 '데이터 약속'에 시리얼 모니터 줄을 붙여 넣어 실제로 맞는지 검사할 수 있어요." : ""}`, createdAt: p.dataContract.updatedAt, shared: true });
         w.sharedUpdates.push({ id: randomUUID(), agent: "sw", text: `데이터 약속: ${contract.transport} ${contract.format} · ${contract.messages.map((m) => m.id).join(", ")}`, createdAt: p.dataContract.updatedAt });
         p.workflow = w;
       });
       const findings = crossCheck(updated);
-      return stored(updated, context, `데이터 약속을 저장했어요. 대조 결과: 안 맞음 ${findings.filter((x) => x.level === "fail").length}, 주의 ${findings.filter((x) => x.level === "warn").length}, 확인 전 ${findings.filter((x) => x.level === "unknown").length}.${findings.filter((x) => x.level === "fail").length ? ` 고칠 곳: ${findings.filter((x) => x.level === "fail").slice(0, 4).map((x) => x.text).join(" / ")}` : ""}`);
+      return stored(updated, context, `데이터 약속을 저장했어요. 대조 결과: 안 맞음 ${findings.filter((x) => x.level === "fail").length}, 주의 ${findings.filter((x) => x.level === "warn").length}, 확인 전 ${findings.filter((x) => x.level === "unknown").length}.${findings.filter((x) => x.level === "fail").length ? ` 고칠 곳: ${findings.filter((x) => x.level === "fail").slice(0, 4).map((x) => x.text).join(" / ")}` : ""}${said.length ? ` 알려 드릴 것: ${said.join(" / ")}` : ""}`);
     }
   },
   {
     name: "check_data_contract", title: "데이터 약속 검사 (실제 줄)",
-    description: "사용자가 보낸 시리얼 모니터 줄이나 앱이 만든 줄을 데이터 약속으로 한 줄씩 검사한다. 부팅 메시지 같은 잡음은 건너뛴다. 결과는 기록되고, 맞지 않는 줄은 이유(값 범위, 빠진 이름, 형식)가 나온다. 판단은 결과를 보고 사람과 함께 한다.",
+    description: "사용자가 보낸 시리얼 모니터 줄이나 앱이 만든 줄을 데이터 약속으로 한 줄씩 검사한다. format이 struct면 받은 바이트를 16진수로 찍은 줄(01 2A FF)을 검사한다. 모르는 형식이면 판정하지 않았다고 답한다. 부팅 메시지 같은 잡음은 건너뛴다. 결과는 기록되고, 맞지 않는 줄은 이유(값 범위, 빠진 이름, 형식)가 나온다. 판단은 결과를 보고 사람과 함께 한다.",
     inputSchema: { type: "object", required: ["projectId", "lines", "source"], properties: { projectId, lines: { type: "string", description: "검사할 줄들 (줄바꿈으로 구분)" }, source: { type: "string", enum: ["device_log", "app_sample"], description: "device_log: 보드가 보낸 줄(장치 쌍이면 between의 첫째가 보낸 줄). app_sample: 반대 방향" }, between: { type: "array", minItems: 2, maxItems: 2, items: { type: "string" }, description: "장치 쌍의 약속으로 검사할 때 두 장치 id" } } },
     run: async (input, context) => {
       const { projectId: id, lines, source, between } = z.object({ projectId: z.string().uuid(), lines: z.string().min(1).max(20000), source: z.enum(["device_log", "app_sample"]), between: z.tuple([z.string().max(24), z.string().max(24)]).optional() }).strict().parse(input);
@@ -1776,6 +1781,7 @@ TOOLS.push(
         const flipped = c.between[0] !== between[0];
         const dir = (source === "device_log") !== flipped ? "device_to_app" : "app_to_device";
         const r = validateLog(c, lines, { dir, ignoreNoise: true });
+        if (r.unchecked) return stored(project, context, `${UNCHECKED_FORMAT}(${c.format}). 줄 ${r.results.length}개를 맞다고도 틀리다고도 기록하지 않았어요. 약속의 설명을 보고 사람과 함께 확인하세요.`);
         const problems = [...r.results.filter((x) => !x.ok).map((x) => `"${x.line}": ${x.errors.join(", ")}`), ...r.missing.map((m) => `${m} 메시지가 한 번도 안 나왔어요`)];
         const pair = c.between;
         const updated = await mutateProject(id, (p) => { const mine = contractFor(p, pair); if (mine) mine.runs = [...mine.runs, { id: randomUUID(), at: new Date().toISOString(), source: "claude" as const, total: r.total, ok: r.ok, problems: problems.slice(0, 10), by: "claude" as const }].slice(-20); });
@@ -1783,6 +1789,7 @@ TOOLS.push(
       }
       if (!project.dataContract) throw new ToolError("먼저 set_data_contract로 데이터 약속을 정하세요.");
       const r = validateLog(project.dataContract, lines, { dir: source === "device_log" ? "device_to_app" : "app_to_device", ignoreNoise: true });
+      if (r.unchecked) return stored(project, context, `${UNCHECKED_FORMAT}(${project.dataContract.format}). 줄 ${r.results.length}개를 맞다고도 틀리다고도 기록하지 않았어요. 약속의 설명을 보고 사람과 함께 확인하세요.`);
       const problems = [...r.results.filter((x) => !x.ok).map((x) => `"${x.line}": ${x.errors.join(", ")}`), ...r.missing.map((m) => `${m} 메시지가 한 번도 안 나왔어요`)];
       const updated = await mutateProject(id, (p) => { p.dataContract!.runs = [...p.dataContract!.runs, { id: randomUUID(), at: new Date().toISOString(), source: "claude" as const, total: r.total, ok: r.ok, problems: problems.slice(0, 10), by: "claude" as const }].slice(-20); });
       return stored(updated, context, `${r.total}줄 중 ${r.ok}줄이 약속과 맞아요.${problems.length ? ` 안 맞는 곳: ${problems.slice(0, 5).join(" / ")}` : " 모두 맞아요."}`);
@@ -2037,22 +2044,27 @@ TOOLS.push(
   {
     name: "write_dev_spec", title: "SW 명세서 만들기 (Claude Code·Codex용)",
     description: "장치가 여럿이거나 리눅스 장치·기기에서 돌리는 AI가 있으면 먼저 set_unit_setup으로 장치 설정을 정한다: SPEC.md에 장치별 구성(보드·올리는 방법·연결·리눅스 설정 묶음·AI 구성과 견준 결과)이 함께 들어간다. SW 달그락으로서 소프트웨어 명세서를 만든다. 서버가 회로의 보드·핀 정보와 사용자 개발 경험을 붙여 SPEC.md, CLAUDE.md(Claude Code용), AGENTS.md(Codex용)를 작업대에 저장한다. 다시 호출하면 최신 내용으로 바뀐다. learningSteps는 처음 하는 사람도 따라갈 수 있게 쉬운 말로 쓴다.",
-    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "title", "goal", "whyCode", "pieces", "features", "acceptance", "outOfScope", "dataInterface", "stack", "learningSteps", "recommendedTool"], properties: {
+    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "title", "goal", "whyCode", "pieces", "features", "acceptance", "outOfScope", "dataInterface", "stack", "learningSteps"], properties: {
       projectId, title: { type: "string" }, goal: { type: "string", description: "무엇을 만드는지 쉬운 말로" }, whyCode: { type: "string", description: "왜 코드가 필요한지, 하드웨어만으로는 왜 안 되는지" },
-      pieces: { type: "array", minItems: 1, maxItems: 6, items: { type: "object", additionalProperties: false, required: ["name", "kind", "purpose"], properties: { name: { type: "string" }, kind: { type: "string", enum: ["firmware", "web", "app", "script", "server"] }, purpose: { type: "string" } } } },
-      features: { type: "array", minItems: 1, maxItems: 12, items: { type: "object", additionalProperties: false, required: ["name", "detail"], properties: { name: { type: "string" }, detail: { type: "string" } } } },
+      pieces: { type: "array", minItems: 1, maxItems: MAX_SPEC_ITEMS, items: { type: "object", additionalProperties: false, required: ["name", "kind", "purpose"], properties: { name: { type: "string" }, kind: { type: "string", description: "firmware, web, app, script, server. 다른 것도 그대로 적는다(예: PWA, 게임, 데스크톱 앱, 플러그인)" }, purpose: { type: "string" } } } },
+      features: { type: "array", minItems: 1, maxItems: MAX_SPEC_ITEMS, items: { type: "object", additionalProperties: false, required: ["name", "detail"], properties: { name: { type: "string" }, detail: { type: "string" } } } },
       acceptance: { type: "array", minItems: 1, items: { type: "string" }, description: "완료 기준 (사람이 확인할 수 있는 문장)" },
       outOfScope: { type: "array", items: { type: "string" } },
-      dataInterface: { type: "object", additionalProperties: false, required: ["transport", "format"], properties: { transport: { type: "string", enum: ["serial", "ble", "wifi_http", "wifi_mqtt", "none"] }, format: { type: "string", description: "주고받는 데이터 형식 예시 (예: 'moisture=512\\n' 10초마다)" } } },
+      dataInterface: { type: "object", additionalProperties: false, required: ["transport", "format"], properties: { transport: { type: "string", description: "serial, espnow, ble, wifi_http, wifi_mqtt, websocket, usb_hid, none. 다른 것이나 여럿을 함께 적어도 된다(예: 장치끼리 ESP-NOW, 앱과는 USB 시리얼)" }, format: { type: "string", description: "주고받는 데이터 형식 예시 (예: 'moisture=512\\n' 10초마다)" }, description: { type: "string", description: "형식으로 다 적히지 않는 약속을 글로 (선택)" } } },
       stack: { type: "array", minItems: 1, items: { type: "object", additionalProperties: false, required: ["name", "reason"], properties: { name: { type: "string" }, reason: { type: "string", description: "왜 이걸 고르는지 쉬운 말로" } } } },
-      learningSteps: { type: "array", minItems: 1, maxItems: 12, items: { type: "object", additionalProperties: false, required: ["step", "explain"], properties: { step: { type: "string" }, explain: { type: "string" } } } },
-      recommendedTool: { type: "string", enum: ["claude_code", "codex"] }
+      learningSteps: { type: "array", minItems: 1, maxItems: MAX_SPEC_ITEMS, items: { type: "object", additionalProperties: false, required: ["step", "explain"], properties: { step: { type: "string" }, explain: { type: "string" } } } },
+      recommendedTool: { type: "string", description: "구현할 도구: claude_code, codex. 다른 도구(Cursor, Arduino IDE)도 적을 수 있고, 권할 것이 없으면 비운다" }
     } },
     run: async (input, context) => {
       const { projectId: id, ...spec } = DevSpecSchema.parse(input) as DevSpecInput & { projectId: string };
       const project = await ownedProject(id, context);
       const dc = project.dataContract;
-      if (dc && spec.dataInterface.transport !== "none" && spec.dataInterface.transport !== dc.transport) throw new ToolError(`데이터 약속은 ${dc.transport}인데 SW 명세는 ${spec.dataInterface.transport}예요. 약속(set_data_contract)을 바꾸거나 명세를 약속에 맞춰 주세요.`);
+      spec.dataInterface.transport = transportOf(spec.dataInterface.transport);
+      const spoken = spec.dataInterface.transport;
+      const mismatch = !dc || spoken === "none" || spoken === transportOf(dc.transport) ? "" : knownTransport(spoken) && knownTransport(dc.transport)
+        ? ` 데이터 약속은 ${dc.transport}인데 SW 명세는 ${spoken}예요. 앱이 그 길로만 이어지면 약속(set_data_contract)이나 명세 가운데 하나를 맞춰 주세요. 둘 다 쓰면 명세의 description에 적어 주세요.`
+        : ` SW 명세의 통신 방식 '${spoken}'이 데이터 약속(${dc.transport})과 같은지는 검사하지 않았어요.`;
+      const tool = spec.recommendedTool === "claude_code" || spec.recommendedTool === "codex" ? spec.recommendedTool : null;
       const files = [...buildDevHandoff(project, spec), ...(dc ? [{ filename: "contract.ts", content: contractTs(dc) }, { filename: "CONTRACT.md", content: contractMarkdown(dc, project) }] : [])];
       const updated = await mutateProject(id, (p) => {
         const w = workflowFor(p);
@@ -2061,13 +2073,13 @@ TOOLS.push(
         const names = new Set(files.map((file) => file.filename));
         p.workspaceFiles = [...(p.workspaceFiles ?? []).filter((file) => !(file.agent === "sw" && names.has(file.filename))), ...files.map((file) => ({ ...file, agent: "sw" as const, id: randomUUID(), createdAt: now }))];
         if (!w.activeAgents.includes("sw")) w.activeAgents = [...w.activeAgents, "sw"];
-        if (w.devProfile && w.devProfile.tool === "undecided") w.devProfile = { ...w.devProfile, tool: spec.recommendedTool };
-        const text = `SW 명세서를 만들었어요: ${spec.title}. 작업대의 SPEC.md·CLAUDE.md·AGENTS.md를 받아 ${spec.recommendedTool === "codex" ? "Codex" : "Claude Code"}에서 구현을 시작할 수 있어요. 왼쪽 아래 '💻 개발 연결'에서 설치와 연결 순서를 확인하세요.`;
+        if (w.devProfile && w.devProfile.tool === "undecided" && tool) w.devProfile = { ...w.devProfile, tool };
+        const text = `SW 명세서를 만들었어요: ${spec.title}. 작업대의 SPEC.md·CLAUDE.md·AGENTS.md를 받아 ${tool === "codex" ? "Codex" : tool ? "Claude Code" : spec.recommendedTool ?? "쓰는 코딩 도구"}에서 구현을 시작할 수 있어요. 왼쪽 아래 '💻 개발 연결'에서 설치와 연결 순서를 확인하세요.`;
         p.messages.push({ id: randomUUID(), role: "assistant", agent: "sw", channel: w.phase === "workshop" ? "sw" : "main", text, createdAt: now, shared: true });
-        w.sharedUpdates.push({ id: randomUUID(), agent: "sw", text: `SW 명세: ${spec.pieces.map((piece) => piece.name).join(", ")} · 통신 ${spec.dataInterface.transport} · 완료 기준 ${spec.acceptance.length}개`, createdAt: now });
+        w.sharedUpdates.push({ id: randomUUID(), agent: "sw", text: `SW 명세: ${spec.pieces.map((piece) => piece.name).join(", ")} · 통신 ${transportLabel(spec.dataInterface.transport)} · 완료 기준 ${spec.acceptance.length}개`, createdAt: now });
         p.workflow = w;
       });
-      return stored(updated, context, "SPEC.md, CLAUDE.md, AGENTS.md를 작업대에 저장했어요. 사용자에게 대시보드의 '💻 개발 연결'을 열어 설치·연결 순서를 따라가라고 안내하세요.");
+      return stored(updated, context, "SPEC.md, CLAUDE.md, AGENTS.md를 작업대에 저장했어요. 사용자에게 대시보드의 '💻 개발 연결'을 열어 설치·연결 순서를 따라가라고 안내하세요." + mismatch);
     }
   },
   {

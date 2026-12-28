@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { MAX_UNIT_PARTS, MAX_UNIT_PINS } from "./limits";
+import { MAX_LINKS, MAX_NETS, MAX_UNIT_PARTS, MAX_UNIT_PINS } from "./limits";
 import type { BuildBlueprint, CircuitComponent, CircuitNet, DataContract, FirmwarePlatform, LocalProject, PinAssignment, RuleCheck } from "./project-types";
 import { boardCardByName, findCard } from "./parts/catalog";
 import { ToolError } from "./tool-kit";
+import { isRadio, knownTransport, transportLabel, transportOf } from "./contract-kinds";
 
 // 코드가 올라가는 장치(unit).
 //
@@ -42,9 +43,15 @@ export type DesignUnit = {
   upload: { method: UnitUpload; note: string };
 };
 
-export type LinkKind = "uart" | "i2c" | "spi" | "gpio" | "usb" | "wifi" | "ble" | "espnow" | "wireless";
+/** 연결 방식. 아는 이름(LINK_LABEL)이면 검사가 붙고, 그 밖의 방식(LoRa, CAN, I2S, 적외선)도 적은 그대로 둔다 */
+export type LinkKind = string;
 export const WIRED: LinkKind[] = ["uart", "i2c", "spi", "gpio"];
-export const LINK_LABEL: Record<LinkKind, string> = { uart: "시리얼 선(UART)", i2c: "I2C 선", spi: "SPI 선", gpio: "신호선", usb: "USB 선", wifi: "와이파이", ble: "블루투스", espnow: "ESP-NOW 무선", wireless: "무선" };
+export const LINK_LABEL: Record<string, string> = { uart: "시리얼 선(UART)", i2c: "I2C 선", spi: "SPI 선", gpio: "신호선", usb: "USB 선", wifi: "와이파이", ble: "블루투스", espnow: "ESP-NOW 무선", wireless: "무선" };
+export const linkLabel = (kind: LinkKind): string => LINK_LABEL[kind] ?? transportLabel(kind);
+const LINK_ALIAS: Record<string, string> = { espnow: "espnow", serial: "uart", uart: "uart", bluetooth: "ble", ble: "ble", wifi: "wifi", usb: "usb", i2c: "i2c", spi: "spi", gpio: "gpio", wireless: "wireless" };
+const linkKind = (raw: string): string => LINK_ALIAS[raw.toLowerCase().replace(/[^a-z0-9]/g, "")] ?? raw.trim();
+/** 선 없이 잇는 연결인가 */
+export const isWireless = (kind: LinkKind): boolean => ["wifi", "ble", "espnow", "wireless"].includes(kind) || (!LINK_LABEL[kind] && isRadio(kind));
 /** 장치가 아닌 상대(이미 가진 컴퓨터·휴대폰·인터넷 서비스) */
 export const EXTERNAL = ["pc", "phone", "cloud"] as const;
 export const EXTERNAL_LABEL: Record<string, string> = { pc: "컴퓨터", phone: "휴대폰", cloud: "인터넷 서비스" };
@@ -88,8 +95,8 @@ export const LinkInputSchema = z.object({
   id: ID.optional(),
   from: ID,
   to: z.string().regex(/^[a-z][a-z0-9_]{0,23}$/),
-  kind: z.enum(["uart", "i2c", "spi", "gpio", "usb", "wifi", "ble", "espnow", "wireless"]),
-  signals: z.array(z.object({ net: z.string().min(1).max(40), driver: ID.optional() }).strict()).max(8).optional(),
+  kind: z.string().trim().min(1).max(60),
+  signals: z.array(z.object({ net: z.string().min(1).max(40), driver: ID.optional() }).strict()).max(MAX_NETS).optional(),
   levelShifter: REF.optional(),
   power: z.object({ from: ID, net: z.string().min(1).max(40), voltage: z.number().min(1).max(24) }).strict().optional(),
   note: z.string().max(200).optional()
@@ -117,11 +124,11 @@ export const unitJsonSchema = {
   } }
 } as const;
 export const linkJsonSchema = {
-  type: "array", maxItems: 12,
-  description: "장치 사이의 연결. 선으로 이으면(uart·i2c·spi·gpio) signals에 회로의 신호선 이름을 적는다. 서버가 공통 접지와 전압 레벨을 검사한다.",
+  type: "array", maxItems: MAX_LINKS,
+  description: "장치 사이의 연결. 같은 장치 여러 대끼리 서로 말하면 from과 to에 같은 id를 적는다. 선으로 이으면(uart·i2c·spi·gpio) signals에 회로의 신호선 이름을 적는다. 서버가 공통 접지와 전압 레벨을 검사한다.",
   items: { type: "object", additionalProperties: false, required: ["from", "to", "kind"], properties: {
-    id: { type: "string" }, from: { type: "string", description: "장치 id" }, to: { type: "string", description: "장치 id, 또는 pc·phone·cloud" },
-    kind: { type: "string", enum: ["uart", "i2c", "spi", "gpio", "usb", "wifi", "ble", "espnow", "wireless"] },
+    id: { type: "string" }, from: { type: "string", description: "장치 id" }, to: { type: "string", description: "장치 id, 또는 pc·phone·cloud. 그 밖의 바깥 기기도 영문 소문자 이름으로 적는다(예: tablet, game_console)" },
+    kind: { type: "string", description: "uart, i2c, spi, gpio, usb, wifi, ble, espnow, wireless. 다른 방식도 그대로 적는다(예: LoRa, CAN, I2S). 모르는 방식은 검사하지 않았다고 알려 준다" },
     signals: { type: "array", items: { type: "object", additionalProperties: false, required: ["net"], properties: { net: { type: "string", description: "nets의 이름" }, driver: { type: "string", description: "이 선에 신호를 내보내는 장치 id. 양쪽이 다 내보내면 비운다" } } } },
     levelShifter: { type: "string", description: "전압 레벨이 다를 때 사이에 넣은 레벨 변환 부품의 ref" },
     power: { type: "object", additionalProperties: false, required: ["from", "net", "voltage"], properties: { from: { type: "string", description: "전원을 주는 장치 id" }, net: { type: "string" }, voltage: { type: "number" } } },
@@ -183,10 +190,9 @@ export function normalizeUnits(components: CircuitComponent[], nets: CircuitNet[
     };
   });
   const netNames = new Set(nets.map((n) => n.name));
-  const links = linksIn.map((l, i): UnitLink => {
+  // 바깥 기기에서 장치로 적은 연결은 장치가 앞에 오게 돌린다(검사와 코드는 from을 장치로 읽는다)
+  const links = linksIn.map((l) => (!ids.includes(l.from) && ids.includes(l.to) ? { ...l, from: l.to, to: l.from } : l)).map((l, i): UnitLink => {
     if (!ids.includes(l.from)) throw new UnitError(`연결의 from '${l.from}'은 장치 id가 아니에요. 장치: ${ids.join(", ")}`);
-    if (!ids.includes(l.to) && !(EXTERNAL as readonly string[]).includes(l.to)) throw new UnitError(`연결의 to '${l.to}'은 장치 id도, pc·phone·cloud도 아니에요. 장치: ${ids.join(", ")}`);
-    if (l.from === l.to) throw new UnitError("연결의 양쪽이 같은 장치예요.");
     for (const s of l.signals ?? []) {
       if (!netNames.has(s.net)) throw new UnitError(`연결 ${l.from} ↔ ${l.to}의 신호선 '${s.net}'이 회로의 nets에 없어요.`);
       if (s.driver && s.driver !== l.from && s.driver !== l.to) throw new UnitError(`신호선 '${s.net}'의 driver '${s.driver}'는 이 연결의 두 장치 가운데 하나여야 해요.`);
@@ -194,7 +200,7 @@ export function normalizeUnits(components: CircuitComponent[], nets: CircuitNet[
     if (l.levelShifter && !byRef.has(l.levelShifter)) throw new UnitError(`레벨 변환 부품 ${l.levelShifter}가 회로의 부품(components)에 없어요.`);
     if (l.power && !netNames.has(l.power.net)) throw new UnitError(`연결 ${l.from} ↔ ${l.to}의 전원선 '${l.power.net}'이 회로의 nets에 없어요.`);
     if (l.power && l.power.from !== l.from && l.power.from !== l.to) throw new UnitError("전원을 주는 장치(power.from)는 이 연결의 두 장치 가운데 하나여야 해요.");
-    return { id: l.id ?? `${l.from}_${l.to}${linksIn.filter((x, k) => k < i && x.from === l.from && x.to === l.to).length ? `_${i + 1}` : ""}`, from: l.from, to: l.to, kind: l.kind, signals: (l.signals ?? []).map((s) => ({ net: s.net, ...(s.driver ? { driver: s.driver } : {}) })), ...(l.levelShifter ? { levelShifter: l.levelShifter } : {}), ...(l.power ? { power: l.power } : {}), note: l.note ?? "" };
+    return { id: l.id ?? `${l.from}_${l.to}${linksIn.filter((x, k) => k < i && x.from === l.from && x.to === l.to).length ? `_${i + 1}` : ""}`, from: l.from, to: l.to, kind: linkKind(l.kind), signals: (l.signals ?? []).map((s) => ({ net: s.net, ...(s.driver ? { driver: s.driver } : {}) })), ...(l.levelShifter ? { levelShifter: l.levelShifter } : {}), ...(l.power ? { power: l.power } : {}), note: l.note ?? "" };
   });
   if (new Set(links.map((l) => l.id)).size !== links.length) throw new UnitError("연결 id가 겹쳐요.");
   return { units, links };
@@ -306,11 +312,17 @@ export function linkChecks(blueprint: BuildBlueprint): RuleCheck[] {
   for (const link of blueprint.links ?? []) {
     const a = units.find((u) => u.id === link.from);
     const b = units.find((u) => u.id === link.to);
-    const label = `${a?.name ?? link.from} ↔ ${b?.name ?? EXTERNAL_LABEL[link.to] ?? link.to} (${LINK_LABEL[link.kind]})`;
+    const label = `${a?.name ?? link.from} ↔ ${b?.name ?? EXTERNAL_LABEL[link.to] ?? link.to} (${linkLabel(link.kind)})`;
     const affected = [a?.boardRef, b?.boardRef].filter((x): x is string => Boolean(x));
     if (!a) continue;
+    if (!b && !(EXTERNAL as readonly string[]).includes(link.to)) { out.push({ id: `unit:link:${link.id}`, verdict: "unknown", severity: "warning", message: `${label}: '${link.to}'은 이 설계의 장치가 아니라서 바깥 기기로 봤어요. 접지와 전압은 검사하지 않았어요.`, affectedRefs: affected }); continue; }
     if (!b) { out.push({ id: `unit:link:${link.id}`, verdict: "pass", severity: "info", message: `${label}: 달그락 회로 밖의 기기와 잇는 연결이에요. 주고받는 줄은 데이터 약속으로 정해요.`, affectedRefs: affected }); continue; }
-    if (!WIRED.includes(link.kind)) {
+    if (a === b && a.count < 2) out.push({ id: `unit:link-self:${link.id}`, verdict: "unknown", severity: "warning", message: `${label}: 양쪽이 같은 장치인데 한 대뿐이에요. 여러 대가 서로 잇는 것이면 대수를 적어 주세요.`, affectedRefs: affected });
+    if (!LINK_LABEL[link.kind] && !isWireless(link.kind)) {
+      out.push({ id: `unit:link:${link.id}`, verdict: "unknown", severity: "warning", message: `${label}: 달그락이 모르는 연결 방식이라 공통 접지는 검사하지 않았어요. 선으로 이으면 두 보드의 접지와 신호 전압을 공식 문서에서 확인해 주세요.`, affectedRefs: affected });
+      // 신호선을 적었으면 전압은 아는 방식과 똑같이 본다: 높은 전압이 낮은 전압 보드에 바로 닿는지는 방식과 상관없다
+      if (link.signals.length) out.push(...levelChecks(blueprint, link, a, b, label));
+    } else if (!WIRED.includes(link.kind)) {
       out.push({ id: `unit:link:${link.id}`, verdict: "pass", severity: "info", message: link.kind === "usb" ? `${label}: USB 선 하나로 이어요. 신호 전압과 접지는 USB 선이 맞춰 줘요. 선이 전원도 나르니, 전원을 주는 쪽이 받는 쪽의 전류를 감당하는지는 전원 계산에서 봐요.` : `${label}: 선 없이 이어요. 두 장치가 같은 데이터 약속을 쓰는지는 따로 확인해요.`, affectedRefs: affected });
     } else {
       // 공통 접지: 두 보드의 핀이 같은 접지선에 있어야 신호의 기준이 같다
@@ -420,7 +432,7 @@ export function unitsBrief(project: LocalProject): { multi: boolean; units: Unit
     return { id: u.id, name: u.name, role: u.role, board: u.board, boardRef: u.boardRef, platform: u.platform, count: u.count, instances: u.instances, upload: u.upload.method, uploadHow: `${UPLOAD_LABEL[u.upload.method]}${u.upload.note ? ` (${u.upload.note})` : ""}`,
       files: (project.build?.artifacts ?? []).filter((x) => x.kind === "firmware" && (multi ? x.unitId === u.id : true)).map((x) => x.filename), notes, lastFlash: last ? { version: last.version, at: last.at, instance: last.instance ?? null } : null, flashedInstances, todo };
   });
-  const links = linksOf(blueprint).map((l) => ({ ...l, label: `${partnerName(blueprint, l.from)} ↔ ${partnerName(blueprint, l.to)} · ${LINK_LABEL[l.kind]}`, contract: Boolean(contractFor(project, [l.from, l.to])) }));
+  const links = linksOf(blueprint).map((l) => ({ ...l, label: `${partnerName(blueprint, l.from)} ↔ ${partnerName(blueprint, l.to)} · ${linkLabel(l.kind)}`, contract: Boolean(contractFor(project, [l.from, l.to])) }));
   let next: string | null = null;
   if (multi) {
     const noContract = links.filter((l) => !l.contract && l.kind !== "gpio");
@@ -461,11 +473,22 @@ export function unitOrderProblems(blueprint: BuildBlueprint | null | undefined, 
   return problems;
 }
 
-/** 연결의 종류와 약속의 통신 방식이 어긋나면 알려 준다 */
-export function contractLinkNote(blueprint: BuildBlueprint | null | undefined, pair: [string, string], transport: DataContract["transport"]): string | null {
-  const link = linksOf(blueprint).find((l) => (l.from === pair[0] && l.to === pair[1]) || (l.from === pair[1] && l.to === pair[0]));
-  if (!link) return null;
-  const expected: DataContract["transport"][] = link.kind === "uart" || link.kind === "usb" ? ["serial"] : link.kind === "ble" ? ["ble"] : link.kind === "wifi" ? ["wifi_http", "wifi_mqtt"] : [];
-  if (expected.length && !expected.includes(transport)) return `연결은 ${LINK_LABEL[link.kind]}인데 약속의 통신 방식은 ${transport}예요. 둘을 맞춰 주세요(${expected.join(" 또는 ")}).`;
-  return null;
+/** 약속의 두 장치를 회로와 맞춰 보고 알릴 것. 맞지 않아도 저장은 한다 */
+export function contractPairNotes(blueprint: BuildBlueprint | null | undefined, pair: [string, string], transport: string): string[] {
+  if (!hasUnits(blueprint)) return ["회로에 장치(units)가 아직 없어 두 장치를 맞춰 보지 못했어요. 회로를 저장할 때 같은 이름을 쓰면 장치마다 약속 코드가 생겨요."];
+  const units = unitsOf(blueprint);
+  const ids = units.map((u) => u.id);
+  const notes: string[] = [];
+  const outside = pair.filter((id) => !ids.includes(id) && !(EXTERNAL as readonly string[]).includes(id));
+  if (outside.length) notes.push(`${outside.map((id) => `'${id}'`).join(", ")}은 이 설계의 장치가 아니라서 바깥 기기로 봤어요. 장치: ${ids.join(", ")}`);
+  if (pair[0] === pair[1] && (units.find((u) => u.id === pair[0])?.count ?? 2) < 2) notes.push(`'${pair[0]}'은 한 대뿐인데 자기끼리의 약속이에요. 여러 대면 대수(count)를 적어 주세요.`);
+  const links = linksOf(blueprint).filter((l) => samePair([l.from, l.to], pair));
+  if (!links.length) notes.push(`${partnerName(blueprint, pair[0])}와 ${partnerName(blueprint, pair[1])} 사이의 연결이 회로의 links에 없어요. 무엇으로 이어지는지 회로에도 적어 주세요.`);
+  const expected: Record<string, string[]> = { uart: ["serial"], usb: ["serial", "usb_hid"], ble: ["ble"], espnow: ["espnow"], i2c: ["i2c"], spi: ["spi"], wifi: ["wifi_http", "wifi_mqtt", "websocket", "udp", "tcp", "espnow"] };
+  // 아는 방식끼리만 견준다. 연결이 여럿이면 하나라도 맞으면 된다
+  const known = links.filter((l) => expected[l.kind]);
+  if (known.length === links.length && known.length && knownTransport(transport) && !known.some((l) => expected[l.kind].includes(transportOf(transport)))) {
+    notes.push(`연결은 ${known.map((l) => linkLabel(l.kind)).join(", ")}인데 약속의 통신 방식은 '${transportLabel(transport)}'예요. 둘 가운데 하나를 맞춰 주세요.`);
+  }
+  return notes;
 }

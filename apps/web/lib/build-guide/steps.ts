@@ -16,7 +16,8 @@ import { joinTargets } from "./join-targets";
 import { pinPlace, partKind, printedPin, servoPlugs, jackPlug, usbName, voltsOf } from "./wiring-words";
 import { settle } from "./settle";
 import { baseId, deviceProject, guideOwners, perDevice } from "./devices";
-import { EXTERNAL_LABEL, type DesignUnit } from "../units";
+import { EXTERNAL_LABEL, isWireless, type DesignUnit } from "../units";
+import { isRadio } from "../contract-kinds";
 import { bodyLayout, frontSign, HALF_WORD, holeName, type BodyLayout, type BodyPart } from "./body-layout";
 import { bodyOrderProblems, leavesLoose, poweredWork, type BodyOrderCode } from "./body-order";
 import { leftoverMounts, movingParts, piecesOf, type Inner } from "./mounts";
@@ -589,8 +590,8 @@ function softwareSteps(project: P): GuideStep[] {
       check: { how: "behavior", meter: null, probes: [], expect: "사진이 한 장 찍혀요.", ifNot: "본 것을 그대로 적어 주세요.", guards: ["flash"] },
       doneLook: "사진이 한 장 찍혀요.", mistake: "렌즈의 보호 필름을 떼지 않으면 뿌옇게 찍혀요."
     }));
-    const links = (blueprint.links ?? []).filter((l) => ["wifi", "ble", "espnow", "wireless"].includes(l.kind));
-    const radio = links.length > 0 || ["ble", "wifi_http", "wifi_mqtt"].includes(project.swInterface?.transport ?? "");
+    const links = (blueprint.links ?? []).filter((l) => isWireless(l.kind));
+    const radio = links.length > 0 || isRadio(project.swInterface?.transport);
     if (radio) out.push(step({
       id: "check:wireless", kind: "check", origin: "tests", title: "무선 잇기", action: "두 장치를 한 뼘 거리에 두고 전원을 넣어, 서로 이어지는지 봐요.", parts: boardPart, minutes: 5,
       check: { how: "behavior", meter: null, probes: [], expect: "이어졌다는 표시(불빛이나 화면 글)가 나와요.", ifNot: "본 것을 그대로 적어 주세요.", guards: ["flash"] },
@@ -1650,12 +1651,12 @@ function deviceSteps(project: P, devices: DesignUnit[], jobs: PrintJob[], printW
   for (const { s, n } of said) { const lines = s.easy?.length ? s.easy.map(clean) : sentences(s.action), card = s.cards[0]; loose.push(step({ id: `asm:${n}@link`, kind: "check", origin: "assembly", title: short(s.title), action: lines[0], ...(lines.length > 1 ? { lines } : {}), minutes: Math.max(5, lines.length * 2), needsCode: true, check: { how: "behavior", meter: null, probes: [], expect: clean(s.check) || "서로 이어졌다는 표시가 나와요.", ifNot: card ? sentences(card.check)[0] ?? "" : "본 것을 그대로 적어 주세요.", guards: [] }, doneLook: clean(s.check) || "서로 이어졌다는 표시가 나와요.", mistake: card ? troubleLine(clean(card.symptom), sentences(card.check)[0] ?? "") : "", unit: linking })); }
   const tail = (id: string) => unitName(id).split(" ").pop()!, told = new Set<string>();
   for (const l of project.build!.blueprint.links ?? []) {
-    const outside = EXTERNAL_LABEL[l.to], a = unitName(l.from), b = outside ?? unitName(l.to);
+    const outside = EXTERNAL_LABEL[l.to] ?? (devices.some((u) => u.id === l.to) ? undefined : l.to), a = unitName(l.from), b = outside ?? unitName(l.to);
     const hit = outside ? undefined : said.find(({ s, n }) => !told.has(String(n)) && s.title.includes(tail(l.from)) && s.title.includes(tail(l.to)));
     if (hit) { told.add(String(hit.n)); continue; }
     const wired = l.kind === "usb", one = devices.find((u) => u.id === l.from)!, two = devices.find((u) => u.id === l.to);
     loose.push(step({ id: `link:${l.id}@link`, kind: "check", origin: "tests", title: `${short(a, 7)} ↔ ${short(b, 6)}`, minutes: 5, needsCode: true, unit: linking,
-      action: wired ? `${josa(a, "을를")} ${b}에 USB로 꽂고, ${b} 화면에 값이 뜨는지 봐요.` : l.to === "phone" || l.to === "pc" || l.to === "cloud" ? `${josa(a, "을를")} 켜고, ${b} 화면에 값이 뜨는지 봐요.` : `${josa(a, "과와")} ${josa(b, "을를")} 한 뼘 거리에 두고 켜요. 서로 이어지는지 봐요.`,
+      action: wired ? `${josa(a, "을를")} ${b}에 USB로 꽂고, ${b} 화면에 값이 뜨는지 봐요.` : outside ? `${josa(a, "을를")} 켜고, ${b} 화면에 값이 뜨는지 봐요.` : `${josa(a, "과와")} ${josa(b, "을를")} 한 뼘 거리에 두고 켜요. 서로 이어지는지 봐요.`,
       check: { how: "behavior", meter: null, probes: [], expect: outside ? `${b} 화면의 값이 움직여요.` : "이어졌다는 표시(불빛이나 화면 글)가 나와요.", ifNot: "두 장치가 혼자서는 되는지 먼저 다시 봐요.", guards: [] },
       parts: [one, two].flatMap((u) => (u ? [part(u.boardRef, plainUnit(u.name))] : [])),
       doneLook: outside ? `${b} 화면의 값이 움직여요.` : "이어졌다는 표시가 나와요.", mistake: wired ? "충전만 되는 케이블이면 값이 안 와요." : "두 쪽의 코드가 같은 날 만든 것이어야 말이 통해요." }));

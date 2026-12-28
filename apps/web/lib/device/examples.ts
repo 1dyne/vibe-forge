@@ -12,7 +12,7 @@ const pystr = (text: string) => JSON.stringify(text.replace(/[\r\n]/g, ""));
 const hostOf = (origin: string) => { try { return new URL(origin).host; } catch { return "dalgrak.app"; } };
 
 function sampleLine(contract: Pick<DataContract, "messages"> | null | undefined): string | null {
-  return contract?.messages.find((m) => m.direction === "device_to_app")?.example ?? null;
+  return contract?.messages.find((m) => m.direction === "device_to_app")?.example || null;
 }
 
 export function esp32Example(origin: string, contract?: Pick<DataContract, "messages"> | null): string {

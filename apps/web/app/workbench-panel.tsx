@@ -104,7 +104,7 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
         {item.kind === "concept" && <ConceptView project={project} />}
         {item.kind === "scope" && <ScopeView project={project} onAction={onAction} busy={busy} connectorOnly={connectorOnly} />}
         {item.kind === "code" && <CodeView project={project} onProject={onProject} connectorOnly={connectorOnly} />}
-        {item.kind === "contract" && project.dataContract && <ContractView project={project} onAction={onAction} busy={busy} />}
+        {item.kind === "contract" && <ContractView project={project} onAction={onAction} busy={busy} />}
         {item.kind === "device" && <DeviceView project={project} onProject={onProject} />}
         {item.kind === "power" && project.power && <PowerView project={project} />}
         {item.kind === "tests" && project.testPlan && <TestView project={project} onAction={onAction} busy={busy} />}
