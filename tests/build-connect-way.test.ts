@@ -92,3 +92,13 @@ describe("고르기", () => {
     expect(deriveBuildGuide(p).findings?.some((f) => f.level === "must" && f.message.includes("눌림 센서"))).toBe(true);
   });
 });
+
+describe("전지 극성 확인 그림", () => {
+  it.each([["장치 여럿", false], ["보드 하나", true]])("%s: 빨간 리드는 전지의 빨간 선에, 검은 리드는 검은 선에 닿는다", (_, single) => {
+    const p = soldered(single), list = steps(p), step = list.find((s) => baseId(s.id).startsWith("check:polarity"))!, scene = groupScene(p, list, step.unit)!.steps[step.id];
+    const stage = scene.stage!, say = stage.labels.map((l) => l.text).join(" ");
+    expect(say).toContain("빨간 리드 → 빨간 선"); expect(say).toContain("검은 리드 → 검은 선"); expect(stage.items.some((x) => x.id === "meter")).toBe(true);
+    const near = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    for (const k of ["plus", "minus"]) { const wire = stage.ropes.find((r) => r.id === `cell-${k}`)!, end = wire.pts.at(-1)!; const touch = stage.ropes.filter((r) => r.id.startsWith("grip-") && r.pts.some((q) => near(q, end) < 8)); expect(touch.length, k).toBeGreaterThan(0); expect(touch.every((r) => r.color === wire.color), k).toBe(true); }
+  });
+});
