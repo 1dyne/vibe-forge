@@ -701,7 +701,7 @@ export function unitsSpecSection(project: LocalProject): string {
       `- 하는 일: ${u.firmware.behavior}`,
       `- 올리는 방법: ${uploadLabel(u.upload.method)}`,
       ...(u.firmware.pinAssignments.length ? [`- 핀(이 보드 기준): ${u.firmware.pinAssignments.map((p) => `${p.symbol}=${p.pin}`).join(", ")}`] : []),
-      ...(u.count > 1 ? [`- 한 대마다 다른 값: ${u.instances.map((i) => `${i.label}(${Object.entries(i.settings).map(([k, v]) => `${k}=${v}`).join(", ")})`).join(" · ")}. 코드는 한 벌이고 unit_config 파일의 번호만 바꿔 올려요.`] : []),
+      ...(u.count > 1 ? [`- 한 대마다 다른 값: ${u.instances.map((i) => `${i.label}(${Object.entries(i.settings).map(([k, v]) => `${k}=${v}`).join(", ")})`).join(" · ")}. 코드는 한 벌이고 번호는 올릴 때 달그락이 넣어요.`] : []),
       ...links.filter((l) => l.from === u.id || l.to === u.id).map((l) => { const peer = l.from === u.id ? l.to : l.from; return `- 연결: ${partnerName(blueprint, peer)} · ${linkLabel(l.kind)}${contractsOfUnit(project, u.id).some((c) => c.between?.includes(peer)) ? " · 데이터 약속 있음(작업대의 contract 파일만 써서 읽고 보내요)" : " · 데이터 약속 아직 없음"}`; })
     ];
     if (u.platform === "linux") {

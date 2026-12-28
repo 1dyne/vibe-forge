@@ -8,7 +8,7 @@ import { flasher, pickPort, releasePort, serialApi, sha256Hex, type WebSerialPor
 import { followCompile, type CompiledImage } from "../lib/compile-follow";
 import { rawError, uploadTrouble, type UploadTrouble } from "../lib/upload-trouble";
 import { checkBoot, type BootPort, type BootVerdict } from "../lib/boot-check";
-import { perDevice } from "../lib/build-guide/devices";
+import { firmwareRows } from "../lib/firmware-devices";
 import { unitsOf } from "../lib/units";
 
 // 올리기 한 번의 진행. 화면 조각이 아니라 이 파일이 들고 있다.
@@ -35,9 +35,10 @@ let active: string | null = null;
 
 export const runKey = (projectId: string, d?: Device): string => `${projectId}|${d?.unitId ?? ""}#${d?.instance ?? ""}`;
 const get = (key: string) => runs.get(key) ?? IDLE;
+/** 지금 진행 */
+export const runOf = (projectId: string, d?: Device): Run => get(runKey(projectId, d));
 const set = (key: string, change: Partial<Run>) => { runs.set(key, { ...get(key), ...change }); for (const w of watchers) w(); };
 const subscribe = (w: () => void) => { watchers.add(w); return () => { watchers.delete(w); }; };
-const none = () => IDLE;
 export const working = (r: Pick<Run, "phase">) => ["port", "making", "sending", "checking"].includes(r.phase);
 
 type Job = { project: LocalProject; device?: Device; secrets?: SecretValues; onProject: (p: LocalProject) => void; /** 같은 포트인 것을 사람이 확인했다 */ sure?: boolean };
@@ -82,7 +83,7 @@ export async function startUpload(job: Job): Promise<void> {
   const { project, device, secrets = {} } = job, key = runKey(project.id, device), unitId = device?.unitId;
   if (active) { if (active !== key) set(key, { phase: "failed", at: null, line: "다른 보드에 올리는 중이에요. 끝난 뒤에 눌러 주세요.", trouble: null }); return; }
   active = key;
-  const board = boardFlashFor(boardCatalogId(project, unitId)), many = !!perDevice(project);
+  const board = boardFlashFor(boardCatalogId(project, unitId)), many = firmwareRows(project).length > 1;
   const fail = (at: Run["at"], line: string, trouble: UploadTrouble | null = null) => set(key, { phase: "failed", at, line, trouble, since: null });
   try {
     set(key, { ...IDLE, phase: "port", line: "보드 선택" });
@@ -131,7 +132,7 @@ export async function recheckBoot(job: Job): Promise<void> {
   if (active) return;
   active = key;
   try {
-    const port = await portFor(key, !!perDevice(job.project)).catch(() => null), record = lastFlash(job.project, job.device?.unitId, job.device?.instance);
+    const port = await portFor(key, firmwareRows(job.project).length > 1).catch(() => null), record = lastFlash(job.project, job.device?.unitId, job.device?.instance);
     if (!port) { set(key, { phase: "done", line: "", verdict: { state: "port", line: null, version: null } }); return; }
     ports.set(key, port);
     // 켜 보기만 하는 것이라 앞에 올린 다른 장치의 보드면 답의 버전·번호가 말해 준다
@@ -143,7 +144,9 @@ export const resetRun = (projectId: string, d?: Device) => { const key = runKey(
 
 export function useRun(projectId: string, device?: Device): Run {
   const key = runKey(projectId, device);
-  return useSyncExternalStore(subscribe, useCallback(() => get(key), [key]), none);
+  // 서버에는 진행이 없어 늘 처음 상태다. 화면과 같은 함수를 써도 어긋나지 않는다
+  const now = useCallback(() => get(key), [key]);
+  return useSyncExternalStore(subscribe, now, now);
 }
 /** 만드는 데 몇 분이 걸린다: 얼마나 됐는지를 함께 말한다 */
 export const runLine = (r: Run): string => r.phase === "making" && r.since !== null ? runningFor(Math.round((Date.now() - r.since) / 1000), r.line) : `${r.line}${r.phase === "sending" && r.percent > 0 ? ` ${r.percent}%` : ""}`;

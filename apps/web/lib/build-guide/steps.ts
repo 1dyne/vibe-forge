@@ -595,7 +595,7 @@ function electronicsFromAssembly(project: P, ctx: StepContext): GuideStep[] {
 export const plainBehavior = (text: string) => text.replace(/\s*\([^()]*(?:GPIO|=|0x[0-9a-f]+|\b(?:DT|SCK|SDA|SCL|I2C|SPI|UART)\b)[^()]*\)/gi, "").replace(/\s{2,}/g, " ").trim();
 /** 코드 올리기의 글: 화면에 있는 카드 이름으로 말한다. 이 화면에서 바로 올리지 못하는 보드면 그렇다고 적고 다른 길을 말한다 */
 function flashText(project: P, board: string): Pick<GuideStep, "action" | "lines" | "doneLook"> {
-  if (uploadsHere(project)) return { action: `${josa(board, "을를")} ${DATA_CABLE}로 컴퓨터에 잇고, 아래 카드에서 코드를 올려요.`, lines: ["아래 카드에서 '코드 만들기'를 눌러요.", `${josa(board, "을를")} ${DATA_CABLE}로 컴퓨터에 잇고, 같은 카드에서 '올리기'를 눌러요.`], doneLook: "카드에 '잘 움직이나요?'가 떠요." };
+  if (uploadsHere(project)) return { action: `${josa(board, "을를")} ${DATA_CABLE}로 컴퓨터에 잇고, 아래 카드에서 코드를 올려요.`, lines: ["아래 카드에서 '코드 만들기'를 눌러요.", `${josa(board, "을를")} ${DATA_CABLE}로 컴퓨터에 잇고, 같은 카드에서 '올리기'를 눌러요.`], doneLook: "카드에 '보드에서 확인됐어요'가 떠요." };
   return { action: `${josa(board, "은는")} 아직 여기서 바로 올리지 못해요. 컴퓨터의 다른 프로그램으로 올려요.`, lines: [`아래 카드에서 '코드 만들기'를 눌러요.`, `${josa(board, "은는")} 아직 달그락 화면에서 바로 올리지 못해요. 컴퓨터의 Arduino IDE(무료 프로그램)로 올려요. 순서는 카드의 '직접 올리는 법'에 있어요.`], doneLook: "Arduino IDE 아래쪽에 업로드가 끝났다는 글이 나와요." };
 }
 function softwareSteps(project: P): GuideStep[] {
@@ -1765,13 +1765,12 @@ function deviceSteps(project: P, devices: DesignUnit[], jobs: PrintJob[], printW
 }
 /** 장치 이름에서 괄호 안의 별명을 뗀다 */
 const plainUnit = (name: string) => name.replace(/\s*\([^)]*\)/g, "").trim() || name;
-/** 같은 장치 여러 대 가운데 i번째 것의 코드 올리기: 올리기 전에 번호부터 맞춘다 */
+/** 같은 장치 여러 대 가운데 i번째 것의 코드 올리기: 번호는 올리는 화면이 넣는다. 사람은 어느 보드를 꽂는지만 본다 */
 function numberFlash(s: GuideStep, unit: DesignUnit, i: number): void {
   const label = unit.instances[i]?.label ?? `${i + 1}번`, lines = s.lines ?? [s.action];
-  s.title = "코드 올리기"; s.lines = [...lines.slice(0, -1), `코드의 번호를 '${label}'에 맞춰요. 파일 'unit_config.h'의 UNIT_INDEX를 ${i}으로 적어요.`.replace(/(\d)으로 적어요/, (_m, d: string) => `${josaNumber(d)} 적어요`), lines.at(-1)!]; s.action = s.lines[0];
-  s.mistake = "번호가 같으면 두 대가 한 대로 보여요.";
+  s.title = "코드 올리기"; s.lines = [...lines.slice(0, -1), `'${label}' 보드만 꽂아요. 번호는 달그락이 넣어요.`, lines.at(-1)!]; s.action = s.lines[0];
+  s.mistake = "다른 보드를 꽂은 채 올리면 두 대가 한 대로 보여요.";
 }
-const josaNumber = (d: string) => `${d}${/[036]/.test(d) ? "으로" : "로"}`;
 export const ORDER_NOTE: Record<BodyOrderCode, string> = {
   wire_before_mount: "고정하지 않은 부품에 선을 꽂아요.", mount_after_close: "닫은 뒤에 안쪽에 고정해요.", join_before_close: "두 쪽을 닫기 전에 다른 부위에 고정해요.", attach_before_mount: "아직 없는 서보에 달아요.",
   close_before_wire: "선을 꽂기 전에 닫아요.", adapter_after_wire: "회로에 이은 뒤에 어댑터 전압을 재요.", close_over_loose_screw: "덜 조인 나사가 안에 있는데 닫아요.", work_while_powered: "전원이 들어온 채로 손을 대요."

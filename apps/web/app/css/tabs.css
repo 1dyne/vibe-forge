@@ -551,3 +551,66 @@
 .forge-app .tab-body.side-shut:not(.no-tabs) .chat-scroll,.forge-app .tab-body.side-shut:not(.no-tabs) .composer-area{width:100%;max-width:860px;margin-left:auto;margin-right:auto;align-self:center}
 /* 올리기가 막혔을 때 할 일 */
 .upload-fix{margin:0;padding-left:20px;display:grid;gap:6px;font-size:15px;line-height:1.5}
+
+/* 결과 넷: 문서를 늘어놓는 곳의 맨 앞 */
+.results-list{list-style:none;margin:0;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.forge-app .results-list button{display:flex;align-items:center;gap:12px;width:100%;min-height:62px;padding:0 14px;border:1.5px solid var(--mint);border-radius:14px;background:var(--card,#fff);color:var(--ink);box-shadow:none;cursor:pointer;text-align:left}
+.forge-app .results-list button[data-result=firmware]{background:var(--mint);color:var(--mint-ink)}
+.forge-app .results-list button[data-there=false]{border-color:var(--edge);background:transparent;color:var(--ink)}
+.results-list span{flex:1;min-width:0;display:flex;flex-direction:column}
+.results-list b{font-size:16px;font-weight:700}
+.results-list small{font-size:13px;opacity:.8}
+.results-list svg{flex:none}
+.docs-more>summary{list-style:none;cursor:pointer;margin:4px 14px;padding:12px 2px;font-size:14.5px;font-weight:600;color:var(--muted)}
+.docs-more>summary::-webkit-details-marker{display:none}
+.docs-more>summary::after{content:"";display:inline-block;width:7px;height:7px;margin-left:8px;border-right:1.6px solid;border-bottom:1.6px solid;transform:translateY(-2px) rotate(45deg)}
+.docs-more[open]>summary::after{transform:translateY(1px) rotate(225deg)}
+.docs-more>summary small{font-weight:500}
+.status-block .results-list,.status-block .docs-more>summary{padding-left:0;padding-right:0;margin-left:0;margin-right:0}
+.result-strip{display:flex;gap:6px;padding:8px 14px 0;overflow-x:auto}
+.forge-app .result-strip button{flex:1 0 auto;min-height:40px;padding:0 10px;border:1px solid var(--mint);border-radius:10px;background:var(--card);color:var(--ink);font-size:13.5px;font-weight:600;box-shadow:none;white-space:nowrap}
+.forge-app .result-strip button[aria-pressed=true]{background:var(--mint);color:var(--mint-ink)}
+.forge-app .result-strip button[data-there=false]{border-color:var(--edge);color:var(--muted)}
+.result-page{padding:12px 14px 24px}
+.result-none{margin:0;padding:22px 4px;color:var(--muted);font-size:15px}
+/* 만들기 위에 늘 있는 펌웨어 한 줄 */
+.forge-app .firmware-bar{display:flex;align-items:center;gap:8px;width:100%;min-height:46px;padding:0 14px;border:1.5px solid var(--mint);border-radius:12px;background:var(--card);color:var(--ink);box-shadow:none;font-size:15px;text-align:left}
+.firmware-bar b{font-weight:700}.firmware-bar span{margin-left:auto;color:var(--muted);font-size:13.5px}
+/* 펌웨어: 보드 하나에 한 줄 */
+.fw-shelf ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.fw-row{border:1px solid var(--edge);border-radius:14px;background:var(--card)}
+.fw-row[data-open]{border-color:var(--mint)}
+.fw-row-top{display:flex;align-items:center;gap:8px;padding:8px 10px 8px 14px;min-height:62px}
+.forge-app .fw-row-name{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;border:0;background:transparent;box-shadow:none;padding:4px 0;color:var(--ink);text-align:left}
+.fw-row-name b{font-size:16px;font-weight:700;overflow-wrap:anywhere}
+.fw-row-name small{font-size:12px;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fw-pill{flex:none;display:inline-flex;align-items:center;gap:3px;padding:3px 9px;border-radius:999px;background:var(--soft);font-size:12.5px;font-weight:600;color:var(--muted)}
+.fw-pill[data-state=sent]{background:#dff1ed;color:var(--mint-ink)}
+.fw-pill[data-state=failed]{background:#fbe9e6;color:var(--danger)}
+.fw-pill[data-state=now]{background:#fbf3e2;color:#7a5311}
+.forge-app .fw-go{flex:none;min-width:78px;min-height:46px;padding:0 14px;border:0;border-radius:12px;background:var(--mint);color:var(--mint-ink);font-size:15px;font-weight:700;box-shadow:none}
+.forge-app .fw-go[data-again]{background:transparent;border:1px solid var(--edge);color:var(--ink);font-weight:600}
+.forge-app .fw-go:disabled{opacity:.5}
+.fw-row-body{padding:0 10px 12px;display:flex;flex-direction:column;gap:10px}
+.fw-row-body .tab-card{margin:0;border:0;padding:4px;box-shadow:none}
+.fw-files{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+/* 올리기 카드: 어느 기기인지 크게, 끝난 뒤에도 남는 세 가지 */
+.upload-card .upload-who{flex-wrap:wrap}
+.upload-card .upload-who b{font-size:19px}
+.upload-card .upload-who small{color:var(--muted);font-size:12.5px}
+.upload-run{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.upload-run li{display:grid;grid-template-columns:24px auto 1fr;align-items:center;gap:8px;font-size:15px;color:var(--muted)}
+.upload-run li i{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;border:1.5px solid var(--edge);font-style:normal;font-size:13px;font-weight:700}
+.upload-run li b{font-weight:600}.upload-run li small{text-align:right;font-size:13px}
+.upload-run li[data-state=done]{color:var(--ink)}.upload-run li[data-state=done] i{background:var(--mint);border-color:var(--mint);color:var(--mint-ink)}
+.upload-run li[data-state=now]{color:var(--ink)}.upload-run li[data-state=now] i{border-color:var(--mint);border-width:3px}
+.upload-run li[data-state=bad]{color:var(--danger)}.upload-run li[data-state=bad] i{border-color:var(--danger)}
+.board-answer{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:12px;background:var(--soft)}
+.board-answer[data-tone=ok]{background:#dff1ed}.board-answer[data-tone=bad]{background:#fbe9e6}
+.board-answer .board-name{font-size:18px}
+.board-line{margin:0;display:flex;align-items:center;gap:6px;font-size:15.5px;line-height:1.45}.board-line svg{flex:none}
+.board-signs>b{font-size:13px;color:var(--muted)}.board-signs ul{margin:4px 0 0;padding-left:18px;font-size:16px;line-height:1.5}
+.board-said{margin:0;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.7);font-size:12.5px;white-space:pre-wrap;overflow-wrap:anywhere}
+/* 대장의 말 속의 자리: 누르면 그 자리가 열린다 */
+.forge-app .place-link{display:inline-flex;align-items:center;min-height:34px;margin:1px 2px;padding:0 12px;border:0;border-radius:999px;background:var(--mint);color:var(--mint-ink);font-size:14px;font-weight:700;box-shadow:none;vertical-align:middle}
+.place-more{display:flex;gap:6px}.forge-app .place-more .place-link{min-height:44px;padding:0 18px}

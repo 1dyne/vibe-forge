@@ -3,6 +3,7 @@ import { forNow } from "../apps/web/app/build-guide/build-panel";
 import { checkProductForm } from "../apps/web/lib/form-check";
 import { shapeRecordOf } from "../apps/web/lib/shape/record";
 import { currentMockup } from "../apps/web/lib/shape/current";
+import { instanceConfig, instanceIndex, withUnitIndex } from "../apps/web/lib/units";
 import { baseId, deviceOf, flashedAt, perDevice } from "../apps/web/lib/build-guide/devices";
 import { groupScene } from "../apps/web/lib/build-guide/device-scene";
 import { generateSteps } from "../apps/web/lib/build-guide/steps";
@@ -18,7 +19,7 @@ import { applyProposal, computeImpact, createProposal, liveProposals, proposalCa
 
 const comp = (ref: string, type: string, valueOrModel: string, catalogId?: string, connection = "solder") => ({ ref, type, valueOrModel, reason: "r", connection, ...(catalogId ? { catalogId } : {}) });
 const net = (name: string, kind: "power" | "ground" | "signal", ...members: string[]) => ({ name, kind, members });
-const unit = (id: string, name: string, boardRef: string, refs: string[], count = 1) => ({ id, name, role: "r", board: "b", boardRef, platform: "arduino", count, instances: count > 1 ? Array.from({ length: count }, (_, i) => ({ id: String(i + 1), label: `${i + 1}번` })) : [], refs, firmware: { behavior: `${name}의 값을 보내요`, pinAssignments: [], loopSteps: ["읽기", "보내기"] }, upload: "usb_ide" });
+const unit = (id: string, name: string, boardRef: string, refs: string[], count = 1) => ({ id, name, role: "r", board: "b", boardRef, platform: "arduino", count, instances: count > 1 ? Array.from({ length: count }, (_, i) => ({ id: String(i + 1), label: `${i + 1}번`, settings: {} })) : [], refs, firmware: { behavior: `${name}의 값을 보내요`, pinAssignments: [], loopSteps: ["읽기", "보내기"] }, upload: "usb_ide" });
 const at = "2026-01-02T00:00:00.000Z";
 
 const components = [
@@ -64,7 +65,12 @@ describe("장치마다 따로 만드는 순서", () => {
   it("같은 장치 세 대는 한 대를 끝낸 뒤 나머지를 한 대씩, 저마다 다른 번호로 코드를 올린다", () => {
     const flashes = list.filter((s) => s.kind === "flash").map((s) => s.id);
     expect(flashes.sort()).toEqual(["flash@hub", "flash@node#1", "flash@node#2", "flash@node#3"]);
-    expect(list.filter((s) => s.kind === "flash" && s.unit?.id === "node").map((s) => /UNIT_INDEX를 (\d)/.exec(words(s))?.[1])).toEqual(["0", "1", "2"]);
+    // 번호는 사람이 파일을 고쳐 넣지 않는다: 단계는 어느 보드인지만 말하고, 컴파일할 사본에 서버가 한 대마다 다른 번호를 넣는다
+    const mine = list.filter((s) => s.kind === "flash" && s.unit?.id === "node"), node = project().build!.blueprint.units!.find((u) => u.id === "node")!;
+    expect(mine.map(words).join(" ")).not.toMatch(/UNIT_INDEX|unit_config/);
+    expect(mine.map((s) => node.instances.find((i) => i.id === s.unit!.instance)!.label).every((label, i) => words(mine[i]).includes(`'${label}' 보드만`))).toBe(true);
+    const config = instanceConfig(node)!, files = [{ name: "node.ino", content: '#include "unit_config.h"\nvoid setup(){Serial.println(UNIT.id);}' }, config];
+    expect(mine.map((s) => /#define UNIT_INDEX (\d+)/.exec(withUnitIndex(files, node, instanceIndex(node, s.unit!.instance)!).files[1].content)?.[1])).toEqual(["0", "1", "2"]);
     expect(list.filter((s) => baseId(s.id) === "again").map((s) => s.unit?.instance)).toEqual(["2", "3"]);
     expect(new Set(list.map((s) => s.id)).size).toBe(list.length);
   });

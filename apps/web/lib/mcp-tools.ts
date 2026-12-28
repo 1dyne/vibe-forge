@@ -263,7 +263,7 @@ ${REFERENCE_GUIDE}
 
 ### STEP 4. 개발 환경 준비 (조립 가이드 1단계에 넣는다)
 - 라즈베리파이: microSD 카드와 전용 전원 준비, Raspberry Pi Imager로 OS 설치. 코드는 Python(서버가 .ino 대신 main.py 생성).
-- 그 외: 데이터 전송되는 USB 케이블. ESP32 계열처럼 화면의 '코드 올리기'로 올릴 수 있는 보드는 설치할 것이 없다. 그 밖의 보드만 노트북에 Arduino IDE 2.x 설치(IDE는 노트북에, 보드는 업로드된 코드를 실행)와 보드 패키지 설치. 피코는 MicroPython(main.py)이 기본이고 Arduino로 하려면 submit_circuit의 platform=arduino.
+- 그 외: 데이터 전송되는 USB 케이블. ESP32 계열처럼 화면의 '펌웨어'에서 올릴 수 있는 보드는 설치할 것이 없다. 그 밖의 보드만 노트북에 Arduino IDE 2.x 설치(IDE는 노트북에, 보드는 업로드된 코드를 실행)와 보드 패키지 설치. 피코는 MicroPython(main.py)이 기본이고 Arduino로 하려면 submit_circuit의 platform=arduino.
 
 ### STEP 5. 첫 동작 확인 (조립 가이드 1~2단계)
 - 보드를 노트북에 연결 → 공식 예제나 LED 깜빡이기 업로드 → 보드 동작과 시리얼 모니터 확인.
@@ -348,7 +348,7 @@ ${HOUSING_FLOW_GUIDE}
 
 ## 전원·테스트·안전·기록
 - set_power_budget: 배터리를 쓰면 모드별 부하 전류(powerSuggestedLoads의 카드 값 우선)로 몇 시간 가는지 서버가 계산한다. 가정은 basis: assumed. 전원이 여러 갈래면(모터용 전지 전압 + 컴퓨터용 5V) rails에 갈래마다 전압과 물린 부품을 적는다. 갈래의 전압을 만드는 레귤레이터·강압 모듈이 회로의 어느 부품인지 rails의 fromRef에 적는다. 서버가 그 부품 카드의 최대 전류와 그 갈래에 물린 부품 전류 합(가장 많이 쓰는 모드)을 견줘 갈래마다 "한도 안 / 한도 넘음 / 확인하지 못함"을 낸다(result.rails). 카드에 최대 전류가 없으면 통과가 아니라 "확인하지 못함"이다. 그 모듈의 최대 출력 전류를 사용자와 함께 판매 페이지·데이터시트에서 확인하게 하고, 숫자를 지어내지 않는다. 2셀 이상 전지 팩이면 source.cells를 적는다(보호회로가 든 팩 + 전용 충전기만. 셀 하나용 충전 모듈로 팩을 충전하는 회로는 그리지 않는다). 전지 용량을 모르면 capacityMah는 null로 두고, 시간은 '모름'으로 남긴다.
-- 코드 올리기는 화면이 한다: 만들기 탭의 '코드 올리기' 카드에서 케이블 연결 → (와이파이를 쓰는 기기면) 와이파이 이름·비밀번호 칸 → '올리기'. 컴퓨터의 크롬·엣지에서 되고, 설치할 것이 없다. 이 길이 되는 보드(ESP32 DevKit·XIAO ESP32S3·ATOMS3 같은 ESP32 계열)에는 Arduino IDE를 설치하라고 하지 않는다. 와이파이 이름·비밀번호는 대화에 적게 하지 않고 코드에도 적지 않는다(펌웨어는 dalgrak_secrets.h의 dgkWifiSsid()·dgkWifiPass()로 읽고, 값은 올리기 카드의 칸에서 보드로만 간다).
+- 올리기와 뽑기는 화면이 한다. 사람에게는 따옴표로 '펌웨어'(한 대면 '펌웨어 · 포드 3번'), '출력 파일', '목업', '작업 화면'이라고만 쓴다: 누르면 그 자리가 열린다. 파일 경로·컴파일·번호 고치기는 말하지 않는다. 컴퓨터의 크롬·엣지에서 되고, 화면이 보드의 답까지 확인한다. 이 길이 되는 ESP32 계열에는 Arduino IDE를 설치하라고 하지 않는다. 와이파이 이름·비밀번호는 대화에 적게 하지 않고 코드에도 적지 않는다(펌웨어는 dalgrak_secrets.h의 dgkWifiSsid()·dgkWifiPass()로 읽고, 값은 올리기 카드의 칸에서 보드로만 간다).
 - 화면에서 올릴 수 없는 보드이고 보드에 코드를 올려 본 적이 없으면(firmwareExperience none) 그때만 펌웨어를 주기 전에 대시보드 주소 + ideSetupPath(아두이노 IDE가 무엇인지 → 설치 → LED 깜빡이기)를 먼저 안내한다.
 - set_data_contract: 앱(웹·폰)과 보드가 데이터를 주고받으면 HW·SW 달그락이 같이 한 줄 메시지 약속을 정한다. 펌웨어는 contract.h, 앱은 contract.ts를 쓰게 하고, dataContractFindings의 ❌부터 고친다. 사용자가 시리얼 모니터 줄을 보내면 check_data_contract로 검사한다. 통신 방식과 형식은 정해진 목록이 아니다: ESP-NOW 묶음(format struct), 블루투스 특성, WebSocket, USB 입력 장치(HID), LoRa, 자체 프레임도 그대로 적는다. 모르는 값은 저장되고 '검사하지 않았어요'가 돌아온다. 그것을 통과라고 말하지 않는다. 그 이름이 목록에 없다고 다른 방식으로 바꾸지 않는다.
 - set_test_plan: 업로드 후 단계별로 확인할 것(시리얼 줄·눈으로 볼 것·멀티미터 값). 보드별 업로드 방법은 get_project의 uploadGuide를 그대로 안내한다. 결과는 자동 통과가 아니다(record_test_result는 근거가 있을 때만 pass/fail).
@@ -413,7 +413,7 @@ ${HOUSING_FLOW_GUIDE}
 - 꽂거나 누를 때 비워 둬야 하는 자리는 keepout으로 넣는다(USB 플러그 몸통, 버튼 누르는 길, 나사 드라이버 길). 여기에 벽이나 다른 부품이 들어오면 검사가 잡는다.
 - 설계 의도를 rules로 적는다: 떠 있어야 하는 판은 gap(예: 저울판과 몸통 2mm), 얹혀야 하는 것은 touch, 벽 안에 있어야 하는 것은 inside.
 - 일부러 끼워지는 쌍(헤더와 소켓, 나사와 나사 구멍)만 mates에 적는다. 겹침을 없애려고 mates를 남용하지 않는다.
-- 출력 파일은 이 목업에서 바로 나온다: 검사를 통과한 목업의 housing 부위마다 구멍이 뚫린 STL이 작업대 파일에 생기고, 같은 모양의 OpenSCAD(.scad)·CadQuery(.py) 파일도 함께 나온다. 따로 출력 파일을 써 주겠다고 하지 말고 "작업대의 파일에서 받으세요"라고 안내한다.
+- 출력 파일은 이 목업에서 바로 나온다: 검사를 통과한 목업의 housing 부위마다 구멍이 뚫린 STL이 작업대 파일에 생기고, 같은 모양의 OpenSCAD(.scad)·CadQuery(.py) 파일도 함께 나온다. 따로 출력 파일을 써 주겠다고 하지 말고 '출력 파일'에서 받으라고 안내한다.
 - 그래서 목업은 "뽑을 모양 그대로"여야 한다. 나사 구멍·표시창·버튼 구멍·전선 길은 그 부위의 cuts로 판다. 나사 기둥과 보드 받침은 cylinder·box로 몸통 부위의 solids에 넣는다(바닥에 닿게).
 - 출력 공차를 치수에 미리 넣는다: 부품이 들어가는 자리는 부품보다 한쪽 0.3mm씩 크게, 끼워 맞추는 뚜껑은 0.2~0.3mm 틈, M3 나사가 지나가는 구멍 3.4mm·나사가 직접 파고드는 구멍 2.5mm, M2는 2.4mm·1.6mm. 벽은 1.6mm 이상, 바닥은 1.2mm 이상.
 - 받침 없이 뽑히게 한다: 부위마다 넓고 평평한 면이 바닥에 놓이도록 나누고, 공중에 뜬 수평 턱은 피하거나 별도 부위로 나눈다.
@@ -1745,7 +1745,7 @@ TOOLS.push(
         snapshot(p, "testPlan", "set_test_plan", "테스트 계획 바꾸기 전");
         const prev = new Map((p.testPlan?.cases ?? []).map((c) => [c.id, c]));
         p.testPlan = { board: board?.model ?? project.build?.blueprint.board ?? "보드 미정", cases: cases.map((c) => ({ ...c, ...(prev.get(c.id)?.result ? { result: prev.get(c.id)!.result } : {}) })), updatedAt: new Date().toISOString() };
-        p.messages.push({ id: randomUUID(), role: "assistant", agent: "hw", channel: "main", text: `업로드 후 확인할 테스트 ${cases.length}개를 만들었어요. 만들기의 '코드 올리기'로 올린 뒤 하나씩 해 보고 결과를 알려 주세요.`, createdAt: p.testPlan.updatedAt, shared: true });
+        p.messages.push({ id: randomUUID(), role: "assistant", agent: "hw", channel: "main", text: `업로드 후 확인할 테스트 ${cases.length}개를 만들었어요. '펌웨어'에서 올린 뒤 하나씩 해 보고 결과를 알려 주세요.`, createdAt: p.testPlan.updatedAt, shared: true });
       });
       return stored(updated, context, `테스트 계획 ${cases.length}개를 저장했어요.`);
     }

@@ -44,7 +44,7 @@ export const ITEM_TAB: Record<string, TabId> = {
   tests: "try", qa: "try"
 };
 /** 예전 주소의 ?open= 값 → 탭 (없으면 지금 탭 그대로) */
-export const OPEN_TAB: Record<string, TabId> = { profile: "imagine", product: "imagine", code: "build", parts: "prepare", bom: "prepare", qa: "try" };
+export const OPEN_TAB: Record<string, TabId> = { profile: "imagine", product: "imagine", code: "build", parts: "prepare", bom: "prepare", qa: "try", firmware: "build", print: "prepare" };
 export const isTab = (value: string | null | undefined): value is TabId => !!value && (TAB_ORDER as string[]).includes(value);
 
 // ── 살 것: 가게별 ───────────────────────────────────────────────────────────
