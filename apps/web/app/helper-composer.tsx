@@ -52,6 +52,8 @@ const STOPPED: Record<string, { line: string; action: string; to: "plan" | "conn
 export type HelperLive = { turnId: string; user: string; text: string; step: string; waiting?: string | null; lastAt?: number; startedAt?: number; progress?: TurnProgress; /** 물은 말의 id. 답은 그 말 바로 아래에 그린다 */ askId?: string | null; projectId?: string | null; /** 이 화면이 보낸 말이 아니라, 돌고 있던 턴에 이어 붙었다 */ joined?: boolean };
 // work: 연결 앱이 이 턴에 내 컴퓨터에서 한 일(명령 원문 포함). 기록에는 요약만 남으므로 이 화면에서만 들고 있는다
 export type HelperTurn = { turnId: string; user: string; assistant: string | null; error: string | null; hadProject: boolean; /** 이 턴을 보낸 때(브라우저 시계, ms) */ startedAt?: number; work?: { jobId: string; activity: HelperActivity } | null; /** 이 턴에 한 일(화면의 진행 목록 그대로). 답 아래에 접어 둔다 */ steps?: TurnStep[] };
+/** 보냈지만 아직 기록에 적히지 않은 말 */
+export type Saying = { projectId: string; channel: string; text: string; button?: boolean; photos: Array<{ name: string; dataUrl: string }> };
 let turnSeq = 0;
 const newTurnId = () => `turn-${Date.now().toString(36)}-${++turnSeq}`;
 const USAGE_URL = "https://chatgpt.com/settings/usage";
@@ -97,7 +99,7 @@ function CopyRow({ text }: { text: string }) {
   return <span className="copy-row"><code>{text}</code><button type="button" className="copy-button" onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }); }}>{done ? "복사됨" : "복사"}</button></span>;
 }
 
-export default function HelperComposer({ project, channel, speaker, placeholder, suggestion, onProject, onLive, onTurnEnd, offlineOk = false, send = null, onConnect, onPlan, onPath, onActive, onCost, onJo, draft = null, costNote = null, compact = false }: {
+export default function HelperComposer({ project, channel, speaker, placeholder, suggestion, onProject, onLive, onSaying, onTurnEnd, offlineOk = false, send = null, onConnect, onPlan, onPath, onActive, onCost, onJo, draft = null, costNote = null, compact = false }: {
   /** 휴대폰: 입력창 아래의 연결·권한 안내를 한 줄로 접는다 */
   compact?: boolean;
   /** 보내기 전에 보이는 한 줄: 이 답이 무거운 턴일 때의 예상 비용과 시간(첫 질문에 답하면 분석이 이어진다) */
@@ -131,6 +133,8 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   onProject: (project: LocalProject) => void;
   /** 답이 흘러오는 동안의 모습. 끝나면 null */
   onLive: (live: HelperLive | null) => void;
+  /** 방금 보냈고 서버가 아직 적기 전인 말. 보내자마자 대화에 보이게 한다. 적혔거나 못 보냈으면 null */
+  onSaying?: (saying: Saying | null) => void;
   /** 한 턴이 끝났다. 프로젝트 목록을 다시 읽고, 프로젝트가 없던 대화는 화면에 남긴다 */
   onTurnEnd: (turn: HelperTurn) => Promise<void> | void;
 }) {
@@ -278,11 +282,12 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     followed.current.add(jobId);
     show();
     for (let misses = 0; alive.current;) {
-      const response = await fetch(`/api/helper/jobs/${jobId}?from=${from}`, { cache: "no-store" }).catch(() => null);
+      const response = await fetch(`/api/helper/jobs/${jobId}?from=${from}${progress.phase === "wait" ? "&untaken=1" : ""}`, { cache: "no-store" }).catch(() => null);
       if (!response?.ok) { if (++misses > 5 || response?.status === 404) throw new Error("답변을 이어 받지 못했어요. 화면을 새로고침해 기록을 확인해주세요."); await new Promise((r) => setTimeout(r, 1500)); continue; }
       misses = 0;
-      const body = await response.json() as { events: RelayEvent[]; next: number; finished: boolean; lastEventAt?: number; now?: number };
+      const body = await response.json() as { events: RelayEvent[]; next: number; finished: boolean; taken?: boolean; lastEventAt?: number; now?: number };
       from = body.next;
+      if (body.taken && progress.phase === "wait") { progress = { ...progress, phase: "taken" }; show(); }
       // 마지막 소식 시각은 서버 시계끼리 뺀 값으로 맞춘다(이 기기의 시계가 틀려도 된다).
       if (typeof body.lastEventAt === "number" && typeof body.now === "number") lastAt = Date.now() - Math.max(0, body.now - body.lastEventAt);
       for (const event of body.events) {
@@ -335,15 +340,23 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     if (!line) setBusy(true);
     setError(null); sendingNow.current = true;
     const startedAt = Date.now();
+    // 보낸 말은 서버의 대답을 기다리지 않고 바로 대화에 그린다. 이미 기록에 있는 말(다시 보내기, 다시 응답 받기)은 또 그리지 않는다.
+    const typed = !again && !starter;
+    const written = !!starter?.regenerate || !!again && !!project?.messages.filter((m) => (m.channel ?? "main") === channel).slice(-4).some((m) => m.role === "user" && m.text.startsWith(message));
+    if (project && !written) onSaying?.({ projectId: project.id, channel, text: message, photos: sending, ...((starter && !starter.regenerate) || again?.button ? { button: true } : {}) });
+    if (typed) { setText(""); setPhotos([]); setFiles([]); setDocs([]); }
+    // 보내지 못했으면 입력창에 되돌린다(그사이 새로 쓴 글이 있으면 그 글을 지우지 않는다)
+    const giveBack = () => { if (!typed) return; setText((now) => now || text); setPhotos((now) => now.length ? now : photos); setFiles((now) => now.length ? now : files); setDocs((now) => now.length ? now : docs); };
     if (!line) onLive({ projectId: project?.id ?? null, turnId, user: message, text: "", step: `${speaker}에게 전하는 중`, lastAt: startedAt, startedAt, progress: emptyProgress("send") });
     try {
       const thumbs = (await Promise.all(sending.map(thumb))).filter((t): t is { name: string; dataUrl: string } => !!t);
       const response = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project?.id ?? null, text: message, channel, ...((starter && !starter.regenerate) || again?.button ? { button: true } : {}), ...(chosen ? { model: chosen } : {}), ...(sending.length ? { images: sending, thumbs } : {}), ...(sendFiles.length ? { files: sendFiles } : {}), ...(sendDocs.length ? { docs: sendDocs } : {}), ...(again ? { retry: true } : {}), ...(instruction ? { instruction: true } : {}), ...(starter?.regenerate ? { regenerate: true } : {}), ...(starter?.research ? { research: true } : {}) }) });
-      if (response.status === 401) { window.location.assign("/login"); return; }
+      if (response.status === 401) { giveBack(); if (typed && text.trim()) keepDraft(text); window.location.assign("/login"); return; }
       const body = await response.json();
       sendingNow.current = false;
       if (!response.ok) { if (body.code === "offline") setStatus((s) => ({ ...(s ?? { model: null, account: null }), online: false })); if (body.project) onProject(body.project); throw Object.assign(new Error(body.error ?? "보내지 못했어요."), { code: body.code ?? "", retryAfterSec: body.retryAfterSec, ahead: body.ahead }); }
-      if (!again && !starter) { setText(""); setPhotos([]); setFiles([]); setDocs([]); keepDraft(null); }
+      if (typed) keepDraft(null);
+      onSaying?.(null);
       if (body.project) onProject(body.project);
       if (!body.jobId) return; // 서버가 바로 처리한 말 (AI 호출 없음)
       if (line) { void refresh.current(); return; } // 앞의 답이 끝나면 아래의 이어 붙기가 이 말의 답을 받는다
@@ -366,11 +379,10 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       // 잔액·한도 때문에 시작하지 못한 말: 대화에 남기지 않고(서버도 적지 않았다) 입력창에 초안으로 둔다. 위의 한 줄이 까닭과 할 일을 말한다.
       // 단추가 대신 물은 것(막혔어요)도 버리지 않는다: 물은 글을 입력창에 넣어 둔다.
       // 단추가 대신 물은 것(막혔어요, 조립 가이드 등)은 입력창에 넣지 않는다: 사람이 쓰지 않은 글이 입력창에 남으면 실수로 보내게 된다. 위의 줄에서 '다시'로 보낸다.
-      if (STOPPED[code]) { if (!asked && !again && !starter && text.trim()) keepDraft(text); return; }
-      if (!again && !starter) { setText(""); setPhotos([]); setFiles([]); setDocs([]); }
+      if (STOPPED[code]) { giveBack(); if (!asked && !again && !starter && text.trim()) keepDraft(text); return; }
       if (!line) await onTurnEnd({ turnId, user: message, assistant: (caught as { partial?: string }).partial || null, error: message2, hadProject });
     } finally {
-      sendingNow.current = false;
+      sendingNow.current = false; onSaying?.(null);
       if (!line) { onLive(null); if (alive.current) { setBusy(false); void refresh.current(); } }
     }
   }

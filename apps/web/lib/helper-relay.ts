@@ -483,6 +483,8 @@ export async function claimJob(userId: string, waitMs = POLL_WAIT_MS, deviceId?:
     job.claimedAt = job.lastEventAt = Date.now();
     job.eventsAtClaim = job.events.length;
     if (deviceId) job.deviceId = deviceId;
+    // 받아 갔다는 것을 화면이 바로 알게 한다
+    for (const seen of job.watchers) seen();
     return job;
   };
   const ready = take();
@@ -556,15 +558,15 @@ export function pushJobEvent(jobId: string, userId: string, event: HelperEvent):
 }
 
 /** 화면이 from번째 이후의 사건을 읽는다. 새 사건이 없으면 waitMs까지 기다린다. */
-export async function readJobEvents(jobId: string, userId: string, from: number, waitMs = 20_000): Promise<{ events: HelperEvent[]; next: number; finished: boolean; lastEventAt: number; now: number }> {
+export async function readJobEvents(jobId: string, userId: string, from: number, waitMs = 20_000, /** 화면이 아직 "받았어요"를 못 봤다: 연결 앱이 가져가면 바로 알려 준다 */ untaken = false): Promise<{ events: HelperEvent[]; next: number; finished: boolean; /** 연결 앱(또는 서버)이 이 말을 받아 갔는가 */ taken: boolean; lastEventAt: number; now: number }> {
   const job = jobFor(jobId, userId);
   // lastEventAt·now: 화면이 "마지막 소식 N분 전"을 그릴 때 쓴다(서버 시계끼리 빼므로 기기 시계가 틀려도 맞다).
-  const snapshot = () => ({ events: job.events.slice(from), next: job.events.length, finished: job.finished, lastEventAt: job.lastEventAt, now: Date.now() });
+  const snapshot = () => ({ events: job.events.slice(from), next: job.events.length, finished: job.finished, taken: job.claimedAt != null, lastEventAt: job.lastEventAt, now: Date.now() });
   expire(job);
   // 연결 앱이 가져가지 않은 채 오래 남았고 연결 앱의 소식도 없으면, 연결 앱이 꺼진 것이다.
   // 소식이 있으면 앞의 일이 끝나기를 기다리는 중이다. 켜져 있는 연결 앱을 꺼졌다고 하지 않는다.
   if (!job.finished && !job.claimedAt && Date.now() - job.createdAt > CLAIM_TIMEOUT_MS && !helperStatus(userId).online) finish(job, { type: "error", code: "offline", message: "컴퓨터의 달그락 연결 앱이 응답하지 않아요. 연결 앱이 켜져 있는지 확인해주세요." });
-  if (job.events.length > from || job.finished || waitMs <= 0) return snapshot();
+  if (job.events.length > from || job.finished || (untaken && job.claimedAt != null) || waitMs <= 0) return snapshot();
   return new Promise((resolve) => {
     const done = () => { clearTimeout(timer); job.watchers.delete(done); resolve(snapshot()); };
     const timer = setTimeout(done, waitMs);

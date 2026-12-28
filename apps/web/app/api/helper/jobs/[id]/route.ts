@@ -78,7 +78,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
   const { id } = await context.params;
   const from = Math.max(0, Number(request.nextUrl.searchParams.get("from")) || 0);
   try {
-    return NextResponse.json(await readJobEvents(id, viewer.user.id, from), { headers: { "cache-control": "no-store" } });
+    return NextResponse.json(await readJobEvents(id, viewer.user.id, from, undefined, request.nextUrl.searchParams.get("untaken") === "1"), { headers: { "cache-control": "no-store" } });
   } catch (error) {
     if (error instanceof RelayError) return NextResponse.json({ error: error.message, code: error.code }, { status: 404 });
     throw error;
