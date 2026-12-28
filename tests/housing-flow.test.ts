@@ -460,8 +460,8 @@ describe("5. 기성품", () => {
     await s.ok("set_build_plan", { projectId, plan: planArgs });
     await s.ok("submit_circuit", { projectId, ...circuitArgs() });
     await s.person(projectId, { action: "approve_circuit" });
-    // 어느 물건인지 모르면 저장하지 않는다
-    expect(await s.rejected("set_housing_plan", { projectId, plan: shelf })).toMatch(/구매 링크.*record_ready_made/);
+    // 어느 물건인지 모르면 저장하고 알린다
+    expect(s.text(await s.ok("set_housing_plan", { projectId, plan: shelf }))).toMatch(/구매 링크.*record_ready_made/);
     await s.ok("record_ready_made", { projectId, kind: "틴 케이스", where: "집에 있던 것", measuredInnerMm: [90, 55, 20], basis: "measured" });
     await s.ok("set_housing_plan", { projectId, plan: shelf });
     const p = await s.read(projectId);

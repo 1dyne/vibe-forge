@@ -29,15 +29,16 @@ describe("housing plan", () => {
     expect(finalizeHousing(plan(good), project("own"), []).regions[0].feasible).toBe("yes");
   });
 
-  it("refuses a battery with no way to reach it, thin prints and shared shapes", () => {
+  it("saves with warnings: a battery with no way to reach it comes first, then thin prints and shared shapes", () => {
     const noAccess = checkHousing(plan([region({}), good[1]]), project());
-    expect(noAccess.problems.join()).toContain("배터리");
+    expect(noAccess.problems).toEqual([]);
+    expect(noAccess.warnings[0]).toContain("배터리 안전");
     const thin = checkHousing(plan([region({ material: { name: "PLA", thicknessMm: 0.8 }, access: { purpose: "battery", how: "아래 덮개" } })]), project());
-    expect(thin.problems.join()).toContain("1.2mm");
+    expect(thin.warnings.join()).toContain("1.2mm");
     const shared = checkHousing(plan([good[0], region({ id: "lid", name: "덮개", shapeRefs: [0], access: undefined })]), project());
-    expect(shared.problems.join()).toContain("두 부위");
+    expect(shared.warnings.join()).toContain("두 부위");
     const shelf = checkHousing(plan([region({ method: "off_the_shelf", access: { purpose: "battery", how: "뚜껑" } })]), project());
-    expect(shelf.problems.join()).toContain("구매 링크");
+    expect(shelf.warnings.join()).toContain("구매 링크");
   });
 
   it("warns about water without a seal and resin on skin", () => {

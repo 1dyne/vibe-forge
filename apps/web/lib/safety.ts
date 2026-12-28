@@ -1,5 +1,5 @@
 import { builtInParts, sameItem } from "./parts-reconcile";
-import { cutWork } from "./housing-fit";
+import { batteryClosed, cutWork } from "./housing-fit";
 import type { LocalProject, SafetyItem, SafetyReview } from "./project-types";
 import { findCard } from "./parts/catalog";
 import { scopeSafety, type RiskDomain } from "./scope";
@@ -145,6 +145,8 @@ export function requiredSafety(project: LocalProject): SafetyItem[] {
     add("bat-swell", "리튬 전지", looseCell ? "부풀거나 찍히거나 뜨거운 전지는 바로 쓰지 않고 폐기한다" : "기기가 부풀거나 뜨거워지면 바로 쓰지 않고 충전을 멈춘다");
     if (looseCell) add("bat-short", "리튬 전지", "전지 단자·전선이 서로 닿지 않게 절연(열수축·테이프)한다");
   }
+  // 하우징에 전지를 꺼내거나 충전할 곳이 없다: 저장은 되지만 사람이 읽고 눌러야 대장간이 열린다
+  if (batteryClosed(project)) add("bat-access", cells.lithium ? "리튬 전지" : "전지", "하우징에 전지를 갈거나 충전할 곳이 없어요. 부풀거나 뜨거워지면 바로 꺼낼 수 있게 여는 곳을 만든다");
   // 셀을 여럿 이은 전지 팩(2셀 7.4V 등): 전원 계산의 cells나 부품 이름으로 안다
   const pack = (project.power?.source.cells ?? 1) >= 2 || comps.some((c) => /\b[2-6]\s?S\b|[2-6]\s?셀|7\.4\s?V|11\.1\s?V|14\.8\s?V/i.test(c.valueOrModel));
   if (battery && pack) add("pack-balance", "리튬 전지", "여러 셀을 이은 전지 팩은 보호회로가 든 것을 쓰고, 그 팩에 맞는 전용(밸런스) 충전기로만 충전해요. 셀 하나용 충전 모듈로 충전하지 않아요");

@@ -439,8 +439,11 @@ export type AgentPlan = {
 // 하우징을 부위별로 무엇으로 어떻게 만드는지 (명세서 2차 v0.1 §6).
 // shapeRefs는 ProductForm.shape의 인덱스. feasible·outputs 상태·합계는 서버가 다시 계산한다.
 // print_flex·soft_cast·plastic_form은 말랑하거나 휘는 하우징(몸에 차는 것 등)을 위한 방식이다. 딱딱한 프린트의 규칙을 느슨하게 하지 않고 따로 둔다
-export type FabMethod = "print_fdm" | "print_resin" | "print_flex" | "resin_cast" | "soft_cast" | "pp_sheet" | "plastic_form" | "laser_cut" | "foam_board" | "fabric_sew" | "off_the_shelf" | "none";
-export type JoinMethod = "screw" | "heat_insert" | "snap" | "magnet" | "tape" | "glue" | "slot" | "sew" | "velcro";
+export type KnownFab = "print_fdm" | "print_resin" | "print_flex" | "resin_cast" | "soft_cast" | "pp_sheet" | "plastic_form" | "laser_cut" | "foam_board" | "fabric_sew" | "off_the_shelf" | "none";
+/** 아는 방식(만드는 기능과 검사가 있다)이거나, 적힌 그대로의 방식(CNC, 금속 판 …). 모르는 방식은 검사하지 않고 그렇게 알린다 */
+export type FabMethod = KnownFab | (string & {});
+export type KnownJoin = "screw" | "heat_insert" | "snap" | "magnet" | "tape" | "glue" | "slot" | "sew" | "velcro";
+export type JoinMethod = KnownJoin | (string & {});
 // upload = 사람이 올린 외형 파일(lib/uploads). 연결된 부위는 달그락이 만든 STL 대신 그 파일이 제작 파일이다
 export type HousingOutputKind = "stl" | "scad" | "dxf_unfold" | "pdf_unfold" | "svg_cut" | "pattern_pdf" | "mold_plan" | "mold_stl" | "shell_stl" | "buy_link" | "upload";
 export type HousingRegion = {
@@ -453,7 +456,7 @@ export type HousingRegion = {
   material: { name: string; thicknessMm: number | null; color?: string; finish?: string };
   join: Array<{ to: string; method: JoinMethod; detail: string }>;
   toleranceMm: number | null;
-  access?: { purpose: "battery" | "charging" | "button" | "debug" | "none"; how: string };
+  access?: { purpose: "battery" | "charging" | "button" | "debug" | "none" | (string & {}); how: string };
   outputs: Array<{ kind: HousingOutputKind; status: "ready" | "todo" | "unknown"; note: string; url?: string; /** kind가 upload일 때 올린 파일의 id */ uploadId?: string }>;
   process: string[];
   costKRW: number | null;
@@ -485,8 +488,9 @@ export type HousingPlan = {
   updatedAt: string;
 };
 // 하우징 정하기 (세 갈래 비교와 기성품 후보). access·missingTools·order는 서버가 사용자의 도구·프린터 접근성으로 다시 계산한다.
-export type HousingPath = "ready_made" | "hand_made" | "print_cast";
-export type HousingOption = { path: HousingPath; what: string; costKRW: number | null; timeHours: number | null; tools: string[]; tradeoff: string; access: "ready" | "needs_tool" | "needs_service" | "unknown"; missingTools: string[] };
+export type KnownHousingPath = "ready_made" | "hand_made" | "print_cast";
+export type HousingPath = KnownHousingPath | (string & {});
+export type HousingOption = { path: HousingPath; /** 화면에 보일 갈래 이름. 없으면 path에서 */ label?: string; what: string; costKRW: number | null; timeHours: number | null; tools: string[]; tradeoff: string; access: "ready" | "needs_tool" | "needs_service" | "unknown"; missingTools: string[] };
 /** 기성품 후보. 상품명·가격·치수를 지어내지 않는다: measuredInnerMm은 사용자가 잰 값(measured)이나 사용자가 준 판매 페이지에 적힌 값(listing)만 */
 export type ReadyMadeCandidate = { id: string; kind: string; where: string; url?: string; priceKRW: number | null; measuredInnerMm: [number, number, number] | null; basis: "measured" | "listing" | null; note: string; at: string };
 export type HousingChoice = { options: HousingOption[]; order: HousingPath[]; recommended: HousingPath | null; why: string; chosen: HousingPath | null; candidates: ReadyMadeCandidate[]; updatedAt: string };

@@ -1,6 +1,7 @@
 import { madeByShape } from "./body/plan";
 import type { FabMethod, HousingPlan, HousingRegion, LocalProject, MakerProfile, ProductForm, ShapePart } from "./project-types";
-import { feelMismatch } from "./housing-fit";
+import { BATTERY_CLOSED, batteryClosed, feelMismatch, holdsBattery } from "./housing-fit";
+import { fabIcon, fabLabel, joinLabel, knownFab, purposeLabel, uncheckedWays } from "./housing-words";
 import { regionBox, shapeVolumeMm3, type Box3 } from "./housing-geom";
 import { castVolumeMm3, isCast, isPrint, moldSpec, printToleranceOf, shellSpec, solidFiles, CAST_SPARE, type SolidFile } from "./housing-make";
 import { netSvg, pdfPages, unfoldNet } from "./housing-unfold";
@@ -10,11 +11,7 @@ import { bodyFiles, bodyShape } from "./housing-body";
 // 하우징 부위별 제작 방식 (명세서 2차 v0.1 §6): 서버 검증·계산과 산출물 생성.
 // 산출물은 ProductForm 도형에서 그대로 만든다(값을 지어내지 않음). 단위 mm.
 
-export const FAB_LABEL: Record<FabMethod, string> = {
-  print_fdm: "3D 프린트(FDM)", print_resin: "레진 3D 프린트", print_flex: "말랑한 3D 프린트(TPU)", resin_cast: "레진 주형", soft_cast: "말랑한 주형(실리콘·우레탄 고무)", pp_sheet: "PP 시트 + 양면테이프",
-  plastic_form: "두꺼운 플라스틱 판(PP 등) 자르고 굽히기", laser_cut: "레이저 커팅", foam_board: "폼보드", fabric_sew: "원단·봉제", off_the_shelf: "기성 케이스", none: "하우징 없음"
-};
-export const FAB_ICON: Record<FabMethod, string> = { print_fdm: "🖨", print_resin: "🖨", print_flex: "🖨", resin_cast: "🧪", soft_cast: "🧪", pp_sheet: "✂️", plastic_form: "🔥", laser_cut: "🔺", foam_board: "📐", fabric_sew: "🧵", off_the_shelf: "🛒", none: "—" };
+export { FAB_LABEL, fabIcon, fabLabel, joinLabel, knownFab } from "./housing-words";
 /** 말랑하거나 휘는 방식. 딱딱한 프린트용 검사(벽·끼움 공차)는 이 부위에 맞지 않아 돌리지 않고, 그렇다고 알린다 */
 export const SOFT_METHODS = new Set<FabMethod>(["print_flex", "soft_cast", "plastic_form", "fabric_sew"]);
 
@@ -34,12 +31,12 @@ export function feasibility(method: FabMethod, profile: MakerProfile | undefined
   if (method === "plastic_form") return (profile?.tools ?? []).some((t) => /열풍기|히팅건|heat ?gun/i.test(t)) ? "yes" : "unknown";
   if (method === "laser_cut") return "needs_service";
   if (method === "resin_cast") return "unknown";
-  return "yes";
+  return knownFab(method) ? "yes" : "unknown";
 }
 
 export type HousingCheck = { problems: string[]; warnings: string[] };
 
-/** 저장 전 검사. problems가 있으면 저장하지 않는다. */
+/** 저장할 때의 검사. problems는 계획이 무엇을 가리키는지 알 수 없는 것(겹친 id, 없는 도형)뿐이고, 나머지는 저장한 뒤 warnings로 알린다. */
 export function checkHousing(plan: Omit<HousingPlan, "totals" | "updatedAt" | "risks"> & { risks?: string[] }, project: LocalProject): HousingCheck {
   const problems: string[] = [], warnings: string[] = [];
   const form = project.productForm;
@@ -50,33 +47,33 @@ export function checkHousing(plan: Omit<HousingPlan, "totals" | "updatedAt" | "r
     if (ids.has(r.id)) problems.push(`부위 id ${r.id}가 중복돼요`); ids.add(r.id);
     for (const i of r.shapeRefs) {
       if (!form?.shape[i]) problems.push(`${r.name}: shapeRefs ${i}번 도형이 완성품 형태에 없어요`);
-      else if (used.has(i)) problems.push(`${i}번 도형(${form.shape[i].name})이 ${used.get(i)}와 ${r.name} 두 부위에 들어 있어요`);
+      else if (used.has(i)) warnings.push(`${i}번 도형(${form.shape[i].name})이 ${used.get(i)}와 ${r.name} 두 부위에 들어 있어요`);
       else used.set(i, r.name);
     }
-    if (r.method !== "none" && !r.material.name.trim()) problems.push(`${r.name}: 재료를 정하세요`);
+    if (r.method !== "none" && !r.material.name.trim()) warnings.push(`${r.name}: 재료를 정하세요`);
     const t = r.material.thicknessMm;
     if (r.method === "print_fdm" || r.method === "print_resin") {
-      if (t == null || t < 1.2) problems.push(`${r.name}: 프린트 벽 두께는 1.2mm 이상이어야 해요 (material.thicknessMm)`);
-      if (r.toleranceMm == null) problems.push(`${r.name}: 끼워 맞춤 공차(toleranceMm, FDM 보통 0.2~0.3mm)를 넣으세요`);
+      if (t == null || t < 1.2) warnings.push(`${r.name}: 프린트 벽 두께는 1.2mm 이상이어야 해요 (material.thicknessMm)`);
+      if (r.toleranceMm == null) warnings.push(`${r.name}: 끼워 맞춤 공차(toleranceMm, FDM 보통 0.2~0.3mm)를 넣으세요`);
       if (!r.process.some((p) => /방향|orientation|서포트|support/i.test(p))) warnings.push(`${r.name}: 출력 방향과 서포트 여부를 process에 적어 주세요`);
     }
-    if (r.method === "pp_sheet" && (t == null || t < 0.3 || t > 1.5)) problems.push(`${r.name}: PP 시트 두께는 0.3~1.5mm 사이로 정하세요 (보통 0.5·0.75·1.0). 더 두꺼운 판을 자르고 열로 굽혀 만들 거면 method를 plastic_form으로 바꿔 주세요.`);
+    if (r.method === "pp_sheet" && (t == null || t < 0.3 || t > 1.5)) warnings.push(`${r.name}: PP 시트 두께는 0.3~1.5mm 사이로 정하세요 (보통 0.5·0.75·1.0). 더 두꺼운 판을 자르고 열로 굽혀 만들 거면 method를 plastic_form으로 바꿔 주세요.`);
     // 말랑한 3D 프린트: 딱딱한 프린트의 벽 두께 하한(1.2mm)을 그대로 지킨다. 끼움 공차는 요구하지 않는다(말랑해서 끼움으로 고정하지 않는다)
     if (r.method === "print_flex") {
-      if (t == null || t < 1.2) problems.push(`${r.name}: 말랑한 프린트도 벽 두께는 1.2mm 이상이어야 해요 (material.thicknessMm). 더 얇고 부드러운 것이 필요하면 원단(fabric_sew)이나 말랑한 주형(soft_cast)을 골라 주세요.`);
+      if (t == null || t < 1.2) warnings.push(`${r.name}: 말랑한 프린트도 벽 두께는 1.2mm 이상이어야 해요 (material.thicknessMm). 더 얇고 부드러운 것이 필요하면 원단(fabric_sew)이나 말랑한 주형(soft_cast)을 골라 주세요.`);
       if (!/\d{2}\s*A|shore|쇼어|경도/i.test(r.material.name)) warnings.push(`${r.name}: 말랑한 정도(경도, 예: TPU 95A·85A)가 재료 이름에 없어요. 숫자가 작을수록 부드럽고 뽑기 어려워요. 아직 모르면 '확인 필요'로 두세요.`);
       warnings.push(`${r.name}: 말랑한 필라멘트(TPU)는 프린터에 따라 뽑지 못하기도 해요. 쓰려는 프린터·메이커스페이스·대행에서 TPU 출력이 되는지 먼저 물어보세요.`);
       warnings.push(`${r.name}: 얼마나 휘는지는 벽 두께와 속 채움에 따라 달라요. 작은 시험 조각을 먼저 뽑아 손으로 눌러 보고 두께를 정하세요.`);
       if (!r.process.some((p) => /방향|orientation|서포트|support/i.test(p))) warnings.push(`${r.name}: 출력 방향과 서포트 여부를 process에 적어 주세요`);
     }
     if (r.method === "soft_cast") {
-      if (t == null) problems.push(`${r.name}: 말랑한 주형은 벽 두께(material.thicknessMm)를 정해야 틀을 만들 수 있어요`);
-      if (r.process.length < 3) problems.push(`${r.name}: 말랑한 주형은 틀 만들기 → 섞어 붓기 → 굳히고 빼기 순서를 process에 3단계 이상 적어 주세요`);
+      if (t == null) warnings.push(`${r.name}: 말랑한 주형은 벽 두께(material.thicknessMm)를 정해야 틀을 만들 수 있어요`);
+      if (r.process.length < 3) warnings.push(`${r.name}: 말랑한 주형은 틀 만들기 → 섞어 붓기 → 굳히고 빼기 순서를 process에 3단계 이상 적어 주세요`);
       warnings.push(`${r.name}: 말랑한 재료는 딱딱한 틀(음각)에 부어서 만들어요. 작업대에서 두 쪽 틀과 밑판 STL을 받을 수 있어요. 달그락이 실제로 뽑아 부어 본 틀은 아니니, 작은 시험 조각으로 먼저 확인하세요. 같이 나오는 다른 STL은 완성 모양(원형)이에요.`);
       warnings.push(`${r.name}: 얇은 벽은 찢어지기 쉬워요. 작은 시험 조각을 먼저 부어 보고 두께를 정하세요.`);
     }
     if (r.method === "plastic_form") {
-      if (t == null || t <= 1.5 || t > 6) problems.push(`${r.name}: 두꺼운 플라스틱 판은 1.5mm 초과 6mm 이하로 정하세요 (material.thicknessMm). 1.5mm 이하면 칼금으로 접는 pp_sheet가 맞아요.`);
+      if (t == null || t <= 1.5 || t > 6) warnings.push(`${r.name}: 두꺼운 플라스틱 판은 1.5mm 초과 6mm 이하로 정하세요 (material.thicknessMm). 1.5mm 이하면 칼금으로 접는 pp_sheet가 맞아요.`);
       if (!r.process.some((p) => /열|데우|굽|heat|bend/i.test(p))) warnings.push(`${r.name}: 어디를 어떻게 데워 굽히는지(열풍기, 굽히는 자리, 대고 굽힐 틀)를 process에 적어 주세요`);
       warnings.push(`${r.name}: 두꺼운 판은 칼금으로 접히지 않아요. 톱·칼로 자르고 열풍기로 데워 굽혀요. 장갑을 끼고 환기하고, 데운 판은 식을 때까지 맨손으로 잡지 않아요.`);
       if (/pp|폴리프로필렌/i.test(r.material.name) && r.join.some((j) => j.method === "glue" || j.method === "tape")) warnings.push(`${r.name}: PP는 접착제·테이프가 잘 붙지 않는 재료예요. 붙는지 자투리로 먼저 해 보고, 안 되면 나사·끈·벨크로·꿰매기로 고정하세요.`);
@@ -85,10 +82,10 @@ export function checkHousing(plan: Omit<HousingPlan, "totals" | "updatedAt" | "r
     if (SOFT_METHODS.has(r.method) && r.join.some((j) => j.method === "screw" || j.method === "heat_insert" || j.method === "snap")) warnings.push(`${r.name}: 말랑하거나 휘는 부위는 나사·열 인서트·끼움 걸쇠가 잘 버티지 못해요. 꿰매기·벨크로·딱딱한 속틀에 고정하는 방법을 함께 보세요.`);
     if (r.method === "soft_cast" && plan.environment.skinContact) warnings.push(`${r.name}: 피부에 닿아요. 제조사가 피부 접촉용이라고 밝힌 재료인지 안전 자료로 확인하세요. 달그락은 그 재료가 피부에 안전한지 판단하지 못해요.`);
     if ((r.method === "print_fdm" || r.method === "print_resin" || r.method === "print_flex") && r.shapeRefs.some((i) => form?.shape[i] && (form.shape[i].primitive === "sphere" || form.shape[i].primitive === "cone"))) warnings.push(`${r.name}: 공·원뿔 모양은 속이 빈 두 쪽 껍데기 STL로 따로 내요(작업대). 가르는 면은 부위의 split으로 바꿀 수 있어요. 한 덩어리 STL은 겉모양 참고용이에요. 두 쪽이 실제로 잘 맞는지는 뽑아 봐야 알아요.`);
-    if ((r.method === "laser_cut" || r.method === "foam_board") && t == null) problems.push(`${r.name}: 판재 두께를 정하세요`);
-    if (r.method === "resin_cast" && r.process.length < 3) problems.push(`${r.name}: 레진 주형은 원형 → 몰드 → 주입·경화 순서를 process에 3단계 이상 적어 주세요`);
+    if ((r.method === "laser_cut" || r.method === "foam_board") && t == null) warnings.push(`${r.name}: 판재 두께를 정하세요`);
+    if (r.method === "resin_cast" && r.process.length < 3) warnings.push(`${r.name}: 레진 주형은 원형 → 몰드 → 주입·경화 순서를 process에 3단계 이상 적어 주세요`);
     // 기성품: 구매 링크가 있거나, 사용자가 매장에서 잰 기록(record_ready_made)이 있어야 한다. 어느 물건인지 모르는 채로 저장하지 않는다
-    if (r.method === "off_the_shelf" && !r.outputs.some((o) => o.kind === "buy_link" && o.url) && !(project.housingChoice?.candidates ?? []).some((c) => c.measuredInnerMm && c.basis === "measured")) problems.push(`${r.name}: 기성 케이스는 구매 링크(outputs buy_link url)나 사용자가 잰 기성품 기록(record_ready_made)이 필요해요`);
+    if (r.method === "off_the_shelf" && !r.outputs.some((o) => o.kind === "buy_link" && o.url) && !(project.housingChoice?.candidates ?? []).some((c) => c.measuredInnerMm && c.basis === "measured")) warnings.push(`${r.name}: 기성 케이스는 구매 링크(outputs buy_link url)나 사용자가 잰 기성품 기록(record_ready_made)이 필요해요`);
     if (r.method === "pp_sheet" && !r.join.some((j) => j.method === "tape" || j.method === "glue" || j.method === "slot")) warnings.push(`${r.name}: PP 시트는 양면테이프·접착·끼움 중 무엇으로 붙일지 join에 적어 주세요`);
     if ((r.method === "print_resin" || r.method === "resin_cast") && plan.environment.skinContact) warnings.push(`${r.name}: 피부에 닿는 레진은 완전 경화(후경화)와 코팅이 필요해요. 덜 굳은 레진은 피부 자극을 일으킬 수 있어요.`);
     for (const j of r.join) if (!plan.regions.some((x) => x.id === j.to) && j.to !== "internal" && j.to !== "base") warnings.push(`${r.name}: 결합 대상 ${j.to}가 부위 id에 없어요`);
@@ -108,8 +105,10 @@ export function checkHousing(plan: Omit<HousingPlan, "totals" | "updatedAt" | "r
     const fits = px - sx / 2 >= b.min[0] + wall + tol && px + sx / 2 <= b.max[0] - wall - tol && py - sy / 2 >= b.min[1] + wall + tol && py + sy / 2 <= b.max[1] - wall - tol && pz >= b.min[2] + wall && pz + sz <= b.max[2] - (holder.method === "none" ? 0 : wall);
     if (!fits) warnings.push(`${part.ref}(${part.label})가 ${holder.name} 안에 벽 ${wall}mm·공차 ${tol}mm를 빼면 들어가지 않을 수 있어요`);
   }
-  const hasBattery = (form?.internals ?? []).some((i) => BATTERY.test(i.ref) || BATTERY.test(i.label)) || (project.build?.blueprint.components ?? []).some((c) => BATTERY.test(c.ref) || BATTERY.test(c.type) || BATTERY.test(c.valueOrModel));
-  if (hasBattery && !plan.regions.some((r) => r.access && (r.access.purpose === "battery" || r.access.purpose === "charging"))) problems.push("배터리가 있어요. 배터리를 갈거나 충전할 곳(access: battery 또는 charging)을 어느 부위에 둘지 정하세요.");
+  const hasBattery = holdsBattery(project);
+  // 전지를 꺼낼 길이 없는 것은 가장 먼저 보인다. 저장은 막지 않고, 안전 확인 목록에도 사람이 눌러야 하는 항목으로 들어간다(lib/safety.ts)
+  if (batteryClosed({ ...project, housing: plan as HousingPlan })) warnings.unshift(BATTERY_CLOSED);
+  warnings.push(...uncheckedWays(plan.regions));
   if (plan.environment.water !== "none" && !plan.regions.some((r) => r.join.some((j) => SEAL.test(j.detail)))) warnings.push(`물(${plan.environment.water})에 닿아요. 결합부에 오링·실리콘·가스켓 같은 실링이 없어요.`);
   if (plan.environment.skinContact && plan.environment.water === "none") warnings.push("피부에 닿는 물건은 땀이 닿아요. 땀이 안으로 스며들 틈(충전 구멍·이음매)을 어떻게 막을지 정하고, environment.water를 splash로 바꿔 주세요.");
   if (plan.environment.skinContact && hasBattery) warnings.push("전지가 몸에 닿는 면 바로 뒤에 오지 않게 하고, 전지와 피부 사이에 한 겹(보드·판·천)을 두세요. 뜨거워지면 바로 벗을 수 있어야 해요.");
@@ -478,13 +477,13 @@ ${h.summary}
 - 합계: ${h.totals.costKRW == null ? "비용 확인 필요" : `${h.totals.costKRW.toLocaleString("ko-KR")}원`} · ${h.totals.timeHours == null ? "시간 확인 필요" : `${h.totals.timeHours}시간`}${h.totals.partial ? " (일부 미정)" : ""}
 - 조립 순서: ${h.assemblyOrder.join(" → ")}
 
-${h.regions.map((r) => `## ${FAB_ICON[r.method]} ${r.name} — ${FAB_LABEL[r.method]}
+${h.regions.map((r) => `## ${fabIcon(r.method)} ${r.name} — ${fabLabel(r.method)}
 
 ${r.role}. ${r.why}
 
 - 재료: ${r.material.name}${r.material.thicknessMm != null ? ` ${r.material.thicknessMm}mm` : ""}${r.material.finish ? ` · 마감 ${r.material.finish}` : ""}
-- 결합: ${r.join.map((j) => `${j.to}와 ${j.method} (${j.detail})`).join(" / ") || "없음"}
-- 공차: ${r.toleranceMm ?? "확인 필요"}mm${r.access ? `\n- 여는 곳: ${r.access.purpose} — ${r.access.how}` : ""}
+- 결합: ${r.join.map((j) => `${j.to}와 ${joinLabel(j.method)} (${j.detail})`).join(" / ") || "없음"}
+- 공차: ${r.toleranceMm ?? "확인 필요"}mm${r.access ? `\n- 여는 곳: ${purposeLabel(r.access.purpose)} — ${r.access.how}` : ""}
 - 직접 할 수 있나: ${{ yes: "예", needs_service: "대행·메이커스페이스 필요", no: "어려움", unknown: "확인 필요" }[r.feasible]}
 - 비용·시간: ${r.costKRW == null ? "확인 필요" : `${r.costKRW.toLocaleString("ko-KR")}원`} · ${r.timeHours ?? "?"}시간
 

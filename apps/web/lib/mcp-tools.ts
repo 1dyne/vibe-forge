@@ -29,7 +29,8 @@ import { buildDevHandoff, projectInstructions, devProfileMissing, emptyDevProfil
 import type { PublicUser } from "./users";
 import { withHardwareLead, AGENTS as AGENT_DEFS, TOOL_OPTIONS, emptyProfile, intakeMissing, transition, workflowFor } from "./workflow";
 import { workbenchItems } from "./workbench";
-import { checkHousing, finalizeHousing, FAB_LABEL } from "./housing";
+import { checkHousing, finalizeHousing } from "./housing";
+import { fabLabel } from "./housing-words";
 import { checkPower, computePower, powerKind, suggestedLoads, type PowerInput } from "./power";
 import { currentSafety, mergeSafety, pendingSafety, requiredSafety } from "./safety";
 import { snapshot, FIELD_LABEL } from "./history";
@@ -325,9 +326,9 @@ ${HOUSING_FLOW_GUIDE}
 - 몸에 차거나 휘어야 하는 부위는 딱딱한 프린트(print_fdm)로 적지 않는다. 말랑한 TPU 프린트(print_flex, 벽 1.2mm 이상·경도는 재료 이름에), 실리콘·우레탄 고무 주형(soft_cast, 벽 두께와 3단계 이상의 순서), 1.5mm보다 두꺼운 PP 등 플라스틱 판을 자르고 열로 굽히기(plastic_form, 1.5 초과 6mm 이하), 원단·밴드·벨크로(fabric_sew, join의 sew·velcro) 가운데 고른다. 말랑한 부위는 딱딱한 프린트용 검사(벽·끼움 공차)를 돌리지 않고 "확인하지 못한 것"으로 남으며, 서버가 만들지 못하는 파일(옷본)과 값이 빠져 만들지 못한 파일(기울기 없는 딱딱한 레진의 틀, 반지름 없는 둥근 모서리 전개도)은 outputs에 "아직 없는 파일"과 이유로 적힌다. 사용자에게 그대로 말하고 시험 조각을 먼저 만들게 한다. 금형에 찍는 PP(사출)는 개인 제작이 어려워 대행 견적이라고 말한다.
 - 몸에 닿으면 environment.skinContact를 true로, 땀이 닿으면 water를 splash 이상으로 넣는다. 재료가 피부에 안전한지는 판단하지 않고 제조사 안전 자료를 확인하게 한다.
 - 체크리스트의 3D 프린터 접근성·보유 도구·예산을 보고 고른다. 프린터가 없으면 기성품(다이소 같은 매장의 통·필통·파우치)·PP·폼보드를 먼저 제안하고, 프린트는 대행 비용을 원으로 넣는다.
-- 기성 케이스(off_the_shelf)는 구매 링크(outputs buy_link url)나 사용자가 잰 기성품 기록(record_ready_made, basis=measured)이 있어야 저장된다. 구멍 자리와 크기는 housingStatus.openings 값을 쓴다.
+- 기성 케이스(off_the_shelf)는 구매 링크(outputs buy_link url)나 사용자가 잰 기성품 기록(record_ready_made, basis=measured)이 있어야 한다(없으면 고칠 것으로 남는다). 구멍 자리와 크기는 housingStatus.openings 값을 쓴다.
 - 부위마다 재료·두께, 결합(나사·인서트·끼움·자석·테이프·접착), 공차, 여는 곳(배터리·충전 단자), 만드는 순서(프린트면 출력 방향·서포트), 비용(원)·시간을 넣는다. 모르는 값은 null.
-- 물·피부·아이·열 환경을 environment에 넣으면 서버가 실링·경화·삼킴·통풍 위험을 붙인다. 배터리가 있으면 여는 곳 없이는 저장되지 않는다.
+- 물·피부·아이·열 환경을 environment에 넣으면 서버가 실링·경화·삼킴·통풍 위험을 붙인다. 배터리가 있는데 여는 곳이 없으면 안전 확인에 올라가 사람이 눌러야 한다.
 - 서버가 만들어 작업대에 두는 파일: STL(프린트), 속 빈 두 쪽 껍데기 STL(공·원뿔이 있거나 split을 정한 프린트 부위), PP 1:1 전개도 SVG와 PDF(얇은 시트와 두꺼운 판을 다르게 그린다. 부위의 unfold로 각진 상자·둥근 모서리 상자·감는 통·띠·따로 떨어진 뚜껑을 고른다), 판 재단 SVG, 주형 계획과 두 쪽 틀·밑판(속심) STL(붓는 구멍·공기 구멍·맞춤 핀 포함). 서보가 들거나 자기 자신과 잇는 이음(join.to가 같은 부위)이 있는 몸체는 가장 큰 도형이 상자이면 서버가 두 쪽, 두 쪽을 잇는 나사 구멍, 서보 자리와 귀의 나사 구멍, 날개 홈, 선 구멍, 위아래 부위를 잇는 나사 기둥까지 낸 조각 STL을 만든다. 낼 수 없는 것과 들어가지 않는 부품은 설계 검사에 나오니 빌드 시작 전에 형태나 하우징을 고쳐 다시 저장한다. 저장한 뒤 get_housing_files로 만들어 본 결과(조각 크기, 메시 검사, 속 빈 모양으로 잰 부을 양)와 사람이 정해야 하는 값을 읽는다.
 - 값을 지어내지 않는다. 빼기 기울기(mold.draftDeg)는 달그락에 정해 둔 값이 없다. 둥근 모서리 반지름(unfold.cornerRadiusMm), 끼움 여유도 사용자가 정한 값만 넣는다. 모르면 비워 두면 서버가 "사람에게 물어 정할 것"으로 남긴다.
 - 이 파일들은 달그락이 실제로 뽑거나 부어 확인한 것이 아니다. 작은 시험 조각을 먼저 만들게 한다.
@@ -864,16 +865,17 @@ const ProductFormSchema = z.object({
   if (form.partsOnly && form.internals.length < 1) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["internals"], message: "부품만 보여 주려면 안 부품(internals)을 하나 이상 넣어 주세요" });
 });
 
-const FAB = z.enum(["print_fdm", "print_resin", "print_flex", "resin_cast", "soft_cast", "pp_sheet", "plastic_form", "laser_cut", "foam_board", "fabric_sew", "off_the_shelf", "none"]);
+// 아는 이름이면 만드는 기능과 검사가 따라오고, 모르는 이름은 적힌 그대로 저장한다(검사하지 않음)
+const Way = z.string().trim().min(1).max(40);
 const HousingSchema = z.object({
   summary: z.string().min(1).max(800),
   regions: z.array(z.object({
     id: z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/), name: z.string().min(1).max(40), role: z.string().min(1).max(200),
-    shapeRefs: z.array(z.number().int().min(0).max(MAX_SHAPES - 1)).max(MAX_SHAPES), method: FAB, why: z.string().min(1).max(400),
+    shapeRefs: z.array(z.number().int().min(0).max(MAX_SHAPES - 1)).max(MAX_SHAPES), method: Way, why: z.string().min(1).max(400),
     material: z.object({ name: z.string().max(80), thicknessMm: z.number().min(0.1).max(30).nullable(), color: z.string().max(40).optional(), finish: z.string().max(80).optional() }).strict(),
-    join: z.array(z.object({ to: z.string().min(1).max(24), method: z.enum(["screw", "heat_insert", "snap", "magnet", "tape", "glue", "slot", "sew", "velcro"]), detail: z.string().min(1).max(200) }).strict()).max(8),
+    join: z.array(z.object({ to: z.string().min(1).max(24), method: Way, detail: z.string().min(1).max(200) }).strict()).max(8),
     toleranceMm: z.number().min(0).max(3).nullable(),
-    access: z.object({ purpose: z.enum(["battery", "charging", "button", "debug", "none"]), how: z.string().min(1).max(200) }).strict().optional(),
+    access: z.object({ purpose: Way, how: z.string().min(1).max(200) }).strict().optional(),
     // 올린 파일(upload) 줄은 서버가 붙인다(link_shape_upload). get_project에서 읽은 것을 그대로 돌려보내도 거절하지 않고 뺀다
     outputs: z.preprocess((v) => (Array.isArray(v) ? v.filter((o) => (o as { kind?: unknown } | null)?.kind !== "upload") : v), z.array(z.object({ kind: z.enum(["stl", "scad", "dxf_unfold", "pdf_unfold", "svg_cut", "pattern_pdf", "mold_plan", "mold_stl", "shell_stl", "buy_link"]), status: z.enum(["ready", "todo", "unknown"]), note: z.string().max(200), url: z.string().url().max(500).optional() }).strict()).max(8)),
     process: z.array(z.string().min(1).max(300)).min(1).max(12),
@@ -1590,18 +1592,18 @@ TOOLS.push(
   },
   {
     name: "set_housing_plan", title: "하우징 제작 계획 (부위별 제작 방식)",
-    description: "먼저 세 갈래 비교(set_housing_options)를 사용자에게 보여 주고 고른 뒤에 부른다. 방식은 형태의 몸의 느낌(bodyFeel)에서 출발하고, 어긋나면 서버가 경고한다. 이미 계획이 있는데 부위의 방식을 바꾸면 서버가 형태에 '다시 확인 필요'와 이유(벽 두께·결합 방법·크기 부족)를 붙인다. 기성 케이스(off_the_shelf)는 구매 링크나 사용자가 잰 기성품 기록(record_ready_made)이 있어야 한다. 완성품 형태(set_product_form)의 도형들을 부위로 나누고, 부위마다 무엇으로 어떻게 만들지 정한다: 3D 프린트(FDM/레진), 레진 주형, PP 시트+양면테이프, 레이저 커팅, 폼보드, 원단, 기성 케이스. 부위마다 재료·두께, 결합(나사·인서트·끼움·자석·테이프·접착), 공차, 여는 곳(배터리·충전), 만드는 순서, 비용(원)·시간을 넣는다. ME 달그락과 ID 달그락이 맡는다. 서버가 사용자 도구로 직접 할 수 있는지(feasible)와 합계를 다시 계산하고, 프린트 부위는 STL(공·원뿔이 있거나 split을 정하면 속 빈 두 쪽 껍데기 STL도), PP 시트와 두꺼운 PP 판은 1:1 전개도 SVG·PDF, 레이저·폼보드는 판 재단 SVG, 주형(레진·말랑한 재료)은 주형 계획과 두 쪽 틀·밑판 STL을 작업대에서 내려받게 만든다. 값이 빠져 만들지 못한 파일은 outputs에 todo와 이유로 남는다. 저장한 뒤 get_housing_files로 만들어 본 결과와 사람이 정해야 하는 값을 읽는다. 배터리가 있으면 여는 곳이 꼭 있어야 저장된다. 사용자 체크리스트의 3D 프린터 접근성을 보고 방식을 고른다.",
+    description: "먼저 세 갈래 비교(set_housing_options)를 사용자에게 보여 주고 고른 뒤에 부른다. 방식은 형태의 몸의 느낌(bodyFeel)에서 출발하고, 어긋나면 서버가 경고한다. 이미 계획이 있는데 부위의 방식을 바꾸면 서버가 형태에 '다시 확인 필요'와 이유(벽 두께·결합 방법·크기 부족)를 붙인다. 기성 케이스(off_the_shelf)에 구매 링크나 사용자가 잰 기성품 기록(record_ready_made)이 없으면 알린다. 완성품 형태(set_product_form)의 도형들을 부위로 나누고, 부위마다 무엇으로 어떻게 만들지 정한다: 3D 프린트(FDM/레진), 레진 주형, PP 시트+양면테이프, 레이저 커팅, 폼보드, 원단, 기성 케이스. 부위마다 재료·두께, 결합(나사·인서트·끼움·자석·테이프·접착), 공차, 여는 곳(배터리·충전), 만드는 순서, 비용(원)·시간을 넣는다. ME 달그락과 ID 달그락이 맡는다. 서버가 사용자 도구로 직접 할 수 있는지(feasible)와 합계를 다시 계산하고, 프린트 부위는 STL(공·원뿔이 있거나 split을 정하면 속 빈 두 쪽 껍데기 STL도), PP 시트와 두꺼운 PP 판은 1:1 전개도 SVG·PDF, 레이저·폼보드는 판 재단 SVG, 주형(레진·말랑한 재료)은 주형 계획과 두 쪽 틀·밑판 STL을 작업대에서 내려받게 만든다. 값이 빠져 만들지 못한 파일은 outputs에 todo와 이유로 남는다. 저장한 뒤 get_housing_files로 만들어 본 결과와 사람이 정해야 하는 값을 읽는다. 저장을 막지 않고 고칠 것을 알려 주니 읽고 고친다. 배터리가 있는데 여는 곳이 없으면 안전 확인에 올라간다. 사용자 체크리스트의 3D 프린터 접근성을 보고 방식을 고른다.",
     inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "plan"], properties: { projectId, plan: { type: "object", required: ["summary", "regions", "environment", "assemblyOrder"], properties: {
       summary: { type: "string", description: "하우징을 어떻게 나눠 무엇으로 만드는지 한 문단" },
       regions: { type: "array", minItems: 1, items: { type: "object", required: ["id", "name", "role", "shapeRefs", "method", "why", "material", "join", "toleranceMm", "outputs", "process", "costKRW", "timeHours"], properties: {
         id: { type: "string", description: "영문 소문자 id (예: body, lid, grip)" }, name: { type: "string", description: "보이는 이름 (예: 본체, 덮개)" }, role: { type: "string" },
         shapeRefs: { type: "array", items: { type: "integer" }, description: "productForm.shape 인덱스 (0부터). 한 도형은 한 부위에만" },
-        method: { type: "string", enum: ["print_fdm", "print_resin", "print_flex", "resin_cast", "soft_cast", "pp_sheet", "plastic_form", "laser_cut", "foam_board", "fabric_sew", "off_the_shelf", "none"], description: "print_flex=말랑한 TPU 프린트, soft_cast=실리콘·우레탄 고무를 틀에 부어 만드는 말랑한 부품, plastic_form=1.5mm보다 두꺼운 PP 등 플라스틱 판을 자르고 열로 굽힘. 몸에 차거나 휘어야 하는 부위는 이 셋이나 fabric_sew로" },
+        method: { type: "string", description: "print_fdm|print_resin|print_flex|resin_cast|soft_cast|pp_sheet|plastic_form|laser_cut|foam_board|fabric_sew|off_the_shelf|none, 또는 다른 방식의 이름(cnc, sheet_metal …). 다른 이름은 저장되지만 검사하지 않음으로 보인다. print_flex=말랑한 TPU 프린트, soft_cast=실리콘·우레탄 고무를 틀에 부어 만드는 말랑한 부품, plastic_form=1.5mm보다 두꺼운 PP 등 플라스틱 판을 자르고 열로 굽힘. 몸에 차거나 휘어야 하는 부위는 이 셋이나 fabric_sew로" },
         why: { type: "string", description: "왜 이 방식인지 (도구·예산·내구·외관)" },
         material: { type: "object", required: ["name", "thicknessMm"], properties: { name: { type: "string", description: "PLA, PETG, PP, 아크릴, MDF, 에폭시 레진 등" }, thicknessMm: { type: ["number", "null"], description: "벽·판 두께 mm. 프린트(말랑한 프린트 포함) 1.2 이상, PP 시트 0.3~1.5, 두꺼운 플라스틱 판(plastic_form) 1.5 초과 6 이하, 말랑한 주형은 꼭 넣기" }, color: { type: "string" }, finish: { type: "string" } } },
-        join: { type: "array", items: { type: "object", required: ["to", "method", "detail"], properties: { to: { type: "string", description: "다른 부위 id 또는 internal(내부 부품)/base" }, method: { type: "string", enum: ["screw", "heat_insert", "snap", "magnet", "tape", "glue", "slot", "sew", "velcro"] }, detail: { type: "string", description: "예: M2×6 나사 4개, 모서리 보스 / 실리콘 가스켓" } } } },
+        join: { type: "array", items: { type: "object", required: ["to", "method", "detail"], properties: { to: { type: "string", description: "다른 부위 id 또는 internal(내부 부품)/base" }, method: { type: "string", description: "screw|heat_insert|snap|magnet|tape|glue|slot|sew|velcro, 또는 다른 방법의 이름(hinge, press_fit, zip_tie …)" }, detail: { type: "string", description: "예: M2×6 나사 4개, 모서리 보스 / 실리콘 가스켓" } } } },
         toleranceMm: { type: ["number", "null"], description: "끼워 맞춤 공차 (FDM 0.2~0.3)" },
-        access: { type: "object", required: ["purpose", "how"], properties: { purpose: { type: "string", enum: ["battery", "charging", "button", "debug", "none"] }, how: { type: "string" } } },
+        access: { type: "object", required: ["purpose", "how"], properties: { purpose: { type: "string", description: "battery|charging|button|debug|none, 또는 여는 까닭" }, how: { type: "string" } } },
         unfold: { type: "object", description: "전개도(pp_sheet·plastic_form)를 어떤 모양으로 펼지. 비우면 도형에서 고른다(상자는 box, 원기둥은 wrap)", properties: { style: { type: "string", enum: ["box", "rounded_box", "wrap", "band"], description: "box=각진 상자, rounded_box=모서리가 둥근 상자(cornerRadiusMm 필요), wrap=둥글게 감는 통, band=바닥·뚜껑 없는 띠(손목 띠 등)" }, lid: { type: "string", enum: ["attached", "separate", "none"], description: "attached=뒤 벽에 붙은 뚜껑, separate=따로 떨어진 뚜껑(테두리 띠 포함), none=뚜껑 없음" }, cornerRadiusMm: { type: ["number", "null"], description: "둥근 모서리의 반지름 mm. 사용자가 정한 값만. 모르면 null(서버가 묻는 자리로 남긴다)" } } },
         mold: { type: "object", description: "주형 틀(resin_cast·soft_cast)의 값. 사용자가 정한 값만 넣는다", properties: { draftDeg: { type: ["number", "null"], description: "속심의 빼기 기울기(도, 0~15). 달그락에 정해 둔 값이 없다. 재료 설명서나 해 본 사람에게서 받은 값만. 모르면 null" }, marginMm: { type: ["number", "null"], description: "틀 벽 여유 mm (8~40). 비우면 10" } } },
         split: { type: "object", required: ["axis"], description: "프린트 부위를 속 빈 두 쪽 껍데기로 낼 때 가르는 면. 공·원뿔이 있으면 비워도 서버가 가장 넓게 열리는 면을 고른다", properties: { axis: { type: "string", enum: ["x", "y", "z"], description: "x=왼쪽·오른쪽, y=앞·뒤, z=아래·위로 가른다" }, atMm: { type: ["number", "null"], description: "가르는 자리(완성품 형태의 좌표 mm). 비우면 가운데" } } },
@@ -1632,10 +1634,10 @@ TOOLS.push(
         snapshot(p, "housing", "set_housing_plan", "하우징 바꾸기 전");
         p.housing = saved;
         if (formRecheck && p.productForm) p.productForm = { ...p.productForm, recheck: formRecheck };
-        if (p.buildPlan) p.buildPlan.fabrication = { needs3DPrint: saved.regions.some((r) => r.method === "print_fdm" || r.method === "print_resin" || r.method === "print_flex" || r.method === "resin_cast" || r.method === "soft_cast"), plan: saved.regions.map((r) => `${r.name}: ${FAB_LABEL[r.method]}`).join(" / ") };
-        const text = `하우징 제작 계획을 정했어요. ${saved.summary}\n${saved.regions.map((r) => `· ${r.name}: ${FAB_LABEL[r.method]} (${r.material.name}${r.material.thicknessMm != null ? ` ${r.material.thicknessMm}mm` : ""})`).join("\n")}\n작업대의 '하우징'에서 부위별 파일(STL·전개도·재단)을 내려받을 수 있어요.${saved.risks.length ? `\n확인할 것: ${saved.risks.slice(0, 3).join(" / ").replace(/process에/g, "만드는 순서에")}` : ""}`;
+        if (p.buildPlan) p.buildPlan.fabrication = { needs3DPrint: saved.regions.some((r) => r.method === "print_fdm" || r.method === "print_resin" || r.method === "print_flex" || r.method === "resin_cast" || r.method === "soft_cast"), plan: saved.regions.map((r) => `${r.name}: ${fabLabel(r.method)}`).join(" / ") };
+        const text = `하우징 제작 계획을 정했어요. ${saved.summary}\n${saved.regions.map((r) => `· ${r.name}: ${fabLabel(r.method)} (${r.material.name}${r.material.thicknessMm != null ? ` ${r.material.thicknessMm}mm` : ""})`).join("\n")}\n작업대의 '하우징'에서 부위별 파일(STL·전개도·재단)을 내려받을 수 있어요.${saved.risks.length ? `\n확인할 것: ${saved.risks.slice(0, 3).join(" / ").replace(/process에/g, "만드는 순서에")}` : ""}`;
         p.messages.push({ id: randomUUID(), role: "assistant", agent: "me", channel: w.phase === "workshop" && w.activeAgents.includes("me") ? "me" : "main", text, createdAt: saved.updatedAt, shared: true });
-        w.sharedUpdates.push({ id: randomUUID(), agent: "me", text: `하우징: ${saved.regions.map((r) => `${r.name}=${FAB_LABEL[r.method]}`).join(" · ")}`, createdAt: saved.updatedAt });
+        w.sharedUpdates.push({ id: randomUUID(), agent: "me", text: `하우징: ${saved.regions.map((r) => `${r.name}=${fabLabel(r.method)}`).join(" · ")}`, createdAt: saved.updatedAt });
         p.workflow = w;
       });
       const notes = [
@@ -1643,7 +1645,7 @@ TOOLS.push(
         saved.recheck ? `하우징에 다시 확인할 것이 남아 있어요:\n${saved.recheck.reasons.map((r) => `- ${r.message}`).join("\n")}` : "",
         !project.housingChoice?.options.length && !project.referenceBuild?.applied ? "세 갈래 비교(set_housing_options)가 아직 없어요. 기성품 / 손으로 만들기 / 3D 프린트·주형을 비용·시간·도구와 함께 저장해 사용자에게 보여 주세요." : ""
       ].filter(Boolean);
-      return stored(updated, context, `하우징 계획을 저장했어요.${warnings.length ? ` 확인 필요: ${warnings.slice(0, 5).join(" / ")}` : ""}${notes.length ? `\n\n${notes.join("\n\n")}` : ""}${designNote(updated, ["print", "tolerance"])}`);
+      return stored(updated, context, `하우징 계획을 저장했어요.${warnings.length ? ` 확인 필요: ${warnings.slice(0, 12).join(" / ")}` : ""}${notes.length ? `\n\n${notes.join("\n\n")}` : ""}${designNote(updated, ["print", "tolerance"])}`);
     }
   },
   {

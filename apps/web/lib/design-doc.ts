@@ -1,3 +1,4 @@
+import { pathLabel } from "./housing-words";
 import { plannedPrintHours } from "./print-time";
 import { fixTyposDeep } from "./typos";
 import { analysisCard, analysisCarriers, type AnalysisCard } from "./analysis-card";
@@ -55,7 +56,6 @@ const won = (value: number | null | undefined) => value == null ? "아직 몰라
 const host = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 const PURPOSE = { personal: "내가 쓰려고", gift: "선물하려고", sell: "팔려고", lecture: "수업·강연용" } as const;
 const BODY_FEEL = { rigid: "딱딱함", soft: "말랑함", fabric: "천·밴드", ready_made: "기성품에 넣기", undecided: "아직 모름" } as const;
-const HOUSING_PATH = { ready_made: "기성품에 넣기", hand_made: "손으로 만들기", print_cast: "3D 프린트·주형" } as const;
 const VERDICT = { within: "예산 안", tight: "예산 빠듯함", over: "예산보다 많아요", unknown: "예산 미정" } as const;
 const POWER_KIND: Record<string, string> = { usb: "USB 전원", battery: "전지", adapter: "어댑터" };
 const FEASIBILITY = { likely: "맞출 수 있어요", stretch: "빠듯해요", unlikely: "어려워요", unknown: "아직 몰라요" } as const;
@@ -170,8 +170,8 @@ function designDocRaw(project: LocalProject | null | undefined): DocSection[] {
       if (form?.bodyFeel) facts.push({ label: "몸의 느낌", value: BODY_FEEL[form.bodyFeel], ...(form.bodyFeel === "undecided" ? { flag: "unknown" as const } : {}) });
       if (form?.material) facts.push({ label: "재료", value: form.material });
       const choice = p.housingChoice;
-      if (choice?.chosen) facts.push({ label: "하우징 방식", value: HOUSING_PATH[choice.chosen] });
-      else if (choice?.recommended) facts.push({ label: "하우징 방식", value: `아직 안 골랐어요 (추천: ${HOUSING_PATH[choice.recommended]})`, flag: "unknown" });
+      if (choice?.chosen) facts.push({ label: "하우징 방식", value: pathLabel({ path: choice.chosen, label: choice.options.find((o) => o.path === choice.chosen)?.label }) });
+      else if (choice?.recommended) facts.push({ label: "하우징 방식", value: `아직 안 골랐어요 (추천: ${pathLabel({ path: choice.recommended, label: choice.options.find((o) => o.path === choice.recommended)?.label })})`, flag: "unknown" });
       const housing = p.housing;
       if (housing) {
         facts.push({ label: "하우징 부위", value: `${housing.regions.length}곳` });

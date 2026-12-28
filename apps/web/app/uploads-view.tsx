@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { LocalProject } from "../lib/project-types";
 import { footprint } from "../lib/form-check";
-import { FAB_LABEL } from "../lib/housing";
+import { fabLabel } from "../lib/housing-words";
 import { uploadFit } from "../lib/uploads/fit";
 import { HOLLOW_LABEL, hollowGuide, hollowedLines } from "../lib/uploads/hollow";
 import { printToleranceOf, proposeSplit } from "../lib/housing-make";
@@ -99,7 +99,7 @@ function UploadCard({ project, upload: u, busy, onPatch, onProject, onDelete, ta
     {u.skipped.length > 0 && <details><summary>하지 못한 검사 {u.skipped.length}개</summary><ul>{u.skipped.map((s, i) => <li key={i}>{s}</li>)}</ul></details>}
     <div className="upload-link">
       <label>이 파일로 만들 하우징 부위<select value={u.regionId ?? ""} disabled={busy || regions.length === 0} onChange={(e) => onPatch(u, { regionId: e.target.value || null }, "부위에 잇고 있어요")}>
-        <option value="">잇지 않음</option>{regions.map((r) => <option key={r.id} value={r.id}>{r.name} · {FAB_LABEL[r.method]}</option>)}</select></label>
+        <option value="">잇지 않음</option>{regions.map((r) => <option key={r.id} value={r.id}>{r.name} · {fabLabel(r.method)}</option>)}</select></label>
       {regions.length === 0 && <small className="muted">하우징 부위가 아직 없어요. {talk}에 "올린 외형 파일로 하우징을 정해 줘"라고 말해 주세요.</small>}
       {u.regionId && <small className="muted">이 부위는 달그락이 만든 도형 대신 올린 파일을 제작 파일로 써요.</small>}
       {shapeFiles.length > 0 && <label>원작의 어느 파일인가요<select value={u.originFileId ?? ""} disabled={busy} onChange={(e) => onPatch(u, { originFileId: e.target.value || null }, "적고 있어요")}><option value="">원작 파일이 아니에요</option>{shapeFiles.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>}

@@ -7,7 +7,8 @@ import { josa } from "../josa";
 import { polite, rename } from "../polite";
 import { isLoadCell, mountLines } from "../parts/loadcell";
 import { carryDiff, type CarryDiff } from "../carry-over";
-import type { CircuitComponent, CircuitNet, HousingRegion, JoinMethod, LocalProject } from "../project-types";
+import type { CircuitComponent, CircuitNet, HousingRegion, JoinMethod, KnownJoin, LocalProject } from "../project-types";
+import { joinLabel, knownJoin } from "../housing-words";
 import { isWearable } from "../scope";
 import { minutesText, pieceCount } from "./print-estimate";
 import { computerPlan, dropCaseColors, fanLines, fixComputerOrder, helperTryHowTo, heatsinkLine, howToFor, partsFor, roleOfGuideStep, roleText, scrubRefs, type ComputerPlan } from "./computer";
@@ -869,10 +870,12 @@ function shortRows(project: P, s: GuideStep, plan: BreadPlan): Partial<GuideStep
 }
 
 const toward = (w: string) => (w === "위" || w === "아래" || w === "뒤" ? `${w}로` : /쪽$|앞$/.test(w) ? `${w}으로` : `${w}로`);
-const JOIN_KO: Record<JoinMethod, string> = { screw: "나사로 고정해요", heat_insert: "열 인서트로 고정해요", snap: "딸깍 끼워요", magnet: "자석으로 붙여요", tape: "양면테이프로 붙여요", glue: "접착제로 붙여요", slot: "홈에 끼워요", sew: "바느질해요", velcro: "벨크로로 붙여요" };
-const CLOSE_KO: Partial<Record<JoinMethod, string>> = { screw: "나사로 닫아요", heat_insert: "나사로 닫아요", glue: "접착제로 붙여요", tape: "양면테이프로 붙여요", snap: "딸깍 소리가 날 때까지 눌러요", magnet: "자석으로 붙여요" };
-const JOIN_TOOLS: Partial<Record<JoinMethod, string[]>> = { screw: ["드라이버"], heat_insert: ["인두"], glue: ["접착제"], tape: ["양면테이프"], sew: ["바늘", "실"] };
-const JOIN_MINUTES: Record<JoinMethod, number> = { screw: 4, heat_insert: 6, snap: 2, magnet: 3, tape: 3, glue: 5, slot: 2, sew: 15, velcro: 3 };
+const JOIN_WORDS: Record<KnownJoin, string> = { screw: "나사로 고정해요", heat_insert: "열 인서트로 고정해요", snap: "딸깍 끼워요", magnet: "자석으로 붙여요", tape: "양면테이프로 붙여요", glue: "접착제로 붙여요", slot: "홈에 끼워요", sew: "바느질해요", velcro: "벨크로로 붙여요" };
+/** 모르는 결합(경첩, 케이블 타이 …)은 적힌 이름 그대로 말한다 */
+const joinKo = (m: JoinMethod) => (knownJoin(m) ? JOIN_WORDS[m] : `${joinLabel(m)} 방식으로 고정해요`);
+const CLOSE_KO: Partial<Record<string, string>> = { screw: "나사로 닫아요", heat_insert: "나사로 닫아요", glue: "접착제로 붙여요", tape: "양면테이프로 붙여요", snap: "딸깍 소리가 날 때까지 눌러요", magnet: "자석으로 붙여요" };
+const JOIN_TOOLS: Partial<Record<string, string[]>> = { screw: ["드라이버"], heat_insert: ["인두"], glue: ["접착제"], tape: ["양면테이프"], sew: ["바늘", "실"] };
+const JOIN_MINUTES: Record<string, number> = { screw: 4, heat_insert: 6, snap: 2, magnet: 3, tape: 3, glue: 5, slot: 2, sew: 15, velcro: 3 };
 const IRREVERSIBLE = new Set<JoinMethod>(["tape", "glue", "heat_insert"]);
 
 /** 출력을 거는 단계(기계 줄)와 첫 층 확인 */
@@ -1018,7 +1021,7 @@ function housingSteps(project: P, jobs: PrintJob[], hasElectronics: boolean, pri
   const halves = (detail: string) => (/앞\s?뒤|앞판|뒤판|뒷판/.test(detail) ? "앞쪽과 뒤쪽을" : /위\s?아래|윗|아랫/.test(detail) ? "위쪽과 아래쪽을" : "두 쪽을");
   /** 맞대어 닫는 일은 첫 문장이 말했다: 설명에서는 나사의 크기와 수만 덧붙인다 */
   const screwCount = (join: HousingRegion["join"][number]) => { const m = join.method === "screw" && join.to !== "internal" ? /(M\d\S*\s+)?(태핑\s+)?나사\s*\d+개/.exec(join.detail ?? "") : null; return m ? `${josa(m[0].trim(), "을를")} 써요.` : null; };
-  const joinLine = (region: HousingRegion, join: HousingRegion["join"][number], inner: ReturnType<typeof joinTargets> | null) => (join.to === region.id ? `${region.name}의 ${halves(join.detail ?? "")} 맞대고 ${CLOSE_KO[join.method] ?? "닫아요"}.` : inner?.horn ? `${josa(region.name, "을를")} ${inner.names.join(", ")}의 흰 날개에 ${JOIN_KO[join.method]}.` : inner?.names.length ? `${josa(inner.names.join(", "), "을를")} ${region.name} 안쪽 제자리에 ${JOIN_KO[join.method]}.` : join.to === "internal" ? `${josa(region.name, "을를")} 안쪽 부품에 ${JOIN_KO[join.method]}.` : `${josa(region.name, "을를")} ${nameOf(join.to)}에 ${JOIN_KO[join.method]}.`);
+  const joinLine = (region: HousingRegion, join: HousingRegion["join"][number], inner: ReturnType<typeof joinTargets> | null) => (join.to === region.id ? `${region.name}의 ${halves(join.detail ?? "")} 맞대고 ${CLOSE_KO[join.method] ?? (knownJoin(join.method) ? "닫아요" : joinKo(join.method))}.` : inner?.horn ? `${josa(region.name, "을를")} ${inner.names.join(", ")}의 흰 날개에 ${joinKo(join.method)}.` : inner?.names.length ? `${josa(inner.names.join(", "), "을를")} ${region.name} 안쪽 제자리에 ${joinKo(join.method)}.` : join.to === "internal" ? `${josa(region.name, "을를")} 안쪽 부품에 ${joinKo(join.method)}.` : `${josa(region.name, "을를")} ${nameOf(join.to)}에 ${joinKo(join.method)}.`);
   const layout = bodyLayout(project), made = bodyShape(project as LocalProject), whole = project as LocalProject;
   // 한 덩어리로 나오는 부위에서는 앞쪽·뒤쪽 조각을 말하지 않는다
   for (const p of layout?.parts.values() ?? []) { const r = plan.regions.find((x) => x.id === p.region)!; if (!halvesOf(whole, layout, r)) delete p.half; }
@@ -1153,12 +1156,12 @@ function housingSteps(project: P, jobs: PrintJob[], hasElectronics: boolean, pri
           if (hang.length) { lines.push(`${hang.map((n) => n.name).join("과 ").replace(/([가-힣])과 /g, (_x, c: string) => `${josa(c, "과와")} `)}에 꽂을 선 ${hang.reduce((n, x) => n + leads.get(x.ref)!.length, 0)}가닥은 통 밖으로 걸쳐 둬요. 다음에 쓸 거예요.`); views.push({ do: "loose", leads: hang.flatMap((n) => leads.get(n.ref)!) }); }
           return { lines, views, mistake: weight ? "덮개 테이프에 빈틈이 있으면 쇠가 보드에 닿아 합선이 나요." : "한 번 붙이면 떼기 어려워요. 대 본 자리에 그대로 붙여요." };
         }
-        if (self && halves2) { const way = layout.way(region.id).filter((o) => o.in.length)[0]?.name, noScrew = !!bolt && ours && !file?.seamScrews.length; return { lines: [`${region.name}의 ${HALF_WORD[halves2[1]]}을 ${HALF_WORD[halves2[0]]}에 맞대요. ${way ? `선은 ${way}으로 빼고, ` : ""}사이에 선이 끼지 않게 봐요.`, ...(noScrew ? ["맞닿는 줄을 따라 양면테이프로 붙여요."] : bolt ? [bolt] : [`맞댄 뒤 ${CLOSE_KO[join.method] ?? "닫아요"}.`])], views: [{ do: "close" }, { do: "bolt", ...(noScrew ? { tape: true as const } : n ? { screws: Number(n) } : {}) }], ...(noScrew ? taped : {}) }; }
+        if (self && halves2) { const way = layout.way(region.id).filter((o) => o.in.length)[0]?.name, noScrew = !!bolt && ours && !file?.seamScrews.length; return { lines: [`${region.name}의 ${HALF_WORD[halves2[1]]}을 ${HALF_WORD[halves2[0]]}에 맞대요. ${way ? `선은 ${way}으로 빼고, ` : ""}사이에 선이 끼지 않게 봐요.`, ...(noScrew ? ["맞닿는 줄을 따라 양면테이프로 붙여요."] : bolt ? [bolt] : [`맞댄 뒤 ${CLOSE_KO[join.method] ?? (knownJoin(join.method) ? "닫아요" : joinKo(join.method))}.`])], views: [{ do: "close" }, { do: "bolt", ...(noScrew ? { tape: true as const } : n ? { screws: Number(n) } : {}) }], ...(noScrew ? taped : {}) }; }
         const other = todo.find((r) => r.id === join.to);
         if (other && other !== region && layout.box(region.id) && layout.box(other.id)) {
           const noScrew = !!bolt && ours && madeHere(whole, other) && !file?.joins.has(other.id), a = layout.box(region.id)!, b = layout.box(other.id)!, dz = a.min[2] + a.max[2] > b.min[2] + b.max[2], stacked = a.min[2] >= b.max[2] - 2 || b.min[2] >= a.max[2] - 2, mine = frontSign(project, region), theirs = frontSign(project, other);
           const face = mine ? ` ${josa(mine, "이가")} 앞${theirs ? `(${theirs} 쪽)` : ""}을 봐요.` : "";
-          return { lines: [`${josa(region.name, "을를")} ${other.name}${stacked ? (dz ? " 위에 올려요" : " 아래에 대요") : "에 맞춰 대요"}.${face}`, noScrew ? "맞닿는 면에 양면테이프를 붙여 눌러요." : bolt || `${JOIN_KO[join.method]}.`], views: [{ do: "join" }, { do: "bolt", ...(noScrew ? { tape: true as const } : n ? { screws: Number(n) } : {}) }], ...(noScrew ? taped : {}) };
+          return { lines: [`${josa(region.name, "을를")} ${other.name}${stacked ? (dz ? " 위에 올려요" : " 아래에 대요") : "에 맞춰 대요"}.${face}`, noScrew ? "맞닿는 면에 양면테이프를 붙여 눌러요." : bolt || `${joinKo(join.method)}.`], views: [{ do: "join" }, { do: "bolt", ...(noScrew ? { tape: true as const } : n ? { screws: Number(n) } : {}) }], ...(noScrew ? taped : {}) };
         }
         return null;
       })();
@@ -1167,7 +1170,7 @@ function housingSteps(project: P, jobs: PrintJob[], hasElectronics: boolean, pri
         ...(inner?.names.length ? { parts: [...common.parts, ...inner.refs] } : {}),
         action: joinLine(region, join, inner), ...(join.detail && detailLine(join.detail) && !sameWork(join.detail, inner) ? { lines: [joinLine(region, join, inner), screwCount(join) ?? detailLine(join.detail)] } : {}),
         ...(rich ? { action: rich.lines[0], lines: rich.lines, views: rich.views } : {}),
-        tools: rich?.tools ?? JOIN_TOOLS[join.method] ?? [], minutes: JOIN_MINUTES[join.method],
+        tools: rich?.tools ?? JOIN_TOOLS[join.method] ?? [], minutes: (JOIN_MINUTES[join.method] ?? 5),
         doneLook: inner?.horn && rich ? HORN_DONE : "흔들어도 안 움직여요.", ...(inner?.horn && rich ? half(rich) : {}),
         mistake: rich?.mistake ? rich.mistake : join.method === "screw" && /함께 오는|동봉/.test(join.detail ?? "") ? "서보 봉지에 작은 나사가 있는지 먼저 봐요. 너무 세게 조이면 갈라져요." : join.method === "screw" ? "너무 세게 조이면 갈라져요." : IRREVERSIBLE.has(join.method) ? "한 번 붙이면 못 옮겨요." : "똑바로 눌러요.",
         safety: join.method === "heat_insert" ? [{ domain: "heat", line: SAFETY_LINE.heatJoin }] : []

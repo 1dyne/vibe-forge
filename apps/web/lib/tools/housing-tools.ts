@@ -6,7 +6,8 @@ import { workflowFor } from "../workflow";
 import { ACCESS_LABEL, PATH_LABEL, judgeFit, rankOptions, requiredInner, requiredOpenings } from "../housing-fit";
 import type { HousingChoice, HousingOption, HousingPath, ReadyMadeCandidate } from "../project-types";
 import { fabricationBlockers, fabricationNext } from "../housing-fit";
-import { FAB_LABEL, housingFiles } from "../housing";
+import { housingFiles } from "../housing";
+import { fabLabel, pathLabel } from "../housing-words";
 import { housingMakeSummary } from "../housing-solid";
 import { unfoldNet, pdfPages, UNFOLD_STYLE_LABEL } from "../housing-unfold";
 
@@ -144,7 +145,7 @@ export const tools: ToolDefinition[] = [{
     const lines: string[] = [];
     for (const r of project.housing.regions) {
       const mine = files.filter((f) => f.regionId === r.id);
-      const head = `- ${r.name} (${FAB_LABEL[r.method]}): ${mine.length ? mine.map((f) => f.filename).join(", ") : "달그락이 만드는 파일이 없어요"}`;
+      const head = `- ${r.name} (${fabLabel(r.method)}): ${mine.length ? mine.map((f) => f.filename).join(", ") : "달그락이 만드는 파일이 없어요"}`;
       const extra: string[] = [];
       const u = unfolds.find((x) => x.regionId === r.id);
       if (u?.ask) extra.push(`  전개도를 만들지 못했어요. 사람에게 물어 정할 것: ${u.ask}`);

@@ -1,7 +1,8 @@
 import { optionTimeText } from "./print-time";
 import type { BodyFeel, BuildBlueprint, FabMethod, HousingChoice, HousingOption, HousingPath, HousingPlan, LocalProject, MakerProfile, ProductFeature, ProductForm, ReadyMadeCandidate, Recheck, RecheckReason } from "./project-types";
 import { footprint } from "./form-check";
-import { FAB_LABEL, regionBox } from "./housing";
+import { regionBox } from "./housing-geom";
+import { fabLabel, joinLabel, knownFab, opensBattery, pathLabel } from "./housing-words";
 import { findCard } from "./parts/catalog";
 
 // 하우징 흐름: 재질 먼저 · 부품만 보기 · 방식이 바뀌면 다시 확인 · 기성품 제안.
@@ -200,7 +201,6 @@ export const orderedOptions = (choice: HousingChoice | null | undefined): Housin
 
 // ───────────── 다시 확인 필요 ─────────────
 
-const JOIN_LABEL: Record<string, string> = { screw: "나사", heat_insert: "열 인서트", snap: "끼움", magnet: "자석", tape: "양면테이프", glue: "접착", slot: "홈 끼움", sew: "바느질", velcro: "벨크로" };
 
 /** 안 부품이 들어 있는 부위 안에 벽·공차를 빼고 들어가는지. 모자라면 얼마나 모자란지 */
 export function fitShortages(form: ProductForm | undefined, plan: Pick<HousingPlan, "regions"> | undefined): RecheckReason[] {
@@ -230,12 +230,12 @@ export function housingChangeReasons(prev: HousingPlan | undefined, next: Housin
   let methodChanged = false;
   for (const r of next.regions) {
     const o = old.get(r.id);
-    if (!o) { methodChanged = true; out.push({ code: "method_changed", message: `부위 '${r.name}'(${FAB_LABEL[r.method]})가 새로 생겼어요. 부품 자리와 조립 순서를 다시 확인해 주세요.` }); continue; }
+    if (!o) { methodChanged = true; out.push({ code: "method_changed", message: `부위 '${r.name}'(${fabLabel(r.method)})가 새로 생겼어요. 부품 자리와 조립 순서를 다시 확인해 주세요.` }); continue; }
     if (o.method === r.method) continue;
     methodChanged = true;
-    out.push({ code: "method_changed", message: `${r.name}: 만드는 방식이 ${FAB_LABEL[o.method]}에서 ${FAB_LABEL[r.method]}(으)로 바뀌었어요.` });
+    out.push({ code: "method_changed", message: `${r.name}: 만드는 방식이 ${fabLabel(o.method)}에서 ${fabLabel(r.method)}(으)로 바뀌었어요.` });
     if ((o.material.thicknessMm ?? null) !== (r.material.thicknessMm ?? null)) out.push({ code: "wall_changed", message: `${r.name}: 벽 두께가 ${o.material.thicknessMm ?? "미정"}mm에서 ${r.material.thicknessMm ?? "미정"}mm로 바뀌어요. 안쪽 공간과 바깥 크기가 달라져요.` });
-    const joins = (x: typeof r) => x.join.map((j) => `${j.to}에 ${JOIN_LABEL[j.method] ?? j.method}`).sort().join(", ") || "없음";
+    const joins = (x: typeof r) => x.join.map((j) => `${j.to}에 ${joinLabel(j.method)}`).sort().join(", ") || "없음";
     if (joins(o) !== joins(r)) out.push({ code: "join_changed", message: `${r.name}: 결합 방법이 '${joins(o)}'에서 '${joins(r)}'(으)로 바뀌어요. 조립 순서와 준비물을 다시 확인해 주세요.` });
   }
   for (const o of prev.regions) if (!next.regions.some((r) => r.id === o.id)) { methodChanged = true; out.push({ code: "method_changed", message: `부위 '${o.name}'가 없어졌어요. 그 부위에 있던 부품과 결합을 다시 확인해 주세요.` }); }
@@ -258,7 +258,7 @@ export function formChangeReasons(prev: ProductForm | undefined, next: ProductFo
     if (prev && !before.has(p.ref)) {
       const inAny = housing.regions.some((r) => { const b = regionBox(r, next); return b && p.position[0] >= b.min[0] && p.position[0] <= b.max[0] && p.position[1] >= b.min[1] && p.position[1] <= b.max[1]; });
       if (!inAny) out.push({ code: "parts_changed", message: `새 부품 ${p.ref}(${p.label})가 어느 하우징 부위 안에도 있지 않아요. 어디에 넣을지 정해 주세요.` });
-      if ((BATTERY.test(p.ref) || BATTERY.test(p.label)) && !housing.regions.some((r) => r.access && (r.access.purpose === "battery" || r.access.purpose === "charging"))) out.push({ code: "parts_changed", message: `배터리(${p.ref})가 새로 들어왔는데 하우징에 배터리를 갈거나 충전할 곳이 없어요.` });
+      if ((BATTERY.test(p.ref) || BATTERY.test(p.label)) && !housing.regions.some(opensBattery)) out.push({ code: "parts_changed", message: `배터리(${p.ref})가 새로 들어왔는데 하우징에 배터리를 갈거나 충전할 곳이 없어요.` });
     }
   }
   return out;
@@ -404,12 +404,19 @@ export function housingDecideMarkdown(project: LocalProject): string {
   return lines.join("\n");
 }
 
+/** 형태나 회로에 전지가 있는가 */
+export const holdsBattery = (project: Pick<LocalProject, "productForm" | "build">): boolean => (project.productForm?.internals ?? []).some((i) => BATTERY.test(i.ref) || BATTERY.test(i.label)) || (project.build?.blueprint.components ?? []).some((c) => BATTERY.test(c.ref) || BATTERY.test(c.type) || BATTERY.test(c.valueOrModel));
+/** 전지가 든 하우징인데 전지를 갈거나 충전하려고 여는 곳이 없다 */
+export const batteryClosed = (project: Pick<LocalProject, "productForm" | "build" | "housing">): boolean => !!project.housing?.regions?.length && holdsBattery(project) && !project.housing.regions.some(opensBattery);
+export const BATTERY_CLOSED = "배터리 안전: 배터리를 갈거나 충전할 곳이 없어요. 전지가 부풀거나 뜨거워지면 바로 꺼낼 수 있어야 해요. 어느 부위로 여는지 access(battery 또는 charging)에 적어 주세요.";
+
 /** 몸의 느낌과 고른 방식이 어긋나는지. 어긋나면 경고 문장 (housing.ts의 checkHousing이 쓴다) */
 export function feelMismatch(feel: BodyFeel | undefined, methods: FabMethod[]): string[] {
   const used = methods.filter((m) => m !== "none");
   if (!feel || feel === "undecided" || !used.length) return [];
   const SOFT: FabMethod[] = ["print_flex", "soft_cast", "fabric_sew"];
-  const list = [...new Set(used)].map((m) => FAB_LABEL[m]).join(", ");
+  const list = [...new Set(used)].map((m) => fabLabel(m)).join(", ");
+  if (used.some((m) => !knownFab(m))) return []; // 모르는 방식은 딱딱한지 말랑한지 모른다
   if (feel === "soft" && !used.some((m) => SOFT.includes(m) || m === "off_the_shelf")) return [`몸의 느낌을 '말랑함'이라고 하셨는데 고른 방식(${list})은 모두 딱딱해요. 말랑한 TPU 프린트(print_flex)·말랑한 주형(soft_cast)·천(fabric_sew)을 넣거나, 느낌이 바뀌었으면 set_product_form의 bodyFeel을 고쳐 주세요.`];
   if (feel === "fabric" && !used.some((m) => m === "fabric_sew" || m === "off_the_shelf")) return [`몸의 느낌을 '천·밴드'라고 하셨는데 고른 방식(${list})에 원단·봉제(fabric_sew)나 기성품 파우치·밴드가 없어요.`];
   if (feel === "ready_made" && !used.includes("off_the_shelf")) return [`'기성품에 넣기'로 하셨는데 고른 방식(${list})에 기성 케이스(off_the_shelf)가 없어요. 직접 만들기로 바뀌었으면 bodyFeel을 고쳐 주세요.`];
