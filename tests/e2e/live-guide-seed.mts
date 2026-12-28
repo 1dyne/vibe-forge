@@ -26,6 +26,8 @@ const id = await withVault(vaultFor(token, user.id), async () => {
     p.workflow = { ...workflowFor(p), phase: "workshop", activeAgents: ["hw"], circuitApprovedAt: createdAt, mockupApprovedAt: createdAt };
     const now = new Date().toISOString();
     p.board = { ...emptyBoard(), real: { now: null, availability: null, events: [], deliveries: p.build.blueprint.components.map((c: { ref: string; valueOrModel: string }) => ({ id: `d-${c.ref}`, label: c.valueOrModel, ref: c.ref, status: "arrived", orderedAt: now, updatedAt: now })) } };
+    // 전원 끄는 법은 이미 정했다: 한 번만 묻는 카드라 여기서는 납땜 화면만 본다
+    p.known = [...(p.known ?? []), { id: "power-e2e", kind: "decided", topic: "전원 스위치", text: "커넥터로 빼기", via: "card", at: now }];
     ensureBuildGuide(p);
     for (const s of p.buildGuide.guide.steps) { if (s.kind === "solder") break; p.buildGuide.state = recordStep(p.buildGuide, s.id, "done", "person"); }
   });

@@ -4,6 +4,7 @@ import { previousBlueprint } from "../carry-over";
 import { deviceCodeMade, wantsHelper } from "../linux-device";
 import { isPrintService } from "../print-way";
 import { unitsOf } from "../units";
+import { powerBasis } from "../power-switch";
 import { deviceFlashed, flashedAt, isFlashId } from "./devices";
 import { stepDiagram } from "./diagram";
 import { minutesText, printJobs } from "./print-estimate";
@@ -62,7 +63,7 @@ export function guideBasis(project: P): string {
     plan: project.buildPlan?.modules?.map((m) => m.part), components: project.build?.blueprint.components, nets: project.build?.blueprint.nets, behavior: project.build?.blueprint.firmware?.behavior, units: project.build?.blueprint.units?.map((u) => [u.id, u.name, u.count, u.refs, u.instances.map((i) => i.id + i.label), u.firmware.behavior, u.upload.method]), links: project.build?.blueprint.links?.map((l) => [l.id, l.from, l.to, l.kind]), base: project.assembly?.base.kind,
     assembly: project.assembly?.steps, parts: project.assembly?.parts.map((p) => [p.ref, p.catalogId]),
     regions: project.housing?.regions.map((r) => [r.id, r.name, r.method, r.join, r.easy, r.prepared, r.timeHours, r.shapeRefs, r.material.thicknessMm]), order: project.housing?.assemblyOrder, printer: project.housing?.printer?.bedMm,
-    edits: ownBasis(project), own: project.bodyDesign?.updatedAt, shape: project.productForm?.shape, inner: project.productForm?.internals, features: project.productForm?.features, power: project.power?.source, domains: project.scope?.domains, skin: project.housing?.environment.skinContact,
+    edits: ownBasis(project), own: project.bodyDesign?.updatedAt, shape: project.productForm?.shape, inner: project.productForm?.internals, features: project.productForm?.features, power: project.power?.source, off: powerBasis(project as LocalProject), domains: project.scope?.domains, skin: project.housing?.environment.skinContact,
     tools: profile?.tools, confirmed: profile?.toolsConfirmed, skill: profile?.solderingSkill, printer2: profile?.printerAccess, spaces: profile?.makerspaces?.map((m) => m.maxPrintMm),
     tests: (project.testPlan?.cases ?? []).filter((c) => !c.id.startsWith("bg-")).map((c) => [c.id, c.stage, c.title, c.do, c.expect])
   }));

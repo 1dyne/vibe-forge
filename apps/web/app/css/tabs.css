@@ -109,7 +109,7 @@
 .step-check .ink-icon{flex:none;margin-top:3px}
 .upload-outline{margin:0;display:grid;gap:6px;font-size:13px}.upload-outline div{display:grid;grid-template-columns:92px 1fr;gap:8px}.upload-outline dt{color:var(--muted)}.upload-outline dd{margin:0}
 .upload-line{color:var(--muted)!important;font-size:13px!important}
-.ask-card{border-color:var(--mint)}
+.ask-card{border-color:var(--mint)}.forge-app .ask-card .cp .cp-send{border:0;background:var(--ink-strong);color:#fff}
 
 /* 써 보기 */
 .answers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
