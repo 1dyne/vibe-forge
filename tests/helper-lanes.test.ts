@@ -125,7 +125,7 @@ describe("만들기 단계에서 달그락이 스스로 맡기고, 사람은 대
   it("두 방이 함께 일하고 셋째는 기다린다. 사람의 말은 그 앞에 서고, 답은 물은 말 바로 아래에 남는다", async () => {
     const a = await person("함께", [FW, APP, CASE], { on: true });
     const one = (await a.hello()).job, two = (await a.hello()).job;
-    expect([one.channel, two.channel]).toEqual(["hw", "me"]); // hw와 sw는 같은 작업 폴더를 쓰므로 함께 맡기지 않는다
+    expect([one.channel, two.channel]).toEqual(["hw", "sw"]); // HW가 펌웨어를 쓰는 동안 SW는 앱을 만든다
     expect((await a.hello()).job, "셋째는 자리가 없다").toBeNull();
     const asked = await a.say("케이블은 몇 cm로 잘라요?"); expect(asked.status).toBe(200);
     const talk = (await a.hello()).job;
@@ -144,7 +144,16 @@ describe("만들기 단계에서 달그락이 스스로 맡기고, 사람은 대
     // 뒤에서 한 일은 한 줄이다. 전달하는 말도, 하는 동안의 말도 대화에 따로 끼지 않는다
     expect(main.filter((r) => r.kind === "behind")).toHaveLength(1); expect(main.filter((r) => r.kind === "message")).toHaveLength(2);
     // 자리가 나면 셋째가 시작한다
-    expect((await a.hello()).job).toMatchObject({ channel: expect.stringMatching(/sw|hw/), background: true });
+    expect((await a.hello()).job).toMatchObject({ channel: expect.stringMatching(/me|hw/), background: true });
+  });
+
+  it("SW 카드도 펌웨어면 HW의 펌웨어가 끝난 뒤에 넘긴다. 무엇을 만지는지 분명하지 않으면 기다리게 하지 않는다", async () => {
+    const a = await person("같은 코드", [FW, { id: "fw2", title: "수신기 펌웨어", owner: "sw" }], { on: true });
+    const fw = (await a.hello()).job; expect(fw.channel).toBe("hw"); expect((await a.hello()).job).toBeNull();
+    await a.call("update_work_card", { projectId: a.id, cardId: "fw", by: "hw", turn: "done", note: "다 썼어요" }, fw.id); await a.events(fw.id, done("다 썼어요."));
+    expect((await a.hello()).job).toMatchObject({ channel: "sw", card: { id: "fw2" } });
+    const b = await person("실시간 보기", [FW, { id: "live", title: "실시간 3D 보기", owner: "sw", detail: "수신기가 USB 시리얼로 내보내는 값을 받아 사람 몸 3D로 움직이는 PWA 화면 만들기" }], { on: true });
+    expect([(await b.hello()).job.channel, (await b.hello()).job.channel]).toEqual(["hw", "sw"]);
   });
 
   it("끝난 일은 대장의 다음 턴에 실리고, 진행 물음에는 사실로 답할 수 있다", async () => {

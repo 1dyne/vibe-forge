@@ -43,7 +43,7 @@ export type CompileRunner = (request: RunRequest) => Promise<RunResult>;
 const int = (name: string, fallback: number, min = 1) => { const raw = process.env[name]; const value = raw === undefined || raw.trim() === "" ? fallback : Number(raw); return Number.isFinite(value) && value >= min ? Math.floor(value) : fallback; };
 
 export const compileLimits = () => ({
-  timeoutMs: int("CODE_COMPILE_TIMEOUT_SECONDS", 180) * 1000,
+  timeoutMs: int("CODE_COMPILE_TIMEOUT_SECONDS", 240) * 1000,
   memoryBytes: int("CODE_COMPILE_MEMORY_MB", 4096) * 1024 * 1024,
   /** 컴파일러가 만드는 파일 하나의 크기 상한 */
   fileBytes: int("CODE_COMPILE_FILE_MB", 64) * 1024 * 1024,

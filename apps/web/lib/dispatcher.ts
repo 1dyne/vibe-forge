@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { AUTO_DAILY_LIMIT, boardOf, markDispatched, nextDispatch, viewBoard, type Dispatch, type DispatchOptions } from "./board";
+import { cardKind } from "./card-owner";
 import { autoImplied, cardRanker } from "./card-rank";
 import { backgroundResting, enqueueJob, hasActiveJob, helperLanes, helperSeen, helperStatus, turnsInFlight } from "./helper-relay";
 import { listProjects, mutateProject } from "./local-project-store";
@@ -14,8 +15,8 @@ import { withHardwareLead, workflowFor } from "./workflow";
 // - 한 번에 하나만 하는 옛 연결 앱: 한가할 때 하나씩만 넘긴다. 사람이 "자동 진행"을 켠 프로젝트만.
 // - 여러 일을 함께 하는 연결 앱(lanes): 사람이 대장과 이야기하는 동안에도 뒤에서 둘까지 함께 한다.
 //   만들기 단계에서는 켜지 않았어도 대장이 부른 카드와 지금 조립에 필요한 펌웨어를 시작한다(lib/card-rank.ts).
-//   사람이 껐으면 하지 않는다. 같은 방에 두 가지를 함께 시키지 않고, 코드를 고치는 방(HW·SW)은 한 프로젝트의
-//   작업 폴더를 같이 쓰므로 한 번에 하나만 넘긴다.
+//   사람이 껐으면 하지 않는다. 같은 방에 두 가지를 함께 시키지 않는다. HW가 펌웨어를 쓰는 동안 SW는 앱을 만든다.
+//   두 방이 같은 코드(둘 다 펌웨어, 둘 다 앱)를 만질 카드만 앞의 것이 끝난 뒤에 넘긴다.
 //
 // 부르는 곳: 연결 앱이 한 턴을 끝냈을 때, 사람이 카드에 답했을 때, 자동 진행을 켰을 때, 대장이 카드를 맡겼을 때,
 // 수정안이 승인됐을 때, 연결 앱이 할 일을 물으러 왔을 때. 호출하는 쪽이 그 사람의
@@ -43,15 +44,17 @@ export async function helperReady(userId: string): Promise<boolean> {
   return !account || pathFor(account, true) === "helper";
 }
 
-const CODE_ROOMS: string[] = ["hw", "sw"];
 /** 이 프로젝트에서 지금 일을 더 시키면 안 되는 방 */
 function busyRooms(userId: string, projectId: string): AgentId[] {
-  const turns = turnsInFlight(userId).filter((t) => t.projectId === projectId);
-  const rooms = new Set<AgentId>(turns.map((t) => (t.channel === "main" ? "chief" : t.channel) as AgentId));
-  if (turns.some((t) => t.background && CODE_ROOMS.includes(t.channel)) && helperStatus(userId).coding !== "off") CODE_ROOMS.forEach((room) => rooms.add(room as AgentId));
-  return [...rooms];
+  return [...new Set(turnsInFlight(userId).filter((t) => t.projectId === projectId).map((t) => (t.channel === "main" ? "chief" : t.channel) as AgentId))];
 }
-const optionsFor = (userId: string, project: LocalProject, lanes: number): DispatchOptions => lanes ? { implied: autoImplied(project, lanes), rank: cardRanker(project), skip: busyRooms(userId, project.id) } : {};
+/** 지금 하고 있는 카드와 같은 코드를 만질 카드인가. 무엇을 만지는지 분명할 때만 기다리게 한다 */
+function sameCode(userId: string, project: LocalProject): (card: { id: string; title: string; detail: string }) => boolean {
+  const inHand = new Set(turnsInFlight(userId).filter((t) => t.projectId === project.id && t.background).map((t) => t.cardId));
+  const kinds = new Set(boardOf(project).cards.filter((c) => inHand.has(c.id)).map((c) => cardKind(project, c)));
+  return (card) => { const kind = cardKind(project, { title: card.title, detail: card.detail }); return (kind === "board" || kind === "app") && kinds.has(kind); };
+}
+const optionsFor = (userId: string, project: LocalProject, lanes: number): DispatchOptions => lanes ? { implied: autoImplied(project, lanes), rank: cardRanker(project), skip: busyRooms(userId, project.id), hold: sameCode(userId, project) } : {};
 
 /** 전원 끄는 법을 고른 카드에는 설계에서 바꿀 것을 서버가 적어 넘긴다 (lib/power-switch.ts) */
 const orderText = (project: LocalProject, d: Dispatch): string => (d.cardId === POWER_CARD ? `${d.text}${powerOrder(project)}` : d.text);

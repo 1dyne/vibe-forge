@@ -338,9 +338,10 @@ export type Dispatch = { room: AgentId; reason: "answer" | "notice" | "card"; ca
  * 고르는 규칙에 더하는 것.
  * implied: 사람이 켜지도 끄지도 않았다. 대장이 부른 카드, 사람이 답한 카드, 지금 조립에 필요한 펌웨어만 시작한다.
  * skip: 지금 일하고 있는 방. 같은 방에 두 가지를 함께 시키지 않는다.
+ * hold: 지금 시작하면 다른 방이 하는 일과 같은 파일을 만질 카드. 그 일이 끝나면 넘긴다.
  * rank: 무엇부터 할지 (lib/card-rank.ts). 3(나중에 하기로 한 일)은 부르지 않으면 시작하지 않는다.
  */
-export type DispatchOptions = { implied?: boolean; skip?: AgentId[]; rank?: (card: WorkCard) => number };
+export type DispatchOptions = { implied?: boolean; skip?: AgentId[]; hold?: (card: WorkCard) => boolean; rank?: (card: WorkCard) => number };
 
 /** 지금 달그락에게 넘길 일 하나. 사람을 기다려야 하면 null. */
 export function nextDispatch(board: Board, team: AgentId[], now = new Date().toISOString(), opts: DispatchOptions = {}): Dispatch | null {
@@ -353,7 +354,7 @@ export function nextDispatch(board: Board, team: AgentId[], now = new Date().toI
   const rooms: AgentId[] = (["chief", ...team.filter((a) => a !== "chief")] as AgentId[]).filter((a) => !opts.skip?.includes(a));
   // 1. 사람이 방금 답한 카드: 답을 읽고 이어서 한다.
   for (const card of view.cards) {
-    if (card.turn === "agent" && card.active && card.answer && !card.dispatch && rooms.includes(card.owner))
+    if (card.turn === "agent" && card.active && card.answer && !card.dispatch && rooms.includes(card.owner) && !opts.hold?.(card))
       return { room: card.owner, reason: "answer", cardId: card.id, text: `[대장의 전달] 「${card.title}」에 사람이 답했어요: ${answerText(card)}${asked(card.id)}\n이 답을 반영해 이어서 작업하고, 끝나면 update_work_card로 차례를 넘겨 주세요(사람이 더 할 것이 있으면 person, 기다릴 것이 있으면 waiting, 다 됐으면 done).` };
   }
   // 2. 아직 확인하지 않은 변경 알림
@@ -364,7 +365,7 @@ export function nextDispatch(board: Board, team: AgentId[], now = new Date().toI
   // 3. 달그락 차례인 카드. 차례 변화 없이 두 번 넘겼으면 더 넘기지 않는다(같은 자리에서 맴도는 것을 막는다).
   const rank = (card: WorkCard) => (card.called ? -1 : opts.rank?.(card) ?? 2);
   for (const card of view.cards.map((card, at) => ({ card, at, rank: rank(card) })).sort((a, b) => a.rank - b.rank || a.at - b.at).filter((x) => x.rank <= (implied ? 1 : 2)).map((x) => x.card)) {
-    if (card.turn === "agent" && card.active && rooms.includes(card.owner) && (card.dispatch?.count ?? 0) < RETRY_LIMIT)
+    if (card.turn === "agent" && card.active && rooms.includes(card.owner) && !opts.hold?.(card) && (card.dispatch?.count ?? 0) < RETRY_LIMIT)
       return { room: card.owner, reason: "card", cardId: card.id, text: `[대장의 작업 지시] 「${card.title}」: ${card.detail}${card.answer ? `\n사람이 준 답: ${answerText(card)}` : ""}${asked(card.id)}\n지금 할 수 있는 데까지 작업하고 결과를 도구로 기록해 주세요. 끝나면 반드시 update_work_card(cardId: ${card.id})로 차례를 넘겨 주세요: 사람에게 사실을 받아야 하면 요청(request), 사람의 뜻을 물어야 하면 질문(question), 막힌 것을 풀 길을 골라야 하면 제안(proposal), 현실을 기다려야 하면 waiting, 다 됐으면 done.${(card.dispatch?.count ?? 0) > 0 ? "\n(앞서 한 번 넘겼는데 차례가 그대로였어요. 이번에는 꼭 차례를 바꿔 주세요.)" : ""}` };
   }
   return null;

@@ -102,7 +102,7 @@ describe("컴파일 워커 · 토큰", () => {
     expect(await (await w.call("/health", { token: "wrong" })).json()).toEqual({ ok: true, service: "dalgrak-compile-worker" });
     const full = await (await w.call("/health")).json();
     expect(full).toMatchObject({ ok: true, available: true, isolation: "namespace", network: "blocked", cores: ["esp32:esp32", "arduino:avr"], libraries: ["Servo"], cachedCores: 5, active: 0, queued: 0, concurrency: 2, queueMax: 8 });
-    expect(full.limits).toMatchObject({ timeoutSeconds: 180, memoryMb: 4096, fileMb: 64, logChars: 200_000 });
+    expect(full.limits).toMatchObject({ timeoutSeconds: 240, memoryMb: 4096, fileMb: 64, logChars: 200_000 });
     // 토큰 자체나 환경 변수는 어디에도 실리지 않는다
     expect(JSON.stringify(full)).not.toContain(TOKEN);
     // 네트워크를 못 막는 수준이면 그 사실을 그대로 알린다

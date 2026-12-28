@@ -67,7 +67,7 @@ const mainIno = async (p: Person) => (await p.tool("code_list")).structuredConte
 describe("스펙 5 · 펌웨어 컴파일: 가둬서 돌리는 명령의 모양", () => {
   it("서버의 환경 변수는 넘기지 않고, 시간·메모리·파일 크기 상한을 건다", () => {
     const limits = compileLimits();
-    expect(limits).toMatchObject({ timeoutMs: 180_000, perHour: 12, perDay: 60, concurrency: 1, logChars: 200_000 });
+    expect(limits).toMatchObject({ timeoutMs: 240_000, perHour: 12, perDay: 60, concurrency: 1, logChars: 200_000 });
     for (const isolation of ["namespace", "uid", "none"] as const) {
       const { command, args, env } = sandboxCommand(isolation, { tool: "/opt/dalgrak-toolchain", job: "/tmp/dalgrak-build/job-x" }, "esp32:esp32:esp32", "blink");
       // 바깥 명령에는 PATH만 준다(서버의 비밀값이 따라가지 않는다). 안쪽은 env -i로 비운다

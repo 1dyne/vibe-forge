@@ -45,7 +45,7 @@ function remoteConfig(): RemoteConfig {
   return { url: raw, token };
 }
 
-const remoteTimeoutMs = () => { const raw = Number(process.env.CODE_COMPILE_REMOTE_TIMEOUT_SECONDS); return (Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 290) * 1000; };
+const remoteTimeoutMs = () => { const raw = Number(process.env.CODE_COMPILE_REMOTE_TIMEOUT_SECONDS); return (Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 350) * 1000; };
 
 /** 워커의 /health가 돌려주는 것(토큰이 맞을 때) */
 type WorkerHealth = { ok?: boolean; available?: boolean; reason?: string | null; isolation?: string | null; network?: string | null; cores?: string[]; libraries?: string[]; cli?: string | null; detail?: string[]; active?: number; queued?: number; concurrency?: number; queueMax?: number; cachedCores?: number };
