@@ -73,3 +73,11 @@ describe("허용 창: 처음 보는 돌아갈 주소", () => {
     for (const bad of ["https://claude.ai.evil.example/cb", "https://evil.example/claude.ai", "http://claude.ai/cb", "https://notclaude.ai/cb", "https://localhost.evil.example/cb", "not a url"]) expect(familiarRedirect(bad), bad).toBe(false);
   });
 });
+
+describe("Node.js 없는 컴퓨터", () => {
+  it("설정 화면은 Node.js가 있어야 되는 줄(npx)을 보여 주지 않고, 알아서 받는 한 줄을 보여 준다", async () => {
+    const { readFile } = await import("node:fs/promises"), hub = await readFile("apps/web/app/account-hub.tsx", "utf8");
+    expect(hub).not.toMatch(/<code>\{command\}|Node\.js와 Git이 있는/);
+    expect(hub).toContain("<code>{HELPER_INSTALL.windows}</code>"); expect(hub).toContain("<code>{HELPER_INSTALL.mac}</code>");
+  });
+});

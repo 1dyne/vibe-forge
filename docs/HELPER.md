@@ -69,7 +69,7 @@ OpenAI의 ChatGPT 요금제 사용(Sign in with ChatGPT · plan usage)은 지금
 
 연결 앱 코드는 공개 저장소 [`1dyne/dalgrak-helper`](https://github.com/1dyne/dalgrak-helper)에 있습니다(MIT). 이 저장소에는 서버와 화면 쪽만 있습니다. 화면의 설치 안내 링크(`apps/web/app/helper-composer.tsx`의 `HELPER_REPO_URL`)가 그 주소를 가리킵니다.
 
-사용자가 실행하는 명령은 `npx github:1dyne/dalgrak-helper` 하나입니다.
+사용자에게 보여 주는 설치 줄은 `lib/helper-setup.ts`의 `HELPER_INSTALL`(윈도우·맥)입니다. Node.js가 없으면 알아서 받습니다. `npx github:1dyne/dalgrak-helper`는 Node.js와 git이 이미 있는 개발용 길이라 화면에 보이지 않습니다.
 
 ## 코드 작업
 

@@ -9,6 +9,7 @@ import { emptyProfile, personPart, TOOL_OPTIONS } from "../lib/workflow";
 import AccountPanel from "./account-panel";
 import PlanPanel from "./plan-panel";
 import { HELPER_COMMAND, HELPER_REPO_URL } from "./helper-composer";
+import { HELPER_INSTALL } from "../lib/helper-setup";
 import TerminalHelp from "./terminal-help";
 import HelperLinkChip from "./helper-link-chip";
 import type { HelperLink } from "../lib/helper-link";
@@ -68,8 +69,11 @@ function AiTab({ project }: { project: LocalProject | null }) {
     {oneOnly && <p className="helper-note">{oneOnly}</p>}
     {helper && !helper.online && (helper.link ?? "none") === "none" && <p><button type="button" className="primary" onClick={() => setGuide(true)}>설치</button></p>}
     <details className="hub-more"><summary>직접 켜기 · 지우기</summary>
-      <p>Node.js와 Git이 있는 컴퓨터라면 터미널에 아래 한 줄로도 켤 수 있어요.</p>
-      <div className="copy-row"><code>{command}</code><Copy value={command} /></div>
+      <p>아래 한 줄로도 설치하고 켜요. Node.js가 없어도 알아서 받아요.</p>
+      <p><b>윈도우</b> · 명령 프롬프트(cmd)</p>
+      <div className="copy-row"><code>{HELPER_INSTALL.windows}</code><Copy value={HELPER_INSTALL.windows} /></div>
+      <p><b>맥</b> · 터미널</p>
+      <div className="copy-row"><code>{HELPER_INSTALL.mac}</code><Copy value={HELPER_INSTALL.mac} /></div>
       <p>지우려면 설치 폴더(맥 <code>~/.dalgrak-helper</code>, 윈도우 <code>%LOCALAPPDATA%\dalgrak-helper</code>) 안의 <b>달그락 지우기</b>를 두 번 눌러요. 함께 켜기와 로그인 정보까지 지워요. 만든 프로젝트 파일은 남아요.</p>
     </details>
     {guide && <TerminalHelp command={command} onClose={() => setGuide(false)} />}
