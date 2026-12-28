@@ -20,7 +20,6 @@ const mm = (v: number) => `${r1(v)}mm`;
 const dims = (v: readonly number[]) => v.map(r1).join(" × ");
 
 export const BODY_FEEL_LABEL: Record<BodyFeel, string> = { rigid: "딱딱함", soft: "말랑함", fabric: "천·밴드", ready_made: "기성품에 넣기", undecided: "아직 모름" };
-export const PATH_LABEL: Record<HousingPath, string> = { ready_made: "기성품에 넣기", hand_made: "손으로 만들기 (PP·폼보드·천)", print_cast: "3D 프린트·주형" };
 export const ACCESS_LABEL: Record<HousingOption["access"], string> = { ready: "지금 할 수 있어요", needs_tool: "도구가 더 필요해요", needs_service: "대행·메이커스페이스가 필요해요", unknown: "할 수 있는지 아직 몰라요" };
 
 /** 몸의 느낌에서 출발하는 방식 제안. 정답이 아니라 출발점이다 */
@@ -182,7 +181,7 @@ export function readyMadeSteps(openings: Opening[]): string[] {
 const normTool = (s: string) => s.replace(/\s+/g, "").replace(/\(.*?\)/g, "").toLowerCase();
 const ownsTool = (owned: string[], tool: string) => { const t = normTool(tool); return owned.some((o) => { const n = normTool(o); return n === t || n.includes(t) || t.includes(n); }); };
 const ACCESS_RANK: Record<HousingOption["access"], number> = { ready: 0, needs_tool: 1, needs_service: 2, unknown: 3 };
-const PATH_ORDER: HousingPath[] = ["ready_made", "hand_made", "print_cast"];
+const PATH_ORDER: HousingPath[] = ["ready_made", "hand_made", "print_cast"], orderOf = (path: HousingPath) => { const i = PATH_ORDER.indexOf(path); return i < 0 ? PATH_ORDER.length : i; };
 
 /** 사용자의 도구·프린터 접근성으로 갈래마다 지금 할 수 있는지 다시 계산하고 순서를 정한다 */
 export function rankOptions(input: Array<Omit<HousingOption, "access" | "missingTools">>, profile: MakerProfile | undefined): { options: HousingOption[]; order: HousingPath[] } {
@@ -193,7 +192,10 @@ export function rankOptions(input: Array<Omit<HousingOption, "access" | "missing
     if (o.path === "print_cast") access = printer === "own" || printer === "makerspace_have" || printer === "makerspace" ? (missingTools.length ? "needs_tool" : "ready") : printer === "service" || printer === "none" ? "needs_service" : "unknown";
     return { ...o, access, missingTools };
   });
-  const order = [...options].sort((a, b) => ACCESS_RANK[a.access] - ACCESS_RANK[b.access] || (a.costKRW ?? Infinity) - (b.costKRW ?? Infinity) || PATH_ORDER.indexOf(a.path) - PATH_ORDER.indexOf(b.path)).map((o) => o.path);
+  // 같은 갈래를 두 번 적으면(프린터가 다른 두 길 등) 뒤의 것에 번호를 붙여 둘 다 남긴다
+  const seen = new Set<string>();
+  for (const o of options) { const path = o.path, name = pathLabel(o); for (let n = 2; seen.has(o.path); n++) { o.path = `${path}_${n}`; o.label = o.label ?? `${name} ${n}`; } seen.add(o.path); }
+  const order = [...options].sort((a, b) => ACCESS_RANK[a.access] - ACCESS_RANK[b.access] || (a.costKRW ?? Infinity) - (b.costKRW ?? Infinity) || orderOf(a.path) - orderOf(b.path)).map((o) => o.path);
   return { options, order };
 }
 
@@ -396,7 +398,7 @@ export function housingDecideMarkdown(project: LocalProject): string {
   const lines: string[] = [];
   if (s.required) lines.push(`## 필요한 안쪽 치수\n\n- 부품만: ${dims(s.required.partsMm)} mm\n- 여유 포함: **${dims(s.required.innerMm)} mm** (가로 × 세로 × 높이)\n${s.required.clearance.map((c) => `- 여유 ${c.axis} +${c.addMm}mm: ${c.why}`).join("\n")}\n- ${s.required.basis}\n${s.required.notes.map((n) => `- ${n}`).join("\n")}\n`);
   if (s.openings.length) lines.push(`## 뚫어야 할 구멍\n\n${s.openings.map((o) => `- ${o.name}: ${o.sizeMm[0]} × ${o.sizeMm[1]} mm · ${o.where}`).join("\n")}\n`);
-  if (s.options.length) lines.push(`## 세 갈래 비교\n\n${s.options.map((o, i) => `${i + 1}. **${PATH_LABEL[o.path]}**${s.chosen === o.path ? " ← 고른 길" : ""}${s.recommended === o.path ? " (추천)" : ""} · ${won(o.costKRW)} · ${optionTimeText(project, o)} · ${ACCESS_LABEL[o.access]}\n   - ${o.what}\n   - 도구: ${o.tools.join(", ") || "없음"}${o.missingTools.length ? ` (없는 것: ${o.missingTools.join(", ")})` : ""}\n   - ${o.tradeoff}`).join("\n")}\n`);
+  if (s.options.length) lines.push(`## 갈래 비교\n\n${s.options.map((o, i) => `${i + 1}. **${pathLabel(o)}**${s.chosen === o.path ? " ← 고른 길" : ""}${s.recommended === o.path ? " (추천)" : ""} · ${won(o.costKRW)} · ${optionTimeText(project, o)} · ${ACCESS_LABEL[o.access]}\n   - ${o.what}\n   - 도구: ${o.tools.join(", ") || "없음"}${o.missingTools.length ? ` (없는 것: ${o.missingTools.join(", ")})` : ""}\n   - ${o.tradeoff}`).join("\n")}\n`);
   if (s.candidates.length) lines.push(`## 기성품 후보\n\n${s.candidates.map((c) => `- ${c.kind}${c.where ? ` (${c.where})` : ""}: ${c.measuredInnerMm ? `안쪽 ${dims(c.measuredInnerMm)} mm (${c.basis === "listing" ? "판매 페이지 값" : "잰 값"})` : "아직 재지 않음"} → ${c.fit.message}`).join("\n")}\n`);
   const work = cutWork(project);
   if (work.preCut) lines.push("## 구멍\n\n이 케이스는 구멍이 이미 뚫려 나와서 뚫을 구멍이 없어요. 부품을 넣고 뚜껑이 닫히는지만 확인해요.\n");

@@ -32,7 +32,7 @@ export const TOOL_GROUPS: ToolGroup[] = [
   { id: "software", title: "소프트웨어 설계 문서", when: "앱·웹·서버가 필요한 프로젝트에서 개발 경험을 확인하고, 개발 문서와 장치 사이(앱 ↔ 보드) 데이터 약속을 만들 때", tools: ["set_dev_profile", "write_dev_spec", "set_data_contract", "check_data_contract"], guide: [guideLine("- set_data_contract:")] },
   { id: "power", title: "전원·배터리 수명 계산", when: "배터리로 몇 시간 가는지, 전원 갈래마다 전류가 한도 안인지 계산할 때(배터리를 쓰거나 전원이 여러 갈래인 설계는 회로 뒤에 한 번 한다)", tools: ["set_power_budget"], guide: [guideLine("- set_power_budget:")] },
   { id: "assets", title: "기본 제공 3D 에셋(사람 몸 더미·해부 구조·로봇 부품)", when: "몸에 차는 것, 사람이 쥐거나 앉아 쓰는 것, 로봇을 show_concept로 그릴 때와 사람 몸의 치수·관절 자리가 필요할 때. 사용자가 '더미'·'마네킹'·'사람 모형'이라고 하면 올린 파일이 아니라 이 에셋(human/male, human/female)이다. 올려 달라고 하지 않는다", tools: ["list_assets", "get_asset"], guide: [GUIDE_PARTS.asset] },
-  { id: "finish", title: "디자인 마무리 길", when: "제품 디자인(ID)에서 자유 곡면·캐릭터 얼굴처럼 달그락이 끝까지 만들 수 없는 곳을 사람이 마무리할 길로 남길 때. 만들 수 없는 것을 됐다고 말하지 않는다", tools: ["set_design_finish"], guide: [GUIDE_PARTS.finish] },
+  { id: "finish", title: "디자인 마무리 길", when: "set_body_shapes로 모양을 만든 뒤 사포·칠·손으로 빚기처럼 사람이 마무리할 길을 남길 때. 곡면이라고 먼저 포기하지 않는다", tools: ["set_design_finish"], guide: [GUIDE_PARTS.finish] },
   { id: "ready_made", title: "기성품 하우징 기록", when: "하우징을 기성품(케이스·통)에 넣기로 하고 사용자가 잰 치수나 상품 링크를 줬을 때. 상품명·가격·치수는 지어내지 않는다", tools: ["record_ready_made"], guide: [] },
   { id: "assembly_detail", title: "조립 단계 더 잘게 나누기", when: "사용자가 조립 단계를 더 잘게 보여 달라고 하거나 get_project의 pendingRequests에 '더 잘게 보기' 요청이 있을 때", tools: ["expand_assembly_step"], guide: [guideSection("## 더 잘게 보기 (expand_assembly_step)")] },
   { id: "settings", title: "가끔 하는 설정", when: "사용자가 학습 모드를 켜거나 꺼 달라고 할 때, 다시 만들고 싶다며 단계를 되돌려 달라고 할 때(지운 것은 되살릴 수 없으니 사용자가 원할 때만)", tools: ["set_learning_mode", "reset_project_stage"], guide: [] },

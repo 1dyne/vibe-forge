@@ -393,10 +393,15 @@ describe("5. 기성품", () => {
     const projectId = await start(s, "견주는 상자");
     await s.ok("set_product_form", { projectId, form: partsOnlyArgs() });
     expect((await s.status(projectId)).next.join(" ")).toContain("세 갈래");
-    // 세 갈래를 모두, 하나씩
+    // 1~5개를 자유롭게: 같은 갈래가 둘이거나 모르는 길도 그대로 남긴다
     const two = options(); two.options[2] = { ...two.options[2], path: "ready_made" };
-    expect(await s.rejected("set_housing_options", { projectId, ...two })).toContain("세 갈래");
-    expect(await s.rejected("set_housing_options", { projectId, ...options({ options: options().options.slice(0, 2) }) })).toContain("입력 형식");
+    await s.ok("set_housing_options", { projectId, ...two });
+    expect((await s.status(projectId)).options.map((o: J) => o.path).sort()).toEqual(["print_cast", "ready_made", "ready_made_2"]);
+    const cnc = await s.ok("set_housing_options", { projectId, ...options({ options: [{ ...options().options[0], path: "cnc_service", label: "CNC 대행" }], recommended: "cnc_service" }) });
+    expect(s.text(cnc)).toContain("1. CNC 대행");
+    const six = Array.from({ length: 6 }, (_, i) => ({ ...options().options[0], path: `way${i}` }));
+    await s.ok("set_housing_options", { projectId, ...options({ options: six.slice(0, 5) }) });
+    expect(await s.rejected("set_housing_options", { projectId, ...options({ options: six }) })).toContain("입력 형식");
     const saved = await s.ok("set_housing_options", { projectId, ...options() });
     expect(s.text(saved)).toMatch(/1\. 기성품에 넣기 · 2,000원 · 1시간 · 지금 할 수 있어요\n2\. 손으로 만들기 \(PP·폼보드·천\) · 3,000원 · 2시간 · 도구가 더 필요해요 \(없는 도구: 글루건\)\n3\. 3D 프린트·주형 · 4,000원 · 4시간 · 대행·메이커스페이스가 필요해요/);
     const st = await s.status(projectId);
