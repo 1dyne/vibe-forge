@@ -1,6 +1,6 @@
 import type { LocalProject } from "../project-types";
 import { breadCapacity, breadFit } from "../build-guide/breadboard";
-import { bodyFindings } from "./body";
+import { bodyFindings, shapeFindings } from "./body";
 import { printReport } from "./print";
 import { toleranceReport } from "./tolerance";
 import type { CheckerReport, DesignChecks, DesignFinding } from "./types";
@@ -44,7 +44,8 @@ export function designChecks(project: LocalProject): DesignChecks {
   wiring = plain(wiring);
   const print = plain(printReport(project));
   // 조립하는 몸체: 부품이 들어가는지, 계획의 구멍이 파일에 있는지
-  const seats = toleranceReport(project), body = seats ? bodyFindings(project) : [];
+  const shaped = shapeFindings(project), measured = project.bodyDesign ? { ...(toleranceReport(project) ?? { checker: "tolerance" as const, version: "body", findings: [], summary: count([]), skipped: [], notBuilt: [] }) } : toleranceReport(project);
+  const seats = measured && project.bodyDesign ? { ...measured, notBuilt: [...measured.notBuilt, ...project.bodyDesign.result.unchecked.map((u) => `직접 만든 모양에서 재지 않은 것: ${u}`)] } : measured, body = seats ? [...shaped, ...(project.housing && project.productForm ? bodyFindings(project) : [])] : [];
   const tolerance = plain(seats && body.length ? { ...seats, findings: [...seats.findings.filter((f) => f.severity === "blocked"), ...body, ...seats.findings.filter((f) => f.severity !== "blocked")], summary: count([...seats.findings, ...body]) } : seats);
   const all = [wiring, print, tolerance].flatMap((r) => r?.findings ?? []);
   const total = count(all);

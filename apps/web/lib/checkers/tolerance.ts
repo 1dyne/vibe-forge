@@ -1,3 +1,4 @@
+import { madeByShape } from "../body/plan";
 import { checkTolerances, josa, partInPocket, quickFit, RULES, type Dim, type Stack } from "@dalgeurak/tolerance";
 import { regionBox, SOFT_METHODS, type Box3 } from "../housing";
 import type { HousingRegion, LocalProject, ProductInternal } from "../project-types";
@@ -34,7 +35,8 @@ function internalStack(p: ProductInternal, project: LocalProject, printTol: numb
   const housing = project.housing!, form = project.productForm!;
   const holder = holderOf(p, housing, form);
   if (holder && SOFT_METHODS.has(holder.method)) return { skip: `${p.label}: ${holder.name}은 말랑하거나 휘는 부위라 들어가는지 계산하지 않았어요. 늘어나는 정도를 숫자로 알 수 없어서예요. 실물을 넣어 보고 확인해 주세요.` };
-  if (!holder || !PRINT_METHODS.has(holder.method)) return { skip: "" };
+  // 직접 만든 조각은 상자가 아니라 만든 모양에서 이미 쟀다(lib/body/check.ts)
+  if (!holder || !PRINT_METHODS.has(holder.method) || madeByShape(project, holder)) return { skip: "" };
   const hb = regionBox(holder, form)!, pb = internalBox(p), wall = holder.material.thicknessMm;
   if (wall == null) return { skip: `${p.label}: ${holder.name}의 벽 두께가 설계에 없어서 들어가는지 계산하지 못했어요.` };
   const tol = printTol != null ? { spaceToleranceMm: printTol } : holder.toleranceMm != null ? { spaceToleranceMm: holder.toleranceMm } : { spacePreset: preset(holder, "xy") };

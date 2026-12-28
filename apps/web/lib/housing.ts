@@ -1,3 +1,4 @@
+import { madeByShape } from "./body/plan";
 import type { FabMethod, HousingPlan, HousingRegion, LocalProject, MakerProfile, ProductForm, ShapePart } from "./project-types";
 import { feelMismatch } from "./housing-fit";
 import { regionBox, shapeVolumeMm3, type Box3 } from "./housing-geom";
@@ -137,8 +138,9 @@ export function finalizeHousing(plan: Omit<HousingPlan, "totals" | "updatedAt" |
  * 부위의 outputs를 서버가 다시 짠다: 사람이 준 것(구매 링크 등) + 서버가 만드는 파일 + 아직 못 만드는 파일 + 올린 파일.
  * 올린 파일이 연결된 부위는 달그락이 만든 STL을 내놓지 않는다(올린 파일이 그 부위의 제작 파일이다).
  */
-export function regionOutputs(r: HousingRegion, project: Pick<LocalProject, "id" | "uploads"> & Partial<Pick<LocalProject, "productForm" | "housing" | "workflow">>): HousingRegion["outputs"] {
+export function regionOutputs(r: HousingRegion, project: Pick<LocalProject, "id" | "uploads"> & Partial<Pick<LocalProject, "productForm" | "housing" | "workflow" | "bodyDesign">>): HousingRegion["outputs"] {
   const body = project.housing && project.productForm ? bodyFiles(project as LocalProject, r.id) : null, generated = body ? [] : generatedKinds(r.method);
+  if (madeByShape(project, r)) return (project.bodyDesign?.pieces ?? []).filter((p) => !p.regionId || p.regionId === r.id).map((p) => ({ kind: "stl" as const, status: "ready" as const, note: `작업대에서 내려받기 · ${p.name}` }));
   const linked = uploadOutputsFor(r.id, project.uploads, project.id, r.method);
   const form = project.productForm;
   const made: HousingRegion["outputs"] = generated.filter((kind) => !(kind === "stl" && linked.length)).map((kind) => {
@@ -438,6 +440,7 @@ export function housingFiles(project: LocalProject): HousingFile[] {
   const tol = printToleranceOf(project);
   const out: HousingFile[] = [];
   for (const r of plan.regions) {
+    if (madeByShape(project, r)) continue; // 직접 만든 조각이 대신한다(lib/body/plan.ts)
     const kinds = generatedKinds(r.method);
     const linked = hasLinkedUpload(r.id, project.uploads);
     // 조립하는 몸체는 두 쪽·나사 구멍까지 낸 조각을 준다. 구멍이 없는 한 덩어리 STL과 함께 두면 잘못 뽑는다

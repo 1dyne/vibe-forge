@@ -47,7 +47,7 @@ export const ENTRY_ASK: Record<JoEntry["kind"], string> = { term: "이게 뭐예
 
 const TOOL_STAGE: Record<string, keyof typeof STAGE_WHY> = {
   set_maker_profile: "checklist", set_product_form: "form", set_build_plan: "plan", submit_circuit: "circuit",
-  set_precise_mockup: "mockup", set_assembly_guide: "assembly", record_verification: "verify", set_housing_plan: "housing", set_housing_options: "housing"
+  set_precise_mockup: "mockup", set_assembly_guide: "assembly", record_verification: "verify", set_housing_plan: "housing", set_housing_options: "housing", set_body_shapes: "housing"
 };
 const STAGE_WORDS: Array<[RegExp, keyof typeof STAGE_WHY]> = [[/체크리스트/, "checklist"], [/완성품|미리보기|형태/, "form"], [/설계도/, "plan"], [/회로/, "circuit"], [/목업/, "mockup"], [/조립/, "assembly"], [/검증|측정/, "verify"], [/하우징/, "housing"]];
 const stageOf = (entry: Extract<JoEntry, { kind: "activity" }>) => (entry.tool && TOOL_STAGE[entry.tool]) || STAGE_WORDS.find(([re]) => re.test(entry.line))?.[1] || null;
