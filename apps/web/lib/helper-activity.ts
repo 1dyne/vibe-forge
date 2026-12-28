@@ -50,8 +50,8 @@ export const APPROVAL_KINDS = ["coding", "command", "upload", "library", "device
 export const APPROVAL_STATES = ["waiting", "allowed", "denied", "no_answer", "no_window"] as const;
 export type ApprovalKind = typeof APPROVAL_KINDS[number];
 export type ApprovalState = typeof APPROVAL_STATES[number];
-/** 연결 앱 창에서 사람의 확인을 기다린다(waiting) → 답이 났다(그 밖의 값). 승인은 연결 앱 창에서만 한다 */
-export const ApprovalEvent = z.object({ type: z.literal("approval"), state: z.enum(APPROVAL_STATES), kind: z.enum(APPROVAL_KINDS).catch("other"), label: z.string().max(2000).default("") }).strict();
+/** 사람의 확인을 기다린다(waiting) → 답이 났다(그 밖의 값). web이면 화면의 허락 단추(app/helper-asks.tsx)로 답한다 */
+export const ApprovalEvent = z.object({ type: z.literal("approval"), state: z.enum(APPROVAL_STATES), kind: z.enum(APPROVAL_KINDS).catch("other"), label: z.string().max(2000).default(""), web: z.boolean().optional() }).strict();
 
 export const APPROVAL_LABEL: Record<ApprovalKind, string> = { coding: "코딩 권한", command: "명령 실행", upload: "보드에 펌웨어 올리기", library: "Arduino 라이브러리 받기", device: "같은 네트워크의 기기에 설치·실행", network: "인터넷 연결", other: "사람 확인이 필요한 일" };
 

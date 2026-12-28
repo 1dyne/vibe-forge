@@ -24,7 +24,7 @@ type WebAi = { allowed: boolean; chosen: boolean; /** 연결 앱이 켜져 있�
 // coding: 연결 앱의 코딩 권한(on·off·ask = 아직 안 물음). 연결 앱이 알려 주지 않으면 null
 type Status = { online: boolean; model: string | null; account: string | null; models?: Model[]; path?: "helper" | "server" | "own"; webAi?: WebAi | null; coding?: "on" | "off" | "ask" | null; /** 켜져 있는 연결 앱이 PDF를 받을 줄 아는가 */ helperDocs?: boolean; /** 일을 맡은 연결 앱(운영체제·칩)과, 켜져 있지만 기다리는 연결 앱 수 */ device?: string | null; standby?: number; /** 연결 앱의 버전과 최신 버전. 옛 버전이면 사진·링크를 못 본다 */ version?: string | null; helperLatest?: string; helperOutdated?: boolean; /** 연결 앱의 상태 한 가지(lib/helper-link.ts) */ link?: HelperLink };
 type RelayEvent = { type: "delta"; text: string } | { type: "status"; text: string; step?: StepMark; phase?: "think"; stage?: string; eta?: string } | { type: "done"; text: string } | { type: "error"; code: string; message: string } | { type: "usage"; usd: number; balanceUsd: number; stopped: string | null }
-  | ({ type: "activity" } & HelperActivity) | { type: "approval"; state: string; kind: string; label: string };
+  | ({ type: "activity" } & HelperActivity) | { type: "approval"; state: string; kind: string; label: string; web?: boolean };
 const APPROVAL_LABEL: Record<string, string> = { coding: "코딩 권한", command: "명령 실행", upload: "보드에 펌웨어 올리기", library: "Arduino 라이브러리 받기", device: "같은 네트워크의 기기에 설치·실행", network: "인터넷 연결", other: "사람 확인이 필요한 일" };
 // 환율은 서버가 상태와 함께 준다(요금 화면과 같은 값). 받기 전에는 어림 기본값.
 const krwAt = (rate: number) => (usd: number) => { const won = Math.round(usd * rate); return usd > 0 && won < 10 ? "10원 미만" : `약 ${won.toLocaleString("ko-KR")}원`; };
@@ -285,7 +285,8 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
           show();
         }
         else if (event.type === "approval") {
-          if (event.state === "waiting") { waiting = `${APPROVAL_LABEL[event.kind] ?? APPROVAL_LABEL.other}${event.label ? ` · ${event.label}` : ""}`; waitingFrom = "event"; }
+          if (event.state === "waiting" && event.web) { waiting = null; waitingFrom = "event"; step = "허락을 기다리는 중"; } // 단추는 HelperAsks가 띄운다
+          else if (event.state === "waiting") { waiting = `${APPROVAL_LABEL[event.kind] ?? APPROVAL_LABEL.other}${event.label ? ` · ${event.label}` : ""}`; waitingFrom = "event"; }
           else { waiting = null; waitingFrom = null; if (event.kind === "coding" && (event.state === "allowed" || event.state === "denied")) setStatus((s) => s ? { ...s, coding: event.state === "allowed" ? "on" : "off" } : s); }
           show();
         }

@@ -82,7 +82,7 @@ function ExpectCard({ c, lines, onAction, busy }: { c: TestCase; lines: string[]
 }
 
 const SECRET_ORDER = (found: SecretSlot[]) => found.filter((slot, i) => found.findIndex((x) => x.id === slot.id) === i);
-const HOW: Record<string, string> = { web: "이 화면에서", ide: "Arduino IDE로", helper: "연결 앱이 내 컴퓨터에서 (연결 앱 창에서 허락)", copy: "파일을 옮겨서" };
+const HOW: Record<string, string> = { web: "이 화면에서", ide: "Arduino IDE로", helper: "연결 앱이 내 컴퓨터에서 (허락한 뒤)", copy: "파일을 옮겨서" };
 
 /** 만들기 카드에서 '직접 올리는 법'을 누른 장치. 긴 안내가 그 장치로 열린다 */
 let asked: { projectId: string; unitId?: string; instance?: string } | null = null;

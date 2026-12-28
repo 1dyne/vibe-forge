@@ -13,6 +13,8 @@ import { POST as chat } from "../apps/web/app/api/helper/chat/route";
 import { POST as poll } from "../apps/web/app/api/helper/poll/route";
 import { POST as workspace } from "../apps/web/app/api/helper/workspace/route";
 import { GET as readJob, POST as reportJob } from "../apps/web/app/api/helper/jobs/[id]/route";
+import { GET as listAsk, POST as helperAsk } from "../apps/web/app/api/helper/asks/route";
+import { POST as answerRoute } from "../apps/web/app/api/helper/asks/[id]/route";
 import { GET as statusRoute } from "../apps/web/app/api/helper/status/route";
 import { GET as listRoute } from "../apps/web/app/api/projects/route";
 import { ACTIVITY_LIMITS, clipActivity, stripActivityReport, workSummary } from "../apps/web/lib/helper-activity";
@@ -281,7 +283,21 @@ describe("e. 사람 확인을 기다리는 상태와 코딩 권한", () => {
     expect((await hello(a.access, { coding: "always" })).status).toBe(400);
   });
 
-  it("approval 사건이 화면으로 가고, 코딩 권한을 물은 결과는 상태로 남는다. 웹에는 승인하는 길이 없다", async () => {
+  it("허락은 로그인한 본인의 브라우저만 할 수 있다: 연결 앱의 증표(AI도 쓰는 것)로는 답하지 못한다", async () => {
+    const a = await person("허"); const b = await person("락");
+    const open = async () => (await (await helperAsk(post("/api/helper/asks", { open: { kind: "upload", label: "올리기", always: true } }, bearer(a.access)))).json()).id as string;
+    const answer = (id: string, headers: Record<string, string>) => answerRoute(post(`/api/helper/asks/${id}`, { answer: "once" }, headers), jobParams(id));
+    const id = await open();
+    expect((await helperAsk(post("/api/helper/asks", { open: { kind: "upload", label: "올리기" } }, cookie(a.linkToken)))).status).toBe(401);
+    expect((await answer(id, bearer(a.access))).status).toBe(401);
+    expect((await answer(id, cookie(b.linkToken))).status).toBe(409);
+    expect((await answer(id, { ...cookie(a.linkToken), origin: "https://evil.example" })).status).toBe(403);
+    expect((await (await listAsk(new NextRequest(`${ORIGIN}/api/helper/asks`, { headers: cookie(a.linkToken) }))).json()).asks).toHaveLength(1);
+    expect((await answer(id, cookie(a.linkToken))).status).toBe(200);
+    expect(await (await helperAsk(post("/api/helper/asks", { wait: id }, bearer(a.access)))).json()).toEqual({ answer: "once" });
+  });
+
+  it("approval 사건이 화면으로 가고, 코딩 권한을 물은 결과는 상태로 남는다", async () => {
     const a = await person("카");
     await hello(a.access, { coding: "ask" });
     const job = await turn(a);
@@ -297,7 +313,7 @@ describe("e. 사람 확인을 기다리는 상태와 코딩 권한", () => {
     expect((await report(a, job.id, [{ type: "approval", state: "waiting", kind: "새로운 종류", label: "" }])).status).toBe(200);
     expect((await events(job.id, a.linkToken)).events.at(-1).kind).toBe("other");
     expect((await report(a, job.id, [{ type: "approval", state: "approve", kind: "upload", label: "" }])).status).toBe(400);
-    // 화면(브라우저 로그인)은 사건을 올릴 수 없다: 승인은 연결 앱 창에서만 한다
+    // 화면(브라우저 로그인)은 사건을 올릴 수 없다
     expect((await reportJob(post(`/api/helper/jobs/${job.id}`, { events: [{ type: "approval", state: "allowed", kind: "upload", label: "" }] }, cookie(a.linkToken)), jobParams(job.id))).status).toBe(401);
     // 프로젝트 기록에는 남지 않는다
     expect(JSON.stringify(await project(a.linkToken, a.projectId))).not.toContain("ttyUSB0");

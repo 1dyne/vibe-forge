@@ -7,13 +7,13 @@ import { LiveProgress } from "./turn-progress";
 // 연결 앱이 내 컴퓨터에서 코드 작업을 한 턴에 붙는 두 가지 표시.
 //   HelperWorkPanel: 그 턴의 답 아래에 접어 두는 "실행한 명령 / 한 일 / 하지 않은 것 / 바뀐 파일"
 //   LiveStatus: 답을 기다리는 동안의 진행 줄. 사람 확인을 기다리는 중인지, 마지막 소식이 언제였는지 보여 준다
-// 승인은 내 컴퓨터의 연결 앱 창에서만 한다. 이 화면에는 승인 단추를 두지 않는다.
+// 허락 단추는 app/helper-asks.tsx가 띄운다. 여기의 기다림 상자는 화면으로 묻지 못하는 옛 연결 앱에서만 보인다.
 
 /** 연결 앱의 코딩 권한 상태를 한 줄로 */
 export function codingLine(coding: "on" | "off" | "ask" | null | undefined): { label: string; tail: string } {
   if (coding === "on") return { label: "켜짐", tail: "내 컴퓨터의 프로젝트 작업 폴더에서 코드를 만들고 돌려요" };
   if (coding === "off") return { label: "꺼짐", tail: "대화와 설계만 해요. 켜는 것은 연결 앱에서만 해요 (dalgrak-helper coding on)" };
-  if (coding === "ask") return { label: "아직 안 물음", tail: "처음 코드 작업 때 연결 앱 창에서 한 번 물어요" };
+  if (coding === "ask") return { label: "아직 안 물음", tail: "처음 코드 작업 때 한 번 물어요" };
   return { label: "확인하지 못함", tail: "이 연결 앱은 상태를 알려 주지 않아요. 연결 앱 창에서 볼 수 있어요" };
 }
 
@@ -25,7 +25,7 @@ export function LiveStatus({ live }: { live: { text: string; step: string; waiti
   const silent = live.lastAt ? now - live.lastAt : 0;
   const running = live.startedAt ? now - live.startedAt : 0;
   return <>
-    {live.waiting && <div className="helper-waiting" role="status"><b>연결 앱 창에서 확인을 기다리고 있어요</b><span>{live.waiting}</span><small>허락은 내 컴퓨터의 연결 앱 창에서만 할 수 있어요. 5분 동안 대답이 없으면 그 일은 하지 않고 넘어가요.</small></div>}
+    {live.waiting && <div className="helper-waiting" role="status"><b>연결 앱 창에서 확인을 기다리고 있어요</b><span>{live.waiting}</span><small>연결 앱을 새로 받으면 이 화면에서 눌러 허락할 수 있어요.</small></div>}
     {live.progress ? <LiveProgress progress={live.progress} startedAt={live.startedAt} hasText={!!live.text} />
       : <p className="helper-live-step">{live.step || (live.text ? "이어서 쓰는 중" : "기다리는 중")}<span className="loading-dots">…</span></p>}
     {(silent >= 30_000 || running >= 120_000) && <p className="helper-live-age">{running >= 60_000 && <>{Math.floor(running / 60_000)}분째 하고 있어요 · </>}마지막 소식 {ago(silent)}{silent >= 5 * 60_000 ? " · 오래 조용해요. 컴퓨터의 연결 앱 창을 확인해 주세요. 15분 동안 소식이 없으면 멈춘 것으로 보고 알려 드려요." : running >= 120_000 && !live.progress?.eta ? " · 코드 작업은 길게는 한 시간쯤 걸려요." : ""}</p>}

@@ -57,6 +57,7 @@ import { IconChat, IconChevron, IconClose, IconCog, IconCube, IconDetail, IconPl
 import MessageText, { plainEntities } from "./message-text";
 import HelperComposer, { type HelperLive, type HelperTurn } from "./helper-composer";
 import { HelperWorkPanel, LiveStatus } from "./helper-work";
+import { HelperAsks } from "./helper-asks";
 import { APPROVED_TEXT, researchTitle, turnCostLine, type CostStatus } from "../lib/turn-cost";
 import { awaitingFirstAnswers } from "../lib/analysis";
 import { DESIGN_RESUME_TEXT } from "../lib/web-ai/design-text";
@@ -245,6 +246,15 @@ export default function ProjectWorkspace() {
   //   - 단계가 저절로 넘어가도 보고 있던 쪽(대화, 탭 화면)은 바뀌지 않는다.
   const [chatPick,setChatPick]=useState<boolean|null>(null);
   const chatOpen=!project||(chatPick??true);
+  // 넓은 화면에서 탭 화면을 X로 접으면 대화가 전부를 쓴다. 접은 것은 위의 탭 그림을 누르면 다시 열린다(내용은 늘 그 탭에 있다).
+  const [sideShut,setSideShut]=useState<Record<string,boolean>>({});
+  const shut=!!project&&!!sideShut[project.id];
+  useEffect(()=>{if(!selectedId)return;try{if(localStorage.getItem(`dalgeurak-side:${selectedId}`)==="shut")setSideShut(all=>selectedId in all?all:{...all,[selectedId]:true});}catch{/* 저장소는 없어도 된다 */}},[selectedId]);
+  const keepSide=(id:string,value:boolean)=>{setSideShut(all=>({...all,[id]:value}));try{if(value)localStorage.setItem(`dalgeurak-side:${id}`,"shut");else localStorage.removeItem(`dalgeurak-side:${id}`);}catch{/* 저장소는 없어도 된다 */}};
+  /** 탭 화면을 보인다: 좁은 화면에서는 대화 대신, 넓은 화면에서는 접어 둔 것을 편다 */
+  const showTab=(id=project?.id)=>{setChatPick(false);if(id)keepSide(id,false);};
+  /** 탭 화면을 접는다: 좁은 화면에서는 대화로 간다 */
+  const hideTab=()=>{if(!project)return;if(narrow)openChat();else keepSide(project.id,true);};
   const chatPanel=useRef<HTMLElement>(null);
   const narrow=useNarrow(chatPanel);
   const keyboard=useKeyboard(narrow);
@@ -257,7 +267,7 @@ export default function ProjectWorkspace() {
   /* 좁은 화면에서는 대화와 탭 화면이 같은 칸에서 구른다: 대화를 보는 동안에는 맨 위로 올리지 않는다 */const chatShown=useRef(false);chatShown.current=narrow&&chatOpen;
   const toTabTop=()=>{const go=()=>{if(chatShown.current)return;tabScroll.current?.scrollTo({top:0,behavior:"instant"});tabSide.current?.scrollTo({top:0,behavior:"instant"});if(window.scrollY)window.scrollTo(0,0);};go();requestAnimationFrame(go);};
   // 지금 탭의 그림을 다시 누르면 그 탭의 맨 위로 간다
-  const pickTab=(t:TabId)=>{if(!project)return;moved.current=true;setChatPick(false);if(t===tab){toTabTop();return;}setTabPick(all=>({...all,[project.id]:t}));};
+  const pickTab=(t:TabId)=>{if(!project)return;moved.current=true;showTab();if(t===tab){toTabTop();return;}setTabPick(all=>({...all,[project.id]:t}));};
   // 외형·출력 정보: 목업, 상상하기의 표, 준비하기의 출력 카드가 한 번 읽은 것을 함께 쓴다. 외형에 닿는 것이 바뀔 때만 다시 읽는다.
   const shapeStamp=useMemo(()=>{if(!project)return "";const text=JSON.stringify([project.productForm,project.housing,project.shapeRecord,project.preciseMockup,project.build?.blueprint?.units?.length,project.build?.blueprint?.components?.length,workflowFor(project).profile,project.filaments,project.bodyDesign?.updatedAt]);let h=0;for(let i=0;i<text.length;i++)h=(h*31+text.charCodeAt(i))|0;return text.length+":"+h;},[project]);
   const shape=useProjectShape(project?.id??null,shapeStamp);
@@ -270,7 +280,7 @@ export default function ProjectWorkspace() {
   // 다른 프로젝트로 가면 조 서랍을 닫는다. 주소(?open=jo|memo)로 그 프로젝트의 서랍을 연 것은 닫지 않는다.
   useEffect(()=>{if(joFor.current&&joFor.current===project?.id){joFor.current=null;return;}setJo(null);},[project?.id]);
   // 부름을 누르면 그 자리로 간다: 탭을 바꾸고, 그 자리(data-call)를 화면에 올려 잠깐 비춘다
-  const goCall=(p:LocalProject,call:Call)=>{setShowWorkshop(false);if(call.target==="reply"){if(p.id!==selectedId){pickFor.current=p.id;switchProject(p.id);}setChatPick(true);return;}moved.current=true;if(p.id!==selectedId)pickFor.current=p.id;setChatPick(false);if(p.id!==selectedId)switchProject(p.id);setTabPick(all=>({...all,[p.id]:call.tab}));setCallAt({call,nonce:Date.now()});};
+  const goCall=(p:LocalProject,call:Call)=>{setShowWorkshop(false);if(call.target==="reply"){if(p.id!==selectedId){pickFor.current=p.id;switchProject(p.id);}setChatPick(true);return;}moved.current=true;if(p.id!==selectedId)pickFor.current=p.id;showTab(p.id);if(p.id!==selectedId)switchProject(p.id);setTabPick(all=>({...all,[p.id]:call.tab}));setCallAt({call,nonce:Date.now()});};
   useEffect(()=>{if(!callAt||!project)return;const name=callAt.call.target==="ask"?`ask:${callAt.call.cardId}`:callAt.call.target;let tries=0;let timer:ReturnType<typeof setTimeout>;const find=()=>{const el=document.querySelector<HTMLElement>(`[data-call="${name}"]`);if(!el){if(tries++<20)timer=setTimeout(find,120);else toTabTop();return;}el.scrollIntoView({behavior:"smooth",block:el.offsetHeight>window.innerHeight*.55?"start":"center"});el.classList.add("call-here");const focus=el.matches("button,input")?el:el.querySelector<HTMLElement>("button:not([disabled]),input:not([disabled])");focus?.focus({preventScroll:true});timer=setTimeout(()=>el.classList.remove("call-here"),2400);};timer=setTimeout(find,60);return()=>clearTimeout(timer);},[callAt?.nonce,project?.id]);// eslint-disable-line react-hooks/exhaustive-deps
   // 현장 구매하러 갈 날짜. 주문했다고 누를 때 함께 적는다
   /** 다 주문했어요를 눌렀는데 가게에서 직접 찾아야 하는 것이 남아 있을 때: 그 이름들을 보여 주고 한 번 더 묻는다 */
@@ -314,7 +324,9 @@ export default function ProjectWorkspace() {
     if(unfound.length&&!sure){setOrderAsk(unfound);return;}
     setOrderAsk(null);
     setBusy("주문을 적고 있어요");
-    try{for(const g of shopGroups(project))for(const l of g.lines.filter(x=>!x.ordered))for(const ref of l.refs?.length?l.refs:[undefined])await personPost("/board",{action:"delivery",label:deliveryLabel(l.name),...(ref&&ref.length<=16?{ref}:{}),status:"ordered",...(g.onsite&&visitDate?{expectedAt:visitDate}:{})});}
+    try{for(const g of shopGroups(project))for(const l of g.lines.filter(x=>!x.ordered))for(const ref of l.refs?.length?l.refs:[undefined])await personPost("/board",{action:"delivery",label:deliveryLabel(l.name),...(ref&&ref.length<=16?{ref}:{}),status:"ordered",...(g.onsite&&visitDate?{expectedAt:visitDate}:{})});
+      // 다 주문했으면 준비 목록은 할 일을 마쳤다: 접고 대화를 넓힌다. 목록은 장바구니 그림(준비하기)에 그대로 있다
+      hideTab();}
     finally{setBusy("");}
   }
   // 이미 다 있어요: 살 것을 모두 손에 들고 있다. 주문을 거치지 않고 받은 것으로 적는다.
@@ -329,7 +341,7 @@ export default function ProjectWorkspace() {
     try{for(const g of shopGroups(project))for(const l of g.lines.filter(x=>x.status==="ordered"))for(const ref of l.refs?.length?l.refs:[undefined])await personPost("/board",{action:"delivery",label:deliveryLabel(l.name),...(ref&&ref.length<=16?{ref}:{}),status:"arrived"});}
     finally{setBusy("");}
   }
-  const runPrimary=(act:PrimaryAct)=>{/* 설계 받기·이어서 설계는 대화에서 이어진다. 나머지는 그 탭의 화면을 보인다 */if(act!=="confirm"&&act!=="resume"){setChatPick(false);toTabTop();}if(act==="confirm")void action({action:"build_start"});else if(act==="resume"){setChannel("main");const sid="resume-"+Date.now();setStarter({id:sid,text:project&&primaryFor(project,"imagine")?.label==="설계 받기"?BUILD_CONTINUE_TEXT:DESIGN_RESUME_TEXT,instruction:true});setTimeout(()=>setStarter(cur=>cur?.id===sid?null:cur),STARTER_KEEP_MS);}else if(act==="start"){/* 심한 고칠 곳이 남았으면 한 번 보여 준다. 막지는 않는다 */if(project&&severeFixes(designFixes(project)).length)setFixAsk(true);else void startBuild();}else if(act==="ordered")void markOrdered();else if(act==="received")void markReceived();else void personPost("/qa",{action:"toggle",enabled:true}).then(b=>{if(b)pickTab("try");});};
+  const runPrimary=(act:PrimaryAct)=>{/* 설계 받기·이어서 설계는 대화에서 이어진다. 나머지는 그 탭의 화면을 보인다 */if(act!=="confirm"&&act!=="resume"){showTab();toTabTop();}if(act==="confirm")void action({action:"build_start"});else if(act==="resume"){setChannel("main");const sid="resume-"+Date.now();setStarter({id:sid,text:project&&primaryFor(project,"imagine")?.label==="설계 받기"?BUILD_CONTINUE_TEXT:DESIGN_RESUME_TEXT,instruction:true});setTimeout(()=>setStarter(cur=>cur?.id===sid?null:cur),STARTER_KEEP_MS);}else if(act==="start"){/* 심한 고칠 곳이 남았으면 한 번 보여 준다. 막지는 않는다 */if(project&&severeFixes(designFixes(project)).length)setFixAsk(true);else void startBuild();}else if(act==="ordered")void markOrdered();else if(act==="received")void markReceived();else void personPost("/qa",{action:"toggle",enabled:true}).then(b=>{if(b)pickTab("try");});};
   // 새 프로젝트로: 더하고 싶은 것을 새 아이디어 입력칸에 적어 둔 채로 넘어간다(보내는 것은 사람이 한다)
   const [draft,setDraft]=useState<{id:string;text:string}|null>(null);
   /** 대장에게 할 말을 입력창에 채우고 대화를 연다. 보내는 것은 사람이 한다 */
@@ -345,7 +357,7 @@ export default function ProjectWorkspace() {
     void fetch("/api/me/forge-progress",{method:"POST"}).catch(()=>{});
     // Links from Claude can name a project and a panel (?p=<id>&open=profile|claude|dev).
     const query=new URLSearchParams(window.location.search);if(!query.get("p")){const o=query.get("open");const to:HubTab|null=o==="account"?"account":o==="plan"?"plan":o==="ai"||o==="claude"?"ai":o==="settings"?"settings":null;if(to){setHub(to);window.history.replaceState(null,"","/");}}const target=(b.projects as LocalProject[]).find(x=>x.id===query.get("p"));
-    if(target){setSelectedId(target.id);expand(target.id);const open=query.get("open");const want=query.get("tab");const to=isTab(want)?want:open?OPEN_TAB[open]:keptTab(target);if(to)setTabPick(t=>({...t,[target.id]:to}));if(isTab(want)){pickFor.current=target.id;setChatPick(false);}if(open==="profile"){setProfile(workflowFor(target).profile);setShowProfile(true);}else if(open==="ai"||open==="claude")setHub("ai");else if(open==="plan")setHub("plan");else if(open==="settings")setHub("settings");else if(open==="jo"){joFor.current=target.id;setJo({entry:null,nonce:Date.now()});}else if(open==="memo"){joFor.current=target.id;setJo({entry:null,tab:"memo",nonce:Date.now()});}else if(open==="dev")setConnectTab("dev");else if(open==="product"&&target.productForm){setWorkbench(target.id,true,"document:product");setPanelHidden(false);}else if(open==="code"){setWorkbench(target.id,true,"document:code");setPanelHidden(false);}/* 내 조립 설명서의 "바꾸고 싶어요": 완성품 3D를 연 채로 */}
+    if(target){setSelectedId(target.id);expand(target.id);const open=query.get("open");const want=query.get("tab");const to=isTab(want)?want:open?OPEN_TAB[open]:keptTab(target);if(to)setTabPick(t=>({...t,[target.id]:to}));if(isTab(want)){pickFor.current=target.id;showTab(target.id);}if(open==="profile"){setProfile(workflowFor(target).profile);setShowProfile(true);}else if(open==="ai"||open==="claude")setHub("ai");else if(open==="plan")setHub("plan");else if(open==="settings")setHub("settings");else if(open==="jo"){joFor.current=target.id;setJo({entry:null,nonce:Date.now()});}else if(open==="memo"){joFor.current=target.id;setJo({entry:null,tab:"memo",nonce:Date.now()});}else if(open==="dev")setConnectTab("dev");else if(open==="product"&&target.productForm){setWorkbench(target.id,true,"document:product");setPanelHidden(false);}else if(open==="code"){setWorkbench(target.id,true,"document:code");setPanelHidden(false);}/* 내 조립 설명서의 "바꾸고 싶어요": 완성품 3D를 연 채로 */}
     // 주소에 프로젝트가 없으면 하던 프로젝트(목록의 맨 위)로 돌아온다. 다시 온 사람이 빈 '새 아이디어' 화면에서 길을 잃지 않게.
     else if(!query.get("p")&&!query.has("new")&&(b.projects as LocalProject[]).length){const first=(b.projects as LocalProject[])[0];setSelectedId(first.id);expand(first.id);}
     // 가입할 때 아이디어를 프로젝트로 옮기지 못했으면, 적어 둔 글을 새 아이디어 칸에 미리 채운다(보내지는 않는다).
@@ -433,7 +445,7 @@ export default function ProjectWorkspace() {
   const [docFocus,setDocFocus]=useState<DocFocus>(null);
   const openDoc=(section?:string)=>{if(!project)return;setWorkbench(project.id,true,DOC_ITEM_ID);setPanelHidden(false);setDocFocus(section?{section,nonce:Date.now()}:null);};
   // 답 아래의 작은 단추: 그 답이 바꾼 것을 볼 수 있는 자리로 바로 데려간다(lib/narrow.ts)
-  const goTo=(g:GoTo)=>{if(!project)return;if(g.key==="circuit"){openDetail("circuit");return;}if(g.key==="form"){goCall(project,{id:"go:form",label:g.label,tab:"imagine",target:"mockup"});return;}if(g.tab){moved.current=true;setChatPick(false);setTabPick(all=>({...all,[project.id]:g.tab!}));toTabTop();return;}openDoc(g.section);};
+  const goTo=(g:GoTo)=>{if(!project)return;if(g.key==="circuit"){openDetail("circuit");return;}if(g.key==="form"){goCall(project,{id:"go:form",label:g.label,tab:"imagine",target:"mockup"});return;}if(g.tab){moved.current=true;showTab();setTabPick(all=>({...all,[project.id]:g.tab!}));toTabTop();return;}openDoc(g.section);};
   const goIcon=(g:GoTo)=>g.key==="form"?<IconCube size={16}/>:g.key==="circuit"?<IconPlug size={16}/>:g.tab?<TabGlyph tab={g.tab} size={16}/>:<IconDetail size={16}/>;
   const goChips=(sections:string[])=>hasDoc&&sections.length>0?<div className="doc-chips go-chips" role="group" aria-label="바뀐 것 보기">{goTargets(sections,{started:workshop}).map(g=><button type="button" key={g.key} onClick={()=>goTo(g)}>{goIcon(g)}{g.label}</button>)}</div>:null;
   const [safetyAt,setSafetyAt]=useState(0);
@@ -532,10 +544,10 @@ export default function ProjectWorkspace() {
     </aside>
     <div className="sidebar-resizer" aria-hidden="true"/>
     <section className="chat-panel" id="chat-panel" ref={chatPanel} aria-label="대화">
-      <header className="chat-header"><button className="nav-toggle" aria-label="프로젝트 목록 열기" aria-expanded={navOpen} onClick={()=>setNavOpen(o=>!o)}><IconMenu/></button><div><h1 title={project?.name??"새 아이디어"}>{project?.name??"새 아이디어"}</h1><span className="breadcrumb">{project&&(isComplete(project)?<button type="button" className="release-go" onClick={()=>{setTabPick(all=>({...all,[project.id]:"try"}));setChatPick(false);toTabTop();}}><ReleaseBadge project={project}/> 다음 버전 <IconChevron/></button>:<ReleaseBadge project={project}/>)}{!project&&"대장 달그락"}</span></div>{project&&<span className="tab-bar-wrap" data-tour="tabs"><TabBar tab={tab} now={nowTab} resting={narrow&&chatOpen} onTab={pickTab}/></span>}{project&&<div className="header-actions"><span data-tour="jo"><JoButton count={memoCount} onClick={()=>openJo()}/></span><button data-tour="workbench-button" className={"icon-button"+(newMarks.length||docUnseen?" has-new":"")} aria-pressed={showArtifacts} aria-controls="workbench-panel" aria-label="자세히 보기" title="자세히 보기" onClick={()=>{if(showArtifacts)setPanelHidden(true);else openDetail();}}><IconDetail size={20}/>{(newMarks.length>0||docUnseen)&&<em className="new-dot" role="img" aria-label="새로 온 것"/>}</button><button className="icon-button" aria-label="설정" title="설정" onClick={()=>setHub("settings")}><IconCog size={20}/></button></div>}{/* 프로젝트가 아직 없는 새 아이디어 화면에도 설정(로그아웃)으로 가는 길을 둔다 */}{!project&&<div className="header-actions"><button className="icon-button" aria-label="설정" title="설정" onClick={()=>setHub("settings")}><IconCog size={20}/></button></div>}</header>
-      <div className={"tab-body"+(project?(chatOpen?" chat-open":" chat-closed"):" no-tabs")}>
+      <header className="chat-header"><button className="nav-toggle" aria-label="프로젝트 목록 열기" aria-expanded={navOpen} onClick={()=>setNavOpen(o=>!o)}><IconMenu/></button><div><h1 title={project?.name??"새 아이디어"}>{project?.name??"새 아이디어"}</h1><span className="breadcrumb">{project&&(isComplete(project)?<button type="button" className="release-go" onClick={()=>{setTabPick(all=>({...all,[project.id]:"try"}));showTab();toTabTop();}}><ReleaseBadge project={project}/> 다음 버전 <IconChevron/></button>:<ReleaseBadge project={project}/>)}{!project&&"대장 달그락"}</span></div>{project&&<span className="tab-bar-wrap" data-tour="tabs"><TabBar tab={tab} now={nowTab} resting={narrow?chatOpen:shut} onTab={pickTab}/></span>}{project&&<div className="header-actions"><span data-tour="jo"><JoButton count={memoCount} onClick={()=>openJo()}/></span><button data-tour="workbench-button" className={"icon-button"+(newMarks.length||docUnseen?" has-new":"")} aria-pressed={showArtifacts} aria-controls="workbench-panel" aria-label="자세히 보기" title="자세히 보기" onClick={()=>{if(showArtifacts)setPanelHidden(true);else openDetail();}}><IconDetail size={20}/>{(newMarks.length>0||docUnseen)&&<em className="new-dot" role="img" aria-label="새로 온 것"/>}</button><button className="icon-button" aria-label="설정" title="설정" onClick={()=>setHub("settings")}><IconCog size={20}/></button></div>}{/* 프로젝트가 아직 없는 새 아이디어 화면에도 설정(로그아웃)으로 가는 길을 둔다 */}{!project&&<div className="header-actions"><button className="icon-button" aria-label="설정" title="설정" onClick={()=>setHub("settings")}><IconCog size={20}/></button></div>}</header>
+      <div className={"tab-body"+(project?(chatOpen?" chat-open":" chat-closed")+(shut&&!narrow?" side-shut":""):" no-tabs")}>
       <div className="tab-scroll" ref={tabScroll}>
-        {project&&<div className="tab-side" ref={tabSide}><TabHead tab={tab} line={whereLine(project,tab)}/>
+        {project&&<div className="tab-side" ref={tabSide}><TabHead tab={tab} line={whereLine(project,tab)} onClose={hideTab}/>
           {/* 수정안 확인: 어느 탭에 있든 맨 위에 한 장. '내 차례'가 여기로 닿는다 */}
           <ProposalCards project={project} busy={!!busy||!!helperLive} cost={costStatus} onProject={putProject} onApproved={(_title,follow)=>{if(connectorOnly&&follow)ask(APPROVED_TEXT);}} onTalk={title=>{setDraft({id:"talk-"+Date.now(),text:`「${title}」에서 바꾸고 싶은 것: `});setChatPick(true);}}/>
           {/* 좁은 화면: 안전 확인과 고칠 곳은 아래에 붙이지 않고 내용의 맨 위에 둔다 */}
@@ -578,8 +590,8 @@ export default function ProjectWorkspace() {
         {loading&&<p className="loading-text">불러오는 중…</p>}<div ref={end}/>
       </div>
       </div>
-      {project&&!narrow&&safety}
-      {project&&!narrow&&(primary||tab==="try")&&<div className="tab-cta">{tab==="imagine"&&primary&&<FixChip project={project}/>}{primaryButton}{tab==="try"&&exits}</div>}
+      {project&&!narrow&&!shut&&safety}
+      {project&&!narrow&&!shut&&(primary||tab==="try")&&<div className="tab-cta">{tab==="imagine"&&primary&&<FixChip project={project}/>}{primaryButton}{tab==="try"&&exits}</div>}
       {/* 좁은 화면에서 아래에 붙는 것은 입력창과, 지금 누를 수 있는 단추 하나뿐이다(lib/narrow.ts의 pinnedPrimary) */}
       {project&&narrow&&pinned&&<div className="tab-cta is-pinned">{pinned==="safety"?<button type="button" className="tab-primary is-safety" data-call="primary" onClick={()=>setSafetyAt(Date.now())}><IconWarn size={18}/> 안전 확인 {pendingSafety(project).length}</button>:primaryButton}</div>}
 
@@ -594,6 +606,7 @@ export default function ProjectWorkspace() {
       {!viewing&&panelMode==="files"?<DocsPanel key={project.id+"-docs"} items={items} tab={tab} onOpen={id=>setWorkbench(project.id,true,id)} onClose={()=>setPanelHidden(true)}/>:viewing?<WorkbenchPanel key={project.id} onHide={()=>setPanelHidden(true)} project={project} items={items} selected={selectedItem.id} busy={!!busy} onSelect={id=>setWorkbench(project.id,true,id)} onClose={()=>setWorkbench(project.id,false,selectedItem.id)} onAction={action} ownerName={viewer.kind==="user"?viewer.name:"나"} newMarks={newMarks} shortNames={preferences.shortNames} connectorOnly={connectorOnly} onProject={putProject} docChanged={docChanged} docFocus={docFocus} onBoard={boardAction}/>:<StatusPanel key={project.id+"-status"} mode={panelMode} project={project} board={board} items={items} newMarks={newMarks} shortNames={preferences.shortNames} busy={!!busy} onRoom={r=>switchProject(project.id,r==="chief"?"main":r)} onOpenItem={id=>setWorkbench(project.id,true,id)} onAction={action} auto={autoStatus(boardOf(project),workflow?.activeAgents??[])} onBoard={boardAction} onProjectSettings={()=>void openProfile()} onDevConnect={()=>setConnectTab("dev")} activeRoom={room==="main"?"chief":room as AgentId} liveRooms={liveNow} onMarkFile={(itemId,action)=>void personPost("/files/mark",{itemId,action})} onDecide={(proposalId,decision)=>void personPost("/revision",{action:decision,proposalId})} onVerify={body=>personPost("/verify",body)} onClose={()=>setPanelHidden(true)}/>}
     </>}
     
+    {connectorOnly&&<HelperAsks/>}
     {project&&<IssueDialog project={project} onProject={putProject}/>}
     {project&&jo&&<JoSheet projectId={project.id} open={jo} revision={project.updatedAt} memoCount={memoCount} onMemoCount={n=>setMemoOpen(all=>all[project.id]===n?all:{...all,[project.id]:n})} onClose={()=>setJo(null)}/>}
     {showTutorial&&<Tour stations={tourStations} onClose={()=>{setShowTutorial(false);setTutorialSeen(true);}}/>}

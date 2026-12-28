@@ -23,8 +23,8 @@ export type HelperEvent =
   | { type: "error"; code: string; message: string }
   /** 코드 작업 턴에서 실행한 명령·연결 앱이 한 일·하지 않은 것·바뀐 파일 (lib/helper-activity.ts) */
   | ({ type: "activity" } & HelperActivity)
-  /** 연결 앱 창에서 사람의 확인을 기다린다(waiting) → 답이 났다. 승인은 연결 앱 창에서만 한다 */
-  | { type: "approval"; state: ApprovalState; kind: ApprovalKind; label: string }
+  /** 사람의 확인을 기다린다(waiting) → 답이 났다. web이면 화면에 허락 단추가 떠 있다 */
+  | { type: "approval"; state: ApprovalState; kind: ApprovalKind; label: string; web?: boolean }
   /** 그림으로 외형 만들기의 진행(lib/shape3d.ts). done·failed가 그 일의 끝이다 */
   | Shape3dEvent
   /** 웹 안의 AI가 답한 턴의 비용(서버가 답할 때만). 화면이 "이번 답 약 N원 · 남은 잔액"을 그린다 */
@@ -83,10 +83,11 @@ const state: State = ((globalThis as Record<symbol, unknown>)[globalKey] as Stat
 /**
  * 이 서버가 연결 앱에게서 받을 수 있는 것. 연결 앱은 여기 있는 것만 보낸다(옛 서버는 모르는 사건을 거절한다).
  *   activity = 코드 작업에서 한 일 목록, approval = 사람 확인을 기다리는 상태, coding = 인사(hello)의 코딩 권한 상태,
+ *   approval_web = 허락을 화면의 단추로 받는다(lib/helper-asks.ts). 그때 approval 사건에 web: true가 붙는다
  *   shape3d = 인사의 shape3d 상태와 shape3d 사건, kind가 "shape3d"인 일 (docs/SHAPE3D.md)
  *   state = 인사의 상태 한 가지(ok·login·updating). 화면의 작은 표시가 읽는다 (lib/helper-link.ts)
  */
-export const HELPER_FEATURES = ["activity", "approval", "coding", "shape3d", "device", "state"] as const;
+export const HELPER_FEATURES = ["activity", "approval", "approval_web", "coding", "shape3d", "device", "state"] as const;
 
 export const ONLINE_WINDOW_MS = 45_000;
 /** 일을 맡은 연결 앱은 이만큼 조용해도 켜져 있는 것으로 본다(연결 앱이 조용한 동안 보내는 소식의 간격 4분 + 여유) */

@@ -625,3 +625,9 @@ tr.is-new{animation-name:new-flash-row}
 .body-shape-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}.body-shape-list li{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center}.body-shape-list small{color:#5d6b66;line-height:1.4}.body-shape-list a{min-height:36px;display:flex;align-items:center;padding:0 8px}
 .body-shape.is-step .upload3d{height:min(37vh,340px);min-height:230px;aspect-ratio:auto}
 .body-shape.is-step .body-shape-tools{padding:0 14px 12px}
+/* 연결 앱이 묻는 일을 화면에서 허락하는 카드 (app/helper-asks.tsx) */
+.helper-ask{position:fixed;z-index:120;left:50%;top:max(12px,env(safe-area-inset-top));transform:translateX(-50%);width:min(440px,calc(100vw - 24px));padding:14px;background:#fff;border:1px solid #cfe0dc;border-radius:14px;box-shadow:0 12px 36px rgba(20,40,36,.22);display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:1.5}
+.helper-ask header{display:flex;align-items:baseline;gap:8px}.helper-ask header span{color:#5d6964;font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.helper-ask header em{margin-left:auto;font-style:normal;font-size:12px;color:#5d6964}
+.helper-ask-body{max-height:38vh;overflow:auto;display:flex;flex-direction:column;gap:6px}.helper-ask-body p{margin:0}.helper-ask-body code{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f5;border-radius:8px;padding:8px 10px;font-size:12.5px}.helper-ask-body small{white-space:pre-wrap;overflow-wrap:anywhere;color:#5d6964;font-size:12px}
+.helper-ask-error{margin:0;color:#a43d2c;font-size:12px}
+.helper-ask-actions{display:flex;gap:8px}.helper-ask-actions button{flex:1;min-height:44px}

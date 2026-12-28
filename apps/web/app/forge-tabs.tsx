@@ -53,7 +53,7 @@ import { boardCatalogId, boardFlashFor, hasSketch, starterCodeOnly, unitCodeRead
 import { guideIdByName } from "../lib/firmware-guide";
 import { uploadOutline } from "../lib/firmware-steps";
 import { bedLine, type ShapeData, type ShapeState } from "./use-shape";
-import { IconAddCircle, IconBuild, IconCalendar, IconChat, IconCheck, IconChevron, IconClock, IconCube, IconDetail, IconFlag, IconHand, IconImagine, IconNext, IconPlug, IconPrepare, IconPrinter, IconRuler, IconSeed, IconStuck, IconSwap, IconThumb, IconTry, IconUndo, IconWarn, IconWon } from "./icons";
+import { IconAddCircle, IconBuild, IconCalendar, IconChat, IconCheck, IconChevron, IconClock, IconClose, IconCube, IconDetail, IconFlag, IconHand, IconImagine, IconNext, IconPlug, IconPrepare, IconPrinter, IconRuler, IconSeed, IconStuck, IconSwap, IconThumb, IconTry, IconUndo, IconWarn, IconWon } from "./icons";
 
 // 네 탭의 화면. 탭마다 지금 할 것 하나와 주 버튼 하나만 둔다.
 // 달그락이 만든 문서(회로·설계도·검사·파일)는 여기에 펼치지 않고 자세히 보기(작업대)로 보낸다.
@@ -74,8 +74,8 @@ export function TabBar({ tab, now, onTab, resting }: { /** 좁은 화면에서 �
 export function TabGlyph({ tab, size }: { tab: TabId; size?: number }) { return <>{TAB_ICON[tab]({ size })}</>; }
 
 /** 지금 탭의 이름과 어디까지 왔는지 한 줄 */
-export function TabHead({ tab, line }: { tab: TabId; line: string }) {
-  return <header className="tab-head"><h2>{TAB_NAME[tab]}</h2><p>{line}</p></header>;
+export function TabHead({ tab, line, onClose }: { tab: TabId; line: string; /** 이 화면을 접고 대화를 넓게 본다 */ onClose?: () => void }) {
+  return <header className="tab-head"><h2>{TAB_NAME[tab]}</h2><p>{line}</p>{onClose && <button type="button" className="tab-close" aria-label={`${TAB_NAME[tab]} 접기`} title={`접기 · 위의 ${TAB_NAME[tab]} 그림을 누르면 다시 열려요`} onClick={onClose}><IconClose /></button>}</header>;
 }
 
 /** 탭 아래의 주 버튼 한 개 */

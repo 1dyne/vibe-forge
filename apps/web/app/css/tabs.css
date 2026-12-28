@@ -30,6 +30,8 @@
 .tab-cta{flex:none;padding:8px 14px 0;display:flex;flex-direction:column;gap:6px}
 
 .tab-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.tab-close{margin-left:auto;align-self:center;display:grid;place-items:center;width:40px;height:40px;flex:none;padding:0;border:0;border-radius:12px;background:transparent;color:var(--muted);cursor:pointer}.tab-close:hover{background:color-mix(in srgb,var(--mint) 22%,transparent);color:var(--ink)}
+.tab-bar button.is-on.is-rest{background:transparent;box-shadow:inset 0 0 0 1.5px var(--mint)}
 .tab-head h2{margin:0;font-family:var(--font-display),var(--font-sans),sans-serif;font-weight:400;font-size:24px;letter-spacing:-.01em;color:var(--ink)}
 .tab-head p{margin:0;font-size:13.5px;color:var(--muted)}
 
@@ -541,3 +543,9 @@
 .wait-shop .wait-lines li>span:first-child{grid-row:1/3;align-self:start}.wait-shop .wait-lines li>em{align-self:start;line-height:1.5}.wait-shop .wait-lines li>em{justify-self:end}.wait-shop .wait-lines li>.flag{justify-self:end;padding:0}
 .wait-shop .wait-lines .part-link{word-break:keep-all}
 .forge-app .filament-change{margin:0;padding:0;color:inherit}
+
+/* 탭 화면을 X로 접은 넓은 화면: 대화가 전부를 쓴다. 위의 탭 그림을 누르면 다시 편다 */
+.forge-app .tab-body.side-shut:not(.no-tabs){display:flex;flex-direction:column}
+.forge-app .tab-body.side-shut:not(.no-tabs) .tab-side{display:none}
+.forge-app .tab-body.side-shut:not(.no-tabs) .tab-scroll{display:block;flex:1;min-height:0;overflow-y:auto}
+.forge-app .tab-body.side-shut:not(.no-tabs) .chat-scroll,.forge-app .tab-body.side-shut:not(.no-tabs) .composer-area{width:100%;max-width:860px;margin-left:auto;margin-right:auto;align-self:center}
