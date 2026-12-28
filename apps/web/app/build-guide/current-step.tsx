@@ -216,7 +216,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
           {urgent && !stuck && <button type="button" className={`${s.btn} ${s.hot}`} aria-label={urgent.label} title={urgent.label} onClick={() => { setSymptom(urgent.id); setSheet(true); }}><IconFlame size={18} /></button>}
           {/* 붙어 있는 단추 줄 밑에 주의할 점이 가렸을 때만. 그림 하나로 자리를 아낀다 */}
           {below && !slot && <button type="button" className={`${s.btn} ${s.below}`} aria-label="주의할 점" title="주의할 점" onClick={showMistake}><IconWarn size={18} /></button>}
-          {!(noNext && lastLine) && !short && <button type="button" className={`${s.btn} ${slotNow ? s.ghost : s.primary}`} disabled={busy || stopped} onClick={nextOrAsk}>{again && again.made < again.total ? "오늘은 여기까지" : step.turnOn && (step.ticks?.on.length ?? 0) < step.turnOn.length ? "다 켰어요" : lastLine && nextLabel ? nextLabel : waits ? "다 기다렸어요" : "다음"}<IconNext /></button>}
+          {!(noNext && lastLine) && !short && <button type="button" className={`${s.btn} ${slotNow ? s.ghost : s.primary}`} disabled={busy || stopped} onClick={nextOrAsk}>{again && again.made < again.total ? "오늘은 여기까지" : step.turnOn && (step.ticks?.on.length ?? 0) < step.turnOn.length ? "다 켜짐" : lastLine && nextLabel ? nextLabel : waits ? "다 기다렸어요" : "다음"}<IconNext /></button>}
         </div>}
       </>)}
     </section>
