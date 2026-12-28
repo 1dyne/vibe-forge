@@ -54,7 +54,7 @@
 .forge-app .tab-primary:disabled{background:var(--soft);color:var(--muted);cursor:default}
 .tab-error{margin:0;font-size:13px;color:var(--danger)}
 .tab-empty{display:grid;place-items:center;gap:6px;padding:26px 12px;border:1px dashed var(--edge);border-radius:14px;color:var(--muted)}
-.tab-empty p{margin:0;font-size:13px}
+.tab-empty p{margin:0;font-size:14px}
 
 /* 상상하기 */
 .mini-mock{position:relative;height:210px;border:1px solid var(--tab-line);border-radius:14px;overflow:hidden;background:var(--soft)}
@@ -206,7 +206,10 @@
 .calls-list button em{flex:none;font-style:normal;font-size:12.5px;color:var(--muted)}
 .calls-list button svg{flex:none;transform:rotate(-90deg);color:var(--muted)}
 .calls-empty{padding:18px 0;text-align:center}
-[data-call].call-here,.call-here>.tab-card,.call-here>section{outline:2px solid var(--mint);outline-offset:3px;border-radius:14px;transition:outline-color .3s}
+[data-call]{scroll-margin-top:12px}
+[data-call].call-here,.call-here>.tab-card,.call-here>section,[data-files].call-here{outline:3px solid var(--mint-ink);outline-offset:3px;border-radius:14px;animation:call-here .6s ease-in-out 3 alternate}
+@keyframes call-here{from{outline-color:var(--mint-ink)}to{outline-color:var(--mint)}}
+@media (prefers-reduced-motion:reduce){.call-here{animation:none!important}}
 
 /* 잔액·한도: 한 줄과 할 일 하나 */
 .send-stopped{display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:6px 6px 6px 14px;border:1px solid var(--edge);border-radius:14px;background:var(--card,#fff)}
@@ -246,7 +249,7 @@
 .account-hub summary,.helper-composer summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
 .setup-wizard .term-link,.account-hub .term-link{display:inline-flex;align-items:center;min-height:44px}
 .setup-wizard header button,.account-hub>header button,.profile-modal>header button{min-width:44px;min-height:44px}
-.term-button{padding-block:10px;margin-block:-10px;min-width:44px;text-align:center}
+/* 짧은 낱말도 누르기 쉽게 자리만 넓힌다. 글의 간격은 벌리지 않는다 */.term-button{position:relative;padding-block:10px;margin-block:-10px}.term-button::after{content:"";position:absolute;inset:0 -9px}
 @media(pointer:coarse){.start-checklist button{min-height:44px}}
 @media(pointer:coarse){.back-to-status,.workbench-head button,.doc-actions button,.doc-actions a,.doc-foot button{min-height:44px;display:inline-flex;align-items:center}}
 .setup-wizard .copy-button{min-height:44px}
@@ -336,7 +339,7 @@
 .wait-lines .part-link{color:inherit;font-weight:500;overflow-wrap:anywhere;text-underline-offset:3px}
 .needs .wait-lines li{padding:8px 0;border-top:1px solid var(--tab-line)}
 .needs .wait-lines li:first-child{border-top:0}
-.needs .wait-lines li small{white-space:normal;line-height:1.45;word-break:keep-all}
+.kit .wait-lines li small,.needs .wait-lines li small{white-space:normal;line-height:1.45;word-break:keep-all}
 .forge-app .wait-lines .flag:hover{background:var(--soft);color:var(--danger)}
 .forge-app .wait-lines .flag.is-on{color:var(--danger)}
 
@@ -520,3 +523,21 @@
 .pcb-card .pcb-limit{margin:10px 0;font-size:12.5px;color:var(--muted)}
 .pcb-card .tab-row>a{flex:1 1 0;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;border:1px solid var(--edge);border-radius:12px;color:var(--ink);font-size:14px;font-weight:500;text-decoration:none;white-space:nowrap}
 .pcb-card .flip{display:inline-flex;transform:rotate(180deg)}
+/* 시작한 뒤에 남은 고칠 곳: 한 줄로 접혀 있다 (app/left-fixes.tsx) */
+.forge-app .left-fixes{margin:0;padding:0;color:var(--ink);border:1px solid var(--tab-line);border-radius:14px;background:var(--soft)}
+.forge-app .left-fixes>summary{display:flex;align-items:center;gap:8px;min-height:44px;margin:0;padding:0 12px;color:var(--ink);font-weight:500;list-style:none;cursor:pointer;font-size:13.5px}
+.left-fixes>summary::-webkit-details-marker{display:none}
+.left-fixes>summary>span{flex:1}.left-fixes>summary>svg:first-child{color:var(--danger)}
+.left-fixes[open]>summary>svg:last-child{transform:rotate(90deg)}
+.left-fixes ul{list-style:none;margin:0;padding:0 12px}
+.left-fixes li{padding:8px 0;border-top:1px solid var(--tab-line)}
+.left-fixes li b,.start-ask li b{display:block;font-size:14px;font-weight:600;line-height:1.45;word-break:keep-all;overflow-wrap:anywhere}
+.left-fixes li small,.start-ask li small{display:block;font-size:12.5px;line-height:1.45;color:var(--muted);word-break:keep-all}
+.left-fixes>.tab-button{margin:4px 12px 12px}
+.start-ask .order-ask-list{padding-left:0;list-style:none}.start-ask li+li{margin-top:8px}
+.start-ask .delete-actions{display:grid;grid-template-columns:1fr 1fr}
+/* 기다리는 중·받은 것: 이름이 좁아져 여러 줄로 쪼개지지 않게 값과 깃발을 오른쪽에 위아래로 둔다 */
+.wait-shop .wait-lines li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px;padding:6px 0}
+.wait-shop .wait-lines li>span:first-child{grid-row:1/3;align-self:start}.wait-shop .wait-lines li>em{align-self:start;line-height:1.5}.wait-shop .wait-lines li>em{justify-self:end}.wait-shop .wait-lines li>.flag{justify-self:end;padding:0}
+.wait-shop .wait-lines .part-link{word-break:keep-all}
+.forge-app .filament-change{margin:0;padding:0;color:inherit}

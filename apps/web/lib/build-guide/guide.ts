@@ -2,6 +2,7 @@ import type { LocalProject, RuleCheck, TestCase } from "../project-types";
 import { mergeSafety } from "../safety";
 import { previousBlueprint } from "../carry-over";
 import { deviceCodeMade, wantsHelper } from "../linux-device";
+import { isPrintService } from "../print-way";
 import { unitsOf } from "../units";
 import { deviceFlashed, flashedAt, isFlashId } from "./devices";
 import { stepDiagram } from "./diagram";
@@ -32,7 +33,7 @@ function printWhereOf(project: P, hasJobs: boolean): BuildGuide["print"]["where"
   if (!hasJobs) return "none";
   const access = project.workflow?.profile.printerAccess;
   // 프린터가 있는지 답하지 않았어도 설계도가 출력 대행을 산다고 적었으면 맡기는 것이다
-  if ((!access || access === "none") && project.buildPlan?.modules?.some((m) => /(출력|프린트|프린팅).{0,4}(대행|서비스)/.test(m.part))) return "service";
+  if ((!access || access === "none") && project.buildPlan?.modules?.some((m) => isPrintService(m.part))) return "service";
   return access === "own" ? "home" : access === "service" ? "service" : "makerspace";
 }
 
@@ -52,7 +53,7 @@ const ownBasis = (project: P) => { const s = project.buildGuide?.state; return s
 export function guideBasis(project: P): string {
   const profile = project.workflow?.profile;
   return hash(JSON.stringify({
-    v: 17, files: (project.uploads ?? []).map((u) => u.regionId ?? "").filter(Boolean).sort(), linux: linuxBasis(project), minutes: project.buildGuide?.options?.sessionMinutes, method: project.buildPlan?.connection.method, carry: previousBlueprint(project)?.version,
+    v: 18, files: (project.uploads ?? []).map((u) => u.regionId ?? "").filter(Boolean).sort(), linux: linuxBasis(project), minutes: project.buildGuide?.options?.sessionMinutes, method: project.buildPlan?.connection.method, carry: previousBlueprint(project)?.version,
     plan: project.buildPlan?.modules?.map((m) => m.part), components: project.build?.blueprint.components, nets: project.build?.blueprint.nets, behavior: project.build?.blueprint.firmware?.behavior, units: project.build?.blueprint.units?.map((u) => [u.id, u.name, u.count, u.refs, u.instances.map((i) => i.id + i.label), u.firmware.behavior, u.upload.method]), links: project.build?.blueprint.links?.map((l) => [l.id, l.from, l.to, l.kind]), base: project.assembly?.base.kind,
     assembly: project.assembly?.steps, parts: project.assembly?.parts.map((p) => [p.ref, p.catalogId]),
     regions: project.housing?.regions.map((r) => [r.id, r.name, r.method, r.join, r.easy, r.prepared, r.timeHours, r.shapeRefs, r.material.thicknessMm]), order: project.housing?.assemblyOrder, printer: project.housing?.printer?.bedMm,

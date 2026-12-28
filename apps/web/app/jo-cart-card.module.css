@@ -27,7 +27,10 @@ p.dim { margin: 0 0 4px; white-space: normal; }
 .items { list-style: none; margin: 0; padding: 0; }
 .items li + li { border-top: 1px solid var(--tab-line, #e7edeb); }
 .row { display: flex; align-items: center; gap: 8px; min-height: 46px; }
-.name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; align-self: stretch; overflow: hidden; color: inherit; text-decoration: none; }
+/* 이름과 값: 한 줄에 다 안 들어가면 값이 이름 아래로 내려간다. 이름을 좁혀 여러 줄로 쪼개지 않는다 */
+.what { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
+.what .dim { padding: 0 0 6px 22px; margin-top: -4px; }
+.name { flex: 1 1 13em; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 6px; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere; color: inherit; text-decoration: none; }
 .name svg { flex: none; color: var(--cart-sub); }
 a.name:hover { text-decoration: underline; }
 .sub { display: flex; align-items: center; gap: 6px; margin: -4px 0 6px; font-size: 12px; color: var(--cart-sub); }

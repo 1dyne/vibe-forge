@@ -7,6 +7,10 @@ import type { RegionMakeSummary } from "../lib/housing-solid";
 import { unfoldNet, UNFOLD_STYLE_LABEL } from "../lib/housing-unfold";
 import { housingFiles } from "../lib/housing";
 import { UNCHECKED, fabIcon, fabLabel, joinLabel, knownFab, purposeLabel } from "../lib/housing-words";
+import { josa } from "../lib/josa";
+import { joinTarget, plainText } from "../lib/plain-words";
+import { isPrintService, printWay } from "../lib/print-way";
+import { twoBodies } from "../lib/body/plan";
 import { workbenchDownloadUrl } from "../lib/workbench";
 import { fabricationBlockers, fabricationNext, readyMadeSteps, cutWork } from "../lib/housing-fit";
 import { MockupView } from "./artifact-views";
@@ -27,7 +31,9 @@ export function HousingView({ project }: { project: LocalProject }) {
   const blocked = fabricationBlockers(project);
   const files = blocked.length ? [] : housingFiles(project);
   const holes = cutWork(project).holes;
-  const env = h.environment;
+  const env = h.environment, say = (t: string) => plainText(project, t), old = twoBodies(project), way = printWay(project);
+  // 계획의 값은 출력을 맡길 때의 값이다. 직접 뽑기로 했으면 그 값이 든다고 말하지 않는다
+  const serviceCost = (way === "own" || way === "makerspace") && !!project.buildPlan?.modules?.some((m) => isPrintService(m.part));
   // 틀·속 빈 껍데기는 서버가 만들어 본 결과(조각 크기, 메시 검사, 부을 양)를 따로 읽어 온다
   const wantsMake = files.some((f) => f.generate);
   const [made, setMade] = useState<{ regions: RegionMakeSummary[] } | { error: string } | null>(null);
@@ -41,7 +47,8 @@ export function HousingView({ project }: { project: LocalProject }) {
   }, [stamp, project.id]);
   return <div className="housing-view">
     <div className="artifact-title"><span className="pill">하우징</span><h3>부위별 제작 방식</h3></div>
-    <p>{h.summary}</p>
+    {old && <p className="notice" data-two-bodies>{old}</p>}
+    <p>{say(h.summary)}</p>
     <MockupView projectId={project.id} blueprint={project.build?.blueprint ?? { title: project.name, board: "", supplyVoltage: 5, components: [], nets: [], enclosure: { widthMm: 60, depthMm: 40, heightMm: 30, wallMm: 2 }, firmware: { platform: "arduino", behavior: "", pinAssignments: [], loopSteps: [] }, assumptions: [], humanChecks: [] }} form={tinted} />
     <ul className="housing-legend">{h.regions.map((r, i) => <li key={r.id}><span style={{ background: colorOf(i) }} />{fabIcon(r.method)} {r.name} · {fabLabel(r.method)}</li>)}</ul>
     <p className="housing-meta">
@@ -49,7 +56,7 @@ export function HousingView({ project }: { project: LocalProject }) {
       {env.water !== "none" && <span className="pill unknown">물: {{ splash: "튀김", rain: "비", submerge: "잠김" }[env.water]}</span>}
       {env.skinContact && <span className="pill unknown">피부 접촉</span>}
       {env.childUse && <span className="pill unknown">아이 사용</span>}
-      <span>합계 {won(h.totals.costKRW)} · {h.totals.timeHours == null ? "시간 확인 필요" : `${h.totals.timeHours}시간`}{h.totals.partial ? " (일부 미정)" : ""}</span>
+      <span>{serviceCost ? "맡기면" : "합계"} {won(h.totals.costKRW)} · {h.totals.timeHours == null ? "시간 확인 필요" : `${h.totals.timeHours}시간`}{h.totals.partial ? " (일부 미정)" : ""}</span>
     </p>
     {isWearable(project) && <p className="notice wearable-notice">{WEARABLE_NOTICE}</p>}
     {blocked.length > 0 && <div className="hd-gate"><strong>제작 파일은 아직 받을 수 없어요</strong><ul>{blocked.map((b, k) => <li key={k}>{b}</li>)}</ul><p>{fabricationNext(project)}</p></div>}
@@ -59,15 +66,15 @@ export function HousingView({ project }: { project: LocalProject }) {
       const mine = files.filter((x) => x.regionId === r.id);
       return <article className="housing-region" key={r.id} style={{ borderLeftColor: colorOf(i) }}>
         <header><b>{fabIcon(r.method)} {r.name}</b><span>{fabLabel(r.method)}</span><span className={`pill ${f[0]}`}>{f[1]}</span>{!knownFab(r.method) && <span className="pill unknown">{UNCHECKED}</span>}</header>
-        <p>{r.role}. <span className="muted">{r.why}</span></p>
+        <p>{say(r.role)}. <span className="muted">{say(r.why)}</span></p>
         <dl>
           <dt>재료</dt><dd>{r.material.name}{r.material.thicknessMm != null ? ` · ${r.material.thicknessMm}mm` : ""}{r.material.color ? ` · ${r.material.color}` : ""}{r.material.finish ? ` · ${r.material.finish}` : ""}</dd>
-          <dt>결합</dt><dd>{r.join.length ? r.join.map((j) => `${h.regions.find((x) => x.id === j.to)?.name ?? j.to}와 ${joinLabel(j.method)} (${j.detail})`).join(" / ") : "없음"}</dd>
+          <dt>결합</dt><dd>{r.join.length ? r.join.map((j) => `${josa(joinTarget(project, j.to), "과와")} ${joinLabel(j.method)} (${say(j.detail)})`).join(" / ") : "없음"}</dd>
           <dt>공차</dt><dd>{r.toleranceMm == null ? "확인 필요" : `${r.toleranceMm}mm`}</dd>
-          {r.access && r.access.purpose !== "none" && <><dt>여는 곳</dt><dd>{purposeLabel(r.access.purpose)} · {r.access.how}</dd></>}
-          <dt>비용·시간</dt><dd>{won(r.costKRW)} · {r.timeHours == null ? "?" : `${r.timeHours}시간`}</dd>
+          {r.access && r.access.purpose !== "none" && <><dt>여는 곳</dt><dd>{purposeLabel(r.access.purpose)} · {say(r.access.how)}</dd></>}
+          <dt>비용·시간</dt><dd>{serviceCost && r.costKRW && r.method.startsWith("print_") ? "맡기면 " : ""}{won(r.costKRW)} · {r.timeHours == null ? "?" : `${r.timeHours}시간`}</dd>
         </dl>
-        <ol>{r.process.map((p, k) => <li key={k}>{p}</li>)}</ol>
+        <ol>{r.process.map((p, k) => <li key={k}>{say(p)}</li>)}</ol>
         {r.method === "off_the_shelf" && holes.length > 0 && <details><summary>기성품 가공: 구멍 {holes.length}개 뚫는 순서 (서버 계산)</summary><ol>{readyMadeSteps(holes).map((x, k) => <li key={k}>{x}</li>)}</ol><p className="muted">칼·드릴을 쓸 때는 통을 바닥에 고정하고, 자르는 방향에 손을 두지 않아요. 안전 검토에 같은 항목이 있어요.</p></details>}
         {(mine.length > 0 || r.outputs.some((o) => o.url)) && <div className="housing-files">
           {mine.map((x) => <a key={x.id} href={workbenchDownloadUrl(project.id, x.id)} download={x.filename}>↓ {FILE_LABEL[x.kind] ?? x.filename}{x.label ? ` · ${x.label}` : ""}</a>)}
@@ -78,7 +85,7 @@ export function HousingView({ project }: { project: LocalProject }) {
         {r.outputs.some((o) => o.status === "todo" || /참고용|아니에요/.test(o.note)) && <ul className="muted housing-file-notes">{r.outputs.filter((o) => o.status === "todo" || /참고용|아니에요/.test(o.note)).map((o, k) => <li key={k}>{o.status === "todo" ? "아직 없는 파일: " : "받은 파일에 대해: "}{o.note}</li>)}</ul>}
       </article>;
     })}
-    {h.risks.length > 0 && <section className="housing-risks"><h4>확인할 것</h4><ul>{h.risks.map((x, k) => <li key={k}>{x}</li>)}</ul></section>}
+    {h.risks.length > 0 && <section className="housing-risks"><h4>확인할 것</h4><ul>{[...new Set(h.risks.map(say))].map((x, k) => <li key={k}>{x}</li>)}</ul></section>}
     <p className="muted">파일은 완성품 도형 기준이에요. 한 덩어리 STL은 상자·원기둥 부위가 위가 열린 껍데기, 나머지는 꽉 찬 외형이에요. 틀과 속 빈 두 쪽 껍데기, 전개도는 달그락이 실제로 뽑거나 부어 본 것이 아니에요. 작은 시험 조각을 먼저 만들고, 구멍 위치는 실제 부품을 대 보고 맞춰 주세요.</p>
   </div>;
 }

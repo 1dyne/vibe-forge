@@ -1,6 +1,8 @@
 "use client";
 import { BodyShapeView } from "./body-shape-view";
-import { bodyLooks } from "../lib/filament/filament";
+import { bodyLooks, hasPrinted } from "../lib/filament/filament";
+import { twoBodies } from "../lib/body/plan";
+import { printWay } from "../lib/print-way";
 import FilamentCard, { ColorPrint } from "./filament/filament-card";
 import { designFixes, fixText, showFixes, startAsIs } from "../lib/design-fixes";
 import { printPieces } from "../lib/housing-body";
@@ -14,7 +16,7 @@ import { ver } from "../lib/josa";
 import type { LocalProject } from "../lib/project-types";
 import { shopSearch } from "../lib/cart-shops";
 import { handsOnLabel, projectNumbers, stepsLabel } from "../lib/project-numbers";
-import { TAB_NAME, buildClosedWhy, TAB_ORDER, imagineState, costLine, costText, kitTools, needsSolder, prepareState, printInfo, productSize, sizeAssumed, waitingForApproval, waitingForChange, uploadPending, shopGroups, shopsLeft, sizeLike, waitingGroups, PRINT_LABEL, type Primary, type ShopLine, type TabId } from "../lib/forge-tabs";
+import { TAB_NAME, buildClosedWhy, emptyNext, TAB_ORDER, imagineState, costLine, costText, kitTools, needsSolder, prepareState, printInfo, productSize, sizeAssumed, waitingForApproval, waitingForChange, uploadPending, shopGroups, shopsLeft, sizeLike, waitingGroups, PRINT_LABEL, type Primary, type ShopLine, type TabId } from "../lib/forge-tabs";
 import { deliveryLabel, partsList, sameParts } from "../lib/parts-list";
 import { blockingChecks } from "../lib/build-pipeline";
 import { fabricationBlockers } from "../lib/housing-fit";
@@ -32,6 +34,7 @@ import { oneName, uploadsHere } from "../lib/build-guide/finish";
 import CalibrateCard from "./calibrate-card";
 import { hasScale } from "../lib/device/calibrate";
 import CardPrompt from "./card-prompt";
+import LeftFixes from "./left-fixes";
 import NeedsCard from "./needs-card";
 import PcbCard from "./pcb-card";
 import JoCartCard from "./jo-cart-card";
@@ -87,8 +90,13 @@ export function PrimaryButton({ primary, busy, onClick, cost, onPlan }: { primar
   </>;
 }
 
-function Empty({ icon, text }: { icon: ReactNode; text: string }) {
-  return <div className="tab-empty">{icon}<p>{text}</p></div>;
+function Empty({ icon, text, go }: { icon: ReactNode; text: string; /** 지금 할 일이 있는 탭으로 가는 단추 하나 */ go?: { label: string; onClick: () => void } }) {
+  return <div className="tab-empty">{icon}<p>{text}</p>{go && <button type="button" className="tab-button" data-empty-go onClick={go.onClick}>{go.label}<IconNext size={15} /></button>}</div>;
+}
+/** 아직 열리지 않은 탭: 언제 열리는지 한 줄과 지금 갈 곳 하나 */
+function NotYet({ project, tab, onTab }: { project: LocalProject; tab: Exclude<TabId, "imagine">; onTab?: (tab: TabId) => void }) {
+  const next = emptyNext(project, tab);
+  return <Empty icon={TAB_ICON[tab]({ size: 30 })} text={next.text} go={onTab && next.to !== tab ? { label: `${TAB_NAME[next.to]}로`, onClick: () => onTab(next.to) } : undefined} />;
 }
 
 /** 달그락이 사람에게 넘긴 질문·부탁(작업 카드의 내 차례). 방을 돌아다니지 않고 여기서 답한다. 여러 장이면 한 장씩 쌓인다 */
@@ -100,12 +108,13 @@ export function AskCard({ project, busy, onBoard }: { project: LocalProject; bus
 
 // ── 상상하기 ────────────────────────────────────────────────────────────────
 /** 대장이 직접 만든 모양이 있으면 뽑을 조각을 먼저 보인다. 스케치나 전체 모습이 따로 있으면 바꿔 본다 */
-function MockupSlot(props: { project: LocalProject; shape: ShapeState; onDetail: (itemId?: string) => void }) {
+function MockupSlot(props: { project: LocalProject; shape: ShapeState; onDetail: (itemId?: string) => void; onFix?: (text: string) => void }) {
   const { project } = props, [other, setOther] = useState(false), more = !!(project.concepts?.length || project.shapeRecord || project.preciseMockup);
-  if (!project.bodyDesign) return <FormSlot {...props} />;
-  return <div data-call="mockup-body">
+  // 부름(3D 확인)이 닿는 자리: 어떤 그림이 놓이든 이름은 하나다
+  if (!project.bodyDesign) return <div data-call="mockup"><FormSlot {...props} /></div>;
+  return <div data-call="mockup">
     {more && <div className="mock-switch" role="tablist" aria-label="3D 보기"><button type="button" role="tab" aria-selected={!other} onClick={() => setOther(false)}>뽑을 조각</button><button type="button" role="tab" aria-selected={other} onClick={() => setOther(true)}>스케치</button></div>}
-    {other && more ? <FormSlot {...props} /> : <BodyShapeView project={project} />}
+    {other && more ? <FormSlot {...props} /> : <BodyShapeView project={project} onFix={props.onFix} />}
   </div>;
 }
 /** 3D 목업 자리. 외형 기록이 있으면 목업(app/mockup-view.tsx), 없으면 스케치 그림이나 빈 자리 */
@@ -123,11 +132,11 @@ function FormSlot({ project, shape, onDetail }: { project: LocalProject; shape: 
   const say = useMemo(() => { const c = project.build?.blueprint.components.find((x) => x.type === "board"), name = c ? project.assembly?.parts.find((p) => p.ref === c.ref)?.label : undefined, one = oneName(project, { board: name }); return (t: string) => (name && /^보드\s*(\(.*\))?$/.test(t.trim()) ? name : one(t)); }, [project]);
   const cables = useMemo(() => (product ? conceptCables(project, product) : []), [project, product]);
   const showShape = !!product && (pick ?? "shape") === "shape";
-  if (product && (data?.record || showShape)) return <div data-call="mockup" data-main-3d={showShape ? "concept" : "mockup"}>
+  if (product && (data?.record || showShape)) return <div data-main-3d={showShape ? "concept" : "mockup"}>
     {data?.record && <div className="mock-switch" role="tablist" aria-label="3D 보기"><button type="button" role="tab" aria-selected={showShape} onClick={() => setPick("shape")}>모양</button><button type="button" role="tab" aria-selected={!showShape} onClick={() => setPick("size")}>치수</button></div>}
     {showShape || !data?.record ? <ConceptStage concept={product} projectId={project.id} say={say} cables={cables} /> : <MockupView projectId={project.id} looks={looks} className="tab-mock" record={data.record} pieces={pieces} source={data.source} fit={data.fit ?? undefined} facts={data.facts} ownBed={data.ownBed} live={live} theme="light" />}
   </div>;
-  if (data?.record) return <div data-call="mockup"><MockupView projectId={project.id} looks={looks} className="tab-mock" record={data.record} pieces={pieces} source={data.source} fit={data.fit ?? undefined} facts={data.facts} ownBed={data.ownBed} live={live} theme="light" /></div>;
+  if (data?.record) return <div><MockupView projectId={project.id} looks={looks} className="tab-mock" record={data.record} pieces={pieces} source={data.source} fit={data.fit ?? undefined} facts={data.facts} ownBed={data.ownBed} live={live} theme="light" /></div>;
   if (!data && !shape.failed && (project.productForm || project.shapeRecord || project.preciseMockup)) return <div className="tab-empty is-loading" aria-busy="true" aria-label="목업 불러오는 중"><IconCube size={30} /></div>;
   if (sketch?.image) return <button type="button" className="mini-mock is-image" aria-label={`${sketch.title} 크게 보기`} onClick={() => onDetail(CONCEPT_ITEM_ID)}><img src={sketch.image.dataUrl} alt={sketch.title} /></button>;
   if (concepts.length) return <button type="button" className="tab-empty is-link" onClick={() => onDetail(CONCEPT_ITEM_ID)}><IconCube size={30} /><p>스케치 보기</p></button>;
@@ -222,12 +231,12 @@ export function ImagineSurface({ project, shape, codeCost, busy, onDetail, onAsk
   return <div className="tab-surface">
     {state === "declare" && <DeclareCard project={project} />}
     {size && <div className="size-line" aria-label="크기"><IconRuler size={17} /><b>{size.join("×")}mm</b>{sizeAssumed(project) && <span className="guess-tag" title="직접 재지 않은 값이에요">추정</span>}<small>{bandFlat(project, size) ? "밴드를 펼친 크기" : "기기 크기"} (가로×깊이×높이)</small>{sizeLike(size) && <em><IconHand size={15} /> {sizeLike(size)}</em>}</div>}
-    <MockupSlot project={project} shape={shape} onDetail={onDetail} />
+    <MockupSlot project={project} shape={shape} onDetail={onDetail} onFix={onChange} />
     {/* 몸에 차는 물건: 몸 위에 얹은 그림이 있으면 바로 열 수 있게 한다 */}
     {worn && shape.data?.record && productConcept(project.concepts ?? [], drawn.length)?.id !== worn.id && <button type="button" className="worn-link" onClick={() => onDetail(CONCEPT_ITEM_ID)}><IconHand size={17} /> 찬 모습 보기</button>}
     {state !== "started" && <NeedsCard project={project} codeCost={codeCost} />}
     <FixCard project={project} busy={busy} onAsk={onAsk} />
-    <FilamentCard project={project} shape={shape} onReload={onReload} />
+    <FilamentCard project={project} shape={shape} onReload={onReload} onFix={onChange} />
     {/* 대장이 정한 것: 묻지 않고 정해 둔 것 가운데 설계를 가장 크게 가르는 세 가지. 긴 문서는 '자세히' 뒤에 있다 */}
     {decided.length > 0 && <section className="tab-card decided" aria-label="대장이 정한 것" data-call="decided">
       <header><IconCheck size={18} /><b>대장이 정한 것</b><button type="button" className="decided-more" onClick={() => onDetail(project.buildPlan ? "document:plan" : undefined)}>자세히</button></header>
@@ -264,7 +273,8 @@ function PrintFacts({ data, bed, className }: { data: ShapeData; bed: ReturnType
 }
 
 // ── 준비하기 ────────────────────────────────────────────────────────────────
-export function PrepareSurface({ project, started, shape, codeCost, visitDate, onVisitDate, onBoard, onHave, onReload, onKit, onDetail }: {
+export function PrepareSurface({ onTab, onFix, project, started, shape, codeCost, visitDate, onVisitDate, onBoard, onHave, onReload, onKit, onDetail }: {
+  /** 다른 탭으로 */ onTab?: (tab: TabId) => void; /** 대장에게 할 말을 입력창에 채운다 */ onFix?: (text: string) => void;
   project: LocalProject; started: boolean; shape: ShapeState; /** 코드 만들기의 예상 비용 한 줄 */ codeCost?: string | null;
   /** 현장 구매하러 갈 날짜 (다 주문했어요를 누를 때 함께 적는다) */ visitDate: string; onVisitDate: (date: string) => void;
   onBoard: (body: Record<string, unknown>) => Promise<unknown> | void;
@@ -273,13 +283,13 @@ export function PrepareSurface({ project, started, shape, codeCost, visitDate, o
   /** 도구가 있는지, 납땜을 해 봤는지, 출력을 어디서 할지 적는다 */ onKit: (body: Record<string, unknown>) => void;
   onDetail: (itemId?: string) => void;
 }) {
-  const kit = kitTools(project);
+  const kit = kitTools(project), [filesAt, setFilesAt] = useState(0);
   // 부품이 하는 일의 글도 제품의 이름 하나로 부른다
   const use = (t: string) => wantsHelper(project) ? rename(t, /(?:달그락\s*)?(?:터미널\s*)?도우미/g, HELPER_NAME) : t;
   const maybe = partsList(project).maybe;
   const profile = project.workflow?.profile;
   const solder = needsSolder(project);
-  const access = profile?.printerAccess === "own" ? "own" : profile?.printerAccess === "makerspace" || profile?.printerAccess === "makerspace_have" ? "makerspace" : profile?.printerAccess === "service" ? "service" : null;
+  const access = printWay(project), two = twoBodies(project);
   const groups = shopGroups(project);
   const left = shopsLeft(groups);
   const waiting = waitingGroups(groups);
@@ -296,8 +306,9 @@ export function PrepareSurface({ project, started, shape, codeCost, visitDate, o
   };
   // 물건의 이름은 영어인데 만들기는 '진동 모터'라고 부른다: 같은 것임을 여기서 말한다
   const calledAs = (name: string, role: string) => /vibrat|진동\s*(모터\s*)?유닛/i.test(name) && !/driver|드라이버/i.test(name) ? "만들기에서는 '진동 모터'" : use(role);
-  if (!started) return <div className="tab-surface"><Empty icon={<IconPrepare size={30} />} text="살 것" /></div>;
+  if (!started) return <div className="tab-surface"><NotYet project={project} tab="prepare" onTab={onTab} /></div>;
   return <div className="tab-surface">
+    <LeftFixes project={project} onFix={onFix} />
     {state === "empty" && <Empty icon={<IconCheck size={30} />} text="살 것 없음" />}
     {cost && <div className="size-line" aria-label="모두 얼마"><IconWon size={17} /><b>{costText(cost).main}</b>{costText(cost).sub && <small>{costText(cost).sub}</small>}<em>부품 {cost.buying}종</em></div>}
     {state === "ready" && <div className="goal is-done" role="status"><IconCheck size={18} /><small>준비 완료</small><b>{groups.reduce((n, g) => n + g.lines.length, 0)}종</b></div>}
@@ -338,7 +349,7 @@ export function PrepareSurface({ project, started, shape, codeCost, visitDate, o
     {/* 도구: 사기 전에 무엇이 필요한지. 있는 것만 누른다. 없는 것은 어디서 구하는지 한 줄 */}
     {kit.length > 0 && <section className="tab-card kit" aria-label="도구" data-call="kit">
       <header><IconBuild size={18} /><b>도구</b><span className="count">{kit.filter((t) => t.have).length}/{kit.length}</span></header>
-      <ul className="wait-lines">{kit.map((t) => <li key={t.name}><span><b>{t.name}</b>{t.note && <small>{t.note}</small>}{!t.have && <small>{t.where}{t.unitKRW != null ? ` · 약 ${t.unitKRW.toLocaleString("ko-KR")}원` : ""}</small>}{!t.have && t.name !== "3D 프린터" && !/빌려|집에 있는/.test(t.where) && <a className="kit-find" href={shopSearch("", t.name).url} target="_blank" rel="noreferrer noopener">{shopSearch("", t.name).label}</a>}</span>
+      <ul className="wait-lines">{kit.map((t) => <li key={t.name}><span><b>{t.name}</b>{t.note && <small>{t.note}</small>}{!t.have && <small>{t.where}{t.unitKRW != null ? ` · 약\u00a0${t.unitKRW.toLocaleString("ko-KR")}원` : ""}</small>}{!t.have && t.name !== "3D 프린터" && !/빌려|집에 있는/.test(t.where) && <a className="kit-find" href={shopSearch("", t.name).url} target="_blank" rel="noreferrer noopener">{shopSearch("", t.name).label}</a>}</span>
         <span className="have" role="group" aria-label={t.name}><button type="button" aria-pressed={t.have} onClick={() => onKit({ tool: t.name, have: true })}>있어요</button><button type="button" aria-pressed={!t.have && !!profile?.toolsConfirmed} onClick={() => onKit({ tool: t.name, have: false })}>없어요</button></span></li>)}</ul>
       {solder && (profile?.solderingSkill ?? "unanswered") === "unanswered" && <div className="kit-ask" role="group" aria-label="납땜 경험"><p>납땜을 해 봤나요?</p><div className="have"><button type="button" onClick={() => onKit({ solderingSkill: "none" })}>처음이에요</button><button type="button" onClick={() => onKit({ solderingSkill: "tried" })}>해 봤어요</button></div></div>}
       {solder && profile?.solderingSkill === "none" && <p className="upload-line">첫 납땜은 메이커스페이스에서 배우면 쉬워요.</p>}
@@ -349,15 +360,18 @@ export function PrepareSurface({ project, started, shape, codeCost, visitDate, o
       {/* 어디서 뽑을지: 고르면 그 길에 필요한 것 한 줄 */}
       <div className="have wide" role="group" aria-label="출력할 곳">{([["own", "집에서"], ["makerspace", "메이커스페이스"], ["service", "출력 대행"]] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={access === id} onClick={() => onKit({ printerAccess: id })}>{label}</button>)}</div>
       {access && <p className="upload-line">{{ own: "파일을 받아 프린터에 올려요.", makerspace: "파일을 USB에 담아 가요. 예약이 필요해요.", service: "파일을 보내면 택배로 와요. 값은 업체마다 달라요." }[access]}</p>}
-      <button type="button" className="tab-button" onClick={() => onDetail("document:housing")}><IconDetail /> 출력 파일</button>
+      {/* 파일은 바로 아래 필라멘트 카드에 있다: 조각마다의 STL과 고른 색마다의 3MF. 조각의 크기를 아직 모르면 하우징 문서를 연다 */}
+      <button type="button" className="tab-button" data-print-files onClick={() => (facts && hasPrinted(project) ? setFilesAt(Date.now()) : onDetail("document:housing"))}><IconPrinter /> 출력 파일</button>
+      {two && <p className="upload-line" data-two-bodies>{two}</p>}
       <label className="date-field"><IconCalendar size={17} /><span>출력일</span><input type="date" value={print.date ?? ""} onChange={(e) => void onBoard({ action: "delivery", label: PRINT_LABEL, status: "ordered", expectedAt: e.target.value || null })} /></label>
     </section>}
-    <FilamentCard project={project} shape={shape} onReload={onReload} />
+    <FilamentCard project={project} shape={shape} onReload={onReload} filesAt={filesAt} onFix={onFix} />
   </div>;
 }
 
 // ── 만들기 ──────────────────────────────────────────────────────────────────
-export function BuildSurface({ project, started, busy, codeCost = null, onAsk, onDetail, onProject, onBoard, onJo, onBuilt, onTalk, onReload }: {
+export function BuildSurface({ onTab, onFix, project, started, busy, codeCost = null, onAsk, onDetail, onProject, onBoard, onJo, onBuilt, onTalk, onReload }: {
+  /** 다른 탭으로 */ onTab?: (tab: TabId) => void; /** 대장에게 할 말을 입력창에 채운다 */ onFix?: (text: string) => void;
   /** 필라멘트를 바꾼 뒤 프로젝트를 다시 읽는다 */ onReload?: () => void;
   project: LocalProject; started: boolean; busy: boolean;
   /** '코드 만들기' 단추 위의 예상 비용 한 줄 */ codeCost?: { line: string; short: boolean } | null;
@@ -368,10 +382,10 @@ export function BuildSurface({ project, started, busy, codeCost = null, onAsk, o
   /** 남은 단계를 건너뛰고 써 보기로 간다 (확인을 거친 뒤) */ onBuilt?: () => void;
   /** 대장과의 대화를 연다 (다음 버전에서 바꿀 것 말하기) */ onTalk?: () => void;
 }) {
-  if (!started) return <div className="tab-surface"><Empty icon={<IconBuild size={30} />} text="조립" /></div>;
+  if (!started) return <div className="tab-surface"><NotYet project={project} tab="build" onTab={onTab} /></div>;
   // 부품을 주문하기 전에는 조립 단계를 펼치지 않는다. 왜 닫혀 있는지 한 줄만 보인다 (lib/forge-tabs.ts buildClosedWhy)
   const closed = buildClosedWhy(project);
-  if (closed) return <div className="tab-surface" data-build-closed><Empty icon={<IconBuild size={30} />} text={closed} /></div>;
+  if (closed) return <div className="tab-surface" data-build-closed><LeftFixes project={project} onFix={onFix} /><NotYet project={project} tab="build" onTab={onTab} /></div>;
   const release = releaseOf(project);
   // 수정안이 승인을 기다린다: 할 일은 위의 '수정안 확인' 카드 하나
   if (waitingForApproval(project)) return <div className="tab-surface" />;
@@ -393,6 +407,7 @@ export function BuildSurface({ project, started, busy, codeCost = null, onAsk, o
   const noCode = linux && wantsHelper(project);
   return <div className="tab-surface">
     <AskCard project={project} busy={busy} onBoard={onBoard} />
+    <LeftFixes project={project} onFix={onFix} />
     {fixes.length > 0 && <section className="tab-card" aria-label="고칠 것"><header><IconSwap size={18} /><b>v{release.current} 고칠 것</b><span className="count">{fixes.length}</span></header><ul className="sheet-parts">{fixes.map((i) => <li key={i.id}><span>{issueLine(i).main}{issueLine(i).sub && <small>{issueLine(i).sub}</small>}</span></li>)}</ul></section>}
     {/* 작업 목표 · 지금 단계 · 자리 목록 (app/build-guide). 가이드는 서버가 설계에서 바로 만든다 */}
     {/* 코드 올리기는 그 단계의 카드 안에 들어간다. 그 단계가 아닐 때는 목록 아래에 있다 */}
@@ -472,12 +487,12 @@ function TryItem({ item, project, locked, call, onProject }: { item: QaItem; pro
   </article>;
 }
 
-export function TrySurface({ project, started, onProject }: { project: LocalProject; started: boolean; onProject: (p: LocalProject) => void }) {
+export function TrySurface({ project, started, onProject, onTab }: { /** 다른 탭으로 */ onTab?: (tab: TabId) => void; project: LocalProject; started: boolean; onProject: (p: LocalProject) => void }) {
   const qa = qaOf(project);
   const release = releaseOf(project);
   const done = release.status === "complete";
   // 완성된 프로젝트는 써 보기 확인을 켜지 않았어도(이미 만든 기기로 들여온 것) 완성 카드와 '다음 버전'이 보인다
-  if (!started || (!qa.enabled && !done)) return <div className="tab-surface"><Empty icon={<IconTry size={30} />} text="써 보기" /></div>;
+  if (!started || (!qa.enabled && !done)) return <div className="tab-surface"><NotYet project={project} tab="try" onTab={onTab} /></div>;
   const first = qa.items.find((i) => !i.result)?.id;
   const progress = qaProgress(qa);
   const changes = qa.issues.filter((i) => i.status === "open" && i.foundInVersion === release.current);

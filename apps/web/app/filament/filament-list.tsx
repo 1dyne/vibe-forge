@@ -1,6 +1,6 @@
 "use client";
-import { useState } from "react";
-import { cleanHex, filamentTitle, seeThrough, shownColor, type Filament } from "../../lib/filament/filament";
+import { useEffect, useRef, useState } from "react";
+import { cleanHex, filamentTitle, readLabel, seeThrough, shownColor, type Filament } from "../../lib/filament/filament";
 import { IconClose, IconPencil, IconPlus, IconTrash } from "../icons";
 
 // 가진 필라멘트 목록: 더하고 고치고 지운다. 내 계정과 프로젝트의 필라멘트 카드가 같이 쓴다.
@@ -11,6 +11,12 @@ type Draft = { id?: string; material: string; colorName: string; hex: string | n
 const blank = (): Draft => ({ material: "", colorName: "", hex: null, diameterMm: "1.75", gramsLeft: "", translucent: false, brand: "", note: "" });
 const draftOf = (f: Filament): Draft => ({ id: f.id, material: f.material, colorName: f.colorName, hex: f.hex ?? null, diameterMm: f.diameterMm == null ? "" : String(f.diameterMm), gramsLeft: f.gramsLeft == null ? "" : String(f.gramsLeft), translucent: seeThrough(f), brand: f.brand ?? "", note: f.note ?? "" });
 const number = (t: string) => { const n = Number(t.replace(",", ".")); return t.trim() && Number.isFinite(n) && n >= 0 ? n : null; };
+
+/** 재질 칸에 봉투 글을 통째로 적었으면 빈 칸에 나눠 넣는다. 사람이 이미 적은 칸은 건드리지 않는다 */
+export function splitDraft<D extends { material: string; colorName: string; brand: string; diameterMm: string }>(d: D): D {
+  const r = readLabel(d.material); if (r.material === d.material.trim() || (r.colorName && d.colorName.trim()) || (r.brand && d.brand.trim())) return d;
+  return { ...d, material: r.material, colorName: d.colorName.trim() ? d.colorName : r.colorName, brand: d.brand.trim() ? d.brand : r.brand, ...(r.diameterMm && r.diameterMm >= 0.5 && r.diameterMm <= 10 ? { diameterMm: String(r.diameterMm) } : {}) };
+}
 
 /** 필라멘트 색 동그라미. 반투명은 빗금으로 */
 export function Swatch({ hex, clear, size = 22 }: { hex: string; clear?: boolean; size?: number }) {
@@ -26,13 +32,16 @@ export async function saveFilament(body: { save?: Partial<Filament>; remove?: st
 
 export function FilamentList({ list, onChange, startOpen = false }: { list: Filament[]; onChange: (next: Filament[]) => void; startOpen?: boolean }) {
   const [draft, setDraft] = useState<Draft | null>(startOpen ? blank() : null), [busy, setBusy] = useState(false), [error, setError] = useState(""), [asking, setAsking] = useState<string | null>(null);
-  const send = async (body: Parameters<typeof saveFilament>[0]) => { setBusy(true); setError(""); try { onChange(await saveFilament(body)); setDraft(null); setAsking(null); } catch (e) { setError(e instanceof Error ? e.message : "저장하지 못했어요."); } finally { setBusy(false); } };
+  // 저장한 줄: 입력칸이 접히면서 화면이 다른 데로 가지 않게 그 줄로 데려간다
+  const [fresh, setFresh] = useState<string | null>(null), box = useRef<HTMLDivElement>(null), here = !!fresh && list.some((f) => f.id === fresh);
+  useEffect(() => { if (!here) return; box.current?.querySelector(`[data-filament="${fresh}"]`)?.scrollIntoView({ block: "center" }); const t = setTimeout(() => setFresh(null), 2400); return () => clearTimeout(t); }, [here, fresh]);
+  const send = async (body: Parameters<typeof saveFilament>[0]) => { setBusy(true); setError(""); try { const next = await saveFilament(body); if (body.save) setFresh(body.save.id ?? next.find((f) => !list.some((o) => o.id === f.id))?.id ?? null); onChange(next); setDraft(null); setAsking(null); } catch (e) { setError(e instanceof Error ? e.message : "저장하지 못했어요."); } finally { setBusy(false); } };
   const set = (part: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...part } : d));
-  const save = () => { if (!draft) return; const dia = number(draft.diameterMm);
-    void send({ save: { ...(draft.id ? { id: draft.id } : {}), material: draft.material.trim(), colorName: draft.colorName.trim(), hex: cleanHex(draft.hex), diameterMm: dia && dia >= 0.5 && dia <= 10 ? dia : null, gramsLeft: number(draft.gramsLeft), translucent: draft.translucent, brand: draft.brand.trim(), note: draft.note.trim() } }); };
-  const ready = !!draft && (!!draft.material.trim() || !!draft.colorName.trim()), shown = draft ? shownColor(draft).hex : "";
-  return <div className="filament-list">
-    {list.length > 0 && <ul className="filament-owned">{list.map((f) => { const look = shownColor(f); return <li key={f.id}>
+  const save = () => { if (!draft) return; const d = splitDraft(draft); const dia = number(d.diameterMm);
+    void send({ save: { ...(d.id ? { id: d.id } : {}), material: d.material.trim(), colorName: d.colorName.trim(), hex: cleanHex(d.hex), diameterMm: dia && dia >= 0.5 && dia <= 10 ? dia : null, gramsLeft: number(d.gramsLeft), translucent: d.translucent, brand: d.brand.trim(), note: d.note.trim() } }); };
+  const ready = !!draft && (!!draft.material.trim() || !!draft.colorName.trim()), shown = draft ? shownColor(draft).hex : "", pickColor = !!draft?.colorName.trim() && !shownColor(draft).known;
+  return <div className="filament-list" ref={box}>
+    {list.length > 0 && <ul className="filament-owned">{list.map((f) => { const look = shownColor(f); return <li key={f.id} data-filament={f.id} className={f.id === fresh ? "is-new" : undefined}>
       <Swatch hex={look.hex} clear={seeThrough(f)} />
       <span><b>{filamentTitle(f)}</b><small>{[f.gramsLeft != null ? `${f.gramsLeft}g 남음` : "남은 양 모름", f.diameterMm ? `${f.diameterMm}mm` : "", seeThrough(f) ? "반투명" : "", look.known ? "" : "색 모름", f.brand, f.note].filter(Boolean).join(" · ")}</small></span>
       {asking === f.id
@@ -42,15 +51,15 @@ export function FilamentList({ list, onChange, startOpen = false }: { list: Fila
     {!draft && <button type="button" className="tab-button" onClick={() => { setError(""); setDraft(blank()); }}><IconPlus size={16} /> 필라멘트 추가</button>}
     {draft && <div className="filament-form" role="group" aria-label={draft.id ? "필라멘트 고치기" : "필라멘트 추가"} onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement && !e.nativeEvent.isComposing) { e.preventDefault(); if (ready && !busy) save(); } }}>
       <div className="filament-form-head"><b>{draft.id ? "고치기" : "추가"}</b><button type="button" aria-label="닫기" onClick={() => setDraft(null)}><IconClose size={17} /></button></div>
-      <label><span>재질</span><input value={draft.material} maxLength={40} list="filament-materials" placeholder="PLA" autoCapitalize="characters" onChange={(e) => set({ material: e.target.value })} /></label>
+      <label><span>재질</span><input value={draft.material} maxLength={40} list="filament-materials" placeholder="PLA" autoCapitalize="characters" onChange={(e) => set({ material: e.target.value })} onBlur={() => setDraft((d) => (d ? splitDraft(d) : d))} /></label>
       <datalist id="filament-materials">{MATERIALS.map((m) => <option key={m} value={m} />)}</datalist>
       <div className="filament-quick" role="group" aria-label="흔한 재질">{MATERIALS.slice(0, 4).map((m) => <button key={m} type="button" aria-pressed={draft.material === m} onClick={() => set({ material: m })}>{m}</button>)}</div>
       <label><span>색 이름</span><input value={draft.colorName} maxLength={40} placeholder="흰색" onChange={(e) => set({ colorName: e.target.value })} /></label>
-      <label className="is-color"><span>화면 색</span><input type="color" value={shown} onChange={(e) => set({ hex: e.target.value })} /><small>{draft.hex ? "직접 고른 색" : shownColor(draft).known ? "이름에서 어림" : "눌러서 고르기"}</small></label>
+      <label className="is-color" data-pick={pickColor || undefined}><span>화면 색</span><input type="color" value={shown} onChange={(e) => set({ hex: e.target.value })} /><small>{draft.hex ? "직접 고른 색" : shownColor(draft).known ? "이름에서 어림" : pickColor ? "이 이름의 색은 몰라요. 눌러서 골라 주세요." : "눌러서 고르기"}</small></label>
       <label><span>남은 양</span><input value={draft.gramsLeft} inputMode="decimal" placeholder="모름" onChange={(e) => set({ gramsLeft: e.target.value })} /><small>g</small></label>
       <label><span>굵기</span><input value={draft.diameterMm} inputMode="decimal" placeholder="모름" onChange={(e) => set({ diameterMm: e.target.value })} /><small>mm</small></label>
       <label className="is-check"><input type="checkbox" checked={draft.translucent} onChange={(e) => set({ translucent: e.target.checked })} /><span>반투명 (빛이 비쳐요)</span></label>
-      <details><summary>브랜드 · 메모</summary><label><span>브랜드</span><input value={draft.brand} maxLength={40} onChange={(e) => set({ brand: e.target.value })} /></label><label><span>메모</span><input value={draft.note} maxLength={120} onChange={(e) => set({ note: e.target.value })} /></label></details>
+      <details><summary>{draft.brand.trim() ? `브랜드 ${draft.brand.trim()}` : "브랜드"} · 메모</summary><label><span>브랜드</span><input value={draft.brand} maxLength={40} onChange={(e) => set({ brand: e.target.value })} /></label><label><span>메모</span><input value={draft.note} maxLength={120} onChange={(e) => set({ note: e.target.value })} /></label></details>
       <button type="button" className="tab-button is-main" disabled={!ready || busy} onClick={save}>{busy ? "저장 중" : "저장"}</button>
     </div>}
     {error && <p className="tab-error" role="alert">{error}</p>}

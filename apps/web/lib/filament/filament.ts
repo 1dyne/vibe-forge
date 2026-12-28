@@ -52,13 +52,21 @@ const COLORS: Array<[RegExp, string]> = [
   [/진회|다크\s*그레이|dark\s*gr[ea]y/, "#55595c"], [/회색|그레이|gr[ea]y/, "#8d9396"], [/흰|하양|하얀|백색|화이트|white|natural|내추럴/, "#f3f3ee"], [/검정|검은|까만|흑색|블랙|black/, "#26282a"],
   [/빨강|빨간|레드|red/, "#cf3a32"], [/노랑|노란|옐로|yellow/, "#f2c832"], [/초록|녹색|그린|green/, "#3f9a5b"], [/파랑|파란|블루|blue/, "#2f6fc0"], [/투명|clear|transparent/, "#e6eef0"]
 ];
+/** 한 가지 색이 아닌 이름. 색을 지어내지 않고 화면 색을 골라 달라고 한다 */
+const MIXED = /마블|대리석|marble|무지개|rainbow|멀티|multi|갤럭시|galaxy/;
 const HEX = /^#[0-9a-f]{6}$/i;
 export const cleanHex = (v: string | null | undefined): string | null => { const t = (v ?? "").trim(), x = /^[0-9a-f]{6}$/i.test(t) ? `#${t}` : /^#[0-9a-f]{3}$/i.test(t) ? `#${[...t.slice(1)].map((c) => c + c).join("")}` : t; return HEX.test(x) ? x.toLowerCase() : null; };
 /** 화면에 그릴 색. 받은 색이 없으면 색 이름에서 어림하고, 그것도 안 되면 가운뎃빛 */
 export function shownColor(f: Pick<Filament, "hex" | "colorName">): { hex: string; sure: boolean; known: boolean } {
   const own = cleanHex(f.hex); if (own) return { hex: own, sure: true, known: true };
-  const name = f.colorName.toLowerCase(), hit = COLORS.find(([re]) => re.test(name))?.[1];
+  const name = f.colorName.toLowerCase(), hit = MIXED.test(name) ? undefined : COLORS.find(([re]) => re.test(name))?.[1];
   return { hex: hit ?? NEUTRAL, sure: false, known: !!hit };
+}
+/** 3D에서 조각의 면과 모서리 색. 어두운 필라멘트는 면을 조금 밝히고 모서리를 밝고 진하게 그려 구멍과 턱이 보이게 한다 */
+export function pieceTone(hex: string): { fill: string; line: string; lineOpacity: number } {
+  const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), light = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
+  if (!(light < 0.3)) return { fill: hex, line: "#24443d", lineOpacity: 0.35 };
+  const up = 0.2 * (1 - light / 0.3); return { fill: `#${rgb.map((v) => Math.round(v + (255 - v) * up).toString(16).padStart(2, "0")).join("")}`, line: "#dfe9e6", lineOpacity: 0.85 };
 }
 /** "흰색 PLA" */
 export const filamentTitle = (f: Pick<Filament, "material" | "colorName">): string => [f.colorName, f.material].map((x) => x.trim()).filter(Boolean).join(" ") || "이름 없음";
@@ -138,6 +146,24 @@ export function readFilament(text: string): Pick<Filament, "material" | "colorNa
   const t = text.trim(), hit = /(?:[A-Za-z]+[- ]?)?(?:PLA|PETG|PCTG|TPU|TPE|ABS|ASA|HIPS|PC|PA\d*|PP|나일론)(?:[+\-][A-Za-z0-9]*)?(?:\s*\d{2}[AD])?/i.exec(t);
   if (!hit) return { material: "", colorName: t.slice(0, 40) };
   return { material: hit[0].trim().slice(0, 40), colorName: `${t.slice(0, hit.index)} ${t.slice(hit.index + hit[0].length)}`.replace(/\s+/g, " ").trim().slice(0, 40) };
+}
+
+const LINE = /^(\+|basic|matte|silk|pro|plus|max|tough|lite|rapid|hf|cf|gf|베이직|매트|실크)$/i, KIND_PREFIX = /^(silk|matte|high|speed|carbon|wood|glow|실크|매트|우드|카본|탄소|야광)$/i;
+const colorish = (w: string) => MIXED.test(w.toLowerCase()) || COLORS.some(([re]) => re.test(w.toLowerCase()));
+/**
+ * 봉투에 적힌 글을 통째로 적은 것을 나눈다: "Generic PLA black" → 제조사 Generic, 재질 PLA, 색 black.
+ * 아는 재질이 들어 있고 다른 말이 함께 있을 때만 나눈다. 무엇인지 모르는 말은 재질에 그대로 둔다(지우거나 지어내지 않는다).
+ */
+export function readLabel(text: string): { material: string; colorName: string; brand: string; diameterMm: number | null } {
+  const dia = /(\d(?:[.,]\d+)?)\s*mm\b/i.exec(text), t = (dia ? text.replace(dia[0], " ") : text).replace(/\s+/g, " ").trim();
+  const hit = /(?<![A-Za-z])(?:PLA|PETG|PCTG|TPU|TPE|ABS|ASA|HIPS|PC|PA\d*|PP|나일론)(?:[+\-][A-Za-z0-9]*)?(?:\s*\d{2}[AD]\b)?(?![A-Za-z])/i.exec(t), diameterMm = dia ? Number(dia[1].replace(",", ".")) : null;
+  if (!hit) return { material: t, colorName: "", brand: "", diameterMm };
+  const before = t.slice(0, hit.index).split(" ").filter(Boolean), after = t.slice(hit.index + hit[0].length).split(" ").filter(Boolean);
+  const kind: string[] = [], tail: string[] = [], color: string[] = [], brand: string[] = [];
+  for (const w of before) (KIND_PREFIX.test(w) ? kind : colorish(w) ? color : /^[A-Za-z]/.test(w) ? brand : kind).push(w);
+  while (after.length && LINE.test(after[0])) tail.push(after.shift()!);
+  color.push(...after);
+  return { material: [...kind, hit[0].trim(), ...tail].join(" ").slice(0, 40), colorName: color.join(" ").slice(0, 40), brand: brand.join(" ").slice(0, 40), diameterMm };
 }
 
 // ── 물어볼 차례인가 ──────────────────────────────────────────────────────────

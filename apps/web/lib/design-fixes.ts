@@ -6,6 +6,8 @@ import { checkProductForm } from "./form-check";
 import { BATTERY_CLOSED, batteryClosed } from "./housing-fit";
 import { checkMockup } from "./mockup";
 import { josa } from "./josa";
+import { isComplete } from "./release";
+import { workflowFor } from "./workflow";
 import { usbBackfeed } from "./build-guide/steps";
 import type { LocalProject } from "./project-types";
 
@@ -17,6 +19,8 @@ export type DesignFixes = { list: DesignFix[]; /** 고치지 않으면 나사 �
 
 /** 단추가 대신 보내는 말의 첫 줄. 대화에는 '고칠 곳 고치기' 한 줄로 보인다(lib/action-line.ts) */
 export const FIX_HEAD = "설계에서 고칠 곳을 고쳐 주세요.";
+/** 안 부품이 바뀐 뒤 뽑을 조각을 다시 맞추는 단추가 보내는 말 */
+export const REFIT_TEXT = "뽑을 조각을 다시 맞춰 주세요.\n안 부품이 바뀌었어요. 지금 부품의 크기와 자리에 맞게 조각의 모양을 고쳐 주세요.";
 
 const first = (text: string) => text.split(/(?<=요\.)\s+/)[0];
 /** 설계의 경고를 만드는 사람의 말로: 무엇이 틀렸고, 그대로 만들면 어떻게 되는지. 어디를 몇 mm 옮길지는 대장이 할 일이라 적지 않는다 */
@@ -46,7 +50,10 @@ export function plainFix(code: string, text: string): Pick<DesignFix, "plain" | 
 
 /** 얼마나 위험한가: 뜨거워지거나 합선되는 것 → 전기 부품이 상하는 것 → 부품이 눌리는 것 → 다시 만들 것 → 할 일이 느는 것. 급한 것을 먼저 보인다 */
 const RANK: Array<[RegExp, number]> = [[/뜨거워|뜨겁|합선|불이 나|끼일|끼여|다칠/, 0], [/상할|고장/, 1], [/눌려|눌리/, 2]];
-const rankOf = (f: DesignFix): number => RANK.find(([re]) => re.test(f.then))?.[1] ?? (f.id.startsWith("bread-") ? 9 : 5);
+export const rankOf = (f: DesignFix): number => RANK.find(([re]) => re.test(f.then))?.[1] ?? (f.id.startsWith("bread-") ? 9 : 5);
+
+/** 그대로 시작하기 전에 한 번 보여 줄 만큼 심한 것: 뜨거움·다침, 고장, 눌림, 그리고 안 들어가거나 다시 뽑아야 하는 것. 할 일이 조금 느는 것은 묻지 않는다 */
+export const severeFixes = (fixes: DesignFixes): DesignFix[] => fixes.list.filter((f) => rankOf(f) <= 2 || (rankOf(f) < 9 && /안 들어가|다시 뽑|조각이 안 나오|안 나와/.test(f.then)));
 
 /** 빌드 시작 바로 위에 보이는 한 줄: 고치지 않고 시작하면 어떻게 되는지 */
 export function startAsIs(fixes: DesignFixes): string {
@@ -90,5 +97,8 @@ export function designFixes(project: LocalProject): DesignFixes {
 
 /** 카드를 띄울 때인가: 고칠 것이 있고, 아직 만들기를 시작하지 않았다(손을 댄 뒤에는 설계를 바꾸라고 부추기지 않는다) */
 export const showFixes = (project: LocalProject, fixes: DesignFixes) => fixes.list.length > 0 && !(buildProgress(project)?.done ?? 0);
+
+/** 시작한 뒤에도 준비하기·만들기·파일을 받는 자리에 짧게 남긴다. 다 만들었으면 보이지 않는다 */
+export const leftFixes = (project: LocalProject, fixes: DesignFixes) => fixes.list.length > 0 && workflowFor(project).phase === "workshop" && !buildProgress(project)?.finished && !isComplete(project);
 
 export const fixText = (fixes: DesignFixes) => [FIX_HEAD, ...fixes.list.map((f) => `- ${f.text} ${f.fix}`)].join("\n");

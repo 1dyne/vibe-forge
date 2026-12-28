@@ -3,6 +3,7 @@ import { flashedAt } from "./build-guide/devices";
 import { viewBuildGuide } from "./build-guide/guide";
 import { codePostponed, stepFinished } from "./build-guide/postpone";
 import { isShopSource, isOverseasUrl, pickShopSource, priceKRW, shopOf as shopAt } from "./cart-shops";
+import { SERVICE_SHOP, printWay } from "./print-way";
 import { sameItem } from "./parts-reconcile";
 import { gateState } from "./analysis";
 import { nothingChangedYet } from "./carry-over";
@@ -82,6 +83,8 @@ export const shopSource = (row: Pick<PartRow, "sources">) => pickShopSource(row.
 function shopOf(row: PartRow): { id: string; name: string; onsite: boolean; home: string | null; overseas?: true } {
   const source = shopSource(row);
   const host = source ? hostOf(source.url) : "";
+  // 출력 대행은 전자부품 가게에서 사는 물건이 아니다
+  if (row.service && !host) return { id: "print", name: SERVICE_SHOP, onsite: false, home: null };
   const known = SHOPS.find((s) => (host && s.host.test(host)) || (!host && s.text.test(row.where)));
   if (known) return { id: known.id, name: known.name, onsite: false, home: known.home };
   if (host) return { id: `h:${host}`, name: shopAt(source!.url)?.name ?? host.replace(/^www\./, ""), onsite: false, home: null, ...(isOverseasUrl(source!.url) ? { overseas: true as const } : {}) };
@@ -108,7 +111,7 @@ export function shopGroups(project: LocalProject): ShopGroup[] {
 }
 export const shopsLeft = (groups: ShopGroup[]) => groups.filter((g) => !g.ordered);
 /** 아직 주문하지 않았고 확인한 상품도 없는 줄의 이름. '다 주문했어요'를 누르기 전에 이 이름들을 보여 주고 한 번 더 묻는다 */
-export const unfoundNames = (groups: ShopGroup[]) => groups.flatMap((g) => g.onsite ? [] : g.lines.filter((l) => !l.ordered && !l.found).map((l) => l.name));
+export const unfoundNames = (groups: ShopGroup[]) => groups.flatMap((g) => g.onsite || g.id === "print" ? [] : g.lines.filter((l) => !l.ordered && !l.found).map((l) => l.name));
 
 /** 준비하기 안에서의 자리. order = 주문할 것이 남았다, waiting = 다 주문하고 오기를 기다린다, ready = 다 받았다 */
 export type PrepareState = "empty" | "order" | "waiting" | "ready";
@@ -152,7 +155,7 @@ export type PrintInfo = { needed: boolean; date: string | null; done: boolean };
 
 export function printInfo(project: LocalProject): PrintInfo {
   const regions = project.housing?.regions ?? [];
-  const needed = regions.some((r) => r.method.startsWith("print_")) || (!regions.length && !!project.buildPlan?.fabrication.needs3DPrint);
+  const needed = !!project.bodyDesign?.pieces.length || regions.some((r) => r.method.startsWith("print_")) || (!regions.length && !!project.buildPlan?.fabrication.needs3DPrint);
   const record = boardOf(project).real.deliveries.find((d) => d.label === PRINT_LABEL);
   return { needed, date: record?.expectedAt ?? null, done: record?.status === "arrived" };
 }
@@ -181,7 +184,7 @@ export function uploadPending(project: LocalProject): boolean {
 // ── 도구: 사기 전에 무엇이 필요한지 ─────────────────────────────────────────
 export type KitTool = { /** 제작 프로필에 적는 이름 */ name: string; have: boolean; /** 없을 때 어디서 구하는지 몇 낱말 */ where: string; /** 고를 때 볼 것 (단자 모양 등) */ note?: string; /** 설계도가 매긴 값(없으면 살 것인지 빌릴 것인지 모른다) */ unitKRW?: number | null };
 const KIT_NAME: Array<[RegExp, string]> = [[/인두|실납|납땜/, "납땜 도구"], [/멀티미터|테스터/, "멀티미터"], [/3D ?프린터|필라멘트/, "3D 프린터"]];
-const KIT_WHERE = (name: string) => name === "3D 프린터" ? "메이커스페이스 · 출력 대행" : /천$|수건|충전기|컴퓨터|노트북|휴대전화|^펜$|종이테이프/.test(name) ? "집에 있는 것" : /케이블|테이프|본드|접착|가위|칼|리더|어댑터|자\b/.test(name) ? "문구점 · 온라인" : "메이커스페이스에서 빌려요";
+const KIT_WHERE = (name: string, way: ReturnType<typeof printWay> = null) => name === "3D 프린터" ? (way === "makerspace" ? "메이커스페이스" : way === "service" ? "출력 대행" : "메이커스페이스 · 출력 대행") : /천$|수건|충전기|컴퓨터|노트북|휴대전화|^펜$|종이테이프/.test(name) ? "집에 있는 것" : /케이블|테이프|본드|접착|가위|칼|리더|어댑터|자\b/.test(name) ? "문구점 · 온라인" : "메이커스페이스에서 빌려요";
 const kitNorm = (text: string) => text.toLowerCase().replace(/[^0-9a-z가-힣]/g, "");
 /**
  * 만들기에 드는 도구: 조립 단계가 쓰는 도구와, 설계도가 값을 매긴 '처음 한 번 드는 것'(USB 케이블, 가위, 멀티미터)을 한 목록으로.
@@ -193,14 +196,14 @@ export function kitTools(project: LocalProject): KitTool[] {
   const bought = list.rows.filter((r) => r.buy > 0).map((r) => kitNorm(r.name));
   const inParts = (name: string) => kitNorm(name).length >= 3 && bought.some((b) => b.includes(kitNorm(name)));
   const names = [...new Set(steps.flatMap((s) => s.tools).map((t) => KIT_NAME.find(([re]) => re.test(t))?.[1] ?? t))].filter((name) => !inParts(name));
-  const own = workflowFor(project).profile.tools;
-  const out: KitTool[] = names.map((name) => ({ name, have: own.includes(name), where: KIT_WHERE(name), ...(name === DATA_CABLE && usbPort(project) ? { note: `보드 쪽 끝이 ${usbPort(project)}` } : {}) }));
+  const way = printWay(project), own = way === "own" ? [...workflowFor(project).profile.tools, "3D 프린터"] : workflowFor(project).profile.tools; // 집에서 뽑기로 했으면 프린터는 있는 것이다
+  const out: KitTool[] = names.map((name) => ({ name, have: own.includes(name), where: KIT_WHERE(name, way), ...(name === DATA_CABLE && usbPort(project) ? { note: `보드 쪽 끝이 ${usbPort(project)}` } : {}) }));
   for (const tool of list.tools) {
     const name = KIT_NAME.find(([re]) => re.test(tool.name))?.[1] ?? tool.name;
     if (inParts(name)) continue;
     const same = out.find((t) => t.name === name || sameItem(t.name, name) || kitNorm(name).includes(kitNorm(t.name)) || kitNorm(t.name).includes(kitNorm(name)));
     if (same) { if (same.unitKRW == null) same.unitKRW = tool.unitKRW; continue; }
-    out.push({ name, have: own.includes(name), where: KIT_WHERE(name), unitKRW: tool.unitKRW });
+    out.push({ name, have: own.includes(name), where: KIT_WHERE(name, way), unitKRW: tool.unitKRW });
   }
   return out;
 }
@@ -292,6 +295,13 @@ export function buildClosedWhy(project: LocalProject): string {
   if (workflowFor(project).phase !== "workshop") return "빌드 시작 뒤 열려요";
   if (isComplete(project) || qaOf(project).enabled || buildBegun(project)) return "";
   return prepareState(project) === "order" ? "부품 주문 뒤 열려요" : "";
+}
+
+/** 비어 있는 탭에 보일 한 줄과 지금 갈 탭 */
+export function emptyNext(project: LocalProject, tab: Exclude<TabId, "imagine">): { text: string; to: TabId } {
+  const to = currentTab(project);
+  if (workflowFor(project).phase !== "workshop") return { text: `${tab === "prepare" ? "살 것은" : tab === "build" ? "조립 순서는" : "써 보기는"} ${tab === "try" ? "만든" : "빌드 시작"} 뒤 열려요`, to: "imagine" };
+  return { text: tab === "build" ? buildClosedWhy(project) || "순서 준비 중" : "다 만든 뒤 열려요", to };
 }
 
 /** 그 탭에 아직 볼 것이 없는가 (앞 단계가 끝나야 열린다) */

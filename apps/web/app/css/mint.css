@@ -43,7 +43,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .folder-heading:not(:hover):not(:focus-within) .folder-rename-button,.folder-heading:not(:hover):not(:focus-within) .folder-delete{opacity:0}
 .folder-rename-button,.folder-delete{padding:10px 5px;color:var(--muted);transition:opacity .12s}
 .folder-toggle{flex:0 0 24px;padding:12px 0 0;color:var(--muted);display:flex;justify-content:center}
-.folder-name{overflow:hidden;padding:9px 4px 9px 0;font-size:14px;font-weight:500;letter-spacing:-.01em;gap:0}
+.folder-name{overflow:hidden;padding:9px 4px 9px 12px;font-size:14px;font-weight:500;letter-spacing:-.01em;gap:0}
 .folder-name .progress-ring{display:none}
 .folder-name>span:last-child{white-space:normal;overflow:visible;display:block;min-width:0;width:100%}
 .folder-name small{margin-top:2px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

@@ -83,14 +83,14 @@ export function deriveSessions(steps: GuideStep[], jobs: PrintJob[], options: Se
     if (waits.length) tracks.push({ id: "wait", label: "대기", minutes: waits.every((s) => s.waitMinutes != null) ? waits.reduce((sum, s) => sum + (s.waitMinutes ?? 0), 0) : null, stepIds: waits.map((s) => s.id) });
     return {
       id: `s${index + 1}`, index: index + 1, title: `${index + 1}일차`, where, minutes: Math.round(d.clock),
-      outcome: outcomeOf(d.steps, jobs, printFinishes), tracks, stepIds: d.steps.map((s) => s.id),
+      outcome: outcomeOf(d.steps, jobs, printFinishes, options.printWhere), tracks, stepIds: d.steps.map((s) => s.id),
       tools: [...new Set(d.steps.flatMap((s) => s.tools))], ...(d.printWaited > 0 ? { idleMinutes: Math.round(d.printWaited) } : {}), ...(d.breakReason && index < drafts.length - 1 ? { breakReason: d.breakReason } : {})
     };
   });
 }
 
 /** 작업 목표: 이 자리가 끝나면 손에 남는 것. 짧은 이름으로 */
-export function outcomeOf(steps: GuideStep[], jobs: PrintJob[], printFinishes: boolean | null): Outcome[] {
+export function outcomeOf(steps: GuideStep[], jobs: PrintJob[], printFinishes: boolean | null, /** 집에서 뽑으면 맡기는 것이 아니다 */ where?: SessionOptions["printWhere"]): Outcome[] {
   const out: Outcome[] = [];
   const has = (test: (s: GuideStep) => boolean) => steps.some(test);
   // 리눅스 컴퓨터: 회로가 아니라 컴퓨터가 남는다
@@ -108,7 +108,7 @@ export function outcomeOf(steps: GuideStep[], jobs: PrintJob[], printFinishes: b
   else if (powered) out.push({ icon: "power", text: "켜지는 회로" });
   else if (wired) out.push({ icon: "circuit", text: "배선한 회로" });
   const housed = has((s) => s.kind === "close" || (s.kind === "housing" && s.origin === "housing"));
-  if (has((s) => s.kind === "print_start") && !housed) out.push({ icon: "print", text: printFinishes ? `출력물 ${pieceCount(jobs)}조각` : "출력 맡김" });
+  if (has((s) => s.kind === "print_start") && !housed) out.push({ icon: "print", text: printFinishes ? `출력물 ${pieceCount(jobs)}조각` : where === "home" ? "출력 시작" : "출력 맡김" });
   else if (has((s) => s.kind === "print_collect") && !housed) out.push({ icon: "print", text: `출력물 ${pieceCount(jobs)}조각` });
   if (has((s) => s.kind === "tryout")) { if (housed) return [{ icon: "device", text: "완성품" }]; out.push({ icon: "device", text: "써 본 시제품" }); }
   else if (housed) out.push({ icon: "housing", text: "조립한 하우징" });

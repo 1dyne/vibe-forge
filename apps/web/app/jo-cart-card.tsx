@@ -126,8 +126,10 @@ export default function JoCartCard({ projectId, onChange, revision }: { projectI
                 return (
                   <li key={item.key}>
                     <div className={styles.row}>
+                      <span className={styles.what}>
                       <a href={item.url} target="_blank" rel="noreferrer noopener" className={styles.name} title={item.title}><IconLink /> {item.name}</a>
                       <span className={styles.dim}>{item.qty}개{item.price ? ` · ${item.price}` : item.estKRW != null ? ` · 약 ${(item.estKRW * item.qty).toLocaleString("ko-KR")}원` : ""}</span>
+                      </span>
                       {doing ? <span className={`${styles.chip} ${styles.doing}`}>담는 중</span>
                         : result ? <span className={`${styles.chip} ${TONE[result.outcome]}`} title={result.reason}>{result.outcome === "added" && <IconCheck />}{result.outcome === "failed" && result.reason ? result.reason : CART_OUTCOME_LABEL[result.outcome]}</span> : null}
                       <button className={styles.icon} onClick={() => setEditing(editing === item.key ? null : item.key)} aria-label={`${item.name} 다른 상품으로`} title="다른 상품으로" aria-expanded={editing === item.key}><IconPencil /></button>
@@ -156,7 +158,7 @@ export default function JoCartCard({ projectId, onChange, revision }: { projectI
         <div className={styles.shop}>
           <div className={styles.shopHead}><b>가게에서 찾기</b><span className={styles.dim}>{plan.unlinked.length}</span></div>
           <p className={styles.dim} data-find-note>상품 하나를 짚지 못한 것들이에요. 누르면 그 가게의 검색 결과가 열려요.</p>
-          <ul className={styles.items}>{plan.unlinked.map((part) => <li key={part.key}><div className={styles.row}><a className={styles.name} href={part.find.url} target="_blank" rel="noreferrer noopener" data-unfound title={`'${part.search || part.name}' ${part.find.label}`}><IconLink /> {part.name}</a><span className={styles.dim}>{part.qty}개{part.estKRW != null ? ` · 약 ${(part.estKRW * part.qty).toLocaleString("ko-KR")}원` : ""} · {part.find.label}</span></div></li>)}</ul>
+          <ul className={styles.items}>{plan.unlinked.map((part) => <li key={part.key}><div className={styles.row}><span className={styles.what}><a className={styles.name} href={part.find.url} target="_blank" rel="noreferrer noopener" data-unfound title={`'${part.search || part.name}' ${part.find.label}`}><IconLink /> {part.name}</a><span className={styles.dim}>{part.qty}개{part.estKRW != null ? ` · 약 ${(part.estKRW * part.qty).toLocaleString("ko-KR")}원` : ""} · {part.find.label}</span></span></div></li>)}</ul>
         </div>
       )}
     </section>

@@ -1,4 +1,5 @@
 "use client";
+import { plainText } from "../lib/plain-words";
 import { checkProductForm, footprint, placementReadback } from "../lib/form-check";
 import { useMemo, useRef, useState } from "react";
 import type { BuildBlueprint, LocalProject, ProductForm, ShapePart } from "../lib/project-types";
@@ -219,13 +220,14 @@ export function TaskView({project, onAction, busy, ownerName, newMarks=[], short
 // 서버가 잰 배치 검사 결과. 꼭 고칠 것이 있으면 이 모양으로 출력하면 안 된다는 뜻이다.
 function FormFindings({ form }: { form: ProductForm }) {
   const findings = checkProductForm(form);
+  const say = (t: string) => plainText({ productForm: form }, t);
   const must = findings.filter((f) => f.severity === "blocked");
   const rest = findings.filter((f) => f.severity !== "blocked");
   if (!form.internals.length) return null;
   return <div className={`form-findings ${must.length ? "bad" : "ok"}`}>
     <strong>{must.length ? `배치에 꼭 고칠 곳이 ${must.length}개 있어요` : "부품끼리 겹치거나 밖으로 나가는 곳은 없어요"}</strong>
-    {must.length > 0 && <ul>{must.map((f, i) => <li key={i}>{f.message}</li>)}</ul>}
-    {rest.length > 0 && <details><summary>확인할 것 {rest.length}개</summary><ul>{rest.map((f, i) => <li key={i}>{f.message}</li>)}</ul></details>}
-    <details><summary>부품 자리 말로 확인하기 (좌우가 맞는지 봐주세요)</summary><ul>{placementReadback(form).map((line, i) => <li key={i}>{line}</li>)}</ul></details>
+    {must.length > 0 && <ul>{must.map((f, i) => <li key={i}>{say(f.message)}</li>)}</ul>}
+    {rest.length > 0 && <details><summary>확인할 것 {rest.length}개</summary><ul>{rest.map((f, i) => <li key={i}>{say(f.message)}</li>)}</ul></details>}
+    <details><summary>부품 자리 말로 확인하기 (좌우가 맞는지 봐주세요)</summary><ul>{placementReadback(form).map((line, i) => <li key={i}>{say(line)}</li>)}</ul></details>
   </div>;
 }
