@@ -4,7 +4,7 @@ import { contractHeader, contractTs } from "../contract";
 import { boardCatalogId, boardFlashFor, detectVersion, sketchFor } from "../firmware-flash";
 import type { FirmwarePlatform, LocalProject, PinAssignment } from "../project-types";
 import { codeLang, pinsExt, platformLabel, roleLabel } from "../firmware-kinds";
-import { uploadLabel, contractFor, hasUnits, instanceConfig, linksOf, unitsOf, type DesignUnit } from "../units";
+import { uploadLabel, contractFor, configForBasis, hasUnits, instanceConfig, linksOf, unitsOf, type DesignUnit } from "../units";
 import { unitFiles } from "../units-linux";
 import { workflowFor } from "../workflow";
 import { CodeError, getFile, writeFile } from "./ops";
@@ -88,7 +88,7 @@ export function designBasis(project: LocalProject, at = new Date().toISOString()
     units[scope.unit.id] = {
       pins: sha({ board: scope.unit.board, platform: scope.platform, pins: [...scope.pins].map((p) => [p.symbol, p.pin, p.role]).sort() }),
       contract: sha(generated.filter((f) => f.kind === "contract").map((f) => [f.path, f.content])),
-      setup: sha(generated.filter((f) => f.kind === "setup").map((f) => [f.path, f.content]))
+      setup: sha(generated.filter((f) => f.kind === "setup").map((f) => [f.path, /\/unit_config\.(h|py)$/.test(f.path) ? configForBasis(scope.unit, f.content) : f.content]))
     };
   }
   return { pins: sha(Object.entries(units).map(([id, u]) => [id, u.pins])), contract: sha({ top: contractPart(project.dataContract), units: Object.entries(units).map(([id, u]) => [id, u.contract]) }), power, at, units };
@@ -169,7 +169,7 @@ export function generatedFiles(project: LocalProject, scope: CodeScope): Generat
     if (outward) out.push({ path: `${dir}contract.h`, content: contractHeader(project.dataContract, { name: `${project.name} · ${unit.name}` }), note: `앱과의 데이터 약속에서 만든 메시지 형식 (${unit.name})`, kind: "contract" });
   }
   const config = instanceConfig(unit);
-  if (config) out.push({ path: `${dir}${config.name}`, content: config.content, note: `${unit.name} ${unit.count}대의 번호 파일(코드는 한 벌이고 이 파일의 번호만 바꿔 올려요)`, kind: "setup" });
+  if (config) out.push({ path: `${dir}${config.name}`, content: config.content, note: `${unit.name} ${unit.count}대의 번호 파일(코드는 한 벌이고 올릴 때 달그락이 번호를 넣어요)`, kind: "setup" });
   return out;
 }
 

@@ -19,7 +19,7 @@ type SerialApi = { requestPort(options?: { filters?: Array<{ usbVendorId: number
 
 export type FlashPart = { name: string; offset: number; data: Uint8Array };
 export type FlashProgress = { part: number; parts: number; percent: number };
-export type Flasher = (port: WebSerialPort, parts: FlashPart[], hooks: { progress: (p: FlashProgress) => void; log: (line: string) => void }) => Promise<{ chip: string }>;
+export type Flasher = (port: WebSerialPort, parts: FlashPart[], hooks: { /** 올릴 보드의 칩. 다른 칩이 꽂혀 있으면 쓰기 전에 멈춘다 */ chip?: string; progress: (p: FlashProgress) => void; log: (line: string) => void }) => Promise<{ chip: string }>;
 
 export function serialApi(): SerialApi | null {
   if (typeof navigator === "undefined") return null;
@@ -42,6 +42,12 @@ export async function pickPort(): Promise<WebSerialPort | null> {
   try { return await api.requestPort(); } catch { return null; }
 }
 
+/** 칩이 스스로 말한 이름 → 보드 표(firmware-shared)의 이름. 모르는 이름이면 null */
+export function chipFamily(said: string): string | null {
+  const m = /ESP32-?((?:S|C|H|P)\d)?/i.exec(said);
+  return m ? `esp32${(m[1] ?? "").toLowerCase()}` : null;
+}
+
 const esptoolFlasher: Flasher = async (port, parts, hooks) => {
   const { ESPLoader, Transport } = await import("esptool-js");
   const transport = new Transport(port as never, false);
@@ -49,6 +55,9 @@ const esptoolFlasher: Flasher = async (port, parts, hooks) => {
   const loader = new ESPLoader({ transport, baudrate: 460800, romBaudrate: 115200, terminal });
   try {
     const chip = await loader.main();
+    // 수신기 자리에 포드 보드를 꽂은 채 올리면 다른 칩의 파일이 들어가 켜지지 않는다. 쓰기 전에 멈춘다
+    const family = chipFamily(chip);
+    if (hooks.chip && family && family !== hooks.chip) throw new Error(`unexpected chip ${family}, expected ${hooks.chip}`);
     await loader.writeFlash({
       fileArray: parts.map((p) => ({ data: p.data, address: p.offset })),
       flashMode: "keep", flashFreq: "keep", flashSize: "keep", eraseAll: false, compress: true,

@@ -1,5 +1,5 @@
 import type { AssemblyStep, LocalProject } from "../project-types";
-import { firmwareOf } from "../firmware-notes";
+import { firmwareOf, lastFlash, unanswered } from "../firmware-notes";
 import { unitsOf, WIRED, type DesignUnit } from "../units";
 import type { GuideStep } from "./types";
 
@@ -73,6 +73,16 @@ export function deviceProject<P extends Partial<LocalProject> & Pick<LocalProjec
 export function flashedAt(project: Pick<LocalProject, "firmware">, stepId: string): boolean {
   const { unitId, instance } = deviceOf(stepId);
   return firmwareOf(project as LocalProject).flashes.some((f) => f.ok && (!unitId || (f.unitId === unitId && (!instance || f.instance === instance))));
+}
+/** 올렸지만 사람이 아직 결과를 보고 답하지 않았다: 올리자마자 다음 단계로 넘어가면 됐는지 못 본다 */
+export function flashHeld(project: Pick<LocalProject, "firmware">, stepId: string): boolean {
+  const { unitId, instance } = deviceOf(stepId);
+  return unanswered(lastFlash(project, unitId, instance));
+}
+/** 이 '코드 올리기' 단계에서 올리고 '됐어요'까지 눌렀는가 */
+export function flashAnswered(project: Pick<LocalProject, "firmware">, stepId: string): boolean {
+  const { unitId, instance } = deviceOf(stepId);
+  return lastFlash(project, unitId, instance)?.check?.answer === "ok";
 }
 /** 이 단계의 장치에 올린 기록이 있는가(코드 올리기 말고 다른 단계를 물을 때) */
 export const deviceFlashed = (project: Pick<LocalProject, "firmware">, step: Pick<GuideStep, "id">): boolean => !!deviceOf(step.id).unitId && flashedAt(project, step.id);

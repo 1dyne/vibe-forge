@@ -4,7 +4,7 @@ import { previousBlueprint } from "../carry-over";
 import { deviceCodeMade, wantsHelper } from "../linux-device";
 import { isPrintService } from "../print-way";
 import { unitsOf } from "../units";
-import { deviceFlashed, flashedAt, isFlashId } from "./devices";
+import { deviceFlashed, flashAnswered, flashedAt, flashHeld, isFlashId } from "./devices";
 import { stepDiagram } from "./diagram";
 import { minutesText, printJobs } from "./print-estimate";
 import { uploadsHere, waitText } from "./finish";
@@ -204,7 +204,7 @@ export function viewBuildGuide(project: P): BuildView {
   const postponed = codePostponed(project), uploaded = codeUploaded(project);
   // 몸체를 하나라도 맞추기 시작했으면 보드는 몸 안에 있다: 늦은 코드 올리기는 그 자리에서 한다
   const inBody = all.some((s) => (s.kind === "housing" || s.kind === "close") && state.results[s.id]?.status === "done");
-  const views: StepView[] = all.map((raw) => { const s = nowText(raw, { postponed: postponed && !uploaded, inBody: inBody && state.results[raw.id]?.status !== "done" }); const saved = state.results[s.id]?.status ?? "todo", status: StepStatus = saved === "skipped" && isFlashId(s.id) && flashedAt(project, s.id) ? "done" : saved; return { ...s, status, record: state.results[s.id] ?? null, number: ++n, ...(postponed && s.needsCode && status === "todo" && !deviceFlashed(project, s) ? { waiting: true } : {}) }; });
+  const views: StepView[] = all.map((raw) => { const s = nowText(raw, { postponed: postponed && !uploaded, inBody: inBody && state.results[raw.id]?.status !== "done" }); const saved = state.results[s.id]?.status ?? "todo", flash = isFlashId(s.id) && !s.role && saved !== "done", status: StepStatus = flash && (flashAnswered(project, s.id) || (saved === "skipped" && flashedAt(project, s.id) && !flashHeld(project, s.id))) ? "done" : flash && saved === "skipped" && flashHeld(project, s.id) ? "todo" : saved; return { ...s, status, record: state.results[s.id] ?? null, number: ++n, ...(postponed && s.needsCode && status === "todo" && !deviceFlashed(project, s) ? { waiting: true } : {}) }; });
   const isDone = (s: StepView) => stepFinished(s, s.status, postponed, project);
   // 코드를 미뤘으면 코드가 필요 없는 단계를 먼저 한다. 그것이 없으면 코드 올리기로 돌아온다
   const left = views.filter((s) => !isDone(s)), free = left.filter((s) => !s.waiting && (!isFlashId(s.id) || (!!s.unit && flashedAt(project, s.id))));

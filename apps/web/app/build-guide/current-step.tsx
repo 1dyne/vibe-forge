@@ -51,7 +51,8 @@ function toTop(el: HTMLElement) {
 const lineKey = (project: string | undefined, step: string, review: boolean) => `build-line:${project ?? ""}:${review ? "review:" : ""}${step}`;
 const lastLineOf = (key: string, count: number): number => { try { const n = Number(sessionStorage.getItem(key)); return Number.isInteger(n) && n > 0 && n < count ? n : 0; } catch { return 0; } };
 
-export default function CurrentStep({ current, busy = false, error = null, onNext, onStuck, onUnstuck, slot, slotFirst = false, ask, nextLabel, noNext = false, visual, review }: {
+export default function CurrentStep({ current, busy = false, error = null, onNext, onStuck, onUnstuck, slot, slotFirst = false, ask, nextLabel, noNext = false, visual, review, foldPicture = false }: {
+  /** 그림을 접어 둔다: 볼 것이 글과 보드의 답인 단계 */ foldPicture?: boolean;
   current: CurrentView;
   busy?: boolean;
   error?: string | null;
@@ -113,9 +114,10 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
   // 막혔어요를 누르면 고르는 칸이 보이는 자리로 온다(긴 카드에서는 화면 밖에 있다)
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => { if (sheet && panel.current) toTop(panel.current); }, [sheet]);
-  const slotNow = slotFirst && lastLine && !!slot && !review;
+  const slotNow = slotFirst && (lastLine || foldPicture) && !!slot && !review;
   const send = () => { if (symptom) onStuck({ stepId: step.id, symptomId: symptom, ...(text.trim() ? { text: text.trim() } : {}), ...(photo ? { photo } : {}) }); };
 
+  const picture = () => <StepPicture line={line} caption={said} scene={visual?.scene ?? null} step={shownScene} picture={current.picture} howto={step.howto} role={step.role} projectId={visual?.projectId} concepts={visual?.concepts} regions={visual?.regions} revision={visual?.revision} own={visual?.own} shape={step.shape} />;
   return (
     <section className={s.step} aria-label={review ? "끝낸 단계" : "지금 단계"} data-review={!!review} data-long={!!step.howto} ref={card}>
       <header className={s.stepHead}>
@@ -133,7 +135,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
         {lines && lines.length > 1 && <div className={s.dots} aria-label={`${line + 1}/${lines.length}`}>{lines.map((_, i) => <i key={i} data-on={i === line} />)}{!review && line > 0 && <button type="button" className={s.lineBack} onClick={() => go(line - 1)}><IconRedo size={13} />앞 줄</button>}</div>}
       </div>
       {slotNow && <div className={s.slot}>{slot}</div>}
-      <StepPicture line={line} caption={said} scene={visual?.scene ?? null} step={shownScene} picture={current.picture} howto={step.howto} role={step.role} projectId={visual?.projectId} concepts={visual?.concepts} regions={visual?.regions} revision={visual?.revision} own={visual?.own} shape={step.shape} />
+      {foldPicture ? <details className={s.pictureFold}><summary>그림</summary>{picture()}</details> : picture()}
       <div className={s.body}>
         {/* 부품은 그림에 있으니 글로 다시 적지 않는다. 도구만 적는다 */}
         {/* 꺼내 놓기는 도구를 꺼내는 줄에서만 적는다: 다른 줄에서는 주의할 점을 밀어낸다 */}
@@ -184,7 +186,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
           {stuck && onUnstuck
             ? <button type="button" className={`${s.btn} ${s.ghost}`} disabled={busy} onClick={() => onUnstuck(stuck.id)}><IconCheck size={16} />풀렸어요</button>
             : <button type="button" className={`${s.btn} ${s.ghost}`} disabled={busy} onClick={() => setSheet(true)}><IconHand size={16} />막혔어요</button>}
-          {!(noNext && lastLine) && <button type="button" className={`${s.btn} ${slotNow ? s.ghost : s.primary}`} disabled={busy || stopped} onClick={nextOrAsk}>{lastLine && nextLabel ? nextLabel : waits ? "다 기다렸어요" : "다음"}<IconNext /></button>}
+          {!(noNext && lastLine) && <button type="button" className={`${s.btn} ${slotNow && nextLabel ? s.ghost : s.primary}`} disabled={busy || stopped} onClick={nextOrAsk}>{lastLine && nextLabel ? nextLabel : waits ? "다 기다렸어요" : "다음"}<IconNext /></button>}
         </div>}
       </>)}
     </section>

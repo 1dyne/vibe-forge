@@ -237,3 +237,6 @@
 .howOs > div { display: flex; gap: 6px; }
 .howOs [role="tab"] { min-height: 40px; padding: 0 14px; border: 1px solid var(--bg-line, #dfe3e4); border-radius: 12px; background: transparent; color: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .howOs [role="tab"][aria-selected="true"] { background: #9DD2C8; border-color: #9DD2C8; color: #12312b; }
+
+/* 볼 것이 글과 보드의 답인 단계: 그림은 원할 때만 */
+.pictureFold{margin:0 16px 4px}.pictureFold>summary{cursor:pointer;padding:10px 0;font-size:14px;color:var(--muted)}

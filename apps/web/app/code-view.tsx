@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { LocalProject } from "../lib/project-types";
 import type { CodeScreen, ScreenFile } from "../lib/code-space/screen";
 import type { CodeUnitBrief } from "../lib/code-space/service";
@@ -308,7 +308,7 @@ function CompilePane({ project, screen, unit, base, connectorOnly, onOpen, onPro
     binary.current = null; setSaved(null);
     setFlash({ state: "idle", percent: 0, error: null });
     setView({ state: "running", status: ["컴파일을 시작해요."], outcome: null });
-    const started = await call(`${base}/compile`, unit ? { unitId: unit.id } : {});
+    const started = await call(`${base}/compile`, unit ? { unitId: unit.id, ...(needInstance && instance ? { instance } : {}) } : {});
     if (!started.data.jobId) {
       const d = started.data;
       setView({ state: "done", status: [], outcome: d.status ? d as CompileDone | CompileRefused : { status: "refused", code: "error", reason: d.error ?? "컴파일을 시작하지 못했어요. 잠시 뒤 다시 눌러 주세요.", details: [] } });
@@ -381,11 +381,11 @@ function CompilePane({ project, screen, unit, base, connectorOnly, onOpen, onPro
 
   return <div className="code-pane">
     <h4>코드 확인{unit ? `: ${unit.name}` : ""}</h4>
-    <p className="muted">코드를 보드가 알아듣는 형태로 바꿔 봐요. 설치할 것은 없어요. 보드에 올리는 것은 만들기 탭의 ‘코드 올리기’ 단계에서 해요.</p>
-    <ol className="code-plain-steps"><li>아래 ‘확인’을 눌러요.</li><li>고칠 곳이 나오면 대장에게 그대로 말해요.</li><li>통과하면 만들기 탭의 ‘코드 올리기’ 단계를 따라 해요.</li></ol>
+    <p className="muted">코드를 보드가 알아듣는 형태로 바꿔 봐요. 설치할 것은 없어요. 보드에 올리는 것은 만들기의 ‘펌웨어’에서 해요.</p>
+    <ol className="code-plain-steps"><li>아래 ‘확인’을 눌러요.</li><li>고칠 곳이 나오면 대장에게 그대로 말해요.</li><li>통과하면 만들기의 ‘펌웨어’에서 ‘올리기’를 눌러요.</li></ol>
     <details className="code-more"><summary>자세히</summary>
     <dl className="code-facts">
-      {unit && <><dt>장치</dt><dd>{unit.name}{unit.count > 1 ? ` · 같은 것 ${unit.count}대 (코드는 한 벌이고, 올리기 전에 unit_config.h의 UNIT_INDEX만 그 한 대의 번호로 바꿔요)` : ""}</dd></>}
+      {unit && <><dt>장치</dt><dd>{unit.name}{unit.count > 1 ? ` · 같은 것 ${unit.count}대 (코드는 한 벌이고, 번호는 올릴 때 달그락이 넣어요)` : ""}</dd></>}
       <dt>보드</dt><dd>{board ? board.boardName : unit ? `${unit.board} (달그락이 컴파일할 줄 아는 보드 목록에 없어요. 회로의 보드를 부품 카드에 있는 보드로 맞춰 주세요.)` : "아직 몰라요. 회로에 보드가 정해지면 컴파일할 수 있어요."}</dd>
       <dt>코드 파일</dt><dd>{firmware ? <button type="button" className="link-btn" onClick={() => onOpen(firmware)}>{firmware}</button> : "아직 없어요"}{version ? ` · v${version}` : ""}</dd>
       <dt>바꾸는 곳</dt><dd>{compiler.available ? `쓸 수 있어요${compiler.cores.length && compiler.isolation !== "test" ? ` (보드 종류: ${compiler.cores.join(", ")})` : ""}` : `${compiler.reason ?? "지금은 쓸 수 없어요."} 내 컴퓨터에서 달그락 연결 앱을 켜면 그쪽에서 컴파일해요.`}</dd>
@@ -395,6 +395,8 @@ function CompilePane({ project, screen, unit, base, connectorOnly, onOpen, onPro
     {compiler.detail && <details><summary>운영자용: 컴파일 자리의 사정</summary><ul>{compiler.detail.map((d) => <li key={d}>{d}</li>)}<li>가두는 수준: {compiler.isolation ?? "없음"}</li></ul></details>}
     </details>
     {connectorOnly && <p className="muted">달그락(AI)에게 “컴파일해 주세요”라고 해도 같은 일을 해요.</p>}
+    {/* 번호는 컴파일할 때 들어가니 어느 한 대인지 먼저 고른다. 고르지 않아도 코드 확인은 된다 */}
+    {needInstance && <label className="code-instance">어느 한 대 <select aria-label="올릴 한 대" value={instance} disabled={view.state === "running" || flash.state === "flashing"} onChange={(e) => { setInstance(e.target.value); binary.current = null; setSaved(null); setView({ state: "idle", status: [], outcome: null }); }}><option value="">확인만</option>{unit!.instances.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}</select></label>}
     <button type="button" className="primary" disabled={view.state === "running" || !firmware} onClick={() => void start()}>{view.state === "running" ? "확인하는 중…" : outcome ? "다시 확인" : "확인"}</button>
     {view.state === "running" && <ul className="code-status" aria-live="polite">{view.status.map((s, i) => <li key={i}>{s}</li>)}</ul>}
 
@@ -419,12 +421,11 @@ function CompilePane({ project, screen, unit, base, connectorOnly, onOpen, onPro
       <p>파일 {outcome.images.length}개, 모두 {Math.round(outcome.images.reduce((n, i) => n + i.size, 0) / 1024)}KB. {outcome.by === "helper" ? "내 컴퓨터의 연결 앱이 컴파일했어요." : "달그락 서버가 컴파일했어요."} 남은 횟수: 이번 시간 {outcome.remaining.hour}번, 오늘 {outcome.remaining.day}번.</p>
       <p className="muted">컴파일이 됐다는 것은 문법이 맞다는 뜻이에요. 보드에서 기대대로 도는지는 올려서 직접 봐야 알아요.</p>
       <h5>보드에 올리기</h5>
-      {!binary.current ? <p className="muted">만든 파일을 받지 못했어요. 다시 컴파일해 주세요.</p>
+      {needInstance && !instance ? <p className="muted">올리려면 위에서 어느 한 대인지 고르고 다시 확인해요. 그 번호를 달그락이 넣어요.</p>
+        : !binary.current ? <p className="muted">만든 파일을 받지 못했어요. 다시 컴파일해 주세요.</p>
         : board?.browserFlash && env?.webSerial && !env.mobile ? <div className="code-flash">
           <p>{board.usbPlug}</p>
           <button type="button" disabled={flash.state === "flashing"} onClick={() => void connect()}>① 보드 연결하기</button>{portReady && <span className="code-good">연결됐어요</span>}
-          {needInstance && <label className="code-instance">어느 한 대에 올리나요? <select aria-label="올릴 한 대" value={instance} onChange={(e) => setInstance(e.target.value)}><option value="">골라 주세요</option>{unit!.instances.map((i, n) => <option key={i.id} value={i.id}>{i.label} (UNIT_INDEX {n})</option>)}</select></label>}
-          {needInstance && <p className="muted">컴파일하기 전에 unit_config.h의 UNIT_INDEX를 이 한 대의 번호로 바꿨는지 확인해 주세요. 번호가 같으면 두 대가 같은 장치인 척해요.</p>}
           <button type="button" className="primary" disabled={!portReady || flash.state === "flashing" || (needInstance && !instance)} onClick={() => void upload()}>② 보드에 올리기</button>
           {flash.state === "flashing" && <div className="fw-progress" role="progressbar" aria-valuenow={flash.percent} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${flash.percent}%` }} /><span>{flash.percent}% 올리는 중… 케이블을 건드리지 마세요</span></div>}
           {flash.state === "done" && <p className="code-good" role="status">다 올렸어요. 보드의 동작과 시리얼 줄은 ‘테스트’ 문서의 시리얼 창에서 확인해 주세요.</p>}
@@ -441,6 +442,16 @@ function CompilePane({ project, screen, unit, base, connectorOnly, onOpen, onPro
 
     {!outcome && last && <p className="muted">마지막 컴파일: {when(last.at)} · {last.ok ? "됐어요" : `오류 ${last.problems.length}개`} · {last.board} · {WHO[last.by]}가 눌렀어요.{!last.ok && last.problems[0] ? ` 첫 오류: ${last.problems[0].file ?? ""}${last.problems[0].line ? ` ${last.problems[0].line}번째 줄` : ""} ${last.problems[0].plain}` : ""}</p>}
   </div>;
+}
+
+// ─── 작업 화면: 달그락이 만든 화면만 ───────────────────────────────
+
+/** 문서의 '작업 화면'이 쓴다. 코드 목록 없이 화면만 바로 보인다 */
+export function WorkScreen({ project, empty }: { project: LocalProject; /** 아직 화면이 없을 때 */ empty: ReactNode }) {
+  const [screen, setScreen] = useState<CodeScreen | null>(null), [state, setState] = useState<"wait" | "none" | "ok">("wait");
+  const stamp = project.codeSpace?.updatedAt;
+  useEffect(() => { let off = false; if (!stamp) { setState("none"); return; } void call(`/api/code/${project.id}`).then((r) => { if (off) return; const got = r.ok && r.data.exists !== false ? r.data as CodeScreen : null; setScreen(got); setState(got?.previewPages.length ? "ok" : "none"); }); return () => { off = true; }; }, [project.id, stamp]);
+  return state === "wait" ? <p className="muted" role="status">여는 중</p> : state === "none" || !screen ? <>{empty}</> : <PreviewPane screen={screen} baud={project.dataContract?.baud ?? 115200} />;
 }
 
 // ─── 웹 화면 미리보기 (가둔 틀) ─────────────────────────────────────

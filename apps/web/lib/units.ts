@@ -255,6 +255,41 @@ export function firmwareFilename(blueprint: BuildBlueprint | null | undefined, u
   return `${unitDir(blueprint, unit)}${codeFilename(unit.platform, `${unit.id}_firmware.ino`)}`;
 }
 
+/** 번호 파일의 지문을 낼 글: 설명 두 줄은 빼고 예전 글로 센다. 설명만 다듬었는데 '설계가 바뀌었다'고 모든 프로젝트를 다시 보게 하지 않는다 */
+export function configForBasis(unit: DesignUnit, content: string): string {
+  const lines = content.split("\n"), py = lines[0].startsWith("#"), mark = py ? "#" : "//";
+  if (!lines[0].startsWith(`${mark} ${unit.name}: 같은 코드를`)) return content;
+  const old = py
+    ? [`# ${unit.name}: 같은 코드를 ${unit.count}대에 넣어요. 넣기 전에 아래 UNIT_INDEX만 그 한 대의 번호로 바꿔요.`, "# 번호를 바꾸지 않으면 두 대가 같은 장치인 척해요."]
+    : [`// ${unit.name}: 같은 코드를 ${unit.count}대에 올려요. 올리기 전에 아래 UNIT_INDEX만 그 한 대의 번호로 바꿔요.`, "// 번호를 바꾸지 않고 올리면 두 대가 같은 장치인 척해요. 올린 뒤 시리얼 창의 첫 줄에서 번호를 확인해요."];
+  return [...old, ...lines.slice(2)].join("\n");
+}
+/** 같은 장치 여러 대 가운데 이 한 대가 몇 번째인지. 한 대뿐이거나 모르는 번호면 null */
+export function instanceIndex(unit: Pick<DesignUnit, "count" | "instances"> | null | undefined, instance?: string | null): number | null {
+  if (!unit || unit.count <= 1 || !instance) return null;
+  const at = unit.instances.findIndex((i) => i.id === instance);
+  return at < 0 ? null : at;
+}
+const INDEX_LINE = /^([ \t]*#[ \t]*define[ \t]+UNIT_INDEX[ \t]+)\d+[^\r\n]*$/m, INDEX_LINE_PY = /^(UNIT_INDEX[ \t]*=[ \t]*)\d+[^\r\n]*$/m;
+/**
+ * 올리거나 내려줄 사본에만 그 한 대의 번호를 넣는다(저장된 코드는 그대로).
+ * 사람이 파일을 열어 번호를 고치게 했더니, 고치지 않고 올려 여러 대가 같은 장치가 됐다.
+ * numbered가 false면 코드가 이 번호를 읽지 않는다: 여러 대가 같은 번호가 될 수 있다.
+ */
+export function withUnitIndex<F extends { name: string; content: string }>(files: F[], unit: DesignUnit, index: number): { files: F[]; numbered: boolean } {
+  const reads = (f: F) => /\bunit_config\b|\bUNIT_INDEX\b/.test(f.content), base = (n: string) => n.split("/").pop()!;
+  const config = instanceConfig(unit), code = files.filter((f) => !/^unit_config\./.test(base(f.name)));
+  // 코드가 번호 파일을 부르는데 그 파일이 빠져 있으면 설계에서 다시 만들어 넣는다
+  const all = config && code.some(reads) && !files.some((f) => base(f.name) === config.name) && !files.some((f) => INDEX_LINE.test(f.content) || INDEX_LINE_PY.test(f.content)) ? [...files, { name: config.name, content: config.content } as F] : files;
+  let set = false;
+  const out = all.map((f) => {
+    const line = /\.py$/i.test(f.name) ? INDEX_LINE_PY : INDEX_LINE;
+    if (!line.test(f.content)) return f;
+    set = true; return { ...f, content: f.content.replace(line, `$1${index}`) };
+  });
+  return { files: out, numbered: set && code.some(reads) };
+}
+
 /** 같은 장치 여러 대의 한 대마다 다른 값을 담는 파일. 코드는 한 벌이고, 올릴 때 이 파일의 번호만 바꾼다 */
 export function instanceConfig(unit: DesignUnit): { name: string; content: string } | null {
   if (!unit.instances.length) return null;
@@ -263,8 +298,8 @@ export function instanceConfig(unit: DesignUnit): { name: string; content: strin
   const first = unit.instances[0];
   if (codeLang(unit.platform) === "arduino" || codeLang(unit.platform) === "c") {
     const lines = [
-      `// ${unit.name}: 같은 코드를 ${unit.count}대에 올려요. 올리기 전에 아래 UNIT_INDEX만 그 한 대의 번호로 바꿔요.`,
-      "// 번호를 바꾸지 않고 올리면 두 대가 같은 장치인 척해요. 올린 뒤 시리얼 창의 첫 줄에서 번호를 확인해요.",
+      `// ${unit.name}: 같은 코드를 ${unit.count}대에 올려요. UNIT_INDEX는 달그락이 올리거나 내려줄 때 그 한 대의 번호로 바꿔 넣어요.`,
+      "// 손으로 고치지 않아요. 코드에서는 번호를 따로 적지 말고 UNIT_INDEX와 UNIT.id만 읽어요.",
       "#pragma once",
       `#define UNIT_COUNT ${unit.count}`,
       `#define UNIT_INDEX 0  // 0 = ${clean(first.label)}. 아래 표에서 골라요`,
@@ -280,8 +315,8 @@ export function instanceConfig(unit: DesignUnit): { name: string; content: strin
   }
   if (codeLang(unit.platform) === "text") return { name: "unit_config.json", content: `${JSON.stringify(unit.instances.map((i) => ({ id: i.id, label: i.label, ...i.settings })), null, 2)}\n` };
   const lines = [
-    `# ${unit.name}: 같은 코드를 ${unit.count}대에 넣어요. 넣기 전에 아래 UNIT_INDEX만 그 한 대의 번호로 바꿔요.`,
-    "# 번호를 바꾸지 않으면 두 대가 같은 장치인 척해요.",
+    `# ${unit.name}: 같은 코드를 ${unit.count}대에 넣어요. UNIT_INDEX는 달그락이 내려줄 때 그 한 대의 번호로 바꿔 넣어요.`,
+    "# 코드에서는 번호를 따로 적지 말고 UNIT_INDEX와 UNIT만 읽어요.",
     `UNIT_COUNT = ${unit.count}`,
     `UNIT_INDEX = 0  # 0 = ${clean(first.label)}. 아래 표에서 골라요`,
     "UNIT_TABLE = [",

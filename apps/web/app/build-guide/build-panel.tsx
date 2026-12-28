@@ -6,8 +6,9 @@ import { postponeAsk } from "../../lib/build-guide/postpone";
 import { stepDiagram } from "../../lib/build-guide/diagram";
 import type { ConnectWay } from "../../lib/build-guide/connect-way";
 import type { buildScene } from "../../lib/build-guide/scene";
-import { deviceOf, flashedAt } from "../../lib/build-guide/devices";
+import { deviceOf, flashedAt, flashHeld } from "../../lib/build-guide/devices";
 import { groupScene, sceneGroup } from "../../lib/build-guide/device-scene";
+import { lastFlash } from "../../lib/firmware-notes";
 import type { LocalProject } from "../../lib/project-types";
 import type { GuideFinding } from "../../lib/build-guide/types";
 import CurrentStep, { type StuckInput } from "./current-step";
@@ -50,7 +51,9 @@ function Found({ findings, busy, onRestore }: { findings: GuideFinding[]; busy?:
   );
 }
 
-export default function BuildPanel({ view, busy, error, theme, onNext, onLater, onStuck, onUnstuck, onSkipAll, flash: flashCard, calibrate, uploadPending, uploaded: anyUploaded, onRestore, onWay, codeReady: ready, project, print }: {
+export default function BuildPanel({ view, busy, error, theme, onNext, onLater, onStuck, onUnstuck, onSkipAll, flash: flashCard, calibrate, uploadPending, uploaded: anyUploaded, onRestore, onWay, codeReady: ready, project, print, watch }: {
+  /** 코드를 올린 뒤의 확인 단계에 놓는 '볼 것 + 보드의 답' */
+  watch?: (device: { unitId?: string; instance?: string; label?: string }) => ReactNode;
   /** 잇는 방식을 고른다. 설계도의 연결 방식과 같은 값이다 */
   onWay?: (way: ConnectWay) => void;
   /** 색별 출력 카드. 출력을 거는 단계 안에, 그런 단계가 없는 순서에서는 목록 위에 놓는다 */
@@ -88,11 +91,14 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
   const [reviewId, setReviewId] = useState<string | null>(null);
   // 장치가 여럿이면 카드는 지금 단계의 장치 것이다. 장치 단계가 아니면 아직 안 올린 첫 장치의 것을 보인다
   const flashSteps = view.state === "ready" ? view.sessions.flatMap((x) => x.steps).filter((x) => x.kind === "flash" && x.unit) : [];
-  const turn = flashSteps.find((x) => x.id === reviewId) ?? (view.state === "ready" && atFlash ? view.current!.step : flashSteps.find((x) => !project || !flashedAt(project, x.id)) ?? flashSteps[0]);
+  const turn = flashSteps.find((x) => x.id === reviewId) ?? (view.state === "ready" && atFlash ? view.current!.step : /* 방금 올린 것은 답할 때까지 그 카드를 둔다: 기록이 저장되자마자 다음 장치로 바뀌면 결과를 못 본다 */ flashSteps.find((x) => !!project && flashHeld(project, x.id)) ?? flashSteps.find((x) => !project || !flashedAt(project, x.id)) ?? flashSteps[0]);
   const device: { unitId?: string; instance?: string; label?: string } = turn?.unit ? { ...deviceOf(turn.id), label: turn.unit.label.replace(/ · .*$/, "") } : {};
   const uploaded = turn?.unit && project ? flashedAt(project, turn.id) : anyUploaded;
   const codeReady = typeof ready === "function" ? ready(device.unitId) : ready;
   const flash = typeof flashCard === "function" ? flashCard(device) : flashCard;
+  // 코드를 올린 뒤의 확인 단계: 볼 것을 글로 먼저, 보드의 답을 그 옆에, 3D 그림은 접어 둔다
+  const checking = view.state === "ready" && view.current?.step.kind === "check" && view.current.step.check?.guards.includes("flash") ? view.current.step : null, own = checking ? deviceOf(checking.id) : null;
+  const answer = checking && watch && project && own!.unitId !== "link" && lastFlash(project, own!.unitId, own!.instance) ? watch({ ...own, label: checking.unit?.label.replace(/ · .*$/, "") }) : null;
   const linux = view.state === "ready" && view.sessions.some((x) => x.steps.some((y) => !!y.role));
   const [asking, setAsking] = useState(false);
   const steps = useMemo(() => (view.state === "ready" ? view.sessions.flatMap((x) => x.steps).sort((a, b) => a.number - b.number) : []), [view]);
@@ -124,7 +130,7 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
       {way && wayFirst && way}
       {reviewView
         ? <CurrentStep current={reviewView} onNext={() => {}} onStuck={() => {}} visual={visualFor(reviewView.step.id)} review={{ onClose: () => setReviewId(null) }} />
-        : view.current && <CurrentStep current={atFlash && !linux && flash ? { ...view.current, step: forNow(view.current.step, !!codeReady, resumed) } : view.current} busy={busy} error={error} onNext={uploading && !resumed && onLater ? (id) => (asks ? setLater(id) : onLater(id)) : onNext} noNext={resumed} onStuck={onStuck} onUnstuck={onUnstuck} ask={later && onLater ? <div className={s.skipAsk} role="alertdialog" aria-label="나중에 올리기 확인"><p>{asks}</p><div><button type="button" className={`${s.btn} ${s.primary}`} onClick={() => setLater(null)}>지금 올릴게요</button><button type="button" className={s.btn} disabled={busy} onClick={() => { const id = later; setLater(null); onLater(id); }}>그래도 미루기</button></div></div> : null} slotFirst={uploading && !!flash} slot={atFlash ? flash : view.current.step.id === "check:recalibrate" ? calibrate ?? null : view.current.step.kind === "print_start" ? print ?? null : null} nextLabel={uploading && (onLater || uploadPending) ? "나중에 올릴게요" : undefined} visual={visualFor(view.current.step.id)} />}
+        : view.current && <CurrentStep current={atFlash && !linux && flash ? { ...view.current, step: forNow(view.current.step, !!codeReady, resumed) } : view.current} busy={busy} error={error} onNext={uploading && !resumed && onLater ? (id) => (asks ? setLater(id) : onLater(id)) : onNext} noNext={resumed} onStuck={onStuck} onUnstuck={onUnstuck} ask={later && onLater ? <div className={s.skipAsk} role="alertdialog" aria-label="나중에 올리기 확인"><p>{asks}</p><div><button type="button" className={`${s.btn} ${s.primary}`} onClick={() => setLater(null)}>지금 올릴게요</button><button type="button" className={s.btn} disabled={busy} onClick={() => { const id = later; setLater(null); onLater(id); }}>그래도 미루기</button></div></div> : null} slotFirst={(atFlash && !linux && !!flash) || !!answer} foldPicture={!!answer} slot={answer ?? (atFlash ? flash : view.current.step.id === "check:recalibrate" ? calibrate ?? null : view.current.step.kind === "print_start" ? print ?? null : null)} nextLabel={uploading && (onLater || uploadPending) ? "나중에 올릴게요" : undefined} visual={visualFor(view.current.step.id)} />}
       {view.finished && (uploadPending
         ? <><div className={s.done} data-pending="true" role="status"><IconWrench size={20} />코드 올리기 남음</div>{flash}</>
         : <div className={s.done} role="status"><IconCheck size={20} />조립 완료</div>)}
