@@ -232,6 +232,23 @@ describe("대장은 이야기하고, 오래 걸리는 코드 일은 넘긴다", 
     const app = await hand(a, talk.id, { reason: "버튼이 안 눌리는 까닭 찾기", title: "조종 앱 고치기", owner: "sw" }); expect(app).toMatchObject({ handed: true, owner: "sw" });
     expect((await a.project()).board!.cards.find((c) => c.id === app.cardId)!.title).toBe("조종 앱 고치기");
   });
+  it("장치 이름만 같은 회로 카드에 얹지 않고, 사람이 한 말을 줄이지 않고 담당에게 넘긴다", async () => {
+    const a = await person("두 장치", [], { on: true });
+    await a.quiet((p) => { p.board!.cards = [{ id: "ee", title: "집게 로봇 2개 (IMU + 센서)", detail: "[HW-EE · 회로] 로봇 보드에 센서와 나눔 저항을 더하기", owner: "hw", turn: "agent", dependsOn: [], order: 0, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", history: [], dispatch: { count: 9, at: "2026-01-01T00:00:00.000Z" } }]; });
+    await a.hello();
+    const long = `집게 로봇이랑 IMU 센서 펌웨어를 0.3.0으로 바꿔줘.\n${"켜지면 저장하고 꺼도 남아 있어야 해. ".repeat(20)}\n마지막으로 꺼내는 명령도 넣어줘.`;
+    await a.say(long); const talk = (await a.hello()).job;
+    const out = await hand(a, talk.id, { reason: "집게 로봇 2개와 IMU 센서 펌웨어를 0.3.0으로 고치기", title: "로봇 펌웨어 0.3.0", owner: "hw" });
+    expect(out).toMatchObject({ handed: true, owner: "hw" }); expect(out.cardId).not.toBe("ee"); expect(out.text).toContain("로봇 펌웨어 0.3.0");
+    const work = (await a.hello()).job; expect(work).toMatchObject({ background: true, channel: "hw", card: { id: out.cardId } }); expect(work.text).toContain(long);
+    expect(JSON.stringify((await a.call("get_project", { projectId: a.id, only: ["board"] }, talk.id)).structuredContent)).not.toContain("마지막으로 꺼내는 명령도");
+  });
+  it("이미 하고 있는 일에 새로 한 말은 그 담당에게 전한다", async () => {
+    const a = await person("덧붙임", [FW], { on: true }); expect((await a.hello()).job.card.id).toBe("fw");
+    await a.say("로봇 펌웨어에 끄는 단추도 넣어줘"); const talk = (await a.hello()).job;
+    expect(await hand(a, talk.id, { reason: "로봇 펌웨어 고치기" })).toMatchObject({ handed: true, cardId: "fw" });
+    expect((await a.project()).messages.some((m) => m.channel === "hw" && m.text.includes("끄는 단추도 넣어줘"))).toBe(true);
+  });
   it("넘길 수 없으면 대장이 직접 한다: 꺼 둠, 옛 연결 앱, 커넥터", async () => {
     const off = await person("꺼 둠", [], { on: false }); await off.hello(); await off.say("고쳐 줘"); const t1 = (await off.hello()).job;
     expect(await hand(off, t1.id, { reason: "컴파일" })).toEqual({ handed: false });

@@ -59,6 +59,8 @@ export type WorkCard = {
   dispatch?: { count: number; at: string };
   /** 대장이 담당 달그락을 직접 부른 때. 자동 진행의 차례보다 먼저 시작한다 */
   called?: string;
+  /** 사람이 대장에게 한 말 그대로. 담당에게 일을 건넬 때만 쓴다 (lib/handoff.ts) */
+  asked?: string;
 };
 
 export type Delivery = { label: string; ref?: string; status: "ordered" | "delayed" | "arrived" | "problem"; orderedAt?: string; expectedAt?: string | null; arrivedAt?: string; note?: string; updatedAt: string };
@@ -104,7 +106,8 @@ export type BoardView = {
 
 export function viewBoard(board: Board, now = Date.now()): BoardView {
   const byId = new Map(board.cards.map((card) => [card.id, card]));
-  const cards = [...board.cards].sort((a, b) => a.order - b.order).map((card) => {
+  // 사람이 한 말(asked)은 대화에 이미 있으니 작업대를 읽을 때마다 되풀이하지 않는다
+  const cards = [...board.cards].sort((a, b) => a.order - b.order).map(({ asked: _asked, ...card }) => {
     const heldBy = card.dependsOn.filter((id) => byId.has(id) && byId.get(id)!.turn !== "done");
     const due = card.turn === "waiting" && card.waiting?.expectedAt ? dueTime(card.waiting.expectedAt) : NaN;
     return { ...card, heldBy, active: card.turn !== "done" && !heldBy.length, overdue: Number.isFinite(due) && due < now };
@@ -210,6 +213,11 @@ export function moveCard(board: Board, cardId: string, change: { turn: CardTurn;
 /** 대장이 담당 달그락을 부른다: 다음에 자리가 나면 이 카드부터 시작한다 */
 export function callCards(board: Board, ids: string[], now = new Date().toISOString()): Board {
   return { ...board, cards: board.cards.map((c) => { if (!ids.includes(c.id) || c.turn !== "agent") return c; const next = { ...c, called: now }; delete next.dispatch; return next; }), updatedAt: now };
+}
+
+/** 사람이 한 말을 카드에 붙인다. 앞서 붙인 말이 있으면 이어 적는다 */
+export function askCard(board: Board, id: string, words: string): Board {
+  return { ...board, cards: board.cards.map((c) => (c.id !== id || !words || c.asked?.includes(words) ? c : { ...c, asked: (c.asked ? `${c.asked}\n\n${words}` : words).slice(-8000) })) };
 }
 
 export function recordReal(board: Board, input: { now?: string | null; availability?: string | null; event?: string; delivery?: { label: string; ref?: string; status: Delivery["status"]; expectedAt?: string | null; note?: string } }, at = new Date().toISOString()): Board {
@@ -341,11 +349,12 @@ export function nextDispatch(board: Board, team: AgentId[], now = new Date().toI
   if (!auto.on && !implied) return null;
   if (auto.day === now.slice(0, 10) && (auto.count ?? 0) >= AUTO_DAILY_LIMIT) return null;
   const view = viewBoard(board, new Date(now).getTime());
+  const asked = (id: string) => { const said = board.cards.find((c) => c.id === id)?.asked; return said ? `\n[사람이 대장에게 한 말] 여기 적힌 것을 빠짐없이 해 주세요. 못 한 것이 있으면 done으로 넘기지 말고 무엇이 남았는지 적어 주세요.\n${said}` : ""; };
   const rooms: AgentId[] = (["chief", ...team.filter((a) => a !== "chief")] as AgentId[]).filter((a) => !opts.skip?.includes(a));
   // 1. 사람이 방금 답한 카드: 답을 읽고 이어서 한다.
   for (const card of view.cards) {
     if (card.turn === "agent" && card.active && card.answer && !card.dispatch && rooms.includes(card.owner))
-      return { room: card.owner, reason: "answer", cardId: card.id, text: `[대장의 전달] 「${card.title}」에 사람이 답했어요: ${answerText(card)}\n이 답을 반영해 이어서 작업하고, 끝나면 update_work_card로 차례를 넘겨 주세요(사람이 더 할 것이 있으면 person, 기다릴 것이 있으면 waiting, 다 됐으면 done).` };
+      return { room: card.owner, reason: "answer", cardId: card.id, text: `[대장의 전달] 「${card.title}」에 사람이 답했어요: ${answerText(card)}${asked(card.id)}\n이 답을 반영해 이어서 작업하고, 끝나면 update_work_card로 차례를 넘겨 주세요(사람이 더 할 것이 있으면 person, 기다릴 것이 있으면 waiting, 다 됐으면 done).` };
   }
   // 2. 아직 확인하지 않은 변경 알림
   for (const room of implied ? [] : rooms) {
@@ -356,7 +365,7 @@ export function nextDispatch(board: Board, team: AgentId[], now = new Date().toI
   const rank = (card: WorkCard) => (card.called ? -1 : opts.rank?.(card) ?? 2);
   for (const card of view.cards.map((card, at) => ({ card, at, rank: rank(card) })).sort((a, b) => a.rank - b.rank || a.at - b.at).filter((x) => x.rank <= (implied ? 1 : 2)).map((x) => x.card)) {
     if (card.turn === "agent" && card.active && rooms.includes(card.owner) && (card.dispatch?.count ?? 0) < RETRY_LIMIT)
-      return { room: card.owner, reason: "card", cardId: card.id, text: `[대장의 작업 지시] 「${card.title}」: ${card.detail}${card.answer ? `\n사람이 준 답: ${answerText(card)}` : ""}\n지금 할 수 있는 데까지 작업하고 결과를 도구로 기록해 주세요. 끝나면 반드시 update_work_card(cardId: ${card.id})로 차례를 넘겨 주세요: 사람에게 사실을 받아야 하면 요청(request), 사람의 뜻을 물어야 하면 질문(question), 막힌 것을 풀 길을 골라야 하면 제안(proposal), 현실을 기다려야 하면 waiting, 다 됐으면 done.${(card.dispatch?.count ?? 0) > 0 ? "\n(앞서 한 번 넘겼는데 차례가 그대로였어요. 이번에는 꼭 차례를 바꿔 주세요.)" : ""}` };
+      return { room: card.owner, reason: "card", cardId: card.id, text: `[대장의 작업 지시] 「${card.title}」: ${card.detail}${card.answer ? `\n사람이 준 답: ${answerText(card)}` : ""}${asked(card.id)}\n지금 할 수 있는 데까지 작업하고 결과를 도구로 기록해 주세요. 끝나면 반드시 update_work_card(cardId: ${card.id})로 차례를 넘겨 주세요: 사람에게 사실을 받아야 하면 요청(request), 사람의 뜻을 물어야 하면 질문(question), 막힌 것을 풀 길을 골라야 하면 제안(proposal), 현실을 기다려야 하면 waiting, 다 됐으면 done.${(card.dispatch?.count ?? 0) > 0 ? "\n(앞서 한 번 넘겼는데 차례가 그대로였어요. 이번에는 꼭 차례를 바꿔 주세요.)" : ""}` };
   }
   return null;
 }

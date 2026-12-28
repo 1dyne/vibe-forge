@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { AUTO_DAILY_LIMIT, boardOf, callCards, upsertCards } from "./board";
+import { AUTO_DAILY_LIMIT, askCard, boardOf, callCards, upsertCards } from "./board";
 import { autoImplied } from "./card-rank";
 import { cardKind, ownerFor } from "./card-owner";
+import { sayToCrew, type CrewRoomId } from "./crew-say";
 import { callReport, dispatchForUser, helperReady, teamNow } from "./dispatcher";
 import { backgroundResting, helperLanes, turnOf } from "./helper-relay";
 import { DETAIL_MAX, TITLE_MAX, aboutSame } from "./known";
@@ -20,6 +21,7 @@ import { withHardwareLead, workflowFor } from "./workflow";
 /** 사람의 말에 답하는 턴에서 부르면 담당에게 넘기는 도구. 읽기(code_read·code_search)는 대장이 바로 한다 */
 export const HANDED_TOOLS = new Set(["code_write", "code_edit", "code_remove", "code_compile"]);
 
+const SAID_MAX = 4000;
 export type HandWork = { reason: string; title?: string; owner?: AgentId };
 
 /** 이 턴에서 넘길 수 있는가: 사람의 말에 답하는 연결 앱의 턴이고, 뒤에서 일할 자리가 있다 */
@@ -50,14 +52,20 @@ export async function handOff(userId: string, projectId: string, jobId: string |
   let owner = ownerFor(project, { title, detail: reason, owner: named }, team).owner;
   if (owner === "chief") owner = (["hw", "sw"] as AgentId[]).find((a) => team.includes(a)) ?? "chief";
   if (owner === "chief" || !team.includes(owner)) return null;
-  // 한 턴에서 같은 담당을 여러 번 부르면 카드는 한 장이다. 이미 열려 있는 같은 일도 새로 만들지 않는다
-  const board = boardOf(project), inHand = new Set(teamNow(userId, projectId).map((t) => t.cardId));
-  const same = board.cards.find((c) => c.id === turn.handed?.[owner] && c.turn === "agent") ?? board.cards.find((c) => c.turn === "agent" && c.owner === owner && (aboutSame(c.title, `${title} ${reason}`) || c.title === title));
+  // 사람이 한 말은 줄이지 않고 그대로 넘긴다: 카드 설명(짧게 자른 글)만 보고 일하면 부탁한 것이 빠진다
+  const said = turn.text.split(/\n+— 달그락이 붙인 맥락 —/)[0].trim().slice(0, SAID_MAX), words = asked && !said.includes(asked) ? `${said}\n(대장이 덧붙인 말: ${asked})` : said;
+  // 한 턴에서 같은 담당을 여러 번 부르면 카드는 한 장이다. 열려 있는 카드에는 정말 같은 일일 때만 얹는다: 장치 이름이 같다고
+  // 회로 카드에 펌웨어 일을 얹으면, 담당은 그 회로 카드만 하고 부탁은 사라진다
+  const board = boardOf(project), inHand = new Set(teamNow(userId, projectId).map((t) => t.cardId)), kind = cardKind(project, { title, detail: reason });
+  const mine = board.cards.find((c) => c.id === turn.handed?.[owner] && c.turn === "agent"), open = board.cards.filter((c) => c.turn === "agent" && c.owner === owner);
+  let same = mine ?? open.find((c) => c.id.startsWith("do-") && c.title === title) ?? open.find((c) => kind && cardKind(project, c) === kind && aboutSame(c.title, `${title} ${reason}`));
+  // 이미 하고 있는 일이면 새로 한 말을 그 자리에 전한다. 전하지 못하면 카드를 따로 만든다
+  if (same && !mine && inHand.has(same.id)) await sayToCrew({ userId, project, agent: owner as CrewRoomId, text: `대장에게 한 말이에요: ${words}`, images: [] }).catch(() => { same = undefined; });
   const cardId = same?.id ?? `do-${randomUUID().slice(0, 8)}`;
   if (!same || !inHand.has(cardId)) {
     await mutateProject(projectId, (p) => {
       if (!same) p.board = upsertCards(boardOf(p), [{ id: cardId, title, detail: reason.slice(0, DETAIL_MAX), owner }], team, "chief");
-      p.board = callCards(boardOf(p), [cardId]);
+      p.board = callCards(askCard(boardOf(p), cardId, words), [cardId]);
     });
     await dispatchForUser(userId).catch((error) => console.error("hand off failed", error instanceof Error ? error.message : "unknown"));
   }
