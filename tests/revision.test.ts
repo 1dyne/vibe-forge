@@ -214,9 +214,9 @@ describe("수정안 도구와 승인 경로", () => {
     // 고칠 설계가 아직 없으면 받지 않는다
     await expect(withVault(a.vault, () => propose.run(args(7), context))).rejects.toThrowError(/아직 고칠 설계가 없어요/);
     await withVault(a.vault, () => mutateProject(a.projectId, (p) => { p.productForm = form; p.preciseMockup = mock(6) as MockupSpec; }));
-    // 검사를 통과하지 못하는 목업은 수정안이 되지 못한다
+    // 검사에서 걸린 목업도 수정안으로 받되, 고칠 것을 함께 돌려준다. 적용은 여전히 사람이 승인해야 한다
     const broken = { ...args(7), changes: { preciseMockup: { ...mock(7), parts: [mock(7).parts[0], { ...mock(7).parts[1], solids: [{ shape: "box", size: [30, 20, 5], at: [0, 12, 2] }] }] } } };
-    await expect(withVault(a.vault, () => propose.run(broken, context))).rejects.toThrowError(/검사를 통과하지 못했어요/);
+    expect((await withVault(a.vault, () => propose.run(broken, context))).text).toMatch(/아직 적용되지 않았어요[\s\S]*꼭 고칠 것이 있어요[\s\S]*고쳐야 할 것/);
     // 정해지지 않은 항목(하우징)은 이 도구로 받지 않는다
     await expect(withVault(a.vault, () => propose.run({ ...args(7), changes: { housing: {} } }, context))).rejects.toThrow();
 
@@ -226,7 +226,7 @@ describe("수정안 도구와 승인 경로", () => {
     expect(result.text).toContain("승인은 사람만 할 수 있어요");
     const stored = (await withVault(a.vault, () => getProject(a.projectId)))!;
     expect((stored.preciseMockup!.parts[0].solids[0] as { openings: Array<{ bottom: number }> }).openings[0].bottom).toBe(6);
-    const proposalId = revisionOf(stored).proposals[0].id;
+    const proposalId = revisionOf(stored).proposals.find((x) => x.status === "proposed")!.id;
 
     const listed = await withVault(a.vault, () => tools.find((t) => t.name === "list_design_changes")!.run({ projectId: a.projectId }, context));
     expect(listed.text).toContain("USB 구멍 1mm 올리기 — 승인 대기");
@@ -237,11 +237,11 @@ describe("수정안 도구와 승인 경로", () => {
     expect((await revisionPost(post(`/api/projects/${a.projectId}/revision`, { action: "approve", proposalId }), params(a.projectId))).status).toBe(401);
 
     const seen = await (await revisionGet(new NextRequest(`${ORIGIN}/api/projects/${a.projectId}/revision`, { headers: cookie(a.linkToken) }), params(a.projectId))).json();
-    expect(seen.proposals[0]).toMatchObject({ status: "proposed", fields: ["정밀 목업"] });
+    expect(seen.proposals.find((x: { id: string }) => x.id === proposalId)).toMatchObject({ status: "proposed", fields: ["정밀 목업"] });
     expect(JSON.stringify(seen)).not.toContain("hollowBox"); // 통째 값은 내보내지 않는다
 
     const approved = await (await revisionPost(post(`/api/projects/${a.projectId}/revision`, { action: "approve", proposalId }, cookie(a.linkToken)), params(a.projectId))).json();
-    expect(approved.proposals[0].status).toBe("approved");
+    expect(approved.proposals.find((x: { id: string }) => x.id === proposalId).status).toBe("approved");
     expect((approved.project.preciseMockup.parts[0].solids[0].openings[0].bottom)).toBe(7);
     expect(approved.project.tasks.map((t: { title: string }) => t.title)).toEqual(expect.arrayContaining(["하우징 다시 만들기", "고친 자리 실물로 확인"]));
     expect(approved.project.messages.at(-1).text).toContain("수정안 「USB 구멍 1mm 올리기」 승인했어요");

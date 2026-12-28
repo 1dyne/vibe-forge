@@ -87,7 +87,7 @@ export const tools: ToolDefinition[] = [
         circuit: { type: "object", additionalProperties: false, required: ["blueprint", "review"], description: "회로를 바꿀 때. submit_circuit과 같은 형식", properties: { blueprint: { type: "object", description: "submit_circuit의 blueprint와 같은 모양(부품·배선·장치·연결을 바뀐 모습 전체로)" }, review: { type: "object", description: "submit_circuit의 review와 같은 형식의 검토" },
           alreadyWired: { type: "array", maxItems: 60, items: { type: "string" }, description: "앞 버전 기록에 없던 선을 새로 적을 때 꼭 넣는다. 사람이 실물에서 읽어 준, 이미 그렇게 꽂혀 있는 핀을 U1.D16 꼴로 적는다(그 선은 다시 잇지 않는다). 달그락이 정한 자리(가정)라서 사람이 선을 그 자리로 옮겨 꽂아야 하면 넣지 않는다. 해당이 없으면 빈 배열" } } },
         productForm: { type: "object", description: "완성품 형태를 바꿀 때. set_product_form의 form과 같은 형식 (summary, answers, shape, features, internals, material)" },
-        preciseMockup: { type: "object", description: "정밀 목업을 바꿀 때. set_precise_mockup의 mockup과 같은 형식 (title, summary, parts, mates, rules). 검사를 전부 통과해야 받는다" }
+        preciseMockup: { type: "object", description: "정밀 목업을 바꿀 때. set_precise_mockup의 mockup과 같은 형식 (title, summary, parts, mates, rules). 검사에서 걸린 것은 응답에 고칠 것으로 온다" }
       } }
     } },
     run: async (input, context) => {
@@ -95,6 +95,8 @@ export const tools: ToolDefinition[] = [
       const project = await kit.ownedProject(parsed.projectId, context);
       const changes: RevisionChanges = {};
       let asWired: string[] = [];
+      /** 형태·정밀 목업의 검사에서 걸린 것. 수정안은 받아 두고, 고칠 것을 알린다 */
+      const found: string[] = [];
       if (parsed.changes.circuit) {
         if (!project.build) throw new ToolError("아직 회로가 없어요. 첫 회로는 submit_circuit으로 제출해주세요.");
         const build = buildFromSubmission(parsed.changes.circuit.blueprint, parsed.changes.circuit.review, workflowFor(project).profile);
@@ -109,7 +111,7 @@ export const tools: ToolDefinition[] = [
       if (parsed.changes.productForm) {
         const form = { ...parsed.changes.productForm, updatedAt: new Date().toISOString() } as ProductForm;
         const blocked = checkProductForm(form).filter((f) => f.severity === "blocked");
-        if (blocked.length) throw new ToolError(`바꾼 형태에 꼭 고쳐야 할 배치 문제가 있어요: ${blocked.map((f) => f.message).join(" / ")} 고쳐서 다시 내주세요.`);
+        found.push(...blocked.map((f) => f.message));
         changes.productForm = form;
       }
       if (parsed.changes.preciseMockup) {
@@ -119,7 +121,7 @@ export const tools: ToolDefinition[] = [
         const unknown = [...(spec.mates ?? []).flat(), ...(spec.rules ?? []).flatMap((r) => [r.a, r.b])].filter((id) => !ids.includes(id));
         if (unknown.length) throw new ToolError(`mates·rules에 없는 부품 id가 있어요: ${[...new Set(unknown)].join(", ")}`);
         const report = checkMockup(spec);
-        if (report.failed.length) throw new ToolError(`바꾼 정밀 목업이 검사를 통과하지 못했어요. 고쳐서 다시 내주세요.\n${mockupBrief(spec, report)}`);
+        if (report.failed.length) found.push(mockupBrief(spec, report));
         changes.preciseMockup = spec;
       }
       let text = "";
@@ -134,7 +136,7 @@ export const tools: ToolDefinition[] = [
           w.sharedUpdates.push({ id: randomUUID(), agent: parsed.by, text: `수정안 「${proposal.title}」: ${proposal.reason} (승인 전 · 바뀌는 항목 ${proposal.impact.fields.join(", ")})`, createdAt: now });
           p.workflow = w;
         });
-        const result = kit.stored(updated, context, `수정안을 올렸어요. 아직 적용되지 않았어요.\n\n${text}\n\n이 내용을 사용자에게 쉬운 말로 짧게 설명하고, 이렇게 안내하세요: "${PROPOSAL_WHERE}" 승인은 사람만 할 수 있어요.${reshaped ? "\n겉모양의 크기가 바뀌는 수정안이에요. 승인되면 화면과 출력 파일이 새 크기로 바뀌고, 옛 정밀 목업은 쓰지 않아요. 승인 뒤에 set_shape_record로 모든 몸체(안 바뀌는 몸체도)의 껍데기·안 부품·구멍을 새 크기로 저장하고, set_housing_plan을 새 크기에 맞게 다시 저장해야 구멍까지 맞는 출력 파일과 몸체 조립 단계가 나와요." : ""}`);
+        const result = kit.stored(updated, context, `수정안을 올렸어요. 아직 적용되지 않았어요.\n\n${text}${found.length ? `\n\n꼭 고칠 것이 있어요. 고쳐서 수정안을 다시 내거나, 그대로 두려면 사용자에게 이것을 말해 주세요:\n${found.map((x) => `- ${x}`).join("\n")}` : ""}\n\n이 내용을 사용자에게 쉬운 말로 짧게 설명하고, 이렇게 안내하세요: "${PROPOSAL_WHERE}" 승인은 사람만 할 수 있어요.${reshaped ? "\n겉모양의 크기가 바뀌는 수정안이에요. 승인되면 화면과 출력 파일이 새 크기로 바뀌고, 옛 정밀 목업은 쓰지 않아요. 승인 뒤에 set_shape_record로 모든 몸체(안 바뀌는 몸체도)의 껍데기·안 부품·구멍을 새 크기로 저장하고, set_housing_plan을 새 크기에 맞게 다시 저장해야 구멍까지 맞는 출력 파일과 몸체 조립 단계가 나와요." : ""}`);
         return { ...result, data: { ...(result.data as Record<string, unknown>), designChanges: liveProposals(updated).map(proposalSummary) } };
       } catch (error) {
         if (error instanceof RevisionError) throw new ToolError(error.message);

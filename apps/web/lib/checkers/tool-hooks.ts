@@ -1,20 +1,10 @@
 import type { LocalProject } from "../project-types";
-import { ToolError } from "../tool-kit";
-import { blockingReasons, designChecks, designChecksText } from "./index";
-import { eulReul } from "./geometry";
+import { designChecks, designChecksText } from "./index";
 
-// 도구(mcp-tools.ts)에 끼워 넣는 두 줄짜리 고리. 로직은 여기와 checkers/*에 둔다.
+// 도구(mcp-tools.ts)에 끼워 넣는 고리. 검사 결과로 저장을 막지 않는다: 먼저 저장하고, 꼭 고칠 것은 응답 글과 화면의 고칠 곳(lib/design-fixes.ts)에 남긴다. 만들기로 넘어가는 문은 사람이 누르는 승인(workflow)이 지킨다.
+// 로직은 여기와 checkers/*에 둔다.
 
 type Which = Array<"wiring" | "print" | "tolerance">;
-
-/**
- * 저장하기 전에 부른다: 저장될 모습(candidate)에 출처가 있는 규칙의 blocked가 있으면 거절한다.
- * 출처를 확인하지 못한 규칙의 blocked는 severity.ts에서 이미 "확인 필요"로 낮춰져 여기 오지 않는다.
- */
-export function guardDesign(candidate: LocalProject, which: Which, what: string): void {
-  const reasons = blockingReasons(designChecks(candidate), which);
-  if (reasons.length) throw new ToolError(`${eulReul(what)} 저장하지 못했어요. 설계 검사에서 막힌 것이 있어요:\n${reasons.slice(0, 6).map((r) => `- ${r}`).join("\n")}`);
-}
 
 /** 저장한 뒤 도구 응답 글에 붙일 요약과 고치는 방법 */
 export function designNote(project: LocalProject, which: Which): string {

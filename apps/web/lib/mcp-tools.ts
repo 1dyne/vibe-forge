@@ -107,7 +107,7 @@ import { tools as joTools, GUIDE_SECTION as JO_GUIDE, JO_LOCKED, JO_WRITE_TOOLS 
 import { memoBrief } from "./memo";
 import { joOf } from "./jo-chat";
 import { designChecks, designChecksBrief } from "./checkers";
-import { designNote, guardDesign } from "./checkers/tool-hooks";
+import { designNote } from "./checkers/tool-hooks";
 export { ToolError };
 export type { ToolContext };
 
@@ -1455,7 +1455,6 @@ export const TOOLS: ToolDefinition[] = [
       await ownedProject(parsed.projectId, context);
       const report = checkMockup(spec);
       const catalogNotes = catalogMismatches(spec);
-      guardDesign({ ...(await ownedProject(parsed.projectId, context)), preciseMockup: spec }, ["print"], "정밀 목업");
       const updated = await mutateProject(parsed.projectId, (p) => {
         p.preciseMockup = { ...spec, updatedAt: new Date().toISOString() };
         const w = workflowFor(p);
@@ -1536,7 +1535,6 @@ TOOLS.push(
       if (stillShort.length) saved.recheck = recheckOf(stillShort, "set_product_form");
       const housingReasons = formChangeReasons(before.productForm, saved, before.housing);
       const need = requiredInner(saved);
-      guardDesign({ ...before, productForm: saved }, ["print", "tolerance"], "완성품 형태");
       const updated = await mutateProject(id, (p) => {
         const w = workflowFor(p);
         const now = saved.updatedAt;
@@ -1623,7 +1621,6 @@ TOOLS.push(
       const { problems, warnings } = checkHousing(plan, project);
       if (problems.length) throw new ToolError(`하우징 계획을 저장하지 못했어요: ${problems.slice(0, 6).join(" / ")}`);
       const saved = finalizeHousing(plan, project, warnings);
-      guardDesign({ ...project, housing: saved }, ["print", "tolerance"], "하우징 계획");
       // 방식이 바뀌면 형태를 다시 확인하게 한다. 하우징에 붙어 있던 '다시 확인 필요'는 고쳐 다시 저장했으니 풀되, 아직 안 들어가는 부품이 있으면 남긴다
       const short = fitShortages(project.productForm, saved);
       const changed = housingChangeReasons(project.housing, saved);

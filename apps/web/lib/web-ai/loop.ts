@@ -85,7 +85,7 @@ const COMPACT_OK_CHARS = 4000;
  * 도구 결과의 데이터 부분은 들여쓰기 없이 보낸다(같은 내용, 토큰은 덜 든다).
  * compact(설계 받기 턴): 저장하는 도구가 성공할 때마다 따라오는 것 가운데 턴 안에서 바뀌지 않는 것을 뺀다.
  * - 프로젝트 요약(structuredContent)과 "다음: …" 순서 안내, [작업대] 덩어리. 프로젝트 상태는 턴을 시작할 때 서버가 한 번 붙여 주고, 순서는 지침에 있다.
- * - 남는 것: 그 도구가 한 말과 검사 결과(고쳐야 저장돼요 · 한 번 봐 주세요). 읽는 도구(get_project, find_part_cards …)의 결과는 줄이지 않는다.
+ * - 남는 것: 그 도구가 한 말과 검사 결과(꼭 고쳐 주세요 · 한 번 봐 주세요). 읽는 도구(get_project, find_part_cards …)의 결과는 줄이지 않는다.
  * 호출마다 앞선 대화를 다시 읽으므로, 결과 하나가 5천~1만 5천 자씩 붙으면 그만큼이 남은 모든 호출에 얹힌다.
  */
 export function toolResultText(result: Awaited<ReturnType<typeof callTool>>, options: { compact?: boolean; readOnly?: boolean } = {}): string {

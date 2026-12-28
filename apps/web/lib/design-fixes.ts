@@ -1,6 +1,10 @@
 import { buildProgress } from "./forge-tabs";
 import { breadCapacity, breadFit } from "./build-guide/breadboard";
 import { bodyProblems, bodyShape } from "./housing-body";
+import { designChecks } from "./checkers";
+import { checkProductForm } from "./form-check";
+import { BATTERY_CLOSED, batteryClosed } from "./housing-fit";
+import { checkMockup } from "./mockup";
 import { josa } from "./josa";
 import { usbBackfeed } from "./build-guide/steps";
 import type { LocalProject } from "./project-types";
@@ -27,6 +31,13 @@ export function plainFix(code: string, text: string): Pick<DesignFix, "plain" | 
     case "body-screw-blocked": return { plain: first(text).replace("날개 나사를 넣을 길을", "나사를 조일 드라이버의 길을"), then: "그대로 만들면 그 나사를 조일 수 없어서 팔이 헛돌 수 있어요." };
     case "body-feature-missing": return /선/.test(text) && !/나사/.test(text) ? { plain: `${text.split(":")[0]}에 선이 지나갈 구멍을 낼 수 없어요.`, then: "그대로 만들면 구멍을 손으로 뚫거나 선을 밖으로 빼야 해요." } : { plain: `${text.split(":")[0]}에 나사 구멍을 낼 자리가 모자라요.`, then: "그대로 만들면 그 자리는 나사 대신 양면테이프로 붙여요. 흔들리면 떨어질 수 있어요." };
     case "usb-feed": return { plain: "코드를 넣는 USB와 어댑터의 전기가 한 줄에서 만나요.", then: "그대로 만들면 USB를 꽂기 전에 언제나 어댑터부터 뽑아야 해요. 둘을 함께 꽂으면 보드나 컴퓨터가 상할 수 있어요." };
+    case "outside": return { plain: `${josa(text, "이가")} 몸체 밖으로 나와요.`, then: "그대로 만들면 부품이 몸체에 안 들어가요." };
+    case "overlap": return { plain: `${josa(text, "이가")} 같은 자리에 겹쳐 있어요.`, then: "그대로 만들면 둘 가운데 하나가 자리에 안 들어가요." };
+    case "card_size": return { plain: `${text}의 크기가 알려진 부품과 달라요.`, then: "그대로 만들면 부품 자리가 안 맞을 수 있어요." };
+    case "mockup": return { plain: `${text}: 정밀 목업의 치수가 맞지 않아요.`, then: "그대로 만들면 조각이나 부품이 서로 걸릴 수 있어요." };
+    case "print": return { plain: `${josa(text, "은는")} 지금 치수로는 뽑기 어려워요.`, then: "그대로 뽑으면 조각이 안 나오거나 약해서 다시 뽑아야 해요." };
+    case "tolerance": return { plain: `${text}의 끼우는 자리가 서로 맞지 않아요.`, then: "그대로 뽑으면 끼울 때 안 들어가거나 헐거워요." };
+    case "bat-access": return { plain: "배터리를 갈거나 충전할 곳이 없어요.", then: "그대로 만들면 배터리가 부풀거나 뜨거워져도 바로 꺼낼 수 없어요." };
     case "bread-fit": return { plain: "보드가 넓어서 이 브레드보드에 바로 꽂을 수 없어요.", then: "그대로 만들면 보드를 옆에 두고 선을 하나씩 이어요. 이을 선이 늘어요." };
     case "bread-room": return { plain: "브레드보드에 선을 꽂을 구멍이 모자라요.", then: "그대로 만들면 구멍 몇 줄을 짧은 선으로 이어 써요. 할 일이 늘어요." };
     default: return { plain: first(text), then: "그대로 만들면 그 자리에서 다시 손봐야 할 수 있어요." };
@@ -43,8 +54,23 @@ export function startAsIs(fixes: DesignFixes): string {
   if (worst && rankOf(worst) <= 1) return worst.then.split(/(?<=요\.)\s+/).at(-1)!.replace(/^(그대로 만들면 )?/, "그대로 시작하면 ");
   const some = (...codes: string[]) => fixes.list.some((f) => codes.some((c) => f.id.startsWith(c)));
   if (some("body-part-fit", "body-parts-touch", "body-servo-size")) return "그대로 시작하면 안 들어가는 부품이 있어서 조각을 다시 뽑아야 해요.";
+  if (some("check-")) return "그대로 시작하면 만들다가 멈추고 고쳐야 할 수 있어요.";
   if (some("body-")) return "그대로 시작하면 몇 곳은 테이프로 붙이거나 다시 손봐야 해요.";
   return "그대로 시작해도 되지만 이을 선이 늘어요.";
+}
+
+/** 저장을 막지 않는 대신 여기에 남기는 검사 결과: 배치·정밀 목업·프린트·끼움에서 꼭 고칠 것. 몸체 검사(body-)와 배선은 각자의 자리에서 보인다 */
+function saved(project: LocalProject): DesignFix[] {
+  const out: DesignFix[] = [], names = new Map([...(project.productForm?.internals ?? []).map((n) => [n.ref, n.label] as const), ...(project.housing?.regions ?? []).map((r) => [r.id, r.name] as const)]), called = (refs: string[]) => [...new Set(refs.map((r) => names.get(r)).filter(Boolean))].join("와 ") || "몸체";
+  /** code는 사람 말(plainFix)을 고르고, who는 그 말에 들어갈 이름이다 */
+  const add = (code: string, id: string, who: string, text: string, fix: string) => { if (!out.some((f) => f.text === text)) out.push({ id: `check-${code}:${id}`, text, fix, ...plainFix(code, who) }); };
+  const assembled = !!bodyShape(project); // 조립하는 몸체의 자리는 몸체 검사가 창과 축까지 헤아려 따로 본다
+  if (batteryClosed(project)) add("bat-access", "", "", BATTERY_CLOSED, "전지를 꺼내거나 충전할 곳을 하우징에 만들어요.");
+  if (project.productForm) for (const f of checkProductForm(project.productForm)) if (f.severity === "blocked" && !(f.code === "outside" && assembled)) add(f.code, f.refs.join("+"), called(f.refs), f.message, "");
+  if (project.preciseMockup) for (const c of checkMockup(project.preciseMockup).failed) add("mockup", c.id, c.title, `${c.title}: ${c.detail}.`, "정밀 목업의 자리나 크기를 고쳐요.");
+  const checks = designChecks(project);
+  for (const r of [checks.print, checks.tolerance]) for (const f of r?.findings ?? []) if (f.severity === "blocked" && !f.ruleId.startsWith("body-")) add(f.checker, `${f.ruleId}:${f.affected.join("+")}`, called(f.affected), f.text ?? f.message, f.fixText ?? f.fix ?? "");
+  return out;
 }
 
 export function designFixes(project: LocalProject): DesignFixes {
@@ -58,7 +84,7 @@ export function designFixes(project: LocalProject): DesignFixes {
     const why = body.find((f) => f.id.startsWith("body-feature-missing") && /나사 대신 양면테이프/.test(f.then)) ?? body.find((f) => /^body-(servo-size|part-fit)/.test(f.id) && taped.some((n) => f.text.includes(n)));
     if (why && taped.length) why.then = /나사 대신/.test(why.then) ? `그대로 만들면 ${josa(taped.join("·"), "은는")} 나사 대신 양면테이프로 붙여요. 흔들리면 떨어질 수 있어요.` : `${why.then} ${josa(taped.join("·"), "은는")} 나사 대신 양면테이프로 붙여요.`;
     const feed = usbBackfeed(project), power: DesignFix[] = feed ? [{ id: "usb-feed", text: `USB의 5V와 어댑터의 5V가 ${feed.net} 줄에서 바로 만나요(${feed.pin}).`, fix: `${feed.net} 줄과 ${feed.pin} 사이에 쇼트키 다이오드(1N5819 등)를 넣어 USB의 전기가 서보로 거꾸로 가지 않게 해요.`, ...plainFix("usb-feed", "") }] : [];
-    return { list: [...body, ...power, ...bread].map((f, i) => ({ f, i })).sort((a, b) => rankOf(a.f) - rankOf(b.f) || a.i - b.i).map(({ f }) => f), taped };
+    return { list: [...body, ...power, ...saved(project), ...bread].map((f, i) => ({ f, i })).sort((a, b) => rankOf(a.f) - rankOf(b.f) || a.i - b.i).map(({ f }) => f), taped };
   } catch { return none; }
 }
 
