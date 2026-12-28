@@ -63,6 +63,8 @@ export async function partStl(part: MockupPart, opts: { place?: "bed" | "model" 
   if (!solids.length) throw new Error("파일로 된 부위");
   let body = solids.map((s) => solidOf(M, s)).reduce((a, b) => a.add(b));
   for (const cut of part.cuts ?? []) body = body.subtract(solidOf(M, cut));
+  // 도형의 좌표는 앞이 +y라 그대로 내보내면 화면과 거울상인 물건이 뽑힌다. 파일은 앞이 −y다
+  body = body.mirror([0, 1, 0]);
   const box = body.boundingBox();
   if ((opts.place ?? "bed") === "bed") body = body.translate([-(box.min[0] + box.max[0]) / 2, -(box.min[1] + box.max[1]) / 2, -box.min[2]]);
   const mesh = body.getMesh();

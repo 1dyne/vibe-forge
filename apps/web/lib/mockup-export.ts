@@ -64,9 +64,10 @@ const ident = (id: string) => id.replace(/[^a-z0-9]/g, "_");
 
 export function mockupScad(spec: MockupSpec): string {
   const parts = drawnParts(spec);
-  const modules = parts.map((p) => `// ${p.name}\nmodule part_${ident(p.id)}() {\n  difference() {\n    union() {\n${p.solids.map((s) => `      ${scadSolid(s).replace(/\n/g, "\n    ")}`).join("\n")}\n    }\n${(p.cuts ?? []).map((s) => `    ${scadSolid(s)}`).join("\n")}\n  }\n}`).join("\n\n");
+  const modules = parts.map((p) => `// ${p.name}\nmodule part_${ident(p.id)}() {\n  mirror([0, 1, 0]) difference() {\n    union() {\n${p.solids.map((s) => `      ${scadSolid(s).replace(/\n/g, "\n    ")}`).join("\n")}\n    }\n${(p.cuts ?? []).map((s) => `    ${scadSolid(s)}`).join("\n")}\n  }\n}`).join("\n\n");
   return `// ${spec.title} — 달그락 대장간 정밀 목업에서 만든 출력용 모델 (단위 mm)
 // 쓰는 법: OpenSCAD에서 열고, 아래 show 값을 뽑을 부위 이름으로 바꾼 뒤 F6(렌더) → F7(STL 내보내기).
+// 앞은 -y, 위는 +z예요. 안의 숫자는 앞을 +y로 적은 설계 좌표라서 부위마다 mirror로 한 번 뒤집어요.
 // 부위: ${parts.map((p) => `"${p.id}"(${p.name})`).join(", ")} · "all"은 조립된 모습
 show = "all";
 $fn = 64;
@@ -109,11 +110,12 @@ export function mockupCadQuery(spec: MockupSpec): string {
   const parts = drawnParts(spec);
   const body = parts.map((p) => {
     const [first, ...rest] = p.solids;
-    const lines = [`# ${p.name}`, `${ident(p.id)} = ${cqSolid(first)}`, ...rest.map((s) => `${ident(p.id)} = ${ident(p.id)}.union(${cqSolid(s)})`), ...(p.cuts ?? []).map((s) => `${ident(p.id)} = ${ident(p.id)}.cut(${cqSolid(s)})`)];
+    const lines = [`# ${p.name}`, `${ident(p.id)} = ${cqSolid(first)}`, ...rest.map((s) => `${ident(p.id)} = ${ident(p.id)}.union(${cqSolid(s)})`), ...(p.cuts ?? []).map((s) => `${ident(p.id)} = ${ident(p.id)}.cut(${cqSolid(s)})`), `${ident(p.id)} = ${ident(p.id)}.mirror("XZ")`];
     return lines.join("\n");
   }).join("\n\n");
   return `# ${spec.title} — 달그락 대장간 정밀 목업에서 만든 출력용 모델 (단위 mm)
 # 실행하면 부위마다 STL과 STEP 파일이 이 폴더에 생겨요. 모서리를 둥글게 하려면 맨 아래 안내를 보세요.
+# 앞은 -y, 위는 +z예요. 안의 숫자는 앞을 +y로 적은 설계 좌표라서 부위마다 mirror로 한 번 뒤집어요.
 import cadquery as cq
 
 

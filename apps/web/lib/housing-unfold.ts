@@ -1,5 +1,5 @@
 import type { HousingRegion, ProductForm } from "./project-types";
-import { freeShape, regionBox, type Box3 } from "./housing-geom";
+import { freeShape, frontOf, regionBox, type Box3 } from "./housing-geom";
 import { placeLabels, wrapToWidth, type FaceRequest, type HoleRequest, type Rect, type Seg } from "./unfold-labels";
 
 // 전개도 (1:1 mm): 얇은 PP 시트(pp_sheet)와 두꺼운 PP 판(plastic_form)을 펼친 그림.
@@ -35,11 +35,13 @@ const NOTE_SIZE = 3.5;
 const NOTE_PITCH = 5.5;
 const GAP = 12;
 
+/** 그림의 셈은 앞이 −y인 오른손 좌표로 한다. 설계의 좌표는 앞이 +y인 거울 좌표라 여기서 한 번 뒤집는다. 앞이 −y로 놓인 설계는 뒤집고 반 바퀴 돌려 앞을 맞춘다(좌우 이름은 설계에 적힌 그대로) */
 type Hole = { face: "front" | "back" | "left" | "right" | "top" | "bottom"; fx: number; fy: number; fz: number; w: number; h: number; name: string };
 function holesOf(box: Box3, form: ProductForm): Hole[] {
   const [x0, y0, z0] = box.min, [x1, y1, z1] = box.max;
+  const front = frontOf(form), turn = { left: "right", right: "left" } as const;
   return form.features.filter((f) => { const [fx, fy, fz] = f.position; return fx >= x0 - 6 && fx <= x1 + 6 && fy >= y0 - 6 && fy <= y1 + 6 && fz >= z0 - 6 && fz <= z1 + 6; })
-    .map((f) => ({ face: f.facing, fx: f.position[0], fy: f.position[1], fz: f.position[2], w: f.size[0], h: f.size[1], name: f.name }));
+    .map((f) => ({ face: front < 0 && (f.facing === "left" || f.facing === "right") ? turn[f.facing] : f.facing, fx: front > 0 ? f.position[0] : x0 + x1 - f.position[0], fy: front > 0 ? y0 + y1 - f.position[1] : f.position[1], fz: f.position[2], w: f.size[0], h: f.size[1], name: f.name }));
 }
 
 const arc = (cx: number, cy: number, r: number, a0: number, a1: number, n = 12): Pt[] => Array.from({ length: n + 1 }, (_, i) => { const a = a0 + ((a1 - a0) * i) / n; return [cx + r * Math.cos(a), cy + r * Math.sin(a)] as Pt; });
@@ -81,7 +83,7 @@ export function unfoldNet(region: HousingRegion, form: ProductForm, radiusHint?:
   const W = box.max[0] - box.min[0], D = box.max[1] - box.min[1], H = box.max[2] - box.min[2];
   const lid: UnfoldLid = region.unfold?.lid ?? (style === "box" ? "attached" : style === "band" ? "none" : "separate");
   const net: Net = { title: `${region.name} 전개도 (1:1)`, w: 0, h: 0, thick, style, lid, cut: [], fold: [], grooves: [], zones: [], flaps: [], labels: [], notesKo: [], holes: [] };
-  const holes = holesOf(box, form);
+  const holes = holesOf(box, form), [koLeft, koRight] = frontOf(form) > 0 ? ["왼쪽", "오른쪽"] : ["오른쪽", "왼쪽"];
   // 글은 자리를 바로 정하지 않고 모아 두었다가, 그림이 다 그려진 뒤에 한꺼번에 자리를 잡는다
   const holeReqs: HoleRequest[] = [], faceReqs: FaceRequest[] = [];
   const addHole = (cx: number, cy: number, w: number, h: number, name: string, piece: string, area: Rect & { r?: number }) => {
@@ -114,7 +116,7 @@ export function unfoldNet(region: HousingRegion, form: ProductForm, radiusHint?:
     const ox = MARGIN + FLAP + H, yb = MARGIN + (lid === "attached" ? FLAP : 0) + topH, oy = yb + H;
     const panels: Record<string, { x: number; y: number; w: number; h: number; ko: string }> = {
       back: { x: ox, y: yb, w: W, h: H, ko: "뒤" }, bottom: { x: ox, y: oy, w: W, h: D, ko: "바닥" },
-      front: { x: ox, y: oy + D, w: W, h: H, ko: "앞" }, right: { x: ox - H, y: oy, w: H, h: D, ko: "오른쪽" }, left: { x: ox + W, y: oy, w: H, h: D, ko: "왼쪽" },
+      front: { x: ox, y: oy + D, w: W, h: H, ko: "앞" }, right: { x: ox - H, y: oy, w: H, h: D, ko: koRight }, left: { x: ox + W, y: oy, w: H, h: D, ko: koLeft },
       ...(lid === "attached" ? { top: { x: ox, y: yb - D, w: W, h: D, ko: "뚜껑" } } : {})
     };
     for (const p of Object.values(panels)) label(p, p.ko);
@@ -129,8 +131,8 @@ export function unfoldNet(region: HousingRegion, form: ProductForm, radiusHint?:
       if (h.face === "bottom") addHole(ox + mx, oy + my, h.w, h.h, h.name, "바닥", panels.bottom);
       else if (h.face === "back") addHole(ox + mx, oy - dz, h.w, h.h, h.name, "뒤", panels.back);
       else if (h.face === "front") addHole(ox + mx, oy + D + dz, h.w, h.h, h.name, "앞", panels.front);
-      else if (h.face === "left") addHole(ox + W + dz, oy + my, h.h, h.w, h.name, "왼쪽", panels.left);
-      else if (h.face === "right") addHole(ox - dz, oy + my, h.h, h.w, h.name, "오른쪽", panels.right);
+      else if (h.face === "left") addHole(ox + W + dz, oy + my, h.h, h.w, h.name, koLeft, panels.left);
+      else if (h.face === "right") addHole(ox - dz, oy + my, h.h, h.w, h.name, koRight, panels.right);
       else if (h.face === "top" && lid === "attached") addHole(ox + mx, yb - my, h.w, h.h, h.name, "뚜껑", panels.top);
     }
     net.w = ox + W + H + FLAP + MARGIN; bottomY = oy + D + H + FLAP;
@@ -158,9 +160,9 @@ export function unfoldNet(region: HousingRegion, form: ProductForm, radiusHint?:
     type Seg = { kind: "flat" | "corner"; len: number; face?: Hole["face"]; from?: number; ko?: string };
     const segs: Seg[] = [
       { kind: "flat", len: fw / 2, face: "back", from: fw / 2, ko: "뒤" }, { kind: "corner", len: corner },
-      { kind: "flat", len: fd, face: "left", from: 0, ko: "왼쪽" }, { kind: "corner", len: corner },
+      { kind: "flat", len: fd, face: "left", from: 0, ko: koLeft }, { kind: "corner", len: corner },
       { kind: "flat", len: fw, face: "front", from: 0, ko: "앞" }, { kind: "corner", len: corner },
-      { kind: "flat", len: fd, face: "right", from: 0, ko: "오른쪽" }, { kind: "corner", len: corner },
+      { kind: "flat", len: fd, face: "right", from: 0, ko: koRight }, { kind: "corner", len: corner },
       { kind: "flat", len: fw / 2, face: "back", from: 0, ko: "뒤" }
     ];
     const L = segs.reduce((a, s) => a + s.len, 0);

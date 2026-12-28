@@ -174,11 +174,11 @@ export function bodyLayout(project: P): BodyLayout | null {
     });
   };
   const named = (sign: number) => { const x = regions.flatMap((r) => (pieces.get(r.id)!.length > 1 ? pieces.get(r.id)! : [])).filter((p) => /^(왼|오른)/.test(p.name)).find((p) => { const b = shapeBox(form.shape[p.shapes[0]]); return Math.sign(mid(b, 0)) === sign && /^왼/.test(p.name) === sign * front > 0; }); return x?.name; };
-  const sideWord = (d: Dir, p?: BodyPart) => (p && d.axis === 0 && Math.abs(mid(shapeBox(form.shape[p.shape]), 0)) > size(shapeBox(form.shape[p.shape]), 0) ? (d.sign * mid(shapeBox(form.shape[p.shape]), 0) < 0 ? "몸 안쪽" : "몸 바깥쪽") : d.axis === 2 ? (d.sign > 0 ? "위" : "아래") : d.axis === 1 ? (d.sign === front ? "앞" : "뒤") : named(d.sign) ? `${named(d.sign)} 쪽` : `앞에서 볼 때 ${d.sign * front > 0 ? "왼쪽" : "오른쪽"}`);
+  const sideWord = (d: Dir, p?: BodyPart) => (p && d.axis === 0 && Math.abs(mid(shapeBox(form.shape[p.shape]), 0)) > size(shapeBox(form.shape[p.shape]), 0) ? (d.sign * mid(shapeBox(form.shape[p.shape]), 0) < 0 ? "몸 안쪽" : "몸 바깥쪽") : d.axis === 2 ? (d.sign > 0 ? "위" : "아래") : d.axis === 1 ? (d.sign === front ? "앞" : "뒤") : named(d.sign) ? `${named(d.sign)} 쪽` : `앞에서 볼 때 ${d.sign * front > 0 ? "오른쪽" : "왼쪽"}`);
   const placeWord = (p: BodyPart) => {
     const b = shapeBox(form.shape[p.shape]), rel = (k: Axis) => (mid(p.box, k) - mid(b, k)) / (size(b, k) / 2), x = rel(0) * front, y = rel(1) * front;
     // 그림에 적힌 쪽의 이름과 같은 말로 부른다
-    const word = (s: 1 | -1, plain: string) => { const n = named(s * front); return n ? `${n} 쪽` : plain; }, side = x > 0.35 ? word(1, "왼쪽") : x < -0.35 ? word(-1, "오른쪽") : "", deep = y > 0.25 ? "앞" : y < -0.25 ? "뒤" : "";
+    const word = (s: 1 | -1, plain: string) => { const n = named(s * front); return n ? `${n} 쪽` : plain; }, side = x > 0.35 ? word(1, "오른쪽") : x < -0.35 ? word(-1, "왼쪽") : "", deep = y > 0.25 ? "앞" : y < -0.25 ? "뒤" : "";
     return side && deep ? `${side} ${deep}` : side || (deep ? `${deep}쪽 가운데` : "가운데");
   };
   return { front, parts, split, carries, seam: (r) => seams.get(r.id) ?? 0, box: (id) => boxes.get(id) ?? null, way, hub, weights: new Map(), sideWord, placeWord };

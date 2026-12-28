@@ -650,7 +650,7 @@ function productStage(ctx: Ctx, mode: "tryout" | "inside"): Stage | null {
   }
   d.labels.push({ at: [b.c[0], b.c[1], b.c[2] + b.s[2] / 2 + 10], text: mode === "tryout" ? "쓸 자리에 두고 써 봐요" : "아직 덮지 않은 모습", tone: "part" });
   d.sideLabels = true;
-  return done(d, mode === "tryout" ? "tryout" : "check", mode === "tryout" ? [-0.45, frontOf(form), 0.35] : [0.7, 0.9, 0.7], b.c, Math.hypot(...b.s) / 2 + 12);
+  return { ...done(d, mode === "tryout" ? "tryout" : "check", mode === "tryout" ? [-0.45, frontOf(form), 0.35] : [0.7, 0.9, 0.7], b.c, Math.hypot(...b.s) / 2 + 12), form: true };
 }
 
 /** 책상 회로를 몸 안으로: 무엇을 빼고(out) 무엇을 다시 꽂는지(in)를 다 이은 회로 위에 짚는다 */

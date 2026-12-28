@@ -114,3 +114,16 @@ export function placeLabels(stage: Stage, v: View, room: Room, sizes: Size[] = s
   }
   return out;
 }
+
+/** 완성품 형태의 좌표(form)로 지은 장면을 그릴 좌표로 한 번 뒤집는다. 다른 장면은 그대로 둔다 */
+export function drawnStage(s: Stage): Stage {
+  if (!s.form) return s;
+  const y = (p: Vec): Vec => [p[0], -p[1], p[2]], many = (l: Vec[] | undefined) => l?.map(y);
+  return {
+    ...s, near: many(s.near), sideLabels: s.sideLabels === "L" ? "R" : s.sideLabels === "R" ? "L" : s.sideLabels,
+    ropes: s.ropes?.map((r) => ({ ...r, pts: r.pts.map(y) })),
+    items: s.items.map((i) => ({ ...i, at: y(i.at), ...(i.from ? { from: y(i.from) } : {}), ...(i.dots ? { dots: many(i.dots) } : {}), prims: i.prims.map((p) => ({ ...p, at: y(p.at) })) })),
+    marks: s.marks.map((m) => ({ ...m, at: y(m.at) })), arrows: s.arrows.map((a) => ({ from: y(a.from), to: y(a.to) })), labels: s.labels.map((l) => ({ ...l, at: y(l.at) })),
+    look: { ...s.look, center: y(s.look.center), dir: y(s.look.dir) }
+  };
+}

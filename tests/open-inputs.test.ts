@@ -145,7 +145,7 @@ describe("돌린 도형과 파일로 된 도형", () => {
     const { Manifold } = await loadKernel(), real = Manifold.cube(shape.size, true).rotate(shape.rotation!).translate([5, 6, 35]).boundingBox();
     [0, 1, 2].forEach((k) => { expect(b.min[k]).toBeCloseTo(real.min[k], 3); expect(b.max[k]).toBeCloseTo(real.max[k], 3); });
     const stl = regionStl({ id: "w", shapeRefs: [0], material: { name: "PLA", thicknessMm: 2 } } as unknown as HousingRegion, { shape: [shape] } as ProductForm);
-    const v = [...stl.matchAll(/vertex (\S+) (\S+) (\S+)/g)].map((m) => m.slice(1).map(Number));
+    const v = [...stl.matchAll(/vertex (\S+) (\S+) (\S+)/g)].map((m) => m.slice(1).map(Number)).map(([x, y, z]) => [x, -y, z]); // 파일은 앞이 −y다
     [0, 1, 2].forEach((k) => { expect(Math.min(...v.map((p) => p[k]))).toBeCloseTo(b.min[k], 1); expect(Math.max(...v.map((p) => p[k]))).toBeCloseTo(b.max[k], 1); });
   });
   it("400mm보다 크고 돌아간 형태와, 찾지 못한 파일을 가리키는 형태도 저장한다", async () => {

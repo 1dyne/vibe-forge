@@ -72,7 +72,7 @@ export default function Upload3D({ url, boxes, showParts, seeThrough, section = 
         for (const b of boxes) {
           const g = new three.BoxGeometry(b.size[0], b.size[2], b.size[1]); made.push(g);
           const m = new three.Mesh(g, partMat);
-          m.position.set(center.x + (b.at[0] - mid[0]), box.min.y + b.at[2] + b.size[2] / 2, center.z - (b.at[1] - mid[1]));
+          m.position.set(center.x + (b.at[0] - mid[0]), box.min.y + b.at[2] + b.size[2] / 2, center.z + (b.at[1] - mid[1]));
           const e = new three.LineSegments(new three.EdgesGeometry(g), edgeMat); made.push(e.geometry); m.add(e);
           group.add(m);
         }

@@ -1,7 +1,7 @@
 import { optionTimeText } from "./print-time";
 import type { BodyFeel, BuildBlueprint, FabMethod, HousingChoice, HousingOption, HousingPath, HousingPlan, LocalProject, MakerProfile, ProductFeature, ProductForm, ReadyMadeCandidate, Recheck, RecheckReason } from "./project-types";
 import { footprint } from "./form-check";
-import { regionBox } from "./housing-geom";
+import { frontOf, outsideUV, regionBox } from "./housing-geom";
 import { fabLabel, joinLabel, knownFab, opensBattery, pathLabel } from "./housing-words";
 import { findCard } from "./parts/catalog";
 
@@ -103,13 +103,13 @@ export function requiredOpenings(form: FormParts | null | undefined): Opening[] 
   const need = requiredInner(form);
   if (!need || !form) return [];
   const x0 = need.box.min[0] - CLEARANCE.sideMm, x1 = need.box.max[0] + CLEARANCE.sideMm, y0 = need.box.min[1] - CLEARANCE.sideMm, y1 = need.box.max[1] + CLEARANCE.sideMm, z0 = need.box.min[2];
+  const front = frontOf("shape" in form ? (form as ProductForm) : undefined);
   return form.features.map((f) => {
-    const [fx, fy, fz] = f.position;
-    const uv: Record<ProductFeature["facing"], [number, number]> = { front: [fx - x0, fz - z0], back: [x1 - fx, fz - z0], left: [y1 - fy, fz - z0], right: [fy - y0, fz - z0], top: [fx - x0, fy - y0], bottom: [fx - x0, y1 - fy] };
-    const [u, v] = uv[f.facing].map((n) => r1(Math.max(0, n)));
+    // 윗면은 뒤쪽 벽에서, 바닥은 앞쪽 벽에서 잰다(밖에서 본 그림의 위쪽 끝)
+    const [ou, ov] = outsideUV({ min: [x0, y0, z0], max: [x1, y1, need.box.max[2]] }, front, f.facing, f.position), flatFace = f.facing === "top" || f.facing === "bottom";
+    const [u, v] = [ou, flatFace ? y1 - y0 - ov : ov].map((n) => r1(Math.max(0, n)));
     const sizeMm: [number, number] = [r1(f.size[0] + 2 * CLEARANCE.holeMm), r1(f.size[1] + 2 * CLEARANCE.holeMm)];
-    const flat = f.facing === "top" || f.facing === "bottom";
-    const where = flat
+    const where = flatFace
       ? `${FACE_LABEL[f.facing]}: 앞에서 볼 때 왼쪽 벽에서 ${mm(u)}, ${f.facing === "top" ? "뒤쪽" : "앞쪽"} 벽에서 ${mm(v)} 자리가 구멍의 가운데예요`
       : `${FACE_LABEL[f.facing]}: 그 면을 밖에서 마주 볼 때 왼쪽 안벽에서 ${mm(u)}, 안쪽 바닥에서 ${mm(v)} 자리가 구멍의 가운데예요`;
     return { name: f.name, kind: f.kind, face: f.facing, faceLabel: FACE_LABEL[f.facing], sizeMm, fromLeftMm: u, fromBottomMm: v, ...(f.linkedRef ? { linkedRef: f.linkedRef } : {}), where };

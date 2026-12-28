@@ -86,7 +86,8 @@ export type BuiltPiece = SolidFile & { triangles: number; sizeMm: [number, numbe
 /** 만든 덩어리 하나를 STL로 바꾸고 메시 검사(print-check)를 돌린다. 프린터 값은 프로젝트에 있는 것만 쓴다(없으면 그 검사는 건너뛰고 이유를 남긴다) */
 function finish(file: SolidFile, body: Body, project: LocalProject): BuiltPiece {
   if (body.isEmpty()) throw new SolidError(`${file.label}: 남는 모양이 없어요. 벽 두께나 틀 벽 여유를 확인해 주세요.`);
-  const placed = toBed(body);
+  // 도형의 좌표는 앞이 +y라 그대로 내보내면 화면과 거울상이다. 높이는 그대로라 뽑는 방향은 바뀌지 않는다
+  const placed = toBed(body.mirror([0, 1, 0]));
   const { stl, mesh, triangles } = toStl(placed, `dalgrak forge ${file.piece}`);
   const b = placed.boundingBox();
   const facts = printerFacts(project);

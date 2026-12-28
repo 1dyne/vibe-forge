@@ -21,13 +21,13 @@ export function madeByShape(project: P, region: Pick<HousingRegion, "id" | "meth
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
-/** 완성품 형태의 안 부품을 CAD 좌표로. 형태는 앞이 +y인 거울 좌표라 y의 부호를 바꾼다 */
+/** 완성품 형태의 안 부품을 CAD 좌표로. 형태는 거울 좌표라 한 번 뒤집는다: 앞이 +y면 y의 부호를, 앞이 −y로 놓인 설계는 뒤집고 반 바퀴 돌린 셈이라 x의 부호를 바꾼다 */
 export function formParts(form: LocalProject["productForm"]): BodyPart[] {
-  if (!form) return []; const flip = frontOf(form) > 0 ? -1 : 1;
-  return form.internals.map((n) => { const turn = n.rotation === 90 || n.rotation === 270, [x, y, z] = n.size; return { ref: n.ref, name: n.label, sizeMm: turn ? [y, x, z] : [x, y, z], atMm: [n.position[0], r2(flip * n.position[1]), n.position[2]] }; });
+  if (!form) return []; const front = frontOf(form);
+  return form.internals.map((n) => { const turn = n.rotation === 90 || n.rotation === 270, [x, y, z] = n.size; return { ref: n.ref, name: n.label, sizeMm: turn ? [y, x, z] : [x, y, z], atMm: [r2(front * n.position[0]), r2(-front * n.position[1]), n.position[2]] }; });
 }
 /** 검사에 쓴 부품 자리의 표시. 형태의 부품이 바뀌면 달라진다 */
-export const partsStamp = (form: LocalProject["productForm"]): string => JSON.stringify((form?.internals ?? []).map((n) => [n.ref, n.size, n.position, n.rotation ?? 0]));
+export const partsStamp = (form: LocalProject["productForm"]): string => JSON.stringify((form?.internals ?? []).map((n) => [n.ref, n.size, n.position, n.rotation ?? 0])) + (form?.internals.length && frontOf(form) < 0 ? "|앞 −y" : "");
 export const bodyStale = (project: P): boolean => !!project.bodyDesign && project.bodyDesign.stamp !== partsStamp(project.productForm);
 
 export const pieceFileId = (id: string) => `body:${id}`;

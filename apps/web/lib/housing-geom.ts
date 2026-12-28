@@ -46,3 +46,20 @@ export function frontOf(form: Pick<ProductForm, "shape" | "features"> | undefine
   const side = (facing: "front" | "back") => (form.features ?? []).filter((f) => f.facing === facing).reduce((n, f) => n + Math.sign(f.position[1] - mid) * (f.kind === "screen" ? 3 : 1), 0);
   return (side("front") || -side("back")) < 0 ? -1 : 1;
 }
+
+/**
+ * 면을 밖에서 마주 볼 때 그 면의 왼쪽 아래 끝에서 점까지의 거리 [가로, 세로].
+ * 윗면은 앞쪽 끝이 아래, 바닥은 아래에서 올려다보아 앞쪽 끝이 위다. front는 frontOf의 값이다.
+ */
+export function outsideUV(box: Box3, front: 1 | -1, face: "front" | "back" | "left" | "right" | "top" | "bottom", p: readonly number[]): [number, number] {
+  const fromLeft = front > 0 ? p[0] - box.min[0] : box.max[0] - p[0], fromBack = front > 0 ? p[1] - box.min[1] : box.max[1] - p[1];
+  const W = box.max[0] - box.min[0], D = box.max[1] - box.min[1], z = p[2] - box.min[2];
+  switch (face) {
+    case "front": return [fromLeft, z];
+    case "back": return [W - fromLeft, z];
+    case "left": return [p[1] - box.min[1], z];
+    case "right": return [box.max[1] - p[1], z];
+    case "top": return [fromLeft, D - fromBack];
+    case "bottom": return [fromLeft, fromBack];
+  }
+}

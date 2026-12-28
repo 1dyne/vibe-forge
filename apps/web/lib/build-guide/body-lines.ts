@@ -167,7 +167,7 @@ const clip = (b: Box3, at: Vec, r: number): Box3 => ({ min: AXES.map((k) => Math
 function finish(d: Draft, view: Vec, side?: "L" | "R"): Stage {
   const lo = AXES.map((k) => Math.min(...d.near.map((p) => p[k]))) as Vec, hi = AXES.map((k) => Math.max(...d.near.map((p) => p[k]))) as Vec, c = mid({ min: lo, max: hi });
   // 나와 있는 것 가운데 가장 낮은 자리가 책상에 닿게: 그림자 대신 바닥에 놓인 느낌만 준다
-  return { view: "body", fit: true, sideLabels: side ?? true, ...d, look: { center: c, radius: Math.max(20, Math.hypot(...dims({ min: lo, max: hi })) / 2), dir: view } };
+  return { view: "body", fit: true, form: true, sideLabels: side ?? true, ...d, look: { center: c, radius: Math.max(20, Math.hypot(...dims({ min: lo, max: hi })) / 2), dir: view } };
 }
 
 function one(c: Ctx, step: GuideStep, v: BodyView, placed: Set<string>): Stage | null {

@@ -162,5 +162,5 @@ export function bodyStage(input: BodyStageInput): Stage | null {
   const dir = turned(flat ? ([DIRS[ordinal % DIRS.length][0] * 0.6, -0.7, 1.4] as Vec) : self ? [0.7, -1, 0.6] : DIRS[ordinal % DIRS.length]);
   // 이번에 다루는 부위와 부품만 화면에 가득 담는다. 이미 조립한 것은 둘레에 흐리게 걸린다
   const near: Vec[] = []; { const pad = 6, lo = look.min, hi = look.max; for (let k = 0; k < 8; k++) near.push([k & 1 ? hi[0] + pad : lo[0] - pad, k & 2 ? hi[1] + pad : lo[1] - pad, k & 4 ? hi[2] + pad + (moving ? lift[2] : 0) : lo[2] - pad]); if (self) near.push([fc[0], front === 1 ? fb.max[1] + 40 : fb.min[1] - 40, fc[2]]); }
-  return { view: "seat", fit: true, near, ...(labels.length >= 3 ? { sideLabels: true } : {}), items, marks, arrows, labels, look: { center: [center(look)[0], center(look)[1], center(look)[2] + (moving ? lift[2] / 3 : 0)], radius, dir } };
+  return { view: "seat", fit: true, form: true, near, ...(labels.length >= 3 ? { sideLabels: true } : {}), items, marks, arrows, labels, look: { center: [center(look)[0], center(look)[1], center(look)[2] + (moving ? lift[2] / 3 : 0)], radius, dir } };
 }

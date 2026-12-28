@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { pageFirstWheel } from "../../lib/scene-wheel";
 import type * as T from "three";
 import { computerStage, type Stage, type StageInput, type Vec } from "../../lib/bench/computer-models";
-import { FOV, frameStage, placeLabels, type Size, type View } from "../../lib/build-guide/frame";
+import { drawnStage, FOV, frameStage, placeLabels, type Size, type View } from "../../lib/build-guide/frame";
 import { IconRedo } from "./icons";
 import s from "./build-guide.module.css";
 
@@ -21,7 +21,7 @@ export default function ComputerStage({ input, stage: given, line = 0, stepId, b
   const lineBox = useRef<SVGSVGElement>(null);
   const [ready, setReady] = useState(false);
   const [replay, setReplay] = useState(0);
-  const stage = useMemo(() => { if (given) return given; const all = computerStage(input!); return all.lines?.[line] ?? all; }, [given, input, line]);
+  const stage = useMemo(() => { if (given) return drawnStage(given); const all = computerStage(input!); return all.lines?.[line] ?? all; }, [given, input, line]);
   const key = useMemo(() => JSON.stringify(stage), [stage]);
   const failRef = useRef(onFail); failRef.current = onFail;
 

@@ -3,7 +3,7 @@ import { regionMesh, regionMeshNotes } from "./shape-mesh";
 import type { FabMethod, HousingPlan, HousingRegion, LocalProject, MakerProfile, ProductForm, ShapePart } from "./project-types";
 import { BATTERY_CLOSED, batteryClosed, feelMismatch, holdsBattery } from "./housing-fit";
 import { fabIcon, fabLabel, joinLabel, knownFab, purposeLabel, uncheckedWays } from "./housing-words";
-import { freeShape, turned, turnPoint, regionBox, shapeVolumeMm3, type Box3 } from "./housing-geom";
+import { freeShape, frontOf, outsideUV, turned, turnPoint, regionBox, shapeVolumeMm3, type Box3 } from "./housing-geom";
 import { castVolumeMm3, isCast, isPrint, moldSpec, printToleranceOf, shellSpec, solidFiles, CAST_SPARE, type SolidFile } from "./housing-make";
 import { netSvg, pdfPages, unfoldNet } from "./housing-unfold";
 import { hasLinkedUpload, uploadOutputsFor } from "./uploads/link";
@@ -268,10 +268,12 @@ export function regionStl(region: HousingRegion, form: ProductForm): string {
     }
     if (turned(s.rotation)) for (let k = from; k < tris.length; k++) tris[k] = tris[k].map((v) => turnPoint(v, s.rotation!, [px, py, pz + sz / 2])) as Tri;
   }
+  // 도형의 좌표는 앞이 +y라 그대로 내보내면 화면과 거울상이다. y를 뒤집고 면의 차례도 바꿔 겉이 밖을 보게 한다
+  const out = tris.map((t) => [t[0], t[2], t[1]].map(([x, y, z]) => [x, -y, z]) as Tri);
   const n = (a: V, b: V, c: V) => { const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]; const x = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const l = Math.hypot(x[0], x[1], x[2]) || 1; return x.map((k) => (k / l).toFixed(5)).join(" "); };
   const f = (v: V) => v.map((k) => k.toFixed(3)).join(" ");
   const name = `dalgeurak_${region.id}`;
-  return `solid ${name}\n${tris.map(([a, b, c]) => `facet normal ${n(a, b, c)}\n outer loop\n  vertex ${f(a)}\n  vertex ${f(b)}\n  vertex ${f(c)}\n endloop\nendfacet`).join("\n")}\nendsolid ${name}\n`;
+  return `solid ${name}\n${out.map(([a, b, c]) => `facet normal ${n(a, b, c)}\n outer loop\n  vertex ${f(a)}\n  vertex ${f(b)}\n  vertex ${f(c)}\n endloop\nendfacet`).join("\n")}\nendsolid ${name}\n`;
 }
 
 // ───────────── PP 전개도 · 레이저 판 ─────────────
@@ -279,17 +281,16 @@ export function regionStl(region: HousingRegion, form: ProductForm): string {
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 type Hole = { face: "front" | "back" | "left" | "right" | "top" | "bottom"; u: number; v: number; w: number; h: number; name: string };
 
-/** 부위 상자에 닿는 겉 기능(버튼·포트 등)의 구멍: 면 위 좌표(면 왼쪽 아래 기준 mm) */
+/** 부위 상자에 닿는 겉 기능(버튼·포트 등)의 구멍: 면을 밖에서 마주 볼 때 왼쪽 아래에서 잰 좌표 mm */
 function regionHoles(region: HousingRegion, form: ProductForm): { box: Box3; holes: Hole[] } | null {
   const box = regionBox(region, form); if (!box) return null;
   const [x0, y0, z0] = box.min, [x1, y1] = box.max;
-  const holes: Hole[] = [];
+  const holes: Hole[] = [], front = frontOf(form);
   for (const f of form.features) {
     const [fx, fy, fz] = f.position, [a, b] = f.size;
     const inside = fx >= x0 - 6 && fx <= x1 + 6 && fy >= y0 - 6 && fy <= y1 + 6 && fz >= z0 - 6 && fz <= box.max[2] + 6;
     if (!inside) continue;
-    const uv: Record<Hole["face"], [number, number]> = { front: [fx - x0, fz - z0], back: [x1 - fx, fz - z0], left: [y1 - fy, fz - z0], right: [fy - y0, fz - z0], top: [fx - x0, fy - y0], bottom: [fx - x0, y1 - fy] };
-    const [u, v] = uv[f.facing];
+    const [u, v] = outsideUV({ min: [x0, y0, z0], max: box.max }, front, f.facing, [fx, fy, fz]);
     holes.push({ face: f.facing, u, v, w: a, h: b, name: f.name });
   }
   return { box, holes };
