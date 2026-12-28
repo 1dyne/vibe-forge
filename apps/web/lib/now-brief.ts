@@ -1,6 +1,7 @@
 import { boardOf, viewBoard } from "./board";
 import { progressLines, viewBuildGuide, whereText } from "./build-guide/guide";
 import type { GuideConnection } from "./build-guide/types";
+import { CREW_NAME } from "./crew-rooms";
 import { findCard } from "./parts/catalog";
 import { knownNote } from "./known";
 import type { LocalProject } from "./project-types";
@@ -54,6 +55,9 @@ export function nowBrief(project: LocalProject, team: Team = [], options: { know
   const last = project.messages.findLastIndex((m) => m.role === "assistant" && !m.auto && !m.shared && !m.behind && (m.channel ?? "main") === "main");
   const ended = project.messages.slice(last + 1).filter((m) => m.outcome).slice(-3);
   if (ended.length) lines.push("방금 끝난 맡긴 일:", ...ended.map((m) => `- ${m.outcome}${m.cut ? ` (까닭: ${m.cut})` : ""}: ${m.text.replace(/\s+/g, " ").slice(0, 500)}`));
+  // 사람이 하위 달그락에게 직접 한 말. 대장이 모르면 엇갈린 일을 시킨다
+  const told = project.messages.slice(last + 1).filter((m) => m.direct && m.role === "user").slice(-3);
+  if (told.length) lines.push("사용자가 하위 달그락에게 직접 한 말 (너에게 한 말이 아니다):", ...told.map((m) => `- ${CREW_NAME[m.channel as keyof typeof CREW_NAME] ?? "달그락"}에게: ${m.text.replace(/\s+/g, " ").slice(0, 300)}`));
   // 웹 안의 AI에는 이미 지침의 다른 자리에서 붙는다(prompt.ts known)
   const known = options.known === false ? "" : knownNote(project, 700);
   if (known) lines.push(known);

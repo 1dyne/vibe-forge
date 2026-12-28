@@ -130,7 +130,7 @@ describe("켜기와 다시 설치", () => {
   it("켜는 주소에는 아무 값도 싣지 않고, 옛 버전에는 켜기를 권하지 않는다", () => {
     expect(HELPER_URL).toBe("dalgrak://start");
     expect(canStartFromWeb("0.6.5")).toBe(false); expect(canStartFromWeb("0.7.0")).toBe(true); expect(canStartFromWeb(null)).toBe(true);
-    expect(HELPER_KNOWN_VERSION).toBe("0.7.0"); expect(HELPER_FEATURES).toContain("home");
+    expect(HELPER_KNOWN_VERSION).toBe("0.8.0"); expect(HELPER_FEATURES).toContain("home");
   });
   it("켜져 있는 옛 연결 앱을 바꾸는 동안에는 새 버전이 보일 때까지 '준비 끝'이 아니다", () => {
     const seen = { online: true, linkedAt: "t1", link: "connected" };

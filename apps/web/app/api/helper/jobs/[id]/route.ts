@@ -19,6 +19,7 @@ const Event = z.discriminatedUnion("type", [
   // 답의 끝은 넉넉히 받아 DONE_MAX_CHARS에서 자른다. 길이 때문에 거절하면 화면이 끝없이 기다린다.
   z.object({ type: z.literal("done"), text: z.string().max(60000) }).strict(),
   z.object({ type: z.literal("error"), code: z.string().max(80), message: z.string().max(500) }).strict(),
+  z.object({ type: z.literal("heard"), id: z.string().max(80) }).strict(),
   ActivityEvent,
   ApprovalEvent,
   // 그림으로 외형 만들기의 진행. 올린 파일은 연결 앱이 외형 파일 올리기 길로 따로 올린다(docs/SHAPE3D.md)

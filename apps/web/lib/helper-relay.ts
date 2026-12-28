@@ -22,6 +22,8 @@ export type HelperEvent =
   | { type: "status"; text: string; step?: import("./turn-progress").StepMark; phase?: "think"; stage?: string; eta?: string }
   | { type: "done"; text: string }
   | { type: "error"; code: string; message: string }
+  /** 일하는 도중에 사람이 그 달그락에게 직접 한 말을 AI가 읽었다 (id는 그 말) */
+  | { type: "heard"; id: string }
   /** 코드 작업 턴에서 실행한 명령·연결 앱이 한 일·하지 않은 것·바뀐 파일 (lib/helper-activity.ts) */
   | ({ type: "activity" } & HelperActivity)
   /** 사람의 확인을 기다린다(waiting) → 답이 났다. web이면 화면에 허락 단추가 떠 있다 */
@@ -31,6 +33,7 @@ export type HelperEvent =
   /** 웹 안의 AI가 답한 턴의 비용(서버가 답할 때만). 화면이 "이번 답 약 N원 · 남은 잔액"을 그린다 */
   | { type: "usage"; usd: number; balanceUsd: number; stopped: string | null };
 
+export type CrewSay = { id: string; /** 사람이 쓴 그대로. 제목에 쓴다 */ said: string; /** AI에게 건넬 글 */ text: string; images: HelperImage[]; sentAt?: number; heard?: true };
 export type HelperJob = {
   id: string;
   userId: string;
@@ -48,6 +51,10 @@ export type HelperJob = {
   deviceId?: string;
   /** 대장이 다른 달그락에게 맡긴 일. 사람이 한 말보다 늦게 가고, 사람의 말을 막지 않는다 */
   background?: true;
+  /** 사람이 하위 달그락의 채팅에서 직접 한 말로 시작한 턴. ids는 대화에 적힌 그 말들. 맡긴 일의 자리(수)를 차지하지 않는다 (lib/crew-say.ts) */
+  talk?: { ids: string[]; title: string };
+  /** 이 일을 하는 도중에 사람이 직접 한 말. heard가 없는 채 끝나면 다음 턴으로 이어 보낸다 */
+  says?: CrewSay[];
   /** 맡긴 작업 카드 */
   card?: { id: string; title: string };
   /** 이 턴에서 담당에게 넘긴 일: 담당 → 카드 (lib/handoff.ts) */
@@ -87,8 +94,8 @@ export type HelperModel = { slug: string; name: string };
 export type CodingState = "on" | "off" | "ask";
 type Presence = { lastSeen: number; model: string | null; version: string | null; account: string | null; models: HelperModel[]; coding: CodingState | null; shape3d: Shape3dStatus | null; /** 연결 앱이 알린 상태(ok·login·updating). 알리지 않는 옛 연결 앱은 null. 답이 로그인 때문에 실패하면 서버가 login으로 적는다(noteLogin) */ state?: HelperState | null; /** 위의 것들을 알린 기기 */ device?: string; /** 사람과 이야기하면서 뒤에서 함께 할 수 있는 일의 수. 0이면 한 번에 하나만 하는 옛 연결 앱 */ lanes?: number };
 /** 한 사람이 켜 둔 연결 앱 한 대(노트북, 키링 등). startedAt은 그 연결 앱이 켜진 때 */
-type Device = { startedAt: number; lastSeen: number; label: string | null; /** 일하는 동안에도 계속 인사하는 연결 앱. 인사가 끊기면 꺼진 것이다 */ lanes?: boolean; /** 이름표를 싣기 전의 첫 인사 */ greeting?: boolean; /** 서버가 이 연결 앱을 처음 본 때 */ since: number; /** 그 컴퓨터의 이름과 상태(lib/helper-home.ts) */ home?: HelperHome; /** 이 연결 앱이 알린 것들. 다른 컴퓨터로 넘어가면 이것이 화면에 보인다 */ info: Partial<Omit<Presence, "lastSeen">>; /** bye = 끄면서 알렸다(다시 살아나지 않는다), replaced = 같은 컴퓨터에서 새로 켠 것이 자리를 이었다 */ gone?: "bye" | "replaced" };
-export type HelperDevice = { id: string; startedAt?: number | null; label?: string | null; lanes?: boolean; greeting?: boolean; home?: HelperHome | null };
+type Device = { startedAt: number; lastSeen: number; label: string | null; /** 일하는 동안에도 계속 인사하는 연결 앱. 인사가 끊기면 꺼진 것이다 */ lanes?: boolean; say?: boolean; /** 이름표를 싣기 전의 첫 인사 */ greeting?: boolean; /** 서버가 이 연결 앱을 처음 본 때 */ since: number; /** 그 컴퓨터의 이름과 상태(lib/helper-home.ts) */ home?: HelperHome; /** 이 연결 앱이 알린 것들. 다른 컴퓨터로 넘어가면 이것이 화면에 보인다 */ info: Partial<Omit<Presence, "lastSeen">>; /** bye = 끄면서 알렸다(다시 살아나지 않는다), replaced = 같은 컴퓨터에서 새로 켠 것이 자리를 이었다 */ gone?: "bye" | "replaced" };
+export type HelperDevice = { id: string; startedAt?: number | null; label?: string | null; lanes?: boolean; /** 일하는 도중에 사람의 말을 받는다 */ say?: boolean; greeting?: boolean; home?: HelperHome | null };
 const awake = (d: Device, now: number) => !d.gone && now - d.lastSeen < ONLINE_WINDOW_MS;
 type State = { devices: Map<string, Map<string, Device>>; presence: Map<string, Presence>; queues: Map<string, HelperJob[]>; jobs: Map<string, HelperJob>; pollers: Map<string, Set<() => void>>; /** 맡긴 일이 실패한 사람: 이때까지 새로 맡기지 않는다 */ rest?: Map<string, number>; /** 끊겨 끝났는데 하다 만 답을 아직 대화에 남기지 못한 일 */ cut?: HelperJob[] };
 
@@ -107,7 +114,7 @@ const state: State = ((globalThis as Record<symbol, unknown>)[globalKey] as Stat
  *   lanes = 여러 일을 함께 한다. 인사의 lanes(뒤에서 함께 할 수 있는 수, 지금 하는 일의 id)를 받고, 일하는 동안에도 인사를 받는다
  *   compile_device = 컴파일 물음(/api/helper/compile/next)에 컴퓨터 번호를 받는다
  */
-export const HELPER_FEATURES = ["activity", "approval", "approval_web", "coding", "shape3d", "device", "state", "compile_device", "lanes", "home"] as const;
+export const HELPER_FEATURES = ["activity", "approval", "approval_web", "coding", "shape3d", "device", "state", "compile_device", "lanes", "home", "say"] as const;
 
 /**
  * 맡긴 일은 많아야 둘이 함께 돈다. 자리는 모두 셋이고 맡긴 일은 둘까지만 차지하므로,
@@ -163,6 +170,10 @@ function finish(job: HelperJob, event: HelperEvent) {
   if (job.shape3d) job.shape3d.image.base64 = "";
   // 끊겨 끝난 일: 그때까지 한 말을 잃지 않게 적어 둔다. 기록을 열 수 있는 다음 요청이 대화에 남긴다 (lib/turn-save.ts)
   if (event.type === "error" && !job.server && !job.shape3d) (state.cut ??= []).push(job);
+  // 읽지 못하고 끝난 말은 다음 턴으로 이어 보낸다: 사람의 말이 사라지지 않게
+  const missed = (job.says ?? []).filter((say) => !say.heard);
+  delete job.says;
+  if (missed.length) queueTalk(job.userId, job.projectId, job.channel, missed);
   for (const wake of job.watchers) wake();
   job.watchers.clear();
   wakePollers(job.userId); // 자리가 하나 비었다: 기다리던 일이 있으면 바로 건넨다
@@ -207,7 +218,7 @@ function seeDevice(userId: string, device: HelperDevice, info: Partial<Omit<Pres
   // 껐다고 알린 연결 앱은 그 앞에 붙들고 있던 인사가 뒤늦게 끝나도 다시 살아나지 않는다. 자리를 내준 것은 새 인사를 해야 산다
   if (before?.gone === "bye" || (before?.gone && !Object.keys(info).length)) return;
   const startedAt = before?.startedAt ?? Math.min(now, Math.max(0, Number(device.startedAt) || 0));
-  devices.set(device.id, { startedAt, lastSeen: now, label: device.label ?? before?.label ?? null, lanes: device.lanes ?? before?.lanes, greeting: device.greeting ?? before?.greeting, since: before?.since ?? now, home: device.home ?? before?.home, info: { ...before?.info, ...Object.fromEntries(Object.entries(info).filter(([, value]) => value != null)) }, ...(device.home?.bye ? { gone: "bye" as const } : {}) });
+  devices.set(device.id, { startedAt, lastSeen: now, label: device.label ?? before?.label ?? null, lanes: device.lanes ?? before?.lanes, say: device.say ?? before?.say, greeting: device.greeting ?? before?.greeting, since: before?.since ?? now, home: device.home ?? before?.home, info: { ...before?.info, ...Object.fromEntries(Object.entries(info).filter(([, value]) => value != null)) }, ...(device.home?.bye ? { gone: "bye" as const } : {}) });
   // 같은 컴퓨터에서 껐다 켠 것이다: 방금 꺼진 앞의 것을 '다른 한 대'로 세지 않는다
   if (device.home) for (const [id, d] of devices) if (id !== device.id && d.home?.id === device.home.id && !d.gone && d.startedAt <= startedAt) d.gone = "replaced";
   if (!devices.get(device.id)!.greeting) noteComputer(userId, computerOf(device.id, devices.get(device.id)!), now, versionAtLeast);
@@ -383,7 +394,7 @@ export function versionAtLeast(version: string | null | undefined, need: string)
 // 연결 앱의 최신 버전. 연결 앱은 내 컴퓨터에서 도는 프로그램이라 서버를 배포해도 저절로 새것이 되지 않는다.
 // 옛 연결 앱은 사진을 버리고 링크를 열지 못하면서도 화면에는 그냥 '연결됨'으로 보였다. 최신 버전을 알아야 화면이 알려 줄 수 있다.
 // 연결 앱 저장소(공개)의 package.json에서 읽고 10분 동안 기억한다. 읽지 못하면 아래 값(이 서버가 아는 가장 낮은 권장 버전)을 쓴다.
-export const HELPER_KNOWN_VERSION = "0.7.0";
+export const HELPER_KNOWN_VERSION = "0.8.0";
 const LATEST_URL = "https://raw.githubusercontent.com/1dyne/dalgrak-helper/main/package.json";
 const latest = { version: HELPER_KNOWN_VERSION, at: 0, loading: false };
 /** 지금 아는 최신 버전을 바로 돌려주고, 오래됐으면 뒤에서 다시 읽는다 (요청을 기다리게 하지 않는다) */
@@ -465,6 +476,47 @@ export function openServerJob(input: { userId: string; projectId: string | null;
   return job;
 }
 
+// ── 하위 달그락에게 직접 하는 말 (lib/crew-say.ts) ───────────────────────────
+const talkText = (says: CrewSay[]) => says.map((say) => say.text).join("\n\n");
+/** 사람이 직접 한 말로 그 달그락의 턴을 하나 세운다 */
+function queueTalk(userId: string, projectId: string | null, channel: string, says: CrewSay[]): HelperJob {
+  const now = Date.now(), title = says[0].said.replace(/\s+/g, " ").trim().slice(0, 40) || "사진";
+  const job: HelperJob = { id: randomUUID(), userId, projectId, channel, text: talkText(says), background: true, talk: { ids: says.map((say) => say.id), title }, model: null, images: says.flatMap((say) => say.images).slice(0, MAX_IMAGES), createdAt: now, claimedAt: null, lastEventAt: now, activity: null, activityCount: 0, events: [], finished: false, watchers: new Set() };
+  state.jobs.set(job.id, job);
+  state.queues.set(userId, [...(state.queues.get(userId) ?? []), job]);
+  return job;
+}
+/**
+ * 하위 달그락에게 직접 말한다. 그 방이 일하는 중이면 하던 일에 끼워 넣고(연결 앱이 받을 줄 알면 도중에 읽는다), 쉬고 있으면 새 턴을 세운다.
+ * read: now = 하던 일 도중에 읽는다 · after = 하던 일을 마치면 읽는다 · new = 바로 시작한다
+ */
+export function sayToRoom(input: { userId: string; projectId: string; channel: string; id: string; said: string; text: string; images?: HelperImage[] }): { jobId: string; read: "now" | "after" | "new" } {
+  sweep();
+  if (!helperStatus(input.userId).online) throw new RelayError("offline", "컴퓨터의 달그락 연결 앱이 꺼져 있어요. 켜면 여기서 바로 말할 수 있어요.");
+  const say: CrewSay = { id: input.id, said: input.said, text: input.text, images: (input.images ?? []).slice(0, MAX_IMAGES) };
+  const room = [...state.jobs.values()].filter((job) => job.userId === input.userId && job.projectId === input.projectId && job.channel === input.channel && !job.finished && !job.saved && !job.server);
+  const job = room.find((j) => held(j)) ?? room.find((j) => j.claimedAt == null);
+  if (!job) { const made = queueTalk(input.userId, input.projectId, input.channel, [say]); wakePollers(input.userId); return { jobId: made.id, read: "new" }; }
+  if ((job.says ??= []).filter((s) => !s.heard).length >= MAX_SAYS) throw new RelayError("busy", "앞서 보낸 말을 아직 읽는 중이에요. 잠시 뒤에 다시 보내 주세요.");
+  job.says.push(say);
+  const live = job.claimedAt == null || hearsNow(input.userId, job.deviceId);
+  wakePollers(input.userId);
+  return { jobId: job.id, read: live ? "now" : "after" };
+}
+const MAX_SAYS = 12, SAY_AGAIN_MS = 20_000;
+const hearsNow = (userId: string, deviceId?: string) => !!(deviceId && state.devices?.get(userId)?.get(deviceId)?.say);
+const unsent = (userId: string, deviceId: string | undefined, now = Date.now()) => !hearsNow(userId, deviceId) ? [] : [...state.jobs.values()].filter((job) => job.userId === userId && job.deviceId === deviceId && !job.finished && job.claimedAt != null).flatMap((job) => (job.says ?? []).filter((say) => !say.heard && now - (say.sentAt ?? 0) > SAY_AGAIN_MS).map((say) => ({ job, say })));
+/** 이 연결 앱이 하고 있는 일에 끼워 넣을 말. 읽었다는 소식이 없으면 조금 뒤에 다시 건넨다 */
+export function takeSays(userId: string, deviceId?: string): Array<{ jobId: string; id: string; text: string; images: HelperImage[] }> {
+  return unsent(userId, deviceId).map(({ job, say }) => { say.sentAt = Date.now(); return { jobId: job.id, id: say.id, text: `[사용자가 직접 한 말]\n${say.text}`, images: say.images }; });
+}
+/** 줄에 서 있는 동안 온 말은 그 일을 건넬 때 함께 준다 */
+export function withSays(job: HelperJob): { text: string; images: HelperImage[]; ids: string[] } {
+  const says = (job.says ?? []).filter((say) => !say.heard && !say.sentAt);
+  for (const say of says) say.heard = true;
+  return { text: says.length ? `${job.text}\n\n[사용자가 직접 한 말]\n${talkText(says)}` : job.text, images: [...job.images, ...says.flatMap((say) => say.images)].slice(0, MAX_IMAGES), ids: says.map((say) => say.id) };
+}
+
 // ── 자리: 여러 일을 함께 하는 연결 앱 ─────────────────────────────────────────
 // 같은 프로젝트의 같은 방은 한 번에 하나만 한다(앞의 답을 보고 이어 간다).
 // 대장 자신에게 맡긴 일은 대장과의 대화와 다른 자리로 본다: 사람의 말이 그것을 기다리지 않게.
@@ -483,14 +535,17 @@ function hasRoom(job: HelperJob, lanes: number): boolean {
   if (job.shape3d) return !now.some((other) => other.shape3d);
   const talks = now.filter((other) => !other.shape3d);
   if (talks.some((other) => laneKey(other) === laneKey(job))) return false;
-  if (job.background && talks.filter((other) => other.background).length >= lanes) return false;
-  return talks.length < lanes + 1;
+  // 사람이 하위 달그락에게 직접 한 말은 바로 간다. 다른 일의 자리를 차지하지도 않는다
+  if (job.talk) return true;
+  const crowd = talks.filter((other) => !other.talk);
+  if (job.background && crowd.filter((other) => other.background).length >= lanes) return false;
+  return crowd.length < lanes + 1;
 }
 
 /** 도는 중이거나 줄에 선 턴들. dispatcher가 다음에 맡길 방을 고를 때 본다 */
-export function turnsInFlight(userId: string): Array<{ projectId: string | null; channel: string; background: boolean; cardId: string | null; title: string | null; doing: string | null; claimed: boolean; since: number }> {
+export function turnsInFlight(userId: string): Array<{ projectId: string | null; channel: string; background: boolean; talk: boolean; cardId: string | null; title: string | null; doing: string | null; claimed: boolean; since: number }> {
   sweep();
-  return [...state.jobs.values()].filter((job) => job.userId === userId && !job.finished && !job.shape3d && (job.claimedAt == null || job.server || held(job))).map((job) => ({ projectId: job.projectId, channel: job.channel, background: !!job.background, cardId: job.card?.id ?? null, title: job.card?.title ?? null, doing: job.doing ?? null, claimed: job.claimedAt != null, since: job.claimedAt ?? job.createdAt }));
+  return [...state.jobs.values()].filter((job) => job.userId === userId && !job.finished && !job.shape3d && (job.claimedAt == null || job.server || held(job))).map((job) => ({ projectId: job.projectId, channel: job.channel, background: !!job.background, talk: !!job.talk, cardId: job.card?.id ?? null, title: job.card?.title ?? job.talk?.title ?? null, doing: job.doing ?? null, claimed: job.claimedAt != null, since: job.claimedAt ?? job.createdAt }));
 }
 export const backgroundResting = (userId: string, now = Date.now()) => (state.rest?.get(userId) ?? 0) > now;
 /** 사람이나 대장이 직접 맡기면 쉬던 것을 푼다 */
@@ -537,7 +592,7 @@ export async function claimJob(userId: string, waitMs = POLL_WAIT_MS, deviceId?:
     if (deviceId && !isLead(userId, deviceId)) return null;
     const queue = (state.queues.get(userId) ?? []).filter((job) => !job.finished);
     state.queues.set(userId, queue);
-    const job = [...queue.filter((j) => !j.background), ...queue.filter((j) => j.background)].find((j) => !lanes || hasRoom(j, Math.min(lanes, MAX_BACKGROUND)));
+    const job = [...queue.filter((j) => !j.background), ...queue.filter((j) => j.talk), ...queue.filter((j) => j.background && !j.talk)].find((j) => !lanes || hasRoom(j, Math.min(lanes, MAX_BACKGROUND)));
     if (!job) return null;
     queue.splice(queue.indexOf(job), 1);
     job.claimedAt = job.lastEventAt = Date.now();
@@ -549,7 +604,7 @@ export async function claimJob(userId: string, waitMs = POLL_WAIT_MS, deviceId?:
   };
   const ready = take();
   // 사람이 누른 부탁이 있으면 붙들지 않는다. 빈손으로 돌려보내며 부탁을 싣는다(poll 라우트)
-  const asked = () => !!deviceId && hasWish(userId, keyOfDevice(userId, deviceId));
+  const asked = () => !!deviceId && (hasWish(userId, keyOfDevice(userId, deviceId)) || unsent(userId, deviceId).length > 0);
   const gone = () => !!deviceId && state.devices?.get(userId)?.get(deviceId)?.gone === "bye";
   if (ready || waitMs <= 0 || asked()) return ready;
   return new Promise((resolve) => {
@@ -591,7 +646,8 @@ export function pushJobEvent(jobId: string, userId: string, event: HelperEvent):
   if (working) working.lastSeen = Date.now();
   if (event.type === "error" && !job.server) event = { type: "error", ...readHelperError(event.code, event.message) };
   noteLogin(job, event);
-  if (job.background && event.type === "error") (state.rest ??= new Map()).set(userId, Date.now() + BACKGROUND_REST_MS);
+  if (event.type === "heard") { const { id } = event, say = job.says?.find((s) => s.id === id); if (!say || say.heard) return job; say.heard = true; say.images = []; }
+  if (job.background && !job.talk && event.type === "error") (state.rest ??= new Map()).set(userId, Date.now() + BACKGROUND_REST_MS);
   if (event.type === "done" || event.type === "error") { finish(job, event.type === "done" ? { ...event, text: event.text.slice(0, DONE_MAX_CHARS) } : event); return job; }
   if (event.type === "shape3d") {
     // 그림으로 외형 만들기가 아닌 일에 온 shape3d 사건은 버린다
@@ -657,7 +713,7 @@ export function openTurns(userId: string): { turns: Array<{ id: string; projectI
   return {
     turns: mine.filter((job) => !job.background && job.channel !== "jo").map((job) => ({ id: job.id, projectId: job.projectId, channel: job.channel, askId: job.askId ?? null, text: job.text.slice(0, 4000), startedAt: job.createdAt })),
     // 답을 이미 대화에 남긴 일은 끝난 것이다(마침 표시는 그 바로 뒤에 붙는다)
-    behind: mine.filter((job) => job.background && !job.saved && (job.claimedAt == null || held(job))).map((job) => ({ id: job.id, projectId: job.projectId, room: job.channel === "main" ? "chief" : job.channel, title: job.card?.title ?? null, cardId: job.card?.id ?? null, doing: job.doing ?? null, since: job.claimedAt }))
+    behind: mine.filter((job) => job.background && !job.saved && (job.claimedAt == null || held(job))).map((job) => ({ id: job.id, projectId: job.projectId, room: job.channel === "main" ? "chief" : job.channel, title: job.card?.title ?? job.talk?.title ?? null, cardId: job.card?.id ?? null, doing: job.doing ?? null, since: job.claimedAt }))
   };
 }
 

@@ -1,4 +1,4 @@
-import { boardOf } from "./board";
+import { boardOf, viewBoard } from "./board";
 import type { BehindTurn } from "./live-rooms";
 import type { AgentId, ChatMessage, LocalProject } from "./project-types";
 
@@ -37,6 +37,9 @@ export function crewRooms(project: LocalProject, behind: BehindTurn[], opts: { s
   }
   return [...out.values()].sort((a, b) => RANK[a.state] - RANK[b.state] || ORDER.indexOf(a.agent) - ORDER.indexOf(b.agent));
 }
+
+/** 그 달그락이 사람의 답을 기다리는 물음 */
+export const openAsks = (project: LocalProject, agent: AgentId) => viewBoard(boardOf(project)).cards.filter((c) => c.owner === agent && c.active && c.turn === "person" && c.ask).map((c) => ({ id: c.id, title: c.title, ask: c.ask! }));
 
 /** 그 달그락의 채팅: 대장이 맡긴 말과 그 달그락이 한 말. 예전 채널에 남은 말도 함께 */
 export function crewMessages(project: Pick<LocalProject, "messages">, agent: AgentId, max = 24): ChatMessage[] {

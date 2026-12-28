@@ -61,7 +61,7 @@ async function dispatchNow(userId: string): Promise<Sent | null> {
   if (!lanes && hasActiveJob(userId)) return null;
   if (!await helperReady(userId)) return null;
   if (lanes && backgroundResting(userId)) return null;
-  const behind = () => turnsInFlight(userId).filter((t) => t.background).length;
+  const behind = () => turnsInFlight(userId).filter((t) => t.background && !t.talk).length;
   let first: Sent | null = null;
   const now = new Date().toISOString();
   for (const listed of await listProjects(userId)) {
@@ -98,7 +98,7 @@ const minutes = (since: number) => Math.max(0, Math.round((Date.now() - since) /
 
 /** 지금 뒤에서 맡아 일하는 달그락들: 누가 무엇을 언제부터 */
 export function teamNow(userId: string, projectId: string): Array<{ room: string; name: string; card: string | null; cardId: string | null; doing: string | null; state: "working" | "queued"; minutes: number }> {
-  return turnsInFlight(userId).filter((t) => t.background && t.projectId === projectId).map((t) => ({ room: t.channel === "main" ? "chief" : t.channel, name: ROOM_NAME[t.channel === "main" ? "chief" : t.channel] ?? t.channel, card: t.title, cardId: t.cardId, doing: t.doing, state: t.claimed ? "working" as const : "queued" as const, minutes: minutes(t.since) }));
+  return turnsInFlight(userId).filter((t) => t.background && t.projectId === projectId).map((t) => ({ room: t.channel === "main" ? "chief" : t.channel, name: ROOM_NAME[t.channel === "main" ? "chief" : t.channel] ?? t.channel, card: t.talk ? `사용자와 이야기: ${t.title}` : t.title, cardId: t.cardId, doing: t.doing, state: t.claimed ? "working" as const : "queued" as const, minutes: minutes(t.since) }));
 }
 
 /**

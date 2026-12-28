@@ -45,6 +45,8 @@ export type ChatMessage = {
   cardTitle?: string;
   /** 대장이 맡긴 일(뒤에서 도는 턴)이 남긴 말. 그 턴의 id. 대화에는 끝난 것 한 줄만 보이고 나머지는 그 안에 접힌다. lib/jo.ts */
   behind?: string;
+  /** 사람이 하위 달그락의 채팅에서 직접 한 말과 그 답. 대장과의 대화에는 보이지 않는다 (lib/crew-say.ts) */
+  direct?: true;
   /** 맡긴 일이 끝났을 때 대화에 보이는 한 줄: 무엇이 끝났고 사람이 지금 할 수 있는 것 */
   outcome?: string;
   /** 답이 끝까지 오지 못했다. 여기까지 온 글은 text에 있고, 이것은 까닭이다. lib/turn-save.ts */

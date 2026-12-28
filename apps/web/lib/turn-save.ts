@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { viewBoard, boardOf } from "./board";
 import { looseCreatedIn, putTurnAnswer, spokenSoFar, takeCutJobs, type HelperJob } from "./helper-relay";
+import { CREW_NAME } from "./crew-rooms";
 import { takeDocChanges } from "./design-doc";
 import { workSummary, type HelperActivity } from "./helper-activity";
 import { isJoRecord } from "./jo";
@@ -36,7 +37,8 @@ export function placeAnswer(messages: ChatMessage[], answer: ChatMessage, opts: 
 }
 
 /** 맡긴 일이 끝났을 때의 한 줄: 무엇이 끝났고, 사람이 지금 할 수 있는 것 */
-export function outcomeLine(project: LocalProject, job: Pick<HelperJob, "card">, cut?: string): string {
+export function outcomeLine(project: LocalProject, job: Pick<HelperJob, "card" | "talk" | "channel">, cut?: string): string {
+  if (job.talk) return `${CREW_NAME[job.channel as AgentId] ?? "달그락"} · ${cut ? "답하다 멈춤" : "내 말에 답함"}`;
   const card = job.card ? boardOf(project).cards.find((c) => c.id === job.card!.id) : null;
   const title = card?.title ?? job.card?.title ?? "맡은 일";
   if (cut) return `${title} · 멈춤`;
@@ -75,7 +77,7 @@ export async function saveTurn(job: HelperJob, input: { text: string; activity?:
   await mutateProject(project.id, (p) => {
     const answer: ChatMessage = { id, role: "assistant", agent, channel: job.channel as ChatChannel, text, createdAt: new Date().toISOString(), ...(input.cut ? { cut: input.cut.slice(0, 300) } : {}), ...(input.activity ? { work: workSummary(input.activity, job.id) } : {}) };
     if (job.background) {
-      const said: ChatMessage = { ...answer, behind: job.id, outcome: outcomeLine(p, job, input.cut), ...(job.card ? { cardTitle: job.card.title } : {}) };
+      const said: ChatMessage = { ...answer, behind: job.id, outcome: outcomeLine(p, job, input.cut), ...(job.card ? { cardTitle: job.card.title } : job.talk ? { cardTitle: job.talk.title, direct: true } : {}) };
       if (!placeAnswer(p.messages, said, {})) p.messages.push(said);
       return;
     }

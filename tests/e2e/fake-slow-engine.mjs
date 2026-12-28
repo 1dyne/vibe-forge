@@ -4,12 +4,18 @@
 //   - 사람의 말: 지금 상황이 붙어 왔으면 바로 답하고, 없으면 지침대로 get_project를 먼저 읽는다
 // 언제 무엇을 했는지는 FAKE_ENGINE_LOG에 한 줄씩 남긴다.
 import { appendFileSync, readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
 
 const args = process.argv.slice(2);
 if (args[0] === "--version") { console.log("9.9.9 (Claude Code)"); process.exit(0); }
-if (args[0] === "--help") { console.log("  --permission-prompts <target>\n  --settings <file-or-json>\n  --setting-sources <sources>\n  -r, --resume [value]\n  --session-id <uuid>\n  --input-format <format>"); process.exit(0); }
+if (args[0] === "--help") { console.log("  --permission-prompts <target>\n  --settings <file-or-json>\n  --setting-sources <sources>\n  -r, --resume [value]\n  --session-id <uuid>\n  --input-format <format>\n  --replay-user-messages"); process.exit(0); }
 const at = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : null);
-const said = readFileSync(0, "utf8"); const system = readFileSync(at("--append-system-prompt-file"), "utf8");
+// 일하는 도중에도 말을 받는 턴: 한 줄에 말 하나. 입력이 닫혀야 끝난다. 아니면 예전처럼 한 번에 읽는다
+const live = args.includes("--replay-user-messages"); const inbox = []; let shut = false; let woke = () => {};
+if (live) createInterface({ input: process.stdin }).on("line", (l) => { inbox.push(JSON.parse(l)); woke(); }).on("close", () => { shut = true; woke(); });
+const nextLine = async () => { while (!inbox.length && !shut) await new Promise((r) => { woke = r; }); return inbox.shift(); };
+const replay = (m) => console.log(JSON.stringify({ type: "user", isReplay: true, uuid: m.uuid, message: m.message }));
+const said = live ? (await nextLine()).message.content[0].text : readFileSync(0, "utf8"); const system = readFileSync(at("--append-system-prompt-file"), "utf8");
 const server = JSON.parse(readFileSync(at("--mcp-config"), "utf8")).mcpServers.dalgrak;
 const projectId = process.env.FAKE_PROJECT; const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const background = system.includes("뒤에서 하는 일이다"); const brief = said.includes("# 지금 상황"); const text = said.split("# 사용자의 이번 말\n").at(-1);
@@ -29,12 +35,13 @@ out({ type: "system", subtype: "init", session_id: at("--session-id") ?? "s" });
 const slowWork = async (card) => {
   await tool("report_progress", { now: "모터 코드를 쓰는 중", plan: [{ label: "모터", status: "doing" }, { label: "확인", status: "todo" }] }).catch(() => {});
   const end = Date.now() + (card === "fw" ? work : Math.min(work, 6000)); let n = 0; const notes = ["코드를 채웠어요. ", "컴파일이 되는지 볼게요. ", "기다리는 동안 설명을 남길게요. "];
-  while (Date.now() < end) { await say(notes[n++ % 3], 10); await sleep(Math.min(3000, Math.max(0, end - Date.now()))); }
+  while (Date.now() < end) { while (inbox.length) { const m = inbox.shift(); replay(m); log("told", { text: m.message.content[0].text }); await say(`알겠어요, 바꿀게요: ${m.message.content[0].text.split("\n")[1]}. `, 10); } await say(notes[n++ % 3], 10); await sleep(Math.min(3000, Math.max(0, end - Date.now()))); }
   if (card) await tool("update_work_card", { cardId: card, by: card === "case" ? "me" : "hw", turn: "done", note: "다 했어요" });
   answer = ""; out({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_start" } });
   await say(card === "fw" ? "로봇 펌웨어를 다 썼어요. 보드를 USB로 연결하면 올릴 수 있어요." : card.startsWith("do-") ? "컴파일이 돼요. 보드 패키지를 새로 받았어요." : "바퀴 덮개를 손봤어요. 이제 출력할 수 있어요.", 5);
 };
-if (background) await slowWork((system + said).includes("cardId: fw") ? "fw" : (said + system).match(/do-[0-9a-f]{8}/)?.[0] ?? "case");
+if (system.includes("대장을 거치지 않고")) await say("왼쪽 모터부터 돌게 해 뒀어요. 핀은 그대로예요.");
+else if (background) await slowWork((system + said).includes("cardId: fw") ? "fw" : (said + system).match(/do-[0-9a-f]{8}/)?.[0] ?? "case");
 else {
   if (!brief) await tool("get_project", {});
   if (/펌웨어.*써/.test(text)) { if (brief) { await tool("update_work_card", { cardId: "fw", by: "chief", turn: "agent", start: true }); await say("HW 달그락에게 펌웨어를 맡겼어요. 그동안 다음 단계를 조립해 주세요."); } else await slowWork(null); }
@@ -45,3 +52,4 @@ else {
   else { await sleep(Number(process.env.FAKE_THINK_MS ?? 300)); await say(process.env.FAKE_ANSWER ?? "모터 선은 12cm로 잘라 주세요. 양 끝 피복은 5mm씩 벗겨요. 서보가 끝까지 돌 때 당기지 않게 2cm 여유를 둔 길이예요.", Number(process.env.FAKE_WORD_MS ?? 60)); }
 }
 log("end"); out({ type: "result", subtype: "success", is_error: false, result: answer, session_id: at("--session-id") ?? "s", permission_denials: [] });
+if (live) { while (!shut) await nextLine(); process.exit(0); }
