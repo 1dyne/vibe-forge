@@ -265,6 +265,7 @@ export default function ProjectWorkspace() {
   // 현장 구매하러 갈 날짜. 주문했다고 누를 때 함께 적는다
   /** 다 주문했어요를 눌렀는데 가게에서 직접 찾아야 하는 것이 남아 있을 때: 그 이름들을 보여 주고 한 번 더 묻는다 */
   const [orderAsk,setOrderAsk]=useState<string[]|null>(null);
+  const [haveAsk,setHaveAsk]=useState(false);
   const [visitDate,setVisitDate]=useState("");
   useEffect(()=>{if(!project){setVisitDate("");return;}try{setVisitDate(localStorage.getItem("forge-visit-"+project.id)??"");}catch{setVisitDate("");}},[project?.id]);
   const saveVisitDate=(date:string)=>{setVisitDate(date);if(project)try{localStorage.setItem("forge-visit-"+project.id,date);}catch{/* 저장소는 없어도 된다 */}};
@@ -304,6 +305,12 @@ export default function ProjectWorkspace() {
     setOrderAsk(null);
     setBusy("주문을 적고 있어요");
     try{for(const g of shopGroups(project))for(const l of g.lines.filter(x=>!x.ordered))for(const ref of l.refs?.length?l.refs:[undefined])await personPost("/board",{action:"delivery",label:deliveryLabel(l.name),...(ref&&ref.length<=16?{ref}:{}),status:"ordered",...(g.onsite&&visitDate?{expectedAt:visitDate}:{})});}
+    finally{setBusy("");}
+  }
+  // 이미 다 있어요: 살 것을 모두 손에 들고 있다. 주문을 거치지 않고 받은 것으로 적는다.
+  async function markHave() {
+    if(!project||busy)return;setHaveAsk(false);setBusy("받은 것을 적고 있어요");
+    try{for(const g of shopGroups(project))for(const l of g.lines.filter(x=>x.status!=="received"))for(const ref of l.refs?.length?l.refs:[undefined])await personPost("/board",{action:"delivery",label:deliveryLabel(l.name),...(ref&&ref.length<=16?{ref}:{}),status:"arrived"});}
     finally{setBusy("");}
   }
   // 다 받았어요: 주문해 둔 것을 한 번에 받은 것으로 적는다. 그 뒤에 만들기가 열린다.
@@ -504,7 +511,7 @@ export default function ProjectWorkspace() {
           {/* 수정안 확인: 어느 탭에 있든 맨 위에 한 장. '내 차례'가 여기로 닿는다 */}
           <ProposalCards project={project} busy={!!busy||!!helperLive} cost={costStatus} onProject={putProject} onApproved={(_title,follow)=>{if(connectorOnly&&follow)ask(APPROVED_TEXT);}} onTalk={title=>{setDraft({id:"talk-"+Date.now(),text:`「${title}」에서 바꾸고 싶은 것: `});setChatPick(true);}}/>
           {tab==="imagine"&&<>{/* 대장이 일하는 동안에는 '사람이 할 일' 카드를 띄우지 않는다: 그 턴이 스스로 풀 수 있고, 끝난 뒤 남은 것만 보인다 */}{!helperLive&&<AskCard project={project} busy={!!busy} onBoard={boardAction}/>}<ImagineSurface project={project} shape={shape} codeCost={turnCostLine(costStatus,"code")?.line} busy={!!busy||!!helperLive} onAsk={ask} onDetail={openDetail} onChange={text=>{setChatPick(true);setDraft({id:"change-"+Date.now(),text});}}/></>}
-          {tab==="prepare"&&<PrepareSurface project={project} started={workshop} shape={shape} codeCost={turnCostLine(costStatus,"code")?.line} visitDate={visitDate} onVisitDate={saveVisitDate} onBoard={boardAction} onReload={reloadProjects} onKit={body=>void personPost("/workflow",{action:"kit",...body})} onDetail={openDetail}/>}
+          {tab==="prepare"&&<PrepareSurface project={project} started={workshop} shape={shape} codeCost={turnCostLine(costStatus,"code")?.line} visitDate={visitDate} onVisitDate={saveVisitDate} onBoard={boardAction} onHave={()=>setHaveAsk(true)} onReload={reloadProjects} onKit={body=>void personPost("/workflow",{action:"kit",...body})} onDetail={openDetail}/>}
           {tab==="build"&&<BuildSurface project={project} started={workshop} busy={!!busy||!!helperLive} codeCost={turnCostLine(costStatus,"code")} onTalk={()=>setChatPick(true)} onAsk={ask} onDetail={openDetail} onProject={putProject} onBoard={boardAction} onJo={entry=>openJo(entry)} onBuilt={()=>runPrimary("built")}/>}
           {tab==="try"&&<TrySurface project={project} started={workshop} onProject={putProject}/>}
         </div>}
@@ -562,6 +569,14 @@ export default function ProjectWorkspace() {
       {myCount===0?<p className="muted calls-empty">확인할 것 없음</p>:myCalls.map(({project:p,calls})=><div key={p.id} className="workshop-group"><h3>{p.name}</h3><ul className="calls-list">{calls.map(call=><li key={call.id}><button onClick={()=>goCall(p,call)}><span><b>{call.label}</b></span><em>{TAB_NAME[call.tab]}</em><IconChevron/></button></li>)}</ul></div>)}
     </section></div>}
     {hub&&<AccountHub key={hub} initialTab={hub} project={project} hasAccount={viewer.kind==="user"} settings={{shortNames:preferences.shortNames,onToggleShortNames:toggleShortNames,onTutorial:()=>{setHub(null);setShowTutorial(true);},onProjectSettings:project?()=>{setHub(null);void openProfile();}:null,onDevConnect:project?()=>{setHub(null);setConnectTab("dev");}:null,projectName:project?.name??null}} onClose={()=>setHub(null)} onSaved={()=>{void fetch("/api/projects",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(b=>{if(b)setProjects(b.projects);}).catch(()=>{});}}/>}
+    {haveAsk&&project&&<div className="modal-backdrop" onClick={()=>setHaveAsk(false)}>
+      <section className="profile-modal delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="have-ask-title" onClick={e=>e.stopPropagation()}>
+        <header><h2 id="have-ask-title">부품 {shopGroups(project).flatMap(g=>g.lines).filter(l=>l.status!=="received").length}종</h2><button aria-label="닫기" onClick={()=>setHaveAsk(false)}>×</button></header>
+        <ul className="order-ask-list">{shopGroups(project).flatMap(g=>g.lines).filter(l=>l.status!=="received").map(l=><li key={l.key}>{l.name}{l.qty>1?` ${l.qty}개`:""}</li>)}</ul>
+        <p className="muted">모두 손에 있나요?</p>
+        <div className="delete-actions"><button onClick={()=>setHaveAsk(false)}>아직이에요</button><button className="strong" onClick={()=>void markHave()}>네, 다 있어요</button></div>
+      </section>
+    </div>}
     {orderAsk&&<div className="modal-backdrop" onClick={()=>setOrderAsk(null)}>
       <section className="profile-modal delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="order-ask-title" onClick={e=>e.stopPropagation()}>
         <header><h2 id="order-ask-title">상품을 못 찾은 것 {orderAsk.length}종</h2><button aria-label="닫기" onClick={()=>setOrderAsk(null)}>×</button></header>

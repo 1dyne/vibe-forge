@@ -618,3 +618,4 @@ tr.is-new{animation-name:new-flash-row}
 /* 설정의 로그아웃: 휴대폰에서 누를 수 있는 크기로 */
 .settings-logout button{min-height:44px;padding:0 16px}
 .order-ask-list{margin:8px 0;padding-left:18px;font-size:14px;line-height:1.7}.delete-actions .strong{background:var(--ink,#182321);color:#fff;border-color:transparent}
+.have-all{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:48px;margin-top:8px;border:1px solid var(--line,#d8e2df);border-radius:14px;background:#fff;color:inherit;font-size:15px;font-weight:600}
