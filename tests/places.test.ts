@@ -28,7 +28,7 @@ describe("자리 이름", () => {
     expect(leg(p).instances.map((i) => [i.id, i.label, i.settings.UNIT_ID])).toEqual([["1", LEG_PARTS[1], "1"], ["2", LEG_PARTS[0], "2"], ["3", LEG_PARTS[2], "3"], ["4", LEG_PARTS[3], "4"]]);
     expect(p.unitSetup!.leg.instances![0].label).toBe(LEG_PARTS[1]); expect(p.build!.artifacts[0].content).toContain(LEG_PARTS[0]);
     const v = ready(p), s = v.current!.step; expect(s.id).toBe("flash@leg#1"); expect(s.unit!.label).toBe("오른쪽 앞다리 센서 · 1번 · 모두 4대"); expect(s.unit!.no).toBe("1번"); expect(done.every((id) => p.buildGuide!.state.results[id]?.status === "done")).toBe(true);
-    expect(v.names!.find((f) => f.unitId === "leg")!.ask).toBe(false); expect([s.action, ...(s.lines ?? [])].join(" ")).toContain("'오른쪽 앞다리 센서' 보드만 꽂아요. 번호 1번은 저절로 들어가요"); expect(placeText(placeOf(p, "leg", "2")!)).toBe("왼쪽 앞다리 센서(2번)");
+    expect(v.names!.find((f) => f.unitId === "leg")!.ask).toBe(false); expect([s.action, ...(s.lines ?? [])].join(" ")).toContain("'오른쪽 앞다리 센서' 보드만 꽂고, 같은 카드에서 '올리기'를 눌러요. 번호 1번은 저절로 들어가요"); expect(placeText(placeOf(p, "leg", "2")!)).toBe("왼쪽 앞다리 센서(2번)");
     expect(nowBrief(p)).toContain("오른쪽 앞다리 센서 · 1번");
   });
   it("설정에 자리가 적혀 있으면 묻지 않고 쓴다. 이름표에 적힌 이름은 그것보다 먼저다", () => {

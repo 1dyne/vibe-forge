@@ -1861,8 +1861,8 @@ function deviceSteps(project: P, devices: DesignUnit[], jobs: PrintJob[], printW
 }
 /** 같은 장치 여러 대 가운데 i번째 것의 코드 올리기: 번호는 올리는 화면이 넣는다. 사람은 어느 보드를 꽂는지만 본다 */
 function numberFlash(s: GuideStep, unit: DesignUnit, i: number, place?: Place): void {
-  const named = !!place?.named && !!place.no, label = named ? place!.name : unit.instances[i]?.label ?? `${i + 1}번`, lines = s.lines ?? [s.action];
-  s.title = "코드 올리기"; s.lines = [...lines.slice(0, -1), `'${label}' 보드만 꽂아요. ${named ? `번호 ${place!.no}은` : `'${label}' 번호는`} 저절로 들어가요.`, lines.at(-1)!]; s.action = s.lines[0];
+  const named = !!place?.named && !!place.no, label = named ? place!.name : unit.instances[i]?.label ?? `${i + 1}번`, lines = s.lines ?? [s.action], auto = `${named ? `번호 ${place!.no}은` : `'${label}' 번호는`} 저절로 들어가요.`;
+  s.title = "코드 올리기"; s.lines = [...lines.slice(0, -1), ...(/같은 카드에서 '올리기'/.test(lines.at(-1)!) ? /* 이어서 여러 대를 올린다: 한 줄로 두어 카드가 바로 보이게 한다 */ [`'${label}' 보드만 꽂고, 같은 카드에서 '올리기'를 눌러요. ${auto}`] : [`'${label}' 보드만 꽂아요. ${auto}`, lines.at(-1)!])]; s.action = s.lines[0];
   s.mistake = `${label}만 꽂아요. 다른 것이 꽂혀 있으면 번호가 바뀌어요.`;
 }
 export const ORDER_NOTE: Record<BodyOrderCode, string> = {
