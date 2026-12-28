@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 // 모두 프로젝트 소유자만 한다.
 
 type Ctx = { params: Promise<{ id: string; uploadId: string }> };
-const MIME = { stl: "model/stl", "3mf": "model/3mf", step: "model/step" } as const;
+const MIME = { stl: "model/stl", "3mf": "model/3mf", step: "model/step", file: "application/octet-stream" } as const;
 function fail(error: unknown): Response { if (error instanceof UploadError) return NextResponse.json({ error: error.message }, { status: error.status }); throw error; }
 
 async function owned(request: NextRequest, context: Ctx): Promise<{ error: Response } | { project: LocalProject; uploadId: string }> {
@@ -66,10 +66,11 @@ async function handleGET(request: NextRequest, context: Ctx) {
     }
     const { upload, bytes } = await readUpload(found.project, found.uploadId);
     const fallback = upload.name.replace(/[^A-Za-z0-9._-]/g, "_");
+    // SVG·HTML·PDF도 이 출처에서 열리지 않게, 늘 첨부로 내보내고 내용의 종류를 짐작하지 못하게 한다
     return new Response(bytes as unknown as BodyInit, { headers: {
       "content-type": MIME[upload.format],
       "content-disposition": `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(upload.name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`,
-      "cache-control": "private, no-store", "x-content-type-options": "nosniff"
+      "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "sandbox; default-src 'none'"
     } });
   } catch (error) { return fail(error); }
 }

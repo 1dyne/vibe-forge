@@ -41,3 +41,20 @@
 .finish-routes button{min-height:36px;padding:0 14px;border-radius:9px;border:0;background:#2e6b5c;color:#fff;font-weight:600;cursor:pointer}.finish-routes button:disabled{background:#b9cbc4;cursor:default}
 .finish-brief{white-space:pre-wrap;font:13px/1.7 inherit;background:#f6f8f7;padding:12px;border-radius:9px}
 .room-team{display:block;margin:6px 0 2px 10px;font-size:11px;color:#7b8a84}
+
+/* 파일 (app/hand-files-view.tsx): 달그락이 만들어 넘긴 파일과 올린 파일 */
+.hand-files ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.hand-file{display:grid;gap:10px;min-width:0;padding:14px;border:1px solid var(--edge,var(--line));border-radius:14px;background:var(--card,#fff)}
+.hand-file header{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:start}
+.hand-file header b{font-size:15px;overflow-wrap:anywhere;line-height:1.4}
+.hand-pills{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;max-width:150px}
+.hand-file header small,.hand-file header p{grid-column:1/-1;margin:0}
+.hand-file small{color:var(--muted);font-size:12.5px}
+.hand-file p{margin:0 0 8px;font-size:13.5px;line-height:1.55;overflow-wrap:anywhere;word-break:keep-all}
+.hand-actions{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
+.hand-actions button,.hand-actions a{display:grid;place-items:center;min-height:44px;padding:0 12px;border:1px solid var(--edge,var(--line));border-radius:10px;background:var(--card,#fff);color:var(--ink);font-size:14px;font-weight:600;text-decoration:none;box-shadow:none}
+.hand-file details,.hand-file details[open]{margin:0;padding:0;border:0;background:none}
+.hand-file details summary{min-height:40px;display:flex;align-items:center;cursor:pointer;font-size:13.5px;color:var(--muted)}
+.hand-file details label{display:flex;align-items:center;gap:10px;font-size:13.5px}
+.hand-file details select{flex:1;min-width:0;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:#fff;font-size:14px}
+.hand-remove{margin-top:8px;min-height:44px;padding:0 14px;border:0;background:transparent;box-shadow:none;color:var(--muted);text-decoration:underline;text-underline-offset:3px;font-size:13.5px}

@@ -287,7 +287,8 @@ export function myWork(project: LocalProject, max = 8): MyWork {
   if (steps.size) made.push(`조립 ${steps.size}단계를 직접 하고 결과를 보냈어요`);
   const flashes = (project.firmware?.flashes ?? []).filter((f) => f.ok).length;
   if (flashes) made.push(`보드에 코드를 ${flashes}번 올렸어요`);
-  const uploads = (project.uploads ?? []).length;
+  const files = (project.uploads ?? []).filter((u) => u.by === "ai").length, uploads = (project.uploads ?? []).length - files;
+  if (files) made.push(`파일 ${files}개를 만들었어요`);
   if (uploads) made.push(`외형 파일 ${uploads}개를 올렸어요`);
 
   const checked: string[] = [];

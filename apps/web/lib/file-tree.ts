@@ -1,6 +1,7 @@
 import type { AgentId, ChatChannel, LocalProject } from "./project-types";
 import { workbenchDownloadUrl, workbenchItems, type WorkbenchItem } from "./workbench";
 import { AGENTS } from "./workflow";
+import { uploadDownloadUrl } from "./uploads/link";
 
 // 파일을 "누가 만든 · 무엇의 · 몇 번째 판"으로 모아 본다.
 //
@@ -81,6 +82,7 @@ const DOCUMENT_SUBJECT: Record<string, [AgentId, string]> = {
   "document:plan": ["chief", "설계도"],
   "document:reference": ["chief", "원작과 출처"],
   "document:uploads": ["me", "외형 파일"],
+  "document:files": ["chief", "파일 목록"],
   "document:bom": ["chief", "부품목록"],
   "document:tasks": ["chief", "작업목록"],
   "document:record": ["chief", "팀기록"],
@@ -227,5 +229,7 @@ export function fileNameIndex(project: LocalProject | null): Array<{ name: strin
   for (const version of buildFileTree(project).groups.flatMap((g) => g.subjects).flatMap((s) => s.versions)) {
     for (const name of [version.filename, version.displayName]) if (name.length >= 4 && !seen.has(name)) seen.set(name, { name, itemId: version.itemId, url: version.url });
   }
+  // 만들어 넘긴 파일과 올린 외형 파일도 이름을 누르면 내려받는다
+  for (const u of [...(project?.uploads ?? [])].reverse()) if (u.name.length >= 4 && !seen.has(u.name)) seen.set(u.name, { name: u.name, itemId: "document:files", url: uploadDownloadUrl(project!.id, u.id) });
   return [...seen.values()].sort((a, b) => b.name.length - a.name.length || a.name.localeCompare(b.name));
 }

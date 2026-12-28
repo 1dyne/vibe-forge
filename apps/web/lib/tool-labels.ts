@@ -71,6 +71,7 @@ export const TOOL_LABELS: Record<string, string> = {
   import_reference_build: "공개된 원작 들여오기",
   apply_reference_build: "원작을 설계에 넣고 검사하기",
   record_reference_decision: "원작과 다른 곳의 선택 적기",
+  put_project_file: "만든 파일 넘기기",
   list_shape_uploads: "올린 외형 파일 읽기",
   link_shape_upload: "외형 파일을 부위에 잇기",
   set_housing_options: "하우징 세 갈래 비교하기",
