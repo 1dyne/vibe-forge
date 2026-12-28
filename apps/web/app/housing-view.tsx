@@ -5,7 +5,8 @@ import { printToleranceOf, solidFiles } from "../lib/housing-make";
 import { bodyFiles } from "../lib/housing-body";
 import type { RegionMakeSummary } from "../lib/housing-solid";
 import { unfoldNet, UNFOLD_STYLE_LABEL } from "../lib/housing-unfold";
-import { FAB_ICON, FAB_LABEL, housingFiles } from "../lib/housing";
+import { housingFiles } from "../lib/housing";
+import { UNCHECKED, fabIcon, fabLabel, joinLabel, knownFab, purposeLabel } from "../lib/housing-words";
 import { workbenchDownloadUrl } from "../lib/workbench";
 import { fabricationBlockers, fabricationNext, readyMadeSteps, cutWork } from "../lib/housing-fit";
 import { MockupView } from "./artifact-views";
@@ -41,8 +42,8 @@ export function HousingView({ project }: { project: LocalProject }) {
   return <div className="housing-view">
     <div className="artifact-title"><span className="pill">하우징</span><h3>부위별 제작 방식</h3></div>
     <p>{h.summary}</p>
-    <MockupView blueprint={project.build?.blueprint ?? { title: project.name, board: "", supplyVoltage: 5, components: [], nets: [], enclosure: { widthMm: 60, depthMm: 40, heightMm: 30, wallMm: 2 }, firmware: { platform: "arduino", behavior: "", pinAssignments: [], loopSteps: [] }, assumptions: [], humanChecks: [] }} form={tinted} />
-    <ul className="housing-legend">{h.regions.map((r, i) => <li key={r.id}><span style={{ background: colorOf(i) }} />{FAB_ICON[r.method]} {r.name} · {FAB_LABEL[r.method]}</li>)}</ul>
+    <MockupView projectId={project.id} blueprint={project.build?.blueprint ?? { title: project.name, board: "", supplyVoltage: 5, components: [], nets: [], enclosure: { widthMm: 60, depthMm: 40, heightMm: 30, wallMm: 2 }, firmware: { platform: "arduino", behavior: "", pinAssignments: [], loopSteps: [] }, assumptions: [], humanChecks: [] }} form={tinted} />
+    <ul className="housing-legend">{h.regions.map((r, i) => <li key={r.id}><span style={{ background: colorOf(i) }} />{fabIcon(r.method)} {r.name} · {fabLabel(r.method)}</li>)}</ul>
     <p className="housing-meta">
       <span className="pill">{{ indoor: "실내", outdoor: "실외", both: "실내·실외" }[env.indoorOutdoor]}</span>
       {env.water !== "none" && <span className="pill unknown">물: {{ splash: "튀김", rain: "비", submerge: "잠김" }[env.water]}</span>}
@@ -57,13 +58,13 @@ export function HousingView({ project }: { project: LocalProject }) {
       const f = FEASIBLE[r.feasible];
       const mine = files.filter((x) => x.regionId === r.id);
       return <article className="housing-region" key={r.id} style={{ borderLeftColor: colorOf(i) }}>
-        <header><b>{FAB_ICON[r.method]} {r.name}</b><span>{FAB_LABEL[r.method]}</span><span className={`pill ${f[0]}`}>{f[1]}</span></header>
+        <header><b>{fabIcon(r.method)} {r.name}</b><span>{fabLabel(r.method)}</span><span className={`pill ${f[0]}`}>{f[1]}</span>{!knownFab(r.method) && <span className="pill unknown">{UNCHECKED}</span>}</header>
         <p>{r.role}. <span className="muted">{r.why}</span></p>
         <dl>
           <dt>재료</dt><dd>{r.material.name}{r.material.thicknessMm != null ? ` · ${r.material.thicknessMm}mm` : ""}{r.material.color ? ` · ${r.material.color}` : ""}{r.material.finish ? ` · ${r.material.finish}` : ""}</dd>
-          <dt>결합</dt><dd>{r.join.length ? r.join.map((j) => `${h.regions.find((x) => x.id === j.to)?.name ?? j.to}와 ${{ screw: "나사", heat_insert: "열 인서트", snap: "끼움", magnet: "자석", tape: "양면테이프", glue: "접착", slot: "홈 끼움", sew: "바느질", velcro: "벨크로" }[j.method]} (${j.detail})`).join(" / ") : "없음"}</dd>
+          <dt>결합</dt><dd>{r.join.length ? r.join.map((j) => `${h.regions.find((x) => x.id === j.to)?.name ?? j.to}와 ${joinLabel(j.method)} (${j.detail})`).join(" / ") : "없음"}</dd>
           <dt>공차</dt><dd>{r.toleranceMm == null ? "확인 필요" : `${r.toleranceMm}mm`}</dd>
-          {r.access && r.access.purpose !== "none" && <><dt>여는 곳</dt><dd>{{ battery: "배터리", charging: "충전", button: "버튼", debug: "디버그" }[r.access.purpose]} · {r.access.how}</dd></>}
+          {r.access && r.access.purpose !== "none" && <><dt>여는 곳</dt><dd>{purposeLabel(r.access.purpose)} · {r.access.how}</dd></>}
           <dt>비용·시간</dt><dd>{won(r.costKRW)} · {r.timeHours == null ? "?" : `${r.timeHours}시간`}</dd>
         </dl>
         <ol>{r.process.map((p, k) => <li key={k}>{p}</li>)}</ol>

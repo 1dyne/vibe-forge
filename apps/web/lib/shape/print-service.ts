@@ -79,6 +79,7 @@ export async function projectShape(project: LocalProject, /** 주면 조각마�
   for (const body of printed && !wholeByShape(project) ? record?.bodies ?? [] : []) {
     if (!body.printable) continue;
     if (body.shell.kind === "mesh") {
+      if (!body.shell.uploadId) continue; // 만든 조각의 값은 아래에서 조각마다 낸다
       try {
         const { upload, bytes } = await readUpload(project, body.shell.uploadId);
         const mesh = analyzeUpload(upload.name, new Uint8Array(bytes)).mesh;

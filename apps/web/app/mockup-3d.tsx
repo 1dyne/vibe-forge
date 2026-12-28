@@ -23,8 +23,8 @@ export type MockSolid = {
 export type MockBody = { url: string; modelHeightM: number; heightMm: number; fallback: MockSolid[] };
 /** 불러와 놓는 3D 모델(기본 제공 에셋). 좌표는 달그락 mm([왼쪽, 앞, 위]), 각도는 도 */
 export type MockModel = { urls: string[]; label: string; position: [number, number, number]; rotation: [number, number, number]; unitMm: number; sizeMm: [number, number, number]; opacity: number; keepColors: boolean; color?: string; pose?: Record<string, [number, number, number]>; highlight?: string[] };
-/** 사람이 올린 외형 파일(미리보기용 이진 STL, 파일 좌표 mm·z 위). origin(파일 좌표)을 바닥 가운데로, 파일의 −y를 앞으로 보고 position에 세운다 */
-export type MockMesh = { url: string; label: string; position: [number, number, number]; rotation: [number, number, number]; origin: [number, number, number]; scale: number; sizeMm: [number, number, number]; opacity: number; color: string };
+/** 사람이 올린 외형 파일(미리보기용 이진 STL, 파일 좌표 mm·z 위). origin(파일 좌표, auto면 감싸는 상자의 바닥 가운데)을 바닥 가운데로, 파일의 −y를 앞으로 보고 position에 세운다 */
+export type MockMesh = { url: string; label: string; position: [number, number, number]; rotation: [number, number, number]; origin: [number, number, number] | "auto"; scale: number; sizeMm: [number, number, number]; opacity: number; color: string };
 export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body, models, meshes, closeUp }: { solids: MockSolid[]; inside: boolean; zoom: number; resetKey: number; onFail: () => void; body?: MockBody; models?: MockModel[]; meshes?: MockMesh[]; /** 몸 전체가 아니라 물건(도형)에 가까이 다가가 본다: 몸에 찬 자리를 보일 때 */ closeUp?: boolean }) {
   const mount = useRef<HTMLDivElement>(null);
   const api = useRef<{ setInside: (v: boolean) => void; setZoom: (z: number) => void; reset: () => void } | null>(null);
@@ -224,11 +224,13 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
           if (disposed) return;
           const view = new DataView(buf); const count = buf.byteLength >= 84 ? view.getUint32(80, true) : 0;
           if (!count || 84 + count * 50 > buf.byteLength) throw new Error("mesh");
+          let from = m.origin === "auto" ? [0, 0, 0] : m.origin;
+          if (m.origin === "auto") { const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]; for (let t = 0; t < count; t++) for (let k = 0; k < 9; k++) { const v = view.getFloat32(84 + t * 50 + 12 + k * 4, true); lo[k % 3] = Math.min(lo[k % 3], v); hi[k % 3] = Math.max(hi[k % 3], v); } from = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]]; }
           const pos = new Float32Array(count * 9);
           for (let t = 0; t < count; t++) for (let k = 0; k < 3; k++) {
             const o = 84 + t * 50 + 12 + k * 12, i = t * 9 + k * 3;
             // 파일 (x, y, z) → 장면 (x, z, −y): 거울로 뒤집지 않는 돌림
-            pos[i] = (view.getFloat32(o, true) - m.origin[0]) * m.scale; pos[i + 1] = (view.getFloat32(o + 8, true) - m.origin[2]) * m.scale; pos[i + 2] = -(view.getFloat32(o + 4, true) - m.origin[1]) * m.scale;
+            pos[i] = (view.getFloat32(o, true) - from[0]) * m.scale; pos[i + 1] = (view.getFloat32(o + 8, true) - from[2]) * m.scale; pos[i + 2] = -(view.getFloat32(o + 4, true) - from[1]) * m.scale;
           }
           const geo = new three.BufferGeometry(); geo.setAttribute("position", new three.BufferAttribute(pos, 3)); geo.computeVertexNormals();
           disposables.push(geo);

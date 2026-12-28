@@ -4,10 +4,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { pageFirstWheel } from "../lib/scene-wheel";
 import type * as T from "three";
 import { liveDocument } from "../lib/live-concept";
+import { meshUrl } from "../lib/shape-mesh";
+import { toQuat, unitMesh } from "./unit-mesh";
 import { expand } from "../lib/mockup";
 import { checkShape, type FitCheck, type FitReport } from "../lib/shape/fit";
 import { PRINT_MODEL, durationText, gramsText, printTotals, shapePrintFacts, type BedFit, type PrintFact } from "../lib/shape/print-estimate";
-import { bodyHousingParts, layoutBodies, lidPartId, outerSize, type ItemKind, type ShapeBody, type ShapeRecord, type ShapeSource, type Vec3 } from "../lib/shape/record";
+import { bodyHousingParts, layoutBodies, lidPartId, outerSize, shellMesh, type ItemKind, type ShapeBody, type ShapeRecord, type ShapeSource, type Vec3 } from "../lib/shape/record";
 import css from "./mockup-view.module.css";
 
 // 목업 보기: 상상한 물건을 실제 치수로 돌려 보고, 얼마나 큰지와 뽑는 데 얼마나 걸리는지를 바로 안다.
@@ -18,6 +20,8 @@ import css from "./mockup-view.module.css";
 
 export type MockupViewProps = {
   /** 몸체마다 정한 필라멘트의 색 (lib/filament). 없으면 기본 색 */ looks?: Record<string, BodyLook>;
+  /** 있으면 파일로 된 몸체(올린 외형, 만든 조각)를 실제 모양으로 불러온다 */
+  projectId?: string;
   /** 외형 기록. 몸체마다 실제 치수와 안 부품 */
   record: ShapeRecord;
   /** 뽑아 받을 조각의 이름. 만들기가 부르는 이름과 같다(lib/housing-body.ts printPieces) */
@@ -77,8 +81,8 @@ const rangeText = (low: string, high: string) => {
 
 type SceneApi = { select: (ids: string[]) => void; setMode: (mode: Mode, amount: number) => void; setSpin: (on: boolean) => void; setReference: (on: boolean) => void; setTheme: (dark: boolean) => void };
 
-export function Stage({ record, failed, selected, mode, amount, spin, reference, refKind, dark, onFail, looks }: {
-  looks?: Record<string, BodyLook>;
+export function Stage({ record, projectId, failed, selected, mode, amount, spin, reference, refKind, dark, onFail, looks }: {
+  projectId?: string; looks?: Record<string, BodyLook>;
   record: ShapeRecord; failed: Set<string>; selected: string[]; mode: Mode; amount: number; spin: boolean; reference: boolean; refKind: "hand" | "body"; dark: boolean; onFail: () => void;
 }) {
   const mount = useRef<HTMLDivElement>(null);
@@ -163,6 +167,9 @@ export function Stage({ record, failed, selected, mode, amount, spin, reference,
         if (body.shell.kind === "mesh") {
           const m = new three.Mesh(keep(new three.BoxGeometry(sx, sz, sy)), shellMat);
           m.position.copy(toV(origin[0], origin[1], origin[2] + sz / 2)); group.add(m); edges(m, group);
+          // 파일로 된 몸체: 받으면 감싸는 상자를 실제 모양으로 바꾼다
+          const ref = shellMesh(body.shell), at = m.position, [w, d, h] = body.shell.size, turn = body.shell.rotation, outline = group.children.at(-1)!;
+          if (ref && projectId) unitMesh(three, meshUrl(projectId, ref)).then((geo) => { if (!geo) return; if (disposed) { geo.dispose(); return; } keep(geo); const real = new three.Mesh(geo, shellMat); real.scale.set(w, h, d); real.position.copy(at); if (turn) real.quaternion.copy(toQuat(three, turn)); group.add(real); group.remove(m); if (outline !== m) group.remove(outline); }).catch(() => { /* 받지 못하면 감싸는 상자로 남는다 */ });
         } else {
           for (const part of bodyHousingParts(body, origin)) {
             const isLid = part.id === lidPartId(body.id);
@@ -407,7 +414,7 @@ function useDark(theme: MockupViewProps["theme"]) {
 const BED_ICON: Record<BedFit, keyof typeof ICON> = { flat: "ok", turn: "turn", no: "no" };
 const BED_WORD: Record<BedFit, string> = { flat: "가능", turn: "눕혀서", no: "불가" };
 
-export function MockupView({ record, pieces, source = "record", fit, facts, ownBed, live, reference = "auto", theme = "auto", initialBodyId, className, looks }: MockupViewProps) {
+export function MockupView({ projectId, record, pieces, source = "record", fit, facts, ownBed, live, reference = "auto", theme = "auto", initialBodyId, className, looks }: MockupViewProps) {
   const dark = useDark(theme);
   const [pick, setPick] = useState<string | null>(initialBodyId ?? (record.bodies.length === 1 ? record.bodies[0].id : null));
   const [mode, setMode] = useState<Mode>("none");
@@ -442,7 +449,7 @@ export function MockupView({ record, pieces, source = "record", fit, facts, ownB
       {showLive && live
         ? <iframe className={css.live} title={live.title} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={doc} />
         : webgl
-          ? <Stage looks={looks} record={record} failed={failed} selected={selected} mode={mode} amount={amount} spin={spin} reference={refOn} refKind={refKind} dark={dark} onFail={() => setWebgl(false)} />
+          ? <Stage projectId={projectId} looks={looks} record={record} failed={failed} selected={selected} mode={mode} amount={amount} spin={spin} reference={refOn} refKind={refKind} dark={dark} onFail={() => setWebgl(false)} />
           : <p className={css.nogl}>3D 미지원 기기</p>}
 
       {record.bodies.length > 1 && !showLive && <div className={css.bodies} role="tablist" aria-label="몸체">
@@ -514,7 +521,7 @@ export function ProjectMockup({ projectId, revision, live, reference, theme, cla
   if (failed) return <p className={css.empty}>불러오지 못했어요</p>;
   if (!data) return <div className={css.empty} aria-busy="true" />;
   if (!data.record) return <p className={css.empty}>아직 모양이 없어요</p>;
-  return <MockupView record={data.record} source={data.source} fit={data.fit ?? undefined} facts={data.facts} ownBed={data.ownBed} live={live} reference={reference} theme={theme} className={className} />;
+  return <MockupView projectId={projectId} record={data.record} source={data.source} fit={data.fit ?? undefined} facts={data.facts} ownBed={data.ownBed} live={live} reference={reference} theme={theme} className={className} />;
 }
 
 export type { ShapeBody, ShapeRecord };

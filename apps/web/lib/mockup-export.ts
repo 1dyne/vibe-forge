@@ -1,9 +1,14 @@
 // 정밀 목업을 출력용 파일로 옮긴다: OpenSCAD·CadQuery 스크립트(글)와, 무엇을 뽑아야 하는지의 목록.
 // 실제 STL(구멍을 파낸 덩어리)은 서버에서만 만든다(mockup-stl.ts). 여기는 화면에서도 쓰므로 가볍게 둔다.
-import type { MockupPart, MockupSolid, MockupSpec } from "./mockup";
+import { turned } from "./housing-geom";
+import { solidCenter, type MockupPart, type MockupSolid, type MockupSpec } from "./mockup";
+
+type Drawn = Exclude<MockupSolid, { shape: "mesh" }>;
 
 const n = (v: number) => String(Math.round(v * 1000) / 1000);
 export const housingParts = (spec: MockupSpec): MockupPart[] => spec.parts.filter((p) => p.group === "housing");
+/** 도형으로 만드는 부위. 파일로 된 도형(만든 조각·올린 파일)은 제 파일을 뽑으니 뺀다 */
+export const drawnParts = (spec: MockupSpec): Array<Omit<MockupPart, "solids"> & { solids: Drawn[] }> => housingParts(spec).map((p) => ({ ...p, solids: p.solids.filter((s): s is Drawn => s.shape !== "mesh") })).filter((p) => p.solids.length);
 
 /** 속 빈 상자의 구멍을, 벽을 넉넉히 뚫는 상자(바닥 중심 기준)로 바꾼다 */
 export function openingBoxes(solid: Extract<MockupSolid, { shape: "hollowBox" }>): Array<{ size: [number, number, number]; at: [number, number, number] }> {
@@ -33,7 +38,11 @@ export function printNotes(spec: MockupSpec): string[] {
 
 // ── OpenSCAD ────────────────────────────────────────────────────────────────
 
-function scadSolid(s: MockupSolid): string {
+function scadSolid(s: Drawn): string {
+  if (!turned(s.turn)) return scadStraight(s);
+  const c = solidCenter(s); return `translate([${c.map(n).join(", ")}]) rotate([${s.turn!.map(n).join(", ")}]) translate([${c.map((v) => n(-v)).join(", ")}]) ${scadStraight(s)}`;
+}
+function scadStraight(s: Drawn): string {
   if (s.shape === "box") {
     const [x, y, z] = s.size; const [sx, sy] = s.rotate === 90 || s.rotate === 270 ? [y, x] : [x, y];
     return `rbox(${n(sx)}, ${n(sy)}, ${n(z)}, ${n(s.at[0])}, ${n(s.at[1])}, ${n(s.at[2])}, ${n(s.radius ?? 0)});`;
@@ -54,7 +63,7 @@ function scadSolid(s: MockupSolid): string {
 const ident = (id: string) => id.replace(/[^a-z0-9]/g, "_");
 
 export function mockupScad(spec: MockupSpec): string {
-  const parts = housingParts(spec);
+  const parts = drawnParts(spec);
   const modules = parts.map((p) => `// ${p.name}\nmodule part_${ident(p.id)}() {\n  difference() {\n    union() {\n${p.solids.map((s) => `      ${scadSolid(s).replace(/\n/g, "\n    ")}`).join("\n")}\n    }\n${(p.cuts ?? []).map((s) => `    ${scadSolid(s)}`).join("\n")}\n  }\n}`).join("\n\n");
   return `// ${spec.title} — 달그락 대장간 정밀 목업에서 만든 출력용 모델 (단위 mm)
 // 쓰는 법: OpenSCAD에서 열고, 아래 show 값을 뽑을 부위 이름으로 바꾼 뒤 F6(렌더) → F7(STL 내보내기).
@@ -76,7 +85,12 @@ ${parts.map((p) => `if (show == "all" || show == "${p.id}") part_${ident(p.id)}(
 
 // ── CadQuery ────────────────────────────────────────────────────────────────
 
-function cqSolid(s: MockupSolid): string {
+function cqSolid(s: Drawn): string {
+  if (!turned(s.turn)) return cqStraight(s);
+  const c = solidCenter(s), to = (k: number) => `(${c.map((v, i) => n(v + (i === k ? 1 : 0))).join(", ")})`;
+  return cqStraight(s) + s.turn!.map((d, k) => `.rotate((${c.map(n).join(", ")}), ${to(k)}, ${n(d)})`).join("");
+}
+function cqStraight(s: Drawn): string {
   if (s.shape === "box") {
     const [x, y, z] = s.size; const [sx, sy] = s.rotate === 90 || s.rotate === 270 ? [y, x] : [x, y];
     return `box(${n(sx)}, ${n(sy)}, ${n(z)}, ${n(s.at[0])}, ${n(s.at[1])}, ${n(s.at[2])}, ${n(s.radius ?? 0)})`;
@@ -92,7 +106,7 @@ function cqSolid(s: MockupSolid): string {
 }
 
 export function mockupCadQuery(spec: MockupSpec): string {
-  const parts = housingParts(spec);
+  const parts = drawnParts(spec);
   const body = parts.map((p) => {
     const [first, ...rest] = p.solids;
     const lines = [`# ${p.name}`, `${ident(p.id)} = ${cqSolid(first)}`, ...rest.map((s) => `${ident(p.id)} = ${ident(p.id)}.union(${cqSolid(s)})`), ...(p.cuts ?? []).map((s) => `${ident(p.id)} = ${ident(p.id)}.cut(${cqSolid(s)})`)];

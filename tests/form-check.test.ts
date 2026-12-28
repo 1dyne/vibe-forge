@@ -40,9 +40,12 @@ describe("완성품 형태 배치 검사", () => {
   it("부품 카드와 크기가 다르면 카드 치수를 알려주고, 가로·세로를 바꿔 적은 것은 같은 것으로 본다", () => {
     expect(codes([part("B1", [68.6, 53.4, 12], [0, 0, 2], { catalogId: "arduino-uno-r3", sizeBasis: "card" })])).toEqual([]);
     expect(codes([part("B1", [53.4, 68.6, 12], [0, 0, 2], { catalogId: "arduino-uno-r3", rotation: 90 })])).toEqual([]);
-    const wrong = checkProductForm({ shape, internals: [part("B1", [40, 30, 12], [0, 0, 2], { catalogId: "arduino-uno-r3" })] });
+    const wrong = checkProductForm({ shape, internals: [part("B1", [40, 30, 12], [0, 0, 2], { catalogId: "arduino-uno-r3", sizeBasis: "card" })] });
     expect(wrong[0]).toMatchObject({ severity: "blocked", code: "card_size" });
     expect(wrong[0].message).toContain("68.6×53.4");
+    // 손에 있는 부품을 잰 값은 카드보다 앞선다: 알리기만 한다
+    const own = checkProductForm({ shape, internals: [part("B1", [40, 30, 12], [0, 0, 2], { catalogId: "arduino-uno-r3", sizeBasis: "measured" })] });
+    expect(own).toHaveLength(1); expect(own[0]).toMatchObject({ severity: "warning", code: "card_size" }); expect(own[0].message).toContain("40×30×12mm로 설계해요");
   });
 
   it("근거 없는 크기와 모르는 카드는 확인할 것으로 남긴다", () => {

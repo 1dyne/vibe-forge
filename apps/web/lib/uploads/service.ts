@@ -226,12 +226,11 @@ export function useUploadAsForm(p: LocalProject, uploadId: string): ProductForm 
   if (!upload) throw new UploadError("올린 파일을 찾을 수 없어요.", 404);
   if (!upload.measure) throw new UploadError("이 파일은 치수를 재지 못해서 외형으로 쓸 수 없어요. STL로 내보내 올려 주세요.", 422);
   const [x, y, z] = upload.measure.sizeMm.map((v) => Math.max(1, Math.round(v * 10) / 10));
-  if (Math.max(x, y, z) > 400) throw new UploadError("바깥 치수가 400mm를 넘어 완성품 형태로 쓸 수 없어요.", 422);
   const now = new Date().toISOString();
   const before = p.productForm;
   const form: ProductForm = {
     ...(before ?? { summary: `올린 외형 파일(${upload.name})을 그대로 써요.`, answers: [{ question: "겉모양은 어떻게 정했나요?", answer: "따로 만든 외형 파일을 올려서 써요." }], features: [], internals: [], material: "올린 외형 파일의 권장 재료를 따라요" }),
-    shape: [{ name: `올린 외형 ${upload.name} (바깥 상자)`.slice(0, 60), primitive: "box", size: [x, y, z], position: [0, 0, 0] }],
+    shape: [{ name: `올린 외형 ${upload.name} (바깥 상자)`.slice(0, 60), primitive: "box", size: [x, y, z], position: [0, 0, 0], mesh: { from: "upload", id: upload.id } }],
     updatedAt: now
   };
   delete form.partsOnly;

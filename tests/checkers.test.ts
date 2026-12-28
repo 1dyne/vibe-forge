@@ -17,8 +17,8 @@ import { adoptFinding, report } from "../apps/web/lib/checkers/severity";
 import { circuitRuleChecks, wiringInput } from "../apps/web/lib/checkers/wiring";
 import { printInputs } from "../apps/web/lib/checkers/print";
 import { estimateNotes } from "../apps/web/lib/checkers/plain";
-import { guardDesign } from "../apps/web/lib/checkers/tool-hooks";
-import { ToolError } from "../apps/web/lib/tool-kit";
+import { designNote } from "../apps/web/lib/checkers/tool-hooks";
+import { designFixes } from "../apps/web/lib/design-fixes";
 import { findCard } from "../apps/web/lib/parts/catalog";
 import type { HousingPlan, LocalProject, ProductForm } from "../apps/web/lib/project-types";
 
@@ -138,40 +138,39 @@ describe("처음 설계(받침대를 보드 밑 슬롯에 끼움)", () => {
     expect(dc.tolerance!.findings.find((f) => f.ruleId === "fit-fails")!.text).toContain("받침대가 ATOMS3 Lite 밑에 들어가지 않아요");
   });
 
-  it("가정한 숫자 때문에 저장이 거절되지 않는다", () => {
+  it("가정한 숫자 때문에 꼭 고칠 것이 되지 않는다", () => {
     expect(dc.blocked).toBe(0);
-    expect(() => guardDesign(first, ["print", "tolerance"], "하우징 계획")).not.toThrow();
     expect(designChecksText(dc, ["print", "tolerance"])).toContain("이렇게 고쳐요");
   });
 });
 
-describe("출처가 있는 규칙의 blocked는 저장을 막는다", () => {
-  it("설계상 틈이 음수인 끼움(받침대가 0.5mm 더 높음) → 프린트 fit-clearance·공차 nominal-fails가 막는다", () => {
+describe("출처가 있는 규칙의 blocked는 저장한 뒤 고칠 곳에 남는다", () => {
+  it("설계상 틈이 음수인 끼움(받침대가 0.5mm 더 높음) → 프린트 fit-clearance·공차 nominal-fails가 잡는다", () => {
     const tooTall = samProject((plan) => { plan.regions.find((r) => r.id === "ped")!.join = [{ to: "body", method: "slot", detail: "끼움" }]; }, (form) => { form.shape[3]!.size = [15.5, 24, 7.3]; });
     const dc = designChecks(tooTall);
     expect(dc.print!.findings.find((f) => f.ruleId === "fit-clearance")).toMatchObject({ severity: "blocked", assumption: false });
     expect(dc.tolerance!.findings.find((f) => f.ruleId === "nominal-fails")).toMatchObject({ severity: "blocked", assumption: false });
-    expect(() => guardDesign(tooTall, ["print", "tolerance"], "하우징 계획")).toThrow(/받침대/);
+    expect(designFixes(tooTall).list.map((f) => f.text).join(" ")).toMatch(/받침대/);
   });
 
-  it("메이커스페이스 프린터(maxPrintMm)보다 큰 부위 → bed-size-exceeded로 거절", () => {
+  it("메이커스페이스 프린터(maxPrintMm)보다 큰 부위 → bed-size-exceeded", () => {
     const p = samProject();
     p.workflow!.profile.makerspaces = [{ id: "m1", name: "작은 프린터", where: "", printers: "", maxPrintMm: [60, 60, 60], url: "", note: "" }];
     const dc = designChecks(p);
     const bed = dc.print!.findings.find((f) => f.ruleId === "bed-size-exceeded");
     expect(bed).toMatchObject({ severity: "blocked", assumption: false, affected: ["body"] });
-    expect(() => guardDesign(p, ["print"], "하우징 계획")).toThrow(ToolError);
-    expect(() => guardDesign(p, ["print"], "하우징 계획")).toThrow(/이렇게 고쳐요/);
+    expect(designFixes(p).list.some((f) => f.id.startsWith("check-print:bed-size-exceeded") && f.fix)).toBe(true);
+    expect(designNote(p, ["print"])).toMatch(/꼭 고쳐 주세요[\s\S]*이렇게 고쳐요/);
   });
 });
 
 describe("출처가 생긴 규칙 (print-rule-check 0.3)", () => {
-  it("노즐을 알면, 정밀 목업의 0.3mm 벽은 한 겹(1.125×노즐)보다 얇아 저장을 막는다", () => {
+  it("노즐을 알면, 정밀 목업의 0.3mm 벽은 한 겹(1.125×노즐)보다 얇아 고칠 곳에 남는다", () => {
     const p = samProject((plan) => { plan.printer = { nozzleMm: 0.4 }; });
     p.preciseMockup = { title: "t", summary: "s", parts: [{ id: "body", name: "몸통", group: "housing", basis: "design", solids: [{ shape: "hollowBox", size: [88, 58, 21], at: [0, 0, 0], wall: 0.3, floor: 2 }] }] };
     const dc = designChecks(p);
     expect(dc.print!.findings.find((f) => f.ruleId === "wall-too-thin" && f.severity === "blocked")).toMatchObject({ assumption: false });
-    expect(() => guardDesign(p, ["print"], "정밀 목업")).toThrow(/정밀 목업을 저장하지 못했어요/);
+    expect(designFixes(p).list.some((f) => f.id.startsWith("check-print:wall-too-thin"))).toBe(true);
   });
   it("하우징 계획의 벽(1.2mm 이상만 저장됨)은 노즐 0.4mm에서 막히지 않는다", () => {
     const dc = designChecks(samProject((plan) => { plan.printer = { nozzleMm: 0.4 }; }));
@@ -334,7 +333,7 @@ describe("도구에 걸린 자리 (사만다 시드를 실제 도구로)", () =>
       if (call.tool === "set_project_scope") expect((await pressBuildStart(token, id)).status).toBe(200);
       texts[call.tool] = r.content[0].text;
     }
-    expect(texts.submit_circuit).toContain("설계 검사 (배선): 고쳐야 저장돼요 0 · 한 번 봐 주세요 1 · 확인하지 못했어요 3");
+    expect(texts.submit_circuit).toContain("설계 검사 (배선): 꼭 고쳐 주세요 0 · 한 번 봐 주세요 1 · 확인하지 못했어요 3");
     expect(texts.submit_circuit).toContain("U1.G7");
     expect(texts.submit_circuit).toContain("이렇게 고쳐요");
     expect(texts.submit_circuit).toContain("전원(충전기·어댑터·전지)이 줄 수 있는 최대 전류");
@@ -347,7 +346,7 @@ describe("도구에 걸린 자리 (사만다 시드를 실제 도구로)", () =>
     const dc = project.designChecks;
     expect(dc.blocked).toBe(0);
     expect(dc.wiring.findings.map((f: { ruleId: string }) => f.ruleId)).toEqual(["ground-via-gpio"]); // 규칙 id는 데이터에 남는다
-    expect(dc.summary).toMatch(/^고쳐야 저장돼요 0 · 한 번 봐 주세요 3 · 확인하지 못했어요 \d+$/); // 배선 1(G7) + 앞쪽 띠 핀 끼움 2
+    expect(dc.summary).toMatch(/^꼭 고쳐 주세요 0 · 한 번 봐 주세요 3 · 확인하지 못했어요 \d+$/); // 배선 1(G7) + 앞쪽 띠 핀 끼움 2
     expect(dc.print.askUser.map((a: { ask: string }) => a.ask)).toEqual(expect.arrayContaining(["프린터의 노즐 굵기와 층 높이", "프린터가 뽑을 수 있는 크기(가로·세로·높이)"]));
     expect(dc.wiring.skipped.length).toBe(3); // 2026-12-07: HX711 전류 값이 카드에 들어가 전원 핀 전류 검사가 돈다 (건너뜀 4 → 3)
     expect(dc.print.skipped.length).toBeGreaterThan(0);

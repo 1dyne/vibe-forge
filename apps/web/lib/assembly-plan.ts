@@ -1,4 +1,5 @@
 import { cutWork } from "./housing-fit";
+import { knownJoin } from "./housing-words";
 import { findCard } from "./parts/catalog";
 import { resolvePin } from "./parts/rules";
 import type { AssemblyGuide, BuildBlueprint, HousingPlan, JoinMethod, LocalProject } from "./project-types";
@@ -190,7 +191,8 @@ export function checkAssemblyPlan(guide: GuideLike, context: { /** 회로. 있�
         const planned = regions.flatMap((r) => r.join.map((j) => ({ a: r.id, b: j.to, method: j.method as string }))).filter((j) => pair(j.a, j.b) === pair(a.target, a.onto!) || (j.b === "internal" && (j.a === a.target || j.a === a.onto)));
         const exact = planned.filter((j) => pair(j.a, j.b) === pair(a.target, a.onto!));
         if (exact.length && !exact.some((j) => j.method === a.method))
-          add("join-differs-from-housing", METHOD_LABEL[a.method] ? "blocked" : "warning", n, [a.target, a.onto], `${n}단계에서는 "${a.target}"을(를) "${a.onto}"에 ${label(a.method)}(으)로 고정한다고 하는데, 하우징 계획에는 ${exact.map((j) => label(j.method)).join(" 또는 ")}(으)로 적혀 있어요. 둘 중 실제로 할 방법 하나로 맞춰 주세요(하우징을 고치려면 set_housing_plan).`, `단계: ${a.method} / 하우징: ${exact.map((j) => j.method).join(", ")}`);
+          // 단계나 하우징의 방법이 달그락이 모르는 것(경첩 등)이면 맞는지 견줄 수 없다: 막지 않고 알린다
+          add("join-differs-from-housing", METHOD_LABEL[a.method] && exact.every((j) => knownJoin(j.method)) ? "blocked" : "warning", n, [a.target, a.onto], `${n}단계에서는 "${a.target}"을(를) "${a.onto}"에 ${label(a.method)}(으)로 고정한다고 하는데, 하우징 계획에는 ${exact.map((j) => label(j.method)).join(" 또는 ")}(으)로 적혀 있어요. 둘 중 실제로 할 방법 하나로 맞춰 주세요(하우징을 고치려면 set_housing_plan).`, `단계: ${a.method} / 하우징: ${exact.map((j) => j.method).join(", ")}`);
         done.add(`${pair(a.target, a.onto)}|${a.method}`);
         for (const j of planned) if (j.method === a.method) done.add(`${pair(j.a, j.b)}|${j.method}`);
       }

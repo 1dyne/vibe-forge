@@ -9,7 +9,7 @@ import { provisionalReasons, stickerHtml } from "./provisional";
 import { contractHeader, contractMarkdown, pairContractMarkdown, contractTs } from "./contract";
 import { workflowFor } from "./workflow";
 import { FINISH_ROUTES } from "./tools/finish-labels";
-import { housingParts, mockupCadQuery, mockupScad } from "./mockup-export";
+import { drawnParts, mockupCadQuery, mockupScad } from "./mockup-export";
 import { qaMarkdown } from "./qa-markdown";
 import { scopeMarkdown } from "./scope-markdown";
 import { unitFiles } from "./units-linux";
@@ -87,9 +87,9 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
   const mockup = currentMockup(project);
   if (mockup) items.push({ id: "document:mockup", filename: `${stem}-정밀목업.json`, kind: "mockup", mimeType: "application/json; charset=utf-8", content: JSON.stringify(mockup, null, 2) });
   if (opts.files && gateOpen) for (const f of bodyItems(project)) items.push({ ...f, kind: "file" });
-  if (mockup && opts.files && gateOpen && !wholeByShape(project) && housingParts(mockup).length) {
+  if (mockup && opts.files && gateOpen && !wholeByShape(project) && drawnParts(mockup).length) {
     const spec = mockup;
-    for (const part of housingParts(spec)) items.push({ id: `mockup:${part.id}:stl`, filename: `${stem}-${part.name}-출력용.stl`, kind: "file", mimeType: "model/stl", content: JSON.stringify({ solids: part.solids, cuts: part.cuts ?? [] }), generate: { kind: "mockup-stl", partId: part.id } });
+    for (const part of drawnParts(spec)) items.push({ id: `mockup:${part.id}:stl`, filename: `${stem}-${part.name}-출력용.stl`, kind: "file", mimeType: "model/stl", content: JSON.stringify({ solids: part.solids, cuts: part.cuts ?? [] }), generate: { kind: "mockup-stl", partId: part.id } });
     items.push({ id: "mockup:scad", filename: `${stem}-하우징.scad`, kind: "file", mimeType: "text/plain; charset=utf-8", content: mockupScad(spec) }, { id: "mockup:cadquery", filename: `${stem}-하우징-cadquery.py`, kind: "file", mimeType: "text/plain; charset=utf-8", content: mockupCadQuery(spec) });
   }
   if (project.designFinish) {

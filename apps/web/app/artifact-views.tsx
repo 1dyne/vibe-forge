@@ -1,10 +1,12 @@
 "use client";
 import { checkProductForm, footprint, placementReadback } from "../lib/form-check";
 import { useMemo, useRef, useState } from "react";
-import type { BuildBlueprint, LocalProject, ProductForm } from "../lib/project-types";
+import type { BuildBlueprint, LocalProject, ProductForm, ShapePart } from "../lib/project-types";
+import { freeShape, shapeBox, turnPoint } from "../lib/housing-geom";
+import { meshUrl } from "../lib/shape-mesh";
 import { AGENTS, agentName, workflowFor } from "../lib/workflow";
 import { CircuitPartsView } from "./circuit-parts";
-import Mockup3D, { type MockSolid } from "./mockup-3d";
+import Mockup3D, { type MockMesh, type MockSolid } from "./mockup-3d";
 import { IconUndo } from "./icons";
 
 export function CircuitView({ blueprint, plain = false }: { blueprint: BuildBlueprint; plain?: boolean }) {
@@ -49,13 +51,13 @@ function NetDiagram({ blueprint }: { blueprint: BuildBlueprint }) {
 
 type Point = [number, number, number];
 // 완성품 미리보기에 들어갈 도형 목록 (3D와 SVG가 같은 치수를 쓴다)
-export function mockSolids(blueprint: BuildBlueprint, form?: ProductForm): MockSolid[] {
+export function mockSolids(blueprint: BuildBlueprint, form?: ProductForm, /** 파일로 된 도형은 따로 그린다(mockMeshes) */ meshed = false): MockSolid[] {
   const out: MockSolid[] = [];
   const palette = ["#94D2C9", "#b7d7cf", "#e9e3cf", "#d9b8c4", "#a9b7d9", "#424b48"];
   const shape = form?.shape ?? blueprint.shape ?? [];
   // 임시(부품만): 하우징을 아직 안 정해서 껍데기 없이 안 부품만 그린다
   if (shape.length || form?.partsOnly) {
-    shape.forEach((p, i) => out.push({ primitive: p.primitive, size: p.size, base: p.position, color: p.color ?? palette[i % palette.length], role: "shell", label: p.name }));
+    shape.forEach((p, i) => { if (!(meshed && p.mesh)) out.push({ ...(p.rotation ? { rotation: p.rotation } : {}), primitive: p.primitive, size: p.size, base: p.position, color: p.color ?? palette[i % palette.length], role: "shell", label: p.name }); });
     const featureColor = { screen: "#1f2a2e", camera: "#111111", button: "#e0a43a", speaker: "#59636a", mic: "#59636a", port: "#7a7f84", light: "#f3d36b", other: "#8a8f94" } as const;
     for (const f of form?.features ?? []) {
       const [a, b] = f.size; const t = 1.5;
@@ -79,17 +81,26 @@ export function mockSolids(blueprint: BuildBlueprint, form?: ProductForm): MockS
   return out;
 }
 
-export function MockupView({ blueprint, form }: { blueprint: BuildBlueprint; form?: ProductForm }) {
+/** 파일로 된 도형(만든 조각, 올린 외형 파일): 파일을 받아 그 자리에 세운다. 돌림은 도형의 가운데가 축이라, 바닥 가운데가 갈 자리를 셈한다 */
+export function mockMeshes(shape: ShapePart[], projectId: string): MockMesh[] {
+  return shape.flatMap((s) => {
+    if (!s.mesh) return []; const [x, y, z] = s.position, turn = s.rotation ?? [0, 0, 0];
+    return [{ url: meshUrl(projectId, s.mesh), label: s.name, position: turnPoint([x, y, z], turn, [x, y, z + s.size[2] / 2]), rotation: turn, origin: "auto" as const, scale: 1, sizeMm: s.size, opacity: 1, color: s.color ?? "#94D2C9" }];
+  });
+}
+
+export function MockupView({ blueprint, form, projectId }: { blueprint: BuildBlueprint; form?: ProductForm; projectId?: string }) {
   const [webgl, setWebgl] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [inside, setInside] = useState(false);
   const [resetKey, setResetKey] = useState(0);
-  const solids = useMemo(() => mockSolids(blueprint, form), [blueprint, form]);
+  const solids = useMemo(() => mockSolids(blueprint, form, !!projectId), [blueprint, form, projectId]);
+  const meshes = useMemo(() => (projectId ? mockMeshes(form?.shape ?? blueprint.shape ?? [], projectId) : []), [blueprint, form, projectId]);
   const { widthMm: w, depthMm: d, heightMm: h, wallMm: wall } = blueprint.enclosure;
   if (!webgl) return <MockupSvg blueprint={blueprint} form={form} />;
   return <div className="mockup-view">
     <div className="view-toolbar"><span>{form?.partsOnly ? "부품 배치만 보기 · 하우징은 아직 안 정했어요" : `${form ? "완성품 미리보기" : (blueprint.sizeUnknown ? "크기 미정" : `${w} × ${d} × ${h} mm`)} · 벽 ${wall}mm`}</span>{!form?.partsOnly && <button aria-pressed={inside} onClick={() => setInside(!inside)}>{inside ? "겉모습 보기" : "속 보기"}</button>}<button onClick={() => { setZoom(1); setResetKey((k) => k + 1); }}>시점 초기화</button></div>
-    <Mockup3D solids={solids} inside={inside} zoom={zoom} resetKey={resetKey} onFail={() => setWebgl(false)} />
+    <Mockup3D solids={solids} meshes={inside ? meshes.map((m) => ({ ...m, opacity: 0.25 })) : meshes} inside={inside} zoom={zoom} resetKey={resetKey} onFail={() => setWebgl(false)} />
     <div className="mockup3d-hint">드래그로 돌려보기 · 부품을 누르면 이름이 나와요</div>
     <label className="zoom-slider">확대 <input aria-label="3D 확대" type="range" min=".5" max="1.8" step=".05" value={zoom} onChange={(e)=>setZoom(Number(e.target.value))}/></label>
     {form && <FormFindings form={form}/>}{form && <div className="product-notes"><p>{form.summary}</p><p><b>재질·마감</b> {form.material}</p>{form.features.length > 0 && <p><b>겉에 보이는 것</b> {form.features.map((f) => f.name).join(" · ")}</p>}{form.internals.length > 0 && <p><b>안에 들어가는 부품</b> {form.internals.map((i) => `${i.label} ${i.size.join("×")}mm`).join(" · ")}</p>}<details><summary>형태를 정한 질문과 답</summary>{form.answers.map((a, i) => <p key={i}><b>{a.question}</b><br/>{a.answer}</p>)}</details></div>}
@@ -132,6 +143,7 @@ function MockupSvg({ blueprint, form }: { blueprint: BuildBlueprint; form?: Prod
       shape.forEach((part, index) => {
         const fill = part.color ?? palette[index % palette.length];
         const [sx, sy, sz] = part.size; const [px, py, pz] = part.position;
+        if (freeShape(part)) { const b = shapeBox(part); box(b.min[0], b.min[1], b.min[2], b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2], fill, part.name, shell); return; }
         if (part.primitive === "box") { box(px - sx / 2, py - sy / 2, pz, sx, sy, sz, fill, part.name, shell); return; }
         const seg = 16;
         if (part.primitive === "sphere") {

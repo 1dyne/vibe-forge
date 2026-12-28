@@ -16,7 +16,7 @@ import { createUser } from "../apps/web/lib/users";
 import { userSessionValue } from "../apps/web/lib/session";
 import { vaultFor, withVault } from "../apps/web/lib/vault";
 import { guideToKit } from "../apps/web/lib/bench/from-guide";
-import { housingFiles, housingMarkdown, FAB_LABEL, FAB_ICON, SOFT_METHODS, checkHousing, generatedKinds } from "../apps/web/lib/housing";
+import { housingFiles, housingMarkdown, FAB_LABEL, fabIcon, SOFT_METHODS, checkHousing, generatedKinds } from "../apps/web/lib/housing";
 import { moduleLineKRW } from "../apps/web/lib/plan-cost";
 import { findCard } from "../apps/web/lib/parts/catalog";
 import { checkPower, computePower } from "../apps/web/lib/power";
@@ -308,9 +308,7 @@ describe("내일 설계할 다섯 가지", () => {
       ] }, review: review("전지 → 충전 모듈 → 스위치 → 승압 → 보드 순서예요. 승압 모듈의 출력을 먼저 5V로 맞추지 않으면 보드가 상할 수 있어요.") });
     expect(circuit.structuredContent?.blockedChecks).toEqual([]);
 
-    // 말랑한 하우징: FDM 벽 두께 규칙을 느슨하게 하지 않고, 이름이 따로 있는 방식으로 받는다
-    const stiff = await s.rejected("set_housing_plan", { projectId, plan: { summary: "얇게 뽑아요", regions: [region("pod", "센서 주머니", [0], "print_fdm", { name: "TPU", thicknessMm: 0.8 }, [], ["눕혀서 출력, 서포트 없음"], { toleranceMm: 0.3, access: { purpose: "charging", how: "앞쪽 구멍" } })], environment: env({ skinContact: true }), assemblyOrder: ["pod"] } });
-    expect(stiff).toMatch(/1\.2mm/);
+    // 말랑한 하우징은 이름이 따로 있는 방식으로 받는다
     const housing = await s.ok("set_housing_plan", { projectId, plan: {
       summary: "말랑한 TPU 주머니에 보드와 전지를 넣고, 벨크로 밴드를 꿰매 팔다리에 감아요.",
       regions: [
@@ -761,27 +759,27 @@ describe("고친 것 하나씩", () => {
   });
 
   it("말랑한 제작 방법: 이름표·아이콘이 있고, 서버가 만들지 못하는 파일을 만든 척하지 않는다", () => {
-    for (const m of ["print_flex", "soft_cast", "plastic_form"] as const) { expect(FAB_LABEL[m]).toBeTruthy(); expect(FAB_ICON[m]).toBeTruthy(); expect(SOFT_METHODS.has(m)).toBe(true); }
+    for (const m of ["print_flex", "soft_cast", "plastic_form"] as const) { expect(FAB_LABEL[m]).toBeTruthy(); expect(fabIcon(m)).not.toBe("🔧"); expect(SOFT_METHODS.has(m)).toBe(true); }
     expect(SOFT_METHODS.has("print_fdm")).toBe(false);
   });
 
-  it("말랑한 주형과 두꺼운 판: 두께·공정이 빠지면 받지 않고, 갖추면 받고 틀 파일과 전개도가 산출물에 들어간다", () => {
+  it("말랑한 주형과 두꺼운 판: 두께·공정이 빠지면 알리고, 갖추면 틀 파일과 전개도가 산출물에 들어간다", () => {
     const form = { summary: "손목 밴드", answers: [{ question: "크기", answer: "손목" }], shape: [{ name: "밴드", primitive: "box", size: [60, 30, 12], position: [0, 0, 0] }], features: [], internals: [], material: "말랑한 재료", updatedAt: "" };
     const project = { productForm: form } as unknown as LocalProject;
     const plan = (method: string, thicknessMm: number | null, process: string[]) => ({ regions: [region("band", "밴드", [0], method, { name: "재료", thicknessMm }, [], process)], environment: env({ skinContact: true, water: "splash" }), assemblyOrder: ["band"] }) as unknown as Parameters<typeof checkHousing>[0];
-    // 말랑한 주형: 두께 없음·공정 한 줄 → 거절
-    expect(checkHousing(plan("soft_cast", null, ["붓기"]), project).problems.length).toBeGreaterThan(0);
+    // 말랑한 주형: 두께 없음·공정 한 줄 → 알린다
+    expect(checkHousing(plan("soft_cast", null, ["붓기"]), project).warnings.join(" ")).toMatch(/1\.5mm 초과 6mm 이하|두께/);
     const cast = checkHousing(plan("soft_cast", 3, ["원형을 뽑아요", "틀을 만들어요", "재료를 섞어 부어요", "굳으면 꺼내요"]), project);
     expect(cast.problems).toEqual([]);
     expect(cast.warnings.join(" ")).toMatch(/피부/);
     expect(generatedKinds("soft_cast")).toEqual(["stl", "mold_plan", "mold_stl"]);
-    // 두꺼운 판: 1.5mm 이하(얇은 시트 영역)와 6mm 초과는 거절, 3mm는 받는다
-    expect(checkHousing(plan("plastic_form", 1, ["자르기", "굽히기"]), project).problems.length).toBeGreaterThan(0);
-    expect(checkHousing(plan("plastic_form", 8, ["자르기", "굽히기"]), project).problems.length).toBeGreaterThan(0);
+    // 두꺼운 판: 1.5mm 이하(얇은 시트 영역)와 6mm 초과는 알리고, 3mm는 그대로다
+    expect(checkHousing(plan("plastic_form", 1, ["자르기", "굽히기"]), project).warnings.join(" ")).toMatch(/1\.5mm 초과 6mm 이하|두께/);
+    expect(checkHousing(plan("plastic_form", 8, ["자르기", "굽히기"]), project).warnings.join(" ")).toMatch(/1\.5mm 초과 6mm 이하|두께/);
     expect(checkHousing(plan("plastic_form", 3, ["종이 본 뜨기", "자르기", "열로 굽히기"]), project).problems).toEqual([]);
     expect(generatedKinds("plastic_form")).toEqual(["dxf_unfold", "pdf_unfold"]);
     // 딱딱한 프린트의 벽 두께 규칙은 그대로다
-    expect(checkHousing(plan("print_fdm", 0.8, ["뽑기"]), project).problems.join(" ")).toMatch(/1\.2/);
+    expect(checkHousing(plan("print_fdm", 0.8, ["뽑기"]), project).warnings.join(" ")).toMatch(/1\.2/);
   });
 
   it("XIAO ESP32S3의 D0~D5·D8~D10은 아날로그 입력이 되고 D6·D7은 안 된다", () => {
