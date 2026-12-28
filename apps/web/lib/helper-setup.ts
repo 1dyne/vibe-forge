@@ -5,7 +5,8 @@
 // 터미널이 더 짧은 길이다. 맥용 파일(setupCommandZip)도 내주지만 도움말 안의 두 번째 길로만 둔다.
 // 애플 서명(Developer ID)이 생기면 맥도 파일이 첫 길이 된다.
 //
-// 설치가 끝나면 연결 앱은 창 없이 뒤에서 켜지고, 컴퓨터를 켤 때마다 함께 켜진다(dalgrak-helper의 autostart).
+// 설치가 끝나면 연결 앱은 창 없이 뒤에서 켜진다. 꺼져 있으면 화면의 '켜기'(app/helper-power.tsx)로 다시 켠다.
+// 컴퓨터를 켤 때 함께 켜기는 마법사의 끝에서 사람이 고른다(공용 컴퓨터에서 저절로 켜지면 안 된다).
 // 그래서 마법사의 끝은 "창을 닫지 마세요"가 아니라 "이제 잊어도 돼요"다.
 
 export type SetupOs = "windows" | "mac";
@@ -15,6 +16,13 @@ export const HELPER_INSTALL: Record<SetupOs, string> = {
   mac: "curl -fsSL https://raw.githubusercontent.com/1dyne/dalgrak-helper/main/install/install.sh | bash",
   windows: 'powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/1dyne/dalgrak-helper/main/install/install.ps1 | iex"'
 };
+
+/** 깔려 있는 연결 앱을 켜는 주소. 설치할 때 등록된다. 여는 것 말고는 아무 뜻도 싣지 않는다(연결 앱도 읽지 않는다) */
+export const HELPER_URL = "dalgrak://start";
+/** 켜기를 누르고 이만큼 소식이 없으면 바로가기와 설치를 알려 준다 */
+export const START_HINT_MS = 12_000;
+/** 화면에서 켤 수 있는 연결 앱인가 (주소를 등록하는 0.7.0부터). 버전을 모르면 한번 해 본다 */
+export const canStartFromWeb = (version: string | null | undefined): boolean => { const m = /^(\d+)\.(\d+)\./.exec(version ?? ""); return !m || Number(m[1]) > 0 || Number(m[2]) >= 7; };
 
 export const SETUP_FILE_NAME = "dalgrak-setup.bat";
 export const SETUP_FILE_URL = "/api/helper/setup-file";
@@ -50,8 +58,10 @@ export const SETUP_STEPS: SetupStep[] = ["get", "run", "login", "ai", "done"];
  * - 연결 앱은 켜졌는데 AI 로그인이 남았다(link가 login) → AI 로그인
  * - 마법사를 연 뒤에 연결 앱이 달그락에 로그인했다(linkedAt이 바뀌었다) → 남은 것은 AI 로그인
  * link를 알리지 않는 옛 서버 응답은 online만 본다.
+ * replacing: 켜져 있는 옛 연결 앱을 새것으로 바꾸는 중이면 그 버전. 그 버전이 보이는 동안은 아직 바뀌지 않은 것이다.
  */
-export function advance(step: SetupStep, seen: { online: boolean; linkedAt: string | null; link?: string | null }, linkedBefore: string | null): SetupStep {
+export function advance(step: SetupStep, seen: { online: boolean; linkedAt: string | null; link?: string | null; version?: string | null }, linkedBefore: string | null, replacing: string | null = null): SetupStep {
+  if (replacing && (!seen.online || seen.version === replacing)) return step;
   if (seen.link === "login") return "ai";
   if (seen.online) return "done";
   if (seen.linkedAt && seen.linkedAt !== linkedBefore && SETUP_STEPS.indexOf(step) < SETUP_STEPS.indexOf("ai")) return "ai";

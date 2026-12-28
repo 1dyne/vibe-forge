@@ -10,7 +10,8 @@
 //   4. Claude 로그인이 풀리면 "로그인 필요", 다시 로그인하면 "연결됨"
 //   5. 웹 서버가 꺼졌다 켜져도 연결 앱이 스스로 다시 잇는다 (WEB_CMD를 줬을 때)
 //   6. 새 버전이 나오면 "업데이트 중"을 거쳐 새 버전으로 "연결됨" (설치 폴더 모양으로 복사해 돌린다)
-//   7. stop 으로 꺼지고, 오래 소식이 없으면 "꺼짐"은 단위 테스트(tests/helper-link.test.ts)가 본다
+//   7. 화면에서 누른 부탁(함께 켜기는 하지 않는다: 이 컴퓨터의 시작 폴더를 건드리지 않게)과 코딩 권한의 허락 카드
+//   8. 화면에서 끄면 바로 "꺼짐"이고, launch로 다시 켜면 "연결됨"이다
 //
 // 쓰는 법: 개발 서버를 APP_MODE=mock, APP_PASSWORD와 함께 띄우고
 //   node tests/e2e/terminal-path.e2e.mjs http://localhost:3187 <APP_PASSWORD> <dalgrak-helper 저장소 폴더>
@@ -88,16 +89,18 @@ echo '{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_
 echo '{"type":"result","subtype":"success","is_error":false,"result":"안녕하세요. 가짜 Claude예요.","session_id":"s","permission_denials":[]}'
 `); chmodSync(fakeClaude, 0o755);
 
+// 연결 앱은 공식 저장소에서만 새 버전을 받는다. 이름은 그대로 두고 받는 곳만 이 컴퓨터의 작은 서버로 돌린다
+const OFFICIAL = "1dyne/dalgrak-helper";
 // 새 버전을 내주는 작은 서버(GitHub 자리). 처음에는 지금 버전을 말한다
 let offered = currentVersion; let tarball = null;
 const updates = createServer((request, response) => {
-  if (request.url === "/o/r/main/package.json") return response.end(JSON.stringify({ version: offered }));
-  if (request.url === "/o/r/tar.gz/main" && tarball) return response.end(readFileSync(tarball));
+  if (request.url === `/${OFFICIAL}/main/package.json`) return response.end(JSON.stringify({ version: offered }));
+  if (request.url === `/${OFFICIAL}/tar.gz/main` && tarball) return response.end(readFileSync(tarball));
   response.writeHead(404).end();
 });
 await new Promise((resolve) => updates.listen(0, "127.0.0.1", resolve));
 const updateBase = `http://127.0.0.1:${updates.address().port}`;
-writeFileSync(join(root, "install.json"), JSON.stringify({ repo: "o/r", ref: "main" }));
+writeFileSync(join(root, "install.json"), JSON.stringify({ repo: OFFICIAL, ref: "main" }));
 
 const env = { ...process.env, DALGRAK_HELPER_HOME: home, DALGRAK_SERVER: base, DALGRAK_KEYCHAIN: "off", DALGRAK_CLAUDE_BIN: fakeClaude, DALGRAK_BACKGROUND: "1", DALGRAK_COMPILE: "off", DALGRAK_UPDATE_RAW: updateBase, DALGRAK_UPDATE_CODELOAD: updateBase, NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost" };
 const helper = (...args) => execFileSync(process.execPath, [bin, ...args], { env: { ...env, DALGRAK_BACKGROUND: "" }, encoding: "utf8" });
@@ -213,11 +216,30 @@ try {
     must(a6.events.at(-1)?.type === "done", "새 버전에서도 답이 온다");
   } else log("건너뜀: 6. 새 버전으로 바꾸기 (SKIP_UPDATE=1)");
 
-  // 7. 끄기
-  must(/껐어요/.test(helper("stop")), "7. stop으로 끈다");
-  await sleep(1500);
+  // 7. 화면에서 코딩 권한을 켠다: 부탁만으로는 켜지지 않고, 허락 카드에 답해야 켜진다
+  const control = (body, headers = web) => fetch(`${base}/api/helper/control`, { method: "POST", headers, body: JSON.stringify(body) });
+  must((await control({ do: "wish", kind: "coding_on" }, { "content-type": "application/json", origin: base, authorization: `Bearer ${tokens.access_token}` })).status === 401, "7. 연결 앱의 증표로는 부탁할 수 없다");
+  must((await control({ do: "wish", kind: "coding_on" })).ok, "로그인한 화면에서는 부탁할 수 있다");
+  let ask = null;
+  for (let i = 0; i < 40 && !ask; i++) { ask = (await (await fetch(`${base}/api/helper/asks`, { headers: web })).json()).asks[0]; await sleep(250); }
+  must(ask?.kind === "coding", "허락 카드가 뜬다");
+  must((await status()).coding !== "on", "허락하기 전에는 켜지지 않는다");
+  await fetch(`${base}/api/helper/asks/${ask.id}`, { method: "POST", headers: web, body: JSON.stringify({ answer: "once" }) });
+  let coding = null; const asked = Date.now();
+  for (let i = 0; i < 40 && coding !== "on"; i++) { coding = (await status()).coding; await sleep(300); }
+  must(coding === "on", `허락하면 켜지고 화면에 바로 보인다 (${((Date.now() - asked) / 1000).toFixed(1)}초)`);
+
+  // 8. 화면에서 끄고, 다시 켠다
+  const old = run().pid;
+  await control({ do: "wish", kind: "stop" });
+  await until("off", 15_000, "8. 화면에서 끄면 기다리지 않고 바로 꺼짐");
+  for (let i = 0; i < 20; i++) { try { process.kill(old, 0); await sleep(300); } catch { break; } }
   must(/꺼져 있어요/.test(helper("status")), "status가 '꺼져 있어요'를 보인다");
-  await until("reconnecting", 70_000, "7. 끈 직후 화면은 다시 연결 중(5분 뒤에는 꺼짐: 단위 테스트가 본다)");
+  helper("launch", "--quiet");
+  await until("connected", 30_000, "8. 창 없이 켜면(화면의 '켜기'가 하는 일) 다시 연결됨");
+  const pid = run().pid; helper("launch", "--quiet");
+  must(run().pid === pid, "또 켜도 하나뿐이다");
+  must(/껐어요/.test(helper("stop")), "stop으로 끈다");
   log("모두 통과");
 } catch (error) {
   console.error(String(error?.message ?? error));

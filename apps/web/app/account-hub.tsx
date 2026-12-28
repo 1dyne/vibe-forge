@@ -12,6 +12,8 @@ import { HELPER_COMMAND, HELPER_REPO_URL } from "./helper-composer";
 import { HELPER_INSTALL } from "../lib/helper-setup";
 import TerminalHelp from "./terminal-help";
 import HelperLinkChip from "./helper-link-chip";
+import { AiLogin, AutostartChoice, CodingSwitch, ComputerPick, StopButton, TakeoverNote, type HelperPlace } from "./helper-computer";
+import { HELPER_CHANGED_EVENT } from "./helper-power";
 import type { HelperLink } from "../lib/helper-link";
 import MakerspaceList from "./makerspace-list";
 import OwnedPartsField from "./owned-parts-field";
@@ -47,7 +49,7 @@ function Copy({ value, label = "복사" }: { value: string; label?: string }) {
 }
 
 function AiTab({ project }: { project: LocalProject | null }) {
-  const [helper, setHelper] = useState<{ online: boolean; model: string | null; account: string | null; models?: ListedModel[]; link?: HelperLink } | null>(null);
+  const [helper, setHelper] = useState<{ online: boolean; model: string | null; account: string | null; models?: ListedModel[]; link?: HelperLink } & HelperPlace | null>(null);
   const [connectorUrl, setConnectorUrl] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -55,7 +57,8 @@ function AiTab({ project }: { project: LocalProject | null }) {
     void load();
     void fetch("/api/me", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((b) => { if (alive && b?.connectorUrl) setConnectorUrl(b.connectorUrl); }).catch(() => {});
     const timer = setInterval(load, 8000);
-    return () => { alive = false; clearInterval(timer); };
+    window.addEventListener(HELPER_CHANGED_EVENT, load);
+    return () => { alive = false; clearInterval(timer); window.removeEventListener(HELPER_CHANGED_EVENT, load); };
   }, []);
   const command = HELPER_COMMAND;
   const [guide, setGuide] = useState(false);
@@ -64,8 +67,15 @@ function AiTab({ project }: { project: LocalProject | null }) {
   return <>
     <AiPathPanel />
     <h3 className="connect-subtitle">내 AI로 쓰기 ① 달그락 터미널</h3>
-    <p className="helper-state">{helper == null ? "확인 중" : <HelperLinkChip link={helper.link ?? (helper.online ? "connected" : "none")} onSetup={() => setGuide(true)} />}{helper?.online && have.length > 0 && <small className="muted"> {have.map((p) => PROVIDER_LABEL[p]).join(" · ")}</small>}</p>
-    <p>내 컴퓨터에 한 번 설치하면 컴퓨터를 켤 때 함께 켜져요. 대화는 이 화면에서(휴대폰에서도) 하고, 답은 그 컴퓨터의 <b>Claude 구독</b>이나 <b>ChatGPT 요금제</b>로 만들어요. 달그락 잔액은 줄지 않아요.</p>
+    <p className="helper-state">{helper == null ? "확인 중" : <HelperLinkChip link={helper.link ?? (helper.online ? "connected" : "none")} name={helper.online ? null : helper.computer?.name} version={helper.computer?.version} onSetup={() => setGuide(true)} />}{helper?.online && <> <ComputerPick status={helper} /></>}{helper?.online && have.length > 0 && <small className="muted"> {have.map((p) => PROVIDER_LABEL[p]).join(" · ")}</small>}</p>
+    {helper?.online && <div className="helper-switches">
+      <TakeoverNote status={helper} />
+      <AiLogin status={helper} onSetup={() => setGuide(true)} />
+      <CodingSwitch status={helper} onSetup={() => setGuide(true)} />
+      <AutostartChoice status={helper} />
+      <StopButton status={helper} />
+    </div>}
+    <p>내 컴퓨터에 한 번 설치하면 이 화면의 ‘켜기’로 켜요. 대화는 이 화면에서(휴대폰에서도) 하고, 답은 그 컴퓨터의 <b>Claude 구독</b>이나 <b>ChatGPT 요금제</b>로 만들어요. 달그락 잔액은 줄지 않아요.</p>
     {oneOnly && <p className="helper-note">{oneOnly}</p>}
     {helper && !helper.online && (helper.link ?? "none") === "none" && <p><button type="button" className="primary" onClick={() => setGuide(true)}>설치</button></p>}
     <details className="hub-more"><summary>직접 켜기 · 지우기</summary>

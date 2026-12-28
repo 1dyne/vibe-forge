@@ -8,10 +8,12 @@ import { attachTotalProblem, checkDocs, checkTextFiles, fileKind, fileProblemTex
 import { COMMAND_EVENT, matchCommands, type ComposerCommand } from "../lib/composer-commands";
 import TerminalHelp from "./terminal-help";
 import HelperLinkChip from "./helper-link-chip";
+import { AiLogin, CodingSwitch, ComputerPick, TakeoverNote, type HelperPlace } from "./helper-computer";
+import { HELPER_CHANGED_EVENT } from "./helper-power";
+import { canStartFromWeb } from "../lib/helper-setup";
 import { isLoginFailure, type HelperLink } from "../lib/helper-link";
 import { missingProviderNote, PROVIDER_LABEL, providerHint, providerOf, providersIn } from "../lib/ai-providers";
 import type { HelperActivity } from "../lib/helper-activity";
-import { codingLine } from "./helper-work";
 import { behindLabel, type BehindTurn } from "../lib/live-rooms";
 import { emptyProgress, finishedSteps, reduceProgress, type StepMark, type TurnProgress, type TurnStep } from "../lib/turn-progress";
 
@@ -23,7 +25,7 @@ type Model = { slug: string; name: string };
 type WebAi = { allowed: boolean; chosen: boolean; /** 연결 앱이 켜져 있어도 달그락 AI가 답하기로 골랐다 */ first?: boolean; balanceUsd: number; balanceKrw: number; usdKrw?: number; mock: boolean; estimate?: Record<import("../lib/turn-cost").TurnCostKind, import("../lib/turn-cost").TurnEstimate>; approve?: { krw: number; minUsd: number } };
 // path: 지금 말하면 누가 답하는가. helper(내 컴퓨터의 연결 앱) · server(웹 안의 AI, 잔액에서 빠짐) · own(내 AI를 연결해야 답함)
 // coding: 연결 앱의 코딩 권한(on·off·ask = 아직 안 물음). 연결 앱이 알려 주지 않으면 null
-type Status = { online: boolean; model: string | null; account: string | null; models?: Model[]; path?: "helper" | "server" | "own"; webAi?: WebAi | null; coding?: "on" | "off" | "ask" | null; /** 켜져 있는 연결 앱이 PDF를 받을 줄 아는가 */ helperDocs?: boolean; /** 일을 맡은 연결 앱(운영체제·칩)과, 켜져 있지만 기다리는 연결 앱 수 */ device?: string | null; standby?: number; /** 연결 앱의 버전과 최신 버전. 옛 버전이면 사진·링크를 못 본다 */ version?: string | null; helperLatest?: string; helperOutdated?: boolean; /** 연결 앱의 상태 한 가지(lib/helper-link.ts) */ link?: HelperLink; /** 여러 일을 함께 하는 연결 앱이면 뒤에서 함께 할 수 있는 수 */ lanes?: number; turns?: OpenTurn[]; behind?: BehindTurn[] };
+type Status = { online: boolean; model: string | null; account: string | null; models?: Model[]; path?: "helper" | "server" | "own"; webAi?: WebAi | null; coding?: "on" | "off" | "ask" | null; /** 켜져 있는 연결 앱이 PDF를 받을 줄 아는가 */ helperDocs?: boolean; /** 일을 맡은 연결 앱(운영체제·칩)과, 켜져 있지만 기다리는 연결 앱 수 */ device?: string | null; standby?: number; /** 연결 앱의 버전과 최신 버전. 옛 버전이면 사진·링크를 못 본다 */ version?: string | null; helperLatest?: string; helperOutdated?: boolean; /** 연결 앱의 상태 한 가지(lib/helper-link.ts) */ link?: HelperLink; /** 여러 일을 함께 하는 연결 앱이면 뒤에서 함께 할 수 있는 수 */ lanes?: number; turns?: OpenTurn[]; behind?: BehindTurn[] } & Omit<HelperPlace, "online" | "coding" | "link">;
 /** 아직 끝나지 않은, 사람이 건 말. 다른 기기나 새로 연 화면은 이것으로 답에 이어 붙는다 */
 export type OpenTurn = { id: string; projectId: string | null; channel: string; askId: string | null; text: string; startedAt: number };
 type RelayEvent = { type: "delta"; text: string } | { type: "status"; text: string; step?: StepMark; phase?: "think"; stage?: string; eta?: string } | { type: "done"; text: string } | { type: "error"; code: string; message: string } | { type: "usage"; usd: number; balanceUsd: number; stopped: string | null }
@@ -57,8 +59,8 @@ const newTurnId = () => `turn-${Date.now().toString(36)}-${++turnSeq}`;
 const USAGE_URL = "https://chatgpt.com/settings/usage";
 export const HELPER_REPO_URL = "https://github.com/1dyne/dalgrak-helper";
 export const HELPER_COMMAND = "npx github:1dyne/dalgrak-helper";
-/** 스스로 새 버전으로 바뀌는 연결 앱인가 (0.7.0부터) */
-const selfUpdating = (version: string | null | undefined) => { const m = /^(\d+)\.(\d+)\./.exec(String(version ?? "")); return !!m && (Number(m[1]) > 0 || Number(m[2]) >= 7); };
+/** 스스로 새 버전으로 바뀌는 연결 앱인가 (0.7.0부터). ZIP이나 npx로 켠 것은 스스로 바꾸지 않는다 */
+const selfUpdating = (status: Status) => !!status.version && canStartFromWeb(status.version) && status.computer?.installed !== false;
 const MODEL_KEY = "forge-helper-model";
 type Photo = { name: string; dataUrl: string };
 const CLAUDE_INSTALL = "npm install -g @anthropic-ai/claude-code";
@@ -170,7 +172,10 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     refresh.current = read;
     const check = () => read().finally(() => { if (alive.current) timer = setTimeout(check, document.hidden ? 20_000 : 8_000); });
     void check();
-    return () => { alive.current = false; clearTimeout(timer); };
+    // 켜기·컴퓨터 고르기처럼 방금 바뀐 것은 다음 차례를 기다리지 않고 바로 다시 읽는다
+    const changed = () => void read();
+    window.addEventListener(HELPER_CHANGED_EVENT, changed);
+    return () => { alive.current = false; clearTimeout(timer); window.removeEventListener(HELPER_CHANGED_EVENT, changed); };
   }, []);
 
   // 화면의 다른 곳에서 넘긴 그림(필기 쪽 등)을 사진 첨부로 받는다. 직접 고른 사진과 같은 규칙(lib/photo-rules.ts)을 쓴다.
@@ -441,7 +446,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   if (!status.online && status.path !== "server" && !offlineOk) return <div className="connector-composer is-quiet">
     {/* 연결 앱을 붙여 둔 사람에게는 그 상태를 그대로 보인다: 다시 연결 중이면 기다리면 되고, 꺼졌으면 할 일 하나 */}
     {status.link && status.link !== "none"
-      ? <HelperLinkChip link={status.link} onSetup={() => setTerminal(HELPER_COMMAND)} />
+      ? <HelperLinkChip link={status.link} name={status.computer?.name} version={status.computer?.version} onSetup={() => setTerminal(HELPER_COMMAND)} />
       : <><p>대장이 쉬는 중이에요.</p>{onConnect && <button type="button" className="retry" onClick={onConnect}>설정 열기</button>}</>}
     {terminal && <TerminalHelp command={terminal} onClose={() => setTerminal(null)} />}
   </div>;
@@ -456,7 +461,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       <p className="send-failed-message">{failed.message} {failed.usage && !failed.code.startsWith("claude") && <a href={USAGE_URL} target="_blank" rel="noreferrer noopener">사용량 관리</a>}</p>
       {takeOverCost && <div className="take-over"><button type="button" className="strong" data-call="take-over" disabled={busy || switching || takeOverCost.short} onClick={() => void takeOver(failed)}>달그락 AI로 받기</button><small>{takeOverCost.line}</small>{takeOverCost.short && onPlan && <button type="button" className="link-button" onClick={onPlan}>요금 보기</button>}</div>}
       {failed.code === "claude_signed_out" ? <details className="fix-more"><summary>컴퓨터에서 로그인하는 법</summary>{fixSteps}</details> : failed.code === "claude_missing" && fixSteps}
-      {failed.code === "offline" && <p>컴퓨터에서 연결 앱을 다시 켠 뒤 다시 보내주세요. 켜는 법이 기억나지 않으면 <button type="button" className="term-link" onClick={() => setTerminal(HELPER_COMMAND)}>연결 앱 켜는 법</button>을 눌러 주세요.</p>}
+      {failed.code === "offline" && <p className="helper-coding"><HelperLinkChip link={status.online ? "connected" : status.link ?? "off"} name={status.computer?.name} version={status.computer?.version} onSetup={() => setTerminal(HELPER_COMMAND)} /></p>}
     </div>}
     {terminal && <TerminalHelp command={terminal} onClose={() => setTerminal(null)} />}
     {error && <p role="alert" className="helper-live-error">{error.message} {error.usage && <a href={USAGE_URL} target="_blank" rel="noreferrer noopener">사용량 관리</a>} <button type="button" onClick={() => setError(null)}>닫기</button></p>}
@@ -490,18 +495,20 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
         <button type="submit" className="send" aria-label="메시지 보내기" disabled={locked || (!text.trim() && !photos.length && !files.length && !docs.length)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
       </div>
       {/* 휴대폰: 연결·권한·다른 AI 안내는 한 줄로 접어 둔다. 사람이 할 일이 있는 것(로그인 필요, 다시 설치)은 접지 않는다 */}
-      {compact && needsLogin && <p className="helper-coding"><HelperLinkChip link={status.link ?? "connected"} hideWhenNone />{status.version && <span title="내 컴퓨터에서 돌고 있는 연결 앱의 버전이에요."> {status.version}</span>}</p>}
+      <TakeoverNote status={status} />
+      {compact && needsLogin && !status.computer?.home && <p className="helper-coding"><HelperLinkChip link={status.link ?? "connected"} hideWhenNone /> <ComputerPick status={status} /></p>}
+      <AiLogin status={status} onSetup={() => setTerminal(HELPER_COMMAND)} />
+      {status.online && status.updated && <p className="helper-coding" role="status">연결 앱을 새 버전({status.updated.to})으로 바꿨어요.</p>}
       {/* 0.7.0부터는 연결 앱이 스스로 새 버전으로 바뀐다. 그 전 것만 사람이 다시 설치해야 한다 */}
-      {status.online && status.helperOutdated && (selfUpdating(status.version)
+      {status.online && status.helperOutdated && (selfUpdating(status)
         ? <p className="helper-coding" role="status">새 버전({status.helperLatest})으로 곧 바뀌어요.</p>
-        : <p className="helper-outdated" role="status"><b>연결 앱이 옛 버전이에요 ({status.version ?? "알 수 없음"} → {status.helperLatest}).</b> 사진이나 참고 링크를 못 볼 수 있어요. <button type="button" className="link-button" onClick={() => setTerminal(HELPER_COMMAND)}>다시 설치</button></p>)}
+        : <p className="helper-outdated" role="status"><b>{(status.computers?.length ?? 0) > 1 && status.computer ? `${status.computer.name}의 ` : ""}연결 앱이 옛 버전이에요 ({status.version ?? "알 수 없음"} → {status.helperLatest}).</b> 한 번만 다시 설치하면 그 뒤로는 스스로 바꿔요. <button type="button" className="link-button" onClick={() => setTerminal(HELPER_COMMAND)}>다시 설치</button></p>)}
       {foldExtras(<>
         {(() => { const note = missingProviderNote(status.online && status.path !== "server", models, status.model); return note ? compact ? <p className="helper-coding">{note}</p> : <details className="helper-providers"><summary>{PROVIDER_LABEL[providersIn(models, status.model)[0]]}만 보여요 · 다른 AI도 쓰려면</summary><p>{note}</p></details> : null; })()}
-        {status.online && !(compact && needsLogin) && <p className="helper-coding"><HelperLinkChip link={status.link ?? "connected"} hideWhenNone />{status.version && <span title="내 컴퓨터에서 돌고 있는 연결 앱의 버전이에요."> {status.version}</span>}</p>}
-        {status.online && (status.standby ?? 0) > 0 && <p className="helper-coding" title="가장 나중에 켠 연결 앱이 일을 맡아요. 다른 컴퓨터로 받으려면 그 컴퓨터의 연결 앱을 껐다 켜 주세요.">연결 앱 {(status.standby ?? 0) + 1}대가 켜져 있어요 · 지금은 {status.device ?? "나중에 켠 쪽"}에서 받아요</p>}
+        {status.online && !(compact && needsLogin) && <p className="helper-coding"><HelperLinkChip link={status.link ?? "connected"} hideWhenNone /> <ComputerPick status={status} />{status.version && <span title="그 컴퓨터에서 돌고 있는 연결 앱의 버전이에요."> {status.version}</span>}</p>}
         {/* 연결 앱이 있는데 사람이 달그락 AI를 골라 두었다: 돌아오는 단추 하나. 자동 진행은 내 AI로만 하므로 그동안 쉰다(lib/dispatcher.ts) */}
         {status.webAi?.first && status.link !== "none" && <p className="path-back"><span>달그락 AI가 답해요{project?.board?.auto?.on ? " · 자동 진행 쉼" : ""}</span><button type="button" data-call="path-back" disabled={busy || switching} onClick={() => void switchPath("mine")}>내 AI로 돌아가기</button></p>}
-        {status.online && status.path !== "server" && project && (() => { const c = codingLine(status.coding); return <p className={`helper-coding coding-${status.coding ?? "unknown"}`} title="코딩 권한은 내 컴퓨터의 연결 앱에서만 켜고 꺼요. 이 화면에서는 바꿀 수 없어요.">코딩 권한: <b>{c.label}</b> <span>· {c.tail}</span></p>; })()}
+        {status.online && status.path !== "server" && project && <CodingSwitch status={status} onSetup={() => setTerminal(HELPER_COMMAND)} />}
       </>)}
     </form>
   </>;

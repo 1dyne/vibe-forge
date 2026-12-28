@@ -23,6 +23,8 @@ export const RATE_LIMITS = {
   filament: { limit: 200, windowMs: 10 * 60_000 },
   // 요금 화면: 한도 막대를 움직이거나 관심을 누를 때마다 온다. 계정마다 센다(같은 곳에서 여럿이 쓸 수 있다)
   plan: { limit: 60, windowMs: 10 * 60_000 },
+  // 연결 앱: 컴퓨터 고르기, 화면에서 누르는 켜기·끄기·로그인(사람당)
+  helperControl: { limit: 60, windowMs: 10 * 60_000 },
   // 그림으로 외형 만들기 시작(사람당), 건의 보내기(사람당)
   shape3d: { limit: 12, windowMs: 60 * 60_000 },
   suggest: { limit: 6, windowMs: 60 * 60_000 },
