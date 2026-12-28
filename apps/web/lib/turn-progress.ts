@@ -14,8 +14,8 @@ export type ProgressEvent =
   | { type: "done" };
 
 export type LiveStep = { key: string; label: string; state: "run" | "ok" | "fail" };
-/** send: 내 말을 보내는 중 · wait: 보냈고 첫 소식을 기다리는 중 · think: 모델의 답을 기다리는 중 · write: 글이 흘러오는 중 · tool: 도구가 도는 중 */
-export type TurnPhase = "send" | "wait" | "think" | "write" | "tool";
+/** send: 내 말을 보내는 중 · wait: 보냈고 연결 앱이 받아 가기를 기다리는 중 · taken: 연결 앱이 받았고 첫 소식을 기다리는 중 · think: 모델의 답을 기다리는 중 · write: 글이 흘러오는 중 · tool: 도구가 도는 중 */
+export type TurnPhase = "send" | "wait" | "taken" | "think" | "write" | "tool";
 export type TurnProgress = { steps: LiveStep[]; phase: TurnPhase; /** 표식 없는 줄에 붙이는 번호 */ seq: number; /** 긴 턴의 걸음("부품 고르는 중 2/7") */ stage?: string; /** 보통 걸리는 시간 한 줄("보통 3~6분") */ eta?: string };
 
 /** 끝난 턴의 답에 남기는 한 줄(프로젝트 기록에 저장된다). 도구에 넣은 값이나 결과는 남기지 않는다 */
@@ -59,7 +59,7 @@ export function reduceProgress(start: TurnProgress, event: ProgressEvent): TurnP
 export function phaseText(progress: TurnProgress): string | null {
   if (progress.steps.some((s) => s.state === "run")) return null;
   // wait: 연결 앱은 생각하는 중인지 알려 주지 않는다. 모르는 것을 "생각하는 중"이라고 하지 않는다.
-  return progress.phase === "write" ? "답을 쓰는 중" : progress.phase === "send" ? "전하는 중" : progress.phase === "wait" ? "답을 기다리는 중" : progress.phase === "tool" ? "다음 일을 기다리는 중" : "생각하는 중";
+  return progress.phase === "write" ? "답을 쓰는 중" : progress.phase === "send" ? "전하는 중" : progress.phase === "wait" ? "답을 기다리는 중" : progress.phase === "taken" ? "받았어요 · 답 준비 중" : progress.phase === "tool" ? "다음 일을 기다리는 중" : "생각하는 중";
 }
 
 /** 걸린 시간을 0:07, 12:03처럼 */
