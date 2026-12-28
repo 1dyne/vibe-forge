@@ -1,5 +1,5 @@
 import type { CartItem, CartItemResult, CartJob, CartOutcome } from "./cart-protocol";
-import { isKnownShopUrl, isShopSource, shopOf, shopSearch, type ShopId, type ShopSearch } from "./cart-shops";
+import { isKnownShopUrl, isOverseasUrl, isShopSource, shopOf, shopSearch, type ShopId, type ShopSearch } from "./cart-shops";
 import { recheckOf } from "./housing-fit";
 import { searchWord, partsList, type PartRow } from "./parts-list";
 import type { LocalProject, PartSource, Recheck } from "./project-types";
@@ -52,7 +52,7 @@ export type CartPlanItem = CartItem & {
   swap?: Pick<CartSwap, "id" | "recheck" | "verdict">;
   result?: CartItemResult;
 };
-export type CartPlanJob = Omit<CartJob, "items"> & { items: CartPlanItem[] };
+export type CartPlanJob = Omit<CartJob, "items"> & { items: CartPlanItem[]; /** 해외 가게. 화면이 이름 옆에 '해외'라고 적는다 */ overseas?: true };
 export type CartPlan = {
   /** 가게별 담을 목록. 조가 담을 수 있는 가게(cart)가 앞에 온다 */
   jobs: CartPlanJob[];
@@ -95,7 +95,7 @@ export function cartPlan(project: LocalProject): CartPlan {
   const tally = new Map<string, number>();
   const groupOf = (url: string) => { const m = shopOf(url); return m ? `${m.mode}:${m.shop}:${m.shop === "other" ? m.host : ""}` : null; };
   for (const part of parts) for (const g of new Set(part.sources.filter(isShopSource).map((s) => groupOf(s.url)).filter((g): g is string => !!g))) tally.set(g, (tally.get(g) ?? 0) + 1);
-  const score = (url: string) => { const g = groupOf(url); return g ? (g.startsWith("cart:") ? 1000 : 0) + (tally.get(g) ?? 0) : -1; };
+  const score = (url: string) => { const g = groupOf(url); return g ? (g.startsWith("cart:") ? 1000 : 0) + (isOverseasUrl(url) ? -500 : 0) + (tally.get(g) ?? 0) : -1000; };
 
   const jobs = new Map<string, CartPlanJob>();
   const unlinked: CartPlan["unlinked"] = [];
@@ -107,7 +107,7 @@ export function cartPlan(project: LocalProject): CartPlan {
     const match = picked ? shopOf(picked.url) : null;
     if (!picked || !match) { unlinked.push({ key: part.key, name: part.name, qty: part.qty, search: searchWord(part.search || part.name), estKRW: part.estKRW, find: shopSearch(part.where, searchWord(part.search || part.name)) }); continue; }
     const id = `${match.shop}${match.shop === "other" ? `:${match.host}` : ""}:${match.mode}`;
-    const job = jobs.get(id) ?? { id, projectId: project.id, shop: match.shop as ShopId, shopName: match.name, mode: match.mode, items: [] };
+    const job = jobs.get(id) ?? { id, projectId: project.id, shop: match.shop as ShopId, shopName: match.name, mode: match.mode, ...(match.overseas ? { overseas: true as const } : {}), items: [] };
     const result = cart.results[part.key];
     job.items.push({
       key: part.key, name: part.name, refs: part.refs, url: picked.url, title: picked.title, qty: cartQty(part.qty, picked), options: (picked.options ?? []).slice(0, 4),

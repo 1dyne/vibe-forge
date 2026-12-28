@@ -3,7 +3,7 @@ import { fixTyposDeep } from "./typos";
 import { reconcileNotes, rekeySources } from "./parts-reconcile";
 import { costLabel, costNote, costSplit, handsOnLabel, numbersNote, projectNumbers, stepsLabel } from "./project-numbers";
 import { randomUUID } from "node:crypto";
-import { isShopSource, sourceKind } from "./cart-shops";
+import { isOverseasUrl, isShopSource, sourceKind } from "./cart-shops";
 import { partsList } from "./parts-list";
 import { MAX_COMPONENTS, MAX_CONTRACT_FIELDS, MAX_CONTRACT_MESSAGES, MAX_FEATURES, MAX_INTERNALS, MAX_LOOP_STEPS, MAX_NETS, MAX_NOTES, MAX_SHAPES, MAX_SPEC_ITEMS, MAX_UNIT_PINS, MAX_UNITS } from "./limits";
 import { DUMMY_NOTE } from "./assets/types";
@@ -288,7 +288,7 @@ ${REFERENCE_GUIDE}
 
 ### 어디서 어떻게 구하나 (초보 기준)
 - 부품마다 왜 필요한지, 어떻게 연결하는지(Qwiic·소켓·브레드보드·납땜), 어디서 사는지, 검색어를 적는다.
-- 국내 전자부품 쇼핑몰: 디바이스마트, 엘레파츠, 메카솔루션, 아이씨뱅큐. 쿠팡은 배송이 빠르지만 판매자마다 품질 편차, 알리익스프레스는 싸지만 2~3주 배송·품질 편차. 같은 모델명으로 검색해 비교하라고 안내한다.
+- 국내 전자부품 쇼핑몰: 디바이스마트, 엘레파츠, 메카솔루션, 아이씨뱅큐. 쿠팡은 배송이 빠르지만 판매자마다 품질 편차, 해외(알리익스프레스, 디지키, 마우저, 에이다프루트)는 국내에 없는 부품까지 있지만 배송이 길고 배송비·관세가 붙을 수 있다. 같은 모델명으로 검색해 비교하라고 안내한다.
 - 웹 검색을 쓸 수 있으면 실제 판매 페이지를 찾아 record_part_source로 링크·가격·확인 날짜를 남긴다. 가격·재고는 검색 시점 기준, 구매 전 확인.
 
 ### 3D 프린터가 없으면 (메이커스페이스 안내)
@@ -2004,7 +2004,7 @@ TOOLS.push(
   },
   {
     name: "record_part_source", title: "부품 출처 기록",
-    description: "웹 검색이나 사용자가 준 링크로 찾은 부품의 살 곳을 회로 부품(ref)에 기록한다. 살 곳은 한국에서 주문할 수 있는 가게의 상품 주소여야 한다(디바이스마트, 엘레파츠, 아이씨뱅큐, 메카솔루션, 네이버 스마트스토어, 쿠팡. 그 밖의 가게는 상품 값이 보일 때만). 검색 결과 쪽이나 제조사 설명서·위키·데이터시트 주소는 살 곳으로 받지 않는다: 자료로 남기려면 kind를 datasheet로 보낸다. 가격은 검색 시점 기준이다. 실제로 확인한 링크만 기록한다. 준비하기 탭은 국내 가게의 주소만 살 곳으로 보여 준다(사람이 해외에서 사겠다고 했을 때만 해외 가게를 권한다). 살 곳을 찾지 못했으면 \"링크는 준비하기 탭에 있어요\"라고 말하지 않는다.",
+    description: "웹 검색이나 사용자가 준 링크로 찾은 부품의 살 곳을 회로 부품(ref)에 기록한다. 살 곳은 상품 하나의 주소다. 국내 가게(디바이스마트, 엘레파츠, 아이씨뱅큐, 메카솔루션, 네이버 스마트스토어, 쿠팡)를 먼저 찾고, 국내에 없거나 많이 비싸면 해외 가게(알리익스프레스, 디지키, 마우저, 아마존, 에이다프루트 등)도 기록한다. 처음 보는 가게는 price에 값을 넣는다. 해외 값은 그 나라 돈 그대로 적는다(예: US$12.50). 검색 결과 쪽이나 제조사 설명서·위키·데이터시트 주소는 살 곳으로 받지 않는다: 자료로 남기려면 kind를 datasheet로 보낸다. 가격은 검색 시점 기준이다. 실제로 확인한 링크만 기록한다. 준비하기 탭은 해외 가게에 '해외'라고 적고 원화 합계에는 넣지 않는다. 사람이 체크리스트에서 '국내에서만 살게요'를 골랐으면 해외 주소는 자료로만 남는다. 살 곳을 찾지 못했으면 \"링크는 준비하기 탭에 있어요\"라고 말하지 않는다.",
     inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "ref", "url", "title"], properties: { projectId, ref: { type: "string", description: "회로 부품 ref (예: U1, S1). 회로 제출 전이면 임시 이름도 가능" }, url: { type: "string", description: "출처 링크 (http/https)" }, title: { type: "string", description: "상품명 또는 문서 제목" }, price: { type: "string", description: "보인 가격과 통화만 (예: 3,900원). 날짜나 다른 말을 붙이지 않는다. 아는 가게가 아니면 꼭 넣는다" }, kind: { type: "string", enum: ["shop", "datasheet"], description: "shop(기본) = 살 곳, datasheet = 자료(데이터시트·설명서). 자료는 장바구니에 쓰지 않는다" }, options: { type: "array", maxItems: 4, items: { type: "string" }, description: "장바구니에 담을 때 골라야 하는 옵션 값. 상품 페이지의 옵션 칸 순서대로, 페이지에 적힌 말 그대로 (예: [\"3.3V\", \"핀헤더 포함\"]). 옵션이 없는 상품이면 생략" }, packQty: { type: "number", description: "이 상품 하나에 든 개수 (10개입이면 10). 한 개씩 파는 상품이면 생략" }, note: { type: "string", description: "전압·핀 호환성, 대체품 등 메모" } } },
     run: async (input, context) => {
       const { projectId: id, ref, url, title, price, note, options, packQty, kind } = z.object({ kind: z.enum(["shop", "datasheet"]).default("shop"), projectId: z.string().uuid(), ref: z.string().min(1).max(40), url: z.string().url().max(600).refine((value) => /^https?:\/\//.test(value), "http/https 링크만 기록해요"), title: z.string().min(1).max(200), price: z.string().max(60).optional(), note: z.string().max(500).default(""), options: z.array(z.string().trim().min(1).max(80)).max(4).optional(), packQty: z.number().int().min(1).max(10000).optional() }).strict().parse(input);
@@ -2012,9 +2012,9 @@ TOOLS.push(
       // 살 곳은 가게의 상품 주소만 받는다. 설명서·검색 결과 쪽을 살 곳으로 적으면 준비 화면이 사람을 가게가 아닌 곳으로 보낸다.
       const found = sourceKind(url, price);
       const doc = kind === "datasheet";
-      if (!doc && found !== "shop") throw new ToolError(found === "doc" ? "이 주소는 가게가 아니라 설명서·자료예요. 살 곳으로 기록하지 않았어요. 한국 가게(디바이스마트, 엘레파츠, 아이씨뱅큐, 메카솔루션, 네이버 스마트스토어, 쿠팡)의 상품 주소를 찾아 다시 기록하거나, 자료로 남기려면 kind를 datasheet로 보내 주세요."
+      if (!doc && found !== "shop") throw new ToolError(found === "doc" ? "이 주소는 가게가 아니라 설명서·자료예요. 살 곳으로 기록하지 않았어요. 가게의 상품 주소를 찾아 다시 기록하거나, 자료로 남기려면 kind를 datasheet로 보내 주세요."
         : found === "search" ? "이 주소는 검색 결과 쪽이에요. 상품 하나의 주소를 기록해 주세요. 찾지 못했으면 기록하지 않고, 사용자에게 찾지 못했다고 말해 주세요."
-        : "아는 가게의 주소가 아니고 값도 없어서 살 곳으로 기록하지 않았어요. 상품 쪽에 보인 값을 price에 넣어 다시 기록하거나, 한국 가게의 상품 주소를 찾아 주세요.");
+        : "아는 가게의 주소가 아니고 값도 없어서 살 곳으로 기록하지 않았어요. 상품 쪽에 보인 값을 price에 넣어 다시 기록해 주세요.");
       const updated = await mutateProject(id, (p) => {
         const w = workflowFor(p);
         const now = new Date().toISOString();
@@ -2028,8 +2028,10 @@ TOOLS.push(
       const list = partsList(updated);
       const landed = list.rows.find((r) => r.sources.some((x) => x.url === url));
       const where = doc ? "" : landed ? (landed.ref === ref ? "" : ` 살 것 목록의 '${landed.name}' 줄에 붙였어요.`) : ` 그런데 '${ref}'가 살 것 목록의 어느 줄인지 알 수 없어 '그 밖에 찾아 둔 구매처'에 두었어요. ref에 회로의 부품 이름(${(updated.build?.blueprint.components ?? []).slice(0, 12).map((c) => c.ref).join(", ") || "아직 회로 없음"})을 넣거나, title을 설계도의 부품 이름과 같게 적어 다시 기록해 주세요.`;
+      const domesticOnly = workflowFor(updated).profile.extras?.overseasOrder === "domestic_only";
+      const abroad = doc || !isOverseasUrl(url) ? "" : domesticOnly ? " 해외 가게인데 사용자가 '국내에서만 살게요'를 골라서 준비하기에는 살 곳으로 보이지 않아요. 국내 가게를 찾거나, 해외에서 사도 되는지 물어 주세요." : " 해외 가게라 준비하기에 '해외'로 보여요. 배송비·관세·배송 기간은 확인하지 못했으니 사용자에게 말해 주세요.";
       const leftText = doc ? "" : unsourcedText(updated) || " 살 것마다 상품을 다 찾았어요.";
-      return stored(updated, context, doc ? `${ref}의 자료를 기록했어요. 살 곳은 아직 없어요.` : `${ref} 출처를 기록했어요. 가격·재고는 구매 전 다시 확인해야 해요.${where}${leftText}`);
+      return stored(updated, context, doc ? `${ref}의 자료를 기록했어요. 살 곳은 아직 없어요.` : `${ref} 출처를 기록했어요. 가격·재고는 구매 전 다시 확인해야 해요.${abroad}${where}${leftText}`);
     }
   },
   {

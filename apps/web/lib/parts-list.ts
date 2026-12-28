@@ -2,6 +2,7 @@ import { boardOf, type Delivery } from "./board";
 import { ownedCounts } from "./owned-parts";
 import type { LocalProject, PartSource } from "./project-types";
 import { SOURCING_LABEL, sourcingLines, type SourcingVerdict } from "./sourcing";
+import { isOverseasUrl } from "./cart-shops";
 import { workflowFor } from "./workflow";
 import { builtInParts, includedClaims, planLinks, planSourceKey, setupTools, type IncludedClaim, type SetupTool } from "./parts-reconcile";
 
@@ -129,7 +130,9 @@ function likest<T>(name: string, pool: T[], nameOf: (item: T) => string | string
 const HAVE_IT = /\(\s*보유[^)]*\)/;
 export function partsList(project: LocalProject): PartsList {
   const workflow = workflowFor(project);
-  const sources = workflow.partSources ?? {};
+  // 사람이 "국내에서만 살게요"를 골랐으면 해외 주소는 살 곳이 아니라 자료로만 보인다
+  const domesticOnly = workflow.profile.extras?.overseasOrder === "domestic_only";
+  const sources = !domesticOnly ? workflow.partSources ?? {} : Object.fromEntries(Object.entries(workflow.partSources ?? {}).map(([ref, list]) => [ref, list.map((s) => (isOverseasUrl(s.url) ? { ...s, doc: true } : s))]));
   const deliveries = boardOf(project).real.deliveries;
   const byLabel = (name: string, ref?: string) => deliveries.find((d) => (ref && d.ref === ref) || d.label.trim().toLowerCase() === deliveryLabel(name).toLowerCase());
   const modules = project.buildPlan?.modules ?? [];

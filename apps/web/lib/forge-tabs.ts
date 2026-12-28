@@ -2,7 +2,7 @@ import { DATA_CABLE, usbPort } from "./build-guide/finish";
 import { flashedAt } from "./build-guide/devices";
 import { viewBuildGuide } from "./build-guide/guide";
 import { codePostponed, stepFinished } from "./build-guide/postpone";
-import { isShopSource, priceKRW } from "./cart-shops";
+import { isShopSource, isOverseasUrl, pickShopSource, priceKRW, shopOf as shopAt } from "./cart-shops";
 import { sameItem } from "./parts-reconcile";
 import { gateState } from "./analysis";
 import { nothingChangedYet } from "./carry-over";
@@ -49,11 +49,13 @@ export const isTab = (value: string | null | undefined): value is TabId => !!val
 // ── 살 것: 가게별 ───────────────────────────────────────────────────────────
 // 사람은 부품 하나마다 링크를 누르지 않는다. 가게 하나에서 여러 부품을 한 번에 결제한다.
 
-export type ShopLine = { key: string; ref?: string; /** 같은 부품이 회로에 여러 번 나올 때의 번호들 */ refs?: string[]; name: string; /** 이 부품이 하는 일 (몇 낱말) */ use: string; qty: number; unitKRW: number | null; url: string | null; search: string; /** 확인한 상품 페이지가 있다. 없으면 화면이 '상품 못 찾음 — 검색 열기'를 보인다 */ found: boolean; status: PartStatus; /** 주문했다(문제가 있다고 적은 것은 다시 살 것이라 주문 전이다) */ ordered: boolean; expectedAt: string | null };
+export type ShopLine = { key: string; ref?: string; /** 같은 부품이 회로에 여러 번 나올 때의 번호들 */ refs?: string[]; name: string; /** 이 부품이 하는 일 (몇 낱말) */ use: string; qty: number; unitKRW: number | null; /** 해외 가게에 적힌 값 그대로(그 나라 돈). 원화 합계에 넣지 않는다 */ priceText?: string; url: string | null; search: string; /** 확인한 상품 페이지가 있다. 없으면 화면이 '상품 못 찾음 — 검색 열기'를 보인다 */ found: boolean; status: PartStatus; /** 주문했다(문제가 있다고 적은 것은 다시 살 것이라 주문 전이다) */ ordered: boolean; expectedAt: string | null };
 export type ShopGroup = {
   id: string; name: string;
   /** 직접 가서 사는 곳이면 날짜를 받는다 */
   onsite: boolean;
+  /** 해외 가게. 화면이 이름 옆에 '해외'라고 적는다 */
+  overseas?: true;
   /** 결제하러 가는 주소. 달그락이 확인해 둔 상품 주소가 먼저, 없으면 그 가게의 첫 화면 */
   url: string | null;
   lines: ShopLine[];
@@ -75,14 +77,14 @@ const ONSITE = /현장|오프라인|매장|상가|직접 (가|방문)|다이소|
 const hostOf = (url: string) => { try { return new URL(url).hostname.toLowerCase(); } catch { return ""; } };
 const searchUrl = (keyword: string) => `https://search.shopping.naver.com/search/all?query=${encodeURIComponent(keyword)}`;
 
-/** 이 부품을 살 곳으로 보일 자료: 국내 가게의 주소만. 해외 판매 페이지나 데이터시트는 치수를 확인한 자료일 뿐, 사람이 고른 가게가 아니다 */
-export const shopSource = (row: Pick<PartRow, "sources">) => row.sources.find(isShopSource) ?? null;
-function shopOf(row: PartRow): { id: string; name: string; onsite: boolean; home: string | null } {
+/** 이 부품을 살 곳으로 보일 자료: 국내 가게가 먼저, 없으면 해외 가게(화면에 '해외'라고 적는다). 데이터시트 같은 자료는 뺀다 */
+export const shopSource = (row: Pick<PartRow, "sources">) => pickShopSource(row.sources);
+function shopOf(row: PartRow): { id: string; name: string; onsite: boolean; home: string | null; overseas?: true } {
   const source = shopSource(row);
   const host = source ? hostOf(source.url) : "";
   const known = SHOPS.find((s) => (host && s.host.test(host)) || (!host && s.text.test(row.where)));
   if (known) return { id: known.id, name: known.name, onsite: false, home: known.home };
-  if (host) return { id: `h:${host}`, name: host.replace(/^www\./, ""), onsite: false, home: null };
+  if (host) return { id: `h:${host}`, name: shopAt(source!.url)?.name ?? host.replace(/^www\./, ""), onsite: false, home: null, ...(isOverseasUrl(source!.url) ? { overseas: true as const } : {}) };
   if (ONSITE.test(row.where)) return { id: "onsite", name: "현장 구매", onsite: true, home: null };
   return { id: "etc", name: "온라인 쇼핑몰", onsite: false, home: null };
 }
@@ -93,8 +95,8 @@ export function shopGroups(project: LocalProject): ShopGroup[] {
   for (const row of sameParts(partsList(project).rows)) {
     if (row.buy <= 0 || row.status === "owned") continue;
     const shop = shopOf(row);
-    const group = groups.get(shop.id) ?? { id: shop.id, name: shop.name, onsite: shop.onsite, url: shop.home, lines: [], subtotalKRW: 0, unpriced: 0, ordered: true, expectedAt: null };
-    const line: ShopLine = { key: row.key, ...(row.ref ? { ref: row.ref, refs: row.refs } : {}), name: row.name, use: row.use, qty: row.buy, unitKRW: unitPrice(row), url: shopSource(row)?.url ?? null, search: searchWord(row.search || row.name, row.ref), found: !!shopSource(row), status: row.status, ordered: row.status !== "needed" && row.status !== "problem", expectedAt: row.expectedAt ?? null };
+    const group = groups.get(shop.id) ?? { id: shop.id, name: shop.name, onsite: shop.onsite, ...(shop.overseas ? { overseas: true as const } : {}), url: shop.home, lines: [], subtotalKRW: 0, unpriced: 0, ordered: true, expectedAt: null };
+    const line: ShopLine = { key: row.key, ...(row.ref ? { ref: row.ref, refs: row.refs } : {}), name: row.name, use: row.use, qty: row.buy, unitKRW: unitPrice(row), ...(foreignPrice(row) ? { priceText: foreignPrice(row)! } : {}), url: shopSource(row)?.url ?? null, search: searchWord(row.search || row.name, row.ref), found: !!shopSource(row), status: row.status, ordered: row.status !== "needed" && row.status !== "problem", expectedAt: row.expectedAt ?? null };
     group.lines.push(line);
     if (line.unitKRW == null) group.unpriced += 1; else group.subtotalKRW += line.unitKRW * line.qty;
     if (!line.ordered) group.ordered = false;
@@ -210,9 +212,14 @@ export type CostLine = { /** 값을 아는 살 것의 합(부품 + 없는 도구
 /** 한 개 값: 설계도의 어림값이 없으면 찾아 둔 상품의 값(장바구니에 보이는 그 값)을 쓴다 */
 export function unitPrice(row: Pick<PartRow, "unitKRW" | "sources">): number | null {
   if (row.unitKRW != null) return row.unitKRW;
-  // 국내 가게에서 확인한 원화 값만 쓴다. 숫자만 읽고(날짜·다른 나라 돈은 값이 아니다), 읽지 못하면 '값 모름'
+  // 가게에서 확인한 원화 값만 쓴다. 숫자만 읽고(날짜·다른 나라 돈은 값이 아니다), 읽지 못하면 '값 모름'
   for (const s of row.sources) { if (!isShopSource(s)) continue; const n = priceKRW(s.price); if (n != null) return n; }
   return null;
+}
+/** 고른 가게가 해외이고 값이 원화가 아니면 그 값 글 그대로("US$12.50"). 환율을 지어내 원화로 바꾸지 않는다 */
+export function foreignPrice(row: Pick<PartRow, "sources">): string | null {
+  const s = shopSource(row);
+  return s && isOverseasUrl(s.url) && s.price && priceKRW(s.price) == null ? s.price.replace(/\s*\(?\d{4}[-.]?\d{2}[-.]?\d{2}[^)]*\)?\s*$/, "") : null;
 }
 /**
  * 이 프로젝트에 드는 돈. 화면마다 따로 셈하지 않는다: 상상하기·준비하기·문서·설계 정리가 모두 이 값을 읽는다(lib/project-numbers.ts).
