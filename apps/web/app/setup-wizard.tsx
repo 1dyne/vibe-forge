@@ -1,0 +1,166 @@
+"use client";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { HELPER_INSTALL, SETUP_FILE_NAME, SETUP_FILE_URL, STUCK_MS, advance, type SetupOs, type SetupStep } from "../lib/helper-setup";
+import { CopyLine, SearchPicture, WindowPicture, detect, isHandheld } from "./terminal-parts";
+
+// 연결 앱 설치 마법사. 한 화면에 할 일 하나만 보이고, 로그인과 연결은 서버를 보고 저절로 다음으로 넘어간다.
+// 규칙은 lib/helper-setup.ts.
+
+type Seen = { online: boolean; linkedAt: string | null };
+const MAIL = "1dyne.official@gmail.com";
+const POLL_MS = 2500;
+
+const TITLES: Record<SetupOs, Record<SetupStep, string>> = {
+  windows: { get: "설치 파일을 받아요", run: "받은 파일을 열어요", login: "달그락 연결을 허용해요", ai: "내 AI를 연결해요", done: "준비됐어요" },
+  mac: { get: "설치할 한 줄을 복사해요", run: "터미널에 붙여넣어요", login: "달그락 연결을 허용해요", ai: "내 AI를 연결해요", done: "준비됐어요" }
+};
+const ORDER: SetupStep[] = ["get", "run", "login", "ai"];
+
+/** 윈도우가 처음 보는 파일에 띄우는 파란 창 (그림) */
+function BlueWindow() {
+  return <svg viewBox="0 0 360 132" role="img" aria-label="Windows의 PC 보호 창에서 추가 정보를 누르고 실행을 누르는 모습 (그림)" className="th-picture">
+    <rect x="1" y="1" width="358" height="130" rx="8" fill="#1566b0" />
+    <text x="18" y="30" fontSize="15" fontWeight="700" fill="#fff">Windows의 PC 보호</text>
+    <rect x="14" y="46" width="78" height="24" rx="5" fill="none" stroke="#ffd479" strokeWidth="2" /><text x="22" y="63" fontSize="13" fill="#fff" textDecoration="underline">추가 정보</text>
+    <text x="102" y="63" fontSize="12" fill="#ffd479">① 먼저 이것</text>
+    <rect x="190" y="94" width="66" height="26" fill="#fff" stroke="#ffd479" strokeWidth="2" /><text x="211" y="111" fontSize="12" fill="#1566b0">실행</text>
+    <text x="112" y="111" fontSize="12" fill="#ffd479">② 그다음 →</text>
+    <rect x="272" y="94" width="74" height="26" fill="#3d85c4" /><text x="284" y="111" fontSize="12" fill="#fff">실행 안 함</text>
+  </svg>;
+}
+
+export default function SetupWizard({ onClose }: { onClose: () => void }) {
+  const [os, setOs] = useState<SetupOs>("windows");
+  const [handheld, setHandheld] = useState(false);
+  const [step, setStep] = useState<SetupStep>("get");
+  const [seen, setSeen] = useState<Seen | null>(null);
+  const [stuck, setStuck] = useState(false);
+  const [copied, setCopied] = useState(false);
+  // 마법사를 열었을 때의 로그인 시각. 이것과 달라지면 방금 로그인한 것이다
+  const before = useRef<string | null | undefined>(undefined);
+  const card = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    setOs(detect()); setHandheld(isHandheld()); card.current?.focus();
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    let alive = true; let timer: ReturnType<typeof setTimeout>;
+    const look = () => fetch("/api/helper/status", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((b) => {
+      if (!alive || !b) return;
+      const now: Seen = { online: !!b.online, linkedAt: b.linkedAt ?? null };
+      if (before.current === undefined) before.current = now.linkedAt;
+      setSeen(now);
+      setStep((s) => advance(s, now, before.current ?? null));
+    }).catch(() => {}).finally(() => { if (alive) timer = setTimeout(look, POLL_MS); });
+    void look();
+    return () => { alive = false; clearTimeout(timer); };
+  }, []);
+
+  useEffect(() => {
+    setStuck(false);
+    if (!Number.isFinite(STUCK_MS[step])) return;
+    const timer = setTimeout(() => setStuck(true), STUCK_MS[step]);
+    return () => clearTimeout(timer);
+  }, [step, os]);
+
+  const win = os === "windows";
+  const at = ORDER.indexOf(step);
+  const back = at > 0 ? <button type="button" className="sw-back" onClick={() => setStep(ORDER[at - 1])}>이전</button> : null;
+  const waiting = (text: string) => <p className="sw-wait" role="status"><i aria-hidden="true" />{text}</p>;
+  const help = (children: ReactNode) => <details className="sw-help" key={`${step}-${os}-${stuck}`} open={stuck}><summary>{stuck ? "잘 안 되나요? 이것을 확인해 보세요" : "잘 안 돼요"}</summary><ul>{children}<li>그래도 안 되면 화면을 사진으로 찍어 <a href={`mailto:${MAIL}`}>{MAIL}</a>으로 보내 주세요.</li></ul></details>;
+
+  const frame = (children: ReactNode) => <div className="modal-backdrop" onClick={onClose}>
+    <section ref={card} tabIndex={-1} className="profile-modal terminal-help setup-wizard" role="dialog" aria-modal="true" aria-label="연결 앱 켜기" onClick={(e) => e.stopPropagation()}>
+      <header><h2>연결 앱 켜기</h2><button aria-label="닫기" onClick={onClose}>×</button></header>
+      {children}
+    </section>
+  </div>;
+
+  if (step === "done") return frame(<div className="sw-body">
+    <h3>준비됐어요</h3>
+    <p>연결 앱이 켜졌어요. 이제 이 화면에서 바로 대화할 수 있어요.</p>
+    <button type="button" className="primary sw-main" onClick={onClose}>대화 시작하기</button>
+    <ul className="sw-notes"><li><b>검은 창은 닫지 말고</b> 작게 줄여 두세요. 닫으면 연결이 꺼져요.</li><li>다음부터는 바탕화면의 <b>달그락 연결 앱</b>을 두 번 누르면 켜져요.</li><li>컴퓨터가 잠자기에 들어가면 잠깐 끊겼다가, 다시 켜면 저절로 이어져요.</li></ul>
+  </div>);
+
+  if (handheld) return frame(<div className="sw-body">
+    <h3>컴퓨터에서 이어서 해 주세요</h3>
+    <p>연결 앱은 컴퓨터에만 설치할 수 있어요. 컴퓨터에서 아래 주소를 열고 <b>같은 계정</b>으로 로그인한 뒤 ‘연결 앱 켜기’를 눌러 주세요.</p>
+    <CopyLine text={typeof window === "undefined" ? "" : window.location.origin} />
+    {waiting("컴퓨터에서 켜지면 이 화면도 저절로 바뀌어요.")}
+  </div>);
+
+  return frame(<>
+    <ol className="sw-dots" aria-label="진행 단계">{ORDER.map((s, i) => <li key={s} className={i < at ? "is-done" : i === at ? "is-now" : ""} aria-current={i === at ? "step" : undefined}><i>{i < at ? "✓" : i + 1}</i><span>{["받기", "열기", "로그인", "AI 연결"][i]}</span></li>)}</ol>
+    <div className="sw-body">
+      <h3>{TITLES[os][step]}</h3>
+
+      {step === "get" && <>
+        {seen?.linkedAt && <p className="sw-again"><b>전에 켜 본 적이 있어요.</b> 바탕화면의 <b>달그락 연결 앱</b>을 두 번 누르면 바로 켜져요. 바로가기가 없으면 아래에서 다시 설치해요.</p>}
+        {win ? <>
+          <p>내 ChatGPT·Claude 요금제로 달그락과 대화하게 해 주는 작은 프로그램이에요. 처음 한 번만 하면 돼요.</p>
+          <a className="sw-main sw-link" href={SETUP_FILE_URL} download={SETUP_FILE_NAME} onClick={() => setTimeout(() => setStep("run"), 400)}>설치 파일 받기</a>
+        </> : <>
+          <p>내 ChatGPT·Claude 요금제로 달그락과 대화하게 해 주는 작은 프로그램이에요. 처음 한 번만 하면 돼요. 아래 단추를 누르면 설치할 한 줄이 복사돼요.</p>
+          <button type="button" className="primary sw-main" onClick={() => { void (navigator.clipboard?.writeText(HELPER_INSTALL.mac) ?? Promise.reject()).then(() => setCopied(true), () => setCopied(false)).finally(() => setStep("run")); }}>복사하고 다음으로</button>
+        </>}
+        <p className="sw-os">{win ? "맥을 쓰고 있나요?" : "윈도우를 쓰고 있나요?"} <button type="button" className="term-link" onClick={() => setOs(win ? "mac" : "windows")}>{win ? "맥 안내 보기" : "윈도우 안내 보기"}</button></p>
+      </>}
+
+      {step === "run" && (win ? <>
+        <p>브라우저의 내려받기 목록이나 <b>다운로드</b> 폴더에서 <b>{SETUP_FILE_NAME}</b>을 두 번 눌러요.</p>
+        <p>파란 창이 뜨면 <b>추가 정보 → 실행</b>을 눌러요. 아직 마이크로소프트에 등록하지 않은 파일이라 뜨는 창이에요.</p>
+        <BlueWindow />
+        <p>검은 창이 열리고 글자가 올라가면 잘되고 있는 거예요. 1~2분쯤 걸려요.</p>
+        {waiting("설치가 끝나면 브라우저에 로그인 화면이 저절로 열려요.")}
+        <div className="sw-row">{back}<button type="button" className="primary" onClick={() => setStep("login")}>로그인 화면이 열렸어요</button></div>
+        {help(<>
+          <li><b>파일을 못 찾겠어요.</b> 키보드에서 <kbd>Ctrl</kbd> + <kbd>J</kbd>를 누르면 받은 파일이 보여요.</li>
+          <li><b>브라우저가 파일을 막아요.</b> 받은 파일 옆의 <b>⋯</b>이나 화살표를 눌러 <b>유지</b>를 골라요.</li>
+          <li><b>‘열기’ 보안 경고가 떠요.</b> <b>실행</b>을 눌러요.</li>
+          <li><b>“설치하지 못했어요”가 보여요.</b> 인터넷 연결을 확인하고 파일을 다시 두 번 눌러요. 회사·학교 컴퓨터는 설치를 막아 두었을 수 있어요.</li>
+          <li><b>파일이 아예 안 열려요.</b> 시작 메뉴에서 <b>cmd</b>를 찾아 열고 아래 줄을 붙여넣은 뒤 <kbd>Enter</kbd>를 눌러도 똑같이 설치돼요.<CopyLine text={HELPER_INSTALL.windows} /></li>
+        </>)}
+      </> : <>
+        {!copied && <CopyLine text={HELPER_INSTALL.mac} />}
+        <ol className="th-steps">
+          <li><kbd>⌘ Command</kbd> + <kbd>Space</kbd>를 함께 누르고 <b>터미널</b>이라고 친 뒤 <kbd>Enter</kbd>를 눌러요.<SearchPicture os="mac" /></li>
+          <li>열린 창에서 <kbd>⌘ Command</kbd> + <kbd>V</kbd>, 그다음 <kbd>Enter</kbd>를 눌러요.<WindowPicture os="mac" command={HELPER_INSTALL.mac} /></li>
+        </ol>
+        {waiting("1~2분 뒤 브라우저에 로그인 화면이 저절로 열려요.")}
+        <div className="sw-row">{back}<button type="button" className="primary" onClick={() => setStep("login")}>로그인 화면이 열렸어요</button></div>
+        {help(<>
+          <li><b>붙여넣었는데 다른 글이 나와요.</b> 아래 줄을 다시 복사해 주세요.<CopyLine text={HELPER_INSTALL.mac} /></li>
+          <li><b>아무 일도 안 일어나요.</b> 붙여넣은 뒤 <kbd>Enter</kbd>를 눌렀는지 확인해 주세요.</li>
+          <li><b>“설치하지 못했어요”가 보여요.</b> 인터넷 연결을 확인하고 같은 줄을 한 번 더 붙여넣어요.</li>
+        </>)}
+      </>)}
+
+      {step === "login" && <>
+        <p>저절로 열린 달그락 화면에서 <b>연결 허용</b>을 눌러요. 지금 이 화면과 <b>같은 계정</b>이어야 해요.</p>
+        {waiting("허용하면 저절로 다음으로 넘어가요.")}
+        <div className="sw-row">{back}</div>
+        {help(<>
+          <li><b>로그인 화면이 안 열려요.</b> 검은 창이 아직 설치 중인지 보세요. 멈춰 있으면 창을 닫고 바탕화면의 <b>달그락 연결 앱</b>을 두 번 눌러요.</li>
+          <li><b>허용했는데 안 넘어가요.</b> 다른 달그락 계정으로 허용했을 수 있어요. 두 화면의 계정 이름이 같은지 확인해 주세요.</li>
+          <li><b>시간이 지났다고 나와요.</b> 5분 안에 눌러야 해요. 창을 닫고 바탕화면의 <b>달그락 연결 앱</b>을 다시 두 번 눌러요.</li>
+        </>)}
+      </>}
+
+      {step === "ai" && <>
+        <p>달그락과 연결됐어요. 이어서 열리는 <b>ChatGPT</b> 화면에서 로그인하고 <b>ChatGPT 요금제 사용</b>을 허용해요.</p>
+        <p>컴퓨터에 Claude Code가 있으면 이 단계는 저절로 넘어가요.</p>
+        {waiting("연결되면 저절로 끝나요.")}
+        {help(<>
+          <li><b>ChatGPT 화면이 안 열려요.</b> 다른 브라우저 창 뒤에 열렸을 수 있어요. 없으면 검은 창을 닫고 바탕화면의 <b>달그락 연결 앱</b>을 두 번 눌러요. 달그락 로그인은 다시 묻지 않아요.</li>
+          <li><b>“요금제 사용이 허용되지 않았어요”가 보여요.</b> 허용 화면에서 요금제 사용을 켜야 해요. 바탕화면의 바로가기로 다시 켜면 한 번 더 물어요.</li>
+        </>)}
+      </>}
+    </div>
+    <p className="sw-safe">비밀번호는 검은 창에 치지 않아요. 로그인은 언제나 브라우저에서 해요.</p>
+  </>);
+}

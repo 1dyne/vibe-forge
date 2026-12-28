@@ -112,9 +112,10 @@ describe("MCP OAuth", () => {
 
     const refreshed = await (await token(form({ grant_type: "refresh_token", refresh_token: issued.refresh_token, client_id: again.client.client_id }))).json();
     expect(refreshed.access_token).not.toBe(issued.access_token);
-    expect((await token(form({ grant_type: "refresh_token", refresh_token: issued.refresh_token, client_id: again.client.client_id }))).status).toBe(400);
     expect((await rpc(issued.access_token, "ping")).status).toBe(401);
     expect((await rpc(refreshed.access_token, "tools/call", { name: "get_project", arguments: { projectId: id } })).body.result.isError).toBeFalsy();
+    // 새 열쇠가 쓰인 뒤에는 옛 갱신 열쇠가 통하지 않는다(응답을 놓친 앱을 위해 그 전까지만 받아 준다: helper-setup.test.ts)
+    expect((await token(form({ grant_type: "refresh_token", refresh_token: issued.refresh_token, client_id: again.client.client_id }))).status).toBe(400);
 
     const cookie = `dalgeurak_session=${userSessionValue(link)}`;
     const listed = await (await connections(new NextRequest(`${ORIGIN}/api/me/connections`, { headers: { cookie } }))).json();
