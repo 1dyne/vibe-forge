@@ -15,6 +15,7 @@ import { getProject } from "../apps/web/lib/local-project-store";
 import { designChecks } from "../apps/web/lib/checkers";
 import { workbenchItems } from "../apps/web/lib/workbench";
 import { analyzeUpload } from "../apps/web/lib/uploads/analyze";
+import { checkReadiness, deriveBuildGuide } from "../apps/web/lib/build-guide/guide";
 import { analyzeAndStart } from "./build-gate";
 
 // 몸체 모양 직접 만들기: 대장이 적은 글로 어떤 모양이든 만들고, 만든 덩어리를 재서 고칠 곳을 알려 준다.
@@ -104,6 +105,16 @@ describe("도구로 만들고 받는다", () => {
     expect(designChecks(await s.read()).tolerance!.findings.some((f) => f.ruleId === "shape:move-hit")).toBe(true);
     const only = await s.call("set_body_shapes", { projectId: s.id, moves: lighter.moves, checkOnly: true }); expect(only.text).toContain("저장하지 않았어요"); expect((await s.read()).bodyDesign!.moves[0].to).toBe(60);
     const bad = await s.call("set_body_shapes", { projectId: s.id, source: "module cap() { cube(3 }" }); expect(bad.error).toBe(true); expect(bad.text).toContain("1번째 줄");
+  }, 60_000);
+  it("만들기의 단계가 직접 만든 조각에서 나온다", async () => {
+    const s = await start(), { title: _t, shows: _s, ...lighter } = BODY_EXAMPLES.flip_lid;
+    await s.call("set_body_shapes", { projectId: s.id, ...lighter });
+    const guide = deriveBuildGuide(await s.read()); expect(guide.print.jobs.map((j) => j.name)).toEqual(lighter.pieces.map((p) => p.name)); expect(guide.print.jobs.every((j) => j.minutes! > 0)).toBe(true);
+    const titles = guide.steps.filter((x) => x.shape).map((x) => x.title); expect(titles).toEqual(lighter.steps.map((x) => x.title));
+    const hinge = guide.steps.find((x) => x.title === "뚜껑 끼우기")!; expect(hinge.lines![0]).toBe("1.75mm 필라멘트를 11mm 길이로 잘라요."); expect(checkReadiness({ ...(await s.read()), build: undefined }, guide).ok).toBe(true);
+    // 차례를 적지 않으면 아는 단계만 내고, 무엇이 비었는지 말한다
+    await s.call("set_body_shapes", { projectId: s.id, steps: [] }); const plain = deriveBuildGuide(await s.read()), got = plain.steps.filter((x) => x.shape);
+    expect(got.map((x) => x.id)).toEqual(["body:try", "body:in:body_back", "body:in:body_front", "body:move:1", "body:press:lid_switch", "body:close"]); expect(plain.notes.join(" ")).toContain("조립 차례가 없어"); expect(got.every((x) => x.action && x.doneLook)).toBe(true);
   }, 60_000);
   it("보기를 읽는다", async () => { const s = await start(), r = await s.call("get_body_shapes", { projectId: s.id, example: "wrist_pod" }); expect(r.error, r.text).toBe(false); expect(r.text).toContain("module pod_base"); });
 });

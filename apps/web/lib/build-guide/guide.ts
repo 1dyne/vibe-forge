@@ -52,7 +52,7 @@ export function guideBasis(project: P): string {
     plan: project.buildPlan?.modules?.map((m) => m.part), components: project.build?.blueprint.components, nets: project.build?.blueprint.nets, behavior: project.build?.blueprint.firmware?.behavior, units: project.build?.blueprint.units?.map((u) => [u.id, u.name, u.count, u.refs, u.instances.map((i) => i.id + i.label), u.firmware.behavior, u.upload.method]), links: project.build?.blueprint.links?.map((l) => [l.id, l.from, l.to, l.kind]), base: project.assembly?.base.kind,
     assembly: project.assembly?.steps, parts: project.assembly?.parts.map((p) => [p.ref, p.catalogId]),
     regions: project.housing?.regions.map((r) => [r.id, r.name, r.method, r.join, r.easy, r.prepared, r.timeHours, r.shapeRefs, r.material.thicknessMm]), order: project.housing?.assemblyOrder, printer: project.housing?.printer?.bedMm,
-    shape: project.productForm?.shape, inner: project.productForm?.internals, features: project.productForm?.features, power: project.power?.source, domains: project.scope?.domains, skin: project.housing?.environment.skinContact,
+    own: project.bodyDesign?.updatedAt, shape: project.productForm?.shape, inner: project.productForm?.internals, features: project.productForm?.features, power: project.power?.source, domains: project.scope?.domains, skin: project.housing?.environment.skinContact,
     tools: profile?.tools, confirmed: profile?.toolsConfirmed, skill: profile?.solderingSkill, printer2: profile?.printerAccess, spaces: profile?.makerspaces?.map((m) => m.maxPrintMm),
     tests: (project.testPlan?.cases ?? []).filter((c) => !c.id.startsWith("bg-")).map((c) => [c.id, c.stage, c.title, c.do, c.expect])
   }));
@@ -76,7 +76,7 @@ const blocking = (checks: RuleCheck[] | undefined) => (checks ?? []).filter((c) 
 export function checkReadiness(project: P, guide: BuildGuide | null): Readiness {
   const wait = "설계를 마무리하고 있어요.";
   const hasCircuit = !!project.build?.blueprint.components.length;
-  const hasHousing = !!project.housing?.regions.length;
+  const hasHousing = !!project.housing?.regions.length || !!project.bodyDesign;
   if (!hasCircuit && !hasHousing) return { ok: false, code: "no_design", internal: "회로(build.blueprint)도 하우징 계획(housing.regions)도 없어 만들 단계가 없다.", agentNext: "submit_circuit으로 회로를 저장하거나 set_housing_plan으로 하우징을 저장한 뒤 get_build_guide를 다시 부른다.", personLine: wait };
   const blocked = blocking(project.build?.checks);
   if (blocked.length) return { ok: false, code: "circuit_blocked", internal: `회로 검사에 꼭 고쳐야 할 문제가 ${blocked.length}건 있다: ${blocked.map((c) => c.id).join(", ")}`, agentNext: "회로를 고쳐 submit_circuit으로 다시 제출한다. 틀린 배선으로 조립 단계를 보이지 않는다.", personLine: "회로를 고치고 있어요." };
