@@ -15,6 +15,8 @@ import { TurnSteps } from "./turn-progress";
 import { DOC_ITEM_ID, chipCarriers, latestChangeMark, latestChanges } from "../lib/design-doc";
 import type { DocFocus } from "./design-doc-view";
 import { ASSEMBLY_START_TEXT, BUILD_CONTINUE_TEXT, gateState } from "../lib/analysis";
+import StartAsk from "./start-ask";
+import { designFixes, severeFixes } from "../lib/design-fixes";
 import SafetyConfirm from "./safety-confirm";
 import { useKeyboard, useNarrow } from "./use-keyboard";
 import { goTargets, pinnedPrimary, type GoTo } from "../lib/narrow";
@@ -269,11 +271,13 @@ export default function ProjectWorkspace() {
   useEffect(()=>{if(joFor.current&&joFor.current===project?.id){joFor.current=null;return;}setJo(null);},[project?.id]);
   // 부름을 누르면 그 자리로 간다: 탭을 바꾸고, 그 자리(data-call)를 화면에 올려 잠깐 비춘다
   const goCall=(p:LocalProject,call:Call)=>{setShowWorkshop(false);if(call.target==="reply"){if(p.id!==selectedId){pickFor.current=p.id;switchProject(p.id);}setChatPick(true);return;}moved.current=true;if(p.id!==selectedId)pickFor.current=p.id;setChatPick(false);if(p.id!==selectedId)switchProject(p.id);setTabPick(all=>({...all,[p.id]:call.tab}));setCallAt({call,nonce:Date.now()});};
-  useEffect(()=>{if(!callAt||!project)return;const name=callAt.call.target==="ask"?`ask:${callAt.call.cardId}`:callAt.call.target;let tries=0;let timer:ReturnType<typeof setTimeout>;const find=()=>{const el=document.querySelector<HTMLElement>(`[data-call="${name}"]`);if(!el){if(tries++<20)timer=setTimeout(find,120);return;}el.scrollIntoView({behavior:"smooth",block:"center"});el.classList.add("call-here");const focus=el.matches("button,input")?el:el.querySelector<HTMLElement>("button:not([disabled]),input:not([disabled])");focus?.focus({preventScroll:true});timer=setTimeout(()=>el.classList.remove("call-here"),2400);};timer=setTimeout(find,60);return()=>clearTimeout(timer);},[callAt?.nonce,project?.id]);// eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{if(!callAt||!project)return;const name=callAt.call.target==="ask"?`ask:${callAt.call.cardId}`:callAt.call.target;let tries=0;let timer:ReturnType<typeof setTimeout>;const find=()=>{const el=document.querySelector<HTMLElement>(`[data-call="${name}"]`);if(!el){if(tries++<20)timer=setTimeout(find,120);else toTabTop();return;}el.scrollIntoView({behavior:"smooth",block:el.offsetHeight>window.innerHeight*.55?"start":"center"});el.classList.add("call-here");const focus=el.matches("button,input")?el:el.querySelector<HTMLElement>("button:not([disabled]),input:not([disabled])");focus?.focus({preventScroll:true});timer=setTimeout(()=>el.classList.remove("call-here"),2400);};timer=setTimeout(find,60);return()=>clearTimeout(timer);},[callAt?.nonce,project?.id]);// eslint-disable-line react-hooks/exhaustive-deps
   // 현장 구매하러 갈 날짜. 주문했다고 누를 때 함께 적는다
   /** 다 주문했어요를 눌렀는데 가게에서 직접 찾아야 하는 것이 남아 있을 때: 그 이름들을 보여 주고 한 번 더 묻는다 */
   const [orderAsk,setOrderAsk]=useState<string[]|null>(null);
   const [haveAsk,setHaveAsk]=useState(false);
+  /** 빌드 시작을 눌렀는데 심한 고칠 곳이 남아 있을 때: 한 번 보여 주고 고른다 */
+  const [fixAsk,setFixAsk]=useState(false);
   const [visitDate,setVisitDate]=useState("");
   useEffect(()=>{if(!project){setVisitDate("");return;}try{setVisitDate(localStorage.getItem("forge-visit-"+project.id)??"");}catch{setVisitDate("");}},[project?.id]);
   const saveVisitDate=(date:string)=>{setVisitDate(date);if(project)try{localStorage.setItem("forge-visit-"+project.id,date);}catch{/* 저장소는 없어도 된다 */}};
@@ -325,9 +329,11 @@ export default function ProjectWorkspace() {
     try{for(const g of shopGroups(project))for(const l of g.lines.filter(x=>x.status==="ordered"))for(const ref of l.refs?.length?l.refs:[undefined])await personPost("/board",{action:"delivery",label:deliveryLabel(l.name),...(ref&&ref.length<=16?{ref}:{}),status:"arrived"});}
     finally{setBusy("");}
   }
-  const runPrimary=(act:PrimaryAct)=>{/* 설계 받기·이어서 설계는 대화에서 이어진다. 나머지는 그 탭의 화면을 보인다 */if(act!=="confirm"&&act!=="resume"){setChatPick(false);toTabTop();}if(act==="confirm")void action({action:"build_start"});else if(act==="resume"){setChannel("main");const sid="resume-"+Date.now();setStarter({id:sid,text:project&&primaryFor(project,"imagine")?.label==="설계 받기"?BUILD_CONTINUE_TEXT:DESIGN_RESUME_TEXT,instruction:true});setTimeout(()=>setStarter(cur=>cur?.id===sid?null:cur),STARTER_KEEP_MS);}else if(act==="start")void startBuild();else if(act==="ordered")void markOrdered();else if(act==="received")void markReceived();else void personPost("/qa",{action:"toggle",enabled:true}).then(b=>{if(b)pickTab("try");});};
+  const runPrimary=(act:PrimaryAct)=>{/* 설계 받기·이어서 설계는 대화에서 이어진다. 나머지는 그 탭의 화면을 보인다 */if(act!=="confirm"&&act!=="resume"){setChatPick(false);toTabTop();}if(act==="confirm")void action({action:"build_start"});else if(act==="resume"){setChannel("main");const sid="resume-"+Date.now();setStarter({id:sid,text:project&&primaryFor(project,"imagine")?.label==="설계 받기"?BUILD_CONTINUE_TEXT:DESIGN_RESUME_TEXT,instruction:true});setTimeout(()=>setStarter(cur=>cur?.id===sid?null:cur),STARTER_KEEP_MS);}else if(act==="start"){/* 심한 고칠 곳이 남았으면 한 번 보여 준다. 막지는 않는다 */if(project&&severeFixes(designFixes(project)).length)setFixAsk(true);else void startBuild();}else if(act==="ordered")void markOrdered();else if(act==="received")void markReceived();else void personPost("/qa",{action:"toggle",enabled:true}).then(b=>{if(b)pickTab("try");});};
   // 새 프로젝트로: 더하고 싶은 것을 새 아이디어 입력칸에 적어 둔 채로 넘어간다(보내는 것은 사람이 한다)
   const [draft,setDraft]=useState<{id:string;text:string}|null>(null);
+  /** 대장에게 할 말을 입력창에 채우고 대화를 연다. 보내는 것은 사람이 한다 */
+  const fillChat=(text:string)=>{setDraft({id:"fix-"+Date.now(),text});openChat();};
   // 입력창의 '/' 명령어 가운데 화면을 여는 것(lib/composer-commands.ts)
   useEffect(()=>{if(!project)return;const id=project.id;const on=(event:Event)=>{const run=(event as CustomEvent<{run:CommandRun}>).detail?.run;if(run==="checklist"){setProfileScope("project");setProfile(workflowFor(project).profile);setShowProfile(true);return;}const item=run==="doc"?DOC_ITEM_ID:run==="sketch"?CONCEPT_ITEM_ID:run==="uploads"?"document:uploads":null;if(!item)return;setWorkbench(id,true,item);setPanelHidden(false);};window.addEventListener(COMMAND_EVENT,on);return()=>window.removeEventListener(COMMAND_EVENT,on);},[project?.id,project?.updatedAt]);// eslint-disable-line react-hooks/exhaustive-deps
   useEffect(()=>{if(!project)return;const id=project.id;const on=()=>{setWorkbench(id,true,"document:qa");setPanelHidden(false);};window.addEventListener(OPEN_QA_EVENT,on);return()=>window.removeEventListener(OPEN_QA_EVENT,on);},[project?.id]);// eslint-disable-line react-hooks/exhaustive-deps
@@ -535,9 +541,9 @@ export default function ProjectWorkspace() {
           {/* 좁은 화면: 안전 확인과 고칠 곳은 아래에 붙이지 않고 내용의 맨 위에 둔다 */}
           {narrow&&tab==="imagine"&&<>{safety}{primary&&<FixChip project={project}/>}</>}
           {tab==="imagine"&&<>{/* 대장이 일하는 동안에는 '사람이 할 일' 카드를 띄우지 않는다: 그 턴이 스스로 풀 수 있고, 끝난 뒤 남은 것만 보인다 */}{!helperLive&&<AskCard project={project} busy={!!busy} onBoard={boardAction}/>}<ImagineSurface project={project} shape={shape} onReload={reloadProjects} codeCost={turnCostLine(costStatus,"code")?.line} busy={!!busy||!!helperLive} onAsk={ask} onDetail={openDetail} onChange={text=>{setChatPick(true);setDraft({id:"change-"+Date.now(),text});}}/></>}
-          {tab==="prepare"&&<PrepareSurface project={project} started={workshop} shape={shape} codeCost={turnCostLine(costStatus,"code")?.line} visitDate={visitDate} onVisitDate={saveVisitDate} onBoard={boardAction} onHave={()=>setHaveAsk(true)} onReload={reloadProjects} onKit={body=>void personPost("/workflow",{action:"kit",...body})} onDetail={openDetail}/>}
-          {tab==="build"&&<BuildSurface onReload={reloadProjects} project={project} started={workshop} busy={!!busy||!!helperLive} codeCost={turnCostLine(costStatus,"code")} onTalk={()=>setChatPick(true)} onAsk={ask} onDetail={openDetail} onProject={putProject} onBoard={boardAction} onJo={entry=>openJo(entry)} onBuilt={()=>runPrimary("built")}/>}
-          {tab==="try"&&<TrySurface project={project} started={workshop} onProject={putProject}/>}
+          {tab==="prepare"&&<PrepareSurface onTab={pickTab} onFix={fillChat} project={project} started={workshop} shape={shape} codeCost={turnCostLine(costStatus,"code")?.line} visitDate={visitDate} onVisitDate={saveVisitDate} onBoard={boardAction} onHave={()=>setHaveAsk(true)} onReload={reloadProjects} onKit={body=>void personPost("/workflow",{action:"kit",...body})} onDetail={openDetail}/>}
+          {tab==="build"&&<BuildSurface onTab={pickTab} onFix={fillChat} onReload={reloadProjects} project={project} started={workshop} busy={!!busy||!!helperLive} codeCost={turnCostLine(costStatus,"code")} onTalk={()=>setChatPick(true)} onAsk={ask} onDetail={openDetail} onProject={putProject} onBoard={boardAction} onJo={entry=>openJo(entry)} onBuilt={()=>runPrimary("built")}/>}
+          {tab==="try"&&<TrySurface onTab={pickTab} project={project} started={workshop} onProject={putProject}/>}
           {narrow&&!pinned&&primary&&<div className="tab-cta in-flow">{primaryButton}</div>}
           {narrow&&tab==="try"&&<div className="tab-cta in-flow">{exits}</div>}
         </div>}
@@ -604,10 +610,11 @@ export default function ProjectWorkspace() {
         <div className="delete-actions"><button onClick={()=>setHaveAsk(false)}>아직이에요</button><button className="strong" onClick={()=>void markHave()}>네, 다 있어요</button></div>
       </section>
     </div>}
+    {fixAsk&&project&&<StartAsk project={project} onClose={()=>setFixAsk(false)} onStart={()=>{setFixAsk(false);void startBuild();}} onFix={text=>{setFixAsk(false);fillChat(text);}}/>}
     {orderAsk&&<div className="modal-backdrop" onClick={()=>setOrderAsk(null)}>
       <section className="profile-modal delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="order-ask-title" onClick={e=>e.stopPropagation()}>
         <header><h2 id="order-ask-title">상품을 못 찾은 것 {orderAsk.length}종</h2><button aria-label="닫기" onClick={()=>setOrderAsk(null)}>×</button></header>
-        <ul className="order-ask-list">{orderAsk.slice(0,8).map(n=><li key={n}>{n}</li>)}{orderAsk.length>8&&<li>…</li>}</ul>
+        <ul className="order-ask-list">{orderAsk.map(n=><li key={n}>{n}</li>)}</ul>
         <p className="muted">이것까지 다 주문했나요?</p>
         <div className="delete-actions"><button onClick={()=>setOrderAsk(null)}>아직이에요</button><button className="strong" onClick={()=>void markOrdered(true)}>네, 다 주문했어요</button></div>
       </section>

@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type * as T from "three";
+import { REFIT_TEXT } from "../lib/design-fixes";
+import { pieceTone } from "../lib/filament/filament";
 import { bodyStale, pieceFileId } from "../lib/body/plan";
 import type { BodyMove } from "../lib/body/types";
 import { filamentTitle, pieceFilament, pieceLook } from "../lib/filament/filament";
@@ -24,7 +26,7 @@ function readStl(buf: ArrayBuffer): Float32Array {
 }
 
 /** only: 만들기 단계의 그림. 그 단계의 조각만 또렷이 두고 목록과 파일은 뺀다 */
-export function BodyShapeView({ project, only }: { project: Pick<LocalProject, "id" | "bodyDesign" | "productForm" | "filaments" | "workflow" | "housing">; only?: { pieces: string[]; parts: string[] } }) {
+export function BodyShapeView({ project, only, onFix }: { /** 대장에게 할 말을 입력창에 채운다 */ onFix?: (text: string) => void; project: Pick<LocalProject, "id" | "bodyDesign" | "productForm" | "filaments" | "workflow" | "housing">; only?: { pieces: string[]; parts: string[] } }) {
   const d = project.bodyDesign!, mount = useRef<HTMLDivElement>(null), api = useRef<Api | null>(null), [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [open, setOpen] = useState<number[]>(() => d.moves.map(() => 0)), [parts, setParts] = useState(false), [apart, setApart] = useState(0), [hide, setHide] = useState<string[]>([]);
   // 정한 필라멘트의 색으로 칠한다. 필라멘트를 묻지도 정하지도 않았으면 조각을 가르는 색
@@ -54,8 +56,17 @@ export function BodyShapeView({ project, only }: { project: Pick<LocalProject, "
         controls.enableDamping = true; controls.enablePan = false; controls.minDistance = radius * 1.1; controls.maxDistance = radius * 8; camera.position.set(mid.x + radius * 1.6, mid.y + radius * 1.2, mid.z + radius * 3.2); controls.target.copy(mid); controls.update();
         const moved = (m: BodyMove, k: number): T.Matrix4 => { const axis = V(m.axis).normalize(); if (m.kind === "slide") return new three.Matrix4().makeTranslation(axis.multiplyScalar(m.to * k)); const at = V(m.atMm ?? [0, 0, 0]); return new three.Matrix4().makeTranslation(at).multiply(new three.Matrix4().makeRotationAxis(axis, (m.to * k * Math.PI) / 180)).multiply(new three.Matrix4().makeTranslation(at.clone().negate())); };
         const poseOf = (l: Look, has: (m: BodyMove) => boolean) => { const out = new three.Matrix4(); d.moves.forEach((m, i) => { if (has(m) && l.open[i]) out.multiply(moved(m, l.open[i])); }); return out; };
+        let seen = { at: mid.clone(), r: radius };
         api.current = { look: (l) => {
-          for (const [i, g] of groups.entries()) { const tint = l.tints[i], dark = /^#[0-4]/.test(tint.hex) && /^#..[0-4]..[0-4]/.test(tint.hex) ; g.mat.color.set(tint.hex); g.line.color.set(dark ? "#9fb0ab" : "#24443d"); const away = g.mid.clone().sub(mid).multiplyScalar(l.apart * 1.4); g.mesh.matrix.copy(new three.Matrix4().makeTranslation(away).multiply(poseOf(l, (m) => m.pieces.includes(g.id)))); g.mesh.visible = !l.hide.includes(g.id); g.mat.opacity = l.parts ? 0.3 : tint.clear ? 0.55 : 1; g.mat.depthWrite = !l.parts && !tint.clear; g.mat.needsUpdate = true; }
+          const box = new three.Box3();
+          for (const [i, g] of groups.entries()) {
+            const tint = l.tints[i], paint = pieceTone(tint.hex); g.mat.color.set(paint.fill); g.line.color.set(paint.line); g.line.opacity = paint.lineOpacity;
+            const away = g.mid.clone().sub(mid).multiplyScalar(l.apart * 1.4); g.mesh.matrix.copy(new three.Matrix4().makeTranslation(away).multiply(poseOf(l, (m) => m.pieces.includes(g.id)))); box.union(g.mesh.geometry.boundingBox!.clone().applyMatrix4(g.mesh.matrix));
+            g.mesh.visible = !l.hide.includes(g.id); g.mat.opacity = l.parts ? 0.3 : tint.clear ? 0.55 : 1; g.mat.depthWrite = !l.parts && !tint.clear; g.mat.needsUpdate = true;
+          }
+          // 떼거나 연 만큼 물러나고 가운데를 맞춘다: 끝까지 밀어도 조각이 화면 밖으로 나가지 않는다. 사람이 돌리고 당겨 둔 것은 그대로다
+          const at = box.getCenter(new three.Vector3()), r = Math.max(radius, box.getSize(new three.Vector3()).length() / 2), off = camera.position.clone().sub(controls.target).multiplyScalar(r / seen.r);
+          controls.maxDistance = r * 8; controls.target.add(at.clone().sub(seen.at)); camera.position.copy(controls.target).add(off); seen = { at, r };
           for (const p of inside) { p.mesh.matrix.copy(poseOf(l, (m) => !!m.parts?.includes(p.ref)).multiply(p.home)); p.mesh.visible = l.parts && (!l.refs || l.refs.includes(p.ref)); }
         } };
         api.current.look(want.current);
@@ -83,5 +94,6 @@ export function BodyShapeView({ project, only }: { project: Pick<LocalProject, "
     </div>
     <ul className="body-shape-list">{d.pieces.map((p) => { const r = d.result.pieces.find((x) => x.id === p.id), off = hide.includes(p.id); return <li key={p.id}><button type="button" aria-pressed={!off} onClick={() => setHide((h) => (off ? h.filter((x) => x !== p.id) : [...h, p.id]))}>{(() => { const f = pieceFilament(project, pieceFileId(p.id), p.name); return f ? <Swatch hex={tints[d.pieces.indexOf(p)].hex} clear={tints[d.pieces.indexOf(p)].clear} size={14} /> : null; })()} {p.name}</button><small>{r ? `${r.printMm.map((v) => Math.round(v * 10) / 10).join("×")}mm` : ""}{(() => { const f = pieceFilament(project, pieceFileId(p.id), p.name); return f ? ` · ${filamentTitle(f)}` : ""; })()}{p.print.note ? ` · ${p.print.note}` : ""}</small><a href={url(p.id)} download>STL</a></li>; })}</ul>
     <p className="muted">{bodyStale(project) ? "안 부품이 바뀌었어요. 모양을 다시 맞춰야 해요." : issues ? `고칠 곳 ${issues}개` : "치수 검사에서 걸린 곳이 없어요."} 실제로 뽑아 본 것은 아니에요. <a href={`/api/projects/${project.id}/workbench/${encodeURIComponent("body:source")}`} download>원본 모양 파일</a></p>
+    {bodyStale(project) && onFix && <button type="button" className="body-refit" onClick={() => onFix(REFIT_TEXT)}>모양 다시 맞추기</button>}
   </div>;
 }
