@@ -4,7 +4,7 @@ import { hit, tooMany } from "../../../../lib/rate-limit";
 import { hasValidOrigin } from "../../../../lib/request-security";
 import { changeAccount } from "../../../../lib/users";
 import { getViewer, unauthorized } from "../../../../lib/viewer";
-import { webAiAllowed } from "../../../../lib/web-ai/path";
+import { choosePath, webAiAllowed } from "../../../../lib/web-ai/path";
 import { PlanError, cancelPlan, planView, saveLimit, wish } from "../../../../lib/web-ai/plan";
 
 // 내 계정 → 요금. 지금 요금제, 이번 달에 쓴 금액, 스스로 정한 한도, 네 가지 길.
@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
     if (input.action === "limit") await saveLimit(id, { monthKrw: input.monthKrw, projectKrw: input.projectKrw });
     else if (input.action === "path") {
       if (input.path === "web" && !webAiAllowed(viewer.user)) return NextResponse.json({ error: "이 계정은 운영자가 달그락 AI를 꺼 두었어요. 내 AI로 이어 가 주세요." }, { status: 403 });
-      await changeAccount(id, (record) => { record.aiPath = input.path; });
+      await changeAccount(id, (record) => choosePath(record, input.path));
     }
     else if (input.action === "cancel") await cancelPlan(id, input.undo);
     else await wish(id, input.id);

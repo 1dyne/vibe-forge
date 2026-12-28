@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { boardOf, markDispatched, nextDispatch } from "./board";
-import { enqueueJob, hasActiveJob, helperStatus } from "./helper-relay";
+import { enqueueJob, hasActiveJob, helperSeen, helperStatus } from "./helper-relay";
 import { listProjects, mutateProject } from "./local-project-store";
 import type { ChatChannel } from "./project-types";
+import { accountById } from "./users";
+import { pathFor } from "./web-ai/path";
 import { withHardwareLead, workflowFor } from "./workflow";
 
 // 대장의 자동 진행. 사람이 "달그락들에게 맡기기"를 켜 둔 프로젝트에서, 연결 앱이 한가하면
@@ -12,8 +14,14 @@ import { withHardwareLead, workflowFor } from "./workflow";
 // 부르는 곳: 연결 앱이 한 턴을 끝냈을 때, 사람이 카드에 답했을 때, 자동 진행을 켰을 때,
 // 수정안이 승인됐을 때, 연결 앱이 할 일을 물으러 왔을 때. 호출하는 쪽이 그 사람의
 // 기록을 열 수 있는 상태(withVault)여야 한다.
+//
+// 자동 진행은 연결 앱(내 AI)으로만 한다. 웹 안의 AI로는 넘기지 않는다(사람이 누르지 않은 일로 잔액이 줄지 않게).
+// 그래서 사람이 달그락 AI를 고른 동안과, 그 컴퓨터의 AI 로그인이 끝난 동안에는 쉰다. 내 AI로 돌아오거나 다시 로그인하면 이어진다.
 export async function dispatchForUser(userId: string): Promise<{ projectId: string; room: string } | null> {
   if (!helperStatus(userId).online || hasActiveJob(userId)) return null;
+  if (helperSeen(userId).state === "login") return null;
+  const account = await accountById(userId);
+  if (account && pathFor(account, true) !== "helper") return null;
   const now = new Date().toISOString();
   const projects = await listProjects(userId);
   for (const project of projects) {

@@ -3,6 +3,16 @@ button.credit-line{background:none;border:0;padding:0;text-align:left;cursor:poi
 button.credit-line:hover{text-decoration:underline}
 .web-ai-hint{white-space:normal}
 .send-failed-message{white-space:pre-line}
+/* 내 AI가 답하지 못했을 때: 달그락 AI로 받기(값과 함께)와, 돌아오는 단추 (app/helper-composer.tsx) */
+.take-over{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+.take-over .strong{min-height:44px;padding:0 18px;border:0;border-radius:12px;background:var(--mint);color:var(--mint-ink);font-size:14.5px;font-weight:700;box-shadow:none;cursor:pointer}
+.take-over .strong:disabled{opacity:.5;cursor:default}
+.take-over small{flex:1;min-width:140px;font-size:12.5px;line-height:1.4;color:var(--ink-soft,#5d6b66)}
+.fix-more{margin-top:10px}.fix-more summary{cursor:pointer;color:var(--muted);padding:6px 0}
+/* 휴대폰에서는 입력창 아래의 상태 글을 숨기지만(styles.css), 사람이 할 일이 있는 '로그인 필요'는 보인다 */
+@media(max-width:540px){.helper-coding .link-chip[data-link=login]{display:inline-flex}.helper-coding .link-chip[data-link=login] .link-fix{display:block}}
+.path-back{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0 0;font-size:12.5px;color:var(--muted)}
+.path-back button{flex:none;min-height:44px;padding:0 14px;border:1px solid var(--edge);border-radius:12px;background:var(--card,#fff);color:var(--ink);font-size:13.5px;font-weight:600;box-shadow:none;cursor:pointer}
 .ai-path{margin-bottom:18px;padding-bottom:14px;border-bottom:1px solid #e3e8e5}
 .ai-path-now{font-size:13px;padding:8px 12px;border-radius:10px;background:#e4f0ea;color:#2e6b5c;margin:6px 0 10px}
 .ai-path-options{display:grid;gap:8px}

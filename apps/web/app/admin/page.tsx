@@ -3,7 +3,7 @@ import { FormEvent, useEffect, useState } from "react";
 import Keyring from "./keyring";
 import AdminSuggestions from "./suggestions";
 
-type User = { id: string; name: string; webAi: boolean; aiPath?: "web" | "own"; credit?: { balanceUsd: number; spentUsd: number }; createdAt: string; revokedAt: string | null; source?: "operator" | "signup"; auth?: "password" | "google" | "link"; email?: string; emailVerifiedAt?: string | null; lock?: "password" | "server" | "link"; planNow?: PlanNow };
+type User = { id: string; name: string; webAi: boolean; aiPath?: "web" | "own"; webFirst?: boolean; credit?: { balanceUsd: number; spentUsd: number }; createdAt: string; revokedAt: string | null; source?: "operator" | "signup"; auth?: "password" | "google" | "link"; email?: string; emailVerifiedAt?: string | null; lock?: "password" | "server" | "link"; planNow?: PlanNow };
 type PlanNow = { tier: string; name: string; until: string | null; next: string | null; monthUsd: number; limit: { monthKrw?: number; projectKrw?: number } | null; wish: string[] };
 type Plans = { tiers: Array<{ id: string; name: string; priceKrw: number; allowanceUsd: number }>; freeMonthlyUsd: number; usdKrw: number };
 type Invite = { id: string; label: string; maxUses: number; used: number; expiresAt: string | null; createdAt: string; disabledAt: string | null };
@@ -141,7 +141,7 @@ export default function AdminPage() {
       <table className="user-table"><thead><tr><th>이름</th><th>웹 AI</th><th>잔액</th><th>요금제</th><th>만든 날</th><th></th></tr></thead><tbody>
         {users.map((u) => <tr key={u.id}>
           <td className={u.revokedAt ? "revoked" : ""}>{u.name}<br /><small>{u.email ?? "개인 링크"}{u.auth === "google" ? " · 구글" : u.auth === "password" ? " · 이메일" : ""}{u.email && !u.emailVerifiedAt ? " · 인증 대기" : ""}{u.lock === "server" ? " · 서버 보관 잠금" : u.lock === "password" ? " · 비밀번호 잠금" : ""}</small></td>
-          <td><label><input type="checkbox" checked={u.webAi} disabled={!!u.revokedAt} onChange={(e) => void patch(u.id, { webAi: e.target.checked })} /> 허용</label>{u.webAi && u.aiPath === "own" && <><br /><small>본인이 내 AI 선택</small></>}</td>
+          <td><label><input type="checkbox" checked={u.webAi} disabled={!!u.revokedAt} onChange={(e) => void patch(u.id, { webAi: e.target.checked })} /> 허용</label>{u.webAi && u.aiPath === "own" && !u.webFirst && <><br /><small>본인이 내 AI 선택</small></>}</td>
           <td><b>${(u.credit?.balanceUsd ?? 0).toFixed(2)}</b><br /><small>쓴 금액 ${(u.credit?.spentUsd ?? 0).toFixed(2)}</small>{!u.revokedAt && <div className="admin-credit"><input type="number" step="0.5" aria-label={`${u.name} 잔액에 더할 달러`} placeholder="$" value={topup[u.id] ?? ""} onChange={(e) => setTopup((t) => ({ ...t, [u.id]: e.target.value }))} /><button onClick={() => void addCredit(u)}>더하기</button></div>}</td>
           <td>{u.planNow && <><b>{u.planNow.name}</b>{u.planNow.until && <small> · {u.planNow.until}까지</small>}{u.planNow.next && <small> · 다음 달부터 {tierLabel(u.planNow.next)}</small>}<br />
             <small>이번 달 ${u.planNow.monthUsd.toFixed(2)}{plans ? ` (약 ${Math.round(u.planNow.monthUsd * plans.usdKrw).toLocaleString("ko-KR")}원)` : ""} · 한도 {u.planNow.limit?.monthKrw != null ? `월 ${u.planNow.limit.monthKrw.toLocaleString("ko-KR")}원` : "없음"}{u.planNow.limit?.projectKrw != null ? ` · 프로젝트 ${u.planNow.limit.projectKrw.toLocaleString("ko-KR")}원` : ""}{u.planNow.wish.length > 0 ? ` · 관심 ${u.planNow.wish.join(", ")}` : ""}</small>

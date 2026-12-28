@@ -32,14 +32,14 @@ export function missingProviderNote(online: boolean, models: ListedModel[], curr
 
 export type AiPathName = "helper" | "server" | "own";
 /** "지금 누가 답하나요"의 한 줄과, 왜 그런지 */
-export function whoAnswers(path: AiPathName, opts: { webAllowed: boolean; webChosen: boolean; model?: string | null }): { now: string; why: string } {
+export function whoAnswers(path: AiPathName, opts: { webAllowed: boolean; webChosen: boolean; /** 연결 앱이 켜져 있어도 달그락 AI */ webFirst?: boolean; model?: string | null }): { now: string; why: string } {
   if (path === "helper") return {
     now: `내 AI가 답해요${opts.model ? ` (${PROVIDER_LABEL[providerOf(opts.model)]})` : ""}. 잔액은 그대로예요.`,
-    why: opts.webAllowed ? `연결 앱이 켜져 있는 동안에는 아래에서 무엇을 골랐든 연결 앱이 답해요. 연결 앱을 끄면 아래에서 고른 “${opts.webChosen ? "웹에서 바로" : "내 AI만"}”${opts.webChosen ? "로" : "으로"} 돌아가요.` : "연결 앱이 켜져 있는 동안에는 연결 앱이 답해요."
+    why: opts.webAllowed ? `연결 앱이 켜져 있어서 내 AI가 답해요. 연결 앱이 꺼지면 ${opts.webChosen ? "달그락 AI가 답해요" : "입력창이 닫혀요"}.` : "연결 앱이 켜져 있는 동안에는 연결 앱이 답해요."
   };
-  if (path === "server") return { now: "달그락 AI가 답해요. 쓴 만큼 잔액에서 빠져요.", why: "연결 앱이 꺼져 있고, 아래에서 “웹에서 바로”를 골랐기 때문이에요. 연결 앱을 켜면 따로 바꾸지 않아도 연결 앱이 답해요." };
+  if (path === "server") return { now: "달그락 AI가 답해요. 쓴 만큼 잔액에서 빠져요.", why: opts.webFirst ? "아래에서 “달그락 AI”를 골랐기 때문이에요." : "연결 앱이 꺼져 있기 때문이에요. 연결 앱을 켜면 따로 바꾸지 않아도 연결 앱이 답해요." };
   return {
     now: "입력창이 닫혀 있어요. 내 AI를 켜 주세요.",
-    why: opts.webAllowed ? "연결 앱이 꺼져 있고, 아래에서 “내 AI만”을 골랐기 때문이에요. 연결 앱을 켜면 따로 바꾸지 않아도 이 화면에서 답이 와요." : "연결 앱이 꺼져 있고, 이 계정은 운영자가 “웹에서 바로”를 꺼 두었기 때문이에요. 연결 앱을 켜면 이 화면에서 답이 와요."
+    why: opts.webAllowed ? "연결 앱이 꺼져 있고, 아래에서 “내 AI만”을 골랐기 때문이에요. 연결 앱을 켜면 따로 바꾸지 않아도 이 화면에서 답이 와요." : "연결 앱이 꺼져 있고, 이 계정은 운영자가 “달그락 AI”를 꺼 두었기 때문이에요. 연결 앱을 켜면 이 화면에서 답이 와요."
   };
 }

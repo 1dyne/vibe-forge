@@ -43,8 +43,10 @@ export type ForgeUser = {
   usage?: { day: string; usd: number; turns: number; totalUsd: number };
   dailyCreditUsd?: number;
   // 쓰는 길: "web"이면 웹 안의 AI(달그락이 AI 비용을 내고 잔액에서 뺀다), "own"이면 내 AI(커넥터·연결 앱).
-  // 연결 앱이 켜져 있으면 이 값과 상관없이 연결 앱이 답한다(lib/web-ai/path.ts).
+  // 연결 앱이 켜져 있으면 이 값과 상관없이 연결 앱이 답한다(lib/web-ai/path.ts). 다만 webFirst면 언제나 웹 안의 AI다.
   aiPath?: "web" | "own";
+  // 연결 앱이 켜져 있어도 웹 안의 AI가 답한다. 사람이 "달그락 AI로 받기"를 눌렀거나 설정에서 골랐을 때만 있다. 없으면 예전 그대로.
+  webFirst?: boolean;
   // 웹 안의 AI 잔액과 쓴 줄(lib/web-ai/credit.ts). 가입할 때 시작 한도를 한 번 넣는다.
   credit?: AiCredit;
   // 요금제: 달마다 넣는 제공분, 이번 달에 쓴 금액, 스스로 정한 한도(lib/web-ai/plan-core.ts). 없으면 무료.

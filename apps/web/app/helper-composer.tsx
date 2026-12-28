@@ -1,5 +1,5 @@
 "use client";
-import { OWN_PLAN_LINE, wonRange } from "../lib/turn-cost";
+import { OWN_PLAN_LINE, takeOverLine, turnKindFor, wonRange } from "../lib/turn-cost";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import type { LocalProject } from "../lib/project-types";
 import { checkPhotos, MAX_PHOTOS, MAX_PHOTO_CHARS, photoProblemText, planPhotos, type RejectedPhoto } from "../lib/photo-rules";
@@ -8,7 +8,7 @@ import { attachTotalProblem, checkDocs, checkTextFiles, fileKind, fileProblemTex
 import { COMMAND_EVENT, matchCommands, type ComposerCommand } from "../lib/composer-commands";
 import TerminalHelp from "./terminal-help";
 import HelperLinkChip from "./helper-link-chip";
-import type { HelperLink } from "../lib/helper-link";
+import { isLoginFailure, type HelperLink } from "../lib/helper-link";
 import { missingProviderNote, PROVIDER_LABEL, providerHint, providerOf, providersIn } from "../lib/ai-providers";
 import type { HelperActivity } from "../lib/helper-activity";
 import { codingLine } from "./helper-work";
@@ -19,7 +19,7 @@ import { emptyProgress, finishedSteps, reduceProgress, type StepMark, type TurnP
 // 흘러오는 답은 입력창이 아니라 대화 목록에 그린다(onLive). 입력창은 입력만 맡는다.
 
 type Model = { slug: string; name: string };
-type WebAi = { allowed: boolean; chosen: boolean; balanceUsd: number; balanceKrw: number; usdKrw?: number; mock: boolean; estimate?: Record<import("../lib/turn-cost").TurnCostKind, import("../lib/turn-cost").TurnEstimate>; approve?: { krw: number; minUsd: number } };
+type WebAi = { allowed: boolean; chosen: boolean; /** 연결 앱이 켜져 있어도 달그락 AI가 답하기로 골랐다 */ first?: boolean; balanceUsd: number; balanceKrw: number; usdKrw?: number; mock: boolean; estimate?: Record<import("../lib/turn-cost").TurnCostKind, import("../lib/turn-cost").TurnEstimate>; approve?: { krw: number; minUsd: number } };
 // path: 지금 말하면 누가 답하는가. helper(내 컴퓨터의 연결 앱) · server(웹 안의 AI, 잔액에서 빠짐) · own(내 AI를 연결해야 답함)
 // coding: 연결 앱의 코딩 권한(on·off·ask = 아직 안 물음). 연결 앱이 알려 주지 않으면 null
 type Status = { online: boolean; model: string | null; account: string | null; models?: Model[]; path?: "helper" | "server" | "own"; webAi?: WebAi | null; coding?: "on" | "off" | "ask" | null; /** 켜져 있는 연결 앱이 PDF를 받을 줄 아는가 */ helperDocs?: boolean; /** 일을 맡은 연결 앱(운영체제·칩)과, 켜져 있지만 기다리는 연결 앱 수 */ device?: string | null; standby?: number; /** 연결 앱의 버전과 최신 버전. 옛 버전이면 사진·링크를 못 본다 */ version?: string | null; helperLatest?: string; helperOutdated?: boolean; /** 연결 앱의 상태 한 가지(lib/helper-link.ts) */ link?: HelperLink };
@@ -61,7 +61,7 @@ type Photo = { name: string; dataUrl: string };
 const CLAUDE_INSTALL = "npm install -g @anthropic-ai/claude-code";
 const CLAUDE_LOGIN = "claude";
 /** 보내지 못한 말. 다시 보내기를 누르면 그대로 다시 보낸다 */
-type Failed = { /** 화면의 단추가 대신 보낸 말이다(다시 보낼 때도 사람의 말풍선이 아니라 '누른 것 한 줄'로 남는다) */ button?: boolean; /** 자리가 없어 못 보냈을 때: 앞에 도는 턴 수와 다시 보낸 횟수 */ ahead?: number; tries?: number; turnId: string; message: string; usage: boolean; code: string; text: string; photos: Photo[]; files?: TextFile[]; docs?: DocFile[]; instruction?: boolean; /** 화면의 단추가 대신 물은 것(막혔어요 등)이 거절됐다. 물은 글은 입력창에 남겨 둔다 */ asked?: boolean };
+type Failed = { /** 화면의 단추가 대신 보낸 말이다(다시 보낼 때도 사람의 말풍선이 아니라 '누른 것 한 줄'로 남는다) */ button?: boolean; /** 자리가 없어 못 보냈을 때: 앞에 도는 턴 수와 다시 보낸 횟수 */ ahead?: number; tries?: number; turnId: string; message: string; usage: boolean; code: string; text: string; photos: Photo[]; files?: TextFile[]; docs?: DocFile[]; instruction?: boolean; /** 화면의 단추가 대신 물은 것(막혔어요 등)이 거절됐다. 물은 글은 입력창에 남겨 둔다 */ asked?: boolean; /** 쓴 글이 입력창에 그대로 있다. 연결 앱까지 갔다가 실패한 말은 입력창에서 지워졌으므로 아니다 */ kept?: boolean };
 
 // 휴대폰 사진은 몇 MB씩 된다. 긴 변을 1,568px로 줄여(Claude가 줄이지 않고 그대로 보는 크기) JPEG로 바꿔 보낸다.
 /** 대화에 남길 작은 사진(긴 변 360px). 원본은 달그락이 보는 데만 쓰고 저장하지 않는다 */
@@ -330,7 +330,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       const message2 = caught instanceof Error ? caught.message : "답변을 받지 못했어요.";
       // 보내지 못한 말은 버리지 않는다. 전송 실패로 남기고 다시 보낼 수 있게 한다.
       const asked = !!starter && !instruction && !starter.regenerate;
-      const failedNow: Failed = { ...((starter && !starter.regenerate) || again?.button ? { button: true } : {}), turnId, message: message2, usage: code.includes("usage"), code, text: message, photos: sending, files: sendFiles, docs: sendDocs, instruction, asked, ...(code === "spend_wait" ? { ahead: (caught as { ahead?: number }).ahead ?? 0, tries: (again?.tries ?? 0) + 1 } : {}) };
+      const failedNow: Failed = { ...((starter && !starter.regenerate) || again?.button ? { button: true } : {}), turnId, message: message2, usage: code.includes("usage"), code, text: message, photos: sending, files: sendFiles, docs: sendDocs, instruction, asked, kept: again ? !!again.kept : !starter, ...(code === "spend_wait" ? { ahead: (caught as { ahead?: number }).ahead ?? 0, tries: (again?.tries ?? 0) + 1 } : {}) };
       setFailed(failedNow);
       // 자리가 없어 못 보낸 말은 화면이 알아서 다시 보낸다(여덟 번까지). 사람이 다시 누르지 않아도 된다.
       if (code === "spend_wait" && (failedNow.tries ?? 0) < 8) {
@@ -351,6 +351,24 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     }
   }
 
+  // 누가 답할지 바꾼다: server = 연결 앱이 켜져 있어도 달그락 AI, mine = 그 전으로 돌아가기. 계정에 저장되므로 다음 말과 다른 기기에서도 같다.
+  const [switching, setSwitching] = useState(false);
+  async function switchPath(path: "server" | "mine"): Promise<boolean> {
+    setSwitching(true); setError(null);
+    try {
+      const response = await fetch("/api/me/ai-path", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path }) });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error ?? "바꾸지 못했어요. 다시 눌러 주세요.");
+      setStatus((s) => s ? { ...s, path: body.path, webAi: body.webAi } : s);
+      if (body.path) onPath?.(body.path);
+      onCost?.({ path: body.path, webAi: body.webAi });
+      return true;
+    } catch (caught) { setError({ message: caught instanceof Error ? caught.message : "바꾸지 못했어요. 다시 눌러 주세요.", usage: false }); return false; }
+    finally { if (alive.current) setSwitching(false); }
+  }
+  // 내 AI가 답하지 못한 말을 달그락 AI로 다시 보낸다. 잔액이 드는 길이라 사람이 누를 때만 간다.
+  async function takeOver(again: Failed) { if (!busy && !switching && await switchPath("server")) await submit(null, again); }
+
   // 화면의 버튼(조립 설명서 등)이 보낸 말. 같은 id는 한 번만 보낸다.
   const sentStarter = useRef<string | null>(null);
   useEffect(() => () => window.clearTimeout(retryTimer.current), []);
@@ -363,8 +381,17 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
 
   if (!status) return <div className="connector-composer" aria-busy="true"><p>…</p></div>;
   const krw = krwAt(status.webAi?.usdKrw ?? 1400);
-  const why = failed?.code ? STOPPED[failed.code] : undefined, stopped = why && status.online ? OWN_NOW : why;
+  const why = failed?.code ? STOPPED[failed.code] : undefined, stopped = why && status.online && status.path !== "server" ? OWN_NOW : why;
+  // 내 AI가 로그인·사용 한도 때문에 답하지 못했다: 달그락 AI로 받을 수 있다(운영자가 막은 계정이면 null)
+  const loginOut = !!failed && isLoginFailure(failed.code);
+  const takeOverCost = failed && (loginOut || failed.usage) && status.path !== "server" ? takeOverLine(status.webAi, turnKindFor(project, channel, failed.instruction)) : null;
   const stopAct = stopped ? (stopped.to === "retry" ? () => { if (failed) { window.clearTimeout(retryTimer.current); void submit(null, failed); } } : stopped.to === "plan" ? onPlan ?? onConnect : onConnect) : undefined;
+  const fixSteps = <ol className="fix-steps">
+    <li>내 컴퓨터에서 <button type="button" className="term-link" onClick={() => setTerminal(failed?.code === "claude_missing" ? CLAUDE_INSTALL : CLAUDE_LOGIN)}>터미널(윈도우는 명령 프롬프트)</button>을 새로 하나 열어요. 달그락 연결 앱이 켜져 있는 창은 그대로 두세요.</li>
+    {failed?.code === "claude_missing" && <li>아래를 붙여넣고 Enter를 눌러 Claude Code를 설치해요.<CopyRow text={CLAUDE_INSTALL} /></li>}
+    <li>아래를 붙여넣고 Enter를 눌러요. 로그인 안내가 나오면 브라우저에서 Claude 계정으로 로그인해요.<CopyRow text={CLAUDE_LOGIN} /></li>
+    <li>“무엇을 도와드릴까요” 같은 입력 줄이 보이면 로그인된 거예요. 그 창은 닫아도 돼요. 여기로 돌아와 <b>다시 보내기</b>를 눌러요.</li>
+  </ol>;
   // 대화할 AI가 꺼져 있을 때. 켜는 방법(내 AI 연결)은 설정 안에 있고, 여기서는 그리로 가는 길 하나만 둔다.
   if (!status.online && status.path !== "server" && !offlineOk) return <div className="connector-composer is-quiet">
     {/* 연결 앱을 붙여 둔 사람에게는 그 상태를 그대로 보인다: 다시 연결 중이면 기다리면 되고, 꺼졌으면 할 일 하나 */}
@@ -375,16 +402,12 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   </div>;
   return <>
     {/* 잔액·한도에 닿았을 때: 한 줄과 할 일 하나. 설명은 그 화면에 있다 */}
-    {failed && stopped && <div role="alert" className="send-stopped"><b>{stopped.line}{stopped !== OWN_NOW && failed.code === "spend_wait" && (failed.ahead ?? 0) > 0 ? ` · 앞에 ${failed.ahead}건` : ""}<small>{stopped === OWN_NOW ? "" : failed.code === "credit_short" ? failed.message : failed.code === "credit_exhausted" || failed.code === "user_limit" ? "내 AI 연결은 컴퓨터에 앱을 깔고, Claude·ChatGPT 구독이 따로 있어야 해요." : ""}{failed.instruction || failed.asked || failed.code === "spend_wait" ? "" : " 쓴 글은 입력창에 그대로 있어요."}</small></b>{failed.asked && failed.code !== "spend_wait" && stopped !== OWN_NOW && <button type="button" data-call="ask-again" disabled={busy} onClick={() => void submit(null, failed)}>다시</button>}{failed.asked && onJo && <button type="button" data-call="ask-jo" onClick={() => { onJo(failed.text); }}>조에게 묻기</button>}{stopAct && <button type="button" className="strong" onClick={stopAct}>{stopped.action}</button>}<button type="button" className="icon-button" aria-label="닫기" onClick={() => setFailed(null)}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div>}
+    {failed && stopped && <div role="alert" className="send-stopped"><b>{stopped.line}{stopped !== OWN_NOW && failed.code === "spend_wait" && (failed.ahead ?? 0) > 0 ? ` · 앞에 ${failed.ahead}건` : ""}<small>{stopped === OWN_NOW ? "" : failed.code === "credit_short" ? failed.message : failed.code === "credit_exhausted" || failed.code === "user_limit" ? "내 AI 연결은 컴퓨터에 앱을 깔고, Claude·ChatGPT 구독이 따로 있어야 해요." : ""}{failed.instruction || !failed.kept || failed.code === "spend_wait" ? "" : " 쓴 글은 입력창에 그대로 있어요."}</small></b>{!failed.kept && !failed.instruction && failed.code !== "spend_wait" && stopped !== OWN_NOW && <button type="button" data-call="ask-again" disabled={busy} onClick={() => void submit(null, failed)}>다시</button>}{failed.asked && onJo && <button type="button" data-call="ask-jo" onClick={() => { onJo(failed.text); }}>조에게 묻기</button>}{stopAct && <button type="button" className="strong" onClick={stopAct}>{stopped.action}</button>}<button type="button" className="icon-button" aria-label="닫기" onClick={() => setFailed(null)}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div>}
     {failed && !stopped && <div role="alert" className="send-failed">
-      <div className="send-failed-head"><b>전송 실패</b><span className="send-failed-text" title={failed.text}>{failed.text}</span><button type="button" className="retry" disabled={busy} onClick={() => void submit(null, failed)}>다시 보내기</button><button type="button" className="link-button" onClick={() => setFailed(null)}>지우기</button></div>
-      <p className="send-failed-message">{failed.message} {failed.usage && <a href={USAGE_URL} target="_blank" rel="noreferrer noopener">사용량 관리</a>}</p>
-      {(failed.code === "claude_signed_out" || failed.code === "claude_missing") && <ol className="fix-steps">
-        <li>내 컴퓨터에서 <button type="button" className="term-link" onClick={() => setTerminal(failed.code === "claude_missing" ? CLAUDE_INSTALL : CLAUDE_LOGIN)}>터미널(윈도우는 명령 프롬프트)</button>을 새로 하나 열어요. 달그락 연결 앱이 켜져 있는 창은 그대로 두세요.</li>
-        {failed.code === "claude_missing" && <li>아래를 붙여넣고 Enter를 눌러 Claude Code를 설치해요.<CopyRow text={CLAUDE_INSTALL} /></li>}
-        <li>아래를 붙여넣고 Enter를 눌러요. 로그인 안내가 나오면 브라우저에서 Claude 계정으로 로그인해요.<CopyRow text={CLAUDE_LOGIN} /></li>
-        <li>“무엇을 도와드릴까요” 같은 입력 줄이 보이면 로그인된 거예요. 그 창은 닫아도 돼요. 여기로 돌아와 <b>다시 보내기</b>를 눌러요.</li>
-      </ol>}
+      <div className="send-failed-head"><b>{loginOut ? "로그인 필요" : failed.usage ? "사용 한도" : "전송 실패"}</b><span className="send-failed-text" title={failed.text}>{failed.text}</span><button type="button" className="retry" disabled={busy} onClick={() => void submit(null, failed)}>다시 보내기</button><button type="button" className="link-button" onClick={() => setFailed(null)}>지우기</button></div>
+      <p className="send-failed-message">{failed.message} {failed.usage && !failed.code.startsWith("claude") && <a href={USAGE_URL} target="_blank" rel="noreferrer noopener">사용량 관리</a>}</p>
+      {takeOverCost && <div className="take-over"><button type="button" className="strong" data-call="take-over" disabled={busy || switching || takeOverCost.short} onClick={() => void takeOver(failed)}>달그락 AI로 받기</button><small>{takeOverCost.line}</small>{takeOverCost.short && onPlan && <button type="button" className="link-button" onClick={onPlan}>요금 보기</button>}</div>}
+      {failed.code === "claude_signed_out" ? <details className="fix-more"><summary>컴퓨터에서 로그인하는 법</summary>{fixSteps}</details> : failed.code === "claude_missing" && fixSteps}
       {failed.code === "offline" && <p>컴퓨터에서 연결 앱을 다시 켠 뒤 다시 보내주세요. 켜는 법이 기억나지 않으면 <button type="button" className="term-link" onClick={() => setTerminal(HELPER_COMMAND)}>연결 앱 켜는 법</button>을 눌러 주세요.</p>}
     </div>}
     {terminal && <TerminalHelp command={terminal} onClose={() => setTerminal(null)} />}
@@ -405,26 +428,28 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
             <button type="button" role="menuitem" onClick={() => { setMenu(false); setText("/"); box.current?.focus(); }}><b>명령어</b><span>입력창에 / 를 쳐도 돼요</span></button>
           </span>}
         </span>
-        {!status.online && status.path === "server"
+        {status.path === "server"
           ? <span className="composer-hint web-ai-hint" title="쓴 만큼 잔액에서 빠져요.">{status.webAi?.mock ? "연습 모드" : `잔액 ${krw(status.webAi?.balanceUsd ?? 0)}`}{!status.webAi?.mock && (spent
             // 방금 받은 답의 값. 답이 없어 받지 않았으면 그렇게 말한다
             ? <> · {spent.usd > 0 ? `이번 답 ${krw(spent.usd)}` : "이번 답 비용 없음"}</>
             // 보내기 전: 답 한 번의 어림
             : status.webAi?.estimate?.turn ? <> · 답 한 번 약 {wonRange(status.webAi.estimate.turn.minKrw, status.webAi.estimate.turn.maxKrw)}</> : null)}</span>
           : (() => { const hint = providerHint(chosen); return <span className="composer-hint" title={hint.title}>{hint.text}{hint.provider === "chatgpt" && <> · <a href={USAGE_URL} target="_blank" rel="noreferrer noopener">사용량 관리</a></>}</span>; })()}
-        {!status.online ? null : models.length > 1
+        {!status.online || status.path === "server" ? null : models.length > 1
           ? <select className="model-select" aria-label="모델 선택" value={chosen ?? ""} disabled={busy} onChange={(e) => pickModel(e.target.value)}>{providersIn(models).length > 1 ? providersIn(models).map((p) => <optgroup key={p} label={PROVIDER_LABEL[p]}>{models.filter((m) => providerOf(m.slug) === p).map((m) => <option key={m.slug} value={m.slug}>{m.name}</option>)}</optgroup>) : models.map((m) => <option key={m.slug} value={m.slug}>{m.name}</option>)}</select>
           : chosen && <span className="composer-hint">{chosen}</span>}
         <button type="submit" className="send" aria-label="메시지 보내기" disabled={busy || (!text.trim() && !photos.length && !files.length && !docs.length)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
       </div>
-      {(() => { const note = missingProviderNote(status.online, models, status.model); return note ? <details className="helper-providers"><summary>{PROVIDER_LABEL[providersIn(models, status.model)[0]]}만 보여요 · 다른 AI도 쓰려면</summary><p>{note}</p></details> : null; })()}
+      {(() => { const note = missingProviderNote(status.online && status.path !== "server", models, status.model); return note ? <details className="helper-providers"><summary>{PROVIDER_LABEL[providersIn(models, status.model)[0]]}만 보여요 · 다른 AI도 쓰려면</summary><p>{note}</p></details> : null; })()}
+      {/* 연결 앱이 있는데 사람이 달그락 AI를 골라 두었다: 돌아오는 단추 하나. 자동 진행은 내 AI로만 하므로 그동안 쉰다(lib/dispatcher.ts) */}
+      {status.webAi?.first && status.link !== "none" && <p className="path-back"><span>달그락 AI가 답해요{project?.board?.auto?.on ? " · 자동 진행 쉼" : ""}</span><button type="button" data-call="path-back" disabled={busy || switching} onClick={() => void switchPath("mine")}>내 AI로 돌아가기</button></p>}
       {status.online && <p className="helper-coding"><HelperLinkChip link={status.link ?? "connected"} hideWhenNone />{status.version && <span title="내 컴퓨터에서 돌고 있는 연결 앱의 버전이에요."> {status.version}</span>}</p>}
       {/* 0.7.0부터는 연결 앱이 스스로 새 버전으로 바뀐다. 그 전 것만 사람이 다시 설치해야 한다 */}
       {status.online && status.helperOutdated && (selfUpdating(status.version)
         ? <p className="helper-coding" role="status">새 버전({status.helperLatest})으로 곧 바뀌어요.</p>
         : <p className="helper-outdated" role="status"><b>연결 앱이 옛 버전이에요 ({status.version ?? "알 수 없음"} → {status.helperLatest}).</b> 사진이나 참고 링크를 못 볼 수 있어요. <button type="button" className="link-button" onClick={() => setTerminal(HELPER_COMMAND)}>다시 설치</button></p>)}
       {status.online && (status.standby ?? 0) > 0 && <p className="helper-coding" title="가장 나중에 켠 연결 앱이 일을 맡아요. 다른 컴퓨터로 받으려면 그 컴퓨터의 연결 앱을 껐다 켜 주세요.">연결 앱 {(status.standby ?? 0) + 1}대가 켜져 있어요 · 지금은 {status.device ?? "나중에 켠 쪽"}에서 받아요</p>}
-      {status.online && project && (() => { const c = codingLine(status.coding); return <p className={`helper-coding coding-${status.coding ?? "unknown"}`} title="코딩 권한은 내 컴퓨터의 연결 앱에서만 켜고 꺼요. 이 화면에서는 바꿀 수 없어요.">코딩 권한: <b>{c.label}</b> <span>· {c.tail}</span></p>; })()}
+      {status.online && status.path !== "server" && project && (() => { const c = codingLine(status.coding); return <p className={`helper-coding coding-${status.coding ?? "unknown"}`} title="코딩 권한은 내 컴퓨터의 연결 앱에서만 켜고 꺼요. 이 화면에서는 바꿀 수 없어요.">코딩 권한: <b>{c.label}</b> <span>· {c.tail}</span></p>; })()}
     </form>
   </>;
 }
