@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { deriveBuildGuide, emptyState, ensureBuildGuide, planRepeat, recordStep, tickStep, viewBuildGuide } from "../apps/web/lib/build-guide";
+import { boardWho, otherBoard } from "../apps/web/lib/board-identity";
+import { firmwareRows, rowNamed } from "../apps/web/lib/firmware-devices";
+import { addFlash } from "../apps/web/lib/firmware-notes";
 import { nowBrief } from "../apps/web/lib/now-brief";
 import type { LocalProject } from "../apps/web/lib/project-types";
-import { batchWho, namePlaces, placeForms, placeOf, placesOf, placeText, shortPlaces } from "../apps/web/lib/unit-places";
+import { batchWho, namePlaces, placeForms, placeOf, placesOf, placeText, shortPlaces, withPlace } from "../apps/web/lib/unit-places";
 import { LEG_PARTS, legsProject } from "./legs-fixture";
 
 const T = "2026-12-28T00:00:00.000Z", REST = "repeat@leg#rest", POWER = "repeat@leg#power";
@@ -25,7 +28,7 @@ describe("자리 이름", () => {
     expect(leg(p).instances.map((i) => [i.id, i.label, i.settings.UNIT_ID])).toEqual([["1", LEG_PARTS[1], "1"], ["2", LEG_PARTS[0], "2"], ["3", LEG_PARTS[2], "3"], ["4", LEG_PARTS[3], "4"]]);
     expect(p.unitSetup!.leg.instances![0].label).toBe(LEG_PARTS[1]); expect(p.build!.artifacts[0].content).toContain(LEG_PARTS[0]);
     const v = ready(p), s = v.current!.step; expect(s.id).toBe("flash@leg#1"); expect(s.unit!.label).toBe("오른쪽 앞다리 센서 · 1번 · 모두 4대"); expect(s.unit!.no).toBe("1번"); expect(done.every((id) => p.buildGuide!.state.results[id]?.status === "done")).toBe(true);
-    expect(v.names!.find((f) => f.unitId === "leg")!.ask).toBe(false); expect([s.action, ...(s.lines ?? [])].join(" ")).toContain("'오른쪽 앞다리 센서'의 번호 1번은 저절로 들어가요"); expect(placeText(placeOf(p, "leg", "2")!)).toBe("왼쪽 앞다리 센서(2번)");
+    expect(v.names!.find((f) => f.unitId === "leg")!.ask).toBe(false); expect([s.action, ...(s.lines ?? [])].join(" ")).toContain("'오른쪽 앞다리 센서' 보드만 꽂아요. 번호 1번은 저절로 들어가요"); expect(placeText(placeOf(p, "leg", "2")!)).toBe("왼쪽 앞다리 센서(2번)");
     expect(nowBrief(p)).toContain("오른쪽 앞다리 센서 · 1번");
   });
   it("설정에 자리가 적혀 있으면 묻지 않고 쓴다. 이름표에 적힌 이름은 그것보다 먼저다", () => {
@@ -47,6 +50,21 @@ describe("자리 이름", () => {
   it("여럿을 짧게 말한다", () => {
     expect(batchWho("포드", [{ label: "2번" }, { label: "3번" }])).toBe("포드 2"); expect(batchWho("다리 센서", [{ label: "왼쪽 앞다리 센서", no: "1번" }, { label: "오른쪽 앞다리 센서", no: "2번" }, { label: "꼬리 센서 1번" }, { label: "꼬리 센서 2번" }])).toBe("앞다리 2 · 꼬리 2");
     const p = confirm(legsProject()); expect(shortPlaces(placesOf(p))).toBe("앞다리 2 · 뒷다리 2 · 꼬리 위 · 꼬리 끝 · 조종기 · 수신기"); expect(shortPlaces(placesOf(legsProject({ extras: false })))).toBe("다리 센서 4 · 꼬리 센서 2".replace(/ 센서/g, ""));
+  });
+});
+
+describe("펌웨어 자리와 꽂힌 보드", () => {
+  it("줄마다 자리 이름과 번호가 있고, 이름으로도 번호로도 찾는다", () => {
+    const rows = firmwareRows(confirm(legsProject())); expect(rows.map((r) => `${r.label}${r.no ? ` ${r.no}` : ""}`)).toEqual([...LEG_PARTS.map((n, i) => `${n} ${i + 1}번`), "꼬리 위 센서 1번", "꼬리 끝 센서 2번", "조종기", "수신기"]);
+    for (const ask of ["오른쪽 앞다리 센서", "오른쪽 앞다리 센서 · 2번", "오른쪽 앞다리 센서(2번)", "다리 센서 2번"]) expect(rowNamed(rows, ask), ask).toMatchObject({ unitId: "leg", instance: "2" });
+  });
+  it("꽂힌 보드가 다르면 그 자리의 이름으로 말한다. 확인 전에는 번호다", () => {
+    const say = (p: LocalProject) => otherBoard(boardWho(p, ["fw=0.1.0 leg unit=2"]), { unitId: "leg", instance: "3" }); expect(say(legsProject())).toBe("다리 센서 2번"); expect(say(confirm(legsProject()))).toBe("오른쪽 앞다리 센서 · 2번");
+    expect(withPlace(confirm(legsProject()), { unitId: "leg", instance: "2", label: "x" }).label).toBe("오른쪽 앞다리 센서 · 2번"); expect(withPlace(legsProject(), { label: "보드" }).label).toBe("보드");
+  });
+  it("올리고 아직 답하지 않은 것은 코드가 남은 것이고, 됐어요를 누르면 바로 다음 보드다", () => {
+    const p = confirm(legsProject()); doUntil(p, (id) => id === "flash@leg#2"); addFlash(p, { id: "f", version: "0.1.0", at: T, board: "b", method: "web", by: "person", ok: true, unitId: "leg", instance: "2", check: { state: "seen", at: T } } as never);
+    const code = () => ready(p).places!.find((r) => r.key === "leg#2")!.code; expect(ready(p).current!.step.id).toBe("flash@leg#2"); expect(code()).toBe("todo"); p.firmware!.flashes.at(-1)!.check!.answer = "ok"; expect(ready(p).current!.step.id).toBe("flash@leg#3"); expect(code()).toBe("done"); expect(ready(p).batch!.done).toBe(1);
   });
 });
 

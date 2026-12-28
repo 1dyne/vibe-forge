@@ -272,6 +272,8 @@
 .howOs [role="tab"] { min-height: 40px; padding: 0 14px; border: 1px solid var(--bg-line, #dfe3e4); border-radius: 12px; background: transparent; color: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .howOs [role="tab"][aria-selected="true"] { background: #9DD2C8; border-color: #9DD2C8; color: #12312b; }
 
+/* 볼 것이 글과 보드의 답인 단계: 그림은 원할 때만 */
+.pictureFold{margin:0 16px 4px}.pictureFold>summary{cursor:pointer;padding:10px 0;font-size:14px;color:var(--muted)}
 /* 몰아서 하는 납땜의 표 */
 .join { display: grid; gap: 8px; margin: 0 14px 12px; font-size: 14px; } .join p { margin: 0; color: var(--muted); font-size: 13.5px; word-break: keep-all; }
 .join ol, .ties { list-style: none; margin: 0; padding: 0; } .join ol { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--card); }

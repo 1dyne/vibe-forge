@@ -3,6 +3,7 @@ import { CompileError, boardCatalogId, boardFlashFor, unsupportedBoardName, unsu
 import { helperStatus } from "../helper-relay";
 import type { LocalProject } from "../project-types";
 import { numberFiles } from "../unit-number";
+import { instanceIndex, unitById } from "../units";
 import { compilerErrorLines } from "../../../../services/compile-worker/src/sandbox";
 import { compileLimits, compileRunner, probeCompiler, type CompilerStatus, type RunResult } from "./compiler";
 import { compileNote, firmwareMain, pinDefs, pinMismatches, scopesOf, PIN_FIX, type CodeScope } from "./design-link";
@@ -59,7 +60,7 @@ async function slot<T>(onWait: () => void, work: () => Promise<T>): Promise<T> {
 
 /** 서버에서 컴파일하지 못할 때 알려 줄 다른 길 */
 /** 화면에 보이는 '할 일' 한 줄 (서버가 코드를 바꿔 주지 못할 때) */
-export const COMPILE_RETRY = "잠시 뒤 만들기 탭의 '코드 올리기'에서 '다시 시도'를 눌러 주세요.";
+export const COMPILE_RETRY = "잠시 뒤 '펌웨어'에서 '다시 시도'를 눌러 주세요.";
 // 대장에게: 사람에게 무엇을 어떻게 말할지. 브라우저로 올릴 수 있는 보드에 Arduino IDE 길을 권하지 않는다(비개발자는 거기서 멈춘다)
 const OTHER_WAYS = `사람에게는 한 줄로만 말해요: "지금은 코드를 올릴 수 없어요. 달그락 서버가 잠시 쉬고 있어요. ${COMPILE_RETRY}" 코드의 잘못이 아니에요. "지금 하실 일은 없어요"로 끝내지 않고, Arduino IDE로 올리는 길이나 연결 앱 설치는 사람이 먼저 물었을 때만 말해요.`;
 
@@ -86,6 +87,17 @@ export function sketchFromSpace(space: Pick<CodeSpace, "files">, unitDir?: strin
   const masked = stripSketchSecrets(files);
   return { sketchName, dir, main, version, files, masked };
 }
+
+/** 같은 장치 여러 대: 고른 한 대의 번호를 넣은 사본. 고르지 않았거나 한 대뿐이면 그대로 (numbered는 null) */
+export function numberSketch<S extends { files: Array<{ name: string; content: string }> }>(project: LocalProject, unitId: string | null | undefined, instance: string | null | undefined, sketch: S): S & { numbered: boolean | null } {
+  const made = numberFiles(sketch.files, unitId ? unitById(project.build?.blueprint, unitId) : null, instance);
+  return { ...sketch, files: made.files, numbered: made.set };
+}
+/** 화면이 보낸 한 대가 그 장치의 것인가 */
+const wrongInstance = (project: LocalProject, unitId: string | null | undefined, instance: string | null | undefined): Refused | null => {
+  if (!instance || (unitId && instanceIndex(unitById(project.build?.blueprint, unitId), instance) !== null)) return null;
+  return { status: "refused", code: "no_unit", reason: "그 한 대를 설계에서 찾지 못했어요. 화면을 새로 고친 뒤 다시 골라 주세요." };
+};
 
 /** 컴파일러 글에서 "파일:줄:칸: error: 글"을 모두 뽑는다 */
 export function parseErrors(log: string, sketch: { dir: string; main: string; sketchName: string }, space: Pick<CodeSpace, "files">): Array<{ path: string | null; line: number | null; column: number | null; message: string; excerpt: string | null }> {
@@ -196,7 +208,7 @@ export function pickScope(project: LocalProject, unitId?: string | null): { scop
  * 컴파일한다. 끝날 때까지 기다렸다가 결과를 돌려준다(화면은 jobId로 진행을 따로 읽을 수 있다).
  * onJob: 일이 만들어지면 바로 알려 준다(화면이 진행을 읽기 시작하게).
  */
-export async function compileCodeSpace(input: { userId: string; project: LocalProject; space: CodeSpace; by: CodeActor; /** 장치를 따로 적은 설계에서 컴파일할 장치의 id */ unitId?: string | null; /** 같은 장치 여러 대 가운데 올릴 한 대: 그 번호를 넣어 컴파일한다 */ instance?: string | null; onJob?: (jobId: string) => void; now?: number }): Promise<CompileOutcome> {
+export async function compileCodeSpace(input: { userId: string; project: LocalProject; space: CodeSpace; by: CodeActor; /** 장치를 따로 적은 설계에서 컴파일할 장치의 id */ unitId?: string | null; /** 같은 장치 여러 대 가운데 이 한 대. 그 번호를 넣어 컴파일한다 */ instance?: string | null; onJob?: (jobId: string) => void; now?: number }): Promise<CompileOutcome> {
   const { project, space, userId } = input;
   const picked = pickScope(project, input.unitId);
   if ("status" in picked) return picked;
@@ -209,7 +221,9 @@ export async function compileCodeSpace(input: { userId: string; project: LocalPr
   if (scope && scope.platform !== "arduino" && (scope.multi || scope.platform !== "micropython")) return { status: "refused", code: "not_arduino", reason: compileNote(scope).why! };
   const board = boardFlashFor(boardCatalogId(project, unit?.id));
   if (!board) return { status: "refused", code: "no_board", reason: unit ? `${unit.name}의 보드(${scope!.unit.board})는 달그락이 컴파일할 줄 아는 보드 목록에 없어요. 회로의 그 보드 부품을 부품 카드에 있는 보드로 맞추면 컴파일할 수 있어요. ` : noBoardText(project) };
-  const sketch = sketchFromSpace(space, scope?.multi ? scope.dir : undefined);
+  const wrong = wrongInstance(project, unit?.id, input.instance);
+  if (wrong) return wrong;
+  const found = sketchFromSpace(space, scope?.multi ? scope.dir : undefined), sketch = found && numberSketch(project, unit?.id, input.instance, found);
   if (!sketch) {
     const python = space.files.some((f) => /(^|\/)main\.py$/.test(f.path) && (!scope?.multi || f.path.startsWith(scope.dir)));
     return python
@@ -324,7 +338,7 @@ export const runningText = (seconds: number) => `컴파일 중 · ${seconds < 60
 
 // ─── 올리기 카드의 "펌웨어 만들기" (연결 앱 없이) ─────────────────────
 
-export type FlashStart = { status: "started"; jobId: string; board: string; version: string | null; files: string[]; /** 고른 한 대의 번호가 코드에 들어갔는가. 한 대뿐이면 null */ numbered?: boolean | null } | Refused;
+export type FlashStart = { status: "started"; jobId: string; board: string; version: string | null; files: string[]; /** 여러 대일 때 그 한 대의 번호를 넣었나. false면 코드가 번호를 읽지 않는다 */ numbered: boolean | null } | Refused;
 
 /**
  * 올리기 카드의 "펌웨어 만들기"를 서버에서 컴파일한다. 일을 우체통에 넣으면 바로 jobId를 돌려주고 컴파일은 뒤에서 이어진다.
@@ -339,6 +353,8 @@ export async function startFlashCompile(input: { userId: string; project: LocalP
   if ("status" in picked) return picked;
   const scope = picked.scope;
   const unitId = scope?.multi ? scope.unit.id : null;
+  const wrong = wrongInstance(project, unitId, input.instance);
+  if (wrong) return wrong;
   if (scope && scope.platform === "linux") return { status: "refused", code: "linux", reason: compileNote(scope).why! };
   if (scope && scope.platform !== "arduino" && scope.platform !== "micropython") return { status: "refused", code: "not_arduino", reason: compileNote(scope).why! };
   const board = boardFlashFor(boardCatalogId(project, unitId));
@@ -350,27 +366,25 @@ export async function startFlashCompile(input: { userId: string; project: LocalP
   let opened: { project: LocalProject; space: CodeSpace } | null = null;
   try { const o = await withCodeSpace(project.id, userId, { create: false }, ({ space }) => structuredClone(space)); opened = { project: o.project, space: o.result }; }
   catch (error) { if (!(error instanceof CodeError)) throw error; }
-  const fromSpace = opened ? sketchFromSpace(opened.space, scope?.multi ? scope.dir : undefined) : null;
+  const raw = opened ? sketchFromSpace(opened.space, scope?.multi ? scope.dir : undefined) : null, fromSpace = raw && numberSketch(project, unitId, input.instance, raw);
   if (opened && fromSpace) {
-    const numbered = numberFiles(fromSpace.files, scope?.unit, input.instance); fromSpace.files = numbered.files;
     const source = opened;
     // 달그락이 같은 코드를 이미 컴파일하고 있으면 새로 시작하지 않고 그 일을 이어서 본다
     const joined = joinableCompile({ userId, projectId: project.id, unitId, request: { fqbn: board.fqbn, sketchName: fromSpace.sketchName, files: fromSpace.files } as CompileJob["request"] });
-    if (joined) return { status: "started", jobId: joined.id, board: board.boardName, version: fromSpace.version, files: fromSpace.files.map((f) => f.name), numbered: numbered.set };
+    if (joined) return { status: "started", jobId: joined.id, board: board.boardName, version: fromSpace.version, files: fromSpace.files.map((f) => f.name), numbered: fromSpace.numbered };
     return new Promise<FlashStart>((resolve) => {
-      const started = (jobId: string) => resolve({ status: "started", jobId, board: board.boardName, version: fromSpace.version, files: fromSpace.files.map((f) => f.name), numbered: numbered.set });
+      const started = (jobId: string) => resolve({ status: "started", jobId, board: board.boardName, version: fromSpace.version, files: fromSpace.files.map((f) => f.name), numbered: fromSpace.numbered });
       compileCodeSpace({ userId, project: source.project, space: source.space, by: "person", unitId, instance: input.instance, onJob: started, now: input.now })
-        .then((outcome) => resolve(outcome.status === "refused" ? outcome : { status: "started", jobId: outcome.jobId, board: outcome.board, version: outcome.version, files: fromSpace.files.map((f) => f.name), numbered: numbered.set }),
+        .then((outcome) => resolve(outcome.status === "refused" ? outcome : { status: "started", jobId: outcome.jobId, board: outcome.board, version: outcome.version, files: fromSpace.files.map((f) => f.name), numbered: fromSpace.numbered }),
           () => resolve({ status: "refused", code: "unavailable", reason: "컴파일을 시작하지 못했어요. 잠시 후 다시 해 주세요." }));
     });
   }
 
-  const sketch = sketchFor(project, unitId);
+  const plain = sketchFor(project, unitId), sketch = plain && numberSketch(project, unitId, input.instance, plain);
   if (!sketch) return { status: "refused", code: "no_firmware", reason: "올릴 Arduino 펌웨어(.ino)가 아직 없어요. 달그락에게 펌웨어를 만들어 달라고 말해 주세요." };
-  const numbered = numberFiles(sketch.files, scope?.unit, input.instance); sketch.files = numbered.files;
   const request = { fqbn: board.fqbn, core: board.core, coreUrl: board.coreUrl, coreVersion: board.coreVersion ?? null, chip: board.chip, layout: board.layout, sketchName: sketch.sketchName, files: sketch.files };
   const joined = joinableCompile({ userId, projectId: project.id, unitId, request });
-  if (joined) return { status: "started", jobId: joined.id, board: board.boardName, version: sketch.version, files: sketch.files.map((f) => f.name), numbered: numbered.set };
+  if (joined) return { status: "started", jobId: joined.id, board: board.boardName, version: sketch.version, files: sketch.files.map((f) => f.name), numbered: sketch.numbered };
   const refused = serverRefusal(compiler, board, userId, input.now);
   if (refused) return refused;
   let job: CompileJob;
@@ -379,15 +393,16 @@ export async function startFlashCompile(input: { userId: string; project: LocalP
   if (sketch.masked?.length) pushCompileStatus(job.id, userId, MASKED_COMPILE_NOTE(sketch.masked));
   void runOnServer({ userId, job, board, sketchName: sketch.sketchName, files: sketch.files, remote: compiler.mode === "remote", now: input.now })
     .catch(() => { try { failCompile(job.id, userId, "서버에서 컴파일을 돌리지 못했어요.", "잠시 뒤 다시 눌러 주세요."); } catch { /* 일이 이미 끝났거나 지워졌다 */ } });
-  return { status: "started", jobId: job.id, board: board.boardName, version: sketch.version, files: sketch.files.map((f) => f.name), numbered: numbered.set };
+  return { status: "started", jobId: job.id, board: board.boardName, version: sketch.version, files: sketch.files.map((f) => f.name), numbered: sketch.numbered };
 }
 
-/** 연결 앱에 맡길 때 건넬 코드. 서버가 컴파일할 때와 같은 것(코드 작업 공간의 최신)이어야 옛 코드가 보드에 올라가지 않는다 */
-export async function flashSketch(project: LocalProject, userId: string, unitId: string | null): Promise<Pick<NonNullable<ReturnType<typeof sketchFor>>, "sketchName" | "files" | "version" | "masked"> | null> {
+/** 연결 앱에 맡기거나 폴더로 내려줄 코드. 서버가 컴파일할 때와 같은 것(코드 작업 공간의 최신, 그 한 대의 번호)이어야 옛 코드가 보드에 올라가지 않는다 */
+export async function flashSketch(project: LocalProject, userId: string | null, unitId: string | null, instance?: string | null): Promise<(Pick<NonNullable<ReturnType<typeof sketchFor>>, "sketchName" | "files" | "version" | "masked"> & { numbered: boolean | null }) | null> {
   const picked = pickScope(project, unitId), dir = "scope" in picked && picked.scope?.multi ? picked.scope.dir : undefined;
-  try { const o = await withCodeSpace(project.id, userId, { create: false }, ({ space }) => structuredClone(space)); const found = sketchFromSpace(o.result, dir); if (found) return found; }
+  try { const o = await withCodeSpace(project.id, userId, { create: false }, ({ space }) => structuredClone(space)); const found = sketchFromSpace(o.result, dir); if (found) return numberSketch(project, unitId, instance, found); }
   catch (error) { if (!(error instanceof CodeError)) throw error; }
-  return sketchFor(project, unitId);
+  const made = sketchFor(project, unitId);
+  return made && numberSketch(project, unitId, instance, made);
 }
 
 /** 연결 앱에 맡긴 일을 서버가 이어받을 수 있으면 그 방법, 아니면 undefined */
@@ -409,7 +424,7 @@ export function outcomeText(outcome: CompileOutcome | CompileRunningOutcome): st
   if (outcome.status === "refused") return [outcome.reason, ...(outcome.details ?? []).map((d) => `- ${d}`)].join("\n");
   const left = `남은 컴파일: 이번 시간 ${outcome.remaining.hour}번, 오늘 ${outcome.remaining.day}번.`;
   const masked = outcome.masked?.length ? `\n${MASKED_COMPILE_NOTE(outcome.masked)} 사용자에게 값을 대화에 적어 달라고 하지 마세요.` : "";
-  if (outcome.ok) return `컴파일이 됐어요(${outcome.unit ? `${outcome.unit.name} · ` : ""}${outcome.board}${outcome.version ? ` · v${outcome.version}` : ""}). 사람이 코드 화면의 '보드에 올리기'를 누르면 브라우저에서 보드로 올릴 수 있어요. 컴파일이 됐다는 것은 문법이 맞다는 뜻이고, 보드에서 기대대로 도는지는 사람이 올려서 확인해야 해요.${masked}\n${left}`;
+  if (outcome.ok) return `컴파일이 됐어요(${outcome.unit ? `${outcome.unit.name} · ` : ""}${outcome.board}${outcome.version ? ` · v${outcome.version}` : ""}). 사람에게는 '펌웨어'의 '올리기'를 눌러 달라고만 말해요('펌웨어'를 따옴표로 쓰면 누르는 단추가 돼요). 컴파일이 됐다는 것은 문법이 맞다는 뜻이고, 보드에서 기대대로 도는지는 사람이 올려서 확인해야 해요.${masked}\n${left}`;
   const lines = outcome.problems.map((p) => `- ${p.path ?? "(파일 모름)"}${p.line ? `:${p.line}` : ""}${p.column ? `:${p.column}` : ""} ${p.message}${p.excerpt ? `\n    > ${p.excerpt}` : ""}`);
   // 짚은 줄이 하나도 없으면 원래 글을 함께 준다. 쉬운 말만으로는 AI가 무엇을 고칠지 모른다
   if (!outcome.problems.some((p) => p.line)) lines.push(`컴파일러의 글:\n${outcome.logTail.slice(-1500)}`);

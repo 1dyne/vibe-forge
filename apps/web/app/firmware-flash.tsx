@@ -111,7 +111,7 @@ export function FirmwareFlash({ project, onAction, busy }: { project: LocalProje
     <p className="fw-unit-role"><b>{unit.name}</b> · {unit.role}</p>
     {unit.count > 1 && <div className="fw-unit-one"><label>어느 한 대에 올리나요? <select value={instance ?? ""} onChange={(e) => setOne({ ...one, [unit.id]: e.target.value })}>{unit.instances.map((i) => <option key={i.id} value={i.id}>{nameOf(i.id)}</option>)}</select></label>
       <ul>{unit.instances.map((i) => { const done = [...firmwareOf(project).flashes].reverse().find((f) => f.ok && f.unitId === unit.id && f.instance === i.id); return <li key={i.id} className={done ? "done" : ""}>{done ? "✓" : "…"} {nameOf(i.id)}{Object.keys(i.settings).length > 0 && <small> ({Object.entries(i.settings).map(([k, v]) => `${k}=${v}`).join(", ")})</small>} {done ? `올림${done.version ? ` v${done.version}` : ""}` : "아직 안 올림"}</li>; })}</ul>
-      <p className="muted">{unit.platform === "arduino" ? <>코드는 한 벌이에요. 여기서 올리면 번호가 저절로 들어가요. 다른 프로그램으로 직접 올릴 때만 <code>unit_config</code> 파일의 번호를 바꿔요.</> : <>코드는 한 벌이에요. 올리기 전에 <code>unit_config</code> 파일에서 이 한 대의 번호만 바꿔요.</>}</p></div>}
+      <p className="muted">코드는 한 벌이에요. 번호는 올릴 때 달그락이 넣어요.</p></div>}
     {unit.platform === "arduino"
       ? <FlashOne key={`${unit.id}:${instance ?? ""}`} project={project} onAction={onAction} busy={busy} unit={unit} instance={instance} />
       : <CopyUpload key={`${unit.id}:${instance ?? ""}`} project={project} unit={unit} unitId={split ? unit.id : null} instance={instance} />}
@@ -221,7 +221,7 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
 
   async function connect() {
     if (session.current) { await session.current.close(); session.current = null; setSerialOpen(false); }
-    const p = await pickPort();
+    const p = await pickPort({ ask: !!unitId });
     port.current = p;
     setPortReady(!!p);
   }

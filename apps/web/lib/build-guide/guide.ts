@@ -4,8 +4,8 @@ import { previousBlueprint } from "../carry-over";
 import { deviceCodeMade, wantsHelper } from "../linux-device";
 import { isPrintService } from "../print-way";
 import { unitsOf } from "../units";
+import { deviceFlashed, flashAnswered, flashedAt, flashHeld, isFlashId } from "./devices";
 import { powerBasis } from "../power-switch";
-import { deviceFlashed, flashedAt, isFlashId } from "./devices";
 import { stepDiagram } from "./diagram";
 import { minutesText, printJobs } from "./print-estimate";
 import { uploadsHere, waitText } from "./finish";
@@ -257,7 +257,7 @@ export function viewBuildGuide(project: P): BuildView {
   // 몸체를 하나라도 맞추기 시작했으면 보드는 몸 안에 있다: 늦은 코드 올리기는 그 자리에서 한다
   const inBody = all.some((s) => (s.kind === "housing" || s.kind === "close") && state.results[s.id]?.status === "done");
   const resting = restingSteps(all, state);
-  const views: StepView[] = all.map((raw) => { const s = nowText(raw, { postponed: postponed && !uploaded, inBody: inBody && state.results[raw.id]?.status !== "done" }); const saved = state.results[s.id]?.status ?? "todo", status: StepStatus = saved === "skipped" && isFlashId(s.id) && flashedAt(project, s.id) ? "done" : saved; return { ...s, status, record: state.results[s.id] ?? null, number: ++n, ...(s.join ? { ticks: ticksOf(s, state) } : s.turnOn ? { ticks: { half: [], on: s.turnOn.map((x) => onKey(x.key)).filter((k) => !!state.ticks?.[k]) } } : {}), ...(s.repeat ? againView(s, state, status) : {}), ...(resting.has(s.id) && status !== "done" ? { resting: true } : {}), ...(postponed && s.needsCode && status === "todo" && !deviceFlashed(project, s) ? { waiting: true } : {}) }; });
+  const views: StepView[] = all.map((raw) => { const s = nowText(raw, { postponed: postponed && !uploaded, inBody: inBody && state.results[raw.id]?.status !== "done" }); const saved = state.results[s.id]?.status ?? "todo", flash = isFlashId(s.id) && !s.role && saved !== "done", status: StepStatus = flash && (flashAnswered(project, s.id) || (saved === "skipped" && flashedAt(project, s.id) && !flashHeld(project, s.id))) ? "done" : flash && saved === "skipped" && flashHeld(project, s.id) ? "todo" : saved; return { ...s, status, record: state.results[s.id] ?? null, number: ++n, ...(s.join ? { ticks: ticksOf(s, state) } : s.turnOn ? { ticks: { half: [], on: s.turnOn.map((x) => onKey(x.key)).filter((k) => !!state.ticks?.[k]) } } : {}), ...(s.repeat ? againView(s, state, status) : {}), ...(resting.has(s.id) && status !== "done" ? { resting: true } : {}), ...(postponed && s.needsCode && status === "todo" && !deviceFlashed(project, s) ? { waiting: true } : {}) }; });
   const isDone = (s: StepView) => stepFinished(s, s.status, postponed, project);
   // 코드를 미뤘으면 코드가 필요 없는 단계를 먼저 한다. 그것이 없으면 코드 올리기로 돌아온다
   // 쉬는 되풀이는 다른 할 일이 하나도 없을 때 다시 나온다

@@ -123,7 +123,7 @@ describe("줄마다 다른 그림", () => {
 describe("M5StickC Plus2에 직접 올리는 법", () => {
   it("보드 주소·보드 이름·라이브러리·폴더째 열기까지 순서에 있다", () => {
     const text = ideSteps(guideIdByName("M5Stack M5StickC Plus2"), null, { folder: true }).map((s) => s.do).join("\n");
-    for (const word of ["package_m5stack_index.json", "M5StickCPlus2", "라이브러리 관리자", "묶음 내려받기"]) expect(text).toContain(word);
+    for (const word of ["package_m5stack_index.json", "M5StickCPlus2", "라이브러리 관리자", "‘펌웨어’에서 ‘받기’", "스케치 폴더"]) expect(text).toContain(word);
     expect(guideIdByName("M5StickC")).toBeUndefined();
   });
 });

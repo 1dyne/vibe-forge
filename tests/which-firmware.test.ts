@@ -1,16 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import UploadCard, { FlashResult } from "../apps/web/app/upload-card";
+import UploadCard, { BoardAnswer } from "../apps/web/app/upload-card";
 import { chipMatches, pickPort, wrongChip } from "../apps/web/lib/esp-flasher";
 import { uploadTrouble } from "../apps/web/lib/upload-trouble";
-import { freshFlash } from "../apps/web/lib/build-guide/devices";
+import { flashHeld } from "../apps/web/lib/build-guide/devices";
 import type { FlashRecord } from "../apps/web/lib/firmware-notes";
 import type { LocalProject } from "../apps/web/lib/project-types";
 
 // 무엇을 어디에 올리는지 보이고, 다른 보드면 쓰기 전에 멈추고, 올린 결과가 남는다.
 afterEach(() => vi.unstubAllGlobals());
-const now = Date.parse("2026-12-28T09:20:00Z");
 const rec = (over: Partial<FlashRecord> = {}): FlashRecord => ({ id: "f1", at: "2026-12-28T09:15:34Z", method: "web", ok: true, version: "0.1.0", unitId: "receiver", ...over }) as FlashRecord;
 const withFlash = (r: FlashRecord) => ({ firmware: { flashes: [r] } }) as unknown as LocalProject;
 
@@ -39,17 +38,20 @@ describe("다른 보드에 올리지 않는다", () => {
 });
 
 describe("올린 결과", () => {
-  it("이 화면에서 방금 올린 것만 묻고, 답했거나 하루가 지났거나 실패한 것은 묻지 않는다", () => {
-    expect(freshFlash(withFlash(rec()), null, now)?.id).toBe("f1");
-    expect(freshFlash(withFlash(rec()), "f1", now)).toBeNull();
-    expect(freshFlash(withFlash(rec({ at: "2026-12-26T09:15:34Z" })), null, now)).toBeNull();
-    expect(freshFlash(withFlash(rec({ ok: false })), null, now)).toBeNull();
-    expect(freshFlash(withFlash(rec({ method: "ide" })), null, now)).toBeNull();
+  it("이 화면에서 올린 것은 답할 때까지 묻고, 답했거나 실패했거나 손으로 올린 것은 묻지 않는다", () => {
+    const wait = { state: "wait" as const, at: "2026-12-28T09:15:34Z" }, held = (r: FlashRecord) => flashHeld(withFlash(r), "flash@receiver");
+    expect(held(rec({ check: wait }))).toBe(true);
+    expect(held(rec({ check: { ...wait, state: "seen" } }))).toBe(true);
+    expect(held(rec({ check: { ...wait, answer: "ok" } }))).toBe(false);
+    expect(held(rec({ ok: false }))).toBe(false);
+    expect(held(rec({ method: "ide" }))).toBe(false);
   });
-  it("무엇이 어느 보드에 올라갔는지와 정상일 때 보이는 것을 보인다", () => {
-    const project = { id: "p", name: "움직임 기록", firmware: { flashes: [], units: { receiver: { notes: { summary: "", version: "0.1.0", baud: 115200, onBoot: [], serialLines: [], normal: ["불이 파랑"], faults: [{ sign: "불이 빨강", meaning: "무선 실패", next: "다시 꽂아요" }], updatedAt: "" } } } } } as unknown as LocalProject;
-    const html = renderToStaticMarkup(createElement(FlashResult, { project, flash: rec({ board: "M5Stack ATOMS3 Lite" }), label: "수신기", onOk: () => {}, onAsk: () => {} }));
-    for (const x of ["올렸어요", "수신기", "0.1.0", "M5Stack ATOMS3 Lite", "불이 파랑", "불이 빨강", "됐어요", "아직이에요"]) expect(html).toContain(x);
+  it("무엇이 어느 보드에 올라갔는지와 정상일 때·아닐 때 보이는 것을 보인다", () => {
+    const flash = rec({ board: "Seeed XIAO ESP32S3", check: { state: "silent", at: "2026-12-28T09:15:34Z" } });
+    const project = { id: "p", name: "움직임 기록", workspaceFiles: [], build: { blueprint: { board: "", components: [{ ref: "N1", type: "board", valueOrModel: "Seeed XIAO ESP32S3", catalogId: "xiao-esp32s3-sense" }], nets: [], units: [{ id: "receiver", name: "수신기", board: "Seeed XIAO ESP32S3", boardRef: "N1", count: 1, instances: [] }] } }, firmware: { flashes: [flash], units: { receiver: { notes: { summary: "", version: "0.1.0", baud: 115200, onBoot: [], serialLines: [], normal: ["불이 파랑"], faults: [{ sign: "불이 빨강", meaning: "무선 실패", next: "다시 꽂아요" }], updatedAt: "" } } } } } as unknown as LocalProject;
+    const device = { unitId: "receiver", label: "수신기" }, card = renderToStaticMarkup(createElement(UploadCard, { project, device, onProject: () => {}, onAsk: () => {}, onDetail: () => {}, onCode: () => {} }));
+    for (const x of ["올림", "수신기", "0.1.0", "Seeed XIAO ESP32S3", "불이 파랑", "불이 빨강", "됐어요", "안 돼요"]) expect(card).toContain(x);
+    expect(renderToStaticMarkup(createElement(BoardAnswer, { project, device, onProject: () => {} }))).toContain("올렸지만 보드의 답은 못 받았어요");
   });
   it("올리기 카드는 펌웨어 이름과 꽂을 보드를 보인다", () => {
     const project = { id: "p", name: "움직임 기록", firmware: { flashes: [] }, workspaceFiles: [], build: { blueprint: { board: "", components: [{ ref: "N1", type: "board", valueOrModel: "Seeed XIAO ESP32C3", catalogId: "xiao-esp32c3" }], nets: [], units: [{ id: "pod", name: "포드", board: "Seeed XIAO ESP32C3", boardRef: "N1", count: 7 }] } } } as unknown as LocalProject;

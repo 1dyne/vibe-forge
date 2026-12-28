@@ -1,5 +1,5 @@
 import { firmwareOf } from "../firmware-notes";
-import { flashedAt, isFlashId } from "./devices";
+import { flashAnswered, flashedAt, flashHeld, isFlashId } from "./devices";
 import type { LocalProject } from "../project-types";
 import type { GuideStep, StepStatus } from "./types";
 
@@ -15,6 +15,8 @@ export const codePostponed = (project: P): boolean => Object.entries(project.bui
 /** 이 단계가 끝났는가. 장치가 여럿이면 미룬 것은 그 장치의 코드만이다: 이미 올린 장치의 올리기는 끝난 것이다 */
 export function stepFinished(step: Pick<GuideStep, "id" | "needsCode">, status: StepStatus | undefined, postponed: boolean, project?: Pick<LocalProject, "firmware">): boolean {
   if (postponed && isFlashId(step.id) && status !== "done" && !(project && flashedAt(project, step.id))) return false;
+  // 화면에서 올린 것은 사람이 결과를 보고 '됐어요'나 '다음'을 눌러야 끝난다. 미뤄 둔 단계도 마찬가지다
+  if (project && isFlashId(step.id) && status !== "done") return flashAnswered(project, step.id) || (status === "skipped" && !flashHeld(project, step.id));
   return status === "done" || status === "skipped";
 }
 

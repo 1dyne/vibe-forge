@@ -83,6 +83,14 @@ export const placeOf = (project: P, unitId?: string | null, instance?: string | 
 /** 글 속에 쓰는 이름: "위 흉추 포드(1번)". 이름이 없으면 "포드 1번" */
 export const placeText = (p: Pick<Place, "name" | "no">) => (p.no ? `${p.name}(${p.no})` : p.name);
 
+/** 한 줄로 보이는 이름: "위 흉추 포드 · 1번" */
+export const placeLabel = (p: Pick<Place, "name" | "no">) => (p.no ? `${p.name} · ${p.no}` : p.name);
+/** 올리기 카드가 받는 한 대에 자리 이름을 단다. 모르는 한 대면 그대로다 */
+export function withPlace<D extends { unitId?: string; instance?: string; label?: string }>(project: P, device: D): D {
+  const p = device.unitId ? placeOf(project, device.unitId, device.instance) : undefined;
+  return p ? { ...device, label: placeLabel(p) } : device;
+}
+
 /** 이름 여럿을 짧게: "앞다리 2 · 뒷다리 2 · 조종기" */
 export function shortPlaces(places: Array<Pick<Place, "name" | "named">>): string {
   const seen = new Map<string, number>(), only = new Map<string, string>(), bare = (n: string) => n.replace(/^((왼쪽|오른쪽|왼|오른|위쪽|아래쪽|위|아래|가운데|안쪽|바깥쪽)\s+)+(?=\S)/, "");

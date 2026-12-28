@@ -10,6 +10,8 @@ import { agentName } from "../lib/workflow";
 import ProgressPanel from "./progress-panel";
 import ForgeScene from "./forge-scene";
 import FilesView from "./files-view";
+import { ResultsList } from "./results-panel";
+import type { ResultId, ResultRow } from "../lib/results";
 import RevisionView from "./revision-view";
 import VerifyView from "./verify-view";
 import { revisionOf } from "../lib/revision";
@@ -23,7 +25,8 @@ const TURN: Record<CardTurn, string> = { agent: "달그락이 맡은 일", perso
 const DELIVERY = { ordered: "주문함", delayed: "지연", arrived: "도착", problem: "문제" } as const;
 const day = (iso: string) => iso.slice(5, 10).replace("-", "/");
 
-export default function StatusPanel({ mode, project, board, items, newMarks, shortNames, busy, onRoom, onOpenItem, onAction, auto, onBoard, onProjectSettings, onDevConnect, activeRoom, liveRooms, onMarkFile, onDecide, onVerify, onClose }: {
+export default function StatusPanel({ mode, project, board, items, newMarks, shortNames, busy, onRoom, onOpenItem, onAction, auto, onBoard, onProjectSettings, onDevConnect, activeRoom, liveRooms, onMarkFile, onDecide, onVerify, onClose, results = [], onResult }: {
+  /** 결과 넷: 파일 목록보다 먼저 보인다 */ results?: ResultRow[]; onResult?: (id: ResultId) => void;
   /** status = 작업대, files = 파일 모아보기 */
   mode: "status" | "files";
   project: LocalProject; board: BoardView; items: WorkbenchItem[]; newMarks: string[]; shortNames: boolean; busy: boolean;
@@ -60,7 +63,7 @@ export default function StatusPanel({ mode, project, board, items, newMarks, sho
 
   if (mode === "files") return <aside className="artifact-panel status-panel" id="workbench-panel" aria-label="파일">
     <header className="artifact-header"><div><h2>파일 <span className="artifact-count">{items.length}</span></h2></div><div className="workbench-header-actions"><button className="icon-button" onClick={onClose} aria-label="닫기">×</button></div></header>
-    <div className="status-scroll"><FilesView project={project} newMarks={newMarks} shortNames={shortNames} busy={busy} onOpen={onOpenItem} onMark={onMarkFile} /></div>
+    <div className="status-scroll">{onResult && <ResultsList rows={results} onOpen={onResult} />}<FilesView project={project} newMarks={newMarks} shortNames={shortNames} busy={busy} onOpen={onOpenItem} onMark={onMarkFile} /></div>
   </aside>;
 
   // 글을 줄인다: 비어 있는 칸은 아예 보이지 않고, 자세한 목록은 접어 둔다.
@@ -106,7 +109,7 @@ export default function StatusPanel({ mode, project, board, items, newMarks, sho
       {project.build && <section className="status-block"><details className="status-details"><summary>회로 확인 사다리</summary><VerifyView project={project} busy={busy} onSubmit={onVerify as never} /></details></section>}
       <section className="status-block"><details className="status-details" open={!board.cards.length}><summary>진행 단계</summary><div className="status-progress"><ProgressPanel project={project} onAction={onAction} busy={busy} /></div></details></section>
 
-      {items.length > 0 && <section className="status-block"><h3>파일 <small>{items.length}</small></h3>{files}</section>}
+      {items.length > 0 && <section className="status-block"><h3>결과</h3>{onResult && <ResultsList rows={results} onOpen={onResult} />}<details className="docs-more"><summary>더 보기 <small>{items.length}</small></summary>{files}</details></section>}
     </div>
   </aside>;
 }

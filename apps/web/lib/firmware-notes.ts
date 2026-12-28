@@ -53,7 +53,13 @@ export type FlashRecord = {
   unitId?: string;
   /** 같은 장치 여러 대 가운데 어느 한 대인지 (instances의 id) */
   instance?: string;
+  /** 화면이 알아본 실패의 종류(lib/upload-trouble.ts). 다시 열어도 할 일이 그대로 보이게 남긴다 */
+  trouble?: string;
+  /** 올린 뒤 켜졌는지 확인한 것. 화면이 올린 것에만 있다. 사람이 답하기 전에는 만들기 순서가 넘어가지 않는다 */
+  check?: FlashCheck;
 };
+/** 켜짐 확인: wait는 아직 안 본 것, 나머지는 lib/boot-check.ts의 판정. 보드가 찍은 줄은 적지 않는다(와이파이 이름이 섞일 수 있다) */
+export type FlashCheck = { state: "wait" | "seen" | "old" | "other" | "fault" | "download" | "spoke" | "silent" | "port"; at: string; version?: string | null; note?: string; /** 사람의 답 */ answer?: "ok" | "no" };
 /**
  * 원작 펌웨어를 그대로 쓰기로 한 설계 ('그대로 만들기', lib/reference-build).
  * 달그락 서버는 원작 코드를 가져오거나 보관하지 않는다. 주소와 커밋, 원작이 적은 빌드 방법만 적는다.
@@ -99,15 +105,19 @@ export function firmwareOf(p: { firmware?: FirmwareState }): FirmwareState {
 
 export function addFlash(p: { firmware?: FirmwareState }, record: FlashRecord): FirmwareState {
   const f = firmwareOf(p);
-  const next = { ...f, flashes: [...f.flashes, record].slice(-MAX_FLASH_RECORDS) };
+  // 오래된 것부터 버리되 한 대마다 마지막으로 올린 것은 남긴다: 여러 대를 만들면 서른 번이 금방 차서, 버린 한 대가 '안 올림'으로 돌아갔다
+  const all = [...f.flashes, record], key = (r: FlashRecord) => `${r.unitId ?? ""}#${r.instance ?? ""}`, last = new Map(all.filter((r) => r.ok).map((r) => [key(r), r.id]));
+  const next = { ...f, flashes: all.filter((r, i) => i >= all.length - MAX_FLASH_RECORDS || last.get(key(r)) === r.id) };
   p.firmware = next;
   return next;
 }
 
 /** 기기에 지금 올라가 있다고 아는 것: 성공한 마지막 기록. unitId를 주면 그 장치의 것만 본다 */
-export function lastFlash(p: { firmware?: FirmwareState }, unitId?: string | null): FlashRecord | null {
-  return [...firmwareOf(p).flashes].reverse().find((r) => r.ok && (!unitId || r.unitId === unitId)) ?? null;
+export function lastFlash(p: { firmware?: FirmwareState }, unitId?: string | null, instance?: string | null): FlashRecord | null {
+  return [...firmwareOf(p).flashes].reverse().find((r) => r.ok && (!unitId || r.unitId === unitId) && (!instance || r.instance === instance)) ?? null;
 }
+/** 올렸는데 사람이 아직 '됐어요'라고 답하지 않은 기록. 화면에서 올린 것만 (예전 기록에는 확인 칸이 없다) */
+export const unanswered = (r: FlashRecord | null): boolean => !!r?.check && r.check.answer !== "ok";
 
 /** 장치의 설명. unitId가 없으면 보드 하나짜리 설계의 설명 */
 export function notesOf(p: { firmware?: FirmwareState }, unitId?: string | null): FirmwareNotes | undefined {

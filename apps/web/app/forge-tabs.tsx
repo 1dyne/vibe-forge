@@ -28,9 +28,10 @@ import { CONCEPT_ITEM_ID } from "../lib/concept";
 import type { JoEntry } from "../lib/jo-chat";
 import { durationText } from "../lib/shape/print-estimate";
 import { WIRING_HOW } from "../lib/carry-over";
+import { POWER_CARD } from "../lib/power-switch";
 import BuildTab from "./build-guide/build-tab";
 import { isWearable } from "../lib/scope";
-import { oneName, uploadsHere } from "../lib/build-guide/finish";
+import { oneName } from "../lib/build-guide/finish";
 import CalibrateCard from "./calibrate-card";
 import { hasScale } from "../lib/device/calibrate";
 import CardPrompt from "./card-prompt";
@@ -39,19 +40,18 @@ import NeedsCard from "./needs-card";
 import PcbCard from "./pcb-card";
 import JoCartCard from "./jo-cart-card";
 import { MockupView } from "./mockup-view";
-import { askFlashGuide } from "./firmware-flash";
-import UploadCard, { CodeMakeCard, LinuxCodeCard } from "./upload-card";
+import DeviceFirmware, { codeThere } from "./device-firmware";
+import FirmwareShelf, { FirmwareBar } from "./firmware-shelf";
+import { firmwareRows, firmwareSummary } from "../lib/firmware-devices";
+import { BoardAnswer } from "./upload-card";
 import { ConceptStage } from "./concept-view";
 import { productConcept } from "../lib/concept";
 import { perDevice } from "../lib/build-guide/devices";
-import { codeMakeText, unitCodeText, codeMaking, needsCodeMake } from "../lib/turn-cost";
 import { rename } from "../lib/polite";
-import { HELPER_NAME, deviceCodeMade, setupStepName, spaceHasCode, wantsHelper } from "../lib/linux-device";
+import { HELPER_NAME, wantsHelper } from "../lib/linux-device";
 import { codeUploaded } from "../lib/build-guide/postpone";
 import { unitsOf } from "../lib/units";
-import { boardCatalogId, boardFlashFor, hasSketch, starterCodeOnly, unitCodeReady } from "../lib/firmware-shared";
-import { guideIdByName } from "../lib/firmware-guide";
-import { uploadOutline } from "../lib/firmware-steps";
+import { unitCodeReady } from "../lib/firmware-shared";
 import { bedLine, type ShapeData, type ShapeState } from "./use-shape";
 import { IconAddCircle, IconBuild, IconCalendar, IconChat, IconCheck, IconChevron, IconClock, IconClose, IconCube, IconDetail, IconFlag, IconHand, IconImagine, IconNext, IconPlug, IconPrepare, IconPrinter, IconRuler, IconSeed, IconStuck, IconSwap, IconThumb, IconTry, IconUndo, IconWarn, IconWon } from "./icons";
 
@@ -100,10 +100,10 @@ function NotYet({ project, tab, onTab }: { project: LocalProject; tab: Exclude<T
 }
 
 /** 달그락이 사람에게 넘긴 질문·부탁(작업 카드의 내 차례). 방을 돌아다니지 않고 여기서 답한다. 여러 장이면 한 장씩 쌓인다 */
-export function AskCard({ project, busy, onBoard, only }: { /** 이 카드만 보인다 (준비하기: 살 것이 달라지는 전원 끄는 법) */ only?: string; project: LocalProject; busy: boolean; onBoard: (body: Record<string, unknown>) => Promise<unknown> | void }) {
+export function AskCard({ project, busy, onBoard, only, fold }: { /** 이 카드는 한 줄로 접어 둔다 (만들기: 지금 하는 납땜 단계를 첫 화면에서 밀어내지 않게). 답하기 전까지 줄은 남는다 */ fold?: string; /** 이 카드만 보인다 (준비하기: 살 것이 달라지는 전원 끄는 법) */ only?: string; project: LocalProject; busy: boolean; onBoard: (body: Record<string, unknown>) => Promise<unknown> | void }) {
   const cards = viewBoard(boardOf(project)).cards.filter((c) => c.active && c.turn === "person" && (!only || c.id === only));
   if (!cards.length) return null;
-  return <>{cards.map((card) => <section key={card.id} className="tab-card ask-card" aria-label={card.title} data-call={`ask:${card.id}`}><header><IconStuck size={18} /><b>{card.title}</b></header>{card.ask && <p>{card.ask}</p>}<CardPrompt card={card} busy={busy} onAnswer={(body) => onBoard({ action: "answer", ...body })} /></section>)}</>;
+  return <>{cards.map((card) => card.id === fold ? <details key={card.id} className="tab-card ask-card ask-fold" aria-label={card.title} data-call={`ask:${card.id}`}><summary><IconStuck size={18} /><b>{card.title}</b><IconNext size={15} /></summary>{card.ask && <p>{card.ask}</p>}<CardPrompt card={card} busy={busy} onAnswer={(body) => onBoard({ action: "answer", ...body })} /></details> : <section key={card.id} className="tab-card ask-card" aria-label={card.title} data-call={`ask:${card.id}`}><header><IconStuck size={18} /><b>{card.title}</b></header>{card.ask && <p>{card.ask}</p>}<CardPrompt card={card} busy={busy} onAnswer={(body) => onBoard({ action: "answer", ...body })} /></section>)}</>;
 }
 
 // ── 상상하기 ────────────────────────────────────────────────────────────────
@@ -402,19 +402,27 @@ export function BuildSurface({ onTab, onFix, project, started, busy, making = fa
   const fixes = release.current > 1 ? qaOf(project).issues.filter((i) => i.status === "open") : [];
   // 리눅스 컴퓨터(라즈베리 파이)는 USB로 올리지 않는다: 코드 카드가 '코드 보기 · 기기에 넣었어요'로 끝난다
   const linux = unitsOf(project.build?.blueprint).some((u) => u.platform === "linux");
-  const code = linux ? deviceCodeMade(project) : (hasSketch(project) && !starterCodeOnly(project)) || spaceHasCode(project);
+  const code = codeThere(project);
   const manyDevices = !linux && !!perDevice(project);
   // 달그락 연결 앱을 돌리는 기기: 넣는 순서는 '달그락 연결 앱 깔기' 단계 하나에 있다. 코드가 있어도 그 단계 안에 들어 있다
   const noCode = linux && wantsHelper(project);
+  // 선으로 이어진 장치들: 순서는 하나지만 보드는 여럿이라 어느 보드에 올리는지 줄로 고른다
+  const wiredMany = !linux && !manyDevices && firmwareRows(project).length > 1;
+  const firmware = { project, busy, making, codeCost, onProject, onAsk, onJo, onDetail }, rows = noCode ? [] : firmwareRows(project, making || busy);
   return <div className="tab-surface">
-    <AskCard project={project} busy={busy} onBoard={onBoard} />
+    {/* 펌웨어와 전원 물음은 한 줄에 나란히: 지금 하는 단계가 첫 화면에 남는다. 물음을 펼치면 제 줄로 내려온다 */}
+    <div className="build-top">
+      {rows.length > 0 && <FirmwareBar text={firmwareSummary(rows)} onOpen={() => onDetail("result:firmware")} />}
+      <AskCard project={project} busy={busy} onBoard={onBoard} fold={POWER_CARD} />
+    </div>
     <LeftFixes project={project} onFix={onFix} />
     {fixes.length > 0 && <section className="tab-card" aria-label="고칠 것"><header><IconSwap size={18} /><b>v{release.current} 고칠 것</b><span className="count">{fixes.length}</span></header><ul className="sheet-parts">{fixes.map((i) => <li key={i.id}><span>{issueLine(i).main}{issueLine(i).sub && <small>{issueLine(i).sub}</small>}</span></li>)}</ul></section>}
     {/* 작업 목표 · 지금 단계 · 자리 목록 (app/build-guide). 가이드는 서버가 설계에서 바로 만든다 */}
     {/* 코드 올리기는 그 단계의 카드 안에 들어간다. 그 단계가 아닐 때는 목록 아래에 있다 */}
     <BuildTab print={<ColorPrint project={project} onReload={onReload} />} project={project} projectId={project.id} revision={project.updatedAt} theme="light" onProject={onProject} onAsk={onAsk} live={live} onTalk={onTalk} onSkipAll={!qaOf(project).enabled && !isComplete(project) ? onBuilt : undefined}
       uploadPending={uploadPending(project)} uploaded={codeUploaded(project)} codeReady={manyDevices ? (id?: string) => unitCodeReady(project, id) : code} calibrate={hasScale(project) ? <CalibrateCard projectId={project.id} /> : null}
-      flash={manyDevices ? (d) => unitCodeReady(project, d.unitId) && !codeMaking(project, busy, making) ? <UploadCard key={`${d.unitId}#${d.instance ?? ""}`} device={d} project={project} onProject={onProject} onAsk={onAsk} onJo={onJo} onCode={() => onDetail("document:code")} onDetail={() => { askFlashGuide(project.id, d.unitId, d.instance); onDetail(project.testPlan ? "document:tests" : "document:code"); }} /> : <CodeMakeCard busy={busy || making} cost={codeCost} device={d.label} here={!!boardFlashFor(boardCatalogId(project, d.unitId))?.browserFlash} outline={uploadOutline(boardCatalogId(project, d.unitId), !!boardFlashFor(boardCatalogId(project, d.unitId))?.browserFlash)} onMake={() => onAsk(unitCodeText(unitsOf(project.build?.blueprint).find((u) => u.id === d.unitId)?.name ?? "이 장치"))} /> : noCode ? null : codeMaking(project, busy, making) || needsCodeMake(!!project.build, code) ? <CodeMakeCard busy={busy || making} cost={codeCost} linux={linux} here={uploadsHere(project)} outline={uploadOutline(boardCatalogId(project) ?? guideIdByName(project.build?.blueprint.board), uploadsHere(project))} step={setupStepName(project)} onMake={() => onAsk(codeMakeText(linux))} /> : linux ? <LinuxCodeCard project={project} onProject={onProject} onDetail={() => onDetail("document:code")} /> : (project.build || project.codeSpace) ? <UploadCard project={project} onProject={onProject} onAsk={onAsk} onJo={onJo} onCode={() => onDetail("document:code")} onDetail={() => onDetail(project.testPlan ? "document:tests" : "document:code")} /> : null} />
+      flash={manyDevices ? (d) => <DeviceFirmware {...firmware} device={d} /> : noCode ? null : wiredMany ? <FirmwareShelf {...firmware} /> : <DeviceFirmware {...firmware} />}
+      watch={linux ? undefined : (d) => <BoardAnswer watch device={d} project={project} onProject={onProject} />} />
   </div>;
 }
 

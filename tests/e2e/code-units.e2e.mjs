@@ -162,7 +162,7 @@ try {
       must((trackerTree.match(/units\//g) ?? []).length === 1, `${label}폭: 트래커의 코드 폴더는 하나다`);
       await tab(page, "코드 확인");
       await page.getByRole("heading", { name: "펌웨어 컴파일: 센서 노드" }).waitFor();
-      must((await page.locator(".code-facts").innerText()).includes("UNIT_INDEX"), `${label}폭: 한 대마다 번호만 바꿔 올린다고 알려 준다`);
+      must(!(await page.locator(".code-facts").innerText()).includes("UNIT_INDEX"), `${label}폭: 번호를 고치라고 하지 않는다`);
       must(await page.getByRole("button", { name: /^컴파일$/ }).count() === 1, `${label}폭: 장치가 하나라 고르지 않아도 컴파일 단추가 있다`);
       must(await overflow(page) <= 0, `${label}폭: 트래커 화면에서 가로 넘침이 없다`);
       await page.screenshot({ path: `${shots}/${label}-7-tracker.png`, fullPage: true });

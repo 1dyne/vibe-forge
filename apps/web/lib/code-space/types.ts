@@ -61,6 +61,8 @@ export type CodeSpaceMeta = {
   bytes: number;
   /** 프로그램 파일이 모두 비어 있다. 비어 있으면 아직 코드가 없는 것으로 본다(빈 파일을 내려받게 하지 않는다) */
   blank?: boolean;
+  /** 달그락이 만든 화면(미리 볼 수 있는 HTML)의 수. 예전 요약에는 없다(코드를 한 번 열면 적힌다) */
+  pages?: number;
   basis: DesignBasis;
   pins: PinDef[];
   /** 설계 조각을 쓰는 파일들 */

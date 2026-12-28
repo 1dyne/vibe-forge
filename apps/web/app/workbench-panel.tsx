@@ -15,6 +15,7 @@ import { CircuitView, MockupView, TaskView } from "./artifact-views";
 import { AssemblyView } from "./assembly-view";
 import { wholeByShape } from "../lib/body/plan";
 import { printUrl } from "../lib/shape-mesh";
+import { mockupItem, type ResultId, type ResultRow } from "../lib/results";
 import PreciseMockup from "./precise-mockup";
 import CircuitReading from "./circuit-reading";
 import { HousingView } from "./housing-view";
@@ -51,7 +52,8 @@ export function plainSource(content: string): string {
     .replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").replace(/[ \t]{2,}/g, " ").trim();
 }
 
-export default function WorkbenchPanel({ project, items, selected, busy, onSelect, onClose, onAction, ownerName, newMarks = [], shortNames = false, connectorOnly = false, onProject, onHide, docChanged, docFocus = null, onBoard }: {
+export default function WorkbenchPanel({ project, items, selected, busy, onSelect, onClose, onAction, ownerName, newMarks = [], shortNames = false, connectorOnly = false, onProject, onHide, docChanged, docFocus = null, onBoard, results, onResult }: {
+  /** 결과 넷: 문서를 보는 동안에도 맨 앞에 있다 */ results?: ResultRow[]; onResult?: (id: ResultId) => void;
   /** 설계 정리: 가장 최근 턴에 바뀐 구역과, 대화의 칩이 가리킨 구역 */ docChanged?: Set<string>; docFocus?: DocFocus;
   /** 휴대폰: 파일을 보다가 바로 대화(승인 단추가 있는 곳)로 돌아간다 */ onHide?: () => void;
   project: LocalProject; items: WorkbenchItem[]; selected: string; busy: boolean; connectorOnly?: boolean; ownerName: string; newMarks?: string[]; shortNames?: boolean;
@@ -73,6 +75,7 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
   return <aside className="artifact-panel" id="workbench-panel" data-tour="workbench" aria-label="문서">
     <header className="artifact-header"><div><button className="back-to-status" onClick={onClose}>← 문서</button><h2 className="viewer-title">{docName(item)}</h2></div><div className="workbench-header-actions">{onHide && <button className="to-chat" onClick={onHide}>닫기</button>}<span className="revision" title="설계가 바뀐 횟수">{project.designRevision}번째 고침</span></div></header>
     {/* 파일이 하나뿐이면 탭 줄은 파일명을 한 번 더 보여줄 뿐이라, 아래 도구줄에만 이름을 둔다. */}
+    {results && onResult && <nav className="result-strip" aria-label="결과">{results.map((r) => <button key={r.id} type="button" data-there={r.there} aria-pressed={r.id === "mockup" && item.id === mockupItem(items)} onClick={() => onResult(r.id)}>{r.name}</button>)}</nav>}
     {items.length > 1 && <div ref={tabs} className="artifact-tabs" role="tablist" aria-label="작업물 파일" onKeyDown={e => {
       const index = items.findIndex(i => i.id === item.id);
       let next = index;
@@ -131,7 +134,7 @@ export default function WorkbenchPanel({ project, items, selected, busy, onSelec
 }
 
 // 정밀 목업에서 바로 나오는 출력용 파일. 검사에 실패한 채로 뽑지 않게 먼저 알린다.
-function PrintFiles({ project }: { project: LocalProject }) {
+export function PrintFiles({ project }: { project: LocalProject }) {
   const spec = currentMockup(project);
   if (!spec) return null;
   const parts = housingParts(spec);

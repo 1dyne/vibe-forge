@@ -23,4 +23,8 @@ describe("올릴 때 한 대의 번호 넣기", () => {
     const files = [{ name: "a.ino", content: "#define UNIT_INDEX 0\nint a = UNIT_INDEX;" }];
     for (const [u, one] of [[null, "1"], [unit(), null], [unit(), "9"], [{ ...unit(), count: 1 }, "1"]] as const) expect(numberFiles(files, u, one)).toEqual({ files, set: null });
   });
+  it("파이썬 보드의 번호 파일에도 같은 방법으로 넣는다", () => {
+    const r = numberFiles([{ name: "main.py", content: "from unit_config import UNIT\nprint(UNIT)" }, { name: "unit_config.py", content: "# 번호\nUNIT_INDEX = 0\n" }], unit(), "3");
+    expect(r.set).toBe(true); expect(text(r, "unit_config.py")).toBe("# 번호\nUNIT_INDEX = 2\n");
+  });
 });

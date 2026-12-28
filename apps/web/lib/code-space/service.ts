@@ -5,6 +5,7 @@ import type { LocalProject } from "../project-types";
 import type { UnitInstance } from "../units";
 import { changedAspects, changedUnits, aspectLabel, compileNote, designBasis, firmwareMain, isUnitLayout, pinDefs, pinMismatches, scopesOf, seedSpace, syncDesign, unitMains, usesOf, PIN_FIX } from "./design-link";
 import { CodeError, emptySpace, totalBytes } from "./ops";
+import { previewEntries } from "./preview";
 import { loadSpace, newSpaceKey, saveSpace } from "./store";
 import type { CodeSpace, CodeSpaceMeta, CompileSummary } from "./types";
 
@@ -38,7 +39,7 @@ function metaFor(space: CodeSpace, project: LocalProject, previous: CodeSpaceMet
   const scopes = scopesOf(project);
   const lead = mains ? (scopes.find((s) => compileNote(s).compilable && mains[s.unit.id]?.main) ?? scopes.find((s) => mains[s.unit.id]?.main)) : null;
   const units = mains ? Object.fromEntries(Object.entries(mains).map(([id, main]) => [id, { ...main, starter: !main.main || STARTER.test(space.files.find((f) => f.path === main.main)?.content ?? ""), ...(previous.units?.[id]?.lastCompile ? { lastCompile: previous.units[id].lastCompile } : {}) }])) : undefined;
-  return { ...rest, updatedAt: now.toISOString(), files: space.files.length, bytes: totalBytes(space), blank: blankCode(space.files), pins: pinDefs(space), uses: usesOf(space, project), firmware: mains ? (lead ? mains[lead.unit.id] : { main: null, version: null }) : firmwareMain(space), ...(units ? { units } : {}) };
+  return { ...rest, updatedAt: now.toISOString(), files: space.files.length, bytes: totalBytes(space), blank: blankCode(space.files), pages: previewEntries(space.files).length, pins: pinDefs(space), uses: usesOf(space, project), firmware: mains ? (lead ? mains[lead.unit.id] : { main: null, version: null }) : firmwareMain(space), ...(units ? { units } : {}) };
 }
 
 export type Opened = { project: LocalProject; space: CodeSpace; meta: CodeSpaceMeta };

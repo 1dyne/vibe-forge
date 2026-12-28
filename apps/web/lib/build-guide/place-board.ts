@@ -1,5 +1,5 @@
 import type { LocalProject } from "../project-types";
-import { flashedAt, isFlashId } from "./devices";
+import { flashedAt, flashHeld, isFlashId } from "./devices";
 import { placesOf, shortPlaces, type Place } from "../unit-places";
 import type { StepView } from "./guide";
 import type { GuideState } from "./types";
@@ -30,7 +30,7 @@ export function placeRows(project: LocalProject, views: StepView[], state: Pick<
     const mine = views.filter((v) => tagOf(v.id) === p.key && !v.repeat), cardOf = (battery: boolean) => cards.find((c) => c.repeat!.battery === battery && c.again!.units.some((u) => u.key === p.key)), unitIn = (c?: StepView) => c?.again!.units.find((u) => u.key === p.key);
     const card = cardOf(false), one = unitIn(card), cells = cardOf(true); if (!mine.length && !card) return [];
     const skipped = card?.status === "skipped", joins = mine.filter((v) => (v.kind === "solder" || v.kind === "wire") && !v.cell), tests = mine.filter((v) => v.safetyTest && !v.cell), flash = mine.filter((v) => isFlashId(v.id)), alone = mine.filter((v) => v.id.startsWith("check:together@"));
-    const solder = one ? mark([one.sold || skipped]) : mark(joins.map(past)), safety = one ? mark([one.safe || skipped]) : mark(tests.map(past)), code = mark(flash.map((v) => v.status === "done" || flashedAt(project, v.id)));
+    const solder = one ? mark([one.sold || skipped]) : mark(joins.map(past)), safety = one ? mark([one.safe || skipped]) : mark(tests.map(past)), code = mark(flash.map((v) => v.status === "done" || (flashedAt(project, v.id) && !flashHeld(project, v.id))));
     const listed = !!all?.turnOn!.some((x) => x.key === p.key), on: Mark = listed ? (all!.status === "done" || !!state.ticks?.[onKey(p.key)] ? "done" : "todo") : mark(alone.map(past));
     const open = [solder === "todo" ? card ?? joins.find((v) => !past(v)) : null, safety === "todo" ? card ?? tests.find((v) => !past(v)) : null, code === "todo" ? flash.find((v) => v.status !== "done") : null, cells && !past(cells) && !unitIn(cells)!.made ? cells : mine.find((v) => v.cell && !past(v)), on === "todo" ? (listed ? all : alone[0]) : null].find(Boolean);
     return [{ key: p.key, name: p.name, ...(p.no ? { no: p.no } : {}), solder, safety, code, on, stepId: (open ?? mine.at(-1) ?? card)?.id ?? null }];
