@@ -79,7 +79,7 @@ export function ideSteps(catalogId: string | undefined, board: BoardFlash | null
 export function symptoms(catalogId: string | undefined, board: BoardFlash | null): Symptom[] {
   const list: Symptom[] = [
     { id: "no-port", symptom: "포트 선택 창이 비어 있어요 / 보드가 안 보여요", next: ["케이블을 다른 것으로 바꿔요(충전 전용 케이블이 가장 흔한 원인이에요).", "컴퓨터 본체의 다른 USB 구멍에 꽂아요.", "윈도라면 보드의 USB 칩(CP210x 또는 CH340) 드라이버를 설치해요."] },
-    { id: "busy", symptom: "‘포트를 열 수 없어요’ / ‘이미 사용 중’", next: ["Arduino IDE의 시리얼 모니터나 다른 탭에서 이 보드를 쓰고 있으면 닫아요.", "케이블을 뽑았다 다시 꽂고 다시 연결해요."] },
+    { id: "busy", symptom: "‘포트를 열 수 없어요’ / ‘이미 사용 중’", next: ["이 보드를 연 다른 탭이나 프로그램을 닫아요.", "케이블을 뽑았다 다시 꽂고 다시 연결해요."] },
     { id: "stuck", symptom: "‘연결 중…’에서 멈춰요", next: board?.bootButton ? [board.bootButton.how, "그래도 안 되면 케이블을 뽑았다 꽂고 처음부터 다시 해요."] : ["케이블을 뽑았다 꽂고 다시 해요."] },
     { id: "compile", symptom: "‘펌웨어 만들기’가 실패해요", next: ["화면의 쉬운 설명을 읽고, 오류 글을 그대로 달그락에게 보내 주세요. 코드를 고쳐 드려요.", "처음이면 연결 앱이 도구를 내려받는 중일 수 있어요. 연결 앱 창의 글을 봐 주세요."] },
     { id: "silent", symptom: "올렸는데 시리얼 창에 아무것도 안 나와요", next: [board?.silentHint ?? "리셋 버튼을 한 번 짧게 눌러요.", `시리얼 속도가 ${board?.baud ?? 115200}인지 확인해요.`] },

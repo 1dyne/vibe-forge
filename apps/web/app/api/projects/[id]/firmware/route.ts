@@ -22,6 +22,8 @@ const Body = z.object({
   version: z.string().trim().min(1).max(32).nullable().optional(),
   sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   note: z.string().max(300).optional(),
+  // 화면이 알아본 실패의 종류(lib/upload-trouble.ts). 사람이 그 자리에서 풀 수 있는 것은 대화에 적지 않는다
+  trouble: z.enum(["port_busy", "port_gone", "no_boot", "wrong_board", "unknown"]).optional(),
   // 원작 펌웨어를 원작의 방법으로 올렸을 때 (그대로 만들기)
   source: z.enum(["original", "generated"]).optional(),
   commit: z.string().trim().min(1).max(80).optional()
@@ -51,7 +53,10 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
     addFlash(p, { id: randomUUID(), version: input.version ?? null, at: now, board, method: input.method, by: "person", ok: input.ok, ...(input.sha256 ? { sha256: input.sha256 } : {}), ...(input.note ? { note: input.note } : {}), ...(unit ? { unitId: unit.id } : {}), ...(one ? { instance: one.id } : {}), ...(input.source ? { source: input.source } : {}), ...(commit ? { commit } : {}) });
     const how = input.source === "original" ? "원작의 방법으로" : input.method === "web" ? "이 화면에서" : input.method === "copy" ? "파일을 옮겨서" : "Arduino IDE로";
     const where = unit ? `${unit.name}${one ? ` ${one.label}` : ""}(${board})` : board;
-    p.messages.push({ id: randomUUID(), role: "user", channel: "main", text: input.ok ? `${input.source === "original" ? "원작 " : ""}${input.method === "copy" ? "프로그램" : "펌웨어"}${input.version ? ` ${input.version}` : ""}를 ${how} ${where}에 올렸어요.` : `펌웨어를 ${how} 올리다가 실패했어요.${input.note ? `\n${input.note}` : ""}`, createdAt: now, shared: true });
+    // 다른 탭이 보드를 잡고 있던 것처럼 그 자리에서 다시 누르면 되는 실패는 올린 기록에만 남긴다.
+    // 영어 오류 글도 사람의 말로 적지 않는다. 대장은 올린 기록의 note로 읽는다
+    if (!input.ok && input.trouble && input.trouble !== "unknown") return;
+    p.messages.push({ id: randomUUID(), role: "user", channel: "main", text: input.ok ? `${input.source === "original" ? "원작 " : ""}${input.method === "copy" ? "프로그램" : "펌웨어"}${input.version ? ` ${input.version}` : ""}를 ${how} ${where}에 올렸어요.` : `펌웨어를 ${how} 올리다가 실패했어요.${input.note && !input.trouble ? `\n${input.note}` : ""}`, createdAt: now, shared: true });
   });
   return NextResponse.json({ project: updated });
 }

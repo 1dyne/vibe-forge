@@ -549,3 +549,5 @@
 .forge-app .tab-body.side-shut:not(.no-tabs) .tab-side{display:none}
 .forge-app .tab-body.side-shut:not(.no-tabs) .tab-scroll{display:block;flex:1;min-height:0;overflow-y:auto}
 .forge-app .tab-body.side-shut:not(.no-tabs) .chat-scroll,.forge-app .tab-body.side-shut:not(.no-tabs) .composer-area{width:100%;max-width:860px;margin-left:auto;margin-right:auto;align-self:center}
+/* 올리기가 막혔을 때 할 일 */
+.upload-fix{margin:0;padding-left:20px;display:grid;gap:6px;font-size:15px;line-height:1.5}

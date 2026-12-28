@@ -8,6 +8,7 @@ import { highlight, langOf } from "../lib/code-space/highlight";
 import { PREVIEW_ALLOW, PREVIEW_SANDBOX, buildPreview } from "../lib/code-space/preview";
 import { NOT_RUN_HERE } from "../lib/code-space/run-guide";
 import { boardCatalogId, boardFlashFor } from "../lib/firmware-shared";
+import { rawError, uploadTrouble, type UploadTrouble } from "../lib/upload-trouble";
 import { flasher, fromBase64, isMobile, pickPort, readLines, serialApi, sha256Hex, type SerialSession, type WebSerialPort } from "../lib/esp-flasher";
 
 // 작업대의 '코드' 화면. 달그락(AI)과 사람이 같은 파일 묶음을 본다.
@@ -20,7 +21,7 @@ type Problem = { path: string | null; line: number | null; column: number | null
 type CompileDone = { status: "done"; ok: boolean; jobId: string; board: string; version: string | null; problems: Problem[]; logTail: string; images: Array<{ name: string; size: number; offset: number }>; by: "server" | "helper"; remaining: { hour: number; day: number } };
 type CompileRefused = { status: "refused"; code: string; reason: string; details: string[] };
 type CompileView = { state: "idle" | "running" | "done"; status: string[]; outcome: CompileDone | CompileRefused | null };
-type FlashView = { state: "idle" | "flashing" | "done" | "failed"; percent: number; error: string | null };
+type FlashView = { state: "idle" | "flashing" | "done" | "failed"; percent: number; error: UploadTrouble | null };
 type Binary = Array<{ name: string; offset: number; data: Uint8Array }>;
 
 const WHO = { ai: "달그락", person: "사람", server: "달그락(설계에서)" } as const;
@@ -316,7 +317,7 @@ function CompilePane({ project, screen, unit, base, connectorOnly, onOpen, onPro
     const jobId = started.data.jobId as string;
     // 진행 글을 읽는다. 끝나면 파일·줄이 붙은 결과를 받는다.
     let from = 0;
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 1500; i++) {
       const progress = await call(`/api/helper/compile/${jobId}?from=${from}`);
       if (!progress.ok) break;
       from = progress.data.next ?? from;
@@ -347,9 +348,9 @@ function CompilePane({ project, screen, unit, base, connectorOnly, onOpen, onPro
       const app = binary.current.find((b) => b.offset >= 0x10000) ?? binary.current.at(-1)!;
       await record({ ok: true, sha256: await sha256Hex(app.data) });
     } catch (e) {
-      const message = e instanceof Error ? e.message : "알 수 없는 오류";
-      setFlash({ state: "failed", percent: 0, error: message });
-      await record({ ok: false, note: message.slice(0, 280) });
+      const trouble = uploadTrouble(e, board);
+      setFlash({ state: "failed", percent: 0, error: trouble });
+      await record({ ok: false, trouble: trouble.kind, note: rawError(e) });
     }
   }
 
@@ -427,7 +428,7 @@ function CompilePane({ project, screen, unit, base, connectorOnly, onOpen, onPro
           <button type="button" className="primary" disabled={!portReady || flash.state === "flashing" || (needInstance && !instance)} onClick={() => void upload()}>② 보드에 올리기</button>
           {flash.state === "flashing" && <div className="fw-progress" role="progressbar" aria-valuenow={flash.percent} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${flash.percent}%` }} /><span>{flash.percent}% 올리는 중… 케이블을 건드리지 마세요</span></div>}
           {flash.state === "done" && <p className="code-good" role="status">다 올렸어요. 보드의 동작과 시리얼 줄은 ‘테스트’ 문서의 시리얼 창에서 확인해 주세요.</p>}
-          {flash.state === "failed" && <p className="code-alert" role="alert">올리지 못했어요: {flash.error}{board.bootButton ? ` ${board.bootButton.how}` : ""}</p>}
+          {flash.state === "failed" && <div className="code-alert" role="alert"><b>{flash.error!.title}</b><p>{flash.error!.steps.join(" ")}</p></div>}
         </div>
         : <div className="code-flash">
           <p>{board?.browserFlash

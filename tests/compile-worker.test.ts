@@ -183,6 +183,27 @@ describe("컴파일 워커 · 줄 세우기", () => {
   });
 });
 
+describe("컴파일 워커 · 컴파일러 수", () => {
+  it("혼자 돌면 CPU를 더 쓰고, 함께 돌면 정한 수로 돌아간다. 운영자가 정한 값은 지킨다", async () => {
+    const jobs: Array<number | undefined> = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const w = await startWorker({ soloJobs: 4, concurrency: 2, runner: async (r) => { jobs.push(r.jobs); await gate; return { ok: true, log: "", files: [], isolation: "test" as const }; } });
+    const body = { fqbn: "arduino:avr:uno", sketchName: "blink", files: [{ name: "blink.ino", content: "void setup(){}" }] };
+    const first = w.call("/compile", { body });
+    await vi.waitFor(() => expect(jobs).toHaveLength(1));
+    const second = w.call("/compile", { body });
+    await vi.waitFor(() => expect(jobs).toHaveLength(2));
+    release();
+    await Promise.all([first, second]);
+    expect(jobs).toEqual([4, undefined]);
+    vi.stubEnv("CODE_COMPILE_JOBS", "3");
+    expect(configFromEnv().soloJobs).toBeUndefined();
+    vi.stubEnv("CODE_COMPILE_JOBS", "");
+    expect(sandboxCommand("namespace", { tool: "/t", job: "/j" }, "arduino:avr:uno", "blink", { jobs: 4 }).args.join(" ")).toContain("--jobs 4");
+  });
+});
+
 describe("컴파일 워커 · 상한과 오류 모양", () => {
   it("받을 수 없는 묶음은 컴파일러에 넘기지 않는다: 큰 글, 큰 소스, 이상한 이름, 없는 코어", async () => {
     const w = await startWorker({ maxBodyBytes: 4_000, maxSourceBytes: 1_000, maxFiles: 2 });

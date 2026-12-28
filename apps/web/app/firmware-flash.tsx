@@ -11,6 +11,7 @@ import { spaceHasCode } from "../lib/linux-device";
 import { ideSteps, symptoms, webSteps, type EasyStep } from "../lib/firmware-steps";
 import { fillSlots, findSlots, type SecretSlot, type SecretValues } from "../lib/device/secret-slots";
 import { FirmwareSecrets } from "./firmware-secrets";
+import { rawError, serialTrouble, uploadTrouble, type UploadTrouble } from "../lib/upload-trouble";
 import { flasher, fromBase64, isMobile, pickPort, readLines, serialApi, sha256Hex, type SerialSession, type WebSerialPort } from "../lib/esp-flasher";
 
 // 테스트 탭의 "펌웨어 올리기 + 시리얼 창". 화면이 스스로 길을 고른다:
@@ -20,7 +21,7 @@ import { flasher, fromBase64, isMobile, pickPort, readLines, serialApi, sha256He
 type Act = (input: Record<string, unknown>) => void;
 type Problem = { file: string | null; line: number | null; raw: string; plain: string; next: string };
 type CompileView = { state: "idle" | "sending" | "compiling" | "ready" | "failed"; status: string[]; problems: Problem[]; log: string; version: string | null; images: Array<{ name: string; offset: number; size: number; sha256: string }> };
-type FlashView = { state: "idle" | "flashing" | "done" | "failed"; percent: number; part: string; error: string | null };
+type FlashView = { state: "idle" | "flashing" | "done" | "failed"; percent: number; part: string; error: UploadTrouble | null };
 type Line = { at: number; text: string };
 
 const MAX_LINES = 500;
@@ -177,12 +178,11 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
   const session = useRef<SerialSession | null>(null);
   const [command, setCommand] = useState("");
   const [ideVersion, setIdeVersion] = useState(notes?.version ?? "");
-  const [forceIde, setForceIde] = useState(false);
   useEffect(() => () => { void session.current?.close(); }, []);
 
   const serialCases = (project.testPlan?.cases ?? []).filter((c) => c.expect.serial?.length && (!unitId || !c.unit || c.unit === unitId));
   const texts = useMemo(() => lines.map((l) => l.text), [lines]);
-  const path = forceIde ? "ide" : decision?.path ?? "ide";
+  const path = decision?.path ?? "ide";
 
   const record = useCallback(async (body: Record<string, unknown>) => {
     const r = await fetch(`/api/projects/${project.id}/firmware`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "flash", ...body, ...(unitId ? { unitId } : {}), ...(instance ? { instance } : {}) }) });
@@ -197,7 +197,7 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
     if (!r.ok) { setCompile({ ...idleCompile, state: "failed", problems: [{ file: null, line: null, raw: "", plain: j.error ?? "펌웨어 만들기를 시작하지 못했어요.", next: "잠시 뒤 다시 눌러 주세요." }] }); return; }
     setCompile({ ...idleCompile, state: "compiling", version: j.version ?? null, status: [j.by === "server" ? "서버에서 펌웨어를 만들고 있어요. 기다려 주세요." : "연결 앱에게 맡겼어요. 기다려 주세요."] });
     let from = 0;
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 1500; i++) {
       const res = await fetch(`/api/helper/compile/${j.jobId}?from=${from}`, { cache: "no-store" });
       const s = await res.json().catch(() => null);
       if (!res.ok || !s) { setCompile((c) => ({ ...c, state: "failed", problems: [{ file: null, line: null, raw: "", plain: s?.error ?? "진행을 읽지 못했어요.", next: "다시 눌러 주세요." }] })); return; }
@@ -231,7 +231,7 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
       session.current = await readLines(port.current, baud, (text) => setLines((ls) => [...ls, { at: Date.now(), text }].slice(-MAX_LINES)), (err) => { setSerialOpen(false); session.current = null; if (err) setSerialError(`시리얼이 끊겼어요: ${err}. 케이블을 확인하고 ‘시리얼 창 열기’를 다시 눌러 주세요.`); });
       setSerialOpen(true);
     } catch (error) {
-      setSerialError(`시리얼 창을 열지 못했어요(${error instanceof Error ? error.message : "알 수 없음"}). 다른 프로그램(Arduino IDE 시리얼 모니터 등)이 이 보드를 쓰고 있으면 닫아 주세요.`);
+      setSerialError(serialTrouble(error));
     }
   }
 
@@ -258,9 +258,9 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
       setLines([]);
       await openSerial();
     } catch (error) {
-      const msg = error instanceof Error ? error.message : "알 수 없는 오류";
-      setFlash({ state: "failed", percent: 0, part: "", error: msg });
-      await record({ method: "web", ok: false, version: compile.version, note: msg.slice(0, 280) });
+      const trouble = uploadTrouble(error, board);
+      setFlash({ state: "failed", percent: 0, part: "", error: trouble });
+      await record({ method: "web", ok: false, version: compile.version, trouble: trouble.kind, note: rawError(error) });
     }
   }
 
@@ -273,10 +273,9 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
       <p>{FLASH_WAIT.reason}</p>
       <button type="button" className="primary" onClick={() => place.recheck?.()}>{FLASH_WAIT.retry}</button>
     </div> : <div className={`fw-path ${path}`} role="status">
-      <b>{path === "web" ? "이 화면에서 바로 올릴 수 있어요" : forceIde ? "Arduino IDE로 올리는 길을 보여 드려요" : decision.title}</b>
-      {!forceIde && decision.reasons.length > 0 && <ul>{decision.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
-      {!forceIde && decision.fix && <p>{decision.fix}</p>}
-      {decision.path === "web" && <button className="link-btn" onClick={() => setForceIde(!forceIde)}>{forceIde ? "이 화면에서 올리기로 돌아가기" : "Arduino IDE로 올릴래요"}</button>}
+      <b>{path === "web" ? "이 화면에서 바로 올릴 수 있어요" : decision.title}</b>
+      {decision.reasons.length > 0 && <ul>{decision.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
+      {decision.fix && <p>{decision.fix}</p>}
     </div>}
     {recorded && <p className="muted fw-last">마지막으로 올린 것: {recorded.version ? `v${recorded.version} · ` : ""}{new Date(recorded.at).toLocaleString("ko-KR")} · {HOW[recorded.method] ?? recorded.method}</p>}
 
@@ -293,7 +292,7 @@ function FlashOne({ project, onAction, busy, unit, instance }: { project: LocalP
               <button className="primary" disabled={!portReady || compile.state !== "ready" || flash.state === "flashing"} onClick={startFlash}>③ 보드에 올리기</button>
               {flash.state === "flashing" && <div className="fw-progress" role="progressbar" aria-valuenow={flash.percent} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${flash.percent}%` }} /><span>{flash.percent}% 올리는 중… 케이블을 건드리지 마세요</span></div>}
               {flash.state === "done" && <p className="fw-ok" role="status">다 올렸어요. 아래 시리얼 창을 봐 주세요.</p>}
-              {flash.state === "failed" && <p className="fw-problems" role="alert">올리지 못했어요: {flash.error}<br />‘잘 안 되면’의 ‘연결 중…에서 멈춰요’를 봐 주세요.</p>}</>
+              {flash.state === "failed" && <div className="fw-problems" role="alert"><b>{flash.error!.title}</b><ol>{flash.error!.steps.map((x) => <li key={x}>{x.replace("다시 올리기", "③ 보드에 올리기")}</li>)}</ol></div>}</>
           }} />
         </> : path === "wait" ? null : <>
           <Steps steps={ideSteps(guideId, board, { folder: spaceHasCode(project) })} title="Arduino IDE로 올리는 순서" />

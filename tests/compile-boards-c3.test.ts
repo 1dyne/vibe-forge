@@ -21,8 +21,14 @@ describe("서버 컴파일 보드: ESP32-C3 두 종", () => {
       expect(unsupportedBoardName(projectWith(id))).toBeNull();
     }
   });
-  it("실물로 확인하지 않은 브라우저 올리기는 열지 않는다: 서버가 컴파일하고 Arduino IDE 길을 안내한다", () => {
+  it("XIAO ESP32C3는 화면에서 바로 올린다: 프로그램을 내려받으라고 하지 않는다", () => {
     const board = BOARD_FLASH["xiao-esp32c3"];
+    // 주소는 arduino-esp32 3.3.13의 boards.txt(build.bootloader_addr=0x0)와 기본 분할표
+    expect(board).toMatchObject({ browserFlash: true, layout: { bootloader: 0, partitions: 0x8000, bootApp0: 0xe000, app: 0x10000 } });
+    expect(decideFlashPath({ mobile: false, webSerial: true, board, unsupportedBoard: null, hasSketch: true, helperOnline: false, serverCompile: true } as never).path).toBe("web");
+  });
+  it("만든 곳마다 다른 SuperMini는 확인하기 전까지 브라우저 올리기를 열지 않는다", () => {
+    const board = BOARD_FLASH["esp32-c3-supermini"];
     expect(board.browserFlash).toBe(false);
     expect(board.layout).toBeNull();
     const path_ = decideFlashPath({ mobile: false, webSerial: true, board, unsupportedBoard: null, hasSketch: true, helperOnline: false, serverCompile: true } as never);

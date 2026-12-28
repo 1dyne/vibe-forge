@@ -17,6 +17,7 @@ export * from "./firmware-shared";
 import type { BoardFlash, ChipFamily } from "./firmware-shared";
 import { hasUnits, unitById } from "./units";
 import { stripSketchSecrets } from "./device/secret-slots";
+import { isLead } from "./helper-relay";
 
 // ─── 펌웨어 소스 ────────────────────────────────────────────────────
 
@@ -131,6 +132,10 @@ export type CompileEvent = { type: "status"; text: string };
 export type CompileResult = { ok: boolean; problems: CompileProblem[]; log: string; images: ImageMeta[]; version: string | null; finishedAt: string };
 export type CompileJob = {
   id: string; userId: string; projectId: string; request: CompileRequest; version: string | null;
+  /** 장치를 따로 적은 설계에서 컴파일하는 장치 */
+  unitId: string | null;
+  /** 누가 컴파일하나. server면 연결 앱에게는 보이지 않는다 */
+  by: "server" | "helper";
   createdAt: number; claimedAt: number | null; finishedAt: number | null; lastEventAt?: number;
   events: CompileEvent[]; result: CompileResult | null;
   /** 브라우저가 받아 가기 전까지만 있다 */
@@ -138,7 +143,7 @@ export type CompileJob = {
   watchers: Set<() => void>;
 };
 
-type CompileState = { queues: Map<string, CompileJob[]>; jobs: Map<string, CompileJob>; pollers: Map<string, Set<() => void>> };
+type CompileState = { queues: Map<string, CompileJob[]>; jobs: Map<string, CompileJob>; pollers: Map<string, Set<() => void>>; /** 화면이 보드를 열려고 하는 사람: 이때까지 연결 앱은 포트를 놓고 있는다 */ port?: Map<string, number> };
 const key = Symbol.for("dalgeurak.compileRelay");
 const cstate: CompileState = ((globalThis as Record<symbol, unknown>)[key] as CompileState | undefined) ?? { queues: new Map(), jobs: new Map(), pollers: new Map() };
 (globalThis as Record<symbol, unknown>)[key] = cstate;
@@ -164,22 +169,47 @@ function finishWith(job: CompileJob, result: Omit<CompileResult, "finishedAt">, 
   wake(job);
 }
 
-export function enqueueCompile(input: { userId: string; projectId: string; request: CompileRequest; version: string | null }): CompileJob {
-  sweepCompile();
-  const active = [...cstate.jobs.values()].filter((j) => j.userId === input.userId && !j.finishedAt);
-  if (active.length) throw new CompileError("busy", "앞서 누른 컴파일이 아직 진행 중이에요. 끝나면 다시 눌러 주세요.");
-  const job: CompileJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, request: input.request, version: input.version, createdAt: Date.now(), claimedAt: null, finishedAt: null, events: [], result: null, binary: null, watchers: new Set() };
+const activeJob = (userId: string) => { sweepCompile(); return [...cstate.jobs.values()].find((j) => j.userId === userId && !j.finishedAt) ?? null; };
+const sameSource = (a: CompileRequest, b: CompileRequest) => JSON.stringify([a.fqbn, a.sketchName, a.files]) === JSON.stringify([b.fqbn, b.sketchName, b.files]);
+
+/** 이 프로젝트에서 지금 도는 컴파일. 화면과 AI가 "컴파일 중 · 2분째"를 같은 값으로 말한다 */
+export type CompileRunning = { jobId: string; unitId: string | null; board: string; by: "server" | "helper"; since: string; seconds: number; status: string | null };
+export function compileRunning(projectId: string, now = Date.now()): CompileRunning | null {
+  sweepCompile(now);
+  const job = [...cstate.jobs.values()].find((j) => j.projectId === projectId && !j.finishedAt);
+  return job ? { jobId: job.id, unitId: job.unitId, board: job.request.fqbn, by: job.by, since: new Date(job.createdAt).toISOString(), seconds: Math.max(0, Math.round((now - job.createdAt) / 1000)), status: job.events.at(-1)?.text ?? null } : null;
+}
+
+/** 같은 장치의 같은 코드를 이미 컴파일하는 중이면 그 일. 화면이 새로 만들지 않고 이어서 본다 */
+export function joinableCompile(input: { userId: string; projectId: string; unitId?: string | null; request: CompileRequest }): CompileJob | null {
+  const job = activeJob(input.userId);
+  return job && job.projectId === input.projectId && job.unitId === (input.unitId ?? null) && sameSource(job.request, input.request) ? job : null;
+}
+
+/**
+ * 컴파일 일을 만든다. 서버가 할 일(by: "server")은 줄에 세우지도, 기다리는 연결 앱을 깨우지도 않는다:
+ * 예전에는 줄에 넣은 순간 기다리던 연결 앱이 먼저 가져가서, 서버와 사용자 컴퓨터가 같은 코드를 함께 컴파일했다.
+ */
+export function enqueueCompile(input: { userId: string; projectId: string; request: CompileRequest; version: string | null; unitId?: string | null; by?: "server" | "helper" }): CompileJob {
+  if (activeJob(input.userId)) throw new CompileError("busy", "앞서 누른 컴파일이 아직 진행 중이에요. 끝나면 다시 눌러 주세요.");
+  const by = input.by ?? "helper", now = Date.now();
+  const job: CompileJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, unitId: input.unitId ?? null, by, request: input.request, version: input.version, createdAt: now, claimedAt: by === "server" ? now : null, finishedAt: null, events: [], result: null, binary: null, watchers: new Set() };
   cstate.jobs.set(job.id, job);
+  if (by === "server") return job;
   const q = cstate.queues.get(input.userId) ?? [];
   q.push(job);
   cstate.queues.set(input.userId, q);
-  for (const w of cstate.pollers.get(input.userId) ?? []) w();
+  for (const w of [...(cstate.pollers.get(input.userId) ?? [])]) w();
   return job;
 }
 
-/** 연결 앱이 컴파일 일을 가져간다. 없으면 waitMs까지 기다렸다 null */
-export async function claimCompile(userId: string, waitMs = COMPILE_POLL_MS): Promise<CompileJob | null> {
+/**
+ * 연결 앱이 컴파일 일을 가져간다. 없으면 waitMs까지 기다렸다 null.
+ * deviceId를 알리는 연결 앱은 맡은 컴퓨터(가장 최근에 켠 것)일 때만 가져간다: 보드는 그 컴퓨터에 꽂혀 있다.
+ */
+export async function claimCompile(userId: string, waitMs = COMPILE_POLL_MS, deviceId: string | null = null): Promise<CompileJob | null> {
   const take = () => {
+    if (deviceId && !isLead(userId, deviceId)) return null;
     const q = cstate.queues.get(userId) ?? [];
     while (q.length) { const j = q.shift()!; if (j.finishedAt) continue; j.claimedAt = Date.now(); return j; }
     return null;
@@ -273,7 +303,17 @@ export function takeBinary(id: string, userId: string): FlashImage[] {
   return out;
 }
 
-export function resetCompileRelay() { cstate.queues.clear(); cstate.jobs.clear(); cstate.pollers.clear(); }
+/** 화면이 보드를 쓰는 동안 연결 앱이 포트를 비켜 주는 시간 */
+export const PORT_YIELD_MS = 90_000;
+/** 화면이 보드를 열려고 한다: 기다리던 연결 앱을 깨워 바로 알린다 */
+export function wantPort(userId: string, now = Date.now()) {
+  (cstate.port ??= new Map()).set(userId, now + PORT_YIELD_MS);
+  for (const w of [...(cstate.pollers.get(userId) ?? [])]) w();
+}
+/** 연결 앱이 포트를 비켜야 하면 남은 시간(밀리초), 아니면 0 */
+export const portWanted = (userId: string, now = Date.now()) => Math.max(0, (cstate.port?.get(userId) ?? 0) - now);
+
+export function resetCompileRelay() { cstate.port?.clear(); cstate.queues.clear(); cstate.jobs.clear(); cstate.pollers.clear(); }
 
 /** 연결 앱에게 넘기는 일의 모양 */
 export function compileJobPayload(job: CompileJob) {

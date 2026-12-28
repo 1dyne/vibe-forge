@@ -270,7 +270,7 @@ describe("스펙 5 · 펌웨어 컴파일: 도구와 화면 (가짜 컴파일러
     expect(text(await a.tool("code_compile"))).toContain("오늘 할 수 있는 컴파일 2번을 다 썼어요");
   });
 
-  it("계정당 한 번에 하나: 앞선 컴파일이 도는 동안 같은 사람의 두 번째는 거절된다", async () => {
+  it("계정당 한 번에 하나: 앞선 컴파일이 도는 동안 같은 장치를 다시 부르면 그 일을 이어 기다린다", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
     let running = 0, peak = 0;
@@ -280,9 +280,12 @@ describe("스펙 5 · 펌웨어 컴파일: 도구와 화면 (가짜 컴파일러
     await a.tool("code_list"); await b.tool("code_list");
     const first = a.tool("code_compile");
     await vi.waitFor(() => expect(running).toBe(1));
+    // 두 번째는 새로 시작하지도, "바빠요"로 끝나지도 않는다: 같은 일의 상태가 온다
+    vi.stubEnv("CODE_COMPILE_TOOL_WAIT_MS", "30");
     const second = await a.tool("code_compile");
-    expect(second.isError).toBe(true);
-    expect(text(second)).toMatch(/이미|끝나/);
+    expect(second.isError).toBeFalsy();
+    expect(second.structuredContent).toMatchObject({ compiled: false, running: true });
+    vi.stubEnv("CODE_COMPILE_TOOL_WAIT_MS", "");
     // 다른 사람의 것은 받되, 서버 전체에서 동시에 하나만 돈다(줄을 선다)
     const others = b.tool("code_compile");
     await new Promise((resolve) => setTimeout(resolve, 60));
@@ -291,6 +294,49 @@ describe("스펙 5 · 펌웨어 컴파일: 도구와 화면 (가짜 컴파일러
     expect((await first).structuredContent).toMatchObject({ ok: true });
     expect((await others).structuredContent).toMatchObject({ ok: true });
     expect(peak).toBe(1);
+  });
+
+  it("오래 걸리면 도는 중이라고 먼저 답하고, 다시 부르면 새로 시작하지 않고 끝난 결과를 준다", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let runs = 0;
+    setCompileRunner(async (request) => { runs += 1; if (runs === 1) await gate; return { ok: true, log: "", isolation: "test", files: [{ name: `${request.sketchName}.ino.bin`, data: new Uint8Array(10) }] }; });
+    vi.stubEnv("CODE_COMPILE_TOOL_WAIT_MS", "30");
+    const a = await personWithCircuit("오래걸림");
+    const first = await a.tool("code_compile");
+    expect(first.structuredContent).toMatchObject({ compiled: false, running: true });
+    expect(text(first)).toMatch(/컴파일 중.*실패가 아니라/);
+    // 목록과 프로젝트에서도 도는 중인 것이 보인다
+    expect((await a.tool("code_list")).structuredContent!.compiling).toMatchObject({ by: "server" });
+    expect(JSON.stringify((await a.tool("get_project")).structuredContent)).toContain("\"compiling\"");
+    release();
+    await vi.waitFor(async () => expect((await a.tool("code_list")).structuredContent!.compiling).toBeUndefined());
+    const again = await a.tool("code_compile");
+    expect(again.structuredContent).toMatchObject({ compiled: true, ok: true, jobId: first.structuredContent!.jobId });
+    expect(runs).toBe(1);
+    // 결과를 들은 뒤의 부름은 새 컴파일이다
+    await a.tool("code_compile");
+    expect(runs).toBe(2);
+  });
+
+  it("도는 동안 코드를 고쳤으면 옛 코드의 결과를 새 코드의 것으로 주지 않는다", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const seen: string[] = [];
+    setCompileRunner(async (request) => { seen.push(JSON.stringify(request.files)); if (seen.length === 1) await gate; return { ok: true, log: "", isolation: "test", files: [{ name: `${request.sketchName}.ino.bin`, data: new Uint8Array(10) }] }; });
+    vi.stubEnv("CODE_COMPILE_TOOL_WAIT_MS", "30");
+    const a = await personWithCircuit("고침");
+    await a.tool("code_compile");
+    await a.tool("code_write", { path: "firmware/extra.h", content: "// 새 코드\n" });
+    const mid = await a.tool("code_compile");
+    expect(mid.structuredContent).toMatchObject({ running: true, sourceChanged: true });
+    vi.stubEnv("CODE_COMPILE_TOOL_WAIT_MS", "2000");
+    const waiting = a.tool("code_compile");
+    await new Promise((r) => setTimeout(r, 30));
+    release();
+    expect((await waiting).structuredContent).toMatchObject({ compiled: true, ok: true });
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toContain("새 코드");
   });
 
   it("보드를 모르거나 펌웨어가 없으면 이유를 말한다", async () => {

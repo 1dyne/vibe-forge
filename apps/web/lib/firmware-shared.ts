@@ -45,10 +45,11 @@ export const BOARD_FLASH: Record<string, BoardFlash> = {
   "esp32-devkit-v1": { catalogId: "esp32-devkit-v1", boardName: "ESP32 DevKit V1", fqbn: "esp32:esp32:esp32", core: "esp32:esp32", coreUrl: ESP32_URL, coreVersion: ESP32_CORE_VERSION, chip: "esp32", browserFlash: true, layout: LAYOUT_ESP32, usbPlug: "보드 한쪽 끝의 USB 구멍(마이크로 USB) 하나에 꽂아요.", bootButton: { name: "BOOT", how: "‘연결 중…’에서 멈추면 USB 구멍 옆의 BOOT 버튼을 누른 채로 기다리다가, 진행 막대가 움직이면 손을 떼요." }, baud: 115200, silentHint: "올린 뒤 EN(리셋) 버튼을 한 번 짧게 눌러 보세요. 처음부터 다시 시작하면서 줄이 찍혀요." },
   "xiao-esp32s3-sense": { catalogId: "xiao-esp32s3-sense", boardName: "Seeed XIAO ESP32S3", fqbn: "esp32:esp32:XIAO_ESP32S3", core: "esp32:esp32", coreUrl: ESP32_URL, coreVersion: ESP32_CORE_VERSION, chip: "esp32s3", browserFlash: true, layout: LAYOUT_S3, usbPlug: "보드의 USB-C 구멍에 꽂아요. 구멍은 하나뿐이에요.", bootButton: { name: "B(BOOT)", how: "보드의 B 버튼을 누른 채로 USB를 꽂고, 꽂은 뒤 손을 떼요. 그다음 다시 ‘올리기’를 눌러요." }, baud: 115200, silentHint: "올린 뒤 R(리셋) 버튼을 한 번 짧게 눌러 보세요." },
   "m5stack-atoms3-lite": { catalogId: "m5stack-atoms3-lite", boardName: "M5Stack ATOMS3 Lite", fqbn: "esp32:esp32:m5stack_atoms3:CDCOnBoot=cdc,PartitionScheme=default_8MB", core: "esp32:esp32", coreUrl: ESP32_URL, coreVersion: ESP32_CORE_VERSION, chip: "esp32s3", browserFlash: true, layout: LAYOUT_S3, usbPlug: "작은 정육면체 아래쪽의 USB-C 구멍에 꽂아요.", bootButton: { name: "옆면 리셋", how: "옆면 버튼을 LED가 초록색이 될 때까지 2초쯤 꾹 눌렀다 떼요. 그다음 다시 ‘올리기’를 눌러요. 다 올리고 나면 같은 버튼을 짧게 한 번 눌러요." }, baud: 115200, silentHint: "다 올린 뒤 옆면 버튼을 짧게 한 번 눌러야 새 펌웨어로 시작해요." },
-  // ESP32-C3 두 보드(2026-12-25): 서버 컴파일만 연다. FQBN과 USB 시리얼 기본값(CDCOnBoot 기본 = 켜짐, 옵션을 붙이지 않는다)은
-  // arduino-esp32 3.3.13 boards.txt의 XIAO_ESP32C3·nologo_esp32c3_super_mini에서 읽었다. 같은 파일에 부트로더 주소 0x0도 있지만,
-  // 실물 보드로 브라우저 올리기를 확인하지 못했으므로 browserFlash는 끄고(layout null) 묶음을 받아 Arduino IDE로 올리게 둔다.
-  "xiao-esp32c3": { catalogId: "xiao-esp32c3", boardName: "Seeed XIAO ESP32C3", fqbn: "esp32:esp32:XIAO_ESP32C3", core: "esp32:esp32", coreUrl: ESP32_URL, coreVersion: ESP32_CORE_VERSION, chip: "esp32c3", browserFlash: false, layout: null, usbPlug: "보드의 USB-C 구멍에 꽂아요. 구멍은 하나뿐이에요.", bootButton: { name: "B(BOOT)", how: "보드의 BOOT 버튼을 누른 채로 USB를 꽂고, 꽂은 뒤 손을 떼요. 그다음 다시 올려요." }, baud: 115200, silentHint: "올린 뒤 USB를 뽑았다 다시 꽂아 보세요. 시리얼 창은 그다음에 다시 열어요." },
+  // ESP32-C3 두 보드: FQBN과 USB 시리얼 기본값(CDCOnBoot 기본 = 켜짐, 옵션을 붙이지 않는다), 부트로더 주소 0x0은
+  // arduino-esp32 3.3.13 boards.txt의 XIAO_ESP32C3·nologo_esp32c3_super_mini에서 읽었다. 주소 배치는 S3와 같다.
+  // XIAO는 화면에서 올리기를 연다: 닫아 두었더니 사람이 프로그램(Arduino IDE)을 내려받아야 하는 줄 알고 멈췄다.
+  // 실물로는 아직 확인하지 못했다(docs/FIRMWARE-FLASH.md의 실물 확인 목록). SuperMini는 만든 곳마다 달라 닫아 둔다.
+  "xiao-esp32c3": { catalogId: "xiao-esp32c3", boardName: "Seeed XIAO ESP32C3", fqbn: "esp32:esp32:XIAO_ESP32C3", core: "esp32:esp32", coreUrl: ESP32_URL, coreVersion: ESP32_CORE_VERSION, chip: "esp32c3", browserFlash: true, layout: LAYOUT_S3, usbPlug: "보드의 USB-C 구멍에 꽂아요. 구멍은 하나뿐이에요.", bootButton: { name: "B(BOOT)", how: "보드의 B 버튼을 누른 채로 USB를 꽂고, 꽂은 뒤 손을 떼요. 그다음 다시 ‘올리기’를 눌러요." }, baud: 115200, silentHint: "올린 뒤 USB를 뽑았다 다시 꽂아 보세요. 시리얼 창은 그다음에 다시 열어요." },
   "esp32-c3-supermini": { catalogId: "esp32-c3-supermini", boardName: "ESP32-C3 SuperMini", fqbn: "esp32:esp32:nologo_esp32c3_super_mini", core: "esp32:esp32", coreUrl: ESP32_URL, coreVersion: ESP32_CORE_VERSION, chip: "esp32c3", browserFlash: false, layout: null, usbPlug: "보드의 USB-C 구멍에 꽂아요. 구멍은 하나뿐이에요.", bootButton: { name: "BOOT", how: "BOOT 버튼을 누른 채로 USB를 꽂고, 꽂은 뒤 손을 떼요. 그다음 다시 올려요." }, baud: 115200, silentHint: "올린 뒤 USB를 뽑았다 다시 꽂아 보세요. 시리얼 창은 그다음에 다시 열어요." },
   "arduino-uno-r3": { catalogId: "arduino-uno-r3", boardName: "Arduino UNO R3", fqbn: "arduino:avr:uno", core: "arduino:avr", coreUrl: null, chip: "avr", browserFlash: false, layout: null, usbPlug: "보드 모서리의 네모난 USB-B 구멍에 꽂아요(프린터 케이블 모양).", bootButton: null, baud: 9600, silentHint: "시리얼 창의 속도가 펌웨어의 Serial.begin 숫자와 같은지 보세요." },
   "arduino-nano": { catalogId: "arduino-nano", boardName: "Arduino Nano", fqbn: "arduino:avr:nano:cpu=atmega328", core: "arduino:avr", coreUrl: null, chip: "avr", browserFlash: false, layout: null, usbPlug: "보드 끝의 USB 구멍(미니 또는 USB-C)에 꽂아요.", bootButton: null, baud: 9600, silentHint: "시리얼 창의 속도가 펌웨어의 Serial.begin 숫자와 같은지 보세요." },
@@ -81,6 +82,12 @@ export function unsupportedBoardName(project: Pick<LocalProject, "build">, unitI
 }
 /** 그런 보드일 때 사람에게 할 말. 보드를 더하려면 BOARD_FLASH에 한 줄(FQBN·코어·배치)을 넣고 워커의 boards.txt에 같은 FQBN을 적는다 */
 export const unsupportedBoardText = (name: string) => `‘${name}’ 보드는 아직 서버에서 컴파일해 올리지 못해요. 지금 서버가 컴파일하는 보드는 ${Object.values(BOARD_FLASH).map((b) => b.boardName).join(", ")}이고, 그 가운데 브라우저에서 바로 올릴 수 있는 것은 ESP32 계열이에요. 이 보드는 묶음을 내려받아 Arduino IDE나 그 보드의 도구로 올려 주세요.`;
+
+/** 화면에 보이는 컴파일 상태 한 줄: "컴파일 중 · 2분째". 도구를 내려받거나 차례를 기다리는 중이면 그 말도 붙인다 */
+export const runningFor = (seconds: number, status?: string | null): string => {
+  const minutes = Math.floor(seconds / 60);
+  return `컴파일 중${minutes >= 1 ? ` · ${minutes}분째` : ""}${status && /설치|내려받|기다|MB/.test(status) ? ` · ${status.replace(/[.。]+$/, "")}` : ""}`;
+};
 
 /** /api/helper/status의 serverCompile을 보고, 서버가 이 보드를 컴파일해 줄 수 있는지 */
 export function serverCompiles(status: { available?: boolean; cores?: string[] } | null | undefined, board: Pick<BoardFlash, "core"> | null): boolean {

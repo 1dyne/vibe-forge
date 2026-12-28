@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { compileCodeSpace, outcomeText, type CompileOutcome } from "../../../../../lib/code-space/compile";
 import { CodeError } from "../../../../../lib/code-space/ops";
 import { withCodeSpace } from "../../../../../lib/code-space/service";
+import { compileRunning } from "../../../../../lib/firmware-flash";
 import { getProject } from "../../../../../lib/local-project-store";
 import { hit } from "../../../../../lib/rate-limit";
 import { hasValidOrigin } from "../../../../../lib/request-security";
@@ -54,7 +55,15 @@ async function handleGET(request: NextRequest, context: { params: Promise<{ proj
   const viewer = await getViewer(request);
   if (!viewer || viewer.kind !== "user") return unauthorized();
   const { projectId } = await context.params;
-  const item = held.get(request.nextUrl.searchParams.get("job") ?? "");
+  const jobId = request.nextUrl.searchParams.get("job");
+  // job 없이 물으면 지금 도는 컴파일을 알려 준다(달그락이 시작한 것도). 없으면 null
+  if (!jobId) {
+    const project = await getProject(projectId);
+    if (!project || !canAccess(viewer, project)) return notFound();
+    const running = compileRunning(projectId);
+    return NextResponse.json({ compiling: running ? { unitId: running.unitId, seconds: running.seconds, status: running.status, by: running.by } : null }, { headers: { "cache-control": "no-store" } });
+  }
+  const item = held.get(jobId);
   if (!item || item.userId !== viewer.user.id || item.projectId !== projectId) return NextResponse.json({ error: "그 컴파일 결과를 찾지 못했어요. 다시 컴파일해 주세요." }, { status: 404 });
   const outcome = await item.outcome.catch((): CompileOutcome => ({ status: "refused", code: "unavailable", reason: "컴파일이 중간에 멈췄어요. 다시 해 주세요." }));
   return NextResponse.json(view(outcome), { headers: { "cache-control": "no-store" } });

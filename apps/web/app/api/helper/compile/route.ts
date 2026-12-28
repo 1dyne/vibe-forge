@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { CompileError, boardCatalogId, boardFlashFor, enqueueCompile, pushCompileStatus, sketchFor } from "../../../../lib/firmware-flash";
+import { CompileError, boardCatalogId, boardFlashFor, enqueueCompile, joinableCompile, pushCompileStatus, sketchFor } from "../../../../lib/firmware-flash";
 import { MASKED_COMPILE_NOTE } from "../../../../lib/device/secret-slots";
 import { outcomeText, startFlashCompile } from "../../../../lib/code-space/compile";
 import { probeCompiler } from "../../../../lib/code-space/compiler";
@@ -51,7 +51,11 @@ async function handlePOST(request: NextRequest) {
   if (!sketch) return NextResponse.json({ error: "올릴 Arduino 펌웨어(.ino)가 아직 없어요. 달그락에게 펌웨어를 만들어 달라고 말해 주세요.", code: "no_sketch" }, { status: 409 });
   try {
     const version = sketch.version ?? notesOf(project, unit?.id)?.version ?? null;
-    const job = enqueueCompile({ userId: viewer.user.id, projectId: project.id, version, request: { fqbn: board.fqbn, core: board.core, coreUrl: board.coreUrl, coreVersion: board.coreVersion ?? null, chip: board.chip, layout: board.layout, sketchName: sketch.sketchName, files: sketch.files } });
+    const request = { fqbn: board.fqbn, core: board.core, coreUrl: board.coreUrl, coreVersion: board.coreVersion ?? null, chip: board.chip, layout: board.layout, sketchName: sketch.sketchName, files: sketch.files };
+    // 달그락이 같은 코드를 이미 컴파일하고 있으면 새로 만들지 않고 그 일을 이어서 본다
+    const joined = joinableCompile({ userId: viewer.user.id, projectId: project.id, unitId: unit?.id, request });
+    if (joined) return NextResponse.json({ jobId: joined.id, version, board: board.boardName, files: sketch.files.map((f) => f.name), by: joined.by });
+    const job = enqueueCompile({ userId: viewer.user.id, projectId: project.id, unitId: unit?.id, version, request });
     if (sketch.masked?.length) pushCompileStatus(job.id, viewer.user.id, MASKED_COMPILE_NOTE(sketch.masked));
     return NextResponse.json({ jobId: job.id, version, board: board.boardName, files: sketch.files.map((f) => f.name), by: "helper" });
   } catch (error) {

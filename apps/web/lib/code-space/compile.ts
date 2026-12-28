@@ -1,4 +1,5 @@
-import { CompileError, boardCatalogId, boardFlashFor, unsupportedBoardName, unsupportedBoardText, claimCompile, enqueueCompile, failCompile, finishCompile, pushCompileStatus, readCompile, sketchFor, type BoardFlash, type CompileJob, type CompileProblem, type ImageMeta } from "../firmware-flash";
+import { createHash } from "node:crypto";
+import { CompileError, boardCatalogId, boardFlashFor, unsupportedBoardName, unsupportedBoardText, compileRunning, enqueueCompile, failCompile, finishCompile, joinableCompile, pushCompileStatus, readCompile, sketchFor, type BoardFlash, type CompileJob, type CompileProblem, type ImageMeta } from "../firmware-flash";
 import { helperStatus } from "../helper-relay";
 import type { LocalProject } from "../project-types";
 import { compilerErrorLines } from "../../../../services/compile-worker/src/sandbox";
@@ -28,7 +29,7 @@ const stateKey = Symbol.for("dalgeurak.codeCompile");
 type State = { runs: Map<string, number[]>; active: number; waiters: Array<() => void> };
 const state: State = ((globalThis as Record<symbol, unknown>)[stateKey] as State | undefined) ?? { runs: new Map(), active: 0, waiters: [] };
 (globalThis as Record<symbol, unknown>)[stateKey] = state;
-export function resetCompileCounters() { state.runs.clear(); state.active = 0; state.waiters = []; }
+export function resetCompileCounters() { state.runs.clear(); state.active = 0; state.waiters = []; watched.clear(); }
 
 const HOUR = 60 * 60_000;
 function usage(userId: string, now: number) {
@@ -42,7 +43,7 @@ function usage(userId: string, now: number) {
 /** 컴파일 횟수 제한에 걸렸으면 이유를, 아니면 null */
 export function rateReason(userId: string, now = Date.now()): string | null {
   const { runs, hour, day, limits } = usage(userId, now);
-  if (day >= limits.perDay) { const wait = Math.ceil((runs[0] + 24 * HOUR - now) / HOUR); return `오늘 할 수 있는 컴파일 ${limits.perDay}번을 다 썼어요. 약 ${wait}시간 뒤에 다시 할 수 있어요. 서버의 컴파일 자리를 여러 사람이 나눠 쓰기 때문에 횟수를 정해 두었어요. 급하면 연결 앱이나 Arduino IDE로 내 컴퓨터에서 컴파일할 수 있어요.`; }
+  if (day >= limits.perDay) { const wait = Math.ceil((runs[0] + 24 * HOUR - now) / HOUR); return `오늘 할 수 있는 컴파일 ${limits.perDay}번을 다 썼어요. 약 ${wait}시간 뒤에 다시 할 수 있어요. 서버의 컴파일 자리를 여러 사람이 나눠 쓰기 때문에 횟수를 정해 두었어요. 급하면 달그락 연결 앱을 켜 두세요. 내 컴퓨터에서 이어서 만들어요.`; }
   if (hour >= limits.perHour) { const oldest = runs.filter((t) => now - t < HOUR)[0]; const wait = Math.max(1, Math.ceil((oldest + HOUR - now) / 60_000)); return `한 시간에 할 수 있는 컴파일 ${limits.perHour}번을 다 썼어요. 약 ${wait}분 뒤에 다시 할 수 있어요. 서버의 컴파일 자리를 여러 사람이 나눠 쓰기 때문에 횟수를 정해 두었어요. 그동안 오류를 한 번에 모아서 고쳐 두면 좋아요.`; }
   return null;
 }
@@ -139,8 +140,6 @@ function serverRefusal(compiler: CompilerStatus, board: BoardFlash, userId: stri
  */
 async function runOnServer(input: { userId: string; job: CompileJob; board: BoardFlash; sketchName: string; files: Array<{ name: string; content: string }>; remote: boolean; now?: number }): Promise<{ isolation: string | null; unavailable?: { code: "busy" | "unavailable"; reason: string } }> {
   const { userId, job, board } = input;
-  // 우리 일을 우체통에서 꺼낸다(연결 앱이 같은 일을 또 가져가지 않게).
-  await claimCompile(userId, 0);
   const counted = input.now ?? Date.now();
   state.runs.set(userId, [...(state.runs.get(userId) ?? []), counted]);
   const call = () => compileRunner()({ fqbn: board.fqbn, sketchName: input.sketchName, files: input.files, onStatus: (text) => { try { pushCompileStatus(job.id, userId, text); } catch { /* 일이 이미 끝났으면 넘어간다 */ } } });
@@ -208,7 +207,7 @@ export async function compileCodeSpace(input: { userId: string; project: LocalPr
   if (scope && scope.platform === "linux") return { status: "refused", code: "linux", reason: compileNote(scope).why! };
   if (scope && scope.platform !== "arduino" && (scope.multi || scope.platform !== "micropython")) return { status: "refused", code: "not_arduino", reason: compileNote(scope).why! };
   const board = boardFlashFor(boardCatalogId(project, unit?.id));
-  if (!board) return { status: "refused", code: "no_board", reason: unit ? `${unit.name}의 보드(${scope!.unit.board})는 달그락이 컴파일할 줄 아는 보드 목록에 없어요. 회로의 그 보드 부품을 부품 카드에 있는 보드로 맞추면 컴파일할 수 있어요. 그 전에는 묶음을 내려받아 Arduino IDE로 컴파일해 주세요.` : noBoardText(project) };
+  if (!board) return { status: "refused", code: "no_board", reason: unit ? `${unit.name}의 보드(${scope!.unit.board})는 달그락이 컴파일할 줄 아는 보드 목록에 없어요. 회로의 그 보드 부품을 부품 카드에 있는 보드로 맞추면 컴파일할 수 있어요. ` : noBoardText(project) };
   const sketch = sketchFromSpace(space, scope?.multi ? scope.dir : undefined);
   if (!sketch) {
     const python = space.files.some((f) => /(^|\/)main\.py$/.test(f.path) && (!scope?.multi || f.path.startsWith(scope.dir)));
@@ -228,7 +227,7 @@ export async function compileCodeSpace(input: { userId: string; project: LocalPr
     if (refused) return refused;
   }
   let job;
-  try { job = enqueueCompile({ userId, projectId: project.id, version: sketch.version, request: { fqbn: board.fqbn, core: board.core, coreUrl: board.coreUrl, coreVersion: board.coreVersion ?? null, chip: board.chip, layout: board.layout, sketchName: sketch.sketchName, files: sketch.files } }); }
+  try { job = enqueueCompile({ userId, projectId: project.id, unitId: unit?.id, by: compiler.available ? "server" : "helper", version: sketch.version, request: { fqbn: board.fqbn, core: board.core, coreUrl: board.coreUrl, coreVersion: board.coreVersion ?? null, chip: board.chip, layout: board.layout, sketchName: sketch.sketchName, files: sketch.files } }); }
   catch (error) { if (error instanceof CompileError) return { status: "refused", code: "busy", reason: error.message }; throw error; }
   input.onJob?.(job.id);
   if (sketch.masked.length) pushCompileStatus(job.id, userId, MASKED_COMPILE_NOTE(sketch.masked));
@@ -255,6 +254,69 @@ export async function compileCodeSpace(input: { userId: string; project: LocalPr
   await recordCompile(project.id, project.ownerId ?? null, { at: result.finishedAt, ok: result.ok, board: board.boardName, version: result.version, by: input.by, ...(unit ? { unitId: unit.id } : {}), problems: problems.slice(0, 5).map((p) => ({ file: p.path, line: p.line, plain: p.plain })), ...(app ? { size: app.size, sha256: app.sha256 } : {}) }).catch(() => {});
   return { status: "done", ok: result.ok, jobId: job.id, board: board.boardName, version: result.version, problems, logTail: result.log.slice(-4000), images: result.images, by, isolation, remaining: compileRemaining(userId, input.now), unit, masked: sketch.masked };
 }
+
+// ─── AI의 컴파일: 짧게 기다리고, 오래 걸리면 하던 일을 하게 돌려보낸다 ───────
+
+// ESP32는 라이브러리까지 컴파일하면 몇 분이 걸리는데, AI 쪽 연결은 60초면 답을 포기한다. 끝까지 붙들고 있으면
+// 컴파일은 성공했는데 AI는 실패로 알고, 다시 부르면 "아직 진행 중"만 들었다. 그래서 40초까지만 기다리고 "컴파일 중"으로 답한다.
+// 같은 장치를 다시 부르면 그 일을 이어 기다리고, 그사이에 끝났으면 그 결과를 준다.
+export const COMPILE_TOOL_WAIT_MS = () => { const n = Number(process.env.CODE_COMPILE_TOOL_WAIT_MS); return Number.isFinite(n) && n >= 0 && process.env.CODE_COMPILE_TOOL_WAIT_MS ? Math.min(n, 50_000) : 40_000; };
+const KEEP_OUTCOME_MS = 30 * 60_000;
+export type CompileRunningOutcome = { status: "running"; jobId: string; unit: { id: string; name: string } | null; seconds: number; /** 도는 동안 코드가 바뀌었다: 이 컴파일은 고치기 전의 코드다 */ changed: boolean; /** 다른 장치의 컴파일이 돌고 있어 시작하지 못했다 */ other: boolean };
+type Watched = { userId: string; source: string; startedAt: number; jobId: string; unit: { id: string; name: string } | null; outcome: Promise<CompileOutcome>; done: CompileOutcome | null; /** AI가 결과를 받았다 */ told: boolean };
+const watchKey = Symbol.for("dalgeurak.codeCompileWatched");
+const watched: Map<string, Watched> = ((globalThis as Record<symbol, unknown>)[watchKey] as Map<string, Watched> | undefined) ?? new Map();
+(globalThis as Record<symbol, unknown>)[watchKey] = watched;
+const sourceOf = (space: Pick<CodeSpace, "files">) => createHash("sha256").update(JSON.stringify(space.files.map((f) => [f.path, f.content]).sort((a, b) => (a[0] < b[0] ? -1 : 1)))).digest("hex");
+
+export async function compileForAgent(input: { userId: string; project: LocalProject; space: CodeSpace; unitId?: string | null; waitMs?: number; now?: number }): Promise<CompileOutcome | CompileRunningOutcome> {
+  const { userId, project } = input;
+  const picked = pickScope(project, input.unitId);
+  if ("status" in picked) return picked;
+  const unitId = picked.scope?.multi ? picked.scope.unit.id : null;
+  const waitMs = input.waitMs ?? COMPILE_TOOL_WAIT_MS(), called = Date.now();
+  for (const [k, w] of watched) if (w.done && Date.now() - w.startedAt > KEEP_OUTCOME_MS) watched.delete(k);
+  const key = `${userId}:${project.id}:${unitId ?? ""}`;
+  const dir = picked.scope?.multi ? picked.scope.dir : null;
+  // 이 장치의 폴더만 본다: 다른 장치의 코드를 고쳤다고 이 장치의 결과를 버리지 않는다
+  const source = sourceOf(dir ? { files: input.space.files.filter((f) => f.path.startsWith(dir)) } : input.space);
+  let run = watched.get(key);
+  // 다시 쓸 것: 아직 도는 일, 또는 끝났는데 AI가 못 들은 결과(코드가 그대로일 때)
+  if (run && run.done && (run.told || run.source !== source)) run = undefined;
+  if (!run) {
+    let jobId = "";
+    const started = Date.now();
+    const first = await new Promise<{ outcome: Promise<CompileOutcome>; begun: boolean }>((resolve, reject) => {
+      const outcome = compileCodeSpace({ userId, project, space: input.space, by: "ai", unitId, now: input.now, onJob: (id) => { jobId = id; resolve({ outcome, begun: true }); } });
+      outcome.then(() => resolve({ outcome, begun: false }), reject);
+    });
+    if (!first.begun) {
+      const refused = await first.outcome;
+      // 다른 장치나 화면의 컴파일이 돌고 있다: 실패가 아니라 차례를 기다리는 것이다
+      const busy = refused.status === "refused" && refused.code === "busy" ? compileRunning(project.id) : null;
+      return busy ? { status: "running", jobId: busy.jobId, unit: unitOf(project, busy.unitId), seconds: busy.seconds, changed: false, other: busy.unitId !== unitId } : refused;
+    }
+    const made: Watched = { userId, source, startedAt: started, jobId, unit: picked.scope?.multi ? { id: picked.scope.unit.id, name: picked.scope.unit.name } : null, outcome: first.outcome, done: null, told: false };
+    first.outcome.then((o) => { made.done = o; }, () => { made.done = { status: "refused", code: "unavailable", reason: "컴파일이 중간에 멈췄어요. 다시 해 주세요." }; });
+    watched.set(key, made);
+    run = made;
+  }
+  if (!run.done) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([run.outcome.catch(() => undefined), new Promise((r) => { timer = setTimeout(r, waitMs); })]);
+    clearTimeout(timer);
+    await Promise.resolve();
+  }
+  if (!run.done) return { status: "running", jobId: run.jobId, unit: run.unit, seconds: Math.round((Date.now() - run.startedAt) / 1000), changed: run.source !== source, other: false };
+  run.told = true;
+  // 이어 기다린 일이 고치기 전의 코드였으면, 옛 결과를 새 코드의 결과인 것처럼 주지 않고 지금 코드로 새로 시작한다
+  if (run.source !== source) return compileForAgent({ ...input, waitMs: Math.max(0, waitMs - (Date.now() - called)) });
+  return run.done;
+}
+const unitOf = (project: LocalProject, id: string | null) => { const found = id ? scopesOf(project).find((s) => s.unit.id === id) : null; return found ? { id: found.unit.id, name: found.unit.name } : null; };
+
+/** 사람과 AI가 같은 말로 읽는 상태: "컴파일 중 · 2분째" */
+export const runningText = (seconds: number) => `컴파일 중 · ${seconds < 60 ? "방금 시작" : `${Math.floor(seconds / 60)}분째`}`;
 
 // ─── 올리기 카드의 "펌웨어 만들기" (연결 앱 없이) ─────────────────────
 
@@ -287,6 +349,9 @@ export async function startFlashCompile(input: { userId: string; project: LocalP
   const fromSpace = opened ? sketchFromSpace(opened.space, scope?.multi ? scope.dir : undefined) : null;
   if (opened && fromSpace) {
     const source = opened;
+    // 달그락이 같은 코드를 이미 컴파일하고 있으면 새로 시작하지 않고 그 일을 이어서 본다
+    const joined = joinableCompile({ userId, projectId: project.id, unitId, request: { fqbn: board.fqbn, sketchName: fromSpace.sketchName, files: fromSpace.files } as CompileJob["request"] });
+    if (joined) return { status: "started", jobId: joined.id, board: board.boardName, version: fromSpace.version, files: fromSpace.files.map((f) => f.name) };
     return new Promise<FlashStart>((resolve) => {
       const started = (jobId: string) => resolve({ status: "started", jobId, board: board.boardName, version: fromSpace.version, files: fromSpace.files.map((f) => f.name) });
       compileCodeSpace({ userId, project: source.project, space: source.space, by: "person", unitId, onJob: started, now: input.now })
@@ -297,10 +362,13 @@ export async function startFlashCompile(input: { userId: string; project: LocalP
 
   const sketch = sketchFor(project, unitId);
   if (!sketch) return { status: "refused", code: "no_firmware", reason: "올릴 Arduino 펌웨어(.ino)가 아직 없어요. 달그락에게 펌웨어를 만들어 달라고 말해 주세요." };
+  const request = { fqbn: board.fqbn, core: board.core, coreUrl: board.coreUrl, coreVersion: board.coreVersion ?? null, chip: board.chip, layout: board.layout, sketchName: sketch.sketchName, files: sketch.files };
+  const joined = joinableCompile({ userId, projectId: project.id, unitId, request });
+  if (joined) return { status: "started", jobId: joined.id, board: board.boardName, version: sketch.version, files: sketch.files.map((f) => f.name) };
   const refused = serverRefusal(compiler, board, userId, input.now);
   if (refused) return refused;
   let job: CompileJob;
-  try { job = enqueueCompile({ userId, projectId: project.id, version: sketch.version, request: { fqbn: board.fqbn, core: board.core, coreUrl: board.coreUrl, coreVersion: board.coreVersion ?? null, chip: board.chip, layout: board.layout, sketchName: sketch.sketchName, files: sketch.files } }); }
+  try { job = enqueueCompile({ userId, projectId: project.id, unitId, by: "server", version: sketch.version, request }); }
   catch (error) { if (error instanceof CompileError) return { status: "refused", code: "busy", reason: error.message }; throw error; }
   if (sketch.masked?.length) pushCompileStatus(job.id, userId, MASKED_COMPILE_NOTE(sketch.masked));
   void runOnServer({ userId, job, board, sketchName: sketch.sketchName, files: sketch.files, remote: compiler.mode === "remote", now: input.now })
@@ -309,7 +377,10 @@ export async function startFlashCompile(input: { userId: string; project: LocalP
 }
 
 /** AI와 화면에 돌려줄 글 */
-export function outcomeText(outcome: CompileOutcome): string {
+export function outcomeText(outcome: CompileOutcome | CompileRunningOutcome): string {
+  if (outcome.status === "running") return outcome.other
+    ? `${outcome.unit ? `${outcome.unit.name}의 ` : "앞선 "}컴파일이 아직 돌고 있어요(${runningText(outcome.seconds)}). 한 번에 하나씩 해서, 이 장치는 그 뒤에 다시 불러 주세요. 오류가 아니에요. 그동안 다른 일을 이어서 하세요.`
+    : `${outcome.unit ? `${outcome.unit.name} · ` : ""}${runningText(outcome.seconds)}이에요. 실패가 아니라 서버에서 계속 돌고 있어요(처음에는 2~3분 걸려요). 기다리지 말고 다른 일을 이어서 한 뒤, 같은 입력으로 code_compile을 다시 부르면 이 컴파일을 이어 기다리거나 끝난 결과를 받아요. 사람에게는 "컴파일 중"이라고만 말해요.${outcome.changed ? " 도는 동안 코드가 바뀌었어요. 이 결과는 고치기 전의 코드라, 끝난 뒤 한 번 더 컴파일해 주세요." : ""}`;
   if (outcome.status === "refused") return [outcome.reason, ...(outcome.details ?? []).map((d) => `- ${d}`)].join("\n");
   const left = `남은 컴파일: 이번 시간 ${outcome.remaining.hour}번, 오늘 ${outcome.remaining.day}번.`;
   const masked = outcome.masked?.length ? `\n${MASKED_COMPILE_NOTE(outcome.masked)} 사용자에게 값을 대화에 적어 달라고 하지 마세요.` : "";

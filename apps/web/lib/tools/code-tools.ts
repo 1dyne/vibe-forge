@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { compileCodeSpace, outcomeText } from "../code-space/compile";
+import { compileForAgent, outcomeText, runningText } from "../code-space/compile";
 import { MASKED_NOTE, isSecretsFile, maskSecretLiterals } from "../device/secret-slots";
 import { CodeError, afterOf, deleteFile, diffStat, diffText, editFile, lastAiBatch, listFiles, readFile, revertBatch, revertChange, searchFiles, writeFile } from "../code-space/ops";
 import { previewEntries } from "../code-space/preview";
@@ -27,7 +27,7 @@ export const GUIDE_SECTION = `## 달그락 안에서 코드 쓰기 (code_list ·
   - 같은 장치 여러 대(count)는 코드가 한 벌이라 폴더도 하나다. 한 대마다 다른 값은 unit_config 파일에 있고 서버가 만든다. 대수마다 파일을 복사하지 않는다.
   - 두 장치 사이의 약속(set_data_contract의 between)을 정하거나 바꾸면 서버가 양쪽 장치 폴더의 약속 코드를 다시 만들고, 바뀐 줄이 기록에 남는다. 양쪽 코드가 바뀐 약속에 맞는지 둘 다 확인한다.
 - 설계가 바뀌면 get_project의 code.designChangedText와 code.recheck에 "설계가 바뀌었어요, 이 파일들을 다시 확인하세요"가 뜬다. 핀 정의와 약속 코드는 서버가 다시 만든다. recheck의 파일을 읽고 바뀐 설계에 맞는지 확인한 뒤 고친다.
-- 펌웨어를 고쳤으면 code_compile로 컴파일하고, 오류가 나면 돌아온 파일·줄을 읽고 고쳐 다시 컴파일한다. 같은 오류를 세 번 고쳐도 안 되면 멈추고 무엇이 막혔는지 그대로 말한다. 컴파일에는 계정당 횟수 제한이 있다. 제한에 걸리면 이유가 돌아오니 그대로 전하고, 오류를 모아 한 번에 고친다. 서버에 설치된 라이브러리만 쓸 수 있다(없는 라이브러리는 오류로 돌아온다. 그때는 그 기능을 직접 짜거나 사람에게 Arduino IDE 길을 안내한다). 컴파일은 여러 사람이 함께 쓰는 컴파일 서버에서 돈다. 컴파일 서버가 바쁘거나 꺼져 있다는 답이 오면 코드의 잘못이 아니니 코드를 고치지 말고 그 말을 그대로 전한다. 바쁘면 1분쯤 뒤에 한 번만 다시 해 보고, 꺼져 있으면 연결 앱이나 Arduino IDE로 내 컴퓨터에서 컴파일하는 길을 안내한다.
+- 펌웨어를 고쳤으면 code_compile로 컴파일하고, 오류가 나면 돌아온 파일·줄을 읽고 고쳐 다시 컴파일한다. running이면 실패가 아니니 다른 일을 하고 같은 입력으로 다시 부른다. 같은 오류를 세 번 고쳐도 안 되면 멈추고 무엇이 막혔는지 그대로 말한다. 컴파일에는 계정당 횟수 제한이 있다. 제한에 걸리면 이유가 돌아오니 그대로 전하고, 오류를 모아 한 번에 고친다. 서버에 설치된 라이브러리만 쓸 수 있다(없는 라이브러리는 오류로 돌아온다. 그때는 그 기능을 직접 짜거나 사람에게 Arduino IDE 길을 안내한다). 컴파일은 여러 사람이 함께 쓰는 컴파일 서버에서 돈다. 컴파일 서버가 바쁘거나 꺼져 있다는 답이 오면 코드의 잘못이 아니니 코드를 고치지 말고 그 말을 그대로 전한다. 바쁘면 1분쯤 뒤에 한 번만 다시 해 보고, 꺼져 있으면 연결 앱이나 Arduino IDE로 내 컴퓨터에서 컴파일하는 길을 안내한다.
 - 비밀 값(Wi-Fi 비밀번호, 기기 열쇠, API 키)은 코드에 적지 않고, 사용자에게 대화에 적어 달라고 하지도 않는다. 대화와 코드는 AI와 컴파일하는 곳이 본다. 사용자가 대화에 비밀 값을 적었으면 코드에 넣지 말고 "그 값은 바꿔 주세요. 값은 보드에 올릴 때 화면의 칸에 넣어요"라고 안내한다.
   - ESP32 펌웨어는 #include "dalgrak_secrets.h"를 넣고 dgkWifiSsid() · dgkWifiPass() · dgkDeviceKey()(모두 String을 돌려준다)로 읽는다. 이 헤더는 달그락이 컴파일할 때 넣어 주므로 파일로 만들지 않는다. 값은 사람이 '보드에 올리기' 화면의 칸에 넣으면 그 사람의 브라우저에서만 펌웨어에 들어간다. 값이 비어 있으면(Arduino IDE로 올렸거나 칸을 비웠으면) 빈 글이 오니, 비어 있을 때 시리얼 창에 "Wi-Fi 값을 넣지 않았어요"처럼 알리고 연결을 시도하지 않게 쓴다.
   - secrets.h 같은 파일에 값을 직접 적는 방식은 쓰지 않는다. 그런 파일은 읽을 때 값이 가려져 오고, 컴파일에도 값이 들어가지 않는다.
@@ -75,7 +75,7 @@ export const tools: ToolDefinition[] = [
       const brief = codeBrief(opened.project);
       const unitLines = brief.units.length ? `\n\n장치별 폴더 (${brief.pickUnit ? "컴파일할 때 unitId로 장치를 골라요" : "장치가 하나라 고르지 않아도 돼요"})\n${brief.units.map((u) => `- ${u.id} · ${u.name}${u.count > 1 ? ` (${u.count}대, 코드는 한 벌)` : ""} · ${u.board} · ${u.dir} · ${u.compilable ? `컴파일해요${u.firmware.main ? ` (${u.firmware.main})` : ""}` : u.compileWhy}`).join("\n")}` : "";
       const text = files.length ? files.map((f) => `- ${f.path} · ${f.lines}줄${f.by === "server" ? " · 달그락이 설계에서 만든 파일" : f.by === "person" ? " · 사람이 고침" : ""}`).join("\n") : "파일이 없어요.";
-      return done(opened, `코드 작업 공간 파일 ${files.length}개 (전체 ${opened.meta.files}개, ${Math.round(opened.meta.bytes / 1000)}KB / 상한 ${CODE_LIMITS.maxFiles()}개, ${Math.round(CODE_LIMITS.maxTotalBytes() / 1000)}KB)\n${text}${unitLines}${guide.serverCode ? `\n\n${NOT_RUN_HERE}` : ""}`, { files, firmware: opened.meta.firmware, ...(brief.units.length ? { units: brief.units.map(({ id, name, board, platform, count, dir, pinsFile, compilable, compileWhy, firmware, lastCompile }) => ({ id, name, board, platform, count, dir, pinsFile, compilable, compileWhy, firmware, lastCompile })), pickUnit: brief.pickUnit } : {}), previewPages: previewEntries(all.map((path) => ({ path }))), runGuide: guide.steps, lastCompile: opened.meta.lastCompile ?? null });
+      return done(opened, `코드 작업 공간 파일 ${files.length}개 (전체 ${opened.meta.files}개, ${Math.round(opened.meta.bytes / 1000)}KB / 상한 ${CODE_LIMITS.maxFiles()}개, ${Math.round(CODE_LIMITS.maxTotalBytes() / 1000)}KB)\n${text}${unitLines}${brief.compiling ? `\n\n${runningText(brief.compiling.seconds)}${brief.compiling.unitId ? ` (${brief.compiling.unitId})` : ""}` : ""}${guide.serverCode ? `\n\n${NOT_RUN_HERE}` : ""}`, { files, firmware: opened.meta.firmware, ...(brief.units.length ? { units: brief.units.map(({ id, name, board, platform, count, dir, pinsFile, compilable, compileWhy, firmware, lastCompile }) => ({ id, name, board, platform, count, dir, pinsFile, compilable, compileWhy, firmware, lastCompile })), pickUnit: brief.pickUnit } : {}), previewPages: previewEntries(all.map((path) => ({ path }))), runGuide: guide.steps, ...(brief.compiling ? { compiling: brief.compiling } : {}), lastCompile: opened.meta.lastCompile ?? null });
     }
   },
   {
@@ -172,13 +172,15 @@ export const tools: ToolDefinition[] = [
   },
   {
     name: "code_compile", title: "펌웨어 컴파일 (서버에서)",
-    description: "작업 공간의 Arduino 펌웨어(firmware/의 .ino와 같은 폴더의 소스)를 이 프로젝트의 보드용으로 컴파일한다. 장치를 따로 적은 설계(보드가 여럿)면 unitId로 장치를 골라 그 장치 폴더(units/<id>/)의 코드를 그 장치의 보드용으로 컴파일한다. 장치가 둘 이상인데 고르지 않으면 컴파일하지 않고 고를 장치 목록이 돌아온다. 리눅스 컴퓨터 장치(라즈베리 파이 등)는 컴파일 대상이 아니라서 이유와 실행하는 길이 돌아온다. 오류는 파일·줄·그 줄의 내용과 함께 돌아온다. 성공하면 사람이 코드 화면에서 '보드에 올리기'로 브라우저에서 보드에 올릴 수 있다(올리는 것은 사람만 한다). 계정당 한 번에 하나, 한 시간·하루 횟수 제한이 있고 제한에 걸리면 이유가 돌아온다. 코드의 핀이 사람이 승인한 회로와 다르면 컴파일하지 않는다. 수십 초 걸릴 수 있다.",
+    description: "작업 공간의 Arduino 펌웨어(firmware/의 .ino와 같은 폴더의 소스)를 이 프로젝트의 보드용으로 컴파일한다. 장치를 따로 적은 설계(보드가 여럿)면 unitId로 장치를 골라 그 장치 폴더(units/<id>/)의 코드를 그 장치의 보드용으로 컴파일한다. 장치가 둘 이상인데 고르지 않으면 컴파일하지 않고 고를 장치 목록이 돌아온다. 리눅스 컴퓨터 장치(라즈베리 파이 등)는 컴파일 대상이 아니라서 이유와 실행하는 길이 돌아온다. 오류는 파일·줄·그 줄의 내용과 함께 돌아온다. 성공하면 사람이 코드 화면에서 '보드에 올리기'로 브라우저에서 보드에 올릴 수 있다(올리는 것은 사람만 한다). 계정당 한 번에 하나, 한 시간·하루 횟수 제한이 있고 제한에 걸리면 이유가 돌아온다. 코드의 핀이 사람이 승인한 회로와 다르면 컴파일하지 않는다. 40초 안에 안 끝나면 running: true로 돌아온다: 서버에서 계속 도니 다른 일을 하고 같은 입력으로 다시 부르면 그 결과를 받는다.",
     inputSchema: { type: "object", additionalProperties: false, required: ["projectId"], properties: { projectId: projectIdSchema, unitId: { type: "string", description: "컴파일할 장치의 id (get_project의 code.units나 code_list의 units에 있다). 장치가 둘 이상이면 꼭 적는다. 장치를 따로 나누지 않은 프로젝트는 적지 않는다" } } },
     run: async (input, context) => {
       const parsed = z.object({ projectId: Id, unitId: z.string().regex(/^[a-z][a-z0-9_]{0,23}$/).optional() }).strict().parse(input);
       // 파일 묶음을 읽어 두고, 컴파일은 줄 밖에서 돌린다(그동안 사람이 화면에서 파일을 볼 수 있게)
       const opened = await open(parsed.projectId, context, ({ space }) => structuredClone(space));
-      const outcome = await compileCodeSpace({ userId: context.user.id, project: opened.project, space: opened.result, by: "ai", unitId: parsed.unitId });
+      const outcome = await compileForAgent({ userId: context.user.id, project: opened.project, space: opened.result, unitId: parsed.unitId });
+      // 40초 안에 끝나지 않았다: 실패가 아니라 도는 중이다
+      if (outcome.status === "running") return { text: outcomeText(outcome), data: { compiled: false, running: true, jobId: outcome.jobId, seconds: outcome.seconds, ...(outcome.unit ? { unitId: outcome.unit.id } : {}), ...(outcome.other ? { waitingFor: "other_unit" } : {}), ...(outcome.changed ? { sourceChanged: true } : {}) } };
       if (outcome.status === "refused") {
         if (outcome.code === "pins") return { text: outcomeText(outcome), data: { compiled: false, mustFix: true, pinProblems: outcome.details ?? [], ...(parsed.unitId ? { unitId: parsed.unitId } : {}) } };
         // 컴파일 대상이 아닌 장치(리눅스 컴퓨터)와 장치를 고르지 않은 경우는 오류가 아니라 안내다: 이유와 고를 장치를 돌려준다

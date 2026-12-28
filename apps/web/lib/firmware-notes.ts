@@ -125,6 +125,7 @@ export function classifyLine(notes: FirmwareNotes | undefined, line: string, pat
 /** 에이전트가 읽을 짧은 요약 */
 export function firmwareBrief(p: { firmware?: FirmwareState }) {
   const f = firmwareOf(p);
-  const last = lastFlash(p);
-  return { notes: f.notes ?? null, unitNotes: Object.fromEntries(Object.entries(f.units ?? {}).map(([id, u]) => [id, u.notes ?? null])), lastFlash: last, flashCount: f.flashes.length, original: f.original ?? null };
+  const last = lastFlash(p), latest = f.flashes.at(-1);
+  // 가장 최근 올리기가 실패했으면 그 까닭(원래 오류 글). 화면은 사람에게 할 일만 보이고 이 글은 여기에만 남는다
+  return { ...(latest && !latest.ok ? { lastFailure: { at: latest.at, unitId: latest.unitId ?? null, note: latest.note ?? null } } : {}), notes: f.notes ?? null, unitNotes: Object.fromEntries(Object.entries(f.units ?? {}).map(([id, u]) => [id, u.notes ?? null])), lastFlash: last, flashCount: f.flashes.length, original: f.original ?? null };
 }

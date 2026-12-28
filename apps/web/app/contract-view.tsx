@@ -1,6 +1,7 @@
 "use client";
 import { IconCheck, IconClose, IconPlug, IconQuestion, IconWarn } from "./icons";
 import { useMemo, useState } from "react";
+import { serialTrouble } from "../lib/upload-trouble";
 import type { LocalProject } from "../lib/project-types";
 import type { DataContract } from "../lib/project-types";
 import { canCheckLines, contractNotes, crossCheck, validateLog } from "../lib/contract";
@@ -76,7 +77,7 @@ function AppContract({ project, onAction, busy, c }: { project: LocalProject; on
       await reader.cancel().catch(() => {}); reader.releaseLock();
       setSource("device_log"); setText(buf.split(/\r?\n/).slice(0, 200).join("\n"));
       if (!buf.trim()) setNote("5초 동안 아무 줄도 안 왔어요. 펌웨어가 올라갔는지, 통신 속도가 맞는지 확인해 주세요.");
-    } catch (e) { setNote(e instanceof Error && e.name === "NotFoundError" ? "포트를 고르지 않았어요." : "보드를 열지 못했어요. Arduino IDE 시리얼 모니터가 열려 있으면 닫아 주세요."); }
+    } catch (e) { setNote(e instanceof Error && e.name === "NotFoundError" ? "포트를 고르지 않았어요." : serialTrouble(e)); }
     finally { await port?.close().catch(() => {}); setReading(false); }
   }
 

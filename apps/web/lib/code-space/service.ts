@@ -1,3 +1,4 @@
+import { compileRunning, type CompileRunning } from "../firmware-flash";
 import { STARTER } from "../firmware-shared";
 import { annotateProject, getProject } from "../local-project-store";
 import type { LocalProject } from "../project-types";
@@ -115,6 +116,8 @@ export type CodeBrief = {
   /** 코드의 핀 번호가 회로와 다른 곳 */
   pinProblems: { level: "blocked" | "warning"; items: string[]; fix: string } | null;
   lastCompile: CompileSummary | null;
+  /** 지금 도는 컴파일. 돌지 않으면 자리도 없다 */
+  compiling?: Pick<CompileRunning, "unitId" | "since" | "seconds" | "by">;
   /**
    * 장치를 따로 적은 설계(보드가 여럿이거나 같은 장치 여러 대)일 때만 채워진다. 장치마다 폴더·보드·컴파일 여부와,
    * 그 장치의 설계 변경·다시 볼 파일·핀 어긋남·마지막 컴파일. 예전(보드 하나) 프로젝트는 빈 배열이다.
@@ -149,7 +152,8 @@ export function codeBrief(project: LocalProject): CodeBrief {
   const layout = multi ? `장치마다 폴더가 따로 있어요: ${scopes.map((s) => `${s.dir}(${s.unit.name}${s.unit.count > 1 ? ` ${s.unit.count}대, 코드는 한 벌` : ""})`).join(", ")}. 핀 정의와 약속 코드는 그 장치 폴더 안의 것만 써요.` : null;
   const pickUnit = scopes.length > 1;
   const bareUnit = (s: (typeof scopes)[number]): CodeUnitBrief => { const note = compileNote(s); return { id: s.unit.id, name: s.unit.name, board: s.unit.board, platform: s.platform, count: s.unit.count, instances: s.unit.instances, dir: s.dir, pinsFile: s.pinsFile, compilable: note.compilable, compileWhy: note.why, firmware: { main: null, version: null }, designChanged: [], recheck: [], pinProblems: null, lastCompile: null }; };
-  if (!meta) return { exists: false, files: 0, bytes: 0, firmware: { main: null, version: null }, designChanged: [], designChangedText: null, recheck: [], pinProblems: null, lastCompile: null, units: scopes.map(bareUnit), pickUnit, layout };
+  const running = compileRunning(project.id), compiling = running ? { compiling: { unitId: running.unitId, since: running.since, seconds: running.seconds, by: running.by } } : {};
+  if (!meta) return { ...compiling, exists: false, files: 0, bytes: 0, firmware: { main: null, version: null }, designChanged: [], designChangedText: null, recheck: [], pinProblems: null, lastCompile: null, units: scopes.map(bareUnit), pickUnit, layout };
   // 아직 다시 만들지 않은 변경(열어 보기 전)과, 다시 만들었지만 사람이 확인하지 않은 변경을 함께 본다
   const pending = changedAspects(meta, project);
   const pendingUnits = multi ? changedUnits(meta, project) : [];
@@ -179,7 +183,7 @@ export function codeBrief(project: LocalProject): CodeBrief {
   });
   const changedNames = units.filter((u) => u.designChanged.length).map((u) => u.name);
   return {
-    exists: true, files: meta.files, bytes: meta.bytes, firmware: meta.firmware,
+    ...compiling, exists: true, files: meta.files, bytes: meta.bytes, firmware: meta.firmware,
     designChanged: aspects.map(aspectLabel),
     designChangedText: aspects.length ? `설계가 바뀌었어요(${aspects.map(aspectLabel).join(", ")}${changedNames.length ? ` · 장치: ${changedNames.join(", ")}` : ""}). 이 파일들을 다시 확인하세요: ${recheck.map((r) => r.path).join(", ") || "(코드 화면에서 확인)"}` : null,
     recheck,

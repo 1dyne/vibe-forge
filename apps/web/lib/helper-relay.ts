@@ -86,8 +86,9 @@ const state: State = ((globalThis as Record<symbol, unknown>)[globalKey] as Stat
  *   approval_web = 허락을 화면의 단추로 받는다(lib/helper-asks.ts). 그때 approval 사건에 web: true가 붙는다
  *   shape3d = 인사의 shape3d 상태와 shape3d 사건, kind가 "shape3d"인 일 (docs/SHAPE3D.md)
  *   state = 인사의 상태 한 가지(ok·login·updating). 화면의 작은 표시가 읽는다 (lib/helper-link.ts)
+ *   compile_device = 컴파일 물음(/api/helper/compile/next)에 컴퓨터 번호를 받는다
  */
-export const HELPER_FEATURES = ["activity", "approval", "approval_web", "coding", "shape3d", "device", "state"] as const;
+export const HELPER_FEATURES = ["activity", "approval", "approval_web", "coding", "shape3d", "device", "state", "compile_device"] as const;
 
 export const ONLINE_WINDOW_MS = 45_000;
 /** 일을 맡은 연결 앱은 이만큼 조용해도 켜져 있는 것으로 본다(연결 앱이 조용한 동안 보내는 소식의 간격 4분 + 여유) */

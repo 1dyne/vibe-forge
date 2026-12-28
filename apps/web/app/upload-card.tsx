@@ -6,7 +6,10 @@ import type { UploadOutline } from "../lib/firmware-steps";
 import { useCompilePlace } from "./firmware-flash";
 import { checkSecret, fillSlots, findSlots, SECRET_SLOTS, type SecretValues } from "../lib/device/secret-slots";
 import { firmwareOf, lastFlash } from "../lib/firmware-notes";
-import { flasher, fromBase64, isMobile, pickPort, serialApi, sha256Hex, type WebSerialPort } from "../lib/esp-flasher";
+import { flasher, isMobile, pickPort, serialApi, sha256Hex, type WebSerialPort } from "../lib/esp-flasher";
+import { followCompile, type CompiledImage } from "../lib/compile-follow";
+import { rawError, uploadTrouble, type UploadTrouble } from "../lib/upload-trouble";
+import { runningFor } from "../lib/firmware-shared";
 import type { JoEntry } from "../lib/jo-chat";
 import { IconCheck, IconUndo, IconUpload } from "./icons";
 
@@ -23,7 +26,8 @@ const pendingKey = (id: string) => `forge-upload-pending-${id}`;
 const readPending = (id: string): Pending | null => { try { const raw = localStorage.getItem(pendingKey(id)); return raw ? JSON.parse(raw) as Pending : null; } catch { return null; } };
 
 type Phase = "idle" | "port" | "making" | "sending" | "ask" | "symptom" | "failed";
-type Image = { name: string; offset: number; data: Uint8Array };
+/** 만들어 둔 파일. 올리기만 실패했으면 다시 만들지 않고 이것으로 올린다 */
+type Made = { images: CompiledImage[]; version: string | null; of: string };
 
 /** 휴대폰에서 주소를 보낸 뒤 할 일 한 줄 */
 const PC_NEXT = "컴퓨터 크롬에서 이 주소를 열어요.";
@@ -89,7 +93,16 @@ export default function UploadCard({ device, project, onProject, onAsk, onDetail
   const [line, setLine] = useState("");
   const [percent, setPercent] = useState(0);
   const [reverted, setReverted] = useState(false);
+  const codeAt = project.codeSpace?.updatedAt ?? null;
+  // 만들어 둔 파일이 지금 코드의 것인지 가리는 표시. 코드나 올릴 장치가 바뀌면 다시 만든다
+  const madeOf = JSON.stringify([codeAt, project.workspaceFiles?.at(-1)?.createdAt, unitId, device?.instance]);
   const port = useRef<WebSerialPort | null>(null);
+  const made = useRef<Made | null>(null);
+  const [trouble, setTrouble] = useState<UploadTrouble | null>(null);
+  // 만드는 데 몇 분이 걸린다: 멈춘 것처럼 보이지 않게 얼마나 됐는지를 함께 보인다
+  const [since, setSince] = useState<number | null>(null);
+  const [, setTick] = useState(0);
+  useEffect(() => { if (since === null) return; const t = setInterval(() => setTick((n) => n + 1), 10_000); return () => clearInterval(t); }, [since]);
   const sketch = hasSketch(project, unitId);
   // 이 화면에서 바로 올릴 수 있는 조건: PC의 크롬·엣지, 브라우저 올리기를 지원하는 보드, 올릴 코드
   const here = !!env && env.webSerial && !env.mobile && !!board?.browserFlash && sketch;
@@ -118,35 +131,27 @@ export default function UploadCard({ device, project, onProject, onAsk, onDetail
     setLine(j?.error ?? "기록하지 못했어요. 다시 눌러 주세요.");
     return false;
   };
-  const fail = (text: string) => { setLine(text); setPhase("failed"); };
+  const fail = (text: string) => { setSince(null); setLine(text); setPhase("failed"); };
 
   async function upload() {
-    setReverted(false); setPercent(0);
+    setReverted(false); setPercent(0); setTrouble(null);
     // 포트 고르기는 사람이 누른 그 순간에만 열 수 있어서 맨 먼저 한다
     setPhase("port"); setLine("보드 선택");
     const p = port.current ?? await pickPort().catch(() => null);
     if (!p) return fail("보드가 안 잡혔어요. USB 데이터 케이블로 보드를 꽂고, 뜨는 창에서 보드를 골라요.");
     port.current = p;
-    setPhase("making"); setLine("코드 변환 중");
-    const r = await fetch("/api/helper/compile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project.id, ...(unitId ? { unitId } : {}) }) }).catch(() => null);
-    const j = await r?.json().catch(() => null);
-    if (!r?.ok || !j?.jobId) { if (j?.code === "offline" || j?.code === "unavailable") place.recheck?.(); return fail(j?.code === "offline" || j?.code === "unavailable" ? `${FLASH_WAIT.title}. ${FLASH_WAIT.reason}` : j?.error ?? "변환 실패. 다시 눌러 주세요."); }
-    let from = 0, images: Image[] | null = null, version: string | null = j.version ?? null;
-    for (let i = 0; i < 80 && !images; i++) {
-      const res = await fetch(`/api/helper/compile/${j.jobId}?from=${from}`, { cache: "no-store" }).catch(() => null);
-      const s = await res?.json().catch(() => null);
-      if (!res?.ok || !s) return fail(s?.error ?? "진행을 읽지 못했어요.");
-      from = s.next;
-      const text = s.events.at(-1)?.text; if (text) setLine(text);
-      if (!s.result) continue;
-      if (!s.result.ok) return fail(s.result.problems?.[0]?.plain ?? "코드에 고칠 곳이 있어요.");
-      const b = await fetch(`/api/helper/compile/${j.jobId}/binary`, { cache: "no-store" }).catch(() => null);
-      const bj = await b?.json().catch(() => null);
-      if (!b?.ok || !bj) return fail(bj?.error ?? "파일을 받지 못했어요.");
-      version = s.result.version ?? version;
-      images = bj.images.map((im: { name: string; offset: number; base64: string }) => ({ name: im.name, offset: im.offset, data: fromBase64(im.base64) }));
+    if (!made.current || made.current.of !== madeOf) {
+      made.current = null;
+      setPhase("making"); setLine("컴파일 중"); setSince(Date.now());
+      const r = await fetch("/api/helper/compile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project.id, ...(unitId ? { unitId } : {}) }) }).catch(() => null);
+      const j = await r?.json().catch(() => null);
+      if (!r?.ok || !j?.jobId) { if (j?.code === "offline" || j?.code === "unavailable") place.recheck?.(); return fail(j?.code === "offline" || j?.code === "unavailable" ? `${FLASH_WAIT.title}. ${FLASH_WAIT.reason}` : j?.error ?? "컴파일 실패. 다시 눌러 주세요."); }
+      const done = await followCompile(j.jobId, setLine);
+      if (!done.ok) return fail(done.error);
+      made.current = { images: done.images, version: done.version ?? j.version ?? null, of: madeOf };
+      setSince(null);
     }
-    if (!images) return fail("시간 초과. 다시 눌러 주세요.");
+    const { images, version } = made.current;
     setPhase("sending"); setLine("올리는 중");
     let wifiNote = "";
     try {
@@ -160,9 +165,12 @@ export default function UploadCard({ device, project, onProject, onAsk, onDetail
       await record({ method: "web", ok: true, version, sha256: await sha256Hex(app.data) });
       setPhase("ask"); setLine(`잘 움직이나요?${wifiNote}`);
     } catch (error) {
-      const msg = error instanceof Error ? error.message : "알 수 없는 오류";
-      await record({ method: "web", ok: false, version, note: msg.slice(0, 280) });
-      fail("올리기 실패. 케이블을 확인해 주세요.");
+      // 다시 꽂으면 포트가 새것으로 잡힐 수 있어 다음에는 다시 찾는다. 만든 파일은 그대로 두고 올리기만 다시 한다
+      port.current = null;
+      const t = uploadTrouble(error, board);
+      setTrouble(t);
+      await record({ method: "web", ok: false, version, trouble: t.kind, note: rawError(error) });
+      fail(t.title);
     }
   }
 
@@ -179,10 +187,18 @@ export default function UploadCard({ device, project, onProject, onAsk, onDetail
 
   const working = phase === "port" || phase === "making" || phase === "sending";
   // 아직이에요 → 증상 고르기 → 대장에게. 그때의 코드 시각을 적어 두고, 달라지면 고쳐진 것으로 본다
-  const codeAt = project.codeSpace?.updatedAt ?? null;
+  // 달그락이 같은 때에 컴파일하고 있으면 그 상태를 보인다(사람이 아무것도 안 눌러도 도는 일이 보이게)
+  const [theirs, setTheirs] = useState<string | null>(null);
+  useEffect(() => {
+    if (working || !project.codeSpace) { setTheirs(null); return; }
+    let live = true;
+    const look = async () => { if (document.hidden) return; const r = await fetch(`/api/code/${project.id}/compile`, { cache: "no-store" }).catch(() => null); const j = r?.ok ? await r.json().catch(() => null) : null; if (live) setTheirs(j?.compiling && (j.compiling.unitId ?? null) === (unitId ?? null) ? runningFor(j.compiling.seconds, j.compiling.status) : null); };
+    void look(); const t = setInterval(() => void look(), 12_000);
+    return () => { live = false; clearInterval(t); };
+  }, [working, project.id, project.codeSpace, unitId]);
   const [pending, setPending] = useState<Pending | null>(null);
   const [note, setNote] = useState("");
-  useEffect(() => { setPending(readPending(project.id)); setPhase("idle"); setLine(""); }, [project.id]);
+  useEffect(() => { setPending(readPending(project.id)); setPhase("idle"); setLine(""); setTrouble(null); made.current = null; }, [project.id, unitId]);
   const fixed = !!pending && pending.codeAt !== codeAt;
   const clearPending = () => { setPending(null); try { localStorage.removeItem(pendingKey(project.id)); } catch { /* 저장소는 없어도 된다 */ } };
   const notYet = (symptom: string) => {
@@ -203,7 +219,7 @@ export default function UploadCard({ device, project, onProject, onAsk, onDetail
     <header><IconUpload size={18} /><b>코드 올리기</b>{device?.label && <span className="count">{device.label}</span>}<span className="count" title="올린 횟수">{count}회</span></header>
     {phone && sketch && phase !== "symptom" && <p className="upload-phone">올리기는 컴퓨터에서 해요.<br />USB 데이터 케이블로 보드를 꽂아요.</p>}
     {/* 컴퓨터: 순서 셋. 케이블 → 와이파이(쓰는 기기만) → 올리기 */}
-    {here && (phase === "idle" || phase === "failed") && <ol className="upload-steps">
+    {here && (phase === "idle" || (phase === "failed" && !trouble)) && <ol className="upload-steps">
       <li><b>케이블 연결</b><span>USB 데이터 케이블로 보드를 컴퓨터에 꽂아요.</span></li>
       {wifi && <li><b>와이파이</b>
         <div className="upload-wifi">{wifiSlots.map((slot) => <input key={slot.id} type={slot.secret ? "password" : "text"} value={secrets[slot.id] ?? ""} placeholder={slot.id === "wifi_ssid" ? "와이파이 이름" : "비밀번호"} aria-label={slot.id === "wifi_ssid" ? "와이파이 이름" : "와이파이 비밀번호"} autoComplete="off" spellCheck={false} data-slot={slot.id} onChange={(e) => setSecrets((v) => ({ ...v, [slot.id]: e.target.value }))} />)}</div>
@@ -212,7 +228,9 @@ export default function UploadCard({ device, project, onProject, onAsk, onDetail
     </ol>}
     {/* 서버가 쉬는 중: 한 줄 + 다시 시도. 단계는 열린 채로 둔다 */}
     {waitServer && phase !== "symptom" && <p className="upload-wait" role="status"><b>{FLASH_WAIT.title}</b> {FLASH_WAIT.reason}<button type="button" onClick={() => { setLine("확인 중"); place.recheck?.(); setTimeout(() => setLine(""), 1500); }}>{FLASH_WAIT.retry}</button></p>}
-    {(line || why) && phase !== "symptom" && <p className="upload-line" role="status">{line || why}{phase === "sending" && percent > 0 ? ` ${percent}%` : ""}</p>}
+    {(line || why) && phase !== "symptom" && <p className="upload-line" role="status">{phase === "making" && since !== null ? runningFor(Math.round((Date.now() - since) / 1000), line) : line || why}{phase === "sending" && percent > 0 ? ` ${percent}%` : ""}</p>}
+    {phase === "failed" && trouble && <ol className="upload-fix" data-trouble={trouble.kind}>{trouble.steps.map((x) => <li key={x}>{x}</li>)}</ol>}
+    {theirs && !line && phase === "idle" && <p className="upload-line" role="status" data-compiling>{theirs}</p>}
     {fixed && phase !== "symptom" && <p className="upload-fixed" role="status"><IconCheck /> 고침{onJo && <button type="button" className="ghost" onClick={() => void whyFailed()}>왜 안 됐는지</button>}</p>}
     {phase === "symptom"
       ? <div className="upload-symptom">
@@ -232,7 +250,7 @@ export default function UploadCard({ device, project, onProject, onAsk, onDetail
       : <>
         {sketch && !!env && !board?.browserFlash && <div className="tab-row"><button type="button" className="tab-primary" onClick={onDetail}>직접 올리는 법</button></div>}
         <div className="tab-row">
-          {here ? <button type="button" className="tab-primary" disabled={working || !!wifiProblem || waitServer} onClick={() => void upload()}><IconUpload /> {working ? "올리는 중" : count ? "다시 올리기" : "올리기"}</button>
+          {here ? <button type="button" className="tab-primary" disabled={working || !!wifiProblem || waitServer} onClick={() => void upload()}><IconUpload /> {phase === "making" ? "컴파일 중" : working ? "올리는 중" : phase === "failed" || count ? "다시 올리기" : "올리기"}</button>
             : sketch && <><button type="button" className="quiet-yes" onClick={() => void record({ method: "ide", ok: true, version: last?.version ?? null }).then((ok) => { if (ok) { clearPending(); setLine("기록 완료"); } })}><IconCheck /> 올렸어요</button><button type="button" onClick={() => { void record({ method: "ide", ok: false, version: last?.version ?? null }); setPhase("symptom"); }}>아직이에요</button></>}
           {(sketch || !!project.codeSpace) && <button type="button" className="ghost" onClick={onCode}>코드 보기</button>}
           {!!project.codeSpace && count > 0 && !reverted && <button type="button" className="ghost" disabled={working} onClick={() => void revert()} title="앞 것으로 되돌리기"><IconUndo /> 되돌리기</button>}

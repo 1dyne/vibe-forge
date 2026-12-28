@@ -262,7 +262,7 @@ describe("연결 앱 없이 서버가 컴파일하는 길", () => {
     expect(third.sent.error).toContain("한 시간에 할 수 있는 컴파일 2번");
   });
 
-  it("앞선 컴파일이 도는 동안 같은 사람의 두 번째는 거절된다", async () => {
+  it("앞선 컴파일이 도는 동안 같은 코드를 다시 누르면 새로 만들지 않고 그 일을 이어서 본다", async () => {
     let release = () => {};
     const gate = new Promise<void>((resolve) => { release = resolve; });
     setCompileRunner(async (request) => { await gate; return { ok: true, log: "", isolation: "test", files: [{ name: `${request.sketchName}.ino.bin`, data: new Uint8Array(10) }] }; });
@@ -270,10 +270,10 @@ describe("연결 앱 없이 서버가 컴파일하는 길", () => {
     const first = await compile(post("/api/helper/compile", { projectId: a.projectId }, cookie(a.linkToken)));
     expect(first.status).toBe(200);
     const second = await compile(post("/api/helper/compile", { projectId: a.projectId }, cookie(a.linkToken)));
-    expect(second.status).toBe(409);
-    expect(await second.json()).toMatchObject({ code: "busy" });
-    release();
+    expect(second.status).toBe(200);
     const { jobId } = await first.json();
+    expect((await second.json()).jobId).toBe(jobId);
+    release();
     const s = await (await readCompile(get(`/api/helper/compile/${jobId}?from=0`, cookie(a.linkToken)), params(jobId))).json();
     expect(s.result?.ok ?? (await (await readCompile(get(`/api/helper/compile/${jobId}?from=${s.next}`, cookie(a.linkToken)), params(jobId))).json()).result.ok).toBe(true);
   });

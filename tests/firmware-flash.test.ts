@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { BOARD_FLASH, CompileError, MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, claimCompile, decideFlashPath, detectVersion, enqueueCompile, explainCompileLog, failCompile, finishCompile, matchSerial, pushCompileStatus, readCompile, resetCompileRelay, serialEvidence, serverCompiles, sketchFor, takeBinary, unsupportedBoardName, type CompileRequest } from "../apps/web/lib/firmware-flash";
+import { compileRunning, joinableCompile, BOARD_FLASH, CompileError, MAX_IMAGE_BYTES, MAX_TOTAL_BYTES, claimCompile, decideFlashPath, detectVersion, enqueueCompile, explainCompileLog, failCompile, finishCompile, matchSerial, pushCompileStatus, readCompile, resetCompileRelay, serialEvidence, serverCompiles, sketchFor, takeBinary, unsupportedBoardName, type CompileRequest } from "../apps/web/lib/firmware-flash";
+import { resetHelperRelay, touchHelper } from "../apps/web/lib/helper-relay";
 import { addFlash, classifyLine, lastFlash, NotesError, toNotes, MAX_FLASH_RECORDS } from "../apps/web/lib/firmware-notes";
 import { expectPattern } from "../apps/web/lib/firmware-flash";
 import { ideSteps, symptoms, webSteps } from "../apps/web/lib/firmware-steps";
@@ -214,5 +215,37 @@ describe("아주 쉬운 안내", () => {
     const list = symptoms("m5stack-atoms3-lite", BOARD_FLASH["m5stack-atoms3-lite"]);
     expect(list.every((s) => s.next.length > 0)).toBe(true);
     expect(list.some((s) => s.symptom.includes("내장 LED"))).toBe(true);
+  });
+});
+
+describe("컴파일 우체통: 서버의 일과 두 대의 연결 앱", () => {
+  const request = { fqbn: "esp32:esp32:m5stack_atoms3", core: "esp32:esp32", coreUrl: null, chip: "esp32s3" as const, layout: null, sketchName: "s", files: [{ name: "s.ino", content: "void setup(){}" }] };
+  const add = (by: "server" | "helper", userId = "u") => enqueueCompile({ userId, projectId: "p", version: null, request, by });
+  beforeEach(() => { resetCompileRelay(); resetHelperRelay(); });
+
+  it("서버가 할 일은 기다리던 연결 앱이 가져가지 않는다", async () => {
+    const waiting = claimCompile("u", 60);
+    const job = add("server");
+    expect(await waiting).toBeNull();
+    expect(await claimCompile("u", 0)).toBeNull();
+    expect(job.claimedAt).not.toBeNull();
+    expect(compileRunning("p")).toMatchObject({ jobId: job.id, by: "server" });
+  });
+
+  it("두 대가 켜져 있으면 나중에 켠(맡은) 컴퓨터만 컴파일 일을 받는다", async () => {
+    const old = { id: "computer-old", startedAt: 1_000 }, lead = { id: "computer-new", startedAt: 2_000 };
+    touchHelper("u", {}, old); touchHelper("u", {}, lead);
+    const a = claimCompile("u", 60, old.id), b = claimCompile("u", 60, lead.id);
+    const job = add("helper");
+    expect(await a).toBeNull();
+    expect((await b)?.id).toBe(job.id);
+  });
+
+  it("같은 장치의 같은 코드만 이어서 본다", () => {
+    const job = add("helper");
+    expect(joinableCompile({ userId: "u", projectId: "p", request })?.id).toBe(job.id);
+    expect(joinableCompile({ userId: "u", projectId: "p", unitId: "pod", request })).toBeNull();
+    expect(joinableCompile({ userId: "u", projectId: "p", request: { ...request, files: [{ name: "s.ino", content: "void loop(){}" }] } })).toBeNull();
+    expect(joinableCompile({ userId: "other", projectId: "p", request })).toBeNull();
   });
 });

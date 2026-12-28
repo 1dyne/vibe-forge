@@ -5,6 +5,8 @@
 // window.__dalgrakFlasher 자리에 가짜 올리기 함수를 넣어 화면 흐름만 돌린다. 이 자리가
 // 비어 있으면(실사용) 언제나 esptool-js로 올린다. 실제 esptool 통신은 실물 확인 목록에 있다.
 
+import { uploadTrouble } from "./upload-trouble";
+
 /** 브라우저의 Web Serial 포트에서 이 화면이 쓰는 부분만 */
 export type WebSerialPort = {
   open(options: { baudRate: number }): Promise<void>;
@@ -59,18 +61,44 @@ const esptoolFlasher: Flasher = async (port, parts, hooks) => {
   }
 };
 
-export function flasher(): Flasher {
-  const fake = typeof window !== "undefined" ? (window as unknown as { __dalgrakFlasher?: Flasher }).__dalgrakFlasher : undefined;
-  return fake ?? esptoolFlasher;
+// ─── 포트는 한 번에 한 곳만 연다 ─────────────────────────────────────
+// 이 화면의 시리얼 창이나 보정 카드가 같은 포트를 열어 둔 채 올리기를 누르면 "Failed to open serial port"가 난다.
+// 그래서 연 자리를 적어 두고, 올리거나 다시 열기 전에 이 화면의 것은 스스로 닫고 연결 앱에게는 비켜 달라고 한다.
+const held = new Map<WebSerialPort, () => Promise<void>>();
+/** 이 화면이 연 포트를 닫는다 */
+export async function releasePort(port: WebSerialPort): Promise<void> { const close = held.get(port); held.delete(port); await close?.().catch(() => {}); }
+/** 이 컴퓨터의 연결 앱에게 포트를 놓아 달라고 한다. 연결 앱이 없으면 기다리지 않는다 */
+async function askHelperRelease(): Promise<void> {
+  const r = await fetch("/api/helper/port", { method: "POST" }).catch(() => null);
+  const j = r?.ok ? await r.json().catch(() => null) : null;
+  if (j?.helper) await new Promise((done) => setTimeout(done, 1200));
 }
+const canNotOpen = (error: unknown) => uploadTrouble(error).kind === "port_busy";
 
-export const fromBase64 = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+/** 올린다. 포트를 연 곳이 있으면 비우고, 그래도 못 열면 한 번만 더 해 본다(막 닫힌 포트는 잠깐 뒤에 열린다) */
+export const flasher = (): Flasher => async (port, parts, hooks) => {
+  const fake = typeof window !== "undefined" ? (window as unknown as { __dalgrakFlasher?: Flasher }).__dalgrakFlasher : undefined;
+  const run = fake ?? esptoolFlasher;
+  await releasePort(port);
+  await askHelperRelease();
+  try { return await run(port, parts, hooks); }
+  catch (error) {
+    if (!canNotOpen(error)) throw error;
+    await port.close().catch(() => {});
+    await new Promise((done) => setTimeout(done, 1000));
+    return run(port, parts, hooks);
+  }
+};
+
+export { fromBase64 } from "./base64";
 
 export type SerialSession = { close: () => Promise<void>; send: (line: string) => Promise<void> };
 
 /** 포트를 열고 줄 단위로 읽는다. send로 한 줄을 보낼 수 있다(펌웨어 명령, 예: "log 2"). close로 닫는다 */
 export async function readLines(port: WebSerialPort, baud: number, onLine: (line: string) => void, onEnd: (error: string | null) => void): Promise<SerialSession> {
-  await port.open({ baudRate: baud });
+  await releasePort(port);
+  try { await port.open({ baudRate: baud }); }
+  catch (error) { if (!canNotOpen(error)) throw error; await askHelperRelease(); await port.open({ baudRate: baud }); }
   const reader = port.readable!.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -92,7 +120,7 @@ export async function readLines(port: WebSerialPort, baud: number, onLine: (line
     }
   })();
   const encoder = new TextEncoder();
-  return {
+  const session: SerialSession = {
     send: async (line: string) => {
       if (!port.writable) throw new Error("이 포트는 보낼 수 없어요");
       const writer = port.writable.getWriter();
@@ -103,8 +131,11 @@ export async function readLines(port: WebSerialPort, baud: number, onLine: (line
       await reader.cancel().catch(() => {});
       reader.releaseLock();
       await port.close().catch(() => {});
+      if (held.get(port) === session.close) held.delete(port);
     }
   };
+  held.set(port, session.close);
+  return session;
 }
 
 export async function sha256Hex(data: Uint8Array): Promise<string> {
