@@ -19,6 +19,7 @@ import { attributionText, referenceMarkdown } from "./reference-build/core";
 import { generatedCredit } from "./shape3d";
 import { uploadsMarkdown } from "./uploads/markdown";
 import { bodyItems, wholeByShape } from "./body/plan";
+import { formatName, sizeOf, unchecked } from "./uploads/types";
 import { DOC_ITEM_ID, designDocMarkdown, hasDesignData } from "./design-doc";
 import { CONCEPT_ITEM_ID, conceptMarkdown } from "./concept";
 
@@ -28,7 +29,7 @@ export type WorkbenchItem = {
   /** 탭에 보일 짧은 이름. 파일명은 내려받을 때 프로젝트를 알아볼 수 있게 길지만,
       화면의 탭 줄에서는 프로젝트 이름이 탭마다 되풀이돼 정작 무슨 파일인지가 잘린다. */
   label: string;
-  kind: "design" | "concept" | "scope" | "reference" | "uploads" | "mockup" | "finish" | "product" | "assembly" | "housing" | "power" | "tests" | "qa" | "safety" | "contract" | "device" | "plan" | "circuit" | "cad" | "firmware" | "file" | "bom" | "tasks" | "record" | "code";
+  kind: "design" | "concept" | "scope" | "reference" | "uploads" | "files" | "mockup" | "finish" | "product" | "assembly" | "housing" | "power" | "tests" | "qa" | "safety" | "contract" | "device" | "plan" | "circuit" | "cad" | "firmware" | "file" | "bom" | "tasks" | "record" | "code";
   mimeType: string;
   content: string;
   /** 내려받을 때 서버가 만들어 내는 파일(출력용 STL). content에는 바뀜을 알아보는 원본만 든다 */
@@ -135,6 +136,8 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
   if (project.referenceBuild || generated.length) items.push({ id: "document:reference", filename: `${stem}-원작과출처.md`, kind: "reference", mimeType: "text/markdown; charset=utf-8", content: project.referenceBuild ? [referenceMarkdown(project), generatedPart].filter(Boolean).join("\n\n") : `# ${project.name} · 원작과 출처\n\n${generatedPart}` });
   // 사람이 올린 외형 파일. 올린 것이 없어도 형태나 하우징을 다루기 시작했으면 올릴 자리를 보여 준다
   if (project.uploads?.length || project.referenceBuild || project.productForm || project.housing) items.push({ id: "document:uploads", filename: `${stem}-외형파일.md`, kind: "uploads", mimeType: "text/markdown; charset=utf-8", content: uploadsMarkdown(project) });
+  // 달그락이 만들어 넘긴 파일(put_project_file)과 사람이 올린 외형 파일을 한자리에서 내려받는다 (app/hand-files-view.tsx)
+  if (project.uploads?.length) items.push({ id: "document:files", filename: `${stem}-파일.md`, kind: "files", mimeType: "text/markdown; charset=utf-8", content: `# ${project.name} · 파일\n\n${project.uploads.map((u) => `- ${u.name} · ${formatName(u)} · ${sizeOf(u.bytes)}${u.what ? ` · ${u.what}` : ""}${unchecked(u) ? " · 검사하지 않음" : ""}`).join("\n")}\n` });
   if (project.buildPlan) items.push(...[{ id: "document:plan", filename: `${stem}-설계도.html`, kind: "plan", mimeType: "text/html; charset=utf-8", content: planDocument(project.name, project.buildPlan, projectNumbers(project), stickerHtml(provisionalReasons(project))) }] as Draft[]);
   items.push(...(project.build?.artifacts ?? [])
     .filter(a => a.kind !== "cad" || (Boolean(workflow.circuitApprovedAt) && gateOpen && !wholeByShape(project)))
@@ -178,7 +181,7 @@ export function workbenchItems(project: LocalProject | null, opts: { files?: boo
 export type ItemGroup = "mine" | "design" | "made" | "log";
 export const ITEM_GROUP_LABEL: Record<ItemGroup, string> = { mine: "내가 보고 하는 것", design: "설계", made: "만든 파일", log: "기록" };
 const GROUP_OF: Record<string, ItemGroup> = {
-  bom: "mine", tasks: "mine", assembly: "mine", tests: "mine", qa: "mine", safety: "mine", uploads: "mine",
+  bom: "mine", tasks: "mine", assembly: "mine", tests: "mine", qa: "mine", safety: "mine", uploads: "mine", files: "mine",
   design: "design", concept: "design", scope: "design", plan: "design", product: "design", housing: "design", mockup: "design", finish: "design", circuit: "design", cad: "design", power: "design", contract: "design", reference: "design",
   record: "log"
 };

@@ -14,7 +14,7 @@ import { FORMAT_LABEL, hollowedBytes, hollowedIds, hollowedView, mm, needsScale,
 import type { GeneratedOrigin } from "../shape3d";
 
 // 외형 파일 올리기·지우기·부위 연결. 라우트(사람)와 도구(AI)가 같은 함수를 쓴다.
-// AI는 파일 내용을 올리지 못한다. 올리는 것은 사람이 화면에서 하고, AI는 요약(uploadView)만 읽는다.
+// 사람이 올리는 길은 addUpload, AI가 만든 파일을 넘기는 길은 hand.ts(put_project_file)다. AI는 요약(uploadView)만 읽는다.
 
 export const downloadUrl = uploadDownloadUrl;
 
@@ -26,7 +26,7 @@ export const uploadView = (projectId: string, u: ShapeUpload): ShapeUploadView =
 };
 
 /** 메시 검사에 쓸 이 프로젝트의 프린터 값. 모르는 값은 넣지 않는다(그 검사는 건너뛴다) */
-function processOf(project: LocalProject) {
+export function processOf(project: LocalProject) {
   const f = printerFacts(project);
   return { ...(f.bed ? { bedMm: f.bed } : {}), ...(f.nozzleMm != null ? { nozzleMm: f.nozzleMm } : {}), ...(f.layerHeightMm != null ? { layerHeightMm: f.layerHeightMm } : {}) };
 }
@@ -143,6 +143,7 @@ export async function reshapeUpload(project: LocalProject, uploadId: string, cha
   if (longestMm == null && !turn) throw new UploadError("바꿀 것을 골라 주세요.", 400);
   if (longestMm != null && (!Number.isFinite(longestMm) || longestMm < SCALE_RANGE.min || longestMm > SCALE_RANGE.max)) throw new UploadError(`가장 긴 변은 ${SCALE_RANGE.min}mm에서 ${SCALE_RANGE.max}mm 사이로 적어 주세요.`, 400);
   const { upload, bytes } = await readUpload(project, uploadId);
+  if (upload.format === "file") throw new UploadError("이 형식은 달그락이 크기를 맞추거나 돌릴 수 없어요.", 422);
   if (upload.format === "step") throw new UploadError("STEP은 달그락이 삼각형으로 읽지 못해서 크기를 맞추거나 돌릴 수 없어요. CAD에서 고쳐 STL로 내보내 올려 주세요.", 422);
   const before = analyzeUpload(upload.name, bytes);
   if (!before.mesh || !before.measure) throw new UploadError("이 파일은 치수를 재지 못해서 크기를 맞출 수 없어요.", 422);
@@ -192,6 +193,7 @@ export async function reshapeUpload(project: LocalProject, uploadId: string, cha
 /** 3D 미리보기용 이진 STL. 형식이 3MF여도 화면은 같은 것을 그린다. STEP은 그릴 수 없다 */
 export async function previewStl(project: LocalProject, uploadId: string): Promise<Uint8Array> {
   const { upload, bytes } = await readUpload(project, uploadId);
+  if (upload.format === "file") throw new UploadError("이 형식은 3D로 그리지 못해요. 내려받아 열어 주세요.", 422);
   if (upload.format === "step") throw new UploadError("STEP은 미리보기를 그리지 못해요. STL로 내보내 함께 올려 주세요.", 422);
   const analysis = analyzeUpload(upload.name, bytes);
   return meshToBinaryStl(analysis.mesh!);

@@ -2,7 +2,8 @@
 // 요약은 서버가 파일을 직접 읽어 잰 값이다. 읽지 못한 값은 null로 두고 "확인하지 못함"으로 보여 준다.
 // 이 파일은 화면(브라우저)도 읽으므로 node 모듈을 쓰지 않는다.
 
-export type UploadFormat = "stl" | "3mf" | "step";
+/** file = 달그락이 읽거나 검사하지 않고 그대로 보관만 하는 파일(PDF·DXF·SVG·zip·KiCad 등, 읽지 못한 메시도 여기) */
+export type UploadFormat = "stl" | "3mf" | "step" | "file";
 
 export type UploadFinding = { ruleId: string; severity: "info" | "warning" | "blocked"; message: string; evidence: string; fix?: string };
 
@@ -172,6 +173,14 @@ export type ShapeUpload = {
   hollowed?: UploadHollowed;
   /** 재지 못한 형식일 때 사람에게 보일 이유 */
   note?: string;
+  /** 달그락(AI)이 만들어 올린 파일이면 "ai" (put_project_file). 없으면 사람이 올린 것이다. AI는 자기가 올린 것만 바꾸거나 지운다 */
+  by?: "ai";
+  /** 무엇에 쓰는 파일인지 한 줄 (AI가 올릴 때 적는다) */
+  what?: string;
+  /** 같은 이름으로 바꿔 올린 횟수 + 1 */
+  version?: number;
+  /** GLB·OBJ를 STL로 바꿔 저장했을 때, 원래 파일을 그대로 보관한 자리의 id */
+  originalId?: string;
   /** 이 파일을 제작 파일로 쓰는 하우징 부위 id */
   regionId?: string;
   /** 원작 저장소의 어느 외형 파일을 받아 올린 것인지 (referenceBuild.shapeFiles의 id) */
@@ -198,7 +207,20 @@ export const hollowedView = ({ key: _key, halves, ...h }: UploadHollowed): Hollo
 export const hollowedIds = (h: UploadHollowed | undefined): string[] => h ? [h.id, ...(h.halves ?? []).map((x) => x.id)] : [];
 export const hollowedBytes = (h: UploadHollowed | undefined): number => h ? h.bytes + (h.halves ?? []).reduce((s, x) => s + x.bytes, 0) : 0;
 
-export const FORMAT_LABEL: Record<UploadFormat, string> = { stl: "STL", "3mf": "3MF", step: "STEP" };
+export const FORMAT_LABEL: Record<UploadFormat, string> = { stl: "STL", "3mf": "3MF", step: "STEP", file: "파일" };
+/** 화면·글에 보일 형식 이름. 보관만 하는 파일은 확장자로 말한다 */
+export const formatName = (u: Pick<ShapeUpload, "format" | "name">) => u.format === "file" ? (/\.([A-Za-z0-9_]+)$/.exec(u.name)?.[1] ?? "파일").toUpperCase() : FORMAT_LABEL[u.format];
+/** 보관만 하고 검사하지 않은 파일인가 */
+export const unchecked = (u: Pick<ShapeUpload, "format">) => u.format === "file";
+export const sizeOf = (bytes: number) => bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)}MB` : `${Math.max(1, Math.round(bytes / 1000))}KB`;
+
+/** 나눠 보내는 중이거나 주소로 받는 중인 파일. 다 오면 uploads로 옮기고 지운다 (lib/uploads/hand.ts) */
+export type PendingFile = {
+  id: string; name: string; key: string; expiresAt: string;
+  kind: "parts" | "address";
+  /** kind parts: 몇 조각인지, 온 조각의 저장 자리와 글자 수, 글인지 base64인지 */
+  of?: number; encoding?: "text" | "base64"; parts?: Record<string, { id: string; chars: number }>;
+};
 
 /** 올릴 수 있는 형식과 서버가 하는 일. 화면과 지침이 같은 글을 쓴다 */
 export const FORMAT_SUPPORT = [

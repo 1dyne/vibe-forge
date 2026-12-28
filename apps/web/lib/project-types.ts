@@ -177,8 +177,10 @@ export type LocalProject = {
   partScouts?: import("./part-scout").PartScout[];
   /** 공개된 원작을 그대로 만들 때: 원작에서 읽어 들여온 것(부품·배선·펌웨어 위치·외형 파일·라이선스)과 사람의 판단 기록. lib/reference-build */
   referenceBuild?: import("./reference-build/types").ReferenceBuild;
-  /** 사람이 올린 외형 파일(STL·3MF·STEP)의 요약. 내용은 따로 저장한다. lib/uploads */
+  /** 사람이 올린 외형 파일(STL·3MF·STEP)과 AI가 만들어 넘긴 파일(put_project_file)의 요약. 내용은 따로 저장한다. lib/uploads */
   uploads?: import("./uploads/types").ShapeUpload[];
+  /** AI가 나눠 보내는 중인 파일(put_project_file). 다 오거나 때가 지나면 지운다. lib/uploads/hand.ts */
+  filesPending?: import("./uploads/types").PendingFile[];
   /** 설계 받기 문. 새 프로젝트는 startedAt null로 태어나고 사람이 '설계 받기'를 눌러야 찬다. 이 필드가 없으면 문이 생기기 전 프로젝트라 이미 시작한 것으로 본다. analysis.ts */
   buildStart?: import("./analysis").BuildStart;
   buildPlan?: BuildPlan;
