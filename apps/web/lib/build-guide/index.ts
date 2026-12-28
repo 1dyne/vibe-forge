@@ -5,7 +5,7 @@ export { generateSteps, contextOf, josa, SAFETY_LINE } from "./steps";
 export { deriveSessions, outcomeOf, type SessionOptions } from "./sessions";
 export { stepDiagram, WIRE_HEX } from "./diagram";
 export { symptomsFor, reportStuck, resolveStuck, effectiveSteps, chiefText, askText, StuckError, type StuckInput, type ResolveInput } from "./stuck";
-export { deriveBuildGuide, serverSteps, ensureBuildGuide, checkReadiness, viewBuildGuide, guideBrief, guideBasis, guideStale, recordStep, planRepeat, tickStep, emptyState, testCasesFrom, GuideError, type BuildView, type CurrentView, type SessionView, type StepView } from "./guide";
+export { deriveBuildGuide, serverSteps, ensureBuildGuide, checkReadiness, viewBuildGuide, guideBrief, guideBasis, guideStale, recordStep, planRepeat, tickStep, tickSteps, emptyState, testCasesFrom, GuideError, type BuildView, type CurrentView, type SessionView, type StepView } from "./guide";
 export { stepTalks, talksFor, isTalkOf, type StepTalk } from "./step-talk";
 export { withCuts, cutRows, cutText, cutLength, cutColor, MEASURE_TIP, STRIP_MM, type WireCut, type CutRow, type CutList } from "./wire-cut";
 export { tieLines, tieText, planSolder, fitsHole, type StepJoin, type JoinHole } from "./solder-plan";

@@ -72,6 +72,8 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
       if (!left.current) { if (data.view) setView(data.view); if (data.project) projectRef.current?.(data.project); }
     });
   }, [url, load]);
+  // 체크한 것을 한 번에 확인한다. 적었으면 true. 못 적었으면 고른 것을 화면에 남겨 다시 누르게 한다
+  const check = useCallback(async (stepId: string, items: Array<{ key: string; on: boolean }>, finish: boolean): Promise<boolean> => { await line.current; return !!(await post({ action: "ticks", stepId, items, finish })).view; }, [post]);
   const plan = useCallback((stepId: string, today: number) => { void post({ action: "plan", stepId, today }); }, [post]);
   // 나중에 올릴게요: 끝난 것으로 적지 않는다. 코드가 필요한 단계는 '코드 올린 뒤에'로 남는다
   const later = useCallback((stepId: string) => { void post({ action: "skip", stepId, note: "나중에 올릴게요" }); }, [post]);
@@ -102,5 +104,5 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
     await deliver(data.stuck.chief, input.photo);
   }, [post, deliver]);
 
-  return { view, busy, error, reload: load, next, later, tick, plan, ask, waiting: waiting?.chief ?? null, stuck, unstuck, restore, way, names };
+  return { view, busy, error, reload: load, next, later, tick, check, plan, ask, waiting: waiting?.chief ?? null, stuck, unstuck, restore, way, names };
 }

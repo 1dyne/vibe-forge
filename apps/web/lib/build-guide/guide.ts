@@ -178,6 +178,17 @@ export function tickStep(record: BuildGuideRecord, stepId: string, key: string, 
   return { ...next, ticks, startedAt: next.startedAt ?? now, updatedAt: now };
 }
 
+/** 체크한 것을 한 번에 적는다. 하나라도 적을 수 없으면 아무것도 적지 않는다. finish면 할 것을 다 했을 때 그 단계도 끝낸다(다음을 또 누르지 않게) */
+export function tickSteps(record: BuildGuideRecord, stepId: string, items: Array<{ key: string; on: boolean }>, finish = false, now = new Date().toISOString()): GuideState {
+  let state = record.state;
+  for (const x of items) state = tickStep({ ...record, state }, stepId, x.key, x.on, now);
+  const target = finish && items.some((x) => x.on) ? effectiveSteps(record.guide, state).find((s) => s.id === stepId) : undefined; if (!target) return state;
+  const v = repeatView(target, state), all = v ? v.made > 0 && v.made >= v.until && !v.rested : !!target.turnOn?.every((x) => state.ticks?.[onKey(x.key)]);
+  // 멈춰 둔 단계는 끝내지 않는다. 체크한 것은 남는다
+  if (all) try { return recordStep({ ...record, state }, stepId, "done", "person", undefined, now); } catch (error) { if (!(error instanceof GuideError)) throw error; }
+  return state;
+}
+
 /** 되풀이 단계에서 오늘 몇 개를 더 만들지 정한다. 나머지는 끝난 것으로 적지 않는다 */
 export function planRepeat(record: BuildGuideRecord, stepId: string, today: number, now = new Date().toISOString()): GuideState {
   const target = record.guide.steps.find((s) => s.id === stepId), v = target && repeatView(target, record.state);

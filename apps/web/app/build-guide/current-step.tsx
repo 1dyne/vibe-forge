@@ -17,6 +17,7 @@ import { isFlashId } from "../../lib/build-guide/devices";
 import { KNOWN_KINDS } from "../../lib/build-guide/diagram";
 import { PrepareCuts, StepCuts } from "./cut-list";
 import { JoinTable, type OnTick } from "./join-table";
+import type { OnCheck } from "./check-off";
 import RepeatCard, { type OnPlan } from "./repeat-card";
 import { AskRow, TalkList, type LiveTalk } from "./step-talk";
 import type { StepTalk } from "../../lib/build-guide/step-talk";
@@ -63,7 +64,7 @@ function toTop(el: HTMLElement) {
 const lineKey = (project: string | undefined, step: string, review: boolean) => `build-line:${project ?? ""}:${review ? "review:" : ""}${step}`;
 const lastLineOf = (key: string, count: number): number => { try { const n = Number(sessionStorage.getItem(key)); return Number.isInteger(n) && n > 0 && n < count ? n : 0; } catch { return 0; } };
 
-export default function CurrentStep({ current, busy = false, error = null, onNext, onStuck, onAsk, onTick, onPlan, talk, onUnstuck, slot, slotFirst = false, ask, nextLabel, noNext = false, visual, review, foldPicture = false }: {
+export default function CurrentStep({ current, busy = false, error = null, onNext, onStuck, onAsk, onTick, onCheck, onPlan, talk, onUnstuck, slot, slotFirst = false, ask, nextLabel, noNext = false, visual, review, foldPicture = false }: {
   /** 그림을 접어 둔다: 볼 것이 글과 보드의 답인 단계 */ foldPicture?: boolean;
   current: CurrentView;
   busy?: boolean;
@@ -78,6 +79,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
   onStuck: (input: StuckInput) => void;
   /** 물어보기를 보낸다. 보냈으면 true(칸을 비운다) */ onAsk?: (input: AskInput) => Promise<boolean>;
   /** 묶음 안의 한 자리를 끝냈다고 표시한다 */ onTick?: OnTick;
+  /** 체크한 여러 대를 한 번에 확인한다 */ onCheck?: OnCheck;
   /** 되풀이 단계에서 오늘 만들 개수를 정한다 */ onPlan?: OnPlan;
   talk?: StepTalkView | null;
   /** 스스로 풀었다 */
@@ -164,8 +166,8 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
         {lines && lines.length > 1 && <div className={s.dots} aria-label={`${line + 1}/${lines.length}`}>{lines.map((_, i) => <i key={i} data-on={i === line} />)}{!review && line > 0 && <button type="button" className={s.lineBack} onClick={() => go(line - 1)}><IconRedo size={13} />앞 줄</button>}</div>}
       </div>
       {step.join && <JoinTable step={step} onTick={review ? undefined : onTick} />}
-      {step.turnOn && <TurnOnList stepId={step.id} places={step.turnOn} on={step.ticks?.on ?? []} onTick={review ? undefined : onTick} />}
-      {again && <RepeatCard step={step} busy={busy} onTick={review ? undefined : onTick} onPlan={review ? undefined : onPlan} picture={drawing} />}
+      {step.turnOn && <TurnOnList key={step.id} step={step} busy={busy} onCheck={review ? undefined : onCheck} />}
+      {again && <RepeatCard key={step.id} step={step} busy={busy} onCheck={review ? undefined : onCheck} onPlan={review ? undefined : onPlan} picture={drawing} />}
       {slotNow && <div className={s.slot}>{slot}</div>}
       {!again && !sameUpload && (foldPicture ? <details className={s.pictureFold}><summary>그림</summary>{drawing()}</details> : drawing())}
       <div className={s.body}>

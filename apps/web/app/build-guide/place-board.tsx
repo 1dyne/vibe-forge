@@ -1,9 +1,10 @@
 "use client";
 
 import type { CSSProperties } from "react";
+import type { StepView } from "../../lib/build-guide/guide";
 import type { BatchView, Mark, PlaceRow } from "../../lib/build-guide/place-board";
+import CheckOff, { type OnCheck } from "./check-off";
 import { IconCheck, IconCode, IconIron, IconPower, IconShield } from "./icons";
-import type { OnTick } from "./join-table";
 import s from "./places.module.css";
 
 // 어느 자리의 것을 만드는지, 자리마다 어디까지 됐는지.
@@ -35,7 +36,8 @@ export function PlaceBoard({ rows, openId, onOpen, onName }: { rows: PlaceRow[];
   </section>;
 }
 
-/** 모두 켜 보기: 한 대씩 켜졌는지 표시한다 */
-export function TurnOnList({ stepId, places, on, onTick }: { stepId: string; places: Array<{ key: string; label: string; no?: string }>; on: string[]; onTick?: OnTick }) {
-  return <ul className={s.turnOn} aria-label="켜진 것">{places.map((p) => { const key = `on:${p.key}`, lit = on.includes(key); return <li key={p.key}><button type="button" aria-pressed={lit} disabled={!onTick} onClick={() => onTick?.(stepId, key, !lit)}>{lit ? <IconCheck size={15} /> : <IconPower size={15} />}{p.label}<No no={p.no} /></button></li>; })}</ul>;
+/** 모두 켜 보기: 켜진 것을 체크하고 한 번에 확인한다. 연결을 봐야 하는 단계는 '다음'에서 따로 묻는다 */
+export function TurnOnList({ step, busy, onCheck }: { step: StepView; busy?: boolean; onCheck?: OnCheck }) {
+  const on = step.ticks?.on ?? [];
+  return <div className={s.turnOn}><CheckOff stepId={step.id} label="켜진 것" verb="켜짐" rows={step.turnOn!.map((p) => ({ key: `on:${p.key}`, label: p.label, no: p.no, done: on.includes(`on:${p.key}`) }))} busy={busy} finish={!step.live} onCheck={onCheck} /></div>;
 }

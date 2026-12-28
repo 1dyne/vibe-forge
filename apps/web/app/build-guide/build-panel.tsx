@@ -14,6 +14,7 @@ import type { GuideFinding } from "../../lib/build-guide/types";
 import { talksFor, type StepTalk } from "../../lib/build-guide/step-talk";
 import type { LiveTalk } from "./step-talk";
 import type { OnTick } from "./join-table";
+import type { OnCheck } from "./check-off";
 import type { OnPlan } from "./repeat-card";
 import CurrentStep, { type AskInput, type StuckInput } from "./current-step";
 import { IconCheck, IconIron, IconRedo, IconWarn, IconWire, IconWrench } from "./icons";
@@ -57,7 +58,7 @@ function Found({ findings, busy, onRestore }: { findings: GuideFinding[]; busy?:
   );
 }
 
-export default function BuildPanel({ view, busy, error, theme, onNext, onLater, onStuck, onAsk, onTick, onPlan, talks = [], live, waitingId, onTalk, onUnstuck, onSkipAll, onNames, onKeepNumbers, flash: flashCard, calibrate, uploadPending, uploaded: anyUploaded, onRestore, onWay, codeReady: ready, project, print, watch }: {
+export default function BuildPanel({ view, busy, error, theme, onNext, onLater, onStuck, onAsk, onTick, onCheck, onPlan, talks = [], live, waitingId, onTalk, onUnstuck, onSkipAll, onNames, onKeepNumbers, flash: flashCard, calibrate, uploadPending, uploaded: anyUploaded, onRestore, onWay, codeReady: ready, project, print, watch }: {
   /** 코드를 올린 뒤의 확인 단계에 놓는 '볼 것 + 보드의 답' */
   watch?: (device: { unitId?: string; instance?: string; label?: string }) => ReactNode;
   /** 잇는 방식을 고른다. 설계도의 연결 방식과 같은 값이다 */
@@ -78,6 +79,7 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
   codeReady?: boolean | ((unitId?: string) => boolean);
   onStuck: (input: StuckInput) => void;
   onTick?: OnTick;
+  /** 체크한 여러 대를 한 번에 확인한다 */ onCheck?: OnCheck;
   /** 되풀이 단계에서 오늘 만들 개수 */ onPlan?: OnPlan;
   /** 종류를 고르지 않고 물어보기 */ onAsk?: (input: AskInput) => Promise<boolean>;
   /** 단계에서 물은 것들과 그 답 */ talks?: StepTalk[]; /** 지금 흘러오는 답 */ live?: LiveTalk | null; /** 아직 못 보낸 물음 */ waitingId?: string | null; /** 대화를 연다 */ onTalk?: () => void;
@@ -147,7 +149,7 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
       {!reviewView && view.batch && <BatchHead batch={view.batch} listed={!!view.current?.step.repeat || !!view.current?.step.turnOn} />}
       {reviewView
         ? <CurrentStep current={reviewView} onNext={() => {}} onStuck={() => {}} visual={visualFor(reviewView.step.id)} review={{ onClose: () => setReviewId(null) }} />
-        : view.current && <CurrentStep current={atFlash && !linux && flash ? { ...view.current, step: forNow(view.current.step, !!codeReady, resumed) } : view.current} busy={busy} error={error} onNext={uploading && !resumed && onLater ? (id) => (asks ? setLater(id) : onLater(id)) : onNext} noNext={resumed} onStuck={onStuck} onAsk={onAsk} onTick={onTick} onPlan={onPlan} talk={{ talks: talksFor(talks, view.current.step.id, carried), live, waitingId, onTalk }} onUnstuck={onUnstuck} ask={later && onLater ? <div className={s.skipAsk} role="alertdialog" aria-label="나중에 올리기 확인"><p>{asks}</p><div><button type="button" className={`${s.btn} ${s.primary}`} onClick={() => setLater(null)}>지금 올릴게요</button><button type="button" className={s.btn} disabled={busy} onClick={() => { const id = later; setLater(null); onLater(id); }}>그래도 미루기</button></div></div> : null} slotFirst={(atFlash && !linux && !!flash) || !!answer} foldPicture={!!answer} slot={answer ?? (atFlash ? flash : view.current.step.id === "check:recalibrate" ? calibrate ?? null : view.current.step.kind === "print_start" ? print ?? null : null)} nextLabel={uploading && (onLater || uploadPending) ? "나중에 올릴게요" : undefined} visual={visualFor(view.current.step.id)} />}
+        : view.current && <CurrentStep current={atFlash && !linux && flash ? { ...view.current, step: forNow(view.current.step, !!codeReady, resumed) } : view.current} busy={busy} error={error} onNext={uploading && !resumed && onLater ? (id) => (asks ? setLater(id) : onLater(id)) : onNext} noNext={resumed} onStuck={onStuck} onAsk={onAsk} onTick={onTick} onCheck={onCheck} onPlan={onPlan} talk={{ talks: talksFor(talks, view.current.step.id, carried), live, waitingId, onTalk }} onUnstuck={onUnstuck} ask={later && onLater ? <div className={s.skipAsk} role="alertdialog" aria-label="나중에 올리기 확인"><p>{asks}</p><div><button type="button" className={`${s.btn} ${s.primary}`} onClick={() => setLater(null)}>지금 올릴게요</button><button type="button" className={s.btn} disabled={busy} onClick={() => { const id = later; setLater(null); onLater(id); }}>그래도 미루기</button></div></div> : null} slotFirst={(atFlash && !linux && !!flash) || !!answer} foldPicture={!!answer} slot={answer ?? (atFlash ? flash : view.current.step.id === "check:recalibrate" ? calibrate ?? null : view.current.step.kind === "print_start" ? print ?? null : null)} nextLabel={uploading && (onLater || uploadPending) ? "나중에 올릴게요" : undefined} visual={visualFor(view.current.step.id)} />}
       {view.finished && (uploadPending
         ? <><div className={s.done} data-pending="true" role="status"><IconWrench size={20} />코드 올리기 남음</div>{flash}</>
         : <div className={s.done} role="status"><IconCheck size={20} />조립 완료</div>)}

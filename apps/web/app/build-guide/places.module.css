@@ -26,9 +26,14 @@
 .mark[data-mark="done"] { background: #9dd2c8; border-color: #9dd2c8; color: #12332d; } .mark[data-mark="none"] { border-color: transparent; }
 .board .rename { min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--muted); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 
-.turnOn { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0 18px 14px; list-style: none; }
-.turnOn button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); }
-.turnOn button[aria-pressed="true"] { background: #9dd2c8; border-color: #9dd2c8; color: #14312c; } .turnOn button[aria-pressed="true"] .no { color: inherit; }
+.turnOn { padding: 0 18px 14px; }
+.check { display: grid; gap: 10px; } .check ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 14px; }
+.check li { display: flex; align-items: center; gap: 8px; padding: 0 12px; } .check li + li { border-top: 1px solid var(--line); }
+.check label { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; min-height: 48px; cursor: pointer; word-break: keep-all; } .check label span { font-weight: 700; } .check li[data-all] span { font-weight: 500; }
+.check input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: #2f7d70; cursor: pointer; } .check input:disabled { cursor: default; }
+.check em { display: inline-flex; flex: none; align-items: center; gap: 4px; font-size: 13px; font-style: normal; } .check li[data-done="true"] label span { opacity: .6; }
+.check .confirm { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; padding: 0 16px; border: 0; border-radius: 14px; background: #9dd2c8; color: #14312c; font: inherit; font-weight: 700; cursor: pointer; } .check .confirm:disabled { opacity: .45; cursor: default; }
+.check[data-safety="true"] .confirm { background: #fdf0d2; color: #6b4600; box-shadow: inset 0 0 0 1px #d99a1c; }
 
 .names { display: grid; gap: 8px; padding: 14px; } .names h3 { margin: 0; font-size: 16px; } .names p { font-size: 13px; color: var(--muted); } .names p[role="alert"] { color: var(--danger); }
 .names ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); }

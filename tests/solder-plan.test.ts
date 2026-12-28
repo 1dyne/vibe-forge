@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askText, cutRows, deriveBuildGuide, emptyState, ensureBuildGuide, fitsHole, planRepeat, recordStep, tickStep, tieLines, viewBuildGuide } from "../apps/web/lib/build-guide";
+import { askText, cutRows, deriveBuildGuide, emptyState, ensureBuildGuide, fitsHole, planRepeat, recordStep, tickStep, tickSteps, tieLines, viewBuildGuide } from "../apps/web/lib/build-guide";
 import { demoBandProject } from "../apps/web/lib/build-guide/demo";
 import { baseId } from "../apps/web/lib/build-guide/devices";
 import { groupScene } from "../apps/web/lib/build-guide/device-scene";
@@ -158,6 +158,20 @@ describe("같은 작업 되풀이", () => {
     expect(() => tickStep(r, CELL, "made:pod#3", true)).toThrow(/3번/); expect(ready(p).current!.step.again!.made).toBe(1);
     r.state = tickStep(r, CARD, "safe:pod#2", false, T); expect(ready(p).current!.step.again!.units[0]).toMatchObject({ safe: false, made: false });
     expect(() => recordStep(r, CARD, "done", "agent")).toThrow(/3개가 남았어요/); expect(() => recordStep(r, CARD, "skipped", "person")).toThrow();
+  });
+  it("체크한 것을 한 번에 확인한다: 다 했으면 단계도 끝나고, 하나라도 못 적으면 아무것도 적지 않는다", () => {
+    const p = pods(4), r = upToCard(p), pick = (work: string, ...n: number[]) => n.map((i) => ({ key: `${work}:pod#${i}`, on: true }));
+    // 납땜만 체크해서는 안전 테스트를 한 것이 되지 않고, 단계도 끝나지 않는다
+    r.state = tickSteps(r, CARD, pick("sold", 2, 3, 4), true, T); const card = ready(p).current!.step; expect(card.id).toBe(CARD); expect(card.again!.units.map((u) => [u.sold, u.safe])).toEqual([[true, false], [true, false], [true, false]]);
+    r.state = tickSteps(r, CARD, pick("safe", 2, 3), true, T); expect(r.state.results[CARD]).toBeUndefined();
+    const before = r.state; expect(() => tickSteps(r, CELL, pick("made", 2, 4), true, T)).toThrow(/안전 테스트를 먼저/); expect(r.state).toBe(before); expect(r.state.ticks?.["made:pod#2"]).toBeUndefined();
+    r.state = tickSteps(r, CARD, pick("safe", 4), true, T); expect(r.state.results[CARD]).toMatchObject({ status: "done", by: "person" }); expect(ready(p).current!.step.id).toBe("flash@pod#2");
+    // finish가 없으면 표시만 하고, 되돌리기만 한 확인도 단계를 끝내지 않는다
+    r.state = tickSteps(r, CELL, pick("made", 2, 3, 4), false, T); expect(r.state.results[CELL]).toBeUndefined(); r.state = tickSteps(r, CELL, [{ key: "made:pod#3", on: false }], true, T); expect(r.state.results[CELL]).toBeUndefined(); expect(r.state.ticks?.["made:pod#3"]).toBe("");
+  });
+  it("오늘 정한 만큼 확인하면 거기서 쉬고, 나머지는 끝난 것이 아니다", () => {
+    const p = pods(4), r = upToCard(p); r.state = planRepeat(r, CARD, 2, T); r.state = tickSteps(r, CARD, [2, 3].map((i) => ({ key: `safe:pod#${i}`, on: true })), true, T);
+    expect(r.state.results[CARD]).toBeUndefined(); expect(ready(p).current!.step.id).toBe("flash@pod#2");
   });
   it("오늘은 몇 개만: 그만큼 하면 다른 일로 가고, 나머지는 끝난 것이 아니라 뒤에 다시 나온다", () => {
     const p = pods(4), r = upToCard(p); r.state = planRepeat(r, CARD, 1, T); expect(ready(p).current!.step.again!.until).toBe(1);
