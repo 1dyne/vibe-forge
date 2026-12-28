@@ -30,18 +30,20 @@ import path from "node:path";
 // 사용자 사이에 나누는 캐시는 이미지에 미리 만들어 둔 코어(core.a)뿐이고 읽기 전용이다.
 
 export type Isolation = "namespace" | "uid" | "none";
-export type RunRequest = { fqbn: string; sketchName: string; files: Array<{ name: string; content: string }>; onStatus?: (text: string) => void; /** 동시에 도는 일의 자리 번호(0부터). uid 수준에서 일마다 다른 계정을 고르는 데 쓴다 */ slot?: number };
+export type RunRequest = { fqbn: string; sketchName: string; files: Array<{ name: string; content: string }>; onStatus?: (text: string) => void; /** 동시에 도는 일의 자리 번호(0부터). uid 수준에서 일마다 다른 계정을 고르는 데 쓴다 */ slot?: number; /** 이 일이 띄울 컴파일러 수. 비우면 환경의 값(CODE_COMPILE_JOBS) */ jobs?: number };
 export type RunResult = {
   ok: boolean; log: string; files: Array<{ name: string; data: Uint8Array }>; timedOut?: boolean; isolation: Isolation | "test";
   /** 컴파일을 해 보지도 못했을 때(컴파일 서버가 바쁘거나 꺼짐). 코드의 잘못이 아니다 */
   unavailable?: "busy" | "down";
+  /** 이 일에서 코어를 새로 컴파일했다(미리 만들어 둔 코어를 못 썼다). 느린 까닭을 기록에서 가려내는 데 쓴다 */
+  coreBuilt?: boolean;
 };
 export type CompileRunner = (request: RunRequest) => Promise<RunResult>;
 
 const int = (name: string, fallback: number, min = 1) => { const raw = process.env[name]; const value = raw === undefined || raw.trim() === "" ? fallback : Number(raw); return Number.isFinite(value) && value >= min ? Math.floor(value) : fallback; };
 
 export const compileLimits = () => ({
-  timeoutMs: int("CODE_COMPILE_TIMEOUT_SECONDS", 180) * 1000,
+  timeoutMs: int("CODE_COMPILE_TIMEOUT_SECONDS", 240) * 1000,
   memoryBytes: int("CODE_COMPILE_MEMORY_MB", 4096) * 1024 * 1024,
   /** 컴파일러가 만드는 파일 하나의 크기 상한 */
   fileBytes: int("CODE_COMPILE_FILE_MB", 64) * 1024 * 1024,
@@ -188,8 +190,9 @@ function becomeArgs(user: JobUser | null, become: "setpriv" | "sudo"): { command
 }
 
 /** 가두는 수준에 맞는 명령 줄. 테스트가 모양을 확인할 수 있게 따로 둔다 */
-export function sandboxCommand(isolation: Isolation, dirs: { tool: string; job: string }, fqbn: string, sketchName: string, as: { user?: JobUser | null; become?: "setpriv" | "sudo" } = {}): { command: string; args: string[]; env: Record<string, string> } {
+export function sandboxCommand(isolation: Isolation, dirs: { tool: string; job: string }, fqbn: string, sketchName: string, as: { user?: JobUser | null; become?: "setpriv" | "sudo"; jobs?: number } = {}): { command: string; args: string[]; env: Record<string, string> } {
   const limits = compileLimits();
+  const jobs = as.jobs ?? limits.jobs;
   const inside = isolation === "namespace";
   const tool = dirs.tool;
   const work = inside ? "/work" : path.join(dirs.job, "work");
@@ -202,7 +205,7 @@ export function sandboxCommand(isolation: Isolation, dirs: { tool: string; job: 
   ];
   const run = [
     "prlimit", `--as=${limits.memoryBytes}`, `--fsize=${limits.fileBytes}`, `--cpu=${Math.ceil(limits.timeoutMs / 1000) * 4}`, "--core=0", "--",
-    `${tool}/bin/arduino-cli`, "compile", "--fqbn", fqbn, ...(limits.jobs > 0 ? ["--jobs", String(limits.jobs)] : []), "--no-color", "--warnings", "default", `${work}/sketch/${sketchName}`
+    `${tool}/bin/arduino-cli`, "compile", "--fqbn", fqbn, ...(jobs > 0 ? ["--jobs", String(jobs)] : []), "--no-color", "--warnings", "default", `${work}/sketch/${sketchName}`
   ];
   // 서버의 환경 변수는 하나도 넘기지 않는다. 바깥 명령(unshare·setpriv·sudo)에도 PATH만 준다.
   const env = { ...OUTER_ENV };
@@ -284,7 +287,7 @@ export async function runSandboxed(request: RunRequest): Promise<RunResult> {
         await walk(job, async (full) => { await chown(full, uid, gid); });
       }
     }
-    const { command, args, env } = sandboxCommand(isolation, { tool: toolchainDir(), job }, request.fqbn, request.sketchName, { user, become });
+    const { command, args, env } = sandboxCommand(isolation, { tool: toolchainDir(), job }, request.fqbn, request.sketchName, { user, become, jobs: request.jobs });
     request.onStatus?.("코드를 보드가 알아듣는 형태로 바꾸고 있어요.");
     let log = "";
     let timedOut = false;
@@ -301,7 +304,9 @@ export async function runSandboxed(request: RunRequest): Promise<RunResult> {
     // 가둔 안의 경로를 사람이 보는 이름으로 바꾼다
     log = log.split(`${isolation === "namespace" ? "/work" : work}/sketch/${request.sketchName}/`).join("").split(job).join("").slice(0, limits.logChars);
     if (timedOut) return { ok: false, log: `${log}\n시간 상한(${Math.round(limits.timeoutMs / 1000)}초)을 넘어 멈췄어요.`, files: [], timedOut: true, isolation };
-    if (code !== 0) return { ok: false, log, files: [], isolation };
+    // 새로 만든 코어는 그 일의 캐시에 남는다. 미리 만들어 둔 것을 썼으면 비어 있다
+    const coreBuilt = (await listDirs(path.join(work, "cache", "cores")).catch(() => [])).length > 0;
+    if (code !== 0) return { ok: false, log, files: [], isolation, coreBuilt };
     // 결과는 그 일의 캐시 폴더(cache/sketches/<지문>/)에 생긴다
     const built = path.join(work, "cache", "sketches");
     const files: RunResult["files"] = [];
@@ -317,7 +322,7 @@ export async function runSandboxed(request: RunRequest): Promise<RunResult> {
         files.push({ name, data: new Uint8Array(await readFile(full)) });
       }
     }
-    return { ok: files.length > 0, log: files.length ? log : `${log}\n결과 파일을 찾지 못했어요.`, files, isolation };
+    return { ok: files.length > 0, log: files.length ? log : `${log}\n결과 파일을 찾지 못했어요.`, files, isolation, coreBuilt };
   } finally {
     if (user) {
       // 그 계정으로 남은 프로세스를 모두 죽이고(다음 일의 파일을 엿보지 못하게), 그 계정이 만든 파일을 지운다

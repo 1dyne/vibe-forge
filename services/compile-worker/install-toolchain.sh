@@ -33,7 +33,8 @@ export ARDUINO_DIRECTORIES_DATA="$TC/data" ARDUINO_DIRECTORIES_USER="$TC/user" A
 CLI="$TC/bin/arduino-cli"
 URLS=""
 for chip in $WANT; do case "$chip" in
-  esp32) URLS="$URLS https://espressif.github.io/arduino-esp32/package_esp32_index.json" ;;
+  # 색인 주소가 막힌 곳에서는 ESP32_INDEX_URL로 같은 파일의 다른 주소(또는 file://)를 줄 수 있다
+  esp32) URLS="$URLS ${ESP32_INDEX_URL:-https://espressif.github.io/arduino-esp32/package_esp32_index.json}" ;;
   # GitHub 릴리스 주소는 arduino-cli가 받다가 404로 끊길 때가 있다. curl로 여러 번 시도해 받아 두고 그 파일을 가리킨다
   rp2040) curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o "$TC/data/package_rp2040_index.json" \
       "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json"

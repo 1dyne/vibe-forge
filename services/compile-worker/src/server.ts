@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import http from "node:http";
+import { availableParallelism } from "node:os";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { compileLimits, compilerErrorLines, probeSandbox, requestProblem, runSandboxed, type RunRequest, type RunResult, type SandboxStatus } from "./sandbox.ts";
 
@@ -29,6 +30,8 @@ export type WorkerConfig = {
   /** 소스 전체 크기 상한 */
   maxSourceBytes: number;
   maxFiles: number;
+  /** 혼자 돌 때 컴파일 하나가 띄우는 컴파일러 수. 비우면 늘 CODE_COMPILE_JOBS만큼 */
+  soloJobs?: number;
   /** 테스트용: 컴파일러와 상태 시험을 바꿔 끼운다 */
   runner?: (request: RunRequest) => Promise<RunResult>;
   probe?: () => Promise<SandboxStatus>;
@@ -45,7 +48,10 @@ export function configFromEnv(): WorkerConfig {
     queueWaitMs: int("COMPILE_WORKER_QUEUE_WAIT_SECONDS", 90) * 1000,
     maxBodyBytes: int("COMPILE_WORKER_MAX_BODY_KB", 1500) * 1024,
     maxSourceBytes: int("COMPILE_WORKER_MAX_SOURCE_KB", 600) * 1024,
-    maxFiles: int("COMPILE_WORKER_MAX_FILES", 200)
+    maxFiles: int("COMPILE_WORKER_MAX_FILES", 200),
+    // 코어는 미리 만들어 두지만 라이브러리(WiFi 등)와 스케치는 일마다 새로 컴파일한다. ESP32에서는 그것이 몇 분이라,
+    // 함께 도는 일이 없으면 CPU를 넷까지 다 쓴다. 운영자가 CODE_COMPILE_JOBS를 정했으면 그 값을 지킨다
+    ...(process.env.CODE_COMPILE_JOBS ? {} : { soloJobs: Math.max(2, Math.min(4, availableParallelism())) })
   };
 }
 
@@ -152,14 +158,15 @@ export function createWorker(config: WorkerConfig) {
     }
     const startedAt = Date.now();
     let result: RunResult;
-    try { result = await run({ fqbn, sketchName, files, slot }); }
+    const alone = active === 1 && !queue.length && config.soloJobs;
+    try { result = await run({ fqbn, sketchName, files, slot, ...(alone ? { jobs: config.soloJobs } : {}) }); }
     catch (error) { result = { ok: false, log: `컴파일러를 돌리지 못했어요: ${error instanceof Error ? error.message : "알 수 없는 오류"}`, files: [], isolation: "none" }; }
     finally { release(slot); }
     if (result.ok) counts.done += 1; else counts.failed += 1;
     const limits = compileLimits();
     const log = result.log.slice(0, limits.logChars);
     // 누구의 무슨 코드인지는 남기지 않는다. 보드·걸린 시간·결과만 적는다
-    console.log(JSON.stringify({ at: new Date().toISOString(), event: "compile", fqbn, ok: result.ok, timedOut: result.timedOut === true, ms: Date.now() - startedAt, waitedMs: startedAt - queuedAt, files: files.length, isolation: result.isolation }));
+    console.log(JSON.stringify({ at: new Date().toISOString(), event: "compile", fqbn, ok: result.ok, timedOut: result.timedOut === true, ms: Date.now() - startedAt, waitedMs: startedAt - queuedAt, files: files.length, jobs: alone ? config.soloJobs : limits.jobs, ...(result.coreBuilt === undefined ? {} : { coreBuilt: result.coreBuilt }), isolation: result.isolation }));
     send(response, 200, {
       ok: result.ok, log, logTruncated: result.log.length >= limits.logChars, errors: result.ok ? [] : compilerErrorLines(log),
       files: result.ok ? result.files.map((f) => ({ name: f.name, base64: Buffer.from(f.data).toString("base64") })) : [],
