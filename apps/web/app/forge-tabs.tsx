@@ -100,8 +100,8 @@ function NotYet({ project, tab, onTab }: { project: LocalProject; tab: Exclude<T
 }
 
 /** 달그락이 사람에게 넘긴 질문·부탁(작업 카드의 내 차례). 방을 돌아다니지 않고 여기서 답한다. 여러 장이면 한 장씩 쌓인다 */
-export function AskCard({ project, busy, onBoard }: { project: LocalProject; busy: boolean; onBoard: (body: Record<string, unknown>) => Promise<unknown> | void }) {
-  const cards = viewBoard(boardOf(project)).cards.filter((c) => c.active && c.turn === "person");
+export function AskCard({ project, busy, onBoard, only }: { /** 이 카드만 보인다 (준비하기: 살 것이 달라지는 전원 끄는 법) */ only?: string; project: LocalProject; busy: boolean; onBoard: (body: Record<string, unknown>) => Promise<unknown> | void }) {
+  const cards = viewBoard(boardOf(project)).cards.filter((c) => c.active && c.turn === "person" && (!only || c.id === only));
   if (!cards.length) return null;
   return <>{cards.map((card) => <section key={card.id} className="tab-card ask-card" aria-label={card.title} data-call={`ask:${card.id}`}><header><IconStuck size={18} /><b>{card.title}</b></header>{card.ask && <p>{card.ask}</p>}<CardPrompt card={card} busy={busy} onAnswer={(body) => onBoard({ action: "answer", ...body })} /></section>)}</>;
 }

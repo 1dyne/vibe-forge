@@ -29,6 +29,7 @@ import { troubleLine, tryLine, whenIt } from "./say";
 import { fastenersOf, jumperKinds } from "./fasteners";
 import { bodyShape, halvesOf, madeHere, printPieces, usbOpening } from "../housing-body";
 import { hasGroup } from "./wire-stage";
+import { switchNotes } from "./switch-notes";
 import type { BodyView, LooseLead, BreadWire, ComputerRole, GuideConnection, GuidePin, GuideStep, OwnStep, PrintJob, SafetyDomain, StepCheck, WireColor } from "./types";
 
 // 회로 기록과 하우징 계획에서 '처음 하는 사람이 따라 할 수 있는 단계'를 만든다.
@@ -1492,7 +1493,7 @@ export function useOrderProblems(steps: GuideStep[], wearable: boolean): Array<{
 }
 
 export function generateSteps(project: P, jobs: PrintJob[], printWhere: "makerspace" | "home" | "service" | "none", practice = false): GeneratedSteps {
-  return batteryPads(project, stepsOf(project, jobs, printWhere, practice));
+  return switchNotes(project as LocalProject, batteryPads(project, stepsOf(project, jobs, printWhere, practice)));
 }
 /** 전지 자리가 보드 뒷면에 있는 보드(부품 카드의 backPads): 앞면에서 찾지 않게 글에 뒷면이라고 적고, 극성을 BAT+ · BAT−로 부른다. 장치가 여럿이면 두 번 지나가도 한 번만 적힌다 */
 function batteryPads(project: P, made: GeneratedSteps): GeneratedSteps {

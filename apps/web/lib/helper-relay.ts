@@ -49,6 +49,8 @@ export type HelperJob = {
   background?: true;
   /** 맡긴 작업 카드 */
   card?: { id: string; title: string };
+  /** 이 턴에서 담당에게 넘긴 일: 담당 → 카드 (lib/handoff.ts) */
+  handed?: Partial<Record<string, string>>;
   /** 맡긴 일이 report_progress로 알린 지금 하는 일. 대장의 진행 표시(liveStatus)를 덮지 않게 여기 둔다 */
   doing?: string;
   /** 대화에 적힌 그 말의 id. 답을 그 말 바로 아래에 남긴다(사이에 다른 말을 보냈어도 순서가 바뀌지 않게) */
@@ -585,13 +587,13 @@ export function activeTurns(userId: string): Array<{ projectId: string | null; c
  * 지금 도는(또는 줄에서 기다리는) 사람의 말들. 어느 기기에서 열어도 그 답에 이어 붙을 수 있게 일의 id와 물은 말을 준다.
  * 맡긴 일(달그락들이 뒤에서 하는 것)은 대화가 아니므로 behind에 따로 준다: 무엇을 언제부터 하는지만 보인다.
  */
-export function openTurns(userId: string): { turns: Array<{ id: string; projectId: string | null; channel: string; askId: string | null; text: string; startedAt: number }>; behind: Array<{ projectId: string | null; room: string; title: string | null; since: number | null }> } {
+export function openTurns(userId: string): { turns: Array<{ id: string; projectId: string | null; channel: string; askId: string | null; text: string; startedAt: number }>; behind: Array<{ id: string; projectId: string | null; room: string; title: string | null; cardId: string | null; doing: string | null; since: number | null }> } {
   sweep();
   const mine = [...state.jobs.values()].filter((job) => job.userId === userId && !job.finished && !job.shape3d);
   return {
     turns: mine.filter((job) => !job.background && job.channel !== "jo").map((job) => ({ id: job.id, projectId: job.projectId, channel: job.channel, askId: job.askId ?? null, text: job.text.slice(0, 4000), startedAt: job.createdAt })),
     // 답을 이미 대화에 남긴 일은 끝난 것이다(마침 표시는 그 바로 뒤에 붙는다)
-    behind: mine.filter((job) => job.background && !job.saved && (job.claimedAt == null || held(job))).map((job) => ({ projectId: job.projectId, room: job.channel === "main" ? "chief" : job.channel, title: job.card?.title ?? null, since: job.claimedAt }))
+    behind: mine.filter((job) => job.background && !job.saved && (job.claimedAt == null || held(job))).map((job) => ({ id: job.id, projectId: job.projectId, room: job.channel === "main" ? "chief" : job.channel, title: job.card?.title ?? null, cardId: job.card?.id ?? null, doing: job.doing ?? null, since: job.claimedAt }))
   };
 }
 

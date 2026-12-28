@@ -40,7 +40,8 @@ export function liveRooms(project: (Pick<LocalProject, "id" | "liveStatus"> & { 
   return [...out];
 }
 
-export type BehindTurn = { projectId: string | null; room: string; title: string | null; since: number | null };
+/** 연결 앱이 뒤에서 하는 일. id로 그 말을 이어 받아 볼 수 있다(/api/helper/jobs/<id>) */
+export type BehindTurn = { id: string; projectId: string | null; room: string; title: string | null; cardId?: string | null; doing?: string | null; since: number | null };
 const PART: Record<string, string> = { hw: "HW", hwlead: "HW", sw: "SW", me: "ME", id: "ID", chief: "대장" };
 /** 뒤에서 하는 일의 이름. 짧은 명사로: 펌웨어 · 앱 · HW */
 export const behindName = (turn: Pick<BehindTurn, "room" | "title">): string =>
