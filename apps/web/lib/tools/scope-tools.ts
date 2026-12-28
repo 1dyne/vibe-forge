@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { MAX_COMPONENTS, MAX_NETS } from "../limits";
 import { mutateProject } from "../local-project-store";
 import type { LocalProject } from "../project-types";
 import { kit, projectIdSchema, ToolError, type ToolDefinition } from "../tool-kit";
@@ -84,13 +85,13 @@ const ReferenceInput = z.object({
   title: z.string().trim().min(1).max(120),
   kind: z.enum(["repo", "tutorial", "video", "project", "datasheet", "other"]),
   mode: z.enum(["as_is", "modify", "undecided"]).optional(),
-  changes: z.string().trim().max(600).optional(),
+  changes: z.string().trim().max(2000).optional(),
   images: z.array(z.object({ url: z.string().trim().url().max(600), caption: z.string().trim().max(80).optional() }).strict()).max(MAX_REFERENCE_IMAGES).optional(),
   license: z.string().trim().max(60).nullable(),
   author: z.string().trim().max(80).nullable(),
-  parts: z.array(z.string().trim().min(1).max(100)).max(40).default([]),
-  connections: z.array(z.string().trim().min(1).max(160)).max(40).default([]),
-  summary: z.string().trim().max(800).default(""),
+  parts: z.array(z.string().trim().min(1).max(200)).max(MAX_COMPONENTS * 2).default([]),
+  connections: z.array(z.string().trim().min(1).max(240)).max(MAX_NETS * 2).default([]),
+  summary: z.string().trim().max(2000).default(""),
   readStatus: z.enum(["read", "pasted", "not_read"])
 }).strict();
 
@@ -213,10 +214,10 @@ export const tools: ToolDefinition[] = [
       changes: { type: "string", description: "바꿀 부분 (modify일 때)" },
       license: { type: ["string", "null"], description: "원문에 적힌 라이선스 그대로 (MIT, CC-BY-SA 4.0 등). 모르면 null" },
       author: { type: ["string", "null"], description: "원작자. 모르면 null" },
-      parts: { type: "array", maxItems: 40, items: { type: "string" }, description: "원문의 부품 목록" },
-      connections: { type: "array", maxItems: 40, items: { type: "string" }, description: "원문의 연결 (예: HX711 DT → D2)" },
+      parts: { type: "array", maxItems: MAX_COMPONENTS * 2, items: { type: "string" }, description: "원문의 부품 목록" },
+      connections: { type: "array", maxItems: MAX_NETS * 2, items: { type: "string" }, description: "원문의 연결 (예: HX711 DT → D2)" },
       summary: { type: "string", description: "무엇을 하는 프로젝트인지 2~3문장" },
-      images: { type: "array", maxItems: 4, description: "원문에 실제로 있는 사진(완성품 실물·화면·케이스)의 주소. 사람이 글 대신 생김새를 바로 보고 고를 수 있게 화면에 사진으로 띄운다. 생김새·디자인을 참고하는 링크라면 원문을 읽을 때 꼭 함께 남긴다. 읽은 페이지에서 본 https 이미지 파일 주소만(예: README의 사진 주소). 지어내거나 짐작한 주소는 넣지 않는다. 생략하면 전에 남긴 사진을 그대로 둔다", items: { type: "object", additionalProperties: false, required: ["url"], properties: { url: { type: "string", description: "이미지 파일의 https 주소" }, caption: { type: "string", description: "무엇이 찍힌 사진인지 짧게" } } } },
+      images: { type: "array", maxItems: MAX_REFERENCE_IMAGES, description: "원문에 실제로 있는 사진(완성품 실물·화면·케이스)의 주소. 사람이 글 대신 생김새를 바로 보고 고를 수 있게 화면에 사진으로 띄운다. 생김새·디자인을 참고하는 링크라면 원문을 읽을 때 꼭 함께 남긴다. 읽은 페이지에서 본 https 이미지 파일 주소만(예: README의 사진 주소). 지어내거나 짐작한 주소는 넣지 않는다. 생략하면 전에 남긴 사진을 그대로 둔다", items: { type: "object", additionalProperties: false, required: ["url"], properties: { url: { type: "string", description: "이미지 파일의 https 주소" }, caption: { type: "string", description: "무엇이 찍힌 사진인지 짧게" } } } },
       readStatus: { type: "string", enum: ["read", "pasted", "not_read"] }
     } },
     run: async (input, context) => {

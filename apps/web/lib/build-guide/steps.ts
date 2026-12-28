@@ -352,7 +352,7 @@ function powerOnCheck(project: P, components: CircuitComponent[], guards: string
   const { partName, isBoard } = namer(components);
   const board = components.find((c) => isBoard(c.ref));
   const jack = components.find((c) => plainPartName(c, null) === "전원 잭");
-  const source = project.power?.source.kind === "battery" ? "전지" : project.power?.source.kind === "adapter" ? "어댑터" : "USB";
+  const source = project.power?.source.kind === "battery" ? "전지" : project.power?.source.kind === "adapter" ? "어댑터" : project.power && project.power.source.kind !== "usb" ? "전원" : "USB";
   // 화면이 든 보드는 켜져도 따로 켜지는 불이 없고, 코드를 넣기 전의 화면은 받은 그대로라 무엇이 보일지 모른다
   const screened = !!board && /m5stick|m5stack core/i.test(board.valueOrModel);
   const expect = screened ? "뜨거운 부품이 없어요. 코드를 넣기 전이라 화면에 무엇이 떠도, 아무것도 안 떠도 괜찮아요." : "보드 불이 켜지고, 뜨거운 부품이 없어요.";

@@ -1,3 +1,4 @@
+import { powerKindLabel } from "./power";
 import { makeZip } from "./code-space/zip";
 import { currentSafety } from "./safety";
 import { findCard, type PartCard } from "./parts/catalog";
@@ -41,7 +42,6 @@ export type PcbPackage = {
 
 const BASIS: Record<string, string> = { card_typical: "부품 자료의 보통 값", card_max: "부품 자료의 최대 값", datasheet: "데이터시트", measured: "잰 값", assumed: "어림" };
 const ROLE: Record<string, string> = { digital_input: "켜짐·꺼짐 읽기", analog_input: "세기 읽기", digital_output: "켜고 끄기", pwm_output: "세기 조절", servo: "서보" };
-const SOURCE: Record<string, string> = { usb: "USB", battery: "전지", adapter: "어댑터" };
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const uniq = <T,>(list: T[]) => [...new Set(list)];
 
@@ -131,7 +131,7 @@ export function pcbPackage(project: LocalProject): PcbPackage | null {
     links: linksOf(bp).map((l) => ({ from: l.from, to: l.to, kind: l.kind, note: l.note })),
     parts, nets,
     power: p ? {
-      source: `${SOURCE[p.source.kind]}${p.source.part ? ` · ${p.source.part}` : ""} · ${p.source.voltage}V${p.source.capacityMah ? ` · ${p.source.capacityMah}mAh` : ""}${p.source.maxCurrentMa ? ` · 최대 ${p.source.maxCurrentMa}mA` : ""}`,
+      source: `${powerKindLabel(p.source.kind)}${p.source.part ? ` · ${p.source.part}` : ""} · ${p.source.voltage}V${p.source.capacityMah ? ` · ${p.source.capacityMah}mAh` : ""}${p.source.maxCurrentMa ? ` · 최대 ${p.source.maxCurrentMa}mA` : ""}`,
       averageMa: p.result.avgCurrentMa, peakMa: p.result.peakCurrentMa, hours: p.result.hours, estimated: p.result.estimated,
       rails: (p.rails ?? []).map((r) => ({ name: r.name, voltage: r.voltage, from: r.from === "source" ? "전원에서 바로" : r.from, peakMa: p.result.rails?.find((x) => x.name === r.name)?.peakMa ?? null })),
       loads: p.modes.flatMap((m) => m.loads.map((l) => ({ mode: m.name, dutyPct: m.dutyPct, ref: l.ref, currentMa: l.currentMa, basis: BASIS[l.basis] ?? l.basis }))),

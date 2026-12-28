@@ -487,7 +487,7 @@ export type HousingChoice = { options: HousingOption[]; order: HousingPath[]; re
 // 전원·배터리 수명 (명세서 2차 v0.1 §7). result는 서버가 다시 계산한다.
 export type PowerLoad = { ref: string; currentMa: number; basis: "card_typical" | "card_max" | "datasheet" | "measured" | "assumed" };
 export type PowerBudget = {
-  source: { kind: "usb" | "battery" | "adapter"; part?: string; capacityMah?: number | null; voltage: number;
+  source: { /** usb·battery·adapter. 다른 전원(태양광 등)은 적힌 이름 그대로 */ kind: string; part?: string; capacityMah?: number | null; voltage: number;
     /** 전원이 줄 수 있는 최대 전류 mA (충전기·어댑터 표기, 전지 방전 한계). 설계 검사의 전원 전류 합계에 쓴다 */ maxCurrentMa?: number | null;
     /** 전지를 몇 셀 직렬로 이었는지 (2셀 7.4V 팩이면 2). 2 이상이면 서버가 전용 충전기 안전 항목을 붙인다 */ cells?: number };
   /** 전원이 여러 갈래일 때(모터용 7.4V + 컴퓨터용 5V): 갈래마다 전압, 어디서 만드는지, 그 갈래에 물린 부품. 있으면 전지 쪽 전류를 갈래 전압으로 환산해 계산한다 */

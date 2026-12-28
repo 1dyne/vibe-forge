@@ -26,6 +26,12 @@ export const MAX_UNIT_COUNT = 99;
 export const MAX_NOTES = 24;
 /** 크기를 정하지 않은 설계의 자리 채움 값. 회로 기록에 자리가 필요해서 넣고, 화면과 문서에는 크기로 보이지 않는다(sizeUnknown) */
 export const UNKNOWN_SIZE = { widthMm: 100, depthMm: 100, heightMm: 40, wallMm: 2 } as const;
+/** 전원 계산의 갈래와 모드 수(부하는 회로 부품 수만큼), 테스트 계획의 수 */
+export const MAX_RAILS = 16;
+export const MAX_POWER_MODES = 24;
+export const MAX_TEST_CASES = 200;
+/** 참고 링크·들여온 원작의 목록(사진·조립 순서·주의점·설정 값) */
+export const MAX_REF_ITEMS = 40;
 /** 장치 사이 연결의 수. 장치 여덟 가지가 서로 다 이어져도 들어간다 */
 export const MAX_LINKS = 48;
 /** 데이터 약속 하나의 메시지 수와, 메시지 하나의 값 수 */

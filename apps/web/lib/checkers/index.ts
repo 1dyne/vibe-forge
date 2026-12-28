@@ -19,7 +19,7 @@ export function designChecks(project: LocalProject): DesignChecks {
   const bp = project.build?.blueprint;
   if (bp?.components.length && bp.nets.length) {
     const labels = Object.fromEntries((project.productForm?.internals ?? []).map((i) => [i.ref, i.label]));
-    const full = wiringReport(bp, { kind: project.power?.source.kind, maxCurrentMa: project.power?.source.maxCurrentMa }, labels);
+    const full = wiringReport(bp, { kind: (["usb", "battery", "adapter"] as const).find((k) => k === project.power?.source.kind), maxCurrentMa: project.power?.source.maxCurrentMa }, labels);
     // 기존 규칙(lib/parts/rules.ts)이 이미 말한 것은 빼고 보여 준다 (회로 검사 목록에 한 번만)
     const old = evaluateRules(bp.components, bp.nets, bp.supplyVoltage);
     const findings = full.findings.filter((f) => !duplicateOfOld(f, old));
