@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import BuildPanel from "../apps/web/app/build-guide/build-panel";
 import DocsPanel from "../apps/web/app/docs-panel";
 import MessageText from "../apps/web/app/message-text";
 import { BoardAnswer } from "../apps/web/app/upload-card";
@@ -57,6 +58,11 @@ describe("올린 뒤 순서가 저절로 넘어가지 않는다", () => {
     addFlash(p, flash({ unitId: "receiver", check: { state: "wait", at } })); expect(now()).toBe("flash@receiver");
     p.firmware!.flashes.at(-1)!.check = { state: "seen", at, version: "0.1.0" }; expect(now()).toBe("flash@receiver");
     p.firmware!.flashes.at(-1)!.check!.answer = "ok"; expect(now()).not.toBe("flash@receiver");
+  });
+  it("동작 확인 단계는 볼 것을 글로 먼저 보이고 그림은 접는다", () => {
+    const { p } = there(); addFlash(p, flash({ unitId: "receiver", check: { state: "seen", at, version: "0.1.0", answer: "ok" } }));
+    const view = viewBuildGuide(p), out = html(createElement(BuildPanel, { view, project: p, onNext: () => {}, onStuck: () => {}, watch: (d: { unitId?: string }) => createElement(BoardAnswer, { watch: true, device: d, project: p, onProject: () => {} }) } as never));
+    expect(view.current!.step.kind).toBe("check"); expect(out.indexOf("초록 불이 1초에 한 번 깜빡여요")).toBeGreaterThan(-1); expect(out.indexOf("초록 불이")).toBeLessThan(out.indexOf("<summary>그림"));
   });
   it("미뤄 둔 올리기도 올리자마자 다음 장치로 넘어가지 않는다", () => {
     const { p, now } = there(); p.buildGuide!.state = recordStep(p.buildGuide!, "flash@receiver", "skipped", "person");

@@ -28,7 +28,7 @@ function Row({ row, open, onOpen, ...p }: FirmwareProps & { row: FirmwareRow; op
   const [env, setEnv] = useState<{ here: boolean; phone: boolean } | null>(null);
   useEffect(() => { setEnv({ here: !!serialApi() && !isMobile(), phone: isMobile() }); }, []);
   const [files, setFiles] = useState(false), [line, setLine] = useState(""), [got, setGot] = useState<string[]>([]), [busy, setBusy] = useState(false);
-  const ready = row.state === "ready" || row.state === "sent" || row.state === "failed", python = row.way === "file" && !row.board?.fqbn;
+  const ready = row.state === "ready" || row.state === "sent" || row.state === "failed", python = row.python;
   const query = new URLSearchParams({ ...(row.unitId ? { unitId: row.unitId } : {}), ...(row.instance ? { instance: row.instance } : {}) }).toString();
   const source = `/api/projects/${p.project.id}/firmware/sketch${query ? `?${query}` : ""}`, stem = [p.project.build?.blueprint.units?.length ? row.unitId : "firmware", row.instance].filter(Boolean).join("_");
   const made = async () => {
@@ -44,7 +44,7 @@ function Row({ row, open, onOpen, ...p }: FirmwareProps & { row: FirmwareRow; op
     const r = await fetch(source, { cache: "no-store" }).catch(() => null);
     if (!r?.ok) { setLine((await r?.json().catch(() => null))?.error ?? "받지 못했어요. 다시 눌러 주세요."); setBusy(false); return; }
     const name = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? `${stem}.zip`;
-    save(name, new Uint8Array(await r.arrayBuffer())); setLine(`${name} 받음`); setGot(row.way === "file" && python ? ["받은 묶음의 압축을 풀어요.", "안의 파일을 모두 보드로 옮겨요."] : nextOf(row, "source")); setBusy(false);
+    save(name, new Uint8Array(await r.arrayBuffer())); setLine(`${name} 받음`); setGot(python ? ["받은 묶음의 압축을 풀어요.", "안의 파일을 모두 보드로 옮겨요."] : nextOf(row, "source")); setBusy(false);
   };
   // 누른 그 자리에서 바로 올린다. 와이파이 값을 넣어야 하는 기기만 카드에서 먼저 넣는다
   const go = () => { onOpen(true); if (env?.here && row.way === "web" && !now && row.state !== "sent" && !usesWifi(p.project, row.unitId)) void startUpload({ project: p.project, device, onProject: p.onProject }); };
@@ -55,20 +55,19 @@ function Row({ row, open, onOpen, ...p }: FirmwareProps & { row: FirmwareRow; op
       <span className="fw-pill" data-state={now ? "now" : row.state}>{row.state === "sent" && row.seen && !now && <IconCheck size={13} />}{pill}</span>
       {!ready ? (row.state === "none" ? <button type="button" className="fw-go" onClick={() => onOpen(true)}>만들기</button> : null)
         : row.way === "file" ? <button type="button" className="fw-go" disabled={busy} onClick={() => { onOpen(true); setFiles(true); void (python || row.board?.chip !== "rp2040" ? take() : made()); }}>받기</button>
-        : <button type="button" className="fw-go" data-again={row.state === "sent" || undefined} disabled={now} onClick={go}>{row.way === "linux" ? "넣기" : row.state === "sent" ? "다시" : "올리기"}</button>}
+        : /* 펴면 카드의 올리기 하나만 보인다 */ <button type="button" className="fw-go" data-again={row.state === "sent" || undefined} hidden={open && row.way === "web"} disabled={now} onClick={go}>{row.way === "linux" ? "넣기" : row.state === "sent" ? "다시" : "올리기"}</button>}
     </div>
     {open && <div className="fw-row-body">
-      {row.way === "file" && ready ? <>
-        {row.sign && <p className="upload-line"><b>볼 것</b> {row.sign}</p>}
-        <div className="tab-row"><button type="button" className="quiet-yes" onClick={() => void saveFlash({ project: p.project, device, onProject: p.onProject }, { method: row.board?.chip === "rp2040" || python ? "copy" : "ide", ok: true, version: null }).then((r) => setLine(r.error ?? "기록 완료"))}><IconCheck /> 올렸어요</button></div>
-      </> : <DeviceFirmware {...p} device={row.unitId ? device : undefined} />}
+      {row.way === "file" && ready ? (row.sign && <p className="upload-line"><b>볼 것</b> {row.sign}</p>) : <DeviceFirmware {...p} device={row.unitId ? device : undefined} />}
       {ready && row.way !== "linux" && <div className="fw-files">
         <button type="button" className="ghost" aria-expanded={files} onClick={() => setFiles((v) => !v)}>파일 받기</button>
-        {files && <div className="tab-row">{!python && <button type="button" disabled={busy || now} onClick={() => void made()}>올릴 파일</button>}<button type="button" disabled={busy} onClick={() => void take()}>{python ? "코드 폴더" : "스케치 폴더"}</button></div>}
+        {files && <div className="tab-row">{!python && row.board && <button type="button" disabled={busy || now} onClick={() => void made()}>올릴 파일</button>}<button type="button" disabled={busy} onClick={() => void take()}>{python ? "코드 폴더" : "스케치 폴더"}</button></div>}
         {line && <p className="upload-line" role="status">{line}</p>}
         {got.length > 0 && <ol className="upload-fix">{got.map((x) => <li key={x}>{x}</li>)}</ol>}
         {got.length > 0 && usesWifi(p.project, row.unitId) && <p className="upload-line">받은 파일에는 와이파이 값이 없어요.</p>}
       </div>}
+      {/* 파일로 올리는 보드: 받기 → 할 일 → 다 했으면 누른다 */}
+      {row.way === "file" && ready && <div className="tab-row"><button type="button" className="quiet-yes" onClick={() => void saveFlash({ project: p.project, device, onProject: p.onProject }, { method: row.board?.chip === "rp2040" || python ? "copy" : "ide", ok: true, version: null }).then((r) => setLine(r.error ?? "기록 완료"))}><IconCheck /> 올렸어요</button></div>}
     </div>}
   </li>;
 }

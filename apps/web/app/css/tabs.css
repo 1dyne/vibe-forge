@@ -590,9 +590,14 @@
 .fw-pill[data-state=now]{background:#fbf3e2;color:#7a5311}
 .forge-app .fw-go{flex:none;min-width:78px;min-height:46px;padding:0 14px;border:0;border-radius:12px;background:var(--mint);color:var(--mint-ink);font-size:15px;font-weight:700;box-shadow:none}
 .forge-app .fw-go[data-again]{background:transparent;border:1px solid var(--edge);color:var(--ink);font-weight:600}
+
+.forge-app .fw-go[hidden]{display:none}
 .forge-app .fw-go:disabled{opacity:.5}
 .fw-row-body{padding:0 10px 12px;display:flex;flex-direction:column;gap:10px}
 .fw-row-body .tab-card{margin:0;border:0;padding:4px;box-shadow:none}
+/* 이름은 줄에 이미 크게 있다 */
+.fw-row-body .upload-who{display:none}.fw-row[data-open] .fw-row-name b{font-size:19px}
+.docs-panel .docs-more{border:0;padding:0;background:transparent}
 .fw-files{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 /* 올리기 카드: 어느 기기인지 크게, 끝난 뒤에도 남는 세 가지 */
 .upload-card .upload-who{flex-wrap:wrap}

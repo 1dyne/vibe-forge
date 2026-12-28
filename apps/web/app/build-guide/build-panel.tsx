@@ -6,7 +6,7 @@ import { postponeAsk } from "../../lib/build-guide/postpone";
 import { stepDiagram } from "../../lib/build-guide/diagram";
 import type { ConnectWay } from "../../lib/build-guide/connect-way";
 import type { buildScene } from "../../lib/build-guide/scene";
-import { deviceOf, flashedAt, flashHeld } from "../../lib/build-guide/devices";
+import { isFlashId, deviceOf, flashedAt, flashHeld } from "../../lib/build-guide/devices";
 import { groupScene, sceneGroup } from "../../lib/build-guide/device-scene";
 import { lastFlash } from "../../lib/firmware-notes";
 import type { LocalProject } from "../../lib/project-types";
@@ -97,7 +97,7 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
   const codeReady = typeof ready === "function" ? ready(device.unitId) : ready;
   const flash = typeof flashCard === "function" ? flashCard(device) : flashCard;
   // 코드를 올린 뒤의 확인 단계: 볼 것을 글로 먼저, 보드의 답을 그 옆에, 3D 그림은 접어 둔다
-  const checking = view.state === "ready" && view.current?.step.kind === "check" && view.current.step.check?.guards.includes("flash") ? view.current.step : null, own = checking ? deviceOf(checking.id) : null;
+  const checking = view.state === "ready" && view.current?.step.kind === "check" && view.current.step.check?.guards.some(isFlashId) ? view.current.step : null, own = checking ? deviceOf(checking.id) : null;
   const answer = checking && watch && project && own!.unitId !== "link" && lastFlash(project, own!.unitId, own!.instance) ? watch({ ...own, label: checking.unit?.label.replace(/ · .*$/, "") }) : null;
   const linux = view.state === "ready" && view.sessions.some((x) => x.steps.some((y) => !!y.role));
   const [asking, setAsking] = useState(false);

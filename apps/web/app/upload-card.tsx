@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { LocalProject } from "../lib/project-types";
-import { boardCatalogId, boardFlashFor, FLASH_WAIT, hasSketch, runningFor, serverCompiles, usesWifi } from "../lib/firmware-shared";
+import { boardCatalogId, boardFlashFor, FLASH_WAIT, hasSketch, unitCodeReady, runningFor, serverCompiles, usesWifi } from "../lib/firmware-shared";
 import type { UploadOutline } from "../lib/firmware-steps";
 import { useCompilePlace } from "./firmware-flash";
 import { checkSecret, SECRET_SLOTS, type SecretValues } from "../lib/device/secret-slots";
@@ -108,7 +108,7 @@ export default function UploadCard({ device, project, onProject, onAsk, onDetail
   useEffect(() => { setEnv({ webSerial: !!serialApi(), mobile: isMobile() }); }, []);
   // 코드를 보드가 알아듣게 바꿔 줄 곳(서버나 연결 앱)이 지금 있는가. 없으면 Arduino IDE 길로 보내지 않고, 한 줄로 말하고 '다시 시도'를 둔다
   const place = useCompilePlace();
-  const waitServer = !!place.loaded && !place.online && !serverCompiles(place.serverCompile, board) && !!board?.browserFlash && hasSketch(project, unitId);
+  const waitServer = !!place.loaded && !place.online && !serverCompiles(place.serverCompile, board) && !!board?.browserFlash && (hasSketch(project, unitId) || (!!unitId && unitCodeReady(project, unitId)));
   const [line, setLine] = useState("");
   const [symptom, setSymptom] = useState(false);
   const [reverted, setReverted] = useState(false);
@@ -116,7 +116,8 @@ export default function UploadCard({ device, project, onProject, onAsk, onDetail
   // 만드는 데 몇 분이 걸린다: 멈춘 것처럼 보이지 않게 얼마나 됐는지를 함께 보인다
   const [, setTick] = useState(0);
   useEffect(() => { if (run.since === null) return; const t = setInterval(() => setTick((n) => n + 1), 10_000); return () => clearInterval(t); }, [run.since]);
-  const sketch = hasSketch(project, unitId);
+  // 코드 작업 공간에만 있는 코드도 올릴 수 있는 코드다: 펌웨어 줄은 '준비됨'인데 카드는 '코드 준비 중'이라고 하면 안 된다
+  const sketch = hasSketch(project, unitId) || (!!unitId && unitCodeReady(project, unitId));
   // 이 화면에서 바로 올릴 수 있는 조건: PC의 크롬·엣지, 브라우저 올리기를 지원하는 보드, 올릴 코드
   const here = !!env && env.webSerial && !env.mobile && !!board?.browserFlash && sketch;
   // 휴대폰: 올리기는 컴퓨터에서 한다. 긴 안내 대신 두 줄과, 같은 자리를 컴퓨터에서 여는 길 하나만 보인다
@@ -189,10 +190,12 @@ export default function UploadCard({ device, project, onProject, onAsk, onDetail
   const failed = run.phase === "failed" || failedBefore, sentNow = !working && !failedBefore && !(run.phase === "failed" && run.at) && !!last;
   const made = run.made ?? (sentNow && last!.method === "web" ? { at: last!.at, version: last!.version } : null);
   const showRun = working || (run.phase === "failed" && !!run.at) || (sentNow && last!.method === "web");
+  // 방금 들은 답은 기록에 적히기 전에도 보인다
+  const heard = run.verdict ? { state: run.verdict.state, version: run.verdict.version, note: run.verdict.note, answer: last?.check?.answer } : last?.check;
   const steps: Array<[string, "done" | "now" | "bad" | "todo", string]> = [
     ["컴파일", run.phase === "failed" && run.at === "compile" ? "bad" : run.phase === "making" ? "now" : made ? "done" : "todo", made ? ["됨", made.version].filter(Boolean).join(" · ") : ""],
     ["올림", run.phase === "failed" && run.at === "flash" ? "bad" : run.phase === "sending" ? "now" : run.phase === "checking" || sentNow ? "done" : "todo", run.phase === "sending" ? `${run.percent}%` : (run.phase === "checking" || sentNow) && last ? [at(last.at), last.version].filter(Boolean).join(" · ") : ""],
-    ["켜짐 확인", run.phase === "checking" ? "now" : sentNow && last?.check ? (uploadResult(last.check).tone === "ok" || last.check.answer === "ok" ? "done" : uploadResult(last.check).tone === "bad" ? "bad" : "now") : "todo", sentNow && last?.check ? (last.check.answer === "ok" ? "됐어요" : last.check.state === "seen" ? "확인됨" : ["silent", "port", "wait"].includes(last.check.state) ? "답 없음" : "") : ""]
+    ["켜짐 확인", run.phase === "checking" ? "now" : sentNow && heard ? (uploadResult(heard).tone === "ok" || heard.answer === "ok" ? "done" : uploadResult(heard).tone === "bad" ? "bad" : "now") : "todo", sentNow && heard ? (heard.answer === "ok" ? "됐어요" : heard.state === "seen" ? "확인됨" : ["silent", "port"].includes(heard.state) ? "답 없음" : "") : ""]
   ];
   const asking = sentNow && !!last?.check && last.check.answer !== "ok";
   const shown = symptom ? "" : working ? runLine(run) : run.phase === "failed" ? run.line : line || (failedBefore ? trouble?.title ?? "지난번에 올리지 못했어요." : why);

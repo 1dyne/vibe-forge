@@ -12,6 +12,7 @@ export type FirmwareState = "making" | "none" | "ready" | "sent" | "failed";
 export type FirmwareRow = {
   key: string; unitId?: string; instance?: string; label: string; boardName: string; board: BoardFlash | null;
   /** web 브라우저가 올린다 · file 파일을 받아 옮긴다 · linux 설정으로 넣는다 */ way: "web" | "file" | "linux";
+  /** 파이썬 보드: 폴더째 옮긴다 */ python: boolean;
   state: FirmwareState; /** 마지막으로 올린 것 */ last: FlashRecord | null; /** 보드의 답까지 확인됐다 */ seen: boolean;
   /** 올린 뒤에 코드가 새로 나왔다 */ newer: string | null; sign: string | null;
 };
@@ -30,7 +31,7 @@ export function firmwareRows(project: LocalProject, making = false): FirmwareRow
     const newer = last?.version && version && version !== last.version ? version : null;
     const bad = !!latest && (!latest.ok || latest.check?.answer === "no" || (latest.check?.answer !== "ok" && ["old", "other", "fault", "download"].includes(latest.check?.state ?? "")));
     const state: FirmwareState = !code ? (last ? "sent" : making ? "making" : "none") : newer ? "ready" : bad ? "failed" : last ? "sent" : "ready";
-    return { key: `${unitId ?? ""}#${instance ?? ""}`, unitId, instance, label, boardName: board?.boardName ?? unitBoard ?? b?.board ?? "", board, way: linux ? "linux" : board?.browserFlash && platform !== "micropython" ? "web" : "file", state, last, seen: last?.check?.state === "seen" || last?.check?.answer === "ok", newer, sign: signOf(notesOf(project, unitId)) };
+    return { key: `${unitId ?? ""}#${instance ?? ""}`, unitId, instance, label, boardName: board?.boardName ?? unitBoard ?? b?.board ?? "", board, python: platform === "micropython" || (!unitId && /\.py$/i.test(project.codeSpace?.firmware?.main ?? "")), way: linux ? "linux" : board?.browserFlash && platform !== "micropython" ? "web" : "file", state, last, seen: last?.check?.state === "seen" || last?.check?.answer === "ok", newer, sign: signOf(notesOf(project, unitId)) };
   };
   if (!hasUnits(b)) return [row(plain(b?.title || project.name), undefined, undefined, unitsOf(b)[0]?.platform, unitsOf(b)[0]?.board)];
   return unitsOf(b).flatMap((u) => u.count > 1 && u.instances.length
