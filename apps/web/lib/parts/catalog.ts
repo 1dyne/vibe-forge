@@ -310,7 +310,8 @@ const NEW_CARDS: PartCard[] = [
   {
     id: "mpu6050-gy521", model: "MPU-6050 가속도·자이로 모듈 (GY-521)", aliases: ["MPU6050", "GY-521", "자이로 센서", "가속도 센서", "IMU"], type: "sensor", boardCompatibility: "I2C · 주소 0x68/0x69",
     voltageMin: null, voltageMax: null, logicVoltage: null, typicalCurrentMa: 3.9, maxCurrentMa: null, interface: ["I2C"], i2cAddresses: ["0x68", "0x69"],
-    pins: named([["VCC", ["power_in"]], ["GND", ["ground"]], ["SCL", ["i2c_scl"]], ["SDA", ["i2c_sda"]], ["XDA", ["signal"]], ["XCL", ["signal"]], ["AD0", ["signal"]], ["INT", ["signal"]]]), dimensionsMm: null,
+    // 핀 자리는 @wokwi/elements의 mpu6050(핀 줄이 위로 가게 놓고 부품 면을 본 모양)에서 읽었다. 이웃 핀을 비워 그리지 않으면 자리만 보고 엉뚱한 구멍에 납땜한다
+    pins: named([["VCC", ["power_in"]], ["GND", ["ground"]], ["SCL", ["i2c_scl"]], ["SDA", ["i2c_sda"]], ["XDA", ["signal"]], ["XCL", ["signal"]], ["AD0", ["signal"]], ["INT", ["signal"]]]).map((p) => ({ ...p, xMm: ({ INT: 1.93, AD0: 4.47, XCL: 7.01, XDA: 9.55, SDA: 12.09, SCL: 14.63, GND: 17.17, VCC: 19.71 } as Record<string, number>)[p.name], yMm: 1.53 })), dimensionsMm: null,
     renderer: { type: "fallback", ref: null },
     warnings: ["칩(MPU-6050) 자체는 2.375~3.46V예요. GY-521 모듈의 레귤레이터가 있어야 5V를 받을 수 있으니 모듈 사진으로 확인하세요.", "AD0를 GND에 두면 0x68, 3.3V에 두면 0x69예요.", "전류 3.9mA는 6축과 DMP를 모두 켰을 때의 칩 기준이에요.", SNIPPET],
     sourceUrls: ["https://invensense.tdk.com/?p=559"], verifiedAt: null
