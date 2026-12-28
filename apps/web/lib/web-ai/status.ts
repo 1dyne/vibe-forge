@@ -1,7 +1,7 @@
 import { accountById } from "../users";
 import { creditOf, startCreditUsd } from "./credit-core";
 import { ensureMonth } from "./plan";
-import { pathFor, prefersWeb, webAiAllowed } from "./path";
+import { pathFor, prefersWeb, webAiAllowed, webFirst } from "./path";
 import { usdKrwRate, usdToKrw } from "./pricing";
 import { researchEstimateUsd } from "./research";
 import { approveEstimate, turnEstimate, type TurnKind } from "./turn-estimate";
@@ -23,6 +23,8 @@ export async function webAiStatus(userId: string, helperOnline: boolean) {
     webAi: {
       allowed: webAiAllowed(account),
       chosen: prefersWeb(account),
+      // 연결 앱이 켜져 있어도 달그락 AI가 답하기로 골랐는가("내 AI로 돌아가기"를 보일 때)
+      first: webFirst(account),
       balanceUsd: credit.balanceUsd,
       balanceKrw: usdToKrw(credit.balanceUsd),
       usdKrw: usdKrwRate(),

@@ -3,7 +3,7 @@ import { MAX_DOCS } from "./attach-rules";
 import { randomUUID } from "node:crypto";
 import { clipActivity, type ApprovalKind, type ApprovalState, type HelperActivity } from "./helper-activity";
 import type { Shape3dEvent, Shape3dMime, Shape3dStatus, Shape3dStep } from "./shape3d";
-import type { HelperState } from "./helper-link";
+import { isLoginFailure, readHelperError, type HelperState } from "./helper-link";
 
 // 달그락 연결 앱(사용자 컴퓨터에서 도는 오픈소스 앱)와 이 서버 사이의 우체통.
 //
@@ -41,6 +41,8 @@ export type HelperJob = {
   /** 이번 말에 붙인 사진. 연결 앱에게 건네는 동안만 메모리에 있고 저장하지 않는다 */
   /** 다시 보내기·다시 응답 받기일 때, 기록에 있는 그 말. 답을 남길 때 같은 말의 옛 답을 바꾼다 */
   redoOf?: string;
+  /** 서버(웹 안의 AI)가 답하는 일. 이 일의 성공·실패는 연결 앱의 상태를 바꾸지 않는다 */
+  server?: true;
   /** 이 일을 가져간 연결 앱(여러 대일 때) */
   deviceId?: string;
   images: HelperImage[];
@@ -67,7 +69,7 @@ export const MAX_IMAGE_CHARS = MAX_PHOTO_CHARS;
 export type HelperModel = { slug: string; name: string };
 /** 연결 앱의 코딩 권한. on = 켜짐, off = 꺼짐, ask = 아직 묻지 않음(처음 코드 작업 때 연결 앱 창에서 묻는다), null = 연결 앱이 알려 주지 않음 */
 export type CodingState = "on" | "off" | "ask";
-type Presence = { lastSeen: number; model: string | null; version: string | null; account: string | null; models: HelperModel[]; coding: CodingState | null; shape3d: Shape3dStatus | null; /** 연결 앱이 알린 상태(ok·login·updating). 알리지 않는 옛 연결 앱은 null */ state?: HelperState | null };
+type Presence = { lastSeen: number; model: string | null; version: string | null; account: string | null; models: HelperModel[]; coding: CodingState | null; shape3d: Shape3dStatus | null; /** 연결 앱이 알린 상태(ok·login·updating). 알리지 않는 옛 연결 앱은 null. 답이 로그인 때문에 실패하면 서버가 login으로 적는다(noteLogin) */ state?: HelperState | null; /** 위의 것들을 알린 기기 */ device?: string };
 /** 한 사람이 켜 둔 연결 앱 한 대(노트북, 키링 등). startedAt은 그 연결 앱이 켜진 때 */
 type Device = { startedAt: number; lastSeen: number; label: string | null };
 export type HelperDevice = { id: string; startedAt?: number | null; label?: string | null };
@@ -160,9 +162,13 @@ export const isLead = (userId: string, deviceId: string) => leadDevice(userId)?.
 
 export function touchHelper(userId: string, info: Partial<Omit<Presence, "lastSeen">> = {}, device?: HelperDevice) {
   // 기다리는 쪽(맡지 않은 연결 앱)의 인사는 그 기기가 살아 있다는 것만 적는다. 화면에 보이는 모델·버전은 맡은 쪽의 것이다.
+  const seenBefore = device ? state.devices?.get(userId)?.get(device.id)?.lastSeen ?? null : null;
   if (device) { seeDevice(userId, device); if (!isLead(userId, device.id)) return; }
   const before = state.presence.get(userId);
-  state.presence.set(userId, { lastSeen: Date.now(), model: info.model ?? before?.model ?? null, version: info.version ?? before?.version ?? null, account: info.account ?? before?.account ?? null, models: info.models ?? before?.models ?? [], coding: info.coding ?? before?.coding ?? null, shape3d: info.shape3d ?? before?.shape3d ?? null, state: info.state ?? before?.state ?? null });
+  // 연결 앱이 새로 켜졌으면(이름표는 켤 때마다 새로 만든다) 앞의 연결 앱의 상태를 물려받지 않는다: 다시 로그인하고 켰을 수 있다.
+  // 이름표가 없는 옛 연결 앱은 늘 "legacy"라서, 소식이 끊겼다가 다시 온 것을 새로 켠 것으로 본다.
+  const restarted = !!device && !!before?.device && (before.device !== device.id || (device.id === "legacy" && seenBefore != null && Date.now() - seenBefore > ONLINE_WINDOW_MS));
+  state.presence.set(userId, { lastSeen: Date.now(), model: info.model ?? before?.model ?? null, version: info.version ?? before?.version ?? null, account: info.account ?? before?.account ?? null, models: info.models ?? before?.models ?? [], coding: info.coding ?? before?.coding ?? null, shape3d: info.shape3d ?? before?.shape3d ?? null, state: info.state ?? (restarted ? null : before?.state) ?? null, device: device?.id ?? before?.device });
 }
 
 /** 화면의 상태 표시가 쓰는 것: 연결 앱이 알린 상태와 마지막으로 소식이 온 때. 한 번도 못 봤으면(서버가 막 켜짐) seenAt은 null */
@@ -345,7 +351,7 @@ export function cancelShape3dJob(jobId: string, userId: string): HelperJob {
 /** 서버(웹 안의 AI)가 답할 일. 연결 앱 우체통에 넣지 않고 바로 맡은 상태로 만든다(lib/web-ai/server-turn.ts) */
 export function openServerJob(input: { userId: string; projectId: string | null; channel: string; text: string }): HelperJob {
   sweep();
-  const job: HelperJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, channel: input.channel, text: input.text, model: null, images: [], createdAt: Date.now(), claimedAt: Date.now(), lastEventAt: Date.now(), activity: null, activityCount: 0, events: [], finished: false, watchers: new Set() };
+  const job: HelperJob = { id: randomUUID(), userId: input.userId, projectId: input.projectId, channel: input.channel, text: input.text, server: true, model: null, images: [], createdAt: Date.now(), claimedAt: Date.now(), lastEventAt: Date.now(), activity: null, activityCount: 0, events: [], finished: false, watchers: new Set() };
   state.jobs.set(job.id, job);
   return job;
 }
@@ -382,6 +388,18 @@ export function jobFor(jobId: string, userId: string): HelperJob {
   return job;
 }
 
+/**
+ * 답의 끝을 보고 그 연결 앱의 AI 로그인 상태를 적는다. 로그인 때문에 실패했으면 login, 답을 만들었으면 login을 푼다.
+ * 그 사이 다른 연결 앱이 일을 맡았으면 적지 않는다(그 컴퓨터의 일이 아니다).
+ */
+function noteLogin(job: HelperJob, event: HelperEvent) {
+  if (job.server || job.shape3d) return;
+  const p = state.presence.get(job.userId);
+  if (!p || (job.deviceId && p.device && job.deviceId !== p.device)) return;
+  if (event.type === "error" && isLoginFailure(event.code)) p.state = "login";
+  else if (event.type === "done" && p.state === "login") p.state = "ok";
+}
+
 export function pushJobEvent(jobId: string, userId: string, event: HelperEvent): HelperJob {
   const job = jobFor(jobId, userId);
   if (job.finished || expire(job)) return job;
@@ -390,6 +408,8 @@ export function pushJobEvent(jobId: string, userId: string, event: HelperEvent):
   // 일하는 동안에는 연결 앱이 인사를 하지 않는다. 일의 소식이 그 기기가 살아 있다는 표시다.
   const working = job.deviceId ? state.devices?.get(userId)?.get(job.deviceId) : null;
   if (working) working.lastSeen = Date.now();
+  if (event.type === "error" && !job.server) event = { type: "error", ...readHelperError(event.code, event.message) };
+  noteLogin(job, event);
   if (event.type === "done" || event.type === "error") { finish(job, event.type === "done" ? { ...event, text: event.text.slice(0, DONE_MAX_CHARS) } : event); return job; }
   if (event.type === "shape3d") {
     // 그림으로 외형 만들기가 아닌 일에 온 shape3d 사건은 버린다

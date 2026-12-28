@@ -1,6 +1,11 @@
 // 무거운 턴(분석, 설계 받기, 이어서 설계, 코드 만들기, 빌드 시작)을 누르기 전에 보이는 한 줄: 예상 비용의 범위와 지금 잔액.
 // 순수 계산만 둔다. 값은 /api/helper/status의 webAi.estimate에서 온다(lib/web-ai/status.ts).
 
+import { awaitingFirstAnswers } from "./analysis";
+import { isCodingTurn } from "./code-space/is-coding-turn";
+import type { LocalProject } from "./project-types";
+import { resumesDesign } from "./web-ai/instruction";
+
 export type TurnCostKind = "analysis" | "design" | "resume" | "code" | "turn";
 export type TurnEstimate = { minKrw: number; maxKrw: number; /** 시작할 수 있는 가장 적은 잔액(달러와 원). 보이는 범위의 아래쪽보다 낮을 수 있다 */ minUsd: number; startKrw?: number; wait: string; /** 한 번에 끝나지 않고 나뉠 수 있다(설계 받기) */ split?: boolean };
 export type CostStatus = { path?: string | null; webAi?: { balanceUsd: number; balanceKrw: number; /** 사전 조사 한 번의 값(원). 조사 카드에 보인다 */ researchKrw?: number; estimate?: Partial<Record<TurnCostKind, TurnEstimate>>; /** 수정안 승인 뒤 새 코드를 쓰는 턴의 어림 */ approve?: { krw: number; minUsd: number }; mock?: boolean } | null };
@@ -30,6 +35,27 @@ export function turnCostLine(status: CostStatus | null, kind: TurnCostKind): { l
   const short = status.webAi.balanceUsd < e.minUsd;
   if (short) return { line: `잔액 부족 · 최소 약 ${won(e.startKrw ?? e.minKrw)} 필요 (잔액 약 ${won(status.webAi.balanceKrw)})`, short };
   return { line: `예상 약 ${wonRange(e.minKrw, e.maxKrw)} · 잔액 약 ${won(status.webAi.balanceKrw)} · ${e.wait}${e.split ? " · 나눠서 진행될 수 있어요" : ""}`, short };
+}
+
+/** 이 말을 달그락 AI가 답하면 어떤 종류의 턴이 되는가. 서버(lib/web-ai/server-turn.ts)와 같은 순서로 본다 */
+export function turnKindFor(project: LocalProject | null, channel: string, instruction = false): TurnCostKind {
+  if (instruction) return resumesDesign(project) ? "resume" : "design";
+  if (isCodingTurn(project, channel)) return "code";
+  return project && (channel === "main" || channel === "chief") && awaitingFirstAnswers(project) ? "analysis" : "turn";
+}
+
+/**
+ * 내 AI가 답하지 못했을 때의 "달그락 AI로 받기" 단추 곁의 한 줄. 돈이 드는 길이라 누르기 전에 반드시 보인다.
+ * 운영자가 막은 계정이면 null(단추도 없다). short면 잔액이 모자라 누를 수 없다.
+ * 달그락 AI를 한 번도 쓰지 않은 계정(chosen이 아님)의 잔액에는 시작 한도·이번 달 제공분이 아직 안 들어 있을 수 있어 막지 않는다. 서버가 다시 본다.
+ */
+export function takeOverLine(webAi: (NonNullable<CostStatus["webAi"]> & { allowed?: boolean; chosen?: boolean }) | null | undefined, kind: TurnCostKind): { line: string; short: boolean } | null {
+  if (!webAi?.allowed) return null;
+  if (webAi.mock) return { line: "연습 모드 · 비용 없음", short: false };
+  const cost = turnCostLine({ path: "server", webAi }, kind);
+  if (cost?.short && webAi.chosen) return cost;
+  const e = webAi.estimate?.[kind];
+  return { line: `잔액에서 빠져요${e ? ` · 약 ${wonRange(e.minKrw, e.maxKrw)}` : ""}${webAi.chosen ? ` · 잔액 약 ${won(webAi.balanceKrw)}` : ""}`, short: false };
 }
 
 /**
