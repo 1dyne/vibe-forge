@@ -49,6 +49,9 @@ export type CompileSummary = {
   /** 성공했을 때 앱 이미지의 크기와 지문 */ size?: number; sha256?: string;
 };
 
+/** 인터넷 주소에 올린 웹 화면 (lib/web-publish) */
+export type PublishedApp = { name: string; url: string; accountId: string; /** 올린 내용의 지문 */ hash: string; at: string };
+
 /** 프로젝트 안에 두는 요약. 프로젝트와 같이 봉인되고, 프로젝트를 지우면 같이 사라진다 */
 export type CodeSpaceMeta = {
   /** 파일 묶음을 잠근 열쇠(base64, 32바이트). 프로젝트가 계정 열쇠로 봉인되므로 이 열쇠도 그 안에서만 열린다 */
@@ -63,6 +66,8 @@ export type CodeSpaceMeta = {
   blank?: boolean;
   /** 달그락이 만든 화면(미리 볼 수 있는 HTML)의 수. 예전 요약에는 없다(코드를 한 번 열면 적힌다) */
   pages?: number;
+  /** 올린 웹 화면. 열쇠말은 HTML 파일의 경로 */
+  published?: Record<string, PublishedApp>;
   basis: DesignBasis;
   pins: PinDef[];
   /** 설계 조각을 쓰는 파일들 */

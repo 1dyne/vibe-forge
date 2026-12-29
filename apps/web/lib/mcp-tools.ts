@@ -70,6 +70,7 @@ import { qaOf, qaProgress } from "./qa";
 import { RELEASE_LOCKED_TOOLS, isComplete, releaseLockMessage, releaseOf, releaseSummary } from "./release";
 import { tools as firmwareTools, GUIDE_SECTION as FIRMWARE_GUIDE } from "./tools/firmware-tools";
 import { tools as codeTools, GUIDE_SECTION as CODE_GUIDE } from "./tools/code-tools";
+import { tools as publishTools, GUIDE_SECTION as PUBLISH_GUIDE } from "./tools/publish-tools";
 import { codeBrief } from "./code-space/service";
 import { tools as scopeTools, GUIDE_SECTION as SCOPE_GUIDE } from "./tools/scope-tools";
 import { tools as robotTools, GUIDE_SECTION as ROBOT_GUIDE } from "./tools/robot-tools";
@@ -994,7 +995,7 @@ const ASSEMBLY_PLAN_GUIDE = `## 조립 단계의 구조화된 동작 (set_assemb
 `;
 
 /** 안내문에서 따로 떼어 낼 수 있는 덩어리. 웹 안의 AI는 가끔 쓰는 묶음의 덩어리를 앞부분에서 빼고 필요할 때 읽는다(lib/web-ai/tool-groups.ts) */
-export const GUIDE_PARTS = { reference: REFERENCE_GUIDE, device: DEVICE_GUIDE, unit: UNIT_GUIDE, qa: QA_GUIDE, revision: REVISION_GUIDE, release: RELEASE_GUIDE, firmware: FIRMWARE_GUIDE, robot: ROBOT_GUIDE, scout: SCOUT_GUIDE, verify: VERIFY_GUIDE, code: CODE_GUIDE, asset: ASSET_GUIDE, finish: FINISH_GUIDE } as const;
+export const GUIDE_PARTS = { reference: REFERENCE_GUIDE, device: DEVICE_GUIDE, unit: UNIT_GUIDE, qa: QA_GUIDE, revision: REVISION_GUIDE, release: RELEASE_GUIDE, firmware: FIRMWARE_GUIDE, robot: ROBOT_GUIDE, scout: SCOUT_GUIDE, verify: VERIFY_GUIDE, code: CODE_GUIDE, publish: PUBLISH_GUIDE, asset: ASSET_GUIDE, finish: FINISH_GUIDE } as const;
 /** GUIDE 안에 바로 적힌 덩어리를 제목 줄로 떼어 낸다: 그 제목부터 같은 높이(또는 더 높은) 다음 제목 앞까지. 없으면 던진다(제목이 바뀌면 바로 알게) */
 export function guideSection(heading: string): string {
   const lines = GUIDE.split("\n");
@@ -1019,7 +1020,7 @@ const OWN_ONLY_HEADINGS = ["도구 목록 확인", "작업 중인 프로젝트 �
  * web을 주면 웹 안의 AI용: 커넥터에만 맞는 덩어리, 빼 달라고 한 덩어리(skip), 도구 이름 목록(요청의 도구 목록에 이미 있다)을 뺀다.
  */
 export function guideDocument(context: Pick<ToolContext, "dashboardUrl">, web?: { skip: readonly string[] }): string {
-  let text = `${GUIDE}\n\n${[KNOWN_GUIDE, JO_GUIDE, REVISION_GUIDE, VERIFY_GUIDE, BUILD_GUIDE_GUIDE, FILE_GUIDE, HAND_GUIDE, LEARN_GUIDE, FINISH_GUIDE, PLACE_GUIDE, FILAMENT_GUIDE, ASSEMBLY_PLAN_GUIDE, QA_GUIDE, RELEASE_GUIDE, FIRMWARE_GUIDE, UNIT_GUIDE, DEVICE_GUIDE, CODE_GUIDE].join("\n\n")}`;
+  let text = `${GUIDE}\n\n${[KNOWN_GUIDE, JO_GUIDE, REVISION_GUIDE, VERIFY_GUIDE, BUILD_GUIDE_GUIDE, FILE_GUIDE, HAND_GUIDE, LEARN_GUIDE, FINISH_GUIDE, PLACE_GUIDE, FILAMENT_GUIDE, ASSEMBLY_PLAN_GUIDE, QA_GUIDE, RELEASE_GUIDE, FIRMWARE_GUIDE, UNIT_GUIDE, DEVICE_GUIDE, CODE_GUIDE, PUBLISH_GUIDE].join("\n\n")}`;
   if (!web) return `${text}\n\n현재 서버 도구 (${TOOLS.length}개): ${TOOLS.map((t) => t.name).join(", ")}\n내 대시보드: ${context.dashboardUrl}`;
   for (const part of web.skip) text = text.split(part).join("");
   // 추가 질문의 선택지는 get_checklist가 돌려준다(extraQuestions). 지침에는 무엇을 언제 묻는지만 둔다.
@@ -2253,4 +2254,4 @@ export async function callTool(name: string, input: unknown, context: ToolContex
 // lib/tools/ 아래의 도구 묶음이 쓰는 공용 함수를 채운다.
 kit.ownedProject = ownedProject;
 kit.stored = stored;
-TOOLS.push(...knownTools, ...joTools, ...scopeTools, ...robotTools, ...conceptTools, ...shapeTools, ...assetTools, ...researchTools, ...scoutTools, ...cartTools, ...referenceTools, ...housingTools, ...bodyTools, ...filamentTools, ...revisionTools, ...verifyTools, ...buildGuideTools, ...fileTools, ...handTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools, ...unitTools, ...deviceTools, ...codeTools);
+TOOLS.push(...knownTools, ...joTools, ...scopeTools, ...robotTools, ...conceptTools, ...shapeTools, ...assetTools, ...researchTools, ...scoutTools, ...cartTools, ...referenceTools, ...housingTools, ...bodyTools, ...filamentTools, ...revisionTools, ...verifyTools, ...buildGuideTools, ...fileTools, ...handTools, ...learnTools, ...finishTools, ...placeTools, ...qaTools, ...releaseTools, ...firmwareTools, ...unitTools, ...deviceTools, ...codeTools, ...publishTools);

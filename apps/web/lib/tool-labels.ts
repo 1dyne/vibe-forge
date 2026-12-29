@@ -112,6 +112,7 @@ export const TOOL_LABELS: Record<string, string> = {
   code_history: "코드 변경 기록 보기",
   code_revert: "코드 변경 되돌리기",
   code_compile: "펌웨어 컴파일하기",
+  publish_web_app: "웹 앱 올리기",
   // Anthropic 서버 도구(웹 안의 AI만 쓴다)
   web_search: "웹에서 찾아보기",
   web_fetch: "링크 읽기"

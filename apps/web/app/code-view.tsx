@@ -5,6 +5,7 @@ import type { CodeScreen, ScreenFile } from "../lib/code-space/screen";
 import type { CodeUnitBrief } from "../lib/code-space/service";
 import { diffLines, type DiffLine } from "../lib/code-space/ops";
 import { highlight, langOf } from "../lib/code-space/highlight";
+import { PhoneApp } from "./phone-app";
 import { PREVIEW_ALLOW, PREVIEW_SANDBOX, buildPreview } from "../lib/code-space/preview";
 import { NOT_RUN_HERE } from "../lib/code-space/run-guide";
 import { boardCatalogId, boardFlashFor } from "../lib/firmware-shared";
@@ -264,7 +265,7 @@ export default function CodeView({ project, onProject, connectorOnly = false }: 
           <ul className="code-unit-list">{units.map((u) => <li key={u.id}><button type="button" onClick={() => pickUnit(u.id)}>{u.name}</button> <small className="muted">{u.board} · {u.compilable ? "컴파일해요" : u.platform === "linux" ? "리눅스 컴퓨터라 컴파일하지 않아요" : "컴파일하지 않아요"}</small></li>)}</ul>
         </div>
       : <CompilePane key={unit?.id ?? "main"} project={project} screen={screen} unit={unit} base={base} connectorOnly={connectorOnly} onOpen={open} onProject={onProject} />)}
-    {tab === "preview" && <PreviewPane screen={screen} baud={project.dataContract?.baud ?? 115200} />}
+    {tab === "preview" && <PreviewPane project={project} screen={screen} baud={project.dataContract?.baud ?? 115200} />}
     {tab === "run" && <div className="code-pane">
       <h4>달그락 안에서 되는 것과 안 되는 것</h4>
       <ul className="code-can">
@@ -451,12 +452,12 @@ export function WorkScreen({ project, empty }: { project: LocalProject; /** 아�
   const [screen, setScreen] = useState<CodeScreen | null>(null), [state, setState] = useState<"wait" | "none" | "ok">("wait");
   const stamp = project.codeSpace?.updatedAt;
   useEffect(() => { let off = false; if (!stamp) { setState("none"); return; } void call(`/api/code/${project.id}`).then((r) => { if (off) return; const got = r.ok && r.data.exists !== false ? r.data as CodeScreen : null; setScreen(got); setState(got?.previewPages.length ? "ok" : "none"); }); return () => { off = true; }; }, [project.id, stamp]);
-  return state === "wait" ? <p className="muted" role="status">여는 중</p> : state === "none" || !screen ? <>{empty}</> : <PreviewPane screen={screen} baud={project.dataContract?.baud ?? 115200} />;
+  return state === "wait" ? <p className="muted" role="status">여는 중</p> : state === "none" || !screen ? <>{empty}</> : <PreviewPane project={project} screen={screen} baud={project.dataContract?.baud ?? 115200} />;
 }
 
 // ─── 웹 화면 미리보기 (가둔 틀) ─────────────────────────────────────
 
-function PreviewPane({ screen, baud }: { screen: CodeScreen; baud: number }) {
+function PreviewPane({ project, screen, baud }: { project: LocalProject; screen: CodeScreen; baud: number }) {
   const [page, setPage] = useState<string | null>(null);
   const [run, setRun] = useState(0);
   const [logs, setLogs] = useState<Array<{ level: string; text: string }>>([]);
@@ -500,6 +501,7 @@ function PreviewPane({ screen, baud }: { screen: CodeScreen; baud: number }) {
   if (!entry || !bundle) return <div className="code-pane"><h4>웹 화면 미리보기</h4><p className="muted">미리 볼 웹 화면(HTML 파일)이 아직 없어요. web/ 폴더에 index.html을 만들면 여기서 바로 볼 수 있어요. 달그락에게 “센서 값을 보여 주는 화면을 만들어 주세요”라고 말해 보세요.</p></div>;
   return <div className="code-pane">
     <h4>웹 화면 미리보기</h4>
+    <PhoneApp key={entry} projectId={project.id} entry={entry} stamp={project.codeSpace?.updatedAt ?? ""} />
     <div className="code-preview-bar">
       {screen.previewPages.length > 1 && <select aria-label="미리 볼 화면" value={entry} onChange={(e) => { setPage(e.target.value); setLogs([]); }}>{screen.previewPages.map((p) => <option key={p} value={p}>{p}</option>)}</select>}
       {screen.previewPages.length === 1 && <span className="code-path">{entry}</span>}

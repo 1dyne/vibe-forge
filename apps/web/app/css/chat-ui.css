@@ -150,7 +150,7 @@
 .forge-app .composer .mic:hover:not(:disabled){background:var(--soft);color:var(--ink)}
 .forge-app .composer .mic.is-on{background:color-mix(in srgb,#9dd2c8 45%,#fff);color:#2f7868}
 .voice-bar{display:flex;align-items:center;gap:8px;margin:0 0 8px;padding:6px 6px 6px 14px;border-radius:12px;background:color-mix(in srgb,#9dd2c8 22%,#fff)}
-.voice-bar p{flex:1;min-width:0;margin:0;font-size:14px;line-height:1.45}.voice-bar p b{color:#2f7868}
+.voice-bar p{flex:1;min-width:0;margin:0;font-size:14px;line-height:1.45}.voice-bar p b{color:#2f7868;white-space:nowrap}
 .voice-bar p span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--ink)}
 .forge-app .voice-bar button{flex:none;min-width:44px;min-height:44px;padding:0 12px;display:grid;place-items:center;border:0;border-radius:10px;background:transparent;box-shadow:none;color:#2f7868;font-size:14px;cursor:pointer}
 .forge-app .voice-bar button:hover{background:#fff}.forge-app .voice-bar .voice-mic{padding:0}.forge-app .voice-bar .voice-end{font-weight:700}
