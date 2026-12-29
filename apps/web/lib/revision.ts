@@ -1,4 +1,4 @@
-import { unrecordedPins } from "./carry-over";
+import { recordFix, unrecordedPins } from "./carry-over";
 import type { AgentId, AssemblyGuide, BuildResult, CircuitComponent, HousingPlan, LocalProject, ProductForm, ProjectTask } from "./project-types";
 import { flagAfterRevision } from "./housing-fit";
 import { findCard } from "./parts/catalog";
@@ -44,6 +44,8 @@ export type Impact = {
   wires?: number;
   /** 실물에 이미 꽂혀 있어 그대로 두는 선(기록만 채웠다)의 핀 */
   keptPins?: string[];
+  /** 사람이 손으로 잇거나 옮기거나 뗀 핀 */
+  movedPins?: string[];
   /** 가격을 아는 것만 더하고 뺀다. 모르는 부품은 unknown에 이름을 남긴다 */
   cost: { addKRW: number; saveKRW: number; unknown: string[] };
   /** 이미 한 일 가운데 더는 유효하지 않은 것 */
@@ -134,14 +136,17 @@ export function computeImpact(project: Project, changes: RevisionChanges, asWire
       else if (otherPart(was, c)) { impact.parts.swapped.push(`${c.ref}: ${was.valueOrModel} → ${c.valueOrModel}`); touchedRefs.add(c.ref); addCost(c); dropped(was); if (isLoadCell(c)) loadCellNotes.push(...swapNotes(was, c)); }
       else if ((was.connection ?? "") !== (c.connection ?? "")) { impact.changes.push(`${partName(c)}의 연결 방식이 바뀌어요`); touchedRefs.add(c.ref); }
     }
-    for (const c of before.components) if (!next.has(c.ref)) { impact.parts.removed.push(partName(c)); touchedRefs.add(c.ref); dropped(c); }
+    // 사람이 실물에서 읽어 준 자리: 기록만 고치고 선은 그대로 둔다
+    const fix = recordFix(before, after, asWired);
+    for (const c of before.components) if (fix.ghostRefs.has(c.ref)) { impact.changes.push(`${partName(c)}은(는) 실물에 없어서 기록에서만 빼요`); touchedRefs.add(c.ref); dropped(c); }
+    else if (!next.has(c.ref)) { impact.parts.removed.push(partName(c)); touchedRefs.add(c.ref); dropped(c); }
 
     // 선: 핀마다 어느 선(net)에 물려 있는지를 견준다.
     const pinNet = (nets: typeof before.nets) => new Map(nets.flatMap((net) => net.members.map((member) => [member, net.name] as const)));
     const [oldPins, newPins] = [pinNet(before.nets), pinNet(after.nets)];
     // 기록만 채운 선: 사람이 이미 그렇게 꽂혀 있다고 알려 준 자리는 다시 잇지 않는다
     const told = new Set([...asWired, ...(project.existingDevice?.asWired ?? [])]);
-    const kept = new Set(unrecordedPins(before, after).filter((pin) => told.has(pin)));
+    const kept = new Set([...unrecordedPins(before, after).filter((pin) => told.has(pin)), ...fix.kept]);
     if (kept.size) impact.keptPins = [...kept];
     for (const [pin, net] of newPins) {
       const was = oldPins.get(pin);
@@ -149,7 +154,8 @@ export function computeImpact(project: Project, changes: RevisionChanges, asWire
       if (was === undefined) { impact.wiring.push(`새로 잇기: ${pin} → ${net} 선`); touchedPins.add(pin); }
       else if (was !== net) { impact.wiring.push(`옮기기: ${pin}을(를) ${was} 선에서 ${net} 선으로`); touchedPins.add(pin); }
     }
-    for (const [pin, net] of oldPins) if (!newPins.has(pin)) { impact.wiring.push(`떼기: ${pin} (${net} 선)`); touchedPins.add(pin); }
+    for (const [pin, net] of oldPins) if (!newPins.has(pin) && !fix.ghostPins.has(pin)) { impact.wiring.push(`떼기: ${pin} (${net} 선)`); touchedPins.add(pin); }
+    if (touchedPins.size) impact.movedPins = [...touchedPins];
 
     // 손으로 다시 이을 선의 수: 갈래마다, 바꾸는 부품의 핀과 자리가 바뀐 핀 가운데 보드 쪽이 아닌 것을 센다(선 하나의 양 끝을 두 번 세지 않는다)
     const boards = new Set([...before.components, ...after.components].filter((c) => c.type === "board" || findCard(c.catalogId)?.type === "board").map((c) => c.ref));
@@ -384,7 +390,7 @@ export function applyProposal(project: LocalProject, proposalId: string, now: st
   // 수정안을 낸 뒤에 설계가 또 바뀌었을 수 있다. 지금 기준으로 다시 계산한 것을 남긴다.
   const impact = computeImpact(project, proposal.changes, proposal.asWired);
   // 사람이 알려 준 '이미 꽂혀 있는 자리'는 프로젝트에 남긴다(조립 순서가 그 선을 다시 잇게 하지 않는다)
-  if (impact.keptPins?.length && project.existingDevice) project.existingDevice = { ...project.existingDevice, asWired: [...new Set([...(project.existingDevice.asWired ?? []), ...impact.keptPins])] };
+  if (impact.keptPins?.length && project.existingDevice) project.existingDevice = { ...project.existingDevice, asWired: [...new Set([...(project.existingDevice.asWired ?? []).filter((pin) => !impact.movedPins?.includes(pin)), ...impact.keptPins])] };
   const previous: RevisionChanges = {};
   const c = proposal.changes;
   if (c.build) { if (project.build) previous.build = slim(project.build); project.build = c.build; }

@@ -8,7 +8,7 @@ import { mutateProject } from "../local-project-store";
 import { checkMockup, mockupBrief, type MockupSpec } from "../mockup";
 import type { ProductForm, ShapePart } from "../project-types";
 import { PROPOSAL_WHERE, RevisionError, createProposal, impactText, liveProposals, proposalSummary, type RevisionChanges } from "../revision";
-import { unrecordedPins } from "../carry-over";
+import { recordFix, replacedPins, unrecordedPins } from "../carry-over";
 import { ToolError, kit, projectIdSchema, type ToolDefinition } from "../tool-kit";
 import { workflowFor } from "../workflow";
 
@@ -57,7 +57,7 @@ export const tools: ToolDefinition[] = [
       reason: { type: "string", description: "현실에서 일어난 일. 사용자가 말했거나 잰 것만 (예: 출력해 보니 USB 구멍이 플러그보다 1mm 낮았어요)" },
       changes: { type: "object", additionalProperties: false, description: "바꾸는 항목만 넣는다", properties: {
         circuit: { type: "object", additionalProperties: false, required: ["blueprint", "review"], description: "회로를 바꿀 때. submit_circuit과 같은 형식", properties: { blueprint: { type: "object", description: "submit_circuit의 blueprint와 같은 모양(부품·배선·장치·연결을 바뀐 모습 전체로)" }, review: { type: "object", description: "submit_circuit의 review와 같은 형식의 검토" },
-          alreadyWired: { type: "array", maxItems: 60, items: { type: "string" }, description: "앞 버전 기록에 없던 선을 새로 적을 때 꼭 넣는다. 사람이 실물에서 읽어 준, 이미 그렇게 꽂혀 있는 핀을 U1.D16 꼴로 적는다(그 선은 다시 잇지 않는다). 달그락이 정한 자리(가정)라서 사람이 선을 그 자리로 옮겨 꽂아야 하면 넣지 않는다. 해당이 없으면 빈 배열" } } },
+          alreadyWired: { type: "array", maxItems: 60, items: { type: "string" }, description: "기록에 없던 선을 새로 적거나 보드의 핀 번호를 바꿀 때 꼭 넣는다. 사람이 실물에서 읽어 준, 이미 그렇게 꽂혀 있는 핀을 U1.D16 꼴로 적는다(그 선은 다시 잇지 않는다). 달그락이 정한 자리(가정)라서 사람이 선을 그 자리로 옮겨 꽂아야 하면 넣지 않는다. 해당이 없으면 빈 배열" } } },
         productForm: { type: "object", description: "완성품 형태를 바꿀 때. set_product_form의 form과 같은 형식 (summary, answers, shape, features, internals, material)" },
         preciseMockup: { type: "object", description: "정밀 목업을 바꿀 때. set_precise_mockup의 mockup과 같은 형식 (title, summary, parts, mates, rules). 검사에서 걸린 것은 응답에 고칠 것으로 온다" }
       } }
@@ -77,7 +77,11 @@ export const tools: ToolDefinition[] = [
         // 앞 버전 기록에 없던 선(그대로 쓰는 부품끼리)을 새로 적었다: 실물에 이미 꽂혀 있는 자리인지 달그락이 밝혀야 한다
         const fresh = unrecordedPins(project.build.blueprint, build.blueprint);
         if (fresh.length && parsed.changes.circuit.alreadyWired === undefined) throw new ToolError(`앞 버전 기록에 없던 선을 새로 적었어요(${fresh.slice(0, 8).join(", ")}). 사람이 실물에서 읽어 준, 이미 그렇게 꽂혀 있는 자리면 그 핀을 changes.circuit.alreadyWired에 넣어 다시 내주세요(그 선은 다시 잇지 않아요). 달그락이 정한 자리라서 사람이 선을 옮겨 꽂아야 하면 alreadyWired를 빈 배열로 내고, 그 자리가 가정이라는 것과 "선을 이 글자 자리로 옮겨 꽂아요"를 사람에게 한 줄로 말해 주세요.`);
-        asWired = (parsed.changes.circuit.alreadyWired ?? []).filter((pin) => fresh.includes(pin));
+        // 보드의 핀 번호만 바뀌었다: 선을 옮기는 것인지, 기록이 틀렸던 것인지 밝혀야 붙어 있는 선을 떼라고 하지 않는다
+        const swapped = parsed.changes.circuit.alreadyWired === undefined ? replacedPins(project.build.blueprint, build.blueprint) : [];
+        if (swapped.length) throw new ToolError(`보드의 핀 자리가 바뀌었어요(${swapped.slice(0, 8).join(", ")}). 실물에는 이미 이 자리에 이어져 있고 기록만 틀렸던 것이면 그 핀을 changes.circuit.alreadyWired에 넣어 다시 내주세요(떼거나 다시 잇지 않아요). 사람이 선을 새 자리로 옮겨야 하면 alreadyWired를 빈 배열로 내주세요. 모르면 사람에게 실물이 어느 쪽인지 먼저 물어 주세요.`);
+        const told = parsed.changes.circuit.alreadyWired ?? [], known = new Set([...fresh, ...recordFix(project.build.blueprint, build.blueprint, told).kept]);
+        asWired = told.filter((pin) => known.has(pin));
         changes.build = build;
       }
       if (parsed.changes.productForm) {
