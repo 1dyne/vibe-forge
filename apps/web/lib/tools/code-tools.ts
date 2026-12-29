@@ -1,13 +1,14 @@
 import { z } from "zod";
 import { compileForAgent, outcomeText, runningText } from "../code-space/compile";
 import { MASKED_NOTE, isSecretsFile, maskSecretLiterals } from "../device/secret-slots";
-import { CodeError, afterOf, deleteFile, diffStat, diffText, editFile, lastAiBatch, listFiles, readFile, revertBatch, revertChange, searchFiles, writeFile } from "../code-space/ops";
+import { CodeError, afterOf, cleanPath, deleteFile, diffStat, diffText, editFile, lastAiBatch, listFiles, readFile, revertBatch, revertChange, searchFiles, writeFile } from "../code-space/ops";
 import { previewEntries } from "../code-space/preview";
 import { runUnits } from "../code-space/design-link";
 import { NOT_RUN_HERE, runGuide } from "../code-space/run-guide";
 import { codeBrief, withCodeSpace, type OpenResult, type Opened } from "../code-space/service";
 import { CODE_LIMITS } from "../code-space/types";
 import type { LocalProject } from "../project-types";
+import { writeGate } from "../sw-brief";
 import { kit, projectIdSchema, ToolError, type ToolContext, type ToolDefinition, type ToolResult } from "../tool-kit";
 
 // 코드 작업 공간 도구. 커넥터·연결 앱·웹 안의 AI가 같은 도구로 달그락 안의 파일을 읽고 고친다.
@@ -48,11 +49,12 @@ async function open<T>(projectId: string, context: ToolContext, work: (opened: O
 }
 
 /** 모든 결과 끝에 붙이는 알림: 새로 만들었는지, 설계가 바뀌었는지, 핀이 어긋났는지 */
-function notices(opened: { project: LocalProject; created: boolean; synced: unknown }): { text: string; data: Record<string, unknown> } {
+function notices(opened: { project: LocalProject; created: boolean; synced: unknown; specs?: string[] }): { text: string; data: Record<string, unknown> } {
   const brief = codeBrief(opened.project);
   const lines: string[] = [];
   if (opened.created) lines.push("코드 작업 공간을 새로 만들고 설계에서 시작 파일을 채웠어요.");
   if (opened.synced) lines.push("방금 설계 변경을 반영해 서버가 만든 파일(핀 정의·약속 코드)을 다시 만들었어요.");
+  if (opened.specs?.length) lines.push(`새 명세서를 넣었어요: ${opened.specs.join(", ")}. SPEC.md를 다시 읽고 코드를 맞춰 주세요.`);
   if (brief.designChangedText) lines.push(brief.designChangedText);
   if (brief.pinProblems) lines.push(`${brief.pinProblems.level === "blocked" ? "[꼭 고칠 문제] 코드의 핀 번호가 사람이 승인한 회로와 달라요." : "[확인] 코드의 핀 번호가 회로와 달라요(회로는 아직 승인 전이에요)."}\n${brief.pinProblems.items.map((i) => `- ${i}`).join("\n")}\n${brief.pinProblems.fix}`);
   return { text: lines.length ? `\n\n${lines.join("\n")}` : "", data: { ...(brief.designChanged.length ? { designChanged: brief.designChanged, recheck: brief.recheck } : {}), ...(brief.pinProblems ? { mustFix: brief.pinProblems.level === "blocked", pinProblems: brief.pinProblems.items } : {}) } };
@@ -99,7 +101,7 @@ export const tools: ToolDefinition[] = [
     run: async (input, context) => {
       const parsed = z.object({ projectId: Id, path: z.string().max(200), content: z.string(), overwrite: z.boolean().optional(), note: z.string().max(200).optional() }).strict().parse(input);
       if (parsed.overwrite && !parsed.note?.trim()) throw new ToolError("overwrite: true로 통째로 바꿀 때는 note에 이유를 한 줄 적어 주세요.");
-      const opened = await open(parsed.projectId, context, ({ space }) => { const change = writeFile(space, parsed.path, parsed.content, "ai", { overwrite: parsed.overwrite, note: parsed.note }); return { change, stat: diffStat(change.before, parsed.content) }; });
+      const opened = await open(parsed.projectId, context, ({ space, project }) => { const path = cleanPath(parsed.path, { hangul: true }), no = writeGate(project, path, space.files.some((f) => f.path === path)); if (no) throw new ToolError(no); const change = writeFile(space, parsed.path, parsed.content, "ai", { overwrite: parsed.overwrite, note: parsed.note }); return { change, stat: diffStat(change.before, parsed.content) }; });
       const { change, stat } = opened.result;
       return done(opened, `${change.path}을(를) ${change.op === "create" ? "새로 만들었어요" : "통째로 바꿨어요"} (+${stat.added}줄 −${stat.removed}줄). 되돌리려면 code_revert에 changeId ${change.id}.`, { path: change.path, changeId: change.id, created: change.op === "create", added: stat.added, removed: stat.removed });
     }

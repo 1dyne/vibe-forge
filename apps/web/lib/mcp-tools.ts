@@ -35,6 +35,7 @@ import { checkHousing, finalizeHousing } from "./housing";
 import { fabLabel } from "./housing-words";
 import { checkPower, computePower, powerKind, suggestedLoads, type PowerInput } from "./power";
 import { powerBrief, powerNext } from "./power-switch";
+import { DESIGN_MAX, SPEC_CARD, SW_CARDS, WAY_LABEL, WORDS_MAX, chooseWay as chooseSwWay, doneGate, holdApp, specOf, specWritten, swNext, swView, wayAsked } from "./sw-brief";
 import { currentSafety, mergeSafety, pendingSafety, requiredSafety } from "./safety";
 import { snapshot, FIELD_LABEL } from "./history";
 import { chooseWay, connectWay, type ConnectWay } from "./build-guide/connect-way";
@@ -403,10 +404,9 @@ ${HOUSING_FLOW_GUIDE}
 - sharedSummary에는 변경 제안, 사용자 관측, 해결, 미검증을 구분해 적는다.
 
 ## 소프트웨어가 필요할 때 (SW 달그락)
-1. set_dev_profile로 개발 경험을 선택지로 확인한다(대시보드 "개발 연결"에서도 가능).
-2. 어떤 코드가 왜 필요한지, 어떤 도구로 만들지를 경험 수준에 맞게 설명한다.
-3. write_dev_spec으로 SPEC.md·CLAUDE.md·AGENTS.md를 만들고, 대시보드 "개발 연결"의 설치·연결 순서를 따라가게 한다.
-4. 구현은 Claude Code나 Codex에서 하고, 그쪽 Claude는 log_dev_progress로 진행을 남긴다.
+1. 앱을 어떻게 맡길지 먼저 정한다. 사용자가 바라는 것이나 디자인을 말했으면 set_sw_brief(mine)로, "알아서 해"라고 했으면 set_sw_brief(auto)로 말을 그대로 적는다. 말하지 않았으면 묻지 않는다: 앱 카드를 시작하기 전에 화면의 「앱 맡기기」가 한 번 묻는다. 이미 화면이 있는 앱을 고칠 때는 이 순서를 거치지 않는다.
+2. write_dev_spec으로 명세서를 쓴다. '내 요청대로'면 사용자가 명세서를 확인한 뒤에 화면 코드를 쓰고, '알아서'면 네가 정한 것을 decisions에 적고 이어서 만든다. 사용자는 대화·코드 화면의 '명세서'에서 읽고 고칠 것을 말한다.
+3. 화면은 코드 작업 공간(code_write)이나 연결 앱에서 만든다. 사용자가 Claude Code나 Codex로 직접 만들겠다고 하면 set_dev_profile로 개발 경험을 확인하고 대시보드 "개발 연결"의 순서를 안내한다. 그쪽 Claude는 log_dev_progress로 진행을 남긴다.
 
 ## 정밀 목업 (set_precise_mockup): 출력 전에 숫자로 맞춰 본다
 완성품 미리보기는 모양에 동의를 받는 그림이고, 정밀 목업은 "출력해도 맞는가"를 재는 것이다. 하우징을 정하는 ME 달그락은 출력 파일을 말하기 전에 반드시 정밀 목업을 만들고 검사를 전부 통과시킨다.
@@ -562,7 +562,8 @@ const nextFor = (project: LocalProject) => {
 /** 달그락 차례인 카드가 쌓여 있으면 알려 준다. 설계를 시작한 뒤 카드만 나눠 놓고 아무도 하지 않는 일이 없게 한다 */
 function agentTurnNudge(project: LocalProject, context?: ToolContext): string {
   const view = viewBoard(boardOf(project));
-  const ready = view.cards.filter((c) => c.active && c.turn === "agent");
+  // 사람이 맡기는 법을 고르거나 명세서를 확인할 때까지 기다리는 앱 카드는 뺀다
+  const held = holdApp(project), ready = view.cards.filter((c) => c.active && c.turn === "agent" && !held(c));
   const together = context ? teamWorks(project, context) : false;
   const mine = together ? turnOf(context!.user.id, context!.jobId) : null;
   // 맡아서 도는 턴: 자기 카드 하나만 끝낸다. 다른 카드는 대장이 맡긴다
@@ -612,7 +613,7 @@ function nextOf(project: LocalProject, context?: ToolContext): string {
     form?.recheck || project.housing?.recheck ? "형태나 하우징에 '다시 확인 필요'가 있어요. housingStatus.recheck의 이유를 읽고 고쳐 다시 저장하거나 사용자에게 작업대에서 확인해 달라고 하세요." : ""
   ].filter(Boolean);
   // 그대로 만들기: 들여오기·설계 자리에 넣기·사람이 고를 것·올릴 외형 파일 (lib/tools/reference-tools.ts)
-  return [nextFor(project), powerNext(project), ...extra, referenceNext(project), filamentNudge(project), agentTurnNudge(project, context), memoNudge(project)].filter(Boolean).join(" ");
+  return [nextFor(project), powerNext(project), swNext(project), ...extra, referenceNext(project), filamentNudge(project), agentTurnNudge(project, context), memoNudge(project)].filter(Boolean).join(" ");
 }
 
 function summarize(project: LocalProject, context: ToolContext) {
@@ -649,7 +650,7 @@ function summarize(project: LocalProject, context: ToolContext) {
     shape3d: ((h) => shape3dBrief(h.online, h.shape3d))(helperStatus(context.user.id)),
     buildPlan: project.buildPlan ?? null,
     board: viewBoard(boardOf(project)),
-    autoProgress: autoStatus(boardOf(project), withHardwareLead(workflow.activeAgents), undefined, { implied: teamWorks(project, context), rank: cardRanker(project), busy: teamNow(context.user.id, project.id).length }),
+    autoProgress: autoStatus(boardOf(project), withHardwareLead(workflow.activeAgents), undefined, { implied: teamWorks(project, context), rank: cardRanker(project), hold: holdApp(project), busy: teamNow(context.user.id, project.id).length }),
     // 지금 뒤에서 맡아 일하는 달그락: 누가 어느 카드를 몇 분째. 사람이 "어디까지 됐어요?"라고 물으면 이것으로 답한다. lib/dispatcher.ts
     ...((team) => (team.length ? { teamNow: team } : {}))(teamNow(context.user.id, project.id)),
     // 맡긴 일이 최근에 어떻게 끝났는지
@@ -690,6 +691,8 @@ function summarize(project: LocalProject, context: ToolContext) {
     safety: project.safety ? currentSafety(project) : null,
     // 전지를 쓰면: 어떻게 끄는지(스위치·커넥터·자동 잠자기) 정했는지와 설계에서 아직 바뀌지 않은 것. lib/power-switch.ts
     ...((power) => (power ? { powerOff: power } : {}))(powerBrief(project)),
+    // 앱을 어떻게 맡겼는지(내 요청대로 · 알아서), 사용자가 말한 것, 명세서의 차례. lib/sw-brief.ts
+    ...((sw) => (sw ? { swBrief: sw } : {}))(swView(project)),
     // 사람이 화면에서 아직 확인하지 않은 안전 항목(필수 항목은 검토 기록이 없어도 여기에 든다)
     safetyPending: pendingSafety(project).map((i) => i.text),
     safetyRequired: requiredSafety(project).map((i) => ({ id: i.id, topic: i.topic, text: i.text })),
@@ -831,7 +834,7 @@ const FOCUS: Record<string, Pick1[]> = {
   reset_project_stage: ["productForm", "assembly", "circuit", "buildPlan"],
   record_part_source: ["partSources"],
   get_cart_plan: [], review_part_swap: ["cartSwaps", "partSources"],
-  set_dev_profile: ["devProfile", "devProfileMissing"], write_dev_spec: ["files", "team", "devProfile"], log_dev_progress: [],
+  set_dev_profile: ["devProfile", "devProfileMissing"], write_dev_spec: ["files", "team", "devProfile", "swBrief"], set_sw_brief: ["swBrief", "board"], log_dev_progress: [],
   set_design_finish: ["designFinish"],
   propose_design_change: ["designChanges"],
   record_verification: ["verification"],
@@ -1428,6 +1431,9 @@ export const TOOLS: ToolDefinition[] = [
       ]);
       const parsed = z.object({ projectId: z.string().uuid(), cardId: z.string().max(40), by: z.enum(["chief", "hwlead", "hw", "sw", "me", "id"]), turn: z.enum(["agent", "person", "waiting", "blocked", "done"]), ask: z.string().max(ASK_MAX, `부탁(ask)은 ${ASK_MAX}자 이내로, 해 달라는 것 하나만 적어 주세요. 배경 설명은 빼요`).optional(), reaskReason: z.string().max(200).optional(), prompt: Prompt.optional(), waiting: z.object({ what: z.string().min(1).max(200), kind: z.enum(["delivery", "print", "booking", "curing", "other"]).default("other"), expectedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null) }).strict().optional(), note: z.string().max(400).optional(), start: z.boolean().optional() }).strict().parse(input);
       const project = await ownedProject(parsed.projectId, context);
+      // 앱 카드는 명세서가 있어야 끝난다. 갈래를 묻는 카드와 확인받는 카드의 차례는 사람이 넘긴다 (lib/sw-brief.ts)
+      if (SW_CARDS.has(parsed.cardId) && boardOf(project).cards.find((c) => c.id === parsed.cardId)?.turn === "person") throw new ToolError("사람이 화면에서 답할 카드예요. 차례를 대신 바꾸지 않아요. 사용자가 대화에서 말했으면 set_sw_brief로 적어 주세요.");
+      const unspecified = doneGate(project, parsed.cardId, parsed.turn); if (unspecified) throw new ToolError(unspecified);
       // 되묻지 않기: 이미 기록에 있거나 사람이 맡긴 것을 묻는 카드, 같은 것을 두 번 묻는 카드, 한꺼번에 너무 많이 묻는 카드는 받지 않는다 (lib/known.ts)
       // 부름: 사람이 할 한 가지가 없는 사람 차례(소식 전하기)는 받지 않는다 (lib/calls.ts)
       if (parsed.turn === "person") { const before = boardOf(project).cards.find((c) => c.id === parsed.cardId); const quiet = callGuard({ title: before?.title ?? parsed.cardId, ask: parsed.ask ?? before?.ask, hasPrompt: !!parsed.prompt }); if (quiet) throw new ToolError(quiet); }
@@ -1565,14 +1571,17 @@ const DevSpecSchema = z.object({
   projectId: z.string().uuid(),
   title: z.string().min(1).max(100),
   goal: z.string().min(1).max(1200),
-  whyCode: z.string().min(1).max(1200),
+  whyCode: z.string().max(1200).optional(),
+  userWords: z.string().max(WORDS_MAX).optional(),
+  design: z.string().max(4000).optional(),
+  decisions: z.array(z.object({ what: z.string().min(1).max(300), why: z.string().max(400).optional() }).strict()).max(MAX_SPEC_ITEMS).optional(),
   pieces: z.array(z.object({ name: z.string().min(1).max(80), kind: z.string().trim().min(1).max(60), purpose: z.string().min(1).max(1000) }).strict()).min(1).max(MAX_SPEC_ITEMS),
   features: z.array(z.object({ name: z.string().min(1).max(80), detail: z.string().min(1).max(2000) }).strict()).min(1).max(MAX_SPEC_ITEMS),
   acceptance: z.array(z.string().min(1).max(300)).min(1).max(MAX_SPEC_ITEMS),
-  outOfScope: z.array(z.string().min(1).max(300)).max(MAX_SPEC_ITEMS),
-  dataInterface: z.object({ transport: z.string().trim().min(1).max(200), format: z.string().min(1).max(4000), description: z.string().max(4000).optional() }).strict(),
-  stack: z.array(z.object({ name: z.string().min(1).max(60), reason: z.string().min(1).max(400) }).strict()).min(1).max(MAX_SPEC_ITEMS),
-  learningSteps: z.array(z.object({ step: z.string().min(1).max(120), explain: z.string().min(1).max(600) }).strict()).min(1).max(MAX_SPEC_ITEMS),
+  outOfScope: z.array(z.string().min(1).max(300)).max(MAX_SPEC_ITEMS).optional(),
+  dataInterface: z.object({ transport: z.string().trim().min(1).max(200), format: z.string().min(1).max(4000), description: z.string().max(4000).optional() }).strict().optional(),
+  stack: z.array(z.object({ name: z.string().min(1).max(60), reason: z.string().min(1).max(400) }).strict()).max(MAX_SPEC_ITEMS).optional(),
+  learningSteps: z.array(z.object({ step: z.string().min(1).max(120), explain: z.string().min(1).max(600) }).strict()).max(MAX_SPEC_ITEMS).optional(),
   recommendedTool: z.string().trim().min(1).max(60).optional()
 }).strict();
 
@@ -2085,44 +2094,69 @@ TOOLS.push(
     }
   },
   {
-    name: "write_dev_spec", title: "SW 명세서 만들기 (Claude Code·Codex용)",
-    description: "장치가 여럿이거나 리눅스 장치·기기에서 돌리는 AI가 있으면 먼저 set_unit_setup으로 장치 설정을 정한다: SPEC.md에 장치별 구성(보드·올리는 방법·연결·리눅스 설정 묶음·AI 구성과 견준 결과)이 함께 들어간다. SW 달그락으로서 소프트웨어 명세서를 만든다. 서버가 회로의 보드·핀 정보와 사용자 개발 경험을 붙여 SPEC.md, CLAUDE.md(Claude Code용), AGENTS.md(Codex용)를 작업대에 저장한다. 다시 호출하면 최신 내용으로 바뀐다. learningSteps는 처음 하는 사람도 따라갈 수 있게 쉬운 말로 쓴다.",
-    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "title", "goal", "whyCode", "pieces", "features", "acceptance", "outOfScope", "dataInterface", "stack", "learningSteps"], properties: {
-      projectId, title: { type: "string" }, goal: { type: "string", description: "무엇을 만드는지 쉬운 말로" }, whyCode: { type: "string", description: "왜 코드가 필요한지, 하드웨어만으로는 왜 안 되는지" },
+    name: "set_sw_brief", title: "앱 맡기는 법 적기",
+    description: "사용자가 앱·웹 화면을 어떻게 맡겼는지 적는다. mine(내 요청대로)=사용자의 말을 명세서에 그대로 싣고, 사용자가 명세서를 확인한 뒤에 화면을 만든다. auto(알아서)=묻지 않고 짧은 명세서를 쓰고 이어서 만든다. 사용자가 대화에서 바라는 것이나 '알아서 해'를 말했을 때만 부르고, 말하지 않았으면 대신 고르지 않는다(화면의 「앱 맡기기」가 묻는다). 사용자가 나중에 요청을 더하거나 갈래를 바꿔도 다시 부른다. 말은 줄이거나 다듬지 않고 그대로 옮긴다.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "way", "words"], properties: { projectId, way: { type: "string", enum: ["mine", "auto"] },
+      words: { type: "string", description: "사용자가 한 말 그대로: 무엇에 쓰는지, 꼭 있어야 할 것. auto면 맡긴다고 한 말. 앞에 적은 말에 이어진다" },
+      design: { type: "string", description: "사용자가 말한 디자인·분위기·참고 그대로. 말하지 않았으면 비운다" } } },
+    run: async (input, context) => {
+      const parsed = z.object({ projectId: z.string().uuid(), way: z.enum(["mine", "auto"]), words: z.string().trim().min(1).max(WORDS_MAX), design: z.string().max(DESIGN_MAX).optional() }).strict().parse(input);
+      const project = await ownedProject(parsed.projectId, context), turn = turnOf(context.user.id, context.jobId);
+      if (turn?.background && !turn.talk && wayAsked(project)) throw new ToolError("맡기는 법은 사용자가 정해요. 맡은 카드를 하는 턴에서는 대신 고르지 않아요.");
+      const updated = await mutateProject(parsed.projectId, (p) => { chooseSwWay(p, { way: parsed.way, words: parsed.words, design: parsed.design, by: "chief" }); });
+      const called = teamWorks(updated, context) && workflowFor(updated).phase === "workshop" ? updated.board?.cards.filter((c) => c.turn === "agent" && c.called && (c.id === SPEC_CARD || c.owner === "sw")).map((c) => c.id) ?? [] : [];
+      return stored(updated, context, `앱 맡기는 법을 '${WAY_LABEL[parsed.way]}'로 적었어요. ${called.length ? await startCalled(updated, context, called) : swNext(updated) || (parsed.way === "mine" ? "앱을 만들 때 write_dev_spec으로 명세서부터 쓰고 사용자의 확인을 받으세요." : "앱을 만들 때 write_dev_spec으로 짧은 명세서를 쓰고 이어서 만드세요.")}`);
+    }
+  },
+  {
+    name: "write_dev_spec", title: "SW 명세서 만들기",
+    description: "앱·웹 화면을 만들기 전에 소프트웨어 명세서를 쓴다. 짧고 쉬운 말로 쓰고, 이 앱에 필요 없는 칸은 비운다(빈 제목은 싣지 않는다). 사용자가 한 말은 서버가 원문 그대로 싣는다. 사용자가 말하지 않아 네가 정한 것은 decisions에 따로 적는다. '내 요청대로' 맡긴 앱이면 저장한 뒤 사용자의 확인을 기다리고, '알아서'면 이어서 만든다. 장치가 여럿이거나 리눅스 장치·기기에서 돌리는 AI가 있으면 먼저 set_unit_setup으로 장치 설정을 정한다: SPEC.md에 장치별 구성이 함께 들어간다. 서버가 회로의 보드·핀 정보와 사용자 개발 경험을 붙여 SPEC.md, CLAUDE.md, AGENTS.md를 저장하고 코드 작업 공간과 연결 앱에도 넣는다. 다시 호출하면 최신 내용으로 바뀐다.",
+    inputSchema: { type: "object", additionalProperties: false, required: ["projectId", "title", "goal", "pieces", "features", "acceptance"], properties: {
+      projectId, title: { type: "string" }, goal: { type: "string", description: "무엇을 만드는지 쉬운 말로" },
+      userWords: { type: "string", description: "사용자가 말한 것 그대로. set_sw_brief나 화면에서 이미 받았으면 비운다(서버가 싣는다)" },
+      design: { type: "string", description: "디자인: 색, 글씨, 분위기, 화면 배치. 사용자가 말한 디자인을 어떻게 담는지" },
+      decisions: { type: "array", maxItems: MAX_SPEC_ITEMS, items: { type: "object", additionalProperties: false, required: ["what"], properties: { what: { type: "string" }, why: { type: "string" } } }, description: "사용자가 말하지 않아 네가 정한 것. '알아서' 맡긴 앱이면 꼭 적는다" },
+      whyCode: { type: "string", description: "왜 코드가 필요한지 (선택)" },
       pieces: { type: "array", minItems: 1, maxItems: MAX_SPEC_ITEMS, items: { type: "object", additionalProperties: false, required: ["name", "kind", "purpose"], properties: { name: { type: "string" }, kind: { type: "string", description: "firmware, web, app, script, server. 다른 것도 그대로 적는다(예: PWA, 게임, 데스크톱 앱, 플러그인)" }, purpose: { type: "string" } } } },
       features: { type: "array", minItems: 1, maxItems: MAX_SPEC_ITEMS, items: { type: "object", additionalProperties: false, required: ["name", "detail"], properties: { name: { type: "string" }, detail: { type: "string" } } } },
       acceptance: { type: "array", minItems: 1, items: { type: "string" }, description: "완료 기준 (사람이 확인할 수 있는 문장)" },
       outOfScope: { type: "array", items: { type: "string" } },
       dataInterface: { type: "object", additionalProperties: false, required: ["transport", "format"], properties: { transport: { type: "string", description: "serial, espnow, ble, wifi_http, wifi_mqtt, websocket, usb_hid, none. 다른 것이나 여럿을 함께 적어도 된다(예: 장치끼리 ESP-NOW, 앱과는 USB 시리얼)" }, format: { type: "string", description: "주고받는 데이터 형식 예시 (예: 'moisture=512\\n' 10초마다)" }, description: { type: "string", description: "형식으로 다 적히지 않는 약속을 글로 (선택)" } } },
-      stack: { type: "array", minItems: 1, items: { type: "object", additionalProperties: false, required: ["name", "reason"], properties: { name: { type: "string" }, reason: { type: "string", description: "왜 이걸 고르는지 쉬운 말로" } } } },
-      learningSteps: { type: "array", minItems: 1, maxItems: MAX_SPEC_ITEMS, items: { type: "object", additionalProperties: false, required: ["step", "explain"], properties: { step: { type: "string" }, explain: { type: "string" } } } },
+      stack: { type: "array", items: { type: "object", additionalProperties: false, required: ["name", "reason"], properties: { name: { type: "string" }, reason: { type: "string", description: "왜 이걸 고르는지 쉬운 말로" } } } },
+      learningSteps: { type: "array", maxItems: MAX_SPEC_ITEMS, description: "사용자가 직접 따라 만들 때만: 쉬운 말로 쓴 순서", items: { type: "object", additionalProperties: false, required: ["step", "explain"], properties: { step: { type: "string" }, explain: { type: "string" } } } },
       recommendedTool: { type: "string", description: "구현할 도구: claude_code, codex. 다른 도구(Cursor, Arduino IDE)도 적을 수 있고, 권할 것이 없으면 비운다" }
     } },
     run: async (input, context) => {
       const { projectId: id, ...spec } = DevSpecSchema.parse(input) as DevSpecInput & { projectId: string };
       const project = await ownedProject(id, context);
+      if (wayAsked(project)) throw new ToolError("사람이 「앱 맡기기」에서 '내 요청대로'와 '알아서' 가운데 하나를 고를 차례예요. 고른 것에 맞춰 명세서를 써요. 사용자가 대화에서 이미 말했으면 set_sw_brief로 먼저 적어 주세요.");
+      if (project.swBrief?.way === "auto" && !spec.decisions?.length) throw new ToolError("'알아서' 맡긴 앱이에요. 사용자가 말하지 않아 네가 정한 것을 decisions에 적어 다시 보내 주세요. 명세서에 따로 보여요.");
       const dc = project.dataContract;
-      spec.dataInterface.transport = transportOf(spec.dataInterface.transport);
-      const spoken = spec.dataInterface.transport;
-      const mismatch = !dc || spoken === "none" || spoken === transportOf(dc.transport) ? "" : knownTransport(spoken) && knownTransport(dc.transport)
+      if (spec.dataInterface) spec.dataInterface.transport = transportOf(spec.dataInterface.transport);
+      const spoken = spec.dataInterface?.transport;
+      const mismatch = !dc || !spoken || spoken === "none" || spoken === transportOf(dc.transport) ? "" : knownTransport(spoken) && knownTransport(dc.transport)
         ? ` 데이터 약속은 ${dc.transport}인데 SW 명세는 ${spoken}예요. 앱이 그 길로만 이어지면 약속(set_data_contract)이나 명세 가운데 하나를 맞춰 주세요. 둘 다 쓰면 명세의 description에 적어 주세요.`
         : ` SW 명세의 통신 방식 '${spoken}'이 데이터 약속(${dc.transport})과 같은지는 검사하지 않았어요.`;
       const tool = spec.recommendedTool === "claude_code" || spec.recommendedTool === "codex" ? spec.recommendedTool : null;
-      const files = [...buildDevHandoff(project, spec), ...(dc ? [{ filename: "contract.ts", content: contractTs(dc) }, { filename: "CONTRACT.md", content: contractMarkdown(dc, project) }] : [])];
+      let state: ReturnType<typeof specWritten> = null;
       const updated = await mutateProject(id, (p) => {
         const w = workflowFor(p);
-        const now = new Date().toISOString();
-        p.swInterface = { ...spec.dataInterface, at: now };
+        const now = new Date().toISOString(), before = specOf(p)?.content;
+        const files = [...buildDevHandoff(p, spec), ...(dc ? [{ filename: "contract.ts", content: contractTs(dc) }, { filename: "CONTRACT.md", content: contractMarkdown(dc, p) }] : [])];
+        if (spec.dataInterface) p.swInterface = { ...spec.dataInterface, at: now }; else delete p.swInterface;
         const names = new Set(files.map((file) => file.filename));
         p.workspaceFiles = [...(p.workspaceFiles ?? []).filter((file) => !(file.agent === "sw" && names.has(file.filename))), ...files.map((file) => ({ ...file, agent: "sw" as const, id: randomUUID(), createdAt: now }))];
         if (!w.activeAgents.includes("sw")) w.activeAgents = [...w.activeAgents, "sw"];
         if (w.devProfile && w.devProfile.tool === "undecided" && tool) w.devProfile = { ...w.devProfile, tool };
-        const text = `SW 명세서를 만들었어요: ${spec.title}. 작업대의 SPEC.md·CLAUDE.md·AGENTS.md를 받아 ${tool === "codex" ? "Codex" : tool ? "Claude Code" : spec.recommendedTool ?? "쓰는 코딩 도구"}에서 구현을 시작할 수 있어요. 왼쪽 아래 '💻 개발 연결'에서 설치와 연결 순서를 확인하세요.`;
-        p.messages.push({ id: randomUUID(), role: "assistant", agent: "sw", channel: w.phase === "workshop" ? "sw" : "main", text, createdAt: now, shared: true });
-        w.sharedUpdates.push({ id: randomUUID(), agent: "sw", text: `SW 명세: ${spec.pieces.map((piece) => piece.name).join(", ")} · 통신 ${transportLabel(spec.dataInterface.transport)} · 완료 기준 ${spec.acceptance.length}개`, createdAt: now });
         p.workflow = w;
+        state = specWritten(p, now, before === files.find((file) => file.filename === "SPEC.md")!.content);
+        // 새 명세서를 알리는 한 줄. 여는 단추가 함께 보이고, 앞서 알린 줄은 지운다
+        const text = state === "confirm" ? "명세서를 썼어요. 읽고 확인해 주세요." : `명세서를 썼어요: ${spec.title}`;
+        p.messages = [...p.messages.filter((m) => !m.spec), { id: randomUUID(), role: "assistant", agent: "sw", channel: "main", text, createdAt: now, shared: true, spec: true }];
+        w.sharedUpdates.push({ id: randomUUID(), agent: "sw", text: `SW 명세: ${spec.pieces.map((piece) => piece.name).join(", ")}${spec.dataInterface ? ` · 통신 ${transportLabel(spec.dataInterface.transport)}` : ""} · 완료 기준 ${spec.acceptance.length}개`, createdAt: now });
       });
-      return stored(updated, context, "SPEC.md, CLAUDE.md, AGENTS.md를 작업대에 저장했어요. 사용자에게 대시보드의 '💻 개발 연결'을 열어 설치·연결 순서를 따라가라고 안내하세요." + mismatch);
+      const then = (state as string | null) === "confirm" ? "사용자가 명세서를 확인할 차례예요. '명세서를 읽고 확인해 주세요'라고 한 줄만 알리고 이 턴을 마치세요. 확인하기 전에는 새 화면 파일을 쓰지 않아요." : updated.swBrief ? "이어서 SPEC.md대로 만드세요." : "사용자에게 '명세서' 단추로 읽을 수 있다고 한 줄로 알려 주세요. 자기 코딩 도구로 직접 만들겠다고 하면 '💻 개발 연결'의 순서를 안내하세요.";
+      return stored(updated, context, `SPEC.md, CLAUDE.md, AGENTS.md를 저장했어요. ${then}` + mismatch);
     }
   },
   {
@@ -2237,7 +2271,7 @@ export async function callTool(name: string, input: unknown, context: ToolContex
     if (writes) {
       // 뒤에서 도는 일이 남긴 기록은 대장과의 대화에 줄줄이 끼지 않는다. 그 일의 한 줄 안에 접힌다 (lib/jo.ts)
       const own = turnOf(context.user.id, context.jobId), behind = own?.background ? own.id : null;
-      await annotateProject(projectRef as string, (p) => { if (p.ownerId !== context.user.id) return; pushActivity(p, { source: "tool", title: tool.title, detail: result.text.split("\n")[0].slice(0, 160) }); if (docBefore) noteDocChanges(p, docBefore.prints, docBefore.ids); if (docBefore && behind) for (const m of p.messages) if (!docBefore.ids.has(m.id) && !m.behind && (m.shared || m.by === "jo") && m.role === "assistant") m.behind = behind; }).catch(() => {});
+      await annotateProject(projectRef as string, (p) => { if (p.ownerId !== context.user.id) return; pushActivity(p, { source: "tool", title: tool.title, detail: result.text.split("\n")[0].slice(0, 160) }); if (docBefore) noteDocChanges(p, docBefore.prints, docBefore.ids); if (docBefore && behind) for (const m of p.messages) if (!docBefore.ids.has(m.id) && !m.behind && (m.shared || m.by === "jo") && m.role === "assistant" && !m.spec) m.behind = behind; }).catch(() => {});
     }
     const data = result.data && typeof result.data === "object" && STORED.has(result.data) ? compactSummary(result.data as Summary, name) : result.data;
     const text = data === undefined ? result.text : `${result.text}\n\n${JSON.stringify(data, null, 2)}`;

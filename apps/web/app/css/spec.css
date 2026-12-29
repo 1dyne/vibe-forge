@@ -1,0 +1,44 @@
+/* 앱 맡기기와 명세서 (app/sw-spec.tsx). SW 달그락의 파란색 #AAC8DF · 글자 #3F6F95 */
+.spec-layer{z-index:61}
+.sw-way{display:grid;gap:10px;min-width:0}
+.sw-ways{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.forge-app .sw-ways button{display:grid;gap:3px;align-content:start;min-height:64px;padding:10px 12px;text-align:left;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);cursor:pointer;white-space:normal}
+.forge-app .sw-ways button.on{border-color:#3F6F95;box-shadow:0 0 0 2px #AAC8DF}
+.sw-ways b{font-size:14.5px;font-weight:600}.sw-ways span{font-size:12.5px;line-height:1.45;color:var(--muted);word-break:keep-all}
+.sw-way label{display:grid;gap:5px;font-size:13px;font-weight:600;color:var(--ink)}
+.sw-way textarea,.spec-sheet footer textarea{box-sizing:border-box;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font:inherit;font-size:16px;font-weight:400;line-height:1.5;resize:vertical}
+.sw-way textarea:focus-visible,.spec-sheet textarea:focus-visible,.sw-ways button:focus-visible{outline:2px solid #3F6F95;outline-offset:1px}
+.forge-app .sw-send{justify-self:end;min-height:44px;padding:0 20px;border:0;border-radius:999px;background:#AAC8DF;color:#1d3a50;font-size:14px;font-weight:600;cursor:pointer}
+.forge-app .sw-send:disabled{opacity:.5;cursor:default}
+.forge-app .ask-card>.sw-send{justify-self:start;align-self:flex-start}
+.sw-error{margin:0;font-size:13px;color:var(--danger)}
+.forge-app .spec-open{display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:0 12px;border:1px solid #AAC8DF;border-radius:999px;background:#fff;color:#3F6F95;font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer}
+.spec-open em,.doc-chips [data-spec-open] em{font-style:normal;font-size:11px;padding:1px 6px;border-radius:999px;background:#AAC8DF;color:#1d3a50}
+.forge-app .doc-chips [data-spec-open]{display:inline-flex;align-items:center;gap:5px;border-color:#AAC8DF;color:#3F6F95}
+.crew-chat header .spec-open{display:inline-flex;width:auto;height:36px;border:1px solid #AAC8DF;border-radius:999px;color:#3F6F95;padding:0 12px}
+.code-top>.code-links{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.spec-sheet{display:flex;flex-direction:column;width:min(640px,100%);max-height:min(88dvh,860px);background:var(--paper,#fff);border-radius:16px;box-shadow:0 30px 120px #0003;overflow:hidden;outline:none}
+.spec-sheet>header{display:flex;align-items:flex-start;gap:10px;padding:16px 10px 10px 20px}
+.spec-sheet>header>div{flex:1;min-width:0;display:grid;gap:2px}
+.spec-sheet h2{margin:0;font-size:20px}.spec-sheet>header small{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.forge-app .spec-sheet>header button{display:grid;place-items:center;flex:none;width:44px;height:44px;margin-top:-6px;border:0;border-radius:10px;background:transparent;color:var(--muted);cursor:pointer}
+.spec-way{display:flex;align-items:center;gap:8px;margin:0 20px;padding:4px 4px 4px 14px;border-radius:12px;background:#AAC8DF33;font-size:13px}
+.spec-way span{color:var(--muted)}.spec-way b{color:#3F6F95;font-weight:600}
+.forge-app .spec-way button{margin-left:auto;min-height:44px;padding:0 12px;border:0;background:transparent;color:#3F6F95;font-size:13px;font-weight:600;cursor:pointer}
+.spec-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:6px 20px 18px;font-size:14.5px;line-height:1.65;color:var(--ink);overflow-wrap:anywhere;word-break:keep-all}
+.spec-body>.sw-way{padding-top:12px}
+.spec-body h3{margin:18px 0 6px;font-size:15px;color:#3F6F95}.spec-body h4{margin:12px 0 2px;font-size:14.5px;font-weight:600}
+.spec-body p{margin:0 0 8px;white-space:pre-line}.spec-body ul,.spec-body ol{margin:0 0 8px;padding-left:20px}.spec-body li{margin:3px 0;white-space:pre-line}
+.spec-body blockquote{margin:0 0 10px;padding:8px 14px;border-left:3px solid #AAC8DF;border-radius:0 10px 10px 0;background:#AAC8DF22;white-space:pre-wrap}
+.spec-body code{font-size:.9em;padding:1px 5px;border-radius:5px;background:var(--soft)}.spec-body pre{overflow:auto;padding:10px 12px;border-radius:10px;background:var(--soft);font-size:12.5px;white-space:pre}
+.spec-table{overflow-x:auto;margin:0 0 10px}.spec-table table{border-collapse:collapse;font-size:13px}.spec-table th,.spec-table td{padding:5px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+.spec-body details{margin-top:16px;border-top:1px solid var(--line)}.spec-body summary{display:flex;align-items:center;min-height:44px;color:var(--muted);font-size:13.5px;cursor:pointer}
+.spec-note{margin:12px 0!important;color:var(--muted);font-size:13.5px}
+.spec-sheet footer{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;padding:12px 20px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.spec-sheet footer .sw-error{flex:1 1 100%}
+.spec-sheet footer form{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;width:100%}
+.forge-app .spec-sheet footer button:not(.sw-send){min-height:44px;padding:0 18px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--ink);font-size:14px;cursor:pointer}
+@media(max-width:600px){.spec-layer{place-items:end stretch;padding:0}.spec-sheet{width:100%;max-height:92dvh;border-radius:18px 18px 0 0}.spec-sheet footer>button{flex:1}.forge-app .spec-open{min-height:44px}}
+/* 준비하기의 접힌 줄: 다른 카드 한 줄과 같은 높이 */
+.forge-app .ask-fold{padding-top:2px;padding-bottom:2px;gap:0}.forge-app .ask-fold[open]{padding-bottom:14px}
+.forge-app .ask-fold>p{margin:0 0 10px}

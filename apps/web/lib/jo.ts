@@ -6,7 +6,7 @@ import type { ChatMessage } from "./project-types";
 // 조의 한 줄로 접힌다(펼치면 내용이 보인다). 모델에게 보내는 기록에는 그대로 들어간다(대화의 맥락이므로).
 // 화면(브라우저)과 테스트가 같이 읽는다.
 
-type Msg = Pick<ChatMessage, "id" | "role" | "text" | "createdAt" | "shared" | "auto" | "by" | "agent" | "behind" | "direct" | "outcome">;
+type Msg = Pick<ChatMessage, "id" | "role" | "text" | "createdAt" | "shared" | "auto" | "by" | "agent" | "behind" | "direct" | "outcome" | "spec">;
 
 /** 예전 기록: 체크리스트 저장이 사람의 말로 남던 때의 글머리 */
 const LEGACY_RECORD = /^(제작 체크리스트\n|제작 프로필을 알려드릴게요\.)/;
@@ -32,6 +32,8 @@ export type ChatRow<M extends Msg> = { kind: "message"; message: M } | { kind: "
 export function chatRows<M extends Msg>(messages: M[]): ChatRow<M>[] {
   const rows: ChatRow<M>[] = [];
   for (const m of messages) {
+    // 새 명세서를 알리는 말은 접지 않는다: 여는 단추가 거기 있다
+    if (m.spec) { rows.push({ kind: "message", message: m }); continue; }
     if (m.behind) { if (m.outcome && !m.direct) rows.push({ kind: "behind", id: `behind:${m.id}`, last: m, items: messages.filter((o) => o.behind === m.behind) }); continue; }
     if (!isJoRecord(m)) { rows.push({ kind: "message", message: m }); continue; }
     const last = rows[rows.length - 1];

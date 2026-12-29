@@ -92,6 +92,7 @@ claude
 | `record_task_result` · `set_purchase_status` | 사용자가 한 측정·실행 결과, 부품 구매 상태 |
 | `record_part_source` | 웹 검색·링크로 찾은 부품 출처, 가격(검색 시점), 확인 날짜 |
 | `set_dev_profile` | 개발 경험 체크리스트 |
+| `set_sw_brief` | 앱 맡기는 법(내 요청대로 · 알아서)과 사용자가 한 말 |
 | `write_dev_spec` | SW 명세서 → SPEC.md · CLAUDE.md · AGENTS.md |
 | `log_dev_progress` | Claude Code·Codex에서 구현 진행·막힌 점·하드웨어 확인 요청 |
 

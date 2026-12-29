@@ -3,11 +3,11 @@ import { STARTER } from "../firmware-shared";
 import { annotateProject, getProject } from "../local-project-store";
 import type { LocalProject } from "../project-types";
 import type { UnitInstance } from "../units";
-import { changedAspects, changedUnits, aspectLabel, compileNote, designBasis, firmwareMain, isUnitLayout, pinDefs, pinMismatches, scopesOf, seedSpace, syncDesign, unitMains, usesOf, PIN_FIX } from "./design-link";
+import { changedAspects, changedUnits, aspectLabel, compileNote, designBasis, firmwareMain, isUnitLayout, pinDefs, pinMismatches, scopesOf, seedSpace, syncDesign, syncSpec, unitMains, usesOf, PIN_FIX } from "./design-link";
 import { CodeError, emptySpace, totalBytes } from "./ops";
 import { previewEntries } from "./preview";
 import { loadSpace, newSpaceKey, saveSpace } from "./store";
-import type { CodeSpace, CodeSpaceMeta, CompileSummary } from "./types";
+import { isScreenFile, type CodeSpace, type CodeSpaceMeta, type CompileSummary } from "./types";
 
 // 코드 작업 공간을 여닫는 한 자리. 도구(lib/tools/code-tools.ts)와 화면 API(app/api/code)가 모두 여기를 지난다.
 // - 프로젝트마다 한 번에 하나씩만 고친다(줄 세우기).
@@ -39,11 +39,12 @@ function metaFor(space: CodeSpace, project: LocalProject, previous: CodeSpaceMet
   const scopes = scopesOf(project);
   const lead = mains ? (scopes.find((s) => compileNote(s).compilable && mains[s.unit.id]?.main) ?? scopes.find((s) => mains[s.unit.id]?.main)) : null;
   const units = mains ? Object.fromEntries(Object.entries(mains).map(([id, main]) => [id, { ...main, starter: !main.main || STARTER.test(space.files.find((f) => f.path === main.main)?.content ?? ""), ...(previous.units?.[id]?.lastCompile ? { lastCompile: previous.units[id].lastCompile } : {}) }])) : undefined;
-  return { ...rest, updatedAt: now.toISOString(), files: space.files.length, bytes: totalBytes(space), blank: blankCode(space.files), pages: previewEntries(space.files).length, pins: pinDefs(space), uses: usesOf(space, project), firmware: mains ? (lead ? mains[lead.unit.id] : { main: null, version: null }) : firmwareMain(space), ...(units ? { units } : {}) };
+  const webAt = previous.webAt ?? (previous.pages ? previous.createdAt : space.files.filter((f) => f.by !== "server" && isScreenFile(f.path)).map((f) => f.updatedAt).sort()[0]);
+  return { ...rest, ...(webAt ? { webAt } : {}), updatedAt: now.toISOString(), files: space.files.length, bytes: totalBytes(space), blank: blankCode(space.files), pages: previewEntries(space.files).length, pins: pinDefs(space), uses: usesOf(space, project), firmware: mains ? (lead ? mains[lead.unit.id] : { main: null, version: null }) : firmwareMain(space), ...(units ? { units } : {}) };
 }
 
 export type Opened = { project: LocalProject; space: CodeSpace; meta: CodeSpaceMeta };
-export type OpenResult<T> = Opened & { result: T; created: boolean; synced: NonNullable<CodeSpaceMeta["review"]> | null };
+export type OpenResult<T> = Opened & { result: T; created: boolean; synced: NonNullable<CodeSpaceMeta["review"]> | null; /** 이번에 새로 넣은 명세서 파일 */ specs: string[] };
 
 export const NO_SPACE = "이 프로젝트에는 아직 코드 작업 공간이 없어요.";
 
@@ -69,6 +70,9 @@ export function withCodeSpace<T>(projectId: string, ownerId: string | null, opts
     const seqBefore = created ? -1 : space.seq;
     const synced = created ? null : syncDesign(space, meta, project, now);
     if (synced) meta = { ...meta, basis: designBasis(project, now.toISOString()), review: synced };
+    // 작업 공간을 만든 뒤에 쓴 명세서도 넣는다
+    const spec = created ? null : syncSpec(space, meta, project, now);
+    if (spec) meta = { ...meta, specAt: spec.at };
     const metaBefore = JSON.stringify(project.codeSpace ?? null);
     const result = await work({ project, space, meta });
     let saved = project;
@@ -86,7 +90,7 @@ export function withCodeSpace<T>(projectId: string, ownerId: string | null, opts
     }
     if (opts.touchOpened) meta = { ...meta, openedAt: now.toISOString() };
     if (JSON.stringify(meta) !== metaBefore) saved = (await annotateProject(projectId, (p) => { p.codeSpace = meta!; })) ?? project;
-    return { project: saved, space, meta, result, created, synced };
+    return { project: saved, space, meta, result, created, synced, specs: spec?.files ?? [] };
   });
 }
 

@@ -66,6 +66,10 @@ export type CodeSpaceMeta = {
   blank?: boolean;
   /** 달그락이 만든 화면(미리 볼 수 있는 HTML)의 수. 예전 요약에는 없다(코드를 한 번 열면 적힌다) */
   pages?: number;
+  /** 화면 파일이 처음 생긴 때. 그 뒤의 앱 카드는 새로 만드는 일이 아니라 고치는 일이다 (lib/sw-brief.ts) */
+  webAt?: string;
+  /** 마지막으로 받아 넣은 명세서를 쓴 때 */
+  specAt?: string;
   /** 올린 웹 화면. 열쇠말은 HTML 파일의 경로 */
   published?: Record<string, PublishedApp>;
   basis: DesignBasis;
@@ -99,6 +103,9 @@ function envInt(name: string, fallback: number): number {
   const value = raw === undefined || raw.trim() === "" ? fallback : Number(raw);
   return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
 }
+
+/** 사람이 보는 화면의 파일인가. 보드 폴더의 파일과 서버가 만드는 약속 코드는 아니다 */
+export const isScreenFile = (path: string): boolean => !/^(firmware|units)\//.test(path) && !/(^|\/)contract\.\w+$/.test(path) && /\.(html?|css|scss|m?jsx?|tsx?|vue|svelte|swift|kt|dart)$/i.test(path) && (/^(web|app|src)\//.test(path) || !/\.m?[jt]s$/i.test(path));
 
 export const PINS_FILE = "firmware/dalgrak_pins.h";
 export const CONTRACT_H = "firmware/contract.h";

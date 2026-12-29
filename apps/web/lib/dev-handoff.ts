@@ -94,23 +94,30 @@ export function projectInstructions(project: Pick<LocalProject, "id" | "name">):
 export type DevSpecInput = {
   title: string;
   goal: string;
-  whyCode: string;
+  whyCode?: string;
+  /** 사용자가 말한 것. 갈래를 정할 때 받은 원문이 있으면 서버가 그것을 싣는다 */
+  userWords?: string;
+  design?: string;
+  /** 사용자가 말하지 않아 AI가 정한 것 */
+  decisions?: Array<{ what: string; why?: string }>;
   pieces: Array<{ name: string; kind: string; purpose: string }>;
   features: Array<{ name: string; detail: string }>;
   acceptance: string[];
-  outOfScope: string[];
-  dataInterface: { transport: string; format: string; description?: string };
-  stack: Array<{ name: string; reason: string }>;
-  learningSteps: Array<{ step: string; explain: string }>;
+  outOfScope?: string[];
+  dataInterface?: { transport: string; format: string; description?: string };
+  stack?: Array<{ name: string; reason: string }>;
+  learningSteps?: Array<{ step: string; explain: string }>;
   recommendedTool?: string;
 };
 
 const PIECE: Record<string, string> = { firmware: "펌웨어", web: "웹", app: "앱", script: "스크립트", server: "서버" };
-const list = (items: string[]) => items.length ? items.map((item) => `- ${item}`).join("\n") : "- (없음)";
+const list = (items: string[]) => items.map((item) => `- ${item}`).join("\n");
+/** 사용자의 말은 글자 그대로 인용한다. 말 속의 #이나 -가 명세서의 제목과 목록이 되지 않게 */
+const quote = (text: string) => text.trim().split("\n").map((line) => `> ${line}`.trimEnd()).join("\n");
 
 function hardwareSection(project: LocalProject): string {
   const build = project.build;
-  if (!build) return "## 하드웨어 기준\n\n아직 회로가 정해지지 않았어요. 하드웨어와 맞물리는 부분은 임시값으로 두고 TODO로 표시해요.";
+  if (!build) return "";
   const approved = project.workflow?.circuitApprovedAt ? "빌드 시작으로 확정한 회로" : "빌드 시작 전 회로 초안 (바뀔 수 있음)";
   const pins = build.blueprint.firmware.pinAssignments.map((pin) => `| ${pin.symbol} | ${pin.role === "analog_input" ? `A${pin.pin}` : `D${pin.pin}`} | ${pin.role} |`).join("\n");
   return `## 하드웨어 기준 (${approved})
@@ -129,46 +136,29 @@ ${pins || "| - | - | - |"}
 export function buildDevHandoff(project: LocalProject, spec: DevSpecInput): Array<{ filename: string; content: string }> {
   const profile = project.workflow?.devProfile ?? emptyDevProfile();
   const level = CODING_EXPERIENCE[profile.codingExperience];
-  const specDoc = `# ${spec.title}
-
-> 달그락 대장간 프로젝트 「${project.name}」의 소프트웨어 명세서 · SW 달그락 작성
-> 달그락 프로젝트 ID: ${project.id}
-
-## 무엇을 만드나요
-${spec.goal}
-
-## 왜 코드가 필요한가요
-${spec.whyCode}
-
-## 만들 코드
-${spec.pieces.map((p) => `- **${p.name}** (${PIECE[p.kind] ?? p.kind}): ${p.purpose}`).join("\n")}
-
-## 기능
-${spec.features.map((f) => `### ${f.name}\n${f.detail}`).join("\n\n")}
-
-## 하드웨어와 주고받는 데이터
-- 방식: ${transportLabel(spec.dataInterface.transport)}
-- 형식: ${spec.dataInterface.format}${spec.dataInterface.description ? `
-
-${spec.dataInterface.description}
-` : ""}${project.dataContract ? `
-- **데이터 약속이 정해져 있어요.** ${knownFormat(project.dataContract.format) ? `함께 받은 \`contract.ts\`의 \`${project.dataContract.format === "struct" ? "parse_*" : "parseLine"}\`·\`make_*\`만 써서 읽고 보내요.` : "함께 받은 `CONTRACT.md`에 적힌 그대로 읽고 보내요."} 형식을 코드에서 따로 만들지 말아요. 약속을 바꿔야 하면 달그락 대장간에 변경 제안으로 남겨요 (펌웨어의 contract.h와 같이 바뀌어야 해요).` : ""}
-
-${hardwareSection(project)}
-
-${unitsSpecSection(project)}
-## 기술 선택
-${spec.stack.map((s) => `- **${s.name}**: ${s.reason}`).join("\n")}
-
-## 완료 기준
-${list(spec.acceptance)}
-
-## 이번에 하지 않는 것
-${list(spec.outOfScope)}
-
-## 진행 순서 (처음 하는 사람 기준)
-${spec.learningSteps.map((s, i) => `${i + 1}. **${s.step}**\n   ${s.explain}`).join("\n")}
-`;
+  const brief = project.swBrief, dc = project.dataContract, data = spec.dataInterface;
+  const words = brief?.words || spec.userWords?.trim() || "", fixes = brief?.fixes ?? [];
+  const design = [brief?.design && quote(brief.design), spec.design?.trim()].filter(Boolean).join("\n\n");
+  // 내용이 있는 것만 싣는다: 빈 제목이 늘어서면 짧은 앱의 명세서도 길어 보인다
+  const part = (title: string, body: string | undefined) => (body?.trim() ? `## ${title}\n${body.trim()}` : "");
+  const contractNote = dc ? `- **데이터 약속이 정해져 있어요.** ${knownFormat(dc.format) ? `함께 받은 \`contract.ts\`의 \`${dc.format === "struct" ? "parse_*" : "parseLine"}\`·\`make_*\`만 써서 읽고 보내요.` : "함께 받은 `CONTRACT.md`에 적힌 그대로 읽고 보내요."} 형식을 코드에서 따로 만들지 말아요. 약속을 바꿔야 하면 달그락 대장간에 변경 제안으로 남겨요 (펌웨어의 contract.h와 같이 바뀌어야 해요).` : "";
+  const specDoc = `${[
+    `# ${spec.title}`,
+    `> 달그락 대장간 프로젝트 「${project.name}」의 소프트웨어 명세서 · SW 달그락 작성\n> 달그락 프로젝트 ID: ${project.id}`,
+    part("무엇을 만드나요", spec.goal),
+    part("사용자가 말한 것", [words && quote(words), fixes.length ? `명세서를 보고 고쳐 달라고 한 것:\n\n${fixes.map((f) => quote(f.text)).join("\n\n")}` : ""].filter(Boolean).join("\n\n")),
+    part("디자인", design),
+    part("AI가 정한 것", spec.decisions?.map((d) => `- **${d.what}**${d.why ? `: ${d.why}` : ""}`).join("\n")),
+    part("기능", spec.features.map((f) => `### ${f.name}\n${f.detail}`).join("\n\n")),
+    part("완료 기준", list(spec.acceptance)),
+    part("이번에 하지 않는 것", list(spec.outOfScope ?? [])),
+    part("만들 코드", spec.pieces.map((p) => `- **${p.name}** (${PIECE[p.kind] ?? p.kind}): ${p.purpose}`).join("\n")),
+    part("왜 코드가 필요한가요", spec.whyCode),
+    part("하드웨어와 주고받는 데이터", [data ? `- 방식: ${transportLabel(data.transport)}\n- 형식: ${data.format}` : "", data?.description ? `\n${data.description}\n` : "", contractNote].filter(Boolean).join("\n")),
+    part("기술 선택", spec.stack?.map((s) => `- **${s.name}**: ${s.reason}`).join("\n")),
+    hardwareSection(project), unitsSpecSection(project).trim(),
+    part("진행 순서", spec.learningSteps?.map((s, i) => `${i + 1}. **${s.step}**\n   ${s.explain}`).join("\n"))
+  ].filter(Boolean).join("\n\n")}\n`;
   const rules = (tool: string) => `# ${tool} 작업 규칙 · ${project.name}
 
 이 폴더는 달그락 대장간 프로젝트의 소프트웨어 작업 공간이에요. 먼저 \`SPEC.md\`를 끝까지 읽고 시작해요.
@@ -180,7 +170,7 @@ ${spec.learningSteps.map((s, i) => `${i + 1}. **${s.step}**\n   ${s.explain}`).j
 - 경험 수준에 맞춰 설명해요. 명령어를 실행하기 전에 무엇을 하는 명령인지 한 줄로 말하고, 한 번에 한 단계씩 진행해요. 목표를 임의로 줄이지 않아요.
 
 ## 진행 방식
-- SPEC.md의 "진행 순서"를 따라 작은 단계로 나눠 만들고, 단계마다 실행해서 확인해요.
+- ${spec.learningSteps?.length ? "SPEC.md의 \"진행 순서\"를 따라 작은 단계로" : "작은 단계로"} 나눠 만들고, 단계마다 실행해서 확인해요.${words || design || fixes.length ? "\n- SPEC.md의 \"사용자가 말한 것\"과 \"디자인\"을 먼저 지켜요. AI가 정한 것과 부딪히면 사용자의 말을 따라요." : ""}
 - 하드웨어에서 확인해야 하는 것(업로드, 측정, 배선)은 사용자에게 구체적으로 요청하고, 결과를 듣기 전에는 동작한다고 말하지 않아요.
 - 핀 배치와 전압은 SPEC.md의 하드웨어 기준을 따라요. 바꿔야 하면 사용자에게 먼저 묻고 달그락 대장간에 변경 제안으로 남겨요.
 - API 키나 비밀번호는 코드에 넣지 말고 \`.env\` 파일로 분리해요.

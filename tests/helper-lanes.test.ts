@@ -67,6 +67,8 @@ async function person(name: string, cards: Card[] = [], auto?: { on: boolean }) 
     p.workflow = { ...workflowFor(p), phase: "workshop", activeAgents: ["hw", "sw", "me", "id"], circuitApprovedAt: createdAt, mockupApprovedAt: createdAt };
     p.buildGuide = { guide: deriveBuildGuide(p), state: emptyState() } as LocalProject["buildGuide"];
     p.board = { ...emptyBoard(), ...(auto ? { auto } : {}) };
+    // 앱은 '알아서' 맡긴 사람이다. 고르기 전에 앱 카드가 기다리는 것은 아래 "앱 맡기기"에서 본다
+    p.swBrief = { way: "auto", words: "", design: "", at: createdAt, by: "person" };
   });
   if (cards.length) await edit((p) => { const now = new Date().toISOString(); p.board!.cards = cards.map((c, order) => ({ detail: "", dependsOn: [], turn: "agent", order, createdAt: now, updatedAt: now, history: [], ...c })); });
   const running = new Set<string>();
@@ -78,7 +80,7 @@ async function person(name: string, cards: Card[] = [], auto?: { on: boolean }) 
   const read = async (jobId: string) => (await readJob(new NextRequest(`${ORIGIN}/api/helper/jobs/${jobId}?from=0`, { headers: cookie }), params(jobId))).json();
   const board = async (body: object) => boardPost(post(`/api/projects/${id}/board`, body, cookie), params(id));
   const quiet = (fn: (p: LocalProject) => void) => withVault(vault, () => annotateProject(id, fn));
-  return { quiet, userId: user?.id, id, call, hello, events, say, status, project, read, board, running, bearer };
+  return { linkToken, quiet, userId: user?.id, id, call, hello, events, say, status, project, read, board, running, bearer };
 }
 const done = (text: string) => [{ type: "delta", text }, { type: "done", text }];
 const FW: Card = { id: "fw", title: "로봇 펌웨어 쓰기", owner: "hw" };
@@ -330,4 +332,48 @@ it("웹 AI도 지금 상황이 있으면 설계를 통째로 읽지 않고 먼�
   const base = { projectId: "p", projectName: "로봇", channel: "main", mode: "work" as const };
   expect(volatileNote(base)).toContain("첫 도구 호출 전에 get_project");
   const quick = volatileNote({ ...base, now: "지금 단계: 3" }); expect(quick).toContain("지금 단계: 3"); expect(quick).not.toContain("첫 도구 호출 전에 get_project");
+});
+
+describe("앱 맡기기: 고르고 확인하기 전에는 앱 카드를 시작하지 않는다", () => {
+  const SPEC = { title: "조종 화면", goal: "로봇을 움직이는 화면", pieces: [{ name: "화면", kind: "web", purpose: "조종" }], features: [{ name: "방향 단추", detail: "누르면 움직여요" }], acceptance: ["누르면 움직인다"] };
+  const asked = async (name: string, cards: Card[]) => { const a = await person(name, cards, { on: true }); await withVault(vaultFor(a.linkToken, a.userId), () => mutateProject(a.id, (p) => { delete p.swBrief; })); return a; };
+  const cardOf = async (a: Awaited<ReturnType<typeof person>>, id: string) => (await a.project()).board!.cards.find((c) => c.id === id);
+
+  it("펌웨어는 바로 시작하고 앱은 한 번 묻는다. '내 요청대로'는 명세서 → 확인 → 만들기로 이어진다", async () => {
+    const a = await asked("내 요청", [APP, FW]);
+    expect((await cardOf(a, "sw-way"))).toMatchObject({ turn: "person", owner: "sw" });
+    const fw = (await a.hello()).job; expect(fw.channel, "펌웨어는 묻지도 막지도 않는다").toBe("hw");
+    expect((await a.hello()).job, "앱은 기다린다").toBeNull();
+    const words = "아이가 누르기 쉬운 큰 단추. 멈춤은 꼭 있어야 해요";
+    const res = await a.board({ action: "sw_way", way: "mine", words, design: "밝은 노랑, 둥근 모양" }); expect(res.status).toBe(200);
+    expect((await res.json()).say, "뒤에서 일할 달그락이 있으니 대장에게 따로 말하지 않는다").toBeUndefined();
+    const write = (await a.hello()).job;
+    expect(write).toMatchObject({ channel: "sw" }); expect(write.text).toContain(words); expect(write.text).toContain("밝은 노랑"); expect(write.text).toContain("write_dev_spec");
+    const wrote = await a.call("write_dev_spec", { projectId: a.id, ...SPEC }, write.id); expect(wrote.isError, wrote.content[0].text).toBeFalsy(); expect(wrote.content[0].text).toContain("확인할 차례");
+    const refused = await a.call("update_work_card", { projectId: a.id, cardId: "app", by: "sw", turn: "done" }, write.id); expect(refused.isError).toBe(true); expect(refused.content[0].text).toContain("확인");
+    await a.events(write.id, done("명세서를 썼어요."));
+    expect((await a.hello()).job, "확인하기 전에는 이어 가지 않는다").toBeNull();
+    expect(await cardOf(a, "sw-spec")).toMatchObject({ turn: "person" });
+    expect((await a.board({ action: "sw_ok" })).status).toBe(200);
+    const build = (await a.hello()).job;
+    expect(build).toMatchObject({ channel: "sw" }); expect(build.text).toContain("조종 앱 만들기"); expect(build.text).toContain("사용자가 명세서를 확인했어요");
+    expect((await a.project()).board!.cards.filter((c) => c.id === "sw-way")).toHaveLength(1);
+  });
+
+  it("'알아서'는 고르자마자 시작하고, 명세서를 쓴 뒤 멈추지 않는다", async () => {
+    const a = await asked("알아서", [APP]);
+    expect((await a.hello()).job).toBeNull();
+    expect((await a.board({ action: "answer", cardId: "sw-way", choice: "auto" })).status).toBe(200);
+    const job = (await a.hello()).job; expect(job).toMatchObject({ channel: "sw" }); expect(job.text).toContain("decisions");
+    const bare = await a.call("write_dev_spec", { projectId: a.id, ...SPEC }, job.id); expect(bare.isError).toBe(true); expect(bare.content[0].text).toContain("decisions");
+    const wrote = await a.call("write_dev_spec", { projectId: a.id, ...SPEC, decisions: [{ what: "큰 단추 네 개", why: "한 손으로 써요" }] }, job.id); expect(wrote.content[0].text).toContain("이어서");
+    expect((await cardOf(a, "sw-spec"))?.turn).not.toBe("person");
+    const closed = await a.call("update_work_card", { projectId: a.id, cardId: "app", by: "sw", turn: "done" }, job.id); expect(closed.isError, closed.content[0].text).toBeFalsy();
+  });
+
+  it("맡은 카드를 하는 턴은 사용자 대신 갈래를 고르지 못한다", async () => {
+    const a = await asked("대신 고르기", [FW, APP]); const fw = (await a.hello()).job;
+    const r = await a.call("set_sw_brief", { projectId: a.id, way: "auto", words: "알아서 해" }, fw.id); expect(r.isError).toBe(true);
+    expect((await a.project()).swBrief).toBeUndefined();
+  });
 });

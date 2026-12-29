@@ -45,6 +45,8 @@ export type ChatMessage = {
   cardTitle?: string;
   /** 대장이 맡긴 일(뒤에서 도는 턴)이 남긴 말. 그 턴의 id. 대화에는 끝난 것 한 줄만 보이고 나머지는 그 안에 접힌다. lib/jo.ts */
   behind?: string;
+  /** 새 명세서를 알리는 말. 대화에 '명세서' 단추가 함께 보인다. lib/sw-brief.ts */
+  spec?: true;
   /** 사람이 하위 달그락의 채팅에서 직접 한 말과 그 답. 대장과의 대화에는 보이지 않는다 (lib/crew-say.ts) */
   direct?: true;
   /** 맡긴 일이 끝났을 때 대화에 보이는 한 줄: 무엇이 끝났고 사람이 지금 할 수 있는 것 */
@@ -218,6 +220,8 @@ export type LocalProject = {
   penPages?: import("./device/data").PenPage[];
   /** SW 명세서(write_dev_spec)가 적은 통신 방식·형식 — 데이터 약속과 대조한다 */
   swInterface?: { transport: string; format: string; description?: string; at: string };
+  /** 앱을 어떻게 맡겼는지: 내 요청대로 · 알아서, 사용자가 말한 것 그대로. lib/sw-brief.ts */
+  swBrief?: import("./sw-brief").SwBrief;
   /** 만들기 가이드: 자리(하루)·단계·중간 테스트와 사람의 진행 기록. 회로·하우징에서 서버가 만든다. lib/build-guide */
   buildGuide?: import("./build-guide/types").BuildGuideRecord;
   assemblyReports?: AssemblyReport[];

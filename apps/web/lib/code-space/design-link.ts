@@ -267,6 +267,33 @@ function unitStartFiles(project: LocalProject, scope: CodeScope): Seed[] {
   return out;
 }
 
+/** SW 달그락이 가장 나중에 쓴 명세서 묶음 */
+function latestSpecs(project: LocalProject): Map<string, { content: string; at: string }> {
+  const latest = new Map<string, { content: string; at: string }>();
+  for (const file of project.workspaceFiles ?? []) {
+    if (file.agent !== "sw" || !/^(SPEC|CLAUDE|AGENTS|CONTRACT)\.md$/.test(file.filename)) continue;
+    const before = latest.get(file.filename);
+    if (!before || before.at <= file.createdAt) latest.set(file.filename, { content: file.content, at: file.createdAt });
+  }
+  return latest;
+}
+/**
+ * 작업 공간을 만든 뒤에 새로 쓴 명세서를 넣는다. 한 번 넣은 것은 다시 넣지 않는다(그 뒤에 여기서 고치거나 지운 것을 되돌리지 않는다).
+ * 예전 내용은 기록에 남는다. 새로 쓴 명세서가 없으면 null.
+ */
+export function syncSpec(space: CodeSpace, meta: Pick<CodeSpaceMeta, "createdAt" | "specAt">, project: LocalProject, now = new Date()): { at: string; files: string[] } | null {
+  const since = meta.specAt ?? meta.createdAt, fresh = [...latestSpecs(project)].filter(([, f]) => f.at > since);
+  if (!fresh.length) return null;
+  const files: string[] = [];
+  for (const [name, file] of fresh) {
+    const mine = space.files.find((f) => f.path === name);
+    if (mine && mine.by !== "server" && mine.updatedAt > file.at) continue;
+    try { writeFile(space, name, file.content, "server", { now, note: "새 명세서를 넣었어요", overwrite: true }); files.push(name); }
+    catch (error) { if (!(error instanceof CodeError)) throw error; }
+  }
+  return { at: fresh.map(([, f]) => f.at).sort().at(-1)!, files };
+}
+
 /** 작업 공간을 처음 만들 때 설계에서 채우는 시작 파일 */
 export function seedFiles(project: LocalProject): Seed[] {
   const out: Seed[] = [];
@@ -282,13 +309,7 @@ export function seedFiles(project: LocalProject): Seed[] {
       out.push({ path: CONTRACT_TS, content: contractTs(project.dataContract), note: "데이터 약속에서 만든 메시지 형식(웹·앱)" });
     }
   }
-  const latest = new Map<string, { content: string; at: string }>();
-  for (const file of project.workspaceFiles ?? []) {
-    if (file.agent !== "sw" || !/^(SPEC|CLAUDE|AGENTS|CONTRACT)\.md$/.test(file.filename)) continue;
-    const before = latest.get(file.filename);
-    if (!before || before.at <= file.createdAt) latest.set(file.filename, { content: file.content, at: file.createdAt });
-  }
-  for (const [name, file] of latest) out.push({ path: name, content: file.content, note: "SW 명세서" });
+  for (const [name, file] of latestSpecs(project)) out.push({ path: name, content: file.content, note: "SW 명세서" });
   if (multi) return out;
   const platform = platformOf(project);
   if (platform === "arduino") {

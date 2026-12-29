@@ -1,4 +1,5 @@
 "use client";
+import { SpecButton } from "./sw-spec";
 import { useEffect, useState } from "react";
 import type { DevProfile, LocalProject } from "../lib/project-types";
 import { CODING_EXPERIENCE, DEV_TOOLS, projectInstructions, devProfileMissing, devSetupSteps, devToolsText, emptyDevProfile } from "../lib/dev-handoff";
@@ -89,7 +90,7 @@ export default function ConnectPanel({ project, tab, busy, onClose, onAccount }:
         </div>
 
         <h3 className="connect-subtitle">명세서</h3>
-        {specFiles.length ? <div className="spec-files">{specFiles.map((file) => <a key={file.id} href={workbenchDownloadUrl(project.id, `file:${file.id}`)} download={file.filename}>↓ {file.filename}</a>)}</div>
+        {specFiles.length ? <div className="spec-files"><SpecButton project={project} />{specFiles.map((file) => <a key={file.id} href={workbenchDownloadUrl(project.id, `file:${file.id}`)} download={file.filename}>↓ {file.filename}</a>)}</div>
           : <p className="muted">아직 없어요. Claude에게 “SW 명세서 만들어줘”라고 말하면 SW 달그락이 어떤 코드가 왜 필요한지 설명하고 SPEC.md·CLAUDE.md·AGENTS.md를 여기에 만들어요.</p>}
 
         {missing.length === 0 && <>

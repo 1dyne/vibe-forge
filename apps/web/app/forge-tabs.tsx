@@ -29,6 +29,8 @@ import type { JoEntry } from "../lib/jo-chat";
 import { durationText } from "../lib/shape/print-estimate";
 import { WIRING_HOW } from "../lib/carry-over";
 import { POWER_CARD } from "../lib/power-switch";
+import { SPEC_CARD, SW_CARDS, WAY_CARD } from "../lib/sw-brief";
+import { SwAsk } from "./sw-spec";
 import BuildTab from "./build-guide/build-tab";
 import { isWearable } from "../lib/scope";
 import { oneName } from "../lib/build-guide/finish";
@@ -100,10 +102,12 @@ function NotYet({ project, tab, onTab }: { project: LocalProject; tab: Exclude<T
 }
 
 /** 달그락이 사람에게 넘긴 질문·부탁(작업 카드의 내 차례). 방을 돌아다니지 않고 여기서 답한다. 여러 장이면 한 장씩 쌓인다 */
-export function AskCard({ project, busy, onBoard, only, fold }: { /** 이 카드는 한 줄로 접어 둔다 (만들기: 지금 하는 납땜 단계를 첫 화면에서 밀어내지 않게). 답하기 전까지 줄은 남는다 */ fold?: string; /** 이 카드만 보인다 (준비하기: 살 것이 달라지는 전원 끄는 법) */ only?: string; project: LocalProject; busy: boolean; onBoard: (body: Record<string, unknown>) => Promise<unknown> | void }) {
-  const cards = viewBoard(boardOf(project)).cards.filter((c) => c.active && c.turn === "person" && (!only || c.id === only));
+export function AskCard({ project, busy, onBoard, only, fold }: { /** 이 카드들은 한 줄로 접어 둔다 (만들기: 지금 하는 납땜 단계를 첫 화면에서 밀어내지 않게). 답하기 전까지 줄은 남는다 */ fold?: string[]; /** 이 카드들만 보인다 (준비하기: 살 것이 달라지는 전원 끄는 법, 부품을 기다리는 동안 만드는 앱) */ only?: string[]; project: LocalProject; busy: boolean; onBoard: (body: Record<string, unknown>) => Promise<unknown> | void }) {
+  const cards = viewBoard(boardOf(project)).cards.filter((c) => c.active && c.turn === "person" && (!only || only.includes(c.id)));
   if (!cards.length) return null;
-  return <>{cards.map((card) => card.id === fold ? <details key={card.id} className="tab-card ask-card ask-fold" aria-label={card.title} data-call={`ask:${card.id}`}><summary><IconStuck size={18} /><b>{card.title}</b><IconNext size={15} /></summary>{card.ask && <p>{card.ask}</p>}<CardPrompt card={card} busy={busy} onAnswer={(body) => onBoard({ action: "answer", ...body })} /></details> : <section key={card.id} className="tab-card ask-card" aria-label={card.title} data-call={`ask:${card.id}`}><header><IconStuck size={18} /><b>{card.title}</b></header>{card.ask && <p>{card.ask}</p>}<CardPrompt card={card} busy={busy} onAnswer={(body) => onBoard({ action: "answer", ...body })} /></section>)}</>;
+  // 앱 맡기기와 명세서 확인은 저마다의 칸이 있다 (app/sw-spec.tsx)
+  const body = (card: (typeof cards)[number]) => <>{card.ask && <p>{card.ask}</p>}{SW_CARDS.has(card.id) ? <SwAsk project={project} cardId={card.id} busy={busy} onSend={async (act) => (await onBoard(act) as string | null | undefined) ?? null} /> : <CardPrompt card={card} busy={busy} onAnswer={(answer) => onBoard({ action: "answer", ...answer })} />}</>;
+  return <>{cards.map((card) => fold?.includes(card.id) ? <details key={card.id} className="tab-card ask-card ask-fold" aria-label={card.title} data-call={`ask:${card.id}`}><summary><IconStuck size={18} /><b>{card.title}</b><IconNext size={15} /></summary>{body(card)}</details> : <section key={card.id} className="tab-card ask-card" aria-label={card.title} data-call={`ask:${card.id}`}><header><IconStuck size={18} /><b>{card.title}</b></header>{body(card)}</section>)}</>;
 }
 
 // ── 상상하기 ────────────────────────────────────────────────────────────────
@@ -413,7 +417,7 @@ export function BuildSurface({ onTab, onFix, project, started, busy, making = fa
     {/* 펌웨어와 전원 물음은 한 줄에 나란히: 지금 하는 단계가 첫 화면에 남는다. 물음을 펼치면 제 줄로 내려온다 */}
     <div className="build-top">
       {rows.length > 0 && <FirmwareBar text={firmwareSummary(rows)} onOpen={() => onDetail("result:firmware")} />}
-      <AskCard project={project} busy={busy} onBoard={onBoard} fold={POWER_CARD} />
+      <AskCard project={project} busy={busy} onBoard={onBoard} fold={[POWER_CARD, WAY_CARD, SPEC_CARD]} />
     </div>
     <LeftFixes project={project} onFix={onFix} />
     {fixes.length > 0 && <section className="tab-card" aria-label="고칠 것"><header><IconSwap size={18} /><b>v{release.current} 고칠 것</b><span className="count">{fixes.length}</span></header><ul className="sheet-parts">{fixes.map((i) => <li key={i.id}><span>{issueLine(i).main}{issueLine(i).sub && <small>{issueLine(i).sub}</small>}</span></li>)}</ul></section>}

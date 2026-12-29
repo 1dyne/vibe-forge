@@ -23,6 +23,7 @@ import "./css/jo.css";
 import "./css/desk.css";
 import "./css/tabs.css";
 import "./css/filament.css";
+import "./css/spec.css";
 
 // 본문 Noto Sans KR, 제목·이름표 Jua(굵은 먹선의 달그락 그림과 결을 맞춘 둥근 글꼴). 이름은 styles.css의 --font-sans, --font-display.
 // 글꼴 파일은 패키지로 함께 들고 있다. 빌드할 때 구글에서 받아 오면(next/font/google) 연결이 끊긴 날 빌드가 통째로 멈춘다.

@@ -5,6 +5,7 @@ import { autoImplied, cardRanker } from "./card-rank";
 import { backgroundResting, enqueueJob, hasActiveJob, helperLanes, helperSeen, helperStatus, turnsInFlight } from "./helper-relay";
 import { listProjects, mutateProject } from "./local-project-store";
 import { POWER_CARD, powerOrder } from "./power-switch";
+import { SPEC_CARD, holdApp, holdWhy, specOrder, swOrder } from "./sw-brief";
 import type { AgentId, ChatChannel, LocalProject } from "./project-types";
 import { accountById } from "./users";
 import { pathFor } from "./web-ai/path";
@@ -54,10 +55,16 @@ function sameCode(userId: string, project: LocalProject): (card: { id: string; t
   const kinds = new Set(boardOf(project).cards.filter((c) => inHand.has(c.id)).map((c) => cardKind(project, c)));
   return (card) => { const kind = cardKind(project, { title: card.title, detail: card.detail }); return (kind === "board" || kind === "app") && kinds.has(kind); };
 }
-const optionsFor = (userId: string, project: LocalProject, lanes: number): DispatchOptions => lanes ? { implied: autoImplied(project, lanes), rank: cardRanker(project), skip: busyRooms(userId, project.id), hold: sameCode(userId, project) } : {};
+function optionsFor(userId: string, project: LocalProject, lanes: number): DispatchOptions {
+  // 앱 카드는 사람이 맡기는 법을 고르고 명세서를 확인할 때까지 기다린다 (lib/sw-brief.ts)
+  const app = holdApp(project);
+  if (!lanes) return { hold: app };
+  const same = sameCode(userId, project);
+  return { implied: autoImplied(project, lanes), rank: cardRanker(project), skip: busyRooms(userId, project.id), hold: (card) => app(card) || same(card) };
+}
 
-/** 전원 끄는 법을 고른 카드에는 설계에서 바꿀 것을 서버가 적어 넘긴다 (lib/power-switch.ts) */
-const orderText = (project: LocalProject, d: Dispatch): string => (d.cardId === POWER_CARD ? `${d.text}${powerOrder(project)}` : d.text);
+/** 전원 끄는 법을 고른 카드에는 설계에서 바꿀 것을(lib/power-switch.ts), 앱 카드에는 사용자의 요청과 명세서의 차례를(lib/sw-brief.ts) 서버가 적어 넘긴다 */
+const orderText = (project: LocalProject, d: Dispatch): string => (d.cardId === POWER_CARD ? `${d.text}${powerOrder(project)}` : d.cardId === SPEC_CARD ? specOrder(project) || d.text : `${d.text}${swOrder(project, d.cardId)}`);
 
 async function dispatchNow(userId: string): Promise<Sent | null> {
   const lanes = helperLanes(userId);
@@ -116,6 +123,8 @@ export async function callReport(userId: string, project: LocalProject, cardId: 
   if (running) return `${who}이 「${card.title}」을 맡았어요(${running.state === "working" ? "작업 중" : "곧 시작"}). 뒤에서 하니 기다리지 말고 사람과 이야기를 이어 가세요.`;
   const no = (why: string) => `「${card.title}」은 아직 시작하지 않았어요: ${why}`;
   if (card.turn !== "agent") return no("달그락 차례가 아니에요.");
+  const wait = holdWhy(project, card);
+  if (wait) return no(wait);
   if (!helperLanes(userId) || !await helperReady(userId)) return no("뒤에서 함께 일할 수 있는 연결 앱이 없어요. 급한 것만 이 턴에서 직접 하세요.");
   if (auto.on === false) return no("사람이 '결과' 화면의 '자동 진행'을 꺼 두었어요. 켜 달라고 하거나, 급한 것만 이 턴에서 직접 하세요.");
   if (workflowFor(project).phase !== "workshop" && !auto.on) return no("빌드를 시작한 뒤에 맡길 수 있어요.");

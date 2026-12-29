@@ -7,6 +7,7 @@ import { ensureStartCredit } from "../../../lib/web-ai/credit";
 import { accountById } from "../../../lib/users";
 import { annotateProject, limits, listProjects, reorderProjects } from "../../../lib/local-project-store";
 import { POWER_CARD, ensurePowerCard, powerUndecided } from "../../../lib/power-switch";
+import { WAY_CARD, ensureSwCard, wayWanted } from "../../../lib/sw-brief";
 import { saveCutTurns } from "../../../lib/turn-save";
 import { hasValidOrigin } from "../../../lib/request-security";
 import { getViewer, ownerIdOf, unauthorized, withViewerVault } from "../../../lib/viewer";
@@ -18,6 +19,8 @@ async function handleGET(request: NextRequest) {
   if (viewer.kind === "user") await saveCutTurns(viewer.user.id);
   // 이 규칙이 생기기 전에 조립을 시작한 프로젝트에도 전원 끄는 법을 묻는다. 한 번 물으면 카드가 남아 다시 적지 않는다 (lib/power-switch.ts)
   for (const p of await listProjects(ownerIdOf(viewer))) if (!p.board?.cards.some((c) => c.id === POWER_CARD) && powerUndecided(p)) await annotateProject(p.id, (x) => { ensurePowerCard(x); }).catch(() => null);
+  // 앱 카드가 기다리는 프로젝트에도 어떻게 맡길지 묻는다 (lib/sw-brief.ts)
+  for (const p of await listProjects(ownerIdOf(viewer))) if (wayWanted(p) && p.board?.cards.find((c) => c.id === WAY_CARD)?.turn !== "person") await annotateProject(p.id, (x) => { ensureSwCard(x); }).catch(() => null);
   let account = viewer.kind === "user" ? await accountById(viewer.user.id) : null;
   // 운영자가 나중에 웹 안의 AI를 켜 준 계정도 시작 한도를 한 번 받는다
   if (account && prefersWeb(account) && !account.credit?.startGrantedAt) { await ensureStartCredit(account.id); account = await accountById(account.id); }

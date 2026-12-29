@@ -6,6 +6,7 @@ import { BoardError, answerCard, autoStatus, boardOf, callCards, moveCard, postN
 import { AUTO_OPTION, applyKnown } from "../../../../../lib/known";
 import { dispatchForUser } from "../../../../../lib/dispatcher";
 import { POWER_CARD } from "../../../../../lib/power-switch";
+import { DESIGN_MAX, SPEC_CARD, SW_CARDS, WAY_CARD, WORDS_MAX, chooseWay, confirmSpec, fixSpec, holdApp } from "../../../../../lib/sw-brief";
 import { workflowFor } from "../../../../../lib/workflow";
 import { randomUUID } from "node:crypto";
 import { getProject, mutateProject } from "../../../../../lib/local-project-store";
@@ -21,6 +22,11 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("done"), cardId: z.string().max(40), note: z.string().max(400).default("") }).strict(),
   // 요청·질문·제안에 답한다
   z.object({ action: z.literal("answer"), cardId: z.string().max(40), values: z.record(z.string().max(40), z.union([z.string().max(400), z.number(), z.boolean(), z.array(z.string().max(80)).max(20)])).optional(), choice: z.string().max(40).optional(), note: z.string().max(600).optional() }).strict(),
+  // 앱을 어떻게 맡길지 고른다(나중에 바꿀 수도 있다). words·design은 사람이 쓴 글 그대로 명세서에 실린다 (lib/sw-brief.ts)
+  z.object({ action: z.literal("sw_way"), way: z.enum(["mine", "auto"]), words: z.string().max(WORDS_MAX).default(""), design: z.string().max(DESIGN_MAX).default("") }).strict(),
+  // 명세서를 확인하거나, 고칠 것을 말한다
+  z.object({ action: z.literal("sw_ok"), seen: z.string().max(40).optional() }).strict(),
+  z.object({ action: z.literal("sw_fix"), text: z.string().min(1).max(WORDS_MAX) }).strict(),
   // 달그락들에게 맡기기 / 잠시 멈추기
   z.object({ action: z.literal("auto"), on: z.boolean() }).strict(),
   z.object({ action: z.literal("now"), text: z.string().max(200).nullable() }).strict(),
@@ -48,16 +54,31 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
   const input = parsed.data;
   // 전원 끄는 법을 골랐다: 뒤에서 일할 달그락이 있으면 그 카드를 먼저 부르고, 없으면 화면이 대장에게 알린다(talk) (lib/power-switch.ts)
   const power = input.action === "answer" && input.cardId === POWER_CARD;
-  let handed = false;
+  let handed = false, say: string | null = null;
+  const sw = input.action === "sw_way" || input.action === "sw_ok" || input.action === "sw_fix";
   try {
     const updated = await mutateProject(id, (p) => {
       const board = boardOf(p);
-      if (input.action === "answer") {
+      // 뒤에서 일할 달그락이 있는가. 있으면 고른 것을 카드로 넘기고, 없으면 화면이 대장에게 말한다
+      const behind = viewer.kind === "user" && (board.auto?.on === true || autoImplied(p, helperLanes(viewer.user.id))) && workflowFor(p).phase === "workshop";
+      if ("cardId" in input && SW_CARDS.has(input.cardId) && input.action !== "answer") throw new BoardError(input.cardId === SPEC_CARD ? "명세서를 열어 확인해 주세요." : "'내 요청대로'와 '알아서' 가운데 하나를 골라 주세요.");
+      if (sw || (input.action === "answer" && SW_CARDS.has(input.cardId))) {
+        // 카드의 보기로 답해도 같은 일이다
+        const act = input.action === "answer" ? input.cardId === WAY_CARD ? { action: "sw_way" as const, way: input.choice === "mine" ? "mine" as const : input.choice === "auto" ? "auto" as const : null, words: input.note ?? "", design: undefined } : input.choice === "ok" ? { action: "sw_ok" as const, seen: undefined } : { action: "sw_fix" as const, text: input.note ?? "" } : input;
+        if (act.action === "sw_way") {
+          if (!act.way) throw new BoardError("'내 요청대로'와 '알아서' 가운데 하나를 골라 주세요.");
+          const b = chooseWay(p, { way: act.way, words: act.words, design: act.design, by: "person" });
+          say = act.way === "auto" ? "앱은 알아서 만들어 주세요. 짧은 명세서를 쓰고 이어서 만들어 주세요." : `앱은 내 요청대로 만들어 주세요. 명세서부터 써 주세요.${b.words ? `\n\n바라는 것:\n${b.words}` : ""}${b.design ? `\n\n디자인:\n${b.design}` : ""}`;
+        } else if (act.action === "sw_ok") { confirmSpec(p, act.seen); say = "명세서를 확인했어요. 이대로 만들어 주세요."; }
+        else if (act.action === "sw_fix") { fixSpec(p, act.text); say = `명세서에서 고칠 것이 있어요.\n\n${act.text}`; }
+        handed = behind;
+      }
+      else if (input.action === "answer") {
         p.board = answerCard(board, input.cardId, { values: input.values as never, choice: input.choice, note: input.note });
         // "알아서 정해 주세요"를 골랐으면 그 주제는 맡긴 것으로 적는다. 달그락이 같은 것을 다시 묻지 않는다 (lib/known.ts)
         const card = board.cards.find((c) => c.id === input.cardId);
         if (card && input.choice === AUTO_OPTION.id) applyKnown(p, [{ kind: "assume", scope: "choice", topic: card.title, text: "알아서 정해 주세요", via: "card" }], randomUUID, new Date().toISOString());
-        handed = power && viewer.kind === "user" && (board.auto?.on === true || autoImplied(p, helperLanes(viewer.user.id))) && workflowFor(p).phase === "workshop";
+        handed = power && behind;
         if (handed) p.board = callCards(p.board, [POWER_CARD]);
       }
       else if (input.action === "auto") p.board = { ...board, auto: { ...(board.auto ?? {}), on: input.on } };
@@ -72,8 +93,8 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
       }
     });
     // 답이 왔거나 자동 진행을 켰으면 대장이 바로 다음 일을 넘긴다.
-    if (viewer.kind === "user" && (input.action === "answer" || input.action === "respond" || input.action === "auto" || input.action === "delivery")) await dispatchForUser(viewer.user.id).catch(() => null);
-    return NextResponse.json({ project: updated, ...(power && !handed ? { talk: true } : {}), board: viewBoard(boardOf(updated)), auto: autoStatus(boardOf(updated), workflowFor(updated).activeAgents, undefined, { implied: autoImplied(updated, viewer.kind === "user" ? helperLanes(viewer.user.id) : 0), rank: cardRanker(updated) }) });
+    if (viewer.kind === "user" && (sw || input.action === "answer" || input.action === "respond" || input.action === "auto" || input.action === "delivery")) await dispatchForUser(viewer.user.id).catch(() => null);
+    return NextResponse.json({ project: updated, ...(power && !handed ? { talk: true } : {}), ...(say && !handed ? { say } : {}), board: viewBoard(boardOf(updated)), auto: autoStatus(boardOf(updated), workflowFor(updated).activeAgents, undefined, { implied: autoImplied(updated, viewer.kind === "user" ? helperLanes(viewer.user.id) : 0), rank: cardRanker(updated), hold: holdApp(updated) }) });
   } catch (error) {
     if (error instanceof BoardError) return NextResponse.json({ error: error.message }, { status: 409 });
     throw error;

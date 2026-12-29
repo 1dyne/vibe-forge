@@ -6,6 +6,7 @@ import { IconSend } from "./build-guide/icons";
 import { IconCamera, IconClose } from "./icons";
 import { shrinkPhoto } from "./photo-shrink";
 import MessageText from "./message-text";
+import { SpecButton } from "./sw-spec";
 
 // 하위 달그락의 채팅. 프로젝트 아래의 줄(CrewRows)을 누르면 입력칸 위에 펼쳐진다(CrewChat).
 // 새 창으로 대화를 덮지 않는다: 대장과의 대화와 입력칸은 그대로 있다. 이 채팅의 입력칸에 쓴 말은 대장을 거치지 않고 그 달그락에게 바로 간다(lib/crew-say.ts).
@@ -76,7 +77,7 @@ export default function CrewChat({ project, room, onClose, onEnd, onProject, src
   const time = (at: string) => new Date(at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
   const bubble = (key: string, who: string, body: ReactNode, more = "") => <article key={key} className={`crew-said ${more}`}><small>{who}</small>{body}</article>;
   return <section className="crew-chat" aria-label={`${name}의 채팅`} data-crew-chat={room.agent}>
-    <header><CrewFace agent={room.agent} working={room.state === "working"} src={src} /><div><b>{name}</b><small>{CREW_STATE[room.state]} · {room.title}</small></div><button type="button" aria-label={`${name}의 채팅 닫기`} onClick={onClose}><IconClose /></button></header>
+    <header><CrewFace agent={room.agent} working={room.state === "working"} src={src} /><div><b>{name}</b><small>{CREW_STATE[room.state]} · {room.title}</small></div>{room.agent === "sw" && <SpecButton project={project} />}<button type="button" aria-label={`${name}의 채팅 닫기`} onClick={onClose}><IconClose /></button></header>
     <div className="crew-log" ref={box} tabIndex={0} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
       {messages.map((m) => m.direct && m.role === "user" ? bubble(m.id, `나 · ${time(m.createdAt)}`, <>{m.attachments?.map((a, i) => <img key={i} className="crew-photo" src={a.dataUrl} alt={a.name} />)}<MessageText files={files} text={m.text} />{wait(m.id) && <small role="status">{wait(m.id)}</small>}</>, "is-mine") : m.role === "user" ? bubble(m.id, `대장 달그락의 전달 · ${time(m.createdAt)}`, <details><summary>{m.cardTitle ?? "맡긴 일"}</summary><MessageText files={files} text={m.text} /></details>, "is-order") : bubble(m.id, time(m.createdAt), <><MessageText files={files} text={m.text} />{m.cut && <p className="cut-note">{m.cut}</p>}</>))}
       {room.state === "queued" && <p className="crew-step">앞의 일이 끝나면 시작해요.</p>}

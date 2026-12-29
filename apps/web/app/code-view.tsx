@@ -1,4 +1,5 @@
 "use client";
+import { SpecButton } from "./sw-spec";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { LocalProject } from "../lib/project-types";
 import type { CodeScreen, ScreenFile } from "../lib/code-space/screen";
@@ -179,7 +180,7 @@ export default function CodeView({ project, onProject, connectorOnly = false }: 
   return <section className="code-view" aria-label="코드">
     <header className="code-top">
       <div><span className="pill">코드</span> <b>{project.name}</b> <small className="muted">파일 {allFiles.length}개 · {kb(brief.bytes)} / {kb(screen.limits.maxTotalBytes)}</small></div>
-      <a className="code-zip" href={`${base}/zip`} download>묶음 내려받기 (zip)</a>
+      <div className="code-links"><SpecButton project={project} /><a className="code-zip" href={`${base}/zip`} download>묶음 내려받기 (zip)</a></div>
     </header>
 
     {units.length > 0 && <div className="code-units" role="group" aria-label="장치 고르기">
