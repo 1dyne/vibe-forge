@@ -1,4 +1,4 @@
-import { recordFix, unrecordedPins } from "./carry-over";
+import { otherPart, recordFix, unrecordedPins } from "./carry-over";
 import type { AgentId, AssemblyGuide, BuildResult, CircuitComponent, HousingPlan, LocalProject, ProductForm, ProjectTask } from "./project-types";
 import { flagAfterRevision } from "./housing-fit";
 import { findCard } from "./parts/catalog";
@@ -88,11 +88,6 @@ const partName = (c: CircuitComponent) => `${c.ref} ${c.valueOrModel}`;
 const PURCHASE: Record<string, string> = { ordered: "주문한", received: "받은" };
 
 const sizeWord = (s: readonly number[]) => `${s.map((v) => Math.round(v * 10) / 10).join("×")}mm`;
-/** 값만 적힌 이름(10kΩ, 100nF): 이름만으로는 무엇인지 모른다 */
-const VALUE_ONLY = /^\s*[\d.]+\s*(?:[kKMmunpµμ]?\s*(?:Ω|ohm|옴|R|F|H|V|A|W)|[kKM])\s*$/i;
-/** 다른 부품으로 바뀌었는가. 모델 이름이 같으면 갈래(type)를 다르게 적었을 뿐인 같은 부품이다: 다시 사라고 하지 않는다 */
-const otherPart = (was: CircuitComponent, c: CircuitComponent): boolean => was.valueOrModel !== c.valueOrModel || (!!was.catalogId && !!c.catalogId ? was.catalogId !== c.catalogId : was.type !== c.type && VALUE_ONLY.test(c.valueOrModel));
-
 type Project = Pick<LocalProject, "shapeRecord" | "build" | "productForm" | "preciseMockup" | "housing" | "assembly" | "buildPlan" | "workflow" | "assemblyReports" | "testPlan"> & Partial<Pick<LocalProject, "existingDevice">>;
 
 /** 설계도의 모듈 가격에서 부품 값을 찾는다. 이름이 서로를 포함할 때만 같은 부품으로 본다. 못 찾으면 null(모름) */

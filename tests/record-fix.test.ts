@@ -29,6 +29,14 @@ describe("기록만 틀렸던 핀", () => {
     const text = computeImpact(project(), { build: after }, []).wiring.join(" ");
     for (const pin of ["떼기: U1.26", "새로 잇기: U1.30", "떼기: R1.1"]) expect(text).toContain(pin);
   });
+  it("같은 부품을 부르는 말(type)이 달라도 같은 부품으로 본다", () => {
+    const words = JSON.parse(JSON.stringify(before)) as BuildResult; words.blueprint.components[0].type = "mcu"; words.blueprint.components[4].type = "resistor";
+    const impact = computeImpact(project({ build: words }), { build: after }, TOLD);
+    expect(impact.keptPins!.sort()).toEqual([...TOLD].sort());
+    expect(impact.wiring.join(" ")).not.toContain("U1.26");
+    const same = JSON.parse(JSON.stringify(before)) as BuildResult;
+    expect(computeImpact(project({ build: words }), { build: same }).parts.swapped).toEqual([]);
+  });
   it("새로 다는 부품은 이미 붙어 있다고 적어도 받지 않는다", () => {
     expect([...recordFix(before.blueprint, after.blueprint, ["SW1.1", "SW1.2"]).kept]).toEqual([]);
   });
@@ -36,7 +44,7 @@ describe("기록만 틀렸던 핀", () => {
     expect(computeImpact(project(), { build: after }, ["U1.VBAT"]).wiring).toContain("떼기: U1.VBUS (5V 선)");
   });
   it("보드의 핀 번호만 바뀐 자리를 짚어 낸다", () => {
-    expect(replacedPins(before.blueprint, after.blueprint).sort()).toEqual([...TOLD].sort());
+    expect(replacedPins(before.blueprint, after.blueprint, (c) => c.ref === "U1").sort()).toEqual([...TOLD].sort());
   });
   it("승인한 뒤 다음 버전의 바뀐 곳에도 나오지 않고, 나중에 정말 옮기면 다시 나온다", () => {
     const p = project({ release: { current: 2, status: "building", history: [{ version: 1, design: JSON.stringify({ blueprint: before.blueprint }) }] } });

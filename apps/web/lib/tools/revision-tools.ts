@@ -1,3 +1,4 @@
+import { findCard } from "../parts/catalog";
 import { randomUUID } from "node:crypto";
 import { MockupSchema, productFormFields } from "../shape-schema";
 import { settleMockup, settleShapes } from "../shape-mesh";
@@ -78,7 +79,7 @@ export const tools: ToolDefinition[] = [
         const fresh = unrecordedPins(project.build.blueprint, build.blueprint);
         if (fresh.length && parsed.changes.circuit.alreadyWired === undefined) throw new ToolError(`앞 버전 기록에 없던 선을 새로 적었어요(${fresh.slice(0, 8).join(", ")}). 사람이 실물에서 읽어 준, 이미 그렇게 꽂혀 있는 자리면 그 핀을 changes.circuit.alreadyWired에 넣어 다시 내주세요(그 선은 다시 잇지 않아요). 달그락이 정한 자리라서 사람이 선을 옮겨 꽂아야 하면 alreadyWired를 빈 배열로 내고, 그 자리가 가정이라는 것과 "선을 이 글자 자리로 옮겨 꽂아요"를 사람에게 한 줄로 말해 주세요.`);
         // 보드의 핀 번호만 바뀌었다: 선을 옮기는 것인지, 기록이 틀렸던 것인지 밝혀야 붙어 있는 선을 떼라고 하지 않는다
-        const swapped = parsed.changes.circuit.alreadyWired === undefined ? replacedPins(project.build.blueprint, build.blueprint) : [];
+        const swapped = parsed.changes.circuit.alreadyWired === undefined ? replacedPins(project.build.blueprint, build.blueprint, (c) => c.type === "board" || findCard(c.catalogId)?.type === "board") : [];
         if (swapped.length) throw new ToolError(`보드의 핀 자리가 바뀌었어요(${swapped.slice(0, 8).join(", ")}). 실물에는 이미 이 자리에 이어져 있고 기록만 틀렸던 것이면 그 핀을 changes.circuit.alreadyWired에 넣어 다시 내주세요(떼거나 다시 잇지 않아요). 사람이 선을 새 자리로 옮겨야 하면 alreadyWired를 빈 배열로 내주세요. 모르면 사람에게 실물이 어느 쪽인지 먼저 물어 주세요.`);
         const told = parsed.changes.circuit.alreadyWired ?? [], known = new Set([...fresh, ...recordFix(project.build.blueprint, build.blueprint, told).kept]);
         asWired = told.filter((pin) => known.has(pin));

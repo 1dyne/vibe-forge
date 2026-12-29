@@ -4,7 +4,13 @@ import type { BuildBlueprint, CircuitComponent, LocalProject } from "./project-t
 // 그래서 다음 버전의 살 것·조립 순서는 "앞 버전과 달라진 것"만 담는다.
 // 이 파일은 앞 버전의 얼린 설계에서 회로만 꺼내 지금 회로와 견준다(계산만, 다른 lib를 부르지 않는다).
 
-const sameModel = (a: CircuitComponent, b: CircuitComponent) => a.valueOrModel === b.valueOrModel && a.type === b.type;
+/** 값만 적힌 이름(10kΩ, 100nF): 이름만으로는 무엇인지 모른다 */
+const VALUE_ONLY = /^\s*[\d.]+\s*(?:[kKMmunpµμ]?\s*(?:Ω|ohm|옴|R|F|H|V|A|W)|[kKM])\s*$/i;
+/** 저항을 부르는 말은 기록마다 다르다(passive, resistor, 저항) */
+const kindWord = (c: CircuitComponent) => (/^(passive|resistor|저항)$/i.test(c.type.trim()) ? "passive" : c.type);
+/** 다른 부품으로 바뀌었는가. 모델 이름이 같으면 갈래(type)를 다르게 적었을 뿐인 같은 부품이다: 다시 사라고 하지 않는다 */
+export const otherPart = (was: CircuitComponent, c: CircuitComponent): boolean => was.valueOrModel !== c.valueOrModel || (!!was.catalogId && !!c.catalogId ? was.catalogId !== c.catalogId : kindWord(was) !== kindWord(c) && VALUE_ONLY.test(c.valueOrModel));
+const sameModel = (a: CircuitComponent, b: CircuitComponent) => !otherPart(a, b);
 type P = Pick<LocalProject, "release" | "build"> & Partial<Pick<LocalProject, "existingDevice" | "revision">>;
 
 let cached: { design: string; blueprint: BuildBlueprint | null } | null = null;
@@ -112,8 +118,8 @@ export function recordFix(prev: BuildBlueprint, now: BuildBlueprint, told: Itera
   return fix;
 }
 /** 그대로 쓰는 보드의 핀 번호만 다른 번호로 바뀐 자리. 선을 옮기는 것인지, 기록이 틀렸던 것인지는 사람만 안다 */
-export function replacedPins(prev: BuildBlueprint, now: BuildBlueprint): string[] {
-  const boards = new Set(now.components.filter((c) => c.type === "board").map((c) => c.ref)), before = pinNets(prev.nets);
+export function replacedPins(prev: BuildBlueprint, now: BuildBlueprint, isBoard: (c: CircuitComponent) => boolean): string[] {
+  const boards = new Set(now.components.filter(isBoard).map((c) => c.ref)), before = pinNets(prev.nets);
   return now.nets.flatMap((n) => n.members).filter((m) => boards.has(m.split(".")[0]) && !before.has(m) && recordFix(prev, now, [m]).ghostPins.size > 0);
 }
 /** 선 자리를 모를 때 사람이 확인하는 방법. 화면과 달그락의 말이 같은 문장을 쓴다 */
