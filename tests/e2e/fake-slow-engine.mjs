@@ -20,7 +20,7 @@ const server = JSON.parse(readFileSync(at("--mcp-config"), "utf8")).mcpServers.d
 const projectId = process.env.FAKE_PROJECT; const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const background = system.includes("뒤에서 하는 일이다"); const brief = said.includes("# 지금 상황"); const text = said.split("# 사용자의 이번 말\n").at(-1);
 const log = (what, more = {}) => appendFileSync(process.env.FAKE_ENGINE_LOG, `${JSON.stringify({ at: Date.now(), pid: process.pid, what, background, brief, coding: args.includes("--settings"), ...more })}\n`);
-log("start", { text: text.slice(0, 80), fed: said.length });
+log("start", { text: text.slice(0, 80), fed: said.length, aloud: said.includes("음성 대화로 왔어요") });
 const out = (o) => console.log(JSON.stringify(o));
 const delta = (t) => out({ type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: t } } });
 const tool = async (name, input) => {
@@ -47,6 +47,8 @@ else {
   if (/펌웨어.*써/.test(text)) { if (brief) { await tool("update_work_card", { cardId: "fw", by: "chief", turn: "agent", start: true }); await say("HW 달그락에게 펌웨어를 맡겼어요. 그동안 다음 단계를 조립해 주세요."); } else await slowWork(null); }
   // 대장이 사람의 턴에서 컴파일을 부르는 버릇: 서버가 담당에게 넘기고 바로 돌려준다
   else if (text.includes("컴파일이 안")) { const r = await tool("code_compile", {}); await say(r.includes("넘겼어요") ? "컴파일은 HW 달그락에게 맡겼어요. 그동안 모터 선을 이어 주세요." : "제가 직접 컴파일했어요."); }
+  // 음성 대화: 찾아봐야 하는 말이면 먼저 말하고, 도구를 쓰고, 돌아와서 답한다
+  else if (text.includes("서보 전류")) { await say("잠시만요, 서보 전류를 알아보고 올게요."); await tool("get_project", {}); await sleep(3000); out({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_start" } }); await say("서보는 움직일 때 700mA까지 써요. 전원 선은 굵은 것으로 이어 주세요."); }
   else if (text.includes("전원은")) await say("전원 스위치를 설계에 넣을게요.");
   else if (text.includes("멈춰")) { await say("먼저 전원을 끄고 "); await sleep(500); out({ type: "result", subtype: "error_during_execution", is_error: true, result: "usage limit reached" }); log("end"); process.exit(1); }
   else { await sleep(Number(process.env.FAKE_THINK_MS ?? 300)); await say(process.env.FAKE_ANSWER ?? "모터 선은 12cm로 잘라 주세요. 양 끝 피복은 5mm씩 벗겨요. 서보가 끝까지 돌 때 당기지 않게 2cm 여유를 둔 길이예요.", Number(process.env.FAKE_WORD_MS ?? 60)); }

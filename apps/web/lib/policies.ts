@@ -1,7 +1,7 @@
 // Bump a version whenever the text in /terms or /privacy changes in substance;
 // new sign-ups record which versions they agreed to.
 export const TERMS_VERSION = "2026-11-04";
-export const PRIVACY_VERSION = "2026-11-05";
+export const PRIVACY_VERSION = "2026-12-29";
 // The notice shown before Google sign-up; bump when its meaning changes.
 export const GOOGLE_NOTICE_VERSION = "2026-11-05";
 

@@ -15,6 +15,7 @@ import { isLoginFailure, type HelperLink } from "../lib/helper-link";
 import { missingProviderNote, PROVIDER_LABEL, providerHint, providerOf, providersIn } from "../lib/ai-providers";
 import type { HelperActivity } from "../lib/helper-activity";
 import { behindLabel, type BehindTurn } from "../lib/live-rooms";
+import { useVoice } from "./use-voice";
 import { emptyProgress, finishedSteps, reduceProgress, type StepMark, type TurnProgress, type TurnStep } from "../lib/turn-progress";
 
 // 달그락 연결 앱(내 컴퓨터에서 도는 앱)가 켜져 있으면 여기서 바로 대화한다.
@@ -68,7 +69,7 @@ type Photo = { name: string; dataUrl: string };
 const CLAUDE_INSTALL = "npm install -g @anthropic-ai/claude-code";
 const CLAUDE_LOGIN = "claude";
 /** 보내지 못한 말. 다시 보내기를 누르면 그대로 다시 보낸다 */
-type Failed = { /** 화면의 단추가 대신 보낸 말이다(다시 보낼 때도 사람의 말풍선이 아니라 '누른 것 한 줄'로 남는다) */ button?: boolean; /** 자리가 없어 못 보냈을 때: 앞에 도는 턴 수와 다시 보낸 횟수 */ ahead?: number; tries?: number; turnId: string; message: string; usage: boolean; code: string; text: string; photos: Photo[]; files?: TextFile[]; docs?: DocFile[]; instruction?: boolean; /** 화면의 단추가 대신 물은 것(막혔어요 등)이 거절됐다. 물은 글은 입력창에 남겨 둔다 */ asked?: boolean; /** 쓴 글이 입력창에 그대로 있다. 연결 앱까지 갔다가 실패한 말은 입력창에서 지워졌으므로 아니다 */ kept?: boolean };
+type Failed = { /** 음성으로 한 말 */ voice?: boolean; /** 화면의 단추가 대신 보낸 말이다(다시 보낼 때도 사람의 말풍선이 아니라 '누른 것 한 줄'로 남는다) */ button?: boolean; /** 자리가 없어 못 보냈을 때: 앞에 도는 턴 수와 다시 보낸 횟수 */ ahead?: number; tries?: number; turnId: string; message: string; usage: boolean; code: string; text: string; photos: Photo[]; files?: TextFile[]; docs?: DocFile[]; instruction?: boolean; /** 화면의 단추가 대신 물은 것(막혔어요 등)이 거절됐다. 물은 글은 입력창에 남겨 둔다 */ asked?: boolean; /** 쓴 글이 입력창에 그대로 있다. 연결 앱까지 갔다가 실패한 말은 입력창에서 지워졌으므로 아니다 */ kept?: boolean };
 
 // 휴대폰 사진은 몇 MB씩 된다. 긴 변을 1,568px로 줄여(Claude가 줄이지 않고 그대로 보는 크기) JPEG로 바꿔 보낸다.
 /** 대화에 남길 작은 사진(긴 변 360px). 원본은 달그락이 보는 데만 쓰고 저장하지 않는다 */
@@ -95,6 +96,9 @@ async function shrink(file: File): Promise<Photo> {
     return { name: file.name.slice(0, 120) || "사진", dataUrl: canvas.toDataURL("image/jpeg", 0.85) };
   } finally { URL.revokeObjectURL(url); }
 }
+
+const VOICE_WORD = { off: "", listen: "듣는 중", wait: "생각 중", away: "알아보는 중", speak: "말하는 중" } as const;
+const MicIcon = ({ off = false }: { off?: boolean }) => <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" />{off && <path d="M4 4l16 16" />}</svg>;
 
 function CopyRow({ text }: { text: string }) {
   const [done, setDone] = useState(false);
@@ -168,6 +172,14 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   const followed = useRef(new Set<string>());
   const sendingNow = useRef(false);
   // 웹 안의 AI가 답한 마지막 턴의 비용 (입력창 아래에 작게)
+  // 음성: 받아쓰기(마이크)와 음성 대화. 듣고 읽는 일은 lib/voice-talk.ts, 답은 늘 하던 길로 받는다
+  const [sentAt, setSentAt] = useState(0);
+  const beforeDictation = useRef("");
+  const voice = useVoice({ heard: (said) => setSpokenLine((line) => [...line, said]), draft: (said) => setText([beforeDictation.current, said].filter(Boolean).join(" ")) });
+  const dictating = voice.view.mode === "dictate", talking = voice.view.mode === "talk";
+  // 휴대폰: 누르는 순간 입력창이 초점을 받아 늘어나면 단추가 손가락 밑에서 비켜나 눌리지 않는다
+  const still = (e: { preventDefault: () => void }) => e.preventDefault();
+  const dictate = () => { if (dictating) { voice.talk.current?.stop(); box.current?.focus(); } else { beforeDictation.current = text.trim(); voice.talk.current?.start("dictate"); } };
   const [spent, setSpent] = useState<{ usd: number; balanceUsd: number } | null>(null);
 
   useEffect(() => {
@@ -285,7 +297,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     let waiting: string | null = null; let waitingFrom: "event" | "status" | null = null;
     let lastAt = Date.now();
     let progress = emptyProgress("wait");
-    const show = () => onLive({ turnId, user, text: shown, step, waiting, lastAt, startedAt, progress, ...where });
+    const show = () => { onLive({ turnId, user, text: shown, step, waiting, lastAt, startedAt, progress, ...where }); voice.talk.current?.feed(turnId, shown, progress.steps.some((s) => s.state === "run") ? step || "일" : ""); };
     followed.current.add(jobId);
     show();
     for (let misses = 0; alive.current;) {
@@ -307,17 +319,17 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
           show();
         }
         else if (event.type === "approval") {
-          if (event.state === "waiting" && event.web) { waiting = null; waitingFrom = "event"; step = "허락을 기다리는 중"; } // 단추는 HelperAsks가 띄운다
-          else if (event.state === "waiting") { waiting = `${APPROVAL_LABEL[event.kind] ?? APPROVAL_LABEL.other}${event.label ? ` · ${event.label}` : ""}`; waitingFrom = "event"; }
+          if (event.state === "waiting" && event.web) { waiting = null; waitingFrom = "event"; step = "허락을 기다리는 중"; voice.talk.current?.tell("화면에서 허락해 주세요."); } // 단추는 HelperAsks가 띄운다
+          else if (event.state === "waiting") { waiting = `${APPROVAL_LABEL[event.kind] ?? APPROVAL_LABEL.other}${event.label ? ` · ${event.label}` : ""}`; waitingFrom = "event"; voice.talk.current?.tell("컴퓨터의 연결 앱 창에서 확인해 주세요."); }
           else { waiting = null; waitingFrom = null; if (event.kind === "coding" && (event.state === "allowed" || event.state === "denied")) setStatus((s) => s ? { ...s, coding: event.state === "allowed" ? "on" : "off" } : s); }
           show();
         }
         else if (event.type === "activity") activity = { commands: event.commands, ops: event.ops, denied: event.denied, files: event.files, removed: event.removed };
         else if (event.type === "usage") { setSpent({ usd: event.usd, balanceUsd: event.balanceUsd }); setStatus((s) => { if (!s?.webAi) return s; const next = { ...s, webAi: { ...s.webAi, balanceUsd: event.balanceUsd, balanceKrw: Math.round(event.balanceUsd * (s.webAi.usdKrw ?? 1400)) } }; queueMicrotask(() => onCost?.({ path: next.path, webAi: next.webAi })); return next; }); }
         else if (event.type === "error") throw Object.assign(new Error(event.message), { code: event.code, partial: shown });
-        else if (event.type === "done") return { text: event.text || shown, activity, steps: finishedSteps(reduceProgress(progress, { type: "done" })) };
+        else if (event.type === "done") { voice.talk.current?.finishTurn(turnId, shown || event.text); return { text: event.text || shown, activity, steps: finishedSteps(reduceProgress(progress, { type: "done" })) }; }
       }
-      if (body.finished) return { text: shown, activity, steps: finishedSteps(reduceProgress(progress, { type: "done" })) };
+      if (body.finished) { voice.talk.current?.finishTurn(turnId, shown); return { text: shown, activity, steps: finishedSteps(reduceProgress(progress, { type: "done" })) }; }
     }
     return { text: shown, activity, steps: finishedSteps(progress) };
   }
@@ -328,7 +340,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   const canQueue = !!project && !!status?.online && status.path !== "server";
   const locked = busy && !canQueue;
   const retryTimer = useRef<number | undefined>(undefined);
-  async function submit(e: FormEvent | null, again: Failed | null = null, starter: { text: string; instruction?: boolean; regenerate?: boolean; research?: boolean; images?: Array<{ name: string; dataUrl: string }> } | null = null) {
+  async function submit(e: FormEvent | null, again: Failed | null = null, starter: { text: string; instruction?: boolean; regenerate?: boolean; research?: boolean; voice?: boolean; images?: Array<{ name: string; dataUrl: string }> } | null = null) {
     e?.preventDefault();
     const message = starter ? starter.text : again ? again.text : text.trim() || (photos.length ? "이 사진을 봐주세요." : files.length || docs.length ? "이 파일을 봐주세요." : "");
     // 대장이 답하는 중에도 말할 수 있다(연결 앱). 말은 바로 대화에 적히고, 앞의 답 다음에 이어서 답한다.
@@ -337,6 +349,8 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     const sending = starter ? (starter.images ?? []) as typeof photos : again ? again.photos : photos;
     const sendFiles = starter ? [] : again ? again.files ?? [] : files;
     const sendDocs = starter ? [] : again ? again.docs ?? [] : docs;
+    const spoken = !!(starter?.voice || again?.voice);
+    const pressed = (!!starter && !starter.regenerate && !starter.voice) || !!again?.button;
     const instruction = starter?.instruction ?? again?.instruction ?? false;
     const tooBig = attachTotalProblem([...sending, ...sendDocs]);
     if (tooBig) { setError({ message: tooBig, usage: false }); return; }
@@ -350,14 +364,15 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     // 보낸 말은 서버의 대답을 기다리지 않고 바로 대화에 그린다. 이미 기록에 있는 말(다시 보내기, 다시 응답 받기)은 또 그리지 않는다.
     const typed = !again && !starter;
     const written = !!starter?.regenerate || !!again && !!project?.messages.filter((m) => (m.channel ?? "main") === channel).slice(-4).some((m) => m.role === "user" && m.text.startsWith(message));
-    if (project && !written) onSaying?.({ projectId: project.id, channel, text: message, photos: sending, ...((starter && !starter.regenerate) || again?.button ? { button: true } : {}) });
+    if (project && !written) onSaying?.({ projectId: project.id, channel, text: message, photos: sending, ...(pressed ? { button: true } : {}) });
+    if (typed && dictating) voice.talk.current?.stop();
     if (typed) { setText(""); setPhotos([]); setFiles([]); setDocs([]); }
     // 보내지 못했으면 입력창에 되돌린다(그사이 새로 쓴 글이 있으면 그 글을 지우지 않는다)
     const giveBack = () => { if (!typed) return; setText((now) => now || text); setPhotos((now) => now.length ? now : photos); setFiles((now) => now.length ? now : files); setDocs((now) => now.length ? now : docs); };
     if (!line) onLive({ projectId: project?.id ?? null, turnId, user: message, text: "", step: `${speaker}에게 전하는 중`, lastAt: startedAt, startedAt, progress: emptyProgress("send") });
     try {
       const thumbs = (await Promise.all(sending.map(thumb))).filter((t): t is { name: string; dataUrl: string } => !!t);
-      const response = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project?.id ?? null, text: message, channel, ...((starter && !starter.regenerate) || again?.button ? { button: true } : {}), ...(chosen ? { model: chosen } : {}), ...(sending.length ? { images: sending, thumbs } : {}), ...(sendFiles.length ? { files: sendFiles } : {}), ...(sendDocs.length ? { docs: sendDocs } : {}), ...(again ? { retry: true } : {}), ...(instruction ? { instruction: true } : {}), ...(starter?.regenerate ? { regenerate: true } : {}), ...(starter?.research ? { research: true } : {}) }) });
+      const response = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project?.id ?? null, text: message, channel, ...(pressed ? { button: true } : {}), ...(chosen ? { model: chosen } : {}), ...(sending.length ? { images: sending, thumbs } : {}), ...(sendFiles.length ? { files: sendFiles } : {}), ...(sendDocs.length ? { docs: sendDocs } : {}), ...(again ? { retry: true } : {}), ...(instruction ? { instruction: true } : {}), ...(starter?.regenerate ? { regenerate: true } : {}), ...(starter?.research ? { research: true } : {}), ...(spoken ? { voice: true } : {}) }) });
       if (response.status === 401) { giveBack(); if (typed && text.trim()) keepDraft(text); window.location.assign("/login"); return; }
       const body = await response.json();
       sendingNow.current = false;
@@ -373,8 +388,9 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       const code = (caught as { code?: string }).code ?? "";
       const message2 = caught instanceof Error ? caught.message : "답변을 받지 못했어요.";
       // 보내지 못한 말은 버리지 않는다. 전송 실패로 남기고 다시 보낼 수 있게 한다.
-      const asked = !!starter && !instruction && !starter.regenerate;
-      const failedNow: Failed = { ...((starter && !starter.regenerate) || again?.button ? { button: true } : {}), turnId, message: message2, usage: code.includes("usage"), code, text: message, photos: sending, files: sendFiles, docs: sendDocs, instruction, asked, kept: again ? !!again.kept : !starter, ...(code === "spend_wait" ? { ahead: (caught as { ahead?: number }).ahead ?? 0, tries: (again?.tries ?? 0) + 1 } : {}) };
+      const asked = !!starter && !instruction && !starter.regenerate && !starter.voice;
+      voice.talk.current?.failTurn("답을 받지 못했어요. 화면을 봐 주세요.");
+      const failedNow: Failed = { ...(spoken ? { voice: true } : {}), ...(pressed ? { button: true } : {}), turnId, message: message2, usage: code.includes("usage"), code, text: message, photos: sending, files: sendFiles, docs: sendDocs, instruction, asked, kept: again ? !!again.kept : !starter, ...(code === "spend_wait" ? { ahead: (caught as { ahead?: number }).ahead ?? 0, tries: (again?.tries ?? 0) + 1 } : {}) };
       setFailed(failedNow);
       // 자리가 없어 못 보낸 말은 화면이 알아서 다시 보낸다(여덟 번까지). 사람이 다시 누르지 않아도 된다.
       if (code === "spend_wait" && (failedNow.tries ?? 0) < 8) {
@@ -386,13 +402,25 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       // 잔액·한도 때문에 시작하지 못한 말: 대화에 남기지 않고(서버도 적지 않았다) 입력창에 초안으로 둔다. 위의 한 줄이 까닭과 할 일을 말한다.
       // 단추가 대신 물은 것(막혔어요)도 버리지 않는다: 물은 글을 입력창에 넣어 둔다.
       // 단추가 대신 물은 것(막혔어요, 조립 가이드 등)은 입력창에 넣지 않는다: 사람이 쓰지 않은 글이 입력창에 남으면 실수로 보내게 된다. 위의 줄에서 '다시'로 보낸다.
-      if (STOPPED[code]) { giveBack(); if (!asked && !again && !starter && text.trim()) keepDraft(text); return; }
+      if (STOPPED[code]) { giveBack(); if (starter?.voice) { setText((now) => now || message); keepDraft(message); } if (!asked && !again && !starter && text.trim()) keepDraft(text); return; }
       if (!line) await onTurnEnd({ turnId, user: message, assistant: (caught as { partial?: string }).partial || null, error: message2, hadProject });
     } finally {
-      sendingNow.current = false; onSaying?.(null);
+      sendingNow.current = false; onSaying?.(null); setSentAt((n) => n + 1);
       if (!line) { onLive(null); if (alive.current) { setBusy(false); void refresh.current(); } }
     }
   }
+
+  // 음성으로 들은 말은 차례로 보낸다. 지금 보낼 수 없으면(앞의 말을 보내는 중, 웹 안의 AI가 답하는 중) 버리지 않고 기다렸다가 이어서 보낸다.
+  const [spokenLine, setSpokenLine] = useState<string[]>([]);
+  useEffect(() => {
+    if (!spokenLine.length || locked || sendingNow.current) return;
+    const said = spokenLine.join(" ").slice(0, 4000); setSpokenLine([]);
+    const images = photos; if (images.length) setPhotos([]); // 붙여 둔 사진도 함께: "이거 맞아?"
+    void submit(null, null, { text: said, voice: true, images });
+  }, [spokenLine, locked, sentAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 다른 대장간이나 다른 달그락의 방으로 옮기면 음성을 끈다. 처음 말한 아이디어로 대장간이 생긴 것은 이어진다
+  const voiceAt = useRef({ project: project?.id ?? null, channel });
+  useEffect(() => { const was = voiceAt.current, now = { project: project?.id ?? null, channel }; voiceAt.current = now; if ((was.project && was.project !== now.project) || was.channel !== now.channel) { setSpokenLine([]); voice.talk.current?.stop(); } }, [project?.id, channel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 이미 돌고 있는 턴에 이어 붙는다: 새로 고친 화면, 다른 기기, 답하는 중에 더 보낸 말.
   // 서버가 그 턴에서 지금까지 한 말과 하던 일을 처음부터 다시 주므로, 어느 화면에서 열어도 같은 것이 보인다.
@@ -408,6 +436,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
         await onTurnEnd({ turnId, user: turn.text, assistant: answer.text, error: null, hadProject, startedAt: turn.startedAt, work: answer.activity ? { jobId: turn.id, activity: answer.activity } : null, steps: answer.steps });
       } catch (caught) {
         // 그때까지 한 말은 서버가 대화에 남긴다. 여기서는 까닭과 다시 보낼 길만 보인다.
+        voice.talk.current?.failTurn("답을 받지 못했어요. 화면을 봐 주세요.");
         const message = caught instanceof Error ? caught.message : "답변을 받지 못했어요.", code = (caught as { code?: string }).code ?? "";
         if (code) setFailed({ turnId, message, usage: code.includes("usage"), code, text: turn.text, photos: [] });
         await onTurnEnd({ turnId, user: turn.text, assistant: (caught as { partial?: string }).partial || null, error: message, hadProject });
@@ -485,6 +514,14 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       {photos.length > 0 && <div className="photo-strip">{photos.map((photo, index) => <span key={index} className="photo-chip"><img src={photo.dataUrl} alt={photo.name} /><button type="button" aria-label={`${photo.name} 빼기`} onClick={() => setPhotos((before) => before.filter((_, i) => i !== index))}>×</button></span>)}</div>}
       {(files.length > 0 || docs.length > 0) && <div className="file-strip">{files.map((file, index) => <span key={`t${index}`} className="file-chip"><b>{file.name}</b><button type="button" aria-label={`${file.name} 빼기`} onClick={() => setFiles((before) => before.filter((_, i) => i !== index))}>×</button></span>)}{docs.map((doc, index) => <span key={`d${index}`} className="file-chip"><b>{doc.name}</b><button type="button" aria-label={`${doc.name} 빼기`} onClick={() => setDocs((before) => before.filter((_, i) => i !== index))}>×</button></span>)}</div>}
       {commands.length > 0 && <ul className="command-list" role="listbox" aria-label="명령어">{commands.map((command, index) => <li key={command.name} role="option" aria-selected={index === pick}><button type="button" className={index === pick ? "is-picked" : ""} onMouseDown={(e) => { e.preventDefault(); runCommand(command); }}><b>/{command.name}</b><span>{command.hint}</span></button></li>)}</ul>}
+      {talking && <div className={`voice-bar is-${voice.view.muted ? "muted" : voice.view.state}`} data-voice={voice.view.muted ? "muted" : voice.view.state} onMouseDown={still}>
+        <i className="voice-wave" aria-hidden="true"><b /><b /><b /><b /></i>
+        <p><b role="status">{voice.view.muted ? "마이크 꺼짐" : VOICE_WORD[voice.view.state]}</b>{voice.view.heard && <span>{voice.view.heard}</span>}</p>
+        {voice.view.state === "speak" && <button type="button" onClick={() => voice.talk.current?.interrupt()}>그만 듣기</button>}
+        <button type="button" className="voice-mic" aria-label={voice.view.muted ? "마이크 켜기" : "마이크 끄기"} title={voice.view.muted ? "마이크 켜기" : "마이크 끄기"} aria-pressed={voice.view.muted} onClick={() => voice.talk.current?.mute()}><MicIcon off={voice.view.muted} /></button>
+        <button type="button" className="voice-end" onClick={() => voice.talk.current?.stop()}>끝내기</button>
+      </div>}
+      {voice.view.error && <p role="alert" className="voice-error">{voice.view.error}</p>}
       <textarea ref={box} rows={1} value={text} aria-label={project ? "채팅 메시지" : "아이디어 입력"} placeholder={locked ? `${speaker}이 답하는 중이에요…` : suggestion ?? placeholder} onChange={(e) => { setText(e.target.value); setPick(0); }} onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); void addFiles(files); } }} onKeyDown={(e) => { if (commands.length) { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setPick((n) => (n + (e.key === "ArrowDown" ? 1 : commands.length - 1)) % commands.length); return; } if ((e.key === "Enter" && !e.nativeEvent.isComposing) || e.key === "Tab") { e.preventDefault(); runCommand(commands[Math.min(pick, commands.length - 1)]); return; } if (e.key === "Escape") { setText(""); return; } } if (e.key === "Tab" && !e.shiftKey && !text && suggestion && !busy) { e.preventDefault(); setText(suggestion); return; } if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !(typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches)) { e.preventDefault(); if (!locked) void submit(e); } }} readOnly={locked} aria-busy={busy} />
       <div className="composer-tools">
         <input ref={picker} type="file" multiple hidden onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }} />
@@ -506,7 +543,11 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
         {!status.online || status.path === "server" ? null : models.length > 1
           ? <select className="model-select" aria-label="모델 선택" value={chosen ?? ""} disabled={busy} onChange={(e) => pickModel(e.target.value)}>{providersIn(models).length > 1 ? providersIn(models).map((p) => <optgroup key={p} label={PROVIDER_LABEL[p]}>{models.filter((m) => providerOf(m.slug) === p).map((m) => <option key={m.slug} value={m.slug}>{m.name}</option>)}</optgroup>) : models.map((m) => <option key={m.slug} value={m.slug}>{m.name}</option>)}</select>
           : chosen && <span className="composer-hint">{chosen}</span>}
-        <button type="submit" className="send" aria-label="메시지 보내기" disabled={locked || (!text.trim() && !photos.length && !files.length && !docs.length)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
+        {voice.canHear && !talking && <button type="button" className={`mic${dictating ? " is-on" : ""}`} aria-label={dictating ? "받아쓰기 끝내기" : "받아쓰기"} title="받아쓰기 · 말소리는 브라우저 회사의 서버에서 글로 바뀌어요" aria-pressed={dictating} disabled={locked && !dictating} onMouseDown={still} onClick={dictate}><MicIcon /></button>}
+        {/* 입력창이 비어 있으면 보내기 자리에 음성 대화가 온다 */}
+        {voice.canTalk && !talking && !dictating && !text.trim() && !photos.length && !files.length && !docs.length
+          ? <button type="button" className="send talk" aria-label="음성 대화" title="음성 대화 · 말소리는 브라우저 회사의 서버에서 글로 바뀌어요" onMouseDown={still} onClick={() => voice.talk.current?.start("talk")}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" /></svg></button>
+          : <button type="submit" className="send" aria-label="메시지 보내기" disabled={locked || (!text.trim() && !photos.length && !files.length && !docs.length)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>}
       </div>
       {/* 휴대폰: 연결·권한·다른 AI 안내는 한 줄로 접어 둔다. 사람이 할 일이 있는 것(로그인 필요, 다시 설치)은 접지 않는다 */}
       <TakeoverNote status={status} />

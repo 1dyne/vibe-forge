@@ -5,6 +5,7 @@ import { RelayError, carriedNote, enqueueJob, helperReadsDocs, helperSeesPhotos,
 import { getProject, mutateProject } from "../../../../lib/local-project-store";
 import { MAX_PHOTOS, checkPhotos, photoProblemText } from "../../../../lib/photo-rules";
 import { attachText, attachTotalProblem, checkDocs, checkTextFiles, fileProblemText, sentNote } from "../../../../lib/attach-rules";
+import { VOICE_NOTE } from "../../../../lib/voice-talk";
 import { holdDesign } from "../../../../lib/web-ai/design-queue";
 import { ideaBuildingDone } from "../../../../lib/analysis";
 import { pushActivity } from "../../../../lib/mcp-tools";
@@ -19,7 +20,7 @@ export const dynamic = "force-dynamic";
 // 웹 안의 AI가 답할 때는 응답을 돌려준 뒤에도 그 턴을 끝까지 돌린다(after). 조립 설명서는 몇 분 걸릴 수 있다.
 export const maxDuration = 600;
 
-const Body = z.object({ projectId: z.string().uuid().nullish(), text: z.string().trim().min(1).max(4000), button: z.boolean().optional(), channel: z.enum(["main", "chief", "hwlead", "hw", "sw", "me", "id"]).default("main"), model: z.string().min(1).max(80).nullish(), thumbs: z.array(z.object({ name: z.string().max(300).default("사진"), dataUrl: z.string().max(90_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/) }).strict()).max(24).optional().catch(undefined), images: z.array(z.object({ name: z.string().max(300).default("사진"), dataUrl: z.string().max(12_000_000) }).strict()).max(24).optional(), files: z.array(z.object({ name: z.string().max(300).default("파일"), text: z.string().max(200_000) }).strict()).max(16).optional(), docs: z.array(z.object({ name: z.string().max(300).default("문서"), dataUrl: z.string().max(15_000_000) }).strict()).max(8).optional(), retry: z.boolean().optional(), regenerate: z.boolean().optional(), mode: z.enum(["work", "evaluate"]).default("work"), instruction: z.boolean().optional(), research: z.boolean().optional() }).strict();
+const Body = z.object({ projectId: z.string().uuid().nullish(), text: z.string().trim().min(1).max(4000), button: z.boolean().optional(), /** 음성 대화로 한 말. 소리로 듣기 좋게 답하라는 안내를 AI에게만 붙인다 */ voice: z.boolean().optional(), channel: z.enum(["main", "chief", "hwlead", "hw", "sw", "me", "id"]).default("main"), model: z.string().min(1).max(80).nullish(), thumbs: z.array(z.object({ name: z.string().max(300).default("사진"), dataUrl: z.string().max(90_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/) }).strict()).max(24).optional().catch(undefined), images: z.array(z.object({ name: z.string().max(300).default("사진"), dataUrl: z.string().max(12_000_000) }).strict()).max(24).optional(), files: z.array(z.object({ name: z.string().max(300).default("파일"), text: z.string().max(200_000) }).strict()).max(16).optional(), docs: z.array(z.object({ name: z.string().max(300).default("문서"), dataUrl: z.string().max(15_000_000) }).strict()).max(8).optional(), retry: z.boolean().optional(), regenerate: z.boolean().optional(), mode: z.enum(["work", "evaluate"]).default("work"), instruction: z.boolean().optional(), research: z.boolean().optional() }).strict();
 
 const REFUSED_KEEPS_DRAFT = new Set(["credit_short", "credit_exhausted", "user_limit", "spend_cap", "spend_wait", "web_ai_unavailable"]);
 
@@ -61,6 +62,7 @@ async function handlePOST(request: NextRequest) {
   // 이번 말에 사진이 없으면, 같은 대장간에서 방금(한 시간 안) 붙인 사진을 함께 보낸다 (lib/helper-relay.ts photosForTurn)
   const turnPhotos = photosForTurn(viewer.user.id, project?.id ?? null, input.channel, photos.ok);
   const images = turnPhotos.images;
+  const aloud = input.voice ? VOICE_NOTE : "";
   const again = turnPhotos.carriedOver ? carriedNote(images.length) : "";
   // 다시 응답 받기: 이 대장간에서 내가 마지막으로 한 말을 다시 보낸다. 새로 적지 않고, 그 말의 답을 새 답으로 바꾼다.
   if (input.regenerate) {
@@ -92,7 +94,7 @@ async function handlePOST(request: NextRequest) {
     // 답이 놓일 자리: 방금 적은 그 말, 다시 보내기면 기록에 있는 같은 말
     const askId = wrote ? saidId : project?.messages.filter((m) => (m.channel ?? "main") === input.channel && m.role === "user" && m.text === saidText).at(-1)?.id ?? null;
     if (path === "server") {
-      const started = await startServerTurn({ askId, user: viewer.user, vault: viewer.vault, project, channel: input.channel, text: input.text, attach: `${attachText(files.ok)}${again}`, docs: docs.ok, images, redoOf: input.retry ? saidText : null, mode: input.mode ?? "work", instruction, analysisFirst, researchConsent: !!input.research && !!input.button, dashboardUrl: publicUrl(request, "/").toString() });
+      const started = await startServerTurn({ askId, user: viewer.user, vault: viewer.vault, project, channel: input.channel, text: input.text, attach: `${attachText(files.ok)}${again}${aloud}`, docs: docs.ok, images, redoOf: input.retry ? saidText : null, mode: input.mode ?? "work", instruction, analysisFirst, researchConsent: !!input.research && !!input.button, dashboardUrl: publicUrl(request, "/").toString() });
       if ("status" in started) {
         // 설계 받기가 줄을 섰다: 누른 것은 대화에 남기고(누른 것 한 줄), 서버가 자리가 나면 스스로 시작한다. 화면은 프로젝트의 줄 선 상태를 보인다.
         if (started.queued && project) {
@@ -107,7 +109,7 @@ async function handlePOST(request: NextRequest) {
       }
       return NextResponse.json({ jobId: started.job.id, askId, project, path, analysisFirst });
     }
-    const job = enqueueJob({ userId: viewer.user.id, projectId: project?.id ?? null, channel: input.channel, text: `${input.text}${attachText(files.ok)}${again}`, model: input.model ?? null, images, docs: docs.ok, redoOf: input.retry ? saidText : null, askId });
+    const job = enqueueJob({ userId: viewer.user.id, projectId: project?.id ?? null, channel: input.channel, text: `${input.text}${attachText(files.ok)}${again}${aloud}`, model: input.model ?? null, images, docs: docs.ok, redoOf: input.retry ? saidText : null, askId });
     return NextResponse.json({ jobId: job.id, askId, project });
   } catch (error) {
     if (error instanceof RelayError) return NextResponse.json({ error: error.message, code: error.code }, { status: 409 });

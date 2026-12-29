@@ -302,13 +302,15 @@
   .chat-swap.is-live svg{animation:tab-pulse 1.2s ease-in-out infinite}
   .tab-body:not(.no-tabs) .composer-area>.composer,.tab-body:not(.no-tabs) .composer-area>.connector-composer{grid-column:2;grid-row:20}
   .tab-body:not(.no-tabs) .composer-area>.composer-footnote{display:none}
-  .forge-app .tab-body:not(.no-tabs) .composer{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:end;gap:0;min-height:48px;padding:1px}
+  .forge-app .tab-body:not(.no-tabs) .composer{display:grid;grid-template-columns:44px minmax(0,1fr) auto 44px;align-items:end;gap:0;min-height:48px;padding:1px}
   .tab-body:not(.no-tabs) .composer>*{grid-column:1/-1}
   .tab-body:not(.no-tabs) .composer>.composer-tools{display:contents}
   .tab-body:not(.no-tabs) .composer .attach-wrap{grid-column:1;grid-row:10;margin:0}
   .forge-app .tab-body:not(.no-tabs) .composer>textarea{grid-column:2;grid-row:10;height:44px;min-height:44px;max-height:28dvh;margin:0;padding:11px 2px;font-size:16px;line-height:22px;field-sizing:content}
   .tab-body:not(.no-tabs) .composer>textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .forge-app .tab-body:not(.no-tabs) .composer .send{grid-column:3;grid-row:10;margin:0}
+  .forge-app .tab-body:not(.no-tabs) .composer .mic{grid-column:3;grid-row:10}
+  .forge-app .tab-body:not(.no-tabs) .composer .send{grid-column:4;grid-row:10;margin:0}
+  .tab-body:not(.no-tabs) .composer>.voice-bar{margin:4px 4px 0}
   .forge-app .tab-body:not(.no-tabs) .composer button.attach{border:0;background:transparent}
   /* 잔액·값, 모델, 연결 앱(접은 한 줄)은 쓰기 시작하면 한 줄로 나온다 */
   .tab-body:not(.no-tabs) .composer :is(.composer-hint,.model-select,.composer-more){display:none}
