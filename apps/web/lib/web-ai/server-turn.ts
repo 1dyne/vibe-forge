@@ -91,7 +91,7 @@ export function deltaGate(emit: (text: string) => void): (delta: string) => void
 /** 답 없이 끝난 턴에 붙이는 한 줄: 돈을 받지 않았다 */
 export const NO_ANSWER_FREE = "이번 답은 비용을 받지 않았어요.";
 /** 상한에 닿아 도구를 멈추고 답한 턴의 끝에 붙이는 한 줄 */
-export const WRAPPED_NOTE = "여기까지 하고 답했어요. 남은 일은 “이어서 해 주세요”라고 보내면 이어 가요.";
+export const WRAPPED_NOTE = "여기까지 하고 답했어요. 남은 일은 '이어서 하기'를 누르면 이어 가요.";
 
 /**
  * 이 턴이 사람에게 쓸 답을 냈는가. 답이 없으면 사람에게 돈을 받지 않는다.

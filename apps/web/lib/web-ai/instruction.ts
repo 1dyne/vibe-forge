@@ -119,7 +119,8 @@ const LIMIT_LINE: Record<string, string> = { budget: "이번 답에 쓸 수 있�
  */
 export function designEndText(input: { state: InstructionState; run: DesignRun; stopped: string | null; finalText: string; costText?: string }): string {
   const { state, run } = input;
-  const said = personText(input.finalText);
+  // 조각이 남은 설계를 잇는 단추의 이름은 '이어서 설계'다. 대장이 다른 이름으로 불렀으면 화면에 있는 이름으로 맞춘다
+  const said = run.state === "done" ? personText(input.finalText) : personText(input.finalText).replaceAll("이어서 하기", RESUME_LABEL);
   const done = state.pieces.filter((p) => p.done), left = state.pieces.filter((p) => !p.done);
   // 단추로 시작한 턴은 끝에 든 값을 늘 적는다(화면을 닫았다 와도, 줄을 섰다가 서버가 시작한 턴에서도 보인다)
   const cost = input.costText ? `이번 답 ${input.costText}` : "";

@@ -34,11 +34,12 @@ try {
     must(await first.locator(".admin-link").count() === 0, `${name}: 불러오는 동안 '참여자 관리'가 없다`);
     if (name === "phone") await first.getByRole("button", { name: "프로젝트 목록 열기" }).click(); await shot(first, `c4-loading-${name}`); await first.waitForTimeout(3000); must(await first.locator(".admin-link").count() === 0, `${name}: 불러온 뒤에도 없다`); await first.close();
 
-    const page = await open(w, h); await page.goto(`${base}/?p=${id}`); const more = page.locator("[data-continue] button"); await page.getByText("다음 차례에 하우징 계획을").first().waitFor({ timeout: 30_000 });
+    const page = await open(w, h); await page.goto(`${base}/?p=${id}`); const more = page.locator("[data-continue] button:visible"); await page.getByText("한 군데가 아직 막혀 있어요").first().waitFor({ timeout: 30_000 });
     must(await more.count() === 1, `${name}: 할 일을 남긴 답 아래에 '이어서 하기'가 있다`); await shot(page, `c3-continue-${name}`);
     const slot = page.locator('[data-call="mockup"]'); if (!(await slot.isVisible())) await page.getByRole("tab", { name: "상상하기" }).click(); await slot.waitFor(); await page.waitForTimeout(2500);
     const top = async (sel) => (await page.locator(sel).first().boundingBox({ timeout: 4000 }))?.y ?? NaN, look = await top('[data-call="mockup"]'), safety = await top('[data-call="safety"]'), power = await top('[data-call="ask:power-ask"]').catch(() => NaN);
     if (name === "phone") { must(look < safety && look < power, "phone: 모습이 안전 확인과 전원 끄는 법보다 위다", JSON.stringify({ look, safety, power })); must(await page.locator('[data-call="safety"]').isVisible() && await page.locator(".tab-primary.is-safety").isVisible(), "phone: 안전 확인 카드와 아래 단추가 그대로 보인다"); }
+    must(await more.count() === 1 && await more.innerText() === "이어서 하기", `${name}: 상상하기 화면에서도 '이어서 하기'가 하나 보인다`); const chip = await more.boundingBox(); must(chip && chip.y > 0 && chip.y + chip.height < (name === "phone" ? 730 : h), `${name}: 내리지 않아도 첫 화면에 보인다`, JSON.stringify(chip));
     await shot(page, `b5-look-first-${name}`);
     const frame = () => page.frames().find((f) => f !== page.mainFrame() && f.url() === "about:srcdoc"), box = await page.locator(".concept-live-frame").boundingBox();
     must(!(await frame().locator("body").innerText()).includes("마우스로"), `${name}: 안내에 '마우스로'가 없다`);
