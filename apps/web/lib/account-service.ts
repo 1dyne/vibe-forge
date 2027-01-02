@@ -122,6 +122,9 @@ export async function setPassword(input: { user: PublicUser; dataKey: Buffer; pa
   const passwordEnvelope = await sealWithPassword(input.dataKey, input.password, current.id);
   const passwordHash = await hashPassword(input.password);
   const becameEmailAccount = !current.email;
+  // 바꾸면 개인 링크가 지워지고 인증 메일로만 다시 들어올 수 있다. 그래서 메일을 먼저 보내고,
+  // 보내지 못하면(설정이 없거나 발송 실패) 계정을 그대로 둔다.
+  if (becameEmailAccount) await sendVerification(current.id, email, current.name, input.origin);
   await changeAccount(current.id, (record) => {
     record.email = email;
     record.passwordHash = passwordHash;
@@ -132,7 +135,6 @@ export async function setPassword(input: { user: PublicUser; dataKey: Buffer; pa
       delete record.tokenHash;
     }
   });
-  if (becameEmailAccount) await sendVerification(current.id, email, current.name, input.origin);
   await audit(current.auth === "google" ? "lock_upgraded" : becameEmailAccount ? "link_converted" : "password_set", { userId: current.id });
   return { recoveryCode, verificationSent: becameEmailAccount };
 }
