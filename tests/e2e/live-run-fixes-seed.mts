@@ -6,11 +6,13 @@ const forge = process.argv[2], lib = (name: string) => import(pathToFileURL(path
 const { createUser } = await lib("users.ts"); const { vaultFor, withVault } = await lib("vault.ts"); const { mutateProject } = await lib("local-project-store.ts"); const { callTool } = await lib("mcp-tools.ts");
 const seed = JSON.parse(readFileSync(path.join(forge, "apps/web/lib/bench/sam-seed.json"), "utf8")).calls as { tool: string; args: Record<string, any> }[];
 // 이 예시에는 전지가 없어 진짜 카드(power-switch)는 서버가 닫는다. 같은 모양의 카드를 다른 이름으로 둔다
+// 막힌 검사가 남은 채 설계 턴이 '끝남'으로 닫히고, 답 뒤에 자동 기록이 붙은 상태
+const STUCK = "설계가 준비됐어요. 한 군데가 아직 막혀 있어요(부품이 받침판 안에 안 들어간다는 검사). 지금 하실 일은 답 아래의 '이어서 하기'를 누르는 거예요.";
 const ASK = "power-ask";
 const html = readFileSync(process.argv[3], "utf8");
 const { user, token } = await createUser("연습 계정", true);
 // 화면 폭마다 하나씩: 앞의 차례가 남긴 대화가 뒤의 차례에 섞이지 않게
-const one = () => withVault(vaultFor(token, user.id), async () => {
+const one = (said: string) => withVault(vaultFor(token, user.id), async () => {
   const run = async (tool: string, args: object) => { const r = await callTool(tool, args, { user, dashboardUrl: "http://localhost" }); if (r.isError) throw new Error(`${tool}: ${r.content[0].text}`); return r; };
   const made = (await run("create_project", seed[0].args)).structuredContent!.id as string;
   await mutateProject(made, (p: Record<string, any>) => { p.name = "연습용 작은 저울"; p.buildStart = { startedAt: new Date().toISOString() }; });
@@ -26,8 +28,8 @@ const one = () => withVault(vaultFor(token, user.id), async () => {
   await mutateProject(made, (p: Record<string, any>) => {
     p.workflow.phase = "mockup"; p.designRun = { state: "done", left: [], at: now };
     p.board = { ...(p.board ?? {}), cards: [...(p.board?.cards ?? []).filter((c: any) => c.id !== ASK), { id: ASK, title: "전원 끄는 법", detail: "", owner: "chief", turn: "person", ask: "전지를 어떻게 끌까요?", prompt: { kind: "choice", options: [{ id: "switch", label: "스위치 달기" }, { id: "connector", label: "커넥터로 빼기" }] }, dependsOn: [], order: -1, createdAt: now, updatedAt: now, history: [] }], updatedAt: now };
-    p.messages = [{ id: "m1", role: "user", channel: "main", text: "작은 저울을 만들고 싶어요", createdAt: now }, { id: "m2", role: "assistant", agent: "chief", channel: "main", text: "설계가 준비됐어요. 다음 차례에 하우징 계획을 고칠게요.", createdAt: now }];
+    p.messages = [{ id: "m1", role: "user", channel: "main", text: "작은 저울을 만들고 싶어요", createdAt: now }, { id: "m2", role: "assistant", agent: "chief", channel: "main", text: said, createdAt: now }, { id: "m3", role: "assistant", agent: "id", channel: "main", shared: true, text: "안전 검토를 했어요.", createdAt: now }];
   });
   return made;
 });
-console.log(JSON.stringify({ token, ids: [await one(), await one()] }));
+console.log(JSON.stringify({ token, ids: [await one(STUCK), await one(STUCK)] }));

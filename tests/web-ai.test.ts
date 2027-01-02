@@ -241,7 +241,7 @@ describe("웹 안의 AI · 도구 고리", () => {
     expect(text).toContain("설계를 5가지 중 3가지까지 만들었어요.");
     expect(text).toContain("된 것: 완성품 모양, 설계도와 어림 비용, 회로 · 남은 것: 하우징, 조립 가이드");
     expect(text).toContain("'이어서 설계'를 누르면 남은 것부터 이어 가요");
-    expect(text).not.toContain("이어서 해 주세요");
+    expect(text).not.toContain("'이어서 하기'를 누르면");
     // 흘러온 글에도 작업 메모가 없다. 걸음과 보통 걸리는 시간이 진행 글에 붙는다
     expect(cut.events.filter((e) => e.type === "delta").map((e) => e.text).join("")).not.toMatch(/[A-Za-z]{3,}/);
     const staged = cut.events.filter((e) => e.type === "status" && e.stage).map((e) => e.stage as string);
@@ -323,7 +323,7 @@ describe("웹 안의 AI · 도구 고리", () => {
     const { events } = await say(web.token, { projectId: web.projectId, text: "계속 봐 주세요", channel: "main" });
     vi.stubEnv("WEB_AI_MAX_TOOL_CALLS", "");
     expect(events.find((e) => e.type === "usage").stopped).toBe("tools");
-    expect(events.find((e) => e.type === "done").text).toContain("이어서 해 주세요");
+    expect(events.find((e) => e.type === "done").text).toContain("'이어서 하기'를 누르면");
     expect(events.find((e) => e.type === "done").text).not.toContain("이어서 할까요");
   });
 

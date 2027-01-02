@@ -27,7 +27,7 @@ import DocsPanel from "./docs-panel";
 import ProposalCards from "./proposal-card";
 import ReplyChoices from "./reply-choices";
 import { replyChoices } from "../lib/reply-choices";
-import { CONTINUE_TEXT, leavesWork } from "../lib/continue-ask";
+import { CONTINUE_TEXT, continueOffer, lastSaid, namesContinue } from "../lib/continue-ask";
 import { deliveryLabel } from "../lib/parts-list";
 import type { TurnStep } from "../lib/turn-progress";
 import FoldCard from "./fold-card";
@@ -558,6 +558,10 @@ export default function ProjectWorkspace() {
   const working=!!busy||!!helperLive;
   const pinned=project?pinnedPrimary(primary,{chat:chatOpen,busy:working,safety:pendingSafety(project).length}):null;
   const primaryButton=primary&&<PrimaryButton primary={primary} busy={working} onClick={()=>runPrimary(primary.act)} cost={primary.act==="confirm"||(primary.act==="resume"&&primary.label!=="이어서 설계")?turnCostLine(costStatus,"design"):primary.act==="resume"?turnCostLine(costStatus,"resume"):primary.act==="start"&&!project?.assembly?turnCostLine(costStatus,"turn"):null} onPlan={()=>setHub("plan")}/>;
+  const offer=project&&room==="main"&&connectorOnly&&!working?continueOffer(project,messages,narrow?(pinned==="primary"?primary:null):shut?null:primary):null;
+  // 고를 선택지가 함께 있으면 그것이 먼저다. 대장이 단추의 이름을 대고 누르라고 했거나 끊긴 설계가 남았으면 그래도 둔다
+  const lastText=offer?lastSaid(messages)?.text??"":"";
+  const continueButton=offer&&(offer.kind==="resume"||namesContinue(lastText)||!replyChoices(lastText).length)?<div className="reply-choices" data-continue><div className="chips"><button type="button" onClick={()=>{setChatPick(true);if(offer.kind==="resume")runPrimary("resume");else ask(CONTINUE_TEXT);}}>{offer.kind==="resume"?offer.label:"이어서 하기"}</button></div></div>:null;
   const exits=project&&<TryExits project={project} started={workshop} onProject={putProject} onNext={()=>pickTab("build")} onNewProject={idea=>{switchProject(null);setDraft({id:String(Date.now()),text:idea});}}/>;
   // 휴대폰의 상상하기: 보여 줄 모습이 있으면 그것이 맨 위고, 안전 확인과 사람이 정할 카드는 바로 아래에 펼쳐 둔다(숨기거나 접지 않는다)
   const lookFirst=narrow&&tab==="imagine"&&!!project&&!!(project.concepts?.length||project.productForm||project.shapeRecord||project.preciseMockup||project.bodyDesign);
@@ -605,6 +609,7 @@ export default function ProjectWorkspace() {
           {/* 수정안 확인: 어느 탭에 있든 맨 위에 한 장. '내 차례'가 여기로 닿는다 */}
           <ProposalCards project={project} busy={!!busy||talkBusy} cost={costStatus} onProject={putProject} onApproved={(_title,follow)=>{if(connectorOnly&&follow)ask(APPROVED_TEXT);}} onTalk={title=>{setDraft({id:"talk-"+Date.now(),text:`「${title}」에서 바꾸고 싶은 것: `});setChatPick(true);}}/>
           {/* 좁은 화면: 안전 확인과 고칠 곳은 아래에 붙이지 않고 내용의 맨 위에 둔다. 보여 줄 모습이 있으면 모습 바로 아래에 둔다(사람은 무엇을 만드는지부터 본다). 아래에 붙은 안전 확인 단추는 그대로다 */}
+          {narrow&&tab==="imagine"&&continueButton}
           {narrow&&tab==="imagine"&&!lookFirst&&<>{safety}{primary&&<FixChip project={project}/>}</>}
           {tab==="imagine"&&<>{/* 대장이 일하는 동안에는 '사람이 할 일' 카드를 띄우지 않는다: 그 턴이 스스로 풀 수 있고, 끝난 뒤 남은 것만 보인다 */}{(!helperLive||callAt?.call.target==="ask")&&!lookFirst&&askCards}<ImagineSurface afterLook={lookFirst?<>{safety}{primary&&<FixChip project={project}/>}{(!helperLive||callAt?.call.target==="ask")&&askCards}</>:null} project={project} shape={shape} onReload={reloadProjects} codeCost={turnCostLine(costStatus,"code")?.line} busy={!!busy||talkBusy} onAsk={ask} onDetail={openDetail} onChange={text=>{setChatPick(true);setDraft({id:"change-"+Date.now(),text});}}/></>}
           {/* 준비하기에는 전원과 앱 맡기기(부품을 기다리는 동안 만들 수 있다)만 두고, 알림에서 온 부름이면 그 카드가 닿게 모두 보인다 */}{tab==="prepare"&&(!helperLive||callAt?.call.target==="ask")&&<AskCard only={callAt?.call.target==="ask"?undefined:[POWER_CARD,WAY_CARD,SPEC_CARD]} fold={callAt?.call.target==="ask"?undefined:[WAY_CARD,SPEC_CARD]} project={project} busy={!!busy} onBoard={boardAction}/>}
@@ -641,9 +646,9 @@ export default function ProjectWorkspace() {
         {project&&room==="main"&&!helperLive&&project.researchAsk&&<div className="research-ask" role="group" aria-label="사전 조사"><b>{researchTitle(costStatus)}</b><p>{project.researchAsk.question}</p><div className="research-ask-actions"><button type="button" className="primary" disabled={!!busy} onClick={()=>{const q=project.researchAsk!.question;setStarter({id:"research-"+Date.now(),text:"이것을 조사해 주세요: "+q,instruction:false,research:true});}}>조사하기</button><button type="button" disabled={!!busy} onClick={()=>void action({action:"research_skip"})}>건너뛰기</button></div></div>}
         {project&&room==="main"&&!helperLive&&!refAnchor&&(project.references??[]).some(r=>r.mode==="undecided")&&<ReferenceGallery references={project.references??[]} busy={!!busy} canAsk={connectorOnly} onAction={input=>void action(input)} onFindPhotos={text=>{if(!busy)setStarter({id:"refs-"+Date.now(),text,instruction:false});}}/>}
         {/* 대장의 마지막 답에 선택지가 있으면 누르는 칩으로. 누르면 그 답이 간다 */}
-        {project&&room==="main"&&connectorOnly&&!helperLive&&!busy&&(()=>{/* 조의 받아 적기 같은 자동 기록이 뒤에 붙어도, 대장의 물음에 사람이 아직 답하지 않았으면 칩을 보인다 */const last=messages.filter(m=>!m.auto&&!m.behind&&!m.spec).at(-1);return last&&last.role==="assistant"?<ReplyChoices key={last.id} text={last.text} onSend={answer=>{setChatPick(true);ask(answer);}}/>:null;})()}
-        {/* 대장이 할 일을 남기고 끝냈으면 이어 갈 단추를 둔다. 끊긴 설계는 '이어서 설계'가 따로 있다 */}
-        {project&&room==="main"&&connectorOnly&&!helperLive&&!busy&&!["cut","blocked","queued","running"].includes(project.designRun?.state??"")&&(()=>{const last=messages.filter(m=>!m.auto&&!m.behind&&!m.spec).at(-1);return last&&last.role==="assistant"&&!replyChoices(last.text).length&&leavesWork(last.text)?<div className="reply-choices" data-continue><div className="chips"><button type="button" onClick={()=>{setChatPick(true);ask(CONTINUE_TEXT);}}>이어서 하기</button></div></div>:null;})()}
+        {project&&room==="main"&&connectorOnly&&!helperLive&&!busy&&(()=>{/* 조의 받아 적기 같은 자동 기록이 뒤에 붙어도, 대장의 물음에 사람이 아직 답하지 않았으면 칩을 보인다 */const last=lastSaid(messages);return last&&last.role==="assistant"?<ReplyChoices key={last.id} text={last.text} onSend={answer=>{setChatPick(true);ask(answer);}}/>:null;})()}
+        {/* 대장이나 서버가 이어서 하라고 한 단추는 늘 여기에 있다 (lib/continue-ask.ts) */}
+        {continueButton}
         {/* 줄 선 설계: 누를 것이 없으니 고정하지 않고 대화 끝에 한 줄로 */}
         {project&&narrow&&chatOpen&&!working&&primary?.disabled&&project.designRun?.state==="queued"&&<p className="primary-why" role="note">{primary.label} · {primary.why}</p>}
         {loading&&<p className="loading-text">불러오는 중…</p>}<div ref={end}/>
