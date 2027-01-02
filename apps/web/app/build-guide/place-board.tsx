@@ -4,7 +4,7 @@ import type { CSSProperties } from "react";
 import type { StepView } from "../../lib/build-guide/guide";
 import type { BatchView, Mark, PlaceRow } from "../../lib/build-guide/place-board";
 import CheckOff, { type OnCheck } from "./check-off";
-import { IconCheck, IconCode, IconIron, IconPower, IconShield } from "./icons";
+import { IconCheck, IconCode, IconIron, IconPower, IconRedo, IconShield } from "./icons";
 import s from "./places.module.css";
 
 // 어느 자리의 것을 만드는지, 자리마다 어디까지 됐는지.
@@ -22,7 +22,7 @@ export function BatchHead({ batch, listed }: { batch: BatchView; /** 아래 카�
 }
 
 const MARKS = [["solder", "납땜", IconIron], ["safety", "안전", IconShield], ["code", "코드", IconCode], ["on", "켜 보기", IconPower]] as const;
-const SAY: Record<Mark, string> = { done: "끝", todo: "남음", none: "없음" };
+const SAY: Record<Mark, string> = { done: "끝", todo: "남음", none: "없음", again: "다시 올리기" };
 /** 자리마다 한 줄: 납땜 · 안전 테스트 · 코드 · 켜 보기. 누르면 그 자리의 단계를 연다 */
 export function PlaceBoard({ rows, openId, onOpen, onName }: { rows: PlaceRow[]; openId?: string | null; onOpen: (stepId: string) => void; /** 자리 이름 고치기를 연다 */ onName?: () => void }) {
   const has = MARKS.filter(([k]) => rows.some((r) => r[k] !== "none"));
@@ -30,8 +30,9 @@ export function PlaceBoard({ rows, openId, onOpen, onName }: { rows: PlaceRow[];
     <header><b>만드는 것 {rows.length}개</b>{has.map(([k, name]) => <span key={k}>{name}</span>)}</header>
     <ul>{rows.map((r) => <li key={r.key}><button type="button" data-place={r.key} aria-pressed={!!r.stepId && r.stepId === openId && rows.filter((x) => x.stepId === openId).length === 1} disabled={!r.stepId} onClick={() => onOpen(r.stepId!)} aria-label={`${r.name}${r.no ? ` ${r.no}` : ""}: ${has.map(([k, name]) => `${name} ${SAY[r[k]]}`).join(", ")}`}>
       <span className={s.name}>{r.name}<No no={r.no} /></span>
-      {has.map(([k, , Icon]) => <span key={k} className={s.mark} data-mark={r[k]}>{r[k] === "done" ? <IconCheck size={14} /> : r[k] === "todo" ? <Icon size={14} /> : null}</span>)}
+      {has.map(([k, , Icon]) => <span key={k} className={s.mark} data-mark={r[k]}>{r[k] === "done" ? <IconCheck size={14} /> : r[k] === "again" ? <IconRedo size={14} /> : r[k] === "todo" ? <Icon size={14} /> : null}</span>)}
     </button></li>)}</ul>
+    {rows.some((r) => r.code === "again") && <p className={s.legend}><IconRedo size={13} />코드가 새로 나왔어요. 다시 올려요.</p>}
     {onName && <button type="button" className={s.rename} onClick={onName}>이름 고치기</button>}
   </section>;
 }

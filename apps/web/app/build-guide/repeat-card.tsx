@@ -14,15 +14,15 @@ const WORKS = ["sold", "safe"] as const;
 export type OnPlan = (stepId: string, today: number) => void;
 
 // 같은 작업 되풀이: 몇 개 더, 무슨 차례, 자를 선 모두, 한 대마다의 안전 테스트. 그림은 열 때만 그린다.
-export default function RepeatCard({ step, busy, onCheck, onPlan, picture }: { step: StepView; busy?: boolean; onCheck?: OnCheck; onPlan?: OnPlan; /** 열 때만 그린다 */ picture: () => ReactNode }) {
-  const repeat = step.repeat!, now = step.again!, left = now.total - now.made, today = Math.max(0, now.until - now.made), uncut = Math.max(0, now.until - now.units.filter((u) => u.sold).length), rows = cutRows(step.cuts ?? []), ties = tieLines(repeat.prep?.ties ?? []);
+export default function RepeatCard({ step, busy, onCheck, onPlan, picture, dock }: { /** '확인'을 놓는 자리: 단추 줄의 '다음' 자리 */ dock?: HTMLElement | null; step: StepView; busy?: boolean; onCheck?: OnCheck; onPlan?: OnPlan; /** 열 때만 그린다 */ picture: () => ReactNode }) {
+  const repeat = step.repeat!, now = step.again!, left = now.total - now.made, today = Math.min(left, step.today ?? Math.max(0, now.until - now.made)), uncut = Math.max(0, now.until - now.units.filter((u) => u.sold).length), rows = cutRows(step.cuts ?? []), ties = tieLines(repeat.prep?.ties ?? []);
   const cells = repeat.battery, name = { sold: step.kind === "solder" ? "납땜" : "잇기", safe: "안전 테스트", made: "전지" };
   // 납땜을 다 했으면 안전 테스트로 넘어간다. 사람이 고른 것이 먼저다
   const [picked, setPicked] = useState<"sold" | "safe" | null>(null), work = cells ? "made" as const : picked ?? (now.units.filter((u) => u.sold).length < Math.max(now.until, 1) ? "sold" as const : "safe" as const);
   const [open, setOpen] = useState(false), [shown, setShown] = useState<number | null>(null), stage = shown === null ? null : repeat.stages[shown];
   return <section className={s.repeat} data-repeat="" aria-label="같은 작업 되풀이">
     <div className={s.repeatTop}>
-      <p className={s.repeatCount}><b>{now.made}</b>/{now.total}<span>끝냄</span></p>
+      <p className={s.repeatCount}>{left > 0 ? <><b>{left}</b>개 남음</> : <><b>{now.total}</b>개 끝</>}</p>
       {onPlan && left > 1 && <div className={s.repeatPlan} role="group" aria-label="오늘 만들 개수">
         <button type="button" aria-label="하나 적게" disabled={busy || today <= 1} onClick={() => onPlan(step.id, today - 1)}>−</button>
         <span>오늘 <b>{today}개</b></span>
@@ -37,9 +37,9 @@ export default function RepeatCard({ step, busy, onCheck, onPlan, picture }: { s
     {rows.length > 0 && uncut > 0 && <PrepareCuts list={{ rows, units: uncut }} who={`남은 ${uncut}대`} />}
     {ties.length > 0 && uncut > 0 && <ul className={s.ties}>{ties.map((t) => <li key={t}><IconWire size={15} /><span>{t}</span></li>)}</ul>}
     <div className={s.repeatChecks}>
-      {!cells && <div className={s.repeatWork} role="group" aria-label="체크할 일">{WORKS.map((w) => <button key={w} type="button" data-safe={w === "safe"} aria-pressed={work === w} onClick={() => setPicked(w)}>{w === "safe" ? <IconShield size={15} /> : <IconWire size={15} />}{name[w]} <b>{now.units.filter((u) => u[w]).length}/{now.total}</b></button>)}</div>}
+      {!cells && <div className={s.repeatWork} role="group" aria-label="체크할 일">{WORKS.map((w) => <button key={w} type="button" data-safe={w === "safe"} aria-pressed={work === w} onClick={() => setPicked(w)}>{w === "safe" ? <IconShield size={15} /> : <IconWire size={15} />}{name[w]} {(() => { const rest = now.units.filter((u) => !u[w]).length; return rest ? <b>{rest}개 남음</b> : <IconCheck size={15} />; })()}</button>)}</div>}
       {work === "safe" && <p className={s.repeatSafe}>합선을 잰 것만 체크해요.</p>}
-      <CheckOff key={work} stepId={step.id} label={name[work]} verb={name[work]} safety={work === "safe"} busy={busy} finish onCheck={onCheck} onDone={() => setPicked(null)}
+      <CheckOff key={work} stepId={step.id} label={name[work]} verb={name[work]} safety={work === "safe"} busy={busy} finish dock={onCheck ? dock : undefined} onCheck={onCheck} onDone={() => setPicked(null)}
         rows={now.units.map((u) => ({ key: `${work}:${u.key}`, label: u.label, no: u.no, done: u[work], ...(cells && !u.safe ? { blocked: "안전 테스트 먼저" } : {}) }))} />
     </div>
     <p className={s.repeatNote}>{cells ? "극성을 잰 다음 전지를 이어요." : "만든 것마다 번호를 붙여 둬요. 코드 속 번호는 올릴 때 저절로 들어가요."}</p>

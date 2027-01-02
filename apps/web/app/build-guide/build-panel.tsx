@@ -10,7 +10,6 @@ import { isFlashId, deviceOf, flashedAt, flashHeld } from "../../lib/build-guide
 import { groupScene, sceneGroup } from "../../lib/build-guide/device-scene";
 import { lastFlash } from "../../lib/firmware-notes";
 import type { LocalProject } from "../../lib/project-types";
-import type { GuideFinding } from "../../lib/build-guide/types";
 import { talksFor, type StepTalk } from "../../lib/build-guide/step-talk";
 import type { LiveTalk } from "./step-talk";
 import type { OnTick } from "./join-table";
@@ -18,7 +17,9 @@ import type { OnCheck } from "./check-off";
 import type { OnPlan } from "./repeat-card";
 import BenchDoor from "./bench-door";
 import CurrentStep, { type AskInput, type StuckInput } from "./current-step";
-import { IconCheck, IconIron, IconRedo, IconWarn, IconWire, IconWrench } from "./icons";
+import { IconCheck, IconIron, IconWire, IconWrench } from "./icons";
+import { CODE_TEXT } from "../../lib/build-guide/code-state";
+import { GoodToKnow, MustSee, ToCheck, type AskItem } from "./to-check";
 import { BatchHead, PlaceBoard } from "./place-board";
 import PlaceNames, { type OnNames } from "./place-names";
 import SessionList from "./session-list";
@@ -47,19 +48,9 @@ function Way({ way, busy, onWay }: { way: ConnectWay; busy?: boolean; onWay: (wa
   );
 }
 
-/** 대장이 고친 순서를 검사해 찾은 것. 꼭 볼 것은 펼쳐 두고, 나머지는 접어 둔다 */
-function Found({ findings, busy, onRestore }: { findings: GuideFinding[]; busy?: boolean; onRestore?: (stepId: string) => void }) {
-  const must = findings.filter((f) => f.level === "must"), look = findings.filter((f) => f.level !== "must");
-  const row = (f: GuideFinding, i: number) => <li key={`${f.code}${f.stepId ?? f.restore ?? i}`}><IconWarn size={15} /><span>{f.message}</span>{f.restore && onRestore && <button type="button" className={s.foundBack} disabled={busy} onClick={() => onRestore(f.restore!)}><IconRedo size={13} />되돌리기</button>}</li>;
-  return (
-    <section className={s.found} data-must={must.length > 0} aria-label="확인할 것">
-      {must.length > 0 && <><b>꼭 확인할 것 {must.length}개</b><ul>{must.map(row)}</ul></>}
-      {look.length > 0 && <details open={false}><summary>알아 둘 것 {look.length}개</summary><ul>{look.map(row)}</ul></details>}
-    </section>
-  );
-}
-
-export default function BuildPanel({ view, busy, error, theme, onNext, onLater, onStuck, onAsk, onTick, onCheck, onPlan, talks = [], live, waitingId, onTalk, onUnstuck, onSkipAll, onNames, onKeepNumbers, flash: flashCard, calibrate, uploadPending, uploaded: anyUploaded, onRestore, onWay, codeReady: ready, project, print, watch }: {
+export default function BuildPanel({ view, busy, error, theme, onNext, onLater, onStuck, onAsk, onTick, onCheck, onPlan, talks = [], live, waitingId, onTalk, onUnstuck, onSkipAll, onNames, onKeepNumbers, flash: flashCard, calibrate, uploadPending, uploaded: anyUploaded, onRestore, onWay, codeReady: ready, project, print, watch, top, asks = [] }: {
+  /** '확인할 것'과 한 줄에 놓는 것(펌웨어 줄) */ top?: ReactNode;
+  /** 달그락이 맡긴 카드들. 단계와 같은 일인 것은 여기서 빼고 그 단계 하나로 보인다 */ asks?: AskItem[];
   /** 코드를 올린 뒤의 확인 단계에 놓는 '볼 것 + 보드의 답' */
   watch?: (device: { unitId?: string; instance?: string; label?: string }) => ReactNode;
   /** 잇는 방식을 고른다. 설계도의 연결 방식과 같은 값이다 */
@@ -104,7 +95,7 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
   // 끝낸 단계 다시 보기: 목록에서 누른 단계를 보기만 하는 카드로 연다
   const [reviewId, setReviewId] = useState<string | null>(null);
   // 장치가 여럿이면 카드는 지금 단계의 장치 것이다. 장치 단계가 아니면 아직 안 올린 첫 장치의 것을 보인다
-  const flashSteps = view.state === "ready" ? view.sessions.flatMap((x) => x.steps).filter((x) => x.kind === "flash" && x.unit) : [];
+  const flashSteps = view.state === "ready" ? view.steps.filter((x) => x.kind === "flash" && x.unit) : [];
   const turn = flashSteps.find((x) => x.id === reviewId) ?? (view.state === "ready" && atFlash ? view.current!.step : /* 방금 올린 것은 답할 때까지 그 카드를 둔다: 기록이 저장되자마자 다음 장치로 바뀌면 결과를 못 본다 */ flashSteps.find((x) => !!project && flashHeld(project, x.id)) ?? flashSteps.find((x) => !project || !flashedAt(project, x.id)) ?? flashSteps[0]);
   const device: { unitId?: string; instance?: string; label?: string } = turn?.unit ? { ...deviceOf(turn.id), label: turn.unit.label.replace(/ · .*$/, "") } : {};
   const uploaded = turn?.unit && project ? flashedAt(project, turn.id) : anyUploaded;
@@ -113,9 +104,9 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
   // 코드를 올린 뒤의 확인 단계: 볼 것을 글로 먼저, 보드의 답을 그 옆에, 3D 그림은 접어 둔다
   const checking = view.state === "ready" && view.current?.step.kind === "check" && view.current.step.check?.guards.some(isFlashId) ? view.current.step : null, own = checking ? deviceOf(checking.id) : null;
   const answer = checking && watch && project && own!.unitId !== "link" && lastFlash(project, own!.unitId, own!.instance) ? watch({ ...own, label: checking.unit?.label.replace(/ · .*$/, "") }) : null;
-  const linux = view.state === "ready" && view.sessions.some((x) => x.steps.some((y) => !!y.role));
+  const linux = view.state === "ready" && view.steps.some((y) => !!y.role);
   const [asking, setAsking] = useState(false), [naming, setNaming] = useState(false);
-  const steps = useMemo(() => (view.state === "ready" ? view.sessions.flatMap((x) => x.steps).sort((a, b) => a.number - b.number) : []), [view]);
+  const steps = useMemo(() => (view.state === "ready" ? view.steps : []), [view]);
   const currentId = view.state === "ready" ? view.current?.step.id ?? null : null;
   useEffect(() => { setReviewId(null); }, [currentId]);
   // 물어 놓고 다음 단계로 넘어갔으면, 그 답은 넘어온 단계에서 보인다
@@ -127,7 +118,7 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
   const designKey = project ? JSON.stringify([project.id, project.build?.blueprint.components, project.build?.blueprint.nets, project.build?.blueprint.units?.map((u) => u.refs), project.assembly?.parts, project.assembly?.base, project.scope?.domains, project.housing?.environment.skinContact, project.productForm?.shape, project.productForm?.internals, project.productForm?.features, project.housing?.regions, project.housing?.assemblyOrder, project.buildPlan?.modules.map((m) => m.part), project.unitSetup]) : "";
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const sceneOf = useMemo(() => { const made = new Map<string, ReturnType<typeof buildScene> | null>(); return (id?: string) => { const unit = steps.find((x) => x.id === id)?.unit, key = sceneGroup(unit); if (!made.has(key)) made.set(key, project && steps.length ? groupScene(project, steps, unit) : null); return made.get(key)!; }; }, [designKey, stepsKey]);
-  const visualFor = (id?: string) => project ? { scene: sceneOf(id), projectId: project.id, concepts: project.concepts, regions: project.housing?.regions.map((r) => ({ id: r.id, name: r.name })), revision: project.housing?.updatedAt, own: project.bodyDesign ? project : null } : null;
+  const visualFor = (id?: string) => project ? { scene: sceneOf(id), projectId: project.id, concepts: project.concepts, regions: project.housing?.regions.map((r) => ({ id: r.id, name: r.name })), revision: project.housing?.updatedAt, own: project.bodyDesign ? project : null, design: project } : null;
   // 3D 작업대: 보고 있는 단계의 책상을 크게 연다
   const doorId = reviewId ?? currentId ?? steps.at(-1)?.id ?? null, doorScene = doorId ? sceneOf(doorId) : null;
   const door = project && doorScene?.kit && doorScene.alt && Object.keys(doorScene.alt.index).length > 0 ? <BenchDoor bench={doorScene.alt} stepId={doorId!} project={project} /> : null;
@@ -138,22 +129,28 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
   const [later, setLater] = useState<string | null>(null);
   useEffect(() => { setLater(null); }, [currentId]);
   // 빼 둔 전원 선이 있으면 다시 꽂고 넘어간다: 그대로 두면 다음에 켤 때 보드가 안 켜진다
-  const asks = [postponeAsk(steps.filter((x) => x.status === "todo")), atFlash && view.current!.step.usbFeed?.way === "apart" ? `미루면 빼 둔 빨간 선을 '${view.current!.step.lines?.map((l) => /'([^']+)'에 꽂은 빨간 선/.exec(l)?.[1]).find(Boolean) ?? "VIN"}'에 다시 꽂아요.` : null].filter(Boolean).join(" ") || null;
+  const laterAsk = [postponeAsk(steps.filter((x) => x.status === "todo")), atFlash && view.current!.step.usbFeed?.way === "apart" ? `미루면 빼 둔 빨간 선을 '${view.current!.step.lines?.map((l) => /'([^']+)'에 꽂은 빨간 선/.exec(l)?.[1]).find(Boolean) ?? "VIN"}'에 다시 꽂아요.` : null].filter(Boolean).join(" ") || null;
   // 아직 납땜하기 전이면 맨 위에서 고르고, 그 뒤에는 목록 앞으로 내려간다
   const wayFirst = view.state === "ready" && !!view.current && !steps.some((x) => x.kind === "solder" && x.status === "done");
   const way = view.state === "ready" && view.way && onWay && !view.finished ? <Way way={view.way} busy={busy} onWay={onWay} /> : null;
   const uploading = atFlash && !linux && !uploaded, resumed = view.state === "ready" && !!view.postponed && uploading;
-  if (view.state === "blocked") return <div className={s.root} data-theme={theme} data-build-guide=""><div className={s.blocked} data-code={view.code}><IconWrench size={22} /><span>{view.personLine}</span></div></div>;
+  // 지금 단계가 맨 위다. 이름 묻기와 맡긴 카드는 한 줄로 접고, 단계와 같은 일인 카드는 그 단계에만 보인다
+  const linked = view.state === "ready" ? view.cards ?? {} : {}, forms = view.state === "ready" && onNames ? (view.names ?? []).filter((f) => f.ask) : [], toCheck: AskItem[] = [...asks.filter((x) => !linked[x.id]), ...forms.map((f): AskItem => ({ id: `names:${f.unitId}`, title: `${f.unitName} 자리 이름`, node: <PlaceNames key={`${f.unitId}:${f.rows.map((r) => r.name).join()}`} form={f} busy={busy} onSave={onNames!} onKeep={onKeepNumbers} /> }))];
+  const row = top || toCheck.length ? <div className="build-top">{top}<ToCheck items={toCheck} /></div> : null;
+  if (view.state === "blocked") return <div className={s.root} data-theme={theme} data-build-guide="">{row}<div className={s.blocked} data-code={view.code}><IconWrench size={22} /><span>{view.personLine}</span></div></div>;
   return (
     <div className={s.root} data-theme={theme} data-build-guide="">
+      {row}
       {view.today ? <TodayOutcome today={view.today} door={door} /> : door}
-      {!!view.findings?.length && <Found findings={view.findings} busy={busy} onRestore={onRestore} />}
+      <MustSee found={view.found} busy={busy} onRestore={onRestore} />
       {way && wayFirst && way}
-      {onNames && (view.names ?? []).filter((f) => f.ask || naming).map((f) => <PlaceNames key={`${f.unitId}:${f.ask}:${f.rows.map((r) => r.name).join()}`} form={f} busy={busy} onSave={onNames} onKeep={onKeepNumbers} onClose={f.ask ? undefined : () => setNaming(false)} />)}
+      {onNames && naming && (view.names ?? []).filter((f) => !f.ask).map((f) => <PlaceNames key={`${f.unitId}:${f.ask}:${f.rows.map((r) => r.name).join()}`} form={f} busy={busy} onSave={onNames} onKeep={onKeepNumbers} onClose={f.ask ? undefined : () => setNaming(false)} />)}
+      {/* 단계와 같은 일인 맡긴 카드를 부르면 이 자리로 온다 */}
+      {Object.keys(linked).map((id) => <i key={id} data-call={`ask:${id}`} hidden={false} />)}
       {!reviewView && view.batch && <BatchHead batch={view.batch} listed={!!view.current?.step.repeat || !!view.current?.step.turnOn} />}
       {reviewView
         ? <CurrentStep current={reviewView} onNext={() => {}} onStuck={() => {}} visual={visualFor(reviewView.step.id)} review={{ onClose: () => setReviewId(null) }} />
-        : view.current && <CurrentStep current={atFlash && !linux && flash ? { ...view.current, step: forNow(view.current.step, !!codeReady, resumed) } : view.current} busy={busy} error={error} onNext={uploading && !resumed && onLater ? (id) => (asks ? setLater(id) : onLater(id)) : onNext} noNext={resumed} onStuck={onStuck} onAsk={onAsk} onTick={onTick} onCheck={onCheck} onPlan={onPlan} talk={{ talks: talksFor(talks, view.current.step.id, carried), live, waitingId, onTalk }} onUnstuck={onUnstuck} ask={later && onLater ? <div className={s.skipAsk} role="alertdialog" aria-label="나중에 올리기 확인"><p>{asks}</p><div><button type="button" className={`${s.btn} ${s.primary}`} onClick={() => setLater(null)}>지금 올릴게요</button><button type="button" className={s.btn} disabled={busy} onClick={() => { const id = later; setLater(null); onLater(id); }}>그래도 미루기</button></div></div> : null} slotFirst={(atFlash && !linux && !!flash) || !!answer} foldPicture={!!answer} slot={answer ?? (atFlash ? flash : view.current.step.id === "check:recalibrate" ? calibrate ?? null : view.current.step.kind === "print_start" ? print ?? null : null)} nextLabel={uploading && (onLater || uploadPending) ? "나중에 올릴게요" : undefined} visual={visualFor(view.current.step.id)} />}
+        : view.current && <CurrentStep current={atFlash && !linux && flash ? { ...view.current, step: forNow(view.current.step, !!codeReady, resumed) } : view.current} busy={busy} error={error} onNext={uploading && !resumed && onLater ? (id) => (laterAsk ? setLater(id) : onLater(id)) : onNext} noNext={resumed} onStuck={onStuck} onAsk={onAsk} onTick={onTick} onCheck={onCheck} onPlan={onPlan} talk={{ talks: talksFor(talks, view.current.step.id, carried), live, waitingId, onTalk }} onUnstuck={onUnstuck} ask={later && onLater ? <div className={s.skipAsk} role="alertdialog" aria-label="나중에 올리기 확인"><p>{laterAsk}</p><div><button type="button" className={`${s.btn} ${s.primary}`} onClick={() => setLater(null)}>지금 올릴게요</button><button type="button" className={s.btn} disabled={busy} onClick={() => { const id = later; setLater(null); onLater(id); }}>그래도 미루기</button></div></div> : null} slotFirst={(atFlash && !linux && !!flash) || !!answer} foldPicture={!!answer} slot={answer ?? (atFlash ? flash : view.current.step.id === "check:recalibrate" ? calibrate ?? null : view.current.step.kind === "print_start" ? print ?? null : null)} nextLabel={uploading && (onLater || uploadPending) ? "나중에 올릴게요" : undefined} visual={visualFor(view.current.step.id)} handed={Object.values(linked).includes(view.current.step.id)} />}
       {view.finished && (uploadPending
         ? <><div className={s.done} data-pending="true" role="status"><IconWrench size={20} />코드 올리기 남음</div>{flash}</>
         : <div className={s.done} role="status"><IconCheck size={20} />조립 완료</div>)}
@@ -161,9 +158,10 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
       {way && !wayFirst && way}
       {/* 코드 올리기는 긴 목록 위에 둔다: 목록 아래에 있으면 어느 장치의 것인지, 어디서 올리는지 찾지 못했다 */}
       {(!atFlash || reviewing?.kind === "flash") && !linux && !(view.finished && uploadPending) && flash}
-      {!linux && project && flashSteps.length > 1 && <label className="upload-pick"><span>올릴 장치</span><select value={turn?.id ?? ""} onChange={(e) => setReviewId(e.target.value === currentId ? null : e.target.value)}>{flashSteps.map((x) => <option key={x.id} value={x.id}>{x.unit!.label.replace(/ · .*$/, "")}{x.unit!.no ? ` (${x.unit!.no})` : ""}{flashedAt(project, x.id) ? " · 올림" : ""}</option>)}</select></label>}
+      {!linux && project && flashSteps.length > 1 && <label className="upload-pick"><span>올릴 장치</span><select value={turn?.id ?? ""} onChange={(e) => setReviewId(e.target.value === currentId ? null : e.target.value)}>{flashSteps.map((x) => <option key={x.id} value={x.id}>{x.unit!.label.replace(/ · .*$/, "")}{x.unit!.no ? ` (${x.unit!.no})` : ""}{x.code ? ` · ${CODE_TEXT[x.code]}` : ""}</option>)}</select></label>}
       {view.places && <PlaceBoard rows={view.places} openId={reviewId ?? currentId} onOpen={(id) => setReviewId(id === currentId ? null : id)} onName={onNames && view.names?.length && !view.names.some((f) => f.ask) && !naming ? () => setNaming(true) : undefined} />}
       <SessionList sessions={view.sessions} currentStepId={view.current?.step.id ?? null} reviewStepId={reviewId} onPick={(id) => setReviewId(id === currentId ? null : id)} />
+      <GoodToKnow found={view.found} busy={busy} onRestore={onRestore} />
       {onSkipAll && !view.current && view.finished && uploadPending && (
         <div className={s.skip}>
           {asking
@@ -171,7 +169,7 @@ export default function BuildPanel({ view, busy, error, theme, onNext, onLater, 
             : <button type="button" className={s.skipLink} onClick={() => setAsking(true)}>나중에 올릴게요</button>}
         </div>
       )}
-      {onSkipAll && view.current && (() => { const left = steps.length - view.sessions.reduce((n, x) => n + x.done, 0); return (
+      {onSkipAll && view.current && (() => { const left = steps.length - (view.today?.done ?? 0); return (
         <div className={s.skip}>
           {asking
             ? <div className={s.skipAsk} role="group" aria-label="건너뛰기 확인"><p>{left}단계가 남았어요. 건너뛸까요?</p><div><button type="button" className={s.btn} onClick={() => setAsking(false)}>계속 만들기</button><button type="button" className={s.btn} disabled={busy} onClick={() => { setAsking(false); onSkipAll(); }}>건너뛰기</button></div></div>

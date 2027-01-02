@@ -41,6 +41,8 @@ export type WorkCard = {
   turn: CardTurn;
   /** turn=person: 사람에게 구체적으로 무엇을 해 달라는지 */
   ask?: string;
+  /** turn=person: 이 부탁이 만들기 순서의 어느 단계와 같은 일인지(단계 id). 그 단계를 끝내면 이 부탁도 함께 끝난다 (lib/build-guide/step-cards.ts) */
+  step?: string;
   /** turn=waiting: 무엇을 언제까지 기다리는지 */
   waiting?: { what: string; kind: "delivery" | "print" | "booking" | "curing" | "other"; expectedAt: string | null };
   /** turn=blocked 또는 참고 메모 */
@@ -185,7 +187,7 @@ export function upsertCards(board: Board, input: Array<{ id: string; title: stri
   return { ...board, cards: next, updatedAt: now };
 }
 
-export function moveCard(board: Board, cardId: string, change: { turn: CardTurn; ask?: string; waiting?: WorkCard["waiting"]; note?: string; prompt?: CardPrompt }, by: AgentId | "person", now = new Date().toISOString()): Board {
+export function moveCard(board: Board, cardId: string, change: { turn: CardTurn; ask?: string; step?: string; waiting?: WorkCard["waiting"]; note?: string; prompt?: CardPrompt }, by: AgentId | "person", now = new Date().toISOString()): Board {
   const card = board.cards.find((c) => c.id === cardId);
   if (!card) throw new BoardError("작업 카드를 찾을 수 없어요. get_project의 board.cards에서 id를 확인하세요.");
   if (change.turn === "person" && !change.ask?.trim()) throw new BoardError("사람 차례로 넘기려면 무엇을 해 달라는지(ask)를 구체적으로 적어주세요. 예: '뚜껑 안쪽 폭을 캘리퍼스로 재서 mm로 알려주세요'");
@@ -196,9 +198,9 @@ export function moveCard(board: Board, cardId: string, change: { turn: CardTurn;
   const unfinished = card.dependsOn.filter((id) => board.cards.some((c) => c.id === id && c.turn !== "done"));
   if (change.turn === "done" && unfinished.length) throw new BoardError(`먼저 끝나야 하는 카드가 남아 있어요: ${unfinished.join(", ")}`);
   const next: WorkCard = { ...card, turn: change.turn, updatedAt: now, history: [...card.history, { at: now, by, turn: change.turn, note: (change.ask ?? change.waiting?.what ?? change.note ?? "").slice(0, 300) }].slice(-30) };
-  delete next.ask; delete next.waiting;
+  delete next.ask; delete next.waiting; delete next.step;
   if (change.turn === "person") {
-    next.ask = change.ask!.trim();
+    next.ask = change.ask!.trim(); if (change.step) next.step = change.step;
     delete next.prompt; delete next.answer;
     if (change.prompt) { checkPrompt(change.prompt); next.prompt = change.prompt; }
   }
@@ -310,7 +312,7 @@ export function answerCard(board: Board, cardId: string, input: { values?: CardA
   const withAnswer = { ...card, answer };
   const text = answerText(withAnswer) || "확인했어요";
   const next: WorkCard = { ...withAnswer, turn: "agent", updatedAt: now, history: [...card.history, { at: now, by: "person" as const, turn: "agent" as const, note: `답: ${text}`.slice(0, 300) }].slice(-30) };
-  delete next.ask; delete next.dispatch;
+  delete next.ask; delete next.step; delete next.dispatch;
   return { ...board, cards: board.cards.map((c) => (c.id === cardId ? next : c)), updatedAt: now };
 }
 

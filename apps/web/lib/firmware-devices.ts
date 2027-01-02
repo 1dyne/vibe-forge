@@ -1,6 +1,7 @@
 import { signOf } from "./upload-result";
 import { boardCatalogId, boardFlashFor, hasSketch, starterCodeOnly, unitCodeReady, type BoardFlash } from "./firmware-shared";
 import { firmwareOf, notesOf, type FlashRecord } from "./firmware-notes";
+import { madeVersion } from "./build-guide/code-state";
 import { deviceCodeMade, spaceHasCode } from "./linux-device";
 import type { LocalProject } from "./project-types";
 import { placesOf, plainUnit as plain } from "./unit-places";
@@ -26,7 +27,7 @@ export function firmwareRows(project: LocalProject, making = false): FirmwareRow
     const board = boardFlashFor(boardCatalogId(project, unitId)), linux = platform === "linux";
     const code = linux ? deviceCodeMade(project) : unitId ? unitCodeReady(project, unitId) : (hasSketch(project) && !starterCodeOnly(project)) || spaceHasCode(project);
     const mine = firmwareOf(project).flashes.filter((f) => (!unitId || f.unitId === unitId) && (!instance || f.instance === instance)), latest = mine.at(-1) ?? null, last = [...mine].reverse().find((f) => f.ok) ?? null;
-    const version = (unitId ? project.codeSpace?.units?.[unitId]?.version : project.codeSpace?.firmware?.version) ?? null;
+    const version = madeVersion(project, unitId);
     const newer = last?.version && version && version !== last.version ? version : null;
     const bad = !!latest && (!latest.ok || latest.check?.answer === "no" || (latest.check?.answer !== "ok" && ["old", "other", "fault", "download"].includes(latest.check?.state ?? "")));
     const state: FirmwareState = !code ? (last ? "sent" : making ? "making" : "none") : newer ? "ready" : bad ? "failed" : last ? "sent" : "ready";

@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { askText, chooseWay, connectWay, editSteps, ensureBuildGuide, GuideError, guideStale, planRepeat, recordStep, reportStuck, resolveStuck, serverSteps, StuckError, tickStep, tickSteps, viewBuildGuide } from "../../../../../lib/build-guide";
+import { closeLinked } from "../../../../../lib/build-guide/step-cards";
+import { dispatchForUser } from "../../../../../lib/dispatcher";
 import { withCodeSpace } from "../../../../../lib/code-space/service";
 import { snapshot } from "../../../../../lib/history";
 import { getProject, mutateProject } from "../../../../../lib/local-project-store";
@@ -74,10 +76,11 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
     }
     // 막혔어요: 바로 해 볼 것(firstAid)과 대장에게 보낼 글(chief)을 함께 돌려준다. 화면이 chief를 대화로 보낸다.
     let stuck: { firstAid: string; chief: string; stuckId: string; urgent: boolean } | null = null;
+    let handed = false;
     const updated = await mutateProject(id, (p) => {
       const { readiness } = ensureBuildGuide(p);
       if (!readiness.ok) throw new GuideError(readiness.personLine);
-      const record = p.buildGuide!;
+      const record = p.buildGuide!, before = viewBuildGuide(p), links = before.state === "ready" ? before.cards ?? {} : {};
       if (input.action === "done" || input.action === "redo") record.state = recordStep(record, input.stepId, input.action, "person", input.action === "done" ? input.note : undefined);
       else if (input.action === "tick") record.state = tickStep(record, input.stepId, input.key, input.on);
       else if (input.action === "ticks") record.state = tickSteps(record, input.stepId, input.items, input.finish);
@@ -97,7 +100,10 @@ async function handlePOST(request: NextRequest, context: { params: Promise<{ id:
         if (now !== input.way) { snapshot(p, "buildPlan", "build_screen", "잇는 방식 바꾸기 전"); chooseWay(p, input.way); ensureBuildGuide(p); }
       }
       else { record.options = { sessionMinutes: input.minutes }; ensureBuildGuide(p); }
+      // 달그락이 맡긴 카드와 같은 일이면 단계를 끝낼 때 카드도 함께 끝난다: 같은 일에 단추를 두 번 누르지 않는다
+      if ("stepId" in input && before.state === "ready" && record.state.results[input.stepId]?.status === "done") handed = closeLinked(p, links, before.steps.find((s) => s.id === input.stepId) ?? { id: input.stepId, title: input.stepId }).length > 0;
     });
+    if (handed && viewer.kind === "user") await dispatchForUser(viewer.user.id).catch(() => null);
     return NextResponse.json({ project: updated, view: viewBuildGuide(updated), stuck });
   } catch (error) {
     if (error instanceof GuideError || error instanceof PlaceError || error instanceof StuckError) return NextResponse.json({ error: error.message }, { status: 409 });

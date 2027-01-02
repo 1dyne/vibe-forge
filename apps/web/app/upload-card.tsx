@@ -1,5 +1,6 @@
 "use client";
 import { withPlace } from "../lib/unit-places";
+import { codeWord, isDevLine, seeLine, seeLines } from "../lib/build-guide/see-words";
 import { useEffect, useState } from "react";
 import type { LocalProject } from "../lib/project-types";
 import { boardCatalogId, boardFlashFor, FLASH_WAIT, hasSketch, unitCodeReady, runningFor, serverCompiles, usesWifi } from "../lib/firmware-shared";
@@ -77,14 +78,18 @@ export function BoardAnswer({ device: raw, project, onProject, watch = false }: 
   const [can, setCan] = useState(false);
   useEffect(() => { setCan(!!serialApi() && !isMobile()); }, []);
   const live = run.verdict, check = live ? { state: live.state, version: live.version, note: live.note } : last?.check ?? null, busy = isWorking(run);
-  const result = check ? uploadResult(check, notes) : null, signs = notes?.normal.length ? notes.normal : notes?.onBoot ?? [];
+  const result = check ? uploadResult(check, notes) : null, said = seeLines((notes?.normal.length ? notes.normal : notes?.onBoot ?? []).map(codeWord)), signs = said.see.length || !said.more.length ? said.see : seeLines((notes?.onBoot ?? []).map(codeWord)).see;
+  // 눈에 보이는 것만 먼저 보이고, 명령어와 기록 줄은 '자세히'에 접는다
+  // 고장 신호는 눈에 보이는 것이면 늘 남긴다. 할 일에 명령어가 섞였으면 그 글만 접는다
+  const all = notes?.faults ?? [], faults = all.filter((x) => !isDevLine(x.sign)).map((x) => ({ sign: codeWord(x.sign), next: seeLine(codeWord(x.next)).see || "'자세히'를 봐요." })), deep = [...said.more, ...all.filter((x) => isDevLine(x.sign) || isDevLine(x.next)).map((x) => `${x.sign} → ${x.next}`)];
   if (watch && !last) return null;
   return <div className="board-answer" data-tone={busy ? "wait" : result?.tone ?? "look"}>
     {watch && device?.label && <b className="board-name">{device.label}</b>}
     {signs.length > 0 && watch && <div className="board-signs"><b>볼 것</b><ul>{signs.slice(0, 3).map((x) => <li key={x}>{x}</li>)}</ul></div>}
     {run.phase === "checking" ? <p className="board-line" role="status"><IconClock size={16} /> 보드의 답을 기다리는 중</p>
       : result && !busy && <p className="board-line" role="status" data-check={check!.state}>{result.tone === "ok" ? <IconCheck /> : <IconWarn />} <b>{result.title}</b></p>}
-    {!!notes?.faults.length && !busy && (watch || result?.tone !== "ok") && <details className="board-faults"><summary>이러면 아직이에요</summary><ul>{notes.faults.slice(0, 3).map((x) => <li key={x.sign}>{x.sign} → {x.next}</li>)}</ul></details>}
+    {watch && deep.length > 0 && <details className="board-faults"><summary>자세히</summary><ul>{deep.map((x) => <li key={x}>{x}</li>)}</ul></details>}
+    {!!faults.length && !busy && (watch || result?.tone !== "ok") && <details className="board-faults"><summary>이러면 아직이에요</summary><ul>{faults.slice(0, 3).map((x) => <li key={x.sign}>{x.sign} → {x.next}</li>)}</ul></details>}
     {!busy && result?.next && <p className="upload-line">{result.next}</p>}
     {signs.length > 0 && !watch && !busy && <p className="upload-line"><b>볼 것</b> {signs[0]}</p>}
     {run.lines.length > 0 && <pre className="board-said" aria-label="보드가 보낸 줄">{(live?.line && !busy ? [live.line] : run.lines.slice(-4)).join("\n")}</pre>}

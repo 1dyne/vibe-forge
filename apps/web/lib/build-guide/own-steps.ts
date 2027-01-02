@@ -1,4 +1,6 @@
+import { printPieces } from "../housing-body";
 import type { LocalProject } from "../project-types";
+import { plainUnit } from "../unit-places";
 import { isWearable } from "../scope";
 import { bodyOrderProblems, POWER_OFF, poweredWork, touches } from "./body-order";
 import { baseId } from "./devices";
@@ -48,7 +50,7 @@ export function applyEdit(project: P, steps: GuideStep[], e: StepEdit): GuideSte
   if (e.op === "add") {
     // 걸음(책상·몸체·써 보기)과 장치는 바로 옆 단계의 것을 따른다: 목록의 묶음이 끊기지 않는다
     const s = ownStep(project, e.id, e.step), i = placeOf(rest, e.anchor), near = (e.anchor.first === "after" ? rest[i - 1] ?? rest[i] : rest[i] ?? rest[i - 1]);
-    return [...rest.slice(0, i), { ...(near?.phase ? { phase: near.phase } : {}), ...(near?.unit ? { unit: near.unit } : {}), ...s }, ...rest.slice(i)];
+    return [...rest.slice(0, i), { ...(!e.step.phase && BODY_KIND.has(s.kind) ? { phase: "body" as const } : near?.phase ? { phase: near.phase } : {}), ...(near?.unit ? { unit: near.unit } : {}), ...s }, ...rest.slice(i)];
   }
   if (e.op === "move") return at < 0 ? steps : put(steps[at], e.anchor);
   const kept: GuideStep = { ...(e.change ? changed(project, e.step, e.change) : e.step), keep: true };
@@ -99,11 +101,11 @@ export function findingsOf(project: P, base: GuideStep[], steps: GuideStep[], st
   // 뺀 단계: 안전에 닿는 것은 꼭 알린다
   for (const e of edits) {
     const was = e.op === "remove" ? base.find((s) => s.id === e.id) : undefined; if (!was || shown.some((s) => s.id === was.id)) continue;
-    const push = (code: string, level: GuideFinding["level"], message: string) => out.push({ code, level, message, restore: was.id });
+    const push = (code: string, level: GuideFinding["level"], message: string, line?: string) => out.push({ code, level, message, restore: was.id, title: was.title, ...(line ? { line } : {}) });
     if (isShort(was)) push("safety_step_removed", "must", `전원을 넣기 전에 하는 '${was.title}' 단계가 빠졌어요. 전원을 꽂기 전에 꼭 확인해요.`);
     else if (isGuard(was)) push("safety_step_removed", "must", `'${was.title}' 확인 단계가 빠졌어요.`);
     else if (POWER_OFF.test(textOf(was)) && (touches(was) || steps.some(touches))) push("unplug_removed", "must", `전원을 빼라는 말이 있던 '${was.title}' 단계가 빠졌어요. 손대기 전에 전원부터 빼요.`);
-    else if (was.safety.length) push("safety_step_removed", "look", `안전 안내가 있던 '${was.title}' 단계가 빠졌어요. ${was.safety[0].line}`);
+    else if (was.safety.length) push("safety_step_removed", "look", `안전 안내가 있던 '${was.title}' 단계가 빠졌어요. ${was.safety[0].line}`, was.safety[0].line);
   }
   // 글을 새로 쓰면서 사라진 '전원을 빼요'
   for (const s of shown) { const was = base.find((x) => x.id === s.id); if (was && POWER_OFF.test(textOf(was)) && !POWER_OFF.test(textOf(s))) out.push({ code: "unplug_dropped", level: "must", stepId: s.id, message: `'${s.title}'에서 전원을 빼라는 말이 빠졌어요. 손대기 전에 전원부터 빼요.` }); }
@@ -115,9 +117,46 @@ export function findingsOf(project: P, base: GuideStep[], steps: GuideStep[], st
   if (edits.length) {
     const pins = new Set(shown.flatMap((s) => s.connections.flatMap((c) => [`${c.from.ref}.${c.from.pin}`, `${c.to.ref}.${c.to.pin}`]))), key = (p: { ref: string; pin: string }) => `${p.ref}.${p.pin}`;
     const lost = [...new Map(base.flatMap((s) => (s.kind === "check" ? [] : s.connections)).filter((c) => !pins.has(key(c.from)) || !pins.has(key(c.to))).map((c) => [`${key(c.from)}|${key(c.to)}`, c])).values()];
-    if (lost.length) out.push({ code: "wire_missing", level: "look", message: `회로의 선 ${lost.length}개를 잇는 단계가 없어요: ${lost.slice(0, 3).map((c) => `${c.from.partName} ${c.from.label} ↔ ${c.to.partName} ${c.to.label}`).join(", ")}${lost.length > 3 ? " …" : ""}` });
+    if (lost.length) out.push({ code: "wire_missing", level: "look", for: "agent", message: `회로의 선 ${lost.length}개를 잇는 단계가 없어요: ${lost.slice(0, 3).map((c) => `${c.from.partName} ${c.from.label} ↔ ${c.to.partName} ${c.to.label}`).join(", ")}${lost.length > 3 ? " …" : ""}` });
   }
   return out.sort((a, b) => Number(b.level === "must") - Number(a.level === "must"));
+}
+
+/** 사람 화면의 알림. must는 그대로 모두 보이고, 나머지는 같은 말을 한 번만 한다 */
+export type FoundView = { must: GuideFinding[]; /** 알아 둘 것 한 줄씩 */ look: string[]; /** 달그락이 뺀 단계: 되돌릴 수 있다 */ removed: Array<{ id: string; title: string }> };
+/** left는 아직 안 한 단계. 그 가운데 같은 안전 안내가 있으면 여기서는 다시 말하지 않는다 */
+export function personFindings(findings: GuideFinding[], left: Array<Pick<GuideStep, "safety">>): FoundView | null {
+  const mine = findings.filter((f) => f.for !== "agent"), must = mine.filter((f) => f.level === "must"), rest = mine.filter((f) => f.level !== "must"), told = new Set(left.flatMap((s) => s.safety.map((x) => x.line)));
+  const look = [...new Set(rest.flatMap((f) => (f.restore ? (f.line && !told.has(f.line) ? [f.line] : []) : [f.message])))], removed = rest.filter((f) => f.restore).map((f) => ({ id: f.restore!, title: f.title ?? /'([^']+)'/.exec(f.message)?.[1] ?? "뺀 단계" }));
+  return must.length || look.length || removed.length ? { must, look, removed } : null;
+}
+
+const BODY_KIND = new Set(["housing", "close"]), inBody = (s: GuideStep) => BODY_KIND.has(s.kind) || s.phase === "body", TRY_ID = /^(check:(together|wireless|camera)|test:)/;
+/**
+ * 동작 확인은 몸체를 닫기 전에 한다. 달그락이 코드 올리기 뒤에 몸체 단계를 끼우면 서버의 확인 단계가 케이스를 닫은 뒤로 밀렸다.
+ * 서버가 만든 확인만 앞으로 옮긴다. 달그락이 쓰거나 못 박은 단계(keep)는 적은 자리에 그대로 둔다.
+ */
+function testBeforeBody(steps: GuideStep[]): GuideStep[] {
+  const out = [...steps];
+  for (const s of steps) {
+    if (s.keep || s.kind !== "check" || !s.needsCode || s.phase !== "bench" || !TRY_ID.test(baseId(s.id)) || s.unit?.id === "link") continue;
+    const at = out.indexOf(s), same = (x: GuideStep) => x.unit?.id === s.unit?.id && x.unit?.instance === s.unit?.instance, flash = out.findIndex((x) => x.kind === "flash" && same(x));
+    const to = out.findIndex((x, i) => i > flash && i < at && same(x) && inBody(x)); if (flash < 0 || to < 0) continue;
+    out.splice(at, 1); out.splice(to, 0, s);
+  }
+  return out;
+}
+/** 뽑는 조각인데 그것을 쓰는 단계가 없다: 달그락만 본다 */
+export function unusedPieces(project: P, steps: GuideStep[]): GuideFinding[] {
+  const made = printPieces(project), names = made.length ? made.map((p) => ({ name: p.name, region: p.regionId })) : project.buildPlan?.fabrication?.needs3DPrint ? (project.productForm?.shape ?? []).filter((s) => s.name && !/유리|기성|투명/.test(s.name)).map((s) => ({ name: s.name!, region: "" })) : [];
+  const body = steps.filter((s) => inBody(s) || s.shape), units = [...new Map(steps.filter((s) => s.unit && s.unit.id !== "link").map((s) => [s.unit!.id, s.unit!])).values()], flat = (t: string) => t.replace(/\s*\([^)]*\)/g, "").trim();
+  const used = (n: { name: string; region: string }) => {
+    if (body.some((s) => (n.region && s.regionId === n.region) || s.shape?.pieces.includes(n.name) || `${s.title} ${textOf(s)}`.includes(flat(n.name)))) return true;
+    const owner = units.find((u) => n.name.includes(plainUnit(u.name)));
+    return owner ? body.some((s) => s.unit?.id === owner.id) : body.length > 0;
+  };
+  const lost = [...new Set(names.filter((n) => !used(n)).map((n) => flat(n.name)))];
+  return lost.length ? [{ code: "piece_unused", level: "look", for: "agent", message: `뽑는 조각인데 끼우는 단계가 없어요: ${lost.slice(0, 5).join(", ")}. edit_build_steps로 끼우는 단계를 더해요.` }] : [];
 }
 
 /** 서버가 만든 단계에 고친 것을 얹는다. 고친 것이 없으면 받은 목록 그대로 돌려준다 */
@@ -127,7 +166,7 @@ export function applyEdits(project: P, base: GuideStep[], state: Pick<GuideState
   const absorbed = new Set(base.flatMap((s) => s.was ?? []).filter((id) => !base.some((s) => s.id === id)));
   for (const e of state?.edits ?? []) if (e.op === "add" || !absorbed.has(e.id)) steps = applyEdit(project, steps, e);
   // 더한 단계의 도구도 꺼내 놓을 것에 있다
-  if (steps !== base) { const tools = steps.filter((s) => s.keep).flatMap((s) => s.tools); steps = steps.map((s) => (s.id === "prepare" && tools.some((t) => !s.tools.includes(t)) ? { ...s, tools: [...new Set([...s.tools, ...tools])] } : s)); }
+  if (steps !== base) { steps = testBeforeBody(steps); const tools = steps.filter((s) => s.keep).flatMap((s) => s.tools); steps = steps.map((s) => (s.id === "prepare" && tools.some((t) => !s.tools.includes(t)) ? { ...s, tools: [...new Set([...s.tools, ...tools])] } : s)); }
   return { steps, findings: findingsOf(project, base, steps, state) };
 }
 

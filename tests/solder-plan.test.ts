@@ -108,7 +108,7 @@ describe("하던 기록", () => {
     const wires = ["3V3-IMU1.VCC", "GND-IMU1.GND", "GND-IMU1.AD0", "D4-IMU1.SDA", "D5-IMU1.SCL"].map((x) => `solder:U1.${x}@pod#1`), v = old(pods(), [...wires, "check:joint:IMU1@pod#1", "again@pod#2", "battery@pod#2"]);
     for (const id of ["solder:wires", "solder:side:U1", "solder:side:IMU1", "check:joint:all"]) expect(v.get(`${id}@pod#1`)!.status, id).toBe("done");
     expect(v.get("check:short@pod#1")!.status).toBe("todo");
-    const card = v.get("repeat@pod#rest")!; expect(card.status).toBe("todo"); expect(card.again!.units.filter((u) => u.made).map((u) => u.label)).toEqual(["2번"]); expect(card.title).toBe("같은 작업 2개 더");
+    const card = v.get("repeat@pod#rest")!; expect(card.status).toBe("todo"); expect(card.again!.units.filter((u) => u.made).map((u) => u.label)).toEqual(["2번"]); expect(card.title).toBe("같은 작업 2개");
   });
   it("막힌 선은 그 선이 든 묶음에 막힘으로 남는다", () => {
     const p = pods(); ensureBuildGuide(p); const id = "solder:U1.D4-IMU1.SDA@pod#1"; p.buildGuide!.state.results[id] = { status: "stuck", at: "x", by: "person", attempts: 0 };
@@ -179,7 +179,7 @@ describe("같은 작업 되풀이", () => {
     // 만든 2번의 코드는 바로 올릴 수 있고, 안 만든 3·4번의 코드는 시키지 않는다
     let v = ready(p); expect(v.current!.step.id).toBe("flash@pod#2"); r.state = recordStep(r, "flash@pod#2", "done", "person", undefined, T);
     v = ready(p); expect(v.current!.step.id).toBe("tryout"); r.state = recordStep(r, "tryout", "done", "person", undefined, T);
-    v = ready(p); expect(v.finished).toBe(false); expect(v.current!.step.id).toBe(CARD); expect(v.current!.step.title).toBe("같은 작업 2개 더"); expect(v.current!.step.again).toMatchObject({ made: 1, total: 3, until: 3 });
+    v = ready(p); expect(v.finished).toBe(false); expect(v.current!.step.id).toBe(CARD); expect(v.current!.step.title).toBe("같은 작업 2개 남음"); expect(v.current!.step.again).toMatchObject({ made: 1, total: 3, until: 3 });
     make(r, "pod#3"); make(r, "pod#4"); r.state = recordStep(r, CARD, "done", "person", undefined, T); expect(r.state.results[CARD].status).toBe("done"); expect(ready(p).current!.step.id).toBe("flash@pod#3");
   });
   it("따로 끝낸 기록은 이어진다: 정강이 1번을 이미 납땜했으면 끝난 대다. 지운 표시는 다시 켜지지 않는다", () => {

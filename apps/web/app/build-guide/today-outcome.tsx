@@ -13,9 +13,9 @@ export default function TodayOutcome({ today, door }: { today: Today; /** 3D 작
   return (
     <section className={s.today} aria-label="작업 목표">
       <div className={s.todayTop}>
-        <b>{today.title}</b>
+        <b>{today.title}{today.work ? ` · ${today.work}` : ""}</b>
         <Where size={15} /><span className={s.sr}>{today.where === "makerspace" ? "메이커스페이스" : "집"}</span>
-        <span className={s.push} title="손으로 조립하는 시간이에요. 주문·배송을 기다리는 날은 들어 있지 않아요"><IconClock size={14} />조립 {minutesText(today.minutes)}{today.setup ? ` + 처음 한 번 ${today.setup}분` : ""}{today.waitText ? ` · 기다리기 ${today.waitText}` : ""}</span>
+        <span className={s.push} title="손으로 조립하는 시간이에요. 주문·배송을 기다리는 날은 들어 있지 않아요"><IconClock size={14} />조립 {minutesText(today.left)}{today.left < today.minutes ? " 남음" : ""}{today.setup ? ` + 처음 한 번 ${today.setup}분` : ""}{today.waitText ? ` · 기다리기 ${today.waitText}` : ""}</span>
       </div>
       <div className={s.goal}>
         <span className={s.goalLabel}><IconTarget size={15} />작업 목표</span>

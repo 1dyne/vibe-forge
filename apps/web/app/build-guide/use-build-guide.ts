@@ -62,7 +62,7 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
   const line = useRef<Promise<void>>(Promise.resolve()), left = useRef(0);
   const tick = useCallback((stepId: string, key: string, on: boolean) => {
     const mark = (st: StepView): StepView => (st.id !== stepId ? st : st.again ? { ...st, again: markUnit(st, key, on) } : { ...st, ticks: { half: st.ticks?.half ?? [], on: on ? [...(st.ticks?.on ?? []), key] : (st.ticks?.on ?? []).filter((k) => k !== key) } });
-    setView((v) => (v?.state !== "ready" ? v : { ...v, sessions: v.sessions.map((x) => ({ ...x, steps: x.steps.map(mark) })), current: v.current ? { ...v.current, step: mark(v.current.step) } : null }));
+    setView((v) => (v?.state !== "ready" ? v : { ...v, sessions: v.sessions.map((x) => ({ ...x, steps: x.steps.map(mark) })), steps: v.steps.map(mark), current: v.current ? { ...v.current, step: mark(v.current.step) } : null }));
     left.current++;
     line.current = line.current.then(async () => {
       const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "tick", stepId, key, on }) }).catch(() => null), data = r ? ((await r.json().catch(() => ({}))) as Answer) : {};

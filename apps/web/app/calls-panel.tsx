@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { HelperAsk } from "../lib/helper-asks";
-import { newCalls, type Call } from "../lib/calls";
+import { newCalls, noticeFrom, type Call } from "../lib/calls";
 import { TAB_NAME, type TabId } from "../lib/forge-tabs";
 import type { LocalProject } from "../lib/project-types";
 import { askTitle } from "./helper-asks";
@@ -36,7 +36,7 @@ export function CallNotice({ ready, groups, here, quiet, onGo }: { /** 바뀔 �
   useEffect(() => { if (!shown) return; const timer = setTimeout(() => setShown(null), NOTICE_MS); return () => clearTimeout(timer); }, [shown]);
   const now = all.find((x) => x.key === shown);
   return <div className="call-notice-slot" aria-live="polite">{now && <div className="call-notice" role="status">
-    <button type="button" className="call-notice-go" onClick={() => { setShown(null); onGo(now.project, now.call); }}><IconHand size={18} /><b>{now.call.label}</b>{now.project.id !== here.projectId && <small>{now.project.name}</small>}<span>보기</span></button>
+    <button type="button" className="call-notice-go" onClick={() => { setShown(null); onGo(now.project, now.call); }}><IconHand size={18} /><b>{now.call.label}</b>{now.project.id !== here.projectId && <small>{noticeFrom(now.project.name)}</small>}<span>보기</span></button>
     <button type="button" className="call-notice-shut" aria-label="알림 닫기" onClick={() => setShown(null)}><IconClose /></button>
   </div>}</div>;
 }

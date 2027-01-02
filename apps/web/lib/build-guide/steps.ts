@@ -509,13 +509,8 @@ function electronicsFromCircuit(project: P, ctx: StepContext): GuideStep[] {
 
 const clean = (s: string) => fixTypos(s).replace(/\*\*/g, "").trim();
 const sentences = (s: string) => clean(s).split(/(?<=[.!?])\s+(?=\S)/).map((x) => x.trim()).filter(Boolean);
-/** 달그락이 쓴 제목은 그대로 두되, 길면 낱말 경계에서 자른다(다듬기는 refine_build_step) */
-const short = (s: string, max = 14) => {
-  const text = clean(s).replace(/^\d+\s*(단계\s*[.:)]?|[.:)])\s*/, "");
-  if (text.length <= max) return text;
-  const cut = text.slice(0, max + 1).replace(/\s+\S*$/, "");
-  return `${cut || text.slice(0, max)}…`;
-};
+/** 달그락이 쓴 제목은 앞의 번호만 떼고 그대로 둔다. 글자 수로 자르지 않는다: 길면 화면이 두 줄로 보인다(다듬기는 refine_build_step) */
+const short = (s: string) => clean(s).replace(/^\d+\s*(단계\s*[.:)]?|[.:)])\s*/, "");
 /** 몸체를 다루는 말: 선을 잇는 단계가 아닐 때만 본다 */
 const BODY_WORDS = /갓|몸체|몸통|케이스|하우징|덮개|뚜껑|후드|전개도|도안|시트|씌우|덮어|접어|접는|오려|자르|잘라|창에|창문|벽에|밴드에|스트랩|끈으로|조립해 넣|상자에 넣|안에 넣어/;
 const TRYING = /코드를 올리|해 봐요|시험|차례로|반응|단추/;
@@ -716,7 +711,7 @@ export function plugSteps(project: P, list: GuideStep[]): GuideStep[] {
     const p = servos.get(ref)!, name = partName(ref), driver = many ? partName(p.driver) : "서보 드라이버", at = `${driver} ${p.channel}번 자리`; done.add(ref);
     const conn = (["sig", "plus", "gnd"] as const).flatMap((k): GuideConnection[] => { const a = p.pins[k], b = p.to[k]; if (!a || !b) return []; const net = netOf(a)!; return [{ from: pinOf(b), to: pinOf(a), net: net.name, netKind: net.kind, color: k === "sig" ? "orange" : k === "plus" ? "red" : "black" }]; });
     const first = done.size === 1;
-    return step({ origin: s.origin, id: `plug:servo:${slug(ref)}`, kind: "place", phase: "bench", title: `${short(name, 10)} 꽂기`,
+    return step({ origin: s.origin, id: `plug:servo:${slug(ref)}`, kind: "place", phase: "bench", title: `${short(name)} 꽂기`,
       action: `${name}의 플러그를 ${at}에 꽂아요.`,
       lines: [...(first && live() ? [UNPLUG] : []), `${name}의 플러그를 ${at}에 꽂아요.${first ? " 번호는 핀 옆에 작게 적혀 있어요." : ""} 갈색 선이 기판 가장자리 쪽, 주황 선이 'PWM' 글자 쪽이에요.`],
       parts: [part(p.driver, driver), part(ref, name)], connections: conn, minutes: 2, plug: { kind: "servo", servo: ref, driver: p.driver, channel: p.channel },
@@ -1824,9 +1819,10 @@ function deviceSteps(project: P, devices: DesignUnit[], jobs: PrintJob[], printW
   for (const l of project.build!.blueprint.links ?? []) {
     const outside = EXTERNAL_LABEL[l.to] ?? (devices.some((u) => u.id === l.to) ? undefined : l.to), a = unitName(l.from), b = outside ?? unitName(l.to);
     const hit = outside ? undefined : said.find(({ s, n }) => !told.has(String(n)) && s.title.includes(tail(l.from)) && s.title.includes(tail(l.to)));
-    if (hit) { told.add(String(hit.n)); continue; }
+    // 가이드가 쓴 잇기 단계도 다른 줄과 같은 모양의 이름으로: "다리 센서 ↔ 수신기". 글은 가이드 것 그대로다
+    if (hit) { told.add(String(hit.n)); const mine = loose.find((x) => x.id === `asm:${hit.n}@link`); if (mine && !hit.s.keep) mine.title = `${a} ↔ ${b}`; continue; }
     const wired = l.kind === "usb", one = devices.find((u) => u.id === l.from)!, two = devices.find((u) => u.id === l.to);
-    loose.push(step({ id: `link:${l.id}@link`, kind: "check", origin: "tests", title: `${short(a, 7)} ↔ ${short(b, 6)}`, minutes: 5, needsCode: true, unit: linking,
+    loose.push(step({ id: `link:${l.id}@link`, kind: "check", origin: "tests", title: `${a} ↔ ${b}`, minutes: 5, needsCode: true, unit: linking,
       action: wired ? `${josa(a, "을를")} ${b}에 USB로 꽂고, ${b} 화면에 값이 뜨는지 봐요.` : outside ? `${josa(a, "을를")} 켜고, ${b} 화면에 값이 뜨는지 봐요.` : `${josa(a, "과와")} ${josa(b, "을를")} 한 뼘 거리에 두고 켜요. 서로 이어지는지 봐요.`,
       check: { how: "behavior", meter: null, probes: [], expect: outside ? `${b} 화면의 값이 움직여요.` : "이어졌다는 표시(불빛이나 화면 글)가 나와요.", ifNot: "두 장치가 혼자서는 되는지 먼저 다시 봐요.", guards: [] },
       parts: [one, two].flatMap((u) => (u ? [part(u.boardRef, plainUnit(u.name))] : [])),

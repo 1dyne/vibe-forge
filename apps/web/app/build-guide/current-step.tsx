@@ -23,10 +23,12 @@ import { AskRow, TalkList, type LiveTalk } from "./step-talk";
 import type { StepTalk } from "../../lib/build-guide/step-talk";
 import { batchWho } from "../../lib/unit-places";
 import { TurnOnList } from "./place-board";
+import { WordHints } from "./to-check";
+import { wordHints } from "../../lib/build-guide/see-words";
 import s from "./build-guide.module.css";
 
 /** 단계 그림(3D)에 필요한 것. 없으면 서버가 그린 그림 한 장만 보인다 */
-export type StepVisual = { scene: BuildScene | null; projectId: string; concepts?: ConceptSketch[]; regions?: Array<{ id: string; name: string }>; revision?: string | number; own?: Pick<LocalProject, "id" | "bodyDesign" | "productForm"> | null };
+export type StepVisual = { scene: BuildScene | null; projectId: string; concepts?: ConceptSketch[]; regions?: Array<{ id: string; name: string }>; revision?: string | number; own?: Pick<LocalProject, "id" | "bodyDesign" | "productForm"> | null; /** 글 속의 보드 글씨를 풀이할 회로 */ design?: Pick<LocalProject, "build"> | null };
 
 /** 그냥 물어보기: 종류를 고르지 않는다. 단계는 그대로다 */
 export type AskInput = { stepId: string; text?: string; photo?: { name: string; dataUrl: string } };
@@ -64,7 +66,8 @@ function toTop(el: HTMLElement) {
 const lineKey = (project: string | undefined, step: string, review: boolean) => `build-line:${project ?? ""}:${review ? "review:" : ""}${step}`;
 const lastLineOf = (key: string, count: number): number => { try { const n = Number(sessionStorage.getItem(key)); return Number.isInteger(n) && n > 0 && n < count ? n : 0; } catch { return 0; } };
 
-export default function CurrentStep({ current, busy = false, error = null, onNext, onStuck, onAsk, onTick, onCheck, onPlan, talk, onUnstuck, slot, slotFirst = false, ask, nextLabel, noNext = false, visual, review, foldPicture = false }: {
+export default function CurrentStep({ current, busy = false, error = null, onNext, onStuck, onAsk, onTick, onCheck, onPlan, talk, onUnstuck, slot, slotFirst = false, ask, nextLabel, noNext = false, visual, review, foldPicture = false, handed = false }: {
+  /** 달그락이 맡긴 카드와 같은 일이다: 끝내면 그 카드도 함께 끝난다 */ handed?: boolean;
   /** 그림을 접어 둔다: 볼 것이 글과 보드의 답인 단계 */ foldPicture?: boolean;
   current: CurrentView;
   busy?: boolean;
@@ -91,6 +94,8 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
   review?: { onClose: () => void } | null;
 }) {
   const { step, stuck } = current;
+  // 되풀이 카드의 '확인'이 들어오는 자리(단추 줄)
+  const [dock, setDock] = useState<HTMLElement | null>(null);
   const lines = step.lines?.length ? step.lines : null;
   const [line, setLine] = useState(0);
   const [sheet, setSheet] = useState(false);
@@ -150,7 +155,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
     <section className={s.step} aria-label={review ? "끝낸 단계" : "지금 단계"} data-review={!!review} data-safety={!!step.safetyTest} data-long={!!step.howto} ref={card}>
       <header className={s.stepHead}>
         <span className={s.kind}>{step.safetyTest ? <IconShield size={20} /> : <KindIcon kind={step.kind} size={20} />}</span>
-        {step.unit ? <div className={s.placeHead}><span data-unit={step.unit.id}>{again ? batchWho(step.unit.name, again.units) : step.unit.label.replace(/ · .*$/, "")}{step.unit.no && <small> {step.unit.no}</small>}</span><h2>{step.title}</h2></div> : <h2>{step.title}</h2>}
+        {step.unit ? <div className={s.placeHead}><span data-unit={step.unit.id}>{again ? batchWho(step.unit.name, again.units.some((u) => !u.made) ? again.units.filter((u) => !u.made) : again.units) : step.unit.label.replace(/ · .*$/, "")}{step.unit.no && <small> {step.unit.no}</small>}</span><h2>{/* 남은 수는 카드 안의 큰 숫자 하나로 말한다 */ again ? step.title.replace(/ \d+개.*$/, "") : step.title}</h2></div> : <h2>{step.title}</h2>}
         {step.safetyTest && <span className={s.safetyBadge}><IconShield size={12} />안전 테스트</span>}
         {review && !current.step.waiting && current.step.status === "done" && <span className={s.badge} data-done="true"><IconCheck size={12} />끝냄</span>}
         {step.waiting && <span className={s.badge}><IconCode size={12} />코드 올린 뒤에</span>}
@@ -161,13 +166,14 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
       </header>
       <div className={s.lead}>
         <p className={s.action}>{said}</p>
+        {step.keep && <WordHints hints={wordHints(visual?.design, said, step.parts.find((x) => visual?.design?.build?.blueprint.components.some((c) => c.ref === x.ref && c.type === "board"))?.ref)} />}
         {step.cuts && step.cuts.length > 0 && !step.join && !again && <StepCuts cuts={step.cuts} strip={step.strip} />}
         {step.cutList && (!step.groups?.includes("power") || step.groups[line] === "power") && <PrepareCuts list={step.cutList} />}
         {lines && lines.length > 1 && <div className={s.dots} aria-label={`${line + 1}/${lines.length}`}>{lines.map((_, i) => <i key={i} data-on={i === line} />)}{!review && line > 0 && <button type="button" className={s.lineBack} onClick={() => go(line - 1)}><IconRedo size={13} />앞 줄</button>}</div>}
       </div>
       {step.join && <JoinTable step={step} onTick={review ? undefined : onTick} />}
       {step.turnOn && <TurnOnList key={step.id} step={step} busy={busy} onCheck={review ? undefined : onCheck} />}
-      {again && <RepeatCard key={step.id} step={step} busy={busy} onCheck={review ? undefined : onCheck} onPlan={review ? undefined : onPlan} picture={drawing} />}
+      {again && <RepeatCard key={step.id} step={step} busy={busy} onCheck={review ? undefined : onCheck} onPlan={review ? undefined : onPlan} picture={drawing} dock={review ? undefined : dock} />}
       {slotNow && <div className={s.slot}>{slot}</div>}
       {!again && !sameUpload && (foldPicture ? <details className={s.pictureFold}><summary>그림</summary>{drawing()}</details> : drawing())}
       <div className={s.body}>
@@ -188,7 +194,9 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
           {step.live === "helper" && <LiveLink onLink={setLink} />}
           {lastLine && step.doneLook.trim() && <li className={`${s.note} ${s.ok}`}><span><IconCheck size={16} /></span><span><span className={s.sr}>다 된 모습: </span>{step.doneLook}</span></li>}
           {step.mistake.trim() && <li className={`${s.note} ${s.slip}`}><span><IconWarn size={16} /></span><span><span className={s.sr}>흔한 실수: </span>{step.mistake}</span></li>}
+          {!review && handed && <li className={`${s.note} ${s.tip}`}><span><IconSend size={16} /></span><span>달그락이 맡긴 일이에요. 끝내면 달그락에게도 알려요.</span></li>}
         </ul>
+        {step.more && step.more.length > 0 && <details className={s.more}><summary>자세히</summary>{step.more.map((x) => <p key={x}>{x}</p>)}</details>}
         {!review && talk && <TalkList {...talk} />}
         {error && <p className={s.error} role="alert">{error}</p>}
       </div>
@@ -217,9 +225,10 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
             ? <button type="button" className={`${s.btn} ${s.ghost}`} disabled={busy} onClick={() => onUnstuck(stuck.id)}><IconCheck size={16} />풀렸어요</button>
             : <button type="button" className={`${s.btn} ${s.ghost}`} disabled={busy} onClick={() => setSheet(true)}><IconHand size={16} />막혔어요</button>}
           {/* 타는 냄새·연기는 한 번에: 누르면 할 일이 바로 보인다 */}
-          {urgent && !stuck && <button type="button" className={`${s.btn} ${s.hot}`} aria-label={urgent.label} title={urgent.label} onClick={() => { setSymptom(urgent.id); setSheet(true); }}><IconFlame size={18} /></button>}
+          {urgent && !stuck && <button type="button" className={`${s.btn} ${s.hot}`} aria-label={urgent.label} title={urgent.label} onClick={() => { setSymptom(urgent.id); setSheet(true); }}><IconFlame size={18} /><small>{urgent.label}</small></button>}
           {/* 붙어 있는 단추 줄 밑에 주의할 점이 가렸을 때만. 그림 하나로 자리를 아낀다 */}
-          {below && !slot && <button type="button" className={`${s.btn} ${s.below}`} aria-label="주의할 점" title="주의할 점" onClick={showMistake}><IconWarn size={18} /></button>}
+          {below && !slot && <button type="button" className={`${s.btn} ${s.below}`} aria-label="주의할 점" title="주의할 점" onClick={showMistake}><IconWarn size={18} /><small>주의</small></button>}
+          {again && <span className={s.dock} ref={setDock} />}
           {!(noNext && lastLine) && !short && <button type="button" className={`${s.btn} ${slotNow && nextLabel ? s.ghost : s.primary}`} disabled={busy || stopped} onClick={nextOrAsk}>{again && again.made < again.total ? "오늘은 여기까지" : step.turnOn && (step.ticks?.on.length ?? 0) < step.turnOn.length ? "다 켜짐" : lastLine && nextLabel ? nextLabel : waits ? "다 기다렸어요" : "다음"}<IconNext /></button>}
         </div>}
       </>)}
