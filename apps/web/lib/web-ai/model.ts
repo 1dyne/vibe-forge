@@ -148,6 +148,19 @@ export function fakeWebSearch(query: string, results: Array<{ url: string; title
     { type: "web_search_tool_result", tool_use_id: id, content: error ? { type: "web_search_tool_result_error", error_code: error } : results.map((r) => ({ type: "web_search_result", url: r.url, title: r.title, encrypted_content: "ZmFrZQ==", page_age: null })) }
   ];
 }
+/**
+ * 실제 API의 규칙: 결과가 없는 서버 도구 호출 뒤의 사용자 말에는 tool_result만 올 수 있다. 어기면 400.
+ * (문서: Server tools → Mixing server tools and client tools in one turn)
+ */
+function checkOpenServerCalls(messages: ModelRequest["messages"]): void {
+  type Loose = { type: string; id?: string; name?: string; tool_use_id?: string };
+  const blocksOf = (message: ModelRequest["messages"][number]) => (typeof message.content === "string" ? [{ type: "text" }] : message.content) as unknown as Loose[];
+  const answered = new Set(messages.flatMap(blocksOf).map((block) => block.tool_use_id));
+  messages.forEach((message, at) => {
+    const open = message.role === "assistant" ? blocksOf(message).find((block) => block.type === "server_tool_use" && !answered.has(block.id)) : undefined;
+    if (open && messages.slice(at + 1).some((next) => next.role === "user" && blocksOf(next).some((block) => block.type !== "tool_result"))) throw new Error(`400 messages.${at}: \`${open.name}\` tool use with id \`${open.id}\` was found without a corresponding \`${open.name}_tool_result\` block`);
+  });
+}
 /** 가짜 링크 읽기 한 번 */
 export function fakeWebFetch(url: string, title: string, text: string, error?: string): unknown[] {
   const id = `srvtoolu_fake_${++fakeSeq}`;
@@ -168,6 +181,7 @@ export function scriptedModel(steps: ScriptStep[], id = "scripted"): WebAiModel 
     calls,
     async call(request, onText, onEvent) {
       calls.push({ ...request, messages: structuredClone(request.messages) });
+      checkOpenServerCalls(request.messages);
       const raw = steps[Math.min(index++, steps.length - 1)];
       let step = typeof raw === "function" ? raw(request) : raw;
       if (step.fail) throw new Error(step.fail);

@@ -290,6 +290,8 @@ export async function runToolLoop(input: {
     const last = messages[messages.length - 1];
     if (!last || last.role !== "user" || rounds === 0) return finish(reason);
     const blocks: Anthropic.ContentBlockParam[] = typeof last.content === "string" ? [{ type: "text", text: last.content }] : [...last.content];
+    // 아직 안 돈 서버 도구 호출이 남아 있으면 뺀다: 마지막 답에는 새 검색이 필요 없고, 남긴 채 글을 붙이면 API가 거절한다(400).
+    dropOpenServerCalls(messages);
     messages[messages.length - 1] = { role: "user", content: [...blocks, { type: "text", text: WRAP_NOTE }] };
     let streamed = "";
     input.onStatus("답을 쓰는 중");
@@ -414,7 +416,11 @@ export async function runToolLoop(input: {
       : fetchSpent && !fetchNoted ? fetchLimitNote(searchesLeft) : "";
     if (planned) shopNoted = true;
     if (spentWeb) limitNoted = true; else if (say) { if (say.includes("링크 읽기 횟수")) fetchNoted = true; else if (keepDue) keepNoted = true; }
-    const note: Anthropic.TextBlockParam[] = say ? [{ type: "text", text: say }] : [];
+    // 모델이 웹 도구와 달그락 도구를 함께 부르면, 웹 도구는 우리 결과를 돌려준 다음 요청에서야 돈다.
+    // 그때 사용자 말에는 tool_result만 있어야 한다(글 블록이 하나라도 붙으면 400으로 턴 전체가 실패한다). 그래서 알림을 마지막 결과의 글 안에 넣는다.
+    const waiting = openServerCalls(messages).size > 0;
+    if (say && waiting) { const last = results[results.length - 1]; last.content = `${last.content}\n\n${say}`; }
+    const note: Anthropic.TextBlockParam[] = say && !waiting ? [{ type: "text", text: say }] : [];
     messages.push({ role: "user", content: [...results, ...note] });
     pending = approxTokens(reply.content) + approxTokens(results);
     if (overWeb) return wrapUp("web");
@@ -433,6 +439,28 @@ export async function runToolLoop(input: {
       }
     }
   }
+}
+
+type LooseBlock = { type: string; id?: string; tool_use_id?: string; caller?: { tool_id?: string } };
+const assistantBlocks = (message: Anthropic.MessageParam) => message.role === "assistant" && Array.isArray(message.content) ? message.content as unknown as LooseBlock[] : [];
+
+/** 결과 블록이 아직 오지 않은 서버 도구 호출(웹 검색·링크 읽기·그 안의 코드 실행)의 id. 결과는 뒤의 응답에 올 수도 있어 대화 전체에서 짝을 찾는다 */
+export function openServerCalls(messages: readonly Anthropic.MessageParam[]): Set<string> {
+  const blocks = messages.flatMap(assistantBlocks);
+  const answered = new Set(blocks.map((block) => block.tool_use_id));
+  return new Set(blocks.filter((block) => block.type === "server_tool_use" && block.id && !answered.has(block.id)).map((block) => block.id!));
+}
+
+/** 결과가 오지 않은 서버 도구 호출과, 그 안에서 불린 것을 대화에서 뺀다. 다른 블록은 받은 그대로 둔다 */
+function dropOpenServerCalls(messages: Anthropic.MessageParam[]): void {
+  const open = openServerCalls(messages);
+  if (!open.size) return;
+  for (const block of messages.flatMap(assistantBlocks)) if (block.type === "server_tool_use" && block.id && block.caller?.tool_id && open.has(block.caller.tool_id)) open.add(block.id);
+  messages.forEach((message, at) => {
+    const blocks = assistantBlocks(message);
+    const kept = blocks.filter((block) => !(block.type === "server_tool_use" && open.has(block.id ?? "")) && !open.has(block.tool_use_id ?? ""));
+    if (kept.length !== blocks.length) messages[at] = { ...message, content: kept as unknown as Anthropic.ContentBlockParam[] };
+  });
 }
 
 /** 글 블록을 잇는다. 인용 때문에 잘게 나뉜 글은 그대로 붙이고, 사이에 도구 호출이 끼었으면 문단을 나눈다 */

@@ -452,6 +452,8 @@ export async function startServerTurn(input: {
       console.error("web ai turn failed", message.slice(0, 200));
       void recordAlert("model_error", message).catch(() => {});
     }
+    // 설계 턴이 모델 호출 실패로 끝났으면 '설계 중'으로 남겨 두지 않는다(20분 동안 단추가 잠겼다). 저장된 것은 두고 '이어서 설계'를 바로 누를 수 있게 한다.
+    if (done.error && situation.instruction && job.projectId) await mutateProject(job.projectId, (p) => { if (p.ownerId === input.user.id && p.designRun?.state === "running") p.designRun = { ...designRunOf(instructionState(p), true), ...designSpent(p.designRun) }; }).catch(() => {});
     // 모델을 한 번도 부르지 못했으면 "이어서 할까요?"라고 묻지 않는다(다시 보내도 똑같이 멈춘다). 왜 못 했는지와 할 수 있는 것을 말한다.
     // 모델을 불렀더라도 답 없이 금액 때문에 멈췄으면 같다: 값을 받지 않았고(위), "이어서 할까요?" 대신 왜 못 했는지를 말한다.
     const unstarted = done.stopped === "budget" && (done.rounds === 0 || !answered) && !limitBound ? cannotStartText(done.needUsd ?? firstNeed, freshSpendable, ownMaxUsd) : "";
