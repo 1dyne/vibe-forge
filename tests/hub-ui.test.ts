@@ -34,7 +34,7 @@ const old = (patch: Partial<DevProfile> = {}): DevProfile => ({ codingExperience
 const source = (file: string) => readFile(path.join(__dirname, "..", file), "utf8");
 
 describe("로그인 화면: 이메일 가입이 닫혀 있으면 큰 버튼을 없앤다", () => {
-  const render = (props: { google: boolean; emailOpen: boolean; startByEmail?: boolean }) => renderToStaticMarkup(createElement(ParticipantLogin, { next: "/", unlock: false, canJoin: true, ...props }));
+  const render = (props: { google: boolean; emailOpen: boolean; startByEmail?: boolean; noAccount?: boolean; googleHint?: string }) => renderToStaticMarkup(createElement(ParticipantLogin, { next: "/", unlock: false, canJoin: true, ...props }));
 
   it("닫혀 있으면 '이메일로 로그인' 버튼 대신 작은 글 링크만 있다", () => {
     const html = render({ google: true, emailOpen: false });
@@ -64,6 +64,19 @@ describe("로그인 화면: 이메일 가입이 닫혀 있으면 큰 버튼을 �
     const html = render({ google: false, emailOpen: false });
     expect(html).toContain("login-password");
     expect(html).not.toContain("이메일로 가입했다면");
+  });
+
+  it("가입 기록이 없는 구글 계정으로 돌아오면 방금 고른 계정을 보여 주고, 다시 로그인하는 길과 가입하는 길을 둘 다 둔다", () => {
+    const html = render({ google: true, emailOpen: false, noAccount: true, googleHint: "maker@example.com" });
+    expect(html).toContain("방금 고른 계정은 <b>maker@example.com</b>이에요.");
+    expect(html).toContain("구글로 로그인");
+    expect(html).toContain('href="/join?google=consent"');
+    // 주소를 모르면(쪽지가 사라졌으면) 그 줄만 빠진다
+    const without = render({ google: true, emailOpen: false, noAccount: true });
+    expect(without).not.toContain("방금 고른 계정은");
+    expect(without).toContain("그 계정으로 다시 로그인해 주세요");
+    // 평소 로그인 화면에는 나오지 않는다
+    expect(render({ google: true, emailOpen: false })).not.toContain("다른 구글 계정");
   });
 
   it("로그인 화면은 가입 화면과 같은 조건(EMAIL_SIGNUP=on 이고 메일 발송 설정)을 쓴다", async () => {

@@ -4,7 +4,7 @@ import { audit } from "./audit";
 import { claimSeed, type ClaimedSeed } from "./find/claim-seed";
 import { deleteOwnerData } from "./local-project-store";
 import { withVault } from "./vault";
-import { resetMail, sendMail, verifyMail } from "./mailer";
+import { MailNotConfigured, mailConfigured, resetMail, sendMail, verifyMail } from "./mailer";
 import { revokeUserGrants } from "./oauth";
 import { GOOGLE_NOTICE_VERSION, PRIVACY_VERSION, TERMS_VERSION } from "./policies";
 import { randomUUID } from "node:crypto";
@@ -25,6 +25,8 @@ export async function signUpWithEmail(input: { name: string; email: string; pass
   if (!EMAIL.test(email)) throw new AccountError("이메일 주소를 확인해주세요.");
   const problem = passwordProblem(input.password, email);
   if (problem) throw new AccountError(problem);
+  // 인증 메일을 못 보내는데 계정부터 만들면, 인증도 다시 가입도 못 하는 이메일만 남는다.
+  if (!mailConfigured()) throw new MailNotConfigured("메일 발송이 아직 설정되지 않았어요.");
   const id = randomUUID();
   const dataKey = newDataKey();
   const recoveryCode = newRecoveryCode();
@@ -122,6 +124,9 @@ export async function setPassword(input: { user: PublicUser; dataKey: Buffer; pa
   const passwordEnvelope = await sealWithPassword(input.dataKey, input.password, current.id);
   const passwordHash = await hashPassword(input.password);
   const becameEmailAccount = !current.email;
+  // 바꾸면 개인 링크가 지워지고 인증 메일로만 다시 들어올 수 있다. 그래서 메일을 먼저 보내고,
+  // 보내지 못하면(설정이 없거나 발송 실패) 계정을 그대로 둔다.
+  if (becameEmailAccount) await sendVerification(current.id, email, current.name, input.origin);
   await changeAccount(current.id, (record) => {
     record.email = email;
     record.passwordHash = passwordHash;
@@ -132,7 +137,6 @@ export async function setPassword(input: { user: PublicUser; dataKey: Buffer; pa
       delete record.tokenHash;
     }
   });
-  if (becameEmailAccount) await sendVerification(current.id, email, current.name, input.origin);
   await audit(current.auth === "google" ? "lock_upgraded" : becameEmailAccount ? "link_converted" : "password_set", { userId: current.id });
   return { recoveryCode, verificationSent: becameEmailAccount };
 }

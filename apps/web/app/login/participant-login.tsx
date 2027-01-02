@@ -2,7 +2,7 @@
 import { RETRY_LINE, readJson } from "../../lib/read-json";
 import { FormEvent, useState } from "react";
 
-export default function ParticipantLogin({ next, google, unlock, canJoin, emailOpen, startByEmail = false, startEmail = "" }: {
+export default function ParticipantLogin({ next, google, unlock, canJoin, emailOpen, startByEmail = false, startEmail = "", noAccount = false, googleHint }: {
   next: string; google: boolean; unlock: boolean; canJoin: boolean;
   /** 이메일 가입을 받고 있는지(가입 화면과 같은 조건). 닫혀 있으면 큰 버튼 대신 작은 글 링크만 둔다 */
   emailOpen: boolean;
@@ -10,6 +10,10 @@ export default function ParticipantLogin({ next, google, unlock, canJoin, emailO
   startByEmail?: boolean;
   /** 인증 메일을 누르고 온 사람: 이메일 칸을 채워 둔다 */
   startEmail?: string;
+  /** 구글로 로그인했는데 그 계정으로 가입한 기록이 없어 돌아왔을 때 */
+  noAccount?: boolean;
+  /** 그때 고른 구글 계정 주소 */
+  googleHint?: string;
 }) {
   const [mode, setMode] = useState<"login" | "forgot">("login");
   const [email, setEmail] = useState(startEmail);
@@ -72,6 +76,7 @@ export default function ParticipantLogin({ next, google, unlock, canJoin, emailO
   // 구글이 켜져 있으면 구글을 먼저 둔다. 이메일 가입을 받고 있으면 같은 크기의 버튼으로 펼치고,
   // 받지 않으면 버튼을 없애고 예전에 이메일로 가입한 사람이 들어올 작은 글 링크만 남긴다.
   return <form className="join-form" onSubmit={login}>
+    {noAccount && <p className="notice" role="status">{googleHint && <>방금 고른 계정은 <b>{googleHint}</b>이에요.<br /></>}다른 구글 계정으로 가입했다면 그 계정으로 다시 로그인해 주세요.</p>}
     {error && <p className="login-error" role="alert">{error}</p>}
     {unverified && <button type="button" onClick={() => void resend()}>인증 메일 다시 받기</button>}
     {info && <p className="notice" role="status">{info}</p>}
@@ -89,6 +94,6 @@ export default function ParticipantLogin({ next, google, unlock, canJoin, emailO
       <button disabled={busy || !email.trim() || !password}>{busy ? "로그인하는 중…" : "로그인"}</button>
       <button type="button" className="link-button" onClick={() => { setMode("forgot"); setError(""); }}>비밀번호를 잊었어요</button>
     </div>}
-    {canJoin && <p className="login-links">처음이라면 <a href="/join">가입하기</a></p>}
+    {canJoin && <p className="login-links">처음이라면 <a href={noAccount ? "/join?google=consent" : "/join"}>가입하기</a></p>}
   </form>;
 }

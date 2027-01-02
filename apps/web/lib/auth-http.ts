@@ -6,6 +6,8 @@ import { publicOrigin } from "./request-security";
 import { accountSessionValue } from "./session";
 
 export const UNLOCK_COOKIE = "dalgeurak_unlock";
+// 가입 기록이 없는 구글 계정으로 로그인했을 때, 방금 고른 계정을 로그인 화면에 보여 주려고 3분만 둔다.
+export const GOOGLE_HINT_COOKIE = "dalgeurak_google_hint";
 export const origin = (request: NextRequest) => publicOrigin(request);
 const secure = () => process.env.NODE_ENV === "production";
 
