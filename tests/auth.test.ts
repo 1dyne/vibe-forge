@@ -21,9 +21,15 @@ import { POST as token } from "../apps/web/app/api/oauth/token/route";
 import { POST as mcp } from "../apps/web/app/api/mcp/route";
 import { POST as legacyMcp } from "../apps/web/app/api/mcp/[token]/route";
 import { POST as sessionRoute } from "../apps/web/app/api/session/route";
-import { outbox } from "../apps/web/lib/mailer";
+import { MailNotConfigured, outbox, sendMail } from "../apps/web/lib/mailer";
 import { resetRateLimits } from "../apps/web/lib/rate-limit";
 import { createUser, listUsers } from "../apps/web/lib/users";
+
+// 원래대로 움직이되, 메일을 못 보내는 때만 한 번씩 흉내 낸다
+vi.mock("../apps/web/lib/mailer", async (original) => {
+  const real = await original<typeof import("../apps/web/lib/mailer")>();
+  return { ...real, sendMail: vi.fn(real.sendMail), mailConfigured: vi.fn(real.mailConfigured) };
+});
 
 const ORIGIN = "https://forge.example";
 const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
@@ -329,6 +335,38 @@ describe("old link accounts", () => {
     const later = await signIn("linker@example.com", "converted password");
     expect((await projectsOf(later.cookie))!.map((p) => p.idea)).toEqual(["링크 시절 아이디어"]);
     expect((await listUsers()).find((u) => u.email === "linker@example.com")).toMatchObject({ auth: "password", lock: "password" });
+  });
+});
+
+describe("메일을 보낼 수 없으면 계정을 바꾸지 않는다", () => {
+  const LINK_EMAIL = "stays-link@example.com";
+  async function convert(link: string) {
+    return meAction(json(`${ORIGIN}/api/me`, { action: "set_password", email: LINK_EMAIL, password: "converted password" }, { cookie: `dalgeurak_session=u.${link}` }));
+  }
+  async function stillLink(link: string) {
+    const { accountByEmail, findUserByToken } = await import("../apps/web/lib/users");
+    expect(await findUserByToken(link)).toMatchObject({ auth: "link", passwordSet: false });
+    expect(await accountByEmail(LINK_EMAIL)).toBeNull();
+    expect(await projectsOf(`dalgeurak_session=u.${link}`)).toEqual([]);
+  }
+
+  it("메일 설정이 없으면 개인 링크와 지금 세션이 그대로 남는다", async () => {
+    const { token: link } = await createUser("설정 없음", false);
+    vi.mocked(sendMail).mockRejectedValueOnce(new MailNotConfigured("off"));
+    const response = await convert(link);
+    expect(response.status).toBe(503);
+    expect((await response.json()).error).toContain("메일 발송이 아직 준비되지 않았어요");
+    await stillLink(link);
+  });
+
+  it("메일 서비스가 거절해도 그대로 남고, 메일이 되면 그때 바꿀 수 있다", async () => {
+    const { token: link } = await createUser("발송 실패", false);
+    vi.stubEnv("RESEND_API_KEY", "fake-key"); vi.stubEnv("MAIL_FROM", "forge@example.com");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 500 })));
+    try { expect((await convert(link)).status).toBe(500); }
+    finally { vi.stubEnv("RESEND_API_KEY", ""); vi.stubEnv("MAIL_FROM", ""); }
+    await stillLink(link);
+    expect((await convert(link)).status).toBe(200);
   });
 });
 
