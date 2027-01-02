@@ -26,6 +26,8 @@ import { AskCard, BuildSurface, FixChip, ImagineSurface, PrepareSurface, Primary
 import DocsPanel from "./docs-panel";
 import ProposalCards from "./proposal-card";
 import ReplyChoices from "./reply-choices";
+import { replyChoices } from "../lib/reply-choices";
+import { CONTINUE_TEXT, leavesWork } from "../lib/continue-ask";
 import { deliveryLabel } from "../lib/parts-list";
 import type { TurnStep } from "../lib/turn-progress";
 import FoldCard from "./fold-card";
@@ -126,6 +128,7 @@ function keptTab(project:LocalProject):TabId|undefined{try{const v=JSON.parse(lo
 export default function ProjectWorkspace() {
   const [projects,setProjects]=useState<LocalProject[]>([]);
   const [selectedId,setSelectedId]=useState<string|null>(null);
+  const selectedNow=useRef<string|null>(null);selectedNow.current=selectedId;
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState("");
   const [error,setError]=useState("");
@@ -444,6 +447,8 @@ export default function ProjectWorkspace() {
     {const answer=turn.hadProject&&b&&!turn.error&&turn.steps?.length?[...((b.projects as LocalProject[]).find(p=>p.id===selectedId)?.messages??[])].reverse().find(m=>m.role==="assistant"&&!m.auto&&!m.behind&&(room==="main"?["main","chief"].includes(m.channel??"main"):(m.channel??"main")===room)):null;setRecentSteps(answer&&!answer.steps?.length&&turn.steps?{messageId:answer.id,steps:turn.steps}:null);}
     // 답하는 동안 새로 생긴 작업물(회로 등)이 있으면 작업대에서 바로 연다
     if(turn.hadProject&&b){const after=(b.projects as LocalProject[]).find(p=>p.id===selectedId);const before=workbenchItems(projects.find(p=>p.id===selectedId)??null);const added=after?workbenchItems(after).find(i=>(i.kind==="circuit"||(i.id===DOC_ITEM_ID&&!layout.mobile))&&!before.some(o=>o.id===i.id)):null;if(after&&added)setWorkbench(after.id,true,added.id);}
+    // 다른 물건을 새 프로젝트로 만든 턴: 화면도 그리로 옮긴다. 답과 다음 말이 새 프로젝트의 대화가 된다(그사이 사람이 다른 프로젝트를 열었으면 그대로 둔다)
+    if(turn.hadProject&&turn.movedTo&&selectedNow.current===selectedId&&(b?.projects as LocalProject[]|undefined)?.some(p=>p.id===turn.movedTo)){setRecentSteps(null);setSelectedId(turn.movedTo);expand(turn.movedTo);return;}
     if(turn.hadProject)return;
     // 이 턴이 새로 만든 프로젝트일 때만 그 프로젝트로 넘어간다. 목록에 없던 것이 보였다는 것만으로는 넘어가지 않는다
     // (다른 창에서 만든 것, 목록이 늦게 온 것일 수 있다. 그때 넘어가면 하던 대화가 화면에서 사라진다).
@@ -554,6 +559,9 @@ export default function ProjectWorkspace() {
   const pinned=project?pinnedPrimary(primary,{chat:chatOpen,busy:working,safety:pendingSafety(project).length}):null;
   const primaryButton=primary&&<PrimaryButton primary={primary} busy={working} onClick={()=>runPrimary(primary.act)} cost={primary.act==="confirm"||(primary.act==="resume"&&primary.label!=="이어서 설계")?turnCostLine(costStatus,"design"):primary.act==="resume"?turnCostLine(costStatus,"resume"):primary.act==="start"&&!project?.assembly?turnCostLine(costStatus,"turn"):null} onPlan={()=>setHub("plan")}/>;
   const exits=project&&<TryExits project={project} started={workshop} onProject={putProject} onNext={()=>pickTab("build")} onNewProject={idea=>{switchProject(null);setDraft({id:String(Date.now()),text:idea});}}/>;
+  // 휴대폰의 상상하기: 보여 줄 모습이 있으면 그것이 맨 위고, 안전 확인과 사람이 정할 카드는 바로 아래에 펼쳐 둔다(숨기거나 접지 않는다)
+  const lookFirst=narrow&&tab==="imagine"&&!!project&&!!(project.concepts?.length||project.productForm||project.shapeRecord||project.preciseMockup||project.bodyDesign);
+  const askCards=project&&<AskCard project={project} busy={!!busy} onBoard={boardAction}/>;
   const safety=project&&tab==="imagine"?<SafetyConfirm project={project} busy={working} openAt={safetyAt} onAction={input=>void action(input)}/>:null;
   // 좁은 화면의 입력창 왼쪽 단추 하나: 탭 화면에서는 대화로, 대화에서는 하던 탭으로. 새 답은 점으로, 일하는 중은 움직임으로 알린다.
   const chatSwap=(()=>{if(!project)return null;if(chatOpen)return <button type="button" className="chat-swap" aria-label={TAB_NAME[tab]+" 보기"} title={TAB_NAME[tab]} onClick={()=>pickTab(tab)}><TabGlyph tab={tab} size={21}/></button>;
@@ -586,7 +594,7 @@ export default function ProjectWorkspace() {
         </section>;
       })}{!projects.length&&!loading&&<p className="muted empty-projects">프로젝트 없음</p>}</nav>}
       <button className="new-project" onClick={()=>switchProject(null)} disabled={!!busy}><IconPlus/> 새 아이디어</button>
-      <StartChecklist projects={projects} path={aiPath} onAnalysis={()=>{const target=project??projects[0];switchProject(target?target.id:null);}} onInstruction={()=>{const target=(project&&wantsInstruction(project)?project:null)??projects.find(wantsInstruction)??project??projects[0];if(target)window.location.assign(`/instruction?p=${target.id}`);else switchProject(null);}} onIdea={()=>switchProject(null)} onProfile={()=>void openProfile()} onConnect={()=>{if(project)setHub("ai");else switchProject(null);}}/><div className="sidebar-bottom" data-tour="settings"><span className="online-dot"/> {viewer.kind==="user"?viewer.name+"의 작업 공간":"내 작업 공간"}{viewer.kind==="user"&&viewer.credit?.web&&<button type="button" className="credit-line" onClick={()=>setHub("ai")} onClickCapture={e=>{e.stopPropagation();setHub("plan");}} title="요금">잔액 약 {(costStatus?.webAi?.balanceKrw??viewer.credit.balanceKrw??Math.round(viewer.credit.balanceUsd*(viewer.credit.usdKrw??1400))).toLocaleString("ko-KR")}원</button>}{viewer.kind==="operator"&&<a className="admin-link" href="/admin"><IconPeople/> 참여자 관리</a>}<button className="me-button" data-tour="ai-connect" onClick={()=>setHub("skill")}><IconPerson/> {viewer.kind==="user"?viewer.name:"내 계정"}</button></div>
+      <StartChecklist projects={projects} path={aiPath} onAnalysis={()=>{const target=project??projects[0];switchProject(target?target.id:null);}} onInstruction={()=>{const target=(project&&wantsInstruction(project)?project:null)??projects.find(wantsInstruction)??project??projects[0];if(target)window.location.assign(`/instruction?p=${target.id}`);else switchProject(null);}} onIdea={()=>switchProject(null)} onProfile={()=>void openProfile()} onConnect={()=>{if(project)setHub("ai");else switchProject(null);}}/><div className="sidebar-bottom" data-tour="settings"><span className="online-dot"/> {viewer.kind==="user"?viewer.name+"의 작업 공간":"내 작업 공간"}{viewer.kind==="user"&&viewer.credit?.web&&<button type="button" className="credit-line" onClick={()=>setHub("ai")} onClickCapture={e=>{e.stopPropagation();setHub("plan");}} title="요금">잔액 약 {(costStatus?.webAi?.balanceKrw??viewer.credit.balanceKrw??Math.round(viewer.credit.balanceUsd*(viewer.credit.usdKrw??1400))).toLocaleString("ko-KR")}원</button>}{/* 누구인지 읽기 전에는 보이지 않는다: 참여자의 첫 화면에 이 링크가 잠깐 보였다. 권한은 서버가 따로 본다(api/admin) */viewerReady&&viewer.kind==="operator"&&<a className="admin-link" href="/admin"><IconPeople/> 참여자 관리</a>}<button className="me-button" data-tour="ai-connect" onClick={()=>setHub("skill")}><IconPerson/> {viewer.kind==="user"?viewer.name:"내 계정"}</button></div>
     </aside>
     <div className="sidebar-resizer" aria-hidden="true"/>
     <section className="chat-panel" id="chat-panel" ref={chatPanel} aria-label="대화">
@@ -596,9 +604,9 @@ export default function ProjectWorkspace() {
         {project&&<div className="tab-side" ref={tabSide}><TabHead tab={tab} line={whereLine(project,tab)} onClose={hideTab}/>
           {/* 수정안 확인: 어느 탭에 있든 맨 위에 한 장. '내 차례'가 여기로 닿는다 */}
           <ProposalCards project={project} busy={!!busy||talkBusy} cost={costStatus} onProject={putProject} onApproved={(_title,follow)=>{if(connectorOnly&&follow)ask(APPROVED_TEXT);}} onTalk={title=>{setDraft({id:"talk-"+Date.now(),text:`「${title}」에서 바꾸고 싶은 것: `});setChatPick(true);}}/>
-          {/* 좁은 화면: 안전 확인과 고칠 곳은 아래에 붙이지 않고 내용의 맨 위에 둔다 */}
-          {narrow&&tab==="imagine"&&<>{safety}{primary&&<FixChip project={project}/>}</>}
-          {tab==="imagine"&&<>{/* 대장이 일하는 동안에는 '사람이 할 일' 카드를 띄우지 않는다: 그 턴이 스스로 풀 수 있고, 끝난 뒤 남은 것만 보인다 */}{(!helperLive||callAt?.call.target==="ask")&&<AskCard project={project} busy={!!busy} onBoard={boardAction}/>}<ImagineSurface project={project} shape={shape} onReload={reloadProjects} codeCost={turnCostLine(costStatus,"code")?.line} busy={!!busy||talkBusy} onAsk={ask} onDetail={openDetail} onChange={text=>{setChatPick(true);setDraft({id:"change-"+Date.now(),text});}}/></>}
+          {/* 좁은 화면: 안전 확인과 고칠 곳은 아래에 붙이지 않고 내용의 맨 위에 둔다. 보여 줄 모습이 있으면 모습 바로 아래에 둔다(사람은 무엇을 만드는지부터 본다). 아래에 붙은 안전 확인 단추는 그대로다 */}
+          {narrow&&tab==="imagine"&&!lookFirst&&<>{safety}{primary&&<FixChip project={project}/>}</>}
+          {tab==="imagine"&&<>{/* 대장이 일하는 동안에는 '사람이 할 일' 카드를 띄우지 않는다: 그 턴이 스스로 풀 수 있고, 끝난 뒤 남은 것만 보인다 */}{(!helperLive||callAt?.call.target==="ask")&&!lookFirst&&askCards}<ImagineSurface afterLook={lookFirst?<>{safety}{primary&&<FixChip project={project}/>}{(!helperLive||callAt?.call.target==="ask")&&askCards}</>:null} project={project} shape={shape} onReload={reloadProjects} codeCost={turnCostLine(costStatus,"code")?.line} busy={!!busy||talkBusy} onAsk={ask} onDetail={openDetail} onChange={text=>{setChatPick(true);setDraft({id:"change-"+Date.now(),text});}}/></>}
           {/* 준비하기에는 전원과 앱 맡기기(부품을 기다리는 동안 만들 수 있다)만 두고, 알림에서 온 부름이면 그 카드가 닿게 모두 보인다 */}{tab==="prepare"&&(!helperLive||callAt?.call.target==="ask")&&<AskCard only={callAt?.call.target==="ask"?undefined:[POWER_CARD,WAY_CARD,SPEC_CARD]} fold={callAt?.call.target==="ask"?undefined:[WAY_CARD,SPEC_CARD]} project={project} busy={!!busy} onBoard={boardAction}/>}
           {tab==="prepare"&&<PrepareSurface onTab={pickTab} onFix={fillChat} project={project} started={workshop} shape={shape} codeCost={turnCostLine(costStatus,"code")?.line} visitDate={visitDate} onVisitDate={saveVisitDate} onBoard={boardAction} onHave={()=>setHaveAsk(true)} onReload={reloadProjects} onKit={body=>void personPost("/workflow",{action:"kit",...body})} onDetail={openDetail}/>}
           {tab==="build"&&<BuildSurface live={helperLive} onTab={pickTab} onFix={fillChat} onReload={reloadProjects} project={project} started={workshop} busy={!!busy||talkBusy} making={making} codeCost={turnCostLine(costStatus,"code")} onTalk={()=>setChatPick(true)} onAsk={ask} onDetail={openDetail} onProject={putProject} onBoard={boardAction} onJo={entry=>openJo(entry)} onBuilt={()=>runPrimary("built")}/>}
@@ -634,6 +642,8 @@ export default function ProjectWorkspace() {
         {project&&room==="main"&&!helperLive&&!refAnchor&&(project.references??[]).some(r=>r.mode==="undecided")&&<ReferenceGallery references={project.references??[]} busy={!!busy} canAsk={connectorOnly} onAction={input=>void action(input)} onFindPhotos={text=>{if(!busy)setStarter({id:"refs-"+Date.now(),text,instruction:false});}}/>}
         {/* 대장의 마지막 답에 선택지가 있으면 누르는 칩으로. 누르면 그 답이 간다 */}
         {project&&room==="main"&&connectorOnly&&!helperLive&&!busy&&(()=>{/* 조의 받아 적기 같은 자동 기록이 뒤에 붙어도, 대장의 물음에 사람이 아직 답하지 않았으면 칩을 보인다 */const last=messages.filter(m=>!m.auto&&!m.behind&&!m.spec).at(-1);return last&&last.role==="assistant"?<ReplyChoices key={last.id} text={last.text} onSend={answer=>{setChatPick(true);ask(answer);}}/>:null;})()}
+        {/* 대장이 할 일을 남기고 끝냈으면 이어 갈 단추를 둔다. 끊긴 설계는 '이어서 설계'가 따로 있다 */}
+        {project&&room==="main"&&connectorOnly&&!helperLive&&!busy&&!["cut","blocked","queued","running"].includes(project.designRun?.state??"")&&(()=>{const last=messages.filter(m=>!m.auto&&!m.behind&&!m.spec).at(-1);return last&&last.role==="assistant"&&!replyChoices(last.text).length&&leavesWork(last.text)?<div className="reply-choices" data-continue><div className="chips"><button type="button" onClick={()=>{setChatPick(true);ask(CONTINUE_TEXT);}}>이어서 하기</button></div></div>:null;})()}
         {/* 줄 선 설계: 누를 것이 없으니 고정하지 않고 대화 끝에 한 줄로 */}
         {project&&narrow&&chatOpen&&!working&&primary?.disabled&&project.designRun?.state==="queued"&&<p className="primary-why" role="note">{primary.label} · {primary.why}</p>}
         {loading&&<p className="loading-text">불러오는 중…</p>}<div ref={end}/>

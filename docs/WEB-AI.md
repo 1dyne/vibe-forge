@@ -557,3 +557,12 @@ Opus 5.5의 값(읽기 0.2, 5분 쓰기 5)을 넣으면 조건 2는 `덜어 낸 
 - 턴 종류별 어림(analysis·design·code·turn): 실제로 쓴 값과 시간을 장부에 모아 3건 이상이면 가운데 범위(p25~p75)를 쓰고, 그 전에는 기본값을 쓴다(lib/web-ai/turn-estimate.ts).
 - 부품 구매처(`record_part_source`): 상점의 상품 주소와 값만 받는다. 문서·검색 주소는 거절하고, 데이터시트는 `kind: "datasheet"`로 따로 남긴다. 보드에 이미 들어 있는 기능의 부품은 '가진 것'으로 센다(lib/parts/rules.ts builtInDuplicates).
 - 어림을 다시 뽑아 보려면 `npx tsx scripts/replay-new-project.mts`.
+
+## 실제 AI로 돌려 보며 고친 것 (2027-01-02)
+
+- 검색 이야기는 사실대로: 설계 받기 턴은 조립 가이드를 저장할 때 이번 턴에 한 웹 검색·오류로 안 된 검색·남은 횟수를 대장에게 알린다. 오류로 끝난 검색은 값을 내지 않아 '한 일'에 보이지 않던 것을 '안 됨'으로 보인다(서버 기록에 오류 이름도 남는다). 하지 않은 검색을 "막혀서", "한도에 걸려서"라고 쓴 끝말은 그 까닭만 사실로 바꾼다. `lib/web-ai/search-facts.ts`.
+- 열린 프로젝트에서 다른 물건을 새 프로젝트로 만든 턴: 답은 새 프로젝트에 남고 화면이 그리로 옮긴다(`moved` 소식). 그 턴이 쓸 수 있는 프로젝트는 그대로 열려 있던 것 하나다. `lib/helper-relay.ts noteBoundCreated`, `lib/turn-save.ts leaveMoveNote`.
+- 할 일을 남기고 끝난 답 아래에는 '이어서 하기'가 선다. `lib/continue-ask.ts`.
+- 하우징 부위의 timeHours는 프린터가 도는 시간이다. 크기에 견줘 나올 수 없는 값(맡기고 기다리는 날을 넣은 값)은 저장할 때 빼고 크기에서 어림한다. `lib/print-time.ts`.
+- 작동 목업의 틀은 three.js의 카메라와 OrbitControls에 얇은 겉을 씌운다: 바닥 아래로 돌지 않고, 틀이 홀쭉해져도 처음 보이던 폭이 들어온다. 목업이 스스로 정한 값이 있으면 그것을 따른다. `apps/web/assets/live-kit`.
+- 확인: `tests/live-run-fixes.test.ts`, `tests/web-ai-web.test.ts`, `tests/e2e/live-run-fixes.e2e.mjs`(가짜 AI).

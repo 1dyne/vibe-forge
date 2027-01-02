@@ -1,0 +1,16 @@
+<div id="tip" style="position:fixed;left:0;right:0;bottom:0;padding:8px;text-align:center;font-size:13px">마우스로 끌어 돌려 보세요</div>
+<script type="module">
+// 크기에 맞춰 카메라를 다시 잡지 않고 각도도 막지 않는, 흔히 나오는 목업. 틀이 대신 지켜 주는 것을 시험한다.
+import * as THREE from 'three'; import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#f3efe4');
+const cam = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 1, 5000); cam.position.set(0, 260, 620);
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setPixelRatio(devicePixelRatio); r.setSize(innerWidth, innerHeight); document.body.appendChild(r.domElement);
+const c = new OrbitControls(cam, r.domElement); c.target.set(0, 60, 0); c.update();
+scene.add(new THREE.HemisphereLight('#fff', '#889', 3));
+const add = (g, color, x, y, z) => { const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color })); m.position.set(x, y, z); scene.add(m); return m; };
+add(new THREE.CylinderGeometry(400, 400, 4, 60), '#d9d2c0', 0, -2, 0); add(new THREE.BoxGeometry(300, 90, 90), '#3f8e7c', 0, 45, 0);
+add(new THREE.SphereGeometry(26, 32, 24), '#c2553d', -150, 90, 0); add(new THREE.SphereGeometry(26, 32, 24), '#c2553d', 150, 90, 0);
+addEventListener('resize', () => { cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); r.setSize(innerWidth, innerHeight); });
+window.look = () => ({ y: cam.position.y, edge: Math.max(...[-176, 176].map((x) => Math.abs(new THREE.Vector3(x, 90, 0).project(cam).x))) });
+(function loop() { requestAnimationFrame(loop); c.update(); r.render(scene, cam); })();
+</script>

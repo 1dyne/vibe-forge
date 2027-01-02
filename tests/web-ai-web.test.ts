@@ -573,3 +573,56 @@ describe("같은 말에 답은 하나", () => {
     expect((await say(web.token, { projectId: web.projectId, text: "x", channel: "sw", regenerate: true })).status).toBe(400);
   });
 });
+
+describe("열린 프로젝트에서 다른 물건을 새 프로젝트로 만든 턴", () => {
+  const plan = { projectName: "앉은 시간 밴드", oneLiner: "오래 앉으면 떨려요", reply: "요약", slotUpdates: [], tasks: [] };
+  const create = (idea: string) => ({ name: "create_project", input: { idea, plan } });
+  const projectsOf = (p: { token: string; userId: string }, id: string) => withVault(vaultFor(p.token, p.userId), () => getProject(id));
+  const turn = async (p: { token: string; projectId: string }, text: string) => { const r = await say(p.token, { projectId: p.projectId, text, channel: "main" }); return { ...r, moved: r.events.find((e) => e.type === "moved")?.projectId as string | undefined }; };
+
+  it("답이 새 프로젝트의 대화가 되고, 화면에 옮길 곳을 알리고, 앞 프로젝트에는 한 줄만 남는다", async () => {
+    const p = await person("옮겨 가는 사람"); const before = await load(p);
+    setWebAiModelFactory(() => scriptedModel([{ tools: [create("앉은 시간을 알려 주는 밴드")] }, { text: "어디에 차고 쓸 거예요?" }]));
+    const r = await turn(p, "앉은 시간을 알려 주는 밴드를 만들고 싶어요");
+    expect(r.moved).toBeTruthy(); expect(r.moved).not.toBe(p.projectId);
+    const made = (await projectsOf(p, r.moved!))!, old = (await load(p))!;
+    expect(made.ownerId).toBe(p.userId);
+    expect(made.messages.map((m) => [m.role, m.text])).toEqual([["user", "앉은 시간을 알려 주는 밴드를 만들고 싶어요"], ["assistant", "어디에 차고 쓸 거예요?"]]);
+    expect(old.messages.at(-1)!.text).toContain("새 프로젝트 「앉은 시간 밴드」에서 이어 가요");
+    expect(old.messages.some((m) => m.text === "어디에 차고 쓸 거예요?")).toBe(false);
+    expect(old.scope).toEqual(before!.scope);
+    // 다음 말은 새 프로젝트에서 그대로 저장된다 (전에는 여기서 '서버가 막았어요'가 됐다)
+    setWebAiModelFactory(() => scriptedModel([{ tools: [{ name: "show_concept", input: { projectId: r.moved, title: "밴드", html: "<p>밴드</p>" } }] }, { text: "그렸어요." }]));
+    await say(p.token, { projectId: r.moved, text: "손목에 차요", channel: "main" });
+    expect((await projectsOf(p, r.moved!))!.concepts?.map((c) => c.title)).toEqual(["밴드"]);
+  });
+
+  it("쓰는 권한은 늘지 않는다: 그 턴에서 새 프로젝트, 내 다른 프로젝트, 남의 프로젝트에 쓰지 못한다", async () => {
+    const mine = await person("내 프로젝트 둘"), other = await person("다른 사람"); const second = (await mcp(mine.token, "create_project", (await seed()).calls[0].args)).structuredContent!.id as string;
+    const seen: string[] = []; const draw = (projectId: string) => ({ name: "show_concept", input: { projectId, title: "끼워 넣기", html: "<p>x</p>" } });
+    setWebAiModelFactory(() => scriptedModel([
+      { tools: [create("다른 물건")] },
+      (request) => { const last = JSON.stringify(request.messages.at(-1)); seen.push(last); const id = /[0-9a-f]{8}-[0-9a-f-]{27}/.exec(last)![0]; return { tools: [draw(id), draw(second), draw(other.projectId)] }; },
+      (request) => { seen.push(JSON.stringify(request.messages.at(-1))); return { text: "무엇부터 정할까요?" }; }
+    ]));
+    const r = await turn(mine, "이것 말고 다른 물건을 새로 만들래요");
+    expect(seen[0]).toContain("저절로 옮겨");
+    expect(seen[1]).toContain("저절로 옮겨"); expect(seen[1]).toContain("다른 프로젝트는 바꿀 수 없어요");
+    for (const [who, id] of [[mine, r.moved!], [mine, second], [other, other.projectId]] as const) expect((await projectsOf(who, id))!.concepts ?? []).toEqual([]);
+  });
+});
+
+describe("설계 받기 턴의 검색 이야기", () => {
+  const limits = { maxToolCalls: 64, maxUsd: 4, maxMs: 60_000, maxTokensPerCall: 8000, webSoft: true, keepSearches: 7 };
+  it("오류로 끝난 검색은 '한 일'에 안 된 것으로 보인다", async () => {
+    const { base } = await loopBase("검색이 안 된 사람");
+    const done = await runToolLoop({ ...base, limits, model: scriptedModel([{ content: [...fakeWebSearch("부저", [], "max_uses_exceeded"), { type: "text", text: "못 찾았어요." }] }]) });
+    expect(done.web).toMatchObject({ searches: 0, failed: 1 });
+    expect(turnSteps(done).filter((s) => !s.ok).map((s) => s.label).join()).toContain("1번 안 됨");
+  });
+  it("검색이 없는 화면에서 링크 읽기만 다 썼으면 검색을 다 썼다고 알리지 않는다", async () => {
+    const { base } = await loopBase("검색 없는 화면"); const model = scriptedModel([{ tools: [{ name: "list_projects", input: {} }], usage: { webFetches: 3 } }, { text: "끝" }]);
+    await runToolLoop({ ...base, limits, web: { ...WEB, tools: WEB.tools.slice(1), maxSearches: 0 }, model });
+    const last = JSON.stringify(model.calls[1].messages.at(-1)); expect(last).toContain("이 화면에는 웹 검색이 없어요"); expect(last).not.toContain("웹 검색·링크 읽기 횟수를 다");
+  });
+});

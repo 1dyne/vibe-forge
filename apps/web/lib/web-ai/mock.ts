@@ -38,8 +38,8 @@ export function mockModelFor(situation: TurnSituation, text = ""): WebAiModel {
       ]
     }], "mock");
   }
-  // 열린 프로젝트 없이 만들고 싶은 것을 말하면: 실제 서비스처럼 새 프로젝트를 만든다(화면이 그 프로젝트로 넘어가는 흐름을 볼 수 있게)
-  if (!id && /만들고 싶/.test(text)) {
+  // 열린 프로젝트 없이 만들고 싶은 것을 말하면(또는 열린 프로젝트에서 '새 프로젝트로'라고 하면): 실제 서비스처럼 새 프로젝트를 만든다(화면이 그 프로젝트로 넘어가는 흐름을 볼 수 있게)
+  if ((!id && /만들고 싶/.test(text)) || (id && !situation.instruction && /새 프로젝트로/.test(text))) {
     return scriptedModel([
       { waitMs: 600, tools: [{ name: "create_project", input: { idea: text.slice(0, 300), plan: { projectName: "연습용 새 프로젝트", oneLiner: text.slice(0, 80), reply: "[연습 모드] 새 프로젝트를 만들었어요.", slotUpdates: [], tasks: [] } } }] },
       { text: "[연습 모드] 새 프로젝트를 만들었어요. 어디에 두고 쓸지 한마디만 더 알려 주세요." }

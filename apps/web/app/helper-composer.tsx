@@ -29,7 +29,7 @@ type WebAi = { allowed: boolean; chosen: boolean; /** 연결 앱이 켜져 있�
 type Status = { online: boolean; model: string | null; account: string | null; models?: Model[]; path?: "helper" | "server" | "own"; webAi?: WebAi | null; coding?: "on" | "off" | "ask" | null; /** 켜져 있는 연결 앱이 PDF를 받을 줄 아는가 */ helperDocs?: boolean; /** 일을 맡은 연결 앱(운영체제·칩)과, 켜져 있지만 기다리는 연결 앱 수 */ device?: string | null; standby?: number; /** 연결 앱의 버전과 최신 버전. 옛 버전이면 사진·링크를 못 본다 */ version?: string | null; helperLatest?: string; helperOutdated?: boolean; /** 연결 앱의 상태 한 가지(lib/helper-link.ts) */ link?: HelperLink; /** 여러 일을 함께 하는 연결 앱이면 뒤에서 함께 할 수 있는 수 */ lanes?: number; turns?: OpenTurn[]; behind?: BehindTurn[] } & Omit<HelperPlace, "online" | "coding" | "link">;
 /** 아직 끝나지 않은, 사람이 건 말. 다른 기기나 새로 연 화면은 이것으로 답에 이어 붙는다 */
 export type OpenTurn = { id: string; projectId: string | null; channel: string; askId: string | null; text: string; startedAt: number };
-type RelayEvent = { type: "delta"; text: string } | { type: "status"; text: string; step?: StepMark; phase?: "think"; stage?: string; eta?: string } | { type: "done"; text: string } | { type: "error"; code: string; message: string } | { type: "usage"; usd: number; balanceUsd: number; stopped: string | null }
+type RelayEvent = { type: "moved"; projectId: string } | { type: "delta"; text: string } | { type: "status"; text: string; step?: StepMark; phase?: "think"; stage?: string; eta?: string } | { type: "done"; text: string } | { type: "error"; code: string; message: string } | { type: "usage"; usd: number; balanceUsd: number; stopped: string | null }
   | ({ type: "activity" } & HelperActivity) | { type: "approval"; state: string; kind: string; label: string; web?: boolean };
 const APPROVAL_LABEL: Record<string, string> = { coding: "코딩 권한", command: "명령 실행", upload: "보드에 펌웨어 올리기", library: "Arduino 라이브러리 받기", device: "같은 네트워크의 기기에 설치·실행", network: "인터넷 연결", other: "사람 확인이 필요한 일" };
 // 환율은 서버가 상태와 함께 준다(요금 화면과 같은 값). 받기 전에는 어림 기본값.
@@ -54,7 +54,7 @@ const STOPPED: Record<string, { line: string; action: string; to: "plan" | "conn
 // progress: 이번 답에서 한 일의 목록과 지금 단계(lib/turn-progress.ts). 실제로 온 사건으로만 채운다
 export type HelperLive = { turnId: string; user: string; text: string; step: string; waiting?: string | null; lastAt?: number; startedAt?: number; progress?: TurnProgress; /** 물은 말의 id. 답은 그 말 바로 아래에 그린다 */ askId?: string | null; projectId?: string | null; /** 이 화면이 보낸 말이 아니라, 돌고 있던 턴에 이어 붙었다 */ joined?: boolean };
 // work: 연결 앱이 이 턴에 내 컴퓨터에서 한 일(명령 원문 포함). 기록에는 요약만 남으므로 이 화면에서만 들고 있는다
-export type HelperTurn = { turnId: string; user: string; assistant: string | null; error: string | null; hadProject: boolean; /** 이 턴을 보낸 때(브라우저 시계, ms) */ startedAt?: number; work?: { jobId: string; activity: HelperActivity } | null; /** 이 턴에 한 일(화면의 진행 목록 그대로). 답 아래에 접어 둔다 */ steps?: TurnStep[] };
+export type HelperTurn = { turnId: string; user: string; assistant: string | null; error: string | null; hadProject: boolean; /** 이 턴을 보낸 때(브라우저 시계, ms) */ startedAt?: number; work?: { jobId: string; activity: HelperActivity } | null; /** 이 턴에 한 일(화면의 진행 목록 그대로). 답 아래에 접어 둔다 */ steps?: TurnStep[]; /** 이 턴이 만든 새 프로젝트. 대화가 그리로 옮겨 간다 */ movedTo?: string | null };
 /** 보냈지만 아직 기록에 적히지 않은 말 */
 export type Saying = { projectId: string; channel: string; text: string; button?: boolean; photos: Array<{ name: string; dataUrl: string }> };
 let turnSeq = 0;
@@ -289,10 +289,10 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     requestAnimationFrame(() => { const el = box.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
   }
 
-  async function follow(jobId: string, turnId: string, user: string, startedAt: number, where: Pick<HelperLive, "askId" | "projectId" | "joined"> = {}): Promise<{ text: string; activity: HelperActivity | null; steps: TurnStep[] }> {
+  async function follow(jobId: string, turnId: string, user: string, startedAt: number, where: Pick<HelperLive, "askId" | "projectId" | "joined"> = {}): Promise<{ text: string; activity: HelperActivity | null; steps: TurnStep[]; movedTo: string | null }> {
     let from = 0;
     let shown = "";
-    let step = ""; let activity: HelperActivity | null = null;
+    let step = ""; let activity: HelperActivity | null = null; let movedTo: string | null = null;
     // 사람 확인을 기다리는 중인가. 연결 앱이 approval 사건을 보내면 그것을 따르고, 보내지 않는 연결 앱은 진행 글로 알아본다.
     let waiting: string | null = null; let waitingFrom: "event" | "status" | null = null;
     let lastAt = Date.now();
@@ -324,14 +324,15 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
           else { waiting = null; waitingFrom = null; if (event.kind === "coding" && (event.state === "allowed" || event.state === "denied")) setStatus((s) => s ? { ...s, coding: event.state === "allowed" ? "on" : "off" } : s); }
           show();
         }
+        else if (event.type === "moved") movedTo = event.projectId;
         else if (event.type === "activity") activity = { commands: event.commands, ops: event.ops, denied: event.denied, files: event.files, removed: event.removed };
         else if (event.type === "usage") { setSpent({ usd: event.usd, balanceUsd: event.balanceUsd }); setStatus((s) => { if (!s?.webAi) return s; const next = { ...s, webAi: { ...s.webAi, balanceUsd: event.balanceUsd, balanceKrw: Math.round(event.balanceUsd * (s.webAi.usdKrw ?? 1400)) } }; queueMicrotask(() => onCost?.({ path: next.path, webAi: next.webAi })); return next; }); }
         else if (event.type === "error") throw Object.assign(new Error(event.message), { code: event.code, partial: shown });
-        else if (event.type === "done") { voice.talk.current?.finishTurn(turnId, shown || event.text); return { text: event.text || shown, activity, steps: finishedSteps(reduceProgress(progress, { type: "done" })) }; }
+        else if (event.type === "done") { voice.talk.current?.finishTurn(turnId, shown || event.text); return { text: event.text || shown, activity, steps: finishedSteps(reduceProgress(progress, { type: "done" })), movedTo }; }
       }
-      if (body.finished) { voice.talk.current?.finishTurn(turnId, shown); return { text: shown, activity, steps: finishedSteps(reduceProgress(progress, { type: "done" })) }; }
+      if (body.finished) { voice.talk.current?.finishTurn(turnId, shown); return { text: shown, activity, steps: finishedSteps(reduceProgress(progress, { type: "done" })), movedTo }; }
     }
-    return { text: shown, activity, steps: finishedSteps(progress) };
+    return { text: shown, activity, steps: finishedSteps(progress), movedTo };
   }
 
   // 맡긴 일이 끝났다는 줄이 대화에 생기면 '작업 중' 표시도 바로 새로 읽는다(다음 8초를 기다리지 않는다)
@@ -383,7 +384,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       if (!body.jobId) return; // 서버가 바로 처리한 말 (AI 호출 없음)
       if (line) { void refresh.current(); return; } // 앞의 답이 끝나면 아래의 이어 붙기가 이 말의 답을 받는다
       const answer = await follow(body.jobId, turnId, message, startedAt, { askId: body.askId ?? null, projectId: project?.id ?? null });
-      await onTurnEnd({ turnId, user: message, assistant: answer.text, error: null, hadProject, startedAt, work: answer.activity ? { jobId: body.jobId, activity: answer.activity } : null, steps: answer.steps });
+      await onTurnEnd({ turnId, user: message, assistant: answer.text, error: null, hadProject, startedAt, work: answer.activity ? { jobId: body.jobId, activity: answer.activity } : null, steps: answer.steps, movedTo: answer.movedTo });
     } catch (caught) {
       const code = (caught as { code?: string }).code ?? "";
       const message2 = caught instanceof Error ? caught.message : "답변을 받지 못했어요.";
@@ -433,7 +434,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     void (async () => {
       try {
         const answer = await follow(turn.id, turnId, turn.text, turn.startedAt, { askId: turn.askId, projectId: turn.projectId, joined: true });
-        await onTurnEnd({ turnId, user: turn.text, assistant: answer.text, error: null, hadProject, startedAt: turn.startedAt, work: answer.activity ? { jobId: turn.id, activity: answer.activity } : null, steps: answer.steps });
+        await onTurnEnd({ turnId, user: turn.text, assistant: answer.text, error: null, hadProject, startedAt: turn.startedAt, work: answer.activity ? { jobId: turn.id, activity: answer.activity } : null, steps: answer.steps, movedTo: answer.movedTo });
       } catch (caught) {
         // 그때까지 한 말은 서버가 대화에 남긴다. 여기서는 까닭과 다시 보낼 길만 보인다.
         voice.talk.current?.failTurn("답을 받지 못했어요. 화면을 봐 주세요.");

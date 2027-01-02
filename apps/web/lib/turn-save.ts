@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { viewBoard, boardOf } from "./board";
-import { looseCreatedIn, putTurnAnswer, spokenSoFar, takeCutJobs, type HelperJob } from "./helper-relay";
+import { looseCreatedIn, movedTo, putTurnAnswer, spokenSoFar, takeCutJobs, type HelperJob } from "./helper-relay";
 import { CREW_NAME } from "./crew-rooms";
 import { takeDocChanges } from "./design-doc";
 import { workSummary, type HelperActivity } from "./helper-activity";
@@ -61,8 +61,10 @@ const answerIds = new WeakMap<HelperJob, string>();
  */
 export async function saveTurn(job: HelperJob, input: { text: string; activity?: HelperActivity | null; cut?: string }): Promise<void> {
   const text = input.text.trim();
-  const madeHere = looseCreatedIn(job);
-  const target = job.projectId ?? madeHere;
+  // 새 프로젝트로 옮겨 가는 턴의 답은 새 프로젝트에 남긴다. 끝까지 오지 못한 답은 물은 자리에 남긴다
+  const moved = input.cut || job.background ? null : movedTo(job);
+  const madeHere = looseCreatedIn(job) ?? moved;
+  const target = moved ?? job.projectId ?? madeHere;
   if (!target || (!text && !input.cut)) return;
   const project = await getProject(target);
   if (!project || project.ownerId !== job.userId) return;
@@ -83,6 +85,18 @@ export async function saveTurn(job: HelperJob, input: { text: string; activity?:
     }
     Object.assign(answer, takeDocChanges(p));
     if (!placeAnswer(p.messages, answer, { askId: job.askId, replace: job.redoOf != null })) putTurnAnswer(p.messages, answer, !!madeHere, job.redoOf);
+  });
+  if (moved) await leaveMoveNote(job, moved);
+}
+
+/** 옮겨 가기 전의 프로젝트에 한 줄을 둔다: 물은 말만 답 없이 남지 않게 */
+export async function leaveMoveNote(job: HelperJob, movedId: string): Promise<void> {
+  const made = await getProject(movedId);
+  if (!job.projectId || !made || made.ownerId !== job.userId) return;
+  await mutateProject(job.projectId, (p) => {
+    if (p.ownerId !== job.userId) return;
+    const line: ChatMessage = { id: randomUUID(), role: "assistant", agent: "chief", channel: job.channel as ChatChannel, text: `이 이야기는 새 프로젝트 「${made.name}」에서 이어 가요. 이 프로젝트는 바뀌지 않았어요.`, createdAt: new Date().toISOString() };
+    if (!placeAnswer(p.messages, line, { askId: job.askId, replace: job.redoOf != null })) p.messages.push(line);
   });
 }
 

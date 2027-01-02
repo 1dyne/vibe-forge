@@ -101,8 +101,10 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
       const radius = Math.max(20, (near ?? box3).getSize(new three.Vector3()).length() / 2);
 
       const camera = new three.PerspectiveCamera(35, el.clientWidth / el.clientHeight, radius / 50, radius * 40);
+      // 홀쭉한 틀에서는 양옆이 잘린다: 폭이 높이보다 좁으면 그만큼 물러난다
+      const slim = () => Math.max(1, 1 / (camera.aspect || 1));
       const home = () => {
-        const d = radius * 3.1 / zoomRef.current;
+        const d = radius * 3.1 * slim() / zoomRef.current;
         camera.position.set(center.x + d * look.x, center.y + d * look.y, center.z + d * look.z);
         controls.target.copy(center); controls.update();
       };
@@ -110,7 +112,9 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
       const dropWheel = pageFirstWheel(el, renderer.domElement);
       controls.enableDamping = true; controls.dampingFactor = 0.08;
       controls.enablePan = false;
-      controls.minDistance = radius * 1.2; controls.maxDistance = radius * (near ? 24 : 8);
+      // 바닥 아래에서는 물건이 보이지 않는다. 몸에 찬 자리를 가까이 볼 때는 아래에서도 본다
+      if (!near) controls.maxPolarAngle = Math.PI * 0.495;
+      controls.minDistance = radius * 1.2; controls.maxDistance = radius * (near ? 24 : 12);
       controls.autoRotate = !near; controls.autoRotateSpeed = 0.9;
       controls.addEventListener("start", () => { controls.autoRotate = false; });
       home();
@@ -300,7 +304,8 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
 
       const ro = new ResizeObserver(() => {
         const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return;
-        renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+        renderer.setSize(w, h); const was = slim(); camera.aspect = w / h; camera.updateProjectionMatrix();
+        camera.position.sub(controls.target).multiplyScalar(slim() / was).add(controls.target);
       });
       ro.observe(el);
 
@@ -314,7 +319,7 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
 
       api.current = {
         setInside: applyInside,
-        setZoom: (z) => { const dir = camera.position.clone().sub(controls.target).normalize(); camera.position.copy(controls.target).addScaledVector(dir, radius * 3.1 / z); },
+        setZoom: (z) => { const dir = camera.position.clone().sub(controls.target).normalize(); camera.position.copy(controls.target).addScaledVector(dir, radius * 3.1 * slim() / z); },
         reset: () => { controls.autoRotate = !near; home(); },
       };
       cleanup = () => {

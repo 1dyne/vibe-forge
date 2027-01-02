@@ -1,5 +1,5 @@
 import { pathLabel } from "./housing-words";
-import { plannedPrintHours } from "./print-time";
+import { plannedPrintHours, waitNotPrint } from "./print-time";
 import { fixTyposDeep } from "./typos";
 import { analysisCard, analysisCarriers, type AnalysisCard } from "./analysis-card";
 import { gateState } from "./analysis";
@@ -176,7 +176,7 @@ function designDocRaw(project: LocalProject | null | undefined): DocSection[] {
       if (housing) {
         facts.push({ label: "하우징 부위", value: `${housing.regions.length}곳` });
         facts.push({ label: "하우징 비용", value: won(housing.totals.costKRW), ...(housing.totals.costKRW == null ? { flag: "unknown" as const } : {}) });
-        if (housing.totals.timeHours != null) facts.push({ label: plannedPrintHours(housing) != null ? "출력 시간" : "만드는 시간", value: `약 ${plannedPrintHours(housing) ?? housing.totals.timeHours}시간` });
+        if (housing.totals.timeHours != null && !housing.regions.some((r) => waitNotPrint(r, project.productForm))) facts.push({ label: plannedPrintHours(housing) != null ? "출력 시간" : "만드는 시간", value: `약 ${plannedPrintHours(housing) ?? housing.totals.timeHours}시간` });
         if (housing.summary) notes.push(housing.summary);
       }
       for (const recheck of [form?.recheck, housing?.recheck]) for (const reason of recheck?.reasons ?? []) facts.push({ label: "다시 확인 필요", value: reason.message, flag: "warn" });

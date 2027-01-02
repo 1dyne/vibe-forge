@@ -215,7 +215,7 @@ export function FixChip({ project }: { project: LocalProject }) {
 /** '완성 모습 그리기'가 대신 보내는 말 */
 const LOOK_ASK = "완성품의 전체 모습을 그려 주세요. 어떻게 생겼는지 한눈에 보고 싶어요.";
 
-export function ImagineSurface({ project, shape, codeCost, busy, onDetail, onAsk, onChange, onReload }: { /** 필라멘트를 고른 뒤 프로젝트를 다시 읽는다 */ onReload?: () => void; /** 대장이 일하는 중 */ busy?: boolean; /** 단추가 대신 보내는 말 */ onAsk?: (text: string) => void; /** 코드 만들기의 예상 비용 한 줄 */ codeCost?: string | null; project: LocalProject; /** 외형·출력 정보 (app/use-shape.ts) */ shape: ShapeState; onDetail: (itemId?: string) => void; /** 대장이 정한 것을 바꾸자고 말한다: 입력창에 그 말을 채워 둔다(보내는 것은 사람이 한다) */ onChange?: (ask: string) => void }) {
+export function ImagineSurface({ project, shape, codeCost, busy, onDetail, onAsk, onChange, onReload, afterLook }: { /** 모습 바로 아래에 둘 것 (휴대폰: 안전 확인, 전원 끄는 법) */ afterLook?: ReactNode; /** 필라멘트를 고른 뒤 프로젝트를 다시 읽는다 */ onReload?: () => void; /** 대장이 일하는 중 */ busy?: boolean; /** 단추가 대신 보내는 말 */ onAsk?: (text: string) => void; /** 코드 만들기의 예상 비용 한 줄 */ codeCost?: string | null; project: LocalProject; /** 외형·출력 정보 (app/use-shape.ts) */ shape: ShapeState; onDetail: (itemId?: string) => void; /** 대장이 정한 것을 바꾸자고 말한다: 입력창에 그 말을 채워 둔다(보내는 것은 사람이 한다) */ onChange?: (ask: string) => void }) {
   const decided = imagineState(project) === "started" ? [] : chiefDecisions(project);
   // 다른 물건에 들어 있는 기능(보드 내장 센서)은 부품 수에 세지 않는다
   const parts = sameParts(partsList(project).rows.filter((r) => !r.builtInto));
@@ -246,6 +246,7 @@ export function ImagineSurface({ project, shape, codeCost, busy, onDetail, onAsk
     {/* 도형만 있고 완성품의 모습이 없는 프로젝트(이 기능 전에 만든 것, 대장이 빠뜨린 것): 사람이 눌러 부탁한다 */}
     {lookless && onAsk && <button type="button" className="tab-button" data-ask-look disabled={busy} onClick={() => onAsk(LOOK_ASK)}><IconImagine size={17} /> 완성 모습 그리기</button>}
     <MockupSlot project={project} shape={shape} onDetail={onDetail} onFix={onChange} />
+    {afterLook}
     {/* 몸에 차는 물건: 몸 위에 얹은 그림이 있으면 바로 열 수 있게 한다 */}
     {worn && shape.data?.record && (look || productConcept(project.concepts ?? [], drawn.length)?.id !== worn.id) && <button type="button" className="worn-link" onClick={() => onDetail(CONCEPT_ITEM_ID)}><IconHand size={17} /> 찬 모습 보기</button>}
     {state !== "started" && <NeedsCard project={project} codeCost={codeCost} />}
