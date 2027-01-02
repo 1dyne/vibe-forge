@@ -25,7 +25,7 @@ export type MockBody = { url: string; modelHeightM: number; heightMm: number; fa
 export type MockModel = { urls: string[]; label: string; position: [number, number, number]; rotation: [number, number, number]; unitMm: number; sizeMm: [number, number, number]; opacity: number; keepColors: boolean; color?: string; pose?: Record<string, [number, number, number]>; highlight?: string[] };
 /** 사람이 올린 외형 파일(미리보기용 이진 STL, 파일 좌표 mm·z 위). origin(파일 좌표, auto면 감싸는 상자의 바닥 가운데)을 바닥 가운데로, 파일의 −y를 앞으로 보고 position에 세운다 */
 export type MockMesh = { url: string; label: string; position: [number, number, number]; rotation: [number, number, number]; origin: [number, number, number] | "auto"; scale: number; sizeMm: [number, number, number]; opacity: number; color: string };
-export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body, models, meshes, closeUp }: { solids: MockSolid[]; inside: boolean; zoom: number; resetKey: number; onFail: () => void; body?: MockBody; models?: MockModel[]; meshes?: MockMesh[]; /** 몸 전체가 아니라 물건(도형)에 가까이 다가가 본다: 몸에 찬 자리를 보일 때 */ closeUp?: boolean }) {
+export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body, models, meshes, closeUp, smooth }: { /** 스케치: 각진 로우폴리 대신 둥근 모서리와 매끈한 곡면, 부드러운 빛으로 그린다 */ smooth?: boolean; solids: MockSolid[]; inside: boolean; zoom: number; resetKey: number; onFail: () => void; body?: MockBody; models?: MockModel[]; meshes?: MockMesh[]; /** 몸 전체가 아니라 물건(도형)에 가까이 다가가 본다: 몸에 찬 자리를 보일 때 */ closeUp?: boolean }) {
   const mount = useRef<HTMLDivElement>(null);
   const api = useRef<{ setInside: (v: boolean) => void; setZoom: (z: number) => void; reset: () => void } | null>(null);
   const insideRef = useRef(inside); insideRef.current = inside;
@@ -50,6 +50,8 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
       renderer.domElement.setAttribute("aria-label", "드래그로 돌려보는 완성품 3D 미리보기");
 
       const scene = new three.Scene();
+      const rounded = smooth ? (await import("three/examples/jsm/geometries/RoundedBoxGeometry.js")).RoundedBoxGeometry : null;
+      if (disposed) { renderer.dispose(); renderer.domElement.remove(); return; }
       const disposables: Array<{ dispose: () => void }> = [];
       // mm(z-up) → three(y-up). 앞면(+y)이 카메라 쪽(+z)을 보게 한다.
       const toV = (x: number, y: number, z: number) => new three.Vector3(x, z, y);
@@ -124,7 +126,7 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
       scene.add(sun);
 
       // 바닥: 둥근 받침 + 그림자
-      const ground = new three.Mesh(new three.CircleGeometry(Math.max(box3.max.x - box3.min.x, box3.max.z - box3.min.z) * 0.85, 10), new three.MeshStandardMaterial({ color: "#EFEBE0", roughness: 1, flatShading: true }));
+      const ground = new three.Mesh(new three.CircleGeometry(Math.max(box3.max.x - box3.min.x, box3.max.z - box3.min.z) * 0.85, smooth ? 72 : 10), new three.MeshStandardMaterial({ color: "#EFEBE0", roughness: 1, flatShading: true }));
       ground.rotation.x = -Math.PI / 2; ground.position.set(center.x, box3.min.y - 0.2, center.z); ground.receiveShadow = true; scene.add(ground);
       disposables.push(ground.geometry, ground.material as T.Material);
 
@@ -132,7 +134,14 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
       const edgeMats: T.LineBasicMaterial[] = [];
       const internals: T.Object3D[] = [];
       const pickables: T.Mesh[] = [];
-      const geoFor = (p: MockSolid["primitive"]) => {
+      const geoFor = (p: MockSolid["primitive"], size: [number, number, number]) => {
+        if (rounded) {
+          // 둥근 모서리는 실제 크기로 짓고 1로 줄인다(mesh.scale이 크기를 정하는 것은 그대로다). 그래야 납작한 판도 모서리가 찌그러지지 않는다
+          if (p === "box") { const [x, y, z] = size, least = Math.min(x, y, z); return new rounded(x, z, y, 5, Math.min(least * 0.3, Math.max(x, y, z) * 0.05)).scale(1 / x, 1 / z, 1 / y); }
+          if (p === "sphere") return new three.SphereGeometry(0.5, 48, 32);
+          if (p === "cone") return new three.ConeGeometry(0.5, 1, 64);
+          return new three.CylinderGeometry(0.5, 0.5, 1, 64);
+        }
         // 로우폴리: 면이 보이도록 분할을 적게
         if (p === "box") return new three.BoxGeometry(1, 1, 1);
         if (p === "sphere") return new three.IcosahedronGeometry(0.5, 1);
@@ -141,8 +150,8 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
       };
       const addSolid = (s: MockSolid) => {
         const [sx, sy, sz] = s.size;
-        const geo = geoFor(s.primitive); disposables.push(geo);
-        const mat = new three.MeshStandardMaterial({ color: s.color, roughness: s.role === "feature" ? 0.45 : 0.75, flatShading: true, transparent: s.role === "shell", emissive: s.role === "feature" && /light|불빛/.test(s.label) ? new three.Color(s.color) : undefined, emissiveIntensity: 0.4 });
+        const geo = geoFor(s.primitive, s.size); disposables.push(geo);
+        const mat = new three.MeshStandardMaterial({ color: s.color, roughness: s.role === "feature" ? 0.45 : 0.75, flatShading: !smooth, transparent: s.role === "shell", emissive: s.role === "feature" && /light|불빛/.test(s.label) ? new three.Color(s.color) : undefined, emissiveIntensity: 0.4 });
         disposables.push(mat);
         const mesh = new three.Mesh(geo, mat);
         mesh.scale.set(sx, sz, sy);
@@ -151,7 +160,7 @@ export default function Mockup3D({ solids, inside, zoom, resetKey, onFail, body,
         mesh.castShadow = true; mesh.receiveShadow = true;
         mesh.userData.label = s.label;
         // 테두리 선: 마을처럼 먹선 느낌
-        const edges = new three.LineSegments(new three.EdgesGeometry(geo, 28), new three.LineBasicMaterial({ color: "#3C4A45", transparent: true, opacity: 0.55 }));
+        const edges = new three.LineSegments(new three.EdgesGeometry(geo, 28), new three.LineBasicMaterial({ color: "#3C4A45", transparent: true, opacity: smooth ? 0.18 : 0.55 }));
         disposables.push(edges.geometry, edges.material as T.Material);
         mesh.add(edges);
         scene.add(mesh);

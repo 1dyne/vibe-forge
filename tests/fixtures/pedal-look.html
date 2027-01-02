@@ -1,0 +1,54 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>페달 발전 충전기</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:radial-gradient(circle at 50% 30%,#fbfaf6,#dfe6e2);font-family:system-ui,sans-serif;color:#26312e}canvas{display:block}
+#bar{position:fixed;left:12px;bottom:12px;display:flex;gap:8px}#bar button{min-height:44px;padding:0 16px;border:0;border-radius:22px;background:#26312e;color:#fff;font-size:14px;font-weight:600}#bar button[aria-pressed=false]{background:#ffffffd9;color:#26312e}
+#say{position:fixed;left:16px;top:14px;font-size:13px;line-height:1.5}#say b{font-size:16px}</style></head><body>
+<div id="say"><b>페달 발전 충전기</b><br>치수는 어림이에요</div>
+<div id="bar"><button id="run" aria-pressed="true">밟기</button><button id="open" aria-pressed="false">속 보기</button></div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+const r = new THREE.WebGLRenderer({ antialias: true, alpha: true }); r.setPixelRatio(Math.min(2, devicePixelRatio)); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; document.body.appendChild(r.domElement);
+const scene = new THREE.Scene(); scene.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .6;
+const cam = new THREE.PerspectiveCamera(30, 1, 10, 6000), ctl = new OrbitControls(cam, r.domElement); ctl.enableDamping = true; ctl.maxPolarAngle = 1.5; ctl.target.set(0, 135, 0);
+const sun = new THREE.DirectionalLight('#fff4e0', 2.6); sun.position.set(260, 620, 380); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 6; Object.assign(sun.shadow.camera, { left: -420, right: 420, top: 420, bottom: -420, far: 1600 }); scene.add(sun);
+const M = (color, roughness, metalness = 0, more = {}) => new THREE.MeshPhysicalMaterial({ color, roughness, metalness, ...more });
+const shell = M('#f2efe6', .42, 0, { clearcoat: .35, clearcoatRoughness: .5 }), mint = M('#3f9c88', .45), rubber = M('#23282a', .85), steel = M('#c9ced1', .24, 1), dark = M('#2f3638', .5), copper = M('#c77b43', .35, .9), glow = M('#7dffd8', .3, 0, { emissive: '#39e0b0', emissiveIntensity: 1.6 });
+const add = (g, m, p = [0, 0, 0], to = scene, rot = [0, 0, 0]) => { const x = new THREE.Mesh(g, m); x.position.set(...p); x.rotation.set(...rot); x.castShadow = x.receiveShadow = true; to.add(x); return x; };
+const floor = add(new THREE.CircleGeometry(900, 64), new THREE.ShadowMaterial({ opacity: .2 }), [0, 0, 0], scene, [-Math.PI / 2, 0, 0]); floor.castShadow = false;
+// 몸통: 물방울처럼 앞이 높고 뒤로 흐르는 옆모습을 두께만큼 밀어 낸 덮개
+const side = new THREE.Shape(); side.moveTo(-150, 26); side.bezierCurveTo(-176, 26, -176, 74, -150, 92); side.bezierCurveTo(-92, 130, -84, 262, 0, 268); side.bezierCurveTo(92, 272, 120, 190, 132, 120); side.bezierCurveTo(140, 74, 156, 26, 122, 26); side.closePath();
+const body = add(new THREE.ExtrudeGeometry(side, { depth: 74, bevelEnabled: true, bevelSize: 15, bevelThickness: 15, bevelSegments: 10, curveSegments: 48 }), shell, [0, 0, -37]);
+const band = add(new THREE.TorusGeometry(75, 5, 20, 96), mint, [6, 150, 53]), band2 = band.clone(); band2.position.z = -53; scene.add(band2);
+// 받침: 미끄럼을 막는 고무 발이 달린 두 다리
+for (const x of [-128, 108]) { add(new THREE.CapsuleGeometry(13, 270, 12, 32), dark, [x, 20, 0], scene, [Math.PI / 2, 0, 0]); for (const z of [-128, 128]) add(new THREE.CylinderGeometry(19, 22, 14, 40), rubber, [x, 7, z]); }
+// 크랭크와 페달
+const crank = new THREE.Group(); crank.position.set(6, 150, 0); scene.add(crank); add(new THREE.CylinderGeometry(11, 11, 196, 40), steel, [0, 0, 0], crank, [Math.PI / 2, 0, 0]);
+const pedals = [];
+for (const s of [1, -1]) {
+  add(new THREE.CylinderGeometry(27, 30, 9, 56), steel, [0, 0, s * 62], crank, [Math.PI / 2, 0, 0]);
+  add(new RoundedBoxGeometry(20, 104, 12, 6, 5.5), steel, [0, s * 42, s * 92], crank);
+  const p = new THREE.Group(); p.position.set(0, s * 86, s * 132); crank.add(p); pedals.push(p);
+  add(new THREE.CylinderGeometry(5, 5, 78, 24), steel, [0, 0, 0], p, [Math.PI / 2, 0, 0]); add(new RoundedBoxGeometry(92, 20, 64, 8, 9), rubber, [0, 0, 6 * s], p);
+  for (const x of [-30, -10, 10, 30]) add(new RoundedBoxGeometry(7, 4, 50, 3, 1.8), mint, [x, 11, 6 * s], p);
+  add(new THREE.TorusGeometry(42, 5, 14, 60, Math.PI), mint, [0, 6, 6 * s], p).scale.set(1, .95, 4);
+}
+// 위쪽 거치대와 충전 중인 휴대폰
+const dock = new THREE.Group(); dock.position.set(-6, 268, 0); dock.rotation.z = .34; scene.add(dock);
+add(new RoundedBoxGeometry(46, 20, 104, 8, 9), mint, [0, 8, 0], dock); add(new RoundedBoxGeometry(9, 148, 72, 8, 4.4), dark, [0, 88, 0], dock);
+const pic = document.createElement('canvas'); pic.width = 288; pic.height = 592; const ink = pic.getContext('2d'), tex = new THREE.CanvasTexture(pic); tex.colorSpace = THREE.SRGBColorSpace;
+const draw = (w, pct) => { ink.fillStyle = '#10201c'; ink.fillRect(0, 0, 288, 592); ink.textAlign = 'center'; ink.fillStyle = '#7dffd8'; ink.font = '700 84px system-ui'; ink.fillText(pct + '%', 144, 250); ink.fillStyle = '#fff'; ink.font = '600 40px system-ui'; ink.fillText(w.toFixed(1) + 'W', 144, 330); ink.strokeStyle = '#7dffd8'; ink.lineWidth = 14; ink.beginPath(); ink.arc(144, 260, 118, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct / 100); ink.stroke(); tex.needsUpdate = true; };
+add(new THREE.PlaneGeometry(64, 138), new THREE.MeshBasicMaterial({ map: tex }), [4.8, 88, 0], dock, [0, Math.PI / 2, 0]);
+add(new THREE.CapsuleGeometry(2.6, 74, 8, 24), glow, [102, 232, 0], scene, [Math.PI / 2, 0, 0]);
+add(new RoundedBoxGeometry(6, 12, 26, 4, 2.6), dark, [-165, 58, 0]);
+// 속: 발전기와 바퀴, 기판, 전지
+const inner = new THREE.Group(); scene.add(inner); const wheel = add(new THREE.TorusGeometry(58, 6, 16, 72), steel, [6, 150, 0], inner); for (let k = 0; k < 5; k++) add(new THREE.CylinderGeometry(3, 3, 108, 16), steel, [0, 0, 0], wheel, [0, 0, k * Math.PI / 5]);
+add(new THREE.CylinderGeometry(25, 25, 52, 48), copper, [-76, 78, 0], inner, [Math.PI / 2, 0, 0]); add(new RoundedBoxGeometry(62, 5, 48, 3, 1.5), M('#1f7a55', .6), [70, 52, 0], inner); add(new THREE.CapsuleGeometry(10, 46, 8, 24), M('#4c7fd0', .5), [4, 52, 0], inner, [0, 0, Math.PI / 2]);
+let run = true, open = false, speed = 0, pct = 62, t0 = 0;
+const tap = (id, f) => { const b = document.getElementById(id); b.onclick = () => b.setAttribute('aria-pressed', f()); };
+tap('run', () => run = !run); tap('open', () => { open = !open; shell.transparent = open; shell.opacity = open ? .2 : 1; shell.depthWrite = !open; body.castShadow = !open; shell.needsUpdate = true; return open; });
+const fit = () => { r.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; const d = 1130 * Math.max(1, .98 / cam.aspect); cam.position.sub(ctl.target).setLength(d).add(ctl.target); cam.updateProjectionMatrix(); };
+cam.position.set(720, 430, 760); addEventListener('resize', fit); fit(); draw(0, pct); let shown = 0;
+r.setAnimationLoop((t) => { const dt = Math.min(.05, (t - t0) / 1000); t0 = t; speed += ((run ? 3.4 : 0) - speed) * dt * 2; crank.rotation.z -= speed * dt; wheel.rotation.z -= speed * dt * 2.2; for (const p of pedals) p.rotation.z = -crank.rotation.z; glow.emissiveIntensity = .15 + speed * .5; if (t - shown > 300) { shown = t; pct = run ? Math.min(100, pct + .05) : pct; draw(speed * 1.8, Math.floor(pct)); } ctl.update(); r.render(scene, cam); });
+</script></body></html>
