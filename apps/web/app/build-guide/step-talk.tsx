@@ -2,11 +2,12 @@
 
 import { useEffect, useRef } from "react";
 import type { StepTalk } from "../../lib/build-guide/step-talk";
+import type { LiveStep } from "../../lib/turn-progress";
 import MessageText from "../message-text";
-import { IconCamera, IconSend } from "./icons";
+import { IconCall, IconCamera, IconSend } from "./icons";
 import s from "./build-guide.module.css";
 
-export type LiveTalk = { /** 답하는 중인 물음 */ id: string; text: string };
+export type LiveTalk = { /** 답하는 중인 물음 */ id: string; text: string; /** 지금 도는 일(온 그대로). 없으면 빈 글 */ step?: string; /** 이번 답에서 한 일 */ steps?: LiveStep[]; /** 사람이 허락해야 넘어간다 */ hold?: "app" | "web" | null };
 
 /** 이 단계에서 물은 것과 대장의 답. 마지막 것만 펼치고 앞의 것은 접는다 */
 export function TalkList({ talks, live, waitingId, onTalk }: { talks: StepTalk[]; live?: LiveTalk | null; /** 앞의 답이 끝나기를 기다리는 물음 */ waitingId?: string | null; onTalk?: () => void }) {
@@ -31,17 +32,18 @@ export function TalkList({ talks, live, waitingId, onTalk }: { talks: StepTalk[]
 }
 
 /** 물어보기 칸: 글이나 사진. 문제의 종류를 고르지 않고 바로 보낸다 */
-export function AskRow({ text, photo, busy, placeholder = "대장에게 물어보기", onText, onPhoto, onSend }: { text: string; photo: { name: string; dataUrl: string } | null; busy: boolean; placeholder?: string; onText: (value: string) => void; onPhoto: (file: File | null) => void; onSend: () => void }) {
+export function AskRow({ text, photo, busy, placeholder = "대장에게 물어보기", onText, onPhoto, onSend, onCall }: { /** 실시간 대화를 켠다 */ onCall?: () => void; text: string; photo: { name: string; dataUrl: string } | null; busy: boolean; placeholder?: string; onText: (value: string) => void; onPhoto: (file: File | null) => void; onSend: () => void }) {
   const empty = !text.trim() && !photo, box = useRef<HTMLTextAreaElement>(null);
   // 쓴 만큼만 자란다(세 줄까지)
   useEffect(() => { const el = box.current; if (!el) return; el.style.height = "auto"; if (el.value) el.style.height = `${Math.min(el.scrollHeight + 2, 96)}px`; else el.style.removeProperty("height"); }, [text]);
-  return <form className={s.askRow} data-ask-row="" onSubmit={(e) => { e.preventDefault(); if (!empty && !busy) onSend(); }}>
+  return <form className={s.askRow} data-ask-row="" data-callable={!!onCall} onSubmit={(e) => { e.preventDefault(); if (!empty && !busy) onSend(); }}>
     <label className={s.photo} aria-label={photo ? "사진 바꾸기" : "사진"}>
       {photo ? <img src={photo.dataUrl} alt="보낼 사진" /> : <IconCamera size={20} />}
       <input type="file" accept="image/*" onChange={(e) => { onPhoto(e.target.files?.[0] ?? null); e.target.value = ""; }} />
     </label>
     <textarea ref={box} value={text} maxLength={600} rows={1} placeholder={placeholder} aria-label="물어보기" enterKeyHint="send"
       onChange={(e) => onText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!empty && !busy) onSend(); } }} />
+    {onCall && <button type="button" className={s.askCall} aria-label="실시간 대화" title="실시간 대화" onClick={onCall}><IconCall size={22} /></button>}
     <button type="submit" className={s.askSend} aria-label="보내기" disabled={empty || busy}><IconSend size={18} /></button>
   </form>;
 }

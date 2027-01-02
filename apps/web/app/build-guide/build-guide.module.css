@@ -134,6 +134,8 @@
 .dock { display: flex; flex: 1 1 96px; min-width: max-content; } .dock:empty { display: none; }
 /* 물어보기: 단추 줄 위에 늘 한 줄 */
 .askRow { flex: 1 0 100%; display: grid; grid-template-columns: 44px 1fr 44px; align-items: end; gap: 6px; }
+.askRow[data-callable="true"] { grid-template-columns: 44px 1fr 44px 44px; }
+.root .askCall { width: 44px; height: 44px; border: 1px solid var(--mint-deep); border-radius: 12px; background: var(--card); color: var(--mint-deep); display: grid; place-items: center; padding: 0; }
 .askRow textarea { box-sizing: border-box; width: 100%; font: inherit; font-size: 16px; line-height: 1.4; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; height: 44px; min-height: 44px; resize: none; }
 .askRow textarea:focus-visible { outline: 2px solid var(--mint-deep); outline-offset: 0; }
 .askRow .photo { width: 44px; height: 44px; }

@@ -35,6 +35,15 @@ export const IconSend = (p: P) => <Ink {...p}><path d="M16.6 3.4 3.4 8.8l5.2 2.6
 export const IconRedo = (p: P) => <Ink {...p}><path d="M15.8 9.2a6 6 0 1 0-1.4 5" /><path d="M16.6 4.8v4.4h-4.4" /></Ink>;
 export const IconDot = (p: P) => <Ink {...p}><circle cx="10" cy="10" r="3" /></Ink>;
 
+/** 실시간 대화 */ export const IconCall = (p: P) => <Ink {...p}><path d="M3.6 5.6h8.2c.6 0 1 .4 1 1v6.8c0 .6-.4 1-1 1H3.6c-.6 0-1-.4-1-1V6.6c0-.6.4-1 1-1Z" /><path d="m12.8 9 4.4-2.6v7.2L12.8 11" /></Ink>;
+export const IconCallOff = (p: P) => <Ink {...p}><path d="M6.6 5.6h5.2c.6 0 1 .4 1 1v4.2M12.4 14c-.2.3-.4.4-.6.4H3.6c-.6 0-1-.4-1-1V6.6c0-.5.3-.9.7-1" /><path d="m12.8 9 4.4-2.6v7.2M3 3l14 14" /></Ink>;
+export const IconMic = (p: P) => <Ink {...p}><path d="M10 3a2.2 2.2 0 0 1 2.2 2.2v4.2a2.2 2.2 0 0 1-4.4 0V5.2A2.2 2.2 0 0 1 10 3Z" /><path d="M5.2 9.4a4.8 4.8 0 0 0 9.6 0M10 14.2V17" /></Ink>;
+export const IconMicOff = (p: P) => <Ink {...p}><path d="M7.8 8v1.4a2.2 2.2 0 0 0 3.5 1.8M12.2 8.6V5.2A2.2 2.2 0 0 0 8 4.3" /><path d="M5.2 9.4a4.8 4.8 0 0 0 7.5 4M14.8 9.4c0 .7-.1 1.3-.4 1.9M10 14.2V17M3 3l14 14" /></Ink>;
+export const IconHangUp = (p: P) => <Ink {...p}><path d="M2.8 11.6c0-1.4 3.2-3.2 7.2-3.2s7.2 1.8 7.2 3.2v1.6c0 .5-.4.8-.9.7l-2.6-.6c-.4-.1-.7-.4-.7-.8v-1.3a9.6 9.6 0 0 0-6 0v1.3c0 .4-.3.7-.7.8l-2.6.6c-.5.1-.9-.2-.9-.7z" /></Ink>;
+export const IconFlip = (p: P) => <Ink {...p}><path d="M4 9a6 6 0 0 1 10.6-3.2L16 7.2M16 11a6 6 0 0 1-10.6 3.2L4 12.8" /><path d="M16.2 3.8v3.4h-3.4M3.8 16.2v-3.4h3.4" /></Ink>;
+export const IconShrink = (p: P) => <Ink {...p}><path d="M8.4 3.6v4.8H3.6M11.6 16.4v-4.8h4.8" /><path d="M3.8 3.8l4.6 4.6M16.2 16.2l-4.6-4.6" /></Ink>;
+export const IconGrow = (p: P) => <Ink {...p}><path d="M11.8 3.8h4.4v4.4M8.2 16.2H3.8v-4.4" /><path d="m16 4-4.8 4.8M4 16l4.8-4.8" /></Ink>;
+
 const KIND: Record<StepKind, (p: P) => ReactNode> = {
   prepare: IconList, place: IconChip, wire: IconWire, solder: IconIron, check: IconMeter, flash: IconCode,
   print_start: IconPrinter, print_watch: IconPrinter, print_collect: IconPrinter, housing: IconBox, close: IconBox,

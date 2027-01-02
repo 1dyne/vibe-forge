@@ -31,7 +31,7 @@ import s from "./build-guide.module.css";
 export type StepVisual = { scene: BuildScene | null; projectId: string; concepts?: ConceptSketch[]; regions?: Array<{ id: string; name: string }>; revision?: string | number; own?: Pick<LocalProject, "id" | "bodyDesign" | "productForm"> | null; /** 글 속의 보드 글씨를 풀이할 회로 */ design?: Pick<LocalProject, "build"> | null };
 
 /** 그냥 물어보기: 종류를 고르지 않는다. 단계는 그대로다 */
-export type AskInput = { stepId: string; text?: string; photo?: { name: string; dataUrl: string } };
+export type AskInput = { stepId: string; /** 실시간 대화에서 물었다 */ live?: boolean; text?: string; photo?: { name: string; dataUrl: string } };
 /** 이 단계에서 나눈 말 */
 export type StepTalkView = { talks: StepTalk[]; live?: LiveTalk | null; waitingId?: string | null; onTalk?: () => void };
 export type StuckInput = { stepId: string; symptomId: string; text?: string; photo?: { name: string; dataUrl: string } };
@@ -41,7 +41,7 @@ const SYMPTOM_ICON: Record<StuckSymptom["icon"], typeof IconDot> = {
 };
 
 /** 사진을 긴 변 1280px JPEG으로 줄여 대화에 실을 수 있게 한다 */
-async function shrink(file: File): Promise<{ name: string; dataUrl: string }> {
+export async function shrink(file: File): Promise<{ name: string; dataUrl: string }> {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = url; });
@@ -66,7 +66,7 @@ function toTop(el: HTMLElement) {
 const lineKey = (project: string | undefined, step: string, review: boolean) => `build-line:${project ?? ""}:${review ? "review:" : ""}${step}`;
 const lastLineOf = (key: string, count: number): number => { try { const n = Number(sessionStorage.getItem(key)); return Number.isInteger(n) && n > 0 && n < count ? n : 0; } catch { return 0; } };
 
-export default function CurrentStep({ current, busy = false, error = null, onNext, onStuck, onAsk, onTick, onCheck, onPlan, talk, onUnstuck, slot, slotFirst = false, ask, nextLabel, noNext = false, visual, review, foldPicture = false, handed = false }: {
+export default function CurrentStep({ current, busy = false, error = null, onNext, onStuck, onAsk, onCall, onTick, onCheck, onPlan, talk, onUnstuck, slot, slotFirst = false, ask, nextLabel, noNext = false, visual, review, foldPicture = false, handed = false }: {
   /** 달그락이 맡긴 카드와 같은 일이다: 끝내면 그 카드도 함께 끝난다 */ handed?: boolean;
   /** 그림을 접어 둔다: 볼 것이 글과 보드의 답인 단계 */ foldPicture?: boolean;
   current: CurrentView;
@@ -80,7 +80,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
   /** 아직 끝낼 수 없다: 다음 단추 대신 카드의 단추를 누른다 */ noNext?: boolean;
   /** 막혔어요를 보낸다. 바로 해 볼 것은 다음 view의 current.stuck에 실려 온다 */
   onStuck: (input: StuckInput) => void;
-  /** 물어보기를 보낸다. 보냈으면 true(칸을 비운다) */ onAsk?: (input: AskInput) => Promise<boolean>;
+  /** 물어보기를 보낸다. 보냈으면 true(칸을 비운다) */ onAsk?: (input: AskInput) => Promise<string | false>; /** 실시간 대화를 켠다 */ onCall?: () => void;
   /** 묶음 안의 한 자리를 끝냈다고 표시한다 */ onTick?: OnTick;
   /** 체크한 여러 대를 한 번에 확인한다 */ onCheck?: OnCheck;
   /** 되풀이 단계에서 오늘 만들 개수를 정한다 */ onPlan?: OnPlan;
@@ -220,7 +220,7 @@ export default function CurrentStep({ current, busy = false, error = null, onNex
       ) : (<>
         {slot && !slotFirst && <div className={s.slot}>{slot}</div>}
         {unlinked ? <div className={s.actions} data-ask="true"><div className={s.skipAsk} role="alertdialog" ref={(el) => el?.scrollIntoView({ block: "nearest" })} aria-label="연결 확인"><p>{link == null ? "연결 상태를 아직 못 봤어요." : "연결이 안 됐어요."} 그래도 {current.next ? "넘어갈까요" : "마칠까요"}?</p><div><button type="button" className={`${s.btn} ${s.primary}`} onClick={() => setUnlinked(false)}>연결 다시 보기</button><button type="button" className={s.btn} disabled={busy} onClick={() => { setUnlinked(false); next(); }}>{current.next ? "그래도 넘어가기" : "그래도 마치기"}</button></div></div></div> : ask ? <div className={s.actions} data-ask="true">{ask}</div> : <div className={s.actions}>
-          {onAsk && <AskRow text={text} photo={photo} busy={busy} onText={setText} onPhoto={(f) => void pickPhoto(f)} onSend={() => void question()} />}
+          {onAsk && <AskRow text={text} photo={photo} busy={busy} onText={setText} onPhoto={(f) => void pickPhoto(f)} onSend={() => void question()} onCall={onCall} />}
           {stuck && onUnstuck
             ? <button type="button" className={`${s.btn} ${s.ghost}`} disabled={busy} onClick={() => onUnstuck(stuck.id)}><IconCheck size={16} />풀렸어요</button>
             : <button type="button" className={`${s.btn} ${s.ghost}`} disabled={busy} onClick={() => setSheet(true)}><IconHand size={16} />막혔어요</button>}

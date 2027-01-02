@@ -1,0 +1,65 @@
+/* 만들기 화면의 실시간 대화. 통화 화면처럼: 달그락과 내 카메라, 아래에 단추. 허락 카드(.helper-ask, 120)보다는 아래에 둔다 */
+.lobby, .call { --bg: #101615; --card: #1d2725; --ink: #eef5f3; --muted: #a9bbb6; --line: #33423e; --mint: #9dd2c8; --mint-ink: #12332d; --danger: #d2483f; position: fixed; inset: 0; z-index: 110; color: var(--ink); background: var(--bg); font-size: 15px; line-height: 1.5; outline: none; word-break: keep-all; overflow-wrap: anywhere; }
+.lobby button, .call button { font: inherit; color: inherit; cursor: pointer; min-height: 44px; border: 0; background: transparent; box-shadow: none; }
+.call .dock button:hover { background: transparent !important; }
+.call :is(.shot, .need, .notice) button:not(.start):hover, .lobbyCard button:not(.start):hover { background: var(--line) !important; }
+.call button:focus-visible, .lobby button:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+.lobby { background: rgba(16, 22, 21, .72); display: grid; place-items: center; padding: 20px; }
+.lobbyCard { background: var(--card); border-radius: 20px; padding: 22px; width: min(400px, 100%); display: grid; gap: 10px; justify-items: center; text-align: center; }
+.lobbyCard img { object-fit: contain; }
+.lobbyCard h2, .lobbyCard p { margin: 0; } .lobbyCard h2 { font-size: 20px; color: var(--ink); }
+.lobbyCard ul { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 8px; text-align: left; font-size: 14px; color: var(--muted); }
+.lobbyCard li { display: flex; gap: 8px; } .lobbyCard li svg { flex: none; margin-top: 1px; color: var(--mint); }
+.lobbyCard > div { display: flex; gap: 8px; width: 100%; } .lobbyCard > div button { flex: 1; border-radius: 12px; border: 1px solid var(--line); }
+.lobby .lobbyCard .start, .call .shot .start { background: var(--mint) !important; color: var(--mint-ink); border-color: var(--mint); font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+
+.call { display: flex; flex-direction: column; height: 100dvh; padding: max(8px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom)); gap: 8px; }
+.top { display: flex; align-items: center; gap: 10px; flex: none; }
+.call .stepBtn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left; background: var(--card) !important; border-radius: 12px; padding: 6px 12px; }
+.stepBtn span { flex: 1; min-width: 0; display: grid; } .stepBtn b, .stepBtn small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .stepBtn small { color: var(--muted); font-size: 13px; } .stepBtn svg { flex: none; }
+.top time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+.stage { flex: 1 1 52%; min-height: 250px; display: grid; grid-template-rows: minmax(104px, 3fr) minmax(0, 7fr); gap: 8px; }
+.tile { position: relative; min-height: 0; border-radius: 18px; background: var(--card); overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.tile[data-who="dalgrak"] { background: #2b3a36; gap: 14px; padding: 8px 14px; box-shadow: inset 0 0 0 2px transparent; transition: box-shadow .2s; }
+.tile[data-state="speak"] { box-shadow: inset 0 0 0 3px var(--mint); }
+.name { position: absolute; left: 10px; bottom: 8px; font-size: 12px; font-weight: 700; background: rgba(16, 22, 21, .66); border-radius: 999px; padding: 2px 9px; }
+/* 캐릭터는 원본 그림 그대로. 생각하는 두 장만 번갈아 보인다 */
+.face { position: relative; flex: none; height: 100%; max-height: 150px; aspect-ratio: 1; }
+.face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.first { animation: swap 1.2s steps(1) infinite; } .second { animation: swap 1.2s steps(1) -.6s infinite; }
+@keyframes swap { 0%, 49.9% { opacity: 1; } 50%, 100% { opacity: 0; } }
+.state { min-width: 0; max-width: 60%; display: grid; gap: 2px; } .state b { font-size: 18px; color: var(--mint); } .state span { color: var(--ink); font-size: 14.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.call .hush { position: absolute; right: 8px; bottom: 6px; background: var(--line) !important; border-radius: 999px; padding: 0 14px; font-size: 13.5px; }
+.tile video { width: 100%; height: 100%; object-fit: contain; background: #000; } .tile video[hidden] { display: none; } .tile video[data-facing="user"] { transform: scaleX(-1); }
+.noCamera { display: grid; justify-items: center; gap: 8px; color: var(--muted); padding: 12px; text-align: center; } .noCamera p { margin: 0; }
+.call .flip { position: absolute; right: 8px; bottom: 8px; width: 44px; height: 44px; padding: 0; border-radius: 999px; background: rgba(16, 22, 21, .66) !important; display: grid; place-items: center; }
+.count { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; background: rgba(0, 0, 0, .18); text-shadow: 0 1px 10px #000; } .count b { font-size: 92px; line-height: 1; } .count span { font-size: 18px; font-weight: 700; }
+.flash { position: absolute; inset: 0; background: rgba(255, 255, 255, .55); }
+.shot { position: absolute; inset: 0; background: #000; display: flex; flex-direction: column; } .shot img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+.shot p { margin: 0; padding: 6px 12px; font-size: 14px; background: var(--card); } .shot > div { display: flex; gap: 6px; padding: 8px; background: var(--card); } .call .shot button { flex: 1; border-radius: 12px; border: 1px solid var(--line); display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 6px; white-space: nowrap; }
+.log { flex: 1 1 26%; min-height: 84px; overflow-y: auto; background: var(--card); border-radius: 16px; padding: 10px 12px; display: grid; gap: 10px; align-content: start; }
+.hint { margin: 0; color: var(--muted); } .notice { margin: 0; color: #f6c98a; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .call .notice button, .call .need button, .need label { border: 1px solid var(--line); border-radius: 12px; padding: 0 14px; min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; color: var(--ink); }
+.talk { display: grid; gap: 6px; } .mine { margin: 0; color: var(--muted); display: flex; gap: 8px; align-items: center; } .mine img { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; flex: none; }
+.answer { font-size: 16px; } .answer p { margin: 0 0 6px; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 13px; color: var(--muted); } .steps li { display: flex; align-items: center; gap: 6px; } .steps i { width: 7px; height: 7px; margin: 0 3px; border-radius: 50%; background: var(--mint); }
+.need { display: flex; flex-wrap: wrap; gap: 8px; } .need input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.write { flex: none; display: flex; gap: 8px; } .write input { flex: 1; min-width: 0; font: inherit; font-size: 16px; min-height: 44px; border-radius: 12px; border: 1px solid var(--line) !important; background: var(--card) !important; color: var(--ink) !important; padding: 0 12px; } .call .write button { width: 48px; border-radius: 12px; background: var(--mint); color: var(--mint-ink); display: grid; place-items: center; padding: 0; } .call .write button:disabled { background: var(--line); color: var(--muted); }
+.dock { flex: none; display: flex; justify-content: center; gap: clamp(12px, 5vw, 26px); }
+.call .dock button { display: grid; justify-items: center; gap: 3px; padding: 0; min-width: 58px; font-size: 12.5px; } .dock i { width: 54px; height: 54px; border-radius: 50%; background: var(--line); display: grid; place-items: center; }
+.dock button[data-off="true"] i { background: var(--ink); color: var(--bg); } .call .dock .look i { background: var(--mint); color: var(--mint-ink); } .call .dock .end i { background: var(--danger); color: #fff; } .call .dock button:disabled { opacity: .5; }
+
+@media (min-width: 800px) {
+  .call { padding: 16px 24px 18px; gap: 14px; } .stage { flex: 1 1 62%; grid-template-rows: none; grid-template-columns: 1fr 1fr; }
+  .tile[data-who="dalgrak"] { flex-direction: column; } .face { height: auto; width: min(44%, 240px); max-height: none; } .state { max-width: 86%; text-align: center; justify-items: center; } .state b { font-size: 22px; }
+  .log { flex: 0 1 30%; width: min(900px, 100%); align-self: center; } .write { width: min(900px, 100%); align-self: center; }
+}
+
+/* 단계를 보는 동안: 작은 통화 상자. 카메라가 켜져 있으면 그것도 보인다 */
+.call[data-small="true"] { inset: max(8px, env(safe-area-inset-top)) 8px auto auto; width: 236px; height: auto; padding: 8px; border-radius: 18px; box-shadow: 0 10px 30px rgba(10, 30, 26, .4); gap: 6px; }
+.call[data-small="true"] :is(.top, .log, .write, .name, .flip, .hush, .look, .dock span) { display: none; }
+.call[data-small="true"] .stage { flex: none; min-height: 0; grid-template-rows: none; grid-template-columns: 1.3fr 1fr; gap: 6px; height: 84px; }
+.call[data-small="true"] .tile { border-radius: 12px; } .call[data-small="true"] .tile[data-who="dalgrak"] { flex-direction: row; gap: 4px; padding: 4px; } .call[data-small="true"] .face { width: 44px; height: 44px; }
+.call[data-small="true"] .state { max-width: none; } .call[data-small="true"] .state b { font-size: 12.5px; } .call[data-small="true"] .state span, .call[data-small="true"] .noCamera p { display: none; }
+.call[data-small="true"] .dock { gap: 8px; } .call[data-small="true"] .dock button { min-width: 44px; } .call[data-small="true"] .dock i { width: 44px; height: 44px; }
+.grow { order: -1; }
+@media (prefers-reduced-motion: reduce) { .first { animation: none; } .second { display: none; } }

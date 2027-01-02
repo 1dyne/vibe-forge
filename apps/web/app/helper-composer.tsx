@@ -57,6 +57,8 @@ export type HelperLive = { turnId: string; user: string; text: string; step: str
 export type HelperTurn = { turnId: string; user: string; assistant: string | null; error: string | null; hadProject: boolean; /** 이 턴을 보낸 때(브라우저 시계, ms) */ startedAt?: number; work?: { jobId: string; activity: HelperActivity } | null; /** 이 턴에 한 일(화면의 진행 목록 그대로). 답 아래에 접어 둔다 */ steps?: TurnStep[] };
 /** 보냈지만 아직 기록에 적히지 않은 말 */
 export type Saying = { projectId: string; channel: string; text: string; button?: boolean; photos: Array<{ name: string; dataUrl: string }> };
+/** 실패한 말과 까닭 한 줄 */
+export type AskFailed = { text: string; line: string; again: boolean };
 let turnSeq = 0;
 const newTurnId = () => `turn-${Date.now().toString(36)}-${++turnSeq}`;
 const USAGE_URL = "https://chatgpt.com/settings/usage";
@@ -69,7 +71,7 @@ type Photo = { name: string; dataUrl: string };
 const CLAUDE_INSTALL = "npm install -g @anthropic-ai/claude-code";
 const CLAUDE_LOGIN = "claude";
 /** 보내지 못한 말. 다시 보내기를 누르면 그대로 다시 보낸다 */
-type Failed = { /** 음성으로 한 말 */ voice?: boolean; /** 화면의 단추가 대신 보낸 말이다(다시 보낼 때도 사람의 말풍선이 아니라 '누른 것 한 줄'로 남는다) */ button?: boolean; /** 자리가 없어 못 보냈을 때: 앞에 도는 턴 수와 다시 보낸 횟수 */ ahead?: number; tries?: number; turnId: string; message: string; usage: boolean; code: string; text: string; photos: Photo[]; files?: TextFile[]; docs?: DocFile[]; instruction?: boolean; /** 화면의 단추가 대신 물은 것(막혔어요 등)이 거절됐다. 물은 글은 입력창에 남겨 둔다 */ asked?: boolean; /** 쓴 글이 입력창에 그대로 있다. 연결 앱까지 갔다가 실패한 말은 입력창에서 지워졌으므로 아니다 */ kept?: boolean };
+type Failed = { /** 실시간 대화에서 한 말 */ live?: boolean; /** 음성으로 한 말 */ voice?: boolean; /** 화면의 단추가 대신 보낸 말이다(다시 보낼 때도 사람의 말풍선이 아니라 '누른 것 한 줄'로 남는다) */ button?: boolean; /** 자리가 없어 못 보냈을 때: 앞에 도는 턴 수와 다시 보낸 횟수 */ ahead?: number; tries?: number; turnId: string; message: string; usage: boolean; code: string; text: string; photos: Photo[]; files?: TextFile[]; docs?: DocFile[]; instruction?: boolean; /** 화면의 단추가 대신 물은 것(막혔어요 등)이 거절됐다. 물은 글은 입력창에 남겨 둔다 */ asked?: boolean; /** 쓴 글이 입력창에 그대로 있다. 연결 앱까지 갔다가 실패한 말은 입력창에서 지워졌으므로 아니다 */ kept?: boolean };
 
 // 휴대폰 사진은 몇 MB씩 된다. 긴 변을 1,568px로 줄여(Claude가 줄이지 않고 그대로 보는 크기) JPEG로 바꿔 보낸다.
 /** 대화에 남길 작은 사진(긴 변 360px). 원본은 달그락이 보는 데만 쓰고 저장하지 않는다 */
@@ -105,7 +107,9 @@ function CopyRow({ text }: { text: string }) {
   return <span className="copy-row"><code>{text}</code><button type="button" className="copy-button" onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }); }}>{done ? "복사됨" : "복사"}</button></span>;
 }
 
-export default function HelperComposer({ project, channel, speaker, placeholder, suggestion, onProject, onLive, onSaying, onTurnEnd, offlineOk = false, send = null, onConnect, onPlan, onPath, onActive, onCost, onJo, draft = null, costNote = null, compact = false, onBehind = null }: {
+export default function HelperComposer({ project, channel, speaker, placeholder, suggestion, onProject, onLive, onSaying, onTurnEnd, offlineOk = false, send = null, onConnect, onPlan, onPath, onActive, onCost, onJo, draft = null, costNote = null, compact = false, onBehind = null, onFailed }: {
+  /** 말을 보내지 못했거나 답을 못 받았다(다시 보내는 중이면 again). 풀리면 null */
+  onFailed?: (failed: AskFailed | null) => void;
   /** '펌웨어 작업 중' 줄을 누르면 그 달그락의 채팅을 연다. 휴대폰에서 프로젝트 목록을 열지 않고도 보는 길 */
   onBehind?: (() => void) | null;
   /** 휴대폰: 입력창 아래의 연결·권한 안내를 한 줄로 접는다 */
@@ -123,7 +127,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   /** 서버가 알고 있는, 지금 답하고 있는 턴들(다른 대장간·자동 진행 포함). 어느 달그락이 실제로 일하는지 그리는 데 쓴다 */
   onActive?: (turns: Array<{ projectId: string | null; channel: string }>, more: { turns: OpenTurn[]; behind: BehindTurn[]; lanes: number }) => void;
   /** 화면의 버튼이 대신 보내는 말 (예: 조립 설명서). id가 바뀔 때 한 번 보낸다 */
-  send?: { id: string; text: string; instruction?: boolean; /** 함께 보낼 사진 (막혔어요에 붙인 사진) */ images?: Array<{ name: string; dataUrl: string }>; /** 사람이 조사 카드의 '조사하기'를 눌렀다 */ research?: boolean; /** 다시 응답 받기: 기록에 있는 마지막 내 말로 답을 다시 받는다 */ regenerate?: boolean } | null;
+  send?: { id: string; text: string; instruction?: boolean; /** 함께 보낼 사진 (막혔어요에 붙인 사진) */ images?: Array<{ name: string; dataUrl: string }>; /** 실시간 대화에서 말로 물은 것: 소리로 들을 답을 부탁한다 */ live?: boolean; /** 사람이 조사 카드의 '조사하기'를 눌렀다 */ research?: boolean; /** 다시 응답 받기: 기록에 있는 마지막 내 말로 답을 다시 받는다 */ regenerate?: boolean } | null;
   /** 잔액이 모자랄 때 "내 AI 연결하는 방법 보기"를 누르면 연다 */
   onConnect?: () => void;
   /** 잔액·한도에 닿았을 때 요금 화면을 연다 */
@@ -156,6 +160,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; usage: boolean } | null>(null);
   const [failed, setFailed] = useState<Failed | null>(null);
+  useEffect(() => { onFailed?.(failed ? { text: failed.text, line: STOPPED[failed.code]?.line ?? failed.message, again: failed.code === "spend_wait" && (failed.tries ?? 0) < 8 } : null); }, [failed]); // eslint-disable-line react-hooks/exhaustive-deps
   const [terminal, setTerminal] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -340,7 +345,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
   const canQueue = !!project && !!status?.online && status.path !== "server";
   const locked = busy && !canQueue;
   const retryTimer = useRef<number | undefined>(undefined);
-  async function submit(e: FormEvent | null, again: Failed | null = null, starter: { text: string; instruction?: boolean; regenerate?: boolean; research?: boolean; voice?: boolean; images?: Array<{ name: string; dataUrl: string }> } | null = null) {
+  async function submit(e: FormEvent | null, again: Failed | null = null, starter: { text: string; instruction?: boolean; regenerate?: boolean; research?: boolean; voice?: boolean; live?: boolean; images?: Array<{ name: string; dataUrl: string }> } | null = null) {
     e?.preventDefault();
     const message = starter ? starter.text : again ? again.text : text.trim() || (photos.length ? "이 사진을 봐주세요." : files.length || docs.length ? "이 파일을 봐주세요." : "");
     // 대장이 답하는 중에도 말할 수 있다(연결 앱). 말은 바로 대화에 적히고, 앞의 답 다음에 이어서 답한다.
@@ -349,7 +354,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     const sending = starter ? (starter.images ?? []) as typeof photos : again ? again.photos : photos;
     const sendFiles = starter ? [] : again ? again.files ?? [] : files;
     const sendDocs = starter ? [] : again ? again.docs ?? [] : docs;
-    const spoken = !!(starter?.voice || again?.voice);
+    const spoken = !!(starter?.voice || again?.voice), live = !!(starter?.live || again?.live);
     const pressed = (!!starter && !starter.regenerate && !starter.voice) || !!again?.button;
     const instruction = starter?.instruction ?? again?.instruction ?? false;
     const tooBig = attachTotalProblem([...sending, ...sendDocs]);
@@ -372,7 +377,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
     if (!line) onLive({ projectId: project?.id ?? null, turnId, user: message, text: "", step: `${speaker}에게 전하는 중`, lastAt: startedAt, startedAt, progress: emptyProgress("send") });
     try {
       const thumbs = (await Promise.all(sending.map(thumb))).filter((t): t is { name: string; dataUrl: string } => !!t);
-      const response = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project?.id ?? null, text: message, channel, ...(pressed ? { button: true } : {}), ...(chosen ? { model: chosen } : {}), ...(sending.length ? { images: sending, thumbs } : {}), ...(sendFiles.length ? { files: sendFiles } : {}), ...(sendDocs.length ? { docs: sendDocs } : {}), ...(again ? { retry: true } : {}), ...(instruction ? { instruction: true } : {}), ...(starter?.regenerate ? { regenerate: true } : {}), ...(starter?.research ? { research: true } : {}), ...(spoken ? { voice: true } : {}) }) });
+      const response = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId: project?.id ?? null, text: message, channel, ...(pressed ? { button: true } : {}), ...(chosen ? { model: chosen } : {}), ...(sending.length ? { images: sending, thumbs } : {}), ...(sendFiles.length ? { files: sendFiles } : {}), ...(sendDocs.length ? { docs: sendDocs } : {}), ...(again ? { retry: true } : {}), ...(instruction ? { instruction: true } : {}), ...(starter?.regenerate ? { regenerate: true } : {}), ...(starter?.research ? { research: true } : {}), ...(spoken || live ? { voice: true } : {}), ...(live ? { live: true } : {}) }) });
       if (response.status === 401) { giveBack(); if (typed && text.trim()) keepDraft(text); window.location.assign("/login"); return; }
       const body = await response.json();
       sendingNow.current = false;
@@ -390,7 +395,7 @@ export default function HelperComposer({ project, channel, speaker, placeholder,
       // 보내지 못한 말은 버리지 않는다. 전송 실패로 남기고 다시 보낼 수 있게 한다.
       const asked = !!starter && !instruction && !starter.regenerate && !starter.voice;
       voice.talk.current?.failTurn("답을 받지 못했어요. 화면을 봐 주세요.");
-      const failedNow: Failed = { ...(spoken ? { voice: true } : {}), ...(pressed ? { button: true } : {}), turnId, message: message2, usage: code.includes("usage"), code, text: message, photos: sending, files: sendFiles, docs: sendDocs, instruction, asked, kept: again ? !!again.kept : !starter, ...(code === "spend_wait" ? { ahead: (caught as { ahead?: number }).ahead ?? 0, tries: (again?.tries ?? 0) + 1 } : {}) };
+      const failedNow: Failed = { ...(live ? { live: true } : {}), ...(spoken ? { voice: true } : {}), ...(pressed ? { button: true } : {}), turnId, message: message2, usage: code.includes("usage"), code, text: message, photos: sending, files: sendFiles, docs: sendDocs, instruction, asked, kept: again ? !!again.kept : !starter, ...(code === "spend_wait" ? { ahead: (caught as { ahead?: number }).ahead ?? 0, tries: (again?.tries ?? 0) + 1 } : {}) };
       setFailed(failedNow);
       // 자리가 없어 못 보낸 말은 화면이 알아서 다시 보낸다(여덟 번까지). 사람이 다시 누르지 않아도 된다.
       if (code === "spend_wait" && (failedNow.tries ?? 0) < 8) {

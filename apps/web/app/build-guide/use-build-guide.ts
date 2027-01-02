@@ -6,7 +6,7 @@ import type { ConnectWay } from "../../lib/build-guide/connect-way";
 import type { LocalProject } from "../../lib/project-types";
 import type { AskInput, StuckInput } from "./current-step";
 
-export type SendAsk = (text: string, photo?: { name: string; dataUrl: string }) => boolean | void;
+export type SendAsk = (text: string, photo?: { name: string; dataUrl: string }, /** live: 실시간 대화에서 말로 물었다 */ how?: { live?: boolean }) => boolean | void;
 const LOAD_TIMEOUT_MS = 15_000;
 type Answer = { project?: LocalProject; view?: BuildView; stuck?: { firstAid: string; chief: string; stuckId: string; urgent: boolean } | null; ask?: { id: string; chief: string }; error?: string };
 type Photo = { name: string; dataUrl: string };
@@ -83,19 +83,20 @@ export function useBuildGuide(projectId: string, options: { onProject?: (project
   const names = useCallback(async (unitId: string, to?: Record<string, string>): Promise<boolean> => !!(await post(to ? { action: "places", unitId, names: to } : { action: "places_keep", unitId })).view, [post]);
   const unstuck = useCallback((stuckId: string) => { void post({ action: "unstuck", stuckId }); }, [post]);
   // 대장이 앞의 말에 답하는 중이라 못 보냈으면 버리지 않고 들고 있다가, 자리가 나면 보낸다
-  const [waiting, setWaiting] = useState<{ chief: string; photo?: Photo } | null>(null);
+  const [waiting, setWaiting] = useState<{ chief: string; photo?: Photo; how?: { live?: boolean } } | null>(null);
   const sendRef = useRef(onAsk); useEffect(() => { sendRef.current = onAsk; });
-  useEffect(() => { if (!waiting) return; const timer = setInterval(() => { if (sendRef.current?.(waiting.chief, waiting.photo) !== false) setWaiting(null); }, 1000); return () => clearInterval(timer); }, [waiting]);
-  const deliver = useCallback(async (chief: string, photo?: Photo): Promise<boolean> => {
-    if (sendRef.current) { if (sendRef.current(chief, photo) === false) setWaiting({ chief, photo }); return true; }
-    const sent = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId, text: chief, channel, ...(photo ? { images: [photo] } : {}) }) }).catch(() => null);
+  useEffect(() => { if (!waiting) return; const timer = setInterval(() => { if (sendRef.current?.(waiting.chief, waiting.photo, waiting.how) !== false) setWaiting(null); }, 1000); return () => clearInterval(timer); }, [waiting]);
+  const deliver = useCallback(async (chief: string, photo?: Photo, how?: { live?: boolean }): Promise<boolean> => {
+    if (sendRef.current) { if (sendRef.current(chief, photo, how) === false) setWaiting({ chief, photo, how }); return true; }
+    const sent = await fetch("/api/helper/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projectId, text: chief, channel, ...(photo ? { images: [photo] } : {}), ...(how?.live ? { voice: true, live: true } : {}) }) }).catch(() => null);
     if (!sent?.ok) setError("대장에게 못 보냈어요. 채팅으로 물어봐 주세요.");
     return !!sent?.ok;
   }, [projectId, channel]);
-  const ask = useCallback(async (input: AskInput): Promise<boolean> => {
+  /** 보냈으면 그 물음의 id(화면이 답을 찾는 표식), 못 보냈으면 false */
+  const ask = useCallback(async (input: AskInput): Promise<string | false> => {
     if (waiting) { setError("앞의 물음을 아직 보내는 중이에요."); return false; }
     const data = await post({ action: "ask", stepId: input.stepId, ...(input.text ? { text: input.text } : {}), hasPhoto: !!input.photo });
-    return data.ask ? deliver(data.ask.chief, input.photo) : false;
+    return data.ask && await deliver(data.ask.chief, input.photo, input.live ? { live: true } : undefined) ? data.ask.id : false;
   }, [post, deliver, waiting]);
   const stuck = useCallback(async (input: StuckInput) => {
     const data = await post({ action: "stuck", stepId: input.stepId, symptomId: input.symptomId, ...(input.text ? { text: input.text } : {}), hasPhoto: !!input.photo });
