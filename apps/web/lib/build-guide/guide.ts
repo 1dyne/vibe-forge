@@ -231,7 +231,7 @@ export function recordStep(record: BuildGuideRecord, stepId: string, status: "do
 }
 
 export type StepView = GuideStep & { status: StepStatus; record: StepRecord | null; number: number; /** 코드 올리기를 미뤄서 기다리는 단계 */ waiting?: boolean; /** 이 단계 안에서 끝낸 자리들 */ ticks?: ReturnType<typeof ticksOf>; /** 되풀이 단계: 한 대마다 어디까지 했는지 */ again?: RepeatView; /** 오늘은 여기까지 하고 나중에 이어서 할 단계 */ resting?: boolean; /** '자세히'에 접는 개발자 말 */ more?: string[]; /** 코드 올리기: 이 보드에 올린 기록이 어떤지. 목록·표·장치 고르기가 모두 이것을 읽는다 */ code?: CodeState; /** 되풀이를 여러 날에 나눴을 때, 이 날에 남은 개수 */ today?: number };
-export type SessionView = Omit<BuildSession, "stepIds"> & { steps: StepView[]; /** 남은 일의 시간(분) */ left: number; done: number; total: number; status: "done" | "now" | "later" };
+export type SessionView = Omit<BuildSession, "stepIds" | "breakReason"> & { steps: StepView[]; /** 남은 일의 시간(분) */ left: number; done: number; total: number; status: "done" | "now" | "later" };
 export type CurrentView = { step: StepView; total: number; sessionId: string; picture: string; symptoms: StuckSymptom[]; stuck: StuckReport | null; /** 이 단계에서 처음 쓰는데 없다고 답한 도구. 그 뒤 단계에서는 다시 말하지 않는다 */ missing?: string[]; next: { title: string; kind: GuideStep["kind"] } | null };
 export type BuildView =
   | { state: "blocked"; code: Exclude<Readiness, { ok: true }>["code"]; personLine: string }
@@ -260,7 +260,7 @@ export function nowText(s: GuideStep, now: { postponed: boolean; inBody: boolean
   // 코드를 올린 뒤에야 하는 단계에는 "코드를 올린 뒤에 켜져요"라고 말하지 않는다
   return now.postponed && s.later && !s.needsCode ? { ...s, ...s.later, ...(s.later.lines ? { action: s.later.lines[0] } : {}) } : s;
 }
-export function viewBuildGuide(project: P): BuildView {
+export function viewBuildGuide(project: P, why?: Map<string, string>): BuildView {
   const record = project.buildGuide ?? null;
   const readiness = checkReadiness(project, record?.guide ?? null);
   if (!readiness.ok) return { state: "blocked", code: readiness.code, personLine: readiness.personLine };
@@ -281,7 +281,7 @@ export function viewBuildGuide(project: P): BuildView {
   const current = pending[0] ?? null;
   // 몸체까지 다 하고 미룬 코드로 돌아왔다: 목표는 첫째 날의 것이 아니라 지금 남은 일이다
   const resumed = !!current && Object.entries(state.results).some(([id, r]) => isFlashId(id) && r.status === "skipped") && (isFlashId(current.id) || (current.needsCode && uploaded)) && views.some((s) => s.number > current.number && isDone(s));
-  const sessions = daysOf(project, record!, views, { isDone, resting, free: postponed && free.length ? new Set(free.map((s) => s.id)) : null, currentId: current?.id ?? null });
+  const sessions = daysOf(project, record!, views, { isDone, resting, free: postponed && free.length ? new Set(free.map((s) => s.id)) : null, currentId: current?.id ?? null }, why);
   const now = sessions.find((s) => s.status === "now") ?? null, dayOf = (s: StepView) => (s.id === current?.id ? now : null) ?? sessions.find((d) => d.steps.some((x) => x.id === s.id))!;
   // 되풀이 카드의 '오늘 N개'는 자리 목록의 오늘과 같은 수다
   if (current?.again && now) { const mine = now.steps.find((x) => x.id === current.id)?.today; if (mine != null) current.today = mine; }
@@ -306,7 +306,7 @@ export function viewBuildGuide(project: P): BuildView {
  * 차례는 실제로 하게 되는 차례다: 오늘 할 개수를 정한 되풀이의 나머지와, 미룬 코드를 기다리는 단계는 뒤에 온다.
  * 다 끝낸 날은 앞으로 모으고, 그 뒤에 남은 날을 차례대로 센다.
  */
-function daysOf(project: P, record: BuildGuideRecord, views: StepView[], now: { isDone: (s: StepView) => boolean; resting: Set<string>; /** 코드를 미뤘을 때 먼저 할 수 있는 단계 */ free: Set<string> | null; currentId: string | null }): SessionView[] {
+function daysOf(project: P, record: BuildGuideRecord, views: StepView[], now: { isDone: (s: StepView) => boolean; resting: Set<string>; /** 코드를 미뤘을 때 먼저 할 수 있는 단계 */ free: Set<string> | null; currentId: string | null }, /** 나눈 까닭을 받아 가는 곳(달그락의 글). 화면에 주는 모양에는 없다 */ why?: Map<string, string>): SessionView[] {
   const { guide, state, options } = record, plan = (s: StepView) => { const p = state.repeats?.[s.id]; return s.again && p && p.until > 0 && p.until < s.again.total ? p : null; };
   // 오늘 몇 개만 하기로 했으면, 그만큼 한 뒤에 쉬게 될 단계도 미리 뒤로 보낸다
   const planned = Object.fromEntries(views.filter((s) => plan(s) && !now.isDone(s)).map((s) => [s.id, { until: plan(s)!.until, rested: true as const }])), later = Object.keys(planned).length ? restingSteps(views, { ...state, repeats: { ...state.repeats, ...planned } }) : now.resting;
@@ -323,7 +323,7 @@ function daysOf(project: P, record: BuildGuideRecord, views: StepView[], now: { 
   const days = deriveSessions([...front, ...back, ...last], guide.print.where === "service" ? [] : guide.print.jobs, { printWhere: guide.print.where, ...(options?.sessionMinutes ? { sessionMinutes: options.sessionMinutes } : {}) });
   const byId = new Map(views.map((s) => [s.id, s]));
   const shown = days.map((day) => {
-    const { stepIds, ...rest } = day;
+    const { stepIds, breakReason, ...rest } = day; if (breakReason) why?.set(day.id, breakReason);
     const steps = stepIds.map((id): StepView => {
       const s = byId.get(id)!, part = day.parts?.[id]; if (!part || !s.again) return s;
       const left = now.isDone(s) ? 0 : Math.max(0, part.to - Math.max(part.from, s.again.made)), n = left || part.to - part.from;
@@ -331,7 +331,7 @@ function daysOf(project: P, record: BuildGuideRecord, views: StepView[], now: { 
     }), open = steps.filter((s) => !(s.today === 0 || now.isDone(s)));
     // 오늘 이미 몇 개를 했으면 날 이름도 남은 수로
     const parts = Object.fromEntries(steps.filter((s) => s.today).map((s) => [s.id, { from: 0, to: s.today! }]));
-    return { ...rest, ...(Object.keys(parts).length ? { work: workOf(steps, parts) } : {}), steps, done: steps.length - open.length, total: steps.length, left: Math.round(open.reduce((sum, s) => sum + s.minutes, 0)) };
+    return { ...rest, ...(Object.keys(parts).length ? { work: workOf(open, parts) } : {}), steps, done: steps.length - open.length, total: steps.length, left: Math.round(open.reduce((sum, s) => sum + s.minutes, 0)) };
   });
   const at = shown.find((d) => d.steps.some((s) => s.id === now.currentId && s.today !== 0));
   return [...shown.filter((d) => d.done === d.total), ...shown.filter((d) => d.done < d.total)].map((d, i) => ({ ...d, index: i + 1, title: `${i + 1}일차`, status: d.done === d.total ? "done" as const : d === at ? "now" as const : "later" as const }));
@@ -353,10 +353,10 @@ export function guideBrief(project: P): string {
   const record = project.buildGuide ?? null;
   const readiness = checkReadiness(project, record?.guide ?? null);
   if (!readiness.ok) return `만들기 가이드를 보일 수 없어요 [${readiness.code}]. 이유: ${readiness.internal}\n다음에 할 일: ${readiness.agentNext}`;
-  const view = viewBuildGuide(project);
+  const why = new Map<string, string>(), view = viewBuildGuide(project, why);
   if (view.state !== "ready") return "";
   const lines = [`만들기 가이드: 자리 ${view.sessions.length}개, 단계 ${view.steps.length}개 (${{ circuit: "회로 기록에서 서버가 만듦", assembly: "조립 가이드를 따라 만듦", housing_only: "하우징 계획에서 만듦" }[record!.guide.source]}).`];
-  for (const s of view.sessions) lines.push(`- ${s.title}${s.work ? ` ${s.work}` : ""} · ${s.where === "makerspace" ? "메이커스페이스" : "집"} · ${s.done ? `${s.left}분 남음(모두 ${s.minutes}분)` : `${s.minutes}분`} · 작업 목표: ${s.outcome.map((o) => o.text).join(", ")} · ${s.done}/${s.total}${s.breakReason ? ` · 나눈 까닭: ${s.breakReason}` : ""}`);
+  for (const s of view.sessions) lines.push(`- ${s.title}${s.work ? ` ${s.work}` : ""} · ${s.where === "makerspace" ? "메이커스페이스" : "집"} · ${s.done ? `${s.left}분 남음(모두 ${s.minutes}분)` : `${s.minutes}분`} · 작업 목표: ${s.outcome.map((o) => o.text).join(", ")} · ${s.done}/${s.total}${s.status !== "done" && why.has(s.id) ? ` · 나눈 까닭(너만 본다): ${why.get(s.id)}` : ""}`);
   lines.push(...progressLines(view));
   if (view.current) lines.push(`지금 단계 ${view.current.step.number}/${view.current.total}${whereText(view.current.step)}: ${view.current.step.title} [${view.current.step.id}] — ${view.current.step.action}${view.current.step.cuts ? ` 선: ${view.current.step.cuts.map(cutText).join(" ")}` : ""}`);
   else lines.push("모든 단계가 끝났어요.");

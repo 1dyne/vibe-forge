@@ -6,7 +6,7 @@ import type { BuildSession, GuideStep, Outcome, PrintJob, SessionPart, SessionTr
 //
 // 사람은 손으로 한 번에 하나만 한다. 프린터는 그동안 혼자 돈다. 그래서 자리마다 손 줄(hands)과
 // 기계 줄(print·wait)을 따로 두고, 출력이 끝나야 할 수 있는 단계(needs: print)는 출력 시간에 맞춘다.
-// 자리를 끊는 까닭: 시간이 찼다 / 출력이 오늘 안 끝난다 / 출력물이 와야 한다 / 접착제가 굳어야 한다.
+// 자리를 끊는 까닭(달그락만 읽는다. 사람 화면에는 보이지 않는다): 다음이 다른 일이거나 되풀이 묶음이다 / 시간이 찼다 / 출력이 오늘 안 끝난다 / 출력물이 와야 한다 / 접착제가 굳어야 한다.
 // 위험한 단계와 그 확인 사이에서는 끊지 않는다.
 //
 // 날은 권장이다. 사람은 여러 날의 것을 몰아서 할 수 있고, 한 날을 끝내면 다음 날의 일로 바로 이어진다(막지 않는다).
@@ -107,7 +107,7 @@ export function deriveSessions(input: Array<GuideStep | WorkItem>, jobs: PrintJo
     if (cur.steps.length && !guarded && !locked.has(i)) {
       if (other) close("다음은 다른 일이에요");
       // 되풀이의 뒤쪽은 다음 날이고, 첫 쪽도 통째로 들어가지 않으면 새 날에 시작한다
-      else if (s.repeat && (part.whole || cur.parts[s.id] || cur.clock + spend[i] > room || items[i + 1]?.step === s)) close(cur.parts[s.id] ? "개수로 나눴어요" : "시간이 찼어요");
+      else if (s.repeat && (part.whole || cur.parts[s.id] || cur.clock + spend[i] > room || items[i + 1]?.step === s)) close(cur.parts[s.id] ? "되풀이가 길어 개수로 나눴어요" : "다음이 되풀이 묶음이에요");
       else if (!tail && cur.clock + spend[i] > room) close("시간이 찼어요");
     }
     cur.steps.push(s);
@@ -118,7 +118,7 @@ export function deriveSessions(input: Array<GuideStep | WorkItem>, jobs: PrintJo
     if (s.kind === "print_start") { cur.printStartAt = cur.clock; printSession = drafts.length; }
     // 접착제가 굳어야 다음 일을 할 수 있다
     // 사람이 오늘 할 개수를 정했다: 그만큼 하면 그날은 거기까지다
-    if (part.whole && i < steps.length - 1) close("개수로 나눴어요");
+    if (part.whole && i < steps.length - 1) close("사람이 이번에 할 개수를 정했어요");
     if (s.kind === "wait" && s.id.includes(":dry:") && i < steps.length - 1) close("접착제가 굳어야 해요");
   });
   if (cur.steps.length) drafts.push(cur);
@@ -150,7 +150,7 @@ export function workOf(steps: GuideStep[], parts: Record<string, SessionPart> = 
   if (has((s) => !!s.role)) return has((s) => s.role === "verify" || s.role === "setup" || s.role === "login") ? (has((s) => s.role === "seat_board" || s.role === "insert_card") ? "조립과 설정" : "컴퓨터 설정") : "컴퓨터 조립";
   const wiring = has((s) => s.kind === "solder" && !s.cell) ? "납땜" : "배선", body = has((s) => BODY.has(s.kind) || s.phase === "body"), owners = [...new Map(steps.filter((s) => s.unit && s.unit.id !== "link").map((s) => [s.unit!.id, s.unit!])).values()];
   const again = steps.find((s) => s.repeat), count = again ? parts[again.id] : undefined;
-  if (again && count) return again.repeat!.battery ? "전지 잇기" : `나머지 ${count.to - count.from}개 ${flash ? "만들기" : again.kind === "solder" ? "납땜" : "배선"}`;
+  if (again && count) return again.repeat!.battery ? "전지 잇기" : has((s) => s.batch === "first") ? `첫 대와 나머지 ${count.to - count.from}개` : `나머지 ${count.to - count.from}개 ${flash ? "만들기" : again.kind === "solder" ? "납땜" : "배선"}`;
   if (owners.length === 1) {
     const u = owners[0], name = u.instance ? `${u.label.replace(/ · .*$/, "")}${u.no ? ` ${u.no}` : ""}` : u.name;
     return `${name} ${has(joins) ? (flash ? "만들기" : wiring) : flash ? "코드" : has((s) => !!s.cell) ? "전지" : body ? "조립" : "확인"}`;

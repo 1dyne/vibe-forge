@@ -5,7 +5,9 @@ import { deriveSessions } from "../apps/web/lib/build-guide/sessions";
 import { closeLinked, linkedCards } from "../apps/web/lib/build-guide/step-cards";
 import { personFindings } from "../apps/web/lib/build-guide/own-steps";
 import { personStep, seeLine, seeLines, wordHints, SEE_MORE } from "../apps/web/lib/build-guide/see-words";
-import { headings } from "../apps/web/app/build-guide/session-list";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import SessionList, { headings } from "../apps/web/app/build-guide/session-list";
 import { emptyBoard, type WorkCard } from "../apps/web/lib/board";
 import { callsFor, noticeFrom } from "../apps/web/lib/calls";
 import { firmwareRows } from "../apps/web/lib/firmware-devices";
@@ -54,6 +56,13 @@ describe("하루 나누기", () => {
       if (s.repeat) p.buildGuide!.state = tickSteps(p.buildGuide!, s.id, s.again!.units.filter((u) => !u.made).map((u) => ({ key: `${s.repeat!.battery ? "made" : "safe"}:${u.key}`, on: true })), true, now); else done(p, s.id);
       const next = view(p); if (next.current && next.today!.sessionId !== day) { days++; expect(next.sessions.find((d) => d.status === "now")!.steps.some((x) => x.id === next.current!.step.id)).toBe(true); } }
     expect(view(p).finished).toBe(true); expect(days).toBeGreaterThan(2);
+  });
+  it("날을 나눈 까닭은 사실대로 대장에게만 가고, 사람 화면에 주는 모양에는 없다", () => {
+    const p = made(); expect(view(p).sessions[0].work).toBe("첫 대와 나머지 5개"); p.buildGuide!.options = { sessionMinutes: 200 }; const json = () => JSON.stringify(viewBuildGuide(p)), TAGS = ["시간이 찼어요", "다음은 다른 일이에요", "개수로 나눴어요", "되풀이 묶음이에요", "개수를 정했어요", "breakReason"];
+    const first = () => guideBrief(p).split("\n").find((l) => l.startsWith("- 1일차"))!; expect(first()).toContain("나눈 까닭(너만 본다): 다음이 되풀이 묶음이에요"); expect(guideBrief(p)).not.toContain("시간이 찼어요");
+    for (const s of view(p).steps.filter((x) => x.batch === "first")) done(p, s.id); expect(guideBrief(p).split("\n").find((l) => l.startsWith("- 1일차"))).not.toContain("나눈 까닭"); expect(view(p).today!.work).toBe("나머지 5개 납땜");
+    for (const plan of [0, 1]) { if (plan) p.buildGuide!.state = planRepeat(p.buildGuide!, REST, plan, now); for (const t of TAGS) expect(json()).not.toContain(t); const v = view(p), html = renderToStaticMarkup(createElement(SessionList, { sessions: v.sessions, currentStepId: v.current!.step.id })); expect(html).toContain("2일차"); for (const t of TAGS) expect(html).not.toContain(t); }
+    expect(guideBrief(p)).toContain("사람이 이번에 할 개수를 정했어요"); p.buildGuide!.state.repeats = {}; p.buildGuide!.options = { sessionMinutes: 30 }; expect(guideBrief(p)).toContain("되풀이가 길어 개수로 나눴어요");
   });
   it("단계를 끝내도 날이 밀리지 않고, 날 번호는 거꾸로 가지 않는다", () => {
     const p = made(), ids = view(p).steps.map((s) => s.id); let n = 0;

@@ -233,7 +233,6 @@
 .row[data-now="true"] > span:first-child { color: var(--mint-deep); }
 .row[data-track="machine"] .rowTitle::after { content: ""; display: inline-block; width: 14px; height: 2px; margin-left: 6px; vertical-align: middle; background: repeating-linear-gradient(90deg, currentColor 0 3px, transparent 3px 5px); }
 .rowSide { font-size: 12px; font-variant-numeric: tabular-nums; display: inline-flex; gap: 4px; align-items: center; }
-.breakLine { font-size: 12px; color: var(--muted); padding: 0 14px 10px; display: flex; gap: 5px; align-items: center; }
 
 /* 보일 것이 없을 때 · 다 끝났을 때 */
 .blocked { background: var(--card); border: 1px dashed var(--line); border-radius: 14px; padding: 22px 14px; display: grid; justify-items: center; gap: 8px; color: var(--muted); text-align: center; }

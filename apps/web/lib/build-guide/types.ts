@@ -204,7 +204,7 @@ export type BuildSession = {
   /** 이 자리에 챙겨 갈 도구 */
   tools: string[];
   /** 왜 여기서 자리를 끊었는지 (안쪽 기록) */
-  breakReason?: string;
+  breakReason?: string; // 사람 화면으로 내보내지 않는다 (SessionView에는 없다)
 };
 
 export type PrintJob = {
