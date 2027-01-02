@@ -47,7 +47,7 @@ try {
   await shot("설치-파일-받기");
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "설치 파일 받기" }).click()]);
   must(download.suggestedFilename() === "dalgrak-setup.bat", "윈도우 설치 파일이 내려온다");
-  await heading("파일 열기"); await shot("파일-열기");
+  await heading("파일 열기"); must(await page.getByRole("img", { name: /보안 경고/ }).count() === 1 && await page.getByRole("img", { name: /PC 보호/ }).count() === 1, "윈도우가 묻는 두 창을 모두 보여 준다"); await shot("파일-열기");
   await page.getByRole("button", { name: "로그인 화면이 열렸어요" }).click(); await heading("연결 허용"); await shot("연결-허용");
 
   const allow = await context.newPage(); await allow.goto((await until(() => urls()[0], "연결 앱이 달그락 로그인 화면을 연다")).replace(/^https:/, new URL(base).protocol));

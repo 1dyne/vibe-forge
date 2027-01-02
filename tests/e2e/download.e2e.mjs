@@ -49,6 +49,7 @@ try {
   await page.getByRole("link", { name: "내 AI로 쓰기" }).first().click(); await page.waitForURL(`${base}/download`);
   await page.getByRole("heading", { name: "내 AI로 쓰기" }).waitFor(); await page.waitForTimeout(500);
   must(!/터미널|스크립트|PowerShell|Node|cmd|npx/i.test(await page.locator("main").innerText()), "윈도우 첫 화면에 개발자 말이 없다");
+  must(await page.getByRole("img", { name: /보안 경고/ }).isVisible() && await page.getByRole("img", { name: /PC 보호/ }).isVisible(), "윈도우가 묻는 두 창을 모두 보여 준다");
   await shot(page, "윈도우"); await shot(page, "윈도우-전체", true);
   const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "설치 파일 받기" }).click()]);
   const bat = readFileSync(await file.path(), "utf8");
