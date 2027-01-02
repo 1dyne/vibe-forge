@@ -46,7 +46,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <button type="submit">운영자로 로그인</button>
           </form>
         </details>}
-        <p className="login-links"><a href="/terms">이용약관</a> · <a href="/privacy">개인정보 처리방침</a></p>
+        <p className="login-links"><a href="/download">내 AI로 쓰기</a> · <a href="/terms">이용약관</a> · <a href="/privacy">개인정보 처리방침</a></p>
       </section>
     </main>
   );

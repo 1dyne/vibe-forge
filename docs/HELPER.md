@@ -48,7 +48,11 @@ OpenAI의 ChatGPT 요금제 사용(Sign in with ChatGPT · plan usage)은 지금
 - 연결 앱이 `home.ais`에 AI마다의 상태를 알립니다: `chatgpt`는 `ok`·`login`, `claude`는 `ok`·`login`·`missing`(Claude Code 없음)·`installing`·`failed`. 서버가 `features`에 `"ais"`를 알린 뒤부터만 옵니다(인사의 모양이 엄격해서, 모르는 칸이 있으면 인사를 통째로 거절합니다).
 - 마법사의 'AI 고르기'(`app/ai-picker.tsx`)에서 1개 이상 고르면 차례대로 `login_chatgpt`·`login_claude` 부탁을 보냅니다. Claude Code가 없으면 연결 앱이 공식 설치까지 합니다. 하나라도 연결되면 끝낼 수 있습니다. 다시 누르면 로그인 화면을 새로 엽니다.
 - 윈도우 설치 스크립트는 0.9.0부터 Claude Code를 미리 받지 않습니다. **이 화면이 먼저 배포돼 있어야 합니다.** 옛 화면의 'Claude 설치'는 설치 파일을 다시 권할 뿐이라 Claude가 깔리지 않습니다.
-- `/?setup=ai`는 마법사를 바로 엽니다(연결 앱이 달그락에 로그인한 뒤의 단추). 윈도우 바탕화면의 `달그락`은 연결 앱을 켜고 달그락 화면을 엽니다.
+- `/download`는 로그인 없이 열리는 설치 안내입니다(`app/download/`). 문구와 순서는 마법사와 같은 곳(`lib/helper-setup.ts`, `app/setup-parts.tsx`)에서 읽습니다. 설치 파일은 계정과 상관없이 모두에게 같습니다.
+- 설치한 뒤에 들어오는 주소(`app/setup-arrival.ts`). 로그인하지 않았으면 로그인을 거쳐 같은 자리로 돌아옵니다.
+  - `/?setup=ai`: 마법사를 남은 자리(허용 또는 AI 고르기)에서 바로 엽니다. 연결 앱이 달그락에 로그인한 뒤의 단추가 엽니다.
+  - `/?setup=auto`: 남은 일이 있을 때만 엽니다. 다 됐으면 그냥 대장간입니다.
+  - 윈도우 바탕화면의 `달그락`은 연결 앱을 켜고 표시 없는 첫 화면(`/`)을 엽니다(0.9.1). 연결 앱이 켜져 있는데 연결된 AI가 없으면 컴퓨터마다 한 번 'AI 고르기'를 엽니다. 로그인하지 않았으면 서버가 바로가기로 온 사람인지 알 수 없어 소개 화면이 나옵니다. 바로가기가 `/?setup=auto`를 열면 로그인으로 바로 갑니다.
 - 처음부터 끝까지 돌려 보기: `node tests/e2e/setup-wizard.e2e.mjs <서버 주소> <APP_PASSWORD> <dalgrak-helper 폴더> <화면을 둘 폴더>`.
 - 앱 아이콘: `python3 scripts/app-icons.py <dalgrak-helper 폴더>`가 두 저장소의 아이콘을 함께 만듭니다. 윈도우는 그림을 파일 이름으로 기억하므로, 그림을 또 바꾸면 `dalgrak-app.ico`의 이름도 바꿉니다.
 

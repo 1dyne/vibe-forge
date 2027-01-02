@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sessionSecretFrom, userTokenFrom, verifySession } from "./lib/session";
 import { publicUrl } from "./lib/request-security";
+import { DOWNLOAD_PATH, setupLogin } from "./lib/helper-setup";
 import { villageClosedPath } from "./lib/find/village-open";
 
-const publicPaths = new Set(["/login", "/landing", "/hi", "/find", "/join", "/terms", "/privacy", "/api/link", "/u", "/auth/verify", "/auth/reset", "/api/mcp", "/oauth/authorize", "/api/session", "/api/health", "/characters/idle.png", "/characters/thinking_1.png", "/characters/thinking_2.png", "/manifest.webmanifest", "/llms.txt", "/robots.txt", "/sitemap.xml", "/icon.png", "/apple-icon.png"]);
+const publicPaths = new Set([DOWNLOAD_PATH, "/login", "/landing", "/hi", "/find", "/join", "/terms", "/privacy", "/api/link", "/u", "/auth/verify", "/auth/reset", "/api/mcp", "/oauth/authorize", "/api/session", "/api/health", "/characters/idle.png", "/characters/thinking_1.png", "/characters/thinking_2.png", "/manifest.webmanifest", "/llms.txt", "/robots.txt", "/sitemap.xml", "/icon.png", "/apple-icon.png"]);
 // The install prompt fetches the manifest and icons before anyone logs in.
 // /api/mcp/ authenticates with the participant token in its path; /u/<token>
 // is the older dashboard link form (new links use /u#<token>).
@@ -36,7 +37,10 @@ export async function proxy(request: NextRequest) {
     return NextResponse.rewrite(url);
   }
   if (publicPaths.has(pathname) || publicPrefixes.some((prefix) => pathname.startsWith(prefix))) return NextResponse.next();
+  // 설치한 뒤에 여는 주소(/?setup=…)는 로그인하지 않았으면 소개 화면이 아니라 로그인으로 간다. 로그인하면 마법사가 이어진다.
+  const setup = pathname === "/" ? request.nextUrl.searchParams.get("setup") : null;
   if (!process.env.APP_PASSWORD || !process.env.SESSION_SECRET) {
+    if (setup) return NextResponse.redirect(publicUrl(request, setupLogin(setup)));
     if (pathname === "/") { const url = request.nextUrl.clone(); url.pathname = "/landing"; return NextResponse.rewrite(url); }
     if (request.nextUrl.pathname.startsWith("/api/")) return NextResponse.json({ error: "로그인 설정이 필요합니다." }, { status: 503 });
     return NextResponse.redirect(publicUrl(request, "/login?setup=required"));
@@ -45,6 +49,7 @@ export async function proxy(request: NextRequest) {
   const cookie = request.cookies.get("dalgeurak_session")?.value;
   const valid = userTokenFrom(cookie) !== null || sessionSecretFrom(cookie) !== null || await verifySession(cookie, process.env.SESSION_SECRET);
   if (valid) return NextResponse.next();
+  if (setup) return NextResponse.redirect(publicUrl(request, setupLogin(setup)));
   // 로그인하지 않은 사람의 대표 주소 첫 화면은 설명형 소개(무엇을 넣으면 무엇이 나오는지)다.
   if (pathname === "/") { const url = request.nextUrl.clone(); url.pathname = "/landing"; return NextResponse.rewrite(url); }
   if (request.nextUrl.pathname.startsWith("/api/")) return NextResponse.json({ error: "다시 로그인해주세요." }, { status: 401 });

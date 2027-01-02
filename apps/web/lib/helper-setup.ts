@@ -10,6 +10,13 @@
 // 그래서 마법사의 끝은 "창을 닫지 마세요"가 아니라 "이제 잊어도 돼요"다.
 
 export type SetupOs = "windows" | "mac";
+/** 브라우저가 알린 이름(navigator.platform, User-Agent)으로 가른다. 모르면 윈도우로 본다 */
+export const setupOs = (agent: string): SetupOs => (/Mac|iPhone|iPad/i.test(agent) ? "mac" : "windows");
+export const handheldAgent = (agent: string): boolean => /Android|iPhone|iPad|iPod/i.test(agent);
+
+/** 로그인 없이 열리는 설치 안내(app/download). 문구는 마법사와 같은 것을 여기서 읽는다 */
+export const DOWNLOAD_PATH = "/download";
+export const SETUP_ABOUT = "내 ChatGPT·Claude 요금제로 달그락과 대화하게 해 주는 작은 프로그램이에요. 처음 한 번만 하면 돼요.";
 
 /** 한 줄 설치: Node.js와 git이 없어도 필요한 것을 받아 켜고, 바탕화면에 바로가기를 만든다 (dalgrak-helper의 install/) */
 export const HELPER_INSTALL: Record<SetupOs, string> = {
@@ -55,6 +62,13 @@ export const SETUP_MAC_URL = "/api/helper/setup-file?os=mac";
 /** 마법사의 자리. get 받기 · run 열기 · login 달그락 로그인 · ai 쓸 AI 고르고 로그인(app/ai-picker.tsx) · done 끝 */
 export type SetupStep = "get" | "run" | "login" | "ai" | "done";
 export const SETUP_STEPS: SetupStep[] = ["get", "run", "login", "ai", "done"];
+/** 사람이 거치는 네 자리와 그 짧은 이름. 마법사와 설치 안내 화면이 같은 차례를 보인다 */
+export const SETUP_ORDER = ["get", "run", "login", "ai"] as const;
+export const SETUP_NAMES: Record<(typeof SETUP_ORDER)[number], string> = { get: "받기", run: "열기", login: "허용", ai: "AI" };
+export const SETUP_TITLES: Record<SetupOs, Record<SetupStep, string>> = {
+  windows: { get: "설치 파일 받기", run: "파일 열기", login: "연결 허용", ai: "AI 고르기", done: "준비 끝" },
+  mac: { get: "설치 줄 복사", run: "터미널에 붙여넣기", login: "연결 허용", ai: "AI 고르기", done: "준비 끝" }
+};
 
 /**
  * 서버가 본 것으로 지금 자리를 정한다. 사람이 누르지 않아도 앞으로 가고, 뒤로는 가지 않는다.
@@ -74,6 +88,28 @@ export function advance(step: SetupStep, seen: { online: boolean; linkedAt: stri
   return step;
 }
 
+// ── 설치한 뒤에 들어오는 길 ─────────────────────────────────────────────────
+// /?setup=ai    연결 앱이 달그락에 로그인한 뒤의 단추. 마법사를 남은 자리에서 바로 연다
+// /?setup=auto  "설치했어요, 달그락 열기". 남은 일이 있을 때만 마법사를 연다. 다 됐으면 그냥 대장간이다
+// /?setup=1     마법사를 처음(받기)부터 연다
+// 로그인하지 않았으면 proxy.ts가 로그인으로 보내고, 로그인하면 같은 주소로 돌아온다.
+export const SETUP_RESUME_PATH = "/?setup=auto";
+/** 로그인하고 돌아올 주소. 밖에서 온 글자를 그대로 싣지 않는다 */
+export const setupLogin = (value: string): string => `/login?next=${encodeURIComponent(`/?setup=${/^[a-z0-9]{1,12}$/.test(value) ? value : "1"}`)}`;
+export type SetupSeen = { online: boolean; linkedAt: string | null; link?: string | null; version?: string | null; ais?: AiStates | null };
+/** 이미 설치한 사람의 마법사가 열릴 자리. 달그락에 로그인한 적이 없으면 '허용', 있으면 'AI 고르기' */
+export const resumeAt = (seen: SetupSeen): SetupStep => (seen.online || seen.linkedAt ? advance("ai", seen, seen.linkedAt) : "login");
+/**
+ * 남은 일이 있는가. null은 아직 모른다(붙인 적은 있는데 지금 소식이 없다: 막 켜지는 중이거나 꺼져 있다).
+ * 연결된 AI가 하나라도 있으면 끝난 것이다.
+ */
+export function setupLeft(seen: SetupSeen): boolean | null {
+  if (seen.online && seen.ais) return seen.ais.chatgpt !== "ok" && seen.ais.claude !== "ok";
+  if (seen.link === "login") return true;
+  if (seen.online) return false;
+  return seen.linkedAt ? null : true;
+}
+
 // ── 쓸 AI 고르기 ─────────────────────────────────────────────────────────────
 export type AiKey = "chatgpt" | "claude";
 /** 그 컴퓨터의 AI마다의 상태. 연결 앱이 인사로 알린다(dalgrak-helper의 src/health.mjs·ai-login.mjs). missing = Claude Code가 없다(고르면 받는다) */
@@ -82,6 +118,7 @@ export const AI_CHOICES: Array<{ key: AiKey; name: string; plan: string }> = [
   { key: "chatgpt", name: "ChatGPT", plan: "유료 요금제 (Plus·Pro 등)" },
   { key: "claude", name: "Claude", plan: "유료 요금제 (Pro·Max 등)" }
 ];
+export const SETUP_NEEDS = AI_CHOICES.map((c) => `${c.name} ${c.plan}`).join(" 또는 ");
 /** 고른 것 가운데 지금 로그인할 것. 없으면 null */
 export const nextAi = (picked: AiKey[], ais: AiStates, skipped: AiKey[] = []): AiKey | null => picked.find((key) => ais[key] !== "ok" && !skipped.includes(key)) ?? null;
 
