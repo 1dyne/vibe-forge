@@ -11,6 +11,7 @@ import type { StepMark } from "../turn-progress";
 import { sends1hCache } from "./model";
 import { applyTrim, isReadOnlyTool, metaOf, planTrim, remainingCallsGuess, serverClearConfig, trimSettings, trimWorthIt, type ResultMeta, type TrimSettings } from "./context-trim";
 import { withCacheMark } from "./cache-mark";
+import { failedSearches, searchFactNote } from "./search-facts";
 import { NO_WEB, countSearches, mergeSources, sourcesOf, webReserveUsd, webStatus, type Source, type WebTools } from "./web-tools";
 
 // 서버에서 도는 도구 사용 고리. 모델이 도구를 부르면 커넥터와 똑같이 callTool로 실행하고,
@@ -47,7 +48,7 @@ export type TurnResult = {
   /** 모델을 한 번도 부르지 못하고 금액 때문에 멈췄을 때: 첫 호출에 필요하다고 본 금액(어림). 이때 stopped는 "budget", rounds는 0이다 */
   needUsd?: number;
   /** 이 턴에 한 웹 검색(값을 낸 것)과 읽은 링크 수 */
-  web: { searches: number; fetches: number; /** 검색 가운데 살 곳을 찾은 것 */ shop?: number };
+  web: { searches: number; fetches: number; /** 검색 가운데 살 곳을 찾은 것 */ shop?: number; /** 오류로 끝난 검색(값을 내지 않아 searches에는 없다) */ failed?: number; /** 검색 횟수를 다 썼다 */ spent?: boolean };
   /** 답이 인용했거나 직접 읽은 주소 */
   sources: Source[];
   /** 이 턴에 조수가 한 사전 조사: 보낸 횟수와 그 비용(usd·use에 이미 들어 있다), 조수가 한 검색·읽기 */
@@ -130,6 +131,9 @@ export const WRAP_NOTE = "(달그락 서버 알림: 이번 답에서 쓸 수 있
 
 export const WEB_LIMIT_NOTE = "(달그락 서버 알림: 이번 답에서 쓸 수 있는 웹 검색·링크 읽기 횟수를 다 썼어요. 더 찾지 말고 지금까지 확인한 것만으로 기록하고 답해요. 확인하지 못한 값은 지어내지 말고 확인하지 못했다고 적어요.)";
 
+/** 검색 도구가 없는 화면에서 링크 읽기를 다 썼을 때: 검색을 다 썼다고 말하지 않는다 */
+export const FETCH_ONLY_LIMIT_NOTE = "(달그락 서버 알림: 이번 답에서 쓸 수 있는 링크 읽기 횟수를 다 썼어요. 지금까지 확인한 것만으로 기록하고 답해요. 이 화면에는 웹 검색이 없어요. 검색이 막혔거나 한도에 걸렸다고 말하지 않아요.)";
+
 /** 링크 읽기만 다 썼고 검색은 남았을 때. 검색까지 그만두게 하지 않는다(살 곳을 못 찾은 채로 끝난다) */
 export const fetchLimitNote = (left: number) => `(달그락 서버 알림: 링크 읽기 횟수를 다 썼어요. 웹 검색은 ${left}번 남았어요. 남은 검색은 살 곳을 찾는 데 쓰고, 검색 결과에 보인 상품 주소와 값으로 기록해요.)`;
 /** 설계 받기: 남은 검색을 살 곳 찾기에 쓰게 한다. 치수·사양을 찾느라 검색을 다 써서 상품 링크가 하나도 없던 일이 있었다 */
@@ -203,6 +207,7 @@ export async function runToolLoop(input: {
   let sources: Source[] = [];
   let limitNoted = false, fetchNoted = false, keepNoted = false;
   let shopSearches = 0; let shopNoted = false;
+  let searchFails = 0, searchSpent = false, factNoted = false;
   const webUsed = () => ({ searches: use.webSearches ?? 0, fetches: use.webFetches ?? 0 });
   const trim = input.trim ?? trimSettings();
   const serverClear = serverClearConfig(trim);
@@ -274,7 +279,7 @@ export async function runToolLoop(input: {
   const finish = (reason: StopReason | null): TurnResult => {
     stopped = reason;
     return {
-      text: full, finalText: reason === null || reason === "max_tokens" || wrapped ? finalText : "", ...(wrapped ? { wrapped } : {}), stopped, toolCalls, use: briefs ? addUse(use, researchUse) : use, usd: round6(usd + researchUsd), sharedUsd: round6(shared + researchOperatorUsd), rounds, web: { ...webUsed(), ...(shopSearches ? { shop: shopSearches } : {}) }, sources,
+      text: full, finalText: reason === null || reason === "max_tokens" || wrapped ? finalText : "", ...(wrapped ? { wrapped } : {}), stopped, toolCalls, use: briefs ? addUse(use, researchUse) : use, usd: round6(usd + researchUsd), sharedUsd: round6(shared + researchOperatorUsd), rounds, web: { ...webUsed(), ...(shopSearches ? { shop: shopSearches } : {}), ...(searchFails ? { failed: searchFails } : {}), ...(searchSpent ? { spent: true } : {}) }, sources,
       ...(briefs ? { research: { briefs, usd: researchUsd, searches: researchUse.webSearches ?? 0, fetches: researchUse.webFetches ?? 0, use: researchUse } } : {}),
       ...(trimmed ? { trimmed } : {})
     };
@@ -292,7 +297,7 @@ export async function runToolLoop(input: {
     const blocks: Anthropic.ContentBlockParam[] = typeof last.content === "string" ? [{ type: "text", text: last.content }] : [...last.content];
     // 아직 안 돈 서버 도구 호출이 남아 있으면 뺀다: 마지막 답에는 새 검색이 필요 없고, 남긴 채 글을 붙이면 API가 거절한다(400).
     dropOpenServerCalls(messages);
-    messages[messages.length - 1] = { role: "user", content: [...blocks, { type: "text", text: WRAP_NOTE }] };
+    messages[messages.length - 1] = { role: "user", content: [...blocks, { type: "text", text: input.limits.webSoft ? `${WRAP_NOTE}\n\n${searchFactNote({ on: web.maxSearches > 0, done: webUsed().searches, failed: searchFails, spent: searchSpent })}` : WRAP_NOTE }] };
     let streamed = "";
     input.onStatus("답을 쓰는 중");
     input.onThink?.();
@@ -366,6 +371,9 @@ export async function runToolLoop(input: {
     const used = webUsed();
     const kinds = countSearches(reply.content);
     shopSearches += kinds.shop;
+    const broke = failedSearches(reply.content); searchFails += broke.length;
+    if (broke.length) console.error("web ai search failed", [...new Set(broke)].join(","));
+    if (web.maxSearches > 0 && used.searches >= web.maxSearches) searchSpent = true;
     const webTimes = input.limits.webSoft ? 2 : 1;
     const overWeb = web.tools.length > 0 && (used.searches > web.maxSearches * webTimes || used.fetches > web.maxFetches * webTimes);
     const calls = reply.content.filter((block): block is Anthropic.ToolUseBlock => block.type === "tool_use");
@@ -410,12 +418,16 @@ export async function runToolLoop(input: {
     // 살 곳의 몫만 남았는데 또 사양을 찾았으면 다시 알린다(한 번만 알렸더니 사양 검색이 몫을 다 썼다)
     const keepDue = keep > 0 && used.searches - shopSearches >= web.maxSearches - keep && (!keepNoted || kinds.spec > 0);
     const planned = keep > 0 && !shopNoted && calls.some((c, i) => c.name === "set_build_plan" && !results[i]?.is_error);
-    const say = spentWeb ? (limitNoted ? "" : WEB_LIMIT_NOTE)
+    const webSay = spentWeb ? (limitNoted ? "" : web.maxSearches > 0 ? WEB_LIMIT_NOTE : FETCH_ONLY_LIMIT_NOTE)
       : planned && shopSearches < keep ? shopNowNote(searchesLeft)
       : keepDue ? keepSearchNote(searchesLeft)
       : fetchSpent && !fetchNoted ? fetchLimitNote(searchesLeft) : "";
+    // 설계의 마지막 조각(조립 가이드)이 저장되면 검색을 실제로 몇 번 했는지 알려 준다: 끝말이 사실과 다르지 않게
+    const ending = !!input.limits.webSoft && !factNoted && calls.some((c, i) => c.name === "set_assembly_guide" && !results[i]?.is_error);
+    if (ending) factNoted = true;
+    const say = [webSay, ending ? searchFactNote({ on: web.maxSearches > 0, done: used.searches, failed: searchFails, spent: spentWeb }, searchesLeft) : ""].filter(Boolean).join("\n\n");
     if (planned) shopNoted = true;
-    if (spentWeb) limitNoted = true; else if (say) { if (say.includes("링크 읽기 횟수")) fetchNoted = true; else if (keepDue) keepNoted = true; }
+    if (spentWeb) limitNoted = true; else if (webSay) { if (webSay.includes("링크 읽기 횟수")) fetchNoted = true; else if (keepDue) keepNoted = true; }
     // 모델이 웹 도구와 달그락 도구를 함께 부르면, 웹 도구는 우리 결과를 돌려준 다음 요청에서야 돈다.
     // 그때 사용자 말에는 tool_result만 있어야 한다(글 블록이 하나라도 붙으면 400으로 턴 전체가 실패한다). 그래서 알림을 마지막 결과의 글 안에 넣는다.
     const waiting = openServerCalls(messages).size > 0;

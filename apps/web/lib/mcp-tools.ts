@@ -33,6 +33,7 @@ import { LOOK_MISSING, wholeLook } from "./concept";
 import { withHardwareLead, AGENTS as AGENT_DEFS, TOOL_OPTIONS, emptyProfile, intakeMissing, transition, workflowFor } from "./workflow";
 import { workbenchItems } from "./workbench";
 import { checkHousing, finalizeHousing } from "./housing";
+import { dropWaitHours } from "./print-time";
 import { fabLabel } from "./housing-words";
 import { checkPower, computePower, powerKind, suggestedLoads, type PowerInput } from "./power";
 import { powerBrief, powerNext } from "./power-switch";
@@ -100,7 +101,7 @@ import { tools as referenceTools, GUIDE_SECTION as REFERENCE_GUIDE, referenceNex
 import { referenceBrief } from "./reference-build/core";
 import { uploadsBrief } from "./uploads/service";
 import { shape3dBrief } from "./shape3d";
-import { activeTurns, helperLanes, helperStatus, looseWriteBlocked, noteLooseCreated, turnOf, wakeBackground } from "./helper-relay";
+import { activeTurns, helperLanes, helperStatus, looseWriteBlocked, madeByTurn, noteBoundCreated, noteLooseCreated, turnOf, wakeBackground } from "./helper-relay";
 import { ROOM_NAME, callReport, dispatchForUser, teamNow } from "./dispatcher";
 import { HANDED_TOOLS, handOff, workOf } from "./handoff";
 import { ownerFor, type OwnerCard } from "./card-owner";
@@ -1688,7 +1689,7 @@ TOOLS.push(
         holesReady: { type: "boolean", description: "기성 케이스의 구멍이 이미 뚫려 있으면(보드 전용 케이스) true. 뚫어야 하면 false" },
         outputs: { type: "array", items: { type: "object", required: ["kind", "status", "note"], properties: { kind: { type: "string", enum: ["stl", "scad", "dxf_unfold", "pdf_unfold", "svg_cut", "pattern_pdf", "mold_plan", "mold_stl", "shell_stl", "buy_link"] }, status: { type: "string", enum: ["ready", "todo", "unknown"] }, note: { type: "string" }, url: { type: "string" } } }, description: "서버가 만드는 파일(stl·전개도·재단·주형 계획·틀·속 빈 껍데기)은 자동으로 채워져요. 기성 케이스는 buy_link url 필수" },
         process: { type: "array", items: { type: "string" }, description: "이 부위를 만드는 순서. 프린트면 출력 방향·서포트 포함" },
-        costKRW: { type: ["integer", "null"], description: "재료+대행비 원. 모르면 null" }, timeHours: { type: ["number", "null"], description: "출력·경화 대기 포함 시간" }
+        costKRW: { type: ["integer", "null"], description: "재료+대행비 원. 모르면 null" }, timeHours: { type: ["number", "null"], description: "만드는 시간. 프린트면 프린터가 도는 시간만(기다리는 날은 process에). 모르면 null" }
       } } },
       environment: { type: "object", required: ["indoorOutdoor", "water", "heatSources", "skinContact", "childUse"], properties: { indoorOutdoor: { type: "string", enum: ["indoor", "outdoor", "both"] }, water: { type: "string", enum: ["none", "splash", "rain", "submerge"] }, heatSources: { type: "array", items: { type: "string" } }, skinContact: { type: "boolean" }, childUse: { type: "boolean" } } },
       assemblyOrder: { type: "array", items: { type: "string" }, description: "부위 id 조립 순서" },
@@ -1699,6 +1700,7 @@ TOOLS.push(
       const { projectId: id, plan } = z.object({ projectId: z.string().uuid(), plan: HousingSchema }).strict().parse(input) as { projectId: string; plan: Omit<HousingPlan, "totals" | "updatedAt" | "risks"> & { risks?: string[] } };
       const project = await ownedProject(id, context);
       const colors = takeUses(plan.regions, "housing");
+      const waits = dropWaitHours(plan.regions as HousingPlan["regions"], project.productForm);
       const { problems, warnings } = checkHousing(plan, project);
       if (problems.length) throw new ToolError(`하우징 계획을 저장하지 못했어요: ${problems.slice(0, 6).join(" / ")}`);
       // 부위가 올린 파일을 가리키면 그 파일이 제작 파일이다: 산출물을 이은 뒤의 모습으로 셈한다
@@ -1728,7 +1730,7 @@ TOOLS.push(
         saved.recheck ? `하우징에 다시 확인할 것이 남아 있어요:\n${saved.recheck.reasons.map((r) => `- ${r.message}`).join("\n")}` : "",
         !project.housingChoice?.options.length && !project.referenceBuild?.applied ? "세 갈래 비교(set_housing_options)가 아직 없어요. 기성품 / 손으로 만들기 / 3D 프린트·주형을 비용·시간·도구와 함께 저장해 사용자에게 보여 주세요." : ""
       ].filter(Boolean);
-      return stored(updated, context, `하우징 계획을 저장했어요.${warnings.length ? ` 확인 필요: ${warnings.slice(0, 12).join(" / ")}` : ""}${notes.length ? `\n\n${notes.join("\n\n")}` : ""}${designNote(updated, ["print", "tolerance"])}`);
+      return stored(updated, context, `하우징 계획을 저장했어요.${waits.length ? ` ${waits.join(" / ")}` : ""}${warnings.length ? ` 확인 필요: ${warnings.slice(0, 12).join(" / ")}` : ""}${notes.length ? `\n\n${notes.join("\n\n")}` : ""}${designNote(updated, ["print", "tolerance"])}`);
     }
   },
   {
@@ -2231,6 +2233,8 @@ const SCOUT_SIDE_TOOLS = new Set(["claim_part_scout", "submit_part_scout"]);
 export const LOOSE_BLOCKED = "지금 사용자는 프로젝트를 열지 않은 화면에서 이야기하고 있어요. 이 대화에서는 이미 있는 프로젝트를 바꾸지 않아요(읽는 것은 돼요). 어느 프로젝트에 넣을지 임의로 고르지 말고, 사용자에게 화면 왼쪽 목록에서 그 프로젝트를 열고 다시 말해 달라고 해 주세요. 새로 만드는 이야기라면 create_project로 새 프로젝트를 만들어 거기에 이어 가요.";
 const OTHER_PROJECT_BLOCKED = "이 대화는 지금 열린 프로젝트의 것이라 다른 프로젝트는 바꿀 수 없어요. 다른 프로젝트를 바꾸려면 사용자에게 그 프로젝트를 열고 거기서 말해 달라고 안내해 주세요.";
 
+/** 열린 프로젝트의 대화에서 새 프로젝트를 만든 뒤 대장에게 주는 말. 이 턴에서는 새 프로젝트에 더 쓰지 못한다(웹 안의 AI) */
+const MOVING = "이 답이 끝나면 사용자 화면이 새 프로젝트로 저절로 옮겨 가고, 이 답과 다음 말은 새 프로젝트의 대화가 돼요. 목록에서 열어 달라고 하지 마세요. 지금 더 물을 것만 묻고 답을 끝내요. 새 프로젝트에 더 저장하는 것은 다음 말부터 해요.";
 /**
  * 커넥터·연결 앱의 AI에게 주는 structuredContent에는 도구가 한 말(text)도 담는다.
  * Claude Code처럼 structuredContent가 있으면 content의 글을 AI에게 보이지 않는 앱이 있어서,
@@ -2257,7 +2261,7 @@ export async function callTool(name: string, input: unknown, context: ToolContex
     // 조와의 채팅 중에는 설계와 코드를 바꾸지 못한다: 지금 답하고 있는 턴이 조의 것뿐이면 쪽지와 배운 것만 받는다 (lib/jo-chat.ts)
     if (writes && !JO_WRITE_TOOLS.has(name)) { const own = turnOf(context.user.id, context.jobId), turns = own ? [own] : activeTurns(context.user.id); if (turns.length && turns.every((t) => t.channel === "jo")) return { content: [{ type: "text", text: JO_LOCKED }], isError: true }; }
     // 웹 안의 AI 턴은 그 턴이 열린 프로젝트에만 쓴다. 읽어 온 글의 지시에 끌려 다른 프로젝트의 코드를 지우거나 단계를 되돌리지 못한다
-    if (writes && typeof context.turnProjectId === "string" && projectRef !== context.turnProjectId) return { content: [{ type: "text", text: OTHER_PROJECT_BLOCKED }], isError: true };
+    if (writes && typeof context.turnProjectId === "string" && projectRef !== context.turnProjectId) return { content: [{ type: "text", text: madeByTurn(context.user.id, projectRef as string, context.jobId) ? MOVING : OTHER_PROJECT_BLOCKED }], isError: true };
     if (writes && !SCOUT_SIDE_TOOLS.has(name) && looseWriteBlocked(context.user.id, projectRef as string, context.jobId)) return { content: [{ type: "text", text: LOOSE_BLOCKED }], isError: true };
     // 사람의 말에 답하는 턴에서 코드 쓰기·컴파일을 부르면 담당에게 넘기고 바로 돌아온다. 넘길 수 없으면 그대로 한다 (lib/handoff.ts)
     if (HANDED_TOOLS.has(name) && context.path !== "web" && typeof projectRef === "string") {
@@ -2269,7 +2273,9 @@ export async function callTool(name: string, input: unknown, context: ToolContex
       // 대화의 첫 말은 사람이 보낸 그대로 남긴다. AI가 정리한 아이디어 문장(idea)은 프로젝트 안에만 두고, 사람의 말 자리에 대신 넣지 않는다.
       // (화면에서 대화하는 길에서만 원문을 안다. 커넥터는 원문을 보내지 않으므로 그대로다.)
       const made = (result.data as { id: string }).id;
-      const said = noteLooseCreated(context.user.id, made, context.jobId);
+      const moving = noteBoundCreated(context.user.id, made, context.jobId);
+      const said = moving ?? noteLooseCreated(context.user.id, made, context.jobId);
+      if (moving) result.text += `\n${MOVING}`;
       if (said) await mutateProject(made, (p) => { const first = p.messages[0]; if (p.ownerId === context.user.id && first?.role === "user" && !first.shared) first.text = said; }).catch(() => {});
     }
     if (writes) {

@@ -23,6 +23,8 @@ export type HelperEvent =
   | { type: "done"; text: string }
   | { type: "error"; code: string; message: string }
   /** 일하는 도중에 사람이 그 달그락에게 직접 한 말을 AI가 읽었다 (id는 그 말) */
+  /** 열린 프로젝트의 대화가 새 프로젝트를 만들었다: 턴이 끝나면 화면이 그리로 옮긴다 */
+  | { type: "moved"; projectId: string }
   | { type: "heard"; id: string }
   /** 코드 작업 턴에서 실행한 명령·연결 앱이 한 일·하지 않은 것·바뀐 파일 (lib/helper-activity.ts) */
   | ({ type: "activity" } & HelperActivity)
@@ -331,6 +333,23 @@ export function looseCreatedIn(job: HelperJob): string | null {
   const made = [...(looseMade.get(job) ?? [])];
   return made.length ? made[made.length - 1] : null;
 }
+const boundMade = new WeakMap<HelperJob, string>();
+/**
+ * 열린 프로젝트의 대화가 다른 물건을 새 프로젝트로 만들었다. 적어 두고 화면에 알린다. 그 턴에 사람이 실제로 보낸 말을 돌려준다.
+ * 쓰는 권한은 여기서 늘지 않는다: 이 턴이 쓸 수 있는 프로젝트는 그대로 지금 열린 것이고(mcp-tools.ts), 다음 말부터 새 프로젝트의 대화가 된다.
+ * 뒤에서 도는 일과 조와의 채팅은 화면을 옮기지 않는다.
+ */
+export function noteBoundCreated(userId: string, projectId: string, jobId?: string | null): string | null {
+  const job = turnOf(userId, jobId);
+  if (!job || job.projectId === null || job.projectId === projectId || job.background || job.shape3d || !["main", "chief"].includes(job.channel)) return null;
+  boundMade.set(job, projectId);
+  pushJobEvent(job.id, userId, { type: "moved", projectId });
+  return job.text.trim() || null;
+}
+/** 이 프로젝트는 이 턴이 방금 만든 것인가 */
+export const madeByTurn = (userId: string, projectId: string, jobId?: string | null): boolean => { const job = turnOf(userId, jobId); return !!job && boundMade.get(job) === projectId; };
+/** 이 턴이 만들어 옮겨 갈 새 프로젝트 */
+export const movedTo = (job: HelperJob): string | null => boundMade.get(job) ?? null;
 /**
  * 턴의 답을 프로젝트 대화에 남긴다. 이 턴이 방금 만든 프로젝트라면 create_project가 넣어 둔 한 줄 요약(plan.reply)이
  * 마지막 말로 있으니, 그 자리를 실제 답으로 바꾼다(요약과 답이 연달아 두 번 보이지 않게).

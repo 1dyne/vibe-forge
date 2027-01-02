@@ -17,11 +17,15 @@ if (command !== "start") {
   const to = path.resolve("apps/web/public/vendor/three");
   if (existsSync(from)) {
     mkdirSync(path.join(to, "addons"), { recursive: true });
-    for (const f of ["three.module.min.js", "three.core.min.js"]) cpSync(path.join(from, "build", f), path.join(to, f));
+    // 진짜 three.js는 three.build.min.js로 놓고, 목업이 읽는 이름에는 틀에 맞춰 주는 얇은 겉(apps/web/assets/live-kit)을 놓는다
+    const kit = path.resolve("apps/web/assets/live-kit");
+    cpSync(path.join(from, "build/three.module.min.js"), path.join(to, "three.build.min.js")); cpSync(path.join(from, "build/three.core.min.js"), path.join(to, "three.core.min.js"));
+    cpSync(path.join(kit, "three.js"), path.join(to, "three.module.min.js"));
     // 부가 기능은 통째로 놓는다(후처리·셰이더·로더 포함). 클로드가 아티팩트에서 쓰던 것을 그대로 쓸 수 있어야 한다.
     // libs의 큰 묶음(draco·basis·ammo 등, 9MB)만 빼고 작은 것(fflate·lil-gui·tween·stats)은 넣는다.
     const jsm = path.join(from, "examples/jsm");
     cpSync(jsm, path.join(to, "addons"), { recursive: true, filter: (src) => { const rel = path.relative(jsm, src); if (!rel.startsWith("libs")) return true; if (rel === "libs") return true; return !rel.slice(5).includes(path.sep) && statSync(src).isFile() && statSync(src).size < 200_000; } });
+    cpSync(path.join(jsm, "controls/OrbitControls.js"), path.join(to, "addons/controls/OrbitControls.base.js")); cpSync(path.join(kit, "OrbitControls.js"), path.join(to, "addons/controls/OrbitControls.js"));
   }
 }
 const nextBin = path.resolve("node_modules/next/dist/bin/next");

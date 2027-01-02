@@ -1,5 +1,6 @@
 import { madeByShape } from "../body/plan";
 import { regionBox } from "../housing-geom";
+import { waitNotPrint } from "../print-time";
 import { estimatePrint } from "../shape/print-estimate";
 import type { HousingRegion, LocalProject } from "../project-types";
 import { bodyFiles } from "../housing-body";
@@ -19,11 +20,14 @@ export type PrintEstimator = (region: HousingRegion, project: Pick<LocalProject,
 
 export const PRINT_METHODS: ReadonlySet<string> = new Set(["print_fdm", "print_resin", "print_flex"]);
 
+/** 하우징 계획에 적힌 출력 시간(분). 맡기고 기다리는 날까지 든 값은 쓰지 않고 크기에서 어림하게 한다(lib/print-time.ts와 같은 기준) */
+const plannedMinutes = (region: HousingRegion, form: LocalProject["productForm"]): number | null => (region.timeHours != null && region.timeHours > 0 && !waitNotPrint(region, form) ? Math.round(region.timeHours * 60) : null);
+
 /** 겉넓이 × 벽 두께로 재료 부피를 어림하고, 시간당 15cm³로 본다. 준비 10분을 더한다. 추정기가 들어오기 전의 임시 값이다 */
 export const stubEstimator: PrintEstimator = (region, project) => {
   const box = regionBox(region, project.productForm);
   const sizeMm = box ? ([0, 1, 2].map((k) => Math.round(box.max[k] - box.min[k])) as [number, number, number]) : null;
-  if (region.timeHours != null && region.timeHours > 0) return { minutes: Math.round(region.timeHours * 60), sizeMm, basis: "housing_time" };
+  const planned = plannedMinutes(region, project.productForm); if (planned) return { minutes: planned, sizeMm, basis: "housing_time" };
   if (!sizeMm) return { minutes: null, sizeMm: null, basis: "unknown" };
   const [x, y, z] = sizeMm;
   const areaMm2 = 2 * (x * y + x * z + y * z);
@@ -38,7 +42,7 @@ export const shapeEstimator: PrintEstimator = (region, project) => {
   if (!box) return null;
   const size = [0, 1, 2].map((k) => box.max[k] - box.min[k]) as [number, number, number];
   const sizeMm = size.map((v) => Math.round(v)) as [number, number, number];
-  if (region.timeHours != null && region.timeHours > 0) return { minutes: Math.round(region.timeHours * 60), sizeMm, basis: "housing_time" };
+  const planned = plannedMinutes(region, project.productForm); if (planned) return { minutes: planned, sizeMm, basis: "housing_time" };
   const [x, y, z] = size;
   if (!(x > 0 && y > 0 && z > 0)) return null;
   const wall = Math.max(0.8, region.material.thicknessMm ?? 2);

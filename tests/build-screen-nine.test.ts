@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { editSteps, ensureBuildGuide, guideBrief, planRepeat, recordStep, serverSteps, tickSteps, viewBuildGuide, type BuildView, type EditInput } from "../apps/web/lib/build-guide";
 import { deriveSessions } from "../apps/web/lib/build-guide/sessions";
+import { demoBandProject } from "../apps/web/lib/build-guide/demo";
+import { stubEstimator } from "../apps/web/lib/build-guide/print-estimate";
 import { closeLinked, linkedCards } from "../apps/web/lib/build-guide/step-cards";
 import { personFindings } from "../apps/web/lib/build-guide/own-steps";
 import { personStep, seeLine, seeLines, wordHints, SEE_MORE } from "../apps/web/lib/build-guide/see-words";
@@ -71,6 +73,20 @@ describe("하루 나누기", () => {
   it("장치가 하나인 설계는 예전처럼 시간으로만 나눈다", () => {
     const step = (id: string, minutes: number) => ({ id, kind: "wire", track: "hands", title: id, action: id, parts: [], connections: [], tools: [], safety: [], where: "any", joints: 0, origin: "circuit", doneLook: "", mistake: "", minutes }) as never;
     const d = deriveSessions([step("a", 60), step("b", 50), step("c", 50)], [], { printWhere: "none" }); expect(d.map((x) => x.stepIds)).toEqual([["a", "b"], ["c"]]); expect(d[0].breakReason).toBe("시간이 찼어요");
+  });
+});
+
+describe("출력 시간", () => {
+  const jobs = (timeHours: number | null) => { const p = demoBandProject({ timeHours }); ensureBuildGuide(p, now); return { p, jobs: p.buildGuide!.guide.print.jobs, total: p.buildGuide!.guide.print.totalMinutes }; };
+  it("맡기고 기다리는 날이 든 값은 쓰지 않고 크기에서 어림한다. 그럴듯한 값은 그대로 쓴다", () => {
+    const wait = jobs(72), none = jobs(null), fine = jobs(1.5);
+    expect(wait.jobs.map((j) => [j.minutes, j.basis])).toEqual(none.jobs.map((j) => [j.minutes, j.basis])); expect(wait.total).toBeLessThan(24 * 60); expect(JSON.stringify(viewBuildGuide(wait.p))).not.toContain("72시간");
+    expect(fine.jobs.every((j) => j.minutes === 90 && j.basis === "housing_time")).toBe(true);
+    expect(stubEstimator(wait.p.housing!.regions[0], wait.p)!.basis).toBe("rough"); expect(wait.p.housing!.regions[0].timeHours).toBe(72);
+  });
+  it("예전 가이드에 남은 시간도 다시 열 때 고쳐지고, 끝낸 기록은 남는다", () => {
+    const { p } = jobs(72); done(p, "prepare"); p.buildGuide!.guide.basis = "옛 지문"; p.buildGuide!.guide.print.totalMinutes = 8640; ensureBuildGuide(p, now);
+    expect(p.buildGuide!.guide.print.totalMinutes).toBeLessThan(24 * 60); expect(p.buildGuide!.state.results.prepare.status).toBe("done");
   });
 });
 

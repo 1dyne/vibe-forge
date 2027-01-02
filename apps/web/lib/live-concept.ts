@@ -40,7 +40,8 @@ const ERROR_CATCHER = `<script>(function(){window.addEventListener('resize',func
 /** 격리된 틀에 넣을 문서. origin은 이 사이트의 주소(three.js를 읽을 곳) */
 export function liveDocument(input: string, origin: string): string {
   const kit = `${origin}${KIT}`;
-  const html = localizeThree(input, origin);
+  // 휴대폰에는 마우스가 없다: "마우스로 끌어"는 "끌어"로 보인다
+  const html = localizeThree(input, origin).replace(/마우스로\s+(?=끌|드래그)/g, "");
   const csp = `default-src 'none'; script-src 'unsafe-inline' ${kit}; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'`;
   const importMap = /<script[^>]+type\s*=\s*["']importmap["']/i.test(html) ? "" : `<script type="importmap">${JSON.stringify({ imports: { three: `${kit}three.module.min.js`, "three/addons/": `${kit}addons/`, "three/examples/jsm/": `${kit}addons/` } })}</script>`;
   // 정책은 달그락의 코드보다 먼저 와야 한다. 받은 문서에서 <head>를 찾아 끼워 넣지 않는다:

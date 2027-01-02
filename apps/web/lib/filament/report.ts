@@ -9,7 +9,7 @@ import { filamentTitle, filamentsOf, hasPrinted, materialFacts, NEUTRAL, NO_FILA
 
 // 색(필라멘트)마다의 출력 정보: 시간·무게·판, 어울리지 않는 배정, 예약 시간에 들어가는지. 계산만 한다(화면과 서버가 같이 읽는다).
 
-type P = Pick<LocalProject, "filaments" | "workflow" | "bodyDesign" | "housing" | "buildPlan">;
+type P = Pick<LocalProject, "productForm" | "filaments" | "workflow" | "bodyDesign" | "housing" | "buildPlan">;
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
 /** 정한 필라멘트로 무게와 시간을 다시 낸다. 정하지 않은 조각은 그대로(PLA) */
@@ -108,7 +108,7 @@ export function filamentReport(project: P, facts: PrintFact[], ownBed: Vec3 | nu
   }).sort((a, b) => Number(a.key === "none") - Number(b.key === "none"));
   const all = groups.flatMap((g) => g.pieces);
   return {
-    groups, pieceCount: all.reduce((n, p) => n + p.count, 0), swaps: Math.max(0, groups.length - 1), grams: sum(all, (p) => p.grams), minutes: sum(all, (p) => p.minutes), fast: !!now.fast, planned: !project.bodyDesign && plannedPrintHours(project.housing) != null, bed, slotMinutes: slot,
+    groups, pieceCount: all.reduce((n, p) => n + p.count, 0), swaps: Math.max(0, groups.length - 1), grams: sum(all, (p) => p.grams), minutes: sum(all, (p) => p.minutes), fast: !!now.fast, planned: !project.bodyDesign && plannedPrintHours(project.housing, project.productForm) != null, bed, slotMinutes: slot,
     visits: slot && groups.length ? splitVisits(groups, slot) : [], findings: findingsOf(project, groups), guessed: [...new Set(groups.flatMap((g) => (g.filament && !materialFacts(g.filament.material) ? [g.filament.material || g.title] : [])))]
   };
 }

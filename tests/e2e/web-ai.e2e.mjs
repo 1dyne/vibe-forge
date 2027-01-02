@@ -1,8 +1,9 @@
 // 웹 안의 AI 화면 흐름 (APP_MODE=mock: 유료 호출 없이 가짜 모델이 답한다).
-// 1. 온보딩에서 온 아이디어 프로젝트 → "내 조립 설명서 받기" 버튼 → 답이 흘러오고 형태·설계도·회로·하우징·조립 가이드가 찬다
-// 2. 입력칸 아래에 "달그락 AI · 잔액" 표시
+// 1. 온보딩에서 온 아이디어 프로젝트 → 대장이 아이디어를 정리한다 → '설계 받기' → 형태·설계도·회로·하우징·조립 가이드가 찬다
+//    (예전의 "내 조립 설명서를 받아 볼까요?" 카드는 대장간 화면에서 없어졌다. 지금은 이 단추 하나로 시작한다)
+// 2. 대화 아래의 연습 모드 표시
 // 3. 내 계정 → AI 연결: 쓰는 길과 잔액 줄
-// 4. 잔액이 0일 때: 턴을 시작하지 않고 쉬운 말로 두 길을 알린다
+// 4. 잔액이 0일 때: 턴을 시작하지 않고 한 줄과 갈 곳을 보인다. 쓴 말은 입력칸에 남는다
 // 5. /admin: 전체 지출과 잔액 더하기
 // 데스크톱(1280px)과 휴대폰(390px)에서 캡처한다.
 //
@@ -53,28 +54,31 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 860 }], ["mo
   const user = await participant(`웹 AI ${label}`);
   const page = await pageFor(user, viewport);
   await page.goto(`${base}/?p=${user.projectId}`);
-  await page.getByText("내 조립 설명서를 받아 볼까요?").waitFor({ timeout: 60_000 });
-  await page.getByText("달그락 AI · 연습 모드").first().waitFor({ timeout: 20_000 });
-  await page.screenshot({ path: `${shots}/${label}-1-instruction-card.png` });
-  must(true, `${label}: 조립 설명서 카드와 잔액 표시`);
+  // 첫 화면을 열면 온보딩의 아이디어가 대장에게 가고, 정리가 끝나면 '설계 받기'가 열린다
+  const start = page.locator('button[data-call="primary"]', { hasText: "설계 받기" });
+  await start.waitFor({ timeout: 60_000 });
+  await page.getByText("연습 모드").first().waitFor({ timeout: 20_000 });
+  await page.screenshot({ path: `${shots}/${label}-1-design-button.png` });
+  const fresh = (await (await fetch(`${base}/api/projects`, { headers: { cookie: user.cookie } })).json()).projects.find((x) => x.id === user.projectId);
+  must(fresh.scope?.analysis && !fresh.productForm && !fresh.build, `${label}: 아이디어 정리가 먼저고, 누르기 전에는 설계를 만들지 않는다`);
 
-  await page.getByRole("button", { name: "내 조립 설명서 받기 →" }).click();
-  await page.getByText("예시 조립 설명서를 채웠어요").first().waitFor({ timeout: 90_000 });
+  await start.click();
+  await page.getByText("예시 설계(재고 저울)를 넣었어요").first().waitFor({ timeout: 90_000 });
   await page.waitForTimeout(1500);
   await page.screenshot({ path: `${shots}/${label}-2-instruction-done.png` });
   const project = await (await fetch(`${base}/api/projects`, { headers: { cookie: user.cookie } })).json();
   const p = project.projects.find((x) => x.id === user.projectId);
   must(p.productForm && p.buildPlan && p.build?.blueprint && p.housing && p.assembly?.steps?.length, `${label}: 형태·설계도·회로·하우징·조립 가이드가 프로젝트에 들어감`);
   must(p.liveStatus?.plan?.length === 5 && p.liveStatus.plan.every((s) => s.status === "done"), `${label}: 진행 표시에 조립 설명서 다섯 조각이 다 됨`);
-  must(!(await page.getByText("내 조립 설명서를 받아 볼까요?").count()), `${label}: 조립 설명서를 만든 뒤에는 카드가 사라짐`);
+  must(!(await start.count()), `${label}: 설계가 나온 뒤에는 '설계 받기' 단추가 사라짐`);
 
   // 내 계정 → AI 연결
   await page.goto(`${base}/?p=${user.projectId}&open=ai`);
-  await page.getByText("쓰는 길").first().waitFor({ timeout: 30_000 });
-  await page.getByText("남은 잔액").first().waitFor();
+  await page.getByRole("heading", { name: "답하는 AI" }).waitFor({ timeout: 30_000 });
+  await page.locator(".ai-balance").getByText(/잔액/).first().waitFor();
   await page.locator(".ai-lines summary").click().catch(() => {});
   await page.screenshot({ path: `${shots}/${label}-3-account-path.png`, fullPage: false });
-  must(true, `${label}: 내 계정의 쓰는 길과 잔액 줄`);
+  must(true, `${label}: 내 계정의 답하는 AI와 잔액 줄`);
 
   // 잔액 0 → 막고 두 길 안내
   const r = await fetch(`${base}/api/admin/users/${user.id}/credit`, { method: "POST", headers: { cookie: opCookie, origin: base, "content-type": "application/json" }, body: JSON.stringify({ usd: -1, note: "e2e: 잔액 비우기" }) });
@@ -84,7 +88,9 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 860 }], ["mo
   await box.waitFor({ timeout: 30_000 });
   await box.fill("이어서 해 주세요");
   await box.press("Enter");
-  await page.getByText("충전은 곧 열려요").first().waitFor({ timeout: 20_000 });
+  await page.getByText("잔액 없음").first().waitFor({ timeout: 20_000 });
+  must(await page.getByRole("button", { name: "요금 보기" }).first().isVisible(), `${label}: 잔액이 없으면 갈 곳(요금 보기)을 준다`);
+  must((await box.inputValue()) === "이어서 해 주세요", `${label}: 보내지 못한 말은 입력칸에 남는다`);
   await page.screenshot({ path: `${shots}/${label}-4-credit-exhausted.png` });
   must(true, `${label}: 잔액 부족 안내`);
   await page.context().close();

@@ -5,8 +5,8 @@ import { randomUUID } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import { parsePdf, type DocFile } from "../attach-rules";
 import { after } from "next/server";
-import { looseCreatedIn, openServerJob, pushJobEvent, putTurnAnswer, spokenSoFar, type HelperImage, type HelperJob } from "../helper-relay";
-import { placeAnswer, saveTurn } from "../turn-save";
+import { looseCreatedIn, movedTo, openServerJob, pushJobEvent, putTurnAnswer, spokenSoFar, type HelperImage, type HelperJob } from "../helper-relay";
+import { leaveMoveNote, placeAnswer, saveTurn } from "../turn-save";
 import { getProject, mutateProject } from "../local-project-store";
 import type { AgentId, ChatChannel, ChatMessage, LocalProject } from "../project-types";
 import type { PublicUser } from "../users";
@@ -22,6 +22,7 @@ import { STOP_TEXT, emptyTurn, firstCallUsd, runToolLoop, turnLimits, type TurnR
 import { approxTokens } from "./estimate";
 import { turnEstimate } from "./turn-estimate";
 import { callTool } from "../mcp-tools";
+import type { ToolContext } from "../tool-kit";
 import { codingLimits } from "../code-space/coding-turn";
 import { isCodingTurn } from "../code-space/service";
 import { mockModelFor } from "./mock";
@@ -34,6 +35,7 @@ import { cacheTtl, sharedPrefixEstimate, systemBlocks, toolList, type Room, type
 import { mockResearchModel, researchCaps, researchEffort, researchModelId, researchReserveUsd, researchWanted, type ResearchSetup } from "./research";
 import { SpendDenied, loadTurnStats, noteSpent, recordAlert, reserve, settle, type TurnKind } from "./spend-guard";
 import { NO_WEB, clipKeepingSources, designSearches, sourcesText, webReserveUsd, webToolsFor, webToolsWanted, type WebTools } from "./web-tools";
+import { trueSearchWords } from "./search-facts";
 import { takeDocChanges } from "../design-doc";
 import { knownNote } from "../known";
 
@@ -230,6 +232,7 @@ export function turnSteps(done: Pick<TurnResult, "toolCalls" | "web">): TurnStep
   return [
     ...done.toolCalls.map((call) => ({ label: toolLabel(call.name), ok: call.ok })),
     ...(done.web.searches ? [{ label: `${toolLabel("web_search")} ${done.web.searches}번${done.web.shop ? ` · 살 곳 ${done.web.shop}번` : ""}`, ok: true }] : []),
+    ...(done.web.failed ? [{ label: `${toolLabel("web_search")} ${done.web.failed}번 안 됨`, ok: false }] : []),
     ...(done.web.fetches ? [{ label: `${toolLabel("web_fetch")} ${done.web.fetches}번`, ok: true }] : [])
   ];
 }
@@ -284,10 +287,10 @@ export async function startServerTurn(input: {
   const limits = coding ? codingLimits(turnLimits(false)) : turnLimits(situation.instruction);
   // 설계 받기는 부품마다 살 곳을 찾아야 해서 검색을 더 준다. 도구 정의(max_uses)는 그대로 두어 공용 캐시를 함께 쓰고, 턴의 몫만 늘린다.
   // 웹 횟수를 넘겨도 설계를 끊지 않는다: 1,028원을 내고 다섯 가지 중 한 가지만 받은 사람이 있었다(바깥 테스터).
+  if (situation.instruction) limits.webSoft = true;
   if (situation.instruction && chosen.web.maxSearches > 0) {
     const searches = Math.max(chosen.web.maxSearches, designSearches());
     chosen.web = { ...chosen.web, maxSearches: searches };
-    limits.webSoft = true;
     limits.keepSearches = Math.ceil(searches * 0.7);
   }
   // 웹 몫: 이 턴에서 검색·링크 읽기가 낼 수 있는 가장 큰 값을 턴 상한에 더해 잡아 둔다.
@@ -299,7 +302,7 @@ export async function startServerTurn(input: {
   const research = !coding && situation.mode !== "evaluate" ? chosen.research : undefined;
   limits.maxTotalUsd = Math.min(ownMaxUsd + (research ? researchReserveUsd(research.caps) : 0), spendable);
   // 운영자 전체 상한에는 사용자 몫의 최대에 더해, 공용 앞부분을 캐시에 새로 쓸 때 운영자가 낼 몫도 잡아 둔다(사용자의 잔액·턴 상한과는 견주지 않는다).
-  const context = { user: input.user, dashboardUrl: input.dashboardUrl, turnProjectId: input.project?.id ?? null, ...(input.researchConsent ? { researchConsent: true } : {}) };
+  const context: ToolContext = { user: input.user, dashboardUrl: input.dashboardUrl, turnProjectId: input.project?.id ?? null, ...(input.researchConsent ? { researchConsent: true } : {}) };
   const ability = { search: chosen.web.maxSearches > 0, fetch: chosen.web.maxFetches > 0 };
   const prefixEst = chosen.price.source === "mock" ? 0 : await sharedPrefixEstimate(context, ability);
   // 공용 앞부분을 다시 읽는 값도 운영자 몫이면(WEB_AI_SHARED_READS=operator, 기본) 이 턴이 부를 수 있는 호출 수만큼 그 값도 잡아 둔다.
@@ -381,6 +384,8 @@ export async function startServerTurn(input: {
   const queuedSince = turnProject?.designRun?.state === "queued" ? Date.parse(turnProject.designRun.since ?? "") : NaN;
   const queuedSec = Number.isFinite(queuedSince) ? Math.max(0, Math.min(1800, (startedAt - queuedSince) / 1000)) : 0;
   const job = openServerJob({ userId: input.user.id, projectId: input.project?.id ?? null, channel: input.channel, text: input.text, askId: input.askId });
+  // 도구 호출에 이 턴의 id를 싣는다: 여러 턴이 함께 돌 때 이 턴이 만든 프로젝트를 가려낸다(lib/helper-relay.ts movedTo)
+  context.jobId = job.id;
   // 이 턴이 쓸 수 있는 프로젝트는 지금 열린 것 하나다(프로젝트 없이 시작한 턴은 lib/helper-relay.ts의 규칙을 따른다): 위의 context
   const run = withVault(input.vault, async () => {
     let result: TurnResult | null = null;
@@ -464,8 +469,10 @@ export async function startServerTurn(input: {
       : done.stopped ? `${STOP_TEXT[done.stopped]}\n\n${NO_ANSWER_FREE} 다시 보내 주세요.` : "";
     // 답 끝에 출처(인용했거나 직접 읽은 주소)를 붙인다. 프로젝트 기록에도 같이 남아 다음 턴이 그 주소를 다시 읽을 수 있다.
     const photoNote = droppedPhotos.length ? `사진을 받지 못해서 보지 못했어요.\n${photoProblemText(droppedPhotos)}` : "";
+    // 하지 않은 검색을 막혔다거나 한도에 걸렸다고 한 말은 사실로 바꾼다 (search-facts.ts)
+    const facts = { on: ability.search, done: done.web.searches + (done.research?.searches ?? 0), failed: done.web.failed ?? 0, spent: !!done.web.spent || done.stopped === "web" };
     // 사람에게 가는 글에서 한글 없는 문단(모델의 영어 작업 메모)은 뺀다.
-    const body = personText(answered || done.stopped === "refusal" || situation.instruction ? done.text : "");
+    const body = trueSearchWords(personText(answered || done.stopped === "refusal" || situation.instruction ? done.text : ""), facts);
     let text = [body, body ? sourcesText(done.sources) : "", photoNote, note].filter(Boolean).join("\n\n");
     // 설계 받기 턴: 마지막 말은 서버가 쓴다. 무엇이 됐고 무엇이 남았는지 한 줄과 할 일 하나. 도구 사이의 메모는 넣지 않는다.
     // 무엇이 찼고 무엇이 막혔는지를 진행 표시로도 남긴다(모델이 빠뜨려도 서버가 계산한다).
@@ -483,7 +490,7 @@ export async function startServerTurn(input: {
       const end = ended as { state: ReturnType<typeof instructionState>; run: ReturnType<typeof designRunOf> } | null;
       if (end) {
         const limitNote = end.run.state !== "done" && done.stopped === "budget" && limitBound ? USER_LIMIT_TEXT[limitBound] : end.run.state !== "done" && unstarted ? unstarted : "";
-        text = [designEndText({ state: end.state, run: end.run, stopped: done.stopped, finalText: done.finalText, ...(chargeUsd > 0 ? { costText: krwText(chargeUsd) } : {}) }), limitNote, photoNote].filter(Boolean).join("\n\n");
+        text = [designEndText({ state: end.state, run: end.run, stopped: done.stopped, finalText: trueSearchWords(done.finalText, facts), ...(chargeUsd > 0 ? { costText: krwText(chargeUsd) } : {}) }), limitNote, photoNote].filter(Boolean).join("\n\n");
       }
     }
     // 단추로 시작한 코드 만들기는 화면을 닫았다 와도 든 값이 답에 남는다(설계 받기와 같다)
@@ -491,8 +498,10 @@ export async function startServerTurn(input: {
     // 이 턴에 한 일(도구 이름표와 됐는지만). 답 아래 '한 일 n가지'로 접혀 보인다. 도구에 넣은 값은 남기지 않는다.
     const steps = keepSteps(turnSteps(done));
     // 프로젝트 없이 시작한 대화가 이 턴에 프로젝트를 만들었으면, 답을 그 프로젝트에 남긴다
-    const madeHere = looseCreatedIn(job);
-    const target = job.projectId ?? madeHere;
+    // 열린 프로젝트에서 다른 물건을 새 프로젝트로 만들었으면 답도 그리로 간다(화면이 따라 옮긴다). 앞 프로젝트에는 옮겼다는 한 줄만 둔다
+    const moved = situation.instruction || done.error ? null : movedTo(job);
+    const madeHere = looseCreatedIn(job) ?? moved;
+    const target = moved ?? job.projectId ?? madeHere;
     if (text && target && !done.error) {
       await mutateProject(target, (p) => {
         if (p.ownerId !== input.user.id) return;
@@ -500,6 +509,7 @@ export async function startServerTurn(input: {
         const said: ChatMessage = { id: randomUUID(), role: "assistant", agent, channel: input.channel as ChatChannel, text, createdAt: new Date().toISOString(), ...(steps.length ? { steps } : {}), ...takeDocChanges(p) };
         if (!placeAnswer(p.messages, said, { askId: input.askId, replace: input.redoOf != null })) putTurnAnswer(p.messages, said, !!madeHere, input.redoOf);
       }).catch((error) => console.error("web ai reply not saved", error instanceof Error ? error.message : "unknown"));
+      if (moved) await leaveMoveNote(job, moved).catch(() => {});
     }
     pushJobEvent(job.id, input.user.id, { type: "usage", usd: chargeUsd, balanceUsd, stopped: done.stopped });
     // 말하다가 멈췄으면 그때까지 한 말은 남긴다. 새로 연 화면에서는 기록에 없는 글을 볼 수 없다
