@@ -1,5 +1,6 @@
 import type { LocalProject } from "../project-types";
-import { flashedAt, flashHeld, isFlashId } from "./devices";
+import { codeStateOf } from "./code-state";
+import { isFlashId } from "./devices";
 import { placesOf, shortPlaces, type Place } from "../unit-places";
 import type { StepView } from "./guide";
 import type { GuideState } from "./types";
@@ -12,7 +13,7 @@ export const BATCH_NAME: Record<BatchId, string> = { first: "먼저 하나", sol
 export const onKey = (key: string) => `on:${key}`;
 
 /** done: 했다 / todo: 남았다 / none: 이 자리에는 없는 일 */
-export type Mark = "done" | "todo" | "none";
+export type Mark = "done" | "todo" | "none" | /** 코드가 새로 나와 다시 올린다 */ "again";
 export type PlaceRow = { key: string; name: string; no?: string; solder: Mark; safety: Mark; code: Mark; on: Mark; /** 누르면 여는 단계: 남은 일 가운데 첫째, 다 했으면 마지막 */ stepId: string | null };
 export type BatchItem = { key: string; name: string; no?: string; done: boolean };
 export type BatchView = { id: BatchId; title: string; items: BatchItem[]; done: number; /** 바로 앞 묶음이 막 끝났다 */ ended?: { title: string; places: string; left: string } };
@@ -30,9 +31,9 @@ export function placeRows(project: LocalProject, views: StepView[], state: Pick<
     const mine = views.filter((v) => tagOf(v.id) === p.key && !v.repeat), cardOf = (battery: boolean) => cards.find((c) => c.repeat!.battery === battery && c.again!.units.some((u) => u.key === p.key)), unitIn = (c?: StepView) => c?.again!.units.find((u) => u.key === p.key);
     const card = cardOf(false), one = unitIn(card), cells = cardOf(true); if (!mine.length && !card) return [];
     const skipped = card?.status === "skipped", joins = mine.filter((v) => (v.kind === "solder" || v.kind === "wire") && !v.cell), tests = mine.filter((v) => v.safetyTest && !v.cell), flash = mine.filter((v) => isFlashId(v.id)), alone = mine.filter((v) => v.id.startsWith("check:together@"));
-    const solder = one ? mark([one.sold || skipped]) : mark(joins.map(past)), safety = one ? mark([one.safe || skipped]) : mark(tests.map(past)), code = mark(flash.map((v) => v.status === "done" || (flashedAt(project, v.id) && !flashHeld(project, v.id))));
+    const solder = one ? mark([one.sold || skipped]) : mark(joins.map(past)), safety = one ? mark([one.safe || skipped]) : mark(tests.map(past)), states = flash.map((v) => v.code ?? codeStateOf(project, v.id, v.status === "done")), code: Mark = !states.length ? "none" : states.every((x) => x === "done") ? "done" : states.includes("again") ? "again" : "todo";
     const listed = !!all?.turnOn!.some((x) => x.key === p.key), on: Mark = listed ? (all!.status === "done" || !!state.ticks?.[onKey(p.key)] ? "done" : "todo") : mark(alone.map(past));
-    const open = [solder === "todo" ? card ?? joins.find((v) => !past(v)) : null, safety === "todo" ? card ?? tests.find((v) => !past(v)) : null, code === "todo" ? flash.find((v) => v.status !== "done") : null, cells && !past(cells) && !unitIn(cells)!.made ? cells : mine.find((v) => v.cell && !past(v)), on === "todo" ? (listed ? all : alone[0]) : null].find(Boolean);
+    const open = [solder === "todo" ? card ?? joins.find((v) => !past(v)) : null, safety === "todo" ? card ?? tests.find((v) => !past(v)) : null, code === "todo" || code === "again" ? flash.find((v) => v.status !== "done" || v.code === "again") : null, cells && !past(cells) && !unitIn(cells)!.made ? cells : mine.find((v) => v.cell && !past(v)), on === "todo" ? (listed ? all : alone[0]) : null].find(Boolean);
     return [{ key: p.key, name: p.name, ...(p.no ? { no: p.no } : {}), solder, safety, code, on, stepId: (open ?? mine.at(-1) ?? card)?.id ?? null }];
   });
 }
@@ -56,11 +57,13 @@ export function batchView(project: LocalProject, views: StepView[], state: Pick<
   const places = placesOf(project), items = itemsOf(id, views, places, state), order = [...new Set(views.map((v) => v.batch).filter((b): b is BatchId => !!b))];
   // 막 넘어왔을 때만: 이 묶음에서 아직 아무것도 하지 않았다. 앞 묶음에서 된 것만 말한다(쉬는 것은 끝난 것이 아니다)
   const prev = order[order.indexOf(id) - 1], begun = views.some((v) => v.batch === id && (v.status === "done" || v.again?.units.some((u) => (v.repeat!.battery ? u.made : u.sold)))) || items.some((x) => x.done);
-  const was = prev && !begun ? itemsOf(prev, views, places, state).filter((x) => x.done) : [], rest = order.filter((b) => views.some((v) => v.batch === b && !past(v)));
-  return { id, title: BATCH_NAME[id], items, done: items.filter((x) => x.done).length, ...(was.length ? { ended: { title: prev === "first" ? "하나 완성" : `${BATCH_NAME[prev]} 끝`, places: shortPlaces(was.map((x) => places.find((p) => p.key === x.key)!)), left: rest.map((b) => BATCH_NAME[b]).join(" · ") } } : {}) };
+  const title = (b: BatchId) => BATCH_NAME[b], finished = (b: BatchId) => views.every((v) => v.batch !== b || past(v)), was = prev && !begun ? itemsOf(prev, views, places, state).filter((x) => x.done) : [], rest = order.filter((b) => !finished(b));
+  // 막 끝냈다고 말한 일은 남은 것에 다시 적지 않는다. 몇 개를 남기고 넘어왔으면 그 수를 적는다
+  const some = was.length && !finished(prev!) ? itemsOf(prev!, views, places, state).filter((x) => !x.done).length : 0;
+  return { id, title: BATCH_NAME[id], items, done: items.filter((x) => x.done).length, ...(was.length ? { ended: { title: prev === "first" ? "하나 완성" : some ? `${title(prev!)} ${was.length}개 끝` : `${title(prev!)} 끝`, places: shortPlaces(was.map((x) => places.find((p) => p.key === x.key)!)), left: rest.flatMap((b) => (b === prev ? (some ? [`${title(b)} ${some}개`] : []) : [title(b)])).join(" · ") } } : {}) };
 }
 /** 달그락이 읽는 한 줄씩 */
 export function placeLines(rows: PlaceRow[]): string[] {
   const word: Array<["solder" | "safety" | "code" | "on", string]> = [["solder", "납땜"], ["safety", "안전 테스트"], ["code", "코드"], ["on", "켜 보기"]];
-  return rows.map((r) => { const of = (m: Mark) => word.filter(([k]) => r[k] === m).map(([, w]) => w).join("·"), did = of("done"), left = of("todo"); return `${r.name}${r.no ? `(${r.no})` : ""}: ${[did && `끝 ${did}`, left && `남음 ${left}`].filter(Boolean).join(" / ")}`; });
+  return rows.map((r) => { const of = (m: Mark) => word.filter(([k]) => r[k] === m).map(([, w]) => w).join("·"), did = of("done"), left = [of("todo"), of("again") && "코드 다시 올리기"].filter(Boolean).join("·"); return `${r.name}${r.no ? `(${r.no})` : ""}: ${[did && `끝 ${did}`, left && `남음 ${left}`].filter(Boolean).join(" / ")}`; });
 }

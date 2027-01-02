@@ -86,6 +86,6 @@ export function sameSoldering(project: Pick<LocalProject, "build" | "productForm
 export function repeatText(step: GuideStep, state: GuideState): string[] {
   const v = repeatView(step, state); if (!v) return [];
   const cell = step.repeat!.battery;
-  return [`같은 작업 되풀이: ${v.made}/${v.total}개 끝냄${v.until < v.total ? `, 오늘은 ${v.until}개까지` : ""}. 차례: ${step.repeat!.stages.map((x) => x.title).join(" → ")}`,
+  return [`같은 작업 되풀이: ${v.made}/${v.total}개 끝냄${v.until < v.total ? `, 이번에는 ${v.until}개까지` : ""}. 차례: ${step.repeat!.stages.map((x) => x.title).join(" → ")}`,
     `한 대씩: ${v.units.map((u) => `${u.no ? `${u.label} ${u.no}` : u.label}(${u.made ? "끝" : cell ? (u.safe ? "전지 아직" : "안전 테스트 아직") : u.sold ? "납땜함, 안전 테스트 아직" : "아직"})`).join(", ")}. 안전 테스트를 하기 전에는 전지를 잇지 않는다. 번호는 화면에서 올릴 때 저절로 들어가니 파일을 고치라고 하지 않는다.`];
 }

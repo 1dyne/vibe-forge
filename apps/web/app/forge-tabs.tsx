@@ -46,6 +46,8 @@ import DeviceFirmware, { codeThere } from "./device-firmware";
 import FirmwareShelf, { FirmwareBar } from "./firmware-shelf";
 import { firmwareRows, firmwareSummary } from "../lib/firmware-devices";
 import { BoardAnswer } from "./upload-card";
+import { WordHints, type AskItem } from "./build-guide/to-check";
+import { wordHints } from "../lib/build-guide/see-words";
 import { ConceptStage, LookStage } from "./concept-view";
 import { productConcept, wholeLook } from "../lib/concept";
 import { perDevice } from "../lib/build-guide/devices";
@@ -108,6 +110,16 @@ export function AskCard({ project, busy, onBoard, only, fold }: { /** 이 카드
   // 앱 맡기기와 명세서 확인은 저마다의 칸이 있다 (app/sw-spec.tsx)
   const body = (card: (typeof cards)[number]) => <>{card.ask && <p>{card.ask}</p>}{SW_CARDS.has(card.id) ? <SwAsk project={project} cardId={card.id} busy={busy} onSend={async (act) => (await onBoard(act) as string | null | undefined) ?? null} /> : <CardPrompt card={card} busy={busy} onAnswer={(answer) => onBoard({ action: "answer", ...answer })} />}</>;
   return <>{cards.map((card) => fold?.includes(card.id) ? <details key={card.id} className="tab-card ask-card ask-fold" aria-label={card.title} data-call={`ask:${card.id}`}><summary><IconStuck size={18} /><b>{card.title}</b><IconNext size={15} /></summary>{body(card)}</details> : <section key={card.id} className="tab-card ask-card" aria-label={card.title} data-call={`ask:${card.id}`}><header><IconStuck size={18} /><b>{card.title}</b></header>{body(card)}</section>)}</>;
+}
+
+/** 만들기의 '확인할 것'에 넣는 카드들: 하나가 한 줄이고, 누르면 그 자리에서 답한다. 낯선 글씨에는 풀이를 붙인다 */
+export function askItems({ project, busy, onBoard }: { project: LocalProject; busy: boolean; onBoard: (body: Record<string, unknown>) => Promise<unknown> | void }): AskItem[] {
+  const words = (card: { title: string; ask?: string; prompt?: { kind: string; options?: Array<{ label: string; effect?: string }> } }) => [card.title, card.ask, ...(card.prompt?.options ?? []).flatMap((o) => [o.label, o.effect])].filter(Boolean).join(" ");
+  return viewBoard(boardOf(project)).cards.filter((c) => c.active && c.turn === "person").map((card) => ({ id: card.id, title: card.title, node: <details className="tab-card ask-card ask-fold" aria-label={card.title} data-call={`ask:${card.id}`}>
+    <summary><IconStuck size={18} /><b>{card.title}</b><IconNext size={15} /></summary>
+    {card.ask && <p>{card.ask}</p>}<WordHints hints={wordHints(project, words(card))} />
+    {SW_CARDS.has(card.id) ? <SwAsk project={project} cardId={card.id} busy={busy} onSend={async (act) => (await onBoard(act) as string | null | undefined) ?? null} /> : <CardPrompt card={card} busy={busy} onAnswer={(answer) => onBoard({ action: "answer", ...answer })} />}
+  </details> }));
 }
 
 // ── 상상하기 ────────────────────────────────────────────────────────────────
@@ -425,16 +437,12 @@ export function BuildSurface({ onTab, onFix, project, started, busy, making = fa
   const wiredMany = !linux && !manyDevices && firmwareRows(project).length > 1;
   const firmware = { project, busy, making, codeCost, onProject, onAsk, onJo, onDetail }, rows = noCode ? [] : firmwareRows(project, making || busy);
   return <div className="tab-surface">
-    {/* 펌웨어와 전원 물음은 한 줄에 나란히: 지금 하는 단계가 첫 화면에 남는다. 물음을 펼치면 제 줄로 내려온다 */}
-    <div className="build-top">
-      {rows.length > 0 && <FirmwareBar text={firmwareSummary(rows)} onOpen={() => onDetail("result:firmware")} />}
-      <AskCard project={project} busy={busy} onBoard={onBoard} fold={[POWER_CARD, WAY_CARD, SPEC_CARD]} />
-    </div>
     <LeftFixes project={project} onFix={onFix} />
     {fixes.length > 0 && <section className="tab-card" aria-label="고칠 것"><header><IconSwap size={18} /><b>v{release.current} 고칠 것</b><span className="count">{fixes.length}</span></header><ul className="sheet-parts">{fixes.map((i) => <li key={i.id}><span>{issueLine(i).main}{issueLine(i).sub && <small>{issueLine(i).sub}</small>}</span></li>)}</ul></section>}
     {/* 작업 목표 · 지금 단계 · 자리 목록 (app/build-guide). 가이드는 서버가 설계에서 바로 만든다 */}
     {/* 코드 올리기는 그 단계의 카드 안에 들어간다. 그 단계가 아닐 때는 목록 아래에 있다 */}
-    <BuildTab print={<ColorPrint project={project} onReload={onReload} />} project={project} projectId={project.id} revision={project.updatedAt} theme="light" onProject={onProject} onAsk={onAsk} live={live} onTalk={onTalk} onSkipAll={!qaOf(project).enabled && !isComplete(project) ? onBuilt : undefined}
+    {/* 펌웨어 줄과 '확인할 것'은 한 줄에 나란히: 지금 하는 단계가 첫 화면에 남는다. 펼치면 제 줄로 내려온다 */}
+    <BuildTab top={rows.length > 0 ? <FirmwareBar text={firmwareSummary(rows)} onOpen={() => onDetail("result:firmware")} /> : null} asks={askItems({ project, busy, onBoard })} print={<ColorPrint project={project} onReload={onReload} />} project={project} projectId={project.id} revision={project.updatedAt} theme="light" onProject={onProject} onAsk={onAsk} live={live} onTalk={onTalk} onSkipAll={!qaOf(project).enabled && !isComplete(project) ? onBuilt : undefined}
       uploadPending={uploadPending(project)} uploaded={codeUploaded(project)} codeReady={manyDevices ? (id?: string) => unitCodeReady(project, id) : code} calibrate={hasScale(project) ? <CalibrateCard projectId={project.id} /> : null}
       flash={manyDevices ? (d) => <DeviceFirmware {...firmware} device={d} /> : noCode ? null : wiredMany ? <FirmwareShelf {...firmware} /> : <DeviceFirmware {...firmware} />}
       watch={linux ? undefined : (d) => <BoardAnswer watch device={d} project={project} onProject={onProject} />} />

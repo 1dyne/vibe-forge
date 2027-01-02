@@ -181,11 +181,17 @@ export type SessionTrack = {
   finishesHere?: boolean;
 };
 
+/** from 이상 to 미만 */
+export type SessionPart = { from: number; to: number };
 export type BuildSession = {
   id: string;
   index: number;
   title: string;
   where: Exclude<Where, "any">;
+  /** 그날 하는 일: "조종기 납땜". 예전에 만든 가이드에는 없다 */
+  work?: string;
+  /** 되풀이 단계를 이 날에 몇 번째부터 몇 번째까지 하는지. 여러 날에 나눈 단계는 stepIds에 날마다 나온다 */
+  parts?: Record<string, SessionPart>;
   /** 손이 가는 시간의 합(분), 기다림 포함 */
   minutes: number;
   /** 출력이 끝나기를 기다리는 시간(분). 할 일이 먼저 끝났을 때만 */
@@ -234,7 +240,8 @@ export type BuildGuide = {
 };
 
 /** must: 하기 전에 꼭 볼 것 / look: 알아 둘 것. restore는 되돌릴 수 있는 뺀 단계의 id */
-export type GuideFinding = { code: string; level: "must" | "look"; message: string; stepId?: string; restore?: string };
+/** for: "agent"는 달그락만 읽는다(사람 화면에는 없다). title은 빠진 단계의 이름, line은 그 단계에 있던 안전 안내 */
+export type GuideFinding = { code: string; level: "must" | "look"; message: string; stepId?: string; restore?: string; for?: "agent"; title?: string; line?: string };
 
 /** 단계를 놓을 자리: 앞뒤 단계의 id를 가까운 것부터 적어 둔다. 가이드를 다시 만들어 하나가 사라져도 그다음 것을 찾아 선다 */
 export type StepAnchor = { first: "after" | "before"; after: string[]; before: string[] };

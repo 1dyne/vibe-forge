@@ -22,7 +22,10 @@ export type Call = { id: string; label: string; tab: TabId; target: CallTarget; 
 export const CALL_LABEL_MAX = 14;
 /** 대장이 물은 것에 답하라는 부름의 이름 */
 export const REPLY_CALL = "답하기";
-const short = (text: string) => { const t = text.trim().replace(/[.!?。]+$/, ""); return t.length > CALL_LABEL_MAX ? `${t.slice(0, CALL_LABEL_MAX - 1)}…` : t; };
+/** 한 줄에 다 들어가는 이름만 쓴다. 긴 제목을 …으로 자르지 않고 할 일을 말한다(제목은 목록의 아랫줄에 있다) */
+const askName = (card: { title: string; prompt?: { kind: string } }) => { const t = card.title.trim().replace(/[.!?。]+$/, ""); return t.length <= CALL_LABEL_MAX ? t : !card.prompt ? "맡긴 일" : card.prompt.kind === "request" ? "적어 줄 것" : "고를 것"; };
+/** 다른 프로젝트에서 온 알림에 붙이는 이름. 길면 이름 대신 말한다 */
+export const noticeFrom = (name: string): string => (name.trim().length <= 10 ? name.trim() : "다른 프로젝트");
 
 /** 대화에서 줄의 꾸밈(굵게, 목록 표시, 번호)을 뗀다 */
 const bare = (line: string) => line.replace(/[*#`]/g, "").replace(/^\s*>\s*/, "").replace(/^\s*(?:[-•·]|\d{1,2}[.)])\s+/, "").trim();
@@ -62,7 +65,7 @@ export function callsFor(project: LocalProject): Call[] {
   const started = workflowFor(project).phase === "workshop";
   const here = currentTab(project);
   // 1) 달그락이 넘긴 질문·부탁: 답이 있어야 달그락이 다음으로 간다
-  for (const card of viewBoard(boardOf(project)).cards.filter((c) => c.active && c.turn === "person")) out.push({ id: `ask:${card.id}`, label: short(card.title), tab: here === "try" ? "build" : here, target: "ask", cardId: card.id, ...(card.ask ? { detail: card.ask } : {}) });
+  for (const card of viewBoard(boardOf(project)).cards.filter((c) => c.active && c.turn === "person")) out.push({ id: `ask:${card.id}`, label: askName(card), tab: here === "try" ? "build" : here, target: "ask", cardId: card.id, ...(card.ask ? { detail: askName(card) === card.title.trim() ? card.ask : `${card.title} · ${card.ask}` } : {}) });
   // 2) 승인을 기다리는 수정안
   // 부르는 이름은 할 일("수정안 확인")이고, 닿는 곳은 지금 탭 맨 위의 그 카드다
   for (const p of pendingProposals(project)) out.push({ id: `proposal:${p.id}`, label: PROPOSAL_CALL, tab: here, target: "proposal", ...(p.title ? { detail: p.title } : {}) });

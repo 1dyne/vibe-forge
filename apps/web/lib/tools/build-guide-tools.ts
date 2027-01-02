@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { editSteps, effectiveSteps, ensureBuildGuide, GuideError, guideBrief, recordStep, reportStuck, resolveStuck, serverSteps, StuckError, symptomsFor, viewBuildGuide, type EditInput } from "../build-guide";
+import { closeLinked } from "../build-guide/step-cards";
 import { MAX_NETS } from "../limits";
 import { getProject, mutateProject } from "../local-project-store";
 import type { LocalProject } from "../project-types";
@@ -14,9 +15,14 @@ export const GUIDE_SECTION = `## 만들기 가이드 (get_build_guide · refine_
 만들기 화면은 '자리(하루)' 단위다. 자리마다 작업 목표(끝나면 손에 남는 것), 나란히 도는 줄(출력이 도는 동안 납땜), 한 번에 하나인 단계가 있다. 가이드는 서버가 회로 기록·하우징 계획에서 바로 만든다. 네가 만들기를 기다리지 않는다.
 - 사람이 만들기에 들어왔거나 조립·출력·납땜을 말하면 get_build_guide부터 읽는다. '지금 단계' 한 가지만 말한다. 다음 단계들을 늘어놓지 않는다.
 - 결과에 "가이드를 보일 수 없어요 [코드]"가 오면 화면이 비어 있다는 뜻이다. 적힌 '다음에 할 일'을 바로 한다. 사람에게 넘기지 않는다.
+- 날(1일차, 2일차)은 권장이다. 사람이 이어서 하면 다음 날의 일로 바로 간다. 내일 하라고 하거나 날에 맞춰 멈추게 하지 않는다.
 - 단계의 글은 사람이 한눈에 읽게 짧은 편이 좋다. 설명이 더 필요하면 lines에 한 줄씩 나눠 길게 써도 된다(refine_build_step).
 - 가이드를 네 뜻대로 고칠 수 있다(edit_build_steps): 단계를 더하고(add) 옮기고(move) 빼고(remove) 고쳐 쓰고(rewrite) 그대로 두기(keep)로 못 박는다. 단계의 종류는 자유롭게 적는다("윤활하기", "바느질"). 설계가 바뀌어 가이드를 새로 만들어도 남는다. 서버가 만든 순서가 이 물건에 맞지 않으면 참지 말고 고친다.
 - 고친 결과는 거절하지 않고 저장한 뒤 순서·안전 검사에 돌린다. "꼭 볼 것"은 사람 화면에도 보인다. 고치거나, 맞다면 왜 그런지 사람에게 말한다. 전원 넣기 전 확인과 '전원을 빼요'는 빼지 않는 것이 좋고, 빼면 사람에게 빠졌다고 보인다.
+- doneLook·mistake에는 눈에 보이거나 들리는 것만 적는다("초록 불이 세 번 깜빡여요"). 명령어·기록 줄(log=…, dump, 0x68)이 든 문장은 화면의 '자세히'로 접힌다. '펌웨어'는 '코드'라고 쓴다.
+- 같은 일을 작업 카드와 단계 둘로 시키지 않는다. 카드로도 넘겨야 하면 update_work_card의 step에 단계 id를 적는다(단계를 끝내면 카드도 끝난다).
+- 몸체 단계(kind housing·close)는 동작 확인 뒤에 온다. 닫은 뒤에 또 켜 볼 일은 네 단계로 더한다.
+- "너만 볼 것"은 사람에게 안 보인다. 네가 단계를 더하거나, 이미 된 것이면 둔다.
 - 사람이 "했어요"라고 하면 record_build_step으로 적는다. 사람이 말하지 않은 단계를 끝난 것으로 적지 않는다.
 - 사람이 대화에서 막혔다고 하면 report_stuck으로 적는다(증상은 그 단계의 선택지에서 고른다). 화면의 '막혔어요'로 온 말에는 단계 맥락이 이미 붙어 있으니 다시 묻지 않는다.
 - 열린 막힘에는 resolve_stuck으로 답한다: 한두 문장의 답, 필요하면 앞에 끼울 고치기 단계 하나(fix)나 다시 할 단계(redo). "뜨겁거나 냄새"는 전원을 뽑은 것을 확인하기 전에는 풀지 않는다.
@@ -73,7 +79,7 @@ export const tools: ToolDefinition[] = [
       const project = await ensured(projectId);
       const view = viewBuildGuide(project);
       const current = view.state === "ready" && view.current ? { ...view.current, picture: undefined, symptoms: view.current.symptoms.map((s) => ({ id: s.id, label: s.label })) } : null;
-      return { text: guideBrief(project), data: view.state === "ready" ? { state: "ready", finished: view.finished, sessions: view.sessions.map((s) => ({ id: s.id, title: s.title, where: s.where, minutes: s.minutes, outcome: s.outcome.map((o) => o.text), done: s.done, total: s.total, tracks: s.tracks.map((t) => ({ id: t.id, minutes: t.minutes, finishesHere: t.finishesHere })), steps: s.steps.map((x) => ({ id: x.id, title: x.title, kind: x.kind, status: x.status, ...(x.keep ? { keep: true } : {}) })) })), current, openStuck: view.openStuck, ...(view.findings ? { findings: view.findings } : {}) } : view };
+      return { text: guideBrief(project), data: view.state === "ready" ? { state: "ready", finished: view.finished, sessions: view.sessions.map((s) => ({ id: s.id, title: s.title, ...(s.work ? { work: s.work } : {}), where: s.where, minutes: s.minutes, left: s.left, outcome: s.outcome.map((o) => o.text), done: s.done, total: s.total, tracks: s.tracks.map((t) => ({ id: t.id, minutes: t.minutes, finishesHere: t.finishesHere })), steps: s.steps.map((x) => ({ id: x.id, title: x.title, kind: x.kind, status: x.status, ...(x.keep ? { keep: true } : {}) })) })), current, openStuck: view.openStuck, ...(view.findings ? { findings: view.findings } : {}) } : view };
     }
   },
   {
@@ -113,7 +119,7 @@ export const tools: ToolDefinition[] = [
     run: async (input, context) => guarded(async () => {
       const parsed = z.object({ projectId: z.string().uuid(), stepId: z.string().min(1).max(120), status: z.enum(["done", "skipped", "redo"]), note: z.string().max(300).optional() }).strict().parse(input);
       await kit.ownedProject(parsed.projectId, context);
-      const updated = await mutateProject(parsed.projectId, (p) => { ensureBuildGuide(p); p.buildGuide!.state = recordStep(p.buildGuide!, parsed.stepId, parsed.status, "agent", parsed.note); });
+      const updated = await mutateProject(parsed.projectId, (p) => { ensureBuildGuide(p); const before = viewBuildGuide(p); p.buildGuide!.state = recordStep(p.buildGuide!, parsed.stepId, parsed.status, "agent", parsed.note); if (parsed.status === "done" && before.state === "ready") { const step = before.steps.find((s) => s.id === parsed.stepId); if (step) closeLinked(p, before.cards ?? {}, step); } });
       return { text: guideBrief(updated) };
     })
   },

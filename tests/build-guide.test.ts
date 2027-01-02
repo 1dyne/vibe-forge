@@ -386,7 +386,7 @@ describe("만들기 가이드: 비어 있지 않게", () => {
     const project = bandProject();
     ensureBuildGuide(project);
     project.buildGuide!.state = recordStep(project.buildGuide!, "prepare", "done", "person");
-    project.buildGuide!.state.overrides = { flash: { title: "코드 넣기" } };
+    project.buildGuide!.state.overrides = { flash: { title: "코드 넣기", mistake: "케이블을 먼저 봐요." } };
     const before = project.buildGuide!.guide.basis;
     project.build!.blueprint.components = project.build!.blueprint.components.filter((c) => c.ref !== "DRV1");
     project.build!.blueprint.nets = project.build!.blueprint.nets.map((n) => ({ ...n, members: n.members.filter((m) => !m.startsWith("DRV1.")) }));
@@ -395,7 +395,9 @@ describe("만들기 가이드: 비어 있지 않게", () => {
     expect(project.buildGuide!.guide.steps.some((s) => s.id.includes("DRV1"))).toBe(false);
     const view = viewBuildGuide(project);
     expect(view.state === "ready" && view.sessions[0].steps[0]).toMatchObject({ id: "prepare", status: "done" });
-    expect(view.state === "ready" && view.sessions.flatMap((s) => s.steps).find((s) => s.id === "flash")!.title).toBe("코드 넣기");
+    expect(view.state === "ready" && view.sessions.flatMap((s) => s.steps).find((s) => s.id === "flash")!).toMatchObject({ title: "코드 올리기", mistake: "케이블을 먼저 봐요." });
+    // 같은 일의 이름은 화면에서 하나로 보이고, 달그락이 쓴 이름은 기록에 남는다
+    expect(project.buildGuide!.state.overrides!.flash.title).toBe("코드 넣기");
   });
 
   it("화면에 주는 모양: 오늘의 작업 목표, 지금 단계 하나, 그림, 증상", () => {
