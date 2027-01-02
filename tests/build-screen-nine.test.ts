@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import { editSteps, ensureBuildGuide, guideBrief, planRepeat, recordStep, serverSteps, tickSteps, viewBuildGuide, type BuildView, type EditInput } from "../apps/web/lib/build-guide";
 import { deriveSessions } from "../apps/web/lib/build-guide/sessions";
 import { demoBandProject } from "../apps/web/lib/build-guide/demo";
-import { stubEstimator } from "../apps/web/lib/build-guide/print-estimate";
+import { HousingView } from "../apps/web/app/housing-view";
+import { housingMarkdown } from "../apps/web/lib/housing";
+import { housingTimeText } from "../apps/web/lib/housing-time";
+import { minutesText, stubEstimator } from "../apps/web/lib/build-guide/print-estimate";
 import { closeLinked, linkedCards } from "../apps/web/lib/build-guide/step-cards";
 import { personFindings } from "../apps/web/lib/build-guide/own-steps";
 import { personStep, seeLine, seeLines, wordHints, SEE_MORE } from "../apps/web/lib/build-guide/see-words";
@@ -83,6 +86,13 @@ describe("출력 시간", () => {
     expect(wait.jobs.map((j) => [j.minutes, j.basis])).toEqual(none.jobs.map((j) => [j.minutes, j.basis])); expect(wait.total).toBeLessThan(24 * 60); expect(JSON.stringify(viewBuildGuide(wait.p))).not.toContain("72시간");
     expect(fine.jobs.every((j) => j.minutes === 90 && j.basis === "housing_time")).toBe(true);
     expect(stubEstimator(wait.p.housing!.regions[0], wait.p)!.basis).toBe("rough"); expect(wait.p.housing!.regions[0].timeHours).toBe(72);
+  });
+  it("하우징 상세와 내려받는 제작 계획도 같은 기준이고, 저장된 값은 그대로다", () => {
+    const at = (hours: Array<number | null>) => { const p = demoBandProject(); p.productForm = { ...p.productForm!, bodyFeel: "rigid", summary: "", answers: [], features: [], internals: [] }; p.housing!.regions.forEach((r, i) => { r.timeHours = hours[i]; }); p.housing!.totals = { costKRW: null, timeHours: hours.some((x) => x != null) ? hours.reduce<number>((n, x) => n + (x ?? 0), 0) : null, partial: hours.includes(null) }; ensureBuildGuide(p, now); const html = renderToStaticMarkup(createElement(HousingView, { project: p })), md = housingMarkdown(p); return { p, html, md, minutes: p.buildGuide!.guide.print.totalMinutes! }; };
+    const wait = at([72, 72]); for (const t of [wait.html, wait.md]) { expect(t).not.toMatch(/72시간|144시간/); expect(t).toContain("크기에서 어림"); expect(t).toContain(`약 ${minutesText(wait.minutes)}`); } expect(wait.p.housing!.regions.map((r) => r.timeHours)).toEqual([72, 72]); expect(wait.p.housing!.totals.timeHours).toBe(144);
+    const one = at([72, 1.5]); expect(one.md).not.toMatch(/72시간|73\.5시간/); expect(one.md).toContain("1.5시간"); expect(one.html).toContain(housingTimeText(one.p)); expect(housingTimeText(one.p)).toBe(`약 ${minutesText(one.minutes)}`);
+    const fine = at([1.5, 2]); for (const t of [fine.html, fine.md]) { expect(t).toContain("3.5시간"); expect(t).not.toContain("크기에서 어림"); }
+    const none = at([null, null]); expect(none.md).toContain("시간 확인 필요"); expect(none.html).toContain("시간 확인 필요");
   });
   it("예전 가이드에 남은 시간도 다시 열 때 고쳐지고, 끝낸 기록은 남는다", () => {
     const { p } = jobs(72); done(p, "prepare"); p.buildGuide!.guide.basis = "옛 지문"; p.buildGuide!.guide.print.totalMinutes = 8640; ensureBuildGuide(p, now);

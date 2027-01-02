@@ -1,3 +1,4 @@
+import { housingTimeText, regionTimeText } from "./housing-time";
 import { madeByShape, ownPiece } from "./body/plan";
 import { regionMesh, regionMeshNotes } from "./shape-mesh";
 import type { FabMethod, HousingPlan, HousingRegion, LocalProject, MakerProfile, ProductForm, ShapePart } from "./project-types";
@@ -482,7 +483,7 @@ export function housingMarkdown(project: LocalProject): string {
 ${h.summary}
 
 - 사용 환경: ${{ indoor: "실내", outdoor: "실외", both: "실내·실외" }[env.indoorOutdoor]} · 물: ${{ none: "없음", splash: "튀김", rain: "비", submerge: "잠김" }[env.water]}${env.skinContact ? " · 피부 접촉" : ""}${env.childUse ? " · 아이 사용" : ""}
-- 합계: ${h.totals.costKRW == null ? "비용 확인 필요" : `${h.totals.costKRW.toLocaleString("ko-KR")}원`} · ${h.totals.timeHours == null ? "시간 확인 필요" : `${h.totals.timeHours}시간`}${h.totals.partial ? " (일부 미정)" : ""}
+- 합계: ${h.totals.costKRW == null ? "비용 확인 필요" : `${h.totals.costKRW.toLocaleString("ko-KR")}원`} · ${housingTimeText(project)}${h.totals.partial ? " (일부 미정)" : ""}
 - 조립 순서: ${h.assemblyOrder.join(" → ")}
 
 ${h.regions.map((r) => `## ${fabIcon(r.method)} ${r.name} — ${fabLabel(r.method)}
@@ -493,7 +494,7 @@ ${r.role}. ${r.why}
 - 결합: ${r.join.map((j) => `${j.to}와 ${joinLabel(j.method)} (${j.detail})`).join(" / ") || "없음"}
 - 공차: ${r.toleranceMm ?? "확인 필요"}mm${r.access ? `\n- 여는 곳: ${purposeLabel(r.access.purpose)} — ${r.access.how}` : ""}
 - 직접 할 수 있나: ${{ yes: "예", needs_service: "대행·메이커스페이스 필요", no: "어려움", unknown: "확인 필요" }[r.feasible]}
-- 비용·시간: ${r.costKRW == null ? "확인 필요" : `${r.costKRW.toLocaleString("ko-KR")}원`} · ${r.timeHours ?? "?"}시간
+- 비용·시간: ${r.costKRW == null ? "확인 필요" : `${r.costKRW.toLocaleString("ko-KR")}원`} · ${regionTimeText(project, r) ?? "?시간"}
 
 ${r.process.map((p, i) => `${i + 1}. ${p}`).join("\n")}
 `).join("\n")}

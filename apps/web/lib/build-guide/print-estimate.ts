@@ -57,6 +57,9 @@ const key = Symbol.for("dalgeurak.printEstimator");
 export function setPrintEstimator(estimator: PrintEstimator | null) { (globalThis as Record<symbol, unknown>)[key] = estimator; }
 const current = (): PrintEstimator => ((globalThis as Record<symbol, unknown>)[key] as PrintEstimator | null | undefined) ?? shapeEstimator;
 
+/** 부위 하나의 출력 시간과 크기. 만들기 순서와 하우징 상세가 같은 값을 말한다 */
+export const estimateRegion: (...a: Parameters<PrintEstimator>) => PrintEstimate = (region, project) => current()(region, project) ?? stubEstimator(region, project) ?? { minutes: null, sizeMm: null, basis: "unknown" };
+
 /** 프린터 판 크기: 하우징 계획에 적힌 프린터 → 다니는 메이커스페이스 */
 function bedOf(project: Pick<LocalProject, "housing" | "workflow">): [number, number, number] | null {
   return project.housing?.printer?.bedMm ?? project.workflow?.profile.makerspaces?.find((m) => m.maxPrintMm)?.maxPrintMm ?? null;
@@ -72,7 +75,7 @@ export function printJobs(project: Pick<LocalProject, "productForm" | "housing" 
   // 대장이 직접 만든 조각: 만든 모양에서 잰 부피와 넓이로 시간을 낸다
   const own = (project.bodyDesign?.pieces ?? []).map((p): PrintJob => { const r = project.bodyDesign!.result.pieces.find((x) => x.id === p.id); return { regionId: p.id, name: p.name, minutes: r ? Math.max(5, Math.round(estimatePrint({ sizeMm: r.printMm, volumeMm3: r.volumeMm3, areaMm2: r.areaMm2, overhangMm3: p.print.supports ? r.overhangMm2 * 2 : 0 }).minutes.mid / 5) * 5) : null, sizeMm: r?.printMm ?? null, fitsBed: r && bed ? fits(r.printMm, bed) : null, basis: "estimator" }; });
   return [...own, ...(project.housing?.regions ?? []).filter((r) => PRINT_METHODS.has(r.method) && !r.prepared && !madeByShape(project, r)).map((region) => {
-    const estimate = current()(region, project) ?? stubEstimator(region, project) ?? { minutes: null, sizeMm: null, basis: "unknown" as const };
+    const estimate = estimateRegion(region, project);
     const files = bodyFiles(project as LocalProject, region.id)?.length ?? 1;
     return { regionId: region.id, ...(files > 1 ? { files } : {}), name: region.name, minutes: estimate.minutes, sizeMm: estimate.sizeMm, fitsBed: estimate.sizeMm && bed ? fits(estimate.sizeMm, bed) : null, basis: estimate.basis };
   })];

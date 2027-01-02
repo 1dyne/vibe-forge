@@ -1,4 +1,5 @@
 "use client";
+import { housingTimeText, regionTimeText } from "../lib/housing-time";
 import { useEffect, useState } from "react";
 import type { HousingRegion, LocalProject, ProductForm } from "../lib/project-types";
 import { printToleranceOf, solidFiles } from "../lib/housing-make";
@@ -56,7 +57,7 @@ export function HousingView({ project }: { project: LocalProject }) {
       {env.water !== "none" && <span className="pill unknown">물: {{ splash: "튀김", rain: "비", submerge: "잠김" }[env.water]}</span>}
       {env.skinContact && <span className="pill unknown">피부 접촉</span>}
       {env.childUse && <span className="pill unknown">아이 사용</span>}
-      <span>{serviceCost ? "맡기면" : "합계"} {won(h.totals.costKRW)} · {h.totals.timeHours == null ? "시간 확인 필요" : `${h.totals.timeHours}시간`}{h.totals.partial ? " (일부 미정)" : ""}</span>
+      <span>{serviceCost ? "맡기면" : "합계"} {won(h.totals.costKRW)} · {housingTimeText(project)}{h.totals.partial ? " (일부 미정)" : ""}</span>
     </p>
     {isWearable(project) && <p className="notice wearable-notice">{WEARABLE_NOTICE}</p>}
     {blocked.length > 0 && <div className="hd-gate"><strong>제작 파일은 아직 받을 수 없어요</strong><ul>{blocked.map((b, k) => <li key={k}>{b}</li>)}</ul><p>{fabricationNext(project)}</p></div>}
@@ -72,7 +73,7 @@ export function HousingView({ project }: { project: LocalProject }) {
           <dt>결합</dt><dd>{r.join.length ? r.join.map((j) => `${josa(joinTarget(project, j.to), "과와")} ${joinLabel(j.method)} (${say(j.detail)})`).join(" / ") : "없음"}</dd>
           <dt>공차</dt><dd>{r.toleranceMm == null ? "확인 필요" : `${r.toleranceMm}mm`}</dd>
           {r.access && r.access.purpose !== "none" && <><dt>여는 곳</dt><dd>{purposeLabel(r.access.purpose)} · {say(r.access.how)}</dd></>}
-          <dt>비용·시간</dt><dd>{serviceCost && r.costKRW && r.method.startsWith("print_") ? "맡기면 " : ""}{won(r.costKRW)} · {r.timeHours == null ? "?" : `${r.timeHours}시간`}</dd>
+          <dt>비용·시간</dt><dd>{serviceCost && r.costKRW && r.method.startsWith("print_") ? "맡기면 " : ""}{won(r.costKRW)} · {regionTimeText(project, r) ?? "?"}</dd>
         </dl>
         <ol>{r.process.map((p, k) => <li key={k}>{say(p)}</li>)}</ol>
         {r.method === "off_the_shelf" && holes.length > 0 && <details><summary>기성품 가공: 구멍 {holes.length}개 뚫는 순서 (서버 계산)</summary><ol>{readyMadeSteps(holes).map((x, k) => <li key={k}>{x}</li>)}</ol><p className="muted">칼·드릴을 쓸 때는 통을 바닥에 고정하고, 자르는 방향에 손을 두지 않아요. 안전 검토에 같은 항목이 있어요.</p></details>}
