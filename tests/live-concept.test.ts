@@ -56,6 +56,12 @@ describe("작동 목업 (show_concept의 html)", () => {
     expect(doc.indexOf("Content-Security-Policy")).toBeLessThan(doc.indexOf(html));
   });
 
+  it("칸이 접혀 크기가 0이 된 때의 resize는 목업보다 먼저 받아 멈춘다", () => {
+    const doc = liveDocument(html, "https://forge.example");
+    expect(doc).toContain("if(!innerWidth||!innerHeight)e.stopImmediatePropagation()");
+    expect(doc.indexOf("stopImmediatePropagation")).toBeLessThan(doc.indexOf(html));
+  });
+
   // 정책 건너뛰기(보안 위협 예측 5번): 받은 문서가 무엇이든 정책이 문서의 첫 요소다
   // 조각은 달그락이 만든 <html><head>로 감싼다. 그 껍데기를 빼면 정책이 맨 앞이다
   const body = (doc: string) => doc.replace(/^<!doctype html>(<html lang="ko"><head>)?/i, "");

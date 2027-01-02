@@ -29,6 +29,7 @@ import { linkRegionMeshes, settleMockup, settleShapes } from "./shape-mesh";
 import { expand, checkMockup, mockupBrief, type MockupSpec } from "./mockup";
 import { buildDevHandoff, projectInstructions, devProfileMissing, emptyDevProfile, normalizeDevProfile, DEV_TOOL_OPTIONS, type DevSpecInput } from "./dev-handoff";
 import type { PublicUser } from "./users";
+import { LOOK_MISSING, wholeLook } from "./concept";
 import { withHardwareLead, AGENTS as AGENT_DEFS, TOOL_OPTIONS, emptyProfile, intakeMissing, transition, workflowFor } from "./workflow";
 import { workbenchItems } from "./workbench";
 import { checkHousing, finalizeHousing } from "./housing";
@@ -168,7 +169,7 @@ const SERVER_LINES: Array<string | { own: string; web?: string }> = [
   ...TALK_RULES,
   "대화는 사용자가 쓰는 AI 쪽에서만 한다. 대화 원문을 달그락에 기록하지 않는다. 설계에 필요한 사실만 저장하고, 이름·연락처·회사명·고객 정보는 도구 입력에서 뺀다.",
   { own: "달그락 대장간: 하드웨어 경험이 없는 사람도 저전력 장치를 만들 수 있게, 아이디어를 설계도로 바꾸고 하나씩 구현하도록 돕는 제작 프로젝트 도구다. 대화와 설계는 너(사용자의 Claude)가 하고, 결과는 이 도구로 달그락 대장간에 누적 기록한다. 사용자는 웹 대시보드에서 설계도·회로·3D 목업·부품목록·할 일을 보고 승인한다." },
-  { own: "달그락 화면에서는 사람이 대장 달그락과 이야기하고, 조수인 까치 '조'가 저장된 것을 화면 옆 '설계 정리'에 바로 보여 준다. 아이디어가 움직이는 중이면 대화로 좁히고, 방향이 정해졌을 때 한 번 저장한다. 방향이 바뀌면 옛 방향의 할 일을 close_tasks로 닫는다. 모양·배치·착용 위치는 show_concept로 작업대에 3D 도형이나 그림을 바로 띄운다(아이디어 단계에도 된다. 네 쪽에서 만든 그림 파일도 이 도구로 올려야 보인다). 사람 몸(남·여)·해부 구조·로봇 부품 같은 기본 에셋은 list_assets로 찾고 get_asset으로 치수와 관절 자리를 읽어 show_concept의 assets에 이름으로 놓는다. 사용자가 '더미'·'마네킹'·'사람 모형'이라고 하면 이 기본 에셋(human/male, human/female)이다. 올릴 필요가 없으니 '외형 파일'에서 찾거나 올려 달라고 하지 않는다. 사용자가 자기 파일을 올렸다고 말한 경우에만 list_shape_uploads를 보고, 그 id로 { asset: \"upload/<id>\" }로 세운다.", web: "아이디어가 움직이는 중이면 대화로 좁히고, 방향이 정해졌을 때 한 번 저장한다. 방향이 바뀌면 옛 방향의 할 일을 close_tasks로 닫는다. 모양·배치·착용 위치는 show_concept로 작업대에 바로 띄운다(아이디어 단계에도 된다. 쓰는 법은 아래 사용 규칙의 '눈으로 보여 주기')." },
+  { own: "달그락 화면에서는 사람이 대장 달그락과 이야기하고, 조수인 까치 '조'가 저장된 것을 화면 옆 '설계 정리'에 바로 보여 준다. 아이디어가 움직이는 중이면 대화로 좁히고, 방향이 정해졌을 때 한 번 저장한다. 방향이 바뀌면 옛 방향의 할 일을 close_tasks로 닫는다. 완성품의 전체 모습과 디자인은 show_concept의 html로, 배치·착용 위치는 3D 도형이나 그림으로 작업대에 바로 띄운다(아이디어 단계에도 된다. 네 쪽에서 만든 그림 파일도 이 도구로 올려야 보인다). 사람 몸(남·여)·해부 구조·로봇 부품 같은 기본 에셋은 list_assets로 찾고 get_asset으로 치수와 관절 자리를 읽어 show_concept의 assets에 이름으로 놓는다. 사용자가 '더미'·'마네킹'·'사람 모형'이라고 하면 이 기본 에셋(human/male, human/female)이다. 올릴 필요가 없으니 '외형 파일'에서 찾거나 올려 달라고 하지 않는다. 사용자가 자기 파일을 올렸다고 말한 경우에만 list_shape_uploads를 보고, 그 id로 { asset: \"upload/<id>\" }로 세운다.", web: "아이디어가 움직이는 중이면 대화로 좁히고, 방향이 정해졌을 때 한 번 저장한다. 방향이 바뀌면 옛 방향의 할 일을 close_tasks로 닫는다. 완성품의 모습·배치·착용 위치는 show_concept로 작업대에 바로 띄운다(아이디어 단계에도 된다. 쓰는 법은 아래 사용 규칙의 '눈으로 보여 주기')." },
   { own: "처음 쓰거나 규칙이 헷갈리면 dalgeurak_guide를 먼저 호출한다. 기존 프로젝트를 이어갈 때는 get_project로 현재 단계와 다음에 할 일을 읽고 시작한다." },
   { own: "작업 중인 프로젝트를 고정한다: Claude 프로젝트 지침이나 대화에 '달그락 프로젝트 ID'가 있으면 그 ID에만 기록한다. ID를 모르면 추측하지 말고 list_projects를 보여주며 사용자에게 고르게 한다. 사용자가 요청하지 않으면 새 프로젝트를 만들지 않는다." },
   { own: "순서는 분석 → 사람이 설계 받기 → 영역별 작업이다. 아이디어를 받으면 아래 '분석 전에'의 두 가지(먼저 물을 것, 사전 조사)를 살핀 뒤 분석을 보여 준다: set_project_scope의 analysis에 전체 개발을 100으로 놓은 영역별 비율(HW-EE 전자 회로, HW-ME 기구·하우징, SW 소프트웨어, ID 디자인, 합이 100), 영역마다 들어가는 항목과 난이도 불꽃(1~5), 대장 총평(전체 난이도와 무엇이 채워지면 더 쉬워지는지)을 넣는다. 총평은 '할 수 없다'로 쓰지 않고, 난이도가 높아도 길을 막지 않는다. 사용자가 화면에서 정리된 내용을 보고 '설계 받기'를 누르면 그때부터 영역별로 나눠 작업한다. 설계 받기는 사람만 누르고, 누르기 전에는 영역별 설계 도구(set_product_form, set_build_plan, submit_circuit 등)가 거절된다. 거절되면 \"아이디어 정리를 보고 설계 받기를 눌러 주세요\"라고 안내한다." },
@@ -639,7 +640,7 @@ function summarize(project: LocalProject, context: ToolContext) {
     research: researchSummary(project),
     // 부품 조사 요청과 결과(작업 줄). lib/part-scout.ts
     partScouts: scoutSummary(project),
-    concepts: (project.concepts ?? []).map((c) => ({ id: c.id, title: c.title, kind: c.kind, note: c.note, ...(c.kind === "live" ? { htmlChars: c.html?.length ?? 0, keeps: c.keeps ?? [] } : {}), parts: c.parts?.map((x) => `${x.name}${x.anchor ? ` @${x.anchor}` : ""}`) ?? null, assets: c.assets?.map((x) => x.asset) ?? null, at: c.createdAt })),
+    concepts: (project.concepts ?? []).map((c) => ({ id: c.id, title: c.title, kind: c.kind, ...(c.shows ? { shows: c.shows } : {}), note: c.note, ...(c.kind === "live" ? { htmlChars: c.html?.length ?? 0, keeps: c.keeps ?? [] } : {}), parts: c.parts?.map((x) => `${x.name}${x.anchor ? ` @${x.anchor}` : ""}`) ?? null, assets: c.assets?.map((x) => x.asset) ?? null, at: c.createdAt })),
     // 그대로 만들기: 들여온 원작, 라이선스 표, 확인하지 못한 것, 사람이 고를 것(decisions), 원작과 달라진 곳(deviations). lib/reference-build
     referenceBuild: referenceBrief(project),
     // 사람이 올린 외형 파일과 AI가 넘긴 파일의 요약(치수·검사·이어진 부위·들어가는지). 내용과 열쇠는 내보내지 않는다. lib/uploads
@@ -1659,6 +1660,8 @@ TOOLS.push(
         misaligned.length ? `겉 기능 위치 불일치:\n${misaligned.map((m) => `- ${m}`).join("\n")}` : "",
         soft.length ? `확인할 것:\n${soft.map((f) => `- ${f.message}`).join("\n")}` : "",
         saved.internals.length ? `서버가 읽은 배치(좌우가 뒤집히지 않았는지 사용자의 설명과 견줘보세요):\n${placementReadback(saved).map((l) => `- ${l}`).join("\n")}` : "",
+        // 이 도형은 치수와 부품 자리를 보는 그림이다. 완성품의 모습은 스케치가 맡는다
+        saved.partsOnly || updated.existingDevice ? "" : wholeLook(updated.concepts) ? "겉모양이 작업대의 완성 모습과 달라졌으면 show_concept를 같은 title로 다시 불러 맞춰 주세요." : LOOK_MISSING,
         must.length ? "" : "사용자에게 대시보드에서 돌려보고 '속 보기'로 부품 자리를 확인해 달라고 하세요."
       ].filter(Boolean);
       return stored(updated, context, lines.join("\n\n") + designNote(updated, ["print", "tolerance"]));

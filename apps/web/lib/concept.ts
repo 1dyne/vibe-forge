@@ -52,7 +52,27 @@ export function productConcept(concepts: ConceptSketch[] | undefined, mockupBodi
   return mockupBodies == null || (sketch.parts?.length ?? 0) > mockupBodies ? sketch : null;
 }
 
+/** 이 스케치가 보여 주는 것. product = 완성품의 전체 모습과 디자인, placement = 자리·크기·착용 위치, diagram = 연결도·원리·순서 */
+export const CONCEPT_SHOWS = ["product", "placement", "diagram"] as const;
+export type ConceptShows = (typeof CONCEPT_SHOWS)[number];
+/** 완성품의 전체 모습을 보여 주는 스케치인가. 기본 도형(3d)은 자리와 크기만 보이므로 모습으로 세지 않는다. 적지 않은 작동 목업은 모습으로 본다 */
+export const isWholeLook = (c: Pick<ConceptSketch, "kind" | "shows">) => (c.kind === "live" && (c.shows ?? "product") === "product") || (c.kind === "image" && c.shows === "product");
+/** 상상하기의 큰 자리에 맨 먼저 보일 완성품의 모습(가장 최근 것). 나중에 온 도형·연결도가 이것을 밀어내지 않는다 */
+export const wholeLook = (concepts: ConceptSketch[] | undefined): ConceptSketch | null => [...(concepts ?? [])].reverse().find(isWholeLook) ?? null;
+/** 스케치를 더한다. 같은 이름은 바꾸고, 수가 넘치면 오래된 것부터 지우되 지금의 완성품 모습은 남긴다 */
+export function withConcept(concepts: ConceptSketch[] | undefined, next: ConceptSketch): ConceptSketch[] {
+  const all = [...(concepts ?? []).filter((c) => c.title !== next.title), next], look = wholeLook(all);
+  while (all.length > MAX_CONCEPTS) all.splice(all.findIndex((c) => c !== look), 1);
+  return all;
+}
+/** 화면에서 스케치를 부르는 짧은 이름 */
+export const conceptTag = (c: Pick<ConceptSketch, "kind" | "shows">) => isWholeLook(c) ? "완성 모습" : c.kind === "live" ? "작동 목업" : c.shows === "diagram" ? "설명 그림" : "스케치 · 어림 그림";
+/** 완성품의 모습이 아직 없을 때 도구가 대장에게 돌려주는 말. 저장을 막지 않는다 */
+export const LOOK_MISSING = "아직 완성품의 전체 모습이 없어요. 지금 사용자에게는 기본 도형이나 설명 그림만 보여요. 이번 턴에 show_concept의 html(shows: product)로 완성품의 전체 모습과 디자인을 띄워 주세요.";
+
 export type ConceptSketch = {
+  /** 비어 있으면 예전 스케치 */
+  shows?: ConceptShows;
   id: string;
   title: string;
   note: string;
@@ -102,6 +122,7 @@ export type AssetUseInputT = z.infer<typeof AssetUseInput>;
 
 export const ConceptInput = z.object({
   title: z.string().trim().min(1).max(60),
+  shows: z.enum(CONCEPT_SHOWS).optional(),
   note: z.string().trim().max(400).default(""),
   parts: z.array(PartInput).min(1).max(80).optional(),
   assets: z.array(AssetUseInput).min(1).max(12).optional(),
@@ -136,7 +157,7 @@ export function placeOnAnchor(anchor: AnchorKey, size: [number, number, number],
 /** 받은 값을 저장할 모양으로. 못 받는 것은 이유(사람 말)를 errors에 담는다 */
 export function buildConcept(input: ConceptInputT, by: AgentId, id: string, now: string, place?: (use: AssetUseInputT) => { placed?: PlacedAsset; errors: string[] }): { concept?: ConceptSketch; errors: string[] } {
   const errors: string[] = [];
-  const base = { id, title: input.title, note: input.note, by, createdAt: now };
+  const base = { id, title: input.title, note: input.note, by, createdAt: now, ...(input.shows ? { shows: input.shows } : {}) };
   const given = [input.parts || input.assets ? 1 : 0, input.image ? 1 : 0, input.svg ? 1 : 0, input.html ? 1 : 0].reduce((a, b) => a + b, 0);
   if (given !== 1) return { errors: ["3D(parts·assets), image(그림 dataUrl), svg(SVG 글), html(작동 목업) 가운데 하나만 넣어 주세요."] };
   if (input.html) {
