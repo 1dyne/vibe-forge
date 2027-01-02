@@ -81,6 +81,14 @@ button.credit-line:hover{text-decoration:underline}
 .sw-wait i{flex:none;width:14px;height:14px;border:2px solid #cfe1d8;border-top-color:#2fa395;border-radius:50%;animation:tp-spin .9s linear infinite}
 .sw-help{font-size:13.5px;line-height:1.7}.sw-help summary{cursor:pointer;font-weight:600}
 .sw-help ul,.sw-notes{margin:8px 0 0;padding-left:20px;display:grid;gap:8px}
+.sw-ais{display:grid;gap:8px}
+.sw-ai{display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 14px;border:1.5px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);cursor:pointer}
+.sw-ai:has(input:checked){border-color:#2fa395}.sw-ai.is-now,.sw-ai.is-ok{background:#eaf5f2}.sw-ai:has(input:disabled){cursor:default}
+.sw-ai:focus-within{outline:2px solid #2fa395;outline-offset:2px}
+.sw-ai input{flex:none;width:20px;height:20px;margin:0;accent-color:#22705c}
+.sw-ai span{flex:1;min-width:0;display:grid;line-height:1.45}.sw-ai b{font-size:15px}.sw-ai small{font-size:12.5px;color:#5d6a64}
+.sw-ai em{flex:none;font-style:normal;font-size:12.5px;font-weight:700;color:#22705c}
+.sw-now{display:grid;gap:4px}.sw-now p{margin:0}.sw-body .sw-row{flex-wrap:wrap}
 .sw-safe{margin:16px 0 0;padding-top:10px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
 @media(max-width:480px){.sw-dots span{display:none}.sw-dots .is-now span{display:inline}}
 

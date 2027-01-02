@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { HELPER_INSTALL, SETUP_FILE_NAME, SETUP_FILE_URL, SETUP_MAC_NAME, SETUP_MAC_URL, SETUP_MAC_ZIP, STUCK_MS, advance, type SetupOs, type SetupStep } from "../lib/helper-setup";
+import AiPicker from "./ai-picker";
 import { AiLogin, AutostartChoice, type HelperPlace } from "./helper-computer";
 import HelperStart, { HELPER_CHANGED_EVENT } from "./helper-power";
 import { CopyLine, SearchPicture, WindowPicture, detect, isHandheld } from "./terminal-parts";
@@ -13,8 +14,8 @@ const MAIL = "1dyne.official@gmail.com";
 const POLL_MS = 2500;
 
 const TITLES: Record<SetupOs, Record<SetupStep, string>> = {
-  windows: { get: "설치 파일 받기", run: "파일 열기", login: "연결 허용", ai: "AI 로그인", done: "준비 끝" },
-  mac: { get: "설치 줄 복사", run: "터미널에 붙여넣기", login: "연결 허용", ai: "AI 로그인", done: "준비 끝" }
+  windows: { get: "설치 파일 받기", run: "파일 열기", login: "연결 허용", ai: "AI 고르기", done: "준비 끝" },
+  mac: { get: "설치 줄 복사", run: "터미널에 붙여넣기", login: "연결 허용", ai: "AI 고르기", done: "준비 끝" }
 };
 const ORDER: SetupStep[] = ["get", "run", "login", "ai"];
 
@@ -56,9 +57,9 @@ export default function SetupWizard({ onClose }: { onClose: () => void }) {
     const look = () => fetch("/api/helper/status", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((b) => {
       if (!alive || !b) return;
       const now: Seen = { online: !!b.online, linkedAt: b.linkedAt ?? null, link: b.link ?? null, version: b.version ?? null, place: b };
-      if (before.current === undefined) { before.current = now.linkedAt; if (now.online && b.helperOutdated) replacing.current = now.version ?? null; }
+      if (before.current === undefined) { before.current = now.linkedAt; if (now.online && b.helperOutdated && !now.place.computer?.ais) replacing.current = now.version ?? null; }
       setSeen(now);
-      setStep((s) => advance(s, now, before.current ?? null, replacing.current));
+      setStep((s) => advance(s, { ...now, ais: now.place.computer?.online ? now.place.computer.ais ?? null : null }, before.current ?? null, replacing.current));
     }).catch(() => {}).finally(() => { if (alive) timer = setTimeout(look, POLL_MS); });
     void look();
     const changed = () => { clearTimeout(timer); void look(); };
@@ -80,8 +81,8 @@ export default function SetupWizard({ onClose }: { onClose: () => void }) {
   const help = (children: ReactNode) => <details className="sw-help" key={`${step}-${os}-${stuck}`} open={stuck}><summary>{stuck ? "잘 안 되나요? 이것을 확인해 보세요" : "잘 안 돼요"}</summary><ul>{children}<li>그래도 안 되면 화면을 사진으로 찍어 <a href={`mailto:${MAIL}`}>{MAIL}</a>으로 보내 주세요.</li></ul></details>;
 
   const frame = (children: ReactNode) => <div className="modal-backdrop" onClick={onClose}>
-    <section ref={card} tabIndex={-1} className="profile-modal terminal-help setup-wizard" role="dialog" aria-modal="true" aria-label="달그락 터미널 설치" onClick={(e) => e.stopPropagation()}>
-      <header><h2>달그락 터미널 설치</h2><button aria-label="닫기" onClick={onClose}>×</button></header>
+    <section ref={card} tabIndex={-1} className="profile-modal terminal-help setup-wizard" role="dialog" aria-modal="true" aria-label="내 AI 연결" onClick={(e) => e.stopPropagation()}>
+      <header><h2>내 AI 연결</h2><button aria-label="닫기" onClick={onClose}>×</button></header>
       {children}
     </section>
   </div>;
@@ -91,10 +92,11 @@ export default function SetupWizard({ onClose }: { onClose: () => void }) {
     <p>이제 이 화면에서 바로 대화할 수 있어요.</p>
     {seen && <AutostartChoice status={seen.place} />}
     <button type="button" className="primary sw-main" onClick={onClose}>대화 시작</button>
-    <ul className="sw-notes"><li>설치 창은 <b>닫아도 돼요</b>. 뒤에서 돌아요.</li><li>다음부터는 컴퓨터를 켜면 <b>저절로 이어져요</b>. 새 버전도 스스로 받아요.</li><li>위험할 수 있는 일은 하기 전에 이 화면에서 물어요.</li></ul>
+    <ul className="sw-notes">{win && <li>다음에는 바탕화면의 <b>달그락</b>을 두 번 눌러 열어요.</li>}<li>다음부터는 컴퓨터를 켜면 <b>저절로 이어져요</b>. 새 버전도 스스로 받아요.</li><li>위험할 수 있는 일은 하기 전에 이 화면에서 물어요.</li></ul>
   </div>);
 
-  if (handheld) return frame(<div className="sw-body">
+  const ais = seen?.online ? seen.place.computer?.ais ?? null : null;
+  if (handheld && !(step === "ai" && ais)) return frame(<div className="sw-body">
     <h3>컴퓨터에서 이어서 해 주세요</h3>
     <p>연결 앱은 컴퓨터에만 설치할 수 있어요. 컴퓨터에서 아래 주소를 열고 <b>같은 계정</b>으로 로그인한 뒤 설정 → 내 AI 연결 → ‘연결’을 눌러 주세요.</p>
     <CopyLine text={typeof window === "undefined" ? "" : window.location.origin} />
@@ -102,7 +104,7 @@ export default function SetupWizard({ onClose }: { onClose: () => void }) {
   </div>);
 
   return frame(<>
-    <ol className="sw-dots" aria-label="진행 단계">{ORDER.map((s, i) => <li key={s} className={i < at ? "is-done" : i === at ? "is-now" : ""} aria-current={i === at ? "step" : undefined}><i>{i < at ? "✓" : i + 1}</i><span>{["받기", "열기", "허용", "로그인"][i]}</span></li>)}</ol>
+    <ol className="sw-dots" aria-label="진행 단계">{ORDER.map((s, i) => <li key={s} className={i < at ? "is-done" : i === at ? "is-now" : ""} aria-current={i === at ? "step" : undefined}><i>{i < at ? "✓" : i + 1}</i><span>{["받기", "열기", "허용", "AI"][i]}</span></li>)}</ol>
     <div className="sw-body">
       <h3>{TITLES[os][step]}</h3>
 
@@ -123,14 +125,14 @@ export default function SetupWizard({ onClose }: { onClose: () => void }) {
         <p>브라우저의 내려받기 목록이나 <b>다운로드</b> 폴더에서 <b>{SETUP_FILE_NAME}</b>을 두 번 눌러요.</p>
         <p>파란 창이 뜨면 <b>추가 정보 → 실행</b>을 눌러요. 아직 마이크로소프트에 등록하지 않은 파일이라 뜨는 창이에요.</p>
         <BlueWindow />
-        <p>검은 창이 열리고 글자가 올라가면 잘되고 있는 거예요. 1~2분쯤 걸려요. “다 됐어요”가 보이면 창은 닫아도 돼요.</p>
+        <p>검은 창이 열리고 글자가 올라가면 잘되고 있는 거예요. 1~2분쯤 걸리고, 다 되면 저절로 닫혀요.</p>
         {waiting("설치가 끝나면 브라우저에 로그인 화면이 저절로 열려요.")}
         <div className="sw-row">{back}<button type="button" className="primary" onClick={() => setStep("login")}>로그인 화면이 열렸어요</button></div>
         {help(<>
           <li><b>파일을 못 찾겠어요.</b> 키보드에서 <kbd>Ctrl</kbd> + <kbd>J</kbd>를 누르면 받은 파일이 보여요.</li>
           <li><b>브라우저가 파일을 막아요.</b> 받은 파일 옆의 <b>⋯</b>이나 화살표를 눌러 <b>유지</b>를 골라요.</li>
           <li><b>‘열기’ 보안 경고가 떠요.</b> <b>실행</b>을 눌러요.</li>
-          <li><b>“설치하지 못했어요”가 보여요.</b> 인터넷 연결을 확인하고 파일을 다시 두 번 눌러요. 회사·학교 컴퓨터는 설치를 막아 두었을 수 있어요.</li>
+          <li><b>“설치하지 못했어요”나 “Setup did not finish”가 보여요.</b> 인터넷 연결을 확인하고 파일을 다시 두 번 눌러요. 회사·학교 컴퓨터는 설치를 막아 두었을 수 있어요.</li>
           <li><b>파일이 아예 안 열려요.</b> 시작 메뉴에서 <b>cmd</b>를 찾아 열고 아래 줄을 붙여넣은 뒤 <kbd>Enter</kbd>를 눌러도 똑같이 설치돼요.<CopyLine text={HELPER_INSTALL.windows} /></li>
         </>)}
       </> : <>
@@ -150,7 +152,7 @@ export default function SetupWizard({ onClose }: { onClose: () => void }) {
       </>)}
 
       {step === "login" && <>
-        <p>저절로 열린 달그락 화면에서 <b>연결 허용</b>을 눌러요. 지금 이 화면과 <b>같은 계정</b>이어야 해요.</p>
+        <p>저절로 열린 달그락 화면에서 <b>허용</b>을 눌러요. 지금 이 화면과 <b>같은 계정</b>이어야 해요.</p>
         {waiting("허용하면 저절로 다음으로 넘어가요.")}
         <div className="sw-row">{back}</div>
         {help(<>
@@ -160,7 +162,8 @@ export default function SetupWizard({ onClose }: { onClose: () => void }) {
         </>)}
       </>}
 
-      {step === "ai" && <>
+      {step === "ai" && ais && seen && <AiPicker status={seen.place} ais={ais} onDone={() => setStep("done")} />}
+      {step === "ai" && !ais && <>
         {seen?.place.computer?.home && seen.link === "login"
           ? <><p>달그락과 연결됐어요. 쓰는 AI를 골라 로그인해요.</p><AiLogin status={seen.place} onSetup={() => setStep("get")} /></>
           : <p>달그락과 연결됐어요. 컴퓨터에 뜬 창에서 <b>예</b>를 누르고, 열리는 브라우저에서 <b>Claude</b>에 로그인해요.</p>}

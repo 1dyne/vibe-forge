@@ -36,9 +36,13 @@ export const setupBat = (): string => [
   "@echo off",
   "title Dalgrak",
   "chcp 65001 >nul",
+  // 잘되면 0, 안 되면 1로 끝나게 한다(dalgrak-helper의 install/install.ps1). 잘되면 창이 저절로 닫힌다
+  "set DALGRAK_SETUP=1",
   HELPER_INSTALL.windows,
+  "if not errorlevel 1 exit /b 0",
   "echo.",
-  "echo Dalgrak has stopped. Press any key to close this window.",
+  "echo Setup did not finish. Check your internet connection and open this file again.",
+  "echo Press any key to close this window.",
   "pause >nul",
   ""
 ].join("\r\n");
@@ -48,25 +52,38 @@ export const SETUP_MAC_ZIP = "dalgrak-setup.zip";
 /** 맥 설치 파일(ZIP)을 받는 주소. 만드는 곳은 lib/helper-setup-file.ts (서버에서만 쓴다) */
 export const SETUP_MAC_URL = "/api/helper/setup-file?os=mac";
 
-/** 마법사의 자리. get 받기 · run 열기 · login 달그락 로그인 · ai AI 로그인 · done 끝 */
+/** 마법사의 자리. get 받기 · run 열기 · login 달그락 로그인 · ai 쓸 AI 고르고 로그인(app/ai-picker.tsx) · done 끝 */
 export type SetupStep = "get" | "run" | "login" | "ai" | "done";
 export const SETUP_STEPS: SetupStep[] = ["get", "run", "login", "ai", "done"];
 
 /**
  * 서버가 본 것으로 지금 자리를 정한다. 사람이 누르지 않아도 앞으로 가고, 뒤로는 가지 않는다.
- * - 연결 앱이 켜졌고 AI에도 로그인돼 있다(link가 connected) → 끝
+ * - 연결 앱이 AI마다의 상태(ais)를 알린다(0.9.0부터) → 쓸 AI를 고르는 자리. 끝은 사람이 고른다
+ * - 옛 연결 앱이 켜졌고 AI에도 로그인돼 있다(link가 connected) → 끝
  * - 연결 앱은 켜졌는데 AI 로그인이 남았다(link가 login) → AI 로그인
  * - 마법사를 연 뒤에 연결 앱이 달그락에 로그인했다(linkedAt이 바뀌었다) → 남은 것은 AI 로그인
  * link를 알리지 않는 옛 서버 응답은 online만 본다.
  * replacing: 켜져 있는 옛 연결 앱을 새것으로 바꾸는 중이면 그 버전. 그 버전이 보이는 동안은 아직 바뀌지 않은 것이다.
  */
-export function advance(step: SetupStep, seen: { online: boolean; linkedAt: string | null; link?: string | null; version?: string | null }, linkedBefore: string | null, replacing: string | null = null): SetupStep {
+export function advance(step: SetupStep, seen: { online: boolean; linkedAt: string | null; link?: string | null; version?: string | null; ais?: AiStates | null }, linkedBefore: string | null, replacing: string | null = null): SetupStep {
   if (replacing && (!seen.online || seen.version === replacing)) return step;
+  if (seen.online && seen.ais) return step === "done" ? "done" : "ai";
   if (seen.link === "login") return "ai";
   if (seen.online) return "done";
   if (seen.linkedAt && seen.linkedAt !== linkedBefore && SETUP_STEPS.indexOf(step) < SETUP_STEPS.indexOf("ai")) return "ai";
   return step;
 }
+
+// ── 쓸 AI 고르기 ─────────────────────────────────────────────────────────────
+export type AiKey = "chatgpt" | "claude";
+/** 그 컴퓨터의 AI마다의 상태. 연결 앱이 인사로 알린다(dalgrak-helper의 src/health.mjs·ai-login.mjs). missing = Claude Code가 없다(고르면 받는다) */
+export type AiStates = { chatgpt: "ok" | "login"; claude: "ok" | "login" | "missing" | "installing" | "failed" };
+export const AI_CHOICES: Array<{ key: AiKey; name: string; plan: string }> = [
+  { key: "chatgpt", name: "ChatGPT", plan: "유료 요금제 (Plus·Pro 등)" },
+  { key: "claude", name: "Claude", plan: "유료 요금제 (Pro·Max 등)" }
+];
+/** 고른 것 가운데 지금 로그인할 것. 없으면 null */
+export const nextAi = (picked: AiKey[], ais: AiStates, skipped: AiKey[] = []): AiKey | null => picked.find((key) => ais[key] !== "ok" && !skipped.includes(key)) ?? null;
 
 /** 한 자리에서 이만큼 멈춰 있으면 막힌 것으로 보고 도움말을 먼저 펼친다. 내려받기가 1~2분 걸리는 run은 더 기다린다 */
 export const STUCK_MS: Record<SetupStep, number> = { get: 60_000, run: 150_000, login: 120_000, ai: 120_000, done: Infinity };

@@ -86,6 +86,7 @@ import JoSheet, { JoButton, type JoOpen } from "./jo-sheet";
 import { useProjectShape } from "./use-shape";
 import { ConceptInChat } from "./concept-view";
 import CrewChat, { CrewRows } from "./crew-chat";
+import SetupWizard from "./setup-wizard";
 import { POWER_CARD } from "../lib/power-switch";
 import { SPEC_CARD, WAY_CARD, holdApp } from "../lib/sw-brief";
 import { SpecButton, SpecHost } from "./sw-spec";
@@ -383,11 +384,12 @@ export default function ProjectWorkspace() {
   // 참여자의 대화는 모두 같은 입력칸(HelperComposer)으로 간다. 누가 답할지(연결 앱·웹 안의 AI·내 AI)는 서버가 정한다.
   const connectorOnly=viewer.kind==="user";
   const busyRef=useRef("");busyRef.current=busy;
+  const [setup,setSetup]=useState(false);
   useEffect(()=>{fetch("/api/projects",{cache:"no-store"}).then(async r=>{if(r.status===401){window.location.assign("/login");return;}if(!r.ok)throw new Error("프로젝트를 불러오지 못했습니다. 로그인 상태를 확인해주세요.");const b=await r.json();setProjects(b.projects);if(b.viewer)setViewer(b.viewer);setViewerReady(true);
     // 마을의 내 방이 대장간의 진행만큼 자라게 숫자만 알려 둔다.
     void fetch("/api/me/forge-progress",{method:"POST"}).catch(()=>{});
     // Links from Claude can name a project and a panel (?p=<id>&open=profile|claude|dev).
-    const query=new URLSearchParams(window.location.search);if(!query.get("p")){const o=query.get("open");const to:HubTab|null=o==="account"?"account":o==="plan"?"plan":o==="ai"||o==="claude"?"ai":o==="settings"?"settings":null;if(to){setHub(to);window.history.replaceState(null,"","/");}}const target=(b.projects as LocalProject[]).find(x=>x.id===query.get("p"));
+    const query=new URLSearchParams(window.location.search);/* 연결 앱이 달그락에 로그인한 뒤 여는 주소: 설치 마법사를 이어서 연다 */if(query.get("setup")){setSetup(true);window.history.replaceState(null,"","/");}if(!query.get("p")){const o=query.get("open");const to:HubTab|null=o==="account"?"account":o==="plan"?"plan":o==="ai"||o==="claude"?"ai":o==="settings"?"settings":null;if(to){setHub(to);window.history.replaceState(null,"","/");}}const target=(b.projects as LocalProject[]).find(x=>x.id===query.get("p"));
     if(target){setSelectedId(target.id);expand(target.id);const open=query.get("open");const want=query.get("tab");if(open==="firmware"||open==="print")placeFor.current={id:target.id,want:"result:"+open};const to=isTab(want)?want:open?OPEN_TAB[open]:keptTab(target);if(to)setTabPick(t=>({...t,[target.id]:to}));if(isTab(want)){pickFor.current=target.id;showTab(target.id);}if(open==="profile"){setProfile(workflowFor(target).profile);setShowProfile(true);}else if(open==="ai"||open==="claude")setHub("ai");else if(open==="plan")setHub("plan");else if(open==="settings")setHub("settings");else if(open==="jo"){joFor.current=target.id;setJo({entry:null,nonce:Date.now()});}else if(open==="memo"){joFor.current=target.id;setJo({entry:null,tab:"memo",nonce:Date.now()});}else if(open==="dev")setConnectTab("dev");else if(open==="product"&&target.productForm){setWorkbench(target.id,true,"document:product");setPanelHidden(false);}else if(open==="code"){setWorkbench(target.id,true,"document:code");setPanelHidden(false);}/* 내 조립 설명서의 "바꾸고 싶어요": 완성품 3D를 연 채로 */}
     // 주소에 프로젝트가 없으면 하던 프로젝트(목록의 맨 위)로 돌아온다. 다시 온 사람이 빈 '새 아이디어' 화면에서 길을 잃지 않게.
     else if(!query.get("p")&&!query.has("new")&&(b.projects as LocalProject[]).length){const first=(b.projects as LocalProject[])[0];setSelectedId(first.id);expand(first.id);}
@@ -656,8 +658,9 @@ export default function ProjectWorkspace() {
     <CallNotice ready={!loading} quiet={`${showWorkshop}:${callAt?.nonce??0}`} groups={myCalls} here={{projectId:project?.id??null,tab,tabShown:narrow?!chatOpen:!shut,chatShown:!narrow||chatOpen}} onGo={goCall}/>
     {project&&<IssueDialog project={project} onProject={putProject}/>}
     {project&&jo&&<JoSheet projectId={project.id} open={jo} revision={project.updatedAt} memoCount={memoCount} onMemoCount={n=>setMemoOpen(all=>all[project.id]===n?all:{...all,[project.id]:n})} onClose={()=>setJo(null)}/>}
-    {showTutorial&&<Tour stations={tourStations} onClose={()=>{setShowTutorial(false);setTutorialSeen(true);}}/>}
+    {showTutorial&&!setup&&<Tour stations={tourStations} onClose={()=>{setShowTutorial(false);setTutorialSeen(true);}}/>}
     {showWorkshop&&<CallsPanel groups={[...myCalls].sort((a,b)=>Number(b.project.id===selectedId)-Number(a.project.id===selectedId))} asks={helperAsks} onGo={goCall} onAsk={()=>{setShowWorkshop(false);setAsksShow(n=>n+1);}} onClose={()=>setShowWorkshop(false)}/>}
+    {setup&&<SetupWizard onClose={()=>setSetup(false)}/>}
     {hub&&<AccountHub key={hub} initialTab={hub} project={project} hasAccount={viewer.kind==="user"} settings={{shortNames:preferences.shortNames,onToggleShortNames:toggleShortNames,onTutorial:()=>{setHub(null);setShowTutorial(true);},onProjectSettings:project?()=>{setHub(null);void openProfile();}:null,onDevConnect:project?()=>{setHub(null);setConnectTab("dev");}:null,projectName:project?.name??null}} onClose={()=>setHub(null)} onSaved={()=>{void fetch("/api/projects",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(b=>{if(b)setProjects(b.projects);}).catch(()=>{});}}/>}
     {haveAsk&&project&&<div className="modal-backdrop" onClick={()=>setHaveAsk(false)}>
       <section className="profile-modal delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="have-ask-title" onClick={e=>e.stopPropagation()}>

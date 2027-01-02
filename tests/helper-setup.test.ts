@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "../apps/web/app/api/helper/setup-file/route";
-import { HELPER_INSTALL, advance, setupBat } from "../apps/web/lib/helper-setup";
+import { HELPER_INSTALL, advance, nextAi, setupBat } from "../apps/web/lib/helper-setup";
 import { WORKING_WINDOW_MS, claimJob, enqueueJob, helperStatus, pushJobEvent, resetHelperRelay, touchHelper } from "../apps/web/lib/helper-relay";
 import { authenticateAccess, createCode, exchangeCode, familiarRedirect, helperLinkedAt, refreshGrant, registerClient, revokeUserGrants } from "../apps/web/lib/oauth";
 
@@ -15,6 +15,17 @@ describe("설치 마법사", () => {
     expect(advance("login", { online: false, linkedAt: "t2" }, "t1")).toBe("ai");
     expect(advance("run", { online: true, linkedAt: "t1" }, "t1")).toBe("done");
   });
+  it("AI마다의 상태를 알리는 연결 앱이면, 이미 연결됐어도 AI 고르기에서 사람이 끝낸다", () => {
+    const seen = { online: true, linkedAt: "t1", link: "connected", ais: { chatgpt: "ok", claude: "missing" } as const };
+    expect(advance("run", seen, "t1")).toBe("ai"); expect(advance("ai", seen, "t1")).toBe("ai"); expect(advance("done", seen, "t1")).toBe("done");
+    expect(advance("run", { ...seen, online: false }, "t1")).toBe("run");
+  });
+  it("고른 것만, 차례대로, 안 된 것부터 로그인한다", () => {
+    const none = { chatgpt: "login", claude: "missing" } as const;
+    expect(nextAi(["chatgpt", "claude"], none)).toBe("chatgpt"); expect(nextAi(["claude"], none)).toBe("claude");
+    expect(nextAi(["chatgpt", "claude"], { ...none, chatgpt: "ok" })).toBe("claude"); expect(nextAi(["chatgpt", "claude"], none, ["chatgpt"])).toBe("claude");
+    expect(nextAi(["chatgpt"], { ...none, chatgpt: "ok" })).toBeNull(); expect(nextAi([], none)).toBeNull();
+  });
   it("예전 로그인은 방금 한 것으로 보지 않는다", () => {
     expect(advance("run", { online: false, linkedAt: "t1" }, "t1")).toBe("run");
   });
@@ -24,6 +35,7 @@ describe("설치 마법사", () => {
     const text = await response.text();
     expect(text).toBe(setupBat());
     expect(text).toContain(`\r\n${HELPER_INSTALL.windows}\r\n`);
+    expect(text).toMatch(/set DALGRAK_SETUP=1\r\n[^\r]+\r\nif not errorlevel 1 exit \/b 0\r\n/); // 잘되면 저절로 닫힌다
     expect(text).toMatch(/pause >nul\r\n$/);
     expect(text).toMatch(/^[\x00-\x7f]*$/); // 명령 프롬프트가 잘못 읽을 글자가 없다
   });
