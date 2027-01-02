@@ -87,7 +87,7 @@ export default function SetupWizard({ onClose, resume = false }: { onClose: () =
     <p>이제 이 화면에서 바로 대화할 수 있어요.</p>
     {seen && <AutostartChoice status={seen.place} />}
     <button type="button" className="primary sw-main" onClick={onClose}>대화 시작</button>
-    <ul className="sw-notes">{win && <li>다음에는 바탕화면의 <b>달그락</b>을 두 번 눌러 열어요.</li>}<li>다음부터는 컴퓨터를 켜면 <b>저절로 이어져요</b>. 새 버전도 스스로 받아요.</li><li>위험할 수 있는 일은 하기 전에 이 화면에서 물어요.</li></ul>
+    <ul className="sw-notes">{win && <li>다음에는 바탕화면의 <b>달그락 대장간</b>을 두 번 눌러 열어요.</li>}<li>다음부터는 컴퓨터를 켜면 <b>저절로 이어져요</b>. 새 버전도 스스로 받아요.</li><li>위험할 수 있는 일은 하기 전에 이 화면에서 물어요.</li></ul>
   </div>);
 
   const ais = seen?.online ? seen.place.computer?.ais ?? null : null;
