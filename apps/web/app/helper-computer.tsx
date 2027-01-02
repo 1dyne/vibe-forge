@@ -1,17 +1,18 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { WishKind } from "../lib/helper-home";
+import type { AiStates } from "../lib/helper-setup";
 import { codingLine } from "./helper-work";
 import { HELPER_CHANGED_EVENT, rememberStart } from "./helper-power";
 
 // 답하는 컴퓨터의 이름과, 그 컴퓨터의 설정을 화면에서 바꾸는 단추들.
 // 단추는 연결 앱에 '부탁'을 올릴 뿐이고(app/api/helper/control), 코딩 권한은 허락 카드(helper-asks.tsx)가 한 번 더 묻는다.
 
-export type ComputerView = { key: string; name: string; version: string | null; online: boolean; current: boolean; /** 화면의 부탁을 아는 연결 앱(0.7.0부터) */ home: boolean; autostart: boolean | null; ai: "ok" | "login" | "missing" | null; installed: boolean | null };
+export type ComputerView = { key: string; name: string; version: string | null; online: boolean; current: boolean; /** 화면의 부탁을 아는 연결 앱(0.7.0부터) */ home: boolean; autostart: boolean | null; ai: "ok" | "login" | "missing" | null; /** AI마다의 상태(0.9.0부터) */ ais?: AiStates | null; installed: boolean | null };
 /** /api/helper/status 가운데 이 화면이 쓰는 것 */
 export type HelperPlace = { online: boolean; coding?: "on" | "off" | "ask" | null; link?: string | null; computer?: ComputerView | null; computers?: ComputerView[]; chosen?: string | null; takeover?: { from: string; to: string } | null; updated?: { from: string; to: string } | null };
 
-async function control(body: { do: "choose"; key: string | null } | { do: "dismiss" } | { do: "wish"; kind: WishKind; key?: string }): Promise<string | null> {
+export async function control(body: { do: "choose"; key: string | null } | { do: "dismiss" } | { do: "wish"; kind: WishKind; key?: string }): Promise<string | null> {
   const r = await fetch("/api/helper/control", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
   window.dispatchEvent(new Event(HELPER_CHANGED_EVENT));
   if (r?.ok) return null;
@@ -73,6 +74,8 @@ export function AiLogin({ status, onSetup }: { status: HelperPlace; onSetup: () 
   const { sent, error, wish } = useWish(status.link);
   const computer = status.computer;
   if (!status.online || status.link !== "login" || !computer?.home) return null;
+  // 새 연결 앱: 고르기와 로그인을 마법사의 'AI 고르기'가 한다
+  if (computer.ais) return <div className="helper-login" role="status"><span><b>{computer.name}</b>에 연결된 AI가 없어요.</span><button type="button" onClick={onSetup}>AI 연결</button></div>;
   const missing = computer.ai === "missing";
   return <div className="helper-login" role="status">
     <span>{sent ? <><b>{computer.name}</b>의 브라우저에서 로그인해 주세요.</> : missing ? <><b>{computer.name}</b>에 AI가 없어요.</> : <><b>{computer.name}</b>의 AI 로그인이 필요해요.</>}</span>

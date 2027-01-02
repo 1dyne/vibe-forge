@@ -9,8 +9,11 @@ import type { BuildSession, GuideStep, Outcome, PrintJob, SessionPart, SessionTr
 // 자리를 끊는 까닭: 시간이 찼다 / 출력이 오늘 안 끝난다 / 출력물이 와야 한다 / 접착제가 굳어야 한다.
 // 위험한 단계와 그 확인 사이에서는 끊지 않는다.
 //
+// 날은 권장이다. 사람은 여러 날의 것을 몰아서 할 수 있고, 한 날을 끝내면 다음 날의 일로 바로 이어진다(막지 않는다).
+// 그래서 예약한 시간이 없으면 같은 일을 시간 때문에 잘게 쪼개지 않는다(LONG_MINUTES까지는 한 날에 둔다).
+//
 // 하루는 한 가지 일이다: 만드는 장치나 하는 일(코드 올리기, 전지 잇기)이 바뀌면 시간이 조금 남아도 날을 끊는다.
-// 같은 작업 되풀이는 개수로 나눠 하루에 담는다. 그래서 단계 하나(id 하나)가 여러 날에 걸칠 수 있고, 어느 날에 몇 번째부터
+// 그보다 긴 되풀이는 개수로 나눈다. 그래서 단계 하나(id 하나)가 여러 날에 걸칠 수 있고, 어느 날에 몇 번째부터
 // 몇 번째까지 하는지는 parts에 적는다. 단계의 id와 사람의 기록은 나뉘지 않는다.
 
 export type SessionOptions = {
@@ -20,10 +23,11 @@ export type SessionOptions = {
   printWhere: "makerspace" | "home" | "service" | "none";
 };
 
-const MAKERSPACE_MINUTES = 240, HOME_MINUTES = 120;
+/** 같은 일이면 이만큼까지는 한 날에 둔다. 사람이 시간을 정했으면 쓰지 않는다 */
+const MAKERSPACE_MINUTES = 240, HOME_MINUTES = 120, LONG_MINUTES = 240;
 
 /** 하루에 넣을 일 하나. 되풀이 단계면 몇 번째부터 몇 번째까지인지(from 이상 to 미만). whole이면 시간이 넘쳐도 한 날에 둔다(사람이 정한 개수) */
-export type WorkItem = { step: GuideStep; from?: number; to?: number; whole?: true };
+export type WorkItem = { step: GuideStep; from?: number; to?: number; whole?: true; /** 나중으로 미룬 나머지: 이어서 하는 한 묶음이다 */ rest?: true };
 type Draft = { parts: Record<string, SessionPart>; steps: GuideStep[]; clock: number; hands: number; printStartAt: number | null; printWaited: number; breakReason?: string };
 
 /** 되풀이 한 번에 드는 시간(분) */
@@ -35,7 +39,7 @@ function split(items: WorkItem[], capacity: number): WorkItem[] {
     if (!x.step.repeat) return [x];
     const from = x.from ?? 0, to = x.to ?? x.step.repeat.units.length, n = to - from; if (n <= 0) return [];
     const most = Math.max(1, Math.floor(capacity / Math.max(1, eachMinutes(x.step)))), size = x.whole ? n : Math.ceil(n / Math.ceil(n / most));
-    return Array.from({ length: Math.ceil(n / size) }, (_, i) => ({ step: x.step, from: from + i * size, to: Math.min(to, from + (i + 1) * size), ...(x.whole ? { whole: true as const } : {}) }));
+    return Array.from({ length: Math.ceil(n / size) }, (_, i) => ({ step: x.step, from: from + i * size, to: Math.min(to, from + (i + 1) * size), ...(x.whole ? { whole: true as const } : {}), ...(x.rest ? { rest: true as const } : {}) }));
   });
 }
 
@@ -64,7 +68,8 @@ export function deriveSessions(input: Array<GuideStep | WorkItem>, jobs: PrintJo
   let arrivalBroken = false;      // 출력물이 와야 해서 이미 한 번 끊었는지
   const anyMakerspace = given.map((x) => x.step).some((s) => s.where === "makerspace") || options.printWhere === "makerspace";
   const capacity = options.sessionMinutes ?? (anyMakerspace ? MAKERSPACE_MINUTES : HOME_MINUTES);
-  const items = split(given, capacity), steps = items.map((x) => x.step), keysOf = jobKeys(steps), spend = items.map((x) => (x.to == null ? x.step.minutes : eachMinutes(x.step) * (x.to - x.from!)));
+  const many = given.some((x) => x.step.unit), room = many && !options.sessionMinutes ? Math.max(capacity, LONG_MINUTES) : capacity;
+  const items = split(given, room), steps = items.map((x) => x.step), keysOf = jobKeys(steps).map((k, i) => (k && items[i].rest ? "rest" : k)), spend = items.map((x) => (x.to == null ? x.step.minutes : eachMinutes(x.step) * (x.to - x.from!)));
   let job: string | null = null;  // 지금 날에 하는 일
   const close = (reason: string) => { if (!cur.steps.length) return; cur.breakReason = reason; drafts.push(cur); cur = fresh(); job = null; };
   const restNeedingPrint = (from: number) => steps.reduce((sum, s, i) => sum + (i >= from && s.needs === "print" ? spend[i] : 0), 0);
@@ -102,8 +107,8 @@ export function deriveSessions(input: Array<GuideStep | WorkItem>, jobs: PrintJo
     if (cur.steps.length && !guarded && !locked.has(i)) {
       if (other) close("다음은 다른 일이에요");
       // 되풀이의 뒤쪽은 다음 날이고, 첫 쪽도 통째로 들어가지 않으면 새 날에 시작한다
-      else if (s.repeat && (part.whole || part.from || cur.clock + spend[i] > capacity || items[i + 1]?.step === s)) close(cur.parts[s.id] ? "하루에 할 개수를 채웠어요" : "시간이 찼어요");
-      else if (!tail && cur.clock + spend[i] > capacity) close("시간이 찼어요");
+      else if (s.repeat && (part.whole || cur.parts[s.id] || cur.clock + spend[i] > room || items[i + 1]?.step === s)) close(cur.parts[s.id] ? "개수로 나눴어요" : "시간이 찼어요");
+      else if (!tail && cur.clock + spend[i] > room) close("시간이 찼어요");
     }
     cur.steps.push(s);
     if (next) job = next;
@@ -113,7 +118,7 @@ export function deriveSessions(input: Array<GuideStep | WorkItem>, jobs: PrintJo
     if (s.kind === "print_start") { cur.printStartAt = cur.clock; printSession = drafts.length; }
     // 접착제가 굳어야 다음 일을 할 수 있다
     // 사람이 오늘 할 개수를 정했다: 그만큼 하면 그날은 거기까지다
-    if (part.whole && i < steps.length - 1) close("하루에 할 개수를 채웠어요");
+    if (part.whole && i < steps.length - 1) close("개수로 나눴어요");
     if (s.kind === "wait" && s.id.includes(":dry:") && i < steps.length - 1) close("접착제가 굳어야 해요");
   });
   if (cur.steps.length) drafts.push(cur);
@@ -145,7 +150,7 @@ export function workOf(steps: GuideStep[], parts: Record<string, SessionPart> = 
   if (has((s) => !!s.role)) return has((s) => s.role === "verify" || s.role === "setup" || s.role === "login") ? (has((s) => s.role === "seat_board" || s.role === "insert_card") ? "조립과 설정" : "컴퓨터 설정") : "컴퓨터 조립";
   const wiring = has((s) => s.kind === "solder" && !s.cell) ? "납땜" : "배선", body = has((s) => BODY.has(s.kind) || s.phase === "body"), owners = [...new Map(steps.filter((s) => s.unit && s.unit.id !== "link").map((s) => [s.unit!.id, s.unit!])).values()];
   const again = steps.find((s) => s.repeat), count = again ? parts[again.id] : undefined;
-  if (again && count) return again.repeat!.battery ? "전지 잇기" : `나머지 ${count.to - count.from}개 ${again.kind === "solder" ? "납땜" : "배선"}`;
+  if (again && count) return again.repeat!.battery ? "전지 잇기" : `나머지 ${count.to - count.from}개 ${flash ? "만들기" : again.kind === "solder" ? "납땜" : "배선"}`;
   if (owners.length === 1) {
     const u = owners[0], name = u.instance ? `${u.label.replace(/ · .*$/, "")}${u.no ? ` ${u.no}` : ""}` : u.name;
     return `${name} ${has(joins) ? (flash ? "만들기" : wiring) : flash ? "코드" : has((s) => !!s.cell) ? "전지" : body ? "조립" : "확인"}`;

@@ -18,6 +18,8 @@
 .landing .l-top nav a{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;border-radius:9px;font-size:14px;font-weight:600;color:var(--ink);text-decoration:none}
 .landing .l-top nav a:hover{background:var(--wash)}
 .landing .l-top nav .l-top-go{background:var(--strong);color:#fff}.landing .l-top nav .l-top-go:hover{background:#2c423d}
+/* 좁은 화면에는 자리가 없다: 맨 아래 줄의 링크로 간다 */
+@media(max-width:640px){.landing .l-top nav .l-top-ai{display:none}}
 /* 첫 화면 */
 .intro.landing .l-hero{min-height:auto;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);text-align:left;justify-items:stretch;align-items:center;gap:44px;padding-top:64px;padding-bottom:72px}
 .landing .l-hero-text{display:grid;gap:18px;justify-items:start}

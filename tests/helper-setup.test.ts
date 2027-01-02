@@ -2,9 +2,13 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "../apps/web/app/api/helper/setup-file/route";
-import { HELPER_INSTALL, advance, setupBat } from "../apps/web/lib/helper-setup";
+import { HELPER_INSTALL, SETUP_RESUME_PATH, advance, nextAi, resumeAt, setupBat, setupLeft, setupLogin, setupOs } from "../apps/web/lib/helper-setup";
+import { setupCommand, setupCommandZip } from "../apps/web/lib/helper-setup-file";
+import { safeNext } from "../apps/web/lib/auth-http";
+import { proxy } from "../apps/web/proxy";
 import { WORKING_WINDOW_MS, claimJob, enqueueJob, helperStatus, pushJobEvent, resetHelperRelay, touchHelper } from "../apps/web/lib/helper-relay";
 import { authenticateAccess, createCode, exchangeCode, familiarRedirect, helperLinkedAt, refreshGrant, registerClient, revokeUserGrants } from "../apps/web/lib/oauth";
 
@@ -15,6 +19,17 @@ describe("설치 마법사", () => {
     expect(advance("login", { online: false, linkedAt: "t2" }, "t1")).toBe("ai");
     expect(advance("run", { online: true, linkedAt: "t1" }, "t1")).toBe("done");
   });
+  it("AI마다의 상태를 알리는 연결 앱이면, 이미 연결됐어도 AI 고르기에서 사람이 끝낸다", () => {
+    const seen = { online: true, linkedAt: "t1", link: "connected", ais: { chatgpt: "ok", claude: "missing" } as const };
+    expect(advance("run", seen, "t1")).toBe("ai"); expect(advance("ai", seen, "t1")).toBe("ai"); expect(advance("done", seen, "t1")).toBe("done");
+    expect(advance("run", { ...seen, online: false }, "t1")).toBe("run");
+  });
+  it("고른 것만, 차례대로, 안 된 것부터 로그인한다", () => {
+    const none = { chatgpt: "login", claude: "missing" } as const;
+    expect(nextAi(["chatgpt", "claude"], none)).toBe("chatgpt"); expect(nextAi(["claude"], none)).toBe("claude");
+    expect(nextAi(["chatgpt", "claude"], { ...none, chatgpt: "ok" })).toBe("claude"); expect(nextAi(["chatgpt", "claude"], none, ["chatgpt"])).toBe("claude");
+    expect(nextAi(["chatgpt"], { ...none, chatgpt: "ok" })).toBeNull(); expect(nextAi([], none)).toBeNull();
+  });
   it("예전 로그인은 방금 한 것으로 보지 않는다", () => {
     expect(advance("run", { online: false, linkedAt: "t1" }, "t1")).toBe("run");
   });
@@ -24,8 +39,47 @@ describe("설치 마법사", () => {
     const text = await response.text();
     expect(text).toBe(setupBat());
     expect(text).toContain(`\r\n${HELPER_INSTALL.windows}\r\n`);
+    expect(text).toMatch(/set DALGRAK_SETUP=1\r\n[^\r]+\r\nif not errorlevel 1 exit \/b 0\r\n/); // 잘되면 저절로 닫힌다
     expect(text).toMatch(/pause >nul\r\n$/);
     expect(text).toMatch(/^[\x00-\x7f]*$/); // 명령 프롬프트가 잘못 읽을 글자가 없다
+  });
+});
+
+describe("로그인 없이 받는 길", () => {
+  const visit = (path: string, cookie?: string) => proxy(new NextRequest(`https://dalgrak.app${path}`, { headers: { host: "dalgrak.app", ...(cookie ? { cookie } : {}) } }));
+  beforeEach(() => { vi.stubEnv("APP_PASSWORD", "test-password-0"); vi.stubEnv("SESSION_SECRET", "s".repeat(40)); vi.stubEnv("APP_BASE_URL", "https://dalgrak.app"); return () => { vi.unstubAllEnvs(); }; });
+  it("설치 안내와 설치 파일은 로그인 없이 열린다", async () => {
+    for (const path of ["/download", "/api/helper/setup-file", "/api/helper/setup-file?os=mac"]) expect((await visit(path)).headers.get("x-middleware-next"), path).toBe("1");
+  });
+  it("설치 파일은 누가 받아도 같고, 공개 저장소의 한 줄 말고는 주소도 비밀도 없다", async () => {
+    for (const os of ["", "?os=mac"]) {
+      const url = `https://dalgrak.app/api/helper/setup-file${os}`;
+      const mine = Buffer.from(await GET(new Request(url, { headers: { cookie: "dalgeurak_session=u.secret-token-of-someone", authorization: "Bearer secret" } })).arrayBuffer());
+      expect(mine.equals(Buffer.from(await GET(new Request(url)).arrayBuffer()))).toBe(true);
+      expect(mine.toString("latin1")).not.toMatch(/secret|test-password/);
+    }
+    for (const text of [setupBat(), setupCommand()]) expect(text.match(/https?:\/\/[^\s"|]+/g)!.every((u) => u.startsWith("https://raw.githubusercontent.com/1dyne/dalgrak-helper/main/install/"))).toBe(true);
+    expect(Buffer.from(setupCommandZip()).includes(setupCommand())).toBe(true);
+  });
+  it("설치한 뒤의 주소는 로그인을 거쳐 같은 자리로 돌아온다", async () => {
+    for (const path of [SETUP_RESUME_PATH, "/?setup=ai"]) {
+      const to = new URL((await visit(path)).headers.get("location")!);
+      expect(to.pathname).toBe("/login"); expect(to.searchParams.get("next")).toBe(path); expect(safeNext(to.searchParams.get("next"))).toBe(path);
+      expect((await visit(path, `dalgeurak_session=u.${"a".repeat(43)}`)).headers.get("x-middleware-next")).toBe("1");
+    }
+    expect(setupLogin("//evil.example")).toBe(`/login?next=${encodeURIComponent("/?setup=1")}`);
+    expect((await visit("/")).headers.get("x-middleware-rewrite")).toContain("/landing");
+  });
+  it("이미 설치한 사람의 마법사는 남은 자리에서 열리고, 다 됐으면 열지 않는다", () => {
+    const off = { online: false, linkedAt: null }, linked = { online: false, linkedAt: "t1", link: "reconnecting" };
+    const none = { online: true, linkedAt: "t1", link: "login", ais: { chatgpt: "login", claude: "missing" } as const }, one = { ...none, link: "connected", ais: { chatgpt: "ok", claude: "missing" } as const };
+    expect(resumeAt(off)).toBe("login"); expect(setupLeft(off)).toBe(true);
+    expect(resumeAt(linked)).toBe("ai"); expect(setupLeft(linked)).toBeNull();
+    expect(resumeAt(none)).toBe("ai"); expect(setupLeft(none)).toBe(true);
+    expect(resumeAt(one)).toBe("ai"); expect(setupLeft(one)).toBe(false);
+  });
+  it("컴퓨터 종류를 가른다", () => {
+    expect(setupOs("Mozilla/5.0 (Windows NT 10.0; Win64; x64)")).toBe("windows"); expect(setupOs("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")).toBe("mac"); expect(setupOs("")).toBe("windows");
   });
 });
 

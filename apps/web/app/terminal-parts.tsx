@@ -1,12 +1,13 @@
 "use client";
 import { useState } from "react";
+import { handheldAgent, setupOs } from "../lib/helper-setup";
 
 // 터미널 안내(terminal-help.tsx)와 설치 마법사(setup-wizard.tsx)가 함께 쓰는 그림과 복사 줄.
 
 export type Os = "windows" | "mac";
-export const detect = (): Os => (typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent) ? "mac" : "windows");
+export const detect = (): Os => (typeof navigator !== "undefined" ? setupOs(navigator.platform || navigator.userAgent) : "windows");
 /** 휴대폰·태블릿인가. 요즘 아이패드는 맥이라고 알려 오므로 손가락 수로 가른다 */
-export const isHandheld = (): boolean => typeof navigator !== "undefined" && (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Mac/i.test(navigator.platform) && navigator.maxTouchPoints > 1));
+export const isHandheld = (): boolean => typeof navigator !== "undefined" && (handheldAgent(navigator.userAgent) || (/Mac/i.test(navigator.platform) && navigator.maxTouchPoints > 1));
 
 export function CopyLine({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);

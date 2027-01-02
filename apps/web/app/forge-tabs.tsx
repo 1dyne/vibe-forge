@@ -48,8 +48,8 @@ import { firmwareRows, firmwareSummary } from "../lib/firmware-devices";
 import { BoardAnswer } from "./upload-card";
 import { WordHints, type AskItem } from "./build-guide/to-check";
 import { wordHints } from "../lib/build-guide/see-words";
-import { ConceptStage } from "./concept-view";
-import { productConcept } from "../lib/concept";
+import { ConceptStage, LookStage } from "./concept-view";
+import { productConcept, wholeLook } from "../lib/concept";
 import { perDevice } from "../lib/build-guide/devices";
 import { rename } from "../lib/polite";
 import { HELPER_NAME, wantsHelper } from "../lib/linux-device";
@@ -143,16 +143,20 @@ function FormSlot({ project, shape, onDetail }: { project: LocalProject; shape: 
   const data = shape.data, looks = useMemo(() => (data?.record ? bodyLooks(project, data.record.bodies, data.facts) : undefined), [project, data]);
   // 물건의 생김새를 그린 스케치가 설계 3D(겉 상자)보다 자세하면 그것을 먼저 보인다. 둘 다 있으면 '모양 | 치수'로 바꿔 본다
   const product = productConcept(concepts, data?.record ? data.record.bodies.length : shape.failed || !(project.productForm || project.shapeRecord || project.preciseMockup) ? null : 0);
-  const [pick, setPick] = useState<"shape" | "size" | null>(null);
+  const look = wholeLook(concepts);
+  const [pick, setPick] = useState<"look" | "shape" | "size" | null>(null);
   // 스케치의 '보드(센서·전지·화면)'도 만들기와 같은 이름으로 부른다
   const say = useMemo(() => { const c = project.build?.blueprint.components.find((x) => x.type === "board"), name = c ? project.assembly?.parts.find((p) => p.ref === c.ref)?.label : undefined, one = oneName(project, { board: name }); return (t: string) => (name && /^보드\s*(\(.*\))?$/.test(t.trim()) ? name : one(t)); }, [project]);
   const cables = useMemo(() => (product ? conceptCables(project, product) : []), [project, product]);
-  const showShape = !!product && (pick ?? "shape") === "shape";
-  if (product && (data?.record || showShape)) return <div data-main-3d={showShape ? "concept" : "mockup"}>
-    {data?.record && <div className="mock-switch" role="tablist" aria-label="3D 보기"><button type="button" role="tab" aria-selected={showShape} onClick={() => setPick("shape")}>모양</button><button type="button" role="tab" aria-selected={!showShape} onClick={() => setPick("size")}>치수</button></div>}
-    {showShape || !data?.record ? <ConceptStage concept={product} projectId={project.id} say={say} cables={cables} /> : <MockupView projectId={project.id} looks={looks} className="tab-mock" record={data.record} pieces={pieces} source={data.source} fit={data.fit ?? undefined} facts={data.facts} ownBed={data.ownBed} live={live} theme="light" />}
+  // 완성품의 모습이 맨 앞이다. 기본 도형(배치)과 설계 3D(치수)는 바꿔 본다
+  const views = [look && { id: "look" as const, name: "모습" }, product && { id: "shape" as const, name: look ? "배치" : "모양" }, data?.record && { id: "size" as const, name: "치수" }].filter((v) => !!v);
+  const view = views.find((v) => v.id === pick)?.id ?? views[0]?.id;
+  if (view) return <div data-main-3d={view === "look" ? "look" : view === "shape" ? "concept" : "mockup"}>
+    {views.length > 1 && <div className="mock-switch" role="tablist" aria-label="3D 보기">{views.map((v) => <button key={v.id} type="button" role="tab" aria-selected={v.id === view} onClick={() => setPick(v.id)}>{v.name}</button>)}</div>}
+    {view === "look" ? <LookStage concept={look!} onDetail={() => onDetail(CONCEPT_ITEM_ID)} />
+      : view === "shape" ? <ConceptStage concept={product!} projectId={project.id} say={say} cables={cables} />
+      : <MockupView projectId={project.id} looks={looks} className="tab-mock" record={data!.record!} pieces={pieces} source={data!.source} fit={data!.fit ?? undefined} facts={data!.facts} ownBed={data!.ownBed} live={look?.kind === "live" ? null : live} theme="light" />}
   </div>;
-  if (data?.record) return <div><MockupView projectId={project.id} looks={looks} className="tab-mock" record={data.record} pieces={pieces} source={data.source} fit={data.fit ?? undefined} facts={data.facts} ownBed={data.ownBed} live={live} theme="light" /></div>;
   if (!data && !shape.failed && (project.productForm || project.shapeRecord || project.preciseMockup)) return <div className="tab-empty is-loading" aria-busy="true" aria-label="목업 불러오는 중"><IconCube size={30} /></div>;
   if (sketch?.image) return <button type="button" className="mini-mock is-image" aria-label={`${sketch.title} 크게 보기`} onClick={() => onDetail(CONCEPT_ITEM_ID)}><img src={sketch.image.dataUrl} alt={sketch.title} /></button>;
   if (concepts.length) return <button type="button" className="tab-empty is-link" onClick={() => onDetail(CONCEPT_ITEM_ID)}><IconCube size={30} /><p>스케치 보기</p></button>;
@@ -220,6 +224,9 @@ export function FixChip({ project }: { project: LocalProject }) {
   return <button type="button" className="fix-chip" data-fix-chip onClick={go}><IconWarn size={16} /><span><b>고칠 곳 {fixes.list.length}</b> {startAsIs(fixes)}</span><IconNext size={15} /></button>;
 }
 
+/** '완성 모습 그리기'가 대신 보내는 말 */
+const LOOK_ASK = "완성품의 전체 모습을 그려 주세요. 어떻게 생겼는지 한눈에 보고 싶어요.";
+
 export function ImagineSurface({ project, shape, codeCost, busy, onDetail, onAsk, onChange, onReload }: { /** 필라멘트를 고른 뒤 프로젝트를 다시 읽는다 */ onReload?: () => void; /** 대장이 일하는 중 */ busy?: boolean; /** 단추가 대신 보내는 말 */ onAsk?: (text: string) => void; /** 코드 만들기의 예상 비용 한 줄 */ codeCost?: string | null; project: LocalProject; /** 외형·출력 정보 (app/use-shape.ts) */ shape: ShapeState; onDetail: (itemId?: string) => void; /** 대장이 정한 것을 바꾸자고 말한다: 입력창에 그 말을 채워 둔다(보내는 것은 사람이 한다) */ onChange?: (ask: string) => void }) {
   const decided = imagineState(project) === "started" ? [] : chiefDecisions(project);
   // 다른 물건에 들어 있는 기능(보드 내장 센서)은 부품 수에 세지 않는다
@@ -242,14 +249,17 @@ export function ImagineSurface({ project, shape, codeCost, busy, onDetail, onAsk
   // 몸체가 여럿이면 위 줄은 비우고 그림 아래에서 몸체마다 본다. 출력 조각의 크기(아래 표)와는 다르다.
   const drawn = shape.data?.record?.bodies ?? [];
   const size = drawn.length === 1 ? (outerSize(drawn[0].shell).map((v) => Math.round(v * 10) / 10) as [number, number, number]) : drawn.length > 1 ? null : productSize(project);
-  const worn = wornConcept(project);
+  const worn = wornConcept(project), look = wholeLook(project.concepts);
+  const lookless = !look && !project.existingDevice && (state === "designing" || state === "ready") && !!(project.productForm || project.shapeRecord || project.concepts?.length);
   const cost = numbers.cost;
   return <div className="tab-surface">
     {state === "declare" && <DeclareCard project={project} />}
     {size && <div className="size-line" aria-label="크기"><IconRuler size={17} /><b>{size.join("×")}mm</b>{sizeAssumed(project) && <span className="guess-tag" title="직접 재지 않은 값이에요">추정</span>}<small>{bandFlat(project, size) ? "밴드를 펼친 크기" : "기기 크기"} (가로×깊이×높이)</small>{sizeLike(size) && <em><IconHand size={15} /> {sizeLike(size)}</em>}</div>}
+    {/* 도형만 있고 완성품의 모습이 없는 프로젝트(이 기능 전에 만든 것, 대장이 빠뜨린 것): 사람이 눌러 부탁한다 */}
+    {lookless && onAsk && <button type="button" className="tab-button" data-ask-look disabled={busy} onClick={() => onAsk(LOOK_ASK)}><IconImagine size={17} /> 완성 모습 그리기</button>}
     <MockupSlot project={project} shape={shape} onDetail={onDetail} onFix={onChange} />
     {/* 몸에 차는 물건: 몸 위에 얹은 그림이 있으면 바로 열 수 있게 한다 */}
-    {worn && shape.data?.record && productConcept(project.concepts ?? [], drawn.length)?.id !== worn.id && <button type="button" className="worn-link" onClick={() => onDetail(CONCEPT_ITEM_ID)}><IconHand size={17} /> 찬 모습 보기</button>}
+    {worn && shape.data?.record && (look || productConcept(project.concepts ?? [], drawn.length)?.id !== worn.id) && <button type="button" className="worn-link" onClick={() => onDetail(CONCEPT_ITEM_ID)}><IconHand size={17} /> 찬 모습 보기</button>}
     {state !== "started" && <NeedsCard project={project} codeCost={codeCost} />}
     <FixCard project={project} busy={busy} onAsk={onAsk} />
     <FilamentCard project={project} shape={shape} onReload={onReload} onFix={onChange} />

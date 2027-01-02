@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 // 이 컴퓨터의 이름과 상태(lib/helper-home.ts). 이름은 화면에 글자로만 보인다. 줄바꿈과 보이지 않는 글자는 뺀다
-const Home = z.object({ id: z.string().regex(/^[0-9a-f-]{36}$/), name: z.string().max(80).transform((s) => s.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim().slice(0, 40) || "이름 없는 컴퓨터"), autostart: z.boolean(), ai: z.enum(["ok", "login", "missing"]), installed: z.boolean(), bye: z.literal(true).optional() }).strict();
+const Home = z.object({ id: z.string().regex(/^[0-9a-f-]{36}$/), name: z.string().max(80).transform((s) => s.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim().slice(0, 40) || "이름 없는 컴퓨터"), autostart: z.boolean(), ai: z.enum(["ok", "login", "missing"]), installed: z.boolean(), ais: z.object({ chatgpt: z.enum(["ok", "login"]), claude: z.enum(["ok", "login", "missing", "installing", "failed"]) }).strict().optional(), bye: z.literal(true).optional() }).strict();
 const Hello = z.object({ model: z.string().max(80).nullish(), version: z.string().max(40).nullish(), account: z.string().max(120).nullish(), models: z.array(z.object({ slug: z.string().min(1).max(80), name: z.string().max(80) }).strict()).max(40).optional(), coding: z.enum(["on", "off", "ask"]).nullish(), shape3d: Shape3dHello.nullish(), state: z.enum(["ok", "login", "updating"]).nullish(), wait: z.boolean().default(true), device: z.object({ id: z.string().min(8).max(64), startedAt: z.number().int().nonnegative().nullish(), label: z.string().max(60).nullish() }).strict().nullish(), lanes: z.object({ background: z.number().int().min(0).max(4), running: z.array(z.string().max(80)).max(12), say: z.literal(true).optional() }).strict().nullish(), home: Home.nullish() }).strict();
 const HISTORY = 24;
 

@@ -209,6 +209,7 @@
 
 /* 자리 목록 */
 .sessions { display: grid; gap: 8px; }
+.advice { margin: 4px 2px 0; font-size: 13px; color: var(--muted); }
 .session { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
 .session[data-status="now"] { border-color: var(--mint); }
 .root .sessionHead { width: 100%; border: 0; border-radius: 0; background: transparent; display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; align-items: center; padding: 11px 14px; text-align: left; }

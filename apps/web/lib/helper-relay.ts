@@ -111,10 +111,11 @@ const state: State = ((globalThis as Record<symbol, unknown>)[globalKey] as Stat
  *   shape3d = 인사의 shape3d 상태와 shape3d 사건, kind가 "shape3d"인 일 (docs/SHAPE3D.md)
  *   state = 인사의 상태 한 가지(ok·login·updating). 화면의 작은 표시가 읽는다 (lib/helper-link.ts)
  *   home = 인사의 home(컴퓨터 이름, 함께 켜기, AI 로그인)을 받고, 사람이 화면에서 누른 부탁(wish)을 응답에 싣는다 (lib/helper-home.ts)
+ *   ais = home에 AI마다의 상태(ChatGPT·Claude)를 받는다. 이것을 아는 연결 앱은 Claude가 없으면 login_claude 부탁에 설치까지 한다 (lib/helper-setup.ts)
  *   lanes = 여러 일을 함께 한다. 인사의 lanes(뒤에서 함께 할 수 있는 수, 지금 하는 일의 id)를 받고, 일하는 동안에도 인사를 받는다
  *   compile_device = 컴파일 물음(/api/helper/compile/next)에 컴퓨터 번호를 받는다
  */
-export const HELPER_FEATURES = ["activity", "approval", "approval_web", "coding", "shape3d", "device", "state", "compile_device", "lanes", "home", "say"] as const;
+export const HELPER_FEATURES = ["activity", "approval", "approval_web", "coding", "shape3d", "device", "state", "compile_device", "lanes", "home", "say", "ais"] as const;
 
 /**
  * 맡긴 일은 많아야 둘이 함께 돈다. 자리는 모두 셋이고 맡긴 일은 둘까지만 차지하므로,
@@ -238,9 +239,9 @@ export function helperPlaces(userId: string, now = Date.now()) {
   settleLead(userId, now);
   const lead = leadDevice(userId, now), devices = [...(state.devices?.get(userId) ?? [])].filter(([, d]) => awake(d, now) && !d.greeting);
   const { last, seen, chosen, ...notes } = placesOf(userId, now);
-  const on = devices.map(([id, d]) => ({ ...computerOf(id, d), online: true, current: id === lead?.id, home: !!d.home, autostart: d.home?.autostart ?? null, ai: d.home?.ai ?? null, installed: d.home?.installed ?? null }));
+  const on = devices.map(([id, d]) => ({ ...computerOf(id, d), online: true, current: id === lead?.id, home: !!d.home, autostart: d.home?.autostart ?? null, ai: d.home?.ai ?? null, ais: d.home?.ais ?? null, installed: d.home?.installed ?? null }));
   const current = on.find((c) => c.current) ?? null;
-  const computers = [...on, ...seen.filter((c) => !on.some((o) => o.key === c.key)).map((c) => ({ ...c, online: false, current: false, home: false, autostart: null, ai: null, installed: null }))];
+  const computers = [...on, ...seen.filter((c) => !on.some((o) => o.key === c.key)).map((c) => ({ ...c, online: false, current: false, home: false, autostart: null, ai: null, ais: null, installed: null }))];
   return { computer: current ?? computers.find((c) => c.key === last?.key) ?? null, computers, chosen: chosen !== null && computers.some((c) => c.key === chosen) ? chosen : null, ...notes };
 }
 /** 부탁을 받을 수 있는 컴퓨터인가. 켜져 있고, 부탁을 아는 연결 앱(0.7.0부터)이어야 한다. key가 없으면 지금 맡은 컴퓨터 */

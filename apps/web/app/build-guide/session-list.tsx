@@ -65,6 +65,7 @@ export default function SessionList({ sessions, currentStepId, reviewStepId, onP
         </button>
         {open.past && rows(past, headings(past))}
       </article>}
+      {days.length > 1 && <p className={s.advice}>날은 권장이에요. 이어서 해도 돼요.</p>}
       {days.map(({ session, steps }) => {
         const shown = open[session.id] ?? session.status === "now", Where = session.where === "makerspace" ? IconSpace : IconHome, wait = waitText(steps, minutesText);
         return (

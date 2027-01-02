@@ -176,6 +176,36 @@ describe("도구 고리 · 서버 도구 블록과 pause_turn (스펙 2)", () =>
     expect(result.sources).toEqual([{ url: README, title: "scale-project" }]);
   });
 
+  it("웹 도구와 달그락 도구를 함께 불러 웹 도구가 아직 안 돌았으면, 알림을 글 블록으로 붙이지 않고 도구 결과 안에 넣는다 (붙이면 API가 400으로 거절한다)", async () => {
+    const { base } = await loopBase("기다리는 검색");
+    const open = { type: "server_tool_use", id: "srvtoolu_open_1", name: "code_execution", input: { code: "..." } };
+    const model = scriptedModel([
+      { content: [...fakeWebSearch("a", [{ url: SHEET, title: "t" }]), open], tools: [{ name: "list_projects", input: {} }], usage: { input: 100, output: 10, webSearches: 1 } },
+      { content: [{ type: "code_execution_tool_result", tool_use_id: open.id, content: {} }], tools: [{ name: "list_projects", input: {} }], usage: { input: 100, output: 10 } },
+      { text: "끝났어요.", usage: { input: 100, output: 10 } }
+    ]);
+    const result = await runToolLoop({ ...base, model, web: { ...WEB, maxSearches: 1, maxFetches: 1 } });
+    expect(result.error).toBeUndefined();
+    expect(result.finalText).toBe("끝났어요.");
+    const sent = model.calls[1].messages.at(-1)!.content as any[];
+    expect(sent.map((b) => b.type)).toEqual(["tool_result"]);
+    expect(sent[0].content).toContain(WEB_LIMIT_NOTE);
+  });
+
+  it("아직 안 돈 웹 도구를 남긴 채 상한에 닿으면, 그 호출만 빼고 마지막 답을 쓰게 한다", async () => {
+    const { base } = await loopBase("기다리는 검색 상한");
+    const thinking = { type: "thinking", thinking: "", signature: "sig-3" };
+    const model = scriptedModel([
+      { content: [thinking, { type: "server_tool_use", id: "srvtoolu_open_2", name: "code_execution", input: { code: "..." } }], tools: [{ name: "list_projects", input: {} }], usage: { input: 100, output: 10 } },
+      { text: "여기까지예요.", usage: { input: 100, output: 10 } }
+    ]);
+    const result = await runToolLoop({ ...base, model, limits: { ...base.limits, maxToolCalls: 1 } });
+    expect(result.error).toBeUndefined();
+    expect(result.stopped).toBe("tools");
+    expect(result.finalText).toBe("여기까지예요.");
+    expect((model.calls[1].messages[1].content as any[]).map((b) => b.type)).toEqual(["thinking", "tool_use"]);
+  });
+
   it("캐시 표시는 마지막 사용자 메시지에 달고, 뒤에 붙은 assistant 블록은 건드리지 않는다", () => {
     const paused = fakeWebSearch("q", []);
     const marked = withCacheMark([{ role: "user", content: "질문" }, { role: "assistant", content: paused as any }]);

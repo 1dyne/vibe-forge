@@ -315,8 +315,8 @@ function daysOf(project: P, record: BuildGuideRecord, views: StepView[], now: { 
   const front: WorkItem[] = [], back: WorkItem[] = [], last: WorkItem[] = [];
   for (const s of views) {
     const p = plan(s), done = now.isDone(s);
-    if (!done && p) { front.push({ step: full.get(s.id)!, from: 0, to: p.until, whole: true }); last.push({ step: full.get(s.id)!, from: p.until, to: s.again!.total }); }
-    else if (!done && later.has(s.id)) last.push({ step: full.get(s.id)! });
+    if (!done && p) { front.push({ step: full.get(s.id)!, from: 0, to: p.until, whole: true }); last.push({ step: full.get(s.id)!, from: p.until, to: s.again!.total, rest: true }); }
+    else if (!done && later.has(s.id)) last.push({ step: full.get(s.id)!, rest: true });
     else if (!done && now.free && !now.free.has(s.id)) back.push({ step: full.get(s.id)! });
     else front.push({ step: full.get(s.id)! });
   }
@@ -356,7 +356,7 @@ export function guideBrief(project: P): string {
   const view = viewBuildGuide(project);
   if (view.state !== "ready") return "";
   const lines = [`만들기 가이드: 자리 ${view.sessions.length}개, 단계 ${view.steps.length}개 (${{ circuit: "회로 기록에서 서버가 만듦", assembly: "조립 가이드를 따라 만듦", housing_only: "하우징 계획에서 만듦" }[record!.guide.source]}).`];
-  for (const s of view.sessions) lines.push(`- ${s.title}${s.work ? ` ${s.work}` : ""} · ${s.where === "makerspace" ? "메이커스페이스" : "집"} · ${s.done ? `${s.left}분 남음(모두 ${s.minutes}분)` : `${s.minutes}분`} · 작업 목표: ${s.outcome.map((o) => o.text).join(", ")} · ${s.done}/${s.total}${s.breakReason ? ` · 끊은 까닭: ${s.breakReason}` : ""}`);
+  for (const s of view.sessions) lines.push(`- ${s.title}${s.work ? ` ${s.work}` : ""} · ${s.where === "makerspace" ? "메이커스페이스" : "집"} · ${s.done ? `${s.left}분 남음(모두 ${s.minutes}분)` : `${s.minutes}분`} · 작업 목표: ${s.outcome.map((o) => o.text).join(", ")} · ${s.done}/${s.total}${s.breakReason ? ` · 나눈 까닭: ${s.breakReason}` : ""}`);
   lines.push(...progressLines(view));
   if (view.current) lines.push(`지금 단계 ${view.current.step.number}/${view.current.total}${whereText(view.current.step)}: ${view.current.step.title} [${view.current.step.id}] — ${view.current.step.action}${view.current.step.cuts ? ` 선: ${view.current.step.cuts.map(cutText).join(" ")}` : ""}`);
   else lines.push("모든 단계가 끝났어요.");

@@ -55,6 +55,6 @@ export default function HelperStart({ version = null, name = null, onSetup }: { 
   return <span className="helper-start" data-start={step}>
     <button type="button" onClick={start} disabled={step === "starting"}>{step === "starting" ? "켜는 중…" : step === "slow" ? "다시 켜기" : "켜기"}</button>
     {step === "starting" && <small role="status">브라우저가 물으면 ‘열기’를 눌러요.</small>}
-    {step === "slow" && <small role="alert">안 켜지나요? 바탕화면의 <b>달그락 연결 앱</b>을 두 번 눌러요.{onSetup && <> 없으면 <button type="button" className="link-button" onClick={onSetup}>설치</button></>}</small>}
+    {step === "slow" && <small role="alert">안 켜지나요? 바탕화면의 <b>달그락 대장간</b>을 두 번 눌러요.{onSetup && <> 없으면 <button type="button" className="link-button" onClick={onSetup}>설치</button></>}</small>}
   </span>;
 }

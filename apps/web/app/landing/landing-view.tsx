@@ -97,7 +97,7 @@ export default function LandingView() {
   return <main className="intro landing">
     <header className="l-top">
       <a className="l-brand" href="/landing"><img src="/characters/idle.png" alt="" width={30} height={30} />달그락 대장간<em>베타</em></a>
-      <nav><a href="/login">로그인</a><a className="l-top-go" href="/find" onClick={start("top")}>시작하기</a></nav>
+      <nav><a className="l-top-ai" href="/download">내 AI로 쓰기</a><a href="/login">로그인</a><a className="l-top-go" href="/find" onClick={start("top")}>시작하기</a></nav>
     </header>
 
     <section className="hero l-hero">
@@ -193,7 +193,7 @@ export default function LandingView() {
           <p>대장간에 불을 지펴 두었습니다.</p>
         </div>
         <a className="btn-main" href="/find" onClick={start("bottom")}>내 대장간 열기 →</a></Reveal>
-      <p className="l-foot"><a href="/login">로그인</a> · <a href="/terms">이용약관</a> · <a href="/privacy">개인정보 처리방침</a></p>
+      <p className="l-foot"><a href="/login">로그인</a> · <a href="/download">내 AI로 쓰기</a> · <a href="/terms">이용약관</a> · <a href="/privacy">개인정보 처리방침</a></p>
       <BizInfo />
     </section>
     <StickyCta><span>상상한 물건을, 내 손으로.</span><a className="btn-main" href="/find" onClick={start("sticky")}>시작하기</a></StickyCta>

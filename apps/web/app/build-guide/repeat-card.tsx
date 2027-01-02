@@ -23,9 +23,9 @@ export default function RepeatCard({ step, busy, onCheck, onPlan, picture, dock 
   return <section className={s.repeat} data-repeat="" aria-label="같은 작업 되풀이">
     <div className={s.repeatTop}>
       <p className={s.repeatCount}>{left > 0 ? <><b>{left}</b>개 남음</> : <><b>{now.total}</b>개 끝</>}</p>
-      {onPlan && left > 1 && <div className={s.repeatPlan} role="group" aria-label="오늘 만들 개수">
+      {onPlan && left > 1 && <div className={s.repeatPlan} role="group" aria-label="이번에 만들 개수">
         <button type="button" aria-label="하나 적게" disabled={busy || today <= 1} onClick={() => onPlan(step.id, today - 1)}>−</button>
-        <span>오늘 <b>{today}개</b></span>
+        <span>이번에 <b>{today}개</b></span>
         <button type="button" aria-label="하나 더" disabled={busy || today >= left} onClick={() => onPlan(step.id, today + 1)}>+</button>
       </div>}
     </div>

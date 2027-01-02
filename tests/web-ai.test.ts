@@ -258,6 +258,12 @@ describe("웹 안의 AI · 도구 고리", () => {
     expect(project.designRun).toMatchObject({ state: "cut", left: ["하우징", "조립 가이드"] });
     expect(project.messages.at(-1)!.text).toBe(text);
 
+    // 잇는 중에 모델 호출이 실패해도 '설계 중(running)'으로 잠기지 않고, 된 것은 그대로 둔 채 다시 이을 수 있다
+    setWebAiModelFactory(() => scriptedModel([{ fail: "400 invalid_request_error" }]));
+    const broken = await say(web.token, { projectId: web.projectId, text: "설계를 만들어 주세요", channel: "main", instruction: true });
+    expect(broken.events.find((e) => e.type === "error")).toBeTruthy();
+    expect((await getProjectAs(web))!.designRun).toMatchObject({ state: "cut", left: ["하우징", "조립 가이드"] });
+
     // 이어서 설계: 이미 저장된 것은 다시 만들지 않는다고 지침에 적혀 가고, 끝나면 상태가 done이 된다
     const second = scriptedModel([
       { tools: [{ name: "set_housing_plan", input: args("set_housing_plan") }] },

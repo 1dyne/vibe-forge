@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { AiStates } from "./helper-setup";
 
 // 연결 앱이 켜져 있는 컴퓨터들 가운데 '어느 컴퓨터인가'를 맡는 자리. 우체통(helper-relay.ts)이 부른다.
 //
@@ -13,7 +14,7 @@ import { randomUUID } from "node:crypto";
 // 메모리에만 둔다. 서버가 다시 켜지면 고른 컴퓨터만 남는다.
 
 /** 연결 앱이 인사에 싣는 자기 컴퓨터(dalgrak-helper의 src/home.mjs). 옛 연결 앱은 싣지 않는다 */
-export type HelperHome = { id: string; name: string; autostart: boolean; /** 그 컴퓨터의 AI: 로그인됨 · 로그인 필요 · 하나도 없음 */ ai: "ok" | "login" | "missing"; /** 한 줄 설치로 깔았다: 화면의 '켜기'로 켤 수 있다 */ installed: boolean; /** 끄는 중의 마지막 인사 */ bye?: true };
+export type HelperHome = { id: string; name: string; autostart: boolean; /** 그 컴퓨터의 AI: 로그인됨 · 로그인 필요 · 하나도 없음 */ ai: "ok" | "login" | "missing"; /** 한 줄 설치로 깔았다: 화면의 '켜기'로 켤 수 있다 */ installed: boolean; /** AI마다의 상태(0.9.0부터). 설치 마법사가 쓸 AI를 고를 때 본다 */ ais?: AiStates; /** 끄는 중의 마지막 인사 */ bye?: true };
 export const WISH_KINDS = ["coding_on", "coding_off", "autostart_on", "autostart_off", "login_claude", "login_chatgpt", "stop"] as const;
 export type WishKind = (typeof WISH_KINDS)[number];
 export type Wish = { id: string; kind: WishKind };

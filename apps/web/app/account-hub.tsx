@@ -66,7 +66,7 @@ function AiTab({ project }: { project: LocalProject | null }) {
   const oneOnly = helper ? missingProviderNote(helper.online, helper.models ?? [], helper.model) : null;
   return <>
     <AiPathPanel />
-    <h3 className="connect-subtitle">내 AI로 쓰기 ① 달그락 터미널</h3>
+    <h3 className="connect-subtitle">내 AI로 쓰기 ① 달그락 연결 앱</h3>
     <p className="helper-state">{helper == null ? "확인 중" : <HelperLinkChip link={helper.link ?? (helper.online ? "connected" : "none")} name={helper.online ? null : helper.computer?.name} version={helper.computer?.version} onSetup={() => setGuide(true)} />}{helper?.online && <> <ComputerPick status={helper} /></>}{helper?.online && have.length > 0 && <small className="muted"> {have.map((p) => PROVIDER_LABEL[p]).join(" · ")}</small>}</p>
     {helper?.online && <div className="helper-switches">
       <TakeoverNote status={helper} />
@@ -76,7 +76,7 @@ function AiTab({ project }: { project: LocalProject | null }) {
       <StopButton status={helper} />
     </div>}
     <p>내 컴퓨터에 한 번 설치하면 컴퓨터를 켤 때마다 저절로 이어져요. 대화는 이 화면에서(휴대폰에서도) 하고, 답은 그 컴퓨터의 <b>Claude 구독</b>이나 <b>ChatGPT 요금제</b>로 만들어요. 달그락 잔액은 줄지 않아요.</p>
-    {oneOnly && <p className="helper-note">{oneOnly}</p>}
+    {oneOnly && (helper?.computer?.ais ? <p><button type="button" onClick={() => setGuide(true)}>다른 AI도 연결</button></p> : <p className="helper-note">{oneOnly}</p>)}
     {helper && !helper.online && (helper.link ?? "none") === "none" && <p><button type="button" className="primary" onClick={() => setGuide(true)}>설치</button></p>}
     <details className="hub-more"><summary>직접 켜기 · 지우기</summary>
       <p>아래 한 줄로도 설치하고 켜요. Node.js가 없어도 알아서 받아요.</p>

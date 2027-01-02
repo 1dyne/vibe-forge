@@ -43,6 +43,18 @@ describe("하루 나누기", () => {
     expect(v.current!.step.today).toBe(1); expect(v.sessions[at].steps.map((s) => s.title)).toEqual(["같은 작업 1개"]); expect(v.today!.left).toBeLessThan(was.today!.left);
     const last = v.sessions.findLastIndex((d) => d.steps.some((s) => s.id === REST)), other = v.sessions.findIndex((d) => d.work === "조종기 납땜"); expect(last).toBeGreaterThan(other); expect(v.sessions[at + 1].work).toBe("조종기 납땜");
   });
+  it("날은 권장이다: 시간을 정하지 않았으면 같은 일을 쪼개지 않고, 미룬 나머지는 한 묶음이다", () => {
+    const p = made(), days = view(p).sessions.filter((d) => d.steps.some((x) => x.id === REST)); expect(days).toHaveLength(1);
+    for (const s of view(p).steps.filter((x) => x.batch === "first")) done(p, s.id); const n = view(p).sessions.length;
+    p.buildGuide!.state = planRepeat(p.buildGuide!, REST, 1, now); expect(view(p).sessions.length).toBe(n + 1);
+  });
+  it("한 날을 끝내면 멈추지 않고 바로 다음 날의 일이 지금 단계가 된다", () => {
+    const p = made(); let days = 0;
+    for (let i = 0; i < 200; i++) { const v = view(p); if (!v.current) break; const s = v.current.step, day = v.today!.sessionId;
+      if (s.repeat) p.buildGuide!.state = tickSteps(p.buildGuide!, s.id, s.again!.units.filter((u) => !u.made).map((u) => ({ key: `${s.repeat!.battery ? "made" : "safe"}:${u.key}`, on: true })), true, now); else done(p, s.id);
+      const next = view(p); if (next.current && next.today!.sessionId !== day) { days++; expect(next.sessions.find((d) => d.status === "now")!.steps.some((x) => x.id === next.current!.step.id)).toBe(true); } }
+    expect(view(p).finished).toBe(true); expect(days).toBeGreaterThan(2);
+  });
   it("단계를 끝내도 날이 밀리지 않고, 날 번호는 거꾸로 가지 않는다", () => {
     const p = made(), ids = view(p).steps.map((s) => s.id); let n = 0;
     for (const id of ids.slice(0, 8)) { const t = view(p).today!; const no = Number(/\d+/.exec(t.title)![0]); expect(no).toBeGreaterThanOrEqual(n); n = no; done(p, id); }
