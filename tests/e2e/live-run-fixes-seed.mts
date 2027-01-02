@@ -9,7 +9,8 @@ const seed = JSON.parse(readFileSync(path.join(forge, "apps/web/lib/bench/sam-se
 const ASK = "power-ask";
 const html = readFileSync(process.argv[3], "utf8");
 const { user, token } = await createUser("연습 계정", true);
-const id = await withVault(vaultFor(token, user.id), async () => {
+// 화면 폭마다 하나씩: 앞의 차례가 남긴 대화가 뒤의 차례에 섞이지 않게
+const one = () => withVault(vaultFor(token, user.id), async () => {
   const run = async (tool: string, args: object) => { const r = await callTool(tool, args, { user, dashboardUrl: "http://localhost" }); if (r.isError) throw new Error(`${tool}: ${r.content[0].text}`); return r; };
   const made = (await run("create_project", seed[0].args)).structuredContent!.id as string;
   await mutateProject(made, (p: Record<string, any>) => { p.name = "연습용 작은 저울"; p.buildStart = { startedAt: new Date().toISOString() }; });
@@ -29,4 +30,4 @@ const id = await withVault(vaultFor(token, user.id), async () => {
   });
   return made;
 });
-console.log(JSON.stringify({ token, id }));
+console.log(JSON.stringify({ token, ids: [await one(), await one()] }));

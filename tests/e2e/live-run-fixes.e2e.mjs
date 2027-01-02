@@ -14,7 +14,7 @@ const env = { ...process.env, APP_MODE: "mock", APP_PASSWORD: "e2e-only", SESSIO
 let app, browser, out = "";
 try {
   const r = spawnSync(path.join(forge, "node_modules/.bin/tsx"), [path.join(here, "tests/e2e/live-run-fixes-seed.mts"), forge, path.join(here, "tests/fixtures/plain-look.html")], { cwd: run, env, encoding: "utf8" }); if (r.status !== 0) throw new Error(r.stderr);
-  const { token, id } = JSON.parse(r.stdout.trim().split("\n").at(-1));
+  const { token, ids } = JSON.parse(r.stdout.trim().split("\n").at(-1));
   app = spawn(process.execPath, [path.join(forge, "node_modules/next/dist/bin/next"), "start", path.join(forge, "apps/web"), "-p", port], { cwd: run, env, stdio: ["ignore", "pipe", "pipe"] });
   for (const s of [app.stdout, app.stderr]) s.on("data", (c) => { out += c; });
   for (let i = 0; !(await fetch(`${base}/api/health`).catch(() => null)); i++) { if (i > 60) throw new Error("서버가 안 켜져요"); await sleep(500); }
@@ -29,6 +29,7 @@ try {
   const shot = async (page, name) => { await page.waitForTimeout(400); await page.screenshot({ path: path.join(shots, `${tag}-${name}.png`) }); console.log("  찍음:", `${tag}-${name}.png`); };
   const sizes = [["phone", 390, 844], ["desktop", 1440, 900]].filter(([n]) => !process.env.ONLY || process.env.ONLY === n);
   for (const [name, w, h] of sizes) {
+    const id = ids[name === "phone" ? 0 : 1];
     const first = await open(w, h, 3000); await first.goto(base, { waitUntil: "domcontentloaded" }); await first.waitForTimeout(1500);
     must(await first.locator(".admin-link").count() === 0, `${name}: 불러오는 동안 '참여자 관리'가 없다`);
     if (name === "phone") await first.getByRole("button", { name: "프로젝트 목록 열기" }).click(); await shot(first, `c4-loading-${name}`); await first.waitForTimeout(3000); must(await first.locator(".admin-link").count() === 0, `${name}: 불러온 뒤에도 없다`); await first.close();
